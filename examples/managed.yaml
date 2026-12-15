@@ -1,0 +1,6 @@
+limits: {cpu: 2}
+plugins:
+  count:
+    module: ./plugins/count.mjs
+    uses: {cpu: 1}
+    schema: {type: string}

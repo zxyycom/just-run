@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { object, type Binding, type Json, type Plugin, type Registry } from "./model.ts";
-import { parseRequest } from "./request.ts";
+import { object, type Binding, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
+import { parseRequest, readQuotas } from "./request.ts";
 
 export async function readDocument(path: string): Promise<Json> {
   const ext = extname(path).toLowerCase();
@@ -20,7 +20,7 @@ export async function readDocument(path: string): Promise<Json> {
 function checkFields(value: unknown, location: string, names: string[]): asserts value is Record<string, unknown> {
   if (!object(value)) throw new Error(location + "：需要对象");
   for (const key of Object.keys(value)) {
-    if (!names.includes(key)) throw new Error(location + "：本地直调配置不支持字段 " + key);
+    if (!names.includes(key)) throw new Error(location + "：本地配置不支持字段 " + key);
   }
 }
 
@@ -45,8 +45,15 @@ function checkPlugin(value: unknown, location: string): asserts value is Plugin 
 }
 
 export async function loadRegistry(path: string): Promise<Registry> {
+  const { registry, limits } = await loadConfig(path);
+  if (limits) throw new Error(path + "：请使用 loadConfig 保留共享额度 limits");
+  return registry;
+}
+
+export async function loadConfig(path: string): Promise<{ registry: Registry; limits?: Quotas }> {
   const config = await readDocument(path);
-  checkFields(config, path, ["plugins"]);
+  checkFields(config, path, ["plugins", "limits"]);
+  const limits = "limits" in config ? readQuotas(config.limits, path + " limits", "limits") : undefined;
   if (!object(config.plugins) || !Object.keys(config.plugins).length) {
     throw new Error(path + "：plugins 需要至少一个具名实例");
   }
@@ -58,13 +65,19 @@ export async function loadRegistry(path: string): Promise<Registry> {
       throw new Error(location + "：实例名不能留空、带首尾空白、以 $ 开头或使用保留名 ref、merge");
     }
     const spec = typeof entry === "string" ? { module: entry } : entry;
-    checkFields(spec, location, ["module", "version", "readOnly", "slots", "schema", "resultSchema"]);
+    checkFields(spec, location, ["module", "version", "readOnly", "slots", "schema", "resultSchema", "uses"]);
     const { module, version = "local", readOnly, slots } = spec;
     if (typeof module !== "string" || !module.trim()) throw new Error(location + ".module：需要模块路径");
     if (typeof version !== "string" || !version.trim()) throw new Error(location + ".version：需要非空字符串");
     if (readOnly !== undefined && typeof readOnly !== "boolean") throw new Error(location + ".readOnly：需要布尔值");
     if (slots !== undefined && (!Array.isArray(slots) || !slots.every(slot => typeof slot === "string"))) {
       throw new Error(location + ".slots：需要 JSON Pointer 字符串数组");
+    }
+    const uses = "uses" in spec ? readQuotas(spec.uses, location + ".uses", "uses") : undefined;
+    for (const key of Object.keys(uses ?? {})) {
+      if (!limits || !Object.hasOwn(limits, key)) {
+        throw new Error(location + ".uses：共享 limits 未定义额度 " + key);
+      }
     }
     const schema = await loadSchema(spec.schema, base, location + ".schema");
     const resultSchema = await loadSchema(spec.resultSchema, base, location + ".resultSchema");
@@ -73,7 +86,7 @@ export async function loadRegistry(path: string): Promise<Registry> {
       throw new Error(location + "：无法加载插件 " + module + "，请检查模块路径、语法及依赖", { cause: error });
     });
     checkPlugin(plugin, location);
-    registry.set(name, { plugin, version, readOnly, slots, schema, resultSchema });
+    registry.set(name, { plugin, version, readOnly, slots, schema, resultSchema, uses });
   }
-  return registry;
+  return { registry, limits };
 }

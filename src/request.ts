@@ -1,6 +1,6 @@
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { asJson } from "./bindings.ts";
-import { child, object, type Json, type Registry, type Task } from "./model.ts";
+import { child, object, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 
 function parseJson(text: string): unknown {
   let value: unknown;
@@ -118,15 +118,48 @@ function descend(slots: readonly string[], key: string | number): string[] {
 
 function fields(value: Record<string, Json>, allowed: string[], path: string): void {
   for (const key of Object.keys(value)) {
-    if (key === "scheduler" || key === "schedule") throw new Error(child(path, key) + "：本地直调不支持调度设置");
+    if (key === "scheduler") throw new Error(child(path, key) + "：本地运行不支持指定调度器");
     if (!allowed.includes(key)) throw new Error(child(path, key) + "：未知字段");
   }
 }
 
+export function readQuotas(value: unknown, path: string, kind: "limits" | "uses"): Quotas {
+  if (!object(value)) throw new Error(path + "：需要具名额度对象");
+  const minimum = kind === "uses" ? 1 : 0;
+  return Object.fromEntries(Object.entries(value).map(([name, amount]) => {
+    if (!name || name.trim() !== name) throw new Error(path + "：额度名不能留空或带首尾空白");
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < minimum) {
+      throw new Error(child(path, name) + "：需要不小于 " + minimum + " 的安全整数");
+    }
+    return [name, amount];
+  }));
+}
+
+function readSchedule(value: Json): Schedule {
+  if (!object(value)) throw new Error("/schedule：需要对象");
+  fields(value, ["limits", "priority"], "/schedule");
+  const schedule: Schedule = {};
+  if ("limits" in value) schedule.limits = readQuotas(value.limits, "/schedule/limits", "limits");
+  if ("priority" in value) {
+    if (typeof value.priority !== "number" || !Number.isSafeInteger(value.priority)) {
+      throw new Error("/schedule/priority：需要安全整数");
+    }
+    schedule.priority = value.priority;
+  }
+  return schedule;
+}
+
 export function expand(request: unknown, registry: Registry): Task[] {
+  const { tasks, schedule } = expandRequest(request, registry);
+  if (schedule) throw new Error("/schedule：请使用 expandRequest 保留本次调度要求");
+  return tasks;
+}
+
+export function expandRequest(request: unknown, registry: Registry): { tasks: Task[]; schedule?: Schedule } {
   const root = asJson(request, "请求");
   if (!object(root)) throw new Error("请求顶层必须是对象");
-  fields(root, ["defs", "run", "variants", "tasks"], "");
+  fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");
+  const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
   const unused = new Map<Json, string>();
   if ("defs" in root) {
     if (!object(root.defs)) throw new Error("/defs：需要对象");
@@ -238,5 +271,5 @@ export function expand(request: unknown, registry: Registry): Task[] {
 
   // 未用的定义也须是合法组合，不能藏外部引用或循环；没有调用方时不解释插件名。
   for (const [value, source] of unused) read(value, source, []);
-  return tasks;
+  return { tasks, schedule };
 }

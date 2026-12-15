@@ -1,0 +1,6 @@
+schedule: {limits: {cpu: 1}, priority: 10}
+tasks:
+  - id: first
+    run: {$count: hello}
+  - id: second
+    run: {$count: 'world!'}

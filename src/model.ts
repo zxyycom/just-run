@@ -1,6 +1,43 @@
 import type { AnySchema } from "ajv";
 
 export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
+export type Quotas = Record<string, number>;
+export interface Schedule {
+  limits?: Quotas;
+  priority?: number;
+}
+
+export type Admission = { ok: true } | {
+  ok: false;
+  reasons: {
+    name: string;
+    scope: "shared" | "batch";
+    used: number;
+    limit: number;
+    amount: number | string;
+  }[];
+};
+
+export interface Lease {
+  setUsage(uses: Quotas): Admission;
+  wait(): Promise<void>;
+}
+
+export interface Invocation {
+  batchId: string;
+  id: string;
+  path: string[];
+  action: string;
+  binding: Binding;
+  schedule: Schedule;
+  signal: AbortSignal;
+}
+
+export interface Dispatch {
+  check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule): void;
+  execute(info: Invocation, start: (lease: Lease) => Promise<Json>): Promise<Json>;
+}
+
 export type Task = {
   id: string;
   action: string;
@@ -9,7 +46,7 @@ export type Task = {
   sources: Record<string, string>;
 };
 
-export interface Context {
+export interface Context extends Lease {
   readonly input: Json;
   readonly signal: AbortSignal;
   get(value: Json): Promise<Json>;
@@ -28,6 +65,7 @@ export interface Plugin {
 export interface Binding {
   plugin: Plugin;
   version: string;
+  uses?: Quotas;
   readOnly?: boolean;
   slots?: readonly string[];
   schema?: AnySchema;

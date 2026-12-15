@@ -1,6 +1,8 @@
 # Just Run
 
-把重复请求写成一份公共输入和几处差异。按当前任务选择入口：
+Just Run 把一组重复请求写成一份公共输入和几处差异。执行前能逐项预览，执行后能按项查结果。
+
+最初的需求来自生图 CLI：同一张参考图、同一个模型，想试十条提示词。复制十条命令很难看出哪一条还改了参数。用 Just Run 可以只写一次公共参数，给每种变化起名。十项可以共用一次上传，仍然分别生成十次。
 
 | 目标 | 入口 |
 | --- | --- |
@@ -9,6 +11,15 @@
 | 已提交的请求不再推进 | [按回执排查](docs/hosting.md#根据回执继续)，区分暂停、额度不足、依赖停发和受理不明 |
 
 ## 运行三镜头示例
+
+首次检出时一并获取锁定版本的调度内核：
+
+```powershell
+git clone --recurse-submodules https://github.com/zxyycom/just-run.git
+cd just-run
+```
+
+已有检出或切换版本后，在仓库根目录运行 `git submodule update --init --recursive`，让 `vendor/scheduler-core` 与当前提交一致。
 
 在 Just Run 仓库根目录使用 Node.js 24.18+ 和 pnpm。以下[本地配置](examples/local.yaml)只加载随仓的模拟插件。**预览也会加载 JS 模块**，请只用受信配置，模块顶层只做定义。
 
@@ -50,7 +61,7 @@ tasks:
 
 ## 在当前进程调度
 
-调度使用 `vendor/scheduler-core` 子模块。首次检出后运行 `git submodule update --init --recursive`。用以下示例在当前进程执行一批请求：
+只需限制并发时，可以在当前进程执行一批请求，无需启动服务：
 
 ```powershell
 node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
@@ -59,6 +70,8 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 [配置](examples/managed.yaml)的 `limits` 提供两份 `cpu`，`count` 每次按 `uses` 占一份。[请求](examples/batch.yaml)在 `tasks` 同级写 `schedule.limits`，把本批限制为一份。两项依次取得名额，结果分别为 5 和 6。上限可为零，占用量须为正整数；额度名须已在共享配置中定义。`schedule.priority` 默认为 0，值越大越先从可派发项中选取，不抢占运行项。
 
 两次 CLI `run` 各自创建运行时，额度、查重结果和故障计数互相独立。程序内跨批共享额度可按[调度工作流](workflows/scheduled.ts)复用调度器；要同时共享查重和依赖停发状态，复用同一个 [`runtime`](src/runtime.ts)。用 [`expandRequest`](src/request.ts) 取出 `tasks` 和 `schedule`，调用 `runtime.run(tasks, batchId, signal, schedule)`。
+
+[调度适配](src/scheduler.ts)把批内和共享上限映射为不同的具名额度，由[scheduler-core 子模块](vendor/scheduler-core)选择可运行的调用并分配额度。Just Run 解释等待原因、驱动插件并保存调用身份。不要再按运行中的调用总数拦截派发：等待子调用的父调用可能已让出额度，但仍算运行中。
 
 ## 绑定插件
 
@@ -78,10 +91,11 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 
 ## 占用、失败与接续
 
-- **调整占用**：受调度的插件用 `ctx.setUsage({cpu: 1})` 提交完整新用量，省略的额度即归还。返回 `ok: false` 时保留原占用，查 `reasons` 或 `paused`，需要等待时 `await ctx.wait()` 后重新申请。子项需要父项持有的唯一名额时，先用 `ctx.setUsage({})` 让出，再等子项竞争。
+- **调整占用**：受调度的插件用 `ctx.setUsage({cpu: 1})` 提交完整新用量，省略的额度即归还。返回 `ok: false` 时保留原占用，查 `reasons` 或 `paused`，需要等待时 `await ctx.wait()` 后重新申请。分阶段释放额度见 [Generate 示例](examples/generate/README.md#按阶段接续)。
+- **等待子调用**：若子调用也需要父调用持有的唯一名额，父调用先用 `ctx.setUsage({})` 让出，再调用子项。其他任务也可能先取得名额。父调用继续使用该资源前须重新申请。
 - **报告与保存**：`ctx.report(value)` 替换最近一次公开进度。用 `await ctx.save(progress)` 单独保存非 `null` 的私有接续信息，供 `resume(progress, ctx)` 按原身份续办，原输入在 `ctx.input`。本地 `run` 不自动落盘；程序内的 `runtime.snapshot()` 只含调用记录，跨重启保存调度与故障状态见[托管快照](docs/hosting.md#保存和恢复)。
 - **确认失败**：确认当前调用终止且失败时，把脱敏后的原因传给 `ctx.fail(reason)`，让异常向外传播。保存接续信息后抛普通异常会保留接续机会；子调用的 `fail` 只确认子调用。外部受理不明时保留身份，按[托管恢复规则](docs/hosting.md#保存和恢复)核对。
-- **停止**：用 `ctx.signal` 响应停止。共享调用的最后一个等待者离开时才通知它停止。可选的 `cancel(progress, ctx)` 处理已保存的外部工作；关闭服务时按接续处理。
+- **停止**：用 `ctx.signal` 响应停止。共享调用的最后一个等待者离开时才通知它停止。通知发出后仍要等调用结算，不能提前释放收尾所需的占用。可选的 `cancel(progress, ctx)` 处理已保存的外部工作；关闭服务时按接续处理。
 
 ### 插件如何报告故障
 
@@ -95,4 +109,4 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 
 ## 维护与复跑
 
-用 `node src/cli.ts --help` 查命令，`pnpm run check` 检查类型。用 `node workflows/local.ts` 核对三镜头与调用快照，`node workflows/scheduled.ts` 核对并发、取消和让出额度。用 `bun run build` 分别构建 `dist/just-run.min.mjs` 和可选的 `dist/generate.mjs`。设计取舍见[请求与执行](docs/records.md#请求与执行)。
+用 `node src/cli.ts --help` 查命令，`pnpm run check` 检查类型。用 `node workflows/local.ts` 核对三镜头与调用快照，`node workflows/scheduled.ts` 核对并发、取消和让出额度。用 `bun run build` 分别构建 `dist/just-run.min.mjs` 和可选的 `dist/generate.mjs`。设计理由和对应的复核入口见[候选决策与选型调查](docs/records.md)。

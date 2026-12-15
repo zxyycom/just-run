@@ -43,6 +43,8 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 `submit` 接受[请求文件或实例名加字符串](../README.md#写请求)。建议事先指定唯一的 `--id`，省略时自动生成。记录保留期间，服务收到同号同内容返回原批次，同号异内容报 409。**提交中断先查原号**。404 表示该服务当前没有记录，连接或授权失败表示查询未成功。两者都无法证明上游未受理。
 
+接续已提交的批次时，沿用原提交号和原绑定。若改了提示词、素材或发布目标，另建请求并使用新提交号。先核对原单是否已受理，避免把旧结果关联到新输入，或重复外发。
+
 以下命令接在 `node src/cli.ts` 后，沿用原连接和权限。`list 0 20` 分页列批次，`status trial` 立即查回执。`wait trial` 等到整批没有 `queued` 或 `running` 项才返回；即使命令成功，也要逐项看 `items`。
 
 | 项的 `status` | 怎样处理 |
@@ -61,7 +63,9 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 使用 `$library` 或 `$eagle` 时，由受信的调用程序通过 `client.submit(id, request, inputBase, {library, eagle})` 提供对应的解析器。回调接收 ID，核对授权后返回文件路径或其 Promise。省略 `inputBase` 时不读取本地输入。
 
-插件向站点发布素材另需授权。若结果包含文件摘要，用 `fetch <SHA-256> <新文件路径>` 下载并校验，目标已存在时拒绝覆盖。完整示例见 [Generate](../examples/generate/README.md)。
+`--inputs` 只授权把文件传给选定的托管服务。向图床上传或向生成站点提交须分别核对目标和用途；摘要相同只说明字节相同。更换目标时，重新确认发布权限并核验该目标上的文件，见 [Generate 上传授权](../examples/generate/README.md#配置受信实例)。
+
+若结果包含文件摘要，用 `fetch <SHA-256> <新文件路径>` 下载并校验，目标已存在时拒绝覆盖。可用[输入传输工作流](../workflows/inputs.ts)核对客户端补件。
 
 ## 管理服务
 
@@ -91,6 +95,8 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 停发只拦需要该依赖的新外发。在途任务按原身份续查、取件；受理不明的保留适用占用，先对账。停发不改共享上限；迟到的成功回包、批次 `resume` 和 `set-limit` 都不能解除停发。
 
+[Generate](../plugins/generate/faults.ts) 在停发时结束本轮计数。旧请求的迟到回包仍用于核对原单；管理员恢复后，它们不会打断新一轮计数或再次触发停发。
+
 ### 管理员恢复
 
 以下命令沿用[共享环境](#准备与连接)的 `JR_ADMIN`。使用未设 `auth` 的本机示例时去掉 `--token-env JR_ADMIN`。示例中的 `count` 不报告故障，`site-a` 代表实际报告的依赖。
@@ -103,9 +109,11 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 服务先占用监听端口，再独占 `state` 文件。配置、状态和可选日志分开保存，路径相对配置文件。**仅在状态文件不存在时按 `init` 初始化**。重启从快照恢复额度、绑定、批次、调用进度、结果及故障阈值、计数和停发状态；修改 `init.consecutive` 不会覆盖快照。
 
+托管服务可以合并公开进度更新。插件在外发前用 `await ctx.save(...)` 保存尝试身份和意图，取得上游任务号后再保存，接续时才能区分需要对账和可以直接续查的项。调度快照只说明占用，不能证明上游是否受理。
+
 1. 保留原入口模块、依赖和对应的 `init.plugins` 或 `catalog` 描述。迁移前先关闭原写入方，状态文件与同级 `blobs` 目录一起迁移。
 2. 用原配置启动。状态损坏或缺少 `faults` 快照时启动失败；保留原件，核对写入版本及备份，勿删状态重开。快照写入失败也会中止派发，先排查存储再按最后成功保存的状态恢复。
 3. 用 `manage inspect` 查 `plugins`。服务按冻结版本核对入口与描述摘要；`available: false` 时先补齐原件再重启，其他可用版本可独立工作。
 4. 查原批次。已完成项直接取结果；中断的调用由插件凭[已保存进度](../README.md#占用失败与接续)和 `resume(progress, ctx)` 接续。缺少接续依据或结果不明时，按 `unconfirmed` 核对原调用。Generate 见[按阶段接续](../examples/generate/README.md#按阶段接续)。
 
-用 [`node workflows/service.ts`](../workflows/service.ts) 回环验证源码版 CLI，核对构建产物时追加 `dist/just-run.min.mjs`。分项查看[故障停发](../workflows/faults.ts)、[恢复](../workflows/recover.ts)、[宿主保存与版本切换](../workflows/host.ts)和[输入传输](../workflows/inputs.ts)。
+用 [`node workflows/service.ts`](../workflows/service.ts) 回环验证源码版 CLI，核对构建产物时追加 `dist/just-run.min.mjs`。分项查看[故障停发](../workflows/faults.ts)、[恢复](../workflows/recover.ts)和[宿主保存与版本切换](../workflows/host.ts)。

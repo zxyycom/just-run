@@ -1,0 +1,3 @@
+[submodule "vendor/scheduler-core"]
+	path = vendor/scheduler-core
+	url = https://github.com/zxyycom/scheduler-core.git

@@ -1,0 +1,45 @@
+import type { AnySchema } from "ajv";
+
+export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
+export type Task = {
+  id: string;
+  action: string;
+  input: Json;
+  // 输入相对指针 → 原文中的 JSON Pointer，根为 ""。
+  sources: Record<string, string>;
+};
+
+export interface Context {
+  readonly input: Json;
+  readonly signal: AbortSignal;
+  get(value: Json): Promise<Json>;
+  call(expression: Json, input?: Json): Promise<Json>;
+  save(progress: Json): Promise<void>;
+}
+
+type Handler = (input: Json, ctx: Context) => unknown;
+export interface Plugin {
+  default: Handler;
+  key?: Handler;
+  resume?: Handler;
+  cancel?: Handler;
+}
+
+export interface Binding {
+  plugin: Plugin;
+  version: string;
+  readOnly?: boolean;
+  slots?: readonly string[];
+  schema?: AnySchema;
+  resultSchema?: AnySchema;
+}
+
+export type Registry = ReadonlyMap<string, Binding>;
+
+export function child(path: string, name: string | number): string {
+  return path + "/" + String(name).replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+export function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}

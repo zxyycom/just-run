@@ -1,0 +1,44 @@
+# 仅加载随例提供的受信模块。素材、上传地址和任务号均为离线合成数据。
+plugins:
+  count:
+    module: ./plugins/count.mjs
+    readOnly: true
+    schema: {type: string}
+    resultSchema: {type: integer, minimum: 0}
+  eagle:
+    module: ./plugins/eagle.mjs
+    readOnly: true
+    schema: {type: string, minLength: 1}
+    resultSchema: {type: string, pattern: '^eagle/.+'}
+  image-host-a:
+    module: ./plugins/upload.mjs
+    schema:
+      # via 声明时留空，执行时由 video 用实际素材整体替换。
+      oneOf:
+        - {type: object, maxProperties: 0}
+        - {type: string, minLength: 1}
+    resultSchema: {type: string, pattern: '^offline://image-host-a/.+'}
+  video-a:
+    module: ./plugins/video.mjs
+    slots: [/media/*/from, /media/*/via]
+    schema:
+      type: object
+      required: [prompt, duration, ratio, media]
+      properties:
+        prompt: {type: string, minLength: 1}
+        duration: {type: integer, minimum: 1}
+        ratio: {type: string}
+        media:
+          type: array
+          items:
+            type: object
+            required: [role, from]
+            properties:
+              role: {type: string}
+              from: {}
+              via: {type: object}
+    resultSchema:
+      type: object
+      required: [job, prompt, duration, ratio, media]
+      properties:
+        job: {type: integer, minimum: 1}

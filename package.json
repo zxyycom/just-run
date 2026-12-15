@@ -1,0 +1,12 @@
+{
+  "name": "just-run",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.18" },
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "just-run": "node src/cli.ts"
+  },
+  "dependencies": { "ajv": "8.20.0", "yaml": "2.8.2" },
+  "devDependencies": { "@types/node": "24.13.2", "typescript": "7.0.2" }
+}

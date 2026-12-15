@@ -1,0 +1,12 @@
+run:
+  $video-a:
+    duration: 5
+    ratio: '16:9'
+    media:
+      - role: reference_image
+        from: {$eagle: ABC123}
+        via: {$image-host-a: {}}
+variants:
+  wide: {prompt: 远景，人物走向窗边}
+  close: {prompt: 近景，人物侧脸映在玻璃上}
+  pull-back: {prompt: 中景，镜头缓慢拉远露出整扇窗, duration: 10}

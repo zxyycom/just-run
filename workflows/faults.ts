@@ -1,206 +1,330 @@
+// 独立仓根目录：node workflows/faults.ts。仅使用临时宿主、合成字节和两个回环站点。
 import assert from "node:assert/strict";
-import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { hash } from "node:crypto";
+import { copyFile, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { upstream } from "../examples/generate/upstream.ts";
 import { comfy, type Channel } from "../plugins/generate/channel.ts";
-import { createFaultLimit, type FaultState, type SubmissionFaults } from "../plugins/generate/faults.ts";
-import { createGenerate } from "../plugins/generate/generate.ts";
-import { object, type Binding, type Json, type Quotas } from "../src/model.ts";
-import { expand } from "../src/request.ts";
-import { createRuntime } from "../src/runtime.ts";
-import { createScheduler } from "../src/scheduler.ts";
+import { createGenerate, createUpload } from "../plugins/generate/index.ts";
+import { openHost } from "../src/host.ts";
+import { object, type Binding, type Json, type Plugin } from "../src/model.ts";
 
-// node workflows/faults.ts。仅为候选判据和范围；示例里的码、阈值、额度均不作为默认值。
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-faults-"));
+const file = (name: string) => join(dir.path, name);
 await using a = await upstream();
 await using b = await upstream();
-const deadline = AbortSignal.timeout(15_000);
-async function until(ready: () => boolean) {
-  while (!ready()) await delay(5, undefined, { signal: deadline });
-}
+const poll = Promise.withResolvers<void>();
+const slowStarted = Promise.withResolvers<void>();
+const slow = Promise.withResolvers<void>();
+const late = Promise.withResolvers<void>();
+const packed = Promise.withResolvers<void>();
+let packing = false;
+const polls: string[] = [];
 
-// 两站都从 job-1 编号，默认响应会并发发布同一摘要。让 B 返回独立内容，保留跨站并发。
+a.hooks.gate = async (phase, res, path) => {
+  if (phase === "poll") {
+    polls.push(path);
+    if (path === "/history/job-1") await poll.promise;
+  }
+  if (phase === "put" && a.calls.puts === 1) res.writeHead(503, { "x-upload-fault": "upload-offline" }).end();
+  if (phase !== "submit") return;
+  function error(status: number, code: string, rejected = false) {
+    res.writeHead(status).end(JSON.stringify({ code, rejected, message: "sensitive-fixture:" + code, action: "stop-all" }));
+  }
+  switch (a.submissions.at(-1)) {
+    case "slow": slowStarted.resolve(); await slow.promise; break;
+    case "late": await late.promise; break;
+    case "overtake":
+    case "first": return error(500, "X91");
+    case "second": return error(429, "X92");
+    case "third": return error(502, "X93");
+    case "wrong-target": return error(429, "NOT_FOUND", true);
+    case "content": return error(400, "DENIED", true);
+    case "ignored": return error(409, "NON_SYSTEM");
+    case "down": return error(503, "OUTAGE");
+    case "debt": return error(403, "UNPAID", true);
+    case "expired": return error(401, "INVALID_KEY", true);
+  }
+};
 b.hooks.gate = async (phase, res) => {
   if (phase === "download") res.end("synthetic:b:" + b.calls.downloads);
 };
 
-let releasePoll = false;
-let releaseFault = false;
-a.hooks.gate = async (phase, res, path) => {
-  if (phase === "poll" && path === "/history/job-1") await until(() => releasePoll);
-  if (phase !== "submit") return;
-  function error(status: number, code: string, rejected: boolean) {
-    res.writeHead(status).end(JSON.stringify({ code, rejected, message: "sensitive-fixture", action: "stop-all" }));
-  }
-  switch (a.submissions.at(-1)) {
-    case "down": await until(() => releaseFault); return error(503, "OUTAGE", false);
-    case "debt": return error(403, "UNPAID", true);
-    case "wrong-target": return error(429, "NOT_FOUND", true);
-    case "content": return error(400, "DENIED", true);
-    case "unknown": return error(500, "OTHER", false);
-  }
-};
-
-const module: Channel = {
+const channel: Channel = {
   async submit(input, ctx) {
-    const { status, body } = await ctx.site.request({ method: "POST", path: "/prompt", body: input.prompt });
+    if (input.prompt === "overtake") await slowStarted.promise;
+    // 渠道已开始异步组包，但还没 POST；此时另一个提交回包触发停发。
+    if (input.prompt === "held") {
+      packing = true;
+      await packed.promise;
+    }
+    const { status, body } = await ctx.site.request({
+      method: "POST", path: "/prompt",
+      body: input.media.ref ? [input.prompt, ...input.media.ref] : input.prompt,
+      headers: { authorization: { credential: ctx.credential("apiKey"), format: "bearer" } },
+    });
     if (!object(body)) throw new Error("响应无效");
     if (body.prompt_id) return { kind: "pending", taskId: body.prompt_id };
     return { kind: body.rejected === true ? "rejected" : "acceptance-unknown", status, body };
   },
   query: comfy(() => null).query,
 };
-const classify: SubmissionFaults["classify"] = result => {
+function classify(result: { reply: unknown } | { error: unknown }) {
   if ("reply" in result && object(result.reply) && object(result.reply.body)) {
-    if (result.reply.body.code === "OUTAGE") return "site-offline";
-    if (result.reply.body.code === "UNPAID") return "account-unpaid";
-  }
-};
-
-let saving = false;
-let releaseSave = false;
-const uploads: string[] = [];
-type Saved = {
-  limits: Quotas; scheduler: unknown; records: Json;
-  site: FaultState | null; account: FaultState | null; images: FaultState | null;
-};
-
-function start(saved?: Saved) {
-  const limits: Quotas = saved?.limits ?? { submit: 3, inFlight: 6, siteA: 2, account: 1, images: 1 };
-  const scheduler = createScheduler(limits, saved?.scheduler);
-  const control = {
-    current: (name: string) => limits[name],
-    setLimit(name: string, value: number) {
-      scheduler.setLimit(name, value);
-      limits[name] = value;
-    },
-  };
-  const site = createFaultLimit({ ...control, name: "siteA", stopOn: ["site-offline"] }, saved?.site);
-  const account = createFaultLimit({ ...control, name: "account", stopOn: ["account-unpaid"] }, saved?.account);
-  const images = createFaultLimit({ ...control, name: "images", stopOn: ["upload-offline"] }, saved?.images);
-  const common = { version: "1", model: "demo", module, root: dir.path, maxMedia: 1, authorize: () => true,
-    uploads: { images: ["ref"] }, inFlight: { inFlight: 1 } };
-  const registry = new Map<string, Binding>([
-    ["one", createGenerate({ ...common, origin: a.origin, faults: { dependencies: [site, account], classify } })],
-    ["two", createGenerate({ ...common, origin: a.origin, faults: { dependencies: [site], classify } })],
-    ["other", createGenerate({ ...common, origin: b.origin })],
-    ["images", {
-      version: "1", uses: { [images.name]: 1 },
-      plugin: { default(input, ctx) {
-        images.check();
-        if (!object(input) || !object(input.from) || typeof input.from.sha256 !== "string") return ctx.fail("缺少摘要");
-        uploads.push(input.from.sha256);
-        if (uploads.length === 1) {
-          images.observe("upload-offline");
-          return ctx.fail("合成图床停服");
-        }
-        return { url: a.origin + "/asset", sha256: input.from.sha256 };
-      } },
-    }],
-  ]);
-  const runtime = createRuntime(registry, saved?.records, scheduler, async () => {
-    if (saving || saved) return;
-    const calls = runtime.snapshot();
-    if (Array.isArray(calls) && calls.some(c => object(c) && object(c.positions)
-      && Object.hasOwn(c.positions, JSON.stringify(["second", "held"])) && object(c.progress) && c.progress.stage === "sending")) {
-      saving = true;
-      await until(() => releaseSave);
+    switch (result.reply.body.code) {
+      case "OUTAGE": return "site-offline";
+      case "UNPAID": return "account-unpaid";
+      case "INVALID_KEY": return "credential-invalid";
+      case "NON_SYSTEM": return "ignored";
     }
-  });
-  function run(batch: string, id: string, target = "one", media: Json[] = [], signal = deadline) {
-    const tasks = expand({ tasks: [{ id, run: { ["$" + target]: { prompt: id, media } } }] }, registry);
-    return runtime.run(tasks, batch, signal);
   }
-  return { limits, site, account, images, scheduler, runtime, run, control };
 }
 
-let h = start();
-const live = h.run("first", "live");
-await until(() => a.calls.polls === 1);
-const outage = assert.rejects(h.run("first", "down"), /受理不明/);
-await until(() => a.calls.submits === 2);
-const closing = new AbortController();
-const waiting = assert.rejects(h.run("second", "held", "two", [], closing.signal), /已取消等待/);
-await until(() => saving);
-releaseFault = true;
-await outage;
-assert.equal(h.limits.siteA, 0);
-releaseSave = releasePoll = true;
-await Promise.all([live, h.run("second", "elsewhere", "other")]);
-assert.deepEqual(a.submissions, ["live", "down"]);
-assert.deepEqual(b.submissions, ["elsewhere"]);
-assert.deepEqual([a.calls.downloads, b.calls.downloads], [1, 1]);
-assert.equal(h.scheduler.usage().inFlight, 1);
-closing.abort("shutdown");
-await waiting;
-await h.runtime.drain();
-
-const state = join(dir.path, "state.json");
-await writeFile(state, JSON.stringify({ limits: h.limits, site: h.site.snapshot(),
-  account: h.account.snapshot(), images: h.images.snapshot(),
-  scheduler: h.scheduler.snapshot(), records: h.runtime.snapshot() } satisfies Saved), { flag: "wx" });
-const encoded = await readFile(state, "utf8");
-assert.doesNotMatch(encoded, /sensitive-fixture|stop-all/);
-h = start(JSON.parse(encoded));
-assert.deepEqual(h.site.snapshot(), { name: "siteA", reason: "site-offline", count: 1, previous: 2 });
-const continued = h.run("second", "held", "two");
-await h.run("third", "more", "other");
-assert.deepEqual(a.submissions, ["live", "down"]);
-h.site.restore();
-await continued;
-assert.equal(h.limits.siteA, 2);
-await assert.rejects(h.run("first", "down"), /受理不明/);
-await h.run("first", "live");
-assert.deepEqual(a.submissions, ["live", "down", "held"]);
-assert.equal(h.scheduler.usage().inFlight, 1);
-console.log("同站两批：停发跨过提交意图保存窗口，异站可发、原单可取；JSON 重建后按 2 恢复，仅新发 held，不明占位 1。");
-
-const beforeRejects = a.submissions.length;
-for (const id of ["wrong-target", "content", "unknown"]) {
-  await assert.rejects(h.run("reject", id), id === "unknown" ? /受理不明/ : /明确未受理/);
-  assert.equal(h.limits.siteA, 2);
-  assert.equal(h.limits.account, 1);
+const common = { version: "1", root: dir.path, authorize: () => true };
+function generate(origin: string, faults?: { account?: string; classify: typeof classify }) {
+  return createGenerate({
+    ...common, origin, model: "demo", module: channel, maxMedia: 1, uploads: { images: ["ref"] },
+    inFlight: { inFlight: 1 }, faults, apiKey: () => "synthetic-key-only",
+  });
 }
-await assert.rejects(h.run("reject", "debt"), /明确未受理/);
-assert.equal(h.limits.account, 0);
-assert.equal(h.scheduler.usage().inFlight, 2);
-const sameAccount = h.run("next", "same");
-await h.run("next", "another", "two");
-assert.equal(a.submissions.includes("same"), false);
-h.account.restore();
-await sameAccount;
-await assert.rejects(h.run("reject", "debt"), /原调用已失败/);
-assert.deepEqual(a.submissions.slice(beforeRejects), ["wrong-target", "content", "unknown", "debt", "another", "same"]);
-console.log("429 虚报、单项拒绝、未知错误均未停站。欠费仅停对应账号，另一账号继续；恢复未重发失败项。");
+// 受信模块直接导出本次创建的插件函数。版本、Schema、槽位与额度走正常宿主配置。
+await writeFile(file("plugins.mjs"), "export const plugins = new Map();");
+const { plugins }: { plugins: Map<string, Plugin> } = await import(pathToFileURL(file("plugins.mjs")).href);
+const entries: Record<string, Binding> = {
+  one: generate(a.origin, { account: "account-A", classify }), two: generate(a.origin, { classify }),
+  plain: generate(a.origin), other: generate(b.origin),
+  images: createUpload({ ...common, scope: "fixture", endpoint: a.origin + "/a/" }),
+};
+const specs: Record<string, Omit<Binding, "plugin"> & { module: string }> = {};
+for (const [name, { plugin, version, slots, schema, uses }] of Object.entries(entries)) {
+  plugins.set(name, plugin);
+  const module = name + ".mjs";
+  await writeFile(file(module), `
+    import { plugins } from "./plugins.mjs";
+    const plugin = plugins.get(${JSON.stringify(name)});
+    export default plugin.default;
+    export const { resume, cancel, key } = plugin;
+  `);
+  specs[name] = { module, version, slots, schema, uses };
+}
 
-const via = (digit: string) => [{ role: "ref", from: { sha256: digit.repeat(64), size: 1 }, via: { $images: {} } }];
-await assert.rejects(h.run("upload", "bad", "one", via("a")), /合成图床停服/);
-const beforeUpload = a.submissions.length;
-const needUpload = h.run("upload", "need", "one", via("b"));
-await h.run("upload", "url", "one", [{ role: "ref", from: a.origin + "/ready" }]);
-assert.equal(uploads.length, 1);
-assert.equal(h.limits.images, 0);
-h.images.restore();
-await needUpload;
-assert.deepEqual(uploads, ["a".repeat(64), "b".repeat(64)]);
-assert.deepEqual(a.submissions.slice(beforeUpload), ["url", "need"]);
-console.log("图床停发仅阻断嵌套上传，已有 URL 直接提交，显式恢复后仅待发项继续。");
+const limits = { submit: 3, inFlight: 12 };
+async function open(state: string, consecutive?: number | false) {
+  const config = file("host.json");
+  await writeFile(config, JSON.stringify({ state, log: "events", init: { plugins: specs, limits, consecutive } }));
+  return openHost(config);
+}
+type Item = Awaited<ReturnType<typeof host.query>>["items"][number];
+const task = (id: string, target = "one", media: Json[] = []) => ({ id, run: { ["$" + target]: { prompt: id, media } } });
+let host = await open("default.json");
+async function wait(batch: string, id: string, ready: (item: Item) => boolean | Promise<boolean>) {
+  const end = Date.now() + 5000;
+  for (;;) {
+    const item = (await host.query(batch)).items.find(i => i.id === id);
+    assert(item, batch + "/" + id);
+    if (await ready(item)) return item;
+    if (Date.now() > end) assert.fail(batch + " 等待超时：" + JSON.stringify(item));
+    await delay(5);
+  }
+}
+async function run(id: string, status: Item["status"], target = "one", batch = id) {
+  await host.submit(batch, { tasks: [task(id, target)] });
+  return wait(batch, id, item => item.status === status);
+}
+async function inspect() {
+  const state = await host.manage("inspect", {});
+  assert("faults" in state && "usage" in state);
+  assert.deepEqual(state.limits, limits);
+  return state;
+}
+const unknown = (count: number, stopped = false) => ({ name: a.origin, reason: "unknown", count, stopped });
+const restore = (name: string) => host.manage("restore-fault", { name });
+const raw = /synthetic-key-only|sensitive-fixture|stop-all|X9[123]|UNPAID|INVALID_KEY|OUTAGE|NOT_FOUND|DENIED|NON_SYSTEM/;
+async function privacy(state: string) {
+  assert.doesNotMatch(JSON.stringify([await inspect(), await host.list(0, 100)]), raw);
+  assert.doesNotMatch(await readFile(file(state), "utf8"), raw, state);
+}
 
-h.site.observe("gateway-crash");
-h.site.observe("gateway-crash");
-assert.equal(h.site.snapshot(), null);
-const policy = { ...h.control, name: "siteA", stopOn: [], consecutive: 2 };
-const counted = createFaultLimit(policy);
-counted.observe("gateway-crash");
-counted.observe();
-counted.observe("gateway-crash");
-counted.observe("engine-crash");
-assert.equal(h.limits.siteA, 2);
-const restored = createFaultLimit(policy, counted.snapshot());
-restored.observe("engine-crash");
-assert.equal(h.limits.siteA, 0);
-restored.restore();
-assert.equal(h.limits.siteA, 2);
-console.log("仅显式阈值 2 触发同类连续故障停发；无证据和异类错误均打断，计数可接续。");
+async function recovery() {
+  let seen = 0;
+  async function waitForPoll() {
+    await wait("live", "live", () => polls.length > seen);
+    seen = polls.length;
+  }
+  await host.submit("live", { tasks: [task("live")] });
+  await waitForPoll();
+  await run("first", "unconfirmed", "plain");
+  assert.deepEqual((await inspect()).faults, [unknown(1)]);
+  await run("between", "done", "other");
+  await run("second", "unconfirmed", "two");
+  assert.deepEqual((await inspect()).faults, [unknown(2)]);
+  await host.close();
+
+  host = await open("default.json", false); // 改动 init 不得覆盖原阈值。
+  assert.deepEqual((await inspect()).faults, [unknown(2)]);
+  await waitForPoll();
+  await host.submit("waiting", { tasks: [task("held", "two")] });
+  await wait("waiting", "held", () => packing);
+  await host.submit("mixed", { tasks: [task("third"), task("elsewhere", "other")] });
+  await wait("mixed", "third", i => i.status === "unconfirmed");
+  assert.deepEqual((await inspect()).faults, [unknown(3, true)]);
+  packed.resolve();
+  await wait("mixed", "elsewhere", i => i.status === "done");
+  await wait("waiting", "held", async () => (await inspect()).usage.submit === 0);
+  assert.deepEqual((await inspect()).usage, { submit: 0, inFlight: 4 });
+  const sent = ["live", "first", "second", "third"];
+  assert.deepEqual(a.submissions, sent);
+  await host.close();
+
+  host = await open("default.json");
+  await host.control("waiting", "resume");
+  await run("after", "done", "other");
+  await waitForPoll();
+  poll.resolve();
+  const live = await wait("live", "live", i => i.status === "done");
+  assert.partialDeepStrictEqual(live, { result: { id: "job-1" } });
+  assert.deepEqual([...new Set(polls)], ["/history/job-1"]);
+  assert.deepEqual(b.submissions, ["between", "elsewhere", "after"]);
+  assert.deepEqual([a.calls.downloads, b.calls.downloads], [1, 3]);
+  assert.deepEqual(a.submissions, sent);
+  assert.deepEqual((await inspect()).faults, [unknown(3, true)]);
+  await privacy("default.json");
+  await restore(a.origin);
+  assert.deepEqual((await inspect()).faults, []);
+  await wait("waiting", "held", i => i.status === "done");
+  assert.deepEqual(a.submissions, [...sent, "held"]);
+  assert.deepEqual((await inspect()).usage, { submit: 0, inFlight: 3 });
+  console.log("默认 3：跨批异码，第 2 次后重启仍累计；停发重启后原单续查取件、异站继续，恢复仅补 held，不明占位 3。");
+}
+
+async function interruptions() {
+  // slow 先发后回，计数按回包顺序；同批第二项无需等首项成功。
+  const before = a.submissions.length;
+  await host.submit("race", { tasks: [task("slow"), task("overtake")] });
+  await wait("race", "overtake", i => i.status === "unconfirmed");
+  assert.deepEqual(a.submissions.slice(before), ["slow", "overtake"]);
+  assert.deepEqual((await inspect()).faults, [unknown(1)]);
+  slow.resolve();
+  await wait("race", "slow", i => i.status === "done");
+  assert.deepEqual((await inspect()).faults, []);
+  for (const id of ["wrong-target", "content", "ignored"]) {
+    const start = a.submissions.length;
+    await run("second", "unconfirmed", "plain", "before-" + id);
+    assert.deepEqual((await inspect()).faults, [unknown(1)]);
+    await run(id, id === "ignored" ? "unconfirmed" : "failed");
+    assert.deepEqual(a.submissions.slice(start), ["second", id]);
+    assert.deepEqual((await inspect()).faults, []);
+  }
+  console.log("先发后回的成功、429 虚报、内容拒单、已识别非系统错误均打断连续计数。");
+}
+
+async function accounts() {
+  await host.close();
+  host = await open("accounts.json");
+  const before = a.submissions.length;
+  await run("debt", "failed");
+  assert.deepEqual((await inspect()).faults, [{ name: "account-A", reason: "account-unpaid", count: 1, stopped: true }]);
+  await host.submit("new", { tasks: [task("same"), task("expired", "two")] });
+  await wait("new", "expired", i => i.status === "failed");
+  const invalid = (await inspect()).faults.find(f => f.reason === "credential-invalid");
+  assert(invalid?.stopped && invalid.name !== a.origin && invalid.name !== "account-A");
+  // 重建同名同版本实例；换临时模块路径以避开 Node 的 import 缓存，内容和配置摘要不变。
+  await host.close();
+  plugins.set("two", generate(a.origin, { classify }).plugin);
+  await copyFile(file("two.mjs"), file("reloaded.mjs"));
+  specs.two.module = "reloaded.mjs";
+  host = await open("accounts.json");
+  await privacy("accounts.json");
+  assert.deepEqual((await inspect()).faults.find(f => f.name === invalid.name), invalid);
+  await host.submit("unbound", { tasks: [task("blocked", "two"), task("another", "plain")] });
+  await wait("unbound", "another", i => i.status === "done");
+  assert.deepEqual(a.submissions.slice(before), ["debt", "expired", "another"], "重建后未恢复的账号不能外发");
+  await restore("account-A");
+  await wait("new", "same", i => i.status === "done");
+  assert.deepEqual((await inspect()).faults, [invalid]);
+  assert.deepEqual(a.submissions.slice(before), ["debt", "expired", "another", "same"]);
+  await restore(invalid.name);
+  await wait("unbound", "blocked", i => i.status === "done");
+  assert.deepEqual(a.submissions.slice(before), ["debt", "expired", "another", "same", "blocked"]);
+  console.log("欠费与凭据失效分别停对应账号，重建实例后停发仍有效且不误停其他实例；逐个恢复不重发拒单。");
+}
+
+async function uploads() {
+  async function via(data: string) {
+    const sha256 = hash("sha256", data);
+    await writeFile(file(sha256), data, { flag: "wx" });
+    return [{ role: "ref", from: { sha256, size: data.length }, via: { $images: {} } }];
+  }
+  const before = a.submissions.length;
+  await host.submit("bad", { tasks: [task("bad", "one", await via("a"))] });
+  await wait("bad", "bad", i => i.status === "failed" || i.status === "unconfirmed");
+  const name = a.origin + "/a/";
+  assert.deepEqual((await inspect()).faults, [{ name, reason: "upload-offline", count: 1, stopped: true }]);
+  const heads = a.calls.heads;
+  const ready = a.origin + "/ready";
+  await host.submit("images", { tasks: [
+    task("need", "one", await via("b")), task("url", "one", [{ role: "ref", from: ready }]),
+  ] });
+  await wait("images", "url", i => i.status === "done");
+  assert.equal(a.calls.heads, heads);
+  assert.equal(a.calls.puts, 1);
+  assert.deepEqual(a.submissions.slice(before), [["url", ready]]);
+  await privacy("default.json");
+  await restore(name);
+  await wait("images", "need", i => i.status === "done");
+  assert.equal(a.calls.puts, 2);
+  assert.deepEqual(a.submissions.slice(before), [["url", ready], ["need", name + hash("sha256", "b")]]);
+  console.log("图床停发只挡新上传，已有 URL 可提交；恢复仅补待发项。");
+}
+
+async function options() {
+  await host.close();
+  for (const value of [1, 2.5]) await assert.rejects(async () => (await open("invalid.json", value)).close(), /consecutive/);
+  host = await open("custom.json", 2);
+  const start = a.submissions.length;
+  await host.submit("late", { tasks: [task("late")] });
+  await wait("late", "late", () => a.submissions.includes("late"));
+  await run("first", "unconfirmed");
+  await run("second", "unconfirmed");
+  assert.deepEqual((await inspect()).faults, [unknown(2, true)]);
+  late.resolve();
+  await wait("late", "late", i => i.status === "done");
+  assert.deepEqual(a.submissions.slice(start), ["late", "first", "second"]);
+  assert.deepEqual((await inspect()).faults, [unknown(2, true)], "迟到的成功回包不能解除停发");
+  await privacy("custom.json");
+  await host.close();
+
+  host = await open("off.json", false);
+  const before = a.submissions.length;
+  for (const id of ["first", "second", "third", "down"]) await run(id, "unconfirmed");
+  assert.deepEqual((await inspect()).faults, [{ name: a.origin, reason: "site-offline", count: 1, stopped: true }]);
+  await privacy("off.json");
+  await host.submit("stop", { tasks: [task("later", "two"), task("next", "other")] });
+  await wait("stop", "next", i => i.status === "done");
+  assert.deepEqual(a.submissions.slice(before), ["first", "second", "third", "down"]);
+  await restore(a.origin);
+  await wait("stop", "later", i => i.status === "done");
+  assert.deepEqual(a.submissions.slice(before), ["first", "second", "third", "down", "later"]);
+  assert.equal((await inspect()).usage.inFlight, 4);
+  console.log("自定义 2 生效，迟到的成功不解禁，拒绝 1 和小数；false 关闭兜底但明确停服仍跨账号停站。");
+}
+
+try {
+  await recovery();
+  await interruptions();
+  await uploads();
+  await options();
+  await accounts();
+} finally {
+  poll.resolve();
+  slowStarted.resolve();
+  slow.resolve();
+  late.resolve();
+  packed.resolve();
+  await host.close();
+}
+assert.doesNotMatch(await readFile(file("events"), "utf8"), raw);
+console.log("管理视图、回执、快照、日志未出现合成凭据、原始错误码、消息或上游动作。");

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { asJson, digest, nested, preflight, validate } from "./bindings.ts";
+import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
   object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
   type Registry, type Schedule, type Task,
@@ -67,7 +68,12 @@ function describe(registry: Registry, action: string, input: Json, managed: bool
   return digest([action, input, Object.fromEntries(versions)]);
 }
 
-export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?: Dispatch, checkpoint?: () => Promise<void>) {
+type Change = "call" | FaultChange;
+
+export function createRuntime(
+  registry: Registry, snapshot: Json = [], dispatch?: Dispatch,
+  checkpoint?: (kind: Change) => Promise<void>, faultState?: FaultState,
+) {
   const data = asJson(snapshot, "调用快照");
   if (!Array.isArray(data) || !data.every(isCall)) throw new Error("调用快照格式错误");
   const records = new Map<string, Call>();
@@ -95,10 +101,10 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
   function healthy() {
     if (failure) throw failure;
   }
-  async function save() {
+  async function save(kind: Change = "call") {
     healthy();
     try {
-      await checkpoint?.();
+      await checkpoint?.(kind);
     } catch (cause) {
       if (!failure) {
         failure = new Error("调用关键状态保存失败，已停止派发", { cause });
@@ -108,6 +114,7 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
     }
     healthy();
   }
+  const faults = createFaults(faultState, checkpoint && save);
 
   async function drain() {
     while (active.size) await Promise.allSettled(Array.from(active.values(), work => work.result));
@@ -239,7 +246,7 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
           return evaluate(child, signal, record ? [...ancestors, record] : ancestors);
         }
         return {
-          signal,
+          action, signal, faults: faults.access,
           get input() { return value; },
           get: value => access(value, false),
           checkPermission(expression) {
@@ -435,5 +442,5 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
     })));
   }
 
-  return { run, status, cleanup, drain, snapshot: () => structuredClone([...records.values()]) };
+  return { run, status, cleanup, drain, faults, snapshot: () => structuredClone([...records.values()]) };
 }

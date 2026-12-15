@@ -4,11 +4,13 @@
 
 ```powershell
 node workflows/generate.ts
+node workflows/faults.ts
 bun run build
 node workflows/delivery.ts
 ```
 
 - [进程内工作流](../../workflows/generate.ts)让十条请求带相同内容，预期只存一份、向同一端点上传一次、生成十次；再核对换端点、链接失效和受理不明。
+- [故障工作流](../../workflows/faults.ts)用合成回包核对跨批停发、普通拒单、图床故障、在途续查和恢复。
 - [托管工作流](../../workflows/delivery.ts)把两个构建产物和外置 JS 放进临时目录，准备合成输入和服务配置，首次查单时关闭服务。重启后应续查 `job-1`，总计一次上传、一次提交、两次查单、一次取件。
 
 ## 选择素材来源
@@ -27,6 +29,41 @@ node workflows/delivery.ts
 
 - [生成渠道](../../plugins/generate/channel.ts)实现 `submit` 和 `query`。`comfy` 接收构造工作流的函数。输出下载限于本源及 `outputOrigins`；续取时按任务号重查链接，核对文件顺序和引用指纹。
 - [示例上传器](../../plugins/generate/upload.ts)要求专用内容端点按账号隔离。对 `endpoint/<sha256>` 做 HEAD，200 需带引号的 SHA-256 ETag 和匹配的 Content-Length，404 或 410 表示缺件。都须返回 `X-Upload-Generation`，同代首传前后不变，失效后换新代号。PUT 携代号和 `If-None-Match: *`，写后再核验。查重键包含摘要、端点、非秘密账号标识 `scope` 和代号。核验不确定时停止补传。
+
+## 给提交错误分类
+
+`createGenerate` 默认按站点 `origin` 统计提交故障，无需配置分类器。查单和取件不参与计数。阈值、跨批计数和管理员操作见[按依赖停发与恢复](../../docs/hosting.md#按依赖停发与恢复)。
+
+在受信 JS 中给 `createGenerate` 传入 `faults`，由 `classify` 同步解释渠道 `submit` 的返回值 `{reply}` 或外发后抛出的 `{error}`。拿到可靠任务号时直接打断计数，跳过分类。分类只影响后续停发，不能把本次受理不明改成拒单。
+
+生成实例的 `faults.site`、`faults.account` 和上传实例的 `faultName` 在同一宿主按原名共享。用稳定、非空且无首尾空白的名称区分依赖。凭据、签名链接、回包原文或异常文本都不得写入名称、进度、状态或日志。
+
+以下业务码仅用于[故障工作流](../../workflows/faults.ts)的合成回包。按实际渠道返回结构取值；随仓 [`comfy`](../../plugins/generate/channel.ts) 未取得任务号时返回 `kind`、`status` 和 `body`。
+
+```js
+const faults = {
+  site: "site-a",
+  account: "account-a1",
+  classify({ reply }) {
+    switch (reply?.body?.code) {
+      case "OUTAGE": return "site-offline";
+      case "UNPAID": return "account-unpaid";
+      case "INVALID_KEY": return "credential-invalid";
+      case "NON_SYSTEM": return "ignored";
+    }
+  },
+};
+```
+
+- **站点**：`site-offline` 立即停该站；`unknown` 按站点累计一次；`ignored` 用于已识别的非系统错误，打断计数。
+- **账号**：`account-unpaid` 和 `credential-invalid` 打断站点计数，只停对应账号。省略 `account` 时，按站点、实例名（`ctx.action`）和版本隔离。用原快照重启后，同站、同名、同版本的实例仍维持停发。跨实例或版本共用账号时，显式指定相同的 `account`，且须与 `site` 不同。
+- **默认判断**：未配置分类器、返回 `undefined` 或抛错时，普通拒单打断计数，受理不明且无可靠任务号计一次 `unknown`。例如 HTTP 429 要看渠道是否明确返回 `kind: "rejected"`；未解释的 5xx 即使明确未受理也参与计数。
+
+### 图床停发
+
+[`createUpload`](../../plugins/generate/upload.ts) 默认按完整 `endpoint` 区分图床，可用 `faultName` 指定依赖名。停发期间，直接使用已有 URL 且省略 `via` 的请求仍可提交。
+
+本例的专用协议用响应头 `X-Upload-Fault: upload-offline` 明示停服。HEAD 核验或 PUT 上传失败时，只有收到这个信号才立即停发该图床。单有 HTTP 503 或 429 按 `unknown` 处理。核验确认文件有效会打断计数，确认缺件则不打断。
 
 ## 按阶段接续
 

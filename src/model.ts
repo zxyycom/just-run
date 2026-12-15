@@ -54,9 +54,19 @@ export type Task = {
   sources: Record<string, string>;
 };
 
+export const faultReasons = ["unknown", "site-offline", "account-unpaid", "credential-invalid", "upload-offline"] as const;
+export type FaultReason = typeof faultReasons[number];
+export type Faults = {
+  stopped(name: string): boolean;
+  wait(name: string, signal: AbortSignal): Promise<void>;
+  observe(name: string, reason: FaultReason | null): void;
+};
+
 export interface Context extends Lease {
+  readonly action: string;
   readonly input: Json;
   readonly signal: AbortSignal;
+  readonly faults: Faults;
   get(value: Json): Promise<Json>;
   checkPermission(expression: Json): void;
   call(expression: Json, input?: Json): Promise<Json>;

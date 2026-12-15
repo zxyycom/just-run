@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { asJson, digest, nested, preflight } from "./bindings.ts";
 import { isCatalogState, openCatalog, type CatalogState } from "./catalog.ts";
 import { readDocument } from "./config.ts";
+import { readFaultState, type FaultState } from "./faults.ts";
 import { object, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { createRuntime, type Call } from "./runtime.ts";
@@ -18,7 +19,7 @@ type Batch = {
   id: string; digest: string; versions: Record<string, string>; schedule: Schedule; items: Item[];
   paused?: boolean; rerun?: boolean;
 };
-type Saved = { limits: Quotas; catalog: CatalogState; batches: Batch[]; calls: Json; scheduler: unknown };
+type Saved = { limits: Quotas; catalog: CatalogState; batches: Batch[]; calls: Json; scheduler: unknown; faults: unknown };
 type Event = { kind: string; revision: number };
 
 // 只索引已确认的公开报告与执行状态。progress 是插件的私有接续信息。
@@ -44,7 +45,8 @@ function snapshot(value: unknown): Saved | undefined {
   if (value === undefined) return;
   if (!object(value) || value.format !== 1 || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
-  const { limits, catalog, batches, scheduler, calls } = value.data;
+  const { limits, catalog, batches, scheduler, calls, faults } = value.data;
+  if (faults === undefined) throw new Error("状态文件缺少故障快照");
   if (!isCatalogState(catalog)
     || !Array.isArray(batches) || !object(scheduler) || !Array.isArray(calls)) throw new Error("状态文件缺少托管记录");
   const ids = new Set<string>();
@@ -56,7 +58,7 @@ function snapshot(value: unknown): Saved | undefined {
     }
     ids.add(batch.id);
   }
-  return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls };
+  return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls, faults };
 }
 
 function missing(task: Task, registry: Registry, versions: Record<string, string>) {
@@ -87,8 +89,10 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
   const store = await openStore(state);
   try {
     const saved = snapshot(store.saved);
-    const catalog = await openCatalog(configPath, config.init, config.catalog, saved);
-    return await start(store, catalog, saved, log);
+    const { consecutive, ...init } = object(config.init) ? config.init : {};
+    const faultState = readFaultState(consecutive, saved?.faults);
+    const catalog = await openCatalog(configPath, init, config.catalog, saved);
+    return await start(store, catalog, faultState, saved, log);
   } catch (error) {
     await store.close();
     throw error;
@@ -97,12 +101,13 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
 
 async function start(
   store: Awaited<ReturnType<typeof openStore>>, catalog: Awaited<ReturnType<typeof openCatalog>>,
-  saved?: Saved, log?: string,
+  faultState: FaultState, saved?: Saved, log?: string,
 ) {
   const limits = catalog.limits;
   const batches = new Map(saved?.batches.map(batch => [batch.id, batch]));
   const scheduler = createScheduler(limits, saved?.scheduler);
-  const runtime = createRuntime(catalog.bindings(), saved?.calls, scheduler, () => checkpoint("call"));
+  const runtime = createRuntime(catalog.bindings(), saved?.calls, scheduler, checkpoint, faultState);
+  const { faults } = runtime;
   let confirmed = callsByPosition(runtime.snapshot());
   const active = new Map<Item, AbortController>();
   const unavailable = new Map<Item, string>();
@@ -140,7 +145,7 @@ async function start(
     try {
       const data = {
         limits, catalog: catalog.snapshot(), batches: [...batches.values()],
-        scheduler: scheduler.snapshot(), calls: runtime.snapshot(),
+        scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(),
       } satisfies Saved;
       const checksum = hash("sha256", JSON.stringify(data));
       if (checksum === persisted) return await writing;
@@ -321,7 +326,10 @@ async function start(
   }
 
   function inspect() {
-    return { limits: { ...limits }, usage: scheduler.usage(), items: scheduler.inspect(), plugins: catalog.inspect() };
+    return {
+      limits: { ...limits }, usage: scheduler.usage(), items: scheduler.inspect(),
+      plugins: catalog.inspect(), faults: faults.inspect(),
+    };
   }
 
   async function manage(action: string, input: Json) {
@@ -334,6 +342,17 @@ async function start(
       case "inspect":
         fields();
         return inspect();
+      case "restore-fault": {
+        fields("name");
+        const name = nameOf(input.name, "name");
+        if (!faults.access.stopped(name)) fail(409, "该依赖没有待恢复的故障停发");
+        try {
+          await faults.restore(name);
+        } catch (error) {
+          throw failed ?? error;
+        }
+        return inspect();
+      }
       case "set-limit": {
         fields("name", "value", "limit", "dryRun");
         const name = nameOf(input.name, "name");

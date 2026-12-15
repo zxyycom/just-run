@@ -4,6 +4,7 @@ import { mkdir, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createBlobs, fingerprint } from "../../src/blobs.ts";
 import { object, type Json } from "../../src/model.ts";
+import type { submission } from "./faults.ts";
 import { publicUrl } from "./upload.ts";
 
 export type Prompt = {
@@ -53,7 +54,12 @@ export function connect(options: Connection) {
   const outputs = new Set([origin, ...(options.outputOrigins ?? []).map(item => new URL(publicUrl(item)).origin)]);
   const key = Symbol("apiKey");
 
-  function site(method: "POST" | "GET", signal: AbortSignal, beforeSend: () => void): Site {
+  type Sending = {
+    gate: ReturnType<typeof submission>;
+    phase: "preparing" | "held" | "sent" | "cancelled";
+    status?: number;
+  };
+  function site(method: "POST" | "GET", signal: AbortSignal, sending?: Sending): Site {
     let used = false;
     return {
       origin, model,
@@ -78,9 +84,29 @@ export function connect(options: Connection) {
           const timed = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
           signal.throwIfAborted();
           used = true;
-          beforeSend();
-          const response = await fetch(url, { method, headers, body, signal: timed, redirect: "error" });
-          return { ok: response.ok, status: response.status, body: await response.json().catch(() => null) };
+          // 渠道可能异步组包。最后一次检查与 fetch 之间不让出执行权。
+          if (sending) {
+            if (sending.gate.blocked()) {
+              sending.phase = "held";
+              throw new Error("生成依赖已停发");
+            }
+            sending.phase = "sent";
+          }
+          try {
+            const response = await fetch(url, { method, headers, body, signal: timed, redirect: "error" });
+            if (sending) sending.status = response.status;
+            const data = await response.json().catch(error => {
+              if (error instanceof SyntaxError) return null;
+              throw error;
+            });
+            return { ok: response.ok, status: response.status, body: data };
+          } catch (error) {
+            if (sending && signal.aborted && timed.reason === signal.reason) sending.phase = "cancelled";
+            throw error;
+          } finally {
+            // 以响应体读完或传输异常为界。之后发生的本地停止不能抹掉上游事实。
+            if (sending?.phase === "sent") sending.gate.received();
+          }
         },
       },
     };
@@ -100,26 +126,46 @@ export function connect(options: Connection) {
   }
 
   return {
-    async submit(input: Prompt, signal: AbortSignal) {
-      let sent = false;
+    origin,
+    async submit(input: Prompt, signal: AbortSignal, gate: Sending["gate"]) {
+      const sending: Sending = { gate, phase: "preparing" };
+      let reply: unknown;
+      let id: string | undefined;
+      let rejected = false;
+      let system = false;
       try {
-        const reply = await module.submit(input, site("POST", signal, () => { sent = true; }));
+        reply = await module.submit(input, site("POST", signal, sending));
+        if (sending.phase === "held") return { kind: "held" } as const;
+        if (sending.phase === "cancelled") return { kind: "unknown" } as const;
+        // 渠道也可能在读字段时才解包。解析抛错仍须结清当前回包的计数位置。
         if (object(reply)) {
-          if (reply.kind === "rejected") return { kind: "rejected" } as const;
-          if ((reply.kind === "pending" || reply.kind === "acceptance-unknown") && taskId(reply.taskId)
-            && (reply.model === undefined || reply.model === model)) {
-            return { kind: "pending", id: reply.taskId } as const;
+          const kind = reply.kind;
+          if (kind === "pending" || kind === "acceptance-unknown") {
+            const value = reply.taskId;
+            if (taskId(value) && (reply.model === undefined || reply.model === model)) id = value;
+          } else if (kind === "rejected") {
+            rejected = true;
+            system = (sending.status ?? 0) >= 500 || (typeof reply.status === "number" && reply.status >= 500);
           }
         }
-      } catch {
-        if (!sent) return { kind: "invalid" } as const;
+      } catch (error) {
+        if (sending.phase === "held") return { kind: "held" } as const;
+        if (sending.phase === "preparing") return { kind: "invalid" } as const;
+        if (sending.phase === "sent") gate.observe({ error }, "unknown");
+        return { kind: rejected ? "rejected" : "unknown" } as const;
       }
-      return { kind: "unknown" } as const;
+      if (id) {
+        gate.accepted();
+        return { kind: "pending", id } as const;
+      }
+      // 明确未受理不能排除系统故障。分类只影响停发，不改写受理事实。
+      gate.observe({ reply }, rejected && !system ? null : "unknown");
+      return { kind: rejected ? "rejected" : "unknown" } as const;
     },
 
     async query(id: string, signal: AbortSignal) {
       // 断连、查无记录、身份不符都不结束在途工作。
-      const reply = await module.query({ id, model }, site("GET", signal, () => {})).catch(() => null);
+      const reply = await module.query({ id, model }, site("GET", signal)).catch(() => null);
       if (object(reply) && reply.taskId === id && (reply.model === undefined || reply.model === model)) {
         if (reply.kind === "failed") return { kind: "failed" } as const;
         if (reply.kind === "completed") {
@@ -168,7 +214,8 @@ export function comfy(workflow: (input: Prompt) => Json): Channel {
         method: "POST", path: "/prompt", body: { prompt: workflow(input), client_id: randomUUID() },
       });
       if (ok && object(body) && taskId(body.prompt_id)) return { kind: "pending", taskId: body.prompt_id };
-      return status === 400 && object(body) && body.error ? { kind: "rejected" } : { kind: "acceptance-unknown" };
+      const kind = status === 400 && object(body) && body.error ? "rejected" : "acceptance-unknown";
+      return { kind, status, body };
     },
     async query({ id }, ctx) {
       const { ok, body } = await ctx.site.request({ method: "GET", path: "/history/" + encodeURIComponent(id) });

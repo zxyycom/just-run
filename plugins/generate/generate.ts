@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createBlobs } from "../../src/blobs.ts";
 import { object, type Binding, type Context, type Json, type Quotas } from "../../src/model.ts";
 import { connect, taskId, type Connection, type Prompt } from "./channel.ts";
-import { watchSubmissions, type SubmissionFaults } from "./faults.ts";
+import { faultName, submission, type FaultOptions } from "./faults.ts";
 import { content, contentSchema, expression, publicUrl, type Content } from "./upload.ts";
 
 type Generate = Connection & {
@@ -13,7 +13,7 @@ type Generate = Connection & {
   maxMedia: number;
   uploads?: Record<string, readonly string[]>;
   submit?: Quotas;
-  faults?: SubmissionFaults;
+  faults?: FaultOptions;
   inFlight?: Quotas;
   pollMs?: number;
   reconcile?: (attempt: string, signal: AbortSignal) => Promise<{ id: string } | "rejected">;
@@ -101,10 +101,12 @@ type Collection = { refs: string[]; files: Content[] };
 
 export function createGenerate(options: Generate): Binding {
   const { root, version, authorize, inFlight = {}, faults, pollMs = 2000 } = options;
-  const dependencies = faults?.dependencies ?? [];
-  const submit = { ...Object.fromEntries(dependencies.map(d => [d.name, 1])), ...(options.submit ?? { submit: 1 }) };
+  const submit = options.submit ?? { submit: 1 };
   if (Object.keys(submit).some(name => Object.hasOwn(inFlight, name))) throw new Error("提交与在途额度不能重名");
-  const channel = connect(faults ? { ...options, module: watchSubmissions(options.module, faults) } : options);
+  const channel = connect(options);
+  const site = faultName(faults?.site ?? channel.origin);
+  const account = faults?.account === undefined ? undefined : faultName(faults.account);
+  if (site === account) throw new Error("生成站点和账号须使用不同的故障依赖名");
   const blobs = createBlobs(root);
 
   async function failed(ctx: Context, reason: string): Promise<never> {
@@ -164,28 +166,43 @@ export function createGenerate(options: Generate): Binding {
 
   async function start(input: Json, ctx: Context) {
     if (authorize() !== true) throw new Error("未授权向指定生成站点提交");
+    // 同名同版实例重建后沿用停发状态，不能靠凭据、随机数或模型名标识账号。
+    const dependency = account ?? "account:" + JSON.stringify([site, ctx.action, version]);
+    const gate = submission(ctx, site, dependency, faults?.classify);
     ctx.report({ stage: "preparing" });
     await ctx.save({ stage: "preparing" });
-    const prompt = await prepare(input, ctx, options);
+    let prompt: Prompt | undefined;
     const attempt = randomUUID();
     for (;;) {
-      for (const dependency of dependencies) dependency.check();
-      await usage(ctx, { ...submit, ...inFlight });
+      const name = gate.blocked();
+      if (name) {
+        await ctx.faults.wait(name, ctx.signal);
+        continue;
+      }
+      if (!prompt) {
+        prompt = await prepare(input, ctx, options);
+        continue; // 上传期间也可能停发。
+      }
+      if (!ctx.setUsage({ ...submit, ...inFlight }).ok) {
+        await ctx.wait();
+        continue;
+      }
       ctx.report({ stage: "sending", attempt });
       await ctx.save({ stage: "sending", attempt });
-      // 别的提交可能在保存意图期间停发。此处尚未进渠道，退回准备态等待原额恢复。
-      if (!dependencies.some(d => d.stopped)) break;
-      await usage(ctx, {});
+      ctx.signal.throwIfAborted();
+      if (authorize() !== true) return failed(ctx, "提交前授权已撤回");
+      if (!gate.blocked()) {
+        const reply = await channel.submit(prompt, ctx.signal, gate);
+        if (reply.kind === "invalid") return failed(ctx, "渠道提交前校验失败，请检查参数和受信绑定");
+        if (reply.kind === "rejected") return failed(ctx, "生成提交明确未受理");
+        if (reply.kind === "unknown") return isolate(ctx, attempt);
+        if (reply.kind === "pending") return follow(ctx, reply.id);
+      }
+      // 保存意图或异步组包期间停发，确认尚未进入 POST 才能退回准备态。
+      ctx.setUsage({});
       ctx.report({ stage: "preparing" });
       await ctx.save({ stage: "preparing" });
     }
-    ctx.signal.throwIfAborted();
-    if (authorize() !== true) return failed(ctx, "提交前授权已撤回");
-    const reply = await channel.submit(prompt, ctx.signal);
-    if (reply.kind === "invalid") return failed(ctx, "渠道提交前校验失败，请检查参数和受信绑定");
-    if (reply.kind === "rejected") return failed(ctx, "生成提交明确未受理");
-    if (reply.kind === "unknown") return isolate(ctx, attempt);
-    return follow(ctx, reply.id);
   }
 
   return {

@@ -56,12 +56,38 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 | 命令 | 效果 |
 | --- | --- |
-| `manage inspect` | 查看实例版本、可用性、共享上限、实际占用和派发状态 |
+| `manage inspect` | 查看实例版本、可用性、共享上限、实际占用、派发状态和[依赖故障](#按依赖停发与恢复) `faults` |
+| `manage restore-fault '{"name":"site-a"}'` | [恢复指定依赖](#按依赖停发与恢复)并清零连续计数 |
 | `manage set-limit '{"name":"cpu","value":1}'` | 修改已有额度的上限，保留当前占用。加 `"dryRun":true` 只看拟议值和现状 |
 | `manage register '{"name":"count","alias":"next"}'` | 用配置顶层 `catalog.next` 中已部署、带显式版本的受信模块描述切换新提交的绑定 |
 | `manage unload '{"name":"count"}'` | 停用新提交对该名字的绑定，保留旧调用需要的版本 |
 | `cleanup trial` | 只清理整批已结算记录。仍被其他批次引用时拒绝，外置文件另管 |
 | `shutdown` | 关闭服务，等待收尾并保存状态，不代表上游取消 |
+
+## 按依赖停发与恢复
+
+同一宿主按依赖名跨批统计，**默认连续 3 次未识别故障就停发该依赖**。冷启动时可用 `init.consecutive` 为所有依赖设置阈值（至少为 2 的安全整数），或设为 `false` 只关闭连续计数。重启沿用快照中的阈值、计数和停发状态。
+
+| `manage inspect` 中的 `faults[].reason` | 停发条件 |
+| --- | --- |
+| `unknown` | 同一依赖按提交回包顺序累计到阈值，错误码和原文可以不同 |
+| `site-offline`、`upload-offline` | 确认站点或图床停服，立即停对应站点或图床 |
+| `account-unpaid`、`credential-invalid` | 确认欠费或凭据失效，立即停对应账号 |
+
+停发前，同一依赖的成功、明确的普通拒单或已识别的非系统错误打断连续计数，其他依赖的回包不影响它。首项试运行关闭，各项无需等首项成功，并发时可能已有更多请求发出。
+
+**停发只拦需要该依赖的新外发**。在途任务按原身份续查、取件；受理不明的保留适用占用，先对账。停发不改共享额度，迟到的成功回包、批次 `resume` 和 `set-limit` 都不能解除停发。
+
+### 管理员恢复
+
+以下示例沿用[共享环境的授权配置](#准备与连接)。在 Just Run 根目录操作：
+
+1. 运行 `node src/cli.ts manage --connect 127.0.0.1:7310 --token-env JR_ADMIN inspect`。查看 `faults` 数组，例如 `[{"name":"site-a","reason":"unknown","count":3,"stopped":true}]`。只有 `stopped: true` 才能恢复；仍在计数或没有记录时，恢复请求返回 409。
+2. 核实故障已排除、允许等待项继续外发后，用返回的 `name` 执行 `node src/cli.ts manage --connect 127.0.0.1:7310 --token-env JR_ADMIN restore-fault '{"name":"site-a"}'`。恢复会清零并移除该条记录，等待项重新检查派发条件。失败项和受理不明项不会自动重发。
+
+### 插件如何报告故障
+
+[Generate 的分类规则](../examples/generate/README.md#给提交错误分类)由受信实例配置。自定义插件在新外发前用 `await ctx.faults.wait(name, ctx.signal)` 等待放行，异步准备后在发送前用 `ctx.faults.stopped(name)` 复核。收到提交结果时同步调用 `ctx.faults.observe(name, reason)`，传入表中的[固定原因](../src/model.ts)或用 `null` 打断计数。普通函数抛错不会自动触发停发。
 
 ## 保存和恢复
 

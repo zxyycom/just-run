@@ -1,6 +1,12 @@
 # Just Run
 
-把重复请求写成一份公共输入和几处差异。先用 `preview` 看每项的动作、输入和来源，再选执行方式：当前进程取结果用 `run`；跨客户端共享额度、离开终端后继续或重启接续，用 [`submit` 托管](docs/hosting.md)。
+把重复请求写成一份公共输入和几处差异。按当前任务选择入口：
+
+| 目标 | 入口 |
+| --- | --- |
+| 核对每项的动作、输入和来源，在当前进程取结果 | 用本地插件配置先 `preview`，再 `run`，见下方示例 |
+| 跨客户端共享额度、离开终端后继续或重启接续 | 用 [`submit` 托管](docs/hosting.md)，按提交号逐项查结果；本机文件由 [`submit --inputs`](docs/hosting.md#传入文件与取件) 解析 |
+| 已提交的请求不再推进 | [按回执排查](docs/hosting.md#根据回执继续)，区分暂停、额度不足、依赖停发和受理不明 |
 
 ## 运行三镜头示例
 
@@ -14,11 +20,13 @@ node src/cli.ts run --config examples/local.yaml examples/shots.yaml
 
 [请求](examples/shots.yaml)把参考图、画幅和 5 秒时长写在 `run`，只在 `pull-back` 中改为 10 秒。预览输出三项，按 `id` 核对 `action` 和 `input`。例如，第三项的 `sources["/duration"]` 指向原文 `/variants/pull-back/duration`。预览检查绑定和输入，不运行插件的 `key` 或默认函数。运行成功返回 `[{id, result}, …]`，本例用合成任务号和素材地址。
 
-需要试跑实际的上传、提交和取件流程，见 [Generate 回环示例](examples/generate/README.md)。
+用合成数据试跑上传、生成提交、中断接续和取件，见 [Generate 回环示例](examples/generate/README.md)。
 
 ## 写请求
 
-请求和配置都可用 YAML 或 JSON。快捷命令 `node src/cli.ts run --config examples/local.yaml count hello` 等价于 `run: {$count: hello}`，末尾参数按字符串传入，结果为 `[{"id":"default","result":5}]`。
+请求和配置都可用 JSON 或单文档 YAML 1.2，对象键须为字符串且不能重复。YAML 不支持锚点、别名或显式标签，复用请求输入用 `$ref` 和 `$merge`。
+
+快捷命令 `node src/cli.ts run --config examples/local.yaml count hello` 等价于 `run: {$count: hello}`，末尾参数按字符串传入，结果为 `[{"id":"default","result":5}]`。
 
 | 目标 | 请求写法 |
 | --- | --- |
@@ -50,7 +58,7 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 
 [配置](examples/managed.yaml)的 `limits` 提供两份 `cpu`，`count` 每次按 `uses` 占一份。[请求](examples/batch.yaml)在 `tasks` 同级写 `schedule.limits`，把本批限制为一份。两项依次取得名额，结果分别为 5 和 6。上限可为零，占用量须为正整数；额度名须已在共享配置中定义。`schedule.priority` 默认为 0，值越大越先从可派发项中选取，不抢占运行项。
 
-两次 `run` 各管各的额度。程序内要共享额度，按[调度工作流](workflows/scheduled.ts)复用调度器。读取请求时用 [`expandRequest`](src/request.ts) 同时取出 `tasks` 和 `schedule`，将后者传给 `runtime.run(tasks, batchId, signal, schedule)`。
+两次 CLI `run` 各自创建运行时，额度、查重结果和故障计数互相独立。程序内跨批共享额度可按[调度工作流](workflows/scheduled.ts)复用调度器；要同时共享查重和依赖停发状态，复用同一个 [`runtime`](src/runtime.ts)。用 [`expandRequest`](src/request.ts) 取出 `tasks` 和 `schedule`，调用 `runtime.run(tasks, batchId, signal, schedule)`。
 
 ## 绑定插件
 
@@ -71,9 +79,19 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 ## 占用、失败与接续
 
 - **调整占用**：受调度的插件用 `ctx.setUsage({cpu: 1})` 提交完整新用量，省略的额度即归还。返回 `ok: false` 时保留原占用，查 `reasons` 或 `paused`，需要等待时 `await ctx.wait()` 后重新申请。子项需要父项持有的唯一名额时，先用 `ctx.setUsage({})` 让出，再等子项竞争。
-- **报告与保存**：`ctx.report(value)` 报告可合并的进度。需要接续时，用 `await ctx.save(progress)` 保存非空接续信息。恢复时由 `resume(progress, ctx)` 按原身份续办，原输入在 `ctx.input`。本地 `run` 不自动落盘。
-- **确认失败**：已确认当前调用终止且失败时，调用 `ctx.fail(reason)` 抛出脱敏原因，任其向外传播。保存进度后抛普通异常会保留接续机会；子调用的 `fail` 也只确认子调用。外部受理不明时保留身份，按[托管恢复规则](docs/hosting.md#保存和恢复)核对。
+- **报告与保存**：`ctx.report(value)` 替换最近一次公开进度。用 `await ctx.save(progress)` 单独保存非 `null` 的私有接续信息，供 `resume(progress, ctx)` 按原身份续办，原输入在 `ctx.input`。本地 `run` 不自动落盘；程序内的 `runtime.snapshot()` 只含调用记录，跨重启保存调度与故障状态见[托管快照](docs/hosting.md#保存和恢复)。
+- **确认失败**：确认当前调用终止且失败时，把脱敏后的原因传给 `ctx.fail(reason)`，让异常向外传播。保存接续信息后抛普通异常会保留接续机会；子调用的 `fail` 只确认子调用。外部受理不明时保留身份，按[托管恢复规则](docs/hosting.md#保存和恢复)核对。
 - **停止**：用 `ctx.signal` 响应停止。共享调用的最后一个等待者离开时才通知它停止。可选的 `cancel(progress, ctx)` 处理已保存的外部工作；关闭服务时按接续处理。
+
+### 插件如何报告故障
+
+抛错或调用 `ctx.fail` 不会自动累计依赖故障。要让后续请求遵守[按依赖停发与恢复](docs/hosting.md#按依赖停发与恢复)的规则，插件需主动检查和报告：
+
+1. 为每个依赖选稳定、非空、无首尾空白的非秘密名称。同一运行时按名称共享计数和停发状态。
+2. 新外发前用 `await ctx.faults.wait(name, ctx.signal)` 等待放行。异步准备后，紧邻发送前再用 `ctx.faults.stopped(name)` 检查全部所需依赖；若已停发，回到等待步骤。
+3. 按回包顺序同步调用 `ctx.faults.observe(name, reason)`，传入[固定原因](src/model.ts)或用 `null` 打断连续计数。随仓 Generate 已实现[提交分类与图床核验](examples/generate/README.md#给提交错误分类)。
+
+自行嵌入运行时时，用 `runtime.faults.inspect()` 查看故障，核实后用 `await runtime.faults.restore(name)` 解除停发。托管服务由[管理员恢复](docs/hosting.md#管理员恢复)。
 
 ## 维护与复跑
 

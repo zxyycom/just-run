@@ -49,6 +49,23 @@ function isCall(value: Json): value is Call {
       || (status === "done" && result !== undefined));
 }
 
+// 保存时每个输入、结果、报告和接续值各自受限，恢复时不能让所有批次共用一份请求预算。
+function readCall(value: Json): Call {
+  if (!isCall(value)) throw new Error("调用快照格式错误");
+  const { callId, action, version, positions, key, origin, report, progress, state } = value;
+  const record: Call = {
+    callId, action, version, positions: { ...positions },
+    state: state.status === "done"
+      ? { status: "done", result: asJson(state.result, "调用快照结果") }
+      : { status: state.status },
+  };
+  if (key !== undefined) record.key = key;
+  if (origin) record.origin = { path: origin.path.slice(), input: asJson(origin.input, "调用快照输入") };
+  if (report !== undefined) record.report = asJson(report, "调用快照进度");
+  if (progress !== undefined) record.progress = asJson(progress, "调用快照接续信息");
+  return record;
+}
+
 function bindingFor(registry: Registry, action: string): Binding {
   const binding = registry.get(action);
   if (!binding) throw new Error("$" + action + "：未绑定实例");
@@ -74,13 +91,13 @@ export function createRuntime(
   registry: Registry, snapshot: Json = [], dispatch?: Dispatch,
   checkpoint?: (kind: Change) => Promise<void>, faultState?: FaultState,
 ) {
-  const data = asJson(snapshot, "调用快照");
-  if (!Array.isArray(data) || !data.every(isCall)) throw new Error("调用快照格式错误");
+  if (!Array.isArray(snapshot)) throw new Error("调用快照格式错误");
   const records = new Map<string, Call>();
   const positions = new Map<string, Position>();
   const shared = new Map<string, Call>();
   const active = new Map<string | Call, Flight>();
-  for (const record of data) {
+  let progressRevision = 0;
+  for (const record of snapshot.map(readCall)) {
     if (records.has(record.callId)) throw new Error("调用快照身份重复");
     records.set(record.callId, record);
     for (const [at, description] of Object.entries(record.positions)) {
@@ -108,8 +125,8 @@ export function createRuntime(
     } catch (cause) {
       if (!failure) {
         failure = new Error("调用关键状态保存失败，已停止派发", { cause });
-        // 没有宿主代为关闭时也要解除本地等待；保留队列和占用，不能误发外部取消。
-        for (const [id, work] of active) if (typeof id !== "string") work.controller.abort("shutdown");
+        // 求键也可能正在等依赖恢复。两层都按关停解除等待，不能误发外部取消。
+        for (const work of active.values()) work.controller.abort("shutdown");
       }
     }
     healthy();
@@ -170,10 +187,11 @@ export function createRuntime(
           work.controller.abort(signal.reason);
           if (signal.reason !== "shutdown") return;
         }
-        reject(new Error("已取消等待", { cause: signal.reason }));
+        reject(failure ?? new Error("已取消等待", { cause: signal.reason }));
       }
       signal.addEventListener("abort", stop, { once: true });
-      work.result.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+      work.result.then(resolve, error => reject(failure ?? error))
+        .finally(() => signal.removeEventListener("abort", stop));
     });
   }
 
@@ -257,7 +275,11 @@ export function createRuntime(
             bindingFor(frozen, slot.action).plugin.default.checkPermission?.();
           },
           call: (expression, input) => access(expression, true, input),
-          setUsage: uses => managed().setUsage(uses),
+          setUsage(uses) {
+            const result = managed().setUsage(uses);
+            if (result.ok) progressRevision++;
+            return result;
+          },
           async wait() { await managed().wait(); },
           fail(reason) {
             healthy();
@@ -272,11 +294,13 @@ export function createRuntime(
             signal.throwIfAborted();
             if (!record || record.state.status !== "running") throw new Error(location + "：此阶段不能报告进度");
             record.report = asJson(progress, location + " 进度");
+            progressRevision++;
           },
           async save(progress) {
             healthy();
             signal.throwIfAborted();
             if (!record || record.state.status !== "running") throw new Error(location + "：此阶段不能保存进度");
+            if (progress === null) throw new Error(location + "：接续信息不能为 null");
             record.progress = asJson(progress, location + " 接续信息");
             await save();
             signal.throwIfAborted();
@@ -442,5 +466,9 @@ export function createRuntime(
     })));
   }
 
-  return { run, status, cleanup, drain, faults, snapshot: () => structuredClone([...records.values()]) };
+  return {
+    run, status, cleanup, drain, faults,
+    get progressRevision() { return progressRevision; },
+    snapshot: () => structuredClone([...records.values()]),
+  };
 }

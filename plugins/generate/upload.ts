@@ -2,8 +2,8 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createBlobs } from "../../src/blobs.ts";
-import { object, type Binding, type Context, type Faults, type Json } from "../../src/model.ts";
-import { faultName } from "./faults.ts";
+import { object, type Binding, type Context, type Json } from "../../src/model.ts";
+import { faultName, faultRound } from "./faults.ts";
 
 export type Content = { sha256: string; size: number };
 
@@ -61,42 +61,46 @@ export function createUpload(options: Upload): Binding {
   }
 
   // 只接受受信端点明确的停服信号，裸 503、429 等未解释的错误走连续计数。
-  function failure(faults: Faults, reply?: Response) {
-    const offline = reply?.headers.get("x-upload-fault") === "upload-offline";
-    faults.observe(name, offline ? "upload-offline" : "unknown");
+  function offline(reply: Response) {
+    return reply.headers.get("x-upload-fault") === "upload-offline";
   }
 
-  async function probe(file: Content, faults: Faults, verifying = false) {
+  type Round = ReturnType<typeof faultRound>;
+  const generationId = /^[\w-]{1,100}$/;
+  async function probe(file: Content, round: Round, signal: AbortSignal, expected?: string) {
     const url = new URL(file.sha256, endpoint).href;
     if (!await blobs.has(file.sha256)) throw new Error("托管素材缺失或损坏，请按原摘要补件");
     if ((await stat(join(root, file.sha256))).size !== file.size) throw new Error("托管素材大小与声明不符");
     permitted();
-    if (!verifying && faults.stopped(name)) return;
-    const reply = await fetch(url, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(timeoutMs) })
+    if (!expected && !round.current()) return;
+    signal.throwIfAborted();
+    const timed = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+    const reply = await fetch(url, { method: "HEAD", redirect: "error", signal: timed })
       .catch(() => {
-        failure(faults);
+        if (!signal.aborted || timed.reason !== signal.reason) round.observe("unknown");
         throw new Error("上传链接核验超时或连接失败，未补传");
       });
     const generation = reply.headers.get("x-upload-generation");
-    if (!generation || !/^[\w-]{1,100}$/.test(generation)
-      || (reply.status !== 404 && reply.status !== 410 && !(reply.status === 200
-        && reply.headers.get("etag") === '"' + file.sha256 + '"'
-        && reply.headers.get("content-length") === String(file.size)))) {
-      failure(faults, reply);
+    const valid = reply.status === 200 && reply.headers.get("etag") === '"' + file.sha256 + '"'
+      && reply.headers.get("content-length") === String(file.size);
+    // 只有发布前的缺件才允许 PUT。写后或接续必须确认同代，不能先清零再判错。
+    const missing = !expected && (reply.status === 404 || reply.status === 410);
+    const stopped = offline(reply);
+    if (stopped || !generation || !generationId.test(generation)
+      || (!valid && !missing) || (expected && generation !== expected)) {
+      round.observe(stopped ? "upload-offline" : "unknown");
       throw new Error("上传链接核验不确定，未补传（HTTP " + reply.status + "）");
     }
-    // 缺件只表示接下来要做 PUT，不能用它冲掉连续上传失败。
-    if (reply.status === 200) faults.observe(name, null);
-    return { url, generation, valid: reply.status === 200 };
+    if (valid) round.observe(null);
+    return { url, generation, valid };
   }
 
-  // 只合并正在进行的只读请求，不用超时缓存掩盖失效，也不让一个等待者取消其他人。
-  const checking = new WeakMap<Faults, Map<string, ReturnType<typeof probe>>>();
+  // 只合并同一轮的在途核验。最后一个等待者退出才中止 HEAD，本地停止不计图床故障。
+  type Check = { controller: AbortController; result: ReturnType<typeof probe>; waiters: number };
+  const checking = new WeakMap<Round, Map<string, Check>>();
   async function inspect(file: Content, ctx: Context, executing = false) {
     const { faults, signal } = ctx;
     const id = file.sha256 + ":" + file.size;
-    const group = checking.get(faults) ?? new Map<string, ReturnType<typeof probe>>();
-    checking.set(faults, group);
     for (;;) {
       signal.throwIfAborted();
       if (faults.stopped(name)) {
@@ -104,13 +108,30 @@ export function createUpload(options: Upload): Binding {
         await faults.wait(name, signal);
         continue;
       }
+      const round = faultRound(faults, name);
+      const group = checking.get(round) ?? new Map<string, Check>();
+      checking.set(round, group);
       let pending = group.get(id);
       if (!pending) {
-        pending = probe(file, faults).finally(() => group.delete(id));
+        const controller = new AbortController();
+        pending = { controller, result: probe(file, round, controller.signal), waiters: 0 };
         group.set(id, pending);
       }
-      const link = await pending;
-      if (link) return link;
+      pending.waiters++;
+      const stopped = Promise.withResolvers<never>();
+      const abort = () => stopped.reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        const link = await Promise.race([pending.result, stopped.promise]);
+        signal.throwIfAborted();
+        if (link && round.current()) return { ...link, round };
+      } finally {
+        signal.removeEventListener("abort", abort);
+        if (--pending.waiters === 0) {
+          group.delete(id);
+          pending.controller.abort();
+        }
+      }
     }
   }
 
@@ -119,44 +140,46 @@ export function createUpload(options: Upload): Binding {
     const { faults, signal } = ctx;
     // 已经保存 PUT 意图的调用即使在停发期间也只核验原单，不再进入上传分支。
     if (progress !== undefined && !(object(progress) && progress.stage === "preparing")) {
-      const link = await probe(file, faults, true);
-      if (!object(progress) || progress.stage !== "uploading" || !link?.valid
-        || progress.sha256 !== file.sha256 || progress.generation !== link.generation
+      if (!object(progress) || progress.stage !== "uploading" || progress.sha256 !== file.sha256
+        || typeof progress.generation !== "string" || !generationId.test(progress.generation)
         || progress.endpoint !== endpoint.href || progress.scope !== scope) {
         throw new Error("上传受理不明，须核对原端点，未重发");
       }
+      const link = await probe(file, faultRound(faults, name), signal, progress.generation);
+      if (!link) throw new Error("上传受理不明，未重发");
       return { url: link.url, sha256: file.sha256 };
     }
     for (;;) {
       const link = await inspect(file, ctx, true);
       signal.throwIfAborted();
       if (link.valid) return { url: link.url, sha256: file.sha256 };
-      if (faults.stopped(name)) continue;
+      if (!link.round.current()) continue;
       await ctx.save({ stage: "uploading", sha256: file.sha256, generation: link.generation, endpoint: endpoint.href, scope });
-      if (faults.stopped(name)) continue;
+      if (!link.round.current()) continue;
       const stream = await blobs.get(file.sha256);
       try {
         permitted();
         signal.throwIfAborted();
-        if (faults.stopped(name)) continue;
+        if (!link.round.current()) continue;
+        const timed = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
         const init: RequestInit = {
           method: "PUT", duplex: "half", headers: { "content-length": String(file.size),
             "if-none-match": "*", "x-upload-generation": link.generation },
-          body: Readable.toWeb(stream), signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)]),
+          body: Readable.toWeb(stream), signal: timed,
         };
         const reply = await fetch(link.url, { ...init, redirect: "error" }).catch(() => {
-          if (!signal.aborted) failure(faults);
+          if (!signal.aborted || timed.reason !== signal.reason) link.round.observe("unknown");
           throw new Error("上传结果不明，请核对端点");
         });
-        const accepted = reply.ok || reply.status === 412;
-        if (!accepted) failure(faults, reply);
+        const stopped = offline(reply);
+        const accepted = !stopped && (reply.ok || reply.status === 412);
+        if (!accepted) link.round.observe(stopped ? "upload-offline" : "unknown");
         await reply.body?.cancel();
         if (!accepted) throw new Error("上传未确认（HTTP " + reply.status + "）");
       } finally {
         stream.destroy();
       }
-      const verified = await probe(file, faults, true);
-      if (!verified?.valid || verified.generation !== link.generation) throw new Error("上传后链接未通过核验");
+      await probe(file, link.round, signal, link.generation);
       return { url: link.url, sha256: file.sha256 };
     }
   }

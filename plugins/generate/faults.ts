@@ -13,50 +13,73 @@ export function faultName(name: string) {
   return name;
 }
 
-// 到达时排位置，解包后填分类。只按站点排列计数，不等待其他账号的提交或查单。
+// 同一宿主的同名依赖共享本轮回包。停发即作废整轮，恢复后旧请求仍按原单
+// 处理，但不能打断新计数、重新停发或占着新一轮的队首。
 type Entry = { reason?: "unknown" | null };
-const replies = new WeakMap<Faults, Map<string, Entry[]>>();
+type Round = { queue: Entry[]; current(): boolean; observe(reason: FaultReason | null): void };
+const rounds = new WeakMap<Faults, Map<string, Round>>();
+
+export function faultRound(faults: Faults, name: string): Round {
+  const names = rounds.get(faults) ?? new Map<string, Round>();
+  const prior = names.get(name);
+  if (prior?.current()) return prior;
+  rounds.set(faults, names);
+  const round: Round = {
+    queue: [],
+    current: () => names.get(name) === round && !faults.stopped(name),
+    observe(reason) {
+      if (!round.current()) return;
+      faults.observe(name, reason);
+      if (faults.stopped(name)) {
+        names.delete(name);
+        round.queue.length = 0;
+      }
+    },
+  };
+  if (faults.stopped(name)) names.delete(name);
+  else names.set(name, round);
+  return round;
+}
 
 export function submission(ctx: Context, site: string, account: string, classify: FaultOptions["classify"]) {
   const { faults } = ctx;
-  const sites = replies.get(faults) ?? new Map<string, Entry[]>();
-  replies.set(faults, sites);
+  const target = faultRound(faults, site);
+  const owner = faultRound(faults, account);
+  const { queue } = target;
   const entry: Entry = {};
-  let queue: Entry[] | undefined;
+  let queued = false;
   function received() {
-    queue = sites.get(site) ?? [];
-    sites.set(site, queue);
+    if (queued) return;
+    queued = true;
     queue.push(entry);
   }
 
+  // 到达时排位置，解包后填分类。无 HTTP 的受信渠道以渠道返回为准。
   function count(reason: "unknown" | null) {
-    if (!queue) received(); // 无 HTTP 的受信渠道，以渠道返回为准。
+    received();
     entry.reason = reason;
-    while (queue?.[0]?.reason !== undefined) {
+    while (queue[0]?.reason !== undefined) {
       const next = queue[0].reason;
       queue.shift();
-      faults.observe(site, next);
+      target.observe(next);
     }
-    if (queue && !queue.length && sites.get(site) === queue) sites.delete(site);
   }
 
   return {
     received,
     blocked() {
-      if (faults.stopped(site)) return site;
-      if (faults.stopped(account)) return account;
+      if (!target.current()) return site;
+      if (!owner.current()) return account;
     },
     observe(result: Result, fallback: "unknown" | null) {
       let reason: Classification;
       try { reason = classify?.(result); } catch { /* 按未解释的回包处理 */ }
       switch (reason) {
         case "account-unpaid": case "credential-invalid":
-          faults.observe(account, reason);
+          owner.observe(reason);
           return count(null);
         case "site-offline":
-          // 确切停服立即生效，恢复后旧回包不能重新写入计数。
-          if (queue) queue.length = 0;
-          return faults.observe(site, reason);
+          return target.observe(reason);
         case "unknown":
           return count(reason);
         case "ignored":

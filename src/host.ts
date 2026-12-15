@@ -86,9 +86,10 @@ export async function readHostConfig(configPath: string) {
 
 export async function openHost(source: string | Awaited<ReturnType<typeof readHostConfig>>) {
   const { configPath, config, state, log } = typeof source === "string" ? await readHostConfig(source) : source;
-  const store = await openStore(state);
+  // 只让宿主持有读写生命周期所需的方法，避免清理批次后仍保留启动时的整份快照。
+  const { saved: initial, ...store } = await openStore(state);
   try {
-    const saved = snapshot(store.saved);
+    const saved = snapshot(initial);
     const { consecutive, ...init } = object(config.init) ? config.init : {};
     const faultState = readFaultState(consecutive, saved?.faults);
     const catalog = await openCatalog(configPath, init, config.catalog, saved);
@@ -100,7 +101,7 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
 }
 
 async function start(
-  store: Awaited<ReturnType<typeof openStore>>, catalog: Awaited<ReturnType<typeof openCatalog>>,
+  store: Pick<Awaited<ReturnType<typeof openStore>>, "save" | "close">, catalog: Awaited<ReturnType<typeof openCatalog>>,
   faultState: FaultState, saved?: Saved, log?: string,
 ) {
   const limits = catalog.limits;
@@ -118,6 +119,8 @@ async function start(
   let tail = Promise.resolve();
   let persisted = saved ? hash("sha256", JSON.stringify(saved)) : "";
   let writing = Promise.resolve();
+  let pendingCalls: Promise<void> | undefined;
+  let capturedProgress = runtime.progressRevision;
 
   // 控制请求与结果发布串行，运行和插件保存不占用控制队列。
   function serial<T>(fn: () => T | Promise<T>) {
@@ -140,13 +143,23 @@ async function start(
     }
   }
 
-  async function checkpoint(kind: string) {
+  function checkpoint(kind: string) {
+    // 同轮并发调用共用一次快照，均等到落盘后才能继续。取快照前先分开下一组。
+    if (kind !== "call") return persist(kind);
+    return pendingCalls ??= Promise.resolve().then(() => {
+      pendingCalls = undefined;
+      return persist(kind);
+    });
+  }
+
+  async function persist(kind: string) {
     if (failed) throw failed;
     try {
       const data = {
         limits, catalog: catalog.snapshot(), batches: [...batches.values()],
         scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(),
       } satisfies Saved;
+      capturedProgress = runtime.progressRevision;
       const checksum = hash("sha256", JSON.stringify(data));
       if (checksum === persisted) return await writing;
       persisted = checksum;
@@ -394,7 +407,10 @@ async function start(
   if (!saved) await checkpoint("init");
   for (const batch of batches.values()) dispatch(batch);
   const timer = setInterval(() => {
-    if (!failed && active.size) void checkpoint("progress").catch(() => {});
+    // 只有报告与动态占用不要求立即保存。停发、暂停或等额度时无需反复复制整份历史。
+    if (!failed && active.size && capturedProgress !== runtime.progressRevision) {
+      void checkpoint("progress").catch(() => {});
+    }
   }, 500).unref();
 
   async function close() {

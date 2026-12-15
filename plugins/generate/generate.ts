@@ -9,7 +9,6 @@ import { content, contentSchema, expression, publicUrl, type Content } from "./u
 type Generate = Connection & {
   version: string;
   root: string;
-  authorize: () => boolean;
   maxMedia: number;
   uploads?: Record<string, readonly string[]>;
   submit?: Quotas;
@@ -168,12 +167,12 @@ export function createGenerate(options: Generate): Binding {
     if (authorize() !== true) throw new Error("未授权向指定生成站点提交");
     // 同名同版实例重建后沿用停发状态，不能靠凭据、随机数或模型名标识账号。
     const dependency = account ?? "account:" + JSON.stringify([site, ctx.action, version]);
-    const gate = submission(ctx, site, dependency, faults?.classify);
     ctx.report({ stage: "preparing" });
     await ctx.save({ stage: "preparing" });
     let prompt: Prompt | undefined;
     const attempt = randomUUID();
     for (;;) {
+      const gate = submission(ctx, site, dependency, faults?.classify);
       const name = gate.blocked();
       if (name) {
         await ctx.faults.wait(name, ctx.signal);

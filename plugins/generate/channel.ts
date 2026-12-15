@@ -35,6 +35,7 @@ export type Channel = {
 };
 export type Connection = {
   module: Channel;
+  authorize: () => boolean;
   origin: string;
   model: string;
   apiKey?: () => string;
@@ -47,7 +48,7 @@ export function taskId(value: unknown): value is string {
 }
 
 export function connect(options: Connection) {
-  const { module, model, apiKey, timeoutMs = 60_000 } = options;
+  const { module, model, apiKey, authorize, timeoutMs = 60_000 } = options;
   const base = new URL(publicUrl(options.origin));
   if (base.pathname !== "/") throw new Error("渠道 origin 只能包含协议、域名及端口");
   const origin = base.origin;
@@ -57,6 +58,7 @@ export function connect(options: Connection) {
   type Sending = {
     gate: ReturnType<typeof submission>;
     phase: "preparing" | "held" | "sent" | "cancelled";
+    closed?: boolean;
     status?: number;
   };
   function site(method: "POST" | "GET", signal: AbortSignal, sending?: Sending): Site {
@@ -70,9 +72,10 @@ export function connect(options: Connection) {
       site: {
         async request(spec) {
           const url = new URL(spec.path, origin);
-          if (url.origin !== origin || url.username || url.password || spec.method !== method || used) {
+          if (url.origin !== origin || url.username || url.password || spec.method !== method || used || sending?.closed) {
             throw new Error("渠道请求与绑定的站点或阶段不符");
           }
+          used = true;
           const headers = new Headers();
           const auth = spec.headers?.authorization;
           if (auth) {
@@ -83,9 +86,9 @@ export function connect(options: Connection) {
           if (body !== undefined) headers.set("content-type", "application/json");
           const timed = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
           signal.throwIfAborted();
-          used = true;
           // 渠道可能异步组包。最后一次检查与 fetch 之间不让出执行权。
           if (sending) {
+            if (authorize() !== true) throw new Error("提交前授权已撤回");
             if (sending.gate.blocked()) {
               sending.phase = "held";
               throw new Error("生成依赖已停发");
@@ -134,7 +137,12 @@ export function connect(options: Connection) {
       let rejected = false;
       let system = false;
       try {
-        reply = await module.submit(input, site("POST", signal, sending));
+        try {
+          reply = await module.submit(input, site("POST", signal, sending));
+        } finally {
+          // 渠道返回或抛错后，滞留的异步组包不能再凭旧上下文补发。
+          sending.closed = true;
+        }
         if (sending.phase === "held") return { kind: "held" } as const;
         if (sending.phase === "cancelled") return { kind: "unknown" } as const;
         // 渠道也可能在读字段时才解包。解析抛错仍须结清当前回包的计数位置。

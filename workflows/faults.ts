@@ -1,7 +1,7 @@
 // 独立仓根目录：node workflows/faults.ts。仅使用临时宿主、合成字节和两个回环站点。
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { copyFile, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -19,6 +19,8 @@ await using b = await upstream();
 const poll = Promise.withResolvers<void>();
 const slowStarted = Promise.withResolvers<void>();
 const slow = Promise.withResolvers<void>();
+const unpack = Promise.withResolvers<void>();
+let unpacking = false;
 const late = Promise.withResolvers<void>();
 const packed = Promise.withResolvers<void>();
 let packing = false;
@@ -37,7 +39,7 @@ a.hooks.gate = async (phase, res, path) => {
   switch (a.submissions.at(-1)) {
     case "slow": slowStarted.resolve(); await slow.promise; break;
     case "late": await late.promise; break;
-    case "overtake":
+    case "overtake": return error(500, "X91", true);
     case "first": return error(500, "X91");
     case "second": return error(429, "X92");
     case "third": return error(502, "X93");
@@ -66,6 +68,10 @@ const channel: Channel = {
       body: input.media.ref ? [input.prompt, ...input.media.ref] : input.prompt,
       headers: { authorization: { credential: ctx.credential("apiKey"), format: "bearer" } },
     });
+    if (input.prompt === "slow") {
+      unpacking = true;
+      await unpack.promise;
+    }
     if (!object(body)) throw new Error("响应无效");
     if (body.prompt_id) return { kind: "pending", taskId: body.prompt_id };
     return { kind: body.rejected === true ? "rejected" : "acceptance-unknown", status, body };
@@ -120,16 +126,17 @@ async function open(state: string, consecutive?: number | false) {
 type Item = Awaited<ReturnType<typeof host.query>>["items"][number];
 const task = (id: string, target = "one", media: Json[] = []) => ({ id, run: { ["$" + target]: { prompt: id, media } } });
 let host = await open("default.json");
-async function wait(batch: string, id: string, ready: (item: Item) => boolean | Promise<boolean>) {
+async function wait(batch: string, id: string, ready: (item: Item) => boolean) {
   const end = Date.now() + 5000;
   for (;;) {
     const item = (await host.query(batch)).items.find(i => i.id === id);
     assert(item, batch + "/" + id);
-    if (await ready(item)) return item;
+    if (ready(item)) return item;
     if (Date.now() > end) assert.fail(batch + " 等待超时：" + JSON.stringify(item));
     await delay(5);
   }
 }
+const preparing = (item: Item) => object(item.progress) && item.progress.stage === "preparing";
 async function run(id: string, status: Item["status"], target = "one", batch = id) {
   await host.submit(batch, { tasks: [task(id, target)] });
   return wait(batch, id, item => item.status === status);
@@ -137,7 +144,6 @@ async function run(id: string, status: Item["status"], target = "one", batch = i
 async function inspect() {
   const state = await host.manage("inspect", {});
   assert("faults" in state && "usage" in state);
-  assert.deepEqual(state.limits, limits);
   return state;
 }
 const unknown = (count: number, stopped = false) => ({ name: a.origin, reason: "unknown", count, stopped });
@@ -160,6 +166,7 @@ async function recovery() {
   assert.deepEqual((await inspect()).faults, [unknown(1)]);
   await run("between", "done", "other");
   await run("second", "unconfirmed", "two");
+  await assert.rejects(restore(a.origin), { statusCode: 409 });
   assert.deepEqual((await inspect()).faults, [unknown(2)]);
   await host.close();
 
@@ -170,17 +177,21 @@ async function recovery() {
   await wait("waiting", "held", () => packing);
   await host.submit("mixed", { tasks: [task("third"), task("elsewhere", "other")] });
   await wait("mixed", "third", i => i.status === "unconfirmed");
-  assert.deepEqual((await inspect()).faults, [unknown(3, true)]);
+  const stopped = await inspect();
+  assert.deepEqual(stopped.faults, [unknown(3, true)]);
+  assert.deepEqual(stopped.limits, limits, "停发不改变共享额度");
   packed.resolve();
   await wait("mixed", "elsewhere", i => i.status === "done");
-  await wait("waiting", "held", async () => (await inspect()).usage.submit === 0);
+  await wait("waiting", "held", preparing);
   assert.deepEqual((await inspect()).usage, { submit: 0, inFlight: 4 });
   const sent = ["live", "first", "second", "third"];
   assert.deepEqual(a.submissions, sent);
   await host.close();
 
   host = await open("default.json");
+  assert.equal((await host.control("waiting", "pause")).status, "paused");
   await host.control("waiting", "resume");
+  await host.manage("set-limit", { name: "submit", value: 4 });
   await run("after", "done", "other");
   await waitForPoll();
   poll.resolve();
@@ -190,27 +201,40 @@ async function recovery() {
   assert.deepEqual(b.submissions, ["between", "elsewhere", "after"]);
   assert.deepEqual([a.calls.downloads, b.calls.downloads], [1, 3]);
   assert.deepEqual(a.submissions, sent);
-  assert.deepEqual((await inspect()).faults, [unknown(3, true)]);
+  const resumed = await inspect();
+  assert.equal(resumed.limits.submit, 4);
+  assert.deepEqual(resumed.faults, [unknown(3, true)], "批次恢复和调额不能解除停发");
   await privacy("default.json");
-  await restore(a.origin);
-  assert.deepEqual((await inspect()).faults, []);
+  const response = await restore(a.origin);
+  assert("faults" in response);
+  assert.deepEqual(response.faults, []);
+  await assert.rejects(restore(a.origin), { statusCode: 409 });
   await wait("waiting", "held", i => i.status === "done");
   assert.deepEqual(a.submissions, [...sent, "held"]);
-  assert.deepEqual((await inspect()).usage, { submit: 0, inFlight: 3 });
+  const restored = await inspect();
+  assert.equal(restored.limits.submit, 4, "恢复依赖不能回滚调额");
+  assert.deepEqual(restored.usage, { submit: 0, inFlight: 3 });
   console.log("默认 3：跨批异码，第 2 次后重启仍累计；停发重启后原单续查取件、异站继续，恢复仅补 held，不明占位 3。");
 }
 
 async function interruptions() {
-  // slow 先发后回，计数按回包顺序；同批第二项无需等首项成功。
+  // 首项仍在等响应时，第二项已明确拒单；未解释的 5xx 仍计一次站点故障。
   const before = a.submissions.length;
   await host.submit("race", { tasks: [task("slow"), task("overtake")] });
-  await wait("race", "overtake", i => i.status === "unconfirmed");
-  assert.deepEqual(a.submissions.slice(before), ["slow", "overtake"]);
+  await wait("race", "overtake", i => i.status === "failed");
   assert.deepEqual((await inspect()).faults, [unknown(1)]);
+  // 发出顺序为 成功/错/错，回包为 错/成功/错，解包完成为 错/错/成功。
+  // 三种顺序的连续错误数分别为 2、1、0。
   slow.resolve();
+  await wait("race", "slow", () => unpacking);
+  await run("second", "unconfirmed", "plain", "after-slow");
+  unpack.resolve();
   await wait("race", "slow", i => i.status === "done");
+  assert.deepEqual((await inspect()).faults, [unknown(1)], "按回包顺序累计，不能按发送或解包完成顺序");
+  await run("wrong-target", "failed");
+  assert.deepEqual(a.submissions.slice(before), ["slow", "overtake", "second", "wrong-target"]);
   assert.deepEqual((await inspect()).faults, []);
-  for (const id of ["wrong-target", "content", "ignored"]) {
+  for (const id of ["content", "ignored"]) {
     const start = a.submissions.length;
     await run("second", "unconfirmed", "plain", "before-" + id);
     assert.deepEqual((await inspect()).faults, [unknown(1)]);
@@ -218,7 +242,7 @@ async function interruptions() {
     assert.deepEqual(a.submissions.slice(start), ["second", id]);
     assert.deepEqual((await inspect()).faults, []);
   }
-  console.log("先发后回的成功、429 虚报、内容拒单、已识别非系统错误均打断连续计数。");
+  console.log("首项未回包仍可并发，按回包顺序累计；5xx 拒单仍计数，成功、429 虚报、内容拒单和非系统错误打断计数。");
 }
 
 async function accounts() {
@@ -260,7 +284,7 @@ async function uploads() {
   }
   const before = a.submissions.length;
   await host.submit("bad", { tasks: [task("bad", "one", await via("a"))] });
-  await wait("bad", "bad", i => i.status === "failed" || i.status === "unconfirmed");
+  await wait("bad", "bad", i => i.status === "unconfirmed");
   const name = a.origin + "/a/";
   assert.deepEqual((await inspect()).faults, [{ name, reason: "upload-offline", count: 1, stopped: true }]);
   const heads = a.calls.heads;
@@ -300,16 +324,25 @@ async function options() {
   host = await open("off.json", false);
   const before = a.submissions.length;
   for (const id of ["first", "second", "third", "down"]) await run(id, "unconfirmed");
-  assert.deepEqual((await inspect()).faults, [{ name: a.origin, reason: "site-offline", count: 1, stopped: true }]);
+  const offline = { name: a.origin, reason: "site-offline", count: 1, stopped: true };
+  assert.deepEqual((await inspect()).faults, [offline]);
   await privacy("off.json");
   await host.submit("stop", { tasks: [task("later", "two"), task("next", "other")] });
   await wait("stop", "next", i => i.status === "done");
+  await wait("stop", "later", preparing);
+  // 只阻断本次恢复写入，保留最后成功的快照。保存失败不能导致新外发。
+  await rename(file("off.json"), file("stopped.json"));
+  await mkdir(file("off.json"));
+  await assert.rejects(restore(a.origin), { statusCode: 503 });
+  await assert.rejects(host.close(), /保存失败/);
+  host = await open("stopped.json");
+  assert.deepEqual((await inspect()).faults, [offline]);
   assert.deepEqual(a.submissions.slice(before), ["first", "second", "third", "down"]);
   await restore(a.origin);
   await wait("stop", "later", i => i.status === "done");
   assert.deepEqual(a.submissions.slice(before), ["first", "second", "third", "down", "later"]);
   assert.equal((await inspect()).usage.inFlight, 4);
-  console.log("自定义 2 生效，迟到的成功不解禁，拒绝 1 和小数；false 关闭兜底但明确停服仍跨账号停站。");
+  console.log("自定义 2 生效，迟到的成功不解禁，拒绝 1 和小数；false 仍按明确证据停站，恢复写入失败后重开仍停发。");
 }
 
 try {
@@ -322,6 +355,7 @@ try {
   poll.resolve();
   slowStarted.resolve();
   slow.resolve();
+  unpack.resolve();
   late.resolve();
   packed.resolve();
   await host.close();

@@ -7,4 +7,4 @@ const { plugin, ...spec } = createUpload({
 
 export { spec };
 export default plugin.default;
-export const { key, resume } = plugin;
+export const { key, resume, cancel } = plugin;

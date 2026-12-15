@@ -1,22 +1,37 @@
-import { hash } from "node:crypto";
-import { asJson, nested, preflight, validate } from "./bindings.ts";
+import { randomUUID } from "node:crypto";
+import { asJson, digest, nested, preflight, validate } from "./bindings.ts";
 import {
-  object, type Binding, type Context, type Dispatch, type Invocation, type Json, type Lease,
+  object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
   type Registry, type Schedule, type Task,
 } from "./model.ts";
 
-type Call = {
+// 已确认的终态失败仅结束当前调用，嵌套调用抛错不能替父项确认。
+class ConfirmedFailure extends Error {
+  callId = "";
+}
+
+export type Call = {
+  callId: string;
   action: string;
   version: string;
   key?: string;
   positions: Record<string, string>;
   progress?: Json;
+  report?: Json;
   origin?: { path: string[]; input: Json };
-  state: { status: "running" | "failed" | "cancelled" | "unconfirmed" } | { status: "done"; result: Json };
+  state: { status: Exclude<CallStatus, "done"> } | { status: "done"; result: Json };
 };
 
-type Position = { description: string; call?: Call };
+type Position = { batchId: string; description: string; call?: Call };
 type Flight = { controller: AbortController; waiters: number; result: Promise<Json> };
+
+function pathOf(at: string): string[] {
+  const path: unknown = JSON.parse(at);
+  if (!Array.isArray(path) || path.length < 2 || !path.every(p => typeof p === "string") || JSON.stringify(path) !== at) {
+    throw new Error("调用快照位置错误");
+  }
+  return path;
+}
 
 function isCall(value: Json): value is Call {
   if (!object(value) || !object(value.positions) || !object(value.state)) return false;
@@ -24,20 +39,13 @@ function isCall(value: Json): value is Call {
   const origin = value.origin;
   if (origin !== undefined && (!object(origin) || origin.input === undefined || !Array.isArray(origin.path)
     || !origin.path.every(part => typeof part === "string") || !Object.hasOwn(value.positions, JSON.stringify(origin.path)))) return false;
-  return typeof value.action === "string" && typeof value.version === "string"
+  if ((status === "queued" || status === "running") && !origin) return false;
+  return typeof value.callId === "string" && !!value.callId && typeof value.action === "string" && typeof value.version === "string"
     && (value.key === undefined || typeof value.key === "string")
     && Object.keys(value.positions).length > 0
     && Object.values(value.positions).every(item => typeof item === "string")
-    && (status === "running" || status === "failed" || status === "cancelled" || status === "unconfirmed"
+    && (status === "queued" || status === "running" || status === "failed" || status === "cancelled" || status === "unconfirmed"
       || (status === "done" && result !== undefined));
-}
-
-// 对象成员次序不影响请求身份和插件键，数组次序保留。
-function digest(value: Json): string {
-  const text = JSON.stringify(value, (_, item: unknown) => object(item)
-    ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]]))
-    : item);
-  return hash("sha256", text);
 }
 
 function bindingFor(registry: Registry, action: string): Binding {
@@ -59,21 +67,79 @@ function describe(registry: Registry, action: string, input: Json, managed: bool
   return digest([action, input, Object.fromEntries(versions)]);
 }
 
-export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?: Dispatch) {
+export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?: Dispatch, checkpoint?: () => Promise<void>) {
   const data = asJson(snapshot, "调用快照");
   if (!Array.isArray(data) || !data.every(isCall)) throw new Error("调用快照格式错误");
-  const records: Call[] = data;
+  const records = new Map<string, Call>();
   const positions = new Map<string, Position>();
   const shared = new Map<string, Call>();
   const active = new Map<string | Call, Flight>();
-  for (const record of records) {
+  for (const record of data) {
+    if (records.has(record.callId)) throw new Error("调用快照身份重复");
+    records.set(record.callId, record);
     for (const [at, description] of Object.entries(record.positions)) {
       if (positions.has(at)) throw new Error("调用快照位置重复：" + at);
-      positions.set(at, { description, call: record });
+      positions.set(at, { batchId: pathOf(at)[0], description, call: record });
     }
+    const owner = pathOf(Object.keys(record.positions)[0]);
+    if (record.origin && JSON.stringify(record.origin.path) !== JSON.stringify(owner)) throw new Error("调用快照原位置错误");
+    dispatch?.recover(record.callId, owner, record.action, record.version, record.state.status);
     if (record.key && record.state.status !== "failed" && record.state.status !== "cancelled") {
       if (shared.has(record.key)) throw new Error("调用快照存在重复的共享键");
       shared.set(record.key, record);
+    }
+  }
+
+  // 保存失败后不能依赖未确认的内存状态继续返回结果、外发或归还占用。
+  let failure: Error | undefined;
+  function healthy() {
+    if (failure) throw failure;
+  }
+  async function save() {
+    healthy();
+    try {
+      await checkpoint?.();
+    } catch (cause) {
+      if (!failure) {
+        failure = new Error("调用关键状态保存失败，已停止派发", { cause });
+        // 没有宿主代为关闭时也要解除本地等待；保留队列和占用，不能误发外部取消。
+        for (const [id, work] of active) if (typeof id !== "string") work.controller.abort("shutdown");
+      }
+    }
+    healthy();
+  }
+
+  async function drain() {
+    while (active.size) await Promise.allSettled(Array.from(active.values(), work => work.result));
+  }
+
+  function status(batchId: string, id: string): CallStatus | undefined {
+    return positions.get(JSON.stringify([batchId, id]))?.call?.state.status;
+  }
+
+  function cleanup(batchId: string) {
+    healthy();
+    // 首位置拥有调用，其他批次仅拥有引用。先检查整组，再同时移除位置和查重索引。
+    for (const [at, { batchId: owner, call }] of positions) {
+      if (owner !== batchId) continue;
+      if (active.has(at)) throw new Error(batchId + "：调用还在执行");
+      if (!call || Object.keys(call.positions)[0] !== at) continue;
+      if (Object.keys(call.positions).some(key => positions.get(key)?.batchId !== batchId)) {
+        throw new Error(batchId + "：调用仍被其他批次引用");
+      }
+      if (active.has(call) || ["queued", "running", "unconfirmed"].includes(call.state.status)) {
+        throw new Error(batchId + "：只能清理终态调用");
+      }
+    }
+    for (const [at, position] of positions) {
+      if (position.batchId !== batchId) continue;
+      positions.delete(at);
+      const call = position.call;
+      if (!call) continue;
+      delete call.positions[at];
+      if (Object.keys(call.positions).length) continue;
+      records.delete(call.callId);
+      if (call.key && shared.get(call.key) === call) shared.delete(call.key);
     }
   }
 
@@ -92,7 +158,11 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
     work.waiters++;
     return new Promise<Json>((resolve, reject) => {
       function stop() {
-        if (--work.waiters === 0) work.controller.abort(signal.reason);
+        if (--work.waiters === 0) {
+          // 最后一位用户停止时，等真实结算后再让宿主读取取消结果。
+          work.controller.abort(signal.reason);
+          if (signal.reason !== "shutdown") return;
+        }
         reject(new Error("已取消等待", { cause: signal.reason }));
       }
       signal.addEventListener("abort", stop, { once: true });
@@ -100,12 +170,16 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
     });
   }
 
-  async function run(tasks: readonly Task[], batchId: string, signal = new AbortController().signal, schedule: Schedule = {}) {
+  async function run(
+    tasks: readonly Task[], batchId: string, signal = new AbortController().signal,
+    schedule: Schedule = {}, bindings: Registry = registry,
+  ) {
+    healthy();
     if (!object(schedule) || "scheduler" in schedule) throw new Error("schedule 需要对象，不能指定 scheduler");
     if (!dispatch && Object.keys(schedule).length) throw new Error("指定 schedule 需要调度器");
     schedule = structuredClone(schedule);
     const frozen = new Map<string, Binding>();
-    for (const [name, binding] of registry) {
+    for (const [name, binding] of bindings) {
       frozen.set(name, {
         ...binding, plugin: { ...binding.plugin }, slots: binding.slots?.slice(), uses: structuredClone(binding.uses),
       });
@@ -122,13 +196,13 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
     function reserve(path: string[], action: string, input: Json) {
       const at = JSON.stringify(path);
       const description = describe(frozen, action, input, !!dispatch);
-      const position = positions.get(at) ?? { description };
+      const position = positions.get(at) ?? { batchId: path[0], description };
       if (position.description !== description) throw new Error(at + "：请求描述或实例版本与原位置不一致");
       return { path, at, action, input, position };
     }
 
     async function evaluate(
-      request: ReturnType<typeof reserve>, parent: AbortSignal, ancestors: Call[], executionPath = request.path,
+      request: ReturnType<typeof reserve>, parent: AbortSignal, ancestors: Call[],
     ): Promise<Json> {
       const { path, at, action, input, position } = request;
       const binding = bindingFor(frozen, action);
@@ -140,11 +214,13 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
         const record = execution?.record;
         const slots = nested(binding, value);
         function managed(): Lease {
+          healthy();
           signal.throwIfAborted();
           if (!execution?.lease) throw new Error(location + "：仅调度执行期间可使用 setUsage 和 wait");
           return execution.lease;
         }
         async function access(expression: Json, explicit: boolean, replacement?: Json) {
+          healthy();
           signal.throwIfAborted();
           const item = slots.get(expression);
           if (!item) {
@@ -158,113 +234,167 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
           }
           const actual = replacement === undefined ? item.input : asJson(replacement, here);
           if (replacement !== undefined) checkInput(here, item.action, actual);
-          // 跨位置接续仍按原输入找关联，调度和控制归本次请求。
+          // 同键跨批续查时，嵌套位置和额度仍归原始调用。
           const child = reserve([...(record?.origin?.path ?? path), item.path], item.action, actual);
-          return evaluate(child, signal, record ? [...ancestors, record] : ancestors, [...executionPath, item.path]);
+          return evaluate(child, signal, record ? [...ancestors, record] : ancestors);
         }
         return {
           signal,
           get input() { return value; },
           get: value => access(value, false),
+          checkPermission(expression) {
+            healthy();
+            signal.throwIfAborted();
+            const slot = slots.get(expression);
+            if (!slot) throw new Error(location + "：权限检查需要已声明槽位中的调用表达式");
+            bindingFor(frozen, slot.action).plugin.default.checkPermission?.();
+          },
           call: (expression, input) => access(expression, true, input),
           setUsage: uses => managed().setUsage(uses),
           async wait() { await managed().wait(); },
+          fail(reason) {
+            healthy();
+            signal.throwIfAborted();
+            if (record?.state.status !== "running") throw new Error(location + "：此阶段不能结束调用");
+            const error = new ConfirmedFailure(reason);
+            error.callId = record.callId;
+            throw error;
+          },
+          report(progress) {
+            healthy();
+            signal.throwIfAborted();
+            if (!record || record.state.status !== "running") throw new Error(location + "：此阶段不能报告进度");
+            record.report = asJson(progress, location + " 进度");
+          },
           async save(progress) {
+            healthy();
             signal.throwIfAborted();
             if (!record || record.state.status !== "running") throw new Error(location + "：此阶段不能保存进度");
-            record.progress = asJson(progress, location + " 进度");
-            record.origin ??= { path, input };
+            record.progress = asJson(progress, location + " 接续信息");
+            await save();
+            signal.throwIfAborted();
           },
         };
       }
 
-      async function execute(record: Call, fresh: boolean, signal: AbortSignal): Promise<Json> {
-        if (!fresh && (record.progress === undefined || !plugin.resume)) {
-          throw new Error(location + "：调用未完成，缺少进度或 resume，须核对后再处理");
+      async function execute(record: Call, signal: AbortSignal): Promise<Json> {
+        healthy();
+        const origin = record.origin!;
+        const fresh = record.state.status === "queued";
+        const { progress } = record;
+        if (!fresh && (progress == null || !plugin.resume)) {
+          record.state = { status: "unconfirmed" };
+          await save();
+          throw new Error(location + "：调用可能已发，缺少接续身份或 resume，须核对后再处理");
         }
-        // 同键的另一位置也能接续，槽位始终属于最初执行的输入，进度只交给 resume。
-        const origin = record.origin ?? { path, input };
-        if (!fresh) {
-          checkInput(location, action, origin.input);
+        if (origin.path[0] !== batchId || !fresh) {
+          preflight([{ id: origin.path[1], action, input: origin.input, sources: {} }], frozen);
           reserve(origin.path, action, origin.input);
         }
+
         function finish(status: "failed" | "cancelled") {
           record.state = { status };
           if (record.key) shared.delete(record.key);
         }
 
         async function start(lease?: Lease): Promise<Json> {
-          signal.throwIfAborted();
           const execution = { record, lease };
           const ctx = context(structuredClone(origin.input), signal, execution);
-          let cancelling: Promise<void> | undefined;
+          let cancelling: Promise<boolean> | undefined;
           function stop() {
-            if (record.progress === undefined) return finish("cancelled");
+            if (signal.reason === "shutdown" || failure) return;
+            // 停止通知不是结算。收尾期间的快照仍须保留原票和共享键。
             record.state = { status: "unconfirmed" };
+            if (record.progress == null) {
+              cancelling = Promise.resolve(true);
+              return;
+            }
             const cancel = plugin.cancel;
             if (!cancel) return;
-            const progress = structuredClone(record.progress);
-            cancelling = Promise.resolve().then(() => cancel(progress, ctx)).then(() => finish("cancelled"), () => {
-              // 取消失败时保留身份和共享键，等待核对。
-            });
+            const identity = structuredClone(record.progress);
+            cancelling = save().then(() => cancel(identity, ctx)).then(() => true, () => false);
           }
-          signal.addEventListener("abort", stop, { once: true });
           try {
-            const output = fresh ? await plugin.default(ctx.input, ctx)
-              : await plugin.resume?.(structuredClone(record.progress ?? null), ctx);
+            if (signal.aborted) stop();
             signal.throwIfAborted();
+            signal.addEventListener("abort", stop, { once: true });
+            record.state = { status: "running" };
+            if (checkpoint) await save();
+            signal.throwIfAborted();
+            healthy();
+            const output = fresh ? await plugin.default(ctx.input, ctx)
+              : await plugin.resume!(structuredClone(progress!), ctx);
+            signal.throwIfAborted();
+            healthy();
             const result = asJson(output, location + " 结果");
             validate(binding, "resultSchema", result, location);
             record.state = { status: "done", result };
             delete record.origin;
             return result;
+          } catch (error) {
+            const confirmed = error instanceof ConfirmedFailure && error.callId === record.callId;
+            if (!signal.aborted && !failure && (record.progress === undefined || confirmed)) finish("failed");
+            throw error;
           } finally {
             signal.removeEventListener("abort", stop);
             execution.lease = undefined;
-            // 等待者可以先退出，但调度器须等插件和已启动的取消操作都收尾才归还占用。
-            if (cancelling) await cancelling;
+            // 主函数退出且外部取消（如需）成功后才能结算；否则保持待核对。
+            if (cancelling && await cancelling) finish("cancelled");
+            if (checkpoint && !failure) await save();
           }
         }
 
+        if (!dispatch) return start();
+        const info: Invocation = {
+          callId: record.callId, batchId: origin.path[0], id: origin.path[1], path: origin.path,
+          action, binding, schedule, signal, checkpoint: checkpoint && save,
+          retain: () => !!failure || ["queued", "running", "unconfirmed"].includes(record.state.status),
+        };
+        // 和调度器的 stop 在同一次 abort 中更新；快照不能看到“已停票 + 待发调用”。
+        function cancelQueued() {
+          if (signal.reason !== "shutdown" && record.state.status === "queued") finish("cancelled");
+        }
+        if (signal.aborted) cancelQueued();
+        else signal.addEventListener("abort", cancelQueued, { once: true });
         try {
-          signal.throwIfAborted();
-          if (!dispatch) return await start();
-          const info: Invocation = {
-            batchId, id: executionPath[1], path: executionPath, action, binding, schedule, signal,
-          };
           return await dispatch.execute(info, start);
         } catch (error) {
-          // 包括准入前退出。已保存进度的调用可能已经受理，只允许用原进度接续。
-          if (record.state.status === "running" && record.progress === undefined) {
-            finish(signal.aborted ? "cancelled" : "failed");
-          }
+          healthy();
+          if (checkpoint && record.state.status === "cancelled") await save();
           throw error;
+        } finally {
+          signal.removeEventListener("abort", cancelQueued);
         }
       }
 
       const result = await join(at, parent, async signal => {
         signal.throwIfAborted();
+        healthy();
         let record = position.call;
-        let fresh = false;
+        let linked = false;
         if (!record) {
           let key: string | undefined;
           if (plugin.key) {
             const copy = structuredClone(input);
             const value = await plugin.key(copy, context(copy, signal));
             signal.throwIfAborted();
+            healthy();
             key = digest([action, version, asJson(value, location + " 查重键")]);
             record = shared.get(key);
           }
           if (!record) {
-            record = { action, version, positions: {}, state: { status: "running" } };
+            record = {
+              callId: randomUUID(), action, version, positions: {}, origin: { path, input }, state: { status: "queued" },
+            };
             if (key) {
               record.key = key;
               shared.set(key, record);
             }
-            records.push(record);
-            fresh = true;
+            records.set(record.callId, record);
+          } else {
+            linked = true;
           }
-          // 取消待核对时只阻止重发，不把新位置永久关联到旧调用。
+          // 待核对时只阻止重发，不把新位置永久关联到旧调用。
           if (record.state.status !== "unconfirmed") {
             record.positions[at] = position.description;
             position.call = record;
@@ -272,15 +402,22 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
         }
         if (record.action !== action || record.version !== version) throw new Error(location + "：快照实例或版本不一致");
         if (ancestors.includes(record)) throw new Error(location + "：调用不能等待自身");
-        switch (record.state.status) {
-          case "done":
-            validate(binding, "resultSchema", record.state.result, location);
-            return record.state.result;
-          case "failed": throw new Error(location + "：原调用已失败");
-          case "cancelled": throw new Error(location + "：原调用已取消");
-          case "unconfirmed": throw new Error(location + "：取消结果待核对，不能重新发起调用");
-          case "running": return join(record, signal, child => execute(record, fresh, child));
+        // 先加入等待，再等新关联落盘。否则这期间原等待者离开会误取消共享工作。
+        const { state } = record;
+        if (state.status === "unconfirmed") throw new Error(location + "：调用结果待核对，不能重新发起调用");
+        if (active.has(record) || state.status === "queued" || state.status === "running") {
+          const result = join(record, signal, child => execute(record, child));
+          const leave = record.key && dispatch?.watch?.(record.callId, path, signal);
+          const work = leave ? result.finally(leave) : result;
+          if (linked && checkpoint) return (await Promise.all([work, save()]))[0];
+          return work;
         }
+        if (state.status === "cancelled") throw new Error(location + "：原调用已取消");
+        if (state.status !== "done") throw new Error(location + "：原调用已失败");
+        if (linked && checkpoint) await save();
+        signal.throwIfAborted();
+        validate(binding, "resultSchema", state.result, location);
+        return state.result;
       });
       return structuredClone(result);
     }
@@ -298,5 +435,5 @@ export function createRuntime(registry: Registry, snapshot: Json = [], dispatch?
     })));
   }
 
-  return { run, snapshot: (): Json => structuredClone(records) };
+  return { run, status, cleanup, drain, snapshot: () => structuredClone([...records.values()]) };
 }

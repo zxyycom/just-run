@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import { Ajv } from "ajv";
 import { child, object, type Binding, type Json, type Registry, type Task } from "./model.ts";
 
@@ -21,6 +22,14 @@ export function asJson(value: unknown, location: string): Json {
   return copy(value, location, 0);
 }
 
+// 请求、查重键和冻结绑定按同一规则计算摘要：忽略对象成员次序，保留数组次序。
+export function digest(value: unknown): string {
+  const canonical = JSON.stringify(value, (_, item: unknown) => object(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]]))
+    : item);
+  return hash("sha256", canonical);
+}
+
 const ajv = new Ajv({ ownProperties: true, addUsedSchema: false });
 
 function validator(schema: Binding["schema"], location: string) {
@@ -30,18 +39,24 @@ function validator(schema: Binding["schema"], location: string) {
   return check;
 }
 
-export function validate(binding: Binding, field: "schema" | "resultSchema", value: Json, location: string): void {
-  const check = validator(binding[field], location);
+export function validate(
+  binding: Binding, field: "schema" | "resultSchema", value: Json, location: string | ((path: string) => string),
+): void {
+  const at = typeof location === "string" ? (path: string) => location + path : location;
+  const check = validator(binding[field], at(""));
   if (check && !check(value)) {
     const error = check.errors?.[0];
-    throw new Error(location + (error?.instancePath ?? "") + "：" + field + " 校验失败，" + error?.message);
+    const path = error?.instancePath ?? "";
+    const extra = error?.keyword === "additionalProperties" ? error.params.additionalProperty : undefined;
+    const origin = at(typeof extra === "string" ? child(path, extra) : path);
+    throw new Error(origin + "：" + field + " 校验失败，" + error?.message);
   }
 }
 
 type Expression = { path: string; action: string; input: Json };
 
 // 仅在声明的槽内识别调用。把表达式对象留给插件，真正访问时再由宿主求值。
-export function nested(binding: Binding, input: Json): Map<Json, Expression> {
+export function nested(binding: Pick<Binding, "slots">, input: Json): Map<Json, Expression> {
   const calls = new Map<Json, Expression>();
   function visit(value: Json, path: string, parts: string[], offset: number): void {
     if (offset === parts.length) {
@@ -75,10 +90,10 @@ export function nested(binding: Binding, input: Json): Map<Json, Expression> {
 export function preflight(tasks: readonly Task[], registry: Registry): void {
   function inspect(task: Task, action: string, input: Json, path: string): void {
     const binding = registry.get(action);
-    const location = task.id + " $" + action + " #" + (task.sources[path] ?? path);
-    if (!binding) throw new Error(location + "：未绑定实例");
+    const location = (suffix = "") => task.id + " $" + action + " #" + (task.sources[path + suffix] ?? path + suffix);
+    if (!binding) throw new Error(location() + "：未绑定实例");
     validate(binding, "schema", input, location);
-    validator(binding.resultSchema, location);
+    validator(binding.resultSchema, location());
     for (const call of nested(binding, input).values()) {
       inspect(task, call.action, call.input, child(path + call.path, "$" + call.action));
     }

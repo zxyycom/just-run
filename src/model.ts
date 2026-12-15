@@ -9,6 +9,7 @@ export interface Schedule {
 
 export type Admission = { ok: true } | {
   ok: false;
+  paused?: boolean;
   reasons: {
     name: string;
     scope: "shared" | "batch";
@@ -24,6 +25,9 @@ export interface Lease {
 }
 
 export interface Invocation {
+  callId: string;
+  checkpoint?: () => Promise<void>;
+  retain: () => boolean;
   batchId: string;
   id: string;
   path: string[];
@@ -33,8 +37,12 @@ export interface Invocation {
   signal: AbortSignal;
 }
 
+export type CallStatus = "queued" | "running" | "unconfirmed" | "failed" | "cancelled" | "done";
+
 export interface Dispatch {
   check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule): void;
+  recover(callId: string, path: string[], action: string, version: string, status: CallStatus): void;
+  watch?(callId: string, path: string[], signal: AbortSignal): () => void;
   execute(info: Invocation, start: (lease: Lease) => Promise<Json>): Promise<Json>;
 }
 
@@ -50,13 +58,16 @@ export interface Context extends Lease {
   readonly input: Json;
   readonly signal: AbortSignal;
   get(value: Json): Promise<Json>;
+  checkPermission(expression: Json): void;
   call(expression: Json, input?: Json): Promise<Json>;
   save(progress: Json): Promise<void>;
+  fail(reason: string): never;
+  report(progress: Json): void;
 }
 
 type Handler = (input: Json, ctx: Context) => unknown;
 export interface Plugin {
-  default: Handler;
+  default: Handler & { checkPermission?: () => void };
   key?: Handler;
   resume?: Handler;
   cancel?: Handler;

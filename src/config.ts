@@ -50,8 +50,12 @@ export async function loadRegistry(path: string): Promise<Registry> {
   return registry;
 }
 
-export async function loadConfig(path: string): Promise<{ registry: Registry; limits?: Quotas }> {
-  const config = await readDocument(path);
+// 本地直读与受信宿主共用同一套校验。宿主在 import 前核实版本和内容。
+export async function loadConfig(
+  path: string, document?: unknown,
+  verify?: (name: string, file: string, options: Omit<Binding, "plugin">) => Promise<string>,
+): Promise<{ registry: Registry; limits?: Quotas }> {
+  const config = document === undefined ? await readDocument(path) : document;
   checkFields(config, path, ["plugins", "limits"]);
   const limits = "limits" in config ? readQuotas(config.limits, path + " limits", "limits") : undefined;
   if (!object(config.plugins) || !Object.keys(config.plugins).length) {
@@ -81,12 +85,15 @@ export async function loadConfig(path: string): Promise<{ registry: Registry; li
     }
     const schema = await loadSchema(spec.schema, base, location + ".schema");
     const resultSchema = await loadSchema(spec.resultSchema, base, location + ".resultSchema");
-    const url = pathToFileURL(resolve(base, module));
+    const options = { version, readOnly, slots, schema, resultSchema, uses };
+    const file = resolve(base, module);
+    const url = pathToFileURL(file);
+    if (verify) url.searchParams.set("revision", await verify(name, file, options));
     const plugin: unknown = await import(url.href).catch((error: unknown) => {
       throw new Error(location + "：无法加载插件 " + module + "，请检查模块路径、语法及依赖", { cause: error });
     });
     checkPlugin(plugin, location);
-    registry.set(name, { plugin, version, readOnly, slots, schema, resultSchema, uses });
+    registry.set(name, { plugin, ...options });
   }
   return { registry, limits };
 }

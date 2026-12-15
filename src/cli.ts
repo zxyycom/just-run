@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { dirname, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { preflight } from "./bindings.ts";
+import { connect, endpoint, validId } from "./client.ts";
 import { loadConfig, readDocument } from "./config.ts";
-import type { Dispatch, Invocation, Quotas } from "./model.ts";
-import { expandRequest } from "./request.ts";
+import { object, type Dispatch, type Invocation, type Json, type Quotas } from "./model.ts";
+import { expandRequest, parseRequest } from "./request.ts";
 import { createRuntime } from "./runtime.ts";
 
 const usage = `Just Run 本地运行
@@ -19,7 +22,21 @@ const usage = `Just Run 本地运行
 配置可用 limits 定义共享额度，实例可用 uses 声明初始占用。
 请求可在 run 或 tasks 同级指定 schedule，如 schedule: {limits: {gpu: 1}, priority: 2}。
 preview 预检并输出任务数组，不调用插件的 key 或默认函数。
-run 预检后在当前进程执行，输出结果数组。不支持 scheduler 或服务配置。`;
+run 在当前进程执行，输出结果数组。指定常驻调度器请用 submit。
+
+Just Run 托管（node src/cli.ts <命令>）
+  serve <受信服务配置>
+  submit [--id <提交号>] [--inputs] <请求文件> | <实例名> <字符串>
+  status|wait <提交号>      list [offset [limit]]      health
+  pause|resume|stop|rerun|cleanup <提交号> [项名]
+  fetch <SHA-256> <新文件路径>
+  manage <预设动作名> [JSON输入]    shutdown
+
+连接选项：--connect <地址> 或 --config <服务配置> [--start]，可加 --token-env <环境变量名>。
+省略时仅连接 127.0.0.1:7310。--start 只在确认拒绝连接后按受信配置启动。
+--inputs 授权读取请求文件相对路径的本机素材并补传；未提供解析器的库 ID 会拒绝。
+wait 查询至结束、暂停或受理不明；fetch 按结果摘要下载，拒绝覆盖。
+示例：node src/cli.ts manage --connect 127.0.0.1:7310 set-limit '{"name":"cpu","value":2}'`;
 
 async function localDispatch(limits: Quotas) {
   const { createScheduler } = await import("./scheduler.ts");
@@ -72,15 +89,9 @@ async function finish<T>(work: Promise<T>, dispatch?: Awaited<ReturnType<typeof 
   }
 }
 
-async function main(args: string[]): Promise<void> {
+async function local(args: string[]) {
   const [command, flag, config, target, input] = args;
-  const local = command === "run" || command === "preview";
-  const option = local ? flag : command;
-  if ((option === "-h" || option === "--help") && args.length === (local ? 2 : 1)) {
-    console.log(usage);
-    return;
-  }
-  if (!local || flag !== "--config" || !config || !target || target.startsWith("-") || args.length > 5) {
+  if (flag !== "--config" || !config || !target || target.startsWith("-") || args.length > 5) {
     throw new Error("命令或参数不正确。\n" + usage);
   }
   const request = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
@@ -100,9 +111,109 @@ async function main(args: string[]): Promise<void> {
   console.log(JSON.stringify(await finish(work, dispatch)));
 }
 
+async function launch(config: string) {
+  const { serve } = await import("./server.ts");
+  try {
+    const service = await serve(config);
+    const close = () => service.close().catch(() => {
+      console.error("Just Run 关闭失败，请检查状态文件");
+      process.exitCode = 1;
+    });
+    process.once("SIGINT", close);
+    process.once("SIGTERM", close);
+    if (process.send) process.send("ready");
+    else console.log(JSON.stringify({ instance: service.instance, started: true }));
+  } catch (error) {
+    if (!object(error) || error.code !== "EADDRINUSE") throw error;
+    if (process.send) process.send("occupied");
+    else console.log(JSON.stringify({ ...(await connect({ config })).health, started: false }));
+  }
+}
+
+async function managed(command: string, args: string[]) {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true, options: {
+      connect: { type: "string" }, config: { type: "string" }, start: { type: "boolean" },
+      "token-env": { type: "string" }, id: { type: "string" }, inputs: { type: "boolean" },
+    },
+  });
+  const [target, input] = positionals;
+  const options = {
+    connect: values.connect, config: values.config, start: values.start, tokenEnv: values["token-env"],
+  };
+  const count = (min: number, max = min) => {
+    if (positionals.length < min || positionals.length > max) throw new Error("参数数量不正确。\n" + usage);
+  };
+  if (command !== "submit" && (values.id !== undefined || values.inputs)) throw new Error("--id、--inputs 仅用于 submit");
+  switch (command) {
+    case "submit": {
+      count(1, 2);
+      const id = values.id ?? randomUUID();
+      if (!validId(id)) throw new Error("无效的提交号");
+      let request: Json = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
+      const base = input === undefined ? dirname(resolve(target)) : process.cwd();
+      if (object(request) && "scheduler" in request) {
+        const { scheduler, ...business } = request;
+        if (!object(scheduler) || Object.keys(scheduler).length !== 1) throw new Error("scheduler 需要 config 或 connect");
+        // 请求文件不能自己授权加载受信配置，也不能把本机素材或授权转发到另一地址。
+        if (typeof scheduler.config === "string") {
+          if (!options.config || resolve(options.config) !== resolve(base, scheduler.config)) {
+            throw new Error("scheduler.config 必须与显式授权的 --config 一致");
+          }
+        } else if (typeof scheduler.connect === "string") {
+          if (options.config || (!options.connect && (options.tokenEnv || values.inputs)) ||
+              (options.connect && endpoint(options.connect).origin !== endpoint(scheduler.connect).origin)) {
+            throw new Error("请用 --connect 明确指定同一个入口");
+          }
+          options.connect = scheduler.connect;
+        } else throw new Error("scheduler 需要 config 或 connect");
+        request = business;
+      }
+      return (await connect(options)).submit(id, request, values.inputs ? base : undefined);
+    }
+    case "health": case "shutdown": {
+      count(0);
+      const client = await connect(options);
+      return command === "health" ? client.health : client.shutdown();
+    }
+    case "status": case "wait": {
+      count(1);
+      const client = await connect(options);
+      return command === "status" ? client.query(target) : client.wait(target);
+    }
+    case "pause": case "resume": case "stop": case "rerun": case "cleanup":
+      count(1, 2);
+      return (await connect(options)).control(target, command, input);
+    case "list":
+      count(0, 2);
+      return (await connect(options)).list(Number(target ?? 0), Number(input ?? 50));
+    case "manage": {
+      count(1, 2);
+      const params = input === undefined ? {} : parseRequest(input, "json");
+      return (await connect(options)).manage(target, params);
+    }
+    case "fetch":
+      count(2);
+      return (await connect(options)).download(target, input);
+    default: throw new Error("命令不正确。\n" + usage);
+  }
+}
+
 try {
-  await main(process.argv.slice(2));
+  const [command, ...args] = process.argv.slice(2);
+  if (["--help", "-h"].includes(command) || (args.length === 1 && ["--help", "-h"].includes(args[0]))) {
+    console.log(usage);
+  } else if (command === "run" || command === "preview") {
+    await local([command, ...args]);
+  } else if (command === "serve") {
+    if (args.length !== 1) throw new Error("serve 需要一份受信配置");
+    await launch(args[0]);
+  } else {
+    console.log(JSON.stringify(await managed(command, args)));
+  }
 } catch (error) {
-  console.error("Just Run 失败：" + (error instanceof Error ? error.message : "未知错误"));
+  const message = "Just Run 失败：" + (error instanceof Error ? error.message : "未知错误");
+  if (process.send) process.send({ error: message });
+  else console.error(message);
   process.exitCode = 1;
 }

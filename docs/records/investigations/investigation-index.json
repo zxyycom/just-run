@@ -1,0 +1,31 @@
+{
+  "definitionVersion": 11,
+  "entries": {
+    "261213-simplify-generate-service": {
+      "formedAt": "2026-12-13T12:49:53Z",
+      "name": "simplify-generate-service",
+      "question": "客户端提交标准 JSON 后，哪些 TS 或 Go 项目能直接接管批次、并发和恢复，哪些只提供队列，怎样少写管理代码？",
+      "relations": [],
+      "resourceIds": [],
+      "sourcePath": "261213-simplify-generate-service.md",
+      "tags": [
+        "generate-service",
+        "go",
+        "job-queue",
+        "sqlite",
+        "task-scheduling",
+        "typescript"
+      ],
+      "title": "通用任务调度中心选型：TS / Go 现成服务与嵌入式队列"
+    }
+  },
+  "metadata": {},
+  "namespace": "investigations",
+  "schemaVersion": 4,
+  "sourceRevision": {
+    "entries": {
+      "261213-simplify-generate-service": "sha256:797a91f3cb6489aaf2de15791236baf16d5a409140f085ba557c9341e28a20ed"
+    },
+    "metadata": "sha256:ad239f69455040edff99a6eaf4b9225367dda57fc00a297a785bfbc73a34be7b"
+  }
+}

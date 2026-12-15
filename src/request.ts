@@ -1,6 +1,6 @@
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { asJson } from "./bindings.ts";
-import { child, object, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
+import { child, object, type Binding, type Json, type Quotas, type Schedule, type Task } from "./model.ts";
 
 function parseJson(text: string): unknown {
   let value: unknown;
@@ -149,13 +149,15 @@ function readSchedule(value: Json): Schedule {
   return schedule;
 }
 
-export function expand(request: unknown, registry: Registry): Task[] {
+type Slots = ReadonlyMap<string, Pick<Binding, "slots">>;
+
+export function expand(request: unknown, registry: Slots): Task[] {
   const { tasks, schedule } = expandRequest(request, registry);
   if (schedule) throw new Error("/schedule：请使用 expandRequest 保留本次调度要求");
   return tasks;
 }
 
-export function expandRequest(request: unknown, registry: Registry): { tasks: Task[]; schedule?: Schedule } {
+export function expandRequest(request: unknown, registry: Slots): { tasks: Task[]; schedule?: Schedule } {
   const root = asJson(request, "请求");
   if (!object(root)) throw new Error("请求顶层必须是对象");
   fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");

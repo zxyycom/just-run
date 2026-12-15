@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { createBlobs } from "../../src/blobs.ts";
+import { object, type Binding, type Context, type Json, type Quotas } from "../../src/model.ts";
+import { connect, taskId, type Connection, type Prompt } from "./channel.ts";
+import { watchSubmissions, type SubmissionFaults } from "./faults.ts";
+import { content, contentSchema, expression, publicUrl, type Content } from "./upload.ts";
+
+type Generate = Connection & {
+  version: string;
+  root: string;
+  authorize: () => boolean;
+  maxMedia: number;
+  uploads?: Record<string, readonly string[]>;
+  submit?: Quotas;
+  faults?: SubmissionFaults;
+  inFlight?: Quotas;
+  pollMs?: number;
+  reconcile?: (attempt: string, signal: AbortSignal) => Promise<{ id: string } | "rejected">;
+};
+
+function schema(maxItems: number, hosts: string[]) {
+  const via = { ...expression, propertyNames: { enum: hosts.map(name => "$" + name) },
+    additionalProperties: { type: "object", maxProperties: 0 } };
+  return {
+    type: "object", required: ["prompt"], additionalProperties: false,
+    properties: {
+      prompt: { type: "string", pattern: "\\S" }, backend: { type: "object" },
+      duration: { type: "integer", minimum: 1 }, ratio: { type: "string" }, resolution: { type: "string" },
+      media: {
+        type: "array", maxItems,
+        items: {
+          type: "object", required: ["role", "from"], additionalProperties: false,
+          properties: {
+            role: { type: "string", pattern: "^[a-z][a-z0-9_]*$" },
+            from: { anyOf: [contentSchema, expression, { type: "string", pattern: "^https?://[^?#@\\s]+$" }] },
+            via: hosts.length ? via : false,
+          },
+          if: { properties: { from: contentSchema } },
+          then: { required: ["via"] },
+        },
+      },
+    },
+  };
+}
+
+// 先核对整项的目的与媒体角色，再让任何上传器接触字节。按原顺序组装 JS 的两种素材视图。
+async function prepare(value: Json, ctx: Context, options: Generate): Promise<Prompt> {
+  if (!object(value) || typeof value.prompt !== "string") throw new Error("需要生成参数");
+  const { prompt, backend = {}, media = [], duration, ratio, resolution } = value;
+  if (!object(backend) || !Array.isArray(media) || media.length > options.maxMedia) throw new Error("生成参数或素材数量无效");
+  const input: Prompt = {
+    model: options.model, prompt, backend, media: Object.create(null), orderedMedia: [],
+    ...(typeof duration === "number" && { duration }),
+    ...(typeof ratio === "string" && { ratio }),
+    ...(typeof resolution === "string" && { resolution }),
+  };
+  // 先查整项的上传授权，避免后面的目标未获准时已经读取素材。
+  for (const item of media) {
+    if (object(item) && item.via !== undefined) ctx.checkPermission(item.via);
+  }
+  const sources = [];
+  for (const item of media) {
+    if (!object(item) || typeof item.role !== "string") throw new Error("素材缺少角色");
+    const { role, via } = item;
+    const from = await ctx.get(item.from);
+    if (typeof from === "string") {
+      if (via !== undefined) throw new Error("已有 URL 无需指定上传器");
+      sources.push({ role, url: publicUrl(from) });
+    } else {
+      if (!content(from) || !object(via)) throw new Error("托管素材需要通过 via 指名上传器");
+      const host = Object.keys(via)[0].slice(1);
+      if (!options.uploads || !Object.hasOwn(options.uploads, host) || !options.uploads[host].includes(role)) {
+        throw new Error("指定上传器不支持该素材角色：" + role);
+      }
+      sources.push({ role, via, from });
+    }
+  }
+  // 解析来源期间可能撤权。首个端点外发前须再次核对所有要用的目标。
+  for (const item of sources) if (item.via) ctx.checkPermission(item.via);
+  for (const item of sources) {
+    let url = item.url;
+    if (item.via) {
+      if (options.authorize() !== true) throw new Error("素材发布前生成授权已撤回");
+      const result = await ctx.call(item.via, { from: item.from });
+      if (!object(result) || result.sha256 !== item.from.sha256) throw new Error("上传结果与原素材不符");
+      url = publicUrl(result.url);
+    }
+    if (!url) throw new Error("缺少素材链接");
+    (input.media[item.role] ??= []).push(url);
+    input.orderedMedia.push({ role: item.role, source: "url", url });
+  }
+  return input;
+}
+
+async function usage(ctx: Context, demand: Quotas) {
+  while (!ctx.setUsage(demand).ok) await ctx.wait();
+}
+
+type Collection = { refs: string[]; files: Content[] };
+
+export function createGenerate(options: Generate): Binding {
+  const { root, version, authorize, inFlight = {}, faults, pollMs = 2000 } = options;
+  const dependencies = faults?.dependencies ?? [];
+  const submit = { ...Object.fromEntries(dependencies.map(d => [d.name, 1])), ...(options.submit ?? { submit: 1 }) };
+  if (Object.keys(submit).some(name => Object.hasOwn(inFlight, name))) throw new Error("提交与在途额度不能重名");
+  const channel = connect(faults ? { ...options, module: watchSubmissions(options.module, faults) } : options);
+  const blobs = createBlobs(root);
+
+  async function failed(ctx: Context, reason: string): Promise<never> {
+    ctx.report({ stage: "failed", reason });
+    return ctx.fail(reason);
+  }
+
+  async function follow(ctx: Context, id: string, saved?: Collection) {
+    await usage(ctx, saved ? {} : inFlight);
+    if (!saved) {
+      ctx.report({ stage: "running", id });
+      await ctx.save({ stage: "running", id });
+    } else if (saved.files.length === saved.refs.length
+      && (await Promise.all(saved.files.map(file => blobs.has(file.sha256)))).every(Boolean)) {
+      return { id, files: saved.files };
+    }
+    for (;;) {
+      ctx.signal.throwIfAborted();
+      const reply = await channel.query(id, ctx.signal);
+      if (reply.kind === "failed") return failed(ctx, "上游任务已失败");
+      if (reply.kind === "invalid-output") return failed(ctx, "上游已完成但输出引用无效");
+      if (reply.kind === "pending") {
+        await delay(pollMs, undefined, { signal: ctx.signal });
+        continue;
+      }
+      const refs = reply.files.map(item => item.ref);
+      if (saved && (saved.refs.length !== refs.length || saved.refs.some((ref, i) => ref !== refs[i]))) {
+        throw new Error("续取时输出引用与原单不符");
+      }
+      const files = saved?.files ?? [];
+      const save = () => {
+        ctx.report({ stage: "collecting", id, count: refs.length, saved: files.length });
+        return ctx.save({ stage: "collecting", id, refs, files });
+      };
+      await save();
+      await usage(ctx, {});
+      for (const [i, item] of reply.files.entries()) {
+        if (files[i] && await blobs.has(files[i].sha256)) continue;
+        files[i] = await channel.collect(root, item.url, ctx.signal);
+        await save();
+      }
+      return { id, files };
+    }
+  }
+
+  async function isolate(ctx: Context, attempt: string) {
+    await usage(ctx, inFlight);
+    ctx.report({ stage: "unknown", attempt });
+    await ctx.save({ stage: "unknown", attempt });
+    const reconcile = options.reconcile;
+    if (!reconcile) throw new Error("生成受理不明，保留在途名额等待对账");
+    const decision = await reconcile(attempt, ctx.signal);
+    if (decision === "rejected") return failed(ctx, "对账确认未受理");
+    if (!taskId(decision.id)) throw new Error("对账缺少可靠的上游任务号");
+    return follow(ctx, decision.id);
+  }
+
+  async function start(input: Json, ctx: Context) {
+    if (authorize() !== true) throw new Error("未授权向指定生成站点提交");
+    ctx.report({ stage: "preparing" });
+    await ctx.save({ stage: "preparing" });
+    const prompt = await prepare(input, ctx, options);
+    const attempt = randomUUID();
+    for (;;) {
+      for (const dependency of dependencies) dependency.check();
+      await usage(ctx, { ...submit, ...inFlight });
+      ctx.report({ stage: "sending", attempt });
+      await ctx.save({ stage: "sending", attempt });
+      // 别的提交可能在保存意图期间停发。此处尚未进渠道，退回准备态等待原额恢复。
+      if (!dependencies.some(d => d.stopped)) break;
+      await usage(ctx, {});
+      ctx.report({ stage: "preparing" });
+      await ctx.save({ stage: "preparing" });
+    }
+    ctx.signal.throwIfAborted();
+    if (authorize() !== true) return failed(ctx, "提交前授权已撤回");
+    const reply = await channel.submit(prompt, ctx.signal);
+    if (reply.kind === "invalid") return failed(ctx, "渠道提交前校验失败，请检查参数和受信绑定");
+    if (reply.kind === "rejected") return failed(ctx, "生成提交明确未受理");
+    if (reply.kind === "unknown") return isolate(ctx, attempt);
+    return follow(ctx, reply.id);
+  }
+
+  return {
+    version, uses: {}, slots: ["/media/*/from", "/media/*/via"],
+    schema: schema(options.maxMedia, Object.keys(options.uploads ?? {})),
+    plugin: {
+      default: start,
+      cancel(progress) {
+        if (!object(progress) || progress.stage !== "preparing") throw new Error("生成可能已外发，须按原身份核对");
+      },
+      async resume(progress, ctx) {
+        if (!object(progress)) throw new Error("生成接续进度无效");
+        const { stage, id, attempt, refs, files } = progress;
+        if (stage === "preparing") return start(ctx.input, ctx);
+        if ((stage === "sending" || stage === "unknown") && taskId(attempt)) return isolate(ctx, attempt);
+        if (stage === "running" && taskId(id)) return follow(ctx, id);
+        if (stage === "collecting" && taskId(id) && Array.isArray(refs) && refs.length
+          && refs.every(ref => typeof ref === "string") && Array.isArray(files)
+          && files.length <= refs.length && files.every(content)) return follow(ctx, id, { refs, files });
+        throw new Error("生成接续缺少可靠身份，禁止重发");
+      },
+    },
+  };
+}

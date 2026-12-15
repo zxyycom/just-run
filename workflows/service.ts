@@ -1,0 +1,174 @@
+// node workflows/service.ts [构建好的单文件.mjs]；只对临时目录和回环端口做合成验收。
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { hash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { copyFile, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { connect } from "../src/client.ts";
+
+const dir = await mkdtemp(join(tmpdir(), "just-run-"));
+const file = (name: string) => join(dir, name);
+const entry = process.argv[2] ? file("just-run.min.mjs") : resolve(import.meta.dirname, "../src/cli.ts");
+const run = promisify(execFile);
+async function cli(...args: string[]) {
+  const { stdout } = await run(process.execPath, [entry, ...args], {
+    cwd: dir, timeout: 25_000, windowsHide: true,
+    env: { SYSTEMROOT: process.env.SYSTEMROOT, TEMP: dir, TMP: dir, TMPDIR: dir, HOME: dir, USERPROFILE: dir,
+      [auth.tokenEnv]: process.env[auth.tokenEnv], [auth.adminTokenEnv]: process.env[auth.adminTokenEnv] },
+  });
+  return JSON.parse(stdout);
+}
+
+let simulateBreak = false;
+const interrupted: string[] = [];
+const foreign = createServer((req, res) => {
+  if (!simulateBreak) return res.end("{}");
+  res.setHeader("X-Just-Run", "1");
+  if (req.url === "/health") {
+    return res.end(JSON.stringify({ service: "just-run", version: 1, instance: "test", admin: false }));
+  }
+  interrupted.push(req.url!);
+  // 响应已开始，连接提前关闭，声明长度大于已有字节。
+  res.writeHead(200, { "Content-Length": 256, Connection: "close" });
+  res.end("partial");
+});
+foreign.listen(0, "127.0.0.1");
+await once(foreign, "listening");
+const address = foreign.address();
+assert(address && typeof address === "object");
+const listen = "127.0.0.1:" + address.port;
+const auth = { tokenEnv: "JR_WORKFLOW_USER", adminTokenEnv: "JR_WORKFLOW_ADMIN" };
+process.env[auth.tokenEnv] = randomUUID();
+process.env[auth.adminTokenEnv] = randomUUID();
+const admin = { connect: listen, tokenEnv: auth.adminTokenEnv };
+const user = { connect: listen, tokenEnv: auth.tokenEnv };
+const config = {
+  listen, auth, state: "state.json", log: "access.log",
+  init: { limits: { cpu: 0 }, plugins: {
+    count: { module: "./count.mjs", version: "1", uses: { cpu: 1 } },
+    echo: { module: "./echo.mjs", slots: ["/from"] },
+  } },
+  catalog: { next: { module: "./next.mjs", version: "2", uses: { cpu: 1 } } },
+};
+const save = () => writeFile(file("service.json"), JSON.stringify(config));
+const start = () => cli("health", "--config", "service.json", "--start", "--token-env", auth.adminTokenEnv);
+const startup = () => connect({ config: file("service.json"), tokenEnv: admin.tokenEnv });
+try {
+  if (process.argv[2]) await copyFile(resolve(process.argv[2]), entry);
+  await writeFile(file("count.mjs"), `
+    import { appendFileSync } from "node:fs";
+    export default text => { appendFileSync(new URL("calls", import.meta.url), text + ";"); return text.length; };
+  `);
+  await writeFile(file("next.mjs"), "export default text => 100 + text.length;");
+  await writeFile(file("echo.mjs"), "export default input => input.from ?? input.literal;");
+  await writeFile(file("local.yaml"), "plugins: {count: ./count.mjs}");
+  await save();
+  assert.deepEqual(await cli("run", "--config", "local.yaml", "count", "hello"), [{ id: "default", result: 5 }]);
+  await assert.rejects(start(), /端口冲突/);
+  simulateBreak = true;
+  const broken = await connect({ connect: listen });
+  const partial = hash("sha256", "complete");
+  await assert.rejects(broken.download(partial, file("partial.bin")));
+  await assert.rejects(broken.query("one"), /JSON|查询失败/);
+  assert.deepEqual(interrupted, ["/blobs/" + partial, "/jobs/one"]);
+  assert.deepEqual((await readdir(dir)).filter(name => name.startsWith("partial.bin")), []);
+  foreign.close();
+  await once(foreign, "close");
+  await assert.rejects(startup(), /拒绝/);
+  await assert.rejects(cli("submit", "--config", "service.json", "--id", "offline", "count", "offline"), /拒绝/);
+  assert.equal(await readFile(file("calls"), "utf8"), "hello;", "托管断连不能改投本地");
+  await assert.rejects(readFile(file("state.json")), { code: "ENOENT" });
+
+  const [a, b] = await Promise.all([start(), start()]);
+  assert(a.instance && a.instance === b.instance);
+  await assert.rejects(connect({ connect: listen }), { statusCode: 401 });
+  const client = await connect(user);
+  const manager = await connect(admin);
+  await assert.rejects(client.manage("set-limit", { name: "cpu", value: 2 }), { statusCode: 403 });
+  await assert.rejects(client.shutdown(), { statusCode: 403 });
+  await assert.rejects(client.submit("bad", { run: { $count: "x" }, plugins: { x: "./x.mjs" } }), /plugins/);
+  await assert.rejects(client.query("bad"), { statusCode: 404 });
+  console.log("本地直调、端口冲突、只连接、并发首次启动与越权拒绝通过");
+
+  const request = { run: { $count: "hello" } };
+  const accepted = await cli("submit", "--connect", listen, "--token-env", user.tokenEnv, "--id", "one", "count", "hello");
+  assert.equal(accepted.id, "one");
+  assert.equal((await client.query("one")).status, "queued", "首个客户端退出后已接管");
+  assert.partialDeepStrictEqual(await client.submit("one", request), { id: "one", status: "queued" });
+  await assert.rejects(client.submit("one", { run: { $count: "changed" } }), { statusCode: 409 });
+  await client.control("one", "pause");
+  assert.equal((await client.query("one")).status, "paused");
+  await manager.manage("register", { name: "count", alias: "next" });
+  await manager.manage("set-limit", { name: "cpu", value: 1 });
+  await client.control("one", "resume");
+  const done = await cli("wait", "--connect", listen, "--token-env", user.tokenEnv, "one");
+  assert.equal(done.items[0].result, 5);
+  assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "一次本地、一次托管，重传不能多执行");
+  await manager.shutdown();
+
+  await rename(file("state.json"), file("moved.json"));
+  assert.notEqual((await start()).instance, a.instance);
+  await assert.rejects((await startup()).query("one"), { statusCode: 404 });
+  await (await startup()).shutdown();
+  config.state = "moved.json";
+  await save();
+  await start();
+  const restored = await startup();
+  assert.partialDeepStrictEqual(await restored.query("one"),
+    { id: "one", status: "done", items: [{ id: "default", version: "1", result: 5 }] });
+  await restored.submit("two", request);
+  const next = await cli("wait", "--connect", listen, "--token-env", user.tokenEnv, "two");
+  assert.equal(next.items[0].result, 105);
+  console.log("同号重放及冲突、暂停恢复、冻结版本、状态迁移、注册与调额恢复通过");
+
+  const bytes = Buffer.alloc(256 * 1024, 7);
+  const digest = hash("sha256", bytes);
+  await writeFile(file("sample.bin"), bytes);
+  const literal = { $file: "literal-only" };
+  await writeFile(file("literal.json"), JSON.stringify({ run: { $echo: { literal } } }));
+  const flags = ["--connect", listen, "--token-env", user.tokenEnv];
+  await cli("submit", ...flags, "--id", "plain", "literal.json");
+  assert.deepEqual((await cli("wait", ...flags, "plain")).items[0].result, literal);
+  await writeFile(file("request.json"), JSON.stringify({
+    defs: { source: { $file: file("sample.bin") } },
+    run: { $echo: { from: { $ref: "#/defs/source" }, literal } },
+  }));
+  const submit = ["submit", ...flags, "--id", "echo", "request.json"];
+  await assert.rejects(cli(...submit), /--inputs/);
+  await assert.rejects(restored.query("echo"), { statusCode: 404 });
+  await assert.rejects(readFile(file("blobs/" + digest)), { code: "ENOENT" });
+  await cli(...submit, "--inputs");
+  const receipt = await cli("wait", "--connect", listen, "--token-env", user.tokenEnv, "echo");
+  assert.deepEqual(receipt.items[0].result, { sha256: digest, size: bytes.length });
+  await restored.control("echo", "cleanup");
+  await assert.rejects(restored.query("echo"), { statusCode: 404 });
+  await cli("fetch", ...flags, digest, "copy.bin");
+  assert((await readFile(file("copy.bin"))).equals(bytes));
+  await writeFile(file("occupied.bin"), "keep", { flag: "wx" });
+  await assert.rejects(restored.download(digest, file("occupied.bin")), { code: "EEXIST" });
+  assert.equal(await readFile(file("occupied.bin"), "utf8"), "keep");
+  await restored.shutdown();
+  for (const path of ["access.log", "moved.json"]) {
+    const text = await readFile(file(path), "utf8");
+    for (const env of Object.values(auth)) assert(!text.includes(process.env[env]!));
+    assert(!text.includes("sample.bin"));
+  }
+  config.state = "broken.json";
+  await writeFile(file(config.state), "{");
+  await save();
+  await assert.rejects(start(), /状态/);
+  assert.equal(await readFile(file(config.state), "utf8"), "{");
+  console.log("槽外透传、槽内路径授权、断流无残件、摘要与拒绝覆盖、脱敏、损坏状态拒绝通过");
+} finally {
+  if (foreign.listening) foreign.close();
+  const live = await connect(admin).catch(() => undefined);
+  if (live?.health.admin) await live.shutdown();
+  await rm(dir, { recursive: true, force: true, maxRetries: 8 }).catch(error => {
+    console.error("临时目录清理失败", error);
+    process.exitCode = 1;
+  });
+}

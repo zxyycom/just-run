@@ -1,0 +1,193 @@
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
+import { appendFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { dirname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { createBlobs } from "./blobs.ts";
+import { endpoint, tokenFrom, validId } from "./client.ts";
+import { openHost, readHostConfig } from "./host.ts";
+import { object, type Json } from "./model.ts";
+import { parseRequest } from "./request.ts";
+
+function fail(statusCode: number, message: string): never {
+  throw Object.assign(new Error(message), { statusCode });
+}
+
+function permissions(auth: unknown) {
+  if (auth === undefined) return (req: IncomingMessage) => {
+    if (req.headers.authorization || req.headers.forwarded || req.headers["x-forwarded-for"]) {
+      fail(403, "未配置外部授权，仅允许本机直接访问");
+    }
+    return true;
+  };
+  if (!object(auth) || !Object.keys(auth).length ||
+      Object.keys(auth).some(key => key !== "tokenEnv" && key !== "adminTokenEnv")) {
+    throw new Error("auth 只接受 tokenEnv、adminTokenEnv 环境变量名");
+  }
+  const user = tokenFrom(auth.tokenEnv);
+  const admin = tokenFrom(auth.adminTokenEnv);
+  if (user === admin) throw new Error("普通与管理凭据必须分开配置");
+  return (req: IncomingMessage) => {
+    const header = Buffer.from(req.headers.authorization ?? "");
+    const matches = (token?: string) => {
+      if (!token) return false;
+      const expected = Buffer.from("Bearer " + token);
+      return header.length === expected.length && timingSafeEqual(header, expected);
+    };
+    if (matches(admin)) return true;
+    if (matches(user)) return false;
+    fail(401, "需要有效的 Just Run 授权");
+  };
+}
+
+async function body(req: IncomingMessage): Promise<Json> {
+  if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") {
+    fail(415, "需要 application/json");
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > 1024 * 1024) fail(413, "请求超过 1 MiB");
+    chunks.push(chunk);
+  }
+  try {
+    return parseRequest(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)), "json");
+  } catch {
+    fail(400, "需要有效、无重复键的 JSON 请求");
+  }
+}
+
+function page(params: URLSearchParams, name: string, fallback: number, min: number, max: number) {
+  const value = params.get(name);
+  if (value === null) return fallback;
+  if (params.getAll(name).length > 1 || !/^\d+$/.test(value) || +value < min || +value > max) {
+    fail(400, name + " 分页参数无效");
+  }
+  return +value;
+}
+
+function send(res: ServerResponse, status: number, value: unknown) {
+  const data = JSON.stringify(value);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(data);
+}
+
+// 先独占端口，再让宿主锁定并读取状态。并发连接等待同一个初始化结果。
+export async function serve(configPath: string) {
+  const settings = await readHostConfig(configPath);
+  const { config, state, log } = settings;
+  if (typeof config.listen !== "string") throw new Error("服务配置需要 listen 地址");
+  const url = endpoint(config.listen, true);
+  const configAuth = config.auth;
+  const authorize = permissions(configAuth);
+  const blobs = createBlobs(join(dirname(state), "blobs"));
+  const instance = randomUUID();
+  const server = createServer(handle);
+  const ready = Promise.withResolvers<Awaited<ReturnType<typeof openHost>>>();
+  let closing: Promise<void> | undefined;
+
+  function close() {
+    closing ??= (async () => {
+      server.close();
+      const host = await ready.promise;
+      await host.close();
+    })();
+    return closing;
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse) {
+    if (closing) fail(503, "调度器正在关闭");
+    if (req.headers.origin !== undefined || (!configAuth && req.headers.host !== url.host)) {
+      fail(403, "入口不允许浏览器或非本机访问");
+    }
+    const admin = authorize(req);
+    const host = await ready.promise;
+    const method = req.method;
+    const path = req.url?.split("?")[0] ?? "";
+    const requireAdmin = () => { if (!admin) fail(403, "需要管理权限"); };
+
+    if (method === "GET" && path === "/health") return { service: "just-run", version: 1, instance, admin };
+    if (method === "GET" && path === "/slots") return await host.slots();
+    if (method === "GET" && path === "/jobs") {
+      const params = new URL(req.url!, url).searchParams;
+      return await host.list(page(params, "offset", 0, 0, Number.MAX_SAFE_INTEGER), page(params, "limit", 50, 1, 100));
+    }
+    const job = /^\/jobs\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+    if (job) {
+      const [, id, op] = job;
+      if (!validId(id)) fail(400, "提交号格式错误");
+      if (!op && method === "GET") return await host.query(id);
+      if (!op && method === "PUT") return await host.submit(id, await body(req));
+      if (method === "POST" && (op === "pause" || op === "resume" || op === "stop" || op === "rerun" || op === "cleanup")) {
+        if (op === "cleanup") requireAdmin();
+        const input = await body(req);
+        if (!object(input) || Object.keys(input).some(key => key !== "item") ||
+            ("item" in input && (typeof input.item !== "string" || !input.item.trim()))) {
+          fail(400, "控制参数只允许可选的非空 item");
+        }
+        return await host.control(id, op, typeof input.item === "string" ? input.item : undefined);
+      }
+    }
+    const action = /^\/manage\/([a-z][a-z0-9-]*)$/.exec(path);
+    if (method === "POST" && action) {
+      requireAdmin();
+      return await host.manage(action[1], await body(req));
+    }
+    if (method === "POST" && path === "/shutdown") {
+      requireAdmin();
+      res.setHeader("Connection", "close");
+      await close();
+      return { closed: true };
+    }
+    const file = /^\/blobs\/([a-f0-9]{64})$/.exec(path);
+    if (file) {
+      const digest = file[1];
+      if (method === "PUT") return await blobs.put(digest, req.iterator({ destroyOnReturn: false }));
+      if (method === "HEAD") {
+        res.writeHead(await blobs.has(digest) ? 200 : 404).end();
+        return;
+      }
+      if (method === "GET") {
+        const source = await blobs.get(digest);
+        res.writeHead(200, { "Content-Type": "application/octet-stream" });
+        await pipeline(source, res);
+        return;
+      }
+    }
+    fail(404, "没有对应的 Just Run 接口");
+  }
+
+  function handle(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader("X-Just-Run", "1");
+    res.setHeader("Cache-Control", "no-store");
+    res.on("finish", () => {
+      // 仅记录固定类别和状态，不写路径、请求体、凭据、插件异常或返回值。
+      const category = /^\/(health|slots|jobs|manage|shutdown|blobs)(?:\/|\?|$)/.exec(req.url ?? "")?.[1] ?? "other";
+      const line = JSON.stringify({ at: new Date(), category, method: req.method, status: res.statusCode }) + "\n";
+      console.error(line.trimEnd());
+      if (log) void appendFile(log, line, { mode: 0o600 }).catch(() => console.error("Just Run：写入访问日志失败"));
+    });
+    route(req, res).then(result => {
+      if (!res.headersSent) send(res, 200, result ?? null);
+    }).catch((error: unknown) => {
+      if (res.headersSent) return res.destroy();
+      const status = object(error) && typeof error.statusCode === "number" &&
+        error.statusCode >= 400 && error.statusCode <= 599 ? error.statusCode : 500;
+      const message = status < 500 && error instanceof Error ? error.message : "调度器处理失败，请检查服务状态";
+      send(res, status, { error: message });
+    });
+  }
+
+  server.listen({ host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port || 80), exclusive: true });
+  await once(server, "listening");
+  ready.resolve(openHost(settings));
+  try {
+    await ready.promise;
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+  return { instance, close };
+}

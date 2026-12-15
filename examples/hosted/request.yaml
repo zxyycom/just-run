@@ -1,0 +1,7 @@
+run:
+  $generate:
+    prompt: fixture
+    media:
+      - role: reference_image
+        from: {$file: ./input.txt}
+        via: {$upload: {}}

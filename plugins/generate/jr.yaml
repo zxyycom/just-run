@@ -1,0 +1,15 @@
+name: generate
+version: 1.0.0
+description: 用回环上游试跑文本生成与原单接续
+limits: {submit: 1}
+exports:
+  actions:
+    generate:
+      module: ./loopback.ts
+      example: 'run: {$generate: {prompt: hello}}'
+      schema:
+        type: object
+        required: [prompt]
+        additionalProperties: false
+        properties:
+          prompt: {type: string, pattern: '\S'}

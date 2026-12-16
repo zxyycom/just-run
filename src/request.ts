@@ -1,5 +1,5 @@
-import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { asJson } from "./bindings.ts";
+import parseYaml from "../plugins/yaml.ts";
+import { asJson, slotsOf } from "./bindings.ts";
 import { child, object, type Binding, type Json, type Quotas, type Schedule, type Task } from "./model.ts";
 
 function parseJson(text: string): unknown {
@@ -26,35 +26,10 @@ function parseJson(text: string): unknown {
   return value;
 }
 
-function parseYaml(text: string): unknown {
-  const doc = parseDocument(text, {
-    prettyErrors: false, schema: "core", resolveKnownTags: false, uniqueKeys: false,
-  });
-  const problem = doc.errors[0] ?? doc.warnings[0];
-  if (problem?.code === "MULTIPLE_DOCS") throw new Error("YAML 请求只允许单个文档");
-  if (problem) throw new Error("YAML 位置 " + problem.pos[0] + "：语法或标签无效");
-  if (!doc.contents || doc.directives.yaml.version !== "1.2") throw new Error("需要一份 YAML 1.2 文档");
-
-  visit(doc, {
-    Node(_, node) {
-      if (isAlias(node) || node.anchor || node.tag) throw new Error("YAML 不支持别名、锚点或显式标签");
-      if (!isMap(node)) return;
-      // 在转成普通对象之前线性检查，避免宽映射逐对比较。
-      const names = new Set<string>();
-      for (const { key } of node.items) {
-        if (!isScalar(key) || typeof key.value !== "string") throw new Error("YAML 对象键必须是字符串");
-        if (names.has(key.value)) throw new Error("YAML 位置 " + key.range?.[0] + "：重复键");
-        names.add(key.value);
-      }
-    },
-  });
-  return doc.toJS({ maxAliasCount: 0 });
-}
-
 export function parseRequest(text: string, format: "yaml" | "json"): Json {
   if (Buffer.byteLength(text) > 1024 * 1024) throw new Error("请求文本超过 1 MiB");
   try {
-    return asJson(format === "json" ? parseJson(text) : parseYaml(text), "请求");
+    return format === "json" ? asJson(parseJson(text), "请求") : parseYaml(text);
   } catch (error) {
     if (error instanceof RangeError) throw new Error("请求结构过深或过大");
     throw error;
@@ -149,7 +124,7 @@ function readSchedule(value: Json): Schedule {
   return schedule;
 }
 
-type Slots = ReadonlyMap<string, Pick<Binding, "slots">>;
+type Slots = ReadonlyMap<string, Pick<Binding, "slots" | "callbacks">>;
 
 export function expand(request: unknown, registry: Slots): Task[] {
   const { tasks, schedule } = expandRequest(request, registry);
@@ -205,7 +180,7 @@ export function expandRequest(request: unknown, registry: Slots): { tasks: Task[
     if (op && (keys.length !== 1 || op === "$")) throw new Error(source + "：调用必须是单键 $实例名 对象");
     const parts = new Map<string, Part>();
     for (const key of keys) {
-      const next = op ? registry.get(op.slice(1))?.slots ?? [] : descend(slots, key);
+      const next = op ? slotsOf(registry.get(op.slice(1))) : descend(slots, key);
       parts.set(key, read(value[key], child(source, key), next, depth + 1));
     }
     return { source, value: parts, call: !!op };
@@ -226,7 +201,7 @@ export function expandRequest(request: unknown, registry: Slots): { tasks: Task[
     if (!op.startsWith("$") || !action || action !== action.trim() || op === "$ref" || op === "$merge") {
       throw new Error(path + "/run：必须指定 $实例名，不能使用保留名 $ref 或 $merge");
     }
-    const slots = registry.get(action)?.slots ?? [];
+    const slots = slotsOf(registry.get(action));
     let input = read(run[op], child(path + "/run", op), slots);
     if (diff !== undefined) {
       const patch = read(diff, location, slots);

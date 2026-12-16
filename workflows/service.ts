@@ -97,7 +97,8 @@ try {
   const request = { run: { $count: "hello" } };
   const accepted = await cli("submit", "--connect", listen, "--token-env", user.tokenEnv, "--id", "one", "count", "hello");
   assert.equal(accepted.id, "one");
-  assert.equal((await client.query("one")).status, "queued", "首个客户端退出后已接管");
+  assert.partialDeepStrictEqual(await cli("list", "--connect", listen, "--token-env", user.tokenEnv),
+    { total: 1, items: [{ id: "one", status: "queued" }] }, "list 应查询已接管的批次");
   assert.partialDeepStrictEqual(await client.submit("one", request), { id: "one", status: "queued" });
   await assert.rejects(client.submit("one", { run: { $count: "changed" } }), { statusCode: 409 });
   await client.control("one", "pause");

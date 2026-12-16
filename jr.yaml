@@ -1,0 +1,16 @@
+name: just-run
+version: 0.1.0
+description: 预览和执行可复用的请求，管理项目命令与动作
+devPlugins:
+  pack:
+    module: ./plugins/build/index.ts#pack
+    slots: [/project]
+  release:
+    module: ./plugins/build/index.ts#release
+    slots: [/project]
+commands:
+  build: ./requests/build.yaml
+  publish: ./requests/publish.yaml
+exports:
+  cli:
+    jr: ./src/cli.ts

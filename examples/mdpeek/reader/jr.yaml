@@ -1,0 +1,9 @@
+plugins:
+  docs: ../feed/jr.yaml
+  check: {module: ./report.mjs#check, readOnly: true, slots: [/layers, /source]}
+  report: {module: ./report.mjs#report, readOnly: true, slots: [/before, /after], callbacks: {/check: {}}}
+exports:
+  actions:
+    read: {module: ./read.yaml, readOnly: true}
+    inspect: {module: ./inspect.yaml, readOnly: true}
+    review: ./review.yaml

@@ -1,0 +1,4 @@
+plugins:
+  records:
+    native: decision-records
+    args: [--decisions-dir, "sample decisions"]

@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { object, type Binding, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
+import { checkSlot } from "./bindings.ts";
+import { isStringArray, object, type Binding, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
 import { parseRequest, readQuotas } from "./request.ts";
 
 export async function readDocument(path: string): Promise<Json> {
@@ -44,6 +45,96 @@ function checkPlugin(value: unknown, location: string): asserts value is Plugin 
   }
 }
 
+export function checkName(name: string, location: string) {
+  if (!name || name.trim() !== name || name.startsWith("$") || name === "ref" || name === "merge") {
+    throw new Error(location + "：实例名不能留空、带首尾空白、以 $ 开头或使用保留名 ref、merge");
+  }
+}
+
+export function text(value: unknown, at: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(at + "：需要非空字符串");
+  return value;
+}
+
+export function entryInfo(spec: Record<string, unknown>, project: Record<string, unknown>, at: string) {
+  const description = spec.description ?? project.description;
+  const example = spec.example ?? project.example;
+  return {
+    description: description === undefined ? "" : text(description, at + ".description"),
+    example: example === undefined ? undefined : text(example, at + ".example"),
+    help: spec.help === undefined || spec.help === "" ? undefined : text(spec.help, at + ".help"),
+  };
+}
+
+export function moduleParts(module: string, location: string) {
+  const [path, member, extra] = module.split("#");
+  if (!path.trim() || member?.trim() === "" || extra !== undefined) {
+    throw new Error(location + "：需要 模块路径 或 模块路径#导出名");
+  }
+  return { path, member };
+}
+
+export async function bindingOptions(
+  spec: Record<string, unknown>, base: string, location: string, limits?: Quotas, fallback = "local",
+): Promise<Omit<Binding, "plugin">> {
+  const { version = fallback, readOnly, slots } = spec;
+  if (typeof version !== "string" || !version.trim()) throw new Error(location + ".version：需要非空字符串");
+  if (readOnly !== undefined && typeof readOnly !== "boolean") throw new Error(location + ".readOnly：需要布尔值");
+  if (slots !== undefined && !isStringArray(slots)) {
+    throw new Error(location + ".slots：需要 JSON Pointer 字符串数组");
+  }
+  for (const slot of slots ?? []) checkSlot(slot, location + ".slots");
+  const uses = "uses" in spec ? readQuotas(spec.uses, location + ".uses", "uses") : undefined;
+  for (const key of Object.keys(uses ?? {})) {
+    if (!limits || !Object.hasOwn(limits, key)) {
+      throw new Error(location + ".uses：共享 limits 未定义额度 " + key);
+    }
+  }
+  const schema = await loadSchema(spec.schema, base, location + ".schema");
+  const resultSchema = await loadSchema(spec.resultSchema, base, location + ".resultSchema");
+  const options = { version, readOnly, slots, schema, resultSchema, uses };
+  if (spec.callbacks === undefined) return options;
+  if (!object(spec.callbacks)) throw new Error(location + ".callbacks：需要以 JSON Pointer 为键的对象");
+  const callbacks: NonNullable<Binding["callbacks"]> = {};
+  for (const [pointer, contract] of Object.entries(spec.callbacks)) {
+    const at = location + ".callbacks " + pointer;
+    checkSlot(pointer, location + ".callbacks");
+    checkFields(contract, at, ["schema", "resultSchema"]);
+    callbacks[pointer] = {
+      schema: await loadSchema(contract.schema, base, at + ".schema"),
+      resultSchema: await loadSchema(contract.resultSchema, base, at + ".resultSchema"),
+    };
+  }
+  return { ...options, callbacks };
+}
+
+type Verify = (name: string, file: string, options: Omit<Binding, "plugin">) => Promise<string>;
+
+export async function loadModule(
+  module: string, base: string, location: string, options: Omit<Binding, "plugin">, verify?: Verify, name = "",
+): Promise<Binding> {
+  const { path, member = "default" } = moduleParts(module, location);
+  const file = resolve(base, path);
+  const url = pathToFileURL(file);
+  if (verify) {
+    // 同一文件的不同导出不是同一个冻结绑定。
+    const identity = member === "default" ? options : { ...options, member };
+    url.searchParams.set("revision", await verify(name, file, identity));
+  }
+  const namespace: unknown = await import(url.href).catch((error: unknown) => {
+    throw new Error(location + "：无法加载插件 " + module + "，请检查模块路径、语法及依赖", { cause: error });
+  });
+  let plugin = namespace;
+  if (member !== "default") {
+    if (!object(namespace) || typeof namespace[member] !== "function") {
+      throw new Error(location + "：" + path + " 未导出函数 " + member);
+    }
+    plugin = { default: namespace[member] };
+  }
+  checkPlugin(plugin, location + " " + module);
+  return { plugin, ...options };
+}
+
 export async function loadRegistry(path: string): Promise<Registry> {
   const { registry, limits } = await loadConfig(path);
   if (limits) throw new Error(path + "：请使用 loadConfig 保留共享额度 limits");
@@ -53,7 +144,7 @@ export async function loadRegistry(path: string): Promise<Registry> {
 // 本地直读与受信宿主共用同一套校验。宿主在 import 前核实版本和内容。
 export async function loadConfig(
   path: string, document?: unknown,
-  verify?: (name: string, file: string, options: Omit<Binding, "plugin">) => Promise<string>,
+  verify?: Verify,
 ): Promise<{ registry: Registry; limits?: Quotas }> {
   const config = document === undefined ? await readDocument(path) : document;
   checkFields(config, path, ["plugins", "limits"]);
@@ -65,35 +156,12 @@ export async function loadConfig(
   const registry = new Map<string, Binding>();
   for (const [name, entry] of Object.entries(config.plugins)) {
     const location = path + " plugins." + name;
-    if (!name || name.trim() !== name || name.startsWith("$") || name === "ref" || name === "merge") {
-      throw new Error(location + "：实例名不能留空、带首尾空白、以 $ 开头或使用保留名 ref、merge");
-    }
+    checkName(name, location);
     const spec = typeof entry === "string" ? { module: entry } : entry;
-    checkFields(spec, location, ["module", "version", "readOnly", "slots", "schema", "resultSchema", "uses"]);
-    const { module, version = "local", readOnly, slots } = spec;
-    if (typeof module !== "string" || !module.trim()) throw new Error(location + ".module：需要模块路径");
-    if (typeof version !== "string" || !version.trim()) throw new Error(location + ".version：需要非空字符串");
-    if (readOnly !== undefined && typeof readOnly !== "boolean") throw new Error(location + ".readOnly：需要布尔值");
-    if (slots !== undefined && (!Array.isArray(slots) || !slots.every(slot => typeof slot === "string"))) {
-      throw new Error(location + ".slots：需要 JSON Pointer 字符串数组");
-    }
-    const uses = "uses" in spec ? readQuotas(spec.uses, location + ".uses", "uses") : undefined;
-    for (const key of Object.keys(uses ?? {})) {
-      if (!limits || !Object.hasOwn(limits, key)) {
-        throw new Error(location + ".uses：共享 limits 未定义额度 " + key);
-      }
-    }
-    const schema = await loadSchema(spec.schema, base, location + ".schema");
-    const resultSchema = await loadSchema(spec.resultSchema, base, location + ".resultSchema");
-    const options = { version, readOnly, slots, schema, resultSchema, uses };
-    const file = resolve(base, module);
-    const url = pathToFileURL(file);
-    if (verify) url.searchParams.set("revision", await verify(name, file, options));
-    const plugin: unknown = await import(url.href).catch((error: unknown) => {
-      throw new Error(location + "：无法加载插件 " + module + "，请检查模块路径、语法及依赖", { cause: error });
-    });
-    checkPlugin(plugin, location);
-    registry.set(name, { plugin, ...options });
+    checkFields(spec, location, ["module", "version", "readOnly", "slots", "schema", "resultSchema", "uses", "callbacks"]);
+    if (typeof spec.module !== "string" || !spec.module.trim()) throw new Error(location + ".module：需要模块路径");
+    const options = await bindingOptions(spec, base, location, limits);
+    registry.set(name, await loadModule(spec.module, base, location, options, verify, name));
   }
   return { registry, limits };
 }

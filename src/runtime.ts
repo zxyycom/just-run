@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { asJson, digest, nested, preflight, validate } from "./bindings.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
-  object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
+  compose, object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
   type Registry, type Schedule, type Task,
 } from "./model.ts";
 
@@ -16,6 +16,8 @@ export type Call = {
   action: string;
   version: string;
   key?: string;
+  // 组合以 callId 登记独立策略时，仍随最外层批次清理。
+  childBatchOf?: string;
   positions: Record<string, string>;
   progress?: Json;
   report?: Json;
@@ -43,6 +45,7 @@ function isCall(value: Json): value is Call {
   if ((status === "queued" || status === "running") && !origin) return false;
   return typeof value.callId === "string" && !!value.callId && typeof value.action === "string" && typeof value.version === "string"
     && (value.key === undefined || typeof value.key === "string")
+    && (value.childBatchOf === undefined || typeof value.childBatchOf === "string")
     && Object.keys(value.positions).length > 0
     && Object.values(value.positions).every(item => typeof item === "string")
     && (status === "queued" || status === "running" || status === "failed" || status === "cancelled" || status === "unconfirmed"
@@ -60,6 +63,7 @@ function readCall(value: Json): Call {
       : { status: state.status },
   };
   if (key !== undefined) record.key = key;
+  if (value.childBatchOf !== undefined) record.childBatchOf = value.childBatchOf;
   if (origin) record.origin = { path: origin.path.slice(), input: asJson(origin.input, "调用快照输入") };
   if (report !== undefined) record.report = asJson(report, "调用快照进度");
   if (progress !== undefined) record.progress = asJson(progress, "调用快照接续信息");
@@ -143,20 +147,23 @@ export function createRuntime(
 
   function cleanup(batchId: string) {
     healthy();
+    const owned = new Set([batchId]);
+    for (const call of records.values()) if (call.childBatchOf === batchId) owned.add(call.callId);
     // 首位置拥有调用，其他批次仅拥有引用。先检查整组，再同时移除位置和查重索引。
     for (const [at, { batchId: owner, call }] of positions) {
-      if (owner !== batchId) continue;
+      if (!owned.has(owner)) continue;
       if (active.has(at)) throw new Error(batchId + "：调用还在执行");
       if (!call || Object.keys(call.positions)[0] !== at) continue;
-      if (Object.keys(call.positions).some(key => positions.get(key)?.batchId !== batchId)) {
+      if (Object.keys(call.positions).some(key => !owned.has(positions.get(key)!.batchId))) {
         throw new Error(batchId + "：调用仍被其他批次引用");
       }
       if (active.has(call) || ["queued", "running", "unconfirmed"].includes(call.state.status)) {
         throw new Error(batchId + "：只能清理终态调用");
       }
     }
+    for (const id of owned) if (id !== batchId) dispatch?.disposeBatch?.(id);
     for (const [at, position] of positions) {
-      if (position.batchId !== batchId) continue;
+      if (!owned.has(position.batchId)) continue;
       positions.delete(at);
       const call = position.call;
       if (!call) continue;
@@ -195,10 +202,18 @@ export function createRuntime(
     });
   }
 
-  async function run(
+  function run(
     tasks: readonly Task[], batchId: string, signal = new AbortController().signal,
     schedule: Schedule = {}, bindings: Registry = registry,
   ) {
+    return runTasks(tasks, bindings, signal, schedule, [batchId], []);
+  }
+
+  async function runTasks(
+    tasks: readonly Task[], bindings: Registry, signal: AbortSignal, schedule: Schedule,
+    base: string[], parents: Call[], readOnly = false, prefix = "",
+  ): Promise<{ id: string; result: Json }[]> {
+    const batchId = base[0];
     healthy();
     if (!object(schedule) || "scheduler" in schedule) throw new Error("schedule 需要对象，不能指定 scheduler");
     if (!dispatch && Object.keys(schedule).length) throw new Error("指定 schedule 需要调度器");
@@ -231,8 +246,9 @@ export function createRuntime(
     ): Promise<Json> {
       const { path, at, action, input, position } = request;
       const binding = bindingFor(frozen, action);
+      const instance = prefix + action;
       const { plugin, version } = binding;
-      const location = at + " $" + action;
+      const location = at + " $" + instance;
       positions.set(at, position);
 
       function context(value: Json, signal: AbortSignal, execution?: { record: Call; lease?: Lease }): Context {
@@ -252,19 +268,39 @@ export function createRuntime(
             if (!explicit) return expression;
             throw new Error(location + "：call 需要已声明槽位中的调用表达式");
           }
-          const target = bindingFor(frozen, item.action);
           const here = location + item.path;
-          if ((!explicit || !record || binding.readOnly) && !target.readOnly) {
-            throw new Error(here + "：get、求键和只读实例只能调用只读动作");
-          }
+          if (!explicit || !record || binding.readOnly) requireReadOnly(item.action, here);
+          if (item.callback && replacement === undefined) throw new Error(here + "：回调需要通过 call 传入实参");
           const actual = replacement === undefined ? item.input : asJson(replacement, here);
+          if (item.callback) validate(item.callback, "schema", actual, here + " 回调输入");
           if (replacement !== undefined) checkInput(here, item.action, actual);
           // 同键跨批续查时，嵌套位置和额度仍归原始调用。
           const child = reserve([...(record?.origin?.path ?? path), item.path], item.action, actual);
-          return evaluate(child, signal, record ? [...ancestors, record] : ancestors);
+          const result = await evaluate(child, signal, record ? [...ancestors, record] : ancestors);
+          // 共享的是目标结果；每个调用方都要按自己的槽位声明验收。
+          if (item.callback) validate(item.callback, "resultSchema", result, here + " 回调返回");
+          return result;
         }
         return {
           action, signal, faults: faults.access,
+          [compose](tasks, local, policy, alias = "") {
+            signal.throwIfAborted();
+            if (!record?.origin || record.state.status !== "running") throw new Error(location + "：只能在执行期间运行组合");
+            // 父批已有批内额度时不能换批绕过上限；冲突的 limits 由调度器按同批规则拒绝。
+            let base = record.origin.path;
+            let effective = schedule;
+            if (policy && Object.keys(policy).length) {
+              if (Object.keys(schedule.limits ?? {}).length) {
+                effective = { ...schedule, limits: { ...schedule.limits, ...policy.limits } };
+              } else {
+                record.childBatchOf = ancestors[0]?.origin?.path[0] ?? base[0];
+                base = [record.callId];
+                effective = { ...schedule, ...policy };
+              }
+            }
+            return runTasks(tasks, local, signal, effective, base,
+              [...ancestors, record], binding.readOnly, prefix + alias);
+          },
           get input() { return value; },
           get: value => access(value, false),
           checkPermission(expression) {
@@ -378,7 +414,7 @@ export function createRuntime(
         if (!dispatch) return start();
         const info: Invocation = {
           callId: record.callId, batchId: origin.path[0], id: origin.path[1], path: origin.path,
-          action, binding, schedule, signal, checkpoint: checkpoint && save,
+          action: instance, binding, schedule, signal, checkpoint: checkpoint && save,
           retain: () => !!failure || ["queued", "running", "unconfirmed"].includes(record.state.status),
         };
         // 和调度器的 stop 在同一次 abort 中更新；快照不能看到“已停票 + 待发调用”。
@@ -410,12 +446,12 @@ export function createRuntime(
             const value = await plugin.key(copy, context(copy, signal));
             signal.throwIfAborted();
             healthy();
-            key = digest([action, version, asJson(value, location + " 查重键")]);
+            key = digest([instance, version, asJson(value, location + " 查重键")]);
             record = shared.get(key);
           }
           if (!record) {
             record = {
-              callId: randomUUID(), action, version, positions: {}, origin: { path, input }, state: { status: "queued" },
+              callId: randomUUID(), action: instance, version, positions: {}, origin: { path, input }, state: { status: "queued" },
             };
             if (key) {
               record.key = key;
@@ -431,7 +467,7 @@ export function createRuntime(
             position.call = record;
           }
         }
-        if (record.action !== action || record.version !== version) throw new Error(location + "：快照实例或版本不一致");
+        if (record.action !== instance || record.version !== version) throw new Error(location + "：快照实例或版本不一致");
         if (ancestors.includes(record)) throw new Error(location + "：调用不能等待自身");
         // 先加入等待，再等新关联落盘。否则这期间原等待者离开会误取消共享工作。
         const { state } = record;
@@ -453,16 +489,21 @@ export function createRuntime(
       return structuredClone(result);
     }
 
+    function requireReadOnly(action: string, here: string) {
+      if (!bindingFor(frozen, action).readOnly) throw new Error(here + "：get、求键和只读实例只能调用只读动作");
+    }
+
     const ids = new Set<string>();
     const requests = tasks.map(task => {
       if ("schedule" in task || "scheduler" in task) throw new Error("任务项不支持 schedule 或 scheduler");
       if (ids.has(task.id)) throw new Error("任务项重复：" + task.id);
       ids.add(task.id);
-      return reserve([batchId, task.id], task.action, asJson(task.input, task.id));
+      if (readOnly) requireReadOnly(task.action, task.id + " $" + task.action);
+      return reserve([...base, task.id], task.action, asJson(task.input, task.id));
     });
     dispatch?.check(tasks, frozen, batchId, schedule);
     return Promise.all(requests.map(async request => ({
-      id: request.path[1], result: await evaluate(request, signal, []),
+      id: request.path.at(-1)!, result: await evaluate(request, signal, parents),
     })));
   }
 

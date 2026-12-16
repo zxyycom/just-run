@@ -1,0 +1,4 @@
+run:
+  $check:
+    source: {$input: {}}
+    layers: {$docs.probe: {source: {$input: {}}}}

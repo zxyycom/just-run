@@ -1,16 +1,30 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { preflight } from "./bindings.ts";
+import { authorCommand } from "./build.ts";
 import { connect, endpoint, validId } from "./client.ts";
 import { loadConfig, readDocument } from "./config.ts";
+import { globalProjects, manageProject } from "./install.ts";
 import { object, type Dispatch, type Invocation, type Json, type Quotas } from "./model.ts";
+import { NativeExit } from "./native.ts";
+import { findProject, listProject, loadProject, runComposition } from "./project.ts";
 import { expandRequest, parseRequest } from "./request.ts";
 import { createRuntime } from "./runtime.ts";
 
-const usage = `Just Run 本地运行
-  node src/cli.ts run|preview --config <配置文件> <请求文件>
-  node src/cli.ts run|preview --config <配置文件> <实例名> <字符串>
+const usage = `Just Run 项目（源码运行时用 node src/cli.ts 代替 jr）
+  jr install                         按项目锁安装依赖
+  jr install <发行描述> [--link]     注册本机项目，可显式链接独立命令
+  jr update [项目别名] [--global]    更新项目依赖或本机项目
+  jr link|unlink <命令>              管理独立命令链接
+  jr plugin list | plugin info <名称> [--version <别名@版本>]
+  jr build [输出目录] | publish [制品目录] [发行目录]
+  jr [--version <别名@版本>] <命令> [参数...]                执行公开命令
+
+Just Run 本地运行（默认使用最近的 jr.yaml）
+  jr run|preview [--config <配置文件> | --version <版本>] <请求文件>
+  jr run|preview [--config <配置文件> | --version <版本>] <实例名> <字符串>
 
 配置和请求均支持 YAML 或 JSON。仅使用受信的本地配置，例如：
   plugins: {count: ./count.mjs}
@@ -89,13 +103,23 @@ async function finish<T>(work: Promise<T>, dispatch?: Awaited<ReturnType<typeof 
   }
 }
 
-async function local(args: string[]) {
-  const [command, flag, config, target, input] = args;
-  if (flag !== "--config" || !config || !target || target.startsWith("-") || args.length > 5) {
+function requireProject(file: string | undefined) {
+  if (!file) throw new Error("找不到 jr.yaml，请在项目目录中运行或使用 --config 指定本地配置");
+  return file;
+}
+
+async function local(command: string, args: string[]) {
+  // 只解析目标前的选项，保留 "-1"、"--help" 等快捷输入的原文。
+  const flag = args[0];
+  const option = flag === "--config" || flag === "--version";
+  const [target, input, extra] = args.slice(option ? 2 : 0);
+  if (!target || target.startsWith("-") || extra !== undefined || (option && !args[1])) {
     throw new Error("命令或参数不正确。\n" + usage);
   }
   const request = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
-  const { registry, limits } = await loadConfig(config);
+  const { registry, limits } = flag === "--config"
+    ? await loadConfig(args[1])
+    : await loadProject(requireProject(await findProject()), { version: flag === "--version" ? args[1] : undefined });
   const { tasks, schedule } = expandRequest(request, registry);
   const managed = limits !== undefined || schedule !== undefined
     || [...registry.values()].some(binding => binding.uses !== undefined);
@@ -199,21 +223,79 @@ async function managed(command: string, args: string[]) {
   }
 }
 
+const management = ["install", "update", "link", "unlink"];
+const hosting = [
+  "submit", "health", "shutdown", "status", "wait", "pause", "resume", "stop", "rerun", "cleanup", "list", "manage", "fetch",
+];
+
+async function discover(file?: string, version?: string) {
+  const local = file ? await listProject(file, version) : [];
+  const globals = (await Promise.all((await globalProjects()).map(path => listProject(path)))).flat();
+  const commands = new Set(local.filter(entry => entry.kind === "cli").map(entry => entry.name));
+  return [...local, ...globals.filter(item => item.kind === "cli" && !commands.has(item.name))];
+}
+
+async function projectCommand(command: string, args: string[]) {
+  const file = await findProject();
+  if (management.includes(command)) return manageProject(command, args, file);
+  if (command === "build" || command === "publish") return authorCommand(requireProject(file), command, args);
+  if (command === "plugin") {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { version: { type: "string" } } });
+    const [operation, name] = positionals;
+    const list = operation === "list" && positionals.length === 1;
+    if (!list && (operation !== "info" || positionals.length !== 2)) {
+      throw new Error("请使用 jr plugin list 或 jr plugin info <名称>");
+    }
+    const entries = await discover(file, values.version);
+    const data = entries.map(({ entry, manifest, ...info }) => ({
+      ...info,
+      example: info.example ?? (info.kind === "cli" ? "jr " + info.name + " --help" : "run: {$" + info.name + ": hello}"),
+    }));
+    if (list) return data;
+    const item = data.find(entry => entry.name === name);
+    if (!item) throw new Error("找不到公开入口：" + name);
+    return item;
+  }
+  let selection: string | undefined;
+  if (command === "--version") {
+    [selection, command, ...args] = args;
+    if (!selection || !command || !file) throw new Error("用法：jr --version 别名@版本 <项目命令> [参数...]");
+  }
+  const entries = selection && file ? await listProject(file, selection) : await discover(file);
+  const cli = entries.find(entry => entry.kind === "cli" && entry.name === command);
+  if (!cli && file && !selection) return authorCommand(file, command, args);
+  if (cli?.kind !== "cli") throw new Error("找不到公开命令：" + command);
+  if (/\.ya?ml$/i.test(cli.entry)) {
+    // 临时选版只属于发起命令的项目，依赖自己的命令仍按其清单选版。
+    const { registry } = await loadProject(cli.manifest, { version: cli.manifest === file ? selection : undefined });
+    return runComposition(cli.entry, args, registry);
+  }
+  const child = spawn(process.execPath, [cli.entry, ...args], { stdio: "inherit", windowsHide: true });
+  process.exitCode = await new Promise<number>((accept, reject) => {
+    child.once("error", reject);
+    child.once("exit", code => accept(code ?? 1));
+  });
+}
+
 try {
   const [command, ...args] = process.argv.slice(2);
-  if (["--help", "-h"].includes(command) || (args.length === 1 && ["--help", "-h"].includes(args[0]))) {
+  const builtIn = [...management, ...hosting, "plugin", "serve", "run", "preview", "build", "publish"];
+  if (!command || ["--help", "-h"].includes(command) ||
+      (builtIn.includes(command) && args.length === 1 && ["--help", "-h"].includes(args[0]))) {
     console.log(usage);
   } else if (command === "run" || command === "preview") {
-    await local([command, ...args]);
+    await local(command, args);
   } else if (command === "serve") {
     if (args.length !== 1) throw new Error("serve 需要一份受信配置");
     await launch(args[0]);
   } else {
-    console.log(JSON.stringify(await managed(command, args)));
+    const result = hosting.includes(command) ? await managed(command, args) : await projectCommand(command, args);
+    if (result !== undefined) console.log(JSON.stringify(result));
   }
 } catch (error) {
   const message = "Just Run 失败：" + (error instanceof Error ? error.message : "未知错误");
   if (process.send) process.send({ error: message });
+  else if (error instanceof NativeExit && error.output !== undefined) console.error(JSON.stringify(error.output));
   else console.error(message);
-  process.exitCode = 1;
+  process.exitCode = error instanceof NativeExit ? error.exitCode : 1;
 }

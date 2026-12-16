@@ -1,0 +1,7 @@
+run:
+  $pack:
+    project: {$input: {}}
+    cli:
+      jr: just-run.min.mjs
+    extra:
+      generate.mjs: ./plugins/generate/index.ts

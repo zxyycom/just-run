@@ -1,0 +1,218 @@
+import { readFile } from "node:fs/promises";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { checkName, entryInfo, moduleParts, text } from "./config.ts";
+import { object, type Quotas } from "./model.ts";
+import { parseRequest, readQuotas } from "./request.ts";
+
+type ModuleEntry = string | { module: string; [key: string]: unknown };
+type Artifact = { url: string; sha256: string };
+export type Pins = Record<string, Pin>;
+export interface Pin {
+  source: string;
+  name: string;
+  version: string;
+  runtime?: string;
+  limits?: Quotas;
+  description?: string;
+  example?: string;
+  exports: { actions?: Record<string, ModuleEntry>; cli?: Record<string, ModuleEntry> };
+  platform: string;
+  artifacts: Record<string, Artifact>;
+  plugins: Pins;
+}
+
+const platform = process.platform + "-" + process.arch;
+export const runtimeVersion = "0.1.0";
+
+export function checkRuntime(value: unknown, file: string) {
+  if (value !== undefined && value !== runtimeVersion) {
+    const required = typeof value === "string" ? "，要求 " + value : "";
+    throw new Error(file + " runtime：需要精确的 Just Run 版本" + required + "，当前 " + runtimeVersion);
+  }
+  return value;
+}
+
+export function exactVersion(version: unknown): version is string {
+  return typeof version === "string" && /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version);
+}
+
+export function isProjectSource(source: string) {
+  return /^https?:/i.test(source) || /\.ya?ml$/i.test(source);
+}
+
+function fields(value: unknown, field: string) {
+  if (!object(value)) throw new Error(field + " 需要对象");
+  return value;
+}
+
+export function address(parent: string, ref: string) {
+  if (!ref.trim() || /[\0\r\n]/.test(ref)) throw new Error("来源无效");
+  if (parent.startsWith("https:") || (!isAbsolute(ref) && /^[a-z][\w+.-]*:/i.test(ref))) {
+    const url = new URL(ref, parent.startsWith("https:") ? parent : undefined);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) {
+      throw new Error("远程来源仅支持不含凭据和片段的 HTTPS 地址");
+    }
+    return url.href;
+  }
+  return resolve(dirname(parent), ref);
+}
+
+export async function download(source: string) {
+  if (!source.startsWith("https:")) return readFile(source);
+  try {
+    const response = await fetch(source, { redirect: "error", signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return Buffer.from(await response.arrayBuffer());
+  } catch (cause) {
+    throw new Error(source + "：下载失败 " + (cause instanceof Error ? cause.message : ""), { cause });
+  }
+}
+
+export async function document(source: string) {
+  const data = await download(source);
+  try {
+    return fields(parseRequest(data.toString("utf8"), "yaml"), "清单");
+  } catch (cause) {
+    throw new Error(source + "：" + (cause instanceof Error ? cause.message : "清单无效"), { cause });
+  }
+}
+
+export function dependencies(doc: Record<string, unknown>, file: string) {
+  const sources: Record<string, string> = Object.create(null);
+  if (doc.plugins !== undefined) {
+    for (const [alias, spec] of Object.entries(fields(doc.plugins, file + " plugins"))) {
+      if (object(spec) && "native" in spec) continue;
+      const source = text(object(spec) ? spec.module : spec, file + " plugins." + alias);
+      if (isProjectSource(source)) sources[alias] = source;
+    }
+  }
+  return sources;
+}
+
+const device = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
+
+export function commandName(name: string) {
+  if (!/^[\w-][\w.-]*$/.test(name) || device.test(name) || name.endsWith(".")) throw new Error("命令名无效：" + name);
+  return name;
+}
+
+// 制品名同时用于落盘和命令入口；只接受各平台均可安全使用的相对文件名。
+function artifactPath(path: string) {
+  const parts = path.split("/");
+  if (/^jr\.(yaml|lock)$/i.test(path) || parts.some(part =>
+    !/^[\p{L}\p{N}_.@+-]+$/u.test(part) || part.endsWith(".") || device.test(part))) {
+    throw new Error("制品路径无效：" + path);
+  }
+}
+
+function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, chosen: string, files: unknown): Pin {
+  const name = text(doc.name, "name");
+  const version = text(doc.version, "version");
+  const runtime = checkRuntime(doc.runtime, source);
+  const limits = "limits" in doc ? readQuotas(doc.limits, source + " limits", "limits") : undefined;
+  if (!exactVersion(version)) throw new Error("需要精确版本：" + version);
+  const artifacts: Record<string, Artifact> = Object.create(null);
+  const paths = new Set<string>();
+  for (const [path, spec] of Object.entries(fields(files, "artifacts." + chosen))) {
+    artifactPath(path);
+    if (paths.has(path.toLowerCase())) throw new Error("制品路径重复：" + path);
+    paths.add(path.toLowerCase());
+    const entry = fields(spec, path);
+    const url = text(entry.url, path + ".url");
+    const sha256 = text(entry.sha256, path + ".sha256").toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error(path + " SHA-256 摘要无效");
+    artifacts[path] = { url, sha256 };
+  }
+  if (!paths.size) throw new Error("artifacts." + chosen + " 缺少制品");
+  const exported = fields(doc.exports, "exports");
+  function entry(key: string, spec: unknown, kind: "actions" | "cli"): ModuleEntry {
+    const at = "exports." + kind + "." + key;
+    checkName(key, at);
+    if (!object(spec)) return text(spec, at);
+    if ("native" in spec) throw new Error(at + "：发行入口需要模块，不能指定 native");
+    entryInfo(spec, doc, at);
+    return { ...spec, module: text(spec.module, at + ".module") };
+  }
+  const cli: Record<string, ModuleEntry> = Object.create(null);
+  for (const [key, value] of Object.entries(fields(exported.cli ?? {}, "exports.cli"))) {
+    const spec = entry(key, value, "cli");
+    const path = (typeof spec === "string" ? spec : spec.module).replace(/^\.\//, "");
+    if (!path.endsWith(".mjs") || !Object.hasOwn(artifacts, path)) throw new Error("命令制品缺失：" + path);
+    cli[commandName(key)] = typeof spec === "string" ? path : { ...spec, module: path };
+  }
+  const actions: Record<string, ModuleEntry> = Object.create(null);
+  for (const [key, value] of Object.entries(fields(exported.actions ?? {}, "exports.actions"))) {
+    const spec = entry(key, value, "actions");
+    const ref = typeof spec === "string" ? spec : spec.module;
+    const { path } = moduleParts(ref.replace(/^\.\//, ""), "exports.actions." + key);
+    if (!path.endsWith(".mjs") || !Object.hasOwn(artifacts, path)) throw new Error("动作制品无效：" + ref);
+    actions[key] = spec;
+    if (typeof spec === "string") continue;
+    const callbacks = spec.callbacks === undefined ? {} : fields(spec.callbacks, key + ".callbacks");
+    for (const contract of [spec, ...Object.values(callbacks)]) {
+      const item = fields(contract, "exports.actions." + key);
+      for (const field of ["schema", "resultSchema"]) {
+        const path = item[field];
+        if (typeof path === "string" && !Object.hasOwn(artifacts, path.replace(/^\.\//, ""))) {
+          throw new Error("exports.actions." + key + "." + field + " 缺少制品：" + path);
+        }
+      }
+    }
+  }
+  if (!Object.keys(actions).length && !Object.keys(cli).length) throw new Error("exports 缺少公开动作或命令");
+  const description = doc.description === undefined ? undefined : text(doc.description, "description");
+  const example = doc.example === undefined ? undefined : text(doc.example, "example");
+  return { source, name, version, runtime, limits, description, example, exports: { actions, cli }, platform: chosen, artifacts, plugins };
+}
+
+function readPin(raw: unknown): Pin {
+  const data = fields(raw, "锁定项目");
+  const source = text(data.source, "source");
+  if (data.platform !== platform && data.platform !== "default") {
+    throw new Error(source + "：锁定平台与 " + platform + " 不匹配，请运行 jr update");
+  }
+  return pinData(data, source, readPins(data.plugins), data.platform, data.artifacts);
+}
+
+function readPins(raw: unknown): Pins {
+  return Object.fromEntries(Object.entries(fields(raw, "plugins")).map(([alias, item]) => [alias, readPin(item)]));
+}
+
+export function locked(text: string, file: string): Pin | { plugins: Pins } {
+  try {
+    const root = fields(JSON.parse(text), "锁");
+    return "source" in root ? readPin(root) : { plugins: readPins(root.plugins) };
+  } catch (cause) {
+    throw new Error(file + "：" + (cause instanceof Error ? cause.message : "锁无效"), { cause });
+  }
+}
+
+export async function release(parent: string, source: string, chain: string[] = []): Promise<Pin | undefined> {
+  const file = address(parent, source);
+  if (chain.includes(file)) throw new Error("发行依赖循环：" + [...chain, file].join(" -> "));
+  const doc = await document(file);
+  if (!("artifacts" in doc) && !file.startsWith("https:")) {
+    checkRuntime(doc.runtime, file);
+    return undefined;
+  }
+  return resolveRelease(doc, file, source, chain);
+}
+
+// 发布前读取暂存清单，依赖仍以最终发行位置为基准。
+export async function resolveRelease(doc: Record<string, unknown>, file: string, source = file, chain: string[] = []) {
+  try {
+    const variants = fields(doc.artifacts, "artifacts");
+    const chosen = Object.hasOwn(variants, platform) ? platform : "default";
+    if (!Object.hasOwn(variants, chosen)) throw new Error("没有匹配平台 " + platform + " 或 default 的制品");
+    const plugins: Pins = Object.create(null);
+    const result = pinData(doc, source, plugins, chosen, variants[chosen]);
+    for (const [alias, ref] of Object.entries(dependencies(doc, file))) {
+      const child = await release(file, ref, [...chain, file]);
+      if (!child) throw new Error(alias + "：运行依赖需要发行描述");
+      plugins[alias] = child;
+    }
+    return result;
+  } catch (cause) {
+    throw new Error(file + "：" + (cause instanceof Error ? cause.message : "发行描述无效"), { cause });
+  }
+}

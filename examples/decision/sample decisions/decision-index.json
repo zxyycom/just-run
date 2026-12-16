@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 4,
+  "namespace": "decisions",
+  "definitionVersion": 11,
+  "metadata": {},
+  "sourceRevision": {
+    "metadata": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "entries": {
+      "261201-color-mode": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  },
+  "entries": {
+    "261201-color-mode": {
+      "sourcePath": "261201-color-mode.md",
+      "name": "color-mode",
+      "title": "默认配色方案",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-01T00:00:00Z",
+      "purpose": "方便阅读示例",
+      "background": "读者使用纸质打印",
+      "decision": "使用黑白配色",
+      "tags": [
+        "print"
+      ],
+      "relations": []
+    }
+  }
+}

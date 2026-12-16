@@ -1,0 +1,5 @@
+run:
+  $report:
+    before: {$input: {}}
+    check: {$inspect: {}}
+    after: {$input: {}}

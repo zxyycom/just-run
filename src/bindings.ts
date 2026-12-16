@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 import { Ajv } from "ajv";
-import { child, object, type Binding, type Json, type Registry, type Task } from "./model.ts";
+import { child, object, type Binding, type Contract, type Json, type Registry, type Task } from "./model.ts";
 
 // 拷贝请求、插件结果与快照，拒绝 JSON 序列化会悄悄丢失的值。
 export function asJson(value: unknown, location: string): Json {
@@ -32,15 +32,32 @@ export function digest(value: unknown): string {
 
 const ajv = new Ajv({ ownProperties: true, addUsedSchema: false });
 
-function validator(schema: Binding["schema"], location: string) {
+function validator(schema: Contract["schema"], location: string) {
   if (schema === undefined) return;
-  const check = ajv.compile(schema);
+  let check;
+  try {
+    check = ajv.compile(schema);
+  } catch (cause) {
+    throw new Error(location + "：Schema 编译失败，" + (cause instanceof Error ? cause.message : "无效声明"), { cause });
+  }
   if ("$async" in check) throw new Error(location + "：只接受同步 Schema");
   return check;
 }
 
+// 安装时先确认声明可用；占位和实参仍由预检与实际调用分别校验。
+export function checkSchemas(binding: Pick<Binding, "schema" | "resultSchema" | "callbacks">, at: string) {
+  function check(contract: Contract, location: string) {
+    validator(contract.schema, location + ".schema");
+    validator(contract.resultSchema, location + ".resultSchema");
+  }
+  check(binding, at);
+  for (const [slot, contract] of Object.entries(binding.callbacks ?? {})) {
+    check(contract, at + ".callbacks " + slot);
+  }
+}
+
 export function validate(
-  binding: Binding, field: "schema" | "resultSchema", value: Json, location: string | ((path: string) => string),
+  binding: Contract, field: keyof Contract, value: Json, location: string | ((path: string) => string),
 ): void {
   const at = typeof location === "string" ? (path: string) => location + path : location;
   const check = validator(binding[field], at(""));
@@ -53,49 +70,73 @@ export function validate(
   }
 }
 
-type Expression = { path: string; action: string; input: Json };
+export function slotsOf(binding: Pick<Binding, "slots" | "callbacks"> | undefined): readonly string[] {
+  const slots = binding?.slots ?? [];
+  return binding?.callbacks ? [...new Set([...slots, ...Object.keys(binding.callbacks)])] : slots;
+}
+
+export function checkSlot(pointer: string, at: string) {
+  if (!pointer.startsWith("/") || /~(?![01])/.test(pointer)) throw new Error(at + "：无效的调用槽：" + pointer);
+}
+
+type Expression = { path: string; action: string; input: Json; callback?: Contract };
 
 // 仅在声明的槽内识别调用。把表达式对象留给插件，真正访问时再由宿主求值。
-export function nested(binding: Pick<Binding, "slots">, input: Json): Map<Json, Expression> {
+export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Json): Map<Json, Expression> {
   const calls = new Map<Json, Expression>();
-  function visit(value: Json, path: string, parts: string[], offset: number): void {
+  function visit(value: Json, path: string, parts: string[], offset: number, callback?: Contract): void {
     if (offset === parts.length) {
-      if (value === null || typeof value !== "object" || Array.isArray(value)) return;
-      const keys = Object.keys(value);
+      const keys = object(value) ? Object.keys(value) : [];
       const op = keys.find(name => name.startsWith("$"));
-      if (!op) return;
-      if (keys.length !== 1 || op === "$" || op === "$ref" || op === "$merge") {
+      if (!op && !callback) return;
+      if (!object(value) || !op || keys.length !== 1 || op === "$" || op === "$ref" || op === "$merge") {
         throw new Error(path + "：调用必须是单键 $实例名 对象");
       }
-      calls.set(value, { path, action: op.slice(1), input: value[op] });
+      const input = value[op];
+      if (callback && (!object(input) || Object.keys(input).length)) {
+        throw new Error(path + "：回调必须使用空对象 {} 占位");
+      }
+      if (calls.get(value)?.callback) {
+        if (callback) throw new Error(path + "：匹配了多个回调声明");
+        return;
+      }
+      calls.set(value, { path, action: op.slice(1), input, callback });
       return;
     }
     const part = parts[offset];
     if (Array.isArray(value)) {
-      if (part === "*") value.forEach((v, i) => visit(v, child(path, i), parts, offset + 1));
+      if (part === "*") value.forEach((v, i) => visit(v, child(path, i), parts, offset + 1, callback));
       else if (/^(0|[1-9]\d*)$/.test(part) && Object.hasOwn(value, part)) {
-        visit(value[Number(part)], child(path, part), parts, offset + 1);
+        visit(value[Number(part)], child(path, part), parts, offset + 1, callback);
       }
     } else if (typeof value === "object" && value !== null && Object.hasOwn(value, part)) {
-      visit(value[part], child(path, part), parts, offset + 1);
+      visit(value[part], child(path, part), parts, offset + 1, callback);
     }
   }
-  for (const slot of binding.slots ?? []) {
-    if (!slot.startsWith("/") || /~(?![01])/.test(slot)) throw new Error("无效的调用槽：" + slot);
-    visit(input, "", slot.slice(1).split("/").map(s => s.replaceAll("~1", "/").replaceAll("~0", "~")), 0);
+  for (const slot of slotsOf(binding)) {
+    checkSlot(slot, "slots");
+    const parts = slot.slice(1).split("/").map(s => s.replaceAll("~1", "/").replaceAll("~0", "~"));
+    visit(input, "", parts, 0, binding.callbacks?.[slot]);
   }
   return calls;
 }
 
 export function preflight(tasks: readonly Task[], registry: Registry): void {
-  function inspect(task: Task, action: string, input: Json, path: string): void {
+  function inspect(task: Task, action: string, input: Json, path: string, callback?: Contract): void {
     const binding = registry.get(action);
     const location = (suffix = "") => task.id + " $" + action + " #" + (task.sources[path + suffix] ?? path + suffix);
     if (!binding) throw new Error(location() + "：未绑定实例");
-    validate(binding, "schema", input, location);
     validator(binding.resultSchema, location());
+    if (callback) {
+      // 占位不是目标的输入；实参及其嵌套调用由 ctx.call 预检。
+      validator(callback.schema, location() + " 回调输入");
+      validator(callback.resultSchema, location() + " 回调返回");
+      validator(binding.schema, location());
+      return;
+    }
+    validate(binding, "schema", input, location);
     for (const call of nested(binding, input).values()) {
-      inspect(task, call.action, call.input, child(path + call.path, "$" + call.action));
+      inspect(task, call.action, call.input, child(path + call.path, "$" + call.action), call.callback);
     }
   }
   for (const task of tasks) inspect(task, task.action, task.input, "");

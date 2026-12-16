@@ -1,0 +1,14 @@
+name: mdpeek
+version: 0.1.0
+description: 阅读 Markdown 及关联文档
+example: jr mdpeek a.md --probe 1
+exports:
+  cli:
+    mdpeek: ./mdpeek.mjs
+  actions:
+    probe:
+      module: ./probe.mjs
+      description: 按深度探测正文与关联文档的阅读量
+      example: 'run: {$docs.probe: {source: {file: a.md, depth: 1}}}'
+      readOnly: true
+      slots: [/source]

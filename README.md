@@ -1,12 +1,14 @@
 # Just Run
 
-把一组重复请求写成一份模板，给每种变化起名。先预览每项的输入和来源，再按项取结果。
+Just Run 用 `jr.yaml` 把工具的命令和动作组织成项目。命令从终端调用，动作可以写进请求。把重复的输入写成模板，给每种变化起名，就能先预览每项的参数和来源，再按项取结果。
 
 | 要做什么 | 从哪里开始 |
 | --- | --- |
 | 在当前进程执行一批请求 | [本地预览和运行](#运行三镜头示例)，需要限并发时加[调度配置](#在当前进程调度) |
+| 安装工具、查入口或切换版本 | [从零构建并安装 jr](docs/projects.md#构建并安装-jr) · [查公开入口](docs/projects.md#查公开入口) · [安装与选版](docs/projects.md#安装与选版) |
+| 把一个函数交付为命令和动作 | [本地项目](docs/projects.md#本地项目) · [构建与发布](docs/projects.md#构建与发布) · [回调参数](docs/plugins.md#回调参数) · [原生命令](docs/plugins.md#原生命令) |
 | 跨客户端共享额度，或退出客户端后继续执行 | [提交给托管服务](docs/hosting.md)，用提交号[查回执](docs/hosting.md#根据回执继续) |
-| 接入自己的动作或复用子调用 | [绑定插件](docs/plugins.md)；上传、生成和断线接续见 [Generate 回环示例](examples/generate/README.md) |
+| 在动作中复用子调用 | [绑定插件](docs/plugins.md)；上传、生成和断线接续见 [Generate 回环示例](examples/generate/README.md) |
 
 ## 从本仓运行
 
@@ -19,15 +21,19 @@ cd just-run
 
 已有检出或切换版本后，在仓库根目录运行 `git submodule update --init --recursive`，让 `vendor/scheduler-core` 与当前提交一致。
 
-以下命令都在 Just Run 仓库根目录执行。使用 Node.js 24.18+ 和 pnpm 安装依赖：
+下文命令在仓库根目录执行。使用 Node.js 24.18+ 和 pnpm 恢复依赖，构建还需 Bun。先跑一次计数，无需全局安装：
 
 ```powershell
 pnpm install --frozen-lockfile
+node src/cli.ts preview --config examples/local.yaml count hello
+node src/cli.ts run --config examples/local.yaml count hello
 ```
+
+预览应显示 `action: "count"`、`input: "hello"`，运行得到 `[{"id":"default","result":5}]`。省略 `--config` 时，`preview` 和 `run` 从工作目录向上找最近的 `jr.yaml`。显式配置直接绑定模块，适合单独试跑。**预览也会加载 JS 模块**，只用受信配置和项目。
 
 ## 运行三镜头示例
 
-[本地配置](examples/local.yaml)使用随仓的模拟插件，素材地址和任务号均为合成数据。**预览也会加载 JS 模块**，只用受信配置，模块顶层只做定义。
+[本地配置](examples/local.yaml)使用随仓的模拟插件，素材地址和任务号均为合成数据。
 
 ```powershell
 node src/cli.ts preview --config examples/local.yaml examples/shots.yaml
@@ -45,7 +51,7 @@ node src/cli.ts run --config examples/local.yaml examples/shots.yaml
 
 请求和配置都可用 JSON 或单文档 YAML 1.2，对象键须为字符串且不能重复。本仓解析器拒绝 YAML 锚点、别名和显式标签。复用请求输入可用 `$ref` 和 `$merge`。
 
-快捷命令 `node src/cli.ts run --config examples/local.yaml count hello` 等价于 `run: {$count: hello}`，末尾参数按字符串传入，结果为 `[{"id":"default","result":5}]`。
+快捷命令 `run count hello` 在已绑定 `count` 的项目中等价于 `run: {$count: hello}`。末尾参数按字符串传入；对象、数组等结构化输入写进请求文件。
 
 | 目标 | 请求写法 |
 | --- | --- |
@@ -84,8 +90,15 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 
 ## 维护与复跑
 
-- `node src/cli.ts --help` 查命令，`pnpm run check` 检查类型。
-- [`node workflows/local.ts`](workflows/local.ts) 核对三镜头与调用快照；[`node workflows/scheduled.ts`](workflows/scheduled.ts) 核对并发、取消和让出额度。
-- 用 Bun 执行 `bun run build`，分别生成 CLI `dist/just-run.min.mjs` 和可选插件包 `dist/generate.mjs`。
+用 `node src/cli.ts --help` 查命令，`pnpm run check` 检查类型。`bun run build` 按[根清单](jr.yaml)构建到 `dist/`。按任务选择工作流：
+
+| 核对什么 | 从仓库根目录运行 |
+| --- | --- |
+| 模板、调用快照与进程内调度 | [`node workflows/local.ts`](workflows/local.ts) · [`node workflows/scheduled.ts`](workflows/scheduled.ts) |
+| 清单、作用域与版本 | [`node workflows/project.ts`](workflows/project.ts) · [`node workflows/install.ts`](workflows/install.ts) |
+| 两轮自构建、发布与首装 | [`node workflows/build.ts`](workflows/build.ts) · [`node workflows/bootstrap.ts dist`](workflows/bootstrap.ts)（后者先构建 `dist/`） |
+| 组合运行与[独立打包](docs/projects.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](workflows/composition.ts) · [`node workflows/build-composition.ts`](workflows/build-composition.ts) |
+| 回调与外部工具 | [`node workflows/declarations.ts`](workflows/declarations.ts) · [传入外部工具路径](docs/plugins.md#外部工具复跑) |
+| 服务回执与旧单恢复 | [`node workflows/service.ts`](workflows/service.ts) · [`node workflows/project-host.ts`](workflows/project-host.ts)（需要 Bun） |
 
 Just Run 最初要解决生图 CLI 中的重复输入：同一张参考图配十条提示词，上传一次，分别生成十次。设计理由和复核入口见[候选决策与选型调查](docs/records.md)。

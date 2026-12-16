@@ -1,8 +1,11 @@
 import { hash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { digest } from "./bindings.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, readDocument } from "./config.ts";
+import { installedSource } from "./install.ts";
 import { object, type Binding, type Quotas } from "./model.ts";
+import { readQuotas } from "./request.ts";
 
 export { digest };
 
@@ -26,6 +29,34 @@ function identity(name: string, version: string) {
   return JSON.stringify([name, version]);
 }
 
+// project 指使用方清单。只解析受信别名下点名的公开动作，不求值整棵项目树。
+async function projectAction(host: string, spec: Record<string, unknown>, frozen?: string) {
+  const { project, alias, action, version = frozen } = spec;
+  if (typeof project !== "string" || !project.trim() || typeof alias !== "string" || !alias.trim()
+    || typeof action !== "string" || !action.trim() || (version !== undefined && (typeof version !== "string" || !version.trim()))
+    || Object.keys(spec).some(key => !["project", "alias", "action", "version"].includes(key))) {
+    throw new Error("受信项目需要 project、alias、action 和可选的 version");
+  }
+  const owner = resolve(dirname(host), project);
+  const doc = await readDocument(owner);
+  const ref = object(doc) && object(doc.plugins) && Object.hasOwn(doc.plugins, alias) ? doc.plugins[alias] : undefined;
+  const source = object(ref) ? ref.module : ref;
+  if (typeof source !== "string") throw new Error(owner + "：未声明项目依赖 " + alias);
+  const file = await installedSource(owner, alias, source, version);
+  if (!file) throw new Error(alias + "：托管只接受已安装的发行项目，请先发布并安装");
+  const manifest = await readDocument(file);
+  if (!object(manifest) || typeof manifest.version !== "string" || (version && manifest.version !== version)
+    || !object(manifest.exports) || !object(manifest.exports.actions) || !Object.hasOwn(manifest.exports.actions, action)) {
+    throw new Error(alias + "." + action + "：安装版本或公开动作不匹配");
+  }
+  const entry = manifest.exports.actions[action];
+  const { description, example, help, ...binding } = object(entry) ? entry : { module: entry };
+  return {
+    file, entry: { ...binding, version: manifest.version },
+    origin: [source, manifest.name, action, binding.module],
+  };
+}
+
 export async function openCatalog(
   path: string, init: unknown, aliases: unknown, saved?: { catalog: CatalogState; limits: Quotas },
 ) {
@@ -36,28 +67,37 @@ export async function openCatalog(
   const active = new Map(Object.entries(saved?.catalog.active ?? {}));
   const loaded = new Map<string, Binding>();
 
-  async function load(config: unknown, expected?: Pin) {
-    const pins: Pin[] = [];
-    const result = await loadConfig(path, config, async (name, file, options) => {
+  let limits: Quotas;
+  async function load(name: string, spec: unknown, expected?: Pin) {
+    const target = object(spec) && "project" in spec
+      ? await projectAction(path, spec, expected?.version)
+      : { file: path, entry: spec };
+    const config = { plugins: { [name]: target.entry }, limits };
+    let fingerprint = "";
+    const { registry } = await loadConfig(target.file, config, async (_, file, options) => {
       const version = options.version;
-      const fingerprint = digest([hash("sha256", await readFile(file)), options]);
+      const content = hash("sha256", await readFile(file));
+      // 保持原有模块的快照兼容；项目还要冻结来源与公开入口。
+      fingerprint = digest("origin" in target ? [content, options, target.origin] : [content, options]);
       const prior = expected ?? versions.find(p => p.name === name && p.version === version);
       if (prior && (version !== prior.version || fingerprint !== prior.digest)) {
         throw new Error(name + "@" + version + "：受信模块或描述摘要不符，需要独立版本");
       }
-      pins.push({ name, version, digest: fingerprint });
       return fingerprint;
     });
-    for (const [name, binding] of result.registry) loaded.set(identity(name, binding.version), binding);
-    return { pins, limits: result.limits ?? {} };
+    const binding = registry.get(name)!;
+    loaded.set(identity(name, binding.version), binding);
+    return { name, version: binding.version, digest: fingerprint };
   }
 
-  let limits: Quotas;
   if (!saved) {
-    if (!object(init)) throw new Error("冷启动需要 init.plugins");
-    const cold = await load(init);
-    limits = cold.limits;
-    for (const pin of cold.pins) {
+    if (!object(init) || !Object.keys(initial).length) throw new Error("冷启动需要 init.plugins");
+    for (const key of Object.keys(init)) {
+      if (key !== "plugins" && key !== "limits") throw new Error("init 不支持字段 " + key);
+    }
+    limits = "limits" in init ? readQuotas(init.limits, path + " limits", "limits") : {};
+    for (const [name, spec] of Object.entries(initial)) {
+      const pin = await load(name, spec);
       versions.push(pin);
       active.set(pin.name, pin.version);
     }
@@ -66,9 +106,10 @@ export async function openCatalog(
     for (const pin of versions) {
       const candidates = [Object.hasOwn(initial, pin.name) ? initial[pin.name] : undefined, ...available.values()];
       for (const spec of candidates) {
-        if ((object(spec) ? spec.version ?? "local" : "local") !== pin.version || spec === undefined) continue;
+        const version = object(spec) ? spec.version ?? ("project" in spec ? pin.version : "local") : "local";
+        if (version !== pin.version || spec === undefined) continue;
         try {
-          await load({ plugins: { [pin.name]: spec }, limits }, pin);
+          await load(pin.name, spec, pin);
           break;
         } catch {
           // 仅跳过本候选。没有匹配项时保留原绑定，其他受信版本可以独立工作。
@@ -94,7 +135,7 @@ export async function openCatalog(
       if (!object(spec) || typeof spec.version !== "string") throw new Error("需要带版本的受信 catalog 别名");
       const key = identity(name, spec.version);
       const wasLoaded = loaded.has(key);
-      const { pins: [pin] } = await load({ plugins: { [name]: spec }, limits });
+      const pin = await load(name, spec);
       if (wasLoaded && active.get(name) === pin.version) return false;
       if (!versions.some(p => p.name === name && p.version === pin.version)) versions.push(pin);
       active.set(name, pin.version);

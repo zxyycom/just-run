@@ -40,6 +40,7 @@ export interface Invocation {
 export type CallStatus = "queued" | "running" | "unconfirmed" | "failed" | "cancelled" | "done";
 
 export interface Dispatch {
+  disposeBatch?(batchId: string): void;
   check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule): void;
   recover(callId: string, path: string[], action: string, version: string, status: CallStatus): void;
   watch?(callId: string, path: string[], signal: AbortSignal): () => void;
@@ -62,7 +63,13 @@ export type Faults = {
   observe(name: string, reason: FaultReason | null): void;
 };
 
+// 项目加载器用这个内部入口提交已经展开的组合，不占用普通插件的命名方法。
+export const compose = Symbol("compose");
+
 export interface Context extends Lease {
+  [compose]?(
+    tasks: readonly Task[], bindings: Registry, schedule?: Schedule, prefix?: string,
+  ): Promise<{ id: string; result: Json }[]>;
   readonly action: string;
   readonly input: Json;
   readonly signal: AbortSignal;
@@ -83,14 +90,18 @@ export interface Plugin {
   cancel?: Handler;
 }
 
-export interface Binding {
+export interface Contract {
+  schema?: AnySchema;
+  resultSchema?: AnySchema;
+}
+
+export interface Binding extends Contract {
   plugin: Plugin;
   version: string;
   uses?: Quotas;
   readOnly?: boolean;
   slots?: readonly string[];
-  schema?: AnySchema;
-  resultSchema?: AnySchema;
+  callbacks?: Record<string, Contract>;
 }
 
 export type Registry = ReadonlyMap<string, Binding>;
@@ -101,4 +112,8 @@ export function child(path: string, name: string | number): string {
 
 export function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === "string");
 }

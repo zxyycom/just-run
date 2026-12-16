@@ -76,10 +76,29 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 | `manage inspect` | 查看实例版本、可用性、共享上限、实际占用、派发状态和[依赖故障](#按依赖停发与恢复) `faults` |
 | `manage restore-fault` | 按[管理员恢复](#管理员恢复)传入已停发的依赖名 |
 | `manage set-limit '{"name":"cpu","value":1}'` | 修改已有额度的上限，保留当前占用。加 `"dryRun":true` 只看拟议值和现状 |
-| `manage register '{"name":"count","alias":"next"}'` | 用配置顶层 `catalog.next` 中已部署、带显式版本的受信模块描述切换新提交的绑定 |
+| `manage register '{"name":"count","alias":"next"}'` | 用配置顶层 `catalog.next` 中带显式版本的受信模块或[项目动作](#激活项目动作)切换新提交的绑定 |
 | `manage unload '{"name":"count"}'` | 停用新提交对该名字的绑定，保留旧调用需要的版本 |
 | `cleanup trial` | 只清理整批已结算记录。仍被其他批次引用时拒绝，外置文件另管 |
 | `shutdown` | 关闭服务，等待收尾并保存状态，不代表上游取消 |
+
+## 激活项目动作
+
+服务可把[已安装的项目](projects.md#安装与选版)中的公开动作绑定到自己的实例名。先在服务使用的 `JR_HOME` 下安装。以下是[两版 Generate 工作流](../workflows/project-host.ts)的配置片段，自动复跑用 `node workflows/project-host.ts`，由工作流准备临时目录、两版制品和两个回环站点。
+
+```yaml
+init:
+  limits: {submit: 1}
+  plugins:
+    shot: {project: ./jr.yaml, alias: media, action: generate}
+catalog:
+  next: {project: ./jr.yaml, alias: media, action: generate, version: 2.0.0}
+```
+
+1. **绑定第一版**：`project` 相对服务配置，指向使用方清单。该清单的 `plugins.media` 指向发行描述，已锁定 `1.0.0`。冷启动时 `shot` 取该项目的 `generate` 动作。客户端只需写 `run: {$shot: {prompt: synthetic}}`。
+2. **安装第二版**：在使用方目录运行 `jr update media`。项目锁切换后，`manage inspect` 中 `shot@1.0.0` 仍为 `active: true`。保留旧锁的备份与原制品。
+3. **切换新提交**：管理员按原连接调用 `manage register '{"name":"shot","alias":"next"}'`。这里 `next` 是服务目录中的别名，`media` 才是项目依赖。检查 `plugins` 中 `2.0.0` 的 `active` 和 `available` 均为 `true`。
+
+重启按[保存的绑定](#保存和恢复)核对来源、入口、版本与摘要。旧版缺件或同版换件时，旧版显示 `available: false`；示例中断的旧项为 `unconfirmed`，新版仍可接收新项。恢复原件后，旧站的 `job-1` 累计提交一次、查单两次、取件一次。
 
 ## 按依赖停发与恢复
 
@@ -109,7 +128,7 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 服务可合并公开进度更新。核对上游受理情况要看[插件保存的接续信息](plugins.md#占用失败与接续)，不能只凭调度占用判断。
 
-1. 保留原入口模块、依赖和对应的 `init.plugins` 或 `catalog` 描述。迁移前先关闭原写入方，状态文件与同级 `blobs` 目录一起迁移。
+1. 保留原入口模块、依赖和对应的 `init.plugins` 或 `catalog` 描述。项目动作还需保留使用方清单、各版制品及可还原它们的锁。迁移前先关闭原写入方，状态文件与同级 `blobs` 目录一起迁移。
 2. 用原配置启动。状态损坏或缺少 `faults` 快照时启动失败；保留原件，核对写入版本及备份，勿删状态重开。快照写入失败也会中止派发，先排查存储再按最后成功保存的状态恢复。
 3. 用 `manage inspect` 查 `plugins`。服务按冻结版本核对入口与描述摘要；`available: false` 时先补齐原件再重启，其他可用版本可独立工作。
 4. 查原批次。已完成项直接取结果；中断的调用由插件用 `resume(progress, ctx)` 接续。缺少接续依据或结果不明时，按 `unconfirmed` 核对原调用。Generate 见[按阶段接续](../examples/generate/README.md#按阶段接续)。

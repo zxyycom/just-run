@@ -2,6 +2,16 @@
 
 基线为 Just Run `9f7e2f9`。这里记录实施前观察；新命令与交付行为见[验收场景](acceptance.md)。
 
+## 实施入口复核
+
+| 当前证据 | 对计划的影响 |
+| --- | --- |
+| [读取文档](../../../src/config.ts)调用[请求解析](../../../src/request.ts)，后者直接导入 YAML 库 | 提取格式解析插件，保留重复键等检查；仅接收结构化数据的入口应能省去解析依赖 |
+| [模块绑定](../../../src/config.ts)校验默认函数；[普通函数示例](../../../examples/plugins/count.mjs)只收业务输入 | 沿用普通函数契约。项目清单新增具名导出选择，先解析函数名，再按模块路径加载 |
+| [CLI](../../../src/cli.ts)直接解析参数；[构建脚本](../../../scripts/build.ts)按两个固定入口打包 | 源码首轮直接绑定本地插件。发行版的首条命令来自构建时的组合，不能依赖目标项目预先安装 |
+
+用现有 `parseRequest` 读取[清单样例](manifests.md)的六段 YAML，具名函数路径保留了 `#` 后的导出名。用 Node 直接调用示例函数，`a=7、b=2` 的和为 9、差为 5。项目绑定、自构建和按入口裁剪由实施阶段验证。
+
 ## 构建与版本绑定
 
 在 Node.js 24.20.0、Bun 1.4.0 下，从已恢复依赖的源码目录运行以下入口。
@@ -10,7 +20,7 @@
 | --- | --- |
 | `bun run build <空输出目录>` | 生成 `just-run.min.mjs` 和 `generate.mjs`。在隔离目录用 Node 运行 CLI 的 `--help`，退出码 0 |
 | `node src/cli.ts preview --config examples/local.yaml count hello` | 动作为 `count`，输入为 `hello`；改用 `run` 得到 5 |
-| 用 `readDocument` 读取[作者、发行与使用项目清单](manifests.md) | A、B 的相对来源指向同一描述；两个模块的字节摘要均与样例一致 |
+| 用 `readDocument` 读取[stamp 作者清单](manifests.md#作者清单)、两版发行描述与 A、B 清单 | A、B 的相对来源指向同一描述；两个模块的字节摘要均与样例一致 |
 | 给 A、B 分别生成显式 `plugins` 配置，以 `marker.mark hello` 调用 | A 绑定第一版返回 `{"v":1,"value":"hello"}`，B 绑定第二版返回 `{"v":2,"value":"hello"}` |
 
 最后一项由核对过程显式指定模块和版本，只证明现有加载器和执行入口能区分两份实现。按项目自动选版与安装恢复由任务 1.1、1.3 和 2.3 验证。

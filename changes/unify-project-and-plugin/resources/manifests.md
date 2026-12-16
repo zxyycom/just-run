@@ -2,9 +2,56 @@
 
 从 [1.1](../tasks.md#implementation) 开始，用下列文件确定输入和可观察结果。这里定义实现目标；现有程序能读取 YAML，项目安装和选版由后续任务实现。
 
+## 入口与依赖
+
+下面是官方项目根 `jr.yaml` 的字段示意，路径用于说明职责。`exports.cli.jr` 是交给使用者的命令，`commands` 是作者在本项目执行的请求。
+
+```yaml
+plugins:
+  cli: ./plugins/cli.mjs
+  yaml: ./plugins/yaml.mjs
+  install: ./plugins/manage.mjs#install
+  update: ./plugins/manage.mjs#update
+devPlugins:
+  pack: ./scripts/pack.mjs
+commands:
+  build: ./requests/build.yaml
+  publish: ./requests/publish.yaml
+exports:
+  cli:
+    jr: ./requests/jr.yaml
+```
+
+- `plugins` 用本地名绑定模块或依赖项目。模块路径绑定默认函数，`路径#导出名` 选择具名函数；指向项目清单或发行描述时，本地名限定该项目的导出。`devPlugins` 同形，仅供作者命令使用。
+- `exports.actions` 将动作名映射到函数、单根请求或适配声明；`exports.cli` 将命令名映射到 CLI 组合请求。两者按需提供。只聚合项目依赖的套装按依赖名转出成员。
+- 只消费依赖时可以仅写 `plugins`。发布项目须提供名称、精确版本和用途。可选的 `runtime` 约束调用所需的 Just Run 版本；独立制品按自身运行条件启动。
+
+## 同一项目的多个导出
+
+`math/jr.yaml` 把两个普通函数导出为动作。组合请求也可复用它们。
+
+```yaml
+name: math
+version: 1.0.0
+description: 计算两数的和与差
+exports:
+  actions:
+    add: ./math.mjs#add
+    subtract: ./math.mjs#subtract
+```
+
+`math/math.mjs` 无需 SDK：
+
+```js
+export const add = ({ a, b }) => a + b;
+export const subtract = ({ a, b }) => a - b;
+```
+
+使用方声明 `plugins: {calc: ../math/jr.yaml}`，调用 `$calc.add` 和 `$calc.subtract`。一次安装选择一个 `math` 版本，两个动作共同引用该版本的制品。
+
 ## 作者清单
 
-`author/jr.yaml` 导出一个带版本标记的动作。路径相对声明文件，示例中的版本号属于合成插件。
+`author/jr.yaml` 导出一个带版本标记的动作。路径相对声明文件，示例中的版本号属于项目 `stamp`。
 
 ```yaml
 name: stamp
@@ -16,10 +63,6 @@ exports:
 ```
 
 `author/mark.mjs` 只有一行：`export default value => ({v: 1, value});`。使用 UTF-8、无 BOM、末尾一个 LF。构建第二版时把清单版本改为 `2.0.0`，源码中的 `v: 1` 改为 `v: 2`。
-
-- 只消费依赖的项目仅需 `plugins`。作为可发行单元时提供名称、精确版本与用途；只聚合运行依赖的清单可作为套装。
-- `exports.actions` 将动作名映射到模块、单根请求或适配声明；`exports.cli` 将命令名映射到 CLI 组合请求。两者按需提供。
-- `commands` 将作者命令名映射到请求文件，`build` 与 `publish` 复用这条路径。`devPlugins` 与 `plugins` 同形，只在作者侧解析。可选的 `runtime` 指定所需的 Just Run 版本。
 
 ## 发行描述
 
@@ -68,4 +111,4 @@ plugins:
 
 1. 两边先装第一版。以 `run: {$marker.mark: hello}` 调用，业务结果均为 `{"v":1,"value":"hello"}`。
 2. 发布第二版后只更新 B。清空隔离副本中 A 的制品缓存，按原锁重装。A 仍返回 `v: 1`，B 返回 `v: 2`。原锁必须能定位旧文件，不能只保存更新入口。
-3. 用套装 `left` 和 `right` 分别导出同名的 `mark`，核对 `left.mark` 和 `right.mark` 可并存。将两个本地名都写成 `left`，应报重复键并定位使用方清单；让套装相互引用，应显示完整环路。
+3. 用 `left` 和 `right` 两个别名引用同一作者项目，核对 `left.mark` 和 `right.mark` 可并存。将两个本地名都写成 `left`，应报重复键并定位使用方清单；让套装相互引用，应显示完整环路。

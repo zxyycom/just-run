@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { digest } from "./bindings.ts";
-import { loadConfig, readDocument } from "./config.ts";
+import { loadBinding, readDocument } from "./config.ts";
 import { installedSource } from "./install.ts";
 import { object, type Binding, type Quotas } from "./model.ts";
 import { readQuotas } from "./request.ts";
@@ -72,9 +72,8 @@ export async function openCatalog(
     const target = object(spec) && "project" in spec
       ? await projectAction(path, spec, expected?.version)
       : { file: path, entry: spec };
-    const config = { plugins: { [name]: target.entry }, limits };
     let fingerprint = "";
-    const { registry } = await loadConfig(target.file, config, async (_, file, options) => {
+    const binding = await loadBinding(target.file, name, target.entry, limits, async (_, file, options) => {
       const version = options.version;
       const content = hash("sha256", await readFile(file));
       // 保持原有模块的快照兼容；项目还要冻结来源与公开入口。
@@ -85,7 +84,6 @@ export async function openCatalog(
       }
       return fingerprint;
     });
-    const binding = registry.get(name)!;
     loaded.set(identity(name, binding.version), binding);
     return { name, version: binding.version, digest: fingerprint };
   }

@@ -1,7 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { bindingOptions, checkName, entryInfo, loadModule, readDocument, text } from "./config.ts";
-import { installedSource } from "./install.ts";
+import { projectSource } from "./install.ts";
 import { checkRuntime, dependencies, isProjectSource } from "./install-release.ts";
 import { compose, object, type Binding, type Context, type Json, type Quotas } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
@@ -10,8 +10,8 @@ import { createRuntime } from "./runtime.ts";
 export async function findProject(start = process.cwd()): Promise<string | undefined> {
   for (let dir = resolve(start); ; dir = dirname(dir)) {
     const file = join(dir, "jr.yaml");
-    const info = await stat(file).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
+    const info = await stat(file).catch((error: unknown) => {
+      if (!object(error) || error.code !== "ENOENT") throw error;
     });
     if (info?.isFile()) return file;
     if (dirname(dir) === dir) return;
@@ -47,16 +47,17 @@ type Entry = {
 );
 
 type Options = { dev?: boolean; version?: string };
+type ProjectSource = string | { file: string; doc: Record<string, unknown> };
 
-export async function loadProject(file: string, options: Options = {}): Promise<{
+export async function loadProject(source: ProjectSource, options: Options = {}): Promise<{
   registry: Map<string, Binding>; limits?: Quotas;
 }> {
-  const { registry, limits } = await project(resolve(file), true, [], options);
+  const { registry, limits } = await project(source, true, [], options);
   return { registry, limits };
 }
 
 export async function listProject(file: string, version?: string): Promise<Entry[]> {
-  return (await project(resolve(file), false, [], { version })).entries;
+  return (await project(file, false, [], { version })).entries;
 }
 
 function table(value: unknown, at: string): Record<string, unknown> {
@@ -77,13 +78,14 @@ function selectVersion(doc: Record<string, unknown>, file: string, selection: st
 }
 
 // 每个声明文件有自己的运行表。向上层只传公开条目，组合闭包仍使用声明处的表。
-async function project(file: string, load: boolean, parents: string[], options: Options): Promise<{
+async function project(source: ProjectSource, load: boolean, parents: string[], options: Options): Promise<{
   registry: Map<string, Binding>; limits?: Quotas; entries: Entry[];
 }> {
+  const file = typeof source === "string" ? resolve(source) : source.file;
   const identity = await realpath(file);
   const chain = [...parents, identity];
   if (parents.includes(identity)) throw new Error("项目循环依赖：" + chain.join(" -> "));
-  const doc = table(await readDocument(file), file);
+  const doc = typeof source === "string" ? table(await readDocument(file), file) : source.doc;
   checkRuntime(doc.runtime, file);
   const base = dirname(file);
   const projectName = doc.name === undefined ? basename(base) : text(doc.name, file + " name");
@@ -115,8 +117,8 @@ async function project(file: string, load: boolean, parents: string[], options: 
     if (dependency && module && isProjectSource(module)) {
       // 显式选版只作用于本层；子项目自己的依赖遵循它的锁。
       const selected = group === "plugins" && selection?.alias === name ? selection.version : undefined;
-      const installed = await installedSource(file, name, module, selected);
-      const child = await project(installed ?? resolve(base, module), load, chain, {});
+      const source = await projectSource(file, name, module, selected);
+      const child = await project(source, load, chain, {});
       for (const item of child.entries) {
         const binding = item.kind === "action" ? child.registry.get(item.name) : undefined;
         register({ ...item, name: name + "." + item.name }, scope, binding);

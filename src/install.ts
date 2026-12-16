@@ -142,6 +142,12 @@ export async function globalProjects(): Promise<string[]> {
 export async function installedSource(
   projectFile: string, alias: string, source: string, version?: string,
 ): Promise<string | undefined> {
+  const result = await projectSource(projectFile, alias, source, version);
+  return typeof result === "string" ? result : undefined;
+}
+
+// 已安装的项目返回已核验的入口路径；本地项目沿用选版时读到的清单。
+export async function projectSource(projectFile: string, alias: string, source: string, version?: string) {
   const location = address(projectFile, source);
   const pins = await readLock(join(dirname(projectFile), "jr.lock"));
   const pin = Object.hasOwn(pins, alias) ? pins[alias] : undefined;
@@ -157,7 +163,7 @@ export async function installedSource(
   }
   if (!pin && !location.startsWith("https:")) {
     const local = await document(location);
-    if (!("artifacts" in local) && (!version || local.version === version)) return undefined;
+    if (!("artifacts" in local) && (!version || local.version === version)) return { file: location, doc: local };
   }
   throw new Error(alias + (version ? "@" + version : "") + " (" + location + ") 未安装；请运行 jr install");
 }

@@ -141,7 +141,20 @@ export async function loadRegistry(path: string): Promise<Registry> {
   return registry;
 }
 
-// 本地直读与受信宿主共用同一套校验。宿主在 import 前核实版本和内容。
+// 本地配置和受信宿主共用单个绑定的校验；宿主在 import 前核实版本和内容。
+export async function loadBinding(
+  path: string, name: string, entry: unknown, limits?: Quotas, verify?: Verify,
+): Promise<Binding> {
+  const location = path + " plugins." + name;
+  checkName(name, location);
+  const spec = typeof entry === "string" ? { module: entry } : entry;
+  checkFields(spec, location, ["module", "version", "readOnly", "slots", "schema", "resultSchema", "uses", "callbacks"]);
+  if (typeof spec.module !== "string" || !spec.module.trim()) throw new Error(location + ".module：需要模块路径");
+  const base = dirname(resolve(path));
+  const options = await bindingOptions(spec, base, location, limits);
+  return loadModule(spec.module, base, location, options, verify, name);
+}
+
 export async function loadConfig(
   path: string, document?: unknown,
   verify?: Verify,
@@ -152,16 +165,9 @@ export async function loadConfig(
   if (!object(config.plugins) || !Object.keys(config.plugins).length) {
     throw new Error(path + "：plugins 需要至少一个具名实例");
   }
-  const base = dirname(resolve(path));
   const registry = new Map<string, Binding>();
   for (const [name, entry] of Object.entries(config.plugins)) {
-    const location = path + " plugins." + name;
-    checkName(name, location);
-    const spec = typeof entry === "string" ? { module: entry } : entry;
-    checkFields(spec, location, ["module", "version", "readOnly", "slots", "schema", "resultSchema", "uses", "callbacks"]);
-    if (typeof spec.module !== "string" || !spec.module.trim()) throw new Error(location + ".module：需要模块路径");
-    const options = await bindingOptions(spec, base, location, limits);
-    registry.set(name, await loadModule(spec.module, base, location, options, verify, name));
+    registry.set(name, await loadBinding(path, name, entry, limits, verify));
   }
   return { registry, limits };
 }

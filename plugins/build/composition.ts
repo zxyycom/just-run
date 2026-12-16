@@ -8,11 +8,9 @@ export type EntryKind = "cli" | "actions";
 type Local = Pick<Binding, "slots" | "readOnly"> & { spec: Record<string, unknown>; at: string };
 
 // 构建时只读声明，不加载作者代码，也不把开发依赖带进公开组合。
-async function bindings(file: string) {
-  const doc = await readDocument(file);
-  if (!object(doc) || !object(doc.exports)) throw new Error(file + "：构建需要 exports");
+export async function compositionBindings(file: string, plugins: unknown, actions: unknown) {
   const locals = new Map<string, Local>();
-  for (const [group, entries] of [["plugins", doc.plugins], ["exports.actions", doc.exports.actions]] as const) {
+  for (const [group, entries] of [["plugins", plugins], ["exports.actions", actions]] as const) {
     if (entries === undefined) continue;
     if (!object(entries)) throw new Error(file + " " + group + "：需要具名对象");
     for (const [name, value] of Object.entries(entries)) {
@@ -54,13 +52,17 @@ function invoke(fn, action, input, readOnly, entries) {
 }
 `;
 
-export async function compositionEntry(file: string, source: string, kind: EntryKind) {
-  const locals = await bindings(file);
+export async function compositionEntry(
+  base: string, locals: ReadonlyMap<string, Local>, source: string, kind: EntryKind, readOnly: boolean,
+) {
   const request = await readDocument(source);
   if (!object(request) || "tasks" in request || "variants" in request || "schedule" in request) {
     throw new Error(source + "：固定组合仅支持不带调度的单根 run 请求");
   }
   const [task] = expand(request, locals);
+  if (readOnly && task.action !== "input" && !locals.get(task.action)?.readOnly) {
+    throw new Error(source + "：只读组合只能调用只读动作 $" + task.action);
+  }
   const imports: string[] = [];
   const quote = JSON.stringify;
   function bind(name: string, input: Json): string {
@@ -75,7 +77,7 @@ export async function compositionEntry(file: string, source: string, kind: Entry
       throw new Error(at + "：固定组合需要本地 JS/TS 函数，可用 # 指定导出");
     }
     const fn = "fn" + imports.length;
-    imports.push(`import { ${quote(member)} as ${fn} } from ${quote(resolve(dirname(file), path))};`);
+    imports.push(`import { ${quote(member)} as ${fn} } from ${quote(resolve(base, path))};`);
     const slots = [];
     for (const call of nested(local, input).values()) {
       const access = call.path.slice(1).split("/").map(part =>

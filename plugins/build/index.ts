@@ -5,16 +5,16 @@ import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { stringify } from "yaml";
-import { digest } from "../../src/bindings.ts";
-import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
-import { address, checkRuntime, dependencies, document, exactVersion, resolveRelease } from "../../src/install-release.ts";
+import { checkSchemas, digest } from "../../src/bindings.ts";
+import { bindingOptions, checkName, entryInfo, moduleParts, readDocument } from "../../src/config.ts";
+import { address, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease } from "../../src/install-release.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { readQuotas } from "../../src/request.ts";
-import { compositionEntry, type EntryKind } from "./composition.ts";
+import { compositionBindings, compositionEntry, type EntryKind } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
 
 type Project = { file: string; args: string[] };
-type Entry = { source: string; composition?: EntryKind; members: string[] };
+type Entry = { source: string; composition?: EntryKind; members: string[]; readOnly: boolean };
 
 async function invocation(input: Json, ctx: Context): Promise<Project> {
   if (!object(input)) throw new Error(ctx.action + "：需要 project 槽位");
@@ -34,17 +34,14 @@ export async function release(input: Json, ctx: Context) {
 }
 
 function filename(value: unknown): string {
-  if (typeof value !== "string" || !/^[\w-][\w.-]*\.mjs$/.test(value)) {
-    throw new Error("制品需要不含目录的 .mjs 文件名：" + value);
+  if (typeof value !== "string" || !value.endsWith(".mjs")) {
+    throw new Error("制品需要不含目录的 .mjs 文件名");
   }
-  return value;
+  return commandName(value);
 }
 
 // 每个入口单独打包。用 Bun 报告核对实际导出与依赖，不执行作者模块。
-async function bundle(file: string, { source, composition, members }: Entry, target: string) {
-  const base = dirname(file);
-  const main = composition ? target + ".js" : source;
-  if (composition) await writeFile(main, await compositionEntry(file, source, composition));
+async function bundle(base: string, { source, members }: Entry, target: string, main: string) {
   const meta = target + ".json";
   try {
     await promisify(execFile)("bun", [
@@ -71,12 +68,12 @@ async function bundle(file: string, { source, composition, members }: Entry, tar
   }
   // 固定组合的临时入口在报告中还原为声明它的请求文件。
   const inputs = Object.keys(out.inputs).map(name =>
-    composition && name === out.entryPoint ? relative(base, source).split(sep).join("/") : name);
+    name === out.entryPoint ? relative(base, source).split(sep).join("/") : name);
   return { inputs, exports: out.exports, sha256: hash("sha256", await readFile(target)) };
 }
 
 export async function build({ file, args }: Project, options: Json = {}) {
-  if (args.length > 1 || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
+  if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
   const doc = await readDocument(file);
   if (!object(doc) || !object(doc.exports) || !object(options)) throw new Error(file + "：构建需要 exports");
   checkRuntime(doc.runtime, file);
@@ -86,17 +83,21 @@ export async function build({ file, args }: Project, options: Json = {}) {
   const { cli = {}, extra = {} } = options;
   if (!object(cli) || !object(extra)) throw new Error("构建请求的 cli 和 extra 需要对象");
   const entries = new Map<string, Entry>();
+  const outputs = new Set(["build.json"]);
   function add(name: string, source: string, kind?: EntryKind, member = "default") {
     const entry = resolve(base, source);
     const composition = /\.ya?ml$/i.test(entry) ? kind : undefined;
     if (!composition && !/\.[cm]?[jt]s$/.test(entry)) throw new Error(source + "：需要 JS、TS 模块或 YAML 组合入口");
     const prior = entries.get(name);
-    if (entry === join(dir, name) || (prior && (prior.source !== entry || prior.composition !== composition))) {
+    if ((!prior && outputs.has(name.toLowerCase())) ||
+        (prior && (prior.source !== entry || prior.composition !== composition))) {
       throw new Error(name + "：制品路径冲突");
     }
-    const item = prior ?? { source: entry, composition, members: [] };
+    const item = prior ?? { source: entry, composition, members: [], readOnly: false };
     if (kind === "actions") item.members.push(member);
     entries.set(name, item);
+    outputs.add(name.toLowerCase());
+    return item;
   }
 
   const exported: Record<string, Record<string, unknown>> = {};
@@ -111,15 +112,28 @@ export async function build({ file, args }: Project, options: Json = {}) {
       const at = file + " exports." + kind + "." + key;
       if (typeof spec !== "string" || !spec) throw new Error(at + "：需要模块路径");
       checkName(key, at);
+      if (object(value)) {
+        if ("native" in value) throw new Error(at + "：发行入口不能指定 native");
+        entryInfo(value, doc, at);
+      }
       const { path, member } = moduleParts(spec, at);
-      if (kind === "cli" && member) throw new Error(at + "：无效的模块导出");
-      const name = filename(kind === "cli" ? cli[key] ?? key + ".mjs" : basename(path, extname(path)) + ".mjs");
-      add(name, path, kind, member);
+      let name: string;
+      if (kind === "cli") {
+        if (member) throw new Error(at + "：无效的模块导出");
+        commandName(key);
+        name = filename(Object.hasOwn(cli, key) ? cli[key] : key + ".mjs");
+      } else {
+        name = filename(basename(path, extname(path)) + ".mjs");
+      }
+      const entry = add(name, path, kind, member);
       const module = name + (member ? "#" + member : "");
       if (kind === "actions" && object(value)) {
-        const options = "declaration" in value ? declarationOptions(base, value) : value;
+        const options = "declaration" in value ? declarationOptions(base, value, at) : value;
         // 按作者清单读取输入、结果和回调的 Schema，制品不再依赖作者目录。
-        const { schema, resultSchema, callbacks } = await bindingOptions(options, base, at, limits);
+        const binding = await bindingOptions(options, base, at, limits);
+        checkSchemas(binding, at);
+        const { schema, resultSchema, callbacks } = binding;
+        if (binding.readOnly) entry.readOnly = true;
         items[key] = { ...options, module, schema, resultSchema, callbacks };
       } else {
         items[key] = object(value) ? { ...value, module } : module;
@@ -135,7 +149,24 @@ export async function build({ file, args }: Project, options: Json = {}) {
   const stage = await mkdtemp(join(dir, ".build-"));
   try {
     const files: Record<string, Awaited<ReturnType<typeof bundle>>> = {};
-    for (const [name, entry] of entries) files[name] = await bundle(file, entry, join(stage, name));
+    let locals;
+    for (const [name, entry] of entries) {
+      const target = join(stage, name);
+      let main = entry.source;
+      if (entry.composition) {
+        locals ??= await compositionBindings(file, doc.plugins, doc.exports.actions);
+        main = target + ".js";
+        await writeFile(main, await compositionEntry(base, locals, entry.source, entry.composition, entry.readOnly));
+      }
+      const info = await bundle(base, entry, target, main);
+      // 一个入口的输出也不能覆盖另一个入口或其依赖。
+      for (const input of [entry.source, ...info.inputs]) {
+        if (outputs.has(relative(dir, resolve(base, input)).toLowerCase())) {
+          throw new Error(input + "：制品路径冲突，请更换输出目录");
+        }
+      }
+      files[name] = info;
+    }
     const report = { manifest: digest(doc), exports: exported, files };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");
     for (const name of [...entries.keys(), "build.json"]) await rename(join(stage, name), join(dir, name));
@@ -202,7 +233,17 @@ export async function publish({ file, args }: Project) {
     await writeFile(pending, stringify(release));
     await resolveRelease(await document(pending), manifest);
     await rename(next, dest);
-    await rename(pending, manifest);
+    try {
+      await rename(pending, manifest);
+    } catch (cause) {
+      // 清单未切换，撤回本次版本，允许修复后原版重试。
+      try {
+        await rename(dest, next);
+      } catch (rollback) {
+        throw new AggregateError([cause, rollback], manifest + "：更新失败且无法撤回 " + dest);
+      }
+      throw cause;
+    }
     return { name, version, manifest };
   } finally {
     await rm(stage, { recursive: true, force: true });

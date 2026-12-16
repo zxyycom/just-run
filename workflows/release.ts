@@ -43,31 +43,34 @@ for (const n of [1, 2]) {
   jr("author", "publish", "dist", "../reg/suite");
   if (n === 1) jr("app", "install", source);
   else jr("app", "update", "suite", "--global");
-  assert.deepEqual(jr(".", "plugin", "list"), [], "仅有动作的本机项目不应暴露全局命令或传递依赖");
   jr("app", n === 1 ? "install" : "update");
   const pin = JSON.parse(await lock()).plugins.tools;
   assert.equal(pin.version, version);
   assert.equal(pin.runtime, "0.1.0");
   assert.equal(pin.plugins.inner.runtime, "0.1.0");
 }
+assert.deepEqual(jr(".", "plugin", "list"), [], "仅有动作的本机项目不应暴露全局命令或传递依赖");
 const info = jr("app", "plugin", "info", "tools.echo");
 assert.deepEqual(info.schema, input);
 assert.deepEqual(info.resultSchema, input);
-assert.throws(() => jr("app", "run", "tools.echo", "x"), /schema/);
+assert.throws(() => jr("app", "run", "tools.echo", "x"), { status: 1, stderr: /tools\.echo.*schema/ });
 const saved = await lock();
 const valid = parse(await readFile(at(manifest), "utf8"));
 const changed = "export default () => 'changed';";
 await writeFile(at("reg/suite/changed.mjs"), changed);
 const replacement = { url: "./changed.mjs", sha256: hash("sha256", changed) };
-await put(manifest, { ...valid, artifacts: { default: { "echo.mjs": replacement } } });
-assert.throws(() => jr("app", "update"), /同版.*摘要/);
-assert.equal(await lock(), saved);
-await put(manifest, { ...valid, runtime: "0.2.0" });
-assert.throws(() => jr("app", "update"), /runtime.*0\.2\.0/);
-assert.equal(await lock(), saved);
-valid.exports.actions.echo.schema = "./missing.json";
-await put(manifest, valid);
-assert.throws(() => jr("app", "update"), /schema.*missing\.json/);
-assert.equal(await lock(), saved);
+// 声明错误使用新版本，避免被同版换件检查先拦下。
+const echo = valid.exports.actions.echo;
+const callbacks = { "/from": { resultSchema: { type: "invalid" } } };
+for (const [change, reason] of [
+  [{ artifacts: { default: { "echo.mjs": replacement } } }, /同版.*摘要/],
+  [{ runtime: "0.2.0" }, /runtime.*0\.2\.0/],
+  [{ version: "3.0.0", exports: { actions: { echo: { ...echo, schema: "./missing.json" } } } }, /schema.*missing\.json/],
+  [{ version: "3.0.0", exports: { actions: { echo: { ...echo, callbacks } } } }, /\/from.*resultSchema.*编译/],
+] as const) {
+  await put(manifest, { ...valid, ...change });
+  assert.throws(() => jr("app", "update"), { status: 1, stderr: reason });
+  assert.equal(await lock(), saved);
+}
 assert.equal(jr("app", "run", "tools.echo", "hello")[0].result, "hello");
 console.log("发布与本机、项目两轮安装：相对传递依赖、外置 Schema、运行版本、同版换件与失败保留旧锁通过");

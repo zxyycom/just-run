@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
-import { access, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -127,6 +127,10 @@ for (const v of [1, 2]) {
   if (v === 1) await jr("update");
   else await jr("install", "../versions.yaml");
 }
+// 项目外能发现本机命令，但不能把显式选版静默降为本机默认版。
+assert.equal(JSON.parse(await invoke(installed, test.path, "plugin", "info", "stamp")).version, "2.0.0");
+await assert.rejects(invoke(installed, test.path, "plugin", "info", "stamp", "--version", "marker@8.0.0"),
+  { code: 1, stderr: /jr\.yaml/ });
 const select = ["--version", "marker@2.0.0"];
 assert.deepEqual(JSON.parse(await jr(...select, "marker.stamp", "--version")), [2, "--version"]);
 assert.deepEqual(JSON.parse(await jr("marker.stamp")), [1]);
@@ -136,7 +140,11 @@ await writeFile(join(app, "pair.yaml"), "tasks: [{id: m, run: {$marker.mark: v2}
 await assert.rejects(jr("preview", "pair.yaml"), { code: 1, stderr: /marker\.mark.*schema/ });
 const preview = JSON.parse(await jr("preview", ...select, "pair.yaml"));
 assert.partialDeepStrictEqual(preview[0], { id: "m", action: "marker.mark", input: "v2" });
-assert.deepEqual(JSON.parse(await jr("run", ...select, "pair.yaml")), [{ id: "m", result: 2 }, { id: "h", result: 1 }]);
+const expected = [{ id: "m", result: 2 }, { id: "h", result: 1 }];
+assert.deepEqual(JSON.parse(await jr("run", ...select, "pair.yaml")), expected);
+// 作为项目命令执行同一请求时，重新加载清单仍须沿用这次选版。
+await appendFile(join(app, "jr.yaml"), "\nexports: {cli: {pair: ./pair.yaml}}");
+assert.deepEqual(JSON.parse(await jr(...select, "pair")), expected);
 // 新缓存只有本机第二版。锁定版本缺件时预览和执行都不能回退到它。
 env.JR_HOME = join(test.path, "fresh-home");
 await jr("install", "../versions.yaml");

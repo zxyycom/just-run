@@ -18,13 +18,15 @@ const usage = `Just Run 项目（源码运行时用 node src/cli.ts 代替 jr）
   jr install <发行描述> [--link]     注册本机项目，可显式链接独立命令
   jr update [项目别名] [--global]    更新项目依赖或本机项目
   jr link|unlink <命令>              管理独立命令链接
-  jr plugin list | plugin info <名称> [--version <别名@版本>]
+  jr plugin list [--version <别名@版本>]
+  jr plugin info <名称> [--version <别名@版本>]
   jr build [输出目录] | publish [制品目录] [发行目录]
-  jr [--version <别名@版本>] <命令> [参数...]                执行公开命令
+  jr [--version <别名@版本>] <命令> [参数...]
+  --version 仅在当前项目内临时选版；只有一个项目依赖时可省略别名。
 
 Just Run 本地运行（默认使用最近的 jr.yaml）
-  jr run|preview [--config <配置文件> | --version <版本>] <请求文件>
-  jr run|preview [--config <配置文件> | --version <版本>] <实例名> <字符串>
+  jr run|preview [--config <配置文件> | --version <别名@版本>] <请求文件>
+  jr run|preview [--config <配置文件> | --version <别名@版本>] <实例名> <字符串>
 
 配置和请求均支持 YAML 或 JSON。仅使用受信的本地配置，例如：
   plugins: {count: ./count.mjs}
@@ -104,11 +106,11 @@ async function finish<T>(work: Promise<T>, dispatch?: Awaited<ReturnType<typeof 
 }
 
 function requireProject(file: string | undefined) {
-  if (!file) throw new Error("找不到 jr.yaml，请在项目目录中运行或使用 --config 指定本地配置");
+  if (!file) throw new Error("找不到 jr.yaml，请在项目目录中运行");
   return file;
 }
 
-async function local(command: string, args: string[]) {
+async function local(command: "preview" | "run", args: string[]) {
   // 只解析目标前的选项，保留 "-1"、"--help" 等快捷输入的原文。
   const flag = args[0];
   const option = flag === "--config" || flag === "--version";
@@ -229,7 +231,8 @@ const hosting = [
 ];
 
 async function discover(file?: string, version?: string) {
-  const local = file ? await listProject(file, version) : [];
+  if (version !== undefined) return listProject(requireProject(file), version);
+  const local = file ? await listProject(file) : [];
   const globals = (await Promise.all((await globalProjects()).map(path => listProject(path)))).flat();
   const commands = new Set(local.filter(entry => entry.kind === "cli").map(entry => entry.name));
   return [...local, ...globals.filter(item => item.kind === "cli" && !commands.has(item.name))];
@@ -259,9 +262,9 @@ async function projectCommand(command: string, args: string[]) {
   let selection: string | undefined;
   if (command === "--version") {
     [selection, command, ...args] = args;
-    if (!selection || !command || !file) throw new Error("用法：jr --version 别名@版本 <项目命令> [参数...]");
+    if (!selection || !command) throw new Error("用法：jr --version 别名@版本 <项目命令> [参数...]");
   }
-  const entries = selection && file ? await listProject(file, selection) : await discover(file);
+  const entries = await discover(file, selection);
   const cli = entries.find(entry => entry.kind === "cli" && entry.name === command);
   if (!cli && file && !selection) return authorCommand(file, command, args);
   if (cli?.kind !== "cli") throw new Error("找不到公开命令：" + command);

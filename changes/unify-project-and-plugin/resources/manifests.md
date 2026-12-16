@@ -49,6 +49,24 @@ export const subtract = ({ a, b }) => a - b;
 
 使用方声明 `plugins: {calc: ../math/jr.yaml}`，调用 `$calc.add` 和 `$calc.subtract`。一次安装选择一个 `math` 版本，两个动作共同引用该版本的制品。
 
+## 回调参数
+
+以下是作者提供的契约示例，可放在 `.ts` 或 `.d.ts` 中。构建插件读取指定的导出，供校验和单项帮助共用。
+
+```ts
+export interface GenerateInput {
+  image: string
+  /** 上传素材并返回可读取的地址。 */
+  upload: (source: string) => Promise<string>
+}
+```
+
+这个签名说明 `/upload` 接收的动作如何调用。请求用 `upload: {$store.upload: {}}` 选择调用方可见的动作。插件收到的是表达式，通过 `await ctx.call(input.upload, input.image)` 传入实际素材。
+
+- **构建**：把 `/upload` 标为调用时传参的槽位，分别保留实参和解包后的结果 Schema。直接提供 JSON Schema 时可声明相同的槽位信息。声明转换遇到无法表达的类型时，定位到导出和字段，允许作者改用显式 Schema。
+- **预检**：仅对这类槽位检查表达式形状、目标绑定和空占位。普通调用仍预检原始输入。`{}` 只作此处的占位，无需给上传动作的字符串类型增加例外。
+- **调用**：把实参交给回调前，检查消费方的参数要求和目标动作的输入要求。返回时先检查目标结果，再检查消费方需要的值，共享命中也要检查。报错指向槽位和失败阶段。未访问的槽位保持惰性。
+
 ## 作者清单
 
 `author/jr.yaml` 导出一个带版本标记的动作。路径相对声明文件，示例中的版本号属于项目 `stamp`。

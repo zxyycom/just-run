@@ -1,7 +1,7 @@
 # 只读查询 Decision 0.2.8
 
-从 Just Run 仓库根运行 `node workflows/native.ts <decision-records 可执行文件>`。程序路径只写入临时清单。若 PATH 中已有该程序，也可在本例目录运行 `jr run list.yaml`。
+按[源码运行说明](../../README.md#从本仓运行)准备 Just Run，另备 `decision-records` 0.2.8 可执行文件（Windows 用 `.exe`）。在仓库根目录运行 [`node workflows/native.ts "<可执行文件路径>"`](../../workflows/native.ts)。工作流把样例复制到临时目录，只查询版本、`list` 和 `show`。
 
-`sample decisions` 是一条合成的已发布记录。索引中的指纹刻意与当前正文不同，使 `show 261201-color-mode --json` 产生版本警告。不要同步索引。工作流只调用版本查询、`list` 和 `show`。
+若 `jr` 和 `decision-records` 都在 `PATH` 中，也可以进入 `examples/decision/` 运行 `jr run list.yaml`。[清单](jr.yaml)中的 `"sample decisions"` 是相对工作目录的单个参数，[请求](list.yaml)追加 `list` 和 `--json`。
 
-`args` 中的固定参数与请求中的字符串数组按顺序传入，不经过 shell。成功时动作返回完整 JSON，警告仍走标准错误；非零退出由 `NativeExit.exitCode` 和 `NativeExit.output` 分别保留退出码及可解析的 JSON 诊断。
+`jr run` 返回数组，首项的 `result` 是 Decision 的完整 JSON。查看其中的 `result.source.kind`（`published-index`）和唯一的合成记录 `261201-color-mode`。索引指纹刻意与正文不同，工作流用 `show` 核对 `result.warnings`，请保留索引原样。非零退出的处理见[原生命令](../../docs/plugins.md#原生命令)。

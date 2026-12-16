@@ -8,12 +8,12 @@
 
 | 字段 | 谁能用、怎样取输入 |
 | --- | --- |
-| `plugins` | 项目内通过别名绑定模块或引用另一个项目的清单。声明了 `exports` 时，依赖留在项目内部；省略 `exports` 时可把各成员按别名组成套装，如 `$left.member.mark` |
+| `plugins` | 通过别名绑定模块或依赖项目。声明 `exports` 时，这些依赖仅供项目内部使用；省略 `exports` 时，使用方可按别名访问成员，如 `$left.member.mark` |
 | `exports.actions` | 公开动作指向函数或组合请求，本地也能适配[原生命令](#原生命令)。调用者传 JSON 值，动作返回业务结果 |
 | `exports.cli` | 公开命令可指向处理参数和输出的 JS/TS 入口，或指向 YAML 请求。YAML 命令收到的 `$input` 是命令名之后的字符串数组 |
 | `commands`、`devPlugins` | 作者命令映射到请求文件，能额外使用开发依赖。`$input` 提供 `{file, args}`，即项目清单路径和参数数组 |
 
-组合请求用 `{$input: {}}` 读取本次调用的只读输入。例如[读取请求](../examples/mdpeek/reader/read.yaml)把整个输入交给 `$docs.probe` 的 `source` 槽位。单个 `run` 返回根动作的结果，`tasks` 或 `variants` 返回逐项结果。嵌套和并发调用各自取参，见[项目工作流](../workflows/project.ts)。
+组合请求用 `{$input: {}}` 读取本次调用的只读输入。例如[读取请求](../examples/mdpeek/reader/read.yaml)把输入交给 `$docs.probe` 的 `source` 槽位。组合中的单个 `run` 返回根动作结果，`tasks` 或 `variants` 返回逐项结果。外层 `jr run` 始终输出结果数组。嵌套和并发调用各自取参，见[项目工作流](../workflows/project.ts)。
 
 在请求中调用组合动作时，内部动作沿用父运行时的额度、只读限制和显式键复用规则，见 [`node workflows/composition.ts`](../workflows/composition.ts)。交付独立制品时，先看[固定组合的适用范围](projects.md#把固定组合打包成独立入口)。
 
@@ -27,6 +27,7 @@
 | --- | --- |
 | `version` | 默认取项目版本，未指定时为 `local`。托管注册须显式指定版本。实现、依赖或影响结果的配置变化时换版本 |
 | `slots` | 声明嵌套调用的位置，如 `/media/*/from`，`*` 匹配数组项。槽外的 `$实例名` 按数据传递 |
+| `callbacks` | 由调用方在 `ctx.call` 时提供实参的[回调槽位](#回调参数)，可分别约束实参和返回值 |
 | `readOnly` | 标明只读实例，允许 `ctx.get` 取值。只读实例和求键阶段也只能调用只读动作 |
 | `schema`、`resultSchema` | 分别校验输入与产出，替换输入时再校验一次。支持内联 Schema 或相对声明文件的 `.json` 路径 |
 | `uses` | 声明执行开始时的占用；嵌套调用同样生效 |
@@ -39,7 +40,7 @@
 
 ## 回调参数
 
-上传器要求字符串，但声明请求时可能还没有素材。把目标放在回调槽位，由调用方取到素材时再给实参。[安装 jr](projects.md#构建并安装-jr) 后，在空目录 `consumer/` 中准备以下文件。
+上传器只接收字符串，但写请求时还没有素材。用 `callbacks` 先指定目标，待调用方取到素材再传实参。[安装 jr](projects.md#构建并安装-jr) 后，在新的示例目录中创建 `consumer/`，进入该目录准备以下文件。
 
 `jr.yaml` 中用 `callbacks` 按 JSON Pointer 声明回调，路径本身就是槽位：
 
@@ -61,12 +62,12 @@ run: {$generate: {image: frame, upload: {$store: {}}}}
 ```
 
 1. `jr preview request.yaml` 检查回调表达式、目标绑定和空对象占位。普通 `slots` 会按目标输入规则检查原值；本例的 `store` 只收字符串，在普通槽位传 `{}` 会预检失败。
-2. `jr run request.yaml` 得到 `"offline://frame"`。`ctx.call` 传入的实参先通过回调的 `schema`，再满足目标的输入要求。把 `image` 换成数字，调用会在执行 `store` 前失败。
+2. `jr run request.yaml` 返回 `[{"id":"default","result":"offline://frame"}]`。`ctx.call` 传入的实参先通过回调的 `schema`，再满足目标的输入要求。把 `image` 换成数字，预览仍通过，运行会在执行 `store` 前失败。
 3. 结果先满足目标的 `resultSchema`，再按调用方的回调返回约定验收。复用同键结果时仍检查本次调用方的要求；未取用的回调不执行。
 
 ### 从声明生成帮助和校验规则
 
-在 `consumer/` 旁新建 `author/`，放入上例的 `generate.mjs` 和以下 `input.d.ts`：
+沿用[回调示例](#回调参数)，在 `consumer/` 旁新建 `author/`，复制一份 `generate.mjs` 到其中，并写入 `author/input.d.ts`：
 
 ```ts
 export interface GenerateInput {
@@ -89,26 +90,26 @@ exports:
       declaration: {file: ./input.d.ts, export: GenerateInput}
 ```
 
-1. 在 `author/` 用仓库源码执行 `node <仓库根>/src/cli.ts build` 和 `node <仓库根>/src/cli.ts publish`。作者需要 Bun 和[源码依赖](../README.md#从本仓运行)。
+1. 在 `author/` 用源码执行 `node "<仓库根>/src/cli.ts" build` 和 `node "<仓库根>/src/cli.ts" publish`，将 `<仓库根>` 换成 Just Run 仓库的绝对路径。需要 Bun 和[源码依赖](../README.md#从本仓运行)，默认生成 `author/feed/jr.yaml`。
 2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store`。把原请求里的 `$generate` 改成 `$media.generate`，`image` 用 `frame`。
 3. 在 `consumer/` 执行 `jr install`，然后用 `jr plugin info media.generate` 核对 `/upload` 的参数、返回类型和注释。`jr run request.yaml` 的 `result` 仍是 `"offline://frame"`。
 
-[声明插件](../plugins/declarations/index.ts)在构建时从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`，使用方无需声明源或编译器。与手写输入规则二选一。无法转换时按导出名和字段路径定位。用 [`node workflows/declarations.ts`](../workflows/declarations.ts) 复跑。
+[声明插件](../plugins/declarations/index.ts)在构建时从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`。`declaration` 与手写 `schema`、`slots`、`callbacks` 互斥。无法转换时按导出名和字段路径定位。使用方无需声明源或编译器。复跑：[`node workflows/declarations.ts`](../workflows/declarations.ts)。
 
 ## 原生命令
 
-在项目清单中用 `native` 指定程序名或路径，含目录的相对路径从清单解析。固定 `args` 和请求传入的字符串数组依次组成参数列表。以 [Decision 清单](../examples/decision/jr.yaml)为例，`args: [--decisions-dir, "sample decisions"]` 把带空格的目录作为一个参数，[请求](../examples/decision/list.yaml)再传 `[list, --json]`。
+在本地项目动作中用 `native` 指定程序名或路径。含目录的相对程序路径按清单位置解析。固定 `args` 后追加请求传入的字符串数组，不经过 shell。参数中的路径原样传给程序，子进程沿用调用时的工作目录。
 
-动作成功时把标准输出解析为 JSON，标准错误保留诊断。非零退出时，程序接口通过 `NativeExit.exitCode` 和 `NativeExit.output` 提供退出码和可解析的 JSON；`jr run` 以对应状态退出，把结构化错误写入标准错误。
+程序成功时，动作把标准输出解析成 JSON；标准错误原样转发。非零退出时，[`NativeExit`](../src/native.ts) 的 `exitCode` 保留退出码，`output` 保留能解析为 JSON 的标准输出。`jr run` 以对应状态退出，把该 JSON 写到标准错误。
 
 ## 外部工具复跑
 
-从仓库根目录传入已准备好的本地路径。工作流在临时目录使用随仓样例：
+从仓库根目录运行。按示例说明准备外部工具，工作流在临时目录使用随仓样例。
 
 | 命令 | 输入与验收 |
 | --- | --- |
-| [`node workflows/mdpeek.ts "<mdpeek 源码目录>"`](../workflows/mdpeek.ts) | 需要 Bun 和[已构建的 mdpeek 0.1.0](../examples/mdpeek/README.md)。对照独立命令的正文、引用、预算和退出码，核对动作直接传参、上游供值、嵌套读取与项目外发现 |
-| [`node workflows/native.ts "<decision-records 可执行文件>"`](../workflows/native.ts) | Decision 0.2.8 程序文件，Windows 用 `.exe`。对照[合成集合](../examples/decision/README.md)的记录、来源、空结果、警告和两种非零退出 |
+| [`node workflows/mdpeek.ts "<mdpeek 源码目录>"`](../workflows/mdpeek.ts) | [mdpeek 示例](../examples/mdpeek/README.md)：对照正文、引用、预算和退出码，核对嵌套调用与项目外发现 |
+| [`node workflows/native.ts "<decision-records 可执行文件>"`](../workflows/native.ts) | [Decision 示例](../examples/decision/README.md)：对照合成记录、索引来源、空结果、警告和两种非零退出 |
 
 ## 占用、失败与接续
 

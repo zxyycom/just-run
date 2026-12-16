@@ -83,7 +83,9 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 ## 激活项目动作
 
-服务可把[已安装的项目](projects.md#安装与选版)中的公开动作绑定到自己的实例名。先在服务使用的 `JR_HOME` 下安装。以下是[两版 Generate 工作流](../workflows/project-host.ts)的配置片段，自动复跑用 `node workflows/project-host.ts`，由工作流准备临时目录、两版制品和两个回环站点。
+要把[已安装的发行项目](projects.md#安装与选版)中的公开动作绑定到服务，先在使用方安装，再由管理员激活。服务运行期间，`jr update` 更新项目锁，`manage register` 才切换新提交使用的版本。
+
+下面是[两版 Generate 工作流](../workflows/project-host.ts)的服务配置片段。在仓库根目录用 `node workflows/project-host.ts` 复跑（需要 Bun）。工作流准备两版制品和两个回环站点，分别模拟旧单和新单。
 
 ```yaml
 init:
@@ -94,11 +96,12 @@ catalog:
   next: {project: ./jr.yaml, alias: media, action: generate, version: 2.0.0}
 ```
 
-1. **绑定第一版**：`project` 相对服务配置，指向使用方清单。该清单的 `plugins.media` 指向发行描述，已锁定 `1.0.0`。冷启动时 `shot` 取该项目的 `generate` 动作。客户端只需写 `run: {$shot: {prompt: synthetic}}`。
-2. **安装第二版**：在使用方目录运行 `jr update media`。项目锁切换后，`manage inspect` 中 `shot@1.0.0` 仍为 `active: true`。保留旧锁的备份与原制品。
-3. **切换新提交**：管理员按原连接调用 `manage register '{"name":"shot","alias":"next"}'`。这里 `next` 是服务目录中的别名，`media` 才是项目依赖。检查 `plugins` 中 `2.0.0` 的 `active` 和 `available` 均为 `true`。
+1. **准备使用方**：`project` 相对服务配置，指向使用方的 `jr.yaml`。让 `plugins.media` 指向发行描述，在使用方目录用与服务相同的 `JR_HOME` 执行 `jr install`。确认 `jr.lock` 锁定 `1.0.0`，备份这份锁并保留原制品。
+2. **冷启动并提交**：`init.plugins.shot` 将 `media` 的公开动作 `generate` 绑定为服务实例 `shot`。客户端请求写 `run: {$shot: {prompt: synthetic}}`。
+3. **准备第二版**：发行描述指向 `2.0.0` 后，在使用方目录执行 `jr update media`。用 `manage inspect` 核对 `shot` 的 `1.0.0` 仍为 `active: true`。
+4. **切换新提交**：管理员沿用原连接执行 `manage register '{"name":"shot","alias":"next"}'`。这里的 `next` 指服务的 `catalog.next`。再查 `manage inspect`，确认 `shot` 的 `2.0.0` 同时为 `active: true` 和 `available: true`。
 
-重启按[保存的绑定](#保存和恢复)核对来源、入口、版本与摘要。旧版缺件或同版换件时，旧版显示 `available: false`；示例中断的旧项为 `unconfirmed`，新版仍可接收新项。恢复原件后，旧站的 `job-1` 累计提交一次、查单两次、取件一次。
+[重启恢复](#保存和恢复)按已保存的版本和摘要核对绑定。示例中，旧件缺失或同版换件时，旧版显示 `available: false`，中断的旧项为 `unconfirmed`，新版仍能接单。补齐原件再重启，工作流核对旧站 `job-1` 累计提交一次、查单两次、取件一次。
 
 ## 按依赖停发与恢复
 

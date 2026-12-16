@@ -6,9 +6,9 @@ Just Run 用 `jr.yaml` 把工具的命令和动作组织成项目。命令从终
 | --- | --- |
 | 在当前进程执行一批请求 | [本地预览和运行](#运行三镜头示例)，需要限并发时加[调度配置](#在当前进程调度) |
 | 安装工具、查入口或切换版本 | [从零构建并安装 jr](docs/projects.md#构建并安装-jr) · [查公开入口](docs/projects.md#查公开入口) · [安装与选版](docs/projects.md#安装与选版) |
-| 把一个函数交付为命令和动作 | [本地项目](docs/projects.md#本地项目) · [构建与发布](docs/projects.md#构建与发布) · [回调参数](docs/plugins.md#回调参数) · [原生命令](docs/plugins.md#原生命令) |
+| 把一个函数交付为命令和动作 | [本地项目](docs/projects.md#本地项目) · [构建与发布](docs/projects.md#构建与发布) |
 | 跨客户端共享额度，或退出客户端后继续执行 | [提交给托管服务](docs/hosting.md)，用提交号[查回执](docs/hosting.md#根据回执继续) |
-| 在动作中复用子调用 | [绑定插件](docs/plugins.md)；上传、生成和断线接续见 [Generate 回环示例](examples/generate/README.md) |
+| 在动作中调用其他工具 | [回调参数](docs/plugins.md#回调参数) · [原生命令](docs/plugins.md#原生命令) · [Generate 回环示例](examples/generate/README.md) |
 
 ## 从本仓运行
 
@@ -29,7 +29,7 @@ node src/cli.ts preview --config examples/local.yaml count hello
 node src/cli.ts run --config examples/local.yaml count hello
 ```
 
-预览应显示 `action: "count"`、`input: "hello"`，运行得到 `[{"id":"default","result":5}]`。省略 `--config` 时，`preview` 和 `run` 从工作目录向上找最近的 `jr.yaml`。显式配置直接绑定模块，适合单独试跑。**预览也会加载 JS 模块**，只用受信配置和项目。
+预览中 `action` 为 `count`、`input` 为 `hello`，运行得到 `[{"id":"default","result":5}]`。`--config` 指定直接绑定模块的[本地配置](examples/local.yaml)。省略时，`preview` 和 `run` 从工作目录向上查找最近的[项目清单 `jr.yaml`](docs/projects.md#本地项目)。**预览也会加载模块**，请只用受信的配置和项目。
 
 ## 运行三镜头示例
 
@@ -51,7 +51,7 @@ node src/cli.ts run --config examples/local.yaml examples/shots.yaml
 
 请求和配置都可用 JSON 或单文档 YAML 1.2，对象键须为字符串且不能重复。本仓解析器拒绝 YAML 锚点、别名和显式标签。复用请求输入可用 `$ref` 和 `$merge`。
 
-快捷命令 `run count hello` 在已绑定 `count` 的项目中等价于 `run: {$count: hello}`。末尾参数按字符串传入；对象、数组等结构化输入写进请求文件。
+上面的 `node src/cli.ts run --config examples/local.yaml count hello` 等价于在同一配置下运行 `run: {$count: hello}`。快捷调用只接收一个字符串；对象、数组等结构化输入写进请求文件。
 
 | 目标 | 请求写法 |
 | --- | --- |
@@ -96,7 +96,7 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 | --- | --- |
 | 模板、调用快照与进程内调度 | [`node workflows/local.ts`](workflows/local.ts) · [`node workflows/scheduled.ts`](workflows/scheduled.ts) |
 | 清单、作用域与版本 | [`node workflows/project.ts`](workflows/project.ts) · [`node workflows/install.ts`](workflows/install.ts) |
-| 两轮自构建、发布与首装 | [`node workflows/build.ts`](workflows/build.ts) · [`node workflows/bootstrap.ts dist`](workflows/bootstrap.ts)（后者先构建 `dist/`） |
+| 两轮自构建、发布与首装 | [`node workflows/build.ts`](workflows/build.ts) · [`node workflows/release.ts`](workflows/release.ts) · 先 `bun run build` 再运行 [`node workflows/bootstrap.ts dist`](workflows/bootstrap.ts) |
 | 组合运行与[独立打包](docs/projects.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](workflows/composition.ts) · [`node workflows/build-composition.ts`](workflows/build-composition.ts) |
 | 回调与外部工具 | [`node workflows/declarations.ts`](workflows/declarations.ts) · [传入外部工具路径](docs/plugins.md#外部工具复跑) |
 | 服务回执与旧单恢复 | [`node workflows/service.ts`](workflows/service.ts) · [`node workflows/project-host.ts`](workflows/project-host.ts)（需要 Bun） |

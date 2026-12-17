@@ -1,0 +1,95 @@
+{
+  "type": "object",
+  "required": ["profile", "model", "prompt"],
+  "additionalProperties": false,
+  "properties": {
+    "profile": { "type": "string", "pattern": "^[\\w-]+$" },
+    "model": { "type": "string", "pattern": "\\S" },
+    "prompt": { "type": "string", "pattern": "\\S" },
+    "duration": { "type": "integer", "minimum": 1 },
+    "ratio": { "type": "string", "pattern": "\\S" },
+    "resolution": { "type": "string", "pattern": "\\S" },
+    "backend": { "$ref": "#/definitions/options" },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role"],
+        "additionalProperties": false,
+        "oneOf": [{ "required": ["from"] }, { "required": ["url"] }],
+        "properties": {
+          "role": {
+            "enum": [
+              "reference_image",
+              "first_frame",
+              "last_frame",
+              "reference_video",
+              "reference_audio",
+              "drive_audio"
+            ]
+          },
+          "url": { "$ref": "#/definitions/link" },
+          "from": {
+            "anyOf": [
+              { "$ref": "#/definitions/link" },
+              {
+                "type": "object",
+                "required": ["sha256", "size"],
+                "additionalProperties": false,
+                "properties": {
+                  "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                  "size": { "type": "integer", "minimum": 1 }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "link": { "type": "string", "pattern": "^https?://[^/?#@\\\\\\s]+(?:/[^?#\\\\\\s]*)?$" },
+    "options": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$",
+        "not": {
+          "anyOf": [
+            { "pattern": "[aA][pP][iI][_-]?[kK][eE][yY]$" },
+            { "pattern": "[tT][oO][kK][eE][nN]$" },
+            { "pattern": "[pP][aA][sS][sS][wW][oO][rR][dD]$" },
+            { "pattern": "[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]?$" },
+            { "pattern": "[sS][eE][cC][rR][eE][tT]$" },
+            { "pattern": "[cC][oO][oO][kK][iI][eE]$" },
+            { "pattern": "[aA][uU][tT][hH](?:[oO][rR][iI][zZ][aA][tT][iI][oO][nN])?$" },
+            { "pattern": "[hH][eE][aA][dD][eE][rR][sS]?$" },
+            { "pattern": "[fF][iI][lL][eE]$" },
+            { "pattern": "[pP][aA][tT][hH]$" },
+            { "pattern": "[dD][oO][wW][nN][lL][oO][aA][dD][cC][rR][eE][dD][eE][nN][tT][iI][aA][lL]$" },
+            { "pattern": "[pP][rR][iI][vV][aA][tT][eE][_-]?[kK][eE][yY]$" },
+            { "pattern": "[sS][iI][gG][nN][aA][tT][uU][rR][eE]$" },
+            { "pattern": "[bB][eE][aA][rR][eE][rR]$" },
+            { "pattern": "[sS][eE][sS][sS][iI][oO][nN]$" },
+            { "pattern": "[oO][uU][tT][pP][uU][tT]$" },
+            { "pattern": "[eE][nN][dD][pP][oO][iI][nN][tT]$" },
+            { "pattern": "[bB][aA][sS][eE][_-]?[uU][rR][lL]$" },
+            { "pattern": "[pP][rR][oO][xX][yY]$" },
+            { "pattern": "[aA][dD][aA][pP][tT][eE][rR]$" }
+          ]
+        }
+      },
+      "additionalProperties": { "$ref": "#/definitions/option" },
+      "$comment": "JR 在保存请求前递归检查渠道参数；凭据、路径和路由只来自本机配置。"
+    },
+    "option": {
+      "anyOf": [
+        { "$ref": "#/definitions/options" },
+        { "type": "array", "items": { "$ref": "#/definitions/option" } },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "null" },
+        { "type": "string" }
+      ]
+    }
+  }
+}

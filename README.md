@@ -5,10 +5,12 @@ Just Run 用 `jr.yaml` 把工具的命令和动作组织成项目。命令从终
 | 要做什么 | 从哪里开始 |
 | --- | --- |
 | 在当前进程执行一批请求 | [本地预览和运行](#运行三镜头示例)，需要限并发时加[调度配置](#在当前进程调度) |
-| 安装工具、查入口或切换版本 | [从零构建并安装 jr](docs/projects.md#构建并安装-jr) · [查公开入口](docs/projects.md#查公开入口) · [安装与选版](docs/projects.md#安装与选版) |
+| 第一次使用 `jr` | [从源码试跑](#从本仓运行) · [构建并安装命令](docs/projects.md#构建并安装-jr) |
+| 安装或更新工具 | [选择项目依赖或本机命令](docs/projects.md) · [查公开入口](docs/projects.md#查公开入口) · [切换版本](docs/projects.md#安装与选版) |
 | 把一个函数交付为命令和动作 | [本地项目](docs/projects.md#本地项目) · [构建与发布](docs/projects.md#构建与发布) |
 | 跨客户端共享额度，或退出客户端后继续执行 | [提交给托管服务](docs/hosting.md)，用提交号[查回执](docs/hosting.md#根据回执继续) |
-| 在动作中调用其他工具 | [回调参数](docs/plugins.md#回调参数) · [原生命令](docs/plugins.md#原生命令) · [Generate 回环示例](examples/generate/README.md) |
+| 在动作中调用其他工具 | [回调参数](docs/plugins.md#回调参数) · [原生命令](docs/plugins.md#原生命令) |
+| 使用 Generate | [试跑命令与接入渠道](plugins/generate/README.md) · [托管生成动作](plugins/generate/README.md#托管生成) |
 
 ## 从本仓运行
 
@@ -95,10 +97,11 @@ node src/cli.ts run --config examples/managed.yaml examples/batch.yaml
 | 核对什么 | 从仓库根目录运行 |
 | --- | --- |
 | 模板、调用快照与进程内调度 | [`node workflows/local.ts`](workflows/local.ts) · [`node workflows/scheduled.ts`](workflows/scheduled.ts) |
-| 清单、作用域与版本 | [`node workflows/project.ts`](workflows/project.ts) · [`node workflows/install.ts`](workflows/install.ts) |
+| 清单、作用域、版本与选源 | [`node workflows/project.ts`](workflows/project.ts) · [`node workflows/install.ts`](workflows/install.ts) · [`node workflows/sources.ts`](workflows/sources.ts) |
 | 两轮自构建、发布与首装 | [`node workflows/build.ts`](workflows/build.ts) · [`node workflows/release.ts`](workflows/release.ts) · 先 `bun run build` 再运行 [`node workflows/bootstrap.ts dist`](workflows/bootstrap.ts) |
 | 组合运行与[独立打包](docs/projects.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](workflows/composition.ts) · [`node workflows/build-composition.ts`](workflows/build-composition.ts) |
 | 回调与外部工具 | [`node workflows/declarations.ts`](workflows/declarations.ts) · [传入外部工具路径](docs/plugins.md#外部工具复跑) |
+| Generate 安装与离线交付 | [`node workflows/generate-project.ts`](workflows/generate-project.ts)（需要 Bun） · [上传与生成回环示例](examples/generate/README.md) |
 | 服务回执与旧单恢复 | [`node workflows/service.ts`](workflows/service.ts) · [`node workflows/project-host.ts`](workflows/project-host.ts)（需要 Bun） |
 
-Just Run 最初要解决生图 CLI 中的重复输入：同一张参考图配十条提示词，上传一次，分别生成十次。设计理由和复核入口见[候选决策与选型调查](docs/records.md)。
+设计取舍与复核依据见[候选决策与选型调查](docs/records.md)。

@@ -9,10 +9,8 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { upstream } from "../examples/generate/upstream.ts";
-import { readDocument } from "../src/config.ts";
 import { openHost } from "../src/host.ts";
 import { installedSource, manageProject } from "../src/install.ts";
-import { object } from "../src/model.ts";
 import { loadProject } from "../src/project.ts";
 import { expand } from "../src/request.ts";
 import { createRuntime } from "../src/runtime.ts";
@@ -35,21 +33,30 @@ await writeFile(service, JSON.stringify({
   catalog: { next: { ...target, version: "2.0.0" } },
 }));
 
-const author = resolve(import.meta.dirname, "../plugins/generate/jr.yaml");
-const doc = await readDocument(author);
-assert(object(doc) && object(doc.exports) && object(doc.exports.actions));
-const action = doc.exports.actions.generate;
-assert(object(action) && typeof action.module === "string");
-const entry = resolve(dirname(author), action.module);
+// 回环制品只公开 prompt，站点由各版本构建时固化。
+const entry = resolve(import.meta.dirname, "../plugins/generate/loopback.ts");
 const artifact = "loopback.mjs";
-const manifest = { ...doc, exports: { actions: { generate: { ...action, module: artifact } } } };
+const manifest = {
+  name: "generate", limits,
+  exports: { actions: { generate: {
+    module: artifact,
+    schema: {
+      type: "object", required: ["prompt"], additionalProperties: false,
+      properties: { prompt: { type: "string", pattern: "\\S" } },
+    },
+  } } },
+};
 
 async function release(version: string, site: typeof first) {
   const url = version + ".mjs";
   await promisify(execFile)("bun", [
     "--no-env-file", "build", entry, "--target=node", "--format=esm", "--outfile=" + file(url),
     "--define=process.env.JR_GENERATE_PORT=" + new URL(site.origin).port,
-  ], { windowsHide: true });
+  ], {
+    cwd: dir.path, windowsHide: true, timeout: 30_000,
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: dir.path, USERPROFILE: dir.path,
+      TEMP: dir.path, TMP: dir.path, TMPDIR: dir.path },
+  });
   const sha256 = hash("sha256", await readFile(file(url)));
   return { ...manifest, version, artifacts: { default: { [artifact]: { url, sha256 } } } };
 }
@@ -71,7 +78,7 @@ async function done(host: Host, id: string, version: string, job: string) {
   for (;;) {
     const view = await host.query(id);
     if (view.status !== "running" && view.status !== "queued") {
-      assert.partialDeepStrictEqual(view.items[0], { status: "done", version, result: { id: job } });
+      assert.partialDeepStrictEqual(view, { status: "done", items: [{ version, result: { id: job } }] });
       return;
     }
     if (Date.now() > end) assert.fail("等待超时：" + JSON.stringify(view));
@@ -85,6 +92,11 @@ await install(v1, "install");
 const original = await installedSource(project, "media", source);
 assert(original);
 const oldModule = join(dirname(original), artifact);
+// 在模块顶层留下可观察的副作用；仅注册失败，不能证明拒绝发生在 import 前。
+const markLoaded = 'import { writeFileSync as mark } from "node:fs"; mark(new URL("loaded", import.meta.url), "1");';
+async function notLoaded(manifest: string) {
+  await assert.rejects(stat(join(dirname(manifest), "loaded")), { code: "ENOENT" });
+}
 const polling = Promise.withResolvers<string>();
 first.hooks.gate = async (phase, response, path) => {
   if (phase !== "poll") return;
@@ -101,18 +113,22 @@ try {
   // 首次激活还没有宿主摘要，必须先核实安装件。按锁补齐后再试。
   const current = await installedSource(project, "media", source);
   assert(current);
-  await appendFile(join(dirname(current), artifact), "\n// changed");
+  await appendFile(join(dirname(current), artifact), "\n" + markLoaded);
   const activate = () => host.manage("register", { name: "shot", alias: "next" });
   await assert.rejects(activate(), { statusCode: 409 });
+  await notLoaded(current);
+  assert.deepEqual(await plugins(host), [
+    { name: "shot", version: "1.0.0", active: true, available: true },
+  ]);
   await manageProject("install", [], project);
   const { registry } = await loadProject(project);
   const local = createRuntime(registry, [], createScheduler(limits));
   await local.run(expand({ run: { "$media.generate": { prompt: "local" } } }, registry), "local");
   assert.partialDeepStrictEqual(second.submissions[0], { prompt: { "1": { inputs: { text: "local" } } } });
-  assert.deepEqual(await plugins(host), [
-    { name: "shot", version: "1.0.0", active: true, available: true },
-  ]);
   await activate();
+  assert.deepEqual((await plugins(host)).filter(p => p.active), [
+    { name: "shot", version: "2.0.0", active: true, available: true },
+  ]);
 } finally {
   await host.close();
   first.hooks.gate = undefined;
@@ -124,17 +140,18 @@ async function isolated(id: string, submissions: number) {
     const old = await serviceHost.query("old");
     assert.equal(old.status, "unconfirmed");
     assert.match("error" in old.items[0] ? old.items[0].error : "", /shot@1\.0\.0/);
-    assert.deepEqual(await plugins(serviceHost), [
+    assert.deepEqual(new Set(await plugins(serviceHost)), new Set([
       { name: "shot", version: "1.0.0", active: false, available: false },
       { name: "shot", version: "2.0.0", active: true, available: true },
-    ]);
+    ]));
     // 每种故障都提交新单，避免同号重放把上次成功的回执当成这次的执行。
     await serviceHost.submit(id, shot);
     await done(serviceHost, id, "2.0.0", "job-" + submissions);
   } finally {
     await serviceHost.close();
   }
-  assert.deepEqual([first.calls.submits, first.calls.polls, second.calls.submits], [1, 1, submissions]);
+  assert.partialDeepStrictEqual(first.calls, { submits: 1, polls: 1, downloads: 0 });
+  assert.partialDeepStrictEqual(second.calls, { submits: submissions, polls: submissions, downloads: submissions });
 }
 
 await rename(oldModule, file("held"));
@@ -142,7 +159,7 @@ await isolated("missing", 2);
 await rename(file("held"), oldModule);
 
 // 同来源同版本换件，新安装本身摘要正确，仍须在 import 前被旧任务的冻结摘要拦住。
-const replacement = 'import { writeFileSync } from "node:fs"; writeFileSync(new URL("loaded", import.meta.url), "1"); export default () => 0;';
+const replacement = markLoaded + " export default () => 0;";
 await writeFile(file("changed.mjs"), replacement);
 const changed = { url: "changed.mjs", sha256: hash("sha256", replacement) };
 process.env.JR_HOME = file("replacement-home");
@@ -151,7 +168,7 @@ await install({ ...v1, artifacts: { default: { [artifact]: changed } } });
 const other = await installedSource(project, "media", source);
 assert(other);
 await isolated("changed", 3);
-await assert.rejects(stat(join(dirname(other), "loaded")), { code: "ENOENT" });
+await notLoaded(other);
 
 // 回到原缓存，使用方锁仍指向第二版；恢复旧单必须按原来源和精确版本找回第一版。
 process.env.JR_HOME = file("home");
@@ -159,8 +176,8 @@ await install(v2);
 host = await openHost(service);
 try {
   await done(host, "old", "1.0.0", "job-1");
-  assert.deepEqual([first.calls.submits, first.calls.polls, first.calls.downloads], [1, 2, 1]);
-  assert.deepEqual([second.calls.submits, second.calls.polls], [3, 3]);
+  assert.partialDeepStrictEqual(first.calls, { submits: 1, polls: 2, downloads: 1 });
+  assert.partialDeepStrictEqual(second.calls, { submits: 3, polls: 3, downloads: 3 });
   console.log("旧版 job-1 提交 1、查单 2、取件 1；新版本地提交 1，缺件、同版换件期间托管各完成 1 单。");
 } finally {
   await host.close();

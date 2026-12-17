@@ -1,6 +1,6 @@
 # Generate 提交分类与上传协议
 
-接入自定义渠道或图床时，对照 [Generate 实例配置](../README.md#配置受信实例)核对以下约定。服务端的计数阈值和恢复操作见[按依赖停发与恢复](../../../docs/hosting.md#按依赖停发与恢复)。
+以下约定适用于[回环示例的受信实例](../README.md#配置受信实例) `createGenerate` 和 `createUpload`。接入公开项目用 [Provider 渠道约定](../../../plugins/generate/README.md#渠道实现约定)。服务端的计数阈值和恢复操作见[按依赖停发与恢复](../../../docs/hosting.md#按依赖停发与恢复)。
 
 ## 给提交错误分类
 

@@ -55,7 +55,7 @@ exports:
 
 ## 嵌套调用与复用
 
-声明 `slots` 后，插件按需取用槽位。`await ctx.get(value)` 取得直接值或只读动作的结果；`await ctx.call(action, input)` 调用槽位中的动作，第二个参数可整体替换该动作的输入。传入原槽位中的表达式。未访问的槽位只预检。
+请求中已有完整输入时，用 `slots` 声明普通槽位。`await ctx.get(value)` 取得直接值或只读动作的结果；`await ctx.call(action)` 按请求里的输入调用动作。即使用第二个参数整体替换输入，原输入也要通过预检。如果请求只选目标、实参要等运行时才有，用[回调参数](#回调参数)。取用时传入原槽位中的表达式；未访问的槽位只预检。
 
 同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按实例名、版本和键共享在执行的调用或成功结果。不同授权范围应隔离运行时。
 
@@ -68,9 +68,11 @@ callbacks:
   /upload: {schema: {type: string}, resultSchema: {type: string}}
 ```
 
-- **预览**：普通 `slots` 按目标输入约束检查原值。回调用 `upload: {$store: {}}` 指定目标，预览检查绑定和空对象占位。
-- **调用**：`await ctx.call(input.upload, input.image)` 传入实参。先检查回调的 `schema`，再检查目标动作的输入约束。
+- **预览**：用 `upload: {$store: {}}` 指定目标。预览检查单键调用表达式、目标绑定和空对象占位。`{}` 不作为实参交给 `store` 校验。回调字段若必填，在调用方的输入 `schema` 中用 `required` 声明。
+- **调用**：`await ctx.call(input.upload, input.image)` 必须传入第二个参数。先检查回调的 `schema`，再检查目标动作的输入约束。
 - **返回**：先检查目标的 `resultSchema`，再检查回调的返回约定。复用同键结果时仍按本次调用方的约定检查。
+
+同一调用位置不能更换实参。例如在同一项里先用 `input.upload` 上传 `"a"`，再用它上传 `"b"`，第二次会因与原位置不一致而失败。要处理多份素材，给每项各放一个回调：[声明 `/media/*/via`](../examples/local.yaml)，在循环中用 `ctx.call(item.via, source)`。这里 `*` 匹配数组下标，`/media/0/via` 和 `/media/1/via` 是两个位置，可以传不同实参。见[双素材请求](../examples/plugin-callbacks.md#给数组中的每项指定回调)。
 
 ## 从声明生成帮助和校验规则
 

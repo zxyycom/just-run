@@ -21,7 +21,7 @@
 
 ## 本机示例
 
-按[源码入口](development.md#从本仓运行)准备环境，两个终端都从仓库根运行。在空目录 `.local/` 中新建 `service.yaml`，选用空闲回环端口。此例仅适用于受信的单用户环境：未设 `auth` 时，能直接连接本机端口的进程拥有管理权。
+准备好[全局入口](installation.md#运行-jr)，在两个终端进入同一[示例工作目录](../examples/README.md)，确认其中有 [examples/batch.yaml](../examples/batch.yaml) 和 [examples/plugins/count.mjs](../examples/plugins/count.mjs)。在空目录 `.local/` 中新建 `service.yaml`，选用空闲回环端口。此例仅适用于受信的单用户环境：未设 `auth` 时，能直接连接本机端口的进程拥有管理权。
 
 ```yaml
 listen: '127.0.0.1:7310'
@@ -33,15 +33,15 @@ init:
     count: {module: ../examples/plugins/count.mjs, version: '1', uses: {cpu: 1}}
 ```
 
-先在一个终端前台运行 `node src/cli.ts serve .local/service.yaml`。`started: false` 表示端口已有服务，请换用空闲端口并同步修改下列地址。确认 `started: true` 后，在另一个终端运行：
+先在一个终端前台运行 `global-jr serve .local/service.yaml`。`started: false` 表示端口已有服务，请换用空闲端口并同步修改下列地址。确认 `started: true` 后，在另一个终端运行：
 
 ```powershell
-node src/cli.ts batch submit --connect 127.0.0.1:7310 --id trial examples/batch.yaml
-node src/cli.ts batch wait --connect 127.0.0.1:7310 trial
-node src/cli.ts batch status --connect 127.0.0.1:7310 trial
+global-jr batch submit --connect 127.0.0.1:7310 --id trial examples/batch.yaml
+global-jr batch wait --connect 127.0.0.1:7310 trial
+global-jr batch status --connect 127.0.0.1:7310 trial
 ```
 
-`submit` 返回批次 `id: "trial"` 表示服务已接管，成功与否看每项结果。核对 `wait` 返回的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。确认是自己启动的示例后，用 `node src/cli.ts service shutdown --connect 127.0.0.1:7310` 关闭。
+`submit` 返回批次 `id: "trial"` 表示服务已接管，成功与否看每项结果。核对 `wait` 返回的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。确认是自己启动的示例后，用 `global-jr service shutdown --connect 127.0.0.1:7310` 关闭。
 
 ## 根据回执继续
 
@@ -65,7 +65,9 @@ node src/cli.ts batch status --connect 127.0.0.1:7310 trial
 
 ## 传入文件与取件
 
-核对服务、路径和用途后，用 `global-jr batch submit --inputs` 授权客户端向该服务补传文件。客户端只在服务声明的槽位中解析 `$file`，相对路径以请求文件所在目录为准。先按摘要补齐缺件，再把文件引用替换为 `{sha256, size}` 提交。补件成功后仍须查收批次回执。
+**请求文件所在目录只是解析基准，不限制可读取的范围**。客户端在服务声明的输入槽位中解析 `$file`。例如请求在 `jobs/request.yaml` 时，`./input.txt` 指向 `jobs/input.txt`，`../input.txt` 指向其父目录中的文件；绝对路径直接指向指定文件。
+
+加 `--inputs` 前，核对目标服务、用途和整批请求展开后每个 `$file` 实际指向的文件，尤其是绝对路径和含 `..` 的路径。无法确认时不要授权。确认后用 `global-jr batch submit --config service.yaml --inputs jobs/request.yaml` 补传。客户端先按摘要补齐缺件，再把文件引用替换为 `{sha256, size}` 提交。补件成功后仍须查收批次回执。
 
 托管请求用 `$library` 或 `$eagle` 读取本地素材时，需由受信程序通过 `client.submit(id, request, inputBase, {library, eagle})` 提供对应的解析器。回调接收 ID，核对授权后返回文件路径或其 Promise。省略 `inputBase` 时不读取本地输入。
 
@@ -93,23 +95,9 @@ node src/cli.ts batch status --connect 127.0.0.1:7310 trial
 
 `init.plugins` 负责初始化，`catalog` 提供运行中可切换的绑定。`project` 相对服务配置定位使用方的 `jr.yaml`，`alias` 是依赖别名，`action` 是项目公开的动作名。
 
-下面是[两版 Generate 工作流](../workflows/project-host.ts)的服务配置片段。在仓库根目录用 `node workflows/project-host.ts` 复跑（需要 Bun）。工作流准备两版制品和两个回环站点，分别模拟旧单和新单。
+**使用公开 Generate**：按[托管生成](../plugins/generate/README.md#托管生成)安装项目、配置渠道和存储目录。绑定为 `shot` 后，请求须传 `profile`、`model` 和 `prompt`，例如离线渠道用 `run: {$shot: {profile: demo, model: echo, prompt: hello}}`。成功后从 `result.files` 取摘要。
 
-```yaml
-init:
-  limits: {submit: 1}
-  plugins:
-    shot: {project: ./jr.yaml, alias: media, action: generate}
-catalog:
-  next: {project: ./jr.yaml, alias: media, action: generate, version: 2.0.0}
-```
-
-1. **准备使用方**：让 `plugins.media` 指向发行清单，在使用方目录用与服务相同的 `JR_HOME` 执行 `global-jr install --project .`。确认 `jr.lock` 锁定 `1.0.0`，备份这份锁并保留原制品。
-2. **冷启动并提交**：`init.plugins.shot` 将 `media` 的公开动作 `generate` 绑定为服务实例 `shot`。客户端请求写 `run: {$shot: {prompt: synthetic}}`。
-3. **准备第二版**：发行清单指向 `2.0.0` 后，在使用方目录执行 `global-jr update media --project .`。用 `service manage inspect` 核对 `shot` 的 `1.0.0` 仍为 `active: true`。
-4. **切换新提交**：管理员沿用原连接执行 `service manage register '{"name":"shot","alias":"next"}'`。这里的 `next` 指服务的 `catalog.next`。再查 `service manage inspect`，确认 `shot` 的 `2.0.0` 同时为 `active: true` 和 `available: true`。
-
-[重启恢复](#保存和恢复)按已保存的版本和摘要核对绑定。示例中，旧件缺失或同版换件时，旧版显示 `available: false`，中断的旧项为 `unconfirmed`，新版仍能接单。补齐原件再重启，工作流核对旧站 `job-1` 累计提交一次、查单两次、取件一次。
+核对当前绑定和版本用 `global-jr service manage inspect`。新提交使用切换后的版本，已提交的任务仍需保留原版制品，见[保存和恢复](#保存和恢复)。
 
 ## 按依赖停发与恢复
 
@@ -142,6 +130,6 @@ catalog:
 1. 保留原入口模块、依赖和对应的 `init.plugins` 或 `catalog` 描述。项目动作还需保留使用方清单、各版制品及可还原它们的锁。迁移前先关闭原写入方，状态文件与同级 `blobs` 目录一起迁移。
 2. 用原配置启动。状态损坏或缺少 `faults` 快照时启动失败；保留原件，核对写入版本及备份，勿删状态重开。快照写入失败也会中止派发，先排查存储再按最后成功保存的状态恢复。
 3. 用 `service manage inspect` 查 `plugins`。服务按冻结版本核对入口与描述摘要；`available: false` 时先补齐原件再重启，其他可用版本可独立工作。
-4. 查原批次。已完成项直接取结果；中断的调用由插件用 `resume(progress, ctx)` 接续。缺少接续依据或结果不明时，按 `unconfirmed` 核对原调用。Generate 见[按阶段接续](../examples/generate/README.md#按阶段接续)。
+4. 查原批次。已完成项直接取结果；中断的调用由插件用 `resume(progress, ctx)` 接续。缺少接续依据或结果不明时，按 `unconfirmed` 核对原调用。
 
-用 [`node workflows/service.ts`](../workflows/service.ts) 回环验证源码版 CLI，验证[独立文件](distribution.md#独立构建-just-run)时运行 `node workflows/service.ts dist/just-run.min.mjs`。分项查看[故障停发](../workflows/faults.ts)、[恢复](../workflows/recover.ts)和[宿主保存与版本切换](../workflows/host.ts)。
+Generate 的 `sending` 表示已保存外发意图，不能证明上游已受理，也不能据此重发。[公开动作](../plugins/generate/README.md#托管生成)在 `sending` 或 `unknown` 阶段没有尝试号，须核对原单；[回环示例的 createGenerate](../examples/generate/README.md#按阶段接续)另存本地 `attempt`，可交给受信回调对账。

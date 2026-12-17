@@ -4,7 +4,7 @@
 
 ## 引用本地源码
 
-准备 [`jr` 和 `global-jr`](../docs/installation.md#运行-jr) 以及 PowerShell 7.4+，构建时还需要 Bun。以下命令在同一会话中运行；若没有命令链接，先按[开发说明](../docs/development.md#从本仓运行)用源码或 `just-run.min.mjs` 定义两个函数。`JR_HOME` 指向临时目录，关闭会话恢复原环境，示例文件保留。
+准备 [`jr` 和 `global-jr`](../docs/installation.md#运行-jr) 以及 PowerShell 7.4+，构建时还需要 Bun。以下命令在同一会话中运行；若没有命令链接，先用源码或 `just-run.min.mjs` 定义[临时会话函数](../docs/installation.md#临时使用两个命令)。`JR_HOME` 指向临时目录，关闭会话恢复原环境，示例文件保留。
 
 ```powershell
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName

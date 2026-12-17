@@ -1,6 +1,8 @@
 # Generate 回环试跑与接续
 
-用合成字节和[回环上游](upstream.ts)验证上传复用、独立生成和中断接续。示例无需真实素材或站点账号。
+本页用 `createGenerate`、`createUpload` 和[回环上游](upstream.ts)验证上传复用、独立生成和中断接续。站点和模型由受信实例固定，生成请求只需提供 `prompt` 即可试跑。
+
+如果安装的是[公开 Generate 项目](../../plugins/generate/README.md#托管生成)，动作必须传 `profile`、`model` 和 `prompt`，结果是 `{files}`。本页的 `via`、`inFlight` 和 `attempt` 只属于工厂示例。目录中的 [offline.mjs](offline.mjs) 是公开项目的同步渠道，供[离线试跑](../../plugins/generate/README.md#从源码试跑)使用。
 
 按[从本仓运行](../../docs/development.md#从本仓运行)安装依赖，在 Just Run 根目录选择工作流。排查原单见[按阶段接续](#按阶段接续)；接入渠道或图床见[提交分类与上传协议](references/protocol.md)。
 
@@ -28,7 +30,7 @@
 
 在程序中可直接注册 `createGenerate`、`createUpload` 返回的绑定。用配置加载时，参照[生成模块](../hosted/generate.mjs)和[上传模块](../hosted/upload.mjs)导出默认函数与各自的可选入口。托管工作流把导出的 `spec` 与 `module` 合并写进 `init.plugins`，保留版本、Schema、槽位和初始占用。站点、模型、允许的上传角色、授权回调和存储根由受信代码提供；本例的 `root` 指向状态文件同级的 `blobs`。
 
-- [生成渠道](../../plugins/generate/channel.ts)实现 `submit` 和 `query`。`comfy` 接收构造工作流的函数。下载限于本源及 `outputOrigins`。
+- [生成渠道](../../plugins/generate/channel.ts)实现 `submit` 和 `query`。`comfy` 接收构造工作流的函数。下载限于本源及 `outputOrigins`。这里由 `createGenerate` 在收到 `pending` 后等待并再次查单，和[公开项目的 query() 约定](../../plugins/generate/README.md#异步查单)不同。
 - 生成插件在读取来源前和首次发布前分别用 `ctx.checkPermission(via)` 同步检查所有指名目标。自定义上传器可在默认函数上提供 `checkPermission`，未获准时抛错。检查只访问冻结绑定，实际发布仍由上传器核对授权。
 
 ## 按阶段接续
@@ -44,6 +46,6 @@
 | `running` | 只持有在途额度，按原任务号续查 |
 | `collecting` | 释放在途额度，按摘要复核已取文件；缺件时用原任务号重查链接，核对文件顺序和引用指纹后补取 |
 
-`attempt` 是本地尝试号。受信的 `reconcile(attempt, signal)` 仅凭核实结果返回 `{id}`（上游任务号）或 `"rejected"`。未配置对账回调或无法确认时保留原项；管理员解除停发不能代替对账。
+`sending` 在外发前保存，只证明有提交意图。`attempt` 是 `createGenerate` 在本地生成的尝试号，不会自动传给上游，不能当作上游任务号或幂等键。只有能把这次尝试与上游记录可靠对应时，受信的 `reconcile(attempt, signal)` 才能返回 `{id}`（上游任务号）或 `"rejected"`（确认未受理）。未配置回调或无法确认时保留原项；管理员解除停发不能代替对账。
 
 明确拒单、上游明确失败或完成后输出引用无效时，插件用 [`ctx.fail`](../../docs/plugins.md#占用失败与接续) 结束本次调用。查单断连或身份不匹配时继续查原单。

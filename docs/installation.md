@@ -2,30 +2,66 @@
 
 ## 运行 jr
 
-准备 Node.js 24.18+。有[独立文件](distribution.md#独立构建-just-run)时运行 `node ./just-run.min.mjs`；有[源码和依赖](development.md#从本仓运行)时运行 `node ./src/cli.ts`。两者都按 JR 清单选择入口，切换目录后用文件的绝对路径。
+已安装两个命令时，直接用 `jr --help` 查看当前环境，用 `global-jr --help` 查看全局命令。要试用单文件，准备 Node.js 24.18+，在文件所在目录运行 `node ./just-run.min.mjs --help`。
 
 | 入口 | 直接用 Node 运行时的 `JR_INVOKED_AS` | 使用的环境 |
 | --- | --- | --- |
 | `jr` | 不设置（`defaultCli: jr`）或设为 `jr` | 从工作目录向上找最近的 `jr.yaml`，没有项目才使用全局环境 |
 | `global-jr` | 设为 `global-jr` | 始终使用全局环境，在项目目录内也一样 |
 
-例如，在新开的 PowerShell 会话设 `$env:JR_INVOKED_AS = 'global-jr'`，再运行 `node ./just-run.min.mjs --help`。用 `$env:JR_INVOKED_AS = $null` 恢复默认入口。未声明的名称会报错，复制或改名不会切换入口。
+选定环境后，缺少命令不会转到另一个环境查找。`global-jr run` 如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；下文使用发行版默认的全局命令。
 
-要直接输入下文的命令名，可用[会话函数](development.md#从本仓运行)或[安装命令链接](#构建并安装-jr)。两者都会为每次调用设置入口名。选定环境后，缺少命令不会转到另一个环境查找。`global-jr run` 如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。
+### 临时使用两个命令
 
-全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；未自定义命令时使用发行版的命令树。下文以这套管理命令为例。
+只有单文件时，在文件所在目录新开 PowerShell 7.4+ 会话，粘贴以下定义。若从[源码运行](development.md#从本仓运行)，则在仓库根把第一行的路径换成 `./src/cli.ts`。函数记录入口的绝对路径，切换目录后仍按当前工作目录查找项目。
+
+```powershell
+$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
+function Invoke-JrEntry($name) {
+  $previous = $env:JR_INVOKED_AS
+  try {
+    $env:JR_INVOKED_AS = $name
+    node $jrEntry @args
+  } finally { $env:JR_INVOKED_AS = $previous }
+}
+function jr { Invoke-JrEntry jr @args }
+function global-jr { Invoke-JrEntry global-jr @args }
+```
+
+运行 `global-jr check` 核对入口。给 PowerShell 函数传字面量 `--` 时写成 `'--'`。关闭会话即撤销函数。要长期使用，见[构建并安装 jr](#构建并安装-jr)。
+
+## 查阅本机文档
+
+运行 `global-jr check`，按手里的文件选择入口：
+
+| 手里的文件 | 从哪里读 |
+| --- | --- |
+| JR 完整发行版或源码 | 打开 `readme` 指向的 [README](../README.md)，可离线查[清单](projects.md)、[请求语法](request-syntax.md)、[插件开发](plugins.md)和[示例](../examples/README.md) |
+| 单独的 `just-run.min.mjs` | 没有 `readme` 时，可用命令帮助和[内嵌 Skill](#获取随版-skill)。完整资料需保留同版资源目录和文件 |
+| 其他已全局启用的项目 | 用 `global-jr project info <项目名>` 查 `directory`，从该目录打开项目随附的 `README.md` |
+| 只下载的项目 | `install` 返回的 `projects` 列出本机清单路径，随附资料与清单放在一起 |
+
+发行版中标有“联网”的链接指向源码仓库。要改写示例或运行构建，先将示例连同依赖复制到自己的工作目录，保留相对路径。
+
+## 获取随版 Skill
+
+独立文件内含构建时的 [Just Run Skill](../skills/just-run/SKILL.md)。运行 `global-jr skill` 会把完整 Markdown 写到标准输出。在使用默认全局命令的目录也可以运行 `jr skill` 或 `node ./just-run.min.mjs skill`。在项目内使用单文件时，按[入口选择](#运行-jr)指定 `global-jr`。
+
+可以直接把输出交给助手阅读。要让支持 Skill 的客户端持续发现它，按客户端约定将原文（含开头的元数据）保存到技能目录下的 `just-run/SKILL.md`。升级 JR 后重新取出并核对差异；JR 不会自动改写客户端里的副本。
 
 ## 检查运行环境
 
 怀疑运行了错误的版本或文件时，用 `global-jr check` 检查当前入口。在没有项目的目录也可用 `jr check` 或 `node ./just-run.min.mjs check`。成功时返回 JSON：`ok` 为 `true`，`entry` 是实际运行的入口文件，`node` 是 Node.js 版本，`required` 是该版 JR 的版本要求。
 
-版本不满足要求时命令以非零状态退出。自检只核对当前进程，不执行项目插件。若命令无法启动，按[运行 jr](#运行-jr)准备入口；要让终端直接识别命令名，见[命令链接](#构建并安装-jr)。
+完整安装还会返回本机 [`readme` 路径](#查阅本机文档)。版本不满足要求时命令以非零状态退出。自检不执行目标项目插件。若命令无法启动，按[运行 jr](#运行-jr)准备入口；要让终端直接识别命令名，见[命令链接](#构建并安装-jr)。
 
 ## 安装项目
 
 全局与本地项目共用 `JR_HOME` 的[制品存储](#制品内容仓)，各自维护 `jr.yaml` 和 `jr.lock`。
 
-`install`、`use`、`update`、`remove` 等管理命令沿用入口选定的环境。项目提供这些命令时，`jr install` 恢复最近项目的依赖；同一目录里的 `global-jr install` 恢复全局依赖。要用全局管理命令操作本地项目，显式传 `--project <项目根目录>`。`--project .` 只查当前目录，不向上查找。
+**首次恢复或缺少依赖时**，在项目根运行 `global-jr install --project .`。这条命令由全局环境提供。即使项目声明了 `install`，缺少依赖也可能导致项目命令树无法解析。
+
+项目命令树能解析且提供 `install` 时，`jr install` 恢复最近项目的依赖。`global-jr install` 默认恢复全局依赖；要管理本地项目，显式传 `--project <项目根目录>`。`--project .` 只查当前目录。
 
 | 目标 | 命令 |
 | --- | --- |
@@ -41,13 +77,21 @@
 
 ## 从作者目录安装
 
-在受信的作者目录中执行 `global-jr use .`，用 Bun 构建、在本机发布并全局启用该版本。清单需声明 `name`、精确的 `version`、`description` 和公开入口。制品内容变化时提高版本号再执行。要跟随源码变化，直接[引用本地清单](projects.md#本地项目)。
+在受信的作者目录中，`global-jr install .` 和 `global-jr use .` 都用 Bun 构建并在本机发布。`install .` 只保存版本，`use .` 还会全局启用。注意区分 `install .`（构建当前目录）和 `install --project .`（恢复当前项目依赖）。
 
-目录安装使用内置构建和发布插件，遵循清单中的 [`buildRuntime.<命令>.file`](distribution.md#输出文件与入口选择)。因此从 JR 作者目录安装也只构建一个 `just-run.min.mjs`。需要自定义 `commands.build` 或 `commands.publish` 时，先[自行构建与发布](distribution.md#构建与发布)，再[启用发行清单](#指定发行清单)。
+清单需声明 `name`、精确的 `version`、`description` 和公开入口。制品内容变化时提高版本号再执行。要跟随源码变化，直接[引用本地清单](projects.md#本地项目)。
+
+目录安装使用内置构建和发布插件，遵循清单中的 [`buildRuntime.<命令>.file`](distribution.md#输出文件与入口选择)，也会运行声明的[资源准备动作](distribution.md#随项目交付资源)。从 JR 作者目录安装可得到共享的 `just-run.min.mjs` 和本版资料。需要自定义 `commands.build` 或 `commands.publish` 时，先[自行构建与发布](distribution.md#构建与发布)，再[启用发行清单](#指定发行清单)。
 
 ## 按名称安装
 
-用 `global-jr project list --source local` 查看[项目源](#默认目录与自定义源)。首次 `global-jr use stamp` 按源顺序查找，优先复用该源已下载的匹配版本；若选中 `1.2.0`，默认写入 `^1.2.0`。`global-jr use stamp@1.2.0 --source local` 则指定来源并固定精确版本。使用 `global-jr <命令名>` 调用工具，命令名取自 `exports.cli`。
+用 `global-jr project list --source local` 查看[项目源](#默认目录与自定义源)。首次 `global-jr use stamp` 按源顺序查找，优先复用该源已下载的匹配版本；若选中 `1.2.0`，默认写入 `^1.2.0`。`global-jr use stamp@1.2.0 --source local` 则指定来源并固定精确版本。
+
+## 调用全局工具
+
+`global-jr <命令名>` 优先匹配 `global-jr --help` 列出的子命令，再查依赖的公开命令。**`global-jr remove stamp` 会移除依赖 `stamp`**，即使某个工具也导出了 `remove`。
+
+重名时用 `global-jr project run <依赖别名> <命令名> [参数...]`。别名取自全局清单的 `plugins`，命令名取自该依赖的公开入口。例如 `global-jr project run notes remove --help` 将 `--help` 交给 `notes` 的 `remove`。找不到指定依赖或命令时直接报错。
 
 ## 指定发行清单
 
@@ -85,7 +129,7 @@ plugins:
 - **Windows**：默认更新当前用户的 PATH，用 `JR_MANAGED_BIN` 标记由 `jr` 添加的目录。原本就有的路径不由 `jr` 接管。
 - **POSIX shell**：默认写入 `~/.profile` 的受管区块。若 shell 读取其他启动文件，用 `--profile <文件>` 指定，例如先执行 `global-jr setup --profile ~/.zprofile`，确认后执行 `global-jr setup --profile ~/.zprofile --apply`，撤销时用 `global-jr setup --profile ~/.zprofile --remove`。在 Windows 显式指定 `--profile` 也会选择 shell 文件。
 
-临时设置 `JR_HOME` 只会改变命令目录等数据路径，**不会隔离用户 PATH 或默认启动文件**。仅试用时可按[临时会话示例](#构建并安装-jr)操作。
+临时设置 `JR_HOME` 只会改变命令目录等数据路径，**不会隔离用户 PATH 或默认启动文件**。仅试用时可按[临时会话示例](#临时使用两个命令)操作。
 
 ## 安装与选版
 
@@ -139,39 +183,15 @@ plugins:
 
 ## 构建并安装 jr
 
-临时调用可用[会话函数](development.md#从本仓运行)。要验证一个文件的两个入口及安装后的链接，准备好源码依赖和 Bun，在仓库根新开 PowerShell 7.4+ 会话，避免同名函数遮住稍后创建的链接：
+只有源码时，先[构建 JR 并生成发行清单](development.md#独立构建-just-run)。已有 `just-run.min.mjs` 和受信的 JR 发行清单时，在单文件所在目录新开 PowerShell 会话。下面假设清单位于 `./feed/jr.yaml`，将启用该版本并分别创建两个命令链接。逐条执行，失败时先解决报错：
 
 ```powershell
-$lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
-$env:JR_HOME = Join-Path $lab home
+$env:JR_INVOKED_AS = 'global-jr'
+node ./just-run.min.mjs use ./feed/jr.yaml
+node ./just-run.min.mjs link jr
+node ./just-run.min.mjs link global-jr
+node ./just-run.min.mjs setup
 $env:JR_INVOKED_AS = $null
-node src/cli.ts build "$lab/out"
-$entry = Join-Path $lab out/just-run.min.mjs
-Push-Location examples/command-tree
-try {
-  node $entry notes count "Quick start"
-  $env:JR_INVOKED_AS = 'global-jr'
-  node $entry plugin list
-  node $entry plugin list --project .
-} finally { Pop-Location }
 ```
 
-默认入口在笔记项目中输出 `11`。切到全局入口后，空的全局环境返回 `[]`；加 `--project .` 应列出笔记项目的命令 `notes` 和动作 `count`。发布时保留 `out/` 中的 `just-run.min.mjs` 和 `build.json`。
-
-在同一会话中保持全局入口，回到仓库根发布并分别创建链接。验证前清除入口变量，让链接各自选择启动参数：
-
-```powershell
-node src/cli.ts publish "$lab/out" "$lab/jr-feed"
-node $entry use "$lab/jr-feed/jr.yaml"
-node $entry link jr
-node $entry link global-jr
-$env:JR_INVOKED_AS = $null
-$env:PATH = (Join-Path $env:JR_HOME bin) + [IO.Path]::PathSeparator + $env:PATH
-Push-Location examples/command-tree
-try {
-  jr notes count "Quick start"
-  global-jr plugin list --project .
-} finally { Pop-Location }
-```
-
-`use` 启用项目。两条命令应分别输出 `11` 和笔记项目的入口列表。只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。
+`setup` 仅预览，按[路径配置](#选择路径配置)决定是否加入 PATH。用新终端执行 `global-jr check` 和 `jr --help` 确认。撤销链接见[管理独立命令](#管理独立命令)。

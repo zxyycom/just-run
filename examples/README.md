@@ -1,6 +1,6 @@
 # 按场景运行示例
 
-先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。下面各节可单独运行，命令块从 Just Run 仓库根目录开始。
+先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。下面各节可单独运行，命令块从包含 `examples/` 的目录开始。使用安装版时，先把整个 `examples/` 复制到空工作目录，在副本上试用。最后一节标明了需要另备的工具或源码。
 
 ## 查看清单与命令帮助
 
@@ -63,5 +63,5 @@ global-jr run --config examples/managed.yaml examples/batch.yaml
 | 对比源码引用、本机安装与项目锁 | [发布同一工具的两个版本](project-versions.md)，需要 PowerShell 7.4+ 和 Bun |
 | 复用现有 Markdown 阅读工具 | [mdpeek](mdpeek/README.md)，另备工具源码和构建产物 |
 | 将外部程序作为动作调用 | [Decision 查询](decision/README.md)，另备可执行文件 |
-| 试用 Generate 的公开命令和动作 | [离线试跑](../plugins/generate/README.md#从源码试跑)，使用[本地模拟渠道](generate/offline.mjs) |
+| 试用 Generate 的公开命令和动作 | 已启用 Generate 时打开[项目随附的 README](../docs/installation.md#查阅本机文档)，用同目录的 `offline.mjs` 试跑；有源码时见[构建和试跑](../plugins/generate/README.md#从源码试跑) |
 | 验证上传、提交和恢复 | [Generate 回环试跑](generate/README.md)，使用本地模拟服务。[托管交付工作流](../workflows/delivery.ts)另用 Bun 将[绑定工厂](../plugins/generate/index.ts)打包为临时的 `factories.mjs`，供[生成](hosted/generate.mjs)和[上传](hosted/upload.mjs)模块导入 |

@@ -2,54 +2,9 @@
 
 在作者目录运行 `global-jr build`，把 [`jr.yaml` 的公开入口](projects.md#项目清单)打包成制品。要交付固定版本，再用 `global-jr publish` 生成发行清单。只想在本机使用自己的命令，可以[直接安装作者目录](installation.md#从作者目录安装)。
 
-## 独立构建 Just Run
-
-按[源码运行说明](development.md#从本仓运行)准备依赖，另备 Bun。在仓库根运行 `node src/cli.ts build <输出目录>`。只需复制 `just-run.min.mjs` 就能在源码目录外用 Node 运行 JR。发布时还需保留 `build.json`：其中 `exports.cli.jr` 和 `exports.cli.global-jr` 的 `module` 都是 `just-run.min.mjs`，`files` 中只有这一份制品。
-
-源码和独立文件都默认启动 `jr`；设 `JR_INVOKED_AS=global-jr` 选择全局入口。按[临时目录示例](installation.md#构建并安装-jr)验证两个入口和各自的链接。可选项目如 [Generate](../plugins/generate/jr.yaml) 需[单独构建和安装](../plugins/generate/README.md#从源码试跑)。
-
-### 获取随版 Skill
-
-独立文件内含构建时的 [Just Run Skill](../skills/just-run/SKILL.md)。运行 `global-jr skill` 会把完整 Markdown 写到标准输出。在使用默认全局命令的目录也可以运行 `jr skill` 或 `node ./just-run.min.mjs skill`。在项目内使用单文件时，按[入口选择](installation.md#运行-jr)指定 `global-jr`。
-
-可以直接把输出交给助手阅读。要让支持 Skill 的客户端持续发现它，按客户端约定将原文（含开头的元数据）保存到技能目录下的 `just-run/SKILL.md`。升级 JR 后重新取出并核对差异；JR 不会自动改写客户端里的副本。
-
-### 运行时与启动参数
-
-普通命令树使用默认运行时。需要自定义时，在顶层 `buildRuntime` 下用已导出的命令树名称作键。[JR 根清单](../jr.yaml)的两个导出都引用 `$/defs/cli`，启动时只区分 `options.environment`。以下是相关片段：
-
-```yaml
-defaultCli: jr
-defs:
-  runtime:
-    file: just-run.min.mjs
-    module: ./plugins/build/standalone.ts
-    start: ./plugins/build/start.ts
-buildRuntime:
-  jr:
-    $merge: [$/defs/runtime, {options: {environment: nearest}}]
-  global-jr:
-    $merge: [$/defs/runtime, {options: {environment: global}}]
-```
-
-- `module` 指定[运行时](../plugins/build/standalone.ts)，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。构建插件还会把运行时打包进制品，供后续构建使用。只指定 `module` 可将整项简写为路径。`module` 和 `start` 都指向本地 JS/TS 文件，相对路径以清单所在目录为准。
-- 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand, options)`，自行处理参数和输出。`await defaultCommand(args)` 接收字符串数组，返回含 `stdout`、`stderr` 和 `exitCode` 的结果。
-- `options` 是可选的 JSON 对象，只有指定 `start` 才能填写。填写时作为第二个参数传给启动函数，省略时只传 `defaultCommand`。上例的 [JR 启动模块](../plugins/build/start.ts)按 `environment` 选择最近项目（`nearest`）或全局环境（`global`），并把选择传给管理命令。
-- `file` 是可选的输出文件名，须以 `.mjs` 结尾且不含目录。JR 在 `defs.runtime.file` 中声明一次，[构建请求](../requests/build.yaml)直接沿用。[从作者目录安装](installation.md#从作者目录安装)使用内置构建插件，也只打包一次。
-
-用独立的 JR 构建其他项目仍需 Bun 和目标项目的源码依赖。
-
-### 输出文件与入口选择
-
-构建插件按命令确定输出名，优先使用构建请求中 `$pack.cli` 对该命令的显式映射，其次用 `buildRuntime.<命令>.file`，两者都省略时用 `<命令>.mjs`。
-
-多个命令树导出指向同一文件时，展开后的命令树、调用目标的绑定、运行时 `module` 和启动模块 `start` 都必须相同，只有启动参数 `options` 可以不同。否则构建失败，即使通过 `$pack.cli` 显式指定同名文件也一样。
-
-共享文件启动时按 `JR_INVOKED_AS` 选择本文件对应的公开命令名，传入该命令的启动参数。未设置时使用清单的 `defaultCli`。显式指定的名称不属于本组，或未指定名称且本组没有可用的 `defaultCli`，都拒绝启动。文件名不参与选择。只包含一个命令树入口的制品仍可改名后直接运行，无需设置 `defaultCli`。
-
 ## 分发命令树
 
-准备 Bun，在[笔记项目](../examples/command-tree/jr.yaml)目录中构建，直接用 Node 验证独立入口：
+准备 Bun，把[笔记项目](../examples/command-tree/jr.yaml)的 `command-tree/` 目录复制到工作目录，进入副本构建，用 Node 验证独立入口：
 
 ```sh
 global-jr build
@@ -58,7 +13,7 @@ node dist/notes.mjs title format "Quick start" --upper
 node dist/notes.mjs count "Quick start"
 ```
 
-只交付命令时，可以单独复制 `dist/notes.mjs`。帮助按层级展示，后两条分别输出 `QUICK START` 和 `11`。命令树和源码使用同一套[分派、参数与终端约定](../plugins/cli/README.md)。要让其他项目也能调用 `$count`，请[发布整个项目](#构建与发布)。
+只交付这棵命令树时，可以单独复制 `dist/notes.mjs`。`format` 的帮助默认显示参数对象，换成 [`--help=cli`](../plugins/cli/README.md#给命令写帮助和示例) 可查看带启动方式和子命令的命令行。后两条分别输出 `QUICK START` 和 `11`。要让其他项目也能调用 `$count`，请[发布整个项目](#构建与发布)。
 
 `count <text>` 的目标是 `$count`，所以输入须满足 `schema`，返回值须满足 `resultSchema`。例如 `node dist/notes.mjs count ""` 传入空字符串，违反 `minLength: 1`，退出 `1`；省略 `<text>` 则是参数错误，退出 `2`。直接指向函数的 `format` 不会套用别的动作声明。
 
@@ -82,10 +37,120 @@ node dist/notes.mjs count "Quick start"
 
 作者可用顶层 `commands.build` 和 `commands.publish` 指定自己的[组合请求](plugins.md#项目入口)，替换对应的[默认构建插件](../plugins/build/index.ts)。这类请求可使用 `devPlugins`。公开命令树或组合在运行时调用的动作应放在 `plugins` 或 `exports.actions`，不能只写在 `devPlugins`。输出位置和制品格式由自定义请求决定。
 
+## 随项目交付资源
+
+要让用户从[安装目录](installation.md#查阅本机文档)离线阅读，把 `README.md` 放在包根目录，并按相对路径带上文档、示例清单、请求和模块。在 `jr.yaml` 顶层声明 `resources`。默认构建插件将资源写入输出目录，在 `build.json` 的 `resources` 中记录包内路径和 SHA-256。发布时保留目录结构和摘要。
+
+**保持原路径**时，列出项目内的文件和目录。目录会递归收集，发布前核对其中的文件：
+
+```yaml
+resources: [./README.md, ./docs/usage.md, ./images/]
+```
+
+**调整路径**时，用 `resources: ./resources.yaml` 指向一份 YAML 或 JSON 映射。键是包内路径，值是相对项目根的源路径。要原样交付映射文件本身，写 `resources: [./resources.yaml]`。
+
+```yaml
+README.md: ./docs/start.md
+assets/logo.png: ./images/logo.png
+```
+
+**按版本生成内容**时，用 `resources: {call: ./resources.ts#prepare}` 指定受信的构建动作。例如：
+
+```ts
+export function prepare({ version }: { version: string }) {
+  return {
+    "README.md": { content: "# Notes " + version + "\n" },
+    "assets/logo.png": "./images/logo.png",
+  };
+}
+```
+
+动作接收 `{root, version}`（项目根目录和版本），返回包内路径到源路径或 `{content: 字符串}` 的映射。二进制先在项目内生成文件，再返回路径。[从作者目录安装](installation.md#从作者目录安装)也执行资源准备动作；安装发行清单只取已生成的文件。
+
+三种写法都需遵守以下路径约束：
+
+- 源文件和目录须在项目内，路径不用 `..`，不经符号链接。资源目录与构建输出目录不能互相包含。
+- 包内路径用正斜杠分隔。避免大小写冲突、文件与目录同名，以及占用入口文件、`build.json` 或包根的 `jr.yaml`、`jr.lock`。
+
 ## 把固定组合打包成独立入口
 
 `exports.cli`、`exports.actions` 和命令树的 `call` 都可指向 YAML 组合请求。独立打包要求每份请求只含单个 `run`，不带 `tasks`、`variants` 或 `schedule`。可调用本地 JS/TS 函数、固定组合或直接依赖项目在 `exports.actions` 中公开的相应动作。
 
 构建按当前项目选版，把命令树各目标和固定请求用到的函数编入制品。已嵌入的依赖别名记在 `build.json` 的 `embedded` 中，发行时省去对应运行依赖。其他项目依赖仍须指向发行清单。
 
-内部动作可用 `slots` 声明嵌套调用，通过 `ctx.get` 和 `ctx.call` 按需取值。组合内仍校验实际输入和返回值，见[独立打包示例](../workflows/build-composition.ts)。命令树和固定组合要内嵌的动作不支持 `callbacks`、`uses`、`declaration` 或 `native`；需要这些能力或动态调度时，使用[项目内的动态组合](plugins.md#项目入口)。
+命令树和固定组合内嵌的动作可用 `slots` 和 `callbacks`，仍不支持 `uses`、`declaration` 或 `native`。需要这些能力或动态调度时，使用[项目内的动态组合](plugins.md#项目入口)。
+
+### 在固定组合中传入回调
+
+在空目录中创建以下三个文件。命令 `size` 用普通槽位 `/args` 取得命令行参数，再把第一个参数传给回调 `/measure`。回调路径本身就是槽位，无需再写入 `slots`。
+
+`jr.yaml`：
+
+```yaml
+plugins:
+  read:
+    module: ./text.mjs#read
+    slots: [/args]
+    callbacks:
+      /measure: {schema: {type: string}, resultSchema: {type: integer}}
+  count:
+    module: ./text.mjs#count
+    schema: {type: string, minLength: 1}
+    resultSchema: {type: integer, minimum: 0}
+exports:
+  cli: {size: ./size.yaml}
+```
+
+`size.yaml`：
+
+```yaml
+run: {$read: {args: {$input: {}}, measure: {$count: {}}}}
+```
+
+`text.mjs`：
+
+```js
+export async function read({ args, measure }, ctx) {
+  const [text] = await ctx.get(args);
+  return ctx.call(measure, text);
+}
+
+export const count = text => text.length;
+```
+
+运行 `global-jr build`，再运行 `node dist/size.mjs hello`，应输出 `5`。只复制 `size.mjs` 到空目录也能运行。
+
+构建时检查回调目标是否已绑定、表达式是否为单键调用且占位为 `{}`。即使分支未选中，目标也要能打包。普通槽位预检原输入；回调的 `{}` 不参加实参校验。只有执行 `ctx.call` 时才按[回调契约](plugins.md#回调参数)检查实参（调用方、目标）和结果（目标、调用方）。例如传入空字符串会在 `$count` 的 `schema` 处失败。见[独立打包工作流](../workflows/build-composition.ts)。
+
+## 运行时与启动参数
+
+普通命令树使用默认运行时。需要自定义时，在顶层 `buildRuntime` 下用已导出的命令树名称作键。[JR 根清单](../jr.yaml)的两个导出都引用 `$/defs/cli`，启动时只区分 `options.environment`。以下是相关片段：
+
+```yaml
+defaultCli: jr
+defs:
+  runtime:
+    file: just-run.min.mjs
+    module: ./plugins/build/standalone.ts
+    start: ./plugins/build/start.ts
+buildRuntime:
+  jr:
+    $merge: [$/defs/runtime, {options: {environment: nearest}}]
+  global-jr:
+    $merge: [$/defs/runtime, {options: {environment: global}}]
+```
+
+- `module` 指定[运行时](../plugins/build/standalone.ts)，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。构建插件还会把运行时打包进制品，供后续构建使用。只指定 `module` 可将整项简写为路径。`module` 和 `start` 都指向本地 JS/TS 文件，相对路径以清单所在目录为准。
+- 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand, options)`，自行处理参数和输出。`await defaultCommand(args)` 接收字符串数组，返回含 `stdout`、`stderr` 和 `exitCode` 的结果。多个入口共用制品且包含默认入口时，可从 `defaultCommand.defaultCli` 读取默认入口名。
+- `options` 是可选的 JSON 对象，只有指定 `start` 才能填写。填写时作为第二个参数传给启动函数，省略时只传 `defaultCommand`。上例的 [JR 启动模块](../plugins/build/start.ts)按 `environment` 选择最近项目（`nearest`）或全局环境（`global`），并把选择传给管理命令。
+- `file` 是可选的输出文件名，须以 `.mjs` 结尾且不含目录。JR 在 `defs.runtime.file` 中声明一次，[构建请求](../requests/build.yaml)直接沿用。[从作者目录安装](installation.md#从作者目录安装)使用内置构建插件，也只打包一次。
+
+用独立的 JR 构建其他项目仍需 Bun 和目标项目的源码依赖。
+
+### 输出文件与入口选择
+
+构建插件按命令确定输出名，优先使用构建请求中 `$pack.cli` 对该命令的显式映射，其次用 `buildRuntime.<命令>.file`，两者都省略时用 `<命令>.mjs`。
+
+多个命令树导出指向同一文件时，展开后的命令树、调用目标的绑定、运行时 `module` 和启动模块 `start` 都必须相同，只有启动参数 `options` 可以不同。否则构建失败，即使通过 `$pack.cli` 显式指定同名文件也一样。
+
+共享文件启动时按 `JR_INVOKED_AS` 选择本文件对应的公开命令名，传入该命令的启动参数。未设置时使用清单的 `defaultCli`。显式指定的名称不属于本组，或未指定名称且本组没有可用的 `defaultCli`，都拒绝启动。文件名不参与选择。只包含一个命令树入口的制品仍可改名后直接运行，无需设置 `defaultCli`。

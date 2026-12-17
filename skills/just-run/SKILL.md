@@ -15,9 +15,11 @@ description: 使用 Just Run（jr）查找和调用项目或全局工具，编�
 | --- | --- |
 | 查看项目命令 | 用 `jr --help` 看路径。有 `defaultCli` 时用 `jr <子命令>`；否则用 `jr <导出名> …` |
 | 查项目公开的命令和动作 | 在项目根运行 `global-jr plugin list --project .`，再用 `global-jr plugin info <名称> --project .` 查输入、示例和返回约束 |
-| 查全局工具 | `global-jr plugin list`，用 `global-jr <命令> …` 调用 |
+| 查全局工具 | `global-jr plugin list`，用 `global-jr <命令> …` 调用。全局子命令优先，重名时用 `global-jr project run <依赖别名> <命令> …` |
 
 `--project .` 只查当前目录。在子目录中，把 `.` 换成项目根路径。全局启用的工具要在项目请求中作为动作使用，仍需由该项目声明。
+
+在命令树中逐级用 `--help` 查看子命令和参数。看到对象示例时，改用 `--help=cli` 取得该路径的命令行。纯分组只提供文本示例；直接启动的脚本自行解释参数，先查 `plugin info` 的 `help` 和 `example`。
 
 **命令和动作可以来自不同地方**。例如在项目 A 中执行 `global-jr run ../B/count.yaml`，全局提供 `run` 命令，A 提供请求里的动作，B 只提供请求文件。`preview` 也是如此。没有项目时，在请求路径前用 `--config local.yaml` 指定动作绑定，预览和执行用同一配置。
 
@@ -118,4 +120,4 @@ export async function count({ text, clean = false }, ctx) {
 
 现在运行请求 `run: {$count: {text: {$trim: " JR "}}}`，应得到 `2`。`ctx.get` 接受直接值，也能按需取只读动作的结果。把请求封装成 YAML 动作时，可在槽位里用 `{$input: {}}` 取调用方传入的值。
 
-入口异常时用 `global-jr check` 自检。安装、单文件运行、组合动作和完整语法见 [Just Run README](https://github.com/zxyycom/just-run#readme)。
+用 `global-jr check` 自检。若返回 `readme`，打开该路径查本版清单、请求语法和完整示例。单独复制的 `just-run.min.mjs` 内含本 Skill，可在没有项目的目录运行 `node ./just-run.min.mjs skill` 读取。

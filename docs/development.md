@@ -53,7 +53,7 @@ try {
 
 ### 维护随版 Skill
 
-插件调用或编写方式变化时，同步更新 [Just Run Skill](../skills/just-run/SKILL.md)。在空目录用示例的两个文件验证命令，再用示例请求验证动作。[skill 命令](../plugins/just-run/skill.ts)在源码中读取该文件，在[独立文件](distribution.md#获取随版-skill)中读取构建时内嵌的原文。`node workflows/build.ts` 核对两轮构建后的输出与原文逐字一致。
+命令作用域、插件调用或请求语法变化时，同步更新 [Just Run Skill](../skills/just-run/SKILL.md)。在空目录用示例文件验证命令、单次请求和批量请求，最后按组合示例验证嵌套调用。[skill 命令](../plugins/just-run/skill.ts)在源码中读取该文件，在[独立文件](distribution.md#获取随版-skill)中读取构建时内嵌的原文。`node workflows/build.ts` 核对两轮构建后的输出与原文逐字一致。
 
 ## 维护与复跑
 

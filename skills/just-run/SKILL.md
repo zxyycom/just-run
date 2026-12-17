@@ -1,47 +1,121 @@
 ---
 name: just-run
-description: 用 Just Run（jr）查找和调用已有插件，或在现有工具不够用时，把 JS/TS 函数写成可调用的临时插件。
+description: 使用 Just Run（jr）查找和调用项目或全局工具，编写 YAML 请求来复用输入、批量调用动作，或把 JS/TS 函数写成临时插件。
 ---
 
 # 用 JR 调用和编写插件
 
-能用现有命令完成就直接调用。需要结构化输入或组合多个步骤时用动作。缺少合适的实现，再写临时插件。
+已有命令能完成任务，直接用命令。要传对象、复用输入或批量调用，用动作。缺少合适的实现时，在空目录写一个临时插件。
 
-## 调用已有插件
+## 选对项目和入口
 
-已知入口就跳到对应的调用方式。找工具时，在项目根运行 `global-jr plugin list --project .`，用 `global-jr plugin info <名称> --project .` 查看输入、返回值和示例。找全局命令用 `global-jr plugin list`。
+`jr` 从当前目录向上查找最近的 `jr.yaml`，找不到项目才使用全局环境。选中项目后，缺少的命令不会再到全局查找。`global-jr` 显式使用全局命令。
 
-- **命令（cli）**：用 `jr --help` 确认项目提供的命令路径。例如 `jr size --help` 查看参数，`jr size "Just Run"` 输出 `8`。调用全局命令用 `global-jr <命令> …`。
-- **动作（action）**：按动作的输入格式传值。只接收字符串的动作可以直接用 `global-jr preview <动作名> "文本"`，再用 `global-jr run <动作名> "文本"`。对象输入写成请求文件，例如 `count.yaml`：
+| 想做什么 | 怎么调用 |
+| --- | --- |
+| 查看项目命令 | 用 `jr --help` 看路径。有 `defaultCli` 时用 `jr <子命令>`；否则用 `jr <导出名> …` |
+| 查项目公开的命令和动作 | 在项目根运行 `global-jr plugin list --project .`，再用 `global-jr plugin info <名称> --project .` 查输入、示例和返回约束 |
+| 查全局工具 | `global-jr plugin list`，用 `global-jr <命令> …` 调用 |
+
+`--project .` 只查当前目录。在子目录中，把 `.` 换成项目根路径。全局启用的工具要在项目请求中作为动作使用，仍需由该项目声明。
+
+**命令和动作可以来自不同地方**。例如在项目 A 中执行 `global-jr run ../B/count.yaml`，全局提供 `run` 命令，A 提供请求里的动作，B 只提供请求文件。`preview` 也是如此。没有项目时，在请求路径前用 `--config local.yaml` 指定动作绑定，预览和执行用同一配置。
+
+## 调用已有动作
+
+根据 `plugin info` 的 `kind` 区分命令（`cli`）和动作（`action`）。按声明的输入格式传值。预览会加载模块，只对受信项目或配置操作。核对动作和输入后，再按授权执行同一请求。下面的 `trim` 和 `count` 均由下一节的示例插件提供。
+
+- **字符串**：`global-jr preview trim " JR "` → `global-jr run trim " JR "`。这里写动作名，不加 `$`；第二个参数按原文传入。
+- **结构化输入**：把下面的请求保存为 `count.yaml`，依次用 `global-jr preview count.yaml`、`global-jr run count.yaml`。
 
 ```yaml
-run: {$count: {text: "Just Run"}}
+run:
+  $count: {text: "Just Run"}
 ```
 
-预览会加载模块，只对受信项目操作。运行 `global-jr preview count.yaml` 核对动作和输入，确认授权后用 `global-jr run count.yaml`。从结果中取 `result`，例如 `[{"id":"default","result":8}]`。
+`run` 下写一个 `$动作名: 输入`。输入是一个 JSON 值。`count` 返回数字 `8`，`run` 输出 `[{"id":"default","result":8}]`。项目依赖的动作按别名调用，例如 `plugins: {tools: ./tools/jr.yaml}` 引入的 `count` 写成 `$tools.count`。
 
 ## 写一个临时插件
 
-上面的 `size` 和 `count` 可以共用一个函数。在新的空目录里建两个文件即可试用，无需安装。
+首次试用时，在新建的空目录里创建以下两个文件。最简单的动作就是一个函数：接收一个输入，返回 JSON 值，也可以用 `async`。
 
-**1. 写函数**，保存为 `text.mjs`。参数对应动作的输入，直接返回结果。
+**实现函数**，保存为 `text.mjs`：
 
 ```js
-export function count({ text }) {
-  return text.length;
+export function trim(text) {
+  return text.trim();
+}
+
+export function count({ text, clean = false }) {
+  return (clean ? trim(text) : text).length;
 }
 ```
 
-**2. 声明入口**，保存为 `jr.yaml`。`#count` 指向具名导出；`$count` 调用这个动作，`<text>` 提供同名字段。只需要动作时省略 `cli` 部分。
+**绑定入口**，保存为 `jr.yaml`：
 
 ```yaml
 exports:
   actions:
+    trim: ./text.mjs#trim
     count: ./text.mjs#count
   cli:
-    size <text>: $count
+    size <text> [--clean]: $count
 ```
 
-**3. 试用**：在此目录运行 `jr size "Just Run"`，应输出 `8`。要验证动作，把上面的 `count.yaml` 放在同一目录，预览并运行，核对两种调用的结果一致。
+`#count` 选模块的具名导出；默认导出只写文件路径。`exports.actions` 公开动作，`exports.cli` 把命令参数组装为对象交给同一动作。`<text>` 必填，`[--clean]` 是可选开关。只需动作时省略 `cli`。
 
-入口异常时用 `global-jr check` 自检。安装、单文件运行、命令作用域和开发规范见 [Just Run README](https://github.com/zxyycom/just-run#readme)。
+在这个目录用 `jr size --help` 查看签名，运行 `jr size " JR " --clean`，传入的是 `{text: " JR ", clean: true}`，应得到 `2`。再试上面的字符串和请求文件两种调用。
+
+## 复用输入和批量调用
+
+以下两份请求分别保存、预览和运行。用 `id` 找到对应的 `result`。
+
+**同一动作，多组输入**：用 `variants` 给对象输入逐项补字段或改值。模板本身不执行。下例 `raw` 得到 `4`，`cleaned` 得到 `2`。
+
+```yaml
+run: {$count: {text: " JR "}}
+variants:
+  raw: {}
+  cleaned: {clean: true}
+```
+
+**分别指定动作**：用 `tasks` 代替顶层 `run` 和 `variants`。每项有唯一的 `id`，各项独立执行，前一项的结果不会自动传给下一项。
+
+```yaml
+defs:
+  base: {text: " JR "}
+tasks:
+  - id: title
+    run: {$trim: {$ref: '#/defs/base/text'}}
+  - id: length
+    run:
+      $count:
+        $merge:
+          - {$ref: '#/defs/base'}
+          - {clean: true}
+```
+
+- `defs` 存放当前文件的片段。`$ref` 取数据，`$merge` 接收非空数组，按顺序递归合并普通对象，数组和标量由后值替换。`$ref` 和 `$merge` 各自独占一个对象。上例的 `title` 返回 `"JR"`，`length` 返回 `2`。
+- `jr.yaml` 的声明位置可用 `$/defs/base` 简写引用；请求里这个字符串就是原文，要写 `{$ref: '#/defs/base'}`。
+
+## 把动作组合起来
+
+要传递结果，先看接收动作的 `slots`。普通字段中的嵌套对象按数据传入。要让上面的 `count` 接受普通文本或 `trim` 的结果，把 `exports.actions` 下的两行改为：
+
+```yaml
+trim: {module: ./text.mjs#trim, readOnly: true}
+count: {module: ./text.mjs#count, slots: [/text]}
+```
+
+在 `text.mjs` 中保留 `trim`，把 `count` 换成：
+
+```js
+export async function count({ text, clean = false }, ctx) {
+  const value = await ctx.get(text);
+  return (clean ? trim(value) : value).length;
+}
+```
+
+现在运行请求 `run: {$count: {text: {$trim: " JR "}}}`，应得到 `2`。`ctx.get` 接受直接值，也能按需取只读动作的结果。把请求封装成 YAML 动作时，可在槽位里用 `{$input: {}}` 取调用方传入的值。
+
+入口异常时用 `global-jr check` 自检。安装、单文件运行、组合动作和完整语法见 [Just Run README](https://github.com/zxyycom/just-run#readme)。

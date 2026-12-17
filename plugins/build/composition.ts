@@ -53,10 +53,32 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
 }
 
 type Locals = ReadonlyMap<string, Local>;
-export type TreeEntry = CommandTree & { name: string };
+export type TreeEntry = CommandTree & { name: string; runtime?: { module: string; start?: string } };
+export type CompositionEntry = {
+  source: string; composition?: EntryKind; tree?: TreeEntry; readOnly: boolean; terminal?: boolean;
+};
 
 const quote = JSON.stringify;
 const literal = (value: unknown) => `JSON.parse(${quote(quote(value))})`;
+
+function localModule(manifest: string, path: unknown, at: string) {
+  if (typeof path !== "string" || !/\.[cm]?[jt]s$/i.test(path) || /^https?:/i.test(path)) {
+    throw new Error(manifest + " " + at + "：需要本地 JS/TS 入口");
+  }
+  return resolve(dirname(manifest), path);
+}
+
+// 命令树直接使用该运行时，并随制品携带一份供下一轮构建。只有显式声明 start 才接管启动。
+export function commandRuntime(manifest: string, key: string, value: unknown) {
+  const at = "buildRuntime." + key;
+  const spec = typeof value === "string" ? { module: value } : value;
+  if (!object(spec) || Object.keys(spec).some(field => field !== "module" && field !== "start")) {
+    throw new Error(manifest + " " + at + "：需要运行时路径或含 module 和可选 start 的对象");
+  }
+  const module = localModule(manifest, spec.module, at + ".module");
+  const start = spec.start === undefined ? undefined : localModule(manifest, spec.start, at + ".start");
+  return { module, start };
+}
 
 // 只收集实际挂载目标所属项目的进程入口，与公开命令名无关。
 function collectWorkers(owner: ProjectDefinition, workers: Map<string, string>) {
@@ -66,17 +88,23 @@ function collectWorkers(owner: ProjectDefinition, workers: Map<string, string>) 
   if (!object(entries)) throw new Error(manifest + " buildWorkers：需要具名对象");
   for (const [id, path] of Object.entries(entries)) {
     checkName(id, manifest + " buildWorkers");
-    if (typeof path !== "string" || !/\.[cm]?[jt]s$/.test(path)) {
-      throw new Error(manifest + " buildWorkers." + id + "：需要本地 JS/TS 入口");
-    }
-    const file = resolve(dirname(manifest), path);
+    const file = localModule(manifest, path, "buildWorkers." + id);
     if (workers.has(id) && workers.get(id) !== file) throw new Error(manifest + "：子进程入口冲突 " + id);
     workers.set(id, file);
   }
 }
 
+// 分支内部用静态导入让 Bun 校验导出，运行时仅初始化选中的分支。
+async function writeBranch(file: string, code: string) {
+  await writeFile(file, code);
+  return `import(${quote("./" + basename(file))})`;
+}
+
 // 固定请求只在构建时展开并裁剪绑定，预检、槽位、实参和结果交给原运行时。
-export function compositionBuilder(embedded: Set<string>, runtime = "./runtime.js") {
+export async function writeComposition({ entry, main, runtimeModule, embedded, project, locals }: {
+  entry: CompositionEntry; main: string; runtimeModule: string; embedded: Set<string>;
+  project: ProjectDefinition; locals: Locals;
+}) {
   const imports: string[] = [];
   const requests = new Set<string>();
 
@@ -139,9 +167,9 @@ export function compositionBuilder(embedded: Set<string>, runtime = "./runtime.j
     return `(value, ctx) => runFixed(${literal(task)}, value, new Map([${entries.join(",")}]), ctx, ${quote(prefix)})`;
   }
 
-  const use = `import {runAction, runFixed, runCommand, writeTerminal} from ${quote(runtime)};`;
+  const use = `import {runAction, runFixed, runCommand, writeTerminal} from ${quote(runtimeModule)};`;
 
-  async function command(root: Locals, main: string, source: string, { name, targets }: TreeEntry) {
+  async function command({ name, targets }: TreeEntry) {
     const handlers: string[] = [];
     const workers = new Map<string, string>();
     const scopes = new Map<string, Locals>();
@@ -149,16 +177,16 @@ export function compositionBuilder(embedded: Set<string>, runtime = "./runtime.j
       if (alias) embedded.add(alias);
       requests.add(manifest);
       const ref = commandTarget(target, manifest + " exports.cli." + name);
-      let locals = scopes.get(manifest);
-      if (!locals) {
-        const owner = await readProjectDefinition(manifest);
+      let scope = scopes.get(manifest);
+      if (!scope) {
+        const owner = manifest === project.file ? project : await readProjectDefinition(manifest);
         collectWorkers(owner, workers);
-        locals = manifest === source ? root : await compositionBindings(owner, false);
-        scopes.set(manifest, locals);
+        scope = owner === project ? locals : await compositionBindings(owner, false);
+        scopes.set(manifest, scope);
       }
       let run: string;
       if (ref.kind === "request") {
-        run = await fixed(locals, resolve(dirname(manifest), ref.path), false);
+        run = await fixed(scope, resolve(dirname(manifest), ref.path), false);
       } else {
         let binding: string;
         let action = name;
@@ -167,50 +195,47 @@ export function compositionBuilder(embedded: Set<string>, runtime = "./runtime.j
           binding = `[${quote(name)}, {version:${quote(version)}, plugin:${handler}}]`;
         } else {
           action = ref.action;
-          const local = locals.get(action);
+          const local = scope.get(action);
           if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
-          binding = await plugin(local, locals, action, []);
+          binding = await plugin(local, scope, action, []);
         }
         run = `input => runAction(${quote(action)}, input, new Map([${binding}]))`;
       }
-      // 每个目标保留自己的静态导入，Bun 能校验导出，执行时只初始化选中分支。
       const branch = main + "." + handlers.length + ".js";
-      await writeFile(branch, [use, ...imports.splice(0), "export default " + run + ";"].join("\n"));
-      handlers.push(`[${quote(key)}, () => import(${quote("./" + basename(branch))})]`);
+      const load = await writeBranch(branch, [use, ...imports.splice(0), "export default " + run + ";"].join("\n"));
+      handlers.push(`[${quote(key)}, () => ${load}]`);
     }
     return { handlers, workers };
   }
 
-  async function writeEntry(locals: Locals, main: string, entry: {
-    source: string; composition?: EntryKind; tree?: TreeEntry; readOnly: boolean; terminal?: boolean; buildRuntime?: string;
-  }) {
-    if (entry.tree) {
-      const { handlers, workers } = await command(locals, main, entry.source, entry.tree);
-      const { name, tree: spec } = entry.tree;
-      const invoke = `args => runCommand(process.env.JR_INVOKED_AS || ${quote(name)}, ${literal(spec)}, args, invoke)`;
-      const launch = entry.buildRuntime && name === "jr"
-        ? `const { start } = await import(${quote(resolve(dirname(entry.buildRuntime), "start.ts"))});\nawait start(${invoke});`
-        : `writeTerminal(await (${invoke})(process.argv.slice(2)));`;
-      const branches = [...workers].map(([id, file]) => `[${quote(id)}, () => import(${quote(file)})]`);
-      const dispatch = workers.size ? `if (process.send && process.argv[2] === "--jr-worker") {
+  if (entry.tree) {
+    const { handlers, workers } = await command(entry.tree);
+    const { name, tree: spec, runtime } = entry.tree;
+    const invoke = `args => runCommand(process.env.JR_INVOKED_AS || ${quote(name)}, ${literal(spec)}, args, invoke)`;
+    let launch = `writeTerminal(await (${invoke})(process.argv.slice(2)));`;
+    if (runtime?.start) {
+      const load = await writeBranch(main + ".launch.js", `import {start} from ${quote(runtime.start)}; export default start;`);
+      launch = `const {default: start} = await ${load};\nawait start(${invoke});`;
+    }
+    const branches = [...workers].map(([id, file]) => `[${quote(id)}, () => import(${quote(file)})]`);
+    const dispatch = workers.size ? `if (process.send && process.argv[2] === "--jr-worker") {
   const worker = new Map([${branches.join(",")}]).get(process.argv[3]);
   if (!worker) throw new Error("未知子进程入口");
   await worker();
 } else { ${launch} }` : launch;
-      await writeFile(main, `${use}
+    await writeFile(main, `${use}
 const handlers = new Map([${handlers.join(",")}]);
 async function invoke(target, input) {
   const { default: run } = await handlers.get(target)();
   return run(input);
 }
 ${dispatch}`);
-      return;
-    }
+  } else {
     const run = await fixed(locals, entry.source, entry.readOnly);
     const print = entry.terminal ? "writeTerminal(result)" : "console.log(JSON.stringify(result))";
     const end = entry.composition === "cli" ? "const result = await run(process.argv.slice(2)); " + print : "export default run;";
     await writeFile(main, [use, ...imports, "const run = " + run + ";", end].join("\n"));
   }
 
-  return { requests, writeEntry };
+  return requests;
 }

@@ -4,10 +4,21 @@ type Part = {
   source: string;
   value: null | boolean | number | string | Part[] | Map<string, Part>;
   atomic?: boolean;
+  deferred?: boolean;
 };
+
+// 依赖选版前保留命令表各部分及顺序。外层再合并分组时也不能吞掉挂载。
+function pending(source: string, parts: Part[]): Part {
+  return { source, value: parts, deferred: true };
+}
 
 // 每次引用都独立展开，可以直接合入左侧；被替换的值和它的来源一起丢弃。
 export function merge(left: Part, right: Part): Part {
+  if (left.deferred && Array.isArray(left.value)) {
+    left.value.push(right);
+    return left;
+  }
+  if (left.deferred || right.deferred) return pending(left.source, [left, right]);
   if (left.atomic || right.atomic || !(left.value instanceof Map && right.value instanceof Map)) return right;
   for (const [key, part] of right.value) {
     const prior = left.value.get(key);
@@ -90,7 +101,10 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     if (Array.isArray(value)) {
       return { source, value: value.map((item, i) => read(item, child(source, i), next(i), depth + 1)) };
     }
-    if (!object(value)) return { source, value };
+    if (!object(value)) {
+      const deferred = typeof value === "string" && site !== undefined && syntax.deferMerge?.(site);
+      return { source, value, deferred };
+    }
 
     const keys = Object.keys(value);
     if (site !== undefined && ("$ref" in value || "$merge" in value)) {
@@ -99,11 +113,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       const items = value.$merge;
       if (!Array.isArray(items) || !items.length) throw new Error(source + "/$merge：必须是非空数组");
       const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, depth + 1));
-      // 跨项目集合要等依赖选版后才能展开，不能用后一个字符串覆盖前一个。
-      if (syntax.deferMerge?.(site) && parts.some(({ value }) =>
-        typeof value === "string" || (value instanceof Map && value.has("$merge")))) {
-        return { source, value: new Map([["$merge", { source: source + "/$merge", value: parts }]]), atomic: true };
-      }
+      if (parts.some(part => part.deferred)) return pending(source, parts);
       return parts.reduce(merge);
     }
 
@@ -120,7 +130,11 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     if (characters < 0) throw new Error(part.source + "：" + syntax.label + "展开超限");
     if (sources) sources[at] = part.source;
     const value = part.value;
-    if (Array.isArray(value)) return value.map((item, i) => collect(item, sources, child(at, i)));
+    if (Array.isArray(value)) {
+      const path = part.deferred ? at + "/$merge" : at;
+      const items = value.map((item, i) => collect(item, sources, child(path, i)));
+      return part.deferred ? { $merge: items } : items;
+    }
     if (value instanceof Map) {
       return Object.fromEntries(Array.from(value, ([key, item]) => [key, collect(item, sources, child(at, key))]));
     }

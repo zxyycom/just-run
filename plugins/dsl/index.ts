@@ -21,15 +21,17 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
       return "declaration";
     case "commands":
       return "command";
+    case "value":
+      return "value";
     case "command":
+      if (key !== "module" && key !== "native" && isInlineCommand(key)) return "command";
+      break;
     case "declaration":
-      if (key === "commands") return "commands";
-      if (key === "options" || key === "callbacks") return "entries";
-      if (key === "call" || key === "command" || key === "action") return "declaration";
       break;
   }
-  // 内联子命令可以与动作或选项的字面字段同名。
-  if (site === "command" && key !== "module" && key !== "native" && isInlineCommand(key)) return "command";
+  if (key === "commands") return "commands";
+  if (key === "options" || key === "callbacks") return "entries";
+  if (key === "call") return "declaration";
   if (["schema", "resultSchema", "help", "example", "examples", "description", "default"].includes(key)) return;
   return "value";
 }

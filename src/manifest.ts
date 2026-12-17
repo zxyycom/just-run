@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { expandManifest, readManifest, text } from "./config.ts";
+import { readManifest, text } from "./config.ts";
 import { dependencies } from "./install-release.ts";
 import { object, type Json } from "./model.ts";
 import { readQuotas } from "./request.ts";
@@ -32,7 +32,7 @@ function table(value: Json | undefined, at: string): Record<string, Json> {
 // 选版得到的原文可直接传入，避免重读或对同一份声明二次展开。
 export async function readProjectDefinition(path: string, raw?: Json) {
   const file = resolve(path);
-  const doc = table(raw === undefined ? await readManifest(file) : expandManifest(raw), file);
+  const doc = table(await readManifest(file, raw), file);
   const name = doc.name === undefined ? basename(dirname(file)) : text(doc.name, file + " name");
   const version = doc.version === undefined ? "local" : text(doc.version, file + " version");
   const limits = "limits" in doc ? readQuotas(doc.limits, file + " limits", "limits") : undefined;

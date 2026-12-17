@@ -20,13 +20,12 @@ export async function runComposition(
   const local = new Map(registry);
   const snapshot = structuredClone(input);
   local.set("input", { version: "local", readOnly: true, plugin: { default: () => snapshot } });
-  const request = await readDocument(file);
-  const { tasks, schedule } = expandRequest(request, local);
+  const { kind, tasks, schedule } = expandRequest(await readDocument(file), local);
   const run = ctx?.[compose];
   if (ctx && !run) throw new Error(file + "：当前运行时不支持嵌套组合");
   const rows = run ? await run(tasks, local, schedule, prefix)
     : await createRuntime(local).run(tasks, file, undefined, schedule);
-  return object(request) && ("tasks" in request || "variants" in request) ? rows : rows[0].result;
+  return kind === "run" ? rows[0].result : rows;
 }
 
 export type Entry = {
@@ -54,7 +53,7 @@ export async function runStructuredCommand(cli: Extract<Entry, { kind: "cli" }>,
     const at = manifest + " " + cli.name;
     const ref = commandTarget(target, at);
     if (ref.kind === "module") {
-      const module = await loadModule(target, base, at, { version });
+      const module = await loadModule(ref, base, at, { version });
       return runAction(cli.name, input, new Map([[cli.name, module]]));
     }
     const { registry } = await loadProject(manifest, {

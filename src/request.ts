@@ -53,7 +53,6 @@ function descend(slots: readonly string[], key: string | number): string[] {
 
 function fields(value: Record<string, Json>, allowed: string[], path: string): void {
   for (const key of Object.keys(value)) {
-    if (key === "scheduler") throw new Error(child(path, key) + "：本地运行不支持指定调度器");
     if (!allowed.includes(key)) throw new Error(child(path, key) + "：未知字段");
   }
 }
@@ -92,9 +91,12 @@ export function expand(request: unknown, registry: Slots): Task[] {
   return tasks;
 }
 
-export function expandRequest(request: unknown, registry: Slots): { tasks: Task[]; schedule?: Schedule } {
+export function expandRequest(request: unknown, registry: Slots): {
+  kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule;
+} {
   const root = asJson(request, "请求");
   if (!object(root)) throw new Error("请求顶层必须是对象");
+  if ("scheduler" in root) throw new Error("/scheduler：本地运行不支持指定调度器");
   fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");
   const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
   const { read, collect, checkUnused } = createExpansion<readonly string[]>(root, {
@@ -136,8 +138,10 @@ export function expandRequest(request: unknown, registry: Slots): { tasks: Task[
     return { id, action, input: collect(input, sources), sources };
   }
 
+  let kind: "run" | "variants" | "tasks";
   let tasks: Task[];
   if ("tasks" in root) {
+    kind = "tasks";
     if ("run" in root || "variants" in root) throw new Error("/tasks 不能与 run 或 variants 混用");
     if (!Array.isArray(root.tasks) || !root.tasks.length) throw new Error("/tasks：需要非空数组");
     tasks = root.tasks.map((item, i) => {
@@ -149,15 +153,17 @@ export function expandRequest(request: unknown, registry: Slots): { tasks: Task[
   } else if (!("run" in root)) {
     throw new Error("请求需要 /run 或 /tasks");
   } else if (!("variants" in root)) {
+    kind = "run";
     tasks = [task("default", root.run, "")];
   } else {
+    kind = "variants";
     if (!object(root.variants) || !Object.keys(root.variants).length) {
-      throw new Error("/variants：需要非空具名对象，不支持旧版数组");
+      throw new Error("/variants：需要非空具名对象");
     }
     tasks = Object.entries(root.variants).map(([id, diff]) => task(id, root.run, "", diff));
   }
 
   // 未用的定义也须是合法组合，不能藏外部引用或循环；没有调用方时不解释插件名。
   checkUnused([]);
-  return { tasks, schedule };
+  return { kind, tasks, schedule };
 }

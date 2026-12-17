@@ -21,7 +21,9 @@ commands:
   publish: ./requests/publish.yaml
 
 buildRuntime:
-  jr: ./plugins/build/standalone.ts
+  jr:
+    module: ./plugins/build/standalone.ts
+    start: ./plugins/build/start.ts
 
 exports:
   cli:

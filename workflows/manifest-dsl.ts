@@ -4,10 +4,16 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expandManifest, readDocument, readManifest } from "../src/config.ts";
+import { readProjectDefinition } from "../src/manifest.ts";
 import { expand } from "../src/request.ts";
 
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-manifest-dsl-"));
 const file = join(dir.path, "jr.yaml");
+// 额度名与帮助、选项字段同名时，额度值仍是可引用的普通数据。
+const quota = { $ref: "#/defs/amount" };
+assert.deepEqual(expandManifest({
+  defs: { amount: 2 }, limits: { help: quota }, plugins: { read: { module: "./read.mjs", uses: { default: quota } } },
+}), { limits: { help: 2 }, plugins: { read: { module: "./read.mjs", uses: { default: 2 } } } });
 await writeFile(file, `defs:
   common: {format: {type: string, default: $/defs/version}}
   entry: {call: $read}
@@ -88,6 +94,7 @@ assert.deepEqual(expandManifest({
 });
 const cycle = { defs: { a: { command: "$/defs/b" }, b: { $ref: "#/defs/a" } }, exports: { cli: { tool: "$/defs/a" } } };
 assert.throws(() => expandManifest(cycle), /\/defs\/b.*循环.*#\/defs\/a/);
+await assert.rejects(readProjectDefinition(file, cycle), /jr\.yaml.*\/defs\/b.*循环/);
 assert.throws(() => expandManifest({ defs: { unused: { $ref: "other.yaml" } } }), /\/defs\/unused.*文档内/);
 assert.throws(() => expandManifest({ defs: { unused: "$/defs/missing" } }), /\/defs\/unused.*不存在/);
 const repeated = Array<string>(101).fill("$/defs/large");
@@ -95,6 +102,12 @@ assert.throws(() => expandManifest({
   defs: { large: { help: "x".repeat(180_000) } },
   exports: { cli: { tool: { $merge: repeated } } },
 }), /展开超限/);
+
+// 横向增补命令不能把每一项变成一层递归，挂载和本地命令仍按原顺序等待选版。
+const tables: (string | Record<string, string>)[] = ["pkg#cli", { one: "$run" }, { two: "$other" }];
+assert.deepEqual(expandManifest({
+  exports: { cli: { tool: { $merge: tables.map(commands => ({ commands })) } } },
+}), { exports: { cli: { tool: { commands: { $merge: tables } } } } });
 
 // 同一模板在槽位中是整体替换的调用，在普通字段中仍是递归合并的数据。
 const [task] = expand({

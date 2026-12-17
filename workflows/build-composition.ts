@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtempDisposable, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -150,8 +150,13 @@ exports:
   invoke(project.path, "global-jr", cli, "build");
   invoke(project.path, "global-jr", cli, "publish");
   await copyFile(join(project.path, "feed/1.0.0/tool.mjs"), tool);
-  const code = await readFile(tool, "utf8");
-  assert(!code.includes("JR_HOME") && !code.includes("jrRuntime") && !code.includes("--jr-worker"), "普通制品不携带环境管理、自举或服务入口");
+  const report = await readDocument(join(project.path, "dist/build.json"));
+  assert(object(report) && object(report.files) && object(report.files["tool.mjs"]));
+  const { inputs } = report.files["tool.mjs"];
+  assert(Array.isArray(inputs) && Array.isArray(report.embedded));
+  assert.deepEqual(report.embedded.sort(), ["r", "relay"]);
+  assert.deepEqual(inputs.filter(path => typeof path === "string" && /\.[cm]?[jt]s$/.test(path)).sort(),
+    ["left/impl.mjs", "right/impl.mjs"], "只打包挂载的实现，不带入 JR 管理器和调度服务");
 }
 verify(command, tool);
 console.log("转导命令和动作：原始作用域、签名、外置输入和结果约束与独立交付通过");

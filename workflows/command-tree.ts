@@ -122,6 +122,36 @@ await check(tools, ["catalog", "--source=local", "list"], "$list", { source: "lo
 assert.match(await noCall(["catalog", "--source", "local", "list", "--version=v"], 2, tools), /互斥/);
 assert.match(await noCall(["catalog", "list", "extra"], 2, tools), /用法/);
 
+// 子命令不能把命令词前的未知选项收为自己的选项或原始参数。
+assert.match(await noCall(["--save-as=x", "models", "info", "A"], 2), /--save-as/);
+assert.match(await noCall(["--unknown", "run", "x"], 2, { commands: forward.commands }), /--unknown/);
+const changed = { options: { mode: "boolean" }, commands: { get: { call: "$get", options: { mode: "string" } } } };
+assert.match(await noCall(["--mode", "get", "file"], 2, changed), /--mode/);
+await check(changed, ["get", "--mode", "file"], "$get", { mode: "file" });
+const relay = {
+  options: { source: "string" },
+  commands: { raw: { call: "$raw", argv: true, options: { source: null } } },
+};
+assert.match(await noCall(["--source", "local", "raw"], 2, relay), /--source/);
+await check(relay, ["raw", "--source", "local"], "$raw", { args: ["--source", "local"] });
+assert.match(await noCall(["-h", "raw", "x"], 0, relay), /用法：tools\.md raw /);
+
+// 同名选项不能让默认签名的私有参数、已移除或已改型的参数越过分组边界。
+const scoped = {
+  options: { limit: "string" },
+  commands: {
+    "[--force]": "$default",
+    "erase [--force]": "$erase",
+    local: { options: { limit: null }, commands: { "get [--limit <n>]": "$get" } },
+    count: { options: { limit: "integer" }, call: "$count" },
+  },
+};
+assert.match(await noCall(["--force", "erase"], 2, scoped), /--force/);
+assert.match(await noCall(["--limit=2", "local", "get"], 2, scoped), /--limit/);
+assert.match(await noCall(["--limit=02", "count"], 2, scoped), /--limit/);
+await check(scoped, ["count", "--limit=02"], "$count", { limit: 2 });
+await check(scoped, ["--limit=02", "erase", "--force"], "$erase", { limit: "02", force: true });
+
 // 只解析位置参数之前的选项。分隔符在首项前被消费，在首项后是输入的一部分。
 await check(tools, ["exec", "--config-file", "a b", "echo", "--help", "-1", "--", "--config-file", ""],
   "$exec", { configFile: "a b", target: "echo", input: ["--help", "-1", "--", "--config-file", ""] });

@@ -1,5 +1,5 @@
 import {
-  execute, failure, firstPositional, flags, option, optionHelp, parse, record, success, validate,
+  commandLine, execute, failure, option, optionHelp, record, success, validate,
   type Input, type Option, type Output, type Parameters, type Terminal,
 } from "./command.ts";
 
@@ -11,6 +11,7 @@ type Node = {
   examples: string[];
   aliases: string[];
   children: Map<string, Node>;
+  groupOptions: Map<string, Option>;
   scope: Scope;
   action?: { target: string; syntax: string; argv: boolean };
 };
@@ -157,7 +158,7 @@ function tree(spec: unknown) {
     const scope = group ? parameters(at, parent, group) : parent;
     // 同一级可以同时有分组和默认签名。默认签名的选项不能向子命令扩散。
     const node: Node = {
-      description: "", help: [], examples: [], aliases: [], children: new Map(), scope,
+      description: "", help: [], examples: [], aliases: [], children: new Map(), groupOptions: scope.options, scope,
     };
     if (action) {
       const { target, syntax, spec } = action;
@@ -234,30 +235,37 @@ function help(name: string, path: string, node: Node) {
 
 function locate(name: string, node: Node, args: string[]) {
   let path = name;
-  const rest = args.slice();
-  while (node.children.size && rest.length) {
-    // argv 回退只匹配首项；普通分组允许选项及其值出现在命令词前。
-    const index = node.action?.argv ? 0 : firstPositional(rest, flags(node.scope.options));
-    if (index === undefined) break;
-    const child = node.children.get(rest[index]);
-    if (!child) break;
-    node = child;
-    path += " " + rest[index];
-    rest.splice(index, 1);
+  const line = commandLine(args);
+  while (node.children.size) {
+    const match = line.select(node.children, node.action?.argv ? undefined : node.scope.options);
+    if (!match) break;
+    // 只有分组选项能跨过命令词；中途移除或改型后，下层不能重新解释前置值。
+    for (const key of match.options) {
+      const type = node.groupOptions.get(key)?.type;
+      if (!type || type !== node.scope.options.get(key)?.type || type !== match.child.scope.options.get(key)?.type) {
+        throw new Error("--" + key + " 不能传给子命令 " + match.word);
+      }
+    }
+    node = match.child;
+    path += " " + match.word;
   }
-  return { node, path, rest };
+  return { node, path, line };
 }
 
 export async function runCommand(
   name: string, spec: unknown, args: string[], invoke: (target: string, input: Input) => Promise<unknown>,
 ): Promise<Terminal> {
   try {
-    const { node, path, rest } = locate(name, tree(spec).root, args);
+    const { node, path, line } = locate(name, tree(spec).root, args);
     const { action } = node;
     const show = () => success(help(name, path, node));
-    if (!rest.length && node.children.size) return show();
-    if (action?.argv && rest.length === 1 && (rest[0] === "-h" || rest[0] === "--help")) return show();
-    const input = action?.argv ? { args: rest } : parse(rest, node.scope, usage(path, node), action ? undefined : path);
+    if (line.empty && node.children.size) return show();
+    if (action?.argv) {
+      const rest = line.rest();
+      if (!rest) return show();
+      return execute(node.scope.output, () => invoke(action.target, { args: rest }));
+    }
+    const input = line.parse(node.scope, usage(path, node), action ? undefined : path);
     if (!action || !input) return show();
     return execute(node.scope.output, () => invoke(action.target, input));
   } catch (error) {

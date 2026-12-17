@@ -57,6 +57,26 @@ let cli = join(root, "src/cli.ts");
   run(tool, cli, "build");
   assert.equal(run(alone, join(tool, "dist/tool.mjs")).trim(), "42");
 
+  // 携带构建运行时不接管启动。只有显式声明的命令才调用指定模块的 start。
+  const runtime = join(root, "plugins/build/standalone.ts");
+  await writeFile(join(tool, "runtime.mjs"), "export * from " + JSON.stringify(runtime) + ";");
+  await writeFile(join(modules, "launch.mjs"),
+    'export async function start(run) { console.log("started:" + (await run([])).stdout.trim()); }');
+  const command = { call: "./plugins/build/index.ts" };
+  await writeFile(join(tool, "jr.yaml"), JSON.stringify({
+    buildRuntime: {
+      jr: "./runtime.mjs",
+      renamed: { module: "./runtime.mjs", start: "./plugins/build/launch.mjs" },
+    },
+    exports: { cli: { jr: command, renamed: command } },
+  }));
+  run(tool, cli, "build");
+  assert.equal(run(alone, join(tool, "dist/jr.mjs")).trim(), "42");
+  assert.equal(run(alone, join(tool, "dist/renamed.mjs")).trim(), "started:42");
+  await writeFile(join(modules, "launch.mjs"), "export const wrong = 1;");
+  assert.throws(() => run(tool, cli, "build"), { status: 1, stderr: /exports\.cli\.renamed.*构建失败/ });
+  assert.equal(run(alone, join(tool, "dist/renamed.mjs")).trim(), "started:42");
+
   const author = join(temp, "author");
   await mkdir(author);
   const action = {

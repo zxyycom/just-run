@@ -21,8 +21,8 @@ export async function readDocument(path: string): Promise<Json> {
 
 export { expandManifest };
 
-export async function readManifest(file: string): Promise<Json> {
-  const doc = await readDocument(file);
+export async function readManifest(file: string, raw?: Json): Promise<Json> {
+  const doc = raw === undefined ? await readDocument(file) : raw;
   try {
     return expandManifest(doc);
   } catch (error) {
@@ -124,9 +124,10 @@ export async function bindingOptions(
 type Verify = (name: string, file: string, options: Omit<Binding, "plugin">) => Promise<string>;
 
 export async function loadModule(
-  module: string, base: string, location: string, options: Omit<Binding, "plugin">, verify?: Verify, name = "",
+  module: string | ReturnType<typeof moduleParts>, base: string, location: string,
+  options: Omit<Binding, "plugin">, verify?: Verify, name = "",
 ): Promise<Binding> {
-  const { path, member = "default" } = moduleParts(module, location);
+  const { path, member = "default" } = typeof module === "string" ? moduleParts(module, location) : module;
   const file = resolve(base, path);
   const url = pathToFileURL(file);
   if (verify) {
@@ -135,7 +136,7 @@ export async function loadModule(
     url.searchParams.set("revision", await verify(name, file, identity));
   }
   const namespace: unknown = await import(url.href).catch((error: unknown) => {
-    throw new Error(location + "：无法加载插件 " + module + "，请检查模块路径、语法及依赖", { cause: error });
+    throw new Error(location + "：无法加载插件 " + path + "，请检查模块路径、语法及依赖", { cause: error });
   });
   let plugin = namespace;
   if (member !== "default") {
@@ -144,7 +145,7 @@ export async function loadModule(
     }
     plugin = { default: namespace[member] };
   }
-  checkPlugin(plugin, location + " " + module);
+  checkPlugin(plugin, location + " " + path);
   return { plugin, ...options };
 }
 

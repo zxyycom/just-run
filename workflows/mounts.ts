@@ -99,6 +99,15 @@ assert.equal((await run("use")).exitCode, 2);
 assert.equal((await run("group", "renamed", "s", "file", "--upper")).stdout, "FILE");
 assert.equal((await run("group", "renamed", "echo")).stdout, "pkg:from-request");
 assert.deepEqual(JSON.parse((await run("other", "--help")).stdout), ["other", "--help"]);
+
+// 本地增补命令时保留要等依赖选定后才展开的命令表，含原项目的私有绑定。
+await put("jr.yaml", JSON.stringify({ ...root, exports: { cli: { kit: {
+  $merge: [{ commands: { $merge: ["pkg#cli", "tools#cli"] } }, { commands: { extra: "pkg#cli/book" } }],
+} } } }));
+const [kit] = await listProject(file);
+assert(kit.kind === "cli" && kit.tree);
+assert.equal((await runStructuredCommand(kit, ["install"])).stdout, "pkg:all");
+assert.equal((await runStructuredCommand(kit, ["extra", "count", "abc"])).stdout, "3\n");
 for (const [input, reason] of [["x", "schema"], ["bad", "resultSchema"]]) {
   const result = await run("install", input);
   assert.equal(result.exitCode, 1);

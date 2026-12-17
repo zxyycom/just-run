@@ -1,5 +1,3 @@
-import { parseArgs } from "node:util";
-
 type Scalar = string | number | boolean;
 export type Input = Record<string, Scalar | string[]>;
 export type Terminal = { stdout: string; stderr: string; exitCode: number };
@@ -68,30 +66,85 @@ export function optionHelp({ options, exclusive }: Parameters) {
   return [...lines, "  -h, --help  显示帮助", ...exclusive.map(conflict)];
 }
 
-export function flags(options: Map<string, Option>) {
-  const flags: Record<string, { type: "string" | "boolean"; short?: string }> = Object.create(null);
-  flags.help = { type: "boolean", short: "h" };
-  for (const [key, item] of options) flags[key] = { type: item.type === "boolean" ? "boolean" : "string" };
-  return flags;
+function isHelp(token: string) {
+  return token === "-h" || token === "--help";
 }
 
-// 宽松扫描只定位边界，不采信解析值。选项的值不算位置参数，显式 -- 之后也不再选子命令。
-export function firstPositional(args: string[], options: ReturnType<typeof flags>) {
-  const { tokens } = parseArgs({ args, options, strict: false, tokens: true });
-  const first = tokens.find(token => token.kind !== "option");
-  return first?.kind === "positional" ? first.index : undefined;
+// 命令词前的选项由所在层消费；子命令只能改变后续参数的读法。
+export function commandLine(args: string[]) {
+  const values = new Map<string, string | true>();
+  let index = 0;
+  let help = false;
+
+  function next(options: Map<string, Option>): string | undefined {
+    while (index < args.length) {
+      const token = args[index];
+      if (token === "--") return;
+      if (token === "-" || !token.startsWith("-")) return token;
+      ++index;
+      if (isHelp(token)) {
+        help = true;
+        continue;
+      }
+      const equal = token.indexOf("=");
+      const flag = equal < 0 ? token : token.slice(0, equal);
+      const key = flag.slice(2);
+      const option = flag.startsWith("--") && options.get(key);
+      if (!option) throw new Error("未知选项 " + flag);
+      if (values.has(key)) throw new Error(flag + " 重复");
+      if (option.type === "boolean") {
+        if (equal >= 0) throw new Error(flag + " 是布尔选项，不能带值");
+        values.set(key, true);
+      } else if (equal >= 0) {
+        values.set(key, token.slice(equal + 1));
+      } else {
+        const value = args[index];
+        if (value === undefined || /^-./.test(value)) throw new Error(flag + " 需要值，以 - 开头的值请用 " + flag + "=值");
+        values.set(key, value);
+        ++index;
+      }
+    }
+  }
+
+  function select<T>(commands: Map<string, T>, options?: Map<string, Option>) {
+    const word = options ? next(options) : args[index];
+    if (word === undefined) return;
+    const child = commands.get(word);
+    if (!child) return;
+    ++index;
+    return { word, child, options: values.keys() };
+  }
+
+  function parse(params: Parameters, usage: string, group?: string): Input | undefined {
+    const positionals: string[] = [];
+    while (index < args.length) {
+      const word = next(params.options);
+      if (word === undefined || params.stopAtPositional) {
+        if (args[index] === "--") ++index;
+        while (index < args.length) positionals.push(args[index++]);
+        break;
+      }
+      positionals.push(word);
+      ++index;
+    }
+    if (help) return;
+    if (group && positionals.length) throw new Error(group + "：未知子命令 " + positionals[0] + "\n" + usage);
+    return bind(params, usage, values, positionals);
+  }
+
+  return {
+    select, parse,
+    rest() {
+      if (help || (index + 1 === args.length && isHelp(args[index]))) return;
+      return args.slice(index);
+    },
+    get empty() { return index === args.length && !values.size; },
+  };
 }
 
-export function parse(args: string[], params: Parameters, usage: string, group?: string): Input | undefined {
-  const { options, positional, exclusive, stopAtPositional } = params;
-  const definitions = flags(options);
-  const end = stopAtPositional ? firstPositional(args, definitions) : undefined;
-  const { values, positionals: parsed, tokens } = parseArgs({
-    args: end === undefined ? args : args.slice(0, end), options: definitions, allowPositionals: true, tokens: true,
-  });
-  if (values.help) return;
-  const positionals = end === undefined ? parsed : args.slice(end);
-  if (group && positionals.length) throw new Error(group + "：未知子命令 " + positionals[0] + "\n" + usage);
+function bind(
+  { options, positional, exclusive }: Parameters, usage: string, values: Map<string, string | true>, positionals: string[],
+): Input {
   const data: Input = Object.create(null);
   if (positionals.length > positional.length && !positional.at(-1)?.many) throw new Error(usage);
   positional.forEach(({ field, many, required }, i) => {
@@ -99,17 +152,11 @@ export function parse(args: string[], params: Parameters, usage: string, group?:
     if (many) data[field] = positionals.slice(i);
     else if (i < positionals.length) data[field] = positionals[i];
   });
-  const seen = new Set<string>();
-  for (const token of tokens) {
-    if (token.kind !== "option") continue;
-    if (seen.has(token.name)) throw new Error(token.rawName + " 重复");
-    seen.add(token.name);
-  }
   for (const keys of exclusive) {
-    if (keys.filter(key => seen.has(key)).length > 1) throw new Error(conflict(keys));
+    if (keys.filter(key => values.has(key)).length > 1) throw new Error(conflict(keys));
   }
   for (const [key, { type, field, fallback, required }] of options) {
-    const value = values[key] ?? fallback;
+    const value = values.get(key) ?? fallback;
     if (value === undefined) {
       if (required) throw new Error("缺少 --" + key + "\n" + usage);
       continue;
@@ -117,7 +164,7 @@ export function parse(args: string[], params: Parameters, usage: string, group?:
     if (type === "integer") {
       if (!/^-?\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) throw new Error("--" + key + " 需要安全整数");
       data[field] = Number(value);
-    } else if (typeof value === "string" || typeof value === "boolean") {
+    } else {
       data[field] = value;
     }
   }
@@ -173,7 +220,7 @@ export default async function command(input: unknown, ctx: Context) {
   const args = await ctx.get(input.args);
   if (!Array.isArray(args) || !args.every(arg => typeof arg === "string")) throw new Error("cli.command：args 需要字符串数组");
   try {
-    const data = parse(args, parameters, usage);
+    const data = commandLine(args).parse(parameters, usage);
     if (!data) return success([usage, description, ...optionHelp(parameters)].filter(Boolean).join("\n") + "\n");
     return execute(output, () => ctx.call(input.action, data));
   } catch (error) {

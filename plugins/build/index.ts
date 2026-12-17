@@ -9,34 +9,44 @@ import { stringify } from "yaml";
 import { checkSchemas, digest } from "../../src/bindings.ts";
 import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../../src/config.ts";
 import { address, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease } from "../../src/install-release.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { listProject } from "../../src/project.ts";
 import { terminalMode } from "../../src/terminal.ts";
-import { compositionBindings, compositionBuilder, type EntryKind, type TreeEntry } from "./composition.ts";
+import {
+  commandRuntime, compositionBindings, writeComposition, type CompositionEntry, type EntryKind, type TreeEntry,
+} from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
 
-type Project = { file: string; args: string[] };
-type Entry = {
-  source: string; composition?: EntryKind; tree?: TreeEntry;
-  members: string[]; readOnly: boolean; terminal?: boolean; buildRuntime?: string;
-};
+type Project = ({ file: string } | { definition: ProjectDefinition }) & { args: string[] };
+type Entry = CompositionEntry & { members: string[] };
 
-async function invocation(input: Json, ctx: Context): Promise<Project> {
+function projectDefinition(project: Project) {
+  return "definition" in project ? project.definition : readProjectDefinition(project.file);
+}
+
+async function invocation(input: Json, ctx: Context) {
   if (!object(input)) throw new Error(ctx.action + "：需要 project 槽位");
   const project = await ctx.get(input.project);
   if (!object(project) || typeof project.file !== "string" || !isStringArray(project.args)) {
     throw new Error(ctx.action + "：需要项目路径与参数数组");
   }
-  return { file: project.file, args: project.args };
+  return { project: { file: project.file, args: project.args }, options: input };
 }
 
 export async function pack(input: Json, ctx: Context) {
-  return build(await invocation(input, ctx), input);
+  const { project, options } = await invocation(input, ctx);
+  for (const key of Object.keys(options)) {
+    if (key !== "project" && key !== "cli") throw new Error(ctx.action + "：不支持构建参数 " + key);
+  }
+  const { cli = {} } = options;
+  if (!object(cli)) throw new Error(ctx.action + "：cli 需要命令名到制品文件名的映射");
+  return build(project, { cli });
 }
 
 export async function release(input: Json, ctx: Context) {
-  return publish(await invocation(input, ctx));
+  const { project } = await invocation(input, ctx);
+  return publish(project);
 }
 
 function filename(value: unknown): string {
@@ -71,8 +81,9 @@ async function runtimeModule(stage: string) {
   return target;
 }
 
-async function compileEntry(base: string, source: string, target: string, main: string) {
-  await compile(base, main, target, source);
+async function compileEntry(base: string, { source, tree }: Entry, target: string, main: string) {
+  const origin = tree ? source + " exports.cli." + tree.name : source;
+  await compile(base, main, target, origin);
   const report = await readDocument(target + ".json");
   if (!object(report) || !object(report.outputs) || !object(report.inputs)) throw new Error(source + "：无效的 Bun 报告");
   const outputs = Object.values(report.outputs);
@@ -86,10 +97,12 @@ async function compileEntry(base: string, source: string, target: string, main: 
 }
 
 // 每个入口单独打包。用 Bun 报告核对实际导出与依赖，不执行作者模块。
-async function bundle(base: string, { source, members, buildRuntime }: Entry, target: string, main: string, requests: Set<string>) {
-  const out = await compileEntry(base, source, target, main);
+async function bundle(base: string, item: Entry, target: string, main: string, requests: Iterable<string>) {
+  const { source, members, tree } = item;
+  const out = await compileEntry(base, item, target, main);
   // 构建工具直接导入自己的运行时，另存一份供它在其他项目中构建独立命令。
-  if (buildRuntime) {
+  if (tree?.runtime) {
+    const buildRuntime = tree.runtime.module;
     const payload = target + ".runtime.js";
     await compile(dirname(buildRuntime), buildRuntime, payload, buildRuntime);
     const packed = deflateSync(await readFile(payload)).toString("base64");
@@ -110,19 +123,18 @@ async function bundle(base: string, { source, members, buildRuntime }: Entry, ta
   return { inputs, exports: out.exports, sha256: hash("sha256", await readFile(target)) };
 }
 
-export async function build({ file: path, args }: Project, options: Json = {}) {
+export async function build(project: Project, { cli = {} }: { cli?: Record<string, unknown> } = {}) {
+  const { args } = project;
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
-  const definition = await readProjectDefinition(path);
+  const definition = await projectDefinition(project);
   const { file, doc, limits } = definition;
-  if (!doc.exports || !object(options)) throw new Error(file + "：构建需要 exports");
+  if (!doc.exports) throw new Error(file + "：构建需要 exports");
   checkRuntime(doc.runtime, file);
   const base = dirname(file);
   const dir = args[0] ? resolve(args[0]) : join(base, "dist");
-  const { cli = {}, extra = {} } = options;
-  if (!object(cli) || !object(extra)) throw new Error("构建请求的 cli 和 extra 需要对象");
   const entries = new Map<string, Entry>();
   const outputs = new Set(["build.json"]);
-  function add(name: string, source: string, kind?: EntryKind, member = "default", tree?: TreeEntry) {
+  function add(name: string, source: string, kind: EntryKind, member = "default", tree?: TreeEntry) {
     const entry = resolve(base, source);
     const composition = tree || /\.ya?ml$/i.test(entry) ? kind : undefined;
     if (!composition && !/\.[cm]?[jt]s$/.test(entry)) throw new Error(source + "：需要 JS、TS 模块或 YAML 组合入口");
@@ -140,7 +152,6 @@ export async function build({ file: path, args }: Project, options: Json = {}) {
 
   // 命令先占用公开文件名。动作按源模块复用制品，撞名时只调整动作文件和清单引用。
   const actionFiles = new Map<string, string>();
-  const extraNames = new Set(Object.keys(extra).map(name => name.toLowerCase()));
   function actionFile(path: string) {
     const source = resolve(base, path);
     const existing = actionFiles.get(source);
@@ -153,7 +164,7 @@ export async function build({ file: path, args }: Project, options: Json = {}) {
       do {
         name = filename(stem + ".action" + (suffix === 1 ? "" : suffix) + ".mjs");
         suffix++;
-      } while (outputs.has(name.toLowerCase()) || extraNames.has(name.toLowerCase()));
+      } while (outputs.has(name.toLowerCase()));
     }
     actionFiles.set(source, name);
     return name;
@@ -167,6 +178,14 @@ export async function build({ file: path, args }: Project, options: Json = {}) {
       if (item.kind !== "cli") continue;
       if (item.tree) commands.set(item.name, item);
       modules[item.name] = definition.cli[item.name] ?? item.entry;
+    }
+  }
+  if (doc.buildRuntime !== undefined) {
+    if (!object(doc.buildRuntime)) throw new Error(file + "：buildRuntime 需要命令名到运行时的映射");
+    for (const [key, value] of Object.entries(doc.buildRuntime)) {
+      const tree = commands.get(key);
+      if (!tree) throw new Error(file + " buildRuntime." + key + "：需要已导出的命令树");
+      tree.runtime = commandRuntime(file, key, value);
     }
   }
   const exported: Record<string, Record<string, unknown>> = {};
@@ -215,21 +234,7 @@ export async function build({ file: path, args }: Project, options: Json = {}) {
       }
     }
   }
-  for (const [name, entry] of Object.entries(extra)) {
-    if (typeof entry !== "string") throw new Error(name + "：需要额外入口路径");
-    add(filename(name), entry);
-  }
   if (!entries.size) throw new Error(file + "：无可构建的入口");
-  if (doc.buildRuntime !== undefined) {
-    if (!object(doc.buildRuntime)) throw new Error(file + "：buildRuntime 需要命令名到运行时模块的映射");
-    for (const [key, path] of Object.entries(doc.buildRuntime)) {
-      const target = [...entries.values()].find(entry => entry.tree?.name === key);
-      if (!target || typeof path !== "string" || !/\.[cm]?[jt]s$/.test(path)) {
-        throw new Error(file + " buildRuntime." + key + "：需要已导出的命令树和本地 JS/TS 运行时入口");
-      }
-      target.buildRuntime = resolve(base, path);
-    }
-  }
   await mkdir(dir, { recursive: true });
   const stage = await mkdtemp(join(dir, ".build-"));
   try {
@@ -239,14 +244,14 @@ export async function build({ file: path, args }: Project, options: Json = {}) {
     for (const [name, entry] of entries) {
       const target = join(stage, name);
       let main = entry.source;
-      const builder = compositionBuilder(embedded, entry.buildRuntime);
+      let requests: Iterable<string> = [];
       if (entry.composition) {
         locals ??= await compositionBindings(definition);
-        if (!entry.buildRuntime) runtime ??= await runtimeModule(stage);
+        const module = entry.tree?.runtime?.module ?? (runtime ??= await runtimeModule(stage));
         main = target + ".js";
-        await builder.writeEntry(locals, main, entry);
+        requests = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, locals });
       }
-      const info = await bundle(base, entry, target, main, builder.requests);
+      const info = await bundle(base, entry, target, main, requests);
       // 一个入口的输出也不能覆盖另一个入口或其依赖。
       for (const input of [entry.source, ...info.inputs]) {
         if (outputs.has(relative(dir, resolve(base, input)).toLowerCase())) {
@@ -264,15 +269,16 @@ export async function build({ file: path, args }: Project, options: Json = {}) {
   }
 }
 
-export async function publish({ file, args }: Project) {
+export async function publish(project: Project) {
+  const { args } = project;
   if (args.length > 2 || args.some(arg => !arg || arg.startsWith("-"))) {
     throw new Error("用法：publish [制品目录] [发行目录]");
   }
+  const { file, doc, plugins } = await projectDefinition(project);
   const dir = args[0] ? resolve(args[0]) : join(dirname(file), "dist");
   const feed = args[1] ? resolve(args[1]) : join(dirname(file), "feed");
-  const doc = await readManifest(file);
   const report = await readDocument(join(dir, "build.json"));
-  if (!object(doc) || !object(report) || report.manifest !== digest(doc) || !object(report.exports)
+  if (!object(report) || report.manifest !== digest(doc) || !object(report.exports)
     || !object(report.files) || !Object.keys(report.files).length) throw new Error(dir + "：构建记录不匹配，请重新构建");
   const { name, version, description, example, runtime, limits } = doc;
   checkRuntime(runtime, file);
@@ -282,10 +288,10 @@ export async function publish({ file, args }: Project) {
   }
   const manifest = join(feed, "jr.yaml");
   // 固定组合已包含这些函数，安装时不再要求使用方取得作者的源码或本机源。
-  const embedded = report.embedded ?? [];
-  if (!isStringArray(embedded)) throw new Error(dir + "：内联依赖记录无效，请重新构建");
-  const imports = object(doc.plugins) ? Object.entries(doc.plugins).filter(([key]) => !embedded.includes(key)) : [];
-  const refs = dependencies(embedded.length ? { plugins: Object.fromEntries(imports) } : doc, file);
+  const { embedded } = report;
+  if (!isStringArray(embedded)) throw new Error(dir + " build.json：embedded 需要内联依赖名数组，请重新构建");
+  const imports = Object.entries(plugins).filter(([key]) => !embedded.includes(key));
+  const refs = dependencies({ plugins: Object.fromEntries(imports) }, file);
   function relativePlugins(base: string) {
     if (!Object.keys(refs).length) return;
     return Object.fromEntries(Object.entries(refs).map(([alias, ref]) => {

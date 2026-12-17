@@ -1,21 +1,20 @@
 import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import semver from "semver";
 import { checkDirectory, materializeArtifact, regularFile } from "./artifact-store.ts";
 import { checkSchemas, digest } from "./bindings.ts";
 import { bindingOptions, checkName } from "./config.ts";
 import {
   address, checkRuntime, commandName, document, exactVersion, isProjectSource, locked, projectName,
-  manifestLocation, release, satisfies, type NamedProject, type Pin, type Pins, type ProjectRef,
+  manifestLocation, matchingVersions, release, satisfies, type NamedProject, type Pin, type Pins, type ProjectRef,
 } from "./install-release.ts";
 import { absent, home, lockedLocation, namedRelease } from "./install-sources.ts";
 import { readProjectDefinition } from "./manifest.ts";
 import { projectState, readText, replace, saveState } from "./install-state.ts";
 
 async function readLock(file: string): Promise<Pins> {
-  if (!await regularFile(file)) return Object.create(null);
-  return locked(await readFile(file, "utf8"), file).plugins;
+  const data = await readText(file);
+  return data === undefined ? Object.create(null) : locked(data, file).plugins;
 }
 
 // source 是本机实际清单位置。目录源迁移时，按原父子目录的相对关系展开本机锁。
@@ -59,11 +58,10 @@ function checkRevision(before: Pin | undefined, next: Pin) {
 }
 
 // 冻结任务可能只剩来源和版本。旧缓存若有多种内容，不能按目录顺序任选一份。
-async function cachedVersion(source: string, version: string) {
-  if (!exactVersion(version)) throw new Error("需要精确版本：" + version);
+async function cachedRevisions(source: string, version: string) {
   const base = join(cacheRoot(source), version);
   await checkDirectory(base);
-  let found: Pin | undefined;
+  const found: Pin[] = [];
   for (const name of await readdir(base).catch(absent) ?? []) {
     if (!/^[a-f0-9]{64}$/.test(name)) continue;
     const file = join(base, name, "jr.lock");
@@ -71,10 +69,14 @@ async function cachedVersion(source: string, version: string) {
     if (!await regularFile(file)) continue;
     const saved = locked(await readFile(file, "utf8"), file);
     if (!("source" in saved) || directory(saved) !== dirname(file)) continue;
-    checkRevision(found, saved);
-    found = saved;
+    checkRevision(found[0], saved);
+    found.push(saved);
   }
   return found;
+}
+
+async function cachedVersion(source: string, version: string) {
+  return (await cachedRevisions(source, version)).at(0);
 }
 
 // 缓存锁含本机绝对地址。写回项目时把目录源的子依赖还原为相对路径。
@@ -92,27 +94,30 @@ async function downloaded(source: string, project: string, range = "*") {
   const key = namedKey(source, project);
   const root = cacheRoot(key);
   await checkDirectory(root);
-  const versions = (await readdir(root).catch(absent) ?? []).filter(exactVersion);
-  const version = exactVersion(range) ? range : semver.maxSatisfying(versions, range);
-  if (!version) return;
-  const pin = await cachedVersion(key, version);
-  if (!pin || pin.sourceName !== source || pin.name !== project) return;
-  return isAbsolute(pin.source) ? relativePin(pin, project + "/jr.yaml") : pin;
+  const versions = exactVersion(range) ? [range] : (await readdir(root).catch(absent) ?? []).filter(exactVersion);
+  // 下载中断可能留下版本目录；只有最后写入的缓存锁才能证明该版本已下载。
+  for (const version of matchingVersions(versions, range)) {
+    const pin = await cachedVersion(key, version);
+    if (pin) return isAbsolute(pin.source) ? relativePin(pin, project + "/jr.yaml") : pin;
+  }
 }
 
-function managementCommand(file: string | undefined, command: string) {
-  const project = file && resolve(file) !== join(home(), "jr.yaml") ? " --project <项目目录>" : "";
+function managementCommand(file: string, command: string) {
+  const project = resolve(file) !== join(home(), "jr.yaml") ? " --project <项目目录>" : "";
   return "global-jr " + command + project;
 }
 
-async function materialize(pin: Pin, install = false, projectFile?: string): Promise<string> {
+type Materialization = { install: true } | { repair: string };
+
+async function materialize(pin: Pin, mode: Materialization): Promise<string> {
+  const install = "install" in mode;
   if (install) checkRevision(await cachedVersion(identity(pin), pin.version), pin);
   const dir = directory(pin);
   const file = join(dir, "jr.yaml");
   const { source, sourceName, manifest: path, artifacts, platform, plugins, ...manifest } = pin;
   const sources: Record<string, string> = Object.create(null);
   for (const [alias, child] of Object.entries(plugins)) {
-    await materialize(child, install, projectFile);
+    await materialize(child, mode);
     sources[alias] = child.source;
   }
   try {
@@ -136,8 +141,9 @@ async function materialize(pin: Pin, install = false, projectFile?: string): Pro
     }
     return file;
   } catch (cause) {
-    throw new Error(pin.name + "@" + pin.version + " (" + source + ")：" +
-      (cause instanceof Error ? cause.message : "制品不可用") + "；请运行 " + managementCommand(projectFile, "install") + " 补齐", { cause });
+    const reason = cause instanceof Error ? cause.message : "制品不可用";
+    const hint = install ? "" : "；请运行 " + mode.repair + " 补齐";
+    throw new Error(pin.name + "@" + pin.version + " (" + source + ")：" + reason + hint, { cause });
   }
 }
 
@@ -154,19 +160,6 @@ export async function globalPins(): Promise<Pins> {
     if (pin && matches(pin, ref, project) && compatible(pin, ref)) declared[name] = await localized(project, pin);
   }
   return declared;
-}
-
-export async function globalProjects(): Promise<string[]> {
-  const files: string[] = [];
-  for (const pin of Object.values(await globalPins())) files.push(await materialize(pin));
-  return files;
-}
-
-export async function installedSource(
-  projectFile: string, alias: string, source: ProjectRef, version?: string,
-): Promise<string | undefined> {
-  const result = await selectProject(projectFile, alias, source, version);
-  return result.pin ? result.file : undefined;
 }
 
 function matches(pin: Pin, ref: ProjectRef, file: string) {
@@ -187,6 +180,7 @@ async function localized(file: string, pin: Pin) {
 
 // 普通调用和托管共用选版。托管摘要还需包含实际选中的逻辑源，即使声明省略了 source。
 export async function selectProject(projectFile: string, alias: string, ref: ProjectRef, version?: string) {
+  if (version !== undefined && !exactVersion(version)) throw new Error(alias + "：需要精确版本：" + version);
   const pins = await readLock(join(dirname(projectFile), "jr.lock"));
   const pin = Object.hasOwn(pins, alias) ? pins[alias] : undefined;
   if (pin && !matches(pin, ref, projectFile)) {
@@ -202,7 +196,9 @@ export async function selectProject(projectFile: string, alias: string, ref: Pro
   }
   if (pin && !compatible(pin, ref)) throw new Error(alias + "：锁定版本不满足声明，请运行 " + managementCommand(projectFile, "install"));
   // 显式版本也需要本项目的来源授权，不能从本机或别的项目借锁。
-  const chosen = pin && (version && pin.version !== version
+  const alternate = pin && version !== undefined && pin.version !== version;
+  const repair = managementCommand(projectFile, alternate ? "install " + alias + "@" + version : "install");
+  const chosen = pin && (alternate
     ? await cachedVersion(pin.sourceName ? identity(pin) : address(projectFile, pin.source), version)
     : await localized(projectFile, pin));
   if (chosen) {
@@ -210,23 +206,24 @@ export async function selectProject(projectFile: string, alias: string, ref: Pro
       throw new Error(alias + "@" + chosen.version + "：发行项目名不符，锁定 " + pin.name + "，实际 " + chosen.name);
     }
     const origin = typeof ref === "string" ? ref : { project: chosen.name, source: chosen.sourceName };
-    return { file: await materialize(chosen, false, projectFile), pin: chosen, origin };
+    return { file: await materialize(chosen, { repair }), pin: chosen, origin };
   }
   const label = typeof ref === "string" ? location : ref.project;
-  throw new Error(alias + (version ? "@" + version : "") + " (" + label + ") 未安装；请运行 " + managementCommand(projectFile, "install"));
+  throw new Error(alias + (version ? "@" + version : "") + " (" + label + ") 未安装；请运行 " + repair);
 }
 
-function commands(pins: Pins) {
+function commands(pins: Pin[]) {
   const entries = new Map<string, string>();
-  for (const pin of Object.values(pins)) {
+  for (const pin of pins) {
     for (const [name, path] of Object.entries(pin.exports.cli ?? {})) {
       if (entries.has(name)) throw new Error("本机命令重名：" + name);
       entries.set(name, join(directory(pin), typeof path === "string" ? path : path.module));
     }
   }
-  if (entries.has("jr")) {
+  const jr = entries.get("jr");
+  if (jr) {
     if (entries.has("global-jr")) throw new Error("本机命令重名：global-jr");
-    entries.set("global-jr", entries.get("jr")!);
+    entries.set("global-jr", jr);
   }
   return entries;
 }
@@ -317,10 +314,11 @@ async function installAuthor(dir: string) {
     throw new Error(file + "：内置构建或发布失败：" + reason +
       "；如需自定义命令，请自行构建、发布后用 global-jr install <发行清单文件> 安装", { cause });
   }
-  const { name, version, manifest } = published;
+  const { version, manifest } = published;
   const dest = join(base, version);
   const source = join(dest, "jr.yaml");
-  const next = { ...await directRelease(manifest), source };
+  const staged = await directRelease(manifest);
+  const next = { ...staged, source };
   await checkDirectory(dest);
   if (await lstat(dest).catch(absent)) {
     await regularFile(source);
@@ -330,7 +328,7 @@ async function installAuthor(dir: string) {
     return saved;
   }
   // 只合并本次内置发布的暂存制品，不把作者源码或外部发行源链接到内容仓。
-  const location = next.manifest ? address(manifest, next.manifest) : manifest;
+  const location = manifestLocation(staged);
   for (const spec of Object.values(next.artifacts)) {
     const target = address(location, spec.url);
     if (!target.startsWith(feed + sep)) throw new Error(target + "：制品不在暂存发行目录中");
@@ -346,7 +344,10 @@ type Input = { target?: string; source?: string; latest?: boolean; frozenLockfil
 
 async function manageLink(command: "link" | "unlink", target?: string) {
   const pins = await globalPins();
-  const before = commands(pins);
+  const before = commands(Object.values(pins));
+  if (target === "global-jr" && before.has("jr")) {
+    throw new Error("global-jr 与 jr 成对管理，请运行 global-jr " + command + " jr");
+  }
   const linked = target && before.get(target);
   if (!target || !linked) throw new Error(command + " 需要本机公开命令名");
   const { file } = await launcher(target, linked);
@@ -360,7 +361,7 @@ async function manageLink(command: "link" | "unlink", target?: string) {
     await changeLinks(remove, new Map(), []);
   } else {
     for (const pin of Object.values(pins)) {
-      if (Object.hasOwn(pin.exports.cli ?? {}, target)) await materialize(pin);
+      if (Object.hasOwn(pin.exports.cli ?? {}, target)) await materialize(pin, { repair: "global-jr install" });
     }
     await changeLinks(before, before, names);
   }
@@ -387,7 +388,7 @@ async function fetchTarget(
       const before = address(file, current.source);
       const sameAuthor = author && before === join(dirname(dirname(pin.source)), current.version, "jr.yaml");
       if (current.sourceName || (before !== pin.source && !sameAuthor)) {
-        throw new Error(alias + "：已启用其他来源，请先 remove " + alias);
+        throw new Error(alias + "：已启用其他来源，请先运行 " + managementCommand(file, "remove " + alias));
       }
     }
     const path = isAbsolute(pin.source) ? relative(dirname(file), pin.source).split(sep).join("/") : pin.source;
@@ -399,26 +400,24 @@ async function fetchTarget(
   if (extra.length || version !== undefined && !exactVersion(version)) throw new Error(target + "：需要 名称@精确版本");
   const declared = refs[alias];
   const current = Object.hasOwn(old, alias) ? old[alias] : undefined;
-  if (use && current && declared && matches(current, declared, file) && compatible(current, declared)
-    && (!version || version === current.version) && (!source || source === current.sourceName)) {
-    if (typeof declared === "string") return { alias, pin: current, ref: declared };
-    return { alias, pin: current, ref: {
-      ...declared, source: source ?? declared.source, version: version ?? declared.version,
-    } };
-  }
   if (typeof declared === "string") {
     if (source) throw new Error(alias + "：路径依赖不能指定 --source");
-    const pin = await release(file, declared, [], version);
+    if (use && version) throw new Error(alias + "：路径依赖请直接指定版本清单路径");
+    const pin = use && current && matches(current, declared, file) ? current : await release(file, declared, [], version);
     if (!pin) throw new Error(alias + "：需要带 artifacts 的发行描述");
-    if (version) throw new Error(alias + "：路径依赖请直接指定版本清单路径");
     return { alias, pin, ref: declared };
   }
-  const project = declared?.project ?? alias;
-  const selected = source ?? declared?.source ?? (current?.name === project ? current.sourceName : undefined);
-  const range = version ?? declared?.version;
-  const { pin } = await namedRelease({ project, source: selected, version: range }, use ? downloaded : undefined);
-  const ref: NamedProject = { project, version: range ?? "^" + pin.version };
-  if (source || declared?.source) ref.source = selected;
+
+  // 先合成用户要求，再决定能否复用锁。沿用的锁定来源不自动变成声明约束。
+  const ref: NamedProject = { ...declared, project: declared?.project ?? alias };
+  if (source) ref.source = source;
+  if (version) ref.version = version;
+  if (use && current && matches(current, ref, file) && compatible(current, ref)) {
+    return { alias, pin: current, ref };
+  }
+  const selected = ref.source ?? (current?.name === ref.project ? current.sourceName : undefined);
+  const pin = await namedRelease({ ...ref, source: selected }, use ? downloaded : undefined);
+  if (!declared && !version) ref.version = "^" + pin.version;
   return { alias, pin, ref };
 }
 
@@ -439,23 +438,41 @@ async function restore(
     throw new Error(alias + "：--frozen-lockfile 需要匹配声明的锁定版本");
   }
   const pin = typeof ref === "string" ? await release(file, ref)
-    : (await namedRelease({
+    : await namedRelease({
       project: ref.project, source: same ? current.sourceName : ref.source,
       version: input.latest ? undefined : ref.version,
-    })).pin;
+    });
   if (!pin && current) throw new Error(alias + "：已锁项目缺少发行制品，请检查来源");
   if (same && pin && pin.name !== current.name) throw new Error(alias + "：发行项目名不符 " + current.name);
   return pin;
 }
 
-async function localCommands(file: string, pins: Pins) {
-  const local: Pins = Object.create(null);
-  for (const [name, pin] of Object.entries(pins)) local[name] = await localized(file, pin);
-  return commands(local);
+// 迁移目录源后，旧启动器仍指向原缓存。只能接管与原锁和启动器正文同时匹配的链接。
+async function previousCommands(file: string, pins: Pins) {
+  const entries = new Map<string, string>();
+  const bin = join(home(), "bin");
+  await checkDirectory(bin);
+  if (!await lstat(bin).catch(absent)) return entries;
+  for (const pin of Object.values(pins)) {
+    if (!Object.keys(pin.exports.cli ?? {}).length) continue;
+    const cached = pin.sourceName && !pin.source.startsWith("https:")
+      ? await cachedRevisions(identity(pin), pin.version) : [];
+    const candidates = cached.length ? cached : [await localized(file, pin)];
+    for (const saved of candidates) {
+      if (cached.length && digest(localize(saved.source, pin)) !== digest(saved)) continue;
+      for (const [name, target] of commands([saved])) {
+        if (await managedLink(name, target)) entries.set(name, target);
+      }
+    }
+  }
+  return entries;
 }
 
 export async function manageProject(command: Operation, input: Input, projectFile?: string) {
   const { target, source, latest, frozenLockfile } = input;
+  if (latest !== undefined && typeof latest !== "boolean") throw new Error("--latest 需要布尔值");
+  if (frozenLockfile !== undefined && typeof frozenLockfile !== "boolean") throw new Error("--frozen-lockfile 需要布尔值");
+  if (target !== undefined && typeof target !== "string") throw new Error(command + " 目标需要字符串");
   if (target?.trim() === "" || (!target && (command === "use" || command === "remove"))) {
     throw new Error(command + " 目标不能为空");
   }
@@ -476,13 +493,15 @@ export async function manageProject(command: Operation, input: Input, projectFil
   checkRuntime(state.doc.runtime, file);
   const previous = await readText(lock);
   if (frozenLockfile && previous === undefined) throw new Error(lock + "：--frozen-lockfile 需要已有锁");
-  const old: Pins = previous === undefined ? Object.create(null) : locked(previous, lock).plugins;
+  const saved = previous === undefined ? undefined : locked(previous, lock);
+  if (saved && "source" in saved) throw new Error(lock + "：不能将发行缓存当作使用方项目管理");
+  const old: Pins = saved?.plugins ?? Object.create(null);
   const plugins: Pins = Object.assign(Object.create(null), target ? old : {});
   const projects: string[] = [];
 
   async function prepare(alias: string, pin: Pin) {
     if (Object.hasOwn(old, alias)) checkRevision(old[alias], pin);
-    projects.push(await materialize(await localized(file, pin), true, file));
+    projects.push(await materialize(await localized(file, pin), { install: true }));
     plugins[alias] = pin;
   }
 
@@ -491,9 +510,7 @@ export async function manageProject(command: Operation, input: Input, projectFil
     checkName(alias, "plugins." + alias);
     await prepare(alias, pin);
     if (command === "install") return { name: pin.name, version: pin.version, projects };
-    if (ref !== state.refs[alias] && (typeof ref === "string" || source || !state.refs[alias] || target.includes("@"))) {
-      state.change(alias, ref);
-    }
+    state.change(alias, ref);
   } else {
     if (target && !Object.hasOwn(state.refs, target)) throw new Error(file + "：没有依赖 " + target);
     if (command === "remove" && target) {
@@ -521,7 +538,8 @@ export async function manageProject(command: Operation, input: Input, projectFil
     if (projectFile !== undefined) await save();
     else {
       await mkdir(home(), { recursive: true });
-      await changeLinks(await localCommands(file, old), await localCommands(file, plugins), [], save);
+      const active = await Promise.all(Object.values(plugins).map(pin => localized(file, pin)));
+      await changeLinks(await previousCommands(file, old), commands(active), [], save);
     }
   }
   return { lock, plugins, projects };

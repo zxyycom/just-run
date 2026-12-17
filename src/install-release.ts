@@ -54,8 +54,8 @@ function fields<T>(value: T, field: string) {
 export function address(parent: string, ref: string) {
   if (!ref.trim() || /[\0\r\n]/.test(ref)) throw new Error("来源无效");
   if (parent.startsWith("https:") || (!isAbsolute(ref) && /^[a-z][\w+.-]*:/i.test(ref))) {
-    const url = new URL(ref, parent.startsWith("https:") ? parent : undefined);
-    if (url.protocol !== "https:" || url.username || url.password || url.hash) {
+    const url = URL.parse(ref, parent.startsWith("https:") ? parent : undefined);
+    if (!url || url.protocol !== "https:" || url.username || url.password || url.hash) {
       throw new Error("远程来源仅支持不含凭据和片段的 HTTPS 地址");
     }
     return url.href;
@@ -234,7 +234,12 @@ function readPin(raw: unknown): Pin {
 }
 
 function readPins(raw: unknown): Pins {
-  return Object.fromEntries(Object.entries(fields(raw, "plugins")).map(([alias, item]) => [alias, readPin(item)]));
+  const pins: Pins = Object.create(null);
+  for (const [alias, item] of Object.entries(fields(raw, "plugins"))) {
+    checkName(alias, "plugins." + alias);
+    pins[alias] = readPin(item);
+  }
+  return pins;
 }
 
 export function locked(text: string, file: string): Pin | { plugins: Pins } {
@@ -262,6 +267,11 @@ export function satisfies(version: string, range: string) {
   return exactVersion(range) ? version === range : semver.satisfies(version, range);
 }
 
+// 索引和缓存共用精确匹配与范围排序；精确版本还要区分构建标识。
+export function matchingVersions(versions: string[], range: string) {
+  return versions.filter(version => satisfies(version, range)).sort(semver.rcompare);
+}
+
 // 只读取命中的版本。普通单版清单直接作为候选，不用顶层当前版本替代缺失版本。
 export async function selectedManifest(file: string, range = "*") {
   const root = await document(file);
@@ -276,7 +286,7 @@ export async function selectedManifest(file: string, range = "*") {
   for (const key of keys) {
     if (!exactVersion(key)) throw new Error(file + " versions：需要精确版本 " + key);
   }
-  const version = exactVersion(range) ? keys.find(key => key === range) : semver.maxSatisfying(keys, range);
+  const [version] = matchingVersions(keys, range);
   if (!version) throw new Error(file + "：没有满足 " + range + " 的版本");
   const manifest = versionPath(versions[version], file + " versions." + version);
   const selected = address(file, manifest);
@@ -295,7 +305,7 @@ export async function release(parent: string, source: string, chain: string[] = 
     checkRuntime(doc.runtime, file);
     return undefined;
   }
-  const pin = await resolveRelease(doc, selected, source, chain);
+  const pin = await resolveRelease(doc, selected, source, manifest ? [...chain, file] : chain);
   if (manifest) pin.manifest = manifest;
   return pin;
 }

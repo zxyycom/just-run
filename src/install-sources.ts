@@ -113,22 +113,16 @@ export async function namedRelease(
   const list = await sources(source);
   for (const entry of list) {
     const saved = await cached?.(entry.name, project, version);
-    if (saved) return { pin: saved };
+    if (saved) return saved;
     const [match] = await manifests(entry, project);
     if (!match) continue;
     const { file } = match;
     const pin = await release(file, file, [], version);
     if (!pin) throw new Error(file + "：需要带 artifacts 的发行描述");
-    return { pin: fromSource(entry, project, file, pin) };
+    return fromSource(entry, project, file, pin);
   }
   const checked = list.map(entry => "path" in entry ? entry.name + " (" + entry.path + ")" : entry.name);
   throw new Error(project + "：未找到发行清单，请检查源 " + checked.join("、") + " 和 sources.yaml");
-}
-
-export async function directoryManifest(name: string, project: string) {
-  const [source] = await sources(name);
-  if (!("path" in source)) throw new Error(name + "：需要本地目录源");
-  return join(source.path, project, "jr.yaml");
 }
 
 // 只在按锁展开目录源时读取配置；HTTPS 锁已保存清单地址，不重查索引。
@@ -136,5 +130,7 @@ export async function lockedLocation(parent: string, pin: Pin) {
   if (!pin.sourceName || pin.source.startsWith("https:")) return address(parent, pin.source);
   if (pin.source !== pin.name + "/jr.yaml") throw new Error(pin.name + "：锁定的源内路径无效");
   portable(pin);
-  return directoryManifest(pin.sourceName, pin.name);
+  const [source] = await sources(pin.sourceName);
+  if (!("path" in source)) throw new Error(pin.sourceName + "：需要本地目录源");
+  return join(source.path, pin.source);
 }

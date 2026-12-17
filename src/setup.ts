@@ -8,6 +8,7 @@ import { absent, home } from "./install-sources.ts";
 // 在同一进程中读取和修改用户路径。工作目录和本机路径都作为数据传入。
 // 保留注册表中的 %变量% 原文；只撤销本工具添加、且仍然匹配的那一项。
 const windowsPath = String.raw`
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $binPath = $env:JR_SETUP_BIN
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
@@ -31,8 +32,8 @@ if ($env:JR_SETUP_MODE -eq 'remove') {
   [Environment]::SetEnvironmentVariable('JR_MANAGED_BIN', $null, 'User')
   'removed'; return
 }
-if ($matchesBin.Count) { 'present'; return }
 if ($owner -and $owner -ne $binPath) { 'conflict'; return }
+if ($matchesBin.Count) { 'present'; return }
 if ($env:JR_SETUP_MODE -eq 'preview') { 'available'; return }
 $next = if ($raw) { $raw + ';' + $binPath } else { $binPath }
 [Environment]::SetEnvironmentVariable('JR_MANAGED_BIN', $binPath, 'User')
@@ -55,7 +56,11 @@ function updateWindows(bin: string, mode: Mode) {
     throw new Error("无法读取或更新用户 PATH，请检查当前用户的 Windows PowerShell 权限", { cause });
   }
   if (result === "conflict") throw new Error("用户 PATH 与 JR_MANAGED_BIN 记录冲突，请先核对旧的命令目录");
-  return result;
+  switch (result) {
+    case "available": case "present": case "added": case "removed": case "unmanaged":
+      return result;
+    default: throw new Error("调整用户 PATH 时未收到有效状态，请核对用户 PATH 和 JR_MANAGED_BIN");
+  }
 }
 
 async function updateProfile(profile: string, bin: string, mode: Mode) {
@@ -64,8 +69,14 @@ async function updateProfile(profile: string, bin: string, mode: Mode) {
   if (path.includes(":")) throw new Error("shell 的命令目录不能含冒号");
   const file = await lstat(profile).catch(absent);
   if (file && !file.isFile()) throw new Error(profile + "：请选择普通的 shell 配置文件");
+  if (file && file.nlink !== 1) throw new Error(profile + "：不能修改有多个硬链接的 shell 配置文件");
   const original = file ? await readFile(profile) : Buffer.alloc(0);
-  const before = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(original);
+  let before: string;
+  try {
+    before = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(original);
+  } catch (cause) {
+    throw new Error(profile + "：shell 配置文件需要 UTF-8 编码", { cause });
+  }
   const marker = "# Just Run: managed bin";
   const quoted = "'" + path.replaceAll("'", "'\"'\"'") + "'";
   const block = "\n" + marker + "\nexport PATH=\"$PATH\":" + quoted + "\n";
@@ -79,7 +90,7 @@ async function updateProfile(profile: string, bin: string, mode: Mode) {
   const handle = await open(profile, file ? "r+" : "wx", 0o600);
   try {
     const current = await handle.stat();
-    if (file && (file.ino !== current.ino || file.dev !== current.dev || !(await handle.readFile()).equals(original))) {
+    if (current.nlink !== 1 || file && (file.ino !== current.ino || file.dev !== current.dev || !(await handle.readFile()).equals(original))) {
       throw new Error(profile + "：文件已变化，请重新预览");
     }
     if (present) {
@@ -103,10 +114,16 @@ async function updateProfile(profile: string, bin: string, mode: Mode) {
 }
 
 export async function setup(input: { apply?: boolean; remove?: boolean; profile?: string }) {
+  for (const key of ["apply", "remove"] as const) {
+    if (input[key] !== undefined && typeof input[key] !== "boolean") throw new Error("--" + key + " 需要布尔值");
+  }
+  if (input.apply && input.remove) throw new Error("--apply 和 --remove 互斥");
   const mode = input.apply ? "apply" : input.remove ? "remove" : "preview";
   const bin = join(home(), "bin");
   if (/[\r\n\0]/.test(bin)) throw new Error("JR_HOME 路径无效");
-  if (input.profile === "") throw new Error("--profile 需要指定 shell 配置文件");
+  if (input.profile !== undefined && (typeof input.profile !== "string" || !input.profile.trim())) {
+    throw new Error("--profile 需要指定 shell 配置文件");
+  }
   const profile = input.profile !== undefined ? resolve(input.profile)
     : process.platform === "win32" ? undefined : join(homedir(), ".profile");
   if (mode === "apply") {

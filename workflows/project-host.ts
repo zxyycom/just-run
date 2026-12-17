@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { upstream } from "../examples/generate/upstream.ts";
 import { openHost } from "../src/host.ts";
-import { installedSource, manageProject } from "../src/install.ts";
+import { manageProject, selectProject } from "../src/install.ts";
 import { loadProject } from "../src/project.ts";
 import { expand } from "../src/request.ts";
 import { createRuntime } from "../src/runtime.ts";
@@ -89,8 +89,8 @@ async function done(host: Host, id: string, version: string, job: string) {
 const v1 = await release("1.0.0", first);
 const v2 = await release("2.0.0", second);
 await install(v1, "install");
-const original = await installedSource(project, "media", source);
-assert(original);
+const { file: original, pin: originalPin } = await selectProject(project, "media", source);
+assert.equal(originalPin?.version, "1.0.0");
 const oldModule = join(dirname(original), artifact);
 // 在模块顶层留下可观察的副作用；仅注册失败，不能证明拒绝发生在 import 前。
 const markLoaded = 'import { writeFileSync as mark } from "node:fs"; mark(new URL("loaded", import.meta.url), "1");';
@@ -106,20 +106,23 @@ first.hooks.gate = async (phase, response, path) => {
 const shot = { run: { $shot: { prompt: "synthetic" } } };
 let host = await openHost(service);
 try {
-  await assert.rejects(host.submit("bad", { run: { $shot: { prompt: "x", origin: second.origin } } }), { statusCode: 400 });
+  await assert.rejects(host.submit("bad", { run: { $shot: { prompt: "synthetic", origin: second.origin } } }),
+    { statusCode: 400, message: /shot.*schema/ });
+  await assert.rejects(host.query("bad"), { statusCode: 404 });
+  assert.equal(first.calls.submits + second.calls.submits, 0);
   await host.submit("old", shot);
   assert.equal(await Promise.race([polling.promise, delay(5000, null, { ref: false })]), "/history/job-1");
   await install(v2);
   // 首次激活还没有宿主摘要，必须先核实安装件。按锁补齐后再试。
-  const current = await installedSource(project, "media", source);
-  assert(current);
+  const { file: current, pin: currentPin } = await selectProject(project, "media", source);
+  assert.equal(currentPin?.version, "2.0.0");
   // 只替换当前版本的目录项，不能写入与内容仓共享的只读硬链。
   const module = join(dirname(current), artifact);
   const intact = file("intact.mjs");
   await rename(module, intact);
   await writeFile(module, await readFile(intact, "utf8") + "\n" + markLoaded, { flag: "wx", mode: 0o400 });
   const activate = () => host.manage("register", { name: "shot", alias: "next" });
-  await assert.rejects(activate(), { statusCode: 409 });
+  await assert.rejects(activate(), { statusCode: 409, message: /注册失败/ });
   await notLoaded(current);
   assert.deepEqual(await plugins(host), [
     { name: "shot", version: "1.0.0", active: true, available: true },
@@ -144,10 +147,11 @@ async function isolated(id: string, submissions: number) {
     const old = await serviceHost.query("old");
     assert.equal(old.status, "unconfirmed");
     assert.match("error" in old.items[0] ? old.items[0].error : "", /shot@1\.0\.0/);
-    assert.deepEqual(new Set(await plugins(serviceHost)), new Set([
+    const entries = await plugins(serviceHost);
+    assert.deepEqual(entries.sort((a, b) => a.version.localeCompare(b.version)), [
       { name: "shot", version: "1.0.0", active: false, available: false },
       { name: "shot", version: "2.0.0", active: true, available: true },
-    ]));
+    ]);
     // 每种故障都提交新单，避免同号重放把上次成功的回执当成这次的执行。
     await serviceHost.submit(id, shot);
     await done(serviceHost, id, "2.0.0", "job-" + submissions);
@@ -169,8 +173,8 @@ const changed = { url: "changed.mjs", sha256: hash("sha256", replacement) };
 process.env.JR_HOME = file("replacement-home");
 await manageProject("install", {}, project);
 await install({ ...v1, artifacts: { default: { [artifact]: changed } } });
-const other = await installedSource(project, "media", source);
-assert(other);
+const { file: other, pin: otherPin } = await selectProject(project, "media", source);
+assert.equal(otherPin?.version, "1.0.0");
 await isolated("changed", 3);
 await notLoaded(other);
 

@@ -51,7 +51,13 @@ async function publish(file: string, old: BigIntStats | undefined, data: Buffer 
     try {
       await link(tmp, file);
     } catch (cause) {
-      await rename(backup, file);
+      try {
+        // 如果已有其他写入者占用了目标，保留备份，不覆盖对方的文件。
+        await link(backup, file);
+        await unlink(backup);
+      } catch (rollback) {
+        throw new AggregateError([cause, rollback], file + "：制品替换失败，请核对备份 " + backup, { cause });
+      }
       throw cause;
     }
     await unlink(backup);

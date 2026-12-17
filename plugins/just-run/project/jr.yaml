@@ -12,7 +12,8 @@ exports:
         source: $/defs/source
         frozen-lockfile: {type: boolean, description: 只按已有锁恢复，不改锁}
       help: |
-        target 可以是项目名、发行清单地址或受信作者目录。下载不改变当前选版。
+        指定项目名、别名@精确版本、发行清单地址或受信作者目录时，只下载，不改声明、锁和命令链接。
+        不带目标时按声明恢复，优先复用匹配的锁。
         在没有管理命令的项目中，运行 global-jr install --project . 恢复依赖。
       examples: [install --project ., install notes --source local]
     use <target>:
@@ -22,21 +23,26 @@ exports:
       options:
         project: $/defs/project
         source: $/defs/source
+      help: |
+        按名称或依赖别名启用，优先保留匹配的锁。用 别名@精确版本 切换并固定版本。
+        --source 只用于按名称选源。也可以直接指定发行清单地址或受信作者目录。
+        全局启用后，用 global-jr link <命令名> 创建独立命令。
+      examples: [use notes@2.0.0 --source local, use marker@2.0.0 --project .]
     update [target]:
       call: $update
       output: terminal
       description: 在版本约束内更新并切换一个或全部依赖
       options:
         project: $/defs/project
-        latest: {type: boolean, description: 更新到最新版本}
+        latest: {type: boolean, description: 允许跨越声明的版本约束，越界时同时更新声明}
     remove <target>:
       call: $remove
       output: terminal
       description: 从项目声明和锁中移除依赖
       options:
         project: $/defs/project
-    link <target>: {call: $link, output: terminal, description: 为全局命令创建独立链接}
-    unlink <target>: {call: $unlink, output: terminal, description: 移除独立命令链接}
+    link <target>: {call: $link, output: terminal, description: 为全局命令创建独立链接，link jr 同时创建 global-jr}
+    unlink <target>: {call: $unlink, output: terminal, description: 只移除受管链接，unlink jr 同时移除 global-jr}
     setup:
       call: $setup
       output: terminal
@@ -46,6 +52,10 @@ exports:
         remove: {type: boolean, description: 撤销 jr 添加的目录}
         profile: {type: string, description: 指定 POSIX shell 配置文件}
       exclusive: [apply, remove]
+      help: |
+        默认只预览。--apply 持久修改当前用户的 PATH；--remove 只撤销匹配的受管设置。
+        Windows 默认操作用户 PATH，其他平台默认写 ~/.profile。指定 --profile 时只操作该文件。
+        临时 JR_HOME 不会隔离用户 PATH 和默认启动文件。
 
     project:
       output: terminal
@@ -69,8 +79,8 @@ exports:
         version: {type: string, description: 按别名@版本临时选版，只有一个依赖时可省略别名}
       exclusive: [source, version]
       commands:
-        list: {call: $pluginList, description: 列出可用入口}
-        info <name>: {call: $pluginInfo, description: 查看用法与契约}
+        list: {call: $pluginList, exclusive: [project, source], description: 列出可用入口}
+        info <name>: {call: $pluginInfo, exclusive: [project, source], description: 查看用法与契约}
 
   actions:
     invoke: ./index.ts#invoke

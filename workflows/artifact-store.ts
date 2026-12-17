@@ -5,7 +5,8 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readFile, readdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { globalPins, globalProjects, installedSource, manageProject } from "../src/install.ts";
+import { discover } from "../src/discovery.ts";
+import { manageProject, selectProject } from "../src/install.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr artifacts-"));
 const home = process.env.JR_HOME = join(lab.path, "home");
@@ -31,23 +32,23 @@ await writeFile(app, "defs: {release: ./first.yaml}\nplugins: {old: $/defs/relea
 await publish(first, "1.0.0", "./original.mjs");
 await writeFile(join(lab.path, "original.mjs"), code);
 await manageProject("install", {}, app);
-const pinned = await installedSource(app, "old", "./first.yaml");
-assert(pinned);
+const { file: pinned } = await selectProject(app, "old", "./first.yaml");
 await unlink(join(lab.path, "original.mjs"));
 
 // 换来源、版本、制品地址；两边都已无原件，复用仍须保留所属版本的相对模块路径。
 await publish(second, "2.0.0", "./unavailable.mjs");
 const install = () => manageProject("install", { target: second });
 await install();
-assert.deepEqual(await globalProjects(), []);
+assert.deepEqual(await discover(), []);
 await manageProject("use", { target: second });
 await manageProject("link", { target: "stamp" });
-const [active] = await globalProjects();
-assert.equal((await globalPins()).stamp.version, "2.0.0");
+const [active] = await discover();
+assert.equal(active.version, "2.0.0");
 assert.equal(linkedVersion(), "2.0.0");
 const blob = join(home, "artifacts", "sha256", sha256);
 const original = moduleFile(pinned);
-const target = moduleFile(active);
+assert(active.kind === "cli");
+const target = active.entry;
 async function checkShared() {
   const a = await lstat(original, { bigint: true });
   const b = await lstat(target, { bigint: true });
@@ -59,15 +60,15 @@ await checkShared();
 // 损坏单个目录项，再离线补件。另一项目仍应能按锁使用旧版。
 await unlink(target);
 await writeFile(target, "damaged", { flag: "wx", mode: 0o400 });
-await assert.rejects(globalProjects(), /摘要不符/);
-assert.equal(await installedSource(app, "old", "./first.yaml"), pinned);
+await assert.rejects(discover(), /摘要不符/);
+assert.equal((await selectProject(app, "old", "./first.yaml")).file, pinned);
 assert.equal(await readFile(original, "utf8"), code);
 assert.equal(JSON.parse(await readFile(pinned, "utf8")).version, "1.0.0");
 await install();
 assert.equal(linkedVersion(), "2.0.0");
 await unlink(original);
 await manageProject("install", {}, app);
-assert.equal(await installedSource(app, "old", "./first.yaml"), pinned);
+assert.equal((await selectProject(app, "old", "./first.yaml")).file, pinned);
 await checkShared();
 
 // 仓内的同名坏件不能被新安装信任；保留下来的正确版本可以补回内容仓。

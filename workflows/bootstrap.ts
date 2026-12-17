@@ -15,10 +15,13 @@ await using test = await mkdtempDisposable(join(tmpdir(), "jr bootstrap "));
 const home = join(test.path, "home");
 const feed = join(test.path, "feed");
 const app = join(test.path, "app");
-const env = { ...process.env, JR_HOME: home, HOME: test.path, USERPROFILE: test.path, JR_INVOKED_AS: "" };
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: home,
+  HOME: test.path, USERPROFILE: test.path, TEMP: test.path, TMP: test.path, TMPDIR: test.path,
+};
 await mkdir(app);
 
-async function invokeAs(as: string, entry: string, cwd: string, ...args: string[]) {
+async function invokeAs(as: "global-jr" | "", entry: string, cwd: string, ...args: string[]) {
   const { stdout } = await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
     cwd, env: { ...env, JR_INVOKED_AS: as }, windowsHide: true, timeout: 30_000,
   });
@@ -36,10 +39,11 @@ assert.match(await invoke(installed, app, "--help"), /Just Run/);
 
 // 首装面对缺失的依赖和同名作者命令，只能使用已随附的管理能力。
 const marker = join(app, "loaded");
-const code = `import { writeFileSync } from "node:fs";
-writeFileSync("loaded", "yes");
+const code = `import { appendFileSync } from "node:fs";
+appendFileSync("loaded", "import;");
+export function key() { appendFileSync("loaded", "key;"); return "shared"; }
 export default value => {
-  if (value === "trap") throw new Error("不应执行作者的 install");
+  appendFileSync("loaded", value + ";");
   return value;
 };`;
 await writeFile(join(test.path, "mark.mjs"), code);
@@ -63,16 +67,15 @@ assert.equal(lock.plugins.marker.version, "1.0.0");
 await rename(join(test.path, "stamp.yaml"), join(test.path, "offline.yaml"));
 const items = JSON.parse(await global("plugin", "list", "--project", "."));
 const info = JSON.parse(await global("plugin", "info", "--project", ".", "marker.mark"));
-assert.partialDeepStrictEqual(items.find((item: { name: string }) => item.name === "marker.mark"),
-  { kind: "action", project: "stamp", version: "1.0.0" });
-assert.equal(info.project, "stamp");
-assert.equal(info.version, "1.0.0");
-assert.equal(info.description, "标记输入");
+const summary = { kind: "action", name: "marker.mark", project: "stamp", version: "1.0.0", description: "标记输入" };
+assert.deepEqual(items, [summary]);
+assert.partialDeepStrictEqual(info, summary);
 assert(!("example" in info), "不能为未提供示例的动作猜测输入");
 await assert.rejects(access(marker), { code: "ENOENT" });
 assert.equal(JSON.parse(await global("preview", "marker.mark", "hello"))[0].input, "hello");
-await access(marker);
+assert.equal(await readFile(marker, "utf8"), "import;", "预览只加载模块，不求键、不执行动作");
 assert.deepEqual(JSON.parse(await global("run", "marker.mark", "hello")), [{ id: "default", result: "hello" }]);
+assert.equal(await readFile(marker, "utf8"), "import;import;key;hello;");
 console.log("bootstrap: 本地发布、全新安装、静态发现、受信预览与调用通过");
 
 // 同一组请求在源码和独立发行版之间不能改变惰性求值与共享范围。
@@ -99,7 +102,8 @@ await writeFile(join(app, "invalid.yaml"), "run: {$once: 42}\n");
 for (const entry of [join(root, "src/cli.ts"), installed]) {
   const local = (...args: string[]) => invoke(entry, app, "run", "--config", "local.yaml", ...args);
   await writeFile(calls, "");
-  const rows: { result: string }[] = JSON.parse(await local("calls.yaml"));
+  const rows: { id: string; result: string }[] = JSON.parse(await local("calls.yaml"));
+  assert.deepEqual(rows.map(row => row.id), ["skip", "one", "two", "three", "four"]);
   const shared = rows[1].result;
   assert(["a", "b"].includes(shared));
   assert.deepEqual(rows.map(row => row.result), ["skip", shared, shared, "x", "x"]);
@@ -148,7 +152,8 @@ for (const v of [1, 2]) {
   else await global("install", "../versions.yaml");
 }
 // 仅下载第二版不改变默认选择，也不向全局环境暴露项目命令。
-await assert.rejects(invoke(installed, test.path, "stamp"), { code: 1 });
+await assert.rejects(invoke(installed, test.path, "stamp"), { code: 1, stdout: "", stderr: /找不到公开命令.*stamp/ });
+const locked = await readFile(join(app, "jr.lock"), "utf8");
 const select = ["--version", "marker@2.0.0"];
 assert.deepEqual(JSON.parse(await jr(...select, "marker.stamp", "--version")), [2, "--version"]);
 assert.deepEqual(JSON.parse(await jr("marker.stamp")), [1]);
@@ -163,11 +168,15 @@ assert.deepEqual(JSON.parse(await global("run", ...select, "pair.yaml")), expect
 // 作为项目命令执行同一请求时，重新加载清单仍须沿用这次选版。
 await appendFile(join(app, "jr.yaml"), "\nexports: {cli: {pair: ./pair.yaml}}");
 assert.deepEqual(JSON.parse(await jr(...select, "pair")), expected);
-// 新缓存只有本机第二版。锁定版本缺件时预览和执行都不能回退到它。
+assert.equal(await readFile(join(app, "jr.lock"), "utf8"), locked, "临时选版不得改写项目锁");
+// 先证明同层依赖和第二版可用，再核对锁定的第一版缺件时不会自动换版。
 env.JR_HOME = join(test.path, "fresh-home");
 await global("install", "../versions.yaml");
+await global("install", "../helper.yaml");
+assert.deepEqual(JSON.parse(await global("run", ...select, "pair.yaml")), expected);
 for (const command of ["preview", "run"]) {
-  await assert.rejects(global(command, "marker.mark", "v1"), { code: 1, stderr: /stamp@1\.0\.0.*versions\.yaml.*jr install/ });
+  await assert.rejects(global(command, "marker.mark", "v1"),
+    { code: 1, stdout: "", stderr: /stamp@1\.0\.0.*versions\.yaml.*global-jr install --project/ });
 }
 await global("install", "--project", ".");
 assert.equal(JSON.parse(await global("run", "marker.mark", "v1"))[0].result, 1);

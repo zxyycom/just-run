@@ -100,7 +100,7 @@ await test("指定目录源查询项目和入口，展开清单声明，不安�
   assert(!("module" in lookup) && !("spec" in lookup));
   await assert.rejects(query("project", { name: "store", source: "official" }), /store.*official/);
   await assert.rejects(query("project", { name: "..", source }), /名称无效/);
-  await assert.rejects(query("plugin", { version: "2.0.0" }), /找不到 jr\.yaml/);
+  await assert.rejects(query("plugin", { version: "2.0.0" }), /--version.*--project/);
   assert.deepEqual(await readdir(home), ["sources"]);
 });
 

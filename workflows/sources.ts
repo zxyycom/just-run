@@ -85,6 +85,12 @@ if (!import.meta.main) {
     jr(["link", "stamp"]);
     assert(existsSync(at(process.platform === "win32" ? "home/bin/stamp.cmd" : "home/bin/stamp")));
     assert.equal(jr(["stamp"]), "1");
+
+    // 显式从另一来源下载不切换运行版本。启用时应按指定源选版。
+    jr(["install", "stamp@9.0.0", "--source", "official"]);
+    assert.equal(jr(["stamp"]), "1");
+    jr(["use", "stamp@9.0.0", "--source", "official"]);
+    assert.equal(jr(["stamp"]), "9");
   });
 
   await test("跳过未收录的目录，按首个命中安装；重排后重装保版、更新沿用该源", t => {
@@ -159,11 +165,14 @@ if (!import.meta.main) {
     assert.equal(jr(["marker.stamp"]), "2");
   });
 
-  await test("迁移目录源后保留缓存重装，同版换件仍须拒绝", t => {
-    const { configure, jr, put, publish, read } = fixture(t);
+  await test("迁移目录源后保留受管链接的归属，同版换件仍须拒绝", t => {
+    const { at, configure, jr, put, publish, read } = fixture(t);
     configure(first);
     publish(first.path, 1);
     jr(["use", "stamp"]);
+    jr(["link", "stamp"]);
+    const launcher = at(process.platform === "win32" ? "home/bin/stamp.cmd" : "home/bin/stamp");
+    assert(existsSync(launcher));
     const moved = { ...first, path: "feeds/relocated" };
     configure(moved);
     publish(moved.path, 1);
@@ -176,6 +185,8 @@ if (!import.meta.main) {
     put("home/" + moved.path + "/stamp/1.0.0/main.mjs", changed);
     jr(["update", "stamp"], { error: /同版发行内容摘要不符/ });
     assert.equal(jr(["stamp"]), "1");
+    jr(["remove", "stamp"]);
+    assert(!existsSync(launcher));
   });
 
   await test("只请求固定索引和命中条目指向的发行清单、制品", t => {

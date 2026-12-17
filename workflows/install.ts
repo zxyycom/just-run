@@ -7,7 +7,8 @@ import { mkdir, mkdtempDisposable, readFile, symlink, unlink, writeFile } from "
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { globalProjects, installedSource, manageProject } from "../src/install.ts";
+import { discover, queryEntries } from "../src/discovery.ts";
+import { manageProject, selectProject } from "../src/install.ts";
 import { loadProject } from "../src/project.ts";
 import { expand } from "../src/request.ts";
 import { createRuntime } from "../src/runtime.ts";
@@ -66,12 +67,11 @@ async function check(file: string, expected: number, alias = "marker.") {
 const a = await consumer("A", source);
 const b = await consumer("B", source);
 await publish(1);
-await assert.rejects(installedSource(a, "marker", source), /global-jr install --project/);
+await assert.rejects(selectProject(a, "marker", source), /global-jr install --project/);
 await assert.rejects(manageProject("install", { source: "local" }, a), /--source/);
 for (const file of [a, b]) await manageProject("install", {}, file);
 await check(b, 1);
-const first = await installedSource(a, "marker", source);
-assert(first);
+const { file: first } = await selectProject(a, "marker", source);
 await publish(2);
 await manageProject("update", { target: "marker" }, b);
 await check(b, 2);
@@ -81,9 +81,9 @@ assert(!existsSync(join(home, "jr.lock")));
 assert(!existsSync(join(home, "jr.yaml")));
 await manageProject("use", { target: manifest });
 assert(!existsSync(link));
-await assert.rejects(installedSource(a, "marker", source, "3.0.0"), /3\.0\.0.*jr install/);
+await assert.rejects(selectProject(a, "marker", source, "3.0.0"), /global-jr install marker@3\.0\.0 --project/);
 await unlink(join(dirname(first), "mark.mjs"));
-await assert.rejects(installedSource(a, "marker", source), /1\.0\.0.*feed.*global-jr install --project/);
+await assert.rejects(selectProject(a, "marker", source), /1\.0\.0.*feed.*global-jr install --project/);
 await unlink(manifest);
 await manageProject("install", {}, a);
 await check(a, 1);
@@ -120,16 +120,12 @@ await manageProject("update", { target: "stamp" });
 await linked(3);
 await manageProject("unlink", { target: "stamp" });
 assert(!existsSync(link));
-const projects = await globalProjects();
-assert.equal(projects.length, 2);
-const names = new Set<string>();
-for (const file of projects) {
-  const { name, description } = JSON.parse(await readFile(file, "utf8"));
-  names.add(name);
-  assert.equal(description, name === "stamp" ? "标记版本" : "相同内容的独立项目");
-  await check(file, name === "stamp" ? 3 : 2, "");
-}
-assert.deepEqual(names, new Set(["stamp", "other"]));
+const projects = await queryEntries("project", {});
+assert(Array.isArray(projects));
+assert.deepEqual(new Set(projects.map(({ name, version, description }) => [name, version, description])), new Set([
+  ["stamp", "3.0.0", "标记版本"], ["other", "2.0.0", "相同内容的独立项目"],
+]));
+assert.deepEqual((await discover()).map(entry => entry.name), ["stamp"]);
 console.log("独立命令冲突保护、参数传递、跟随本机更新、同摘要项目独立选版和解除链接后发现通过。");
 
 // 只替换 HTTPS 边界，其余解析、取件校验、落盘和运行均走真实入口。
@@ -166,25 +162,21 @@ try {
   const lock = join(dirname(remote), "jr.lock");
   const original = await readFile(lock, "utf8");
   assert.deepEqual(JSON.parse(original).plugins.marker.exports.actions.mark, action);
-  const old = await installedSource(remote, "marker", url);
   await check(remote, 1);
   for (const [fault, reason] of [["interrupt", /连接中断/], ["platform", /平台/], ["digest", /摘要/]] as const) {
     mode = fault;
     await assert.rejects(manageProject("update", {}, remote), reason);
     assert.equal(cliDownloads.has(fault), fault !== "platform", fault);
     assert.equal(await readFile(lock, "utf8"), original);
-    assert.equal(await installedSource(remote, "marker", url), old);
     await check(remote, 1);
   }
   mode = "success";
   await manageProject("update", {}, remote);
   globalThis.fetch = async () => { throw new Error("离线"); };
-  const selected = await installedSource(remote, "marker", url);
-  assert(selected);
+  const { file: selected } = await selectProject(remote, "marker", url);
   await check(remote, 2);
   await check(selected, 1, "inner.");
   assert(!(await loadProject(remote)).registry.has("marker.inner.mark"));
-  assert.deepEqual(await globalProjects(), projects);
 } finally {
   globalThis.fetch = nativeFetch;
 }

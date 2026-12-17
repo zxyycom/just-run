@@ -21,6 +21,11 @@ export async function replace(file: string, data: string) {
   }
 }
 
+function sameReference(a?: ProjectRef, b?: ProjectRef) {
+  if (!a || !b || typeof a === "string" || typeof b === "string") return a === b;
+  return a.project === b.project && a.source === b.source && a.version === b.version;
+}
+
 export async function projectState(file: string, original?: string) {
   // 读取仍经项目统一校验；只在需要改变声明时编辑未展开的 YAML 节点。
   const raw = original ?? "plugins: {}\n";
@@ -32,7 +37,7 @@ export async function projectState(file: string, original?: string) {
     if (Object.hasOwn(plugins, alias) && !Object.hasOwn(refs, alias)) {
       throw new Error(file + " plugins." + alias + "：已有同名模块");
     }
-    changes.set(alias, spec);
+    if (!sameReference(refs[alias], spec)) changes.set(alias, spec);
   }
 
   async function render() {
@@ -48,9 +53,10 @@ export async function projectState(file: string, original?: string) {
       }
       if (!spec) table.delete(alias);
       else if (isMap(previous) && typeof spec !== "string" && previous.has("project")) {
-        previous.set("project", spec.project);
-        if (spec.source) previous.set("source", spec.source);
-        if (spec.version) previous.set("version", spec.version);
+        const ref = refs[alias];
+        if (typeof ref === "string") throw new Error(file + " plugins." + alias + "：请直接编辑声明来源");
+        if (spec.source !== ref.source && spec.source) previous.set("source", spec.source);
+        if (spec.version !== ref.version && spec.version) previous.set("version", spec.version);
       } else if (isScalar(previous) && typeof spec !== "string" && spec.project === alias
         && !spec.source && spec.version) {
         // 保留范围简写的引号和行内注释。
@@ -68,8 +74,14 @@ export async function projectState(file: string, original?: string) {
     const next = yaml.toString({ lineWidth: 0 }).replaceAll("\n", raw.includes("\r\n") ? "\r\n" : "\n");
     const updated = await definition(next);
     for (const [alias, spec] of changes) {
-      if (spec ? !Object.hasOwn(updated.refs, alias) : Object.hasOwn(updated.plugins, alias)) {
+      if (spec ? !sameReference(spec, updated.refs[alias]) : Object.hasOwn(updated.plugins, alias)) {
         throw new Error(file + " plugins." + alias + "：请直接编辑声明来源");
+      }
+    }
+    // 清单引用可能让一次更改波及其他别名，不能留下与它们的锁不一致的声明。
+    for (const alias of new Set([...Object.keys(refs), ...Object.keys(updated.refs)])) {
+      if (!changes.has(alias) && !sameReference(refs[alias], updated.refs[alias])) {
+        throw new Error(file + " plugins." + alias + "：改动影响其他依赖，请直接编辑声明来源");
       }
     }
     return next;
@@ -92,6 +104,7 @@ export async function saveState(
   } catch (cause) {
     if (changed) {
       try {
+        if (await readText(file) !== next) throw new Error(file + "：写入期间清单已变化");
         if (original === undefined) await unlink(file);
         else await replace(file, original);
       } catch (rollback) {

@@ -35,6 +35,17 @@ const installed = join(dirname(file), JSON.parse(await readFile(file, "utf8")).e
 const globalEntry = join(lab.path, "global-jr.mjs");
 await copyFile(installed, globalEntry);
 
+// 成对提供的入口应一起链接、一起解除，不能留下只能访问当前项目的半套命令。
+const manage = (...args: string[]) => run(globalEntry, "", app, ...args);
+const bin = (name: string) => join(home, "bin", name + (process.platform === "win32" ? ".cmd" : ""));
+manage("use", release);
+manage("link", "jr");
+assert.throws(() => manage("unlink", "global-jr"), { status: 1, stderr: /成对管理/ });
+assert(existsSync(bin("jr")) && existsSync(bin("global-jr")));
+manage("unlink", "jr");
+assert(!existsSync(bin("jr")) && !existsSync(bin("global-jr")));
+manage("remove", "just-run");
+
 const script = 'console.log("enabled")';
 await writeFile(join(lab.path, "sample.mjs"), script);
 await writeFile(join(lab.path, "sample.yaml"), JSON.stringify({
@@ -48,6 +59,9 @@ await writeFile(join(home, "author/hello.mjs"), 'export default () => "from sour
 await writeFile(join(home, "jr.yaml"), "plugins: {dev: ./author/jr.yaml}");
 assert.equal(run(src, "global-jr", app, "hello", "say"), "from source");
 run(globalEntry, "", app, "install", "--project", ".");
+// 查询源和查看本地项目是两种范围，传入二者时不能静默忽略项目。
+assert.throws(() => run(globalEntry, "", app, "plugin", "list", "--project", ".", "--source", "local"),
+  { status: 2, stderr: /互斥/ });
 const lock = await readFile(join(app, "jr.lock"), "utf8");
 assert.equal(JSON.parse(lock).plugins.tool.version, "1.0.0");
 assert.equal(run(installed, "", sub, "tool.sample"), "enabled");
@@ -61,7 +75,7 @@ assert.deepEqual(names.sort(), ["hello", "sample"]);
 assert.equal(run(installed, "", lab.path, "sample"), "enabled");
 assert.throws(() => run(installed, "", app, "sample"), { status: 1, stderr: /找不到公开命令.*sample/ });
 run(globalEntry, "", app, "update", "sample");
-const launcher = join(home, "bin", process.platform === "win32" ? "sample.cmd" : "sample");
+const launcher = bin("sample");
 for (const entry of [src, installed]) {
   if (entry === installed) run(entry, "global-jr", app, "use", "../sample.yaml");
   run(entry, "global-jr", app, "link", "sample");

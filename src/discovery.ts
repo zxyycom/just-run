@@ -23,11 +23,11 @@ export function hasOwnCommands(project: ProjectDefinition) {
 }
 
 // 一次发现只查询一个环境，项目中没有的命令不能由全局命令补齐。
-export async function discover(file?: string, version?: string) {
+export async function discover(file?: ProjectDefinition | string, version?: string) {
   if (file) return listProject(file, version);
   const project = await globalDefinition();
   if (project && hasOwnCommands(project)) return listProject(project, version);
-  if (version !== undefined) throw new Error("找不到 jr.yaml，请在项目目录中运行");
+  if (version !== undefined) throw new Error("--version 需要项目依赖，请在项目目录中调用 jr，查询入口可指定 --project <目录>");
   if (!project) return [];
   // 全局工具使用公开命令名。按声明选取源码或锁定的制品，不能只枚举锁里的发行项。
   const commands = new Map<string, ProjectEntry>();

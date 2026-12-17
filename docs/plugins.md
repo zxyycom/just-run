@@ -1,27 +1,33 @@
 # 绑定插件
 
-请求用 `$实例名` 选择动作。先看[本地项目](projects.md#本地项目)如何把同一个函数用于命令和动作。单独试一个模块可直接使用[本地配置](../examples/local.yaml)；跨客户端运行时由[托管服务](hosting.md#准备与连接)管理实例。
-
-## 项目入口
-
-从 `jr.yaml` 选择要交给调用方的入口。清单中的路径相对清单文件。
-
-| 字段 | 谁能用、怎样取输入 |
-| --- | --- |
-| `plugins` | 通过别名绑定模块或依赖项目。声明 `exports` 时，这些依赖仅供项目内部使用；省略 `exports` 时，使用方可按别名访问成员，如 `$left.member.mark` |
-| `exports.actions` | 公开动作指向函数或组合请求，本地也能适配[原生命令](#原生命令)。调用者传 JSON 值，动作返回业务结果 |
-| `exports.cli` | 公开命令可指向处理参数和输出的 JS/TS 入口，或指向 YAML 请求。YAML 命令收到的 `$input` 是命令名之后的字符串数组 |
-| `commands`、`devPlugins` | 作者命令映射到请求文件，能额外使用开发依赖。`$input` 提供 `{file, args}`，即项目清单路径和参数数组 |
-
-组合请求用 `{$input: {}}` 读取本次调用的只读输入。例如[读取请求](../examples/mdpeek/reader/read.yaml)把输入交给 `$docs.probe` 的 `source` 槽位。组合中的单个 `run` 返回根动作结果，`tasks` 或 `variants` 返回逐项结果。外层 `jr run` 始终输出结果数组。嵌套和并发调用各自取参，见[项目工作流](../workflows/project.ts)。
-
-在请求中调用组合动作时，内部动作沿用父运行时的额度、只读限制和显式键复用规则，见 [`node workflows/composition.ts`](../workflows/composition.ts)。交付独立制品时，先看[固定组合的适用范围](projects.md#把固定组合打包成独立入口)。
+动作把请求中的一个输入值交给函数，取回一个结果。已有函数可以[直接按导出名调用](../README.md#运行第一个动作)。本页说明函数怎么接收输入、何时需要声明额外约束，以及如何使用其他动作。
 
 ## 模块与声明
 
-`count: ./plugins/count.mjs` 绑定[默认函数](../examples/plugins/count.mjs)，`add: ./math.mjs#add` 只绑定具名函数。普通函数只需接收 `input`，也可用第二个参数 `ctx`；返回 JSON 值或解析到该值的 Promise。需要 `key`、`resume` 或 `cancel` 时，用默认入口并在同一模块导出这些函数。
+在[项目清单](projects.md#项目清单)的 `exports.actions` 下公开动作，或在 `plugins` 下绑定模块供项目使用。按函数的导出方式选择绑定写法：
 
-附加约束写在带 `module` 的对象里。
+- `count: ./plugins/count.mjs` 使用[默认导出](../examples/plugins/count.mjs)。需要 `key`、`resume` 或 `cancel` 时，在同一模块中额外导出这些函数。
+- `sum: ./math.mjs#add` 只取具名函数 `add`，不带入模块里的其他钩子。`#` 紧跟路径。一个模块可以按不同名字绑定多个函数。
+
+函数接收 `input`，按需使用第二个参数 `ctx`；返回 JSON 值或解析到该值的 Promise。假设[请求](request-syntax.md#单次调用)写 `run: {$sum: {a: 7, b: 2}}`，那么 `input` 就是 `{a: 7, b: 2}`。具体业务字段由各插件定义，见[输入声明示例](../plugins/generate/input.schema.json)。
+
+要校验输入或结果，把路径展开为带 `module` 的对象。例如给加法函数补上数字约束：
+
+```yaml
+exports:
+  actions:
+    sum:
+      module: ./math.mjs#add
+      schema:
+        type: object
+        required: [a, b]
+        properties:
+          a: {type: number}
+          b: {type: number}
+      resultSchema: {type: number}
+```
+
+现在传 `b: '2'` 会在预览时失败。`resultSchema` 要等函数返回后才能检查。
 
 | 配置 | 作用 |
 | --- | --- |
@@ -32,84 +38,50 @@
 | `schema`、`resultSchema` | 分别校验输入与产出，替换输入时再校验一次。支持内联 Schema 或相对声明文件的 `.json` 路径 |
 | `uses` | 声明执行开始时的占用；嵌套调用同样生效 |
 
+## 项目入口
+
+要把多步调用作为一个入口复用，可以让 `exports.actions` 或 `exports.cli` 指向一份 [YAML 请求](request-syntax.md)。普通 JS/TS 命令直接从 `process.argv` 读参数。下面的 `$input` 只在组合请求中可用：
+
+| 请求文件由谁启动 | `{$input: {}}` 提供的只读值 |
+| --- | --- |
+| `exports.actions` 声明的动作 | 调用者传来的那个 JSON 值 |
+| `exports.cli` 声明的命令 | 命令名之后的字符串数组 |
+| `commands` 声明的作者命令 | `{file, args}`，即项目清单路径和参数数组 |
+
+`$input` 是局部只读动作，不能当作字符串插值。例如[读取请求](../examples/mdpeek/reader/read.yaml)把 `{$input: {}}` 放在 `$docs.probe` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。
+
+组合中的单个 `run` 返回根动作结果；`tasks` 或 `variants` 返回逐项结果数组。外层 `jr run` 仍把组合结果放在对应项的 `result` 中。在请求中调用组合动作时，内部动作沿用父运行时的额度、只读限制和显式键复用规则。交付独立制品时，先看[固定组合的适用范围](distribution.md#把固定组合打包成独立入口)。
+
 ## 嵌套调用与复用
 
-[示例插件](../examples/plugins/video.mjs)用 `await ctx.get(item.from)` 取直接值或读取只读动作，用 `await ctx.call(item.via, source)` 显式执行上传。传入原槽位中的表达式，第二个参数可整体替换该动作的输入。未访问的槽位只预检。
+声明 `slots` 后，插件按需取用槽位。`await ctx.get(value)` 取得直接值或只读动作的结果；`await ctx.call(action, input)` 调用槽位中的动作，第二个参数可整体替换该动作的输入。传入原槽位中的表达式。未访问的槽位只预检。
 
 同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按实例名、版本和键共享在执行的调用或成功结果。不同授权范围应隔离运行时。
 
 ## 回调参数
 
-上传器只接收字符串，但写请求时还没有素材。用 `callbacks` 先指定目标，待调用方取到素材再传实参。[安装 jr](projects.md#构建并安装-jr) 后，在新的示例目录中创建 `consumer/`，进入该目录准备以下文件。
-
-`jr.yaml` 中用 `callbacks` 按 JSON Pointer 声明回调，路径本身就是槽位：
+如果写请求时只知道要调用哪个动作，运行时才有实参，可以用 `callbacks` 按 JSON Pointer 声明回调。路径本身就是槽位。以下片段约定上传动作接收字符串、返回字符串：
 
 ```yaml
-plugins:
-  generate:
-    module: ./generate.mjs
-    callbacks:
-      /upload: {schema: {type: string}, resultSchema: {type: string}}
-  store:
-    module: ./store.mjs
-    schema: {type: string}
+callbacks:
+  /upload: {schema: {type: string}, resultSchema: {type: string}}
 ```
 
-`generate.mjs` 写 `export default (input, ctx) => ctx.call(input.upload, input.image);`，`store.mjs` 写 `export default value => "offline://" + value;`。把下面一行保存为 `request.yaml`：
+- **预览**：普通 `slots` 按目标输入约束检查原值。回调用 `upload: {$store: {}}` 指定目标，预览检查绑定和空对象占位。
+- **调用**：`await ctx.call(input.upload, input.image)` 传入实参。先检查回调的 `schema`，再检查目标动作的输入约束。
+- **返回**：先检查目标的 `resultSchema`，再检查回调的返回约定。复用同键结果时仍按本次调用方的约定检查。
 
-```yaml
-run: {$generate: {image: frame, upload: {$store: {}}}}
-```
+## 从声明生成帮助和校验规则
 
-1. `jr preview request.yaml` 检查回调表达式、目标绑定和空对象占位。普通 `slots` 会按目标输入规则检查原值；本例的 `store` 只收字符串，在普通槽位传 `{}` 会预检失败。
-2. `jr run request.yaml` 返回 `[{"id":"default","result":"offline://frame"}]`。`ctx.call` 传入的实参先通过回调的 `schema`，再满足目标的输入要求。把 `image` 换成数字，预览仍通过，运行会在执行 `store` 前失败。
-3. 结果先满足目标的 `resultSchema`，再按调用方的回调返回约定验收。复用同键结果时仍检查本次调用方的要求；未取用的回调不执行。
+在动作的 `module` 旁写 `declaration: {file: ./input.d.ts, export: GenerateInput}`。`file` 相对项目清单，`export` 是输入类型的导出名。
 
-### 从声明生成帮助和校验规则
-
-沿用[回调示例](#回调参数)，在 `consumer/` 旁新建 `author/`，复制一份 `generate.mjs` 到其中，并写入 `author/input.d.ts`：
-
-```ts
-export interface GenerateInput {
-  image: string
-  /** 上传素材并返回地址。 */
-  upload: (source: string) => Promise<string>
-}
-```
-
-在作者的 `jr.yaml` 中指定导出类型，`file` 相对该清单：
-
-```yaml
-name: media
-version: 1.0.0
-description: 用指定的上传器处理素材
-exports:
-  actions:
-    generate:
-      module: ./generate.mjs
-      declaration: {file: ./input.d.ts, export: GenerateInput}
-```
-
-1. 在 `author/` 用源码执行 `node "<仓库根>/src/cli.ts" build` 和 `node "<仓库根>/src/cli.ts" publish`，将 `<仓库根>` 换成 Just Run 仓库的绝对路径。需要 Bun 和[源码依赖](../README.md#从本仓运行)，默认生成 `author/feed/jr.yaml`。
-2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store`。把原请求里的 `$generate` 改成 `$media.generate`，`image` 用 `frame`。
-3. 在 `consumer/` 执行 `jr install`，然后用 `jr plugin info media.generate` 核对 `/upload` 的参数、返回类型和注释。`jr run request.yaml` 的 `result` 仍是 `"offline://frame"`。
-
-[声明插件](../plugins/declarations/index.ts)在构建时从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`。`declaration` 与手写 `schema`、`slots`、`callbacks` 互斥。无法转换时按导出名和字段路径定位。使用方无需声明源或编译器。复跑：[`node workflows/declarations.ts`](../workflows/declarations.ts)。
+[声明插件](../plugins/declarations/index.ts)在构建时从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`。`declaration` 与手写 `schema`、`slots`、`callbacks` 互斥。无法转换时按导出名和字段路径定位。使用方安装发行版后即可使用生成的规则。见[手写回调与声明生成示例](../examples/plugin-callbacks.md)。
 
 ## 原生命令
 
-在本地项目动作中用 `native` 指定程序名或路径。含目录的相对程序路径按清单位置解析。固定 `args` 后追加请求传入的字符串数组，不经过 shell。参数中的路径原样传给程序，子进程沿用调用时的工作目录。
+已有 Node 命令要保留终端用法，直接[声明命令入口](projects.md#已有命令)。要在请求里调用输出 JSON 的程序，可在本地项目的动作声明中用 `native` 代替 `module`，指定程序名或路径，见[声明](../examples/decision/jr.yaml)和[请求](../examples/decision/list.yaml)。含目录的相对程序路径按清单位置解析。固定 `args` 后追加请求传入的字符串数组，不经过 shell。参数中的路径原样传给程序，子进程沿用调用时的工作目录。
 
 程序成功时，动作把标准输出解析成 JSON；标准错误原样转发。非零退出时，[`NativeExit`](../src/native.ts) 的 `exitCode` 保留退出码，`output` 保留能解析为 JSON 的标准输出。`jr run` 以对应状态退出，把该 JSON 写到标准错误。
-
-## 外部工具复跑
-
-从仓库根目录运行。按示例说明准备外部工具，工作流在临时目录使用随仓样例。
-
-| 命令 | 输入与验收 |
-| --- | --- |
-| [`node workflows/mdpeek.ts "<mdpeek 源码目录>"`](../workflows/mdpeek.ts) | [mdpeek 示例](../examples/mdpeek/README.md)：对照正文、引用、预算和退出码，核对嵌套调用与项目外发现 |
-| [`node workflows/native.ts "<decision-records 可执行文件>"`](../workflows/native.ts) | [Decision 示例](../examples/decision/README.md)：对照合成记录、索引来源、空结果、警告和两种非零退出 |
 
 ## 占用、失败与接续
 

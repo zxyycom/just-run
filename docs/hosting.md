@@ -4,7 +4,24 @@
 
 ## 准备与连接
 
-按[从本仓运行](../README.md#从本仓运行)准备环境。已有服务时直接选用下方连接方式。自行试跑时，在仓库根目录下的空目录 `.local/` 中新建 `service.yaml`，选用空闲回环端口。此例仅适用于受信的单用户环境：未设 `auth` 时，能直接连接本机端口的进程拥有管理权。
+已有服务时，按下表连接。自行试跑可直接看[本机示例](#本机示例)。
+
+| 连接方式 | 行为 |
+| --- | --- |
+| `--connect 地址` | 只连接。省略连接选项时用 `127.0.0.1:7310` |
+| `--config .local/service.yaml` | 从受信服务配置读取 `listen`，与 `--connect` 二选一 |
+| `--config .local/service.yaml --start` | 优先复用已有服务，仅在确认拒绝连接时按配置启动 |
+
+请求顶层的 `scheduler` 只供 `submit` 选连接，与[本批额度和优先级 `schedule`](request-syntax.md#调度) 分开。如需在请求中指定连接，以下两种写法选其一：
+
+- `scheduler.config` 相对请求文件解析，须显式传入指向同一文件的 `--config`。
+- `scheduler.connect` 指定地址，与 `--config` 互斥。显式 `--connect` 须与它同源；携带 `--inputs` 或 `--token-env` 时必须显式指定。
+
+共享环境可在服务配置顶层加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，服务进程从环境取得不同的值。客户端用 `--token-env JR_USER` 或 `--token-env JR_ADMIN` 选择权限。每个服务只承载同一数据授权范围，普通用户也能查询和控制该服务的其他批次。跨机器连接由部署方提供受信 HTTPS 入口，客户端必须指定 `--token-env`。
+
+## 本机示例
+
+按[源码入口](development.md#从本仓运行)准备环境，在仓库根目录下的空目录 `.local/` 中新建 `service.yaml`，选用空闲回环端口。此例仅适用于受信的单用户环境：未设 `auth` 时，能直接连接本机端口的进程拥有管理权。
 
 ```yaml
 listen: '127.0.0.1:7310'
@@ -26,22 +43,9 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 `submit` 返回批次 `id: "trial"` 表示服务已接管，成功与否看每项结果。核对 `wait` 返回的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。确认是自己启动的示例后，用 `node src/cli.ts shutdown --connect 127.0.0.1:7310` 关闭。
 
-| 连接方式 | 行为 |
-| --- | --- |
-| `--connect 地址` | 只连接。省略连接选项时用 `127.0.0.1:7310` |
-| `--config .local/service.yaml` | 从受信服务配置读取 `listen`，与 `--connect` 二选一 |
-| `--config .local/service.yaml --start` | 优先复用已有服务，仅在确认拒绝连接时按配置启动 |
-
-请求顶层的 `scheduler` 只供 `submit` 选连接，与[本批额度和优先级 `schedule`](../README.md#在当前进程调度) 分开。如需在请求中指定连接，以下两种写法选其一：
-
-- `scheduler.config` 相对请求文件解析，须显式传入指向同一文件的 `--config`。
-- `scheduler.connect` 指定地址，与 `--config` 互斥。显式 `--connect` 须与它同源；携带 `--inputs` 或 `--token-env` 时必须显式指定。
-
-共享环境可在服务配置顶层加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，服务进程从环境取得不同的值。客户端用 `--token-env JR_USER` 或 `--token-env JR_ADMIN` 选择权限。每个服务只承载同一数据授权范围，普通用户也能查询和控制该服务的其他批次。跨机器连接由部署方提供受信 HTTPS 入口，客户端必须指定 `--token-env`。
-
 ## 根据回执继续
 
-`submit` 接受[请求文件或实例名加字符串](../README.md#写请求)。建议预先用 `--id` 指定唯一提交号，省略时自动生成。记录保留期间，服务按实际收到的请求判断：同号同内容返回原批次，同号异内容报 409。
+`submit` 接受[请求文件或实例名加字符串](request-syntax.md#单次调用)。建议预先用 `--id` 指定唯一提交号，省略时自动生成。记录保留期间，服务按实际收到的请求判断：同号同内容返回原批次，同号异内容报 409。
 
 **提交中断先查原号**，沿用原服务和原绑定。404 表示该服务当前没有记录，连接或授权失败表示查询未成功；两者都不能证明上游未受理。先核实原单，再为改过输入或发布目标的请求另取新号。
 
@@ -83,7 +87,9 @@ node src/cli.ts status --connect 127.0.0.1:7310 trial
 
 ## 激活项目动作
 
-要把[已安装的发行项目](projects.md#安装与选版)中的公开动作绑定到服务，先在使用方安装，再由管理员激活。服务运行期间，`jr update` 更新项目锁，`manage register` 才切换新提交使用的版本。
+要把[已安装的发行项目](installation.md#安装与选版)中的公开动作绑定到服务，先在使用方安装，再由管理员激活。服务运行期间，`jr update` 更新项目锁，`manage register` 才切换新提交使用的版本。
+
+`init.plugins` 负责初始化，`catalog` 提供运行中可切换的绑定。`project` 相对服务配置定位使用方的 `jr.yaml`，`alias` 是依赖别名，`action` 是项目公开的动作名。
 
 下面是[两版 Generate 工作流](../workflows/project-host.ts)的服务配置片段。在仓库根目录用 `node workflows/project-host.ts` 复跑（需要 Bun）。工作流准备两版制品和两个回环站点，分别模拟旧单和新单。
 
@@ -96,9 +102,9 @@ catalog:
   next: {project: ./jr.yaml, alias: media, action: generate, version: 2.0.0}
 ```
 
-1. **准备使用方**：`project` 相对服务配置，指向使用方的 `jr.yaml`。让 `plugins.media` 指向发行描述，在使用方目录用与服务相同的 `JR_HOME` 执行 `jr install`。确认 `jr.lock` 锁定 `1.0.0`，备份这份锁并保留原制品。
+1. **准备使用方**：让 `plugins.media` 指向发行清单，在使用方目录用与服务相同的 `JR_HOME` 执行 `jr install`。确认 `jr.lock` 锁定 `1.0.0`，备份这份锁并保留原制品。
 2. **冷启动并提交**：`init.plugins.shot` 将 `media` 的公开动作 `generate` 绑定为服务实例 `shot`。客户端请求写 `run: {$shot: {prompt: synthetic}}`。
-3. **准备第二版**：发行描述指向 `2.0.0` 后，在使用方目录执行 `jr update media`。用 `manage inspect` 核对 `shot` 的 `1.0.0` 仍为 `active: true`。
+3. **准备第二版**：发行清单指向 `2.0.0` 后，在使用方目录执行 `jr update media`。用 `manage inspect` 核对 `shot` 的 `1.0.0` 仍为 `active: true`。
 4. **切换新提交**：管理员沿用原连接执行 `manage register '{"name":"shot","alias":"next"}'`。这里的 `next` 指服务的 `catalog.next`。再查 `manage inspect`，确认 `shot` 的 `2.0.0` 同时为 `active: true` 和 `available: true`。
 
 [重启恢复](#保存和恢复)按已保存的版本和摘要核对绑定。示例中，旧件缺失或同版换件时，旧版显示 `available: false`，中断的旧项为 `unconfirmed`，新版仍能接单。补齐原件再重启，工作流核对旧站 `job-1` 累计提交一次、查单两次、取件一次。

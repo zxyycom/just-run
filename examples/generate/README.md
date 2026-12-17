@@ -2,13 +2,13 @@
 
 用合成字节和[回环上游](upstream.ts)验证上传复用、独立生成和中断接续。示例无需真实素材或站点账号。
 
-按[从本仓运行](../../README.md#从本仓运行)安装依赖，在 Just Run 根目录选择工作流。排查原单见[按阶段接续](#按阶段接续)；接入渠道或图床见[提交分类与上传协议](references/protocol.md)。
+按[从本仓运行](../../docs/development.md#从本仓运行)安装依赖，在 Just Run 根目录选择工作流。排查原单见[按阶段接续](#按阶段接续)；接入渠道或图床见[提交分类与上传协议](references/protocol.md)。
 
 | 命令 | 核对结果 |
 | --- | --- |
 | [`node workflows/generate.ts`](../../workflows/generate.ts) | 十条同图请求复用同一上传实例，只存一份、上传一次、生成十次；断连后按原单对账 |
 | [`node workflows/faults.ts`](../../workflows/faults.ts) | 第二次未知错误后重启，第三次仍停发；异站和在途任务继续，恢复后只补等待项 |
-| [`node workflows/delivery.ts`](../../workflows/delivery.ts) | 先用 [`bun run build`](../../README.md#维护与复跑) 构建。首次查单时关闭服务，重启后续查 `job-1`：上传一次、提交一次、查单两次、取件一次 |
+| [`node workflows/delivery.ts`](../../workflows/delivery.ts) | 先用 [`bun run build`](../../docs/development.md#维护与复跑) 构建。首次查单时关闭服务，重启后续查 `job-1`：上传一次、提交一次、查单两次、取件一次 |
 
 ## 选择素材来源
 

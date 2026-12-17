@@ -9,7 +9,7 @@
 
 ## 从源码试跑
 
-按[仓库说明](../../README.md#从本仓运行)准备依赖和 Bun，在仓库根运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts) 验证离线交付。手动试跑时，在仓库根新开 PowerShell 7.4+ 会话：
+按[仓库说明](../../docs/development.md#从本仓运行)准备依赖和 Bun，在仓库根运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts) 验证离线交付。手动试跑时，在仓库根新开 PowerShell 7.4+ 会话：
 
 ```powershell
 $jr = (Resolve-Path src/cli.ts).Path
@@ -41,7 +41,7 @@ node $jr generate status trial/receipt.json
 - 命令调用 [`main(process.argv.slice(2), provider)`](cli.ts)。
 - 动作调用 [`createAction(provider)`](action.ts)，导出返回的 `default`、`resume` 和 `cancel`。
 
-参照[清单](jr.yaml)声明入口、额度和[动作输入](input.schema.json)，按[项目流程](../../docs/projects.md#构建与发布)发布。安装时选用自己的项目名。绑定的入口直接使用包内渠道，真实凭据在调用时从包外读取。
+参照[清单](jr.yaml)声明入口、额度和[动作输入](input.schema.json)，按[项目流程](../../docs/distribution.md#构建与发布)发布。安装时选用自己的项目名。绑定的入口直接使用包内渠道，真实凭据在调用时从包外读取。
 
 ## 运行时指定渠道
 
@@ -57,7 +57,7 @@ node $jr generate status trial/receipt.json
 
 ## 托管生成
 
-1. **安装项目依赖**：在使用方的 `jr.yaml` 中[声明依赖](../../docs/projects.md#在本地项目中按名称声明依赖)，执行 `jr install`。沿用离线示例时，在 `$lab/jr.yaml` 写入 `plugins: {media: {project: generate, source: local}}`，在 `$lab` 运行 `node $jr install`。
+1. **安装项目依赖**：在使用方的 `jr.yaml` 中[声明依赖](../../docs/installation.md#在本地项目中按名称声明依赖)，执行 `jr install`。沿用离线示例时，在 `$lab/jr.yaml` 写入 `plugins: {media: {project: generate, source: local}}`，在 `$lab` 运行 `node $jr install`。
 2. **配置服务进程**：沿用安装时的 `JR_HOME`，将 `JR_GENERATE_ROOT` 设为服务状态文件同级 `blobs` 目录的绝对路径。运行时绑定渠道的服务还需设置 `JR_GENERATE_PROVIDER`。
 3. **绑定动作**：按[服务配置](../../docs/hosting.md#准备与连接)设置连接和状态文件。下例配置与使用方清单同目录，首次初始化时将 `media.generate` 绑定为 `shot`：
 

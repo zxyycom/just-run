@@ -9,7 +9,7 @@
 
 ## 从源码试跑
 
-按[仓库说明](../../docs/development.md#从本仓运行)准备依赖和 Bun，在仓库根运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts) 验证离线交付。手动试跑时，在仓库根新开 PowerShell 7.4+ 会话：
+按[仓库说明](../../docs/development.md#从本仓运行)准备依赖和 Bun，在仓库根运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts) 验证离线交付。手动试跑时，在仓库根新开 PowerShell 7.4+ 会话。若已构建 JR，可把第一行的 `src/cli.ts` 换成 `dist/just-run.min.mjs`，两种方式都在本会话显式选择全局入口：
 
 ```powershell
 $jr = (Resolve-Path src/cli.ts).Path

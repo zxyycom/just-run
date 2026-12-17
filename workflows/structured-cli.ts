@@ -14,14 +14,16 @@ const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
 };
-function run(cwd: string, ...args: string[]) {
+function execute(as: "global-jr" | undefined, cwd: string, ...args: string[]) {
   const { status, stdout, stderr, error } = spawnSync(process.execPath, args, {
-    cwd, env: { ...env, JR_TEST_MARKER: join(cwd, "loaded") }, encoding: "utf8", windowsHide: true,
+    cwd, env: { ...env, JR_INVOKED_AS: as, JR_TEST_MARKER: join(cwd, "loaded") }, encoding: "utf8", windowsHide: true,
   });
   if (error) throw error;
   assert.equal(status, 0, stderr);
   return stdout;
 }
+const run = execute.bind(null, undefined);
+const global = execute.bind(null, "global-jr");
 
 function verify(cwd: string, ...entry: string[]) {
   const marker = join(cwd, "loaded");
@@ -94,16 +96,15 @@ export function list(input: { model: string }) { return input; }`);
   const out = join(temp.path, "jr");
   run(root, src, "build", out);
   const jr = join(out, "just-run.min.mjs");
-  const global = join(out, "global-jr.min.mjs");
-  run(project.path, global, "build");
-  run(project.path, global, "publish");
+  global(project.path, jr, "build");
+  global(project.path, jr, "publish");
   const installed = join(project.path, "installed");
   await mkdir(installed);
   await put("installed/jr.yaml", "plugins: {pack: ../feed/jr.yaml}");
-  run(installed, global, "install", "--project", ".");
+  global(installed, jr, "install", "--project", ".");
   assert.equal(run(installed, jr, "pack.tools", "--help"), sourceHelp);
   assert.equal(run(installed, jr, "pack.hi").trim(), "hello");
-  const [row] = JSON.parse(run(installed, global, "run", "pack.hi", "Jin"));
+  const [row] = JSON.parse(global(installed, jr, "run", "pack.hi", "Jin"));
   assert.equal(row.result, "hello Jin");
   assert(!existsSync(join(installed, "loaded")), "已安装命令显示帮助不应加载业务模块");
   await copyFile(join(project.path, "feed/1.0.0/tools.mjs"), standalone);

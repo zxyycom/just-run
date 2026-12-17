@@ -1,4 +1,4 @@
-// node workflows/root-manifest.ts：在临时副本中改动来源项目，核对两种发行入口。
+// node workflows/root-manifest.ts：在临时副本中改动来源项目，核对源码和同一制品的两个入口。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } from "node:fs/promises";
@@ -58,11 +58,12 @@ const src = join(project, "src/cli.ts");
 const out = join(lab.path, "dist");
 const globalSource = command(src, "global-jr");
 globalSource(project, "build", out);
-const renamed = join(lab.path, "manager.mjs");
-await rename(join(out, "global-jr.min.mjs"), renamed);
+// 即使改成全局入口的名字，未指定 JR_INVOKED_AS 时仍用清单的 defaultCli。
+const renamed = join(lab.path, "global-jr.mjs");
+await rename(join(out, "just-run.min.mjs"), renamed);
 for (const [nearest, global] of [
   [command(src), globalSource],
-  [command(join(out, "just-run.min.mjs")), command(renamed)],
+  [command(renamed), command(renamed, "global-jr")],
 ]) {
   assert.equal(nearest(app, "run"), "local command");
   assert.match(global(app, "--help"), /Just Run/);

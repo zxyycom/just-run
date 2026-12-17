@@ -34,6 +34,7 @@ buildRuntime:
 
 defs:
   runtime:
+    file: just-run.min.mjs
     module: ./plugins/build/standalone.ts
     start: ./plugins/build/start.ts
   cli:

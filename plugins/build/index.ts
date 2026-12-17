@@ -3,7 +3,7 @@ import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { stringify } from "yaml";
 import { checkSchemas, digest } from "../../src/bindings.ts";
@@ -96,7 +96,7 @@ async function compileEntry(base: string, { source, tree }: Entry, target: strin
   return { inputs, exports: out.exports, entry: report.inputs[out.entryPoint] };
 }
 
-// 每个入口单独打包。用 Bun 报告核对实际导出与依赖，不执行作者模块。
+// 每个制品单独打包。用 Bun 报告核对实际导出与依赖，不执行作者模块。
 async function bundle(base: string, item: Entry, target: string, main: string, requests: Iterable<string>) {
   const { source, members, tree } = item;
   const out = await compileEntry(base, item, target, main);
@@ -127,7 +127,7 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
   const { args } = project;
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
   const definition = await projectDefinition(project);
-  const { file, doc, limits } = definition;
+  const { file, doc, limits, defaultCli } = definition;
   if (!doc.exports) throw new Error(file + "：构建需要 exports");
   checkRuntime(doc.runtime, file);
   const base = dirname(file);
@@ -139,6 +139,18 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     const composition = tree || /\.ya?ml$/i.test(entry) ? kind : undefined;
     if (!composition && !/\.[cm]?[jt]s$/.test(entry)) throw new Error(source + "：需要 JS、TS 模块或 YAML 组合入口");
     const prior = entries.get(name);
+    if (prior?.tree && tree) {
+      const first = prior.tree;
+      // 树中的 call 只是短键，必须同时核对每个键在声明项目中的实际绑定。
+      if (first.runtime?.module !== tree.runtime?.module || first.runtime?.start !== tree.runtime?.start
+        || !isDeepStrictEqual(first.tree, tree.tree) || !isDeepStrictEqual(first.targets, tree.targets)) {
+        throw new Error(name + "：制品路径冲突，" + first.name + " 与 " + tree.name + " 的命令树、绑定或运行时不一致");
+      }
+      first.launches ??= new Map([[first.name, first.runtime?.options]]);
+      first.launches.set(tree.name, tree.runtime?.options);
+      if (defaultCli && first.launches.has(defaultCli)) first.defaultCli = defaultCli;
+      return prior;
+    }
     if ((!prior && outputs.has(name.toLowerCase())) ||
         (prior && (tree || prior.tree || prior.source !== entry || prior.composition !== composition))) {
       throw new Error(name + "：制品路径冲突");
@@ -200,7 +212,9 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
       checkName(key, at);
       const tree = kind === "cli" ? commands.get(key) : undefined;
       if (kind === "cli") commandName(key);
-      const output = kind === "cli" ? filename(Object.hasOwn(cli, key) ? cli[key] : key + ".mjs") : undefined;
+      const output = kind === "cli"
+        ? filename(Object.hasOwn(cli, key) ? cli[key] : tree?.runtime?.file ?? key + ".mjs")
+        : undefined;
       if (tree && output) {
         add(output, file, "cli", undefined, tree);
         items[key] = { ...entryInfo(tree.tree, doc, at), module: output };

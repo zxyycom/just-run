@@ -36,7 +36,7 @@ export type Entry = {
   example?: string;
   help?: string;
 } & (
-  | { kind: "cli"; entry: string; manifest: string; terminal?: boolean } & (CommandTree | { tree?: never; targets?: never })
+  | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean } & (CommandTree | { tree?: never; targets?: never })
   | { kind: "action"; entry?: never; manifest?: never } & Omit<Binding, "plugin">
 );
 
@@ -210,7 +210,7 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
         if ("native" in spec) throw new Error(at + "：需要命令入口，不能指定 native");
         const module = text(spec.module, at + ".module");
         const terminal = terminalMode(spec.output, module, at);
-        register({ ...info, entry: resolve(base, module), terminal: terminal || undefined }, "export");
+        register({ ...info, exportName: name, entry: resolve(base, module), terminal: terminal || undefined }, "export");
       }
     }
   }

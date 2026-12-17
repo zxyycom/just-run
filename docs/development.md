@@ -11,21 +11,21 @@ cd just-run
 
 已有检出或切换版本后，在仓库根运行 `git submodule update --init --recursive`。在根目录用 `pnpm install --frozen-lockfile` 恢复依赖，运行 `node src/cli.ts --help` 查看帮助。
 
-**在当前会话使用两个入口**：源码 `node src/cli.ts` 默认按[根清单](../jr.yaml)的 `defaultCli: jr` 启动。`JR_INVOKED_AS` 可选 `jr` 或 `global-jr`，源码按导出名读取对应的 `buildRuntime` 启动参数。[独立文件](distribution.md#独立构建-just-run)在构建时绑定参数，直接运行对应文件。
+**在当前会话使用两个入口**：`node src/cli.ts` 和 `node dist/just-run.min.mjs` 都按[根清单](../jr.yaml)的 `defaultCli: jr` 启动。设 `JR_INVOKED_AS=global-jr` 时，两者都使用 `buildRuntime.global-jr.options` 中的启动参数。
 
-在仓库根打开 PowerShell 7.4+，粘贴以下定义。函数记住源码的绝对路径，切换目录后仍以当前目录为工作目录，只在调用期间设置入口名。
+在仓库根打开 PowerShell 7.4+，粘贴以下定义。若使用[独立文件](distribution.md#独立构建-just-run)，把第一行的 `./src/cli.ts` 换成 `./dist/just-run.min.mjs` 或实际路径。函数保留入口文件的绝对路径，切换目录后仍以当前目录为工作目录，只在调用期间设置入口名。
 
 ```powershell
 $jrEntry = (Resolve-Path ./src/cli.ts).Path
-function Invoke-JrSource($name) {
+function Invoke-JrEntry($name) {
   $previous = $env:JR_INVOKED_AS
   try {
     $env:JR_INVOKED_AS = $name
     node $jrEntry @args
   } finally { $env:JR_INVOKED_AS = $previous }
 }
-function jr { Invoke-JrSource jr @args }
-function global-jr { Invoke-JrSource global-jr @args }
+function jr { Invoke-JrEntry jr @args }
+function global-jr { Invoke-JrEntry global-jr @args }
 ```
 
 在同一会话验证[笔记项目](../examples/command-tree/jr.yaml)：
@@ -49,7 +49,7 @@ try {
 
 1. [根清单](../jr.yaml)的 `exports.cli.jr` 和 `exports.cli.global-jr` 都引用 `$/defs/cli`。`defs.cli.commands` 合并[项目管理](../plugins/just-run/project/jr.yaml)、[构建发布](../plugins/build/jr.yaml)、[本地执行](../plugins/just-run/local/jr.yaml)和[调度服务](../plugins/just-run/service/jr.yaml)的命令。签名、帮助和动作绑定由提供命令的项目维护。
 2. 在仓库根运行 `node src/cli.ts run --help` 核对本地执行项目的签名。用 `node src/cli.ts project inspect plugins/just-run/local/jr.yaml` 查看该项目的[声明](projects.md#读取展开后的清单)。命令动作接收具名字段；根转发用 `argv: true` 保留原始参数。
-3. 顶层 `commands` 选择[构建](../requests/build.yaml)和[发布](../requests/publish.yaml)请求；请求用到的开发依赖在 `devPlugins` 声明。交付前[重新构建两个独立文件](distribution.md#独立构建-just-run)，按[安装示例](installation.md#构建并安装-jr)核对同一目录下两个入口的管理范围。
+3. 顶层 `commands` 选择[构建](../requests/build.yaml)和[发布](../requests/publish.yaml)请求；请求用到的开发依赖在 `devPlugins` 声明。共享文件名由 `defs.runtime.file` 指定。交付前[重新构建](distribution.md#独立构建-just-run)，按[安装示例](installation.md#构建并安装-jr)核对同一个文件在同一目录下的两种管理范围。
 
 ## 维护与复跑
 
@@ -67,7 +67,7 @@ try {
 | 两轮自构建、发布与首装 | [`node workflows/build.ts`](../workflows/build.ts) · [`node workflows/release.ts`](../workflows/release.ts) · 构建后运行 [`node workflows/bootstrap.ts <输出目录>`](../workflows/bootstrap.ts) |
 | 组合运行与[独立打包](distribution.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](../workflows/composition.ts) · [`node workflows/build-composition.ts`](../workflows/build-composition.ts) |
 | 回调与外部工具 | [`node workflows/declarations.ts`](../workflows/declarations.ts) · [mdpeek 对照](../examples/mdpeek/README.md) · [Decision 查询](../examples/decision/README.md) |
-| Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts) 单独构建并安装 Generate；[托管交付](../examples/README.md#组合交付和接入工具)用 [`node workflows/delivery.ts <输出目录>`](../workflows/delivery.ts)，传入包含两份 JR 制品的输出目录。两者都需要 Bun |
+| Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts) 单独构建并安装 Generate；[托管交付](../examples/README.md#组合交付和接入工具)用 [`node workflows/delivery.ts <输出目录>`](../workflows/delivery.ts)，传入含 `just-run.min.mjs` 的构建目录。两者都需要 Bun |
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
 
 设计取舍与复核依据见[候选决策与选型调查](records.md)。

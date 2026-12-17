@@ -4,36 +4,42 @@
 
 ## 独立构建 Just Run
 
-在仓库根按[源码运行说明](development.md#从本仓运行)准备依赖，另备 Bun。运行 `node src/cli.ts build <输出目录>`。[根清单](../jr.yaml)用 `defs` 给两个导出复用一份命令树，[构建请求](../requests/build.yaml)分别指定产物名：
+按[源码运行说明](development.md#从本仓运行)准备依赖，另备 Bun。在仓库根运行 `node src/cli.ts build <输出目录>`。只需复制 `just-run.min.mjs` 就能在源码目录外用 Node 运行 JR。发布时还需保留 `build.json`：其中 `exports.cli.jr` 和 `exports.cli.global-jr` 的 `module` 都是 `just-run.min.mjs`，`files` 中只有这一份制品。
 
-| 导出 | 独立文件 | JR 启动参数 `environment` |
-| --- | --- | --- |
-| `exports.cli.jr` | `just-run.min.mjs` | `nearest`：最近的项目，没有项目才用全局 |
-| `exports.cli.global-jr` | `global-jr.min.mjs` | `global`：直接用全局 |
-
-每个文件都包含命令树和所需实现，可在源码目录外单独用 Node 运行。环境选择随制品交付，改名不改变行为。按[临时目录示例](installation.md#构建并安装-jr)验证两个入口。可选项目如 [Generate](../plugins/generate/jr.yaml) 需[单独构建和安装](../plugins/generate/README.md#从源码试跑)。
+源码和独立文件都默认启动 `jr`；设 `JR_INVOKED_AS=global-jr` 选择全局入口。按[临时目录示例](installation.md#构建并安装-jr)验证两个入口和各自的链接。可选项目如 [Generate](../plugins/generate/jr.yaml) 需[单独构建和安装](../plugins/generate/README.md#从源码试跑)。
 
 ### 运行时与启动参数
 
-普通命令树使用默认运行时。需要自定义时，在顶层 `buildRuntime` 下用已导出的命令树名称作键。下面是 JR 两个入口的等价配置：
+普通命令树使用默认运行时。需要自定义时，在顶层 `buildRuntime` 下用已导出的命令树名称作键。[JR 根清单](../jr.yaml)的两个导出都引用 `$/defs/cli`，启动时只区分 `options.environment`。以下是相关片段：
 
 ```yaml
+defaultCli: jr
+defs:
+  runtime:
+    file: just-run.min.mjs
+    module: ./plugins/build/standalone.ts
+    start: ./plugins/build/start.ts
 buildRuntime:
   jr:
-    module: ./plugins/build/standalone.ts
-    start: ./plugins/build/start.ts
-    options: {environment: nearest}
+    $merge: [$/defs/runtime, {options: {environment: nearest}}]
   global-jr:
-    module: ./plugins/build/standalone.ts
-    start: ./plugins/build/start.ts
-    options: {environment: global}
+    $merge: [$/defs/runtime, {options: {environment: global}}]
 ```
 
 - `module` 指定[运行时](../plugins/build/standalone.ts)，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。构建插件还会把运行时打包进制品，供后续构建使用。只指定 `module` 可将整项简写为路径。`module` 和 `start` 都指向本地 JS/TS 文件，相对路径以清单所在目录为准。
 - 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand, options)`，自行处理参数和输出。`await defaultCommand(args)` 接收字符串数组，返回含 `stdout`、`stderr` 和 `exitCode` 的结果。
-- `buildRuntime.<命令>.options` 是可选的 JSON 对象，只有指定 `start` 才能填写。填写时作为第二个参数传给启动函数，省略时只传 `defaultCommand`。上例的 `environment` 由 [JR 启动模块](../plugins/build/start.ts)解释，取值为 `nearest` 或 `global`，并传递给管理命令。
+- `options` 是可选的 JSON 对象，只有指定 `start` 才能填写。填写时作为第二个参数传给启动函数，省略时只传 `defaultCommand`。上例的 [JR 启动模块](../plugins/build/start.ts)按 `environment` 选择最近项目（`nearest`）或全局环境（`global`），并把选择传给管理命令。
+- `file` 是可选的输出文件名，须以 `.mjs` 结尾且不含目录。JR 在 `defs.runtime.file` 中声明一次，[构建请求](../requests/build.yaml)直接沿用。[从作者目录安装](installation.md#从作者目录安装)使用内置构建插件，也只打包一次。
 
 用独立的 JR 构建其他项目仍需 Bun 和目标项目的源码依赖。
+
+### 输出文件与入口选择
+
+构建插件按命令确定输出名，优先使用构建请求中 `$pack.cli` 对该命令的显式映射，其次用 `buildRuntime.<命令>.file`，两者都省略时用 `<命令>.mjs`。
+
+多个命令树导出指向同一文件时，展开后的命令树、调用目标的绑定、运行时 `module` 和启动模块 `start` 都必须相同，只有启动参数 `options` 可以不同。否则构建失败，即使通过 `$pack.cli` 显式指定同名文件也一样。
+
+共享文件启动时按 `JR_INVOKED_AS` 选择本文件对应的公开命令名，传入该命令的启动参数。未设置时使用清单的 `defaultCli`。显式指定的名称不属于本组，或未指定名称且本组没有可用的 `defaultCli`，都拒绝启动。文件名不参与选择。只包含一个命令树入口的制品仍可改名后直接运行，无需设置 `defaultCli`。
 
 ## 分发命令树
 

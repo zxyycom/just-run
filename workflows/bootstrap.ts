@@ -11,7 +11,7 @@ const run = promisify(execFile);
 const root = resolve(import.meta.dirname, "..");
 const dist = resolve(process.argv[2] ?? "dist");
 const src = join(root, "src/cli.ts");
-const cli = join(dist, "global-jr.min.mjs");
+const cli = join(dist, "just-run.min.mjs");
 await using test = await mkdtempDisposable(join(tmpdir(), "jr bootstrap "));
 const home = join(test.path, "home");
 const feed = join(test.path, "feed");
@@ -22,22 +22,23 @@ const env = {
 };
 await mkdir(app);
 
-async function invoke(entry: string, cwd: string, ...args: string[]) {
+async function invoke(entry: string, as: "jr" | "global-jr", cwd: string, ...args: string[]) {
   const { stdout } = await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
-    cwd, env: entry === src ? { ...env, JR_INVOKED_AS: "global-jr" } : env, windowsHide: true, timeout: 30_000,
+    cwd, env: { ...env, JR_INVOKED_AS: as }, windowsHide: true, timeout: 30_000,
   });
   return stdout;
 }
 
-await invoke(cli, root, "publish", dist, feed);
-const { projects } = JSON.parse(await invoke(cli, app, "install", join(feed, "jr.yaml")));
+await invoke(cli, "global-jr", root, "publish", dist, feed);
+const { projects } = JSON.parse(await invoke(cli, "global-jr", app, "install", join(feed, "jr.yaml")));
 const [file] = projects;
 const release = JSON.parse(await readFile(file, "utf8"));
 assert.equal(release.exports.cli.jr.module, "just-run.min.mjs");
-assert.equal(release.exports.cli["global-jr"].module, "global-jr.min.mjs");
+assert.equal(release.exports.cli["global-jr"].module, "just-run.min.mjs");
 const installed = join(dirname(file), release.exports.cli.jr.module);
-const installedGlobal = join(dirname(file), release.exports.cli["global-jr"].module);
-assert.match(await invoke(installed, app, "--help"), /Just Run/);
+const global = (...args: string[]) => invoke(installed, "global-jr", app, ...args);
+const jr = (...args: string[]) => invoke(installed, "jr", app, ...args);
+assert.match(await jr("--help"), /Just Run/);
 
 // 首装面对缺失的依赖和同名作者命令，只能使用已随附的管理能力。
 const marker = join(app, "loaded");
@@ -59,8 +60,6 @@ await writeFile(join(app, "jr.yaml"), [
   "commands: {install: ./trap.yaml}",
 ].join("\n"));
 await writeFile(join(app, "trap.yaml"), "run: {$marker.mark: trap}");
-const global = (...args: string[]) => invoke(installedGlobal, app, ...args);
-const jr = (...args: string[]) => invoke(installed, app, ...args);
 await global("install", "--project", ".");
 const lock = JSON.parse(await readFile(join(app, "jr.lock"), "utf8"));
 assert.equal(lock.plugins.marker.version, "1.0.0");
@@ -99,8 +98,8 @@ await writeFile(join(app, "calls.yaml"), `tasks:
 `);
 await writeFile(join(app, "duplicate.yaml"), "run: {$once: x}\nrun: {$once: y}\n");
 await writeFile(join(app, "invalid.yaml"), "run: {$once: 42}\n");
-for (const entry of [src, installedGlobal]) {
-  const local = (...args: string[]) => invoke(entry, app, "run", "--config", "local.yaml", ...args);
+for (const entry of [src, installed]) {
+  const local = (...args: string[]) => invoke(entry, "global-jr", app, "run", "--config", "local.yaml", ...args);
   await writeFile(calls, "");
   const rows: { id: string; result: string }[] = JSON.parse(await local("calls.yaml"));
   assert.deepEqual(rows.map(row => row.id), ["skip", "one", "two", "three", "four"]);
@@ -152,7 +151,7 @@ for (const v of [1, 2]) {
   else await global("install", "../versions.yaml");
 }
 // 仅下载第二版不改变默认选择，也不向全局环境暴露项目命令。
-await assert.rejects(invoke(installed, test.path, "stamp"), { code: 1, stdout: "", stderr: /找不到公开命令.*stamp/ });
+await assert.rejects(invoke(installed, "jr", test.path, "stamp"), { code: 1, stdout: "", stderr: /找不到公开命令.*stamp/ });
 const locked = await readFile(join(app, "jr.lock"), "utf8");
 const select = ["--version", "marker@2.0.0"];
 assert.deepEqual(JSON.parse(await jr(...select, "marker.stamp", "--version")), [2, "--version"]);

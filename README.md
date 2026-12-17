@@ -43,4 +43,4 @@ global-jr run count.yaml
 
 ## 了解 JR 自身
 
-[根清单](jr.yaml)用 `defs` 为 `jr` 和 `global-jr` 复用同一棵命令树，用 [`defaultCli: jr`](docs/projects.md#指定项目默认命令树) 指定仓库内的默认入口。两个入口[分别构建](docs/distribution.md#独立构建-just-run)，各自选择环境。要修改 JR，见[开发与验证](docs/development.md)及[决策与调查](docs/records.md)。
+[根清单](jr.yaml)公开 `jr` 和 `global-jr` 两个命令。它们共用同一棵命令树，只是启动参数不同，因此[只构建一个 `just-run.min.mjs`](docs/distribution.md#独立构建-just-run)。直接运行源码或这个文件都默认使用 `jr`；要[选择全局入口](docs/installation.md#运行-jr)，在调用时设 `JR_INVOKED_AS=global-jr`。要修改 JR，见[开发与验证](docs/development.md)及[决策与调查](docs/records.md)。

@@ -5,7 +5,7 @@ import { hash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr environments-"));
 const root = resolve(import.meta.dirname, "..");
@@ -15,15 +15,16 @@ const feed = join(lab.path, "feed");
 const app = join(lab.path, "app");
 const sub = join(app, "sub");
 const home = join(lab.path, "home");
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: home,
+  HOME: lab.path, USERPROFILE: lab.path, TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path,
+};
 await mkdir(sub, { recursive: true });
 
 function run(entry: string, as: string | undefined, cwd: string, ...args: string[]) {
   return execFileSync(process.execPath, ["--no-global-search-paths", entry, ...args], {
     cwd, encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
-    env: {
-      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: as, JR_HOME: home,
-      HOME: lab.path, USERPROFILE: lab.path, TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path,
-    },
+    env: { ...env, JR_INVOKED_AS: as },
   }).trim();
 }
 
@@ -33,26 +34,22 @@ const release = join(feed, "jr.yaml");
 const [file] = JSON.parse(run(src, "jr", lab.path, "install", release)).projects;
 const { cli } = JSON.parse(await readFile(file, "utf8")).exports;
 assert.equal(cli.jr.module, "just-run.min.mjs");
-assert.equal(cli["global-jr"].module, "global-jr.min.mjs");
+assert.equal(cli["global-jr"].module, "just-run.min.mjs");
 const installed = join(dirname(file), cli.jr.module);
-const globalEntry = join(dirname(file), cli["global-jr"].module);
-const jr = run.bind(null, installed, undefined);
-const global = run.bind(null, globalEntry, undefined);
+const jr = run.bind(null, installed, "jr");
+const global = run.bind(null, installed, "global-jr");
 const sourceGlobal = run.bind(null, src, "global-jr");
-
-// 同一个发行项目的两个公开入口也按名称独立管理。
 const manage = (...args: string[]) => global(app, ...args);
-const bin = (name: string) => join(home, "bin", name + (process.platform === "win32" ? ".cmd" : ""));
-manage("use", release);
-manage("link", "jr");
-assert(existsSync(bin("jr")) && !existsSync(bin("global-jr")));
-manage("link", "global-jr");
-assert(existsSync(bin("jr")) && existsSync(bin("global-jr")));
-manage("unlink", "jr");
-assert(!existsSync(bin("jr")) && existsSync(bin("global-jr")));
-manage("unlink", "global-jr");
-assert(!existsSync(bin("jr")) && !existsSync(bin("global-jr")));
-manage("remove", "just-run");
+const windows = process.platform === "win32";
+const bin = (name: string) => join(home, "bin", name + (windows ? ".cmd" : ""));
+
+// 依赖前缀属于调用方。共用制品应选中原导出，帮助仍显示用户能直接调用的全名。
+const consumer = join(lab.path, "consumer");
+await mkdir(consumer);
+await writeFile(join(consumer, "jr.yaml"), "plugins: {tools: ../feed/jr.yaml}");
+global(consumer, "install", "--project", ".");
+assert.match(jr(consumer, "tools.global-jr", "--help"), /tools\.global-jr/);
+assert.deepEqual(JSON.parse(jr(consumer, "tools.global-jr", "plugin", "list")), []);
 
 const script = 'console.log("enabled")';
 await writeFile(join(lab.path, "sample.mjs"), script);
@@ -78,8 +75,11 @@ assert.throws(() => global(sub, "install", "--project", "."), { status: 1, stder
 assert.equal(await readFile(join(app, "jr.lock"), "utf8"), lock);
 manage("use", "../sample.yaml");
 assert.equal(manage("hello", "say"), "from source");
-const names = JSON.parse(manage("plugin", "list")).map((item: { name: string }) => item.name);
-assert.deepEqual(names.sort(), ["hello", "sample"]);
+const names = (output: string) => JSON.parse(output).map((item: { name: string }) => item.name).sort();
+for (const entry of [sourceGlobal, global]) {
+  assert.deepEqual(names(entry(app, "plugin", "list")), ["hello", "sample"]);
+  assert.deepEqual(names(entry(app, "plugin", "list", "--project", ".")), ["tool.sample"]);
+}
 assert.equal(jr(lab.path, "sample"), "enabled");
 assert.throws(() => jr(app, "sample"), { status: 1, stderr: /找不到公开命令.*sample/ });
 manage("update", "sample");
@@ -93,7 +93,28 @@ for (const entry of [sourceGlobal, global]) {
 }
 assert.throws(() => manage("sample"), { status: 1, stderr: /找不到公开命令.*sample/ });
 assert.equal(await readFile(join(app, "jr.lock"), "utf8"), lock);
-console.log("临时安装、独立链接、跨目录恢复、全局启用与移除链接通过");
+console.log("临时安装、跨目录恢复、全局管理与显式项目查询通过");
+
+// 两个启动器须覆盖继承的入口名；撤销 jr 后仍可经 global-jr 调用全局命令。
+function linked(name: "jr" | "global-jr", ...args: string[]) {
+  const entry = relative(sub, bin(name));
+  return execFileSync(windows ? process.env.ComSpec! : entry, windows ? ["/d", "/c", entry, ...args] : args, {
+    cwd: sub, env: { ...env, JR_INVOKED_AS: "undeclared-entry" },
+    encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
+  }).trim();
+}
+manage("use", release);
+manage("link", "jr");
+assert(!existsSync(bin("global-jr")));
+manage("link", "global-jr");
+assert.equal(linked("jr", "tool.sample"), "enabled");
+manage("unlink", "jr");
+assert(!existsSync(bin("jr")));
+assert.equal(linked("global-jr", "hello", "say"), "from source");
+manage("unlink", "global-jr");
+assert(!existsSync(bin("global-jr")));
+manage("remove", "just-run");
+console.log("同一制品的 jr 和 global-jr 分别链接、选择环境和撤销通过");
 
 await writeFile(join(home, "jr.yaml"), JSON.stringify({
   plugins: { dev: "./author/jr.yaml", pkg: join(root, "plugins/just-run/project/jr.yaml") },
@@ -102,8 +123,7 @@ await writeFile(join(home, "jr.yaml"), JSON.stringify({
 for (const entry of [sourceGlobal, global]) {
   assert.equal(entry(app, "greeting", "say"), "from source");
   assert.throws(() => entry(app, "hello", "say"), { status: 1, stderr: /找不到公开命令.*hello/ });
-  const list = JSON.parse(entry(app, "plugin", "list"));
-  assert.deepEqual(list.map((item: { name: string }) => item.name).sort(), ["greeting", "plugin"]);
+  assert.deepEqual(names(entry(app, "plugin", "list")), ["greeting", "plugin"]);
   assert.equal(JSON.parse(entry(app, "plugin", "info", "greeting")).name, "greeting");
 }
 console.log("自定义全局清单按挂载名执行和查询，未挂载的命令不可见");
@@ -119,27 +139,22 @@ for (const [dir, name] of [[home, "global"], [app, "local"]]) {
   await writeFile(join(dir, "who.mjs"), "export default () => " + JSON.stringify(name));
 }
 const sourceJr = run.bind(null, src, "jr");
-for (const [nearest, forced] of [[sourceJr, sourceGlobal], [jr, global]]) {
+for (const [entry, nearest, forced] of [[src, sourceJr, sourceGlobal], [installed, jr, global]] as const) {
+  assert.equal(run(entry, undefined, sub, "who"), "local");
   assert.equal(nearest(sub, "who"), "local");
   assert.equal(forced(sub, "who"), "global");
+  assert.throws(() => run(entry, "undeclared-entry", sub, "who"),
+    { status: 1, stdout: "", stderr: /undeclared-entry/ });
   assert.equal(nearest(lab.path, "who"), "global");
   assert.throws(() => nearest(sub, "global"), { status: 2, stderr: /global/ });
   assert.throws(() => forced(sub, "local"), { status: 2, stderr: /local/ });
 }
-assert.equal(run(src, undefined, sub, "who"), "local");
-assert.throws(() => run(src, "undeclared-entry", sub, "who"),
-  { status: 1, stdout: "", stderr: /jr\.yaml.*undeclared-entry/ });
-
-// 分开改变文件名和环境变量，避免二者的优先级掩盖错误。
-const renamedJr = join(lab.path, "global-jr.mjs");
-const renamedGlobal = join(lab.path, "just-run.min.mjs");
-await copyFile(installed, renamedJr);
-await copyFile(globalEntry, renamedGlobal);
-assert.equal(run(renamedJr, undefined, sub, "who"), "local");
-assert.equal(run(renamedGlobal, undefined, sub, "who"), "global");
-assert.equal(run(installed, "global-jr", sub, "who"), "local");
-assert.equal(run(globalEntry, "jr", sub, "who"), "global");
-console.log("源码选入口、独立制品改名与反向环境变量、最近项目和强制全局双向无回退通过");
+// 文件名刻意与全局入口相同，缺省时仍按清单选 jr。
+const renamed = join(lab.path, "global-jr.mjs");
+await copyFile(installed, renamed);
+assert.equal(run(renamed, undefined, sub, "who"), "local");
+assert.equal(run(renamed, "global-jr", sub, "who"), "global");
+console.log("源码与单文件的默认入口、显式切换、拒绝未知入口、改名及双向无回退通过");
 
 // 未声明默认树时同名 jr 只是公开命令；无效选择也不能退到 jr 或全局的 who。
 const commands = { jr: { commands: { who: "./who.mjs" } }, script: "./who.mjs" };

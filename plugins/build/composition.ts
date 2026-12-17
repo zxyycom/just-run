@@ -53,8 +53,11 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
 }
 
 type Locals = ReadonlyMap<string, Local>;
-type CommandRuntime = { module: string; start?: string; options?: Record<string, unknown> };
-export type TreeEntry = CommandTree & { name: string; runtime?: CommandRuntime };
+type CommandRuntime = { module: string; file?: string; start?: string; options?: Record<string, unknown> };
+export type TreeEntry = CommandTree & {
+  name: string; runtime?: CommandRuntime;
+  launches?: Map<string, Record<string, unknown> | undefined>; defaultCli?: string;
+};
 export type CompositionEntry = {
   source: string; composition?: EntryKind; tree?: TreeEntry; readOnly: boolean; terminal?: boolean;
 };
@@ -73,17 +76,19 @@ function localModule(manifest: string, path: unknown, at: string) {
 export function commandRuntime(manifest: string, key: string, value: unknown): CommandRuntime {
   const at = "buildRuntime." + key;
   const spec = typeof value === "string" ? { module: value } : value;
-  if (!object(spec) || Object.keys(spec).some(field => !["module", "start", "options"].includes(field))) {
-    throw new Error(manifest + " " + at + "：需要运行时路径或含 module 和可选 start、options 的对象");
+  if (!object(spec) || Object.keys(spec).some(field => !["module", "start", "options", "file"].includes(field))) {
+    throw new Error(manifest + " " + at + "：需要运行时路径或含 module 和可选 file、start、options 的对象");
   }
   const module = localModule(manifest, spec.module, at + ".module");
   const start = spec.start === undefined ? undefined : localModule(manifest, spec.start, at + ".start");
-  if (spec.options === undefined) return { module, start };
+  const file = spec.file;
+  if (file !== undefined && typeof file !== "string") throw new Error(manifest + " " + at + ".file：需要制品文件名");
+  if (spec.options === undefined) return { module, start, file };
   const location = manifest + " " + at + ".options";
   if (!start) throw new Error(location + "：仅在声明 start 时可用");
   const options = asJson(spec.options, location);
   if (!object(options)) throw new Error(location + "：需要 JSON 对象");
-  return { module, start, options };
+  return { module, start, file, options };
 }
 
 // 只收集实际挂载目标所属项目的进程入口，与公开命令名无关。
@@ -193,37 +198,49 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       let run: string;
       if (ref.kind === "request") {
         run = await fixed(scope, resolve(dirname(manifest), ref.path), false);
+      } else if (ref.kind === "module") {
+        const handler = modulePlugin(resolve(dirname(manifest), ref.path), ref.member);
+        const binding = `{version:${quote(version)}, plugin:${handler}}`;
+        run = `(input, action) => runAction(action, input, new Map([[action, ${binding}]]))`;
       } else {
-        let binding: string;
-        let action = name;
-        if (ref.kind === "module") {
-          const handler = modulePlugin(resolve(dirname(manifest), ref.path), ref.member);
-          binding = `[${quote(name)}, {version:${quote(version)}, plugin:${handler}}]`;
-        } else {
-          action = ref.action;
-          const local = scope.get(action);
-          if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
-          binding = await plugin(local, scope, action, []);
-        }
-        run = `input => runAction(${quote(action)}, input, new Map([${binding}]))`;
+        const local = scope.get(ref.action);
+        if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
+        const binding = await plugin(local, scope, ref.action, []);
+        run = `input => runAction(${quote(ref.action)}, input, new Map([${binding}]))`;
       }
       const branch = main + "." + handlers.length + ".js";
       const load = await writeBranch(branch, [use, ...imports.splice(0), "export default " + run + ";"].join("\n"));
-      handlers.push(`[${quote(key)}, () => ${load}]`);
+      // 直接绑定模块时，动作名来自本次调用；命名动作和固定请求保留各自的上下文。
+      const args = ref.kind === "module" ? "input, displayName" : "input";
+      handlers.push(`[${quote(key)}, async input => (await ${load}).default(${args})]`);
     }
     return { handlers, workers };
   }
 
   if (entry.tree) {
     const { handlers, workers } = await command(entry.tree);
-    const { name, tree: spec, runtime } = entry.tree;
-    const invoke = `args => runCommand(process.env.JR_INVOKED_AS || ${quote(name)}, ${literal(spec)}, args, invoke)`;
-    let launch = `writeTerminal(await (${invoke})(process.argv.slice(2)));`;
+    const { name, tree: spec, runtime, launches, defaultCli } = entry.tree;
+    const selected = launches ? defaultCli : name;
+    const setup: string[] = [];
+    if (launches) {
+      // 按导出名取启动参数，不能把未知入口默认为第一个声明。
+      const args = Object.fromEntries([...launches].map(([key, options]) => [key, options ? [options] : []]));
+      setup.push(`const launches = ${literal(args)};`,
+        `if (!entry || !Object.hasOwn(launches, entry)) {
+          console.error("找不到启动入口：" + (entry || "请指定 JR_INVOKED_AS 或声明 defaultCli"));
+          process.exit(1);
+        }`);
+    }
+    const invoke = `args => runCommand(displayName, ${literal(spec)}, args, invoke)`;
     if (runtime?.start) {
       const load = await writeBranch(main + ".launch.js", `import {start} from ${quote(runtime.start)}; export default start;`);
-      const options = runtime.options === undefined ? "" : ", " + literal(runtime.options);
-      launch = `const {default: start} = await ${load};\nawait start(${invoke}${options});`;
+      const options = launches ? ", ...launches[entry]" : runtime.options ? ", " + literal(runtime.options) : "";
+      setup.push(`const {default: start} = await ${load};`,
+        `await start(${invoke}${options});`);
+    } else {
+      setup.push(`writeTerminal(await (${invoke})(process.argv.slice(2)));`);
     }
+    const launch = setup.join("\n");
     const branches = [...workers].map(([id, file]) => `[${quote(id)}, () => import(${quote(file)})]`);
     const dispatch = workers.size ? `if (process.send && process.argv[2] === "--jr-worker") {
   const worker = new Map([${branches.join(",")}]).get(process.argv[3]);
@@ -231,10 +248,11 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   await worker();
 } else { ${launch} }` : launch;
     await writeFile(main, `${use}
+const entry = process.env.JR_INVOKED_AS || ${quote(selected)};
+const displayName = process.env.JR_DISPLAY_NAME || entry;
 const handlers = new Map([${handlers.join(",")}]);
-async function invoke(target, input) {
-  const { default: run } = await handlers.get(target)();
-  return run(input);
+function invoke(target, input) {
+  return handlers.get(target)(input);
 }
 ${dispatch}`);
   } else {

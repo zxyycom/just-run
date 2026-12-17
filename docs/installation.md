@@ -2,18 +2,16 @@
 
 ## 运行 jr
 
-准备 Node.js 24.18+，按手头的文件选择入口：
+准备 Node.js 24.18+。有[独立文件](distribution.md#独立构建-just-run)时运行 `node ./just-run.min.mjs`；有[源码和依赖](development.md#从本仓运行)时运行 `node ./src/cli.ts`。两者都按 JR 清单选择入口，切换目录后用文件的绝对路径。
 
-- **源码**：按[从本仓运行](development.md#从本仓运行)准备 `jr` 和 `global-jr`，在同一会话内运行示例。
-- **独立文件**：按下表用 Node 直接运行。切换目录后用文件的绝对路径。
-- **独立命令**：要直接在终端输入命令名，见[构建并安装 jr](#构建并安装-jr)。
-
-| 入口 | 独立文件 | 使用的环境 |
+| 入口 | 直接用 Node 运行时的 `JR_INVOKED_AS` | 使用的环境 |
 | --- | --- | --- |
-| `jr` | `node just-run.min.mjs` | 从工作目录向上找最近的 `jr.yaml`，没有项目才使用全局环境 |
-| `global-jr` | `node global-jr.min.mjs` | 始终使用全局环境，在项目目录内也一样 |
+| `jr` | 不设置（`defaultCli: jr`）或设为 `jr` | 从工作目录向上找最近的 `jr.yaml`，没有项目才使用全局环境 |
+| `global-jr` | 设为 `global-jr` | 始终使用全局环境，在项目目录内也一样 |
 
-两个文件[构建时已分别指定环境](distribution.md#独立构建-just-run)。复制或改名不会切换入口。`JR_INVOKED_AS` 用于选择源码入口。选定环境后，缺少命令不会转到另一个环境查找。`global-jr run` 如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。
+例如，在新开的 PowerShell 会话设 `$env:JR_INVOKED_AS = 'global-jr'`，再运行 `node ./just-run.min.mjs --help`。用 `$env:JR_INVOKED_AS = $null` 恢复默认入口。未声明的名称会报错，复制或改名不会切换入口。
+
+要直接输入下文的命令名，可用[会话函数](development.md#从本仓运行)或[安装命令链接](#构建并安装-jr)。两者都会为每次调用设置入口名。选定环境后，缺少命令不会转到另一个环境查找。`global-jr run` 如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。
 
 全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；未自定义命令时使用发行版的命令树。下文以这套管理命令为例。
 
@@ -39,7 +37,7 @@
 
 在受信的作者目录中执行 `global-jr use .`，用 Bun 构建、在本机发布并全局启用该版本。清单需声明 `name`、精确的 `version`、`description` 和公开入口。制品内容变化时提高版本号再执行。要跟随源码变化，直接[引用本地清单](projects.md#本地项目)。
 
-目录安装使用内置构建和发布插件。需要自定义 `commands.build` 或 `commands.publish` 时，先[自行构建与发布](distribution.md#构建与发布)，再[启用发行清单](#指定发行清单)。
+目录安装使用内置构建和发布插件，遵循清单中的 [`buildRuntime.<命令>.file`](distribution.md#输出文件与入口选择)。因此从 JR 作者目录安装也只构建一个 `just-run.min.mjs`。需要自定义 `commands.build` 或 `commands.publish` 时，先[自行构建与发布](distribution.md#构建与发布)，再[启用发行清单](#指定发行清单)。
 
 ## 按名称安装
 
@@ -68,11 +66,11 @@ plugins:
 
 ### 从旧版成对链接升级
 
-旧版的 `link jr` 会同时创建 `jr` 和 `global-jr`。如果用过这种方式，先备好新版独立文件和发行清单，保持原来的 `JR_HOME`，按以下顺序升级：
+旧版的 `link jr` 会同时创建 `jr` 和 `global-jr`。如果用过这种方式，先备好新版 `just-run.min.mjs` 和发行清单。保持原来的 `JR_HOME`，在没有同名函数的 PowerShell 会话中按以下顺序升级：
 
 1. **升级前**，用旧版 `global-jr unlink jr` 一次撤销两个受管链接。若撤销失败，或 `JR_HOME/bin` 中仍有同名文件，先停下核对文件来源，不要覆盖或删除冲突文件。
-2. 用新版独立文件切换到导出两个入口的新版本。原发行地址已提供新版时，运行 `node ./global-jr.min.mjs update just-run`。要更换发行地址，先确认旧绑定名和新清单，再执行 `node ./global-jr.min.mjs remove just-run` 和 `node ./global-jr.min.mjs use ./feed/jr.yaml`。这里的 `just-run` 是全局清单中的依赖名。
-3. 按需分别执行 `node ./global-jr.min.mjs link jr` 和 `node ./global-jr.min.mjs link global-jr`。用对应命令的 `--help` 验证。以后 `unlink` 只撤销指定的链接。
+2. 在新版文件所在目录设 `$env:JR_INVOKED_AS = 'global-jr'`。原发行地址已提供符合版本约束的新版时，运行 `node ./just-run.min.mjs update just-run`。要更换发行地址，先确认旧绑定名和新清单，再依次执行 `node ./just-run.min.mjs remove just-run` 和 `node ./just-run.min.mjs use ./feed/jr.yaml`。这里的 `just-run` 是全局清单中的依赖名。
+3. 确认已切换到导出两个入口的版本，按需分别执行 `node ./just-run.min.mjs link jr` 和 `node ./just-run.min.mjs link global-jr`。清除会话设置（`$env:JR_INVOKED_AS = $null`）后用对应命令的 `--help` 验证。以后 `unlink` 只撤销指定的链接。
 
 ### 选择路径配置
 
@@ -135,35 +133,39 @@ plugins:
 
 ## 构建并安装 jr
 
-只在当前会话使用时，可直接用[源码入口](development.md#从本仓运行)。要验证两个独立文件，准备好源码依赖和 Bun，在仓库根新开 PowerShell 7.4+ 会话，避免同名函数遮住稍后创建的链接：
+临时调用可用[会话函数](development.md#从本仓运行)。要验证一个文件的两个入口及安装后的链接，准备好源码依赖和 Bun，在仓库根新开 PowerShell 7.4+ 会话，避免同名函数遮住稍后创建的链接：
 
 ```powershell
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
 $env:JR_HOME = Join-Path $lab home
+$env:JR_INVOKED_AS = $null
 node src/cli.ts build "$lab/out"
-$nearest = Join-Path $lab out/just-run.min.mjs
-$globalEntry = Join-Path $lab out/global-jr.min.mjs
+$entry = Join-Path $lab out/just-run.min.mjs
 Push-Location examples/command-tree
 try {
-  node $nearest notes count "Quick start"
-  node $globalEntry plugin list
-  node $globalEntry plugin list --project .
+  node $entry notes count "Quick start"
+  $env:JR_INVOKED_AS = 'global-jr'
+  node $entry plugin list
+  node $entry plugin list --project .
 } finally { Pop-Location }
 ```
 
-第一条输出 `11`。新建的全局环境还没有启用工具，第二条返回 `[]`；第三条应列出笔记项目的命令 `notes` 和动作 `count`。只用一个入口时，可单独复制对应的文件。发布时保留整个 `out/`，包括两个文件和 `build.json`。
+默认入口在笔记项目中输出 `11`。切到全局入口后，空的全局环境返回 `[]`；加 `--project .` 应列出笔记项目的命令 `notes` 和动作 `count`。发布时保留 `out/` 中的 `just-run.min.mjs` 和 `build.json`。
 
-要在同一临时环境试用命令链接，继续在仓库根运行：
+在同一会话中保持全局入口，回到仓库根发布并分别创建链接。验证前清除入口变量，让链接各自选择启动参数：
 
 ```powershell
 node src/cli.ts publish "$lab/out" "$lab/jr-feed"
-node $globalEntry use "$lab/jr-feed/jr.yaml"
-node $globalEntry link jr
-node $globalEntry link global-jr
+node $entry use "$lab/jr-feed/jr.yaml"
+node $entry link jr
+node $entry link global-jr
+$env:JR_INVOKED_AS = $null
 $env:PATH = (Join-Path $env:JR_HOME bin) + [IO.Path]::PathSeparator + $env:PATH
-Set-Location $lab
-jr --help
-global-jr --help
+Push-Location examples/command-tree
+try {
+  jr notes count "Quick start"
+  global-jr plugin list --project .
+} finally { Pop-Location }
 ```
 
-`use` 启用项目。两个链接按命令名独立创建和撤销，最后两条应分别显示帮助。只需一个时，仅运行对应的 `link` 和帮助命令。用 `node $globalEntry unlink jr` 撤销 `jr` 后，`global-jr --help` 仍可用；再用 `node $globalEntry unlink global-jr` 撤销另一个链接。关闭会话恢复原环境，临时目录仍保留。
+`use` 启用项目。两条命令应分别输出 `11` 和笔记项目的入口列表。只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。

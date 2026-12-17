@@ -1,4 +1,4 @@
-// node workflows/service.ts [构建目录/global-jr.min.mjs]；只对临时目录和回环端口做合成验收。
+// node workflows/service.ts [构建目录/just-run.min.mjs]；只对临时目录和回环端口做合成验收。
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
@@ -20,7 +20,7 @@ async function cli(...args: string[]) {
   const { stdout } = await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
     cwd: dir, timeout: 25_000, windowsHide: true,
     env: { SYSTEMROOT: process.env.SYSTEMROOT, TEMP: dir, TMP: dir, TMPDIR: dir, HOME: dir, USERPROFILE: dir,
-      JR_HOME: file("jr-home"), JR_INVOKED_AS: artifact ? undefined : "global-jr",
+      JR_HOME: file("jr-home"), JR_INVOKED_AS: "global-jr",
       [auth.tokenEnv]: process.env[auth.tokenEnv], [auth.adminTokenEnv]: process.env[auth.adminTokenEnv] },
   });
   return JSON.parse(stdout);

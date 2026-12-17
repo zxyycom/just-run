@@ -7,7 +7,7 @@ import { object } from "./model.ts";
 import { commandTree, runStructuredCommand } from "./project.ts";
 import { writeTerminal } from "./terminal.ts";
 
-// 源码入口按导出名读取同一份启动参数。独立制品在构建时已经绑定了这些参数。
+// 源码入口按导出名读取同一份启动参数。共用制品在启动时按同一名字选择参数。
 try {
   const project = await readProjectDefinition(resolve(import.meta.dirname, "../jr.yaml"));
   const name = process.env.JR_INVOKED_AS || project.defaultCli;

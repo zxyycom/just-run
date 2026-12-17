@@ -1,6 +1,3 @@
 run:
   $pack:
     project: {$input: {}}
-    cli:
-      jr: just-run.min.mjs
-      global-jr: global-jr.min.mjs

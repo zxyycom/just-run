@@ -82,7 +82,9 @@ async function executeEntry(cli: Extract<Entry, { kind: "cli" }>, args: string[]
     return cli.terminal ? execute("terminal", async () => result) : json(result);
   }
   const child = spawn(process.execPath, [cli.entry, ...args], {
-    stdio: "inherit", windowsHide: true, env: { ...process.env, JR_INVOKED_AS: cli.name },
+    stdio: "inherit", windowsHide: true,
+    // 转导后的全名用于帮助；共用制品按原项目的公开入口选择启动参数。
+    env: { ...process.env, JR_INVOKED_AS: cli.exportName ?? cli.name, JR_DISPLAY_NAME: cli.name },
   });
   const exitCode = await new Promise<number>((accept, reject) => {
     child.once("error", reject);

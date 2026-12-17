@@ -23,8 +23,8 @@ function run(cwd: string, entry: string, args: string[], as?: "jr" | "global-jr"
   if (error) throw error;
   return { status, stdout, stderr };
 }
-function ok(cwd: string, entry: string, ...args: string[]) {
-  const { status, stdout, stderr } = run(cwd, entry, args, entry === src ? "global-jr" : undefined);
+function global(cwd: string, entry: string, ...args: string[]) {
+  const { status, stdout, stderr } = run(cwd, entry, args, "global-jr");
   assert.equal(status, 0, stderr);
   return stdout;
 }
@@ -33,8 +33,8 @@ await mkdir(app);
 const dist = join(temp.path, "dist");
 const plugin = join(root, "plugins/cli");
 const feed = join(home, "sources/local/cli");
-ok(plugin, src, "build", dist);
-ok(plugin, src, "publish", dist, feed);
+global(plugin, src, "build", dist);
+global(plugin, src, "publish", dist, feed);
 await writeFile(join(app, "jr.yaml"), `name: greeter
 version: 1.0.0
 description: 问候
@@ -62,7 +62,7 @@ await writeFile(join(app, "command.yaml"), `run:
     exclusive: [loud, quiet]
     action: {$greet: {}}
 `);
-ok(app, src, "install", "--project", ".");
+global(app, src, "install", "--project", ".");
 function verify(runGreet: (...args: string[]) => ReturnType<typeof run>) {
   assert.deepEqual(runGreet("A B", "--loud", "--times", "2"), { status: 0, stdout: "A B!\nA B!\n", stderr: "" });
   assert.deepEqual(runGreet("--", "-x"), { status: 0, stdout: "-x.\n", stderr: "" });
@@ -79,15 +79,15 @@ function verify(runGreet: (...args: string[]) => ReturnType<typeof run>) {
   assert.deepEqual(runGreet("missing"), { status: 1, stderr: "找不到人\n", stdout: "" });
 }
 verify((...args) => run(app, src, ["greet", ...args], "jr"));
-ok(root, src, "build", join(temp.path, "jr"));
-const global = join(temp.path, "jr/global-jr.min.mjs");
-ok(app, global, "build");
+global(root, src, "build", join(temp.path, "jr"));
+const jr = join(temp.path, "jr/just-run.min.mjs");
+global(app, jr, "build");
 await copyFile(join(app, "dist/greet.mjs"), standalone);
-ok(app, global, "publish");
+global(app, jr, "publish");
 const manifest = join(app, "feed/jr.yaml");
 await rename(home, join(temp.path, "offline"));
-ok(temp.path, global, "use", manifest);
+global(temp.path, jr, "use", manifest);
 await rename(app, join(temp.path, "old"));
-assert.equal(ok(temp.path, global, "greet", "world"), "world.\n");
+assert.equal(global(temp.path, jr, "greet", "world"), "world.\n");
 verify((...args) => run(temp.path, standalone, args));
 console.log("CLI 插件：普通函数、参数映射、帮助、三种退出状态、跨项目构建和离线安装通过");

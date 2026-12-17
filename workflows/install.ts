@@ -21,7 +21,8 @@ const source = "../feed/jr.yaml";
 const manifest = join(feed, "jr.yaml");
 const bin = join(home, "bin");
 const windows = process.platform === "win32";
-const link = join(bin, windows ? "stamp.cmd" : "stamp");
+const launcher = (name: string) => join(bin, windows ? name + ".cmd" : name);
+const link = launcher("stamp");
 
 async function consumer(name: string, ref: string) {
   const file = join(dir.path, name, "jr.yaml");
@@ -90,9 +91,9 @@ await check(a, 1);
 await check(b, 2);
 console.log("两项目独立更新、拒绝未安装版本、缺件拒绝换版及离线按锁补件通过。");
 
-async function linked(n: number) {
-  const { stdout } = await promisify(execFile)(windows ? process.env.ComSpec! : "stamp",
-    windows ? ["/d", "/c", 'stamp.cmd "two words"'] : ["two words"], {
+async function linked(n: number, name: "stamp" | "jr" | "global-jr" = "stamp") {
+  const { stdout } = await promisify(execFile)(windows ? process.env.ComSpec! : name,
+    windows ? ["/d", "/c", name + '.cmd "two words"'] : ["two words"], {
       cwd: dir.path, windowsHide: true, windowsVerbatimArguments: windows,
       env: { PATH: [bin, dirname(process.execPath), ...(windows ? [] : ["/usr/bin", "/bin"])].join(delimiter) },
     });
@@ -127,6 +128,30 @@ assert.deepEqual(new Set(projects.map(({ name, version, description }) => [name,
 ]));
 assert.deepEqual((await discover()).map(entry => entry.name), ["stamp"]);
 console.log("独立命令冲突保护、参数传递、跟随本机更新、同摘要项目独立选版和解除链接后发现通过。");
+
+// 普通项目也能分别导出这两个名字。复用上面已发布的不同版本，运行结果能区分链接目标。
+async function tool(name: string, command: string, version: number) {
+  const target = join(feed, name + ".yaml");
+  const { doc } = edition(version);
+  await writeFile(target, JSON.stringify({ ...doc, name, exports: { cli: { [command]: "cli.mjs" } } }));
+  return target;
+}
+const one = await tool("one", "jr", 1);
+await manageProject("use", { target: one });
+await manageProject("link", { target: "jr" });
+assert(!existsSync(launcher("global-jr")));
+await assert.rejects(manageProject("link", { target: "global-jr" }), /公开命令名/);
+await manageProject("use", { target: await tool("two", "global-jr", 2) });
+await manageProject("link", { target: "global-jr" });
+const duplicate = await tool("duplicate", "jr", 3);
+await assert.rejects(manageProject("use", { target: duplicate }), /命令重名：jr/);
+await linked(1, "jr");
+await manageProject("unlink", { target: "jr" });
+assert(!existsSync(launcher("jr")));
+await linked(2, "global-jr");
+await manageProject("unlink", { target: "global-jr" });
+assert(!existsSync(launcher("global-jr")));
+console.log("普通项目分别提供 jr 和 global-jr，独立链接、拒绝重名和独立解除通过。");
 
 // 只替换 HTTPS 边界，其余解析、取件校验、落盘和运行均走真实入口。
 const url = "https://fixture.invalid/feed/jr.yaml";

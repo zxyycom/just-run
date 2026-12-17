@@ -27,15 +27,15 @@ await using site = await upstream();
 const cwd = dir.path;
 const dist = process.argv[2] ?? resolve(import.meta.dirname, "../dist");
 const hosted = join(cwd, "examples/hosted");
-const entry = join(cwd, "dist/just-run.min.mjs");
+const entry = join(cwd, "dist/global-jr.min.mjs");
 const env = {
   SystemRoot: process.env.SystemRoot, HOME: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd, TMPDIR: cwd,
-  JR_HOME: join(cwd, "home"), JR_INVOKED_AS: "global-jr", JR_DELIVERY_ADMIN: randomUUID(),
+  JR_HOME: join(cwd, "home"), JR_DELIVERY_ADMIN: randomUUID(),
 };
 const run = promisify(execFile);
 const flags = ["--no-global-search-paths"];
 await mkdir(join(cwd, "dist"));
-await copyFile(join(dist, "just-run.min.mjs"), entry);
+await copyFile(join(dist, "global-jr.min.mjs"), entry);
 await mkdir(hosted, { recursive: true });
 // 托管示例需要 Generate 的绑定工厂，和独立安装的 generate 命令、动作是不同入口。
 await run("bun", [

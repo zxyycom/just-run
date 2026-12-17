@@ -41,8 +41,8 @@ exports:
       description: 从项目声明和锁中移除依赖
       options:
         project: $/defs/project
-    link <target>: {call: $link, output: terminal, description: 为全局命令创建独立链接，link jr 同时创建 global-jr}
-    unlink <target>: {call: $unlink, output: terminal, description: 只移除受管链接，unlink jr 同时移除 global-jr}
+    link <target>: {call: $link, output: terminal, description: 为指定的全局公开命令创建独立链接}
+    unlink <target>: {call: $unlink, output: terminal, description: 只移除指定命令的受管链接，保留已启用的项目}
     setup:
       call: $setup
       output: terminal

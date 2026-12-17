@@ -16,7 +16,7 @@
 | 指定源里能取得的入口 | `global-jr plugin list --source local` | `global-jr plugin info <入口名> --source local` |
 | 指定源里能取得的项目 | `global-jr project list --source local` | `global-jr project info <项目名> --source local` |
 
-**项目范围**：`--project .` 要求当前目录有 `jr.yaml`，在子目录用 `--project <项目根目录>`。例如，在[笔记项目](../examples/command-tree/jr.yaml)中用 `global-jr plugin info count --project .` 查看动作的输入要求，用 `jr notes count --help` 看命令参数。查已下载的另一版依赖时，可在项目查询中加 [`--version 别名@版本`](../docs/installation.md#安装与选版)。
+**项目范围**：如果项目提供 `plugin` 管理命令，`jr plugin list` 默认查最近项目；`global-jr plugin list` 默认查全局。`--project .` 要求当前目录有 `jr.yaml`，在子目录用 `--project <项目根目录>`。例如，在[笔记项目](../examples/command-tree/jr.yaml)中用 `global-jr plugin info count --project .` 查看动作的输入要求，用 `jr notes count --help` 看命令参数。查已下载的另一版依赖时，可在项目查询中加 [`--version 别名@版本`](../docs/installation.md#安装与选版)。
 
 **全局范围**：默认全局环境的 `plugin list` 列出依赖提供的命令。若 `JR_HOME/jr.yaml` 自定义了命令，则按该清单的公开入口查询。例如，[全局启用](../docs/installation.md#从作者目录安装)笔记项目后，用 `global-jr project info notebook` 查项目，用 `global-jr plugin info notes` 查命令。
 

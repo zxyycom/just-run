@@ -1,7 +1,7 @@
 // node workflows/root-manifest.ts：在临时副本中改动来源项目，核对两种发行入口。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtempDisposable, readFile, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
@@ -11,7 +11,10 @@ const root = resolve(import.meta.dirname, "..");
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr manifest-"));
 const project = join(lab.path, "source");
 const app = join(lab.path, "consumer");
-const env = { ...process.env, JR_HOME: join(lab.path, "home"), JR_INVOKED_AS: "global-jr" };
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(lab.path, "home"),
+  HOME: lab.path, USERPROFILE: lab.path, TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path,
+};
 await mkdir(project);
 await mkdir(app);
 for (const path of [
@@ -22,9 +25,10 @@ for (const path of [
 }
 await symlink(join(root, "node_modules"), join(project, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 
-function run(cwd: string, entry: string, ...args: string[]) {
-  return execFileSync(process.execPath, [entry, ...args], {
-    cwd, env, encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
+function command(entry: string, name?: string) {
+  return (cwd: string, ...args: string[]) => execFileSync(process.execPath, [entry, ...args], {
+    cwd, env: name ? { ...env, JR_INVOKED_AS: name } : env,
+    encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
   }).trim();
 }
 
@@ -52,32 +56,39 @@ await writeFile(join(app, "echo.mjs"), "export default text => text;");
 await writeFile(join(app, "config.yaml"), "plugins: {configured: ./echo.mjs}");
 const src = join(project, "src/cli.ts");
 const out = join(lab.path, "dist");
-run(project, join(root, "src/cli.ts"), "build", out);
-for (const entry of [src, join(out, "just-run.min.mjs")]) {
-  const localRun = execFileSync(process.execPath, [entry, "run"], {
-    cwd: app, env: { ...env, JR_INVOKED_AS: "jr" }, encoding: "utf8", windowsHide: true,
-  });
-  assert.equal(localRun.trim(), "local command");
-  assert.match(run(app, entry, "--help"), /Just Run/);
-  assert.doesNotMatch(run(app, entry, "project", "inspect", "--help"), /--source/);
-  assert.throws(() => run(app, entry, "project", "--source", "local", "inspect"), { status: 2, stderr: /--source/ });
-  const target = run(app, entry, "run", "--settings", "config.yaml", "configured", "--help");
+const globalSource = command(src, "global-jr");
+globalSource(project, "build", out);
+const renamed = join(lab.path, "manager.mjs");
+await rename(join(out, "global-jr.min.mjs"), renamed);
+for (const [nearest, global] of [
+  [command(src), globalSource],
+  [command(join(out, "just-run.min.mjs")), command(renamed)],
+]) {
+  assert.equal(nearest(app, "run"), "local command");
+  assert.match(global(app, "--help"), /Just Run/);
+  // 管理动作沿用启动时选择的全局环境，显式指定目录才查询当前项目。
+  assert.deepEqual(JSON.parse(global(app, "plugin", "list")), []);
+  const [entry] = JSON.parse(global(app, "plugin", "list", "--project", "."));
+  assert.equal(entry.name, "run");
+  assert.doesNotMatch(global(app, "project", "inspect", "--help"), /--source/);
+  assert.throws(() => global(app, "project", "--source", "local", "inspect"), { status: 2, stderr: /--source/ });
+  const target = global(app, "run", "--settings", "config.yaml", "configured", "--help");
   const [task] = JSON.parse(target);
   assert.equal(task.action, "configured");
   assert.equal(task.input, "--help");
   assert(!("result" in task));
-  const help = run(app, entry, "run", "--help");
+  const help = global(app, "run", "--help");
   assert.match(help, /--settings/);
-  assert.equal(help.replaceAll("jr run", "jr preview"), run(app, entry, "preview", "--help"));
-  assert.throws(() => run(app, entry, "service", "health", "extra"), { status: 2, stderr: /service health/ });
-  assert.throws(() => run(app, entry, "setup", "--profile", join(app, "profile"), "--apply", "--remove"),
+  assert.equal(help.replaceAll("jr run", "jr preview"), global(app, "preview", "--help"));
+  assert.throws(() => global(app, "service", "health", "extra"), { status: 2, stderr: /service health/ });
+  assert.throws(() => global(app, "setup", "--profile", join(app, "profile"), "--apply", "--remove"),
     { status: 2, stderr: /互斥/ });
 }
-console.log("本地与全局命令独立；修改来源项目的绑定与选项后，源码和独立制品行为一致");
 
 // 静态检查不加载业务代码。
 const entry = join(local, "index.ts");
 await writeFile(entry, await readFile(entry, "utf8") + '\nthrow new Error("检查清单不应初始化 local");\n');
-const expanded = JSON.parse(run(local, src, "project", "inspect", manifest));
+const expanded = JSON.parse(globalSource(local, "project", "inspect", manifest));
 assert(!("defs" in expanded));
 assert.equal(expanded.exports.cli[execute].call, expanded.exports.cli[preview].call);
+console.log("源码与独立制品的管理范围、绑定和选项一致；源码静态检查通过");

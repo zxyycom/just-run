@@ -1,6 +1,6 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { checkSchemas, nested } from "../../src/bindings.ts";
+import { asJson, checkSchemas, nested } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
 import { checkRuntime } from "../../src/install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
@@ -53,7 +53,8 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
 }
 
 type Locals = ReadonlyMap<string, Local>;
-export type TreeEntry = CommandTree & { name: string; runtime?: { module: string; start?: string } };
+type CommandRuntime = { module: string; start?: string; options?: Record<string, unknown> };
+export type TreeEntry = CommandTree & { name: string; runtime?: CommandRuntime };
 export type CompositionEntry = {
   source: string; composition?: EntryKind; tree?: TreeEntry; readOnly: boolean; terminal?: boolean;
 };
@@ -69,15 +70,20 @@ function localModule(manifest: string, path: unknown, at: string) {
 }
 
 // 命令树直接使用该运行时，并随制品携带一份供下一轮构建。只有显式声明 start 才接管启动。
-export function commandRuntime(manifest: string, key: string, value: unknown) {
+export function commandRuntime(manifest: string, key: string, value: unknown): CommandRuntime {
   const at = "buildRuntime." + key;
   const spec = typeof value === "string" ? { module: value } : value;
-  if (!object(spec) || Object.keys(spec).some(field => field !== "module" && field !== "start")) {
-    throw new Error(manifest + " " + at + "：需要运行时路径或含 module 和可选 start 的对象");
+  if (!object(spec) || Object.keys(spec).some(field => !["module", "start", "options"].includes(field))) {
+    throw new Error(manifest + " " + at + "：需要运行时路径或含 module 和可选 start、options 的对象");
   }
   const module = localModule(manifest, spec.module, at + ".module");
   const start = spec.start === undefined ? undefined : localModule(manifest, spec.start, at + ".start");
-  return { module, start };
+  if (spec.options === undefined) return { module, start };
+  const location = manifest + " " + at + ".options";
+  if (!start) throw new Error(location + "：仅在声明 start 时可用");
+  const options = asJson(spec.options, location);
+  if (!object(options)) throw new Error(location + "：需要 JSON 对象");
+  return { module, start, options };
 }
 
 // 只收集实际挂载目标所属项目的进程入口，与公开命令名无关。
@@ -215,7 +221,8 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     let launch = `writeTerminal(await (${invoke})(process.argv.slice(2)));`;
     if (runtime?.start) {
       const load = await writeBranch(main + ".launch.js", `import {start} from ${quote(runtime.start)}; export default start;`);
-      launch = `const {default: start} = await ${load};\nawait start(${invoke});`;
+      const options = runtime.options === undefined ? "" : ", " + literal(runtime.options);
+      launch = `const {default: start} = await ${load};\nawait start(${invoke}${options});`;
     }
     const branches = [...workers].map(([id, file]) => `[${quote(id)}, () => import(${quote(file)})]`);
     const dispatch = workers.size ? `if (process.send && process.argv[2] === "--jr-worker") {

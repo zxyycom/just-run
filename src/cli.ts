@@ -1,11 +1,29 @@
 import { resolve } from "node:path";
-import { start } from "../plugins/build/start.ts";
-import { listProject, runStructuredCommand } from "./project.ts";
+import { pathToFileURL } from "node:url";
+import { commandRuntime } from "../plugins/build/composition.ts";
+import { failed } from "../plugins/just-run/terminal.ts";
+import { readProjectDefinition } from "./manifest.ts";
+import { object } from "./model.ts";
+import { commandTree, runStructuredCommand } from "./project.ts";
+import { writeTerminal } from "./terminal.ts";
 
-await start(async args => {
-  const manifest = resolve(import.meta.dirname, "../jr.yaml");
-  const entries = await listProject(manifest);
-  const cli = entries.find(entry => entry.kind === "cli" && entry.name === "jr");
-  if (cli?.kind !== "cli" || !cli.tree) throw new Error(manifest + "：缺少 exports.cli.jr 命令树");
-  return runStructuredCommand({ ...cli, name: process.env.JR_INVOKED_AS || cli.name }, args);
-});
+// 源码入口按导出名读取同一份启动参数。独立制品在构建时已经绑定了这些参数。
+try {
+  const project = await readProjectDefinition(resolve(import.meta.dirname, "../jr.yaml"));
+  const name = process.env.JR_INVOKED_AS || project.defaultCli;
+  const runtimes = project.doc.buildRuntime;
+  if (!name || !object(runtimes) || !Object.hasOwn(runtimes, name)) {
+    throw new Error(project.file + "：找不到启动声明 buildRuntime." + (name ?? "<defaultCli>"));
+  }
+  const runtime = commandRuntime(project.file, name, runtimes[name]);
+  const run = async (args: string[]) => runStructuredCommand(await commandTree(project, name), args);
+  if (runtime.start) {
+    const { start } = await import(pathToFileURL(runtime.start).href);
+    if (typeof start !== "function") throw new Error(runtime.start + "：缺少 start 函数");
+    await start(run, runtime.options);
+  } else {
+    writeTerminal(await run(process.argv.slice(2)));
+  }
+} catch (error) {
+  writeTerminal(failed(error));
+}

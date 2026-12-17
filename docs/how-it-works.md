@@ -11,7 +11,9 @@
 | `jr notes count "Quick start"` | 最近的 `jr.yaml` 导出 `notes` | `count <text>` 的目标 `$count` 由声明这条命令的笔记项目提供 |
 | `global-jr run count.yaml` | [全局环境](installation.md#运行-jr)提供 `run` | `run` 默认从工作目录向上找最近的 `jr.yaml`，在该项目中解析请求里的 `$count` |
 
-`jr` 仅在目录树中没有项目时使用全局命令。找不到项目命令时可用 `global-jr` 显式调用全局工具。没有项目时，本地 `run` 和 `preview` 需要[指定配置](projects.md#直接绑定模块)。
+只有找不到项目时，`jr` 才选全局环境。选中项目后，有 [`defaultCli`](projects.md#指定项目默认命令树) 就把参数交给指定的命令树，否则按命令名查找。笔记项目没有指定默认树，所以要写 `jr notes count "Quick start"`。项目里缺少命令时，可用 `global-jr` 显式调用全局工具。
+
+`plugin list` 等管理命令沿用[入口选定的环境](installation.md#安装项目)，可用 `--project` 指定目标。本地 `run` 和 `preview` 则根据工作目录查找动作，没有项目时需要[指定配置](projects.md#直接绑定模块)。
 
 `count.yaml` 相对工作目录读取，`./text.mjs#count` 相对清单定位。从另一个项目运行同一份请求可能选中另一组动作。用 [`global-jr project inspect`](projects.md#读取展开后的清单) 查看工作目录对应的声明。
 

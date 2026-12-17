@@ -1,6 +1,6 @@
 # 按场景运行示例
 
-先[准备 jr](../docs/installation.md#运行-jr)。下面各节可单独运行，命令块从 Just Run 仓库根目录开始。
+先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。下面各节可单独运行，命令块从 Just Run 仓库根目录开始。
 
 ## 查看清单与命令帮助
 
@@ -12,6 +12,8 @@ jr notes title --help
 ```
 
 两次 [`inspect`](../docs/projects.md#读取展开后的清单) 读到同一份[笔记清单](command-tree/jr.yaml)。对照 `exports.cli.notes.commands`：`title` 已从 `$/defs/titles` 展开成子树，帮助中可见 `format`；`count <text>` 的目标仍是 `$count`。
+
+这份清单没有 `defaultCli`，所以命令行中要写 `notes`。要让 `jr` 直接接受子命令，见[指定项目默认命令树](../docs/projects.md#指定项目默认命令树)。
 
 ## 批量统计标题
 

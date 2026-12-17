@@ -20,29 +20,38 @@ commands:
   build: ./requests/build.yaml
   publish: ./requests/publish.yaml
 
-buildRuntime:
-  jr:
-    module: ./plugins/build/standalone.ts
-    start: ./plugins/build/start.ts
-
+defaultCli: jr
 exports:
   cli:
-    jr:
-      description: Just Run · 管理项目、运行请求和连接调度器
-      output: terminal
-      call: $package.invoke
-      argv: true
-      help: |
-        {name} [--version <别名@版本>] <命令> [参数...]
-        jr 使用最近的 jr.yaml，找不到项目时使用全局环境。
-        在项目中调用全局工具用 global-jr。用 <命令> --help 查看参数。
-      examples:
-        - project inspect
-        - plugin list
-        - batch submit --help
-      commands:
-        $merge:
-          - package#cli
-          - builder#cli
-          - local#cli
-          - service#cli
+    jr: $/defs/cli
+    global-jr: $/defs/cli
+
+buildRuntime:
+  jr:
+    $merge: [$/defs/runtime, {options: {environment: nearest}}]
+  global-jr:
+    $merge: [$/defs/runtime, {options: {environment: global}}]
+
+defs:
+  runtime:
+    module: ./plugins/build/standalone.ts
+    start: ./plugins/build/start.ts
+  cli:
+    description: Just Run · 管理项目、运行请求和连接调度器
+    output: terminal
+    call: $package.invoke
+    argv: true
+    help: |
+      {name} [--version <别名@版本>] <命令> [参数...]
+      jr 使用最近的 jr.yaml，找不到项目时使用全局环境。
+      在项目中调用全局工具用 global-jr。用 <命令> --help 查看参数。
+    examples:
+      - project inspect
+      - plugin list
+      - batch submit --help
+    commands:
+      $merge:
+        - package#cli
+        - builder#cli
+        - local#cli
+        - service#cli

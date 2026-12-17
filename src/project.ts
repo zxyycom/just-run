@@ -80,6 +80,16 @@ export async function listProject(file: ProjectSource, version?: string): Promis
   }));
 }
 
+export async function commandTree(project: ProjectDefinition, name: string) {
+  const entries = await listProject(project);
+  const command = entries.find(entry => entry.kind === "cli" && entry.name === name);
+  if (command?.kind !== "cli" || !command.tree) {
+    const at = project.defaultCli === name ? " defaultCli" : " exports.cli";
+    throw new Error(project.file + at + "：" + name + " 需要是已导出的命令树");
+  }
+  return command;
+}
+
 function selectVersion(projects: string[], file: string, selection: string) {
   const split = selection.lastIndexOf("@");
   const alias = split < 0 ? (projects.length === 1 ? projects[0] : undefined) : selection.slice(0, split);

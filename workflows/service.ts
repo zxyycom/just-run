@@ -1,4 +1,4 @@
-// node workflows/service.ts [构建好的单文件.mjs]；只对临时目录和回环端口做合成验收。
+// node workflows/service.ts [构建目录/global-jr.min.mjs]；只对临时目录和回环端口做合成验收。
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
@@ -13,13 +13,14 @@ import { object } from "../src/model.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "just-run-"));
 const file = (name: string) => join(dir, name);
-const entry = process.argv[2] ? file("renamed.mjs") : resolve(import.meta.dirname, "../src/cli.ts");
+const artifact = process.argv[2];
+const entry = artifact ? file("renamed.mjs") : resolve(import.meta.dirname, "../src/cli.ts");
 const run = promisify(execFile);
 async function cli(...args: string[]) {
   const { stdout } = await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
     cwd: dir, timeout: 25_000, windowsHide: true,
     env: { SYSTEMROOT: process.env.SYSTEMROOT, TEMP: dir, TMP: dir, TMPDIR: dir, HOME: dir, USERPROFILE: dir,
-      JR_HOME: file("jr-home"), JR_INVOKED_AS: "global-jr",
+      JR_HOME: file("jr-home"), JR_INVOKED_AS: artifact ? undefined : "global-jr",
       [auth.tokenEnv]: process.env[auth.tokenEnv], [auth.adminTokenEnv]: process.env[auth.adminTokenEnv] },
   });
   return JSON.parse(stdout);
@@ -67,7 +68,7 @@ const local = ["--config", "service.json", "--token-env", auth.adminTokenEnv];
 const start = () => cli("service", "health", ...local, "--start");
 const startup = () => connect({ config: file("service.json"), tokenEnv: admin.tokenEnv });
 try {
-  if (process.argv[2]) await copyFile(resolve(process.argv[2]), entry);
+  if (artifact) await copyFile(resolve(artifact), entry);
   // 显式全局调用不能误用工作目录里的同名命令，自动启动也不能经由它。
   await writeFile(file("jr.yaml"), "exports: {cli: {serve: ./missing.mjs, service: ./missing.mjs}}");
   await writeFile(file("count.mjs"), `

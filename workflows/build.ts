@@ -11,40 +11,51 @@ import { object } from "../src/model.ts";
 const root = resolve(import.meta.dirname, "..");
 await using sandbox = await mkdtempDisposable(join(tmpdir(), "jr build-"));
 const temp = sandbox.path;
-const env = { ...process.env, JR_HOME: join(temp, "home"), HOME: temp, USERPROFILE: temp };
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp, "home"),
+  HOME: temp, USERPROFILE: temp, TEMP: temp, TMP: temp, TMPDIR: temp,
+};
 function run(cwd: string, entry: string, ...args: string[]) {
   return execFileSync(process.execPath, [entry, ...args], {
-    cwd, env: { ...env, JR_INVOKED_AS: entry === cli ? "global-jr" : "" },
-    encoding: "utf8", stdio: "pipe", windowsHide: true,
+    cwd, env, encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
   });
 }
 
-let cli = join(root, "src/cli.ts");
 {
   const first = join(temp, "out-1");
   const second = join(temp, "out-2");
-  for (const out of [first, second]) {
-    console.log(cli, "build", out);
-    run(root, cli, "build", out);
-    cli = join(out, "just-run.min.mjs");
-    assert.deepEqual((await readdir(out)).sort(), ["build.json", "just-run.min.mjs"]);
-    const report = JSON.parse(await readFile(join(out, "build.json"), "utf8"));
-    const inputs: string[] = report.files["just-run.min.mjs"].inputs;
-    assert(inputs.includes("jr.yaml"));
-    assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/generate/")));
-    const args = ["--config", "examples/local.yaml", "count", "hello"];
-    assert.equal(JSON.parse(run(root, cli, "preview", ...args))[0].input, "hello");
-    assert.equal(JSON.parse(run(root, cli, "run", ...args))[0].result, 5);
-  }
   const alone = join(temp, "alone");
+  const notesProject = join(root, "examples/command-tree");
   await mkdir(alone);
-  await copyFile(cli, join(alone, "jr.mjs"));
-  cli = join(alone, "jr.mjs");
+  async function verifyBuild(out: string) {
+    assert.deepEqual((await readdir(out)).sort(), ["build.json", "global-jr.min.mjs", "just-run.min.mjs"]);
+    const report = JSON.parse(await readFile(join(out, "build.json"), "utf8"));
+    for (const [name, file] of [["jr", "just-run.min.mjs"], ["global-jr", "global-jr.min.mjs"]]) {
+      assert.equal(report.exports.cli[name].module, file);
+      const inputs: string[] = report.files[file].inputs;
+      assert(inputs.includes("jr.yaml"));
+      assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/generate/")));
+    }
+    const local = out + "-a.mjs";
+    const cli = out + "-b.mjs";
+    await copyFile(join(out, "just-run.min.mjs"), local);
+    await copyFile(join(out, "global-jr.min.mjs"), cli);
+    assert.equal(run(notesProject, local, "notes", "count", "hello").trim(), "5");
+    const args = ["--config", join(root, "examples/local.yaml"), "count", "hello"];
+    assert.equal(JSON.parse(run(notesProject, cli, "preview", ...args))[0].input, "hello");
+    assert.equal(JSON.parse(run(notesProject, cli, "run", ...args))[0].result, 5);
+    return cli;
+  }
+  // 第一轮直接执行作者请求，第二轮只用上一轮改名后的全局入口。
+  run(temp, join(root, "scripts/build.ts"), first);
+  const builder = await verifyBuild(first);
+  run(root, builder, "build", second);
+  const cli = await verifyBuild(second);
   assert.match(run(alone, cli, "--help"), /Just Run/);
 
   // 根项目的自定义 build 可以从源码加载 pack。用另一个项目验证单文件自带的构建能力。
   const notes = join(temp, "notes");
-  run(join(root, "examples/command-tree"), cli, "build", notes);
+  run(notesProject, cli, "build", notes);
   assert.equal(run(alone, join(notes, "notes.mjs"), "count", "hello").trim(), "5");
 
   // 源码目录与构建插件同名的普通工具，不需要提供下一轮构建用的运行时。
@@ -61,21 +72,31 @@ let cli = join(root, "src/cli.ts");
   const runtime = join(root, "plugins/build/standalone.ts");
   await writeFile(join(tool, "runtime.mjs"), "export * from " + JSON.stringify(runtime) + ";");
   await writeFile(join(modules, "launch.mjs"),
-    'export async function start(run) { console.log("started:" + (await run([])).stdout.trim()); }');
+    'export async function start(run, ...args) { console.log(JSON.stringify([(await run([])).stdout.trim(), ...args])); }');
   const command = { call: "./plugins/build/index.ts" };
-  await writeFile(join(tool, "jr.yaml"), JSON.stringify({
+  const launch = { module: "./runtime.mjs", start: "./plugins/build/launch.mjs" };
+  const options = { label: 'a"b', nested: [true, null, { count: 2 }] };
+  const toolManifest = {
     buildRuntime: {
       jr: "./runtime.mjs",
-      renamed: { module: "./runtime.mjs", start: "./plugins/build/launch.mjs" },
+      renamed: launch,
+      custom: { ...launch, options },
     },
-    exports: { cli: { jr: command, renamed: command } },
-  }));
+    exports: { cli: { jr: command, renamed: command, custom: command } },
+  };
+  await writeFile(join(tool, "jr.yaml"), JSON.stringify(toolManifest));
   run(tool, cli, "build");
   assert.equal(run(alone, join(tool, "dist/jr.mjs")).trim(), "42");
-  assert.equal(run(alone, join(tool, "dist/renamed.mjs")).trim(), "started:42");
+  assert.deepEqual(JSON.parse(run(alone, join(tool, "dist/renamed.mjs"))), ["42"]);
+  assert.deepEqual(JSON.parse(run(alone, join(tool, "dist/custom.mjs"))), ["42", options]);
+  for (const invalid of [{ module: launch.module, options: {} }, { ...launch, options: [] }, { ...launch, options: null }]) {
+    await writeFile(join(tool, "jr.yaml"), JSON.stringify({ ...toolManifest, buildRuntime: { custom: invalid } }));
+    assert.throws(() => run(tool, cli, "build"), { status: 1, stderr: /buildRuntime\.custom\.options/ });
+  }
+  await writeFile(join(tool, "jr.yaml"), JSON.stringify(toolManifest));
   await writeFile(join(modules, "launch.mjs"), "export const wrong = 1;");
   assert.throws(() => run(tool, cli, "build"), { status: 1, stderr: /exports\.cli\.renamed.*构建失败/ });
-  assert.equal(run(alone, join(tool, "dist/renamed.mjs")).trim(), "started:42");
+  assert.deepEqual(JSON.parse(run(alone, join(tool, "dist/renamed.mjs"))), ["42"]);
 
   const author = join(temp, "author");
   await mkdir(author);
@@ -123,5 +144,5 @@ let cli = join(root, "src/cli.ts");
   await writeFile(artifact, original);
   run(author, cli, "publish", dist, feed);
   assert.equal((await release(manifest, manifest))?.version, "2.0.0");
-  console.log("两轮自构建、独立启动、JS 入口裁剪、动作声明与发布失败后同版重试通过");
+  console.log("两轮双入口自构建、改名启动、启动参数、JS 入口裁剪、动作声明与发布失败后同版重试通过");
 }

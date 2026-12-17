@@ -144,4 +144,4 @@ catalog:
 3. 用 `service manage inspect` 查 `plugins`。服务按冻结版本核对入口与描述摘要；`available: false` 时先补齐原件再重启，其他可用版本可独立工作。
 4. 查原批次。已完成项直接取结果；中断的调用由插件用 `resume(progress, ctx)` 接续。缺少接续依据或结果不明时，按 `unconfirmed` 核对原调用。Generate 见[按阶段接续](../examples/generate/README.md#按阶段接续)。
 
-用 [`node workflows/service.ts`](../workflows/service.ts) 回环验证源码版 CLI，核对构建产物时追加 `dist/just-run.min.mjs`。分项查看[故障停发](../workflows/faults.ts)、[恢复](../workflows/recover.ts)和[宿主保存与版本切换](../workflows/host.ts)。
+用 [`node workflows/service.ts`](../workflows/service.ts) 回环验证源码版 CLI，验证全局制品时运行 `node workflows/service.ts dist/global-jr.min.mjs`。分项查看[故障停发](../workflows/faults.ts)、[恢复](../workflows/recover.ts)和[宿主保存与版本切换](../workflows/host.ts)。

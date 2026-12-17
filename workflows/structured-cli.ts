@@ -10,16 +10,18 @@ await using temp = await mkdtempDisposable(join(tmpdir(), "jr structured-"));
 const root = join(import.meta.dirname, "..");
 const src = join(root, "src/cli.ts");
 const standalone = join(temp.path, "tools.mjs");
-const env = { ...process.env, JR_HOME: join(temp.path, "home"), HOME: temp.path, USERPROFILE: temp.path };
-function invoke(cwd: string, as: string, ...args: string[]) {
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
+  HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
+};
+function run(cwd: string, ...args: string[]) {
   const { status, stdout, stderr, error } = spawnSync(process.execPath, args, {
-    cwd, env: { ...env, JR_INVOKED_AS: as, JR_TEST_MARKER: join(cwd, "loaded") }, encoding: "utf8", windowsHide: true,
+    cwd, env: { ...env, JR_TEST_MARKER: join(cwd, "loaded") }, encoding: "utf8", windowsHide: true,
   });
   if (error) throw error;
   assert.equal(status, 0, stderr);
   return stdout;
 }
-const run = (cwd: string, ...args: string[]) => invoke(cwd, "", ...args);
 
 function verify(cwd: string, ...entry: string[]) {
   const marker = join(cwd, "loaded");
@@ -90,17 +92,18 @@ export function list(input: { model: string }) { return input; }`);
   assert.match(sourceHelp, /pack\.tools models list abc/);
   assert.equal(run(project.path, src, "quick", "x", "--run").trim(), "dep:x:true");
   const out = join(temp.path, "jr");
-  invoke(root, "global-jr", src, "build", out);
+  run(root, src, "build", out);
   const jr = join(out, "just-run.min.mjs");
-  invoke(project.path, "global-jr", jr, "build");
-  invoke(project.path, "global-jr", jr, "publish");
+  const global = join(out, "global-jr.min.mjs");
+  run(project.path, global, "build");
+  run(project.path, global, "publish");
   const installed = join(project.path, "installed");
   await mkdir(installed);
   await put("installed/jr.yaml", "plugins: {pack: ../feed/jr.yaml}");
-  invoke(installed, "global-jr", jr, "install", "--project", ".");
+  run(installed, global, "install", "--project", ".");
   assert.equal(run(installed, jr, "pack.tools", "--help"), sourceHelp);
   assert.equal(run(installed, jr, "pack.hi").trim(), "hello");
-  const [row] = JSON.parse(invoke(installed, "global-jr", jr, "run", "pack.hi", "Jin"));
+  const [row] = JSON.parse(run(installed, global, "run", "pack.hi", "Jin"));
   assert.equal(row.result, "hello Jin");
   assert(!existsSync(join(installed, "loaded")), "已安装命令显示帮助不应加载业务模块");
   await copyFile(join(project.path, "feed/1.0.0/tools.mjs"), standalone);

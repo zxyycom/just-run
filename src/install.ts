@@ -220,11 +220,6 @@ function commands(pins: Pin[]) {
       entries.set(name, join(directory(pin), typeof path === "string" ? path : path.module));
     }
   }
-  const jr = entries.get("jr");
-  if (jr) {
-    if (entries.has("global-jr")) throw new Error("本机命令重名：global-jr");
-    entries.set("global-jr", jr);
-  }
   return entries;
 }
 
@@ -345,27 +340,19 @@ type Input = { target?: string; source?: string; latest?: boolean; frozenLockfil
 async function manageLink(command: "link" | "unlink", target?: string) {
   const pins = await globalPins();
   const before = commands(Object.values(pins));
-  if (target === "global-jr" && before.has("jr")) {
-    throw new Error("global-jr 与 jr 成对管理，请运行 global-jr " + command + " jr");
-  }
   const linked = target && before.get(target);
   if (!target || !linked) throw new Error(command + " 需要本机公开命令名");
   const { file } = await launcher(target, linked);
-  const names = target === "jr" ? ["jr", "global-jr"] : [target];
   if (command === "unlink") {
-    const remove = new Map<string, string>();
-    for (const name of names) {
-      if (!await managedLink(name, linked)) throw new Error("不是 jr 链接：" + name);
-      remove.set(name, linked);
-    }
-    await changeLinks(remove, new Map(), []);
+    if (!await managedLink(target, linked)) throw new Error("不是 jr 链接：" + target);
+    await changeLinks(new Map([[target, linked]]), new Map(), []);
   } else {
     for (const pin of Object.values(pins)) {
       if (Object.hasOwn(pin.exports.cli ?? {}, target)) await materialize(pin, { repair: "global-jr install" });
     }
-    await changeLinks(before, before, names);
+    await changeLinks(before, before, [target]);
   }
-  return { command, file, names };
+  return { command, file, names: [target] };
 }
 
 async function fetchTarget(

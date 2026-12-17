@@ -185,7 +185,7 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     for (const [key, value] of Object.entries(doc.buildRuntime)) {
       const tree = commands.get(key);
       if (!tree) throw new Error(file + " buildRuntime." + key + "：需要已导出的命令树");
-      tree.runtime = commandRuntime(file, key, value);
+      commands.set(key, { ...tree, runtime: commandRuntime(file, key, value) });
     }
   }
   const exported: Record<string, Record<string, unknown>> = {};

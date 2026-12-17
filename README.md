@@ -43,4 +43,4 @@ global-jr run count.yaml
 
 ## 了解 JR 自身
 
-[根清单](jr.yaml)把项目管理、构建发布、本地执行和调度服务组合为 `jr`。从[一次调用如何执行](docs/how-it-works.md)了解它如何选择项目和动作；修改 JR 时看[开发与验证](docs/development.md)及[决策与调查](docs/records.md)。
+[根清单](jr.yaml)用 `defs` 为 `jr` 和 `global-jr` 复用同一棵命令树，用 [`defaultCli: jr`](docs/projects.md#指定项目默认命令树) 指定仓库内的默认入口。两个入口[分别构建](docs/distribution.md#独立构建-just-run)，各自选择环境。要修改 JR，见[开发与验证](docs/development.md)及[决策与调查](docs/records.md)。

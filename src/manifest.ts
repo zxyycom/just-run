@@ -38,13 +38,16 @@ export async function readProjectDefinition(path: string, raw?: Json) {
   const limits = "limits" in doc ? readQuotas(doc.limits, file + " limits", "limits") : undefined;
   const refs = dependencies(doc, file, true);
   const exports = table(doc.exports, file + " exports");
+  const cli = table(exports.cli, file + " exports.cli");
+  const defaultCli = doc.defaultCli === undefined ? undefined : text(doc.defaultCli, file + " defaultCli");
+  if (defaultCli && !Object.keys(cli).length) throw new Error(file + " defaultCli：需要在 exports.cli 中声明命令树");
   return {
     file, doc, name, version, limits, refs,
     plugins: table(doc.plugins, file + " plugins"),
     devPlugins: table(doc.devPlugins, file + " devPlugins"),
     commands: table(doc.commands, file + " commands"),
     actions: table(exports.actions, file + " exports.actions"),
-    cli: table(exports.cli, file + " exports.cli"),
+    cli, defaultCli,
   };
 }
 

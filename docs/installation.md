@@ -5,21 +5,23 @@
 准备 Node.js 24.18+，按手头的文件选择入口：
 
 - **源码**：按[从本仓运行](development.md#从本仓运行)准备 `jr` 和 `global-jr`，在同一会话内运行示例。
-- **独立文件**：用 `node just-run.min.mjs` 代替 `jr`。将同一文件另存为 `global-jr.mjs`，用 `node global-jr.mjs` 代替 `global-jr`。切换目录后用文件的绝对路径。
+- **独立文件**：按下表用 Node 直接运行。切换目录后用文件的绝对路径。
 - **独立命令**：要直接在终端输入命令名，见[构建并安装 jr](#构建并安装-jr)。
 
-| 入口 | 使用的环境 |
-| --- | --- |
-| `jr` | 从工作目录向上找第一份 `jr.yaml`，没有项目才使用全局环境 |
-| `global-jr` | 直接使用全局环境，项目目录内也可用 |
+| 入口 | 独立文件 | 使用的环境 |
+| --- | --- | --- |
+| `jr` | `node just-run.min.mjs` | 从工作目录向上找最近的 `jr.yaml`，没有项目才使用全局环境 |
+| `global-jr` | `node global-jr.min.mjs` | 始终使用全局环境，在项目目录内也一样 |
 
-选定环境后，找不到命令就报错。`global-jr run` 等命令如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。
+两个文件[构建时已分别指定环境](distribution.md#独立构建-just-run)。复制或改名不会切换入口。`JR_INVOKED_AS` 用于选择源码入口。选定环境后，缺少命令不会转到另一个环境查找。`global-jr run` 如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。
 
 全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；未自定义命令时使用发行版的命令树。下文以这套管理命令为例。
 
 ## 安装项目
 
-全局与本地项目共用 `JR_HOME` 的[制品存储](#制品内容仓)，各自维护 `jr.yaml` 和 `jr.lock`。下表中的 `global-jr` 管理命令省略 `--project` 时操作全局；`--project .` 要求当前目录有 `jr.yaml`，在子目录中应改传项目根路径。
+全局与本地项目共用 `JR_HOME` 的[制品存储](#制品内容仓)，各自维护 `jr.yaml` 和 `jr.lock`。
+
+`install`、`use`、`update`、`remove` 等管理命令沿用入口选定的环境。项目提供这些命令时，`jr install` 恢复最近项目的依赖；同一目录里的 `global-jr install` 恢复全局依赖。要用全局管理命令操作本地项目，显式传 `--project <项目根目录>`。`--project .` 只查当前目录，不向上查找。
 
 | 目标 | 命令 |
 | --- | --- |
@@ -63,6 +65,14 @@ plugins:
 1. 启用后按命令名运行 `global-jr link notes`。链接位于 `JR_HOME/bin`。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
 2. 若命令目录还不在 PATH，先用 `global-jr setup` 预览，核对 `bin`、配置目标和 `status`。确认后运行 `global-jr setup --apply`，再打开读取了新环境的终端，用 `notes --help` 验证。
 3. 要撤销路径设置，保持相同的 `JR_HOME` 和配置目标，运行 `global-jr setup --remove`。它只移除匹配的受管设置，保留其他配置和命令链接。`--apply` 和 `--remove` 互斥。
+
+### 从旧版成对链接升级
+
+旧版的 `link jr` 会同时创建 `jr` 和 `global-jr`。如果用过这种方式，先备好新版独立文件和发行清单，保持原来的 `JR_HOME`，按以下顺序升级：
+
+1. **升级前**，用旧版 `global-jr unlink jr` 一次撤销两个受管链接。若撤销失败，或 `JR_HOME/bin` 中仍有同名文件，先停下核对文件来源，不要覆盖或删除冲突文件。
+2. 用新版独立文件切换到导出两个入口的新版本。原发行地址已提供新版时，运行 `node ./global-jr.min.mjs update just-run`。要更换发行地址，先确认旧绑定名和新清单，再执行 `node ./global-jr.min.mjs remove just-run` 和 `node ./global-jr.min.mjs use ./feed/jr.yaml`。这里的 `just-run` 是全局清单中的依赖名。
+3. 按需分别执行 `node ./global-jr.min.mjs link jr` 和 `node ./global-jr.min.mjs link global-jr`。用对应命令的 `--help` 验证。以后 `unlink` 只撤销指定的链接。
 
 ### 选择路径配置
 
@@ -125,31 +135,35 @@ plugins:
 
 ## 构建并安装 jr
 
-只在当前会话使用 `jr`，用[源码入口](development.md#从本仓运行)就够了。要试用独立文件，准备好源码依赖和 Bun，在仓库根目录新开 PowerShell 7.4+ 会话，避免同名源码函数遮住稍后创建的链接：
+只在当前会话使用时，可直接用[源码入口](development.md#从本仓运行)。要验证两个独立文件，准备好源码依赖和 Bun，在仓库根新开 PowerShell 7.4+ 会话，避免同名函数遮住稍后创建的链接：
 
 ```powershell
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
 $env:JR_HOME = Join-Path $lab home
 node src/cli.ts build "$lab/out"
-Push-Location $lab
+$nearest = Join-Path $lab out/just-run.min.mjs
+$globalEntry = Join-Path $lab out/global-jr.min.mjs
+Push-Location examples/command-tree
 try {
-  node ./out/just-run.min.mjs --help
+  node $nearest notes count "Quick start"
+  node $globalEntry plugin list
+  node $globalEntry plugin list --project .
 } finally { Pop-Location }
 ```
 
-在源码目录外看到 `jr` 的帮助即可。只需分发 `out/just-run.min.mjs` 就能用 Node 运行；要发布则保留整个 `out/`，其中有 `build.json`。要在这个临时环境里试用命令链接，继续在仓库根运行：
+第一条输出 `11`。新建的全局环境还没有启用工具，第二条返回 `[]`；第三条应列出笔记项目的命令 `notes` 和动作 `count`。只用一个入口时，可单独复制对应的文件。发布时保留整个 `out/`，包括两个文件和 `build.json`。
+
+要在同一临时环境试用命令链接，继续在仓库根运行：
 
 ```powershell
 node src/cli.ts publish "$lab/out" "$lab/jr-feed"
-Push-Location $lab
-try {
-  node ./out/just-run.min.mjs use ./jr-feed/jr.yaml
-  node ./out/just-run.min.mjs link jr
-} finally { Pop-Location }
+node $globalEntry use "$lab/jr-feed/jr.yaml"
+node $globalEntry link jr
+node $globalEntry link global-jr
 $env:PATH = (Join-Path $env:JR_HOME bin) + [IO.Path]::PathSeparator + $env:PATH
 Set-Location $lab
-global-jr --help
 jr --help
+global-jr --help
 ```
 
-`use` 只启用项目，`link jr` 同时创建 `jr` 和 `global-jr` 两个链接，`unlink jr` 会同时撤销它们。最后两条应分别显示帮助。关闭会话恢复原环境，临时目录仍保留。
+`use` 启用项目。两个链接按命令名独立创建和撤销，最后两条应分别显示帮助。只需一个时，仅运行对应的 `link` 和帮助命令。用 `node $globalEntry unlink jr` 撤销 `jr` 后，`global-jr --help` 仍可用；再用 `node $globalEntry unlink global-jr` 撤销另一个链接。关闭会话恢复原环境，临时目录仍保留。

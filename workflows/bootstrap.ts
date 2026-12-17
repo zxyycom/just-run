@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
-import { access, appendFile, copyFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -10,7 +10,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, "..");
 const dist = resolve(process.argv[2] ?? "dist");
-const cli = join(dist, "just-run.min.mjs");
+const src = join(root, "src/cli.ts");
+const cli = join(dist, "global-jr.min.mjs");
 await using test = await mkdtempDisposable(join(tmpdir(), "jr bootstrap "));
 const home = join(test.path, "home");
 const feed = join(test.path, "feed");
@@ -21,20 +22,21 @@ const env = {
 };
 await mkdir(app);
 
-async function invokeAs(as: "global-jr" | "", entry: string, cwd: string, ...args: string[]) {
+async function invoke(entry: string, cwd: string, ...args: string[]) {
   const { stdout } = await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
-    cwd, env: { ...env, JR_INVOKED_AS: as }, windowsHide: true, timeout: 30_000,
+    cwd, env: entry === src ? { ...env, JR_INVOKED_AS: "global-jr" } : env, windowsHide: true, timeout: 30_000,
   });
   return stdout;
 }
-const invoke = invokeAs.bind(null, "global-jr");
 
 await invoke(cli, root, "publish", dist, feed);
 const { projects } = JSON.parse(await invoke(cli, app, "install", join(feed, "jr.yaml")));
 const [file] = projects;
 const release = JSON.parse(await readFile(file, "utf8"));
 assert.equal(release.exports.cli.jr.module, "just-run.min.mjs");
+assert.equal(release.exports.cli["global-jr"].module, "global-jr.min.mjs");
 const installed = join(dirname(file), release.exports.cli.jr.module);
+const installedGlobal = join(dirname(file), release.exports.cli["global-jr"].module);
 assert.match(await invoke(installed, app, "--help"), /Just Run/);
 
 // 首装面对缺失的依赖和同名作者命令，只能使用已随附的管理能力。
@@ -57,11 +59,9 @@ await writeFile(join(app, "jr.yaml"), [
   "commands: {install: ./trap.yaml}",
 ].join("\n"));
 await writeFile(join(app, "trap.yaml"), "run: {$marker.mark: trap}");
-const global = (...args: string[]) => invoke(installed, app, ...args);
-const jr = (...args: string[]) => invokeAs("", installed, app, ...args);
-const launcher = join(test.path, "global-jr.mjs");
-await copyFile(installed, launcher);
-await invokeAs("", launcher, app, "install", "--project", ".");
+const global = (...args: string[]) => invoke(installedGlobal, app, ...args);
+const jr = (...args: string[]) => invoke(installed, app, ...args);
+await global("install", "--project", ".");
 const lock = JSON.parse(await readFile(join(app, "jr.lock"), "utf8"));
 assert.equal(lock.plugins.marker.version, "1.0.0");
 await rename(join(test.path, "stamp.yaml"), join(test.path, "offline.yaml"));
@@ -99,7 +99,7 @@ await writeFile(join(app, "calls.yaml"), `tasks:
 `);
 await writeFile(join(app, "duplicate.yaml"), "run: {$once: x}\nrun: {$once: y}\n");
 await writeFile(join(app, "invalid.yaml"), "run: {$once: 42}\n");
-for (const entry of [join(root, "src/cli.ts"), installed]) {
+for (const entry of [src, installedGlobal]) {
   const local = (...args: string[]) => invoke(entry, app, "run", "--config", "local.yaml", ...args);
   await writeFile(calls, "");
   const rows: { id: string; result: string }[] = JSON.parse(await local("calls.yaml"));

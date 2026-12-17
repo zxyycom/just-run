@@ -18,7 +18,7 @@ const env = {
 await mkdir(project);
 await mkdir(app);
 for (const path of [
-  "src", "requests", "package.json", "vendor/scheduler-core/src",
+  "src", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
   "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/yaml.ts",
 ]) {
   await cp(join(root, path), join(project, path), { recursive: true });
@@ -57,6 +57,7 @@ await writeFile(join(app, "config.yaml"), "plugins: {configured: ./echo.mjs}");
 const src = join(project, "src/cli.ts");
 const out = join(lab.path, "dist");
 const globalSource = command(src, "global-jr");
+const skill = await readFile(join(project, "skills/just-run/SKILL.md"), "utf8");
 globalSource(project, "build", out);
 // 即使改成全局入口的名字，未指定 JR_INVOKED_AS 时仍用清单的 defaultCli。
 const renamed = join(lab.path, "global-jr.mjs");
@@ -66,6 +67,7 @@ for (const [nearest, global] of [
   [command(renamed), command(renamed, "global-jr")],
 ]) {
   assert.equal(nearest(app, "run"), "local command");
+  assert.equal(global(app, "skill"), skill.trim());
   assert.match(global(app, "--help"), /Just Run/);
   // 管理动作沿用启动时选择的全局环境，显式指定目录才查询当前项目。
   assert.deepEqual(JSON.parse(global(app, "plugin", "list")), []);

@@ -1,6 +1,6 @@
 # 浏览插件与项目
 
-先[准备两个入口](../docs/installation.md#运行-jr)。在工作目录用 `jr --help` 看当前命令，用 `global-jr --help` 看全局命令。要让 AI 助手查找工具，可加载[可选 skill](../skills/just-run/SKILL.md)。
+先[准备两个入口](../docs/installation.md#运行-jr)。在工作目录用 `jr --help` 看当前命令，用 `global-jr --help` 看全局命令。运行 `global-jr skill` 可取得随 JR 分发的 [Just Run Skill](../skills/just-run/SKILL.md)。
 
 - 要读本地清单，包括私有绑定和作者命令，用 [`global-jr project inspect [file]`](../docs/projects.md#读取展开后的清单)。
 - 要查可调用的公开入口，用 `plugin list` 找名称，`plugin info` 看用法和约束。

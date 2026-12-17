@@ -8,6 +8,12 @@
 
 源码和独立文件都默认启动 `jr`；设 `JR_INVOKED_AS=global-jr` 选择全局入口。按[临时目录示例](installation.md#构建并安装-jr)验证两个入口和各自的链接。可选项目如 [Generate](../plugins/generate/jr.yaml) 需[单独构建和安装](../plugins/generate/README.md#从源码试跑)。
 
+### 获取随版 Skill
+
+独立文件内含构建时的 [Just Run Skill](../skills/just-run/SKILL.md)。运行 `global-jr skill` 会把完整 Markdown 写到标准输出。在使用默认全局命令的目录也可以运行 `jr skill` 或 `node ./just-run.min.mjs skill`。在项目内使用单文件时，按[入口选择](installation.md#运行-jr)指定 `global-jr`。
+
+可以直接把输出交给助手阅读。要让支持 Skill 的客户端持续发现它，按客户端约定将原文（含开头的元数据）保存到技能目录下的 `just-run/SKILL.md`。升级 JR 后重新取出并核对差异；JR 不会自动改写客户端里的副本。
+
 ### 运行时与启动参数
 
 普通命令树使用默认运行时。需要自定义时，在顶层 `buildRuntime` 下用已导出的命令树名称作键。[JR 根清单](../jr.yaml)的两个导出都引用 `$/defs/cli`，启动时只区分 `options.environment`。以下是相关片段：

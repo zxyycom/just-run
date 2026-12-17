@@ -42,6 +42,7 @@ const globalJr = invokedAs("global-jr");
     assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/generate/")));
     const cli = out + "-renamed.mjs";
     await copyFile(join(out, file), cli);
+    assert.equal(run(alone, cli, "skill"), await readFile(join(root, "skills/just-run/SKILL.md"), "utf8"));
     assert.equal(run(notesProject, cli, "notes", "count", "hello").trim(), "5");
     const args = ["--config", join(root, "examples/local.yaml"), "count", "hello"];
     assert.equal(JSON.parse(globalJr(notesProject, cli, "preview", ...args))[0].input, "hello");

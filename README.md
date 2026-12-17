@@ -4,6 +4,8 @@
 
 [安装与更新](docs/installation.md) · [查找项目与插件](plugins/README.md) · [运行原理](docs/how-it-works.md) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md)
 
+**让 AI 助手上手**：先读 [Just Run Skill](skills/just-run/SKILL.md)，或运行 `global-jr skill` 取得当前版本的全文。只有独立文件时，在没有 `jr.yaml` 的目录用 `node /path/to/just-run.min.mjs skill`。跟着其中的空目录示例即可试用命令、预览和执行动作。
+
 ## 试用笔记工具
 
 准备 Node.js 24.18+ 和 pnpm，[获取含子模块的源码](docs/development.md#从本仓运行)后，在仓库根目录运行：
@@ -39,7 +41,6 @@ global-jr run count.yaml
 | 组合命令和动作 | [引用项目与挂载命令](docs/projects.md#组合已有命令) · [动作与 Schema](docs/plugins.md) · [编写请求](docs/request-syntax.md) |
 | 查找、安装和分发工具 | [内置能力](plugins/README.md#内置能力) · [可选项目](plugins/README.md#可选项目) · [选版与命令链接](docs/installation.md#安装项目) · [独立构建与发布](docs/distribution.md) |
 | 批量运行和恢复 | [运行示例](examples/README.md) · [调度规则](docs/request-syntax.md#调度) · [托管与恢复](docs/hosting.md) |
-| 让 AI 助手先查已有工具 | [Just Run skill](skills/just-run/SKILL.md) |
 
 ## 了解 JR 自身
 

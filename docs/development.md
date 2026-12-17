@@ -51,6 +51,10 @@ try {
 2. 在仓库根运行 `node src/cli.ts run --help` 核对本地执行项目的签名。用 `node src/cli.ts project inspect plugins/just-run/local/jr.yaml` 查看该项目的[声明](projects.md#读取展开后的清单)。命令动作接收具名字段；根转发用 `argv: true` 保留原始参数。
 3. 顶层 `commands` 选择[构建](../requests/build.yaml)和[发布](../requests/publish.yaml)请求；请求用到的开发依赖在 `devPlugins` 声明。共享文件名由 `defs.runtime.file` 指定。交付前[重新构建](distribution.md#独立构建-just-run)，按[安装示例](installation.md#构建并安装-jr)核对同一个文件在同一目录下的两种管理范围。
 
+### 维护随版 Skill
+
+命令发现、环境选择或请求用法有变时，同步更新 [Just Run Skill](../skills/just-run/SKILL.md)，在空目录复跑其中的示例。[skill 命令](../plugins/just-run/skill.ts)在源码中读取该文件，在[独立文件](distribution.md#获取随版-skill)中读取构建时内嵌的原文。`node workflows/build.ts` 核对两轮构建后的输出与原文逐字一致。
+
 ## 维护与复跑
 
 用 `pnpm run check` 检查类型。构建还需 Bun，`bun run build` 默认输出到 `dist/`。要使用独立目录，在仓库根运行 `node src/cli.ts build <输出目录>`。按任务选择工作流：

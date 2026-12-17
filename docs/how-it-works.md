@@ -1,14 +1,21 @@
 # 一次调用如何执行
 
-在[笔记示例](../README.md#试用笔记工具)中，`jr notes count "Quick start"` 和 `global-jr run count.yaml` 都调用 [`count` 函数](../examples/command-tree/text.mjs)。前者直接打印 `11`，后者把结果和项名放在一起，便于批量处理。
+在[笔记项目](../examples/command-tree/jr.yaml)中，`jr notes count "Quick start"` 和 [`global-jr run count.yaml`](../examples/command-tree/count.yaml) 都调用 [`count` 函数](../examples/command-tree/text.mjs)。前者直接打印 `11`，后者把结果和项名放在一起，便于批量处理。
 
 ## 从目录找到入口
 
-终端中的 `jr` 从当前目录向上找到第一份 [`jr.yaml`](projects.md#项目清单)，使用该项目的命令。命令缺失或项目无效时直接报告原因。没有项目时，或主动使用 `global-jr` 时，进入[全局环境](installation.md#运行-jr)。[源码入口](../src/cli.ts)和独立制品使用相同的选择规则。
+先选**命令**，再看它如何取**动作**。在 `examples/command-tree/` 中：
 
-在笔记项目中，`jr notes` 调用项目命令；`global-jr run count.yaml` 使用全局提供的请求执行器处理当前项目的动作。`count.yaml` 相对工作目录读取，`./text.mjs#count` 则相对清单定位。换到另一个目录运行时，即使传入同一个请求文件，也可能使用不同的项目。用 [`global-jr project inspect`](projects.md#读取展开后的清单) 可先查看此处的声明。
+| 调用 | 谁提供命令 | 谁提供动作 |
+| --- | --- | --- |
+| `jr notes count "Quick start"` | 最近的 `jr.yaml` 导出 `notes` | `count <text>` 的目标 `$count` 由声明这条命令的笔记项目提供 |
+| `global-jr run count.yaml` | [全局环境](installation.md#运行-jr)提供 `run` | `run` 默认从工作目录向上找最近的 `jr.yaml`，在该项目中解析请求里的 `$count` |
 
-- **命令**：`exports.cli.notes` 中的签名 `count <text>` 把参数转成 `{text: "Quick start"}`，目标 `$count` 选择动作。`jr notes count --help` 只显示[这一级的帮助](../plugins/cli/README.md)。
+`jr` 仅在目录树中没有项目时使用全局命令。找不到项目命令时可用 `global-jr` 显式调用全局工具。没有项目时，本地 `run` 和 `preview` 需要[指定配置](projects.md#直接绑定模块)。
+
+`count.yaml` 相对工作目录读取，`./text.mjs#count` 相对清单定位。从另一个项目运行同一份请求可能选中另一组动作。用 [`global-jr project inspect`](projects.md#读取展开后的清单) 查看工作目录对应的声明。
+
+- **命令**：`exports.cli.notes` 中的签名 `count <text>` 把参数转成 `{text: "Quick start"}`。`jr notes count --help` 只显示[这一级的帮助](../plugins/cli/README.md)。
 - **动作**：请求 `run: {$count: {text: "Quick start"}}` 直接提供同一份输入。`exports.actions.count` 把动作绑定到函数，并声明输入与结果的约束。
 
 项目作者在清单里决定[哪些入口公开](projects.md#项目清单)。使用方可以直接引用本地源码，也可以[安装并锁定版本](installation.md#安装项目)。
@@ -17,10 +24,10 @@
 
 `global-jr preview` 和 `global-jr run` 都会加载项目模块并展开请求。请使用受信的项目。两条命令都会解析 [`$ref` 和 `$merge`](request-syntax.md#引用与合并)，按 `variants` 或 `tasks` 展开各项。引用重用的是声明的数据。
 
-把 `--config` 或 `--version` 放在请求文件或动作名之前。快捷调用时，动作名后面的一个参数是原样输入：`global-jr run --help` 显示帮助，`global-jr run echo --help` 把字符串 `--help` 交给 `echo`。
+请求文件可以包含多个任务。只给一个动作传字符串时，也可用[快捷调用](request-syntax.md#单次调用)。
 
 - **查看输入**：`global-jr preview` 核对动作绑定和已声明的输入约束，列出每项参数及来源，不执行动作函数或查重函数 `key`。
-- **取得结果**：`global-jr run` 可直接执行请求。示例中 `count` 收到对象 `{text: "Quick start"}`，返回数字 `11`。`jr` 将结果与项名放进数组；只用 `run` 且未声明 `variants` 时，项名为 `default`。
+- **取得结果**：示例中 `count` 收到对象 `{text: "Quick start"}`，返回数字 `11`。`jr` 将结果与项名放进数组；只用 `run` 且未声明 `variants` 时，项名为 `default`。
 
 组合动作可以在声明的槽位里接收另一个动作。插件用 `ctx.get` 按需读取只读值，或用 `ctx.call` 发起调用。两个位置写了相同输入，默认仍是两次调用；插件可用 [`key` 声明哪些结果可以复用](plugins.md#嵌套调用与复用)。
 

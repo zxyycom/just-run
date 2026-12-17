@@ -6,7 +6,19 @@
 
 在仓库根按[源码运行说明](development.md#从本仓运行)准备依赖，另备 Bun。用 `node src/cli.ts build <输出目录>` 构建 [Just Run 根清单](../jr.yaml)声明的 `jr`。构建插件将命令树和它调用的实现打进 `just-run.min.mjs`。用 Node 在源码目录外运行这个文件即可；它仍会按需读取使用方的清单。可直接照[临时目录示例](installation.md#构建并安装-jr)验证。
 
-根清单的 `buildRuntime.jr` 指向[独立运行时](../plugins/build/standalone.ts)。构建插件按顶层 `buildRuntime` 中的命令名，为对应的命令树打入一份可供后续构建使用的运行时。普通工具省略此项。用独立的 `jr` 构建其他项目时，仍需 Bun 和目标项目的源码依赖。
+普通命令树使用默认运行时。要为构建工具指定运行时，在顶层 `buildRuntime` 下用已导出的命令树名称作键。例如[根清单](../jr.yaml)中的 `jr`：
+
+```yaml
+buildRuntime:
+  jr:
+    module: ./plugins/build/standalone.ts
+    start: ./plugins/build/start.ts
+```
+
+每项可写运行时路径，或写 `{module, start?}` 对象。路径简写等价于只填 `module`。`module` 和 `start` 都指向本地 JS/TS 文件，相对路径以清单所在目录为准。
+
+- `module` 提供命令树使用的[运行时](../plugins/build/standalone.ts)，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。构建插件还会把它单独打包进制品，供后续构建使用。用独立的 `jr` 构建其他项目仍需 Bun 和目标项目的源码依赖。
+- 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand)`，自行处理参数和输出。`await defaultCommand(args)` 接收字符串数组，返回含 `stdout`、`stderr` 和 `exitCode` 的结果。[JR 的启动模块](../plugins/build/start.ts)先按环境查找命令，需要时再调用默认命令树。
 
 可选项目如 [Generate](../plugins/generate/jr.yaml) 有自己的清单，需[单独构建和安装](../plugins/generate/README.md#从源码试跑)。
 

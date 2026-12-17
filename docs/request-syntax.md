@@ -8,7 +8,7 @@
 
 ## 准备加法动作
 
-下面的请求（除[调度](#调度)外）都用 `sum`。在空目录里准备两个文件。先把普通函数写入 `math.mjs`：
+要运行下文的加法示例，先声明动作 `sum`。在空目录里准备两个文件。先把普通函数写入 `math.mjs`：
 
 ```js
 export function add({a, b}) {
@@ -35,7 +35,13 @@ run:
   $sum: {a: 7, b: 2}
 ```
 
-若动作接收字符串，`global-jr run count hello` 等价于运行 `run: {$count: hello}`；`preview` 也有同样的简写。快捷调用中名字不带 `$`，第二个参数总是字符串，`42` 不会变成数字。只有一个位置参数时，`jr` 将它当作请求文件路径。
+**字符串简写**：`preview` 和 `run` 接收一个位置参数时把它当作请求文件路径；两个位置参数分别是动作名（不带 `$`）和原样字符串。`--config`、`--version` 等选项放在第一个位置参数之前。例如，在仓库根运行：
+
+```sh
+global-jr run --config examples/local.yaml count --help
+```
+
+[这里的 `count`](../examples/local.yaml) 接收字符串，等价请求为 `run: {$count: "--help"}`，结果为 `6`。笔记项目的 [`count`](../examples/command-tree/count.yaml) 接收对象，要用请求文件。
 
 ## 同一动作的多组输入
 
@@ -97,4 +103,4 @@ schedule: {limits: {cpu: 1}, priority: 10}
 - `schedule.limits` 按已声明的共享额度名限制本批。共享上限和批内上限均为非负安全整数；动作的初始占用 `uses` 为正安全整数。本地运行不能临时调高上限，单项初始需求超过有效上限时报错。
 - `schedule.priority` 是安全整数，默认 0。多批竞争时，优先派发可运行且优先级较高的项，不抢占运行项。
 
-本地请求只接受上面的顶层字段。另一个字段 `scheduler` 仅供 `global-jr batch submit` [选择服务连接](hosting.md#准备与连接)，不能传给 `preview` 或 `run`。
+`schedule` 控制本批如何执行；`scheduler` 仅供 `global-jr batch submit` [选择服务连接](hosting.md#准备与连接)，不能传给 `preview` 或 `run`。

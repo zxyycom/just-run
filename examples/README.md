@@ -1,6 +1,6 @@
 # 按场景运行示例
 
-先[准备 jr](../docs/installation.md#运行-jr)。下面各节独立运行，均从 Just Run 仓库根目录开始。
+先[准备 jr](../docs/installation.md#运行-jr)。下面各节可单独运行，命令块从 Just Run 仓库根目录开始。
 
 ## 查看清单与命令帮助
 
@@ -15,7 +15,7 @@ jr notes title --help
 
 ## 批量统计标题
 
-从[逐级帮助和单次调用](../README.md#试用笔记工具)继续。[笔记项目](command-tree/jr.yaml)的 `notes count <text>` 和请求里的 `$count` 共用同一份动作声明。在 `examples/command-tree/` 下新建 `titles.yaml`：
+在 [`count.yaml`](command-tree/count.yaml) 的单次调用上加 `variants`，就能复用 [`notes count <text>`](command-tree/jr.yaml) 的动作约束。将以下内容另存为 `examples/command-tree/titles.yaml`：
 
 ```yaml
 run: {$count: {text: "Quick start"}}
@@ -30,7 +30,7 @@ global-jr preview titles.yaml
 global-jr run titles.yaml
 ```
 
-预览中 `second` 的 `sources["/text"]` 指向 `/variants/second/text`。运行后 `first` 为 `11`，`second` 去掉首尾空白后为 `5`。把第二项的 `text` 改为 `""`，再预览会因 `minLength: 1` 失败。要改命令用法，见[签名与选项](../plugins/cli/README.md)。
+若已在[根教程](../README.md#运行第一个动作)的笔记目录中，跳过 `cd`。预览中 `second` 的 `sources["/text"]` 指向 `/variants/second/text`。运行返回 `[{"id":"first","result":11},{"id":"second","result":5}]`，第二个标题去掉首尾空白后有 5 个字符。把第二项的 `text` 改为 `""`，再预览会因 `minLength: 1` 失败。要改命令用法，见[签名与选项](../plugins/cli/README.md)。
 
 ## 运行三镜头示例
 

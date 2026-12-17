@@ -1,8 +1,10 @@
 # 浏览插件与项目
 
-从要执行任务的目录开始。`jr --help` 查看当前环境，`global-jr --help` 查看全局环境。要让 AI 助手沿同一路径查找，可加载[可选 skill](../skills/just-run/SKILL.md)。
+先[准备两个入口](../docs/installation.md#运行-jr)。在工作目录用 `jr --help` 看当前命令，用 `global-jr --help` 看全局命令。要让 AI 助手查找工具，可加载[可选 skill](../skills/just-run/SKILL.md)。
 
-以下示例使用[发行版的全局命令树](../docs/installation.md#运行-jr)。只想读一份本地清单时，用 [`global-jr project inspect [file]`](../docs/projects.md#读取展开后的清单)。它输出展开后的声明，包含项目私有的绑定和作者命令。要查公开给调用方的名称和契约，按下表选范围。
+- 要读本地清单，包括私有绑定和作者命令，用 [`global-jr project inspect [file]`](../docs/projects.md#读取展开后的清单)。
+- 要查可调用的公开入口，用 `plugin list` 找名称，`plugin info` 看用法和约束。
+- 要查发行项目及其公开入口摘要，用 `project list` 和 `project info`。
 
 ## 选择查询范围
 
@@ -14,13 +16,17 @@
 | 指定源里能取得的入口 | `global-jr plugin list --source local` | `global-jr plugin info <入口名> --source local` |
 | 指定源里能取得的项目 | `global-jr project list --source local` | `global-jr project info <项目名> --source local` |
 
-在[笔记示例](../examples/command-tree/jr.yaml)目录试 `global-jr plugin info count --project .` 看动作约束，`jr notes --help` 看子命令。项目名是 `notebook`。只有[全局启用](../docs/installation.md#安装项目)后，才可用 `global-jr project info notebook` 查登记信息。仅进入源码目录或安装使用方依赖不会把项目加入本机列表。
+**项目范围**：`--project .` 要求当前目录有 `jr.yaml`，在子目录用 `--project <项目根目录>`。例如，在[笔记项目](../examples/command-tree/jr.yaml)中用 `global-jr plugin info count --project .` 查看动作的输入要求，用 `jr notes count --help` 看命令参数。查已下载的另一版依赖时，可在项目查询中加 [`--version 别名@版本`](../docs/installation.md#安装与选版)。
 
-- **项目范围**：`--project .` 要求当前目录有 `jr.yaml`，在子目录用 `--project <项目根目录>`。默认全局环境只列依赖提供的命令。若 `JR_HOME/jr.yaml` 自定义了命令树，以该清单的公开入口为准。
-- **指定源**：`--source` 仅查一个[已配置的源](../docs/installation.md#默认目录与自定义源)，不与本机结果合并，也不与 `--version` 并用。HTTPS 源会读取索引和发行清单；查询不安装制品、不加载目标模块。查到入口后按所属项目名[启用](../docs/installation.md#安装项目)。
-- **读取 JSON**：项目详情中的 `entries` 是入口摘要。插件列表按 `kind`（`cli` 或 `action`）、`name`、`project`、`version` 和 `description` 展示，选源时带 `source`。`plugin info` 单个匹配返回对象，同名命令与动作或源内多个项目命中时返回数组。详情按声明提供 `help`、[`example`](../docs/projects.md#查公开入口) 和动作的 `schema`、`resultSchema`、`callbacks`、`slots`、`readOnly`、`uses`。源清单中的外置 Schema 只显示引用。
+**全局范围**：默认全局环境的 `plugin list` 列出依赖提供的命令。若 `JR_HOME/jr.yaml` 自定义了命令，则按该清单的公开入口查询。例如，[全局启用](../docs/installation.md#从作者目录安装)笔记项目后，用 `global-jr project info notebook` 查项目，用 `global-jr plugin info notes` 查命令。
 
-`global-jr batch list` 查询的是[托管批次](../docs/hosting.md#根据回执继续)。
+**指定源**：`plugin list` 和 `plugin info` 的 `--source` 只查一个[已配置的源](../docs/installation.md#默认目录与自定义源)，与 `--project`、`--version` 分别互斥。HTTPS 源会读取索引和发行清单。查询不安装制品或加载目标模块，外置 Schema 保留引用。选定工具后，按项目名和源名[启用](../docs/installation.md#按名称安装)。要在本地请求中调用动作，需在[使用方项目中声明依赖](../docs/installation.md#在本地项目中按名称声明依赖)。
+
+### 读取查询结果
+
+`plugin list` 返回入口摘要数组。按 `kind`（`cli` 或 `action`）、`name`、`project` 和 `version` 定位入口，`description` 说明用途。查源时还有 `source`。`project info` 的 `entries` 也是入口摘要。
+
+`plugin info` 只匹配一项时返回对象；命令和动作同名或多个项目命中时返回数组。详情按声明提供 `help`、[`example`](../docs/projects.md#查公开入口) 和动作的 `schema`、`resultSchema`、`callbacks`、`slots`、`readOnly`、`uses`。
 
 ## 内置能力
 

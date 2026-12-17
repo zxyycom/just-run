@@ -4,41 +4,50 @@
 
 准备 Node.js 24.18+ 和 pnpm。首次获取源码时一并取回调度内核：
 
-```powershell
+```sh
 git clone --recurse-submodules https://github.com/zxyycom/just-run.git
 cd just-run
 ```
 
-已有检出或切换版本后，在仓库根运行 `git submodule update --init --recursive`。在根目录恢复依赖并查看帮助：
+已有检出或切换版本后，在仓库根运行 `git submodule update --init --recursive`。在根目录用 `pnpm install --frozen-lockfile` 恢复依赖，运行 `node src/cli.ts --help` 查看帮助。
 
-```powershell
-pnpm install --frozen-lockfile
-node src/cli.ts --help
-```
-
-`node src/cli.ts` 与 `jr` 一样按当前目录选择项目。在其他项目中使用发行版的管理命令时，用 `JR_INVOKED_AS=global-jr` 指定全局入口。在仓库根的 PowerShell 会话中定义以下两个函数，切换目录后仍可用：
+**在当前会话使用两个入口**：在仓库根打开 PowerShell 7.4+，粘贴以下定义。函数记住源码的绝对路径，切换目录后仍以当前目录为工作目录。`JR_INVOKED_AS` 只在调用期间指定入口名。
 
 ```powershell
 $jrEntry = (Resolve-Path ./src/cli.ts).Path
-function jr { node $jrEntry @args }
-function global-jr {
+function Invoke-JrSource($name) {
   $previous = $env:JR_INVOKED_AS
   try {
-    $env:JR_INVOKED_AS = 'global-jr'
+    $env:JR_INVOKED_AS = $name
     node $jrEntry @args
   } finally { $env:JR_INVOKED_AS = $previous }
 }
+function jr { Invoke-JrSource jr @args }
+function global-jr { Invoke-JrSource global-jr @args }
 ```
 
-例如进入 `examples/command-tree/` 后，运行 `global-jr plugin list --project .` 查看该项目的入口，再运行 `jr notes --help` 查看命令。下文的 `node src/cli.ts …` 均从仓库根执行。
+在同一会话验证[笔记项目](../examples/command-tree/jr.yaml)：
+
+```powershell
+Push-Location examples/command-tree
+try {
+  global-jr plugin list --project .
+  jr notes count "Quick start"
+  global-jr run count.yaml
+} finally { Pop-Location }
+```
+
+列表应有命令 `notes` 和动作 `count`，后两条分别输出 `11` 和 `[{"id":"default","result":11}]`。要继续[根教程](../README.md#运行第一个动作)，在同一会话重新进入 `examples/command-tree`。给 PowerShell 函数传字面量 `--` 时写成 `'--'`。
+
+下文的 `node src/cli.ts …` 均从仓库根执行。
 
 ## 维护根清单
 
-[根目录的 jr.yaml](../jr.yaml) 是 Just Run 自己的项目声明。维护命令、帮助和动作绑定时，从这里开始。[package.json](../package.json) 管理 Node 依赖和开发脚本，无需另写一份 `jr` 命令表。
+[package.json](../package.json) 管理 Node 依赖和开发脚本。修改 `jr` 命令时按以下步骤核对：
 
 1. [根清单](../jr.yaml) 的 `exports.cli.jr.commands` 合并[项目管理](../plugins/just-run/project/jr.yaml)、[构建发布](../plugins/build/jr.yaml)、[本地执行](../plugins/just-run/local/jr.yaml)和[调度服务](../plugins/just-run/service/jr.yaml)的命令。签名、帮助和动作绑定由提供命令的项目维护。
 2. 在仓库根运行 `node src/cli.ts run --help` 核对本地执行项目的签名。用 `node src/cli.ts project inspect plugins/just-run/local/jr.yaml` 查看该项目的[声明](projects.md#读取展开后的清单)。命令动作接收具名字段；根转发用 `argv: true` 保留原始参数。
-3. 改了声明或实现后，[重新构建独立文件](installation.md#构建并安装-jr)。顶层 `commands` 选择[构建](../requests/build.yaml)和[发布](../requests/publish.yaml)请求；请求用到的开发依赖在 `devPlugins` 声明。运行已打包的 `jr` 无需附带作者清单和这两份请求。
+3. 交付前[重新构建独立文件](distribution.md#独立构建-just-run)。顶层 `commands` 选择[构建](../requests/build.yaml)和[发布](../requests/publish.yaml)请求；请求用到的开发依赖在 `devPlugins` 声明。运行已打包的 `jr` 无需附带作者清单和这两份请求。
 
 ## 维护与复跑
 

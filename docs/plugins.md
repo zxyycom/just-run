@@ -31,7 +31,7 @@ exports:
 
 | 配置 | 作用 |
 | --- | --- |
-| `version` | 默认取项目版本，未指定时为 `local`。托管注册须显式指定版本。实现、依赖或影响结果的配置变化时换版本 |
+| `version` | 默认取项目版本，未指定时为 `local`。通过 [`catalog` 注册](hosting.md#激活项目动作)时须显式指定版本。实现、依赖或影响结果的配置变化时换版本 |
 | `slots` | 声明嵌套调用的位置，如 `/media/*/from`，`*` 匹配数组项。槽外的 `$实例名` 按数据传递 |
 | `callbacks` | 由调用方在 `ctx.call` 时提供实参的[回调槽位](#回调参数)，可分别约束实参和返回值 |
 | `readOnly` | 标明只读实例，允许 `ctx.get` 取值。只读实例和求键阶段也只能调用只读动作 |
@@ -40,7 +40,7 @@ exports:
 
 ## 项目入口
 
-要把多步调用作为一个入口复用，可以让 `exports.actions` 或 `exports.cli` 指向一份 [YAML 请求](request-syntax.md)。普通 JS/TS 脚本直接从 `process.argv` 读参数。下面的 `$input` 只在组合请求中可用，取值取决于调用方式：
+要把多步调用作为一个入口复用，可以让 `exports.actions` 或 `exports.cli` 指向一份 [YAML 请求](request-syntax.md)。组合请求用局部只读动作 `$input` 取得调用者的输入：
 
 | 请求文件由谁启动 | `{$input: {}}` 提供的只读值 |
 | --- | --- |
@@ -49,7 +49,7 @@ exports:
 | [命令树](../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象；用 [`argv: true`](../plugins/cli/README.md#转交原始参数) 时为 `{args: [...]}` |
 | `commands` 声明的作者命令 | `{file, args}`，即项目清单路径和参数数组 |
 
-`$input` 是局部只读动作，不能当作字符串插值。例如[读取请求](../examples/mdpeek/reader/read.yaml)把 `{$input: {}}` 放在 `$docs.probe` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。
+例如[读取请求](../examples/mdpeek/reader/read.yaml)把 `{$input: {}}` 放在 `$docs.probe` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。
 
 组合中的单个 `run` 返回根动作结果；`tasks` 或 `variants` 返回逐项结果数组。外层 `global-jr run` 仍把组合结果放在对应项的 `result` 中。在请求中调用组合动作时，内部动作沿用父运行时的额度、只读限制和显式键复用规则。交付独立制品时，先看[固定组合的适用范围](distribution.md#把固定组合打包成独立入口)。
 
@@ -76,7 +76,7 @@ callbacks:
 
 在动作的 `module` 旁写 `declaration: {file: ./input.d.ts, export: GenerateInput}`。`file` 相对项目清单，`export` 是输入类型的导出名。
 
-[声明插件](../plugins/declarations/index.ts)在构建时从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`。`declaration` 与手写 `schema`、`slots`、`callbacks` 互斥。无法转换时按导出名和字段路径定位。使用方安装发行版后即可使用生成的规则。见[手写回调与声明生成示例](../examples/plugin-callbacks.md)。
+[声明插件](../plugins/declarations/index.ts)在构建时从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`。`declaration` 与手写 `schema`、`slots`、`callbacks` 互斥。无法转换时按导出名和字段路径定位。使用方安装发行版后，可用 `global-jr plugin info <别名.动作名> --project .` 查看生成的契约。见[手写回调与声明生成示例](../examples/plugin-callbacks.md)。
 
 ## 原生命令
 

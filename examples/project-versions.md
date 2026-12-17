@@ -4,7 +4,7 @@
 
 ## 引用本地源码
 
-准备 [`jr`](../docs/installation.md#运行-jr) 和 PowerShell 7.4+，构建时还需要 Bun。以下命令在同一个新会话中运行。`JR_HOME` 指向临时目录，关闭会话恢复原环境，示例文件保留。
+准备 [`jr`](../docs/installation.md#运行-jr) 和 PowerShell 7.4+，构建时还需要 Bun。以下命令在同一会话中运行；使用源码时先按[开发说明](../docs/development.md#从本仓运行)定义两个函数。`JR_HOME` 指向临时目录，关闭会话恢复原环境，示例文件保留。
 
 ```powershell
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
@@ -53,7 +53,7 @@ global-jr plugin info marker.mark --project .
 
 ## 发布并安装第一版
 
-在作者目录[构建并发布到临时本机源](../docs/distribution.md#构建与发布)，然后下载并全局启用：
+在作者目录[构建并发布到临时本机源](../docs/distribution.md#构建与发布)，然后下载并在临时 `JR_HOME` 中全局启用：
 
 ```powershell
 Set-Location "$lab/author"
@@ -101,7 +101,7 @@ global-jr run request.yaml
 
 ## 试用并切换项目版本
 
-保持在 `app/`，使用本机已经取得的第二版：
+保持在 `app/`。全局更新已将第二版下载到共用的制品存储，可在当前项目临时选用：
 
 ```powershell
 global-jr plugin list --project . --version marker@2.0.0

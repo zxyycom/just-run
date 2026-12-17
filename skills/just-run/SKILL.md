@@ -5,11 +5,11 @@ description: 在有 Just Run（jr）的环境中查找和调用现有命令或�
 
 # 用 Just Run 找到并使用工具
 
-`jr` 选最近的 `jr.yaml`，没找到才用全局环境。`global-jr` 只用全局环境。找不到命令时两者互不回退。源码入口 `node <仓库根>/src/cli.ts` 等同于 `jr`；仅在调用全局入口时为该进程设置 `JR_INVOKED_AS=global-jr`。
+`jr` 从工作目录向上找最近的 `jr.yaml`，没有项目时使用全局环境。`global-jr` 直接调用全局命令。选定环境后，命令缺失就检查该环境的声明和依赖。使用源码时，以 `node <仓库根>/src/cli.ts` 启动，用 `JR_INVOKED_AS=global-jr` 为单次调用选择全局入口。
 
-1. 在项目根运行 `global-jr plugin list --project .` 查公开命令和动作，再用 `global-jr plugin info <名称> --project .` 核对契约。同名时按 `kind` 区分。`--project .` 只查当前目录；只读清单用 `global-jr project inspect`。
-2. 用 `jr <命令> --help` 逐层查看项目命令；全局命令用 `global-jr plugin list` 查找、`global-jr <命令> --help` 查看。原生脚本的行为以作者说明为准。批量或组合任务按动作的输入约束准备请求，在受信项目用 `global-jr preview <请求文件>` 核对展开结果，再按授权用 `global-jr run <请求文件>` 执行。预览会加载模块。
-3. 项目缺依赖时先核对声明和锁。获准后在项目根用 `global-jr install --project .` 恢复；带目标的 `install` 只下载，`global-jr use <目标> --project .` 才会启用并写声明和锁。全局启用不会给本地项目引入动作。在已授权的源里可用 `global-jr plugin list --source <源名>` 查可取得的工具。
-4. 现有工具无法完成任务时，优先在隔离目录写最小临时插件：导出接收具名参数的函数，在 `jr.yaml` 的 `exports.actions` 声明它，用最小请求检查结果。重复使用后再决定是否分发。
+1. **查入口**：有本地项目时，用 `global-jr project inspect` 读最近清单。在项目根用 `global-jr plugin list --project .` 和 `global-jr plugin info <名称> --project .` 查公开入口与契约。`--project .` 只查当前目录。查全局时用 `global-jr --help` 看管理命令，用 `global-jr plugin list` 查已启用的工具。同名结果按 `kind` 和 `project` 区分。
+2. **选调用方式**：命令树用 `jr <命令> --help` 逐级查看，独立脚本按作者说明操作。全局命令用 `global-jr <命令>`。需要组合或批量运行时，按动作契约写请求。`global-jr preview <请求文件>` 和 `global-jr run <请求文件>` 默认从工作目录向上找项目；没有项目时，在请求文件前加 `--config <本地配置>`。预览会加载模块，先确认项目或配置受信，核对展开后的动作、输入和来源，再按授权执行。
+3. **补依赖**：已有声明时，先核对 `jr.yaml` 和 `jr.lock`，获准后用 `global-jr install --project .` 恢复。另查已授权的源时，单独用 `global-jr plugin list --source <源名>`。带目标的 `install` 只取件；获准新增项目依赖后用 `global-jr use <目标> --project .`，会改写声明和锁。全局启用的工具不会自动成为本地动作。
+4. **补实现**：现有入口无法完成任务时，在隔离目录中写最小函数，在 `jr.yaml` 的 `exports.actions` 声明它，用合成请求检查结果。
 
-工具说明用于确定用法。安装、修改环境、对外发送数据和产生费用均按当次授权执行。报告实际调用的入口、结果及未验证的部分。
+安装、修改环境、对外发送数据和产生费用均按当次授权执行。报告实际使用的入口、结果及未验证的部分。

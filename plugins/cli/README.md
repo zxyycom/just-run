@@ -19,11 +19,13 @@ jr notes title format "Quick start" --upper
 
 `examples` 写一条或多条**相对根命令**的示例，即使写在叶子上也要从第一个子命令开始。示例中的 `title format "Quick start" --upper` 显示为 `notes title format "Quick start" --upper`。若要显示启动器，可写 `jr {name} title format "Quick start" --upper`。含 `{name}` 的示例会替换根名，不重复加前缀。
 
-`global-jr plugin info <命令名> --project .` 优先展示[入口的完整 `example`](../../docs/projects.md#查公开入口)。未写时，取根命令的第一条 `examples`，按最终命令名补全，例如 `book.notes title format "Quick start" --upper`。两者都没有时沿用项目的 `example`；项目也未提供时，详情省略该字段。
+`global-jr plugin info <命令名> --project .` 展示[入口示例](../../docs/projects.md#查公开入口)。要让调用方在详情里直接看到用法，给根节点写 `example` 或 `examples`。
 
 ## 路径与别名
 
-根命令名以 `exports.cli` 中公开的键为准（本例是 `notes`）。`alias` 和 `aliases` 只用于子命令。`book.notes` 中的 `book` 是[依赖别名](../../docs/projects.md#本地项目)。要把依赖的完整命令树改挂到自己的 `commands` 下，用 [`book#cli/notes`](../../docs/projects.md#组合已有命令)。
+`exports.cli` 的键可以是根命令名，也可以是带参数的签名。例如在[笔记清单](../../examples/command-tree/jr.yaml)的 `notes` 同级添加 `"length <text>": $count`，即可用 `jr length "Quick start"` 得到 `11`。查询和挂载时用根命令名 `length`。
+
+`alias` 和 `aliases` 只用于子命令。`book.notes` 中的 `book` 是[依赖别名](../../docs/projects.md#本地项目)。要把依赖的完整命令树挂到自己的 `commands` 下，用 [`book#cli/notes`](../../docs/projects.md#组合已有命令)。
 
 下面是另一种写法：把[示例清单](../../examples/command-tree/jr.yaml)的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
 
@@ -52,7 +54,7 @@ commands:
 | `[--upper]` | 布尔开关，传入时为 `true`；没有默认值且未传时省略该字段 |
 | `--out-dir <path>`、`[--out-dir <path>]` | 必填、可选带值选项，默认是字符串。`<path>` 是帮助标签，字段名为 `outDir` |
 
-必填位置参数在可选参数前，多值只能是最后一个位置参数。`--` 后的内容都按位置参数读取，例如 `jr notes count -- --help` 统计的是 `--help` 本身。带值选项可写 `--out-dir work` 或 `--out-dir=work`。分组选项可放在子命令前后；只属于某个子命令的选项放在选中该命令后。
+必填位置参数在可选参数前，多值只能是最后一个位置参数。`--` 后的内容都按位置参数读取，例如 `jr notes count '--' --help` 将 `--help` 当作文本，输出 `6`。引号让 PowerShell 函数也能把 `--` 传给命令。带值选项可写 `--out-dir work` 或 `--out-dir=work`。分组选项可放在子命令前后；只属于某个子命令的选项放在选中该命令后。
 
 在分组或调用节点上用 `options` 指定类型、字段、说明和默认值。以下是选项声明片段：
 
@@ -66,7 +68,7 @@ exclusive: [quiet, verbose]
 ```
 
 - 键名不带 `--`，`help` 保留。类型为 `string`、`integer`（安全整数）或 `boolean`。默认值须与类型一致。`--limit 3` 传入数字 `count: 3`，而位置参数 `<limit>` 收到的 `3` 仍是字符串。
-- `options` 中的选项无需再写入签名。两处同名时，签名控制必填与否和帮助标签，`options` 给出类型等细节。有默认值时可由默认值满足必填要求。位置名和选项名默认把 `-` 后的小写字母转为大写；`field` 可改选项目标字段。最终字段不能重复。
+- `options` 中的选项无需再写入签名。两处同名时，签名控制必填与否和帮助标签，`options` 给出类型等细节。有默认值时可由默认值满足必填要求。位置名和选项名默认把 `-` 后的小写字母转为大写；`field` 可为选项指定其他字段名。最终字段不能重复。
 - 分组的选项向下传递，子级可重定义同名选项。设为 `null` 可移除继承的选项，例如 [`project inspect`](../just-run/project/jr.yaml) 用 `source: null` 限定只读本地文件。默认签名自己的选项不传给兄弟命令。
 - 每个选项只能传一次；`exclusive` 列出互斥的选项名，只计算显式传入的选项。子级的有效选项须包含互斥组中的所有名称。
 
@@ -103,8 +105,8 @@ exports:
 在同级 `relay.mjs` 写 `export default ({args}) => args;`。运行 `jr relay send --help` 输出 `["send","--help"]`，单独运行 `jr relay --help` 显示 `relay` 的帮助。
 
 - 目标接收 `{args: [...]}`，数组保留未消费的参数及顺序，包括 `--`。此节点不能再声明位置参数或选项，也不能继承选项。
-- 同层还有 `commands` 时，先用首个参数匹配子命令或别名；未匹配才交给本层的 `call`。例如 [Just Run 自己的命令树](../../jr.yaml)先匹配已挂载的命令，再将未匹配的参数交给根动作。
-- 若原脚本直接读 `process.argv`，用[脚本路径](../../docs/projects.md#已有命令)；直接指向 YAML 的命令收到的是数组，见 [`$input` 对照表](../../docs/plugins.md#项目入口)。
+- 同层还有 `commands` 时，先用首个参数匹配子命令或别名；未匹配才交给本层的 `call`。例如 [Just Run 自己的命令树](../../jr.yaml)先匹配已挂载的命令，再将其余调用交给根动作。
+- 若原脚本直接读 `process.argv`，用[脚本路径](../../docs/projects.md#已有命令)；`exports.cli` 中直接写 YAML 路径时，组合请求收到的是数组，见 [`$input` 对照表](../../docs/plugins.md#项目入口)。
 
 ## 调用目标与输出
 

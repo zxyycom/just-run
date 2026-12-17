@@ -2,26 +2,32 @@
 
 ## 运行 jr
 
-准备 Node.js 24.18+。独立文件用 `node just-run.min.mjs` 代替 `jr`；将同一文件另存为 `global-jr.mjs`，用 `node global-jr.mjs` 代替 `global-jr`。有源码时按[开发说明](development.md#从本仓运行)定义两个命令，也可[构建并安装 jr](#构建并安装-jr)。
+准备 Node.js 24.18+，按手头的文件选择入口：
+
+- **源码**：按[从本仓运行](development.md#从本仓运行)准备 `jr` 和 `global-jr`，在同一会话内运行示例。
+- **独立文件**：用 `node just-run.min.mjs` 代替 `jr`。将同一文件另存为 `global-jr.mjs`，用 `node global-jr.mjs` 代替 `global-jr`。切换目录后用文件的绝对路径。
+- **独立命令**：要直接在终端输入命令名，见[构建并安装 jr](#构建并安装-jr)。
 
 | 入口 | 使用的环境 |
 | --- | --- |
 | `jr` | 从工作目录向上找第一份 `jr.yaml`，没有项目才使用全局环境 |
 | `global-jr` | 直接使用全局环境，项目目录内也可用 |
 
-选定环境后，找不到命令不会再查另一套环境。全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；未自定义命令时使用发行版的命令树。下文以这套管理命令为例。
+选定环境后，找不到命令就报错。`global-jr run` 等命令如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。
+
+全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；未自定义命令时使用发行版的命令树。下文以这套管理命令为例。
 
 ## 安装项目
 
-全局与本地项目共用 `JR_HOME` 的[制品存储](#制品内容仓)，各自维护 `jr.yaml` 和 `jr.lock`。以下管理命令省略 `--project` 时操作全局；`--project .` 要求当前目录有 `jr.yaml`，在子目录中应改传项目根路径。
+全局与本地项目共用 `JR_HOME` 的[制品存储](#制品内容仓)，各自维护 `jr.yaml` 和 `jr.lock`。下表中的 `global-jr` 管理命令省略 `--project` 时操作全局；`--project .` 要求当前目录有 `jr.yaml`，在子目录中应改传项目根路径。
 
 | 目标 | 命令 |
 | --- | --- |
-| 只下载项目及其运行依赖，不改声明和锁 | `global-jr install stamp` |
+| 只下载项目及其运行依赖，保留声明、锁和链接 | `global-jr install stamp` |
 | 在全局环境使用工具 | `global-jr use stamp` |
 | 在当前项目启用依赖，缺件自动下载，写入声明和锁 | `global-jr use stamp --project .` |
 | 按当前项目声明和锁恢复依赖，必要时补锁 | `global-jr install --project .` |
-| 严格按锁恢复 | `global-jr install --project . --frozen-lockfile` |
+| 已有匹配的锁时严格按锁恢复 | `global-jr install --project . --frozen-lockfile` |
 | 在约束内更新并切换当前项目的全部依赖 | `global-jr update --project .` |
 | 从当前项目声明和锁移除依赖 | `global-jr remove stamp --project .` |
 
@@ -29,7 +35,9 @@
 
 ## 从作者目录安装
 
-在有 `name`、`version` 和公开入口的受信项目中执行 `global-jr use .`，使用 Bun 构建并启用该版本。源码变化时提高 `version` 再执行。项目名和版本相同的制品应有一致的内容。
+在受信的作者目录中执行 `global-jr use .`，用 Bun 构建、在本机发布并全局启用该版本。清单需声明 `name`、精确的 `version`、`description` 和公开入口。制品内容变化时提高版本号再执行。要跟随源码变化，直接[引用本地清单](projects.md#本地项目)。
+
+目录安装使用内置构建和发布插件。需要自定义 `commands.build` 或 `commands.publish` 时，先[自行构建与发布](distribution.md#构建与发布)，再[启用发行清单](#指定发行清单)。
 
 ## 按名称安装
 
@@ -74,17 +82,17 @@ plugins:
 
 `jr.yaml` 声明允许的版本范围，`jr.lock` 固定实际版本。按名称声明时，`^1.2.0` 允许同一主版本内从 `1.2.0` 起的更新，`~1.2.0` 限定在 `1.2.x`，`1.2.0` 只接受该版。省略范围时可跨主版本。
 
-- `install` 不带目标时复用符合声明的锁。`global-jr use marker --project .` 也优先保留匹配的锁；要固定另一版，用 `global-jr use marker@2.0.0 --project .`。
+- `install` 不带目标时复用符合声明的锁。对按名称声明的依赖，`global-jr install marker@2.0.0 --project .` 只预取该版；`global-jr use marker --project .` 优先保留匹配的锁，`global-jr use marker@2.0.0 --project .` 则切换并固定版本。路径依赖要固定版本时，直接指定对应版本的发行清单。
 - `update` 按依赖别名更新，省略别名则更新全部。默认从原源选择满足约束的最高版本并切换。`--latest` 允许越过约束；越界时将精确版本改为新版本，范围改为以新版起算的 `^` 范围。托管服务需管理员另行[激活动作](hosting.md#激活项目动作)。
 
-**临时选版**：`--version 别名@版本` 从该依赖锁定的来源选择已下载的精确版本，不改声明和锁。只有一个项目依赖时可以省略别名和 `@`。选择只作用于当前项目，子项目仍按自己的锁选版。例如：
+**临时选版**：对已锁定的发行项目，`--version 别名@版本` 从同一来源选择已下载的精确版本，不改声明和锁。只有一个项目依赖时可以省略别名和 `@`。选择只作用于当前项目，子项目仍按自己的锁选版。例如：
 
 ```sh
 global-jr run --version marker@2.0.0 request.yaml
 jr --version marker@2.0.0 marker.stamp hello
 ```
 
-**按锁恢复**：锁记录来源、精确版本、平台、导出、依赖和制品摘要。优先选择当前平台（如 `win32-x64`），其次为发行方提供的 `default`。目录源记录源名和源内相对路径。换机时配置同名源，备齐锁定制品后在使用方执行 `global-jr install --project .`。更新失败保留原锁。
+**按锁恢复**：锁记录来源、精确版本、平台、导出、依赖和制品摘要。优先选择当前平台（如 `win32-x64`），其次为发行方提供的 `default`。目录源记录源名和源内相对路径。换机时配置同名源，备齐锁定制品后在使用方执行 `global-jr install --project . --frozen-lockfile`。更新失败保留原锁。
 
 ## 制品内容仓
 
@@ -117,7 +125,7 @@ plugins:
 
 ## 构建并安装 jr
 
-只在当前会话使用 `jr`，用[源码入口](development.md#从本仓运行)就够了。要试用独立文件，准备好源码依赖和 Bun，在仓库根目录新开 PowerShell 7.4+ 会话：
+只在当前会话使用 `jr`，用[源码入口](development.md#从本仓运行)就够了。要试用独立文件，准备好源码依赖和 Bun，在仓库根目录新开 PowerShell 7.4+ 会话，避免同名源码函数遮住稍后创建的链接：
 
 ```powershell
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName

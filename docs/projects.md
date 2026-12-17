@@ -8,26 +8,26 @@
 
 | 字段 | 何时写 | 值与作用 |
 | --- | --- | --- |
-| `exports.cli` | 公开命令 | 根命令名 → [命令树](../plugins/cli/README.md)、[Node 脚本](#已有命令)或 [YAML 请求](#yaml-命令的终端输出) |
+| `exports.cli` | 公开命令 | 根命令名 → [命令树](../plugins/cli/README.md)、[Node 脚本](#已有命令)或 [YAML 请求](#yaml-命令的终端输出)。也可直接写[带参数的签名](../plugins/cli/README.md#路径与别名) → 调用目标 |
 | `exports.actions` | 公开动作 | 动作名 → 模块、模块中的具名函数或组合请求。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
-| `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址或[按名称引用](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 访问其他项目的入口 |
+| `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址或[按名称引用](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
 | `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](#组合已有命令) |
 | 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](plugins.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
-| `buildRuntime` | 分发可再次构建工具的命令 | 公开命令树名称 → 本地运行时模块，供[构建工具自身](distribution.md#独立构建-just-run)使用 |
+| `buildRuntime` | 随构建工具交付运行时 | 已导出的命令树名称 → 本地运行时路径或 `{module, start?}`，见[运行时与启动方式](distribution.md#独立构建-just-run) |
 | `buildWorkers` | 命令需自行启动子进程 | [内部入口名 → 本地 JS/TS 模块](distribution.md#随命令交付子进程入口) |
 | `name`、`version`、`description` | 交付项目 | 项目名、精确版本字符串和用途。源码运行可省略，名称默认取目录名，版本默认 `local` |
 | `runtime` | 限定 Just Run 版本 | 可选，要求与运行中的 Just Run 版本精确匹配；与工具自身的 `version` 分开 |
 | `limits` | 多次调用争用资源 | 额度名 → 共享上限。动作声明初始占用 `uses`，请求可再限制[本批额度](request-syntax.md#调度) |
 
-以 [Just Run 根清单](../jr.yaml)为例，`exports.cli.jr.commands` 定义用户在 `jr --help` 中看到的子命令；顶层 `commands` 则指定维护这个项目时要运行的请求。运行 `global-jr build` 时，前者接收命令行参数，后者决定[当前项目如何构建](distribution.md#构建与发布)。
+以 [Just Run 根清单](../jr.yaml)为例，`exports.cli.jr.commands` 定义 `jr --help` 列出的子命令。顶层 `commands.build` 则指定在这个项目中执行 `global-jr build` 时使用的[构建请求](distribution.md#构建与发布)。
 
 ### 路径与可见性
 
 在 `plugins` 下，`.yaml` 或 `.yml` 路径指向依赖项目的清单；在 `exports.cli` 或 `exports.actions` 下，它指向要执行的组合请求。
 
-`exports` 是公开声明的约定，不是访问权限边界。写了它，常规发现只展示其中列出的入口；本项目的请求仍可调用 `plugins` 中的动作。省略 `exports` 时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
+`exports` 是公开声明的约定，不是访问权限边界。显式声明 `exports` 时，`plugin list --project .` 只列出其中的入口。本项目的请求仍可调用 `plugins` 绑定的动作，命令树也可[挂载依赖的命令](#组合已有命令)。省略 `exports` 时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
 
-入口名和别名不能为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。命令和动作可以同名，同一作用域内同类入口的最终名称不能冲突。同名全局命令可从 `global-jr` 单独调用。
+入口名和别名不能为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。命令和动作可以同名，同一作用域内同类入口的最终名称不能冲突。
 
 ## 读取展开后的清单
 
@@ -40,7 +40,7 @@ global-jr project inspect examples/command-tree/jr.yaml
 
 第一条读 [Just Run 自身](../jr.yaml)，第二条读[笔记项目](../examples/command-tree/jr.yaml)。成功时把标准输出直接解析为 JSON：得到的是**展开后的文档本身**，顶层没有 `defs`。例如读第二条结果的 `exports.cli.notes.commands.title` 就能取得整组命令；`exports.actions.count.module` 仍为 `./text.mjs#count`。需要定位相对路径时，以所读清单所在目录为准。
 
-`inspect` 只展开文档内引用。根清单的 `commands.$merge` 仍列出 `package#cli` 等[挂载引用](#组合已有命令)，模块、外置 Schema 和依赖也保留原地址，不联网、不加载目标模块。即使目标文件缺失也可能成功。要看当前可用的公开入口，用 [`global-jr plugin list --project .`](../plugins/README.md#选择查询范围)；要校验受信项目中的具体请求，用 [`global-jr preview`](how-it-works.md#从请求得到结果)，预览会加载模块。
+`inspect` 只展开文档内引用。根清单的 `exports.cli.jr.commands.$merge` 仍列出 `package#cli` 等[挂载引用](#组合已有命令)，模块、外置 Schema 和依赖也保留原地址，不联网、不加载目标模块。即使目标文件缺失也可能成功。要看当前可用的公开入口，用 [`global-jr plugin list --project .`](../plugins/README.md#选择查询范围)；要校验受信项目中的具体请求，用 [`global-jr preview`](how-it-works.md#从请求得到结果)，预览会加载模块。
 
 ## 复用声明
 
@@ -62,7 +62,7 @@ title:
 
 ## 已有命令
 
-进入自己的工具目录。假设原来用 `node main.mjs hello`，只需在同级的 `jr.yaml` 声明命令名：
+若已有脚本用 `node main.mjs hello` 启动，在同级 `jr.yaml` 中声明命令名：
 
 ```yaml
 exports:
@@ -118,9 +118,9 @@ exports:
 
 ## 查公开入口
 
-用 [`global-jr plugin list --project .` 和 `global-jr plugin info <入口名> --project .`](../plugins/README.md#选择查询范围) 核对调用方看到的名称和契约。作者可以在入口对象中写 `description`、`help` 和 `example`。路径简写可换成带 `module` 的对象。入口未写 `description` 或 `example` 时，分别沿用项目同名字段。
+用 [`global-jr plugin list --project .` 和 `global-jr plugin info <入口名> --project .`](../plugins/README.md#选择查询范围) 核对调用方看到的名称和契约。作者可以在入口对象中写 `description`、`help` 和 `example`。路径简写可换成带 `module` 的对象。入口未写 `description` 时沿用项目说明。
 
-`example` 写一条完整的真实用法，例如给 `count` 动作写 `example: 'run: {${name}: {text: "Quick start"}}'`。详情会把 `{name}` 换成最终名称，经 `book` 引入后显示 `run: {$book.count: {text: "Quick start"}}`。未提供示例时详情省略该字段。命令树逐级帮助里的 [`examples`](../plugins/cli/README.md#逐级查看帮助) 用于展示子命令用法。
+`example` 写一条完整的真实用法，例如给 `count` 动作写 `example: 'run: {${name}: {text: "Quick start"}}'`。详情会把 `{name}` 换成最终名称，经 `book` 引入后显示 `run: {$book.count: {text: "Quick start"}}`。入口未写 `example` 时，命令树先取根节点的第一条 [`examples`](../plugins/cli/README.md#逐级查看帮助)。仍无示例时沿用项目的 `example`，项目也没写则省略该字段。
 
 ## 直接绑定模块
 

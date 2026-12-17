@@ -5,6 +5,8 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { object } from "../src/model.ts";
+import { helpExamples } from "./support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr structured-"));
 const root = join(import.meta.dirname, "..");
@@ -14,7 +16,7 @@ const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
 };
-function execute(as: "global-jr" | undefined, cwd: string, ...args: string[]) {
+function execute(as: string | undefined, cwd: string, ...args: string[]) {
   const { status, stdout, stderr, error } = spawnSync(process.execPath, args, {
     cwd, env: { ...env, JR_INVOKED_AS: as, JR_TEST_MARKER: join(cwd, "loaded") }, encoding: "utf8", windowsHide: true,
   });
@@ -25,18 +27,18 @@ function execute(as: "global-jr" | undefined, cwd: string, ...args: string[]) {
 const run = execute.bind(null, undefined);
 const global = execute.bind(null, "global-jr");
 
-function verify(cwd: string, ...entry: string[]) {
+function verify(cwd: string, invocation: string, as: string | undefined, ...entry: string[]) {
   const marker = join(cwd, "loaded");
-  const invoke = (...args: string[]) => run(cwd, ...entry, ...args);
+  const invoke = (...args: string[]) => execute(as, cwd, ...entry, ...args);
   const help = invoke("--help");
   assert.match(help, /工具箱/);
   assert.match(help, /操作说明：tools\n第二段/);
-  assert.match(help, /tools models list abc/);
+  assert.deepEqual(helpExamples(help), [invocation + " models list abc", { file: "{name} {cli}", run: true }]);
   assert(!existsSync(marker), "构建和显示帮助不应加载业务模块");
   assert.deepEqual(JSON.parse(invoke("models", "list", "a b")), { model: "a b" });
   assert(existsSync(marker), "实际执行应加载模块");
   assert.equal(invoke("x", "--run").trim(), "dep:x:true");
-  assert.match(invoke("other", "--help"), /tools other <file> \[--run\]/);
+  assert(invoke("other", "--help").startsWith("用法：" + invocation + " other <file> [--run]"));
   assert.equal(invoke("other", "x", "--run").trim(), "dep:x:true");
   assert.equal(invoke("hidden", "x", "--run").trim(), "dep:x:true");
   assert.deepEqual(JSON.parse(invoke("echo", "a b")), { text: "a b" });
@@ -60,16 +62,21 @@ exports:
   await put("jr.yaml", `name: toolkit
 version: 1.0.0
 description: 工具箱
+example: {args: [default]}
 plugins: {lib: ./dep/jr.yaml}
 exports:
-  actions: {hi: ./hi.mjs}
+  actions:
+    hi:
+      module: ./hi.mjs
+      example: {module: "$/defs/missing", "$": "{name}", data: [false, null, {"$ref": "#/missing"}]}
   cli:
     hi: {call: $hi}
+    raw: {module: ./broken.mjs, example: {args: [profiles]}}
     tools:
       help: |-
         操作说明：{name}
         第二段
-      examples: ["{name} models list abc"]
+      examples: ["{cli} models list abc", {file: "{name} {cli}", run: true}]
       commands:
         "models list <model>": ./models.ts#list
         "<file> [--run]": $lib.process
@@ -78,6 +85,7 @@ exports:
         "echo <text>": ./echo.yaml
         broken: ./broken.mjs
     quick:
+      examples: [{file: "$/defs/missing", run: true}]
       "<file> [--run]": $lib.process
 `);
   await put("models.ts", `import { writeFileSync } from "node:fs";
@@ -88,10 +96,10 @@ export function list(input: { model: string }) { return input; }`);
   await put("echo.yaml", "run: {$input: {}}");
   await mkdir(join(project.path, "consumer"));
   await put("consumer/jr.yaml", "plugins: {pack: ../jr.yaml}");
-  const sourceHelp = run(join(project.path, "consumer"), src, "pack.tools", "--help");
-  assert.match(sourceHelp, /^用法：pack\.tools /);
+  const sourceHelp = execute("jr", join(project.path, "consumer"), src, "pack.tools", "--help");
+  assert.match(sourceHelp, /^用法：jr pack\.tools /);
   assert.match(sourceHelp, /操作说明：pack\.tools\n第二段/);
-  assert.match(sourceHelp, /pack\.tools models list abc/);
+  assert.deepEqual(helpExamples(sourceHelp), ["jr pack.tools models list abc", { file: "{name} {cli}", run: true }]);
   assert.equal(run(project.path, src, "quick", "x", "--run").trim(), "dep:x:true");
   const out = join(temp.path, "jr");
   run(root, src, "build", out);
@@ -102,13 +110,30 @@ export function list(input: { model: string }) { return input; }`);
   await mkdir(installed);
   await put("installed/jr.yaml", "plugins: {pack: ../feed/jr.yaml}");
   global(installed, jr, "install", "--project", ".");
-  assert.equal(run(installed, jr, "pack.tools", "--help"), sourceHelp);
+  assert.equal(execute("jr", installed, jr, "pack.tools", "--help"), sourceHelp);
+  const info = (name: string): unknown => JSON.parse(global(installed, jr, "plugin", "info", "pack." + name, "--project", "."));
+  function example(name: string) {
+    const entry = info(name);
+    assert(object(entry) && entry.kind === "cli" && entry.name === "pack." + name);
+    return entry.example;
+  }
+  assert.equal(example("tools"), "jr pack.tools models list abc");
+  assert.deepEqual(example("quick"), { file: "$/defs/missing", run: true });
+  assert.deepEqual(example("raw"), { args: ["profiles"] });
+  const hi = info("hi");
+  assert(Array.isArray(hi) && hi.length === 2 && hi.every(object));
+  const command = hi.find(item => item.kind === "cli");
+  const action = hi.find(item => item.kind === "action");
+  assert(command?.name === "pack.hi" && action?.name === "pack.hi");
+  assert.deepEqual(command.example, { args: ["default"] });
+  assert.deepEqual(action.example, { module: "$/defs/missing", $: "{name}", data: [false, null, { $ref: "#/missing" }] });
+  assert(!("module" in action || "spec" in action));
   assert.equal(run(installed, jr, "pack.hi").trim(), "hello");
   const [row] = JSON.parse(global(installed, jr, "run", "pack.hi", "Jin"));
   assert.equal(row.result, "hello Jin");
   assert(!existsSync(join(installed, "loaded")), "已安装命令显示帮助不应加载业务模块");
   await copyFile(join(project.path, "feed/1.0.0/tools.mjs"), standalone);
-  verify(project.path, src, "tools");
+  verify(project.path, "jr tools", "jr", src, "tools");
 
   // 通过别名调用源码命令：同一依赖中未选中的动作可以尚未实现。
   const consumer = join(project.path, "consumer");
@@ -123,5 +148,7 @@ exports: {cli: {wrapped: $process}, actions: {${actions}}}`);
   await put("dep/process.yaml", "run: {$inner: {file: wrapped, run: true}}");
   assert.equal(run(consumer, src, "pack.quick", "x").trim(), "dep:wrapped:true");
 }
-verify(temp.path, standalone);
+verify(temp.path, "node tools.mjs", undefined, standalone);
+assert.deepEqual(helpExamples(execute("tools", temp.path, standalone, "--help")),
+  ["tools models list abc", { file: "{name} {cli}", run: true }]);
 console.log("结构化 CLI：源码与安装依赖别名帮助一致、函数、依赖动作、组合请求、二次构建与独立运行通过");

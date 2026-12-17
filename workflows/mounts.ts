@@ -1,12 +1,13 @@
 // node workflows/mounts.ts；使用临时源码项目，不访问项目源。
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commandTargets } from "../plugins/cli/tree.ts";
 import { inspectProject } from "../src/manifest.ts";
 import { listProject, runStructuredCommand } from "../src/project.ts";
+import { helpExamples } from "./support/help.ts";
 
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr mounts-"));
 process.env.JR_HOME = join(dir.path, "home");
@@ -42,10 +43,11 @@ exports:
       examples: ["install file --force"]
     book:
       help: "试用 {name} count abc"
+      examples: ["{cli} count abc", "{cli} show file"]
       options: {upper: boolean}
       commands:
         "count <text>": $count
-        "show <target>": {call: ./local.mjs#show, alias: s, examples: ["show file"]}
+        "show <target>": {call: ./local.mjs#show, alias: s, examples: ["show file", "{cli} second"]}
         echo: ./echo.yaml
 `);
 await put("pkg/input.json", '{"type":"object","properties":{"target":{"type":"string","minLength":2}}}');
@@ -78,6 +80,15 @@ assert.match(copy, /jr extra copy file --force/);
 const show = (await run("group", "renamed", "show", "--help")).stdout;
 assert.match(show, /jr group renamed show <target>/);
 assert.match(show, /jr group renamed show file/);
+const alias = await run("group", "renamed", "s", "--help");
+assert.equal(alias.exitCode, 0, alias.stderr);
+assert.deepEqual(helpExamples(alias.stdout), ["jr group renamed show file", "jr group renamed s second"]);
+await put("reader.yaml", "plugins: {lib: ./pkg/jr.yaml}");
+const book = (await listProject(join(dir.path, "reader.yaml"))).find(item => item.name === "lib.book");
+assert(book?.kind === "cli" && book.tree);
+const bookHelp = await runStructuredCommand(book, ["--help"], { invocation: "jr lib.book" });
+assert.equal(bookHelp.exitCode, 0, bookHelp.stderr);
+assert.deepEqual(helpExamples(bookHelp.stdout), ["jr lib.book count abc", "jr lib.book show file"]);
 assert(!existsSync(join(dir.path, "pkg/loaded")));
 for (const name of ["one", "two"]) {
   assert((await run(name, "--help")).stdout.includes("试用 jr " + name + " count abc"));
@@ -129,4 +140,39 @@ assert(direct.kind === "cli" && direct.tree);
 assert.match((await runStructuredCommand(direct, ["--help"])).stdout, /试用 alias file/);
 await put("pkg/jr.yaml", "plugins: {back: ../jr.yaml}\nexports: {cli: {loop: {commands: {go: back#cli/jr}}}}");
 await reject({ loop: "pkg#cli/loop" }, /循环依赖/);
+
+// 同一份笔记片段用于原项目、整树挂载和改名挂载。核对完整示例，并按其中的参数实际调用。
+const notebook = join(dir.path, "notebook");
+await mkdir(notebook);
+for (const part of ["jr.yaml", "text.mjs"]) {
+  await copyFile(join(import.meta.dirname, "../examples/command-tree", part), join(notebook, part));
+}
+await put("jr.yaml", `plugins: {book: ./notebook/jr.yaml}
+exports:
+  cli:
+    docs:
+      commands:
+        peek: book#cli/notes
+        heading: book#/defs/titles
+`);
+async function verifyTitles(manifest: string, name: string, paths: string[][]) {
+  const cli = (await listProject(manifest)).find(item => item.kind === "cli" && item.name === name);
+  assert(cli?.kind === "cli" && cli.tree);
+  const invocation = "jr " + name;
+  for (const path of paths) {
+    const invoke = (...args: string[]): ReturnType<typeof runStructuredCommand> =>
+      runStructuredCommand(cli, [...path, ...args], { invocation });
+    const help = await invoke("--help");
+    assert.equal(help.exitCode, 0, help.stderr);
+    assert.deepEqual(helpExamples(help.stdout), [{ text: "Quick start", upper: true }]);
+    assert.match(help.stdout, /--help=cli/);
+    const rendered = await invoke("--help=cli");
+    assert.equal(rendered.exitCode, 0, rendered.stderr);
+    assert.deepEqual(helpExamples(rendered.stdout), [[invocation, ...path, '"Quick start" --upper'].join(" ")]);
+    assert.deepEqual(await invoke("Quick start", "--upper"), { stdout: "QUICK START\n", stderr: "", exitCode: 0 });
+  }
+}
+await verifyTitles(join(notebook, "jr.yaml"), "notes", [["title", "format"]]);
+await verifyTitles(file, "docs", [["peek", "title", "format"], ["heading", "format"]]);
+
 console.log("命令挂载：整组签名、嵌套改名、帮助、绑定来源、私有动作与约束、冲突及循环通过");

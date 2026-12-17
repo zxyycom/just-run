@@ -1,6 +1,7 @@
 name: just-run
 version: 0.1.0
 description: 预览和执行可复用的请求，管理项目命令与动作
+resources: {call: ./scripts/resources.ts#prepare}
 
 plugins:
   package: ./plugins/just-run/project/jr.yaml
@@ -8,6 +9,7 @@ plugins:
   local: ./plugins/just-run/local/jr.yaml
   service: ./plugins/just-run/service/jr.yaml
 
+# JR 自构建使用 devPlugins 和 commands。普通项目可省略这两段，见 examples/command-tree/jr.yaml。
 devPlugins:
   pack:
     module: ./plugins/build/index.ts#pack
@@ -26,6 +28,7 @@ exports:
     jr: $/defs/cli
     global-jr: $/defs/cli
 
+# 两个入口共用 JR 的启动模块。使用默认构建的项目可省略 buildRuntime。
 buildRuntime:
   jr:
     $merge: [$/defs/runtime, {options: {environment: nearest}}]
@@ -43,13 +46,14 @@ defs:
     call: $package.invoke
     argv: true
     help: |
-      {name} [--version <别名@版本>] <命令> [参数...]
+      {cli} [--version <别名@版本>] <命令> [参数...]
       jr 使用最近的 jr.yaml，找不到项目时使用全局环境。
-      在项目中调用全局工具用 global-jr。用 <命令> --help 查看参数。
+      在项目中调用全局工具用 global-jr。用 {cli} <命令> --help 查看参数。
+      下列子命令优先。要运行同名工具，用 {cli} project run <依赖别名> <命令> [参数...]。
     examples:
-      - project inspect
-      - plugin list
-      - batch submit --help
+      - {args: [project, inspect]}
+      - {args: [plugin, list]}
+      - {args: [batch, submit, --help]}
     commands:
       $merge:
         - package#cli
@@ -58,7 +62,7 @@ defs:
         - service#cli
         - check:
             call: ./plugins/just-run/check.ts
-            description: 检查当前 Node.js 版本是否满足 JR 要求，显示实际入口文件
+            description: 检查 Node.js 版本，显示当前入口文件和随版 README 的路径
             help: 在项目中用 global-jr check 检查 JR 自身的运行环境。
         - skill:
             call: ./plugins/just-run/skill.ts

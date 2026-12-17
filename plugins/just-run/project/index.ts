@@ -1,5 +1,5 @@
 import { globalManifest, queryEntries } from "../../../src/discovery.ts";
-import { invokeProject, projectFile } from "../../../src/environment.ts";
+import { invokeDependency, invokeProject, projectFile, projectLauncher } from "../../../src/environment.ts";
 import { manageProject } from "../../../src/install.ts";
 import { inspectProject } from "../../../src/manifest.ts";
 import { isStringArray } from "../../../src/model.ts";
@@ -24,12 +24,20 @@ export const setup = command(setupPath);
 
 export const projectList = command<{ source?: string }>(async input => queryEntries("project", input));
 export const projectInfo = command<{ name: string; source?: string }>(async input => queryEntries("project", input));
+export const projectRun = terminal<{ alias: string; command: string; args: string[] }>(async ({ alias, command, args }) => {
+  if (typeof alias !== "string" || typeof command !== "string" || !isStringArray(args)) {
+    throw new Error("需要项目别名、命令名和字符串参数数组 args");
+  }
+  return invokeDependency(alias, command, args);
+});
 
 type PluginQuery = ProjectOption & { source?: string; version?: string };
 export const pluginList = command<PluginQuery>(async ({ project, ...query }) =>
   queryEntries("plugin", query, await projectFile(project)));
-export const pluginInfo = command<PluginQuery & { name: string }>(async ({ project, ...query }) =>
-  queryEntries("plugin", query, await projectFile(project)));
+export const pluginInfo = command<PluginQuery & { name: string }>(async ({ project, ...query }) => {
+  const file = await projectFile(project);
+  return queryEntries("plugin", { ...query, launcher: file ? projectLauncher() : undefined }, file);
+});
 
 export const inspect = command<ProjectOption & { file?: string }>(async ({ file, project }) => {
   if (file !== undefined && project !== undefined) throw new Error("清单文件与 --project 不能同时指定");

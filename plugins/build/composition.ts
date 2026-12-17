@@ -10,7 +10,7 @@ import { commandTarget } from "../../src/structured.ts";
 import type { CommandTree } from "../cli/mounts.ts";
 
 export type EntryKind = "cli" | "actions";
-type Local = Pick<Binding, "slots" | "readOnly"> & {
+type Local = Pick<Binding, "slots" | "callbacks" | "readOnly"> & {
   spec: Record<string, unknown>; at: string; base: string; version: string; alias?: string; prefix: string;
   scope?: () => Promise<Map<string, Local>>;
 };
@@ -43,8 +43,14 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         if (locals.has(name)) throw new Error(at + "：最终名称冲突 " + name);
         const spec = typeof value === "string" ? { module: value } : value;
         if (!object(spec)) throw new Error(at + "：需要模块声明");
-        const { slots, readOnly } = await bindingOptions({ slots: spec.slots, readOnly: spec.readOnly }, base, at);
-        locals.set(name, { at, spec, slots, readOnly, base, version, alias, scope, prefix });
+        // 展开和裁剪只需知道回调位置；选中动作后再读取它的外置 Schema。
+        const paths = object(spec.callbacks)
+          ? Object.fromEntries(Object.keys(spec.callbacks).map(path => [path, {}]))
+          : spec.callbacks;
+        const { slots, callbacks, readOnly } = await bindingOptions({
+          slots: spec.slots, callbacks: paths, readOnly: spec.readOnly,
+        }, base, at);
+        locals.set(name, { at, spec, slots, callbacks, readOnly, base, version, alias, scope, prefix });
       }
     }
   }
@@ -133,7 +139,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   async function plugin(local: Local, locals: Locals, name: string, parents: string[]) {
     const { spec, at, base, alias } = local;
     if (alias) embedded.add(alias);
-    const unsupported = ["callbacks", "uses", "declaration", "native"].find(k => k in spec);
+    const unsupported = ["uses", "declaration", "native"].find(k => k in spec);
     if (unsupported) throw new Error(at + "：固定组合不支持 " + unsupported);
     const options = await bindingOptions(spec, base, at, undefined, local.version);
     checkSchemas(options, at);
@@ -165,12 +171,14 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       throw new Error(source + "：只读组合只能调用只读动作 $" + task.action);
     }
     const used = new Map<string, Local>();
-    function visit(name: string, input: Json) {
+    function visit(name: string, input?: Json) {
       if (name === "input") return;
       const local = locals.get(name);
       if (!local) throw new Error(source + "：固定组合需要本地绑定 $" + name);
       used.set(name, local);
-      for (const call of nested(local, input).values()) visit(call.action, call.input);
+      // 回调只绑定目标，{} 不是可以继续展开的实参。
+      if (input === undefined) return;
+      for (const call of nested(local, input).values()) visit(call.action, call.callback ? undefined : call.input);
     }
     visit(task.action, task.input);
     const entries = [];
@@ -234,9 +242,11 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     const invoke = `args => runCommand(displayName, ${literal(spec)}, args, invoke)`;
     if (runtime?.start) {
       const load = await writeBranch(main + ".launch.js", `import {start} from ${quote(runtime.start)}; export default start;`);
+      // 入口名属于命令上下文；自定义 start 只接收回调和清单中显式给出的选项。
+      const command = defaultCli ? `Object.assign(${invoke}, { defaultCli: ${quote(defaultCli)} })` : invoke;
       const options = launches ? ", ...launches[entry]" : runtime.options ? ", " + literal(runtime.options) : "";
       setup.push(`const {default: start} = await ${load};`,
-        `await start(${invoke}${options});`);
+        `await start(${command}${options});`);
     } else {
       setup.push(`writeTerminal(await (${invoke})(process.argv.slice(2)));`);
     }

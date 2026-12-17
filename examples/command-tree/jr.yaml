@@ -6,7 +6,7 @@ exports:
   cli:
     notes:
       help: |
-        在本地整理标题。先试 {name} title --help 查看子命令。
+        在本地整理标题。先试 {cli} title --help 查看子命令。
       commands:
         title: $/defs/titles
         count <text>: $count
@@ -14,6 +14,7 @@ exports:
     count:
       module: ./text.mjs#count
       description: 返回去除首尾空白后的字符数
+      example: {text: "Quick start"}
       schema:
         type: object
         required: [text]
@@ -31,4 +32,4 @@ defs:
           标题中有空格时，请用引号包起来。
         call: ./text.mjs#format
         examples:
-          - title format "Quick start" --upper
+          - {text: "Quick start", upper: true}

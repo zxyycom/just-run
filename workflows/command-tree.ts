@@ -1,11 +1,12 @@
 // node workflows/command-tree.ts；直接验证源码与独立构建共用的命令边界。
 import assert from "node:assert/strict";
 import { commandTargets, runCommand } from "../plugins/cli/tree.ts";
+import { helpExamples } from "./support/help.ts";
 
 const spec = {
   description: "查看模型或运行文件",
   help: "第一个段落。\n\n第二个段落。",
-  examples: ["jr {name} models list", "jr {name} demo.ts --run"],
+  examples: ["{cli} models list", "{cli} demo.ts --run"],
   options: {
     "api-url": { type: "string", description: "服务地址" },
     verbose: { type: "boolean", default: false },
@@ -13,7 +14,7 @@ const spec = {
   },
   exclusive: ["verbose", "quiet"],
   commands: {
-    "<file> [--run]": { call: "$run", description: "加载文件", examples: ["jr {name} a.ts"] },
+    "<file> [--run]": { call: "$run", description: "加载文件", examples: ["{cli} a.ts"] },
     "models list": "./file.ts#fn",
     models: {
       description: "模型管理",
@@ -22,7 +23,8 @@ const spec = {
       commands: {
         "info <model> [--save-as <path>]": {
           call: "$md.info", aliases: ["show"], description: "查看详情",
-          help: "模型名区分大小写。", examples: ["jr {name} models info A"],
+          help: "模型名区分大小写。用 {cli} 查询，根名为 {name}。",
+          examples: ["models info A", "{cli} B", { model: "Quick start", count: 3, saveAs: "--help" }],
         },
         "remove <model...>": { call: "$md.remove", output: "terminal" },
       },
@@ -53,14 +55,29 @@ await check(direct, ["copy", "a"], "./copy.ts#copy", { srcFile: "a", tags: [] })
 await check(direct, ["copy", "a", "b", "tag", "--", "--help"], "./copy.ts#copy",
   { srcFile: "a", dest: "b", tags: ["tag", "--help"] });
 
-let called = false;
 async function noCall(args: string[], code: number, declaration: unknown = spec) {
-  const result = await runCommand(name, declaration, args, async () => { called = true; });
+  let called = false;
+  const result = await runCommand(name, declaration, args, async () => { called = true; }, "jr tools.md");
   assert.equal(called, false, args.join(" "));
   assert.equal(result.exitCode, code, result.stderr);
   assert.equal(code === 0 ? result.stderr : result.stdout, "");
   return code === 0 ? result.stdout : result.stderr;
 }
+// 同一选项名在子命令上改绑后，不能把在父级输入的值交给另一个字段。
+const rebound = {
+  options: { dir: "string" },
+  commands: { save: { call: "$save", options: { dir: { type: "string", field: "destination" } } } },
+};
+assert.match(await noCall(["--dir", "here", "save"], 2, rebound), /--dir.*save/);
+await check(rebound, ["save", "--dir", "here"], "$save", { destination: "here" });
+
+// 没有默认值的开关在省略时缺少字段，不能表示显式 false。
+const switches = { call: "$run", options: spec.options };
+assert.throws(() => commandTargets({ ...switches, example: { quiet: false } }), /quiet.*false/);
+const silent = { ...switches, example: { verbose: false } };
+assert.deepEqual(helpExamples(await noCall(["--help=cli"], 0, silent)), ["jr tools.md"]);
+await check(silent, [], "$run", { verbose: false });
+
 const root = await noCall([], 0);
 assert.match(root, /查看模型或运行文件.*第一个段落。\n\n第二个段落。/s);
 assert.match(root, /models.*模型管理/);
@@ -75,10 +92,20 @@ for (const args of [["models", "info", "--help"], ["-h", "models", "info"]]) {
   assert.match(leaf, /tools\.md models info <model>/);
   assert.match(leaf, /模型名区分大小写。.*--api-url.*服务地址.*--limit.*最大数量.*jr tools\.md models info A/s);
 }
+const aliasHelp = await noCall(["m", "show", "--help"], 0);
+assert.match(aliasHelp, /用 jr tools\.md m show 查询，根名为 tools\.md/);
+assert.match(aliasHelp, /--help=cli/);
+const textExamples = ["jr tools.md models info A", "jr tools.md m show B"];
+const modelInput = { model: "Quick start", count: 3, saveAs: "--help" };
+assert.deepEqual(helpExamples(aliasHelp), [...textExamples, modelInput]);
+const aliasCli = await noCall(["--help=cli", "m", "show"], 0);
+assert.deepEqual(helpExamples(aliasCli), [...textExamples, 'jr tools.md m show "Quick start" --limit 3 --save-as=--help']);
+await check(spec, ["m", "show", "Quick start", "--limit", "3", "--save-as=--help"], "$md.info",
+  { ...modelInput, verbose: false });
 
 // 只消费命中的命令词。回退和叶子都不能截走下游的选项、帮助或分隔符。
 const forward = {
-  call: "$fallback", argv: true,
+  call: "$fallback", argv: true, example: { args: ["info", "A", "--help"] },
   commands: {
     run: { call: "$run", argv: true, alias: "r", description: "执行请求" },
     "info <id> [--all]": "$info",
@@ -89,14 +116,16 @@ for (const args of [["--version"], ["tool", "--help"], ["-h", "run"], ["--", "ru
   await check(forward, args, "$fallback", { args: [...args] });
 }
 await check(forward, ["run"], "$run", { args: [] });
+await check(forward, ["run", "--", "--help=cli"], "$run", { args: ["--", "--help=cli"] });
+assert.deepEqual(helpExamples(await noCall(["--help=cli"], 0, forward)), ["jr tools.md info A --help"]);
 await check(forward, ["r", "a b", "", "--help", "--", "-h", "--version"], "$run",
   { args: ["a b", "", "--help", "--", "-h", "--version"] });
 await check(forward, ["info", "A", "--all"], "$info", { id: "A", all: true });
 for (const args of [[], ["-h"], ["--help"]]) {
   assert.match(await noCall(args, 0, forward), /子命令：.*执行请求/s);
 }
-for (const flag of ["-h", "--help"]) {
-  assert.match(await noCall(["run", flag], 0, forward), /^用法：tools\.md run /);
+for (const flag of ["-h", "--help", "--help=cli"]) {
+  assert.match(await noCall(["run", flag], 0, forward), /^用法：jr tools\.md run /);
 }
 assert.match(await noCall(["info", "A", "--help"], 0, forward), /info <id>/);
 assert.throws(() => commandTargets({ "run <file>": { call: "$run", argv: true } }), /run.*argv/);
@@ -114,7 +143,10 @@ const tools = {
       exclusive: ["source", "version"],
       commands: { "info <name>": "$info", list: "$list" },
     },
-    "exec <target> [input...]": { call: "$exec", stopAtPositional: true, options: { "config-file": "string" } },
+    "exec <target> [input...]": {
+      call: "$exec", stopAtPositional: true, options: { "config-file": "string" },
+      example: { target: "echo", input: ["--help=cli", "$HOME", ""], configFile: "a b" },
+    },
   },
 };
 await check(tools, ["catalog", "--source", "list", "info", "x"], "$info", { source: "list", name: "x" });
@@ -134,7 +166,7 @@ const relay = {
 };
 assert.match(await noCall(["--source", "local", "raw"], 2, relay), /--source/);
 await check(relay, ["raw", "--source", "local"], "$raw", { args: ["--source", "local"] });
-assert.match(await noCall(["-h", "raw", "x"], 0, relay), /用法：tools\.md raw /);
+assert.match(await noCall(["-h", "raw", "x"], 0, relay), /用法：jr tools\.md raw /);
 
 // 同名选项不能让默认签名的私有参数、已移除或已改型的参数越过分组边界。
 const scoped = {
@@ -158,22 +190,44 @@ await check(tools, ["exec", "--config-file", "a b", "echo", "--help", "-1", "--"
 await check(tools, ["exec", "--config-file=--help", "echo", "-h"],
   "$exec", { configFile: "--help", target: "echo", input: ["-h"] });
 await check(tools, ["exec", "--", "--help", "-1"], "$exec", { target: "--help", input: ["-1"] });
+assert.deepEqual(helpExamples(await noCall(["exec", "--help=cli"], 0, tools)),
+  ['jr tools.md exec --config-file "a b" echo --help=cli \'$HOME\' ""']);
+await check(tools, ["exec", "--config-file", "a b", "echo", "--help=cli", "$HOME", ""], "$exec",
+  { configFile: "a b", target: "echo", input: ["--help=cli", "$HOME", ""] });
 assert.match(await noCall(["exec", "--config-file=x", "-h", "echo"], 0, tools), /exec .*<target>/);
 assert.match(await noCall(["exec", "--unknown", "echo", "--help"], 2, tools), /--unknown/);
 assert.match(await noCall(["exec", "--config-file"], 2, tools), /--config-file/);
 assert.throws(() => commandTargets({ call: "$exec", stopAtPositional: "true" }), /stopAtPositional/);
 assert.throws(() => commandTargets({ ...forward, stopAtPositional: true }), /stopAtPositional/);
 
+// 发现时按所在节点的真实签名校验，不能等到查看帮助或运行时才报错。
+assert.throws(() => commandTargets({ ...forward, example: { args: [1] } }), /example.*args/);
+assert.throws(() => commandTargets({ commands: direct, example: {} }), /example.*分组/);
+assert.throws(() => commandTargets({ ...spec, examples: [{ file: "a", verbose: true, quiet: true }] }), /examples.*互斥/);
+assert.throws(() => commandTargets({ "get <id>": { call: "$get", example: {} } }), /get.*example.*<id>/);
+assert.throws(() => commandTargets({ ...spec, example: { file: "a", typo: true } }), /example.*typo/);
+assert.throws(() => commandTargets({ ...spec, examples: ["demo", { file: "a", run: "true" }] }),
+  /examples\[1\].*run.*boolean/);
+assert.throws(() => commandTargets({ "copy <src-file> [dest] [tags...]": {
+  call: "$copy", example: { srcFile: "a", tags: ["tag"] },
+} }), /example.*dest/);
+const collision = {
+  commands: { "<file> [--run]": "$run", models: "$list" },
+  examples: [{ file: "models", run: true }],
+};
+assert.deepEqual(helpExamples(await noCall(["--help=cli"], 0, collision)), ["jr tools.md --run -- models"]);
+await check(collision, ["models"], "$list", {});
+await check(collision, ["--run", "--", "models"], "$run", { file: "models", run: true });
+
 // 示例相对于调用方的根名称；YAML 块标量的结尾换行不应多占一行。
 const title = await runCommand(name, {
   "title format <text>": {
     call: "$format", help: "保留第一段。\n\n保留第二段。\n",
-    examples: ["title format X", "jr {name} title format Y"],
+    examples: ["title format X", "{cli} Y"],
   },
 }, ["title", "format", "--help"], echo);
 assert.equal(title.exitCode, 0, title.stderr);
-assert.match(title.stdout, /^  tools\.md title format X$/m);
-assert.match(title.stdout, /^  jr tools\.md title format Y$/m);
+assert.deepEqual(helpExamples(title.stdout), ["tools.md title format X", "tools.md title format Y"]);
 assert.match(title.stdout, /保留第一段。\n\n保留第二段。\n\n选项：/);
 
 const invalid: [string[], RegExp][] = [

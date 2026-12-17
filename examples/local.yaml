@@ -12,15 +12,15 @@ plugins:
     resultSchema: {type: string, pattern: '^eagle/.+'}
   image-host-a:
     module: ./plugins/upload.mjs
-    schema:
-      # via 声明时留空，执行时由 video 用实际素材整体替换。
-      oneOf:
-        - {type: object, maxProperties: 0}
-        - {type: string, minLength: 1}
+    schema: {type: string, minLength: 1}
     resultSchema: {type: string, pattern: '^offline://image-host-a/.+'}
   video-a:
     module: ./plugins/video.mjs
-    slots: [/media/*/from, /media/*/via]
+    slots: [/media/*/from]
+    callbacks:
+      /media/*/via:
+        schema: {type: string, minLength: 1}
+        resultSchema: {type: string, minLength: 1}
     schema:
       type: object
       required: [prompt, duration, ratio, media]

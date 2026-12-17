@@ -42,7 +42,14 @@ plugins:
   flags: {project: cli}
 exports:
   actions:
-    greet: ./messages.mjs#greet
+    greet:
+      module: ./messages.mjs#greet
+      schema:
+        type: object
+        required: [who, count]
+        properties:
+          who: {type: string}
+          count: {type: integer}
   cli:
     greet: {module: ./command.yaml, output: terminal}
 `);

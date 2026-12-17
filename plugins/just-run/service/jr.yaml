@@ -26,8 +26,8 @@ exports:
               description: 提交请求文件，或指定实例名和字符串输入
               options:
                 id: {type: string, description: 指定提交号，省略时自动生成}
-                inputs: {type: boolean, description: 授权读取并补传请求文件相对路径的本机素材}
-              example: submit --config service.yaml --start --inputs request.yaml
+                inputs: {type: boolean, description: 授权读取并补传本机素材。请求文件目录仅是相对路径基准，授权前核对目标服务、绝对路径和 ../ 指向的文件}
+              example: {config: service.yaml, target: request.yaml}
             list [offset] [limit]: {call: $list, description: 分页列出提交}
             status <id>: {call: $status, description: 查询提交状态}
             wait <id>: {call: $wait, description: 查询至结束、暂停或受理不明}
@@ -45,8 +45,10 @@ exports:
             manage <action> [input]:
               call: $manage
               description: 执行预设管理动作，可传入 JSON
-              example: >-
-                manage --connect 127.0.0.1:7310 set-limit '{"name":"cpu","value":2}'
+              example:
+                connect: 127.0.0.1:7310
+                action: set-limit
+                input: '{"name":"cpu","value":2}'
             fetch <digest> <path>: {call: $fetch, description: 按 SHA-256 下载到新文件}
             shutdown:
               call: $shutdown

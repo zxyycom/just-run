@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import semver from "semver";
-import { checkName, entryInfo, expandManifest, moduleParts, text } from "./config.ts";
+import { checkName, entryExample, entryInfo, expandManifest, moduleParts, text, type EntryExample } from "./config.ts";
 import { object, type Json, type Quotas } from "./model.ts";
 import { parseRequest, readQuotas } from "./request.ts";
 
@@ -20,7 +20,7 @@ export interface Pin {
   runtime?: string;
   limits?: Quotas;
   description?: string;
-  example?: string;
+  example?: EntryExample;
   exports: { actions?: Record<string, ModuleEntry>; cli?: Record<string, ModuleEntry> };
   platform: string;
   artifacts: Record<string, Artifact>;
@@ -223,7 +223,7 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
   }
   if (!Object.keys(actions).length && !Object.keys(cli).length) throw new Error("exports 缺少公开动作或命令");
   const description = doc.description === undefined ? undefined : text(doc.description, "description");
-  const example = doc.example === undefined ? undefined : text(doc.example, "example");
+  const example = entryExample(doc.example, "example");
   return { source, name, version, runtime, limits, description, example, exports: { actions, cli }, platform: chosen, artifacts, plugins };
 }
 

@@ -1,14 +1,17 @@
+import { isStringArray } from "../../src/model.ts";
 import {
   commandLine, execute, failure, option, optionHelp, record, success, validate,
   type Input, type Option, type Output, type Parameters, type Terminal,
 } from "./command.ts";
+import { invocation, quoteArg } from "./invocation.ts";
 
 type Declaration = Record<string, unknown>;
 type Scope = Parameters & { output: Output };
+type Example = string | { input: Declaration; args: string[] };
 type Node = {
   description: string;
   help: string[];
-  examples: string[];
+  examples: Example[];
   aliases: string[];
   children: Map<string, Node>;
   groupOptions: Map<string, Option>;
@@ -19,12 +22,78 @@ type Node = {
 function strings(value: unknown, at: string): string[] {
   if (value === undefined) return [];
   if (typeof value === "string") return [value];
-  if (Array.isArray(value) && value.every(item => typeof item === "string")) return value;
+  if (isStringArray(value)) return value;
   throw new Error(at + "：需要文本或文本数组");
 }
 
 function camel(key: string) {
   return key.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+}
+
+// 只把字段还原成参数；必填、互斥、整数范围等仍由实际的命令解析器判定。
+function exampleArgs(node: Node, input: Declaration): string[] {
+  if (!node.action) throw new Error("纯分组没有参数签名，请使用文本示例");
+  if (node.action.argv) {
+    if (Object.keys(input).length !== 1 || !isStringArray(input.args)) throw new Error("argv 示例只接受 args 字符串数组");
+    return input.args;
+  }
+
+  const { positional, options, stopAtPositional } = node.scope;
+  const fields = new Set(Object.keys(input));
+  const words: string[] = [];
+  const flags: string[] = [];
+  let skipped: string | undefined;
+  for (const { field, many } of positional) {
+    if (!fields.delete(field)) {
+      skipped ??= field;
+      continue;
+    }
+    const value = input[field];
+    const items = many ? value : [value];
+    if (!isStringArray(items)) throw new Error(field + (many ? " 需要字符串数组" : " 需要字符串"));
+    if (skipped && items.length) throw new Error("不能跳过位置参数 " + skipped);
+    words.push(...items);
+  }
+  for (const [key, { field, type, fallback }] of options) {
+    if (!fields.delete(field)) continue;
+    const value = input[field];
+    const flag = "--" + key;
+    if (typeof value !== (type === "integer" ? "number" : type)) throw new Error(field + " 需要 " + type);
+    if (type === "boolean") {
+      if (value) flags.push(flag);
+      else if (fallback !== false) throw new Error(flag + " 只有默认值为 false 时才能省略开关来传入 false");
+    } else if (/^-./.test(String(value))) flags.push(flag + "=" + value);
+    else flags.push(flag, String(value));
+  }
+  if (fields.size) throw new Error("未知参数字段 " + [...fields].join("、"));
+
+  // 与子命令重名或以 - 开头的位置值不能被当成命令或选项；首项后透传的内容保持原样。
+  const scanned = stopAtPositional ? words.slice(0, 1) : words;
+  const separate = node.children.has(words[0]) || scanned.some(word => word !== "-" && word.startsWith("-"));
+  const args = separate ? [...flags, "--", ...words] : stopAtPositional ? [...flags, ...words] : [...words, ...flags];
+  if (!args.length && node.children.size) args.push("--");
+  commandLine(args).parse(node.scope, node.action.syntax);
+  return args;
+}
+
+function examples(node: Node, { example, examples }: Declaration, at: string): Example[] {
+  function compile(input: unknown, where: string): Example {
+    if (typeof input === "string") return input;
+    if (!record(input)) throw new Error(where + "：需要文本或参数对象");
+    try {
+      const args = exampleArgs(node, input);
+      if (args.some(arg => arg.includes("\0"))) throw new Error("参数不能包含空字符");
+      return { input, args };
+    } catch (error) {
+      throw new Error(where + "：" + (error instanceof Error ? error.message : "无效参数"));
+    }
+  }
+  // 详情可单独指定 example。帮助优先列 examples，但两处都要在发现时校验。
+  const single = record(example) ? [compile(example, at + " example")] : strings(example, at + " example");
+  if (examples === undefined) return single;
+  if (typeof examples === "string") return [examples];
+  if (!Array.isArray(examples)) throw new Error(at + " examples：需要示例数组");
+  return examples.map((input, i) => compile(input, at + " examples[" + i + "]"));
 }
 
 // [--out-dir <路径>] 的占位符用于帮助，字段名取自选项或显式 field。
@@ -107,7 +176,7 @@ export function commandPath(signature: string, at: string) {
   return { words, syntax: parts.join(" ") };
 }
 
-function tree(spec: unknown) {
+function tree(spec: unknown, at = "cli") {
   const targets = new Set<string>();
   const root: Branch = { children: new Map() };
   function add(branch: Branch, value: unknown, at: string, syntax: string) {
@@ -151,7 +220,7 @@ function tree(spec: unknown) {
       add(dest, child, at + " " + signature, syntax);
     }
   }
-  add(root, spec, "cli", "");
+  add(root, spec, at, "");
 
   function compile(branch: Branch, parent: Scope, at: string): Node {
     const { group, action } = branch;
@@ -170,16 +239,6 @@ function tree(spec: unknown) {
       }
       node.action = { target, syntax, argv };
     }
-    for (const info of new Set([group, action?.spec])) {
-      if (!info) continue;
-      const { description = "" } = info;
-      if (typeof description !== "string") throw new Error(at + "：description 需要文本");
-      if (!node.description) node.description = description;
-      else if (description) node.help.push(description);
-      node.help.push(...strings(info.help, at + " help"));
-      node.examples.push(...strings(info.examples ?? info.example, at + " examples"));
-      node.aliases.push(...strings(info.aliases ?? info.alias, at + " aliases"));
-    }
     for (const [key, child] of branch.children) {
       const sub = compile(child, scope, at + " " + key);
       for (const word of [key, ...sub.aliases]) {
@@ -187,14 +246,24 @@ function tree(spec: unknown) {
         node.children.set(word, sub);
       }
     }
+    for (const info of new Set([group, action?.spec])) {
+      if (!info) continue;
+      const { description = "" } = info;
+      if (typeof description !== "string") throw new Error(at + "：description 需要文本");
+      if (!node.description) node.description = description;
+      else if (description) node.help.push(description);
+      node.help.push(...strings(info.help, at + " help"));
+      node.examples.push(...examples(node, info, at));
+      node.aliases.push(...strings(info.aliases ?? info.alias, at + " aliases"));
+    }
     return node;
   }
   const scope = { options: new Map<string, Option>(), positional: [], exclusive: [], output: undefined };
-  return { root: compile(root, scope, "cli"), targets: [...targets] };
+  return { root: compile(root, scope, at), targets: [...targets] };
 }
 
-export function commandTargets(spec: unknown): string[] {
-  return tree(spec).targets;
+export function commandTargets(spec: unknown, at?: string): string[] {
+  return tree(spec, at).targets;
 }
 
 function usage(path: string, node: Node) {
@@ -206,15 +275,19 @@ function usage(path: string, node: Node) {
   return "用法：" + lines.join("\n      ");
 }
 
-// 发现和发行时依赖别名尚未确定，留到展示时再替换根名。
-export function exampleTemplate(text: string, name?: string) {
-  if (!text.trim() || text.includes("{name}") || /^jr(?:\s|$)/.test(text)) return text;
-  if (name && (text === name || text.startsWith(name + " "))) return "{name}" + text.slice(name.length);
-  return "{name} " + text;
+// 未写占位符的示例相对声明它的根。挂载时只移动这个相对位置。
+export function exampleTemplate(text: string, name: string, root = "{cli}") {
+  if (!text.trim() || /\{(?:name|cli)\}/.test(text) || /^jr(?:\s|$)/.test(text)) return text;
+  if (text === name || text.startsWith(name + " ")) return (root + text.slice(name.length)).trimStart();
+  return root ? root + " " + text : text;
 }
 
-function help(name: string, path: string, node: Node) {
-  const expand = (text: string) => text.replaceAll("{name}", () => name);
+export function commandText(text: string, name: string, cli: string) {
+  return text.replace(/\{(?:name|cli)\}/g, token => token === "{cli}" ? cli : name);
+}
+
+function help(name: string, root: string, path: string, node: Node, cliHelp: boolean) {
+  const expand = (text: string) => commandText(text, name, path);
   const lines = [usage(path, node), node.description, ...node.help.map(text => expand(text).trimEnd())].filter(Boolean);
   if (node.aliases.length) lines.push("别名：" + node.aliases.join("、"));
   if (node.children.size) {
@@ -225,11 +298,19 @@ function help(name: string, path: string, node: Node) {
       const syntax = sub.action?.syntax ? " " + sub.action.syntax : "";
       lines.push(("  " + key + aliases + syntax + "  " + sub.description).trimEnd());
     }
-    lines.push("逐级查看：" + path + " <子命令> --help（如 " + path + " " + node.children.keys().next().value + " --help）");
+    const [first] = node.children.keys();
+    lines.push("逐级查看：" + path + " <子命令> --help（如 " + path + " " + quoteArg(first) + " --help）");
   }
   lines.push("", "选项：", ...optionHelp(node.scope));
+  if (!cliHelp && node.examples.some(example => typeof example !== "string")) {
+    lines.push("  --help=cli  将参数示例显示为完整命令行");
+  }
   if (node.examples.length) lines.push("", "示例：");
-  for (const text of node.examples) lines.push("  " + expand(exampleTemplate(text, name)));
+  for (const example of node.examples) {
+    const text = typeof example === "string" ? expand(exampleTemplate(example, name, root))
+      : cliHelp ? [path, ...example.args.map(quoteArg)].join(" ") : JSON.stringify(example.input);
+    lines.push("  " + text);
+  }
   return lines.join("\n") + "\n";
 }
 
@@ -239,35 +320,41 @@ function locate(name: string, node: Node, args: string[]) {
   while (node.children.size) {
     const match = line.select(node.children, node.action?.argv ? undefined : node.scope.options);
     if (!match) break;
-    // 只有分组选项能跨过命令词；中途移除或改型后，下层不能重新解释前置值。
+    // 命令词之前的选项必须沿用分组的类型和目标字段。
     for (const key of match.options) {
-      const type = node.groupOptions.get(key)?.type;
-      if (!type || type !== node.scope.options.get(key)?.type || type !== match.child.scope.options.get(key)?.type) {
+      const group = node.groupOptions.get(key);
+      const before = node.scope.options.get(key);
+      const after = match.child.scope.options.get(key);
+      if (!group || before?.type !== group.type || after?.type !== group.type ||
+          before.field !== group.field || after.field !== group.field) {
         throw new Error("--" + key + " 不能传给子命令 " + match.word);
       }
     }
     node = match.child;
-    path += " " + match.word;
+    path += " " + quoteArg(match.word);
   }
   return { node, path, line };
 }
 
 export async function runCommand(
   name: string, spec: unknown, args: string[], invoke: (target: string, input: Input) => Promise<unknown>,
+  cli = name,
 ): Promise<Terminal> {
   try {
-    const { node, path, line } = locate(name, tree(spec).root, args);
+    const { node, path, line } = locate(cli, tree(spec).root, args);
     const { action } = node;
-    const show = () => success(help(name, path, node));
+    const show = () => success(help(name, cli, path, node, line.cliHelp));
     if (line.empty && node.children.size) return show();
+    let input: Input | undefined;
     if (action?.argv) {
       const rest = line.rest();
-      if (!rest) return show();
-      return execute(node.scope.output, () => invoke(action.target, { args: rest }));
+      if (rest) input = { args: rest };
+    } else {
+      input = line.parse(node.scope, usage(path, node), action ? undefined : path);
     }
-    const input = line.parse(node.scope, usage(path, node), action ? undefined : path);
     if (!action || !input) return show();
-    return execute(node.scope.output, () => invoke(action.target, input));
+    return invocation.run({ ...invocation.getStore(), command: path },
+      () => execute(node.scope.output, () => invoke(action.target, input)));
   } catch (error) {
     return failure(error, 2);
   }

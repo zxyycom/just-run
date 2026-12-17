@@ -101,12 +101,15 @@ await put("mdpeek/jr.yaml", await readFile(join(import.meta.dirname, "../example
 await put("library/jr.yaml", "plugins: {notes: ../mdpeek/jr.yaml}");
 await put("app/jr.yaml", "plugins: {books: ../library/jr.yaml}");
 const probe = await cli("global-jr", "library", "plugin", "info", "--project", ".", "notes.probe");
-assert.equal(probe.example, "run: {$notes.probe: {source: {file: a.md, depth: 1}}}");
+assert.equal(probe.name, "notes.probe");
+assert.deepEqual(probe.example, { source: { file: "a.md", depth: 1 } });
 const command = await cli("global-jr", "app", "plugin", "info", "--project", ".", "books.notes.mdpeek");
 const action = await cli("global-jr", "app", "plugin", "info", "--project", ".", "books.notes.probe");
-assert.equal(command.example, "jr books.notes.mdpeek a.md --probe 1");
-assert.equal(action.example, "run: {$books.notes.probe: {source: {file: a.md, depth: 1}}}");
-console.log("命令与动作示例按依赖别名和嵌套全名展示通过");
+assert.equal(command.name, "books.notes.mdpeek");
+assert.equal(action.name, "books.notes.probe");
+assert.deepEqual(command.example, { args: ["a.md", "--probe", "1"] });
+assert.deepEqual(action.example, probe.example);
+console.log("嵌套依赖只改变入口名称，命令与动作示例保留结构化输入");
 
 await put("math/math.mjs", "export const add = ({a,b}) => a+b, subtract = ({a,b}) => a-b;");
 await put("math/jr.yaml", "exports: {actions: {add: ./math.mjs#add, subtract: ./math.mjs#subtract}}");

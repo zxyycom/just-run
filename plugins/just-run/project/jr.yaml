@@ -6,16 +6,18 @@ exports:
     install [target]:
       call: $install
       output: terminal
-      description: 下载指定制品；不传目标时按项目声明和锁恢复依赖
+      description: 获取指定版本或从作者目录构建；不传目标时恢复依赖
       options:
         project: $/defs/project
         source: $/defs/source
         frozen-lockfile: {type: boolean, description: 只按已有锁恢复，不改锁}
       help: |
-        指定项目名、别名@精确版本、发行清单地址或受信作者目录时，只下载，不改声明、锁和命令链接。
-        不带目标时按声明恢复，优先复用匹配的锁。
-        在没有管理命令的项目中，运行 global-jr install --project . 恢复依赖。
-      examples: [install --project ., install notes --source local]
+        指定项目名、别名@精确版本或发行清单地址时下载制品。指定受信作者目录时用 Bun 构建并在本机发布。
+        两者都只保存版本，启用请用 use。不带目标时按声明恢复，优先复用匹配的锁。
+        首次恢复或缺少依赖时，在项目根运行 global-jr install --project .，无需先解析项目命令树。
+      examples:
+        - {project: .}
+        - {target: notes, source: local}
     use <target>:
       call: $use
       output: terminal
@@ -25,9 +27,11 @@ exports:
         source: $/defs/source
       help: |
         按名称或依赖别名启用，优先保留匹配的锁。用 别名@精确版本 切换并固定版本。
-        --source 只用于按名称选源。也可以直接指定发行清单地址或受信作者目录。
+        --source 只用于按名称选源。也可以直接指定发行清单地址；指定受信作者目录时先用 Bun 构建并在本机发布。
         全局启用后，用 global-jr link <命令名> 创建独立命令。
-      examples: [use notes@2.0.0 --source local, use marker@2.0.0 --project .]
+      examples:
+        - {target: notes@2.0.0, source: local}
+        - {target: marker@2.0.0, project: .}
     update [target]:
       call: $update
       output: terminal
@@ -59,12 +63,18 @@ exports:
 
     project:
       output: terminal
-      description: 浏览已启用项目、指定源或本地清单
+      description: 查询项目、检查本地清单或按依赖别名运行命令
       options:
         source: $/defs/source
       commands:
         list: {call: $projectList, description: 列出已启用项目或源中可用的项目}
-        info <name>: {call: $projectInfo, description: 查看发行信息与公开入口}
+        info <name>: {call: $projectInfo, description: 查看发行信息、公开入口和全局启用版本的本机目录}
+        run <alias> <command> [args...]:
+          call: $projectRun
+          options: {source: null}
+          stopAtPositional: true
+          description: 按依赖别名运行公开命令，避开同名管理命令
+          help: alias 是当前环境 plugins 下的依赖名。command 后的参数原样交给目标，包括 --help。
         inspect [file]:
           call: $inspect
           options: {source: null, project: $/defs/project}
@@ -93,6 +103,7 @@ exports:
     setup: ./index.ts#setup
     projectList: ./index.ts#projectList
     projectInfo: ./index.ts#projectInfo
+    projectRun: ./index.ts#projectRun
     inspect: ./index.ts#inspect
     pluginList: ./index.ts#pluginList
     pluginInfo: ./index.ts#pluginInfo

@@ -43,7 +43,7 @@ function cacheRoot(source: string) {
   return join(home(), "cache", key);
 }
 
-function directory(pin: Pin) {
+export function directory(pin: Pin) {
   return join(cacheRoot(identity(pin)), pin.version, hash("sha256", JSON.stringify(pin)));
 }
 

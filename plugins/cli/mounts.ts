@@ -1,5 +1,6 @@
 import { isStringArray } from "../../src/model.ts";
 import { record } from "./command.ts";
+import { quoteArg } from "./invocation.ts";
 import { commandPath, commandTargets, exampleTemplate, isInlineCommand } from "./tree.ts";
 
 type Spec = Record<string, unknown>;
@@ -49,7 +50,7 @@ export function projectCommands(
           const command = kind === "cli/" ? source.entries.find(entry => entry.name === key) : source.internal("#/defs/" + key);
           if (!command) throw new Error(at + "." + name + path + "：找不到命令 " + raw);
           if (!command.tree) throw new Error(at + "." + name + path + "：" + raw + " 不是结构化命令树");
-          return visit(command.tree, path, { alias, command, prefix: "{name}" + path });
+          return visit(command.tree, path, { alias, command, prefix: path });
         }
         const binding = mount ? mount.command.targets.get(item.call) : { manifest, version, target: item.call };
         if (!binding) throw new Error(at + "." + name + path + "：缺少调用绑定");
@@ -62,8 +63,8 @@ export function projectCommands(
         for (const field of ["help", "examples", "example"]) {
           const rebase = (text: unknown) => {
             if (typeof text !== "string") return text;
-            const template = field === "help" ? text : exampleTemplate(text, mount.command.name);
-            return template.replaceAll("{name}", () => mount.prefix);
+            const template = field === "help" ? text : exampleTemplate(text, mount.command.name, mount.prefix.trimStart());
+            return template.replaceAll("{name}", () => "{name}" + mount.prefix);
           };
           const value = item[field];
           if (value !== undefined) result[field] = Array.isArray(value) ? value.map(rebase) : rebase(value);
@@ -76,7 +77,7 @@ export function projectCommands(
       for (const [signature, child] of entries(table)) {
         if (children.has(signature)) throw new Error(at + "." + name + path + "：命令名称冲突 " + signature);
         const { words } = commandPath(signature, at);
-        const subpath = words.length ? path + " " + words.join(" ") : path;
+        const subpath = words.length ? path + " " + words.map(quoteArg).join(" ") : path;
         children.set(signature, visit(child, subpath, mount));
         if (item.commands === undefined) delete result[signature];
       }
@@ -84,16 +85,20 @@ export function projectCommands(
       return result;
     }
     const tree = visit(value, "");
-    commandTargets(tree); // 发现时就拒绝不同签名或别名占用同一路径。
+    // 发现阶段定位到原清单和导出名，不等到执行时才发现签名或示例有误。
+    commandTargets(tree, at + "." + name);
     // 发现与发行入口只存一条示例和一段帮助，树仍保留全部示例。
+    const template = (value: unknown) => typeof value === "string" ? exampleTemplate(value, name) : value;
     const examples = typeof tree.examples === "string" ? [tree.examples] : tree.examples;
-    const templates = isStringArray(examples) ? examples.map(text => exampleTemplate(text, name)) : undefined;
+    const templates = Array.isArray(examples) ? examples.map(template) : undefined;
+    const first = templates?.[0];
     const spec: Spec = {
       ...tree,
       examples: templates ?? tree.examples,
       description: tree.description ?? doc.description,
       help: isStringArray(tree.help) ? tree.help.join("\n") : tree.help,
-      example: tree.example ?? (templates?.[0]?.trim() ? templates[0] : undefined),
+      example: tree.example !== undefined ? template(tree.example)
+        : typeof first === "string" && !first.trim() ? undefined : first,
     };
     return { name, spec, targets };
   }

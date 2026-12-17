@@ -30,6 +30,14 @@ const explicit = [...shots].reverse().map(([id, shot]) => ({
 }));
 const direct = expand(parseRequest(JSON.stringify({ tasks: explicit }), "json"), registry);
 preflight(direct, registry);
+const shot = explicit[0].run["$video-a"];
+for (const via of [{}, { "$image-host-a": "frame" }]) {
+  const media = [{ ...shot.media[0], via }];
+  const invalid = expand({ run: { "$video-a": { ...shot, media } } }, registry);
+  assert.throws(() => preflight(invalid, registry), /media\/0\/via/);
+}
+const placeholder = expand({ run: { "$image-host-a": {} } }, registry);
+assert.throws(() => preflight(placeholder, registry), /image-host-a.*schema/);
 assert.equal(tasks.length, shots.size, "只应展开三个镜头");
 assert.equal(direct.length, shots.size);
 assert.deepEqual(counts, { eagleKey: 0, uploadKey: 0, read: 0, upload: 0, generate: 0 }, "展开和预检不能调用插件");
@@ -65,12 +73,12 @@ const base = {
 const merged = expand({
   defs: { base }, run: { $read: { $ref: "#/defs/base" } },
   variants: {
-    changed: { $merge: [{ options: { clear: null, list: [3] } }, { unused: { "$image-host-a": {} } }] },
+    changed: { $merge: [{ options: { clear: null, list: [3] } }, { unused: { "$image-host-a": "unused" } }] },
     original: {},
   },
 }, inspect);
 assert.deepEqual(merged.map(({ id, input }) => [id, input]), [
-  ["changed", { id: "business", from: "direct", unused: { "$image-host-a": {} },
+  ["changed", { id: "business", from: "direct", unused: { "$image-host-a": "unused" },
     options: { keep: 1, clear: null, list: [3] } }],
   ["original", base],
 ]);

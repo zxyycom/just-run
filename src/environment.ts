@@ -1,26 +1,26 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { execute, success, type Terminal } from "../plugins/cli/command.ts";
+import { execute, isHelp, success, type Terminal } from "../plugins/cli/command.ts";
+import { commandInvocation, invocation as active, launcher, quoteArg } from "../plugins/cli/invocation.ts";
 import { json } from "../plugins/just-run/terminal.ts";
 import { authorCommand } from "./build.ts";
-import { discover, globalDefinition, globalManifest, hasOwnCommands } from "./discovery.ts";
+import { dependencyCommands, discover, globalDefinition, globalManifest, hasOwnCommands } from "./discovery.ts";
 import { absent, home } from "./install-sources.ts";
 import { findProject, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { commandTree, loadProject, runComposition, runStructuredCommand, type Entry } from "./project.ts";
 
-// 独立制品可能挂载另一个源码项目的管理动作。模块有多份，当前调用的选址只保留一份。
-const scope = Symbol.for("just-run.environment");
-const shared: typeof globalThis & { [scope]?: AsyncLocalStorage<{ file?: string }> } = globalThis;
-const active = shared[scope] ??= new AsyncLocalStorage<{ file?: string }>();
+// 从全局入口查看本地项目时，示例使用管理器声明的默认入口。
+export function projectLauncher() {
+  return active.getStore()?.projectLauncher ?? launcher();
+}
 
 // 管理器的 undefined 表示全局。显式目录只找该目录，不沿父目录误改其他项目。
 export async function projectFile(directory?: string): Promise<string | undefined> {
   let file: string | undefined;
   if (directory === undefined) {
     const selected = active.getStore();
-    if (selected) return selected.file;
+    if (selected && "file" in selected) return selected.file;
     file = await findProject();
     if (!file) return;
   } else {
@@ -37,14 +37,16 @@ export async function projectFile(directory?: string): Promise<string | undefine
 // 恢复前也不应该为分派 install 而先去加载尚未安装的依赖。
 export async function runEnvironment(
   args: string[], environment: "nearest" | "global", defaultCommand: (args: string[]) => Promise<Terminal>,
+  defaultCli?: string,
 ): Promise<Terminal> {
   const file = environment === "global" ? undefined : await projectFile();
-  return active.run({ file }, async () => {
+  const projectLauncher = environment === "global" && defaultCli ? quoteArg(defaultCli) : undefined;
+  return active.run({ file, projectLauncher }, async () => {
     const project = file ? await readProjectDefinition(file) : await globalDefinition();
     if (!project || (!file && !hasOwnCommands(project))) return defaultCommand(args);
     if (project.defaultCli) {
       const root = await commandTree(project, project.defaultCli);
-      return runStructuredCommand(root, args);
+      return runStructuredCommand(root, args, { invocation: launcher() });
     }
     return invokeProject(args, project);
   });
@@ -61,21 +63,38 @@ export async function invokeProject(argv: string[], source?: ProjectDefinition |
   const project = typeof source === "string" ? await readProjectDefinition(source) : source;
   const entries = await discover(project, selection);
   const commands = entries.filter(entry => entry.kind === "cli");
+  if (project && !selection && (!command || isHelp(command))) {
+    const names = [...commands.map(entry => entry.name), ...Object.keys(project.commands)];
+    return success(project.name + "：" + (names.join("、") || "未声明命令") + "\n");
+  }
   const cli = commands.find(entry => entry.name === command);
-  if (cli) return executeEntry(cli, args, cli.manifest === project?.file ? selection : undefined);
+  if (cli) {
+    const invocation = commandInvocation(active.getStore()?.command ?? launcher(), command, selection);
+    return executeEntry(cli, args, invocation, cli.manifest === project?.file ? selection : undefined);
+  }
 
-  if (project && !selection) {
-    if (Object.hasOwn(project.commands, command)) return json(await authorCommand(project.file, command, args));
-    if (!command || command === "-h" || command === "--help") {
-      const names = [...commands.map(entry => entry.name), ...Object.keys(project.commands)];
-      return success(project.name + "：" + (names.join("、") || "未声明命令") + "\n");
-    }
+  if (project && !selection && Object.hasOwn(project.commands, command)) {
+    return json(await authorCommand(project.file, command, args));
   }
   throw new Error((project ? project.file + "：" : "") + "找不到公开命令：" + command);
 }
 
-async function executeEntry(cli: Extract<Entry, { kind: "cli" }>, args: string[], version?: string): Promise<Terminal> {
-  if (cli.tree) return runStructuredCommand(cli, args, version);
+// 指定依赖时只查该项目的公开命令，不走根命令树或作者命令。
+export async function invokeDependency(alias: string, command: string, args: string[]): Promise<Terminal> {
+  const file = await projectFile();
+  const project = file ? await readProjectDefinition(file) : await globalDefinition();
+  if (!project) throw new Error("找不到项目依赖：" + alias);
+  const commands = await dependencyCommands(project, alias);
+  const cli = commands.find(entry => entry.name === command);
+  if (!cli) throw new Error(alias + "：找不到公开命令：" + command);
+  const root = active.getStore()?.command ?? launcher();
+  return executeEntry(cli, args, [root, quoteArg(alias), quoteArg(command)].join(" "));
+}
+
+async function executeEntry(
+  cli: Extract<Entry, { kind: "cli" }>, args: string[], invocation: string, version?: string,
+): Promise<Terminal> {
+  if (cli.tree) return runStructuredCommand(cli, args, { invocation, version });
   if (/\.ya?ml$/i.test(cli.entry)) {
     const { registry } = await loadProject(cli.manifest, { version });
     const result = await runComposition(cli.entry, args, registry);
@@ -83,8 +102,8 @@ async function executeEntry(cli: Extract<Entry, { kind: "cli" }>, args: string[]
   }
   const child = spawn(process.execPath, [cli.entry, ...args], {
     stdio: "inherit", windowsHide: true,
-    // 转导后的全名用于帮助；共用制品按原项目的公开入口选择启动参数。
-    env: { ...process.env, JR_INVOKED_AS: cli.exportName ?? cli.name, JR_DISPLAY_NAME: cli.name },
+    // 共用制品的启动键、转导后的名称和可复制的调用方式互相独立。
+    env: { ...process.env, JR_INVOKED_AS: cli.exportName ?? cli.name, JR_DISPLAY_NAME: cli.name, JR_CLI: invocation },
   });
   const exitCode = await new Promise<number>((accept, reject) => {
     child.once("error", reject);

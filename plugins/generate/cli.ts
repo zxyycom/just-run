@@ -2,6 +2,7 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { launcher } from "../cli/invocation.ts";
 import { readDocument } from "../../src/config.ts";
 import { object, type Binding, type Context, type Schedule, type Task } from "../../src/model.ts";
 import { expandRequest } from "../../src/request.ts";
@@ -20,7 +21,6 @@ type Item = Order & {
 
 type Job = { profile: string; model: string; channel: Channel; plan: Plan };
 
-const usage = "generate profiles | preview REQUEST | submit REQUEST --output 新目录 | status RECEIPT | resume RECEIPT";
 const validId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,80}$/.test(id);
 const validProfile = (name: unknown): name is string => typeof name === "string" && /^[\w-]+$/.test(name);
 
@@ -177,6 +177,7 @@ async function dispatch(file: string, provider: Provider, plans?: Map<string, Jo
 }
 
 export async function run(args: string[], provider?: Provider) {
+  const usage = launcher("generate") + " profiles | preview REQUEST | submit REQUEST --output 新目录 | status RECEIPT | resume RECEIPT";
   const { positionals, values } = parseArgs({
     args, allowPositionals: true, options: { output: { type: "string" }, help: { type: "boolean" } },
   });

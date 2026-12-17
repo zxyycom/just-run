@@ -1,7 +1,9 @@
 import { join } from "node:path";
+import { commandInvocation, launcher } from "../plugins/cli/invocation.ts";
+import { commandText } from "../plugins/cli/tree.ts";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
 import { entryInfo } from "./config.ts";
-import { globalPins, selectProject } from "./install.ts";
+import { directory, globalPins, selectProject } from "./install.ts";
 import { projectName, type Pin } from "./install-release.ts";
 import { home, sourceProjects } from "./install-sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
@@ -22,25 +24,34 @@ export function hasOwnCommands(project: ProjectDefinition) {
   return Object.keys(project.cli).length > 0 || Object.keys(project.commands).length > 0;
 }
 
-// 一次发现只查询一个环境，项目中没有的命令不能由全局命令补齐。
-export async function discover(file?: ProjectDefinition | string, version?: string) {
-  if (file) return listProject(file, version);
-  const project = await globalDefinition();
-  if (project && hasOwnCommands(project)) return listProject(project, version);
+export async function dependencyCommands(project: ProjectDefinition, alias: string) {
+  if (!Object.hasOwn(project.refs, alias)) throw new Error(project.file + "：找不到项目依赖：" + alias);
+  const source = await selectProject(project.file, alias, project.refs[alias]);
+  const dependency = await readProjectDefinition(source.file, source.doc);
+  return (await listProject(dependency)).filter(entry => entry.kind === "cli");
+}
+
+// 同一次发现同时决定可见入口和默认命令，避免详情与实际分派使用不同的根。
+async function discoverEntries(file?: ProjectDefinition | string, version?: string) {
+  const project = typeof file === "string" ? await readProjectDefinition(file) : file ?? await globalDefinition();
+  if (project && (file || hasOwnCommands(project))) {
+    return { entries: await listProject(project, version), defaultCli: project.defaultCli };
+  }
   if (version !== undefined) throw new Error("--version 需要项目依赖，请在项目目录中调用 jr，查询入口可指定 --project <目录>");
-  if (!project) return [];
+  if (!project) return { entries: [] };
   // 全局工具使用公开命令名。按声明选取源码或锁定的制品，不能只枚举锁里的发行项。
   const commands = new Map<string, ProjectEntry>();
-  for (const [alias, ref] of Object.entries(project.refs)) {
-    const source = await selectProject(project.file, alias, ref);
-    const dependency = await readProjectDefinition(source.file, source.doc);
-    for (const entry of await listProject(dependency)) {
-      if (entry.kind !== "cli") continue;
+  for (const alias of Object.keys(project.refs)) {
+    for (const entry of await dependencyCommands(project, alias)) {
       if (commands.has(entry.name)) throw new Error(project.file + "：全局命令重名 " + entry.name);
       commands.set(entry.name, entry);
     }
   }
-  return [...commands.values()];
+  return { entries: [...commands.values()] };
+}
+
+export async function discover(file?: ProjectDefinition | string, version?: string) {
+  return (await discoverEntries(file, version)).entries;
 }
 
 function projectSummary({ name, version, description, source, sourceName }: Pin) {
@@ -56,14 +67,13 @@ function publishedEntries(pin: Pin) {
     for (const [name, value] of Object.entries(pin.exports[group] ?? {})) {
       const spec: Record<string, unknown> = typeof value === "string" ? {} : value;
       const info = entryInfo(spec, { description: pin.description, example: pin.example }, "exports." + group + "." + name);
-      const example = info.example?.replaceAll("{name}", () => name);
-      entries.push({ name, kind, project, version, source, ...info, example, spec } as const);
+      entries.push({ name, kind, project, version, source, ...info, spec } as const);
     }
   }
   return entries;
 }
 
-type Entry = Awaited<ReturnType<typeof listProject>>[number] | ReturnType<typeof publishedEntries>[number];
+type Entry = ProjectEntry | ReturnType<typeof publishedEntries>[number];
 
 function summary(item: Entry) {
   const { kind, name, project, version, description } = item;
@@ -71,29 +81,41 @@ function summary(item: Entry) {
 }
 
 // 仅返回公开描述和动作契约；执行路径、命令树等留在调度侧。
-function detail(item: Entry) {
-  const help = item.kind === "cli" ? item.help?.replaceAll("{name}", () => item.name) : item.help;
-  const info = { ...summary(item), help, example: item.example };
-  if (item.kind === "cli") return info;
+function detail(item: Entry, root: string, defaultCli?: string, version?: string) {
+  const { example } = item;
+  if (item.kind === "cli") {
+    const cli = item.name === defaultCli ? root : commandInvocation(root, item.name, version);
+    const expand = (text?: string) => text === undefined ? undefined : commandText(text, item.name, cli);
+    return { ...summary(item), help: expand(item.help), example: typeof example === "string" ? expand(example) : example };
+  }
   const contract = "spec" in item ? item.spec : item;
   const { schema, resultSchema, callbacks, slots, readOnly, uses } = contract;
-  return { ...info, schema, resultSchema, callbacks, slots, readOnly, uses };
+  return {
+    ...summary(item), help: item.help, example: typeof example === "string" ? example.replaceAll("{name}", () => item.name) : example,
+    schema, resultSchema, callbacks, slots, readOnly, uses,
+  };
 }
 
-type Query = { name?: string; source?: string; version?: string };
+type Query = { name?: string; source?: string; version?: string; launcher?: string };
 
-export async function queryEntries(kind: "project" | "plugin", { name, source, version }: Query, file?: string) {
+export async function queryEntries(kind: "project" | "plugin", { name, source, version, launcher: entry }: Query, file?: string) {
   if (source !== undefined) projectName(source, "--source");
   if (kind === "project") {
     const pins = source ? await sourceProjects(source, name) : Object.values(await globalPins());
     if (name === undefined) return pins.map(projectSummary);
     const pin = pins.find(item => item.name === name);
     if (!pin) throw new Error("找不到项目：" + name + (source ? "（源 " + source + "）" : ""));
-    return { ...projectSummary(pin), runtime: pin.runtime, entries: publishedEntries(pin).map(summary) };
+    return {
+      ...projectSummary(pin), runtime: pin.runtime, directory: source ? undefined : directory(pin),
+      entries: publishedEntries(pin).map(summary),
+    };
   }
-  const entries = source ? (await sourceProjects(source)).flatMap(publishedEntries) : await discover(file, version);
+  const { entries, defaultCli } = source
+    ? { entries: (await sourceProjects(source)).flatMap(publishedEntries), defaultCli: undefined }
+    : await discoverEntries(file, version);
   if (name === undefined) return entries.map(summary);
-  const matches = entries.filter(item => item.name === name).map(detail);
+  const root = entry ?? launcher();
+  const matches = entries.filter(item => item.name === name).map(item => detail(item, root, defaultCli, version));
   if (!matches.length) throw new Error("找不到公开入口：" + name + (source ? "（源 " + source + "）" : ""));
   return matches.length === 1 ? matches[0] : matches;
 }

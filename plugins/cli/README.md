@@ -15,11 +15,38 @@ jr notes title format "Quick start" --upper
 
 根帮助列出 `title` 和 `count`，`title` 帮助列出 `format`，最后一级显示参数、选项和示例。单独传 `-h` 或 `--help` 不调用业务函数；有子命令的节点不带参数时也显示帮助。最后一条命令才调用 [`format`](../../examples/command-tree/text.mjs)，传入 `{text: "Quick start", upper: true}`，输出 `QUICK START`。
 
-`description` 写一句摘要，`help` 可用 YAML 块文本写多段说明。帮助正文提到根命令时，建议写 `{name}`，例如 `help: "先试 {name} title --help"`。通过源码依赖 `book` 调用时，这句话会显示为 `先试 book.notes title --help`。
+## 给命令写帮助和示例
 
-`examples` 写一条或多条**相对根命令**的示例，即使写在叶子上也要从第一个子命令开始。示例中的 `title format "Quick start" --upper` 显示为 `notes title format "Quick start" --upper`。若要显示启动器，可写 `jr {name} title format "Quick start" --upper`。含 `{name}` 的示例会替换根名，不重复加前缀。
+`description` 写摘要，`help` 写详细说明。为可调用的节点写 `examples` 时，每个对象表示一次调用的输入。例如[笔记项目](../../examples/command-tree/jr.yaml)的 `format <text> [--upper]`：
 
-`global-jr plugin info <命令名> --project .` 展示[入口示例](../../docs/projects.md#查公开入口)。要让调用方在详情里直接看到用法，给根节点写 `example` 或 `examples`。
+```yaml
+examples:
+  - {text: "Quick start", upper: true}
+```
+
+运行 `jr notes title format --help`，示例区直接显示输入：
+
+```json
+{"text":"Quick start","upper":true}
+```
+
+需要复制命令时，用 `jr notes title format --help=cli`。CLI 按签名把 `text` 放在位置参数上，把 `upper: true` 写成开关，再加上本次调用的入口：
+
+```sh
+jr notes title format "Quick start" --upper
+```
+
+[改名挂载](../../docs/projects.md#组合已有命令)后，`jr docs heading format --help=cli` 显示 `jr docs heading format "Quick start" --upper`。两种帮助都不执行示例。
+
+| 当前节点 | 示例写法 |
+| --- | --- |
+| [按签名解析](#签名与选项) | 按最终字段名和类型写对象。`--out-dir` 对应 `outDir`；有 `field` 时用指定的名字 |
+| [转交原始参数](#转交原始参数) | `argv: true` 时对象只写 `args` 字符串数组，如 `examples: [{args: [project, inspect]}]` |
+| 只有子命令的分组 | 用文本指向一次具体调用，例如在 `notes` 下写 `examples: ['{cli} count hello']` |
+
+同一声明中，帮助优先列 `examples`，省略时显示 `example`。发现命令时两处的对象都会按当前节点校验，缺少必填参数、字段名写错或选项互斥都会报错。`plugin info` 为每个入口最多返回一条[入口示例](../../docs/projects.md#查公开入口)。
+
+各级都可手写文本，例如 `'{cli} "Quick start" | more'`。在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。省略占位符的文本示例按相对树根的参数处理。`--help=cli` 只转换对象示例，对象里的 `{cli}`、`{name}` 保留原文。[直接启动的脚本](../../docs/projects.md#已有命令)自行处理帮助参数。
 
 ## 路径与别名
 
@@ -35,12 +62,12 @@ commands:
     alias: fmt
     call: ./text.mjs#format
     examples:
-      - title format "Quick start" --upper
+      - {text: "Quick start", upper: true}
   "count <text>": $count
 ```
 
 - `title format` 和先写 `title`、再在它的 `commands` 里写 `format` 指向同一路径。相同前缀可合并；要给分组写帮助或公共选项，用子树。只有签名时可省掉外层 `commands`，与元数据同名的命令应放在 `commands` 内。
-- 子命令的 `alias: fmt`（或 `aliases: [fmt]`）使 `jr notes title fmt Hi --upper` 也输出 `HI`。别名只替代这一层命令词，不能与同级名称或别名重复。
+- 子命令的 `alias: fmt`（或 `aliases: [fmt]`）使 `jr notes title fmt Hi --upper` 也输出 `HI`。运行 `jr notes title fmt --help=cli` 时，示例保留 `fmt`。别名只替代这一层命令词，不能与同级名称或别名重复。
 - 同一路径只能有一个调用签名。`commands` 里直接写 `"<text>": $count` 可为当前层提供默认签名。已匹配的字面子命令优先；要把同名词当输入，用 `--` 隔开。
 
 ## 签名与选项
@@ -51,7 +78,7 @@ commands:
 | --- | --- |
 | `<text>`、`[label]` | 必填、可选位置参数，都是字符串。省略 `[label]` 时没有该字段 |
 | `<file...>`、`[tags...]` | 剩余位置参数组成字符串数组；前者至少一个，后者可为 `[]` |
-| `[--upper]` | 布尔开关，传入时为 `true`；没有默认值且未传时省略该字段 |
+| `[--upper]` | 布尔开关，传入时为 `true`；没有默认值且未传时省略该字段。示例要写 `upper: false`，须先把默认值设为 `false` |
 | `--out-dir <path>`、`[--out-dir <path>]` | 必填、可选带值选项，默认是字符串。`<path>` 是帮助标签，字段名为 `outDir` |
 
 必填位置参数在可选参数前，多值只能是最后一个位置参数。`--` 后的内容都按位置参数读取，例如 `jr notes count '--' --help` 将 `--help` 当作文本，输出 `6`。引号让 PowerShell 函数也能把 `--` 传给命令。带值选项可写 `--out-dir work` 或 `--out-dir=work`。分组选项可放在子命令前后；只属于某个子命令的选项放在选中该命令后。
@@ -69,7 +96,7 @@ exclusive: [quiet, verbose]
 
 - 键名不带 `--`，`help` 保留。类型为 `string`、`integer`（安全整数）或 `boolean`。默认值须与类型一致。`--limit 3` 传入数字 `count: 3`，而位置参数 `<limit>` 收到的 `3` 仍是字符串。
 - `options` 中的选项无需再写入签名。两处同名时，签名控制必填与否和帮助标签，`options` 给出类型等细节。有默认值时可由默认值满足必填要求。位置名和选项名默认把 `-` 后的小写字母转为大写；`field` 可为选项指定其他字段名。最终字段不能重复。
-- 分组的选项向下传递，子级可重定义同名选项。设为 `null` 可移除继承的选项，例如 [`project inspect`](../just-run/project/jr.yaml) 用 `source: null` 限定只读本地文件。默认签名自己的选项不传给兄弟命令。
+- 分组的选项向下传递。子级重定义同名选项并改变类型或目标字段时，选项须放在子命令之后。设为 `null` 可移除继承的选项，例如 [`project inspect`](../just-run/project/jr.yaml) 用 `source: null` 限定只读本地文件。默认签名自己的选项不传给兄弟命令。
 - 每个选项只能传一次；`exclusive` 列出互斥的选项名，只计算显式传入的选项。子级的有效选项须包含互斥组中的所有名称。
 
 例如，分组 `catalog` 声明了 `source: string`，子命令为 `info <name>`。写 `catalog --source local info x` 或 `catalog info x --source=local` 都传入 `{source: "local", name: "x"}`。分组的互斥规则也会合并检查子命令前后的选项。
@@ -124,12 +151,19 @@ exports:
 
 ## 在组合请求中解析参数
 
-已有 YAML 命令直接接收参数数组时，可以显式引入 [`cli` 项目](jr.yaml)的 `command` 动作。在与 `just-run/` 相邻的空目录中使用以下 `jr.yaml`，把示例的 [`text.mjs`](../../examples/command-tree/text.mjs) 复制到同级：
+已有 YAML 命令直接接收参数数组时，可以引入 [`cli` 项目](jr.yaml)的 `command` 动作。把笔记示例的 [`text.mjs`](../../examples/command-tree/text.mjs) 复制到空工作目录。再从 JR 根目录复制整个 `plugins/cli/` 为工作目录下的 `cli/`。用完整安装版时，JR 根目录是 `global-jr check` 返回的 `readme` 所在目录。
+
+在 `text.mjs` 同级创建 `jr.yaml`：
 
 ```yaml
 plugins:
-  cli: ../just-run/plugins/cli/jr.yaml
-  format: ./text.mjs#format
+  cli: ./cli/jr.yaml
+  format:
+    module: ./text.mjs#format
+    schema:
+      type: object
+      required: [text]
+      properties: {text: {type: string}, upper: {type: boolean}}
 exports:
   cli:
     title: {module: ./command.yaml, output: terminal}
@@ -148,4 +182,6 @@ run:
     action: {$format: {}}
 ```
 
-在该目录运行 `jr title "Quick start" --upper`，应输出 `QUICK START`。这里 `positional` 按顺序列出必填字段，`options` 的每项用对象声明，默认字段名与选项名相同。`cli.command` 把帮助、结果或诊断包装成终端结果，外层 `output: terminal` 负责写出并设置退出码。
+运行 `jr title "Quick start" --upper`，应输出 `QUICK START`。`positional` 按顺序列出必填字段，`options` 的每项用对象声明，默认字段名与选项名相同。
+
+`args` 是读取参数数组的普通槽位，`action` 是[回调参数](../../docs/plugins.md#回调参数)。`{$format: {}}` 只指定目标。解析成功后，`cli.command` 才把 `{text: "Quick start", upper: true}` 交给 `format` 校验和处理。运行 `jr title --help` 会显示帮助，跳过回调。外层 `output: terminal` 负责写出结果或诊断并设置退出码。

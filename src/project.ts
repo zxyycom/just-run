@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { projectCommands, type CommandImports, type CommandTree } from "../plugins/cli/mounts.ts";
 import { runCommand } from "../plugins/cli/tree.ts";
 import { commandFragment } from "../plugins/dsl/index.ts";
-import { bindingOptions, checkName, entryInfo, loadModule, readDocument, text } from "./config.ts";
+import { bindingOptions, checkName, entryInfo, loadModule, readDocument, text, type EntryExample } from "./config.ts";
 import { selectProject } from "./install.ts";
 import { checkRuntime, projectRef } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
@@ -33,7 +33,7 @@ export type Entry = {
   version: string;
   project: string;
   description: string;
-  example?: string;
+  example?: EntryExample;
   help?: string;
 } & (
   | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean } & (CommandTree | { tree?: never; targets?: never })
@@ -44,7 +44,11 @@ type Options = { dev?: boolean; version?: string; target?: string };
 type ProjectSource = string | ProjectDefinition;
 
 // 分派完成前不加载业务模块。依赖转导只改命令名，目标仍相对声明它的清单解析。
-export async function runStructuredCommand(cli: Extract<Entry, { kind: "cli" }>, args: string[], selection?: string) {
+export async function runStructuredCommand(
+  cli: Extract<Entry, { kind: "cli" }>, args: string[], { invocation = cli.name, version: selection }: {
+    invocation?: string; version?: string;
+  } = {},
+) {
   return runCommand(cli.name, cli.tree, args, async (key, input) => {
     const binding = cli.targets?.get(key);
     if (!binding) throw new Error(cli.manifest + "：缺少命令绑定 " + cli.name);
@@ -61,7 +65,7 @@ export async function runStructuredCommand(cli: Extract<Entry, { kind: "cli" }>,
     });
     if (ref.kind === "request") return runComposition(resolve(base, ref.path), input, registry);
     return runAction(ref.action, input, registry);
-  });
+  }, invocation);
 }
 
 export async function loadProject(source: ProjectSource, options: Options = {}): Promise<{
@@ -73,11 +77,8 @@ export async function loadProject(source: ProjectSource, options: Options = {}):
 
 export async function listProject(file: ProjectSource, version?: string): Promise<Entry[]> {
   const { entries } = await project(file, false, [], { version });
-  // 依赖可能被多层转导，等所有别名拼齐后再展开示例。
-  return entries.map(entry => ({
-    ...entry,
-    example: entry.example?.replaceAll("{name}", () => entry.name),
-  }));
+  // 构建和转导都保留原模板，只有展示时才知道调用方的入口。
+  return entries;
 }
 
 export async function commandTree(project: ProjectDefinition, name: string) {

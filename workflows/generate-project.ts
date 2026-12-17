@@ -6,7 +6,7 @@ import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../src/model.ts";
+import { isStringArray, object } from "../src/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-generate-"));
 const root = resolve(import.meta.dirname, "..");
@@ -26,15 +26,31 @@ const dist = join(lab.path, "dist");
 await writeFile(join(lab.path, "jr.yaml"), "{}");
 await jr(author, "build", dist);
 await jr(author, "publish", dist, join(env.JR_HOME, "sources/local/generate"));
-await jr(lab.path, "use", "generate");
+await jr(lab.path, "use", "generate", "--source", "local");
 const invoke = (...args: string[]) => jr(lab.path, "generate", ...args);
 await assert.rejects(invoke("profiles"), { code: 1, stderr: /JR_GENERATE_PROVIDER/ });
 
-env.JR_GENERATE_PROVIDER = join(root, "examples/generate/offline.mjs");
-// 同一发行件的动作入口也要能独立运行，按返回摘要从宿主目录取件。
+const { directory } = JSON.parse(await jr(lab.path, "project", "info", "generate"));
+assert.match(await readFile(join(directory, "README.md"), "utf8"), /JR_GENERATE_PROVIDER/);
+env.JR_GENERATE_PROVIDER = join(directory, "offline.mjs");
+// 使用方按别名查到的两个示例都应能直接运行，不能误用全局同名命令。
 await writeFile(join(lab.path, "jr.yaml"), "limits: {submit: 1}\nplugins: {media: {project: generate, source: local}}");
 await jr(lab.path, "install", "--project", ".");
-await writeFile(join(lab.path, "action.yaml"), "run: {$media.generate: {profile: demo, model: echo, prompt: sample}}");
+const details: unknown = JSON.parse(await jr(lab.path, "plugin", "info", "media.generate", "--project", "."));
+assert(Array.isArray(details));
+const cli: unknown = details.find((entry: unknown) => object(entry) && entry.kind === "cli");
+const action: unknown = details.find((entry: unknown) => object(entry) && entry.kind === "action");
+assert(object(cli) && object(cli.example) && isStringArray(cli.example.args));
+assert(object(action) && object(action.example));
+assert.equal(cli.name, "media.generate");
+assert.equal(action.name, "media.generate");
+const command = [cli.name, ...cli.example.args];
+env.JR_INVOKED_AS = "jr";
+const profiles: unknown = JSON.parse(await jr(lab.path, ...command));
+assert.partialDeepStrictEqual(profiles, { ok: true, profiles: [{ name: "demo", models: ["echo"] }] });
+
+env.JR_INVOKED_AS = "global-jr";
+await writeFile(join(lab.path, "action.yaml"), JSON.stringify({ run: { ["$" + action.name]: action.example } }));
 const digest = hash("sha256", "sample");
 const result: unknown = JSON.parse(await jr(lab.path, "run", "action.yaml"));
 assert.partialDeepStrictEqual(result, [{ result: { files: [{ sha256: digest, size: 6 }] } }]);

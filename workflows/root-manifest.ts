@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { object } from "../src/model.ts";
+import { helpExamples } from "./support/help.ts";
 
 const root = resolve(import.meta.dirname, "..");
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr manifest-"));
@@ -19,6 +20,7 @@ await mkdir(project);
 await mkdir(app);
 for (const path of [
   "src", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
+  "scripts/resources.ts", "README.md", "plugins/README.md", "docs", "examples",
   "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/yaml.ts",
 ]) {
   await cp(join(root, path), join(project, path), { recursive: true });
@@ -32,7 +34,18 @@ function command(entry: string, name?: string) {
   }).trim();
 }
 
-await cp(join(root, "jr.yaml"), join(project, "jr.yaml"));
+// 换一个默认启动器，确保跨环境查询的示例不依赖固定的工具名。
+const manager: unknown = parse(await readFile(join(root, "jr.yaml"), "utf8"));
+assert(object(manager) && object(manager.exports) && object(manager.exports.cli) && object(manager.buildRuntime));
+const original = manager.defaultCli;
+assert(typeof original === "string");
+for (const mapping of [manager.exports.cli, manager.buildRuntime]) {
+  assert(Object.hasOwn(mapping, original) && !Object.hasOwn(mapping, "notebook"));
+  mapping.notebook = mapping[original];
+  delete mapping[original];
+}
+manager.defaultCli = "notebook";
+await writeFile(join(project, "jr.yaml"), stringify(manager));
 const local = join(project, "plugins/just-run/local");
 const manifest = join(local, "jr.yaml");
 const doc: unknown = parse(await readFile(manifest, "utf8"));
@@ -50,7 +63,7 @@ localOptions.settings = { ...localOptions.config, field: "config" };
 delete localOptions.config;
 doc.defs.local.exclusive = ["settings", "version"];
 await writeFile(manifest, stringify(doc));
-await writeFile(join(app, "jr.yaml"), "exports: {cli: {run: ./own.mjs}}");
+await writeFile(join(app, "jr.yaml"), "exports: {cli: {run: {module: ./own.mjs, example: '{cli} hello'}}}");
 await writeFile(join(app, "own.mjs"), 'console.log("local command");');
 await writeFile(join(app, "echo.mjs"), "export default text => text;");
 await writeFile(join(app, "config.yaml"), "plugins: {configured: ./echo.mjs}");
@@ -76,6 +89,8 @@ for (const file of [src, renamed]) {
   assert.deepEqual(JSON.parse(global(app, "plugin", "list")), []);
   const [entry] = JSON.parse(global(app, "plugin", "list", "--project", "."));
   assert.equal(entry.name, "run");
+  const info = JSON.parse(global(app, "plugin", "info", "run", "--project", "."));
+  assert.equal(info.example, "notebook run hello");
   assert.doesNotMatch(global(app, "project", "inspect", "--help"), /--source/);
   assert.throws(() => global(app, "project", "--source", "local", "inspect"), { status: 2, stderr: /--source/ });
   const target = global(app, "run", "--settings", "config.yaml", "configured", "--help");
@@ -85,6 +100,8 @@ for (const file of [src, renamed]) {
   assert(!("result" in task));
   const help = global(app, "run", "--help");
   assert.match(help, /--settings/);
+  assert.deepEqual(helpExamples(help), [{ config: "local.yaml", target: "request.json" }]);
+  assert.deepEqual(helpExamples(global(app, "run", "--help=cli")), ["global-jr run --settings local.yaml request.json"]);
   assert.equal(help.replaceAll("jr run", "jr preview"), global(app, "preview", "--help"));
   assert.throws(() => global(app, "service", "health", "extra"), { status: 2, stderr: /service health/ });
   assert.throws(() => global(app, "setup", "--profile", join(app, "profile"), "--apply", "--remove"),

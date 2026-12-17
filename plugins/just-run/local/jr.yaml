@@ -11,13 +11,13 @@ exports:
         - $/defs/local
         - call: $preview
           description: 预检并输出任务数组，不调用插件的 key 或默认函数
-          example: "{name} --config local.yaml request.json"
+          example: {config: local.yaml, target: request.json}
     run <target> [input]:
       $merge:
         - $/defs/local
         - call: $run
           description: 在当前进程执行请求并输出结果数组
-          example: "{name} --config local.yaml count hello"
+          example: {config: local.yaml, target: count, input: hello}
 
 defs:
   version: {type: string, description: 按别名@版本临时选版，只有一个依赖时可省略别名}

@@ -69,12 +69,20 @@ export function text(value: unknown, at: string): string {
   return value;
 }
 
+export type EntryExample = string | Record<string, unknown>;
+
+export function entryExample(value: unknown, at: string): EntryExample | undefined {
+  if (value === undefined || object(value)) return value;
+  if (typeof value === "string" && value.trim()) return value;
+  throw new Error(at + "：需要非空字符串或对象");
+}
+
 export function entryInfo(spec: Record<string, unknown>, project: Record<string, unknown>, at: string) {
   const description = spec.description ?? project.description;
-  const example = spec.example ?? project.example;
+  const example = spec.example === undefined ? project.example : spec.example;
   return {
     description: description === undefined ? "" : text(description, at + ".description"),
-    example: example === undefined ? undefined : text(example, at + ".example"),
+    example: entryExample(example, at + ".example"),
     help: spec.help === undefined || spec.help === "" ? undefined : text(spec.help, at + ".help"),
   };
 }

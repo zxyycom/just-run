@@ -59,3 +59,23 @@ exports:
 3. 在 `consumer/` 执行 `global-jr install --project .`，然后用 `global-jr plugin info media.generate --project .` 核对 `/upload` 的参数、返回类型和注释。`global-jr run request.yaml` 的 `result` 仍是 `"offline://frame"`。
 
 字段说明见[从声明生成帮助和校验规则](../docs/plugins.md#从声明生成帮助和校验规则)。
+
+## 给数组中的每项指定回调
+
+要上传两张图，不能在同一项里用同一个 `input.upload` 依次传两个不同的值。随仓的 [video-a](local.yaml) 把 `/media/*/from` 声明为普通槽位，把 `/media/*/via` 声明为回调。[处理函数](plugins/video.mjs)逐项用 `await ctx.get(item.from)` 取素材，再用 `await ctx.call(item.via, source)` 上传。省略某项的 `via` 就直接使用该项素材。
+
+这个例子独立于上面的构建步骤。在含有 `examples/` 的[工作目录](README.md)把以下请求保存为 `pair.yaml`：
+
+```yaml
+run:
+  $video-a:
+    prompt: 从首帧过渡到尾帧
+    duration: 5
+    ratio: '16:9'
+    media:
+      - {role: first, from: start, via: {$image-host-a: {}}}
+      - {role: last, from: end, via: {$image-host-a: {}}}
+```
+
+1. 运行 `global-jr preview --config examples/local.yaml pair.yaml`。两处 `via` 都能通过预检；改成 `via: {}` 或 `via: {$image-host-a: start}` 都会失败。
+2. 用原请求运行 `global-jr run --config examples/local.yaml pair.yaml`。`/media/0/via` 和 `/media/1/via` 分别收到 `start` 和 `end`，返回的 `result.media` 中两个 `value` 依次为 `offline://image-host-a/start` 和 `offline://image-host-a/end`。

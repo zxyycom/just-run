@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { helpExamples } from "./support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr environments-"));
 const root = resolve(import.meta.dirname, "..");
@@ -48,7 +49,11 @@ const consumer = join(lab.path, "consumer");
 await mkdir(consumer);
 await writeFile(join(consumer, "jr.yaml"), "plugins: {tools: ../feed/jr.yaml}");
 global(consumer, "install", "--project", ".");
-assert.match(jr(consumer, "tools.global-jr", "--help"), /tools\.global-jr/);
+const examples = helpExamples(jr(consumer, "tools.global-jr", "--help"));
+const rendered = helpExamples(jr(consumer, "tools.global-jr", "--help=cli"));
+const inspect = rendered.indexOf("jr tools.global-jr project inspect");
+assert(inspect >= 0, "缺少已安装别名下的 project inspect 示例");
+assert.deepEqual(examples[inspect], { args: ["project", "inspect"] });
 assert.deepEqual(JSON.parse(jr(consumer, "tools.global-jr", "plugin", "list")), []);
 
 const script = 'console.log("enabled")';
@@ -116,6 +121,31 @@ assert(!existsSync(bin("global-jr")));
 manage("remove", "just-run");
 console.log("同一制品的 jr 和 global-jr 分别链接、选择环境和撤销通过");
 
+// 根树的 remove 管理依赖；显式指定依赖后只执行它公开的 remove，保留目标参数。
+await mkdir(join(home, "tools"));
+await writeFile(join(home, "tools/jr.yaml"), JSON.stringify({
+  name: "maintenance", commands: { private: "./private.yaml" },
+  exports: { cli: { remove: { call: "./remove.mjs", argv: true, example: "{cli} file" } } },
+}));
+await writeFile(join(home, "tools/remove.mjs"), "export default ({args}) => args;");
+await writeFile(join(home, "jr.yaml"), "plugins: {dev: ./tools/jr.yaml}");
+const manifest = await readFile(join(home, "jr.yaml"), "utf8");
+for (const entry of [sourceGlobal, global]) {
+  const runTool = (...args: string[]) => entry(app, "project", "run", ...args);
+  assert.match(entry(app, "remove", "--help"), /移除依赖/);
+  assert.doesNotMatch(runTool("--help"), /--source/);
+  assert.deepEqual(helpExamples(runTool("dev", "remove", "--help")), ["global-jr project run dev remove file"]);
+  assert.throws(() => entry(app, "project", "--source", "local", "run", "dev", "remove"), { status: 2, stderr: /--source/ });
+  const args = ["dev", "--help", "--", "-1"];
+  assert.deepEqual(JSON.parse(runTool("dev", "remove", ...args)), args);
+  assert.deepEqual(JSON.parse(runTool("dev", "remove")), []);
+  assert.throws(() => runTool("tool", "sample"), { status: 1, stdout: "", stderr: /找不到项目依赖.*tool/ });
+  assert.throws(() => runTool("dev", "private"), { status: 1, stdout: "", stderr: /找不到公开命令.*private/ });
+  assert.throws(() => runTool("dev", "install"), { status: 1, stdout: "", stderr: /找不到公开命令.*install/ });
+}
+assert.equal(await readFile(join(home, "jr.yaml"), "utf8"), manifest);
+console.log("指定依赖执行重名命令、参数透传和拒绝回退通过");
+
 await writeFile(join(home, "jr.yaml"), JSON.stringify({
   plugins: { dev: "./author/jr.yaml", pkg: join(root, "plugins/just-run/project/jr.yaml") },
   exports: { cli: { greeting: "dev#cli/hello", plugin: "pkg#cli/plugin" } },
@@ -143,6 +173,8 @@ for (const [entry, nearest, forced] of [[src, sourceJr, sourceGlobal], [installe
   assert.equal(run(entry, undefined, sub, "who"), "local");
   assert.equal(nearest(sub, "who"), "local");
   assert.equal(forced(sub, "who"), "global");
+  assert.match(nearest(sub, "who", "--help"), /^用法：jr who /);
+  assert.match(forced(sub, "who", "--help"), /^用法：global-jr who /);
   assert.throws(() => run(entry, "undeclared-entry", sub, "who"),
     { status: 1, stdout: "", stderr: /undeclared-entry/ });
   assert.equal(nearest(lab.path, "who"), "global");

@@ -14,7 +14,10 @@ import { object } from "../src/model.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr composition-"));
 const cli = join(import.meta.dirname, "../src/cli.ts");
-const env: NodeJS.ProcessEnv = { ...process.env, JR_HOME: join(temp.path, "home"), HOME: temp.path, USERPROFILE: temp.path };
+const env: NodeJS.ProcessEnv = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
+  HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
+};
 function invoke(cwd: string, as: string, ...args: string[]) {
   return execFileSync(process.execPath, args, {
     cwd, env: { ...env, JR_INVOKED_AS: as }, encoding: "utf8", windowsHide: true, stdio: "pipe", timeout: 45_000,
@@ -30,7 +33,12 @@ await mkdir(action);
   await using project = await mkdtempDisposable(join(temp.path, "math-"));
   const put = (name: string, text: string) => writeFile(join(project.path, name), text);
   await put("jr.yaml", `plugins:
-  compute: {module: ./compute.mjs, slots: [/args, /op, /unused]}
+  compute:
+    module: ./compute.mjs
+    slots: [/args]
+    callbacks:
+      /op: {schema: ./operands.json, resultSchema: {type: number, minimum: 0}}
+      /unused: {}
   add:
     module: ./math.mjs#add
     schema: ./args.json
@@ -46,7 +54,8 @@ exports:
 `);
   await put("math.mjs", `export const add = ({a, b}) => a + b;
 export function fail() { throw new Error("未访问的槽位不应执行"); }`);
-  await put("args.json", '{"type":"object","properties":{"a":{"type":"number"}}}');
+  await put("operands.json", '{"type":"object","required":["b"],"properties":{"b":{"type":"number"}}}');
+  await put("args.json", '{"type":"object","required":["a"],"properties":{"a":{"type":"number"}}}');
   await put("other.mjs", "export default x => x;");
   await put("count.mjs", `let n = 0;
 export const key = () => "same";
@@ -67,9 +76,17 @@ export default next;`);
   input.a = 42;
   return {sum, label, original: await ctx.get(args)};
 }`);
-  const slots = "args: {$input: {}}, op: {$add: {}}, unused: {$fail: {}}";
-  await put("sum.yaml", "run: {$compute: {" + slots + "}}");
-  await put("total.yaml", "run: {$compute: {" + slots + ", label: {$input: literal}}}");
+  const slots = (unused = "{$fail: {}}") => "args: {$input: {}}, op: {$add: {}}, unused: " + unused;
+  await put("total.yaml", "run: {$compute: {" + slots() + ", label: {$input: literal}}}");
+  // 未取用的回调仍须在构建时绑定，且只能给出空占位。
+  for (const [target, stderr] of [
+    ["{$fail: {a: 1}}", /\/unused.*回调必须使用空对象/],
+    ["{$missing: {}}", /固定组合需要本地绑定 \$missing/],
+  ] as const) {
+    await put("sum.yaml", "run: {$compute: {" + slots(target) + "}}");
+    assert.throws(() => invoke(project.path, "global-jr", cli, "build"), { status: 1, stderr });
+  }
+  await put("sum.yaml", "run: {$compute: {" + slots() + "}}");
   assert.equal(run(project.path, cli, "sum", "7", "2"), "9");
   // 默认模块的 key 只作用于默认绑定，具名函数不能继承模块的 key。
   assert.deepEqual(JSON.parse(run(project.path, cli, "go")), [1, 1, 2, 3]);
@@ -101,19 +118,21 @@ try {
     { sum: 9, label: { $input: "literal" }, original: { a: 7, b: 2 } },
     { sum: 4, label: { $input: "literal" }, original: { a: 1, b: 3 } },
   ]);
-  // $add 的静态占位是 {}，真正的参数由 ctx.call 提供。校验必须发生在内部调用边界。
+  // {} 不满足任一输入契约；实参和结果分别构造只违反其中一方的情况。
+  await assert.rejects(total({ a: 7, b: "2" }), /\$compute\/op.*回调输入.*schema 校验失败/);
   await assert.rejects(total({ a: "7", b: 2 }), /\$add.*schema 校验失败/);
   await assert.rejects(total({ a: 9, b: 2 }), /\$add.*resultSchema 校验失败/);
+  await assert.rejects(total({ a: -3, b: 2 }), /\$compute\/op.*回调返回.*resultSchema 校验失败/);
 } finally {
   process.chdir(cwd);
 }
-console.log("固定组合 CLI 与动作独立交付、按需取值、内部输入与结果校验、并发输入隔离和依赖裁剪通过");
+console.log("固定组合 CLI 与动作独立交付、按需取值、回调双方输入与结果校验、并发输入隔离和依赖裁剪通过");
 
 // 来源项目相同的相对路径和私有动作名，经过中间项目转导后仍须分别绑定。
 const tool = join(command, "tool.mjs");
-function verify(cwd: string, ...entry: string[]) {
-  const call = (...args: string[]) => run(cwd, ...entry, ...args);
-  assert.match(call("via", "--help"), /tool via <text>/);
+function verify(cwd: string, invocation: string, as: string, ...entry: string[]) {
+  const call = (...args: string[]) => invoke(cwd, as, ...entry, ...args);
+  assert(call("via", "--help").startsWith("用法：" + invocation + " via <text>"));
   assert.equal(call("via", "ok"), "left:ok");
   assert.equal(call("right", "ok"), "right:ok");
   assert.equal(call("direct"), "left:fixed");
@@ -146,7 +165,7 @@ exports:
       commands:
         $merge: [r#cli, {via: relay#cli/origin.read, direct: $relay.origin.fixed}]
 `);
-  verify(project.path, cli, "tool");
+  verify(project.path, "jr tool", "jr", cli, "tool");
   invoke(project.path, "global-jr", cli, "build");
   invoke(project.path, "global-jr", cli, "publish");
   await copyFile(join(project.path, "feed/1.0.0/tool.mjs"), tool);
@@ -158,7 +177,7 @@ exports:
   assert.deepEqual(inputs.filter(path => typeof path === "string" && /\.[cm]?[jt]s$/.test(path)).sort(),
     ["left/impl.mjs", "right/impl.mjs"], "只打包挂载的实现，不带入 JR 管理器和调度服务");
 }
-verify(command, tool);
+verify(command, "node tool.mjs", "", tool);
 console.log("转导命令和动作：原始作用域、签名、外置输入和结果约束与独立交付通过");
 
 // 一个独立工具只挂载改名后的批次命令，没有 serve，也没有 JR 的自举入口。

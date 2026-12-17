@@ -13,8 +13,8 @@ async function put(file: string, value: unknown) {
 }
 
 // 观察与 CLI 相同的 JSON 边界，避免把省略的可选字段当成已返回的数据。
-async function query(...args: Parameters<typeof queryEntries>) {
-  return JSON.parse(JSON.stringify(await queryEntries(...args)));
+async function query(kind: "project" | "plugin", options: Parameters<typeof queryEntries>[1], file?: string) {
+  return JSON.parse(JSON.stringify(await queryEntries(kind, { launcher: "jr", ...options }, file)));
 }
 
 const schema = { type: "object", properties: { key: { type: "string" } } };
@@ -27,7 +27,7 @@ await test("本地同名动作和结构化命令都可发现，列表精简，�
     name: "app", description: "查阅", plugins: { hidden: "./hidden.mjs" },
     exports: {
       actions: { lookup: action },
-      cli: { lookup: { help: "使用 {name} get 查询", commands: { get: "./internal.mjs#read" } } },
+      cli: { lookup: { help: "入口 {name}，使用 {cli} get 查询", commands: { get: "./internal.mjs#read" } } },
     },
   });
   const list = await query("plugin", {}, file);
@@ -37,7 +37,7 @@ await test("本地同名动作和结构化命令都可发现，列表精简，�
   const details = await query("plugin", { name: "lookup" }, file);
   assert.deepEqual(details.sort(byKind), [
     { ...common, kind: "action", schema, help: "按键查询", example: "run: {$lookup: {key: a}}" },
-    { ...common, kind: "cli", help: "使用 lookup get 查询" },
+    { ...common, kind: "cli", help: "入口 lookup，使用 jr lookup get 查询" },
   ]);
 });
 
@@ -47,14 +47,45 @@ await test("命令详情用最终名称补全相对示例，保留完整示例�
   await put(file, { plugins: { book: "./tools.yaml" } });
   await put(join(tmp.path, "consumer/tools.yaml"), { exports: { cli: {
     notes: { examples: ["get A", "get B"], "get <id>": "./read.mjs" },
-    list: { examples: "jr {name} A", "<id>": "./list.mjs" },
+    list: { examples: "{cli} A", "<id>": "./list.mjs" },
     read: { examples: ["read A"], "<id>": "./read.mjs" },
-    save: { example: "jr save A", examples: ["B"], "<id>": "./save.mjs" },
+    save: { example: "{cli} A", examples: ["B"], "<id>": "./save.mjs" },
   } } });
-  assert.equal((await query("plugin", { name: "book.notes" }, file)).example, "book.notes get A");
+  assert.equal((await query("plugin", { name: "book.notes" }, file)).example, "jr book.notes get A");
   assert.equal((await query("plugin", { name: "book.list" }, file)).example, "jr book.list A");
-  assert.equal((await query("plugin", { name: "book.read" }, file)).example, "book.read A");
-  assert.equal((await query("plugin", { name: "book.save" }, file)).example, "jr save A");
+  assert.equal((await query("plugin", { name: "book.read" }, file)).example, "jr book.read A");
+  assert.equal((await query("plugin", { name: "book.save" }, file)).example, "jr book.save A");
+});
+
+await test("入口详情保留结构化输入，挂载只改写文本示例", async () => {
+  process.env.JR_HOME = join(tmp.path, "literal-home");
+  const file = join(tmp.path, "literal/jr.yaml");
+  const input = { module: "$/defs/missing {name} {cli}" };
+  const actionInput = { ...input, $: "{name}", nested: [{ $ref: "#/missing" }, false, null] };
+  const tools = join(tmp.path, "literal/tools.yaml");
+  await put(file, { plugins: { book: "./tools.yaml" }, exports: { cli: {
+    show: "book#cli/read", edit: "book#cli/save", more: "book#cli/list",
+  } } });
+  await put(tools, {
+    name: "tools", example: { args: ["profiles"] },
+    exports: {
+      actions: { lookup: { module: "./private.mjs", example: actionInput } },
+      cli: {
+        read: { examples: [input, "read A"], "<module>": "./read.mjs" },
+        save: { example: input, examples: ["B"], "<module>": "./save.mjs" },
+        list: { examples: ["all", input], "<module>": "./list.mjs" },
+        raw: "./raw.mjs",
+      },
+    },
+  });
+  const info = (name: string, source = file) => query("plugin", { name }, source);
+  assert.deepEqual(await info("lookup", tools), {
+    kind: "action", name: "lookup", project: "tools", version: "local", description: "", example: actionInput,
+  });
+  assert.deepEqual((await info("show")).example, input);
+  assert.deepEqual((await info("edit")).example, input);
+  assert.equal((await info("more")).example, "jr more all");
+  assert.deepEqual((await info("raw", tools)).example, { args: ["profiles"] });
 });
 
 await test("全局清单分别改名两个同名命令，只按挂载名发现，不导入实现", async () => {
@@ -77,6 +108,7 @@ await test("全局清单分别改名两个同名命令，只按挂载名发现�
 // 故意不提供依赖、模块或外置 Schema，发现只需要入口所在的发行清单。
 const release = {
   name: "store", version: "2.0.0", description: "归档", plugins: { private: "./child.yaml" },
+  example: { args: ["profiles", "{name}", "$/defs/missing"] },
   defs: { shared: { ...action, resultSchema: "./out.json" } },
   exports: { actions: { lookup: "$/defs/shared" }, cli: { save: "internal.mjs" } },
   artifacts: { default: {
@@ -98,6 +130,7 @@ await test("指定目录源查询项目和入口，展开清单声明，不安�
     project: "store", source: "local", schema, resultSchema: "./out.json", example: "run: {$lookup: {key: a}}",
   });
   assert(!("module" in lookup) && !("spec" in lookup));
+  assert.deepEqual((await query("plugin", { name: "save", source })).example, release.example);
   await assert.rejects(query("project", { name: "store", source: "official" }), /store.*official/);
   await assert.rejects(query("project", { name: "..", source }), /名称无效/);
   await assert.rejects(query("plugin", { version: "2.0.0" }), /--version.*--project/);

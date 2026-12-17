@@ -1,6 +1,7 @@
 // node workflows/build.ts；需要 PATH 中的 Bun，全部产物和本机选择只落在临时目录。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -32,9 +33,12 @@ const globalJr = invokedAs("global-jr");
   await mkdir(alone);
   async function verifyBuild(out: string) {
     const file = "just-run.min.mjs";
-    assert.deepEqual((await readdir(out)).sort(), ["build.json", file]);
+    assert.deepEqual((await readdir(out)).filter(name => name.endsWith(".mjs")), [file]);
     const report = JSON.parse(await readFile(join(out, "build.json"), "utf8"));
     assert.deepEqual(Object.keys(report.files), [file]);
+    const readme = join(out, "README.md");
+    assert.equal(JSON.parse(globalJr(alone, join(out, file), "check")).readme, readme);
+    assert.equal(report.resources["README.md"].sha256, hash("sha256", await readFile(readme)));
     assert.deepEqual(Object.keys(report.exports.cli).sort(), ["global-jr", "jr"]);
     for (const name of ["jr", "global-jr"]) assert.equal(report.exports.cli[name].module, file);
     const inputs: string[] = report.files[file].inputs;
@@ -42,6 +46,7 @@ const globalJr = invokedAs("global-jr");
     assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/generate/")));
     const cli = out + "-renamed.mjs";
     await copyFile(join(out, file), cli);
+    assert.equal(JSON.parse(run(alone, cli, "check")).readme, undefined);
     assert.equal(run(alone, cli, "skill"), await readFile(join(root, "skills/just-run/SKILL.md"), "utf8"));
     assert.equal(run(notesProject, cli, "notes", "count", "hello").trim(), "5");
     const args = ["--config", join(root, "examples/local.yaml"), "count", "hello"];

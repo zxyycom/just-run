@@ -66,15 +66,15 @@ export function optionHelp({ options, exclusive }: Parameters) {
   return [...lines, "  -h, --help  显示帮助", ...exclusive.map(conflict)];
 }
 
-function isHelp(token: string) {
-  return token === "-h" || token === "--help";
+export function isHelp(token: string) {
+  return token === "-h" || token === "--help" || token === "--help=cli";
 }
 
 // 命令词前的选项由所在层消费；子命令只能改变后续参数的读法。
 export function commandLine(args: string[]) {
   const values = new Map<string, string | true>();
   let index = 0;
-  let help = false;
+  let help: string | undefined;
 
   function next(options: Map<string, Option>): string | undefined {
     while (index < args.length) {
@@ -83,7 +83,7 @@ export function commandLine(args: string[]) {
       if (token === "-" || !token.startsWith("-")) return token;
       ++index;
       if (isHelp(token)) {
-        help = true;
+        help = token;
         continue;
       }
       const equal = token.indexOf("=");
@@ -135,9 +135,10 @@ export function commandLine(args: string[]) {
   return {
     select, parse,
     rest() {
-      if (help || (index + 1 === args.length && isHelp(args[index]))) return;
-      return args.slice(index);
+      if (index + 1 === args.length && isHelp(args[index])) help = args[index];
+      if (!help) return args.slice(index);
     },
+    get cliHelp() { return help === "--help=cli"; },
     get empty() { return index === args.length && !values.size; },
   };
 }

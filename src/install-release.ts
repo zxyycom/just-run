@@ -7,8 +7,11 @@ import { parseRequest, readQuotas } from "./request.ts";
 type ModuleEntry = string | { module: string; [key: string]: unknown };
 type Artifact = { url: string; sha256: string };
 export type Pins = Record<string, Pin>;
+export type NamedProject = { project: string; source?: string };
+export type ProjectRef = string | NamedProject;
 export interface Pin {
   source: string;
+  sourceName?: string;
   name: string;
   version: string;
   runtime?: string;
@@ -77,19 +80,53 @@ export async function document(source: string) {
   }
 }
 
-export function dependencies(doc: Record<string, unknown>, file: string) {
-  const sources: Record<string, string> = Object.create(null);
+const device = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
+
+export function projectName(value: unknown, at: string) {
+  const name = text(value, at);
+  if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.+-]*$/u.test(name) || name.endsWith(".") || device.test(name)) {
+    throw new Error(at + "：名称无效，不能是路径或设备名");
+  }
+  return name;
+}
+
+export function projectRef(spec: unknown, at: string, local: boolean): ProjectRef | undefined {
+  if (object(spec)) {
+    if ("project" in spec) {
+      if (!local) throw new Error(at + "：按名称引用项目仅用于本地使用方，发行依赖需要清单地址");
+      if (Object.keys(spec).some(key => key !== "project" && key !== "source")) {
+        throw new Error(at + "：按名称引用只允许 project 和可选的 source");
+      }
+      const project = projectName(spec.project, at + ".project");
+      return "source" in spec ? { project, source: projectName(spec.source, at + ".source") } : { project };
+    }
+    if ("native" in spec) {
+      if ("module" in spec) throw new Error(at + "：native 与 module 不能并用");
+      return;
+    }
+    if ("source" in spec) throw new Error(at + "：source 只能与 project 一起指定");
+    spec = spec.module;
+    at += ".module";
+  }
+  const source = text(spec, at);
+  if (isProjectSource(source)) return source;
+}
+
+// 发布和发行清单只接受地址；本地消费者才可以查本机的具名源。
+export function dependencies(doc: Record<string, unknown>, file: string): Record<string, string>;
+export function dependencies(doc: Record<string, unknown>, file: string, local: true): Record<string, ProjectRef>;
+export function dependencies(doc: Record<string, unknown>, file: string, local = false) {
+  const sources: Record<string, ProjectRef> = Object.create(null);
   if (doc.plugins !== undefined) {
     for (const [alias, spec] of Object.entries(fields(doc.plugins, file + " plugins"))) {
-      if (object(spec) && "native" in spec) continue;
-      const source = text(object(spec) ? spec.module : spec, file + " plugins." + alias);
-      if (isProjectSource(source)) sources[alias] = source;
+      const at = file + " plugins." + alias;
+      checkName(alias, at);
+      const source = projectRef(spec, at, local);
+      if (source) sources[alias] = source;
     }
   }
   return sources;
 }
-
-const device = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
 
 export function commandName(name: string) {
   if (!/^[\w-][\w.-]*$/.test(name) || device.test(name) || name.endsWith(".")) throw new Error("命令名无效：" + name);
@@ -171,7 +208,12 @@ function readPin(raw: unknown): Pin {
   if (data.platform !== platform && data.platform !== "default") {
     throw new Error(source + "：锁定平台与 " + platform + " 不匹配，请运行 jr update");
   }
-  return pinData(data, source, readPins(data.plugins), data.platform, data.artifacts);
+  const pin = pinData(data, source, readPins(data.plugins), data.platform, data.artifacts);
+  if ("sourceName" in data) {
+    pin.sourceName = projectName(data.sourceName, "sourceName");
+    projectName(pin.name, "name");
+  }
+  return pin;
 }
 
 function readPins(raw: unknown): Pins {

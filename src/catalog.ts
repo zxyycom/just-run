@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { digest } from "./bindings.ts";
 import { loadBinding, readDocument } from "./config.ts";
-import { installedSource } from "./install.ts";
+import { projectRef } from "./install-release.ts";
+import { selectProject } from "./install.ts";
 import { object, type Binding, type Quotas } from "./model.ts";
 import { readQuotas } from "./request.ts";
 
@@ -40,20 +41,17 @@ async function projectAction(host: string, spec: Record<string, unknown>, frozen
   const owner = resolve(dirname(host), project);
   const doc = await readDocument(owner);
   const ref = object(doc) && object(doc.plugins) && Object.hasOwn(doc.plugins, alias) ? doc.plugins[alias] : undefined;
-  const source = object(ref) ? ref.module : ref;
-  if (typeof source !== "string") throw new Error(owner + "：未声明项目依赖 " + alias);
-  const file = await installedSource(owner, alias, source, version);
-  if (!file) throw new Error(alias + "：托管只接受已安装的发行项目，请先发布并安装");
-  const manifest = await readDocument(file);
-  if (!object(manifest) || typeof manifest.version !== "string" || (version && manifest.version !== version)
-    || !object(manifest.exports) || !object(manifest.exports.actions) || !Object.hasOwn(manifest.exports.actions, action)) {
-    throw new Error(alias + "." + action + "：安装版本或公开动作不匹配");
-  }
-  const entry = manifest.exports.actions[action];
+  const source = ref === undefined ? undefined : projectRef(ref, owner + " plugins." + alias, true);
+  if (!source) throw new Error(owner + "：未声明项目依赖 " + alias);
+  const { file, pin, origin } = await selectProject(owner, alias, source, version);
+  if (!pin) throw new Error(alias + "：托管只接受已安装的发行项目，请先发布并安装");
+  const actions = pin.exports.actions;
+  if (!actions || !Object.hasOwn(actions, action)) throw new Error(alias + "." + action + "：公开动作不匹配");
+  const entry = actions[action];
   const { description, example, help, ...binding } = object(entry) ? entry : { module: entry };
   return {
-    file, entry: { ...binding, version: manifest.version },
-    origin: [source, manifest.name, action, binding.module],
+    file, entry: { ...binding, version: pin.version },
+    origin: [origin, pin.name, action, binding.module],
   };
 }
 

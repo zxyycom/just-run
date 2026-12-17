@@ -1,8 +1,8 @@
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { bindingOptions, checkName, entryInfo, loadModule, readDocument, text } from "./config.ts";
-import { projectSource } from "./install.ts";
-import { checkRuntime, dependencies, isProjectSource } from "./install-release.ts";
+import { selectProject } from "./install.ts";
+import { checkRuntime, dependencies, projectRef } from "./install-release.ts";
 import { compose, object, type Binding, type Context, type Json, type Quotas } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { createRuntime } from "./runtime.ts";
@@ -66,8 +66,7 @@ function table(value: unknown, at: string): Record<string, unknown> {
   return value;
 }
 
-function selectVersion(doc: Record<string, unknown>, file: string, selection: string) {
-  const projects = Object.keys(dependencies(doc, file));
+function selectVersion(projects: string[], file: string, selection: string) {
   const split = selection.lastIndexOf("@");
   const alias = split < 0 ? (projects.length === 1 ? projects[0] : undefined) : selection.slice(0, split);
   const version = selection.slice(split + 1);
@@ -91,7 +90,8 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
   const projectName = doc.name === undefined ? basename(base) : text(doc.name, file + " name");
   const version = doc.version === undefined ? "local" : text(doc.version, file + " version");
   const limits = "limits" in doc ? readQuotas(doc.limits, file + " limits", "limits") : undefined;
-  const selection = options.version === undefined ? undefined : selectVersion(doc, file, options.version);
+  const refs = dependencies(doc, file, true);
+  const selection = options.version === undefined ? undefined : selectVersion(Object.keys(refs), file, options.version);
   const exported = table(doc.exports, file + " exports");
   const registry = new Map<string, Binding>();
   const dev = new Map<string, Binding>();
@@ -108,17 +108,15 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
 
   async function declare(name: string, value: unknown, group: "plugins" | "devPlugins" | "exports.actions" | "exports.cli") {
     const at = file + " " + group + "." + name;
-    checkName(name, at);
+    if (group !== "plugins") checkName(name, at);
     const spec = typeof value === "string" ? { module: value } : table(value, at);
-    const dependency = group === "plugins" || group === "devPlugins";
     const scope = group === "devPlugins" ? "dev" : group === "plugins" && doc.exports !== undefined ? "private" : "export";
-    if ("native" in spec && "module" in spec) throw new Error(at + "：native 与 module 不能并用");
-    const module = "native" in spec ? undefined : text(spec.module, at + ".module");
-    if (dependency && module && isProjectSource(module)) {
+    const ref = group === "plugins" ? refs[name] : group === "devPlugins" ? projectRef(spec, at, false) : undefined;
+    if (ref) {
       // 显式选版只作用于本层；子项目自己的依赖遵循它的锁。
       const selected = group === "plugins" && selection?.alias === name ? selection.version : undefined;
-      const source = await projectSource(file, name, module, selected);
-      const child = await project(source, load, chain, {});
+      const source = await selectProject(file, name, ref, selected);
+      const child = await project(source.doc ? source : source.file, load, chain, {});
       for (const item of child.entries) {
         const binding = item.kind === "action" ? child.registry.get(item.name) : undefined;
         register({ ...item, name: name + "." + item.name }, scope, binding);
@@ -126,6 +124,8 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
       return;
     }
 
+    if ("native" in spec && "module" in spec) throw new Error(at + "：native 与 module 不能并用");
+    const module = "native" in spec ? undefined : text(spec.module, at + ".module");
     const info = { name, project: projectName, version, ...entryInfo(spec, doc, at) };
     if (group === "exports.cli") {
       if (!module) throw new Error(at + "：需要命令入口");

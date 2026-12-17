@@ -15,8 +15,12 @@ import { createRuntime } from "./runtime.ts";
 
 const usage = `Just Run 项目（源码运行时用 node src/cli.ts 代替 jr）
   jr install                         按项目锁安装依赖
+  jr install <名称> [--source <源名>] [--link]
+                                     按 JR_HOME/sources.yaml 的顺序或指定源安装
+                                     未配置时依次查 JR_HOME/sources/{local,official}/<名称>/jr.yaml
   jr install <发行描述> [--link]     注册本机项目，可显式链接独立命令
-  jr update [项目别名] [--global]    更新项目依赖或本机项目
+  jr update [依赖别名]               从已选源更新当前项目依赖
+  jr update --global [项目名]        从已选源更新本机项目
   jr link|unlink <命令>              管理独立命令链接
   jr plugin list [--version <别名@版本>]
   jr plugin info <名称> [--version <别名@版本>]

@@ -1,11 +1,32 @@
 # Just Run 设计记录
 
-表中记录均为**候选决策**，尚未正式采纳。按问题查设计理由，核对当前行为时以本仓说明、源码和工作流为准。
+按要修改的行为查设计理由。表中的“当前用法”指向负责说明现行行为的文档或验证脚本。
+
+## 已采用的决策
+
+| 问题 | 决策 | 当前用法 |
+| --- | --- | --- |
+| JR 如何组合和交付自己的命令？ | [用普通项目组合 JR](records/decisions/261217-compose-just-run-as-a-project.md) | [根清单](../jr.yaml) · [独立构建](development.md#独立构建-just-run) |
+| 清单和导出各自说明什么？ | [从项目清单理解依赖与公开入口](records/decisions/261217-describe-projects-through-manifests.md) | [路径与可见性](projects.md#路径与可见性) |
+| 哪个环境提供命令和动作？ | [显式选择项目与全局命令环境](records/decisions/261217-select-command-environments-explicitly.md) | [从目录找到入口](how-it-works.md#从目录找到入口) |
+| 下载新版会切换现有命令吗？ | [按项目交付命令和动作](records/decisions/261216-version-command-and-action-exports-together.md) | [安装与选版](installation.md#安装与选版) · [独立更新](../workflows/install.ts) |
+| 普通函数怎样参与组合？ | [把普通函数作为最简插件动作](records/decisions/261217-bind-functions-as-actions.md) | [模块与声明](plugins.md#模块与声明) · [回调参数](plugins.md#回调参数) |
+| 引用什么时候触发执行？ | [区分声明复用、入口绑定和动作调用](records/decisions/261217-separate-declaration-expansion-from-calls.md) | [复用声明](projects.md#复用声明) · [请求引用](request-syntax.md#引用与合并) |
+| 哪些生成能力随使用方变化？ | [把通用生成流程与渠道适配分开](records/decisions/261217-separate-generation-from-providers.md) | [接入渠道](../plugins/generate/README.md) |
+| 安装后从哪里开始阅读？ | [随工具版本交付离线使用资料](records/decisions/261217-deliver-offline-usage-docs.md) | [查阅本机文档](installation.md#查阅本机文档) · [安装版验收](../workflows/bootstrap.ts) |
+| 文档和二进制文件怎样随版本交付？ | [在构建阶段准备项目资源](records/decisions/261217-prepare-project-resources-at-build-time.md) | [资源声明](distribution.md#随项目交付资源) · [离线修复](../workflows/resources.ts) |
+
+### 已采用、待完整落实
+
+- [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：按[清单维护规则](development.md#维护根清单)核对普通项目能否复用。
+
+## 候选决策
+
+下表保留尚未正式采纳的取舍。核对当前行为时以本仓说明、源码和工作流为准。
 
 | 问题 | 候选决策 | 当前行为与复核入口 |
 | --- | --- | --- |
-| 为什么把重复请求拆成模板和差异？ | [聚焦重复请求的组织、执行与管理](records/decisions/261215-focus-just-run-on-repeatable-requests.md) | [写请求](request-syntax.md) · [请求展开](../src/request.ts) · [三镜头预览](../workflows/local.ts) |
-| 一个工具有多个入口，谁决定一起升级？ | [按项目交付命令和动作](records/decisions/261216-version-command-and-action-exports-together.md) | [安装与选版](installation.md#安装与选版) · [锁与安装](../src/install.ts) · [独立更新](../workflows/install.ts) |
+| 为什么把重复请求拆成模板和差异？ | [从重复请求出发设计请求语法与调度](records/decisions/261215-focus-just-run-on-repeatable-requests.md) | [写请求](request-syntax.md) · [请求展开](../src/request.ts) · [三镜头预览](../workflows/local.ts) |
 | 传入动作时，什么时候能检查实参？ | [在取用回调时校验双方契约](records/decisions/261216-validate-callbacks-at-use.md) | [回调参数](plugins.md#回调参数) · [预检](../src/bindings.ts) · [声明与回调](../workflows/declarations.ts) |
 | 升级后谁来接续旧单？ | [按提交时的绑定接续托管调用](records/decisions/261216-freeze-hosted-bindings-per-submission.md) | [激活项目动作](hosting.md#激活项目动作) · [托管目录](../src/catalog.ts) · [两版接续](../workflows/project-host.ts) |
 | 哪些调用能跨项复用？ | [按调用位置和显式键复用工作](records/decisions/261215-share-calls-by-explicit-key.md) | [调用复用](plugins.md#嵌套调用与复用) · [运行时](../src/runtime.ts) · [共享上传](../workflows/generate.ts) |

@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 4,
+  "namespace": "decisions",
+  "definitionVersion": 11,
+  "metadata": {},
+  "sourceRevision": {
+    "entries": {
+      "261216-version-command-and-action-exports-together": "sha256:d55bc05457ab01e4b93aba85e679e7ff21a0883a220899e463d0896c916f46db",
+      "261217-bind-functions-as-actions": "sha256:ea44b7c2c9a6faabd9715808a0672eea941529fcdb6bab598464d281787c90ee",
+      "261217-compose-just-run-as-a-project": "sha256:e8b2dfaff03948068d41f708a0cf3f717ff6c91eb333734b24805216d253aa8d",
+      "261217-deliver-offline-usage-docs": "sha256:9cf63020ed81db32944faa26496e4edeb3d64d3134f36e34948cd31397a188bf",
+      "261217-describe-projects-through-manifests": "sha256:757cfd1c9f120e7a3bc5faf56b49e73054340b670aabdb74f0d481280457b14c",
+      "261217-prepare-project-resources-at-build-time": "sha256:ed0ae2b4ff304014d5db2e94b75a710225b79b7c20164cc94afcaf9eaaa11231",
+      "261217-select-command-environments-explicitly": "sha256:6b91c21413a20c3e0be185b6e60495ebd774b9af5f2722a001650673a716a134",
+      "261217-separate-declaration-expansion-from-calls": "sha256:70b3cdc1eca9d297389a264c5280a074be1b99c7ed6ccdcbe1c5be2b6106a689",
+      "261217-separate-generation-from-providers": "sha256:ec22818ab06b0e06748573d61b253e83fea9f749ec1fd4ba06d8782ff6ff112a",
+      "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee"
+    },
+    "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
+  },
+  "entries": {
+    "261216-version-command-and-action-exports-together": {
+      "name": "version-command-and-action-exports-together",
+      "sourcePath": "261216-version-command-and-action-exports-together.md",
+      "title": "按项目交付命令和动作",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:26Z",
+      "purpose": "让不同使用方分别选版，同时让同一工具的命令和动作来自同一版实现",
+      "background": "按入口分别安装容易混用版本，制品摘要也不能说明谁在用哪组依赖",
+      "decision": "按项目交付和选版，各使用方独立锁定依赖，区分下载、启用和创建命令链接",
+      "tags": [
+        "just-run",
+        "project-delivery"
+      ],
+      "relations": []
+    },
+    "261217-bind-functions-as-actions": {
+      "name": "bind-functions-as-actions",
+      "sourcePath": "261217-bind-functions-as-actions.md",
+      "title": "把普通函数作为最简插件动作",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:15Z",
+      "purpose": "让临时函数和可组合工具使用同一套调用方式",
+      "background": "把函数、完整插件和可替换能力分成三套接口，会迫使作者反复改写业务代码",
+      "decision": "按动作绑定函数，按需增加契约；由调用方提供的行为作为回调参数传入",
+      "tags": [
+        "actions",
+        "just-run",
+        "plugins"
+      ],
+      "relations": []
+    },
+    "261217-compose-just-run-as-a-project": {
+      "name": "compose-just-run-as-a-project",
+      "sourcePath": "261217-compose-just-run-as-a-project.md",
+      "title": "用普通项目组合 Just Run",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:07Z",
+      "purpose": "让工具作者复用 JR 自己使用的能力，按需交付独立工具",
+      "background": "把管理、构建和调度都写进启动器，会让每个工具承担 JR 全套依赖",
+      "decision": "根项目组合有明确职责的项目，构建插件按入口选择实现和启动方式",
+      "tags": [
+        "architecture",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261217-deliver-offline-usage-docs": {
+      "name": "deliver-offline-usage-docs",
+      "sourcePath": "261217-deliver-offline-usage-docs.md",
+      "title": "随工具版本交付离线使用资料",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:23Z",
+      "purpose": "让人和助手只凭本机安装的版本就能学会调用、编写和组合插件",
+      "background": "线上文档可能与本机版本不一致，只取一份入门文件又会丢失语法说明和示例",
+      "decision": "README 负责导航，Skill 教会操作，使用文档和示例随版本交付并能离线查阅",
+      "tags": [
+        "documentation",
+        "just-run",
+        "project-delivery"
+      ],
+      "relations": []
+    },
+    "261217-describe-projects-through-manifests": {
+      "name": "describe-projects-through-manifests",
+      "sourcePath": "261217-describe-projects-through-manifests.md",
+      "title": "从项目清单理解依赖与公开入口",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:10Z",
+      "purpose": "让人和工具从同一份声明找到项目的依赖、入口和来源",
+      "background": "必须执行项目才能理解它会妨碍静态检查，把导出当权限又会误导作者",
+      "decision": "以 jr.yaml 为声明入口，由消费方解释导出，区分公开约定、源码引用和实际交付",
+      "tags": [
+        "just-run",
+        "project-manifest"
+      ],
+      "relations": []
+    },
+    "261217-prepare-project-resources-at-build-time": {
+      "name": "prepare-project-resources-at-build-time",
+      "sourcePath": "261217-prepare-project-resources-at-build-time.md",
+      "title": "在构建阶段准备随项目交付的资源",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T13:31:08Z",
+      "purpose": "让使用者在本机取得与所用版本配套的文档、示例和其他资源",
+      "background": "单独复制入口文档会丢失关联文件，使用者也未必具备作者生成资源的环境",
+      "decision": "简单资源直接列路径，单份映射直接引用文件，动态资源由构建动作准备并按目标路径交付",
+      "tags": [
+        "just-run",
+        "project-delivery",
+        "resources"
+      ],
+      "relations": []
+    },
+    "261217-select-command-environments-explicitly": {
+      "name": "select-command-environments-explicitly",
+      "sourcePath": "261217-select-command-environments-explicitly.md",
+      "title": "显式选择项目与全局命令环境",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:12Z",
+      "purpose": "让同一项目在不同机器上选择一致的命令和动作",
+      "background": "缺少命令时暗中回退会掩盖依赖缺失，全局工具也需要处理本地项目",
+      "decision": "最近项目接管命令选择，用同一制品的另一入口显式选择全局，按命令约定解析操作对象",
+      "tags": [
+        "cli",
+        "environments",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261217-separate-declaration-expansion-from-calls": {
+      "name": "separate-declaration-expansion-from-calls",
+      "sourcePath": "261217-separate-declaration-expansion-from-calls.md",
+      "title": "区分声明复用、入口绑定和动作调用",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:17Z",
+      "purpose": "让作者能判断一个引用取回数据、选择入口还是触发调用",
+      "background": "相似的简写会掩盖解释时机，递归解释所有对象也会改写用户数据",
+      "decision": "按使用位置和目标解释引用，分开声明展开、命令绑定与运行时求值",
+      "tags": [
+        "dsl",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261217-separate-generation-from-providers": {
+      "name": "separate-generation-from-providers",
+      "sourcePath": "261217-separate-generation-from-providers.md",
+      "title": "把通用生成流程与渠道适配分开",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-17T12:47:21Z",
+      "purpose": "让图片和视频共用生成入口，渠道按使用项目独立维护",
+      "background": "站点和模型经常变化，散落的本机配置难以随工具选版，真实凭据也不能进入发行物",
+      "decision": "由 Generate 提供通用命令和动作，项目插件管理渠道实现和配置，凭据由运行环境提供",
+      "tags": [
+        "generate",
+        "just-run",
+        "plugins"
+      ],
+      "relations": []
+    },
+    "261217-treat-jr-yaml-as-a-project-example": {
+      "name": "treat-jr-yaml-as-a-project-example",
+      "sourcePath": "261217-treat-jr-yaml-as-a-project-example.md",
+      "title": "把 JR 自己的 YAML 作为其他项目的范本",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-17T12:40:11Z",
+      "purpose": "让初次接入的作者能从 JR 的实际用法中选出适合自己项目的写法",
+      "background": "作者常会直接复制 JR 的清单和请求，把自举细节或历史写法误当成通用要求",
+      "decision": "按普通项目能否正确复用来选择 JR 的 YAML 写法，标明依赖、适用条件与特殊用途",
+      "tags": [
+        "just-run",
+        "project-authoring",
+        "yaml"
+      ],
+      "relations": []
+    }
+  }
+}

@@ -14,7 +14,7 @@ const author = join(root, "plugins/generate");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_OPTIONS: "--no-global-search-paths",
   HOME: lab.path, USERPROFILE: lab.path, TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path,
-  JR_HOME: join(lab.path, "home"), JR_GENERATE_ROOT: join(lab.path, "blobs"), JR_GENERATE_PROVIDER: "",
+  JR_INVOKED_AS: "global-jr", JR_HOME: join(lab.path, "home"), JR_GENERATE_ROOT: join(lab.path, "blobs"), JR_GENERATE_PROVIDER: "",
 };
 async function jr(cwd: string, ...args: string[]) {
   const { stdout } = await promisify(execFile)(process.execPath, [join(root, "src/cli.ts"), ...args],
@@ -26,14 +26,14 @@ const dist = join(lab.path, "dist");
 await writeFile(join(lab.path, "jr.yaml"), "{}");
 await jr(author, "build", dist);
 await jr(author, "publish", dist, join(env.JR_HOME, "sources/local/generate"));
-await jr(lab.path, "install", "generate");
+await jr(lab.path, "use", "generate");
 const invoke = (...args: string[]) => jr(lab.path, "generate", ...args);
 await assert.rejects(invoke("profiles"), { code: 1, stderr: /JR_GENERATE_PROVIDER/ });
 
 env.JR_GENERATE_PROVIDER = join(root, "examples/generate/offline.mjs");
 // 同一发行件的动作入口也要能独立运行，按返回摘要从宿主目录取件。
 await writeFile(join(lab.path, "jr.yaml"), "limits: {submit: 1}\nplugins: {media: {project: generate, source: local}}");
-await jr(lab.path, "install");
+await jr(lab.path, "install", "--project", ".");
 await writeFile(join(lab.path, "action.yaml"), "run: {$media.generate: {profile: demo, model: echo, prompt: sample}}");
 const digest = hash("sha256", "sample");
 const result: unknown = JSON.parse(await jr(lab.path, "run", "action.yaml"));

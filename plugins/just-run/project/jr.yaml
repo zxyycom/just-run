@@ -1,0 +1,92 @@
+name: jr-package
+description: 管理项目依赖、查询入口和分派项目命令
+
+exports:
+  cli:
+    install [target]:
+      call: $install
+      output: terminal
+      description: 下载指定制品；不传目标时按项目声明和锁恢复依赖
+      options:
+        project: $/defs/project
+        source: $/defs/source
+        frozen-lockfile: {type: boolean, description: 只按已有锁恢复，不改锁}
+      help: |
+        target 可以是项目名、发行清单地址或受信作者目录。下载不改变当前选版。
+        在没有管理命令的项目中，运行 global-jr install --project . 恢复依赖。
+      examples: [install --project ., install notes --source local]
+    use <target>:
+      call: $use
+      output: terminal
+      description: 启用依赖，缺少时自动下载，写入项目声明和锁
+      options:
+        project: $/defs/project
+        source: $/defs/source
+    update [target]:
+      call: $update
+      output: terminal
+      description: 在版本约束内更新并切换一个或全部依赖
+      options:
+        project: $/defs/project
+        latest: {type: boolean, description: 更新到最新版本}
+    remove <target>:
+      call: $remove
+      output: terminal
+      description: 从项目声明和锁中移除依赖
+      options:
+        project: $/defs/project
+    link <target>: {call: $link, output: terminal, description: 为全局命令创建独立链接}
+    unlink <target>: {call: $unlink, output: terminal, description: 移除独立命令链接}
+    setup:
+      call: $setup
+      output: terminal
+      description: 预览或调整用户 PATH 中的 JR_HOME/bin
+      options:
+        apply: {type: boolean, description: 添加命令目录}
+        remove: {type: boolean, description: 撤销 jr 添加的目录}
+        profile: {type: string, description: 指定 POSIX shell 配置文件}
+      exclusive: [apply, remove]
+
+    project:
+      output: terminal
+      description: 浏览已启用项目、指定源或本地清单
+      options:
+        source: $/defs/source
+      commands:
+        list: {call: $projectList, description: 列出已启用项目或源中可用的项目}
+        info <name>: {call: $projectInfo, description: 查看发行信息与公开入口}
+        inspect [file]:
+          call: $inspect
+          options: {source: null, project: $/defs/project}
+          description: 输出本地清单展开后的 JSON
+          help: 仅读取清单，不加载业务模块或查询项目源。
+    plugin:
+      output: terminal
+      description: 查询公开命令和动作
+      options:
+        project: $/defs/project
+        source: $/defs/source
+        version: {type: string, description: 按别名@版本临时选版，只有一个依赖时可省略别名}
+      exclusive: [source, version]
+      commands:
+        list: {call: $pluginList, description: 列出可用入口}
+        info <name>: {call: $pluginInfo, description: 查看用法与契约}
+
+  actions:
+    invoke: ./index.ts#invoke
+    install: ./index.ts#install
+    use: ./index.ts#use
+    update: ./index.ts#update
+    remove: ./index.ts#remove
+    link: ./index.ts#link
+    unlink: ./index.ts#unlink
+    setup: ./index.ts#setup
+    projectList: ./index.ts#projectList
+    projectInfo: ./index.ts#projectInfo
+    inspect: ./index.ts#inspect
+    pluginList: ./index.ts#pluginList
+    pluginInfo: ./index.ts#pluginInfo
+
+defs:
+  source: {type: string, description: 指定项目源}
+  project: {type: string, description: 指定包含 jr.yaml 的项目目录}

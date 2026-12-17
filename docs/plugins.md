@@ -1,6 +1,6 @@
 # 绑定插件
 
-动作把请求中的一个输入值交给函数，取回一个结果。已有函数可以[直接按导出名调用](../README.md#运行第一个动作)。本页说明函数怎么接收输入、何时需要声明额外约束，以及如何使用其他动作。
+动作把请求中的一个输入值交给函数，取回一个结果。已有函数可以[按导出名绑定](request-syntax.md#准备加法动作)。本页说明函数怎么接收输入、何时需要声明额外约束，以及如何使用其他动作。
 
 ## 模块与声明
 
@@ -40,17 +40,18 @@ exports:
 
 ## 项目入口
 
-要把多步调用作为一个入口复用，可以让 `exports.actions` 或 `exports.cli` 指向一份 [YAML 请求](request-syntax.md)。普通 JS/TS 命令直接从 `process.argv` 读参数。下面的 `$input` 只在组合请求中可用：
+要把多步调用作为一个入口复用，可以让 `exports.actions` 或 `exports.cli` 指向一份 [YAML 请求](request-syntax.md)。普通 JS/TS 脚本直接从 `process.argv` 读参数。下面的 `$input` 只在组合请求中可用，取值取决于调用方式：
 
 | 请求文件由谁启动 | `{$input: {}}` 提供的只读值 |
 | --- | --- |
 | `exports.actions` 声明的动作 | 调用者传来的那个 JSON 值 |
-| `exports.cli` 声明的命令 | 命令名之后的字符串数组 |
+| `exports.cli` 直接指向的 YAML 命令 | 命令名之后的字符串数组 |
+| [命令树](../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象；用 [`argv: true`](../plugins/cli/README.md#转交原始参数) 时为 `{args: [...]}` |
 | `commands` 声明的作者命令 | `{file, args}`，即项目清单路径和参数数组 |
 
 `$input` 是局部只读动作，不能当作字符串插值。例如[读取请求](../examples/mdpeek/reader/read.yaml)把 `{$input: {}}` 放在 `$docs.probe` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。
 
-组合中的单个 `run` 返回根动作结果；`tasks` 或 `variants` 返回逐项结果数组。外层 `jr run` 仍把组合结果放在对应项的 `result` 中。在请求中调用组合动作时，内部动作沿用父运行时的额度、只读限制和显式键复用规则。交付独立制品时，先看[固定组合的适用范围](distribution.md#把固定组合打包成独立入口)。
+组合中的单个 `run` 返回根动作结果；`tasks` 或 `variants` 返回逐项结果数组。外层 `global-jr run` 仍把组合结果放在对应项的 `result` 中。在请求中调用组合动作时，内部动作沿用父运行时的额度、只读限制和显式键复用规则。交付独立制品时，先看[固定组合的适用范围](distribution.md#把固定组合打包成独立入口)。
 
 ## 嵌套调用与复用
 
@@ -81,7 +82,7 @@ callbacks:
 
 已有 Node 命令要保留终端用法，直接[声明命令入口](projects.md#已有命令)。要在请求里调用输出 JSON 的程序，可在本地项目的动作声明中用 `native` 代替 `module`，指定程序名或路径，见[声明](../examples/decision/jr.yaml)和[请求](../examples/decision/list.yaml)。含目录的相对程序路径按清单位置解析。固定 `args` 后追加请求传入的字符串数组，不经过 shell。参数中的路径原样传给程序，子进程沿用调用时的工作目录。
 
-程序成功时，动作把标准输出解析成 JSON；标准错误原样转发。非零退出时，[`NativeExit`](../src/native.ts) 的 `exitCode` 保留退出码，`output` 保留能解析为 JSON 的标准输出。`jr run` 以对应状态退出，把该 JSON 写到标准错误。
+程序成功时，动作把标准输出解析成 JSON；标准错误原样转发。非零退出时，[`NativeExit`](../src/native.ts) 的 `exitCode` 保留退出码，`output` 保留能解析为 JSON 的标准输出。`global-jr run` 以对应状态退出，把该 JSON 写到标准错误。
 
 ## 占用、失败与接续
 

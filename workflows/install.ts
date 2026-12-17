@@ -31,9 +31,8 @@ async function consumer(name: string, ref: string) {
 
 const action = { module: "mark.mjs#mark", schema: { type: "string" }, slots: ["/get"],
   callbacks: { "/get": { schema: true, resultSchema: false } }, example: "marker.mark hello" };
-function edition(n: number) {
+function edition(n: number, cli = 'console.log(JSON.stringify([' + n + ', ...process.argv.slice(2)]));\n') {
   const code = 'export const mark = value => ({v: ' + n + ', value});\nexport default () => ' + n + ';\n';
-  const cli = 'console.log(JSON.stringify([' + n + ', ...process.argv.slice(2)]));\n';
   const files = { "mark.mjs": code, "cli.mjs": cli };
   const version = n + ".0.0";
   const entries = Object.fromEntries(Object.entries(files).map(([file, text]) =>
@@ -67,22 +66,26 @@ async function check(file: string, expected: number, alias = "marker.") {
 const a = await consumer("A", source);
 const b = await consumer("B", source);
 await publish(1);
-await assert.rejects(installedSource(a, "marker", source), /jr install/);
-for (const file of [a, b]) await manageProject("install", [], file);
+await assert.rejects(installedSource(a, "marker", source), /global-jr install --project/);
+await assert.rejects(manageProject("install", { source: "local" }, a), /--source/);
+for (const file of [a, b]) await manageProject("install", {}, file);
 await check(b, 1);
 const first = await installedSource(a, "marker", source);
 assert(first);
 await publish(2);
-await manageProject("update", ["marker"], b);
+await manageProject("update", { target: "marker" }, b);
 await check(b, 2);
 await check(a, 1);
-await manageProject("install", [manifest, "--global"], a);
+await manageProject("install", { target: manifest }, a);
+assert(!existsSync(join(home, "jr.lock")));
+assert(!existsSync(join(home, "jr.yaml")));
+await manageProject("use", { target: manifest });
 assert(!existsSync(link));
 await assert.rejects(installedSource(a, "marker", source, "3.0.0"), /3\.0\.0.*jr install/);
 await unlink(join(dirname(first), "mark.mjs"));
-await assert.rejects(installedSource(a, "marker", source), /1\.0\.0.*feed.*jr install/);
+await assert.rejects(installedSource(a, "marker", source), /1\.0\.0.*feed.*global-jr install --project/);
 await unlink(manifest);
-await manageProject("install", [], a);
+await manageProject("install", {}, a);
 await check(a, 1);
 await check(b, 2);
 console.log("两项目独立更新、拒绝未安装版本、缺件拒绝换版及离线按锁补件通过。");
@@ -97,25 +100,25 @@ async function linked(n: number) {
 }
 
 await symlink(dir.path, bin, windows ? "junction" : "dir");
-await assert.rejects(manageProject("link", ["stamp"]), /普通目录/);
+await assert.rejects(manageProject("link", { target: "stamp" }), /普通目录/);
 await unlink(bin);
 await mkdir(bin);
 await writeFile(link, "existing command");
-await assert.rejects(manageProject("link", ["stamp"]), /EEXIST/);
-await assert.rejects(manageProject("unlink", ["stamp"]), /不是 jr 链接/);
+await assert.rejects(manageProject("link", { target: "stamp" }), /EEXIST/);
+await assert.rejects(manageProject("unlink", { target: "stamp" }), /不是 jr 链接/);
 assert.equal(await readFile(link, "utf8"), "existing command");
 await unlink(link);
-await manageProject("link", ["stamp"]);
+await manageProject("link", { target: "stamp" });
 await linked(2);
 // 同一份第二版制品交给两个项目，只更新 stamp。
 const copy = join(feed, "other.yaml");
 const { doc } = edition(2);
 await writeFile(copy, JSON.stringify({ ...doc, name: "other", description: "相同内容的独立项目", exports: { actions: doc.exports.actions } }));
-await manageProject("install", [copy]);
+await manageProject("use", { target: copy });
 await publish(3);
-await manageProject("update", ["stamp", "--global"]);
+await manageProject("update", { target: "stamp" });
 await linked(3);
-await manageProject("unlink", ["stamp"]);
+await manageProject("unlink", { target: "stamp" });
 assert(!existsSync(link));
 const projects = await globalProjects();
 assert.equal(projects.length, 2);
@@ -135,10 +138,12 @@ const remote = await consumer("remote", url);
 const nativeFetch = globalThis.fetch;
 try {
   const current = edition(1);
-  const next = edition(2);
+  // 本地第二版已入内容仓。只让远端 CLI 的字节和摘要不同，确保故障发生在取件时。
+  const next = edition(2, 'console.log("remote v2");\n');
   const platform = process.platform + "-" + process.arch;
   const broken = { "other-platform": next.doc.artifacts.default };
   let mode = "first";
+  const cliDownloads = new Set<string>();
   globalThis.fetch = async input => {
     const path = new URL(String(input)).pathname;
     if (path === "/feed/jr.yaml") {
@@ -147,14 +152,17 @@ try {
       return Response.json({ ...(mode === "first" ? current : next).doc, artifacts, plugins: { inner: "./child.yaml" } });
     }
     if (path === "/feed/child.yaml") return Response.json({ ...current.doc, name: "inner" });
-    if (path === "/feed/2.0.0/cli.mjs" && mode === "interrupt") throw new Error("连接中断");
-    if (path === "/feed/2.0.0/cli.mjs" && mode === "digest") return new Response("wrong");
+    if (path === "/feed/2.0.0/cli.mjs") {
+      cliDownloads.add(mode);
+      if (mode === "interrupt") throw new Error("连接中断");
+      if (mode === "digest") return new Response("wrong");
+    }
     const match = /^\/feed\/([12])\.0\.0\/(mark|cli)\.mjs$/.exec(path);
     assert(match, path);
     const { files } = match[1] === "1" ? current : next;
     return new Response(match[2] === "mark" ? files["mark.mjs"] : files["cli.mjs"]);
   };
-  await manageProject("install", [], remote);
+  await manageProject("install", {}, remote);
   const lock = join(dirname(remote), "jr.lock");
   const original = await readFile(lock, "utf8");
   assert.deepEqual(JSON.parse(original).plugins.marker.exports.actions.mark, action);
@@ -162,13 +170,14 @@ try {
   await check(remote, 1);
   for (const [fault, reason] of [["interrupt", /连接中断/], ["platform", /平台/], ["digest", /摘要/]] as const) {
     mode = fault;
-    await assert.rejects(manageProject("update", [], remote), reason);
+    await assert.rejects(manageProject("update", {}, remote), reason);
+    assert.equal(cliDownloads.has(fault), fault !== "platform", fault);
     assert.equal(await readFile(lock, "utf8"), original);
     assert.equal(await installedSource(remote, "marker", url), old);
     await check(remote, 1);
   }
   mode = "success";
-  await manageProject("update", [], remote);
+  await manageProject("update", {}, remote);
   globalThis.fetch = async () => { throw new Error("离线"); };
   const selected = await installedSource(remote, "marker", url);
   assert(selected);

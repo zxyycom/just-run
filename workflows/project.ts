@@ -16,9 +16,9 @@ async function put(name: string, content: string) {
   await writeFile(file, content);
   return file;
 }
-async function cli(dir: string, ...args: string[]) {
+async function cli(invoked: "jr" | "global-jr", dir: string, ...args: string[]) {
   const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/cli.ts"), ...args],
-    { cwd: join(tmp.path, dir), timeout: 15000 });
+    { cwd: join(tmp.path, dir), timeout: 15000, windowsHide: true, env: { ...process.env, JR_INVOKED_AS: invoked } });
   return JSON.parse(stdout);
 }
 
@@ -54,20 +54,39 @@ const consumer = await put("app/jr.yaml", "plugins: {marker: ../author/jr.yaml}"
 await put("jr.yaml", "plugins: {wrong: ./missing.mjs}");
 await put("app/sub/request.yaml", "run: {$marker.mark: hello}");
 
-const mark = await cli("app/sub", "plugin", "info", "marker.mark");
+// 只读检查可以在安装依赖、编写模块之前使用；引用和动作即使同名也有不同含义。
+const pending = await put("source/jr.yaml", `name: inspect-me
+plugins: {book: {project: notebook}}
+devPlugins: {pack: ./missing.mjs}
+commands: {build: ./build.yaml}
+defs:
+  count: {commands: {"count <text>": $count}}
+exports:
+  cli: {notes: $/defs/count}
+  actions: {count: ../author/impl.mjs}
+`);
+assert.deepEqual(await cli("global-jr", "app/sub", "project", "inspect"), { plugins: { marker: "../author/jr.yaml" } });
+assert.deepEqual(await cli("global-jr", "app/sub", "project", "inspect", pending), {
+  name: "inspect-me", plugins: { book: { project: "notebook" } }, devPlugins: { pack: "./missing.mjs" },
+  commands: { build: "./build.yaml" },
+  exports: { cli: { notes: { commands: { "count <text>": "$count" } } }, actions: { count: "../author/impl.mjs" } },
+});
+assert(!existsSync(join(tmp.path, "author", "loaded")), "检查声明不能导入目标模块");
+
+const mark = await cli("global-jr", "app/sub", "plugin", "info", "--project", "..", "marker.mark");
 assert.deepEqual([mark.project, mark.version, mark.description], ["stamp", "1.0.0", "标记输入"]);
 assert.equal(mark.example, "run: {$mark: hello}", "未声明占位符的示例应原样保留");
 const loaded = join(tmp.path, "author", "loaded");
 assert(!existsSync(loaded), "发现不应加载模块");
-const [preview] = await cli("app/sub", "preview", "request.yaml");
+const [preview] = await cli("global-jr", "app/sub", "preview", "request.yaml");
 assert.deepEqual([preview.action, preview.input], ["marker.mark", "hello"]);
 assert(existsSync(loaded), "受信预览应加载模块");
-assert.deepEqual(await cli("app/sub", "run", "request.yaml"), [{ id: "default", result: { v: 1, value: "hello" } }]);
+assert.deepEqual(await cli("global-jr", "app/sub", "run", "request.yaml"), [{ id: "default", result: { v: 1, value: "hello" } }]);
 
 const { registry } = await loadProject(consumer);
 assert(!registry.has("marker.trace") && !registry.has("marker.buildOnly"));
 assert(!(await loadProject(author)).registry.has("buildOnly"));
-assert.deepEqual(await cli("author", "audit"), { v: 1, value: "audit" });
+assert.deepEqual(await cli("jr", "author", "audit"), { v: 1, value: "audit" });
 const pair = await put("app/pair.yaml", `tasks:
   - {id: a, run: {$marker.outer: left}}
   - {id: b, run: {$marker.outer: right}}`);
@@ -81,12 +100,12 @@ console.log("离线发现、最近清单、受信预览、私有作用域和交�
 await put("mdpeek/jr.yaml", await readFile(join(import.meta.dirname, "../examples/mdpeek/jr.yaml"), "utf8"));
 await put("library/jr.yaml", "plugins: {notes: ../mdpeek/jr.yaml}");
 await put("app/jr.yaml", "plugins: {books: ../library/jr.yaml}");
-const probe = await cli("library", "plugin", "info", "notes.probe");
+const probe = await cli("global-jr", "library", "plugin", "info", "--project", ".", "notes.probe");
 assert.equal(probe.example, "run: {$notes.probe: {source: {file: a.md, depth: 1}}}");
-const examples = new Map<string, string>();
-for (const { name, example } of await cli("app", "plugin", "list")) examples.set(name, example);
-assert.equal(examples.get("books.notes.mdpeek"), "jr books.notes.mdpeek a.md --probe 1");
-assert.equal(examples.get("books.notes.probe"), "run: {$books.notes.probe: {source: {file: a.md, depth: 1}}}");
+const command = await cli("global-jr", "app", "plugin", "info", "--project", ".", "books.notes.mdpeek");
+const action = await cli("global-jr", "app", "plugin", "info", "--project", ".", "books.notes.probe");
+assert.equal(command.example, "jr books.notes.mdpeek a.md --probe 1");
+assert.equal(action.example, "run: {$books.notes.probe: {source: {file: a.md, depth: 1}}}");
 console.log("命令与动作示例按依赖别名和嵌套全名展示通过");
 
 await put("math/math.mjs", "export const add = ({a,b}) => a+b, subtract = ({a,b}) => a-b;");
@@ -95,7 +114,7 @@ await put("app/jr.yaml", "plugins: {calc: ../math/jr.yaml}");
 await put("app/sub/math.yaml", `tasks:
   - {id: sum, run: {$calc.add: {a: 7, b: 2}}}
   - {id: diff, run: {$calc.subtract: {a: 7, b: 2}}}`);
-assert.deepEqual(await cli("app/sub", "run", "math.yaml"), [{ id: "sum", result: 9 }, { id: "diff", result: 5 }]);
+assert.deepEqual(await cli("global-jr", "app/sub", "run", "math.yaml"), [{ id: "sum", result: 9 }, { id: "diff", result: 5 }]);
 await put("math/jr.yaml", "exports: {actions: {subtract: ./math.mjs#missing}}");
 await assert.rejects(loadProject(consumer), /math\.mjs.*missing/);
 console.log("同模块具名导出与缺失函数定位通过");

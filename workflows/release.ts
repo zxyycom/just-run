@@ -4,12 +4,12 @@ import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parse } from "yaml";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr release-"));
 const at = (path: string) => join(temp.path, path);
-const env = { ...process.env, JR_HOME: at("home") };
+const env = { ...process.env, JR_HOME: at("home"), HOME: temp.path, USERPROFILE: temp.path, JR_INVOKED_AS: "global-jr" };
 const cli = join(import.meta.dirname, "../src/cli.ts");
 function jr(dir: string, ...args: string[]) {
   return JSON.parse(execFileSync(process.execPath, [cli, ...args], {
@@ -41,24 +41,36 @@ for (const n of [1, 2]) {
   });
   jr("author", "build");
   jr("author", "publish", "dist", "../reg/suite");
-  if (n === 1) jr("app", "install", source);
-  else jr("app", "update", "suite", "--global");
-  jr("app", n === 1 ? "install" : "update");
+  jr("app", n === 1 ? "install" : "update", "--project", ".");
   const pin = JSON.parse(await lock()).plugins.tools;
   assert.equal(pin.version, version);
   assert.equal(pin.runtime, "0.1.0");
   assert.equal(pin.plugins.inner.runtime, "0.1.0");
 }
-assert.deepEqual(jr(".", "plugin", "list"), [], "仅有动作的本机项目不应暴露全局命令或传递依赖");
-const info = jr("app", "plugin", "info", "tools.echo");
+const info = jr("app", "plugin", "info", "--project", ".", "tools.echo");
 assert.deepEqual(info.schema, input);
 assert.deepEqual(info.resultSchema, input);
 assert.throws(() => jr("app", "run", "tools.echo", "x"), { status: 1, stderr: /tools\.echo.*schema/ });
 const saved = await lock();
 const valid = parse(await readFile(at(manifest), "utf8"));
+assert.deepEqual(Object.keys(valid.versions).sort(), ["1.0.0", "2.0.0"]);
+for (const version of ["1.0.0", "2.0.0"]) {
+  const path = valid.versions[version];
+  assert(!isAbsolute(path));
+  const file = resolve(dirname(at(manifest)), path);
+  const snapshot = parse(await readFile(file, "utf8"));
+  assert.equal(snapshot.version, version);
+  assert.deepEqual(snapshot.exports.actions.echo.schema, version === "1.0.0" ? true : input);
+  assert.equal(resolve(dirname(file), snapshot.plugins.inner), at("reg/inner/jr.yaml"));
+  const artifact = snapshot.artifacts.default["echo.mjs"];
+  assert(!isAbsolute(artifact.url));
+  assert.equal(hash("sha256", await readFile(resolve(dirname(file), artifact.url))), artifact.sha256);
+}
 const changed = "export default () => 'changed';";
 await writeFile(at("reg/suite/changed.mjs"), changed);
-const replacement = { url: "./changed.mjs", sha256: hash("sha256", changed) };
+const current = "reg/suite/" + valid.versions[valid.version];
+const snapshot = parse(await readFile(at(current), "utf8"));
+const replacement = { url: "../changed.mjs", sha256: hash("sha256", changed) };
 // 声明错误使用新版本，避免被同版换件检查先拦下。
 const echo = valid.exports.actions.echo;
 const callbacks = { "/from": { resultSchema: { type: "invalid" } } };
@@ -68,9 +80,12 @@ for (const [change, reason] of [
   [{ version: "3.0.0", exports: { actions: { echo: { ...echo, schema: "./missing.json" } } } }, /schema.*missing\.json/],
   [{ version: "3.0.0", exports: { actions: { echo: { ...echo, callbacks } } } }, /\/from.*resultSchema.*编译/],
 ] as const) {
-  await put(manifest, { ...valid, ...change });
-  assert.throws(() => jr("app", "update"), { status: 1, stderr: reason });
+  // 更新按版本索引读取快照，篡改的是实际会被选中的发行清单。
+  const candidate = { ...snapshot, ...change };
+  await put(current, candidate);
+  await put(manifest, { ...valid, versions: { [candidate.version]: valid.versions[valid.version] } });
+  assert.throws(() => jr("app", "update", "--project", "."), { status: 1, stderr: reason });
   assert.equal(await lock(), saved);
 }
 assert.equal(jr("app", "run", "tools.echo", "hello")[0].result, "hello");
-console.log("发布与本机、项目两轮安装：相对传递依赖、外置 Schema、运行版本、同版换件与失败保留旧锁通过");
+console.log("两轮发布与项目安装：历史清单、相对传递依赖、外置 Schema、运行版本、同版换件与失败保留旧锁通过");

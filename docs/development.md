@@ -16,26 +16,47 @@ pnpm install --frozen-lockfile
 node src/cli.ts --help
 ```
 
-从源码运行时，用以下方式把文档中的 `jr` 替换为 `node <仓库根>/src/cli.ts`。在仓库根的 PowerShell 会话中定义一次，切换目录后仍可用：
+`node src/cli.ts` 与 `jr` 一样按当前目录选择项目。在其他项目中使用发行版的管理命令时，用 `JR_INVOKED_AS=global-jr` 指定全局入口。在仓库根的 PowerShell 会话中定义以下两个函数，切换目录后仍可用：
 
 ```powershell
 $jrEntry = (Resolve-Path ./src/cli.ts).Path
 function jr { node $jrEntry @args }
+function global-jr {
+  $previous = $env:JR_INVOKED_AS
+  try {
+    $env:JR_INVOKED_AS = 'global-jr'
+    node $jrEntry @args
+  } finally { $env:JR_INVOKED_AS = $previous }
+}
 ```
+
+例如进入 `examples/command-tree/` 后，运行 `global-jr plugin list --project .` 查看该项目的入口，再运行 `jr notes --help` 查看命令。下文的 `node src/cli.ts …` 均从仓库根执行。
+
+## 维护根清单
+
+[根目录的 jr.yaml](../jr.yaml) 是 Just Run 自己的项目声明。维护命令、帮助和动作绑定时，从这里开始。[package.json](../package.json) 管理 Node 依赖和开发脚本，无需另写一份 `jr` 命令表。
+
+1. [根清单](../jr.yaml) 的 `exports.cli.jr.commands` 合并[项目管理](../plugins/just-run/project/jr.yaml)、[构建发布](../plugins/build/jr.yaml)、[本地执行](../plugins/just-run/local/jr.yaml)和[调度服务](../plugins/just-run/service/jr.yaml)的命令。签名、帮助和动作绑定由提供命令的项目维护。
+2. 在仓库根运行 `node src/cli.ts run --help` 核对本地执行项目的签名。用 `node src/cli.ts project inspect plugins/just-run/local/jr.yaml` 查看该项目的[声明](projects.md#读取展开后的清单)。命令动作接收具名字段；根转发用 `argv: true` 保留原始参数。
+3. 改了声明或实现后，[重新构建独立文件](installation.md#构建并安装-jr)。顶层 `commands` 选择[构建](../requests/build.yaml)和[发布](../requests/publish.yaml)请求；请求用到的开发依赖在 `devPlugins` 声明。运行已打包的 `jr` 无需附带作者清单和这两份请求。
 
 ## 维护与复跑
 
-用 `node src/cli.ts --help` 查命令，`pnpm run check` 检查类型。构建还需 Bun，`bun run build` 按[根清单](../jr.yaml)构建到 `dist/`。按任务选择工作流：
+用 `pnpm run check` 检查类型。构建还需 Bun，`bun run build` 默认输出到 `dist/`。要使用独立目录，在仓库根运行 `node src/cli.ts build <输出目录>`。按任务选择工作流：
 
 | 核对什么 | 从仓库根目录运行 |
 | --- | --- |
+| 挂载的声明是否同时控制源码和独立命令 | [`node workflows/root-manifest.ts`](../workflows/root-manifest.ts)（需要 Bun），在临时副本中更换绑定和选项名，对比两种入口的行为与帮助 |
+| 跨项目挂载、环境与版本选择 | [`node workflows/mounts.ts`](../workflows/mounts.ts) · [`node workflows/environment.ts`](../workflows/environment.ts)（需要 Bun） · [`node workflows/versions.ts`](../workflows/versions.ts) |
 | 模板、调用快照与进程内调度 | [`node workflows/local.ts`](../workflows/local.ts) · [`node workflows/scheduled.ts`](../workflows/scheduled.ts) |
 | 清单、作用域、版本与选源 | [`node workflows/project.ts`](../workflows/project.ts) · [`node workflows/install.ts`](../workflows/install.ts) · [`node workflows/sources.ts`](../workflows/sources.ts) |
-| 安装作者项目、迁移 CLI | [`node workflows/install-author.ts`](../workflows/install-author.ts) · [`node workflows/cli-plugin.ts`](../workflows/cli-plugin.ts) |
-| 两轮自构建、发布与首装 | [`node workflows/build.ts`](../workflows/build.ts) · [`node workflows/release.ts`](../workflows/release.ts) · 先 `bun run build` 再运行 [`node workflows/bootstrap.ts dist`](../workflows/bootstrap.ts) |
+| 清单引用、命令树与单文件命令 | [`node workflows/manifest-dsl.ts`](../workflows/manifest-dsl.ts) · [`node workflows/command-tree.ts`](../workflows/command-tree.ts) · [`node workflows/structured-cli.ts`](../workflows/structured-cli.ts)（需要 Bun） |
+| 项目与插件查询、制品复用、路径设置 | [`node workflows/discovery.ts`](../workflows/discovery.ts) · [`node workflows/artifact-store.ts`](../workflows/artifact-store.ts) · [`node workflows/setup.ts`](../workflows/setup.ts)（临时配置文件） |
+| 安装作者项目、组合请求中的 CLI 动作 | [`node workflows/install-author.ts`](../workflows/install-author.ts) · [`node workflows/cli-plugin.ts`](../workflows/cli-plugin.ts) |
+| 两轮自构建、发布与首装 | [`node workflows/build.ts`](../workflows/build.ts) · [`node workflows/release.ts`](../workflows/release.ts) · 构建后运行 [`node workflows/bootstrap.ts <输出目录>`](../workflows/bootstrap.ts) |
 | 组合运行与[独立打包](distribution.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](../workflows/composition.ts) · [`node workflows/build-composition.ts`](../workflows/build-composition.ts) |
 | 回调与外部工具 | [`node workflows/declarations.ts`](../workflows/declarations.ts) · [mdpeek 对照](../examples/mdpeek/README.md) · [Decision 查询](../examples/decision/README.md) |
-| Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts)（需要 Bun） · [上传与生成回环示例](../examples/generate/README.md) |
+| Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts) 单独构建并安装 Generate；[托管交付](../examples/README.md#组合交付和接入工具)用 [`node workflows/delivery.ts <输出目录>`](../workflows/delivery.ts)，传入已构建的 `jr` 所在目录。两者都需要 Bun |
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
 
 设计取舍与复核依据见[候选决策与选型调查](records.md)。

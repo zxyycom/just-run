@@ -14,7 +14,7 @@ const link = join(home, "bin", process.platform === "win32" ? "stamp.cmd" : "sta
 const lock = () => readFile(join(home, "jr.lock"), "utf8");
 function jr(cwd: string, ...args: string[]) {
   return execFileSync(process.execPath, [cli, ...args], {
-    cwd, env: { ...process.env, JR_HOME: home }, encoding: "utf8", windowsHide: true, stdio: "pipe",
+    cwd, env: { ...process.env, JR_HOME: home, JR_INVOKED_AS: "global-jr" }, encoding: "utf8", windowsHide: true, stdio: "pipe",
   }).trim();
 }
 const project = {
@@ -25,10 +25,6 @@ const project = {
 const manifest = join(author, "jr.yaml");
 await mkdir(author);
 await mkdir(home);
-await writeFile(join(home, "jr.yaml"), JSON.stringify(project));
-await writeFile(join(home, "jr.lock"), '{"plugins":{}}');
-assert.throws(() => jr(home, "install", "."), { status: 1, stderr: /JR_HOME.*项目锁/ });
-assert.equal(await lock(), '{"plugins":{}}');
 await writeFile(manifest, JSON.stringify(project));
 await writeFile(join(author, "main.ts"), [
   'import { writeFileSync } from "node:fs";',
@@ -43,14 +39,16 @@ assert.throws(() => jr(temp.path, "install", "stamp"), { status: 1, stderr: /未
 assert.throws(() => jr(author, "install", ".", "--source", "local"), { status: 1, stderr: /--source/ });
 assert.throws(() => jr(author, "install", "./jr.yaml"), { status: 1, stderr: /artifacts/ });
 jr(author, "install", ".");
+assert(!existsSync(join(home, "jr.lock")));
+assert.throws(() => jr(temp.path, "stamp"), { status: 1 });
+jr(author, "use", ".");
 const first = await lock();
 assert(!existsSync(join(home, "executed")));
 assert(!existsSync(link));
 assert(!existsSync(join(home, "sources")));
 assert.deepEqual(await readdir(author), original);
 assert.equal(jr(temp.path, "stamp"), "1");
-jr(temp.path, "install", "./stamp", "--link");
-jr(temp.path, "install", author, "--link");
+jr(temp.path, "link", "stamp");
 const launcher = await readFile(link, "utf8");
 assert.equal(await lock(), first);
 
@@ -60,16 +58,16 @@ assert.equal(await lock(), first);
 assert.equal(jr(temp.path, "stamp"), "1");
 project.version = "2.0.0";
 await writeFile(manifest, JSON.stringify(project));
-jr(temp.path, "update", "--global", "stamp");
-assert.equal(jr(temp.path, "stamp"), "1");
 jr(author, "install", ".");
+assert.equal(jr(temp.path, "stamp"), "1");
+jr(author, "use", ".");
 assert.equal(JSON.parse(await lock()).plugins.stamp.version, "2.0.0");
 assert.notEqual(await readFile(link, "utf8"), launcher);
 await writeFile(manifest, JSON.stringify({ ...project, version: "1.0.0" }));
 assert.throws(() => jr(author, "install", "."), { status: 1, stderr: /同版.*更换版本/ });
 await rename(author, join(temp.path, "other"));
-assert.throws(() => jr(temp.path, "install", "./other"), { status: 1, stderr: /其他来源/ });
+assert.throws(() => jr(temp.path, "use", "./other"), { status: 1, stderr: /其他来源/ });
 await rename(join(home, "cache"), join(temp.path, "old-cache"));
-jr(temp.path, "update", "--global");
+jr(temp.path, "install");
 assert.equal(jr(temp.path, "stamp"), "2");
 console.log("显式目录内置构建、同版保护、链接重装、升级、拒绝换源与离线恢复通过。");

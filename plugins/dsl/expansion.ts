@@ -1,0 +1,134 @@
+import { child, object, type Json } from "../../src/model.ts";
+
+type Part = {
+  source: string;
+  value: null | boolean | number | string | Part[] | Map<string, Part>;
+  atomic?: boolean;
+};
+
+// 每次引用都独立展开，可以直接合入左侧；被替换的值和它的来源一起丢弃。
+export function merge(left: Part, right: Part): Part {
+  if (left.atomic || right.atomic || !(left.value instanceof Map && right.value instanceof Map)) return right;
+  for (const [key, part] of right.value) {
+    const prior = left.value.get(key);
+    left.value.set(key, prior ? merge(prior, part) : part);
+  }
+  return left;
+}
+
+function reference(root: Json, ref: Json, at: string) {
+  if (typeof ref !== "string" || !(ref === "#" || ref.startsWith("#/"))) {
+    throw new Error(at + "：$ref 只接受文档内 # JSON Pointer");
+  }
+  let source: string;
+  try {
+    source = decodeURIComponent(ref.slice(1));
+  } catch {
+    throw new Error(at + "：$ref 百分号编码无效");
+  }
+  if (/~(?![01])/.test(source)) throw new Error(at + "：$ref 仅支持 ~0 和 ~1 转义");
+  let value = root;
+  for (const segment of source.split("/").slice(1)) {
+    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+    if (Array.isArray(value) && /^(0|[1-9]\d*)$/.test(key) && Object.hasOwn(value, key)) {
+      value = value[Number(key)];
+    } else if (object(value) && Object.hasOwn(value, key)) {
+      value = value[key];
+    } else {
+      throw new Error(at + "：$ref 引用不存在，#" + source);
+    }
+  }
+  return { value, source };
+}
+
+type Syntax<Site> = {
+  label: string;
+  // 引用沿用使用处的语法。返回 undefined 表示整棵子树是原样数据，仍须计入预算。
+  descend(site: Site, key: string | number): Site | undefined;
+  shorthand?(site: Site): boolean;
+  call?(site: Site, keys: string[], source: string): Site | undefined;
+  deferMerge?(site: Site): boolean;
+};
+
+export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax<Site>) {
+  const { defs = {} } = root;
+  if (!object(defs)) throw new Error("/defs：需要对象");
+  // 仅声明位置支持 $/ 路径；$名称 始终留给调用方解释。
+  const shorthand = (value: Json): value is string =>
+    syntax.shorthand !== undefined && typeof value === "string" && value.startsWith("$/");
+  const unused = new Map<string, Json>();
+  for (const [name, value] of Object.entries(defs)) {
+    if (shorthand(value) || (value !== null && typeof value === "object")) {
+      unused.set(child("/defs", name), value);
+    }
+  }
+
+  // 每份文档共享预算，包括重复引用、被覆盖的分支和模板的每次实例化。
+  let nodes = 100_000;
+  let characters = 16 * 1024 * 1024;
+  const resolving = new Set<string>();
+
+  function read(value: Json, source: string, site: Site | undefined, depth = 0): Part {
+    unused.delete(source);
+    characters -= source.length + (typeof value === "string" ? value.length : 0);
+    if (site !== undefined && object(value) && typeof value.$ref === "string") characters -= value.$ref.length;
+    if (--nodes < 0 || depth > 100 || characters < 0) throw new Error(source + "：" + syntax.label + "展开超限");
+
+    function follow(ref: Json): Part {
+      const target = reference(root, ref, source);
+      if (resolving.has(target.source)) throw new Error(source + "：循环引用 #" + target.source);
+      resolving.add(target.source);
+      const part = read(target.value, target.source, site, depth + 1);
+      resolving.delete(target.source);
+      return part;
+    }
+
+    if (site !== undefined && shorthand(value) && syntax.shorthand?.(site)) {
+      return follow("#" + value.slice(1));
+    }
+    const next = (key: string | number) => site === undefined ? undefined : syntax.descend(site, key);
+    if (Array.isArray(value)) {
+      return { source, value: value.map((item, i) => read(item, child(source, i), next(i), depth + 1)) };
+    }
+    if (!object(value)) return { source, value };
+
+    const keys = Object.keys(value);
+    if (site !== undefined && ("$ref" in value || "$merge" in value)) {
+      if (keys.length !== 1) throw new Error(source + "：$ref、$merge 不允许同级字段");
+      if ("$ref" in value) return follow(value.$ref);
+      const items = value.$merge;
+      if (!Array.isArray(items) || !items.length) throw new Error(source + "/$merge：必须是非空数组");
+      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, depth + 1));
+      // 跨项目集合要等依赖选版后才能展开，不能用后一个字符串覆盖前一个。
+      if (syntax.deferMerge?.(site) && parts.some(({ value }) =>
+        typeof value === "string" || (value instanceof Map && value.has("$merge")))) {
+        return { source, value: new Map([["$merge", { source: source + "/$merge", value: parts }]]), atomic: true };
+      }
+      return parts.reduce(merge);
+    }
+
+    const call = site === undefined ? undefined : syntax.call?.(site, keys, source);
+    const parts = new Map<string, Part>();
+    for (const key of keys) {
+      parts.set(key, read(value[key], child(source, key), call ?? next(key), depth + 1));
+    }
+    return { source, value: parts, atomic: site === undefined || call !== undefined };
+  }
+
+  function collect(part: Part, sources?: Record<string, string>, at = ""): Json {
+    characters -= at.length;
+    if (characters < 0) throw new Error(part.source + "：" + syntax.label + "展开超限");
+    if (sources) sources[at] = part.source;
+    const value = part.value;
+    if (Array.isArray(value)) return value.map((item, i) => collect(item, sources, child(at, i)));
+    if (value instanceof Map) {
+      return Object.fromEntries(Array.from(value, ([key, item]) => [key, collect(item, sources, child(at, key))]));
+    }
+    return value;
+  }
+
+  function checkUnused(site: Site) {
+    for (const [source, value] of unused) read(value, source, site);
+  }
+  return { read, collect, checkUnused };
+}

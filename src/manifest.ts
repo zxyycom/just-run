@@ -1,0 +1,56 @@
+import { stat } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { expandManifest, readManifest, text } from "./config.ts";
+import { dependencies } from "./install-release.ts";
+import { object, type Json } from "./model.ts";
+import { readQuotas } from "./request.ts";
+
+export async function findProject(start = process.cwd()): Promise<string | undefined> {
+  for (let dir = resolve(start); ; dir = dirname(dir)) {
+    const file = join(dir, "jr.yaml");
+    const info = await stat(file).catch((error: unknown) => {
+      if (!object(error) || error.code !== "ENOENT") throw error;
+    });
+    if (info?.isFile()) return file;
+    if (dirname(dir) === dir) return;
+  }
+}
+
+export async function requireProject() {
+  const file = await findProject();
+  if (!file) throw new Error("找不到 jr.yaml，请在项目目录中运行或指定清单文件");
+  return file;
+}
+
+function table(value: Json | undefined, at: string): Record<string, Json> {
+  if (value === undefined) return {};
+  if (!object(value)) throw new Error(at + "：需要具名对象");
+  return value;
+}
+
+// 只解释声明；依赖地址、模块路径和外置 Schema 保留相对于当前文件的原意。
+// 选版得到的原文可直接传入，避免重读或对同一份声明二次展开。
+export async function readProjectDefinition(path: string, raw?: Json) {
+  const file = resolve(path);
+  const doc = table(raw === undefined ? await readManifest(file) : expandManifest(raw), file);
+  const name = doc.name === undefined ? basename(dirname(file)) : text(doc.name, file + " name");
+  const version = doc.version === undefined ? "local" : text(doc.version, file + " version");
+  const limits = "limits" in doc ? readQuotas(doc.limits, file + " limits", "limits") : undefined;
+  const refs = dependencies(doc, file, true);
+  const exports = table(doc.exports, file + " exports");
+  return {
+    file, doc, name, version, limits, refs,
+    plugins: table(doc.plugins, file + " plugins"),
+    devPlugins: table(doc.devPlugins, file + " devPlugins"),
+    commands: table(doc.commands, file + " commands"),
+    actions: table(exports.actions, file + " exports.actions"),
+    cli: table(exports.cli, file + " exports.cli"),
+  };
+}
+
+export type ProjectDefinition = Awaited<ReturnType<typeof readProjectDefinition>>;
+
+export async function inspectProject(file?: string) {
+  const { doc } = await readProjectDefinition(file ?? await requireProject());
+  return doc;
+}

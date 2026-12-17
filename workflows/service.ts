@@ -12,12 +12,13 @@ import { connect } from "../src/client.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "just-run-"));
 const file = (name: string) => join(dir, name);
-const entry = process.argv[2] ? file("just-run.min.mjs") : resolve(import.meta.dirname, "../src/cli.ts");
+const entry = process.argv[2] ? file("renamed.mjs") : resolve(import.meta.dirname, "../src/cli.ts");
 const run = promisify(execFile);
 async function cli(...args: string[]) {
   const { stdout } = await run(process.execPath, [entry, ...args], {
     cwd: dir, timeout: 25_000, windowsHide: true,
     env: { SYSTEMROOT: process.env.SYSTEMROOT, TEMP: dir, TMP: dir, TMPDIR: dir, HOME: dir, USERPROFILE: dir,
+      JR_HOME: file("jr-home"), JR_INVOKED_AS: "global-jr",
       [auth.tokenEnv]: process.env[auth.tokenEnv], [auth.adminTokenEnv]: process.env[auth.adminTokenEnv] },
   });
   return JSON.parse(stdout);
@@ -55,10 +56,13 @@ const config = {
   catalog: { next: { module: "./next.mjs", version: "2", uses: { cpu: 1 } } },
 };
 const save = () => writeFile(file("service.json"), JSON.stringify(config));
-const start = () => cli("health", "--config", "service.json", "--start", "--token-env", auth.adminTokenEnv);
+const local = ["--config", "service.json", "--token-env", auth.adminTokenEnv];
+const start = () => cli("service", "health", ...local, "--start");
 const startup = () => connect({ config: file("service.json"), tokenEnv: admin.tokenEnv });
 try {
   if (process.argv[2]) await copyFile(resolve(process.argv[2]), entry);
+  // 显式全局调用不能误用工作目录里的同名命令，自动启动也不能经由它。
+  await writeFile(file("jr.yaml"), "exports: {cli: {serve: ./missing.mjs, service: ./missing.mjs}}");
   await writeFile(file("count.mjs"), `
     import { appendFileSync } from "node:fs";
     export default text => { appendFileSync(new URL("calls", import.meta.url), text + ";"); return text.length; };
@@ -68,6 +72,9 @@ try {
   await writeFile(file("local.yaml"), "plugins: {count: ./count.mjs}");
   await save();
   assert.deepEqual(await cli("run", "--config", "local.yaml", "count", "hello"), [{ id: "default", result: 5 }]);
+  // 端口尚被占用，非法分页必须先于连接或启动报错。
+  await assert.rejects(cli("batch", "--connect", listen, "list", "1e2"), /offset 分页参数无效/);
+  await assert.rejects(cli("batch", "list", "0", "101", "--config", "service.json", "--start"), /limit 分页参数无效/);
   await assert.rejects(start(), /端口冲突/);
   simulateBreak = true;
   const broken = await connect({ connect: listen });
@@ -79,11 +86,16 @@ try {
   foreign.close();
   await once(foreign, "close");
   await assert.rejects(startup(), /拒绝/);
-  await assert.rejects(cli("submit", "--config", "service.json", "--id", "offline", "count", "offline"), /拒绝/);
+  await assert.rejects(cli("service", "--start", "shutdown", ...local), { code: 2, stderr: /--start/ });
+  await assert.rejects(cli("batch", "submit", "--config", "service.json", "--id", "offline", "count", "offline"), /拒绝/);
   assert.equal(await readFile(file("calls"), "utf8"), "hello;", "托管断连不能改投本地");
   await assert.rejects(readFile(file("state.json")), { code: "ENOENT" });
 
-  const [a, b] = await Promise.all([start(), start()]);
+  // 失败时也等另一个 CLI 退出，再关闭本轮服务并回收它的工作目录。
+  const [a, b] = (await Promise.allSettled([start(), start()])).map(result => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
   assert(a.instance && a.instance === b.instance);
   await assert.rejects(connect({ connect: listen }), { statusCode: 401 });
   const client = await connect(user);
@@ -95,21 +107,24 @@ try {
   console.log("本地直调、端口冲突、只连接、并发首次启动与越权拒绝通过");
 
   const request = { run: { $count: "hello" } };
-  const accepted = await cli("submit", "--connect", listen, "--token-env", user.tokenEnv, "--id", "one", "count", "hello");
+  const flags = ["--connect", listen, "--token-env", user.tokenEnv];
+  const accepted = await cli("batch", "submit", ...flags, "--id", "one", "count", "hello");
   assert.equal(accepted.id, "one");
-  assert.partialDeepStrictEqual(await cli("list", "--connect", listen, "--token-env", user.tokenEnv),
+  assert.partialDeepStrictEqual(await cli("batch", "list", ...flags),
     { total: 1, items: [{ id: "one", status: "queued" }] }, "list 应查询已接管的批次");
+  assert.partialDeepStrictEqual(await cli("batch", "list", "1", "100", ...flags),
+    { offset: 1, limit: 100, total: 1, items: [] });
   assert.partialDeepStrictEqual(await client.submit("one", request), { id: "one", status: "queued" });
   await assert.rejects(client.submit("one", { run: { $count: "changed" } }), { statusCode: 409 });
-  await client.control("one", "pause");
-  assert.equal((await client.query("one")).status, "paused");
+  await cli("batch", "pause", ...flags, "one");
+  assert.equal((await cli("batch", "status", ...flags, "one")).status, "paused");
   await manager.manage("register", { name: "count", alias: "next" });
-  await manager.manage("set-limit", { name: "cpu", value: 1 });
-  await client.control("one", "resume");
-  const done = await cli("wait", "--connect", listen, "--token-env", user.tokenEnv, "one");
+  await cli("service", ...local, "manage", "set-limit", JSON.stringify({ name: "cpu", value: 1 }));
+  await cli("batch", "resume", ...flags, "one");
+  const done = await cli("batch", "wait", ...flags, "one");
   assert.equal(done.items[0].result, 5);
   assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "一次本地、一次托管，重传不能多执行");
-  await manager.shutdown();
+  assert.deepEqual(await cli("service", "shutdown", ...local), { closed: true });
 
   await rename(file("state.json"), file("moved.json"));
   assert.notEqual((await start()).instance, a.instance);
@@ -122,7 +137,7 @@ try {
   assert.partialDeepStrictEqual(await restored.query("one"),
     { id: "one", status: "done", items: [{ id: "default", version: "1", result: 5 }] });
   await restored.submit("two", request);
-  const next = await cli("wait", "--connect", listen, "--token-env", user.tokenEnv, "two");
+  const next = await cli("batch", "wait", ...flags, "two");
   assert.equal(next.items[0].result, 105);
   console.log("同号重放及冲突、暂停恢复、冻结版本、状态迁移、注册与调额恢复通过");
 
@@ -131,23 +146,26 @@ try {
   await writeFile(file("sample.bin"), bytes);
   const literal = { $file: "literal-only" };
   await writeFile(file("literal.json"), JSON.stringify({ run: { $echo: { literal } } }));
-  const flags = ["--connect", listen, "--token-env", user.tokenEnv];
-  await cli("submit", ...flags, "--id", "plain", "literal.json");
-  assert.deepEqual((await cli("wait", ...flags, "plain")).items[0].result, literal);
+  await cli("batch", "submit", ...flags, "--id", "plain", "literal.json");
+  assert.deepEqual((await cli("batch", "wait", ...flags, "plain")).items[0].result, literal);
   await writeFile(file("request.json"), JSON.stringify({
+    scheduler: { connect: listen },
     defs: { source: { $file: file("sample.bin") } },
     run: { $echo: { from: { $ref: "#/defs/source" }, literal } },
   }));
-  const submit = ["submit", ...flags, "--id", "echo", "request.json"];
+  const submit = ["batch", "submit", ...flags, "--id", "echo", "request.json"];
+  await assert.rejects(cli("batch", "submit", "request.json", "--inputs"), /请用 --connect 明确指定同一个入口/);
   await assert.rejects(cli(...submit), /--inputs/);
   await assert.rejects(restored.query("echo"), { statusCode: 404 });
   await assert.rejects(readFile(file("blobs/" + digest)), { code: "ENOENT" });
   await cli(...submit, "--inputs");
-  const receipt = await cli("wait", "--connect", listen, "--token-env", user.tokenEnv, "echo");
+  const receipt = await cli("batch", "wait", ...flags, "echo");
   assert.deepEqual(receipt.items[0].result, { sha256: digest, size: bytes.length });
-  await restored.control("echo", "cleanup");
+  await assert.rejects(cli("batch", "cleanup", ...flags, "echo", "default"), { code: 2, stderr: /cleanup <id>/ });
+  await assert.rejects(restored.control("echo", "cleanup", "default"), /清理须指定整批/);
+  await cli("batch", "cleanup", ...local, "echo");
   await assert.rejects(restored.query("echo"), { statusCode: 404 });
-  await cli("fetch", ...flags, digest, "copy.bin");
+  await cli("service", "fetch", ...flags, digest, "copy.bin");
   assert((await readFile(file("copy.bin"))).equals(bytes));
   await writeFile(file("occupied.bin"), "keep", { flag: "wx" });
   await assert.rejects(restored.download(digest, file("occupied.bin")), { code: "EEXIST" });
@@ -168,6 +186,7 @@ try {
   if (foreign.listening) foreign.close();
   const live = await connect(admin).catch(() => undefined);
   if (live?.health.admin) await live.shutdown();
+  // Windows 上刚关闭的子进程可能仍持有工作目录。
   await rm(dir, { recursive: true, force: true, maxRetries: 8 }).catch(error => {
     console.error("临时目录清理失败", error);
     process.exitCode = 1;

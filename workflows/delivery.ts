@@ -27,14 +27,18 @@ const cwd = dir.path;
 const dist = process.argv[2] ?? resolve(import.meta.dirname, "../dist");
 const hosted = join(cwd, "examples/hosted");
 const entry = join(cwd, "dist/just-run.min.mjs");
-const env = { JR_DELIVERY_ADMIN: randomUUID() };
+const env = { JR_HOME: join(cwd, "home"), JR_DELIVERY_ADMIN: randomUUID() };
 const run = promisify(execFile);
 const flags = ["--no-global-search-paths"];
 await mkdir(join(cwd, "dist"));
 await copyFile(join(dist, "just-run.min.mjs"), entry);
 await run(process.execPath, [...flags, entry, "--help"], { cwd, env, windowsHide: true, timeout: 10_000 });
-await copyFile(join(dist, "generate.mjs"), join(cwd, "dist/generate.mjs"));
 await mkdir(hosted, { recursive: true });
+// 托管示例需要 Generate 的绑定工厂，和独立安装的 generate 命令、动作是不同入口。
+await run("bun", [
+  "--no-env-file", "build", "index.ts", "--target=node", "--format=esm", "--minify",
+  "--outfile=" + join(hosted, "factories.mjs"),
+], { cwd: resolve(import.meta.dirname, "../plugins/generate"), windowsHide: true, timeout: 30_000 });
 for (const name of ["site.mjs", "upload.mjs", "generate.mjs", "request.yaml"]) {
   await copyFile(resolve(import.meta.dirname, "../examples/hosted", name), join(hosted, name));
 }
@@ -55,9 +59,9 @@ await writeFile(config, JSON.stringify({
   init: { limits: { submit: 1, in_flight: 1 }, plugins },
 }));
 
-async function cli(command: string, ...args: string[]) {
+async function cli(group: "service" | "batch", command: string, ...args: string[]) {
   const { stdout } = await run(process.execPath, [
-    ...flags, entry, command, "--connect", listen, "--token-env", "JR_DELIVERY_ADMIN", ...args,
+    ...flags, entry, group, command, "--connect", listen, "--token-env", "JR_DELIVERY_ADMIN", ...args,
   ], { cwd, env, windowsHide: true, timeout: 15_000 });
   return JSON.parse(stdout);
 }
@@ -72,7 +76,7 @@ async function serve(work: () => Promise<void>) {
     const [ready] = await Promise.race([once(child, "message"), exit]);
     assert.equal(ready, "ready");
     await work();
-    assert.equal((await cli("shutdown")).closed, true);
+    assert.equal((await cli("service", "shutdown")).closed, true);
     assert.equal((await exit)[0], 0);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
@@ -92,13 +96,13 @@ site.hooks.gate = async (phase, response, path) => {
 const submit = ["--id", "shot", "examples/hosted/request.yaml"];
 const { calls } = site;
 await serve(async () => {
-  await assert.rejects(cli("submit", ...submit), /--inputs/);
-  await assert.rejects(cli("submit", "--id", "bad", "generate", "invalid"), /schema/);
+  await assert.rejects(cli("batch", "submit", ...submit), /--inputs/);
+  await assert.rejects(cli("batch", "submit", "--id", "bad", "generate", "invalid"), /schema/);
   assert.equal(calls.heads + calls.puts + calls.submits, 0);
-  assert.equal((await cli("submit", ...submit, "--inputs")).id, "shot");
+  assert.equal((await cli("batch", "submit", ...submit, "--inputs")).id, "shot");
   const path = await Promise.race([polling.promise, delay(10_000, null, { ref: false })]);
   assert.equal(path, "/history/job-1");
-  assert.equal((await cli("status", "shot")).status, "running");
+  assert.equal((await cli("batch", "status", "shot")).status, "running");
   assert.partialDeepStrictEqual(site.submissions[0], {
     prompt: { "1": { inputs: { text: "fixture", media: [
       { role: "reference_image", source: "url", url: site.origin + "/a/" + hash("sha256", input) },
@@ -110,12 +114,12 @@ console.log("独立 CLI、外置 JS、输入授权和 Schema 通过；上传 1�
 
 site.hooks.gate = undefined;
 await serve(async () => {
-  const receipt = await cli("wait", "shot");
+  const receipt = await cli("batch", "wait", "shot");
   assert.equal(receipt.status, "done");
   const result = receipt.items[0].result;
   const bytes = Buffer.from("synthetic:job-1");
   assert.deepEqual(result, { id: "job-1", files: [{ sha256: hash("sha256", bytes), size: bytes.length }] });
-  await cli("fetch", result.files[0].sha256, "output.txt");
+  await cli("service", "fetch", result.files[0].sha256, "output.txt");
   assert.deepEqual(await readFile(join(cwd, "output.txt")), bytes);
 });
 assert.deepEqual([calls.puts, calls.submits, calls.polls, calls.downloads], [1, 1, 2, 1]);

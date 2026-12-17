@@ -2,83 +2,99 @@
 
 ## 运行 jr
 
-准备 Node.js 24.18+。已有 `jr` 时，运行 `jr --help` 查看项目、本地执行和托管命令。
+准备 Node.js 24.18+。独立文件用 `node just-run.min.mjs` 代替 `jr`；将同一文件另存为 `global-jr.mjs`，用 `node global-jr.mjs` 代替 `global-jr`。有源码时按[开发说明](development.md#从本仓运行)定义两个命令，也可[构建并安装 jr](#构建并安装-jr)。
 
-- **拿到独立文件**：用 `node just-run.min.mjs --help` 验证。下文的 `jr` 可以替换成 `node <文件的绝对路径>`。
-- **从源码开始**：按[从本仓运行](development.md#从本仓运行)取回源码并恢复依赖，直接用 `node src/cli.ts --help`。需要独立文件或命令链接时，再[构建并安装 jr](#构建并安装-jr)。
+| 入口 | 使用的环境 |
+| --- | --- |
+| `jr` | 从工作目录向上找第一份 `jr.yaml`，没有项目才使用全局环境 |
+| `global-jr` | 直接使用全局环境，项目目录内也可用 |
 
-有了 `jr`，可以[先运行一个函数](../README.md#运行第一个动作)，也可以[浏览插件与项目](../plugins/README.md)。
+选定环境后，找不到命令不会再查另一套环境。全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；未自定义命令时使用发行版的命令树。下文以这套管理命令为例。
 
 ## 安装项目
 
-`jr` 按项目安装。要在请求里调用动作，在使用方声明依赖；要从任意目录调用命令，把提供命令的项目装到本机。
+全局与本地项目共用 `JR_HOME` 的[制品存储](#制品内容仓)，各自维护 `jr.yaml` 和 `jr.lock`。以下管理命令省略 `--project` 时操作全局；`--project .` 要求当前目录有 `jr.yaml`，在子目录中应改传项目根路径。
 
-| 手里有什么 | 在哪里执行 | 命令 |
-| --- | --- | --- |
-| 已写好 `plugins` 的[使用方项目](#在本地项目中按名称声明依赖) | 使用方目录 | `jr install` |
-| [受信的工具源码](#从作者目录安装) | 作者目录，需要 Bun | `jr install .` |
-| [源里已有的项目名](#按名称安装) | 任意目录 | `jr install <项目名>` |
-| [带制品的发行清单](#指定发行清单) | 清单所在目录 | `jr install ./jr.yaml` |
+| 目标 | 命令 |
+| --- | --- |
+| 只下载项目及其运行依赖，不改声明和锁 | `global-jr install stamp` |
+| 在全局环境使用工具 | `global-jr use stamp` |
+| 在当前项目启用依赖，缺件自动下载，写入声明和锁 | `global-jr use stamp --project .` |
+| 按当前项目声明和锁恢复依赖，必要时补锁 | `global-jr install --project .` |
+| 严格按锁恢复 | `global-jr install --project . --frozen-lockfile` |
+| 在约束内更新并切换当前项目的全部依赖 | `global-jr update --project .` |
+| 从当前项目声明和锁移除依赖 | `global-jr remove stamp --project .` |
 
-安装后用 [`jr plugin list`](projects.md#查公开入口) 查公开入口。要给本机命令创建链接，见[管理独立命令](#管理独立命令)。想先试本地源码，在使用方[直接引用清单](projects.md#本地项目)即可。
+用 `global-jr project list` 查全局已启用的项目，`global-jr plugin list --project .` 查[项目入口](../plugins/README.md#选择查询范围)。单独的终端命令需要[显式创建链接](#管理独立命令)。
 
 ## 从作者目录安装
 
-用 [`jr.yaml`](projects.md#项目清单) 声明公开入口，填写 `name`、`version` 和 `description`。在作者目录运行 `jr install .`，或从别处运行 `jr install ./greet`（也支持绝对路径）。安装使用内置构建，把版本快照存到 `JR_HOME/authors/`，登记到本机锁。要执行自定义构建命令，先[构建和发布](distribution.md)，再安装发行清单。
-
-源码变化后提高 `version`，重新执行 `jr install .`。同一来源和版本只能重装相同内容。`jr update --global` 对这类项目使用已保存的快照。
+在有 `name`、`version` 和公开入口的受信项目中执行 `global-jr use .`，使用 Bun 构建并启用该版本。源码变化时提高 `version` 再执行。项目名和版本相同的制品应有一致的内容。
 
 ## 按名称安装
 
-先确认[项目源](#默认目录与自定义源)已有对应发行版。`jr install stamp` 按源顺序查找，`jr install stamp --source local` 只查 `local`。本机同名项目只能来自一个来源。
-
-用 `jr <命令名>` 运行本机命令。命令名取自项目的 `exports.cli`，可以和项目名不同。
+用 `global-jr project list --source local` 查看[项目源](#默认目录与自定义源)。首次 `global-jr use stamp` 按源顺序查找，优先复用该源已下载的匹配版本；若选中 `1.2.0`，默认写入 `^1.2.0`。`global-jr use stamp@1.2.0 --source local` 则指定来源并固定精确版本。使用 `global-jr <命令名>` 调用工具，命令名取自 `exports.cli`。
 
 ## 指定发行清单
 
-发行清单用 `artifacts` 列出制品，直接指定它会跳过选源。以下路径也可换成受信的 HTTPS 清单地址：
-
-- **本机命令**：运行 `jr install ./feed/jr.yaml`。
-- **项目依赖**：在使用方 `plugins` 下写 `marker: ../feed/jr.yaml`，然后运行 `jr install`。若路径指向本地源码清单，安装时跳过该依赖。
+用 `global-jr use ./feed/jr.yaml` 启用[发行清单](distribution.md#构建与发布)。也可以在使用方的 `plugins` 下写 `marker: ../feed/jr.yaml`，再执行 `global-jr install --project .`。本地源码清单可直接按路径引用。
 
 ## 在本地项目中按名称声明依赖
 
-在使用方 `jr.yaml` 里用 `project` 指定项目名。下面给 `stamp` 取别名 `marker`，指定来源为 `local`。省略 `source` 时，首次安装按源顺序选择。
-
 ```yaml
 plugins:
-  marker: {project: stamp, source: local}
+  marker: {project: stamp, version: ^1.2.0, source: local}
 ```
 
-在使用方目录运行 `jr install`。若 `stamp` 公开了 `mark` 动作，就能在请求中写 `run: {$marker.mark: hello}`。完整的源码、发布和使用步骤见[项目版本示例](../examples/project-versions.md)。
-
-`{project, source}` 用于本地使用方，发行清单里的依赖使用清单地址。
+在使用方目录运行 `global-jr install --project .`。若 `stamp` 公开了 `mark` 动作，就能在请求中写 `run: {$marker.mark: hello}`。依赖同名且按默认源顺序查找时，可以用 `stamp: ^1.2.0`。详见[发布两个版本](../examples/project-versions.md)。
 
 ## 管理独立命令
 
-安装本机项目时加 `--link`，或事后运行 `jr link <命令名>`。将 `JR_HOME` 下的 `bin/` 加入 `PATH`，就能直接输入命令名。用 `jr unlink <命令名>` 移除链接。
+全局启用提供 `notes` 的项目后就能用 `global-jr notes`。要直接输入 `notes`，还需创建链接并让终端能找到它。
+
+1. 启用后按命令名运行 `global-jr link notes`。链接位于 `JR_HOME/bin`。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
+2. 若命令目录还不在 PATH，先用 `global-jr setup` 预览，核对 `bin`、配置目标和 `status`。确认后运行 `global-jr setup --apply`，再打开读取了新环境的终端，用 `notes --help` 验证。
+3. 要撤销路径设置，保持相同的 `JR_HOME` 和配置目标，运行 `global-jr setup --remove`。它只移除匹配的受管设置，保留其他配置和命令链接。`--apply` 和 `--remove` 互斥。
+
+### 选择路径配置
+
+`global-jr setup` 默认只预览，不创建目录或写配置。`--apply` 在需要时创建 `bin` 目录；重复应用同一设置不会重复添加。配置持久化到当前用户，已打开的终端不会自动更新。
+
+- **Windows**：默认更新当前用户的 PATH，用 `JR_MANAGED_BIN` 标记由 `jr` 添加的目录。原本就有的路径不由 `jr` 接管。
+- **POSIX shell**：默认写入 `~/.profile` 的受管区块。若 shell 读取其他启动文件，用 `--profile <文件>` 指定，例如先执行 `global-jr setup --profile ~/.zprofile`，确认后执行 `global-jr setup --profile ~/.zprofile --apply`，撤销时用 `global-jr setup --profile ~/.zprofile --remove`。在 Windows 显式指定 `--profile` 也会选择 shell 文件。
+
+临时设置 `JR_HOME` 只会改变命令目录等数据路径，**不会隔离用户 PATH 或默认启动文件**。仅试用时可按[临时会话示例](#构建并安装-jr)操作。
 
 ## 安装与选版
 
 | 范围 | 锁文件 | 更新一个项目 |
 | --- | --- | --- |
-| 当前项目的依赖 | 使用方 `jr.yaml` 同级的 `jr.lock` | 在使用方目录执行 `jr update <依赖别名>` |
-| 本机登记 | `JR_HOME/jr.lock` | `jr update --global <项目名>` |
+| 当前项目 | 使用方 `jr.yaml` 同级的 `jr.lock` | `global-jr update marker --project .` |
+| 全局环境 | `JR_HOME/jr.lock` | `global-jr update stamp` |
 
-省略更新目标会更新对应范围的全部项目。在项目目录外，`jr update` 操作本机登记。两份锁独立更新；项目尚未锁定某个依赖时，可使用来源匹配的本机版本。托管服务需要管理员另行[激活动作](hosting.md#激活项目动作)。
+`jr.yaml` 声明允许的版本范围，`jr.lock` 固定实际版本。按名称声明时，`^1.2.0` 允许同一主版本内从 `1.2.0` 起的更新，`~1.2.0` 限定在 `1.2.x`，`1.2.0` 只接受该版。省略范围时可跨主版本。
 
-**临时选版**：`--version 别名@版本` 为当前调用选择已取得的版本，优先于项目锁。只有一个项目依赖时可以省略别名和 `@`。选择只作用于当前项目，子项目仍按自己的锁选版。例如：
+- `install` 不带目标时复用符合声明的锁。`global-jr use marker --project .` 也优先保留匹配的锁；要固定另一版，用 `global-jr use marker@2.0.0 --project .`。
+- `update` 按依赖别名更新，省略别名则更新全部。默认从原源选择满足约束的最高版本并切换。`--latest` 允许越过约束；越界时将精确版本改为新版本，范围改为以新版起算的 `^` 范围。托管服务需管理员另行[激活动作](hosting.md#激活项目动作)。
+
+**临时选版**：`--version 别名@版本` 从该依赖锁定的来源选择已下载的精确版本，不改声明和锁。只有一个项目依赖时可以省略别名和 `@`。选择只作用于当前项目，子项目仍按自己的锁选版。例如：
 
 ```sh
-jr run --version marker@2.0.0 request.yaml
+global-jr run --version marker@2.0.0 request.yaml
 jr --version marker@2.0.0 marker.stamp hello
 ```
 
-**按锁恢复**：锁记录来源、精确版本、平台、导出、依赖和制品摘要。优先选择当前平台（如 `win32-x64`），其次为发行方提供的 `default`。目录源记录源名和源内相对路径。换机时配置同名源，备齐锁定制品后在使用方执行 `jr install`。更新失败保留原锁。
+**按锁恢复**：锁记录来源、精确版本、平台、导出、依赖和制品摘要。优先选择当前平台（如 `win32-x64`），其次为发行方提供的 `default`。目录源记录源名和源内相对路径。换机时配置同名源，备齐锁定制品后在使用方执行 `global-jr install --project .`。更新失败保留原锁。
+
+## 制品内容仓
+
+`JR_HOME/artifacts/sha256/<摘要>` 按内容保存制品。安装时先核对 SHA-256；已有匹配的内容时，其他项目或版本可直接复用，不必重新下载。`JR_HOME/cache/` 中各版本保留自己的清单、相对路径和依赖关系，用只读硬链接共享文件。内容相同不会合并版本锁，也不会改变选版。
+
+请勿直接修改共享文件。遇到缺失或摘要不符，确认锁定来源可用后，在使用方重新执行 `global-jr install --project .`，或用 `global-jr install` 恢复全局依赖。安装会校验可复用的文件，必要时从来源重新取件；摘要仍不符时停止。
 
 ## 默认目录与自定义源
 
-`JR_HOME` 默认为用户主目录下的 `.jr`。没有 `JR_HOME/sources.yaml` 时，依次查两个**本机目录**：`local`（`sources/local`）、`official`（`sources/official`）。按名称安装需要 `<源目录>/<项目名>/jr.yaml` 中的 `artifacts` 和对应制品。
+没有 `JR_HOME/sources.yaml` 时，依次查两个**本机目录**：`local`（`sources/local`）、`official`（`sources/official`）。按名称安装时，`<源目录>/<项目名>/jr.yaml` 可直接声明 `artifacts`，也可提供指向各版发行清单的 `versions` 索引。
 
 用 `JR_HOME/sources.yaml` 替换整个默认列表。源名唯一，`path` 相对配置文件解析，`url` 指向受信的 HTTPS 静态索引，二选一。以下网址为占位示例：
 
@@ -107,17 +123,25 @@ plugins:
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
 $env:JR_HOME = Join-Path $lab home
 node src/cli.ts build "$lab/out"
-node "$lab/out/just-run.min.mjs" --help
+Push-Location $lab
+try {
+  node ./out/just-run.min.mjs --help
+} finally { Pop-Location }
 ```
 
-一次构建即可运行。要在这个临时环境里试用命令链接，继续在仓库根运行：
+在源码目录外看到 `jr` 的帮助即可。只需分发 `out/just-run.min.mjs` 就能用 Node 运行；要发布则保留整个 `out/`，其中有 `build.json`。要在这个临时环境里试用命令链接，继续在仓库根运行：
 
 ```powershell
 node src/cli.ts publish "$lab/out" "$lab/jr-feed"
-node src/cli.ts install "$lab/jr-feed/jr.yaml" --link
+Push-Location $lab
+try {
+  node ./out/just-run.min.mjs use ./jr-feed/jr.yaml
+  node ./out/just-run.min.mjs link jr
+} finally { Pop-Location }
 $env:PATH = (Join-Path $env:JR_HOME bin) + [IO.Path]::PathSeparator + $env:PATH
 Set-Location $lab
+global-jr --help
 jr --help
 ```
 
-在源码目录外看到帮助即可。关闭会话恢复原环境，临时目录仍保留。
+`use` 只启用项目，`link jr` 同时创建 `jr` 和 `global-jr` 两个链接，`unlink jr` 会同时撤销它们。最后两条应分别显示帮助。关闭会话恢复原环境，临时目录仍保留。

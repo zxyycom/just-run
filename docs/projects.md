@@ -1,6 +1,6 @@
 # 用 jr.yaml 声明项目
 
-只在本地使用时，先选[导出普通函数](../README.md#运行第一个动作)、[保留已有命令](#已有命令)或[引用本地项目](#本地项目)。需要固定版本时，作者[构建和发布](distribution.md)，使用方[安装依赖](installation.md#安装项目)。
+[笔记项目](../examples/command-tree/jr.yaml)把 `notes` 声明为命令，把 `count` 声明为动作。写清单时先决定[公开哪些入口](#路径与可见性)，再按需要[复用声明](#复用声明)、[引用其他项目](#本地项目)或[挂载命令树](#组合已有命令)。要从工具读取项目声明，直接[查看展开后的 JSON](#读取展开后的清单)。
 
 ## 项目清单
 
@@ -8,21 +8,57 @@
 
 | 字段 | 何时写 | 值与作用 |
 | --- | --- | --- |
-| `exports.cli` | 公开命令 | 命令名 → Node 可执行的 JS/TS 入口文件或[组合请求](plugins.md#项目入口)。例如 `greet: ./main.mjs` 供 `jr greet hello` 调用 |
+| `exports.cli` | 公开命令 | 根命令名 → [命令树](../plugins/cli/README.md)、[Node 脚本](#已有命令)或 [YAML 请求](#yaml-命令的终端输出) |
 | `exports.actions` | 公开动作 | 动作名 → 模块、模块中的具名函数或组合请求。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
-| `plugins` | 引入动作或项目 | 别名 → 动作声明、项目清单地址或[按名称引用](installation.md#在本地项目中按名称声明依赖)。引用其他项目时，用 `别名.公开名` 访问其入口 |
-| `commands`、`devPlugins` | 提供作者命令 | `commands` 把作者命令名映射到请求文件，执行时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
+| `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址或[按名称引用](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 访问其他项目的入口 |
+| `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](#组合已有命令) |
+| 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](plugins.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
+| `buildRuntime` | 分发可再次构建工具的命令 | 公开命令树名称 → 本地运行时模块，供[构建工具自身](distribution.md#独立构建-just-run)使用 |
+| `buildWorkers` | 命令需自行启动子进程 | [内部入口名 → 本地 JS/TS 模块](distribution.md#随命令交付子进程入口) |
 | `name`、`version`、`description` | 交付项目 | 项目名、精确版本字符串和用途。源码运行可省略，名称默认取目录名，版本默认 `local` |
 | `runtime` | 限定 Just Run 版本 | 可选，要求与运行中的 Just Run 版本精确匹配；与工具自身的 `version` 分开 |
 | `limits` | 多次调用争用资源 | 额度名 → 共享上限。动作声明初始占用 `uses`，请求可再限制[本批额度](request-syntax.md#调度) |
+
+以 [Just Run 根清单](../jr.yaml)为例，`exports.cli.jr.commands` 定义用户在 `jr --help` 中看到的子命令；顶层 `commands` 则指定维护这个项目时要运行的请求。运行 `global-jr build` 时，前者接收命令行参数，后者决定[当前项目如何构建](distribution.md#构建与发布)。
 
 ### 路径与可见性
 
 在 `plugins` 下，`.yaml` 或 `.yml` 路径指向依赖项目的清单；在 `exports.cli` 或 `exports.actions` 下，它指向要执行的组合请求。
 
-写了 `exports`，其他项目只能看到其中列出的入口；本项目的请求仍可调用 `plugins` 中的动作。省略 `exports` 时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
+`exports` 是公开声明的约定，不是访问权限边界。写了它，常规发现只展示其中列出的入口；本项目的请求仍可调用 `plugins` 中的动作。省略 `exports` 时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
 
-入口名和别名不能为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。`$` 只在[请求](request-syntax.md)里标记调用。同一作用域内同类入口的最终名称不能冲突。给命令起名时避开 `jr --help` 列出的内置命令。
+入口名和别名不能为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。命令和动作可以同名，同一作用域内同类入口的最终名称不能冲突。同名全局命令可从 `global-jr` 单独调用。
+
+## 读取展开后的清单
+
+`global-jr project inspect [file]` 只读一份本地清单。省略 `file` 时，从当前工作目录逐级向上找最近的 `jr.yaml`；也可以传文件路径，或用 `--project <目录>` 指定该目录下的 `jr.yaml`，两者不能并用。相对路径从工作目录解析。例如在 Just Run 仓库根运行：
+
+```sh
+global-jr project inspect
+global-jr project inspect examples/command-tree/jr.yaml
+```
+
+第一条读 [Just Run 自身](../jr.yaml)，第二条读[笔记项目](../examples/command-tree/jr.yaml)。成功时把标准输出直接解析为 JSON：得到的是**展开后的文档本身**，顶层没有 `defs`。例如读第二条结果的 `exports.cli.notes.commands.title` 就能取得整组命令；`exports.actions.count.module` 仍为 `./text.mjs#count`。需要定位相对路径时，以所读清单所在目录为准。
+
+`inspect` 只展开文档内引用。根清单的 `commands.$merge` 仍列出 `package#cli` 等[挂载引用](#组合已有命令)，模块、外置 Schema 和依赖也保留原地址，不联网、不加载目标模块。即使目标文件缺失也可能成功。要看当前可用的公开入口，用 [`global-jr plugin list --project .`](../plugins/README.md#选择查询范围)；要校验受信项目中的具体请求，用 [`global-jr preview`](how-it-works.md#从请求得到结果)，预览会加载模块。
+
+## 复用声明
+
+清单的声明位置可以写 `$/` 开头的文档内路径，例如 `plugins`、`exports.actions`、`exports.cli`、`buildRuntime`、`buildWorkers` 的表项、命令树中的 `commands`、`options` 表项和 `call`。在[笔记清单](../examples/command-tree/jr.yaml)中：
+
+- `title: $/defs/titles` 等价于 `title: {$ref: '#/defs/titles'}`，展开后得到一组子命令。
+- `count <text>: $count` 的目标是动作 `count`，也可写 `call: $count`。依赖动作写 `call: $book.count`。即使 `defs` 里有同名的 `count`，`$/defs/count` 取的是片段，`$count` 仍指向动作。
+
+要复用分组并改写摘要，把 `title: $/defs/titles` 换成下面的表项。合并后保留 `titles.commands`：
+
+```yaml
+title:
+  $merge:
+    - $/defs/titles
+    - {description: 处理笔记标题}
+```
+
+[引用与合并规则](request-syntax.md#引用与合并)由清单和请求共用，`$/` 简写只用于清单声明。`$/defs/…` 和 `$ref` 只查当前文档。引用按使用位置解释，不在字符串中插值。`description`、`help`、`example`、`examples`、选项的 `default` 以及 `schema`、`resultSchema` 的内容原样保留，合并时整体替换。Schema 内的 `$ref` 由 JSON Schema 解释，回调的 Schema 也一样。帮助里的 `{name}` 是[展示时的替换](../plugins/cli/README.md#逐级查看帮助)。
 
 ## 已有命令
 
@@ -40,42 +76,61 @@ exports:
 jr greet hello
 ```
 
-这段脚本打印 `Hi hello`。`jr` 用 Node 启动入口并转交后续参数，保留原程序的输入输出和退出码。需要改造命令行时，见[把已有 CLI 换成 CLI 插件](../plugins/cli/README.md)。
+这段脚本打印 `Hi hello`。`jr` 用 Node 启动入口并转交后续参数，保留原程序的输入输出和退出码。包括 `--help` 在内的参数由脚本自己解释。
 
 ### YAML 命令的终端输出
 
-YAML 命令默认将返回值打印为一行 JSON。若要分别写两路输出和退出码，在 `exports.cli` 使用 `{module: ./command.yaml, output: terminal}`。结果必须提供字符串 `stdout`、`stderr` 和 0 到 255 的整数 `exitCode`；文本按原样写入。见[把已有 CLI 换成 CLI 插件](../plugins/cli/README.md#参数与返回值)。
+YAML 命令默认将返回值打印为一行 JSON。若要分别写两路输出和退出码，在 `exports.cli` 使用 `{module: ./command.yaml, output: terminal}`。结果必须提供字符串 `stdout`、`stderr` 和 0 到 255 的整数 `exitCode`；文本按原样写入。可用 [`cli.command`](../plugins/cli/README.md#在组合请求中解析参数) 从原始参数数组生成这个结果。
 
 ## 本地项目
 
-例如，`author/jr.yaml` 公开动作 `mark` 和命令 `stamp`。在相邻的 `app/jr.yaml` 中给这个项目取别名 `marker`：
+在与 `just-run/` 相邻的空目录中创建 `jr.yaml`，给笔记项目取别名 `book`：
 
 ```yaml
 plugins:
-  marker: ../author/jr.yaml
+  book: ../just-run/examples/command-tree/jr.yaml
 ```
 
-在 `app/` 中用 `jr marker.stamp hello` 调用命令，用 `run: {$marker.mark: hello}` 调用动作。[本地源码](../examples/project-versions.md#引用本地源码)可以直接引用。需要固定版本时，改用[发行版依赖](installation.md#在本地项目中按名称声明依赖)。
+在这个目录用 `jr book.notes count "Quick start"` 调命令，或在请求里用 `run: {$book.count: {text: "Quick start"}}` 调动作。这里省略了 `exports`，所以两个入口都可见。需要固定版本时，改用[发行版依赖](installation.md#在本地项目中按名称声明依赖)。
+
+## 组合已有命令
+
+沿用[上例](#本地项目)的目录布局，把使用方清单换成以下内容。`docs` 提供两个子命令，一个挂载公开命令树，一个直接挂载源码清单的 `defs` 片段：
+
+```yaml
+plugins:
+  book: ../just-run/examples/command-tree/jr.yaml
+exports:
+  cli:
+    docs:
+      commands:
+        peek: 'book#cli/notes'
+        title: 'book#/defs/titles'
+```
+
+`jr docs peek title format "Quick start" --upper` 和 `jr docs title format "Quick start" --upper` 都输出 `QUICK START`。`jr docs peek count "Quick start"` 仍调用笔记项目的 `$count`。帮助显示挂载后的路径，模块、动作和约束按原项目解析。
+
+- `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。只有脚本或制品路径的入口没有可挂载的树。
+- `book#/defs/titles` 按指针取依赖源码清单中的命令片段，不要求它单独导出。发行清单不提供这些源码定义。
+- 引入整组命令时，在 `commands` 下写 `$merge: [book#cli, other#cli]`，两个别名都要在 `plugins` 声明。命令冲突会报错，可改为逐项挂载并重命名。见[根清单](../jr.yaml)。
+
+挂载引用直接写在子命令名后，不放在 `call` 中。`call: $book.count` 只调用动作，不引入命令树。
 
 ## 查公开入口
 
-运行 `jr plugin list` 列出当前项目的公开入口和本机命令。`kind` 为 `action` 表示动作，`cli` 表示命令。与本机命令同名时，优先列出项目命令。项目内的私有动作可供本项目请求使用，公开范围见[路径与可见性](#路径与可见性)。
+用 [`global-jr plugin list --project .` 和 `global-jr plugin info <入口名> --project .`](../plugins/README.md#选择查询范围) 核对调用方看到的名称和契约。作者可以在入口对象中写 `description`、`help` 和 `example`。路径简写可换成带 `module` 的对象。入口未写 `description` 或 `example` 时，分别沿用项目同名字段。
 
-用 `jr plugin info <名称>` 查看列表中某个入口的项目、版本、用途和示例，例如 `jr plugin info marker.mark`。安装后可离线查询，查询不加载目标模块。[显式选版](installation.md#安装与选版)时只查当前项目。`jr list` 用于[查托管批次](hosting.md#根据回执继续)。
-
-作者可把入口路径展开成带 `module` 的对象，附上 `description`、`example` 或 `help`。入口未写 `description`、`example` 时，沿用项目同名字段。示例中的 `{name}` 会替换成调用方看到的全名，例如 `jr {name} hello` 通过别名显示为 `jr marker.stamp hello`。
-
-缺少示例时，`jr` 为命令补上 `--help`、为动作补上字符串 `hello`，仅展示调用形式。实际输入要求见作者的 `help`、[`schema` 与 `callbacks`](plugins.md#模块与声明)。
+`example` 写一条完整的真实用法，例如给 `count` 动作写 `example: 'run: {${name}: {text: "Quick start"}}'`。详情会把 `{name}` 换成最终名称，经 `book` 引入后显示 `run: {$book.count: {text: "Quick start"}}`。未提供示例时详情省略该字段。命令树逐级帮助里的 [`examples`](../plugins/cli/README.md#逐级查看帮助) 用于展示子命令用法。
 
 ## 直接绑定模块
 
-只想临时试模块时，给本地 `preview` 或 `run` 传 `--config`，用指定配置替代项目查找。本地配置只含非空的 `plugins` 模块映射和可选的 `limits`，与项目选版参数 `--version` 互斥。`submit --config` 指定的是[服务配置](hosting.md#准备与连接)。
+只想临时试模块时，给本地 `preview` 或 `run` 传 `--config`，用指定配置替代项目查找。本地配置只含非空的 `plugins` 模块映射和可选的 `limits`，与项目选版参数 `--version` 互斥。`batch submit --config` 指定的是[服务配置](hosting.md#准备与连接)。
 
 在 Just Run 仓库根目录用[本地配置](../examples/local.yaml)试跑：
 
 ```powershell
-jr preview --config examples/local.yaml count hello
-jr run --config examples/local.yaml count hello
+global-jr preview --config examples/local.yaml count hello
+global-jr run --config examples/local.yaml count hello
 ```
 
 预览显示 `count` 和 `hello`，运行返回 `[{"id":"default","result":5}]`。

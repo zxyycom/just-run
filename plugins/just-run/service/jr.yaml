@@ -1,0 +1,75 @@
+name: jr-service
+description: 启动调度服务、提交和管理任务
+
+buildWorkers:
+  service: ./child.ts
+
+defs:
+  connection:
+    output: terminal
+    options:
+      connect: {type: string, description: 指定服务地址，默认 127.0.0.1:7310}
+      config: {type: string, description: 从受信配置读取连接地址}
+      start: {type: boolean, description: 连接被拒时按显式指定的 --config 启动}
+      token-env: {type: string, description: 存放授权令牌的环境变量名}
+    exclusive: [connect, config]
+
+exports:
+  cli:
+    batch:
+      $merge:
+        - $/defs/connection
+        - description: 提交、查询和控制批次
+          commands:
+            submit <target> [input]:
+              call: $submit
+              description: 提交请求文件，或指定实例名和字符串输入
+              options:
+                id: {type: string, description: 指定提交号，省略时自动生成}
+                inputs: {type: boolean, description: 授权读取并补传请求文件相对路径的本机素材}
+              example: submit --config service.yaml --start --inputs request.yaml
+            list [offset] [limit]: {call: $list, description: 分页列出提交}
+            status <id>: {call: $status, description: 查询提交状态}
+            wait <id>: {call: $wait, description: 查询至结束、暂停或受理不明}
+            pause <id> [item]: {call: $pause, description: 暂停提交或指定项}
+            resume <id> [item]: {call: $resume, description: 恢复提交或指定项}
+            stop <id> [item]: {call: $stop, description: 停止提交或指定项}
+            rerun <id> [item]: {call: $rerun, description: 重新执行提交或指定项}
+            cleanup <id>: {call: $cleanup, description: 管理员清理整批已结算记录}
+    service:
+      $merge:
+        - $/defs/connection
+        - description: 连接和管理调度器
+          commands:
+            health: {call: $health, description: 查询调度器状态}
+            manage <action> [input]:
+              call: $manage
+              description: 执行预设管理动作，可传入 JSON
+              example: >-
+                manage --connect 127.0.0.1:7310 set-limit '{"name":"cpu","value":2}'
+            fetch <digest> <path>: {call: $fetch, description: 按 SHA-256 下载到新文件}
+            shutdown:
+              call: $shutdown
+              description: 关闭已运行的调度器
+              options: {start: null}
+    serve:
+      description: 用受信配置启动常驻调度器
+      output: terminal
+      commands:
+        <config>: $serve
+
+  actions:
+    serve: ./index.ts#serve
+    submit: ./index.ts#submit
+    status: ./index.ts#status
+    wait: ./index.ts#wait
+    list: ./index.ts#list
+    health: ./index.ts#health
+    pause: ./index.ts#pause
+    resume: ./index.ts#resume
+    stop: ./index.ts#stop
+    rerun: ./index.ts#rerun
+    cleanup: ./index.ts#cleanup
+    fetch: ./index.ts#fetch
+    manage: ./index.ts#manage
+    shutdown: ./index.ts#shutdown

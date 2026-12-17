@@ -1,4 +1,4 @@
-import { comfy, createGenerate } from "../../dist/generate.mjs";
+import { comfy, createGenerate } from "./factories.mjs";
 import { origin, shared } from "./site.mjs";
 
 const { plugin, ...spec } = createGenerate({

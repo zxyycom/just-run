@@ -1,7 +1,7 @@
 // node workflows/build.ts；需要 PATH 中的 Bun，全部产物和本机选择只落在临时目录。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readDocument } from "../src/config.ts";
@@ -9,23 +9,29 @@ import { release } from "../src/install-release.ts";
 import { object } from "../src/model.ts";
 
 const root = resolve(import.meta.dirname, "..");
-const temp = await mkdtemp(join(tmpdir(), "jr build-"));
-const env = { ...process.env, JR_HOME: join(temp, "home") };
+await using sandbox = await mkdtempDisposable(join(tmpdir(), "jr build-"));
+const temp = sandbox.path;
+const env = { ...process.env, JR_HOME: join(temp, "home"), HOME: temp, USERPROFILE: temp };
 function run(cwd: string, entry: string, ...args: string[]) {
   return execFileSync(process.execPath, [entry, ...args], {
-    cwd, env, encoding: "utf8", stdio: "pipe", windowsHide: true,
+    cwd, env: { ...env, JR_INVOKED_AS: entry === cli ? "global-jr" : "" },
+    encoding: "utf8", stdio: "pipe", windowsHide: true,
   });
 }
 
-try {
-  let cli = join(root, "src/cli.ts");
+let cli = join(root, "src/cli.ts");
+{
   const first = join(temp, "out-1");
   const second = join(temp, "out-2");
   for (const out of [first, second]) {
     console.log(cli, "build", out);
     run(root, cli, "build", out);
     cli = join(out, "just-run.min.mjs");
-    assert((await readFile(join(out, "generate.mjs"))).length);
+    assert.deepEqual((await readdir(out)).sort(), ["build.json", "just-run.min.mjs"]);
+    const report = JSON.parse(await readFile(join(out, "build.json"), "utf8"));
+    const inputs: string[] = report.files["just-run.min.mjs"].inputs;
+    assert(inputs.includes("jr.yaml"));
+    assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/generate/")));
     const args = ["--config", "examples/local.yaml", "count", "hello"];
     assert.equal(JSON.parse(run(root, cli, "preview", ...args))[0].input, "hello");
     assert.equal(JSON.parse(run(root, cli, "run", ...args))[0].result, 5);
@@ -33,7 +39,23 @@ try {
   const alone = join(temp, "alone");
   await mkdir(alone);
   await copyFile(cli, join(alone, "jr.mjs"));
-  assert.match(run(alone, "jr.mjs", "--help"), /Just Run/);
+  cli = join(alone, "jr.mjs");
+  assert.match(run(alone, cli, "--help"), /Just Run/);
+
+  // 根项目的自定义 build 可以从源码加载 pack。用另一个项目验证单文件自带的构建能力。
+  const notes = join(temp, "notes");
+  run(join(root, "examples/command-tree"), cli, "build", notes);
+  assert.equal(run(alone, join(notes, "notes.mjs"), "count", "hello").trim(), "5");
+
+  // 源码目录与构建插件同名的普通工具，不需要提供下一轮构建用的运行时。
+  const tool = join(temp, "tool");
+  const modules = join(tool, "plugins/build");
+  await mkdir(modules, { recursive: true });
+  await writeFile(join(tool, "jr.yaml"), "exports: {cli: {tool: {call: ./plugins/build/index.ts}}}");
+  await writeFile(join(modules, "composition.ts"), "export const value = 42;");
+  await writeFile(join(modules, "index.ts"), 'import { value } from "./composition.ts"; export default () => value;');
+  run(tool, cli, "build");
+  assert.equal(run(alone, join(tool, "dist/tool.mjs")).trim(), "42");
 
   const author = join(temp, "author");
   await mkdir(author);
@@ -82,6 +104,4 @@ try {
   run(author, cli, "publish", dist, feed);
   assert.equal((await release(manifest, manifest))?.version, "2.0.0");
   console.log("两轮自构建、独立启动、JS 入口裁剪、动作声明与发布失败后同版重试通过");
-} finally {
-  await rm(temp, { recursive: true, force: true });
 }

@@ -1,17 +1,20 @@
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { checkName, entryInfo, moduleParts, text } from "./config.ts";
-import { object, type Quotas } from "./model.ts";
+import semver from "semver";
+import { checkName, entryInfo, expandManifest, moduleParts, text } from "./config.ts";
+import { object, type Json, type Quotas } from "./model.ts";
 import { parseRequest, readQuotas } from "./request.ts";
 
 type ModuleEntry = string | { module: string; [key: string]: unknown };
 type Artifact = { url: string; sha256: string };
 export type Pins = Record<string, Pin>;
-export type NamedProject = { project: string; source?: string };
+export type NamedProject = { project: string; source?: string; version?: string };
 export type ProjectRef = string | NamedProject;
 export interface Pin {
   source: string;
   sourceName?: string;
+  // source 标识发行源；版本清单、制品及子依赖各自保留相对地址。
+  manifest?: string;
   name: string;
   version: string;
   runtime?: string;
@@ -36,14 +39,14 @@ export function checkRuntime(value: unknown, file: string) {
 }
 
 export function exactVersion(version: unknown): version is string {
-  return typeof version === "string" && /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version);
+  return typeof version === "string" && /^[0-9]/.test(version) && version.trim() === version && !!semver.valid(version);
 }
 
 export function isProjectSource(source: string) {
   return /^https?:/i.test(source) || /\.ya?ml$/i.test(source);
 }
 
-function fields(value: unknown, field: string) {
+function fields<T>(value: T, field: string) {
   if (!object(value)) throw new Error(field + " 需要对象");
   return value;
 }
@@ -90,15 +93,28 @@ export function projectName(value: unknown, at: string) {
   return name;
 }
 
-export function projectRef(spec: unknown, at: string, local: boolean): ProjectRef | undefined {
+function constraint(value: unknown, at: string) {
+  const range = text(value, at);
+  if (!semver.validRange(range)) throw new Error(at + "：无效的版本范围 " + range);
+  return range;
+}
+
+export function projectRef(spec: unknown, at: string, local: boolean, alias?: string): ProjectRef | undefined {
+  if (typeof spec === "string" && !isProjectSource(spec) && semver.validRange(spec)) {
+    if (!local) throw new Error(at + "：发行依赖需要清单地址");
+    return { project: projectName(alias, at), version: constraint(spec, at) };
+  }
   if (object(spec)) {
     if ("project" in spec) {
       if (!local) throw new Error(at + "：按名称引用项目仅用于本地使用方，发行依赖需要清单地址");
-      if (Object.keys(spec).some(key => key !== "project" && key !== "source")) {
-        throw new Error(at + "：按名称引用只允许 project 和可选的 source");
+      if (Object.keys(spec).some(key => key !== "project" && key !== "source" && key !== "version")) {
+        throw new Error(at + "：按名称引用只允许 project 和可选的 version、source");
       }
       const project = projectName(spec.project, at + ".project");
-      return "source" in spec ? { project, source: projectName(spec.source, at + ".source") } : { project };
+      const ref: NamedProject = { project };
+      if ("source" in spec) ref.source = projectName(spec.source, at + ".source");
+      if ("version" in spec) ref.version = constraint(spec.version, at + ".version");
+      return ref;
     }
     if ("native" in spec) {
       if ("module" in spec) throw new Error(at + "：native 与 module 不能并用");
@@ -121,7 +137,7 @@ export function dependencies(doc: Record<string, unknown>, file: string, local =
     for (const [alias, spec] of Object.entries(fields(doc.plugins, file + " plugins"))) {
       const at = file + " plugins." + alias;
       checkName(alias, at);
-      const source = projectRef(spec, at, local);
+      const source = projectRef(spec, at, local, alias);
       if (source) sources[alias] = source;
     }
   }
@@ -206,9 +222,10 @@ function readPin(raw: unknown): Pin {
   const data = fields(raw, "锁定项目");
   const source = text(data.source, "source");
   if (data.platform !== platform && data.platform !== "default") {
-    throw new Error(source + "：锁定平台与 " + platform + " 不匹配，请运行 jr update");
+    throw new Error(source + "：锁定平台与 " + platform + " 不匹配，请使用当前平台的依赖锁");
   }
   const pin = pinData(data, source, readPins(data.plugins), data.platform, data.artifacts);
+  if ("manifest" in data) pin.manifest = versionPath(data.manifest, source);
   if ("sourceName" in data) {
     pin.sourceName = projectName(data.sourceName, "sourceName");
     projectName(pin.name, "name");
@@ -229,31 +246,84 @@ export function locked(text: string, file: string): Pin | { plugins: Pins } {
   }
 }
 
-export async function release(parent: string, source: string, chain: string[] = []): Promise<Pin | undefined> {
+function versionPath(value: unknown, at: string) {
+  const path = text(value, at);
+  if (path.trim() !== path || /[\\:?#\x00-\x1f]|^\/|(?:^|\/)\.\.(?:\/|$)|%2e|%2f|%5c/i.test(path)) {
+    throw new Error(at + "：版本清单需要源内相对路径");
+  }
+  return path;
+}
+
+export function manifestLocation(pin: Pin) {
+  return pin.manifest ? address(pin.source, pin.manifest) : pin.source;
+}
+
+export function satisfies(version: string, range: string) {
+  return exactVersion(range) ? version === range : semver.satisfies(version, range);
+}
+
+// 只读取命中的版本。普通单版清单直接作为候选，不用顶层当前版本替代缺失版本。
+export async function selectedManifest(file: string, range = "*") {
+  const root = await document(file);
+  if (!("versions" in root)) {
+    if ("artifacts" in root && exactVersion(root.version) && !satisfies(root.version, range)) {
+      throw new Error(file + "：版本 " + root.version + " 不满足 " + range);
+    }
+    return { doc: root, file };
+  }
+  const versions = fields(root.versions, file + " versions");
+  const keys = Object.keys(versions);
+  for (const key of keys) {
+    if (!exactVersion(key)) throw new Error(file + " versions：需要精确版本 " + key);
+  }
+  const version = exactVersion(range) ? keys.find(key => key === range) : semver.maxSatisfying(keys, range);
+  if (!version) throw new Error(file + "：没有满足 " + range + " 的版本");
+  const manifest = versionPath(versions[version], file + " versions." + version);
+  const selected = address(file, manifest);
+  const doc = await document(selected);
+  if (doc.version !== version || (root.name !== undefined && root.name !== doc.name)) {
+    throw new Error(selected + "：发行项目名或版本不符 " + (root.name ?? "") + "@" + version);
+  }
+  return { doc, file: selected, manifest };
+}
+
+export async function release(parent: string, source: string, chain: string[] = [], range?: string): Promise<Pin | undefined> {
   const file = address(parent, source);
   if (chain.includes(file)) throw new Error("发行依赖循环：" + [...chain, file].join(" -> "));
-  const doc = await document(file);
-  if (!("artifacts" in doc) && !file.startsWith("https:")) {
+  const { doc, file: selected, manifest } = await selectedManifest(file, range);
+  if (!manifest && !("artifacts" in doc) && !file.startsWith("https:")) {
     checkRuntime(doc.runtime, file);
     return undefined;
   }
-  return resolveRelease(doc, file, source, chain);
+  const pin = await resolveRelease(doc, selected, source, chain);
+  if (manifest) pin.manifest = manifest;
+  return pin;
 }
 
-// 发布前读取暂存清单，依赖仍以最终发行位置为基准。
-export async function resolveRelease(doc: Record<string, unknown>, file: string, source = file, chain: string[] = []) {
+// 查询只检查当前发行清单，不沿依赖或制品地址继续下载。
+export function releaseMetadata(raw: Json, file: string, source = file) {
   try {
+    const doc = fields(expandManifest(raw), "清单");
     const variants = fields(doc.artifacts, "artifacts");
     const chosen = Object.hasOwn(variants, platform) ? platform : "default";
     if (!Object.hasOwn(variants, chosen)) throw new Error("没有匹配平台 " + platform + " 或 default 的制品");
-    const plugins: Pins = Object.create(null);
-    const result = pinData(doc, source, plugins, chosen, variants[chosen]);
-    for (const [alias, ref] of Object.entries(dependencies(doc, file))) {
+    const pin = pinData(doc, source, Object.create(null), chosen, variants[chosen]);
+    return { pin, refs: dependencies(doc, file) };
+  } catch (cause) {
+    throw new Error(file + "：" + (cause instanceof Error ? cause.message : "发行描述无效"), { cause });
+  }
+}
+
+// 发布前读取暂存清单，依赖仍以最终发行位置为基准。
+export async function resolveRelease(doc: Json, file: string, source = file, chain: string[] = []) {
+  const { pin, refs } = releaseMetadata(doc, file, source);
+  try {
+    for (const [alias, ref] of Object.entries(refs)) {
       const child = await release(file, ref, [...chain, file]);
       if (!child) throw new Error(alias + "：运行依赖需要发行描述");
-      plugins[alias] = child;
+      pin.plugins[alias] = child;
     }
-    return result;
+    return pin;
   } catch (cause) {
     throw new Error(file + "：" + (cause instanceof Error ? cause.message : "发行描述无效"), { cause });
   }

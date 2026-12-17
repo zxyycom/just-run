@@ -1,0 +1,34 @@
+name: notebook
+version: 1.0.0
+description: 整理笔记标题
+
+exports:
+  cli:
+    notes:
+      help: |
+        在本地整理标题。先试 {name} title --help 查看子命令。
+      commands:
+        title: $/defs/titles
+        count <text>: $count
+  actions:
+    count:
+      module: ./text.mjs#count
+      description: 返回去除首尾空白后的字符数
+      schema:
+        type: object
+        required: [text]
+        properties:
+          text: {type: string, minLength: 1}
+      resultSchema: {type: integer, minimum: 0}
+
+defs:
+  titles:
+    description: 调整标题
+    commands:
+      format <text> [--upper]:
+        description: 去掉标题两端的空白
+        help: |
+          标题中有空格时，请用引号包起来。
+        call: ./text.mjs#format
+        examples:
+          - title format "Quick start" --upper

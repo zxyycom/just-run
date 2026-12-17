@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { digest } from "./bindings.ts";
-import { loadBinding, readDocument } from "./config.ts";
+import { loadBinding, readManifest } from "./config.ts";
 import { projectRef } from "./install-release.ts";
 import { selectProject } from "./install.ts";
 import { object, type Binding, type Quotas } from "./model.ts";
@@ -39,9 +39,9 @@ async function projectAction(host: string, spec: Record<string, unknown>, frozen
     throw new Error("受信项目需要 project、alias、action 和可选的 version");
   }
   const owner = resolve(dirname(host), project);
-  const doc = await readDocument(owner);
+  const doc = await readManifest(owner);
   const ref = object(doc) && object(doc.plugins) && Object.hasOwn(doc.plugins, alias) ? doc.plugins[alias] : undefined;
-  const source = ref === undefined ? undefined : projectRef(ref, owner + " plugins." + alias, true);
+  const source = ref === undefined ? undefined : projectRef(ref, owner + " plugins." + alias, true, alias);
   if (!source) throw new Error(owner + "：未声明项目依赖 " + alias);
   const { file, pin, origin } = await selectProject(owner, alias, source, version);
   if (!pin) throw new Error(alias + "：托管只接受已安装的发行项目，请先发布并安装");

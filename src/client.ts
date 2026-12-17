@@ -4,7 +4,6 @@ import { createReadStream } from "node:fs";
 import { link, open, unlink } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { fingerprint } from "./blobs.ts";
 import { readDocument } from "./config.ts";
 import type { Resolvers } from "./inputs.ts";
@@ -47,8 +46,8 @@ export type Connection = {
 
 // 不看子进程的控制台输出。只在它完成初始化或报告端口竞争后重新验证服务。
 async function start(config: string) {
-  const entry = import.meta.url.endsWith("/client.ts") ? fileURLToPath(new URL("./cli.ts", import.meta.url)) : process.argv[1];
-  const child = spawn(process.execPath, [entry, "serve", config], {
+  const { entry } = await import("../plugins/just-run/service/child.ts");
+  const child = spawn(process.execPath, [entry, "--jr-worker", "service", config], {
     windowsHide: true, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   try {
@@ -65,7 +64,7 @@ async function start(config: string) {
       });
       child.once("exit", () => {
         clearTimeout(timeout);
-        reject(new Error("调度器启动时退出，请用 serve 检查配置与状态"));
+        reject(new Error("调度器启动时退出，请检查配置与状态"));
       });
     });
   } finally {

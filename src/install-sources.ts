@@ -1,8 +1,8 @@
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, win32 } from "node:path";
 import { text } from "./config.ts";
-import { address, document, projectName, release, type NamedProject, type Pin } from "./install-release.ts";
+import { address, document, projectName, release, releaseMetadata, selectedManifest, type NamedProject, type Pin } from "./install-release.ts";
 import { object } from "./model.ts";
 
 export function home() {
@@ -46,20 +46,30 @@ async function sources(only?: string): Promise<Source[]> {
   return [selected];
 }
 
-async function lookup(source: Source, project: string) {
+// 安装和查询共用索引解析。指定项目时只解析该项，不访问旁支清单。
+async function manifests(source: Source, only?: string) {
+  if (only !== undefined) projectName(only, source.name + " 项目名");
+  const files: { project: string; file: string }[] = [];
   if ("path" in source) {
-    const file = join(source.path, project, "jr.yaml");
-    if (await lstat(file).catch(absent)) return file;
-    return;
+    const names = only !== undefined ? [only] : (await readdir(source.path, { withFileTypes: true }).catch(absent) ?? [])
+      .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+    for (const project of names) {
+      const file = join(source.path, project, "jr.yaml");
+      if (await lstat(file).catch(absent)) files.push({ project: projectName(project, file), file });
+    }
+    return files;
   }
   const { plugins } = await document(source.url);
   if (!object(plugins)) throw new Error(source.name + "：索引需要 plugins 对象");
-  if (!Object.hasOwn(plugins, project)) return;
-  const ref = text(plugins[project], source.name + " plugins." + project);
-  if (ref.trim() !== ref || /^[/?#]|^[a-z][\w+.-]*:|[\\\x00-\x1f]/i.test(ref)) {
-    throw new Error(source.name + "：索引需要相对发行清单路径");
+  for (const project of only !== undefined ? [only] : Object.keys(plugins)) {
+    if (!Object.hasOwn(plugins, project)) continue;
+    const ref = text(plugins[project], source.name + " plugins." + project);
+    if (ref.trim() !== ref || /^[/?#]|^[a-z][\w+.-]*:|[\\\x00-\x1f]/i.test(ref)) {
+      throw new Error(source.name + "：索引需要相对发行清单路径");
+    }
+    files.push({ project: projectName(project, source.name + " plugins"), file: address(source.url, ref) });
   }
-  return address(source.url, ref);
+  return files;
 }
 
 // 本地源目录只属于当前机器。传递依赖及制品地址也不能把绝对路径带入使用方锁。
@@ -74,20 +84,42 @@ function portable(pin: Pin) {
   }
 }
 
-export async function namedRelease({ project, source }: NamedProject) {
+function fromSource(entry: Source, project: string, file: string, pin: Pin) {
+  if (pin.name !== project) throw new Error(file + "：发行项目名不符 " + project);
+  if ("path" in entry) {
+    pin.source = project + "/jr.yaml";
+    portable(pin);
+  }
+  pin.sourceName = entry.name;
+  return pin;
+}
+
+export async function sourceProjects(name: string, only?: string) {
+  const [entry] = await sources(name);
+  const pins: Pin[] = [];
+  for (const { project, file } of await manifests(entry, only)) {
+    const { doc, file: selected, manifest } = await selectedManifest(file);
+    const { pin } = releaseMetadata(doc, selected, file);
+    if (manifest) pin.manifest = manifest;
+    pins.push(fromSource(entry, project, file, pin));
+  }
+  return pins;
+}
+
+export async function namedRelease(
+  { project, source, version }: NamedProject,
+  cached?: (source: string, project: string, version?: string) => Promise<Pin | undefined>,
+) {
   const list = await sources(source);
   for (const entry of list) {
-    const file = await lookup(entry, project);
-    if (!file) continue;
-    const pin = await release(file, file);
+    const saved = await cached?.(entry.name, project, version);
+    if (saved) return { pin: saved };
+    const [match] = await manifests(entry, project);
+    if (!match) continue;
+    const { file } = match;
+    const pin = await release(file, file, [], version);
     if (!pin) throw new Error(file + "：需要带 artifacts 的发行描述");
-    if (pin.name !== project) throw new Error(file + "：发行项目名不符 " + project);
-    if ("path" in entry) {
-      pin.source = project + "/jr.yaml";
-      portable(pin);
-    }
-    pin.sourceName = entry.name;
-    return { pin, file };
+    return { pin: fromSource(entry, project, file, pin) };
   }
   const checked = list.map(entry => "path" in entry ? entry.name + " (" + entry.path + ")" : entry.name);
   throw new Error(project + "：未找到发行清单，请检查源 " + checked.join("、") + " 和 sources.yaml");

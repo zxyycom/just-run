@@ -1,3 +1,4 @@
+import { createExpansion, merge } from "../plugins/dsl/expansion.ts";
 import parseYaml from "../plugins/yaml.ts";
 import { asJson, slotsOf } from "./bindings.ts";
 import { child, object, type Binding, type Json, type Quotas, type Schedule, type Task } from "./model.ts";
@@ -34,47 +35,6 @@ export function parseRequest(text: string, format: "yaml" | "json"): Json {
     if (error instanceof RangeError) throw new Error("请求结构过深或过大");
     throw error;
   }
-}
-
-type Part = {
-  source: string;
-  value: null | boolean | number | string | Part[] | Map<string, Part>;
-  call?: boolean;
-};
-
-// 每次引用都独立展开，可以直接合入左侧；被替换的值和它的来源一起丢弃。
-function merge(left: Part, right: Part): Part {
-  if (left.call || right.call || !(left.value instanceof Map && right.value instanceof Map)) return right;
-  for (const [key, part] of right.value) {
-    const prior = left.value.get(key);
-    left.value.set(key, prior ? merge(prior, part) : part);
-  }
-  return left;
-}
-
-function reference(root: Json, ref: Json, at: string) {
-  if (typeof ref !== "string" || !(ref === "#" || ref.startsWith("#/"))) {
-    throw new Error(at + "：$ref 只接受文档内 # JSON Pointer");
-  }
-  let source: string;
-  try {
-    source = decodeURIComponent(ref.slice(1));
-  } catch {
-    throw new Error(at + "：$ref 百分号编码无效");
-  }
-  if (/~(?![01])/.test(source)) throw new Error(at + "：$ref 仅支持 ~0 和 ~1 转义");
-  let value = root;
-  for (const segment of source.split("/").slice(1)) {
-    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
-    if (Array.isArray(value) && /^(0|[1-9]\d*)$/.test(key) && Object.hasOwn(value, key)) {
-      value = value[Number(key)];
-    } else if (object(value) && Object.hasOwn(value, key)) {
-      value = value[key];
-    } else {
-      throw new Error(at + "：$ref 引用不存在，#" + source);
-    }
-  }
-  return { value, source };
 }
 
 // 保留当前层还能匹配的槽位后缀，只有跨数组时 * 才作通配符。
@@ -137,54 +97,16 @@ export function expandRequest(request: unknown, registry: Slots): { tasks: Task[
   if (!object(root)) throw new Error("请求顶层必须是对象");
   fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");
   const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
-  const unused = new Map<Json, string>();
-  if ("defs" in root) {
-    if (!object(root.defs)) throw new Error("/defs：需要对象");
-    for (const [name, value] of Object.entries(root.defs)) {
-      if (value !== null && typeof value === "object") unused.set(value, child("/defs", name));
-    }
-  }
-
-  // 全批次共享预算，重复引用、被覆盖的分支和模板的每次实例化都计入。
-  let nodes = 100_000;
-  let characters = 16 * 1024 * 1024;
-  const resolving = new Set<string>();
-
-  function read(value: Json, source: string, slots: readonly string[], depth = 0): Part {
-    unused.delete(value);
-    characters -= source.length + (typeof value === "string" ? value.length : 0);
-    if (object(value) && typeof value.$ref === "string") characters -= value.$ref.length;
-    if (--nodes < 0 || depth > 100 || characters < 0) throw new Error(source + "：请求展开超限");
-    if (Array.isArray(value)) {
-      return { source, value: value.map((item, i) => read(item, child(source, i), descend(slots, i), depth + 1)) };
-    }
-    if (!object(value)) return { source, value };
-
-    const keys = Object.keys(value);
-    if ("$ref" in value || "$merge" in value) {
-      if (keys.length !== 1) throw new Error(source + "：$ref、$merge 不允许同级字段");
-      if ("$ref" in value) {
-        const target = reference(root, value.$ref, source);
-        if (resolving.has(target.source)) throw new Error(source + "：循环引用 #" + target.source);
-        resolving.add(target.source);
-        const part = read(target.value, target.source, slots, depth + 1);
-        resolving.delete(target.source);
-        return part;
-      }
-      const items = value.$merge;
-      if (!Array.isArray(items) || !items.length) throw new Error(source + "/$merge：必须是非空数组");
-      return items.map((item, i) => read(item, source + "/$merge/" + i, slots, depth + 1)).reduce(merge);
-    }
-
-    const op = slots.includes("") && keys.find(key => key.startsWith("$"));
-    if (op && (keys.length !== 1 || op === "$")) throw new Error(source + "：调用必须是单键 $实例名 对象");
-    const parts = new Map<string, Part>();
-    for (const key of keys) {
-      const next = op ? slotsOf(registry.get(op.slice(1))) : descend(slots, key);
-      parts.set(key, read(value[key], child(source, key), next, depth + 1));
-    }
-    return { source, value: parts, call: !!op };
-  }
+  const { read, collect, checkUnused } = createExpansion<readonly string[]>(root, {
+    label: "请求",
+    descend,
+    call(slots, keys, source) {
+      const op = slots.includes("") && keys.find(key => key.startsWith("$"));
+      if (!op) return;
+      if (keys.length !== 1 || op === "$") throw new Error(source + "：调用必须是单键 $实例名 对象");
+      return slotsOf(registry.get(op.slice(1)));
+    },
+  });
 
   const ids = new Set<string>();
   function task(id: Json, run: Json, path: string, diff?: Json): Task {
@@ -211,18 +133,7 @@ export function expandRequest(request: unknown, registry: Slots): { tasks: Task[
     }
 
     const sources: Task["sources"] = {};
-    function collect(part: Part, at: string): Json {
-      characters -= at.length;
-      if (characters < 0) throw new Error(part.source + "：请求展开超限");
-      sources[at] = part.source;
-      const value = part.value;
-      if (Array.isArray(value)) return value.map((item, i) => collect(item, child(at, i)));
-      if (value instanceof Map) {
-        return Object.fromEntries(Array.from(value, ([key, item]) => [key, collect(item, child(at, key))]));
-      }
-      return value;
-    }
-    return { id, action, input: collect(input, ""), sources };
+    return { id, action, input: collect(input, sources), sources };
   }
 
   let tasks: Task[];
@@ -247,6 +158,6 @@ export function expandRequest(request: unknown, registry: Slots): { tasks: Task[
   }
 
   // 未用的定义也须是合法组合，不能藏外部引用或循环；没有调用方时不解释插件名。
-  for (const [value, source] of unused) read(value, source, []);
+  checkUnused([]);
   return { tasks, schedule };
 }

@@ -40,8 +40,9 @@ function fixture(t: TestContext) {
   };
   function jr(args: string[], { error, requests = [] }: { error?: RegExp; requests?: string[] } = {}) {
     put("app/requests", "");
+    const global = !args[0].includes(".");
     const result = spawnSync(process.execPath, ["--import", import.meta.url, cli, ...args], {
-      cwd: at("app"), env, encoding: "utf8", windowsHide: true, timeout: 30_000,
+      cwd: at("app"), env: { ...env, JR_INVOKED_AS: global ? "global-jr" : "jr" }, encoding: "utf8", windowsHide: true, timeout: 30_000,
     });
     if (result.error) throw result.error;
     const context = "jr " + args.join(" ") + "\n" + result.stderr;
@@ -74,11 +75,14 @@ if (!import.meta.main) {
     throw new Error("未声明的请求：" + url);
   };
 } else {
-  await test("默认源中 local 优先于 official，按名称安装可同时链接命令", t => {
+  await test("默认源中 local 优先于 official，下载后显式启用并链接命令", t => {
     const { at, jr, publish } = fixture(t);
     publish("sources/local", 1);
     publish("sources/official", 9);
-    jr(["install", "stamp", "--link"]);
+    jr(["install", "stamp"]);
+    assert(!existsSync(at("home/jr.lock")));
+    jr(["use", "stamp"]);
+    jr(["link", "stamp"]);
     assert(existsSync(at(process.platform === "win32" ? "home/bin/stamp.cmd" : "home/bin/stamp")));
     assert.equal(jr(["stamp"]), "1");
   });
@@ -88,13 +92,13 @@ if (!import.meta.main) {
     publish(first.path, 1);
     publish(second.path, 9);
     configure({ name: "empty", path: "feeds/empty" }, first, second, remote);
-    jr(["install", "stamp"]);
+    jr(["use", "stamp"]);
     assert.equal(jr(["stamp"]), "1");
     publish(first.path, 2);
     configure(second, remote, first);
-    jr(["install", "stamp"]);
+    jr(["install"]);
     assert.equal(jr(["stamp"]), "1");
-    jr(["update", "--global", "stamp"]);
+    jr(["update", "stamp", "--latest"]);
     assert.equal(jr(["stamp"]), "2");
   });
 
@@ -104,7 +108,7 @@ if (!import.meta.main) {
     publish(first.path, 1);
     jr(["install", "stamp", "--source", "backup"], { error: /stamp.*未找到.*backup/ });
     publish(second.path, 9);
-    jr(["install", "stamp", "--source", "backup"]);
+    jr(["use", "stamp", "--source", "backup"]);
     assert.equal(jr(["stamp"]), "9");
   });
 
@@ -127,7 +131,7 @@ if (!import.meta.main) {
     origin.publish(second.path, 9);
     const app = "plugins: {marker: {project: stamp}, alt: {project: stamp, source: backup}}";
     origin.put("app/jr.yaml", app);
-    origin.jr(["install"]);
+    origin.jr(["install", "--project", "."]);
     const saved = origin.read("app/jr.lock");
     assert(!saved.includes(basename(origin.at("."))), "项目锁含本机临时路径");
 
@@ -140,17 +144,17 @@ if (!import.meta.main) {
     publish(second.path, 9);
     publish(moved.path, 1);
     publish(moved.path, 2);
-    jr(["install"]);
+    jr(["install", "--project", "."]);
     assert.equal(jr(["marker.stamp"]), "1");
     // 两个源都已有新版；更新 marker 不能顺带刷新 alt。
     publish(second.path, 10);
-    jr(["update", "marker"]);
+    jr(["update", "--project", ".", "marker"]);
     assert.equal(jr(["marker.stamp"]), "2");
     assert.equal(jr(["alt.stamp"]), "9");
     const updated = read("app/jr.lock");
     assert(!updated.includes(basename(at("."))), "更新后项目锁含本机临时路径");
     publish(moved.path, 3, "digest");
-    jr(["update", "marker"], { error: /main\.mjs.*摘要不符/ });
+    jr(["update", "--project", ".", "marker"], { error: /main\.mjs.*摘要不符/ });
     assert.equal(read("app/jr.lock"), updated);
     assert.equal(jr(["marker.stamp"]), "2");
   });
@@ -159,18 +163,18 @@ if (!import.meta.main) {
     const { configure, jr, put, publish, read } = fixture(t);
     configure(first);
     publish(first.path, 1);
-    jr(["install", "stamp"]);
+    jr(["use", "stamp"]);
     const moved = { ...first, path: "feeds/relocated" };
     configure(moved);
     publish(moved.path, 1);
-    jr(["install", "stamp"]);
-    assert(read("home/jr.lock").includes("relocated"), "本机锁仍指向原目录");
+    jr(["install"]);
+    assert(!read("home/jr.lock").includes("relocated"), "锁保留逻辑来源");
     const { doc } = edition(1);
     const changed = "console.log(2);";
     doc.artifacts.default["main.mjs"].sha256 = hash("sha256", changed);
     put("home/" + moved.path + "/stamp/jr.yaml", doc);
     put("home/" + moved.path + "/stamp/1.0.0/main.mjs", changed);
-    jr(["update", "--global", "stamp"], { error: /同版发行内容摘要不符/ });
+    jr(["update", "stamp"], { error: /同版发行内容摘要不符/ });
     assert.equal(jr(["stamp"]), "1");
   });
 
@@ -179,7 +183,7 @@ if (!import.meta.main) {
     configure(remote);
     jr(["install", "unlisted"], { error: /unlisted.*未找到.*mirror/, requests: [index] });
     jr(["install", "absolute"], { error: /索引.*相对/, requests: [index] });
-    jr(["install", "stamp"], { requests: [index, manifest, artifact] });
+    jr(["use", "stamp"], { requests: [index, manifest, artifact] });
     assert.equal(jr(["stamp"]), "4");
   });
 
@@ -198,13 +202,13 @@ if (!import.meta.main) {
     put("app/jr.yaml", "plugins: {live: ../author/jr.yaml}");
     put("author/jr.yaml", "exports: {cli: {show: ./show.mjs}}");
     put("author/show.mjs", "console.log('source');");
-    jr(["install"]);
+    jr(["install", "--project", "."]);
     assert.equal(jr(["live.show"]), "source");
     const { code, doc } = edition(5, "direct");
     put("direct/jr.yaml", doc);
     put("direct/5.0.0/main.mjs", code);
-    jr(["install", "../direct/jr.yaml"]);
-    jr(["install", manifest], { requests: [manifest, artifact] });
+    jr(["use", "../direct/jr.yaml"]);
+    jr(["use", manifest], { requests: [manifest, artifact] });
     assert.equal(jr(["direct"]), "5");
     assert.equal(jr(["stamp"]), "4");
   });

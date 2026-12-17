@@ -1,0 +1,135 @@
+// node workflows/discovery.ts：只读发现，HTTPS 由进程内样本提供。
+import assert from "node:assert/strict";
+import { mkdir, mkdtempDisposable, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { queryEntries } from "../src/discovery.ts";
+
+await using tmp = await mkdtempDisposable(join(tmpdir(), "jr discovery-"));
+async function put(file: string, value: unknown) {
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(value));
+}
+
+// 观察与 CLI 相同的 JSON 边界，避免把省略的可选字段当成已返回的数据。
+async function query(...args: Parameters<typeof queryEntries>) {
+  return JSON.parse(JSON.stringify(await queryEntries(...args)));
+}
+
+const schema = { type: "object", properties: { key: { type: "string" } } };
+const action = { module: "internal.mjs", schema, example: "run: {${name}: {key: a}}", help: "按键查询" };
+
+await test("本地同名动作和结构化命令都可发现，列表精简，详情不泄露执行入口", async () => {
+  process.env.JR_HOME = join(tmp.path, "empty-home");
+  const file = join(tmp.path, "app/jr.yaml");
+  await put(file, {
+    name: "app", description: "查阅", plugins: { hidden: "./hidden.mjs" },
+    exports: {
+      actions: { lookup: action },
+      cli: { lookup: { help: "使用 {name} get 查询", commands: { get: "./internal.mjs#read" } } },
+    },
+  });
+  const list = await query("plugin", {}, file);
+  const common = { name: "lookup", project: "app", version: "local", description: "查阅" };
+  const byKind = (a: { kind: string }, b: { kind: string }) => a.kind.localeCompare(b.kind);
+  assert.deepEqual(list.sort(byKind), [{ ...common, kind: "action" }, { ...common, kind: "cli" }]);
+  const details = await query("plugin", { name: "lookup" }, file);
+  assert.deepEqual(details.sort(byKind), [
+    { ...common, kind: "action", schema, help: "按键查询", example: "run: {$lookup: {key: a}}" },
+    { ...common, kind: "cli", help: "使用 lookup get 查询" },
+  ]);
+});
+
+await test("命令详情用最终名称补全相对示例，保留完整示例和显式 example", async () => {
+  process.env.JR_HOME = join(tmp.path, "examples-home");
+  const file = join(tmp.path, "consumer/jr.yaml");
+  await put(file, { plugins: { book: "./tools.yaml" } });
+  await put(join(tmp.path, "consumer/tools.yaml"), { exports: { cli: {
+    notes: { examples: ["get A", "get B"], "get <id>": "./read.mjs" },
+    list: { examples: "jr {name} A", "<id>": "./list.mjs" },
+    read: { examples: ["read A"], "<id>": "./read.mjs" },
+    save: { example: "jr save A", examples: ["B"], "<id>": "./save.mjs" },
+  } } });
+  assert.equal((await query("plugin", { name: "book.notes" }, file)).example, "book.notes get A");
+  assert.equal((await query("plugin", { name: "book.list" }, file)).example, "jr book.list A");
+  assert.equal((await query("plugin", { name: "book.read" }, file)).example, "book.read A");
+  assert.equal((await query("plugin", { name: "book.save" }, file)).example, "jr save A");
+});
+
+await test("全局清单分别改名两个同名命令，只按挂载名发现，不导入实现", async () => {
+  const home = process.env.JR_HOME = join(tmp.path, "custom-home");
+  for (const name of ["left", "right"]) {
+    await put(join(home, name + ".yaml"), { exports: { cli: {
+      show: { description: name, commands: { read: "./missing.mjs" } }, hidden: "./private.mjs",
+    } } });
+  }
+  await put(join(home, "jr.yaml"), {
+    plugins: { a: "./left.yaml", b: "./right.yaml" },
+    exports: { cli: { one: "a#cli/show", two: "b#cli/show" } },
+  });
+  const list = await query("plugin", {});
+  assert.deepEqual(list.map((item: { name: string }) => item.name).sort(), ["one", "two"]);
+  assert.equal((await query("plugin", { name: "two" })).description, "right");
+  await assert.rejects(query("plugin", { name: "hidden" }), /找不到公开入口.*hidden/);
+});
+
+// 故意不提供依赖、模块或外置 Schema，发现只需要入口所在的发行清单。
+const release = {
+  name: "store", version: "2.0.0", description: "归档", plugins: { private: "./child.yaml" },
+  defs: { shared: { ...action, resultSchema: "./out.json" } },
+  exports: { actions: { lookup: "$/defs/shared" }, cli: { save: "internal.mjs" } },
+  artifacts: { default: {
+    "internal.mjs": { url: "./internal.mjs", sha256: "a".repeat(64) },
+    "out.json": { url: "./out.json", sha256: "b".repeat(64) },
+  } },
+};
+
+await test("指定目录源查询项目和入口，展开清单声明，不安装、不回退", async () => {
+  const home = process.env.JR_HOME = join(tmp.path, "directory-home");
+  await put(join(home, "sources/local/store/jr.yaml"), release);
+  const source = "local";
+  const project = { name: "store", source, version: "2.0.0", description: "归档" };
+  assert.deepEqual(await query("project", { source }), [project]);
+  const info = await query("project", { name: "store", source });
+  assert.deepEqual(info.entries.map((item: { name: string }) => item.name).sort(), ["lookup", "save"]);
+  const lookup = await query("plugin", { name: "lookup", source });
+  assert.partialDeepStrictEqual(lookup, {
+    project: "store", source: "local", schema, resultSchema: "./out.json", example: "run: {$lookup: {key: a}}",
+  });
+  assert(!("module" in lookup) && !("spec" in lookup));
+  await assert.rejects(query("project", { name: "store", source: "official" }), /store.*official/);
+  await assert.rejects(query("project", { name: "..", source }), /名称无效/);
+  await assert.rejects(query("plugin", { version: "2.0.0" }), /找不到 jr\.yaml/);
+  assert.deepEqual(await readdir(home), ["sources"]);
+});
+
+await test("HTTPS 按项目定向查询；同名入口跨项目完整返回，只读取索引和清单", async t => {
+  const home = process.env.JR_HOME = join(tmp.path, "https-home");
+  const index = "https://fixture.invalid/index.yaml";
+  const first = "https://fixture.invalid/v2/store.yaml";
+  const second = "https://fixture.invalid/other.yaml";
+  await put(join(home, "sources.yaml"), { sources: [{ name: "team", url: index }] });
+  const requests = new Set<string>();
+  t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+    const { method, url } = new Request(...args);
+    requests.add(method + " " + url);
+    if (url === index) return Response.json({ plugins: { store: "v2/store.yaml", other: "other.yaml" } });
+    if (url === first) return Response.json(release);
+    if (url === second) return Response.json({ ...release, name: "other", exports: { cli: { lookup: "internal.mjs" } } });
+    throw new Error("越界请求：" + url);
+  });
+  const source = "team";
+  const info = await query("project", { name: "store", source });
+  assert.equal(info.source, "team");
+  assert.deepEqual(requests, new Set(["GET " + index, "GET " + first]));
+  requests.clear();
+  const list = await query("plugin", { source });
+  assert.deepEqual(list.map((item: { project: string; name: string }) => [item.project, item.name]).sort(),
+    [["other", "lookup"], ["store", "lookup"], ["store", "save"]]);
+  for (const item of list) assert(!("schema" in item || "example" in item || "help" in item));
+  const details = await query("plugin", { name: "lookup", source });
+  assert.deepEqual(details.map((item: { project: string }) => item.project).sort(), ["other", "store"]);
+  assert.deepEqual(requests, new Set(["GET " + index, "GET " + first, "GET " + second]));
+  assert.deepEqual(await readdir(home), ["sources.yaml"]);
+});

@@ -13,6 +13,7 @@
 
 ```powershell
 $jr = (Resolve-Path src/cli.ts).Path
+$env:JR_INVOKED_AS = 'global-jr'
 $lab = [IO.Directory]::CreateTempSubdirectory("jr-demo-").FullName
 $env:JR_HOME = Join-Path $lab home
 $env:JR_GENERATE_PROVIDER = (Resolve-Path examples/generate/offline.mjs).Path
@@ -22,7 +23,7 @@ try {
   node $jr publish "$lab/dist" "$env:JR_HOME/sources/local/generate"
 } finally { Pop-Location }
 Set-Location $lab
-node $jr install generate --source local
+node $jr use generate --source local
 node $jr generate profiles
 'run: {$demo: {model: echo, prompt: hello}}' | Set-Content demo.yaml
 node $jr generate preview demo.yaml
@@ -57,7 +58,7 @@ node $jr generate status trial/receipt.json
 
 ## 托管生成
 
-1. **安装项目依赖**：在使用方的 `jr.yaml` 中[声明依赖](../../docs/installation.md#在本地项目中按名称声明依赖)，执行 `jr install`。沿用离线示例时，在 `$lab/jr.yaml` 写入 `plugins: {media: {project: generate, source: local}}`，在 `$lab` 运行 `node $jr install`。
+1. **安装项目依赖**：在使用方的 `jr.yaml` 中[声明依赖](../../docs/installation.md#在本地项目中按名称声明依赖)，执行 `global-jr install --project .`。沿用离线示例时，在 `$lab/jr.yaml` 写入 `plugins: {media: {project: generate, source: local}}`，在 `$lab` 运行 `node $jr install --project .`。
 2. **配置服务进程**：沿用安装时的 `JR_HOME`，将 `JR_GENERATE_ROOT` 设为服务状态文件同级 `blobs` 目录的绝对路径。运行时绑定渠道的服务还需设置 `JR_GENERATE_PROVIDER`。
 3. **绑定动作**：按[服务配置](../../docs/hosting.md#准备与连接)设置连接和状态文件。下例配置与使用方清单同目录，首次初始化时将 `media.generate` 绑定为 `shot`：
 
@@ -70,4 +71,4 @@ init:
 
 示例中 `submit` 限制并发提交数。异步任务保存上游单号后即归还名额。用离线渠道提交 `run: {$shot: {profile: demo, model: echo, prompt: hello}}`，凭[提交号](../../docs/hosting.md#根据回执继续)核对 `result.files`，按摘要[取件](../../docs/hosting.md#传入文件与取件)。
 
-换版时在使用方执行 `jr update media`，由管理员[激活新版](../../docs/hosting.md#激活项目动作)。旧单接续需保留原制品和匹配的渠道。自行组合上传与生成实例见[回环示例](../../examples/generate/README.md)。
+换版时在使用方执行 `global-jr update media --project .`，由管理员[激活新版](../../docs/hosting.md#激活项目动作)。旧单接续需保留原制品和匹配的渠道。自行组合上传与生成实例见[回环示例](../../examples/generate/README.md)。

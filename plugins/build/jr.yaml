@@ -1,0 +1,16 @@
+name: jr-builder
+description: 构建和发布项目
+
+exports:
+  cli:
+    build [out]:
+      description: 构建当前项目，默认输出到 dist/
+      output: terminal
+      call: $build
+    publish [dir] [feed]:
+      description: 从制品目录发布到发行目录，默认从 dist/ 到 feed/
+      output: terminal
+      call: $publish
+  actions:
+    build: ./commands.ts#build
+    publish: ./commands.ts#publish

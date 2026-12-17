@@ -20,7 +20,7 @@ const reader = join(tmp.path, "reader");
 const outside = join(tmp.path, "outside");
 const feed = join(tmp.path, "feed");
 const home = join(tmp.path, "home");
-const env = { ...process.env, JR_HOME: home };
+const env = { ...process.env, JR_HOME: home, JR_INVOKED_AS: "global-jr" };
 
 function run(cwd: string, entry: string, ...args: string[]) {
   const { error, status, stdout, stderr } = spawnSync(process.execPath, [entry, ...args],
@@ -71,7 +71,7 @@ console.log("mdpeek 0.1.0：独立命令正文、引用、探测、预算和参�
 await rename(standalone, join(tmp.path, "standalone.mjs"));
 
 await cp(join(example, "reader"), reader, { recursive: true });
-jr(reader, "install");
+jr(reader, "install", "--project", ".");
 assert(existsSync(join(reader, "jr.lock")));
 const query = { file: "a.md", depth: 1 };
 async function request(data: unknown) {
@@ -99,12 +99,13 @@ console.log("本地安装、直接与上游供值、读取检查报告、并发�
 const windows = process.platform === "win32";
 const bin = join(home, "bin");
 const link = join(bin, windows ? "mdpeek.cmd" : "mdpeek");
-jr(outside, "install", join(feed, "jr.yaml"), "--global");
+jr(outside, "use", join(feed, "jr.yaml"));
 await rename(feed, join(tmp.path, "offline"));
 assert(!existsSync(link));
 const entries = jr(outside, "plugin", "list");
 assert.equal(entries.length, 1);
 const [tool] = entries;
+assert(!("example" in tool));
 assert.match(tool.description, /阅读 Markdown 及关联文档/);
 assert.deepEqual([tool.kind, tool.name, tool.project, tool.version], ["cli", "mdpeek", "mdpeek", "0.1.0"]);
 const info = jr(outside, "plugin", "info", tool.name);

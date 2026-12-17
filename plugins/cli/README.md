@@ -1,109 +1,149 @@
-# 把已有 CLI 换成 CLI 插件
+# 用清单声明命令行
 
-要保留现有 Node 命令的参数和输出，在 [`exports.cli`](../../docs/projects.md#已有命令) 写脚本路径。希望把参数解析、帮助和输出交给插件时，把业务函数导出，再把命令入口换成 YAML。下面的例子让 `jr greet Ada --times 2` 和 `$greet` 共用一个普通函数。
+在 `exports.cli` 下给根命令命名，写出子命令、参数和调用目标。`jr` 自带这套解析能力，直接使用[笔记项目](../../examples/command-tree/jr.yaml)即可。自己解析参数的脚本仍可[直接声明路径](../../docs/projects.md#已有命令)；要在组合请求里处理原始参数数组，见 [`cli.command` 动作](#在组合请求中解析参数)。
 
-## 用本地源码试跑
+## 逐级查看帮助
 
-按[源码入口](../../docs/development.md#从本仓运行)准备 `jr`。假设自己的工具目录与 `just-run/` 相邻。以下三个文件均放在自己的工具目录。已有业务模块时，只需调整清单中的路径、函数名和参数映射。
+在 `examples/command-tree/` 中运行：
 
-`messages.mjs` 负责生成文本：
-
-```js
-export function greet({who, count, loud}) {
-  return (who + (loud ? "!" : ".") + "\n").repeat(count);
-}
+```sh
+jr notes --help
+jr notes title --help
+jr notes title format --help
+jr notes title format "Quick start" --upper
 ```
 
-`jr.yaml` 引入[插件项目](jr.yaml)，分别公开命令和动作：
+根帮助列出 `title` 和 `count`，`title` 帮助列出 `format`，最后一级显示参数、选项和示例。单独传 `-h` 或 `--help` 不调用业务函数；有子命令的节点不带参数时也显示帮助。最后一条命令才调用 [`format`](../../examples/command-tree/text.mjs)，传入 `{text: "Quick start", upper: true}`，输出 `QUICK START`。
+
+`description` 写一句摘要，`help` 可用 YAML 块文本写多段说明。帮助正文提到根命令时，建议写 `{name}`，例如 `help: "先试 {name} title --help"`。通过源码依赖 `book` 调用时，这句话会显示为 `先试 book.notes title --help`。
+
+`examples` 写一条或多条**相对根命令**的示例，即使写在叶子上也要从第一个子命令开始。示例中的 `title format "Quick start" --upper` 显示为 `notes title format "Quick start" --upper`。若要显示启动器，可写 `jr {name} title format "Quick start" --upper`。含 `{name}` 的示例会替换根名，不重复加前缀。
+
+`global-jr plugin info <命令名> --project .` 优先展示[入口的完整 `example`](../../docs/projects.md#查公开入口)。未写时，取根命令的第一条 `examples`，按最终命令名补全，例如 `book.notes title format "Quick start" --upper`。两者都没有时沿用项目的 `example`；项目也未提供时，详情省略该字段。
+
+## 路径与别名
+
+根命令名以 `exports.cli` 中公开的键为准（本例是 `notes`）。`alias` 和 `aliases` 只用于子命令。`book.notes` 中的 `book` 是[依赖别名](../../docs/projects.md#本地项目)。要把依赖的完整命令树改挂到自己的 `commands` 下，用 [`book#cli/notes`](../../docs/projects.md#组合已有命令)。
+
+下面是另一种写法：把[示例清单](../../examples/command-tree/jr.yaml)的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
 
 ```yaml
-name: greeter
-version: 1.0.0
-description: 问候
+commands:
+  "title format <text> [--upper]":
+    alias: fmt
+    call: ./text.mjs#format
+    examples:
+      - title format "Quick start" --upper
+  "count <text>": $count
+```
+
+- `title format` 和先写 `title`、再在它的 `commands` 里写 `format` 指向同一路径。相同前缀可合并；要给分组写帮助或公共选项，用子树。只有签名时可省掉外层 `commands`，与元数据同名的命令应放在 `commands` 内。
+- 子命令的 `alias: fmt`（或 `aliases: [fmt]`）使 `jr notes title fmt Hi --upper` 也输出 `HI`。别名只替代这一层命令词，不能与同级名称或别名重复。
+- 同一路径只能有一个调用签名。`commands` 里直接写 `"<text>": $count` 可为当前层提供默认签名。已匹配的字面子命令优先；要把同名词当输入，用 `--` 隔开。
+
+## 签名与选项
+
+先写字面命令词，再声明参数。以下是签名片段，调用时不输入尖括号、方括号或省略号。
+
+| 声明 | 传给函数的值 |
+| --- | --- |
+| `<text>`、`[label]` | 必填、可选位置参数，都是字符串。省略 `[label]` 时没有该字段 |
+| `<file...>`、`[tags...]` | 剩余位置参数组成字符串数组；前者至少一个，后者可为 `[]` |
+| `[--upper]` | 布尔开关，传入时为 `true`；没有默认值且未传时省略该字段 |
+| `--out-dir <path>`、`[--out-dir <path>]` | 必填、可选带值选项，默认是字符串。`<path>` 是帮助标签，字段名为 `outDir` |
+
+必填位置参数在可选参数前，多值只能是最后一个位置参数。`--` 后的内容都按位置参数读取，例如 `jr notes count -- --help` 统计的是 `--help` 本身。带值选项可写 `--out-dir work` 或 `--out-dir=work`。分组选项可放在子命令前后；只属于某个子命令的选项放在选中该命令后。
+
+在分组或调用节点上用 `options` 指定类型、字段、说明和默认值。以下是选项声明片段：
+
+```yaml
+options:
+  limit: {type: integer, field: count, default: 2, description: 最大数量}
+  out-dir: string
+  quiet: boolean
+  verbose: boolean
+exclusive: [quiet, verbose]
+```
+
+- 键名不带 `--`，`help` 保留。类型为 `string`、`integer`（安全整数）或 `boolean`。默认值须与类型一致。`--limit 3` 传入数字 `count: 3`，而位置参数 `<limit>` 收到的 `3` 仍是字符串。
+- `options` 中的选项无需再写入签名。两处同名时，签名控制必填与否和帮助标签，`options` 给出类型等细节。有默认值时可由默认值满足必填要求。位置名和选项名默认把 `-` 后的小写字母转为大写；`field` 可改选项目标字段。最终字段不能重复。
+- 分组的选项向下传递，子级可重定义同名选项。设为 `null` 可移除继承的选项，例如 [`project inspect`](../just-run/project/jr.yaml) 用 `source: null` 限定只读本地文件。默认签名自己的选项不传给兄弟命令。
+- 每个选项只能传一次；`exclusive` 列出互斥的选项名，只计算显式传入的选项。子级的有效选项须包含互斥组中的所有名称。
+
+例如，分组 `catalog` 声明了 `source: string`，子命令为 `info <name>`。写 `catalog --source local info x` 或 `catalog info x --source=local` 都传入 `{source: "local", name: "x"}`。分组的互斥规则也会合并检查子命令前后的选项。
+
+## 从首个位置参数起保留原文
+
+默认情况下，选项和帮助可以出现在位置参数之后。若后续输入本身可能是选项，在调用节点的 `call` 旁写 `stopAtPositional: true`：
+
+```yaml
+commands:
+  "exec <target> [input...]":
+    call: ./exec.mjs
+    stopAtPositional: true
+    options: {config: string}
+```
+
+- `exec --config local echo --help -1 -- --config` 传入 `{config: "local", target: "echo", input: ["--help", "-1", "--", "--config"]}`。带值选项的值不算位置参数。
+- `exec --config=local -h` 显示本层帮助。首项前的未知选项或缺值仍报错。若首项本身以 `-` 开头，用 `exec -- --help`，此时 `target` 是 `"--help"`，`input` 是 `[]`。
+- 位置参数数量仍按签名检查。无参命令拒绝多余参数。`stopAtPositional` 只作用于本次调用，不能和 `argv: true` 同用。
+
+## 转交原始参数
+
+已有函数自己处理参数时，在 `call` 旁写 `argv: true`。例如在空目录创建 `jr.yaml`：
+
+```yaml
+exports:
+  cli:
+    relay:
+      call: ./relay.mjs
+      argv: true
+```
+
+在同级 `relay.mjs` 写 `export default ({args}) => args;`。运行 `jr relay send --help` 输出 `["send","--help"]`，单独运行 `jr relay --help` 显示 `relay` 的帮助。
+
+- 目标接收 `{args: [...]}`，数组保留未消费的参数及顺序，包括 `--`。此节点不能再声明位置参数或选项，也不能继承选项。
+- 同层还有 `commands` 时，先用首个参数匹配子命令或别名；未匹配才交给本层的 `call`。例如 [Just Run 自己的命令树](../../jr.yaml)先匹配已挂载的命令，再将未匹配的参数交给根动作。
+- 若原脚本直接读 `process.argv`，用[脚本路径](../../docs/projects.md#已有命令)；直接指向 YAML 的命令收到的是数组，见 [`$input` 对照表](../../docs/plugins.md#项目入口)。
+
+## 调用目标与输出
+
+签名的值可以直接写目标，也可用 `call` 配合说明和选项。清单先展开[局部引用](../../docs/projects.md#复用声明)，如 `title: $/defs/titles`；`$count` 始终指向动作，即便定义中也有 `count`。以下三种目标默认接收按签名解析的具名对象：
+
+| 目标 | 调用方式 |
+| --- | --- |
+| `./text.mjs#format` | 相对清单定位 JS/TS 函数；省略 `#导出名` 时取默认导出 |
+| `$count`、`$book.count` | 使用声明项目中的动作绑定，保留[输入和结果约束](../../docs/plugins.md#模块与声明) |
+| `./command.yaml` | 运行组合请求，用 `{$input: {}}` 取得这个对象 |
+
+要应用 `count` 的 Schema，目标写 `$count`。直接写 `./text.mjs#count` 只选择函数，不会按文件名查找动作契约。
+
+默认原样写出字符串，其他结果输出一行 JSON。`output: json` 也会把字符串编码为 JSON。`output: terminal` 接收 [`stdout`、`stderr` 和 `exitCode`](../../docs/projects.md#yaml-命令的终端输出)。分组的 `output` 可由子级覆盖。参数错误退出 `2`；目标抛错、动作校验失败或终端结果无效退出 `1`，诊断写入标准错误。打包条件见[分发命令树](../../docs/distribution.md#分发命令树)。
+
+## 在组合请求中解析参数
+
+已有 YAML 命令直接接收参数数组时，可以显式引入 [`cli` 项目](jr.yaml)的 `command` 动作。在与 `just-run/` 相邻的空目录中使用以下 `jr.yaml`，把示例的 [`text.mjs`](../../examples/command-tree/text.mjs) 复制到同级：
+
+```yaml
 plugins:
   cli: ../just-run/plugins/cli/jr.yaml
+  format: ./text.mjs#format
 exports:
-  actions:
-    greet: ./messages.mjs#greet
   cli:
-    greet: {module: ./command.yaml, output: terminal}
+    title: {module: ./command.yaml, output: terminal}
 ```
 
-`command.yaml` 将 `--times` 映射到函数的 `count`，把原始参数交给插件：
+在同级 `command.yaml` 中传入原始参数，`action` 指定接收解析结果的动作：
 
 ```yaml
 run:
   $cli.command:
-    name: greet
+    name: title
     args: {$input: {}}
-    positional: [who]
+    positional: [text]
     options:
-      times: {type: integer, field: count, default: 1, description: 重复次数}
-      loud: {type: boolean, description: 使用感叹号}
-    action: {$greet: {}}
+      upper: {type: boolean}
+    action: {$format: {}}
 ```
 
-在工具目录运行 `jr greet --help` 查看帮助；`jr greet Ada --times 2 --loud` 输出两行 `Ada!`。要让其他动作使用结果，在[请求](../../docs/request-syntax.md)里直接写 `run: {$greet: {who: Ada, count: 2, loud: true}}`。命令行的默认值只对命令生效。
-
-## 参数与返回值
-
-以下字段由 [`command` 插件](command.ts)解释。命令行参数按 Node 的长选项解析，支持 `--` 终止选项。示例中 `cli` 是依赖别名。
-
-| 字段 | 用途 |
-| --- | --- |
-| `name`、`description` | 命令名和可选说明，用于生成 `-h`、`--help` |
-| `args` | 字符串数组，YAML 命令用 `{$input: {}}` 取得 |
-| `positional` | 按顺序列出必填位置参数名，默认空数组 |
-| `options` | 以长选项名为键。每项声明 `type: string`、`integer` 或 `boolean`，可以指定 `field`、同类型 `default` 和 `description` |
-| `exclusive` | 一组互斥的选项名，按用户实际输入检查。默认值不参与互斥判定 |
-| `action` | 用 `{$动作名: {}}` 指定目标。插件用解析后的对象调用该函数 |
-| `output` | 默认原样写字符串，其他值按 JSON 输出一行。`json` 总是输出 JSON；`terminal` 使用函数自己返回的完整终端结果 |
-
-帮助和默认成功输出的退出码为 0，命令行参数错误为 2，业务函数抛错为 1。
-
-两处 `output: terminal` 分别控制一次传递：
-
-- **`jr.yaml` 的 `exports.cli`**：让 `jr` 按[终端结果约定](../../docs/projects.md#yaml-命令的终端输出)处理插件返回的对象。问候示例只需要这一处。
-- **`command.yaml` 的 `$cli.command`**：业务函数已经返回 `{stdout, stderr, exitCode}` 时再加这一处，插件直接转交它，保留自定义退出码。
-
-## 保留已有工具的输出
-
-以下是适配片段，假设业务模块 `messages.mjs` 已经有 `read` 和 `probe` 两个普通函数，分别返回 `{text, diagnostics}` 和统计数组。保留它们的直接导出，另将 `dispatch: ./messages.mjs#dispatch` 声明在 `plugins` 下，供命令选择函数。将上例的 `command.yaml` 换成：
-
-```yaml
-run:
-  $cli.command:
-    name: peek
-    args: {$input: {}}
-    positional: [file]
-    options:
-      links: {type: integer, field: depth}
-      budget: {type: string}
-      probe: {type: integer}
-      show-root-links: {type: boolean, field: showRootLinks}
-    exclusive: [links, budget, probe]
-    action: {$dispatch: {}}
-    output: terminal
-```
-
-把 `exports.cli` 中的命令名换成 `peek`，保留 `module` 和 `output`。在业务模块中补上分流函数，按工具需要检查参数范围。这个例子假设两个函数都是同步的：
-
-```js
-export function dispatch({probe: limit, ...query}) {
-  if (limit < 0 || query.depth < 0) {
-    return {stdout: "", stderr: "深度须为非负整数\n", exitCode: 2};
-  }
-  if (limit !== undefined) {
-    const rows = probe({...query, depth: limit});
-    return {stdout: JSON.stringify(rows) + "\n", stderr: "", exitCode: 0};
-  }
-  const {text, diagnostics} = read(query);
-  return {stdout: text, stderr: diagnostics, exitCode: 0};
-}
-```
-
-`jr peek A.md --probe 0` 走探测分支；同时给出 `--budget lines=20` 时，插件会在调用函数前报告互斥错误。保留原命令期间，用相同样本对照两路输出和退出码。
-
-## 独立构建与安装
-
-以问候命令为例，在工具目录运行 `jr build`（需要 Bun），单独复制 `dist/greet.mjs` 即可用 `node greet.mjs Ada` 运行。要在本机其他目录使用，运行 [`jr install .`](../../docs/installation.md#从作者目录安装)。若已在本地源发布 `cli`，可以把依赖改为 `cli: {project: cli, source: local}`，先执行 `jr install` 固定插件版本，再构建。
+在该目录运行 `jr title "Quick start" --upper`，应输出 `QUICK START`。这里 `positional` 按顺序列出必填字段，`options` 的每项用对象声明，默认字段名与选项名相同。`cli.command` 把帮助、结果或诊断包装成终端结果，外层 `output: terminal` 负责写出并设置退出码。

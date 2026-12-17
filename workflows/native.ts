@@ -13,6 +13,7 @@ const root = resolve(import.meta.dirname, "..");
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr decision-"));
 const cwd = tmp.path;
 process.env.JR_HOME = join(cwd, "home");
+process.env.JR_INVOKED_AS = "global-jr";
 await cp(join(root, "examples/decision"), cwd, { recursive: true });
 const file = join(cwd, "jr.yaml");
 const doc = await readDocument(file);

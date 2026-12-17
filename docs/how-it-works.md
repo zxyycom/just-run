@@ -1,22 +1,26 @@
 # 一次调用如何执行
 
-[首页的加法示例](../README.md#运行第一个动作)有三个名字：`add` 是代码里的函数，`sum` 是项目公开的动作，`$sum` 是请求对这个动作的调用。更换函数实现时，只要动作名和输入输出约定不变，调用方就能继续用原来的请求。
+在[笔记示例](../README.md#试用笔记工具)中，`jr notes count "Quick start"` 和 `global-jr run count.yaml` 都调用 [`count` 函数](../examples/command-tree/text.mjs)。前者直接打印 `11`，后者把结果和项名放在一起，便于批量处理。
 
 ## 从目录找到入口
 
-运行 `jr run sum.yaml` 时，`jr` 从当前工作目录向上找最近的 [`jr.yaml`](projects.md#项目清单)。`sum.yaml` 相对工作目录读取，`./math.mjs#add` 则相对清单定位。换到另一个目录运行时，即使传入同一个请求文件，也可能使用不同的项目。
+终端中的 `jr` 从当前目录向上找到第一份 [`jr.yaml`](projects.md#项目清单)，使用该项目的命令。命令缺失或项目无效时直接报告原因。没有项目时，或主动使用 `global-jr` 时，进入[全局环境](installation.md#运行-jr)。[源码入口](../src/cli.ts)和独立制品使用相同的选择规则。
 
-- **动作**：`exports.actions` 把名字绑定到函数或组合请求。其他项目用 `plugins` 引入这个项目，若取别名 `math`，就写 `$math.sum`。
-- **命令**：`jr greet Ada` 把 `Ada` 交给命令入口。入口可以是自己处理参数的脚本，也可以是用 [`$input`](plugins.md#项目入口) 读取参数数组的 YAML 请求。
+在笔记项目中，`jr notes` 调用项目命令；`global-jr run count.yaml` 使用全局提供的请求执行器处理当前项目的动作。`count.yaml` 相对工作目录读取，`./text.mjs#count` 则相对清单定位。换到另一个目录运行时，即使传入同一个请求文件，也可能使用不同的项目。用 [`global-jr project inspect`](projects.md#读取展开后的清单) 可先查看此处的声明。
+
+- **命令**：`exports.cli.notes` 中的签名 `count <text>` 把参数转成 `{text: "Quick start"}`，目标 `$count` 选择动作。`jr notes count --help` 只显示[这一级的帮助](../plugins/cli/README.md)。
+- **动作**：请求 `run: {$count: {text: "Quick start"}}` 直接提供同一份输入。`exports.actions.count` 把动作绑定到函数，并声明输入与结果的约束。
 
 项目作者在清单里决定[哪些入口公开](projects.md#项目清单)。使用方可以直接引用本地源码，也可以[安装并锁定版本](installation.md#安装项目)。
 
 ## 从请求得到结果
 
-`jr preview` 和 `jr run` 都会加载项目模块并展开请求。请使用受信的项目。两条命令都会解析 [`$ref` 和 `$merge`](request-syntax.md#引用与合并)，按 `variants` 或 `tasks` 展开各项。引用重用的是声明的数据。
+`global-jr preview` 和 `global-jr run` 都会加载项目模块并展开请求。请使用受信的项目。两条命令都会解析 [`$ref` 和 `$merge`](request-syntax.md#引用与合并)，按 `variants` 或 `tasks` 展开各项。引用重用的是声明的数据。
 
-- **查看输入**：`jr preview` 核对动作绑定和已声明的输入约束，列出每项参数及来源，不执行动作函数或查重函数 `key`。
-- **取得结果**：`jr run` 可直接执行请求。示例中 `add` 收到对象 `{a: 7, b: 2}`，返回数字 `9`。`jr` 将结果与项名放进数组；只用 `run` 且未声明 `variants` 时，项名为 `default`。
+把 `--config` 或 `--version` 放在请求文件或动作名之前。快捷调用时，动作名后面的一个参数是原样输入：`global-jr run --help` 显示帮助，`global-jr run echo --help` 把字符串 `--help` 交给 `echo`。
+
+- **查看输入**：`global-jr preview` 核对动作绑定和已声明的输入约束，列出每项参数及来源，不执行动作函数或查重函数 `key`。
+- **取得结果**：`global-jr run` 可直接执行请求。示例中 `count` 收到对象 `{text: "Quick start"}`，返回数字 `11`。`jr` 将结果与项名放进数组；只用 `run` 且未声明 `variants` 时，项名为 `default`。
 
 组合动作可以在声明的槽位里接收另一个动作。插件用 `ctx.get` 按需读取只读值，或用 `ctx.call` 发起调用。两个位置写了相同输入，默认仍是两次调用；插件可用 [`key` 声明哪些结果可以复用](plugins.md#嵌套调用与复用)。
 
@@ -24,6 +28,6 @@
 
 | 需要什么 | 选择 |
 | --- | --- |
-| 在当前进程拿到本批结果 | `jr run` 每次新建运行时，可在[请求中限制资源占用](request-syntax.md#调度) |
+| 在当前进程拿到本批结果 | `global-jr run` 每次新建运行时，可在[请求中限制资源占用](request-syntax.md#调度) |
 | 在一个程序里让多批请求共享额度和调用结果 | [嵌入运行时](plugins.md#嵌入运行时)，让这些请求共用同一实例 |
-| 退出客户端后继续执行，再凭回执取件 | [`jr submit`](hosting.md) 将请求交给常驻调度器，执行时使用提交时绑定的服务端动作 |
+| 退出客户端后继续执行，再凭回执取件 | [`global-jr batch submit`](hosting.md) 将请求交给常驻调度器，执行时使用提交时绑定的服务端动作 |

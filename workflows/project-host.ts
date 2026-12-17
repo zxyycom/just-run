@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
 import { once } from "node:events";
-import { appendFile, mkdtempDisposable, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdtempDisposable, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -61,9 +61,9 @@ async function release(version: string, site: typeof first) {
   return { ...manifest, version, artifacts: { default: { [artifact]: { url, sha256 } } } };
 }
 
-async function install(data: unknown, command = "update") {
+async function install(data: unknown, command: "install" | "update" = "update") {
   await writeFile(file(source), JSON.stringify(data));
-  await manageProject(command, [], project);
+  await manageProject(command, {}, project);
 }
 
 type Host = Awaited<ReturnType<typeof openHost>>;
@@ -113,14 +113,18 @@ try {
   // 首次激活还没有宿主摘要，必须先核实安装件。按锁补齐后再试。
   const current = await installedSource(project, "media", source);
   assert(current);
-  await appendFile(join(dirname(current), artifact), "\n" + markLoaded);
+  // 只替换当前版本的目录项，不能写入与内容仓共享的只读硬链。
+  const module = join(dirname(current), artifact);
+  const intact = file("intact.mjs");
+  await rename(module, intact);
+  await writeFile(module, await readFile(intact, "utf8") + "\n" + markLoaded, { flag: "wx", mode: 0o400 });
   const activate = () => host.manage("register", { name: "shot", alias: "next" });
   await assert.rejects(activate(), { statusCode: 409 });
   await notLoaded(current);
   assert.deepEqual(await plugins(host), [
     { name: "shot", version: "1.0.0", active: true, available: true },
   ]);
-  await manageProject("install", [], project);
+  await manageProject("install", {}, project);
   const { registry } = await loadProject(project);
   const local = createRuntime(registry, [], createScheduler(limits));
   await local.run(expand({ run: { "$media.generate": { prompt: "local" } } }, registry), "local");
@@ -163,7 +167,7 @@ const replacement = markLoaded + " export default () => 0;";
 await writeFile(file("changed.mjs"), replacement);
 const changed = { url: "changed.mjs", sha256: hash("sha256", replacement) };
 process.env.JR_HOME = file("replacement-home");
-await manageProject("install", [], project);
+await manageProject("install", {}, project);
 await install({ ...v1, artifacts: { default: { [artifact]: changed } } });
 const other = await installedSource(project, "media", source);
 assert(other);

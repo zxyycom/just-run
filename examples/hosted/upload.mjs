@@ -1,4 +1,4 @@
-import { createUpload } from "../../dist/generate.mjs";
+import { createUpload } from "./factories.mjs";
 import { origin, shared } from "./site.mjs";
 
 const { plugin, ...spec } = createUpload({

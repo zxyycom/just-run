@@ -1,0 +1,125 @@
+import { isStringArray } from "../../src/model.ts";
+import { record } from "./command.ts";
+import { commandPath, commandTargets, exampleTemplate, isInlineCommand } from "./tree.ts";
+
+type Spec = Record<string, unknown>;
+export type CommandBinding = { manifest: string; version: string; target: string; alias?: string };
+export type CommandTree = { tree: Spec; targets: Map<string, CommandBinding> };
+type Dependency = { name: string } & (CommandTree | { tree?: never; targets?: never });
+export type CommandImports = Map<string, {
+  entries: Dependency[];
+  internal(pointer: string): Dependency;
+}>;
+
+// 只有命令表和子命令值解释挂载；call、选项、帮助与普通数据不参与查找。
+export function projectCommands(
+  { file: manifest, version, cli, doc }: { file: string; version: string; cli: Spec; doc: Spec }, imports: CommandImports,
+) {
+  const at = manifest + " exports.cli";
+  function commands(alias: string) {
+    const entries = imports.get(alias);
+    if (!entries) throw new Error(at + "：未声明项目依赖 " + alias);
+    return entries;
+  }
+
+  function* entries(value: unknown): Generator<[string, unknown]> {
+    if (typeof value === "string" && value.endsWith("#cli")) {
+      for (const item of commands(value.slice(0, -4)).entries) yield [item.name, value + "/" + item.name];
+    } else if (record(value) && Array.isArray(value.$merge)) {
+      for (const part of value.$merge) yield* entries(part);
+    } else if (record(value)) {
+      yield* Object.entries(value);
+    } else {
+      throw new Error(at + "：需要命令表或 别名#cli");
+    }
+  }
+
+  function expand(name: string, value: unknown) {
+    const targets = new Map<string, CommandBinding>();
+    type Mount = { alias: string; command: CommandTree & { name: string }; prefix: string };
+    function visit(raw: unknown, path: string, mount?: Mount): Spec {
+      const item = typeof raw === "string" ? { call: raw } : raw;
+      if (!record(item)) throw new Error(at + "." + name + path + "：需要命令或调用目标");
+      const result = { ...item };
+      if (typeof item.call === "string" && item.call.trim()) {
+        const ref = !mount && typeof raw === "string" && !raw.startsWith("$") && /^([^#]+)#(cli\/|\/defs\/)(.*)$/.exec(raw);
+        if (ref) {
+          const [, alias, kind, key] = ref;
+          const source = commands(alias);
+          const command = kind === "cli/" ? source.entries.find(entry => entry.name === key) : source.internal("#/defs/" + key);
+          if (!command) throw new Error(at + "." + name + path + "：找不到命令 " + raw);
+          if (!command.tree) throw new Error(at + "." + name + path + "：" + raw + " 不是结构化命令树");
+          return visit(command.tree, path, { alias, command, prefix: "{name}" + path });
+        }
+        const binding = mount ? mount.command.targets.get(item.call) : { manifest, version, target: item.call };
+        if (!binding) throw new Error(at + "." + name + path + "：缺少调用绑定");
+        // 仅短键随树写入制品；不同项目可以有同名私有动作和相同的相对路径。
+        const key = String(targets.size);
+        targets.set(key, mount ? { ...binding, alias: mount.alias } : binding);
+        result.call = key;
+      }
+      if (mount) {
+        for (const field of ["help", "examples", "example"]) {
+          const rebase = (text: unknown) => {
+            if (typeof text !== "string") return text;
+            const template = field === "help" ? text : exampleTemplate(text, mount.command.name);
+            return template.replaceAll("{name}", () => mount.prefix);
+          };
+          const value = item[field];
+          if (value !== undefined) result[field] = Array.isArray(value) ? value.map(rebase) : rebase(value);
+        }
+      }
+      if (item.commands === undefined && item.call !== undefined) return result;
+      const children = new Map<string, Spec>();
+      const table = item.commands === undefined
+        ? Object.fromEntries(Object.entries(item).filter(([key]) => isInlineCommand(key))) : item.commands;
+      for (const [signature, child] of entries(table)) {
+        if (children.has(signature)) throw new Error(at + "." + name + path + "：命令名称冲突 " + signature);
+        const { words } = commandPath(signature, at);
+        const subpath = words.length ? path + " " + words.join(" ") : path;
+        children.set(signature, visit(child, subpath, mount));
+        if (item.commands === undefined) delete result[signature];
+      }
+      result.commands = Object.fromEntries(children);
+      return result;
+    }
+    const tree = visit(value, "");
+    commandTargets(tree); // 发现时就拒绝不同签名或别名占用同一路径。
+    // 发现与发行入口只存一条示例和一段帮助，树仍保留全部示例。
+    const examples = typeof tree.examples === "string" ? [tree.examples] : tree.examples;
+    const templates = isStringArray(examples) ? examples.map(text => exampleTemplate(text, name)) : undefined;
+    const spec: Spec = {
+      ...tree,
+      examples: templates ?? tree.examples,
+      description: tree.description ?? doc.description,
+      help: isStringArray(tree.help) ? tree.help.join("\n") : tree.help,
+      example: tree.example ?? (templates?.[0]?.trim() ? templates[0] : undefined),
+    };
+    return { name, spec, targets };
+  }
+
+  function* declarations(): Generator<{ name: string; spec: Spec; targets?: CommandTree["targets"] }> {
+    // 顶层按命令词发现。将参数留给当前层默认调用，改名或整组嵌入时无需重建签名。
+    for (const [signature, value] of entries(cli)) {
+      const { words, syntax } = commandPath(signature, at);
+      const [name, ...tail] = words;
+      if (!name) throw new Error(at + "：缺少导出命令名 " + signature);
+      if (tail.length) {
+        const child = [...tail, syntax].join(" ").trimEnd();
+        yield expand(name, { commands: { [child]: value } });
+      } else if (syntax) {
+        const item = typeof value === "string" ? { call: value } : value;
+        if (!record(item) || !item.call || "commands" in item) throw new Error(at + "." + signature + "：带参数的签名需要 call");
+        const { call, argv, stopAtPositional, ...group } = item;
+        yield expand(name, { ...group, commands: { [syntax]: { call, argv, stopAtPositional } } });
+      } else if (typeof value === "string" && !value.startsWith("$") && !/#(?:cli|\/defs)\//.test(value)) {
+        yield { name, spec: { module: value } };
+      } else if (record(value) && ("module" in value || "native" in value)) {
+        yield { name, spec: value };
+      } else {
+        yield expand(name, value);
+      }
+    }
+  }
+  return { declarations, expand };
+}

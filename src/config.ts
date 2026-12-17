@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { expandManifest } from "../plugins/dsl/index.ts";
 import { checkSlot } from "./bindings.ts";
 import { isStringArray, object, type Binding, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
 import { parseRequest, readQuotas } from "./request.ts";
@@ -15,6 +16,18 @@ export async function readDocument(path: string): Promise<Json> {
   } catch (error) {
     const reason = error instanceof Error ? error.message.split("\n")[0] : "格式错误";
     throw new Error("无法读取或解析 " + path + "：" + reason, { cause: error });
+  }
+}
+
+export { expandManifest };
+
+export async function readManifest(file: string): Promise<Json> {
+  const doc = await readDocument(file);
+  try {
+    return expandManifest(doc);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "清单格式错误";
+    throw new Error("无法展开 " + file + "：" + reason, { cause: error });
   }
 }
 

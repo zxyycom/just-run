@@ -1,6 +1,13 @@
 name: just-run
 version: 0.1.0
 description: 预览和执行可复用的请求，管理项目命令与动作
+
+plugins:
+  package: ./plugins/just-run/project/jr.yaml
+  builder: ./plugins/build/jr.yaml
+  local: ./plugins/just-run/local/jr.yaml
+  service: ./plugins/just-run/service/jr.yaml
+
 devPlugins:
   pack:
     module: ./plugins/build/index.ts#pack
@@ -8,9 +15,32 @@ devPlugins:
   release:
     module: ./plugins/build/index.ts#release
     slots: [/project]
+
 commands:
   build: ./requests/build.yaml
   publish: ./requests/publish.yaml
+
+buildRuntime:
+  jr: ./plugins/build/standalone.ts
+
 exports:
   cli:
-    jr: ./src/cli.ts
+    jr:
+      description: Just Run · 管理项目、运行请求和连接调度器
+      output: terminal
+      call: $package.invoke
+      argv: true
+      help: |
+        {name} [--version <别名@版本>] <命令> [参数...]
+        jr 使用最近的 jr.yaml，找不到项目时使用全局环境。
+        在项目中调用全局工具用 global-jr。用 <命令> --help 查看参数。
+      examples:
+        - project inspect
+        - plugin list
+        - batch submit --help
+      commands:
+        $merge:
+          - package#cli
+          - builder#cli
+          - local#cli
+          - service#cli

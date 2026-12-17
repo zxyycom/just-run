@@ -90,11 +90,20 @@ export async function serve(configPath: string) {
 
   function close() {
     closing ??= (async () => {
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
       server.close();
       const host = await ready.promise;
       await host.close();
     })();
     return closing;
+  }
+
+  function stop() {
+    close().catch(() => {
+      console.error("Just Run 关闭失败，请检查状态文件");
+      process.exitCode = 1;
+    });
   }
 
   async function route(req: IncomingMessage, res: ServerResponse) {
@@ -189,5 +198,23 @@ export async function serve(configPath: string) {
     server.close();
     throw error;
   }
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
   return { instance, close };
+}
+
+// 与前台命令共用同一启动实现。端口竞争交由父进程重新探测和鉴权。
+export async function runServiceChild(config: string) {
+  if (!process.send) throw new Error("调度器子进程需要 IPC");
+  try {
+    await serve(config);
+    process.send("ready");
+  } catch (error) {
+    if (object(error) && error.code === "EADDRINUSE") {
+      process.send("occupied");
+      return;
+    }
+    process.exitCode = 1;
+    process.send({ error: error instanceof Error ? error.message : "调度器启动失败" });
+  }
 }

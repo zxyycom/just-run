@@ -43,30 +43,31 @@ console.log(JSON.stringify(mark(process.argv[2])));
 
 ```powershell
 Set-Location "$lab/app"
-jr preview request.yaml
-jr run request.yaml
+global-jr preview request.yaml
+global-jr run request.yaml
 jr marker.stamp hello
-jr plugin info marker.mark
+global-jr plugin info marker.mark --project .
 ```
 
 预览显示 `marker.mark` 和 `hello`。动作的 `result` 与命令打印的内容都是 `{"v":1,"value":"hello"}`。`marker` 是使用方起的别名，换成 `left` 就用 `$left.mark` 和 `jr left.stamp`。
 
 ## 发布并安装第一版
 
-在作者目录[构建和发布](../docs/distribution.md#构建与发布)，从临时本机源安装命令：
+在作者目录[构建并发布到临时本机源](../docs/distribution.md#构建与发布)，然后下载并全局启用：
 
 ```powershell
 Set-Location "$lab/author"
-jr build
+global-jr build
 node dist/stamp.mjs hello
 $feed = Join-Path $env:JR_HOME sources/local/stamp
-jr publish dist $feed
+global-jr publish dist $feed
 Set-Location $lab
-jr install stamp
-jr stamp hello
+global-jr install stamp
+global-jr use stamp
+global-jr stamp hello
 ```
 
-两次调用都输出 `{"v":1,"value":"hello"}`。将 `app/jr.yaml` 改成按名称引用发行版，保留原请求：
+`install stamp` 只下载；`use stamp` 复用已下载的制品，在全局清单中写入 `^1.0.0`，锁定 `1.0.0`。两次调用都输出 `{"v":1,"value":"hello"}`。将 `app/jr.yaml` 改成按名称引用发行版，保留原请求：
 
 ```yaml
 plugins:
@@ -75,39 +76,39 @@ plugins:
 
 ```powershell
 Set-Location "$lab/app"
-jr install
-jr plugin info marker.mark
-jr run request.yaml
+global-jr install --project .
+global-jr plugin info marker.mark --project .
+global-jr run request.yaml
 ```
 
 动作版本为 `1.0.0`，结果中的 `v` 为 `1`。
 
 ## 只更新本机命令
 
-把 `author/jr.yaml` 的 `version` 改为 `2.0.0`，把 `author/mark.mjs` 中的 `v: 1` 改为 `v: 2`。发布后更新本机登记：
+把 `author/jr.yaml` 的 `version` 改为 `2.0.0`，把 `author/mark.mjs` 中的 `v: 1` 改为 `v: 2`。全局声明的 `^1.0.0` 不接受第二版，所以发布后用 `--latest` 显式跨版：
 
 ```powershell
 Set-Location "$lab/author"
-jr build
-jr publish dist $feed
+global-jr build
+global-jr publish dist $feed
 Set-Location "$lab/app"
-jr update --global stamp
-jr stamp hello
-jr run request.yaml
+global-jr update stamp --latest
+global-jr stamp hello
+global-jr run request.yaml
 ```
 
-`jr stamp hello` 输出第二版。`jr run request.yaml` 仍按项目锁返回第一版。
+`global-jr stamp hello` 输出第二版。`global-jr run request.yaml` 仍按项目锁返回第一版。
 
 ## 试用并切换项目版本
 
 保持在 `app/`，使用本机已经取得的第二版：
 
 ```powershell
-jr plugin list --version marker@2.0.0
-jr plugin info marker.mark --version marker@2.0.0
-jr preview --version marker@2.0.0 request.yaml
-jr run --version marker@2.0.0 request.yaml
+global-jr plugin list --project . --version marker@2.0.0
+global-jr plugin info marker.mark --project . --version marker@2.0.0
+global-jr preview --version marker@2.0.0 request.yaml
+global-jr run --version marker@2.0.0 request.yaml
 jr --version marker@2.0.0 marker.stamp hello
 ```
 
-再运行 `jr run request.yaml`，结果仍为第一版。执行 `jr update marker` 更新项目锁后，用 `jr run request.yaml` 和 `jr marker.stamp hello` 核对动作和命令都返回第二版。详见[安装与选版](../docs/installation.md#安装与选版)。
+再运行 `global-jr run request.yaml`，结果仍为第一版。项目的 `marker` 没有限定版本范围，可直接用 `global-jr update marker --project .` 切换。更新项目锁后，用 `global-jr run request.yaml` 和 `jr marker.stamp hello` 核对动作和命令都返回第二版。详见[安装与选版](../docs/installation.md#安装与选版)。

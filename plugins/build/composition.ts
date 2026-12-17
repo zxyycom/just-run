@@ -3,24 +3,44 @@ import { nested } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
 import { object, type Binding, type Json } from "../../src/model.ts";
 import { expand } from "../../src/request.ts";
+import { projectRef } from "../../src/install-release.ts";
+import { writeTerminal } from "../../src/terminal.ts";
 
 export type EntryKind = "cli" | "actions";
-type Local = Pick<Binding, "slots" | "readOnly"> & { spec: Record<string, unknown>; at: string };
+type Local = Pick<Binding, "slots" | "readOnly"> & {
+  spec: Record<string, unknown>; at: string; base: string; alias?: string;
+};
 
 // 构建时只读声明，不加载作者代码，也不把开发依赖带进公开组合。
 export async function compositionBindings(file: string, plugins: unknown, actions: unknown) {
   const locals = new Map<string, Local>();
+  async function add(name: string, value: unknown, file: string, at: string, alias?: string) {
+    checkName(name, at);
+    if (locals.has(name)) throw new Error(at + "：最终名称冲突");
+    const spec = typeof value === "string" ? { module: value } : value;
+    if (!object(spec)) throw new Error(at + "：需要模块声明");
+    const base = dirname(file);
+    const { slots, readOnly } = await bindingOptions({ slots: spec.slots, readOnly: spec.readOnly }, base, at);
+    locals.set(name, { at, spec, slots, readOnly, base, alias });
+  }
   for (const [group, entries] of [["plugins", plugins], ["exports.actions", actions]] as const) {
     if (entries === undefined) continue;
     if (!object(entries)) throw new Error(file + " " + group + "：需要具名对象");
     for (const [name, value] of Object.entries(entries)) {
       const at = file + " " + group + "." + name;
-      checkName(name, at);
-      if (locals.has(name)) throw new Error(at + "：最终名称冲突");
-      const spec = typeof value === "string" ? { module: value } : value;
-      if (!object(spec)) throw new Error(at + "：需要模块声明");
-      const { slots, readOnly } = await bindingOptions({ slots: spec.slots, readOnly: spec.readOnly }, dirname(file), at);
-      locals.set(name, { at, spec, slots, readOnly });
+      const ref = group === "plugins" && projectRef(value, at, true);
+      if (!ref) {
+        await add(name, value, file, at);
+        continue;
+      }
+      const { selectProject } = await import("../../src/install.ts");
+      const child = await selectProject(file, name, ref);
+      const doc = child.doc ?? await readDocument(child.file);
+      if (!object(doc) || !object(doc.exports) || !object(doc.exports.actions)) continue;
+      for (const [key, action] of Object.entries(doc.exports.actions)) {
+        checkName(key, child.file);
+        await add(name + "." + key, action, child.file, child.file + " exports.actions." + key, name);
+      }
     }
   }
   locals.delete("input");
@@ -53,7 +73,8 @@ function invoke(fn, action, input, readOnly, entries) {
 `;
 
 export async function compositionEntry(
-  base: string, locals: ReadonlyMap<string, Local>, source: string, kind: EntryKind, readOnly: boolean,
+  locals: ReadonlyMap<string, Local>, source: string, kind: EntryKind, readOnly: boolean,
+  embedded: Set<string>, terminal = false,
 ) {
   const request = await readDocument(source);
   if (!object(request) || "tasks" in request || "variants" in request || "schedule" in request) {
@@ -69,7 +90,8 @@ export async function compositionEntry(
     if (name === "input") return "() => snapshot";
     const local = locals.get(name);
     if (!local) throw new Error(source + "：固定组合需要本地绑定 $" + name);
-    const { spec, at } = local;
+    const { spec, at, base, alias } = local;
+    if (alias) embedded.add(alias);
     const unsupported = ["callbacks", "uses", "schema", "resultSchema", "declaration", "native"].find(k => k in spec);
     if (unsupported) throw new Error(at + "：固定组合不支持 " + unsupported);
     const { path, member = "default" } = moduleParts(typeof spec.module === "string" ? spec.module : "", at);
@@ -91,6 +113,8 @@ export async function compositionEntry(
   }
 
   const root = bind(task.action, task.input);
+  const print = terminal ? "(" + writeTerminal.toString() + ")(result)" : "console.log(JSON.stringify(result))";
+  const command = "const result = await run(process.argv.slice(2)); " + print + ";";
   return `import { isDeepStrictEqual } from "node:util";
 ${imports.join("\n")}
 ${glue}
@@ -99,6 +123,6 @@ async function run(value) {
   const data = JSON.parse(${quote(quote(task.input))});
   return structuredClone(await (${root})(data));
 }
-${kind === "cli" ? "console.log(JSON.stringify(await run(process.argv.slice(2))));" : "export default run;"}
+${kind === "cli" ? command : "export default run;"}
 `;
 }

@@ -1,7 +1,8 @@
 import { hash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
+import { build, publish } from "../plugins/build/index.ts";
 import { checkSchemas, digest } from "./bindings.ts";
 import { bindingOptions } from "./config.ts";
 import {
@@ -248,6 +249,11 @@ async function launcher(name: string, target: string) {
   return { file, body };
 }
 
+async function managedLink(name: string, target: string) {
+  const { file, body } = await launcher(name, target);
+  if ((await lstat(file).catch(absent))?.isFile() && await readFile(file, "utf8") === body) return { file, body };
+}
+
 async function changeLinks(
   before: Map<string, string>, after: Map<string, string>, add: string[], save?: () => Promise<void>,
 ) {
@@ -255,9 +261,9 @@ async function changeLinks(
   try {
     for (const [name, target] of before) {
       if (target === after.get(name)) continue;
-      const { file, body } = await launcher(name, target);
-      const info = await lstat(file).catch(absent);
-      if (!info?.isFile() || await readFile(file, "utf8") !== body) continue;
+      const link = await managedLink(name, target);
+      if (!link) continue;
+      const { file, body } = link;
       await unlink(file);
       undo.push(() => writeFile(file, body, { flag: "wx", mode: 0o755 }));
       if (after.has(name) && !add.includes(name)) add.push(name);
@@ -286,6 +292,56 @@ async function changeLinks(
   }
 }
 
+async function directRelease(file: string) {
+  const pin = await release(file, file);
+  if (!pin) throw new Error(file + "：需要带 artifacts 的发行描述");
+  return localize(file, pin);
+}
+
+// 只有显式目录允许构建。锁指向不可变的本机发行清单，更新和补件无需再信任作者目录。
+async function installAuthor(plugins: Pins, dir: string) {
+  const author = await realpath(dir);
+  if (author === await realpath(home()).catch(absent)) throw new Error("请把 JR_HOME 设在作者目录之外，避免覆盖项目锁");
+  const file = join(author, "jr.yaml");
+  if (!(await lstat(file).catch(absent))?.isFile()) throw new Error(dir + "：作者目录需要普通文件 jr.yaml");
+  if ("artifacts" in await document(file)) throw new Error(file + "：请用 jr install <发行清单文件> 直接安装");
+  const root = join(home(), "authors");
+  const base = join(root, hash("sha256", file));
+  await checkDirectory(base);
+  await mkdir(root, { recursive: true });
+  await using temp = await mkdtempDisposable(join(root, ".install-"));
+  // 暂存与最终清单到 root 层数相同，发布生成的相对依赖地址在移动后仍有效。
+  const feed = join(temp.path, "feed");
+  let published;
+  try {
+    const { directory } = await build({ file, args: [join(temp.path, "dist")] });
+    published = await publish({ file, args: [directory, feed] });
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "构建失败";
+    throw new Error(file + "：内置构建或发布失败：" + reason +
+      "；如需自定义命令，请自行构建、发布后用 jr install <发行清单文件> 安装", { cause });
+  }
+  const { name, version, manifest } = published;
+  const current = plugins[name];
+  if (current && (current.sourceName || current.source !== join(base, current.version, "jr.yaml"))) {
+    throw new Error(name + "：本机已安装其他来源");
+  }
+  const dest = join(base, version);
+  const source = join(dest, "jr.yaml");
+  const next = { ...await directRelease(manifest), source };
+  checkRevision(current, next);
+  await checkDirectory(dest);
+  if (await lstat(dest).catch(absent)) {
+    const saved = await directRelease(source);
+    if (saved.version !== version) throw new Error(source + "：发行版本不符 " + version);
+    checkRevision(saved, next);
+    return saved;
+  }
+  await mkdir(base, { recursive: true });
+  await rename(feed, dest);
+  return next;
+}
+
 async function globalInstall(plugins: Pins, target: string, source?: string) {
   const parent = resolve("jr.yaml");
   const direct = isProjectSource(target) || /[\\/:]/.test(target) || target.startsWith(".")
@@ -293,22 +349,25 @@ async function globalInstall(plugins: Pins, target: string, source?: string) {
   if (direct) {
     if (source !== undefined) throw new Error("--source 仅用于按名称安装");
     const location = address(parent, target);
+    if (isAbsolute(location) && !isProjectSource(target) && (await lstat(location).catch(absent))?.isDirectory()) {
+      return { pin: await installAuthor(plugins, location), author: true };
+    }
     const current = Object.values(plugins).find(item => !item.sourceName && item.source === location);
-    if (current) return current;
-    const pin = await release(location, location);
-    if (!pin) throw new Error(location + "：需要带 artifacts 的发行描述");
-    return localize(location, pin);
+    if (current) return { pin: current };
+    const pin = await directRelease(location);
+    if (Object.hasOwn(plugins, pin.name)) throw new Error(pin.name + "：本机已安装其他来源");
+    return { pin };
   }
   const project = projectName(target, "install");
   const current = Object.hasOwn(plugins, project) ? plugins[project] : undefined;
   if (current) {
     if (!current.sourceName || (source && source !== current.sourceName)) throw new Error(project + "：本机已安装其他来源");
-    if (!isAbsolute(current.source)) return current;
+    if (!isAbsolute(current.source)) return { pin: current };
     const file = await directoryManifest(current.sourceName, project);
-    return localize(file, current);
+    return { pin: localize(file, current) };
   }
   const { file, pin } = await namedRelease({ project, source });
-  return localize(file, pin);
+  return { pin: localize(file, pin) };
 }
 
 export async function manageProject(command: string, args: string[], projectFile?: string): Promise<unknown> {
@@ -349,12 +408,16 @@ export async function manageProject(command: string, args: string[], projectFile
   const add: string[] = [];
   if (command === "install" && target) {
     const source = values.source && projectName(values.source[0], "--source");
-    const pin = await globalInstall(plugins, target, source);
-    if (Object.hasOwn(plugins, pin.name) && identity(plugins[pin.name]) !== identity(pin)) {
-      throw new Error(pin.name + "：本机已安装其他来源");
-    }
+    const { pin, author } = await globalInstall(plugins, target, source);
     plugins[pin.name] = pin;
-    if (values.link) add.push(...Object.keys(pin.exports.cli ?? {}));
+    if (values.link) {
+      for (const name of Object.keys(pin.exports.cli ?? {})) {
+        const prior = before.get(name);
+        // 已有的受管链接由 changeLinks 在换版时更新，无需再次创建。
+        if (author && prior && await managedLink(name, prior)) continue;
+        add.push(name);
+      }
+    }
   } else if (command === "update") {
     if (target && !Object.hasOwn(plugins, target)) throw new Error("未安装项目：" + target);
     for (const [name, { source, sourceName }] of Object.entries(plugins)) {

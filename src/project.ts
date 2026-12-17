@@ -6,6 +6,7 @@ import { checkRuntime, dependencies, projectRef } from "./install-release.ts";
 import { compose, object, type Binding, type Context, type Json, type Quotas } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { createRuntime } from "./runtime.ts";
+import { terminalMode } from "./terminal.ts";
 
 export async function findProject(start = process.cwd()): Promise<string | undefined> {
   for (let dir = resolve(start); ; dir = dirname(dir)) {
@@ -42,7 +43,7 @@ type Entry = {
   example?: string;
   help?: string;
 } & (
-  | { kind: "cli"; entry: string; manifest: string }
+  | { kind: "cli"; entry: string; manifest: string; terminal?: boolean }
   | { kind: "action"; entry?: never; manifest?: never } & Omit<Binding, "plugin">
 );
 
@@ -57,7 +58,12 @@ export async function loadProject(source: ProjectSource, options: Options = {}):
 }
 
 export async function listProject(file: string, version?: string): Promise<Entry[]> {
-  return (await project(file, false, [], { version })).entries;
+  const { entries } = await project(file, false, [], { version });
+  // 依赖可能被多层转导，等所有别名拼齐后再展开示例。
+  return entries.map(entry => ({
+    ...entry,
+    example: entry.example?.replaceAll("{name}", () => entry.name),
+  }));
 }
 
 function table(value: unknown, at: string): Record<string, unknown> {
@@ -129,7 +135,8 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
     const info = { name, project: projectName, version, ...entryInfo(spec, doc, at) };
     if (group === "exports.cli") {
       if (!module) throw new Error(at + "：需要命令入口");
-      register({ ...info, kind: "cli", entry: resolve(base, module), manifest: file }, scope);
+      const terminal = terminalMode(spec.output, module, at);
+      register({ ...info, kind: "cli", entry: resolve(base, module), manifest: file, terminal: terminal || undefined }, scope);
       return;
     }
     const settings = await bindingOptions(spec, base, at, limits, version);

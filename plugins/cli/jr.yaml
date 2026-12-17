@@ -1,0 +1,10 @@
+name: cli
+version: 0.1.0
+description: 把命令行参数交给普通动作，返回终端输出和退出码
+exports:
+  actions:
+    command:
+      module: ./command.ts
+      slots: [/args, /action]
+      help: 在 YAML 命令中用 $input 接收参数，在 action 中指定要调用的动作。
+      example: 'run: {${name}: {name: greet, args: {$input: {}}, positional: [who], action: {$greet: {}}}}'

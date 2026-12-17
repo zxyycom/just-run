@@ -12,9 +12,11 @@ import { NativeExit } from "./native.ts";
 import { findProject, listProject, loadProject, runComposition } from "./project.ts";
 import { expandRequest, parseRequest } from "./request.ts";
 import { createRuntime } from "./runtime.ts";
+import { writeTerminal } from "./terminal.ts";
 
 const usage = `Just Run 项目（源码运行时用 node src/cli.ts 代替 jr）
   jr install                         按项目锁安装依赖
+  jr install . [--link]              构建并安装受信作者目录（也可传 ./目录），换版后重装
   jr install <名称> [--source <源名>] [--link]
                                      按 JR_HOME/sources.yaml 的顺序或指定源安装
                                      未配置时依次查 JR_HOME/sources/{local,official}/<名称>/jr.yaml
@@ -27,6 +29,9 @@ const usage = `Just Run 项目（源码运行时用 node src/cli.ts 代替 jr）
   jr build [输出目录] | publish [制品目录] [发行目录]
   jr [--version <别名@版本>] <命令> [参数...]
   --version 仅在当前项目内临时选版；只有一个项目依赖时可省略别名。
+
+接入自己的工具：在 jr.yaml 写 exports: {cli: {greet: ./main.mjs}}，运行 jr greet hello。
+公开普通函数：exports: {actions: {sum: ./math.mjs#add}}，请求写 run: {$sum: {a: 7, b: 2}}。
 
 Just Run 本地运行（默认使用最近的 jr.yaml）
   jr run|preview [--config <配置文件> | --version <别名@版本>] <请求文件>
@@ -275,7 +280,9 @@ async function projectCommand(command: string, args: string[]) {
   if (/\.ya?ml$/i.test(cli.entry)) {
     // 临时选版只属于发起命令的项目，依赖自己的命令仍按其清单选版。
     const { registry } = await loadProject(cli.manifest, { version: cli.manifest === file ? selection : undefined });
-    return runComposition(cli.entry, args, registry);
+    const result = await runComposition(cli.entry, args, registry);
+    if (cli.terminal) return writeTerminal(result);
+    return result;
   }
   const child = spawn(process.execPath, [cli.entry, ...args], { stdio: "inherit", windowsHide: true });
   process.exitCode = await new Promise<number>((accept, reject) => {

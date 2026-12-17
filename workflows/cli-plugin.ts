@@ -1,0 +1,90 @@
+// node workflows/cli-plugin.ts；从已安装的插件构建命令，在工具目录外对照运行。
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFile, mkdir, mkdtempDisposable, rename, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+await using temp = await mkdtempDisposable(join(tmpdir(), "jr cli-"));
+const root = join(import.meta.dirname, "..");
+const src = join(root, "src/cli.ts");
+const home = join(temp.path, "home");
+const app = join(temp.path, "tools");
+const standalone = join(temp.path, "greet.mjs");
+const env = { ...process.env, JR_HOME: home };
+
+function run(cwd: string, ...args: string[]) {
+  const { status, stdout, stderr, error } = spawnSync(process.execPath, args, {
+    cwd, env, windowsHide: true, encoding: "utf8",
+  });
+  if (error) throw error;
+  return { status, stdout, stderr };
+}
+function ok(cwd: string, ...args: string[]) {
+  const { status, stdout, stderr } = run(cwd, ...args);
+  assert.equal(status, 0, stderr);
+  return stdout;
+}
+
+await mkdir(app);
+const dist = join(temp.path, "dist");
+const plugin = join(root, "plugins/cli");
+const feed = join(home, "sources/local/cli");
+ok(plugin, src, "build", dist);
+ok(plugin, src, "publish", dist, feed);
+await writeFile(join(app, "jr.yaml"), `name: greeter
+version: 1.0.0
+description: 问候
+plugins:
+  flags: {project: cli}
+exports:
+  actions:
+    greet: ./messages.mjs#greet
+  cli:
+    greet: {module: ./command.yaml, output: terminal}
+`);
+await writeFile(join(app, "messages.mjs"), `export function greet({who, count, loud}) {
+  if (who === "missing") throw new Error("找不到人");
+  return (who + (loud ? "!" : ".") + "\\n").repeat(count);
+}`);
+await writeFile(join(app, "command.yaml"), `run:
+  $flags.command:
+    name: greet
+    args: {$input: {}}
+    positional: [who]
+    options:
+      times: {type: integer, field: count, default: 1}
+      loud: {type: boolean}
+      quiet: {type: boolean}
+    exclusive: [loud, quiet]
+    action: {$greet: {}}
+`);
+ok(app, src, "install");
+function verify(runGreet: (...args: string[]) => ReturnType<typeof run>) {
+  assert.deepEqual(runGreet("A B", "--loud", "--times", "2"), { status: 0, stdout: "A B!\nA B!\n", stderr: "" });
+  assert.deepEqual(runGreet("--", "-x"), { status: 0, stdout: "-x.\n", stderr: "" });
+  const usage = runGreet("--help");
+  assert.equal(usage.status, 0);
+  assert.match(usage.stdout, /greet <who>.*--times/s);
+  const invalid = runGreet("world", "--times", "2.5");
+  assert.equal(invalid.status, 2);
+  assert.equal(invalid.stdout, "");
+  assert.match(invalid.stderr, /--times/);
+  const conflict = runGreet("world", "--loud", "--quiet");
+  assert.equal(conflict.status, 2);
+  assert.match(conflict.stderr, /--loud.*--quiet/);
+  assert.deepEqual(runGreet("missing"), { status: 1, stderr: "找不到人\n", stdout: "" });
+}
+verify((...args) => run(app, src, "greet", ...args));
+ok(root, src, "build", join(temp.path, "jr"));
+const jr = join(temp.path, "jr/just-run.min.mjs");
+ok(app, jr, "build");
+await copyFile(join(app, "dist/greet.mjs"), standalone);
+ok(app, jr, "publish");
+const manifest = join(app, "feed/jr.yaml");
+await rename(home, join(temp.path, "offline"));
+ok(temp.path, jr, "install", manifest);
+await rename(app, join(temp.path, "old"));
+assert.equal(ok(temp.path, jr, "greet", "world"), "world.\n");
+verify((...args) => run(temp.path, standalone, ...args));
+console.log("CLI 插件：普通函数、参数映射、帮助、三种退出状态、跨项目构建和离线安装通过");

@@ -10,11 +10,12 @@ import { bindingOptions, checkName, entryInfo, moduleParts, readDocument } from 
 import { address, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease } from "../../src/install-release.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { readQuotas } from "../../src/request.ts";
+import { terminalMode } from "../../src/terminal.ts";
 import { compositionBindings, compositionEntry, type EntryKind } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
 
 type Project = { file: string; args: string[] };
-type Entry = { source: string; composition?: EntryKind; members: string[]; readOnly: boolean };
+type Entry = { source: string; composition?: EntryKind; members: string[]; readOnly: boolean; terminal?: boolean };
 
 async function invocation(input: Json, ctx: Context): Promise<Project> {
   if (!object(input)) throw new Error(ctx.action + "：需要 project 槽位");
@@ -127,7 +128,12 @@ export async function build({ file, args }: Project, options: Json = {}) {
       }
       const entry = add(name, path, kind, member);
       const module = name + (member ? "#" + member : "");
-      if (kind === "actions" && object(value)) {
+      if (kind === "cli" && object(value) && terminalMode(value.output, path, at)) {
+        entry.terminal = true;
+        // 输出方式已经编入命令；发行入口是可直接执行的模块。
+        const { output, ...info } = value;
+        items[key] = { ...info, module };
+      } else if (kind === "actions" && object(value)) {
         const options = "declaration" in value ? declarationOptions(base, value, at) : value;
         // 按作者清单读取输入、结果和回调的 Schema，制品不再依赖作者目录。
         const binding = await bindingOptions(options, base, at, limits);
@@ -149,6 +155,7 @@ export async function build({ file, args }: Project, options: Json = {}) {
   const stage = await mkdtemp(join(dir, ".build-"));
   try {
     const files: Record<string, Awaited<ReturnType<typeof bundle>>> = {};
+    const embedded = new Set<string>();
     let locals;
     for (const [name, entry] of entries) {
       const target = join(stage, name);
@@ -156,7 +163,7 @@ export async function build({ file, args }: Project, options: Json = {}) {
       if (entry.composition) {
         locals ??= await compositionBindings(file, doc.plugins, doc.exports.actions);
         main = target + ".js";
-        await writeFile(main, await compositionEntry(base, locals, entry.source, entry.composition, entry.readOnly));
+        await writeFile(main, await compositionEntry(locals, entry.source, entry.composition, entry.readOnly, embedded, entry.terminal));
       }
       const info = await bundle(base, entry, target, main);
       // 一个入口的输出也不能覆盖另一个入口或其依赖。
@@ -167,7 +174,7 @@ export async function build({ file, args }: Project, options: Json = {}) {
       }
       files[name] = info;
     }
-    const report = { manifest: digest(doc), exports: exported, files };
+    const report = { manifest: digest(doc), exports: exported, files, embedded: [...embedded] };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");
     for (const name of [...entries.keys(), "build.json"]) await rename(join(stage, name), join(dir, name));
     return { directory: dir, files: [...entries.keys()] };
@@ -193,7 +200,11 @@ export async function publish({ file, args }: Project) {
     throw new Error(file + "：发布需要 name、精确 version 和 description");
   }
   const manifest = join(feed, "jr.yaml");
-  const plugins = dependencies(doc, file);
+  // 固定组合已包含这些函数，安装时不再要求使用方取得作者的源码或本机源。
+  const embedded = report.embedded ?? [];
+  if (!isStringArray(embedded)) throw new Error(dir + "：内联依赖记录无效，请重新构建");
+  const imports = object(doc.plugins) ? Object.entries(doc.plugins).filter(([key]) => !embedded.includes(key)) : [];
+  const plugins = dependencies(embedded.length ? { plugins: Object.fromEntries(imports) } : doc, file);
   for (const [alias, ref] of Object.entries(plugins)) {
     const source = address(file, ref);
     if (source.startsWith("https:")) plugins[alias] = source;

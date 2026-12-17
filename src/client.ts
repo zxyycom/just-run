@@ -37,6 +37,18 @@ export function validId(id: string) {
   return /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/.test(id);
 }
 
+export function checkId(id: string) {
+  if (!validId(id)) throw new Error("提交号限 1–128 位字母数字、-、_ 或非首位的点");
+}
+
+export function checkDigest(digest: string) {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error("文件摘要无效");
+}
+
+export function checkAction(action: string) {
+  if (!/^[a-z][a-z0-9-]*$/.test(action)) throw new Error("无效的管理动作名");
+}
+
 export type Connection = {
   connect?: string;
   config?: string;
@@ -140,12 +152,12 @@ export async function connect(options: Connection = {}) {
   }
 
   function job(id: string) {
-    if (!validId(id)) throw new Error("提交号限 1–128 位字母数字、-、_ 或非首位的点");
+    checkId(id);
     return "/jobs/" + id;
   }
 
   async function upload(digest: string, path: string) {
-    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error("文件摘要无效");
+    checkDigest(digest);
     const route = "/blobs/" + digest;
     const probe = await send(route, { method: "HEAD" });
     if (probe.ok) return;
@@ -162,7 +174,7 @@ export async function connect(options: Connection = {}) {
   }
 
   async function download(digest: string, path: string) {
-    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error("文件摘要无效");
+    checkDigest(digest);
     const res = await send("/blobs/" + digest);
     if (!res.ok) await json(res);
     if (!res.body) throw new Error("缺少文件内容");
@@ -213,7 +225,7 @@ export async function connect(options: Connection = {}) {
       return request(job(id) + "/" + op, "POST", item === undefined ? {} : { item });
     },
     manage(action: string, input: Json = {}) {
-      if (!/^[a-z][a-z0-9-]*$/.test(action)) throw new Error("无效的管理动作名");
+      checkAction(action);
       return request("/manage/" + action, "POST", input);
     },
     shutdown: () => request("/shutdown", "POST"),

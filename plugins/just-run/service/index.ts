@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { connect, endpoint, validId, type Connection } from "../../../src/client.ts";
+import { checkAction, checkDigest, checkId, connect, endpoint, type Connection } from "../../../src/client.ts";
 import { readDocument } from "../../../src/config.ts";
 import { object, type Json } from "../../../src/model.ts";
 import { parseRequest } from "../../../src/request.ts";
@@ -22,7 +22,7 @@ export const serve = command<{ config: string }>(async ({ config }) => {
 type Submission = Connection & { id?: string; inputs?: boolean; target: string; input?: string };
 
 export const submit = command<Submission>(async ({ id = randomUUID(), inputs, target, input, ...options }) => {
-  if (!validId(id)) throw new Error("无效的提交号");
+  checkId(id);
   let request: Json = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
   const base = input === undefined ? dirname(resolve(target)) : process.cwd();
   if (object(request) && "scheduler" in request) {
@@ -52,8 +52,15 @@ export const shutdown = command<Connection>(async options => {
 });
 
 type Job = Connection & { id: string };
-export const status = command<Job>(async ({ id, ...options }) => (await connect(options)).query(id));
-export const wait = command<Job>(async ({ id, ...options }) => (await connect(options)).wait(id));
+
+// --start 可能启动常驻服务，先拒绝本地可以判定的无效请求。
+function jobClient(id: string, options: Connection) {
+  checkId(id);
+  return connect(options);
+}
+
+export const status = command<Job>(async ({ id, ...options }) => (await jobClient(id, options)).query(id));
+export const wait = command<Job>(async ({ id, ...options }) => (await jobClient(id, options)).wait(id));
 
 function page(name: string, value: string | undefined, min: number, max: number) {
   if (value === undefined) return;
@@ -69,13 +76,14 @@ export const list = command<Connection & { offset?: string; limit?: string }>(as
 });
 
 export const fetch = command<Connection & { digest: string; path: string }>(async ({ digest, path, ...options }) => {
+  checkDigest(digest);
   return (await connect(options)).download(digest, path);
 });
 
 type Client = Awaited<ReturnType<typeof connect>>;
 function control(operation: Parameters<Client["control"]>[1]) {
   return command<Job & { item?: string }>(async ({ id, item, ...options }) => {
-    return (await connect(options)).control(id, operation, item);
+    return (await jobClient(id, options)).control(id, operation, item);
   });
 }
 
@@ -86,6 +94,7 @@ export const rerun = control("rerun");
 export const cleanup = control("cleanup");
 
 export const manage = command<Connection & { action: string; input?: string }>(async ({ action, input, ...options }) => {
+  checkAction(action);
   const params = input === undefined ? {} : parseRequest(input, "json");
   return (await connect(options)).manage(action, params);
 });

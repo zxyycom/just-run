@@ -9,13 +9,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { connect } from "../src/client.ts";
+import { object } from "../src/model.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "just-run-"));
 const file = (name: string) => join(dir, name);
 const entry = process.argv[2] ? file("renamed.mjs") : resolve(import.meta.dirname, "../src/cli.ts");
 const run = promisify(execFile);
 async function cli(...args: string[]) {
-  const { stdout } = await run(process.execPath, [entry, ...args], {
+  const { stdout } = await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
     cwd: dir, timeout: 25_000, windowsHide: true,
     env: { SYSTEMROOT: process.env.SYSTEMROOT, TEMP: dir, TMP: dir, TMPDIR: dir, HOME: dir, USERPROFILE: dir,
       JR_HOME: file("jr-home"), JR_INVOKED_AS: "global-jr",
@@ -24,10 +25,16 @@ async function cli(...args: string[]) {
   return JSON.parse(stdout);
 }
 
+const probes: string[] = [];
 let simulateBreak = false;
 const interrupted: string[] = [];
+// 已收到的内容本身是合法 JSON，摘要也匹配，不能靠解析或摘要失败掩盖断流。
+const partialBody = "{}";
 const foreign = createServer((req, res) => {
-  if (!simulateBreak) return res.end("{}");
+  if (!simulateBreak) {
+    probes.push(req.url!);
+    return res.end("{}");
+  }
   res.setHeader("X-Just-Run", "1");
   if (req.url === "/health") {
     return res.end(JSON.stringify({ service: "just-run", version: 1, instance: "test", admin: false }));
@@ -35,7 +42,7 @@ const foreign = createServer((req, res) => {
   interrupted.push(req.url!);
   // 响应已开始，连接提前关闭，声明长度大于已有字节。
   res.writeHead(200, { "Content-Length": 256, Connection: "close" });
-  res.end("partial");
+  res.end(partialBody);
 });
 foreign.listen(0, "127.0.0.1");
 await once(foreign, "listening");
@@ -72,22 +79,29 @@ try {
   await writeFile(file("local.yaml"), "plugins: {count: ./count.mjs}");
   await save();
   assert.deepEqual(await cli("run", "--config", "local.yaml", "count", "hello"), [{ id: "default", result: 5 }]);
-  // 端口尚被占用，非法分页必须先于连接或启动报错。
-  await assert.rejects(cli("batch", "--connect", listen, "list", "1e2"), /offset 分页参数无效/);
-  await assert.rejects(cli("batch", "list", "0", "101", "--config", "service.json", "--start"), /limit 分页参数无效/);
-  await assert.rejects(start(), /端口冲突/);
+  // 端口尚被占用，非法分页和提交号必须先于连接或启动报错。
+  await assert.rejects(cli("batch", "--connect", listen, "list", "1e2"),
+    { code: 1, stdout: "", stderr: /offset 分页参数无效/ });
+  await assert.rejects(cli("batch", "list", "0", "101", "--config", "service.json", "--start"),
+    { code: 1, stdout: "", stderr: /limit 分页参数无效/ });
+  await assert.rejects(cli("batch", "status", "bad/id", "--config", "service.json", "--start"),
+    { code: 1, stdout: "", stderr: /提交号/ });
+  assert.equal(probes.length, 0, "非法分页或提交号不得探测服务");
+  await assert.rejects(start(), { code: 1, stdout: "", stderr: /端口冲突/ });
+  assert(probes.includes("/health"), "健康检查应命中占位服务");
   simulateBreak = true;
   const broken = await connect({ connect: listen });
-  const partial = hash("sha256", "complete");
+  const partial = hash("sha256", partialBody);
   await assert.rejects(broken.download(partial, file("partial.bin")));
-  await assert.rejects(broken.query("one"), /JSON|查询失败/);
+  await assert.rejects(broken.query("one"), /未返回有效 JSON/);
   assert.deepEqual(interrupted, ["/blobs/" + partial, "/jobs/one"]);
   assert.deepEqual((await readdir(dir)).filter(name => name.startsWith("partial.bin")), []);
   foreign.close();
   await once(foreign, "close");
-  await assert.rejects(startup(), /拒绝/);
-  await assert.rejects(cli("service", "--start", "shutdown", ...local), { code: 2, stderr: /--start/ });
-  await assert.rejects(cli("batch", "submit", "--config", "service.json", "--id", "offline", "count", "offline"), /拒绝/);
+  await assert.rejects(startup(), { refused: true });
+  await assert.rejects(cli("service", "--start", "shutdown", ...local), { code: 2, stdout: "", stderr: /--start/ });
+  await assert.rejects(cli("batch", "submit", "--config", "service.json", "--id", "offline", "count", "offline"),
+    { code: 1, stdout: "", stderr: /连接被拒绝/ });
   assert.equal(await readFile(file("calls"), "utf8"), "hello;", "托管断连不能改投本地");
   await assert.rejects(readFile(file("state.json")), { code: "ENOENT" });
 
@@ -102,7 +116,19 @@ try {
   const manager = await connect(admin);
   await assert.rejects(client.manage("set-limit", { name: "cpu", value: 2 }), { statusCode: 403 });
   await assert.rejects(client.shutdown(), { statusCode: 403 });
-  await assert.rejects(client.submit("bad", { run: { $count: "x" }, plugins: { x: "./x.mjs" } }), /plugins/);
+  const forbidden = { run: { $count: "x" }, plugins: { x: "./x.mjs" } };
+  await assert.rejects(client.submit("bad", forbidden), (error: unknown) =>
+    error instanceof Error && !("statusCode" in error) && /\/plugins.*未知字段/.test(error.message));
+  // 客户端会在发送前拒绝未知字段，另从回环 HTTP 入口核对服务端自己的校验。
+  const refused = await fetch("http://" + listen + "/jobs/bad", {
+    method: "PUT", body: JSON.stringify(forbidden),
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env[auth.tokenEnv] },
+    redirect: "error", signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(refused.status, 400);
+  const diagnostic = await refused.json();
+  assert(object(diagnostic) && typeof diagnostic.error === "string");
+  assert.match(diagnostic.error, /\/plugins.*未知字段/);
   await assert.rejects(client.query("bad"), { statusCode: 404 });
   console.log("本地直调、端口冲突、只连接、并发首次启动与越权拒绝通过");
 
@@ -112,8 +138,9 @@ try {
   assert.equal(accepted.id, "one");
   assert.partialDeepStrictEqual(await cli("batch", "list", ...flags),
     { total: 1, items: [{ id: "one", status: "queued" }] }, "list 应查询已接管的批次");
-  assert.partialDeepStrictEqual(await cli("batch", "list", "1", "100", ...flags),
-    { offset: 1, limit: 100, total: 1, items: [] });
+  const page = await cli("batch", "list", "1", "100", ...flags);
+  assert.partialDeepStrictEqual(page, { offset: 1, limit: 100, total: 1 });
+  assert.deepEqual(page.items, [], "跳过唯一批次后不应重复返回第一页");
   assert.partialDeepStrictEqual(await client.submit("one", request), { id: "one", status: "queued" });
   await assert.rejects(client.submit("one", { run: { $count: "changed" } }), { statusCode: 409 });
   await cli("batch", "pause", ...flags, "one");
@@ -122,7 +149,7 @@ try {
   await cli("service", ...local, "manage", "set-limit", JSON.stringify({ name: "cpu", value: 1 }));
   await cli("batch", "resume", ...flags, "one");
   const done = await cli("batch", "wait", ...flags, "one");
-  assert.equal(done.items[0].result, 5);
+  assert.partialDeepStrictEqual(done, { id: "one", status: "done", items: [{ version: "1", result: 5 }] });
   assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "一次本地、一次托管，重传不能多执行");
   assert.deepEqual(await cli("service", "shutdown", ...local), { closed: true });
 
@@ -138,10 +165,12 @@ try {
     { id: "one", status: "done", items: [{ id: "default", version: "1", result: 5 }] });
   await restored.submit("two", request);
   const next = await cli("batch", "wait", ...flags, "two");
-  assert.equal(next.items[0].result, 105);
+  assert.partialDeepStrictEqual(next, { id: "two", status: "done", items: [{ version: "2", result: 105 }] });
   console.log("同号重放及冲突、暂停恢复、冻结版本、状态迁移、注册与调额恢复通过");
 
-  const bytes = Buffer.alloc(256 * 1024, 7);
+  // 每四字节写入自身偏移，区分整块重复或错序；末尾单留一个 0xff 检查短尾。
+  const bytes = Buffer.alloc(256 * 1024 + 1, 0xff);
+  for (let i = 0; i + 4 <= bytes.length; i += 4) bytes.writeUInt32LE(i, i);
   const digest = hash("sha256", bytes);
   await writeFile(file("sample.bin"), bytes);
   const literal = { $file: "literal-only" };
@@ -154,15 +183,19 @@ try {
     run: { $echo: { from: { $ref: "#/defs/source" }, literal } },
   }));
   const submit = ["batch", "submit", ...flags, "--id", "echo", "request.json"];
-  await assert.rejects(cli("batch", "submit", "request.json", "--inputs"), /请用 --connect 明确指定同一个入口/);
-  await assert.rejects(cli(...submit), /--inputs/);
+  await assert.rejects(cli("batch", "submit", "request.json", "--inputs"),
+    { code: 1, stdout: "", stderr: /--connect.*同一个入口/ });
+  await assert.rejects(cli(...submit), { code: 1, stdout: "", stderr: /--inputs.*授权/ });
   await assert.rejects(restored.query("echo"), { statusCode: 404 });
   await assert.rejects(readFile(file("blobs/" + digest)), { code: "ENOENT" });
   await cli(...submit, "--inputs");
   const receipt = await cli("batch", "wait", ...flags, "echo");
   assert.deepEqual(receipt.items[0].result, { sha256: digest, size: bytes.length });
-  await assert.rejects(cli("batch", "cleanup", ...flags, "echo", "default"), { code: 2, stderr: /cleanup <id>/ });
-  await assert.rejects(restored.control("echo", "cleanup", "default"), /清理须指定整批/);
+  assert(!(await readFile(file(config.state), "utf8")).includes("sample.bin"), "清理前的快照不能保存本地路径");
+  await assert.rejects(cli("batch", "cleanup", ...flags, "echo", "default"), { code: 2, stdout: "", stderr: /cleanup <id>/ });
+  await assert.rejects(restored.control("echo", "cleanup", "default"), { statusCode: 400, message: /清理须指定整批/ });
+  await assert.rejects((await connect(user)).control("echo", "cleanup"), { statusCode: 403 });
+  assert.equal((await restored.query("echo")).status, "done");
   await cli("batch", "cleanup", ...local, "echo");
   await assert.rejects(restored.query("echo"), { statusCode: 404 });
   await cli("service", "fetch", ...flags, digest, "copy.bin");
@@ -179,7 +212,7 @@ try {
   config.state = "broken.json";
   await writeFile(file(config.state), "{");
   await save();
-  await assert.rejects(start(), /状态/);
+  await assert.rejects(start(), { code: 1, stdout: "", stderr: /broken\.json.*状态读取失败/ });
   assert.equal(await readFile(file(config.state), "utf8"), "{");
   console.log("槽外透传、槽内路径授权、断流无残件、摘要与拒绝覆盖、脱敏、损坏状态拒绝通过");
 } finally {

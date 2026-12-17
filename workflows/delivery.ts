@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { upstream } from "../examples/generate/upstream.ts";
+import { object } from "../src/model.ts";
 
 async function loopback() {
   await using probe = createServer();
@@ -27,12 +28,14 @@ const cwd = dir.path;
 const dist = process.argv[2] ?? resolve(import.meta.dirname, "../dist");
 const hosted = join(cwd, "examples/hosted");
 const entry = join(cwd, "dist/just-run.min.mjs");
-const env = { JR_HOME: join(cwd, "home"), JR_DELIVERY_ADMIN: randomUUID() };
+const env = {
+  SystemRoot: process.env.SystemRoot, HOME: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd, TMPDIR: cwd,
+  JR_HOME: join(cwd, "home"), JR_INVOKED_AS: "global-jr", JR_DELIVERY_ADMIN: randomUUID(),
+};
 const run = promisify(execFile);
 const flags = ["--no-global-search-paths"];
 await mkdir(join(cwd, "dist"));
 await copyFile(join(dist, "just-run.min.mjs"), entry);
-await run(process.execPath, [...flags, entry, "--help"], { cwd, env, windowsHide: true, timeout: 10_000 });
 await mkdir(hosted, { recursive: true });
 // 托管示例需要 Generate 的绑定工厂，和独立安装的 generate 命令、动作是不同入口。
 await run("bun", [
@@ -96,18 +99,22 @@ site.hooks.gate = async (phase, response, path) => {
 const submit = ["--id", "shot", "examples/hosted/request.yaml"];
 const { calls } = site;
 await serve(async () => {
-  await assert.rejects(cli("batch", "submit", ...submit), /--inputs/);
-  await assert.rejects(cli("batch", "submit", "--id", "bad", "generate", "invalid"), /schema/);
-  assert.equal(calls.heads + calls.puts + calls.submits, 0);
+  await assert.rejects(cli("batch", "submit", ...submit), { code: 1, stdout: "", stderr: /--inputs.*授权/ });
+  await assert.rejects(cli("batch", "submit", "--id", "bad", "generate", "invalid"),
+    { code: 1, stdout: "", stderr: /generate.*schema/ });
+  assert.partialDeepStrictEqual(calls, { heads: 0, puts: 0, submits: 0 });
   assert.equal((await cli("batch", "submit", ...submit, "--inputs")).id, "shot");
   const path = await Promise.race([polling.promise, delay(10_000, null, { ref: false })]);
   assert.equal(path, "/history/job-1");
   assert.equal((await cli("batch", "status", "shot")).status, "running");
-  assert.partialDeepStrictEqual(site.submissions[0], {
-    prompt: { "1": { inputs: { text: "fixture", media: [
-      { role: "reference_image", source: "url", url: site.origin + "/a/" + hash("sha256", input) },
-    ] } } },
-  });
+  const [submission] = site.submissions;
+  assert(object(submission) && object(submission.prompt) && object(submission.prompt["1"]));
+  const { inputs } = submission.prompt["1"];
+  assert(object(inputs));
+  assert.equal(inputs.text, "fixture");
+  assert.deepEqual(inputs.media, [
+    { role: "reference_image", source: "url", url: site.origin + "/a/" + hash("sha256", input) },
+  ]);
 });
 assert.deepEqual([calls.puts, calls.submits, calls.downloads], [1, 1, 0]);
 console.log("独立 CLI、外置 JS、输入授权和 Schema 通过；上传 1、提交 1，首次查单中关闭。");

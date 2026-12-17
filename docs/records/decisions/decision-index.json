@@ -10,7 +10,7 @@
       "261217-compose-just-run-as-a-project": "sha256:e8b2dfaff03948068d41f708a0cf3f717ff6c91eb333734b24805216d253aa8d",
       "261217-deliver-offline-usage-docs": "sha256:9cf63020ed81db32944faa26496e4edeb3d64d3134f36e34948cd31397a188bf",
       "261217-describe-projects-through-manifests": "sha256:757cfd1c9f120e7a3bc5faf56b49e73054340b670aabdb74f0d481280457b14c",
-      "261217-prepare-project-resources-at-build-time": "sha256:ed0ae2b4ff304014d5db2e94b75a710225b79b7c20164cc94afcaf9eaaa11231",
+      "261217-prepare-project-resources-at-build-time": "sha256:cd5e2dad0c5b6a146d32f3a1d78d1b558c7b8cdbcee225d07397169f61898ea5",
       "261217-select-command-environments-explicitly": "sha256:6b91c21413a20c3e0be185b6e60495ebd774b9af5f2722a001650673a716a134",
       "261217-separate-declaration-expansion-from-calls": "sha256:70b3cdc1eca9d297389a264c5280a074be1b99c7ed6ccdcbe1c5be2b6106a689",
       "261217-separate-generation-from-providers": "sha256:ec22818ab06b0e06748573d61b253e83fea9f749ec1fd4ba06d8782ff6ff112a",

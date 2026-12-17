@@ -6,9 +6,12 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { isDeepStrictEqual, promisify } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { stringify } from "yaml";
+import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-store.ts";
 import { checkSchemas, digest } from "../../src/bindings.ts";
 import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../../src/config.ts";
-import { address, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease } from "../../src/install-release.ts";
+import {
+  address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease,
+} from "../../src/install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { listProject } from "../../src/project.ts";
@@ -17,6 +20,7 @@ import {
   commandRuntime, compositionBindings, writeComposition, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
+import { stageResources } from "./resources.ts";
 
 type Project = ({ file: string } | { definition: ProjectDefinition }) & { args: string[] };
 type Entry = CompositionEntry & { members: string[] };
@@ -47,6 +51,11 @@ export async function pack(input: Json, ctx: Context) {
 export async function release(input: Json, ctx: Context) {
   const { project } = await invocation(input, ctx);
   return publish(project);
+}
+
+// 项目内的输出从项目根开始检查，避免中间的目录链接把写入重定向到项目外。
+function checkOutputDirectory(base: string, dir: string) {
+  return checkDirectory(dir, relativeWithin(base, dir) === undefined ? dir : base);
 }
 
 function filename(value: unknown): string {
@@ -249,9 +258,16 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     }
   }
   if (!entries.size) throw new Error(file + "：无可构建的入口");
+  await checkOutputDirectory(base, dir);
+  // 先核对所有入口和记录的目标，避免写完资源才发现入口被目录或链接占用。
+  const topLevel = [...entries.keys(), "build.json"];
+  for (const name of topLevel) await regularFile(join(dir, name));
   await mkdir(dir, { recursive: true });
   const stage = await mkdtemp(join(dir, ".build-"));
   try {
+    const resources = await stageResources(definition, dir, stage, topLevel);
+    const resourceNames = Object.keys(resources ?? {});
+    for (const path of resourceNames) outputs.add(path.toLowerCase());
     const files: Record<string, Awaited<ReturnType<typeof bundle>>> = {};
     const embedded = new Set<string>();
     let locals, runtime;
@@ -268,15 +284,20 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
       const info = await bundle(base, entry, target, main, requests);
       // 一个入口的输出也不能覆盖另一个入口或其依赖。
       for (const input of [entry.source, ...info.inputs]) {
-        if (outputs.has(relative(dir, resolve(base, input)).toLowerCase())) {
+        if (outputs.has(relative(dir, resolve(base, input)).split(sep).join("/").toLowerCase())) {
           throw new Error(input + "：制品路径冲突，请更换输出目录");
         }
       }
       files[name] = info;
     }
-    const report = { manifest: digest(doc), exports: exported, files, embedded: [...embedded] };
+    const report = { manifest: digest(doc), exports: exported, files, resources, embedded: [...embedded] };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");
-    for (const name of [...entries.keys(), "build.json"]) await rename(join(stage, name), join(dir, name));
+    for (const name of resourceNames) {
+      const output = join(dir, name);
+      await mkdir(dirname(output), { recursive: true });
+      await rename(join(stage, "resources", name), output);
+    }
+    for (const name of topLevel) await rename(join(stage, name), join(dir, name));
     return { directory: dir, files: [...entries.keys()] };
   } finally {
     await rm(stage, { recursive: true, force: true });
@@ -289,11 +310,22 @@ export async function publish(project: Project) {
     throw new Error("用法：publish [制品目录] [发行目录]");
   }
   const { file, doc, plugins } = await projectDefinition(project);
-  const dir = args[0] ? resolve(args[0]) : join(dirname(file), "dist");
-  const feed = args[1] ? resolve(args[1]) : join(dirname(file), "feed");
-  const report = await readDocument(join(dir, "build.json"));
+  const base = dirname(file);
+  const dir = args[0] ? resolve(args[0]) : join(base, "dist");
+  const feed = args[1] ? resolve(args[1]) : join(base, "feed");
+  await checkOutputDirectory(base, dir);
+  const record = join(dir, "build.json");
+  if (!await regularFile(record)) throw new Error(record + "：缺少构建记录，请重新构建");
+  const report = await readDocument(record);
   if (!object(report) || report.manifest !== digest(doc) || !object(report.exports)
-    || !object(report.files) || !Object.keys(report.files).length) throw new Error(dir + "：构建记录不匹配，请重新构建");
+    || !object(report.files) || !Object.keys(report.files).length
+    || (doc.resources === undefined ? report.resources !== undefined : !object(report.resources))) {
+    throw new Error(dir + "：构建记录不匹配，请重新构建");
+  }
+  const modules = Object.entries(report.files);
+  for (const [key] of modules) filename(key);
+  const files = [...modules, ...Object.entries(report.resources ?? {})];
+  checkArtifactPaths(["build.json", ...files.map(([key]) => key)]);
   const { name, version, description, example, runtime, limits } = doc;
   checkRuntime(runtime, file);
   if (typeof name !== "string" || !name.trim() || typeof description !== "string" || !description.trim()
@@ -318,8 +350,9 @@ export async function publish(project: Project) {
   }
   const dest = join(feed, version);
   const versions: Record<string, string> = Object.create(null);
+  await checkOutputDirectory(base, feed);
   await mkdir(feed, { recursive: true });
-  if (lstatSync(manifest, { throwIfNoEntry: false })) {
+  if (await regularFile(manifest)) {
     const current = await readManifest(manifest);
     if (!object(current) || current.name !== name || !object(current.artifacts)) {
       throw new Error(manifest + "：拒绝覆盖其他项目或作者清单");
@@ -339,11 +372,15 @@ export async function publish(project: Project) {
   try {
     const next = join(stage, version);
     await mkdir(next);
-    const artifacts: Record<string, { url: string; sha256: string }> = {};
-    const local: typeof artifacts = {};
-    for (const [key, info] of Object.entries(report.files)) {
-      const target = join(next, filename(key));
-      await copyFile(join(dir, key), target);
+    const artifacts: Record<string, { url: string; sha256: string }> = Object.create(null);
+    const local: typeof artifacts = Object.create(null);
+    for (const [key, info] of files) {
+      const source = join(dir, key);
+      await checkDirectory(dirname(source), dir);
+      if (!await regularFile(source)) throw new Error(key + "：缺少制品，请重新构建");
+      const target = join(next, key);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(source, target);
       const sha256 = hash("sha256", await readFile(target));
       if (!object(info) || info.sha256 !== sha256) throw new Error(key + "：制品摘要不符，请重新构建");
       artifacts[key] = { url: "./" + version + "/" + key, sha256 };

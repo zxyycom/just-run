@@ -83,7 +83,7 @@ export async function document(source: string) {
   }
 }
 
-const device = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
+const device = /^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]) *(?:\.|$)/i;
 
 export function projectName(value: unknown, at: string) {
   const name = text(value, at);
@@ -149,12 +149,23 @@ export function commandName(name: string) {
   return name;
 }
 
-// 制品名同时用于落盘和命令入口；只接受各平台均可安全使用的相对文件名。
-function artifactPath(path: string) {
-  const parts = path.split("/");
-  if (/^jr\.(yaml|lock)$/i.test(path) || parts.some(part =>
-    !/^[\p{L}\p{N}_.@+-]+$/u.test(part) || part.endsWith(".") || device.test(part))) {
-    throw new Error("制品路径无效：" + path);
+// 构建、发布和读取发行清单/锁时用同一套落盘规则。根清单与锁不能被文件或目录占用。
+export function checkArtifactPaths(paths: string[]) {
+  const files = new Set<string>();
+  for (const path of paths) {
+    if (/^jr\.(yaml|lock)(\/|$)/i.test(path) || path.split("/").some(part =>
+      !/^[\p{L}\p{N}_.@+ -]+$/u.test(part) || part.trim() !== part || part.endsWith(".")
+      || device.test(part))) {
+      throw new Error("制品路径无效：" + path);
+    }
+    const key = path.toUpperCase();
+    if (files.has(key)) throw new Error("制品路径重复：" + path);
+    files.add(key);
+  }
+  for (const path of files) {
+    for (let i = path.indexOf("/"); i !== -1; i = path.indexOf("/", i + 1)) {
+      if (files.has(path.slice(0, i))) throw new Error("制品路径冲突：" + path);
+    }
   }
 }
 
@@ -165,18 +176,16 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
   const limits = "limits" in doc ? readQuotas(doc.limits, source + " limits", "limits") : undefined;
   if (!exactVersion(version)) throw new Error("需要精确版本：" + version);
   const artifacts: Record<string, Artifact> = Object.create(null);
-  const paths = new Set<string>();
-  for (const [path, spec] of Object.entries(fields(files, "artifacts." + chosen))) {
-    artifactPath(path);
-    if (paths.has(path.toLowerCase())) throw new Error("制品路径重复：" + path);
-    paths.add(path.toLowerCase());
+  const entries = fields(files, "artifacts." + chosen);
+  if (!Object.keys(entries).length) throw new Error("artifacts." + chosen + " 缺少制品");
+  checkArtifactPaths(Object.keys(entries));
+  for (const [path, spec] of Object.entries(entries)) {
     const entry = fields(spec, path);
     const url = text(entry.url, path + ".url");
     const sha256 = text(entry.sha256, path + ".sha256").toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error(path + " SHA-256 摘要无效");
     artifacts[path] = { url, sha256 };
   }
-  if (!paths.size) throw new Error("artifacts." + chosen + " 缺少制品");
   const exported = fields(doc.exports, "exports");
   function entry(key: string, spec: unknown, kind: "actions" | "cli"): ModuleEntry {
     const at = "exports." + kind + "." + key;

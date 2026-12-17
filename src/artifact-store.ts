@@ -5,11 +5,17 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { address, download, type Pin } from "./install-release.ts";
 import { absent, home } from "./install-sources.ts";
 
-// 缓存、制品仓和 bin 都不跟随目录链接；叶子也不能通过软链接或特殊文件取件。
-export async function checkDirectory(dir: string) {
-  let current = home();
-  const path = relative(current, dir);
-  if (isAbsolute(path) || path === ".." || path.startsWith(".." + sep)) throw new Error(dir + "：超出 JR_HOME");
+// 根目录本身返回空串；跨盘或越界返回 undefined。
+export function relativeWithin(root: string, file: string) {
+  const path = relative(root, file);
+  if (!isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep)) return path;
+}
+
+// 从调用者指定的根逐层检查，缓存、制品仓和 bin 默认从 JR_HOME 开始。
+export async function checkDirectory(dir: string, root = home()) {
+  const path = relativeWithin(root, dir);
+  if (path === undefined) throw new Error(dir + "：超出目录 " + root);
+  let current = root;
   for (const part of path ? ["", ...path.split(sep)] : [""]) {
     current = join(current, part);
     const info = await lstat(current).catch(absent);

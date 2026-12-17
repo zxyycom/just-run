@@ -1,0 +1,81 @@
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { join, posix, resolve } from "node:path";
+import { parseDocument } from "yaml";
+import type { ResourceMap } from "../plugins/build/resources.ts";
+
+// 只选能在安装目录里使用的资料和示例。源码、工作流和维护记录保留版本链接。
+const guides = [
+  "README.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
+  "docs/installation.md", "docs/how-it-works.md", "docs/projects.md", "docs/request-syntax.md",
+  "docs/plugins.md", "docs/distribution.md", "docs/hosting.md",
+  "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md",
+];
+
+const repository = resolve(import.meta.dirname, "..");
+
+function sourceRevision() {
+  try {
+    const revision = execFileSync("git", ["rev-parse", "--show-prefix", "HEAD"], {
+      cwd: repository, encoding: "utf8", stdio: "pipe", windowsHide: true,
+    }).trim();
+    // 源码副本可能放在另一个仓库内，不能使用外层仓库的提交。
+    if (/^[a-f0-9]{40}$/.test(revision)) return revision;
+  } catch {
+    // 从源码压缩包构建时没有 Git 元数据。
+  }
+}
+
+async function documents(prefix: string, pages: string[], resources: ResourceMap, copies: Record<string, string> = {}) {
+  const revision = sourceRevision();
+  const paths = new Map([...pages, ...Object.keys(resources)].map(file => [posix.join(prefix, file), file]));
+  for (const [file, source] of Object.entries(copies)) {
+    paths.set(source, file);
+    resources[file] = { content: await readFile(join(repository, source), "utf8") };
+  }
+  for (const page of pages) {
+    const text = await readFile(join(repository, prefix, page), "utf8");
+    const dir = posix.dirname(page);
+    // 只处理本仓正文里的相对行内链接。锚点、网址和代码块保持原文。
+    const content = text.replace(/^```[^]*?^```|\]\(([^)\s#]+)(#[^)]*)?\)/gm,
+      (link: string, path?: string, anchor = "") => {
+        if (!path || path.startsWith("/") || /^\w+:/.test(path)) return link;
+        const target = posix.join(prefix, dir, path);
+        const local = paths.get(target);
+        if (local) return "](" + posix.relative(dir, local) + anchor + ")";
+        if (!revision) return "]（源码：" + target + anchor + "）";
+        const kind = posix.extname(target) ? "blob" : "tree";
+        return "（联网）](https://github.com/zxyycom/just-run/" + kind + "/" + revision + "/" + target + anchor + ")";
+      });
+    resources[page] = { content };
+  }
+  return resources;
+}
+
+const notes = ["examples/command-tree/jr.yaml", "examples/command-tree/text.mjs", "examples/command-tree/count.yaml"];
+
+export async function prepare() {
+  const files = [
+    "plugins/cli/command.ts", ...notes,
+    "examples/local.yaml", "examples/shots.yaml", "examples/managed.yaml", "examples/batch.yaml",
+    "examples/plugins/count.mjs", "examples/plugins/counts.mjs", "examples/plugins/eagle.mjs",
+    "examples/plugins/upload.mjs", "examples/plugins/video.mjs",
+  ];
+  // 随示例提供的 CLI 动作可以单独复制使用，去掉只在本仓构建说明时使用的动作。
+  const manifest = "plugins/cli/jr.yaml";
+  const cli = parseDocument(await readFile(join(repository, manifest), "utf8"));
+  cli.delete("resources");
+  return documents("", guides, {
+    ...Object.fromEntries(files.map(file => [file, "./" + file])),
+    [manifest]: { content: cli.toString() },
+  });
+}
+
+export function cli() {
+  return documents("plugins/cli", ["README.md"], {}, Object.fromEntries(notes.map(file => [file, file])));
+}
+
+export function generate() {
+  return documents("plugins/generate", ["README.md"], { "input.schema.json": "./input.schema.json" },
+    { "offline.mjs": "examples/generate/offline.mjs" });
+}

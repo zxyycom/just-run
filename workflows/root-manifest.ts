@@ -62,10 +62,13 @@ globalSource(project, "build", out);
 // 即使改成全局入口的名字，未指定 JR_INVOKED_AS 时仍用清单的 defaultCli。
 const renamed = join(lab.path, "global-jr.mjs");
 await rename(join(out, "just-run.min.mjs"), renamed);
-for (const [nearest, global] of [
-  [command(src), globalSource],
-  [command(renamed), command(renamed, "global-jr")],
-]) {
+const { engines } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+for (const file of [src, renamed]) {
+  const nearest = command(file);
+  const global = command(file, "global-jr");
+  assert.partialDeepStrictEqual(JSON.parse(global(app, "check")), {
+    ok: true, node: process.versions.node, required: engines.node, entry: file,
+  });
   assert.equal(nearest(app, "run"), "local command");
   assert.equal(global(app, "skill"), skill.trim());
   assert.match(global(app, "--help"), /Just Run/);
@@ -87,6 +90,11 @@ for (const [nearest, global] of [
   assert.throws(() => global(app, "setup", "--profile", join(app, "profile"), "--apply", "--remove"),
     { status: 2, stderr: /互斥/ });
 }
+
+// 验证失败路径无需安装旧版 Node。改动只在临时源码副本内，独立文件沿用构建时的要求。
+await writeFile(join(project, "package.json"), JSON.stringify({ type: "module", engines: { node: "<1" } }));
+assert.throws(() => globalSource(app, "check"), { status: 1, stdout: "", stderr: /<1/ });
+assert.equal(JSON.parse(command(renamed, "global-jr")(app, "check")).required, engines.node);
 
 // 静态检查不加载业务代码。
 const entry = join(local, "index.ts");

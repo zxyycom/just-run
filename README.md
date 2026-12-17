@@ -4,7 +4,9 @@
 
 [安装与更新](docs/installation.md) · [查找项目与插件](plugins/README.md) · [运行原理](docs/how-it-works.md) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md)
 
-**让 AI 助手上手**：先读 [Just Run Skill](skills/just-run/SKILL.md)，或运行 `global-jr skill` 取得当前版本的全文。只有独立文件时，在没有 `jr.yaml` 的目录用 `node /path/to/just-run.min.mjs skill`。跟着其中的空目录示例即可试用命令、预览和执行动作。
+[调用和编写插件](skills/just-run/SKILL.md) · [检查运行环境](docs/installation.md#检查运行环境) · [开发与验证](docs/development.md)
+
+已有 JR 时，运行 `global-jr skill` 即可取得当前版本的插件用法和最小示例，直接交给 AI 助手。只有[独立文件](docs/distribution.md#获取随版-skill)时，在没有项目的目录运行 `node ./just-run.min.mjs skill`。
 
 ## 试用笔记工具
 

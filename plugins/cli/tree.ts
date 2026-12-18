@@ -8,6 +8,10 @@ import { invocation, quoteArg } from "./invocation.ts";
 type Declaration = Record<string, unknown>;
 type Scope = Parameters & { output: Output };
 type Example = string | { input: Declaration; args: string[] };
+type Action = { target: string; syntax: string } & (
+  | { mode: "parameters" | "argv" }
+  | { mode: "file"; field: string }
+);
 type Node = {
   description: string;
   help: string[];
@@ -16,7 +20,7 @@ type Node = {
   children: Map<string, Node>;
   groupOptions: Map<string, Option>;
   scope: Scope;
-  action?: { target: string; syntax: string; argv: boolean; file?: string };
+  action?: Action;
 };
 
 function strings(value: unknown, at: string): string[] {
@@ -33,7 +37,7 @@ function camel(key: string) {
 // 只把字段还原成参数；必填、互斥、整数范围等仍由实际的命令解析器判定。
 function exampleArgs(node: Node, input: Declaration): string[] {
   if (!node.action) throw new Error("纯分组没有参数签名，请使用文本示例");
-  if (node.action.argv) {
+  if (node.action.mode === "argv") {
     if (Object.keys(input).length !== 1 || !isStringArray(input.args)) throw new Error("argv 示例只接受 args 字符串数组");
     return input.args;
   }
@@ -187,6 +191,9 @@ function tree(spec: unknown, at = "cli") {
     }
     if (item.argv !== undefined && typeof item.argv !== "boolean") throw new Error(at + "：argv 需要布尔值");
     if (item.argv && item.call === undefined) throw new Error(at + "：argv: true 需要 call");
+    if (item.commands !== undefined && item.input !== undefined && item.call === undefined) {
+      throw new Error(at + "：input: file 需要声明在带 call 的命令上");
+    }
     if (item.stopAtPositional !== undefined && typeof item.stopAtPositional !== "boolean") {
       throw new Error(at + "：stopAtPositional 需要布尔值");
     }
@@ -237,13 +244,14 @@ function tree(spec: unknown, at = "cli") {
       if (argv && (node.scope.positional.length || node.scope.options.size || spec.positional !== undefined)) {
         throw new Error(at + "：argv: true 原样转发参数，不能同时解析位置参数或选项（含继承选项）");
       }
-      node.action = { target, syntax, argv };
-      if (spec.input !== undefined) {
+      if (spec.input === undefined) {
+        node.action = { target, syntax, mode: argv ? "argv" : "parameters" };
+      } else {
         const [arg] = node.scope.positional;
         if (spec.input !== "file" || !arg?.required || arg.many || node.scope.positional.length !== 1 || node.scope.options.size) {
           throw new Error(at + "：input: file 只接受一个必填路径，不能附加选项");
         }
-        node.action.file = arg.field;
+        node.action = { target, syntax, mode: "file", field: arg.field };
       }
     }
     for (const [key, child] of branch.children) {
@@ -276,7 +284,7 @@ export function commandTargets(spec: unknown, at?: string): string[] {
 function usage(path: string, node: Node) {
   const lines = [];
   if (node.children.size) lines.push(path + " <子命令> [选项]");
-  if (node.action?.argv) lines.push(path + " [参数...]");
+  if (node.action?.mode === "argv") lines.push(path + " [参数...]");
   else if (node.action && node.scope.stopAtPositional) lines.push((path + " [选项] " + node.action.syntax).trimEnd());
   else if (node.action) lines.push([path, node.action.syntax, "[选项]"].filter(Boolean).join(" "));
   return "用法：" + lines.join("\n      ");
@@ -296,7 +304,7 @@ export function commandText(text: string, name: string, cli: string) {
 function help(name: string, root: string, path: string, node: Node, cliHelp: boolean) {
   const expand = (text: string) => commandText(text, name, path);
   const lines = [usage(path, node), node.description, ...node.help.map(text => expand(text).trimEnd())].filter(Boolean);
-  if (node.action?.file) lines.push("输入：YAML 或 JSON 文件，- 从标准输入读取。");
+  if (node.action?.mode === "file") lines.push("输入：YAML 或 JSON 文件，- 从标准输入读取。");
   if (node.aliases.length) lines.push("别名：" + node.aliases.join("、"));
   if (node.children.size) {
     lines.push("", "子命令：");
@@ -326,7 +334,7 @@ function locate(name: string, node: Node, args: string[]) {
   let path = name;
   const line = commandLine(args);
   while (node.children.size) {
-    const match = line.select(node.children, node.action?.argv ? undefined : node.scope.options);
+    const match = line.select(node.children, node.action?.mode === "argv" ? undefined : node.scope.options);
     if (!match) break;
     // 命令词之前的选项必须沿用分组的类型和目标字段。
     for (const key of match.options) {
@@ -354,7 +362,7 @@ export async function runCommand(
     const show = () => success(help(name, cli, path, node, line.cliHelp));
     if (line.empty && node.children.size) return show();
     let input: Input | undefined;
-    if (action?.argv) {
+    if (action?.mode === "argv") {
       const rest = line.rest();
       if (rest) input = { args: rest };
     } else {
@@ -362,8 +370,8 @@ export async function runCommand(
     }
     if (!action || !input) return show();
     return invocation.run({ ...invocation.getStore(), command: path }, () => execute(node.scope.output, async () => {
-      if (!action.file) return invoke(action.target, input);
-      const file = input[action.file];
+      if (action.mode !== "file") return invoke(action.target, input);
+      const file = input[action.field];
       if (typeof file !== "string" || !file) throw new Error(path + "：需要输入文件路径");
       if (!readInput) throw new Error(path + "：当前运行时不支持文件输入");
       return invoke(action.target, await readInput(file));

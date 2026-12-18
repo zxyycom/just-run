@@ -200,7 +200,16 @@ assert.match(await noCall(["exec", "--unknown", "echo", "--help"], 2, tools), /-
 assert.match(await noCall(["exec", "--config-file"], 2, tools), /--config-file/);
 assert.throws(() => commandTargets({ call: "$exec", stopAtPositional: "true" }), /stopAtPositional/);
 assert.throws(() => commandTargets({ ...forward, stopAtPositional: true }), /stopAtPositional/);
-assert.throws(() => commandTargets({ "read <file> [--run]": { call: "$read", input: "file" } }), /input: file/);
+
+// input 是调用节点的输入模式，不是分组默认值；显式命令表仍可用 input 作命令名。
+const inputGroup = { commands: { input: "$show" } };
+await check(inputGroup, ["input"], "$show", {});
+assert.throws(() => commandTargets({ ...inputGroup, input: "file" }), /input.*call/);
+const read = { call: "$read", input: "file" };
+for (const signature of ["read [file]", "read <file...>", "read <file> <other>", "read <file> [--run]"]) {
+  assert.throws(() => commandTargets({ [signature]: read }), /input: file/, signature);
+}
+assert.throws(() => commandTargets({ options: { quiet: "boolean" }, commands: { "read <file>": read } }), /input: file/);
 
 // 发现时按所在节点的真实签名校验，不能等到查看帮助或运行时才报错。
 assert.throws(() => commandTargets({ ...forward, example: { args: [1] } }), /example.*args/);

@@ -135,10 +135,13 @@ export function list(input: { model: string }) { return input; }`);
   assert.equal(row.result, "hello Jin");
   assert(!existsSync(join(installed, "loaded")), "已安装命令显示帮助不应加载业务模块");
   await copyFile(join(project.path, "feed/1.0.0/tools.mjs"), standalone);
-  await put("data.yaml", 'title: "JR"\nnested: [true, 7]\n$ref: "#/literal"\n');
+  // 数据路径相对调用目录，而非命令清单或组合请求所在目录。
+  const cwd = join(project.path, "sub");
+  await mkdir(cwd);
+  await put("sub/data.yaml", 'title: "JR"\nnested: [true, 7]\n$ref: "#/literal"\n');
   assert.match(run(project.path, src, "tools", "read", "--help"), /标准输入/);
-  assert.deepEqual(JSON.parse(run(project.path, src, "tools", "read", "data.yaml")), payload);
-  assert.deepEqual(JSON.parse(run(project.path, src, "tools", "echo", "data.yaml")), { text: "data.yaml" });
+  assert.deepEqual(JSON.parse(run(cwd, src, "tools", "read", "data.yaml")), payload);
+  assert.deepEqual(JSON.parse(run(cwd, src, "tools", "echo", "data.yaml")), { text: "data.yaml" });
   verify(project.path, "jr tools", "jr", src, "tools");
 
   // 通过别名调用源码命令：同一依赖中未选中的动作可以尚未实现。

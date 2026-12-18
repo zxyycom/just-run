@@ -1,15 +1,18 @@
 import { TriggerDriver, Triggers, type TriggerClock, type TriggerKey, type TriggerObservation,
   type TriggerRecord } from "../vendor/scheduler-core/src/triggers.ts";
 import { isStringArray, object, type Json, type Quotas } from "./model.ts";
-import { conditions, type Rule } from "./trigger-rules.ts";
+import { conditions, isStoredRule, type Rule } from "./trigger-rules.ts";
+import { eventIndex } from "../plugins/events/index.ts";
+import { nextTime } from "../plugins/time/index.ts";
 
 // 已由内核判定发生、尚未登记为批次的工作。等待期间不重新选择实现或读取观测值。
 type Due = { record: TriggerRecord; versions: Record<string, string>; value?: number };
 type Run = TriggerKey & {
   lastId?: string; running?: TriggerRecord; waiting?: Due[]; error?: string;
+  retired?: Rule;
 };
 type Change = { source: string; version: number; value: number };
-type Host = {
+export type TriggerHost = {
   wake(): void;
   versions(rule: Rule): Record<string, string>;
   stage(rule: Rule, work: Due): { id: string } | "missing" | "invalid";
@@ -32,6 +35,10 @@ function validRun(run: unknown): run is Run {
   const matches = (record: unknown) => object(record) && record.rule === run.rule && record.object === run.object
     && natural(record.occurrence) && natural(record.at);
   if (run.running !== undefined && (!run.lastId || !matches(run.running))) return false;
+  if (run.retired !== undefined) {
+    const rule = run.retired;
+    if (!isStoredRule(rule) || rule.key !== run.rule || !rule.objects.includes(run.object)) return false;
+  }
   return run.waiting === undefined || (Array.isArray(run.waiting) && run.waiting.every(work =>
     object(work) && matches(work.record) && object(work.versions) && isStringArray(Object.values(work.versions))
     && (work.value === undefined || typeof work.value === "number" && Number.isFinite(work.value))));
@@ -62,7 +69,7 @@ function restore(rules: Map<string, Rule>, saved: unknown, legacy: boolean) {
   for (const rule of saved.disabled) disabled.add(rule);
   for (const run of saved.runs) {
     if (!validRun(run) || runs.has(key(run)) || !entries.has(key(run))) throw new Error("触发快照轮次不一致");
-    const rule = rules.get(run.rule);
+    const rule = rules.get(run.rule) ?? run.retired;
     if (rule && run.waiting?.some(work => Object.keys(work.versions).some(action => !rule.actions.includes(action)))) {
       throw new Error("触发待办超出原规则授权范围");
     }
@@ -80,17 +87,25 @@ function restore(rules: Map<string, Rule>, saved: unknown, legacy: boolean) {
 }
 
 export function createHostTriggers(
-  rules: Map<string, Rule>, saved: unknown, legacy: boolean, host: Host, clock?: TriggerClock,
+  rules: Map<string, Rule>, saved: unknown, legacy: boolean, host: TriggerHost, clock?: TriggerClock,
 ) {
   if (!rules.size && saved === undefined) return;
   const { engine, dormant, disabled, runs, changes } = restore(rules, saved, legacy);
   const driver = new TriggerDriver(host.wake, clock);
   const monitored = new Map<string, number | undefined>();
+  const bySource = eventIndex<TriggerKey>();
+  const timed = [...rules.values()].some(({ when }) => when.kind === "time" || when.kind === "event" && when.debounceMs);
+  // 暂停中的待办即使退役也不能绕过暂停，在原规则恢复并获准后再接续。
+  const paused = new Set([...engine.snapshot().entries, ...dormant].filter(entry => entry.paused).map(entry => key(entry.rule)));
   function subscriptions() {
     const prior = new Map(monitored);
     monitored.clear();
-    for (const { key, when } of rules.values()) {
-      if (!disabled.has(key) && when.kind === "threshold" && when.shared) monitored.set(when.source, prior.get(when.source));
+    bySource.clear();
+    for (const { key: rule, when, objects } of rules.values()) {
+      if (disabled.has(rule) || when.kind === "time") continue;
+      const kind = when.kind === "event" ? "event" : when.shared ? "available" : "observe";
+      if (kind === "available") monitored.set(when.source, prior.get(when.source));
+      for (const object of objects) bySource.add(kind, when.source, object, { rule, object });
     }
   }
   subscriptions();
@@ -112,15 +127,7 @@ export function createHostTriggers(
     });
   }
 
-  function sources(kind: "observe" | "event" | "available", source: string, target?: string): TriggerKey[] {
-    const targets: TriggerKey[] = [];
-    for (const { key: rule, objects, when } of rules.values()) {
-      if (disabled.has(rule) || when.kind === "time" || when.source !== source) continue;
-      if ((when.kind === "event" ? "event" : when.shared ? "available" : "observe") !== kind) continue;
-      for (const object of objects) if (target === undefined || target === object) targets.push({ rule, object });
-    }
-    return targets;
-  }
+  const sources = bySource.match;
 
   function control(name: string, action: "pause-trigger" | "resume-trigger" | "disable-trigger" | "enable-trigger") {
     const rule = [...rules.values()].find(rule => rule.name === name);
@@ -134,7 +141,13 @@ export function createHostTriggers(
       subscriptions();
       if (rule.when.kind === "threshold" && rule.when.shared) monitored.set(rule.when.source, undefined);
     }
-    engine.setPaused(rule.key, disabled.has(rule.key) || action === "pause-trigger");
+    const stop = disabled.has(rule.key) || action === "pause-trigger";
+    engine.setPaused(rule.key, stop);
+    for (const object of rule.objects) {
+      const id = key({ rule: rule.key, object });
+      if (stop) paused.add(id);
+      else paused.delete(id);
+    }
     return true;
   }
 
@@ -147,10 +160,14 @@ export function createHostTriggers(
     const when = rules.get(rule)?.when;
     if (when?.kind !== "time" || !when.policy) return;
     const next = object(finished.result) ? finished.result.nextAt : undefined;
-    const valid = next === null || (natural(next) && next > at);
-    if (!valid) run.error = "策略未成功返回晚于本轮的 nextAt 或 null，已停检";
+    let planned: number | null = null;
+    try {
+      planned = nextTime(at, next);
+    } catch (error) {
+      run.error = error instanceof Error ? error.message : "下一次巡检时间无效";
+    }
     delete run.waiting;
-    engine.plan({ rule, object: target, version: occurrence, at: valid ? next : null });
+    engine.plan({ rule, object: target, version: occurrence, at: planned });
   }
 
   // 同步完成整轮变更及普通批次登记，中间不让出执行权；宿主统一保存后才派发。
@@ -187,13 +204,12 @@ export function createHostTriggers(
     for (const observation of input) {
       for (const record of engine.observe(observation)) collect(record, observation.value);
     }
-    for (const record of engine.tick(now)) collect(record);
+    if (timed) for (const record of engine.tick(now)) collect(record);
     // 缺件不创建重试定时器。只在恢复、绑定/启用变化或本对象产生新工作时复核。
     if (!readyRuns.size) return staged;
-    const enabled = new Set(engine.snapshot().entries.filter(entry => !entry.paused).map(entry => key(entry.rule)));
     for (const run of readyRuns) {
-      if (!run.waiting || run.running || !enabled.has(key(run))) continue;
-      const rule = rules.get(run.rule)!;
+      const rule = rules.get(run.rule) ?? run.retired;
+      if (!run.waiting || run.running || !rule || paused.has(key(run))) continue;
       let consumed = 0;
       for (const work of run.waiting) {
         const result = host.stage(rule, work);
@@ -212,23 +228,43 @@ export function createHostTriggers(
         staged.push(result.id);
       }
       run.waiting.splice(0, consumed);
-      if (!run.waiting.length) delete run.waiting;
+      if (!run.waiting.length) {
+        delete run.waiting;
+        delete run.retired;
+      }
     }
     return staged;
   }
 
   return {
     sources, control, advance,
+    *pendingBindings() {
+      for (const run of runs.values()) {
+        for (const due of run.waiting ?? []) yield* Object.entries(due.versions);
+      }
+    },
     onAvailable: [...rules.values()].some(({ when }) => when.kind === "threshold" && when.shared) ? capture : undefined,
-    arm() { driver.arm(engine.next()); },
+    arm() { if (timed) driver.arm(engine.next()); },
     close() {
       closed = true;
       driver.close();
     },
-    snapshot() {
+    snapshot(replacement?: Map<string, Rule>) {
       const state = engine.snapshot();
+      // 解绑时尚未到期的防抖窗口不算待办；重订保留序号和轮次，但不复活旧事件。
+      if (replacement) for (const entry of state.entries) {
+        if (replacement.has(entry.rule.rule)) continue;
+        if (entry.rule.kind === "event") entry.next = null;
+        if (entry.rule.kind === "threshold") entry.armed = true;
+      }
       state.entries.push(...dormant);
-      return { engine: state, disabled: [...disabled], runs: [...runs.values()], changes };
+      // 轮次已经登记后即按原请求和绑定排空。退役规则没有驱动，不产生下一轮。
+      const saved = [...runs.values()].map(run => {
+        const rule = rules.get(run.rule);
+        if (replacement && rule && !replacement.has(run.rule) && run.waiting?.length) return { ...run, retired: rule };
+        return run;
+      });
+      return { engine: state, disabled: [...disabled], runs: saved, changes };
     },
     inspect() {
       return engine.snapshot().entries.flatMap(({ rule, paused, occurrence, next }) => {

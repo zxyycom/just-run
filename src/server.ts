@@ -5,38 +5,58 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createBlobs } from "./blobs.ts";
-import { endpoint, tokenFrom, validId } from "./client.ts";
+import { endpoint, localCredentials, tokenFrom, validId } from "./client.ts";
 import { openHost, readHostConfig } from "./host.ts";
 import { object, type Json } from "./model.ts";
-import { parseRequest } from "./request.ts";
+import { maxDocumentBytes, parseRequest } from "./request.ts";
 
 function fail(statusCode: number, message: string): never {
   throw Object.assign(new Error(message), { statusCode });
 }
 
-function permissions(auth: unknown) {
+type Principal = "admin" | "user" | { source: string; object: string };
+
+function permissions(auth: unknown, local?: string): (req: IncomingMessage) => Principal {
   if (auth === undefined) return (req: IncomingMessage) => {
-    if (req.headers.authorization || req.headers.forwarded || req.headers["x-forwarded-for"]) {
+    if (req.headers.authorization !== undefined || req.headers.forwarded !== undefined ||
+        req.headers["x-forwarded-for"] !== undefined) {
       fail(403, "未配置外部授权，仅允许本机直接访问");
     }
-    return true;
+    return "admin";
   };
-  if (!object(auth) || !Object.keys(auth).length ||
-      Object.keys(auth).some(key => key !== "tokenEnv" && key !== "adminTokenEnv")) {
-    throw new Error("auth 只接受 tokenEnv、adminTokenEnv 环境变量名");
+  if (!object(auth) || Object.keys(auth).some(key => !["local", "tokenEnv", "adminTokenEnv", "reporters"].includes(key))
+      || ("local" in auth && !local) || ("reporters" in auth && !Array.isArray(auth.reporters))) {
+    throw new Error("auth 只接受 local: true、tokenEnv、adminTokenEnv 和 reporters 数组");
   }
-  const user = tokenFrom(auth.tokenEnv);
-  const admin = tokenFrom(auth.adminTokenEnv);
-  if (user === admin) throw new Error("普通与管理凭据必须分开配置");
+  const grants = new Map<string, Principal>();
+  function grant(token: string | undefined, principal: Principal) {
+    if (!token) return;
+    if (grants.has(token)) throw new Error("各身份的授权凭据必须不同");
+    grants.set(token, principal);
+  }
+  grant(local, "admin");
+  grant(tokenFrom(auth.tokenEnv), "user");
+  grant(tokenFrom(auth.adminTokenEnv), "admin");
+  if (Array.isArray(auth.reporters)) {
+    for (const reporter of auth.reporters) {
+      if (!object(reporter) || Object.keys(reporter).length !== 3 || typeof reporter.tokenEnv !== "string" ||
+          typeof reporter.source !== "string" || !reporter.source.trim() || reporter.source.trim() !== reporter.source ||
+          typeof reporter.object !== "string" || !reporter.object.trim() || reporter.object.trim() !== reporter.object) {
+        throw new Error("auth.reporters 每项需要 tokenEnv、source 和 object");
+      }
+      grant(tokenFrom(reporter.tokenEnv), { source: reporter.source, object: reporter.object });
+    }
+  }
+  if (!grants.size) throw new Error("auth 需要至少一个有效身份");
   return (req: IncomingMessage) => {
-    const header = Buffer.from(req.headers.authorization ?? "");
-    const matches = (token?: string) => {
-      if (!token) return false;
+    // Node 的 headers.authorization 只保留第一项，不能让重复凭据选择身份。
+    const values = req.headersDistinct.authorization;
+    if (values?.length !== 1) fail(401, "需要唯一的 Just Run 授权");
+    const header = Buffer.from(values[0]);
+    for (const [token, principal] of grants) {
       const expected = Buffer.from("Bearer " + token);
-      return header.length === expected.length && timingSafeEqual(header, expected);
-    };
-    if (matches(admin)) return true;
-    if (matches(user)) return false;
+      if (header.length === expected.length && timingSafeEqual(header, expected)) return principal;
+    }
     fail(401, "需要有效的 Just Run 授权");
   };
 }
@@ -49,7 +69,7 @@ async function body(req: IncomingMessage): Promise<Json> {
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > 1024 * 1024) fail(413, "请求超过 1 MiB");
+    if (size > maxDocumentBytes) fail(413, "请求超过 1 MiB");
     chunks.push(chunk);
   }
   try {
@@ -81,9 +101,13 @@ export async function serve(configPath: string) {
   if (typeof config.listen !== "string") throw new Error("服务配置需要 listen 地址");
   const url = endpoint(config.listen, true);
   const configAuth = config.auth;
-  const authorize = permissions(configAuth);
-  const blobs = createBlobs(join(dirname(state), "blobs"));
   const instance = randomUUID();
+  const local = object(configAuth) && configAuth.local === true ? await localCredentials(configPath, state, url) : undefined;
+  const authorize = permissions(configAuth, local?.(instance));
+  if (config.allowAttach !== undefined && typeof config.allowAttach !== "boolean") {
+    throw new Error("allowAttach 需要布尔值");
+  }
+  const blobs = createBlobs(join(dirname(state), "blobs"));
   const server = createServer(handle);
   const ready = Promise.withResolvers<Awaited<ReturnType<typeof openHost>>>();
   let closing: Promise<void> | undefined;
@@ -111,13 +135,34 @@ export async function serve(configPath: string) {
     if (req.headers.origin !== undefined || (!configAuth && req.headers.host !== url.host)) {
       fail(403, "入口不允许浏览器或非本机访问");
     }
-    const admin = authorize(req);
-    const host = await ready.promise;
     const method = req.method;
     const path = req.url?.split("?")[0] ?? "";
+    const health = method === "GET" && path === "/health";
+    // 旧客户端不带此头；带了就必须属于本次进程，在读入正文或派发前拒绝错投。
+    const expected = req.headers["x-just-run-instance"];
+    if (expected !== undefined && expected !== instance) fail(412, "Just Run 服务实例已变化，请核对原服务");
+    const challenge = req.headers["x-just-run-challenge"];
+    if (local && health && typeof challenge === "string" && /^[a-f0-9-]{36}$/.test(challenge)) {
+      res.setHeader("X-Just-Run-Proof", local(instance, challenge));
+    }
+    const principal = authorize(req);
+    const admin = principal === "admin";
+    const host = await ready.promise;
     const requireAdmin = () => { if (!admin) fail(403, "需要管理权限"); };
 
-    if (method === "GET" && path === "/health") return { service: "just-run", version: 1, instance, admin };
+    if (health) return { service: "just-run", version: 1, instance, admin };
+    const action = /^\/manage\/([a-z][a-z0-9-]*)$/.exec(path);
+    if (typeof principal === "object") {
+      const op = action?.[1];
+      if (method !== "POST" || (op !== "observe" && op !== "event")) fail(403, "只允许上报观测值和事件");
+      const input = await body(req);
+      if (!object(input) || input.source !== principal.source || input.object !== principal.object) {
+        fail(403, "未经授权的上报来源或对象");
+      }
+      await host.manage(op, input);
+      // 管理员上报的结果含整份 inspect，不向上报方透出其他项目的状态。
+      return input.dryRun === true ? { dryRun: true } : { accepted: true };
+    }
     if (method === "GET" && path === "/slots") {
       const slots = await host.slots();
       if (req.headers["x-just-run-slots"] === "opaque") return slots;
@@ -144,9 +189,12 @@ export async function serve(configPath: string) {
         return await host.control(id, op, typeof input.item === "string" ? input.item : undefined);
       }
     }
-    const action = /^\/manage\/([a-z][a-z0-9-]*)$/.exec(path);
     if (method === "POST" && action) {
       requireAdmin();
+      if (!configAuth && config.allowAttach !== true &&
+          ["preview-attach", "attach", "detach", "subscribe", "unsubscribe"].includes(action[1])) {
+        fail(403, "管理项目和订阅需要 auth；仅受信单机环境可显式配置 allowAttach: true");
+      }
       return await host.manage(action[1], await body(req));
     }
     if (method === "POST" && path === "/shutdown") {
@@ -175,6 +223,7 @@ export async function serve(configPath: string) {
 
   function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader("X-Just-Run", "1");
+    res.setHeader("X-Just-Run-Instance", instance);
     res.setHeader("Cache-Control", "no-store");
     res.on("finish", () => {
       // 仅记录固定类别和状态，不写路径、请求体、凭据、插件异常或返回值。

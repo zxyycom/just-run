@@ -10,6 +10,7 @@ import { asJson, checkSchemas } from "../../src/bindings.ts";
 import { bindingOptions, moduleParts, readDocument, text } from "../../src/config.ts";
 import { checkRuntime, exactVersion, isPackageRef, packageName } from "../../src/install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
+import { serviceEntries } from "../../src/service-entry.ts";
 import { object, type Json } from "../../src/model.ts";
 import { resolvePackage, resolvePackageProject } from "../../src/package-project.ts";
 import { runPnpm } from "../../src/pnpm.ts";
@@ -122,6 +123,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
     seen.add(file);
     const definition = await readProjectDefinition(file);
     const { doc, refs, plugins, actions, cli, limits } = definition;
+    serviceEntries(doc, file);
     const folder = dirname(file);
     const author = join(base, relative(root, file));
     // 只在检查时把包引用定位到作者安装的直接依赖，不将绝对路径写回交付声明。

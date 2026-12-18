@@ -1,0 +1,33 @@
+name: monitor
+version: 1.0.0
+description: 用模拟余额验证手动检查和低水位提醒
+defaultService: watch
+exports:
+  services:
+    manual: {actions: [check]}
+    watch: {actions: [check, notify], triggers: [low]}
+  triggers:
+    low:
+      objects: [demo]
+      when: {source: balance, below: 20, reset: 30}
+      request:
+        run: {$notify: {account: $trigger.object, balance: $trigger.value}}
+  actions:
+    check:
+      module: ./account.mjs#check
+      description: 返回传入的模拟余额
+      readOnly: true
+      schema: {type: number}
+      resultSchema: {type: number}
+      examples: [19]
+    notify:
+      module: ./account.mjs#notify
+      description: 返回提醒文字，不发送通知
+      schema:
+        type: object
+        required: [account, balance]
+        properties:
+          account: {type: string}
+          balance: {type: number}
+      resultSchema: {type: string}
+      examples: [{account: demo, balance: 19}]

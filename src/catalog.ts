@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { digest } from "./bindings.ts";
 import { checkName, loadBinding } from "./config.ts";
+import { isDigest } from "./hosted-archive.ts";
 import { prepareProject } from "./hosted-project.ts";
 import { selectProject } from "./install.ts";
 import { readProjectDefinition } from "./manifest.ts";
@@ -13,8 +14,12 @@ import { readQuotas } from "./request.ts";
 export { digest };
 
 // 不保存模块路径或代码。恢复只从当前受信文件找候选，并在 import 前验证。
-type Pin = { name: string; version: string; digest: string; project?: true };
-export type CatalogState = { versions: Pin[]; active: Record<string, string> };
+type Version = { name: string; version: string; digest: string };
+export type AttachedPin = Version & { project: true; grant: string; attachment: string };
+type Pin = AttachedPin | Version & { project?: true; grant?: undefined; attachment?: undefined };
+export type CatalogState = { versions: Pin[]; active: Record<string, string>; attachments?: string[] };
+type Copy = Awaited<ReturnType<typeof mkdtempDisposable>>;
+type References = Iterable<[name: string, version: string]>;
 
 // 历史快照和发行绑定以公开版本查找；可重载的项目按实现查找。
 function token(pin: Pin) {
@@ -23,12 +28,14 @@ function token(pin: Pin) {
 
 function isPin(value: unknown): value is Pin {
   return object(value) && typeof value.name === "string" && typeof value.version === "string"
-    && typeof value.digest === "string" && /^[0-9a-f]{64}$/.test(value.digest)
-    && (value.project === undefined || value.project === true);
+    && isDigest(value.digest) && (value.project === undefined || value.project === true)
+    && (value.grant === undefined ? value.attachment === undefined
+      : value.project === true && isDigest(value.grant) && typeof value.attachment === "string" && !!value.attachment);
 }
 
 export function isCatalogState(value: unknown): value is CatalogState {
   if (!object(value) || !Array.isArray(value.versions) || !object(value.active)) return false;
+  if (value.attachments !== undefined && (!Array.isArray(value.attachments) || !value.attachments.every(isDigest))) return false;
   const versions = new Set<string>();
   for (const pin of value.versions) {
     if (!isPin(pin)) return false;
@@ -59,7 +66,7 @@ async function projectAction(host: string, spec: Record<string, unknown>, frozen
   const actions = pin.exports.actions;
   if (!actions || !Object.hasOwn(actions, action)) throw new Error(alias + "." + action + "：公开动作不匹配");
   const entry = actions[action];
-  const { description, example, help, ...binding } = object(entry) ? entry : { module: entry };
+  const { description, example, examples, help, ...binding } = object(entry) ? entry : { module: entry };
   return {
     file, entry: { ...binding, version: pin.version },
     origin: [origin, pin.name, action, binding.module],
@@ -75,11 +82,14 @@ export async function openCatalog(
   const versions = new Map(saved?.catalog.versions.map(pin => [identity(pin.name, token(pin)), pin]));
   const active = new Map(Object.entries(saved?.catalog.active ?? {}));
   const loaded = new Map<string, Binding>();
-  const copies = new Set<Awaited<ReturnType<typeof mkdtempDisposable>>>();
+  const copies = new Set<Copy>();
+  const dynamic = new Map<string, Copy>();
 
   async function close() {
     await Promise.all([...copies].map(copy => copy.remove()));
     copies.clear();
+    dynamic.clear();
+    loaded.clear();
   }
 
   const limits = saved?.limits ?? (object(init) && "limits" in init ? readQuotas(init.limits, path + " limits", "limits") : {});
@@ -102,7 +112,7 @@ export async function openCatalog(
           throw new Error(name + "：项目来源或实现摘要不符");
         }
         const known = loaded.get(key);
-        const binding = known ?? await project.activate(pin.digest);
+        const binding = known ?? await project.activate();
         check?.(binding);
         if (known) return { pin, known: true };
         loaded.set(key, binding);
@@ -134,7 +144,7 @@ export async function openCatalog(
     return { pin: { name, version: binding.version, digest: fingerprint }, known };
   }
 
-  function activate({ pin, known }: Awaited<ReturnType<typeof load>>) {
+  function activate({ pin, known }: { pin: Pin; known: boolean }) {
     const id = token(pin);
     if (known && active.get(pin.name) === id) return false;
     versions.set(identity(pin.name, id), pin);
@@ -145,6 +155,7 @@ export async function openCatalog(
   try {
     if (saved) {
       for (const pin of versions.values()) {
+        if (pin.grant) continue;
         const candidates = [Object.hasOwn(initial, pin.name) ? initial[pin.name] : undefined, ...available.values()];
         for (const spec of candidates) {
           const version = object(spec) ? spec.version ?? ("project" in spec ? pin.version : "local") : "local";
@@ -158,7 +169,7 @@ export async function openCatalog(
         }
       }
     } else {
-      if (!object(init) || !Object.keys(initial).length) throw new Error("冷启动需要 init.plugins");
+      if (!object(init) || init.plugins !== undefined && !object(init.plugins)) throw new Error("init.plugins 需要具名动作表");
       for (const key of Object.keys(init)) {
         if (key !== "plugins" && key !== "limits") throw new Error("init 不支持字段 " + key);
       }
@@ -169,19 +180,78 @@ export async function openCatalog(
     throw error;
   }
 
+  function lookup(name: string, version: string) {
+    return loaded.get(identity(name, version));
+  }
+
   function bindings(frozen?: Record<string, string>) {
     const registry = new Map<string, Binding>();
     for (const [name, version] of frozen ? Object.entries(frozen) : active) {
-      const binding = loaded.get(identity(name, version));
+      const binding = lookup(name, version);
       if (binding) registry.set(name, binding);
     }
     return registry;
   }
 
   return {
-    limits, active, bindings, close,
+    limits, active, bindings, lookup, close,
+    *attached() {
+      for (const [name, version] of active) {
+        const pin = versions.get(identity(name, version));
+        if (pin?.grant) yield pin;
+      }
+    },
+    // 重跑是新工作。裁掉整张冻结表中失效的授权，避免回调替换实参时取到仅供旧单接续的实现。
+    rerunVersions(frozen: Record<string, string>) {
+      return Object.fromEntries(Object.entries(frozen).filter(([name, version]) =>
+        active.has(name) && (active.get(name) === version || !versions.get(identity(name, version))?.grant)));
+    },
+    cached: (name: string, revision: string) => lookup(name, "project:" + revision),
+    async restoreAttached(pending: References, load: (pin: AttachedPin) => Promise<void>) {
+      const seen = new Set<string>();
+      async function restore(key: string) {
+        const pin = versions.get(key);
+        if (!pin?.grant || seen.has(key)) return;
+        seen.add(key);
+        await load(pin);
+      }
+      for (const [name, version] of active) await restore(identity(name, version));
+      for (const [name, version] of pending) await restore(identity(name, version));
+    },
+    retain(grant: string, attachment: string, name: string, binding: Binding, copy?: Copy, restore = false) {
+      const pin: Pin = { name, version: binding.version, digest: binding.revision!, project: true, grant, attachment };
+      const key = identity(name, token(pin));
+      if (copy) {
+        copies.add(copy);
+        dynamic.set(key, copy);
+        loaded.set(key, binding);
+      }
+      if (!restore) activate({ pin, known: false });
+    },
+    async releaseUnused(saved: CatalogState["active"], pending: References) {
+      // 只释放执行副本，不清历史 pin 和持久归档；临时清理失败留到关闭时重试。
+      if (!dynamic.size) return;
+      const retired = [...dynamic.keys()].filter(key => {
+        const pin = versions.get(key)!;
+        return active.get(pin.name) !== token(pin) && saved[pin.name] !== token(pin);
+      });
+      if (!retired.length) return;
+      const live = new Set<string>();
+      for (const [name, version] of pending) live.add(identity(name, version));
+      const removing: Promise<void>[] = [];
+      for (const key of retired) {
+        if (live.has(key)) continue;
+        const copy = dynamic.get(key)!;
+        dynamic.delete(key);
+        loaded.delete(key);
+        removing.push(copy.remove().then(() => { copies.delete(copy); }, () => {}));
+      }
+      await Promise.all(removing);
+    },
     publicVersion: (name: string, id: string) => versions.get(identity(name, id))?.version ?? id,
-    snapshot: (): CatalogState => ({ versions: [...versions.values()], active: Object.fromEntries(active) }),
+    snapshot(): CatalogState {
+      return { versions: [...versions.values()], active: Object.fromEntries(active) };
+    },
     async register(name: string, alias: string, check?: Check) {
       const spec = available.get(alias);
       if (!object(spec)) throw new Error("需要受信 catalog 别名");

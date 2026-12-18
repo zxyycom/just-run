@@ -1,10 +1,39 @@
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { checkAction, checkDigest, checkId, connect, endpoint, type Connection } from "../../../src/client.ts";
-import { readDocument } from "../../../src/config.ts";
+import { checkAction, checkDigest, checkId, connect as explicit, endpoint, type Connection } from "../../../src/client.ts";
+import { checkName, readDocument } from "../../../src/config.ts";
+import { configureInstance, connectInstance } from "../../../src/instances.ts";
 import { object, type Json } from "../../../src/model.ts";
 import { parseRequest } from "../../../src/request.ts";
+import { readCommandInput } from "../../cli/file-input.ts";
 import { command } from "../terminal.ts";
+
+type Target = Connection & { instance?: string; connectOnly?: boolean };
+
+function connect(options: Target) {
+  if ((options.start !== undefined && typeof options.start !== "boolean") ||
+      (options.connectOnly !== undefined && typeof options.connectOnly !== "boolean")) {
+    throw new Error("start 和 connectOnly 需要布尔值");
+  }
+  if (options.start && options.connectOnly) throw new Error("--start 与 --connect-only 或只读预览互斥");
+  if (options.config !== undefined || options.connect !== undefined) {
+    if (options.instance !== undefined) throw new Error("--instance 不能与 --config、--connect 并用");
+    return explicit(options);
+  }
+  const { instance = "default" } = options;
+  return connectInstance(instance, options);
+}
+
+type Setup = Target & { name?: string; listen: string; autoStart?: boolean };
+export const configure = command<Setup>(async ({ name, instance, listen, autoStart = false, config, connect }) => {
+  if (config !== undefined || connect !== undefined || (instance !== undefined && name !== undefined)) {
+    throw new Error("configure 只接受一个实例名和 --listen 地址");
+  }
+  const selected = name === undefined ? instance : name;
+  return configureInstance(selected === undefined ? "default" : selected, listen, autoStart);
+});
+
+export const start = command<Target>(async options => (await connect({ ...options, start: true })).health);
 
 export const serve = command<{ config: string }>(async ({ config }) => {
   const { serve: launch, runServiceChild } = await import("../../../src/server.ts");
@@ -19,10 +48,15 @@ export const serve = command<{ config: string }>(async ({ config }) => {
   }
 });
 
-type Submission = Connection & { id?: string; inputs?: boolean; target: string; input?: string };
+type Submission = Target & { id?: string; inputs?: boolean; target: string; input?: string };
 
 export const submit = command<Submission>(async ({ id = randomUUID(), inputs, target, input, ...options }) => {
   checkId(id);
+  if (inputs !== undefined && typeof inputs !== "boolean") throw new Error("inputs 需要布尔值");
+  if (input !== undefined) {
+    if (typeof input !== "string" || typeof target !== "string") throw new Error("需要实例名和字符串输入");
+    checkName(target, "target");
+  }
   let request: Json = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
   const base = input === undefined ? dirname(resolve(target)) : process.cwd();
   if (object(request) && "scheduler" in request) {
@@ -34,8 +68,9 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
         throw new Error("scheduler.config 必须与显式授权的 --config 一致");
       }
     } else if (typeof scheduler.connect === "string") {
-      if (options.config || (!options.connect && (options.tokenEnv || inputs)) ||
-          (options.connect && endpoint(options.connect).origin !== endpoint(scheduler.connect).origin)) {
+      if (options.instance !== undefined || options.config !== undefined || (options.connect === undefined
+          ? options.tokenEnv !== undefined || inputs
+          : endpoint(options.connect).origin !== endpoint(scheduler.connect).origin)) {
         throw new Error("请用 --connect 明确指定同一个入口");
       }
       options.connect = scheduler.connect;
@@ -45,16 +80,16 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
   return (await connect(options)).submit(id, request, inputs ? base : undefined);
 });
 
-export const health = command<Connection>(async options => (await connect(options)).health);
-export const shutdown = command<Connection>(async options => {
+export const health = command<Target>(async options => (await connect(options)).health);
+export const shutdown = command<Target>(async options => {
   if (options.start) throw new Error("shutdown 不支持 --start");
-  return (await connect(options)).shutdown();
+  return (await connect({ ...options, connectOnly: true })).shutdown();
 });
 
-type Job = Connection & { id: string };
+type Job = Target & { id: string };
 
 // --start 可能启动常驻服务，先拒绝本地可以判定的无效请求。
-function jobClient(id: string, options: Connection) {
+function jobClient(id: string, options: Target) {
   checkId(id);
   return connect(options);
 }
@@ -69,13 +104,13 @@ function page(name: string, value: string | undefined, min: number, max: number)
   return n;
 }
 
-export const list = command<Connection & { offset?: string; limit?: string }>(async ({ offset, limit, ...options }) => {
+export const list = command<Target & { offset?: string; limit?: string }>(async ({ offset, limit, ...options }) => {
   const from = page("offset", offset, 0, Number.MAX_SAFE_INTEGER);
   const size = page("limit", limit, 1, 100);
   return (await connect(options)).list(from, size);
 });
 
-export const fetch = command<Connection & { digest: string; path: string }>(async ({ digest, path, ...options }) => {
+export const fetch = command<Target & { digest: string; path: string }>(async ({ digest, path, ...options }) => {
   checkDigest(digest);
   return (await connect(options)).download(digest, path);
 });
@@ -93,8 +128,13 @@ export const stop = control("stop");
 export const rerun = control("rerun");
 export const cleanup = control("cleanup");
 
-export const manage = command<Connection & { action: string; input?: string }>(async ({ action, input, ...options }) => {
+type Management = Target & { action: string; input?: string; file?: string };
+export const manage = command<Management>(async ({ action, input, file, ...options }) => {
   checkAction(action);
-  const params = input === undefined ? {} : parseRequest(input, "json");
+  if (input !== undefined && file !== undefined) throw new Error("内联 JSON 和 --file 只能指定一个");
+  const params = file !== undefined ? await readCommandInput(file) : input === undefined ? {} : parseRequest(input, "json");
+  if (!object(params)) throw new Error(action + "：管理参数需要对象");
+  if ("dryRun" in params && typeof params.dryRun !== "boolean") throw new Error(action + "：dryRun 需要布尔值");
+  if (action === "preview-attach" || params.dryRun === true) options.connectOnly = true;
   return (await connect(options)).manage(action, params);
 });

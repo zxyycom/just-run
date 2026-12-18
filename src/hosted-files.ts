@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { isBuiltin, stripTypeScriptTypes } from "node:module";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkDirectory, regularFile, relativeWithin } from "./artifact-store.ts";
 import { readDocument } from "./config.ts";
@@ -69,6 +69,9 @@ async function imports(file: string, code: string) {
 
 export function hostedFiles(stage: string) {
   const files = new Map<string, string>();
+  const entries: { path: string; sha256: string; mode: number }[] = [];
+  const junctions: { path: string; target: string }[] = [];
+  const sources = new Map<string, { root: string; file: string }>();
   const roots = new Map<string, string>();
   const packages = new Set<string>();
   const modules = new Set<string>();
@@ -100,8 +103,12 @@ export function hostedFiles(stage: string) {
       if (!info.isFile()) throw new Error(path + "：托管需要普通文件");
       const data = await readFile(path);
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, data, { flag: "wx", mode: info.mode & 0o777 });
-      files.set(key, hash("sha256", data));
+      const mode = info.mode & 0o777;
+      const sha256 = hash("sha256", data);
+      await writeFile(target, data, { flag: "wx", mode });
+      files.set(key, sha256);
+      entries.push({ path: relative(stage, target), sha256, mode });
+      if (/\.[cm]?[jt]s$/i.test(name)) sources.set(key, { root, file: path });
     }
     return target;
   }
@@ -147,6 +154,7 @@ export function hostedFiles(stage: string) {
     const link = join(directory(root), "node_modules", name);
     await mkdir(dirname(link), { recursive: true });
     await symlink(directory(actual), link, "junction");
+    junctions.push({ path: relative(stage, link), target: relative(stage, directory(actual)) });
   }
 
   async function packageFile(root: string, dir: string) {
@@ -229,5 +237,18 @@ export function hostedFiles(stage: string) {
       return readDocument(await copy(root, resolve(root, path)));
     },
     identity: () => ({ files: Object.fromEntries(files), links: Object.fromEntries(links) }),
+    // 只保存副本内的相对布局，不能把指回暂存目录的绝对 junction 直接归档。
+    layout: () => ({ entries, junctions }),
+    // 开发重载只放开所选项目已有源码的内容变化，依赖、资源和文件集合仍须核对。
+    development(root: string) {
+      const watch: string[] = [];
+      const fixed = new Map(files);
+      for (const [key, source] of sources) {
+        if (source.root !== root) continue;
+        watch.push(source.file);
+        fixed.delete(key);
+      }
+      return { watch, fixed: Object.fromEntries(fixed), links: Object.fromEntries(links) };
+    },
   };
 }

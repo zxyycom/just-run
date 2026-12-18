@@ -12,6 +12,7 @@ import {
   address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease,
 } from "../../src/install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
+import { serviceEntries } from "../../src/service-entry.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { listProject } from "../../src/project.ts";
 import { terminalMode } from "../../src/terminal.ts";
@@ -194,6 +195,13 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     }
   }
   const exported: Record<string, Record<string, unknown>> = {};
+  serviceEntries(doc, file);
+  if (object(doc.exports)) for (const kind of ["services", "triggers"] as const) {
+    const group = doc.exports[kind];
+    if (group === undefined) continue;
+    if (!object(group)) throw new Error(file + " exports." + kind + " 需要具名对象");
+    exported[kind] = group;
+  }
   for (const kind of ["cli", "actions"] as const) {
     const group = kind === "cli" ? modules : definition.actions;
     if (!Object.keys(group).length) continue;
@@ -334,7 +342,7 @@ export async function publish(project: Project) {
   for (const [key] of modules) filename(key);
   const files = [...modules, ...Object.entries(report.resources ?? {})];
   checkArtifactPaths(["build.json", ...files.map(([key]) => key)]);
-  const { name, version, description, example, runtime, limits, defaultAction } = doc;
+  const { name, version, description, example, examples, runtime, limits, defaultAction, defaultService } = doc;
   checkRuntime(runtime, file);
   if (typeof name !== "string" || !name.trim() || typeof description !== "string" || !description.trim()
     || !exactVersion(version)) {
@@ -395,7 +403,7 @@ export async function publish(project: Project) {
       local[key] = { url: "./" + key, sha256 };
     }
     // 版本清单和制品一起提交。两份清单各以其最终目录为相对地址的基准。
-    const release = { name, version, description, example, runtime, limits, defaultAction, exports: report.exports };
+    const release = { name, version, description, example, examples, runtime, limits, defaultAction, defaultService, exports: report.exports };
     await writeFile(join(next, "jr.yaml"), stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },
     }));

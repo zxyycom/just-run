@@ -1,18 +1,20 @@
 import { hash, randomUUID } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { advanceSequence } from "../plugins/events/index.ts";
+import { openAttachments } from "./attachments.ts";
 import type { TriggerClock, TriggerObservation, TriggerRecord } from "../vendor/scheduler-core/src/triggers.ts";
 import { asJson, digest, nested, preflight, slotsOf } from "./bindings.ts";
 import { isCatalogState, openCatalog, type CatalogState } from "./catalog.ts";
 import { readDocument } from "./config.ts";
 import { readFaultState, type FaultState } from "./faults.ts";
-import { createHostTriggers } from "./host-triggers.ts";
+import { createHostTriggers, type TriggerHost } from "./host-triggers.ts";
 import { object, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { createRuntime, type Call } from "./runtime.ts";
 import { createScheduler } from "./scheduler.ts";
 import { openStore } from "./store.ts";
-import { readRules, requestFor, type Rule } from "./trigger-rules.ts";
+import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 
 type Operation = "pause" | "resume" | "stop" | "rerun" | "cleanup";
 type Outcome = { status: "done"; result: Json } | { status: "failed" | "cancelled" | "unconfirmed"; error: string };
@@ -25,7 +27,8 @@ type Batch = {
 };
 type Saved = {
   limits: Quotas; catalog: CatalogState; batches: Batch[]; calls: Json;
-  scheduler: unknown; faults: unknown; triggers?: unknown;
+  scheduler: unknown; faults: unknown; triggers?: unknown; subscriptions?: Json[];
+  sequences?: Record<string, number>;
 };
 type Catalog = Awaited<ReturnType<typeof openCatalog>>;
 type Event = { kind: string; revision: number };
@@ -53,11 +56,17 @@ function nameOf(value: unknown, field: string) {
   return value;
 }
 
+function sequenceTable(value: unknown): value is Record<string, number> {
+  return object(value) && Object.values(value).every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
+}
+
 function snapshot(value: unknown): Saved | undefined {
   if (value === undefined) return;
   if (!object(value) || value.format !== 1 || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
-  const { limits, catalog, batches, scheduler, calls, faults, triggers } = value.data;
+  const { limits, catalog, batches, scheduler, calls, faults, triggers, subscriptions, sequences } = value.data;
+  if (sequences !== undefined && !sequenceTable(sequences)) throw new Error("来源序号无效");
+  if (subscriptions !== undefined && !Array.isArray(subscriptions)) throw new Error("订阅记录需要数组");
   if (faults === undefined) throw new Error("状态文件缺少故障快照");
   if (!isCatalogState(catalog)
     || !Array.isArray(batches) || !object(scheduler) || !Array.isArray(calls)) throw new Error("状态文件缺少托管记录");
@@ -70,7 +79,7 @@ function snapshot(value: unknown): Saved | undefined {
     }
     ids.add(batch.id);
   }
-  return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls, faults, triggers };
+  return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls, faults, triggers, subscriptions, sequences };
 }
 
 function missing(task: Task, registry: Registry, versions: Record<string, string>, catalog: Catalog) {
@@ -105,12 +114,14 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
   const { saved: initial, ...store } = await openStore(state);
   try {
     const saved = snapshot(initial);
+    if (config.init !== undefined && !object(config.init)) throw new Error("init 需要对象");
     const { consecutive, ...init } = object(config.init) ? config.init : {};
     const faultState = readFaultState(consecutive, saved?.faults);
     const catalog = await openCatalog(configPath, init, config.catalog, saved);
     try {
       const rules = await readRules(configPath, config.triggers, catalog.limits);
-      return await start(store, catalog, faultState, rules, saved, log, clock);
+      const attachments = await openAttachments(resolve(configPath), state, catalog, saved?.catalog.attachments);
+      return await start(store, catalog, faultState, attachments, rules, saved, log, clock);
     } catch (error) {
       await catalog.close();
       throw error;
@@ -123,12 +134,23 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
 
 async function start(
   store: Pick<Awaited<ReturnType<typeof openStore>>, "save" | "close">, catalog: Catalog,
-  faultState: FaultState, rules: Map<string, Rule>, saved?: Saved, log?: string, clock?: TriggerClock,
+  faultState: FaultState, attachments: Awaited<ReturnType<typeof openAttachments>>,
+  baseRules: Map<string, Rule>, saved?: Saved, log?: string, clock?: TriggerClock,
 ) {
   const limits = catalog.limits;
   const recovering = saved !== undefined;
   const batches = new Map(saved?.batches.map(batch => [batch.id, batch]));
-  const triggers = createHostTriggers(rules, saved?.triggers, recovering, {
+  const subscriptions = new Map<string, { key: string; spec: Json }>();
+  // 序号属于上报来源而非某个订阅。取消、重订或增加第二个监听者都不会重置水位。
+  const sequences = new Map(Object.entries(saved?.sequences ?? {}));
+  let rules = new Map(baseRules);
+  for (const grant of attachments.active.values()) addRules(rules, grant.rules);
+  for (const spec of saved?.subscriptions ?? []) {
+    const rule = subscription(spec);
+    addRules(rules, [rule]);
+    subscriptions.set(rule.name, { key: rule.key, spec });
+  }
+  const triggerHost: TriggerHost = {
     wake() {
       if (closing || failed) return;
       void serial(() => publish("trigger")).catch(() => { /* 保存失败已锁死宿主 */ });
@@ -154,8 +176,32 @@ async function start(
       const first = batch.items[0].outcome;
       return first?.status === "done" ? { result: first.result } : {};
     },
-  }, clock);
-  const scheduler = createScheduler(limits, saved?.scheduler, triggers?.onAvailable);
+  };
+  let triggers = createHostTriggers(rules, saved?.triggers, recovering, triggerHost, clock);
+  // 先校验规则和待办，再让目录加载接续需要的旧实现。恢复与释放使用同一组引用。
+  function* pendingBindings(): Generator<[string, string]> {
+    for (const { versions, items } of batches.values()) {
+      for (const item of items) {
+        if (!unsettled(item)) continue;
+        const { action, input } = item.task;
+        yield [action, versions[action]];
+        const root = catalog.lookup(action, versions[action]);
+        if (!root) continue;
+        for (const child of nested(root, input).values()) {
+          yield [child.action, versions[child.action]];
+          const binding = catalog.lookup(child.action, versions[child.action]);
+          // 子动作的实参可被回调替换，可能需要冻结表中的其他槽位目标。
+          if (binding && slotsOf(binding).length) {
+            yield* Object.entries(versions);
+            break;
+          }
+        }
+      }
+    }
+    yield* triggers?.pendingBindings() ?? [];
+  }
+  if (saved?.catalog.versions.some(pin => pin.grant)) await catalog.restoreAttached(pendingBindings(), attachments.restore);
+  const scheduler = createScheduler(limits, saved?.scheduler, (...args) => triggers?.onAvailable?.(...args));
   const runtime = createRuntime(catalog.bindings(), saved?.calls, scheduler, checkpoint, faultState);
   const { faults } = runtime;
   let confirmed = callsByPosition(runtime.snapshot());
@@ -206,16 +252,19 @@ async function start(
     if (failed) throw failed;
     try {
       const data = {
-        limits, catalog: catalog.snapshot(), batches: [...batches.values()],
+        limits, catalog: { ...catalog.snapshot(), attachments: attachments.snapshot() }, batches: [...batches.values()],
+        subscriptions: subscriptions.size ? Array.from(subscriptions.values(), item => item.spec) : undefined,
+        sequences: sequences.size ? Object.fromEntries(sequences) : undefined,
         scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(), triggers: triggers?.snapshot(),
       } satisfies Saved;
       capturedProgress = runtime.progressRevision;
       const checksum = hash("sha256", JSON.stringify(data));
       if (checksum === persisted) return await writing;
       persisted = checksum;
-      writing = store.save({ format: 1, data, checksum }).then(() => {
+      writing = store.save({ format: 1, data, checksum }).then(async () => {
         confirmed = callsByPosition(data.calls);
         notify(kind);
+        if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings());
       });
       await writing;
     } catch (cause) {
@@ -234,12 +283,20 @@ async function start(
   async function publish(kind: string, input?: TriggerObservation[]) {
     if (!triggers) return checkpoint(kind);
     try {
-      const recheck = ["recover", "register", "resume-trigger", "enable-trigger"].includes(kind);
+      const recheck = ["recover", "register", "attach", "resume-trigger", "enable-trigger"].includes(kind);
       const staged = triggers.advance(input, recheck);
       await checkpoint(kind);
       if (closing || failed) return;
       triggers.arm();
-      for (const id of staged) dispatch(get(id));
+      for (const id of staged) {
+        const batch = get(id);
+        if (log && batch.trigger) {
+          const { name, object, round } = batch.trigger;
+          const line = JSON.stringify({ at: new Date(), kind: "trigger-submit", name, object, round, id });
+          void appendFile(log, line + "\n", { mode: 0o600 }).catch(() => {});
+        }
+        dispatch(batch);
+      }
     } catch (cause) {
       halt("触发状态更新失败，执行已中止", cause);
     }
@@ -345,7 +402,10 @@ async function start(
   }
 
   function triggerVersions(rule: Rule) {
-    return Object.fromEntries([...catalog.active].filter(([name]) => rule.actions.includes(name)));
+    return Object.fromEntries(rule.actions.flatMap(name => {
+      const version = catalog.active.get(name);
+      return version === undefined ? [] : [[name, version]];
+    }));
   }
 
   function checkAlertQuota({ when }: Rule, bindings: Registry) {
@@ -420,11 +480,16 @@ async function start(
     }
     if (op === "rerun") {
       if (items.some(unsettled)) fail(409, "仅可重跑已结算项");
+      const versions = catalog.rerunVersions(batch.versions);
+      const bindings = catalog.bindings(versions);
+      if (items.some(({ task }) => missing(task, bindings, versions, catalog))) {
+        fail(409, "原动作已退出授权或不可用，请按当前绑定重新提交");
+      }
       const next = randomUUID();
       return accept({
-        id: next, rerun: true, digest: digest([id, next]), versions: batch.versions,
+        id: next, rerun: true, digest: digest([id, next]), versions,
         schedule: batch.schedule, items: items.map(({ task }) => ({ task })),
-      });
+      }, bindings);
     }
     if (op !== "pause" && op !== "resume" && op !== "stop") fail(400, "不支持的控制动作");
     const selected = items.filter(i => !i.outcome && !i.stopping);
@@ -449,7 +514,82 @@ async function start(
     return {
       limits: { ...limits }, usage: scheduler.usage(), items: scheduler.inspect(),
       plugins: catalog.inspect(), faults: faults.inspect(), triggers: triggers?.inspect() ?? [],
+      attachments: attachments.inspect(), subscriptions: [...subscriptions.keys()],
     };
+  }
+
+  function addRules(target: Map<string, Rule>, additions: Rule[]) {
+    const names = new Set([...target.values()].map(rule => rule.name));
+    for (const rule of additions) {
+      if (names.has(rule.name)) throw new Error("触发规则名称冲突：" + rule.name);
+      target.set(rule.key, rule);
+      names.add(rule.name);
+    }
+  }
+
+  function subscription(input: Json) {
+    if (!object(input)) throw new Error("订阅需要对象");
+    const { name, actions, ...rule } = input;
+    return triggerRule(nameOf(name, "name"), rule, actions, limits, "subscription");
+  }
+
+  // 只在注册边界替换驱动。先检查整组规则和目标，原实例在候选失败时仍可继续工作。
+  function changeRules(next: Map<string, Rule>) {
+    const driver = createHostTriggers(next, triggers?.snapshot(next), false, triggerHost, clock);
+    triggers?.close();
+    rules = next;
+    triggers = driver;
+    triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
+  }
+
+  function withoutAttachment(owned: Rule[], removed: string[]) {
+    const next = new Map(rules);
+    for (const rule of owned) next.delete(rule.key);
+    for (const rule of next.values()) {
+      if (rule.actions.some(name => removed.includes(name))) fail(409, "仍有规则引用要移除的动作，请先取消对应订阅");
+    }
+    return next;
+  }
+
+  async function attach(input: unknown, confirm?: string, dev = false) {
+    const plan = await attachments.stage(input, confirm, dev);
+    try {
+      const { preview, grant, current } = plan;
+      const name = grant.target.name;
+      const next = withoutAttachment(current?.rules ?? [], preview.removed);
+      addRules(next, grant.rules);
+      if (!dev && confirm === undefined) return { preview };
+      const registry = catalog.bindings();
+      if (preview.previous === preview.revision && grant.actions.every(key => registry.has(key))) {
+        attachments.errors.delete(name);
+        return { preview };
+      }
+      const candidate = await plan.activate();
+      for (const action of preview.removed) registry.delete(action);
+      for (const [key, binding] of candidate.bindings) registry.set(key, binding);
+      checkRules(registry, undefined, [...next.values()].filter(rule => rule.actions.some(action => grant.actions.includes(action))));
+      changeRules(next);
+      candidate.commit();
+      attachments.watch(grant, reload);
+      return { preview: structuredClone(preview) };
+    } finally {
+      await plan.dispose();
+    }
+  }
+
+  function reload(name: string) {
+    if (closing || failed) return;
+    void serial(async () => {
+      const current = attachments.active.get(name);
+      if (!current?.target.dev) return;
+      try {
+        await attach(current.target, undefined, true);
+      } catch {
+        attachments.errors.set(name, "自动重载失败，保留原绑定；请检查实现或重新预览授权");
+        return;
+      }
+      await publish("attach");
+    }).catch(() => { /* 关闭或保存失败后不再接入 */ });
   }
 
   async function manage(action: string, input: Json) {
@@ -462,6 +602,56 @@ async function start(
       case "inspect":
         fields();
         return inspect();
+      case "preview-attach":
+      case "attach": {
+        const { revision, ...target } = input;
+        const expected = action === "attach" ? nameOf(revision, "revision") : undefined;
+        let result;
+        try {
+          result = await attach(target, expected);
+        } catch (error) {
+          fail(409, error instanceof Error ? error.message : "请核对项目来源与接入修订");
+        }
+        if (action === "attach") await publish("attach");
+        return { ...inspect(), ...result };
+      }
+      case "detach": {
+        fields("name");
+        const name = nameOf(input.name, "name");
+        const current = attachments.active.get(name);
+        if (!current) fail(404, "未接入项目");
+        changeRules(withoutAttachment(current.rules, current.actions));
+        attachments.detach(name);
+        break;
+      }
+      case "subscribe": {
+        try {
+          const spec = asJson(input, "订阅");
+          const rule = subscription(spec);
+          if (subscriptions.get(rule.name)?.key === rule.key) return inspect();
+          const next = new Map(rules);
+          addRules(next, [rule]);
+          const bindings = catalog.bindings();
+          if (rule.actions.some(name => !bindings.has(name))) throw new Error(rule.name + " 缺少已授权动作");
+          checkRules(bindings, undefined, [rule]);
+          changeRules(next);
+          subscriptions.set(rule.name, { key: rule.key, spec });
+        } catch (error) {
+          fail(400, error instanceof Error ? error.message : "请核对订阅参数");
+        }
+        break;
+      }
+      case "unsubscribe": {
+        fields("name");
+        const name = nameOf(input.name, "name");
+        const registered = subscriptions.get(name);
+        if (!registered) fail(404, "订阅不存在，清单规则请停用或移除项目");
+        const next = new Map(rules);
+        next.delete(registered.key);
+        changeRules(next);
+        subscriptions.delete(name);
+        break;
+      }
       case "pause-trigger":
       case "resume-trigger":
       case "disable-trigger":
@@ -484,6 +674,7 @@ async function start(
         const matches = triggers?.sources(action, source, target);
         if (!matches?.length) fail(404, "未启用此来源与对象的规则");
         if (dryRun) return { ...inspect(), dryRun };
+        if (!advanceSequence(sequences, action, source, target, version)) return inspect();
         const at = clock?.now() ?? Date.now();
         await publish(action, matches.map(match => ({ ...match, version, at, value: typeof value === "number" ? value : undefined })));
         return inspect();
@@ -515,6 +706,7 @@ async function start(
       case "register": {
         fields("name", "alias");
         const name = nameOf(input.name, "name");
+        if (attachments.owner(name)) fail(409, "请按接入入口切换项目动作");
         const alias = nameOf(input.alias, "alias");
         try {
           if (!await catalog.register(name, alias, candidate => {
@@ -527,7 +719,9 @@ async function start(
       }
       case "unload": {
         fields("name");
-        if (!catalog.active.delete(nameOf(input.name, "name"))) fail(404, "实例未注册");
+        const name = nameOf(input.name, "name");
+        if (attachments.owner(name)) fail(409, "请按接入入口移除项目动作");
+        if (!catalog.active.delete(name)) fail(404, "实例未注册");
         break;
       }
       case "cleanup":
@@ -540,14 +734,14 @@ async function start(
   }
 
   // 启动和 register 使用同一份结构检查。候选只放进临时动作表，检查成功前不切换。
-  function checkRules(bindings: Registry, changed?: string) {
-    for (const rule of rules.values()) {
+  function checkRules(bindings: Registry, changed?: string, selected: Iterable<Rule> = rules.values()) {
+    for (const rule of selected) {
       if (changed && !rule.actions.includes(changed)) continue;
       const authorized = new Map([...bindings].filter(([name]) => rule.actions.includes(name)));
       const versions = triggerVersions(rule);
       try {
         // 缺件时不能猜测原动作的槽位或数据边界，仍校验已知候选的额度约束。
-        if ((recovering || changed) && authorized.size < rule.actions.length) {
+        if (authorized.size < rule.actions.length && (recovering || changed)) {
           checkAlertQuota(rule, authorized);
           continue;
         }
@@ -577,6 +771,7 @@ async function start(
     await runtime.drain();
     throw error;
   }
+  for (const grant of attachments.active.values()) attachments.watch(grant, reload);
   const timer = setInterval(() => {
     // 只有报告与动态占用不要求立即保存。停发、暂停或等额度时无需反复复制整份历史。
     if (!failed && active.size && capturedProgress !== runtime.progressRevision) {
@@ -589,6 +784,8 @@ async function start(
     clearInterval(timer);
     try {
       await tail;
+      attachments.close();
+      triggers?.close();
       for (const controller of active.values()) controller.abort("shutdown");
       await runtime.drain();
       await checkpoint("close");

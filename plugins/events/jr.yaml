@@ -1,0 +1,89 @@
+name: jr-events
+description: 在指定服务上管理订阅、上报观测和发布事件
+defs:
+  accepted:
+    type: object
+    required: [accepted]
+    properties: {accepted: {const: true}}
+  registration:
+    type: object
+    required: [id]
+    properties: {id: {type: string}}
+exports:
+  actions:
+    subscribe:
+      description: 注册持久订阅，按名称去重，需管理权限
+      module: ./actions.ts#subscribe
+      opaque: [/request]
+      schema:
+        type: object
+        required: [name, objects, when, actions, request]
+        additionalProperties: false
+        not: {required: [config, connect]}
+        properties:
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]*$'}
+          name: {type: string}
+          objects: {type: array, items: {type: string}}
+          actions: {type: array, items: {type: string}}
+          when: {type: object}
+          request: {type: object}
+      resultSchema: $/defs/registration
+      examples:
+        - name: low
+          objects: [account]
+          when: {source: balance, below: 20, reset: 30}
+          actions: [notify]
+          request: {run: {$notify: $trigger.value}}
+    unsubscribe:
+      description: 按订阅名取消动态注册，需管理权限
+      module: ./actions.ts#unsubscribe
+      schema:
+        type: object
+        required: [name]
+        additionalProperties: false
+        not: {required: [config, connect]}
+        properties:
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]*$'}
+          name: {type: string, minLength: 1}
+      resultSchema: $/defs/registration
+      examples: [{name: low}]
+    observe:
+      description: 上报数值，value 接受只读采样动作
+      module: ./actions.ts#observe
+      slots: [/value]
+      schema:
+        type: object
+        required: [source, object, sequence, value]
+        additionalProperties: false
+        not: {required: [config, connect]}
+        properties:
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]*$'}
+          source: {type: string}
+          object: {type: string}
+          sequence: {type: integer, minimum: 0}
+          value: {type: number}
+      resultSchema: $/defs/accepted
+      examples: [{source: balance, object: account, sequence: 1, value: 19}]
+    emit:
+      description: 上报有序事件，按来源和对象匹配
+      module: ./actions.ts#emit
+      schema:
+        type: object
+        required: [source, object, sequence]
+        additionalProperties: false
+        not: {required: [config, connect]}
+        properties:
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]*$'}
+          source: {type: string}
+          object: {type: string}
+          sequence: {type: integer, minimum: 0}
+      resultSchema: $/defs/accepted
+      examples: [{source: network, object: desktop, sequence: 1}]

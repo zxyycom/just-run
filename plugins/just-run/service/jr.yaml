@@ -8,11 +8,13 @@ defs:
   connection:
     output: terminal
     options:
-      connect: {type: string, description: 指定服务地址，默认 127.0.0.1:7310}
-      config: {type: string, description: 从受信配置读取连接地址}
-      start: {type: boolean, description: 连接被拒时按显式指定的 --config 启动}
+      instance: {type: string, description: JR_HOME 下的受信实例名，省略目标用 default}
+      connect: {type: string, description: 只连接显式地址，不读取实例配置}
+      config: {type: string, description: 从显式受信配置读取连接地址，默认只连接}
+      start: {type: boolean, description: 连接被拒时按受信配置显式启动}
+      connect-only: {type: boolean, description: 本次禁止按需启动}
       token-env: {type: string, description: 存放授权令牌的环境变量名}
-    exclusive: [connect, config]
+    exclusive: [connect, config, instance]
 
 exports:
   cli:
@@ -27,7 +29,9 @@ exports:
               options:
                 id: {type: string, description: 指定提交号，省略时自动生成}
                 inputs: {type: boolean, description: 授权读取并补传本机素材。请求文件目录仅是相对路径基准，授权前核对目标服务、绝对路径和 ../ 指向的文件}
-              example: {config: service.yaml, target: request.yaml}
+              examples:
+                - {config: service.yaml, target: request.yaml}
+                - {instance: default, target: count, input: hello}
             list [offset] [limit]: {call: $list, description: 分页列出提交}
             status <id>: {call: $status, description: 查询提交状态}
             wait <id>: {call: $wait, description: 查询至结束、暂停或受理不明}
@@ -39,23 +43,74 @@ exports:
     service:
       $merge:
         - $/defs/connection
-        - description: 连接和管理调度器
+        - description: 配置、启停和管理常驻实例
+          help: |
+            先选空闲回环端口。configure 只在当前用户的 JR_HOME 保存本机认证和空实例配置。
+            有 --auto-start 时首次 health 可拉起服务，否则先用 start。客户端退出后服务继续运行。
+            用 manage preview-attach 预览，确认后再 attach。步骤见随版 docs/instances.md 和 docs/hosting.md。
+          examples:
+            - '{cli} configure --listen 127.0.0.1:7310 --auto-start'
+            - '{cli} health'
+            - '{cli} manage inspect'
+            - '{cli} shutdown'
           commands:
-            health: {call: $health, description: 查询调度器状态}
+            configure [name] --listen <地址>:
+              call: ./index.ts#configure
+              description: 新建本机空实例配置，不覆盖，不启动
+              options:
+                start: null
+                connect-only: null
+                token-env: null
+                listen: {type: string, description: 回环地址和空闲端口}
+                auto-start: {type: boolean, description: 授权在连接被拒时按此配置启动}
+              help: |
+                默认名 default。返回 config 路径；指定其他名称后，用 --instance 名称选择。
+                请使用仅当前用户可写的绝对 JR_HOME，保护实例目录内的 admin.key。
+              examples:
+                - {listen: '127.0.0.1:7310', autoStart: true}
+                - {name: lab, listen: '127.0.0.1:7311'}
+            start:
+              call: ./index.ts#start
+              options: {start: null, connect-only: null}
+              description: 显式后台启动或复用受信实例，保持常驻至 shutdown
+              examples:
+                - {instance: lab}
+                - {config: service.yaml}
+            health:
+              call: $health
+              description: 查询进程身份 instance 与管理权限 admin
+              examples:
+                - {instance: lab, connectOnly: true}
             manage <action> [input]:
               call: $manage
-              description: 执行管理动作，可传入 JSON。用 observe 上报观测值，event 上报事件；用 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则
-              example:
-                connect: 127.0.0.1:7310
-                action: set-limit
-                input: '{"name":"cpu","value":2}'
+              description: 管理项目和规则，或上报观测值与事件
+              options:
+                file: {type: string, description: 用 YAML 或 JSON 文件代替内联 JSON 对象，- 读标准输入}
+              help: |
+                inspect 查现状。preview-attach 只连已启动实例。传 project（绝对或相对服务配置的 jr.yaml 路径），
+                可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
+                换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
+                pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
+                observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
+                管理输入和预览确认步骤见随版 docs/hosting.md。
+              examples:
+                - {action: preview-attach, file: preview.yaml}
+                - {action: attach, file: approved.json}
+                - {action: detach, file: detach.yaml}
+                - {action: observe, file: '-'}
+                - {action: set-limit, input: '{"name":"cpu","value":2}'}
             fetch <digest> <path>: {call: $fetch, description: 按 SHA-256 下载到新文件}
             shutdown:
               call: $shutdown
-              description: 关闭已运行的调度器
+              description: 只连接并关闭运行中的实例，不撤销下次按需启动授权
               options: {start: null}
     serve:
-      description: 用受信配置启动常驻调度器
+      description: 用受信配置前台启动常驻调度器
+      help: |
+        最小受信配置为 listen 和 state 两行，例如 listen: '127.0.0.1:7310' 以及 state: jobs.json。
+        未设 auth 时本机直连进程可管理批次，默认不允许接入项目。推荐使用 service configure 返回的配置。
+      examples:
+        - {config: service.yaml}
       output: terminal
       commands:
         <config>: $serve

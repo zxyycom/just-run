@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { checkSchemas, digest, nested, preflight } from "./bindings.ts";
 import { loadModule, moduleParts } from "./config.ts";
 import { hostedFiles } from "./hosted-files.ts";
@@ -9,12 +9,30 @@ import { runComposition, selectAction } from "./project.ts";
 import { expandRequest } from "./request.ts";
 
 type Selected = Awaited<ReturnType<typeof selectAction>>;
-type Activate = (revision: string) => Promise<Binding>;
+// 首次激活和归档恢复共用同一份已解析的调用树。保留组合的展开结果、槽位及实例名，
+// 恢复时无需重新解析使用方的项目锁、作者清单或外置 Schema。
+export type ActionPlan = { settings: Selected["settings"] } & (
+  | { path: string; member?: string; at: string }
+  | { file: string; request: ReturnType<typeof expandRequest>; children: [string, ActionPlan][] }
+);
+
+export async function activateProject(stage: string, plan: ActionPlan, revision: string): Promise<Binding> {
+  if ("path" in plan) {
+    return loadModule({ path: plan.path, member: plan.member ?? "default" }, stage, plan.at, { ...plan.settings, revision });
+  }
+  const registry = new Map<string, Binding>();
+  for (const [key, child] of plan.children) registry.set(key, await activateProject(stage, child, revision));
+  const { file, request } = plan;
+  return {
+    ...plan.settings, revision, [compose]: true,
+    plugin: { default: (input, ctx) => runComposition({ file, request }, input, registry, ctx, ctx.action + ".") },
+  };
+}
 
 // 选定一次声明和请求。第二阶段只从已核对的副本加载，不再对作者目录做选源或读文件。
 type ProjectTarget = {
   owner: string; alias: string; action: string; source: ProjectRef;
-  provider: ProjectDefinition; packageVersion?: string;
+  provider: ProjectDefinition; packageVersion?: string; attachment?: string;
 };
 
 export async function prepareProject(stage: string, target: ProjectTarget, limits: Quotas) {
@@ -32,7 +50,7 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
     }
   }
 
-  async function prepare(entry: Selected, parents: string[]): Promise<Activate> {
+  async function prepare(entry: Selected, parents: string[]): Promise<ActionPlan> {
     const { owner, name, at, module, settings } = entry;
     if (!module) throw new Error(at + "：native 仅用于本地运行，托管请使用 JS/TS 动作");
     checkSchemas(settings, at);
@@ -41,13 +59,13 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
     declarations.push([owner.file, owner.name, owner.version, name, module, settings]);
     if (/\.[cm]?[jt]s$/i.test(path)) {
       const staged = await files.stage(owner, path);
-      return revision => loadModule({ path: staged, member }, dirname(owner.file), at, { ...settings, revision });
+      return { settings, path: relative(stage, staged), member, at };
     }
     if (member || !/\.ya?ml$/i.test(path)) throw new Error(at + "：需要 JS/TS 或 YAML 组合");
     const file = resolve(dirname(owner.file), path);
     if (parents.includes(file)) throw new Error(file + "：组合循环引用");
     const raw = await files.request(owner, path);
-    const children = new Map<string, Activate>();
+    const children: [string, ActionPlan][] = [];
     const slots = new Map<string, Selected["settings"]>([["input", { version: "local", readOnly: true }]]);
     // 每解析一层槽位，重新按该层的调用边界展开 $merge；普通数据里的 $ 键不是依赖。
     function missing() {
@@ -68,7 +86,7 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
     while (request.pending.size) {
       for (const key of request.pending) {
         const target = await selectAction(owner, key);
-        children.set(key, await prepare(target, [...parents, file]));
+        children.push([key, await prepare(target, [...parents, file])]);
         slots.set(key, target.settings);
       }
       request = missing();
@@ -80,18 +98,16 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
     if (settings.readOnly && expanded.tasks.some(task => !slots.get(task.action)?.readOnly)) {
       throw new Error(file + "：只读组合只能调用只读动作");
     }
-    return async revision => {
-      const registry = new Map<string, Binding>();
-      for (const [key, activate] of children) registry.set(key, await activate(revision));
-      return {
-        ...settings, revision, [compose]: true,
-        plugin: { default: (input, ctx) => runComposition({ file, request: expanded }, input, registry, ctx, ctx.action + ".") },
-      };
-    };
+    return { settings, file, request: expanded, children };
   }
 
-  const activate = await prepare(root, []);
-  const fingerprint = digest([consumer, alias, action, source, provider.file, provider.name, provider.version,
+  const plan = await prepare(root, []);
+  // 同一使用方的同一别名也可能用于静态 catalog；动态接入不能改写它的 pin 和重跑权限。
+  const original = digest([consumer, alias, action, source, provider.file, provider.name, provider.version,
     packageVersion, declarations, files.identity()]);
-  return { activate, fingerprint, version: root.settings.version };
+  const fingerprint = target.attachment === undefined ? original : digest(["attachment", target.attachment, original]);
+  return { activate: () => activateProject(stage, plan, fingerprint),
+    archive: { format: 1, revision: fingerprint, plan, ...files.layout() },
+    fingerprint, version: root.settings.version, uses: root.settings.uses,
+    development: () => ({ ...files.development(dirname(provider.file)), declarations }) };
 }

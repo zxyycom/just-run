@@ -71,6 +71,18 @@ await writeFile(file("echo.mjs"), `
 const service = await serve(config);
 try {
   const user = { config, tokenEnv: auth.tokenEnv };
+  const probe = await fetch("http://" + address + "/health", { signal: AbortSignal.timeout(5000) });
+  assert.equal(probe.status, 401);
+  assert.equal(probe.headers.get("x-just-run-instance"), service.instance);
+  await probe.body?.cancel();
+  const stale = await fetch("http://" + address + "/jobs/stale", {
+    method: "PUT", body: JSON.stringify({ run: { $held: { text: "wrong" } } }), signal: AbortSignal.timeout(5000),
+    headers: { Authorization: "Bearer " + process.env[user.tokenEnv], "Content-Type": "application/json",
+      "X-Just-Run-Instance": randomUUID() },
+  });
+  assert.equal(stale.status, 412);
+  assert.equal(stale.headers.get("x-just-run-instance"), service.instance);
+  await stale.body?.cancel();
   // 旧客户端会校验整张表，不能把带新字段的声明混进普通数组映射。
   const legacySlots = await fetch("http://" + address + "/slots", {
     headers: { Authorization: "Bearer " + process.env[user.tokenEnv] }, signal: AbortSignal.timeout(5000),
@@ -86,7 +98,7 @@ try {
   assert.deepEqual(await second("query", job), done);
   assert.deepEqual(await first("request", sample), done);
   await assert.rejects(first("request", { ...job, request: { run: { $echo: { text: "other" } } } }),
-    { id: job.id, statusCode: 409, message: /sample-1.*409/ });
+    { id: job.id, submission: "rejected", statusCode: 409, message: /sample-1.*409/ });
   await assert.rejects(second("query", { config, id: job.id }), { id: job.id, statusCode: 401, message: /sample-1.*401/ });
 
   const legacy = await second("status", job);
@@ -126,10 +138,12 @@ try {
   let interrupted = false;
   const submissions: string[] = [];
   let badSlots: { status: number; body: Json } | undefined;
+  const headers = { "X-Just-Run": "1", "X-Just-Run-Instance": service.instance };
   const stop = new AbortController();
   await using relay = createServer((req, res) => {
+    if (req.headers.authorization) assert.equal(req.headers["x-just-run-instance"], service.instance);
     if (req.url === "/slots" && badSlots) {
-      res.writeHead(badSlots.status, { "X-Just-Run": "1" });
+      res.writeHead(badSlots.status, headers);
       return res.end(JSON.stringify(badSlots.body));
     }
     if (req.method === "PUT" && req.url?.startsWith("/jobs/")) submissions.push(req.url);
@@ -141,15 +155,19 @@ try {
       stop.abort();
     }
     if (req.method === "PUT" && req.url === "/jobs/mismatch") {
-      res.writeHead(200, { "X-Just-Run": "1" });
+      res.writeHead(200, headers);
       return res.end(JSON.stringify(done));
     }
     if (req.url === "/jobs/incomplete") {
-      res.writeHead(200, { "X-Just-Run": "1" });
+      res.writeHead(200, headers);
       return res.end(JSON.stringify({ id: "incomplete", status: "done", items: [{ id: "first", status: "done" }] }));
     }
+    if (req.url === "/jobs/foreign") {
+      res.writeHead(200, { ...headers, "X-Just-Run-Instance": randomUUID() });
+      return res.end(JSON.stringify({ id: "foreign", status: "done", items: [{ id: "default", status: "done", result: 5 }] }));
+    }
     if (req.url === "/jobs/malformed") {
-      res.writeHead(502, { "X-Just-Run": "1" });
+      res.writeHead(502, headers);
       return res.end("not JSON");
     }
     const upstream = request("http://" + address + req.url, { method: req.method, headers: req.headers }, reply => {
@@ -173,18 +191,48 @@ try {
   assert.partialDeepStrictEqual(await admin.list(), { total: 3, items: [{ id: rejoin.id, status: "done" }] });
   assert.equal(await readFile(file("calls"), "utf8"), "hello;later;");
   await assert.rejects(first("request", { ...rejoin, id: "mismatch", request: held }),
-    { id: "mismatch", statusCode: 200, message: /mismatch.*回执/ });
+    { id: "mismatch", submission: "unknown", statusCode: 200, message: /mismatch.*回执/ });
   await assert.rejects(second("query", { ...rejoin, id: "incomplete" }),
     { id: "incomplete", statusCode: 200, message: /incomplete.*回执/ });
+  await assert.rejects(second("query", { ...rejoin, id: "foreign" }),
+    { id: "foreign", statusCode: 200, message: /实例身份/ });
   await assert.rejects(second("query", { ...rejoin, id: "malformed" }),
     { id: "malformed", statusCode: 502, message: /malformed.*502/ });
   for (const status of [200, 202]) {
     badSlots = { status, body: status === 200 ? { echo: 42 } : null };
     await assert.rejects(first("request", { ...rejoin, id: "bad-slots", request: sample.request }),
-      { id: "bad-slots", statusCode: status, message: /bad-slots.*HTTP .*槽/ });
+      { id: "bad-slots", submission: "rejected", statusCode: status, message: /bad-slots.*HTTP .*槽/ });
   }
   badSlots = undefined;
   assert.deepEqual(submissions, ["/jobs/rejoin", "/jobs/mismatch"], "槽表无效时不能尝试提交");
+
+  // 旧 v1 没有实例头，只能在同一连接中比对探活正文；换实例后不能取得同号结果。
+  let legacyId = service.instance;
+  let reads = 0;
+  let disconnect = false;
+  let leaked = false;
+  await using legacyServer = createServer((req, res) => {
+    res.setHeader("X-Just-Run", "1");
+    if (disconnect) leaked ||= !!req.headers.authorization;
+    if (!req.headers.authorization) {
+      if (disconnect) res.setHeader("Connection", "close");
+      res.statusCode = 401;
+      return res.end(JSON.stringify({ error: "需要授权" }));
+    }
+    if (req.url === "/health") {
+      return res.end(JSON.stringify({ service: "just-run", version: 1, instance: legacyId, admin: true }));
+    }
+    reads++;
+    res.end(JSON.stringify(done));
+  });
+  const old = await connect({ connect: await listen(legacyServer), tokenEnv: user.tokenEnv });
+  assert.deepEqual(await old.query(job.id), done);
+  legacyId = randomUUID();
+  await assert.rejects(old.query(job.id), /身份/);
+  assert.equal(reads, 1);
+  disconnect = true;
+  await assert.rejects(old.query(job.id), /连接/);
+  assert(!leaked, "匿名探活后断连，不能在新连接上直接发送授权");
 
   // 外层也有 defs.base；只有服务知道 /from 是槽，合并两次调用时应整体替换。
   const scoped = await first("request", { ...user, id: "scope", wait: true, request: {

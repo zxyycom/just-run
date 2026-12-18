@@ -1,6 +1,6 @@
 // node workflows/host-triggers.ts。只用临时项目、合成业务调用与可控的绝对毫秒时钟。
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { once, type EventEmitter } from "node:events";
 import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -415,6 +415,70 @@ test("移除再配置恢复原启用状态，不覆盖管理员暂停或停用",
   assert.deepEqual(await f.calls(), [1]);
 });
 
+test("新订阅从来源水位开始；取消再订不唤醒旧防抖窗口", async t => {
+  const f = await fixture(t, immediate);
+  let host = await f.open(change);
+  await host.manage("event", event);
+  await wait(host, 1);
+  const spec = { name: "other", objects: ["A"], actions: ["sample"], when: { event: "changed", debounce: 10 },
+    request: { run: { $sample: "debounced" } } };
+  await host.manage("subscribe", spec);
+  await host.close();
+  host = await f.open();
+  await host.manage("event", event);
+  assert.deepEqual(f.deadlines(), [], "重复序号对新订阅也无效");
+  await host.manage("event", { ...event, sequence: 2 });
+  assert.deepEqual(f.deadlines(), [10]);
+  await host.manage("unsubscribe", { name: spec.name });
+  f.tick(12);
+  await host.manage("subscribe", spec);
+  await wait(host, 2);
+  await host.manage("event", { ...event, sequence: 3 });
+  f.tick(22);
+  const rows = await wait(host, 4);
+  assert.deepEqual(rows.filter(row => row.trigger?.name === "other").map(row => row.trigger?.at), [22]);
+});
+
+test("替换巡检规则只排空旧轮次已登记的待办", async t => {
+  const f = await fixture(t, immediate);
+  const host = await f.open({});
+  await writeFile(f.file("scan.mjs"), `
+    import { once } from "node:events";
+    export default async function scan(round, ctx) {
+      if (round === 1) { process.emit("jr-scan-start"); await once(process, "jr-scan-release", { signal: ctx.signal }); }
+      return "old:" + round;
+    }`);
+  async function replace(at: number, every: number) {
+    await writeFile(f.file("jr.yaml"), JSON.stringify({
+      name: "poller", defaultService: "scan", exports: {
+        actions: { scan: "./scan.mjs" }, services: { scan: { actions: ["scan"], triggers: ["poll"] } },
+        triggers: { poll: { objects: ["A"], when: { at, every }, request: { run: { $scan: "$trigger.round" } } } },
+      },
+    }));
+    const project = f.file("jr.yaml");
+    const plan = await host.manage("preview-attach", { project });
+    assert("preview" in plan && plan.preview && typeof plan.preview === "object" && "revision" in plan.preview);
+    assert.equal(typeof plan.preview.revision, "string");
+    await host.manage("attach", { project, revision: String(plan.preview.revision) });
+  }
+  await replace(100, 10);
+  const started = once(process, "jr-scan-start", { signal: AbortSignal.timeout(5000) });
+  f.tick(100);
+  await started;
+  f.tick(110);
+  const state = await host.manage("inspect", {});
+  assert("triggers" in state && state.triggers[0].pending === 110);
+  await writeFile(f.file("scan.mjs"), 'export default round => "new:" + round;');
+  await replace(200, 100);
+  const signals: EventEmitter = process;
+  signals.emit("jr-scan-release");
+  await wait(host, 2);
+  f.tick(200);
+  const rows = await wait(host, 3);
+  assert.deepEqual(rows.map(row => row.items.map(item => "result" in item && item.result)),
+    [["old:1"], ["old:2"], ["new:1"]]);
+});
+
 test("旧状态须启用；保存失败不外发，恢复最后有效快照仍可接收同一事件", async t => {
   const f = await fixture(t, immediate);
   await (await f.open({})).close();
@@ -436,7 +500,7 @@ test("旧状态须启用；保存失败不外发，恢复最后有效快照仍�
   assert.deepEqual(await f.calls(), [1]);
 });
 
-test("触发进度与原号已保存、尚未派发时关闭；接续一次，清理不清水位", { timeout: 10000 }, async t => {
+test("保存后派发前关闭；原号只接续一次，新订阅不补旧单，清理不清水位", { timeout: 10000 }, async t => {
   const f = await fixture(t, immediate);
   let host = await f.open(change);
   const closed = Promise.withResolvers<void>();
@@ -450,15 +514,20 @@ test("触发进度与原号已保存、尚未派发时关闭；接续一次，�
   await closed.promise;
   assert.deepEqual(await f.calls(), []);
   host = await f.open();
+  await host.manage("subscribe", { name: "new", objects: ["A"], actions: ["sample"],
+    when: { event: "changed" }, request: { run: { $sample: "new" } } });
   assert.equal((await wait(host, 1))[0].id, id);
+  assert.deepEqual(await f.calls(), [1]);
   await host.control(id, "cleanup");
   await host.close();
   host = await f.open();
   await host.manage("event", event);
   assert.equal((await host.list(0, 10)).total, 0);
   await host.manage("event", { ...event, sequence: 2 });
-  assert.notEqual((await wait(host, 1))[0].id, id);
-  assert.deepEqual(await f.calls(), [1, 2]);
+  const rows = await wait(host, 2);
+  assert.deepEqual(rows.map(row => row.trigger?.name).sort(), ["new", "update"]);
+  assert(rows.every(row => row.id !== id));
+  assert.deepEqual((await f.calls()).sort(), [1, 2, "new"]);
 });
 
 test("已外发但无续查入口，重启与旧事件不能让同一轮再次外发", async t => {

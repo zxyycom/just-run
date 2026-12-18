@@ -1,0 +1,20 @@
+name: jr-time
+description: 计算下一次巡检的绝对毫秒时刻
+exports:
+  actions:
+    after:
+      module: ./index.ts#after
+      readOnly: true
+      schema:
+        type: object
+        additionalProperties: false
+        required: [at, delay]
+        properties:
+          at: {type: integer, minimum: 0}
+          delay: {type: [integer, "null"], minimum: 1}
+      resultSchema:
+        type: object
+        required: [nextAt]
+        properties:
+          nextAt: {type: [integer, "null"]}
+      examples: [{at: 1000, delay: 5000}]

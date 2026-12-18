@@ -79,13 +79,58 @@ await test("跨项目组合不能通过另一份请求绕过祖先项目检查",
   await assert.rejects(load("route", null), /项目循环依赖.*parent\.yaml.*child\.yaml.*parent\.yaml/);
 });
 
-await test("变体覆盖掉的槽位不加载，但未使用的循环定义仍须拒绝", async () => {
-  const file = await put("variants.yaml", { plugins: { wrap: { module: "./wrap.mjs", slots: ["/x"] } } });
+await test("已从直达路径查过的命令，换一条路径仍检查子树里的祖先", async () => {
+  const file = await put("diamond/app.yaml", {
+    plugins: { lib: "./lib.yaml", via: "./via.yaml" },
+    exports: { cli: { show: { commands: { direct: "lib#cli/read", indirect: "via#cli/forward" } } } },
+  });
+  await put("diamond/lib.yaml", { plugins: { via: "./via.yaml" }, exports: { cli: { read: "via#cli/leaf" } } });
+  await put("diamond/via.yaml", {
+    plugins: { lib: "./lib.yaml" }, exports: { cli: { leaf: { call: "./leaf.mjs" }, forward: "lib#cli/read" } },
+  });
+  await assert.rejects(listProject(file, undefined, "show", "cli"), /项目循环依赖.*via\.yaml.*lib\.yaml.*via\.yaml/);
+});
+
+await test("同一组合经两条路径进入，静态声明和回调补绑各按实际祖先判环", async () => {
+  const file = await put("routes/app.yaml", { plugins: { lib: "./lib.yaml", via: "./via.yaml" } });
+  await put("routes/via.yaml", { plugins: { lib: "./lib.yaml", leaf: "./leaf.mjs" } });
+  await put("routes/lib.yaml", {
+    plugins: {
+      via: "./via.yaml", send: { module: "./send.mjs", callbacks: { "/to": {} } },
+      read: { module: "./read.mjs", slots: ["/x"] },
+    },
+    exports: { actions: { direct: "./direct.yaml", outer: "./outer.yaml", inner: "./inner.yaml" } },
+  });
+  await put("routes/leaf.mjs", "export default () => 42;");
+  await put("routes/direct.yaml", "run: {$via.leaf: null}");
+  await put("routes/outer.yaml", "run: {$inner: null}");
+  await put("routes/inner.yaml", "run: {$send: {to: {$read: {}}}}");
+  await put("routes/send.mjs", "export default ({to}, ctx) => ctx.call(to, {x: {'$via.leaf': null}});");
+  await put("routes/read.mjs", "export default ({x}, ctx) => ctx.call(x);");
+  const owner = await readProjectDefinition(file);
+  const both = (name: string) => loadProjectRequest(owner, {
+    tasks: ["lib", "via.lib"].map(id => ({ id, run: { ["$" + id + "." + name]: null } })),
+  });
+  const cycle = /项目循环依赖.*via\.yaml.*lib\.yaml.*via\.yaml/;
+  await assert.rejects(both("direct"), cycle);
+  const { registry } = await both("outer");
+  assert.equal(await runAction("lib.outer", null, registry), 42);
+  await assert.rejects(runAction("via.lib.outer", null, registry), cycle);
+});
+
+await test("按变体合并后的槽位加载动作，未使用的循环定义仍须拒绝", async () => {
+  const file = await put("variants.yaml", { plugins: {
+    wrap: { module: "./wrap.mjs", slots: ["/x"] }, extra: "./wrap.mjs",
+  } });
   await put("wrap.mjs", "export default ({x}) => x");
   const owner = await readProjectDefinition(file);
-  const raw = { run: { $wrap: { x: { $absent: 1 } } }, variants: { only: { x: "ok" } } };
-  const { request } = await loadProjectRequest(owner, raw);
+  const raw = {
+    run: { $wrap: { x: { $absent: 1 } } },
+    variants: { plain: { x: "ok" }, nested: { x: { $extra: {} } } },
+  };
+  const { request, registry } = await loadProjectRequest(owner, raw);
   assert.deepEqual(request.tasks[0].input, { x: "ok" });
+  assert(registry.has("extra"), "变体新增的槽位目标也须绑定");
   await assert.rejects(loadProjectRequest(owner, { ...raw, defs: { bad: { $ref: "#/defs/bad" } } }), /循环引用.*defs\/bad/);
 });
 

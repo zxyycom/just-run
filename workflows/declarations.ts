@@ -92,6 +92,18 @@ await assert.rejects(runtime.run(tasks("first", loose), "first"), /upload.*回�
 assert.deepEqual((await runtime.run(tasks("inspect", loose, "inspect"), "inspect"))[0].result, {});
 await assert.rejects(runtime.run(tasks("reuse", loose), "reuse"), /upload.*回调返回/);
 assert.deepEqual(shared, ["first"], "同键结果只执行一次，每次返回都由调用方校验");
+
+// 下标 0 同时命中通配回调和精确的不透明字段；对象的 * 只匹配同名键。
+const raw = { $ref: "#/defs/private" };
+const choose = { $merge: [loose, strict] };
+const [batch] = expand({
+  run: { $batch: { rows: [{ upload: choose, raw }], "by/name": { "0": choose, "*": choose } } },
+}, new Map([["batch", {
+  callbacks: { "/rows/*/upload": callbacks["/upload"] }, opaque: ["/rows/0/raw"], slots: ["/by~1name/*"],
+}]]));
+assert.deepEqual(batch.input, {
+  rows: [{ upload: strict, raw }], "by/name": { "0": { ...loose, ...strict }, "*": strict },
+});
 console.log("声明生成、静态帮助、占位预检、惰性求值、双方校验与同键复用通过");
 
 // 从子目录启动构建，安装后只保留运行制品，声明源和编译器均不参与发现与执行。

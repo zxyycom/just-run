@@ -68,12 +68,8 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
   const { defs = {} } = root;
   if (!object(defs)) throw new Error("/defs：需要对象");
   const first = { root, file: "" };
-  const unused = new Map<string, Json>();
-  for (const [name, value] of Object.entries(defs)) {
-    if ((syntax.string && typeof value === "string") || (value !== null && typeof value === "object")) {
-      unused.set(child("/defs", name), value);
-    }
-  }
+  // 只记已用的定义。片段查询不调用 checkUnused，无需逐次遍历整张定义表。
+  const used = new Set<string>();
 
   // 每份文档共享预算，包括重复引用、被覆盖的分支和模板的每次实例化。
   let nodes = 100_000;
@@ -81,7 +77,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
   const resolving = new Set<string>();
 
   function read(value: Json, source: string, site: Site | undefined, depth = 0, doc: Document = first): Part {
-    unused.delete(source);
+    if (source.startsWith("/defs/") && !source.includes("/", 6)) used.add(source);
     characters -= source.length + (typeof value === "string" ? value.length : 0);
     if (site !== undefined && object(value) && typeof value.$ref === "string") characters -= value.$ref.length;
     if (--nodes < 0 || depth > 100 || characters < 0) throw new Error(source + "：" + syntax.label + "展开超限");
@@ -103,7 +99,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       resolving.add(key);
       // 引用 defs 中的一部分时，不能再把其外层当作一份未使用的动作声明解读。
       if (syntax.string && !next.file && target.source.startsWith("/defs/")) {
-        unused.delete(target.source.split("/", 3).join("/"));
+        used.add(target.source.split("/", 3).join("/"));
       }
       const part = read(target.value, next.file ? key : target.source, site, depth + 1, next);
       resolving.delete(key);
@@ -160,8 +156,12 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     return value;
   }
 
-  function checkUnused(site: Site) {
-    for (const [source, value] of unused) read(value, source, site);
-  }
+  const checkUnused = (site: Site) => {
+    for (const [name, value] of Object.entries(defs)) {
+      if (!(syntax.string && typeof value === "string") && (value === null || typeof value !== "object")) continue;
+      const source = child("/defs", name);
+      if (!used.has(source)) read(value, source, site);
+    }
+  };
   return { read, collect, checkUnused };
 }

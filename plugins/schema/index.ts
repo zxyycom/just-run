@@ -47,7 +47,53 @@ export function checksExpression(schema: Schema, path: readonly string[]) {
 
 type Pending = ReadonlyMap<string, readonly string[]>;
 
+// 只在路径段边界取前缀：/1 不能匹配 /10，分支 1 也不能匹配分支 10。
+function* parents(path: string) {
+  for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) yield path.slice(0, i);
+}
+
+function conditional({ keyword, schemaPath }: ErrorObject) {
+  return (keyword === "oneOf" || keyword === "anyOf" || keyword === "if") && schemaPath.startsWith("#/");
+}
+
 function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pending) {
+  // 只为出现联合或条件汇总的实例收集其下的待取值和分支错误。
+  const scopes = new Map<string, { pending: string[][]; branches: Map<string, ErrorObject[]> }>();
+  for (const error of errors) {
+    if (conditional(error) && !scopes.has(error.instancePath)) {
+      scopes.set(error.instancePath, { pending: [], branches: new Map() });
+    }
+  }
+  if (scopes.size) {
+    for (const [path, parts] of pending) {
+      // 只在入表时截取相对路径，不让每个候选分支都拆一次实例路径。
+      let depth = 0;
+      for (const at of parents(path)) {
+        scopes.get(at)?.pending.push(parts.slice(depth));
+        depth++;
+      }
+    }
+  }
+  function index(at: string, error: ErrorObject) {
+    const scope = scopes.get(at);
+    if (!scope?.pending.length) return;
+    for (const prefix of parents(error.schemaPath)) {
+      const branch = scope.branches.get(prefix);
+      if (branch) branch.push(error);
+      else scope.branches.set(prefix, [error]);
+    }
+  }
+
+  // 同一数组的各项可能报告同一个 Schema 指针；只复用规则，不共享实例错误。
+  const rules = new Map<string, Json>();
+  function rule(path: string) {
+    const prior = rules.get(path);
+    if (prior !== undefined) return prior;
+    const { value } = jsonPointer(root, path, "Schema");
+    rules.set(path, value);
+    return value;
+  }
+
   // Ajv 先报告分支错误，再报告汇总。只撤回依赖待取值的分支，保留独立约束。
   const known = new Set<ErrorObject>();
   for (const summary of errors) {
@@ -56,35 +102,36 @@ function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pendin
     while (path && !pending.has(path)) path = path.slice(0, path.lastIndexOf("/"));
     if (path) continue;
     // if 只汇总 then / else 的错误，即使条件已知，分支内部也可能仍有待取值。
-    if (keyword !== "if") known.add(summary);
-    if (!["oneOf", "anyOf", "if"].includes(keyword) || !schemaPath.startsWith("#/")) continue;
-    const rule = jsonPointer(root, schemaPath, "Schema").value;
-    const choices = Array.isArray(rule) ? rule : [rule];
-    const depth = at.split("/").length - 1;
-    const depends = choices.some(choice => {
-      for (const [path, parts] of pending) {
-        if (path.startsWith(at + "/") && fieldAt(root, choice, parts.slice(depth)) !== undefined) return true;
+    if (keyword !== "if") {
+      known.add(summary);
+      if (scopes.size) {
+        index(at, summary);
+        for (const parent of parents(at)) index(parent, summary);
       }
-      return false;
-    });
+    }
+    const scope = scopes.get(at);
+    if (!scope?.pending.length || !conditional(summary)) continue;
+    const value = rule(schemaPath);
+    const choices = Array.isArray(value) ? value : [value];
+    const depends = choices.some(choice => scope.pending.some(parts => fieldAt(root, choice, parts) !== undefined));
     if (!depends) continue;
 
     // 直接引用的分支报告目标路径。每个引用只撤回一份相同错误，不能吞掉
     // 同一实例在其他位置（例如 allOf）独立引用同一契约产生的错误。
-    function branchErrors(prefix: string, choice: Json) {
+    const branchErrors = (prefix: string, choice: Json) => {
       const ref = object(choice) && typeof choice.$ref === "string" && choice.$ref.startsWith("#/") ? choice.$ref : undefined;
       const matches = new Map<string, ErrorObject>();
-      for (const error of known) {
-        if (error.instancePath !== at && !error.instancePath.startsWith(at + "/")) continue;
-        if (error.schemaPath.startsWith(prefix + "/") || (ref && error.schemaPath.startsWith(ref + "/"))) {
-          matches.set(JSON.stringify([error.instancePath, error.schemaPath, error.params]), error);
+      for (const path of ref ? [prefix, ref] : [prefix]) {
+        for (const error of scope.branches.get(path) ?? []) {
+          // 内层汇总可能已撤回该错误，最终顺序和有效性仍以 known 为准。
+          if (known.has(error)) matches.set(JSON.stringify([error.instancePath, error.schemaPath, error.params]), error);
         }
       }
       return [...matches.values()];
-    }
+    };
     if (keyword === "if") {
       const prefix = schemaPath.slice(0, -2) + params.failingKeyword;
-      for (const error of branchErrors(prefix, jsonPointer(root, prefix, "Schema").value)) known.delete(error);
+      for (const error of branchErrors(prefix, rule(prefix))) known.delete(error);
     } else {
       // 每个候选都已因确定值而失败时，再取用任何槽位也不能让联合成立。
       const branches = choices.map((choice, i) => branchErrors(schemaPath + "/" + i, choice));

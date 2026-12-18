@@ -47,20 +47,6 @@ export function parseRequest(text: string, format: "yaml" | "json"): Json {
   }
 }
 
-// 保留当前层还能匹配的槽位后缀，只有跨数组时 * 才作通配符。
-function below(paths: readonly string[], key: string | number): string[] {
-  const token = child("", key);
-  const next: string[] = [];
-  for (const slot of paths) {
-    const end = slot.indexOf("/", 1);
-    const head = end < 0 ? slot : slot.slice(0, end);
-    if (head === token || (typeof key === "number" && head === "/*")) {
-      next.push(end < 0 ? "" : slot.slice(end));
-    }
-  }
-  return next;
-}
-
 function fields(value: Record<string, Json>, allowed: string[], path: string): void {
   for (const key of Object.keys(value)) {
     if (!allowed.includes(key)) throw new Error(child(path, key) + "：未知字段");
@@ -82,7 +68,23 @@ function readSchedule(value: Json): Schedule {
 }
 
 type Slots = ReadonlyMap<string, Pick<Binding, "slots" | "callbacks" | "opaque">>;
-type Site = { slots: readonly string[]; opaque?: readonly string[] };
+type Site = { call?: boolean; opaque?: boolean; children?: Map<string, Site> };
+
+function addPath(root: Site, path: string, kind: "call" | "opaque") {
+  let site = root;
+  // 保留每段开头的 /，直接匹配 child 生成的转义段；空指针指向根。
+  for (const part of path.split(/(?=\/)/)) {
+    if (!part) continue;
+    const children = site.children ??= new Map<string, Site>();
+    let next = children.get(part);
+    if (!next) {
+      next = {};
+      children.set(part, next);
+    }
+    site = next;
+  }
+  site[kind] = true;
+}
 
 export function expand(request: unknown, registry: Slots): Task[] {
   const { tasks, schedule } = expandRequest(request, registry);
@@ -98,20 +100,39 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
   if ("scheduler" in root) throw new Error("/scheduler：本地运行不支持指定调度器");
   fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");
   const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
-  // 托管组合逐层查找依赖。声明还没加载时，不能猜测其输入中的引用属于外层。
-  function site(action: string): Site {
+  // 只为本轮遇到的动作建索引。托管组合下一轮可能已经补齐声明。
+  const byAction = new Map<string, Site[]>();
+  function site(action: string): Site[] {
+    const prior = byAction.get(action);
+    if (prior) return prior;
     const binding = registry.get(action);
-    if (!binding && deferUnknown) return { slots: [], opaque: [""] };
-    return { slots: slotsOf(binding), opaque: binding?.opaque };
+    if (!binding) return deferUnknown ? [{ opaque: true }] : [];
+    const input: Site = {};
+    for (const slot of slotsOf(binding)) addPath(input, slot, "call");
+    for (const path of binding.opaque ?? []) addPath(input, path, "opaque");
+    const result = [input];
+    byAction.set(action, result);
+    return result;
   }
-  const { read, collect, checkUnused } = createExpansion<Site>(root, {
+  const { read, collect, checkUnused } = createExpansion<Site[]>(root, {
     label: "请求",
-    descend({ slots, opaque }, key) {
-      return { slots: below(slots, key), opaque: opaque && below(opaque, key) };
+    descend(parents, key) {
+      if (!parents.length) return parents;
+      const token = child("", key);
+      const next: Site[] = [];
+      for (const { children } of parents) {
+        if (!children) continue;
+        const exact = children.get(token);
+        if (exact) next.push(exact);
+        // 数组下标可以同时命中精确路径和通配路径。对象中的 * 只是键名。
+        const wildcard = typeof key === "number" && children.get("/*");
+        if (wildcard) next.push(wildcard);
+      }
+      return next;
     },
-    opaque: site => !!site.opaque?.includes(""),
-    call({ slots }, keys, source) {
-      const op = slots.includes("") && keys.find(key => key.startsWith("$"));
+    opaque: sites => sites.some(site => site.opaque),
+    call(sites, keys, source) {
+      const op = sites.some(site => site.call) && keys.find(key => key.startsWith("$"));
       if (!op) return;
       if (keys.length !== 1 || op === "$") throw new Error(source + "：调用必须是单键 $实例名 对象");
       return site(op.slice(1));
@@ -185,6 +206,6 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
     for (const task of tasks) visit(task.action, task.input);
     if (pending.size) return { kind, tasks, schedule, pending: [...pending] };
   }
-  checkUnused({ slots: [] });
+  checkUnused([]);
   return { kind, tasks, schedule };
 }

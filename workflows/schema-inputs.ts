@@ -143,5 +143,22 @@ assert.throws(() => preview({}), /\$pick.*schema/);
 tagged.set("pick", { ...pick, schema: { ...alternatives, allOf: [measured] } });
 assert.throws(() => preview({ label: "title" }), /\$pick.*schema.*unit/);
 preview({ unit: "ms" });
+
+// 内层联合已撤回的错误不能让外层的第一支失败，也不能撤回相邻实例的同一引用。
+tagged.set("pick", {
+  ...pick, slots: ["/row/text"],
+  schema: {
+    type: "object", $defs: alternatives.$defs,
+    properties: {
+      fixed: measured,
+      row: { type: "object", anyOf: [{ anyOf: alternatives.anyOf }, { ...string, required: ["other"] }] },
+    },
+  },
+});
+const withFixed = (fixed: Json) => preflight(expand({
+  run: { $pick: { fixed, row: { text: bad, label: "title" } } },
+}, tagged), tagged);
+withFixed({ text: 1, unit: "ms" });
+assert.throws(() => withFixed({ text: 1 }), /fixed.*schema.*unit/);
 assert.deepEqual(reads, []);
 console.log("直接值、普通槽位按需校验、未取用零调用、目标名约束、原生 $ref 与回调契约通过");

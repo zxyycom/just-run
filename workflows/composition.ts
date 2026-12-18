@@ -4,7 +4,8 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadProject } from "../src/project.ts";
+import { readProjectDefinition } from "../src/manifest.ts";
+import { loadProject, loadProjectRequest } from "../src/project.ts";
 import { expand } from "../src/request.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { createScheduler } from "../src/scheduler.ts";
@@ -82,4 +83,26 @@ await test("不同组合位置和直接调用共享同一实例的显式键，�
   assert.deepEqual(rows.map(row => row.result), [1, 1, 1]);
   const [other] = await runtime.run(expand({ run: { "$right.via": {} } }, registry), "other");
   assert.equal(other.result, 2);
+});
+
+await test("定向加载同一请求时保留声明处、默认别名和具名调用的查重范围", async () => {
+  await writeFile(file("aliases.yaml"), "plugins: {left: ./lib.yaml, right: ./lib.yaml, other: ./other.yaml}");
+  await writeFile(file("lib.yaml"), "defaultAction: via\nexports: {actions: {via: ./via.yaml, count: ./key.mjs}}");
+  await writeFile(file("other.yaml"), "plugins: {count: ./key.mjs#other}\nexports: {actions: {via: ./via.yaml}}");
+  await writeFile(file("key.mjs"), `let n = 0;
+export const key = x => x;
+export default () => ++n;
+export const other = () => 42;`);
+  const owner = await readProjectDefinition(file("aliases.yaml"));
+  const { registry, request } = await loadProjectRequest(owner, { tasks: [
+    { id: "default", run: { $left: {} } },
+    { id: "member", run: { "$left.count": "same" } },
+    { id: "alias", run: { "$right.via": {} } },
+    { id: "owner", run: { "$other.via": {} } },
+  ] });
+  const rows = await createRuntime(registry).run(request.tasks, "aliases");
+  const [first, member, alias, other] = rows.map(row => row.result);
+  assert.equal(first, member);
+  assert.deepEqual(new Set([first, alias]), new Set([1, 2]));
+  assert.equal(other, 42);
 });

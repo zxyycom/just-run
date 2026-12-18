@@ -1,17 +1,17 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { asJson, checkSchemas, nested } from "../../src/bindings.ts";
+import { asJson, checkSchemas, nested, slotsOf } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
 import { checkRuntime } from "../../src/install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
-import { object, type Binding, type Json } from "../../src/model.ts";
+import { object, type Binding, type Json, type Task } from "../../src/model.ts";
 import { expand } from "../../src/request.ts";
 import { commandTarget } from "../../src/structured.ts";
 import type { CommandTree } from "../cli/mounts.ts";
 
 export type EntryKind = "cli" | "actions";
 type Local = Pick<Binding, "slots" | "callbacks" | "readOnly"> & {
-  spec: Record<string, unknown>; at: string; base: string; version: string; alias?: string; prefix: string;
+  spec: Record<string, unknown>; at: string; owner: ProjectDefinition; alias?: string; prefix: string;
   scope?: () => Promise<Map<string, Local>>;
 };
 
@@ -19,7 +19,7 @@ type Local = Pick<Binding, "slots" | "callbacks" | "readOnly"> & {
 export async function compositionBindings(project: ProjectDefinition, root = true) {
   const locals = new Map<string, Local>();
   async function collect(owner: ProjectDefinition, prefix: string, parents: string[], alias?: string) {
-    const { file, doc, plugins, actions, refs, version } = owner;
+    const { file, doc, plugins, actions, refs } = owner;
     const identity = await realpath(file);
     if (parents.includes(identity)) throw new Error("项目循环依赖：" + [...parents, identity].join(" -> "));
     checkRuntime(doc.runtime, file);
@@ -38,6 +38,12 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
           const source = await selectProject(file, key, ref);
           const child = await readProjectDefinition(source.file, source.doc);
           await collect(child, name + ".", [...parents, identity], root ? alias ?? key : undefined);
+          if (child.defaultAction) {
+            const target = locals.get(name + "." + child.defaultAction);
+            if (!target) throw new Error(at + "：缺少默认动作 " + child.defaultAction);
+            if (locals.has(name)) throw new Error(at + "：最终名称冲突 " + name);
+            locals.set(name, target);
+          }
           continue;
         }
         if (locals.has(name)) throw new Error(at + "：最终名称冲突 " + name);
@@ -50,7 +56,7 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         const { slots, callbacks, readOnly } = await bindingOptions({
           slots: spec.slots, callbacks: paths, readOnly: spec.readOnly,
         }, base, at);
-        locals.set(name, { at, spec, slots, callbacks, readOnly, base, version, alias, scope, prefix });
+        locals.set(name, { at, spec, slots, callbacks, readOnly, owner, alias, scope, prefix });
       }
     }
   }
@@ -59,6 +65,23 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
 }
 
 type Locals = ReadonlyMap<string, Local>;
+
+// 只沿已声明的槽位和回调查找依赖，普通数据里的 $ 键不参与绑定。
+export function requestBindings(locals: Locals, task: Task, source: string) {
+  const used = new Map<string, Local>();
+  function visit(name: string, input?: Json) {
+    if (name === "input") return;
+    const local = locals.get(name);
+    if (!local) throw new Error(source + "：固定组合需要本地绑定 $" + name);
+    used.set(name, local);
+    // 回调只绑定目标，{} 不是可以继续展开的实参。
+    if (input === undefined) return;
+    for (const call of nested(local, input).values()) visit(call.action, call.callback ? undefined : call.input);
+  }
+  visit(task.action, task.input);
+  return used;
+}
+
 type CommandRuntime = { module: string; file?: string; start?: string; options?: Record<string, unknown> };
 export type TreeEntry = CommandTree & {
   name: string; runtime?: CommandRuntime;
@@ -118,9 +141,9 @@ async function writeBranch(file: string, code: string) {
 }
 
 // 固定请求只在构建时展开并裁剪绑定，预检、槽位、实参和结果交给原运行时。
-export async function writeComposition({ entry, main, runtimeModule, embedded, project, locals }: {
+export async function writeComposition({ entry, main, runtimeModule, embedded, project, locals, providers }: {
   entry: CompositionEntry; main: string; runtimeModule: string; embedded: Set<string>;
-  project: ProjectDefinition; locals: Locals;
+  project: ProjectDefinition; locals: Locals; providers: Map<string, ProjectDefinition>;
 }) {
   const imports: string[] = [];
   const requests = new Set<string>();
@@ -137,11 +160,13 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   }
 
   async function plugin(local: Local, locals: Locals, name: string, parents: string[]) {
-    const { spec, at, base, alias } = local;
+    const { spec, at, owner, alias } = local;
+    providers.set(owner.file, owner);
+    const base = dirname(owner.file);
     if (alias) embedded.add(alias);
     const unsupported = ["uses", "declaration", "native"].find(k => k in spec);
     if (unsupported) throw new Error(at + "：固定组合不支持 " + unsupported);
-    const options = await bindingOptions(spec, base, at, undefined, local.version);
+    const options = await bindingOptions(spec, base, at, undefined, owner.version);
     checkSchemas(options, at);
     const { path, member } = moduleParts(typeof spec.module === "string" ? spec.module : "", at);
     const file = resolve(base, path);
@@ -170,17 +195,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     if (readOnly && task.action !== "input" && !locals.get(task.action)?.readOnly) {
       throw new Error(source + "：只读组合只能调用只读动作 $" + task.action);
     }
-    const used = new Map<string, Local>();
-    function visit(name: string, input?: Json) {
-      if (name === "input") return;
-      const local = locals.get(name);
-      if (!local) throw new Error(source + "：固定组合需要本地绑定 $" + name);
-      used.set(name, local);
-      // 回调只绑定目标，{} 不是可以继续展开的实参。
-      if (input === undefined) return;
-      for (const call of nested(local, input).values()) visit(call.action, call.callback ? undefined : call.input);
-    }
-    visit(task.action, task.input);
+    const used = requestBindings(locals, task, source);
     const entries = [];
     for (const [name, local] of used) entries.push(await plugin(local, locals, name, [...parents, source]));
     return `(value, ctx) => runFixed(${literal(task)}, value, new Map([${entries.join(",")}]), ctx, ${quote(prefix)})`;
@@ -192,13 +207,16 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     const handlers: string[] = [];
     const workers = new Map<string, string>();
     const scopes = new Map<string, Locals>();
-    for (const [key, { target, manifest, version, alias }] of targets) {
+    let fileInput = false;
+    for (const [key, { target, manifest, version, alias, input }] of targets) {
+      if (input === "file") fileInput = true;
       if (alias) embedded.add(alias);
       requests.add(manifest);
       const ref = commandTarget(target, manifest + " exports.cli." + name);
       let scope = scopes.get(manifest);
       if (!scope) {
         const owner = manifest === project.file ? project : await readProjectDefinition(manifest);
+        providers.set(manifest, owner);
         collectWorkers(owner, workers);
         scope = owner === project ? locals : await compositionBindings(owner, false);
         scopes.set(manifest, scope);
@@ -213,6 +231,9 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       } else {
         const local = scope.get(ref.action);
         if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
+        if (input === "file" && slotsOf(local).length) {
+          throw new Error(manifest + " " + name + "：" + target + " 的 input: file 可能动态指定槽位或回调目标，请改用固定组合");
+        }
         const binding = await plugin(local, scope, ref.action, []);
         run = `input => runAction(${quote(ref.action)}, input, new Map([${binding}]))`;
       }
@@ -222,11 +243,11 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       const args = ref.kind === "module" ? "input, displayName" : "input";
       handlers.push(`[${quote(key)}, async input => (await ${load}).default(${args})]`);
     }
-    return { handlers, workers };
+    return { handlers, workers, fileInput };
   }
 
   if (entry.tree) {
-    const { handlers, workers } = await command(entry.tree);
+    const { handlers, workers, fileInput } = await command(entry.tree);
     const { name, tree: spec, runtime, launches, defaultCli } = entry.tree;
     const selected = launches ? defaultCli : name;
     const setup: string[] = [];
@@ -239,7 +260,8 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
           process.exit(1);
         }`);
     }
-    const invoke = `args => runCommand(displayName, ${literal(spec)}, args, invoke)`;
+    const reader = fileInput ? `import {readCommandInput} from ${quote(runtimeModule)};` : "";
+    const invoke = `args => runCommand(displayName, ${literal(spec)}, args, invoke${fileInput ? ", readCommandInput" : ""})`;
     if (runtime?.start) {
       const load = await writeBranch(main + ".launch.js", `import {start} from ${quote(runtime.start)}; export default start;`);
       // 入口名属于命令上下文；自定义 start 只接收回调和清单中显式给出的选项。
@@ -257,7 +279,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   if (!worker) throw new Error("未知子进程入口");
   await worker();
 } else { ${launch} }` : launch;
-    await writeFile(main, `${use}
+    await writeFile(main, `${use}${reader}
 const entry = process.env.JR_INVOKED_AS || ${quote(selected)};
 const displayName = process.env.JR_DISPLAY_NAME || entry;
 const handlers = new Map([${handlers.join(",")}]);

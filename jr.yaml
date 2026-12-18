@@ -1,4 +1,4 @@
-name: just-run
+name: ./package.json#/name
 version: 0.1.0
 description: 预览和执行可复用的请求，管理项目命令与动作
 resources: {call: ./scripts/resources.ts#prepare}
@@ -49,6 +49,8 @@ defs:
       {cli} [--version <别名@版本>] <命令> [参数...]
       jr 使用最近的 jr.yaml，找不到项目时使用全局环境。
       在项目中调用全局工具用 global-jr。用 {cli} <命令> --help 查看参数。
+      用 add 接入源码目录或插件包，pack 交付可组合的包，build 生成独立入口。
+      JR 发行源用 use 启用。需要直接输入工具名时，再用 global-jr link 部署短命令。
       下列子命令优先。要运行同名工具，用 {cli} project run <依赖别名> <命令> [参数...]。
     examples:
       - {args: [project, inspect]}

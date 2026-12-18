@@ -1,0 +1,137 @@
+// node workflows/plugin-package.ts：只用本地压缩包、临时项目和隔离的 pnpm 存储。
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runPnpm } from "../src/pnpm.ts";
+
+await using lab = await mkdtempDisposable(join(tmpdir(), "jr packages-"));
+const at = (path: string) => join(lab.path, path);
+const cli = join(import.meta.dirname, "../src/cli.ts");
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,
+  TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),
+  XDG_CACHE_HOME: at("cache"), XDG_DATA_HOME: at("data"), PNPM_HOME: at("pnpm"),
+  pnpm_config_offline: "true", pnpm_config_store_dir: at("store"),
+};
+Object.assign(process.env, env);
+function node(dir: string, args: string[], as = "", input?: string) {
+  return execFileSync(process.execPath, args, {
+    cwd: at(dir), env: { ...env, JR_INVOKED_AS: as }, input, encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
+  }).trim();
+}
+const global = (dir: string, ...args: string[]) => node(dir, [cli, ...args], "global-jr");
+const put = (file: string, data: unknown) => writeFile(at(file), typeof data === "string" ? data : JSON.stringify(data));
+for (const dir of ["text", "stamp", "app"]) await mkdir(at(dir));
+await put("text/package.json", { name: "@audit/text", version: "1.0.0", main: "index.mjs" });
+await put("text/index.mjs", "export default s => s.trim().toUpperCase();");
+await runPnpm(at("text"), ["pack", "--out", at("text.tgz")]);
+
+const pkg = {
+  name: "stamp", version: "1.0.0", type: "module", files: ["jr.yaml", "act.ts", "input.json"],
+  dependencies: { "@audit/text": "file:../text.tgz" }, scripts: { prepack: "exit 1" },
+};
+await put("stamp/package.json", pkg);
+const provider = {
+  name: "stamp", version: "./package.json#/version", defaultAction: "route", resources: { call: "./prepare.mjs" },
+  exports: {
+    cli: { stamp: { commands: {
+      "echo <text>": "$echo", "read <file>": { input: "file", call: "$echo" }, guide: "./act.ts#guide",
+    } } },
+    actions: {
+      echo: { module: "./act.ts#echo", schema: "./input.json" },
+      route: { module: "./act.ts#route", callbacks: { "/via": { schema: { type: "string" }, resultSchema: { type: "string" } } } },
+    },
+  },
+};
+await put("stamp/jr.yaml", provider);
+await put("stamp/input.json", { type: "object", properties: { text: { type: "string", minLength: 1 } } });
+await put("stamp/prepare.mjs", 'export default ({version}) => ({"guide.txt": {content: version}});');
+await put("stamp/act.ts", [
+  'import normalize from "@audit/text";',
+  'import {readFileSync} from "node:fs";',
+  "export const echo = ({text}: {text: string}) => normalize(text);",
+  "export const route = ({via, text}, ctx) => ctx.call(via, normalize(text));",
+  'export const guide = () => readFileSync(new URL("./guide.txt", import.meta.url), "utf8");',
+].join("\n"));
+global("stamp", "install", "--project", ".");
+await put("app/package.json", { name: "review", version: "1.0.0", private: true });
+await put("app/offline.mjs", 'export const a = s => "a:" + s; export const b = s => "b:" + s; export const invalid = () => 42;');
+const consumer = (lib: unknown) => put("app/jr.yaml", {
+  name: "review", version: "1.0.0", description: "组合",
+  plugins: { lib, a: "./offline.mjs#a", b: "./offline.mjs#b", invalid: "./offline.mjs#invalid" },
+  exports: { cli: { review: { commands: { check: "lib#cli/stamp", send: "./route.yaml" } } } },
+});
+await put("app/route.yaml", 'run: {$lib: {text: " hello ", via: {$a: {}}}}');
+await put("app/other.yaml", 'run: {$lib.route: {text: " hello ", via: {$b: {}}}}');
+await put("app/invalid.yaml", 'run: {$lib: {text: " hello ", via: {$invalid: {}}}}');
+function verify() {
+  const run = (...args: string[]) => node("app", [cli, "review", "check", ...args]);
+  assert.match(run("echo", "--help"), /review check echo <text>/);
+  assert.equal(run("echo", " hello "), "HELLO");
+  assert.throws(() => run("echo", ""), { status: 1, stderr: /schema 校验失败/ });
+  assert.equal(JSON.parse(global("app", "run", "route.yaml"))[0].result, "a:HELLO");
+  assert.equal(JSON.parse(global("app", "run", "other.yaml"))[0].result, "b:HELLO");
+  assert.throws(() => global("app", "run", "invalid.yaml"), { status: 1, stderr: /回调返回.*resultSchema/ });
+}
+await consumer("../stamp/jr.yaml");
+verify();
+const saved = await readFile(at("app/package.json"));
+await put("stamp/jr.yaml", { ...provider, resources: ["./package.json"] });
+assert.throws(() => global("app", "build", "."), { status: 1, stderr: /独立输出目录/ });
+assert.deepEqual(await readFile(at("app/package.json")), saved);
+await put("stamp/jr.yaml", provider);
+global("stamp", "pack", "../stamp.tgz");
+assert.equal(await readFile(at("stamp/jr.yaml"), "utf8"), JSON.stringify(provider));
+assert(!existsSync(at("stamp/guide.txt")));
+await put("stamp/package.json", { ...pkg, files: ["jr.yaml", "input.json"] });
+assert.throws(() => global("stamp", "pack", "../broken.tgz"), { status: 1, stderr: /缺少.*act\.ts/ });
+assert(!existsSync(at("broken.tgz")));
+await rename(at("stamp"), at("retired"));
+await consumer({ package: "stamp" });
+global("app", "add", "../stamp.tgz", "--project", ".");
+verify();
+assert.equal(node("app", [cli, "review", "check", "guide"]), "1.0.0");
+assert(!existsSync(at("app/node_modules/stamp/prepare.mjs")));
+// 组合本身也能作为普通包转交，不能在其中固化上一台机器的提供方地址。
+global("app", "pack", "../review.tgz");
+global("app", "build", "../alone");
+global("app", "publish", "../alone", "../feed");
+const manifest = await readFile(at("app/jr.yaml"), "utf8");
+await put("app/jr.yaml", 'plugins: {lib: {package: stamp}}\nexports: {cli: {"review <path>": {input: file, call: $lib}}}');
+assert.throws(() => global("app", "build", "../alone"), { status: 1, stderr: /input: file.*固定组合/ });
+await put("app/jr.yaml", manifest);
+await rename(at("app"), at("retired-app"));
+await mkdir(at("next"));
+await put("next/package.json", { private: true });
+await put("next/jr.yaml", "plugins: {suite: {package: review}}\nexports: {cli: {inspect: suite#cli/review}}");
+global("next", "add", "../review.tgz", "--project", ".");
+assert.equal(node("next", [cli, "inspect", "send"]), "a:HELLO");
+assert.equal(node("next", [cli, "inspect", "check", "guide"]), "1.0.0");
+assert.equal(node("alone", ["review.mjs", "send"]), "a:HELLO");
+assert.equal(node("alone", ["review.mjs", "check", "guide"]), "1.0.0");
+assert.equal(node("alone", ["review.mjs", "check", "read", "-"], "", "text: hello"), "HELLO");
+await put("retired-app/offline.mjs", 'import missing from "missing-lib"; export const a = missing;');
+assert.throws(() => global("retired-app", "build", "../broken"), { status: 1, stderr: /missing-lib/ });
+
+// 复用已验收的输出目录；缺件或无法安全迁移时不能损坏上一版。
+await mkdir(at("probe/lib"), { recursive: true });
+await put("probe/package.json", { name: "probe", version: "1.0.0", files: ["jr.yaml", "act.ts", "lib"] });
+await put("probe/jr.yaml", "resources: [./lib/guide.txt]\nexports: {cli: {review: {call: ./act.ts}}}");
+await put("probe/lib/guide.txt", "guide");
+await put("probe/config.json", { ok: true });
+await put("probe/lib/impl.ts", 'export default () => new URL("./guide.txt", import.meta.url).pathname;');
+for (const [code, reason] of [
+  ['export { default } from "./lib/impl.ts";', /impl\.ts.*import\.meta/],
+  ['import {createRequire} from "node:module"; const load = createRequire(import.meta.url); export default () => load("./config.json");', /createRequire/],
+  ['export default name => import(name);', /动态 import/],
+] as const) {
+  await put("probe/act.ts", code);
+  assert.throws(() => global("probe", "build", "../alone"), { status: 1, stderr: reason });
+  assert.throws(() => global("probe", "pack", "../broken.tgz"), { status: 1, stderr: reason });
+}
+assert(!existsSync(at("broken.tgz")));
+assert.equal(node("alone", ["review.mjs", "check", "guide"]), "1.0.0");
+console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、文件输入与缺件诊断通过。");

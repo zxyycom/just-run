@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { execute, isHelp, success, type Terminal } from "../plugins/cli/command.ts";
 import { commandInvocation, invocation as active, launcher, quoteArg } from "../plugins/cli/invocation.ts";
 import { json } from "../plugins/just-run/terminal.ts";
 import { authorCommand } from "./build.ts";
 import { dependencyCommands, discover, globalDefinition, globalManifest, hasOwnCommands } from "./discovery.ts";
+import { sameLocation } from "./install-release.ts";
 import { absent, home } from "./install-sources.ts";
 import { findProject, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { commandTree, loadProject, runComposition, runStructuredCommand, type Entry } from "./project.ts";
@@ -16,7 +17,7 @@ export function projectLauncher() {
 }
 
 // 管理器的 undefined 表示全局。显式目录只找该目录，不沿父目录误改其他项目。
-export async function projectFile(directory?: string): Promise<string | undefined> {
+export async function projectFile(directory?: string, allowNodeProject = false): Promise<string | undefined> {
   let file: string | undefined;
   if (directory === undefined) {
     const selected = active.getStore();
@@ -24,13 +25,21 @@ export async function projectFile(directory?: string): Promise<string | undefine
     file = await findProject();
     if (!file) return;
   } else {
-    if (!directory.trim()) throw new Error("--project 需要项目目录");
+    if (typeof directory !== "string" || !directory.trim()) throw new Error("--project 需要项目目录");
     file = resolve(directory, "jr.yaml");
-    if (!(await stat(file).catch(absent))?.isFile()) throw new Error("--project 找不到清单：" + file);
+    const manifest = await stat(file).catch(absent);
+    if (!manifest?.isFile()) {
+      const pkg = !manifest && allowNodeProject && await stat(resolve(directory, "package.json")).catch(absent);
+      if (!pkg || !pkg.isFile()) throw new Error("--project 找不到清单：" + file);
+    }
   }
   // 锁和启动器属于目录；从目录别名进入时也要同步全局链接。
-  if (file === globalManifest() || await realpath(dirname(file)) === await realpath(home()).catch(absent)) return;
-  return file;
+  if (sameLocation(file, globalManifest())) return;
+  const root = await realpath(dirname(file));
+  const globalRoot = await realpath(home()).catch(absent);
+  if (globalRoot && sameLocation(root, globalRoot)) return;
+  // 目录联接可能跨越父目录；保存的 ../ 引用必须从真实项目位置起算。
+  return relative(dirname(file), root) ? join(root, "jr.yaml") : file;
 }
 
 // 仅缺省全局环境使用随发行版提供的命令。use 写入的依赖不取代管理器；
@@ -70,7 +79,7 @@ export async function invokeProject(argv: string[], source?: ProjectDefinition |
   const cli = commands.find(entry => entry.name === command);
   if (cli) {
     const invocation = commandInvocation(active.getStore()?.command ?? launcher(), command, selection);
-    return executeEntry(cli, args, invocation, cli.manifest === project?.file ? selection : undefined);
+    return executeEntry(cli, args, invocation, project && sameLocation(cli.manifest, project.file) ? selection : undefined);
   }
 
   if (project && !selection && Object.hasOwn(project.commands, command)) {

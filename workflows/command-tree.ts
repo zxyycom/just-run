@@ -47,6 +47,7 @@ async function check(declaration: unknown, args: string[], target: string, input
 await check(spec, ["models", "list"], "./file.ts#fn", { verbose: false, count: 2 });
 await check(spec, ["--", "models"], "$run", { file: "models", verbose: false });
 await check(spec, ["a b.ts", "--run"], "$run", { file: "a b.ts", run: true, verbose: false });
+await check(spec, ["-"], "$run", { file: "-", verbose: false });
 await check(spec, ["--api-url", "models", "m", "--limit=3", "show", "A", "--quiet", "--save-as", "a b"],
   "$md.info", { model: "A", count: 3, apiUrl: "models", quiet: true, verbose: false, saveAs: "a b" });
 
@@ -199,6 +200,7 @@ assert.match(await noCall(["exec", "--unknown", "echo", "--help"], 2, tools), /-
 assert.match(await noCall(["exec", "--config-file"], 2, tools), /--config-file/);
 assert.throws(() => commandTargets({ call: "$exec", stopAtPositional: "true" }), /stopAtPositional/);
 assert.throws(() => commandTargets({ ...forward, stopAtPositional: true }), /stopAtPositional/);
+assert.throws(() => commandTargets({ "read <file> [--run]": { call: "$read", input: "file" } }), /input: file/);
 
 // 发现时按所在节点的真实签名校验，不能等到查看帮助或运行时才报错。
 assert.throws(() => commandTargets({ ...forward, example: { args: [1] } }), /example.*args/);
@@ -260,10 +262,10 @@ const terminal = { stdout: "已删除", stderr: "警告\n", exitCode: 3 };
 assert.deepEqual(await runCommand(name, { ...forward, output: "terminal" }, ["run", "x", "-h"], async () => terminal), terminal);
 let removed: unknown;
 assert.deepEqual(await runCommand(name, spec, ["models", "remove", "A", "B"], async (_, input) => {
-  removed = input.model;
+  removed = input;
   return terminal;
 }), terminal);
-assert.deepEqual(removed, ["A", "B"]);
+assert.deepEqual(removed, { model: ["A", "B"], count: 2, verbose: false });
 const text = async () => "A\n";
 assert.deepEqual(await runCommand(name, spec, ["models", "list"], text), { stdout: "A\n", stderr: "", exitCode: 0 });
 assert.deepEqual(await runCommand(name, { list: { call: "$list", output: "json" } }, ["list"], text),

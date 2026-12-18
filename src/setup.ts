@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstat, mkdir, open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, relative, resolve } from "node:path";
 import { checkDirectory } from "./artifact-store.ts";
 import { absent, home } from "./install-sources.ts";
 
@@ -13,10 +13,20 @@ $ErrorActionPreference = 'Stop'
 $binPath = $env:JR_SETUP_BIN
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
 $raw = if ($key) { $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') } else { '' }
-$kind = if ($key -and $null -ne $key.GetValue('Path')) { $key.GetValueKind('Path') } else { 'ExpandString' }
+$hadPath = $key -and $null -ne $key.GetValue('Path')
+$kind = if ($hadPath) { $key.GetValueKind('Path') } else { 'ExpandString' }
 function Set-UserPath([string] $value) {
   $envKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
-  try { $envKey.SetValue('Path', $value, $kind) } finally { $envKey.Dispose() }
+  try {
+    if (!$hadPath -and !$value) { $envKey.DeleteValue('Path', $false) }
+    else { $envKey.SetValue('Path', $value, $kind) }
+  } finally { $envKey.Dispose() }
+}
+function Set-ManagedPath([string] $value, $newOwner) {
+  Set-UserPath $value
+  # .NET 写用户变量时会通知桌面进程。发出通知前，注册表里的 PATH 必须已经就绪。
+  try { [Environment]::SetEnvironmentVariable('JR_MANAGED_BIN', $newOwner, 'User') }
+  catch { Set-UserPath $raw; throw }
 }
 $owner = [Environment]::GetEnvironmentVariable('JR_MANAGED_BIN', 'User')
 if ($key) { $key.Dispose() }
@@ -27,18 +37,15 @@ if ($env:JR_SETUP_MODE -eq 'remove') {
   if ($matchesBin.Count -gt 1 -or ($matchesBin.Count -eq 1 -and $matchesBin[0] -ne $binPath)) { 'conflict'; return }
   if ($matchesBin.Count) {
     $next = ($items | Where-Object { $_ -ne $binPath }) -join ';'
-    Set-UserPath $next
-  }
-  [Environment]::SetEnvironmentVariable('JR_MANAGED_BIN', $null, 'User')
+    Set-ManagedPath $next $null
+  } else { [Environment]::SetEnvironmentVariable('JR_MANAGED_BIN', $null, 'User') }
   'removed'; return
 }
 if ($owner -and $owner -ne $binPath) { 'conflict'; return }
 if ($matchesBin.Count) { 'present'; return }
 if ($env:JR_SETUP_MODE -eq 'preview') { 'available'; return }
 $next = if ($raw) { $raw + ';' + $binPath } else { $binPath }
-[Environment]::SetEnvironmentVariable('JR_MANAGED_BIN', $binPath, 'User')
-try { Set-UserPath $next }
-catch { [Environment]::SetEnvironmentVariable('JR_MANAGED_BIN', $owner, 'User'); throw }
+Set-ManagedPath $next $binPath
 'added'
 `;
 
@@ -113,6 +120,11 @@ async function updateProfile(profile: string, bin: string, mode: Mode) {
   return present ? "removed" : "added";
 }
 
+// 持久配置不会改变已经启动的终端。
+export function inCurrentPath(bin: string) {
+  return process.env.PATH?.split(delimiter).some(item => item && relative(item, bin) === "") ?? false;
+}
+
 export async function setup(input: { apply?: boolean; remove?: boolean; profile?: string }) {
   for (const key of ["apply", "remove"] as const) {
     if (input[key] !== undefined && typeof input[key] !== "boolean") throw new Error("--" + key + " 需要布尔值");
@@ -131,5 +143,5 @@ export async function setup(input: { apply?: boolean; remove?: boolean; profile?
     await mkdir(bin, { recursive: true });
   }
   const status = profile ? await updateProfile(profile, bin, mode) : updateWindows(bin, mode);
-  return { bin, profile, status, mode };
+  return { bin, profile, status, mode, inPath: inCurrentPath(bin) };
 }

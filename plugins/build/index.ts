@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isDeepStrictEqual, promisify } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { stringify } from "yaml";
 import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-store.ts";
@@ -16,6 +15,7 @@ import { readProjectDefinition, type ProjectDefinition } from "../../src/manifes
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { listProject } from "../../src/project.ts";
 import { terminalMode } from "../../src/terminal.ts";
+import { checkLoads, compile } from "./compile.ts";
 import {
   commandRuntime, compositionBindings, writeComposition, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
@@ -65,18 +65,6 @@ function filename(value: unknown): string {
   return commandName(value);
 }
 
-async function compile(base: string, main: string, target: string, source: string) {
-  try {
-    await promisify(execFile)("bun", [
-      "--no-env-file", "build", main, "--target=node", "--format=esm", "--minify",
-      "--outfile=" + target, "--metafile=" + target + ".json",
-    ], { cwd: base, windowsHide: true });
-  } catch (error) {
-    const reason = object(error) && error.code === "ENOENT" ? "找不到 Bun" : "请检查入口、语法与依赖";
-    throw new Error(source + "：Bun 构建失败，" + reason, { cause: error });
-  }
-}
-
 // 从单文件构建其他项目时，只解开构建插件携带的运行时，不引用原项目。
 async function runtimeModule(stage: string) {
   const target = join(stage, "runtime.js");
@@ -90,25 +78,11 @@ async function runtimeModule(stage: string) {
   return target;
 }
 
-async function compileEntry(base: string, { source, tree }: Entry, target: string, main: string) {
-  const origin = tree ? source + " exports.cli." + tree.name : source;
-  await compile(base, main, target, origin);
-  const report = await readDocument(target + ".json");
-  if (!object(report) || !object(report.outputs) || !object(report.inputs)) throw new Error(source + "：无效的 Bun 报告");
-  const outputs = Object.values(report.outputs);
-  const out = outputs[0];
-  if (outputs.length !== 1 || !object(out) || !object(out.inputs) || !isStringArray(out.exports)
-    || typeof out.entryPoint !== "string") throw new Error(source + "：需要单文件 ESM 制品");
-  // Windows 跨盘时 Bun 可能报告 ../../C:/...，按报告内的入口目录排除临时文件。
-  const stage = dirname(out.entryPoint);
-  const inputs = Object.keys(out.inputs).filter(name => main === source || dirname(name) !== stage);
-  return { inputs, exports: out.exports, entry: report.inputs[out.entryPoint] };
-}
-
 // 每个制品单独打包。用 Bun 报告核对实际导出与依赖，不执行作者模块。
 async function bundle(base: string, item: Entry, target: string, main: string, requests: Iterable<string>) {
   const { source, members, tree } = item;
-  const out = await compileEntry(base, item, target, main);
+  const origin = tree ? source + " exports.cli." + tree.name : source;
+  const out = await compile(base, main, target, origin);
   // 构建工具直接导入自己的运行时，另存一份供它在其他项目中构建独立命令。
   if (tree?.runtime) {
     const buildRuntime = tree.runtime.module;
@@ -121,7 +95,11 @@ async function bundle(base: string, item: Entry, target: string, main: string, r
   for (const member of members) {
     if (!out.exports.includes(member)) throw new Error(source + "：缺少导出 " + member);
   }
-  const { entry, inputs } = out;
+  // Windows 跨盘时 Bun 可能报告 ../../C:/...，按报告内的入口目录排除临时文件。
+  const stage = dirname(out.entryPoint);
+  const inputs = out.inputs.filter(name => main === source || dirname(name) !== stage)
+    .map(name => process.platform === "win32" ? name.replace(/^(?:\.\.\/)+(?=[A-Za-z]:\/)/, "") : name);
+  const { entry } = out;
   // 无依赖的独立模块无需改写，保留源字节及其摘要。
   if (source.endsWith(".mjs") && object(entry) && Array.isArray(entry.imports) && !entry.imports.length) {
     await copyFile(source, target);
@@ -141,6 +119,13 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
   checkRuntime(doc.runtime, file);
   const base = dirname(file);
   const dir = args[0] ? resolve(args[0]) : join(base, "dist");
+  await checkOutputDirectory(base, dir);
+  function protect(input: string, output: string) {
+    if (relativeWithin(output, input) !== undefined) {
+      throw new Error(dir + "：输出目录包含源码 " + input + "，请使用独立输出目录");
+    }
+  }
+  protect(base, dir);
   const entries = new Map<string, Entry>();
   const outputs = new Set(["build.json"]);
   function add(name: string, source: string, kind: EntryKind, member = "default", tree?: TreeEntry) {
@@ -258,18 +243,18 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     }
   }
   if (!entries.size) throw new Error(file + "：无可构建的入口");
-  await checkOutputDirectory(base, dir);
   // 先核对所有入口和记录的目标，避免写完资源才发现入口被目录或链接占用。
   const topLevel = [...entries.keys(), "build.json"];
   for (const name of topLevel) await regularFile(join(dir, name));
   await mkdir(dir, { recursive: true });
+  const outputRoot = await realpath(dir);
+  protect(await realpath(base), outputRoot);
   const stage = await mkdtemp(join(dir, ".build-"));
   try {
-    const resources = await stageResources(definition, dir, stage, topLevel);
-    const resourceNames = Object.keys(resources ?? {});
-    for (const path of resourceNames) outputs.add(path.toLowerCase());
+    let resources = await stageResources(definition, dir, stage, topLevel);
     const files: Record<string, Awaited<ReturnType<typeof bundle>>> = {};
     const embedded = new Set<string>();
+    const providers = new Map<string, ProjectDefinition>();
     let locals, runtime;
     for (const [name, entry] of entries) {
       const target = join(stage, name);
@@ -279,17 +264,31 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
         locals ??= await compositionBindings(definition);
         const module = entry.tree?.runtime?.module ?? (runtime ??= await runtimeModule(stage));
         main = target + ".js";
-        requests = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, locals });
+        requests = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, locals, providers });
       }
-      const info = await bundle(base, entry, target, main, requests);
-      // 一个入口的输出也不能覆盖另一个入口或其依赖。
-      for (const input of [entry.source, ...info.inputs]) {
-        if (outputs.has(relative(dir, resolve(base, input)).split(sep).join("/").toLowerCase())) {
-          throw new Error(input + "：制品路径冲突，请更换输出目录");
-        }
-      }
-      files[name] = info;
+      files[name] = await bundle(base, entry, target, main, requests);
     }
+    // 挂载和固定组合只携带实际选中的提供方资源，不扫描无关依赖。
+    providers.delete(file);
+    for (const provider of providers.values()) {
+      protect(await realpath(dirname(provider.file)), outputRoot);
+      const extra = await stageResources(provider, dir, stage, [...topLevel, ...Object.keys(resources ?? {})]);
+      if (extra) resources = { ...resources, ...extra };
+    }
+    const resourceNames = Object.keys(resources ?? {});
+    // 输出目录不能同时是实现或请求的来源目录，即使这次碰巧没有同名文件。
+    const roots = new Set([base, ...Array.from(providers.keys(), path => dirname(path))]);
+    const fixedInputs = new Set<string>();
+    for (const [name, entry] of entries) {
+      for (const input of [entry.source, ...files[name].inputs]) {
+        const path = resolve(base, input);
+        protect(path, dir);
+        protect(path, outputRoot);
+        // 自定义运行时负责其宿主的动态加载。目录保护仍覆盖全部入口。
+        if (!entry.tree?.runtime) fixedInputs.add(path);
+      }
+    }
+    for (const path of fixedInputs) await checkLoads(path, !roots.has(dirname(path)));
     const report = { manifest: digest(doc), exports: exported, files, resources, embedded: [...embedded] };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");
     for (const name of resourceNames) {
@@ -319,14 +318,14 @@ export async function publish(project: Project) {
   const report = await readDocument(record);
   if (!object(report) || report.manifest !== digest(doc) || !object(report.exports)
     || !object(report.files) || !Object.keys(report.files).length
-    || (doc.resources === undefined ? report.resources !== undefined : !object(report.resources))) {
+    || ((doc.resources !== undefined || report.resources !== undefined) && !object(report.resources))) {
     throw new Error(dir + "：构建记录不匹配，请重新构建");
   }
   const modules = Object.entries(report.files);
   for (const [key] of modules) filename(key);
   const files = [...modules, ...Object.entries(report.resources ?? {})];
   checkArtifactPaths(["build.json", ...files.map(([key]) => key)]);
-  const { name, version, description, example, runtime, limits } = doc;
+  const { name, version, description, example, runtime, limits, defaultAction } = doc;
   checkRuntime(runtime, file);
   if (typeof name !== "string" || !name.trim() || typeof description !== "string" || !description.trim()
     || !exactVersion(version)) {
@@ -387,7 +386,7 @@ export async function publish(project: Project) {
       local[key] = { url: "./" + key, sha256 };
     }
     // 版本清单和制品一起提交。两份清单各以其最终目录为相对地址的基准。
-    const release = { name, version, description, example, runtime, limits, exports: report.exports };
+    const release = { name, version, description, example, runtime, limits, defaultAction, exports: report.exports };
     await writeFile(join(next, "jr.yaml"), stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },
     }));

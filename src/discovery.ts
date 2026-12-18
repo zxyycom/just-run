@@ -1,12 +1,13 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { commandInvocation, launcher } from "../plugins/cli/invocation.ts";
 import { commandText } from "../plugins/cli/tree.ts";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
-import { entryInfo } from "./config.ts";
-import { directory, globalPins, selectProject } from "./install.ts";
-import { projectName, type Pin } from "./install-release.ts";
+import { entryInfo, readDocument } from "./config.ts";
+import { selectProject } from "./install.ts";
+import { isPackageRef, projectName, type Pin } from "./install-release.ts";
 import { home, sourceProjects } from "./install-sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
+import { object } from "./model.ts";
 import { listProject, type Entry as ProjectEntry } from "./project.ts";
 
 export function globalManifest() {
@@ -98,15 +99,53 @@ function detail(item: Entry, root: string, defaultCli?: string, version?: string
 
 type Query = { name?: string; source?: string; version?: string; launcher?: string };
 
+// 按调用时的绑定查安装位置。包版本与项目声明的 version 含义不同，不能相互覆盖。
+async function installedProjects(file?: string, name?: string) {
+  const owner = file ? await readProjectDefinition(file) : await globalDefinition();
+  const rows = [];
+  if (owner) {
+    const byAlias = name !== undefined && Object.hasOwn(owner.refs, name);
+    for (const [alias, ref] of Object.entries(owner.refs)) {
+      if (byAlias && name !== alias) continue;
+      const selected = await selectProject(owner.file, alias, ref);
+      const directory = dirname(selected.file);
+      if (selected.pin) {
+        const pin = selected.pin;
+        if (name === undefined) rows.push({ alias, ...projectSummary(pin) });
+        else if (name === alias || name === pin.name) {
+          return { alias, ...projectSummary(pin), runtime: pin.runtime, directory, entries: publishedEntries(pin).map(summary) };
+        }
+        continue;
+      }
+      const project = await readProjectDefinition(selected.file, selected.doc);
+      const pkg = isPackageRef(ref) ? ref.package : undefined;
+      if (name !== undefined && name !== alias && name !== project.name && name !== pkg) continue;
+      const metadata = pkg ? await readDocument(join(directory, "package.json")) : undefined;
+      const row = {
+        alias, name: project.name, version: project.version, description: project.doc.description ?? "",
+        source: pkg ? "pnpm:" + pkg : project.file,
+        packageVersion: object(metadata) && typeof metadata.version === "string" ? metadata.version : undefined,
+      };
+      if (name !== undefined) {
+        return { ...row, directory, runtime: project.doc.runtime, entries: (await listProject(project)).map(summary) };
+      }
+      rows.push(row);
+    }
+  }
+  if (name !== undefined) throw new Error("找不到项目：" + name);
+  return rows;
+}
+
 export async function queryEntries(kind: "project" | "plugin", { name, source, version, launcher: entry }: Query, file?: string) {
   if (source !== undefined) projectName(source, "--source");
   if (kind === "project") {
-    const pins = source ? await sourceProjects(source, name) : Object.values(await globalPins());
+    if (!source) return installedProjects(file, name);
+    const pins = await sourceProjects(source, name);
     if (name === undefined) return pins.map(projectSummary);
     const pin = pins.find(item => item.name === name);
     if (!pin) throw new Error("找不到项目：" + name + (source ? "（源 " + source + "）" : ""));
     return {
-      ...projectSummary(pin), runtime: pin.runtime, directory: source ? undefined : directory(pin),
+      ...projectSummary(pin), runtime: pin.runtime,
       entries: publishedEntries(pin).map(summary),
     };
   }

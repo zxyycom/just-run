@@ -10,11 +10,13 @@ type ProjectOption = { project?: string };
 type ManagementInput = Parameters<typeof manageProject>[1] & ProjectOption;
 
 function management(operation: Parameters<typeof manageProject>[0]) {
+  const acceptsNode = operation === "add" || operation === "install" || operation === "remove" || operation === "update";
   return command<ManagementInput>(async ({ project, ...input }) =>
-    manageProject(operation, input, await projectFile(project)));
+    manageProject(operation, input, await projectFile(project, acceptsNode)));
 }
 
 export const install = management("install");
+export const add = management("add");
 export const use = management("use");
 export const update = management("update");
 export const remove = management("remove");
@@ -22,8 +24,11 @@ export const link = management("link");
 export const unlink = management("unlink");
 export const setup = command(setupPath);
 
-export const projectList = command<{ source?: string }>(async input => queryEntries("project", input));
-export const projectInfo = command<{ name: string; source?: string }>(async input => queryEntries("project", input));
+type ProjectQuery = ProjectOption & { source?: string };
+export const projectList = command<ProjectQuery>(async ({ project, ...query }) =>
+  queryEntries("project", query, await projectFile(project)));
+export const projectInfo = command<ProjectQuery & { name: string }>(async ({ project, ...query }) =>
+  queryEntries("project", query, await projectFile(project)));
 export const projectRun = terminal<{ alias: string; command: string; args: string[] }>(async ({ alias, command, args }) => {
   if (typeof alias !== "string" || typeof command !== "string" || !isStringArray(args)) {
     throw new Error("需要项目别名、命令名和字符串参数数组 args");

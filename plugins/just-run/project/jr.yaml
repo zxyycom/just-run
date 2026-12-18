@@ -6,22 +6,36 @@ exports:
     install [target]:
       call: $install
       output: terminal
-      description: 获取指定版本或从作者目录构建；不传目标时恢复依赖
+      description: 恢复依赖、按包别名安装或下载 JR 发行制品
       options:
         project: $/defs/project
         source: $/defs/source
         frozen-lockfile: {type: boolean, description: 只按已有锁恢复，不改锁}
       help: |
-        指定项目名、别名@精确版本或发行清单地址时下载制品。指定受信作者目录时用 Bun 构建并在本机发布。
-        两者都只保存版本，启用请用 use。不带目标时按声明恢复，优先复用匹配的锁。
+        不带目标时分别恢复 pnpm 和 JR 发行依赖。指定 package 别名时由 pnpm 安装，可能切换版本。
+        其余名称、别名@精确版本、发行清单地址只下载 JR 制品。受信作者目录仍用 Bun 构建并在本机发布。
+        JR 制品用 use 启用；要初次添加包或跟随源码变更，请用 add。
         首次恢复或缺少依赖时，在项目根运行 global-jr install --project .，无需先解析项目命令树。
       examples:
         - {project: .}
         - {target: notes, source: local}
+    add <target>:
+      call: $add
+      output: terminal
+      description: 添加 pnpm 包或引用受信源码目录，立即接入公开入口
+      options:
+        project: {type: string, description: 指定使用方目录，可在已有 package.json 的目录初始化 JR 声明}
+      help: |
+        路径相对调用目录。包名、压缩包和 Node 目录由 pnpm 添加，版本由 pnpm 管理；纯 JR 目录直接引用 jr.yaml。
+        已声明的 package 别名优先，否则使用包名末段。没有 jr.yaml 的普通库只添加到 Node 项目。
+        作者依赖需在作者目录运行 global-jr install --project . 恢复。全局命令需另用 global-jr link <命令名> 部署。
+      examples:
+        - {target: .}
+        - {target: ../tool.tgz, project: .}
     use <target>:
       call: $use
       output: terminal
-      description: 启用依赖，缺少时自动下载，写入项目声明和锁
+      description: 启用 JR 发行依赖，缺少时自动下载，写入项目声明和锁
       options:
         project: $/defs/project
         source: $/defs/source
@@ -42,7 +56,7 @@ exports:
     remove <target>:
       call: $remove
       output: terminal
-      description: 从项目声明和锁中移除依赖
+      description: 按来源移除依赖，同时撤销对应的全局受管链接
       options:
         project: $/defs/project
     link <target>: {call: $link, output: terminal, description: 为指定的全局公开命令创建独立链接}
@@ -67,8 +81,16 @@ exports:
       options:
         source: $/defs/source
       commands:
-        list: {call: $projectList, description: 列出已启用项目或源中可用的项目}
-        info <name>: {call: $projectInfo, description: 查看发行信息、公开入口和全局启用版本的本机目录}
+        list:
+          call: $projectList
+          options: {project: $/defs/project}
+          exclusive: [project, source]
+          description: 列出已接入的项目或源中可用的项目
+        info <name>:
+          call: $projectInfo
+          options: {project: $/defs/project}
+          exclusive: [project, source]
+          description: 查看项目信息、公开入口与实际来源
         run <alias> <command> [args...]:
           call: $projectRun
           options: {source: null}
@@ -95,6 +117,7 @@ exports:
   actions:
     invoke: ./index.ts#invoke
     install: ./index.ts#install
+    add: ./index.ts#add
     use: ./index.ts#use
     update: ./index.ts#update
     remove: ./index.ts#remove

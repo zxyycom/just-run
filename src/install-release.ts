@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import semver from "semver";
 import { checkName, entryExample, entryInfo, expandManifest, moduleParts, text, type EntryExample } from "./config.ts";
 import { object, type Json, type Quotas } from "./model.ts";
@@ -9,7 +9,12 @@ type ModuleEntry = string | { module: string; [key: string]: unknown };
 type Artifact = { url: string; sha256: string };
 export type Pins = Record<string, Pin>;
 export type NamedProject = { project: string; source?: string; version?: string };
-export type ProjectRef = string | NamedProject;
+export type ProjectRef = string | NamedProject | { package: string };
+
+export function isPackageRef(ref: ProjectRef): ref is { package: string } {
+  return typeof ref !== "string" && "package" in ref;
+}
+
 export interface Pin {
   source: string;
   sourceName?: string;
@@ -21,6 +26,7 @@ export interface Pin {
   limits?: Quotas;
   description?: string;
   example?: EntryExample;
+  defaultAction?: string;
   exports: { actions?: Record<string, ModuleEntry>; cli?: Record<string, ModuleEntry> };
   platform: string;
   artifacts: Record<string, Artifact>;
@@ -63,6 +69,11 @@ export function address(parent: string, ref: string) {
   return resolve(dirname(parent), ref);
 }
 
+// 只比较解析后的地址。Windows 路径按平台规则比较，HTTPS 和缓存键保留原文。
+export function sameLocation(a: string, b: string) {
+  return a === b || isAbsolute(a) && isAbsolute(b) && relative(a, b) === "";
+}
+
 export async function download(source: string) {
   if (!source.startsWith("https:")) return readFile(source);
   try {
@@ -93,6 +104,15 @@ export function projectName(value: unknown, at: string) {
   return name;
 }
 
+export function packageName(value: unknown, at: string) {
+  const name = text(value, at);
+  if (name.length > 214 || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(name)
+    || name.split("/").some(part => part.endsWith(".") || device.test(part))) {
+    throw new Error(at + "：需要包名或 @作用域/包名，不能包含路径或版本");
+  }
+  return name;
+}
+
 function constraint(value: unknown, at: string) {
   const range = text(value, at);
   if (!semver.validRange(range)) throw new Error(at + "：无效的版本范围 " + range);
@@ -105,6 +125,11 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
     return { project: projectName(alias, at), version: constraint(spec, at) };
   }
   if (object(spec)) {
+    if ("package" in spec) {
+      if (!local) throw new Error(at + "：package 仅用于本地使用方，发行依赖需要清单地址");
+      if (Object.keys(spec).length !== 1) throw new Error(at + "：package 不能与其他字段并用，版本由包管理器选择");
+      return { package: packageName(spec.package, at + ".package") };
+    }
     if ("project" in spec) {
       if (!local) throw new Error(at + "：按名称引用项目仅用于本地使用方，发行依赖需要清单地址");
       if (Object.keys(spec).some(key => key !== "project" && key !== "source" && key !== "version")) {
@@ -146,6 +171,14 @@ export function dependencies(doc: Record<string, unknown>, file: string, local =
 
 export function commandName(name: string) {
   if (!/^[\w-][\w.-]*$/.test(name) || device.test(name) || name.endsWith(".")) throw new Error("命令名无效：" + name);
+  return name;
+}
+
+export function defaultActionName(value: unknown, at: string, actions?: Record<string, unknown>) {
+  if (value === undefined) return;
+  const name = text(value, at);
+  checkName(name, at);
+  if (actions && !Object.hasOwn(actions, name)) throw new Error(at + "：" + name + " 不是 exports.actions 中的公开动作");
   return name;
 }
 
@@ -224,7 +257,8 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
   if (!Object.keys(actions).length && !Object.keys(cli).length) throw new Error("exports 缺少公开动作或命令");
   const description = doc.description === undefined ? undefined : text(doc.description, "description");
   const example = entryExample(doc.example, "example");
-  return { source, name, version, runtime, limits, description, example, exports: { actions, cli }, platform: chosen, artifacts, plugins };
+  const defaultAction = defaultActionName(doc.defaultAction, "defaultAction", actions);
+  return { source, name, version, runtime, limits, description, example, defaultAction, exports: { actions, cli }, platform: chosen, artifacts, plugins };
 }
 
 function readPin(raw: unknown): Pin {

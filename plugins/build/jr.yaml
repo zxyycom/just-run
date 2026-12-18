@@ -3,8 +3,13 @@ description: 构建和发布项目
 
 exports:
   cli:
+    pack [out]:
+      description: 用 pnpm 打包可挂载的插件，默认输出到 dist/
+      help: 需要 pnpm、tar 和 Bun。指定输出目录或新的 .tgz 文件；使用方运行 global-jr add ./包名.tgz --project .
+      output: terminal
+      call: $pack
     build [out]:
-      description: 构建当前项目，默认输出到 dist/
+      description: 构建独立入口与随附资源，默认输出到 dist/
       output: terminal
       call: $build
     publish [dir] [feed]:
@@ -12,5 +17,6 @@ exports:
       output: terminal
       call: $publish
   actions:
+    pack: ./commands.ts#pack
     build: ./commands.ts#build
     publish: ./commands.ts#publish

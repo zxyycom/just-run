@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { helpExamples } from "./support/help.ts";
@@ -19,6 +19,8 @@ const home = join(lab.path, "home");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: home,
   HOME: lab.path, USERPROFILE: lab.path, TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path,
+  APPDATA: join(lab.path, "roaming"), LOCALAPPDATA: join(lab.path, "local"),
+  PNPM_HOME: join(lab.path, "pnpm"), PNPM_CONFIG_STORE_DIR: join(lab.path, "store"), PNPM_CONFIG_OFFLINE: "true",
 };
 await mkdir(sub, { recursive: true });
 
@@ -39,6 +41,34 @@ assert.equal(cli["global-jr"].module, "just-run.min.mjs");
 const installed = join(dirname(file), cli.jr.module);
 const jr = run.bind(null, installed, "jr");
 const global = run.bind(null, installed, "global-jr");
+// 接入时使用目录联接，之后从真实目录执行，也必须加载同一个提供方。
+const member = join(lab.path, "other/member");
+const alias = join(lab.path, "alias");
+await mkdir(member, { recursive: true });
+await symlink(member, alias, process.platform === "win32" ? "junction" : "dir");
+await writeFile(join(member, "jr.yaml"), "plugins: {}");
+for (const name of ["right", "other/right"]) {
+  const dir = join(lab.path, name);
+  await mkdir(dir);
+  await writeFile(join(dir, "jr.yaml"), "exports: {cli: {who: ./which.mjs}}");
+  await writeFile(join(dir, "which.mjs"), "console.log(" + JSON.stringify(name) + ")");
+}
+global(app, "add", "../right", "--project", "../alias");
+assert.equal(jr(member, "right.who"), "right");
+
+// 普通 Node 库不产生 JR 入口，仍然能从同一个显式目录移除。
+const bare = join(lab.path, "bare");
+const plain = join(lab.path, "plain");
+await mkdir(bare);
+await mkdir(plain);
+await writeFile(join(bare, "package.json"), '{"private":true}');
+await writeFile(join(plain, "package.json"), '{"name":"plain","version":"1.0.0"}');
+global(app, "add", "../plain", "--project", "../bare");
+assert(existsSync(join(bare, "node_modules/plain/package.json")));
+assert(!existsSync(join(bare, "jr.yaml")), "普通库不能把 Node 项目变成 JR 项目");
+global(app, "remove", "plain", "--project", "../bare");
+assert(!existsSync(join(bare, "node_modules/plain/package.json")));
+assert(!JSON.parse(await readFile(join(bare, "package.json"), "utf8")).dependencies?.plain);
 const sourceGlobal = run.bind(null, src, "global-jr");
 const manage = (...args: string[]) => global(app, ...args);
 const windows = process.platform === "win32";

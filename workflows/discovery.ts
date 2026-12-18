@@ -88,6 +88,19 @@ await test("入口详情保留结构化输入，挂载只改写文本示例", as
   assert.deepEqual((await info("raw", tools)).example, { args: ["profiles"] });
 });
 
+await test("项目清单按别名查源码依赖，显示真实目录且不加载模块", async () => {
+  const file = join(tmp.path, "member/jr.yaml");
+  await put(file, { plugins: { book: "../lib/jr.yaml" } });
+  await put(join(tmp.path, "lib/jr.yaml"), {
+    name: "notes", version: "1.0.0", exports: { actions: { count: "./missing.mjs" } },
+  });
+  const row = await query("project", { name: "book" }, file);
+  assert.equal(row.directory, join(tmp.path, "lib"));
+  assert.equal(row.name, "notes");
+  assert.equal(row.version, "1.0.0");
+  assert.equal(row.entries[0].name, "count");
+});
+
 await test("全局清单分别改名两个同名命令，只按挂载名发现，不导入实现", async () => {
   const home = process.env.JR_HOME = join(tmp.path, "custom-home");
   for (const name of ["left", "right"]) {

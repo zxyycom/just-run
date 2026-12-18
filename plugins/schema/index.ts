@@ -2,9 +2,11 @@ import { Ajv, type AnySchema, type ErrorObject } from "ajv";
 import { jsonPointer } from "../dsl/expansion.ts";
 import { child, isStringArray, object, type Json } from "../../src/model.ts";
 
+type Schema = boolean | Record<string, unknown>;
+
 export interface Contract {
-  schema?: AnySchema;
-  resultSchema?: AnySchema;
+  schema?: Schema;
+  resultSchema?: Schema;
 }
 
 export function schema(value: unknown, location: string): Contract["schema"] {
@@ -23,7 +25,7 @@ function referenced(root: AnySchema, field: unknown): unknown {
   return field;
 }
 
-function fieldAt(root: AnySchema, value: unknown, path: string[]) {
+function fieldAt(root: AnySchema, value: unknown, path: readonly string[]) {
   let field = referenced(root, value);
   for (const key of path) {
     if (!object(field)) return;
@@ -37,36 +39,67 @@ function fieldAt(root: AnySchema, value: unknown, path: string[]) {
 
 // 已有槽位可以直接限制单键调用的目标名。这类契约检查的是表达式，不是被调动作的产出。
 // 仅限字段本身的显式约束；普通 object 和 anyOf 中的值分支仍须检查实际结果。
-export function checksExpression(schema: Contract["schema"], path: string[]) {
-  if (schema === undefined) return false;
+export function checksExpression(schema: Schema, path: readonly string[]) {
   const field = fieldAt(schema, schema, path);
   if (field === false) return true; // 此位置禁止出现任何值，不能推迟到取用后。
   if (!object(field)) return false;
   const propertyNames = referenced(schema, field.propertyNames);
   if (!object(propertyNames)) return false;
-  const { enum: names, pattern } = propertyNames;
-  return (isStringArray(names) && names.every(name => name.startsWith("$")))
+  const { const: name, enum: names, pattern } = propertyNames;
+  return (typeof name === "string" && name.startsWith("$"))
+    || (isStringArray(names) && names.every(name => name.startsWith("$")))
     || (typeof pattern === "string" && pattern.startsWith("^\\$"));
 }
 
-// 只延迟依赖未知值的联合或条件分支。按实例和契约路径共同限定，不能吞掉
-// 同一对象的独立约束，也不能让数组中另一个尚未取用的槽位阻止本项验收。
-function pendingBranches(root: AnySchema, errors: ErrorObject[], pending: ReadonlySet<string>) {
-  const branches: { at: string; prefix: string }[] = [];
-  for (const { keyword, schemaPath, instancePath, params } of errors) {
+type Pending = ReadonlyMap<string, readonly string[]>;
+
+function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pending) {
+  // Ajv 先报告分支错误，再报告汇总。只撤回依赖待取值的分支，保留独立约束。
+  const known = new Set<ErrorObject>();
+  for (const summary of errors) {
+    const { keyword, schemaPath, instancePath: at, params } = summary;
+    let path = at;
+    while (path && !pending.has(path)) path = path.slice(0, path.lastIndexOf("/"));
+    if (path) continue;
+    // if 只汇总 then / else 的错误，即使条件已知，分支内部也可能仍有待取值。
+    if (keyword !== "if") known.add(summary);
     if (!["oneOf", "anyOf", "if"].includes(keyword) || !schemaPath.startsWith("#/")) continue;
     const rule = jsonPointer(root, schemaPath, "Schema").value;
     const choices = Array.isArray(rule) ? rule : [rule];
-    for (const path of pending) {
-      if (!path.startsWith(instancePath + "/")) continue;
-      const keys = path.slice(instancePath.length + 1).split("/").map(s => s.replaceAll("~1", "/").replaceAll("~0", "~"));
-      if (!choices.some(choice => fieldAt(root, choice, keys) !== undefined)) continue;
-      const prefix = keyword === "if" ? schemaPath.slice(0, -2) + params.failingKeyword : schemaPath;
-      branches.push({ at: instancePath, prefix });
-      break;
+    const depth = at.split("/").length - 1;
+    const depends = choices.some(choice => {
+      for (const [path, parts] of pending) {
+        if (path.startsWith(at + "/") && fieldAt(root, choice, parts.slice(depth)) !== undefined) return true;
+      }
+      return false;
+    });
+    if (!depends) continue;
+
+    // 直接引用的分支报告目标路径。每个引用只撤回一份相同错误，不能吞掉
+    // 同一实例在其他位置（例如 allOf）独立引用同一契约产生的错误。
+    function branchErrors(prefix: string, choice: Json) {
+      const ref = object(choice) && typeof choice.$ref === "string" && choice.$ref.startsWith("#/") ? choice.$ref : undefined;
+      const matches = new Map<string, ErrorObject>();
+      for (const error of known) {
+        if (error.instancePath !== at && !error.instancePath.startsWith(at + "/")) continue;
+        if (error.schemaPath.startsWith(prefix + "/") || (ref && error.schemaPath.startsWith(ref + "/"))) {
+          matches.set(JSON.stringify([error.instancePath, error.schemaPath, error.params]), error);
+        }
+      }
+      return [...matches.values()];
+    }
+    if (keyword === "if") {
+      const prefix = schemaPath.slice(0, -2) + params.failingKeyword;
+      for (const error of branchErrors(prefix, jsonPointer(root, prefix, "Schema").value)) known.delete(error);
+    } else {
+      // 每个候选都已因确定值而失败时，再取用任何槽位也不能让联合成立。
+      const branches = choices.map((choice, i) => branchErrors(schemaPath + "/" + i, choice));
+      if (branches.every(branch => branch.length)) continue;
+      known.delete(summary);
+      for (const branch of branches) for (const error of branch) known.delete(error);
     }
   }
-  return branches;
+  return known.values().next().value;
 }
 
 // 待取用的槽位可能是第一个错误，仍要检查整份输入中的其他字段。
@@ -98,7 +131,7 @@ export function checkSchemas(binding: Contract & { callbacks?: Record<string, Co
 
 export function validate(
   binding: Contract, field: keyof Contract, value: Json, location: string | ((path: string) => string),
-  pending?: ReadonlySet<string>,
+  pending?: Pending,
 ): void {
   const at = typeof location === "string" ? (path: string) => location + path : location;
   const root = binding[field];
@@ -106,21 +139,10 @@ export function validate(
   const check = validator(root, at(""));
   if (!check || check(value)) return;
   if (!check.errors?.length) throw new Error(at("") + "：" + field + " 校验失败");
-  const branches = pending?.size ? pendingBranches(root, check.errors, pending) : [];
-  for (const error of check.errors) {
-    const path = error.instancePath;
-    // 只有表达式本身及其内部是未知值。父对象的 required、额外属性等不能一并跳过。
-    if (pending?.size) {
-      let current = path;
-      while (current && !pending.has(current)) current = current.slice(0, current.lastIndexOf("/"));
-      if (current) continue;
-      // if 只是 then / else 错误的汇总，实际错误已在对应分支中报告。
-      if (error.keyword === "if" || branches.some(({ at, prefix }) =>
-        (path === at || path.startsWith(at + "/"))
-        && (error.schemaPath === prefix || error.schemaPath.startsWith(prefix + "/")))) continue;
-    }
-    const extra = error.keyword === "additionalProperties" ? error.params.additionalProperty : undefined;
-    const origin = at(typeof extra === "string" ? child(path, extra) : path);
-    throw new Error(origin + "：" + field + " 校验失败，" + error.message);
-  }
+  const error = pending?.size ? firstKnownError(root, check.errors, pending) : check.errors[0];
+  if (!error) return;
+  const path = error.instancePath;
+  const extra = error.keyword === "additionalProperties" ? error.params.additionalProperty : undefined;
+  const origin = at(typeof extra === "string" ? child(path, extra) : path);
+  throw new Error(origin + "：" + field + " 校验失败，" + error.message);
 }

@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 import { checksExpression, validate, validator } from "../plugins/schema/index.ts";
-import { child, object, type Binding, type Contract, type Json, type Registry, type Task } from "./model.ts";
+import { child, object, pointerParts, type Binding, type Contract, type Json, type Registry, type Task } from "./model.ts";
 
 export { checkSchemas, validate } from "../plugins/schema/index.ts";
 
@@ -43,10 +43,6 @@ export function checkSlot(pointer: string, at: string) {
 
 type Expression = { path: string; action: string; input: Json; callback?: Contract };
 
-function segments(pointer: string) {
-  return pointer.slice(1).split("/").map(s => s.replaceAll("~1", "/").replaceAll("~0", "~"));
-}
-
 // 仅在声明的槽内识别调用。把表达式对象留给插件，真正访问时再由宿主求值。
 export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Json): Map<Json, Expression> {
   const calls = new Map<Json, Expression>();
@@ -81,15 +77,18 @@ export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Jso
   }
   for (const slot of slotsOf(binding)) {
     checkSlot(slot, "slots");
-    visit(input, "", segments(slot), 0, binding.callbacks?.[slot]);
+    visit(input, "", pointerParts(slot), 0, binding.callbacks?.[slot]);
   }
   return calls;
 }
 
 function pendingSlots(binding: Binding, calls: Map<Json, Expression>) {
-  const paths = new Set<string>();
-  for (const call of calls.values()) {
-    if (!call.callback && !checksExpression(binding.schema, segments(call.path))) paths.add(call.path);
+  const paths = new Map<string, string[]>();
+  if (binding.schema === undefined) return paths;
+  for (const { path, callback } of calls.values()) {
+    if (callback) continue;
+    const parts = pointerParts(path);
+    if (!checksExpression(binding.schema, parts)) paths.set(path, parts);
   }
   return paths;
 }
@@ -101,29 +100,28 @@ export function slotResults(binding: Binding, input: Json, calls: Map<Json, Expr
   if (!pending.size) return;
   const sample = structuredClone(input);
   return (path: string, result: Json) => {
-    if (!pending.has(path)) return;
-    const parts = segments(path);
-    const last = parts.pop()!;
+    const parts = pending.get(path);
+    if (!parts) return;
     let parent = sample;
-    for (const key of parts) {
+    for (const [i, key] of parts.entries()) {
       if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, key)) {
         throw new Error(location + path + "：槽位与已取用结果重叠");
       }
-      parent = Array.isArray(parent) ? parent[Number(key)] : parent[key];
-    }
-    if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, last)) {
-      throw new Error(location + path + "：槽位与已取用结果重叠");
-    }
-    const prior = Reflect.get(parent, last);
-    Reflect.set(parent, last, structuredClone(result));
-    pending.delete(path);
-    try {
-      validate(binding, "schema", sample, location, pending);
-    } catch (error) {
-      // 插件可捕获失败改取备用槽。拒收的结果不影响下一次取值。
-      Reflect.set(parent, last, prior);
-      pending.add(path);
-      throw error;
+      const prior: Json = Array.isArray(parent) ? parent[Number(key)] : parent[key];
+      if (i < parts.length - 1) {
+        parent = prior;
+        continue;
+      }
+      Reflect.set(parent, key, structuredClone(result));
+      pending.delete(path);
+      try {
+        validate(binding, "schema", sample, location, pending);
+      } catch (error) {
+        // 插件可捕获失败改取备用槽。拒收的结果不影响下一次取值。
+        Reflect.set(parent, key, prior);
+        pending.set(path, parts);
+        throw error;
+      }
     }
   };
 }

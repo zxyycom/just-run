@@ -21,6 +21,7 @@ await writeFile(file, `defs:
       rows: {type: array, items: {$ref: '#/$defs/text'}}
       mode: {enum: [skip, get, call, send, via]}
       via: {$ref: '#/$defs/selector'}
+      fixed: {type: object, propertyNames: {const: $read}}
       send: {type: object}
     $defs:
       text: {type: string, minLength: 2}
@@ -29,7 +30,7 @@ await writeFile(file, `defs:
   via: {schema: $/defs/text, resultSchema: $/defs/text}
 plugins:
   take:
-    slots: [/rows/*, /via]
+    slots: [/rows/*, /via, /fixed]
     schema: $/defs/request
     resultSchema: $/defs/text
     callbacks: {/send: $/defs/via}
@@ -45,7 +46,7 @@ const registry = new Map<string, Binding>([
     assert(object(input) && Array.isArray(input.rows));
     if (input.mode === "skip") return "skipped";
     if (input.mode === "call") return ctx.call(input.rows[0], "bad");
-    if (input.mode === "via") return ctx.call(input.via, "chosen");
+    if (input.mode === "via") return ctx.call(input.via ?? input.fixed, "chosen");
     if (input.mode === "send") return ctx.call(input.send, input.rows[0] === "short" ? "x" : input.rows[0]);
     return ctx.get(input.rows[0]);
   } } }],
@@ -81,9 +82,12 @@ await assert.rejects(runtime.run(tasks("call", { $read: "ok" }), "replace"), /\$
 assert.deepEqual(reads, ["key:good", "good", "key:bad", "bad", "key:bad"], "共享结果也要按取用方的契约检查");
 
 // 老式选择器约束单键表达式的目标名。不能跳过白名单，也不能拿它校验字符串结果。
-assert.throws(() => preflight(tasks("skip", bad, { via: { $send: "valid" } }), registry), /via.*schema/);
-const via = tasks("via", bad, { via: { $read: "placeholder" } });
-assert.equal((await runtime.run(via, "select"))[0].result, "chosen");
+for (const field of ["via", "fixed"]) {
+  const wrong = tasks("skip", bad, { [field]: { $send: "valid" } });
+  assert.throws(() => preflight(wrong, registry), new RegExp(field + ".*schema"));
+  const via = tasks("via", bad, { [field]: { $read: "placeholder" } });
+  assert.equal((await runtime.run(via, "select-" + field))[0].result, "chosen");
+}
 
 // 回调不是普通槽位。只有调用时才知道实参，目标与调用方各自验收。
 const send = (text: string) => runtime.run(tasks("send", text, { send: { $send: {} } }), text);
@@ -120,4 +124,24 @@ for (const branch of [{ oneOf: [string, number] }, { if: string, then: string, e
   await assert.rejects(run.run(request(bad), "invalid"), /\$pick.*schema/);
   assert.deepEqual(reads, ["key:hello", "hello", "key:bad", "bad"]);
 }
+
+// 数值分支缺 unit 不妨碍文本分支等待取值；两个分支都缺必填字段则必须在预检时拒绝。
+const tagged = new Map(registry);
+const measured = { $ref: "#/$defs/measured" };
+const alternatives = {
+  type: "object", $defs: { measured: { type: "object", ...number, required: ["unit"] } },
+  anyOf: [measured, { ...string, required: ["label"] }],
+};
+const pick = { version: "1", slots: ["/text"], plugin: { default: () => null } };
+const preview = (fields: { label?: string; unit?: string }) =>
+  preflight(expand({ run: { $pick: { text: bad, ...fields } } }, tagged), tagged);
+reads.length = 0;
+tagged.set("pick", { ...pick, schema: alternatives });
+preview({ label: "title" });
+assert.throws(() => preview({}), /\$pick.*schema/);
+// 同一 $ref 另作独立约束时，不能连同 anyOf 中的分支错误一起延后。
+tagged.set("pick", { ...pick, schema: { ...alternatives, allOf: [measured] } });
+assert.throws(() => preview({ label: "title" }), /\$pick.*schema.*unit/);
+preview({ unit: "ms" });
+assert.deepEqual(reads, []);
 console.log("直接值、普通槽位按需校验、未取用零调用、目标名约束、原生 $ref 与回调契约通过");

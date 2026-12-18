@@ -27,8 +27,10 @@ function parseJson(text: string): unknown {
   return value;
 }
 
+export const maxDocumentBytes = 1024 * 1024;
+
 export function parseRequest(text: string, format: "yaml" | "json"): Json {
-  if (Buffer.byteLength(text) > 1024 * 1024) throw new Error("请求文本超过 1 MiB");
+  if (Buffer.byteLength(text) > maxDocumentBytes) throw new Error("请求文本超过 1 MiB");
   try {
     return format === "json" ? asJson(parseJson(text), "请求") : parseYaml(text);
   } catch (error) {

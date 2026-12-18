@@ -1,4 +1,4 @@
-import { child, object, type Json } from "../../src/model.ts";
+import { child, object, pointerParts, type Json } from "../../src/model.ts";
 
 type Part = {
   source: string;
@@ -39,8 +39,7 @@ export function jsonPointer(root: Json, ref: Json, at: string) {
   }
   if (/~(?![01])/.test(source)) throw new Error(at + "：$ref 仅支持 ~0 和 ~1 转义");
   let value = root;
-  for (const segment of source.split("/").slice(1)) {
-    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+  for (const key of pointerParts(source)) {
     if (Array.isArray(value) && /^(0|[1-9]\d*)$/.test(key) && Object.hasOwn(value, key)) {
       value = value[Number(key)];
     } else if (object(value) && Object.hasOwn(value, key)) {

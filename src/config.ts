@@ -5,7 +5,7 @@ import { readData } from "../plugins/dsl/data.ts";
 import { expandManifest } from "../plugins/dsl/index.ts";
 import { schema as readSchema } from "../plugins/schema/index.ts";
 import { checkSlot } from "./bindings.ts";
-import { isStringArray, object, type Binding, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
+import { isStringArray, object, type Binding, type Contract, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
 import { parseRequest, readQuotas } from "./request.ts";
 
 export async function readDocument(path: string): Promise<Json> {
@@ -40,15 +40,20 @@ function checkFields(value: unknown, location: string, names: string[]): asserts
   }
 }
 
-function loadSchema(value: unknown, base: string, location: string) {
-  if (typeof value === "string") {
-    try {
-      value = readData(base, value);
-    } catch (cause) {
-      throw new Error(location + "：" + (cause instanceof Error ? cause.message : "Schema 读取失败"), { cause });
+function loadContract(spec: Record<string, unknown>, base: string, at: string): Contract {
+  function load(field: keyof Contract) {
+    let value = spec[field];
+    const location = at + "." + field;
+    if (typeof value === "string") {
+      try {
+        value = readData(base, value);
+      } catch (cause) {
+        throw new Error(location + "：" + (cause instanceof Error ? cause.message : "Schema 读取失败"), { cause });
+      }
     }
+    return readSchema(value, location);
   }
-  return readSchema(value, location);
+  return { schema: load("schema"), resultSchema: load("resultSchema") };
 }
 
 function checkPlugin(value: unknown, location: string): asserts value is Plugin {
@@ -115,9 +120,7 @@ export async function bindingOptions(
       throw new Error(location + ".uses：共享 limits 未定义额度 " + key);
     }
   }
-  const schema = loadSchema(spec.schema, base, location + ".schema");
-  const resultSchema = loadSchema(spec.resultSchema, base, location + ".resultSchema");
-  const options = { version, readOnly, slots, schema, resultSchema, uses };
+  const options = { version, readOnly, slots, ...loadContract(spec, base, location), uses };
   if (spec.callbacks === undefined) return options;
   if (!object(spec.callbacks)) throw new Error(location + ".callbacks：需要以 JSON Pointer 为键的对象");
   const callbacks: NonNullable<Binding["callbacks"]> = {};
@@ -125,10 +128,7 @@ export async function bindingOptions(
     const at = location + ".callbacks " + pointer;
     checkSlot(pointer, location + ".callbacks");
     checkFields(contract, at, ["schema", "resultSchema"]);
-    callbacks[pointer] = {
-      schema: loadSchema(contract.schema, base, at + ".schema"),
-      resultSchema: loadSchema(contract.resultSchema, base, at + ".resultSchema"),
-    };
+    callbacks[pointer] = loadContract(contract, base, at);
   }
   return { ...options, callbacks };
 }

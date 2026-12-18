@@ -106,6 +106,11 @@ export function child(path: string, name: string | number): string {
   return path + "/" + String(name).replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
+// 输入是已校验的 JSON Pointer。只有 URI 片段需要由引用入口先做百分号解码。
+export function pointerParts(path: string): string[] {
+  return path.split("/").slice(1).map(key => key.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+
 export function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

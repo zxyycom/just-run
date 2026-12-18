@@ -60,8 +60,11 @@ function manifestString(value: string, site: ManifestSite, from: string) {
   const hash = value.indexOf("#");
   if (hash > 0 && !/\s/.test(value.slice(hash))) {
     const path = value.slice(0, hash);
-    if ((/^\.\.?[\\/]/.test(path) || !/\s/.test(path)) && (/\.(json|ya?ml)$/i.test(path)
-      || (value[hash + 1] === "/" && /[\\/:]/.test(path)))) return { ref: value };
+    const data = /\.(json|ya?ml)$/i.test(path);
+    // 命令别名也可以带文件扩展名。非指针片段留给挂载入口，不读同名文件。
+    if (data && (site === "command" || site === "commands") && value[hash + 1] && value[hash + 1] !== "/") return value;
+    if ((/^\.\.?[\\/]/.test(path) || !/\s/.test(path))
+      && (data || (value[hash + 1] === "/" && /[\\/:]/.test(path)))) return { ref: value };
   }
   if ((site === "callbacks" || site === "contract") && /\.(json|ya?ml)$/i.test(value)) return { ref: value };
   // 片段中的路径由声明它的文件定位，交给已有加载器时统一相对项目清单。

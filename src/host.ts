@@ -61,7 +61,7 @@ function sequenceTable(value: unknown): value is Record<string, number> {
   return object(value) && Object.values(value).every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
 }
 
-function snapshot(value: unknown): Saved | undefined {
+function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
   if (value === undefined) return;
   if (!object(value) || value.format !== 1 || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
@@ -80,7 +80,8 @@ function snapshot(value: unknown): Saved | undefined {
     }
     ids.add(batch.id);
   }
-  return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls, faults, triggers, subscriptions, sequences };
+  return { checksum: value.checksum, limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches,
+    scheduler, calls, faults, triggers, subscriptions, sequences };
 }
 
 function missing(task: Task, registry: Contracts, versions: Record<string, string>, catalog: Catalog) {
@@ -134,9 +135,9 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
 }
 
 async function start(
-  store: Pick<Awaited<ReturnType<typeof openStore>>, "save" | "close">, catalog: Catalog,
+  store: Pick<Awaited<ReturnType<typeof openStore>>, "saveJson" | "close">, catalog: Catalog,
   faultState: FaultState, attachments: Awaited<ReturnType<typeof openAttachments>>,
-  baseRules: Map<string, Rule>, saved?: Saved, log?: string, clock?: TriggerClock,
+  baseRules: Map<string, Rule>, saved?: ReturnType<typeof snapshot>, log?: string, clock?: TriggerClock,
 ) {
   const limits = catalog.limits;
   const recovering = saved !== undefined;
@@ -145,12 +146,13 @@ async function start(
   // 序号属于上报来源而非某个订阅。取消、重订或增加第二个监听者都不会重置水位。
   const sequences = new Map(Object.entries(saved?.sequences ?? {}));
   let rules = new Map(baseRules);
-  for (const grant of attachments.active.values()) addRules(rules, grant.rules);
+  const restoredRules = [...attachments.active.values()].flatMap(grant => grant.rules);
   for (const spec of saved?.subscriptions ?? []) {
     const rule = subscription(spec);
-    addRules(rules, [rule]);
+    restoredRules.push(rule);
     subscriptions.set(rule.name, { key: rule.key, spec });
   }
+  addRules(rules, restoredRules);
   const triggerHost: TriggerHost = {
     wake() {
       if (closing || failed) return;
@@ -201,7 +203,7 @@ async function start(
     }
     yield* triggers?.pendingBindings() ?? [];
   }
-  if (saved?.catalog.versions.some(pin => pin.grant)) await catalog.restoreAttached(pendingBindings(), attachments.restore);
+  if (saved?.catalog.versions.some(pin => pin.grant)) await attachments.restore(catalog.attached(pendingBindings()));
   const scheduler = createScheduler(limits, saved?.scheduler, (...args) => triggers?.onAvailable?.(...args));
   const runtime = createRuntime(catalog.bindings(), saved?.calls, scheduler, checkpoint, faultState);
   const { faults } = runtime;
@@ -213,7 +215,7 @@ async function start(
   let failed: Error | undefined;
   let closing: Promise<void> | undefined;
   let tail = Promise.resolve();
-  let persisted = saved ? hash("sha256", JSON.stringify(saved)) : "";
+  let persisted = saved?.checksum ?? "";
   let writing = Promise.resolve();
   let pendingCalls: Promise<void> | undefined;
   let capturedProgress = runtime.progressRevision;
@@ -259,10 +261,12 @@ async function start(
         scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(), triggers: triggers?.snapshot(),
       } satisfies Saved;
       capturedProgress = runtime.progressRevision;
-      const checksum = hash("sha256", JSON.stringify(data));
+      // 摘要与落盘共用同一份冻结的 JSON，避免再次遍历整份历史。
+      const body = JSON.stringify(data);
+      const checksum = hash("sha256", body);
       if (checksum === persisted) return await writing;
       persisted = checksum;
-      writing = store.save({ format: 1, data, checksum }).then(async () => {
+      writing = store.saveJson(`{"format":1,"data":${body},"checksum":"${checksum}"}`).then(async () => {
         confirmed = callsByPosition(data.calls);
         notify(kind);
         if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings());
@@ -307,14 +311,19 @@ async function start(
     return batches.get(id) ?? fail(404, "提交号不存在");
   }
 
-  function view(batch: Batch, rows = scheduler.inspect()) {
+  function callsByItem(rows: ReturnType<typeof scheduler.inspect>) {
+    return Map.groupBy(rows, row => JSON.stringify([row.batchId, row.id]));
+  }
+
+  function view(batch: Batch, index = callsByItem(scheduler.inspect(new Set([batch.id])))) {
     const { id } = batch;
     const items = batch.items.map(item => {
       const { task, paused } = item;
       const error = unavailable.get(item);
       const outcome = error ? { status: "unconfirmed" as const, error } : item.outcome;
-      const calls = rows.filter(row => row.batchId === id && row.id === task.id);
-      const fact = confirmed.get(JSON.stringify([id, task.id]));
+      const position = JSON.stringify([id, task.id]);
+      const calls = index.get(position) ?? [];
+      const fact = confirmed.get(position);
       const running = fact?.status === "running" || calls.some(call => call.status === "running");
       const status: Status = outcome?.status ?? (batch.paused || paused ? "paused" : running ? "running" : "queued");
       return { id: task.id, action: task.action, version: catalog.publicVersion(task.action, batch.versions[task.action]), status,
@@ -455,11 +464,11 @@ async function start(
 
   async function cleanup(batch: Batch) {
     const { id } = batch;
-    if (batch.items.some(unsettled)
-      || scheduler.inspect().some(row => row.batchId === id && ["pending", "paused", "running"].includes(row.status))) {
+    const rows = scheduler.inspect(new Set([id]));
+    if (batch.items.some(unsettled) || rows.some(row => ["pending", "paused", "running"].includes(row.status))) {
       fail(409, "只能清理已结算的整批任务");
     }
-    const prior = view(batch);
+    const prior = view(batch, callsByItem(rows));
     try {
       runtime.cleanup(id);
       scheduler.disposeBatch(id);
@@ -546,8 +555,10 @@ async function start(
   function withoutAttachment(owned: Rule[], removed: string[]) {
     const next = new Map(rules);
     for (const rule of owned) next.delete(rule.key);
+    if (!removed.length) return next;
+    const withdrawn = new Set(removed);
     for (const rule of next.values()) {
-      if (rule.actions.some(name => removed.includes(name))) fail(409, "仍有规则引用要移除的动作，请先取消对应订阅");
+      if (rule.actions.some(name => withdrawn.has(name))) fail(409, "仍有规则引用要移除的动作，请先取消对应订阅");
     }
     return next;
   }
@@ -815,8 +826,16 @@ async function start(
     query: (id: string) => serial(() => view(get(id))),
     list: (offset: number, limit: number) => serial(() => {
       if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) fail(400, "分页参数无效");
-      const rows = scheduler.inspect();
-      const items = [...batches.values()].slice(offset, offset + limit).map(batch => view(batch, rows));
+      if (offset >= batches.size) return { offset, limit, total: batches.size, items: [] };
+      const page: Batch[] = [];
+      let skip = offset;
+      for (const batch of batches.values()) {
+        if (skip-- > 0) continue;
+        page.push(batch);
+        if (page.length === limit) break;
+      }
+      const index = callsByItem(scheduler.inspect(new Set(page.map(batch => batch.id))));
+      const items = page.map(batch => view(batch, index));
       return { offset, limit, total: batches.size, items };
     }),
     control: (id: string, op: Operation, item?: string) => serial(() => control(id, op, item)),

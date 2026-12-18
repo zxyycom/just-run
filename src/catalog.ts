@@ -49,6 +49,11 @@ function identity(name: string, version: string) {
   return JSON.stringify([name, version]);
 }
 
+// 未指定版本的项目按原绑定选版，普通模块则固定为 local。
+function declaredVersion(spec: unknown) {
+  return object(spec) ? spec.version ?? ("project" in spec ? undefined : "local") : "local";
+}
+
 // project 指使用方清单。只解析受信别名下点名的公开动作，不求值整棵项目树。
 async function projectAction(host: string, spec: Record<string, unknown>, frozen?: string) {
   const { project, alias, action, version = frozen } = spec;
@@ -154,12 +159,28 @@ export async function openCatalog(
 
   try {
     if (saved) {
+      // 只索引受信配置。上一个模块求值后，文件、锁或依赖可能已变，不能沿用先前的摘要。
+      let index: Map<unknown, { spec: unknown; order: number }[]> | undefined;
+      function* candidates(pin: Pin) {
+        if (Object.hasOwn(initial, pin.name)) {
+          const first = initial[pin.name];
+          if ((declaredVersion(first) ?? pin.version) === pin.version) yield first;
+        }
+        index ??= Map.groupBy(Array.from(available.values(), (spec, order) => ({ spec, order })),
+          item => declaredVersion(item.spec));
+        // 按声明顺序合并指定版本和随绑定选版的候选，不提前加载。
+        const flexible = index.get(undefined) ?? [];
+        let i = 0;
+        for (const { spec, order } of index.get(pin.version) ?? []) {
+          while (i < flexible.length && flexible[i].order < order) yield flexible[i++].spec;
+          yield spec;
+        }
+        while (i < flexible.length) yield flexible[i++].spec;
+      }
       for (const pin of versions.values()) {
         if (pin.grant) continue;
-        const candidates = [Object.hasOwn(initial, pin.name) ? initial[pin.name] : undefined, ...available.values()];
-        for (const spec of candidates) {
-          const version = object(spec) ? spec.version ?? ("project" in spec ? pin.version : "local") : "local";
-          if (version !== pin.version || spec === undefined || pin.project && !(object(spec) && "project" in spec)) continue;
+        for (const spec of candidates(pin)) {
+          if (spec === undefined || pin.project && !(object(spec) && "project" in spec)) continue;
           try {
             await load(pin.name, spec, { expected: pin });
             break;
@@ -193,31 +214,28 @@ export async function openCatalog(
     return registry;
   }
 
-  return {
-    limits, active, bindings, lookup, close,
-    *attached() {
-      for (const [name, version] of active) {
-        const pin = versions.get(identity(name, version));
-        if (pin?.grant) yield pin;
+  // 待办会用刚恢复的父动作查找子动作，不能预先展开。
+  function* attached(pending: References = []) {
+    const seen = new Set<string>();
+    for (const refs of [active, pending]) {
+      for (const [name, version] of refs) {
+        const key = identity(name, version);
+        const pin = versions.get(key);
+        if (!pin?.grant || seen.has(key)) continue;
+        seen.add(key);
+        yield pin;
       }
-    },
+    }
+  }
+
+  return {
+    limits, active, bindings, lookup, close, attached,
     // 重跑是新工作。裁掉整张冻结表中失效的授权，避免回调替换实参时取到仅供旧单接续的实现。
     rerunVersions(frozen: Record<string, string>) {
       return Object.fromEntries(Object.entries(frozen).filter(([name, version]) =>
         active.has(name) && (active.get(name) === version || !versions.get(identity(name, version))?.grant)));
     },
     cached: (name: string, revision: string) => lookup(name, "project:" + revision),
-    async restoreAttached(pending: References, load: (pin: AttachedPin) => Promise<void>) {
-      const seen = new Set<string>();
-      async function restore(key: string) {
-        const pin = versions.get(key);
-        if (!pin?.grant || seen.has(key)) return;
-        seen.add(key);
-        await load(pin);
-      }
-      for (const [name, version] of active) await restore(identity(name, version));
-      for (const [name, version] of pending) await restore(identity(name, version));
-    },
     retain(grant: string, attachment: string, name: string, binding: Binding, copy?: Copy, restore = false) {
       const pin: Pin = { name, version: binding.version, digest: binding.revision!, project: true, grant, attachment };
       const key = identity(name, token(pin));

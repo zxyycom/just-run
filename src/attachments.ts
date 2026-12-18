@@ -91,7 +91,8 @@ async function prepare(host: string, copies: Map<string, Copy>, input: Target, l
 }
 
 function actionDigests(value: unknown, actions: string[]): value is Record<string, string> {
-  return object(value) && Object.keys(value).length === actions.length && actions.every(name => isDigest(value[name]));
+  return object(value) && Object.keys(value).length === actions.length
+    && actions.every(name => Object.hasOwn(value, name) && isDigest(value[name]));
 }
 
 // 授权凭据单独保存在宿主控制的目录。快照只有内容摘要，不能通过更改快照指定新的源码位置。
@@ -109,7 +110,7 @@ async function readGrant(dir: string, id: string): Promise<Grant> {
     || !isStringArray(actions) || !actions.length || new Set(actions).size !== actions.length
     || !actionDigests(revisions, actions) || !actionDigests(archives, actions)
     || !Array.isArray(rules) || !rules.every(isStoredRule) || new Set(rules.map(rule => rule.name)).size !== rules.length
-    || rules.some(rule => rule.actions.length !== actions.length || rule.actions.some(action => !actions.includes(action)))) {
+    || rules.some(rule => rule.actions.length !== actions.length || rule.actions.some(action => !Object.hasOwn(revisions, action)))) {
     throw new Error("接入授权缺少有效目标、规则或动作归档");
   }
   checkName(name, "name");
@@ -155,21 +156,29 @@ export async function openAttachments(host: string, state: string, catalog: Cata
     }
   }
 
-  async function restore({ name, grant: id, digest: revision, version, attachment }: AttachedPin) {
-    if (missing.has(id)) return;
-    const current = groups.has(id) ? active.get(attachment) : undefined;
-    let copy: Copy | undefined;
-    try {
-      const grant = current ?? await readGrant(dir, id);
-      if (grant.revisions[name] !== revision || attachment !== grant.target.name) throw new Error("原动作不在授权范围");
-      copy = await mkdtempDisposable(join(tmpdir(), "jr-restore-"));
-      const binding = await restoreArchive(dir, copy.path, grant.archives[name], revision, version);
-      catalog.retain(id, attachment, name, binding, copy, true);
-      copy = undefined;
-    } catch {
-      if (current) errors.set(attachment, "接入原件缺失、不可加载或摘要不符，请核对授权和归档");
-    } finally {
-      await copy?.remove();
+  async function restore(pins: Iterable<AttachedPin>) {
+    // 本轮按摘要核验一次授权（含缺件），不共享动作归档的校验结果或执行副本。
+    const history = new Map<string, Grant | undefined>();
+    for (const { name, grant: id, digest: revision, version, attachment } of pins) {
+      if (missing.has(id)) continue;
+      const current = active.get(attachment)?.revision === id;
+      if (!current && !history.has(id)) history.set(id, await readGrant(dir, id).catch(() => undefined));
+      const grant = current ? active.get(attachment) : history.get(id);
+      if (!grant) continue;
+      let copy: Copy | undefined;
+      try {
+        if (grant.revisions[name] !== revision || attachment !== grant.target.name) throw new Error("原动作不在授权范围");
+        copy = await mkdtempDisposable(join(tmpdir(), "jr-restore-"));
+        const binding = await restoreArchive(dir, copy.path, grant.archives[name], revision, version);
+        catalog.retain(id, attachment, name, binding, copy, true);
+        copy = undefined;
+      } catch {
+        if (current) {
+          errors.set(attachment, "接入原件缺失、不可加载或摘要不符，请核对授权和归档");
+        }
+      } finally {
+        await copy?.remove();
+      }
     }
   }
 
@@ -191,8 +200,8 @@ export async function openAttachments(host: string, state: string, catalog: Cata
   }
 
   function owner(action: string) {
-    return [...active.values()].find(grant => grant.actions.includes(action))?.target.name
-      ?? [...missing.values()].find(item => item.actions.includes(action))?.name;
+    for (const grant of active.values()) if (Object.hasOwn(grant.revisions, action)) return grant.target.name;
+    for (const item of missing.values()) if (item.actions.includes(action)) return item.name;
   }
 
   return {
@@ -236,13 +245,15 @@ export async function openAttachments(host: string, state: string, catalog: Cata
           throw new Error("接入名称已被其他项目使用：" + target.name);
         }
         for (const action of actions) {
-          if (catalog.active.has(action) && !current?.actions.includes(action)) throw new Error("动作名称冲突：" + action);
+          if (catalog.active.has(action) && (!current || !Object.hasOwn(current.revisions, action))) {
+            throw new Error("动作名称冲突：" + action);
+          }
         }
         const revision = digest(grant);
         const contracts = new Map([...prepared].map(([name, action]) => [name, action.settings]));
         const preview = {
           ...target, version, kind, revision, previous: current?.revision, actions,
-          removed: current?.actions.filter(action => !actions.includes(action)) ?? [],
+          removed: current?.actions.filter(action => !prepared.has(action)) ?? [],
           rules: rules.map(({ name, objects, when, actions }) => ({ name, objects, when, actions })),
           uses: Object.fromEntries([...contracts].map(([name, settings]) => [name, settings.uses ?? {}])),
         };

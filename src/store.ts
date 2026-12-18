@@ -44,15 +44,17 @@ export async function openStore(file: string) {
 
   let closed = false;
   let tail = Promise.resolve();
+  // 入队前冻结正文。前一次失败时，其余排队的写入也一并拒绝。
+  function enqueue(encode: () => string) {
+    if (closed) return Promise.reject(new Error(path + "：状态文件已关闭"));
+    const content = encode();
+    tail = tail.then(() => replace(path, content));
+    return tail;
+  }
   return {
     saved,
-    save(value: unknown) {
-      if (closed) return Promise.reject(new Error(path + "：状态文件已关闭"));
-      // 在调用时冻结内容。前一次失败时，其余排队的写入也一并拒绝。
-      const content = JSON.stringify(value);
-      tail = tail.then(() => replace(path, content));
-      return tail;
-    },
+    save: (value: unknown) => enqueue(() => JSON.stringify(value)),
+    saveJson: (content: string) => enqueue(() => content),
     async close() {
       if (closed) return;
       closed = true;

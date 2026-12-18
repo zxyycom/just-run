@@ -1,7 +1,7 @@
 // node workflows/host-triggers.ts。只用临时项目、合成业务调用与可控的绝对毫秒时钟。
 import assert from "node:assert/strict";
 import { once, type EventEmitter } from "node:events";
-import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -281,11 +281,13 @@ test("手动与巡检竞争同一额度；A 执行中、B 批次暂停，各自�
   await host.submit("manual", { run: { $worker: "manual" } });
   await manual;
   f.tick(5000);
-  const blocked = await wait(host, 3, rows => rows.every(row => row.id === "manual" ||
-    row.items[0].reasons.some(reason => reason.scope === "shared" && reason.name === "cpu" && reason.used === 1)));
-  const a = blocked.find(row => row.trigger?.object === "A");
-  const b = blocked.find(row => row.trigger?.object === "B");
-  assert(a && b);
+  const blocked = await wait(host, 3, rows => rows.every(row => row.id === "manual" || row.items[0].reasons.length));
+  const cpu = { name: "cpu", scope: "shared", used: 1, limit: 1, amount: 1 };
+  assert.deepEqual(blocked.map(row => [row.trigger?.object ?? row.id, row.items[0].reasons]),
+    [["manual", []], ["A", [cpu]], ["B", [cpu]]], "同刻按声明顺序登记，同名任务项的等待原因不能串批");
+  const [, a, b] = blocked;
+  assert.deepEqual(await host.list(1, 1), { offset: 1, limit: 1, total: 3, items: [await host.query(a.id)] });
+  assert.deepEqual((await host.list(3, 1)).items, []);
   assert.deepEqual(await f.calls(), ["manual"]);
   await host.control(b.id, "pause");
   const running = started();
@@ -383,7 +385,7 @@ test("等价路径切换不能重放清理过的单次和事件，也不能绕�
     once: {objects: [A], when: {at: 0}, request: {run: {$sample: once}}}
     later: {objects: [A], when: {at: 100}, request: {run: {$sample: later}}}
   `);
-  const grants = { ...change, once: grant("once"), paused: grant("later"), off: grant("later") };
+  const grants = { once: grant("once"), ...change, paused: grant("later"), off: grant("later") };
   let host = await f.open(grants);
   await host.manage("event", event);
   for (const row of await wait(host, 2)) await host.control(row.id, "cleanup");
@@ -392,6 +394,9 @@ test("等价路径切换不能重放清理过的单次和事件，也不能绕�
   await host.close();
   f.tick(100);
   host = await f.open(Object.fromEntries(Object.entries(grants).map(([name, spec]) => [name, { ...spec, project: "jr.yaml" }])));
+  const info = await host.manage("inspect", {});
+  assert("triggers" in info);
+  assert.deepEqual(info.triggers.map(row => row.name), Object.keys(grants), "计时和即时规则恢复后仍按原声明次序显示");
   await host.manage("event", event);
   assert.equal((await host.list(0, 10)).total, 0);
   assert.deepEqual((await f.calls()).sort(), [1, "once"]);
@@ -424,7 +429,13 @@ test("新订阅从来源水位开始；取消再订不唤醒旧防抖窗口", as
     request: { run: { $sample: "debounced" } } };
   await host.manage("subscribe", spec);
   await host.close();
-  host = await f.open();
+  await assert.rejects(f.open({ ...change, other: change.update }), /触发规则名称冲突：other/);
+  // 给文件设置旧时间标记，避免两次写入落在同一文件系统时钟刻度内。
+  const state = f.file("state.json");
+  await utimes(state, 1, 1);
+  const before = await stat(state);
+  host = await f.open(change);
+  assert.equal((await stat(state)).mtimeMs, before.mtimeMs, "订阅和水位未变，重启不应重写快照");
   await host.manage("event", event);
   assert.deepEqual(f.deadlines(), [], "重复序号对新订阅也无效");
   await host.manage("event", { ...event, sequence: 2 });

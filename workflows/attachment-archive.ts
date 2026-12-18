@@ -137,29 +137,32 @@ try {
 }
 
 // X 已入批但被额度拦住，Y 只存在于下一轮待办中，Z 是当前绑定。
-// 三者不能相互代替；结算后可释放旧执行副本，仍能查回执。
+// 每轮的两个动作共用授权。须先恢复 X 的 tick 才能从槽位发现 stamp，不能借用 Y 或 Z。
 let now = 100;
 const clock = { now: () => now, schedule: () => () => {} };
+const tick = (at: string | number) => ({ run: { $tick: { time: { $stamp: at } } } });
 await put("poll.yaml", { state: "poll.json", log: "access.log", init: { limits: { gate: 0 } } });
 await put("source/jr.yaml", {
   name: "clock", defaultService: "main", limits: { gate: 1 },
   exports: {
-    actions: { tick: { module: "./tick.mjs", uses: { gate: 1 } } },
-    services: { main: { actions: ["tick"], triggers: ["poll"] } },
-    triggers: { poll: { objects: ["meter"], when: { at: 100, every: 10 }, request: { run: { $tick: "$trigger.at" } } } },
+    actions: { tick: { module: "./tick.mjs", uses: { gate: 1 }, slots: ["/time"] }, stamp: "./tick.mjs#stamp" },
+    services: { main: { actions: ["tick", "stamp"], triggers: ["poll"] } },
+    triggers: { poll: { objects: ["meter"], when: { at: 100, every: 10 }, request: tick("$trigger.at") } },
   },
 });
 const open = () => openHost(file("poll.yaml"), clock);
 host = await open();
 try {
   for (const version of ["X", "Y", "Z"]) {
-    await put("source/tick.mjs", 'export default at => "' + version + '" + at');
+    await put("source/tick.mjs", `
+      export default async ({time}, ctx) => "${version}:" + await ctx.call(time);
+      export const stamp = at => "${version}" + at;
+    `);
     await attach({ project: "source/jr.yaml" });
     now = 110;
   }
   const info = await host.manage("inspect", {});
   assert("triggers" in info && info.triggers[0].pending === 110);
-  assert.equal(info.plugins.filter(p => p.available).length, 3);
   await host.close();
   await rename(file("source"), file("shelved"));
   host = await open();
@@ -170,12 +173,13 @@ try {
     await delay(10);
   }
   const [x, y] = (await host.list(0, 3)).items;
-  await expect(x.id, "X100");
-  await expect(y.id, "Y110");
-  await host.submit("current", { run: { $tick: 120 } });
-  await expect("current", "Z120");
+  await expect(x.id, "X:X100");
+  await expect(y.id, "Y:Y110");
+  await host.submit("current", tick(120));
+  await expect("current", "Z:Z120");
   const final = await host.manage("inspect", {});
-  assert("plugins" in final && final.plugins.filter(p => p.available).length === 1);
+  assert("plugins" in final);
+  assert.deepEqual(final.plugins.filter(p => p.available).map(p => p.name).sort(), ["stamp", "tick"]);
   console.log("原批、仅待办引用和当前绑定分别恢复，终态释放旧副本通过");
 } finally {
   await host.close();

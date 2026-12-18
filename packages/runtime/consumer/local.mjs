@@ -8,13 +8,18 @@ assert.throws(() => import.meta.resolve("@just-run/runtime/src/runtime.ts"), { c
 
 let writes = 0;
 let shared = 0;
+const submitted = [];
 const plugins = {
   write: () => ++writes,
   bad: { default: () => "oops", resultSchema: { type: "integer" } },
-  external: async (confirmed, ctx) => {
-    await ctx.save("ticket");
-    if (confirmed) ctx.fail("已确认失败");
-    throw new Error("回执丢失");
+  external: {
+    key: ticket => ticket,
+    async default(ticket, ctx) {
+      submitted.push(ticket);
+      await ctx.save(ticket);
+      if (ticket === "failed") ctx.fail("已确认失败");
+      throw new Error("回执丢失");
+    },
   },
   route: {
     readOnly: true, callbacks: { "/via": { schema: { type: "string" }, resultSchema: { type: "integer" } } },
@@ -28,10 +33,14 @@ const jr = createRuntime({ plugins });
 const second = createRuntime({ plugins });
 assert.deepEqual((await Promise.all([jr.call("write", 1), jr.call("write", 1)])).sort(), [1, 2]);
 await assert.rejects(jr.call("bad", null), /bad.*resultSchema/);
-await assert.rejects(jr.call("external", true), { status: "failed" });
-await assert.rejects(jr.call("external", false), { status: "unconfirmed" });
+await assert.rejects(jr.call("external", "failed"), { status: "failed" });
+for (const ticket of ["first", "second"]) {
+  await assert.rejects(jr.call("external", ticket), { status: "unconfirmed" });
+}
 const via = (name, text) => jr.call("route", { via: { ["$" + name]: {} }, text });
 assert.equal(await via("count", "hello"), 5);
+await assert.rejects(jr.call("external", "first"), { status: "unconfirmed" });
+assert.deepEqual(submitted, ["failed", "first", "second"], "普通调用结束后仍不能重发待核对项");
 await assert.rejects(via("count", 0), /回调输入.*schema/);
 await assert.rejects(via("count", ""), /count.*schema/);
 await assert.rejects(via("other", "ok"), /回调返回.*resultSchema/);

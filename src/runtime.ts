@@ -104,19 +104,46 @@ export function createRuntime(
   checkpoint?: (kind: Change) => Promise<void>, faultState?: FaultState,
 ) {
   if (!Array.isArray(snapshot)) throw new Error("调用快照格式错误");
-  const records = new Map<string, Call>();
+  const records = new Map<string, { call: Call; first?: string; count: number }>();
   const positions = new Map<string, Position>();
+  const batches = new Map<string, { positions: string[]; children?: Set<string> }>();
   const shared = new Map<string, Call>();
   const active = new Map<string | Call, Flight>();
+  const releaseAfter = new Map<string | Call, string>();
   let progressRevision = 0;
+
+  function batch(id: string) {
+    let group = batches.get(id);
+    if (!group) {
+      group = { positions: [] };
+      batches.set(id, group);
+    }
+    return group;
+  }
+
+  function register(at: string, position: Position) {
+    if (!positions.has(at)) batch(position.batchId).positions.push(at);
+    positions.set(at, position);
+  }
+
+  function childBatch(record: Call, owner: string) {
+    if (record.childBatchOf !== undefined && record.childBatchOf !== owner) {
+      batches.get(record.childBatchOf)?.children?.delete(record.callId);
+    }
+    record.childBatchOf = owner;
+    (batch(owner).children ??= new Set()).add(record.callId);
+  }
+
   for (const record of snapshot.map(readCall)) {
     if (records.has(record.callId)) throw new Error("调用快照身份重复");
-    records.set(record.callId, record);
-    for (const [at, description] of Object.entries(record.positions)) {
+    if (record.childBatchOf !== undefined) childBatch(record, record.childBatchOf);
+    const keys = Object.keys(record.positions);
+    records.set(record.callId, { call: record, first: keys[0], count: keys.length });
+    for (const at of keys) {
       if (positions.has(at)) throw new Error("调用快照位置重复：" + at);
-      positions.set(at, { batchId: pathOf(at)[0], description, call: record });
+      register(at, { batchId: pathOf(at)[0], description: record.positions[at], call: record });
     }
-    const owner = pathOf(Object.keys(record.positions)[0]);
+    const owner = pathOf(keys[0]);
     if (record.origin && JSON.stringify(record.origin.path) !== JSON.stringify(owner)) throw new Error("调用快照原位置错误");
     dispatch?.recover(record.callId, owner, record.action, record.version, record.state.status);
     if (record.key && record.state.status !== "failed" && record.state.status !== "cancelled") {
@@ -155,32 +182,49 @@ export function createRuntime(
 
   function release(batchId: string, ephemeral: boolean) {
     healthy();
-    const owned = new Set([batchId]);
-    for (const call of records.values()) if (call.childBatchOf === batchId) owned.add(call.callId);
+    const root = batches.get(batchId);
+    const owned = new Set([batchId, ...(root?.children ?? [])]);
+    const targets = root?.children?.size
+      ? [...owned].flatMap(id => batches.get(id)?.positions ?? [])
+      : root?.positions ?? [];
     // 首位置拥有调用，其他批次仅拥有引用。先检查整组，再同时移除位置和查重索引。
-    for (const [at, { batchId: owner, call }] of positions) {
-      if (!owned.has(owner)) continue;
+    for (const at of targets) {
       if (active.has(at)) {
-        if (ephemeral) return false;
-        throw new Error(batchId + "：调用还在执行");
+        if (!ephemeral) throw new Error(batchId + "：调用还在执行");
+        releaseAfter.set(at, batchId);
+        return;
       }
-      if (!call || Object.keys(call.positions)[0] !== at) continue;
-      if (!ephemeral && Object.keys(call.positions).some(key => !owned.has(positions.get(key)!.batchId))) {
+      const call = positions.get(at)!.call;
+      if (!call) continue;
+      const refs = records.get(call.callId)!;
+      // 临时首位置退出后工作已结算。仅在显式清理时才需要确定继任的首位置。
+      if (!ephemeral) refs.first ??= Object.keys(call.positions)[0];
+      if (refs.first !== at) continue;
+      if (!ephemeral && refs.count > 1 && Object.keys(call.positions).some(key => !owned.has(positions.get(key)!.batchId))) {
         throw new Error(batchId + "：调用仍被其他批次引用");
       }
-      if (active.has(call) || ["queued", "running", "unconfirmed"].includes(call.state.status)) {
-        if (ephemeral) return false;
-        throw new Error(batchId + "：只能清理终态调用");
+      const executing = active.has(call);
+      if (executing || ["queued", "running", "unconfirmed"].includes(call.state.status)) {
+        if (!ephemeral) throw new Error(batchId + "：只能清理终态调用");
+        // 等当前共享工作或同键接续结算。已停在待核对状态的调用不随别的批次重查。
+        if (executing || (call.key && call.state.status !== "unconfirmed")) releaseAfter.set(call, batchId);
+        return;
       }
     }
     for (const id of owned) if (ephemeral || id !== batchId) dispatch?.disposeBatch?.(id);
-    for (const [at, position] of positions) {
-      if (!owned.has(position.batchId)) continue;
+    for (const at of targets) {
+      const { call } = positions.get(at)!;
       positions.delete(at);
-      const call = position.call;
       if (!call) continue;
       delete call.positions[at];
-      if (Object.keys(call.positions).length) continue;
+      const refs = records.get(call.callId)!;
+      if (refs.first === at) {
+        delete refs.first;
+        // 原票和组合子批已随首位置结算。剩余位置只继承终态，不接管原输入或调度归属。
+        delete call.origin;
+        delete call.childBatchOf;
+      }
+      if (--refs.count) continue;
       records.delete(call.callId);
       if (call.key && shared.get(call.key) === call) {
         if (!ephemeral) shared.delete(call.key);
@@ -190,7 +234,7 @@ export function createRuntime(
         }
       }
     }
-    return true;
+    for (const id of owned) batches.delete(id);
   }
 
   // 位置共享异步求键，调用共享实际工作。两层都只在最后一位等待者退出时通知停止。
@@ -199,7 +243,14 @@ export function createRuntime(
     let flight = active.get(id);
     if (!flight) {
       const controller = new AbortController();
-      const result = Promise.resolve().then(() => start(controller.signal)).finally(() => active.delete(id));
+      const result = Promise.resolve().then(() => start(controller.signal)).finally(() => {
+        active.delete(id);
+        const batchId = releaseAfter.get(id);
+        if (batchId !== undefined) {
+          releaseAfter.delete(id);
+          release(batchId, true);
+        }
+      });
       flight = { controller, result, waiters: 0 };
       active.set(id, flight);
     }
@@ -230,7 +281,6 @@ export function createRuntime(
 
   // 单次嵌入调用没有可重放的批次。仅保留显式键的结果；共享工作的首位等待者
   // 提前退出时，等后续等待者结算再一起回收原票。未确认的占用不能提前归还。
-  const ended = new Set<string>();
   async function call(action: string, input: Json, signal: AbortSignal, bindings: Registry, load?: Load) {
     const batchId = randomUUID();
     try {
@@ -246,8 +296,7 @@ export function createRuntime(
       }
       throw cause;
     } finally {
-      ended.add(batchId);
-      for (const id of ended) if (release(id, true)) ended.delete(id);
+      release(batchId, true);
     }
   }
 
@@ -295,7 +344,7 @@ export function createRuntime(
       const instance = prefix + action;
       const { plugin, version } = binding;
       const location = at + " $" + instance;
-      positions.set(at, position);
+      register(at, position);
 
       function context(value: Json, signal: AbortSignal, execution?: { record: Call; lease?: Lease }): Context {
         const record = execution?.record;
@@ -349,7 +398,7 @@ export function createRuntime(
               if (Object.keys(schedule.limits ?? {}).length) {
                 effective = { ...schedule, limits: { ...schedule.limits, ...policy.limits } };
               } else {
-                record.childBatchOf = ancestors[0]?.origin?.path[0] ?? base[0];
+                childBatch(record, ancestors[0]?.origin?.path[0] ?? base[0]);
                 base = [record.callId];
                 effective = { ...schedule, ...policy };
               }
@@ -526,12 +575,15 @@ export function createRuntime(
               record.key = key;
               shared.set(key, record);
             }
-            records.set(record.callId, record);
           } else {
             linked = true;
           }
           // 待核对时只阻止重发，不把新位置永久关联到旧调用。
           if (record.state.status !== "unconfirmed") {
+            // 按实际关联顺序登记首位置。仅剩缓存结果的调用被重新引用时也要回到快照。
+            const refs = records.get(record.callId);
+            if (refs) refs.count++;
+            else records.set(record.callId, { call: record, first: at, count: 1 });
             record.positions[at] = position.description;
             position.call = record;
           }
@@ -601,6 +653,6 @@ export function createRuntime(
     run, call, status, drain, faults,
     cleanup(batchId: string) { release(batchId, false); },
     get progressRevision() { return progressRevision; },
-    snapshot: () => structuredClone([...records.values()]),
+    snapshot: () => structuredClone(Array.from(records.values(), entry => entry.call)),
   };
 }

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { setImmediate } from "node:timers/promises";
-import { object, type Binding, type Json, type Plugin, type Task } from "../src/model.ts";
+import { compose, object, type Binding, type Json, type Plugin, type Task } from "../src/model.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { createScheduler } from "../src/scheduler.ts";
 
@@ -126,6 +126,119 @@ async function nested() {
   console.log("重试与嵌套让出", events.join(" → "));
 }
 
+async function partialRecovery() {
+  const started: Json[] = [];
+  const registry = new Map<string, Binding>([["work", {
+    version: "1", uses: { gpu: 1 }, plugin: { default(input) { started.push(input); return input; } },
+  }]]);
+  const queue = createScheduler({ gpu: 0 });
+  const first = createRuntime(registry, [], queue);
+  const stop = new AbortController();
+  const run = (runtime: typeof first, id: string, signal?: AbortSignal) =>
+    runtime.run([task("job", "work", id)], id, signal, { priority: id === "b" ? 1 : 0 });
+  const stopped = ["a", "b", "c"].map(id => assert.rejects(run(first, id, stop.signal), /取消/));
+  await until(() => queue.inspect().length === 3);
+  stop.abort("shutdown");
+  await Promise.all(stopped);
+  await first.drain();
+
+  const restored = createScheduler({}, queue.snapshot());
+  const runtime = createRuntime(registry, first.snapshot(), restored);
+  const selected = (ids: string[]) => restored.inspect(new Set(ids)).map(row => row.batchId + ":" + row.status);
+  assert.deepEqual(selected(["c", "a", "b"]), ["b:pending", "a:pending", "c:pending"]);
+  restored.setLimit("gpu", 1);
+  await run(runtime, "c");
+  assert.deepEqual(selected(["c", "b"]), ["b:pending", "c:succeeded"], "未接回的高优先级项不能占票或挡住补位");
+  assert.throws(() => restored.cleanup("b"), /终态/);
+  runtime.cleanup("c");
+  restored.disposeBatch("c");
+  assert.deepEqual(selected(["c", "a"]), ["a:pending"]);
+  await Promise.all([run(runtime, "a"), run(runtime, "b")]);
+  assert.deepEqual(started, ["c", "b", "a"], "补位后按原优先级执行，不按接回次序发票");
+}
+
+async function quotaWait() {
+  const scheduler = createScheduler({ cpu: 1, gpu: 0, memory: 0 });
+  const attempts: string[][] = [];
+  const runtime = createRuntime(new Map([["work", {
+    version: "1", uses: { cpu: 1 }, plugin: { key: input => input, async default(input, ctx) {
+      for (let retry = 0; ; retry++) {
+        const result = ctx.setUsage({ gpu: 1, memory: 1 });
+        if (result.ok) return input;
+        assert(retry < 2, "两份额度归还后不应再等待");
+        attempts.push(result.reasons.map(r => r.name));
+        if (retry === 1) scheduler.setLimit("gpu", 1); // 申请失败与 wait 之间
+        await ctx.wait();
+      }
+    } },
+  }]]), [], scheduler);
+  const job = runtime.run([task("job", "work")], "A");
+  await until(() => attempts.length > 0);
+  scheduler.setLimit("cpu", 2);
+  await setImmediate();
+  assert.deepEqual(attempts, [["gpu", "memory"]], "调整无关额度不应唤醒等待者");
+  const peer = new AbortController();
+  const detached = assert.rejects(runtime.run([task("job", "work")], "peer", peer.signal), /取消/);
+  await until(() => runtime.status("peer", "job") === "running");
+  scheduler.block("peer");
+  scheduler.unblock("peer");
+  peer.abort();
+  await detached;
+  assert.equal(attempts.length, 1, "原位置未暂停，其他位置加入、恢复或退出都不应触发重试");
+  scheduler.setLimit("memory", 1);
+  await job;
+  assert.deepEqual(attempts[1], ["gpu"], "第二项额度变化也应触发重试");
+
+  attempts.length = 0;
+  scheduler.setLimit("gpu", 0);
+  const stop = new AbortController();
+  const cancelled = assert.rejects(runtime.run([task("stop", "work")], "B", stop.signal), { name: "AbortError" });
+  await until(() => attempts.length > 0);
+  scheduler.block("B");
+  scheduler.setLimit("gpu", 1);
+  await setImmediate();
+  assert.equal(attempts.length, 1, "暂停期间额度归还也不能让插件重试");
+  stop.abort();
+  await cancelled;
+  assert.equal(scheduler.usage().cpu, 0, "暂停期间取消 wait 也须结束并结算原占用");
+}
+
+// 临时组合先退出，普通批次仍借用它的子调用。最终回收不能留下指向已删除位置的回执。
+async function releaseComposition(status: "done" | "failed" | "cancelled") {
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const job = task("read", "read");
+  const bindings = new Map<string, Binding>();
+  bindings.set("read", { version: "1", uses: { cpu: 1 }, plugin: {
+    key: () => 1, async default() { started.resolve(); await finish.promise; return 7; },
+  } });
+  bindings.set("group", { version: "1", [compose]: true, plugin: {
+    async default(_, ctx) { return (await ctx[compose]!([job], bindings, { limits: { cpu: 1 } }))[0].result; },
+  } });
+  const scheduler = createScheduler({ cpu: 1 });
+  const engine = createRuntime(bindings, [], scheduler);
+  const stop = new AbortController();
+  const first = engine.call("group", null, stop.signal, bindings);
+  await started.promise;
+  const borrower = new AbortController();
+  const other = engine.run([job], "borrower", borrower.signal);
+  await until(() => engine.status("borrower", job.id) === "running");
+  stop.abort();
+  await assert.rejects(first, /取消/);
+  assert.equal(scheduler.usage().cpu, 1);
+  if (status === "cancelled") borrower.abort();
+  if (status === "failed") finish.reject(new Error("读取失败"));
+  else finish.resolve();
+  if (status === "done") assert.deepEqual(await other, [{ id: job.id, result: 7 }]);
+  else await assert.rejects(other, status === "failed" ? /读取失败/ : { name: "AbortError" });
+  const saved = scheduler.snapshot();
+  assert.deepEqual(saved.policies.map(row => row.batchId), ["borrower"]);
+  const restored = createRuntime(bindings, engine.snapshot(), createScheduler({}, saved));
+  assert.equal(restored.status("borrower", job.id), status);
+  engine.cleanup("borrower");
+  assert.deepEqual(engine.snapshot(), []);
+}
+
 async function availability() {
   const remaining: number[] = [];
   const scheduler = createScheduler({ cpu: 100 }, undefined, (_, free) => remaining.push(free.cpu));
@@ -163,6 +276,9 @@ try {
   await availability();
   await batches();
   await nested();
+  await partialRecovery();
+  await quotaWait();
+  for (const status of ["done", "failed", "cancelled"] as const) await releaseComposition(status);
 } finally {
   clearTimeout(timeout);
 }

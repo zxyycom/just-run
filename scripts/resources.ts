@@ -1,8 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdtempDisposable, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
-import { parseDocument } from "yaml";
+import { parseDocument, stringify } from "yaml";
+import { build } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
+import { readDocument } from "../src/config.ts";
+import { readProjectDefinition } from "../src/manifest.ts";
+import { object } from "../src/model.ts";
 
 // 只选能在安装目录里使用的资料和示例。源码、工作流和维护记录保留版本链接。
 const guides = [
@@ -53,10 +58,31 @@ async function documents(prefix: string, pages: string[], resources: ResourceMap
 }
 
 const notes = ["examples/command-tree/jr.yaml", "examples/command-tree/text.mjs", "examples/command-tree/count.yaml"];
+const serviceExample = [
+  "jr.yaml", "service.yaml", "request.yaml", "policy.mjs",
+  "rank/jr.yaml", "rank/actions.mjs", "rank/sample.mjs", "reader/jr.yaml", "reader/query.yaml",
+].map(file => "examples/service/" + file);
 
-export async function prepare() {
+// 用普通动作构建收齐依赖、内联 Schema 并改写模块路径；客户端不交付服务命令和启动器。
+async function serviceClient(version: string) {
+  const dir = "plugins/just-run/service";
+  const service = await readProjectDefinition(join(repository, dir, "jr.yaml"));
+  const { request, query } = service.actions;
+  const definition = { ...service, cli: {}, actions: { request, query } };
+  await using out = await mkdtempDisposable(join(tmpdir(), "jr-client-"));
+  const { files } = await build({ definition, args: [out.path] });
+  const report = await readDocument(join(out.path, "build.json"));
+  if (!object(report) || !object(report.exports)) throw new Error(service.file + "：客户端构建记录缺少 exports");
+  const resources: ResourceMap = {
+    [dir + "/jr.yaml"]: { content: stringify({ name: service.name, version, exports: report.exports }) },
+  };
+  for (const file of files) resources[dir + "/" + file] = { content: await readFile(join(out.path, file), "utf8") };
+  return resources;
+}
+
+export async function prepare({ version }: { version: string }) {
   const files = [
-    "plugins/cli/command.ts", ...notes,
+    "plugins/cli/command.ts", ...notes, ...serviceExample,
     "examples/video-size/tools/jr.yaml", "examples/video-size/tools/check.mjs",
     "examples/video-size/editor/jr.yaml", "examples/video-size/editor/check.yaml",
     "examples/local.yaml", "examples/shots.yaml", "examples/managed.yaml", "examples/batch.yaml",
@@ -70,6 +96,7 @@ export async function prepare() {
   return documents("", guides, {
     ...Object.fromEntries(files.map(file => [file, "./" + file])),
     [manifest]: { content: cli.toString() },
+    ...await serviceClient(version),
   });
 }
 

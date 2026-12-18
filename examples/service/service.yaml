@@ -1,0 +1,9 @@
+# 在示例副本内启动，仅用于受信的单用户回环环境。
+listen: 127.0.0.1:7311
+state: .local/jobs.json
+init:
+  plugins:
+    candidates: {project: ./jr.yaml, alias: rank, action: candidates}
+    choose: {project: ./jr.yaml, alias: rank, action: choose}
+    stable: {module: ./policy.mjs#stable, version: '1'}
+    fast: {module: ./policy.mjs#fast, version: '1'}

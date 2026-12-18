@@ -1,0 +1,5 @@
+run:
+  $svc.query:
+    config: ../service.yaml
+    id: sample-1
+    wait: true

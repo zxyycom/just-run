@@ -40,10 +40,10 @@ export function parseRequest(text: string, format: "yaml" | "json"): Json {
 }
 
 // 保留当前层还能匹配的槽位后缀，只有跨数组时 * 才作通配符。
-function descend(slots: readonly string[], key: string | number): string[] {
+function below(paths: readonly string[], key: string | number): string[] {
   const token = child("", key);
   const next: string[] = [];
-  for (const slot of slots) {
+  for (const slot of paths) {
     const end = slot.indexOf("/", 1);
     const head = end < 0 ? slot : slot.slice(0, end);
     if (head === token || (typeof key === "number" && head === "/*")) {
@@ -85,7 +85,8 @@ function readSchedule(value: Json): Schedule {
   return schedule;
 }
 
-type Slots = ReadonlyMap<string, Pick<Binding, "slots" | "callbacks">>;
+type Slots = ReadonlyMap<string, Pick<Binding, "slots" | "callbacks" | "opaque">>;
+type Site = { slots: readonly string[]; opaque?: readonly string[] };
 
 export function expand(request: unknown, registry: Slots): Task[] {
   const { tasks, schedule } = expandRequest(request, registry);
@@ -93,7 +94,7 @@ export function expand(request: unknown, registry: Slots): Task[] {
   return tasks;
 }
 
-export function expandRequest(request: unknown, registry: Slots): {
+export function expandRequest(request: unknown, registry: Slots, { deferUnknown = false } = {}): {
   kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule;
 } {
   const root = asJson(request, "请求");
@@ -101,14 +102,27 @@ export function expandRequest(request: unknown, registry: Slots): {
   if ("scheduler" in root) throw new Error("/scheduler：本地运行不支持指定调度器");
   fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");
   const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
-  const { read, collect, checkUnused } = createExpansion<readonly string[]>(root, {
+  // 托管组合逐层查找依赖。声明还没加载时，不能猜测其输入中的引用属于外层。
+  let deferred = false;
+  function site(action: string): Site {
+    const binding = registry.get(action);
+    if (!binding && deferUnknown) {
+      deferred = true;
+      return { slots: [], opaque: [""] };
+    }
+    return { slots: slotsOf(binding), opaque: binding?.opaque };
+  }
+  const { read, collect, checkUnused } = createExpansion<Site>(root, {
     label: "请求",
-    descend,
-    call(slots, keys, source) {
+    descend({ slots, opaque }, key) {
+      return { slots: below(slots, key), opaque: opaque && below(opaque, key) };
+    },
+    opaque: site => !!site.opaque?.includes(""),
+    call({ slots }, keys, source) {
       const op = slots.includes("") && keys.find(key => key.startsWith("$"));
       if (!op) return;
       if (keys.length !== 1 || op === "$") throw new Error(source + "：调用必须是单键 $实例名 对象");
-      return slotsOf(registry.get(op.slice(1)));
+      return site(op.slice(1));
     },
   });
 
@@ -127,10 +141,10 @@ export function expandRequest(request: unknown, registry: Slots): {
     if (!op.startsWith("$") || !action || action !== action.trim() || op === "$ref" || op === "$merge") {
       throw new Error(path + "/run：必须指定 $实例名，不能使用保留名 $ref 或 $merge");
     }
-    const slots = slotsOf(registry.get(action));
-    let input = read(run[op], child(path + "/run", op), slots);
+    const inputSite = site(action);
+    let input = read(run[op], child(path + "/run", op), inputSite);
     if (diff !== undefined) {
-      const patch = read(diff, location, slots);
+      const patch = read(diff, location, inputSite);
       if (!(input.value instanceof Map)) throw new Error(input.source + "：使用 variants 时模板输入必须是对象");
       if (!(patch.value instanceof Map)) throw new Error(location + "：变体差异必须是对象");
       input = merge(input, patch);
@@ -166,6 +180,6 @@ export function expandRequest(request: unknown, registry: Slots): {
   }
 
   // 未用的定义也须是合法组合，不能藏外部引用或循环；没有调用方时不解释插件名。
-  checkUnused([]);
+  if (!deferred) checkUnused({ slots: [] });
   return { kind, tasks, schedule };
 }

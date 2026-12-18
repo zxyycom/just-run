@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 import { checksExpression, validate, validator } from "../plugins/schema/index.ts";
-import { child, object, pointerParts, type Binding, type Contract, type Json, type Registry, type Task } from "./model.ts";
+import { child, object, pointerParts, type Binding, type Contract, type Json, type Task } from "./model.ts";
 
 export { checkSchemas, validate } from "../plugins/schema/index.ts";
 
@@ -82,7 +82,7 @@ export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Jso
   return calls;
 }
 
-function pendingSlots(binding: Binding, calls: Map<Json, Expression>) {
+function pendingSlots(binding: Contract, calls: Map<Json, Expression>) {
   const paths = new Map<string, string[]>();
   if (binding.schema === undefined) return paths;
   for (const { path, callback } of calls.values()) {
@@ -126,7 +126,7 @@ export function slotResults(binding: Binding, input: Json, calls: Map<Json, Expr
   };
 }
 
-export function preflight(tasks: readonly Task[], registry: Registry): void {
+export function preflight(tasks: readonly Task[], registry: ReadonlyMap<string, Omit<Binding, "plugin">>): void {
   function inspect(task: Task, action: string, input: Json, path: string, callback?: Contract): void {
     const binding = registry.get(action);
     const location = (suffix = "") => task.id + " $" + action + " #" + (task.sources[path + suffix] ?? path + suffix);

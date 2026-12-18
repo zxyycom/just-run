@@ -10,7 +10,7 @@ import { commandTarget } from "../../src/structured.ts";
 import type { CommandTree } from "../cli/mounts.ts";
 
 export type EntryKind = "cli" | "actions";
-type Local = Pick<Binding, "slots" | "callbacks" | "readOnly"> & {
+type Local = Pick<Binding, "slots" | "callbacks" | "opaque" | "readOnly"> & {
   spec: Record<string, unknown>; at: string; owner: ProjectDefinition; alias?: string; prefix: string;
   scope?: () => Promise<Map<string, Local>>;
 };
@@ -53,10 +53,10 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         const paths = object(spec.callbacks)
           ? Object.fromEntries(Object.keys(spec.callbacks).map(path => [path, {}]))
           : spec.callbacks;
-        const { slots, callbacks, readOnly } = await bindingOptions({
-          slots: spec.slots, callbacks: paths, readOnly: spec.readOnly,
+        const { slots, callbacks, opaque, readOnly } = await bindingOptions({
+          slots: spec.slots, callbacks: paths, opaque: spec.opaque, readOnly: spec.readOnly,
         }, base, at);
-        locals.set(name, { at, spec, slots, callbacks, readOnly, owner, alias, scope, prefix });
+        locals.set(name, { at, spec, slots, callbacks, opaque, readOnly, owner, alias, scope, prefix });
       }
     }
   }

@@ -44,7 +44,7 @@ exports:
             health: {call: $health, description: 查询调度器状态}
             manage <action> [input]:
               call: $manage
-              description: 执行预设管理动作，可传入 JSON
+              description: 执行管理动作，可传入 JSON。用 observe 上报观测值，event 上报事件；用 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则
               example:
                 connect: 127.0.0.1:7310
                 action: set-limit
@@ -61,6 +61,39 @@ exports:
         <config>: $serve
 
   actions:
+    request:
+      module: ./actions.ts#request
+      opaque: [/request]
+      description: 按提交号提交普通请求，默认返回接管回执，wait 为 true 时等待原批次
+      schema:
+        type: object
+        additionalProperties: false
+        required: [id, request]
+        not: {required: [config, connect]}
+        properties:
+          id: {type: string, pattern: '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$'}
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
+          wait: {type: boolean}
+          request: {type: object}
+      resultSchema: ./receipt.schema.json#
+    query:
+      module: ./actions.ts#query
+      description: 查询原提交，wait 为 true 时等待至离开排队或运行状态
+      readOnly: true
+      schema:
+        type: object
+        additionalProperties: false
+        required: [id]
+        not: {required: [config, connect]}
+        properties:
+          id: {type: string, pattern: '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$'}
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
+          wait: {type: boolean}
+      resultSchema: ./receipt.schema.json#
     serve: ./index.ts#serve
     submit: ./index.ts#submit
     status: ./index.ts#status

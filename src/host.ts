@@ -1,15 +1,18 @@
 import { hash, randomUUID } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { asJson, digest, nested, preflight } from "./bindings.ts";
+import type { TriggerClock, TriggerObservation, TriggerRecord } from "../vendor/scheduler-core/src/triggers.ts";
+import { asJson, digest, nested, preflight, slotsOf } from "./bindings.ts";
 import { isCatalogState, openCatalog, type CatalogState } from "./catalog.ts";
 import { readDocument } from "./config.ts";
 import { readFaultState, type FaultState } from "./faults.ts";
+import { createHostTriggers } from "./host-triggers.ts";
 import { object, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { createRuntime, type Call } from "./runtime.ts";
 import { createScheduler } from "./scheduler.ts";
 import { openStore } from "./store.ts";
+import { readRules, requestFor, type Rule } from "./trigger-rules.ts";
 
 type Operation = "pause" | "resume" | "stop" | "rerun" | "cleanup";
 type Outcome = { status: "done"; result: Json } | { status: "failed" | "cancelled" | "unconfirmed"; error: string };
@@ -18,9 +21,18 @@ type Item = { task: Task; paused?: boolean; stopping?: boolean; outcome?: Outcom
 type Batch = {
   id: string; digest: string; versions: Record<string, string>; schedule: Schedule; items: Item[];
   paused?: boolean; rerun?: boolean;
+  trigger?: { name: string; object: string; round: number; at: number };
 };
-type Saved = { limits: Quotas; catalog: CatalogState; batches: Batch[]; calls: Json; scheduler: unknown; faults: unknown };
+type Saved = {
+  limits: Quotas; catalog: CatalogState; batches: Batch[]; calls: Json;
+  scheduler: unknown; faults: unknown; triggers?: unknown;
+};
+type Catalog = Awaited<ReturnType<typeof openCatalog>>;
 type Event = { kind: string; revision: number };
+
+function unsettled({ outcome }: Item) {
+  return !outcome || outcome.status === "unconfirmed";
+}
 
 // 只索引已确认的公开报告与执行状态。progress 是插件的私有接续信息。
 function callsByPosition(snapshot: readonly Call[]) {
@@ -45,7 +57,7 @@ function snapshot(value: unknown): Saved | undefined {
   if (value === undefined) return;
   if (!object(value) || value.format !== 1 || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
-  const { limits, catalog, batches, scheduler, calls, faults } = value.data;
+  const { limits, catalog, batches, scheduler, calls, faults, triggers } = value.data;
   if (faults === undefined) throw new Error("状态文件缺少故障快照");
   if (!isCatalogState(catalog)
     || !Array.isArray(batches) || !object(scheduler) || !Array.isArray(calls)) throw new Error("状态文件缺少托管记录");
@@ -58,13 +70,16 @@ function snapshot(value: unknown): Saved | undefined {
     }
     ids.add(batch.id);
   }
-  return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls, faults };
+  return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls, faults, triggers };
 }
 
-function missing(task: Task, registry: Registry, versions: Record<string, string>) {
+function missing(task: Task, registry: Registry, versions: Record<string, string>, catalog: Catalog) {
   function find(action: string, input: Json): string | undefined {
     const binding = registry.get(action);
-    if (!binding) return "$" + action + "@" + versions[action] + "：受信模块缺失、不可加载或摘要不符";
+    if (!binding) {
+      if (!Object.hasOwn(versions, action)) return "$" + action + "：未绑定实例";
+      return "$" + action + "@" + catalog.publicVersion(action, versions[action]) + "：受信模块缺失、不可加载或摘要不符";
+    }
     for (const call of nested(binding, input).values()) {
       const error = find(call.action, call.input);
       if (error) return error;
@@ -84,7 +99,7 @@ export async function readHostConfig(configPath: string) {
   return { configPath, config, state, log };
 }
 
-export async function openHost(source: string | Awaited<ReturnType<typeof readHostConfig>>) {
+export async function openHost(source: string | Awaited<ReturnType<typeof readHostConfig>>, clock?: TriggerClock) {
   const { configPath, config, state, log } = typeof source === "string" ? await readHostConfig(source) : source;
   // 只让宿主持有读写生命周期所需的方法，避免清理批次后仍保留启动时的整份快照。
   const { saved: initial, ...store } = await openStore(state);
@@ -93,7 +108,13 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
     const { consecutive, ...init } = object(config.init) ? config.init : {};
     const faultState = readFaultState(consecutive, saved?.faults);
     const catalog = await openCatalog(configPath, init, config.catalog, saved);
-    return await start(store, catalog, faultState, saved, log);
+    try {
+      const rules = await readRules(configPath, config.triggers, catalog.limits);
+      return await start(store, catalog, faultState, rules, saved, log, clock);
+    } catch (error) {
+      await catalog.close();
+      throw error;
+    }
   } catch (error) {
     await store.close();
     throw error;
@@ -101,12 +122,40 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
 }
 
 async function start(
-  store: Pick<Awaited<ReturnType<typeof openStore>>, "save" | "close">, catalog: Awaited<ReturnType<typeof openCatalog>>,
-  faultState: FaultState, saved?: Saved, log?: string,
+  store: Pick<Awaited<ReturnType<typeof openStore>>, "save" | "close">, catalog: Catalog,
+  faultState: FaultState, rules: Map<string, Rule>, saved?: Saved, log?: string, clock?: TriggerClock,
 ) {
   const limits = catalog.limits;
+  const recovering = saved !== undefined;
   const batches = new Map(saved?.batches.map(batch => [batch.id, batch]));
-  const scheduler = createScheduler(limits, saved?.scheduler);
+  const triggers = createHostTriggers(rules, saved?.triggers, recovering, {
+    wake() {
+      if (closing || failed) return;
+      void serial(() => publish("trigger")).catch(() => { /* 保存失败已锁死宿主 */ });
+    },
+    versions: triggerVersions,
+    stage(rule, { record, value, versions }) {
+      const bindings = catalog.bindings(versions);
+      const rejection = bindings.size === Object.keys(versions).length ? "invalid" : "missing";
+      let batch;
+      try {
+        batch = triggerBatch(rule, record, versions, bindings, value);
+      } catch {
+        return rejection;
+      }
+      if (batches.has(batch.id)) throw new Error("触发身份与已有批次冲突");
+      if (stage(batch, bindings) !== undefined) return rejection;
+      return { id: batch.id };
+    },
+    settled(id) {
+      const batch = batches.get(id);
+      if (!batch) throw new Error("触发快照缺少未结算的批次");
+      if (batch.items.some(unsettled)) return;
+      const first = batch.items[0].outcome;
+      return first?.status === "done" ? { result: first.result } : {};
+    },
+  }, clock);
+  const scheduler = createScheduler(limits, saved?.scheduler, triggers?.onAvailable);
   const runtime = createRuntime(catalog.bindings(), saved?.calls, scheduler, checkpoint, faultState);
   const { faults } = runtime;
   let confirmed = callsByPosition(runtime.snapshot());
@@ -127,6 +176,7 @@ async function start(
     if (closing) return Promise.reject(Object.assign(new Error("宿主正在关闭"), { statusCode: 503 }));
     const result = tail.then(() => {
       if (failed) throw failed;
+      if (closing) fail(503, "宿主正在关闭");
       return fn();
     });
     tail = result.then(() => {}, () => {});
@@ -157,7 +207,7 @@ async function start(
     try {
       const data = {
         limits, catalog: catalog.snapshot(), batches: [...batches.values()],
-        scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(),
+        scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(), triggers: triggers?.snapshot(),
       } satisfies Saved;
       capturedProgress = runtime.progressRevision;
       const checksum = hash("sha256", JSON.stringify(data));
@@ -169,9 +219,29 @@ async function start(
       });
       await writing;
     } catch (cause) {
-      failed ??= Object.assign(new Error("托管快照写入失败，执行已中止", { cause }), { statusCode: 503 });
-      for (const controller of active.values()) controller.abort("shutdown");
-      throw failed;
+      halt("托管快照写入失败，执行已中止", cause);
+    }
+  }
+
+  function halt(message: string, cause: unknown): never {
+    if (failed) throw failed;
+    failed = Object.assign(new Error(message, { cause }), { statusCode: 503 });
+    triggers?.close();
+    for (const controller of active.values()) controller.abort("shutdown");
+    throw failed;
+  }
+
+  async function publish(kind: string, input?: TriggerObservation[]) {
+    if (!triggers) return checkpoint(kind);
+    try {
+      const recheck = ["recover", "register", "resume-trigger", "enable-trigger"].includes(kind);
+      const staged = triggers.advance(input, recheck);
+      await checkpoint(kind);
+      if (closing || failed) return;
+      triggers.arm();
+      for (const id of staged) dispatch(get(id));
+    } catch (cause) {
+      halt("触发状态更新失败，执行已中止", cause);
     }
   }
 
@@ -189,16 +259,16 @@ async function start(
       const fact = confirmed.get(JSON.stringify([id, task.id]));
       const running = fact?.status === "running" || calls.some(call => call.status === "running");
       const status: Status = outcome?.status ?? (batch.paused || paused ? "paused" : running ? "running" : "queued");
-      return { id: task.id, action: task.action, version: batch.versions[task.action], status,
+      return { id: task.id, action: task.action, version: catalog.publicVersion(task.action, batch.versions[task.action]), status,
         ...structuredClone(outcome), reasons: calls.flatMap(c => c.reasons),
         ...(fact?.report !== undefined ? { progress: structuredClone(fact.report) } : {}) };
     });
     const order: Status[] = ["running", "queued", "paused", "unconfirmed", "failed", "cancelled", "done"];
-    return { id, status: order.find(s => items.some(i => i.status === s))!, items };
+    return { id, status: order.find(s => items.some(i => i.status === s))!, items,
+      ...(batch.trigger && { trigger: { ...batch.trigger } }) };
   }
 
-  function dispatch(batch: Batch) {
-    const bindings = catalog.bindings(batch.versions);
+  function dispatch(batch: Batch, bindings: Registry = catalog.bindings(batch.versions)) {
     for (const item of batch.items) {
       if (active.has(item)) continue;
       const fact = confirmed.get(JSON.stringify([batch.id, item.task.id]));
@@ -217,7 +287,7 @@ async function start(
         continue;
       }
       delete item.outcome;
-      const error = missing(item.task, bindings, batch.versions);
+      const error = missing(item.task, bindings, batch.versions, catalog);
       if (error) {
         unavailable.set(item, error);
         continue;
@@ -244,24 +314,61 @@ async function start(
         active.delete(item);
         item.outcome = outcome;
         delete item.stopping;
-        await checkpoint("settle");
+        await publish("settle");
       })).catch(() => { /* 关闭时按调用快照接续；保存失败已锁死宿主 */ });
     }
   }
 
-  async function accept(batch: Batch) {
-    const registry = catalog.bindings(batch.versions);
+  // 预检失败不登记。手动提交返回具体原因，自动触发按原绑定是否可用决定是否保留待办。
+  function stage(batch: Batch, registry: Registry): string | undefined {
     const tasks = batch.items.map(item => item.task);
     try {
       preflight(tasks, registry);
       scheduler.check(tasks, registry, batch.id, batch.schedule);
     } catch (error) {
-      fail(400, error instanceof Error ? error.message : "整批预检失败");
+      return error instanceof Error ? error.message : "整批预检失败";
     }
     batches.set(batch.id, batch);
+  }
+
+  async function accept(batch: Batch, bindings: Registry = catalog.bindings(batch.versions)) {
+    const error = stage(batch, bindings);
+    if (error !== undefined) fail(400, error);
     await checkpoint("submit");
-    dispatch(batch);
+    dispatch(batch, bindings);
     return view(batch);
+  }
+
+  function expand(request: Json, bindings: Registry) {
+    const { tasks, schedule = {} } = expandRequest(request, bindings);
+    return { items: tasks.map(task => ({ task })), schedule };
+  }
+
+  function triggerVersions(rule: Rule) {
+    return Object.fromEntries([...catalog.active].filter(([name]) => rule.actions.includes(name)));
+  }
+
+  function checkAlertQuota({ when }: Rule, bindings: Registry) {
+    if (when.kind !== "threshold" || !when.shared) return;
+    for (const [name, binding] of bindings) {
+      if (Object.hasOwn(binding.uses ?? {}, when.source)) throw new Error("$" + name + " 不能占用被监测额度");
+    }
+  }
+
+  function triggerBatch(rule: Rule, record: TriggerRecord, versions: Record<string, string>, bindings: Registry, value?: number) {
+    const { object, occurrence: round, at } = record;
+    const id = "trigger-" + digest([versions, rule.key, object, round]);
+    const request = requestFor(rule.request, record, value);
+    const { items, schedule } = expand(request, bindings);
+    if (rule.when.kind === "time" && rule.when.policy && items.length !== 1) {
+      throw new Error("策略规则需要单项请求");
+    }
+    if (rule.when.kind === "threshold" && rule.when.shared) {
+      checkAlertQuota(rule, bindings);
+      // 运行时动态申请和内部组合也不能反过来消耗正在监测的余量。
+      schedule.limits = { ...schedule.limits, [rule.when.source]: 0 };
+    }
+    return { id, digest: digest(request), versions, items, schedule, trigger: { name: rule.name, object, round, at } };
   }
 
   async function submit(id: string, input: Json) {
@@ -273,21 +380,21 @@ async function start(
       if (prior.digest !== fingerprint) fail(409, "提交号已用于其他内容");
       return view(prior);
     }
+    if (/^trigger-[0-9a-f]{64}$/.test(id)) fail(409, "提交号为宿主触发规则保留");
+    const versions = Object.fromEntries(catalog.active);
+    const bindings = catalog.bindings(versions);
     let expanded;
     try {
-      expanded = expandRequest(request, catalog.bindings());
+      expanded = expand(request, bindings);
     } catch (error) {
       fail(400, error instanceof Error ? error.message : "请求展开失败");
     }
-    return accept({
-      id, digest: fingerprint, versions: Object.fromEntries(catalog.active),
-      items: expanded.tasks.map(task => ({ task })), schedule: expanded.schedule ?? {},
-    });
+    return accept({ id, digest: fingerprint, versions, ...expanded }, bindings);
   }
 
   async function cleanup(batch: Batch) {
     const { id } = batch;
-    if (batch.items.some(i => !i.outcome || i.outcome.status === "unconfirmed")
+    if (batch.items.some(unsettled)
       || scheduler.inspect().some(row => row.batchId === id && ["pending", "paused", "running"].includes(row.status))) {
       fail(409, "只能清理已结算的整批任务");
     }
@@ -312,7 +419,7 @@ async function start(
       return cleanup(batch);
     }
     if (op === "rerun") {
-      if (items.some(i => !i.outcome || i.outcome.status === "unconfirmed")) fail(409, "仅可重跑已结算项");
+      if (items.some(unsettled)) fail(409, "仅可重跑已结算项");
       const next = randomUUID();
       return accept({
         id: next, rerun: true, digest: digest([id, next]), versions: batch.versions,
@@ -341,7 +448,7 @@ async function start(
   function inspect() {
     return {
       limits: { ...limits }, usage: scheduler.usage(), items: scheduler.inspect(),
-      plugins: catalog.inspect(), faults: faults.inspect(),
+      plugins: catalog.inspect(), faults: faults.inspect(), triggers: triggers?.inspect() ?? [],
     };
   }
 
@@ -355,6 +462,32 @@ async function start(
       case "inspect":
         fields();
         return inspect();
+      case "pause-trigger":
+      case "resume-trigger":
+      case "disable-trigger":
+      case "enable-trigger": {
+        fields("name");
+        const name = nameOf(input.name, "name");
+        if (!triggers?.control(name, action)) fail(404, "未配置该触发规则");
+        if (action === "enable-trigger") triggers.onAvailable?.(scheduler.revision, scheduler.available(), false);
+        break;
+      }
+      case "observe":
+      case "event": {
+        fields("source", "object", "sequence", "dryRun", ...(action === "observe" ? ["value"] : []));
+        const source = nameOf(input.source, "source");
+        const target = nameOf(input.object, "object");
+        const { sequence: version, value, dryRun } = input;
+        if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0
+          || (action === "observe" && (typeof value !== "number" || !Number.isFinite(value)))
+          || (dryRun !== undefined && typeof dryRun !== "boolean")) fail(400, "需要非负整数 sequence、有效观测值和可选布尔 dryRun");
+        const matches = triggers?.sources(action, source, target);
+        if (!matches?.length) fail(404, "未启用此来源与对象的规则");
+        if (dryRun) return { ...inspect(), dryRun };
+        const at = clock?.now() ?? Date.now();
+        await publish(action, matches.map(match => ({ ...match, version, at, value: typeof value === "number" ? value : undefined })));
+        return inspect();
+      }
       case "restore-fault": {
         fields("name");
         const name = nameOf(input.name, "name");
@@ -384,9 +517,11 @@ async function start(
         const name = nameOf(input.name, "name");
         const alias = nameOf(input.alias, "alias");
         try {
-          if (!await catalog.register(name, alias)) return inspect();
+          if (!await catalog.register(name, alias, candidate => {
+            checkRules(catalog.bindings().set(name, candidate), name);
+          })) return inspect();
         } catch {
-          fail(409, "注册失败：请核对受信别名、模块、版本和额度");
+          fail(409, "注册失败：请核对受信别名、模块、版本、额度和触发规则");
         }
         break;
       }
@@ -400,12 +535,48 @@ async function start(
         return cleanup(get(nameOf(input.id, "id")));
       default: fail(404, "未知管理动作");
     }
-    await checkpoint(action);
+    await publish(action);
     return inspect();
   }
 
-  if (!saved) await checkpoint("init");
-  for (const batch of batches.values()) dispatch(batch);
+  // 启动和 register 使用同一份结构检查。候选只放进临时动作表，检查成功前不切换。
+  function checkRules(bindings: Registry, changed?: string) {
+    for (const rule of rules.values()) {
+      if (changed && !rule.actions.includes(changed)) continue;
+      const authorized = new Map([...bindings].filter(([name]) => rule.actions.includes(name)));
+      const versions = triggerVersions(rule);
+      try {
+        // 缺件时不能猜测原动作的槽位或数据边界，仍校验已知候选的额度约束。
+        if ((recovering || changed) && authorized.size < rule.actions.length) {
+          checkAlertQuota(rule, authorized);
+          continue;
+        }
+        for (const object of rule.objects) {
+          const at = rule.when.kind === "time" ? rule.when.at : 0;
+          const value = rule.when.kind === "threshold" ? 0 : undefined;
+          const batch = triggerBatch(rule, { rule: rule.key, object, occurrence: 1, at }, versions, authorized, value);
+          // 占位值不能替实际输入作 Schema 判定。
+          for (const item of batch.items) {
+            const error = missing(item.task, authorized, batch.versions, catalog);
+            if (error) throw new Error(error);
+          }
+        }
+      } catch (cause) {
+        throw new Error("triggers." + rule.name + " 预检失败：" + (cause instanceof Error ? cause.message : "请核对规则"), { cause });
+      }
+    }
+  }
+  checkRules(catalog.bindings());
+  try {
+    triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
+    for (const batch of batches.values()) dispatch(batch);
+    if (!saved || triggers) await serial(() => publish(saved ? "recover" : "init"));
+  } catch (error) {
+    triggers?.close();
+    for (const controller of active.values()) controller.abort("shutdown");
+    await runtime.drain();
+    throw error;
+  }
   const timer = setInterval(() => {
     // 只有报告与动态占用不要求立即保存。停发、暂停或等额度时无需反复复制整份历史。
     if (!failed && active.size && capturedProgress !== runtime.progressRevision) {
@@ -414,6 +585,7 @@ async function start(
   }, 500).unref();
 
   async function close() {
+    triggers?.close();
     clearInterval(timer);
     try {
       await tail;
@@ -421,7 +593,11 @@ async function start(
       await runtime.drain();
       await checkpoint("close");
     } finally {
-      await store.close();
+      try {
+        await catalog.close();
+      } finally {
+        await store.close();
+      }
     }
   }
 
@@ -436,7 +612,10 @@ async function start(
     }),
     control: (id: string, op: Operation, item?: string) => serial(() => control(id, op, item)),
     manage: (action: string, input: Json) => serial(() => manage(action, input)),
-    slots: () => serial(() => Object.fromEntries([...catalog.bindings()].map(([name, b]) => [name, [...b.slots ?? []]]))),
+    slots: () => serial(() => Object.fromEntries([...catalog.bindings()].map(([name, binding]) => {
+      const slots = [...slotsOf(binding)];
+      return [name, binding.opaque?.length ? { slots, opaque: [...binding.opaque] } : slots];
+    }))),
     subscribe(listener: (event: Event) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);

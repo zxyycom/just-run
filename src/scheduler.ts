@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { State, type Change, type Commit, type Ticket } from "../vendor/scheduler-core/src/state.ts";
 import { nested } from "./bindings.ts";
-import { object, type Admission, type CallStatus, type Dispatch, type Invocation, type Json, type Lease,
+import { isStringArray, object, type Admission, type CallStatus, type Dispatch, type Invocation, type Json, type Lease,
   type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 import { readQuotas } from "./request.ts";
 
@@ -19,12 +19,13 @@ function reason({ name, used, limit, amount }: Omit<Shortage, "scope">): Shortag
   return { name: name.slice(name.indexOf(":") + 1), scope, used, limit, amount };
 }
 
-export function createScheduler(limits: Quotas, snapshot?: unknown) {
+export function createScheduler(
+  limits: Quotas, snapshot?: unknown, onAvailable?: (revision: number, available: Quotas, notify: boolean) => void,
+) {
   if (snapshot !== undefined && !object(snapshot)) throw new Error("调度快照需要对象");
   const state = snapshot === undefined ? initialState(limits) : State.restore(snapshot.state);
   const { quotas } = state.usage();
-  const shared = Object.fromEntries(Object.keys(quotas).filter(k => k.startsWith("shared:"))
-    .map(k => [k.slice(7), quotas[k].limit]));
+  const shared = new Set(Object.keys(quotas).filter(k => k.startsWith("shared:")).map(k => k.slice(7)));
   const batches = new Map<string, Required<Schedule>>();
   const items = new Map<string, Item>();
   const blocked = new Map<string, string[]>();
@@ -35,6 +36,16 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
   const waiting = new Set<() => void>();
   let generation = 0;
   let scheduled = false;
+
+  function available(): Quotas {
+    const { quotas } = state.usage();
+    return Object.fromEntries(Array.from(shared, name => {
+      const { limit, used } = quotas["shared:" + name];
+      return [name, Math.max(0, limit - used)];
+    }));
+  }
+
+  let previous = onAvailable && available();
 
   function initialState(limits: Quotas) {
     if (!plain(limits)) throw new Error("limits 需要额度表");
@@ -79,7 +90,7 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
   }
 
   function known(name: string) {
-    if (typeof name !== "string" || !Object.hasOwn(shared, name)) throw new Error("未知额度：" + name);
+    if (!shared.has(name)) throw new Error("未知额度：" + name);
   }
 
   function demand(action: string, uses: Quotas) {
@@ -117,7 +128,7 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
       batches.set(row.batchId, policy);
     }
     for (const path of blocks) {
-      if (!Array.isArray(path) || ![1, 2].includes(path.length) || !path.every(p => typeof p === "string")) {
+      if (!isStringArray(path) || ![1, 2].includes(path.length)) {
         throw new Error("调度快照暂停范围错误");
       }
       blocked.set(JSON.stringify(path), path.slice());
@@ -127,7 +138,7 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
       const { key, batchId, id, path, action, version } = row;
       if (typeof key !== "string" || items.has(key) || typeof batchId !== "string" || !batches.has(batchId)
         || typeof id !== "string" || typeof action !== "string" || typeof version !== "string"
-        || !Array.isArray(path) || !path.every(p => typeof p === "string") || path[0] !== batchId || path[1] !== id
+        || !isStringArray(path) || path[0] !== batchId || path[1] !== id
         || !state.get(key)) throw new Error("调度快照调用与内核记录不一致");
       items.set(key, { batchId, id, path: path.slice(), action, version });
     }
@@ -148,7 +159,8 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
     } else {
       // 结果先落盘、后归还。中断在两者之间时，只补原票的结算。
       if (entry?.status === "running" && entry.run) {
-        state.settle(state.ticket(key, entry.run)!, status === "done");
+        // 恢复期记录余量变化，宿主完成整批恢复前不抢先唤醒。
+        publish(state.settle(state.ticket(key, entry.run)!, status === "done"), false);
         return;
       }
       if (!entry || entry.status === (status === "done" ? "succeeded" : "failed")
@@ -207,9 +219,19 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
     for (const resume of waiting) resume();
   }
 
-  function publish<T>({ delta, result }: Commit<T>): T {
+  function publish<T>({ delta, result }: Commit<T>, notify = true): T {
     if (!delta) return result;
-    const { revision, change: { kind } } = delta;
+    const { revision, change } = delta;
+    const { kind } = change;
+    // 同步捕获本次提交的余量；异步订阅后再回查会漏掉同一轮内的短暂越界。
+    if (onAvailable && ((kind === "limit" && change.name.startsWith("shared:"))
+      || kind === "running" || kind === "usage" || kind === "succeeded" || kind === "failed")) {
+      const next = available();
+      if (!isDeepStrictEqual(previous, next)) {
+        previous = next;
+        onAvailable(revision, next, notify);
+      }
+    }
     // 提交时固定收件人。微任务按版本顺序通知，重入产生的变更排在当前通知之后。
     if (listeners.size) {
       const recipients = [...listeners];
@@ -364,7 +386,8 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
 
   const dispatchAPI: Dispatch = { check, execute, recover, watch };
   return {
-    ...dispatchAPI, subscribe, cleanup,
+    ...dispatchAPI, subscribe, cleanup, available,
+    get revision() { return state.revision; },
     snapshot() {
       return {
         state: state.snapshot(),
@@ -387,7 +410,7 @@ export function createScheduler(limits: Quotas, snapshot?: unknown) {
     },
     usage(): Quotas {
       const { quotas } = state.usage();
-      return Object.fromEntries(Object.keys(shared).map(name => [name, quotas["shared:" + name].used]));
+      return Object.fromEntries(Array.from(shared, name => [name, quotas["shared:" + name].used]));
     },
     inspect() {
       return state.query().map(key => {

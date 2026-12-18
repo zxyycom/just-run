@@ -17,12 +17,14 @@ import { terminalMode } from "./terminal.ts";
 
 // 输入是一个局部只读动作。槽位由运行时按需取值，不在请求文本中替换数据。
 export async function runComposition(
-  file: string, input: Json, registry: Map<string, Binding>, ctx?: Context, prefix = "",
+  source: string | { file: string; request: ReturnType<typeof expandRequest> },
+  input: Json, registry: Map<string, Binding>, ctx?: Context, prefix = "",
 ): Promise<Json> {
   const local = new Map(registry);
   const snapshot = structuredClone(input);
   local.set("input", { version: "local", readOnly: true, plugin: { default: () => snapshot } });
-  const { kind, tasks, schedule } = expandRequest(await readDocument(file), local);
+  const file = typeof source === "string" ? source : source.file;
+  const { kind, tasks, schedule } = typeof source === "string" ? expandRequest(await readDocument(file), local) : source.request;
   const run = ctx?.[compose];
   if (ctx && !run) throw new Error(file + "：当前运行时不支持嵌套组合");
   const rows = run ? await run(tasks, local, schedule, prefix)
@@ -91,12 +93,12 @@ export async function runStructuredCommand(
 export async function loadProject(source: ProjectSource, options: Options = {}): Promise<{
   registry: Map<string, Binding>; limits?: Quotas;
 }> {
-  const { registry, limits } = await project(source, true, [], options);
+  const { registry, limits } = await project(source, "load", [], options);
   return { registry, limits };
 }
 
 export async function listProject(file: ProjectSource, version?: string): Promise<Entry[]> {
-  const { entries } = await project(file, false, [], { version });
+  const { entries } = await project(file, "list", [], { version });
   // 构建和转导都保留原模板，只有展示时才知道调用方的入口。
   return entries;
 }
@@ -118,7 +120,7 @@ export async function candidateCommands(owner: ProjectDefinition, pins: Pins) {
     }
     try {
       const source = await selectProject(owner.file, name, ref);
-      const child = await project(await readProjectDefinition(source.file, source.doc), false, [parent], {});
+      const child = await project(await readProjectDefinition(source.file, source.doc), "list", [parent], {});
       imports.set(name, commandImport(source, child, at));
     } catch (error) {
       imports.set(name, { error });
@@ -165,9 +167,23 @@ function isComposition(action: unknown) {
   return typeof module === "string" && /\.ya?ml$/i.test(module);
 }
 
+// 和本地命令共用逐层选源、默认动作与可见性。托管要先查到声明及签名，
+// 待整个组合的来源和依赖核对完毕后才允许 import。
+type Selected = {
+  owner: ProjectDefinition; name: string; at: string; module?: string;
+  settings: Omit<Binding, "plugin">;
+};
+
+export async function selectAction(owner: ProjectDefinition, target: string, consumer?: string) {
+  const { selected } = await project(owner, "select", consumer ? [await realpath(consumer)] : [], { target });
+  if (!selected) throw new Error(owner.file + "：未找到" + (consumer ? "公开" : "") + "动作 " + target);
+  return selected;
+}
+
 // 每个声明文件有自己的运行表。向上层只传公开条目，组合闭包仍使用声明处的表。
-async function project(source: ProjectSource, load: boolean, parents: string[], options: Options): Promise<{
+async function project(source: ProjectSource, mode: "load" | "list" | "select", parents: string[], options: Options): Promise<{
   registry: Map<string, ProjectBinding>; limits?: Quotas; entries: Entry[];
+  selected?: Selected;
   expand: ReturnType<typeof projectCommands>["expand"];
 }> {
   const file = typeof source === "string" ? resolve(source) : source.file;
@@ -181,7 +197,8 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
   const selection = options.version === undefined ? undefined : selectVersion(Object.keys(refs), file, options.version);
   // 仅直接命令按动作名裁剪。选中 YAML 动作后，其内部请求仍可使用声明处的完整运行表。
   let { target } = options;
-  if (target !== undefined && isComposition(definition.actions[target])) target = undefined;
+  if (mode !== "select" && target !== undefined && isComposition(definition.actions[target])) target = undefined;
+  let selected: Selected | undefined;
   const registry = new Map<string, ProjectBinding>();
   const dev = new Map<string, ProjectBinding>();
   const entries: Entry[] = [];
@@ -211,13 +228,14 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
     }
     if (ref) {
       // 显式选版只作用于本层；子项目自己的依赖遵循它的锁。
-      const selected = group === "plugins" && selection?.alias === name ? selection.version : undefined;
-      const source = await selectProject(file, name, ref, selected);
+      const requested = group === "plugins" && selection?.alias === name ? selection.version : undefined;
+      const source = await selectProject(file, name, ref, requested);
       const dependency = await readProjectDefinition(source.file, source.doc);
       const childTarget = target === name ? dependency.defaultAction : target?.slice(name.length + 1);
       if (target === name && !childTarget) return;
-      const child = await project(dependency, load, chain, { target: childTarget });
-      if (!load && group === "plugins") imports.set(name, commandImport(source, child, at));
+      const child = await project(dependency, mode, chain, { target: childTarget });
+      if (child.selected) selected = child.selected;
+      if (mode === "list" && group === "plugins") imports.set(name, commandImport(source, child, at));
       for (const item of child.entries) {
         const binding = item.kind === "action" ? child.registry.get(item.name) : undefined;
         const qualified = name + "." + item.name;
@@ -234,7 +252,9 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
     const module = "native" in spec ? undefined : text(spec.module, at + ".module");
     const settings = await bindingOptions(spec, base, at, limits, version);
     let binding: Binding | undefined;
-    if (load) {
+    if (mode === "select") {
+      selected = { owner: definition, name, at, module, settings };
+    } else if (mode === "load") {
       if (!module) {
         const { nativePlugin } = await import("./native.ts");
         binding = { ...settings, plugin: nativePlugin(file, spec) };
@@ -266,7 +286,7 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
     && !entries.some(item => item.kind === "action" && item.name === defaultAction)) {
     throw new Error(file + " defaultAction：" + defaultAction + " 不是公开动作");
   }
-  if (!load) {
+  if (mode === "list") {
     for (const { name, spec, targets } of commands.declarations()) {
       const at = file + " exports.cli." + name;
       checkName(name, at);
@@ -282,5 +302,5 @@ async function project(source: ProjectSource, load: boolean, parents: string[], 
     }
   }
   // 作者命令另取扩展表；已导出的组合不能借作者命令访问开发依赖。
-  return { registry: dev.size ? new Map([...registry, ...dev]) : registry, limits, entries, expand: commands.expand };
+  return { registry: dev.size ? new Map([...registry, ...dev]) : registry, limits, entries, selected, expand: commands.expand };
 }

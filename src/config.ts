@@ -104,23 +104,27 @@ export function moduleParts(module: string, location: string) {
   return { path, member };
 }
 
+export function inputPaths(value: unknown, at: string) {
+  if (!isStringArray(value)) throw new Error(at + "：需要 JSON Pointer 字符串数组");
+  for (const path of value) checkSlot(path, at);
+  return value;
+}
+
 export async function bindingOptions(
   spec: Record<string, unknown>, base: string, location: string, limits?: Quotas, fallback = "local",
 ): Promise<Omit<Binding, "plugin">> {
-  const { version = fallback, readOnly, slots } = spec;
+  const { version = fallback, readOnly } = spec;
   if (typeof version !== "string" || !version.trim()) throw new Error(location + ".version：需要非空字符串");
   if (readOnly !== undefined && typeof readOnly !== "boolean") throw new Error(location + ".readOnly：需要布尔值");
-  if (slots !== undefined && !isStringArray(slots)) {
-    throw new Error(location + ".slots：需要 JSON Pointer 字符串数组");
-  }
-  for (const slot of slots ?? []) checkSlot(slot, location + ".slots");
+  const slots = spec.slots === undefined ? undefined : inputPaths(spec.slots, location + ".slots");
+  const opaque = spec.opaque === undefined ? undefined : inputPaths(spec.opaque, location + ".opaque");
   const uses = "uses" in spec ? readQuotas(spec.uses, location + ".uses", "uses") : undefined;
   for (const key of Object.keys(uses ?? {})) {
     if (!limits || !Object.hasOwn(limits, key)) {
       throw new Error(location + ".uses：共享 limits 未定义额度 " + key);
     }
   }
-  const options = { version, readOnly, slots, ...loadContract(spec, base, location), uses };
+  const options = { version, readOnly, slots, opaque, ...loadContract(spec, base, location), uses };
   if (spec.callbacks === undefined) return options;
   if (!object(spec.callbacks)) throw new Error(location + ".callbacks：需要以 JSON Pointer 为键的对象");
   const callbacks: NonNullable<Binding["callbacks"]> = {};
@@ -174,7 +178,7 @@ export async function loadBinding(
   const location = path + " plugins." + name;
   checkName(name, location);
   const spec = typeof entry === "string" ? { module: entry } : entry;
-  checkFields(spec, location, ["module", "version", "readOnly", "slots", "schema", "resultSchema", "uses", "callbacks"]);
+  checkFields(spec, location, ["module", "version", "readOnly", "slots", "opaque", "schema", "resultSchema", "uses", "callbacks"]);
   if (typeof spec.module !== "string" || !spec.module.trim()) throw new Error(location + ".module：需要模块路径");
   const base = dirname(resolve(path));
   const options = await bindingOptions(spec, base, location, limits);

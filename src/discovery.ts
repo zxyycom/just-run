@@ -89,10 +89,10 @@ function detail(item: Entry, root: string, defaultCli?: string, version?: string
     return { ...summary(item), help: expand(item.help), example: typeof example === "string" ? expand(example) : example };
   }
   const contract = "spec" in item ? item.spec : item;
-  const { schema, resultSchema, callbacks, slots, readOnly, uses } = contract;
+  const { schema, resultSchema, callbacks, slots, opaque, readOnly, uses } = contract;
   return {
     ...summary(item), help: item.help, example: typeof example === "string" ? example.replaceAll("{name}", () => item.name) : example,
-    schema, resultSchema, callbacks, slots, readOnly, uses,
+    schema, resultSchema, callbacks, slots, opaque, readOnly, uses,
   };
 }
 

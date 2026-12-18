@@ -1,0 +1,10 @@
+run:
+  $svc.request:
+    config: ./service.yaml
+    id: sample-1
+    wait: true
+    request:
+      run:
+        $choose:
+          from: {$candidates: {round: 1}}
+          by: {$stable: {}}

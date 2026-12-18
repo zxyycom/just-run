@@ -126,8 +126,41 @@ async function nested() {
   console.log("重试与嵌套让出", events.join(" → "));
 }
 
+async function availability() {
+  const remaining: number[] = [];
+  const scheduler = createScheduler({ cpu: 100 }, undefined, (_, free) => remaining.push(free.cpu));
+  scheduler.setLimit("cpu", 10);
+  scheduler.setLimit("cpu", 10);
+  scheduler.setLimit("cpu", 100);
+  assert.deepEqual(remaining, [10, 100], "同一轮连续调额保留短暂低水位，同值写入不重复提醒");
+
+  let saved: { calls: Json; scheduler: unknown } | undefined;
+  const runtime = createRuntime(new Map([["use", {
+    version: "1", uses: { cpu: 60 },
+    plugin: { default(_, ctx) {
+      assert(!ctx.setUsage({ cpu: 91 }).ok, "共享有余额，批内上限仍生效");
+      assert(ctx.setUsage({ cpu: 80 }).ok);
+      return null;
+    } },
+  }]]), [], scheduler, async () => {
+    if (runtime.status("sample", "hold") === "done") {
+      saved ??= { calls: runtime.snapshot(), scheduler: scheduler.snapshot() };
+    }
+  });
+  await runtime.run([task("hold", "use")], "sample", undefined, { limits: { cpu: 90 } });
+  assert.deepEqual(remaining, [10, 100, 40, 20, 100], "只跟踪共享余额，拒绝的增量不生效，结算归还");
+
+  // 调用已写入成功结果，调度票据尚未归还。重启补结算也必须让低水位规则复位。
+  assert(saved, "应保存结算前的成功结果与调度票据");
+  const recovered: { cpu: number; notify: boolean }[] = [];
+  const restored = createScheduler({}, saved.scheduler, (_, free, notify) => recovered.push({ cpu: free.cpu, notify }));
+  createRuntime(new Map(), saved.calls, restored);
+  assert.deepEqual(recovered, [{ cpu: 100, notify: false }], "补结算恢复余量，但不在恢复期间抢先唤醒");
+}
+
 const timeout = setTimeout(() => assert.fail("调度验收超时，检查等待、调额和实际结算"), 5000);
 try {
+  await availability();
   await batches();
   await nested();
 } finally {

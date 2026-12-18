@@ -1,0 +1,227 @@
+// node workflows/service-client.ts：两个项目只挂载服务项目，业务动作只存在于回环服务。
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { createServer, request, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { connect } from "../src/client.ts";
+import { object, type Json } from "../src/model.ts";
+import { loadProject } from "../src/project.ts";
+import { expand } from "../src/request.ts";
+import { createRuntime } from "../src/runtime.ts";
+import { serve } from "../src/server.ts";
+
+await using dir = await mkdtempDisposable(join(tmpdir(), "jr-service-client-"));
+const file = (name: string) => join(dir.path, name);
+process.env.JR_HOME = file("home");
+
+async function consumer(name: string) {
+  await mkdir(file(name));
+  const manifest = file(name + "/jr.yaml");
+  const svc = resolve(import.meta.dirname, "../plugins/just-run/service/jr.yaml");
+  await writeFile(manifest, JSON.stringify({ plugins: { svc } }));
+  const { registry } = await loadProject(manifest);
+  return async (action: string, input: Json, signal?: AbortSignal) => {
+    const tasks = expand({ defs: { base: { text: "outer" } }, run: { ["$svc." + action]: input } }, registry);
+    const timeout = AbortSignal.timeout(8000);
+    const [row] = await createRuntime(registry).run(tasks, name, signal ? AbortSignal.any([signal, timeout]) : timeout);
+    return row.result;
+  };
+}
+
+async function listen(server: Server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  return "127.0.0.1:" + address.port;
+}
+
+const first = await consumer("first");
+const second = await consumer("second");
+const port = createServer();
+const address = await listen(port);
+await port[Symbol.asyncDispose]();
+const auth = { tokenEnv: "JR_TEST_USER", adminTokenEnv: "JR_TEST_ADMIN" };
+process.env[auth.tokenEnv] = randomUUID();
+process.env[auth.adminTokenEnv] = randomUUID();
+const config = file("service.yaml");
+await writeFile(config, JSON.stringify({
+  listen: address, state: "state.json", auth,
+  init: { limits: { cpu: 0 }, plugins: {
+    echo: { module: "./echo.mjs", slots: ["/from"], opaque: ["/payload"] },
+    held: { module: "./echo.mjs", uses: { cpu: 1 } },
+  } },
+}));
+await writeFile(file("echo.mjs"), `
+  import { appendFileSync } from "node:fs";
+  export default async (input, ctx) => {
+    appendFileSync(new URL("calls", import.meta.url), input.text + ";");
+    if (input.text === "failed") ctx.fail("已失败");
+    if (input.text === "unconfirmed") {
+      await ctx.save({ ticket: 1 });
+      throw new Error("回执中断");
+    }
+    return input;
+  };
+`);
+
+const service = await serve(config);
+try {
+  const user = { config, tokenEnv: auth.tokenEnv };
+  // 旧客户端会校验整张表，不能把带新字段的声明混进普通数组映射。
+  const legacySlots = await fetch("http://" + address + "/slots", {
+    headers: { Authorization: "Bearer " + process.env[user.tokenEnv] }, signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(legacySlots.status, 200);
+  assert.deepEqual(await legacySlots.json(), { held: [] });
+  const job = { ...user, id: "sample-1" };
+  const sample = { ...job, request: { run: { $echo: { text: "hello" } } } };
+  const done = await first("request", { ...sample, wait: true });
+  assert.partialDeepStrictEqual(done, {
+    id: job.id, status: "done", items: [{ status: "done", result: { text: "hello" } }],
+  });
+  assert.deepEqual(await second("query", job), done);
+  assert.deepEqual(await first("request", sample), done);
+  await assert.rejects(first("request", { ...job, request: { run: { $echo: { text: "other" } } } }),
+    { id: job.id, statusCode: 409, message: /sample-1.*409/ });
+  await assert.rejects(second("query", { config, id: job.id }), { id: job.id, statusCode: 401, message: /sample-1.*401/ });
+
+  const legacy = await second("status", job);
+  assert(object(legacy) && typeof legacy.stdout === "string");
+  assert.deepEqual(JSON.parse(legacy.stdout), done);
+  assert.partialDeepStrictEqual(legacy, { stderr: "", exitCode: 0 });
+  const missing = await second("wait", { ...user, id: "missing" });
+  assert(object(missing) && typeof missing.stderr === "string");
+  assert.match(missing.stderr, /404/);
+  assert.partialDeepStrictEqual(missing, { stdout: "", exitCode: 1 });
+
+  await assert.rejects(second("query", sample), /request.*schema/);
+  await assert.rejects(first("request", { ...sample, start: true }), /start.*schema/);
+  await assert.rejects(first("request", { ...job, request: "input.yaml" }), /request.*schema/);
+  await assert.rejects(first("request", { ...job, request: { ...sample.request, scheduler: { connect: address } } }),
+    /sample-1.*scheduler/);
+  await assert.rejects(first("request", { ...job, request: { run: { $echo: { from: { $file: "calls" } } } } }),
+    /--inputs.*授权/);
+  const admin = await connect({ config, tokenEnv: auth.adminTokenEnv });
+  assert.partialDeepStrictEqual(await admin.list(), { total: 1, items: [{ id: job.id }] });
+  assert.equal(await readFile(file("calls"), "utf8"), "hello;");
+  console.log("两个项目共享原回执、同号重放与冲突、授权和旧命令动作通过");
+
+  const queued = { ...user, id: "queued" };
+  const held = { run: { $held: { text: "later" } } };
+  assert.partialDeepStrictEqual(await first("request", { ...queued, request: held }),
+    { id: queued.id, status: "queued", items: [{ status: "queued" }] });
+  await admin.control(queued.id, "pause");
+  assert.partialDeepStrictEqual(await second("query", { ...queued, wait: true }),
+    { id: queued.id, status: "paused", items: [{ status: "paused" }] });
+  await admin.control(queued.id, "resume");
+  await admin.control(queued.id, "stop");
+  assert.partialDeepStrictEqual(await second("query", { ...queued, wait: true }),
+    { id: queued.id, status: "cancelled", items: [{ status: "cancelled" }] });
+
+  // PUT 由真实服务受理。首次等待断线，第二次由调用方主动中止，随后仍能按原号续查。
+  let interrupted = false;
+  const submissions: string[] = [];
+  let badSlots: { status: number; body: Json } | undefined;
+  const stop = new AbortController();
+  await using relay = createServer((req, res) => {
+    if (req.url === "/slots" && badSlots) {
+      res.writeHead(badSlots.status, { "X-Just-Run": "1" });
+      return res.end(JSON.stringify(badSlots.body));
+    }
+    if (req.method === "PUT" && req.url?.startsWith("/jobs/")) submissions.push(req.url);
+    if (req.method === "GET" && req.url === "/jobs/rejoin") {
+      if (!interrupted) {
+        interrupted = true;
+        return req.socket.destroy();
+      }
+      stop.abort();
+    }
+    if (req.method === "PUT" && req.url === "/jobs/mismatch") {
+      res.writeHead(200, { "X-Just-Run": "1" });
+      return res.end(JSON.stringify(done));
+    }
+    if (req.url === "/jobs/incomplete") {
+      res.writeHead(200, { "X-Just-Run": "1" });
+      return res.end(JSON.stringify({ id: "incomplete", status: "done", items: [{ id: "first", status: "done" }] }));
+    }
+    if (req.url === "/jobs/malformed") {
+      res.writeHead(502, { "X-Just-Run": "1" });
+      return res.end("not JSON");
+    }
+    const upstream = request("http://" + address + req.url, { method: req.method, headers: req.headers }, reply => {
+      res.writeHead(reply.statusCode!, reply.headers);
+      reply.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
+  const rejoin = { connect: await listen(relay), tokenEnv: user.tokenEnv, id: "rejoin", wait: true };
+  await assert.rejects(first("request", { ...rejoin, request: held }), { id: rejoin.id, message: /rejoin.*连接/ });
+  assert(interrupted);
+  assert(!stop.signal.aborted);
+  await assert.rejects(first("query", rejoin, stop.signal), { id: rejoin.id, message: /rejoin.*已停止等待/ });
+  assert(stop.signal.aborted);
+  assert.partialDeepStrictEqual(await admin.query(rejoin.id), { id: rejoin.id, status: "queued" });
+  await admin.manage("set-limit", { name: "cpu", value: 1 });
+  assert.partialDeepStrictEqual(await second("query", rejoin),
+    { id: rejoin.id, status: "done", items: [{ result: { text: "later" } }] });
+  assert.deepEqual(submissions, ["/jobs/rejoin"]);
+  assert.partialDeepStrictEqual(await admin.list(), { total: 3, items: [{ id: rejoin.id, status: "done" }] });
+  assert.equal(await readFile(file("calls"), "utf8"), "hello;later;");
+  await assert.rejects(first("request", { ...rejoin, id: "mismatch", request: held }),
+    { id: "mismatch", statusCode: 200, message: /mismatch.*回执/ });
+  await assert.rejects(second("query", { ...rejoin, id: "incomplete" }),
+    { id: "incomplete", statusCode: 200, message: /incomplete.*回执/ });
+  await assert.rejects(second("query", { ...rejoin, id: "malformed" }),
+    { id: "malformed", statusCode: 502, message: /malformed.*502/ });
+  for (const status of [200, 202]) {
+    badSlots = { status, body: status === 200 ? { echo: 42 } : null };
+    await assert.rejects(first("request", { ...rejoin, id: "bad-slots", request: sample.request }),
+      { id: "bad-slots", statusCode: status, message: /bad-slots.*HTTP .*槽/ });
+  }
+  badSlots = undefined;
+  assert.deepEqual(submissions, ["/jobs/rejoin", "/jobs/mismatch"], "槽表无效时不能尝试提交");
+
+  // 外层也有 defs.base；只有服务知道 /from 是槽，合并两次调用时应整体替换。
+  const scoped = await first("request", { ...user, id: "scope", wait: true, request: {
+    defs: { base: { text: "inner" } },
+    tasks: [
+      { id: "ref", run: { $echo: { $ref: "#/defs/base" } } },
+      { id: "merge", run: { $echo: { text: "slot", from: { $merge: [
+        { $held: {} }, { $echo: { text: "last" } },
+      ] } } } },
+      // 子动作的 /payload 仍是数据，而未声明的同名 request 字段仍应展开。
+      { id: "nested", run: { $echo: { text: "nested", from: { $echo: {
+        payload: { $ref: "#/not-here" }, request: { $ref: "#/defs/base" },
+      } } } } },
+    ],
+  } });
+  assert(object(scoped) && scoped.status === "done" && Array.isArray(scoped.items));
+  assert.deepEqual(scoped.items.map(item => {
+    assert(object(item));
+    return { id: item.id, result: item.result };
+  }), [
+    { id: "ref", result: { text: "inner" } },
+    { id: "merge", result: { text: "slot", from: { $echo: { text: "last" } } } },
+    { id: "nested", result: { text: "nested", from: { $echo: {
+      payload: { $ref: "#/not-here" }, request: { text: "inner" },
+    } } } },
+  ]);
+
+  for (const status of ["failed", "unconfirmed"]) {
+    const request = { run: { $echo: { text: status } } };
+    await first("request", { ...user, id: status, request });
+    assert.partialDeepStrictEqual(await second("query", { ...user, id: status, wait: true }),
+      { id: status, status, items: [{ status }] });
+  }
+  assert.partialDeepStrictEqual(await admin.list(), { total: 6 });
+  const calls = (await readFile(file("calls"), "utf8")).split(";").filter(Boolean);
+  assert.deepEqual(calls.sort(), ["hello", "later", "inner", "slot", "nested", "failed", "unconfirmed"].sort());
+  console.log("内外引用与槽位合并、立即回执、暂停、取消、断线和中止等待后续查、协议错误、失败与受理不明通过");
+} finally {
+  await service.close();
+}

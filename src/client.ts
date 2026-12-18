@@ -4,6 +4,8 @@ import { createReadStream } from "node:fs";
 import { link, open, unlink } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
+import receiptSchema from "../plugins/just-run/service/receipt.schema.json" with { type: "json" };
+import { validator } from "../plugins/schema/index.ts";
 import { fingerprint } from "./blobs.ts";
 import { readDocument } from "./config.ts";
 import type { Resolvers } from "./inputs.ts";
@@ -33,8 +35,8 @@ export function tokenFrom(name: unknown) {
   return value;
 }
 
-export function validId(id: string) {
-  return /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/.test(id);
+export function validId(id: unknown): id is string {
+  return typeof id === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/.test(id);
 }
 
 export function checkId(id: string) {
@@ -85,9 +87,30 @@ async function start(config: string) {
   }
 }
 
-export async function connect(options: Connection = {}) {
+// 只有旧命令入口传入启动器。单独打包结构化动作时可裁掉启动器及服务端依赖。
+export function connect(options: Connection = {}) {
+  return openClient(options, options.start ? start : undefined);
+}
+
+function protocolError(res: Response, message: string) {
+  return Object.assign(new Error("HTTP " + res.status + "：" + message), { statusCode: res.status });
+}
+
+export function jobPending(status: Json) {
+  return status === "queued" || status === "running";
+}
+
+export function jobError(id: string, cause: unknown) {
+  if (cause instanceof Error && "id" in cause && cause.id === id) return cause;
+  const message = cause instanceof Error ? cause.message : "调度器调用失败";
+  const error = Object.assign(new Error("提交号 " + id + "：" + message, { cause }), { id });
+  if (object(cause) && typeof cause.statusCode === "number") Object.assign(error, { statusCode: cause.statusCode });
+  return error;
+}
+
+export async function openClient(options: Omit<Connection, "start"> & { signal?: AbortSignal }, launch?: typeof start) {
   if (options.config !== undefined && options.connect !== undefined) throw new Error("config 与 connect 只能指定一个");
-  if (options.start && !options.config) throw new Error("--start 必须指定受信 --config");
+  if (launch && !options.config) throw new Error("--start 必须指定受信 --config");
   const config = options.config !== undefined ? await readDocument(options.config) : undefined;
   if (config !== undefined && (!object(config) || typeof config.listen !== "string")) {
     throw new Error("调度器配置缺少 listen");
@@ -99,9 +122,10 @@ export async function connect(options: Connection = {}) {
   const authorization = token ? { Authorization: "Bearer " + token } : {};
   async function send(path: string, init: RequestInit = {}, probe = false) {
     let res: Response;
+    const timeout = AbortSignal.timeout(path.startsWith("/blobs/") ? 600_000 : 15_000);
     try {
       res = await fetch(url.origin + path, {
-        ...init, redirect: "error", signal: AbortSignal.timeout(path.startsWith("/blobs/") ? 600_000 : 15_000),
+        ...init, redirect: "error", signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
         headers: { Connection: "close", ...(!probe && authorization), ...init.headers },
       });
     } catch (cause) {
@@ -111,34 +135,37 @@ export async function connect(options: Connection = {}) {
     }
     if (res.headers.get("x-just-run") !== "1") {
       await res.body?.cancel();
-      throw new Error(url.origin + "：端口冲突或不兼容的 Just Run 服务");
+      throw protocolError(res, url.origin + "：端口冲突或不兼容的 Just Run 服务");
     }
     return res;
   }
 
   async function json(res: Response): Promise<Json> {
-    const data: unknown = await res.json().catch(() => { throw new Error("调度器未返回有效 JSON"); });
+    const data: unknown = await res.json().catch(() => { throw protocolError(res, "调度器未返回有效 JSON"); });
     if (!res.ok) {
       const message = object(data) && typeof data.error === "string" ? data.error : "调度器请求失败";
-      throw Object.assign(new Error("HTTP " + res.status + "：" + message), { statusCode: res.status });
+      throw protocolError(res, message);
     }
     return data as Json;
   }
-  async function request(path: string, method = "GET", value?: Json) {
-    return json(await send(path, value === undefined ? { method } : {
+  function jsonInit(method: string, value?: Json): RequestInit {
+    return value === undefined ? { method } : {
       method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
-    }));
+    };
+  }
+  async function request(path: string, method = "GET", value?: Json) {
+    return json(await send(path, jsonInit(method, value)));
   }
   let response: Response;
   try {
     response = await send("/health", {}, true);
   } catch (error) {
-    if (!options.start || !options.config || !object(error) || !error.refused) throw error;
+    if (!launch || !options.config || !object(error) || !error.refused) throw error;
     if (object(config?.auth) && (!token ||
         ![tokenFrom(config.auth.tokenEnv), tokenFrom(config.auth.adminTokenEnv)].includes(token))) {
       throw new Error("启动授权不匹配，请指定 --token-env");
     }
-    await start(options.config);
+    await launch(options.config);
     response = await send("/health", {}, true);
   }
   if (token) {
@@ -148,7 +175,7 @@ export async function connect(options: Connection = {}) {
   const health = await json(response);
   if (!object(health) || health.service !== "just-run" || health.version !== 1 ||
       typeof health.instance !== "string" || typeof health.admin !== "boolean") {
-    throw new Error("入口不是兼容的 Just Run 调度器");
+    throw protocolError(response, "入口不是兼容的 Just Run 调度器");
   }
 
   function job(id: string) {
@@ -191,25 +218,31 @@ export async function connect(options: Connection = {}) {
     }
   }
 
-  async function submit(id: string, value: Json, inputBase?: string, resolvers?: Resolvers): Promise<Json> {
+  // 提交回执也必须在进入等待前核对，不能用下一次成功的查询掩盖错号或缺项。
+  async function receipt(id: string, response: Response) {
+    const value = await json(response);
+    const valid = validator(receiptSchema, "批次回执");
+    if (!object(value) || value.id !== id || !valid?.(value)) {
+      throw protocolError(response, "调度器返回的回执不完整或提交号不符");
+    }
+    return value;
+  }
+
+  async function submit(id: string, value: Json, inputBase?: string, resolvers?: Resolvers) {
     const path = job(id);
-    const slots = await request("/slots");
-    const { prepareInputs } = await import("./inputs.ts");
-    value = await prepareInputs(value, slots, upload, inputBase, resolvers);
+    const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" } });
+    const slots = await json(response);
+    const { prepareInputs, InvalidSlots } = await import("./inputs.ts");
     try {
-      return await request(path, "PUT", value);
+      value = await prepareInputs(value, slots, upload, inputBase, resolvers);
+      return await receipt(id, await send(path, jsonInit("PUT", value)));
     } catch (error) {
-      if (error instanceof Error) error.message = "提交号 " + id + "：" + error.message;
-      throw error;
+      throw jobError(id, error instanceof InvalidSlots ? protocolError(response, error.message) : error);
     }
   }
 
   async function query(id: string) {
-    const value = await request(job(id));
-    if (!object(value) || value.id !== id || typeof value.status !== "string" || !Array.isArray(value.items)) {
-      throw new Error("查询失败：调度器返回的回执不完整");
-    }
-    return value;
+    return receipt(id, await send(job(id)));
   }
   return {
     health, submit, query, upload, download,
@@ -217,8 +250,8 @@ export async function connect(options: Connection = {}) {
     async wait(id: string) {
       for (;;) {
         const value = await query(id);
-        if (value.status !== "running" && value.status !== "queued") return value;
-        await delay(250);
+        if (!jobPending(value.status)) return value;
+        await delay(250, undefined, { signal: options.signal });
       }
     },
     control(id: string, op: "pause" | "resume" | "stop" | "rerun" | "cleanup", item?: string) {

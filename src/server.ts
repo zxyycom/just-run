@@ -118,7 +118,12 @@ export async function serve(configPath: string) {
     const requireAdmin = () => { if (!admin) fail(403, "需要管理权限"); };
 
     if (method === "GET" && path === "/health") return { service: "just-run", version: 1, instance, admin };
-    if (method === "GET" && path === "/slots") return await host.slots();
+    if (method === "GET" && path === "/slots") {
+      const slots = await host.slots();
+      if (req.headers["x-just-run-slots"] === "opaque") return slots;
+      // 旧客户端只认识数组。隐藏不能正确展开的动作，而不是让整张表失效。
+      return Object.fromEntries(Object.entries(slots).filter(([, value]) => Array.isArray(value)));
+    }
     if (method === "GET" && path === "/jobs") {
       const params = new URL(req.url!, url).searchParams;
       return await host.list(page(params, "offset", 0, 0, Number.MAX_SAFE_INTEGER), page(params, "limit", 50, 1, 100));

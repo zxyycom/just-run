@@ -1,0 +1,3 @@
+plugins:
+  svc: ../../plugins/just-run/service/jr.yaml
+  rank: ./rank/jr.yaml

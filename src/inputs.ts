@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { nested } from "./bindings.ts";
 import { fingerprint } from "./blobs.ts";
+import { inputPaths } from "./config.ts";
 import { child, object, type Json } from "./model.ts";
 import { expandRequest } from "./request.ts";
 
@@ -27,6 +28,29 @@ async function supply(upload: Upload, digest: string, path: string) {
   }
 }
 
+// 只把服务声明的损坏作为协议错误，不能把本地请求或文件授权失败归到 /slots。
+export class InvalidSlots extends Error {}
+
+function readSlots(value: unknown) {
+  const registry = new Map<string, { slots: string[]; opaque?: string[] }>();
+  if (!object(value)) throw new InvalidSlots("调度器未提供调用槽");
+  for (const [name, entry] of Object.entries(value)) {
+    const at = "调用槽 " + name;
+    try {
+      if (Array.isArray(entry)) registry.set(name, { slots: inputPaths(entry, at) });
+      else {
+        if (!object(entry) || Object.keys(entry).some(key => key !== "slots" && key !== "opaque")) {
+          throw new Error(at + "：需要槽位数组或 slots、opaque 声明");
+        }
+        registry.set(name, { slots: inputPaths(entry.slots, at), opaque: inputPaths(entry.opaque, at + ".opaque") });
+      }
+    } catch (cause) {
+      throw new InvalidSlots(cause instanceof Error ? cause.message : at + " 无效", { cause });
+    }
+  }
+  return registry;
+}
+
 // 省略基准目录时只检查声明，不允许读本地文件。普通数据中的同名字段不触发读取。
 export async function prepareInputs(
   request: Json,
@@ -36,15 +60,7 @@ export async function prepareInputs(
   resolvers: Resolvers = {},
 ): Promise<Json> {
   // 展开与本地调用使用同一套槽位和合并规则；客户端不加载或执行服务插件。
-  if (!object(slots)) throw new Error("调度器未提供调用槽");
-  const registry = new Map<string, { slots: string[] }>();
-  for (const [name, paths] of Object.entries(slots)) {
-    if (!Array.isArray(paths) || !paths.every(path => typeof path === "string")) {
-      throw new Error(name + "：需要输入槽位数组");
-    }
-    registry.set(name, { slots: paths });
-  }
-
+  const registry = readSlots(slots);
   const { tasks, schedule } = expandRequest(request, registry);
   const inputs: { target: Record<string, Json>; location: string; value: string; lookup?: Resolver }[] = [];
 

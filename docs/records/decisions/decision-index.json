@@ -16,9 +16,10 @@
       "261217-separate-generation-from-providers": "sha256:ec22818ab06b0e06748573d61b253e83fea9f749ec1fd4ba06d8782ff6ff112a",
       "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee",
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
-      "261218-design-for-the-next-consumer": "sha256:3a7dc55d080c6d90db706921b9aafefa2eacdf8af848656576223c22d0b98e22",
+      "261218-design-for-the-next-consumer": "sha256:9ab7c9d26f8aeb602f9da308ea9be5f3ac4f3cced8aa0f6d99751baebbe74f68",
       "261218-preserve-composition-in-plugin-packages": "sha256:cdd0f7142934e709997846416b0b75dc82540c56b0022ba05b8c01566e489827",
       "261218-respect-data-boundaries-in-manifests": "sha256:957690b5a0e2393a017f7af9f02637e1424072e37bec44c3c71579c66a8cf8ac",
+      "261218-separate-waiting-from-hosting": "sha256:2cab14cb2e359735e68d531bf9b31f7d8ec74d0c49915a8fc07ba8bc3232385c",
       "261218-use-source-without-publishing": "sha256:bef09517e5933a4dc1cb471beeeaa939494addd0b17a5010ceab6c08abfe326a"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -256,6 +257,23 @@
         "just-run",
         "project-manifest",
         "schema"
+      ],
+      "relations": []
+    },
+    "261218-separate-waiting-from-hosting": {
+      "name": "separate-waiting-from-hosting",
+      "sourcePath": "261218-separate-waiting-from-hosting.md",
+      "title": "把等待结果与托管执行分开",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T07:07:44Z",
+      "purpose": "让调用方选择何时返回，不因等待方式改变同一项工作的执行约定",
+      "background": "本地运行通常等结果，托管通常先回执，容易误把客户端是否等待当作动作或宿主的属性",
+      "decision": "底层按异步执行组织，同一次托管提交可以等待结果或先取回执，等待策略不改变接管和恢复语义",
+      "tags": [
+        "hosting",
+        "just-run",
+        "request-management"
       ],
       "relations": []
     },

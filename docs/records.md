@@ -1,6 +1,6 @@
 # Just Run 设计记录
 
-按问题查设计理由，按“当前用法”查操作步骤和验证依据。规划改动时再核对[已采用的后续方向](#已采用的后续方向)。
+设计工具时，先说明**提供什么、依赖什么、哪些选择留给使用方、如何调用**。让另一个项目只靠公开契约尝试接入，再根据它无法完成的步骤判断是否需要改实现。下表按问题给出取舍和当前用法；规划改动时再核对[已采用的后续方向](#已采用的后续方向)。
 
 ## 已落实的决策
 
@@ -23,7 +23,8 @@
 
 ## 已采用的后续方向
 
-[把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)尚未完整落实。修改根清单或示例时，按[清单维护规则](development.md#维护根清单)在普通项目中验证。
+- [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：修改根清单或示例时，按[清单维护规则](development.md#维护根清单)在普通项目中验证。
+- [把等待结果与托管执行分开](records/decisions/261218-separate-waiting-from-hosting.md)：目标是在提交时选择等结果或先取回执。当前[托管命令](hosting.md#根据回执继续)先用 `batch submit` 提交，需要等时再用 `batch wait`，两步使用同一提交号。
 
 ## 候选决策
 
@@ -41,3 +42,7 @@
 ## 托管选型
 
 [调度中心选型调查](records/investigations/261213-simplify-generate-service.md)是 2026-12-13 的正式调查节选。它静态比较了现成服务和嵌入式队列，说明批量入队与整批接管的区别。断线和重启场景是验收建议。当前托管行为见[托管说明](hosting.md)、[服务回执](../workflows/service.ts)、[快照写入](../src/store.ts)和[原单接续](../workflows/generate.ts)。
+
+## 项目托管与触发
+
+已有 `jr-service` 能否直接托管业务项目？见[常驻应用调查](records/investigations/261218-embed-runtime-and-triggers.md)的来源对照实验和触发器建议。当前接入方式见[激活项目动作](hosting.md#激活项目动作)和[进程内嵌入](plugins.md#嵌入运行时)。

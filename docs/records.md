@@ -1,23 +1,30 @@
 # Just Run 设计记录
 
-按要修改的行为查设计理由。表中的“当前用法”指向负责说明现行行为的文档或验证脚本。
+按要修改的行为查设计理由。先看[已落实的决策](#已落实的决策)了解现行行为，规划改动时再核对[已采用的后续方向](#已采用的后续方向)。
 
-## 已采用的决策
+## 已落实的决策
 
 | 问题 | 决策 | 当前用法 |
 | --- | --- | --- |
+| 业务逻辑和使用方的选择怎么分？ | [用第二个项目检验工具能否复用](records/decisions/261218-design-for-the-next-consumer.md) | [换一个命令名](../README.md#在另一个项目里复用) · [替换存储动作](../examples/plugin-callbacks.md#换一个存储动作) |
 | JR 如何组合和交付自己的命令？ | [用普通项目组合 JR](records/decisions/261217-compose-just-run-as-a-project.md) | [根清单](../jr.yaml) · [独立构建](development.md#独立构建-just-run) |
 | 清单和导出各自说明什么？ | [从项目清单理解依赖与公开入口](records/decisions/261217-describe-projects-through-manifests.md) | [路径与可见性](projects.md#路径与可见性) |
 | 哪个环境提供命令和动作？ | [显式选择项目与全局命令环境](records/decisions/261217-select-command-environments-explicitly.md) | [从目录找到入口](how-it-works.md#从目录找到入口) |
-| 下载新版会切换现有命令吗？ | [按项目交付命令和动作](records/decisions/261216-version-command-and-action-exports-together.md) | [安装与选版](installation.md#安装与选版) · [独立更新](../workflows/install.ts) |
+| 从 JR 发行源下载新版会切换现有命令吗？ | [按项目交付命令和动作](records/decisions/261216-version-command-and-action-exports-together.md) | [安装与选版](installation.md#安装与选版) · [独立更新](../workflows/install.ts) |
 | 普通函数怎样参与组合？ | [把普通函数作为最简插件动作](records/decisions/261217-bind-functions-as-actions.md) | [模块与声明](plugins.md#模块与声明) · [回调参数](plugins.md#回调参数) |
 | 引用什么时候触发执行？ | [区分声明复用、入口绑定和动作调用](records/decisions/261217-separate-declaration-expansion-from-calls.md) | [复用声明](projects.md#复用声明) · [请求引用](request-syntax.md#引用与合并) |
 | 哪些生成能力随使用方变化？ | [把通用生成流程与渠道适配分开](records/decisions/261217-separate-generation-from-providers.md) | [接入渠道](../plugins/generate/README.md) |
 | 安装后从哪里开始阅读？ | [随工具版本交付离线使用资料](records/decisions/261217-deliver-offline-usage-docs.md) | [查阅本机文档](installation.md#查阅本机文档) · [安装版验收](../workflows/bootstrap.ts) |
 | 文档和二进制文件怎样随版本交付？ | [在构建阶段准备项目资源](records/decisions/261217-prepare-project-resources-at-build-time.md) | [资源声明](distribution.md#随项目交付资源) · [离线修复](../workflows/resources.ts) |
 
-### 已采用、待完整落实
+## 已采用的后续方向
 
+这些取舍约束后续设计，尚未完整落实。实际命令见[安装与选版](installation.md#安装与选版)。
+
+- [让 pnpm 代管的依赖沿用 pnpm 语义](records/decisions/261218-delegate-node-dependencies-to-pnpm.md)：添加即可使用，命令部署另行选择。JR 发行源仍区分下载与启用。
+- [源码联调不占用发行版本](records/decisions/261218-use-source-without-publishing.md)：本地引用跟随源码，候选包隔离试装，正式版本按锁恢复。
+- [插件包保留组合能力，独立命令按入口自足](records/decisions/261218-preserve-composition-in-plugin-packages.md)：分别验证其他项目能否复用和独立入口能否脱离作者环境。
+- [显式引用数据，由对应插件解释内容](records/decisions/261218-respect-data-boundaries-in-manifests.md)：清单按需取用元数据和整份契约，Schema 内部引用保留原义。
 - [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：按[清单维护规则](development.md#维护根清单)核对普通项目能否复用。
 
 ## 候选决策

@@ -14,7 +14,12 @@
       "261217-select-command-environments-explicitly": "sha256:6b91c21413a20c3e0be185b6e60495ebd774b9af5f2722a001650673a716a134",
       "261217-separate-declaration-expansion-from-calls": "sha256:70b3cdc1eca9d297389a264c5280a074be1b99c7ed6ccdcbe1c5be2b6106a689",
       "261217-separate-generation-from-providers": "sha256:ec22818ab06b0e06748573d61b253e83fea9f749ec1fd4ba06d8782ff6ff112a",
-      "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee"
+      "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee",
+      "261218-delegate-node-dependencies-to-pnpm": "sha256:a4eda7e8ef5c1323e75b5798d72dca5c05f2913ed8a18cc4aabb2db23e55fa74",
+      "261218-design-for-the-next-consumer": "sha256:3a7dc55d080c6d90db706921b9aafefa2eacdf8af848656576223c22d0b98e22",
+      "261218-preserve-composition-in-plugin-packages": "sha256:4c124924d3ff14116c913ca2a4737f3ed8a09bd09b537154764899be56b6cab6",
+      "261218-respect-data-boundaries-in-manifests": "sha256:1e92a49df30b148d880d3faad0979bb44b1da1e8687465ae7d839924f3eb109a",
+      "261218-use-source-without-publishing": "sha256:3c34b0fc043bb9666ba518fbf64a1f6b88771d75f572c61e118f368c4b7fbb12"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -182,6 +187,92 @@
         "just-run",
         "project-authoring",
         "yaml"
+      ],
+      "relations": []
+    },
+    "261218-delegate-node-dependencies-to-pnpm": {
+      "name": "delegate-node-dependencies-to-pnpm",
+      "sourcePath": "261218-delegate-node-dependencies-to-pnpm.md",
+      "title": "让 pnpm 代管的依赖沿用 pnpm 语义",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T03:38:36Z",
+      "purpose": "使用者能从 JR 完成依赖操作，不用维护第二套版本选择和启用状态",
+      "background": "在 pnpm 的锁之外再记录启用版本，可能让 JS 导入和 JR 调用选中不同版本",
+      "decision": "由 pnpm 解析和锁定依赖，JR 协调环境、公开入口与显式命令部署",
+      "tags": [
+        "dependency-management",
+        "just-run",
+        "pnpm"
+      ],
+      "relations": []
+    },
+    "261218-design-for-the-next-consumer": {
+      "name": "design-for-the-next-consumer",
+      "sourcePath": "261218-design-for-the-next-consumer.md",
+      "title": "用第二个项目检验工具能否复用",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-18T03:38:14Z",
+      "purpose": "让使用方只靠公开说明和声明，就能把已有工具接入自己的工作",
+      "background": "给脚本加命令只解决了如何启动，固定的渠道与交互方式仍会迫使使用方改源码",
+      "decision": "用函数表达稳定逻辑，用声明组合动作，把默认选择放在能被替换的使用入口",
+      "tags": [
+        "architecture",
+        "just-run",
+        "project-authoring"
+      ],
+      "relations": []
+    },
+    "261218-preserve-composition-in-plugin-packages": {
+      "name": "preserve-composition-in-plugin-packages",
+      "sourcePath": "261218-preserve-composition-in-plugin-packages.md",
+      "title": "插件包保留组合能力，独立命令按入口自足",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T03:38:39Z",
+      "purpose": "让使用方换成安装包后仍能像引用源码一样挂载命令和调用动作",
+      "background": "把命令树只编译成可执行模块，直接调用正常，另一个项目却失去了可挂载的声明",
+      "decision": "插件包交付可组合的声明和运行依赖，mini 包只为指定入口带齐运行所需内容",
+      "tags": [
+        "cli",
+        "just-run",
+        "project-delivery"
+      ],
+      "relations": []
+    },
+    "261218-respect-data-boundaries-in-manifests": {
+      "name": "respect-data-boundaries-in-manifests",
+      "sourcePath": "261218-respect-data-boundaries-in-manifests.md",
+      "title": "显式引用数据，由对应插件解释内容",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T03:38:40Z",
+      "purpose": "让清单复用已有元数据和契约，保留数据本身的解释规则",
+      "background": "自动继承特定文件会隐藏来源，递归展开对象又会改写 JSON Schema 内部的引用",
+      "decision": "DSL 只负责按声明取值，Schema 插件统一处理动作、结果和回调契约",
+      "tags": [
+        "dsl",
+        "just-run",
+        "project-manifest",
+        "schema"
+      ],
+      "relations": []
+    },
+    "261218-use-source-without-publishing": {
+      "name": "use-source-without-publishing",
+      "sourcePath": "261218-use-source-without-publishing.md",
+      "title": "源码联调不占用发行版本",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T03:38:37Z",
+      "purpose": "让作者在开发时反复试用同一入口，保留正式发行版的可复现性",
+      "background": "把本地目录先发布再启用，连修改随包说明也可能迫使作者升版",
+      "decision": "联调显式引用源码，试装使用隔离项目，正式交付才固定版本和内容",
+      "tags": [
+        "just-run",
+        "project-authoring",
+        "project-delivery"
       ],
       "relations": []
     }

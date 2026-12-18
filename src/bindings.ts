@@ -1,6 +1,8 @@
 import { hash } from "node:crypto";
-import { Ajv } from "ajv";
+import { checksExpression, validate, validator } from "../plugins/schema/index.ts";
 import { child, object, type Binding, type Contract, type Json, type Registry, type Task } from "./model.ts";
+
+export { checkSchemas, validate } from "../plugins/schema/index.ts";
 
 // 拷贝请求、插件结果与快照，拒绝 JSON 序列化会悄悄丢失的值。
 export function asJson(value: unknown, location: string): Json {
@@ -30,46 +32,6 @@ export function digest(value: unknown): string {
   return hash("sha256", canonical);
 }
 
-const ajv = new Ajv({ ownProperties: true, addUsedSchema: false });
-
-function validator(schema: Contract["schema"], location: string) {
-  if (schema === undefined) return;
-  let check;
-  try {
-    check = ajv.compile(schema);
-  } catch (cause) {
-    throw new Error(location + "：Schema 编译失败，" + (cause instanceof Error ? cause.message : "无效声明"), { cause });
-  }
-  if ("$async" in check) throw new Error(location + "：只接受同步 Schema");
-  return check;
-}
-
-// 安装时先确认声明可用；占位和实参仍由预检与实际调用分别校验。
-export function checkSchemas(binding: Pick<Binding, "schema" | "resultSchema" | "callbacks">, at: string) {
-  function check(contract: Contract, location: string) {
-    validator(contract.schema, location + ".schema");
-    validator(contract.resultSchema, location + ".resultSchema");
-  }
-  check(binding, at);
-  for (const [slot, contract] of Object.entries(binding.callbacks ?? {})) {
-    check(contract, at + ".callbacks " + slot);
-  }
-}
-
-export function validate(
-  binding: Contract, field: keyof Contract, value: Json, location: string | ((path: string) => string),
-): void {
-  const at = typeof location === "string" ? (path: string) => location + path : location;
-  const check = validator(binding[field], at(""));
-  if (check && !check(value)) {
-    const error = check.errors?.[0];
-    const path = error?.instancePath ?? "";
-    const extra = error?.keyword === "additionalProperties" ? error.params.additionalProperty : undefined;
-    const origin = at(typeof extra === "string" ? child(path, extra) : path);
-    throw new Error(origin + "：" + field + " 校验失败，" + error?.message);
-  }
-}
-
 export function slotsOf(binding: Pick<Binding, "slots" | "callbacks"> | undefined): readonly string[] {
   const slots = binding?.slots ?? [];
   return binding?.callbacks ? [...new Set([...slots, ...Object.keys(binding.callbacks)])] : slots;
@@ -80,6 +42,10 @@ export function checkSlot(pointer: string, at: string) {
 }
 
 type Expression = { path: string; action: string; input: Json; callback?: Contract };
+
+function segments(pointer: string) {
+  return pointer.slice(1).split("/").map(s => s.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
 
 // 仅在声明的槽内识别调用。把表达式对象留给插件，真正访问时再由宿主求值。
 export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Json): Map<Json, Expression> {
@@ -115,10 +81,51 @@ export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Jso
   }
   for (const slot of slotsOf(binding)) {
     checkSlot(slot, "slots");
-    const parts = slot.slice(1).split("/").map(s => s.replaceAll("~1", "/").replaceAll("~0", "~"));
-    visit(input, "", parts, 0, binding.callbacks?.[slot]);
+    visit(input, "", segments(slot), 0, binding.callbacks?.[slot]);
   }
   return calls;
+}
+
+function pendingSlots(binding: Binding, calls: Map<Json, Expression>) {
+  const paths = new Set<string>();
+  for (const call of calls.values()) {
+    if (!call.callback && !checksExpression(binding.schema, segments(call.path))) paths.add(call.path);
+  }
+  return paths;
+}
+
+// 只改校验副本。插件可重复取用原表达式，也可以修改已经收到的结果。
+export function slotResults(binding: Binding, input: Json, calls: Map<Json, Expression>, location: string) {
+  if (binding.schema === undefined || !calls.size) return;
+  const pending = pendingSlots(binding, calls);
+  if (!pending.size) return;
+  const sample = structuredClone(input);
+  return (path: string, result: Json) => {
+    if (!pending.has(path)) return;
+    const parts = segments(path);
+    const last = parts.pop()!;
+    let parent = sample;
+    for (const key of parts) {
+      if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, key)) {
+        throw new Error(location + path + "：槽位与已取用结果重叠");
+      }
+      parent = Array.isArray(parent) ? parent[Number(key)] : parent[key];
+    }
+    if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, last)) {
+      throw new Error(location + path + "：槽位与已取用结果重叠");
+    }
+    const prior = Reflect.get(parent, last);
+    Reflect.set(parent, last, structuredClone(result));
+    pending.delete(path);
+    try {
+      validate(binding, "schema", sample, location, pending);
+    } catch (error) {
+      // 插件可捕获失败改取备用槽。拒收的结果不影响下一次取值。
+      Reflect.set(parent, last, prior);
+      pending.add(path);
+      throw error;
+    }
+  };
 }
 
 export function preflight(tasks: readonly Task[], registry: Registry): void {
@@ -134,8 +141,9 @@ export function preflight(tasks: readonly Task[], registry: Registry): void {
       validator(binding.schema, location());
       return;
     }
-    validate(binding, "schema", input, location);
-    for (const call of nested(binding, input).values()) {
+    const calls = nested(binding, input);
+    validate(binding, "schema", input, location, pendingSlots(binding, calls));
+    for (const call of calls.values()) {
       inspect(task, call.action, call.input, child(path + call.path, "$" + call.action), call.callback);
     }
   }

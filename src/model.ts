@@ -1,4 +1,5 @@
-import type { AnySchema } from "ajv";
+import type { Contract } from "../plugins/schema/index.ts";
+export type { Contract };
 
 export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
 export type Quotas = Record<string, number>;
@@ -88,11 +89,6 @@ export interface Plugin {
   key?: Handler;
   resume?: Handler;
   cancel?: Handler;
-}
-
-export interface Contract {
-  schema?: AnySchema;
-  resultSchema?: AnySchema;
 }
 
 export interface Binding extends Contract {

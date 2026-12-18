@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { asJson, digest, nested, preflight, validate } from "./bindings.ts";
+import { asJson, digest, nested, preflight, slotResults, validate } from "./bindings.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
   compose, object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
@@ -254,6 +254,7 @@ export function createRuntime(
       function context(value: Json, signal: AbortSignal, execution?: { record: Call; lease?: Lease }): Context {
         const record = execution?.record;
         const slots = nested(binding, value);
+        const checkResult = slotResults(binding, value, slots, location);
         function managed(): Lease {
           healthy();
           signal.throwIfAborted();
@@ -279,6 +280,7 @@ export function createRuntime(
           const result = await evaluate(child, signal, record ? [...ancestors, record] : ancestors);
           // 共享的是目标结果；每个调用方都要按自己的槽位声明验收。
           if (item.callback) validate(item.callback, "resultSchema", result, here + " 回调返回");
+          else checkResult?.(item.path, result);
           return result;
         }
         return {

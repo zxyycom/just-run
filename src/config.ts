@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readData } from "../plugins/dsl/data.ts";
 import { expandManifest } from "../plugins/dsl/index.ts";
+import { schema as readSchema } from "../plugins/schema/index.ts";
 import { checkSlot } from "./bindings.ts";
 import { isStringArray, object, type Binding, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
 import { parseRequest, readQuotas } from "./request.ts";
@@ -24,7 +26,7 @@ export { expandManifest };
 export async function readManifest(file: string, raw?: Json): Promise<Json> {
   const doc = raw === undefined ? await readDocument(file) : raw;
   try {
-    return expandManifest(doc);
+    return expandManifest(doc, file);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "清单格式错误";
     throw new Error("无法展开 " + file + "：" + reason, { cause: error });
@@ -38,13 +40,15 @@ function checkFields(value: unknown, location: string, names: string[]): asserts
   }
 }
 
-async function loadSchema(value: unknown, base: string, location: string): Promise<Binding["schema"]> {
+function loadSchema(value: unknown, base: string, location: string) {
   if (typeof value === "string") {
-    if (extname(value).toLowerCase() !== ".json") throw new Error(location + "：需要 .json 文件");
-    value = await readDocument(resolve(base, value));
+    try {
+      value = readData(base, value);
+    } catch (cause) {
+      throw new Error(location + "：" + (cause instanceof Error ? cause.message : "Schema 读取失败"), { cause });
+    }
   }
-  if (value === undefined || typeof value === "boolean" || object(value)) return value;
-  throw new Error(location + "：Schema 必须是对象或布尔值");
+  return readSchema(value, location);
 }
 
 function checkPlugin(value: unknown, location: string): asserts value is Plugin {
@@ -111,8 +115,8 @@ export async function bindingOptions(
       throw new Error(location + ".uses：共享 limits 未定义额度 " + key);
     }
   }
-  const schema = await loadSchema(spec.schema, base, location + ".schema");
-  const resultSchema = await loadSchema(spec.resultSchema, base, location + ".resultSchema");
+  const schema = loadSchema(spec.schema, base, location + ".schema");
+  const resultSchema = loadSchema(spec.resultSchema, base, location + ".resultSchema");
   const options = { version, readOnly, slots, schema, resultSchema, uses };
   if (spec.callbacks === undefined) return options;
   if (!object(spec.callbacks)) throw new Error(location + ".callbacks：需要以 JSON Pointer 为键的对象");
@@ -122,8 +126,8 @@ export async function bindingOptions(
     checkSlot(pointer, location + ".callbacks");
     checkFields(contract, at, ["schema", "resultSchema"]);
     callbacks[pointer] = {
-      schema: await loadSchema(contract.schema, base, at + ".schema"),
-      resultSchema: await loadSchema(contract.resultSchema, base, at + ".resultSchema"),
+      schema: loadSchema(contract.schema, base, at + ".schema"),
+      resultSchema: loadSchema(contract.resultSchema, base, at + ".resultSchema"),
     };
   }
   return { ...options, callbacks };

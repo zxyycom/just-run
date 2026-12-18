@@ -1,8 +1,11 @@
+import { dirname, isAbsolute, join, sep } from "node:path";
 import { isInlineCommand } from "../cli/tree.ts";
 import { object, type Json } from "../../src/model.ts";
+import { dataFiles } from "./data.ts";
 import { createExpansion } from "./expansion.ts";
 
-type ManifestSite = "root" | "exports" | "entries" | "declaration" | "commands" | "command" | "value";
+type ManifestSite = "root" | "exports" | "entries" | "declaration" | "commands" | "command" | "value"
+  | "metadata" | "schema" | "callbacks" | "contract" | "path" | "types";
 
 // 具名表先按名字取声明，再解释字段。名为 help 或 schema 的命令仍然可以复用。
 function manifestChild(site: ManifestSite, key: string | number): ManifestSite | undefined {
@@ -11,6 +14,7 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
     case "root":
       if (key === "exports") return "exports";
       if (["plugins", "devPlugins", "commands", "buildRuntime", "buildWorkers"].includes(key)) return "entries";
+      if (["name", "version", "description", "runtime", "defaultCli", "defaultAction"].includes(key)) return "metadata";
       if (key === "limits") return "value";
       return;
     case "exports":
@@ -19,6 +23,16 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
       return;
     case "entries":
       return "declaration";
+    case "callbacks":
+      return "contract";
+    case "contract":
+      return key === "schema" || key === "resultSchema" ? "schema" : undefined;
+    case "types":
+      return key === "file" ? "path" : undefined;
+    case "schema":
+    case "metadata":
+    case "path":
+      return;
     case "commands":
       return "command";
     case "value":
@@ -30,36 +44,62 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
       break;
   }
   if (key === "commands") return "commands";
-  if (key === "options" || key === "callbacks") return "entries";
+  if (key === "options") return "entries";
+  if (key === "callbacks") return "callbacks";
+  if (key === "schema" || key === "resultSchema") return "schema";
+  if (key === "declaration") return "types";
+  if (key === "module" || key === "start") return "path";
   if (key === "call") return "declaration";
-  if (["schema", "resultSchema", "help", "example", "examples", "description", "default"].includes(key)) return;
+  if (["help", "example", "examples", "description", "default"].includes(key)) return;
   return "value";
 }
 
-function manifestExpansion(doc: Record<string, Json>) {
+function manifestString(value: string, site: ManifestSite, from: string) {
+  if (site !== "root" && site !== "value" && value.startsWith("$/")) return { ref: "#" + value.slice(1) };
+  // 只认整值，不在说明文字中替换引用。相邻项目、模块导出和别名#cli 仍各归原入口。
+  const hash = value.indexOf("#");
+  if (hash > 0 && !/\s/.test(value.slice(hash))) {
+    const path = value.slice(0, hash);
+    if ((/^\.\.?[\\/]/.test(path) || !/\s/.test(path)) && (/\.(json|ya?ml)$/i.test(path)
+      || (value[hash + 1] === "/" && /[\\/:]/.test(path)))) return { ref: value };
+  }
+  if ((site === "callbacks" || site === "contract") && /\.(json|ya?ml)$/i.test(value)) return { ref: value };
+  // 片段中的路径由声明它的文件定位，交给已有加载器时统一相对项目清单。
+  if (from && !value.startsWith("$") && !isAbsolute(value) && !/^\w+:/.test(value)
+    && (site === "path" || site === "schema" || ((site === "command" || site === "declaration")
+      && /\.(?:[cm]?[jt]s|ya?ml)(?:#[^#]+)?$/i.test(value)))) {
+    const path = join(dirname(from), value).split(sep).join("/");
+    return path.startsWith("../") ? path : "./" + path;
+  }
+  return value;
+}
+
+function manifestExpansion(doc: Record<string, Json>, file?: string) {
   return createExpansion<ManifestSite>(doc, {
     label: "清单",
     descend: manifestChild,
     deferMerge: site => site === "commands",
-    shorthand: site => site !== "root" && site !== "value",
+    string: manifestString,
+    load: file ? dataFiles(file, doc) : undefined,
+    // Schema 只解析整值字符串；对象本身即使只有一个 $ref 也归 JSON Schema。
+    opaque: site => site === "schema",
   });
 }
 
-// 只在依赖已选定的原文中取已有声明，指针不参与文件路径解析。
-export function commandFragment(doc: Json, pointer: string) {
+export function commandFragment(doc: Json, pointer: string, file?: string) {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   if (!pointer.startsWith("#/defs/")) throw new Error("内部命令需要 #/defs/ 指针");
-  const { read, collect } = manifestExpansion(doc);
+  const { read, collect } = manifestExpansion(doc, file);
   return collect(read({ $ref: pointer }, pointer, "command"));
 }
 
-export function expandManifest(doc: Json): Json {
+export function expandManifest(doc: Json, file?: string): Json {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   const { defs, ...manifest } = doc;
-  const { read, collect, checkUnused } = manifestExpansion(doc);
+  const { read, collect, checkUnused } = manifestExpansion(doc, file);
   const result = collect(read(manifest, "", "root"));
   checkUnused("declaration");
   return result;
 }
 
-export default expandManifest;
+export default (doc: Json) => expandManifest(doc);

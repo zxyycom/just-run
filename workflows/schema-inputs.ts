@@ -1,0 +1,123 @@
+// node workflows/schema-inputs.ts：用同一份契约对照直接值、未取用表达式和实际结果。
+import assert from "node:assert/strict";
+import { mkdtempDisposable, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkSchemas, preflight } from "../src/bindings.ts";
+import { bindingOptions, readManifest } from "../src/config.ts";
+import { object, type Binding, type Json } from "../src/model.ts";
+import { expand } from "../src/request.ts";
+import { createRuntime } from "../src/runtime.ts";
+
+await using dir = await mkdtempDisposable(join(tmpdir(), "jr-schema-"));
+const file = join(dir.path, "jr.yaml");
+await writeFile(file, `defs:
+  text: {type: string, minLength: 2}
+  request:
+    type: object
+    required: [rows, mode]
+    additionalProperties: false
+    properties:
+      rows: {type: array, items: {$ref: '#/$defs/text'}}
+      mode: {enum: [skip, get, call, send, via]}
+      via: {$ref: '#/$defs/selector'}
+      send: {type: object}
+    $defs:
+      text: {type: string, minLength: 2}
+      selector: {type: object, propertyNames: {$ref: '#/$defs/targets'}, maxProperties: 1}
+      targets: {enum: [$read]}
+  via: {schema: $/defs/text, resultSchema: $/defs/text}
+plugins:
+  take:
+    slots: [/rows/*, /via]
+    schema: $/defs/request
+    resultSchema: $/defs/text
+    callbacks: {/send: $/defs/via}
+`);
+const doc = await readManifest(file);
+assert(object(doc) && object(doc.plugins) && object(doc.plugins.take));
+const options = await bindingOptions(doc.plugins.take, dir.path, "take");
+checkSchemas(options, "take");
+const reads: Json[] = [];
+const sends: Json[] = [];
+const registry = new Map<string, Binding>([
+  ["take", { ...options, plugin: { async default(input, ctx) {
+    assert(object(input) && Array.isArray(input.rows));
+    if (input.mode === "skip") return "skipped";
+    if (input.mode === "call") return ctx.call(input.rows[0], "bad");
+    if (input.mode === "via") return ctx.call(input.via, "chosen");
+    if (input.mode === "send") return ctx.call(input.send, input.rows[0] === "short" ? "x" : input.rows[0]);
+    return ctx.get(input.rows[0]);
+  } } }],
+  ["read", {
+    version: "1", readOnly: true, schema: { type: "string" },
+    plugin: {
+      key(input) { reads.push("key:" + input); return input; },
+      default(input) { reads.push(input); return input === "bad" ? 42 : input; },
+    },
+  }],
+  ["send", {
+    version: "1", schema: { type: "string", minLength: 3 }, resultSchema: { type: "string" },
+    plugin: { default(input) { sends.push(input); return input === "bad" ? "x" : input; } },
+  }],
+]);
+const runtime = createRuntime(registry);
+const tasks = (mode: string, value: Json, extra = {}) => expand({
+  run: { $take: { mode, rows: [value, { $read: "unused" }], ...extra } },
+}, registry);
+const get = async (id: string, value: Json) => (await runtime.run(tasks("get", value), id))[0].result;
+const bad = { $read: "bad" };
+assert.throws(() => preflight(tasks("skip", 42), registry), /rows\/0.*schema/);
+assert.throws(() => preflight(tasks("invalid", bad), registry), /mode.*schema/);
+assert.throws(() => preflight(tasks("skip", bad, { unbound: bad }), registry), /unbound.*schema/);
+assert.throws(() => preflight(tasks("skip", { $read: 42 }), registry), /rows\/0.*read.*schema/);
+assert.throws(() => preflight(tasks("skip", { $missing: {} }), registry), /未绑定/);
+assert.equal((await runtime.run(tasks("skip", bad), "skip"))[0].result, "skipped");
+assert.equal(await get("direct", "good"), "good");
+assert.deepEqual(reads, [], "预检和未取用的分支不能触发求键或执行");
+assert.equal(await get("nested", { $read: "good" }), "good");
+await assert.rejects(get("invalid", bad), /\$take\/rows\/0.*schema/);
+await assert.rejects(runtime.run(tasks("call", { $read: "ok" }), "replace"), /\$take\/rows\/0.*schema/);
+assert.deepEqual(reads, ["key:good", "good", "key:bad", "bad", "key:bad"], "共享结果也要按取用方的契约检查");
+
+// 老式选择器约束单键表达式的目标名。不能跳过白名单，也不能拿它校验字符串结果。
+assert.throws(() => preflight(tasks("skip", bad, { via: { $send: "valid" } }), registry), /via.*schema/);
+const via = tasks("via", bad, { via: { $read: "placeholder" } });
+assert.equal((await runtime.run(via, "select"))[0].result, "chosen");
+
+// 回调不是普通槽位。只有调用时才知道实参，目标与调用方各自验收。
+const send = (text: string) => runtime.run(tasks("send", text, { send: { $send: {} } }), text);
+await assert.rejects(send("short"), /回调输入.*schema/);
+await assert.rejects(send("ok"), /\$send.*schema/);
+await assert.rejects(send("bad"), /回调返回.*resultSchema/);
+assert.equal((await send("valid"))[0].result, "valid");
+assert.deepEqual(sends, ["bad", "valid"]);
+
+// 另一槽位始终不读：不能提前选择分支，也不能等所有槽位都被取用才检查 text。
+const string = { properties: { text: { type: "string" } } };
+const number = { properties: { text: { type: "number", maximum: 20 } } };
+for (const branch of [{ oneOf: [string, number] }, { if: string, then: string, else: { required: ["unit"] } }]) {
+  const bindings = new Map(registry);
+  bindings.set("pick", {
+    version: "1", slots: ["/text", "/unused"],
+    schema: { type: "object", properties: { skip: { type: "boolean" } }, ...branch },
+    plugin: { default(input, ctx) {
+      assert(object(input));
+      return input.skip ? "skipped" : ctx.get(input.text);
+    } },
+  });
+  const request = (text: Json, skip: Json = false) => expand({
+    run: { $pick: { text, skip, unused: { $read: "unused" } } },
+  }, bindings);
+  const run = createRuntime(bindings);
+  reads.length = 0;
+  assert.throws(() => preflight(request(bad, 1), bindings), /skip.*schema/);
+  assert.throws(() => preflight(request(42), bindings), /schema/);
+  assert.equal((await run.run(request("hello"), "direct"))[0].result, "hello");
+  assert.equal((await run.run(request(bad, true), "skip"))[0].result, "skipped");
+  assert.deepEqual(reads, []);
+  assert.equal((await run.run(request({ $read: "hello" }), "get"))[0].result, "hello");
+  await assert.rejects(run.run(request(bad), "invalid"), /\$pick.*schema/);
+  assert.deepEqual(reads, ["key:hello", "hello", "key:bad", "bad"]);
+}
+console.log("直接值、普通槽位按需校验、未取用零调用、目标名约束、原生 $ref 与回调契约通过");

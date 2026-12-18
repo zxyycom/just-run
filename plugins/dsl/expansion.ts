@@ -27,7 +27,7 @@ export function merge(left: Part, right: Part): Part {
   return left;
 }
 
-function reference(root: Json, ref: Json, at: string) {
+export function jsonPointer(root: Json, ref: Json, at: string) {
   if (typeof ref !== "string" || !(ref === "#" || ref.startsWith("#/"))) {
     throw new Error(at + "：$ref 只接受文档内 # JSON Pointer");
   }
@@ -52,11 +52,15 @@ function reference(root: Json, ref: Json, at: string) {
   return { value, source };
 }
 
+type Document = { root: Json; file: string };
+
 type Syntax<Site> = {
   label: string;
   // 引用沿用使用处的语法。返回 undefined 表示整棵子树是原样数据，仍须计入预算。
   descend(site: Site, key: string | number): Site | undefined;
-  shorthand?(site: Site): boolean;
+  string?(value: string, site: Site, from: string): string | { ref: string };
+  load?(file: string, from: string): Document;
+  opaque?(site: Site): boolean;
   call?(site: Site, keys: string[], source: string): Site | undefined;
   deferMerge?(site: Site): boolean;
 };
@@ -64,12 +68,10 @@ type Syntax<Site> = {
 export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax<Site>) {
   const { defs = {} } = root;
   if (!object(defs)) throw new Error("/defs：需要对象");
-  // 仅声明位置支持 $/ 路径；$名称 始终留给调用方解释。
-  const shorthand = (value: Json): value is string =>
-    syntax.shorthand !== undefined && typeof value === "string" && value.startsWith("$/");
+  const first = { root, file: "" };
   const unused = new Map<string, Json>();
   for (const [name, value] of Object.entries(defs)) {
-    if (shorthand(value) || (value !== null && typeof value === "object")) {
+    if ((syntax.string && typeof value === "string") || (value !== null && typeof value === "object")) {
       unused.set(child("/defs", name), value);
     }
   }
@@ -79,27 +81,45 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
   let characters = 16 * 1024 * 1024;
   const resolving = new Set<string>();
 
-  function read(value: Json, source: string, site: Site | undefined, depth = 0): Part {
+  function read(value: Json, source: string, site: Site | undefined, depth = 0, doc: Document = first): Part {
     unused.delete(source);
     characters -= source.length + (typeof value === "string" ? value.length : 0);
     if (site !== undefined && object(value) && typeof value.$ref === "string") characters -= value.$ref.length;
     if (--nodes < 0 || depth > 100 || characters < 0) throw new Error(source + "：" + syntax.label + "展开超限");
 
     function follow(ref: Json): Part {
-      const target = reference(root, ref, source);
-      if (resolving.has(target.source)) throw new Error(source + "：循环引用 #" + target.source);
-      resolving.add(target.source);
-      const part = read(target.value, target.source, site, depth + 1);
-      resolving.delete(target.source);
+      let next = doc;
+      if (syntax.load && typeof ref === "string" && !ref.startsWith("#")) {
+        const index = ref.indexOf("#");
+        try {
+          next = syntax.load(index < 0 ? ref : ref.slice(0, index), doc.file);
+        } catch (cause) {
+          throw new Error(source + "：" + (cause instanceof Error ? cause.message : "数据引用无效"), { cause });
+        }
+        ref = index < 0 ? "#" : ref.slice(index);
+      }
+      const target = jsonPointer(next.root, ref, source + (next.file ? " → " + next.file : ""));
+      const key = next.file + "#" + target.source;
+      if (resolving.has(key)) throw new Error(source + "：循环引用 " + key);
+      resolving.add(key);
+      // 引用 defs 中的一部分时，不能再把其外层当作一份未使用的动作声明解读。
+      if (syntax.string && !next.file && target.source.startsWith("/defs/")) {
+        unused.delete(target.source.split("/", 3).join("/"));
+      }
+      const part = read(target.value, next.file ? key : target.source, site, depth + 1, next);
+      resolving.delete(key);
       return part;
     }
 
-    if (site !== undefined && shorthand(value) && syntax.shorthand?.(site)) {
-      return follow("#" + value.slice(1));
+    if (site !== undefined && syntax.string && typeof value === "string") {
+      const item = syntax.string(value, site, doc.file);
+      if (typeof item !== "string") return follow(item.ref);
+      value = item;
     }
+    if (site !== undefined && syntax.opaque?.(site)) site = undefined;
     const next = (key: string | number) => site === undefined ? undefined : syntax.descend(site, key);
     if (Array.isArray(value)) {
-      return { source, value: value.map((item, i) => read(item, child(source, i), next(i), depth + 1)) };
+      return { source, value: value.map((item, i) => read(item, child(source, i), next(i), depth + 1, doc)) };
     }
     if (!object(value)) {
       const deferred = typeof value === "string" && site !== undefined && syntax.deferMerge?.(site);
@@ -112,7 +132,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       if ("$ref" in value) return follow(value.$ref);
       const items = value.$merge;
       if (!Array.isArray(items) || !items.length) throw new Error(source + "/$merge：必须是非空数组");
-      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, depth + 1));
+      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, depth + 1, doc));
       if (parts.some(part => part.deferred)) return pending(source, parts);
       return parts.reduce(merge);
     }
@@ -120,7 +140,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     const call = site === undefined ? undefined : syntax.call?.(site, keys, source);
     const parts = new Map<string, Part>();
     for (const key of keys) {
-      parts.set(key, read(value[key], child(source, key), call ?? next(key), depth + 1));
+      parts.set(key, read(value[key], child(source, key), call ?? next(key), depth + 1, doc));
     }
     return { source, value: parts, atomic: site === undefined || call !== undefined };
   }

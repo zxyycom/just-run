@@ -21,7 +21,7 @@ await mkdir(app);
 for (const path of [
   "src", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
   "scripts/resources.ts", "README.md", "plugins/README.md", "docs", "examples",
-  "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/yaml.ts",
+  "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/schema", "plugins/yaml.ts",
 ]) {
   await cp(join(root, path), join(project, path), { recursive: true });
 }
@@ -75,7 +75,8 @@ globalSource(project, "build", out);
 // 即使改成全局入口的名字，未指定 JR_INVOKED_AS 时仍用清单的 defaultCli。
 const renamed = join(lab.path, "global-jr.mjs");
 await rename(join(out, "just-run.min.mjs"), renamed);
-const { engines } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+const pkg = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+const { engines } = pkg;
 for (const file of [src, renamed]) {
   const nearest = command(file);
   const global = command(file, "global-jr");
@@ -109,7 +110,7 @@ for (const file of [src, renamed]) {
 }
 
 // 验证失败路径无需安装旧版 Node。改动只在临时源码副本内，独立文件沿用构建时的要求。
-await writeFile(join(project, "package.json"), JSON.stringify({ type: "module", engines: { node: "<1" } }));
+await writeFile(join(project, "package.json"), JSON.stringify({ ...pkg, engines: { node: "<1" } }));
 assert.throws(() => globalSource(app, "check"), { status: 1, stdout: "", stderr: /<1/ });
 assert.equal(JSON.parse(command(renamed, "global-jr")(app, "check")).required, engines.node);
 

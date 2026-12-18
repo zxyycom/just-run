@@ -3,13 +3,16 @@
   "request": {"run":{"$echo":{"text":"你好","data":[null,[true,-1.25,9007199254740991,-9007199254740991]]}}},
   "receipt": {
     "id":"test-1","status":"done",
-    "items":[{"id":"default","status":"done","action":"echo","result":{"text":"你好","data":[null,[true,-1.25,9007199254740991,-9007199254740991]]}}]
+    "items":[{"id":"default","status":"done","action":"echo","result":{"text":"回执","data":[null,[true,-1.25,9007199254740991,-9007199254740991]]}}]
   },
   "errors": [
     {"at":"probe","marker":"2","kind":"protocol"},
     {"at":"probe","instance":"other","kind":"identity"},
     {"at":"probe","instance":"","kind":"protocol"},
     {"at":"probe","instance":["probe-1","probe-1"],"kind":"protocol"},
+    {"at":"probe","statusLine":"HTTP/1.x 401 Unauthorized","kind":"protocol"},
+    {"at":"probe","statusLine":"HTTP/1.1 0401 Unauthorized","kind":"protocol"},
+    {"at":"probe","extraHeader":"X-Just-Run-Instance : other","kind":"protocol"},
     {"at":"probe","body":{"error":false},"kind":"protocol"},
     {"at":"probe","status":307,"kind":"protocol"},
     {"at":"probe","status":200,"kind":"authorization"},

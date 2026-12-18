@@ -6,7 +6,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import type { Socket } from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { json as readJson } from "node:stream/consumers";
+import { buffer as readBuffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import receiptSchema from "../plugins/just-run/service/receipt.schema.json" with { type: "json" };
@@ -15,6 +15,7 @@ import { fingerprint } from "./blobs.ts";
 import { readDocument } from "./config.ts";
 import type { Resolvers } from "./inputs.ts";
 import { object, type Json } from "./model.ts";
+import { parseJson, parseRequest } from "./request.ts";
 
 export function endpoint(address: string, listen = false): URL {
   const invalid = () => new Error("请指定回环地址和端口，远程连接必须使用 HTTPS");
@@ -162,25 +163,43 @@ export async function openClient(
   let instance: string | undefined;
   let pinnedHeaders = false;
 
-  function protocolError(res: http.IncomingMessage, message: string) {
-    // 服务或代理可能在错误正文里回显 Authorization，不能把它带进异常或 cause。
-    const detail = token && message.includes(token) ? "调度器请求失败，响应含凭据已隐藏" : message;
-    return Object.assign(new Error("HTTP " + res.statusCode + "：" + detail), { statusCode: res.statusCode });
+  // 非成功响应和成功回执中的业务错误都有可能回显 Authorization。
+  function diagnostic(message: string) {
+    return token && message.includes(token) ? "调度器请求失败，响应含凭据已隐藏" : message;
   }
 
-  async function json(res: http.IncomingMessage, challenge = false): Promise<Json> {
-    const data: unknown = await readJson(res).catch(() => { throw protocolError(res, "调度器未返回有效 JSON"); });
-    if (challenge && res.statusCode === 401 && object(data) && typeof data.error === "string") return null;
-    if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
-      const message = object(data) && typeof data.error === "string" ? data.error : "调度器请求失败";
-      throw protocolError(res, message);
+  function protocolError(res: http.IncomingMessage, message: string) {
+    return Object.assign(new Error("HTTP " + res.statusCode + "：" + diagnostic(message)), { statusCode: res.statusCode });
+  }
+
+  async function json(res: http.IncomingMessage, mode: "challenge" | "health" | "response" = "response"): Promise<Json> {
+    // 兼容旧入口未声明媒体类型的响应；显式的冲突声明不能作为发出凭据的依据。
+    const types = res.headersDistinct["content-type"];
+    if (res.headers["content-encoding"] !== undefined ||
+        (types && (types.length !== 1 || types[0].split(";")[0].trim().toLowerCase() !== "application/json"))) {
+      res.destroy();
+      throw protocolError(res, "调度器响应需要未压缩的 application/json");
     }
-    if (challenge) throw protocolError(res, "端口未要求认证，拒绝发送凭据");
-    return data as Json;
+    let data: Json;
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await readBuffer(res));
+      // 作业结果可以超过请求文档上限，但不能用重复键覆盖原提交号或错误状态。
+      data = mode === "response" ? parseJson(text) : parseRequest(text, "json");
+    } catch {
+      throw protocolError(res, "调度器未返回有效 JSON");
+    }
+    if (mode === "challenge" && res.statusCode === 401 && object(data) && typeof data.error === "string") return null;
+    if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+      if (!object(data) || typeof data.error !== "string") throw protocolError(res, "调度器错误响应不完整");
+      const rejected = res.statusCode !== undefined && res.statusCode >= 400 && res.statusCode < 500;
+      throw Object.assign(protocolError(res, data.error), { rejected });
+    }
+    if (mode === "challenge") throw protocolError(res, "端口未要求认证，拒绝发送凭据");
+    return data;
   }
 
   async function healthData(response: http.IncomingMessage) {
-    const health = await json(response);
+    const health = await json(response, "health");
     if (response.statusCode !== 200 || !object(health) || health.service !== "just-run" || health.version !== 1 ||
         !validId(health.instance) || typeof health.admin !== "boolean") {
       throw protocolError(response, "入口不是兼容的 Just Run 调度器");
@@ -254,7 +273,7 @@ export async function openClient(
       // 旧 v1 没有实例头，必须在这条连接上读完并核对鉴权后的探活正文。
       const checkHealth = !token || !pinnedHeaders;
       if (token) {
-        await json(res, true);
+        await json(res, "challenge");
         if (path === "/health" || checkHealth) res = await exchange("/health", {}, token);
       }
       if (path !== "/health") {
@@ -327,13 +346,17 @@ export async function openClient(
     if (response.statusCode !== 200 || !object(value) || value.id !== id || !valid?.(value)) {
       throw protocolError(response, "调度器返回的回执不完整或提交号不符");
     }
+    if (token && Array.isArray(value.items)) {
+      for (const item of value.items) {
+        if (object(item) && typeof item.error === "string") item.error = diagnostic(item.error);
+      }
+    }
     return value;
   }
 
   async function submit(id: string, value: Json, inputBase?: string, resolvers?: Resolvers, signal?: AbortSignal) {
     const path = job(id);
     let dispatched = false;
-    let rejected = false;
     try {
       const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" }, signal });
       const slots = await json(response);
@@ -345,13 +368,13 @@ export async function openClient(
       const reply = await send(path, {
         ...jsonInit("PUT", value), signal, onDispatch() { dispatched = true; },
       });
-      rejected = reply.statusCode !== undefined && reply.statusCode >= 400 && reply.statusCode < 500;
       return await receipt(id, reply);
     } catch (error) {
       signal?.throwIfAborted();
       options.signal?.throwIfAborted();
       // 探活、槽位与补件不代表作业已发；仅实际发出 PUT 且未收到明确拒绝时受理不明。
-      throw Object.assign(jobError(id, error), { submission: dispatched && !rejected ? "unknown" : "rejected" });
+      const rejected = !dispatched || (object(error) && error.rejected === true);
+      throw Object.assign(jobError(id, error), { submission: rejected ? "rejected" : "unknown" });
     }
   }
 
@@ -361,11 +384,12 @@ export async function openClient(
   return {
     health, submit, query, upload, download,
     list: (offset = 0, limit = 50) => request("/jobs?offset=" + offset + "&limit=" + limit),
-    async wait(id: string, signal?: AbortSignal) {
+    async wait(id: string, signal?: AbortSignal, checkPending?: (value: Json) => void) {
       const stop = signal && options.signal ? AbortSignal.any([signal, options.signal]) : signal ?? options.signal;
       for (;;) {
         const value = await query(id, signal);
         if (!jobPending(value.status)) return value;
+        checkPending?.(value);
         await delay(250, undefined, { signal: stop });
       }
     },

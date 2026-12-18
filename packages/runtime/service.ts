@@ -77,6 +77,9 @@ export async function connectService(target: string | Target): Promise<Service> 
 
   async function request(id: string, signal: AbortSignal, job?: Job): Promise<Receipt> {
     let stage: Stage = "input";
+    function check(value: Json): asserts value is Receipt {
+      if (!single(value, job?.action)) throw new Error("服务未返回匹配的单项回执");
+    }
     try {
       signal.throwIfAborted();
       const client = connection;
@@ -92,11 +95,11 @@ export async function connectService(target: string | Target): Promise<Service> 
         stage = "query";
         value = await client.query(id, signal);
       }
-      if (!single(value, job?.action)) throw new Error("服务未返回匹配的单项回执");
+      check(value);
       if (job?.wait && jobPending(value.status)) {
         stage = "wait";
-        value = await client.wait(id, signal);
-        if (!single(value, job.action)) throw new Error("服务未返回匹配的单项回执");
+        value = await client.wait(id, signal, check);
+        check(value);
       }
       return value;
     } catch (cause) {
@@ -110,8 +113,14 @@ export async function connectService(target: string | Target): Promise<Service> 
     }
   }
 
-  async function run(options: Options, job?: Job) {
-    const { id = job ? randomUUID() : "", signal } = options;
+  async function run(options: Options, job?: Job, queryId?: string) {
+    const id = job ? (options?.id === undefined ? randomUUID() : options.id) : queryId;
+    const signal = options?.signal;
+    if (!object(options) || typeof id !== "string" || (job && typeof job.action !== "string")
+        || (signal !== undefined && !(signal instanceof AbortSignal))) {
+      throw new ServiceError(identity, typeof id === "string" ? id : "", typeof job?.action === "string" ? job.action : undefined,
+        "input", "rejected", new Error("需要字符串提交号、动作名和有效的调用选项"));
+    }
     const work = request(id, signal ? AbortSignal.any([closed.signal, signal]) : closed.signal, job);
     pending.add(work);
     try {
@@ -130,7 +139,7 @@ export async function connectService(target: string | Target): Promise<Service> 
       throw new ServiceError(identity, receipt.id, action, "result", receipt.status, error ? new Error(error) : undefined);
     },
     submit: (action, input, options = {}) => run(options, { action, input, wait: false }),
-    query: (id, { signal } = {}) => run({ id, signal }),
+    query: (id, options = {}) => run(options, undefined, id),
     close() {
       closed.abort();
       connection = undefined;

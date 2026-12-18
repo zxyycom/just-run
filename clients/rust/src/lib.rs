@@ -423,7 +423,12 @@ fn send(
             break;
         }
         let (k, v) = h.split_once(':').ok_or(Kind::Protocol)?;
+        // 不能把冒号前带空白的实例头当作另一个无关字段，绕过探测时的唯一性检查。
         if headers.len() >= 64
+            || k.is_empty()
+            || !k
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
             || headers
                 .insert(
                     k.to_ascii_lowercase(),

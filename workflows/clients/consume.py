@@ -20,10 +20,12 @@ try:
         receipt = client.query(job_id)
     elif op == "wait":
         receipt = client.wait(job_id)
-    else:
+    elif op == "interrupt":
         stop = Event()
         Timer(0.1, stop.set).start()
         receipt = client.wait(job_id, cancel=stop)
+    else:
+        raise ValueError("unknown test operation")
     job = receipt.job
     result = {"status": receipt.status, "result": receipt.result}
 except Error as error:

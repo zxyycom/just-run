@@ -140,6 +140,9 @@ let polling = false;
 let steps: string[] = [];
 let probeSocket: Socket;
 const value = cases.request.run.$echo;
+// 模拟回执刻意不同于请求，直接返回调用实参不能冒充解码或轮询成功。
+const expected = cases.receipt.items[0].result;
+assert.notDeepEqual(expected, value);
 await using mock = createServer(async (req, res) => {
   const at = req.url === "/health" ? req.headers.authorization ? "health" : "probe" : "job";
   steps.push(at === "job" ? req.method! : at);
@@ -153,12 +156,23 @@ await using mock = createServer(async (req, res) => {
     assert.equal(req.url, "/jobs/test-1");
     let text = "";
     for await (const part of req.setEncoding("utf8")) text += part;
-    if (req.method === "PUT") assert.deepEqual(JSON.parse(text), cases.request);
-    else assert.equal(text, "");
+    if (req.method === "PUT") {
+      assert.match(req.headers["content-type"] ?? "", /^application\/json(?:;|$)/i);
+      assert.deepEqual(JSON.parse(text), cases.request);
+    } else assert.equal(text, "");
   } else {
     assert.equal(req.method, "GET");
   }
   const bad = fault?.at === at ? fault : undefined;
+  if (bad?.statusLine || bad?.extraHeader) {
+    // 直接发送不合法的首行或字段名，避免测试服务器替客户端纠正语法。
+    const body = JSON.stringify({ error: "unauthorized" });
+    const lines = [bad.statusLine ?? "HTTP/1.1 401 Unauthorized", "Content-Type: application/json",
+      "X-Just-Run: 1", "X-Just-Run-Instance: " + cases.health.instance, "Content-Length: " + Buffer.byteLength(body)];
+    if (bad.extraHeader) lines.push(bad.extraHeader);
+    req.socket.write([...lines, "", body].join("\r\n"));
+    return;
+  }
   const status = bad?.status ?? (at === "probe" ? 401 : 200);
   if (bad?.marker !== "") res.setHeader("X-Just-Run", bad?.marker ?? "1");
   if (at === "probe" && bad?.instance !== "") res.setHeader("X-Just-Run-Instance", bad?.instance ?? cases.health.instance);
@@ -199,13 +213,13 @@ for (const lang of languages) {
     assert.deepEqual(steps, fault?.at === "probe" ? ["probe"] : fault?.at === "health" ? ["probe", "health"]
       : ["probe", "health", "PUT"], lang + " " + JSON.stringify(fault));
     if (fault) assert.equal(result.kind, fault.kind, lang + " " + JSON.stringify(fault));
-    else assert.deepEqual(result, { result: value });
+    else assert.deepEqual(result, { result: expected });
   }
   // 服务端按号去重可能掩盖重发；强制首回执排队，直接检查轮询只查原单。
   fault = undefined;
   steps = [];
   polling = true;
-  assert.deepEqual(await consume(lang, sample, "call", "test-1", "echo", value), { result: value });
+  assert.deepEqual(await consume(lang, sample, "call", "test-1", "echo", value), { result: expected });
   assert.deepEqual(steps, ["probe", "health", "PUT", "probe", "health", "GET"], lang);
   polling = false;
 }
@@ -308,5 +322,5 @@ try {
 await appendFile(file("rs/Cargo.toml"), 'serde_json = { version = "=1.0.154", features = ["arbitrary_precision"] }\n');
 await build("rs", "cargo", "build", "--offline", "--bin", "consume");
 fault = undefined;
-assert.deepEqual(await consume("rs", sample, "call", "test-1", "echo", value), { result: value });
+assert.deepEqual(await consume("rs", sample, "call", "test-1", "echo", value), { result: expected });
 console.log("Rust 消费方合并 arbitrary_precision 后仍按数字读取嵌套小数");

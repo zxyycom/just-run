@@ -5,24 +5,30 @@ import { child, object, readQuotas, type Binding, type Json, type Schedule, type
 
 export { readQuotas };
 
-function parseJson(text: string): unknown {
-  let value: unknown;
+// 解析请求和回执共同遵守的 JSON 键约束；大小和业务结构由各自的入口校验。
+export function parseJson(text: string): Json {
+  let value: Json;
   try {
     value = JSON.parse(text);
   } catch {
     throw new Error("请求不是有效的 JSON");
   }
 
-  // 语法由 JSON.parse 检查。只复查对象键，按解码后的名字判重，跳过字符串内的括号。
+  // 语法已由 JSON.parse 确认。顺序跳过字符串，避开长回执上重复正则分组的栈开销。
   const stack: Set<string>[] = [];
-  for (const token of text.matchAll(/[{}]|"(?:[^"\\]|\\.)*"\s*:?/g)) {
-    const part = token[0];
-    if (part === "{") stack.push(new Set());
-    else if (part === "}") stack.pop();
-    else if (part.endsWith(":")) {
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "{") stack.push(new Set());
+    else if (text[i] === "}") stack.pop();
+    else if (text[i] === '"') {
+      const start = i;
+      while (text[++i] !== '"') if (text[i] === "\\") i++;
+      const end = i + 1;
+      while (text.charCodeAt(i + 1) <= 32) i++;
+      if (text[i + 1] !== ":") continue;
+      // 按解码后的名字判重，例如 id 与 \u0069d。
       const keys = stack[stack.length - 1];
-      const key: string = JSON.parse(part.slice(0, -1));
-      if (keys.has(key)) throw new Error("JSON 位置 " + token.index + "：重复键");
+      const key: string = JSON.parse(text.slice(start, end));
+      if (keys.has(key)) throw new Error("JSON 位置 " + start + "：重复键");
       keys.add(key);
     }
   }

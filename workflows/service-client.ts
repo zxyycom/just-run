@@ -170,6 +170,15 @@ try {
       res.writeHead(502, headers);
       return res.end("not JSON");
     }
+    if (req.url === "/jobs/duplicate") {
+      res.writeHead(200, headers);
+      return res.end('{"id":"another","\\u0069d":"duplicate","status":"done","items":[{"id":"default","status":"done","result":5}]}');
+    }
+    if (req.url === "/jobs/bad-conflict") {
+      req.resume();
+      res.writeHead(409, headers);
+      return res.end('{"error":false}');
+    }
     const upstream = request("http://" + address + req.url, { method: req.method, headers: req.headers }, reply => {
       res.writeHead(reply.statusCode!, reply.headers);
       reply.pipe(res);
@@ -205,6 +214,20 @@ try {
   }
   badSlots = undefined;
   assert.deepEqual(submissions, ["/jobs/rejoin", "/jobs/mismatch"], "槽表无效时不能尝试提交");
+  await assert.rejects(second("query", { ...rejoin, id: "duplicate" }), { id: "duplicate", statusCode: 200, message: /JSON/ });
+  await assert.rejects(first("request", { ...rejoin, id: "bad-conflict", request: held }),
+    { id: "bad-conflict", submission: "unknown", statusCode: 409 });
+  assert.equal(submissions.filter(url => url === "/jobs/bad-conflict").length, 1);
+
+  let probes = 0;
+  await using invalid = createServer((req, res) => {
+    probes++;
+    assert(!req.headers.authorization, "畸形探活不能取得授权");
+    res.writeHead(401, headers);
+    res.end('{"error":"wrong","error":"unauthorized"}');
+  });
+  await assert.rejects(connect({ connect: await listen(invalid), tokenEnv: user.tokenEnv }), /JSON/);
+  assert.equal(probes, 1);
 
   // 旧 v1 没有实例头，只能在同一连接中比对探活正文；换实例后不能取得同号结果。
   let legacyId = service.instance;

@@ -138,6 +138,16 @@ try {
     }
     if (req.url?.startsWith("/jobs/") && req.method === "PUT") {
       submissions.push(req.url);
+      if (req.url === "/jobs/echo-auth" || req.url === "/jobs/wrong-poll") {
+        req.resume();
+        res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
+        if (req.url === "/jobs/echo-auth") {
+          return res.end(JSON.stringify({ id: "echo-auth", status: "failed",
+            items: [{ id: "default", action: "count", status: "failed", error: req.headers.authorization }] }));
+        }
+        return res.end(JSON.stringify({ id: "wrong-poll", status: "queued",
+          items: [{ id: "default", action: "count", status: "queued" }] }));
+      }
       if (req.url === "/jobs/wrong-action") {
         req.resume();
         res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original, "Content-Type": "application/json" });
@@ -147,6 +157,11 @@ try {
     }
     if (req.url?.startsWith("/jobs/") && req.method === "GET") {
       queries.push(req.url);
+      if (req.url === "/jobs/wrong-poll") {
+        res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
+        return res.end(JSON.stringify({ id: "wrong-poll", status: "running",
+          items: [{ id: "default", action: "other", status: "running" }] }));
+      }
       switched = true;
       res.writeHead(403, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
       return res.end(JSON.stringify({ error: "查询授权失效" }));
@@ -164,9 +179,8 @@ try {
     req.pipe(upstream);
   });
   assert.equal(await node("service.mjs", connect, await listen(relay), await address()), "");
-  assert.equal(submissions.length, 3);
-  assert.deepEqual(submissions.slice(1), ["/jobs/wrong-action", "/jobs/revoked"]);
-  assert.deepEqual(queries, ["/jobs/revoked"]);
+  assert.deepEqual(submissions.slice(1), ["/jobs/wrong-action", "/jobs/echo-auth", "/jobs/wrong-poll", "/jobs/revoked"]);
+  assert.deepEqual(queries, ["/jobs/wrong-poll", "/jobs/revoked"]);
   assert(!leaked, "换实例后不能向新监听者发送原授权或业务请求");
   assert.equal(await readFile(file("calls"), "utf8"), "hello;".repeat(4));
   // 同端口的新监听者即使知道旧实例号，也不能仅凭回显实例号取得本机凭据。

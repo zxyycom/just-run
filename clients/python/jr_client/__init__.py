@@ -101,6 +101,18 @@ def _body(job: Job, action: str, value: Json) -> bytes:
     raise Error("input", job)
 
 
+class _Response(http.HTTPResponse):
+    # http.client 会把 HTTP/1.x 和 0401 归一化成 1.1 和 401，不能据此发出凭据。
+    def _read_status(self) -> tuple[str, int, str]:
+        line = self.fp.readline(8192)
+        if not line:
+            raise http.RemoteDisconnected()
+        match = re.fullmatch(rb"HTTP/1\.1 ([1-9][0-9]{2})(?: ([^\r\n]*))?\r\n", line)
+        if not match:
+            raise ValueError
+        return "HTTP/1.1", int(match[1]), (match[2] or b"").decode("latin-1")
+
+
 def _read_chunks(res: http.HTTPResponse) -> bytearray:
     # http.client 会跳过任意两字节分隔符，并接受零块后直接 EOF。JR 不用扩展或尾字段。
     data = bytearray()
@@ -215,6 +227,7 @@ class Client:
 
         # 一次检查与作业请求共用一个 TCP 连接，禁止 http.client 自动重连。
         conn = http.HTTPConnection(self.address, timeout=remaining)
+        conn.response_class = _Response
         conn.auto_open = False
         expired = False
         try:

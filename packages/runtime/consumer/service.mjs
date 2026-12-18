@@ -17,8 +17,8 @@ try {
   assert.equal(first.target, "http://" + relay);
   assert.equal(first.stage, "submit");
   assert.equal(first.status, "unknown");
-  const signal = AbortSignal.timeout(6000);
   async function find(id, done = false) {
+    const signal = AbortSignal.timeout(6000);
     for (;;) {
       try {
         const receipt = await other.query(id, { signal });
@@ -33,9 +33,17 @@ try {
   // 批次号、状态和结果都正确，但不是被请求的动作，不能交付或重发。
   await assert.rejects(proxy.call("count", "hello", { id: "wrong-action" }),
     { id: "wrong-action", action: "count", stage: "submit", status: "unknown", message: /单项回执/ });
+  await assert.rejects(proxy.call("count", "hello", { id: "echo-auth" }), error => {
+    assert(error instanceof ServiceError && error.status === "failed");
+    assert(![error.message, error.cause?.message].some(message => message?.includes(process.env.JR_TEST_TOKEN)),
+      "错误和原因不得回显凭据");
+    return true;
+  });
+  await assert.rejects(proxy.call("count", "hello", { id: "wrong-poll", signal: AbortSignal.timeout(6000) }),
+    { id: "wrong-poll", stage: "wait", status: "interrupted", message: /单项回执/ });
   await assert.rejects(proxy.query(undefined), { status: "rejected", stage: "input" });
   await assert.rejects(proxy.submit("missing", null, { id: "unused" }), { id: "unused", status: "rejected" });
-  await assert.rejects(proxy.call("held", null, { id: "revoked", signal }),
+  await assert.rejects(proxy.call("held", null, { id: "revoked", signal: AbortSignal.timeout(6000) }),
     { id: "revoked", status: "interrupted", stage: "wait", statusCode: 403 });
   assert.equal((await other.query("revoked")).status, "queued");
   await assert.rejects(proxy.submit("count", "hello", { id: "stale" }),
@@ -46,7 +54,7 @@ try {
   assert.equal(paused.status, "queued");
   const response = await fetch("http://" + connect + "/jobs/paused/pause", {
     method: "POST", headers: { Authorization: "Bearer " + process.env.JR_TEST_TOKEN, "Content-Type": "application/json" },
-    body: "{}", signal,
+    body: "{}", signal: AbortSignal.timeout(6000),
   });
   assert.equal(response.status, 200);
   await response.body.cancel();

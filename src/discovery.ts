@@ -2,12 +2,11 @@ import { dirname, join } from "node:path";
 import { commandInvocation, launcher } from "../plugins/cli/invocation.ts";
 import { commandText } from "../plugins/cli/tree.ts";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
-import { entryInfo, readDocument } from "./config.ts";
+import { entryInfo } from "./config.ts";
 import { selectProject } from "./install.ts";
 import { isPackageRef, projectName, type Pin } from "./install-release.ts";
 import { home, sourceProjects } from "./install-sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
-import { object } from "./model.ts";
 import { listProject, type Entry as ProjectEntry } from "./project.ts";
 
 export function globalManifest() {
@@ -120,11 +119,10 @@ async function installedProjects(file?: string, name?: string) {
       const project = await readProjectDefinition(selected.file, selected.doc);
       const pkg = isPackageRef(ref) ? ref.package : undefined;
       if (name !== undefined && name !== alias && name !== project.name && name !== pkg) continue;
-      const metadata = pkg ? await readDocument(join(directory, "package.json")) : undefined;
       const row = {
-        alias, name: project.name, version: project.version, description: project.doc.description ?? "",
+        alias, name: project.name, version: project.version, description: project.description,
         source: pkg ? "pnpm:" + pkg : project.file,
-        packageVersion: object(metadata) && typeof metadata.version === "string" ? metadata.version : undefined,
+        packageVersion: selected.packageVersion,
       };
       if (name !== undefined) {
         return { ...row, directory, runtime: project.doc.runtime, entries: (await listProject(project)).map(summary) };

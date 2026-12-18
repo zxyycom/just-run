@@ -25,23 +25,12 @@ async function installedVersion(directory: string, name: string) {
   if (object(doc) && typeof doc.version === "string") return doc.version;
 }
 
-function packageAliases(state: State, name: string) {
-  return Object.keys(state.refs).filter(alias => {
-    const ref = state.refs[alias];
-    return isPackageRef(ref) && ref.package === name;
-  });
-}
-
 function available(state: State, old: Pins, alias: string) {
   checkName(alias, "plugins." + alias);
   if (Object.hasOwn(state.plugins, alias) || Object.hasOwn(old, alias)) {
     throw new Error("plugins." + alias + "：已有其他来源，请更换别名或先移除原绑定");
   }
   return alias;
-}
-
-function packageAlias(state: State, old: Pins, name: string) {
-  return packageAliases(state, name)[0] ?? available(state, old, name.slice(name.lastIndexOf("/") + 1));
 }
 
 // 在 pnpm 写入前确认压缩包归属。只读标准包根下的清单到 stdout，不解压到文件系统。
@@ -69,16 +58,16 @@ async function archivePackage(path: string) {
     const jr = manifests.includes("package/jr.yaml");
     if (jr && !object(parseRequest(await read("jr.yaml"), "yaml"))) throw new Error("jr.yaml 需要对象");
     return { name, jr };
-  } catch (cause) {
-    throw new Error(path + "：无法确认压缩包归属，请检查系统 tar、package/package.json 和 package/jr.yaml", { cause });
+  } catch {
+    // execFile 的异常可能包含整个清单或 tar 的原始输出。
+    throw new Error(path + "：无法确认压缩包归属，请检查系统 tar、package/package.json 和 package/jr.yaml");
   }
 }
 
 async function addition(file: string, target: string, state: State, old: Pins) {
   const name = /^((?:@[\w.-]+\/)?[\w][\w.-]*)(?:@[^\\/:]+)?$/.exec(target)?.[1];
   if (name && !/\.(tgz|tar\.gz)$/i.test(target)) {
-    packageAlias(state, old, packageName(name, "add"));
-    return { name, target };
+    return { name: packageName(name, "add"), target, jr: undefined };
   }
   if (!isAbsolute(target) && (/^[a-z][\w+.-]*:/i.test(target) || target.startsWith("-"))) {
     throw new Error("add 需要包名、受信目录或本地压缩包");
@@ -86,9 +75,7 @@ async function addition(file: string, target: string, state: State, old: Pins) {
   const path = resolve(target);
   const info = await stat(path).catch(absent);
   if (info?.isFile() && /\.(tgz|tar\.gz)$/i.test(path)) {
-    const { name, jr } = await archivePackage(path);
-    if (jr) packageAlias(state, old, name);
-    return { name, target: path };
+    return { ...await archivePackage(path), target: path };
   }
   if (!info?.isDirectory()) throw new Error(path + "：add 需要包名、受信目录或本地压缩包");
   if (sameLocation(path, dirname(file))) throw new Error(path + "：不能添加项目自身，请指定其他使用方");
@@ -97,8 +84,7 @@ async function addition(file: string, target: string, state: State, old: Pins) {
   if (await regularFile(pkg)) {
     const doc = await readDocument(pkg);
     const name = packageName(object(doc) && doc.name, pkg + " name");
-    if (await regularFile(manifest)) packageAlias(state, old, name);
-    return { name, target: path };
+    return { name, target: path, jr: !!await regularFile(manifest) };
   }
   if (!await regularFile(manifest)) throw new Error(path + "：缺少 package.json 或 jr.yaml");
   const author = await readProjectDefinition(manifest);
@@ -116,15 +102,26 @@ export async function planPackage(
   { target, source, latest, frozenLockfile }: { target?: string; source?: string; latest?: boolean; frozenLockfile?: boolean },
 ): Promise<Plan | undefined> {
   const directory = dirname(file);
-  const aliases = Object.keys(state.refs).filter(alias => isPackageRef(state.refs[alias]));
-  for (const alias of aliases) {
+  const aliases = new Map<string, string[]>();
+  for (const [alias, ref] of Object.entries(state.refs)) {
+    if (!isPackageRef(ref)) continue;
     if (Object.hasOwn(old, alias)) throw new Error(alias + "：package 与 jr.lock 的发行来源冲突，请先移除旧绑定或更换别名");
+    const names = aliases.get(ref.package);
+    if (names) names.push(alias);
+    else aliases.set(ref.package, [alias]);
   }
   let name: string | undefined;
+  let selectedAlias: string | undefined;
+  let expectedManifest: boolean | undefined;
   if (command === "add" && target) {
     const input = await addition(file, target, state, old);
     if (!input) return;
     ({ name, target } = input);
+    // 包名在安装前无法确认是否含 JR 入口，先排除别名冲突；本地普通库不占用别名。
+    expectedManifest = input.jr;
+    if (expectedManifest !== false) {
+      selectedAlias = aliases.get(name)?.[0] ?? available(state, old, name.slice(name.lastIndexOf("/") + 1));
+    }
   } else if (target) {
     const split = target.indexOf("@", 1);
     const alias = split > 0 && (command === "install" || command === "use") ? target.slice(0, split) : target;
@@ -136,22 +133,22 @@ export async function planPackage(
         throw new Error(alias + "：请指定包版本，添加目录或压缩包请用 add");
       }
       name = ref.package;
+      selectedAlias = alias;
       target = name + target.slice(alias.length);
     } else {
       if (ref || command === "install" || command === "use") return;
       name = target;
     }
   } else if (!await regularFile(join(directory, "package.json"))) {
-    if (aliases.length) throw new Error(file + "：package 绑定需要在 package.json 声明直接依赖");
+    if (aliases.size) throw new Error(file + "：package 绑定需要在 package.json 声明直接依赖");
     return;
   }
   if (command === "use") return;
   const before = await packageDependencies(directory);
   if (!target) {
-    for (const alias of aliases) {
-      const ref = state.refs[alias];
-      if (isPackageRef(ref) && !before.has(ref.package)) {
-        throw new Error(file + " plugins." + alias + "：package.json 未声明直接依赖 " + ref.package + "，请先用 add 添加");
+    for (const [pkg, [alias]] of aliases) {
+      if (!before.has(pkg)) {
+        throw new Error(file + " plugins." + alias + "：package.json 未声明直接依赖 " + pkg + "，请先用 add 添加");
       }
     }
   }
@@ -159,7 +156,7 @@ export async function planPackage(
     throw new Error(file + "：没有依赖 " + name + "，请核对 package.json 或使用 add");
   }
   if (command === "remove" && name) {
-    const matches = packageAliases(state, name);
+    const matches = aliases.get(name) ?? [];
     if (matches.length > 1) throw new Error(name + "：多个别名共用该包，请先核对 " + matches.join("、"));
     if (matches.length) state.change(matches[0]);
   }
@@ -177,10 +174,15 @@ export async function planPackage(
         const version = after.has(key) ? await installedVersion(directory, key) : undefined;
         if (name && after.has(key) !== (command !== "remove")) throw new Error("pnpm 未按预期更改直接依赖 " + key);
         if (!name && version === previousVersion && before.get(key) === after.get(key)) continue;
-        let alias = packageAliases(state, key)[0];
-        if (command === "add" && await regularFile(join(directory, "node_modules", key, "jr.yaml"))) {
-          alias = packageAlias(state, old, key);
-          state.change(alias, { package: key });
+        let alias = selectedAlias ?? aliases.get(key)?.[0];
+        if (command === "add") {
+          const manifest = join(directory, "node_modules", key, "jr.yaml");
+          const present = !!await regularFile(manifest);
+          if (expectedManifest !== undefined && expectedManifest !== present) {
+            throw new Error(manifest + "：安装结果与本地包的 JR 清单不一致，请核对包来源");
+          }
+          if (present && alias) state.change(alias, { package: key });
+          else alias = undefined;
         }
         changes.push({ name: key, previousVersion, version, alias });
       }

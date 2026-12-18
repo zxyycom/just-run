@@ -28,10 +28,10 @@ export async function projectFile(directory?: string, allowNodeProject = false):
     if (typeof directory !== "string" || !directory.trim()) throw new Error("--project 需要项目目录");
     file = resolve(directory, "jr.yaml");
     const manifest = await stat(file).catch(absent);
-    if (!manifest?.isFile()) {
-      const pkg = !manifest && allowNodeProject && await stat(resolve(directory, "package.json")).catch(absent);
-      if (!pkg || !pkg.isFile()) throw new Error("--project 找不到清单：" + file);
-    }
+    const target = !manifest && allowNodeProject
+      ? await stat(resolve(directory, "package.json")).catch(absent)
+      : manifest;
+    if (!target?.isFile()) throw new Error("--project 找不到清单：" + file);
   }
   // 锁和启动器属于目录；从目录别名进入时也要同步全局链接。
   if (sameLocation(file, globalManifest())) return;
@@ -42,7 +42,7 @@ export async function projectFile(directory?: string, allowNodeProject = false):
   return relative(dirname(file), root) ? join(root, "jr.yaml") : file;
 }
 
-// 仅缺省全局环境使用随发行版提供的命令。use 写入的依赖不取代管理器；
+// 仅缺省全局环境使用随发行版提供的命令。接入的依赖不取代管理器；
 // 恢复前也不应该为分派 install 而先去加载尚未安装的依赖。
 export async function runEnvironment(
   args: string[], environment: "nearest" | "global", defaultCommand: (args: string[]) => Promise<Terminal>,
@@ -97,7 +97,9 @@ export async function invokeDependency(alias: string, command: string, args: str
   const cli = commands.find(entry => entry.name === command);
   if (!cli) throw new Error(alias + "：找不到公开命令：" + command);
   const root = active.getStore()?.command ?? launcher();
-  return executeEntry(cli, args, [root, quoteArg(alias), quoteArg(command)].join(" "));
+  // 受管短命令借用 project run 分派，帮助和示例仍应使用用户输入的命令名。
+  const invocation = process.env.JR_CLI === command ? quoteArg(command) : [root, quoteArg(alias), quoteArg(command)].join(" ");
+  return executeEntry(cli, args, invocation);
 }
 
 async function executeEntry(

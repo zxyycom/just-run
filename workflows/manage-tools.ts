@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { parse } from "yaml";
 import { runPnpm } from "../src/pnpm.ts";
+import { helpExamples } from "./support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr tools-"));
 const at = (path: string) => join(lab.path, path);
@@ -30,9 +31,9 @@ let path = dirname(process.execPath);
 function run(args: string[], error?: RegExp, as = "global-jr") {
   const linked = as === "short";
   const command = linked ? windows ? process.env.ComSpec! : link(args[0]) : process.execPath;
-  const argv = linked ? windows ? ["/d", "/c", args[0] + '.cmd "two words"'] : [args[1]] : [cli, ...args];
+  const argv = linked ? windows ? ["/d", "/c", args[0] + ".cmd", ...args.slice(1)] : args.slice(1) : [cli, ...args];
   const result = spawnSync(command, argv, {
-    cwd: at("app"), encoding: "utf8", windowsHide: true, timeout: 45_000, windowsVerbatimArguments: linked && windows,
+    cwd: at("app"), encoding: "utf8", windowsHide: true, timeout: 45_000,
     env: { ...env, JR_INVOKED_AS: as, PATH: [bin, path, ...(windows ? [] : ["/bin"])].join(delimiter) },
   });
   if (result.error) throw result.error;
@@ -41,7 +42,7 @@ function run(args: string[], error?: RegExp, as = "global-jr") {
   if (error) assert.match(result.stderr, error, context);
   return result.stdout.trim();
 }
-const short = (name: string) => run([name, "two words"], undefined, "short");
+const short = (name: "stamp" | "show", arg: "two words" | "--help=cli" = "two words") => run([name, arg], undefined, "short");
 const script = (value: number) => 'console.log(' + value + ' + ":" + process.argv[2]);';
 const manifest = { name: "stamp", version: "1.0.0", exports: { cli: { stamp: "./main.mjs" } } };
 await put("app/jr.yaml", "# keep\nplugins: {}\n");
@@ -62,13 +63,18 @@ for (const value of [1, 2]) {
 await put("second/jr.yaml", { ...manifest, description: "同名作者", resources: { call: "./trap.mjs" } });
 run(["use", "../second"], /其他来源/);
 assert(!existsSync(at("home/authors")), "冲突的作者目录不应开始构建");
-await put("second/jr.yaml", { ...manifest, name: "second" });
-await put("second/main.mjs", script(3));
+await put("second/jr.yaml", { ...manifest, name: "second", exports: { cli: {
+  "stamp <text>": { call: "./main.mjs", example: { text: "two words" } },
+} } });
+await put("second/main.mjs", 'export default ({text}) => "3:" + text;');
 await put("stamp/jr.yaml", { defaultAction: "echo", exports: { actions: { echo: "./echo.mjs" } } });
 await put("stamp/echo.mjs", 'export default () => "OK";');
 run(["add", "../second"]);
 assert(!existsSync(link("stamp")), "新工具不能继承旧工具的同名部署");
 run(["link", "stamp"]);
+const help = short("stamp", "--help=cli");
+assert.match(help, /^用法：stamp <text>/);
+assert.deepEqual(helpExamples(help), ['stamp "two words"']);
 assert.equal(short("stamp"), "3:two words");
 run(["remove", "second"]);
 const app = await read("app/jr.yaml");
@@ -98,7 +104,7 @@ assert.equal(await read("app/jr.yaml"), privateRef);
 assert(!existsSync(at("app/package.json")));
 path = process.env.PATH!;
 await put("app/package.json", { private: true });
-Object.assign(process.env, env);
+process.env = { ...env, PATH: path, ComSpec: process.env.ComSpec };
 await runPnpm(at("one"), ["pack", "--out", at("candidate.tgz")]);
 const metadata = async () => {
   const { ino, mtimeNs } = await stat(at("app/package.json"), { bigint: true });
@@ -111,20 +117,34 @@ assert.equal(await read("app/jr.yaml"), privateRef);
 assert(!existsSync(at("app/pnpm-lock.yaml")));
 assert(!existsSync(at("app/node_modules")));
 await put("one/echo.mjs", 'export default () => "OK";');
-await put("one/jr.yaml", { exports: { cli: { show: "./main.mjs" }, actions: { echo: "./echo.mjs" } } });
-await put("app/jr.yaml", "plugins: {lib: {package: '@lab/tool'}} # keep\n");
+await put("one/jr.yaml", { version: "3.1.0", exports: { cli: { show: "./main.mjs" }, actions: { echo: "./echo.mjs" } } });
+const consumer = "plugins: {lib: {package: '@lab/tool'}} # keep\n";
+await put("app/jr.yaml", consumer);
 run(["add", "../one", "--project", "."]);
-assert.equal(await read("app/jr.yaml"), "plugins: {lib: {package: '@lab/tool'}} # keep\n");
+assert.equal(await read("app/jr.yaml"), consumer);
 assert.equal(run(["lib.show", "x"], undefined, "jr"), "1:x");
-const consumer = await read("app/jr.yaml");
 await put("app/jr.yaml", consumer + "exports: {cli: {talk: $lib.echo}}\n");
 run(["add", "../two", "--project", "."], /\$lib\.echo/);
 assert.equal(run(["talk"], undefined, "jr"), "OK");
+// 新版保留具名动作，但新增的默认入口会占用使用方已有的 lib 动作。
+await put("two/echo.mjs", 'export default () => "NEW";');
+await put("two/jr.yaml", { defaultAction: "echo", exports: { actions: { echo: "./echo.mjs" } } });
+await put("app/local.mjs", 'export default () => "LOCAL";');
+await put("app/jr.yaml", consumer + "exports: {actions: {lib: ./local.mjs}, cli: {talk: $lib.echo}}\n");
+run(["add", "../two", "--project", "."], /冲突.*lib/);
+assert.equal(run(["talk"], undefined, "jr"), "OK");
 await put("app/jr.yaml", consumer);
 assert.partialDeepStrictEqual(JSON.parse(run(["project", "info", "lib", "--project", "."])), {
-  alias: "lib", source: "pnpm:@lab/tool", packageVersion: "1.0.0",
+  alias: "lib", source: "pnpm:@lab/tool", version: "3.1.0", packageVersion: "1.0.0",
 });
+// 查询不能暗中补装；显式冻结恢复后才应重新得到原目录包。
+const lock = await read("app/pnpm-lock.yaml");
+await rename(at("app/node_modules"), at("offline-modules"));
+run(["project", "info", "lib", "--project", "."], /@lab\/tool.*未安装/);
+assert(!existsSync(at("app/node_modules")));
 run(["install", "--project", ".", "--frozen-lockfile"]);
+assert.equal(await read("app/pnpm-lock.yaml"), lock);
+assert.equal(run(["lib.show", "x"], undefined, "jr"), "1:x");
 assert(!existsSync(at("app/jr.lock")));
 run(["--version", "lib@1.0.0", "lib.show"], /--version/, "jr");
 await put("empty/package.json", { private: true });

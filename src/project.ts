@@ -7,7 +7,7 @@ import { commandFragment } from "../plugins/dsl/index.ts";
 import { nested } from "./bindings.ts";
 import { bindingOptions, checkName, entryInfo, loadModule, readDocument, text, type EntryExample } from "./config.ts";
 import { selectProject } from "./install.ts";
-import { checkRuntime, projectRef, type Pins } from "./install-release.ts";
+import { checkRuntime, projectRef, sameLocation, type Pins } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { compose, object, type Binding, type Context, type Json, type Quotas } from "./model.ts";
 import { expandRequest } from "./request.ts";
@@ -63,7 +63,7 @@ export async function runStructuredCommand(
       const module = await loadModule(ref, base, at, { version });
       return runAction(cli.name, input, new Map([[cli.name, module]]));
     }
-    const selected = manifest === cli.manifest ? selection : undefined;
+    const selected = sameLocation(manifest, cli.manifest) ? selection : undefined;
     if (ref.kind === "request") {
       const { registry } = await loadProject(manifest, { version: selected });
       return runComposition(resolve(base, ref.path), input, registry);

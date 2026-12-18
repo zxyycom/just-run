@@ -35,6 +35,7 @@ export async function readProjectDefinition(path: string, raw?: Json) {
   const doc = table(await readManifest(file, raw), file);
   const name = doc.name === undefined ? basename(dirname(file)) : text(doc.name, file + " name");
   const version = doc.version === undefined ? "local" : text(doc.version, file + " version");
+  const description = doc.description === undefined ? "" : text(doc.description, file + " description");
   const limits = "limits" in doc ? readQuotas(doc.limits, file + " limits", "limits") : undefined;
   const refs = dependencies(doc, file, true);
   const exports = table(doc.exports, file + " exports");
@@ -45,7 +46,7 @@ export async function readProjectDefinition(path: string, raw?: Json) {
   const defaultCli = doc.defaultCli === undefined ? undefined : text(doc.defaultCli, file + " defaultCli");
   if (defaultCli && !Object.keys(cli).length) throw new Error(file + " defaultCli：需要在 exports.cli 中声明命令树");
   return {
-    file, doc, name, version, limits, refs,
+    file, doc, name, version, description, limits, refs,
     plugins: table(doc.plugins, file + " plugins"),
     devPlugins: table(doc.devPlugins, file + " devPlugins"),
     commands: table(doc.commands, file + " commands"),

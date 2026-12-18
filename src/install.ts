@@ -156,15 +156,17 @@ async function materialize(pin: Pin, mode: Materialization): Promise<string> {
 
 export async function globalPins(): Promise<Pins> {
   await checkDirectory(home());
-  const file = join(home(), "jr.lock");
-  const pins = await readLock(file);
   const project = join(home(), "jr.yaml");
   if (!await regularFile(project)) return Object.create(null);
-  const { refs } = await readProjectDefinition(project);
+  return declaredPins(await readProjectDefinition(project));
+}
+
+async function declaredPins({ file, refs }: ProjectDefinition) {
+  const pins = await readLock(join(dirname(file), "jr.lock"));
   const declared: Pins = Object.create(null);
   for (const [name, ref] of Object.entries(refs)) {
-    const pin = Object.hasOwn(pins, name) ? pins[name] : undefined;
-    if (pin && matches(pin, ref, project) && compatible(pin, ref)) declared[name] = await localized(project, pin);
+    const pin = pins[name];
+    if (pin && matches(pin, ref, file) && compatible(pin, ref)) declared[name] = await localized(file, pin);
   }
   return declared;
 }
@@ -193,8 +195,8 @@ export async function selectProject(projectFile: string, alias: string, ref: Pro
   if (isPackageRef(ref)) {
     if (pin) throw new Error(alias + "：package 与 jr.lock 的发行来源冲突，请先移除旧绑定或更换别名");
     if (version !== undefined) throw new Error(alias + "：package 版本由 pnpm 管理，不能用 --version 临时选版");
-    const location = await resolvePackageProject(projectFile, ref.package);
-    return { file: location, doc: await document(location) };
+    const { file, packageVersion } = await resolvePackageProject(projectFile, ref.package);
+    return { file, packageVersion, doc: await document(file) };
   }
   if (version !== undefined && !exactVersion(version)) throw new Error(alias + "：需要精确版本：" + version);
   if (pin && !matches(pin, ref, projectFile)) {
@@ -260,12 +262,14 @@ async function launcher(name: string, target: Target) {
     }
     const id = Buffer.from(JSON.stringify({ entry, alias, source: target.source })).toString("base64url");
     const args = ' project run "' + alias + '" "' + name + '"';
-    const body = windows
+    const setup = windows
       ? '@rem jr:' + id + '\r\n@setlocal DisableDelayedExpansion\r\n@set "JR_HOME=%~dp0.."\r\n@set "JR_INVOKED_AS=global-jr"\r\n'
-        + '@node "' + entry.replaceAll("%", "%%") + '"' + args + ' %*\r\n'
-      : '#!/bin/sh\n# jr:' + id + '\nexport JR_HOME="$(dirname "$0")/.."\nexport JR_INVOKED_AS=global-jr\n'
-        + "exec node '" + entry.replaceAll("'", "'\\''") + "'" + args + ' "$@"\n';
-    return { file, body };
+      : '#!/bin/sh\n# jr:' + id + '\nexport JR_HOME="$(dirname "$0")/.."\nexport JR_INVOKED_AS=global-jr\n';
+    const display = windows ? '@set "JR_CLI=' + name + '"\r\n' : "export JR_CLI=" + name + "\n";
+    const invoke = windows
+      ? '@node "' + entry.replaceAll("%", "%%") + '"' + args + ' %*\r\n'
+      : "exec node '" + entry.replaceAll("'", "'\\''") + "'" + args + ' "$@"\n';
+    return { file, body: setup + display + invoke, legacy: setup + invoke };
   }
   const path = relative(bin, target.module);
   const body = windows
@@ -275,8 +279,11 @@ async function launcher(name: string, target: Target) {
 }
 
 async function managedLink(name: string, target: Target) {
-  const { file, body } = await launcher(name, target);
-  if ((await lstat(file).catch(absent))?.isFile() && await readFile(file, "utf8") === body) return { file, body };
+  const { file, body, legacy } = await launcher(name, target);
+  if (!(await lstat(file).catch(absent))?.isFile()) return;
+  // 旧版源码链接没有 JR_CLI。只认领完整匹配的正文，撤销失败也恢复原版本。
+  const current = await readFile(file, "utf8");
+  if (current === body || current === legacy) return { file, body: current };
 }
 
 async function changeLinks(
@@ -308,7 +315,12 @@ async function changeLinks(
         }
       }
       await writeFile(file, body, { flag: "wx", mode: 0o755 });
-      undo.push(() => unlink(file));
+      undo.push(async () => {
+        const current = await lstat(file).catch(absent);
+        if (!current) return;
+        if (!current.isFile() || await readFile(file, "utf8") !== body) throw new Error(file + "：写入期间启动器已变化");
+        await unlink(file);
+      });
     }
     await save?.();
   } catch (cause) {
@@ -411,18 +423,21 @@ async function checkAction(project: ProjectDefinition, action: string, pins?: Pi
   throw new Error(project.file + "：候选依赖未绑定动作 $" + action + "，请核对公开动作和 defaultAction");
 }
 
-async function checkConsumer(project: ProjectDefinition, pins: Pins, removed: string[]) {
-  if (project.defaultAction) await checkAction(project, project.defaultAction, pins);
-  if (!Object.keys(project.cli).length) return;
-  for (const entry of await candidateCommands(project, pins)) {
+async function checkConsumer(project: ProjectDefinition, pins: Pins, removed: string[], actions?: Set<string>) {
+  const required = new Set<string>();
+  if (project.defaultAction) required.add(project.defaultAction);
+  const entries = Object.keys(project.cli).length ? await candidateCommands(project, pins) : [];
+  for (const entry of entries) {
     if (!entry.targets) continue;
     for (const { manifest, target } of entry.targets.values()) {
       if (!sameLocation(manifest, project.file) || !target.startsWith("$")) continue;
       const action = target.slice(1);
       if (removed.length && !removed.some(alias => action === alias || action.startsWith(alias + "."))) continue;
-      await checkAction(project, action, pins);
+      required.add(action);
     }
   }
+  // 移除时不要求其余工具完整；尚未安装的依赖只在被引用时给出对应的恢复提示。
+  for (const action of required) if (!actions?.has(action)) await checkAction(project, action, pins);
 }
 
 // 安装只检查声明和入口文件，不 import 业务模块，也不执行作者的脚本。
@@ -432,8 +447,8 @@ async function checkEntries(project: ProjectDefinition) {
     throw new Error(project.file + " defaultCli：需要已导出的命令树 " + project.defaultCli);
   }
   const paths = new Set<string>();
-  for (const [key, spec] of [...Object.entries(project.plugins), ...Object.entries(project.actions)]) {
-    if (Object.hasOwn(project.refs, key)) continue;
+  const modules = Object.entries(project.plugins).filter(([key]) => !Object.hasOwn(project.refs, key));
+  for (const [key, spec] of [...modules, ...Object.entries(project.actions)]) {
     const module = object(spec) ? spec.module : spec;
     if (typeof module === "string") paths.add(resolve(dirname(project.file), moduleParts(module, key).path));
   }
@@ -459,8 +474,20 @@ async function checkEntries(project: ProjectDefinition) {
 
 async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Commands) {
   const tools = [];
+  // 加载时私有动作和公开动作共用一张表；换版新增的默认动作也会占用别名本身。
+  const actions = new Set(Object.keys(project.actions));
+  function register(name: string) {
+    if (actions.has(name)) throw new Error(project.file + "：最终名称冲突 " + name);
+    actions.add(name);
+  }
+  for (const key of Object.keys(project.plugins)) if (!Object.hasOwn(project.refs, key)) register(key);
   for (const [alias, ref] of Object.entries(project.refs)) {
-    if (Object.hasOwn(pins, alias)) continue;
+    const pin = pins[alias];
+    if (pin) {
+      if (pin.defaultAction) register(alias);
+      for (const key of Object.keys(pin.exports.actions ?? {})) register(alias + "." + key);
+      continue;
+    }
     if (!isPackageRef(ref) && (typeof ref !== "string" || !isAbsolute(address(project.file, ref)))) continue;
     const source = await selectProject(project.file, alias, ref);
     const dependency = await readProjectDefinition(source.file, source.doc);
@@ -472,17 +499,19 @@ async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Comm
         global.set(name, { entry: process.argv[1], alias, source: JSON.stringify(ref) });
       }
     }
-    tools.push({ alias, source: source.file, version: dependency.version, commands: names,
-      actions: entries.filter(item => item.kind === "action").map(item => item.name) });
+    const exported = entries.filter(item => item.kind === "action").map(item => item.name);
+    if (dependency.defaultAction) register(alias);
+    for (const key of exported) register(alias + "." + key);
+    tools.push({ alias, source: source.file, version: dependency.version, commands: names, actions: exported });
   }
-  return tools;
+  return { tools, actions };
 }
 
 async function manageLink(command: "link" | "unlink", target?: string) {
   const manifest = join(home(), "jr.yaml");
   if (!target || !await regularFile(manifest)) throw new Error(command + " 需要本机公开命令名");
   const project = await readProjectDefinition(manifest);
-  const pins = await globalPins();
+  const pins = await declaredPins(project);
   const before = command === "unlink" ? await previousCommands(project.file, pins, project.refs) : commands(pins);
   if (command === "link") await liveEntries(project, pins, before);
   const linked = before.get(target);
@@ -709,14 +738,15 @@ export async function manageProject(command: Operation, input: Input, projectFil
     const result = frozenLockfile || digest(old) === digest(plugins) ? previous : JSON.stringify({ plugins }, null, 2);
     const save = () => saveState(file, original, next, lock, previous, result);
     const removed = Object.keys(state.refs).filter(alias => !Object.hasOwn(project.refs, alias));
-    await checkConsumer(project, plugins, removed);
     const active: Commands | undefined = projectFile === undefined ? new Map() : undefined;
     if (active && command !== "remove") {
       const pins: Pins = Object.create(null);
       for (const [alias, pin] of Object.entries(plugins)) pins[alias] = await localized(file, pin);
       for (const [name, link] of commands(pins)) active.set(name, link);
     }
-    const tools = command === "remove" ? [] : (await liveEntries(project, plugins, active)).filter(tool => !target || tool.alias === target
+    const live = command === "remove" ? undefined : await liveEntries(project, plugins, active);
+    await checkConsumer(project, plugins, removed, live?.actions);
+    const tools = live?.tools.filter(tool => !target || tool.alias === target
       || packages?.some(pkg => pkg.alias === tool.alias) || command === "add" && sameLocation(tool.source, resolve(target, "jr.yaml")));
     if (active) {
       const before = await previousCommands(file, old, state.refs);
@@ -730,7 +760,7 @@ export async function manageProject(command: Operation, input: Input, projectFil
     return {
       file: next === undefined ? undefined : file, lock: result === undefined ? undefined : lock, projects,
       releases: releases.length ? releases : undefined, packages: packages?.length ? packages : undefined,
-      tools: tools.length ? tools : undefined,
+      tools: tools?.length ? tools : undefined,
     };
   }
   if (projectFile === undefined && (pnpm || command === "add")) await mkdir(home(), { recursive: true });

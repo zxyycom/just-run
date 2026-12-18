@@ -90,15 +90,20 @@ await test("入口详情保留结构化输入，挂载只改写文本示例", as
 
 await test("项目清单按别名查源码依赖，显示真实目录且不加载模块", async () => {
   const file = join(tmp.path, "member/jr.yaml");
-  await put(file, { plugins: { book: "../lib/jr.yaml" } });
-  await put(join(tmp.path, "lib/jr.yaml"), {
+  // 靠前的项目恰好叫 book，不能抢走使用方明确声明的别名。
+  await put(file, { plugins: { other: "../other/jr.yaml", book: "../lib/jr.yaml" } });
+  await put(join(tmp.path, "other/jr.yaml"), { name: "book" });
+  const source = join(tmp.path, "lib/jr.yaml");
+  await put(source, {
     name: "notes", version: "1.0.0", exports: { actions: { count: "./missing.mjs" } },
   });
   const row = await query("project", { name: "book" }, file);
-  assert.equal(row.directory, join(tmp.path, "lib"));
-  assert.equal(row.name, "notes");
-  assert.equal(row.version, "1.0.0");
-  assert.equal(row.entries[0].name, "count");
+  assert.partialDeepStrictEqual(row, {
+    alias: "book", source, directory: dirname(source), name: "notes", version: "1.0.0",
+    entries: [{ kind: "action", name: "count" }],
+  });
+  assert(!("packageVersion" in row));
+  assert.equal(row.entries.length, 1);
 });
 
 await test("全局清单分别改名两个同名命令，只按挂载名发现，不导入实现", async () => {

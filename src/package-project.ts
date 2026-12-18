@@ -25,7 +25,7 @@ export async function packageDependencies(directory: string): Promise<Map<string
 }
 
 // 不走包的 main 或 exports：纯清单包可以没有 JS 入口，也不必导出 package.json。
-export async function resolvePackageRoot(projectFile: string, name: string): Promise<string> {
+export async function resolvePackage(projectFile: string, name: string) {
   packageName(name, projectFile + " package");
   const base = await realpath(dirname(resolve(projectFile)));
   const dependencies = await packageDependencies(base);
@@ -45,13 +45,14 @@ export async function resolvePackageRoot(projectFile: string, name: string): Pro
     if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 缺少包清单");
     const pkg = await readDocument(file);
     if (!object(pkg) || pkg.name !== name) throw new Error(file + "：包名与直接依赖 " + name + " 不符");
-    return root;
+    return { root, packageVersion: typeof pkg.version === "string" ? pkg.version : undefined };
   }
   throw new Error(base + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
 }
 
-export async function resolvePackageProject(projectFile: string, name: string): Promise<string> {
-  const file = join(await resolvePackageRoot(projectFile, name), "jr.yaml");
+export async function resolvePackageProject(projectFile: string, name: string) {
+  const { root, packageVersion } = await resolvePackage(projectFile, name);
+  const file = join(root, "jr.yaml");
   if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 没有 JR 项目清单");
-  return file;
+  return { file, packageVersion };
 }

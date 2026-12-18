@@ -119,6 +119,8 @@ run:
 
 加 `--inputs` 前，核对目标服务、用途和整批请求展开后每个 `$file` 实际指向的文件，尤其是绝对路径和含 `..` 的路径。无法确认时不要授权。确认后用 `global-jr batch submit --config service.yaml --inputs jobs/request.yaml` 补传。客户端先按摘要补齐缺件，再把文件引用替换为 `{sha256, size}` 提交。补件成功后仍须查收批次回执。
 
+**多个任务使用同一份内容**：确认目标服务已保存该文件、动作接受文件引用后，把已有的 `{sha256, size}` 放在请求的 `defs.source`，各任务在对应输入处写 `{$ref: "#/defs/source"}`。这样只[传递引用值](request-syntax.md#引用与合并)，不读本地文件，也不补件。若 `defs.source` 存的是 `$file`，客户端仍逐处读取文件计算摘要，同一批内按摘要合并补件。
+
 用 `$library` 或 `$eagle` 读取本地素材需要[源码客户端](../src/client.ts)的解析器，随版 `request` 动作和 `--inputs` 本身不提供。受信程序通过 `client.submit(id, request, inputBase, {library, eagle})` 传入回调。回调接收 ID，核对授权后返回文件路径或其 Promise。省略 `inputBase` 时不读取本地输入。
 
 `--inputs` 的授权止于所选服务。向图床发布和向生成站点提交须分别授权，见 [Generate 上传授权](../examples/generate/README.md#配置受信实例)。

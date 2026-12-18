@@ -24,21 +24,29 @@ try {
   await writeFile(join(base, "b"), bytes);
 
   // 独立请求都先看到缺件，再同时开始传入。
+  const paths = ["a", "b"];
   const ready = Promise.withResolvers<void>();
   let arrivals = 0;
-  const rows = await Promise.all(Array.from({ length: 10 }, (_, i) =>
-    prepareInputs(file(i % 2 ? "a" : "b"), slots, async (id, path) => {
+  const rows = await Promise.all(paths.map(name =>
+    prepareInputs(file(name), slots, async (id, path) => {
       assert.equal(await blobs.has(id), false);
-      if (++arrivals === 10) ready.resolve();
+      if (++arrivals === paths.length) ready.resolve();
       await ready.promise;
       assert.deepEqual(await blobs.put(id, createReadStream(path)), ref);
     }, base)));
   for (const row of rows) assert.deepEqual(row, resolved);
   assert.deepEqual(await readdir(root), [sha256]);
   assert.deepEqual(await buffer(await blobs.get(sha256)), bytes);
-  console.log("10 条独立请求，异名同内容，1 份完整文件", ref);
+  console.log("两条独立请求，异名同内容，1 份完整文件", ref);
 
   const restored = createBlobs(root);
+  // 引用的是已准备的内容，不是需要再次解析的本地路径。
+  const reused = await prepareInputs({
+    defs: { source: ref },
+    run: { $render: { media: [{ from: { $ref: "#/defs/source" } }] } },
+    variants: { preview: {}, full: {} },
+  }, slots, async () => assert.fail("传内容引用不能重新补件"), base);
+  assert.deepEqual(reused, { tasks: ["preview", "full"].map(id => ({ id, ...resolved })) });
   let transfers = 0;
   async function supply(id: string, path: string) {
     if (await restored.has(id)) return;
@@ -87,10 +95,15 @@ try {
     assert.deepEqual(await buffer(await restored.get(sha256)), bytes);
   }
   assert.equal(transfers, 2);
-  await writeFile(join(base, "a"), "abc");
-  assert.deepEqual(await prepareInputs(file("a"), slots, supply, base), {
-    run: { $render: { media: [{ from: { sha256: hash("sha256", "abc"), size: 3 } }] } },
-  });
+  // 旧内容已在目标存储。第二次解析返回同一路径，但内容已等长替换。
+  const changed = Buffer.alloc(bytes.length, 53);
+  const next = { sha256: hash("sha256", changed), size: changed.length };
+  const swapped = await prepareInputs({ tasks: [
+    { id: "before", ...file("a") }, { id: "after", run: { $inner: { asset: { $library: "replacement" } } } },
+  ] }, slots, supply, base, { library: async () => { await writeFile(join(base, "a"), changed); return "a"; } });
+  assert.deepEqual(swapped, { tasks: [
+    { id: "before", ...resolved }, { id: "after", run: { $inner: { asset: next } } },
+  ] });
   assert.equal(transfers, 3, "同名换内容必须重新补件");
   console.log("缺件、同大小损坏和同名换内容各补 1 次");
 

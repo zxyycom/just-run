@@ -48,6 +48,9 @@
 | 根据 TypeScript 声明生成帮助和校验规则 | 构建时读取动作的 [`declaration`](../docs/plugins.md#从声明生成帮助和校验规则) |
 | 构建与发布 | [`pack` 交付插件包，`build` 构建独立命令，`publish` 生成 JR 发行清单](../docs/distribution.md) |
 | 管理依赖和命令 | [`add` 接入目录或包，`use` 启用 JR 发行版](../docs/installation.md#安装项目)，`link` 另行部署全局短命令 |
+| 在终端托管一批请求 | `global-jr batch` [提交和查询](../docs/hosting.md#根据回执继续)，`global-jr service` [管理服务](../docs/hosting.md#管理服务) |
+| 在另一个项目里读取回执 | 引用完整发行版随附的[客户端项目](just-run/service/jr.yaml)，调用 [`request` 或 `query`](../docs/hosting.md#用动作提交和查询)。[离线试跑](../examples/README.md#两个项目共用一次提交) |
+| 按时间或状态发起下一批 | 用 `project inspect` 查 `exports.triggers`，由部署方[授权常驻服务执行](../docs/hosting.md#自动触发) |
 
 ## 可选项目
 

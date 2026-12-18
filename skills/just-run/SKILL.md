@@ -1,6 +1,6 @@
 ---
 name: just-run
-description: 用 Just Run（jr）查找和调用工具，把函数或输出 JSON 的程序接入项目，用 YAML 组合动作、批量执行，或编写可跨项目复用的插件和命令。
+description: 用 Just Run（jr）查找和调用工具、接入函数或输出 JSON 的程序、用 YAML 组合动作和批量执行。也用于编写可复用插件和命令、向 JR 服务提交或查询批次、配置项目托管与自动触发。
 ---
 
 # 用 JR 调用和编写插件
@@ -11,6 +11,7 @@ description: 用 Just Run（jr）查找和调用工具，把函数或输出 JSON
 | --- | --- |
 | 只做一次操作 | 优先用已有命令，逐级看 `--help`。结构化示例可用 `--help=cli` 查看命令行。 |
 | 把结果交给下一步 | 查动作的输入、返回值和副作用，直接传结构化数据。 |
+| 已有提交号、关窗后继续执行或定期巡检 | [选择执行和返回方式](#选择执行和返回方式)。查原单、提交新工作和启用规则是三件事。 |
 | 已有程序能输出 JSON | 本地用 `native` 绑定，传字符串参数数组。只有人读输出时，先找机器输出选项或现成适配动作。 |
 | 缺一项可独立复用的能力 | 用函数实现，绑定为动作。内部辅助步骤留在代码里。 |
 | 不同项目共用流程 | 数据会变就传参数，按需取值用槽位，运行时才有实参的步骤用回调。 |
@@ -29,7 +30,7 @@ description: 用 Just Run（jr）查找和调用工具，把函数或输出 JSON
 
 ## 写一个临时插件
 
-已有动作时直接看「调用已有动作」。从零试跑时，在空目录 `tools/` 里创建以下两个文件。最简单的动作就是一个函数：接收一个输入，返回 JSON 值，也可以用 `async`。
+已有动作时直接看[调用已有动作](#调用已有动作)。从零试跑时，在空目录 `tools/` 里创建以下两个文件。最简单的动作就是一个函数：接收一个输入，返回 JSON 值，也可以用 `async`。
 
 **实现函数**，保存为 `text.mjs`：
 
@@ -87,11 +88,30 @@ exports:
 
 ## 选择执行和返回方式
 
-先看谁提供动作，再看调用方要等到什么时候。动作能返回 Promise，不代表关掉终端后还能继续执行。
+本地用 `global-jr run` 等当前进程执行完毕。动作返回 Promise 不代表能在客户端退出后继续工作。要交给常驻服务，先确认目标、权限及服务已启用的动作。**等待只查询原批次**，停止等待不会取消托管任务。
 
-- **本地取结果**：用 `global-jr run` 等待当前进程执行完毕，按项读取 `result`。动作来自当前项目或显式配置。
-- **交给已有服务**：确认目标服务和绑定，使用受信配置，例如 `global-jr batch submit --config service.yaml --id trial request.yaml`。用本次唯一的提交号替换 `trial`。拿到回执表示服务已接管，客户端可以退出。动作由服务提供，本地预览不能证明远端绑定相同。
-- **等待托管结果**：用同一提交号执行 `global-jr batch wait --config service.yaml trial`。逐项检查 `items`，只有 `done` 才读取 `result`。暂停或受理不明时也会返回。若提交中断，用 `global-jr batch status --config service.yaml trial` 先查原单。
+| 目的 | 在终端用 `global-jr batch` | 在请求里用客户端动作 |
+| --- | --- | --- |
+| 提交一次，先取回执 | `submit --config service.yaml --id trial job.yaml`，`job.yaml` 里只写业务请求 | `$svc.request` 传 `config`、`id` 和普通请求对象 `request`，不传文件名 |
+| 立即查原号 | `status --config service.yaml trial` | `$svc.query` 只传连接和 `id` |
+| 等到不再排队或运行 | `wait --config service.yaml trial` | 在 `request` 或 `query` 动作的输入中加 `wait: true` |
+
+**用动作接入**：从完整发行版复制 `plugins/just-run/service/`（含 `jr.yaml` 和 `actions.mjs`），保留原布局。在 `plugins/` 旁新建 `app/`，在 `app/jr.yaml` 写 `plugins: {svc: ../plugins/just-run/service/jr.yaml}`。若 `app/service.yaml` 指向已启用 `echo` 的受信服务，在 `app/` 将以下请求保存为 `send.yaml`，用 `global-jr run send.yaml` 运行：
+
+```yaml
+run:
+  $svc.request:
+    config: ./service.yaml
+    id: trial
+    wait: true
+    request:
+      run: {$echo: {text: hello}}
+```
+
+提交前把 `trial` 换成本次唯一的提交号并留存。已有提交号或连接中断，用 `run: {$svc.query: {config: ./service.yaml, id: trial}}` 查原服务。回执在外层 `result` 中，不用解析命令输出。查询成功不表示业务成功；逐项检查 `items`，只读 `done` 项的 `result`。暂停或受理不明也会结束等待，先核对原单。
+
+- **缺少客户端**：单文件能运行 `batch`，不含可引用的客户端目录。需要客户端时索取同版完整发行版，按 `examples/README.md` 的「两个项目共用一次提交」离线试跑。
+- **部署或换版**：按 `docs/hosting.md` 的「激活项目动作」核对服务端绑定。持续巡检另看「自动触发」。本地预览不能证明服务已启用动作或规则；未经授权不启动服务、不切换绑定、不启用规则。
 
 ## 复用输入和批量调用
 
@@ -184,7 +204,7 @@ plugins:
 
 请求 `run: {$probe: [clip.mp4]}` 把文件名追加到固定参数后，标准输出解析为 JSON。只传受信参数，文件路径按调用目录解释。
 
-要把结果交给判断函数，见本版 README 的「用已有程序检查视频尺寸」。随版示例在 `examples/video-size/`。默认打包需要模块或 YAML 入口，交付前另查程序由谁提供、如何定位。
+要把结果交给判断函数，见本版 `examples/README.md` 的「用已有程序检查视频尺寸」。`native` 只用于本地运行；要托管或打包，用 JS/TS 动作适配程序，核对由谁提供、如何定位。
 
 ## 缺少依赖或需要交付时
 

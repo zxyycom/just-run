@@ -90,6 +90,8 @@ try {
 
 新增随版资料时，更新[资源准备动作](../scripts/resources.ts)中的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
+资源准备还会从[服务项目](../plugins/just-run/service/jr.yaml)构建[仅含两个动作的客户端](distribution.md#随命令交付子进程入口)。修改声明或依赖后，按[排序示例](../examples/README.md#两个项目共用一次提交)只复制安装目录的客户端和示例，验证不依赖服务源码。
+
 按[离线交付要求](records/decisions/261217-deliver-offline-usage-docs.md)，只用安装结果验证：从 `global-jr check` 的 `readme` 打开清单规范和笔记示例，核对 `--help` 的参数对象和 `--help=cli` 的命令行，运行命令和 `count.yaml`。见[首装工作流](../workflows/bootstrap.ts)。再按安装版的[联调示例](../examples/README.md#从源码联调到插件包)切换离线回调、替换依赖来源并移开作者目录，核对帮助、结果和随包资源。
 
 ### 维护随版 Skill
@@ -119,8 +121,19 @@ try {
 | 回调与外部工具 | [`node workflows/declarations.ts`](../workflows/declarations.ts) · [mdpeek 对照](../examples/mdpeek/README.md) · [Decision 查询](../examples/decision/README.md) |
 | Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts) 单独构建并安装 Generate；[托管交付](../examples/README.md#组合交付和接入工具)用 [`node workflows/delivery.ts <输出目录>`](../workflows/delivery.ts)，传入含 `just-run.min.mjs` 的构建目录。两者都需要 Bun |
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
+| 跨项目提交、同版重载与触发 | [`node workflows/service-client.ts`](../workflows/service-client.ts) · [`node workflows/host-bindings.ts`](../workflows/host-bindings.ts) · [`node workflows/host-triggers.ts`](../workflows/host-triggers.ts) |
+| 托管模块及依赖副本 | [`node workflows/host-dependencies.ts`](../workflows/host-dependencies.ts) 对照可选依赖、CommonJS 与 ESM 路径解析；Windows 需允许在临时目录创建目录联接 |
+| 从安装目录复用服务动作 | [`node workflows/service-delivery.ts <第二轮构建目录>`](../workflows/service-delivery.ts) 在临时目录发布、安装，核对跨项目续查、切换回调和不同轮次的采集次数 |
 
 ### 验证托管服务
+
+`workflows/build.ts` 结束时清理临时产物。要为首装和服务交付保留第二轮构建目录，按[验证两个命令链接](#验证两个命令链接)的第一段创建 `$lab` 和 `$entry`，回到仓库根，在同一 PowerShell 会话中运行：
+
+```powershell
+node $entry build "$lab/second"
+node workflows/bootstrap.ts "$lab/second"
+node workflows/service-delivery.ts "$lab/second"
+```
 
 用 [`node workflows/service.ts`](../workflows/service.ts) 回环验证源码版 CLI，验证[独立文件](#独立构建-just-run)时运行 `node workflows/service.ts dist/just-run.min.mjs`。分项查看[故障停发](../workflows/faults.ts)、[恢复](../workflows/recover.ts)和[宿主保存与版本切换](../workflows/host.ts)。
 

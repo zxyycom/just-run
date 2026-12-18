@@ -51,7 +51,9 @@ node dist/notes.mjs count "Quick start"
 
 ### 随命令交付子进程入口
 
-把[调度项目](../plugins/just-run/service/jr.yaml)的 `batch` 挂载为 `jobs` 后，独立的 `jobs submit --start --config service.yaml …` 也能启动服务。调度项目用 `buildWorkers: {service: ./child.ts}` 指定内部入口，调用方只需挂载需要的命令。
+在 JR **源码仓库**中，`plugins/just-run/service/jr.yaml` 提供 `batch` 命令树。把它挂载为 `jobs` 后，独立的 `jobs submit --start --config service.yaml …` 也能启动服务。调度项目用 `buildWorkers: {service: ./child.ts}` 指定内部入口，调用方只需挂载需要的命令。
+
+JR 完整发行版中同路径的[客户端清单](../plugins/just-run/service/jr.yaml)只提供 [`request` 和 `query` 动作](hosting.md#用动作提交和查询)，须与同级 `actions.mjs` 一起复制，不能挂载 `batch`。这是已构建的交付物，直接引用即可；再次打包可能被[静态加载检查](#模块与资源定位)拒绝。单文件 `just-run.min.mjs` 包含 `serve`、`service` 和 `batch` 命令，不含这份可引用的项目。
 
 构建插件按命令树中每个调用目标的声明项目收集入口。同名入口须指向同一文件。子进程通过 IPC 启动同一制品时，用 `--jr-worker <入口名>` 选择模块，后接该模块需要的参数。普通调用仍进入公开命令树。
 
@@ -64,6 +66,8 @@ node dist/notes.mjs count "Quick start"
 3. 使用方可以[安装发行清单](installation.md#指定发行清单)。要支持按名称安装，按[目录源或 HTTPS 索引](installation.md#默认目录与自定义源)的布局提供发行版。完整操作见[在本机发布两个版本](../examples/project-versions.md)。
 
 默认构建会检查公开动作的输入、结果和回调 Schema，把引用的 JSON 或 YAML 契约写入交付声明。使用方无需访问作者目录。
+
+发行清单导出命令和动作，不自动带上 `exports.triggers`。需要[自动触发](hosting.md#自动触发)时，另向部署方提供含规则的项目清单，由服务配置点名授权。
 
 发布前，把制品仍需使用的项目依赖指向可安装的发行清单。安装时 `jr` 读取清单和制品，不执行目标项目的安装脚本。
 

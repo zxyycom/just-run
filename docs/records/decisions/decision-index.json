@@ -5,6 +5,7 @@
   "metadata": {},
   "sourceRevision": {
     "entries": {
+      "261216-freeze-hosted-bindings-per-submission": "sha256:2e02155f9c0f402143f5f31907810d1da7893f83cc106a863262b7939ba41e2f",
       "261216-version-command-and-action-exports-together": "sha256:d55bc05457ab01e4b93aba85e679e7ff21a0883a220899e463d0896c916f46db",
       "261217-bind-functions-as-actions": "sha256:ea44b7c2c9a6faabd9715808a0672eea941529fcdb6bab598464d281787c90ee",
       "261217-compose-just-run-as-a-project": "sha256:e8b2dfaff03948068d41f708a0cf3f717ff6c91eb333734b24805216d253aa8d",
@@ -19,12 +20,30 @@
       "261218-design-for-the-next-consumer": "sha256:9ab7c9d26f8aeb602f9da308ea9be5f3ac4f3cced8aa0f6d99751baebbe74f68",
       "261218-preserve-composition-in-plugin-packages": "sha256:cdd0f7142934e709997846416b0b75dc82540c56b0022ba05b8c01566e489827",
       "261218-respect-data-boundaries-in-manifests": "sha256:957690b5a0e2393a017f7af9f02637e1424072e37bec44c3c71579c66a8cf8ac",
-      "261218-separate-waiting-from-hosting": "sha256:2cab14cb2e359735e68d531bf9b31f7d8ec74d0c49915a8fc07ba8bc3232385c",
+      "261218-separate-waiting-from-hosting": "sha256:db833a3fbf0c5bc2dddc863f12b6d927654dde96ef64a0da55b935dbd652adb5",
+      "261218-submit-triggered-work-through-host": "sha256:a1052b435e8ef6cedc76bbe3a269bb1938556224a647b33b6ec7c53cc49cd16f",
       "261218-use-source-without-publishing": "sha256:bef09517e5933a4dc1cb471beeeaa939494addd0b17a5010ceab6c08abfe326a"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
   "entries": {
+    "261216-freeze-hosted-bindings-per-submission": {
+      "name": "freeze-hosted-bindings-per-submission",
+      "sourcePath": "261216-freeze-hosted-bindings-per-submission.md",
+      "title": "按提交时的绑定接续托管调用",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-18T09:32:31Z",
+      "purpose": "让服务切换实现后仍能按原绑定接续在途任务",
+      "background": "同版源码、组合请求或依赖也会改变，原单进度未必能由另一份实现解释",
+      "decision": "显式激活只影响新提交，旧任务按提交时的绑定身份恢复，缺件时隔离受影响的调用",
+      "tags": [
+        "hosting",
+        "just-run",
+        "recovery"
+      ],
+      "relations": []
+    },
     "261216-version-command-and-action-exports-together": {
       "name": "version-command-and-action-exports-together",
       "sourcePath": "261216-version-command-and-action-exports-together.md",
@@ -265,7 +284,7 @@
       "sourcePath": "261218-separate-waiting-from-hosting.md",
       "title": "把等待结果与托管执行分开",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-18T07:07:44Z",
       "purpose": "让调用方选择何时返回，不因等待方式改变同一项工作的执行约定",
       "background": "本地运行通常等结果，托管通常先回执，容易误把客户端是否等待当作动作或宿主的属性",
@@ -274,6 +293,23 @@
         "hosting",
         "just-run",
         "request-management"
+      ],
+      "relations": []
+    },
+    "261218-submit-triggered-work-through-host": {
+      "name": "submit-triggered-work-through-host",
+      "sourcePath": "261218-submit-triggered-work-through-host.md",
+      "title": "让自动触发与手动调用共用托管入口",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-18T09:32:31Z",
+      "purpose": "应用声明何时产生新工作，服务按普通批次的授权、额度与恢复约定执行",
+      "background": "到期直接执行会绕过受理记录，事后回查又可能看不到短暂越界",
+      "decision": "调度器判断时间和状态触发，服务保存进度再派发，业务项目解释观测与策略",
+      "tags": [
+        "hosting",
+        "just-run",
+        "triggers"
       ],
       "relations": []
     },

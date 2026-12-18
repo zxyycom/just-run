@@ -7,6 +7,9 @@
 | 问题 | 决策 | 当前用法 |
 | --- | --- | --- |
 | 业务逻辑和使用方的选择怎么分？ | [用第二个项目检验工具能否复用](records/decisions/261218-design-for-the-next-consumer.md) | [换一个命令名](../README.md#在另一个项目里复用) · [替换存储动作](../examples/plugin-callbacks.md#换一个存储动作) |
+| 谁决定等结果还是先拿回执？ | [把等待结果与托管执行分开](records/decisions/261218-separate-waiting-from-hosting.md) | [客户端动作](hosting.md#用动作提交和查询) · [双项目验证](../workflows/service-client.ts) |
+| 重载实现后，谁来接续旧单？ | [按提交时的绑定接续托管调用](records/decisions/261216-freeze-hosted-bindings-per-submission.md) | [激活项目动作](hosting.md#激活项目动作) · [同版重载](../workflows/host-bindings.ts) · [发行切版](../workflows/project-host.ts) |
+| 到期或越界时由谁创建任务？ | [让自动触发与手动调用共用托管入口](records/decisions/261218-submit-triggered-work-through-host.md) | [规则和授权](hosting.md#自动触发) · [恢复验证](../workflows/host-triggers.ts) |
 | JR 如何组合和交付自己的命令？ | [用普通项目组合 JR](records/decisions/261217-compose-just-run-as-a-project.md) | [根清单](../jr.yaml) · [独立构建](development.md#独立构建-just-run) |
 | 清单和导出各自说明什么？ | [从项目清单理解依赖与公开入口](records/decisions/261217-describe-projects-through-manifests.md) | [路径与可见性](projects.md#路径与可见性) |
 | 哪个环境提供命令和动作？ | [显式选择项目与全局命令环境](records/decisions/261217-select-command-environments-explicitly.md) | [从目录找到入口](how-it-works.md#从目录找到入口) |
@@ -24,7 +27,6 @@
 ## 已采用的后续方向
 
 - [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：修改根清单或示例时，按[清单维护规则](development.md#维护根清单)在普通项目中验证。
-- [把等待结果与托管执行分开](records/decisions/261218-separate-waiting-from-hosting.md)：目标是在提交时选择等结果或先取回执。当前[托管命令](hosting.md#根据回执继续)先用 `batch submit` 提交，需要等时再用 `batch wait`，两步使用同一提交号。
 
 ## 候选决策
 
@@ -34,7 +36,6 @@
 | --- | --- | --- |
 | 为什么把重复请求拆成模板和差异？ | [从重复请求出发设计请求语法与调度](records/decisions/261215-focus-just-run-on-repeatable-requests.md) | [写请求](request-syntax.md) · [请求展开](../src/request.ts) · [三镜头预览](../workflows/local.ts) |
 | 传入动作时，什么时候能检查实参？ | [在取用回调时校验双方契约](records/decisions/261216-validate-callbacks-at-use.md) | [回调参数](plugins.md#回调参数) · [预检](../src/bindings.ts) · [声明与回调](../workflows/declarations.ts) |
-| 升级后谁来接续旧单？ | [按提交时的绑定接续托管调用](records/decisions/261216-freeze-hosted-bindings-per-submission.md) | [激活项目动作](hosting.md#激活项目动作) · [托管目录](../src/catalog.ts) · [两版接续](../workflows/project-host.ts) |
 | 哪些调用能跨项复用？ | [按调用位置和显式键复用工作](records/decisions/261215-share-calls-by-explicit-key.md) | [调用复用](plugins.md#嵌套调用与复用) · [运行时](../src/runtime.ts) · [共享上传](../workflows/generate.ts) |
 | 没收到回包，恢复时该查哪个身份？ | [关键保存以外部受理为界](records/decisions/261215-save-intent-and-reconcile-acceptance.md) | [保存和恢复](hosting.md#保存和恢复) · [宿主](../src/host.ts) · [中断恢复](../workflows/recover.ts) |
 | 一个站点出错，哪些请求还可以继续？ | [按依赖停发新请求](records/decisions/261215-stop-dispatch-by-dependency.md) | [停发与恢复](hosting.md#按依赖停发与恢复) · [故障状态](../src/faults.ts) · [跨批故障](../workflows/faults.ts) |
@@ -45,4 +46,4 @@
 
 ## 项目托管与触发
 
-已有 `jr-service` 能否直接托管业务项目？见[常驻应用调查](records/investigations/261218-embed-runtime-and-triggers.md)的来源对照实验和触发器建议。当前接入方式见[激活项目动作](hosting.md#激活项目动作)和[进程内嵌入](plugins.md#嵌入运行时)。
+[常驻应用调查](records/investigations/261218-embed-runtime-and-triggers.md)记录改造前的来源限制、短时越界和累计消耗实验。当前接入方式见[托管服务](hosting.md)和[进程内嵌入](plugins.md#嵌入运行时)。

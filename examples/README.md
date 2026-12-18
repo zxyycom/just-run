@@ -1,8 +1,10 @@
 # 按场景运行示例
 
-先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。各节可单独运行。使用安装版时，把整个 `examples/` 复制到空工作目录，在副本上试用。未另行说明的命令从包含 `examples/` 的目录开始。要自己写工具，直接看[从源码联调到插件包](#从源码联调到插件包)。
+先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。用 `global-jr check` 找到本版 README，从它所在的目录按需复制示例到空工作目录，保留相对路径。未另行说明时从工作目录运行。要试托管，见[两个项目共用一次提交](#两个项目共用一次提交)；要交付工具，见[从源码联调到插件包](#从源码联调到插件包)。
 
 ## 查看清单与命令帮助
+
+复制 `examples/command-tree/`：
 
 ```sh
 global-jr project inspect examples/command-tree/jr.yaml
@@ -17,7 +19,7 @@ jr notes title --help
 
 ## 批量统计标题
 
-在 [`count.yaml`](command-tree/count.yaml) 的单次调用上加 `variants`，就能复用 [`notes count <text>`](command-tree/jr.yaml) 的动作约束。将以下内容另存为 `examples/command-tree/titles.yaml`：
+沿用 `examples/command-tree/` 副本。在 [`count.yaml`](command-tree/count.yaml) 的单次调用上加 `variants`，就能复用 [`notes count <text>`](command-tree/jr.yaml) 的动作约束。将以下内容另存为 `examples/command-tree/titles.yaml`：
 
 ```yaml
 run: {$count: {text: "Quick start"}}
@@ -38,11 +40,44 @@ global-jr run titles.yaml
 
 [工具项目](video-size/tools/jr.yaml)把 `ffprobe` 绑定为 `probe`，用[一个函数](video-size/tools/check.mjs)判断第一个视频流的宽度是否达标。[编辑项目](video-size/editor/jr.yaml)给工具取名 `video`，在[请求](video-size/editor/check.yaml)里选择文件和最小宽度。
 
-1. 将整个 `examples/video-size/` 复制到空目录，进入副本的 `editor/`。运行 `global-jr preview check.yaml`，核对动作是 `video.check`、输入包含 `$video.probe` 和 `minWidth: 1920`。预览不启动外部程序。
+1. 复制 `examples/video-size/`，进入副本的 `editor/`。运行 `global-jr preview check.yaml`，核对动作是 `video.check`、输入包含 `$video.probe` 和 `minWidth: 1920`。预览不启动外部程序。
 2. 实际运行需要 PATH 中的 `ffprobe`。在 `check.yaml` 里把 `clip.mp4` 换成有权读取的视频路径，路径相对 `editor/`。用 `global-jr run check.yaml` 查看 `result`。
 3. 只把 `minWidth` 改为 `960` 再运行。若视频宽度为 1280，两次的 `width` 都是 `1280`，`meetsMinimum` 从 `false` 变为 `true`。
 
 这里的[原生命令](../docs/plugins.md#原生命令)接受一组程序参数，适用于受信请求。若要让外部用户选择文件，用适配函数限定参数并校验路径。
+
+## 两个项目共用一次提交
+
+第一个项目提交排序请求，第二个项目只查结果。服务用[本机程序](service/rank/sample.mjs)生成两条候选数据，不访问外部站点。
+
+从**完整发行版**复制两份目录，保持以下布局。只有 `just-run.min.mjs` 时缺少客户端项目和示例；从源码试跑可先[构建到新目录](../docs/development.md#独立构建-just-run)，再从构建结果复制。
+
+- [`examples/service/`](service/jr.yaml)：整个目录，含服务配置、排序项目和第二个使用方 `reader/`。
+- [`plugins/just-run/service/`](../plugins/just-run/service/jr.yaml)：客户端清单 `jr.yaml` 和同级的 `actions.mjs`。两个使用方都以 `svc` 引用这份清单。
+
+在两个终端进入副本的 `examples/service/`。核对 [`service.yaml`](service/service.yaml) 的 `listen` 指向空闲回环端口。示例未设认证，仅限受信单用户环境。第一个终端运行 `global-jr serve service.yaml`，看到 `started: true` 后保持运行。若端口已占用，不要操作已有服务，在副本中换端口重试。
+
+在第二个终端运行：
+
+```sh
+global-jr plugin info svc.request --project .
+global-jr preview request.yaml
+global-jr run request.yaml
+cd reader
+global-jr run query.yaml
+cd ..
+```
+
+[提交](service/request.yaml)和[查询](service/reader/query.yaml)都等待 `sample-1`。两次 `run` 的首项 `result` 都是这批的回执：核对 `items[0].status` 为 `done`，`items[0].result` 为 `A`（最稳定）。若想先取回执，只在提交请求中省略 `wait: true`，由 `reader` 等待并核对结果。
+
+将 `request.yaml` 另存为 `next.yaml`，按下表依次修改副本，每次执行 `global-jr run next.yaml`：
+
+| 改动 | 预期结果 | `samples.log` 中的采集轮次 |
+| --- | --- | --- |
+| 把 `id` 改为 `sample-2`，把回调从 `$stable` 换为 `$fast` | 按速度选出 `B` | 仍只有一行 `1` |
+| 沿用 `$fast`，把 `id` 改为 `sample-3`、`round` 改为 `2` | 仍是 `B` | 追加一行 `2` |
+
+新的提交号表示新工作；[采集动作](service/rank/actions.mjs)用 `round` 作查重键，所以换策略不必重新采集。再到 `reader/` 查原号仍是 `A`。回到 `examples/service/`，用 `global-jr service shutdown --config service.yaml` 关闭自己启动的实例。下次从头试验用新副本。接入自己的项目见[用动作提交和查询](../docs/hosting.md#用动作提交和查询)。
 
 ## 从源码联调到插件包
 
@@ -128,7 +163,7 @@ global-jr run send.yaml
 
 ## 运行三镜头示例
 
-[请求](shots.yaml)在 `run` 中写一次参考图、画幅和时长，再用 `variants` 给三个镜头分别写提示词。[本地配置](local.yaml)选择模拟模块。
+复制 [`examples/shots.yaml`](shots.yaml)、[`examples/local.yaml`](local.yaml) 和 `examples/plugins/`。请求在 `run` 中写一次参考图、画幅和时长，再用 `variants` 给三个镜头分别写提示词。本地配置选择模拟模块。
 
 ```sh
 global-jr preview --config examples/local.yaml examples/shots.yaml
@@ -139,7 +174,7 @@ global-jr run --config examples/local.yaml examples/shots.yaml
 
 ## 在当前进程调度
 
-[配置](managed.yaml)共享两份 `cpu`，每次计数占一份；[请求](batch.yaml)把本批限制为一份。两项依次取得名额，结果分别为 5 和 6。
+复制 [`examples/managed.yaml`](managed.yaml)、[`examples/batch.yaml`](batch.yaml) 和 [`examples/plugins/count.mjs`](plugins/count.mjs)。配置共享两份 `cpu`，每次计数占一份；请求把本批限制为一份。两项依次取得名额，结果分别为 5 和 6。
 
 ```sh
 global-jr run --config examples/managed.yaml examples/batch.yaml

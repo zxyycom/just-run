@@ -1,6 +1,6 @@
 # 请求语法
 
-请求回答“这次调用谁，传什么”。动作来自[项目清单](projects.md#项目清单)或[本地配置](projects.md#直接绑定模块)，输入约定见[动作声明](plugins.md#模块与声明)。用现成项目试跑见[笔记示例](../README.md#运行第一个动作)。
+请求回答“这次调用谁，传什么”。本地动作来自[项目清单](projects.md#项目清单)或[本地配置](projects.md#直接绑定模块)，托管请求使用[服务端启用的实例名](hosting.md#激活项目动作)。输入约定见[动作声明](plugins.md#模块与声明)。用现成项目试跑见[笔记示例](../README.md#运行第一个动作)。
 
 ## 文件格式
 
@@ -35,7 +35,7 @@ run:
   $sum: {a: 7, b: 2}
 ```
 
-**字符串简写**：`preview` 和 `run` 接收一个位置参数时把它当作请求文件路径；两个位置参数分别是动作名（不带 `$`）和原样字符串。`--config`、`--version` 等选项放在第一个位置参数之前。例如，在含 `examples/` 的[工作目录](../examples/README.md)运行：
+**字符串简写**：`preview` 和 `run` 接收一个位置参数时把它当作请求文件路径；两个位置参数分别是动作名（不带 `$`）和原样字符串。`--config`、`--version` 等选项放在第一个位置参数之前。例如，复制 [`examples/local.yaml`](../examples/local.yaml) 和 `examples/plugins/` 到工作目录，保留原布局，运行：
 
 ```sh
 global-jr run --config examples/local.yaml count --help
@@ -73,7 +73,7 @@ tasks:
 
 ## 引用与合并
 
-顶层 `defs` 存放具名片段。请求的 `$ref` 只取本文件的数据，可用在动作输入或 `variants` 的差异中。不能像 [`jr.yaml` 的声明](projects.md#复用声明)那样跨文件取值，也不能引用另一次调用的结果。例如：
+顶层 `defs` 存放具名片段。请求的 `$ref` 只取当前请求的数据，可用在动作输入或 `variants` 的差异中。不能像 [`jr.yaml` 的声明](projects.md#复用声明)那样跨文件取值，也不能引用另一次调用的结果。例如：
 
 ```yaml
 defs:
@@ -90,7 +90,9 @@ run:
 - `$ref` 按当前文档内的 JSON Pointer 取值。路径段中的 `~` 写作 `~0`，`/` 写作 `~1`。无效路径、循环引用或展开超限会报错；未使用的定义也会检查。
 - `$merge` 接受非空数组，从左到右递归合并普通对象。数组和标量由右侧整体替换；`null` 是值，不删除字段。`variants` 用同一规则覆盖模板。预览中的 `sources` 指向最终保留下来的值的来源。
 
-**请求里的字符串不作引用**。例如 `$/defs/base` 和 `$base` 都是文本，取上面的对象要写 `{$ref: '#/defs/base'}`。`run` 下的键 `$sum` 指定动作。嵌套的 `$动作名` 只有在插件声明的[槽位](plugins.md#嵌套调用与复用)和[回调](plugins.md#回调参数)里才表示调用，合并时整体替换；其他位置按普通数据合并。组合入口里的 [`$input`](plugins.md#项目入口) 由调用方提供。
+**内层请求独立展开**。[服务客户端](hosting.md#用动作提交和查询)的 `request` 动作声明了 `opaque: [/request]`。外层不展开该字段中的 `$ref` 和 `$merge`；用合并或变体改写该字段时整体替换。内层的 `#/defs/base` 取内层请求自己的 `defs.base`，合并按服务提供的槽位解释。其他动作仅将字段取名为 `request` 不会改变展开规则。
+
+**请求里的字符串不作引用**。例如 `$/defs/base` 和 `$base` 都是文本，取上面的对象要写 `{$ref: '#/defs/base'}`。`run` 下的键 `$sum` 指定动作。嵌套的 `$动作名` 只有在插件声明的[槽位](plugins.md#嵌套调用与复用)和[回调](plugins.md#回调参数)里才表示调用，合并时整体替换。组合入口里的 [`$input`](plugins.md#项目入口) 由调用方提供。
 
 请求和结构化示例中的 `{cli}`、`{name}` 都是普通文本。占位符只用于[命令帮助的文本模板](../plugins/cli/README.md#给命令写帮助和示例)和[手写的入口示例](projects.md#查公开入口)。
 
@@ -105,4 +107,4 @@ schedule: {limits: {cpu: 1}, priority: 10}
 - `schedule.limits` 按已声明的共享额度名限制本批。共享上限和批内上限均为非负安全整数；动作的初始占用 `uses` 为正安全整数。本地运行不能临时调高上限，单项初始需求超过有效上限时报错。
 - `schedule.priority` 是安全整数，默认 0。多批竞争时，优先派发可运行且优先级较高的项，不抢占运行项。
 
-`schedule` 控制本批如何执行；`scheduler` 仅供 `global-jr batch submit` [选择服务连接](hosting.md#准备与连接)，不能传给 `preview` 或 `run`。
+`schedule` 控制本批如何执行，不会定时发起下一批。`scheduler` 仅供 `global-jr batch submit` [选择服务连接](hosting.md#准备与连接)，不能传给 `preview`、`run` 或服务动作的内层请求。定时或按状态产生新请求，见[自动触发](hosting.md#自动触发)。

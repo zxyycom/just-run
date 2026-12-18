@@ -2,7 +2,7 @@
 title: 把等待结果与托管执行分开
 id: 261218-separate-waiting-from-hosting
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T07:07:44Z
 purpose: 让调用方选择何时返回，不因等待方式改变同一项工作的执行约定
 background: 本地运行通常等结果，托管通常先回执，容易误把客户端是否等待当作动作或宿主的属性

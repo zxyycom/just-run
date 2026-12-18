@@ -13,20 +13,21 @@ JR 自己也是一个项目，默认组合了命令行、请求执行、构建�
 | 第一次使用 | [运行 JR](docs/installation.md#运行-jr) · [试用笔记工具](#试用笔记工具) · [本机文档](docs/installation.md#查阅本机文档) |
 | 找到并接入已有工具 | [内置能力](plugins/README.md#内置能力) · [可选项目](plugins/README.md#可选项目) · [查询插件](plugins/README.md) · [安装和更新](docs/installation.md#安装项目) |
 | 设计自己的项目 | [在另一个项目里复用](#在另一个项目里复用) · [动作与组合](docs/plugins.md#把哪些选择留给使用方) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
-| 运行或交付项目 | [运行原理](docs/how-it-works.md) · [本地执行与托管](docs/how-it-works.md#选择运行方式) · [从源码联调到插件包](examples/README.md#从源码联调到插件包) |
+| 让项目在后台运行 | [选择运行方式](docs/how-it-works.md#选择运行方式) · [跨项目提交与查询](#在后台运行) · [启用项目动作](docs/hosting.md#激活项目动作) · [自动触发](docs/hosting.md#自动触发) |
+| 交付工具 | [从源码联调到插件包](examples/README.md#从源码联调到插件包) · [构建和发布](docs/distribution.md) |
 | 修改 JR 本身 | [源码开发与验证](docs/development.md) · [决策与调查](docs/records.md) |
 
 ## 使用已有工具
 
-先用 `global-jr check` 核对运行入口。只有 `just-run.min.mjs` 时，先[临时启用两个命令](docs/installation.md#临时使用两个命令)。
+已安装时，用 `global-jr check` 核对运行入口和本版 README 路径。只有 `just-run.min.mjs` 时，先[临时启用两个命令](docs/installation.md#临时使用两个命令)；使用源码时，先[准备开发环境](docs/development.md#从本仓运行)。
 
-- **找命令**：`jr --help` 看最近项目的命令，没有项目时使用全局环境。`global-jr --help` 看全局管理命令，`global-jr plugin list` 列出全局依赖提供的命令。
+- **找命令**：`jr --help` 看[最近项目](docs/how-it-works.md#从目录找到入口)的命令，没有项目时使用全局环境。`global-jr --help` 看全局管理命令，`global-jr plugin list` 列出全局依赖提供的命令。
 - **给当前项目加工具**：在项目根用 `global-jr add ../tool --project .` 联调受信目录。拿到插件包或 JR 发行清单时，[按来源选用 `add` 或 `use`](docs/installation.md#安装项目)。省略 `--project .` 会改全局环境。
 - **让助手调用或编写插件**：用 `global-jr skill` 取得与当前版本配套的 [Skill](skills/just-run/SKILL.md)。
 
 ## 试用笔记工具
 
-已安装 JR 时，用 [`global-jr check`](docs/installation.md#查阅本机文档) 找到本版 README，把同级的 `examples/` 复制到空工作目录。使用源码时，先[准备两个命令](docs/development.md#从本仓运行)，以仓库根为工作目录。然后进入[笔记项目](examples/command-tree/jr.yaml)：
+从[本版 README](docs/installation.md#查阅本机文档) 所在目录把 [`examples/command-tree/`](examples/command-tree/jr.yaml) 复制到空工作目录，保留这段相对路径。从工作目录运行：
 
 ```sh
 cd examples/command-tree
@@ -79,8 +80,14 @@ run: {$book.count: {text: "Quick start"}}
 | 提供什么？ | 给可独立复用的行为取名，约定输入和结果。[绑定 JS/TS 函数](docs/plugins.md#模块与声明)，或在本地接入[输出 JSON 的外部程序](docs/plugins.md#原生命令)。 |
 | 依赖什么？ | 先查其他项目的公开动作。在 `plugins` 里[引用项目](docs/projects.md#本地项目)，通过别名调用。 |
 | 哪些选择会变？ | 输入不同就传参数；需要替换某一步，试试[只换一个回调就切换存储方式](examples/plugin-callbacks.md#手写回调)。 |
-| 如何使用？ | 终端用[命令](plugins/cli/README.md)，其他项目调用动作或[挂载命令树](docs/projects.md#组合已有命令)。需要关掉终端后继续执行，见[托管与回执](docs/hosting.md)。 |
+| 如何使用？ | 终端用[命令](plugins/cli/README.md)，其他项目调用动作或[挂载命令树](docs/projects.md#组合已有命令)。 |
 
 例如[用已有程序检查视频尺寸](examples/README.md#用已有程序检查视频尺寸)：`ffprobe` 读出宽度，JS 函数判断是否达标，剪辑和预览项目只需在请求里写各自的最低宽度。
 
 已有 Node CLI 可以先[保留原入口](docs/projects.md#已有命令)。交付时，其他项目还要继续组合就选[插件包](docs/distribution.md#交付可组合的插件包)，只需要一条独立命令就选[独立构建](docs/distribution.md#分发命令树)。
+
+## 在后台运行
+
+把请求交给[常驻服务](docs/hosting.md)后，可以等这批工作完成，也可以先取回执。重新打开界面时，按原提交号查询，不必再跑一次。要定期产生**新请求**，由项目声明规则，部署方[授权服务自动触发](docs/hosting.md#自动触发)。
+
+在[离线排序示例](examples/README.md#两个项目共用一次提交)中，一个项目提交，另一个项目读取结果。再把回调从“最稳定”换成“最快”，结果从 A 变为 B，同一轮只采集一次。示例使用完整发行版随附的 [`request` 和 `query` 动作](docs/hosting.md#用动作提交和查询)；只有单文件时，可用 [`global-jr batch`](docs/hosting.md#根据回执继续) 操作已有服务。

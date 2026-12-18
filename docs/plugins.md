@@ -48,8 +48,9 @@ exports:
 
 | 配置 | 作用 |
 | --- | --- |
-| `version` | 默认取项目版本，未指定时为 `local`。通过 [`catalog` 注册](hosting.md#激活项目动作)时须显式指定版本。实现、依赖或影响结果的配置变化时换版本 |
+| `version` | 动作默认沿用项目版本，源码项目未指定时为 `local`。托管时，源码联调、直接包与发行版的[选版和重载规则](hosting.md#激活项目动作)不同 |
 | `slots` | 声明嵌套调用的位置，如 `/media/*/from`，`*` 匹配数组项。槽外的 `$实例名` 按数据传递 |
+| `opaque` | 用相对动作输入的 JSON Pointer 数组声明由接收方解释的数据。例如 `opaque: [/request]` 让外层[不展开内层请求的引用与合并](request-syntax.md#引用与合并)。它不声明调用槽，也不免除输入校验 |
 | `callbacks` | 由调用方在 `ctx.call` 时提供实参的[回调槽位](#回调参数)，可分别约束实参和返回值 |
 | `readOnly` | 标明只读实例，允许 `ctx.get` 取值。只读实例和求键阶段也只能调用只读动作 |
 | `schema`、`resultSchema` | 分别校验输入与产出，替换输入时再校验一次。动作与回调都可[复用 Schema](#复用-schema) |
@@ -98,7 +99,9 @@ JR 取出整个 `pair` 就停止展开。这里的 `$ref` 由 JSON Schema 解释
 - 函数把原字段传给 `await ctx.get(input.text)`，取得直接值或只读动作的结果。取用时才检查结果能否作为这里的字符串，即使结果来自复用。若用 `propertyNames` 明确限制可选的 `$动作名`，限制的是调用表达式本身。
 - 要调用非只读动作，用 `await ctx.call(input.text)`。即使用第二个参数整体替换输入，原输入也要通过预检。只想先选目标、等调用时再传实参，用[回调参数](#回调参数)。
 
-同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按实例名、版本和键共享在执行的调用或成功结果。不同授权范围应隔离运行时。
+同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按实例名、版本和键共享在执行的调用或成功结果。托管源码和直接包还会区分本次引用的实际实现，不能只看版本号。不同授权范围应隔离运行时。
+
+新提交号不保证重新取样。要让同一轮内共享、下一轮重新读取，把轮次和影响采样的对象等字段纳入键，见[排序示例](../examples/README.md#两个项目共用一次提交)。
 
 ## 回调参数
 
@@ -129,7 +132,7 @@ callbacks:
 
 程序成功时，动作把标准输出解析成 JSON；标准错误原样转发。非零退出时，[`NativeExit`](../src/native.ts) 的 `exitCode` 保留退出码，`output` 保留能解析为 JSON 的标准输出。`global-jr run` 以对应状态退出，把该 JSON 写到标准错误。
 
-`native` 适用于本地项目。[插件包](distribution.md#交付可组合的插件包)需要模块或 YAML 入口，默认发行构建也不直接交付 `native` 动作。要分发时，可由适配函数调用目标环境中已安装的程序，并在使用方验证程序版本、路径与结果。
+`native` 只用于本地运行。要[托管](hosting.md#激活项目动作)或[打包](distribution.md#交付可组合的插件包)，用 JS/TS 动作适配外部程序，核对目标环境中的程序版本、路径与结果。若程序随项目提供，像[采集示例](../examples/service/rank/jr.yaml)那样在 `resources` 列出它，按模块所在目录定位。
 
 ## 占用、失败与接续
 
@@ -150,6 +153,8 @@ callbacks:
 在嵌入式运行时中，用 `runtime.faults.inspect()` 查看故障，核实后用 `await runtime.faults.restore(name)` 解除停发。托管服务由[管理员恢复](hosting.md#管理员恢复)。
 
 ## 嵌入运行时
+
+以下是 **JR 源码**中的进程内用法。只有发行版、需要跨进程协作时，改用[服务客户端动作](hosting.md#用动作提交和查询)。
 
 程序内跨批共享额度可按[调度工作流](../workflows/scheduled.ts)复用调度器；要同时共享查重和依赖停发状态，复用同一个 [`runtime`](../src/runtime.ts)。用 [`expandRequest`](../src/request.ts) 取出 `tasks` 和 `schedule`，调用 `runtime.run(tasks, batchId, signal, schedule)`。
 

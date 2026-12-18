@@ -1,14 +1,13 @@
 # 托管一批请求
 
-`global-jr batch submit` 把请求交给常驻服务。服务保存整批后返回回执。收到回执就可以退出，也可以用 `global-jr batch wait <提交号>` 等待同一批工作。两种做法只提交一次。
+常驻服务保存整批请求后返回回执。客户端可以退出，也可以等待同一批工作。**已有提交号时先查原单**，停止等待不会取消已接管的工作。
 
-服务端决定可用动作。接入时可以[直接绑定受信模块](#本机示例)，或按项目别名[激活发行项目的动作](#激活项目动作)。
-
-已有提交号时，用原入口[查回执](#根据回执继续)或[取件](#传入文件与取件)。维护服务见[管理命令](#管理服务)和[重启恢复](#保存和恢复)。
+- 使用已有服务：[选择连接](#准备与连接) → [用动作提交和查询](#用动作提交和查询)或用 `global-jr batch` [查回执](#根据回执继续) · [传入文件与取件](#传入文件与取件)。
+- 部署服务：[本机试跑](#本机示例) · [激活项目动作](#激活项目动作) · [自动触发新请求](#自动触发) · [管理服务](#管理服务) · [保存和恢复](#保存和恢复)。
 
 ## 准备与连接
 
-已有服务时，按下表连接。自行试跑可直接看[本机示例](#本机示例)。
+`global-jr batch` 和 `global-jr service` 使用以下连接选项。每次查询和控制都要连回原服务。
 
 | 连接方式 | 行为 |
 | --- | --- |
@@ -25,7 +24,7 @@
 
 ## 本机示例
 
-准备好[全局入口](installation.md#运行-jr)，在两个终端进入同一[示例工作目录](../examples/README.md)，确认其中有 [examples/batch.yaml](../examples/batch.yaml) 和 [examples/plugins/count.mjs](../examples/plugins/count.mjs)。在空目录 `.local/` 中新建 `service.yaml`，选用空闲回环端口。此例仅适用于受信的单用户环境：未设 `auth` 时，能直接连接本机端口的进程拥有管理权。
+准备好[全局入口](installation.md#运行-jr)，从本版 README 所在目录复制 [`examples/batch.yaml`](../examples/batch.yaml) 和 [`examples/plugins/count.mjs`](../examples/plugins/count.mjs) 到空工作目录，保留相对路径。在两个终端进入该工作目录。新建 `.local/service.yaml`，选用空闲回环端口。此例仅适用于受信的单用户环境：未设 `auth` 时，能直接连接本机端口的进程拥有管理权。
 
 ```yaml
 listen: '127.0.0.1:7310'
@@ -37,21 +36,58 @@ init:
     count: {module: ../examples/plugins/count.mjs, version: '1', uses: {cpu: 1}}
 ```
 
-先在一个终端前台运行 `global-jr serve .local/service.yaml`。`started: false` 表示端口已有服务，请换用空闲端口并同步修改下列地址。确认 `started: true` 后，在另一个终端运行：
+先在一个终端前台运行 `global-jr serve .local/service.yaml`。`started: false` 表示端口已有服务，请换用空闲端口重试。确认 `started: true` 后保持运行，在另一个终端执行：
 
 ```powershell
-global-jr batch submit --connect 127.0.0.1:7310 --id trial examples/batch.yaml
-global-jr batch wait --connect 127.0.0.1:7310 trial
-global-jr batch status --connect 127.0.0.1:7310 trial
+global-jr batch submit --config .local/service.yaml --id trial examples/batch.yaml
+global-jr batch wait --config .local/service.yaml trial
+global-jr batch status --config .local/service.yaml trial
 ```
 
-`submit` 返回批次 `id: "trial"` 表示服务已接管，成功与否看每项结果。核对 `wait` 返回的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。确认是自己启动的示例后，用 `global-jr service shutdown --connect 127.0.0.1:7310` 关闭。
+`submit` 返回 `id: "trial"` 表示服务已接管。核对 `wait` 返回的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。下一节可沿用这个服务。试用结束后，用 `global-jr service shutdown --config .local/service.yaml` 关闭自己启动的实例。
+
+## 用动作提交和查询
+
+在其他 JR 项目里用 [`request` 和 `query`](../plugins/just-run/service/jr.yaml) 直接取得回执对象。`global-jr batch` 则把回执打印到终端；源码项目中的 `submit`、`status`、`wait` 等命令动作返回 `{stdout, stderr, exitCode}`，不是回执对象。
+
+沿用[本机计数服务](#本机示例)。从完整发行版复制 `plugins/just-run/service/` 到工作目录，保留原布局，目录内应有 `jr.yaml` 和 `actions.mjs`。新建 `app/jr.yaml`：
+
+```yaml
+plugins:
+  svc: ../plugins/just-run/service/jr.yaml
+```
+
+将以下请求保存为 `app/send.yaml`：
+
+```yaml
+run:
+  $svc.request:
+    config: ../.local/service.yaml
+    id: trial-text
+    wait: true
+    request:
+      run: {$count: hello}
+```
+
+进入 `app/`，用 `global-jr preview send.yaml` 核对外层动作和输入，再用 `global-jr run send.yaml` 提交。返回数组首项的 `result` 是回执，`id` 为 `trial-text`，其中 `items[0].status` 为 `done`，`items[0].result` 为 `5`。
+
+本地只调用 `$svc.request`，预览不会验证服务端的 `$count`。若改用 `batch submit`，只交内层业务请求（这里是 `run: {$count: hello}`），不要提交整份 `send.yaml`。
+
+| 需求 | 输入与返回 |
+| --- | --- |
+| 提交新工作 | `$svc.request` 必填 `id` 和普通请求对象 `request`，不传文件名。省略 `wait` 时，服务接管后就返回 |
+| 查询原单 | `run: {$svc.query: {config: ../.local/service.yaml, id: trial-text}}` 立即查原号，不传请求正文 |
+| 等待原单 | 两个动作都可以在 `id` 旁写 `wait: true`。客户端查到批次不再是 `queued` 或 `running` 就返回，不改变提交内容 |
+
+两个动作只连接已有服务。`config` 相对**调用时的工作目录**读取，和 `connect` 二选一，均省略时用 `127.0.0.1:7310`。按[连接约定](#准备与连接)用 `tokenEnv` 指定环境变量名。只运行目标地址和授权都可信的请求。内层不接受 `scheduler`；动作不能启动服务或授权[补传文件](#传入文件与取件)。
+
+连接、授权或协议错误会使动作失败；查到失败项仍是一次成功查询。按[回执状态](#根据回执继续)逐项处理。试完返回工作目录关闭示例服务。换项目续查和切换回调见[离线排序示例](../examples/README.md#两个项目共用一次提交)。
 
 ## 根据回执继续
 
-`submit` 接受[请求文件或实例名加字符串](request-syntax.md#单次调用)。与本地 `run` 不同，`submit` 在实例名后仍解析选项。要给 `count` 传字面量 `--help`，用 `global-jr batch submit --id trial-text count '--' --help`。
+`submit` 接受[请求文件或实例名加字符串](request-syntax.md#单次调用)。与本地 `run` 不同，`submit` 在实例名后仍解析选项。要给本机示例的 `count` 传字面量 `--help`，用 `global-jr batch submit --config .local/service.yaml --id trial-help count '--' --help`。
 
-建议用 `--id` 预先指定唯一提交号，省略时自动生成。记录保留期间，服务按实际收到的请求判断：同号同内容返回原批次，同号异内容报 409。
+提交前选定并保存唯一的 `id`。用 1 至 128 位英文字母、数字、`-`、`_` 或非首位的点；不要使用自动触发保留的 `trigger-` 加 64 位小写十六进制数。命令行省略 `--id` 时自动生成。记录保留期间，服务按实际收到的请求判断：同号同内容返回原批次，同号异内容报 409。
 
 **提交中断先查原号**，沿用原服务和原绑定。404 表示该服务当前没有记录，连接或授权失败表示查询未成功；两者都不能证明上游未受理。先核实原单，再为改过输入或发布目标的请求另取新号。
 
@@ -73,7 +109,7 @@ global-jr batch status --connect 127.0.0.1:7310 trial
 
 加 `--inputs` 前，核对目标服务、用途和整批请求展开后每个 `$file` 实际指向的文件，尤其是绝对路径和含 `..` 的路径。无法确认时不要授权。确认后用 `global-jr batch submit --config service.yaml --inputs jobs/request.yaml` 补传。客户端先按摘要补齐缺件，再把文件引用替换为 `{sha256, size}` 提交。补件成功后仍须查收批次回执。
 
-托管请求用 `$library` 或 `$eagle` 读取本地素材时，需由受信程序通过 `client.submit(id, request, inputBase, {library, eagle})` 提供对应的解析器。回调接收 ID，核对授权后返回文件路径或其 Promise。省略 `inputBase` 时不读取本地输入。
+用 `$library` 或 `$eagle` 读取本地素材需要[源码客户端](../src/client.ts)的解析器，随版 `request` 动作和 `--inputs` 本身不提供。受信程序通过 `client.submit(id, request, inputBase, {library, eagle})` 传入回调。回调接收 ID，核对授权后返回文件路径或其 Promise。省略 `inputBase` 时不读取本地输入。
 
 `--inputs` 的授权止于所选服务。向图床发布和向生成站点提交须分别授权，见 [Generate 上传授权](../examples/generate/README.md#配置受信实例)。
 
@@ -81,27 +117,122 @@ global-jr batch status --connect 127.0.0.1:7310 trial
 
 ## 管理服务
 
-用 `global-jr service health` 检查连接。以下命令接在 `global-jr` 后，需要管理权。共享上限可以在业务满额时调整。
+用 `global-jr service health` 检查连接和 `admin` 权限。以下命令接在 `global-jr` 后，需要管理权；请沿用目标服务的[连接选项](#准备与连接)，例如 `global-jr service manage --config service.yaml inspect`。
 
 | 命令 | 效果 |
 | --- | --- |
-| `service manage inspect` | 查看实例版本、可用性、共享上限、实际占用、派发状态和[依赖故障](#按依赖停发与恢复) `faults` |
+| `service manage inspect` | 查看实例、额度、实际占用、派发状态、[触发进度](#自动触发) `triggers` 和[依赖故障](#按依赖停发与恢复) `faults` |
 | `service manage restore-fault` | 按[管理员恢复](#管理员恢复)传入已停发的依赖名 |
 | `service manage set-limit '{"name":"cpu","value":1}'` | 修改已有额度的上限，保留当前占用。加 `"dryRun":true` 只看拟议值和现状 |
-| `service manage register '{"name":"count","alias":"next"}'` | 用配置顶层 `catalog.next` 中带显式版本的受信模块或[项目动作](#激活项目动作)切换新提交的绑定 |
+| `service manage register '{"name":"count","alias":"next"}'` | 用配置顶层 `catalog.next` 中的受信模块或[项目动作](#激活项目动作)切换新提交的绑定 |
 | `service manage unload '{"name":"count"}'` | 停用新提交对该名字的绑定，保留旧调用需要的版本 |
 | `batch cleanup trial` | 只清理整批已结算记录。仍被其他批次引用时拒绝，外置文件另管 |
-| `service shutdown` | 关闭已运行的服务，不接受 `--start`，等待收尾并保存状态，不代表上游取消 |
+| `service shutdown` | 停止触发并关闭服务，等待收尾和保存状态。不接受 `--start`，也不代表取消上游任务 |
 
 ## 激活项目动作
 
-按项目别名绑定时，先在使用方[安装 JR 发行项目](installation.md#安装与选版)，再由管理员激活。源码目录或 pnpm 包依赖可用于本地调用，但不能替代这里要求的 JR 发行记录。服务运行期间，`global-jr update --project .` 更新项目锁，`service manage register` 才切换新提交使用的版本。
+**项目声明依赖，服务选择开放哪些动作**。例如[排序示例](../examples/README.md#两个项目共用一次提交)的[使用方](../examples/service/jr.yaml)给排序项目取名 `rank`。[服务配置](../examples/service/service.yaml)把它的公开动作绑定为 `$choose`：
 
-`init.plugins` 负责初始化，`catalog` 提供运行中可切换的绑定。`project` 相对服务配置定位使用方的 `jr.yaml`，`alias` 是依赖别名，`action` 是项目公开的动作名。
+```yaml
+init:
+  plugins:
+    choose: {project: ./jr.yaml, alias: rank, action: choose}
+```
 
-**使用公开 Generate**：按[托管生成](../plugins/generate/README.md#托管生成)安装项目、配置渠道和存储目录。绑定为 `shot` 后，请求须传 `profile`、`model` 和 `prompt`，例如离线渠道用 `run: {$shot: {profile: demo, model: echo, prompt: hello}}`。成功后从 `result.files` 取摘要。
+`project` 相对服务配置指向**使用方清单**，`alias` 是其中的依赖别名，`action` 是提供方的公开动作名。组合请求里的依赖由声明组合的项目解析，不自动对客户端开放。客户端从请求中选择的槽位动作和回调须另行启用，如示例中的 `candidates`、`stable` 和 `fast`。
 
-核对当前绑定和版本用 `global-jr service manage inspect`。新提交使用切换后的版本，已提交的任务仍需保留原版制品，见[保存和恢复](#保存和恢复)。
+| 动作来源 | 如何选定实现 |
+| --- | --- |
+| [源码目录](projects.md#本地项目) | 使用方引用提供方清单。联调可以同版重载，无需发布 |
+| [已安装的直接包](projects.md#包依赖与默认动作) | 使用方声明 `{package: 包名}`，按 pnpm 实际安装结果加载。服务绑定不填 `version` |
+| [JR 发行项目](installation.md#安装与选版) | 冷启动默认按使用方 `jr.lock` 选版。运行中用 `catalog` 注册时写明已安装的精确 `version` |
+| [直接模块](#本机示例) | 不经过项目别名。用 `catalog` 注册时须给模块指定 `version`，修改入口或绑定描述要换版本 |
+
+托管源码或直接包时，使用项目内的 JS/TS 模块或 YAML 组合。导入路径用字面量，运行时读取的交付文件列入 [`resources` 路径数组](distribution.md#随项目交付资源)，例如[采集程序](../examples/service/rank/jr.yaml)。映射或生成的资源先在作者端打包。激活时固定所选实现、组合请求、依赖和声明资源，不冻结外部实时业务数据。动作的 `uses` 还须对应服务共享额度。
+
+使用可选项目 Generate 时，先按其[托管说明](../plugins/generate/README.md#托管生成)配置渠道和存储。将 `generate` 绑定为 `shot` 后，离线渠道的示例为 `run: {$shot: {profile: demo, model: echo, prompt: hello}}`，成功后从该项的 `result.files` 取摘要。
+
+### 切换新提交的绑定
+
+没有状态文件时按 `init.plugins` 初始化。已有服务不会因编辑源码、安装包或更新项目锁而自动切换。在排序示例的配置副本中，**启动前**保留全部 `init.plugins`，另加顶层候选：
+
+```yaml
+catalog:
+  next: {project: ./jr.yaml, alias: rank, action: choose}
+```
+
+启动服务，先按原请求核对结果 `A`。保留原件，在副本的 `rank/actions.mjs` 中将 `choose` 的返回语句改为 `return "test";`。管理员在 `examples/service/` 执行：
+
+```sh
+global-jr service manage --config service.yaml register '{"name":"choose","alias":"next"}'
+global-jr service manage --config service.yaml inspect
+```
+
+这里的 `alias: next` 指 `catalog.next`，不是项目别名。候选加载失败不替换原绑定。成功后查 `plugins` 中 `choose` 的 `active` 和 `available`。用新提交号运行原请求应得到 `test`，查询原号仍为 `A`。重载只切换指定实例，不连带切换同一模块的其他动作。试完关闭示例服务；旧批次需要[原绑定才能接续](#保存和恢复)。
+
+## 自动触发
+
+业务项目声明何时产生**新请求**，部署方授权常驻服务执行。读清单、预览或本地执行不会启动规则。自动产生的请求和手动提交共用预检、调度额度、批次控制和回执。
+
+### 试跑一次余额提醒
+
+在[本机示例](#本机示例)的工作目录新建 `monitor/jr.yaml`。规则 `low` 监测对象 `account`，触发时调用服务的 `$count`：
+
+```yaml
+exports:
+  triggers:
+    low:
+      objects: [account]
+      when: {source: balance, below: 20, reset: 30}
+      request:
+        run: {$count: $trigger.object}
+```
+
+把计数服务配置另存为 `.local/monitor.yaml`，改用空闲端口和新状态文件（例如 `state: monitor.json`）。保留 `init`，在顶层增加以下授权。`project` 相对服务配置直接指向**定义规则的清单**，`actions` 只列允许该规则使用的服务实例名，包括请求中的嵌套动作和回调：
+
+```yaml
+triggers:
+  warn:
+    project: ../monitor/jr.yaml
+    rule: low
+    source: balance
+    actions: [count]
+```
+
+运行 `global-jr serve .local/monitor.yaml`，确认 `started: true` 后，在另一终端以管理员权限报告一次余额：
+
+```sh
+global-jr service manage --config .local/monitor.yaml observe '{"source":"balance","object":"account","sequence":1,"value":19}'
+global-jr service manage --config .local/monitor.yaml inspect
+```
+
+在 `triggers` 中找到 `name: warn`、`object: account`，把 `lastId` 的值代入 `global-jr batch wait --config .local/monitor.yaml <提交号>`。首项应为 `done`，结果为 `7`（`account` 的长度）。重复报告同一序号不会产生新批次。试完用 `global-jr service shutdown --config .local/monitor.yaml` 关闭自己的实例。
+
+### 选择触发条件
+
+每条规则指定非空且不重复的 `objects`、一个 `when` 和一个普通请求对象 `request`。时间用 Unix 毫秒，间隔用毫秒。下表给出可选条件，使用时一并匹配授权和业务动作：
+
+| `when` | 服务配置与行为 |
+| --- | --- |
+| `{at: 1800000000000}` | 不写 `source`。指定时刻执行一次；加 `every: 300000` 从该时刻起每五分钟一次 |
+| `{at: 1800000000000, policy: true}` | 不写 `source`。单项请求返回含 `nextAt` 的对象。填晚于本轮的绝对时刻，或用 `{nextAt: null}` 停检该对象。结算后缺少有效值则停检并记录错误 |
+| `{source: balance, below: 20, reset: 30}` | `source: balance`。业务方通过 `observe` 报告余额。低于 20 触发一次，达到 30 后才再次允许触发 |
+| `{available: cpu, below: 1, reset: 1}` | `source: cpu`。服务监测共享上限扣除在途占用后的余量，不是累计余额。提醒动作不能占用被监测额度，不能直接沿用上例占用 `cpu` 的 `count` |
+| `{event: changed, debounce: 10000}` | `source: changed`。用 `event` 代替 `observe`，省略 `value`。每个对象最后一次事件后静默十秒再提交；省略 `debounce` 则立即触发 |
+
+- **传值**：在规则请求中用整值 `$trigger.object`、`$trigger.round`、`$trigger.at` 取得对象、轮次和触发时刻。阈值规则另有 `$trigger.value`。手动请求不会替换这些字符串。
+- **上报**：`observe` 和 `event` 要求 `sequence` 是非负安全整数，按来源和对象递增。旧序号、重复序号和 `dryRun: true` 不产生新提交。阈值须满足 `reset >= below`。
+- **合并巡检**：同一时间规则的同一对象错过多轮或上一轮尚未结算时，只保留最新待办，适合刷新现状，不适合逐期结算。需要每轮重新采样时还要设计[动作查重键](plugins.md#嵌套调用与复用)。
+
+### 控制规则和批次
+
+管理员用 `service manage inspect` 按服务侧规则名和对象查看 `enabled`、`paused` 和下一计划时刻 `next`。`lastId` 指最近已提交的批次；出现 `pending` 或 `error` 时，先核对待办和原绑定，不要把上次结果当成本轮结果。
+
+控制命令用服务侧名称，例如 `global-jr service manage --config .local/monitor.yaml pause-trigger '{"name":"warn"}'`，作用于该规则的全部对象。
+
+- `pause-trigger` 阻止新提交，但仍接收观测和事件。`resume-trigger` 恢复后可补到期巡检，不重放暂停期间的即时提醒。
+- `disable-trigger` 停用规则，不再接收该规则的观测和事件。重新启用用 `enable-trigger`，不能靠 `resume-trigger` 启用，也不能启用配置未授权的规则。
+- 已提交的工作[按提交号单独控制](#根据回执继续)。`batch pause` 不暂停整条规则。退出客户端不影响服务；关闭服务停止该进程的全部触发，重启按[快照](#保存和恢复)接续。
 
 ## 按依赖停发与恢复
 
@@ -127,13 +258,17 @@ global-jr batch status --connect 127.0.0.1:7310 trial
 
 ## 保存和恢复
 
-服务先占用监听端口，再独占 `state` 文件。配置、状态和可选日志分开保存，路径相对配置文件。**仅在状态文件不存在时按 `init` 初始化**。重启从快照恢复额度、绑定、批次、调用进度、结果及故障阈值、计数和停发状态；修改 `init.consecutive` 不会覆盖快照。
+服务先占用监听端口，再独占 `state` 文件。配置、状态和可选日志分开保存，路径相对配置文件。**仅在状态文件不存在时按 `init` 初始化**。重启从快照恢复额度、绑定、批次、调用进度、结果及故障状态；修改 `init.consecutive` 不会覆盖快照。
+
+触发进度和批次一起保存，保存后才派发。重启时服务重新读取授权，按规则修订和对象接续。缺件时待办仍需原绑定，切换新版不能代发。清理已结算批次不重置事件序号。
+
+首次启动时配置中选中的规则即启用。恢复没有触发记录的旧快照时，规则先保持停用，管理员核对后用 `enable-trigger` 启用。已有触发记录时，同一修订保留暂停或停用状态；改规则或动作授权会产生新修订，启动前核对首次触发时间。
 
 服务可合并公开进度更新。核对上游受理情况要看[插件保存的接续信息](plugins.md#占用失败与接续)，不能只凭调度占用判断。
 
-1. 保留原入口模块、依赖和对应的 `init.plugins` 或 `catalog` 描述。项目动作还需保留使用方清单、各版制品及可还原它们的锁。迁移前先关闭原写入方，状态文件与同级 `blobs` 目录一起迁移。
+1. 保留 `init.plugins` 或 `catalog` 中的原绑定描述、使用方清单、锁及所需制品。源码和直接包的运行副本不随快照保存；保留可在原路径还原的模块、组合请求、声明资源和依赖。迁移前先关闭原写入方，状态文件与同级 `blobs` 目录一起迁移。
 2. 用原配置启动。状态损坏或缺少 `faults` 快照时启动失败；保留原件，核对写入版本及备份，勿删状态重开。快照写入失败也会中止派发，先排查存储再按最后成功保存的状态恢复。
-3. 用 `service manage inspect` 查 `plugins`。服务按冻结版本核对入口与描述摘要；`available: false` 时先补齐原件再重启，其他可用版本可独立工作。
+3. 用 `service manage inspect` 查 `plugins`。`active` 表示新提交选用的绑定，`available` 表示实际加载成功。同名同版不能代替原实现；缺件或摘要不符时，对应绑定显示 `available: false`。补齐原件后再重启，其他可用绑定仍可工作。
 4. 查原批次。已完成项直接取结果；中断的调用由插件用 `resume(progress, ctx)` 接续。缺少接续依据或结果不明时，按 `unconfirmed` 核对原调用。
 
 Generate 的 `sending` 表示已保存外发意图，不能证明上游已受理，也不能据此重发。[公开动作](../plugins/generate/README.md#托管生成)在 `sending` 或 `unknown` 阶段没有尝试号，须核对原单；[回环示例的 createGenerate](../examples/generate/README.md#按阶段接续)另存本地 `attempt`，可交给受信回调对账。

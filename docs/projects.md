@@ -12,6 +12,7 @@
 | `defaultCli` | 指定项目的默认命令树 | 填写本项目 `exports.cli` 中已导出的[结构化命令树名称](#指定项目默认命令树)，如 `tools` |
 | `defaultAction` | 指定[默认动作](#包依赖与默认动作) | 填公开动作名。使用方可以直接按依赖别名调用 |
 | `exports.actions` | 公开动作 | 动作名 → 模块、具名函数、组合请求或本地[原生命令](plugins.md#原生命令)。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
+| `exports.triggers` | 提供[自动触发规则](hosting.md#自动触发) | 规则名 → `{objects, when, request}`。常驻服务按部署配置选用，声明本身不启动任务 |
 | `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址、[直接包依赖](#包依赖与默认动作)或[发行项目名](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
 | `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](#组合已有命令) |
 | 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](plugins.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
@@ -28,7 +29,9 @@
 
 在 `plugins` 下，`.yaml` 或 `.yml` 路径指向依赖项目的清单；在 `exports.cli` 或 `exports.actions` 下，它指向要执行的组合请求。
 
-`exports` 是公开声明的约定，不是访问权限边界。显式声明 `exports` 时，`plugin list --project .` 只列出其中的入口。本项目的请求仍可调用 `plugins` 绑定的动作，命令树也可[挂载依赖的命令](#组合已有命令)。省略 `exports` 时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
+`exports` 决定对外提供什么，不授予服务访问权。省略它时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
+
+一旦声明 `exports`（即使只写了 `triggers`），`plugin list --project .` 只列出显式导出的命令和动作。本项目仍可使用 `plugins` 绑定的动作或[挂载依赖的命令](#组合已有命令)。查规则声明用 [`project inspect`](#读取展开后的清单)；查服务实际启用的实例和规则用 [`service manage inspect`](hosting.md#管理服务)。
 
 入口名和别名不能为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。命令和动作可以同名，同一作用域内同类入口的最终名称不能冲突。
 
@@ -177,7 +180,7 @@ jr docs heading format --help=cli
 
 只想临时试模块时，给本地 `preview` 或 `run` 传 `--config`，用指定配置替代项目查找。本地配置只含非空的 `plugins` 模块映射和可选的 `limits`，与项目选版参数 `--version` 互斥。`batch submit --config` 指定的是[服务配置](hosting.md#准备与连接)。
 
-在含 `examples/` 的[工作目录](../examples/README.md)用[本地配置](../examples/local.yaml)试跑：
+在[工作目录](../examples/README.md)按原布局复制 [`examples/local.yaml`](../examples/local.yaml) 和 `examples/plugins/` 后试跑：
 
 ```powershell
 global-jr preview --config examples/local.yaml count hello

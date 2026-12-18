@@ -1,6 +1,6 @@
 # 浏览插件与项目
 
-要查本机有哪些工具，先用 `jr --help` 看当前命令、`global-jr --help` 看全局命令。只有单文件时，先[准备两个入口](../docs/installation.md#运行-jr)。要了解 JR 提供什么，见[内置能力](#内置能力)和[可选项目](#可选项目)。
+用 `jr --help` 看当前命令、`global-jr --help` 看全局管理命令，查全局依赖提供的命令用 `global-jr plugin list`。只有单文件时，先[准备两个入口](../docs/installation.md#运行-jr)。要了解 JR 提供什么，见[内置能力](#内置能力)和[可选项目](#可选项目)。
 
 - 要读本地清单，包括私有绑定和作者命令，用 [`global-jr project inspect [file]`](../docs/projects.md#读取展开后的清单)。
 - 要查可调用的公开入口，用 `plugin list` 找名称，`plugin info` 看用法和约束。

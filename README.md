@@ -14,11 +14,11 @@ Just Run（JR）让你把稳定的逻辑留在函数里，把各项目不同的�
 
 ## 使用已有工具
 
-先用 `global-jr check` 核对运行入口和本版 README。在工作目录运行 `jr --help` 看最近项目的命令。没有项目时，`jr` 使用全局环境。随时可以用 `global-jr --help` 查全局命令。
+先用 `global-jr check` 核对运行入口。只有 `just-run.min.mjs` 时，先[临时启用两个命令](docs/installation.md#临时使用两个命令)。
 
-- 想知道有哪些工具，先看[内置能力](plugins/README.md#内置能力)和[可选项目](plugins/README.md#可选项目)。查本机已启用的工具用 `global-jr plugin list`。
-- 要给当前项目加工具，在项目根用 [`global-jr add ../tool --project .` 联调受信目录，或用 `global-jr add ../tool.tgz --project .` 接入插件包](docs/installation.md#直接使用源码和包)。用 `global-jr project list --project .` 查别名和版本。拿到的是 JR 发行清单时，改用 [`install` 预取或 `use` 启用](docs/installation.md#安装项目)。省略 `--project .` 会指向全局环境。
-- 让助手调用或编写插件，用 `global-jr skill` 取得与当前版本配套的 [Skill](skills/just-run/SKILL.md)。
+- **找命令**：`jr --help` 看最近项目的命令，没有项目时使用全局环境。`global-jr --help` 看全局管理命令，`global-jr plugin list` 列出全局依赖提供的命令。
+- **给当前项目加工具**：在项目根用 `global-jr add ../tool --project .` 联调受信目录。拿到插件包或 JR 发行清单时，[按来源选用 `add` 或 `use`](docs/installation.md#安装项目)。省略 `--project .` 会改全局环境。
+- **让助手调用或编写插件**：用 `global-jr skill` 取得与当前版本配套的 [Skill](skills/just-run/SKILL.md)。
 
 ## 试用笔记工具
 

@@ -14,25 +14,29 @@
 
 准备 [pnpm 11.9.0](installation.md#pnpm-与工作区)、Bun 和 tar。项目根需要有带包名和精确版本的 `package.json` 及提供公开入口的 [`jr.yaml`](projects.md)。包版本取自 `package.json`；要让 JR 也报告同一版本，在 `jr.yaml` 写 `version: ./package.json#/version`。
 
-1. 在作者目录恢复依赖，再执行 `global-jr pack ../tool.tgz`。省略输出路径时写入 `dist/`，返回的 `file` 是压缩包路径。已有同名包时另选新路径。
-2. 把包放在使用方目录旁，在使用方执行 `global-jr add ../tool.tgz --project .`。用 `global-jr project list --project .` 查看[依赖别名](projects.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
-3. 不依赖作者目录，复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../examples/README.md#从源码联调到插件包)。
-
 **打包前核对**：
 
 - pnpm 先按 `files` 和忽略规则选文件。包含 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。生成或重排资料用 [`resources`](#随项目交付资源)。有 `publishConfig.directory` 时，进入实际交付项目打包。
 - JR 项目依赖用包内相对清单路径或 `{package: 包名}`，不能引用作者机器上的相邻项目或 JR 发行源。运行库和引用的包须已安装并列入 `dependencies` 或 `optionalDependencies`；只有开发或对等依赖声明不够。`.tgz` 不包含这些外部依赖的安装结果。
 - 用 JS/TS 模块或 YAML 请求作为入口。`pack` 在临时副本中检查引用和导出，保留命令树；需要转换时（如包内 TypeScript）在入口同目录生成 `.mjs` 并改写副本中的绑定。
 
+**打包与验收**：
+
+1. 在作者目录[恢复依赖](installation.md#恢复依赖与使用-jr-发行源)，再执行 `global-jr pack ../tool.tgz`。省略输出路径时写入 `dist/`，返回的 `file` 是压缩包路径。已有同名包时另选新路径。
+2. 把包放在使用方目录旁，在使用方执行 `global-jr add ../tool.tgz --project .`。用 `global-jr project list --project .` 查看[依赖别名](projects.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
+3. 在没有作者目录的环境复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../examples/README.md#从源码联调到插件包)。
+
 ### 模块与资源定位
 
-`pack` 和默认 mini 构建都要能静态确定随包交付的模块。优先写静态 `import`；`import()` 用字面量路径。构建拒绝 `createRequire` 和 `import(name)`。宿主用 `node:url` 的 `pathToFileURL(file).href` 加载运行时传入的文件是特例，该文件不会因此自动打包。mini 必须把运行库编入入口，不能留下需要另装的外部依赖。
+`pack` 和默认 mini 构建需要能静态确定随包交付的模块。优先写静态 `import`；`import()` 和 `require()` 用字面量路径。构建会拒绝 `createRequire`、无法确定目标的动态加载，以及合并后会固化作者机路径的本地 `require.resolve()`。
+
+宿主可以用 `node:url` 的 `pathToFileURL(file).href` 加载调用方提供的文件。这种文件是运行时输入，不是要打进 mini 的运行库。
 
 合并模块可能改变 `import.meta` 的位置。`pack` 转换时，只在入口同目录的模块使用 `import.meta`；默认 mini 构建时，只在项目或实际提供方根目录的模块使用它。把资源定位代码放在符合条件的入口，按输出布局声明 `resources`，或在构建前内联数据。见[读取 guide.txt 的示例](../examples/README.md#从源码联调到插件包)。
 
 ## 分发命令树
 
-独立命令（mini 包）供 Node 直接运行。它不再提供可挂载的树；希望使用方改名挂载时选[插件包](#交付可组合的插件包)。准备 Bun，把[笔记项目](../examples/command-tree/jr.yaml)的 `command-tree/` 目录复制到工作目录，进入副本构建：
+默认 `build` 需要 Bun，按项目显式声明的 `exports` 构建。将[笔记项目](../examples/command-tree/jr.yaml)的 `command-tree/` 目录复制到空工作目录，进入副本构建：
 
 ```sh
 global-jr build
@@ -41,7 +45,7 @@ node dist/notes.mjs title format "Quick start" --upper
 node dist/notes.mjs count "Quick start"
 ```
 
-只交付这棵命令树时，可以单独复制 `dist/notes.mjs`。`format` 的帮助默认显示参数对象，换成 [`--help=cli`](../plugins/cli/README.md#给命令写帮助和示例) 可查看带启动方式和子命令的命令行。后两条分别输出 `QUICK START` 和 `11`。要让其他项目也能调用 `$count`，请[发布整个项目](#构建与发布)。
+这个例子没有外置资源，只交付笔记命令时可以单独复制 `dist/notes.mjs`。`format` 的帮助默认显示参数对象，换成 [`--help=cli`](../plugins/cli/README.md#给命令写帮助和示例) 可查看完整命令行。后两条分别输出 `QUICK START` 和 `11`。要让其他项目继续调用计数动作，可[交付插件包](#交付可组合的插件包)或[发布 JR 发行版](#构建与发布)。
 
 `count <text>` 的目标是 `$count`，所以输入须满足 `schema`，返回值须满足 `resultSchema`。例如 `node dist/notes.mjs count ""` 传入空字符串，违反 `minLength: 1`，退出 `1`；省略 `<text>` 则是参数错误，退出 `2`。直接指向函数的 `format` 不会套用别的动作声明。
 
@@ -100,7 +104,7 @@ export function prepare({ version }: { version: string }) {
 
 三种写法都需遵守以下路径约束：
 
-- 源文件和目录须在项目内，路径不用 `..`，不经符号链接。资源目录与构建输出目录不能互相包含。
+- 源文件和目录须在项目内，路径不用 `..`，不经符号链接。将 `build` 输出放在独立目录，避开源码和资源。用 `pack` 时把最终压缩包放在递归收集的资源目录之外。
 - 包内路径用正斜杠分隔。避免大小写冲突、文件与目录同名，以及占用入口文件、`build.json` 或包根的 `jr.yaml`、`jr.lock`。
 
 ## 把固定组合打包成独立入口
@@ -182,8 +186,8 @@ buildRuntime:
 
 ### 输出文件与入口选择
 
-构建插件按命令确定输出名，优先使用构建请求中 `$pack.cli` 对该命令的显式映射，其次用 `buildRuntime.<命令>.file`，两者都省略时用 `<命令>.mjs`。
+默认构建按 `buildRuntime.<命令>.file` 确定输出名，省略时用 `<命令>.mjs`。自定义构建请求可用构建动作的 `cli` 映射覆盖输出名。例如 JR 的[构建请求](../requests/build.yaml)中，`$pack` 是[根清单](../jr.yaml)给独立构建动作起的名字，和交付 `.tgz` 的 `global-jr pack` 命令不同。
 
-多个命令树导出指向同一文件时，展开后的命令树、调用目标的绑定、运行时 `module` 和启动模块 `start` 都必须相同，只有启动参数 `options` 可以不同。否则构建失败，即使通过 `$pack.cli` 显式指定同名文件也一样。
+多个命令树导出指向同一文件时，展开后的命令树、调用目标的绑定、运行时 `module` 和启动模块 `start` 都必须相同，只有启动参数 `options` 可以不同。显式指定同名文件也要满足这些条件。
 
 共享文件启动时按 `JR_INVOKED_AS` 选择本文件对应的公开命令名，传入该命令的启动参数。未设置时使用清单的 `defaultCli`。显式指定的名称不属于本组，或未指定名称且本组没有可用的 `defaultCli`，都拒绝启动。文件名不参与选择。只包含一个命令树入口的制品仍可改名后直接运行，无需设置 `defaultCli`。

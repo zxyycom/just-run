@@ -1,6 +1,6 @@
 # Just Run 设计记录
 
-按要修改的行为查设计理由。先看[已落实的决策](#已落实的决策)了解现行行为，规划改动时再核对[已采用的后续方向](#已采用的后续方向)。
+按问题查设计理由，按“当前用法”查操作步骤和验证依据。规划改动时再核对[已采用的后续方向](#已采用的后续方向)。
 
 ## 已落实的决策
 
@@ -11,9 +11,9 @@
 | 清单和导出各自说明什么？ | [从项目清单理解依赖与公开入口](records/decisions/261217-describe-projects-through-manifests.md) | [路径与可见性](projects.md#路径与可见性) |
 | 哪个环境提供命令和动作？ | [显式选择项目与全局命令环境](records/decisions/261217-select-command-environments-explicitly.md) | [从目录找到入口](how-it-works.md#从目录找到入口) |
 | 从 JR 发行源下载新版会切换现有命令吗？ | [按项目交付命令和动作](records/decisions/261216-version-command-and-action-exports-together.md) | [安装与选版](installation.md#安装与选版) · [独立更新](../workflows/install.ts) |
-| 添加 Node 包后还要启用吗？ | [让 pnpm 代管的依赖沿用 pnpm 语义](records/decisions/261218-delegate-node-dependencies-to-pnpm.md) | [包与工作区](installation.md#pnpm-与工作区) · [依赖恢复](../workflows/pnpm.ts) |
+| 添加 Node 包后还要启用吗？ | [让 pnpm 代管的依赖沿用 pnpm 语义](records/decisions/261218-delegate-node-dependencies-to-pnpm.md) | [接入源码和包](installation.md#直接使用源码和包) · [依赖恢复](../workflows/pnpm.ts) |
 | 怎样试用修改而不占发行版本？ | [源码联调不占用发行版本](records/decisions/261218-use-source-without-publishing.md) | [直接使用源码和包](installation.md#直接使用源码和包) · [同版联调](../workflows/manage-tools.ts) |
-| 打包后还能挂载整棵命令树吗？ | [插件包保留组合能力，独立命令按入口自足](records/decisions/261218-preserve-composition-in-plugin-packages.md) | [构建和发布](distribution.md) · [跨项目交付](../workflows/plugin-package.ts) |
+| 打包后还能挂载整棵命令树吗？ | [插件包保留组合能力，独立命令按入口自足](records/decisions/261218-preserve-composition-in-plugin-packages.md) | [交付插件包](distribution.md#交付可组合的插件包) · [跨项目交付](../workflows/plugin-package.ts) |
 | 普通函数怎样参与组合？ | [把普通函数作为最简插件动作](records/decisions/261217-bind-functions-as-actions.md) | [模块与声明](plugins.md#模块与声明) · [回调参数](plugins.md#回调参数) |
 | 引用什么时候触发执行？ | [区分声明复用、入口绑定和动作调用](records/decisions/261217-separate-declaration-expansion-from-calls.md) | [复用声明](projects.md#复用声明) · [请求引用](request-syntax.md#引用与合并) |
 | 清单引用和契约内的引用由谁处理？ | [显式引用数据，由对应插件解释内容](records/decisions/261218-respect-data-boundaries-in-manifests.md) | [复用 Schema](plugins.md#复用-schema) · [槽位校验](../workflows/schema-inputs.ts) |
@@ -23,9 +23,7 @@
 
 ## 已采用的后续方向
 
-这些取舍约束后续设计，尚未完整落实。实际命令见[安装与选版](installation.md#安装与选版)。
-
-- [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：按[清单维护规则](development.md#维护根清单)核对普通项目能否复用。
+[把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)尚未完整落实。修改根清单或示例时，按[清单维护规则](development.md#维护根清单)在普通项目中验证。
 
 ## 候选决策
 

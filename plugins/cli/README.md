@@ -109,13 +109,20 @@ exclusive: [quiet, verbose]
 measure <path>: {call: $count, input: file}
 ```
 
-把 `{"text":"Quick start"}` 保存为 `title.json`，执行 `jr measure title.json`，或通过管道运行 `echo '{"text":"Quick start"}' | jr measure -`。两者都把对象直接传给 `count`，输出 `11`。
+把 `{"text":"Quick start"}` 保存为 `title.json`。在笔记目录用文件和管道传入同一个对象，两次都应输出 `11`：
+
+```sh
+jr measure title.json
+echo '{"text":"Quick start"}' | jr measure -
+```
 
 该模式只接收一个必填位置参数，不能再带选项（包括继承的选项）。路径相对工作目录，文件用 [YAML 或 JSON](../../docs/request-syntax.md#文件格式)；`-` 从标准输入读取一份 YAML 文档，也能接收 JSON。上限都是 1 MiB。
 
 文件里只放输入值，不套 `run`，也不展开请求的 `$ref` 或 `$merge`。未声明 `input: file` 时，文件名和 `-` 都是普通参数，例如 `jr notes count -` 输出 `1`。
 
-普通 JR 命令指向 `$动作` 时，仍按动作的 Schema、[槽位和回调](../../docs/plugins.md#嵌套调用与复用)解释输入。文件可以选择已绑定的调用目标，只接受受信输入。例如在[联调示例](../../examples/README.md#从源码联调到插件包)的 `app/jr.yaml` 中，给 `exports.cli` 增加与 `review` 同级的 `send <path>: {call: $lib, input: file}`。把 `{text: hello, via: {$a: {}}}` 保存为 `data.yaml`，运行 `jr send data.yaml` 得到 `a:HELLO`。
+普通 JR 命令指向 `$动作` 时，仍按动作的 Schema、[槽位和回调](../../docs/plugins.md#嵌套调用与复用)解释输入。文件可以从**声明这条命令的项目**中选择已绑定的调用目标，只接受受信输入。
+
+例如在[联调示例](../../examples/README.md#直接引用作者清单)的 `app/jr.yaml` 中，给 `exports.cli` 增加与 `review` 同级的 `send <path>: {call: $lib, input: file}`。把 `{text: hello, via: {$a: {}}}` 保存为 `app/data.yaml`，在 `app/` 运行 `jr send data.yaml` 得到 `a:HELLO`。这里 `$lib` 选提供方的默认动作，`$a` 由使用方 `app` 绑定。
 
 要构建 mini 包，不能直接用这个 `send` 声明。改用[固定组合](../../docs/distribution.md#把固定组合打包成独立入口)，构建时确定回调目标。上面的 `measure` 不涉及槽位或回调，可直接构建。
 

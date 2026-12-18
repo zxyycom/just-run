@@ -63,7 +63,14 @@ global-jr project inspect examples/command-tree/jr.yaml
 
 ## 复用声明
 
-清单不会自动继承包元数据。要复用版本或契约，把引用写成整个字段值，例如 `version: ./package.json#/version`、`schema: ./contracts.yaml#/request`。先用 `global-jr project inspect` 核对展开值。说明文字里的路径不插值。
+清单不会自动继承包元数据。把引用写成整个字段值，用 `global-jr project inspect` 核对展开结果。说明文字里的路径不插值。
+
+| 写在清单里的值 | 由谁解释 |
+| --- | --- |
+| `version: ./package.json#/version` | 清单读取器取出同目录包清单的版本字段 |
+| `schema: ./contracts.yaml#/request` 或 `schema: $/defs/request` | 清单读取器取出整个契约；契约内的 `$ref` 交给 [JSON Schema](plugins.md#复用-schema) |
+| `schema: ./request.yaml` | `inspect` 保留文件路径，绑定动作时才读入整份 Schema |
+| `module: ./text.mjs#count` | 模块加载器选择具名函数；`#count` 不是数据指针 |
 
 数据引用相对声明它的文件定位，只读项目内的 JSON 或 YAML，安装包以包根为界。例如 `./parts/action.yaml#/send` 里的 `./send.mjs` 指向 `parts/send.mjs`，其中的 `$/defs/text` 取同一份 `action.yaml` 的定义。越界、经过符号链接、缺失字段或循环都会报错。要引用[相邻项目](#本地项目)，用清单路径而不是跨目录取字段。
 
@@ -81,7 +88,7 @@ title:
     - {description: 处理笔记标题}
 ```
 
-[请求](request-syntax.md#引用与合并)也能用 `$ref` 和 `$merge`，但不支持清单的 `$/` 简写和跨文件取值。[Schema 整体引用](plugins.md#复用-schema)展开后，内部的 `$ref` 由 JSON Schema 解释。命令帮助里的 `{cli}` 和 `{name}` 由 [CLI 展示时替换](../plugins/cli/README.md#给命令写帮助和示例)。
+[请求](request-syntax.md#引用与合并)也能用 `$ref` 和 `$merge`，但不支持清单的 `$/` 简写和跨文件取值。命令帮助里的 `{cli}` 和 `{name}` 由 [CLI 展示时替换](../plugins/cli/README.md#给命令写帮助和示例)。
 
 ## 已有命令
 
@@ -122,7 +129,7 @@ plugins:
 
 例如提供方公开了 `echo`，使用方可以在请求中写 `run: {$lib.echo: {text: hello}}`，也可以把命令签名 `say <text>` 指向 `$lib.echo`。提供方在清单顶层指定 `defaultAction: echo` 后，两处都能把 `$lib.echo` 简写成 `$lib`。默认动作不改变命令名，也与模块的默认导出无关。
 
-即使只公开一个动作，省略 `defaultAction` 也必须写具名入口。指定的动作必须已公开，别名不能与使用方的其他动作重名。见[改用包后继续调用同一动作](../examples/README.md#从源码联调到插件包)。
+默认动作也适用于源码和 JR 发行依赖。提供方必须指定已公开的动作；此时使用方的 `lib` 也成为动作名，不能与已有动作重名。省略 `defaultAction` 时，即使只公开一个动作也要写具名入口。见[改用包后继续调用同一动作](../examples/README.md#从源码联调到插件包)。
 
 ## 组合已有命令
 

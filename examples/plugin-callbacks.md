@@ -38,7 +38,7 @@ run: {$generate: {image: frame, upload: {$store: {}}}}
 1. `global-jr preview request.yaml` 检查动作绑定和回调占位。`{}` 标明实参由 `generate` 在运行时提供。
 2. `global-jr run request.yaml` 返回 `[{"id":"default","result":"offline://frame"}]`。这次 `store` 收到的实参是 `"frame"`。
 
-试着在请求副本中把 `image` 换成数字。预览仍通过，运行时会在执行 `store` 前失败。原因见[回调参数的校验时机](../docs/plugins.md#回调参数)。
+试着在请求副本中把 `image` 换成数字。这里的 `generate` 没有声明输入 Schema，所以预览仍通过；运行时数字不满足 `/upload` 的字符串约定，在调用 `store` 前失败。见[回调校验时机](../docs/plugins.md#回调参数)。
 
 ## 换一个存储动作
 
@@ -81,7 +81,7 @@ exports:
 2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store` 和 `archive`。在 `request.yaml` 和 `archive.yaml` 中把 `$generate` 改成 `$media.generate`。
 3. 在 `consumer/` 执行 `global-jr install --project .`，用 `global-jr plugin info media.generate --project .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
 
-字段说明见[从声明生成帮助和校验规则](../docs/plugins.md#从声明生成帮助和校验规则)。
+再用请求副本试一次数字 `image`。这次生成的输入 Schema 已要求 `image` 为字符串，**预览就会失败**，无需执行回调。见[从声明生成帮助和校验规则](../docs/plugins.md#从声明生成帮助和校验规则)。
 
 ## 给数组中的每项指定回调
 

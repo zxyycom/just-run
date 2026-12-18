@@ -26,7 +26,7 @@
 - `count: ./plugins/count.mjs` 使用[默认导出](../examples/plugins/count.mjs)。需要 `key`、`resume` 或 `cancel` 时，在同一模块中额外导出这些函数。
 - `sum: ./math.mjs#add` 只取具名函数 `add`，不带入模块里的其他钩子。`#` 紧跟路径。一个模块可以按不同名字绑定多个函数。
 
-函数接收 `input`，按需使用第二个参数 `ctx`；返回 JSON 值或解析到该值的 Promise。假设[请求](request-syntax.md#单次调用)写 `run: {$sum: {a: 7, b: 2}}`，那么 `input` 就是 `{a: 7, b: 2}`。具体业务字段由各插件定义，见[输入声明示例](../plugins/generate/input.schema.json)。
+函数接收 `input`，按需使用第二个参数 `ctx`；返回 JSON 值或解析到该值的 Promise。假设[请求](request-syntax.md#单次调用)写 `run: {$sum: {a: 7, b: 2}}`，那么 `input` 就是 `{a: 7, b: 2}`。具体业务字段由各插件定义，见[离线示例的输入声明](../examples/local.yaml)。
 
 要校验输入或结果，把路径展开为带 `module` 的对象。例如给加法函数补上数字约束：
 
@@ -117,9 +117,9 @@ callbacks:
 
 ## 从声明生成帮助和校验规则
 
-在动作的 `module` 旁写 `declaration: {file: ./input.d.ts, export: GenerateInput}`。`file` 相对项目清单，`export` 是输入类型的导出名。
+在动作的 `module` 旁写 `declaration: {file: ./input.d.ts, export: GenerateInput}`。`file` 相对项目清单，`export` 是输入类型的导出名。`declaration` 与手写 `schema`、`slots`、`callbacks` 互斥。
 
-[声明插件](../plugins/declarations/index.ts)在构建时从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`。`declaration` 与手写 `schema`、`slots`、`callbacks` 互斥。无法转换时按导出名和字段路径定位。使用方安装发行版后，可用 `global-jr plugin info <别名.动作名> --project .` 查看生成的契约。见[手写回调与声明生成示例](../examples/plugin-callbacks.md)。
+[声明插件](../plugins/declarations/index.ts)在 `pack` 打包或 `build` 构建公开动作时，从 `.ts` 或 `.d.ts` 生成 `schema`、`slots`、`callbacks` 和 `help`。直接引用作者源码不会触发生成。要验证生成的契约，按[声明示例](../examples/plugin-callbacks.md#从声明构建发行版)接入制品后再查入口和预览请求。要在 mini 命令树或固定组合中内嵌动作，见[构建限制](distribution.md#把固定组合打包成独立入口)。
 
 ## 原生命令
 

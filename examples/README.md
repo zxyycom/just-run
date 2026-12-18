@@ -38,6 +38,8 @@ global-jr run titles.yaml
 
 在现有项目和 pnpm 工作区之外的空目录中新建相邻的 `stamp/` 和 `app/`。前者处理文本，后者给命令改名、选择离线发送动作。先只用 JR，切换到插件包时再准备打包工具。
 
+### 直接引用作者清单
+
 **提供方**：在 `stamp/package.json` 写 `{"name":"stamp","version":"1.0.0","files":["jr.yaml","act.mjs"]}`，在 `stamp/guide.txt` 写 `v1`。把以下函数保存为 `stamp/act.mjs`：
 
 ```js
@@ -60,7 +62,9 @@ exports:
   cli:
     stamp:
       commands:
-        echo <text>: $echo
+        echo <text>:
+          call: $echo
+          examples: [{text: " hello "}]
         guide: ./act.mjs#guide
   actions:
     echo: {module: ./act.mjs#echo, resultSchema: $/defs/text}
@@ -88,22 +92,29 @@ exports:
 
 ```sh
 global-jr project info lib --project .
-jr review check echo --help
+jr review check echo --help=cli
 jr review check echo " hello "
 jr review check guide
 global-jr preview send.yaml
 global-jr run send.yaml
 ```
 
-核对 `directory` 指向 `stamp/`，帮助显示改名后的路径。两条命令分别输出 `HELLO`、`v1`，请求的 `result` 是 `a:HELLO`。只把 `$a` 换成 `$b`，重跑得到 `b:HELLO`；把默认动作 `$lib` 写全为 `$lib.route` 结果不变。改 `guide.txt` 为 `v2`，再查 `guide`，不必升版。
+核对 `directory` 指向 `stamp/`。帮助中的示例应是下一行的 `jr review check echo " hello "`，执行得到 `HELLO`。`guide` 输出 `v1`，请求的 `result` 是 `a:HELLO`。
 
-**换成插件包**：准备 [pnpm、Bun 和 tar](../docs/distribution.md#交付可组合的插件包)。
+1. 在 `send.yaml` 中只把 `$a` 换成 `$b`，再运行请求得到 `b:HELLO`。把默认动作 `$lib` 写全为 `$lib.route`，结果不变。
+2. 把 `stamp/guide.txt` 改成 `v2`，不改版本号。在 `app/` 重跑 `jr review check guide`，应读到 `v2`。
+
+### 保留别名，换成插件包
+
+准备 [pnpm、Bun 和 tar](../docs/distribution.md#交付可组合的插件包)。下面保留 `lib`，所以挂载和请求都不用改。
 
 1. 在 `stamp/` 运行 `global-jr pack ../stamp.tgz`。
 2. 给 `app/` 增加 `package.json`（内容为 `{"private":true}`），把 `app/jr.yaml` 中的 `lib` 一行换成 `lib: {package: stamp}`。在 `app/` 执行 `global-jr add ../stamp.tgz --project .`。
-3. 移开这个示例的作者目录，复跑上面的命令。`source` 应为 `pnpm:stamp`，`packageVersion` 为 `1.0.0`，`guide` 仍读到 `v2`。
+3. 将这个示例的 `stamp/` 临时改名。在 `app/` 复跑上面的命令：`source` 应为 `pnpm:stamp`，`packageVersion` 为 `1.0.0`。帮助和命令路径不变，`guide` 仍读到 `v2`，请求仍返回 `b:HELLO`。
 
-**只交付独立命令**：在 `app/` 运行 `global-jr build ../mini`。把 `mini/` 中的 `review.mjs` 和 `guide.txt` 一起复制到空目录，在那里断网运行 `node review.mjs check guide`，应输出 `v2`。这里交付的是 `review` 命令树，不含使用方单独运行的 `send.yaml`；需要把回调也打进去时，见[固定组合](../docs/distribution.md#在固定组合中传入回调)。
+### 只交付独立命令
+
+在 `app/` 运行 `global-jr build ../mini`。把 `mini/` 中的 `review.mjs` 和 `guide.txt` 一起复制到空目录，在那里断网运行 `node review.mjs check guide`，应输出 `v2`。这里交付的是 `review` 命令树，不含使用方单独运行的 `send.yaml`；需要把回调也打进去时，见[固定组合](../docs/distribution.md#在固定组合中传入回调)。
 
 ## 运行三镜头示例
 
@@ -130,7 +141,7 @@ global-jr run --config examples/managed.yaml examples/batch.yaml
 
 | 目标 | 示例与准备 |
 | --- | --- |
-| 在运行时传入回调实参 | [手写回调与声明生成](plugin-callbacks.md)，生成声明需要 Bun |
+| 在运行时传入回调实参 | [手写回调与声明生成](plugin-callbacks.md)，从类型声明构建需要 Bun 和 TypeScript |
 | 对比源码引用、本机安装与项目锁 | [发布同一工具的两个版本](project-versions.md)，需要 PowerShell 7.4+ 和 Bun |
 | 复用现有 Markdown 阅读工具 | [mdpeek](mdpeek/README.md)，另备工具源码和构建产物 |
 | 将外部程序作为动作调用 | [Decision 查询](decision/README.md)，另备可执行文件 |

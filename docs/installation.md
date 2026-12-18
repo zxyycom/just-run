@@ -9,7 +9,7 @@
 | `jr` | 不设置（`defaultCli: jr`）或设为 `jr` | 从工作目录向上找最近的 `jr.yaml`，没有项目才使用全局环境 |
 | `global-jr` | 设为 `global-jr` | 始终使用全局环境，在项目目录内也一样 |
 
-选定环境后，缺少命令不会转到另一个环境查找。`global-jr run` 如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）；下文使用发行版默认的全局命令。
+选定环境后，缺少命令不会转到另一个环境查找。`global-jr run` 如何选择动作，见[从目录找到入口](how-it-works.md#从目录找到入口)。全局清单是 `JR_HOME/jr.yaml`（`JR_HOME` 默认为 `~/.jr`）。下文使用发行版默认的全局命令；若全局清单自定义了命令，先用 `global-jr --help` 核对实际入口。
 
 ### 临时使用两个命令
 
@@ -17,18 +17,18 @@
 
 ```powershell
 $jrEntry = (Resolve-Path ./just-run.min.mjs).Path
-function Invoke-JrEntry($name) {
+function jr {
   $previous = $env:JR_INVOKED_AS
   try {
-    $env:JR_INVOKED_AS = $name
-    node $jrEntry @args
+    $env:JR_INVOKED_AS = $MyInvocation.MyCommand.Name
+    if ($MyInvocation.ExpectingInput) { $input | node $jrEntry @args }
+    else { node $jrEntry @args }
   } finally { $env:JR_INVOKED_AS = $previous }
 }
-function jr { Invoke-JrEntry jr @args }
-function global-jr { Invoke-JrEntry global-jr @args }
+${function:global-jr} = ${function:jr}
 ```
 
-运行 `global-jr check` 核对入口。给 PowerShell 函数传字面量 `--` 时写成 `'--'`。关闭会话即撤销函数。要长期使用，见[构建并安装 jr](#构建并安装-jr)。
+运行 `global-jr check` [核对入口](#检查运行环境)。函数可转发[管道中的文本输入](../plugins/cli/README.md#用文件或标准输入调用动作)；传字面量 `--` 时写成 `'--'`。关闭会话即撤销函数。要长期使用，见[构建并安装 jr](#构建并安装-jr)。
 
 ## 查阅本机文档
 
@@ -51,9 +51,7 @@ function global-jr { Invoke-JrEntry global-jr @args }
 
 ## 检查运行环境
 
-怀疑运行了错误的版本或文件时，用 `global-jr check` 检查当前入口。在没有项目的目录也可用 `jr check` 或 `node ./just-run.min.mjs check`。成功时返回 JSON：`ok` 为 `true`，`entry` 是实际运行的入口文件，`node` 是 Node.js 版本，`required` 是该版 JR 的版本要求。
-
-完整安装还会返回本机 [`readme` 路径](#查阅本机文档)。版本不满足要求时命令以非零状态退出。自检不执行目标项目插件。若命令无法启动，按[运行 jr](#运行-jr)准备入口；要让终端直接识别命令名，见[命令链接](#构建并安装-jr)。
+`global-jr check` 不执行目标项目插件。成功时返回 JSON：`ok` 为 `true`，`entry` 是实际运行的入口文件，`node` 是 Node.js 版本，`required` 是该版 JR 对 Node.js 的要求。版本不符时以非零状态退出。随版 README 和 Skill 文件都在时，还会返回本机 [`readme` 路径](#查阅本机文档)。
 
 ## 安装项目
 
@@ -69,7 +67,9 @@ function global-jr { Invoke-JrEntry global-jr @args }
 
 ### 直接使用源码和包
 
-在受信的作者目录中，有依赖时先用 `global-jr install --project .` 恢复。再用 `global-jr add .` 接入全局环境，或在使用方运行 `global-jr add ../tool --project .`。添加目录不会代装作者的开发依赖。保留原目录，修改实现后重新调用即可，不用重装、升版或重建链接。
+`add` 不代装作者的开发依赖。有依赖时先在受信的作者目录运行 `global-jr install --project .`。再用 `global-jr add .` 接入全局环境，或在使用方运行 `global-jr add ../tool --project .`。保留原目录，修改实现后重新调用即可。
+
+**指定本地子目录**：写 `./tool`。裸名 `tool` 会按包名交给 pnpm，可能访问包源。
 
 - 工具目录只有 `jr.yaml`、没有 `package.json` 时，直接[引用本地清单](projects.md#本地项目)，无需 pnpm。
 - Node 目录、包名和本地 `.tgz` 或 `.tar.gz` 由 pnpm 管理。接入压缩包还需系统 tar。包根有 `jr.yaml` 时，`add` 在使用方建立 [`package` 绑定](projects.md#包依赖与默认动作)，沿用已声明的别名，否则取包名末段（如 `@team/stamp` 取 `stamp`）。没有 JR 清单的普通库只添加为 Node 依赖。
@@ -94,19 +94,22 @@ JR 调用 pnpm 时禁用生命周期脚本和自定义 pnpmfile 钩子。查询�
 
 ### 恢复依赖与使用 JR 发行源
 
-**首次恢复或缺少依赖时**，在使用方根运行 `global-jr install --project .`，无需先解析该项目的命令树。有 `package.json` 时会调用 pnpm，即使没有 `package` 绑定。
+在使用方根目录操作。先区分恢复已有声明、改包依赖和预取发行版：
 
-**冻结恢复**只用于不带目标的 `install`。pnpm 项目需要已有且匹配的 `pnpm-lock.yaml`，JR 发行依赖需要匹配的 `jr.lock`。纯源码清单引用不要求发行锁。冻结不改锁，但仍可下载缺件、恢复模块；它既不是离线模式，也不会冻结链接目录里的源码。
+| 命令 | 实际影响 |
+| --- | --- |
+| `global-jr install --project .` | 按声明恢复，必要时补锁。无需先解析项目命令树。有 `package.json` 就会调用 pnpm，即使没有 `package` 绑定 |
+| `global-jr install --project . --frozen-lockfile` | 按匹配的锁恢复且不改锁：pnpm 项目需要 `pnpm-lock.yaml`，JR 发行依赖需要 `jr.lock`，纯源码引用不要求发行锁。仍可下载和写入模块，不冻结目录源码 |
+| `global-jr install lib --project .` | 先查 `plugins.lib`。若为 `package` 绑定，交给 pnpm，可能改声明、锁和实际版本；若为 JR 发行依赖或未绑定的名称，只下载发行版 |
+| `global-jr install ./feed/jr.yaml --project .` | 按发行清单只下载；传入[作者目录](#从作者目录安装)则会先构建和本机发布 |
 
-**带目标的 `install` 先看使用方的 `plugins` 别名**。已绑定为 `package` 时交给 pnpm，可能改声明、锁和实际版本；不能用 `use`、`--source` 或 `--version` 给它选版。JR 发行依赖、未绑定的名称或发行清单地址才是只下载。不同来源占用同一别名时先核对绑定，给新依赖换别名；不要把私有源缺项当作改查公共源的许可。
+`--frozen-lockfile` 只用于无目标的 `install`。包依赖由 pnpm 选版；`use`、`--source` 和临时选版 `--version` 用于 JR 发行版。不同来源占用同一别名时先核对绑定，给新依赖换别名；不要把私有源缺项当作改查公共源的许可。
 
 | 目标 | 命令 |
 | --- | --- |
 | 只预取 JR 发行版及其运行依赖，保留声明、锁和链接 | `global-jr install stamp --source local` |
 | 在全局环境使用工具 | `global-jr use stamp` |
 | 在当前项目启用依赖，缺件自动下载，写入声明和锁 | `global-jr use stamp --project .` |
-| 分别按当前项目的 pnpm 和 JR 声明恢复，必要时补锁 | `global-jr install --project .` |
-| 不带目标，要求相应锁已匹配且不改锁 | `global-jr install --project . --frozen-lockfile` |
 | 按别名只更新一个依赖 | `global-jr update stamp --project .` |
 | 在约束内更新并切换当前项目的全部依赖 | `global-jr update --project .` |
 | 从当前项目声明和锁移除依赖 | `global-jr remove stamp --project .` |
@@ -148,7 +151,7 @@ plugins:
 
 ## 管理独立命令
 
-全局启用提供 `notes` 的项目后就能用 `global-jr notes`。要直接输入 `notes`，还需创建链接并让终端能找到它。
+全局启用提供 `notes` 的项目后就能用 `global-jr notes`。要直接输入 `notes`，还需创建链接并让终端能找到它。**源码和包的链接会记录创建它的 JR 入口路径**，请用长期保留的入口执行 `link`。
 
 1. 全局接入后按命令名运行 `global-jr link notes`。返回的 `file` 是 `JR_HOME/bin` 中的启动文件。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
 2. 若命令目录还不在 PATH，先用 `global-jr setup` 预览，核对 `bin`、配置目标和 `status`。确认后运行 `global-jr setup --apply`，再打开读取了新环境的终端，用 `notes --help` 验证。

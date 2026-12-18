@@ -8,8 +8,10 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { compositionBindings, writeComposition } from "../plugins/build/composition.ts";
 import { connect } from "../src/client.ts";
 import { readDocument } from "../src/config.ts";
+import { readProjectDefinition } from "../src/manifest.ts";
 import { object } from "../src/model.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr composition-"));
@@ -48,6 +50,9 @@ await mkdir(action);
   collect: {module: ./collect.mjs, slots: ["/*"]}
   count: ./count.mjs
   named: ./count.mjs#next
+  left: ./lib.yaml
+  right: ./lib.yaml
+  other: ./other.yaml
 exports:
   cli: {sum: ./sum.yaml, go: ./go.yaml}
   actions: {total: ./total.yaml}
@@ -66,7 +71,21 @@ export default next;`);
   for (const slot of slots) values.push(await ctx.call(slot));
   return values;
 }`);
-  await put("go.yaml", "run: {$collect: [{$count: {}}, {$count: {}}, {$named: {}}, {$named: {}}]}");
+  // 同前缀的两个入口共用一个显式键；换前缀要新调用，换项目则绑定另一份私有实现。
+  const lib = (readOnly: boolean) => put("lib.yaml", `plugins: {count: ./count.mjs}
+exports:
+  actions:
+    first: ./via.yaml
+    second: {module: ./via.yaml, readOnly: ${readOnly}}
+    inner: ./inner.yaml
+`);
+  await lib(false);
+  await put("via.yaml", "run: {$inner: {}}");
+  await put("inner.yaml", "run: {$count: marker}");
+  // 两个提供方内部都以无前缀的 inner 调用同一份请求，只有私有 count 不同。
+  await put("other.yaml", "plugins: {count: ./other.mjs}\nexports: {actions: {first: ./via.yaml, inner: ./inner.yaml}}");
+  await put("go.yaml", `run: {$collect: [{$count: {}}, {$count: {}}, {$named: {}}, {$named: {}},
+  {$left.first: {}}, {$left.second: {}}, {$right.first: {}}, {$other.first: {}}]}`);
   await put("compute.mjs", `export default async ({args, op, label}, ctx) => {
   const input = await ctx.get(args);
   if (Array.isArray(input) && input.some(arg => typeof arg !== "string")) throw new Error("需要原始字符串参数");
@@ -89,10 +108,11 @@ export default next;`);
   await put("sum.yaml", "run: {$compute: {" + slots() + "}}");
   assert.equal(run(project.path, cli, "sum", "7", "2"), "9");
   // 默认模块的 key 只作用于默认绑定，具名函数不能继承模块的 key。
-  assert.deepEqual(JSON.parse(run(project.path, cli, "go")), [1, 1, 2, 3]);
+  const expected = [1, 1, 2, 3, 4, 4, 5, "marker"];
+  assert.deepEqual(JSON.parse(run(project.path, cli, "go")), expected);
   invoke(project.path, "global-jr", cli, "build");
   const dist = join(project.path, "dist");
-  assert.deepEqual(JSON.parse(run(dist, "go.mjs")), [1, 1, 2, 3]);
+  assert.deepEqual(JSON.parse(run(dist, "go.mjs")), expected);
   const report = await readDocument(join(dist, "build.json"));
   assert(object(report) && object(report.files));
   for (const [name, dir] of [["sum", command], ["total", action]]) {
@@ -102,6 +122,20 @@ export default next;`);
     assert.deepEqual(info.inputs.sort(), ["compute.mjs", "math.mjs", name + ".yaml"].sort());
     await copyFile(join(dist, file), join(dir, file));
   }
+  // 两个错误都在展开 go 时确定，无需重启 CLI、编译运行时和其他制品。
+  const owner = await readProjectDefinition(join(project.path, "jr.yaml"));
+  const prepareGo = async () => writeComposition({
+    entry: { source: join(project.path, "go.yaml"), composition: "cli", readOnly: false },
+    project: owner, locals: await compositionBindings(owner), embedded: new Set(), providers: new Map(),
+    main: join(temp.path, "go.js"), runtimeModule: join(import.meta.dirname, "../plugins/build/standalone.ts"),
+  });
+  await lib(true);
+  await assert.rejects(prepareGo(), /只读组合.*\$inner/);
+  await lib(false);
+  // other.first 经另一作用域回到已生成的 left.first，其子请求 inner.yaml 正是本路径的祖先。
+  await put("other.yaml", "plugins: {left: ./lib.yaml}\nexports: {actions: {first: ./inner.yaml, count: ./back.yaml}}");
+  await put("back.yaml", "run: {$left.first: {}}");
+  await assert.rejects(prepareGo(), /inner\.yaml.*固定组合循环引用/);
 }
 
 // 作者目录已释放，每个目录只有一件独立制品。
@@ -163,7 +197,8 @@ exports:
   cli:
     tool:
       commands:
-        $merge: [r#cli, {via: relay#cli/origin.read, direct: $relay.origin.fixed}]
+        # 只运行第二个固定分支 direct，它不能依赖 first 分支的局部声明。
+        $merge: [r#cli, {via: relay#cli/origin.read, first: $relay.origin.fixed, direct: $relay.origin.fixed}]
 `);
   verify(project.path, "jr tool", "jr", cli, "tool");
   invoke(project.path, "global-jr", cli, "build");

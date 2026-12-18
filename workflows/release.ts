@@ -6,6 +6,7 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parse } from "yaml";
+import { resolveRelease } from "../src/install-release.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr release-"));
 const at = (path: string) => join(temp.path, path);
@@ -23,10 +24,27 @@ const manifest = "reg/suite/jr.yaml";
 for (const dir of ["author", "reg/inner", "app"]) await mkdir(at(dir), { recursive: true });
 const code = "export default x => x;";
 await writeFile(at("reg/inner/mark.mjs"), code);
-await put("reg/inner/jr.yaml", {
+const inner = {
   name: "inner", version: "1.0.0", runtime: "0.1.0", exports: { actions: { mark: "mark.mjs" } },
   artifacts: { default: { "mark.mjs": { url: "./mark.mjs", sha256: hash("sha256", code) } } },
+};
+await put("reg/inner/jr.yaml", inner);
+
+// 两条路径命中同一索引，锁保留各自的相对地址和版本清单。
+const root = at("reg/root.yaml");
+await put("reg/index.yaml", { ...inner, versions: { "1.0.0": "./inner/jr.yaml" }, plugins: { back: "./branch.yaml" } });
+const pair = await resolveRelease({ ...inner, plugins: { a: "./index.yaml", b: "index.yaml" } }, root);
+assert.partialDeepStrictEqual(pair.plugins, {
+  a: { source: "./index.yaml", manifest: "./inner/jr.yaml" },
+  b: { source: "index.yaml", manifest: "./inner/jr.yaml" },
 });
+
+// 先按索引读 index，再把它当作另一来源的版本清单。后一路的 branch 子图会回到祖先。
+await put("reg/branch.yaml", { ...inner, plugins: { item: "./index.yaml" } });
+await put("reg/select.yaml", { versions: { "1.0.0": "./index.yaml" } });
+await assert.rejects(resolveRelease({ ...inner, plugins: { first: "./branch.yaml", second: "./select.yaml" } }, root),
+  /发行依赖循环：.*select\.yaml.*index\.yaml.*branch\.yaml.*index\.yaml/);
+
 await put("app/jr.yaml", { plugins: { tools: source } });
 const input = { type: "string", minLength: 2 };
 await put("author/input.json", input);

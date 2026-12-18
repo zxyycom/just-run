@@ -12,7 +12,6 @@ import type { CommandTree } from "../cli/mounts.ts";
 export type EntryKind = "cli" | "actions";
 type Local = Pick<Binding, "slots" | "callbacks" | "opaque" | "readOnly"> & {
   spec: Record<string, unknown>; at: string; owner: ProjectDefinition; alias?: string; prefix: string;
-  scope?: () => Promise<Map<string, Local>>;
 };
 
 // 构建时只读声明，不加载作者代码，也不把开发依赖带进公开组合。
@@ -25,7 +24,6 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
     checkRuntime(doc.runtime, file);
     const base = dirname(file);
     // 与项目装配一致：声明 exports 后，外层只能看到显式导出的动作。
-    const scope = prefix ? () => compositionBindings(owner, false) : undefined;
     for (const [group, entries] of [["plugins", plugins], ["exports.actions", actions]] as const) {
       if (prefix && group === "plugins" && doc.exports !== undefined) continue;
       for (const [key, value] of Object.entries(entries)) {
@@ -56,7 +54,7 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         const { slots, callbacks, opaque, readOnly } = await bindingOptions({
           slots: spec.slots, callbacks: paths, opaque: spec.opaque, readOnly: spec.readOnly,
         }, base, at);
-        locals.set(name, { at, spec, slots, callbacks, opaque, readOnly, owner, alias, scope, prefix });
+        locals.set(name, { at, spec, slots, callbacks, opaque, readOnly, owner, alias, prefix });
       }
     }
   }
@@ -147,6 +145,8 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
 }) {
   const imports: string[] = [];
   const requests = new Set<string>();
+  const privateScopes = new Map<string, Locals>();
+  const functions = new Map<Locals, Map<string, { run: string; files: Set<string> }>>();
 
   function modulePlugin(path: string, member: string) {
     const fn = "fn" + imports.length;
@@ -159,7 +159,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     return `{default:${fn}}`;
   }
 
-  async function plugin(local: Local, locals: Locals, name: string, parents: string[]) {
+  async function plugin(local: Local, locals: Locals, name: string, parents: string[], files?: Set<string>) {
     const { spec, at, owner, alias } = local;
     providers.set(owner.file, owner);
     const base = dirname(owner.file);
@@ -172,8 +172,14 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     const file = resolve(base, path);
     let handler: string;
     if (/\.ya?ml$/i.test(path) && !member) {
-      const scope = local.scope ? await local.scope() : locals;
-      const run = await fixed(scope, file, !!local.readOnly, parents, local.prefix);
+      let scope = locals;
+      if (local.prefix) {
+        // 挂载的组合在提供方的私有绑定表中展开，不借用调用方的同名动作。
+        const key = JSON.stringify([owner.file, owner.version]);
+        scope = privateScopes.get(key) ?? await compositionBindings(owner, false);
+        privateScopes.set(key, scope);
+      }
+      const run = await fixed(scope, file, !!local.readOnly, parents, local.prefix, files);
       handler = `{default:${run}}`;
     } else {
       if (!/\.[cm]?[jt]s$/i.test(path) || /^https?:/i.test(path)) {
@@ -184,8 +190,21 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     return `[${quote(name)}, {...${literal(options)}, plugin:${handler}}]`;
   }
 
-  async function fixed(locals: Locals, source: string, readOnly: boolean, parents: string[] = [], prefix = ""): Promise<string> {
+  async function fixed(
+    locals: Locals, source: string, readOnly: boolean, parents: string[] = [], prefix = "", files?: Set<string>,
+  ): Promise<string> {
     if (parents.includes(source)) throw new Error(source + "：固定组合循环引用");
+    const key = JSON.stringify([source, readOnly, prefix]);
+    let scoped = functions.get(locals);
+    if (!scoped) functions.set(locals, scoped = new Map());
+    const known = scoped.get(key);
+    if (known) {
+      // 判环按请求路径而非作用域。同一文件在别的作用域中可能是当前路径的祖先。
+      const cycle = parents.find(file => known.files.has(file));
+      if (cycle) throw new Error(cycle + "：固定组合循环引用");
+      if (files) for (const file of known.files) files.add(file);
+      return known.run;
+    }
     requests.add(source);
     const request = await readDocument(source);
     if (!object(request) || "tasks" in request || "variants" in request || "schedule" in request) {
@@ -197,8 +216,15 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     }
     const used = requestBindings(locals, task, source);
     const entries = [];
-    for (const [name, local] of used) entries.push(await plugin(local, locals, name, [...parents, source]));
-    return `(value, ctx) => runFixed(${literal(task)}, value, new Map([${entries.join(",")}]), ctx, ${quote(prefix)})`;
+    const nested = new Set([source]);
+    const path = [...parents, source];
+    for (const [name, local] of used) entries.push(await plugin(local, locals, name, path, nested));
+    // 仅共享函数体；任务、输入绑定和运行表仍在每次调用时创建。
+    const run = "fixed" + imports.length;
+    imports.push(`const ${run} = (value, ctx) => runFixed(${literal(task)}, value, new Map([${entries.join(",")}]), ctx, ${quote(prefix)});`);
+    scoped.set(key, { run, files: nested });
+    if (files) for (const file of nested) files.add(file);
+    return run;
   }
 
   const use = `import {runAction, runFixed, runCommand, writeTerminal} from ${quote(runtimeModule)};`;
@@ -239,6 +265,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       }
       const branch = main + "." + handlers.length + ".js";
       const load = await writeBranch(branch, [use, ...imports.splice(0), "export default " + run + ";"].join("\n"));
+      functions.clear(); // 下个延迟加载的分支有自己的导入和函数声明。
       // 直接绑定模块时，动作名来自本次调用；命名动作和固定请求保留各自的上下文。
       const args = ref.kind === "module" ? "input, displayName" : "input";
       handlers.push(`[${quote(key)}, async input => (await ${load}).default(${args})]`);

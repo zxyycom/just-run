@@ -9,7 +9,7 @@ import { invocation, quoteArg } from "./invocation.ts";
 export const commandOrigin = Symbol("commandOrigin");
 type Origin = { project: string; name: string; version: string; alias?: string };
 export type Declaration = Record<string, unknown> & { [commandOrigin]?: Origin };
-type Scope = Parameters & { output: Output };
+type Scope = Parameters & { output: Output; optionFields?: ReadonlySet<string> };
 type Example = string | { input: Declaration; args: string[] };
 type Action = { target: string; syntax: string } & (
   | { mode: "parameters" | "argv" }
@@ -116,13 +116,12 @@ function parameters(at: string, parent: Scope, spec: Declaration, syntax = ""): 
   if (output !== undefined && output !== "terminal" && output !== "json") {
     throw new Error(at + "：output 需要 terminal 或 json");
   }
-  if (!Array.isArray(exclusive) || !exclusive.every(key => typeof key === "string")) {
-    throw new Error(at + "：exclusive 需要选项名数组");
-  }
-  const options = new Map(parent.options);
+  if (!isStringArray(exclusive)) throw new Error(at + "：exclusive 需要选项名数组");
+  const changes = Object.entries(named);
+  let options = changes.length ? new Map(parent.options) : parent.options;
   const positional: Parameters["positional"] = [];
   const groups = exclusive.length ? [...parent.exclusive, exclusive] : parent.exclusive;
-  for (const [key, value] of Object.entries(named)) {
+  for (const [key, value] of changes) {
     if (value === null && options.delete(key)) continue;
     const item = typeof value === "string" ? { type: value } : value;
     options.set(key, option(key, item, camel(key)));
@@ -143,6 +142,7 @@ function parameters(at: string, parent: Scope, spec: Declaration, syntax = ""): 
       declared.add(key);
       const item = options.get(key) ?? option(key, { type: label ? "string" : "boolean" }, camel(key));
       if (label && item.type === "boolean") throw new Error(at + "：--" + key + " 是布尔选项，不能带值");
+      if (options === parent.options) options = new Map(parent.options);
       options.set(key, { ...item, required, label });
       continue;
     }
@@ -158,7 +158,17 @@ function parameters(at: string, parent: Scope, spec: Declaration, syntax = ""): 
     positional.push({ field: camel(key), required, many: token.includes("...") });
   }
   const scope: Scope = { options, positional, exclusive: groups, output };
-  validate(at, scope);
+  if (options !== parent.options || groups !== parent.exclusive) {
+    validate(at, scope);
+  } else if (positional.length) {
+    // 分组已经核过选项和互斥组；只需检查本签名新增的位置字段。
+    const inherited = parent.optionFields ??= new Set(Array.from(options.values(), item => item.field));
+    const fields = new Set<string>();
+    for (const { field } of positional) {
+      if (inherited.has(field) || fields.has(field)) throw new Error(at + "：参数目标字段重复");
+      fields.add(field);
+    }
+  }
   return scope;
 }
 
@@ -181,12 +191,12 @@ export function isInlineCommand(key: string) {
 export function commandPath(signature: string, at: string) {
   const parts = signature.trim().split(/\s+/).filter(Boolean);
   const words = [];
-  while (parts.length && !/^[<\[-]/.test(parts[0])) {
-    const literal = parts.shift()!;
+  for (const literal of parts) {
+    if (/^[<\[-]/.test(literal)) break;
     if (/[<>\[\]]/.test(literal)) throw new Error(at + "：无效命令 " + literal);
     words.push(literal);
   }
-  return { words, syntax: parts.join(" ") };
+  return { words, syntax: parts.slice(words.length).join(" ") };
 }
 
 function tree(spec: unknown, at = "cli", official = false) {

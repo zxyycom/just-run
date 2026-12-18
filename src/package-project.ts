@@ -24,11 +24,18 @@ export async function packageDependencies(directory: string): Promise<Map<string
   return result;
 }
 
+// 同一次打包可复用各声明目录的依赖表；实际链接和包身份仍逐个检查。
+export type PackageTables = Map<string, ReadonlyMap<string, string>>;
+
 // 不走包的 main 或 exports：纯清单包可以没有 JS 入口，也不必导出 package.json。
-export async function resolvePackage(projectFile: string, name: string) {
+export async function resolvePackage(projectFile: string, name: string, tables?: PackageTables) {
   packageName(name, projectFile + " package");
   const base = await realpath(dirname(resolve(projectFile)));
-  const dependencies = await packageDependencies(base);
+  let dependencies = tables?.get(base);
+  if (!dependencies) {
+    dependencies = await packageDependencies(base);
+    tables?.set(base, dependencies);
+  }
   if (!dependencies.has(name)) throw new Error(join(base, "package.json") + "：未声明直接依赖 " + name);
 
   // 工作区成员和 link: 依赖优先使用各自目录的链接。pnpm 虚拟仓把依赖放在包的同级；
@@ -50,8 +57,8 @@ export async function resolvePackage(projectFile: string, name: string) {
   throw new Error(base + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
 }
 
-export async function resolvePackageProject(projectFile: string, name: string) {
-  const { root, packageVersion } = await resolvePackage(projectFile, name);
+export async function resolvePackageProject(projectFile: string, name: string, tables?: PackageTables) {
+  const { root, packageVersion } = await resolvePackage(projectFile, name, tables);
   const file = join(root, "jr.yaml");
   if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 没有 JR 项目清单");
   return { file, packageVersion };

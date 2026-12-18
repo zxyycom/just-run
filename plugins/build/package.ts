@@ -12,7 +12,7 @@ import { checkRuntime, exactVersion, isPackageRef, packageName } from "../../src
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
 import { object, type Json } from "../../src/model.ts";
-import { resolvePackage, resolvePackageProject } from "../../src/package-project.ts";
+import { resolvePackage, resolvePackageProject, type PackageTables } from "../../src/package-project.ts";
 import { runPnpm } from "../../src/pnpm.ts";
 import { listProject } from "../../src/project.ts";
 import { expandRequest } from "../../src/request.ts";
@@ -94,6 +94,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
   const modules = new Map<string, { path: string; exports: string[] }>();
   const inputs = new Map<string, boolean>();
   const packages = new Set<string>();
+  const tables: PackageTables = new Map();
   async function prepareModule(source: string) {
     const known = modules.get(source);
     if (known) return known;
@@ -128,7 +129,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
     const author = join(base, relative(root, file));
     // 只在检查时把包引用定位到作者安装的直接依赖，不将绝对路径写回交付声明。
     for (const [alias, ref] of Object.entries(refs)) {
-      if (isPackageRef(ref)) refs[alias] = (await resolvePackageProject(author, dependency(ref.package))).file;
+      if (isPackageRef(ref)) refs[alias] = (await resolvePackageProject(author, dependency(ref.package), tables)).file;
       else if (typeof ref === "string") await prepare(await included(folder, ref));
       else throw new Error(author + " plugins." + alias + "：插件包需要包内清单或 package 依赖");
     }
@@ -225,7 +226,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
   }
   await prepare(await included(root, "jr.yaml"));
   for (const [file, moved] of inputs) await checkLoads(file, moved);
-  for (const id of packages) await resolvePackage(project.file, id);
+  for (const id of packages) await resolvePackage(project.file, id, tables);
   // 无需变换时直接交付 pnpm 原件；否则只重新封装已经核过的文件集合。
   if (changed) await tar(stage, ["-czf", "plugin.tgz", "package"]);
   await mkdir(dir, { recursive: true });

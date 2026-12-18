@@ -369,16 +369,28 @@ export async function selectedManifest(file: string, range = "*") {
   return { doc, file: selected, manifest };
 }
 
-export async function release(parent: string, source: string, chain: string[] = [], range?: string): Promise<Pin | undefined> {
+function releaseAddress(parent: string, source: string, chain: string[]) {
   const file = address(parent, source);
   if (chain.includes(file)) throw new Error("发行依赖循环：" + [...chain, file].join(" -> "));
-  const { doc, file: selected, manifest } = await selectedManifest(file, range);
+  return file;
+}
+
+async function releaseManifest(file: string, range?: string) {
+  const selected = await selectedManifest(file, range);
+  const { doc, manifest } = selected;
   if (!manifest && !("artifacts" in doc) && !file.startsWith("https:")) {
     checkRuntime(doc.runtime, file);
     return undefined;
   }
-  const pin = await resolveRelease(doc, selected, source, manifest ? [...chain, file] : chain);
-  if (manifest) pin.manifest = manifest;
+  return selected;
+}
+
+export async function release(parent: string, source: string, chain: string[] = [], range?: string): Promise<Pin | undefined> {
+  const file = releaseAddress(parent, source, chain);
+  const selected = await releaseManifest(file, range);
+  if (!selected) return;
+  const pin = await resolveRelease(selected.doc, selected.file, source, selected.manifest ? [...chain, file] : chain);
+  if (selected.manifest) pin.manifest = selected.manifest;
   return pin;
 }
 
@@ -398,15 +410,35 @@ export function releaseMetadata(raw: Json, file: string, source = file) {
 
 // 发布前读取暂存清单，依赖仍以最终发行位置为基准。
 export async function resolveRelease(doc: Json, file: string, source = file, chain: string[] = []) {
-  const { pin, refs } = releaseMetadata(doc, file, source);
-  try {
-    for (const [alias, ref] of Object.entries(refs)) {
-      const child = await release(file, ref, [...chain, file]);
-      if (!child) throw new Error(alias + "：运行依赖需要发行描述");
-      pin.plugins[alias] = child;
+  // 根的显式选版或暂存清单不入表；发行依赖只允许地址，统一按默认范围选版。
+  const resolved = new Map<string, { pin: Pin; files: Set<string> }>();
+  async function visit(doc: Json, file: string, source: string, parents: string[], files: Set<string>) {
+    const { pin, refs } = releaseMetadata(doc, file, source);
+    const chain = [...parents, file];
+    try {
+      for (const [alias, ref] of Object.entries(refs)) {
+        const path = releaseAddress(file, ref, chain);
+        const known = resolved.get(path);
+        // 索引的版本清单也在来路上。若子图会经过某个祖先，沿本路径复查并报告原始环。
+        let child = known && !chain.some(parent => known.files.has(parent)) ? known : undefined;
+        if (!child) {
+          const selected = await releaseManifest(path);
+          if (!selected) throw new Error(alias + "：运行依赖需要发行描述");
+          const nested = new Set([path]);
+          const next = selected.manifest ? [...chain, path] : chain;
+          const dependency = await visit(selected.doc, selected.file, ref, next, nested);
+          if (selected.manifest) dependency.manifest = selected.manifest;
+          child = { pin: dependency, files: nested };
+          resolved.set(path, child);
+        }
+        for (const path of child.files) files.add(path);
+        // 锁仍逐别名保留相对地址原文，不把首次命中的写法带到其他位置。
+        pin.plugins[alias] = { ...child.pin, source: ref };
+      }
+      return pin;
+    } catch (cause) {
+      throw new Error(file + "：" + (cause instanceof Error ? cause.message : "发行描述无效"), { cause });
     }
-    return pin;
-  } catch (cause) {
-    throw new Error(file + "：" + (cause instanceof Error ? cause.message : "发行描述无效"), { cause });
   }
+  return visit(doc, file, source, chain, new Set());
 }

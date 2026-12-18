@@ -72,6 +72,15 @@ const rebound = {
 assert.match(await noCall(["--dir", "here", "save"], 2, rebound), /--dir.*save/);
 await check(rebound, ["save", "--dir", "here"], "$save", { destination: "here" });
 
+// 叶子只新增位置参数或互斥组时，也要对照继承的选项校验。
+const { options, exclusive } = spec;
+assert.throws(() => commandTargets({ options, commands: { "get <api-url>": "$get" } }), /get.*字段重复/);
+assert.throws(() => commandTargets({ "get <item-id> <itemId>": "$get" }), /get.*字段重复/);
+assert.throws(() => commandTargets({ options, commands: { get: { call: "$get", exclusive: ["quiet", "missing"] } } }),
+  /get.*exclusive/);
+assert.throws(() => commandTargets({ options, exclusive, commands: { get: { call: "$get", options: { quiet: null } } } }),
+  /get.*exclusive/);
+
 // 没有默认值的开关在省略时缺少字段，不能表示显式 false。
 const switches = { call: "$run", options: spec.options };
 assert.throws(() => commandTargets({ ...switches, example: { quiet: false } }), /quiet.*false/);

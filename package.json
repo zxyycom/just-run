@@ -5,6 +5,7 @@
   "engines": { "node": ">=24.18" },
   "scripts": {
     "build": "bun scripts/build.ts",
+    "pack:runtime": "node scripts/pack-runtime.ts",
     "check": "tsc -p tsconfig.json",
     "just-run": "node src/cli.ts"
   },

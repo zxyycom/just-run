@@ -1,0 +1,14 @@
+{
+  "name": "@just-run/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.18" },
+  "exports": {
+    ".": { "types": "./types/packages/runtime/runtime.d.ts", "import": "./runtime.mjs" },
+    "./runtime": { "types": "./types/packages/runtime/runtime.d.ts", "import": "./runtime.mjs" },
+    "./project": { "types": "./types/packages/runtime/project.d.ts", "import": "./project.mjs" },
+    "./service": { "types": "./types/packages/runtime/service.d.ts", "import": "./service.mjs" }
+  },
+  "files": ["*.mjs", "types", "examples"]
+}

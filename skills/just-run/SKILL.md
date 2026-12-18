@@ -1,6 +1,6 @@
 ---
 name: just-run
-description: 用 Just Run（jr）查找和调用工具、接入函数或输出 JSON 的程序、用 YAML 组合动作和批量执行。也用于编写可复用插件和命令、向 JR 服务提交或查询批次、配置项目托管与自动触发。
+description: 用 Just Run（jr）查询、预览和调用动作，接入函数或输出 JSON 的程序，编写插件和命令，用 YAML 组合与批量执行。也用于在 JS/TS 中嵌入 JR、从程序调用服务、配置常驻实例、接入项目、订阅事件和按原号查批次。
 ---
 
 # 用 JR 调用和编写插件
@@ -11,22 +11,25 @@ description: 用 Just Run（jr）查找和调用工具、接入函数或输出 J
 | --- | --- |
 | 只做一次操作 | 优先用已有命令，逐级看 `--help`。结构化示例可用 `--help=cli` 查看命令行。 |
 | 把结果交给下一步 | 查动作的输入、返回值和副作用，直接传结构化数据。 |
-| 已有提交号、关窗后继续执行或定期巡检 | [选择执行和返回方式](#选择执行和返回方式)。查原单、提交新工作和启用规则是三件事。 |
+| 在程序里调用 | [JS/TS 直接传值](#从程序调用)；Python 和 Rust 连接已有服务。 |
+| 已有提交号、关窗后继续执行或定期巡检 | [查原单或提交新工作](#选择执行和返回方式)；需要自动产生新请求时再[接入项目与订阅事件](#接入项目与订阅事件)。 |
 | 已有程序能输出 JSON | 本地用 `native` 绑定，传字符串参数数组。只有人读输出时，先找机器输出选项或现成适配动作。 |
 | 缺一项可独立复用的能力 | 用函数实现，绑定为动作。内部辅助步骤留在代码里。 |
 | 不同项目共用流程 | 数据会变就传参数，按需取值用槽位，运行时才有实参的步骤用回调。 |
 
 ## 选对项目和入口
 
-用 `global-jr check` 核对入口。有 `readme` 时，从该路径查本版离线说明。只有 `just-run.min.mjs` 时，用 Node.js 24.18+，为本次调用将 `JR_INVOKED_AS` 设为 `jr` 或 `global-jr`，用 `node <文件绝对路径> …` 代替相应命令。缺少入口时请用户提供同版文件。
+使用终端时先运行 `global-jr check`。下文随版路径都相对返回的 `readme` 所在目录。只有 `just-run.min.mjs` 时，用 Node.js 24.18+，为本次调用将 `JR_INVOKED_AS` 设为 `jr` 或 `global-jr`，用 `node <文件绝对路径> …` 代替相应命令。单文件内含本 Skill；需要配套示例或客户端目录时取同版完整发行版。
 
 - **当前项目**：`jr` 选择向上最近的 `jr.yaml`。有 `defaultCli` 时用 `jr <子命令>`，否则用 `jr <导出名> …`。项目缺命令会报错，找不到项目才使用全局环境。
 - **全局工具**：`global-jr --help` 查管理命令，`global-jr plugin list` 查全局依赖的命令。全局启用的工具仍要在使用方声明才能作为项目动作调用。
 - **动作来源**：在 A 项目执行 `global-jr run ../B/count.yaml`，全局提供命令，A 提供动作，B 提供请求文件。`preview` 同理。没有项目时，在请求路径前用 `--config local.yaml` 指定绑定。
 
-在项目根用 `global-jr plugin list --project .` 查公开入口，再用 `global-jr plugin info <名称> --project .` 看契约。子目录中把 `.` 换成项目根路径。
+在项目根用 `global-jr plugin list --project .` 找公开入口。已知名称时直接查详情，子目录中把 `.` 换成项目根路径：
 
-同名项看 `kind` 和 `project`。使用方声明了 `exports` 时，只列公开入口。要查依赖，用 `global-jr project inspect` 找别名，再用 `global-jr project info <别名> --project .` 确认来源、版本和 `directory`。在这个目录查提供方的原动作名。
+- `global-jr plugin info <名称> --kind action --project .`：查 `schema`、`resultSchema`、`slots`、`callbacks` 和 `examples`。每个示例是一份输入，不是执行授权。换回调先查目标契约，再用新绑定预览。
+- `global-jr plugin info notes --path "title format" --project .`：按实际挂载路径查命令。用 `invocation` 看调用方式，`declaration` 看原声明。
+- 使用方只导出了自己的入口时，用 `global-jr project info <别名> --project .` 查直接依赖，再用 `global-jr plugin info <原动作名> --alias <别名> --kind action --project .` 查提供方。请求写 `$别名.原动作名`，示例里的嵌套动作名也要按使用方绑定调整。
 
 ## 写一个临时插件
 
@@ -61,10 +64,10 @@ exports:
 
 ## 调用已有动作
 
-先核对输入约定。预览会加载模块，只对受信项目或配置操作。以下示例使用 `tools/` 中的 `trim` 和 `count`。在该目录试跑：
+查询只读声明。`global-jr preview` 会加载模块并校验已知输入，只对受信项目或配置操作。核对返回数组的 `action` 和 `input`，确认后用相同目录、配置和选版执行。以下在 `tools/` 试跑：
 
 - **原文字符串**：`global-jr preview trim " JR "`，确认后执行 `global-jr run trim " JR "`。快捷调用写动作名，不加 `$`。
-- **结构化输入**：把下面的请求保存为 `count.yaml`，依次用 `global-jr preview count.yaml`、`global-jr run count.yaml`。预览和执行使用同一项目与配置。
+- **结构化输入**：把下面的请求保存为 `count.yaml`，依次用 `global-jr preview count.yaml`、`global-jr run count.yaml`。本地选项如 `--config` 放在文件名或动作名前。
 
 ```yaml
 run: {$count: {text: "Just Run"}}
@@ -90,6 +93,8 @@ exports:
 
 本地用 `global-jr run` 等当前进程执行完毕。动作返回 Promise 不代表能在客户端退出后继续工作。要交给常驻服务，先确认目标、权限及服务已启用的动作。**等待只查询原批次**，停止等待不会取消托管任务。
 
+下表假设服务已运行。终端的 `--config service.yaml` 可换为 `--instance 名称`，省略目标使用已配置的 `default`；只连接、不允许启动时加 `--connect-only`。客户端动作只连接已有服务，不取用本机管理密钥；受保护的地址还需 `tokenEnv` 指定令牌变量名。
+
 | 目的 | 在终端用 `global-jr batch` | 在请求里用客户端动作 |
 | --- | --- | --- |
 | 提交一次，先取回执 | `submit --config service.yaml --id trial job.yaml`，`job.yaml` 里只写业务请求 | `$svc.request` 传 `config`、`id` 和普通请求对象 `request`，不传文件名 |
@@ -110,8 +115,24 @@ run:
 
 提交前把 `trial` 换成本次唯一的提交号并留存。已有提交号或连接中断，用 `run: {$svc.query: {config: ./service.yaml, id: trial}}` 查原服务。回执在外层 `result` 中，不用解析命令输出。查询成功不表示业务成功；逐项检查 `items`，只读 `done` 项的 `result`。暂停或受理不明也会结束等待，先核对原单。
 
-- **缺少客户端**：单文件能运行 `batch`，不含可引用的客户端目录。需要客户端时索取同版完整发行版，按 `examples/README.md` 的「两个项目共用一次提交」离线试跑。
-- **部署或换版**：按 `docs/hosting.md` 的「激活项目动作」核对服务端绑定。持续巡检另看「自动触发」。本地预览不能证明服务已启用动作或规则；未经授权不启动服务、不切换绑定、不启用规则。
+### 从程序调用
+
+JS/TS 用 Node.js 24.18+ 和单独交付的 `@just-run/runtime` 本地包。在 ESM 项目安装同版压缩包后，保存为 `count.mjs`，用 `node count.mjs` 验证输出 `5`：
+
+```js
+import { createRuntime } from "@just-run/runtime";
+const jr = createRuntime({ plugins: { count: text => text.length } });
+try { console.log(await jr.call("count", "hello")); }
+finally { await jr.close(); }
+```
+
+复用清单用 `@just-run/runtime/project` 的 `await openProject("./jr.yaml")`。调用已授权实例用 `@just-run/runtime/service` 的 `await connectService({ instance: "default" })`。服务中断先查 `await jr.query(id)`，不改用本地重试。TS 示例和进程内 `createEvents` 见 `packages/runtime/README.md`；Python 和 Rust 见 `docs/clients.md`。
+
+### 接入项目与订阅事件
+
+1. 用 `global-jr service health --connect-only` 核对默认实例。首次部署获授权后，选空闲回环端口，用 `global-jr service configure --listen 127.0.0.1:7310` 创建配置，`global-jr service start` 显式启动。核对 `instance` 和 `admin: true`。按需启动另需授权，见 `docs/instances.md`。
+2. 在 `target.yaml` 写 `project: /绝对路径/jr.yaml`，可加 `entry` 选 `exports.services` 中的一项。用 `global-jr service manage preview-attach --file target.yaml` 核对来源、动作、规则和额度。管理员确认后给原输入加 `revision: <preview.revision 的值>`，另存为 `approved.yaml`，用 `global-jr service manage attach --file approved.yaml` 接入。换版重新预览确认。
+3. 已接入规则可直接上报。新增持久订阅用 `global-jr service manage subscribe --file rule.yaml`。`global-jr service manage event --file event.yaml` 传 `source`、`object` 和递增的 `sequence`；数值上报改用 `observe` 并加 `value`。用 `global-jr service manage inspect` 查规则的 `lastId`，再按原号查结果。试跑、取消订阅与退出接入见 `docs/attachments.md`。
 
 ## 复用输入和批量调用
 

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 改名挂载命令树、组合动作 | [`global-jr pack`](#交付可组合的插件包) | 插件包 `.tgz`，用 `global-jr add` 接入，依赖由 pnpm 解析 |
 | 直接用 Node 运行独立命令 | [`global-jr build`](#分发命令树) | mini 包：入口 `.mjs` 和所需资源，无需安装 JR |
-| 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作和可执行命令，不提供可再挂载的树 |
+| 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作、可执行命令、服务入口与规则，不提供可再挂载的树 |
 
 下文说明默认操作。若项目在顶层 `commands` 中声明了同名[作者请求](plugins.md#项目入口)，则由该请求决定输出位置和格式。
 
@@ -67,7 +67,7 @@ JR 完整发行版中同路径的[客户端清单](../plugins/just-run/service/j
 
 默认构建会检查公开动作的输入、结果和回调 Schema，把引用的 JSON 或 YAML 契约写入交付声明。使用方无需访问作者目录。
 
-发行清单导出命令和动作，不自动带上 `exports.triggers`。需要[自动触发](hosting.md#自动触发)时，另向部署方提供含规则的项目清单，由服务配置点名授权。
+提供[服务入口](projects.md#声明服务入口)时，`pack` 保留包内清单的声明；默认 `build` 在 `build.json` 的 `exports` 中保留 `services` 和 `triggers`，`publish` 将它们和 `defaultService` 写入发行清单。安装或选版后，由管理员通过使用方清单和依赖别名[重新预览并确认接入](attachments.md#选择实现与换版)，规则才会随入口启用。
 
 发布前，把制品仍需使用的项目依赖指向可安装的发行清单。安装时 `jr` 读取清单和制品，不执行目标项目的安装脚本。
 

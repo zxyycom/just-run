@@ -21,6 +21,7 @@ await mkdir(app);
 for (const path of [
   "src", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
   "scripts/resources.ts", "README.md", "plugins/README.md", "docs", "examples",
+  "plugins/events", "plugins/time", "clients/python", "clients/rust", "packages/runtime/README.md", "packages/runtime/examples",
   "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/schema", "plugins/yaml.ts",
 ]) {
   await cp(join(root, path), join(project, path), { recursive: true });

@@ -26,14 +26,20 @@
 
 在使用方目录运行 `global-jr project info lib --project .` 核对实际来源。路径引用跟随作者清单；`package` 绑定读取已安装的直接依赖；JR 发行依赖按使用方的 `jr.lock` 选版。查询和运行不代为安装，缺件时先[按来源恢复](installation.md#安装项目)。
 
+### 什么时候会读取其他项目
+
+点名的结构化命令、它的帮助和 `plugin info` 从同一份声明定位。比如 `jr notes count --help` 读取 `notes` 的命令树，不导入计数函数；执行时才加载该函数。其他根命令若能按名称排除，就不必读取它们挂载的项目。[直接启动的脚本](projects.md#已有命令)自行处理帮助参数。
+
+改名挂载只查指向的提供方。通配转导可能带来同名命令，必须核对每个候选来源；同一命令树中的子命令还要一起检查别名、参数和帮助。要查**整个项目**，用 `global-jr plugin list --project .`。完整枚举仍可能报告缺件、循环或名称冲突，单个命令可用不能代替这项检查。
+
 ## 从请求得到结果
 
-`global-jr preview` 和 `global-jr run` 都会加载项目模块并展开请求。请使用受信的项目。两条命令都会解析 [`$ref` 和 `$merge`](request-syntax.md#引用与合并)，按 `variants` 或 `tasks` 展开各项。引用重用的是声明的数据。
+在笔记目录执行 `global-jr preview count.yaml`，先核对 `action: count`、`input: {text: "Quick start"}`，再用 `global-jr run count.yaml` 执行。两者都会加载模块，只在受信项目上操作。两者都解析 [`$ref` 和 `$merge`](request-syntax.md#引用与合并)，按 `variants` 或 `tasks` 展开各项。
 
 请求文件可以包含多个任务。只给一个动作传字符串时，也可用[快捷调用](request-syntax.md#单次调用)。
 
-- **查看输入**：`global-jr preview` 核对动作绑定和已声明的输入约束，列出每项参数及来源，不执行动作函数或查重函数 `key`。因此预览通过不代表[槽位结果](plugins.md#嵌套调用与复用)或[回调的实参与返回值](plugins.md#回调参数)已通过校验。
-- **取得结果**：示例中 `count` 收到对象 `{text: "Quick start"}`，返回数字 `11`。`jr` 将结果与项名放进数组；只用 `run` 且未声明 `variants` 时，项名为 `default`。
+- **查看输入**：`preview` 核对动作绑定、已知输入和调度约束，返回任务数组，不调用动作函数或查重函数 `key`。[槽位结果](plugins.md#嵌套调用与复用)和[回调实参](plugins.md#回调参数)要等执行时才有。要核对服务将开放哪些动作和规则，用另一条命令 [`service manage preview-attach`](attachments.md#试跑余额提醒)。
+- **取得结果**：`run` 返回 `[{"id":"default","result":11}]`。只用 `run` 且未声明 `variants` 时，项名为 `default`。
 
 组合动作可以在声明的槽位里接收另一个动作。插件用 `ctx.get` 按需读取只读值，或用 `ctx.call` 发起调用。两个位置写了相同输入，默认仍是两次调用；插件可用 [`key` 声明哪些结果可以复用](plugins.md#嵌套调用与复用)。
 
@@ -44,9 +50,15 @@
 | 执行方 | 当前入口 | 何时返回 |
 | --- | --- | --- |
 | 当前进程 | `global-jr run`，每次新建运行时，可在[请求中限制资源占用](request-syntax.md#调度) | 执行成功返回逐项结果，失败报告错误 |
-| 已有应用 | 从源码[嵌入运行时](plugins.md#嵌入运行时)，多批可共用同一实例 | 应用决定何时等待执行结果，并负责实例的生命周期 |
-| 常驻服务 | 终端用 [`global-jr batch submit`](hosting.md#本机示例)，项目用 [`request` 动作](hosting.md#用动作提交和查询) | 默认在服务保存整批后取回执。动作传 `wait: true` 或在终端用 `batch wait` 等待原提交 |
+| Node 应用进程 | [JS/TS 本地库](../packages/runtime/README.md)用 `createRuntime` 装配函数，或用 `openProject` 打开清单 | `await jr.call(name, input)` 直接取业务值。可连续调用，结束后 `await jr.close()` |
+| 常驻服务 | 终端用 [`global-jr batch submit`](hosting.md#本机示例)，项目用 [`request` 动作](hosting.md#用动作提交和查询)，程序用 [JS/TS](plugins.md#在创建环境时选执行方) 或 [Python/Rust](clients.md) 客户端 | `submit` 先取回执，`batch wait` 等待原提交。`request` 动作可传 `wait: true`；程序用 `call` 等待业务值 |
 
 例如在[排序示例](../examples/README.md#两个项目共用一次提交)运行 `global-jr run request.yaml`，本地执行 `$svc.request`，服务执行内层的 `$choose`。本地预览不能证明服务上有这个动作。服务接管后，即使客户端停止等待也不会取消任务。换个项目用 `query` 查原号，按[各项状态](hosting.md#根据回执继续)判断结果。
 
 动作返回 Promise 不会让进程常驻。需要在客户端退出后继续发起新一轮请求，由部署方在服务端[启用规则](hosting.md#自动触发)。
+
+### 重复调用会复用什么
+
+`openProject` 打开根清单，第一次调用某个动作时才沿别名查找实现。同一环境内，并发首调共用一次加载；后续调用复用绑定和已编译的契约。输入、槽位、回调实参和权限仍逐次检查。没有共享键时，连续两次 `jr.call("count", { text: "hello" })` 会执行两次函数。
+
+入口模块首次加载失败，修复后可以在同一环境重试。改清单、换项目或换锁后重新打开环境。关闭环境不会清空 Node 的模块缓存；同一路径替换已成功导入的代码时，使用新进程。托管环境按来源选择[重新接入项目](attachments.md#选择实现与换版)或[切换配置中的绑定](hosting.md#切换新提交的绑定)，旧提交按原绑定恢复。

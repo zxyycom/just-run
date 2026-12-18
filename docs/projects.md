@@ -12,7 +12,9 @@
 | `defaultCli` | 指定项目的默认命令树 | 填写本项目 `exports.cli` 中已导出的[结构化命令树名称](#指定项目默认命令树)，如 `tools` |
 | `defaultAction` | 指定[默认动作](#包依赖与默认动作) | 填公开动作名。使用方可以直接按依赖别名调用 |
 | `exports.actions` | 公开动作 | 动作名 → 模块、具名函数、组合请求或本地[原生命令](plugins.md#原生命令)。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
+| `examples` | 提供[调用样本](#查公开入口) | 在项目、动作或命令节点上写数组。动作写业务输入，命令写参数对象，纯分组可写指路文本 |
 | `exports.triggers` | 提供[自动触发规则](hosting.md#自动触发) | 规则名 → `{objects, when, request}`。常驻服务按部署配置选用，声明本身不启动任务 |
+| `exports.services`、`defaultService` | 为托管选择一组公开动作与规则 | 服务入口名 → `{actions: [动作名], triggers: [规则名]}`。至少一个本项目公开动作，规则可省略，两份名单各自不重复。见[声明与接入](#声明服务入口) |
 | `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址、[直接包依赖](#包依赖与默认动作)或[发行项目名](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
 | `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](#组合已有命令) |
 | 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](plugins.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
@@ -31,9 +33,15 @@
 
 `exports` 决定对外提供什么，不授予服务访问权。省略它时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
 
-一旦声明 `exports`（即使只写了 `triggers`），`plugin list --project .` 只列出显式导出的命令和动作。本项目仍可使用 `plugins` 绑定的动作或[挂载依赖的命令](#组合已有命令)。查规则声明用 [`project inspect`](#读取展开后的清单)；查服务实际启用的实例和规则用 [`service manage inspect`](hosting.md#管理服务)。
+一旦声明 `exports`（即使只写了 `triggers`），`plugin list --project .` 只列出显式导出的命令和动作。本项目仍可使用 `plugins` 绑定的动作或[挂载依赖的命令](#组合已有命令)。
 
 入口名和别名不能为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。命令和动作可以同名，同一作用域内同类入口的最终名称不能冲突。
+
+### 声明服务入口
+
+例如[监测项目](../examples/monitor/jr.yaml)在 `exports.services` 中提供两种选择：`manual: {actions: [check]}` 只开放检查，`watch: {actions: [check, notify], triggers: [low]}` 还启用提醒。动作取自 `exports.actions`，规则取自 `exports.triggers`。顶层 `defaultService: watch` 只在接入时省略 `entry` 才生效，不改变 `defaultCli` 或 `defaultAction`。
+
+用 [`project inspect`](#读取展开后的清单) 查声明。部署方在选定的实例上[预览并确认接入](attachments.md#试跑余额提醒)，再用 [`service manage inspect`](hosting.md#管理服务) 查实际启用的动作和规则。
 
 ## 指定项目默认命令树
 
@@ -80,7 +88,7 @@ global-jr project inspect examples/command-tree/jr.yaml
 清单的声明位置可以写 `$/` 开头的文档内路径，例如 `plugins`、`exports.actions`、`exports.cli`、`buildRuntime`、`buildWorkers` 的表项、命令树中的 `commands`、`options` 表项和 `call`。在[笔记清单](../examples/command-tree/jr.yaml)中：
 
 - `title: $/defs/titles` 等价于 `title: {$ref: '#/defs/titles'}`，展开后得到一组子命令。
-- `count <text>: $count` 的目标是动作 `count`，也可写 `call: $count`。依赖动作写 `call: $book.count`。即使 `defs` 里有同名的 `count`，`$/defs/count` 取的是片段，`$count` 仍指向动作。
+- `count <text>` 的 `call: $count` 选择动作 `count`。该命令与动作都通过 `$merge` 引入 `$/defs/countSamples`，共用两份输入。即使 `defs` 里有同名的 `count`，`$/defs/count` 取的是片段，`$count` 仍指向动作。
 
 要复用分组并改写摘要，把 `title: $/defs/titles` 换成下面的表项。合并后保留 `titles.commands`：
 
@@ -166,15 +174,35 @@ jr docs heading format --help=cli
 
 ## 查公开入口
 
-在项目根用 [`global-jr plugin list --project .`](../plugins/README.md#选择查询范围) 找名称，再用 `global-jr plugin info <入口名> --project .` 查详情。作者可在入口声明中写 `description`、`help` 和 `example`。脚本和动作的路径简写可换成带 `module` 的对象。未写 `description` 时沿用项目说明。
+在项目根用 [`global-jr plugin list --project .`](../plugins/README.md#选择查询范围) 找名称，再按[种类、依赖别名或命令路径](../plugins/README.md#读取查询结果)查详情。作者可在入口声明中写 `description`、`help` 和 `examples`。脚本和动作的路径简写可换成带 `module` 的对象。未写 `description` 时沿用项目说明。只有函数也能调用，不必为发现编造约束或示例。
 
-详情把 `name` 和 `example` 分开返回。优先取入口的 `example`；命令树未写时取根节点 `examples` 的第一项。若都没有，则取项目的 `example`，项目也没写时省略该字段。子命令的示例请用该级 `--help` 查看。
+在[笔记项目](../examples/command-tree/jr.yaml)目录查同一份输入：
 
-通过别名引用时，`name` 会变，示例对象保持原样。按入口类型使用它：
+```sh
+global-jr plugin info count --project . --kind action
+global-jr plugin info notes --project . --path count
+jr notes count --help=cli
+```
 
-- **命令树**：按[当前节点的参数规则](../plugins/cli/README.md#给命令写帮助和示例)写示例。比如 `notes` 根只有分组帮助，要看参数对象请运行 `jr notes title format --help`。
-- **脚本**：可约定 `example: {args: [profiles]}` 表示传给脚本的参数数组。脚本自行解析参数，JR 只展示这份示例。
-- **动作**：把示例对象作为输入。如 `count` 经 `book` 引入后，将 `book.count` 和 `{text: "Quick start"}` 组成请求 `run: {$book.count: {text: "Quick start"}}`。若示例是手写请求文本，`{name}` 会替换为实际动作名。
+前两条的 `examples[0]` 都是 `{"text":"Quick start"}`，第三条将它显示为 `jr notes count "Quick start"`。执行该命令得到 `11`。在[使用方](#本地项目)用 `global-jr plugin info count --alias book --project .` 查询，动作名变为 `book.count`，输入不变。该项目声明了 `defaultAction: count`，所以请求也可写成 `run: {$book: {text: "Quick start"}}`。
+
+- **动作**：数组里的每一项直接作为动作输入。要传一次数组，写 `examples: [[1, 2]]`。即使输入含 `input`、`expected`，它们仍是业务字段。验收条件和预期另存，不包装或改写样本。
+- **命令树**：按[当前节点的参数规则](../plugins/cli/README.md#给命令写帮助和示例)写对象，纯分组可写指路文本。子命令单独查询，不把父级示例当成子命令的输入。
+- **脚本**：可约定 `examples: [{args: [profiles]}]` 表示传给脚本的参数数组。脚本自行解析，JR 只展示。
+
+**读取已有清单**：详情优先列 `examples`；动作只有 `example` 时，将它整体作为一项，数组也不拆开。兼容字段 `example` 优先取显式单数，否则取复数首项；动作文本的 `{name}` 只在这个兼容字段替换。根入口两字段都缺省才回退到项目，项目也没写则省略。`examples: []` 明确没有样本。命令树的文本与参数对象见[命令示例](../plugins/cli/README.md#给命令写帮助和示例)。
+
+### 从查询结果替换回调
+
+在笔记项目执行 `global-jr plugin info transform --kind action --project .`。读 `callbacks["/via"]`：接收字符串，也要返回字符串。用 `global-jr plugin list --project .` 找到 `upper`、`bracket`，再按同样方式查这两个动作的契约。把 `transform` 的 `examples[0]` 放到 `$transform` 下，另存为 `title.yaml`：
+
+```yaml
+run: {$transform: {text: " Quick start ", via: {$upper: {}}}}
+```
+
+用 `global-jr preview title.yaml` 核对 `input.via` 选中的动作。空对象是[回调占位](plugins.md#回调参数)，实际参数由 `transform` 在执行时提供。运行 `global-jr run title.yaml` 得到 `result: "QUICK START"`。只把 `$upper` 换成 `$bracket`，重新预览和执行得到 `"(Quick start)"`。
+
+在[使用方](#本地项目)查 `global-jr plugin info transform --alias book --kind action --project .`。示例保留提供方的写法；使用方要同时绑定外层动作和回调，例如 `run: {$book.transform: {text: " Quick start ", via: {$book.bracket: {}}}}`。
 
 ## 直接绑定模块
 

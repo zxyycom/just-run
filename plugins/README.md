@@ -3,7 +3,7 @@
 用 `jr --help` 看当前命令、`global-jr --help` 看全局管理命令，查全局依赖提供的命令用 `global-jr plugin list`。只有单文件时，先[准备两个入口](../docs/installation.md#运行-jr)。要了解 JR 提供什么，见[内置能力](#内置能力)和[可选项目](#可选项目)。
 
 - 要读本地清单，包括私有绑定和作者命令，用 [`global-jr project inspect [file]`](../docs/projects.md#读取展开后的清单)。
-- 要查可调用的公开入口，用 `plugin list` 找名称，`plugin info` 看用法和约束。
+- 要查公开命令或动作，用 `plugin list` 找名称，已知名称时直接查 `plugin info`。要核对本次调用的实际输入，再对受信项目[预览请求](../docs/how-it-works.md#从请求得到结果)。
 - 要查项目来源、版本和公开入口摘要，用 `project list` 和 `project info`。
 
 ## 选择查询范围
@@ -13,6 +13,7 @@
 | 当前项目的公开入口 | `global-jr plugin list --project .` | `global-jr plugin info <入口名> --project .` |
 | 全局依赖提供的命令 | `global-jr plugin list` | `global-jr plugin info <命令名>` |
 | 当前项目的直接依赖 | `global-jr project list --project .` | `global-jr project info <别名> --project .` |
+| 直接依赖的公开动作 | `global-jr project info <别名> --project .` 的 `entries` | `global-jr plugin info <原动作名> --alias <别名> --kind action --project .` |
 | 全局已接入的项目 | `global-jr project list` | `global-jr project info <别名>` |
 | 指定源里能取得的入口 | `global-jr plugin list --source local` | `global-jr plugin info <入口名> --source local` |
 | 指定源里能取得的项目 | `global-jr project list --source local` | `global-jr project info <项目名> --source local` |
@@ -31,11 +32,29 @@
 
 `plugin list` 返回入口摘要数组。按 `kind`（`cli` 或 `action`）、`name`、`project` 和 `version` 定位入口，`description` 说明用途。查源时还有 `source`。
 
-`project info` 的 `entries` 是提供方的公开入口。查已接入的项目时，`alias` 对应使用方清单里的别名，`directory` 指向[本机资料](../docs/installation.md#查阅本机文档)所在的实际目录。路径引用的 `source` 是清单路径；JR 发行依赖显示源名或清单地址；包依赖显示 `pnpm:包名`，另有实际的 `packageVersion`，不一定等于 JR 清单的 `version`。
+`project info` 的 `entries` 列出提供方的命令和动作。`defaultCli`、`defaultAction` 和 `defaultService` 分别选择默认命令树、动作和服务入口。服务入口与规则的声明查 `project inspect`，启用情况查 [`service manage inspect`](../docs/hosting.md#管理服务)。
 
-例如在[联调示例](../examples/README.md#从源码联调到插件包)的 `app/` 查 `global-jr project info lib --project .` 能看到 `stamp`、`echo` 和 `route`。但 `global-jr plugin list --project .` 只列使用方公开的 `review`。查挂载后的参数用 `jr review check echo --help`；查提供方动作的契约用 `global-jr plugin info route --project <directory>`，把 `<directory>` 换成刚查到的路径。
+查已接入的项目时，`alias` 对应使用方清单里的别名，`directory` 指向[本机资料](../docs/installation.md#查阅本机文档)所在的实际目录。路径引用的 `source` 是清单路径；JR 发行依赖显示源名或清单地址；包依赖显示 `pnpm:包名`，另有实际的 `packageVersion`，不一定等于 JR 清单的 `version`。
 
-`plugin info` 只匹配一项时返回对象；命令和动作同名或多个项目命中时返回数组。详情按声明提供 `help`、[`example`](../docs/projects.md#查公开入口) 和动作的 `schema`、`resultSchema`、`callbacks`、`slots`、`readOnly`、`uses`。
+例如在[联调示例](../examples/README.md#从源码联调到插件包)的 `app/`，使用方只公开了 `review`。按以下顺序查明提供方和调用方式：
+
+```sh
+global-jr project info lib --project .
+global-jr plugin info route --alias lib --kind action --project .
+global-jr plugin info review --path "check echo" --project .
+jr review check echo --help=cli
+```
+
+第一条列出 `stamp`、`echo`、`route`，并给出提供方的 `defaultAction: route`。第二条按**依赖公开名**查到 `lib.route`，请求也能用 `$lib`。第三条按**使用方实际挂载名**查询，与第四条对应。`--alias` 只选直接依赖，不与 `--source`、`--version` 并用。使用方有显式 `exports` 时，按别名查询命令返回提供方目录 `directory` 和该目录下的用法，不能据此认定使用方也导出了同名命令。
+
+`plugin info` 只匹配一项时返回对象；命令和动作同名或多个项目命中时返回数组。用 `--kind cli` 或 `--kind action` 消除同名歧义；`--path` 隐含 `cli`，只写根名以后的命令词。字段按声明提供：
+
+| 要看什么 | 读取什么 |
+| --- | --- |
+| 实际名称与来源 | `name` 是查询范围内的入口名。`declaration` 给出原项目、版本和声明名；命令挂载还会标明别名、原路径 |
+| 结构化命令 | `invocation`、`path`、`aliases`、直接子命令 `commands`；有签名时读 `mode`、`syntax`、`positional`、`options`、`exclusive`。脚本和独立制品不提供源码树，改用自身帮助 |
+| 动作 | `schema`、`resultSchema`、`callbacks`、`slots`、`opaque`、`readOnly`、`uses`。没有声明的约束不猜测。按[笔记示例](../docs/projects.md#从查询结果替换回调)替换一步 |
+| 试用输入 | `help` 与该节点的 [`examples`](../docs/projects.md#查公开入口)。查询只读声明，不加载业务模块或执行示例 |
 
 ## 内置能力
 
@@ -50,7 +69,8 @@
 | 管理依赖和命令 | [`add` 接入目录或包，`use` 启用 JR 发行版](../docs/installation.md#安装项目)，`link` 另行部署全局短命令 |
 | 在终端托管一批请求 | `global-jr batch` [提交和查询](../docs/hosting.md#根据回执继续)，`global-jr service` [管理服务](../docs/hosting.md#管理服务) |
 | 在另一个项目里读取回执 | 引用完整发行版随附的[客户端项目](just-run/service/jr.yaml)，调用 [`request` 或 `query`](../docs/hosting.md#用动作提交和查询)。[离线试跑](../examples/README.md#两个项目共用一次提交) |
-| 按时间或状态发起下一批 | 用 `project inspect` 查 `exports.triggers`，由部署方[授权常驻服务执行](../docs/hosting.md#自动触发) |
+| 在常驻实例启用动作和规则 | [配置实例](../docs/instances.md)后用 `service manage preview-attach` 检查[项目入口](../docs/attachments.md#试跑余额提醒)，由管理员确认修订 |
+| 订阅、上报事件或计算下次巡检时间 | 引用完整发行版的 [events](events/jr.yaml) 或 [time](time/jr.yaml) 项目，见[订阅和上报](../docs/attachments.md#订阅和上报)。仅需进程内回调时用 [Node 库](../packages/runtime/README.md#本地事件和计时) |
 
 ## 可选项目
 

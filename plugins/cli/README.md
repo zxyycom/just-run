@@ -41,12 +41,22 @@ jr notes title format "Quick start" --upper
 | 当前节点 | 示例写法 |
 | --- | --- |
 | [按签名解析](#签名与选项) | 按最终字段名和类型写对象。`--out-dir` 对应 `outDir`；有 `field` 时用指定的名字 |
+| [读取文件或标准输入](#用文件或标准输入调用动作) | 按位置参数名传路径或 `-`。例如 `measure <path>` 写 `examples: [{path: title.json}]`，文件内容由动作约定 |
 | [转交原始参数](#转交原始参数) | `argv: true` 时对象只写 `args` 字符串数组，如 `examples: [{args: [project, inspect]}]` |
 | 只有子命令的分组 | 用文本指向一次具体调用，例如在 `notes` 下写 `examples: ['{cli} count hello']` |
 
-同一声明中，帮助优先列 `examples`，省略时显示 `example`。发现命令时两处的对象都会按当前节点校验，缺少必填参数、字段名写错或选项互斥都会报错。`plugin info` 为每个入口最多返回一条[入口示例](../../docs/projects.md#查公开入口)。
+在笔记目录里，不必解析帮助文本也能读到相同的数据：
 
-各级都可手写文本，例如 `'{cli} "Quick start" | more'`。在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。省略占位符的文本示例按相对树根的参数处理。`--help=cli` 只转换对象示例，对象里的 `{cli}`、`{name}` 保留原文。[直接启动的脚本](../../docs/projects.md#已有命令)自行处理帮助参数。
+```sh
+global-jr plugin info notes --project . --path "title format"
+global-jr plugin info notes --project . --path count
+```
+
+第一条的 `examples` 含上面的对象；第二条有两项，与 `jr notes count --help` 一致。用 `--path` 逐级定位，也可直接给出多级路径。查[改名后的挂载点](../../docs/projects.md#组合已有命令)时，在使用方运行 `global-jr plugin info docs --project . --path "heading format"`。返回的 `invocation` 是本次入口，`declaration` 指向提供方。
+
+在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。省略占位符的文本示例按相对树根的参数处理。`--help=cli` 只转换对象示例，对象里的占位符保留原文。[直接启动的脚本](../../docs/projects.md#已有命令)自行处理帮助参数。
+
+新清单用 `examples` 数组。兼容旧命令树时，帮助优先列 `examples`，省略时显示 `example`；两处的参数对象都要通过签名校验。旧命令节点的 `example` 若是字符串数组，按多条文本展示；[动作的数组输入](../../docs/projects.md#查公开入口)则是一份业务值。
 
 ## 路径与别名
 

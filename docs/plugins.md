@@ -1,6 +1,6 @@
 # 绑定插件
 
-一个动作接收一个输入值，返回一个结果。调用方需要知道输入、输出、可能产生的副作用和失败时如何处理。实现可以是[已有函数](request-syntax.md#准备加法动作)、[一份组合请求](#项目入口)，也可以是本地[输出 JSON 的程序](#原生命令)。
+一个动作接收一个输入值，返回一个结果。实现可以是[已有函数](request-syntax.md#准备加法动作)、[一份组合请求](#项目入口)，也可以是本地[输出 JSON 的程序](#原生命令)。在 JS/TS 应用中直接调用，见[嵌入运行时](#嵌入运行时)。
 
 ## 把哪些选择留给使用方
 
@@ -44,7 +44,7 @@ exports:
       resultSchema: {type: number}
 ```
 
-现在传 `b: '2'` 会在预览时失败。`resultSchema` 要等函数返回后才能检查。
+把 `run: {$sum: {a: 7, b: 2}}` 保存为 `sum.yaml`，在受信项目根运行 `global-jr preview sum.yaml` 检查输入。改传 `b: '2'` 会在预览时失败。`resultSchema` 要等函数返回后才能检查。要让别人发现用法，在动作声明里写[输入示例](projects.md#查公开入口)，并说明副作用和失败时的处理方式。
 
 | 配置 | 作用 |
 | --- | --- |
@@ -154,10 +154,54 @@ callbacks:
 
 ## 嵌入运行时
 
-以下是 **JR 源码**中的进程内用法。只有发行版、需要跨进程协作时，改用[服务客户端动作](hosting.md#用动作提交和查询)。
+Node.js 24.18+ 的应用可直接安装 [`@just-run/runtime` 本地包](../packages/runtime/README.md)，用包内 JS 或 TS 示例验证 `hello` 的长度为 `5`。它与 JR 命令发行版[分别打包](development.md#维护与复跑)。
 
-程序内跨批共享额度可按[调度工作流](../workflows/scheduled.ts)复用调度器；要同时共享查重和依赖停发状态，复用同一个 [`runtime`](../src/runtime.ts)。用 [`expandRequest`](../src/request.ts) 取出 `tasks` 和 `schedule`，调用 `runtime.run(tasks, batchId, signal, schedule)`。
+### 在创建环境时选执行方
 
-[调度适配](../src/scheduler.ts)把批内和共享上限映射为不同的具名额度，由 [scheduler-core 子模块](../vendor/scheduler-core)选择可运行的调用并分配额度。Just Run 解释等待原因、驱动插件并保存调用身份。按实际占用判断剩余额度：等待子调用的父调用仍算运行中，但可能已让出名额。
+业务函数只接收 `jr`（TS 类型为包根的 `Runtime`）。`await jr.call(name, input, { signal })` 返回一个 JSON 业务值，不生成终端文本或批次包装。省略 `signal` 时也可以省略整个选项对象。
 
-本地 `run` 不自动落盘。`runtime.snapshot()` 只含调用记录，跨重启保存调度与故障状态见[托管快照](hosting.md#保存和恢复)。
+| 导入 | 创建方式与边界 |
+| --- | --- |
+| `import { createRuntime } from "@just-run/runtime/runtime"` | 与根入口相同，不含 YAML 解析器、终端或服务。同步装配普通函数或动作对象 |
+| `import { openProject } from "@just-run/runtime/project"` | `await openProject("./jr.yaml")` 打开指定清单，按动作和槽位加载实现。沿用项目别名、依赖与锁，显式选版可传第二个参数 `{ version: "lib@1.0.0" }`。只打开可信项目，不自动安装缺失依赖 |
+| `import { connectService } from "@just-run/runtime/service"` | `await connectService({ instance: "default" })` 使用[已授权实例](instances.md#选择与启停)及其启动策略。`await connectService({ connect: "127.0.0.1:7310", tokenEnv: "JR_USER" })` 只连指定地址；HTTPS 须提供 `tokenEnv`。连接失败不改用本地动作 |
+
+### 纯代码装配与释放
+
+动作对象用 `default` 提供函数，支持 `version`、`key`、`resume`、`cancel` 和[契约字段](#模块与声明) `schema`、`resultSchema`、`readOnly`、`uses`、`slots`、`callbacks`。Schema 直接传对象或布尔值。以下例子在运行时把实参传给选中的回调：
+
+```js
+import { createRuntime } from "@just-run/runtime";
+
+const jr = createRuntime({
+  limits: { cpu: 1 },
+  plugins: {
+    count: {
+      default: text => text.length, readOnly: true, uses: { cpu: 1 },
+      schema: { type: "string" }, resultSchema: { type: "integer" },
+    },
+    route: {
+      readOnly: true, callbacks: { "/via": { schema: { type: "string" } } },
+      default: ({ via, text }, ctx) => ctx.call(via, text),
+    },
+  },
+});
+try {
+  console.log(await jr.call("route", { text: "hello", via: { $count: {} } })); // 5
+} finally {
+  await jr.close();
+}
+```
+
+- 插件内部用 `ctx.get` 和 `ctx.call`，继承当前调用的只读限制、校验、取消与额度；不要另建环境绕开这些约束。`limits` 在同一环境的调用间共享。
+- 同名环境各自持有绑定、结果和故障状态。普通调用每次执行；只有显式 `key` 才跨次共享工作及成功结果。返回值隔离，改动不会污染后续调用。键空间持续增长的应用应规划环境寿命。
+- `close()` 可重复调用，立即拒绝新调用。本地等待进行中的工作结算，不强停；需要中止时由调用方触发 `AbortController`，插件须响应 `ctx.signal`。应用自有的句柄和模块级资源仍由应用释放。本地不自动落盘，需要跨进程接续时用[托管服务](hosting.md#保存和恢复)。
+- 进程内的[事件订阅和计时器](../packages/runtime/README.md#本地事件和计时)由应用独立释放。客户端退出后仍要生效时，改用[服务订阅](attachments.md#订阅和上报)。
+
+### 中断后先查原单
+
+服务调用可在选项中指定 `id`，否则在发送前生成。只需受理回执时用 `await jr.submit("count", "hello", { id: "check-1" })`。要取当前回执用 `await jr.query("check-1")`；它不等待终态。收到 `done` 后取 `items[0].result`。
+
+服务调用抛出的 `ServiceError`（从 `/service` 导入）保留 `target`、`instance`、`id`、`action`、`stage` 和 `status`。提交响应不明为 `unknown`，等待中断为 `interrupted`，本方关闭为 `closed`，请求被拒为 `rejected`。已受理的 `paused`、`failed`、`cancelled`、`unconfirmed` 按[回执处置](hosting.md#根据回执继续)。中止等待和关闭连接都不会停止服务端任务。保留原连接参数，重新连接原服务后查同一个提交号；不要把断线当成未受理，也不要换号重发。
+
+完整安装与行为验证见[开发与复跑说明](development.md#维护与复跑)。

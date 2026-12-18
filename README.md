@@ -4,7 +4,7 @@
 
 Just Run（JR）让你把已有函数和程序接到一起。比如，笔记工具已经会统计标题长度，编辑器就能直接调用它，给它换个命令名，或把结果交给下一步。两个项目共用一份实现。
 
-可复用的单位是**动作**。最简单的动作就是一个接收输入、返回结果的函数。**项目**用 [`jr.yaml`](docs/projects.md) 声明依赖和公开入口。调用方可以用 CLI 直接操作，也可以在 YAML 请求里按动作名传入结构化数据。
+可复用的单位是**动作**。最简单的动作就是一个接收输入、返回结果的函数。**项目**用 [`jr.yaml`](docs/projects.md) 声明依赖和公开入口。可以从命令行调用动作，用 YAML 请求组合它们，或在程序里直接传值、取结果。
 
 JR 自己也是一个项目，默认组合了命令行、请求执行、构建和托管等能力。
 
@@ -13,7 +13,9 @@ JR 自己也是一个项目，默认组合了命令行、请求执行、构建�
 | 第一次使用 | [运行 JR](docs/installation.md#运行-jr) · [试用笔记工具](#试用笔记工具) · [本机文档](docs/installation.md#查阅本机文档) |
 | 找到并接入已有工具 | [内置能力](plugins/README.md#内置能力) · [可选项目](plugins/README.md#可选项目) · [查询插件](plugins/README.md) · [安装和更新](docs/installation.md#安装项目) |
 | 设计自己的项目 | [在另一个项目里复用](#在另一个项目里复用) · [动作与组合](docs/plugins.md#把哪些选择留给使用方) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
-| 让项目在后台运行 | [选择运行方式](docs/how-it-works.md#选择运行方式) · [跨项目提交与查询](#在后台运行) · [启用项目动作](docs/hosting.md#激活项目动作) · [自动触发](docs/hosting.md#自动触发) |
+| 从程序调用动作 | [JS/TS：用独立的 Node 包计数](packages/runtime/README.md) · [Python/Rust：调用已有服务](docs/clients.md) · [选择执行环境](docs/how-it-works.md#选择运行方式) |
+| 让项目在后台运行 | [启动空实例](docs/instances.md#第一次启动) · [预览接入并试跑提醒](docs/attachments.md#试跑余额提醒) · [跨项目提交与查询](#在后台运行) |
+| 按时间或事件触发 | [进程内回调](packages/runtime/README.md#本地事件和计时) · [服务订阅和上报](docs/attachments.md#订阅和上报) · [选择触发条件](docs/hosting.md#选择触发条件) |
 | 交付工具 | [从源码联调到插件包](examples/README.md#从源码联调到插件包) · [构建和发布](docs/distribution.md) |
 | 修改 JR 本身 | [源码开发与验证](docs/development.md) · [决策与调查](docs/records.md) |
 
@@ -41,15 +43,15 @@ jr notes count "Quick start"
 
 ## 运行第一个动作
 
-留在笔记目录，用全局命令查当前项目的动作，再预览[请求](examples/command-tree/count.yaml)。预览也会加载模块，请只对受信项目操作。
+留在笔记目录，用全局命令查当前项目的动作，再[预览请求](docs/how-it-works.md#从请求得到结果)。查询只读声明；预览会加载模块，只对受信项目操作。
 
 ```sh
 global-jr plugin list --project .
-global-jr plugin info count --project .
+global-jr plugin info count --kind action --project .
 global-jr preview count.yaml
 ```
 
-确认目标是 `count`、输入为 `{text: "Quick start"}` 后，运行 `global-jr run count.yaml`，得到 `[{"id":"default","result":11}]`。要处理多条笔记，见[批量统计标题](examples/README.md#批量统计标题)。
+核对 [`count.yaml`](examples/command-tree/count.yaml) 的预览：首项 `action` 是 `count`，`input` 与详情的 `examples[0]` 一致，都是 `{"text":"Quick start"}`。运行 `global-jr run count.yaml` 得到 `[{"id":"default","result":11}]`。接下来可以[按契约替换标题处理回调](docs/projects.md#从查询结果替换回调)，或[批量统计标题](examples/README.md#批量统计标题)。
 
 ## 在另一个项目里复用
 
@@ -87,6 +89,8 @@ run: {$book.count: {text: "Quick start"}}
 已有 Node CLI 可以先[保留原入口](docs/projects.md#已有命令)。交付时，其他项目还要继续组合就选[插件包](docs/distribution.md#交付可组合的插件包)，只需要一条独立命令就选[独立构建](docs/distribution.md#分发命令树)。
 
 ## 在后台运行
+
+已有默认实例时，用 `global-jr service health --connect-only` 查进程身份和权限。首次部署从 `global-jr service --help` 开始，[配置并启动空实例](docs/instances.md#第一次启动)，再用 `global-jr service manage preview-attach --file -` [通过标准输入预览项目入口](docs/attachments.md#试跑余额提醒)。管理员核准修订后才用 `attach` 启用动作和规则。
 
 把请求交给[常驻服务](docs/hosting.md)后，可以等这批工作完成，也可以先取回执。重新打开界面时，按原提交号查询，不必再跑一次。要定期产生**新请求**，由项目声明规则，部署方[授权服务自动触发](docs/hosting.md#自动触发)。
 

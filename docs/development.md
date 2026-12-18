@@ -86,11 +86,13 @@ try {
 | --- | --- |
 | 选工具、安装或运行 | [根 README](../README.md) 引导选用；[安装说明](installation.md)和[插件查询](../plugins/README.md)从已有入口出发 |
 | 开发自己的项目 | [清单](projects.md)、[请求语法](request-syntax.md)、[动作契约](plugins.md)和[构建发布](distribution.md)维护通用规则；插件自己的用法随项目维护 |
+| 在程序里调用 | [Node 包](../packages/runtime/README.md)提供独立的 JS/TS 用法，包内链接只指向随包文件；[Python/Rust 客户端](clients.md)说明受信连接、协议与续查 |
+| 部署和维护服务 | [实例](instances.md)管连接与身份，[接入](attachments.md)管授权与订阅，[托管](hosting.md)管批次、触发条件与恢复 |
 | 修改 JR 本身 | 本页维护源码、自构建和验证步骤；[记录](records.md)保存取舍与依据 |
 
 新增随版资料时，更新[资源准备动作](../scripts/resources.ts)中的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
-资源准备还会从[服务项目](../plugins/just-run/service/jr.yaml)构建[仅含两个动作的客户端](distribution.md#随命令交付子进程入口)。修改声明或依赖后，按[排序示例](../examples/README.md#两个项目共用一次提交)只复制安装目录的客户端和示例，验证不依赖服务源码。
+资源准备从[服务项目](../plugins/just-run/service/jr.yaml)单独构建 [`request` 和 `query` 客户端](distribution.md#随命令交付子进程入口)，也构建 [events](../plugins/events/jr.yaml) 和 [time](../plugins/time/jr.yaml) 动作。只复制交付目录里的项目和示例，按[跨项目续查](../examples/README.md#两个项目共用一次提交)与[监测示例](attachments.md#试跑余额提醒)核对，不依赖服务源码。
 
 按[离线交付要求](records/decisions/261217-deliver-offline-usage-docs.md)，只用安装结果验证：从 `global-jr check` 的 `readme` 打开清单规范和笔记示例，核对 `--help` 的参数对象和 `--help=cli` 的命令行，运行命令和 `count.yaml`。见[首装工作流](../workflows/bootstrap.ts)。再按安装版的[联调示例](../examples/README.md#从源码联调到插件包)切换离线回调、替换依赖来源并移开作者目录，核对帮助、结果和随包资源。
 
@@ -102,11 +104,15 @@ try {
 
 ## 维护与复跑
 
+为应用提供 ESM 库时，准备 pnpm 11.9.0 和 Bun，在仓库根运行 `pnpm run pack:runtime <新输出目录>`。交付生成的 `just-run-runtime-<版本>.tgz`，其中含类型、示例和[调用说明](../packages/runtime/README.md)。CLI 发行版带说明和示例，Node 库单独打包。
+
 用 `pnpm run check` 检查类型。构建还需 Bun，`bun run build` 默认输出到 `dist/`。要使用独立目录，在仓库根运行 `node src/cli.ts build <输出目录>`。按任务选择工作流：
 
 | 核对什么 | 从仓库根目录运行 |
 | --- | --- |
 | 挂载的声明是否同时控制源码和独立命令 | [`node workflows/root-manifest.ts`](../workflows/root-manifest.ts)（需要 Bun），在临时副本中更换绑定和选项名，对比两种入口的行为与帮助 |
+| 公开声明与示例 | [`node workflows/capabilities.ts`](../workflows/capabilities.ts) 只读检查随仓声明。另跑 `node workflows/capabilities.ts count transform` 检查预览、错误定位与回调；追加 `package` 验证脱离作者目录的插件包、改名挂载和独立命令（pnpm 11.9.0、Bun、tar） |
+| 定向查找与重复调用 | [`node workflows/targeted-loading.ts`](../workflows/targeted-loading.ts) 对比点名查询、帮助、执行和全量枚举，检查重名、循环、并发首调、失败重试、契约复用及动态实参 |
 | 跨项目挂载、环境与版本选择 | [`node workflows/mounts.ts`](../workflows/mounts.ts) · [`node workflows/environment.ts`](../workflows/environment.ts)（需要 Bun） · [`node workflows/versions.ts`](../workflows/versions.ts) |
 | 模板、调用快照与进程内调度 | [`node workflows/local.ts`](../workflows/local.ts) · [`node workflows/scheduled.ts`](../workflows/scheduled.ts) |
 | 清单、作用域、版本与选源 | [`node workflows/project.ts`](../workflows/project.ts) · [`node workflows/install.ts`](../workflows/install.ts) · [`node workflows/sources.ts`](../workflows/sources.ts) |
@@ -120,40 +126,43 @@ try {
 | 组合运行与[独立打包](distribution.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](../workflows/composition.ts) · [`node workflows/build-composition.ts`](../workflows/build-composition.ts) |
 | 回调与外部工具 | [`node workflows/declarations.ts`](../workflows/declarations.ts) · [mdpeek 对照](../examples/mdpeek/README.md) · [Decision 查询](../examples/decision/README.md) |
 | Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts) 单独构建并安装 Generate；[托管交付](../examples/README.md#组合交付和接入工具)用 [`node workflows/delivery.ts <输出目录>`](../workflows/delivery.ts)，传入含 `just-run.min.mjs` 的构建目录。两者都需要 Bun |
+
+### 验证程序接口和接入
+
+| 核对什么 | 从仓库根目录运行 |
+| --- | --- |
+| JS/TS 包外消费 | [`node workflows/embed-runtime.ts`](../workflows/embed-runtime.ts) 在空目录离线装包、运行两种示例和严格类型检查，核对三种环境、取消、关闭和丢回执后续查（pnpm 11.9.0、Bun）。加 `--cost` 额外测首次和重复调用 |
+| Python/Rust 互查原单 | [`node workflows/clients.ts`](../workflows/clients.ts) 从[文档](clients.md)提取示例，在回环服务交叉验证。需 Python 3.11+、pip、venv、预装的[构建依赖](../clients/python/pyproject.toml)及支持 2024 edition 的 Rust、Cargo 和离线依赖缓存 |
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
 | 跨项目提交、同版重载与触发 | [`node workflows/service-client.ts`](../workflows/service-client.ts) · [`node workflows/host-bindings.ts`](../workflows/host-bindings.ts) · [`node workflows/host-triggers.ts`](../workflows/host-triggers.ts) |
-| 托管模块及依赖副本 | [`node workflows/host-dependencies.ts`](../workflows/host-dependencies.ts) 对照可选依赖、CommonJS 与 ESM 路径解析；Windows 需允许在临时目录创建目录联接 |
+| 空实例与接入 | [`node workflows/instances.ts`](../workflows/instances.ts) 核对启停、身份和受限上报；[`node workflows/attachments.ts`](../workflows/attachments.ts) 核对预览、授权、开发重载与退出 |
+| 接入归档与交付 | [`node workflows/attachment-archive.ts`](../workflows/attachment-archive.ts) 移开原项目，核对依赖、声明资源、缺件隔离、原批和待办恢复；[`node workflows/attachment-delivery.ts`](../workflows/attachment-delivery.ts) 对比包与本地发行制品的入口和规则（离线 pnpm、Bun、tar） |
+| 时间和事件 | [`node workflows/events.ts`](../workflows/events.ts) 对比进程内回调、可控时钟、服务持久订阅、受限上报与只读采样 |
+| 托管模块及依赖副本 | [`node workflows/host-dependencies.ts`](../workflows/host-dependencies.ts) 对照可选依赖、CommonJS 与 ESM 路径解析 |
 | 从安装目录复用服务动作 | [`node workflows/service-delivery.ts <第二轮构建目录>`](../workflows/service-delivery.ts) 在临时目录发布、安装，核对跨项目续查、切换回调和不同轮次的采集次数 |
+
+在 Windows 上，`host-bindings`、`host-dependencies` 和 `attachment-archive` 需要在临时目录中创建目录联接。
 
 ### 验证托管服务
 
-`workflows/build.ts` 结束时清理临时产物。要为首装和服务交付保留第二轮构建目录，按[验证两个命令链接](#验证两个命令链接)的第一段创建 `$lab` 和 `$entry`，回到仓库根，在同一 PowerShell 会话中运行：
+`workflows/build.ts` 结束时清理临时产物。要保留第二轮构建目录，按[验证两个命令链接](#验证两个命令链接)的第一段创建 `$lab` 和 `$entry`，回到仓库根，在同一 PowerShell 会话中运行。注意 `instances` 和 `attachment-delivery` 接受 **CLI 文件**，其余示例接受**完整目录**：
 
 ```powershell
 node $entry build "$lab/second"
+node workflows/instances.ts "$lab/second/just-run.min.mjs"
+node workflows/attachment-delivery.ts "$lab/second/just-run.min.mjs"
+node workflows/events.ts "$lab/second"
+node workflows/clients.ts "$lab/second"
 node workflows/bootstrap.ts "$lab/second"
 node workflows/service-delivery.ts "$lab/second"
 ```
 
 用 [`node workflows/service.ts`](../workflows/service.ts) 回环验证源码版 CLI，验证[独立文件](#独立构建-just-run)时运行 `node workflows/service.ts dist/just-run.min.mjs`。分项查看[故障停发](../workflows/faults.ts)、[恢复](../workflows/recover.ts)和[宿主保存与版本切换](../workflows/host.ts)。
 
-**测试两版切换**：以下配置片段和步骤只对应[两版回环工作流](../workflows/project-host.ts)。在仓库根目录运行 `node workflows/project-host.ts`（需要 Bun）即可复跑。工作流自建两版[测试动作](../plugins/generate/loopback.ts)，站点和模型固定在制品中，测试清单只接受 `prompt`。这里的版本号和请求不能直接用于公开 Generate。
+**区分两条恢复路径**：
 
-```yaml
-init:
-  limits: {submit: 1}
-  plugins:
-    shot: {project: ./jr.yaml, alias: media, action: generate}
-catalog:
-  next: {project: ./jr.yaml, alias: media, action: generate, version: 2.0.0}
-```
-
-1. **准备使用方**：让 `plugins.media` 指向发行清单，在使用方目录用与服务相同的 `JR_HOME` 执行 `global-jr install --project .`。确认 `jr.lock` 锁定 `1.0.0`，备份这份锁并保留原制品。
-2. **冷启动并提交**：`init.plugins.shot` 将测试动作绑定为服务实例 `shot`。向它提交 `run: {$shot: {prompt: synthetic}}`。
-3. **准备第二版**：发行清单指向 `2.0.0` 后，在使用方目录执行 `global-jr update media --project .`。用 `service manage inspect` 核对 `shot` 的 `1.0.0` 仍为 `active: true`。
-4. **切换新提交**：管理员沿用原连接执行 `service manage register '{"name":"shot","alias":"next"}'`。这里的 `next` 指服务的 `catalog.next`。再查 `service manage inspect`，确认 `shot` 的 `2.0.0` 同时为 `active: true` 和 `available: true`。
-
-[重启恢复](hosting.md#保存和恢复)按已保存的版本和摘要核对绑定。示例中，旧件缺失或同版换件时，旧版显示 `available: false`，中断的旧项为 `unconfirmed`，新版仍能接单。补齐原件再重启，工作流核对旧站 `job-1` 累计提交一次、查单两次、取件一次。
+- [配置绑定](hosting.md#切换新提交的绑定)：[两版回环工作流](../workflows/project-host.ts)自建两版[测试动作](../plugins/generate/loopback.ts)。更新锁后，`shot` 仍使用 `1.0.0`；管理员按 `catalog.next` 注册后，新提交切到 `2.0.0`。重启时旧件缺失或摘要不符，旧版显示 `available: false`，中断项为 `unconfirmed`。补齐原件再重启，核对旧站 `job-1` 累计提交一次、查单两次、取件一次。
+- [动态接入](hosting.md#保存和恢复)：[归档工作流](../workflows/attachment-archive.ts)移开安装目录后仍能用受信归档接续。反向核对：归档缺件或同路径变更时，即使安装目录可用，也不能加载替代实现。
 
 ## Change 结项审查
 

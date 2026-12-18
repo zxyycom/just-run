@@ -46,6 +46,7 @@ export function checksExpression(schema: Schema, path: readonly string[]) {
 }
 
 type Pending = ReadonlyMap<string, readonly string[]>;
+type Scope = { pending: Map<string, string[][]>; branches: Map<string, Set<ErrorObject>> };
 
 // 只在路径段边界取前缀：/1 不能匹配 /10，分支 1 也不能匹配分支 10。
 function* parents(path: string) {
@@ -56,12 +57,44 @@ function conditional({ keyword, schemaPath }: ErrorObject) {
   return (keyword === "oneOf" || keyword === "anyOf" || keyword === "if") && schemaPath.startsWith("#/");
 }
 
+// Ajv 把直接引用的错误记在目标规则下。沿规则内真正进入子值的步骤回退，
+// 区分当前实例引用产生的字段错误和子实例独立引用同一规则产生的错误。
+function appliesAt(ref: string, { schemaPath, instancePath }: ErrorObject, at: string) {
+  const end = schemaPath.lastIndexOf("/");
+  if (end === ref.length) return instancePath === at;
+  const steps = schemaPath.slice(ref.length + 1, end).split("/");
+  for (let i = 0; i < steps.length; i++) {
+    const key = steps[i];
+    // 表项名也可能叫 items；dependencies 的子规则仍作用于原对象。
+    const property = key === "properties" || key === "patternProperties";
+    if (property || key === "dependencies") i++;
+    if (property || key === "additionalProperties"
+      || key === "items" || key === "additionalItems" || key === "contains") {
+      if (instancePath === at) return false;
+      instancePath = instancePath.slice(0, instancePath.lastIndexOf("/"));
+    }
+  }
+  return instancePath === at;
+}
+
+// fieldAt 的第一步只能走同名属性或数字下标。含 items 时仍逐条核对相对路径。
+function dependsOnPending(root: AnySchema, choice: Json, pending: Scope["pending"]) {
+  const field = referenced(root, choice);
+  if (!object(field)) return false;
+  const matches = (parts: string[]) => fieldAt(root, field, parts) !== undefined;
+  if (field.items !== undefined) {
+    for (const paths of pending.values()) if (paths.some(matches)) return true;
+    return false;
+  }
+  return object(field.properties) && Object.keys(field.properties).some(key => pending.get(key)?.some(matches));
+}
+
 function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pending) {
   // 只为出现联合或条件汇总的实例收集其下的待取值和分支错误。
-  const scopes = new Map<string, { pending: string[][]; branches: Map<string, ErrorObject[]> }>();
+  const scopes = new Map<string, Scope>();
   for (const error of errors) {
     if (conditional(error) && !scopes.has(error.instancePath)) {
-      scopes.set(error.instancePath, { pending: [], branches: new Map() });
+      scopes.set(error.instancePath, { pending: new Map(), branches: new Map() });
     }
   }
   if (scopes.size) {
@@ -69,18 +102,30 @@ function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pendin
       // 只在入表时截取相对路径，不让每个候选分支都拆一次实例路径。
       let depth = 0;
       for (const at of parents(path)) {
-        scopes.get(at)?.pending.push(parts.slice(depth));
+        const group = scopes.get(at)?.pending;
+        if (group) {
+          const relative = parts.slice(depth);
+          const paths = group.get(relative[0]);
+          if (paths) paths.push(relative);
+          else group.set(relative[0], [relative]);
+        }
         depth++;
       }
     }
   }
-  function index(at: string, error: ErrorObject) {
+  // 按 Ajv 的顺序保留已知错误，并记录它所在的各级分支，撤回时不用重新查找。
+  const known = new Map<ErrorObject, Set<ErrorObject>[]>();
+  function index(at: string, error: ErrorObject, memberships: Set<ErrorObject>[]) {
     const scope = scopes.get(at);
-    if (!scope?.pending.length) return;
+    if (!scope?.pending.size) return;
     for (const prefix of parents(error.schemaPath)) {
-      const branch = scope.branches.get(prefix);
-      if (branch) branch.push(error);
-      else scope.branches.set(prefix, [error]);
+      let branch = scope.branches.get(prefix);
+      if (!branch) {
+        branch = new Set();
+        scope.branches.set(prefix, branch);
+      }
+      branch.add(error);
+      memberships.push(branch);
     }
   }
 
@@ -94,53 +139,56 @@ function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pendin
     return value;
   }
 
-  // Ajv 先报告分支错误，再报告汇总。只撤回依赖待取值的分支，保留独立约束。
-  const known = new Set<ErrorObject>();
-  for (const summary of errors) {
-    const { keyword, schemaPath, instancePath: at, params } = summary;
-    let path = at;
-    while (path && !pending.has(path)) path = path.slice(0, path.lastIndexOf("/"));
-    if (path) continue;
-    // if 只汇总 then / else 的错误，即使条件已知，分支内部也可能仍有待取值。
-    if (keyword !== "if") {
-      known.add(summary);
-      if (scopes.size) {
-        index(at, summary);
-        for (const parent of parents(at)) index(parent, summary);
-      }
-    }
-    const scope = scopes.get(at);
-    if (!scope?.pending.length || !conditional(summary)) continue;
+  function defer({ keyword, schemaPath, instancePath, params }: ErrorObject, scope: Scope) {
     const value = rule(schemaPath);
     const choices = Array.isArray(value) ? value : [value];
-    const depends = choices.some(choice => scope.pending.some(parts => fieldAt(root, choice, parts) !== undefined));
-    if (!depends) continue;
+    if (!choices.some(choice => dependsOnPending(root, choice, scope.pending))) return false;
 
     // 直接引用的分支报告目标路径。每个引用只撤回一份相同错误，不能吞掉
     // 同一实例在其他位置（例如 allOf）独立引用同一契约产生的错误。
-    const branchErrors = (prefix: string, choice: Json) => {
+    const withdrawn = new Set<ErrorObject>();
+    const collect = (prefix: string, choice: Json) => {
       const ref = object(choice) && typeof choice.$ref === "string" && choice.$ref.startsWith("#/") ? choice.$ref : undefined;
       const matches = new Map<string, ErrorObject>();
       for (const path of ref ? [prefix, ref] : [prefix]) {
         for (const error of scope.branches.get(path) ?? []) {
-          // 内层汇总可能已撤回该错误，最终顺序和有效性仍以 known 为准。
-          if (known.has(error)) matches.set(JSON.stringify([error.instancePath, error.schemaPath, error.params]), error);
+          if (withdrawn.has(error) || (path === ref && !appliesAt(ref, error, instancePath))) continue;
+          matches.set(JSON.stringify([error.instancePath, error.schemaPath, error.params]), error);
         }
       }
-      return [...matches.values()];
+      for (const error of matches.values()) withdrawn.add(error);
+      return matches.size;
     };
     if (keyword === "if") {
       const prefix = schemaPath.slice(0, -2) + params.failingKeyword;
-      for (const error of branchErrors(prefix, rule(prefix))) known.delete(error);
+      collect(prefix, rule(prefix));
     } else {
       // 每个候选都已因确定值而失败时，再取用任何槽位也不能让联合成立。
-      const branches = choices.map((choice, i) => branchErrors(schemaPath + "/" + i, choice));
-      if (branches.every(branch => branch.length)) continue;
-      known.delete(summary);
-      for (const branch of branches) for (const error of branch) known.delete(error);
+      const branches = choices.map((choice, i) => collect(schemaPath + "/" + i, choice));
+      if (branches.every(count => count)) return false;
     }
+    for (const error of withdrawn) {
+      for (const branch of known.get(error)!) branch.delete(error);
+      known.delete(error);
+    }
+    return true;
   }
-  return known.values().next().value;
+
+  // Ajv 先报告分支错误，再报告汇总。已推迟的汇总无需入表；if 本身只汇总 then / else。
+  for (const error of errors) {
+    let path = error.instancePath;
+    while (path && !pending.has(path)) path = path.slice(0, path.lastIndexOf("/"));
+    if (path) continue;
+    const scope = scopes.get(error.instancePath);
+    if (scope?.pending.size && conditional(error) && defer(error, scope)) continue;
+    if (error.keyword === "if") continue;
+    if (!scopes.size) return error;
+    const memberships: Set<ErrorObject>[] = [];
+    known.set(error, memberships);
+    index(error.instancePath, error, memberships);
+    for (const parent of parents(error.instancePath)) index(parent, error, memberships);
+  }
+  return known.keys().next().value;
 }
 
 // 待取用的槽位可能是第一个错误，仍要检查整份输入中的其他字段。

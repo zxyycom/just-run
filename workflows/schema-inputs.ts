@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkSchemas, preflight } from "../src/bindings.ts";
+import { checkSchemas, nested, preflight, slotResults } from "../src/bindings.ts";
 import { bindingOptions, readManifest } from "../src/config.ts";
 import { object, type Binding, type Json } from "../src/model.ts";
 import { expand } from "../src/request.ts";
@@ -143,6 +143,34 @@ assert.throws(() => preview({}), /\$pick.*schema/);
 tagged.set("pick", { ...pick, schema: { ...alternatives, allOf: [measured] } });
 assert.throws(() => preview({ label: "title" }), /\$pick.*schema.*unit/);
 preview({ unit: "ms" });
+
+// 两条联合共用豁免，第一条还重复引用。取回 x 后，未取的 y 不能掩盖 x 的错误。
+const exempt = { $ref: "#/$defs/exempt" };
+const integers = {
+  ...pick, slots: ["/x", "/y"],
+  schema: {
+    type: "object", $defs: { exempt: {
+      type: "object", required: ["exempt"], properties: { exempt: { type: "boolean" } },
+    } },
+    allOf: [
+      { properties: { fixed: exempt } },
+      { anyOf: [{ properties: { x: { type: "integer" } } }, exempt, exempt] },
+      { anyOf: [{ properties: { y: { type: "integer" } } }, exempt] },
+    ],
+  },
+};
+const input = { x: bad, y: { $read: "unused" }, fixed: { exempt: true } };
+tagged.set("pick", integers);
+const checkIntegers = (input: Json) => preflight([{ id: "row", action: "pick", input, sources: {} }], tagged);
+checkIntegers(input);
+// 根上的豁免可等取值，fixed 的独立引用不能随它撤回，包括引用内部的字段错误。
+assert.throws(() => checkIntegers({ ...input, fixed: {} }), /fixed.*schema.*exempt/);
+checkIntegers({ ...input, exempt: 1 });
+assert.throws(() => checkIntegers({ ...input, exempt: 1, fixed: { exempt: 1 } }), /fixed\/exempt.*schema/);
+const fill = slotResults(integers, input, nested(integers, input), "row")!;
+assert.throws(() => fill("/x", "wrong"), /row\/x.*schema/);
+fill("/x", 1);
+fill("/y", 2);
 
 // 内层联合已撤回的错误不能让外层的第一支失败，也不能撤回相邻实例的同一引用。
 tagged.set("pick", {

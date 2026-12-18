@@ -13,8 +13,19 @@ function compatible(range: unknown) {
   return range === undefined || (typeof range === "string" && satisfies(pnpmVersion, range));
 }
 
-function checkManager(file: string, data: unknown, workspace: boolean) {
-  if (!object(data)) throw new Error(file + "：需要 Node 包清单");
+function packageManifest(file: string, text: string) {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(file + "：需要有效的 JSON 包清单");
+  }
+  if (!object(data)) throw new Error(file + "：需要 Node 包清单对象");
+  return data;
+}
+
+function checkManager(file: string, text: string, workspace: boolean) {
+  const data = packageManifest(file, text);
   const dev = object(data.devEngines) ? data.devEngines.packageManager : undefined;
   const range = object(data.engines) ? data.engines.pnpm : undefined;
   if ((data.packageManager !== undefined && (typeof data.packageManager !== "string"
@@ -30,14 +41,9 @@ async function checkParentWorkspace(dir: string, directory: string) {
   const file = join(dir, "package.json");
   const text = await readText(file);
   if (text === undefined) return;
+  const pkg = packageManifest(file, text);
+  if (pkg.workspaces === undefined) return;
   const invalid = new Error(file + "：无法确认上级工作区归属，请检查 workspaces");
-  let pkg: unknown;
-  try {
-    pkg = JSON.parse(text);
-  } catch {
-    throw invalid;
-  }
-  if (!object(pkg) || pkg.workspaces === undefined) return;
   const patterns = object(pkg.workspaces) ? pkg.workspaces.packages : pkg.workspaces;
   if (!Array.isArray(patterns)) throw invalid;
   const member = relative(dir, directory);
@@ -107,7 +113,7 @@ export async function pnpmProject(path: string) {
     const file = join(dir, "package.json");
     const text = await readText(file);
     checked.set(file, text);
-    if (text !== undefined) checkManager(file, JSON.parse(text), workspace);
+    if (text !== undefined) checkManager(file, text, workspace);
     const conflict = (await readdir(dir)).find(name =>
       ["npm-shrinkwrap.json", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb",
         "package.yaml", "package.json5", "pnpm-lock.yml"].includes(name)
@@ -136,7 +142,7 @@ export async function withPnpmState<T>(
     if (frozen) throw new Error(lock + "：冻结安装前需要已有锁文件");
   } else {
     const docs = parseAllDocuments(previous);
-    if (docs.some(doc => doc.errors.length) || docs[0]?.get("lockfileVersion") !== "9.0") {
+    if (docs.length !== 1 || docs[0].errors.length || docs[0].get("lockfileVersion") !== "9.0") {
       throw new Error(lock + "：需要与 pnpm " + pnpmVersion + " 兼容、无冲突的锁文件");
     }
   }
@@ -179,8 +185,10 @@ export async function withPnpmState<T>(
       if (frozen && installed.get(lock) !== previous) throw new Error(lock + "：冻结安装不得改写锁文件");
       return await apply();
     } catch (cause) {
-      try {
-        for (const [file, text] of files) {
+      // 一处被占用或被替换不能阻止其他清单、锁和已激活模块的恢复。
+      const errors = new Map<string, unknown>();
+      for (const [file, text] of files) {
+        try {
           const current = await readText(file);
           if (current === text) continue;
           // 编辑器不参与 JR 互斥。接入期间被用户改过的文件不再归本次回滚覆盖。
@@ -190,14 +198,18 @@ export async function withPnpmState<T>(
           }
           if (text === undefined) await unlink(file);
           else await replace(file, text);
-        }
-        for (const [path, saved] of modules) {
+        } catch (error) { errors.set(file, error); }
+      }
+      for (const [path, saved] of modules) {
+        try {
           if (await lstat(path).catch(absent)) await rename(path, dirname(saved) + "-changed");
           if (await lstat(saved).catch(absent)) await rename(saved, path);
-        }
-      } catch (rollback) {
+        } catch (error) { errors.set(path, error); }
+      }
+      if (errors.size) {
         keep = true;
-        throw new AggregateError([cause, rollback], project.directory + "：pnpm 恢复失败，请核对备份 " + backup, { cause });
+        throw new AggregateError([cause, ...errors.values()],
+          [...errors.keys()].join("、") + "：pnpm 恢复失败，请核对备份 " + backup, { cause });
       }
       throw cause;
     }

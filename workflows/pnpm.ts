@@ -57,6 +57,7 @@ await test("管理器、锁或工作区写入范围冲突时不改项目", async
     await assert.rejects(withPnpm({ directory: at(name), operation: "add", target: at("1") }, done), error);
     assert.equal(await read(name + "/" + file), original);
     assert(!existsSync(at(name + "/node_modules")));
+    if (file !== "package.json") assert(!existsSync(at(name + "/package.json")));
     if (file !== "pnpm-lock.yaml") assert(!existsSync(at(name + "/pnpm-lock.yaml")));
   }
   assert(!existsSync(at("other")));
@@ -97,12 +98,13 @@ await test("全局 virtualStoreDir 不能让失败的安装在项目外留下模
   }
 });
 
-await test("无锁时普通 install 初装；冻结时缺锁或声明不匹配都不得换包", async () => {
+await test("无锁时普通 install 初装；冻结拒绝缺锁或声明变化，显式 update 才换包", async () => {
   const directory = at("fresh");
   const frozen = () => withPnpm({ directory, operation: "install", frozenLockfile: true }, done);
   await put("fresh/package.json", { dependencies: { stamp: "file:../1.tgz" } });
   await assert.rejects(frozen(), /pnpm-lock\.yaml/);
   assert(!existsSync(at("fresh/pnpm-lock.yaml")));
+  assert(!existsSync(at("fresh/node_modules")));
   const installed = await withPnpm({ directory, operation: "install" }, () => version("fresh"));
   assert.equal(installed, "1.0.0");
   const lock = await read("fresh/pnpm-lock.yaml");
@@ -110,6 +112,25 @@ await test("无锁时普通 install 初装；冻结时缺锁或声明不匹配�
   await assert.rejects(frozen(), /OUTDATED_LOCKFILE/);
   assert.equal(await read("fresh/pnpm-lock.yaml"), lock);
   assert.equal(await version("fresh"), "1.0.0");
+  await withPnpm({ directory, operation: "update", target: "stamp" }, done);
+  assert.equal(await version("fresh"), "2.0.0");
+  assert.notEqual(await read("fresh/pnpm-lock.yaml"), lock);
+});
+
+await test("清单被其他进程占用时，仍还原可恢复的锁和模块", async () => {
+  const directory = at("busy");
+  await put("busy/package.json", { dependencies: { stamp: "file:../1.tgz" } });
+  await withPnpm({ directory, operation: "install" }, done);
+  const lock = await read("busy/pnpm-lock.yaml");
+  await assert.rejects(withPnpm({ directory, operation: "add", target: at("2.tgz") }, async () => {
+    assert.equal(await version("busy"), "2.0.0");
+    // 跨平台构造一个不能被文件替换的清单路径。
+    await rename(at("busy/package.json"), at("busy/edited.json"));
+    await mkdir(at("busy/package.json"));
+    throw new Error("接入失败");
+  }), /package\.json.*恢复失败/);
+  assert.equal(await read("busy/pnpm-lock.yaml"), lock);
+  assert.equal(await version("busy"), "1.0.0");
 });
 
 await test("接入、冻结、定向更新和移除不执行钩子，失败时恢复旧包和原锁", async () => {

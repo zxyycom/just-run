@@ -52,7 +52,7 @@ async function pnpm(directory: string) {
       return result.stdout.trim();
     } catch (error) {
       // 原始输出和命令行可能含有私有地址与凭据，只带出错误码。
-      const output = object(error) ? String(error.stdout) + "\n" + String(error.stderr) : "";
+      const output = object(error) ? [error.code, error.stdout, error.stderr].join("\n") : "";
       const code = output.match(/\b(?:ERR_PNPM_[A-Z0-9_]+|ENOENT|EACCES|EPERM)\b/)?.[0];
       throw new Error(directory + "：pnpm " + command + " 失败" + (code ? " (" + code + ")" : "")
         + "，请核对 pnpm " + pnpmVersion + "、依赖来源、工作区成员与锁文件");
@@ -97,9 +97,15 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>): Pr
     // 以成员为 cwd，让 pnpm 自己匹配工作区；不把目录名插入 glob 表达式。
     const filter = project.workspace ? ["--filter", ".", "--fail-if-no-match"] : [];
     if (project.workspace) {
-      const selected: unknown = JSON.parse(await run(["list", "--depth=-1", "--json", ...filter]));
+      const output = await run(["list", "--depth=-1", "--json", ...filter]);
+      let selected: unknown;
+      try {
+        selected = JSON.parse(output);
+      } catch {
+        throw new Error(project.directory + "：pnpm list 未返回有效 JSON，无法确认工作区成员");
+      }
       if (!Array.isArray(selected) || selected.length !== 1 || !object(selected[0])
-        || typeof selected[0].path !== "string" || relative(project.directory, selected[0].path)) {
+        || typeof selected[0].path !== "string" || !isAbsolute(selected[0].path) || relative(project.directory, selected[0].path)) {
         throw new Error(project.directory + "：请确认 pnpm 工作区只选中目标成员");
       }
     }

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools==82.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jr-client"
+version = "0.1.0"
+description = "Just Run v1 single-action loopback client"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools]
+packages = ["jr_client"]
+
+[tool.setuptools.package-data]
+jr_client = ["py.typed"]

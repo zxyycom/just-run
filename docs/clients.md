@@ -1,0 +1,110 @@
+# 用 Python 或 Rust 调用 JR
+
+已有一个受信的本机 JR 服务时，从**同一版完整交付目录**取 [Python 包](../clients/python/pyproject.toml)或 [Rust crate](../clients/rust/Cargo.toml)。这里的 0.1.0 客户端使用 JR HTTP **协议 1**，不按服务的软件版本推断兼容性。调用端不需要 Node、JR 命令、项目清单或插件。服务负责开放动作、校验输入与保存结果。
+
+## 准备连接
+
+请部署方提供以下三项，放到调用进程的环境里：
+
+- `JR_ADDRESS`：明确授权的 `127.0.0.1:端口`、`[::1]:端口` 或 `localhost:端口`（固定到 IPv4）。可带 `http://`，不用代理或重定向。这两个包只实现**直连回环**，不接受外部地址、路径、用户信息或查询串。
+- `JR_INSTANCE`：部署方核实的本次进程的 `instance`，不是动作名。不要连接时把响应里的任意实例自动当作期望值。
+- `JR_USER`：这个服务的普通用户令牌，由部署方安全注入；只传**变量名**给包。不要写入脚本、命令参数、版本库或日志。令牌限非空 ASCII 可见字符，不含空格。只给可信的地址使用；探测能识别误连，不是端口持有者的密码学证明。
+
+要自己试跑，在[计数示例](hosting.md#本机示例)的服务配置顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，启动前给服务进程注入两个不同的一次性值。由管理员用 `global-jr service health --config .local/service.yaml --token-env JR_USER` 核实进程与 `admin: false`，把地址和返回的实例号告诉调用方。两端都只需普通身份。仅在明确允许匿名直连的单机服务上，才把下面的令牌变量名改为 Python 的 `None` 或 Rust 的 `None`。不读取本机管理凭据。
+
+## Python
+
+将 `clients/python` 复制到空工作目录，保留路径。用 Python 3.11+ 创建虚拟环境（以下是 PowerShell）：
+
+```powershell
+python -m venv .venv
+.venv/Scripts/python -m pip install ./clients/python
+```
+
+构建依赖固定为 `setuptools==82.0.1`，运行时仅用标准库。离线时，在已备好该构建依赖的环境里先执行 `python -m pip wheel --no-index --no-build-isolation --no-deps -w wheels ./clients/python`，再用虚拟环境的 pip 执行 `install --no-index --find-links wheels jr-client`。
+
+保存为 `demo.py`，用虚拟环境的 Python 运行。以下固定编号仅供同一个测试服务首次试用；真实任务请先选定并持久保存自己的提交号。
+
+```python
+import os
+from jr_client import Client, Status
+
+jr = Client(os.environ["JR_ADDRESS"], os.environ["JR_INSTANCE"], "JR_USER", timeout=15)
+assert jr.call("python-demo", "count", "hello") == 5
+receipt = jr.submit("python-quit", "count", "中文")
+print(receipt.job.id)
+```
+
+## Rust
+
+在另一个空工作目录中保留 `clients/rust`，用支持 2024 edition 的 Rust（已测 1.96）和 Cargo。在工作目录新建 `Cargo.toml`：
+
+```toml
+[package]
+name = "consumer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+jr-client = { path = "clients/rust" }
+```
+
+新建 `src/main.rs`，运行 `cargo run`。客户端先用 `serde_core` 检查重复键，再用 `serde_json` 解码为 `Value`。应用启用同版 `serde_json` 的 `arbitrary_precision` 特性时，小数仍为 `Value::Number`，不放宽 JR 的数值范围。包内 `Cargo.lock` 供单独检查客户端用，应用应保留自己的锁。已有依赖缓存可用 `cargo run --offline`。
+
+```rust
+use jr_client::{Client, json};
+use std::{env, time::Duration};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let jr = Client::new(&env::var("JR_ADDRESS")?, &env::var("JR_INSTANCE")?,
+                         Some("JR_USER"), Duration::from_secs(15))?;
+    assert_eq!(jr.call("rust-demo", "count", &json!("hello"))?, 5);
+    let receipt = jr.submit("rust-quit", "count", &json!("中文"))?;
+    println!("{}", receipt.job.id);
+    Ok(())
+}
+```
+
+## 跨进程继续
+
+首次提交前记录**地址、实例、提交号**，分别对应回执或错误的 `job.address`、`job.instance`、`job.id`。两个进程用同一地址和预期实例号各自建立连接。Python 退出后 Rust 可运行 `let r = jr.wait("python-quit", None)?;`，确认 `r.status == jr_client::Status::Done` 且 `r.result == Some(json!(2))`；反过来 Python 用 `r = jr.wait("rust-quit")`，确认 `r.status == Status.DONE and r.result == 2`。服务重启会换实例号。先让管理员核实[原状态与绑定](hosting.md#保存和恢复)，再显式指定核准的新实例查询原号。
+
+| 方法 | 承诺 |
+| --- | --- |
+| `submit(id, action, value)` | 按服务端动作名（不带 `$`）提交一个动作。只返回本次回执，接管不等于完成 |
+| `query(id)` | 只查一次，不提交。查到业务失败也是一次成功查询 |
+| Python `wait(id, cancel=event)` / Rust `wait(id, Some(&flag))` | 只查原号，`queued` 或 `running` 时隔 250 ms 再查，其余状态返回回执。可省略 Python 的 `threading.Event` 或在 Rust 传 `None`。设置事件或 `AtomicBool` 在下次查询前停止等待，不会取消服务工作 |
+| `call(id, action, value)` | 提交一次，必要时查原号，只有 `done` 返回业务值。已完成的 JSON null 对应 Python `None` / Rust `Value::Null` |
+
+超时是**一次方法调用**的总预算（正数，最多一天），包括探测、读写和轮询。停止等待、超时、断线、坏回执或 404 都不能证明上游没执行；查原单，不要换号重发。
+
+Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，作业错误为 `Error`，查看 `kind`（同名驼峰枚举，如 `Kind::NotFound`）。客户端不把响应错误原文、输入或令牌拼入诊断。
+
+| 类别 | 处理 |
+| --- | --- |
+| `input` / `authorization` | 核对本地值、动作输入或服务权限，不自动换身份 |
+| `identity` / `version` / `protocol` | 服务或实例不匹配、协议号未支持、标记或回执结构损坏。停止并核实部署 |
+| `not_found` / `conflict` | 当前实例没有记录 / 同号异内容。核对原单与输入 |
+| `transport` / `service` / `timeout` / `interrupted` | 连接中断、服务错误、超过预算、调用者停止等待 |
+| `business` | `call` 遇到 `paused`、`failed`、`cancelled` 或 `unconfirmed`。看 Python 的 `error.status` 或 Rust 的 `Kind::Business(status)`，按[原单处置](hosting.md#根据回执继续)核实 |
+
+## HTTP 与 JSON 契约（v1 单动作）
+
+1. 每次 PUT 或 GET 作业前，先匿名 `GET /health`。配置令牌时，只有收到 401、有效 JSON 错误和**唯一且与预期一致**的 `X-Just-Run-Instance` 响应头，才在**同一条直连 HTTP/1.1 连接**上带 `Authorization: Bearer <令牌>` 再次探活。实例不符报 `identity`，缺头或重复报 `protocol`；均不发令牌。旧服务若不返回此头，请升级服务。客户端不跟随跳转，不重连重发。
+2. 探活成功为 200，例：`{"service":"just-run","version":1,"instance":"864f60a0-f860-486a-930b-5bb4c32741ca","admin":false}`。核对服务名、版本、期望实例和布尔权限标志后，才沿用该连接和身份请求作业。请求头 `X-Just-Run-Instance` 填预期实例号，服务在处理作业前核对，不符返回 412。
+3. `PUT /jobs/{id}`，`Content-Type: application/json`，正文如 `{"run":{"$count":"hello"}}`。提交号为 1–128 个 ASCII 字母、数字、`_`、`-` 或非首位的点；不要用 `trigger-` 加 64 位小写十六进制数。记录保留期间，同号同内容返回原单（对象键顺序无关，数组顺序有关），异内容 409。查询用 `GET /jobs/{id}`，不带正文。
+4. 正常响应为 200，例：`{"id":"sample","status":"done","items":[{"id":"default","status":"done","result":5}]}`。必须是原号、单个 `default` 项、批与项同一已知状态；`done` 必须有 `result`。项可带 `error` 字符串、`action`、`version`、`progress` 和 `reasons` 等扩展；两包只交付身份、状态和完成结果，不把进度当作结果。
+5. 错误为非成功状态码和 `{"error":"说明"}`。400/413/415 表示输入、大小或媒体类型错误，401/403 表示授权失败，404 表示查无记录，409 表示冲突，412 表示实例不符，5xx 表示服务错误。不要靠说明文字分类。
+
+所有响应（含错误）必须含 `X-Just-Run: 1` 和 `Content-Type: application/json`（允许 charset）。正文按 `Content-Length` 读取，或使用无扩展、无尾字段的 `Transfer-Encoding: chunked`。每块数据后必须有 CRLF，最后以 `0\r\n\r\n` 结束；即使 JSON 已完整，分隔符错误或缺末尾空行也按协议错误处理。
+
+仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；注意[引用与合并](request-syntax.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。值可为字符串、布尔、null、数组、对象或有限数字；整数范围 ±9007199254740991，浮点按双精度处理。精确大整数或金额请与动作约定用字符串。Rust 输入是 `&Value`；构造动态浮点值时先用 `jr_client::number(x)?`，不要直接把 NaN 或无穷交给 `json!`，它会在调用前把它们变成 null。
+
+## 类型提示试验
+
+以公开的 [Generate 输入描述](../plugins/generate/input.schema.json)为例，只比较 `profile`、`model`、`prompt`、`duration`、`backend`，不连接生成服务。两份提示由[消费工作流](../workflows/clients.ts)从同一描述生成并试用。
+
+- Python 的 `TypedDict` 要求三个字符串，`NotRequired[int]` 表示可省略时长，`NotRequired[dict[str, Json]]` 可保存 `{"seed": null}`。直接用字典，运行期不强制类型。
+- Rust 用三个 `String`、`Option<u64>` 和 `Option<Map<String, Value>>`。可选字段省略时需要显式跳过序列化；字典内的 `Value::Null` 与缺键不同。直接把普通可选字段映射成 `Option<T>` 会合并缺失和 null。
+
+这五个字段手写只需一份短声明，生成减少重复录入，但仍须指定 JSON 映射与省略规则。正则、非空白、最小时长、授权及渠道参数限制仍由服务校验。试验不覆盖媒体联合类型，不在客户端引入通用生成器。

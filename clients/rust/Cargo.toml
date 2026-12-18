@@ -1,0 +1,10 @@
+[package]
+name = "jr-client"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Just Run v1 single-action loopback client"
+
+[dependencies]
+serde_core = "=1.0.229"
+serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }

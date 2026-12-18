@@ -52,7 +52,7 @@ global-jr plugin info notes --project . --path "title format"
 global-jr plugin info notes --project . --path count
 ```
 
-第一条的 `examples` 含上面的对象；第二条有两项，与 `jr notes count --help` 一致。用 `--path` 逐级定位，也可直接给出多级路径。查[改名后的挂载点](../../docs/projects.md#组合已有命令)时，在使用方运行 `global-jr plugin info docs --project . --path "heading format"`。返回的 `invocation` 是本次入口，`declaration` 指向提供方。
+第一条的 `examples` 含上面的对象；第二条有两项，与 `jr notes count --help` 一致。`--path` 只填根命令之后的命令词，多级路径用引号包成一个参数。查[改名后的挂载点](../../docs/projects.md#组合已有命令)时，在使用方运行 `global-jr plugin info docs --project . --path "heading format"`。返回的 `invocation` 是本次入口，`declaration` 指向提供方。
 
 在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。省略占位符的文本示例按相对树根的参数处理。`--help=cli` 只转换对象示例，对象里的占位符保留原文。[直接启动的脚本](../../docs/projects.md#已有命令)自行处理帮助参数。
 

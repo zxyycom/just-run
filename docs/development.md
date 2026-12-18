@@ -112,7 +112,7 @@ try {
 | --- | --- |
 | 挂载的声明是否同时控制源码和独立命令 | [`node workflows/root-manifest.ts`](../workflows/root-manifest.ts)（需要 Bun），在临时副本中更换绑定和选项名，对比两种入口的行为与帮助 |
 | 公开声明与示例 | [`node workflows/capabilities.ts`](../workflows/capabilities.ts) 只读检查随仓声明。另跑 `node workflows/capabilities.ts count transform` 检查预览、错误定位与回调；追加 `package` 验证脱离作者目录的插件包、改名挂载和独立命令（pnpm 11.9.0、Bun、tar） |
-| 定向查找与重复调用 | [`node workflows/targeted-loading.ts`](../workflows/targeted-loading.ts) 对比点名查询、帮助、执行和全量枚举，检查重名、循环、并发首调、失败重试、契约复用及动态实参 |
+| 定向查找与重复调用 | [`node workflows/targeted-loading.ts`](../workflows/targeted-loading.ts) 对照查询和执行，检查重名、循环、并发首调与契约复用；[`node workflows/runtime-boundary.ts`](../workflows/runtime-boundary.ts) 验证跨项目转导和不同入口失败后的初始化次数 |
 | 跨项目挂载、环境与版本选择 | [`node workflows/mounts.ts`](../workflows/mounts.ts) · [`node workflows/environment.ts`](../workflows/environment.ts)（需要 Bun） · [`node workflows/versions.ts`](../workflows/versions.ts) |
 | 模板、调用快照与进程内调度 | [`node workflows/local.ts`](../workflows/local.ts) · [`node workflows/scheduled.ts`](../workflows/scheduled.ts) |
 | 清单、作用域、版本与选源 | [`node workflows/project.ts`](../workflows/project.ts) · [`node workflows/install.ts`](../workflows/install.ts) · [`node workflows/sources.ts`](../workflows/sources.ts) |
@@ -132,11 +132,11 @@ try {
 | 核对什么 | 从仓库根目录运行 |
 | --- | --- |
 | JS/TS 包外消费 | [`node workflows/embed-runtime.ts`](../workflows/embed-runtime.ts) 在空目录离线装包、运行两种示例和严格类型检查，核对三种环境、取消、关闭和丢回执后续查（pnpm 11.9.0、Bun）。加 `--cost` 额外测首次和重复调用 |
-| Python/Rust 互查原单 | [`node workflows/clients.ts`](../workflows/clients.ts) 从[文档](clients.md)提取示例，在回环服务交叉验证。需 Python 3.11+、pip、venv、预装的[构建依赖](../clients/python/pyproject.toml)及支持 2024 edition 的 Rust、Cargo 和离线依赖缓存 |
+| Python/Rust 互查原单 | [`node workflows/clients.ts`](../workflows/clients.ts) 提取[文档](clients.md)中首个 `python`、`toml`、`rust` 代码块，在临时目录离线装包、编译并用回环服务互查。需 Python 3.11+、pip、venv、预装的[构建依赖](../clients/python/pyproject.toml)及支持 2024 edition 的 Rust、Cargo 和离线依赖缓存 |
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
 | 跨项目提交、同版重载与触发 | [`node workflows/service-client.ts`](../workflows/service-client.ts) · [`node workflows/host-bindings.ts`](../workflows/host-bindings.ts) · [`node workflows/host-triggers.ts`](../workflows/host-triggers.ts) |
 | 空实例与接入 | [`node workflows/instances.ts`](../workflows/instances.ts) 核对启停、身份和受限上报；[`node workflows/attachments.ts`](../workflows/attachments.ts) 核对预览、授权、开发重载与退出 |
-| 接入归档与交付 | [`node workflows/attachment-archive.ts`](../workflows/attachment-archive.ts) 移开原项目，核对依赖、声明资源、缺件隔离、原批和待办恢复；[`node workflows/attachment-delivery.ts`](../workflows/attachment-delivery.ts) 对比包与本地发行制品的入口和规则（离线 pnpm、Bun、tar） |
+| 接入归档与交付 | [`node workflows/attachment-archive.ts`](../workflows/attachment-archive.ts) 移开原项目，核对依赖、声明资源、缺件隔离、原批和待办恢复；[`node workflows/attachment-delivery.ts`](../workflows/attachment-delivery.ts) 在临时目录打包、发布到本地目录并安装，移开作者目录后验证两种来源的入口、规则和随包程序（离线 pnpm、Bun、tar） |
 | 时间和事件 | [`node workflows/events.ts`](../workflows/events.ts) 对比进程内回调、可控时钟、服务持久订阅、受限上报与只读采样 |
 | 托管模块及依赖副本 | [`node workflows/host-dependencies.ts`](../workflows/host-dependencies.ts) 对照可选依赖、CommonJS 与 ESM 路径解析 |
 | 从安装目录复用服务动作 | [`node workflows/service-delivery.ts <第二轮构建目录>`](../workflows/service-delivery.ts) 在临时目录发布、安装，核对跨项目续查、切换回调和不同轮次的采集次数 |

@@ -25,7 +25,7 @@ exports:
           commands:
             submit <target> [input]:
               call: $submit
-              description: 提交请求文件，或指定实例名和字符串输入
+              description: 提交请求文件，或指定服务端动作名和字符串输入
               options:
                 id: {type: string, description: 指定提交号，省略时自动生成}
                 inputs: {type: boolean, description: 授权读取并补传本机素材。请求文件目录仅是相对路径基准，授权前核对目标服务、绝对路径和 ../ 指向的文件}
@@ -92,13 +92,13 @@ exports:
                 换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
                 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
                 observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
-                管理输入和预览确认步骤见随版 docs/hosting.md。
+                用 --file 传文件或标准输入。预览和确认步骤见随版 docs/attachments.md。
               examples:
                 - {action: preview-attach, file: preview.yaml}
                 - {action: attach, file: approved.json}
                 - {action: detach, file: detach.yaml}
                 - {action: observe, file: '-'}
-                - {action: set-limit, input: '{"name":"cpu","value":2}'}
+                - {action: set-limit, file: limit.json}
             fetch <digest> <path>: {call: $fetch, description: 按 SHA-256 下载到新文件}
             shutdown:
               call: $shutdown

@@ -1,6 +1,6 @@
 # 从空实例接入项目
 
-在[已运行的受信实例](instances.md#第一次启动)上，管理员选择[项目声明的服务入口](projects.md#声明服务入口)。先用 `preview-attach` 看将开放什么，核准后用 `attach` 启用。只需让已有动作响应事件，直接看[订阅和上报](#订阅和上报)。
+在[已运行的受信实例](instances.md#第一次启动)上，管理员选择[项目声明的服务入口](projects.md#声明服务入口)。用 `preview-attach` 看将开放什么，核准后用 `attach` 启用。接入自己的源码、包或发行版见[选择实现与换版](#选择实现与换版)；动作已经启用时可直接[订阅和上报](#订阅和上报)。
 
 ## 试跑余额提醒
 
@@ -16,16 +16,18 @@ $plan = $target | ConvertTo-Json | global-jr service manage preview-attach --fil
 $plan.preview | ConvertTo-Json -Depth 8
 ```
 
-核对 `project` 是刚复制的清单，`entry` 为 `watch`，`actions` 包含 `check` 和 `notify`，`rules` 只有 `low`，`removed` 为空。示例只返回提醒文字。若只需手动检查，给 `$target` 加上 `$target.entry = 'manual'` 后重新预览，此时只有 `check`，不做下面的提醒试验。
+核对 `project` 是刚复制的清单，`entry` 为 `watch`，`actions` 只有 `check` 和 `notify`，`rules` 仅一项且 `rules[0].name` 为 `low`，`removed` 为空。对照清单检查规则请求；示例只返回提醒文字。
 
-确认要运行 `watch` 后，给原输入加上核准的修订。若接入失败，停在此处，重新预览并检查差异：
+只开放手动检查时，先设置 `$target.entry = 'manual'`，重新执行上面的 `$plan = …` 和预览输出两行，确认只有 `check`、没有规则。无论选哪个入口，都给原输入加上本次核准的修订。若接入失败，停在此处，重新预览并检查差异：
 
 ```powershell
 $approved = $target + @{revision = $plan.preview.revision}
 $approved | ConvertTo-Json | global-jr service manage attach --file -
 ```
 
-核对返回的 `attachments` 有 `monitor` 且修订一致，再[上报模拟余额](../examples/monitor/observe.yaml)并按触发产生的提交号取结果：
+核对返回的 `attachments` 中有 `name: monitor` 且修订一致。若选了 `manual`，把 `run: {$check: 19}` 存为 `check.yaml`，执行 `global-jr batch submit --id manual-1 check.yaml`、`global-jr batch wait manual-1`，核对首项结果为数字 `19`，然后[退出接入](#退出接入)。
+
+选了 `watch` 时，[上报模拟余额](../examples/monitor/observe.yaml)并按触发产生的提交号取结果：
 
 ```powershell
 global-jr service manage observe --file ./monitor/observe.yaml
@@ -48,7 +50,7 @@ if ($id) { global-jr batch wait $id }
 | `name` | 接入名，默认取依赖别名或项目名。用于查看和移除；服务中的动作和规则名仍按声明命名，冲突时拒绝 |
 | `dev` | 只对受信的本地源码显式设为 `true`。监听已选源码，实现变化自动检查并重载，不覆盖新增授权 |
 
-1. 执行 `global-jr service manage preview-attach --file target.yaml`。服务准备所选动作的文件，不求值业务模块。核对 `preview` 中的来源 `kind`、`version`、入口、动作、规则、初始占用 `uses` 和将移除的动作 `removed`。规则请求和资源清单要对照受信项目核实；预览不是代码审计。
+1. 执行 `global-jr service manage preview-attach --file target.yaml`。服务按声明检查触发规则引用的动作和额度，不执行模块。核对 `preview` 中的来源 `kind`、`version`、入口、动作、规则、初始占用 `uses` 和将移除的动作 `removed`。实际输入仍在触发时校验；业务代码和资源清单由部署方核实。
 2. 管理员批准后，将原输入另存为 `approved.yaml`，增加字段 `revision`，值取 `preview.revision`。用 `global-jr service manage attach --file approved.yaml` 启用。此时会加载实现，可能立即触发到期规则。用 `global-jr service manage inspect` 核对 `attachments` 和 `plugins`。
 3. 换包或切换发行版本后，沿用同一 `project`、`alias` 和接入名重新预览、确认。新提交采用新绑定，在途任务和已登记待办沿用原绑定。`dev: true` 信任选定源码的实现变动；变更依赖、资源范围、清单或规则时重新授权。自动重载失败保留旧绑定，查看 `attachments[].error`。
 
@@ -56,7 +58,9 @@ if ($id) { global-jr batch wait $id }
 
 ## 订阅和上报
 
-要让已启用的 `check` 响应事件，管理员将下面的持久订阅保存为 `signal.yaml`。订阅随服务状态恢复。只需进程内回调时用 [`createEvents`](../packages/runtime/README.md#本地事件和计时)。
+管理员用 `actions` 限定订阅可调用的已启用动作，包括嵌套动作和回调。`when` 按[触发条件](hosting.md#选择触发条件)填写。订阅随服务状态恢复；只需进程内回调时用 [`createEvents`](../packages/runtime/README.md#本地事件和计时)。
+
+例如，让上例的 `check` 响应 `refreshed` 事件。保存为 `signal.yaml`：
 
 ```yaml
 name: signal
@@ -87,7 +91,7 @@ plugins:
   sample: {module: ./monitor/account.mjs#check, readOnly: true}
 ```
 
-`subscribe`、`unsubscribe` 需要管理权，`emit` 对应终端的 `event`，`observe` 可以用只读动作取值。它们只连接已有服务，不使用本机管理密钥。按实际地址和已授权的 `balance/demo` 上报身份准备 `report.yaml`：
+`subscribe`、`unsubscribe` 需要管理权，`emit` 对应终端的 `event`，`observe` 可以用只读动作取值。它们沿用[客户端动作的连接方式](hosting.md#用动作提交和查询)。默认空实例只有本机管理密钥；先按[受限上报](instances.md#管理输入和受限上报)配置 `JR_REPORT` 并确认 `watch` 已启用，再按实际地址准备 `report.yaml`：
 
 ```yaml
 run:
@@ -106,7 +110,7 @@ run:
 
 ## 退出接入
 
-先取消引用这些动作的动态订阅；清单规则则随接入移除。只做过余额提醒时跳过第一行。最后一行只用于自己的独立测试实例：
+先取消引用这些动作的动态订阅；清单规则随接入移除。未注册 `signal` 时跳过第一行。最后一行只用于自己的独立测试实例：
 
 ```powershell
 @{name='signal'} | ConvertTo-Json | global-jr service manage unsubscribe --file -

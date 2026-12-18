@@ -1,16 +1,24 @@
 # 用 Python 或 Rust 调用 JR
 
-已有一个受信的本机 JR 服务时，从**同一版完整交付目录**取 [Python 包](../clients/python/pyproject.toml)或 [Rust crate](../clients/rust/Cargo.toml)。这里的 0.1.0 客户端使用 JR HTTP **协议 1**，不按服务的软件版本推断兼容性。调用端不需要 Node、JR 命令、项目清单或插件。服务负责开放动作、校验输入与保存结果。
+从 JR 完整发行版取 [Python 包](../clients/python/pyproject.toml)或 [Rust crate](../clients/rust/Cargo.toml)，连接已运行的受信本机服务。两个客户端每次只提交一个动作，也能按原号互查结果。调用端无需 Node、JR 命令或项目清单。
+
+客户端 `0.1.0` 使用 JR HTTP **协议 1**。带令牌时还要求匿名探活的 401 响应提供[实例身份头](#http-与-json-契约v1-单动作)；仅凭服务软件版本或协议号不能确认兼容。
 
 ## 准备连接
 
 请部署方提供以下三项，放到调用进程的环境里：
 
 - `JR_ADDRESS`：明确授权的 `127.0.0.1:端口`、`[::1]:端口` 或 `localhost:端口`（固定到 IPv4）。可带 `http://`，不用代理或重定向。这两个包只实现**直连回环**，不接受外部地址、路径、用户信息或查询串。
-- `JR_INSTANCE`：部署方核实的本次进程的 `instance`，不是动作名。不要连接时把响应里的任意实例自动当作期望值。
+- `JR_INSTANCE`：部署方核实的 `health.instance`（本次进程身份），不是 `--instance` 使用的配置名 `default`。不要把未经核实的探活结果当作期望值。
 - `JR_USER`：这个服务的普通用户令牌，由部署方安全注入；只传**变量名**给包。不要写入脚本、命令参数、版本库或日志。令牌限非空 ASCII 可见字符，不含空格。只给可信的地址使用；探测能识别误连，不是端口持有者的密码学证明。
 
-要自己试跑，在[计数示例](hosting.md#本机示例)的服务配置顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，启动前给服务进程注入两个不同的一次性值。由管理员用 `global-jr service health --config .local/service.yaml --token-env JR_USER` 核实进程与 `admin: false`，把地址和返回的实例号告诉调用方。两端都只需普通身份。仅在明确允许匿名直连的单机服务上，才把下面的令牌变量名改为 Python 的 `None` 或 Rust 的 `None`。不读取本机管理凭据。
+**自行试跑**：两个示例都需要接收字符串、返回长度的 `count`。固定提交号只用于新测试服务；实际调用前[另选并保存提交号](#跨进程继续)。
+
+1. 按[本机示例](hosting.md#本机示例)准备文件。在 `.local/service.yaml` 顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，给服务进程注入两个不同的一次性值，再运行 `global-jr serve .local/service.yaml`。
+2. 在同一目录的另一终端注入相同的 `JR_USER`，用 `global-jr service health --config .local/service.yaml --token-env JR_USER` 核对 `instance` 与启动回执一致、`admin: false`。按上述三项给调用端配置地址、进程身份和普通令牌。
+3. 试完并核对原单后，管理员在服务工作目录执行 `global-jr service shutdown --config .local/service.yaml --token-env JR_ADMIN`。
+
+若已有明确允许匿名直连的单机服务，两个示例的令牌参数都改传 `None`。客户端不会读取本机管理密钥。
 
 ## Python
 
@@ -18,19 +26,20 @@
 
 ```powershell
 python -m venv .venv
-.venv/Scripts/python -m pip install ./clients/python
+./.venv/Scripts/python -m pip install ./clients/python
 ```
 
 构建依赖固定为 `setuptools==82.0.1`，运行时仅用标准库。离线时，在已备好该构建依赖的环境里先执行 `python -m pip wheel --no-index --no-build-isolation --no-deps -w wheels ./clients/python`，再用虚拟环境的 pip 执行 `install --no-index --find-links wheels jr-client`。
 
-保存为 `demo.py`，用虚拟环境的 Python 运行。以下固定编号仅供同一个测试服务首次试用；真实任务请先选定并持久保存自己的提交号。
+保存为 `demo.py`，运行 `./.venv/Scripts/python demo.py`。先核对计数为 `5`，再提交第二项，输出 `python-quit`。
 
 ```python
 import os
 from jr_client import Client, Status
 
 jr = Client(os.environ["JR_ADDRESS"], os.environ["JR_INSTANCE"], "JR_USER", timeout=15)
-assert jr.call("python-demo", "count", "hello") == 5
+if jr.call("python-demo", "count", "hello") != 5:
+    raise RuntimeError("count 应返回 5")
 receipt = jr.submit("python-quit", "count", "中文")
 print(receipt.job.id)
 ```
@@ -49,7 +58,7 @@ edition = "2024"
 jr-client = { path = "clients/rust" }
 ```
 
-新建 `src/main.rs`，运行 `cargo run`。客户端先用 `serde_core` 检查重复键，再用 `serde_json` 解码为 `Value`。应用启用同版 `serde_json` 的 `arbitrary_precision` 特性时，小数仍为 `Value::Number`，不放宽 JR 的数值范围。包内 `Cargo.lock` 供单独检查客户端用，应用应保留自己的锁。已有依赖缓存可用 `cargo run --offline`。
+新建 `src/main.rs`，运行 `cargo run`（已有依赖缓存可用 `cargo run --offline`）。计数为 `5` 后再提交第二项，输出 `rust-quit`。包内 `Cargo.lock` 供单独检查客户端用，应用应保留自己的锁。
 
 ```rust
 use jr_client::{Client, json};
@@ -67,7 +76,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## 跨进程继续
 
-首次提交前记录**地址、实例、提交号**，分别对应回执或错误的 `job.address`、`job.instance`、`job.id`。两个进程用同一地址和预期实例号各自建立连接。Python 退出后 Rust 可运行 `let r = jr.wait("python-quit", None)?;`，确认 `r.status == jr_client::Status::Done` 且 `r.result == Some(json!(2))`；反过来 Python 用 `r = jr.wait("rust-quit")`，确认 `r.status == Status.DONE and r.result == 2`。服务重启会换实例号。先让管理员核实[原状态与绑定](hosting.md#保存和恢复)，再显式指定核准的新实例查询原号。
+首次提交前记录**地址、进程身份、提交号**，对应回执中的 `job.address`、`job.instance`、`job.id`。另一个进程使用同一地址和预期身份创建客户端，将示例中创建 `jr` 后的提交代码换成以下查询，保留 Rust 的 `Ok(())`：
+
+| 已退出的提交方 | 接续方只查原号 | 核对结果 |
+| --- | --- | --- |
+| Python | Rust：`let r = jr.wait("python-quit", None)?;` | `r.status == jr_client::Status::Done` 且 `r.result == Some(json!(2))` |
+| Rust | Python：`r = jr.wait("rust-quit")` | `r.status == Status.DONE and r.result == 2` |
+
+服务重启会换进程身份。先让管理员核实[原状态与绑定](hosting.md#保存和恢复)，再显式指定核准的新身份查询原号。
 
 | 方法 | 承诺 |
 | --- | --- |
@@ -98,7 +114,9 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 
 所有响应（含错误）必须含 `X-Just-Run: 1` 和 `Content-Type: application/json`（允许 charset）。正文按 `Content-Length` 读取，或使用无扩展、无尾字段的 `Transfer-Encoding: chunked`。每块数据后必须有 CRLF，最后以 `0\r\n\r\n` 结束；即使 JSON 已完整，分隔符错误或缺末尾空行也按协议错误处理。
 
-仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；注意[引用与合并](request-syntax.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。值可为字符串、布尔、null、数组、对象或有限数字；整数范围 ±9007199254740991，浮点按双精度处理。精确大整数或金额请与动作约定用字符串。Rust 输入是 `&Value`；构造动态浮点值时先用 `jr_client::number(x)?`，不要直接把 NaN 或无穷交给 `json!`，它会在调用前把它们变成 null。
+仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；[引用与合并](request-syntax.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。两个客户端都按完整 JSON 正文检查嵌套深度（根为 0，最多 100）。数字必须有限且绝对值不超过 `9007199254740991`，浮点按双精度处理；精确大整数或金额请与动作约定用字符串。
+
+Rust 输入是 `&Value`。构造动态浮点值时先用 `jr_client::number(x)?`，直接把 NaN 或无穷交给 `json!` 会在调用前变成 null。启用同版 `serde_json` 的 `arbitrary_precision` 时，小数仍为 `Value::Number`，数值范围不变。
 
 ## 类型提示试验
 

@@ -54,7 +54,7 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
   checkId(id);
   if (inputs !== undefined && typeof inputs !== "boolean") throw new Error("inputs 需要布尔值");
   if (input !== undefined) {
-    if (typeof input !== "string" || typeof target !== "string") throw new Error("需要实例名和字符串输入");
+    if (typeof input !== "string" || typeof target !== "string") throw new Error("需要服务端动作名和字符串输入");
     checkName(target, "target");
   }
   let request: Json = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };

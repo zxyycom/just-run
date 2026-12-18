@@ -6,6 +6,8 @@
 
 在同一用户、同一个受保护的 `JR_HOME` 下操作。选择空闲回环端口。以下示例创建 `default` 并授权按需启动；若只允许显式启动，省略 `--auto-start`，在首次查询前执行 `global-jr service start`。
 
+若待接入的动作声明了 `uses`，或规则监测共享额度，先在 `configure` 返回的配置文件里设置对应的 `init.limits`（如 `init: {limits: {cpu: 2}}`），再首次启动。[已有状态](hosting.md#保存和恢复)不会重新读取 `init`，`set-limit` 只能调整已有额度。
+
 ```powershell
 # 部署方只做一次；不覆盖已有配置，也不启动服务
 global-jr service configure --listen 127.0.0.1:7310 --auto-start
@@ -29,7 +31,7 @@ global-jr service health --connect-only
 
 ## 选择与启停
 
-- `service`、`batch` 不带目标时用 `default`。用 `service configure lab --listen 127.0.0.1:7311` 新建另一实例，`service start --instance lab` 显式后台启动，`service shutdown --instance lab` 只关它。显式目标相互排斥，找不到时不回退到其他实例。
+- 用 `global-jr service configure lab --listen 127.0.0.1:7311` 新建另一实例，`global-jr service start --instance lab` 显式后台启动，`global-jr service shutdown --instance lab` 只关它。`--instance` 填配置名（如 `lab`），不是探活返回的进程身份。找不到指定目标时不回退到其他实例。
 - 环境目录默认为 `~/.jr`。设置 `JR_HOME` 时用本机绝对路径。具名实例只从 `JR_HOME/instances/<名称>/service.yaml` 读取。名称用小写字母开头，可带数字、短横线、下划线，最多 64 位，避开设备名。确保环境目录只有当前用户可写，Windows 请核对目录 ACL；不要放在项目版本控制下。
 - 配置含 `listen`、相对状态路径 `state`、`autoStart` 和 `auth.local: true`。同目录下的 `admin.key` 是本机密钥，不要展示、提交或复制给上报方。保留整个目录以复用已有状态。不要让不同服务共享状态目录。发现或校验失败时核对目录权限、配置、端口占用和原服务，不要删除状态重新提交。
 - 按配置前台运行用 `global-jr serve <配置路径>`，后台启动用 `global-jr service start --config <配置路径>`。连接时显式指定 `--config` 或 `--connect` 的行为见[连接选项](hosting.md#准备与连接)。
@@ -51,7 +53,7 @@ auth:
     - {tokenEnv: JR_REPORT, source: balance, object: demo}
 ```
 
-启动实例并由管理员接入 `watch`。将 `{"source":"balance","object":"demo","sequence":2,"value":30,"dryRun":true}` 保存为 `sample.json`。上报方按实际端口任选一行验证权限和规则匹配：
+启动实例，由管理员确认 `watch` 已接入。上报方在自己的进程中注入同一份 `JR_REPORT`，将 `{"source":"balance","object":"demo","sequence":2,"value":30,"dryRun":true}` 保存为 `sample.json`，按实际端口任选一行验证权限和规则匹配：
 
 ```powershell
 global-jr service manage observe --file sample.json --connect 127.0.0.1:7310 --token-env JR_REPORT

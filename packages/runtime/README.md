@@ -24,7 +24,7 @@ try {
 
 保留上例的 `try … finally`，替换导入和创建 `jr` 的两行即可。三个环境都用 `await jr.call("count", "hello")` 取业务值。
 
-**用项目清单**：在 `jr.yaml` 写 `exports: {actions: {count: ./text.mjs}}`，同目录的 `text.mjs` 写 `export default text => text.length;`。只打开受信项目，先恢复它的依赖。
+**用项目清单**：在 `jr.yaml` 写 `exports: {actions: {count: ./text.mjs}}`，同目录的 `text.mjs` 写 `export default text => text.length;`。只打开受信项目，先恢复它的依赖。这里的 `count` 接收字符串；若改用 JR 笔记项目，按它的声明传 `{text: "hello"}`。
 
 ```js
 import { openProject } from "@just-run/runtime/project";
@@ -41,15 +41,23 @@ const jr = await connectService({ instance: "default" });
 // 或 const jr = await connectService({ connect: "127.0.0.1:7310", tokenEnv: "JR_USER" });
 ```
 
-显式地址必须可信。每次操作都核对原实例；旧版协议没有实例头时，在同一连接核对探活正文。服务重启后请先核实状态目录和原单，再重新连接。
+`instance: "default"` 指向本机 `JR_HOME/instances/default/service.yaml`，需要本机管理密钥。显式地址只选受信目标；非回环连接必须用 HTTPS 和 `tokenEnv`。连接成功后，`jr.target` 是配置名或地址，`jr.instance` 是本次服务进程的身份。每次操作都核对进程身份；旧版 v1 服务没有实例头时，Node 客户端在同一连接核对探活正文。
 
 ## 中断与关闭
 
-服务调用前保存 `jr.target`、`jr.instance` 和自选的唯一提交号 `id`。`await jr.call(name, input, {id})` 等结果；`await jr.submit(name, input, {id})` 先取回执。只有提交可以省略编号。中断时核对 `ServiceError` 的 `id`、`stage` 和 `status`，连回原服务用 `await jr.query(id)` 查一次。只有 `done` 才取 `items[0].result`。不要换号重发或改在本地执行。
+服务的 `call` 和 `submit` 都会提交一次，省略 `id` 时自动生成。需要跨进程接续时，发送前保存 `jr.target`、`jr.instance` 和自选的唯一提交号 `id`。
 
-提交前被拒是 `rejected`，提交后未收到可靠回执是 `unknown`。已获回执后查询授权失效是 `stage: "wait"`、`status: "interrupted"`，不表示提交失败。本地动作保存过接续信息后，取消未获确认或普通异常会返回 `unconfirmed`，需核对上游，不要直接重发。
+| 目的 | 服务方法 |
+| --- | --- |
+| 等业务值 | `await jr.call(name, input, {id})`，只有 `done` 返回业务值；暂停、失败、取消或受理不明时抛出 `ServiceError` |
+| 先取回执 | `await jr.submit(name, input, {id})`，记录回执的 `id` 和 `status` |
+| 查一次原单 | `await jr.query(id)` 必须传原号。仅在回执为 `done` 时取 `items[0].result` |
 
-`call` 的选项可传 `signal` 请求中止本地工作或停止等待远端响应。`close()` 拒绝新调用，本地等待结算，服务连接只停止本方等待。
+从 `@just-run/runtime/service` 导入 `ServiceError`，核对错误中的 `target`、`instance`、`id` 和已知的 `action`，结合 `stage` 和 `status` 判断。提交被明确拒绝是 `rejected`，未收到可靠回执是 `unknown`。等待时授权失效是 `stage: "wait"`、`status: "interrupted"`，不表示提交失败。中断后连回原服务查原号；服务重启后先核实状态目录和新进程身份。不要换号重发或改在本地执行。
+
+本地动作保存过接续信息后，取消未获确认或普通异常会使 `call` 抛出带 `status: "unconfirmed"` 的错误，需核对上游。
+
+`call` 的选项可传 `signal` 请求中止本地工作或停止等待远端响应。`close()` 拒绝新调用，本地等待结算，服务连接只停止本方等待（`status: "closed"`），不取消服务端工作。
 
 ## 本地事件和计时
 

@@ -49,10 +49,10 @@ exports:
 | 配置 | 作用 |
 | --- | --- |
 | `version` | 动作默认沿用项目版本，源码项目未指定时为 `local`。托管时，源码联调、直接包与发行版的[选版和重载规则](hosting.md#激活项目动作)不同 |
-| `slots` | 声明嵌套调用的位置，如 `/media/*/from`，`*` 匹配数组项。槽外的 `$实例名` 按数据传递 |
+| `slots` | 声明嵌套调用的位置，如 `/media/*/from`，`*` 匹配数组项。槽外的 `$动作名` 按数据传递 |
 | `opaque` | 用相对动作输入的 JSON Pointer 数组声明由接收方解释的数据。例如 `opaque: [/request]` 让外层[不展开内层请求的引用与合并](request-syntax.md#引用与合并)。它不声明调用槽，也不免除输入校验 |
 | `callbacks` | 由调用方在 `ctx.call` 时提供实参的[回调槽位](#回调参数)，可分别约束实参和返回值 |
-| `readOnly` | 标明只读实例，允许 `ctx.get` 取值。只读实例和求键阶段也只能调用只读动作 |
+| `readOnly` | 标明只读动作，允许 `ctx.get` 取值。只读动作和求键阶段也只能调用只读动作 |
 | `schema`、`resultSchema` | 分别校验输入与产出，替换输入时再校验一次。动作与回调都可[复用 Schema](#复用-schema) |
 | `uses` | 声明执行开始时的占用；嵌套调用同样生效 |
 
@@ -99,7 +99,7 @@ JR 取出整个 `pair` 就停止展开。这里的 `$ref` 由 JSON Schema 解释
 - 函数把原字段传给 `await ctx.get(input.text)`，取得直接值或只读动作的结果。取用时才检查结果能否作为这里的字符串，即使结果来自复用。若用 `propertyNames` 明确限制可选的 `$动作名`，限制的是调用表达式本身。
 - 要调用非只读动作，用 `await ctx.call(input.text)`。即使用第二个参数整体替换输入，原输入也要通过预检。只想先选目标、等调用时再传实参，用[回调参数](#回调参数)。
 
-同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按实例名、版本和键共享在执行的调用或成功结果。托管源码和直接包还会区分本次引用的实际实现，不能只看版本号。不同授权范围应隔离运行时。
+同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按动作绑定、版本和键共享在执行的调用或成功结果。托管源码和直接包还会区分本次引用的实际实现，不能只看版本号。不同授权范围应隔离运行时。
 
 新提交号不保证重新取样。要让同一轮内共享、下一轮重新读取，把轮次和影响采样的对象等字段纳入键，见[排序示例](../examples/README.md#两个项目共用一次提交)。
 
@@ -150,7 +150,7 @@ callbacks:
 2. 新外发前用 `await ctx.faults.wait(name, ctx.signal)` 等待放行。异步准备后，紧邻发送前再用 `ctx.faults.stopped(name)` 检查全部所需依赖；若已停发，回到等待步骤。
 3. 按回包顺序同步调用 `ctx.faults.observe(name, reason)`，传入[固定原因](../src/model.ts)或用 `null` 打断连续计数。随仓 Generate 已实现[提交分类与图床核验](../examples/generate/references/protocol.md#给提交错误分类)。
 
-在嵌入式运行时中，用 `runtime.faults.inspect()` 查看故障，核实后用 `await runtime.faults.restore(name)` 解除停发。托管服务由[管理员恢复](hosting.md#管理员恢复)。
+在 `createRuntime` 或 `openProject` 返回的本地环境中，用 `jr.faults.inspect()` 查看故障，核实后用 `await jr.faults.restore(name)` 解除停发。托管服务由[管理员恢复](hosting.md#管理员恢复)。
 
 ## 嵌入运行时
 
@@ -194,14 +194,12 @@ try {
 ```
 
 - 插件内部用 `ctx.get` 和 `ctx.call`，继承当前调用的只读限制、校验、取消与额度；不要另建环境绕开这些约束。`limits` 在同一环境的调用间共享。
-- 同名环境各自持有绑定、结果和故障状态。普通调用每次执行；只有显式 `key` 才跨次共享工作及成功结果。返回值隔离，改动不会污染后续调用。键空间持续增长的应用应规划环境寿命。
+- 各本地环境独立持有绑定、结果和故障状态。普通调用每次执行；只有显式 `key` 才跨次共享工作及成功结果。返回值隔离，改动不会污染后续调用。键空间持续增长的应用应规划环境寿命。
 - `close()` 可重复调用，立即拒绝新调用。本地等待进行中的工作结算，不强停；需要中止时由调用方触发 `AbortController`，插件须响应 `ctx.signal`。应用自有的句柄和模块级资源仍由应用释放。本地不自动落盘，需要跨进程接续时用[托管服务](hosting.md#保存和恢复)。
 - 进程内的[事件订阅和计时器](../packages/runtime/README.md#本地事件和计时)由应用独立释放。客户端退出后仍要生效时，改用[服务订阅](attachments.md#订阅和上报)。
 
 ### 中断后先查原单
 
-服务调用可在选项中指定 `id`，否则在发送前生成。只需受理回执时用 `await jr.submit("count", "hello", { id: "check-1" })`。要取当前回执用 `await jr.query("check-1")`；它不等待终态。收到 `done` 后取 `items[0].result`。
-
-服务调用抛出的 `ServiceError`（从 `/service` 导入）保留 `target`、`instance`、`id`、`action`、`stage` 和 `status`。提交响应不明为 `unknown`，等待中断为 `interrupted`，本方关闭为 `closed`，请求被拒为 `rejected`。已受理的 `paused`、`failed`、`cancelled`、`unconfirmed` 按[回执处置](hosting.md#根据回执继续)。中止等待和关闭连接都不会停止服务端任务。保留原连接参数，重新连接原服务后查同一个提交号；不要把断线当成未受理，也不要换号重发。
+`connectService` 返回的环境还提供 `submit` 和 `query`。例如，先用 `await jr.submit("count", "hello", { id: "check-1" })` 取回执，中断后用 `await jr.query("check-1")` 查原单。关闭连接只停止本方等待，不取消服务端工作。按[包内错误说明](../packages/runtime/README.md#中断与关闭)区分提交未确认和等待中断，再按[回执状态](hosting.md#根据回执继续)处理。
 
 完整安装与行为验证见[开发与复跑说明](development.md#维护与复跑)。

@@ -29,5 +29,5 @@ defs:
       version: $/defs/version
     exclusive: [config, version]
     help: |
-      target 是请求文件；提供 input 时，target 是实例名，input 按字面字符串传入。
+      target 是请求文件；提供 input 时，target 是本地动作名，input 按字面字符串传入。
       选项放在 target 前。预检也会加载模块，请仅使用受信配置。

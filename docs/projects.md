@@ -13,7 +13,7 @@
 | `defaultAction` | 指定[默认动作](#包依赖与默认动作) | 填公开动作名。使用方可以直接按依赖别名调用 |
 | `exports.actions` | 公开动作 | 动作名 → 模块、具名函数、组合请求或本地[原生命令](plugins.md#原生命令)。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
 | `examples` | 提供[调用样本](#查公开入口) | 在项目、动作或命令节点上写数组。动作写业务输入，命令写参数对象，纯分组可写指路文本 |
-| `exports.triggers` | 提供[自动触发规则](hosting.md#自动触发) | 规则名 → `{objects, when, request}`。常驻服务按部署配置选用，声明本身不启动任务 |
+| `exports.triggers` | 提供[自动触发规则](hosting.md#自动触发) | 规则名 → `{objects, when, request}`。由服务入口或服务配置选用，声明本身不启动任务 |
 | `exports.services`、`defaultService` | 为托管选择一组公开动作与规则 | 服务入口名 → `{actions: [动作名], triggers: [规则名]}`。至少一个本项目公开动作，规则可省略，两份名单各自不重复。见[声明与接入](#声明服务入口) |
 | `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址、[直接包依赖](#包依赖与默认动作)或[发行项目名](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
 | `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](#组合已有命令) |
@@ -41,7 +41,7 @@
 
 例如[监测项目](../examples/monitor/jr.yaml)在 `exports.services` 中提供两种选择：`manual: {actions: [check]}` 只开放检查，`watch: {actions: [check, notify], triggers: [low]}` 还启用提醒。动作取自 `exports.actions`，规则取自 `exports.triggers`。顶层 `defaultService: watch` 只在接入时省略 `entry` 才生效，不改变 `defaultCli` 或 `defaultAction`。
 
-用 [`project inspect`](#读取展开后的清单) 查声明。部署方在选定的实例上[预览并确认接入](attachments.md#试跑余额提醒)，再用 [`service manage inspect`](hosting.md#管理服务) 查实际启用的动作和规则。
+在提供方根目录用 [`global-jr project inspect`](#读取展开后的清单) 查声明。入口中的规则只能使用该入口选中的动作，嵌套动作和回调也要列入 `actions`。部署方在选定的实例上[预览并确认接入](attachments.md#试跑余额提醒)，再用 [`global-jr service manage inspect`](hosting.md#管理服务) 查实际启用的动作和规则。
 
 ## 指定项目默认命令树
 
@@ -184,7 +184,7 @@ global-jr plugin info notes --project . --path count
 jr notes count --help=cli
 ```
 
-前两条的 `examples[0]` 都是 `{"text":"Quick start"}`，第三条将它显示为 `jr notes count "Quick start"`。执行该命令得到 `11`。在[使用方](#本地项目)用 `global-jr plugin info count --alias book --project .` 查询，动作名变为 `book.count`，输入不变。该项目声明了 `defaultAction: count`，所以请求也可写成 `run: {$book: {text: "Quick start"}}`。
+前两条的 `examples[0]` 都是 `{"text":"Quick start"}`，第三条将它显示为 `jr notes count "Quick start"`。执行该命令得到 `11`。在[使用方](#本地项目)用 `global-jr plugin info count --alias book --project .` 查询，动作名变为 `book.count`，输入不变。笔记项目声明了 `defaultAction: count`，所以使用方也可写 `run: {$book: {text: "Quick start"}}`。
 
 - **动作**：数组里的每一项直接作为动作输入。要传一次数组，写 `examples: [[1, 2]]`。即使输入含 `input`、`expected`，它们仍是业务字段。验收条件和预期另存，不包装或改写样本。
 - **命令树**：按[当前节点的参数规则](../plugins/cli/README.md#给命令写帮助和示例)写对象，纯分组可写指路文本。子命令单独查询，不把父级示例当成子命令的输入。

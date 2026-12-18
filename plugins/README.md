@@ -32,7 +32,7 @@
 
 `plugin list` 返回入口摘要数组。按 `kind`（`cli` 或 `action`）、`name`、`project` 和 `version` 定位入口，`description` 说明用途。查源时还有 `source`。
 
-`project info` 的 `entries` 列出提供方的命令和动作。`defaultCli`、`defaultAction` 和 `defaultService` 分别选择默认命令树、动作和服务入口。服务入口与规则的声明查 `project inspect`，启用情况查 [`service manage inspect`](../docs/hosting.md#管理服务)。
+`project info` 的 `entries` 列出提供方的命令和动作。按声明读取 `defaultCli`、`defaultAction` 和 `defaultService`，分别表示默认命令树、动作和服务入口。查本地服务声明用 [`global-jr project inspect <提供方清单>`](../docs/projects.md#声明服务入口)；通过使用方别名接入时查[接入预览](../docs/attachments.md#选择实现与换版)，实际启用情况查 [`global-jr service manage inspect`](../docs/hosting.md#管理服务)。
 
 查已接入的项目时，`alias` 对应使用方清单里的别名，`directory` 指向[本机资料](../docs/installation.md#查阅本机文档)所在的实际目录。路径引用的 `source` 是清单路径；JR 发行依赖显示源名或清单地址；包依赖显示 `pnpm:包名`，另有实际的 `packageVersion`，不一定等于 JR 清单的 `version`。
 

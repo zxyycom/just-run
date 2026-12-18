@@ -19,7 +19,7 @@ description: 用 Just Run（jr）查询、预览和调用动作，接入函数�
 
 ## 选对项目和入口
 
-使用终端时先运行 `global-jr check`。下文随版路径都相对返回的 `readme` 所在目录。只有 `just-run.min.mjs` 时，用 Node.js 24.18+，为本次调用将 `JR_INVOKED_AS` 设为 `jr` 或 `global-jr`，用 `node <文件绝对路径> …` 代替相应命令。单文件内含本 Skill；需要配套示例或客户端目录时取同版完整发行版。
+使用终端时先运行 `global-jr check`。返回 `readme` 时，从它所在的目录查下文随版文件。只有 `just-run.min.mjs` 时，用 Node.js 24.18+，为本次调用将 `JR_INVOKED_AS` 设为 `jr` 或 `global-jr`，用 `node <文件绝对路径> …` 代替相应命令。单文件内含本 Skill；需要配套示例或客户端目录时取同版完整发行版。
 
 - **当前项目**：`jr` 选择向上最近的 `jr.yaml`。有 `defaultCli` 时用 `jr <子命令>`，否则用 `jr <导出名> …`。项目缺命令会报错，找不到项目才使用全局环境。
 - **全局工具**：`global-jr --help` 查管理命令，`global-jr plugin list` 查全局依赖的命令。全局启用的工具仍要在使用方声明才能作为项目动作调用。
@@ -29,7 +29,7 @@ description: 用 Just Run（jr）查询、预览和调用动作，接入函数�
 
 - `global-jr plugin info <名称> --kind action --project .`：查 `schema`、`resultSchema`、`slots`、`callbacks` 和 `examples`。每个示例是一份输入，不是执行授权。换回调先查目标契约，再用新绑定预览。
 - `global-jr plugin info notes --path "title format" --project .`：按实际挂载路径查命令。用 `invocation` 看调用方式，`declaration` 看原声明。
-- 使用方只导出了自己的入口时，用 `global-jr project info <别名> --project .` 查直接依赖，再用 `global-jr plugin info <原动作名> --alias <别名> --kind action --project .` 查提供方。请求写 `$别名.原动作名`，示例里的嵌套动作名也要按使用方绑定调整。
+- 使用方未导出依赖动作时，用 `global-jr project list --project .` 找直接依赖别名，`global-jr project info <别名> --project .` 查来源和入口，再用 `global-jr plugin info <原动作名> --alias <别名> --kind action --project .` 查契约。请求写 `$别名.原动作名`，示例里的嵌套动作名也要按使用方绑定调整。
 
 ## 写一个临时插件
 
@@ -93,7 +93,10 @@ exports:
 
 本地用 `global-jr run` 等当前进程执行完毕。动作返回 Promise 不代表能在客户端退出后继续工作。要交给常驻服务，先确认目标、权限及服务已启用的动作。**等待只查询原批次**，停止等待不会取消托管任务。
 
-下表假设服务已运行。终端的 `--config service.yaml` 可换为 `--instance 名称`，省略目标使用已配置的 `default`；只连接、不允许启动时加 `--connect-only`。客户端动作只连接已有服务，不取用本机管理密钥；受保护的地址还需 `tokenEnv` 指定令牌变量名。
+下表假设服务已运行。先核对两种入口是否指向同一服务：
+
+- **终端**：`--config service.yaml` 可换为 `--instance 配置名` 或 `--connect 地址`。终端和请求都未指定目标时用已配置的 `default`。只连接、不允许启动时加 `--connect-only`。
+- **客户端动作**：用 `config`（相对调用目录）或 `connect`，都省略时直连 `127.0.0.1:7310`。只连接已有服务，不取用本机管理密钥；受保护的服务另需 `tokenEnv` 指定令牌变量名。本地预览只检查外层调用。
 
 | 目的 | 在终端用 `global-jr batch` | 在请求里用客户端动作 |
 | --- | --- | --- |
@@ -126,13 +129,15 @@ try { console.log(await jr.call("count", "hello")); }
 finally { await jr.close(); }
 ```
 
-复用清单用 `@just-run/runtime/project` 的 `await openProject("./jr.yaml")`。调用已授权实例用 `@just-run/runtime/service` 的 `await connectService({ instance: "default" })`。服务中断先查 `await jr.query(id)`，不改用本地重试。TS 示例和进程内 `createEvents` 见 `packages/runtime/README.md`；Python 和 Rust 见 `docs/clients.md`。
+复用受信清单用 `@just-run/runtime/project` 的 `await openProject("./jr.yaml")`。调用已授权实例用 `@just-run/runtime/service` 的 `await connectService({ instance: "default" })`，可能按配置启动。需接续时先保存目标、进程身份和提交号 `id`，传给 `jr.call(name, input, {id})` 或 `jr.submit(name, input, {id})`。中断后用 `await jr.query(id)` 查原服务，不改用本地重试。
+
+TS 示例和进程内 `createEvents` 见 `packages/runtime/README.md`。Python 和 Rust 只直连已有的本机回环服务，按 `docs/clients.md` 提供地址、核准的进程身份和令牌变量名。
 
 ### 接入项目与订阅事件
 
 1. 用 `global-jr service health --connect-only` 核对默认实例。首次部署获授权后，选空闲回环端口，用 `global-jr service configure --listen 127.0.0.1:7310` 创建配置，`global-jr service start` 显式启动。核对 `instance` 和 `admin: true`。按需启动另需授权，见 `docs/instances.md`。
 2. 在 `target.yaml` 写 `project: /绝对路径/jr.yaml`，可加 `entry` 选 `exports.services` 中的一项。用 `global-jr service manage preview-attach --file target.yaml` 核对来源、动作、规则和额度。管理员确认后给原输入加 `revision: <preview.revision 的值>`，另存为 `approved.yaml`，用 `global-jr service manage attach --file approved.yaml` 接入。换版重新预览确认。
-3. 已接入规则可直接上报。新增持久订阅用 `global-jr service manage subscribe --file rule.yaml`。`global-jr service manage event --file event.yaml` 传 `source`、`object` 和递增的 `sequence`；数值上报改用 `observe` 并加 `value`。用 `global-jr service manage inspect` 查规则的 `lastId`，再按原号查结果。试跑、取消订阅与退出接入见 `docs/attachments.md`。
+3. 动作已启用、需要新增持久规则时，由管理员用 `global-jr service manage subscribe --file rule.yaml` 注册。时间和共享余量由服务监测；外部事件用 `global-jr service manage event --file event.yaml` 传 `source`、`object` 和递增的 `sequence`，数值观测改用 `observe` 并加 `value`。用 `global-jr service manage inspect` 按规则名和对象核对 `lastId` 是否更新，再按原号查结果。试跑、取消订阅与退出接入见 `docs/attachments.md`。
 
 ## 复用输入和批量调用
 

@@ -7,14 +7,16 @@
 
 ## 准备与连接
 
-以下连接选项用于 `global-jr batch` 和 `global-jr service`。`--instance`、`--connect`、`--config` 三选一；每次查询和控制都要连回原服务。只查连接时用 `global-jr service health --connect-only`，核对进程身份 `instance` 和权限 `admin`。
+以下选项用于终端的 `global-jr batch` 和 `global-jr service` 连接操作。`--instance`、`--connect`、`--config` 最多选一个。给 `global-jr service health --connect-only` 加上实际目标和凭据选项，核对进程身份 `instance` 和权限 `admin`。提交、查询和控制都要连回同一服务。
 
 | 连接方式 | 行为 |
 | --- | --- |
-| 省略目标或 `--instance 名称` | 选择当前环境中[已授权的实例](instances.md#选择与启停)，省略名称时用 `default`。加 `--connect-only` 禁止启动 |
+| `--instance 名称` | 选择当前环境中[已配置的实例](instances.md#选择与启停)，按配置决定是否按需启动。加 `--connect-only` 禁止启动 |
 | `--connect 地址` | 只连明确提供的目标，如 `127.0.0.1:7310` |
 | `--config .local/service.yaml` | 从受信服务配置读取 `listen`，默认只连接。配置为 `auth.local: true` 时核对本机身份 |
 | `--config .local/service.yaml --start` | 优先复用已有服务，仅在确认拒绝连接时按配置启动 |
+
+终端和请求文件都未指定目标时，终端用具名实例 `default`，不会猜测端口。[客户端动作](#用动作提交和查询)有自己的连接默认值。
 
 请求顶层的 `scheduler` 只供 `batch submit` 选连接，与[本批额度和优先级 `schedule`](request-syntax.md#调度) 分开。如需在请求中指定连接，以下两种写法选其一：
 
@@ -82,7 +84,12 @@ run:
 | 查询原单 | `run: {$svc.query: {config: ../.local/service.yaml, id: trial-text}}` 立即查原号，不传请求正文 |
 | 等待原单 | 两个动作都可以在 `id` 旁写 `wait: true`。客户端查到批次不再是 `queued` 或 `running` 就返回，不改变提交内容 |
 
-两个动作只连接已有服务。`config` 相对**调用时的工作目录**读取，和 `connect` 二选一；均省略时连 `127.0.0.1:7310`，不查具名实例。动作不会取用本机管理密钥。连接受保护的服务时，请部署方提供普通用户身份，用 `tokenEnv` 指定环境变量名。只运行目标地址和授权都可信的请求。内层不接受 `scheduler`；动作不能授权[补传文件](#传入文件与取件)。
+`request`、`query` 和[事件客户端动作](attachments.md#从请求上报)只连接已有服务：
+
+- `config` 相对**调用时的工作目录**读取，与 `connect` 二选一。均省略时连 `127.0.0.1:7310`，不查具名实例。
+- 只向受信目标发送凭据。动作不会取用本机管理密钥。仅设 `auth.local: true` 的实例要先由部署方[增配令牌身份](instances.md#管理输入和受限上报)，再用 `tokenEnv` 指定变量名。提交和查询用普通身份即可。
+
+`request` 的内层请求不接受 `scheduler`；动作不能授权[补传文件](#传入文件与取件)。
 
 连接、授权或协议错误会使动作失败；查到失败项仍是一次成功查询。按[回执状态](#根据回执继续)逐项处理。试完返回工作目录关闭示例服务。换项目续查和切换回调见[离线排序示例](../examples/README.md#两个项目共用一次提交)。
 
@@ -183,7 +190,7 @@ global-jr service manage --config service.yaml inspect
 
 - 已有空实例：管理员[接入项目入口](attachments.md#试跑余额提醒)，一并启用该入口选定的动作和规则。
 - 动作已启用：管理员[注册持久订阅](attachments.md#订阅和上报)，独立增删规则。
-- 部署方用服务配置管理规则：在顶层 `triggers` 点名授权，按下例启动。只有这种写法需要单列 `source` 授权。
+- 部署方用服务配置管理规则：在顶层 `triggers` 点名授权，按下例启动。观测、余量和事件规则还须单列 `source`，时间规则不填。
 
 ### 试跑一次余额提醒
 

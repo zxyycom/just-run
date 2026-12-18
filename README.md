@@ -90,7 +90,8 @@ run: {$book.count: {text: "Quick start"}}
 
 ## 在后台运行
 
-已有默认实例时，用 `global-jr service health --connect-only` 查进程身份和权限。首次部署从 `global-jr service --help` 开始，[配置并启动空实例](docs/instances.md#第一次启动)，再用 `global-jr service manage preview-attach --file -` [通过标准输入预览项目入口](docs/attachments.md#试跑余额提醒)。管理员核准修订后才用 `attach` 启用动作和规则。
+- **使用已有服务**：按部署方提供的[连接方式](docs/hosting.md#准备与连接)核对进程身份和权限。已配置本机默认实例时，用 `global-jr service health --connect-only`。
+- **首次部署**：先[配置并启动空实例](docs/instances.md#第一次启动)，再[预览项目入口](docs/attachments.md#试跑余额提醒)。管理员核准修订后用 `attach` 启用动作和规则。
 
 把请求交给[常驻服务](docs/hosting.md)后，可以等这批工作完成，也可以先取回执。重新打开界面时，按原提交号查询，不必再跑一次。要定期产生**新请求**，由项目声明规则，部署方[授权服务自动触发](docs/hosting.md#自动触发)。
 

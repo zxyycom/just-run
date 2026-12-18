@@ -1,11 +1,15 @@
 # Just Run
 
-用一份 [`jr.yaml`](docs/projects.md) 把已有函数变成命令，也可以把它们组合成批量任务。**命令**接收命令行参数，**动作**接收结构化输入并返回结果。两种入口可以共用同一个函数。
+**写一次 JS/TS 函数，在终端直接用，在别的项目里接着用。**
+
+用一份 [`jr.yaml`](docs/projects.md) 把函数公开为**动作**，其他项目就能在 YAML 请求中传入结构化数据、组合调用。给动作配一条**命令**，还可以在终端查帮助、试参数。
+
+Just Run（JR）让你把稳定的逻辑留在函数里，把各项目不同的选择写进 YAML。例如，[编辑工具可以复用笔记工具的计数动作](#在另一个项目里复用)，两个项目也可以共用一套流程，各自[选择存储方式](examples/plugin-callbacks.md#换一个存储动作)。
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
 | 使用已有工具 | [运行 JR](docs/installation.md#运行-jr) · [本机文档](docs/installation.md#查阅本机文档) · [查项目与插件](plugins/README.md) · [安装和更新](docs/installation.md#安装项目) |
-| 用 JR 开发自己的工具 | [运行原理](docs/how-it-works.md) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
+| 用 JR 开发自己的工具 | [如何设计可复用的动作](docs/plugins.md#把哪些选择留给使用方) · [运行原理](docs/how-it-works.md) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
 | 修改 JR 本身 | [源码开发与验证](docs/development.md) · [决策与调查](docs/records.md) |
 
 ## 使用已有工具
@@ -40,6 +44,22 @@ global-jr preview count.yaml
 ```
 
 确认目标是 `count`、输入为 `{text: "Quick start"}` 后，运行 `global-jr run count.yaml`，得到 `[{"id":"default","result":11}]`。要处理多条笔记，见[批量统计标题](examples/README.md#批量统计标题)；要在后台执行，见[托管与恢复](docs/hosting.md)。
+
+## 在另一个项目里复用
+
+要给编辑工具加一条检查标题长度的命令，在[笔记项目](examples/command-tree/jr.yaml)旁新建 `examples/editor/jr.yaml`：
+
+```yaml
+plugins:
+  book: ../command-tree/jr.yaml
+exports:
+  cli:
+    title-length <text>: $book.count
+```
+
+进入 `editor/`，运行 `jr title-length "Quick start"` 得到 `11`。在这个项目的 YAML 请求中也可以直接写 `run: {$book.count: {text: "Quick start"}}`。
+
+编辑工具决定命令叫什么，笔记项目负责怎么计数。只要 `count` 的名字和输入输出约定不变，作者移动函数文件时，编辑工具的清单和请求都能原样使用。
 
 ## 接入自己的项目
 

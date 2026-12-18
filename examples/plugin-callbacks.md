@@ -1,6 +1,6 @@
 # 用回调传入上传动作
 
-[准备 jr](../docs/installation.md#运行-jr)，用本地字符串模拟上传。先在使用方手写[回调约束](../docs/plugins.md#回调参数)，再用 TypeScript 声明生成同样的约束。第二步需要 Bun。
+[准备 JR](../docs/installation.md#运行-jr)。先用两个离线函数模拟存储，只改请求就能切换实现。需要发布时，再按[从声明构建发行版](#从声明构建发行版)准备构建工具。
 
 ## 手写回调
 
@@ -17,19 +17,42 @@ plugins:
   store:
     module: ./store.mjs
     schema: {type: string}
+  archive: ./store.mjs#archive
 ```
 
-`generate.mjs` 写 `export default (input, ctx) => ctx.call(input.upload, input.image);`，`store.mjs` 写 `export default value => "offline://" + value;`。把下面一行保存为 `request.yaml`：
+`generate.mjs` 写 `export default (input, ctx) => ctx.call(input.upload, input.image);`。它只需要知道上传动作接受素材名、返回地址。
+
+`store.mjs` 提供两种离线实现：
+
+```js
+export default value => "offline://" + value;
+export const archive = value => "archive://frames/" + value;
+```
+
+把下面一行保存为 `request.yaml`：
 
 ```yaml
 run: {$generate: {image: frame, upload: {$store: {}}}}
 ```
 
-1. `global-jr preview request.yaml` 检查回调表达式、目标绑定和空对象占位。普通 `slots` 会按目标输入规则检查原值；本例的 `store` 只收字符串，在普通槽位传 `{}` 会预检失败。
-2. `global-jr run request.yaml` 返回 `[{"id":"default","result":"offline://frame"}]`。`ctx.call` 传入的实参先通过回调的 `schema`，再满足目标的输入要求。把 `image` 换成数字，预览仍通过，运行会在执行 `store` 前失败。
-3. 结果先满足目标的 `resultSchema`，再按调用方的回调返回约定验收。复用同键结果时仍检查本次调用方的要求；未取用的回调不执行。
+1. `global-jr preview request.yaml` 检查动作绑定和回调占位。`{}` 标明实参由 `generate` 在运行时提供。
+2. `global-jr run request.yaml` 返回 `[{"id":"default","result":"offline://frame"}]`。这次 `store` 收到的实参是 `"frame"`。
+
+试着在请求副本中把 `image` 换成数字。预览仍通过，运行时会在执行 `store` 前失败。原因见[回调参数的校验时机](../docs/plugins.md#回调参数)。
+
+## 换一个存储动作
+
+需要归档时，把下面的请求保存为 `archive.yaml`。与 `request.yaml` 相比，只换了 `upload` 指向的动作：
+
+```yaml
+run: {$generate: {image: frame, upload: {$archive: {}}}}
+```
+
+运行 `global-jr run archive.yaml`，`result` 变为 `"archive://frames/frame"`。同一份 `generate.mjs` 可以处理两条请求，使用方通过 `upload` 选择存储方式。
 
 ## 从声明构建发行版
+
+构建需要 Bun 和提供 `typescript/unstable/sync` 的 TypeScript（本例使用 7.0.2）。使用独立版 JR 时，在作者项目中准备该开发依赖。使用方运行已生成的契约时无需 TypeScript。
 
 在 `consumer/` 旁新建 `author/`，复制一份 `generate.mjs` 到其中，并写入 `author/input.d.ts`：
 
@@ -55,8 +78,8 @@ exports:
 ```
 
 1. 在 `author/` 依次执行 `global-jr build`、`global-jr publish`，默认生成 `author/feed/jr.yaml`。
-2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store`。把原请求里的 `$generate` 改成 `$media.generate`，`image` 用 `frame`。
-3. 在 `consumer/` 执行 `global-jr install --project .`，然后用 `global-jr plugin info media.generate --project .` 核对 `/upload` 的参数、返回类型和注释。`global-jr run request.yaml` 的 `result` 仍是 `"offline://frame"`。
+2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store` 和 `archive`。在 `request.yaml` 和 `archive.yaml` 中把 `$generate` 改成 `$media.generate`。
+3. 在 `consumer/` 执行 `global-jr install --project .`，用 `global-jr plugin info media.generate --project .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
 
 字段说明见[从声明生成帮助和校验规则](../docs/plugins.md#从声明生成帮助和校验规则)。
 

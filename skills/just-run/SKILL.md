@@ -1,11 +1,11 @@
 ---
 name: just-run
-description: 使用 Just Run（jr）查找和调用项目或全局工具，编写 YAML 请求来复用输入、批量调用动作，或把 JS/TS 函数写成临时插件。
+description: 使用 Just Run（jr）查找和调用工具，用 YAML 组合已有动作、批量执行，或把 JS/TS 函数做成可跨项目复用的插件和 CLI。
 ---
 
 # 用 JR 调用和编写插件
 
-已有命令能完成任务，直接用命令。要传对象、复用输入或批量调用，用动作。缺少合适的实现时，在空目录写一个临时插件。
+先查已有命令和动作。直接操作用命令，要传递结构化结果就用 YAML 组合动作。缺少实现时，只为缺的那一步写临时插件。
 
 ## 选对项目和入口
 
@@ -35,11 +35,25 @@ run:
   $count: {text: "Just Run"}
 ```
 
-`run` 下写一个 `$动作名: 输入`。输入是一个 JSON 值。`count` 返回数字 `8`，`run` 输出 `[{"id":"default","result":8}]`。项目依赖的动作按别名调用，例如 `plugins: {tools: ./tools/jr.yaml}` 引入的 `count` 写成 `$tools.count`。
+`run` 下写一个 `$动作名: 输入`。输入是一个 JSON 值。`count` 返回数字 `8`，`run` 输出 `[{"id":"default","result":8}]`。
+
+**跨项目复用**：如果相邻的 `tools/` 项目已公开 `count`，在使用方的 `jr.yaml` 引入它。只需调用时写 `plugins` 即可；想提供自己的命令，再写 `exports.cli`：
+
+```yaml
+plugins:
+  tools: ../tools/jr.yaml
+exports:
+  cli:
+    size <text>: $tools.count
+```
+
+在使用方目录执行 `jr size "Just Run"` 得到 `8`。请求 `run: {$tools.count: {text: "Just Run"}}` 直接调用同一动作，取 `result` 即可。
 
 ## 写一个临时插件
 
-首次试用时，在新建的空目录里创建以下两个文件。最简单的动作就是一个函数：接收一个输入，返回 JSON 值，也可以用 `async`。
+把另一个项目也能单独使用的逻辑写成动作。调用方提供具体数据，命令负责把参数交给动作。
+
+在新建的空目录 `tools/` 里创建以下两个文件。最简单的动作就是一个函数：接收一个输入，返回 JSON 值，也可以用 `async`。
 
 **实现函数**，保存为 `text.mjs`：
 
@@ -102,7 +116,9 @@ tasks:
 
 ## 把动作组合起来
 
-要传递结果，先看接收动作的 `slots`。普通字段中的嵌套对象按数据传入。要让上面的 `count` 接受普通文本或 `trim` 的结果，把 `exports.actions` 下的两行改为：
+`--clean` 适合固定的去空白操作。如果不同项目要先做不同的文本处理，让调用方传入处理动作，比给 `count` 逐个加开关更合适。
+
+先看接收动作的 `slots`。普通字段中的嵌套对象按数据传入。要让上面的 `count` 接受普通文本或 `trim` 的结果，把 `exports.actions` 下的两行改为：
 
 ```yaml
 trim: {module: ./text.mjs#trim, readOnly: true}
@@ -119,5 +135,15 @@ export async function count({ text, clean = false }, ctx) {
 ```
 
 现在运行请求 `run: {$count: {text: {$trim: " JR "}}}`，应得到 `2`。`ctx.get` 接受直接值，也能按需取只读动作的结果。把请求封装成 YAML 动作时，可在槽位里用 `{$input: {}}` 取调用方传入的值。
+
+## 让调用方选择实现
+
+运行时才知道实参时，用 `callbacks`。例如协议动作负责构造请求，调用方选择发送动作，测试时就能换用离线实现。
+
+1. 在协议动作上声明 `callbacks: {/via: {schema: {type: object}, resultSchema: {type: object}}}`。
+2. 在请求里传 `via: {$send: {}}`。`send` 须已绑定且接收、返回对象；`{}` 只占位。
+3. 在协议函数里构造好 `request`，再执行 `await ctx.call(input.via, request)`。
+
+## 查本版说明
 
 用 `global-jr check` 自检。若返回 `readme`，打开该路径查本版清单、请求语法和完整示例。单独复制的 `just-run.min.mjs` 内含本 Skill，可在没有项目的目录运行 `node ./just-run.min.mjs skill` 读取。

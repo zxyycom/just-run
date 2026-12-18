@@ -112,7 +112,24 @@ exports:
       exclusive: [source, version]
       commands:
         list: {call: $pluginList, exclusive: [project, source], description: 列出可用入口}
-        info <name>: {call: $pluginInfo, exclusive: [project, source], description: 查看用法与契约}
+        info <name>:
+          call: $pluginInfo
+          exclusive: [project, source]
+          description: 查看公开入口的来源、参数、契约和全部示例
+          options:
+            kind: {type: string, description: cli 或 action；省略时返回所有同名入口}
+            path: {type: string, description: 根命令下的子命令路径，多级用空格分隔}
+            alias: {type: string, description: 直接查询依赖的公开名，不与 --source、--version 并用}
+          help: |
+            用 plugin list 查实际名称。按挂载名查询时，--path 只填根命令之后的词。
+            用 project list 查直接依赖别名；--alias 后按提供方的公开名查，不需要使用方重新导出。
+            examples 每项是一次输入；动作的 callbacks 按 JSON Pointer 标出可换步骤及输入、返回约束。
+            例如在笔记项目查询 transform，只替换 via 的目标即可切换处理方式。
+            查询不加载业务模块，不执行示例。
+          examples:
+            - {name: notes, kind: cli, path: title format, project: .}
+            - {name: transform, kind: action, project: .}
+            - {name: count, alias: book, project: .}
 
   actions:
     invoke: ./index.ts#invoke

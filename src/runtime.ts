@@ -3,7 +3,7 @@ import { asJson, digest, nested, preflight, slotResults, validate } from "./bind
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
   compose, isStringArray, object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
-  type Registry, type Schedule, type Task,
+  type Load, type Registry, type Schedule, type Task,
 } from "./model.ts";
 
 // 已确认的终态失败仅结束当前调用，嵌套调用抛错不能替父项确认。
@@ -11,8 +11,8 @@ class ConfirmedFailure extends Error {
   callId = "";
 }
 
-// 只沿未结算的嵌套调用传播，不能把确认失败的子项也当作可接续。
-class UnsettledChild extends Error {}
+// 只有未结算的调用向外传播待核对状态，不能把确认失败的子项也当作可接续。
+export class UnconfirmedCall extends Error {}
 
 export type Call = {
   callId: string;
@@ -30,6 +30,7 @@ export type Call = {
 
 type Position = { batchId: string; description: string; call?: Call };
 type Flight = { controller: AbortController; waiters: number; result: Promise<Json> };
+export type DeclaredBinding = Binding & { declaration?: string };
 
 function pathOf(at: string): string[] {
   const path: unknown = JSON.parse(at);
@@ -73,7 +74,7 @@ function readCall(value: Json): Call {
   return record;
 }
 
-function bindingFor(registry: Registry, action: string): Binding {
+function bindingFor(registry: Registry, action: string): DeclaredBinding {
   const binding = registry.get(action);
   if (!binding) throw new Error("$" + action + "：未绑定实例");
   return binding;
@@ -152,23 +153,27 @@ export function createRuntime(
     return positions.get(JSON.stringify([batchId, id]))?.call?.state.status;
   }
 
-  function cleanup(batchId: string) {
+  function release(batchId: string, ephemeral: boolean) {
     healthy();
     const owned = new Set([batchId]);
     for (const call of records.values()) if (call.childBatchOf === batchId) owned.add(call.callId);
     // 首位置拥有调用，其他批次仅拥有引用。先检查整组，再同时移除位置和查重索引。
     for (const [at, { batchId: owner, call }] of positions) {
       if (!owned.has(owner)) continue;
-      if (active.has(at)) throw new Error(batchId + "：调用还在执行");
+      if (active.has(at)) {
+        if (ephemeral) return false;
+        throw new Error(batchId + "：调用还在执行");
+      }
       if (!call || Object.keys(call.positions)[0] !== at) continue;
-      if (Object.keys(call.positions).some(key => !owned.has(positions.get(key)!.batchId))) {
+      if (!ephemeral && Object.keys(call.positions).some(key => !owned.has(positions.get(key)!.batchId))) {
         throw new Error(batchId + "：调用仍被其他批次引用");
       }
       if (active.has(call) || ["queued", "running", "unconfirmed"].includes(call.state.status)) {
+        if (ephemeral) return false;
         throw new Error(batchId + "：只能清理终态调用");
       }
     }
-    for (const id of owned) if (id !== batchId) dispatch?.disposeBatch?.(id);
+    for (const id of owned) if (ephemeral || id !== batchId) dispatch?.disposeBatch?.(id);
     for (const [at, position] of positions) {
       if (!owned.has(position.batchId)) continue;
       positions.delete(at);
@@ -177,8 +182,15 @@ export function createRuntime(
       delete call.positions[at];
       if (Object.keys(call.positions).length) continue;
       records.delete(call.callId);
-      if (call.key && shared.get(call.key) === call) shared.delete(call.key);
+      if (call.key && shared.get(call.key) === call) {
+        if (!ephemeral) shared.delete(call.key);
+        else {
+          delete call.progress;
+          delete call.report;
+        }
+      }
     }
+    return true;
   }
 
   // 位置共享异步求键，调用共享实际工作。两层都只在最后一位等待者退出时通知停止。
@@ -211,14 +223,37 @@ export function createRuntime(
 
   function run(
     tasks: readonly Task[], batchId: string, signal = new AbortController().signal,
-    schedule: Schedule = {}, bindings: Registry = registry,
+    schedule: Schedule = {}, bindings: Registry = registry, load?: Load,
   ) {
-    return runTasks(tasks, bindings, signal, schedule, [batchId], []);
+    return runTasks(tasks, bindings, signal, schedule, [batchId], [], false, "", load);
+  }
+
+  // 单次嵌入调用没有可重放的批次。仅保留显式键的结果；共享工作的首位等待者
+  // 提前退出时，等后续等待者结算再一起回收原票。未确认的占用不能提前归还。
+  const ended = new Set<string>();
+  async function call(action: string, input: Json, signal: AbortSignal, bindings: Registry, load?: Load) {
+    const batchId = randomUUID();
+    try {
+      const task = { id: "default", action, input, sources: {} };
+      const [row] = await runTasks([task], bindings, signal, {}, [batchId], [], false, "", load);
+      return row.result;
+    } catch (cause) {
+      // 在回收临时位置前读结算事实。共享项仍在为其他等待者执行时，只取消本方等待。
+      const record = positions.get(JSON.stringify([batchId, "default"]))?.call;
+      if (!(cause instanceof UnconfirmedCall) && record && (record.state.status === "unconfirmed"
+        || (record.state.status === "running" && !active.has(record)))) {
+        throw new UnconfirmedCall("$" + action + "：调用结果待核对，不能直接重发", { cause });
+      }
+      throw cause;
+    } finally {
+      ended.add(batchId);
+      for (const id of ended) if (release(id, true)) ended.delete(id);
+    }
   }
 
   async function runTasks(
     tasks: readonly Task[], bindings: Registry, signal: AbortSignal, schedule: Schedule,
-    base: string[], parents: Call[], readOnly = false, prefix = "",
+    base: string[], parents: Call[], readOnly = false, prefix = "", load?: Load,
   ): Promise<{ id: string; result: Json }[]> {
     const batchId = base[0];
     healthy();
@@ -226,11 +261,15 @@ export function createRuntime(
     if (!dispatch && Object.keys(schedule).length) throw new Error("指定 schedule 需要调度器");
     schedule = structuredClone(schedule);
     const frozen = new Map<string, Binding>();
-    for (const [name, binding] of bindings) {
-      frozen.set(name, {
-        ...binding, plugin: { ...binding.plugin }, slots: binding.slots?.slice(), uses: structuredClone(binding.uses),
-      });
+    function bind(more: Registry) {
+      for (const [name, binding] of more) {
+        if (frozen.has(name)) continue;
+        frozen.set(name, {
+          ...binding, plugin: { ...binding.plugin }, slots: binding.slots?.slice(), uses: structuredClone(binding.uses),
+        });
+      }
     }
+    bind(bindings);
     preflight(tasks, frozen);
 
     // 替换参数和接续用的原输入可能包含初次预检时没有的调用。
@@ -271,6 +310,7 @@ export function createRuntime(
         async function access(expression: Json, explicit: boolean, replacement?: Json) {
           healthy();
           signal.throwIfAborted();
+          if (!active.has(record ?? at)) throw new Error(location + "：调用已经结束");
           const item = slots.get(expression);
           if (!item) {
             if (!explicit) return expression;
@@ -281,7 +321,14 @@ export function createRuntime(
           if (item.callback && replacement === undefined) throw new Error(here + "：回调需要通过 call 传入实参");
           const actual = replacement === undefined ? item.input : asJson(replacement, here);
           if (item.callback) validate(item.callback, "schema", actual, here + " 回调输入");
-          if (replacement !== undefined) checkInput(here, item.action, actual);
+          if (replacement !== undefined) {
+            if (load) {
+              bind(await load(item.action, actual));
+              signal.throwIfAborted();
+              if (!active.has(record ?? at)) throw new Error(location + "：调用已经结束");
+            }
+            checkInput(here, item.action, actual);
+          }
           // 同键跨批续查时，嵌套位置和额度仍归原始调用。
           const child = reserve([...(record?.origin?.path ?? path), item.path], item.action, actual);
           const result = await evaluate(child, signal, record ? [...ancestors, record] : ancestors);
@@ -292,7 +339,7 @@ export function createRuntime(
         }
         return {
           action, signal, faults: faults.access,
-          [compose](tasks, local, policy, alias = "") {
+          [compose](tasks, local, policy, alias = "", localLoad?: Load) {
             signal.throwIfAborted();
             if (!record?.origin || record.state.status !== "running") throw new Error(location + "：只能在执行期间运行组合");
             // 父批已有批内额度时不能换批绕过上限；冲突的 limits 由调度器按同批规则拒绝。
@@ -307,8 +354,9 @@ export function createRuntime(
                 effective = { ...schedule, ...policy };
               }
             }
+            // 只能由声明组合的项目补齐动态绑定，冻结计划不能借用外层的加载权限。
             return runTasks(tasks, local, signal, effective, base,
-              [...ancestors, record], binding.readOnly, prefix + alias);
+              [...ancestors, record], binding.readOnly, prefix + alias, localLoad);
           },
           get input() { return value; },
           get: value => access(value, false),
@@ -412,7 +460,7 @@ export function createRuntime(
             return result;
           } catch (error) {
             const confirmed = error instanceof ConfirmedFailure && error.callId === record.callId;
-            unsettledChild = error instanceof UnsettledChild;
+            unsettledChild = error instanceof UnconfirmedCall;
             if (unsettledChild) {
               // 冻结组合保留 running，重启后重进原位置。没有接续依据的普通父项不能重发。
               if (!signal.aborted && !binding[compose] && record.progress === undefined) {
@@ -464,7 +512,10 @@ export function createRuntime(
             const value = await plugin.key(copy, context(copy, signal));
             signal.throwIfAborted();
             healthy();
-            key = digest([instance, version, asJson(value, location + " 查重键"), ...request.scope]);
+            // 组合私有名和使用方的带点动作可能拼出同一实例名。只给有声明身份的本地绑定
+            // 增加作用域；未带声明的旧快照和托管修订仍使用原键，别名仍按实际挂载隔离。
+            const target = binding.declaration === undefined ? instance : [instance, binding.declaration];
+            key = digest([target, version, asJson(value, location + " 查重键"), ...request.scope]);
             record = shared.get(key);
           }
           if (!record) {
@@ -489,7 +540,7 @@ export function createRuntime(
         if (ancestors.includes(record)) throw new Error(location + "：调用不能等待自身");
         // 先加入等待，再等新关联落盘。否则这期间原等待者离开会误取消共享工作。
         const { state } = record;
-        if (state.status === "unconfirmed") throw new UnsettledChild(location + "：调用结果待核对，不能重新发起调用");
+        if (state.status === "unconfirmed") throw new UnconfirmedCall(location + "：调用结果待核对，不能重新发起调用");
         if (active.has(record) || state.status === "queued" || state.status === "running") {
           const result = join(record, signal, child => execute(record, child));
           const leave = record.key && dispatch?.watch?.(record.callId, path, signal);
@@ -499,8 +550,11 @@ export function createRuntime(
             return await work;
           } catch (cause) {
             // 以子项实际结算状态为准，不从业务异常类型、文本或是否曾经 save 推断。
-            if (ancestors.length && (record.state.status === "running" || record.state.status === "unconfirmed")) {
-              throw new UnsettledChild(location + "：子调用结果待核对", { cause });
+            // 退出当前等待者时，共享子项可能仍在为其他调用执行。这不是子项
+            // 受理不明，不能因此永久保留已取消父项的调度票。
+            const detached = signal.aborted && active.get(record)?.controller.signal.aborted === false;
+            if (ancestors.length && !detached && (record.state.status === "running" || record.state.status === "unconfirmed")) {
+              throw new UnconfirmedCall(location + "：子调用结果待核对", { cause });
             }
             throw cause;
           }
@@ -535,7 +589,7 @@ export function createRuntime(
     // 并行组合里先失败的一项不能覆盖其他项的待确认结果。
     const rows = await Promise.allSettled(work);
     for (const row of rows) {
-      if (row.status === "rejected" && row.reason instanceof UnsettledChild) throw row.reason;
+      if (row.status === "rejected" && row.reason instanceof UnconfirmedCall) throw row.reason;
     }
     return rows.map(row => {
       if (row.status === "rejected") throw row.reason;
@@ -544,7 +598,8 @@ export function createRuntime(
   }
 
   return {
-    run, status, cleanup, drain, faults,
+    run, call, status, drain, faults,
+    cleanup(batchId: string) { release(batchId, false); },
     get progressRevision() { return progressRevision; },
     snapshot: () => structuredClone([...records.values()]),
   };

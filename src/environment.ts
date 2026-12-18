@@ -9,7 +9,7 @@ import { dependencyCommands, discover, globalDefinition, globalManifest, hasOwnC
 import { sameLocation } from "./install-release.ts";
 import { absent, home } from "./install-sources.ts";
 import { findProject, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
-import { commandTree, loadProject, runComposition, runStructuredCommand, type Entry } from "./project.ts";
+import { commandTree, runProjectRequest, runStructuredCommand, type Entry } from "./project.ts";
 
 // 从全局入口查看本地项目时，示例使用管理器声明的默认入口。
 export function projectLauncher() {
@@ -70,9 +70,10 @@ export async function invokeProject(argv: string[], source?: ProjectDefinition |
     if (!selection || !command) throw new Error("--version 需要版本和项目命令");
   }
   const project = typeof source === "string" ? await readProjectDefinition(source) : source;
-  const entries = await discover(project, selection);
+  const listing = project && !selection && (!command || isHelp(command));
+  const entries = await discover(project, selection, listing ? undefined : command);
   const commands = entries.filter(entry => entry.kind === "cli");
-  if (project && !selection && (!command || isHelp(command))) {
+  if (listing) {
     const names = [...commands.map(entry => entry.name), ...Object.keys(project.commands)];
     return success(project.name + "：" + (names.join("、") || "未声明命令") + "\n");
   }
@@ -93,7 +94,7 @@ export async function invokeDependency(alias: string, command: string, args: str
   const file = await projectFile();
   const project = file ? await readProjectDefinition(file) : await globalDefinition();
   if (!project) throw new Error("找不到项目依赖：" + alias);
-  const commands = await dependencyCommands(project, alias);
+  const commands = await dependencyCommands(project, alias, command);
   const cli = commands.find(entry => entry.name === command);
   if (!cli) throw new Error(alias + "：找不到公开命令：" + command);
   const root = active.getStore()?.command ?? launcher();
@@ -107,8 +108,7 @@ async function executeEntry(
 ): Promise<Terminal> {
   if (cli.tree) return runStructuredCommand(cli, args, { invocation, version });
   if (/\.ya?ml$/i.test(cli.entry)) {
-    const { registry } = await loadProject(cli.manifest, { version });
-    const result = await runComposition(cli.entry, args, registry);
+    const result = await runProjectRequest(cli.entry, cli.manifest, args, version);
     return cli.terminal ? execute("terminal", async () => result) : json(result);
   }
   const child = spawn(process.execPath, [cli.entry, ...args], {

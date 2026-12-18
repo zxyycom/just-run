@@ -214,6 +214,13 @@ assert.throws(() => commandTargets({ options: { quiet: "boolean" }, commands: { 
 // 发现时按所在节点的真实签名校验，不能等到查看帮助或运行时才报错。
 assert.throws(() => commandTargets({ ...forward, example: { args: [1] } }), /example.*args/);
 assert.throws(() => commandTargets({ commands: direct, example: {} }), /example.*分组/);
+let legacyCalls = 0;
+const legacy = await runCommand("notes", { commands: {
+  "show <id>": { call: "$show", example: ["show A", "show B"] },
+} }, ["show", "--help"], async () => { legacyCalls++; });
+assert.equal(legacyCalls, 0, "帮助不执行命令");
+assert.equal(legacy.exitCode, 0, legacy.stderr);
+assert.deepEqual(helpExamples(legacy.stdout), ["notes show A", "notes show B"]);
 assert.throws(() => commandTargets({ ...spec, examples: [{ file: "a", verbose: true, quiet: true }] }), /examples.*互斥/);
 assert.throws(() => commandTargets({ "get <id>": { call: "$get", example: {} } }), /get.*example.*<id>/);
 assert.throws(() => commandTargets({ ...spec, example: { file: "a", typo: true } }), /example.*typo/);

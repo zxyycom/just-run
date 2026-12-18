@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import { checksExpression, validate, validator } from "../plugins/schema/index.ts";
-import { child, object, pointerParts, type Binding, type Contract, type Json, type Task } from "./model.ts";
+import { child, isStringArray, object, plainObject, pointerParts, readQuotas,
+  type Binding, type Contract, type Json, type Plugin, type Quotas, type Task } from "./model.ts";
 
 export { checkSchemas, validate } from "../plugins/schema/index.ts";
 
@@ -15,7 +16,7 @@ export function asJson(value: unknown, location: string): Json {
       if (item.length > remaining) throw new Error(path + "：数组过大");
       return Array.from(item, (entry, index) => copy(entry, child(path, index), depth + 1));
     }
-    if (object(item) && [Object.prototype, null].includes(Object.getPrototypeOf(item))) {
+    if (plainObject(item)) {
       return Object.fromEntries(Object.entries(item).map(([name, entry]) =>
         [name, copy(entry, child(path, name), depth + 1)]));
     }
@@ -39,6 +40,67 @@ export function slotsOf(binding: Pick<Binding, "slots" | "callbacks"> | undefine
 
 export function checkSlot(pointer: string, at: string) {
   if (!pointer.startsWith("/") || /~(?![01])/.test(pointer)) throw new Error(at + "：无效的调用槽：" + pointer);
+}
+
+export function checkName(name: unknown, location: string): asserts name is string {
+  if (typeof name !== "string" || !name || name.trim() !== name || name.startsWith("$") || name === "ref" || name === "merge") {
+    throw new Error(location + "：实例名不能留空、带首尾空白、以 $ 开头或使用保留名 ref、merge");
+  }
+}
+
+export function checkPlugin(value: unknown, location: string): asserts value is Plugin {
+  if (!object(value) || typeof value.default !== "function") {
+    throw new Error(location + "：插件必须默认导出函数");
+  }
+  for (const name of ["key", "resume", "cancel"]) {
+    if (value[name] !== undefined && typeof value[name] !== "function") {
+      throw new Error(location + "：插件的 " + name + " 必须是函数");
+    }
+  }
+}
+
+export function inputPaths(value: unknown, at: string) {
+  if (!isStringArray(value)) throw new Error(at + "：需要 JSON Pointer 字符串数组");
+  for (const path of value) checkSlot(path, at);
+  return value.slice();
+}
+
+// 清单可解析外置 Schema，代码装配只能接收内联值。其余绑定规则及回调契约相同。
+export function readBindingOptions(spec: Record<string, unknown>, {
+  at, limits, fallback = "local", readSchema,
+}: {
+  at: string; limits?: Quotas; fallback?: string;
+  readSchema(value: unknown, location: string): Contract["schema"];
+}): Omit<Binding, "plugin"> {
+  const { version = fallback, readOnly } = spec;
+  if (typeof version !== "string" || !version.trim()) throw new Error(at + ".version：需要非空字符串");
+  if (readOnly !== undefined && typeof readOnly !== "boolean") throw new Error(at + ".readOnly：需要布尔值");
+  const slots = spec.slots === undefined ? undefined : inputPaths(spec.slots, at + ".slots");
+  const opaque = spec.opaque === undefined ? undefined : inputPaths(spec.opaque, at + ".opaque");
+  const uses = spec.uses === undefined ? undefined : readQuotas(spec.uses, at + ".uses", "uses");
+  for (const key of Object.keys(uses ?? {})) {
+    if (!limits || !Object.hasOwn(limits, key)) throw new Error(at + ".uses：共享 limits 未定义额度 " + key);
+  }
+  function contract(value: Record<string, unknown>, location: string): Contract {
+    return {
+      schema: readSchema(value.schema, location + ".schema"),
+      resultSchema: readSchema(value.resultSchema, location + ".resultSchema"),
+    };
+  }
+  const options = { version, readOnly, slots, opaque, ...contract(spec, at), uses };
+  if (spec.callbacks === undefined) return options;
+  if (!plainObject(spec.callbacks)) throw new Error(at + ".callbacks：需要以 JSON Pointer 为键的对象");
+  const callbacks: Record<string, Contract> = {};
+  for (const [pointer, value] of Object.entries(spec.callbacks)) {
+    const location = at + ".callbacks " + pointer;
+    checkSlot(pointer, at + ".callbacks");
+    if (!plainObject(value)) throw new Error(location + "：需要对象");
+    for (const key of Object.keys(value)) {
+      if (key !== "schema" && key !== "resultSchema") throw new Error(location + "：不支持字段 " + key);
+    }
+    callbacks[pointer] = contract(value, location);
+  }
+  return { ...options, callbacks };
 }
 
 type Expression = { path: string; action: string; input: Json; callback?: Contract };

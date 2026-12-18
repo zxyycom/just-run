@@ -1,17 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { State, type Change, type Commit, type Ticket } from "../vendor/scheduler-core/src/state.ts";
 import { nested } from "./bindings.ts";
-import { isStringArray, object, type Admission, type CallStatus, type Dispatch, type Invocation, type Json, type Lease,
-  type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
-import { readQuotas } from "./request.ts";
+import { isStringArray, object, plainObject, type Admission, type CallStatus, type Dispatch, type Invocation, type Json, type Lease,
+  readQuotas, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 
 type Shortage = Extract<Admission, { ok: false }>["reasons"][number];
 type Event = { revision: number; kind: Change["kind"] };
 type Item = Pick<Invocation, "batchId" | "id" | "path" | "action"> & { version: string };
-
-function plain(value: unknown): boolean {
-  return object(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
-}
 
 // 只有前缀由宿主分配。额度名、批次和项名均可包含分隔符。
 function reason({ name, used, limit, amount }: Omit<Shortage, "scope">): Shortage {
@@ -48,7 +43,6 @@ export function createScheduler(
   let previous = onAvailable && available();
 
   function initialState(limits: Quotas) {
-    if (!plain(limits)) throw new Error("limits 需要额度表");
     const values = readQuotas(limits, "limits", "limits");
     return new State({ limits: Object.fromEntries(Object.entries(values).map(([k, n]) => ["shared:" + k, n])) });
   }
@@ -94,19 +88,17 @@ export function createScheduler(
   }
 
   function demand(action: string, uses: Quotas) {
-    if (!plain(uses)) throw new Error("$" + action + ".uses 需要额度表");
     const pairs = Object.entries(readQuotas(uses, "$" + action + ".uses", "uses"));
     for (const [name] of pairs) known(name);
     return pairs;
   }
 
   function policyFor(batchId: string, schedule: unknown) {
-    if (!object(schedule) || !plain(schedule) || Object.keys(schedule).some(k => k !== "limits" && k !== "priority")) {
+    if (!plainObject(schedule) || Object.keys(schedule).some(k => k !== "limits" && k !== "priority")) {
       throw new Error("schedule 只接受 limits 和 priority");
     }
     const { priority = 0, limits = {} } = schedule;
     if (typeof priority !== "number" || !Number.isSafeInteger(priority)) throw new Error("schedule.priority 需要安全整数");
-    if (!plain(limits)) throw new Error("schedule.limits 需要额度表");
     const policy = { priority, limits: readQuotas(limits, "schedule.limits", "limits") };
     for (const name of Object.keys(policy.limits)) known(name);
     const batch = batches.get(batchId);

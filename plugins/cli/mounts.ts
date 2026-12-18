@@ -1,9 +1,8 @@
 import { isStringArray } from "../../src/model.ts";
 import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";
-import { commandPath, commandTargets, exampleTemplate, isInlineCommand } from "./tree.ts";
+import { commandOrigin, commandPath, commandTargets, exampleTemplate, isInlineCommand, type Declaration as Spec } from "./tree.ts";
 
-type Spec = Record<string, unknown>;
 export type CommandBinding = { manifest: string; version: string; target: string; alias?: string; input?: "file" };
 export type CommandTree = { tree: Spec; targets: Map<string, CommandBinding> };
 type Dependency = { name: string } & (CommandTree | { tree?: never; targets?: never });
@@ -12,9 +11,19 @@ export type CommandImports = Map<string, { error: unknown } | {
   internal(pointer: string): Dependency;
 }>;
 
+// 定向查找与完整展开共用同一套挂载语法。显式 call 的值不是挂载。
+export function commandReference(value: unknown) {
+  if (typeof value !== "string" || value.startsWith("$")) return;
+  const match = /^([^#]+)#(cli\/|\/defs\/)(.*)$/.exec(value);
+  if (!match) return;
+  const [, alias, kind, key] = match;
+  return kind === "cli/" ? { alias, name: key } : { alias, pointer: "#/defs/" + key };
+}
+
 // 只有命令表和子命令值解释挂载；call、选项、帮助与普通数据不参与查找。
 export function projectCommands(
-  { file: manifest, version, cli, doc }: { file: string; version: string; cli: Spec; doc: Spec }, imports: CommandImports,
+  { file: manifest, name: project, version, cli, doc }: { file: string; name: string; version: string; cli: Spec; doc: Spec },
+  imports: CommandImports,
 ) {
   const at = manifest + " exports.cli";
   function commands(alias: string) {
@@ -44,14 +53,18 @@ export function projectCommands(
       if (!record(item)) throw new Error(at + "." + name + path + "：需要命令或调用目标");
       const result = { ...item };
       if (typeof item.call === "string" && item.call.trim()) {
-        const ref = !mount && typeof raw === "string" && !raw.startsWith("$") && /^([^#]+)#(cli\/|\/defs\/)(.*)$/.exec(raw);
+        const ref = !mount && commandReference(raw);
         if (ref) {
-          const [, alias, kind, key] = ref;
+          const { alias } = ref;
           const source = commands(alias);
-          const command = kind === "cli/" ? source.entries.find(entry => entry.name === key) : source.internal("#/defs/" + key);
+          const command = ref.pointer === undefined
+            ? source.entries.find(entry => entry.name === ref.name) : source.internal(ref.pointer);
           if (!command) throw new Error(at + "." + name + path + "：找不到命令 " + raw);
           if (!command.tree) throw new Error(at + "." + name + path + "：" + raw + " 不是结构化命令树");
-          return visit(command.tree, path, { alias, command, prefix: path });
+          const subtree = visit(command.tree, path, { alias, command, prefix: path });
+          const origin = command.tree[commandOrigin];
+          if (origin) subtree[commandOrigin] = { ...origin, alias };
+          return subtree;
         }
         const binding: CommandBinding | undefined = mount
           ? mount.command.targets.get(item.call) : { manifest, version, target: item.call };
@@ -90,19 +103,19 @@ export function projectCommands(
     const tree = visit(value, "");
     // 发现阶段定位到原清单和导出名，不等到执行时才发现签名或示例有误。
     commandTargets(tree, at + "." + name);
-    // 发现与发行入口只存一条示例和一段帮助，树仍保留全部示例。
+    // 只归一化文本模板；兼容的单条示例由查询边界选取，不反写进命令树。
     const template = (value: unknown) => typeof value === "string" ? exampleTemplate(value, name) : value;
     const examples = typeof tree.examples === "string" ? [tree.examples] : tree.examples;
     const templates = Array.isArray(examples) ? examples.map(template) : undefined;
-    const first = templates?.[0];
     const spec: Spec = {
       ...tree,
       examples: templates ?? tree.examples,
       description: tree.description ?? doc.description,
       help: isStringArray(tree.help) ? tree.help.join("\n") : tree.help,
-      example: tree.example !== undefined ? template(tree.example)
-        : typeof first === "string" && !first.trim() ? undefined : first,
+      example: template(tree.example),
     };
+    // 同一棵树可以多个名字共用一个文件，来源不参与制品内容比较。
+    Object.defineProperty(spec, commandOrigin, { value: tree[commandOrigin] ?? { project, name, version }, enumerable: false });
     return { name, spec, targets };
   }
 

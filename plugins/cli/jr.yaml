@@ -11,8 +11,8 @@ exports:
         /action:
           schema: {type: object}
       help: '用 $input 接收命令行参数，用 action: {$greet: {}} 指定回调。命令把解析后的具名对象传给 greet。'
-      example:
-        name: greet
-        args: {$input: {}}
-        positional: [who]
-        action: {$greet: {}}
+      examples:
+        - name: greet
+          args: {$input: {}}
+          positional: [who]
+          action: {$greet: {}}

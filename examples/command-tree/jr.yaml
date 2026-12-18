@@ -1,28 +1,56 @@
 name: notebook
 version: 1.0.0
 description: 整理笔记标题
+defaultAction: count
 
 exports:
   cli:
     notes:
       help: |
         在本地整理标题。先试 {cli} title --help 查看子命令。
+      examples: ['{cli} count "Quick start"']
       commands:
         title: $/defs/titles
-        count <text>: $count
+        count <text>:
+          $merge: [$/defs/countSamples, {call: $count}]
   actions:
     count:
-      module: ./text.mjs#count
-      description: 返回去除首尾空白后的字符数
-      example: {text: "Quick start"}
+      $merge:
+        - $/defs/countSamples
+        - module: ./text.mjs#count
+          description: 返回去除首尾空白后的字符数
+          schema:
+            type: object
+            required: [text]
+            properties:
+              text: {type: string, minLength: 1}
+          resultSchema: {type: integer, minimum: 0}
+    transform:
+      module: ./text.mjs#transform
+      description: 去掉首尾空白后，把标题交给指定的文本动作
+      help: via 选择接收字符串并返回字符串的回调。保留空对象占位，把 $upper 换成 $bracket 即可加括号。
+      examples:
+        - {text: " Quick start ", via: {$upper: {}}}
+        - {text: " Quick start ", via: {$bracket: {}}}
       schema:
         type: object
-        required: [text]
-        properties:
-          text: {type: string, minLength: 1}
-      resultSchema: {type: integer, minimum: 0}
+        required: [text, via]
+        properties: {text: {type: string}, via: {type: object}}
+        additionalProperties: false
+      resultSchema: {type: string}
+      callbacks:
+        /via: $/defs/textStep
+    upper:
+      $merge: [$/defs/textStep, {module: ./text.mjs#upper, description: 转成大写}]
+    bracket:
+      $merge: [$/defs/textStep, {module: ./text.mjs#bracket, description: 加一对圆括号}]
 
 defs:
+  countSamples:
+    examples:
+      - {text: "Quick start"}
+      - {text: "  Notes  "}
+  textStep: {schema: {type: string}, resultSchema: {type: string}}
   titles:
     description: 调整标题
     commands:

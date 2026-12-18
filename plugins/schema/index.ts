@@ -1,13 +1,7 @@
-import { Ajv, type AnySchema, type ErrorObject } from "ajv";
+import { Ajv, type AnySchema, type ErrorObject, type ValidateFunction } from "ajv";
 import { jsonPointer } from "../dsl/expansion.ts";
-import { child, isStringArray, object, type Json } from "../../src/model.ts";
-
-type Schema = boolean | Record<string, unknown>;
-
-export interface Contract {
-  schema?: Schema;
-  resultSchema?: Schema;
-}
+import { child, isStringArray, object, type Contract, type Json, type Schema } from "../../src/model.ts";
+export type { Contract };
 
 export function schema(value: unknown, location: string): Contract["schema"] {
   if (value === undefined || typeof value === "boolean" || object(value)) return value;
@@ -103,17 +97,26 @@ function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pendin
 }
 
 // 待取用的槽位可能是第一个错误，仍要检查整份输入中的其他字段。
-const ajv = new Ajv({ ownProperties: true, addUsedSchema: false, allErrors: true });
+const options = { ownProperties: true, addUsedSchema: false, allErrors: true };
+// 只共享内置元模式和两个布尔契约。Ajv 的编译器会强引用业务 Schema 及其引用表，
+// 因此每份根契约单独编译，按对象而不是 $id 复用；外部不再持有契约时可一并回收。
+const meta = new Ajv(options);
+const validators = new WeakMap<object, ValidateFunction>();
 
 export function validator(value: Contract["schema"], location: string) {
   if (value === undefined) return;
+  if (typeof value === "boolean") return meta.compile(value);
+  const prior = validators.get(value);
+  if (prior) return prior;
   let check;
   try {
-    check = ajv.compile(value);
+    meta.validateSchema(value, true);
+    check = new Ajv({ ...options, validateSchema: false }).compile(value);
   } catch (cause) {
     throw new Error(location + "：Schema 编译失败，" + (cause instanceof Error ? cause.message : "无效声明"), { cause });
   }
   if ("$async" in check) throw new Error(location + "：只接受同步 Schema");
+  validators.set(value, check);
   return check;
 }
 

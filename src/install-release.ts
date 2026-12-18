@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import semver from "semver";
-import { checkName, entryExample, entryInfo, expandManifest, moduleParts, text, type EntryExample } from "./config.ts";
+import { asJson } from "./bindings.ts";
+import { checkName, entryInfo, exampleFields, expandManifest, moduleParts, text } from "./config.ts";
 import { object, type Json, type Quotas } from "./model.ts";
 import { parseRequest, readQuotas } from "./request.ts";
 
@@ -25,9 +26,14 @@ export interface Pin {
   runtime?: string;
   limits?: Quotas;
   description?: string;
-  example?: EntryExample;
+  example?: Json;
+  examples?: Json[];
   defaultAction?: string;
-  exports: { actions?: Record<string, ModuleEntry>; cli?: Record<string, ModuleEntry> };
+  defaultService?: string;
+  exports: {
+    actions?: Record<string, ModuleEntry>; cli?: Record<string, ModuleEntry>;
+    services?: Record<string, Json>; triggers?: Record<string, Json>;
+  };
   platform: string;
   artifacts: Record<string, Artifact>;
   plugins: Pins;
@@ -254,11 +260,34 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
       }
     }
   }
-  if (!Object.keys(actions).length && !Object.keys(cli).length) throw new Error("exports 缺少公开动作或命令");
+  const exports: Pin["exports"] = { actions, cli };
+  for (const kind of ["services", "triggers"] as const) {
+    if (exported[kind] === undefined) continue;
+    const at = "exports." + kind;
+    const table = asJson(exported[kind], at);
+    if (!object(table)) throw new Error(at + " 需要对象");
+    for (const [key, value] of Object.entries(table)) {
+      checkName(key, at + "." + key);
+      fields(value, at + "." + key);
+    }
+    exports[kind] = table;
+  }
+  if (!Object.keys(actions).length && !Object.keys(cli).length && !Object.keys(exports.services ?? {}).length) {
+    throw new Error("exports 缺少公开动作或命令、服务");
+  }
   const description = doc.description === undefined ? undefined : text(doc.description, "description");
-  const example = entryExample(doc.example, "example");
   const defaultAction = defaultActionName(doc.defaultAction, "defaultAction", actions);
-  return { source, name, version, runtime, limits, description, example, defaultAction, exports: { actions, cli }, platform: chosen, artifacts, plugins };
+  // 未声明新字段的旧锁必须保持序列化内容和键顺序，用于核对已安装的清单。
+  const pin: Pin = {
+    source, name, version, runtime, limits, description, ...exampleFields(doc, source),
+    defaultAction, exports, platform: chosen, artifacts, plugins,
+  };
+  if (doc.defaultService !== undefined) {
+    const name = text(doc.defaultService, "defaultService");
+    if (!Object.hasOwn(exports.services ?? {}, name)) throw new Error("defaultService：" + name + " 不在 exports.services 中");
+    pin.defaultService = name;
+  }
+  return pin;
 }
 
 function readPin(raw: unknown): Pin {

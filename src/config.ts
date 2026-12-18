@@ -3,10 +3,12 @@ import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readData } from "../plugins/dsl/data.ts";
 import { expandManifest } from "../plugins/dsl/index.ts";
-import { schema as readSchema } from "../plugins/schema/index.ts";
-import { checkSlot } from "./bindings.ts";
-import { isStringArray, object, type Binding, type Contract, type Json, type Plugin, type Quotas, type Registry } from "./model.ts";
-import { parseRequest, readQuotas } from "./request.ts";
+import { schema } from "../plugins/schema/index.ts";
+import { asJson, checkName, checkPlugin, readBindingOptions } from "./bindings.ts";
+import { object, readQuotas, type Binding, type Json, type Quotas, type Registry } from "./model.ts";
+import { parseRequest } from "./request.ts";
+
+export { checkName, inputPaths } from "./bindings.ts";
 
 export async function readDocument(path: string): Promise<Json> {
   const ext = extname(path).toLowerCase();
@@ -26,7 +28,9 @@ export { expandManifest };
 export async function readManifest(file: string, raw?: Json): Promise<Json> {
   const doc = raw === undefined ? await readDocument(file) : raw;
   try {
-    return expandManifest(doc, file);
+    const expanded = expandManifest(doc, file);
+    if (object(expanded)) exampleFields(expanded, file);
+    return expanded;
   } catch (error) {
     const reason = error instanceof Error ? error.message : "清单格式错误";
     throw new Error("无法展开 " + file + "：" + reason, { cause: error });
@@ -40,58 +44,25 @@ function checkFields(value: unknown, location: string, names: string[]): asserts
   }
 }
 
-function loadContract(spec: Record<string, unknown>, base: string, at: string): Contract {
-  function load(field: keyof Contract) {
-    let value = spec[field];
-    const location = at + "." + field;
-    if (typeof value === "string") {
-      try {
-        value = readData(base, value);
-      } catch (cause) {
-        throw new Error(location + "：" + (cause instanceof Error ? cause.message : "Schema 读取失败"), { cause });
-      }
-    }
-    return readSchema(value, location);
-  }
-  return { schema: load("schema"), resultSchema: load("resultSchema") };
-}
-
-function checkPlugin(value: unknown, location: string): asserts value is Plugin {
-  if (!object(value) || typeof value.default !== "function") {
-    throw new Error(location + "：插件必须默认导出函数");
-  }
-  for (const name of ["key", "resume", "cancel"]) {
-    if (value[name] !== undefined && typeof value[name] !== "function") {
-      throw new Error(location + "：插件的 " + name + " 必须是函数");
-    }
-  }
-}
-
-export function checkName(name: string, location: string) {
-  if (!name || name.trim() !== name || name.startsWith("$") || name === "ref" || name === "merge") {
-    throw new Error(location + "：实例名不能留空、带首尾空白、以 $ 开头或使用保留名 ref、merge");
-  }
-}
-
 export function text(value: unknown, at: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(at + "：需要非空字符串");
   return value;
 }
 
-export type EntryExample = string | Record<string, unknown>;
-
-export function entryExample(value: unknown, at: string): EntryExample | undefined {
-  if (value === undefined || object(value)) return value;
-  if (typeof value === "string" && value.trim()) return value;
-  throw new Error(at + "：需要非空字符串或对象");
+// 保留原字段供发行清单和锁使用；旧单数即使本身是数组，也只是一个输入。
+export function exampleFields(spec: { example?: unknown; examples?: unknown }, at: string) {
+  const example = spec.example === undefined ? undefined : asJson(spec.example, at + ".example");
+  if (spec.examples === undefined) return { example };
+  if (!Array.isArray(spec.examples)) throw new Error(at + ".examples：需要示例数组");
+  return { example, examples: spec.examples.map((value, i) => asJson(value, at + ".examples[" + i + "]")) };
 }
 
 export function entryInfo(spec: Record<string, unknown>, project: Record<string, unknown>, at: string) {
   const description = spec.description ?? project.description;
-  const example = spec.example === undefined ? project.example : spec.example;
+  const fields = spec.example === undefined && spec.examples === undefined ? project : spec;
   return {
     description: description === undefined ? "" : text(description, at + ".description"),
-    example: entryExample(example, at + ".example"),
+    ...exampleFields(fields, at),
     help: spec.help === undefined || spec.help === "" ? undefined : text(spec.help, at + ".help"),
   };
 }
@@ -104,44 +75,54 @@ export function moduleParts(module: string, location: string) {
   return { path, member };
 }
 
-export function inputPaths(value: unknown, at: string) {
-  if (!isStringArray(value)) throw new Error(at + "：需要 JSON Pointer 字符串数组");
-  for (const path of value) checkSlot(path, at);
-  return value;
-}
-
 export async function bindingOptions(
-  spec: Record<string, unknown>, base: string, location: string, limits?: Quotas, fallback = "local",
+  spec: Record<string, unknown>, base: string, at: string, limits?: Quotas, fallback = "local",
 ): Promise<Omit<Binding, "plugin">> {
-  const { version = fallback, readOnly } = spec;
-  if (typeof version !== "string" || !version.trim()) throw new Error(location + ".version：需要非空字符串");
-  if (readOnly !== undefined && typeof readOnly !== "boolean") throw new Error(location + ".readOnly：需要布尔值");
-  const slots = spec.slots === undefined ? undefined : inputPaths(spec.slots, location + ".slots");
-  const opaque = spec.opaque === undefined ? undefined : inputPaths(spec.opaque, location + ".opaque");
-  const uses = "uses" in spec ? readQuotas(spec.uses, location + ".uses", "uses") : undefined;
-  for (const key of Object.keys(uses ?? {})) {
-    if (!limits || !Object.hasOwn(limits, key)) {
-      throw new Error(location + ".uses：共享 limits 未定义额度 " + key);
-    }
-  }
-  const options = { version, readOnly, slots, opaque, ...loadContract(spec, base, location), uses };
-  if (spec.callbacks === undefined) return options;
-  if (!object(spec.callbacks)) throw new Error(location + ".callbacks：需要以 JSON Pointer 为键的对象");
-  const callbacks: NonNullable<Binding["callbacks"]> = {};
-  for (const [pointer, contract] of Object.entries(spec.callbacks)) {
-    const at = location + ".callbacks " + pointer;
-    checkSlot(pointer, location + ".callbacks");
-    checkFields(contract, at, ["schema", "resultSchema"]);
-    callbacks[pointer] = loadContract(contract, base, at);
-  }
-  return { ...options, callbacks };
+  return readBindingOptions(spec, {
+    at, limits, fallback,
+    readSchema(value, location) {
+      if (typeof value === "string") {
+        try {
+          value = readData(base, value);
+        } catch (cause) {
+          throw new Error(location + "：" + (cause instanceof Error ? cause.message : "Schema 读取失败"), { cause });
+        }
+      }
+      return schema(value, location);
+    },
+  });
 }
 
 type Verify = (name: string, file: string, options: Omit<Binding, "plugin">) => Promise<string>;
 
+// 入口 URL 的查询参数不会被相对 import 继承。仅在重试期间标记本次入口
+// 引出的相对文件；其他并发导入、包和内置模块仍走原来的解析和缓存。
+async function retryModule(file: string, token: string): Promise<unknown> {
+  const { registerHooks } = await import("node:module");
+  const url = pathToFileURL(file);
+  url.searchParams.set("retry", token);
+  const graph = new Set([url.href]);
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      const result = next(specifier, context);
+      if (!context.parentURL || !graph.has(context.parentURL) || !/^\.{1,2}\//.test(specifier)
+        || !result.url.startsWith("file:")) return result;
+      const child = new URL(result.url);
+      child.searchParams.set("retry", token);
+      graph.add(child.href);
+      return { ...result, url: child.href };
+    },
+  });
+  try {
+    return await import(url.href);
+  } finally {
+    hook.deregister();
+  }
+}
+
 export async function loadModule(
   module: string | ReturnType<typeof moduleParts>, base: string, location: string,
-  options: Omit<Binding, "plugin">, verify?: Verify, name = "",
+  options: Omit<Binding, "plugin">, verify?: Verify, name = "", retry?: string,
 ): Promise<Binding> {
   const { path, member = "default" } = typeof module === "string" ? moduleParts(module, location) : module;
   const file = resolve(base, path);
@@ -151,7 +132,9 @@ export async function loadModule(
     const identity = member === "default" ? options : { ...options, member };
     url.searchParams.set("revision", await verify(name, file, identity));
   }
-  const namespace: unknown = await import(url.href).catch((error: unknown) => {
+  const namespace: unknown = await (retry && !verify ? retryModule(file, retry) : import(url.href)).catch((error: unknown) => {
+    // Node 24 会缓存 import 失败；物化惰性栈，避免保留旧环境的整条异步调用链。不输出栈。
+    if (error instanceof Error) void error.stack;
     throw new Error(location + "：无法加载插件 " + path + "，请检查模块路径、语法及依赖", { cause: error });
   });
   let plugin = namespace;

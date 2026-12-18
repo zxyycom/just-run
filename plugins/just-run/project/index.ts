@@ -39,7 +39,8 @@ export const projectRun = terminal<{ alias: string; command: string; args: strin
 type PluginQuery = ProjectOption & { source?: string; version?: string };
 export const pluginList = command<PluginQuery>(async ({ project, ...query }) =>
   queryEntries("plugin", query, await projectFile(project)));
-export const pluginInfo = command<PluginQuery & { name: string }>(async ({ project, ...query }) => {
+type PluginInfo = PluginQuery & { name: string; kind?: string; path?: string; alias?: string };
+export const pluginInfo = command<PluginInfo>(async ({ project, ...query }) => {
   const file = await projectFile(project);
   return queryEntries("plugin", { ...query, launcher: file ? projectLauncher() : undefined }, file);
 });

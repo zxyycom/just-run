@@ -5,11 +5,11 @@ exports:
   cli:
     mdpeek:
       module: ./mdpeek.mjs
-      example: {args: [a.md, --probe, "1"]}
+      examples: [{args: [a.md, --probe, "1"]}]
   actions:
     probe:
       module: ./probe.mjs
       description: 按深度探测正文与关联文档的阅读量
-      example: {source: {file: a.md, depth: 1}}
+      examples: [{source: {file: a.md, depth: 1}}]
       readOnly: true
       slots: [/source]

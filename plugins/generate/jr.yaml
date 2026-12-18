@@ -7,14 +7,14 @@ exports:
   cli:
     generate:
       module: ./command.ts
-      example: {args: [profiles]}
+      examples: [{args: [profiles]}]
       help: >-
         {cli} profiles | preview REQUEST | submit REQUEST --output 新目录 | status RECEIPT | resume RECEIPT。
         除 status 外需设置 JR_GENERATE_PROVIDER。请求用 $站点名 调用，输入写 model，不写 profile。
   actions:
     generate:
       module: ./action.ts
-      example: {profile: demo, model: echo, prompt: sample}
+      examples: [{profile: demo, model: echo, prompt: sample}]
       help: >-
         宿主配置 JR_GENERATE_PROVIDER、JR_GENERATE_ROOT 和 submit 额度。示例使用离线渠道 demo/echo；
         按实际渠道填写 profile、model 和 prompt。media 按顺序传 role 与公开链接或 from 摘要；

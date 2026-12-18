@@ -1,7 +1,9 @@
 import { createExpansion, merge } from "../plugins/dsl/expansion.ts";
 import parseYaml from "../plugins/yaml.ts";
-import { asJson, slotsOf } from "./bindings.ts";
-import { child, object, type Binding, type Json, type Quotas, type Schedule, type Task } from "./model.ts";
+import { asJson, nested, slotsOf } from "./bindings.ts";
+import { child, object, readQuotas, type Binding, type Json, type Schedule, type Task } from "./model.ts";
+
+export { readQuotas };
 
 function parseJson(text: string): unknown {
   let value: unknown;
@@ -59,18 +61,6 @@ function fields(value: Record<string, Json>, allowed: string[], path: string): v
   }
 }
 
-export function readQuotas(value: unknown, path: string, kind: "limits" | "uses"): Quotas {
-  if (!object(value)) throw new Error(path + "：需要具名额度对象");
-  const minimum = kind === "uses" ? 1 : 0;
-  return Object.fromEntries(Object.entries(value).map(([name, amount]) => {
-    if (!name || name.trim() !== name) throw new Error(path + "：额度名不能留空或带首尾空白");
-    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < minimum) {
-      throw new Error(child(path, name) + "：需要不小于 " + minimum + " 的安全整数");
-    }
-    return [name, amount];
-  }));
-}
-
 function readSchedule(value: Json): Schedule {
   if (!object(value)) throw new Error("/schedule：需要对象");
   fields(value, ["limits", "priority"], "/schedule");
@@ -95,7 +85,7 @@ export function expand(request: unknown, registry: Slots): Task[] {
 }
 
 export function expandRequest(request: unknown, registry: Slots, { deferUnknown = false } = {}): {
-  kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule;
+  kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule; pending?: string[];
 } {
   const root = asJson(request, "请求");
   if (!object(root)) throw new Error("请求顶层必须是对象");
@@ -103,13 +93,9 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
   fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");
   const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
   // 托管组合逐层查找依赖。声明还没加载时，不能猜测其输入中的引用属于外层。
-  let deferred = false;
   function site(action: string): Site {
     const binding = registry.get(action);
-    if (!binding && deferUnknown) {
-      deferred = true;
-      return { slots: [], opaque: [""] };
-    }
+    if (!binding && deferUnknown) return { slots: [], opaque: [""] };
     return { slots: slotsOf(binding), opaque: binding?.opaque };
   }
   const { read, collect, checkUnused } = createExpansion<Site>(root, {
@@ -179,7 +165,20 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
     tasks = Object.entries(root.variants).map(([id, diff]) => task(id, root.run, "", diff));
   }
 
-  // 未用的定义也须是合法组合，不能藏外部引用或循环；没有调用方时不解释插件名。
-  if (!deferred) checkUnused({ slots: [] });
+  // 只有合并后仍可达的未知动作才需要下一轮展开。已被变体覆盖的槽位
+  // 既不需要加载，也不能让本轮跳过未使用定义的引用和循环检查。
+  if (deferUnknown) {
+    const pending = new Set<string>();
+    function visit(name: string, value?: Json) {
+      const binding = registry.get(name);
+      if (!binding) pending.add(name);
+      else if (value !== undefined) {
+        for (const call of nested(binding, value).values()) visit(call.action, call.callback ? undefined : call.input);
+      }
+    }
+    for (const task of tasks) visit(task.action, task.input);
+    if (pending.size) return { kind, tasks, schedule, pending: [...pending] };
+  }
+  checkUnused({ slots: [] });
   return { kind, tasks, schedule };
 }

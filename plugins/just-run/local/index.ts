@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { preflight } from "../../../src/bindings.ts";
 import { loadConfig, readDocument } from "../../../src/config.ts";
-import { requireProject } from "../../../src/manifest.ts";
+import { readProjectDefinition, requireProject } from "../../../src/manifest.ts";
 import type { Dispatch, Invocation, Quotas } from "../../../src/model.ts";
-import { loadProject } from "../../../src/project.ts";
+import { loadProjectRequest } from "../../../src/project.ts";
 import { expandRequest } from "../../../src/request.ts";
 import { createRuntime } from "../../../src/runtime.ts";
 import { command } from "../terminal.ts";
@@ -62,16 +62,20 @@ async function finish<T>(work: Promise<T>, dispatch?: Awaited<ReturnType<typeof 
 type LocalInput = { target: string; input?: string; config?: string; version?: string };
 
 async function prepare({ target, input, config, version }: LocalInput) {
-  const request = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
-  const { registry, limits } = config !== undefined
-    ? await loadConfig(config)
-    : await loadProject(await requireProject(), { version });
-  const { tasks, schedule } = expandRequest(request, registry);
+  const raw = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
+  let prepared;
+  if (config === undefined) {
+    prepared = await loadProjectRequest(await readProjectDefinition(await requireProject()), raw, version);
+  } else {
+    const bindings = await loadConfig(config);
+    prepared = { ...bindings, request: expandRequest(raw, bindings.registry), load: undefined };
+  }
+  const { registry, limits, request: { tasks, schedule } } = prepared;
   const managed = limits !== undefined || schedule !== undefined
     || [...registry.values()].some(binding => binding.uses !== undefined);
   const dispatch = managed ? await localDispatch(limits ?? {}) : undefined;
   const batchId = randomUUID();
-  return { tasks, schedule, registry, dispatch, batchId };
+  return { tasks, schedule, registry, dispatch, batchId, load: prepared.load };
 }
 
 export const preview = command<LocalInput>(async input => {
@@ -82,7 +86,7 @@ export const preview = command<LocalInput>(async input => {
 });
 
 export const run = command<LocalInput>(async input => {
-  const { tasks, schedule, registry, dispatch, batchId } = await prepare(input);
-  const work = createRuntime(registry, [], dispatch).run(tasks, batchId, undefined, schedule);
+  const { tasks, schedule, registry, dispatch, batchId, load } = await prepare(input);
+  const work = createRuntime(registry, [], dispatch).run(tasks, batchId, undefined, schedule, registry, load);
   return finish(work, dispatch);
 });

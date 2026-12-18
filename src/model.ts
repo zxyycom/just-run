@@ -1,5 +1,8 @@
-import type { Contract } from "../plugins/schema/index.ts";
-export type { Contract };
+export type Schema = boolean | Record<string, unknown>;
+export interface Contract {
+  schema?: Schema;
+  resultSchema?: Schema;
+}
 
 export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
 export type Quotas = Record<string, number>;
@@ -65,11 +68,12 @@ export type Faults = {
 };
 
 // 项目加载器用这个内部入口提交已经展开的组合，不占用普通插件的命名方法。
-export const compose = Symbol("compose");
+export const compose: unique symbol = Symbol("compose");
+export type Load = (action: string, input: Json) => Promise<Registry>;
 
 export interface Context extends Lease {
   [compose]?(
-    tasks: readonly Task[], bindings: Registry, schedule?: Schedule, prefix?: string,
+    tasks: readonly Task[], bindings: Registry, schedule?: Schedule, prefix?: string, load?: Load,
   ): Promise<{ id: string; result: Json }[]>;
   readonly action: string;
   readonly input: Json;
@@ -120,6 +124,25 @@ export function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+export function plainObject(value: unknown): value is Record<string, unknown> {
+  return object(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+}
+
 export function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(item => typeof item === "string");
+  if (!Array.isArray(value)) return false;
+  // every 会跳过稀疏数组中的空位。
+  for (const item of value) if (typeof item !== "string") return false;
+  return true;
+}
+
+export function readQuotas(value: unknown, path: string, kind: "limits" | "uses"): Quotas {
+  if (!plainObject(value)) throw new Error(path + "：需要具名额度对象");
+  const minimum = kind === "uses" ? 1 : 0;
+  return Object.fromEntries(Object.entries(value).map(([name, amount]) => {
+    if (!name || name.trim() !== name) throw new Error(path + "：额度名不能留空或带首尾空白");
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < minimum) {
+      throw new Error(child(path, name) + "：需要不小于 " + minimum + " 的安全整数");
+    }
+    return [name, amount];
+  }));
 }

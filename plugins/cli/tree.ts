@@ -5,7 +5,10 @@ import {
 } from "./command.ts";
 import { invocation, quoteArg } from "./invocation.ts";
 
-type Declaration = Record<string, unknown>;
+// 来源只在发现时使用，不向独立命令的 JSON 声明写入项目元数据。
+export const commandOrigin = Symbol("commandOrigin");
+type Origin = { project: string; name: string; version: string; alias?: string };
+export type Declaration = Record<string, unknown> & { [commandOrigin]?: Origin };
 type Scope = Parameters & { output: Output };
 type Example = string | { input: Declaration; args: string[] };
 type Action = { target: string; syntax: string } & (
@@ -13,9 +16,13 @@ type Action = { target: string; syntax: string } & (
   | { mode: "file"; field: string }
 );
 type Node = {
+  word: string;
   description: string;
   help: string[];
   examples: Example[];
+  example?: Example;
+  hasExamples?: boolean;
+  origin?: Origin;
   aliases: string[];
   children: Map<string, Node>;
   groupOptions: Map<string, Option>;
@@ -93,7 +100,9 @@ function examples(node: Node, { example, examples }: Declaration, at: string): E
     }
   }
   // 详情可单独指定 example。帮助优先列 examples，但两处都要在发现时校验。
-  const single = record(example) ? [compile(example, at + " example")] : strings(example, at + " example");
+  const single = example === undefined ? [] : isStringArray(example) ? example : [compile(example, at + " example")];
+  if (single.length) node.example ??= single[0];
+  if (example !== undefined || examples !== undefined) node.hasExamples = true;
   if (examples === undefined) return single;
   if (typeof examples === "string") return [examples];
   if (!Array.isArray(examples)) throw new Error(at + " examples：需要示例数组");
@@ -180,7 +189,7 @@ export function commandPath(signature: string, at: string) {
   return { words, syntax: parts.join(" ") };
 }
 
-function tree(spec: unknown, at = "cli") {
+function tree(spec: unknown, at = "cli", official = false) {
   const targets = new Set<string>();
   const root: Branch = { children: new Map() };
   function add(branch: Branch, value: unknown, at: string, syntax: string) {
@@ -229,12 +238,12 @@ function tree(spec: unknown, at = "cli") {
   }
   add(root, spec, at, "");
 
-  function compile(branch: Branch, parent: Scope, at: string): Node {
+  function compile(branch: Branch, parent: Scope, at: string, word = ""): Node {
     const { group, action } = branch;
     const scope = group ? parameters(at, parent, group) : parent;
     // 同一级可以同时有分组和默认签名。默认签名的选项不能向子命令扩散。
     const node: Node = {
-      description: "", help: [], examples: [], aliases: [], children: new Map(), groupOptions: scope.options, scope,
+      word, description: "", help: [], examples: [], aliases: [], children: new Map(), groupOptions: scope.options, scope,
     };
     if (action) {
       const { target, syntax, spec } = action;
@@ -255,7 +264,7 @@ function tree(spec: unknown, at = "cli") {
       }
     }
     for (const [key, child] of branch.children) {
-      const sub = compile(child, scope, at + " " + key);
+      const sub = compile(child, scope, at + " " + key, key);
       for (const word of [key, ...sub.aliases]) {
         if (!word || /^-|\s/.test(word) || node.children.has(word)) throw new Error(at + "：无效或重复的命令名 " + word);
         node.children.set(word, sub);
@@ -263,11 +272,20 @@ function tree(spec: unknown, at = "cli") {
     }
     for (const info of new Set([group, action?.spec])) {
       if (!info) continue;
+      node.origin ??= info[commandOrigin];
       const { description = "" } = info;
       if (typeof description !== "string") throw new Error(at + "：description 需要文本");
       if (!node.description) node.description = description;
       else if (description) node.help.push(description);
       node.help.push(...strings(info.help, at + " help"));
+      if (official) {
+        if (info.example !== undefined) throw new Error(at + ".example：随版声明请改用 examples 数组");
+        if (info.examples !== undefined && !Array.isArray(info.examples)) throw new Error(at + ".examples：需要示例数组");
+        if (action && Array.isArray(info.examples)) {
+          const index = info.examples.findIndex(value => typeof value === "string");
+          if (index !== -1) throw new Error(at + ".examples[" + index + "]：可调用命令需要参数对象");
+        }
+      }
       node.examples.push(...examples(node, info, at));
       node.aliases.push(...strings(info.aliases ?? info.alias, at + " aliases"));
     }
@@ -279,6 +297,27 @@ function tree(spec: unknown, at = "cli") {
 
 export function commandTargets(spec: unknown, at?: string): string[] {
   return tree(spec, at).targets;
+}
+
+export function checkCommandExamples(spec: Declaration, at: string) {
+  const inputs = new Map<string, { input: Json; at: string }[]>();
+  function collect(node: Node, location: string) {
+    const action = node.action;
+    if (action && action.mode !== "file") {
+      for (const [index, sample] of node.examples.entries()) {
+        if (typeof sample === "string") continue;
+        const input = action.mode === "argv" ? { args: sample.args }
+          : commandLine(sample.args).parse(node.scope, action.syntax);
+        if (!input) continue;
+        const group = inputs.get(action.target) ?? [];
+        group.push({ input, at: location + ".examples[" + index + "]" });
+        inputs.set(action.target, group);
+      }
+    }
+    for (const child of new Set(node.children.values())) collect(child, location + "." + child.word);
+  }
+  collect(tree(spec, at, true).root, at);
+  return inputs;
 }
 
 function usage(path: string, node: Node) {
@@ -299,6 +338,42 @@ export function exampleTemplate(text: string, name: string, root = "{cli}") {
 
 export function commandText(text: string, name: string, cli: string) {
   return text.replace(/\{(?:name|cli)\}/g, token => token === "{cli}" ? cli : name);
+}
+
+function displayExample(example: Example, name: string, root: string, path: string, cli: boolean) {
+  if (typeof example === "string") return commandText(exampleTemplate(example, name, root), name, path);
+  return cli ? [path, ...example.args.map(quoteArg)].join(" ") : example.input;
+}
+
+// 与 --help 共用已校验的签名、有效选项、别名和示例。不把 call 短键、模块路径交给查询方。
+export function describeCommand(spec: Declaration, name: string, root: string, path: string[]) {
+  let node = tree(spec, name).root;
+  let origin = node.origin;
+  const declaredPath: string[] = [];
+  for (const word of path) {
+    const sub = node.children.get(word);
+    if (!sub) throw new Error(name + " " + path.join(" ") + "：找不到子命令 " + word);
+    declaredPath.push(sub.word);
+    node = sub;
+    if (node.origin) {
+      origin = node.origin;
+      declaredPath.length = 0;
+    }
+  }
+  const invocation = [root, ...path.map(quoteArg)].join(" ");
+  const { action, aliases, description, scope } = node;
+  const render = (example: Example) => displayExample(example, name, root, invocation, false);
+  const examples = node.hasExamples ? node.examples.map(render) : undefined;
+  const commands = Array.from(new Set(node.children.values()), ({ word: name, aliases, description }) => ({ name, aliases, description }));
+  return {
+    invocation, path, aliases, description, commands,
+    declaration: origin && { ...origin, path: declaredPath },
+    help: node.help.length ? commandText(node.help.join("\n"), name, invocation) : undefined,
+    examples, example: node.example === undefined ? examples?.[0] : render(node.example),
+    mode: action?.mode, syntax: action?.syntax, output: scope.output,
+    positional: scope.positional, options: Object.fromEntries(scope.options),
+    exclusive: scope.exclusive, stopAtPositional: scope.stopAtPositional,
+  };
 }
 
 function help(name: string, root: string, path: string, node: Node, cliHelp: boolean) {
@@ -323,9 +398,8 @@ function help(name: string, root: string, path: string, node: Node, cliHelp: boo
   }
   if (node.examples.length) lines.push("", "示例：");
   for (const example of node.examples) {
-    const text = typeof example === "string" ? expand(exampleTemplate(example, name, root))
-      : cliHelp ? [path, ...example.args.map(quoteArg)].join(" ") : JSON.stringify(example.input);
-    lines.push("  " + text);
+    const value = displayExample(example, name, root, path, cliHelp);
+    lines.push("  " + (typeof value === "string" ? value : JSON.stringify(value)));
   }
   return lines.join("\n") + "\n";
 }

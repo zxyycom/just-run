@@ -2,7 +2,7 @@
 title: 插件包保留组合能力，独立命令按入口自足
 id: 261218-preserve-composition-in-plugin-packages
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T03:38:39Z
 purpose: 让使用方换成安装包后仍能像引用源码一样挂载命令和调用动作
 background: 把命令树只编译成可执行模块，直接调用正常，另一个项目却失去了可挂载的声明

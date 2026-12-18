@@ -2,7 +2,7 @@
 title: 显式引用数据，由对应插件解释内容
 id: 261218-respect-data-boundaries-in-manifests
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T03:38:40Z
 purpose: 让清单复用已有元数据和契约，保留数据本身的解释规则
 background: 自动继承特定文件会隐藏来源，递归展开对象又会改写 JSON Schema 内部的引用

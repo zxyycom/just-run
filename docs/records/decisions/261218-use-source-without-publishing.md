@@ -2,7 +2,7 @@
 title: 源码联调不占用发行版本
 id: 261218-use-source-without-publishing
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T03:38:37Z
 purpose: 让作者在开发时反复试用同一入口，保留正式发行版的可复现性
 background: 把本地目录先发布再启用，连修改随包说明也可能迫使作者升版

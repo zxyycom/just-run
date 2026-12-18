@@ -2,7 +2,7 @@
 title: 让 pnpm 代管的依赖沿用 pnpm 语义
 id: 261218-delegate-node-dependencies-to-pnpm
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T03:38:36Z
 purpose: 使用者能从 JR 完成依赖操作，不用维护第二套版本选择和启用状态
 background: 在 pnpm 的锁之外再记录启用版本，可能让 JS 导入和 JR 调用选中不同版本

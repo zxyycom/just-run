@@ -42,7 +42,8 @@ try {
   await assert.rejects(proxy.call("count", "hello", { id: "wrong-poll", signal: AbortSignal.timeout(6000) }),
     { id: "wrong-poll", stage: "wait", status: "interrupted", message: /单项回执/ });
   await assert.rejects(proxy.query(undefined), { status: "rejected", stage: "input" });
-  await assert.rejects(proxy.submit("missing", null, { id: "unused" }), { id: "unused", status: "rejected" });
+  await assert.rejects(proxy.submit("missing", null, { id: "unused" }),
+    { id: "unused", stage: "submit", status: "rejected", statusCode: 400 });
   await assert.rejects(proxy.call("held", null, { id: "revoked", signal: AbortSignal.timeout(6000) }),
     { id: "revoked", status: "interrupted", stage: "wait", statusCode: 403 });
   assert.equal((await other.query("revoked")).status, "queued");

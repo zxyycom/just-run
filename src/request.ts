@@ -92,13 +92,19 @@ export function expand(request: unknown, registry: Slots): Task[] {
   return tasks;
 }
 
-export function expandRequest(request: unknown, registry: Slots, { deferUnknown = false } = {}): {
-  kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule; pending?: string[];
-} {
+// 发送方只检查请求外层，动作、槽位和引用由选定环境按实际绑定解释。
+export function requestRoot(request: unknown) {
   const root = asJson(request, "请求");
   if (!object(root)) throw new Error("请求顶层必须是对象");
   if ("scheduler" in root) throw new Error("/scheduler：本地运行不支持指定调度器");
   fields(root, ["defs", "run", "variants", "tasks", "schedule"], "");
+  return root;
+}
+
+export function expandRequest(request: unknown, registry: Slots, { deferUnknown = false } = {}): {
+  kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule; pending?: string[];
+} {
+  const root = requestRoot(request);
   const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
   // 只为本轮遇到的动作建索引。托管组合下一轮可能已经补齐声明。
   const byAction = new Map<string, Site[]>();

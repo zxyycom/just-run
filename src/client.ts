@@ -15,7 +15,7 @@ import { fingerprint } from "./blobs.ts";
 import { readDocument } from "./config.ts";
 import type { Resolvers } from "./inputs.ts";
 import { object, type Json } from "./model.ts";
-import { parseJson, parseRequest } from "./request.ts";
+import { parseJson, parseRequest, requestRoot } from "./request.ts";
 
 export function endpoint(address: string, listen = false): URL {
   const invalid = () => new Error("请指定回环地址和端口，远程连接必须使用 HTTPS");
@@ -133,6 +133,14 @@ function jsonInit(method: string, value?: Json): Request {
 
 export function jobPending(status: Json) {
   return status === "queued" || status === "running";
+}
+
+// 这里只判断是否需要查询槽位。字段出现在普通数据或被变体覆盖时，不代表可以读取文件。
+function mayUseLocalInputs(value: Json): boolean {
+  if (Array.isArray(value)) return value.some(mayUseLocalInputs);
+  if (!object(value)) return false;
+  return Object.keys(value).some(key =>
+    key === "$file" || key === "$library" || key === "$eagle" || mayUseLocalInputs(value[key]));
 }
 
 export function jobError(id: string, cause: unknown) {
@@ -358,13 +366,16 @@ export async function openClient(
     const path = job(id);
     let dispatched = false;
     try {
-      const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" }, signal });
-      const slots = await json(response);
-      const { prepareInputs, InvalidSlots } = await import("./inputs.ts");
-      const put = signal ? (digest: string, file: string) => upload(digest, file, signal) : upload;
-      value = await prepareInputs(value, slots, put, inputBase, resolvers).catch(error => {
-        throw error instanceof InvalidSlots ? protocolError(response, error.message) : error;
-      });
+      value = requestRoot(value);
+      if (inputBase !== undefined || mayUseLocalInputs(value)) {
+        const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" }, signal });
+        const slots = await json(response);
+        const { prepareInputs, InvalidSlots } = await import("./inputs.ts");
+        const put = signal ? (digest: string, file: string) => upload(digest, file, signal) : upload;
+        value = await prepareInputs(value, slots, put, inputBase, resolvers).catch(error => {
+          throw error instanceof InvalidSlots ? protocolError(response, error.message) : error;
+        });
+      }
       const reply = await send(path, {
         ...jsonInit("PUT", value), signal, onDispatch() { dispatched = true; },
       });

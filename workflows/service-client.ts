@@ -137,11 +137,13 @@ try {
   // PUT 由真实服务受理。首次等待断线，第二次由调用方主动中止，随后仍能按原号续查。
   let interrupted = false;
   const submissions: string[] = [];
+  let slotQueries = 0;
   let badSlots: { status: number; body: Json } | undefined;
   const headers = { "X-Just-Run": "1", "X-Just-Run-Instance": service.instance };
   const stop = new AbortController();
   await using relay = createServer((req, res) => {
     if (req.headers.authorization) assert.equal(req.headers["x-just-run-instance"], service.instance);
+    if (req.url === "/slots") slotQueries++;
     if (req.url === "/slots" && badSlots) {
       res.writeHead(badSlots.status, headers);
       return res.end(JSON.stringify(badSlots.body));
@@ -207,12 +209,15 @@ try {
     { id: "foreign", statusCode: 200, message: /实例身份/ });
   await assert.rejects(second("query", { ...rejoin, id: "malformed" }),
     { id: "malformed", statusCode: 502, message: /malformed.*502/ });
+  assert.equal(slotQueries, 0, "普通提交与续查不需要整份槽位表");
   for (const status of [200, 202]) {
     badSlots = { status, body: status === 200 ? { echo: 42 } : null };
-    await assert.rejects(first("request", { ...rejoin, id: "bad-slots", request: sample.request }),
+    const request = { run: { $echo: { from: { $file: "calls" } } } };
+    await assert.rejects(first("request", { ...rejoin, id: "bad-slots", request }),
       { id: "bad-slots", submission: "rejected", statusCode: status, message: /bad-slots.*HTTP .*槽/ });
   }
   badSlots = undefined;
+  assert.equal(slotQueries, 2, "本地输入仍须按服务端槽位确认读取范围");
   assert.deepEqual(submissions, ["/jobs/rejoin", "/jobs/mismatch"], "槽表无效时不能尝试提交");
   await assert.rejects(second("query", { ...rejoin, id: "duplicate" }), { id: "duplicate", statusCode: 200, message: /JSON/ });
   await assert.rejects(first("request", { ...rejoin, id: "bad-conflict", request: held }),

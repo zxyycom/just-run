@@ -179,7 +179,10 @@ try {
     req.pipe(upstream);
   });
   assert.equal(await node("service.mjs", connect, await listen(relay), await address()), "");
-  assert.deepEqual(submissions.slice(1), ["/jobs/wrong-action", "/jobs/echo-auth", "/jobs/wrong-poll", "/jobs/revoked"]);
+  assert.deepEqual(submissions.slice(1), [
+    "/jobs/wrong-action", "/jobs/echo-auth", "/jobs/wrong-poll", "/jobs/unused", "/jobs/revoked",
+  ]);
+  await assert.rejects(owner.query("unused"), { statusCode: 404 }, "服务拒绝未知动作后不能留下已受理批次");
   assert.deepEqual(queries, ["/jobs/wrong-poll", "/jobs/revoked"]);
   assert(!leaked, "换实例后不能向新监听者发送原授权或业务请求");
   assert.equal(await readFile(file("calls"), "utf8"), "hello;".repeat(4));

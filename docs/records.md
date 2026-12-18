@@ -29,6 +29,12 @@
 
 ## 已采用的后续方向
 
+- [由装配环境管理插件实例的生命周期](records/decisions/261218-manage-instance-lifetimes-by-environment.md)：插件定义行为，使用方选择共享范围，环境只关闭自己拥有的实例。
+- [让数据插件按统一能力契约互换](records/decisions/261218-use-capability-based-data-providers.md)：提供方管理数据，消费方释放引用；官方提供默认实现，第三方按能力接入。
+- [按双方能力与使用条件选择数据交接方式](records/decisions/261218-choose-data-handoff-by-capability.md)：先确定要传什么，再选择通道和编码，高频访问与管理动作分开。
+- [同一环境按不可变修订共享绑定](records/decisions/261218-share-immutable-binding-revisions.md)：在途工作沿用原绑定，新调用可选用新修订。修订由环境内部维护。
+- [分开服务提交、声明查询和本地文件交接](records/decisions/261218-separate-submission-from-input-transfer.md)：普通请求直接传值，需要发现或读取本地文件时再准备对应信息。
+- [区分共享实体和引用位置](records/decisions/261218-preserve-shared-structure.md)：沿完整消费路径减少重复准备，保留各组件自己的身份、判环和失效规则。
 - [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：修改根清单或示例时，按[清单维护规则](development.md#维护根清单)在普通项目中验证。
 
 ## 候选决策

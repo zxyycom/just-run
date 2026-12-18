@@ -16,16 +16,22 @@
       "261217-separate-declaration-expansion-from-calls": "sha256:70b3cdc1eca9d297389a264c5280a074be1b99c7ed6ccdcbe1c5be2b6106a689",
       "261217-separate-generation-from-providers": "sha256:ec22818ab06b0e06748573d61b253e83fea9f749ec1fd4ba06d8782ff6ff112a",
       "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee",
+      "261218-choose-data-handoff-by-capability": "sha256:eb85ae9929c0f3549ebbbe8e239dc4f29544e9f1c825d672230e1b255ddd091b",
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
       "261218-design-for-the-next-consumer": "sha256:9ab7c9d26f8aeb602f9da308ea9be5f3ac4f3cced8aa0f6d99751baebbe74f68",
+      "261218-manage-instance-lifetimes-by-environment": "sha256:4fd5a4aa6954ac01cdd8ef9903ad95b2495e022ea7cbfaf78d2b83aeae804200",
       "261218-preserve-composition-in-plugin-packages": "sha256:cdd0f7142934e709997846416b0b75dc82540c56b0022ba05b8c01566e489827",
+      "261218-preserve-shared-structure": "sha256:ffb23db78d05d02e3095f5a77978b8a71606cb4a73c1d87894607eee7d440e67",
       "261218-resolve-only-required-bindings": "sha256:74f569334aa6a515037a81c81b0b0c893cb18548796773081c040290727f5f4d",
       "261218-respect-data-boundaries-in-manifests": "sha256:957690b5a0e2393a017f7af9f02637e1424072e37bec44c3c71579c66a8cf8ac",
       "261218-select-execution-by-environment": "sha256:24032b7b901f2b41bad895bd86eb4ff6e44ce0555dc0fc2a72fba45dd0a24378",
+      "261218-separate-submission-from-input-transfer": "sha256:5e7df15fef8a43db2d87250b5bdc54efc0fb223ee179ae4dd633c9d69bb40837",
       "261218-separate-subscriptions-from-admission": "sha256:b3a6f96dcefe6c38b4e66b8409d0823f650ecfd8bd97914afe0700b87d953838",
       "261218-separate-waiting-from-hosting": "sha256:db833a3fbf0c5bc2dddc863f12b6d927654dde96ef64a0da55b935dbd652adb5",
       "261218-share-examples-through-public-descriptions": "sha256:4c60a881ef721f43301c86757805780e72f4b806b18b33d3134e7e0edbe092c7",
+      "261218-share-immutable-binding-revisions": "sha256:5bd61af8ff3e47f2bb4adbc202ab848380a21af1af1c724ad0c6e6783957e124",
       "261218-submit-triggered-work-through-host": "sha256:5566cd2200dec04eee474d18515faebaeaae4466e2b9721b6a7a7e7e5f0c5170",
+      "261218-use-capability-based-data-providers": "sha256:068fb51561f82ec357dcd0e8b5f9bc60f0926297c7150ee13db8b005c0f20f95",
       "261218-use-source-without-publishing": "sha256:bef09517e5933a4dc1cb471beeeaa939494addd0b17a5010ceab6c08abfe326a"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -214,6 +220,24 @@
       ],
       "relations": []
     },
+    "261218-choose-data-handoff-by-capability": {
+      "name": "choose-data-handoff-by-capability",
+      "sourcePath": "261218-choose-data-handoff-by-capability.md",
+      "title": "按双方能力与使用条件选择数据交接方式",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T18:14:41Z",
+      "purpose": "让高频数据按需访问，保留普通值传递的简单用法",
+      "background": "每一步复制全量数据会放大开销，而共享同一对象可能破坏隔离和结果一致性",
+      "decision": "提供方与消费方分别声明可用形式，装配环境选择满足数据语义的交接路径，管理操作与高频访问分开",
+      "tags": [
+        "data",
+        "handoff",
+        "just-run",
+        "performance"
+      ],
+      "relations": []
+    },
     "261218-delegate-node-dependencies-to-pnpm": {
       "name": "delegate-node-dependencies-to-pnpm",
       "sourcePath": "261218-delegate-node-dependencies-to-pnpm.md",
@@ -248,6 +272,24 @@
       ],
       "relations": []
     },
+    "261218-manage-instance-lifetimes-by-environment": {
+      "name": "manage-instance-lifetimes-by-environment",
+      "sourcePath": "261218-manage-instance-lifetimes-by-environment.md",
+      "title": "由装配环境管理插件实例的生命周期",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T18:14:41Z",
+      "purpose": "让可持续工作的插件被多个使用方安全复用，普通函数仍能直接调用",
+      "background": "调用结束、停止一个使用方和关闭整个实例可能发生在不同时间，运行位置也不能决定谁负责关闭",
+      "decision": "插件定义生命周期行为，装配环境按使用方选定的范围管理实例，通信方式独立选择",
+      "tags": [
+        "embedding",
+        "just-run",
+        "lifecycle",
+        "plugins"
+      ],
+      "relations": []
+    },
     "261218-preserve-composition-in-plugin-packages": {
       "name": "preserve-composition-in-plugin-packages",
       "sourcePath": "261218-preserve-composition-in-plugin-packages.md",
@@ -262,6 +304,23 @@
         "cli",
         "just-run",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261218-preserve-shared-structure": {
+      "name": "preserve-shared-structure",
+      "sourcePath": "261218-preserve-shared-structure.md",
+      "title": "区分共享实体和引用位置",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T16:52:53Z",
+      "purpose": "让同一实体在多条路径中被复用，同时保留每处独立含义",
+      "background": "上游已识别共享依赖，下游按路径重新展开仍会放大工作量，按文件名合并又会串用上下文",
+      "decision": "在各自的作用域内按稳定身份引用共享实体，仅在需要时展开，分别维护判环与失效规则",
+      "tags": [
+        "architecture",
+        "just-run",
+        "performance"
       ],
       "relations": []
     },
@@ -313,6 +372,24 @@
       "tags": [
         "embedding",
         "hosting",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261218-separate-submission-from-input-transfer": {
+      "name": "separate-submission-from-input-transfer",
+      "sourcePath": "261218-separate-submission-from-input-transfer.md",
+      "title": "分开服务提交、声明查询和本地文件交接",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T16:52:53Z",
+      "purpose": "让普通调用只提交结构化请求，按需要查询声明或准备本地输入",
+      "background": "无文件请求也要传输完整槽位表，而本地输入确实需要识别槽位并核对读取权限",
+      "decision": "由服务端解释和校验普通请求，发现与本地文件交接分别按需使用公开契约",
+      "tags": [
+        "clients",
+        "hosting",
+        "inputs",
         "just-run"
       ],
       "relations": []
@@ -374,6 +451,24 @@
       ],
       "relations": []
     },
+    "261218-share-immutable-binding-revisions": {
+      "name": "share-immutable-binding-revisions",
+      "sourcePath": "261218-share-immutable-binding-revisions.md",
+      "title": "同一环境按不可变修订共享绑定",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T16:52:53Z",
+      "purpose": "减少重复装配，让旧任务在切版后仍能使用原绑定",
+      "background": "每次调用复制完整绑定表成本随无关动作增长，复用可变表又会让旧任务误用新实现",
+      "decision": "在授权范围内共享不可变绑定快照，按变更产生内部修订，调用状态独立保存",
+      "tags": [
+        "embedding",
+        "hosting",
+        "just-run",
+        "performance"
+      ],
+      "relations": []
+    },
     "261218-submit-triggered-work-through-host": {
       "name": "submit-triggered-work-through-host",
       "sourcePath": "archive/261218-submit-triggered-work-through-host.md",
@@ -388,6 +483,24 @@
         "hosting",
         "just-run",
         "triggers"
+      ],
+      "relations": []
+    },
+    "261218-use-capability-based-data-providers": {
+      "name": "use-capability-based-data-providers",
+      "sourcePath": "261218-use-capability-based-data-providers.md",
+      "title": "让数据插件按统一能力契约互换",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T18:14:41Z",
+      "purpose": "让业务插件按需操作和共享数据，不绑定某个存储实现",
+      "background": "各插件自定义读写和释放规则难以互换，统一基类又会限制只读或异构实现",
+      "decision": "数据插件统一操作语义并管理数据寿命，使用者管理所持引用，官方提供默认实现而不要求继承",
+      "tags": [
+        "data",
+        "just-run",
+        "lifecycle",
+        "plugins"
       ],
       "relations": []
     },

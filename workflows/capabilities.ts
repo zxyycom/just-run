@@ -50,7 +50,9 @@ if (!selected.size) {
   const first = { action: "count", index: 0, expected: 11 };
   if (selected.has("count")) {
     const preview = JSON.parse(run(author, "global-jr", ["preview", "count.yaml"]));
-    assert.partialDeepStrictEqual(preview, [{ action: first.action, input: { text: "Quick start" } }]);
+    assert.equal(preview.length, 1);
+    assert.equal(preview[0].action, first.action);
+    assert.deepEqual(preview[0].input, { text: "Quick start" });
     await verifyActionExample(notebook, first);
     await verifyActionExample(notebook, { action: "count", index: 1, expected: 5 });
     await assert.rejects(verifyActionExample(notebook, { ...first, action: "absent" }), /action.absent.examples\[0\].*公开动作/);
@@ -63,13 +65,14 @@ if (!selected.size) {
       count: { module: "./probe.mjs", examples: [null, sample] },
     } } }));
     await writeFile(at("probe.mjs"), `import { appendFileSync } from "node:fs";
+      appendFileSync(new URL("calls", import.meta.url), "I");
       export default data => { appendFileSync(new URL("calls", import.meta.url), "C"); return data; };`);
     await writeFile(at("calls"), "");
     const probe = await readProjectDefinition(at("probe.yaml"));
     await checkProjectExamples(probe);
-    assert.equal(await readFile(at("calls"), "utf8"), "");
+    assert.equal(await readFile(at("calls"), "utf8"), "", "只读检查不能导入或执行示例模块");
     await verifyActionExample(probe, { action: "count", index: 1, expected: sample });
-    assert.equal(await readFile(at("calls"), "utf8"), "C");
+    assert.equal(await readFile(at("calls"), "utf8"), "IC");
     const broken = await readProjectDefinition(notebook.file);
     broken.actions.count = { module: "./text.mjs#count", examples: [{ text: 1 }],
       schema: { type: "object", properties: { text: { type: "string" } } } };

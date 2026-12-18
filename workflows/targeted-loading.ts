@@ -193,6 +193,10 @@ await test("预览不执行回调；直接请求与 YAML 组合都在声明处�
     const args = { target: "report.yaml" };
     const plan = await preview(args);
     assert.equal(plan.exitCode, 0, plan.stderr);
+    const tasks = JSON.parse(plan.stdout);
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].action, "report");
+    assert.deepEqual(tasks[0].input, { via: { $check: {} } });
     const calls = join(dirname(file), "calls");
     assert(!existsSync(calls), "预览不能执行根动作");
     assert(!existsSync(join(dirname(file), "loaded")));

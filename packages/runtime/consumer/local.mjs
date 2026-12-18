@@ -64,6 +64,7 @@ const managed = createRuntime({ limits: { cpu: 1, parent: 1 }, plugins: {
 const firstWaiter = new AbortController();
 const first = managed.call("parent", { via: { $child: {} } }, { signal: firstWaiter.signal });
 await started.promise;
+assert.equal(await managed.call("available", null), false, "等待子项时父项仍持有唯一名额");
 const pending = managed.call("child", "x");
 const abort = new AbortController();
 const queued = managed.call("queued", null, { signal: abort.signal });
@@ -106,6 +107,7 @@ for (const confirmed of [true, false]) {
   } });
   const job = work.call("nested", { job: { $hold: null } }, { signal: stop.signal });
   await saving.promise;
+  assert.equal(await work.call("available", null), false, "取消前应确实占用额度");
   stop.abort("shutdown");
   await assert.rejects(job, { status: confirmed ? "cancelled" : "unconfirmed" });
   assert.equal(cancelled, "ticket");

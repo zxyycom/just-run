@@ -7,7 +7,7 @@ import { runCommand } from "../plugins/cli/tree.ts";
 import { commandFragment } from "../plugins/dsl/index.ts";
 import { nested } from "./bindings.ts";
 import { selectCommands } from "./command-selection.ts";
-import { bindingOptions, checkName, entryInfo, loadModule, readDocument, text } from "./config.ts";
+import { bindingOptions, checkName, entryInfo, loadModule, moduleParts, readDocument, text } from "./config.ts";
 import { selectProject } from "./install.ts";
 import { checkRuntime, projectRef, sameLocation, type Pins, type ProjectRef } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
@@ -67,9 +67,9 @@ type Scope = {
   retries: Map<string, string>;
 };
 
-// 重新打开项目也可能取到 Node 缓存的同一个求值错误。只弱记失败对象，
-// 不共享环境的绑定、成功结果或权限，也不在首次失败时自动重放初始化。
-const seenFailures = new WeakSet<Error>();
+// 只有同一入口再次返回同一求值错误才视为 Node 缓存命中。
+// 不同模块可能抛出同一个错误对象，不能因此重放另一个入口的首次初始化。
+const seenFailures = new WeakMap<Error, Set<string>>();
 
 // 在开始异步工作时占位。保留成功的结果，不让暂时失败或任意未命中名称占用缓存。
 function once<T>(cache: Map<string, Promise<T>>, name: string, load: () => Promise<T>): Promise<T> {
@@ -305,14 +305,15 @@ async function project(source: ProjectSource, mode: "load" | "list" | "select", 
   const names = new Set<string>();
   const imports: CommandImports = new Map();
   const commandNames = target === undefined ? options.commandNames : new Set([target]);
-  const query = mode === "list" && options.kind !== "action" && (target !== undefined || options.kind === "cli")
+  const targetedExports = doc.exports !== undefined && (mode === "list"
+    ? options.kind === "cli" || target !== undefined
+    : target !== undefined && Object.hasOwn(definition.actions, target));
+  // 未指定种类时，无 exports 的项目还要查同名动作，沿普通别名路径处理。
+  const query = mode === "list" && (options.kind === "cli" || (targetedExports && options.kind === undefined))
     ? selectCommands(definition, commandNames, options.fragments)
     : undefined;
   const commands = projectCommands(query ? { ...definition, cli: query.cli } : definition, imports);
   const origin = { project: projectName, version, defaultAction: definition.defaultAction, defaultCli: definition.defaultCli };
-  const targetedExports = doc.exports !== undefined && (mode === "list"
-    ? query !== undefined || target !== undefined
-    : target !== undefined && Object.hasOwn(definition.actions, target));
   const dependencies = environment?.dependencies ?? new Map<string, ReturnType<typeof readDependency>>();
 
   function dependency(name: string, ref: ProjectRef) {
@@ -354,12 +355,10 @@ async function project(source: ProjectSource, mode: "load" | "list" | "select", 
     const scope = group === "devPlugins" ? "dev" : group === "plugins" && doc.exports !== undefined ? "private" : "export";
     const ref = group === "plugins" ? refs[name] : group === "devPlugins" ? projectRef(spec, at, "package" in spec) : undefined;
     const mount = group === "plugins" && ref ? query?.imports.get(name) : undefined;
-    if (options.kind === "cli" && !mount && (!ref || scope !== "export")) return;
     if (target !== undefined && !mount) {
       // 命令可用本项目私有动作；跨项目只能沿公开别名逐层匹配。
       if ((options.publicOnly || mode === "list") && scope !== "export") return;
       if (target !== name && !(ref && target.startsWith(name + "."))) return;
-      if (options.kind === "cli" && target === name) return;
     }
     if (ref) {
       const { source, definition: provider } = group === "devPlugins"
@@ -370,22 +369,18 @@ async function project(source: ProjectSource, mode: "load" | "list" | "select", 
       if (mount && source.doc) {
         for (const pointer of mount.pointers) fragments.set(pointer, commandFragment(source.doc, pointer, source.file));
       }
-      // 未写 exports 的中间项目按前缀转导。一次挂载的多个目标可落在不同依赖上。
-      const forwarded = !mount && options.commandNames
-        ? new Set([...options.commandNames].filter(key => key.startsWith(name + ".")).map(key => key.slice(name.length + 1)))
-        : undefined;
       const child = await project(provider, mode, chain, {
         target: childTarget, kind: mount ? "cli" : target === name ? "action" : options.kind,
         publicOnly: true, scope: environment, requests: options.requests,
-        commandNames: mount ? mount.names : forwarded, fragments,
+        commandNames: mount?.names, fragments,
       });
       if (child.selected) selected = child.selected;
       if (mode === "list" && group === "plugins") imports.set(name, commandImport(source, child, at, fragments));
-      if (mount) return;
+      if (mount && scope !== "export") return;
       for (const item of child.entries) {
         const binding = item.kind === "action" ? child.registry.get(item.name) : undefined;
         const qualified = name + "." + item.name;
-        if (target === undefined || target === qualified) register({ ...item, name: qualified }, scope, binding);
+        if (!commandNames || commandNames.has(qualified)) register({ ...item, name: qualified }, scope, binding);
         if (item.kind === "action" && item.name === provider.defaultAction && (target === undefined || target === name)) {
           register({ ...item, name }, scope, binding?.asDefault?.(item.name) ?? binding);
         }
@@ -420,16 +415,20 @@ async function project(source: ProjectSource, mode: "load" | "list" | "select", 
         binding = bind("");
       } else {
         // Node 会缓存求值失败的 ESM。仅失败过的入口重试时使用新 URL，成功路径沿用原模块身份。
+        const entry = moduleParts(module, at);
         const load = async (retry?: string): Promise<Binding> => {
           try {
-            return await loadModule(module, base, at, local, undefined, name, retry);
+            return await loadModule(entry, base, at, local, undefined, name, retry);
           } catch (error) {
             if (!environment) throw error;
             const next = randomUUID();
             environment.retries.set(at, next);
             if (!retry && error instanceof Error && error.cause instanceof Error) {
-              if (seenFailures.has(error.cause)) return load(next);
-              seenFailures.add(error.cause);
+              const file = resolve(base, entry.path);
+              const failed = seenFailures.get(error.cause) ?? new Set<string>();
+              if (failed.has(file)) return load(next);
+              failed.add(file);
+              seenFailures.set(error.cause, failed);
             }
             throw error;
           }
@@ -443,7 +442,7 @@ async function project(source: ProjectSource, mode: "load" | "list" | "select", 
   for (const group of ["plugins", "devPlugins"] as const) {
     if (group === "devPlugins" && !options.dev) continue;
     const table = definition[group];
-    if (group === "plugins" && targetedExports) {
+    if (group === "plugins" && (targetedExports || query)) {
       for (const name of query?.imports.keys() ?? []) {
         if (Object.hasOwn(refs, name)) await declare(name, table[name], group);
       }

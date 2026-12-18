@@ -7,7 +7,7 @@ type Mount = { names?: Set<string>; pointers: Set<string> };
 
 // 只裁剪导出表，选中的树仍完整交给命令插件解释（包括别名、参数冲突和逐级帮助）。
 export function selectCommands(
-  { cli, file }: ProjectDefinition, names?: Set<string>, fragments?: Map<string, Json>,
+  { cli, file, doc, refs }: ProjectDefinition, names?: Set<string>, fragments?: Map<string, Json>,
 ) {
   const imports = new Map<string, Mount>();
   function need(alias: string): Mount {
@@ -55,6 +55,16 @@ export function selectCommands(
     return value;
   }
   if (fragments) for (const fragment of fragments.values()) visit(fragment);
+  // 省略 exports 的中间项目按前缀转导命令。同一依赖还可能被 defs 片段挂载，
+  // 两种来源共用一份选择，整组挂载不能被点名转导缩窄。
+  if (doc.exports === undefined) {
+    for (const alias of Object.keys(refs)) {
+      if (!names) need(alias).names = undefined;
+      else for (const key of names) {
+        if (key.startsWith(alias + ".")) need(alias).names?.add(key.slice(alias.length + 1));
+      }
+    }
+  }
   const selected = names?.size === 0 ? {} : table(cli, true);
   if (!object(selected)) throw new Error(file + " exports.cli：需要命令表");
   return { cli: selected, imports };

@@ -19,9 +19,13 @@
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
       "261218-design-for-the-next-consumer": "sha256:9ab7c9d26f8aeb602f9da308ea9be5f3ac4f3cced8aa0f6d99751baebbe74f68",
       "261218-preserve-composition-in-plugin-packages": "sha256:cdd0f7142934e709997846416b0b75dc82540c56b0022ba05b8c01566e489827",
+      "261218-resolve-only-required-bindings": "sha256:74f569334aa6a515037a81c81b0b0c893cb18548796773081c040290727f5f4d",
       "261218-respect-data-boundaries-in-manifests": "sha256:957690b5a0e2393a017f7af9f02637e1424072e37bec44c3c71579c66a8cf8ac",
+      "261218-select-execution-by-environment": "sha256:24032b7b901f2b41bad895bd86eb4ff6e44ce0555dc0fc2a72fba45dd0a24378",
+      "261218-separate-subscriptions-from-admission": "sha256:b3a6f96dcefe6c38b4e66b8409d0823f650ecfd8bd97914afe0700b87d953838",
       "261218-separate-waiting-from-hosting": "sha256:db833a3fbf0c5bc2dddc863f12b6d927654dde96ef64a0da55b935dbd652adb5",
-      "261218-submit-triggered-work-through-host": "sha256:a1052b435e8ef6cedc76bbe3a269bb1938556224a647b33b6ec7c53cc49cd16f",
+      "261218-share-examples-through-public-descriptions": "sha256:4c60a881ef721f43301c86757805780e72f4b806b18b33d3134e7e0edbe092c7",
+      "261218-submit-triggered-work-through-host": "sha256:5566cd2200dec04eee474d18515faebaeaae4466e2b9721b6a7a7e7e5f0c5170",
       "261218-use-source-without-publishing": "sha256:bef09517e5933a4dc1cb471beeeaa939494addd0b17a5010ceab6c08abfe326a"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -261,6 +265,23 @@
       ],
       "relations": []
     },
+    "261218-resolve-only-required-bindings": {
+      "name": "resolve-only-required-bindings",
+      "sourcePath": "261218-resolve-only-required-bindings.md",
+      "title": "区分按名查找、加载实现与共享结果",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-18T13:21:35Z",
+      "purpose": "插件数量增加时仍只准备本次使用的能力",
+      "background": "完整枚举会读取无关清单，跨环境复用绑定会混淆同名实现和权限",
+      "decision": "先确定唯一目标，再按作用域与修订复用准备工作，业务结果只按动作声明共享",
+      "tags": [
+        "discovery",
+        "just-run",
+        "performance"
+      ],
+      "relations": []
+    },
     "261218-respect-data-boundaries-in-manifests": {
       "name": "respect-data-boundaries-in-manifests",
       "sourcePath": "261218-respect-data-boundaries-in-manifests.md",
@@ -279,6 +300,46 @@
       ],
       "relations": []
     },
+    "261218-select-execution-by-environment": {
+      "name": "select-execution-by-environment",
+      "sourcePath": "261218-select-execution-by-environment.md",
+      "title": "由调用环境选择本地执行或托管执行",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-18T13:21:33Z",
+      "purpose": "让不同语言复用动作而不依赖终端和项目内部路径",
+      "background": "强制经过命令行浪费重复调用成本，服务失联时自动改在本地执行会绕过授权并可能重复外发",
+      "decision": "通过显式执行环境绑定目标，进程内直接传值，跨进程保留提交身份与结构化回执",
+      "tags": [
+        "embedding",
+        "hosting",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261218-separate-subscriptions-from-admission": {
+      "name": "separate-subscriptions-from-admission",
+      "sourcePath": "261218-separate-subscriptions-from-admission.md",
+      "title": "把时间与订阅交给插件，触发后按普通请求执行",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-18T13:21:33Z",
+      "purpose": "复用同一套业务动作，在本地或常驻环境按时间与变化产生新工作",
+      "background": "把订阅绑在调度器上会妨碍独立使用，回查最新状态又会漏掉瞬间越界",
+      "decision": "调度只判准入并给出增量，插件负责唤醒和匹配，宿主按授权保存后派发",
+      "tags": [
+        "events",
+        "hosting",
+        "just-run"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261218-submit-triggered-work-through-host",
+          "summary": "保留统一托管路径，把时间和状态订阅从准入职责中分离"
+        }
+      ]
+    },
     "261218-separate-waiting-from-hosting": {
       "name": "separate-waiting-from-hosting",
       "sourcePath": "261218-separate-waiting-from-hosting.md",
@@ -296,11 +357,28 @@
       ],
       "relations": []
     },
+    "261218-share-examples-through-public-descriptions": {
+      "name": "share-examples-through-public-descriptions",
+      "sourcePath": "261218-share-examples-through-public-descriptions.md",
+      "title": "让帮助和验收共用公开示例",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-18T13:21:34Z",
+      "purpose": "按实际入口查到最小调用、约束、可替换步骤和可核对的结果",
+      "background": "挂载后复制命令易失效，把预期混进输入还可能占用业务参数名",
+      "decision": "插件解释自己的声明，使用方共享结构化样例，展示与执行分开",
+      "tags": [
+        "declarations",
+        "examples",
+        "just-run"
+      ],
+      "relations": []
+    },
     "261218-submit-triggered-work-through-host": {
       "name": "submit-triggered-work-through-host",
-      "sourcePath": "261218-submit-triggered-work-through-host.md",
+      "sourcePath": "archive/261218-submit-triggered-work-through-host.md",
       "title": "让自动触发与手动调用共用托管入口",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-18T09:32:31Z",
       "purpose": "应用声明何时产生新工作，服务按普通批次的授权、额度与恢复约定执行",

@@ -9,7 +9,10 @@
 | 业务逻辑和使用方的选择怎么分？ | [用第二个项目检验工具能否复用](records/decisions/261218-design-for-the-next-consumer.md) | [换一个命令名](../README.md#在另一个项目里复用) · [替换存储动作](../examples/plugin-callbacks.md#换一个存储动作) |
 | 谁决定等结果还是先拿回执？ | [把等待结果与托管执行分开](records/decisions/261218-separate-waiting-from-hosting.md) | [客户端动作](hosting.md#用动作提交和查询) · [双项目验证](../workflows/service-client.ts) |
 | 重载实现后，谁来接续旧单？ | [按提交时的绑定接续托管调用](records/decisions/261216-freeze-hosted-bindings-per-submission.md) | [激活项目动作](hosting.md#激活项目动作) · [同版重载](../workflows/host-bindings.ts) · [发行切版](../workflows/project-host.ts) |
-| 到期或越界时由谁创建任务？ | [让自动触发与手动调用共用托管入口](records/decisions/261218-submit-triggered-work-through-host.md) | [规则和授权](hosting.md#自动触发) · [恢复验证](../workflows/host-triggers.ts) |
+| 到期或越界时由谁创建任务？ | [把时间与订阅交给插件，触发后按普通请求执行](records/decisions/261218-separate-subscriptions-from-admission.md) | [项目接入与授权](attachments.md) · [恢复验证](../workflows/host-triggers.ts) |
+| 同一动作在哪执行？ | [由调用环境选择本地执行或托管执行](records/decisions/261218-select-execution-by-environment.md) | [Node 应用](../packages/runtime/README.md) · [跨语言客户端](clients.md) |
+| 挂载改名后如何复用示例？ | [让帮助和验收共用公开示例](records/decisions/261218-share-examples-through-public-descriptions.md) | [入口详情](projects.md#查公开入口) · [隔离验收](../workflows/capabilities.ts) |
+| 哪些准备工作只做一次？ | [区分按名查找、加载实现与共享结果](records/decisions/261218-resolve-only-required-bindings.md) | [从别名找到实现](how-it-works.md#从别名找到实现) · [查找和重试](../workflows/targeted-loading.ts) |
 | JR 如何组合和交付自己的命令？ | [用普通项目组合 JR](records/decisions/261217-compose-just-run-as-a-project.md) | [根清单](../jr.yaml) · [独立构建](development.md#独立构建-just-run) |
 | 清单和导出各自说明什么？ | [从项目清单理解依赖与公开入口](records/decisions/261217-describe-projects-through-manifests.md) | [路径与可见性](projects.md#路径与可见性) |
 | 哪个环境提供命令和动作？ | [显式选择项目与全局命令环境](records/decisions/261217-select-command-environments-explicitly.md) | [从目录找到入口](how-it-works.md#从目录找到入口) |

@@ -101,6 +101,24 @@ exclusive: [quiet, verbose]
 
 例如，分组 `catalog` 声明了 `source: string`，子命令为 `info <name>`。写 `catalog --source local info x` 或 `catalog info x --source=local` 都传入 `{source: "local", name: "x"}`。分组的互斥规则也会合并检查子命令前后的选项。
 
+## 用文件或标准输入调用动作
+
+动作接收结构化数据时，可以在签名旁声明 `input: file`。例如在[笔记项目](../../examples/command-tree/jr.yaml)的 `exports.cli` 下增加这一项：
+
+```yaml
+measure <path>: {call: $count, input: file}
+```
+
+把 `{"text":"Quick start"}` 保存为 `title.json`，执行 `jr measure title.json`，或通过管道运行 `echo '{"text":"Quick start"}' | jr measure -`。两者都把对象直接传给 `count`，输出 `11`。
+
+该模式只接收一个必填位置参数，不能再带选项（包括继承的选项）。路径相对工作目录，文件用 [YAML 或 JSON](../../docs/request-syntax.md#文件格式)；`-` 从标准输入读取一份 YAML 文档，也能接收 JSON。上限都是 1 MiB。
+
+文件里只放输入值，不套 `run`，也不展开请求的 `$ref` 或 `$merge`。未声明 `input: file` 时，文件名和 `-` 都是普通参数，例如 `jr notes count -` 输出 `1`。
+
+普通 JR 命令指向 `$动作` 时，仍按动作的 Schema、[槽位和回调](../../docs/plugins.md#嵌套调用与复用)解释输入。文件可以选择已绑定的调用目标，只接受受信输入。例如在[联调示例](../../examples/README.md#从源码联调到插件包)的 `app/jr.yaml` 中，给 `exports.cli` 增加与 `review` 同级的 `send <path>: {call: $lib, input: file}`。把 `{text: hello, via: {$a: {}}}` 保存为 `data.yaml`，运行 `jr send data.yaml` 得到 `a:HELLO`。
+
+要构建 mini 包，不能直接用这个 `send` 声明。改用[固定组合](../../docs/distribution.md#把固定组合打包成独立入口)，构建时确定回调目标。上面的 `measure` 不涉及槽位或回调，可直接构建。
+
 ## 从首个位置参数起保留原文
 
 默认情况下，选项和帮助可以出现在位置参数之后。若后续输入本身可能是选项，在调用节点的 `call` 旁写 `stopAtPositional: true`：

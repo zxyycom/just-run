@@ -4,7 +4,7 @@
 
 - 要读本地清单，包括私有绑定和作者命令，用 [`global-jr project inspect [file]`](../docs/projects.md#读取展开后的清单)。
 - 要查可调用的公开入口，用 `plugin list` 找名称，`plugin info` 看用法和约束。
-- 要查发行项目及其公开入口摘要，用 `project list` 和 `project info`。
+- 要查项目来源、版本和公开入口摘要，用 `project list` 和 `project info`。
 
 ## 选择查询范围
 
@@ -12,15 +12,16 @@
 | --- | --- | --- |
 | 当前项目的公开入口 | `global-jr plugin list --project .` | `global-jr plugin info <入口名> --project .` |
 | 全局依赖提供的命令 | `global-jr plugin list` | `global-jr plugin info <命令名>` |
-| 全局已启用的发行项目 | `global-jr project list` | `global-jr project info <项目名>` |
+| 当前项目的直接依赖 | `global-jr project list --project .` | `global-jr project info <别名> --project .` |
+| 全局已接入的项目 | `global-jr project list` | `global-jr project info <别名>` |
 | 指定源里能取得的入口 | `global-jr plugin list --source local` | `global-jr plugin info <入口名> --source local` |
 | 指定源里能取得的项目 | `global-jr project list --source local` | `global-jr project info <项目名> --source local` |
 
-**项目范围**：项目提供 `plugin` 管理命令时，`jr plugin list` 默认查最近项目。`--project .` 要求当前目录有 `jr.yaml`，在子目录用 `--project <项目根目录>`。查已下载的另一版依赖时，可加 [`--version 别名@版本`](../docs/installation.md#安装与选版)。
+**项目范围**：项目提供 `plugin` 管理命令时，`jr plugin list` 默认查最近项目。查询时 `--project .` 要求当前目录有 `jr.yaml`，在子目录用 `--project <项目根目录>`。查已下载的另一版 JR 发行依赖时，可加 [`--version 别名@版本`](../docs/installation.md#安装与选版)。查询不会补装缺失的依赖。
 
 在[笔记项目](../examples/command-tree/jr.yaml)中，用 `global-jr plugin info count --project .` 查动作的输入约束，用 `jr notes count --help` 查命令参数。要看 `format` 的对象示例，用 `jr notes title format --help`；要复制命令，改用 [`--help=cli`](cli/README.md#给命令写帮助和示例)。
 
-**全局范围**：默认全局环境的 `plugin list` 列出依赖提供的命令。若 `JR_HOME/jr.yaml` 自定义了命令，则按该清单的公开入口查询。例如，[全局启用](../docs/installation.md#从作者目录安装)笔记项目后，用 `global-jr project info notebook` 查项目，用 `global-jr plugin info notes` 查命令。
+**全局范围**：默认全局环境的 `plugin list` 列出依赖提供的命令。若 `JR_HOME/jr.yaml` 自定义了命令，则按该清单的公开入口查询。例如，在笔记目录用 [`global-jr add .` 联调](../docs/installation.md#直接使用源码和包)后，用 `global-jr project info notebook` 查项目，用 `global-jr plugin info notes` 查命令，运行 `global-jr notes count "Quick start"` 得到 `11`。
 
 全局子命令优先。工具与管理命令重名时，用 [`global-jr project run <依赖别名> <命令名> …`](../docs/installation.md#调用全局工具) 指定工具。
 
@@ -28,7 +29,11 @@
 
 ### 读取查询结果
 
-`plugin list` 返回入口摘要数组。按 `kind`（`cli` 或 `action`）、`name`、`project` 和 `version` 定位入口，`description` 说明用途。查源时还有 `source`。`project info` 的 `entries` 也是入口摘要。查全局启用的版本时，`directory` 指向本机安装目录，从这里[打开项目 README](../docs/installation.md#查阅本机文档)。
+`plugin list` 返回入口摘要数组。按 `kind`（`cli` 或 `action`）、`name`、`project` 和 `version` 定位入口，`description` 说明用途。查源时还有 `source`。
+
+`project info` 的 `entries` 是提供方的公开入口。查已接入的项目时，`alias` 对应使用方清单里的别名，`directory` 指向[本机资料](../docs/installation.md#查阅本机文档)所在的实际目录。路径引用的 `source` 是清单路径；JR 发行依赖显示源名或清单地址；包依赖显示 `pnpm:包名`，另有实际的 `packageVersion`，不一定等于 JR 清单的 `version`。
+
+例如在[联调示例](../examples/README.md#从源码联调到插件包)的 `app/` 查 `global-jr project info lib --project .` 能看到 `stamp`、`echo` 和 `route`。但 `global-jr plugin list --project .` 只列使用方公开的 `review`。查挂载后的参数用 `jr review check echo --help`；查提供方动作的契约用 `global-jr plugin info route --project <directory>`，把 `<directory>` 换成刚查到的路径。
 
 `plugin info` 只匹配一项时返回对象；命令和动作同名或多个项目命中时返回数组。详情按声明提供 `help`、[`example`](../docs/projects.md#查公开入口) 和动作的 `schema`、`resultSchema`、`callbacks`、`slots`、`readOnly`、`uses`。
 
@@ -41,8 +46,8 @@
 | 在清单中复用命令 | 文档内用 [`$/defs/…`](../docs/projects.md#复用声明)，跨项目用 [`别名#cli/命令` 挂载命令树](../docs/projects.md#组合已有命令)，`call: $count` 调用动作 |
 | 在组合请求里读输入 | 用局部动作 [`$input`](../docs/plugins.md#项目入口) 读取命令参数或调用者传入的值 |
 | 根据 TypeScript 声明生成帮助和校验规则 | 构建时读取动作的 [`declaration`](../docs/plugins.md#从声明生成帮助和校验规则) |
-| 构建与发布 | [`global-jr build` 和 `global-jr publish`](../docs/distribution.md) 默认调用构建插件 |
-| 管理依赖和命令 | 用 [`global-jr install`、`global-jr use`、`global-jr update`、`global-jr link`](../docs/installation.md#安装项目) 管理项目和本机命令 |
+| 构建与发布 | [`pack` 交付插件包，`build` 构建独立命令，`publish` 生成 JR 发行清单](../docs/distribution.md) |
+| 管理依赖和命令 | [`add` 接入目录或包，`use` 启用 JR 发行版](../docs/installation.md#安装项目)，`link` 另行部署全局短命令 |
 
 ## 可选项目
 

@@ -38,7 +38,7 @@ function global-jr { Invoke-JrEntry global-jr @args }
 | --- | --- |
 | JR 完整发行版或源码 | 打开 `readme` 指向的 [README](../README.md)，可离线查[清单](projects.md)、[请求语法](request-syntax.md)、[插件开发](plugins.md)和[示例](../examples/README.md) |
 | 单独的 `just-run.min.mjs` | 没有 `readme` 时，可用命令帮助和[内嵌 Skill](#获取随版-skill)。完整资料需保留同版资源目录和文件 |
-| 其他已全局启用的项目 | 用 `global-jr project info <项目名>` 查 `directory`，从该目录打开项目随附的 `README.md` |
+| 已接入的工具 | 用 `global-jr project info <别名>` 查 `directory`，项目依赖加 `--project .`。从该目录打开作者随附的 `README.md`、示例或其他资源 |
 | 只下载的项目 | `install` 返回的 `projects` 列出本机清单路径，随附资料与清单放在一起 |
 
 发行版中标有“联网”的链接指向源码仓库。要改写示例或运行构建，先将示例连同依赖复制到自己的工作目录，保留相对路径。
@@ -57,27 +57,67 @@ function global-jr { Invoke-JrEntry global-jr @args }
 
 ## 安装项目
 
-全局与本地项目共用 `JR_HOME` 的[制品存储](#制品内容仓)，各自维护 `jr.yaml` 和 `jr.lock`。
+先选**使用方**。以下 `global-jr` 命令省略 `--project` 时管理全局环境（`JR_HOME` 下的本地项目），不是当前目录。`--project .` 指定当前目录，不向上查找；目标路径仍相对执行命令的工作目录解析。新建纯 JR 使用方时，在空目录的 `jr.yaml` 写 `plugins: {}`。只有 `package.json` 的项目可直接用 `add`、`install`、`update`、`remove`；`use` 和项目查询需要 `jr.yaml`。
 
-**首次恢复或缺少依赖时**，在项目根运行 `global-jr install --project .`。这条命令由全局环境提供。即使项目声明了 `install`，缺少依赖也可能导致项目命令树无法解析。
+| 我手里有 | 怎么接入 | 更新依据 |
+| --- | --- | --- |
+| 正在修改的工具目录 | `global-jr add ../tool --project .` | 跟随源码，修改后直接重跑 |
+| [插件包](distribution.md#交付可组合的插件包)或 Node 包名 | `global-jr add ./tool.tgz --project .` 或 `global-jr add stamp@1.2.0 --project .` | pnpm 写入 `package.json` 和 `pnpm-lock.yaml`，添加后即可使用 |
+| 已配置的 [JR 发行源](#按名称安装)或发行清单 | `global-jr use stamp --project .` 或 `global-jr use ./feed/jr.yaml --project .` | 使用方的 `jr.lock` 固定版本 |
 
-项目命令树能解析且提供 `install` 时，`jr install` 恢复最近项目的依赖。`global-jr install` 默认恢复全局依赖；要管理本地项目，显式传 `--project <项目根目录>`。`--project .` 只查当前目录。
+接入 JR 工具后核对返回的 `file`（使用方清单）。`tools` 列出源码或包的清单路径和入口，`packages` 与 `releases` 分别报告包和 JR 发行依赖的版本变化，按本次操作返回。用 `global-jr project list --project .` 找别名，`global-jr project info <别名> --project .` [查实际目录和入口](../plugins/README.md#读取查询结果)。全局接入时，两次查询都去掉 `--project .`。要直接输入工具名，再[部署短命令](#管理独立命令)。
+
+### 直接使用源码和包
+
+在受信的作者目录中，有依赖时先用 `global-jr install --project .` 恢复。再用 `global-jr add .` 接入全局环境，或在使用方运行 `global-jr add ../tool --project .`。添加目录不会代装作者的开发依赖。保留原目录，修改实现后重新调用即可，不用重装、升版或重建链接。
+
+- 工具目录只有 `jr.yaml`、没有 `package.json` 时，直接[引用本地清单](projects.md#本地项目)，无需 pnpm。
+- Node 目录、包名和本地 `.tgz` 或 `.tar.gz` 由 pnpm 管理。接入压缩包还需系统 tar。包根有 `jr.yaml` 时，`add` 在使用方建立 [`package` 绑定](projects.md#包依赖与默认动作)，沿用已声明的别名，否则取包名末段（如 `@team/stamp` 取 `stamp`）。没有 JR 清单的普通库只添加为 Node 依赖。
+
+例：在上述空白使用方旁放一份[笔记项目](../examples/command-tree/jr.yaml)副本 `command-tree/`。在使用方运行：
+
+```sh
+global-jr add ../command-tree --project .
+global-jr project info notebook --project .
+jr notebook.notes count "Quick start"
+```
+
+`notebook` 是依赖别名，`notes` 是命令名，结果为 `11`。这里没有声明 `exports`，所以按别名公开。已有 `exports` 的项目可[自行挂载并改名](projects.md#组合已有命令)。只想试装候选包，也用独立的使用方目录，见[源码与包对照](../examples/README.md#从源码联调到插件包)。
+
+### pnpm 与工作区
+
+在 PATH 中提供 **pnpm 11.9.0**。Windows 下 JR 直接找 `pnpm.exe` 或 PATH 目录里的 `node_modules/pnpm/bin/pnpm.mjs`，不通过 `.ps1` 或 `.cmd`。JR 不自动安装或切换管理器。
+
+工作区用 `pnpm-workspace.yaml` 声明成员，使用根目录的共享锁和默认隔离式 `node_modules`。例如在根目录运行 `global-jr install --project ./apps/a` 只恢复成员 A，不给相邻成员补装依赖；共享锁和存储可能变化。遇到管理器声明、成员范围、锁文件或目录重定向冲突，先核对报错中的路径，不要删锁重试。
+
+JR 调用 pnpm 时禁用生命周期脚本和自定义 pnpmfile 钩子。查询和执行不隐式安装。包名可能访问配置的包源，先核对私有包来源；`--source` 只选择 JR 发行源。预览会加载模块，构建也可能执行作者代码，只操作受信项目。
+
+### 恢复依赖与使用 JR 发行源
+
+**首次恢复或缺少依赖时**，在使用方根运行 `global-jr install --project .`，无需先解析该项目的命令树。有 `package.json` 时会调用 pnpm，即使没有 `package` 绑定。
+
+**冻结恢复**只用于不带目标的 `install`。pnpm 项目需要已有且匹配的 `pnpm-lock.yaml`，JR 发行依赖需要匹配的 `jr.lock`。纯源码清单引用不要求发行锁。冻结不改锁，但仍可下载缺件、恢复模块；它既不是离线模式，也不会冻结链接目录里的源码。
+
+**带目标的 `install` 先看使用方的 `plugins` 别名**。已绑定为 `package` 时交给 pnpm，可能改声明、锁和实际版本；不能用 `use`、`--source` 或 `--version` 给它选版。JR 发行依赖、未绑定的名称或发行清单地址才是只下载。不同来源占用同一别名时先核对绑定，给新依赖换别名；不要把私有源缺项当作改查公共源的许可。
 
 | 目标 | 命令 |
 | --- | --- |
-| 只下载项目及其运行依赖，保留声明、锁和链接 | `global-jr install stamp` |
+| 只预取 JR 发行版及其运行依赖，保留声明、锁和链接 | `global-jr install stamp --source local` |
 | 在全局环境使用工具 | `global-jr use stamp` |
 | 在当前项目启用依赖，缺件自动下载，写入声明和锁 | `global-jr use stamp --project .` |
-| 按当前项目声明和锁恢复依赖，必要时补锁 | `global-jr install --project .` |
-| 已有匹配的锁时严格按锁恢复 | `global-jr install --project . --frozen-lockfile` |
+| 分别按当前项目的 pnpm 和 JR 声明恢复，必要时补锁 | `global-jr install --project .` |
+| 不带目标，要求相应锁已匹配且不改锁 | `global-jr install --project . --frozen-lockfile` |
+| 按别名只更新一个依赖 | `global-jr update stamp --project .` |
 | 在约束内更新并切换当前项目的全部依赖 | `global-jr update --project .` |
 | 从当前项目声明和锁移除依赖 | `global-jr remove stamp --project .` |
 
-用 `global-jr project list` 查全局已启用的项目，`global-jr plugin list --project .` 查[项目入口](../plugins/README.md#选择查询范围)。单独的终端命令需要[显式创建链接](#管理独立命令)。
+全局移除还会撤销该工具的受管链接；只撤销链接用 `unlink`。移除目录引用不会删除作者源码。
+
+**操作失败时**，JR 尝试撤回本次声明、锁和受管链接的改动；涉及 pnpm 时还会从备份恢复目标和共享的 `node_modules`。已下载的制品和包存储可能保留。不要并行编辑同一工作区的依赖；遇到并发修改或恢复失败，保留报错中的备份，复查声明、锁、实际加载版本和原命令再重试。
 
 ## 从作者目录安装
 
-在受信的作者目录中，`global-jr install .` 和 `global-jr use .` 都用 Bun 构建并在本机发布。`install .` 只保存版本，`use .` 还会全局启用。注意区分 `install .`（构建当前目录）和 `install --project .`（恢复当前项目依赖）。
+想固定一份发行版时，在受信的作者目录中运行 `global-jr install .` 或 `global-jr use .`。两者都用 Bun 构建并在本机发布，`install .` 只保存版本，`use .` 还会全局启用。日常联调用 [`global-jr add .`](#直接使用源码和包)；恢复当前项目依赖用 `global-jr install --project .`。
 
 清单需声明 `name`、精确的 `version`、`description` 和公开入口。制品内容变化时提高版本号再执行。要跟随源码变化，直接[引用本地清单](projects.md#本地项目)。
 
@@ -110,7 +150,7 @@ plugins:
 
 全局启用提供 `notes` 的项目后就能用 `global-jr notes`。要直接输入 `notes`，还需创建链接并让终端能找到它。
 
-1. 启用后按命令名运行 `global-jr link notes`。链接位于 `JR_HOME/bin`。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
+1. 全局接入后按命令名运行 `global-jr link notes`。返回的 `file` 是 `JR_HOME/bin` 中的启动文件。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
 2. 若命令目录还不在 PATH，先用 `global-jr setup` 预览，核对 `bin`、配置目标和 `status`。确认后运行 `global-jr setup --apply`，再打开读取了新环境的终端，用 `notes --help` 验证。
 3. 要撤销路径设置，保持相同的 `JR_HOME` 和配置目标，运行 `global-jr setup --remove`。它只移除匹配的受管设置，保留其他配置和命令链接。`--apply` 和 `--remove` 互斥。
 
@@ -124,7 +164,13 @@ plugins:
 
 ### 选择路径配置
 
-`global-jr setup` 默认只预览，不创建目录或写配置。`--apply` 在需要时创建 `bin` 目录；重复应用同一设置不会重复添加。配置持久化到当前用户，已打开的终端不会自动更新。
+`global-jr setup` 默认只预览。`--apply` 在需要时创建 `bin` 目录并持久化用户配置；重复应用不会重复添加。区分三项结果：
+
+- `link` 创建启动文件；`setup` 的 `status` 描述持久设置，如 `added`（本次添加）或 `present`（已存在）。
+- `link`、`unlink` 和 `setup` 的 `inPath` 只检查本次 JR 进程继承的 PATH 是否包含 `bin`。它不证明配置已持久化、链接存在或命令没有被遮蔽。
+- Windows 上修改用户 PATH 不会更新已启动的终端。若已添加但 `inPath` 仍为 `false`，从已刷新环境的桌面重新启动终端程序，不只是在原窗口新开标签页。用 `Get-Command notes` 核对实际命中的是链接，再试 `notes --help`。
+
+按平台选择持久设置的位置：
 
 - **Windows**：默认更新当前用户的 PATH，用 `JR_MANAGED_BIN` 标记由 `jr` 添加的目录。原本就有的路径不由 `jr` 接管。
 - **POSIX shell**：默认写入 `~/.profile` 的受管区块。若 shell 读取其他启动文件，用 `--profile <文件>` 指定，例如先执行 `global-jr setup --profile ~/.zprofile`，确认后执行 `global-jr setup --profile ~/.zprofile --apply`，撤销时用 `global-jr setup --profile ~/.zprofile --remove`。在 Windows 显式指定 `--profile` 也会选择 shell 文件。
@@ -132,6 +178,8 @@ plugins:
 临时设置 `JR_HOME` 只会改变命令目录等数据路径，**不会隔离用户 PATH 或默认启动文件**。仅试用时可按[临时会话示例](#临时使用两个命令)操作。
 
 ## 安装与选版
+
+下表适用于 JR 发行清单。由 pnpm 管理的包见[直接使用源码和包](#直接使用源码和包)。
 
 | 范围 | 锁文件 | 更新一个项目 |
 | --- | --- | --- |

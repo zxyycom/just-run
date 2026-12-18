@@ -28,7 +28,7 @@ exports:
 
 ## 单次调用
 
-`run` 下只写一个 `$动作名: 输入`。输入是一个 JSON 值，可以是对象、数组或标量。单次调用的项名为 `default`。
+`run` 下只写一个 `$动作名: 输入`。输入是一个 JSON 值，可以是对象、数组或标量。单次调用的项名为 `default`。调用依赖的具名动作用 `$lib.sum`；提供方指定了[默认动作](projects.md#包依赖与默认动作)时，`$lib` 调用该默认动作。
 
 ```yaml
 run:
@@ -41,7 +41,7 @@ run:
 global-jr run --config examples/local.yaml count --help
 ```
 
-[这里的 `count`](../examples/local.yaml) 接收字符串，等价请求为 `run: {$count: "--help"}`，结果为 `6`。笔记项目的 [`count`](../examples/command-tree/count.yaml) 接收对象，要用请求文件。
+[这里的 `count`](../examples/local.yaml) 接收字符串，等价请求为 `run: {$count: "--help"}`，结果为 `6`。笔记项目的 [`count`](../examples/command-tree/count.yaml) 接收对象，要用请求文件。`global-jr run count title.json` 传的是字符串 `title.json`。要直接读入数据文件或标准输入，用声明了 [`input: file` 的命令](../plugins/cli/README.md#用文件或标准输入调用动作)，文件里只放动作输入。
 
 ## 同一动作的多组输入
 
@@ -73,7 +73,7 @@ tasks:
 
 ## 引用与合并
 
-请求和 [`jr.yaml` 的声明](projects.md#复用声明)共用 `defs`、`$ref` 和 `$merge`，**每份文档单独展开**。顶层 `defs` 存放具名片段。请求可以在动作输入或 `variants` 的差异中引用本文件的数据，不能读取清单中的定义或另一次调用的结果。例如：
+顶层 `defs` 存放具名片段。请求的 `$ref` 只取本文件的数据，可用在动作输入或 `variants` 的差异中。不能像 [`jr.yaml` 的声明](projects.md#复用声明)那样跨文件取值，也不能引用另一次调用的结果。例如：
 
 ```yaml
 defs:

@@ -10,14 +10,15 @@
 | --- | --- | --- |
 | `exports.cli` | 公开命令 | 根命令名 → [命令树](../plugins/cli/README.md)、[Node 脚本](#已有命令)或 [YAML 请求](#yaml-命令的终端输出)。也可直接写[带参数的签名](../plugins/cli/README.md#路径与别名) → 调用目标 |
 | `defaultCli` | 指定项目的默认命令树 | 填写本项目 `exports.cli` 中已导出的[结构化命令树名称](#指定项目默认命令树)，如 `tools` |
+| `defaultAction` | 指定[默认动作](#包依赖与默认动作) | 填公开动作名。使用方可以直接按依赖别名调用 |
 | `exports.actions` | 公开动作 | 动作名 → 模块、模块中的具名函数或组合请求。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
-| `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址或[按名称引用](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
+| `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址、[直接包依赖](#包依赖与默认动作)或[发行项目名](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
 | `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](#组合已有命令) |
 | 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](plugins.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
 | `buildRuntime` | 为命令树指定运行时、启动参数或输出名 | 已导出的命令树名称 → 本地运行时路径或 `{module, start?, options?, file?}`，见[运行时与启动参数](distribution.md#运行时与启动参数) |
 | `buildWorkers` | 命令需自行启动子进程 | [内部入口名 → 本地 JS/TS 模块](distribution.md#随命令交付子进程入口) |
 | `resources` | 随版本交付文件 | [列出文件、读取路径映射或在构建时生成资源](distribution.md#随项目交付资源) |
-| `name`、`version`、`description` | 交付项目 | 项目名、精确版本字符串和用途。源码运行可省略，名称默认取目录名，版本默认 `local` |
+| `name`、`version`、`description` | 发布 JR 发行版 | 项目名、精确版本字符串和用途。源码运行可省略，名称默认取目录名，版本默认 `local`。[插件包](distribution.md#交付可组合的插件包)的包名和版本由 `package.json` 提供 |
 | `runtime` | 限定 Just Run 版本 | 可选，要求与运行中的 Just Run 版本精确匹配；与工具自身的 `version` 分开 |
 | `limits` | 多次调用争用资源 | 额度名 → 共享上限。动作声明初始占用 `uses`，请求可再限制[本批额度](request-syntax.md#调度) |
 
@@ -58,9 +59,13 @@ global-jr project inspect examples/command-tree/jr.yaml
 
 标准输出是[笔记清单](../examples/command-tree/jr.yaml)展开后的 JSON，顶层没有 `defs`。`exports.cli.notes.commands.title` 包含整组命令，`exports.actions.count.module` 仍是 `./text.mjs#count`，相对清单所在目录解析。
 
-`inspect` 只展开文档内引用。[挂载引用](#组合已有命令)、模块、外置 Schema 和依赖保留原地址。它不联网、不加载目标模块，目标文件缺失时也可能成功。要看公开入口，在项目根用 [`global-jr plugin list --project .`](../plugins/README.md#选择查询范围)；要校验受信项目中的具体请求，用 [`global-jr preview`](how-it-works.md#从请求得到结果)，预览会加载模块。
+执行 `inspect` 会展开清单及其引用的数据文件，不加载业务模块。要看公开入口，在项目根用 [`global-jr plugin list --project .`](../plugins/README.md#选择查询范围)；要校验受信项目中的具体请求，用 [`global-jr preview`](how-it-works.md#从请求得到结果)，预览会加载模块。
 
 ## 复用声明
+
+清单不会自动继承包元数据。要复用版本或契约，把引用写成整个字段值，例如 `version: ./package.json#/version`、`schema: ./contracts.yaml#/request`。先用 `global-jr project inspect` 核对展开值。说明文字里的路径不插值。
+
+数据引用相对声明它的文件定位，只读项目内的 JSON 或 YAML，安装包以包根为界。例如 `./parts/action.yaml#/send` 里的 `./send.mjs` 指向 `parts/send.mjs`，其中的 `$/defs/text` 取同一份 `action.yaml` 的定义。越界、经过符号链接、缺失字段或循环都会报错。要引用[相邻项目](#本地项目)，用清单路径而不是跨目录取字段。
 
 清单的声明位置可以写 `$/` 开头的文档内路径，例如 `plugins`、`exports.actions`、`exports.cli`、`buildRuntime`、`buildWorkers` 的表项、命令树中的 `commands`、`options` 表项和 `call`。在[笔记清单](../examples/command-tree/jr.yaml)中：
 
@@ -76,7 +81,7 @@ title:
     - {description: 处理笔记标题}
 ```
 
-[引用与合并规则](request-syntax.md#引用与合并)由清单和请求共用，`$/` 简写只用于清单声明。`$/defs/…` 和 `$ref` 只查当前文档。引用按使用位置解释，不在字符串中插值。`description`、`help`、`example`、`examples`、选项的 `default` 以及 `schema`、`resultSchema` 的内容原样保留，合并时整体替换。Schema 内的 `$ref` 由 JSON Schema 解释，回调的 Schema 也一样。命令帮助里的 `{cli}` 和 `{name}` 由 [CLI 展示时替换](../plugins/cli/README.md#给命令写帮助和示例)。
+[请求](request-syntax.md#引用与合并)也能用 `$ref` 和 `$merge`，但不支持清单的 `$/` 简写和跨文件取值。[Schema 整体引用](plugins.md#复用-schema)展开后，内部的 `$ref` 由 JSON Schema 解释。命令帮助里的 `{cli}` 和 `{name}` 由 [CLI 展示时替换](../plugins/cli/README.md#给命令写帮助和示例)。
 
 ## 已有命令
 
@@ -111,6 +116,14 @@ plugins:
 
 在 `app/` 中用 `jr book.notes count "Quick start"` 调命令，或在请求里用 `run: {$book.count: {text: "Quick start"}}` 调动作。这里省略了 `exports`，所以两个入口都可见。需要固定版本时，改用[发行版依赖](installation.md#在本地项目中按名称声明依赖)。
 
+## 包依赖与默认动作
+
+如果 `stamp` 是使用方的直接包依赖，在 `plugins` 下写 `lib: {package: stamp}`。JR 读取该包根目录的 `jr.yaml`，不通过 Node 的 `main` 或 `exports` 查找。作用域包写成 `lib: {package: '@team/stamp'}`。版本约束放在使用方的 `package.json`，不写进 `package` 绑定。接入方法见[直接使用源码和包](installation.md#直接使用源码和包)。
+
+例如提供方公开了 `echo`，使用方可以在请求中写 `run: {$lib.echo: {text: hello}}`，也可以把命令签名 `say <text>` 指向 `$lib.echo`。提供方在清单顶层指定 `defaultAction: echo` 后，两处都能把 `$lib.echo` 简写成 `$lib`。默认动作不改变命令名，也与模块的默认导出无关。
+
+即使只公开一个动作，省略 `defaultAction` 也必须写具名入口。指定的动作必须已公开，别名不能与使用方的其他动作重名。见[改用包后继续调用同一动作](../examples/README.md#从源码联调到插件包)。
+
 ## 组合已有命令
 
 沿用[上例](#本地项目)的目录布局，把 `app/jr.yaml` 换成以下内容。`peek` 挂载公开命令树，`heading` 把原来的 `title` 分组换名挂载：
@@ -135,8 +148,8 @@ jr docs heading format --help=cli
 
 两条[命令行示例](../plugins/cli/README.md#给命令写帮助和示例)分别以 `jr docs peek title format` 和 `jr docs heading format` 开头，复制执行都输出 `QUICK START`。改用 `--help` 可看到相同的参数对象。`jr docs peek count "Quick start"` 仍调用笔记项目的 `$count`，模块和动作约束按原项目解析。
 
-- `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。只有脚本或制品路径的入口没有可挂载的树。
-- `book#/defs/titles` 按指针取依赖源码清单中的命令片段，不要求它单独导出。发行清单不提供这些源码定义。
+- `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。从源码切到[插件包](distribution.md#交付可组合的插件包)时保留这个挂载点。只有脚本或制品路径的入口能直接运行，但没有可挂载的树。
+- `book#/defs/titles` 按指针取依赖源码清单中的命令片段，不要求它单独导出。发行清单不提供源码定义，插件包转换时也可能已展开 `defs`。跨包复用请挂载公开命令树。
 - 引入整组命令时，在 `commands` 下写 `$merge: [book#cli, other#cli]`，两个别名都要在 `plugins` 声明。命令冲突会报错，可改为逐项挂载并重命名。见[根清单](../jr.yaml)。
 
 把挂载引用写在子命令名后。`call: $book.count` 只调用动作，不引入命令树。

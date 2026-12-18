@@ -9,14 +9,15 @@ Just Run（JR）让你把稳定的逻辑留在函数里，把各项目不同的�
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
 | 使用已有工具 | [运行 JR](docs/installation.md#运行-jr) · [本机文档](docs/installation.md#查阅本机文档) · [查项目与插件](plugins/README.md) · [安装和更新](docs/installation.md#安装项目) |
-| 用 JR 开发自己的工具 | [如何设计可复用的动作](docs/plugins.md#把哪些选择留给使用方) · [运行原理](docs/how-it-works.md) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
+| 用 JR 开发自己的工具 | [从源码联调到插件包](examples/README.md#从源码联调到插件包) · [如何设计可复用的动作](docs/plugins.md#把哪些选择留给使用方) · [运行原理](docs/how-it-works.md) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
 | 修改 JR 本身 | [源码开发与验证](docs/development.md) · [决策与调查](docs/records.md) |
 
 ## 使用已有工具
 
-在工作目录运行 `jr --help` 看当前项目的命令。没有项目时，`jr` 使用全局环境。随时可以用 `global-jr --help` 查全局命令。
+先用 `global-jr check` 核对运行入口和本版 README。在工作目录运行 `jr --help` 看最近项目的命令。没有项目时，`jr` 使用全局环境。随时可以用 `global-jr --help` 查全局命令。
 
 - 想知道有哪些工具，先看[内置能力](plugins/README.md#内置能力)和[可选项目](plugins/README.md#可选项目)。查本机已启用的工具用 `global-jr plugin list`。
+- 要给当前项目加工具，在项目根用 [`global-jr add ../tool --project .` 联调受信目录，或用 `global-jr add ../tool.tgz --project .` 接入插件包](docs/installation.md#直接使用源码和包)。用 `global-jr project list --project .` 查别名和版本。拿到的是 JR 发行清单时，改用 [`install` 预取或 `use` 启用](docs/installation.md#安装项目)。省略 `--project .` 会指向全局环境。
 - 让助手调用或编写插件，用 `global-jr skill` 取得与当前版本配套的 [Skill](skills/just-run/SKILL.md)。
 
 ## 试用笔记工具
@@ -65,4 +66,4 @@ exports:
 
 - 已有 CLI：先[保留现有脚本](docs/projects.md#已有命令)，需要 JR 解析参数时再[声明子命令和选项](plugins/cli/README.md)。
 - 已有函数：把函数[导出为动作](docs/plugins.md)，再用 [YAML 请求](docs/request-syntax.md#单次调用)组合调用。
-- 已有 JR 项目：可以[挂载其他项目的命令](docs/projects.md#组合已有命令)，或把自己的工具[构建并发布](docs/distribution.md)。
+- 已有 JR 项目：可以[挂载其他项目的命令](docs/projects.md#组合已有命令)。要让别人也能挂载，用 [`pack` 交付插件包](docs/distribution.md#交付可组合的插件包)；只给用户一条独立命令，用 [`build`](docs/distribution.md#分发命令树)。

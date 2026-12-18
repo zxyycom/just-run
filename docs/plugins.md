@@ -52,8 +52,28 @@ exports:
 | `slots` | 声明嵌套调用的位置，如 `/media/*/from`，`*` 匹配数组项。槽外的 `$实例名` 按数据传递 |
 | `callbacks` | 由调用方在 `ctx.call` 时提供实参的[回调槽位](#回调参数)，可分别约束实参和返回值 |
 | `readOnly` | 标明只读实例，允许 `ctx.get` 取值。只读实例和求键阶段也只能调用只读动作 |
-| `schema`、`resultSchema` | 分别校验输入与产出，替换输入时再校验一次。支持内联 Schema 或相对声明文件的 `.json` 路径 |
+| `schema`、`resultSchema` | 分别校验输入与产出，替换输入时再校验一次。动作与回调都可[复用 Schema](#复用-schema) |
 | `uses` | 声明执行开始时的占用；嵌套调用同样生效 |
+
+### 复用 Schema
+
+以加法为例，在清单顶层定义一次输入契约，把上例的整个 `schema` 字段换成 `schema: $/defs/pair`：
+
+```yaml
+defs:
+  pair:
+    type: object
+    required: [a, b]
+    properties:
+      a: {$ref: '#/$defs/number'}
+      b: {$ref: '#/$defs/number'}
+    $defs:
+      number: {type: number}
+```
+
+JR 取出整个 `pair` 就停止展开。这里的 `$ref` 由 JSON Schema 解释，起点是 `pair`，不是 `jr.yaml`。契约也可以是项目内的 JSON 或 YAML 文件（`schema: ./pair.json`），或[文件中的一个字段](projects.md#复用声明)。内联、外置和[声明生成](#从声明生成帮助和校验规则)的契约都按同一规则校验。
+
+`resultSchema` 和回调的两份 Schema 用法相同。整份回调约定也可以复用，例如在 `defs` 中写 `send: {schema: $/defs/pair, resultSchema: {type: number}}`，在接收回调的动作中写 `callbacks: {/via: $/defs/send}`。
 
 ## 项目入口
 
@@ -63,7 +83,7 @@ exports:
 | --- | --- |
 | `exports.actions` 声明的动作 | 调用者传来的那个 JSON 值 |
 | `exports.cli` 直接指向的 YAML 命令 | 命令名之后的字符串数组 |
-| [命令树](../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象；用 [`argv: true`](../plugins/cli/README.md#转交原始参数) 时为 `{args: [...]}` |
+| [命令树](../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象；[`argv: true`](../plugins/cli/README.md#转交原始参数) 传 `{args: [...]}`，[`input: file`](../plugins/cli/README.md#用文件或标准输入调用动作) 传文件或标准输入中的值 |
 | `commands` 声明的作者命令 | `{file, args}`，即项目清单路径和参数数组 |
 
 例如[读取请求](../examples/mdpeek/reader/read.yaml)把 `{$input: {}}` 放在 `$docs.probe` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。
@@ -72,7 +92,11 @@ exports:
 
 ## 嵌套调用与复用
 
-请求中已有完整输入时，用 `slots` 声明普通槽位。`await ctx.get(value)` 取得直接值或只读动作的结果；`await ctx.call(action)` 按请求里的输入调用动作。即使用第二个参数整体替换输入，原输入也要通过预检。如果请求只选目标、实参要等运行时才有，用[回调参数](#回调参数)。取用时传入原槽位中的表达式；未访问的槽位只预检。
+请求中已有完整输入时，用 `slots` 声明普通槽位。比如 `slots: [/text]` 且输入 Schema 要求 `text` 为字符串：
+
+- `text: hello` 直接按字符串校验。`text: {$read: note}` 则先检查 `read` 的绑定和输入 `note`，同时检查外层其他字段。未取用时，不求 `read` 的键，也不执行它。
+- 函数把原字段传给 `await ctx.get(input.text)`，取得直接值或只读动作的结果。取用时才检查结果能否作为这里的字符串，即使结果来自复用。若用 `propertyNames` 明确限制可选的 `$动作名`，限制的是调用表达式本身。
+- 要调用非只读动作，用 `await ctx.call(input.text)`。即使用第二个参数整体替换输入，原输入也要通过预检。只想先选目标、等调用时再传实参，用[回调参数](#回调参数)。
 
 同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按实例名、版本和键共享在执行的调用或成功结果。不同授权范围应隔离运行时。
 

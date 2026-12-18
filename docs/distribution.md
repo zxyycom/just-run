@@ -1,10 +1,38 @@
 # 构建和发布工具
 
-在作者目录运行 `global-jr build`，把 [`jr.yaml` 的公开入口](projects.md#项目清单)打包成制品。要交付固定版本，再用 `global-jr publish` 生成发行清单。只想在本机使用自己的命令，可以[直接安装作者目录](installation.md#从作者目录安装)。
+在受信的作者项目根目录操作。还在修改源码时，先[引用目录联调](installation.md#直接使用源码和包)，不用构建。交付时按使用方需要选择：
+
+| 使用方要做什么 | 作者执行 | 交给使用方 |
+| --- | --- | --- |
+| 改名挂载命令树、组合动作 | [`global-jr pack`](#交付可组合的插件包) | 插件包 `.tgz`，用 `global-jr add` 接入，依赖由 pnpm 解析 |
+| 直接用 Node 运行独立命令 | [`global-jr build`](#分发命令树) | mini 包：入口 `.mjs` 和所需资源，无需安装 JR |
+| 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作和可执行命令，不提供可再挂载的树 |
+
+下文说明默认操作。若项目在顶层 `commands` 中声明了同名[作者请求](plugins.md#项目入口)，则由该请求决定输出位置和格式。
+
+## 交付可组合的插件包
+
+准备 [pnpm 11.9.0](installation.md#pnpm-与工作区)、Bun 和 tar。项目根需要有带包名和精确版本的 `package.json` 及提供公开入口的 [`jr.yaml`](projects.md)。包版本取自 `package.json`；要让 JR 也报告同一版本，在 `jr.yaml` 写 `version: ./package.json#/version`。
+
+1. 在作者目录恢复依赖，再执行 `global-jr pack ../tool.tgz`。省略输出路径时写入 `dist/`，返回的 `file` 是压缩包路径。已有同名包时另选新路径。
+2. 把包放在使用方目录旁，在使用方执行 `global-jr add ../tool.tgz --project .`。用 `global-jr project list --project .` 查看[依赖别名](projects.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
+3. 不依赖作者目录，复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../examples/README.md#从源码联调到插件包)。
+
+**打包前核对**：
+
+- pnpm 先按 `files` 和忽略规则选文件。包含 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。生成或重排资料用 [`resources`](#随项目交付资源)。有 `publishConfig.directory` 时，进入实际交付项目打包。
+- JR 项目依赖用包内相对清单路径或 `{package: 包名}`，不能引用作者机器上的相邻项目或 JR 发行源。运行库和引用的包须已安装并列入 `dependencies` 或 `optionalDependencies`；只有开发或对等依赖声明不够。`.tgz` 不包含这些外部依赖的安装结果。
+- 用 JS/TS 模块或 YAML 请求作为入口。`pack` 在临时副本中检查引用和导出，保留命令树；需要转换时（如包内 TypeScript）在入口同目录生成 `.mjs` 并改写副本中的绑定。
+
+### 模块与资源定位
+
+`pack` 和默认 mini 构建都要能静态确定随包交付的模块。优先写静态 `import`；`import()` 用字面量路径。构建拒绝 `createRequire` 和 `import(name)`。宿主用 `node:url` 的 `pathToFileURL(file).href` 加载运行时传入的文件是特例，该文件不会因此自动打包。mini 必须把运行库编入入口，不能留下需要另装的外部依赖。
+
+合并模块可能改变 `import.meta` 的位置。`pack` 转换时，只在入口同目录的模块使用 `import.meta`；默认 mini 构建时，只在项目或实际提供方根目录的模块使用它。把资源定位代码放在符合条件的入口，按输出布局声明 `resources`，或在构建前内联数据。见[读取 guide.txt 的示例](../examples/README.md#从源码联调到插件包)。
 
 ## 分发命令树
 
-准备 Bun，把[笔记项目](../examples/command-tree/jr.yaml)的 `command-tree/` 目录复制到工作目录，进入副本构建，用 Node 验证独立入口：
+独立命令（mini 包）供 Node 直接运行。它不再提供可挂载的树；希望使用方改名挂载时选[插件包](#交付可组合的插件包)。准备 Bun，把[笔记项目](../examples/command-tree/jr.yaml)的 `command-tree/` 目录复制到工作目录，进入副本构建：
 
 ```sh
 global-jr build
@@ -31,15 +59,18 @@ node dist/notes.mjs count "Quick start"
 2. `global-jr publish [制品目录] [发行目录]` 默认从 `dist/` 发布到 `feed/`。插件核对清单、`build.json` 和制品摘要，按版本保存文件，保留各版清单，更新含 `versions` 索引的发行清单 `feed/jr.yaml`，其中列出公开入口、制品地址和 SHA-256。同一发行目录保留各版制品，版本号不可复用。
 3. 使用方可以[安装发行清单](installation.md#指定发行清单)。要支持按名称安装，按[目录源或 HTTPS 索引](installation.md#默认目录与自定义源)的布局提供发行版。完整操作见[在本机发布两个版本](../examples/project-versions.md)。
 
-默认构建会检查公开动作的输入、结果和回调 Schema，把声明中引用的 `.json` 内容写入交付契约。使用方无需访问作者目录。
+默认构建会检查公开动作的输入、结果和回调 Schema，把引用的 JSON 或 YAML 契约写入交付声明。使用方无需访问作者目录。
 
 发布前，把制品仍需使用的项目依赖指向可安装的发行清单。安装时 `jr` 读取清单和制品，不执行目标项目的安装脚本。
 
-作者可用顶层 `commands.build` 和 `commands.publish` 指定自己的[组合请求](plugins.md#项目入口)，替换对应的[默认构建插件](../plugins/build/index.ts)。这类请求可使用 `devPlugins`。公开命令树或组合在运行时调用的动作应放在 `plugins` 或 `exports.actions`，不能只写在 `devPlugins`。输出位置和制品格式由自定义请求决定。
+自定义 `commands.pack`、`commands.build` 或 `commands.publish` 可使用 `devPlugins`。公开命令树或组合在运行时调用的动作应放在 `plugins` 或 `exports.actions`，不能只写在 `devPlugins`。
 
 ## 随项目交付资源
 
-要让用户从[安装目录](installation.md#查阅本机文档)离线阅读，把 `README.md` 放在包根目录，并按相对路径带上文档、示例清单、请求和模块。在 `jr.yaml` 顶层声明 `resources`。默认构建插件将资源写入输出目录，在 `build.json` 的 `resources` 中记录包内路径和 SHA-256。发布时保留目录结构和摘要。
+要让用户从[安装目录](installation.md#查阅本机文档)离线阅读，把 `README.md` 放在包根目录，并按相对路径带上文档、示例清单、请求和模块。在 `jr.yaml` 顶层声明 `resources`：
+
+- `pack` 将资源补入压缩包。与 pnpm 已收录文件同路径时，内容必须一致。映射和生成动作只在作者端处理。
+- `build` 将项目和实际用到的提供方资源写入输出目录，`build.json` 的 `resources` 记录路径和 SHA-256。`publish` 保留目录结构和摘要。交付 mini 包时，按原布局把运行所需资源与 `.mjs` 一起复制到空目录，断网用 Node 试跑；缺少依赖时先修复构建，不要求用户安装作者环境。
 
 **保持原路径**时，列出项目内的文件和目录。目录会递归收集，发布前核对其中的文件：
 
@@ -79,6 +110,8 @@ export function prepare({ version }: { version: string }) {
 构建按当前项目选版，把命令树各目标和固定请求用到的函数编入制品。已嵌入的依赖别名记在 `build.json` 的 `embedded` 中，发行时省去对应运行依赖。其他项目依赖仍须指向发行清单。
 
 命令树和固定组合内嵌的动作可用 `slots` 和 `callbacks`，仍不支持 `uses`、`declaration` 或 `native`。需要这些能力或动态调度时，使用[项目内的动态组合](plugins.md#项目入口)。
+
+**文件输入**：mini 可用 [`input: file`](../plugins/cli/README.md#用文件或标准输入调用动作) 传数据，但不能直接指向声明了槽位或回调的动作，即使样本中只有普通值。让 `call` 指向固定的 YAML 请求，在请求里写明调用目标，用 `{$input: {}}` 读取文件值。若要让数据文件决定调用哪个动作，保留普通 JR 命令树，用插件包交付。
 
 ### 在固定组合中传入回调
 
@@ -140,7 +173,7 @@ buildRuntime:
     $merge: [$/defs/runtime, {options: {environment: global}}]
 ```
 
-- `module` 指定[运行时](../plugins/build/standalone.ts)，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。构建插件还会把运行时打包进制品，供后续构建使用。只指定 `module` 可将整项简写为路径。`module` 和 `start` 都指向本地 JS/TS 文件，相对路径以清单所在目录为准。
+- `module` 指定[运行时](../plugins/build/standalone.ts)，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。命令树使用 `input: file` 时还需导出 `readCommandInput`，由 `runCommand` 接收为第五个参数。构建插件还会把运行时打包进制品，供后续构建使用。只指定 `module` 可将整项简写为路径。`module` 和 `start` 都指向本地 JS/TS 文件，相对路径以清单所在目录为准。
 - 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand, options)`，自行处理参数和输出。`await defaultCommand(args)` 接收字符串数组，返回含 `stdout`、`stderr` 和 `exitCode` 的结果。多个入口共用制品且包含默认入口时，可从 `defaultCommand.defaultCli` 读取默认入口名。
 - `options` 是可选的 JSON 对象，只有指定 `start` 才能填写。填写时作为第二个参数传给启动函数，省略时只传 `defaultCommand`。上例的 [JR 启动模块](../plugins/build/start.ts)按 `environment` 选择最近项目（`nearest`）或全局环境（`global`），并把选择传给管理命令。
 - `file` 是可选的输出文件名，须以 `.mjs` 结尾且不含目录。JR 在 `defs.runtime.file` 中声明一次，[构建请求](../requests/build.yaml)直接沿用。[从作者目录安装](installation.md#从作者目录安装)使用内置构建插件，也只打包一次。

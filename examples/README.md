@@ -1,6 +1,6 @@
 # 按场景运行示例
 
-先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。下面各节可单独运行，命令块从包含 `examples/` 的目录开始。使用安装版时，先把整个 `examples/` 复制到空工作目录，在副本上试用。最后一节标明了需要另备的工具或源码。
+先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。各节可单独运行。使用安装版时，把整个 `examples/` 复制到空工作目录，在副本上试用。未另行说明的命令从包含 `examples/` 的目录开始。要自己写工具，直接看[从源码联调到插件包](#从源码联调到插件包)。
 
 ## 查看清单与命令帮助
 
@@ -33,6 +33,77 @@ global-jr run titles.yaml
 ```
 
 若已在[根教程](../README.md#运行第一个动作)的笔记目录中，跳过 `cd`。预览中 `second` 的 `sources["/text"]` 指向 `/variants/second/text`。运行返回 `[{"id":"first","result":11},{"id":"second","result":5}]`，第二个标题去掉首尾空白后有 5 个字符。把第二项的 `text` 改为 `""`，再预览会因 `minLength: 1` 失败。要改命令用法，见[签名与选项](../plugins/cli/README.md)。
+
+## 从源码联调到插件包
+
+在现有项目和 pnpm 工作区之外的空目录中新建相邻的 `stamp/` 和 `app/`。前者处理文本，后者给命令改名、选择离线发送动作。先只用 JR，切换到插件包时再准备打包工具。
+
+**提供方**：在 `stamp/package.json` 写 `{"name":"stamp","version":"1.0.0","files":["jr.yaml","act.mjs"]}`，在 `stamp/guide.txt` 写 `v1`。把以下函数保存为 `stamp/act.mjs`：
+
+```js
+import { readFileSync } from "node:fs";
+export const echo = ({ text }) => text.trim().toUpperCase();
+export const route = (input, ctx) => ctx.call(input.via, echo(input));
+export const guide = () => readFileSync(new URL("./guide.txt", import.meta.url), "utf8").trim();
+```
+
+`stamp/jr.yaml` 公开命令树和两个动作。版本取自包清单，回调的实参和返回值共用同一份契约：
+
+```yaml
+name: stamp
+version: ./package.json#/version
+resources: [./guide.txt]
+defaultAction: route
+defs:
+  text: {type: string, minLength: 1}
+exports:
+  cli:
+    stamp:
+      commands:
+        echo <text>: $echo
+        guide: ./act.mjs#guide
+  actions:
+    echo: {module: ./act.mjs#echo, resultSchema: $/defs/text}
+    route:
+      module: ./act.mjs#route
+      callbacks:
+        /via: {schema: $/defs/text, resultSchema: $/defs/text}
+```
+
+**使用方**：在 `app/offline.mjs` 写 `export const a = s => "a:" + s; export const b = s => "b:" + s;`。在 `app/jr.yaml` 中把 `stamp` 挂到 `review check`：
+
+```yaml
+plugins:
+  lib: ../stamp/jr.yaml
+  a: ./offline.mjs#a
+  b: ./offline.mjs#b
+exports:
+  cli:
+    review:
+      commands:
+        check: lib#cli/stamp
+```
+
+在 `app/send.yaml` 写 `run: {$lib: {text: " hello ", via: {$a: {}}}}`。以下命令在 `app/` 执行：
+
+```sh
+global-jr project info lib --project .
+jr review check echo --help
+jr review check echo " hello "
+jr review check guide
+global-jr preview send.yaml
+global-jr run send.yaml
+```
+
+核对 `directory` 指向 `stamp/`，帮助显示改名后的路径。两条命令分别输出 `HELLO`、`v1`，请求的 `result` 是 `a:HELLO`。只把 `$a` 换成 `$b`，重跑得到 `b:HELLO`；把默认动作 `$lib` 写全为 `$lib.route` 结果不变。改 `guide.txt` 为 `v2`，再查 `guide`，不必升版。
+
+**换成插件包**：准备 [pnpm、Bun 和 tar](../docs/distribution.md#交付可组合的插件包)。
+
+1. 在 `stamp/` 运行 `global-jr pack ../stamp.tgz`。
+2. 给 `app/` 增加 `package.json`（内容为 `{"private":true}`），把 `app/jr.yaml` 中的 `lib` 一行换成 `lib: {package: stamp}`。在 `app/` 执行 `global-jr add ../stamp.tgz --project .`。
+3. 移开这个示例的作者目录，复跑上面的命令。`source` 应为 `pnpm:stamp`，`packageVersion` 为 `1.0.0`，`guide` 仍读到 `v2`。
+
+**只交付独立命令**：在 `app/` 运行 `global-jr build ../mini`。把 `mini/` 中的 `review.mjs` 和 `guide.txt` 一起复制到空目录，在那里断网运行 `node review.mjs check guide`，应输出 `v2`。这里交付的是 `review` 命令树，不含使用方单独运行的 `send.yaml`；需要把回调也打进去时，见[固定组合](../docs/distribution.md#在固定组合中传入回调)。
 
 ## 运行三镜头示例
 

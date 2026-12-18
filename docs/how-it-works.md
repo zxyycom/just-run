@@ -20,7 +20,11 @@
 - **命令**：`exports.cli.notes` 中的签名 `count <text>` 把参数转成 `{text: "Quick start"}`。`jr notes count --help` 只显示[这一级的帮助](../plugins/cli/README.md)。
 - **动作**：请求 `run: {$count: {text: "Quick start"}}` 直接提供同一份输入。`exports.actions.count` 把动作绑定到函数，并声明输入与结果的约束。
 
-项目作者在清单里决定[哪些入口公开](projects.md#项目清单)。使用方可以直接引用本地源码，也可以[安装并锁定版本](installation.md#安装项目)。
+### 从别名找到实现
+
+在[跨项目示例](../examples/README.md#从源码联调到插件包)中，`jr review check echo hi` 把 `lib` 的命令树挂成 `review check`。树中的 `$echo` 仍在提供方查找；使用方直接写请求时用 `$lib.echo`。请求中的 `$lib` 则选提供方的 `defaultAction`，不会启动 CLI 或解析终端输出。
+
+在使用方目录运行 `global-jr project info lib --project .` 核对实际来源。路径引用跟随作者清单；`package` 绑定读取已安装的直接依赖；JR 发行依赖按使用方的 `jr.lock` 选版。查询和运行不代为安装，缺件时先[按来源恢复](installation.md#安装项目)。
 
 ## 从请求得到结果
 
@@ -28,7 +32,7 @@
 
 请求文件可以包含多个任务。只给一个动作传字符串时，也可用[快捷调用](request-syntax.md#单次调用)。
 
-- **查看输入**：`global-jr preview` 核对动作绑定和已声明的输入约束，列出每项参数及来源，不执行动作函数或查重函数 `key`。
+- **查看输入**：`global-jr preview` 核对动作绑定和已声明的输入约束，列出每项参数及来源，不执行动作函数或查重函数 `key`。因此预览通过不代表[槽位结果](plugins.md#嵌套调用与复用)或[回调的实参与返回值](plugins.md#回调参数)已通过校验。
 - **取得结果**：示例中 `count` 收到对象 `{text: "Quick start"}`，返回数字 `11`。`jr` 将结果与项名放进数组；只用 `run` 且未声明 `variants` 时，项名为 `default`。
 
 组合动作可以在声明的槽位里接收另一个动作。插件用 `ctx.get` 按需读取只读值，或用 `ctx.call` 发起调用。两个位置写了相同输入，默认仍是两次调用；插件可用 [`key` 声明哪些结果可以复用](plugins.md#嵌套调用与复用)。

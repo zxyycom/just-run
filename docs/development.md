@@ -2,7 +2,7 @@
 
 ## 从本仓运行
 
-准备 Node.js 24.18+ 和 pnpm。首次获取源码时一并取回调度内核：
+准备 Node.js 24.18+ 和 pnpm。要复跑包管理或插件打包工作流，使用 [pnpm 11.9.0](installation.md#pnpm-与工作区)。首次获取源码时一并取回调度内核：
 
 ```sh
 git clone --recurse-submodules https://github.com/zxyycom/just-run.git
@@ -72,7 +72,9 @@ try {
 } finally { Pop-Location }
 ```
 
-`use` 启用项目。两条命令应分别输出 `11` 和笔记项目的入口列表。只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。
+`use` 启用项目。两条命令应分别输出 `11` 和笔记项目的入口列表。这里先创建链接，再临时修改会话 PATH；`link` 返回 `inPath: false` 并不表示创建失败。这只验证当前会话，不证明[持久 PATH 与新终端继承](installation.md#选择路径配置)。
+
+只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。
 
 ## 维护使用说明
 
@@ -86,7 +88,7 @@ try {
 
 新增随版资料时，更新[资源准备动作](../scripts/resources.ts)中的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
-按[离线交付要求](records/decisions/261217-deliver-offline-usage-docs.md)，只用安装结果验证：从 `global-jr check` 的 `readme` 打开清单规范和笔记示例，核对 `--help` 的参数对象和 `--help=cli` 的命令行，运行命令和 `count.yaml`。见[首装工作流](../workflows/bootstrap.ts)。
+按[离线交付要求](records/decisions/261217-deliver-offline-usage-docs.md)，只用安装结果验证：从 `global-jr check` 的 `readme` 打开清单规范和笔记示例，核对 `--help` 的参数对象和 `--help=cli` 的命令行，运行命令和 `count.yaml`。见[首装工作流](../workflows/bootstrap.ts)。再按安装版的[联调示例](../examples/README.md#从源码联调到插件包)切换离线回调、替换依赖来源并移开作者目录，核对帮助、结果和随包资源。
 
 ### 维护随版 Skill
 
@@ -102,7 +104,10 @@ try {
 | 跨项目挂载、环境与版本选择 | [`node workflows/mounts.ts`](../workflows/mounts.ts) · [`node workflows/environment.ts`](../workflows/environment.ts)（需要 Bun） · [`node workflows/versions.ts`](../workflows/versions.ts) |
 | 模板、调用快照与进程内调度 | [`node workflows/local.ts`](../workflows/local.ts) · [`node workflows/scheduled.ts`](../workflows/scheduled.ts) |
 | 清单、作用域、版本与选源 | [`node workflows/project.ts`](../workflows/project.ts) · [`node workflows/install.ts`](../workflows/install.ts) · [`node workflows/sources.ts`](../workflows/sources.ts) |
-| 清单引用、命令树与单文件命令 | [`node workflows/manifest-dsl.ts`](../workflows/manifest-dsl.ts) · [`node workflows/command-tree.ts`](../workflows/command-tree.ts) · [`node workflows/structured-cli.ts`](../workflows/structured-cli.ts)（需要 Bun） |
+| pnpm 写入范围、冻结恢复、源码联调和短命令 | [`node workflows/pnpm.ts`](../workflows/pnpm.ts) · [`node workflows/manage-tools.ts`](../workflows/manage-tools.ts)（pnpm 11.9.0，本地包和隔离存储） |
+| 直接包依赖、默认动作与交付后再挂载 | [`node workflows/package-project.ts`](../workflows/package-project.ts) · [`node workflows/plugin-package.ts`](../workflows/plugin-package.ts)（后者需 pnpm 11.9.0、Bun 和 tar） |
+| 跨文件声明、原生 `$ref`、槽位和回调校验 | [`node workflows/manifest-dsl.ts`](../workflows/manifest-dsl.ts) · [`node workflows/schema-inputs.ts`](../workflows/schema-inputs.ts) |
+| 命令树、文件与标准输入、单文件命令 | [`node workflows/command-tree.ts`](../workflows/command-tree.ts) · [`node workflows/structured-cli.ts`](../workflows/structured-cli.ts)（需要 Bun） |
 | 项目与插件查询、制品复用、路径设置 | [`node workflows/discovery.ts`](../workflows/discovery.ts) · [`node workflows/artifact-store.ts`](../workflows/artifact-store.ts) · [`node workflows/setup.ts`](../workflows/setup.ts)（临时配置文件） |
 | 安装作者项目、组合请求中的 CLI 动作 | [`node workflows/install-author.ts`](../workflows/install-author.ts) · [`node workflows/cli-plugin.ts`](../workflows/cli-plugin.ts) |
 | 两轮自构建、资源、发布与首装 | [`node workflows/build.ts`](../workflows/build.ts) · [`node workflows/resources.ts`](../workflows/resources.ts) · [`node workflows/release.ts`](../workflows/release.ts) · 构建后运行 [`node workflows/bootstrap.ts <输出目录>`](../workflows/bootstrap.ts) |

@@ -158,19 +158,22 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
 
   // 命令先占用公开文件名。动作按源模块复用制品，撞名时只调整动作文件和清单引用。
   const actionFiles = new Map<string, string>();
+  const nextSuffix = new Map<string, number>();
   function actionFile(path: string) {
     const source = resolve(base, path);
     const existing = actionFiles.get(source);
     if (existing) return existing;
     const stem = basename(path, extname(path));
     let name = filename(stem + ".mjs");
+    const key = name.toLowerCase();
     const prior = entries.get(name);
-    if (outputs.has(name.toLowerCase()) && (prior?.source !== source || prior.composition)) {
-      let suffix = 1;
+    if (outputs.has(key) && (prior?.source !== source || prior.composition)) {
+      let suffix = nextSuffix.get(key) ?? 1;
       do {
         name = filename(stem + ".action" + (suffix === 1 ? "" : suffix) + ".mjs");
         suffix++;
       } while (outputs.has(name.toLowerCase()));
+      nextSuffix.set(key, suffix);
     }
     actionFiles.set(source, name);
     return name;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { readCommandInput } from "../plugins/cli/file-input.ts";
 import { projectCommands, type CommandImports, type CommandTree } from "../plugins/cli/mounts.ts";
 import { runCommand } from "../plugins/cli/tree.ts";
@@ -69,7 +70,7 @@ type Plan = (trail: Trail) => { source: CompositionSource; registry: Map<string,
 
 // 一轮查找只共享已完成的子图。另一条路径的祖先可能藏在子图内部，
 // 命中时先排除这种交集；有交集则沿原路径重走，保留实际判环位置和诊断。
-type Completed<T> = { value: T; files: Set<string> };
+type Completed<T> = { value: T; files: Set<string>; doc?: Json };
 type Traversal = {
   listings?: Map<string, Completed<Project>>;
   plans?: Map<string, Completed<Plan>>;
@@ -78,17 +79,18 @@ type Traversal = {
 
 async function reuse<T>(
   walk: Traversal, cache: Map<string, Completed<T>>, key: string, ancestors: string[],
-  prepare: (next: Traversal) => Promise<T>,
+  prepare: (next: Traversal) => Promise<T>, condition?: { doc: Json; keep: (value: T) => boolean },
 ): Promise<T> {
   const cached = cache.get(key);
   let result: Completed<T>;
-  if (cached && !ancestors.some(file => cached.files.has(file))) {
+  if (cached && (!condition || isDeepStrictEqual(cached.doc, condition.doc))
+    && !ancestors.some(file => cached.files.has(file))) {
     result = cached;
   } else {
     const files = new Set<string>();
     const value = await prepare({ ...walk, files });
-    result = { value, files };
-    cache.set(key, result);
+    result = { value, files, doc: condition?.doc };
+    if (!condition || condition.keep(value)) cache.set(key, result);
   }
   if (walk.files) for (const file of result.files) walk.files.add(file);
   return result.value;
@@ -368,12 +370,21 @@ export async function selectAction(owner: ProjectDefinition, target: string, con
 type Query = Options & {
   kind?: Entry["kind"]; scope?: Scope; requests?: string[]; publicOnly?: boolean;
   commandNames?: Set<string>; fragments?: Map<string, Json>;
+  misses?: Map<string, Completed<Project>>;
 };
 type Mode = "load" | "list" | "select";
 
 async function project(source: ProjectSource, mode: Mode, parents: string[], options: Query, walk: Traversal = {}): Promise<Project> {
   const file = typeof source === "string" ? resolve(source) : source.file;
-  if (mode !== "list") return openProject(source, file, mode, parents, options, walk);
+  if (mode !== "list") {
+    // 只在同一次点名的公开依赖间共享未命中。命中仍按各自的别名绑定、判重；
+    // 组合内部重新点名时有自己的私有作用域和来路。
+    // 已预热的别名和新选源的别名可能持有同路径、同版本的不同声明。
+    if (!options.misses || typeof source === "string") return openProject(source, file, mode, parents, options, walk);
+    const key = JSON.stringify([file, options.target]);
+    return reuse(walk, options.misses, key, parents, next => openProject(source, file, mode, parents, options, next),
+      { doc: source.doc, keep: child => !child.entries.length });
+  }
   // 同一清单的点名、整组转导和内部片段可能各自需要不同的依赖。
   const key = JSON.stringify([file, options.version, options.target, options.kind,
     options.commandNames && [...options.commandNames], options.fragments && [...options.fragments.keys()]]);
@@ -394,6 +405,7 @@ async function openProject(
   const base = dirname(file);
   const selection = options.version === undefined ? undefined : selectVersion(Object.keys(refs), file, options.version);
   const { target, scope: environment } = options;
+  const misses = options.misses ?? (mode !== "list" && target !== undefined ? new Map<string, Completed<Project>>() : undefined);
   let selected: Selected | undefined;
   const registry = new Map<string, ProjectBinding>();
   const dev = new Map<string, ProjectBinding>();
@@ -467,7 +479,7 @@ async function openProject(
       }
       const child = await project(provider, mode, chain, {
         target: childTarget, kind: mount ? "cli" : target === name ? "action" : options.kind,
-        publicOnly: true, scope: environment, requests: options.requests,
+        publicOnly: true, scope: environment, requests: options.requests, misses,
         commandNames: mount?.names, fragments,
       }, walk);
       if (child.selected) selected = child.selected;

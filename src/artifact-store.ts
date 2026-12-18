@@ -35,9 +35,22 @@ function readonly(info: BigIntStats) {
   return (info.mode & 0o222n) === 0n;
 }
 
-async function verified(file: string, sha256: string) {
-  const data = await readFile(file);
-  if (hash("sha256", data) === sha256) return data;
+// 只读硬链接也能被替换。每次仍检查路径并读取当前内容，只对逐字节相同的
+// 制品复用本轮摘要。限制留存的字节和条目，超出预算照常计算 SHA-256。
+export class ArtifactChecks {
+  #checked = new Map<string, Buffer>();
+  #remaining = 8 * 1024 * 1024;
+
+  matches(data: Buffer, sha256: string) {
+    const prior = this.#checked.get(sha256);
+    if (prior?.equals(data)) return true;
+    if (hash("sha256", data) !== sha256) return false;
+    if (!prior && data.length <= this.#remaining && this.#checked.size < 256) {
+      this.#checked.set(sha256, Buffer.from(data));
+      this.#remaining -= data.length;
+    }
+    return true;
+  }
 }
 
 // 永不原地写或 chmod 已有文件：旧版本、其他项目甚至外部文件可能共享它的 inode。
@@ -74,12 +87,18 @@ async function publish(file: string, old: BigIntStats | undefined, data: Buffer 
 
 export async function materializeArtifact(
   target: string, { sha256, url }: Pin["artifacts"][string], source: string, install: boolean,
+  checks = new ArtifactChecks(),
 ) {
+  async function verified(file: string) {
+    const data = await readFile(file);
+    if (checks.matches(data, sha256)) return data;
+  }
+
   await checkDirectory(dirname(target));
   const current = await regularFile(target);
   if (!install) {
     if (!current) throw new Error(target + " 缺失");
-    if (!await verified(target, sha256)) throw new Error(target + " 摘要不符");
+    if (!await verified(target)) throw new Error(target + " 摘要不符");
     return;
   }
 
@@ -89,17 +108,17 @@ export async function materializeArtifact(
   const file = join(store, sha256);
   const saved = await regularFile(file);
   const shared = saved && current && saved.dev === current.dev && saved.ino === current.ino;
-  const cached = saved && await verified(file, sha256);
+  const cached = saved && await verified(file);
   if (cached && readonly(saved)) {
     if (shared) return;
   } else {
     // 旧缓存和丢失的仓内目录项可以从本项目补回；只读硬链接不需要重写。
-    const local = !cached && current && !shared && await verified(target, sha256);
+    const local = !cached && current && !shared && await verified(target);
     if (local && readonly(current)) return publish(file, saved, target);
     let bytes = cached || local;
     if (!bytes) {
       bytes = await download(origin);
-      if (hash("sha256", bytes) !== sha256) throw new Error(target + " SHA-256 摘要不符");
+      if (!checks.matches(bytes, sha256)) throw new Error(target + " SHA-256 摘要不符");
     }
     await publish(file, saved, bytes);
   }

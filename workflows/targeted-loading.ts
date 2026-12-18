@@ -10,7 +10,7 @@ import { validator } from "../plugins/schema/index.ts";
 import { queryEntries } from "../src/discovery.ts";
 import { invokeProject } from "../src/environment.ts";
 import { readProjectDefinition } from "../src/manifest.ts";
-import { listProject, loadProjectRequest, projectLoader } from "../src/project.ts";
+import { listProject, loadProject, loadProjectRequest, projectLoader, selectAction } from "../src/project.ts";
 import { runAction } from "../src/structured.ts";
 import { helpExamples } from "./support/help.ts";
 
@@ -65,6 +65,46 @@ await test("最终名称判重包含本地私有动作和带前缀的依赖命�
   await put("commands.yaml", { exports: { cli: { read: { call: "./read.mjs" } } } });
   await assert.rejects(queryEntries("plugin", { name: "count", kind: "action" }, file), /名称冲突.*count/);
   await assert.rejects(invokeProject(["kit.read", "--help"], file), /名称冲突.*kit\.read/);
+});
+
+await test("重叠别名分别匹配剩余名称与默认动作，两个命中仍冲突", async () => {
+  const file = await put("overlap/app.yaml", { plugins: { a: "./lib.yaml", "a.a": "./lib.yaml" } });
+  const owner = await readProjectDefinition(file);
+  await put("overlap/run.mjs", "export default () => 42;");
+  const lib = (actions: Record<string, string>) => put("overlap/lib.yaml", {
+    defaultAction: "run", exports: { actions },
+  });
+  await lib({ run: "./run.mjs" });
+  const target = "a.a";
+  assert.equal((await selectAction(owner, target)).name, "run");
+  assert.equal(await runAction(target, null, (await loadProject(owner, { target })).registry), 42);
+  await lib({ run: "./run.mjs", a: "./run.mjs" });
+  await assert.rejects(selectAction(owner, target), /名称冲突 a\.a/);
+  await assert.rejects(loadProject(owner, { target }), /名称冲突 a\.a/);
+});
+
+await test("短别名沿用旧声明的未命中不能遮住长别名新读到的同名动作", async () => {
+  const file = await put("revision/app.yaml", { plugins: {
+    warm: "./via.yaml", a: "./via.yaml", "a.b": "./lib.yaml", "a.b.new": "./run.mjs",
+  } });
+  await put("revision/via.yaml", { plugins: { b: "./lib.yaml" } });
+  await put("revision/run.mjs", "export default () => 42;");
+  await put("revision/lib.yaml", { plugins: { old: "./run.mjs" } });
+  const load = projectLoader(await readProjectDefinition(file));
+  assert((await load("warm.b.old", null)).has("warm.b.old"));
+  await put("revision/lib.yaml", { plugins: { old: "./run.mjs", new: "./run.mjs" } });
+  await assert.rejects(load("a.b.new", null), /名称冲突 a\.b\.new/);
+});
+
+await test("复用未命中前检查子图是否经过新来路的祖先", async () => {
+  const file = await put("miss/app.yaml", { plugins: { a: "./lib.yaml", "a.v": "./via.yaml" } });
+  await put("miss/lib.yaml", { plugins: { "v.l": "./leaf.yaml" } });
+  await put("miss/via.yaml", { plugins: { l: "./leaf.yaml" } });
+  await put("miss/leaf.yaml", { plugins: { back: "./via.yaml" } });
+  const target = "a.v.l.back.missing";
+  const cycle = /项目循环依赖.*via\.yaml.*leaf\.yaml.*via\.yaml/;
+  await assert.rejects(selectAction(await readProjectDefinition(file), target), cycle);
+  await assert.rejects(loadProject(file, { target }), cycle);
 });
 
 await test("跨项目组合不能通过另一份请求绕过祖先项目检查", async () => {

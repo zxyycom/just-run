@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { checkDirectory, materializeArtifact, regularFile } from "./artifact-store.ts";
+import { ArtifactChecks, checkDirectory, materializeArtifact, regularFile } from "./artifact-store.ts";
 import { checkSchemas, digest } from "./bindings.ts";
 import { bindingOptions, checkName, moduleParts } from "./config.ts";
 import {
@@ -116,7 +116,7 @@ function managementCommand(file: string, command: string) {
 
 type Materialization = { install: true } | { repair: string };
 
-async function materialize(pin: Pin, mode: Materialization): Promise<string> {
+async function materialize(pin: Pin, mode: Materialization, checks = new ArtifactChecks()): Promise<string> {
   const install = "install" in mode;
   if (install) checkRevision(await cachedVersion(identity(pin), pin.version), pin);
   const dir = directory(pin);
@@ -124,13 +124,13 @@ async function materialize(pin: Pin, mode: Materialization): Promise<string> {
   const { source, sourceName, manifest: path, artifacts, platform, plugins, ...manifest } = pin;
   const sources: Record<string, string> = Object.create(null);
   for (const [alias, child] of Object.entries(plugins)) {
-    await materialize(child, mode);
+    await materialize(child, mode, checks);
     sources[alias] = child.source;
   }
   try {
     await checkDirectory(dir);
     for (const [path, spec] of Object.entries(artifacts)) {
-      await materializeArtifact(join(dir, path), spec, manifestLocation(pin), install);
+      await materializeArtifact(join(dir, path), spec, manifestLocation(pin), install, checks);
     }
     if (install) {
       for (const [name, spec] of Object.entries(pin.exports.actions ?? {})) {
@@ -389,10 +389,11 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
   }
   // 只合并本次内置发布的暂存制品，不把作者源码或外部发行源链接到内容仓。
   const location = manifestLocation(staged);
+  const checks = new ArtifactChecks();
   for (const spec of Object.values(next.artifacts)) {
     const target = address(location, spec.url);
     if (!target.startsWith(feed + sep)) throw new Error(target + "：制品不在暂存发行目录中");
-    await materializeArtifact(target, spec, location, true);
+    await materializeArtifact(target, spec, location, true, checks);
   }
   await mkdir(base, { recursive: true });
   await rename(feed, dest);
@@ -687,11 +688,12 @@ export async function manageProject(command: Operation, input: Input, projectFil
   const pnpm = await planPackage(file, state, old, command, input);
   const plugins: Pins = Object.assign(Object.create(null), target ? old : {});
   const projects: string[] = [];
+  const checks = new ArtifactChecks();
   const releases: { alias: string; source: string; previousVersion?: string; version?: string }[] = [];
 
   async function prepare(alias: string, pin: Pin) {
     if (Object.hasOwn(old, alias)) checkRevision(old[alias], pin);
-    projects.push(await materialize(await localized(file, pin), { install: true }));
+    projects.push(await materialize(await localized(file, pin), { install: true }, checks));
     plugins[alias] = pin;
     releases.push({ alias, source: pin.sourceName ?? pin.source, previousVersion: old[alias]?.version, version: pin.version });
   }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { writeFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtempDisposable, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -31,6 +32,29 @@ const command = join(temp.path, "command");
 const action = join(temp.path, "action");
 await mkdir(command);
 await mkdir(action);
+{
+  const file = join(temp.path, "app.yaml");
+  await writeFile(file, "plugins: {lib.run: ./sibling.mjs, lib: ./empty.yaml}");
+  await writeFile(join(temp.path, "empty.yaml"), "defaultAction: run\nplugins: {}");
+  await assert.rejects(compositionBindings(await readProjectDefinition(file)), /缺少默认动作 run/);
+}
+{
+  const file = join(temp.path, "aliases.yaml");
+  const lib = join(temp.path, "lib.yaml");
+  await writeFile(file, "plugins: {left: ./lib.yaml, right: ./lib.yaml}");
+  const owner = await readProjectDefinition(file);
+  // 在选取第二个别名时切换同一路径的声明，不依赖文件时间戳或并发时序。
+  function revised(next: string) {
+    writeFileSync(lib, "exports: {cli: {go: ./go.mjs}}");
+    return compositionBindings({ ...owner, refs: {
+      left: owner.refs.left,
+      get right() { writeFileSync(lib, next); return owner.refs.right; },
+    } });
+  }
+  assert.deepEqual([...(await revised("plugins: {go: ./go.mjs}")).keys()], ["right.go"]);
+  await assert.rejects(revised("plugins: {back: ./aliases.yaml}"), /项目循环依赖/);
+  await assert.rejects(revised("defaultAction: missing"), /缺少默认动作 missing/);
+}
 {
   await using project = await mkdtempDisposable(join(temp.path, "math-"));
   const put = (name: string, text: string) => writeFile(join(project.path, name), text);

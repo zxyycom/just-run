@@ -1,5 +1,6 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { asJson, checkSchemas, nested, slotsOf } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
 import { checkRuntime } from "../../src/install-release.ts";
@@ -17,11 +18,14 @@ type Local = Pick<Binding, "slots" | "callbacks" | "opaque" | "readOnly"> & {
 // 构建时只读声明，不加载作者代码，也不把开发依赖带进公开组合。
 export async function compositionBindings(project: ProjectDefinition, root = true) {
   const locals = new Map<string, Local>();
+  const empty = new Map<string, { doc: Json; files: Set<string> }>();
   async function collect(owner: ProjectDefinition, prefix: string, parents: string[], alias?: string) {
     const { file, doc, plugins, actions, refs } = owner;
     const identity = await realpath(file);
-    if (parents.includes(identity)) throw new Error("项目循环依赖：" + [...parents, identity].join(" -> "));
+    const chain = [...parents, identity];
+    if (parents.includes(identity)) throw new Error("项目循环依赖：" + chain.join(" -> "));
     checkRuntime(doc.runtime, file);
+    const files = new Set([identity]);
     const base = dirname(file);
     // 与项目装配一致：声明 exports 后，外层只能看到显式导出的动作。
     for (const [group, entries] of [["plugins", plugins], ["exports.actions", actions]] as const) {
@@ -34,14 +38,27 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         if (ref) {
           const { selectProject } = await import("../../src/install.ts");
           const source = await selectProject(file, key, ref);
+          // 逐别名选源并展开当前声明。只有同一修订的空子图与挂载前缀无关。
           const child = await readProjectDefinition(source.file, source.doc);
-          await collect(child, name + ".", [...parents, identity], root ? alias ?? key : undefined);
-          if (child.defaultAction) {
-            const target = locals.get(name + "." + child.defaultAction);
-            if (!target) throw new Error(at + "：缺少默认动作 " + child.defaultAction);
-            if (locals.has(name)) throw new Error(at + "：最终名称冲突 " + name);
-            locals.set(name, target);
+          const known = empty.get(child.file);
+          let nested = known && isDeepStrictEqual(known.doc, child.doc) && !chain.some(parent => known.files.has(parent))
+            ? known.files : undefined;
+          if (!nested) {
+            const before = locals.size;
+            // 带点的兄弟别名可能已经占用这个全名，不能借它补齐子项目的默认动作。
+            const member = child.defaultAction && name + "." + child.defaultAction;
+            const occupied = member && locals.has(member);
+            nested = await collect(child, name + ".", chain, root ? alias ?? key : undefined);
+            if (member) {
+              const target = !occupied && locals.get(member);
+              if (!target) throw new Error(at + "：缺少默认动作 " + child.defaultAction);
+              if (locals.has(name)) throw new Error(at + "：最终名称冲突 " + name);
+              locals.set(name, target);
+            }
+            if (locals.size !== before) continue;
+            empty.set(child.file, { doc: child.doc, files: nested });
           }
+          for (const path of nested) files.add(path);
           continue;
         }
         if (locals.has(name)) throw new Error(at + "：最终名称冲突 " + name);
@@ -57,6 +74,7 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         locals.set(name, { at, spec, slots, callbacks, opaque, readOnly, owner, alias, prefix });
       }
     }
+    return files;
   }
   await collect(project, "", []);
   return locals;

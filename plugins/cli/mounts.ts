@@ -26,6 +26,21 @@ export function projectCommands(
   imports: CommandImports,
 ) {
   const at = manifest + " exports.cli";
+  const indexes = new Map<Dependency[], Map<string, Dependency>>();
+  function named(entries: Dependency[], name: string) {
+    let index = indexes.get(entries);
+    if (!index) {
+      index = new Map();
+      // 点名取首次匹配；整组仍按原表枚举，不能让索引吞掉重名冲突。
+      for (const item of entries) {
+        const key = item.name;
+        if (!index.has(key)) index.set(key, item);
+      }
+      indexes.set(entries, index);
+    }
+    return index.get(name);
+  }
+
   function commands(alias: string) {
     const entries = imports.get(alias);
     if (!entries) throw new Error(at + "：未声明项目依赖 " + alias);
@@ -58,7 +73,7 @@ export function projectCommands(
           const { alias } = ref;
           const source = commands(alias);
           const command = ref.pointer === undefined
-            ? source.entries.find(entry => entry.name === ref.name) : source.internal(ref.pointer);
+            ? named(source.entries, ref.name) : source.internal(ref.pointer);
           if (!command) throw new Error(at + "." + name + path + "：找不到命令 " + raw);
           if (!command.tree) throw new Error(at + "." + name + path + "：" + raw + " 不是结构化命令树");
           const subtree = visit(command.tree, path, { alias, command, prefix: path });

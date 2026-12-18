@@ -5,6 +5,7 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readFile, readdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { ArtifactChecks, materializeArtifact } from "../src/artifact-store.ts";
 import { discover } from "../src/discovery.ts";
 import { manageProject, selectProject } from "../src/install.ts";
 
@@ -57,9 +58,13 @@ async function checkShared() {
 }
 await checkShared();
 
-// 损坏单个目录项，再离线补件。另一项目仍应能按锁使用旧版。
+// 在同轮两次核验之间用等长坏件替换目录项；另一项目仍应能按锁使用旧版。
+const checks = new ArtifactChecks();
+const verify = () => materializeArtifact(target, { sha256, url: "./unavailable.mjs" }, second, false, checks);
+await verify();
 await unlink(target);
-await writeFile(target, "damaged", { flag: "wx", mode: 0o400 });
+await writeFile(target, "x".repeat(code.length), { flag: "wx", mode: 0o400 });
+await assert.rejects(verify(), /摘要不符/);
 await assert.rejects(discover(), /摘要不符/);
 assert.equal((await selectProject(app, "old", "./first.yaml")).file, pinned);
 assert.equal(await readFile(original, "utf8"), code);

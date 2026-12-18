@@ -11,7 +11,7 @@
 | `exports.cli` | 公开命令 | 根命令名 → [命令树](../plugins/cli/README.md)、[Node 脚本](#已有命令)或 [YAML 请求](#yaml-命令的终端输出)。也可直接写[带参数的签名](../plugins/cli/README.md#路径与别名) → 调用目标 |
 | `defaultCli` | 指定项目的默认命令树 | 填写本项目 `exports.cli` 中已导出的[结构化命令树名称](#指定项目默认命令树)，如 `tools` |
 | `defaultAction` | 指定[默认动作](#包依赖与默认动作) | 填公开动作名。使用方可以直接按依赖别名调用 |
-| `exports.actions` | 公开动作 | 动作名 → 模块、模块中的具名函数或组合请求。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
+| `exports.actions` | 公开动作 | 动作名 → 模块、具名函数、组合请求或本地[原生命令](plugins.md#原生命令)。例如 `sum: ./math.mjs#add` 供 `$sum` 调用。约束写在[动作声明](plugins.md#模块与声明)中 |
 | `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址、[直接包依赖](#包依赖与默认动作)或[发行项目名](installation.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
 | `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](#组合已有命令) |
 | 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](plugins.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |

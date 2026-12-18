@@ -1,78 +1,35 @@
 ---
 name: just-run
-description: 使用 Just Run（jr）查找、接入和调用工具，用 YAML 组合动作、批量执行，或把 JS/TS 函数做成可跨项目复用的插件和 CLI。
+description: 用 Just Run（jr）查找和调用工具，把函数或输出 JSON 的程序接入项目，用 YAML 组合动作、批量执行，或编写可跨项目复用的插件和命令。
 ---
 
 # 用 JR 调用和编写插件
 
-直接操作用命令，传递结构化结果用 YAML 组合动作。先查已有工具，只为缺的步骤写插件。
+先找已有能力，只为缺的步骤写代码。项目用 `jr.yaml` 声明依赖和公开入口；请求选择本次调用的动作与输入。
 
-用 `global-jr check` 核对 `entry` 和 Node.js 版本。有 `readme` 时从该路径查本版规范和示例。只有 `just-run.min.mjs` 时，用 Node.js 24.18+，将 `JR_INVOKED_AS` 临时设为下文的命令名（`jr` 或 `global-jr`），用 `node <文件绝对路径> …` 代替该命令。缺少入口时请用户提供同版文件。
+| 需求 | 做法 |
+| --- | --- |
+| 只做一次操作 | 优先用已有命令，逐级看 `--help`。结构化示例可用 `--help=cli` 查看命令行。 |
+| 把结果交给下一步 | 查动作的输入、返回值和副作用，直接传结构化数据。 |
+| 已有程序能输出 JSON | 本地用 `native` 绑定，传字符串参数数组。只有人读输出时，先找机器输出选项或现成适配动作。 |
+| 缺一项可独立复用的能力 | 用函数实现，绑定为动作。内部辅助步骤留在代码里。 |
+| 不同项目共用流程 | 数据会变就传参数，按需取值用槽位，运行时才有实参的步骤用回调。 |
 
 ## 选对项目和入口
 
-`jr` 从当前目录向上查找最近的 `jr.yaml`，找不到项目才使用全局环境。选中项目后，缺少的命令不会再到全局查找。`global-jr` 显式使用全局命令。
+用 `global-jr check` 核对入口。有 `readme` 时，从该路径查本版离线说明。只有 `just-run.min.mjs` 时，用 Node.js 24.18+，为本次调用将 `JR_INVOKED_AS` 设为 `jr` 或 `global-jr`，用 `node <文件绝对路径> …` 代替相应命令。缺少入口时请用户提供同版文件。
 
-| 想做什么 | 怎么调用 |
-| --- | --- |
-| 查看项目命令 | 用 `jr --help` 看路径。有 `defaultCli` 时用 `jr <子命令>`；否则用 `jr <导出名> …` |
-| 查项目公开的命令和动作 | 在项目根运行 `global-jr plugin list --project .`，再用 `global-jr plugin info <名称> --project .` 查输入、示例和返回约束 |
-| 确认使用的是哪份工具 | `global-jr project list --project .` 找依赖别名，`global-jr project info <别名> --project .` 看 `source`、`version`、实际目录 `directory` 和入口 `entries`。包另看 `packageVersion`；查全局时去掉 `--project .` |
-| 查全局工具 | `global-jr plugin list`，用 `global-jr <命令> …` 调用。全局子命令优先，重名时用 `global-jr project run <依赖别名> <命令> …` |
+- **当前项目**：`jr` 选择向上最近的 `jr.yaml`。有 `defaultCli` 时用 `jr <子命令>`，否则用 `jr <导出名> …`。项目缺命令会报错，找不到项目才使用全局环境。
+- **全局工具**：`global-jr --help` 查管理命令，`global-jr plugin list` 查全局依赖的命令。全局启用的工具仍要在使用方声明才能作为项目动作调用。
+- **动作来源**：在 A 项目执行 `global-jr run ../B/count.yaml`，全局提供命令，A 提供动作，B 提供请求文件。`preview` 同理。没有项目时，在请求路径前用 `--config local.yaml` 指定绑定。
 
-`--project .` 只查当前目录。在子目录中，把 `.` 换成项目根路径。全局启用的工具要在项目请求中作为动作使用，仍需由该项目声明。
+在项目根用 `global-jr plugin list --project .` 查公开入口，再用 `global-jr plugin info <名称> --project .` 看契约。子目录中把 `.` 换成项目根路径。
 
-**查不到依赖动作时**：使用方声明了 `exports` 时，`plugin list` 只列公开入口。用 `global-jr project inspect` 查最近清单的 `plugins` 绑定，再按上表找依赖的 `directory`，用 `global-jr plugin info <原动作名> --project <directory>` 查契约。同名命令和动作会返回数组，按 `kind` 区分 `cli` 和 `action`。
-
-在命令树中逐级用 `--help` 查看子命令和参数。看到对象示例时，改用 `--help=cli` 取得该路径的命令行。纯分组只提供文本示例；直接启动的脚本自行解释参数，先查 `plugin info` 的 `help` 和 `example`。
-
-**命令和动作可以来自不同地方**。例如在项目 A 中执行 `global-jr run ../B/count.yaml`，全局提供 `run` 命令，A 提供请求里的动作，B 只提供请求文件。`preview` 也是如此。没有项目时，在请求路径前用 `--config local.yaml` 指定动作绑定，预览和执行用同一配置。
-
-## 缺少依赖时
-
-查询和执行不代为安装。先核对使用方清单和来源，获准写入后再操作。以下命令在使用方根目录执行；省略 `--project .` 会改全局环境。
-
-- 已有声明：`global-jr install --project .` 恢复依赖。仅无目标的 `install` 可加 `--frozen-lockfile`，要求相应锁已匹配，不改锁，但仍可下载和写入模块。工作区指向具体成员，共享锁和存储可能受影响。
-- 受信源码或插件包：`global-jr add ../tool --project .` 跟随目录，或用 `global-jr add ../tool.tgz --project .` 接入包。子目录用 `./tool`，裸名可能访问包源。Node 依赖管理需 pnpm 11.9.0，压缩包还需系统 tar。目录引用不会恢复作者依赖。
-- JR 发行版：`global-jr use ./feed/jr.yaml --project .` 启用。不要把 `install <目标>` 一律当作预取：JR 发行目标只下载，但已绑定的 `package` 别名可能换版。来源冲突时停止核对。
-
-接入后复查目录和命令帮助。只在明确需要短命令时，对全局工具用 `global-jr link <命令名>`，用 `unlink` 撤销。`inPath` 只反映进程继承的 PATH；持久设置用 `global-jr setup` 预览，修改须另行授权，生效后在新终端验证实际命令。
-
-## 调用已有动作
-
-按动作声明的输入格式传值。预览会加载模块，只对受信项目或配置操作。核对动作和输入后，再按授权执行同一请求。下面的 `trim` 和 `count` 均由下一节的示例插件提供。
-
-- **字符串**：`global-jr preview trim " JR "` → `global-jr run trim " JR "`。这里写动作名，不加 `$`；第二个参数按原文传入。
-- **结构化输入**：把下面的请求保存为 `count.yaml`，依次用 `global-jr preview count.yaml`、`global-jr run count.yaml`。
-
-```yaml
-run:
-  $count: {text: "Just Run"}
-```
-
-`run` 下写一个 `$动作名: 输入`。输入是一个 JSON 值。`count` 返回数字 `8`，`run` 输出 `[{"id":"default","result":8}]`。
-
-**直接读数据文件**：在下节示例的副本中，给 `exports.cli` 增加 `measure <path>: {call: $count, input: file}`。用 `jr measure title.json` 或 `jr measure -`（标准输入），内容只写 `{"text":"Just Run"}`，结果为 `8`。这种命令读取 YAML/JSON 值，不加 `run` 外层；声明了槽位或回调时，输入还能选择调用目标，只读受信数据。`global-jr run count title.json` 则传入字面字符串 `title.json`。
-
-**跨项目复用**：如果相邻的 `tools/` 项目已公开 `count`，在使用方的 `jr.yaml` 引入它。只需调用时写 `plugins` 即可；想提供自己的命令，再写 `exports.cli`：
-
-```yaml
-plugins:
-  tools: ../tools/jr.yaml
-exports:
-  cli:
-    size <text>: $tools.count
-```
-
-在使用方目录执行 `jr size "Just Run"` 得到 `8`。请求 `run: {$tools.count: {text: "Just Run"}}` 直接调用同一动作，取 `result` 即可。
-
-已安装的直接依赖可把路径换成 `{package: 包名}`，调用方式不变。提供方指定 `defaultAction: count` 后才可把 `$tools.count` 简写为 `$tools`。要改名挂载整棵公开命令树，在 `commands` 下写 `新名称: tools#cli/原命令名`。
+同名项看 `kind` 和 `project`。使用方声明了 `exports` 时，只列公开入口。要查依赖，用 `global-jr project inspect` 找别名，再用 `global-jr project info <别名> --project .` 确认来源、版本和 `directory`。在这个目录查提供方的原动作名。
 
 ## 写一个临时插件
 
-把另一个项目也能单独使用的逻辑写成动作。调用方提供具体数据，命令负责把参数交给动作。
-
-在新建的空目录 `tools/` 里创建以下两个文件。最简单的动作就是一个函数：接收一个输入，返回 JSON 值，也可以用 `async`。
+已有动作时直接看「调用已有动作」。从零试跑时，在空目录 `tools/` 里创建以下两个文件。最简单的动作就是一个函数：接收一个输入，返回 JSON 值，也可以用 `async`。
 
 **实现函数**，保存为 `text.mjs`：
 
@@ -99,11 +56,46 @@ exports:
 
 `#count` 选模块的具名导出；默认导出只写文件路径。`exports.actions` 公开动作，`exports.cli` 把命令参数组装为对象交给同一动作。`<text>` 必填，`[--clean]` 是可选开关。只需动作时省略 `cli`。
 
-在这个目录用 `jr size --help` 查看签名，运行 `jr size " JR " --clean`，传入的是 `{text: " JR ", clean: true}`，应得到 `2`。再试上面的字符串和请求文件两种调用。
+在这个目录用 `jr size --help` 查看签名，运行 `jr size " JR " --clean`，传入的是 `{text: " JR ", clean: true}`，应得到 `2`。
+
+## 调用已有动作
+
+先核对输入约定。预览会加载模块，只对受信项目或配置操作。以下示例使用 `tools/` 中的 `trim` 和 `count`。在该目录试跑：
+
+- **原文字符串**：`global-jr preview trim " JR "`，确认后执行 `global-jr run trim " JR "`。快捷调用写动作名，不加 `$`。
+- **结构化输入**：把下面的请求保存为 `count.yaml`，依次用 `global-jr preview count.yaml`、`global-jr run count.yaml`。预览和执行使用同一项目与配置。
+
+```yaml
+run: {$count: {text: "Just Run"}}
+```
+
+`run` 下写一个 `$动作名: 输入`，输入是一个 JSON 值。命令输出 `[{"id":"default","result":8}]`。
+
+**直接读数据文件**：可在 `exports.cli` 加 `measure <path>: {call: $count, input: file}`，用 `jr measure title.json` 读取 `{"text":"Just Run"}`。文件不带 `run` 外层；槽位可以选择动作，只读受信输入。
+
+**跨项目复用**：另建与 `tools/` 并列的使用方目录，写入以下 `jr.yaml`。只需调用时保留 `plugins` 即可；要给人提供命令，再加 `exports.cli`：
+
+```yaml
+plugins:
+  tools: ../tools/jr.yaml
+exports:
+  cli:
+    size <text>: $tools.count
+```
+
+在使用方运行 `jr size "Just Run"`，或执行请求 `run: {$tools.count: {text: "Just Run"}}`，计数都是 `8`。换成已安装的直接依赖时，将路径换为 `{package: 包名}`。只有提供方指定了 `defaultAction: count`，才可以把 `$tools.count` 简写为 `$tools`。
+
+## 选择执行和返回方式
+
+先看谁提供动作，再看调用方要等到什么时候。动作能返回 Promise，不代表关掉终端后还能继续执行。
+
+- **本地取结果**：用 `global-jr run` 等待当前进程执行完毕，按项读取 `result`。动作来自当前项目或显式配置。
+- **交给已有服务**：确认目标服务和绑定，使用受信配置，例如 `global-jr batch submit --config service.yaml --id trial request.yaml`。用本次唯一的提交号替换 `trial`。拿到回执表示服务已接管，客户端可以退出。动作由服务提供，本地预览不能证明远端绑定相同。
+- **等待托管结果**：用同一提交号执行 `global-jr batch wait --config service.yaml trial`。逐项检查 `items`，只有 `done` 才读取 `result`。暂停或受理不明时也会返回。若提交中断，用 `global-jr batch status --config service.yaml trial` 先查原单。
 
 ## 复用输入和批量调用
 
-以下两份请求分别保存、预览和运行。用 `id` 找到对应的 `result`。
+回到 `tools/`，分别保存、预览和运行以下两份请求。用 `id` 找到对应的 `result`。
 
 **同一动作，多组输入**：用 `variants` 给对象输入逐项补字段或改值。模板本身不执行。下例 `raw` 得到 `4`，`cleaned` 得到 `2`。
 
@@ -160,7 +152,7 @@ export async function count({ text, clean = false }, ctx) {
 
 ## 让调用方选择实现
 
-用 `callbacks` 让调用方选择动作，等运行时再传实参。例如 `route` 整理文本后交给调用方选定的发送动作。在 `tools/text.mjs` 里追加：
+用 `callbacks` 让调用方选择动作，等运行时再传实参。例如 `route` 整理文本后交给调用方选定的发送动作。在 `tools/` 的 `text.mjs` 里追加：
 
 ```js
 export const a = text => "a:" + text;
@@ -181,12 +173,29 @@ route:
 
 在 `tools/` 预览并运行 `run: {$route: {text: " JR ", via: {$a: {}}}}`，`result` 应为 `a:JR`。只把 `$a` 换成 `$b`，结果变为 `b:JR`。预览检查回调绑定和空对象占位，`{}` 不是实参。执行 `ctx.call` 时，实参和返回值都要满足双方契约。
 
-## 交付给另一个项目
+## 接入已有程序
 
-在受信的作者项目根确认 `commands` 是否覆盖默认操作。默认构建需 Bun：
+例如 PATH 中有 `ffprobe` 时，在另一个空目录的 `jr.yaml` 里写：
 
-- 需要继续挂载：用 `global-jr pack ../tool.tgz`（另需 pnpm 11.9.0、tar 和含包名、精确版本的 `package.json`）。在独立使用方用 `add` 接入，在没有作者源码的环境复查帮助、调用结果和资源。
-- 只要独立命令：用 `global-jr build` 构建显式声明的 `exports`。mini 的 `input: file` 不能直接指向带槽位或回调的动作；改用单个 `run` 的固定 YAML 组合，预先绑定目标，用 `{$input: {}}` 取数据。把 `.mjs` 和所需资源一起复制到空目录，断网用 Node 试跑。
-- 要用 JR 发行源选版：在清单声明 `name`、精确 `version` 和 `description`，构建后用 `global-jr publish` 生成本地发行清单。交付的是可执行入口和公开动作，不能再挂载命令树。
+```yaml
+plugins:
+  probe: {native: ffprobe, args: [-v, error, -show_streams, -of, json]}
+```
 
-交接给其他助手时，用 `global-jr skill` 取出本版完整 Skill。单文件也内嵌了原文。
+请求 `run: {$probe: [clip.mp4]}` 把文件名追加到固定参数后，标准输出解析为 JSON。只传受信参数，文件路径按调用目录解释。
+
+要把结果交给判断函数，见本版 README 的「用已有程序检查视频尺寸」。随版示例在 `examples/video-size/`。默认打包需要模块或 YAML 入口，交付前另查程序由谁提供、如何定位。
+
+## 缺少依赖或需要交付时
+
+先核对来源和写入授权。在使用方根目录执行下列接入命令，省略 `--project .` 会改全局环境。使用 Node 包时准备 pnpm 11.9.0，压缩包另需系统 tar。
+
+| 目标 | 命令 |
+| --- | --- |
+| 恢复已有声明 | `global-jr install --project .`。锁必须一致时加 `--frozen-lockfile`，仍可能下载依赖和写入模块。 |
+| 联调源码、安装插件包 | `global-jr add ../tool --project .` 或 `global-jr add ../tool.tgz --project .`。本地路径写明 `./` 或 `../`，裸名可能访问包源。作者依赖在作者目录恢复。 |
+| 启用 JR 发行版 | `global-jr use ./feed/jr.yaml --project .`。只有 JR 发行目标的 `install <目标>` 表示只下载，包别名可能换版。 |
+
+制作交付物时，先在作者项目查 `commands`。要保留命令树和动作供别人组合，选 `global-jr pack`；只交付独立命令，选 `global-jr build`；要用 JR 发行源选版，再用 `global-jr publish`。依赖版本、资源和构建限制见本版 README 的安装与交付说明。
+
+交付前在独立使用方仅凭公开入口试跑，核对结果或回执。若承诺能替换某一步，只换实现再试一次。交接给其他助手用 `global-jr skill` 获取同版原文。

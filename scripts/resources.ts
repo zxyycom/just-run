@@ -57,6 +57,8 @@ const notes = ["examples/command-tree/jr.yaml", "examples/command-tree/text.mjs"
 export async function prepare() {
   const files = [
     "plugins/cli/command.ts", ...notes,
+    "examples/video-size/tools/jr.yaml", "examples/video-size/tools/check.mjs",
+    "examples/video-size/editor/jr.yaml", "examples/video-size/editor/check.yaml",
     "examples/local.yaml", "examples/shots.yaml", "examples/managed.yaml", "examples/batch.yaml",
     "examples/plugins/count.mjs", "examples/plugins/counts.mjs", "examples/plugins/eagle.mjs",
     "examples/plugins/upload.mjs", "examples/plugins/video.mjs",

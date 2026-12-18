@@ -1,15 +1,19 @@
 # Just Run
 
-**写一次 JS/TS 函数，在终端直接用，在别的项目里接着用。**
+**用擅长的语言实现能力，用声明把它们组合起来。**
 
-用一份 [`jr.yaml`](docs/projects.md) 把函数公开为**动作**，其他项目就能在 YAML 请求中传入结构化数据、组合调用。给动作配一条**命令**，还可以在终端查帮助、试参数。
+Just Run（JR）让你把已有函数和程序接到一起。比如，笔记工具已经会统计标题长度，编辑器就能直接调用它，给它换个命令名，或把结果交给下一步。两个项目共用一份实现。
 
-Just Run（JR）让你把稳定的逻辑留在函数里，把各项目不同的选择写进 YAML。例如，[编辑工具可以复用笔记工具的计数动作](#在另一个项目里复用)，两个项目也可以共用一套流程，各自[选择存储方式](examples/plugin-callbacks.md#换一个存储动作)。
+可复用的单位是**动作**。最简单的动作就是一个接收输入、返回结果的函数。**项目**用 [`jr.yaml`](docs/projects.md) 声明依赖和公开入口。调用方可以用 CLI 直接操作，也可以在 YAML 请求里按动作名传入结构化数据。
+
+JR 自己也是一个项目，默认组合了命令行、请求执行、构建和托管等能力。
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
-| 使用已有工具 | [运行 JR](docs/installation.md#运行-jr) · [本机文档](docs/installation.md#查阅本机文档) · [查项目与插件](plugins/README.md) · [安装和更新](docs/installation.md#安装项目) |
-| 用 JR 开发自己的工具 | [从源码联调到插件包](examples/README.md#从源码联调到插件包) · [如何设计可复用的动作](docs/plugins.md#把哪些选择留给使用方) · [运行原理](docs/how-it-works.md) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
+| 第一次使用 | [运行 JR](docs/installation.md#运行-jr) · [试用笔记工具](#试用笔记工具) · [本机文档](docs/installation.md#查阅本机文档) |
+| 找到并接入已有工具 | [内置能力](plugins/README.md#内置能力) · [可选项目](plugins/README.md#可选项目) · [查询插件](plugins/README.md) · [安装和更新](docs/installation.md#安装项目) |
+| 设计自己的项目 | [在另一个项目里复用](#在另一个项目里复用) · [动作与组合](docs/plugins.md#把哪些选择留给使用方) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
+| 运行或交付项目 | [运行原理](docs/how-it-works.md) · [本地执行与托管](docs/how-it-works.md#选择运行方式) · [从源码联调到插件包](examples/README.md#从源码联调到插件包) |
 | 修改 JR 本身 | [源码开发与验证](docs/development.md) · [决策与调查](docs/records.md) |
 
 ## 使用已有工具
@@ -44,11 +48,11 @@ global-jr plugin info count --project .
 global-jr preview count.yaml
 ```
 
-确认目标是 `count`、输入为 `{text: "Quick start"}` 后，运行 `global-jr run count.yaml`，得到 `[{"id":"default","result":11}]`。要处理多条笔记，见[批量统计标题](examples/README.md#批量统计标题)；要在后台执行，见[托管与恢复](docs/hosting.md)。
+确认目标是 `count`、输入为 `{text: "Quick start"}` 后，运行 `global-jr run count.yaml`，得到 `[{"id":"default","result":11}]`。要处理多条笔记，见[批量统计标题](examples/README.md#批量统计标题)。
 
 ## 在另一个项目里复用
 
-要给编辑工具加一条检查标题长度的命令，在[笔记项目](examples/command-tree/jr.yaml)旁新建 `examples/editor/jr.yaml`：
+要给编辑器加一条检查标题长度的命令，从当前的 `examples/command-tree/` 返回上一级，在旁边新建 `editor/jr.yaml`：
 
 ```yaml
 plugins:
@@ -58,12 +62,25 @@ exports:
     title-length <text>: $book.count
 ```
 
-进入 `editor/`，运行 `jr title-length "Quick start"` 得到 `11`。在这个项目的 YAML 请求中也可以直接写 `run: {$book.count: {text: "Quick start"}}`。
+进入 `editor/`，运行 `jr title-length "Quick start"` 得到 `11`。要直接使用计数结果，在这里把以下请求保存为 `length.yaml`，执行 `global-jr run length.yaml`：
 
-编辑工具决定命令叫什么，笔记项目负责怎么计数。只要 `count` 的名字和输入输出约定不变，作者移动函数文件时，编辑工具的清单和请求都能原样使用。
+```yaml
+run: {$book.count: {text: "Quick start"}}
+```
+
+请求返回 `[{"id":"default","result":11}]`。两种用法都调用笔记项目的 `count`。编辑器决定命令叫什么，笔记工具负责怎么计数。如果只需在请求里调用，清单保留 `plugins` 就够了。
 
 ## 接入自己的项目
 
-- 已有 CLI：先[保留现有脚本](docs/projects.md#已有命令)，需要 JR 解析参数时再[声明子命令和选项](plugins/cli/README.md)。
-- 已有函数：把函数[导出为动作](docs/plugins.md)，再用 [YAML 请求](docs/request-syntax.md#单次调用)组合调用。
-- 已有 JR 项目：可以[挂载其他项目的命令](docs/projects.md#组合已有命令)。要让别人也能挂载，用 [`pack` 交付插件包](docs/distribution.md#交付可组合的插件包)；只给用户一条独立命令，用 [`build`](docs/distribution.md#分发命令树)。
+先问一句：**下一个使用方会换掉什么？** 稳定的算法留在代码里，变化的选择交给使用方。只在一个函数里用到的辅助步骤，直接调用即可。
+
+| 设计问题 | 从哪里着手 |
+| --- | --- |
+| 提供什么？ | 给可独立复用的行为取名，约定输入和结果。[绑定 JS/TS 函数](docs/plugins.md#模块与声明)，或在本地接入[输出 JSON 的外部程序](docs/plugins.md#原生命令)。 |
+| 依赖什么？ | 先查其他项目的公开动作。在 `plugins` 里[引用项目](docs/projects.md#本地项目)，通过别名调用。 |
+| 哪些选择会变？ | 输入不同就传参数；需要替换某一步，试试[只换一个回调就切换存储方式](examples/plugin-callbacks.md#手写回调)。 |
+| 如何使用？ | 终端用[命令](plugins/cli/README.md)，其他项目调用动作或[挂载命令树](docs/projects.md#组合已有命令)。需要关掉终端后继续执行，见[托管与回执](docs/hosting.md)。 |
+
+例如[用已有程序检查视频尺寸](examples/README.md#用已有程序检查视频尺寸)：`ffprobe` 读出宽度，JS 函数判断是否达标，剪辑和预览项目只需在请求里写各自的最低宽度。
+
+已有 Node CLI 可以先[保留原入口](docs/projects.md#已有命令)。交付时，其他项目还要继续组合就选[插件包](docs/distribution.md#交付可组合的插件包)，只需要一条独立命令就选[独立构建](docs/distribution.md#分发命令树)。

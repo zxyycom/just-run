@@ -34,6 +34,16 @@ global-jr run titles.yaml
 
 若已在[根教程](../README.md#运行第一个动作)的笔记目录中，跳过 `cd`。预览中 `second` 的 `sources["/text"]` 指向 `/variants/second/text`。运行返回 `[{"id":"first","result":11},{"id":"second","result":5}]`，第二个标题去掉首尾空白后有 5 个字符。把第二项的 `text` 改为 `""`，再预览会因 `minLength: 1` 失败。要改命令用法，见[签名与选项](../plugins/cli/README.md)。
 
+## 用已有程序检查视频尺寸
+
+[工具项目](video-size/tools/jr.yaml)把 `ffprobe` 绑定为 `probe`，用[一个函数](video-size/tools/check.mjs)判断第一个视频流的宽度是否达标。[编辑项目](video-size/editor/jr.yaml)给工具取名 `video`，在[请求](video-size/editor/check.yaml)里选择文件和最小宽度。
+
+1. 将整个 `examples/video-size/` 复制到空目录，进入副本的 `editor/`。运行 `global-jr preview check.yaml`，核对动作是 `video.check`、输入包含 `$video.probe` 和 `minWidth: 1920`。预览不启动外部程序。
+2. 实际运行需要 PATH 中的 `ffprobe`。在 `check.yaml` 里把 `clip.mp4` 换成有权读取的视频路径，路径相对 `editor/`。用 `global-jr run check.yaml` 查看 `result`。
+3. 只把 `minWidth` 改为 `960` 再运行。若视频宽度为 1280，两次的 `width` 都是 `1280`，`meetsMinimum` 从 `false` 变为 `true`。
+
+这里的[原生命令](../docs/plugins.md#原生命令)接受一组程序参数，适用于受信请求。若要让外部用户选择文件，用适配函数限定参数并校验路径。
+
 ## 从源码联调到插件包
 
 在现有项目和 pnpm 工作区之外的空目录中新建相邻的 `stamp/` 和 `app/`。前者处理文本，后者给命令改名、选择离线发送动作。先只用 JR，切换到插件包时再准备打包工具。

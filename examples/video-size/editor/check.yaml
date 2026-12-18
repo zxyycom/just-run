@@ -1,0 +1,4 @@
+run:
+  $video.check:
+    source: {$video.probe: [clip.mp4]}
+    minWidth: 1920

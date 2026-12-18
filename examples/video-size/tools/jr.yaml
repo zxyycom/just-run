@@ -1,0 +1,13 @@
+exports:
+  actions:
+    probe:
+      native: ffprobe
+      args: [-v, error, -select_streams, "v:0", -show_entries, "stream=width", -of, json]
+    check:
+      module: ./check.mjs
+      slots: [/source]
+      schema:
+        type: object
+        required: [source, minWidth]
+        properties:
+          minWidth: {type: integer, minimum: 1}

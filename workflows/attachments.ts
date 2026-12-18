@@ -76,6 +76,9 @@ async function checkLog(path: string, id: string, round: number) {
   assert.deepEqual(records.map(row => [row.id, row.name, row.round]), [[id, "low", round]]);
 }
 try {
+  const invalid = { ...rules.low, request: { run: { $cleanup: {} } } };
+  await put("ungranted.yaml", { ...project, exports: { ...project.exports, triggers: { low: invalid } } });
+  await assert.rejects(preview({ project: "./ungranted.yaml" }), /triggers\.low.*\$cleanup/);
   const stale = await preview(dev);
   assert.equal(stale.entry, "monitor");
   assert.deepEqual(stale.actions, ["inspect", "notify"]);

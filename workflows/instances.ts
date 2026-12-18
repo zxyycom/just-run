@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { connect, openClient } from "../src/client.ts";
 import { connectInstance } from "../src/instances.ts";
+import { object } from "../src/model.ts";
 import { serve } from "../src/server.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr instances-"));
@@ -47,9 +48,13 @@ await assert.rejects(cli(a, ["health"]), { ...offline, stderr: /service configur
 await assert.rejects(connectInstance("../alpha"), /实例名/);
 let leaked = false;
 let stalled = false;
+let stalledProbe = false;
 const impostor = createServer((req, res) => {
   leaked ||= !!req.headers.authorization;
-  if (stalled) return;
+  if (stalled) {
+    stalledProbe = req.url === "/health";
+    return;
+  }
   res.setHeader("X-Just-Run", "1");
   res.end(JSON.stringify({ service: "just-run", version: 1, instance: "other", admin: true }));
 });
@@ -60,11 +65,14 @@ try {
   config = (await cli(a, setup)).config;
   await assert.rejects(cli(a, setup), { ...offline, stderr: /不覆盖/ });
   await assert.rejects(cli(a, ["health", "--token-env", "JR_TEST_INVALID"]), { ...offline, stderr: /身份/ });
-  assert(!leaked, "身份核对失败前不得发送令牌");
   stalled = true;
-  await assert.rejects(openClient({ config, signal: AbortSignal.timeout(150) }, {
-    launch: async () => assert.fail("探测超时不能启动实例"),
+  let launched = false;
+  await assert.rejects(openClient({ config, signal: AbortSignal.timeout(1000) }, {
+    launch: async () => { launched = true; },
   }), { name: "TimeoutError" });
+  assert(stalledProbe, "应在监听者收到探活后超时");
+  assert(!launched, "探测超时不能启动实例");
+  assert(!leaked, "身份核对失败前不得发送令牌");
 } finally {
   await impostor[Symbol.asyncDispose]();
 }
@@ -85,7 +93,10 @@ try {
   assert(first.admin && first.instance && first.instance === second.instance);
   const owner = await existing();
   assert.equal(owner.health.instance, first.instance);
-  assert.partialDeepStrictEqual(await owner.manage("inspect"), { plugins: [] });
+  const empty = await owner.manage("inspect");
+  assert(object(empty));
+  assert.deepEqual(empty.plugins, []);
+  assert.deepEqual(empty.attachments, []);
   await assert.rejects(openClient({ config }), { statusCode: 401 }, "普通请求不能自动读取管理密钥");
   await assert.rejects(connect({ connect: address }), { statusCode: 401 });
   await assert.rejects(cli(b, ["health", "--token-env", "JR_TEST_INVALID"]), { ...offline, stderr: /401/ });
@@ -147,7 +158,11 @@ await writeFile(legacy, JSON.stringify({ listen: address, state: "old.json", all
 const allowed = await serve(legacy);
 try {
   const client = await connect({ config: legacy });
-  assert.partialDeepStrictEqual(await client.manage("preview-attach", { project: join(a, "jr.yaml") }), { plugins: [] });
+  const plan = await client.manage("preview-attach", { project: join(a, "jr.yaml") });
+  assert(object(plan) && object(plan.preview));
+  assert.deepEqual(plan.preview.actions, ["count"]);
+  assert.deepEqual(plan.plugins, []);
+  assert.deepEqual(plan.attachments, []);
 } finally {
   await allowed.close();
 }
@@ -173,6 +188,8 @@ try {
   const owner = await connect({ connect: address, tokenEnv: adminTokenEnv });
   await owner.manage("subscribe", { name: "low", objects: ["A"], actions: ["count"],
     when: { source: "ledger", below: 20, reset: 30 }, request: { run: { $count: "hello" } } });
+  assert.deepEqual(await reporter.manage("observe", { ...report, dryRun: true }), { dryRun: true });
+  assert.partialDeepStrictEqual(await owner.list(), { total: 0 });
   assert.deepEqual(await reporter.manage("observe", report), { accepted: true });
   assert.partialDeepStrictEqual(await owner.list(), { total: 1 });
   await owner.manage("subscribe", { name: "updated", objects: ["A"], actions: ["count"],

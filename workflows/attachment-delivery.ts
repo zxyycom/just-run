@@ -23,10 +23,18 @@ function run(dir: string, ...args: string[]) {
   execFileSync(process.execPath, [cli, ...args], { cwd: at(dir), env, windowsHide: true, timeout: 60_000, stdio: "pipe" });
 }
 for (const path of ["provider", "consumer", "installed"]) await mkdir(at(path));
-await put("provider/package.json", { name: "meter", type: "module", version: "1.0.0", files: ["jr.yaml", "measure.mjs"] });
-await put("provider/measure.mjs", "export default text=>text.length");
+await put("provider/package.json", { name: "meter", type: "module", version: "1.0.0", files: ["jr.yaml", "measure.mjs", "count.mjs"] });
+// 随包程序是资源，不是导出入口。只在原目录可见或只收录非脚本资源都会使调用失败。
+await put("provider/count.mjs", "console.log(process.argv[2].length)");
+await put("provider/measure.mjs", `
+  import { execFileSync } from "node:child_process";
+  import { fileURLToPath } from "node:url";
+  export default function measure(text) {
+    const program = fileURLToPath(new URL("./count.mjs", import.meta.url));
+    return Number(execFileSync(process.execPath, [program, text], { encoding: "utf8", windowsHide: true }));
+  }`);
 await put("provider/jr.yaml", {
-  name: "meter", version: "1.0.0", description: "测量", defaultService: "watch",
+  name: "meter", version: "1.0.0", description: "测量", defaultService: "watch", resources: ["./count.mjs"],
   exports: { actions: { count: "./measure.mjs" }, services: { watch: { actions: ["count"], triggers: ["change"] } },
     triggers: { change: { objects: ["hello"], when: { event: "change" }, request: { run: { $count: "$trigger.object" } } } } },
 });
@@ -51,7 +59,10 @@ for (const source of ["consumer", "installed"]) {
     await host.manage("attach", { ...input, revision: result.preview.revision });
     await host.manage("event", { source: "change", object: "hello", sequence: 1 });
     const end = Date.now() + 5000;
-    while ((await host.list(0, 1)).items[0]?.status !== "done") {
+    for (;;) {
+      const status = (await host.list(0, 1)).items[0]?.status;
+      if (status === "done") break;
+      assert(["queued", "running"].includes(status), source + " 触发未完成：" + status);
       if (Date.now() > end) assert.fail("未得到触发结果：" + source);
       await delay(10);
     }

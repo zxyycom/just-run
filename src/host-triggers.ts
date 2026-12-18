@@ -91,6 +91,8 @@ export function createHostTriggers(
 ) {
   if (!rules.size && saved === undefined) return;
   const { engine, dormant, disabled, runs, changes } = restore(rules, saved, legacy);
+  // 只有在途的巡检需要核对结算。已完成事件保留查询记录，不参与每次上报的扫描。
+  const running = new Set([...runs.values()].filter(run => run.running));
   const driver = new TriggerDriver(host.wake, clock);
   const monitored = new Map<string, number | undefined>();
   const bySource = eventIndex<TriggerKey>();
@@ -157,6 +159,7 @@ export function createHostTriggers(
     if (!finished) return;
     const { rule, object: target, at, occurrence } = run.running;
     delete run.running;
+    running.delete(run);
     const when = rules.get(rule)?.when;
     if (when?.kind !== "time" || !when.policy) return;
     const next = object(finished.result) ? finished.result.nextAt : undefined;
@@ -188,7 +191,7 @@ export function createHostTriggers(
       else (run.waiting ??= []).push(work);
       readyRuns.add(run);
     }
-    for (const run of runs.values()) {
+    for (const run of recheck ? runs.values() : running) {
       if (run.running) {
         reconcile(run);
         if (!run.running) readyRuns.add(run);
@@ -223,7 +226,10 @@ export function createHostTriggers(
           continue;
         }
         run.lastId = result.id;
-        if (rule.when.kind === "time") run.running = work.record;
+        if (rule.when.kind === "time") {
+          run.running = work.record;
+          running.add(run);
+        }
         delete run.error;
         staged.push(result.id);
       }

@@ -7,6 +7,7 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { promisify } from "node:util";
 import { createEvents } from "../plugins/events/index.ts";
 import { after, scheduleTime } from "../plugins/time/index.ts";
@@ -42,18 +43,18 @@ await app.emit(key.source, key.object, 2);
 assert.deepEqual(delivered, { A: 2, B: 1 });
 app.close();
 
-const times: number[] = [];
+const times: [number, number][] = [];
 let now = 0;
 const queue = new Map<() => void, number>();
 const stop = scheduleTime({ at: 10, policy: true }, async ({ at }) => {
-  times.push(at);
+  times.push([now, at]);
   return after({ at, delay: times.length === 1 ? 25 : null });
 }, failed, { now: () => now, schedule(at, wake) { queue.set(wake, at); return () => queue.delete(wake); } });
 for (now of [10, 34, 35, 90]) {
   for (const [wake, at] of queue) if (at <= now) { queue.delete(wake); wake(); }
-  await Promise.resolve();
+  await setImmediate();
 }
-assert.deepEqual(times, [10, 35]);
+assert.deepEqual(times, [[10, 10], [35, 35]], "同时核对实际唤醒和记录时刻，34 时不能提前回调");
 assert.equal(queue.size, 0);
 stop();
 

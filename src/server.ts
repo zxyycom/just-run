@@ -159,9 +159,7 @@ export async function serve(configPath: string) {
       if (!object(input) || input.source !== principal.source || input.object !== principal.object) {
         fail(403, "未经授权的上报来源或对象");
       }
-      await host.manage(op, input);
-      // 管理员上报的结果含整份 inspect，不向上报方透出其他项目的状态。
-      return input.dryRun === true ? { dryRun: true } : { accepted: true };
+      return host.report(op, input);
     }
     if (method === "GET" && path === "/slots") {
       const slots = await host.slots();

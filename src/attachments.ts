@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
 import { digest } from "./bindings.ts";
 import type { AttachedPin, openCatalog } from "./catalog.ts";
-import { checkName, text } from "./config.ts";
+import { checkName, moduleParts, text } from "./config.ts";
 import { archiveId, isDigest, publishFile, restoreArchive, saveArchive } from "./hosted-archive.ts";
 import { prepareProject } from "./hosted-project.ts";
 import { selectProject } from "./install.ts";
@@ -43,7 +43,17 @@ async function providerOf(project: string, alias?: string) {
   if (!ref) throw new Error("未声明项目依赖 " + alias);
   const { file, pin, doc, packageVersion } = await selectProject(project, alias, ref);
   const provider = await readProjectDefinition(file, doc);
-  if (pin) provider.doc.resources = Object.keys(pin.artifacts).filter(name => !/\.[cm]?js$/i.test(name));
+  if (pin) {
+    // 发行清单把入口和资源都列为制品。按声明排除入口，随包的脚本也可以是运行时资源。
+    const resources = new Set(Object.keys(pin.artifacts));
+    for (const group of [pin.exports.actions, pin.exports.cli]) {
+      for (const entry of Object.values(group ?? {})) {
+        const ref = typeof entry === "string" ? entry : entry.module;
+        resources.delete(moduleParts(ref, provider.file).path.replace(/^\.\//, ""));
+      }
+    }
+    provider.doc.resources = [...resources];
+  }
   return { provider, source: ref, packageVersion, kind: pin ? "release" : typeof ref === "string" ? "source" : "package" };
 }
 
@@ -229,16 +239,17 @@ export async function openAttachments(host: string, state: string, catalog: Cata
           if (catalog.active.has(action) && !current?.actions.includes(action)) throw new Error("动作名称冲突：" + action);
         }
         const revision = digest(grant);
+        const contracts = new Map([...prepared].map(([name, action]) => [name, action.settings]));
         const preview = {
           ...target, version, kind, revision, previous: current?.revision, actions,
           removed: current?.actions.filter(action => !actions.includes(action)) ?? [],
           rules: rules.map(({ name, objects, when, actions }) => ({ name, objects, when, actions })),
-          uses: Object.fromEntries([...prepared].map(([name, action]) => [name, action.uses ?? {}])),
+          uses: Object.fromEntries([...contracts].map(([name, settings]) => [name, settings.uses ?? {}])),
         };
         if (devReload && (!current?.target.dev || current.scope !== grant.scope)) throw new Error("变更超出开发授权范围");
         if (confirm !== undefined && revision !== confirm) throw new Error("接入修订已变，请重新预览");
         return {
-          grant, preview, current, dispose,
+          grant, preview, current, contracts, dispose,
           async activate() {
             if (!devReload && !confirm) throw new Error("接入需要确认修订");
             // 在任何模块求值前保存选定的文件，失败不发布新授权。按动作复用仍在用的副本。
@@ -251,7 +262,7 @@ export async function openAttachments(host: string, state: string, catalog: Cata
               bindings.set(name, known ?? await item.activate());
             }
             await approve(dir, grant);
-            return { bindings, commit() {
+            return function commit() {
               for (const action of current?.actions ?? []) catalog.active.delete(action);
               for (const [name, binding] of bindings) {
                 const reuse = catalog.cached(name, grant.revisions[name]);
@@ -260,7 +271,7 @@ export async function openAttachments(host: string, state: string, catalog: Cata
               }
               active.set(target.name, { ...grant, revision });
               errors.delete(target.name);
-            } };
+            };
           },
         };
       } catch (error) {

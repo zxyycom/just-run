@@ -9,7 +9,7 @@ import { isCatalogState, openCatalog, type CatalogState } from "./catalog.ts";
 import { readDocument } from "./config.ts";
 import { readFaultState, type FaultState } from "./faults.ts";
 import { createHostTriggers, type TriggerHost } from "./host-triggers.ts";
-import { object, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
+import { object, type Binding, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { createRuntime, type Call } from "./runtime.ts";
 import { createScheduler } from "./scheduler.ts";
@@ -31,6 +31,7 @@ type Saved = {
   sequences?: Record<string, number>;
 };
 type Catalog = Awaited<ReturnType<typeof openCatalog>>;
+type Contracts = ReadonlyMap<string, Omit<Binding, "plugin">>;
 type Event = { kind: string; revision: number };
 
 function unsettled({ outcome }: Item) {
@@ -82,7 +83,7 @@ function snapshot(value: unknown): Saved | undefined {
   return { limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches, scheduler, calls, faults, triggers, subscriptions, sequences };
 }
 
-function missing(task: Task, registry: Registry, versions: Record<string, string>, catalog: Catalog) {
+function missing(task: Task, registry: Contracts, versions: Record<string, string>, catalog: Catalog) {
   function find(action: string, input: Json): string | undefined {
     const binding = registry.get(action);
     if (!binding) {
@@ -396,7 +397,7 @@ async function start(
     return view(batch);
   }
 
-  function expand(request: Json, bindings: Registry) {
+  function expand(request: Json, bindings: Contracts) {
     const { tasks, schedule = {} } = expandRequest(request, bindings);
     return { items: tasks.map(task => ({ task })), schedule };
   }
@@ -408,14 +409,14 @@ async function start(
     }));
   }
 
-  function checkAlertQuota({ when }: Rule, bindings: Registry) {
+  function checkAlertQuota({ when }: Rule, bindings: Contracts) {
     if (when.kind !== "threshold" || !when.shared) return;
     for (const [name, binding] of bindings) {
       if (Object.hasOwn(binding.uses ?? {}, when.source)) throw new Error("$" + name + " 不能占用被监测额度");
     }
   }
 
-  function triggerBatch(rule: Rule, record: TriggerRecord, versions: Record<string, string>, bindings: Registry, value?: number) {
+  function triggerBatch(rule: Rule, record: TriggerRecord, versions: Record<string, string>, bindings: Contracts, value?: number) {
     const { object, occurrence: round, at } = record;
     const id = "trigger-" + digest([versions, rule.key, object, round]);
     const request = requestFor(rule.request, record, value);
@@ -554,22 +555,20 @@ async function start(
   async function attach(input: unknown, confirm?: string, dev = false) {
     const plan = await attachments.stage(input, confirm, dev);
     try {
-      const { preview, grant, current } = plan;
+      const { preview, grant, current, contracts } = plan;
       const name = grant.target.name;
       const next = withoutAttachment(current?.rules ?? [], preview.removed);
       addRules(next, grant.rules);
+      // 预览和确认检查同一份声明。规则引用错误时，连候选模块的顶层代码也不执行。
+      checkRules(next.values(), { candidates: contracts });
       if (!dev && confirm === undefined) return { preview };
-      const registry = catalog.bindings();
-      if (preview.previous === preview.revision && grant.actions.every(key => registry.has(key))) {
+      if (preview.previous === preview.revision && grant.actions.every(key => catalog.cached(key, grant.revisions[key]))) {
         attachments.errors.delete(name);
         return { preview };
       }
-      const candidate = await plan.activate();
-      for (const action of preview.removed) registry.delete(action);
-      for (const [key, binding] of candidate.bindings) registry.set(key, binding);
-      checkRules(registry, undefined, [...next.values()].filter(rule => rule.actions.some(action => grant.actions.includes(action))));
+      const commit = await plan.activate();
       changeRules(next);
-      candidate.commit();
+      commit();
       attachments.watch(grant, reload);
       return { preview: structuredClone(preview) };
     } finally {
@@ -590,6 +589,26 @@ async function start(
       }
       await publish("attach");
     }).catch(() => { /* 关闭或保存失败后不再接入 */ });
+  }
+
+  // 上报方只取得处理回执。仅管理员需要展开完整的规则、批次和插件状态。
+  async function report(action: "observe" | "event", input: Json) {
+    if (!object(input)) fail(400, "上报参数需要对象");
+    const { source, object: target, sequence, value, dryRun, ...extra } = input;
+    if (Object.keys(extra).length || (action === "event" && "value" in input)) fail(400, "不支持的上报参数");
+    const sourceName = nameOf(source, "source");
+    const objectName = nameOf(target, "object");
+    if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 0
+      || (action === "observe" && (typeof value !== "number" || !Number.isFinite(value)))
+      || (dryRun !== undefined && typeof dryRun !== "boolean")) fail(400, "需要非负整数 sequence、有效观测值和可选布尔 dryRun");
+    const matches = triggers?.sources(action, sourceName, objectName);
+    if (!matches?.length) fail(404, "未启用此来源与对象的规则");
+    if (dryRun) return { dryRun: true };
+    if (advanceSequence(sequences, action, sourceName, objectName, sequence)) {
+      const at = clock?.now() ?? Date.now();
+      await publish(action, matches.map(match => ({ ...match, version: sequence, at, value: typeof value === "number" ? value : undefined })));
+    }
+    return { accepted: true };
   }
 
   async function manage(action: string, input: Json) {
@@ -631,9 +650,7 @@ async function start(
           if (subscriptions.get(rule.name)?.key === rule.key) return inspect();
           const next = new Map(rules);
           addRules(next, [rule]);
-          const bindings = catalog.bindings();
-          if (rule.actions.some(name => !bindings.has(name))) throw new Error(rule.name + " 缺少已授权动作");
-          checkRules(bindings, undefined, [rule]);
+          checkRules([rule]);
           changeRules(next);
           subscriptions.set(rule.name, { key: rule.key, spec });
         } catch (error) {
@@ -664,20 +681,8 @@ async function start(
       }
       case "observe":
       case "event": {
-        fields("source", "object", "sequence", "dryRun", ...(action === "observe" ? ["value"] : []));
-        const source = nameOf(input.source, "source");
-        const target = nameOf(input.object, "object");
-        const { sequence: version, value, dryRun } = input;
-        if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0
-          || (action === "observe" && (typeof value !== "number" || !Number.isFinite(value)))
-          || (dryRun !== undefined && typeof dryRun !== "boolean")) fail(400, "需要非负整数 sequence、有效观测值和可选布尔 dryRun");
-        const matches = triggers?.sources(action, source, target);
-        if (!matches?.length) fail(404, "未启用此来源与对象的规则");
-        if (dryRun) return { ...inspect(), dryRun };
-        if (!advanceSequence(sequences, action, source, target, version)) return inspect();
-        const at = clock?.now() ?? Date.now();
-        await publish(action, matches.map(match => ({ ...match, version, at, value: typeof value === "number" ? value : undefined })));
-        return inspect();
+        const receipt = await report(action, input);
+        return receipt.dryRun ? { ...inspect(), dryRun: true } : inspect();
       }
       case "restore-fault": {
         fields("name");
@@ -710,7 +715,7 @@ async function start(
         const alias = nameOf(input.alias, "alias");
         try {
           if (!await catalog.register(name, alias, candidate => {
-            checkRules(catalog.bindings().set(name, candidate), name);
+            checkRules(rules.values(), { candidates: new Map([[name, candidate]]), allowMissing: true });
           })) return inspect();
         } catch {
           fail(409, "注册失败：请核对受信别名、模块、版本、额度和触发规则");
@@ -733,15 +738,22 @@ async function start(
     return inspect();
   }
 
-  // 启动和 register 使用同一份结构检查。候选只放进临时动作表，检查成功前不切换。
-  function checkRules(bindings: Registry, changed?: string, selected: Iterable<Rule> = rules.values()) {
+  // 只查规则授权的动作。预览、接入和单独换版可用候选契约覆盖当前绑定，预检不改变生效版本。
+  function checkRules(selected: Iterable<Rule>, { candidates, allowMissing = false }: {
+    candidates?: Contracts; allowMissing?: boolean;
+  } = {}) {
     for (const rule of selected) {
-      if (changed && !rule.actions.includes(changed)) continue;
-      const authorized = new Map([...bindings].filter(([name]) => rule.actions.includes(name)));
+      if (candidates && !rule.actions.some(name => candidates.has(name))) continue;
       const versions = triggerVersions(rule);
+      const authorized = new Map<string, Omit<Binding, "plugin">>();
+      for (const action of rule.actions) {
+        const binding = candidates?.get(action) ?? catalog.lookup(action, versions[action]);
+        if (binding) authorized.set(action, binding);
+      }
       try {
         // 缺件时不能猜测原动作的槽位或数据边界，仍校验已知候选的额度约束。
-        if (authorized.size < rule.actions.length && (recovering || changed)) {
+        if (authorized.size < rule.actions.length) {
+          if (!allowMissing) throw new Error("缺少已授权动作：" + rule.actions.filter(name => !authorized.has(name)).join("、"));
           checkAlertQuota(rule, authorized);
           continue;
         }
@@ -760,7 +772,7 @@ async function start(
       }
     }
   }
-  checkRules(catalog.bindings());
+  checkRules(rules.values(), { allowMissing: recovering });
   try {
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
     for (const batch of batches.values()) dispatch(batch);
@@ -809,6 +821,7 @@ async function start(
     }),
     control: (id: string, op: Operation, item?: string) => serial(() => control(id, op, item)),
     manage: (action: string, input: Json) => serial(() => manage(action, input)),
+    report: (action: "observe" | "event", input: Json) => serial(() => report(action, input)),
     slots: () => serial(() => Object.fromEntries([...catalog.bindings()].map(([name, binding]) => {
       const slots = [...slotsOf(binding)];
       return [name, binding.opaque?.length ? { slots, opaque: [...binding.opaque] } : slots];

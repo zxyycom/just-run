@@ -13,10 +13,10 @@ const cli = join(import.meta.dirname, "../src/cli.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,
   TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),
-  XDG_CACHE_HOME: at("cache"), XDG_DATA_HOME: at("data"), PNPM_HOME: at("pnpm"),
+  XDG_CACHE_HOME: at("cache"), XDG_CONFIG_HOME: at("config"), XDG_DATA_HOME: at("data"), PNPM_HOME: at("pnpm"),
   pnpm_config_offline: "true", pnpm_config_store_dir: at("store"),
 };
-Object.assign(process.env, env);
+process.env = env;
 function node(dir: string, args: string[], as = "", input?: string) {
   return execFileSync(process.execPath, args, {
     cwd: at(dir), env: { ...env, JR_INVOKED_AS: as }, input, encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
@@ -82,6 +82,10 @@ const saved = await readFile(at("app/package.json"));
 await put("stamp/jr.yaml", { ...provider, resources: ["./package.json"] });
 assert.throws(() => global("app", "build", "."), { status: 1, stderr: /独立输出目录/ });
 assert.deepEqual(await readFile(at("app/package.json")), saved);
+// 提供方即使没有 resources，也不能作为消费项目的输出目录。
+await put("stamp/jr.yaml", { ...provider, resources: undefined });
+assert.throws(() => global("app", "build", "../stamp"), { status: 1, stderr: /stamp.*独立输出目录/ });
+assert(!existsSync(at("stamp/review.mjs")));
 await put("stamp/jr.yaml", provider);
 global("stamp", "pack", "../stamp.tgz");
 assert.equal(await readFile(at("stamp/jr.yaml"), "utf8"), JSON.stringify(provider));
@@ -97,8 +101,9 @@ assert.equal(node("app", [cli, "review", "check", "guide"]), "1.0.0");
 assert(!existsSync(at("app/node_modules/stamp/prepare.mjs")));
 // 组合本身也能作为普通包转交，不能在其中固化上一台机器的提供方地址。
 global("app", "pack", "../review.tgz");
-global("app", "build", "../alone");
-global("app", "publish", "../alone", "../feed");
+global("app", "build", "../out");
+global("app", "publish", "../out", "../feed");
+await rename(at("out"), at("alone"));
 const manifest = await readFile(at("app/jr.yaml"), "utf8");
 await put("app/jr.yaml", 'plugins: {lib: {package: stamp}}\nexports: {cli: {"review <path>": {input: file, call: $lib}}}');
 assert.throws(() => global("app", "build", "../alone"), { status: 1, stderr: /input: file.*固定组合/ });
@@ -127,6 +132,8 @@ for (const [code, reason] of [
   ['export { default } from "./lib/impl.ts";', /impl\.ts.*import\.meta/],
   ['import {createRequire} from "node:module"; const load = createRequire(import.meta.url); export default () => load("./config.json");', /createRequire/],
   ['export default name => import(name);', /动态 import/],
+  ['export default name => require(name);', /动态 require/],
+  ['export default () => require.resolve("./lib/impl.ts");', /require\.resolve/],
 ] as const) {
   await put("probe/act.ts", code);
   assert.throws(() => global("probe", "build", "../alone"), { status: 1, stderr: reason });
@@ -134,4 +141,17 @@ for (const [code, reason] of [
 }
 assert(!existsSync(at("broken.tgz")));
 assert.equal(node("alone", ["review.mjs", "check", "guide"]), "1.0.0");
+
+// 即使未使用的具名导入被裁掉，命令制品也不能覆盖同名源文件。
+const original = "export const unused = 1;";
+await put("probe/lib/review.mjs", original);
+await put("probe/act.ts", 'import { unused } from "./lib/review.mjs"; export default () => 5;');
+await put("probe/jr.yaml", "exports: {cli: {review: {call: ./act.ts}}}");
+assert.throws(() => global("probe", "build", "lib"), { status: 1, stderr: /独立输出目录/ });
+assert.equal(await readFile(at("probe/lib/review.mjs"), "utf8"), original);
+
+// pack 的暂存目录在项目外，但最终的包文件仍可能落入递归收集的资源目录。
+await put("probe/jr.yaml", "resources: [./lib/]\nexports: {cli: {review: {call: ./act.ts}}}");
+assert.throws(() => global("probe", "pack", "lib/out/fixture.tgz"), { status: 1, stderr: /资源目录包含输出目录/ });
+assert(!existsSync(at("probe/lib/out")));
 console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、文件输入与缺件诊断通过。");

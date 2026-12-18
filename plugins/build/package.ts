@@ -134,7 +134,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
     if (doc.resources !== undefined) {
       const owner = author === project.file ? project : await readProjectDefinition(author);
       const work = join(stage, "prepare-" + seen.size);
-      const resources = await stageResources(owner, folder, work, ["package.json", "node_modules"]);
+      const resources = await stageResources(owner, folder, work, ["package.json", "node_modules"], dir);
       const paths = Object.keys(resources ?? {});
       for (const key of paths) {
         const path = join(folder, key);

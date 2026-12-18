@@ -97,17 +97,16 @@ async function bundle(base: string, item: Entry, target: string, main: string, r
   }
   // Windows 跨盘时 Bun 可能报告 ../../C:/...，按报告内的入口目录排除临时文件。
   const stage = dirname(out.entryPoint);
-  const inputs = out.inputs.filter(name => main === source || dirname(name) !== stage)
+  const authorFiles = (paths: string[]) => paths.filter(name => main === source || dirname(name) !== stage)
     .map(name => process.platform === "win32" ? name.replace(/^(?:\.\.\/)+(?=[A-Za-z]:\/)/, "") : name);
-  const { entry } = out;
   // 无依赖的独立模块无需改写，保留源字节及其摘要。
-  if (source.endsWith(".mjs") && object(entry) && Array.isArray(entry.imports) && !entry.imports.length) {
-    await copyFile(source, target);
-  }
+  if (source.endsWith(".mjs") && out.standalone) await copyFile(source, target);
   // 临时入口与生成的运行时不属于作者输入。
+  const inputs = authorFiles(out.inputs);
   const local = (file: string) => relative(base, file).split(sep).join("/");
   if (main !== source) inputs.push(...new Set([local(source), ...[...requests].map(local)]));
-  return { inputs, exports: out.exports, sha256: hash("sha256", await readFile(target)) };
+  const record = { inputs, exports: out.exports, sha256: hash("sha256", await readFile(target)) };
+  return { record, omitted: authorFiles(out.omitted) };
 }
 
 export async function build(project: Project, { cli = {} }: { cli?: Record<string, unknown> } = {}) {
@@ -249,12 +248,13 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
   await mkdir(dir, { recursive: true });
   const outputRoot = await realpath(dir);
   protect(await realpath(base), outputRoot);
-  const stage = await mkdtemp(join(dir, ".build-"));
+  const stage = await mkdtemp(join(outputRoot, ".build-"));
   try {
-    let resources = await stageResources(definition, dir, stage, topLevel);
-    const files: Record<string, Awaited<ReturnType<typeof bundle>>> = {};
+    const files: Record<string, Awaited<ReturnType<typeof bundle>>["record"]> = {};
     const embedded = new Set<string>();
-    const providers = new Map<string, ProjectDefinition>();
+    const providers = new Map([[file, definition]]);
+    const sources = new Set<string>();
+    const fixedInputs = new Set<string>();
     let locals, runtime;
     for (const [name, entry] of entries) {
       const target = join(stage, name);
@@ -266,37 +266,46 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
         main = target + ".js";
         requests = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, locals, providers });
       }
-      files[name] = await bundle(base, entry, target, main, requests);
-    }
-    // 挂载和固定组合只携带实际选中的提供方资源，不扫描无关依赖。
-    providers.delete(file);
-    for (const provider of providers.values()) {
-      protect(await realpath(dirname(provider.file)), outputRoot);
-      const extra = await stageResources(provider, dir, stage, [...topLevel, ...Object.keys(resources ?? {})]);
-      if (extra) resources = { ...resources, ...extra };
-    }
-    const resourceNames = Object.keys(resources ?? {});
-    // 输出目录不能同时是实现或请求的来源目录，即使这次碰巧没有同名文件。
-    const roots = new Set([base, ...Array.from(providers.keys(), path => dirname(path))]);
-    const fixedInputs = new Set<string>();
-    for (const [name, entry] of entries) {
-      for (const input of [entry.source, ...files[name].inputs]) {
+      const result = await bundle(base, entry, target, main, requests);
+      files[name] = result.record;
+      // 裁掉的实现仍是源码，不能被同名制品覆盖。自定义运行时只接管动态加载检查。
+      for (const path of result.omitted) sources.add(resolve(base, path));
+      for (const input of result.record.inputs) {
         const path = resolve(base, input);
-        protect(path, dir);
-        protect(path, outputRoot);
-        // 自定义运行时负责其宿主的动态加载。目录保护仍覆盖全部入口。
+        sources.add(path);
         if (!entry.tree?.runtime) fixedInputs.add(path);
       }
     }
-    for (const path of fixedInputs) await checkLoads(path, !roots.has(dirname(path)));
+    // 用相同的真实路径核对输入和输出，避免目录别名绕过源码及资源保护。
+    const roots = new Set<string>();
+    const owners = new Map<string, ProjectDefinition>();
+    for (const provider of providers.values()) {
+      const root = await realpath(dirname(provider.file));
+      protect(root, outputRoot);
+      roots.add(root);
+      const file = join(root, basename(provider.file));
+      owners.set(file, { ...provider, file });
+    }
+    for (const source of sources) {
+      protect(source, dir);
+      const path = await realpath(source);
+      protect(path, outputRoot);
+      if (fixedInputs.has(source)) await checkLoads(path, !roots.has(dirname(path)));
+    }
+    // 源码检查通过后才运行资源准备动作，每个实际提供方只准备一次。
+    let resources: Awaited<ReturnType<typeof stageResources>>;
+    for (const owner of owners.values()) {
+      const extra = await stageResources(owner, outputRoot, stage, [...topLevel, ...Object.keys(resources ?? {})]);
+      if (extra) resources = { ...resources, ...extra };
+    }
     const report = { manifest: digest(doc), exports: exported, files, resources, embedded: [...embedded] };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");
-    for (const name of resourceNames) {
-      const output = join(dir, name);
+    for (const name of Object.keys(resources ?? {})) {
+      const output = join(outputRoot, name);
       await mkdir(dirname(output), { recursive: true });
       await rename(join(stage, "resources", name), output);
     }
-    for (const name of topLevel) await rename(join(stage, name), join(dir, name));
+    for (const name of topLevel) await rename(join(stage, name), join(outputRoot, name));
     return { directory: dir, files: [...entries.keys()] };
   } finally {
     await rm(stage, { recursive: true, force: true });

@@ -1,9 +1,10 @@
 import { hash } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-store.ts";
 import { loadModule, readDocument, text } from "../../src/config.ts";
 import { checkArtifactPaths } from "../../src/install-release.ts";
+import { absent } from "../../src/install-sources.ts";
 import type { ProjectDefinition } from "../../src/manifest.ts";
 import { object } from "../../src/model.ts";
 import { createRuntime } from "../../src/runtime.ts";
@@ -11,11 +12,17 @@ import { createRuntime } from "../../src/runtime.ts";
 export type ResourceMap = Record<string, string | { content: string }>;
 
 // 只有显式构建会加载受信的准备动作。模块可以跨项目复用，返回的文件仍须位于声明项目内。
-async function collect({ file, doc, version }: ProjectDefinition, dir: string) {
+async function collect({ file, doc, version }: ProjectDefinition, dir: string, archiveDir?: string) {
   const root = dirname(file);
   const at = file + " resources";
   const resources: [string, ResourceMap[string]][] = [];
   if (relativeWithin(dir, root) !== undefined) throw new Error(at + "：请使用独立输出目录");
+  // pack 的暂存目录与最终压缩包分离。解析已有父目录的链接，不提前创建输出目录。
+  if (archiveDir) {
+    let parent = archiveDir;
+    while (dirname(parent) !== parent && !await lstat(parent).catch(absent)) parent = dirname(parent);
+    archiveDir = join(await realpath(parent), relative(parent, archiveDir));
+  }
 
   async function source(value: string) {
     const path = resolve(root, value);
@@ -32,7 +39,9 @@ async function collect({ file, doc, version }: ProjectDefinition, dir: string) {
     const info = await lstat(path);
     if (info.isFile()) resources.push([name, path]);
     else if (info.isDirectory()) {
-      if (relativeWithin(path, dir) !== undefined) throw new Error(at + "：资源目录包含输出目录 " + path);
+      if (relativeWithin(path, dir) !== undefined || archiveDir && relativeWithin(await realpath(path), archiveDir) !== undefined) {
+        throw new Error(at + "：资源目录包含输出目录 " + path);
+      }
       for (const child of (await readdir(path)).sort()) await addPath(name + "/" + child, join(path, child));
     } else throw new Error(at + "：需要普通文件或目录 " + path);
   }
@@ -69,9 +78,9 @@ async function collect({ file, doc, version }: ProjectDefinition, dir: string) {
 }
 
 // 暂存区和 Bun 的中间文件分开，构建记录只保留可交付的路径与摘要。
-export async function stageResources(project: ProjectDefinition, dir: string, stage: string, reserved: string[]) {
+export async function stageResources(project: ProjectDefinition, dir: string, stage: string, reserved: string[], archiveDir?: string) {
   if (project.doc.resources === undefined) return;
-  const resources = await collect(project, dir);
+  const resources = await collect(project, dir, archiveDir);
   checkArtifactPaths([...reserved, ...resources.map(([name]) => name)]);
   const report: Record<string, { sha256: string }> = Object.create(null);
   for (const [name, value] of resources) {

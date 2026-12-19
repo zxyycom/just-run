@@ -1,12 +1,11 @@
 # Just Run 设计记录
 
-设计工具时，先说明**提供什么、依赖什么、哪些选择留给使用方、如何调用**。让另一个项目只靠公开契约尝试接入，再根据它无法完成的步骤判断是否需要改实现。下表按问题给出取舍和当前用法；规划改动时再核对[已采用的后续方向](#已采用的后续方向)。
+设计工具时，先说明**提供什么、依赖什么、哪些选择留给使用方、如何调用**。让另一个项目只靠公开契约尝试接入，再根据它无法完成的步骤判断是否需要改实现。按问题查[已落实的决策](#已落实的决策)或[媒体插件](#媒体插件)，规划改动时再核对[已采用的后续方向](#已采用的后续方向)。
 
 ## 已落实的决策
 
 | 问题 | 决策 | 当前用法 |
 | --- | --- | --- |
-| 媒体计算、绘图和评选如何拆分？ | [按独立结果组合选装项目](records/decisions/261219-compose-media-tools-as-optional-projects.md) | [按任务选择插件](../plugins/README.md#可选项目) · [组合验收](../workflows/media-tools.ts) |
 | 谁驱动调度、派发工作和回收资源？ | [由宿主驱动被动、确定的调度状态机](records/decisions/261219-drive-scheduler-as-passive-state.md) | [内核与宿主](../vendor/scheduler-core/README.md) · [调整占用](plugins.md#占用失败与接续) |
 | 同一动作怎样同时占用多种资源？ | [由调度内核提供资源组合，调用方映射资源名](records/decisions/261218-compose-resources-in-scheduler-core.md) | [组合资源](request-syntax.md#组合资源) |
 | 降至零和暂停有什么区别？ | [容量调整只约束新申请，不追溯已获配占用](records/decisions/261219-apply-capacity-at-admission.md) | [查额度和等待](hosting.md#查额度和等待) |
@@ -40,6 +39,15 @@
 | 哪些生成能力随使用方变化？ | [把通用生成流程与渠道适配分开](records/decisions/261217-separate-generation-from-providers.md) | [接入渠道](../plugins/generate/README.md) |
 | 安装后从哪里开始阅读？ | [随工具版本交付离线使用资料](records/decisions/261217-deliver-offline-usage-docs.md) | [查阅本机文档](installation.md#查阅本机文档) · [安装版验收](../workflows/bootstrap.ts) |
 | 文档和二进制文件怎样随版本交付？ | [在构建阶段准备项目资源](records/decisions/261217-prepare-project-resources-at-build-time.md) | [资源声明](distribution.md#随项目交付资源) · [离线修复](../workflows/resources.ts) |
+
+### 媒体插件
+
+| 问题 | 决策 | 当前用法 |
+| --- | --- | --- |
+| 取数、出图和评选怎样分工？ | [按独立产物拆分](records/decisions/261219-compose-media-tools-as-optional-projects.md) | [选用入口](../plugins/README.md#可选项目) · [组合验收](../workflows/media-tools.ts) |
+| 预设冲突时哪些值可以覆盖？ | [按生效参数绘制](records/decisions/261219-resolve-media-presets-before-rendering.md) | [拼版限制](../plugins/image-kit/README.md#输出预算和复现) · [绘图复现](../plugins/plot-kit/README.md#从实验表开始) |
+| 怎样判断确认完成后是否又有修改？ | [区分批次、差异段和版本](records/decisions/261219-recover-picks-from-batch-state.md) | [续评与读回](../plugins/pick-board/README.md#续评和读回) |
+| 怎样从成品定位原件？ | [区分请求、命中和展示位置](records/decisions/261219-trace-media-results-to-originals.md) | [原图定位](../plugins/image-kit/README.md#按回执回到原件) · [帧映射](../plugins/video-kit/README.md#帧与时间轴) · [音轨时点](../plugins/audio-kit/README.md#选择计量与回听) |
 
 ## 已采用的后续方向
 

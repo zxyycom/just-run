@@ -38,9 +38,12 @@
       "261219-analyze-cost-before-tuning": "sha256:77dd51517ec3815a9da8f4342b99bec13cf4ecaa2f749d08e650aca77a9d3fbb",
       "261219-apply-capacity-at-admission": "sha256:c1898e14f8f1294ca09fd5da5d3335a7c0bc22f2fe78c39c10c8f537e7338068",
       "261219-checkpoint-host-state-with-deltas": "sha256:612da5e299f2c218b4779eff9aa05882e355cac4269328afcd79aa4908124c36",
-      "261219-compose-media-tools-as-optional-projects": "sha256:10b05b5ac9b4ce8d05bb967940141a71b4c04a122882126180b33a6be154cae7",
+      "261219-compose-media-tools-as-optional-projects": "sha256:f939976a1df7b2410a8b84768ad012920e9bfa7d594dbccf3a394ced941a3802",
       "261219-drive-scheduler-as-passive-state": "sha256:02010c96823ff7542e3a88111e05ccac02989655fcdff43eb22ed06ff2b6387c",
-      "261219-prioritize-queued-resource-requests": "sha256:3641a447cd93887feec8266c735117ac9766042da3539811be8b98ebef61061a"
+      "261219-prioritize-queued-resource-requests": "sha256:3641a447cd93887feec8266c735117ac9766042da3539811be8b98ebef61061a",
+      "261219-recover-picks-from-batch-state": "sha256:6317f69452b7316c0ae7b3ea8ab90348224d41a79c48ba516ea8b68f466f23b3",
+      "261219-resolve-media-presets-before-rendering": "sha256:c794533a6f33f9223f66da429edaee6c1da18ee41f190901e163099e76f37551",
+      "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -619,13 +622,13 @@
     "261219-compose-media-tools-as-optional-projects": {
       "name": "compose-media-tools-as-optional-projects",
       "sourcePath": "261219-compose-media-tools-as-optional-projects.md",
-      "title": "媒体处理由可独立安装的项目组合",
+      "title": "按独立产物拆分媒体插件",
       "status": "active",
       "alignment": "aligned",
       "createdAt": "2026-12-19T05:43:13Z",
-      "purpose": "让模型和人按需取数、绘图、拼版或评选，使用方能替换其中一步",
-      "background": "不同任务只需要部分能力，大型矩阵不适合塞进请求，媒体库已有成熟实现",
-      "decision": "按输入输出划分选装工具，以小数据或文件引用组合，按动作使用现有运行环境",
+      "purpose": "让使用方只接入需要的媒体能力，并能替换其中一步",
+      "background": "取数、绘图和评选需要的依赖不同，绑在一起时改图例也可能触发重新测量",
+      "decision": "各插件交付可复用的数据、文件或评选结果，使用方选择组合与运行环境",
       "tags": [
         "just-run",
         "media",
@@ -665,6 +668,57 @@
         "just-run",
         "quotas",
         "scheduling"
+      ],
+      "relations": []
+    },
+    "261219-recover-picks-from-batch-state": {
+      "name": "recover-picks-from-batch-state",
+      "sourcePath": "261219-recover-picks-from-batch-state.md",
+      "title": "用批次映射恢复评选，用保存版本确认完成",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-19T06:53:11Z",
+      "purpose": "让续评保留每项意见，并能区分已确认的结果和后续修改",
+      "background": "入选列表会丢掉淘汰项的反馈，差异段数和拼板内容都不能标识完成版本",
+      "decision": "按候选标识分段保存净变化，页面展示合并结果，完成确认绑定已保存版本",
+      "tags": [
+        "just-run",
+        "media",
+        "pick-board"
+      ],
+      "relations": []
+    },
+    "261219-resolve-media-presets-before-rendering": {
+      "name": "resolve-media-presets-before-rendering",
+      "sourcePath": "261219-resolve-media-presets-before-rendering.md",
+      "title": "拼版与绘图按生效参数执行",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-19T06:53:10Z",
+      "purpose": "让同一份输入和参数可重现版式，换预设时仍满足输出限制",
+      "background": "渲染时按名称分支会隐藏行为，普通字段覆盖也可能放宽拼版上限",
+      "decision": "按默认值、预设顺序和显式选项确定偏好，拼版输出的硬限制取交集",
+      "tags": [
+        "just-run",
+        "media",
+        "presets"
+      ],
+      "relations": []
+    },
+    "261219-trace-media-results-to-originals": {
+      "name": "trace-media-results-to-originals",
+      "sourcePath": "261219-trace-media-results-to-originals.md",
+      "title": "按原图坐标和原片时点回查媒体结果",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-19T06:53:12Z",
+      "purpose": "让裁切、重排、抽帧和声画对点后的结果仍能定位原始材料",
+      "background": "拼板格子可能含留白，多个时刻可能命中同一帧，按展示顺序回查会错位",
+      "decision": "记录展示位置与原件的对应关系，分别核对取样覆盖、位置换算和内容识别",
+      "tags": [
+        "just-run",
+        "media",
+        "provenance"
       ],
       "relations": []
     }

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Pick Board · 评选</title>
+  <link rel="stylesheet" href="./board.css">
+  <script type="module" src="./board.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg aria-hidden="true" viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
+        <path d="M3 20V4h20M9 10h20v18H9z"/><path d="m13 20 4 4 8-9"/>
+      </svg>
+      Pick Board
+    </div>
+    <h1 id="title">评选</h1>
+    <div id="settings" class="row" role="group" aria-label="整批显示设置" hidden>
+      <button role="switch" id="ai" aria-checked="false">AI 评价</button>
+      <button role="switch" id="source" aria-checked="false">真实信息</button>
+      <div class="segment" role="group" aria-label="看图底色">
+        <button id="day" aria-pressed="true">白天</button>
+        <button id="night" aria-pressed="false">黑夜</button>
+      </div>
+      <button id="help" aria-label="使用帮助" title="使用帮助">?</button>
+    </div>
+  </header>
+  <section id="error" role="alert" hidden>
+    <span id="message"></span>
+    <button id="retry">重试</button>
+    <details id="recovery" hidden>
+      <summary>复制未保存的修改</summary>
+      <textarea id="backup" readonly aria-label="未保存的修改"></textarea>
+    </details>
+  </section>
+  <p id="loading">请从 Pick Board 返回的本机链接打开评选。</p>
+  <main hidden>
+    <div id="heading" class="row">
+      <div class="row" id="question">
+        <select id="group" aria-label="切换题目"></select>
+        <button id="next-group" aria-label="下一题" title="下一题">→</button>
+        <span id="preset"></span>
+        <span id="answer"></span>
+      </div>
+      <div class="row" id="finish">
+        <span id="status" role="status"></span>
+        <button id="complete" class="primary write">完成评选</button>
+      </div>
+    </div>
+    <div id="intro" hidden>
+      <p id="description"></p>
+      <p id="recommendation" class="recommendation"></p>
+    </div>
+    <div id="work">
+      <section id="candidates" aria-label="候选图带">
+        <div class="bar">
+          <strong id="count"></strong>
+          <select id="filter" aria-label="筛选候选">
+            <option value="all">全部</option>
+            <option value="pending">待评</option>
+            <option value="primary">已选</option>
+            <option value="shortlist">备选</option>
+            <option value="rejected">淘汰</option>
+            <option value="checked">已勾选</option>
+          </select>
+        </div>
+        <div id="rail"></div>
+        <div id="compare-actions" class="row">
+          <button id="compare" title="勾选两项以上，或直接比较筛选结果">并排对比</button>
+          <button id="clear" aria-label="清空勾选" title="清空勾选" hidden>×</button>
+        </div>
+      </section>
+      <section id="viewer" aria-label="候选预览">
+        <div class="bar">
+          <div class="segment" id="layouts" aria-label="浏览布局" role="group">
+            <button data-layout="focus">聚焦</button>
+            <button data-layout="grid">网格</button>
+            <button data-layout="side">并排</button>
+            <button data-layout="list">列表</button>
+          </div>
+          <div id="comparing" class="row" hidden>
+            <button id="leave">退出对比</button>
+            <button id="sync" aria-pressed="true">同步缩放</button>
+          </div>
+          <div class="row">
+            <div id="tools" class="segment" role="group" aria-label="图片批注">
+              <button data-tool="point" title="在图上单击要标注的位置">点注</button>
+              <button data-tool="rect" title="在图上拖出矩形">框选</button>
+            </div>
+            <button id="expand" title="放大工作区，Esc 退出" aria-pressed="false" aria-label="放大工作区">⛶</button>
+          </div>
+        </div>
+        <div id="deck"></div>
+      </section>
+      <aside aria-label="取舍和反馈">
+        <div id="current">
+          <div class="bar">
+            <strong id="active-id"></strong>
+            <span id="position"></span>
+            <button id="prev" aria-label="上一项" title="上一项（←）">←</button>
+            <button id="next" aria-label="下一项" title="下一项（→）">→</button>
+          </div>
+          <h2 id="name"></h2>
+          <div id="choices" class="row"></div>
+          <div id="tags" aria-label="标签" role="group"></div>
+          <input id="tag" autocomplete="off" maxlength="80" placeholder="＋ 自填标签，回车添加" aria-label="自填标签">
+          <textarea id="note" rows="2" placeholder="写短评…" aria-label="候选短评"></textarea>
+          <details id="annotations">
+            <summary id="annotation-count"></summary>
+            <div id="notes"></div>
+          </details>
+          <button id="edit" class="wide" hidden>编辑方案</button>
+        </div>
+        <section id="ranking" hidden>
+          <h3>已选顺序</h3>
+          <div id="rank"></div>
+        </section>
+        <section id="question-actions">
+          <div class="row">
+            <button id="none" class="write">以上都不要</button>
+            <button id="undo-none" class="write" hidden>撤销否决</button>
+            <button id="add" class="write" hidden>＋ 自填</button>
+          </div>
+          <p id="rejected"></p>
+          <details id="messages">
+            <summary>本题与整批留言</summary>
+            <label>本题<textarea id="group-note" rows="3" placeholder="对本题的看法…"></textarea></label>
+            <label>整批<textarea id="batch-note" rows="3" placeholder="留给整份评选…"></textarea></label>
+          </details>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <template id="picture">
+    <div class="picture">
+      <div class="frame">
+        <div class="plane" hidden><img draggable="false"></div>
+        <span class="image-status" role="status"></span>
+      </div>
+      <div class="photo-actions row">
+        <div class="row pages">
+          <button aria-label="上一张图">‹</button>
+          <span></span>
+          <button aria-label="下一张图">›</button>
+        </div>
+        <div class="row zoom">
+          <button aria-label="缩小">−</button>
+          <button title="适应窗口" aria-label="还原缩放">100%</button>
+          <button aria-label="放大">＋</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-body"></p>
+    <div class="actions">
+      <button data-close autofocus>取消</button>
+      <button id="confirm-ok" class="primary"></button>
+    </div>
+  </dialog>
+  <dialog id="annotation" aria-labelledby="annotation-title">
+    <h2 id="annotation-title"></h2>
+    <blockquote id="excerpt"></blockquote>
+    <textarea id="comment" rows="3" placeholder="这处怎么调整？" aria-label="批注内容" autofocus></textarea>
+    <input id="labels" placeholder="批注标签，用逗号隔开" aria-label="批注标签">
+    <small>Enter 保存 · Shift + Enter 换行 · Esc 取消</small>
+    <div class="actions">
+      <button id="remove" class="write">删除</button>
+      <button data-close>取消</button>
+      <button id="annotate" class="primary write">保存批注</button>
+    </div>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <h2 id="editor-title"></h2>
+    <input id="custom-title" placeholder="方案标题" aria-label="自填标题">
+    <textarea id="draft" rows="10" aria-label="方案正文" placeholder="写下方案，支持简单 Markdown" autofocus></textarea>
+    <details id="original">
+      <summary>查看原文</summary>
+      <p id="original-body"></p>
+    </details>
+    <div class="actions">
+      <small id="edit-status" role="status"></small>
+      <button id="restore" class="write">撤回改稿</button>
+      <button data-close id="end-edit">关闭</button>
+      <button id="submit" class="primary write">添加方案</button>
+    </div>
+  </dialog>
+  <dialog id="guide" aria-labelledby="help-title">
+    <h2 id="help-title">使用 Pick Board</h2>
+    <p>点取舍即可作答，再点一次撤销。短评、标签和批注独立保存，不算作答。可跳题完成，更改后再次确认。</p>
+    <p>用 ← → 浏览。勾选缩略图后并排对比，例如固定 M01，再用方向键轮换右图。滚轮或双击缩放，拖动平移。按 Esc 退出工具、放大或对比。</p>
+    <p>在图上点注或框选，也可直接划选方案正文。展开右侧批注，点编号编辑，点引文定位。改稿支持标题、粗体、行内代码等基础 Markdown；链接只显示文字。</p>
+    <div class="actions"><button data-close class="primary">知道了</button></div>
+  </dialog>
+</body>
+</html>

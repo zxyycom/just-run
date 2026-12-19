@@ -1,0 +1,173 @@
+name: pick-board
+version: ./package.json#/version
+description: 本机明选与盲选；按保存版本续评并读取反馈
+resources:
+  - ./server.mjs
+  - ./store.mjs
+  - ./sources.mjs
+  - ./model.mjs
+  - ./regions.py
+  - ./web/index.html
+  - ./web/board.css
+  - ./web/board.js
+  - ./web/viewer.js
+  - ./web/annotations.js
+  - ./README.md
+  - ./web-api.md
+  - ./examples/
+
+exports:
+  cli:
+    pick:
+      help: |
+        传 YAML/JSON 请求文件，路径相对该文件；- 从标准输入读取，路径相对当前目录。
+        create 写新目录，返回私有 mapFile 和本机链接，命令随即退出；open 仅重开。
+        read 取差异或合并结果，append 追加，complete 按已保存版本完成。
+        独立运行无需图像工具；board 准备拼板参数。接入 Image Kit 的方式见 README。
+      examples: ['{cli} create examples/text.yaml', '{cli} read -']
+      commands:
+        create <request>:
+          call: $create
+          description: 新建单题或多题，取得本机链接和映射路径
+          help: items 给目录或候选列表；多题用 groups。mode 选 open 明选或 blind 盲选。outDir 必须是新目录。
+          examples: [{request: examples/text.yaml}, {request: '-'}]
+        open <request>:
+          call: $open
+          description: 用 mapFile 取新链接，不重排、不重绘
+          examples: [{request: reopen.yaml}]
+        append <request>:
+          call: $append
+          description: 给 mapFile 追加 groups、指定 group 的 items，或用 updates 更新说明和初评
+          examples: [{request: append.yaml}]
+        read <request>:
+          call: $read
+          description: 用 mapFile 读取完整差异、合并态或筛选原件
+          help: view 选 diff、merged、images 或 regions；可用 mark、tag、ids、group 筛选，regions 需 Python 和 Pillow。
+          examples: [{request: read.yaml}, {request: '-'}]
+        complete <request>:
+          call: $complete
+          description: 用户确认后，以 mapFile 和 read 返回的 version 完成评选
+          examples: [{request: complete.yaml}]
+        board <request>:
+          call: $board
+          description: 按原盲号从 mapFile 准备 Image Kit 输入；JR 可传 board 回调另存拼板
+          examples: [{request: board.yaml}]
+  actions:
+    create:
+      module: ./actions.mjs#create
+      description: 新建批次并返回链接；可传 board 回调同时拼版
+      help: |
+        单题 items 给图片目录或候选列表，多题给 groups。题内 select 可选 one、multiple、mark、rank。
+        传 request 时只从该文件读取评选数据，board 回调放在外层。拼版失败后用映射重开，无需重建。
+      examples:
+        - {items: [方案一, 方案二], select: multiple}
+        - {request: blind.yaml}
+      slots: [/request]
+      callbacks: {/board: $/defs/render}
+      schema:
+        type: object
+        oneOf: [{required: [request]}, {required: [items]}, {required: [groups]}]
+        properties:
+          request: {oneOf: [{type: string, minLength: 1}, {type: object, required: [request]}]}
+          baseDir: {type: string}
+          outDir: {type: string}
+          title: {type: string}
+          mode: {enum: [open, blind]}
+          layout: {enum: [grid, side, focus, list]}
+          order: {enum: [given, shuffle]}
+          select: {enum: [one, multiple, mark, rank]}
+          editable: {type: boolean}
+          custom: {type: boolean}
+          items: {oneOf: [{type: string}, {type: array, minItems: 1}]}
+          groups: {type: array, minItems: 1, items: {type: object, required: [items]}}
+          board: {type: object}
+      resultSchema: $/defs/link
+    open:
+      module: ./actions.mjs#open
+      description: 重开本机链接，沿用现有映射、顺序与反馈
+      examples: [{mapFile: round/pick-board.json}]
+      schema: $/defs/batch
+      resultSchema: $/defs/link
+    append:
+      module: ./actions.mjs#append
+      description: 以 agent 身份追加候选、题目或更新说明
+      help: 可带 version 和 batchId 防止误写。updates 按 group、item 指定要更新的模型字段，不覆盖用户改稿。
+      examples:
+        - {mapFile: round/pick-board.json, group: G01, items: [新方向]}
+        - {mapFile: round/pick-board.json, updates: [{group: G01, item: M01, ai: 建议优先比较轮廓}]}
+      schema: $/defs/batch
+      resultSchema: $/defs/info
+    complete:
+      module: ./actions.mjs#complete
+      description: 用户明确选好后，记录指定批次已保存版本的完成确认
+      examples: [{mapFile: round/pick-board.json, version: 3}]
+      schema:
+        type: object
+        oneOf: [{required: [request]}, {required: [mapFile, version]}]
+        properties:
+          request: {type: string}
+          mapFile: {type: string}
+          version: {type: integer, minimum: 0}
+          batchId: {type: string}
+      resultSchema: $/defs/info
+    read:
+      module: ./actions.mjs#read
+      readOnly: true
+      description: 读取完整差异或合并态，按状态和标签取得原件、批注裁框
+      help: 不启动服务。images 和 regions 直接返回有序图片数组；导出批注像素坐标需要 Python 和 Pillow。
+      examples:
+        - {mapFile: round/pick-board.json}
+        - {mapFile: round/pick-board.json, view: images, mark: primary}
+        - {mapFile: round/pick-board.json, view: regions, tag: 肩甲可用}
+      schema: $/defs/batch
+      resultSchema: {oneOf: [{type: object}, {type: array}]}
+    board:
+      module: ./actions.mjs#board
+      description: 从当前可用原件按原号另存拼板，或仅返回准备好的输入
+      examples:
+        - {mapFile: round/pick-board.json, ids: [M01, M03]}
+      slots: [/request]
+      callbacks: {/board: $/defs/render}
+      schema: $/defs/batch
+      resultSchema: $/defs/info
+
+defs:
+  batch:
+    type: object
+    oneOf: [{required: [request]}, {required: [mapFile]}]
+    properties:
+      request: {oneOf: [{type: string, minLength: 1}, {type: object, required: [request]}]}
+      mapFile: {type: string, minLength: 1}
+      baseDir: {type: string}
+      batchId: {type: string}
+      version: {type: integer, minimum: 0}
+      group: {type: string}
+      ids: {type: array, items: {type: string}}
+      mark: {enum: [primary, shortlist, rejected, pending]}
+      tag: {type: string}
+      view: {enum: [diff, merged, images, regions]}
+      board: {type: object}
+      outDir: {type: string}
+      options: {type: object}
+      items: {oneOf: [{type: string}, {type: array, minItems: 1}]}
+      updates: {type: array}
+      groups: {type: array}
+  info:
+    type: object
+    required: [batchId, mapFile, version, status, warnings]
+  link:
+    type: object
+    required: [batchId, mapFile, version, status, warnings, url, serverPid]
+  render:
+    schema:
+      type: object
+      required: [images, preset, label, outDir]
+      properties:
+        images: {type: array, minItems: 1, items: {type: object, required: [file, id]}}
+        outDir: {type: string}
+    resultSchema:
+      type: object
+      required: [images, receiptFile]
+      properties:
+        images: {type: array, items: {type: string}}
+        receiptFile: {type: string, minLength: 1}

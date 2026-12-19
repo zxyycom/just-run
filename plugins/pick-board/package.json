@@ -1,0 +1,9 @@
+{
+  "name": "@just-run/pick-board",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24.18" },
+  "files": ["jr.yaml", "*.mjs", "regions.py", "examples", "README.md", "web-api.md"],
+  "dependencies": { "yaml": "2.8.2" },
+  "scripts": { "test": "node --test tests/*.test.mjs web/*.test.mjs" }
+}

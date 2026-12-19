@@ -1,0 +1,11 @@
+title: 接下来怎么改？
+select: multiple
+custom: true
+editable: true
+tags: [优先, 待核实]
+items:
+  - 加强肩部层次
+  - 减少装饰密度
+  - title: 调整比例
+    body: 保留轮廓，**缩小**头部。
+    ai: 优先推荐这项。

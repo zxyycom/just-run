@@ -81,6 +81,16 @@ await assert.rejects(get("invalid", bad), /\$take\/rows\/0.*schema/);
 await assert.rejects(runtime.run(tasks("call", { $read: "ok" }), "replace"), /\$take\/rows\/0.*schema/);
 assert.deepEqual(reads, ["key:good", "good", "key:bad", "bad", "key:bad"], "共享结果也要按取用方的契约检查");
 
+// 同键在途调用只执行一次，后加入的等待方仍须按自己的结果契约验收。
+const strict = new Map(registry);
+strict.set("read", { ...registry.get("read")!, resultSchema: { type: "number" } });
+const signal = new AbortController().signal;
+const first = runtime.call("read", "shared", signal);
+const waiting = runtime.call("read", "shared", signal, strict);
+await assert.rejects(waiting, /read.*resultSchema/);
+assert.equal(await first, "shared");
+assert.equal(reads.filter(value => value === "shared").length, 1);
+
 // 老式选择器约束单键表达式的目标名。不能跳过白名单，也不能拿它校验字符串结果。
 for (const field of ["via", "fixed"]) {
   const wrong = tasks("skip", bad, { [field]: { $send: "valid" } });
@@ -171,6 +181,18 @@ const fill = slotResults(integers, input, nested(integers, input), "row")!;
 assert.throws(() => fill("/x", "wrong"), /row\/x.*schema/);
 fill("/x", 1);
 fill("/y", 2);
+
+// items 下的待取路径不能按属性名剪枝；第一项取回布尔值后，两种数组都已不可能。
+const series = { ...pick, slots: ["/rows/*"], schema: {
+  type: "object", properties: { rows: { type: "array", anyOf: [
+    { items: { type: "integer" } }, { items: { type: "string" } },
+  ] } },
+} };
+const rows = { rows: [bad, { $read: "unused" }] };
+tagged.set("pick", series);
+preflight([{ id: "series", action: "pick", input: rows, sources: {} }], tagged);
+const accept = slotResults(series, rows, nested(series, rows), "series")!;
+assert.throws(() => accept("/rows/0", true), /rows\/0.*schema/);
 
 // 内层联合已撤回的错误不能让外层的第一支失败，也不能撤回相邻实例的同一引用。
 tagged.set("pick", {

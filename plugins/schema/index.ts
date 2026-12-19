@@ -147,13 +147,26 @@ function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pendin
     // 直接引用的分支报告目标路径。每个引用只撤回一份相同错误，不能吞掉
     // 同一实例在其他位置（例如 allOf）独立引用同一契约产生的错误。
     const withdrawn = new Set<ErrorObject>();
+    const references = new Map<string, Map<string, ErrorObject[]>>();
+    const identity = (error: ErrorObject) => JSON.stringify([error.instancePath, error.schemaPath, error.params]);
     const collect = (prefix: string, choice: Json) => {
-      const ref = object(choice) && typeof choice.$ref === "string" && choice.$ref.startsWith("#/") ? choice.$ref : undefined;
       const matches = new Map<string, ErrorObject>();
-      for (const path of ref ? [prefix, ref] : [prefix]) {
-        for (const error of scope.branches.get(path) ?? []) {
-          if (withdrawn.has(error) || (path === ref && !appliesAt(ref, error, instancePath))) continue;
-          matches.set(JSON.stringify([error.instancePath, error.schemaPath, error.params]), error);
+      for (const error of scope.branches.get(prefix) ?? []) {
+        if (!withdrawn.has(error)) matches.set(identity(error), error);
+      }
+      const ref = object(choice) && choice.$ref;
+      if (typeof ref === "string" && ref.startsWith("#/")) {
+        // 同一联合内重复引用时按错误分组，从末尾逐份取，不为每个引用重扫整组。
+        let groups = references.get(ref);
+        if (!groups) {
+          groups = Map.groupBy(scope.branches.get(ref) ?? [], identity);
+          references.set(ref, groups);
+        }
+        for (const [id, group] of groups) {
+          let error = group.pop();
+          while (error && withdrawn.has(error)) error = group.pop();
+          if (!group.length) groups.delete(id);
+          if (error && appliesAt(ref, error, instancePath)) matches.set(id, error);
         }
       }
       for (const error of matches.values()) withdrawn.add(error);
@@ -164,8 +177,11 @@ function firstKnownError(root: AnySchema, errors: ErrorObject[], pending: Pendin
       collect(prefix, rule(prefix));
     } else {
       // 每个候选都已因确定值而失败时，再取用任何槽位也不能让联合成立。
-      const branches = choices.map((choice, i) => collect(schemaPath + "/" + i, choice));
-      if (branches.every(count => count)) return false;
+      let allFailed = true;
+      for (const [i, choice] of choices.entries()) {
+        if (!collect(schemaPath + "/" + i, choice)) allFailed = false;
+      }
+      if (allFailed) return false;
     }
     for (const error of withdrawn) {
       for (const branch of known.get(error)!) branch.delete(error);

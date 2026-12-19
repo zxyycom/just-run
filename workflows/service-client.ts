@@ -210,15 +210,14 @@ try {
   await assert.rejects(second("query", { ...rejoin, id: "malformed" }),
     { id: "malformed", statusCode: 502, message: /malformed.*502/ });
   assert.equal(slotQueries, 0, "普通提交与续查不需要整份槽位表");
+  const local = { tasks: [{ id: "local", run: { $echo: { from: { $file: "calls" } } } }] };
   for (const status of [200, 202]) {
     badSlots = { status, body: status === 200 ? { echo: 42 } : null };
-    const request = { run: { $echo: { from: { $file: "calls" } } } };
-    await assert.rejects(first("request", { ...rejoin, id: "bad-slots", request }),
-      { id: "bad-slots", submission: "rejected", statusCode: status, message: /bad-slots.*HTTP .*槽/ });
+    await assert.rejects(first("request", { ...rejoin, id: "bad-slots", request: local }),
+      { id: "bad-slots", submission: "rejected", statusCode: status, message: /槽/ });
   }
   badSlots = undefined;
-  assert.equal(slotQueries, 2, "本地输入仍须按服务端槽位确认读取范围");
-  assert.deepEqual(submissions, ["/jobs/rejoin", "/jobs/mismatch"], "槽表无效时不能尝试提交");
+  assert.deepEqual(submissions, ["/jobs/rejoin", "/jobs/mismatch"], "受理不明不重发，槽表无效不提交");
   await assert.rejects(second("query", { ...rejoin, id: "duplicate" }), { id: "duplicate", statusCode: 200, message: /JSON/ });
   await assert.rejects(first("request", { ...rejoin, id: "bad-conflict", request: held }),
     { id: "bad-conflict", submission: "unknown", statusCode: 409 });

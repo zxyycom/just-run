@@ -71,4 +71,6 @@
 
 ## 项目托管与触发
 
+[共享宿主的来源和寿命](records/decisions/261219-anchor-shared-host-at-global-installation.md)解释不同命令为何连接同一实例、何时可以退出。配置见[实例管理](instances.md)，验证见[空闲退出](../workflows/idle.ts)。
+
 [常驻应用调查](records/investigations/261218-embed-runtime-and-triggers.md)记录改造前的来源限制、短时越界和累计消耗实验。当前接入方式见[托管服务](hosting.md)和[进程内嵌入](plugins.md#嵌入运行时)。

@@ -2,7 +2,7 @@
 title: 由调度内核提供资源组合，调用方映射资源名
 id: 261218-compose-resources-in-scheduler-core
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T17:45:08Z
 purpose: 让同一动作在不同资源约束下运行，直接使用调度内核的宿主也能复用组合规则
 background: 批次上限只是多份资源约束的一种用法，把展开写在 JR 或动作内部会重复实现并绑定业务场景

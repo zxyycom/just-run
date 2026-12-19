@@ -2,7 +2,7 @@
 title: 容量调整只约束新申请，不追溯已获配占用
 id: 261219-apply-capacity-at-admission
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-19T02:26:15Z
 purpose: 让共享和局部额度在零容量、降额与运行中调额时遵循同一规则
 background: 用零容量表达暂停会让超限请求无限等待，降低上限也不能证明运行项已经释放资源

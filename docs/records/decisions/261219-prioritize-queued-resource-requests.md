@@ -2,7 +2,7 @@
 title: 先分配给能满足的排队申请，立即调整只取余量
 id: 261219-prioritize-queued-resource-requests
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-19T02:37:41Z
 purpose: 让必须取得资源的工作有序推进，允许其他工作只尝试一次
 background: 通知所有等待者重试会反复争抢同一份额度，立即尝试又不应承担整队扫描

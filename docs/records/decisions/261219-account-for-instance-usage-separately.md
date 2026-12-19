@@ -2,7 +2,7 @@
 title: 按实例和动作各自的占用期记账
 id: 261219-account-for-instance-usage-separately
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-19T02:37:41Z
 purpose: 让共享实例长期持有资源，单次调用只负责自己的额外用量
 background: 初始化结束不代表资源释放，按每个使用者重复计费又会高估共享占用

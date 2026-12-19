@@ -31,36 +31,39 @@ async function entered(cwd: string) {
 await test("撤销排队与在途各一项；其他输入按序交付，跨分片的 Unicode 结果不串单", timeout, async () => {
   await using tmp = await folder();
   const cwd = tmp.path;
-  const app = createLifecycle({ tool: pythonBinding(probe, { version: "1", cwd }) });
-  const { value } = await app.acquire("tool", user);
+  const value = pythonBinding(probe, { version: "1", cwd }).create();
   const first = new AbortController(), second = new AbortController();
   try {
     const cancelled = assert.rejects(value.action({ key: "first", wait: true }, { signal: first.signal }), { name: "AbortError" });
     await entered(cwd);
+    const original = value.pid;
+    assert(original);
     const skipped = assert.rejects(value.action({ key: "second" }, { signal: second.signal }), { name: "AbortError" });
     const mark = "三\n🌍".repeat(32_768);
     const remaining = Promise.all([value.action({ key: mark }), value.action({ key: "fourth" })]);
     second.abort();
     await skipped;
+    assert.equal(value.pid, original, "只撤销排队项不能打断在途进程");
     first.abort();
     await cancelled;
     await writeFile(join(cwd, "release"), "");
     assert.deepEqual(await remaining, [mark, "fourth"]);
-    assert.equal(await readFile(join(cwd, "seen"), "utf8").then(s => s.replaceAll("\r\n", "\n")),
-      "first\n" + mark + "\nfourth\n");
+    assert(value.pid && value.pid !== original, "在途撤销后由新进程接手");
     assert.equal(value.busy, false);
     await assert.rejects(value.action({ key: "x".repeat(4 * 1024 * 1024) }), { delivery: "not-sent" });
+    assert.equal(await readFile(join(cwd, "seen"), "utf8").then(s => s.replaceAll("\r\n", "\n")),
+      "first\n" + mark + "\nfourth\n");
   } finally {
-    await app.close();
+    await value.close();
   }
 });
 
 await test("异常退出：未发与结果不明分开，不补发；错号应丢弃进程，后续显式调用可重建", timeout, async () => {
   await using tmp = await folder();
   const cwd = tmp.path;
-  const app = createLifecycle({ tool: pythonBinding(probe, { version: "1", cwd }) });
+  const session = pythonBinding(probe, { version: "1", cwd }).create();
   try {
-    const { value: { action } } = await app.acquire("tool", user);
+    const { action } = session;
     await Promise.all([
       assert.rejects(action({ key: "A", crash: true }), { delivery: "unknown", exitCode: 37, stderr: /worker lost/ }),
       assert.rejects(action({ key: "B" }), { delivery: "not-sent", stderr: "" }),
@@ -69,11 +72,11 @@ await test("异常退出：未发与结果不明分开，不补发；错号应�
     assert.equal(await action({ key: "D" }), "D");
     assert.deepEqual((await readFile(join(cwd, "seen"), "utf8")).trim().split(/\r?\n/), ["A", "C", "D"]);
   } finally {
-    await app.close();
+    await session.close();
   }
 });
 
-await test("环境关闭要等已借用动作完成取数", timeout, async () => {
+await test("会话关闭拒绝新调用，已开始取数的动作仍能交付", timeout, async () => {
   await using tmp = await folder();
   const cwd = tmp.path;
   const source = Promise.withResolvers<string>();
@@ -81,25 +84,26 @@ await test("环境关闭要等已借用动作完成取数", timeout, async () =>
     kit: "test", entry: new URL("probe.py", dir),
     wrap: (send: ReturnType<PythonAction["bindPython"]>) => async () => send({ key: await source.promise }),
   });
-  const app = createLifecycle({ tool: pythonBinding(tool, { version: "1", cwd }) });
-  const { value } = await app.acquire("tool", user);
-  const pending = value.action({});
-  assert(value.busy);
-  const closing = app.close();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  const session = pythonBinding(tool, { version: "1", cwd }).create();
+  const pending = session.action({});
+  const fetching = session.busy;
+  const closing = session.close();
+  const denied = assert.rejects(session.action({}), { delivery: "not-sent" });
+  const first = Promise.race([pending, closing]);
   source.resolve("delivered");
-  assert.equal(await pending, "delivered");
-  await closing;
-  assert.equal(value.pid, undefined);
+  const [result] = await Promise.all([first, pending, closing, denied]);
+  assert(fetching);
+  assert.equal(result, "delivered", "取数期间不能提前完成关闭");
+  assert.equal(session.pid, undefined);
 });
 
-await test("同一环境共票，切版、换解释器与跨环境隔离；闲退等在途结果与进程关闭后还票", timeout, async () => {
+await test("同一绑定共票，切版、换解释器与跨环境隔离；关闭等在途结果后还票", timeout, async () => {
   await using tmp = await folder();
   const cwd = tmp.path;
   const resources = createResources({ slots: 1 });
   const tool = pythonBinding(probe, { version: "1", cwd });
   const app = createLifecycle({
-    tool: { ...tool, uses: { slots: 1 } },
+    tool: pythonBinding(probe, { version: "1", cwd, uses: { slots: 1 } }),
     next: pythonBinding(probe, { version: "2", cwd }),
     missing: pythonBinding(probe, { version: "1", python: join(cwd, "missing"), cwd }),
   }, { resources });
@@ -118,6 +122,7 @@ await test("同一环境共票，切版、换解释器与跨环境隔离；闲�
     const { value: missing } = await app.acquire("missing", user);
     await assert.rejects(missing.action({ key: "never" }), { delivery: "not-sent" });
     assert.deepEqual(await Promise.all([next.action({ key: "next" }), peer.action({ key: "peer" })]), ["next", "peer"]);
+    assert(value.pid && next.pid && peer.pid);
     assert.equal(new Set([value.pid, next.pid, peer.pid]).size, 3);
     await other.close();
     assert.equal(peer.pid, undefined);

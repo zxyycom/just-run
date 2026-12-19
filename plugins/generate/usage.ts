@@ -32,7 +32,7 @@ export async function reserve(ctx: Context, target: Quotas, progress: Progress, 
       throw error;
     }
     const reason = error.code === "exceeded"
-      ? ("version" in progress ? "提交需求超过额度上限" : "提交或在途需求超过额度上限")
+      ? "生成需求超过额度上限，请检查提交和在途额度"
       : error.code === "cancelled" ? "提交额度申请已撤销" : "提交额度申请互等";
     ctx.report({ stage: "failed", reason });
     return ctx.fail(reason);

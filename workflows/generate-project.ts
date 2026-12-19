@@ -28,7 +28,9 @@ await jr(author, "build", dist);
 await jr(author, "publish", dist, join(env.JR_HOME, "sources/local/generate"));
 await jr(lab.path, "use", "generate", "--source", "local");
 const invoke = (...args: string[]) => jr(lab.path, "generate", ...args);
-assert.match(await invoke("--help"), /submit REQUEST .*resume RECEIPT/);
+const help = await invoke("--help");
+assert.match(help, /\bsubmit\s+REQUEST\b/);
+assert.match(help, /\bresume\s+RECEIPT\b/);
 await assert.rejects(invoke("profiles"), { code: 1, stderr: /JR_GENERATE_PROVIDER/ });
 
 const { directory } = JSON.parse(await jr(lab.path, "project", "info", "generate"));

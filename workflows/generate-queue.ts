@@ -1,11 +1,11 @@
 // node workflows/generate-queue.ts。两种生成动作共用真实队列，渠道只记账，不发 HTTP。
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { mkdtempDisposable, writeFile } from "node:fs/promises";
+import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { setImmediate, setTimeout as delay } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { run as cli } from "../plugins/generate/cli.ts";
 import { createAction } from "../plugins/generate/action.ts";
 import { createGenerate } from "../plugins/generate/generate.ts";
@@ -17,6 +17,7 @@ import { createScheduler } from "../src/scheduler.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-generate-queue-"));
 process.env.JR_GENERATE_ROOT = lab.path;
 const network = mock.method(globalThis, "fetch", async () => { throw new Error("禁止外发"); });
+using restoreFetch = { [Symbol.dispose]() { network.mock.restore(); } };
 const posts: string[] = [];
 const queries: string[] = [];
 const data = Buffer.from("fixture");
@@ -66,7 +67,7 @@ async function restart() {
   queue = createScheduler(limits, queue.snapshot());
   host = createRuntime(registry, host.snapshot(), queue);
 }
-function run(batch: string, signal?: AbortSignal) {
+function run(batch: string, signal = AbortSignal.timeout(8000)) {
   const task: Task = {
     id: "one", sources: {}, action: batch === "revoke" ? "site" : "channel",
     input: batch === "revoke" ? { prompt: "fixture" } : { profile: "demo", model: batch },
@@ -78,42 +79,51 @@ async function until(check: () => boolean) {
   while (!check()) await delay(5, undefined, { signal });
 }
 async function queued(batch: string) {
-  const find = () => queue.usageRequests().find(row => row.batchId === batch && row.status === "paused");
-  await until(() => !!find());
-  return find()!.requestId;
+  const signal = AbortSignal.timeout(5000);
+  for (;;) {
+    const row = queue.usageRequests().find(row => row.batchId === batch && row.status === "paused");
+    if (row) return row.requestId;
+    await delay(5, undefined, { signal });
+  }
 }
 
 queue.pauseLimit("submit", true);
-const withdrawn = assert.rejects(run("cancel"), /已撤销/);
-assert.equal(queue.cancelUsage(await queued("cancel")), "cancelled");
-await withdrawn;
+await Promise.all([
+  assert.rejects(run("cancel"), /已撤销/),
+  queued("cancel").then(id => assert.equal(queue.cancelUsage(id), "cancelled")),
+]);
 assert.equal(host.status("cancel", "one"), "failed");
-const revoked = assert.rejects(run("revoke"), /授权已撤回/);
-await queued("revoke");
-authorized = false;
-queue.pauseLimit("submit", false);
-await revoked;
+await Promise.all([
+  assert.rejects(run("revoke"), /授权已撤回/),
+  queued("revoke").then(() => {
+    authorized = false;
+    queue.pauseLimit("submit", false);
+  }),
+]);
 assert.deepEqual(queue.usage(), { submit: 0, jobs: 0 });
 assert.deepEqual(posts, []);
 
-// 关停保留申请。接回后才停发，获配必须归还，恢复后仅发一次。
+// 关停保留申请。带着停发状态接回，获配必须归还，恢复后仅发一次。
 queue.pauseLimit("submit", true);
 const stop = new AbortController();
-const interrupted = assert.rejects(run("async", stop.signal));
-const request = await queued("async");
-stop.abort("shutdown");
-await interrupted;
+const [, request] = await Promise.all([
+  assert.rejects(run("async", stop.signal), /已取消等待/),
+  queued("async").then(id => { stop.abort("shutdown"); return id; }, error => { stop.abort(); throw error; }),
+]);
 await restart();
-const pending = assert.rejects(run("async"), /无法核实原单/);
-await setImmediate();
+// 先核对保留下来的申请。只有原号真正接回、获配并归还，才允许解除停发。
 assert.equal(await queued("async"), request);
 host.faults.access.observe("account", "account-unpaid");
 queue.pauseLimit("submit", false);
-await until(() => queue.usageRequests().some(row => row.requestId === request && row.status === "granted")
-  && queue.usage().submit === 0);
-assert.deepEqual(posts, []);
-await host.faults.restore("account");
-await pending;
+await Promise.all([
+  assert.rejects(run("async"), /无法核实原单/),
+  (async () => {
+    await until(() => queue.usageRequests().some(row => row.requestId === request && row.status === "granted")
+      && queue.usage().submit === 0);
+    assert.deepEqual(posts, []);
+    await host.faults.restore("account");
+  })(),
+]);
 assert.deepEqual(posts, ["async"]);
 assert.equal(queue.usage().submit, 0);
 await restart();
@@ -126,7 +136,6 @@ assert.deepEqual(posts, ["async", "unknown"]);
 
 // 一项失败时，另一项在收到中止后仍要保存最终状态；未派发项不可进入渠道。
 const requestFile = join(lab.path, "batch.json");
-const started = Promise.withResolvers<void>();
 const trace: string[] = [];
 await writeFile(requestFile, JSON.stringify({
   tasks: ["hold", "break", "late"].map(id => ({ id, run: { $demo: { model: id } } })),
@@ -140,23 +149,22 @@ await assert.rejects(cli(["submit", requestFile, "--output", join(lab.path, "out
       return { preview: {}, async submit(ctx, order, save) {
         trace.push(model);
         if (model === "break") {
-          await started.promise;
+          await until(() => trace.includes("hold"));
           throw new Error("fixture failure");
         }
         if (model === "hold") {
-          started.resolve();
           await until(() => ctx.signal.aborted);
           order.state = "failed";
           await save();
-          trace.push("saved");
+          ctx.signal.throwIfAborted(); // 不走正常返回后的二次保存。
         }
         return undefined;
       } };
     } };
   },
 }), /fixture failure/);
-assert.deepEqual(trace.slice(0, 2).sort(), ["break", "hold"]);
-assert.deepEqual(trace.slice(2), ["saved"]);
+assert.deepEqual(trace.sort(), ["break", "hold"]);
+const receipt: unknown = JSON.parse(await readFile(join(lab.path, "out", "receipt.json"), "utf8"));
+assert.partialDeepStrictEqual(receipt, { items: [{ id: "hold", state: "failed" }, { id: "late", state: "queued" }] });
 assert.equal(network.mock.callCount(), 0);
-mock.restoreAll();
 console.log("撤销、排队撤权、原号接回、获配前停发、原单续查和受理不明不重发通过；外部请求 0。");

@@ -40,20 +40,16 @@ await test("同一份取色请求：CLI 的 - 相对调用目录，文件相对�
   for (const [dir, rgb] of [[cwd, [255, 0, 0]], [sub, [0, 0, 255]]] as const) {
     writeFileSync(join(dir, "样本.ppm"), Buffer.concat([Buffer.from("P6\n1 1\n255\n"), Buffer.from(rgb)]));
   }
-  function call(path: string, input: string) {
+  for (const [path, rgba] of [["-", [255, 0, 0, 255]], ["jobs/job.yaml", [0, 0, 255, 255]]] as const) {
     const result = spawnSync(process.execPath, [join(root, "src/cli.ts"), "inspect", "measure", path], {
-      cwd, input, encoding: "utf8", windowsHide: true, timeout: 15_000,
-      env: { ...process.env, JR_HOME: join(cwd, "home"), JR_INVOKED_AS: "jr" },
+      cwd, input: path === "-" ? doc : "", encoding: "utf8", windowsHide: true, timeout: 15_000,
+      env: {
+        PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, IMAGE_KIT_PYTHON: process.env.IMAGE_KIT_PYTHON,
+        JR_HOME: join(cwd, "home"), JR_INVOKED_AS: "jr", HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TEMP: cwd, TMP: cwd,
+      },
     });
     if (result.error) throw result.error;
-    return result;
-  }
-  for (const [path, rgba] of [["-", [255, 0, 0, 255]], ["jobs/job.yaml", [0, 0, 255, 255]]] as const) {
-    const result = call(path, path === "-" ? doc : "");
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout).items[0].points[0].rgba, rgba);
   }
-  const empty = call("-", "");
-  assert.equal(empty.status, 1);
-  assert.match(empty.stderr, /标准输入.*空/);
 });

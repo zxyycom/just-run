@@ -42,6 +42,7 @@ export function pythonBinding(tool: PythonAction, { version, python, cwd = proce
 function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>, cwd: string, version: string) {
   const { python, args, label, maxBuffer, failure } = command;
   const waiting = new Set<Pending>();
+  const utf8 = new TextDecoder("utf-8", { fatal: true });
   const closed = Promise.withResolvers<void>();
   let closing = false;
   let active = 0;
@@ -120,9 +121,13 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
       const end = chunk.indexOf(10);
       if (end < 0) return;
       if (end !== chunk.length - 1) return retire(w, "Python 响应多余");
-      const line = Buffer.concat(chunks, size).toString("utf8").trimEnd();
+      const frame = Buffer.concat(chunks, size);
       chunks.length = size = 0;
-      try { receive(w, line); } catch { retire(w, "Python 响应无效或请求号不匹配"); }
+      try {
+        receive(w, utf8.decode(frame));
+      } catch {
+        retire(w, "Python 响应无效或请求号不匹配");
+      }
     });
     child.once("close", (code, signal) => {
       worker = undefined;
@@ -179,7 +184,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
 
   const run = tool.bindPython(send);
   async function action(input: Json, ctx?: Parameters<Run>[1]) {
-    // 借用从进入动作开始，覆盖槽位取数和读标准输入；关闭后不再受理。
+    // 借用覆盖槽位取数、排队和执行；关闭后不再受理。
     ctx?.signal?.throwIfAborted();
     if (closing) throw lost(false, "环境已关闭");
     if (active >= 64) throw lost(false, "Python 队列已满");

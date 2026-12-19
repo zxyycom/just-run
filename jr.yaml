@@ -1,5 +1,5 @@
 name: ./package.json#/name
-version: 0.1.0
+version: 0.2.0
 description: 预览和执行可复用的请求，管理项目命令与动作
 resources: {call: ./scripts/resources.ts#prepare}
 

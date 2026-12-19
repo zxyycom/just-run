@@ -38,11 +38,12 @@
       "261219-analyze-cost-before-tuning": "sha256:77dd51517ec3815a9da8f4342b99bec13cf4ecaa2f749d08e650aca77a9d3fbb",
       "261219-apply-capacity-at-admission": "sha256:c1898e14f8f1294ca09fd5da5d3335a7c0bc22f2fe78c39c10c8f537e7338068",
       "261219-checkpoint-host-state-with-deltas": "sha256:612da5e299f2c218b4779eff9aa05882e355cac4269328afcd79aa4908124c36",
-      "261219-compose-media-tools-as-optional-projects": "sha256:f939976a1df7b2410a8b84768ad012920e9bfa7d594dbccf3a394ced941a3802",
+      "261219-compose-media-tools-as-optional-projects": "sha256:60537230486daf87fa794a10d5b2dcbb0df1b093219ef972c7e81f9530e2cfa6",
       "261219-drive-scheduler-as-passive-state": "sha256:02010c96823ff7542e3a88111e05ccac02989655fcdff43eb22ed06ff2b6387c",
       "261219-prioritize-queued-resource-requests": "sha256:3641a447cd93887feec8266c735117ac9766042da3539811be8b98ebef61061a",
       "261219-recover-picks-from-batch-state": "sha256:6317f69452b7316c0ae7b3ea8ab90348224d41a79c48ba516ea8b68f466f23b3",
       "261219-resolve-media-presets-before-rendering": "sha256:c794533a6f33f9223f66da429edaee6c1da18ee41f190901e163099e76f37551",
+      "261219-share-media-presets-across-entry-points": "sha256:060ae91528ff8dad543e4f68dfffc7c9d72315f2f7184ce07f0f415177cc8697",
       "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -621,9 +622,9 @@
     },
     "261219-compose-media-tools-as-optional-projects": {
       "name": "compose-media-tools-as-optional-projects",
-      "sourcePath": "261219-compose-media-tools-as-optional-projects.md",
+      "sourcePath": "archive/261219-compose-media-tools-as-optional-projects.md",
       "title": "按独立产物拆分媒体插件",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-19T05:43:13Z",
       "purpose": "让使用方只接入需要的媒体能力，并能替换其中一步",
@@ -704,6 +705,30 @@
         "presets"
       ],
       "relations": []
+    },
+    "261219-share-media-presets-across-entry-points": {
+      "name": "share-media-presets-across-entry-points",
+      "sourcePath": "261219-share-media-presets-across-entry-points.md",
+      "title": "按产物组合媒体插件，拼版入口共用一份预设",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-19T07:26:11Z",
+      "purpose": "让评选、普通拼版和独立交付按同一份参数工作，保留取数与重绘的独立性",
+      "background": "仅在一个项目命令注入渠道参数，换到评选回调就无法重现相同预算",
+      "decision": "五个插件独立交付，Image Kit 集中提供拼版预设，使用方判断适用渠道并组合动作",
+      "tags": [
+        "just-run",
+        "media",
+        "plugins",
+        "presets"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261219-compose-media-tools-as-optional-projects",
+          "summary": "保留独立插件，将拼版渠道参数从单个使用方移入共享配置"
+        }
+      ]
     },
     "261219-trace-media-results-to-originals": {
       "name": "trace-media-results-to-originals",

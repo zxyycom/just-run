@@ -1,7 +1,7 @@
 ---
 title: 按独立产物拆分媒体插件
 id: 261219-compose-media-tools-as-optional-projects
-status: active
+status: archived
 alignment: aligned
 createdAt: 2026-12-19T05:43:13Z
 purpose: 让使用方只接入需要的媒体能力，并能替换其中一步
@@ -24,7 +24,7 @@ relations: []
 
 ## 决策
 
-- 采用: 按可独立使用的结果提供[选装项目](../../../plugins/README.md#可选项目)。Video Kit 取帧和时点，Audio Kit 取样和测声，Image Kit 做像素运算与拼版，Plot Kit 把数据映射成图形，Pick Board 管理候选与反馈。使用方[组合动作](../../plugins.md#把哪些选择留给使用方)，JR 核心负责执行。
+- 采用: 按可独立使用的结果提供[选装项目](../../../../plugins/README.md#可选项目)。Video Kit 取帧和时点，Audio Kit 取样和测声，Image Kit 做像素运算与拼版，Plot Kit 把数据映射成图形，Pick Board 管理候选与反馈。使用方[组合动作](../../../plugins.md#把哪些选择留给使用方)，JR 核心负责执行。
 - 简短结果直接传 JSON，媒体文件和大矩阵传文件引用及必要的坐标、时点或单位。已有数据可以重绘，本地处理无需先部署共享内存或常驻计算服务。
 - 插件按动作使用 Python、FFmpeg 等成熟工具。独立交付的标准是另一个项目备齐所需依赖后，能脱离作者目录调用安装包。
 - 具体模型的成本偏好、输入上限与素材登记归使用项目。插件复用已有算法和验收样本，历史请求与存档仍由原工具解释。

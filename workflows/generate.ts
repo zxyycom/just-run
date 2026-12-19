@@ -64,6 +64,12 @@ const digest = hash("sha256", text);
 const file = { sha256: digest, size: text.length };
 const shot = (from: Json, via = "a") => ({ role: "reference_image", from, via: { ["$" + via]: {} } });
 const make = (media: Json[] = []) => ({ run: { $generate: { prompt: "fixture", media } } });
+// 已保存准备进度；超限必须明确失败，普通异常会留下需要续查的原单。
+const limited = runtime(undefined, review);
+limited.scheduler.setLimit("account", 0);
+await assert.rejects(limited.run(make(), "exceeded", AbortSignal.timeout(5000)), /超过额度上限/);
+assert.equal(limited.host.status("exceeded", "default"), "failed");
+assert.equal(calls.submits, 0, "已超限时不等待扩容，也不向渠道发出请求");
 const ten = Array.from({ length: 10 }, (_, i) => ({
   id: String(i), ...make([shot({ $file: i % 2 ? "one" : "alias" })]),
 }));

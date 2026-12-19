@@ -93,7 +93,13 @@ async function prepare(value: Json, ctx: Context, options: Generate): Promise<Pr
 }
 
 async function usage(ctx: Context, demand: Quotas) {
-  while (!ctx.setUsage(demand).ok) await ctx.wait();
+  for (;;) {
+    const result = ctx.setUsage(demand);
+    if (result.ok) return;
+    // 外部可能已受理。保留原尝试对账，不能以本次调额失败确认外部失败。
+    if (result.exceeded) throw new Error("在途需求超过额度上限，请按原单核对");
+    await ctx.wait();
+  }
 }
 
 type Collection = { refs: string[]; files: Content[] };
@@ -108,17 +114,19 @@ export function createGenerate(options: Generate): Binding {
   if (site === account) throw new Error("生成站点和账号须使用不同的故障依赖名");
   const blobs = createBlobs(root);
 
-  async function failed(ctx: Context, reason: string): Promise<never> {
+  function failed(ctx: Context, reason: string): never {
     ctx.report({ stage: "failed", reason });
     return ctx.fail(reason);
   }
 
   async function follow(ctx: Context, id: string, saved?: Collection) {
-    await usage(ctx, saved ? {} : inFlight);
     if (!saved) {
+      // 先保存上游已给出的原单号。即使调整占用失败，也能直接续查而不是只剩发送意图。
       ctx.report({ stage: "running", id });
       await ctx.save({ stage: "running", id });
-    } else if (saved.files.length === saved.refs.length
+    }
+    await usage(ctx, saved ? {} : inFlight);
+    if (saved && saved.files.length === saved.refs.length
       && (await Promise.all(saved.files.map(file => blobs.has(file.sha256)))).every(Boolean)) {
       return { id, files: saved.files };
     }
@@ -171,6 +179,7 @@ export function createGenerate(options: Generate): Binding {
     await ctx.save({ stage: "preparing" });
     let prompt: Prompt | undefined;
     const attempt = randomUUID();
+    const demand = { ...submit, ...inFlight };
     for (;;) {
       const gate = submission(ctx, site, dependency, faults?.classify);
       const name = gate.blocked();
@@ -182,7 +191,9 @@ export function createGenerate(options: Generate): Binding {
         prompt = await prepare(input, ctx, options);
         continue; // 上传期间也可能停发。
       }
-      if (!ctx.setUsage({ ...submit, ...inFlight }).ok) {
+      const admission = ctx.setUsage(demand);
+      if (!admission.ok) {
+        if (admission.exceeded) return failed(ctx, "提交或在途需求超过额度上限");
         await ctx.wait();
         continue;
       }

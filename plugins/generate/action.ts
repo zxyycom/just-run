@@ -78,9 +78,14 @@ async function acquire(ctx: Context, dependencies: string[]) {
   for (;;) {
     ctx.signal.throwIfAborted();
     const blocked = dependencies.find(name => ctx.faults.stopped(name));
-    if (blocked !== undefined) await ctx.faults.wait(blocked, ctx.signal);
-    else if (ctx.setUsage({ submit: 1 }).ok) return;
-    else await ctx.wait();
+    if (blocked !== undefined) {
+      await ctx.faults.wait(blocked, ctx.signal);
+      continue;
+    }
+    const attempt = ctx.setUsage({ submit: 1 });
+    if (attempt.ok) return;
+    if (attempt.exceeded) return failed(ctx, "提交需求超过额度上限");
+    await ctx.wait();
   }
 }
 

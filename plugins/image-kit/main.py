@@ -15,7 +15,9 @@ def parse_document(text):
         try:
             return yaml.safe_load(text)
         except yaml.YAMLError as exc:
-            raise ValueError(f"YAML 解析失败：{exc.problem} {exc.problem_mark}") from exc
+            mark = getattr(exc, "problem_mark", None)
+            where = f"第 {mark.line + 1} 行，第 {mark.column + 1} 列" if mark else "请检查编码"
+            raise ValueError(f"YAML 解析失败：{where}") from exc
 
 
 def prepare(op, input, stdin=None):
@@ -39,10 +41,8 @@ def prepare(op, input, stdin=None):
             data["presets"] = {**presets, **data.get("presets", {})}
     if data.get("op", op) != op:
         raise ValueError(f"op 与动作 {op} 不匹配")
-    if "outDir" in data:
-        if not isinstance(data["outDir"], str) or not data["outDir"].strip():
-            raise ValueError("outDir 必须为非空路径")
-        data["outDir"] = str((base / data["outDir"]).resolve())
+    if "upstreamReceiptFile" in data:
+        raise ValueError("请通过 images 对象的 receiptFile 提供上游回执")
     if "selection" in data:
         if op in ("locate", "revisit") or "images" in data:
             raise ValueError("selection 与 images 二选一，定位与复看请直接给 receiptFile")
@@ -51,7 +51,23 @@ def prepare(op, input, stdin=None):
         selected = locate(data.pop("selection"), base)
         if not selected["images"]:
             raise ValueError("selection 未命中原图")
-        data["images"] = selected["images"]
+        data["images"] = selected
+    images = data.get("images")
+    if isinstance(images, dict):
+        if not isinstance(images.get("images"), list):
+            raise ValueError("images 槽位需返回数组或 {images: [...]}")
+        data["images"] = images["images"]
+        if "receiptFile" in images:
+            receipt = images["receiptFile"]
+            if not isinstance(receipt, str) or not receipt.strip():
+                raise ValueError("images.receiptFile 必须为非空路径")
+            data["upstreamReceiptFile"] = str((base / receipt).resolve())
+    elif isinstance(images, str):
+        from board import directory_files
+
+        if not images.strip():
+            raise ValueError("images 目录路径不能为空")
+        data["images"] = directory_files(base / images)
     return dict(data, op=op, baseDir=str(base))
 
 
@@ -64,10 +80,6 @@ def run(request):
     if op in ("measure", "annotate", "compare", "flow"):
         import measurements
 
-        if isinstance(request.get("images"), str):
-            from board import directory_files
-
-            request["images"] = directory_files(Path(request["baseDir"]) / request["images"])
         return measurements.run(request)
     raise ValueError(f"未知动作 {op}")
 

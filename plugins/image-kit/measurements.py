@@ -10,6 +10,8 @@ from typing import NamedTuple
 
 from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFont, ImageOps, ImageStat
 
+from board import check_box, outline_box, to_rgba
+
 
 def _path(base, value, field):
     if not isinstance(value, str) or not value.strip():
@@ -35,22 +37,14 @@ def _list(value, field):
     return value
 
 
-def _ints(value, count, field):
-    # board.locate 在同一进程内传元组，JSON 则给数组。
-    if not isinstance(value, (list, tuple)) or len(value) != count or not all(type(n) is int for n in value):
-        raise ValueError(f"{field} 应为 {count} 个整数")
+def _xy(value, field):
+    if not isinstance(value, (list, tuple)) or len(value) != 2 or not all(type(n) is int for n in value):
+        raise ValueError(f"{field} 应为 2 个整数")
     return value
 
 
-def _box(value, size, field):
-    l, t, r, b = _ints(value, 4, field)
-    if not (0 <= l < r <= size[0] and 0 <= t < b <= size[1]):
-        raise ValueError(f"{field} {value} 应为原图 {size} 内非空的 [左,上,右,下) 框")
-    return [l, t, r, b]
-
-
 def _point(value, box, field):
-    x, y = _ints(value, 2, field)
+    x, y = _xy(value, field)
     l, t, r, b = box
     if not (l <= x < r and t <= y < b):
         raise ValueError(f"{field} {value} 不在原图裁框 {box} 内")
@@ -73,7 +67,8 @@ def _read(path, mask=False):
         with Image.open(path) as image:
             if mask and image.mode not in ("1", "L"):
                 raise ValueError(f"mask 必须是单通道灰度图：{path}")
-            return ImageOps.exif_transpose(image).convert("L" if mask else "RGBA")
+            upright = ImageOps.exif_transpose(image)
+            return upright.convert("L") if mask else to_rgba(upright)
     except OSError as exc:
         raise ValueError(f"读取图片失败 {path}：{exc}") from exc
 
@@ -87,7 +82,7 @@ class Frame(NamedTuple):
         return self.source["crop"]
 
     def regions(self, grid):
-        cols, rows = _ints(grid, 2, "grid")
+        cols, rows = _xy(grid, "grid")
         w, h = self.rgba.size
         if not (1 <= cols <= w and 1 <= rows <= h):
             raise ValueError(f"grid 应为正的 [列数,行数] 且不超过裁区 {w}×{h}")
@@ -115,7 +110,7 @@ def _frame(base, raw, index, crop):
     image = _read(path)
     size = list(image.size)
     area = spec.get("crop", crop)
-    box = [0, 0, *size] if area is None else _box(area, size, f"images[{index}].crop")
+    box = [0, 0, *size] if area is None else list(check_box(area, f"images[{index}].crop", size))
     source = dict(file=str(path), id=spec.get("id", f"{index + 1:02}"), time=time, size=size, crop=box)
     for key in ("frame", "group"):
         if spec.get(key) is not None:
@@ -174,8 +169,8 @@ class Outputs:
         return {key: buffered}
 
 
-def _stats(gray):
-    stats = ImageStat.Stat(gray)
+def _stats(histogram):
+    stats = ImageStat.Stat(histogram)
     low, high = stats.extrema[0]
     return dict(min=low, max=high, mean=stats.mean[0])
 
@@ -190,13 +185,15 @@ def _measure(frame, points, color, grid, views, out, index):
     gray = sampled.convert("L")
     alpha = rgba.getchannel("A")
     hist = alpha.histogram()
+    brightness = _stats(gray.histogram())
     values = []
     for point in points:
         xy = _point(point, frame.crop, "points")
         values.append(dict(x=point[0], y=point[1], rgba=list(sampled.getpixel(xy)), brightness=gray.getpixel(xy)))
-    item = dict(source=frame.source, points=values, brightness=_stats(gray),
-                alpha=dict(**_stats(alpha), transparent=hist[0], partial=sum(hist[1:-1]), opaque=hist[-1]),
-                regions=[dict(box=box, brightness=_stats(gray.crop(local))) for box, local in frame.regions(grid)])
+    regions = [dict(box=box, brightness=brightness if box == frame.crop else _stats(gray.crop(local).histogram()))
+               for box, local in frame.regions(grid)]
+    item = dict(source=frame.source, points=values, brightness=brightness, regions=regions,
+                alpha=dict(**_stats(hist), transparent=hist[0], partial=sum(hist[1:-1]), opaque=hist[-1]))
     if views:
         pictures = {"crop": rgba, "composite": sampled, "alpha": alpha}
         if "blackWhite" in views:
@@ -224,14 +221,15 @@ def _delta_stats(delta, threshold, box, mask=None):
 def _compare(first, second, threshold, mask, grid, views, out, index):
     a, b = first.rgba, second.rgba
     delta = reduce(ImageChops.lighter, ImageChops.difference(a, b).split())
-    result = _delta_stats(delta, threshold, first.crop)
+    overall = _delta_stats(delta, threshold, first.crop)
+    regions = [dict(box=box, **(overall if box == first.crop else _delta_stats(delta.crop(local), threshold, box)))
+               for box, local in first.regions(grid)]
+    result = dict(overall, regions=regions)
     if mask is not None:
         if list(mask.size) != first.source["size"]:
             raise ValueError(f"mask 尺寸 {mask.size} 与原图 {first.source['size']} 不同")
         protected = mask.crop(first.crop).point([255] + [0] * 255)
         result["protected"] = _delta_stats(delta, threshold, first.crop, protected)
-    result["regions"] = [dict(box=box, **_delta_stats(delta.crop(local), threshold, box))
-                         for box, local in first.regions(grid)]
     if views:
         pictures = {"before": a, "after": b, "diff": delta}
         if "overlay" in views:
@@ -349,10 +347,10 @@ def _mark(frame, mark, base):
     elif kind in ("box", "layer"):
         size = frame.source["size"]
         default = [0, 0, *size] if kind == "layer" else None
-        l, t, r, b = _box(mark.get("box", default), size, "box")
+        l, t, r, b = check_box(mark.get("box", default), "box", size)
         x, y = l - frame.crop[0], t - frame.crop[1]
         if kind == "box":
-            draw.rectangle((x, y, x + r - l - 1, y + b - t - 1), outline=color, width=width)
+            outline_box(draw, (x, y, x + r - l, y + b - t), color, width)
         else:
             overlay = _read(_path(base, mark.get("file"), "layer.file"))
             layer.paste(overlay.resize((r - l, b - t), Image.Resampling.NEAREST), (x, y))
@@ -488,7 +486,7 @@ def run(request: dict) -> dict:
     op = request.get("op")
     if not isinstance(op, str) or op not in _OPTIONS:
         raise ValueError("op 应为 measure、annotate、compare 或 flow")
-    unknown = request.keys() - {"op", "baseDir", "images", "crop", "outDir"} - _OPTIONS[op]
+    unknown = request.keys() - {"op", "baseDir", "images", "upstreamReceiptFile", "crop", "outDir"} - _OPTIONS[op]
     if unknown:
         raise ValueError(f"{op} 未知参数：{', '.join(sorted(unknown))}")
     if not isinstance(request.get("baseDir"), str) or not Path(request["baseDir"]).is_absolute():
@@ -505,6 +503,8 @@ def run(request: dict) -> dict:
     result = dict(op=op, units=dict(position="px", time="s"),
                   coordinates=dict(reference="exif-transposed", origin="top-left", x="right", y="down",
                                    box="[left,top,right,bottom)"))
+    if "upstreamReceiptFile" in request:
+        result["upstreamReceiptFile"] = request["upstreamReceiptFile"]
     if op != "annotate":
         result["grid"] = request.get("grid", [1, 1])
     out = Outputs(base, request)

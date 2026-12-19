@@ -55,7 +55,13 @@ def fits(size, output):
             and w * h <= output.get("max_pixels", w * h))
 
 
-def canvas_sizes(panels, grid, options):
+def panel_cells(panels, cells):
+    # shared 概览占预留的最后一格；末页缺少的原图位置留空。
+    for index, panel in enumerate(panels):
+        yield panel, cells[-1 if panel.role == "context" else index]
+
+
+def canvas_sizes(panels, grid, options, strict):
     output = options["output"]
     if "sizes" in output:
         return [tuple(s) for s in output["sizes"]]
@@ -69,11 +75,20 @@ def canvas_sizes(panels, grid, options):
     pixels = output.get("max_pixels", w * h)
     ratios = set()
     native_w = native_h = 0
-    for p, (_, _, cw, ch) in zip(panels, cells):
+    required_w = required_h = 0
+    for p, (_, _, cw, ch) in panel_cells(panels, cells):
         lanes = 2 if p.role == "detail" else 1
         outside = p.text and (options["label"]["position"] == "outside" or options["label"]["small"] == "outside")
         native_w = max(native_w, ceil(max(p.width * lanes, p.badge[0]) / cw))
         native_h = max(native_h, ceil((p.height + p.badge[1]) / ch))
+        # 混合横竖图时，最宽、最高的下限可能由不同图片决定。
+        low_w, low_h = p.target if strict else p.minimum
+        content_w = max(low_w, round(low_h * p.width / p.height))
+        content_h = max(low_h, round(low_w * p.height / p.width))
+        cell_w = max(lanes * (content_w + gap) - gap, p.badge[0] if outside else 0)
+        cell_h = content_h + (p.badge[1] if outside else 0)
+        required_w = max(required_w, ceil((cell_w + gap) / cw))
+        required_h = max(required_h, ceil((cell_h + gap) / ch))
         ratio = p.width * lanes * ch * cols / (p.height * cw * rows)
         ratios.add((ratio, 0))
         if outside:
@@ -90,6 +105,11 @@ def canvas_sizes(panels, grid, options):
         return []
     ratios.add(((w - extra_w) / (h - extra_h), 0))
     sizes = set()
+    if any((p.target if strict else p.minimum) != (1, 1) for p in panels):
+        minimum = required_w * cols - gap + 2 * margin, required_h * rows - gap + 2 * margin
+        if minimum[0] <= w and minimum[1] <= h and fits(minimum, output):
+            sizes.add(minimum)
+            ratios.add(((minimum[0] - extra_w) / (minimum[1] - extra_h), 0))
     for ratio, labels in ratios:
         # 以可用区比例求边界；外置文字不随图缩放，连同边距计入成品预算。
         overhead = extra_h + labels
@@ -110,9 +130,27 @@ def contain(w, h, width, height, upscale):
     return max(1, round(w * factor)), max(1, round(h * factor))
 
 
-def item(panel, x, y, w, h, label):
-    return dict(id=panel.id, role=panel.role, crop=panel.crop, rect=(x, y, x + w, y + h),
-                scale=(w / panel.width, h / panel.height), label=label)
+def project_box(box, source, target):
+    """取交集后从 source 映射到 target；左右两端分别向外取整，不经浮点比例。"""
+    x, y, r, b = source
+    left, top, right, bottom = box
+    left, top, right, bottom = max(left, x), max(top, y), min(right, r), min(bottom, b)
+    if left >= right or top >= bottom:
+        return None
+    tx, ty, tr, tb = target
+    return (tx + (left - x) * (tr - tx) // (r - x),
+            ty + (top - y) * (tb - ty) // (b - y),
+            tr - (r - right) * (tr - tx) // (r - x),
+            tb - (b - bottom) * (tb - ty) // (b - y))
+
+
+def item(panel, x, y, w, h, label, mark=None):
+    rect = (x, y, x + w, y + h)
+    entry = dict(id=panel.id, role=panel.role, crop=panel.crop, rect=rect,
+                 scale=(w / panel.width, h / panel.height), label=label)
+    if mark is not None:
+        entry.update(mark=mark, markRect=project_box(mark, panel.crop, rect))
+    return entry
 
 
 def arrange(panels, grid, size, options, strict):
@@ -124,7 +162,7 @@ def arrange(panels, grid, size, options, strict):
     if min(unit_w, unit_h) <= gap:
         return None
     items, area = [], 0
-    for p, (col, row, cw, ch) in zip(panels, cells):
+    for p, (col, row, cw, ch) in panel_cells(panels, cells):
         x, y = margin + col * unit_w, margin + row * unit_h
         w, h = unit_w * cw - gap, unit_h * ch - gap
         if isinstance(options["layout"], list):
@@ -155,21 +193,18 @@ def arrange(panels, grid, size, options, strict):
             # 概览与局部共用原号；只用局部判定底线和比较有效面积。
             ow, oh = contain(*p.size, lane, h, False)
             ctx = Panel(p.id, p.size, (0, 0, *p.size), (), (), "", (), "context")
-            preview = item(ctx, x + (lane - ow) // 2, y + (h - oh) // 2, ow, oh, {"position": "none"})
-            preview["mark"] = p.crop
-            items.append(preview)
+            items.append(item(ctx, x + (lane - ow) // 2, y + (h - oh) // 2, ow, oh,
+                              {"position": "none"}, mark=p.crop))
             x += w - lane
         left, top = x + (lane - iw) // 2, y + (h - ih) // 2
         label = {"position": pos}
         if pos in ("inside", "outside"):
             lx, ly = (left, top) if pos == "inside" else (cell_left, y + h)
             label.update(text=p.text, rect=(lx, ly, lx + bw, ly + bh))
-        entry = item(p, left, top, iw, ih, label)
-        if p.role == "context":
-            entry["mark"] = panels[0].crop
-        else:
+        mark = panels[0].crop if p.role == "context" else None
+        items.append(item(p, left, top, iw, ih, label, mark))
+        if mark is None:
             area += iw * ih
-        items.append(entry)
     return dict(width=width, height=height, pixels=width * height, columns=cols, rows=rows,
                 area=area, items=items)
 
@@ -209,7 +244,7 @@ def best_page(batch, options, matrix=None, slots=0, strict=True):
     best = None
     for c in choices:
         grid = matrix or (c, ceil(count / c), [(n % c, n // c, 1, 1) for n in range(len(panels))])
-        for size in canvas_sizes(panels, grid, options):
+        for size in canvas_sizes(panels, grid, options, strict):
             page = arrange(panels, grid, size, options, strict)
             if not page:
                 continue

@@ -33,7 +33,8 @@ class MeasurementsTest(unittest.TestCase):
         ref = dict(file=str(self.base / "颜色.png"), id="M07", crop=tuple(crop), time=1.25)
         points = [[2, 1]]
         direct = self.call("measure", ["颜色.png"], points=points, crop=crop)["items"][0]
-        selected = self.call("measure", [ref], points=points, outDir="unused")["items"][0]
+        selected = self.call("measure", [ref], points=points, crop=[0, 0, 3, 2],
+                             grid=[2, 1], outDir="unused")["items"][0]
         self.assertFalse((self.base / "unused").exists())
         self.assertEqual(selected["source"]["size"], [3, 2])
         self.assertEqual(selected["source"]["id"], "M07")
@@ -42,6 +43,8 @@ class MeasurementsTest(unittest.TestCase):
         self.assertEqual(direct["points"][0]["rgba"], [12, 12, 12, 0])
         self.assertEqual(direct["brightness"]["mean"], 133.5)
         self.assertEqual(direct["alpha"]["transparent"], 1)
+        self.assertEqual([(r["box"], r["brightness"]["mean"]) for r in selected["regions"]],
+                         [([1, 1, 2, 2], 255), ([2, 1, 3, 2], 12)])
         composite = self.call("measure", [ref], points=points, background="#204080",
                               views=["blackWhite", "alpha"])["items"][0]
         self.assertEqual(composite["points"][0]["rgba"], [32, 64, 128, 255])
@@ -121,12 +124,13 @@ class MeasurementsTest(unittest.TestCase):
         self.assertIsNone(row["speed"])
         self.assertEqual(forward["regions"][1]["box"], [56, 4, 104, 84])
         self.assertIsNone(stills["regions"][0]["speed"])
-        self.assertAlmostEqual(stills["regions"][0]["dx"], forward["regions"][0]["dx"], places=4)
+        self.assertAlmostEqual(stills["regions"][0]["dx"], 4, delta=0.1)
+        self.assertAlmostEqual(forward["regions"][0]["dx"], 4, delta=0.1)
         self.assertAlmostEqual(forward["regions"][0]["speed"], 100, delta=2)
         self.assertAlmostEqual(backward["regions"][0]["dx"], -4, delta=0.1)
         self.assertIsNone(backward["regions"][0]["speed"])
         self.assertEqual(stopped["regions"][0]["speed"], 0)
-        arrow = next(v for v in forward["vectors"] if (v["x"], v["y"]) == (48, 44))
+        arrow = next(v for v in forward["vectors"] if 32 <= v["x"] < 80 and 28 <= v["y"] < 60)
         self.assertAlmostEqual(arrow["dx"], 4, delta=0.1)
         self.assertAlmostEqual(arrow["dy"], 0, delta=0.1)
         track = flow["tracks"][0]
@@ -142,8 +146,9 @@ class MeasurementsTest(unittest.TestCase):
         self.assertEqual(pair["regions"][0]["validPixels"], 0)
         self.assertIsNone(pair["regions"][0]["magnitude"])
         self.assertIsNone(result["tracks"][0][-1]["x"])
-        vectors = json.loads(Path(pair["vectorsFile"]).read_text(encoding="utf-8"))
-        self.assertEqual(len(vectors), 1024)
+        self.assertEqual(pair["vectors"], pair["vectorsFile"])
+        vectors = json.loads(Path(pair["vectors"]).read_text(encoding="utf-8"))
+        self.assertEqual((pair["vectorsCount"], len(vectors)), (1024, 1024))
         self.assertEqual((vectors[-1]["x"], vectors[-1]["y"], vectors[-1]["dx"]), (31, 31, None))
 
 

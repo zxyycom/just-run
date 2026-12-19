@@ -6,7 +6,7 @@ import random
 import tempfile
 import unittest
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from board import options_for, panel_for
 from layout import paginate
@@ -21,12 +21,24 @@ def plan(sizes, **params):
 
 
 class LayoutTest(unittest.TestCase):
+    def test_landscape_and_portrait_can_share_two_columns(self):
+        # 横图需 640×360，竖图需 360×640。两格各 640×640 正好用完像素预算。
+        page, = plan([(1600, 900), (900, 1600)], columns=2, min_image_edge=360,
+                     output={"max_edge": 1280, "max_pixels": 819200})
+        self.assertLessEqual(page["width"] * page["height"], 819200)
+        self.assertEqual([(r - l, b - t) for l, t, r, b in (it["rect"] for it in page["items"])],
+                         [(640, 360), (360, 640)])
+
     def test_matrix_and_integer_output_limits(self):
         squares = [(2048, 2048)] * 6
         matrix = [[1, 2, 3, 3, 3, i] for i in (4, 5, 6)]
         page, = plan(squares, layout=matrix, output={"max_width": 1200})
-        self.assertEqual((page["width"], page["height"], page["area"]), (1200, 600, 560000))
-        self.assertEqual(page["items"][2]["rect"], (400, 0, 1000, 600))
+        self.assertEqual((page["width"], page["height"]), (1200, 600))
+        self.assertEqual([(i["id"], tuple(i["rect"])) for i in page["items"]], [
+            ("M01", (0, 200, 200, 400)), ("M02", (200, 200, 400, 400)),
+            ("M03", (400, 0, 1000, 600)), ("M04", (1000, 0, 1200, 200)),
+            ("M05", (1000, 200, 1200, 400)), ("M06", (1000, 400, 1200, 600)),
+        ])
         mixed = [(900, 1600)] * 2 + [(1600, 900)] + squares[3:]
         page, = plan(mixed, layout=matrix, output={"max_width": 1200})
         self.assertAlmostEqual(page["width"] / page["height"], 32 / 9, delta=0.02)
@@ -37,7 +49,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual((page["columns"], page["width"], page["height"]), (3, 900, 600))
         sizes = [[1536, 1536], [2048, 1152]]
         page, = plan(squares, output=dict(sizes=sizes))
-        self.assertEqual(page["width"], 2048)
+        self.assertEqual((page["width"], page["height"]), (2048, 1152))
         with self.assertRaisesRegex(ValueError, "sizes"):
             plan(squares, output=dict(sizes=sizes, max_pixels=2300000))
 
@@ -47,7 +59,8 @@ class LayoutTest(unittest.TestCase):
         for scale, counts, edge in [(0, [7, 7, 6], 341), (0.25, [4] * 5, 512)]:
             pages = plan(squares, min_scale=scale, **params)
             self.assertEqual([len(p["items"]) for p in pages], counts)
-            self.assertEqual({r - l for p in pages for l, _, r, _ in [i["rect"] for i in p["items"]]}, {edge})
+            rects = [item["rect"] for p in pages for item in p["items"]]
+            self.assertEqual({(r - l, b - t) for l, t, r, b in rects}, {(edge, edge)})
         with self.assertRaisesRegex(ValueError, "M01.*1229"):
             plan(squares, min_scale=0.6, **params)
         for edge, tiles in [(320, 900), (340, 1024)]:
@@ -68,6 +81,28 @@ class BoardTest(unittest.TestCase):
         result = self.call("board", **data)
         return result, json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
 
+    def test_16bit_gray_is_scaled_for_preview_and_measurement_only(self):
+        Image.new("I;16", (1, 1), 32768).save(self.root / "gray.png")
+        result, _ = self.board(images=["gray.png"], preset="lossless")
+        with Image.open(result["images"][0]) as preview:
+            self.assertEqual(preview.convert("RGB").getpixel((0, 0)), (128, 128, 128))
+        ref = dict(receiptFile=result["receiptFile"], ids=["01"])
+        item, = self.call("measure", selection=ref, points=[[0, 0]])["items"]
+        self.assertEqual(item["points"][0]["rgba"], [128, 128, 128, 255])
+        with Image.open(self.call("revisit", **ref)["images"][0]) as original:
+            self.assertEqual(original.getpixel((0, 0)), 32768)
+
+    def test_shared_context_keeps_last_matrix_slot_on_incomplete_page(self):
+        Image.new("RGB", (8, 8), "white").save(self.root / "frame.png")
+        result, record = self.board(images=["frame.png"] * 3, layout=[[1, 2, 3]], context="shared",
+                                    crop=[2, 2, 6, 6], label={"content": "none"}, output={"sizes": [[24, 8]]})
+        _, last = record["pages"]
+        self.assertEqual([(it["id"], it["role"]) for it in last["items"]], [("03", "image"), ("03", "context")])
+        ref = dict(receiptFile=result["receiptFile"], page=2)
+        self.assertEqual(self.call("locate", point=[12, 4], **ref)["hits"], [])
+        hit, = self.call("locate", point=[20, 4], **ref)["hits"]
+        self.assertEqual((hit["id"], hit["role"]), ("03", "context"))
+
     def test_detail_geometry_to_original_measurement(self):
         crop = [811, 436, 995, 628]
         for n, name in enumerate(("before", "after")):
@@ -84,15 +119,51 @@ class BoardTest(unittest.TestCase):
         l, t, r, b = context["markRect"]
         self.assertLessEqual((r - l) * 2, 184)
         self.assertLessEqual((b - t) * 2, 192)
+        # 原件 (895,490) 落在横线中点，不在斜线上。检查实际编码后的两格，容许有损误差。
+        with Image.open(result["images"][0]) as image:
+            self.assertEqual(image.size, (page["width"], page["height"]))
+            gray = image.convert("L")
+            self.assertLess(gray.crop(detail["rect"]).getpixel((84, 54)), 64)
+            self.assertGreater(gray.crop(second["rect"]).getpixel((84, 54)), 192)
         ref = dict(receiptFile=result["receiptFile"], box=detail["rect"])
-        actual = self.call("measure", selection=ref, points=[[840, 490]])["items"][0]
-        direct = self.call("measure", images=["before.png"], crop=crop, points=[[840, 490]])["items"][0]
-        self.assertEqual(actual["points"], direct["points"])
-        self.assertEqual(actual["brightness"], direct["brightness"])
+        actual, = self.call("measure", selection=ref, points=[[895, 490]])["items"]
+        self.assertEqual((actual["source"]["id"], actual["source"]["crop"]), ("A1", crop))
+        self.assertEqual(actual["points"][0]["rgba"], [0, 0, 0, 255])
         ref["box"] = [detail["rect"][0], 0, page["width"], page["height"]]
         self.assertEqual([h["id"] for h in self.call("locate", **ref)["hits"]], ["A1", "B1", "B1"])
-        miss = self.call("locate", receiptFile=result["receiptFile"], point=[0, 0])
-        self.assertEqual(miss["images"], [])
+
+    def test_detail_pairs_stay_on_rows_and_unpaired_last_item_is_visible(self):
+        Image.new("RGB", (64, 48), "white").save(self.root / "piece.png")
+        ids = ["A1", "B1", "A2", "B2", "A3", "B3"]
+        items = [dict(file="piece.png", id=key, group=key[1]) for key in ids]
+        for count in (6, 5):
+            with self.subTest(count=count):
+                _, record = self.board(images=items[:count], preset="detail", context="each",
+                                       crop=[16, 8, 48, 40], columns=2, output={"max_edge": 192})
+                page, = record["pages"]
+                details = [it for it in page["items"] if it["role"] == "detail"]
+                self.assertEqual([it["id"] for it in details], ids[:count])
+                rows = {}
+                for item in details:
+                    left, top, right, bottom = item["rect"]
+                    self.assertTrue(0 <= left < right <= page["width"] and 0 <= top < bottom <= page["height"])
+                    rows.setdefault(top, []).append((left, item["id"]))
+                self.assertEqual([[key for _, key in sorted(row)] for _, row in sorted(rows.items())],
+                                 [["A1", "B1"], ["A2", "B2"], ids[4:count]])
+
+    def test_thin_context_mark_and_lookup_round_outward(self):
+        Image.new("RGB", (10, 10), "white").save(self.root / "small.png")
+        result, record = self.board(images=["small.png"], crop=[2, 3, 3, 4], context="each",
+                                    output={"sizes": [[12, 6]], "format": "png"})
+        context, _ = record["pages"][0]["items"]
+        # 左侧 6×6 的概览中，[1.2,1.8,1.8,2.4) 覆盖一列两行。
+        self.assertEqual(context["markRect"], [1, 1, 2, 3])
+        with Image.open(result["images"][0]) as image:
+            preview = image.crop(context["rect"])
+            self.assertEqual(ImageChops.difference(preview, Image.new("RGB", (6, 6), "white")).getbbox(),
+                             (1, 1, 2, 3))
+        hit, = self.call("locate", receiptFile=result["receiptFile"], box=[1, 1, 2, 3])["images"]
+        self.assertEqual(hit["crop"], [1, 1, 4, 5])
 
     def test_directory_snapshot_orientation_and_revisit(self):
         for i in range(18, 0, -1):
@@ -109,7 +180,7 @@ class BoardTest(unittest.TestCase):
         Path(result["images"][0]).rename(self.root / "board-away/preview.webp")
         ref = {"receiptFile": result["receiptFile"]}
         pieces = self.call("revisit", ids=["12", "03", "07"], crop=[3, 7, 4, 8], **ref)
-        for path, n in zip(pieces["images"], (12, 3, 7)):
+        for path, n in zip(pieces["images"], (12, 3, 7), strict=True):
             with Image.open(path) as piece:
                 self.assertEqual(piece.getpixel((0, 0)), (n, 1, 0))
         with self.assertRaisesRegex(ValueError, "M99"):
@@ -118,19 +189,20 @@ class BoardTest(unittest.TestCase):
     def test_group_and_explicit_labels_replay(self):
         Image.new("RGB", (64, 48), "white").save(self.root / "secret.png")
         images = [dict(file="secret.png", id=f"M{n:02}", group=g, time=n / 10)
-                  for n, g in enumerate("AABB", 1)]
+                  for n, g in [(3, "A"), (7, "B"), (12, "B")]]
         custom = {"one": {"output": {"max_edge": 640}}, "two": {"output": {"max_edge": 480}}}
         result, record = self.board(images=images, preset=["review", "two", "one"], presets=custom,
-                                    per_page=3, label={"small": "outside"}, output={"max_edge": 512})
+                                    per_page=2, label={"small": "outside"}, output={"max_edge": 512})
         self.assertEqual(record["effective"]["output"]["max_edge"], 480)
-        self.assertEqual([len(p["items"]) for p in record["pages"]], [2, 2])
-        self.assertEqual([it["label"]["text"] for p in record["pages"] for it in p["items"]],
-                         ["M01", "M02", "M03", "M04"])
+        self.assertEqual([[it["label"]["text"] for it in p["items"]] for p in record["pages"]],
+                         [["M03"], ["M07", "M12"]])
         _, replay = self.board(images=record["images"], **record["effective"])
         self.assertEqual([p["items"] for p in replay["pages"]], [p["items"] for p in record["pages"]])
-        _, single = self.board(images=images[:1], context="each", label=dict(content="time", small="outside"))
+        timed, single = self.board(images=images[:1], context="each", label=dict(content="time", small="outside"))
         item, = single["pages"][0]["items"]
-        self.assertEqual((item["label"]["text"], item["label"]["position"]), ("00:00:00.100", "outside"))
+        self.assertEqual((item["label"]["text"], item["label"]["position"]), ("00:00:00.300", "outside"))
+        miss = self.call("locate", receiptFile=timed["receiptFile"], point=item["label"]["rect"][:2])
+        self.assertEqual(miss["images"], [])
         with self.assertRaisesRegex(ValueError, "outDir"):
             self.board(images=images, outDir=result["outDir"])
 
@@ -145,4 +217,4 @@ class BoardTest(unittest.TestCase):
         saved, = receipt["pages"]
         self.assertEqual(saved["bytes"], Path(saved["file"]).stat().st_size)
         self.assertLessEqual(saved["bytes"], 512)
-        self.assertFalse((self.root / "attempt/board-02.webp").exists())
+        self.assertEqual(list((self.root / "attempt").glob("*.webp")), [Path(saved["file"])])

@@ -9,8 +9,7 @@ async function run(op, input, ctx) {
   const slot = input.images;
   if (slot && typeof slot === "object" && !Array.isArray(slot)) {
     const result = Object.hasOwn(slot, "images") ? slot : await ctx.call(slot);
-    const images = Array.isArray(result) ? result : result?.images;
-    if (!Array.isArray(images)) throw new Error("images 槽位需返回数组或 {images: [...]}");
+    const images = Array.isArray(result) ? result : { images: result?.images, receiptFile: result?.receiptFile };
     input = { ...input, images };
   }
   const python = process.env.IMAGE_KIT_PYTHON || (process.platform === "win32" ? "python" : "python3");

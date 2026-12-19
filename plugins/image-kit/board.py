@@ -9,7 +9,7 @@ import tempfile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from layout import Panel, fits, paginate, resize_page
+from layout import Panel, fits, paginate, project_box, resize_page
 
 
 PRESETS = {
@@ -62,7 +62,7 @@ def options_for(request):
     if not isinstance(names, list) or not all(isinstance(n, str) and n in available for n in names):
         raise ValueError(f"未知 preset {names}；可选 {', '.join(available)}")
     params = {k: v for k, v in request.items()
-              if k not in ("images", "baseDir", "outDir", "op", "preset", "presets")}
+              if k not in ("images", "upstreamReceiptFile", "baseDir", "outDir", "op", "preset", "presets")}
     options = {}
     output, label = {}, {}
     for patch in [DEFAULTS, *(available[n] for n in names), params]:
@@ -133,8 +133,6 @@ def directory_files(directory):
 
 
 def expand(images, base, options):
-    if isinstance(images, str):
-        images = directory_files(base / images)
     if not isinstance(images, list) or not images:
         raise ValueError("images 需要非空图片列表或含图片的目录")
     result, groups = {}, set()
@@ -220,6 +218,24 @@ def original(source):
     return image
 
 
+def to_rgba(image):
+    # Pillow 直接将 16 位灰度转 RGBA 会把所有大于 255 的值截成白色。
+    # 拼版和测量统一按完整量程四舍五入到 8 位，revisit 仍保存原位深。
+    if image.mode.startswith("I;16"):
+        image = image.convert("I").point(lambda value: value / 257 + 0.5)
+    return image.convert("RGBA")
+
+
+def outline_box(draw, box, color, width):
+    # 仅 Pillow 的 rectangle 右下闭合；极窄框直接填满，避免描边越出裁区。
+    left, top, right, bottom = box
+    pixels = (left, top, right - 1, bottom - 1)
+    if min(right - left, bottom - top) <= 2 * width:
+        draw.rectangle(pixels, fill=color)
+    else:
+        draw.rectangle(pixels, outline=color, width=width)
+
+
 def render(page, sources, font):
     if Image.MAX_IMAGE_PIXELS and page["pixels"] > Image.MAX_IMAGE_PIXELS:
         raise ValueError(f"画布超过 Pillow 安全像素数 {Image.MAX_IMAGE_PIXELS}，请调小尺寸或分页")
@@ -227,17 +243,12 @@ def render(page, sources, font):
     draw = ImageDraw.Draw(canvas, "RGBA")
     for entry in page["items"]:
         x, y, r, b = entry["rect"]
-        image = original(sources[entry["id"]]).crop(entry["crop"]).convert("RGBA")
+        image = to_rgba(original(sources[entry["id"]]).crop(entry["crop"]))
         if image.size != (r - x, b - y):
             image = image.resize((r - x, b - y), Image.Resampling.LANCZOS)
         canvas.paste(image, (x, y), image)
-        if "mark" in entry:
-            l, t, right, bottom = entry["mark"]
-            sx, sy = entry["scale"]
-            rect = (x + int(l * sx), y + int(t * sy),
-                    min(r, x + ceil(right * sx)) - 1, min(b, y + ceil(bottom * sy)) - 1)
-            entry["markRect"] = rect
-            draw.rectangle(rect, outline="#ff2828", width=2)
+        if "markRect" in entry:
+            outline_box(draw, entry["markRect"], "#ff2828", 2)
         label = entry["label"]
         if "text" in label:
             l, t, right, bottom = label["rect"]
@@ -266,14 +277,15 @@ def encode(batch, page, sources, font, options, attempts):
             saved = {**page, **actual}, encoded
         if len(encoded) <= goal or attempt == 2:
             break
-        if fmt != "png" and quality > 1:
+        reduce_quality = fmt != "png" and quality > 1
+        if reduce_quality:
             quality = max(1, quality - 5)
-        if fmt == "png" or attempt == 1:
+        if not reduce_quality or attempt == 1:
             smaller = resize_page(batch, page, options)
             if smaller:
                 page = smaller
                 canvas = render(page, sources, font)
-            elif fmt == "png":
+            elif not reduce_quality:
                 break
     if not saved:
         raise ValueError(f"{[p.id for p in batch]} 本次 {len(attempts)} 次编码未达 max_bytes={hard}，"
@@ -286,9 +298,10 @@ def guide_for(page, number, matrix):
     rows, cols = page["rows"], page["columns"]
     prefix = f"第 {number} 页，{rows} 行 {cols} 列"
     if isinstance(matrix, list):
+        slots = dict(enumerate(ids, 1))
         if page["items"][-1]["role"] == "context":
-            ids.append(ids[0] + "概览")
-        cells = [[ids[n-1] if n <= len(ids) else "·" for n in row] for row in matrix]
+            slots[max(map(max, matrix))] = ids[0] + "概览"
+        cells = [[slots.get(n, "·") for n in row] for row in matrix]
         return f"{prefix}：" + " / ".join(" ".join(row) for row in cells)
     if len(ids) == rows * cols and all(k.isdecimal() and int(k) == int(ids[0]) + i for i, k in enumerate(ids)):
         return f"{prefix}，从 {ids[0]} 起逐行向右"
@@ -299,7 +312,9 @@ def guide_for(page, number, matrix):
 def new_dir(request):
     if "outDir" not in request:
         return Path(tempfile.mkdtemp(prefix="image-", dir=request["baseDir"]))
-    target = Path(request["baseDir"]) / request["outDir"]
+    if not isinstance(request["outDir"], str) or not request["outDir"].strip():
+        raise ValueError("outDir 必须为非空路径")
+    target = (Path(request["baseDir"]) / request["outDir"]).resolve()
     try:
         target.mkdir(parents=True)
     except FileExistsError as exc:
@@ -325,6 +340,8 @@ def board(request):
     pages, warnings = [], []
     record = dict(op="board", preset=names, effective=options, images=list(sources.values()),
                   pages=pages, warnings=warnings, status="saved")
+    if "upstreamReceiptFile" in request:
+        record["upstreamReceiptFile"] = request["upstreamReceiptFile"]
     try:
         for number, (batch, plan) in enumerate(batches, 1):
             attempts = []
@@ -349,20 +366,6 @@ def board(request):
     save_receipt(receipt, record)
     return dict(status="saved", images=[p["file"] for p in pages], count=len(sources), pages=len(pages),
                 outDir=str(folder), receiptFile=str(receipt), guides=[p["guide"] for p in pages], warnings=warnings)
-
-
-def intersect(entry, box):
-    x, y, r, b = entry["rect"]
-    l, t, right, bottom = box
-    l, t, right, bottom = max(l, x), max(t, y), min(right, r), min(bottom, b)
-    if l >= right or t >= bottom:
-        return None
-    sx, sy, sr, sb = entry["crop"]
-    # 从成品像素边界反推原件边界；向外取整，避免漏掉相交的边缘像素。
-    return (sx + (l - x) * (sr - sx) // (r - x),
-            sy + (t - y) * (sb - sy) // (b - y),
-            sr - (r - right) * (sr - sx) // (r - x),
-            sb - (b - bottom) * (sb - sy) // (b - y))
 
 
 def locate(request, base):
@@ -399,7 +402,7 @@ def locate(request, base):
         else:
             box = check_box(request["box"], "box")
         for entry in record["pages"][number - 1]["items"]:
-            region = intersect(entry, box)
+            region = project_box(box, entry["rect"], entry["crop"])
             if region:
                 hit = dict(id=entry["id"], page=number, role=entry["role"], crop=region)
                 if "point" in request:

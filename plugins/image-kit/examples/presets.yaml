@@ -1,0 +1,10 @@
+# 复制到 media/ 的上级目录，或替换 images。两项上限同时生效，质量按预设顺序覆盖。
+images: media/
+presets:
+  preview:
+    cost: pages
+    output: {max_edge: 1536, edge: 1024, quality: 80, soft_bytes: 307200}
+  delivery:
+    output: {max_edge: 1200, quality: 85}
+preset: [review, preview, delivery]
+output: {max_bytes: 409600}

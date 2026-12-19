@@ -1,0 +1,24 @@
+# 把图片路径换成相对本文件的原图路径。盲题的题名、说明和正文对评选者可见。
+title: 设计方向
+groups:
+  - title: 整体造型
+    mode: blind
+    layout: grid
+    tags: [肩甲可用, 轮廓清晰]
+    items:
+      - {file: a.png, group: 前后, source: 第一版}
+      - {file: b.png, group: 前后, source: 第二版}
+      - c.png
+  - title: 配色
+    description: 按整套方案选择
+    ai: 建议比较侧面的高光。
+    editable: true
+    items:
+      - title: 白金
+        images: [front.png, side.png]
+        body: 亮面为主，金色只留在关节。
+      - {title: 青铜, body: 大面积压暗，保留轮廓高光。}
+  - title: 后续调整
+    select: multiple
+    custom: true
+    items: [加强肩部层次, 减少装饰密度, 调整头身比例]

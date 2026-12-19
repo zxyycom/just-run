@@ -27,6 +27,8 @@ jr image overview media
 
 除目录快捷命令 `overview` 外，表中各动作都接受 YAML/JSON 文件或 `-`，内容直接写业务参数。文件内路径相对请求文件，标准输入相对当前目录。JR 动作可传 `{request: board.yaml}` 或直接传对象；后者的路径按 `baseDir` 或当前目录解析。输出只用新目录，省略 `outDir` 时在路径基准下新建唯一目录。
 
+## 排列图片与局部对照
+
 **对比返修**：将 [detail.yaml](examples/detail.yaml) 复制到原件旁，替换文件名和裁框，运行 `jr image board detail.yaml`（传实际路径）。示例裁区 184 × 192 px，每格左边是带红框的概览，右边是局部。比较三个部位时按 `A1, B1, A2, B2, A3, B3` 排列，逐项写 `crop`，每对用不同的 `group`，保留两列。缺最后一项不补空图。
 
 - `images` 是目录时只看本层，按文件名自然排序（2 在 10 前）；列表保序，每项是文件名或 `{file,id?,group?,time?,frame?,name?,crop?}`。图片读取第一帧，按 EXIF 转正。点和框用转正后原件整数像素，左上原点，向右、向下为正，框 `[左,上,右,下)`，单项裁框优先。未指定裁框时不裁切。
@@ -38,17 +40,11 @@ jr image overview media
 
 ## 输出、预算和复现
 
-`preset` 可以是名称或数组，先按默认值、再按列出顺序、最后按显式参数合并。对象逐字段覆盖，数组整体替换。例外：`output` 的硬限制只能收紧，多个 `sizes` 取交集。项目可用 `presets` 注入自定义名称，不修改内置预设。JR 也可传 `{request: board.yaml, presets: {...}}`，文件内的同名自定义预设优先。例如：
+`preset` 接受名称或列表。普通参数依次采用默认值、从左到右的预设和显式选项；对象逐字段覆盖，数组整体替换。`output` 的硬限制取交集，建议值按普通参数处理。
 
-```yaml
-images: media/
-presets:
-  preview:
-    cost: pages
-    output: {edge: 1024, soft_bytes: 307200, quality: 80}
-preset: [review, preview]
-output: {max_edge: 1200, max_bytes: 409600}
-```
+**试用组合预设**：把 [presets.yaml](examples/presets.yaml) 复制到 `media/` 的上级目录，在插件目录执行 `jr image board <请求文件路径>`。对调 `preview` 和 `delivery` 后再运行，查看两份回执的 `effective.output`：起始质量从 85 变为 80，长边硬上限始终为 1200 px。实际编码结果见 `pages`。
+
+用 `presets` 定义内置名称以外的预设。JR 动作也可传 `{request: board.yaml, presets: {...}}`；文件内同名的自定义预设优先。需要同时约束输出时，把各预设名列在 `preset` 中，避免先用 JR 的 `$merge` 覆盖同名上限。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -59,7 +55,7 @@ output: {max_edge: 1200, max_bytes: 409600}
 | `min_image_edge`、`min_scale` | 内容短边像素、相对裁后原件的最低比例；可在单项覆盖同名字段，两者同时满足。推荐值为 `target_edge`、`target_scale` |
 | `cost` | 默认 `pages`，尽量少出页，同页数保细节。已知按方块计量时用 `tiles` 和 `tile: 32`，最多略缩 1/16 试图块边界，同档保留细节 |
 
-逐页实际编码，达标即停，最多三次；可降质量或从原件重排略小的同版画布，固定规格不缩。仍超硬上限时非零退出，不保存超限图，可调整规格或质量。输入和布局预检通过后才建目录。出图中途失败，诊断指向含已保存页和失败原因的回执，重试换新目录。
+逐页实际编码，达标即停，最多三次；可降质量或从原件重排略小的同版画布，固定规格不缩。仍超硬上限时非零退出，不保存超限图。此时只说明本次尝试未达标，可调整规格或质量。输入和布局预检通过后才建目录。出图中途失败，诊断指向含已保存页和失败原因的回执，重试换新目录。
 
 ## 按回执回到原件
 
@@ -97,6 +93,6 @@ run:
     output: {max_edge: 2048, quality: 85}
 ```
 
-上述五个动作的 `/images` 槽位可调用返回图片对象或数组的动作，如 `$video.frames`、`$image.locate` 或 `$pick.read`（`view: images`）。子动作按自身声明写文件。普通 `jr image board request.yaml` 只处理数据，不执行文件内的 JR 表达式。
+`board`、`measure`、`annotate`、`compare`、`flow` 的 `/images` 槽位可调用返回 `{images: [...]}` 或数组的动作，如 `$video.frames`、`$image.locate` 或 `$pick.read`（`view: images`）。子动作按自身声明写文件。普通 `jr image board request.yaml` 只处理数据，不执行文件内的 JR 表达式。
 
 在本项目目录用 `global-jr pack <新路径.tgz>` 分发可挂载的插件包；用 `global-jr build <新目录>` 分发独立命令。保持 Python 文件与 `image.mjs` 同级，在有运行依赖的机器直接用 `node <新目录>/image.mjs board board.yaml`。源码测试：`python -B -m unittest -v test_board test_measurements`，测试图只写临时目录。

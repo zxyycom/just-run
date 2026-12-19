@@ -6,26 +6,41 @@ import sys
 
 
 def parse_document(text):
+    if not isinstance(text, str):
+        raise ValueError("request: - 需要 YAML/JSON 标准输入")
     text = text.lstrip("\ufeff")
     try:
-        return json.loads(text)
+        data = json.loads(text)
     except json.JSONDecodeError:
         import yaml
 
         try:
-            return yaml.safe_load(text)
+            data = yaml.safe_load(text)
         except yaml.YAMLError as exc:
             mark = getattr(exc, "problem_mark", None)
             where = f"第 {mark.line + 1} 行，第 {mark.column + 1} 列" if mark else "请检查编码"
             raise ValueError(f"YAML 解析失败：{where}") from exc
+    # YAML 可能隐式生成日期、集合等对象，不能等到写成品回执时才失败。
+    try:
+        json.dumps(data, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("请求只接受 JSON 兼容值和有限数值；日期等文本请加引号") from exc
+    return data
 
 
 def prepare(op, input, stdin=None):
-    data = dict(input)
-    base = Path(data.pop("baseDir", ".")).resolve()
+    if not isinstance(input, dict):
+        raise ValueError("input 应为请求对象")
+    data = input.copy()
+    directory = data.pop("baseDir", ".")
+    if not isinstance(directory, str) or not directory.strip():
+        raise ValueError("baseDir 应为非空目录路径")
+    base = Path(directory).resolve()
     if "request" in data:
         path = data.pop("request")
-        presets = data.pop("presets", {})
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("request 应为非空文件路径或 -")
+        presets = data.pop("presets", {}) if op == "board" else {}
         if data:
             raise ValueError("request 路径不能与业务字段混用，请把参数写进请求文件")
         if path == "-":
@@ -37,15 +52,23 @@ def prepare(op, input, stdin=None):
             data = parse_document(source.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict) or "baseDir" in data:
             raise ValueError(f"{path} 应为请求对象；文件或 stdin 内不设 baseDir")
-        if presets:
-            data["presets"] = {**presets, **data.get("presets", {})}
+        if op == "board":
+            local = data.get("presets", {})
+            if not isinstance(presets, dict) or not isinstance(local, dict):
+                raise ValueError("presets 需为对象")
+            if presets:
+                data["presets"] = presets | local
+    if not all(isinstance(key, str) for key in data):
+        raise ValueError("请求字段名必须为字符串")
     if data.get("op", op) != op:
         raise ValueError(f"op 与动作 {op} 不匹配")
     if "upstreamReceiptFile" in data or "upstreamWarnings" in data:
         raise ValueError("请通过 images 对象的 receiptFile、warnings 提供上游回执和提醒")
+    if op in ("locate", "revisit") and ("images" in data or "selection" in data):
+        raise ValueError("定位与复看请直接给 receiptFile")
     if "selection" in data:
-        if op in ("locate", "revisit") or "images" in data:
-            raise ValueError("selection 与 images 二选一，定位与复看请直接给 receiptFile")
+        if "images" in data:
+            raise ValueError("selection 与 images 二选一")
         from board import locate
 
         selected = locate(data.pop("selection"), base)

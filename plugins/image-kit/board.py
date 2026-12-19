@@ -39,40 +39,57 @@ def scale(n, name):
     return n
 
 
+def merge_output(output, patch):
+    """硬上限只收紧；规格取交集并保持本层顺序，其他字段后者优先。"""
+    fields(patch, LIMITS | {"format", "quality", "sizes", "edge", "soft_bytes"}, "output")
+    for key, value in patch.items():
+        if key in LIMITS:
+            integer(value, f"output.{key}")
+            value = min(value, output.get(key, value))
+        elif key == "sizes":
+            if not isinstance(value, list) or not all(
+                isinstance(size, list) and len(size) == 2 and all(type(n) is int and n > 0 for n in size)
+                for size in value
+            ):
+                raise ValueError("output.sizes 需要 [[宽,高],...]")
+            sizes = dict.fromkeys(map(tuple, value))
+            if key in output:
+                allowed = set(map(tuple, output[key]))
+                sizes = [size for size in sizes if size in allowed]
+            value = [list(size) for size in sizes]
+        output[key] = value
+
+
 def options_for(request):
     config = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
     builtins = config["presets"]
     default = config["default_preset"]
-    defaults = {**builtins[default], **config["defaults"]}
+    defaults = config["defaults"]
     custom = request.get("presets", {})
     if not isinstance(custom, dict) or custom.keys() & builtins.keys():
         raise ValueError("presets 需为对象且不能重定义内置预设")
+    if any(not isinstance(k, str) or not k.strip() or not isinstance(v, dict) for k, v in custom.items()):
+        raise ValueError("presets 需要非空字符串名称和对应的预设对象")
     available = {**builtins, **custom}
     names = request.get("preset", default)
     if isinstance(names, str):
         names = [names]
     if not isinstance(names, list) or not all(isinstance(n, str) and n in available for n in names):
         raise ValueError(f"未知 preset {names}；可选 {', '.join(available)}")
+
     params = {k: v for k, v in request.items()
               if k not in ("images", "upstreamReceiptFile", "baseDir", "outDir", "op", "preset", "presets")}
-    options = {}
-    output, label = {}, {}
-    for patch in [defaults, *(available[n] for n in names), params]:
-        fields(patch, defaults.keys() | {"columns", "crop"}, "board")
-        fields(patch.get("output", {}), LIMITS | {"format", "quality", "sizes", "edge", "soft_bytes"}, "output")
-        fields(patch.get("label", {}), defaults["label"], "label")
+    allowed = defaults.keys() | builtins[default].keys() | {"columns", "crop"}
+    options, output, label = {}, {}, {}
+    layers = [defaults, builtins[default], *(available[n] for n in names), params]
+    for patch in layers:
+        fields(patch, allowed, "board")
         options.update(patch)
-        label.update(patch.get("label", {}))
-        for k, v in patch.get("output", {}).items():
-            if k in LIMITS:
-                integer(v, f"output.{k}")
-                v = min(v, output.get(k, v))
-            elif k == "sizes":
-                if not isinstance(v, list) or not all(isinstance(s, list) and len(s) == 2
-                                                       and all(type(n) is int and n > 0 for n in s) for s in v):
-                    raise ValueError("output.sizes 需要 [[宽,高],...]")
-                v = [s for s in v if s in output.get("sizes", v)]
-            output[k] = v
+        if "label" in patch:
+            fields(patch["label"], defaults["label"], "label")
+            label.update(patch["label"])
+        if "output" in patch:
+            merge_output(output, patch["output"])
     options.update(output=output, label=label)
     for k in ("columns", "per_page", "tile"):
         integer(options.get(k, 1), k)
@@ -82,13 +99,13 @@ def options_for(request):
         scale(options[k], k)
     for k in ("quality", "edge", "soft_bytes"):
         integer(output.get(k, 1), f"output.{k}")
-    if output["format"] not in FORMATS or output["quality"] > 100:
+    if not isinstance(output["format"], str) or output["format"] not in FORMATS or output["quality"] > 100:
         raise ValueError("output.format 选 webp/png/jpeg；quality 范围 1..100")
     if "sizes" in output:
-        allowed = [s for s in output["sizes"] if fits(s, output)]
-        if not allowed:
+        sizes = [size for size in output["sizes"] if fits(size, output)]
+        if not sizes:
             raise ValueError(f"output.sizes 交集为空或与上限冲突，请调整规格或上限：{output}")
-        output["sizes"] = allowed
+        output["sizes"] = sizes
     elif not output.keys() & {"edge", "max_width", "max_height", "max_edge", "max_pixels"}:
         output["edge"] = config["fallback_edge"]
     if options["cost"] not in ("pages", "tiles") or type(options["upscale"]) is not bool:
@@ -147,7 +164,7 @@ def expand(images, base, options):
             raise ValueError(f"{key} 同组 {group} 必须连续")
         groups.add(group)
         prev = group
-        if not isinstance(source.get("file"), str) or not source["file"]:
+        if not isinstance(source.get("file"), str) or not source["file"].strip():
             raise ValueError(f"{key} 缺少 file 路径")
         path = (base / source["file"]).resolve()
         try:
@@ -388,11 +405,11 @@ def board(request):
 def locate(request, base):
     fields(request, {"op", "baseDir", "outDir", "receiptFile", "ids", "page", "point", "box", "crop", "full"},
            "定位")
-    if not isinstance(request.get("receiptFile"), str):
+    if not isinstance(request.get("receiptFile"), str) or not request["receiptFile"].strip():
         raise ValueError("请提供拼版 receiptFile")
     path = (base / request["receiptFile"]).resolve()
     record = json.loads(path.read_text(encoding="utf-8"))
-    if record.get("op") != "board":
+    if not isinstance(record, dict) or record.get("op") != "board":
         raise ValueError(f"{path} 不是 board 回执")
     sources = {s["id"]: s for s in record["images"]}
     images, hits = [], []
@@ -468,4 +485,6 @@ def run(request):
     selected = locate(request, Path(request["baseDir"]))
     if request["op"] == "locate":
         return selected
-    return revisit(request, selected)
+    if request["op"] == "revisit":
+        return revisit(request, selected)
+    raise ValueError("op 应为 board、locate 或 revisit")

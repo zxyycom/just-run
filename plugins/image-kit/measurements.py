@@ -3,8 +3,9 @@
 import json
 import math
 import tempfile
+from contextlib import ExitStack
 from functools import reduce
-from itertools import chain, pairwise
+from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -82,7 +83,7 @@ class Frame(NamedTuple):
         return self.source["crop"]
 
     def regions(self, grid):
-        cols, rows = _xy(grid, "grid")
+        cols, rows = grid
         w, h = self.rgba.size
         if not (1 <= cols <= w and 1 <= rows <= h):
             raise ValueError(f"grid 应为正的 [列数,行数] 且不超过裁区 {w}×{h}")
@@ -144,29 +145,64 @@ class Outputs:
             image.save(file, "PNG")
         return str(path)
 
-    def rows(self, key, records, name, limit=256 * 1024):
-        """保留短数组，超限后按同样顺序另存一个 JSON 数组。"""
-        records = iter(records)
-        buffered = []
-        size = 0
-        for record in records:
-            buffered.append(record)
-            size += len(json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 2
-            if size > limit:
-                path = self.path(name + ".json")
-                with path.open("x", encoding="utf-8") as file:
-                    file.write("[")
-                    for count, row in enumerate(chain(buffered, records), 1):
-                        if count > 1:
-                            file.write(",\n")
-                        file.write(json.dumps(row, ensure_ascii=False, allow_nan=False))
-                    file.write("]\n")
-                summary = {key: str(path), key + "File": str(path), key + "Count": count}
-                if key in ("items", "pairs"):
-                    summary["range"] = {"from": buffered[0].get("source") or buffered[0]["from"],
-                                        "to": row.get("source") or row["to"]}
-                return summary
-        return {key: buffered}
+    def rows(self, key, records, name, limit=256 * 1024, *, series=False):
+        """主表和时间表独立计量，超过各自预算后逐行写入。"""
+        with ExitStack() as files:
+            table = _Table(self, files, name, limit)
+            timeline = _Table(self, files, "series", limit) if series else None
+            for record in records:
+                table.append(record)
+                if timeline:
+                    for row in _series_rows(record):
+                        timeline.append(row)
+            result = table.finish(key)
+            if timeline:
+                result.update(timeline.finish("series"))
+            return result
+
+
+class _Table:
+    def __init__(self, out, files, name, limit):
+        self.out = out
+        self.files = files
+        self.name = name
+        self.remaining = limit
+        self.buffer = []
+        self.file = None
+        self.count = 0
+
+    def append(self, row):
+        if not self.count:
+            self.first = row
+        self.last = row
+        self.count += 1
+        line = json.dumps(row, ensure_ascii=False, allow_nan=False)
+        if self.file is None:
+            self.remaining -= len(line.encode("utf-8")) + 2
+            if self.remaining >= 0:
+                self.buffer.append(row)
+                return
+            path = self.out.path(self.name + ".json")
+            self.file = self.files.enter_context(path.open("x", encoding="utf-8"))
+            self.file.write("[")
+            for item in self.buffer:
+                json.dump(item, self.file, ensure_ascii=False, allow_nan=False)
+                self.file.write(",\n")
+            self.buffer.clear()
+        else:
+            self.file.write(",\n")
+        self.file.write(line)
+
+    def finish(self, key):
+        if self.file is None:
+            return {key: self.buffer}
+        self.file.write("]\n")
+        path = self.file.name
+        summary = {key: path, key + "File": path, key + "Count": self.count}
+        if key in ("items", "pairs"):
+            summary["range"] = {"from": self.first.get("source") or self.first["from"],
+                                "to": self.last.get("source") or self.last["to"]}
+        return summary
 
 
 def _stats(histogram):
@@ -288,6 +324,8 @@ def _compare(first, second, threshold, mask, grid, views, out, index):
 
 def _motion(dx, dy, magnitude, dt):
     speed = magnitude / dt if magnitude is not None and dt is not None and dt > 0 else None
+    if speed is not None and not math.isfinite(speed):
+        raise ValueError("time 间隔过小，无法计算有限的 speed")
     return dict(dx=dx, dy=dy, magnitude=magnitude, speed=speed)
 
 
@@ -487,84 +525,92 @@ def _items(request, frames, out, result):
         yield _measure(frame, points, color, result["grid"], views, metrics, out, i)
 
 
-def _pairs(request, frames, out, result):
-    compare = request["op"] == "compare"
-    grid = result["grid"]
-    if compare:
-        threshold = _integer(request.get("threshold", 0), "threshold", 0, 255)
-        mask = None
-        if "mask" in request:
-            path = _path(out.base, request["mask"], "mask")
-            mask = _read(path, mask=True)
-            result["mask"] = str(path)
-        views = _choices(request, "views", ("before", "after", "overlay", "diff"))
-        perceptual = request.get("perceptual", False)
-        if not isinstance(perceptual, bool):
-            raise ValueError("perceptual 应为布尔值")
-        if perceptual:
-            result["units"]["similarity"] = "0-1"
-        result["threshold"] = threshold
-        result["units"].update(delta="0-255")
-    else:
-        step = _integer(request["step"], "step", 0, 2**31 - 1) if "step" in request else None
-        seeds = _list(request.get("tracks", []), "tracks")
-        global_motion = request.get("globalMotion")
-        if "globalMotion" in request:
-            if global_motion not in ("estimate", "compensate"):
-                raise ValueError("globalMotion 应为 estimate 或 compensate")
-            result["globalMotion"] = global_motion
-        tracks = []
-        result["units"].update(displacement="px/pair", magnitude="px/pair", speed="px/s")
-
-    for i, (first, second) in enumerate(pairwise(frames), 1):
+def _adjacent(frames):
+    for first, second in pairwise(frames):
         a, b = first.source, second.source
         if a["size"] != b["size"] or first.crop != second.crop:
-            raise ValueError(f"第 {i} 对 {a['id']} → {b['id']} 需要相同的原图尺寸和裁框 crop")
-        dt = b["time"] - a["time"] if None not in (a["time"], b["time"]) else None
-        if compare:
-            data = _compare(first, second, threshold, mask, grid, views, out, i)
-            if perceptual:
-                data["similarity"] = _similarity(_thumbnail(first), _thumbnail(second))
-        else:
-            if i == 1:
-                for point in seeds:
-                    _point(point, first.crop, "tracks")
-                    tracks.append([_track_point(first, *point)])
-            data = _flow(first, second, dt, grid, step, tracks, global_motion, out, i)
-        yield {"from": a, "to": b, "dt": dt, **data}
-    if not compare and tracks:
+            raise ValueError(f"{a['id']} → {b['id']} 需要相同的原图尺寸和裁框 crop")
+        dt = None
+        if a["time"] is not None and b["time"] is not None:
+            dt = _number(b["time"] - a["time"], f"{a['id']} → {b['id']} 的 time 差值")
+        yield first, second, dt
+
+
+def _comparisons(request, frames, out, result):
+    threshold = _integer(request.get("threshold", 0), "threshold", 0, 255)
+    views = _choices(request, "views", ("before", "after", "overlay", "diff"))
+    perceptual = request.get("perceptual", False)
+    if not isinstance(perceptual, bool):
+        raise ValueError("perceptual 应为布尔值")
+    mask = None
+    if "mask" in request:
+        path = _path(out.base, request["mask"], "mask")
+        mask = _read(path, mask=True)
+        result["mask"] = str(path)
+    result["threshold"] = threshold
+    result["units"]["delta"] = "0-255"
+    previous = None
+    if perceptual:
+        result["units"]["similarity"] = "0-1"
+
+    for i, (first, second, dt) in enumerate(_adjacent(frames), 1):
+        data = _compare(first, second, threshold, mask, result["grid"], views, out, i)
+        if perceptual:
+            if previous is None:
+                previous = _thumbnail(first)
+            current = _thumbnail(second)
+            data["similarity"] = _similarity(previous, current)
+            previous = current
+        yield {"from": first.source, "to": second.source, "dt": dt, **data}
+
+
+def _flows(request, frames, out, result):
+    step = _integer(request["step"], "step", 0, 2**31 - 1) if "step" in request else None
+    seeds = _list(request.get("tracks", []), "tracks")
+    global_motion = request.get("globalMotion")
+    if "globalMotion" in request:
+        if global_motion not in ("estimate", "compensate"):
+            raise ValueError("globalMotion 应为 estimate 或 compensate")
+        result["globalMotion"] = global_motion
+    result["units"].update(displacement="px/pair", magnitude="px/pair", speed="px/s")
+
+    tracks = []
+    for i, (first, second, dt) in enumerate(_adjacent(frames), 1):
+        if i == 1:
+            for point in seeds:
+                _point(point, first.crop, "tracks")
+                tracks.append([_track_point(first, *point)])
+        data = _flow(first, second, dt, result["grid"], step, tracks, global_motion, out, i)
+        yield {"from": first.source, "to": second.source, "dt": dt, **data}
+    if tracks:
         result.update(out.rows("tracks", tracks, "tracks"))
 
 
-def _with_series(records, out, result):
-    """把带时点的区域值直接交给按列绘图的调用方，不从图片二次计算。"""
-    rows = []
-    for record in records:
-        start = record.get("source") or record["from"]
-        end = record.get("to", start)
-        for i, region in enumerate(record["regions"], 1):
-            row = dict(id=start["id"], time=start["time"], region=i)
-            if "brightness" in region:
-                row["brightness"] = region["brightness"]["mean"]
-                if "sharpness" in region:
-                    row["sharpness"] = region["sharpness"]
-                if "exposure" in region:
-                    row.update(region["exposure"])
-            else:
-                row.update(endId=end["id"], endTime=end["time"])
-                if "magnitude" in region:
-                    row.update(magnitude=region["magnitude"], speed=region["speed"],
-                               dx=region["dx"], dy=region["dy"])
-                    if "globalMotion" in record:
-                        shift = record["globalMotion"]
-                        row.update(globalDx=shift["dx"], globalDy=shift["dy"], globalMagnitude=shift["magnitude"])
-                else:
-                    row.update(meanDelta=region["meanDelta"], changedPixels=region["changedPixels"])
-                    if "similarity" in record:
-                        row["similarity"] = record["similarity"]
-            rows.append(row)
-        yield record
-    result.update(out.rows("series", rows, "series"))
+def _series_rows(record):
+    """时间表只投影本次已算出的分区读数，整对指标在各区重复。"""
+    start = record.get("source") or record["from"]
+    common = dict(id=start["id"], time=start["time"])
+    if "to" in record:
+        end = record["to"]
+        common.update(endId=end["id"], endTime=end["time"])
+    if "globalMotion" in record:
+        shift = record["globalMotion"]
+        common.update(globalDx=shift["dx"], globalDy=shift["dy"], globalMagnitude=shift["magnitude"])
+    if "similarity" in record:
+        common["similarity"] = record["similarity"]
+
+    for i, region in enumerate(record["regions"], 1):
+        row = dict(common, region=i)
+        if "brightness" in region:
+            row["brightness"] = region["brightness"]["mean"]
+            row.update(region.get("exposure", {}))
+            if "sharpness" in region:
+                row["sharpness"] = region["sharpness"]
+        elif "magnitude" in region:
+            row.update(magnitude=region["magnitude"], speed=region["speed"], dx=region["dx"], dy=region["dy"])
+        else:
+            row.update(meanDelta=region["meanDelta"], changedPixels=region["changedPixels"])
+        yield row
 
 
 def run(request: dict) -> dict:
@@ -592,21 +638,22 @@ def run(request: dict) -> dict:
     if "upstreamReceiptFile" in request:
         result["upstreamReceiptFile"] = request["upstreamReceiptFile"]
     if op in ("measure", "compare", "flow"):
-        result["grid"] = request.get("grid", [1, 1])
+        result["grid"] = _xy(request.get("grid", [1, 1]), "grid")
     out = Outputs(base, request)
     key = "pairs" if paired else "items"
     if op == "duplicates":
         rows = _duplicates(request, frames, result)
-    elif paired:
-        rows = _pairs(request, frames, out, result)
+    elif op == "compare":
+        rows = _comparisons(request, frames, out, result)
+    elif op == "flow":
+        rows = _flows(request, frames, out, result)
     else:
         rows = _items(request, frames, out, result)
-    if "grid" in result and len(images) > 1 and any(
+    series = "grid" in result and len(images) > 1 and any(
         isinstance(image, dict) and image.get("time") is not None for image in images
-    ):
-        rows = _with_series(rows, out, result)
+    )
     try:
-        result.update(out.rows(key, rows, key))
+        result.update(out.rows(key, rows, key, series=series))
     except (OSError, ValueError) as exc:
         if out.directory is not None:
             raise ValueError(f"{op} 未完成，部分输出在 {out.directory}：{exc}") from exc

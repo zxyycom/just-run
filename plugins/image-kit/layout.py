@@ -123,8 +123,9 @@ def canvas_sizes(panels, grid, options, strict):
         if (height * ratio + extra_w) * (height + overhead) > pixels:
             b = extra_w + ratio * overhead
             height = (sqrt(b * b + 4 * ratio * (pixels - extra_w * overhead)) - b) / (2 * ratio)
-        size = floor(height * ratio + 1e-8) + extra_w, floor(height + 1e-8) + overhead
-        if fits(size, output):
+        size = (max(cols, floor(height * ratio + 1e-8)) + extra_w,
+                max(rows, floor(height + 1e-8)) + overhead)
+        if size[0] <= w and size[1] <= h and fits(size, output):
             sizes.add(size)
     return sorted(sizes)
 
@@ -262,12 +263,14 @@ class Row:
     maximum: float
 
     def height_at(self, span):
-        return max(self.minimum, min(self.maximum, floor((span - self.gaps) / self.ratio + 1e-8)))
+        height = max(self.minimum, min(self.maximum, (span - self.gaps) / self.ratio))
+        # 极宽图可能先受行宽限制：先按实际比例算宽，落像素时高度至少为 1。
+        return height if height < 1 else floor(height + 1e-8)
 
 
-def span_intervals(rows, upper, options):
+def span_intervals(rows, upper, step, options):
     """外置标签转为内置时整页可能变矮；只在标签位置不变的区间内二分。"""
-    cuts = {1, upper + 1}
+    cuts = {0, upper + 1}
     label = options["label"]
     if label["position"] == "inside" and label["small"] == "outside":
         spans = range(upper + 1)
@@ -276,11 +279,11 @@ def span_intervals(rows, upper, options):
                 if not p.text:
                     continue
 
-                def inside(span):
-                    h = row.height_at(span)
+                def inside(index):
+                    h = row.height_at(index * step)
                     return label_position(p, p.width_at(h), h, options) == "inside"
 
-                cuts.add(bisect_left(spans, True, lo=1, key=inside))
+                cuts.add(bisect_left(spans, True, key=inside))
     return pairwise(sorted(cuts))
 
 
@@ -300,7 +303,7 @@ def justified(panels, options, strict, counts=None, bounds=None):
         low = max(h, ceil((w - 0.5) * p.height / p.width) if w > 1 else 1)
         if p.width_at(low) < w:
             low += 1
-        floors.append(low)
+        floors.append(0 if (w, h) == (1, 1) else low)
         ratios.append(ratio + (p.size[0] / p.size[1] if p.role == "detail" else 0))
     best = None
     for lengths in [counts] if counts else row_breaks(ratios):
@@ -318,22 +321,24 @@ def justified(panels, options, strict, counts=None, bounds=None):
             start = end
         if len(rows) != len(lengths):
             continue
+        # 以最窄行的一个像素高为最大步长，避免整数行宽跳过竖图的可用高度。
+        step = min(1, min(row.ratio for row in rows))
         for width, height in sizes:
-            # 仅限高时由行比例反推搜索上界；无任何硬尺寸时以原件为界。
-            upper = width
-            if upper == float("inf"):
-                limit = max(p.height for p in panels) if height == float("inf") else height
-                upper = max(ceil(row.ratio * limit) + row.gaps for row in rows)
-            for left, stop in span_intervals(rows, upper, options):
+            # 每个位置最多有两幅图各向下舍入半像素，按实际成品检查上限。
+            upper = width + len(panels)
+            if not options["upscale"] or height < float("inf") or upper == float("inf"):
+                limit = height if height < float("inf") else max(p.height for p in panels)
+                upper = min(upper, max(row.ratio * min(limit, row.maximum) + row.gaps for row in rows))
+            for left, stop in span_intervals(rows, ceil(upper / step), step, options):
                 right = stop - 1
                 while left <= right:
-                    span = (left + right) // 2
-                    page = arrange_rows(rows, lengths, span, options)
+                    index = (left + right) // 2
+                    page = arrange_rows(rows, lengths, index * step, options)
                     if (page["width"] > width or page["height"] > height
                             or not fits((page["width"], page["height"]), output)):
-                        right = span - 1
+                        right = index - 1
                         continue
-                    left = span + 1
+                    left = index + 1
                     if "sizes" in output:
                         page.update(width=width, height=height, pixels=width * height)
                     # 对成片留白加重惩罚，避免横竖小图为了维持原尺寸退成一图一行。
@@ -349,14 +354,15 @@ def arrange_rows(rows, lengths, span, options):
     y, width, area = margin, 0, 0
     items = []
     for row in rows:
-        h = row.height_at(span)
+        scaled = row.height_at(span)
+        h = max(1, scaled)
         x, extra = margin, 0
         for p in row.panels:
             if p.role == "detail":
-                ow = max(1, round(p.size[0] * h / p.size[1]))
+                ow = max(1, round(p.size[0] * scaled / p.size[1]))
                 items.append(item(overview(p), x, y, ow, h, {"position": "none"}, p.crop))
                 x += ow + gap
-            w = p.width_at(h)
+            w = p.width_at(scaled)
             pos = label_position(p, w, h, options)
             outside = pos == "outside"
             slot = max(w, p.badge[0]) if outside else w
@@ -450,27 +456,33 @@ def group_ends(groups):
 
 
 def split_page(batch, groups, page, options):
-    """超限页只在组界二分。子页优先按原图数分摊像素，避免少图又放大到整页。"""
+    """只沿组界拆分；矩阵换位可能导致子页放不下，按距中点从近到远试排。"""
     cuts = group_ends(groups)
     if not cuts:
         return []
-    mid = min(cuts, key=lambda i: abs(2 * i - len(batch)))
     layout = options["layout"]
     matrix = matrix_cells(layout, page["columns"] * page["rows"]) if isinstance(layout, list) else None
     output = options["output"]
-    parts = []
-    for child in (batch[:mid], batch[mid:]):
-        plan = None
+
+    def plan_child(child):
         if "sizes" not in output:
+            # 先按原图数分摊像素，放不下才恢复整页预算。固定规格始终原样试排。
             pixels = page["pixels"] * len(child) // len(batch)
             smaller = dict(options, output=dict(output, max_pixels=pixels))
             plan = best_page(child, smaller, matrix, strict=False)
-        if not plan:
-            plan = best_page(child, options, matrix, strict=False)
-        if not plan:
-            raise ValueError(f"max_bytes 重分页时 {[p.id for p in child]} 无法满足原版式与尺寸底线")
-        parts.append((child, plan))
-    return parts
+            if plan:
+                return plan
+        return best_page(child, options, matrix, strict=False)
+
+    for cut in sorted(cuts, key=lambda i: abs(2 * i - len(batch))):
+        left, right = batch[:cut], batch[cut:]
+        first = plan_child(left)
+        if not first:
+            continue
+        second = plan_child(right)
+        if second:
+            return [(left, first), (right, second)]
+    raise ValueError(f"max_bytes 重分页时 {[p.id for p in batch]} 无组界可满足原版式与尺寸底线")
 
 
 def paginate(panels, groups, options):

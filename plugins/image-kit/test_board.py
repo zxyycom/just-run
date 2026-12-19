@@ -8,77 +8,7 @@ import unittest
 
 from PIL import Image, ImageChops, ImageDraw
 
-from board import options_for, panel_for
-from layout import paginate
 from main import prepare, run
-
-
-def plan(sizes, **params):
-    _, options = options_for(dict(params, label={"content": "none"}))
-    panels = [panel_for(dict(size=s, crop=(0, 0, *s), id=f"M{i:02}"), options, None)
-              for i, s in enumerate(sizes, 1)]
-    return [page for _, page in paginate(panels, [None] * len(sizes), options)]
-
-
-class LayoutTest(unittest.TestCase):
-    def test_justified_compacts_mixed_aspects_without_upscaling(self):
-        page, = plan([(320, 160), (160, 320)], layout="justified")
-        self.assertEqual([entry["rect"] for entry in page["items"]], [(0, 0, 320, 160), (320, 0, 400, 160)])
-        self.assertEqual(page["pixels"], page["area"])
-
-    def test_channel_presets_keep_custom_hard_limits(self):
-        _, options = options_for(dict(preset=["antigravity", "print"], presets={
-            "print": {"output": {"quality": 90, "max_edge": 2600, "max_pixels": 1000000}}
-        }))
-        self.assertEqual(options["output"], dict(format="webp", quality=90, max_edge=2400, max_pixels=1000000))
-        with self.assertRaisesRegex(ValueError, "内置"):
-            options_for(dict(presets={"codex": {}}))
-
-    def test_landscape_and_portrait_can_share_two_columns(self):
-        # 横图需 640×360，竖图需 360×640。两格各 640×640 正好用完像素预算。
-        page, = plan([(1600, 900), (900, 1600)], columns=2, min_image_edge=360,
-                     output={"max_edge": 1280, "max_pixels": 819200})
-        self.assertLessEqual(page["width"] * page["height"], 819200)
-        self.assertEqual([(r - l, b - t) for l, t, r, b in (it["rect"] for it in page["items"])],
-                         [(640, 360), (360, 640)])
-
-    def test_matrix_and_integer_output_limits(self):
-        squares = [(2048, 2048)] * 6
-        matrix = [[1, 2, 3, 3, 3, i] for i in (4, 5, 6)]
-        page, = plan(squares, layout=matrix, output={"max_width": 1200})
-        self.assertEqual((page["width"], page["height"]), (1200, 600))
-        self.assertEqual([(i["id"], tuple(i["rect"])) for i in page["items"]], [
-            ("M01", (0, 200, 200, 400)), ("M02", (200, 200, 400, 400)),
-            ("M03", (400, 0, 1000, 600)), ("M04", (1000, 0, 1200, 200)),
-            ("M05", (1000, 200, 1200, 400)), ("M06", (1000, 400, 1200, 600)),
-        ])
-        mixed = [(900, 1600)] * 2 + [(1600, 900)] + squares[3:]
-        page, = plan(mixed, layout=matrix, output={"max_width": 1200})
-        self.assertAlmostEqual(page["width"] / page["height"], 32 / 9, delta=0.02)
-        with self.assertRaisesRegex(ValueError, "矩形"):
-            plan(squares, layout=[[1, 1], [1, 2]])
-        limits = dict(max_width=1200, max_height=800, max_pixels=540000)
-        page, = plan(squares, output=limits)
-        self.assertEqual((page["columns"], page["width"], page["height"]), (3, 900, 600))
-        sizes = [[1536, 1536], [2048, 1152]]
-        page, = plan(squares, output=dict(sizes=sizes))
-        self.assertEqual((page["width"], page["height"]), (2048, 1152))
-        with self.assertRaisesRegex(ValueError, "sizes"):
-            plan(squares, output=dict(sizes=sizes, max_pixels=2300000))
-
-    def test_floors_balancing_and_tile_boundary(self):
-        squares = [(2048, 2048)] * 20
-        params = dict(preset="review", min_image_edge=320, output={"sizes": [[1024, 1024]]})
-        for scale, counts, edge in [(0, [7, 7, 6], 341), (0.25, [4] * 5, 512)]:
-            pages = plan(squares, min_scale=scale, **params)
-            self.assertEqual([len(p["items"]) for p in pages], counts)
-            rects = [item["rect"] for p in pages for item in p["items"]]
-            self.assertEqual({(r - l, b - t) for l, t, r, b in rects}, {(edge, edge)})
-        with self.assertRaisesRegex(ValueError, "M01.*1229"):
-            plan(squares, min_scale=0.6, **params)
-        for edge, tiles in [(320, 900), (340, 1024)]:
-            page, = plan(squares[:9], min_image_edge=edge, cost="tiles", output=dict(max_edge=1024))
-            self.assertEqual(page["tiles"], tiles)
 
 
 class BoardTest(unittest.TestCase):
@@ -94,6 +24,98 @@ class BoardTest(unittest.TestCase):
         result = self.call("board", **data)
         return result, json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
 
+    def pages_for(self, sizes, **options):
+        # 同尺寸共用一份无标记原图；按回执核对最终画布和原图位置。
+        images = []
+        for width, height in sizes:
+            file = self.root / f"{width}x{height}.png"
+            if not file.exists():
+                Image.new("RGB", (width, height)).save(file)
+            images.append(file.name)
+        _, record = self.board(images=images, label={"content": "none"}, **options)
+        return record["pages"]
+
+    def test_justified_compacts_mixed_aspects_without_upscaling(self):
+        page, = self.pages_for([(32, 16), (16, 32)], layout="justified")
+        self.assertEqual((page["width"], page["height"]), (40, 16))
+        self.assertEqual([item["rect"] for item in page["items"]], [[0, 0, 32, 16], [32, 0, 40, 16]])
+
+    def test_thin_strips_keep_one_pixel_under_edge_limit(self):
+        for layout in ("justified", "grid"):
+            for size, expected in [((128, 1), (32, 1)), ((1, 128), (1, 32))]:
+                with self.subTest(layout=layout, size=size):
+                    page, = self.pages_for([size], layout=layout, output={"max_edge": 32})
+                    self.assertEqual(page["items"][0]["rect"], [0, 0, *expected])
+                    with Image.open(page["file"]) as image:
+                        self.assertEqual(image.size, expected)
+
+    def test_channel_presets_keep_custom_hard_limits(self):
+        Image.new("RGB", (32, 32)).save(self.root / "square.png")
+        custom = {"print": {"output": {"quality": 90, "max_edge": 2600, "max_pixels": 1000000}}}
+        _, record = self.board(images=["square.png"], preset=["antigravity", "print"], presets=custom)
+        output = record["effective"]["output"]
+        self.assertEqual((output["quality"], output["max_edge"], output["max_pixels"]), (90, 2400, 1000000))
+        with self.assertRaisesRegex(ValueError, "内置"):
+            self.board(images=["square.png"], presets={"codex": {}})
+
+    def test_landscape_and_portrait_can_share_two_columns(self):
+        # 两格各 64×64 正好用完像素预算，横竖图都能保住 36 px 短边。
+        page, = self.pages_for([(160, 90), (90, 160)], columns=2, min_image_edge=36,
+                               output={"max_edge": 128, "max_pixels": 8192})
+        self.assertLessEqual(page["width"] * page["height"], 8192)
+        self.assertEqual([(r - l, b - t) for l, t, r, b in (it["rect"] for it in page["items"])],
+                         [(64, 36), (36, 64)])
+
+    def test_matrix_spans_and_preserves_source_aspect(self):
+        squares = [(128, 128)] * 6
+        matrix = [[1, 2, 3, 3, 3, i] for i in (4, 5, 6)]
+        page, = self.pages_for(squares, layout=matrix, output={"max_width": 120})
+        self.assertEqual((page["width"], page["height"]), (120, 60))
+        self.assertEqual([(i["id"], i["rect"]) for i in page["items"]], [
+            ("01", [0, 20, 20, 40]), ("02", [20, 20, 40, 40]), ("03", [40, 0, 100, 60]),
+            ("04", [100, 0, 120, 20]), ("05", [100, 20, 120, 40]), ("06", [100, 40, 120, 60]),
+        ])
+        mixed = [(90, 160)] * 2 + [(160, 90)] + squares[3:]
+        # 6×3 的矩阵，每格 32×18，中间的横图正好覆盖 3×3 格。
+        page, = self.pages_for(mixed, layout=matrix, output={"max_width": 192})
+        self.assertEqual(page["items"][2]["rect"], [64, 0, 160, 54])
+        with self.assertRaisesRegex(ValueError, "矩形"):
+            self.pages_for(squares[:2], layout=[[1, 1], [1, 2]])
+
+    def test_output_limits_intersect_allowed_sizes(self):
+        squares = [(128, 128)] * 6
+        page, = self.pages_for(squares, output=dict(max_width=120, max_height=80, max_pixels=5400))
+        self.assertEqual((page["columns"], page["width"], page["height"]), (3, 90, 60))
+        sizes = [[128, 128], [192, 108]]
+        page, = self.pages_for(squares, output={"sizes": sizes})
+        self.assertEqual((page["width"], page["height"]), (192, 108))
+        with self.assertRaisesRegex(ValueError, "sizes"):
+            self.pages_for(squares, output=dict(sizes=sizes, max_pixels=16383))
+
+    def test_grid_balances_pages_without_violating_either_floor(self):
+        squares = [(128, 128)] * 20
+        params = dict(layout="grid", min_image_edge=20, output={"sizes": [[64, 64]]})
+        for scale, counts, edge in [(0, [7, 7, 6], 21), (0.25, [4] * 5, 32)]:
+            with self.subTest(min_scale=scale):
+                pages = self.pages_for(squares, min_scale=scale, **params)
+                self.assertEqual([len(p["items"]) for p in pages], counts)
+                rects = [item["rect"] for p in pages for item in p["items"]]
+                self.assertEqual({(r - l, b - t) for l, t, r, b in rects}, {(edge, edge)})
+        with self.assertRaisesRegex(ValueError, "01.*77"):
+            self.pages_for(squares[:1], min_scale=0.6, **params)
+
+    def test_tile_savings_respect_minimum_edge(self):
+        # 128 缩至 120 正好省两列和两行 4 px 图块，短边要求 42 时不能这样缩。
+        for edge, tiles in [(40, 900), (42, 1024)]:
+            with self.subTest(min_image_edge=edge):
+                page, = self.pages_for([(64, 64)] * 9, min_image_edge=edge, cost="tiles", tile=4,
+                                       output={"max_edge": 128})
+                cols, rows = (page["width"] + 3) // 4, (page["height"] + 3) // 4
+                self.assertEqual(cols * rows, tiles)
+                for item in page["items"]:
+                    left, top, right, bottom = item["rect"]
+                    self.assertGreaterEqual(min(right - left, bottom - top), edge)
+
     def test_justified_can_fit_by_moving_label_inside(self):
         # 90 px 时外置角标会超高；到 96 px 后可内置，仍有可行解。
         Image.new("RGB", (128, 128)).save(self.root / "square.png")
@@ -106,13 +128,23 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((item["label"]["position"], item["label"]["text"]), ("inside", "01"))
 
     def test_all_missing_regions_keep_the_upstream_warning(self):
-        upstream = dict(images=[], warnings=[{"id": "M01", "image": 0, "status": "missing"}])
+        upstream = dict(images=[], warnings=[{"id": "M01", "image": 2, "status": "missing",
+                                             "note": "私有短评"}])
         with self.assertRaises(ValueError) as failure:
             self.call("board", images=upstream, outDir="empty")
         self.assertIn("M01", str(failure.exception))
-        self.assertRegex(str(failure.exception), r"\bimage\b\D+0\b")
+        self.assertRegex(str(failure.exception), r"\bimage\b\D+2\b")
         self.assertIn("missing", str(failure.exception))
+        self.assertNotIn("私有短评", str(failure.exception))
         self.assertFalse((self.root / "empty").exists())
+
+    def test_nonfinite_yaml_frame_is_rejected_before_output(self):
+        Image.new("RGB", (8, 8)).save(self.root / "frame.png")
+        (self.root / "invalid.yaml").write_text(
+            "images: [{file: frame.png, frame: .nan}]\noutDir: invalid\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "有限|frame"):
+            self.call("board", request="invalid.yaml")
+        self.assertFalse((self.root / "invalid").exists())
 
     def test_justified_wrap_and_locate_with_outside_labels(self):
         # 两行宽高比之和都是 3；第一行净宽 300，第二行少一个间距。
@@ -140,7 +172,8 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.call("locate", point=items[1]["label"]["rect"][:2], **ref)["hits"], [])
         params["output"]["max_width"] = 309
         with self.assertRaisesRegex(ValueError, "同页放不下"):
-            self.board(**params)
+            self.board(outDir="too-narrow", **params)
+        self.assertFalse((self.root / "too-narrow").exists())
 
     def test_byte_split_keeps_groups_and_page_numbers(self):
         # 每张独立噪声包含 3072 字节；固定画布下两张可存，三张不能。
@@ -174,6 +207,23 @@ class BoardTest(unittest.TestCase):
         saved, = failed["pages"]
         self.assertEqual([saved["page"], saved["items"][0]["id"]], [1, "01"])
         self.assertEqual(list((self.root / "blocked").glob("*.png")), [Path(saved["file"])])
+
+    def test_byte_split_can_move_past_an_infeasible_matrix_boundary(self):
+        # 前两张同组。若在 02 后拆页，03 宽 64 却会落入宽 32 的首格；04 可以单独成页。
+        # 原页有 18432 字节独立噪声，前三张合计 15360 字节，留足 PNG 编码余量。
+        images = []
+        for n, width in enumerate((32, 64, 64, 32), 1):
+            file = f"{n}.png"
+            pixels = random.Random(n).randbytes(width * 32 * 3)
+            Image.frombytes("RGB", (width, 32), pixels).save(self.root / file)
+            images.append(dict(file=file, group="pair" if n <= 2 else None))
+        _, record = self.board(images=images, layout=[[1, 2, 2, 3, 3, 4]], min_scale=1,
+                               label={"content": "none"},
+                               output=dict(format="png", max_bytes=17000, sizes=[[192, 32]]))
+        self.assertEqual([[it["id"] for it in page["items"]] for page in record["pages"]],
+                         [["01", "02", "03"], ["04"]])
+        for page in record["pages"]:
+            self.assertLessEqual(Path(page["file"]).stat().st_size, 17000)
 
     def test_16bit_gray_is_scaled_for_preview_and_measurement_only(self):
         Image.new("I;16", (1, 1), 32768).save(self.root / "gray.png")
@@ -291,7 +341,12 @@ class BoardTest(unittest.TestCase):
         self.assertEqual([[it["label"]["text"] for it in p["items"]] for p in record["pages"]],
                          [["M03"], ["M07", "M12"]])
         _, replay = self.board(images=record["images"], **record["effective"])
-        self.assertEqual([p["items"] for p in replay["pages"]], [p["items"] for p in record["pages"]])
+
+        def placements(receipt):
+            return [[(i["id"], i["rect"], i["label"]["text"]) for i in page["items"]]
+                    for page in receipt["pages"]]
+
+        self.assertEqual(placements(replay), placements(record))
         timed, single = self.board(images=images[:1], context="each", label=dict(content="time", small="outside"))
         item, = single["pages"][0]["items"]
         self.assertEqual((item["label"]["text"], item["label"]["position"]), ("00:00:00.300", "outside"))

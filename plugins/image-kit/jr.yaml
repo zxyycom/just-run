@@ -22,7 +22,8 @@ exports:
             images 给目录或有序列表。preset 可叠加：overview 省页，review 等格均分，
             detail 保局部，contact-sheet 查编号，lossless 用 PNG。cost 为 pages 时同页数保细节，
             tiles 可略缩省图块。label.content 可指定 id 或 time；context 可选 none/shared/each。
-            横竖图混排可选 layout: justified。codex 建议长边 1024 px、软预算 300 KiB；
+            横竖图混排可选 layout: justified，不传 columns。codex 提供长边和单页字节建议。
+            output.max_bytes 是硬上限，超限只在组间拆页；output.soft_bytes 只作建议。
             antigravity 适合单张成本接近的通道，在长边和像素上限内尽量少出页。
           examples: [{request: board.yaml}, {request: '-'}]
         overview <images> [--out-dir <dir>]:
@@ -88,16 +89,44 @@ exports:
               - {type: array, minItems: 1, items: {oneOf: [{type: object, required: [file]}, {type: string}]}}
               - {type: object, required: [images], properties: {images: {type: array}, warnings: {type: array}}}
           selection: {type: object, required: [receiptFile]}
-          baseDir: {type: string}
-          outDir: {type: string}
-          preset: {oneOf: [{type: string}, {type: array, items: {type: string}}]}
-          presets: {type: object}
-          output: {type: object}
+          baseDir: {type: string, minLength: 1}
+          outDir: {type: string, minLength: 1}
+          preset: {oneOf: [{type: string, minLength: 1}, {type: array, items: {type: string, minLength: 1}}]}
+          presets: {type: object, additionalProperties: {type: object}}
+          output:
+            type: object
+            properties:
+              format: {enum: [webp, png, jpeg]}
+              quality: {type: integer, minimum: 1, maximum: 100}
+              edge: {$ref: '#/$defs/positive'}
+              soft_bytes: {$ref: '#/$defs/positive'}
+              max_edge: {$ref: '#/$defs/positive'}
+              max_width: {$ref: '#/$defs/positive'}
+              max_height: {$ref: '#/$defs/positive'}
+              max_pixels: {$ref: '#/$defs/positive'}
+              max_bytes: {$ref: '#/$defs/positive'}
+              sizes:
+                type: array
+                minItems: 1
+                items: {type: array, minItems: 2, maxItems: 2, items: {$ref: '#/$defs/positive'}}
           layout: {oneOf: [{enum: [auto, grid, justified]}, {type: array, minItems: 1}]}
-          columns: {type: integer, minimum: 1}
-          per_page: {type: integer, minimum: 1}
+          columns: {$ref: '#/$defs/positive'}
+          per_page: {$ref: '#/$defs/positive'}
+          tile: {$ref: '#/$defs/positive'}
+          cost: {enum: [pages, tiles]}
+          gap: {type: integer, minimum: 0}
+          margin: {type: integer, minimum: 0}
+          min_scale: {type: number, minimum: 0}
+          target_scale: {type: number, minimum: 0}
+          min_image_edge: {type: integer, minimum: 0}
+          target_edge: {type: integer, minimum: 0}
+          upscale: {type: boolean}
           context: {enum: [none, shared, each]}
           label: {type: object}
+        $defs:
+          positive: {type: integer, minimum: 1}
+        if: {required: [columns]}
+        then: {properties: {layout: {enum: [auto, grid]}}}
       resultSchema: $/defs/saved
     locate:
       module: ./actions.mjs#locate
@@ -185,8 +214,11 @@ defs:
           - {type: array, minItems: 1, items: {oneOf: [{type: object, required: [file]}, {type: string}]}}
           - {type: object, required: [images], properties: {images: {type: array}, warnings: {type: array}}}
       selection: {type: object, required: [receiptFile]}
-      outDir: {type: string}
-      baseDir: {type: string}
+      outDir: {type: string, minLength: 1}
+      baseDir: {type: string, minLength: 1}
+      grid: {type: array, minItems: 2, maxItems: 2, items: {type: integer, minimum: 1}}
+      threshold: {type: integer, minimum: 0, maximum: 255}
+      step: {type: integer, minimum: 0, maximum: 2147483647}
       metrics: {type: array, uniqueItems: true, items: {enum: [sharpness, exposure, color, alphaBounds]}}
       perceptual: {type: boolean}
       minSimilarity: {type: number, minimum: 0, maximum: 1}

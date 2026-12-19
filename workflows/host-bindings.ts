@@ -27,7 +27,7 @@ const chain = action("chain");
 const job = action("job");
 await put("host.json", {
   state: "state.json", log: "events.log",
-  init: { plugins: {
+  init: { limits: { gpu: 2, cpu: 2 }, plugins: {
     sample, chain, job, lost: action("lost"), other: action("sample", "other"),
     outer: { module: "./outer.mjs", version, slots: ["/value"] },
   } },
@@ -53,7 +53,7 @@ await put("provider/label.ts", 'export const label: string = "A";');
 await put("provider/run.yaml", 'run: {$inner.echo: X}');
 await put("provider/flight.yaml", "run: {$submit: {}}");
 await put("provider/lost.yaml", "schedule: {priority: 1}\nrun: {$submit: '18'}");
-await put("inner/jr.yaml", { plugins: { echo: "./echo.mjs" } });
+await put("inner/jr.yaml", { limits: { gpu: 2 }, plugins: { echo: { module: "./echo.mjs", uses: { gpu: 2 } } } });
 await put("inner/echo.mjs", 'export const key = () => 1; export default value => "inner:" + value;');
 await put("provider/job.mjs", record + [
   'import { once } from "node:events";',
@@ -104,12 +104,22 @@ try {
   await done("other", "other", { $other: {} });
   assert.equal(await log(), "AAB", "重载前两键都执行 A，重载后嵌套与直接调用共享 B，未启用模块不导入");
 
-  await put("provider/run.yaml", 'run: {$inner.echo: Y}');
+  await put("provider/run.yaml", {
+    schedule: { resources: { render: { gpu: 1, cpu: 1 } }, map: { gpu: "render" } },
+    run: { "$inner.echo": "Y" },
+  });
   await done("old-yaml", "inner:X", { $chain: {} });
   await activate("chain");
   await done("new-yaml", "inner:Y", { $chain: {} });
-  await put("provider/run.yaml", "schedule: {limits: {missing: 1}}\nrun: {$inner.echo: Z}");
-  await assert.rejects(activate("chain"), { statusCode: 409 });
+  for (const schedule of [
+    { limits: { missing: 1 } },
+    { resources: { preview: { missing: 1 } } },
+    { map: { gpu: "cpu" } },
+    { resources: { gpu: { cpu: Number.MAX_SAFE_INTEGER } } }, // 两份 GPU 的实际占用溢出
+  ]) {
+    await put("provider/run.yaml", { schedule, run: { "$inner.echo": "Z" } });
+    await assert.rejects(activate("chain"), { statusCode: 409 }, JSON.stringify(schedule));
+  }
   await put("provider/run.yaml", 'run: {$unknown: Z}');
   await assert.rejects(activate("chain"), { statusCode: 409 });
   await done("kept", "inner:Y", { $chain: {} });

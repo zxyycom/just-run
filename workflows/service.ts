@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { connect } from "../src/client.ts";
+import { connect, openClient } from "../src/client.ts";
 import { object } from "../src/model.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "just-run-"));
@@ -57,7 +57,7 @@ const admin = { connect: listen, tokenEnv: auth.adminTokenEnv };
 const user = { connect: listen, tokenEnv: auth.tokenEnv };
 const config = {
   listen, auth, state: "state.json", log: "access.log",
-  init: { limits: { cpu: 0 }, plugins: {
+  init: { limits: { cpu: 1 }, plugins: {
     count: { module: "./count.mjs", version: "1", uses: { cpu: 1 } },
     echo: { module: "./echo.mjs", slots: ["/from"] },
   } },
@@ -91,7 +91,7 @@ try {
   await assert.rejects(start(), { code: 1, stdout: "", stderr: /端口冲突/ });
   assert(probes.includes("/health"), "健康检查应命中占位服务");
   simulateBreak = true;
-  const broken = await connect({ connect: listen });
+  const broken = await openClient({ connect: listen, signal: AbortSignal.timeout(5000) });
   const partial = hash("sha256", partialBody);
   await assert.rejects(broken.download(partial, file("partial.bin")));
   await assert.rejects(broken.query("one"), /未返回有效 JSON/);
@@ -115,6 +115,8 @@ try {
   await assert.rejects(connect({ connect: listen }), { statusCode: 401 });
   const client = await connect(user);
   const manager = await connect(admin);
+  await manager.manage("pause-limit", { name: "cpu" });
+  await assert.rejects(client.manage("resume-limit", { name: "cpu" }), { statusCode: 403 });
   await assert.rejects(client.manage("set-limit", { name: "cpu", value: 2 }), { statusCode: 403 });
   await assert.rejects(client.shutdown(), { statusCode: 403 });
   const forbidden = { run: { $count: "x" }, plugins: { x: "./x.mjs" } };
@@ -147,7 +149,7 @@ try {
   await cli("batch", "pause", ...flags, "one");
   assert.equal((await cli("batch", "status", ...flags, "one")).status, "paused");
   await manager.manage("register", { name: "count", alias: "next" });
-  await cli("service", ...local, "manage", "set-limit", JSON.stringify({ name: "cpu", value: 1 }));
+  await cli("service", ...local, "manage", "resume-limit", JSON.stringify({ name: "cpu" }));
   await cli("batch", "resume", ...flags, "one");
   const done = await cli("batch", "wait", ...flags, "one");
   assert.partialDeepStrictEqual(done, { id: "one", status: "done", items: [{ version: "1", result: 5 }] });
@@ -192,7 +194,12 @@ try {
   await cli(...submit, "--inputs");
   const receipt = await cli("batch", "wait", ...flags, "echo");
   assert.deepEqual(receipt.items[0].result, { sha256: digest, size: bytes.length });
-  assert(!(await readFile(file(config.state), "utf8")).includes("sample.bin"), "清理前的快照不能保存本地路径");
+  // 在线主文件可能早于上传批次。先确认读到了本次提交，再检查主文件和全部增量。
+  const journal = file(config.state + ".journal");
+  const files = [file(config.state), ...(await readdir(journal)).map(name => join(journal, name))];
+  const saved = await Promise.all(files.map(path => readFile(path, "utf8")));
+  assert(saved.some(text => text.includes(digest)), "清理前应已保存上传内容的摘要");
+  assert(!saved.some(text => text.includes("sample.bin")), "清理前的快照和增量不能保存本地路径");
   await assert.rejects(cli("batch", "cleanup", ...flags, "echo", "default"), { code: 2, stdout: "", stderr: /cleanup <id>/ });
   await assert.rejects(restored.control("echo", "cleanup", "default"), { statusCode: 400, message: /清理须指定整批/ });
   await assert.rejects((await connect(user)).control("echo", "cleanup"), { statusCode: 403 });

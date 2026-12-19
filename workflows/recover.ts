@@ -1,11 +1,13 @@
 // 在 Just Run 仓根目录手动运行：node workflows/recover.ts
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mock } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { asJson } from "../src/bindings.ts";
 import { compose, object, type Binding, type Json, type Task } from "../src/model.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { createScheduler } from "../src/scheduler.ts";
+import { State } from "../vendor/scheduler-core/src/state.ts";
 
 function job(id: string): Task {
   return { id, input: id, action: "work", sources: {} };
@@ -120,7 +122,8 @@ async function pause() {
 }
 
 async function sharedPause() {
-  const queue = createScheduler({ slot: 0 });
+  const queue = createScheduler({ slot: 1 });
+  queue.pauseLimit("slot", true);
   let starts = 0;
   const runtime = createRuntime(new Map<string, Binding>([["work", {
     version: "1", uses: { slot: 1 }, plugin: { key: x => x, default: () => ++starts },
@@ -130,18 +133,19 @@ async function sharedPause() {
   const remaining = runtime.run([job("p")], "B");
   while (runtime.status("A", "p") !== "queued" || runtime.status("B", "p") !== "queued") await setImmediate();
   queue.block("B");
-  queue.setLimit("slot", 1);
+  queue.pauseLimit("slot", false);
   user.abort();
   await stopped;
   await setImmediate();
   assert.equal(starts, 0, "派发前 A 退出，仅剩暂停的 B");
   queue.unblock("B");
   assert.equal((await remaining)[0].result, 1);
-  console.log("调额当轮退出：仅恢复 B 后开始", starts, "次");
+  console.log("恢复当轮退出：仅恢复 B 后开始", starts, "次");
 }
 
 async function cancelQueued() {
-  const queue = createScheduler({ slot: 0 });
+  const queue = createScheduler({ slot: 1 });
+  queue.pauseLimit("slot", true);
   const registry = new Map<string, Binding>([["work", {
     version: "1", uses: { slot: 1 }, plugin: { default: () => ++starts },
   }]]);
@@ -154,10 +158,114 @@ async function cancelQueued() {
   user.abort();
   const replay = restore(JSON.stringify({ queue: queue.snapshot(), calls: runtime.snapshot() }));
   await stopped;
-  replay.scheduler.setLimit("slot", 1);
+  replay.scheduler.pauseLimit("slot", false);
   await assert.rejects(replay.runtime.run([job("queued")], "A", undefined, {}, registry), /已取消/);
   assert.equal(starts, 0, "已取消项不应执行");
   console.log("排队取消当刻恢复：未派发");
+}
+
+async function legacyWaiting() {
+  const queue = createScheduler({ slot: 1 });
+  queue.pauseLimit("slot", true);
+  let starts = 0;
+  const registry = new Map<string, Binding>([["work", {
+    version: "1", uses: { slot: 1 }, plugin: { default: () => ++starts },
+  }]]);
+  const runtime = createRuntime(registry, [], queue);
+  const stop = new AbortController();
+  const schedule = { limits: { slot: 1 } };
+  const first = assert.rejects(runtime.run([job("old")], "A", stop.signal, schedule));
+  await setImmediate();
+  stop.abort("shutdown");
+  await first;
+  await runtime.drain();
+  // 5e6c01b 允许零容量登记；沿用调用身份，按旧快照中 A 批的池名构造占用。
+  const { entries, policies, blocks } = queue.snapshot();
+  const legacy = new State({ limits: { "shared:slot": 0, "batch-IkEi:slot": 1 } }, "host");
+  legacy.add({ id: entries[0].key, uses: { "shared:slot": 1, "batch-IkEi:slot": 1 } });
+  const upgraded = createScheduler({}, { entries, policies, blocks, state: legacy.snapshot() });
+  const restored = createScheduler({}, upgraded.snapshot());
+  const resumed = createRuntime(registry, runtime.snapshot(), restored);
+  await assert.rejects(resumed.run([job("new")], "new"), /初始额度不足/);
+  const original = resumed.run([job("old")], "A", undefined, schedule);
+  await setImmediate();
+  assert.equal(starts, 0);
+  // 仅恢复零容量快照再扩容无法区分旧单和新单；派发前再次降额才会用到旧单例外。
+  restored.setLimit("slot", 1);
+  restored.setLimit("slot", 0);
+  assert.equal(restored.inspect()[0].status, "pending");
+  restored.setLimit("slot", 1);
+  assert.equal((await original)[0].result, 1);
+  assert.equal(restored.snapshot().entries[0].key, entries[0].key);
+}
+
+async function recoverRequest() {
+  const queue = createScheduler({ gpu: 1, memory: 8 });
+  queue.pauseLimit("memory", true);
+  const options = { id: "claim", timeoutMs: 60_000 };
+  const schedule = { resources: { preview: { gpu: 1, memory: 8 } }, map: { gpu: "preview" } };
+  let started = 0;
+  const registry = new Map<string, Binding>([["work", { version: "1", plugin: {
+    async default(_, ctx) {
+      started++;
+      await ctx.save("claim");
+      await ctx.requestUsage({ gpu: 1 }, options);
+      return null;
+    },
+    async resume(_, ctx) {
+      await ctx.requestUsage({ gpu: 1 }, { ...options, timeoutMs: 120_000 });
+      return ctx.cancelUsage("claim");
+    },
+  } }]]);
+  const first = createRuntime(registry, [], queue);
+  const stop = new AbortController();
+  const interrupted = assert.rejects(first.run([job("job")], "A", stop.signal, schedule));
+  await setImmediate();
+  stop.abort("shutdown");
+  await interrupted;
+  await first.drain();
+  const saved = queue.snapshot();
+  assert(saved.deadlines.claim > 0);
+  assert.equal(queue.inspect()[0].request?.status, "paused");
+  const expired = createScheduler({}, { ...saved, deadlines: { claim: 1 } });
+  assert.equal(expired.inspect()[0].request?.status, "cancelled", "恢复时已过期的申请立即撤销");
+  const late = createRuntime(registry, first.snapshot(), expired);
+  expired.pauseLimit("memory", false);
+  await assert.rejects(late.run([job("job")], "A", undefined, schedule), { code: "cancelled" });
+  assert.equal(expired.usageRequests()[0]?.status, "cancelled", "停机不重置截止时间");
+
+  mock.timers.enable({ apis: ["Date"], now: saved.deadlines.claim - 1 });
+  try {
+    const delayed = createScheduler({}, saved);
+    assert.equal(delayed.inspect()[0].request?.status, "paused");
+    mock.timers.tick(1);
+    delayed.setLimit("memory", 0);
+    assert.equal(delayed.inspect()[0].request?.status, "cancelled", "截止时刻先撤销，降额不能改判超限");
+  } finally {
+    mock.timers.reset();
+  }
+
+  const resumed = createScheduler({}, saved);
+  let receipt = "";
+  const runtime = createRuntime(registry, first.snapshot(), resumed, async () => {
+    if (!receipt && resumed.usage().gpu) receipt = JSON.stringify({ queue: resumed.snapshot(), calls: runtime.snapshot() });
+  });
+  const work = runtime.run([job("job")], "A", undefined, schedule);
+  await setImmediate();
+  assert.equal(resumed.inspect()[0].request?.deadline, saved.deadlines.claim);
+  resumed.pauseLimit("memory", false);
+  assert.equal((await work)[0].result, "granted");
+  // 获配已保存、通知未送达。降额后的同号接续只认旧票，不重新申请或重复归还。
+  const replay = restore(receipt);
+  assert.deepEqual(replay.scheduler.usage(), { gpu: 1, memory: 8 });
+  replay.scheduler.setLimit("gpu", 0);
+  const grants = () => replay.scheduler.usageRequests().map(r => [r.requestId, r.status]);
+  assert.deepEqual(grants(), [["claim", "granted"]]);
+  const row = await replay.runtime.run([job("job")], "A", undefined, schedule, registry);
+  assert.equal(row[0].result, "granted");
+  assert.deepEqual(grants(), [["claim", "granted"]]);
+  assert.deepEqual(replay.scheduler.usage(), { gpu: 0, memory: 0 });
+  assert.equal(started, 1);
 }
 
 async function cancelRunning(saved: boolean) {
@@ -283,6 +391,8 @@ try {
   await pause();
   await sharedPause();
   await cancelQueued();
+  await legacyWaiting();
+  await recoverRequest();
   await cancelRunning(false);
   await cancelRunning(true);
   await releaseShared();

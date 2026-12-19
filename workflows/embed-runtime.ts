@@ -103,7 +103,7 @@ const { config } = await configureInstance("desk", connect, true);
 const file = (name: string) => join(dirname(config), name);
 await writeFile(config, JSON.stringify({
   listen: connect, state: "jobs.json", auth: { local: true, tokenEnv: "JR_TEST_TOKEN" }, autoStart: true,
-  init: { limits: { cpu: 0 }, plugins: {
+  init: { limits: { cpu: 1 }, plugins: {
     count: { module: "./service.mjs#count", schema: { type: "string" }, resultSchema: { type: "integer" } },
     held: { module: "./service.mjs#count", uses: { cpu: 1 } },
     fail: "./service.mjs#fail", unsure: "./service.mjs#unsure",
@@ -127,11 +127,13 @@ try {
   const submissions: string[] = [];
   const queries: string[] = [];
   const owner = await existing();
+  await owner.manage("pause-limit", { name: "cpu" });
   const original = owner.health.instance;
   assert(typeof original === "string");
   const replacement = randomUUID();
   let switched = false;
   let leaked = false;
+  let droppedStatus: number | undefined;
   await using relay = createServer((req, res) => {
     if (switched) {
       leaked ||= !!req.headers.authorization || req.url !== "/health";
@@ -168,9 +170,12 @@ try {
       res.writeHead(403, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
       return res.end(JSON.stringify({ error: "查询授权失效" }));
     }
-    const upstream = request("http://" + connect + req.url, { method: req.method, headers: req.headers }, reply => {
-      if (req.method === "PUT" && submissions.length === 1) {
-        assert.equal(reply.statusCode, 200, "必须先受理再丢回执");
+    const drop = req.method === "PUT" && submissions.length === 1;
+    const upstream = request("http://" + connect + req.url, {
+      method: req.method, headers: req.headers, signal: AbortSignal.timeout(6000),
+    }, reply => {
+      if (drop) {
+        droppedStatus = reply.statusCode;
         reply.resume();
         return res.destroy();
       }
@@ -181,6 +186,7 @@ try {
     req.pipe(upstream);
   });
   assert.equal(await node("service.mjs", connect, await listen(relay), await address()), "");
+  assert.equal(droppedStatus, 200, "必须先受理再丢回执");
   assert.deepEqual(submissions.slice(1), [
     "/jobs/wrong-action", "/jobs/echo-auth", "/jobs/wrong-poll", "/jobs/unused", "/jobs/revoked",
   ]);

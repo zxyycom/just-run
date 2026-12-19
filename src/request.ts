@@ -1,9 +1,10 @@
 import { createExpansion, merge } from "../plugins/dsl/expansion.ts";
 import parseYaml from "../plugins/yaml.ts";
 import { asJson, nested, slotsOf } from "./bindings.ts";
-import { child, object, readQuotas, type Binding, type Json, type Schedule, type Task } from "./model.ts";
+import { child, object, type Binding, type Json, type Schedule, type Task } from "./model.ts";
+import { readSchedule } from "./resource-policy.ts";
 
-export { readQuotas };
+export { readQuotas } from "./model.ts";
 
 // 解析请求和回执共同遵守的 JSON 键约束；大小和业务结构由各自的入口校验。
 export function parseJson(text: string): Json {
@@ -51,20 +52,6 @@ function fields(value: Record<string, Json>, allowed: string[], path: string): v
   for (const key of Object.keys(value)) {
     if (!allowed.includes(key)) throw new Error(child(path, key) + "：未知字段");
   }
-}
-
-function readSchedule(value: Json): Schedule {
-  if (!object(value)) throw new Error("/schedule：需要对象");
-  fields(value, ["limits", "priority"], "/schedule");
-  const schedule: Schedule = {};
-  if ("limits" in value) schedule.limits = readQuotas(value.limits, "/schedule/limits", "limits");
-  if ("priority" in value) {
-    if (typeof value.priority !== "number" || !Number.isSafeInteger(value.priority)) {
-      throw new Error("/schedule/priority：需要安全整数");
-    }
-    schedule.priority = value.priority;
-  }
-  return schedule;
 }
 
 type Slots = ReadonlyMap<string, Pick<Binding, "slots" | "callbacks" | "opaque">>;

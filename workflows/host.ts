@@ -11,6 +11,7 @@ import { openHost } from "../src/host.ts";
 
 const root = await mkdtemp(join(tmpdir(), "jr-host-"));
 const file = (name: string) => join(root, name);
+process.env.JR_HOME = file("home");
 const config = file("host.json");
 const initial = { module: "./first.mjs", version: "1", uses: { cpu: 1 }, slots: ["/from"] };
 const settings = {
@@ -88,11 +89,23 @@ async function recovery() {
     await wait(host, "old", v => v.items[2].status === "cancelled");
     await assert.rejects(host.manage("register", { name: "job", alias: "next", module: "./first.mjs" }), { statusCode: 400 });
     await host.manage("register", { name: "job", alias: "next" });
-    await host.manage("set-limit", { name: "cpu", value: 0 });
+    await host.manage("pause-limit", { name: "cpu" });
     await host.close();
     assert.equal(await history(), "发a;");
     // 旧版逐批内联，目录已换到 2；按原单接续和排队的两项仍须使用 1。
     const legacy = JSON.parse(await readFile(file(settings.state), "utf8"));
+    // 摘要可读但事实矛盾：不得重新派发原单，也不得把尚未完成的调用交付为成功。
+    for (const fault of ["missing", "conflict"]) {
+      const damaged = structuredClone(legacy);
+      if (fault === "missing") damaged.data.calls = [];
+      else damaged.data.batches[0].items[0].outcome = { status: "done", result: "虚假成功" };
+      damaged.checksum = hash("sha256", JSON.stringify(damaged.data));
+      const content = JSON.stringify(damaged);
+      await writeFile(file(settings.state), content);
+      await assert.rejects(openHost(config), fault === "missing" ? /票据缺少对应/ : /完成回执与原调用/);
+      assert.equal(await readFile(file(settings.state), "utf8"), content, "启动失败应保留原快照");
+    }
+    assert.equal(await history(), "发a;");
     legacy.data.batches[0].versions = { job: "1", echo: "local" };
     delete legacy.data.revisions;
     legacy.checksum = hash("sha256", JSON.stringify(legacy.data));
@@ -103,9 +116,11 @@ async function recovery() {
     await wait(host, "old", v => v.items[0].status === "done");
     assert.equal(await history(), "发a;查17;");
     assert.equal((await host.query("old")).status, "paused");
+    const expanded = await host.manage("set-limit", { name: "cpu", value: 2 });
+    assert.partialDeepStrictEqual(expanded, { limits: { cpu: 2 }, pausedLimits: ["cpu"] });
     await host.submit("new", { run: { $job: "d" } });
-    await wait(host, "new", v => v.items[0].reasons.some(reason => reason.limit === 0));
-    await host.manage("set-limit", { name: "cpu", value: 1 });
+    await wait(host, "new", v => v.items[0].reasons.some(reason => reason.name === "cpu" && reason.limit === 2 && reason.paused));
+    await host.manage("resume-limit", { name: "cpu" });
     const next = await wait(host, "new");
     assert.deepEqual(next.items.map(i => "result" in i && i.result), ["v2:d"]);
     await host.control("old", "resume", "b");
@@ -143,24 +158,25 @@ async function shared(restart: boolean) {
   const name = restart ? "重启" : "在线";
   const request = { tasks: [{ id: "p", run: { $job: name } }] };
   await writeFile(config, JSON.stringify({ state, log: ".", init: {
-    limits: { cpu: 0 }, plugins: { job: { module: "./shared.mjs", uses: { cpu: 1 } } },
+    limits: { cpu: 1 }, plugins: { job: { module: "./shared.mjs", uses: { cpu: 1 } } },
   } }));
   let host = await openHost(config);
   try {
+    await host.manage("pause-limit", { name: "cpu" });
     await host.submit("A", request);
-    await host.submit("B", request);
+    // B 自己不能取得 CPU。只有接在 A 的同键调用上，才能在 A 退出后取得结果。
+    await host.submit("B", { ...request, schedule: { limits: { cpu: 0 } } });
     await host.control("A", "pause");
-    const { calls } = JSON.parse(await readFile(file(state), "utf8")).data;
-    assert.equal(calls.length, 1);
-    assert.equal(Object.keys(calls[0].positions).length, 2, "停止前已共享");
     if (restart) await host.control("B", "pause", "p");
     await host.control("A", "stop");
     await wait(host, "A", v => v.status === "cancelled");
     if (restart) {
       await host.close();
       host = await openHost(config);
+    } else {
+      await host.manage("unload", { name: "job" });
     }
-    await host.manage("set-limit", { name: "cpu", value: 1 });
+    await host.manage("resume-limit", { name: "cpu" });
     if (restart) {
       await host.submit("other", { run: { $job: "补位" } });
       await wait(host, "other");
@@ -169,6 +185,7 @@ async function shared(restart: boolean) {
     }
     const result = await wait(host, "B");
     assert.deepEqual(result.items.map(i => "result" in i && i.result), [name]);
+    if (!restart) await assert.rejects(host.control("B", "rerun"), { statusCode: 409 });
     assert.equal((await host.query("A")).status, "cancelled");
     assert.equal((await history()).split(name + ";").length - 1, 1);
     console.log(name + "：原批暂停后退出，共享项只开始一次，B 取得结果");
@@ -214,7 +231,10 @@ async function sharedOrigin() {
     const restricted = saved();
     await host.report("event", { source: "change", object: "a", sequence: 1 });
     await restricted;
-    const trigger = (await host.list(1, 1)).items[0].id;
+    const info = await host.manage("inspect", {});
+    assert("triggers" in info);
+    const trigger = info.triggers.find(rule => rule.name === "limited")?.lastId;
+    assert(trigger);
     await host.manage("register", { name: "main", alias: "next" });
     for (const [id, owner] of [["version", "A"], ["grant", trigger]]) {
       await host.submit(id, { run: run(id), schedule: { limits: { cpu: 0 } } });
@@ -235,10 +255,11 @@ async function sharedOrigin() {
 
 async function failures() {
   settings.state = "isolated.json";
-  settings.init.limits.cpu = 0;
+  settings.init.limits.cpu = 1;
   await save();
   let host = await openHost(config);
   try {
+    await host.manage("pause-limit", { name: "cpu" });
     await host.submit("held", { run: { $job: "z" } });
     await wait(host, "held", v => v.items[0].reasons.length > 0);
     await host.close();
@@ -252,7 +273,7 @@ async function failures() {
     await host.close();
     await writeFile(file("first.mjs"), first);
     host = await openHost(config);
-    await host.manage("set-limit", { name: "cpu", value: 1 });
+    await host.manage("resume-limit", { name: "cpu" });
     await wait(host, "held");
     assert((await history()).endsWith("发z;"));
     console.log("改版拒绝改投、其余项可用，原模块归位后恢复");

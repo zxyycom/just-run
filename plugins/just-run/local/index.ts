@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { preflight } from "../../../src/bindings.ts";
 import { loadConfig, readDocument } from "../../../src/config.ts";
 import { readProjectDefinition, requireProject } from "../../../src/manifest.ts";
-import type { Dispatch, Invocation, Quotas } from "../../../src/model.ts";
+import type { Quotas } from "../../../src/model.ts";
 import { loadProjectRequest } from "../../../src/project.ts";
 import { expandRequest } from "../../../src/request.ts";
 import { createRuntime } from "../../../src/runtime.ts";
@@ -10,34 +10,7 @@ import { command } from "../terminal.ts";
 
 async function localDispatch(limits: Quotas) {
   const { createScheduler } = await import("../../../src/scheduler.ts");
-  const scheduler = createScheduler(limits);
-
-  // 单次命令没有调额入口。只比较单项与上限，其他项暂时占用的额度可以归还。
-  function checkInitial({ id, action, binding, schedule }: Pick<Invocation, "id" | "action" | "binding" | "schedule">) {
-    for (const [name, amount] of Object.entries(binding.uses ?? {})) {
-      const batch = schedule.limits;
-      const limit = batch && Object.hasOwn(batch, name) ? Math.min(limits[name], batch[name]) : limits[name];
-      if (amount > limit) {
-        throw new Error(id + " $" + action + "：初始额度不足，" + name + " 需要 " + amount + "，上限 " + limit);
-      }
-    }
-  }
-
-  return {
-    ...scheduler,
-    check(tasks, registry, batchId, schedule) {
-      scheduler.check(tasks, registry, batchId, schedule);
-      for (const { id, action } of tasks) {
-        const binding = registry.get(action);
-        if (binding) checkInitial({ id, action, binding, schedule });
-      }
-    },
-    execute(info, start) {
-      // 嵌套调用按需取值，未访问的分支不要求现在就能开始。
-      if (info.path.length > 2) checkInitial(info);
-      return scheduler.execute(info, start);
-    },
-  } satisfies Dispatch;
+  return createScheduler(limits);
 }
 
 // 父项持有子项所需的额度时，单项都没超限，但进程可能只剩无法兑现的等待。
@@ -71,8 +44,14 @@ async function prepare({ target, input, config, version }: LocalInput) {
     prepared = { ...bindings, request: expandRequest(raw, bindings.registry), load: undefined };
   }
   const { registry, limits, request: { tasks, schedule } } = prepared;
-  const managed = limits !== undefined || schedule !== undefined
-    || [...registry.values()].some(binding => binding.uses !== undefined);
+  let managed = limits !== undefined || schedule !== undefined;
+  if (!managed) {
+    for (const binding of registry.values()) {
+      if (binding.uses === undefined) continue;
+      managed = true;
+      break;
+    }
+  }
   const dispatch = managed ? await localDispatch(limits ?? {}) : undefined;
   const batchId = randomUUID();
   return { tasks, schedule, registry, dispatch, batchId, load: prepared.load };

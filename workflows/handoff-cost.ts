@@ -36,7 +36,7 @@ const listen = "127.0.0.1:" + address.port;
 await port[Symbol.asyncDispose]();
 await writeFile(config, JSON.stringify({
   listen, state: "state.json", auth: { adminTokenEnv: tokenEnv },
-  init: { limits: { gate: 0 }, plugins: {
+  init: { limits: { gate: 1 }, plugins: {
     hosted: probe, bulk: probe + "#payload", held: { module: probe + "#payload", uses: { gate: 1 } },
   } },
 }));
@@ -102,6 +102,7 @@ async function measureReceipts(client: Awaited<ReturnType<typeof connect>>) {
   const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
   for (const size of [109, 107781]) {
     const id = "batch-" + String(size).padStart(6, "0");
+    await client.manage("pause-limit", { name: "gate" });
     await client.submit(id, { tasks: [
       { id: "first", run: { $bulk: size } }, { id: "last", run: { $held: 1 } },
     ] });
@@ -123,11 +124,10 @@ async function measureReceipts(client: Awaited<ReturnType<typeof connect>>) {
       projected += bytes({ id, status: receipt.status });
       if (polls === 1 || polls === 4) samples.push({ polls, full, projected });
     }
-    await client.manage("set-limit", { name: "gate", value: 1 });
+    await client.manage("resume-limit", { name: "gate" });
     // 只对照相同轮数的受控窗口 + 一次完整终态，不含放行到结算间不确定的查询。
     const done = await client.wait(id, signal);
     assert.partialDeepStrictEqual(done, { id, status: "done", items: [first, { id: "last", status: "done", result: "x" }] });
-    await client.manage("set-limit", { name: "gate", value: 0 });
     const finalBytes = bytes(done);
     for (const sample of samples) console.log(JSON.stringify({
       size, polls: sample.polls, repeatedResultBytes: size * sample.polls, finalBytes,

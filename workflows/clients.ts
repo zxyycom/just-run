@@ -235,7 +235,7 @@ const auth = { tokenEnv: "JR_INTEROP_USER", adminTokenEnv: "JR_INTEROP_ADMIN" };
 const config = file("test.yaml");
 await copyFile(join(distribution, "examples/plugins/count.mjs"), file("count.mjs"));
 await writeFile(config, JSON.stringify({ listen: address, state: "snapshot.json", auth, init: {
-  limits: { cpu: 0 }, plugins: {
+  limits: { cpu: 1 }, plugins: {
     count: { module: "./count.mjs" }, echo: { module: "./echo.mjs" }, held: { module: "./echo.mjs", uses: { cpu: 1 } },
   },
 } }));
@@ -255,12 +255,16 @@ const service = await serve(config);
 try {
   const connection = { address, instance: service.instance };
   const admin = await connect({ config, tokenEnv: auth.adminTokenEnv });
-  const puts: string[] = [];
+  await admin.manage("pause-limit", { name: "cpu" });
+  const puts: { url: string; status?: number }[] = [];
   await using relay = createServer((req, res) => {
-    const upstream = request("http://" + address + req.url, { method: req.method, headers: req.headers }, reply => {
-      if (req.method === "PUT") {
-        assert.equal(reply.statusCode, 200);
-        puts.push(req.url!);
+    const put: typeof puts[number] | undefined = req.method === "PUT" ? { url: req.url! } : undefined;
+    if (put) puts.push(put);
+    const upstream = request("http://" + address + req.url, {
+      method: req.method, headers: req.headers, signal: AbortSignal.timeout(5000),
+    }, reply => {
+      if (put) {
+        put.status = reply.statusCode;
         reply.resume();
         return res.destroy();
       }
@@ -312,7 +316,7 @@ try {
     }
     assert.deepEqual((await calls()).slice(before), [value, null, "failed", "unconfirmed"]);
   }
-  assert.deepEqual(puts, ["/jobs/lost-py", "/jobs/lost-rs"]);
+  assert.deepEqual(puts, [{ url: "/jobs/lost-py", status: 200 }, { url: "/jobs/lost-rs", status: 200 }]);
   console.log("两个文档示例、双向续查、实际执行次数、首包丢失、鉴权、实例、停止等待、超时和业务状态通过");
 } finally {
   await service.close();

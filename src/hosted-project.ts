@@ -7,6 +7,7 @@ import type { ProjectDefinition } from "./manifest.ts";
 import { compose, type Binding, type Quotas } from "./model.ts";
 import { runComposition, selectAction } from "./project.ts";
 import { expandRequest } from "./request.ts";
+import { compileResourceDemand } from "./resource-policy.ts";
 
 type Selected = Awaited<ReturnType<typeof selectAction>>;
 // 首次激活和归档恢复共用同一份已解析的调用树。保留组合的展开结果、槽位及实例名，
@@ -78,7 +79,15 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
       expanded = expandRequest(raw, slots, { deferUnknown: true });
     }
 
-    checkLimits(expanded.schedule?.limits, file + " schedule.limits");
+    if (expanded.schedule) {
+      try {
+        const demand = compileResourceDemand(limits, expanded.schedule);
+        // 图可能合法，但某个已声明动作的初始份数在换算时溢出。
+        for (const [, child] of children) if (child.settings.uses) demand(child.settings.uses);
+      } catch (error) {
+        throw new Error(file + " schedule：" + (error instanceof Error ? error.message : "资源策略无效"), { cause: error });
+      }
+    }
     preflight(expanded.tasks, slots);
     if (settings.readOnly && expanded.tasks.some(task => !slots.get(task.action)?.readOnly)) {
       throw new Error(file + "：只读组合只能调用只读动作");

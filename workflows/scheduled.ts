@@ -77,19 +77,20 @@ async function batches() {
 }
 
 async function nested() {
-  const scheduler = createScheduler({ cpu: 1, gpu: 0 });
+  const scheduler = createScheduler({ cpu: 1, gpu: 1 });
+  scheduler.pauseLimit("gpu", true);
   const events: string[] = [];
   const parent: Plugin = {
     async default(input, ctx) {
       assert(object(input));
       events.push("+父");
       const denied = ctx.setUsage({ gpu: 1 });
-      assert(!denied.ok);
-      assert.deepEqual(denied.reasons, [{ name: "gpu", scope: "shared", used: 0, limit: 0, amount: 1 }]);
+      assert(!denied.ok && denied.paused && !denied.exceeded);
+      assert.deepEqual(denied.reasons, [{ name: "gpu", scope: "shared", used: 0, limit: 1, amount: 1, paused: true }]);
       events.push("等 GPU");
       await ctx.wait();
       events.push("重试");
-      assert(ctx.setUsage({ gpu: 1 }).ok, "调额后应能重试");
+      assert(ctx.setUsage({ gpu: 1 }).ok, "恢复后应能重试");
       assert.equal(scheduler.usage().cpu, 0, "替换占用后应归还 CPU");
       assert.equal(scheduler.usage().gpu, 1);
 
@@ -119,7 +120,7 @@ async function nested() {
   assert.equal(events.at(-1), "等 GPU", "额度未变时不得提前重试");
   assert.equal(scheduler.usage().cpu, 1, "申请失败和等待都应保留原占用");
   assert.equal(scheduler.usage().gpu, 0);
-  scheduler.setLimit("gpu", 1);
+  scheduler.pauseLimit("gpu", false);
   assert.deepEqual(await run, [{ id: "job", result: 42 }]);
   assert.deepEqual(events, ["+父", "等 GPU", "重试", "父让出", "+子", "-子", "-父"]);
   assert.equal(scheduler.usage().gpu, 0);
@@ -131,7 +132,8 @@ async function partialRecovery() {
   const registry = new Map<string, Binding>([["work", {
     version: "1", uses: { gpu: 1 }, plugin: { default(input) { started.push(input); return input; } },
   }]]);
-  const queue = createScheduler({ gpu: 0 });
+  const queue = createScheduler({ gpu: 1 });
+  queue.pauseLimit("gpu", true);
   const first = createRuntime(registry, [], queue);
   const stop = new AbortController();
   const run = (runtime: typeof first, id: string, signal?: AbortSignal) =>
@@ -145,8 +147,9 @@ async function partialRecovery() {
   const restored = createScheduler({}, queue.snapshot());
   const runtime = createRuntime(registry, first.snapshot(), restored);
   const selected = (ids: string[]) => restored.inspect(new Set(ids)).map(row => row.batchId + ":" + row.status);
+  assert.deepEqual(restored.pausedLimits(), ["gpu"]);
+  restored.pauseLimit("gpu", false);
   assert.deepEqual(selected(["c", "a", "b"]), ["b:pending", "a:pending", "c:pending"]);
-  restored.setLimit("gpu", 1);
   await run(runtime, "c");
   assert.deepEqual(selected(["c", "b"]), ["b:pending", "c:succeeded"], "未接回的高优先级项不能占票或挡住补位");
   assert.throws(() => restored.cleanup("b"), /终态/);
@@ -160,7 +163,8 @@ async function partialRecovery() {
 }
 
 async function sharedScopes() {
-  const queue = createScheduler({ cpu: 0 });
+  const queue = createScheduler({ cpu: 1 });
+  queue.pauseLimit("cpu", true);
   const starts: Json[] = [];
   const registry = new Map<string, Binding>([["work", {
     version: "1", uses: { cpu: 1 }, plugin: {
@@ -174,12 +178,12 @@ async function sharedScopes() {
   await until(() => engine.status("jobs", "b") === "queued");
   policy.limits.cpu = 2;
   assert.throws(() => queue.check([], registry, "jobs", policy), /不一致/);
+  queue.pauseLimit("cpu", false);
   queue.pause("jobs", "a");
   assert.equal(queue.inspect()[0].status, "pending", "仍有等待者时共享调用应可以补位");
   queue.block("jobs");
   queue.pause("jobs", "b");
   queue.unblock("jobs");
-  queue.setLimit("cpu", 1);
   await setImmediate();
   assert.deepEqual(starts, [], "解除批次暂停不可抵消逐项暂停");
   queue.resume("jobs", "b");
@@ -197,7 +201,10 @@ async function sharedScopes() {
 }
 
 async function quotaWait() {
-  const scheduler = createScheduler({ cpu: 1, gpu: 0, memory: 0 });
+  const scheduler = createScheduler({ cpu: 1, gpu: 1, memory: 1 });
+  const signal = new AbortController().signal;
+  const gpu = await scheduler.hold("device", { gpu: 1 }, signal);
+  const memory = await scheduler.hold("model", { memory: 1 }, signal);
   const attempts: string[][] = [];
   const runtime = createRuntime(new Map([["work", {
     version: "1", uses: { cpu: 1 }, plugin: { key: input => input, async default(input, ctx) {
@@ -205,8 +212,9 @@ async function quotaWait() {
         const result = ctx.setUsage({ gpu: 1, memory: 1 });
         if (result.ok) return input;
         assert(retry < 2, "两份额度归还后不应再等待");
-        attempts.push(result.reasons.map(r => r.name));
-        if (retry === 1) scheduler.setLimit("gpu", 1); // 申请失败与 wait 之间
+        assert(!result.exceeded, "余量不足或暂停不能误报超限");
+        attempts.push(result.reasons.map(r => r.name).sort());
+        if (retry === 1) gpu.release(); // 申请失败与 wait 之间
         await ctx.wait();
       }
     } },
@@ -224,19 +232,19 @@ async function quotaWait() {
   peer.abort();
   await detached;
   assert.equal(attempts.length, 1, "原位置未暂停，其他位置加入、恢复或退出都不应触发重试");
-  scheduler.setLimit("memory", 1);
+  memory.release();
   await job;
   assert.deepEqual(attempts[1], ["gpu"], "第二项额度变化也应触发重试");
 
   attempts.length = 0;
-  scheduler.setLimit("gpu", 0);
+  scheduler.pauseLimit("gpu", true);
   const stop = new AbortController();
   const cancelled = assert.rejects(runtime.run([task("stop", "work")], "B", stop.signal), { name: "AbortError" });
   await until(() => attempts.length > 0);
   scheduler.block("B");
-  scheduler.setLimit("gpu", 1);
+  scheduler.pauseLimit("gpu", false);
   await setImmediate();
-  assert.equal(attempts.length, 1, "暂停期间额度归还也不能让插件重试");
+  assert.equal(attempts.length, 1, "批次暂停期间恢复额度池也不能让插件重试");
   stop.abort();
   await cancelled;
   assert.equal(scheduler.usage().cpu, 0, "暂停期间取消 wait 也须结束并结算原占用");
@@ -289,8 +297,10 @@ async function availability() {
   let saved: { calls: Json; scheduler: unknown } | undefined;
   const runtime = createRuntime(new Map([["use", {
     version: "1", uses: { cpu: 60 },
-    plugin: { default(_, ctx) {
-      assert(!ctx.setUsage({ cpu: 91 }).ok, "共享有余额，批内上限仍生效");
+    plugin: { async default(_, ctx) {
+      const denied = ctx.setUsage({ cpu: 91 });
+      assert(!denied.ok && denied.exceeded && denied.reasons[0].scope === "batch", "共享有余额，批内上限仍生效");
+      await assert.rejects(ctx.requestUsage({ cpu: 91 }, { id: "over-batch" }), { code: "exceeded" });
       assert(ctx.setUsage({ cpu: 80 }).ok);
       return null;
     } },

@@ -148,9 +148,21 @@ export function createRuntime(
       delete prior?.deferred;
     }
     record.childBatchOf = owner;
+    if (record.origin) dispatch?.linkBatch?.(record.callId, record.origin.path);
     const group = batch(owner);
     (group.children ??= new Set()).add(record.callId);
     delete group.deferred;
+  }
+
+  // 迟到的结算不能移除已经由同键重试接管的记录。
+  function finish(record: Call, status: "failed" | "cancelled") {
+    record.state = { status };
+    if (record.key && shared.get(record.key) === record) shared.delete(record.key);
+  }
+
+  // 降额淘汰初次申请时，调度票和调用必须同步结束，包括尚未接回的原单。
+  function rejectQueued(record: Call) {
+    if (record.state.status === "queued") finish(record, "failed");
   }
 
   for (const record of snapshot.map(readCall)) {
@@ -165,7 +177,7 @@ export function createRuntime(
       const [batchId] = at === keys[0] ? owner : pathOf(at);
       register(at, { batchId, description: record.positions[at], call: record });
     }
-    dispatch?.recover(record.callId, owner, record.action, record.version, record.state.status);
+    dispatch?.recover(record.callId, owner, record.action, record.version, record.state.status, () => rejectQueued(record));
     if (record.key && record.state.status !== "failed" && record.state.status !== "cancelled") {
       if (shared.has(record.key)) throw new Error("调用快照存在重复的共享键");
       shared.set(record.key, record);
@@ -208,7 +220,6 @@ export function createRuntime(
   };
   const audiences = new WeakMap<Call, Audience>();
   function watch(record: Call, parent: Call | undefined, path: string[], signal: AbortSignal) {
-    if (!originFor) return record.key && dispatch?.watch?.(record.callId, path, signal);
     const observe = dispatch?.watch;
     if (!observe) return;
     const source = parent && audiences.get(parent);
@@ -447,7 +458,7 @@ export function createRuntime(
         function managed(): Lease {
           healthy();
           signal.throwIfAborted();
-          if (!execution?.lease) throw new Error(location + "：仅调度执行期间可使用 setUsage 和 wait");
+          if (!execution?.lease) throw new Error(location + "：仅调度执行期间可使用 setUsage、requestUsage、cancelUsage 和 wait");
           return execution.lease;
         }
         async function access(expression: Json, explicit: boolean, replacement?: Json) {
@@ -495,12 +506,15 @@ export function createRuntime(
           [compose](tasks, local, policy, alias = "", localLoad?: Load) {
             signal.throwIfAborted();
             if (!record?.origin || record.state.status !== "running") throw new Error(location + "：只能在执行期间运行组合");
-            // 父批已有批内额度时不能换批绕过上限；冲突的 limits 由调度器按同批规则拒绝。
+            // 不能换批绕过原上限或替换原映射。合并后有冲突时由调度器按同批规则拒绝。
             let base = record.origin.path;
             let effective = schedule;
             if (policy && Object.keys(policy).length) {
-              if (Object.keys(schedule.limits ?? {}).length) {
+              const remapping = (schedule.resources || schedule.map) && (policy.resources || policy.map);
+              if (Object.keys(schedule.limits ?? {}).length || remapping) {
                 effective = { ...schedule, limits: { ...schedule.limits, ...policy.limits } };
+                if (policy.resources) effective.resources = { ...schedule.resources, ...policy.resources };
+                if (policy.map) effective.map = { ...schedule.map, ...policy.map };
               } else {
                 childBatch(record, records.get(base[0])?.call.childBatchOf ?? base[0]);
                 base = [record.callId];
@@ -526,6 +540,11 @@ export function createRuntime(
             if (result.ok) progressRevision++;
             return result;
           },
+          async requestUsage(uses, options) {
+            await managed().requestUsage(uses, options);
+            progressRevision++;
+          },
+          cancelUsage(id) { return managed().cancelUsage(id); },
           async wait() { await managed().wait(); },
           fail(reason) {
             healthy();
@@ -564,6 +583,10 @@ export function createRuntime(
         let scope = caller;
         const id = origin.path[0];
         const crossing = id !== caller.batchId || (parents.length > 0 && JSON.stringify(origin.path) !== at);
+        if (!originFor && id !== caller.batchId) {
+          const original = dispatch?.registeredPolicy?.(id);
+          if (original) scope = environment(id, caller.frozen, original, caller.load);
+        }
         if (originFor && crossing) {
           const group = records.get(id)?.call;
           const owner = originFor(id, group?.childBatchOf);
@@ -612,13 +635,9 @@ export function createRuntime(
         const resume = !fresh && !binding[compose];
         if (resume && (progress == null || !plugin.resume)) {
           record.state = { status: "unconfirmed" };
+          dispatch?.unconfirmed?.(record.callId);
           await save();
           throw new Error(location + "：调用可能已发，缺少接续身份或 resume，须核对后再处理");
-        }
-
-        function finish(status: "failed" | "cancelled") {
-          record.state = { status };
-          if (record.key) shared.delete(record.key);
         }
 
         async function start(lease?: Lease): Promise<Json> {
@@ -640,7 +659,8 @@ export function createRuntime(
             cancelling = save().then(() => cancel(identity, ctx)).then(() => true, () => false);
           }
           try {
-            if (signal.aborted) stop();
+            // 获配到进入动作之间可能已由 cancelQueued 结算，不能再走运行中取消。
+            if (signal.aborted && record.state.status !== "cancelled") stop();
             signal.throwIfAborted();
             signal.addEventListener("abort", stop, { once: true });
             record.state = { status: "running" };
@@ -665,26 +685,32 @@ export function createRuntime(
               if (!signal.aborted && !binding[compose] && record.progress === undefined) {
                 record.state = { status: "unconfirmed" };
               }
-            } else if (!signal.aborted && !failure && (record.progress === undefined || confirmed)) finish("failed");
+            } else if (!signal.aborted && !failure && (record.progress === undefined || confirmed)) finish(record, "failed");
             throw error;
           } finally {
             signal.removeEventListener("abort", stop);
             execution.lease = undefined;
             // 主函数退出且外部取消（如需）成功后才能结算；否则保持待核对。
-            if (cancelling && await cancelling && !unsettledChild) finish("cancelled");
+            if (cancelling && await cancelling && !unsettledChild) finish(record, "cancelled");
+            // 保存进度后异常退出的原单可由 resume 接回；在接回之前不能假定它会自行释放。
+            if (record.state.status === "unconfirmed" || (record.state.status === "running" && !signal.aborted && !failure)) {
+              dispatch?.unconfirmed?.(record.callId);
+            }
             if (checkpoint && !failure) await save();
           }
         }
 
         if (!dispatch) return start();
+        let admissionFailed = false;
         const info: Invocation = {
           callId: record.callId, batchId: origin.path[0], id: origin.path[1], path: origin.path,
           action: instance, binding, schedule, signal, checkpoint: checkpoint && save,
+          rejectQueued() { admissionFailed = true; rejectQueued(record); },
           retain: () => !!failure || ["queued", "running", "unconfirmed"].includes(record.state.status),
         };
         // 和调度器的 stop 在同一次 abort 中更新；快照不能看到“已停票 + 待发调用”。
         function cancelQueued() {
-          if (signal.reason !== "shutdown" && record.state.status === "queued") finish("cancelled");
+          if (signal.reason !== "shutdown" && record.state.status === "queued") finish(record, "cancelled");
         }
         if (signal.aborted) cancelQueued();
         else signal.addEventListener("abort", cancelQueued, { once: true });
@@ -692,7 +718,7 @@ export function createRuntime(
           return await dispatch.execute(info, start);
         } catch (error) {
           healthy();
-          if (checkpoint && record.state.status === "cancelled") await save();
+          if (checkpoint && (record.state.status === "cancelled" || admissionFailed)) await save();
           throw error;
         } finally {
           signal.removeEventListener("abort", cancelQueued);

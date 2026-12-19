@@ -1,7 +1,7 @@
 // 独立仓根目录：node workflows/faults.ts。仅使用临时宿主、合成字节和两个回环站点。
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { copyFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,6 +14,7 @@ import { object, type Binding, type Json, type Plugin } from "../src/model.ts";
 
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-faults-"));
 const file = (name: string) => join(dir.path, name);
+process.env.JR_HOME = file("home");
 await using a = await upstream();
 await using b = await upstream();
 const poll = Promise.withResolvers<void>();
@@ -89,7 +90,7 @@ function classify(result: { reply: unknown } | { error: unknown }) {
   }
 }
 
-const common = { version: "1", root: dir.path, authorize: () => true };
+const common = { version: "1", root: dir.path, authorize: () => true, timeoutMs: 8000 };
 function generate(origin: string, faults?: { account?: string; classify: typeof classify }) {
   return createGenerate({
     ...common, origin, model: "demo", module: channel, maxMedia: 1, uploads: { images: ["ref"] },
@@ -152,6 +153,8 @@ const raw = /synthetic-key-only|sensitive-fixture|stop-all|X9[123]|UNPAID|INVALI
 async function privacy(state: string) {
   assert.doesNotMatch(JSON.stringify([await inspect(), await host.list(0, 100)]), raw);
   assert.doesNotMatch(await readFile(file(state), "utf8"), raw, state);
+  const journal = file(state + ".journal");
+  for (const name of await readdir(journal)) assert.doesNotMatch(await readFile(join(journal, name), "utf8"), raw, state);
 }
 
 async function recovery() {
@@ -255,6 +258,8 @@ async function accounts() {
   await wait("new", "expired", i => i.status === "failed");
   const invalid = (await inspect()).faults.find(f => f.reason === "credential-invalid");
   assert(invalid?.stopped && invalid.name !== a.origin && invalid.name !== "account-A");
+  // 关机合并会清掉运行中的增量，重启后单查快照看不到曾经写出的原始账号错误。
+  await privacy("accounts.json");
   // 重建同名同版本实例；换临时模块路径以避开 Node 的 import 缓存，内容和配置摘要不变。
   await host.close();
   plugins.set("two", generate(a.origin, { classify }).plugin);
@@ -335,7 +340,10 @@ async function options() {
   await mkdir(file("off.json"));
   await assert.rejects(restore(a.origin), { statusCode: 503 });
   await assert.rejects(host.close(), /保存失败/);
-  host = await open("stopped.json");
+  // 恢复原主文件与同代增量的配对，不能把检查点当作最新状态单独重开。
+  await rename(file("off.json"), file("obstruction"));
+  await rename(file("stopped.json"), file("off.json"));
+  host = await open("off.json");
   assert.deepEqual((await inspect()).faults, [offline]);
   assert.deepEqual(a.submissions.slice(before), ["first", "second", "third", "down"]);
   await restore(a.origin);

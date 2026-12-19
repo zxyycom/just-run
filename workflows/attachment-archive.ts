@@ -141,7 +141,7 @@ try {
 let now = 100;
 const clock = { now: () => now, schedule: () => () => {} };
 const tick = (at: string | number) => ({ run: { $tick: { at, time: { $bridge: {} } } } });
-await put("poll.yaml", { state: "poll.json", log: "access.log", init: { limits: { gate: 0 } } });
+await put("poll.yaml", { state: "poll.json", log: "access.log", init: { limits: { gate: 1 } } });
 await put("source/jr.yaml", {
   name: "clock", defaultService: "main", limits: { gate: 1 },
   exports: {
@@ -154,6 +154,7 @@ await put("source/jr.yaml", {
 const open = () => openHost(file("poll.yaml"), clock);
 host = await open();
 try {
+  await host.manage("pause-limit", { name: "gate" });
   for (const version of ["X", "Y", "Z"]) {
     await put("source/tick.mjs", `
       export default async ({at, time}, ctx) => {
@@ -174,7 +175,7 @@ try {
   await host.close();
   await rename(file("source"), file("shelved"));
   host = await open();
-  await host.manage("set-limit", { name: "gate", value: 1 });
+  await host.manage("resume-limit", { name: "gate" });
   const end = Date.now() + 5000;
   while ((await host.list(0, 3)).total < 2) {
     if (Date.now() > end) assert.fail("未恢复只由待办引用的 Y");

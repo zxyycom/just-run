@@ -4,7 +4,7 @@ import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { object } from "./model.ts";
 import { pnpmProject, pnpmVersion, withPnpmState } from "./pnpm-state.ts";
-import { openStore } from "./store.ts";
+import { lockStore } from "./store.ts";
 
 type Operation = {
   directory: string;
@@ -89,7 +89,7 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>): Pr
   }
   const project = await pnpmProject(input.directory);
   // 只借用根清单的进程互斥端点，不经 store 写入。根清单尚不存在时也使用同一把锁。
-  const guard = await openStore(join(project.root, "package.json")).catch(cause => {
+  const guard = await lockStore(join(project.root, "package.json")).catch(cause => {
     throw new Error(project.root + "：无法独占 pnpm 工作区，请检查并行操作后重试", { cause });
   });
   try {
@@ -117,6 +117,6 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>): Pr
     if (target) args.push("--", target);
     return await withPnpmState(project, !!frozenLockfile, () => run(args), apply);
   } finally {
-    await guard.close();
+    await guard.unlock();
   }
 }

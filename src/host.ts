@@ -1,6 +1,7 @@
 import { hash, randomUUID } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { advanceSequence } from "../plugins/events/index.ts";
 import { openAttachments } from "./attachments.ts";
 import type { TriggerClock, TriggerObservation, TriggerRecord } from "../vendor/scheduler-core/src/triggers.ts";
@@ -11,9 +12,10 @@ import { readFaultState, type FaultState } from "./faults.ts";
 import { createHostTriggers, type TriggerHost } from "./host-triggers.ts";
 import { object, type Binding, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
+import { compileResourceDemand } from "./resource-policy.ts";
 import { createRuntime, UnconfirmedCall, type Call } from "./runtime.ts";
 import { createScheduler } from "./scheduler.ts";
-import { openStore } from "./store.ts";
+import { openStore, prepareSnapshot } from "./store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 
 type Operation = "pause" | "resume" | "stop" | "rerun" | "cleanup";
@@ -85,6 +87,15 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
   if (subscriptions !== undefined && !Array.isArray(subscriptions)) throw new Error("订阅记录需要数组");
   if (faults === undefined) throw new Error("状态文件缺少故障快照");
   if (!Array.isArray(batches) || !object(scheduler) || !Array.isArray(calls)) throw new Error("状态文件缺少托管记录");
+  // 增量连续并不保证跨表一致。少了原调用时重新运行，会再次外发且无法归还旧票。
+  const callIds = new Set<string>();
+  for (const call of calls) {
+    if (object(call) && typeof call.callId === "string") callIds.add(call.callId);
+  }
+  if (!Array.isArray(scheduler.entries) || scheduler.entries.some(row =>
+    !object(row) || typeof row.key !== "string" || !callIds.has(row.key))) {
+    throw new Error("调度票据缺少对应的原调用");
+  }
   // 旧版逐批内联绑定；新旧表均须引用已登记的 pin，原件是否可用另行核对。
   const archived = revisions === undefined ? batches.map(batch => object(batch) && batch.versions) : revisions;
   if (!Array.isArray(archived) || !isCatalogState(catalog, archived)) throw new Error("托管目录或批次绑定修订无效");
@@ -161,13 +172,13 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
       throw error;
     }
   } catch (error) {
-    await store.close();
+    await store.close({ checkpoint: false });
     throw error;
   }
 }
 
 async function start(
-  store: Pick<Awaited<ReturnType<typeof openStore>>, "saveJson" | "close">, catalog: Catalog,
+  store: Pick<Awaited<ReturnType<typeof openStore>>, "saveSnapshot" | "close">, catalog: Catalog,
   faultState: FaultState, attachments: Awaited<ReturnType<typeof openAttachments>>,
   baseRules: Map<string, Rule>, saved?: ReturnType<typeof snapshot>, log?: string, clock?: TriggerClock,
 ) {
@@ -265,8 +276,20 @@ async function start(
   const runtime = createRuntime(new Map(), saved?.calls, scheduler, checkpoint, faultState, originFor);
   const { faults } = runtime;
   const initial = runtime.snapshot();
-  if (saved?.catalog.versions.some(pin => pin.grant)) await attachments.restore(catalog.attached(pendingBindings(initial)));
+  if (initial.some(call => call.childBatchOf !== undefined && batches.has(call.callId))) {
+    throw new Error("托管快照中提交号与内部组合子批冲突");
+  }
   let confirmed = callsByPosition(initial);
+  for (const batch of batches.values()) {
+    for (const { task, outcome } of batch.items) {
+      if (outcome?.status !== "done") continue;
+      const fact = confirmed.get(JSON.stringify([batch.id, task.id]));
+      if (fact?.status !== "done" || !isDeepStrictEqual(fact.result, outcome.result)) {
+        throw new Error("完成回执与原调用结果不一致");
+      }
+    }
+  }
+  if (saved?.catalog.versions.some(pin => pin.grant)) await attachments.restore(catalog.attached(pendingBindings(initial)));
   const active = new Map<Item, AbortController>();
   const unavailable = new Map<Item, string>();
   const listeners = new Set<(event: Event) => void>();
@@ -321,12 +344,12 @@ async function start(
         scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(), triggers: triggers?.snapshot(),
       } satisfies Omit<Saved, "batches"> & ReturnType<typeof saveBatches>;
       capturedProgress = runtime.progressRevision;
-      // 摘要与落盘共用同一份冻结的 JSON，避免再次遍历整份历史。
-      const body = JSON.stringify(data);
-      const checksum = hash("sha256", body);
+      const snapshot = prepareSnapshot(data);
+      const { checksum } = snapshot;
       if (checksum === persisted) return await writing;
       persisted = checksum;
-      writing = store.saveJson(`{"format":1,"data":${body},"checksum":"${checksum}"}`).then(async () => {
+      // 暂停是在线核对完整快照的边界；其余变更只等本次增量提交。
+      writing = store.saveSnapshot(snapshot, { checkpoint: kind === "pause" || kind === "close" }).then(async () => {
         confirmed = callsByPosition(data.calls);
         notify(kind);
         if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings(data.calls));
@@ -482,10 +505,14 @@ async function start(
     return catalog.freeze(rule.actions);
   }
 
-  function checkAlertQuota({ when }: Rule, bindings: Contracts) {
+  function checkAlertQuota({ when }: Rule, bindings: Contracts, schedule?: Schedule) {
     if (when.kind !== "threshold" || !when.shared) return;
-    for (const [name, binding] of bindings) {
-      if (Object.hasOwn(binding.uses ?? {}, when.source)) throw new Error("$" + name + " 不能占用被监测额度");
+    // 注册时也检查组合里间接消耗的池，不能等告警触发后才发现它在等待自己。
+    const demand = schedule?.resources || schedule?.map ? compileResourceDemand(limits, schedule) : undefined;
+    for (const [name, { uses }] of bindings) {
+      if (uses && Object.hasOwn(demand ? demand(uses) : uses, when.source)) {
+        throw new Error("$" + name + " 不能占用被监测额度");
+      }
     }
   }
 
@@ -498,7 +525,7 @@ async function start(
       throw new Error("策略规则需要单项请求");
     }
     if (rule.when.kind === "threshold" && rule.when.shared) {
-      checkAlertQuota(rule, bindings);
+      checkAlertQuota(rule, bindings, schedule);
       // 运行时动态申请和内部组合也不能反过来消耗正在监测的余量。
       schedule.limits = { ...schedule.limits, [rule.when.source]: 0 };
     }
@@ -515,6 +542,8 @@ async function start(
       return view(prior);
     }
     if (/^trigger-[0-9a-f]{64}$/.test(id)) fail(409, "提交号为宿主触发规则保留");
+    // 已登记却没有独立宿主回执的是组合子批。复用它的位置会把旧子项当作本次结果。
+    if (scheduler.registeredPolicy(id)) fail(409, "提交号已被内部组合子批使用");
     const versions = catalog.freeze();
     const bindings = catalog.bindings(versions);
     let expanded;
@@ -586,7 +615,7 @@ async function start(
 
   function inspect() {
     return {
-      limits: { ...limits }, usage: scheduler.usage(), items: scheduler.inspect(),
+      limits: { ...limits }, pausedLimits: scheduler.pausedLimits(), usage: scheduler.usage(), items: scheduler.inspect(),
       plugins: catalog.inspect(), faults: faults.inspect(), triggers: triggers?.inspect() ?? [],
       attachments: attachments.inspect(), subscriptions: [...subscriptions.keys()],
     };
@@ -769,6 +798,21 @@ async function start(
           throw failed ?? error;
         }
         return inspect();
+      }
+      case "cancel-usage": {
+        fields("id");
+        const id = nameOf(input.id, "id");
+        const status = scheduler.cancelUsage(id);
+        if (status === "cancelled") await publish(action);
+        return { id, status };
+      }
+      case "pause-limit":
+      case "resume-limit": {
+        fields("name");
+        const name = nameOf(input.name, "name");
+        if (!Object.hasOwn(limits, name)) fail(404, "共享额度不存在");
+        scheduler.pauseLimit(name, action === "pause-limit");
+        break;
       }
       case "set-limit": {
         fields("name", "value", "limit", "dryRun");

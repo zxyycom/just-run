@@ -9,28 +9,38 @@ export type Quotas = Record<string, number>;
 export interface Schedule {
   limits?: Quotas;
   priority?: number;
+  resources?: Record<string, Quotas>;
+  map?: Record<string, string>;
 }
 
 export type Admission = { ok: true } | {
   ok: false;
   paused?: boolean;
+  exceeded?: boolean;
   reasons: {
     name: string;
     scope: "shared" | "batch";
+    paused?: true;
     used: number;
     limit: number;
     amount: number | string;
   }[];
 };
 
+export type UsageOptions = { id: string; signal?: AbortSignal; timeoutMs?: number };
+export type UsageCancellation = "cancelled" | "granted" | "exceeded" | "missing";
+
 export interface Lease {
   setUsage(uses: Quotas): Admission;
+  requestUsage(uses: Quotas, options: UsageOptions): Promise<void>;
+  cancelUsage(id: string): UsageCancellation;
   wait(): Promise<void>;
 }
 
 export interface Invocation {
   callId: string;
   checkpoint?: () => Promise<void>;
+  rejectQueued?: () => void;
   retain: () => boolean;
   batchId: string;
   id: string;
@@ -45,9 +55,12 @@ export type CallStatus = "queued" | "running" | "unconfirmed" | "failed" | "canc
 
 export interface Dispatch {
   disposeBatch?(batchId: string): void;
+  linkBatch?(batchId: string, parent: string[]): void;
+  unconfirmed?(callId: string): void;
   policyFor?(batchId: string, schedule: Schedule): Schedule;
+  registeredPolicy?(batchId: string): Schedule | undefined;
   check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule): void;
-  recover(callId: string, path: string[], action: string, version: string, status: CallStatus): void;
+  recover(callId: string, path: string[], action: string, version: string, status: CallStatus, rejectQueued?: () => void): void;
   watch?(callId: string, path: string[], signal: AbortSignal): () => void;
   execute(info: Invocation, start: (lease: Lease) => Promise<Json>): Promise<Json>;
 }

@@ -50,7 +50,7 @@ process.env[auth.adminTokenEnv] = randomUUID();
 const config = file("service.yaml");
 await writeFile(config, JSON.stringify({
   listen: address, state: "state.json", auth,
-  init: { limits: { cpu: 0 }, plugins: {
+  init: { limits: { cpu: 1 }, plugins: {
     echo: { module: "./echo.mjs", slots: ["/from"], opaque: ["/payload"] },
     held: { module: "./echo.mjs", uses: { cpu: 1 } },
   } },
@@ -118,6 +118,7 @@ try {
   await assert.rejects(first("request", { ...job, request: { run: { $echo: { from: { $file: "calls" } } } } }),
     /--inputs.*授权/);
   const admin = await connect({ config, tokenEnv: auth.adminTokenEnv });
+  await admin.manage("pause-limit", { name: "cpu" });
   assert.partialDeepStrictEqual(await admin.list(), { total: 1, items: [{ id: job.id }] });
   assert.equal(await readFile(file("calls"), "utf8"), "hello;");
   console.log("两个项目共享原回执、同号重放与冲突、授权和旧命令动作通过");
@@ -181,7 +182,9 @@ try {
       res.writeHead(409, headers);
       return res.end('{"error":false}');
     }
-    const upstream = request("http://" + address + req.url, { method: req.method, headers: req.headers }, reply => {
+    const upstream = request("http://" + address + req.url, {
+      method: req.method, headers: req.headers, signal: AbortSignal.timeout(5000),
+    }, reply => {
       res.writeHead(reply.statusCode!, reply.headers);
       reply.pipe(res);
     });
@@ -195,7 +198,7 @@ try {
   await assert.rejects(first("query", rejoin, stop.signal), { id: rejoin.id, message: /rejoin.*已停止等待/ });
   assert(stop.signal.aborted);
   assert.partialDeepStrictEqual(await admin.query(rejoin.id), { id: rejoin.id, status: "queued" });
-  await admin.manage("set-limit", { name: "cpu", value: 1 });
+  await admin.manage("resume-limit", { name: "cpu" });
   assert.partialDeepStrictEqual(await second("query", rejoin),
     { id: rejoin.id, status: "done", items: [{ result: { text: "later" } }] });
   assert.deepEqual(submissions, ["/jobs/rejoin"]);

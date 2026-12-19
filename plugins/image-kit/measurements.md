@@ -10,17 +10,13 @@
 
 ## 调用
 
-在插件目录运行 `jr image measure request.yaml`，或把 `measure` 换成上表对应动作。命令已指定动作名，YAML 里的路径相对请求文件。直接调用 Python 时用 `measurements.run(request: dict) -> dict`，补上 `op` 和绝对目录 `baseDir`。例如：
+在插件目录运行 `jr image measure request.yaml`，或把 `measure` 换成上表对应动作。命令已指定动作名，JSON/YAML 中路径相对请求文件；传 `-` 时相对当前目录。依赖与解释器见 [Image Kit](README.md)。
 
-```json
-{"op":"measure","baseDir":"D:/frames","images":[{"file":"a.png","id":"03","time":1.04,"crop":[10,20,60,80]}],"points":[[15,25]]}
-```
-
-- `images` 按输入顺序，元素是文件名或 `{file, id?, frame?, time?, crop?, group?}`。`time` 是实际时点（秒），不按帧号推算。JR 入口也可把 `images` 换成 `selection: {receiptFile: board/receipt.json, ids: ['03'], crop: [10,20,60,80]}`，入口先定位，再把原件与裁框交给 Python，不取拼板缩略图。
+- `images` 可给目录或有序列表，元素是文件名或 `{file, id?, frame?, time?, crop?, group?}`。`time` 是实际时点（秒），不按帧号推算。也可用 [`selection` 按拼板回执定位](README.md#按回执回到原件)，例如 `selection: {receiptFile: board/receipt.json, ids: ['03'], crop: [10,20,60,80]}`，直接在原件取数。
 - 全部点 `[x,y]`、框 `[左,上,右,下)` 用 EXIF 转正后的原件整数像素，左上为原点，向右、向下为正。单图 `crop` 优先于请求的公共 `crop`，默认全图。选区内的点仍填原图坐标。取数不缩放。`grid: [列数,行数]` 默认 `[1,1]`，按裁区逐行向右分区。
-- 返回 JSON，含 `op`、`coordinates` 与 `units`。单图动作取 `items`，每项的 `source` 是原件记录（`file,id,time,size,crop` 及传入的帧号等）。成对动作取 `pairs`，每对的 `from`、`to` 是前、后图原件记录，`dt` 是后减前的秒数，时点不全则为 `null`。只取相邻对，不重排、不配准；转正尺寸和裁框必须相同。
-- 只取少量数据不建目录。出图或外置明细时，`outDir` 指定**尚不存在**的目录，省略则在 `baseDir` 下新建唯一目录。结果中的文件路径均为绝对路径。图片另存为 PNG，不覆盖原件或复用成品目录。
-- Python 3.12 和 Pillow；仅 `flow` 另需 NumPy、OpenCV（`cv2`）。解析 YAML 需 PyYAML。取数不需要 Plot Kit、视频解码器或其他项目。
+- 返回 JSON，含 `op`、`coordinates` 与 `units`。若 `images` 接收带 `receiptFile` 的上游结果，或用 `selection` 定位，顶层 `upstreamReceiptFile` 指向相应回执。
+- 单图动作取 `items`，每项的 `source` 是原件记录（`file,id,time,size,crop` 及传入的帧号等）。成对动作取 `pairs`，每对的 `from`、`to` 是前、后图原件记录，`dt` 是后减前的秒数，时点不全则为 `null`。只取相邻对，不重排、不配准；转正尺寸和裁框必须相同。
+- 只取少量数据不建目录。出图或外置明细时，`outDir` 指定新目录，省略则在路径基准下新建唯一目录。图片另存 PNG，回执给绝对路径。直接调用 Python 的 `measurements.run(request: dict) -> dict` 时，传展开的 `images` 列表、`op` 和绝对目录 `baseDir`。
 
 ## measure：点与区域
 
@@ -32,6 +28,8 @@ background: "#204080"
 views: [crop, composite, blackWhite, alpha]
 outDir: inspect
 ```
+
+拼版和计算统一使用 8 位 RGBA。16 位灰度图（`I;16` 系列）按完整量程从 0–65535 映射到 0–255，除以 257 后四舍五入。要保留 `I;16` 灰度原值，用 [`revisit`](README.md#按回执回到原件) 另存。
 
 不传 `background` 测原件，包括全透明像素下的 RGB。给不透明底色时，先合成再取色与亮度；`alpha` 统计仍来自原件。
 
@@ -74,7 +72,7 @@ tracks: [[32, 48]]
 
 传多张图片且至少有一个时点时，三种取数动作另给分区时间表 `series`，每条有 `region`（从 1 起）、`id,time`，成对时带 `endId,endTime`。画线时用起点 `time` 作横轴；纵轴可选平均亮度 `brightness`、`meanDelta`、`changedPixels` 或光流 `magnitude,speed,dx,dy` 中本动作给出的列。保留缺值，不补等间隔时轴。
 
-例如，在绑定了 `video` 和 `image` 的 JR 项目中，将下面的 JSON 保存为请求，执行 `global-jr run`。四帧取三对，每对两区，得到六条强弱记录；位移变化可和 `tracks[0]` 的四个位置对照：
+例如，在绑定了 `video` 和 `image` 的 JR 项目中，将下面的 JSON 保存为 `flow.json`，执行 `global-jr run flow.json`，读取首项 `result`。四帧取三对，每对两区，得到六条强弱记录；位移变化可和 `tracks[0]` 的四个位置对照：
 
 ```json
 {"run":{"$image.flow":{"images":{"$video.frames":{"file":"fixture.mkv","indices":[0,1,2,3]}},"grid":[2,1],"step":0,"tracks":[[64,48]]}}}
@@ -83,7 +81,8 @@ tracks: [[32, 48]]
 | 要画什么 | Plot Kit 取数示例 |
 | --- | --- |
 | 左右两区运动强弱 | `select: series`，`kind: line`，`series: region`，`x: {field: time, unit: s}`，`y: {field: magnitude, unit: px/pair}` |
-| 第一对图的方向 | `select: pairs.0.vectors`，`kind: vector`；跳过缺测向量。叠层按原件范围设置 x 从左到右、y 从下到上填边界值，如 `y: {domain: [360,0]}` |
+| 分区随时间的变化 | `select: series`，`kind: heatmap`，默认按 `time`、`region` 展开 `magnitude`；上例得到两行三列 |
+| 第一对图的方向 | 先把上例 `step: 0` 换成正数导出向量，再用 `select: pairs.0.vectors`、`kind: vector`。叠层按原件范围设置两轴，如高 360 px 的整图用 `y: {domain: [360,0]}` |
 | 第一个跟踪点的路径 | `select: tracks.0`，`kind: trajectory`，按数组顺序连接 `x,y` |
 
 单对向量超过约 64 KiB 时，`vectors` 改给 JSON 数组路径，同时标出 `vectorsFile,vectorsCount`，绘图仍可选同一字段。`items`、`pairs`、`series`、`tracks` 各自超过约 256 KiB 时，改给同名加 `File` 和 `Count` 的字段，例如 `pairsFile,pairsCount`。前两种附首尾原件 `range`。读取外置数组再按原索引选项；表格文件可直接传给绘图。使用明细时保留外层时间与单位。大图逐像素导出可能很大，只比较各区时设 `step: 0`。

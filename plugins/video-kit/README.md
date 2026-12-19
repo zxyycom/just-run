@@ -14,7 +14,7 @@
 
 ```powershell
 jr video --help
-'{file: shot.mp4, times: [2.01], neighbors: 1}' | jr video frames -
+'{"file":"shot.mp4","times":[2.01],"neighbors":1}' | jr video frames -
 '{"file":"shot.mp4","start":1.5,"end":2.5}' | jr video clip -
 ```
 
@@ -31,7 +31,7 @@ outDir: frames-a
 
 ## 帧与时间轴
 
-`frames` 选择第一条非封面视频流。只给 `file` 取第一帧。时间单位为秒，容器 `format.start_time`（回执 `origin`，未声明时用 0）对应原片 0 秒。取帧扫描全片的解码显示时间戳，按显示序号提取，不用标称帧率反推时点。
+`frames` 选择第一条非封面视频流。只给 `file` 取第一帧。时间单位为秒，原片零点见 `origin`（容器起点，能匹配时用流起始 PTS 补足精度）。取帧扫描全片的解码显示时间戳，按显示序号提取，不用标称帧率反推时点。
 
 | 选法 | 含义 |
 | --- | --- |
@@ -39,15 +39,18 @@ outDir: frames-a
 | 加 `step` | 从 `start` 起每隔指定秒数请求一次，不采终点；按请求时刻正在显示的帧命中，可能早于窗起点 |
 | `times: [1.01, 1.02]` | 同样按显示时刻命中。只传 `start` 等同于请求该单一时点。最后一帧缺时长时不推测片尾 |
 | `indices: [12, 15]` | 按从 0 开始的显示序号选帧，不与时窗、`times` 混用 |
-| `neighbors: 1` | 每个命中前后各补一帧，边界处截断。单次最多 256 次请求且含邻帧最多 256 帧，过长请分段 |
+| `neighbors: 1` | 每个命中前后各补一帧，可超出请求时窗，在片头片尾截断。单次最多 256 个请求点，含邻帧最多 256 张，过长请分段 |
 
-`images` 按呈现顺序给出 `{file,id,time}`；`id` 对应源片内显示序号。`intervals[i]` 是第 i 与 i+1 张之间的实际秒数。`mappings` 按请求顺序列 `{requested,index,id,time}`，其中 `requested` 是请求秒数，显式序号或逐帧时直接记该帧时间。多次命中同一帧只写一张图，不同帧即使像素相同也分开保留。时间戳缺失或非严格递增时拒绝猜测。
+时间戳缺失或非严格递增时取帧失败。成功后 `receiptFile` 指向输出目录的 `receipt.json`，保存取帧结果及选帧参数 `request`。保留此文件和原帧，可按 `source`、`streamIndex`、`origin` 和 `timeBase` 回查源片。
 
-`clip` 按同一 `[start,end)` 时窗转为 MKV（FFV1 视频、16 位 PCM 音频）。默认带第一条音轨（如有）；`audioTrack` 从 0 选轨，`null` 只保留视频。两轨使用相同偏移，保留延迟。查 `firstVideoTime`、`firstAudioTime` 和 `sourceAtZero`：短片播放秒数加 `sourceAtZero` 即对应原片秒数，受 MKV 毫秒时间基限制。
+- **查请求命中**：`mappings` 按请求顺序列 `{requested,index,id,time}`，不含补出的邻帧。`requested` 是请求秒数，按序号或逐帧时直接记该帧时间。`time` 才是实际呈现起点。
+- **算相邻帧对**：`images` 按呈现顺序列 `{file,id,time}`，含邻帧。`id` 如 `v0-f25` 对应源片显示序号 25。多次命中同一帧只写一张图，不同帧即使像素相同也分开保留。`intervals[i]` 是 `images[i]` 到下一张的实际秒差。
+
+`clip` 必填 `end`，`start` 默认 0。按 `[start,end)` 转为 MKV（FFV1 视频、16 位 PCM 音频）。默认带第一条音轨（如有）；`audioTrack` 从 0 选轨，`null` 只保留视频。两轨使用相同偏移，保留延迟。查 `firstVideoTime`、`firstAudioTime`（无音频为 `null`）和 `sourceAtZero`：从短片开头播放的秒数加 `sourceAtZero` 即对应原片秒数，受 MKV 毫秒时间基限制。
 
 ## JR 请求与程序调用
 
-在使用方 `jr.yaml` 声明 `plugins: {video: ../video-kit/jr.yaml}` 后，可用 `jr video.video frames frames.yaml` 调命令，或将下例存为 `take.yaml` 后执行 `global-jr run take.yaml`：
+在使用方 `jr.yaml` 声明 `plugins: {video: ../video-kit/jr.yaml}`，省略 `exports` 时可用 `jr video.video frames frames.yaml` 调命令。或将下例存为 `take.yaml`，执行 `global-jr run take.yaml` 后读首项 `result.images`：
 
 ```yaml
 run:
@@ -58,8 +61,9 @@ Node 运行时已绑定上述别名时，直接消费业务值：
 
 ```js
 const take = await jr.call("video.frames", {file: "shot.mp4", start: 1, end: 1.16});
-// 若另行绑定了 Image Kit，复用原帧和 time，不必再次解码。
-const flow = await jr.call("image.flow", {images: take.images, grid: [2, 1]});
+// 若另行绑定了 Image Kit，传完整取帧结果，保留上游回执路径。
+const flow = await jr.call("image.flow", {images: take, grid: [2, 1]});
+console.log(flow.upstreamReceiptFile);
 ```
 
 ## 单独交付与验证

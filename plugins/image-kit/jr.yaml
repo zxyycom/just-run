@@ -1,0 +1,171 @@
+name: image-kit
+version: ./package.json#/version
+description: 拼版、原件定位与复看、像素测量、标注、差分和光流
+resources: [./main.py, ./board.py, ./layout.py, ./measurements.py, ./README.md, ./measurements.md, ./examples/]
+
+exports:
+  cli:
+    image:
+      help: |
+        传 YAML/JSON 请求路径（图片路径相对请求文件），或用 - 读取标准输入（相对当前目录）。
+        overview 看构图；review 均衡比较；detail 看原件局部；contact-sheet 按号查图；lossless 用 PNG。
+        从板找原图用 locate，另存原像素用 revisit。取色或查透明度用 measure；
+        按坐标画标记和叠图用 annotate；同尺寸改动用 compare；有序帧位移用 flow。
+        写文件只用新目录。详见 README.md 和 measurements.md。
+      examples: ['{cli} board board.yaml', '{cli} locate -']
+      commands:
+        board <request>:
+          call: $board
+          description: 图片列表或目录拼版，写图及完整几何回执
+          help: |
+            images 给目录或有序列表。preset 可叠加：overview 省页，review 等格均分，
+            detail 保局部，contact-sheet 查编号，lossless 用 PNG。cost 为 pages 时同页数保细节，
+            tiles 可略缩省图块。label.content 可指定 id 或 time；context 可选 none/shared/each。
+          examples: [{request: board.yaml}, {request: '-'}]
+        overview <images> [--out-dir <dir>]:
+          call: $board
+          description: 直接给图片目录，按文件名自然排序生成总览
+          examples: [{images: media/}]
+        locate <request>:
+          call: $locate
+          description: 用 receiptFile 和 ids 或 page 加 point/box 回查原件
+          examples: [{request: locate.yaml}]
+        revisit <request>:
+          call: $revisit
+          description: 按定位请求从转正原件另存原像素 PNG
+          examples: [{request: revisit.yaml}]
+        measure <request>:
+          call: $measure
+          description: 按原件点位和裁区取色、亮度与透明度
+          examples: [{request: measure.yaml}]
+        annotate <request>:
+          call: $annotate
+          description: 按像素坐标画标记或合成图层
+          examples: [{request: annotate.yaml}]
+        compare <request>:
+          call: $compare
+          description: 比较两图或相邻帧，可传保护蒙版
+          examples: [{request: compare.yaml}]
+        flow <request>:
+          call: $flow
+          description: 取有序帧光流、分区统计和向量
+          examples: [{request: flow.yaml}]
+
+  actions:
+    board:
+      module: ./actions.mjs#board
+      slots: [/images]
+      description: 按生效参数拼版，返回逐页路径和私有回执位置
+      help: |
+        overview 看构图，review 比候选，detail 看细节，contact-sheet 定位，lossless 无损编码。
+        images 给目录或有序列表；同组连续且不拆页。输出只用新目录。
+        pages 优先少出页，tiles 可略缩省图块。硬上限在 output 内取交集。
+      examples:
+        - {images: media/}
+        - images: [{file: before.png, id: M03}, {file: after.png, id: M07}]
+          label: {content: id, small: outside}
+          preset: review
+      schema:
+        type: object
+        oneOf: [{required: [request]}, {required: [images]}, {required: [selection]}]
+        properties:
+          request: {type: string, minLength: 1}
+          images:
+            oneOf:
+              - {type: string, minLength: 1}
+              - {type: array, minItems: 1, items: {oneOf: [{type: object, required: [file]}, {type: string}]}}
+              - {type: object, required: [images], properties: {images: {type: array, minItems: 1}}}
+          selection: {type: object, required: [receiptFile]}
+          baseDir: {type: string}
+          outDir: {type: string}
+          preset: {oneOf: [{type: string}, {type: array, items: {type: string}}]}
+          presets: {type: object}
+          output: {type: object}
+          layout: {oneOf: [{enum: [auto, grid]}, {type: array, minItems: 1}]}
+          columns: {type: integer, minimum: 1}
+          per_page: {type: integer, minimum: 1}
+          context: {enum: [none, shared, each]}
+          label: {type: object}
+      resultSchema: $/defs/saved
+    locate:
+      module: ./actions.mjs#locate
+      readOnly: true
+      description: 从私有回执按原号或成品坐标还原原件与裁框
+      help: 页码从 1 开始。空白点不命中，跨图框逐项返回。框右、下界不含。
+      examples: [{receiptFile: board/receipt.json, page: 1, point: [25, 60]}]
+      schema: $/defs/find
+      resultSchema:
+        type: object
+        required: [images, hits]
+        properties: {images: {type: array}, hits: {type: array}}
+    revisit:
+      module: ./actions.mjs#revisit
+      description: 回到转正原件，按请求顺序另存 PNG 与来源记录
+      help: ids 按原号取裁区；full 为 true 时取完整原图。也可指定成品 page 和 box。
+      examples: [{receiptFile: board/receipt.json, ids: ['03', '07'], full: true}]
+      schema: $/defs/find
+      resultSchema: $/defs/saved
+    measure:
+      module: ./actions.mjs#measure
+      slots: [/images]
+      description: 取原件像素、区域亮度及透明度
+      help: images 或 selection 指定原件，points 指定取样点，crop 指定区域。
+      examples: [{images: [a.png], points: [[15, 25]], crop: [10, 20, 60, 80]}]
+      schema: $/defs/sources
+      resultSchema: $/defs/items
+    annotate:
+      module: ./actions.mjs#annotate
+      slots: [/images]
+      description: 标注或合成已有图层
+      help: 按原件像素给 marks，另存成品；图层和其他标注见 measurements.md。
+      examples: [{images: [a.png], marks: [{type: arrow, from: [10, 20], to: [30, 40]}]}]
+      schema: $/defs/sources
+      resultSchema: $/defs/items
+    compare:
+      module: ./actions.mjs#compare
+      slots: [/images]
+      description: 比较改动范围和保护区
+      help: 按顺序传同尺寸图片。mask 指定保护蒙版。
+      examples: [{images: [a.png, b.png], mask: protect.png}]
+      schema: $/defs/sources
+      resultSchema: $/defs/pairs
+    flow:
+      module: ./actions.mjs#flow
+      slots: [/images]
+      description: 从前帧到后帧计算位移、幅值与分区统计
+      help: 有序 images 可带实际秒数 time；只有正时间差才换算速度。
+      examples: [{images: [{file: a.png, time: 1}, {file: b.png, time: 1.04}], grid: [2, 1], step: 16}]
+      schema: $/defs/sources
+      resultSchema: $/defs/pairs
+
+defs:
+  saved:
+    type: object
+    required: [images, receiptFile]
+    properties: {images: {type: array, items: {type: string}}, receiptFile: {type: string}}
+  find:
+    type: object
+    oneOf: [{required: [request]}, {required: [receiptFile]}]
+    properties:
+      request: {type: string, minLength: 1}
+      receiptFile: {type: string, minLength: 1}
+      ids: {type: array, minItems: 1}
+      page: {type: integer, minimum: 1}
+      point: {type: array, minItems: 2, maxItems: 2}
+      box: {type: array, minItems: 4, maxItems: 4}
+      full: {type: boolean}
+  sources:
+    type: object
+    oneOf: [{required: [request]}, {required: [images]}, {required: [selection]}]
+    properties:
+      request: {type: string, minLength: 1}
+      images:
+        oneOf:
+          - {type: string, minLength: 1}
+          - {type: array, minItems: 1, items: {oneOf: [{type: object, required: [file]}, {type: string}]}}
+          - {type: object, required: [images], properties: {images: {type: array, minItems: 1}}}
+      selection: {type: object, required: [receiptFile]}
+      outDir: {type: string}
+      baseDir: {type: string}
+  items: {type: object, oneOf: [{required: [items]}, {required: [itemsFile, itemsCount]}]}
+  pairs: {type: object, oneOf: [{required: [pairs]}, {required: [pairsFile, pairsCount]}]}

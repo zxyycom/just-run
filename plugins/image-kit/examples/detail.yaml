@@ -1,0 +1,10 @@
+# 拷到原图目录，只需替换两张图和公共裁框。每格左边定位，右边细看。
+images:
+  - {file: before.png, group: A, id: A1}
+  - {file: after.png, group: A, id: B1}
+crop: [811, 436, 995, 628]
+preset: detail
+columns: 2
+context: each
+label: {content: id, small: outside}
+output: {max_edge: 1024}

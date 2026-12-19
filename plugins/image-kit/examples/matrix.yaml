@@ -1,0 +1,7 @@
+# 位置按本页输入顺序从 1 开始，3 号主图跨 3 行 3 列。
+images: [a.png, b.png, c.png, d.png, e.png, f.png]
+layout:
+  - [1, 2, 3, 3, 3, 4]
+  - [1, 2, 3, 3, 3, 5]
+  - [1, 2, 3, 3, 3, 6]
+output: {max_width: 1200}

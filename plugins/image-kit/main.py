@@ -123,8 +123,12 @@ def run(request):
     return result
 
 
-if __name__ == "__main__":
+def execute(packet):
     try:
-        print(json.dumps(run(prepare(**json.load(sys.stdin))), ensure_ascii=False, allow_nan=False))
+        return run(prepare(**packet))
     except Exception as exc:
         sys.exit(f"{type(exc).__name__}: {exc}")
+
+
+if __name__ == "__main__":
+    print(json.dumps(execute(json.load(sys.stdin)), ensure_ascii=False, allow_nan=False))

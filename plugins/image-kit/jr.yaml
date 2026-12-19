@@ -16,7 +16,9 @@ exports:
       examples: ['{cli} board board.yaml', '{cli} locate -']
       commands:
         board <request>:
-          call: $board
+          call: ./actions.mjs#boardDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 图片列表或目录拼版，写图及完整几何回执
           help: |
             images 给目录或有序列表。preset 可叠加：overview 省页，review 等格均分，
@@ -31,34 +33,48 @@ exports:
           description: 直接给图片目录，按文件名自然排序生成总览
           examples: [{images: media/}]
         locate <request>:
-          call: $locate
+          call: ./actions.mjs#locateDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 用 receiptFile 和 ids 或 page 加 point/box 回查原件
           examples: [{request: locate.yaml}]
         revisit <request>:
-          call: $revisit
+          call: ./actions.mjs#revisitDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 按定位请求从转正原件另存原像素 PNG
           examples: [{request: revisit.yaml}]
         measure <request>:
-          call: $measure
+          call: ./actions.mjs#measureDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 取色、亮度和透明度，可选画质指标
           help: metrics 可选 sharpness、exposure、color、alphaBounds。
           examples: [{request: measure.yaml}]
         annotate <request>:
-          call: $annotate
+          call: ./actions.mjs#annotateDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 按像素坐标画标记或合成图层
           examples: [{request: annotate.yaml}]
         compare <request>:
-          call: $compare
+          call: ./actions.mjs#compareDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 比较两图或相邻帧，可传保护蒙版
           help: perceptual 为 true 时附加整幅裁区的视觉近似分数 similarity。
           examples: [{request: compare.yaml}]
         duplicates <request>:
-          call: $duplicates
+          call: ./actions.mjs#duplicatesDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 整组两两筛选近重复候选，可跨尺寸
           help: minSimilarity 为 0–1 的近似分数下限，默认 0.95。只列候选，需复看原件。
           examples: [{request: duplicates.yaml}]
         flow <request>:
-          call: $flow
+          call: ./actions.mjs#flowDocument
+          input: file
+          inputFields: {baseDir: directory}
           description: 取有序帧光流、分区统计和向量
           help: globalMotion 选 estimate 估计整体平移，选 compensate 查看扣除平移后的局部运动。
           examples: [{request: flow.yaml}]

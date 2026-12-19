@@ -2,5 +2,5 @@
   "name": "@just-run/plot-kit",
   "version": "0.1.0",
   "type": "module",
-  "files": ["jr.yaml", "plot.mjs", "plot.py", "requirements.txt", "README.md"]
+  "files": ["jr.yaml", "plot.mjs", "python.mjs", "plot.py", "requirements.txt", "README.md"]
 }

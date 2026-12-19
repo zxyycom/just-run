@@ -471,12 +471,16 @@ def main(payload):
     return {"status": "saved", **result, "receiptFile": str(receipt)}
 
 
-if __name__ == "__main__":
+def execute(packet):
     try:
-        print(json.dumps(main(json.load(sys.stdin)), allow_nan=False))
+        return main(packet)
     except ModuleNotFoundError as exc:
         sys.exit(f"缺少 {exc.name}，按 requirements.txt 安装绘图依赖或设置 PLOT_KIT_PYTHON")
     except KeyError as exc:
         sys.exit(f"缺少字段 {exc}，核对 data、select 与坐标列")
     except (ValueError, OSError, TypeError, IndexError) as exc:
         sys.exit(f"绘图失败：{exc}")
+
+
+if __name__ == "__main__":
+    print(json.dumps(execute(json.load(sys.stdin)), allow_nan=False))

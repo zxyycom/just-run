@@ -15,8 +15,7 @@ from typing import NamedTuple
 INLINE_LIMIT = 32
 
 
-def request():
-    packet = json.load(sys.stdin)
+def request(packet):
     args = packet["input"]
     base = Path.cwd()
     if "request" in args:
@@ -451,9 +450,12 @@ def main(action, args, source, base):
         return {**info, "analysis": config, "channels": results, **summary}
 
 
-if __name__ == "__main__":
+def execute(packet):
     try:
-        result = main(sys.argv[1], *request())
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        return main(sys.argv[1], *request(packet))
     except (ValueError, OSError, ImportError, OverflowError) as error:
         sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    print(json.dumps(execute(json.load(sys.stdin)), ensure_ascii=False, allow_nan=False))

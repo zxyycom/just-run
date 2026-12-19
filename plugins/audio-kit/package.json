@@ -2,6 +2,6 @@
   "name": "@just-run/audio-kit",
   "version": "0.1.0",
   "type": "module",
-  "files": ["jr.yaml", "actions.mjs", "audio.py", "README.md"],
+  "files": ["jr.yaml", "actions.mjs", "python.mjs", "audio.py", "README.md"],
   "scripts": { "test": "node --test tests/*.test.mjs" }
 }

@@ -14,7 +14,7 @@ const guides = [
   "README.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
   "docs/installation.md", "docs/how-it-works.md", "docs/projects.md", "docs/request-syntax.md",
   "docs/plugins.md", "docs/distribution.md", "docs/hosting.md", "docs/instances.md", "docs/attachments.md",
-  "docs/clients.md", "packages/runtime/README.md",
+  "docs/clients.md", "docs/native-processes.md", "packages/runtime/README.md",
   "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md",
 ];
 

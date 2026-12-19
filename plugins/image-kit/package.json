@@ -3,5 +3,5 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": { "test": "python -B -m unittest -v test_board test_measurements" },
-  "files": ["jr.yaml", "actions.mjs", "main.py", "board.py", "presets.json", "layout.py", "measurements.py", "README.md", "measurements.md", "examples"]
+  "files": ["jr.yaml", "actions.mjs", "python.mjs", "main.py", "board.py", "presets.json", "layout.py", "measurements.py", "README.md", "measurements.md", "examples"]
 }

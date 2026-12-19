@@ -14,11 +14,15 @@ exports:
       commands:
         scan <request>:
           call: $scan
+          input: file
+          inputFields: {baseDir: directory}
           description: 按实际时点找切镜、单帧突变和静止区间候选
           help: file 必填；按原片秒选 [start,end) 窗内相邻帧。读 candidates 或 candidatesFile，按原片 index 补取邻帧。
           examples: [{request: scan.yaml}, {request: '-'}]
         frames <request>:
           call: $frames
+          input: file
+          inputFields: {baseDir: directory}
           description: 取第一视频轨的 PNG 和原片时点
           help: |
             file 必填。start/end 逐帧，可加 step 定时取样；或 times 给时点、indices 给从 0 开始的显示序号。
@@ -27,6 +31,8 @@ exports:
           examples: [{request: frames.yaml}, {request: '-'}]
         clip <request>:
           call: $clip
+          input: file
+          inputFields: {baseDir: directory}
           description: 将时间窗内的视频与可选音轨另存为原速 MKV
           help: file、end 必填。start 默认 0；audioTrack 从 0 开始，null 只留画面。
           examples: [{request: clip.json}]

@@ -126,6 +126,8 @@ callbacks:
 
 ## 原生命令
 
+连续调用媒体工具时，见[单次与复用 Python 进程](native-processes.md)。
+
 已有 Node 脚本只需保留终端用法时，直接[声明命令入口](projects.md#已有命令)。要在请求里复用外部程序的 JSON 结果，在本地动作声明中用 `native` 指定程序名或路径，见[视频尺寸示例](../examples/README.md#用已有程序检查视频尺寸)的[动作声明](../examples/video-size/tools/jr.yaml)和[调用请求](../examples/video-size/editor/check.yaml)。
 
 程序路径含目录时，相对清单定位。JR 在固定 `args` 后追加请求中的字符串数组，不经过 shell。参数中的路径原样传给程序，子进程沿用调用时的工作目录。

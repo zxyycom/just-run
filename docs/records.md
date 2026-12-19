@@ -7,6 +7,12 @@
 | 问题 | 决策 | 当前用法 |
 | --- | --- | --- |
 | 业务逻辑和使用方的选择怎么分？ | [用第二个项目检验工具能否复用](records/decisions/261218-design-for-the-next-consumer.md) | [换一个命令名](../README.md#在另一个项目里复用) · [替换存储动作](../examples/plugin-callbacks.md#换一个存储动作) |
+| 换版时谁仍能使用原绑定？ | [同一环境按不可变修订共享绑定](records/decisions/261218-share-immutable-binding-revisions.md) | [托管切换](hosting.md#切换新提交的绑定) · [恢复验证](../workflows/host.ts) |
+| 普通调用也要先查询槽位吗？ | [分开服务提交、声明查询和本地文件交接](records/decisions/261218-separate-submission-from-input-transfer.md) | [提交](hosting.md#用动作提交和查询) · [文件授权](hosting.md#传入文件与取件) |
+| 同一声明被多次引用，哪些检查要保留？ | [区分共享实体和引用位置](records/decisions/261218-preserve-shared-structure.md) | [按名定位](how-it-works.md#从别名找到实现) · [联合校验](../workflows/schema-inputs.ts) |
+| 两个视图怎样共用采集器？ | [由装配环境管理插件实例的生命周期](records/decisions/261218-manage-instance-lifetimes-by-environment.md) | [管理插件实例](../packages/runtime/README.md#管理插件实例) |
+| 谁确认写入、保留旧修订并回收数据？ | [让数据插件按统一能力契约互换](records/decisions/261218-use-capability-based-data-providers.md) | [读写与借用数据](../packages/runtime/README.md#读写与借用数据) |
+| 怎样选择传值、借用或增量？ | [按双方能力与使用条件选择数据交接方式](records/decisions/261218-choose-data-handoff-by-capability.md) | [选择交接方式](../packages/runtime/README.md#选择交接方式) · [应用示例](../packages/runtime/examples/dashboard.mjs) |
 | 谁决定等结果还是先拿回执？ | [把等待结果与托管执行分开](records/decisions/261218-separate-waiting-from-hosting.md) | [客户端动作](hosting.md#用动作提交和查询) · [双项目验证](../workflows/service-client.ts) |
 | 重载实现后，谁来接续旧单？ | [按提交时的绑定接续托管调用](records/decisions/261216-freeze-hosted-bindings-per-submission.md) | [激活项目动作](hosting.md#激活项目动作) · [同版重载](../workflows/host-bindings.ts) · [发行切版](../workflows/project-host.ts) |
 | 到期或越界时由谁创建任务？ | [把时间与订阅交给插件，触发后按普通请求执行](records/decisions/261218-separate-subscriptions-from-admission.md) | [项目接入与授权](attachments.md) · [恢复验证](../workflows/host-triggers.ts) |
@@ -29,12 +35,6 @@
 
 ## 已采用的后续方向
 
-- [由装配环境管理插件实例的生命周期](records/decisions/261218-manage-instance-lifetimes-by-environment.md)：插件定义行为，使用方选择共享范围，环境只关闭自己拥有的实例。
-- [让数据插件按统一能力契约互换](records/decisions/261218-use-capability-based-data-providers.md)：提供方管理数据，消费方释放引用；官方提供默认实现，第三方按能力接入。
-- [按双方能力与使用条件选择数据交接方式](records/decisions/261218-choose-data-handoff-by-capability.md)：先确定要传什么，再选择通道和编码，高频访问与管理动作分开。
-- [同一环境按不可变修订共享绑定](records/decisions/261218-share-immutable-binding-revisions.md)：在途工作沿用原绑定，新调用可选用新修订。修订由环境内部维护。
-- [分开服务提交、声明查询和本地文件交接](records/decisions/261218-separate-submission-from-input-transfer.md)：普通请求直接传值，需要发现或读取本地文件时再准备对应信息。
-- [区分共享实体和引用位置](records/decisions/261218-preserve-shared-structure.md)：沿完整消费路径减少重复准备，保留各组件自己的身份、判环和失效规则。
 - [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：修改根清单或示例时，按[清单维护规则](development.md#维护根清单)在普通项目中验证。
 
 ## 候选决策

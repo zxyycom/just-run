@@ -2,7 +2,7 @@
 title: 分开服务提交、声明查询和本地文件交接
 id: 261218-separate-submission-from-input-transfer
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T16:52:53Z
 purpose: 让普通调用只提交结构化请求，按需要查询声明或准备本地输入
 background: 无文件请求也要传输完整槽位表，而本地输入确实需要识别槽位并核对读取权限

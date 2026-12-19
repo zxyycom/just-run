@@ -2,7 +2,7 @@
 title: 区分共享实体和引用位置
 id: 261218-preserve-shared-structure
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T16:52:53Z
 purpose: 让同一实体在多条路径中被复用，同时保留每处独立含义
 background: 上游已识别共享依赖，下游按路径重新展开仍会放大工作量，按文件名合并又会串用上下文

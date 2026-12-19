@@ -2,7 +2,7 @@
 title: 同一环境按不可变修订共享绑定
 id: 261218-share-immutable-binding-revisions
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T16:52:53Z
 purpose: 减少重复装配，让旧任务在切版后仍能使用原绑定
 background: 每次调用复制完整绑定表成本随无关动作增长，复用可变表又会让旧任务误用新实现

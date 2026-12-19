@@ -2,7 +2,7 @@
 title: 由装配环境管理插件实例的生命周期
 id: 261218-manage-instance-lifetimes-by-environment
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T18:14:41Z
 purpose: 让可持续工作的插件被多个使用方安全复用，普通函数仍能直接调用
 background: 调用结束、停止一个使用方和关闭整个实例可能发生在不同时间，运行位置也不能决定谁负责关闭

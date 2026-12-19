@@ -2,7 +2,7 @@
 title: 按双方能力与使用条件选择数据交接方式
 id: 261218-choose-data-handoff-by-capability
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T18:14:41Z
 purpose: 让高频数据按需访问，保留普通值传递的简单用法
 background: 每一步复制全量数据会放大开销，而共享同一对象可能破坏隔离和结果一致性

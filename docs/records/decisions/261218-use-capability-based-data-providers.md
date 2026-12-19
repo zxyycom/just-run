@@ -2,7 +2,7 @@
 title: 让数据插件按统一能力契约互换
 id: 261218-use-capability-based-data-providers
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-18T18:14:41Z
 purpose: 让业务插件按需操作和共享数据，不绑定某个存储实现
 background: 各插件自定义读写和释放规则难以互换，统一基类又会限制只读或异构实现

@@ -101,7 +101,9 @@ run:
 
 **提交中断先查原号**，沿用原服务和原绑定。404 表示该服务当前没有记录，连接或授权失败表示查询未成功；两者都不能证明上游未受理。先核实原单，再为改过输入或发布目标的请求另取新号。
 
-以下命令接在 `global-jr batch` 后，沿用原连接和权限。`list 0 20` 从第 0 项起列出最多 20 批（`limit` 为 1 至 100），`status trial` 立即查回执。`wait trial` 在批次状态不再是 `queued` 或 `running` 时返回；即使命令成功，也要逐项看 `items`。
+以下命令接在 `global-jr batch` 后，沿用原连接和权限。`list 0 20` 从第 0 项起列出最多 20 批（`limit` 为 1 至 100），`status trial` 立即查回执。`wait trial` 在批次状态不再是 `queued` 或 `running` 时返回。
+
+**结束等待不等于全部结算**。逐项检查 `items`：只有 `done`、`failed`、`cancelled` 是终态。错误摘要用于定位，不是插件抛出的原始异常。
 
 | 项的 `status` | 怎样处理 |
 | --- | --- |
@@ -111,17 +113,23 @@ run:
 | `done` | 读取 `result`，需要文件时[按摘要取件](#传入文件与取件) |
 | `failed`、`cancelled` | 已失败或已取消。重跑前先确认允许再次外发 |
 
-`pause trial second` 阻止新派发和新增占用；共享调用只有在所有当前等待者都暂停时才受阻。`stop trial second` 请求停止，等收尾后再查结算。`rerun trial second` 对已结算项按原绑定创建**新批次和根调用**，须有可用的原绑定且授权仍有效。动态接入的动作已换实现或退出时，旧回执仍可查，但不能以重跑恢复授权。这些控制命令省略项名时作用于整批。
+以下控制命令省略项名时作用于整批：
+
+- `pause trial second` 阻止新派发和新增占用。共享调用只有在所有当前等待者都暂停时才受阻。
+- `stop trial second` 请求停止，等收尾后再查结算。
+- `rerun trial second` 为已结算项创建**新批次和根调用**。原绑定须可用且授权仍有效，子调用仍可按键复用。动态接入的动作换版或退出后，旧回执仍可查，重跑不能恢复已撤销的权限。
 
 ## 传入文件与取件
 
+Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
+
 **请求文件所在目录只是解析基准，不限制可读取的范围**。客户端在服务声明的输入槽位中解析 `$file`。例如请求在 `jobs/request.yaml` 时，`./input.txt` 指向 `jobs/input.txt`，`../input.txt` 指向其父目录中的文件；绝对路径直接指向指定文件。
 
-加 `--inputs` 前，核对目标服务、用途和整批请求展开后每个 `$file` 实际指向的文件，尤其是绝对路径和含 `..` 的路径。无法确认时不要授权。确认后用 `global-jr batch submit --config service.yaml --inputs jobs/request.yaml` 补传。客户端先按摘要补齐缺件，再把文件引用替换为 `{sha256, size}` 提交。补件成功后仍须查收批次回执。
+加 `--inputs` 前，核对目标服务、用途和整批请求展开后每个 `$file` 实际指向的文件，尤其是绝对路径和含 `..` 的路径。确认后选定新号，例如 `global-jr batch submit --config service.yaml --id upload-1 --inputs jobs/request.yaml`。客户端整批核对授权、读取并计算摘要，按摘要补齐缺件，最后提交已将文件替换为 `{sha256, size}` 的请求。补件成功后仍须查收批次回执。
 
 **多个任务使用同一份内容**：确认目标服务已保存该文件、动作接受文件引用后，把已有的 `{sha256, size}` 放在请求的 `defs.source`，各任务在对应输入处写 `{$ref: "#/defs/source"}`。这样只[传递引用值](request-syntax.md#引用与合并)，不读本地文件，也不补件。若 `defs.source` 存的是 `$file`，客户端仍逐处读取文件计算摘要，同一批内按摘要合并补件。
 
-用 `$library` 或 `$eagle` 读取本地素材需要[源码客户端](../src/client.ts)的解析器，随版 `request` 动作和 `--inputs` 本身不提供。受信程序通过 `client.submit(id, request, inputBase, {library, eagle})` 传入回调。回调接收 ID，核对授权后返回文件路径或其 Promise。省略 `inputBase` 时不读取本地输入。
+`$library`、`$eagle` 另需[源码客户端](../src/client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。此签名只适用于源码客户端；随版 `request` 动作和 [Node 包的 `submit`](../packages/runtime/README.md#中断与关闭) 都不提供本地补传。
 
 `--inputs` 的授权止于所选服务。向图床发布和向生成站点提交须分别授权，见 [Generate 上传授权](../examples/generate/README.md#配置受信实例)。
 
@@ -170,21 +178,27 @@ init:
 
 ### 切换新提交的绑定
 
-这里切换的是 `init.plugins` 和 `catalog` 指定的动作。更新源码、包或锁不会自动切换这类绑定。[动态接入的项目](attachments.md#选择实现与换版)用 `attach` 切换，开发重载另需授权。在排序示例的配置副本中，**启动前**保留全部 `init.plugins`，另加顶层候选：
+更新源码、包或锁不会自动切换 `init.plugins` 和 `catalog` 指定的动作。管理员用 `register` 切换；[动态接入的项目](attachments.md#选择实现与换版)用 `attach`，自动重载还需显式授权 `dev: true`。
+
+切换只影响新工作。原批次和已登记待办各自保留当时的绑定及可见范围，包括调用时才在回调实参中出现的动作。共享调用接续时沿用发起方的绑定与额度策略，不借用其他等待者的权限。
+
+**试跑同版重载**：按[排序示例](../examples/README.md#两个项目共用一次提交)从完整发行版复制两个目录。进入新副本的 `examples/service/`，选空闲回环端口。启动前保留 `service.yaml` 的全部 `init.plugins`，另加顶层候选：
 
 ```yaml
 catalog:
   next: {project: ./jr.yaml, alias: rank, action: choose}
 ```
 
-启动服务，先按原请求核对结果 `A`。保留原件，在副本的 `rank/actions.mjs` 中将 `choose` 的返回语句改为 `return "test";`。管理员在 `examples/service/` 执行：
+运行 `global-jr serve service.yaml`，确认 `started: true`。另一终端在同目录执行 `global-jr run request.yaml`，核对 `sample-1` 的结果为 `A`。保留原件，在副本的 `rank/actions.mjs` 中将 `choose` 的返回语句改为 `return "test";`。管理员执行：
 
 ```sh
 global-jr service manage --config service.yaml register '{"name":"choose","alias":"next"}'
 global-jr service manage --config service.yaml inspect
 ```
 
-这里的 `alias: next` 指 `catalog.next`，不是项目别名。候选加载失败不替换原绑定。成功后查 `plugins` 中 `choose` 的 `active` 和 `available`。用新提交号运行原请求应得到 `test`，查询原号仍为 `A`。重载只切换指定的动作绑定，同一模块的其他动作不变。试完关闭示例服务；旧批次需要[原绑定才能接续](#保存和恢复)。
+这里的 `alias: next` 指 `catalog.next`，不是项目别名。候选加载失败时保留原绑定；成功后查 `plugins` 中 `choose` 的 `active` 和 `available`。同一模块的其他动作不变。
+
+将 `request.yaml` 另存为 `next.yaml`，只把 `id` 改成 `sample-2`。运行 `global-jr run next.yaml`，首项 `result.items[0].result` 应为 `test`。用 `global-jr batch status --config service.yaml sample-1` 查原号，`items[0].result` 仍为 `A`。最后用 `global-jr service shutdown --config service.yaml` 关闭自己启动的示例服务。
 
 ## 自动触发
 
@@ -280,18 +294,18 @@ global-jr service manage --config .local/monitor.yaml inspect
 
 服务先占用监听端口，再独占 `state` 文件。配置、状态和日志分开保存，路径相对配置文件。**仅在状态文件不存在时按 `init` 初始化**。重启从快照恢复额度、绑定、批次、调用进度、结果及故障状态；修改 `init` 不会覆盖快照。
 
-**按绑定来源备份**。同一服务可以同时使用下列两种方式：
+**升级或迁移前**，先关闭原写入方，一起备份配置、认证文件、状态文件、同级 `blobs` 和下表所列原件，包括旧任务仍引用的修订。两种绑定可以并存：
 
 | 绑定来源 | 恢复所需原件 |
 | --- | --- |
 | [动态接入](attachments.md#选择实现与换版) `attach` | 保存 `<状态文件>.grants/` 全目录。例如 `jobs.json.grants/` 保存受信授权，`jobs.json.grants/objects/` 按摘要保存各动作的执行描述、实现、声明资源和依赖。服务校验后重建运行副本。授权或归档缺件时补回原件，不能用当前安装目录代替 |
 | [配置绑定](#激活项目动作) `init.plugins`、`catalog` | 保留原绑定描述和模块。通过项目绑定时还要保留使用方清单、锁和所需制品，能在原路径还原组合请求、声明资源和依赖。运行副本不随快照保存 |
 
-触发进度和批次一起保存，保存后才派发。重启时按规则修订和对象接续；在途工作和待办仍需各自的原绑定。清理已结算批次不重置上报序号。配置选中的规则首次启动即启用；恢复没有触发记录的旧快照时先保持停用，管理员核对后用 `enable-trigger` 启用。同一修订保留暂停或停用状态；改规则或动作授权会产生新修订。
+**旧快照兼容**：新版能读入逐批内联的绑定和逐对象内联的退役规则，核对修订与授权后，下一次保存改用共享记录。即使 `format` 仍为 `1`，也不能据此判断旧程序能读新快照。回退前停止写入，先核对备份后受理和完成的工作，再恢复与旧版配套的备份，避免重复外发。
 
-1. 迁移前先关闭原写入方。一起保护和迁移配置、认证文件、状态文件、同级 `blobs` 及上表所列原件，包括仍被旧任务引用的修订。
-2. 用原配置启动。状态损坏或缺少 `faults` 快照时启动失败；保留原件，核对写入版本及备份，勿删状态重开。快照写入失败也会中止派发，先排查存储再按最后成功保存的状态恢复。
-3. 用 `service manage inspect` 查 `plugins`。`active` 表示新提交选用的绑定，`available` 表示实际加载成功。同名同版不能代替原实现；缺件或摘要不符时，对应绑定显示 `available: false`。补齐原件后再重启，其他可用绑定仍可工作。
-4. 查原批次。已完成项直接取结果；中断的调用由插件用 `resume(progress, ctx)` 接续。服务可合并公开进度更新，核对受理情况要看[插件保存的接续信息](plugins.md#占用失败与接续)。结果不明时，按 `unconfirmed` 核对原调用。
+1. **用原配置启动**。状态损坏或缺少 `faults` 快照时启动失败；保留原件，核对写入版本及备份，勿删状态重开。快照写入失败也会中止派发，先排查存储再按最后成功保存的状态恢复。
+2. **查绑定**。用 `service manage inspect` 查 `plugins`。`active` 表示新提交选用的绑定，`available` 表示已加载。未结算项所需的原件缺失或摘要不符时，补齐原件后再重启；同名同版不能代替原实现。其他可用绑定仍可工作。
+3. **查原批次**。已结算项直接查回执，不必重载旧实现。中断的外部工作凭 `resume(progress, ctx)` 接续；缺少依据时按 `unconfirmed` 核对原单。公开进度可合并更新，核对受理情况要看[插件保存的接续信息](plugins.md#占用失败与接续)。
+4. **查触发进度**。服务保存批次和触发进度后才派发，重启按规则修订和对象接续。清理批次不重置上报序号。配置规则首次启动即启用；恢复没有触发记录的旧快照时先保持停用，管理员核对后用 `enable-trigger` 启用。同一修订保留暂停或停用状态；改变规则或动作授权会产生新修订。
 
 Generate 的 `sending` 表示已保存外发意图，不能证明上游已受理，也不能据此重发。[公开动作](../plugins/generate/README.md#托管生成)在 `sending` 或 `unknown` 阶段没有尝试号，须核对原单；[回环示例的 createGenerate](../examples/generate/README.md#按阶段接续)另存本地 `attempt`，可交给受信回调对账。

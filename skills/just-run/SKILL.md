@@ -1,6 +1,6 @@
 ---
 name: just-run
-description: 用 Just Run（jr）查询、预览和调用动作，接入函数或输出 JSON 的程序，编写插件和命令，用 YAML 组合与批量执行。也用于在 JS/TS 中嵌入 JR、从程序调用服务、配置常驻实例、接入项目、订阅事件和按原号查批次。
+description: 用 Just Run（jr）查询、预览和调用动作，接入函数或输出 JSON 的程序，编写插件和命令，用 YAML 组合与批量执行。也用于在 JS/TS 中嵌入 JR、共享插件实例和数据、从程序调用服务、配置常驻实例、接入项目、订阅事件和按原号查批次。
 ---
 
 # 用 JR 调用和编写插件
@@ -116,11 +116,13 @@ run:
       run: {$echo: {text: hello}}
 ```
 
-提交前把 `trial` 换成本次唯一的提交号并留存。已有提交号或连接中断，用 `run: {$svc.query: {config: ./service.yaml, id: trial}}` 查原服务。回执在外层 `result` 中，不用解析命令输出。查询成功不表示业务成功；逐项检查 `items`，只读 `done` 项的 `result`。暂停或受理不明也会结束等待，先核对原单。
+提交前把 `trial` 换成本次唯一的提交号并留存。已有提交号或连接中断，用 `run: {$svc.query: {config: ./service.yaml, id: trial}}` 查原服务，`id` 填原号。回执在外层 `result` 中。逐项查 `items`：只有 `done`、`failed`、`cancelled` 已结算，只取 `done` 的 `result`。`paused` 或 `unconfirmed` 也会结束等待，须核对原单。
+
+本地补传用 `global-jr batch submit`。先按 `docs/hosting.md` 核对目标服务、用途和整批展开后的文件路径，获准后才加 `--inputs`。`$svc.request` 和 Node 包的 `submit` 都不授权读本地文件。
 
 ### 从程序调用
 
-JS/TS 用 Node.js 24.18+ 和单独交付的 `@just-run/runtime` 本地包。在 ESM 项目安装同版压缩包后，保存为 `count.mjs`，用 `node count.mjs` 验证输出 `5`：
+JS/TS 用 Node.js 24.18+。按 `packages/runtime/README.md` 在 ESM 项目安装单独交付的 `@just-run/runtime` 同版压缩包。保存下例为 `count.mjs`，用 `node count.mjs` 验证输出 `5`：
 
 ```js
 import { createRuntime } from "@just-run/runtime";
@@ -129,9 +131,10 @@ try { console.log(await jr.call("count", "hello")); }
 finally { await jr.close(); }
 ```
 
-复用受信清单用 `@just-run/runtime/project` 的 `await openProject("./jr.yaml")`。调用已授权实例用 `@just-run/runtime/service` 的 `await connectService({ instance: "default" })`，可能按配置启动。需接续时先保存目标、进程身份和提交号 `id`，传给 `jr.call(name, input, {id})` 或 `jr.submit(name, input, {id})`。中断后用 `await jr.query(id)` 查原服务，不改用本地重试。
-
-TS 示例和进程内 `createEvents` 见 `packages/runtime/README.md`。Python 和 Rust 只直连已有的本机回环服务，按 `docs/clients.md` 提供地址、核准的进程身份和令牌变量名。
+- **复用受信清单**：用 `@just-run/runtime/project` 的 `await openProject("./jr.yaml")`。切版时新建环境并试调，再关闭旧环境。
+- **同一应用共享实例和数据**：用 `@just-run/runtime/lifecycle` 管理启停，`@just-run/runtime/data` 为每个读者单独绑定所需操作。需要固定借用或增量刷新时再用 `@just-run/runtime/handoff`。把 `packages/runtime/examples/dashboard.mjs` 复制到已装包的项目根目录，运行 `node dashboard.mjs` 应输出 `ok`。
+- **调用服务**：用 `@just-run/runtime/service` 的 `await connectService({ instance: "default" })` 连接已授权实例，可能按配置启动。先保存 `jr.target`、`jr.instance` 和唯一提交号 `id`。等业务值用 `jr.call(name, input, {id})`，先取回执用 `jr.submit(name, input, {id})`。中断后用 `await jr.query(id)` 查原服务。
+- **Python 和 Rust**：只直连已有的本机回环服务，按 `docs/clients.md` 提供地址、核准的进程身份和令牌变量名。
 
 ### 接入项目与订阅事件
 

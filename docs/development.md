@@ -131,7 +131,9 @@ try {
 
 | 核对什么 | 从仓库根目录运行 |
 | --- | --- |
-| JS/TS 包外消费 | [`node workflows/embed-runtime.ts`](../workflows/embed-runtime.ts) 在空目录离线装包、运行两种示例和严格类型检查，核对三种环境、取消、关闭和丢回执后续查（pnpm 11.9.0、Bun）。加 `--cost` 额外测首次和重复调用 |
+| JS/TS 包外消费 | [`node workflows/embed-runtime.ts`](../workflows/embed-runtime.ts) 在空目录离线装包、运行随包示例和严格类型检查，核对三种环境、合成应用、取消、关闭和丢回执后续查（pnpm 11.9.0、Bun）。加 `--cost` 额外测首次和重复调用 |
+| 常驻应用与数据 | [`node workflows/lifecycle.ts`](../workflows/lifecycle.ts) 核对共享、依赖回滚与关闭；[`node workflows/data-access.ts`](../workflows/data-access.ts) 对照不同提供方、修订冲突与借用 |
+| 数据交接与调用成本 | [`node workflows/handoff.ts`](../workflows/handoff.ts) 对照传值、借用、增量与漏报恢复；[分开测量](#测量交接与绑定成本)外部调用、回执、编码和 Worker |
 | Python/Rust 互查原单 | [`node workflows/clients.ts`](../workflows/clients.ts) 提取[文档](clients.md)中首个 `python`、`toml`、`rust` 代码块，在临时目录离线装包、编译并用回环服务互查。需 Python 3.11+、pip、venv、预装的[构建依赖](../clients/python/pyproject.toml)及支持 2024 edition 的 Rust、Cargo 和离线依赖缓存 |
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
 | 跨项目提交、同版重载与触发 | [`node workflows/service-client.ts`](../workflows/service-client.ts) · [`node workflows/host-bindings.ts`](../workflows/host-bindings.ts) · [`node workflows/host-triggers.ts`](../workflows/host-triggers.ts) |
@@ -142,6 +144,26 @@ try {
 | 从安装目录复用服务动作 | [`node workflows/service-delivery.ts <第二轮构建目录>`](../workflows/service-delivery.ts) 在临时目录发布、安装，核对跨项目续查、切换回调和不同轮次的采集次数 |
 
 在 Windows 上，`host-bindings`、`host-dependencies` 和 `attachment-archive` 需要在临时目录中创建目录联接。
+
+### 测量交接与绑定成本
+
+在仓库根运行 [`node workflows/handoff-cost.ts`](../workflows/handoff-cost.ts)。同一个[宽度判断函数](../examples/video-size/tools/check.mjs)分别调用本地函数、原生命令和临时回环服务。每条路径各执行 3 次，核对提供方收到的字符串数组、等于下限、低于下限和无效宽度的结果。无需视频文件或 `ffprobe`。
+
+运行 `node workflows/handoff-cost.ts --cost` 追加以下对照。保存运行环境和输出，按各组的预热、样本数、P50、P95 和范围比较；吞吐按计时段串行换算。
+
+| 对照 | 如何读数 |
+| --- | --- |
+| 回执 | 查询同一已完成批次，另计终端 JSON 再编码和解析。固定第二项排队，统计 1 次或 4 次查询加一次完整终态的 JSON 字节。`projectedStatusThenFullBytes` 是只查状态再取全量的推算，现有接口仍返回完整回执 |
+| [子进程](../workflows/support/handoff-probe.mjs) | 逐行 JSON，分别跑空操作和宽度判断。每次启动与复用进程各调用 7 次；前者总耗时含启动，后者单列启动。写入、读回（含业务）、解码和验收分列，不含进程退出 |
+| [编码与 Worker](../workflows/support/handoff-measure.ts) | JSON 与 `node:v8` 只测本地字节往返。单读者比较复制与转移，双读者比较两份复制与一次复制到共享缓冲。`copyBytes` 按消息语义算，`readBytes` 仍计每个读者的遍历。它们不是 JR 新增的传输协议 |
+
+**增量读取**另看 `handoff.ts` 的完整快照读取次数和收到的变化字段数。它依赖已知的顶层替换；内存提供方写入仍准备完整快照，消费者还须核对修订，内容校验也可能遍历整表。
+
+**绑定成本**分开核对[目录](../src/catalog.ts)、[派发](../src/host.ts)与[调用](../src/runtime.ts)。同一修订有 `A` 个可见绑定、`B` 批普通提交时，快照的绑定表和批次引用共 `O(A + B)` 项。切版或授权范围不同要另计各份修订；完整快照仍保存批次、调用和结果。
+
+普通托管派发时，无槽根动作只需自身；声明槽位或回调的根动作保留原可见范围，供替换实参解析新目标。固定表可共享，每项按实际取用的不同绑定数 `K` 隔离插件接收者，复制 `O(K)` 项。另计槽位遍历和实参校验。
+
+项目动态补绑只写本次调用的副本。显式重跑含槽且带查重键的根动作时，还要复制原表以绕过根键。用[宿主工作流](../workflows/host.ts)核对共享、切版和原单接续。
 
 ### 验证托管服务
 

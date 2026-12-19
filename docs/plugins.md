@@ -28,7 +28,7 @@
 
 函数接收 `input`，按需使用第二个参数 `ctx`；返回 JSON 值或解析到该值的 Promise。假设[请求](request-syntax.md#单次调用)写 `run: {$sum: {a: 7, b: 2}}`，那么 `input` 就是 `{a: 7, b: 2}`。具体业务字段由各插件定义，见[离线示例的输入声明](../examples/local.yaml)。
 
-要校验输入或结果，把路径展开为带 `module` 的对象。例如给加法函数补上数字约束：
+要校验输入或结果，把路径展开为带 `module` 的对象。在空目录的 `math.mjs` 写 `export const add = ({ a, b }) => a + b;`，同目录的 `jr.yaml` 写：
 
 ```yaml
 exports:
@@ -44,7 +44,7 @@ exports:
       resultSchema: {type: number}
 ```
 
-把 `run: {$sum: {a: 7, b: 2}}` 保存为 `sum.yaml`，在受信项目根运行 `global-jr preview sum.yaml` 检查输入。改传 `b: '2'` 会在预览时失败。`resultSchema` 要等函数返回后才能检查。要让别人发现用法，在动作声明里写[输入示例](projects.md#查公开入口)，并说明副作用和失败时的处理方式。
+把 `run: {$sum: {a: 7, b: 2}}` 保存为 `sum.yaml`，在该目录运行 `global-jr preview sum.yaml` 检查输入，再用 `global-jr run sum.yaml` 核对首项 `result` 为 `9`。改传 `b: '2'` 会在预览时失败。`resultSchema` 要等函数返回后才能检查。要让别人发现用法，在动作声明里写[输入示例](projects.md#查公开入口)，并说明副作用和失败时的处理方式。
 
 | 配置 | 作用 |
 | --- | --- |
@@ -99,9 +99,9 @@ JR 取出整个 `pair` 就停止展开。这里的 `$ref` 由 JSON Schema 解释
 - 函数把原字段传给 `await ctx.get(input.text)`，取得直接值或只读动作的结果。取用时才检查结果能否作为这里的字符串，即使结果来自复用。若用 `propertyNames` 明确限制可选的 `$动作名`，限制的是调用表达式本身。
 - 要调用非只读动作，用 `await ctx.call(input.text)`。即使用第二个参数整体替换输入，原输入也要通过预检。只想先选目标、等调用时再传实参，用[回调参数](#回调参数)。
 
-同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行；可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按动作绑定、版本和键共享在执行的调用或成功结果。托管源码和直接包还会区分本次引用的实际实现，不能只看版本号。不同授权范围应隔离运行时。
+同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行。可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按动作绑定、版本和键共享在执行的调用或成功结果。项目内的私有动作与使用方的同名动作按声明区分；托管源码和直接包还区分实际实现修订。不同授权范围应隔离运行时。
 
-新提交号不保证重新取样。要让同一轮内共享、下一轮重新读取，把轮次和影响采样的对象等字段纳入键，见[排序示例](../examples/README.md#两个项目共用一次提交)。
+要让同一轮内共享、下一轮重新读取，把轮次和影响采样的对象等字段纳入键，见[排序示例](../examples/README.md#两个项目共用一次提交)。每次都要独立释放的[数据借用](../packages/runtime/README.md#读写与借用数据)须分别取得，不能用共享键把两次借用合成一份。
 
 ## 回调参数
 
@@ -113,7 +113,7 @@ callbacks:
 ```
 
 - **预览**：用 `upload: {$store: {}}` 指定目标。预览检查单键调用表达式、目标绑定和空对象占位。`{}` 不作为实参交给 `store` 校验。回调字段若必填，在调用方的输入 `schema` 中用 `required` 声明。
-- **调用**：`await ctx.call(input.upload, input.image)` 必须传入第二个参数。先检查回调的 `schema`，再检查目标动作的输入约束。
+- **调用**：将原表达式和实参一起传给 `await ctx.call(input.upload, input.image)`。先检查回调的 `schema`，再按目标动作的声明检查实参。实参中新增的嵌套调用按目标的槽位识别，在本次调用所属的项目或托管授权范围内解析。
 - **返回**：先检查目标的 `resultSchema`，再检查回调的返回约定。复用同键结果时仍按本次调用方的约定检查。
 
 同一调用位置不能更换实参。例如在同一项里先用 `input.upload` 上传 `"a"`，再用它上传 `"b"`，第二次会因与原位置不一致而失败。要处理多份素材，给每项各放一个回调：[声明 `/media/*/via`](../examples/local.yaml)，在循环中用 `ctx.call(item.via, source)`。这里 `*` 匹配数组下标，`/media/0/via` 和 `/media/1/via` 是两个位置，可以传不同实参。见[双素材请求](../examples/plugin-callbacks.md#给数组中的每项指定回调)。
@@ -141,6 +141,7 @@ callbacks:
 - **报告与保存**：`ctx.report(value)` 替换最近一次公开进度。用 `await ctx.save(progress)` 单独保存非 `null` 的私有接续信息，供 `resume(progress, ctx)` 按原身份续办，原输入在 `ctx.input`。涉及外发时，发送前保存尝试身份和意图。若上游返回任务号，再保存该号码，供接续时查原单。
 - **确认失败**：确认当前调用终止且失败时，把脱敏后的原因传给 `ctx.fail(reason)`，让异常向外传播。保存接续信息后抛普通异常会保留接续机会；子调用的 `fail` 只确认子调用。外部受理不明时保留身份，按[托管恢复规则](hosting.md#保存和恢复)核对。
 - **停止**：用 `ctx.signal` 响应停止。共享调用的最后一个等待者离开时才通知它停止。通知发出后仍要等调用结算，不能提前释放收尾所需的占用。可选的 `cancel(progress, ctx)` 处理已保存的外部工作；关闭服务时按接续处理。
+- **回收未交付的资源**：准备随结果交出的临时资源（如借用引用）可监听 `ctx.discardSignal`。它只在所属最外层调用未能交付结果时通知。外层捕获子调用错误后正常返回时，仍由插件清理未交出的资源；已经提交的写入不会自动回滚。
 
 ## 插件如何报告故障
 
@@ -154,21 +155,15 @@ callbacks:
 
 ## 嵌入运行时
 
-Node.js 24.18+ 的应用可直接安装 [`@just-run/runtime` 本地包](../packages/runtime/README.md)，用包内 JS 或 TS 示例验证 `hello` 的长度为 `5`。它与 JR 命令发行版[分别打包](development.md#维护与复跑)。
+按 [Node 包说明](../packages/runtime/README.md)安装 `@just-run/runtime`。下面说明插件在应用中如何绑定；[实例的启停与共享](../packages/runtime/README.md#管理插件实例)由应用单独装配。
 
 ### 在创建环境时选执行方
 
-业务函数只接收 `jr`（TS 类型为包根的 `Runtime`）。`await jr.call(name, input, { signal })` 返回一个 JSON 业务值，不生成终端文本或批次包装。省略 `signal` 时也可以省略整个选项对象。
-
-| 导入 | 创建方式与边界 |
-| --- | --- |
-| `import { createRuntime } from "@just-run/runtime/runtime"` | 与根入口相同，不含 YAML 解析器、终端或服务。同步装配普通函数或动作对象 |
-| `import { openProject } from "@just-run/runtime/project"` | `await openProject("./jr.yaml")` 打开指定清单，按动作和槽位加载实现。沿用项目别名、依赖与锁，显式选版可传第二个参数 `{ version: "lib@1.0.0" }`。只打开可信项目，不自动安装缺失依赖 |
-| `import { connectService } from "@just-run/runtime/service"` | `await connectService({ instance: "default" })` 使用[已授权实例](instances.md#选择与启停)及其启动策略。`await connectService({ connect: "127.0.0.1:7310", tokenEnv: "JR_USER" })` 只连指定地址；HTTPS 须提供 `tokenEnv`。连接失败不改用本地动作 |
+应用用 `createRuntime` 绑定函数、用 `openProject` 加载受信项目，或用 `connectService` 调用[已授权实例](instances.md#选择与启停)。[导入与连接示例](../packages/runtime/README.md#选择执行环境)可互换，业务函数只接收 `jr`（包根的 `Runtime` 类型），用 `await jr.call(name, input, { signal })` 取 JSON 业务值。
 
 ### 纯代码装配与释放
 
-动作对象用 `default` 提供函数，支持 `version`、`key`、`resume`、`cancel` 和[契约字段](#模块与声明) `schema`、`resultSchema`、`readOnly`、`uses`、`slots`、`callbacks`。Schema 直接传对象或布尔值。以下例子在运行时把实参传给选中的回调：
+动作对象用 `default` 提供函数，支持 `version`、`key`、`resume`、`cancel` 和[契约字段](#模块与声明) `schema`、`resultSchema`、`readOnly`、`uses`、`slots`、`callbacks`。Schema 直接传对象或布尔值。将下例保存为 `route.mjs`，用 `node route.mjs` 验证回调收到的是字符串 `"hello"`，而非声明目标时的 `{}`：
 
 ```js
 import { createRuntime } from "@just-run/runtime";
@@ -181,7 +176,8 @@ const jr = createRuntime({
       schema: { type: "string" }, resultSchema: { type: "integer" },
     },
     route: {
-      readOnly: true, callbacks: { "/via": { schema: { type: "string" } } },
+      readOnly: true,
+      callbacks: { "/via": { schema: { type: "string" }, resultSchema: { type: "integer" } } },
       default: ({ via, text }, ctx) => ctx.call(via, text),
     },
   },
@@ -194,12 +190,6 @@ try {
 ```
 
 - 插件内部用 `ctx.get` 和 `ctx.call`，继承当前调用的只读限制、校验、取消与额度；不要另建环境绕开这些约束。`limits` 在同一环境的调用间共享。
-- 各本地环境独立持有绑定、结果和故障状态。普通调用每次执行；只有显式 `key` 才跨次共享工作及成功结果。返回值隔离，改动不会污染后续调用。键空间持续增长的应用应规划环境寿命。
-- `close()` 可重复调用，立即拒绝新调用。本地等待进行中的工作结算，不强停；需要中止时由调用方触发 `AbortController`，插件须响应 `ctx.signal`。应用自有的句柄和模块级资源仍由应用释放。本地不自动落盘，需要跨进程接续时用[托管服务](hosting.md#保存和恢复)。
-- 进程内的[事件订阅和计时器](../packages/runtime/README.md#本地事件和计时)由应用独立释放。客户端退出后仍要生效时，改用[服务订阅](attachments.md#订阅和上报)。
-
-### 中断后先查原单
-
-`connectService` 返回的环境还提供 `submit` 和 `query`。例如，先用 `await jr.submit("count", "hello", { id: "check-1" })` 取回执，中断后用 `await jr.query("check-1")` 查原单。关闭连接只停止本方等待，不取消服务端工作。按[包内错误说明](../packages/runtime/README.md#中断与关闭)区分提交未确认和等待中断，再按[回执状态](hosting.md#根据回执继续)处理。
-
-完整安装与行为验证见[开发与复跑说明](development.md#维护与复跑)。
+- 各本地环境独立持有绑定、结果和故障状态。返回值隔离，修改不会污染[同键复用](#嵌套调用与复用)的结果。键持续增加时应规划环境寿命。
+- 跨动作共享数据时，按消费方[绑定所需操作](../packages/runtime/README.md#读写与借用数据)。动作只返回 JSON；[借用视图与增量读取](../packages/runtime/README.md#选择交接方式)留在同一 JS 环境。应用自行释放句柄、[订阅和计时器](../packages/runtime/README.md#本地事件和计时)。
+- 关闭和错误处理见[中断与关闭](../packages/runtime/README.md#中断与关闭)。本地环境不自动落盘；需要跨进程接续时用[托管服务](hosting.md#保存和恢复)，中断后[按原号查回执](hosting.md#根据回执继续)。

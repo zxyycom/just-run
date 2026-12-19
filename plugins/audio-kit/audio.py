@@ -1,0 +1,340 @@
+"""按源文件时间戳选轨、取样和对点；不把切片起点当作事件。"""
+
+from fractions import Fraction
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def request():
+    packet = json.load(sys.stdin)
+    args = packet["input"]
+    base = Path.cwd()
+    if "request" in args:
+        name = args["request"]
+        if name == "-":
+            text = packet["stdin"]
+        else:
+            path = Path(name).absolute()
+            base = path.parent
+            text = path.read_text(encoding="utf-8-sig")
+        try:
+            args = json.loads(text)
+        except ValueError:
+            import yaml
+            try:
+                args = yaml.safe_load(text)
+            except yaml.YAMLError as error:
+                raise ValueError(f"{name}：无效 YAML/JSON，{error.problem_mark}") from error
+        if not isinstance(args, dict) or "baseDir" in args:
+            raise ValueError(f"{name}：须提供参数对象；baseDir 仅用于直接动作")
+    elif "baseDir" in args:
+        base = (base / args["baseDir"]).resolve()
+    if not isinstance(args.get("file"), str) or not args["file"].strip():
+        raise ValueError("file 须为本地媒体路径")
+    source = (base / args["file"]).resolve()
+    if not source.is_file():
+        raise ValueError(f"file 不存在或不是文件：{source}")
+    return args, source, base
+
+
+def output_dir(base, args):
+    if "outDir" not in args:
+        return Path(tempfile.mkdtemp(prefix="audio-", dir=base))
+    if not isinstance(args["outDir"], str) or not args["outDir"].strip():
+        raise ValueError("outDir 须为新目录路径")
+    path = base / args["outDir"]
+    try:
+        path.mkdir(parents=True)
+    except FileExistsError:
+        raise ValueError(f"outDir 已存在，不覆盖：{path}") from None
+    return path.resolve()
+
+
+def number(value, field, *, integer=False, minimum=0):
+    if type(value) not in ((int,) if integer else (int, float)) or not math.isfinite(value) or value < minimum:
+        kind = "整数" if integer else "数值"
+        raise ValueError(f"{field} 须为不小于 {minimum} 的有限{kind}")
+    return value
+
+
+def run(*cmd, cwd=None):
+    result = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
+    if result.returncode:
+        reason = result.stderr.decode("utf-8", "replace").strip()[-1200:]
+        raise ValueError(f"{cmd[0]} 失败 ({result.returncode})：{reason}")
+    return result.stdout
+
+
+def inspect(source):
+    data = json.loads(run("ffprobe", "-v", "error", "-protocol_whitelist", "file",
+                          "-select_streams", "a", "-show_entries",
+                          "format=start_time:stream=index,codec_name,sample_rate,channels,"
+                          "channel_layout,start_time,time_base:stream_tags=language",
+                          "-of", "json", source))
+    origin = float(data["format"].get("start_time", 0))
+    tracks = [{
+        "track": i, "streamIndex": s["index"], "codec": s.get("codec_name"),
+        "sampleRate": int(s["sample_rate"]), "channelCount": s["channels"],
+        "layout": s.get("channel_layout"), "language": s.get("tags", {}).get("language"),
+        "timeBase": s["time_base"],
+        "trackStart": round(float(s["start_time"]) - origin, 9) if "start_time" in s else None,
+    } for i, s in enumerate(data.get("streams", []))]
+    return {"source": str(source), "origin": origin, "tracks": tracks}
+
+
+def contact_time(args, source):
+    if "contact" not in args:
+        return number(args["contactTime"], "contactTime") if "contactTime" in args else None
+    contact = args["contact"]
+    if "contactTime" in args or not isinstance(contact, dict):
+        raise ValueError("contact 须为单帧回执，不能与 contactTime 同传")
+    if not isinstance(contact.get("source"), str) or not source.samefile(contact["source"]):
+        raise ValueError("contact.source 与测量对象须为同一源片")
+    images = contact.get("images")
+    if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
+        raise ValueError("contact.images 须恰有一个触点帧")
+    return number(images[0].get("time"), "contact.images[0].time")
+
+
+def sync(contact, onset, channel, missing_track=False):
+    missing = []
+    if contact is None:
+        missing.append("contactTime")
+    if onset is None:
+        missing.append("track" if missing_track else "onsetTime")
+    return {"contactTime": contact, "onsetTime": onset, "channel": channel, "missing": missing,
+            "deltaMs": None if missing else round(1000 * (onset - contact), 6)}
+
+
+def decode(source, track, origin, start, end, preroll, channel, temp, clip):
+    # 同一股 PCM 同时写出数据和每包的 PTS/长度，避免仅按容器声明的轨道起点推算。
+    rate = track["sampleRate"]
+    first = math.ceil((origin + start) * rate - 1e-7)
+    trim = f"atrim=start_pts={first - preroll}"
+    if end is not None:
+        trim += f":end_pts={math.ceil((origin + end) * rate - 1e-7)}"
+    if clip and channel is not None:
+        trim += f",pan=mono|c0=c{channel}"
+    fmt, codec = ("[f=wav]../clip.wav", "pcm_s16le") if clip else ("[f=f32le]samples.raw", "pcm_f32le")
+    run("ffmpeg", "-nostdin", "-n", "-xerror", "-v", "error", "-copyts", "-protocol_whitelist",
+        "file", "-i", source, "-map", f"0:{track['streamIndex']}", "-af", trim,
+        "-c:a", codec, "-f", "tee", fmt + "|[f=framecrc]timing.txt", cwd=temp)
+    pts = None
+    count = 0
+    tolerance = max(1, math.ceil(Fraction(track["timeBase"]) * rate))
+    with (temp / "timing.txt").open(encoding="utf-8") as timing:
+        for line in timing:
+            if line.startswith("#tb ") and Fraction(line.split()[-1]) != Fraction(1, rate):
+                raise ValueError("PCM 时间基与采样率不一致")
+            if line.startswith("#"):
+                continue
+            fields = line.split(",")
+            stamp, size = int(fields[2]), int(fields[3])
+            if pts is None:
+                pts = stamp
+            if abs(stamp - pts - count) > tolerance:
+                raise ValueError(f"音轨时间戳不连续，不能按连续样点对点：{stamp / rate - origin:.6f} s")
+            count += size
+    if pts is None or pts + count <= first:
+        raise ValueError("指定窗口没有音频样点，请核对 track、start、end")
+    skip = max(0, first - pts)
+    return pts + skip, count - skip, skip
+
+
+def db(value):
+    return round(20 * math.log10(value), 6) if value else None
+
+
+def levels(samples):
+    import numpy as np
+    peak = float(max(abs(samples.min()), abs(samples.max())))
+    rms = math.sqrt(np.einsum("i,i->", samples, samples, dtype=np.float64) / len(samples))
+    return {"peak": peak, "rms": rms, "peakDbFS": db(peak), "rmsDbFS": db(rms)}
+
+
+def events(samples, skip, threshold, quiet, at):
+    """短过零不分割；只在窗前确有足够静音或轨道首次发声时记起音。"""
+    import numpy as np
+    silences, onsets = [], []
+    last = -1
+
+    def gap(begin, end):
+        left = max(skip, begin)
+        if end - left >= quiet:
+            silences.append({"start": at(left - skip), "end": at(end - skip),
+                             "duration": round(at(end - skip) - at(left - skip), 9)})
+
+    for i in range(0, len(samples), 262144):
+        loud = np.flatnonzero(abs(samples[i:i + 262144]) >= threshold) + i
+        if not len(loud):
+            continue
+        previous = np.r_[last, loud[:-1]]
+        for j in np.flatnonzero((loud - previous > quiet) | (previous == -1)):
+            point = int(loud[j])
+            gap(int(previous[j]) + 1, point)
+            if point >= skip:
+                time = at(point - skip)
+                interval = round(time - onsets[-1]["time"], 9) if onsets else None
+                onsets.append({"sample": point - skip, "time": time, "interval": interval})
+        last = int(loud[-1])
+    gap(last + 1, len(samples))
+    return onsets, silences
+
+
+def write_json(path, value):
+    with path.open("x", encoding="utf-8") as file:
+        json.dump(value, file, allow_nan=False, separators=(",", ":"))
+    return str(path)
+
+
+def analyze(samples, skip, channel, target, config, at, out):
+    import numpy as np
+    signal = samples[skip:]
+    stats = {"channel": channel, **levels(signal)}
+    if not math.isfinite(stats["rms"]):
+        raise ValueError(f"声道 {channel} 有非有限样值")
+    onsets, silences = events(samples, skip, 10 ** (config["thresholdDb"] / 20),
+                              config["silenceSamples"], at)
+    window, hop = config["windowSamples"], config["hopSamples"]
+    rows, columns = [], []
+    if config["spectrum"] or config["bands"]:
+        if len(signal) < window:
+            raise ValueError("时段不足一个完整频谱窗，请缩短 windowMs")
+        taper = np.hanning(window + 1)[:-1]
+        freq = np.fft.rfftfreq(window, 1 / config["sampleRate"])
+        weights = np.full(len(freq), 2.0)
+        weights[0] = 1
+        if window % 2 == 0:
+            weights[-1] = 1
+        masks = [(lo <= freq) & (freq < hi) for lo, hi in config["bands"]]
+        if any(not mask.any() for mask in masks):
+            raise ValueError("bands 有频带不含 FFT 频点，请加长 windowMs 或放宽频带")
+    for i in range(0, len(signal), hop):
+        part = signal[i:i + window]
+        row = {"time": at(i), "end": at(i + len(part)), **levels(part)}
+        if len(part) == window and (config["spectrum"] or config["bands"]):
+            magnitude = abs(np.fft.rfft(part * taper))
+            if config["spectrum"]:
+                columns.append((magnitude * weights / taper.sum()).tolist())
+            if config["bands"]:
+                power = weights * magnitude**2 / (window * (taper @ taper))
+                row["bandPower"] = [float(power[mask].sum()) for mask in masks]
+        rows.append(row)
+    for name, values in (("levels", rows), ("onsets", onsets), ("silences", silences)):
+        stats[name + "Count"] = len(values)
+        stats[name + "File"] = write_json(out / f"ch{channel}-{name}.json", values)
+        if len(values) <= 32:
+            stats[name] = values
+    if config["waveform"]:
+        path = out / f"ch{channel}-waveform.json"
+        with path.open("x", encoding="utf-8") as file:
+            file.write("[")
+            for i, sample in enumerate(signal):
+                if i:
+                    file.write(",")
+                file.write(json.dumps({"time": at(i), "value": float(sample)}))
+            file.write("]")
+        stats["waveformFile"] = str(path)
+    if config["spectrum"]:
+        stats["spectrumFile"] = write_json(out / f"ch{channel}-spectrum.json", {
+            "x": [at(i * hop) for i in range(len(columns))], "y": freq.tolist(),
+            "values": list(zip(*columns)), "xUnit": "s", "yUnit": "Hz", "unit": "FS",
+        })
+    nearest = min((e["time"] for e in onsets), key=lambda t: abs(t - target) if target is not None else t,
+                  default=None)
+    stats["sync"] = sync(target, nearest, channel)
+    return stats
+
+
+def settings(args, rate):
+    config = {"sampleRate": rate, "thresholdDb": number(args.get("thresholdDb", -50), "thresholdDb", minimum=-180)}
+    if config["thresholdDb"] > 0:
+        raise ValueError("thresholdDb 须在 -180 到 0 dBFS 之间")
+    for key, default in (("window", 40), ("hop", 20), ("silence", 10)):
+        ms = number(args.get(key + "Ms", default), key + "Ms")
+        count = round(ms * rate / 1000)
+        if not (4 if key == "window" else 1) <= count <= 10 * rate:
+            raise ValueError(f"{key}Ms 对应样点过少或超过 10 秒")
+        config[key + "Samples"] = count
+    for key in ("waveform", "spectrum"):
+        config[key] = args.get(key, False)
+        if not isinstance(config[key], bool):
+            raise ValueError(f"{key} 须为布尔值")
+    bands = args.get("bands", [])
+    if not isinstance(bands, list):
+        raise ValueError("bands 须为 [低频 Hz, 高频 Hz] 列表")
+    for pair in bands:
+        if (not isinstance(pair, list) or len(pair) != 2
+                or not number(pair[0], "bands") < number(pair[1], "bands") <= rate / 2):
+            raise ValueError(f"bands 每项须满足 0 ≤ 低频 < 高频 ≤ {rate / 2} Hz")
+    return {**config, "bands": bands}
+
+
+def main(action, args, source, base):
+    fields = {"file", "baseDir"}
+    if action != "tracks":
+        fields.update(["track", "channel", "start", "end", "outDir"])
+    if action == "measure":
+        fields.update(["thresholdDb", "silenceMs", "windowMs", "hopMs", "spectrum", "bands",
+                       "waveform", "contactTime", "contact"])
+    if unknown := args.keys() - fields:
+        raise ValueError(f"{action} 未知字段：{unknown}")
+    info = inspect(source)
+    if action == "tracks":
+        return info
+    tracks = info.pop("tracks")
+    track = number(args.get("track", 0), "track", integer=True)
+    channel = number(args["channel"], "channel", integer=True) if "channel" in args else None
+    start = number(args.get("start", 0), "start")
+    end = number(args["end"], "end") if "end" in args else None
+    if end is not None and end <= start:
+        raise ValueError("end 须大于 start")
+    contact = contact_time(args, source)
+    if not tracks and action == "measure":
+        return {**info, "track": track, "channels": [], "sync": sync(contact, None, channel, True)}
+    if track >= len(tracks):
+        raise ValueError(f"缺少 track={track}，共有 {len(tracks)} 条音轨")
+    info.update(tracks[track])
+    rate, width = info["sampleRate"], info["channelCount"]
+    if channel is not None and channel >= width:
+        raise ValueError(f"channel={channel} 越界，该轨有 {width} 个声道，从 0 开始")
+    clip = action == "clip"
+    config = {} if clip else settings(args, rate)
+    out = output_dir(base, args)
+    with tempfile.TemporaryDirectory(dir=out) as folder:
+        temp = Path(folder)
+        pts, count, skip = decode(source, info, info["origin"], start, end,
+                                  config.get("silenceSamples", 0), channel, temp, clip)
+
+        def at(index):
+            return round((pts + index) / rate - info["origin"], 9)
+
+        info.update(outDir=str(out), requested={"start": start, "end": end},
+                    start=at(0), end=at(count), sampleCount=count)
+        if clip:
+            return {**info, "file": str(out / "clip.wav"), "channel": channel}
+        import numpy as np
+        import mmap
+        selected = [channel] if channel is not None else range(width)
+        hops = math.ceil(count / config["hopSamples"])
+        cells = hops * (1 + config["windowSamples"] // 2)
+        if hops > 250000 or (config["waveform"] and count > 1000000) or (config["spectrum"] and cells > 2000000):
+            raise ValueError("序列过长，请分段缩短 start/end 或增大 hopMs；上限见 README")
+        with (temp / "samples.raw").open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as raw:
+            if len(raw) != (count + skip) * width * 4:
+                raise ValueError("解码样点数与声道或时间戳不一致")
+            samples = np.ndarray((count + skip, width), dtype="<f4", buffer=raw)
+            results = [analyze(samples[:, c], skip, c, contact, config, at, out) for c in selected]
+        return {**info, "analysis": config, "channels": results, "sync": results[0]["sync"]}
+
+
+if __name__ == "__main__":
+    try:
+        result = main(sys.argv[1], *request())
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    except (ValueError, OSError, ImportError, OverflowError) as error:
+        sys.exit(str(error))

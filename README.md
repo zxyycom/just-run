@@ -15,7 +15,9 @@ JR 自己也是一个项目，默认组合了命令行、请求执行、构建�
 | 设计自己的项目 | [在另一个项目里复用](#在另一个项目里复用) · [动作与组合](docs/plugins.md#把哪些选择留给使用方) · [项目清单](docs/projects.md) · [请求语法](docs/request-syntax.md) |
 | 从程序调用动作 | [JS/TS：用独立的 Node 包计数](packages/runtime/README.md) · [Python/Rust：调用已有服务](docs/clients.md) · [选择执行环境](docs/how-it-works.md#选择运行方式) |
 | 在同一 Node 应用中共享插件和数据 | [管理实例](packages/runtime/README.md#管理插件实例) · [读写同一张表](packages/runtime/README.md#读写与借用数据) · [选择传值、借用或增量刷新](packages/runtime/README.md#选择交接方式) |
+| 限制并发或共享资源 | [给一批请求加约束](docs/request-syntax.md#调度) · [动作立即尝试或排队](docs/plugins.md#占用失败与接续) · [实例和动作共用额度](packages/runtime/README.md#同时限制实例和动作) |
 | 让项目在后台运行 | [启动空实例](docs/instances.md#第一次启动) · [预览接入并试跑提醒](docs/attachments.md#试跑余额提醒) · [跨项目提交与查询](#在后台运行) |
+| 维护正在运行的服务 | [调额、暂停或撤销等待](docs/hosting.md#管理服务) · [备份、升级和恢复原单](docs/hosting.md#保存和恢复) |
 | 按时间或事件触发 | [进程内回调](packages/runtime/README.md#本地事件和计时) · [服务订阅和上报](docs/attachments.md#订阅和上报) · [选择触发条件](docs/hosting.md#选择触发条件) |
 | 交付工具 | [从源码联调到插件包](examples/README.md#从源码联调到插件包) · [构建和发布](docs/distribution.md) |
 | 修改 JR 本身 | [源码开发与验证](docs/development.md) · [决策与调查](docs/records.md) |

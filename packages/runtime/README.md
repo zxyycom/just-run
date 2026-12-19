@@ -11,7 +11,7 @@ pnpm add ./just-run-runtime-0.1.0.tgz
 | 要验证什么 | 独立示例 | 预期输出 |
 | --- | --- | --- |
 | [调用函数](#选择执行环境) | [`node count.mjs`](examples/count.mjs) 或 [`node count.ts`](examples/count.ts) | `5` |
-| [共享实例并按依赖顺序关闭](#管理插件实例) | [`node lifecycle.mjs`](examples/lifecycle.mjs) | `5` |
+| [共享实例](#管理插件实例)、[与动作共用额度](#同时限制实例和动作)并按依赖顺序关闭 | [`node lifecycle.mjs`](examples/lifecycle.mjs) | `5` |
 | [生产方退出后借用同一张表](#读写与借用数据) | [`node table.ts`](examples/table.ts) | `8` |
 | [重启采集器、统计固定修订、刷新模拟界面](#选择交接方式) | [`node dashboard.mjs`](examples/dashboard.mjs) | `ok` |
 
@@ -31,7 +31,7 @@ try {
 }
 ```
 
-根入口等同于 `@just-run/runtime/runtime`。要校验契约，按 [count.ts](examples/count.ts) 将函数改为带 `default`、`schema` 和 `resultSchema` 的动作对象。用 `uses` 声明占用时，创建环境要提供对应的 `limits`。改用以下环境时，保留上例的 `try … finally`，替换前两行。
+根入口等同于 `@just-run/runtime/runtime`。要校验契约，按 [count.ts](examples/count.ts) 将函数改为带 `default`、`schema` 和 `resultSchema` 的动作对象。用 `uses` 声明占用时，给 `createRuntime` 传本环境的 `limits` 或[共用的 `resources`](#同时限制实例和动作)，二选一。改用以下环境时，保留上例的 `try … finally`，替换前两行。
 
 **用项目清单**：在 `jr.yaml` 写 `exports: {actions: {count: ./text.mjs}}`，同目录的 `text.mjs` 写 `export default text => text.length;`。只打开受信项目，先恢复它的依赖。这里的 `count` 接收字符串；若改用 JR 笔记项目，按它的声明传 `{text: "hello"}`。
 
@@ -71,7 +71,7 @@ const jr = await connectService({ instance: "default" });
 - `submit` 阶段的 `rejected` 表示未发出作业或收到明确拒绝；`unknown` 表示受理不明。`wait` 阶段的 `interrupted` 只表示等待中断。连回原服务查原号；服务重启后先核实状态目录和新进程身份，避免换号重发。
 - `result` 阶段的 `failed`、`cancelled` 是已结算结果；`paused` 需要恢复，`unconfirmed` 需要核对原调用。`cause` 可含服务返回的诊断，不保证是远端插件的原始异常。
 
-**结束使用**：传 `signal` 请求中止本地工作或停止等待远端响应。`await jr.close()` 拒绝新调用，本地等待结算，服务连接只停止本方等待（`status: "closed"`），不取消服务端工作。
+**结束使用**：传 `signal` 请求中止本地工作或停止等待远端响应。`await jr.close()` 拒绝新调用，本地等待结算；使用共享 `resources` 时还会撤销本环境尚未进入动作的初始额度等待，不中止已进入的动作，也不关闭共用池。服务连接只停止本方等待（`status: "closed"`），不取消服务端工作。
 
 ## 管理插件实例
 
@@ -83,6 +83,24 @@ const jr = await connectService({ instance: "default" });
 4. **核对与关闭**：`app.inspect()` 列出所有权、实例状态和持有者。`await app.close()` 拒绝新申请，先结束使用，再按依赖逆序关闭实例。重复关闭沿用同一次清理。钩子失败查 `binding`、`instance`、`stage` 和 `cause`；多项失败查 `AggregateError.errors`。
 
 默认 `scope: "environment"` 在同一环境按绑定共享，并发首次申请共用一次启动，首次交付后保留至环境关闭。`scope: "use"` 只在一次申请的依赖图内复用。环境级实例只能依赖环境级实例；不同配置或版本用不同绑定或环境。
+
+### 同时限制实例和动作
+
+从包根导入 `createResources`，将**同一个返回对象**传给 `createLifecycle(bindings, { resources })` 和 `createRuntime({ plugins, resources })`。两个同名池不会共同限流。`openProject` 使用项目自己的额度，服务使用服务端额度。没有资源需求时仍可直接用函数或生命周期，不需要启动服务。
+
+在 [lifecycle.mjs](examples/lifecycle.mjs) 中，`const resources = createResources({ memory: 3 })` 供缓存和计数共用。用 `resources.usage().memory` 查实际占用：
+
+1. 缓存的 `uses: { memory: 2 }` 在进入 `create` 前获配。复用同一实例只占 2 份，独立实例分别申请。`borrow` 不能声明 `uses`。
+2. 计数动作只申请增量 `uses: { memory: 1 }`，执行时合计 3 份。调用结束后回到 2 份。默认环境级缓存即使释放最后一份 `lease` 仍保留，直到 `app.close()` 确认释放才归零。
+
+`resources.available()` 查余量。`resources.setLimit("memory", 2)` 调整已有池的容量，不抢占已获配的份额。需求超过容量会失败（实例启动错误的 `stage` 为 `admission`，`cause.code` 为 `exceeded`）；能容纳但余量不足则等待。例中若缓存常驻且上限降到 2，计数就需等扩容或释放。不要让关闭步骤互相等待，给可能阻塞的调用传入可撤销的 `signal`。
+
+**动作中途调额**：两种申请都传动作自身的完整目标，不含实例份额；成功才归还省略的池。
+
+- 立即尝试用 `ctx.setUsage(target)`，检查返回值的 `ok`。`exceeded` 表示超限，等归还也不够；`await ctx.wait()` 只通知重试。
+- 必须排队时，给每次新申请取池内唯一编号，如 `const id = crypto.randomUUID()`。用 `await ctx.requestUsage({ memory: 1 }, { id, timeoutMs: 30000 })` 申请 1 份，成功返回时已获配。省略时限不自动超时。超时或 `ctx.cancelUsage(id)` 撤销成功时，等待以 `code: "cancelled"` 拒绝，不释放原占用。
+
+**释放未确认**：自建实例启动中用 `ctx.defer` 登记回滚；创建成功后可由 `stop` 清理。受限实例进入 `create` 后，缺少适用的释放钩子、清理抛错或返回 `"unconfirmed"` 都会保留占用。确认释放的钩子应正常结束且不返回值。查 `app.inspect()` 各绑定的 `instances`，按 `state: "unconfirmed"`、`stage` 和 `ticket` 对账。仅在外部已释放后，用原环境的 `app.confirmReleased(ticket)` 归还；重复确认返回 `false`。
 
 ## 读写与借用数据
 

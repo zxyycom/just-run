@@ -173,6 +173,22 @@ try {
 
 项目动态补绑只写本次调用的副本。显式重跑含槽且带查重键的根动作时，还要复制原表以绕过根键。用[宿主工作流](../workflows/host.ts)核对共享、切版和原单接续。
 
+### 验证资源调度与保存
+
+先按[内核工作流](../vendor/scheduler-core/workflows/README.md#组合与等待)核对换算和准入。再回到 JR 仓库根目录，分别执行 `node workflows/<名称>.ts`。用独占临时目录、合成动作和回环地址，不复用已部署的实例、状态或凭据。
+
+核对适配边界：带 `limits` 的配置用 [`loadConfig`](../src/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../src/request.ts)。旧的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。[JR 调度适配](../src/scheduler.ts)新建和恢复都用 [`host` 模式](../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限与旧单例外。对照 [`Dispatch` 和 `Lease`](../src/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
+
+| 验收边界 | 工作流 |
+| --- | --- |
+| 组合与授权 | [resource-policy](../workflows/resource-policy.ts) 查映射、汇合和批内限制；[host-bindings](../workflows/host-bindings.ts) 查组合激活时的越权、溢出和换版隔离 |
+| 准入和控制 | [scheduled](../workflows/scheduled.ts) 查旧通知接口和共享等待者；[quota-usage](../workflows/quota-usage.ts) 查优先级、互等、撤销与降额；[host-usage](../workflows/host-usage.ts) 从宿主管理入口查暂停、撤销和组合子批 |
+| 兼容与接续 | [recover](../workflows/recover.ts) 对照旧零容量快照与新申请，核对重启不重置截止时间、丢失获配通知不重扣 |
+| 实例与动作共池 | [instance-usage](../workflows/instance-usage.ts) 查共享、取消、关闭和未确认释放；[embed-runtime](../workflows/embed-runtime.ts) 查包外示例和类型 |
+| 宿主提交与恢复 | [store](../workflows/store.ts) 查独占、缺段、损坏和换代中断；[persistence](../workflows/persistence.ts) 查原单接续和外发次数；[persistence-cost](../workflows/persistence-cost.ts) 对照完整与增量保存 |
+
+按[工作量优先](#核对工作量与性能)读数：争用时先对齐获配次序、次数和最终占用，再比较 `attempts` 和 `checksIncludingInitial`。内核样本的 `checks` 不含 JR 的初次派发。保存时先核对恢复内容，再分开比较稳态写入字节、含初始和关闭快照的总量、编码、保存与重开耗时。减少写入不等于省去宿主构造和比较完整快照的成本。
+
 ### 验证托管服务
 
 `workflows/build.ts` 结束时清理临时产物。要保留第二轮构建目录，按[验证两个命令链接](#验证两个命令链接)的第一段创建 `$lab` 和 `$entry`，回到仓库根，在同一 PowerShell 会话中运行。注意 `instances` 和 `attachment-delivery` 接受 **CLI 文件**，其余示例接受**完整目录**：

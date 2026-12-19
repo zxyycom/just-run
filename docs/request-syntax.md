@@ -24,7 +24,7 @@ exports:
     sum: ./math.mjs#add
 ```
 
-任选下文一段完整请求保存为 `sum.yaml`，在这个目录执行 `global-jr preview sum.yaml` 核对，再用 `global-jr run sum.yaml` 运行。预览也会加载模块。
+将下文的普通加法请求保存为 `sum.yaml`，在这个目录执行 `global-jr preview sum.yaml` 核对，再用 `global-jr run sum.yaml` 运行。预览也会加载模块。[组合资源示例](#组合资源)另用带额度的配置。
 
 ## 单次调用
 
@@ -98,13 +98,48 @@ run:
 
 ## 调度
 
-可选的 `schedule` 与 `run` 或 `tasks` 并列。以下是[计数请求](../examples/batch.yaml)中的调度部分，配合[共享额度配置](../examples/managed.yaml)使用：
+共享池由执行环境定义：本地在 `jr.yaml` 或[本地配置](projects.md#直接绑定模块)中写 `limits`，托管时由服务[首次启动](hosting.md#本机示例)的 `init.limits` 建立。动作的 `uses` 声明初始用量。请求只能增加约束，不能创建共享池。
+
+可选的 `schedule` 与 `run` 或 `tasks` 并列，不写在单项里。以下是[计数请求](../examples/batch.yaml)中的调度部分，配合[共享额度配置](../examples/managed.yaml)使用：
 
 ```yaml
 schedule: {limits: {cpu: 1}, priority: 10}
 ```
 
-- `schedule.limits` 按已声明的共享额度名限制本批。共享上限和批内上限均为非负安全整数；动作的初始占用 `uses` 为正安全整数。本地运行不能临时调高上限，单项初始需求超过有效上限时报错。
-- `schedule.priority` 是安全整数，默认 0。多批竞争时，优先派发可运行且优先级较高的项，不抢占运行项。
+- `schedule.limits` 按共享池名限制本批。例中每项占 1 份 CPU，共享上限为 2，本批最多同时占 1 份。上限用非负安全整数，用量用正安全整数。
+- `schedule.priority` 是安全整数，默认 0。初次派发和[运行中排队](plugins.md#占用失败与接续)共同竞争，能满足的申请中优先级高者先得，同级按申请登记顺序，不抢占运行项。
+
+**容量与余量不同**。换算后的初始需求超过共享或批内任一上限就失败；未超限但余量不足才等归还。容量为零时不能新增正用量。临时停发用[暂停额度](hosting.md#管理服务)，旧单升级见[升级和回退](hosting.md#升级和回退)。
+
+预检会拒绝无查重键的根动作的超限需求。带键动作可能复用已有调用，嵌套动作也可能不执行；实际新申请时仍要检查容量。预览通过不代表已获配。
 
 `schedule` 控制本批如何执行，不会定时发起下一批。`scheduler` 仅供 `global-jr batch submit` [选择服务连接](hosting.md#准备与连接)，不能传给 `preview`、`run` 或服务动作的内层请求。定时或按状态产生新请求，见[自动触发](hosting.md#自动触发)。
+
+### 组合资源
+
+要让一次加法同时计入 CPU 和内存，沿用[加法示例](#准备加法动作)的 `math.mjs`，在同目录新建 `pool.yaml`：
+
+```yaml
+limits: {cpu: 2, memory: 16}
+plugins:
+  sum: {module: "./math.mjs#add", uses: {cpu: 1}}
+```
+
+把请求保存为 `limited.yaml`：
+
+```yaml
+schedule:
+  resources:
+    calc: {cpu: 1, memory: 8}
+  map: {cpu: calc}
+  limits: {memory: 8}
+run: {$sum: {a: 7, b: 2}}
+variants: {original: {}, larger: {b: 5}}
+```
+
+运行 `global-jr preview --config pool.yaml limited.yaml` 核对两项，再用 `global-jr run --config pool.yaml limited.yaml` 得到 9 和 12。每项需要 1 份 CPU 和 8 份内存，本批最多同时执行一项。只把请求中的内存上限改成 7，预览就会报初始额度不足。
+
+- `resources` 定义一份组合所需的各项份额。组合可嵌套，汇入同一池的份额累加。有同名共享池时还计入自身；没有时只是别名，如 `calc`，只能用于组合内部或映射目标。
+- `map` 对动作提出的每个需求名只映射一次，组合内部的 `cpu` 仍指原池。`uses`、映射来源和批内上限都要用共享池名。映射目标展开后必须保留原池；改成 `calc: {memory: 8}` 会因绕过 CPU 被拒绝。倍率必须是正安全整数；未知引用、循环、空别名或换算溢出也会报错。
+
+同一调用按登记时的映射[调整占用](plugins.md#占用失败与接续)，按已记账的实际份额归还。另一个批次可选不同映射，仍竞争同一环境的共享池。[同键复用](plugins.md#嵌套调用与复用)已有调用不会按新批的映射再扣一次。

@@ -12,6 +12,7 @@ description: 用 Just Run（jr）查询、预览和调用动作，接入函数�
 | 只做一次操作 | 优先用已有命令，逐级看 `--help`。结构化示例可用 `--help=cli` 查看命令行。 |
 | 把结果交给下一步 | 查动作的输入、返回值和副作用，直接传结构化数据。 |
 | 在程序里调用 | [JS/TS 直接传值](#从程序调用)；Python 和 Rust 连接已有服务。 |
+| 限制并发、共享额度或退出资源等待 | [协调资源](#协调资源)，先区分容量、余量和暂停。 |
 | 已有提交号、关窗后继续执行或定期巡检 | [查原单或提交新工作](#选择执行和返回方式)；需要自动产生新请求时再[接入项目与订阅事件](#接入项目与订阅事件)。 |
 | 已有程序能输出 JSON | 本地用 `native` 绑定，传字符串参数数组。只有人读输出时，先找机器输出选项或现成适配动作。 |
 | 缺一项可独立复用的能力 | 用函数实现，绑定为动作。内部辅助步骤留在代码里。 |
@@ -135,6 +136,14 @@ finally { await jr.close(); }
 - **同一应用共享实例和数据**：用 `@just-run/runtime/lifecycle` 管理启停，`@just-run/runtime/data` 为每个读者单独绑定所需操作。需要固定借用或增量刷新时再用 `@just-run/runtime/handoff`。把 `packages/runtime/examples/dashboard.mjs` 复制到已装包的项目根目录，运行 `node dashboard.mjs` 应输出 `ok`。
 - **调用服务**：用 `@just-run/runtime/service` 的 `await connectService({ instance: "default" })` 连接已授权实例，可能按配置启动。先保存 `jr.target`、`jr.instance` 和唯一提交号 `id`。等业务值用 `jr.call(name, input, {id})`，先取回执用 `jr.submit(name, input, {id})`。中断后用 `await jr.query(id)` 查原服务。
 - **Python 和 Rust**：只直连已有的本机回环服务，按 `docs/clients.md` 提供地址、核准的进程身份和令牌变量名。
+
+### 协调资源
+
+环境用 `limits` 定义共享池，动作以 `uses` 声明初始占用。请求顶层的 `schedule.limits` 限本批；`schedule.resources` 和 `schedule.map` 可增加约束，不能绕过原池。见 `docs/request-syntax.md`。
+
+- **动作调整**：传完整目标，省略的池在成功时归还。可换方案用 `ctx.setUsage(target)` 立即试，检查 `ok`；`await ctx.wait()` 只通知重试。必须获配用 `await ctx.requestUsage(target, {id, timeoutMs: 30000})`，成功已记账。新申请用独立编号，超时只撤销等待。托管接续先保存编号和目标，见 `docs/plugins.md`。
+- **长期实例**：按 `packages/runtime/examples/lifecycle.mjs` 把同一份 `createResources(limits)` 交给 `createLifecycle` 和 `createRuntime`。实例只计一次长期占用，动作只计增量；释放未确认时保留占用。
+- **服务管理**：零容量拒绝新增正需求，余量不足才等归还。临时停发用 `pause-limit`，恢复用 `resume-limit`。经授权连回原服务，用 `global-jr service manage inspect --connect-only` 查 `items[].request.requestId`，`cancel-usage` 用此编号撤销等待，不是停止批次。升级前按 `docs/hosting.md` 的清单停写并成组备份，包括状态主文件和 `<状态文件>.journal/`。
 
 ### 接入项目与订阅事件
 

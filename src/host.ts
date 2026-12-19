@@ -14,7 +14,7 @@ import { object, type Binding, type Json, type Quotas, type Registry, type Sched
 import { expandRequest, readQuotas } from "./request.ts";
 import { compileResourceDemand } from "./resource-policy.ts";
 import { createRuntime, UnconfirmedCall, type Call } from "./runtime.ts";
-import { createScheduler, isExternalTicket } from "./scheduler.ts";
+import { createScheduler } from "./scheduler.ts";
 import { openStore, prepareSnapshot } from "./store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 
@@ -36,9 +36,9 @@ type Catalog = Awaited<ReturnType<typeof openCatalog>>;
 type Contracts = ReadonlyMap<string, Omit<Binding, "plugin">>;
 type Event = { kind: string; revision: number };
 
-type Blocker = "startup" | "request" | "transfer" | "control" | "checkpoint" | "checkpoint-failed"
-  | "work" | "queued" | "running" | "paused" | "unconfirmed" | "usage" | "subscription" | "watch" | "listener"
-  | "borrow" | "memory" | "external-lease" | "release-failed";
+type Hold = "request" | "transfer" | "control" | "checkpoint" | "borrow" | "memory";
+type Blocker = "startup" | "checkpoint-failed" | "release-failed" | "external-lease"
+  | "work" | "queued" | "running" | "paused" | "unconfirmed" | "usage" | "subscription" | "watch" | "listener";
 
 const monotonic: TriggerClock = {
   now: () => Math.floor(performance.now()),
@@ -50,7 +50,7 @@ const monotonic: TriggerClock = {
 
 // 同一事件循环内完成最后复核和关闭受理。TriggerDriver 还会核对已撤销但出队的旧通知。
 export function idleGuard(timeoutMs: number, expire: () => void, clock = monotonic) {
-  const counts = new Map<Blocker, number>([["startup", 1]]);
+  const counts = new Map<Blocker | Hold, number>([["startup", 1]]);
   let since: number | undefined;
   let stopped = false;
   const driver = new TriggerDriver(() => {
@@ -58,7 +58,7 @@ export function idleGuard(timeoutMs: number, expire: () => void, clock = monoton
     stopped = true;
     expire();
   }, clock);
-  function set(reason: Blocker, count: number) {
+  function set(reason: Blocker | Hold, count: number) {
     if (count) counts.set(reason, count);
     else counts.delete(reason);
     if (stopped) return;
@@ -72,7 +72,7 @@ export function idleGuard(timeoutMs: number, expire: () => void, clock = monoton
   }
   return {
     block(reason: Blocker, active: boolean) { set(reason, active ? 1 : 0); },
-    hold(reason: Blocker) {
+    hold(reason: Hold) {
       if (stopped) fail(503, "宿主正在关闭，请重新连接");
       set(reason, (counts.get(reason) ?? 0) + 1);
       let released = false;
@@ -152,9 +152,13 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
   for (const call of calls) {
     if (object(call) && typeof call.callId === "string") callIds.add(call.callId);
   }
-  if (!Array.isArray(scheduler.entries) || scheduler.entries.some(row =>
-    !object(row) || typeof row.key !== "string" || (!callIds.has(row.key) && !isExternalTicket(row)))) {
-    throw new Error("调度票据缺少对应的原调用");
+  if (!Array.isArray(scheduler.entries)) throw new Error("状态文件缺少调度票据");
+  for (const row of scheduler.entries) {
+    if (!object(row) || typeof row.key !== "string") throw new Error("调度票据格式错误");
+    // 宿主只核对跨表归属。外部票的结构、策略和内核占用由调度器一起校验。
+    if (row.external === undefined) {
+      if (!callIds.has(row.key)) throw new Error("调度票据缺少对应的原调用");
+    } else if (callIds.has(row.key)) throw new Error("外部额度票据与原调用冲突");
   }
   // 旧版逐批内联绑定；新旧表均须引用已登记的 pin，原件是否可用另行核对。
   const archived = revisions === undefined ? batches.map(batch => object(batch) && batch.versions) : revisions;
@@ -323,6 +327,8 @@ async function start(
   }
   const scheduler = createScheduler(limits, saved?.scheduler,
     (...args) => triggers?.onAvailable?.(...args), () => !!triggers?.onAvailable);
+  // 恢复插件绑定可能让出事件循环；在排队票重新派发前记住原快照的版本。
+  let savedRevision = scheduler.revision;
   function originFor(id: string, childOf?: string) {
     const batch = batches.get(childOf ?? id);
     // 独立组合子批没有宿主批次行，只能使用调度器已核验且尚未清理的原策略。
@@ -368,7 +374,7 @@ async function start(
   // 随活动项启停进度保存。仅有历史记录时不保留轮询定时器。
   function workChanged() {
     idle?.block("work", !!active.size || !!unavailable.size || unresolved);
-    if (!active.size) {
+    if (!active.size || closing || failed) {
       clearInterval(timer);
       timer = undefined;
     } else {
@@ -384,7 +390,7 @@ async function start(
     for (const grant of attachments.active.values()) if (grant.watch.length) { watching = true; break; }
     idle.block("watch", watching);
     idle.block("external-lease", scheduler.hasExternalWork);
-    idle.block("usage", Object.values(scheduler.usage()).some(value => value > 0));
+    idle.block("usage", scheduler.hasUsage);
   }
 
   // 控制请求与结果发布串行，运行和插件保存不占用控制队列。
@@ -447,6 +453,7 @@ async function start(
       persisted = checksum;
       // 暂停是在线核对完整快照的边界；其余变更只等本次增量提交。
       writing = store.saveSnapshot(snapshot, { checkpoint: kind === "pause" || kind === "close" || kind === "idle" }).then(async () => {
+        savedRevision = data.scheduler.state.revision;
         confirmed = callsByPosition(data.calls, idle);
         notify(kind);
         if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings(data.calls));
@@ -459,6 +466,7 @@ async function start(
 
   function halt(message: string, cause: unknown): never {
     if (failed) throw failed;
+    clearInterval(timer);
     idle?.block("checkpoint-failed", true);
     failed = Object.assign(new Error(message, { cause }), { statusCode: 503 });
     triggers?.close();
@@ -907,9 +915,9 @@ async function start(
       case "lease": {
         const previous = scheduler.revision;
         const result = scheduler.externalLease(input);
-        if (previous !== scheduler.revision || scheduler.leaseNeedsSave(result.id)) {
+        // 先前的 queued 快照写入期间也可能获配。只有包含获配版本的保存成功后才能对外确认。
+        if (previous !== scheduler.revision || (result.status === "granted" && scheduler.lastGrantRevision > savedRevision)) {
           await publish(action);
-          scheduler.confirmLease(result.id);
         }
         return result;
       }

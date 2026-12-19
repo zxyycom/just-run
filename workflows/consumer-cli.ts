@@ -19,7 +19,8 @@ if (project === "--help") {
     const value = await jr.call("check", { via: { $inspect: { id, text, units } } }, { signal: stop.signal });
     console.log(JSON.stringify(value));
   } catch (error) {
-    console.error(stop.signal.aborted ? "停止等待：" + id : error instanceof Error ? error.message : "调用失败");
+    const cancelled = stop.signal.aborted && error instanceof Error && "status" in error && error.status === "cancelled";
+    console.error(cancelled ? "停止等待：" + id : error instanceof Error ? error.message : "调用失败");
     process.exitCode = 1;
   } finally {
     await jr.close();

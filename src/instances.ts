@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -8,11 +8,14 @@ import { readDocument } from "./config.ts";
 import { object } from "./model.ts";
 
 // 显式 --config 指向同一共享实例时也不能让调用方替换部署程序。
-export function instanceName(config: string) {
+export async function instanceName(config: string) {
   const home = process.env.JR_HOME ?? join(homedir(), ".jr");
-  const target = resolve(config);
-  const name = basename(dirname(target));
-  if (name && !relative(join(home, "instances", name, "service.yaml"), target)) return name;
+  function match(target: string) {
+    const name = basename(dirname(target));
+    if (name && !relative(join(home, "instances", name, "service.yaml"), target)) return name;
+  }
+  // 也识别经目录别名传入的共享配置；命中后仍由 directory 校验原实例路径。
+  return match(resolve(config)) ?? match(await realpath(config));
 }
 
 // 不经项目发现或安装器。相对 JR_HOME 会把启动授权交给当前工作目录。
@@ -78,10 +81,10 @@ async function globalHost(config: string) {
   try {
     const candidates = Object.values(await globalPins()).filter(pin => pin.exports.cli?.["global-jr"]);
     const [pin] = candidates;
-    if (candidates.length !== 1 || pin.name !== "just-run") {
+    const spec = pin?.exports.cli?.["global-jr"];
+    if (candidates.length !== 1 || pin.name !== "just-run" || !spec) {
       throw new Error("需要在 JR_HOME 唯一启用导出 global-jr 的 just-run 发行版，请核对 jr.yaml 和 jr.lock");
     }
-    const spec = pin.exports.cli!["global-jr"];
     const path = typeof spec === "string" ? spec : spec.module;
     const entry = join(directory(pin), path);
     // globalPins 解析发行锁时已经核对平台和 runtime。
@@ -92,9 +95,7 @@ async function globalHost(config: string) {
   }
 }
 
-export async function connectInstance(name: string, options: {
-  tokenEnv?: string; start?: boolean; connectOnly?: boolean;
-} = {}) {
+async function instanceSettings(name: string) {
   const config = join(await directory(name, false), "service.yaml");
   const info = await lstat(config);
   if (!info.isFile() || info.nlink !== 1 || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o022)))) {
@@ -105,14 +106,21 @@ export async function connectInstance(name: string, options: {
       typeof settings.autoStart !== "boolean") {
     throw new Error(config + "：实例需要 auth.local: true 和布尔 autoStart");
   }
-  const timeout = idleTimeout(settings.idleTimeoutMs);
-  const start = !options.connectOnly && (options.start || settings.autoStart);
-  return openClient({ config, tokenEnv: options.tokenEnv }, {
-    settings,
-    launch: start ? async () => {
-      const host = await globalHost(config);
-      if (!isDeepStrictEqual(await readDocument(config), settings)) throw new Error(config + "：实例配置已变化，请重新连接");
-      await launchService(config, { ...host, name, idle: !options.start && timeout !== undefined });
-    } : undefined,
-  });
+  return { config, settings, autoStart: settings.autoStart, timeout: idleTimeout(settings.idleTimeoutMs) };
+}
+
+export async function connectInstance(name: string, options: {
+  tokenEnv?: string; start?: boolean; connectOnly?: boolean;
+} = {}) {
+  const { config, settings, autoStart, timeout } = await instanceSettings(name);
+  const start = !options.connectOnly && (options.start || autoStart);
+  async function launch() {
+    const host = await globalHost(config);
+    const current = await instanceSettings(name);
+    if (current.config !== config || !isDeepStrictEqual(current.settings, settings)) {
+      throw new Error(config + "：实例配置已变化，请重新连接");
+    }
+    await launchService(config, { ...host, name, idle: !options.start && timeout !== undefined });
+  }
+  return openClient({ config, tokenEnv: options.tokenEnv }, { settings, launch: start ? launch : undefined });
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { rank } from "../vendor/scheduler-core/src/ready.ts";
-import { State, type Change, type Commit, type Ticket, type Uses, type QueuedUsage } from "../vendor/scheduler-core/src/state.ts";
+import { State, type Change, type Commit, type Entry, type Ticket, type Uses, type QueuedUsage } from "../vendor/scheduler-core/src/state.ts";
 import { nested } from "./bindings.ts";
 import { isStringArray, object, plainObject, type Admission, type CallStatus, type Dispatch, type Invocation, type Json, type Lease,
   readQuotas, type Quotas, type Registry, type Schedule, type Task, type UsageCancellation, type UsageOptions } from "./model.ts";
@@ -22,8 +22,9 @@ const leaseName = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/.test(value);
 
 // 宿主快照中只有这种票不对应 Runtime 调用；独立命名空间与普通提交号互斥。
-export function isExternalTicket(row: Record<string, unknown>): row is Record<string, unknown> & { external: External } {
-  return object(row.external) && leaseName(row.external.owner) && leaseName(row.id)
+function isExternalTicket(row: Record<string, unknown>): row is Record<string, unknown> & { external: External } {
+  return plainObject(row.external) && Object.keys(row.external).every(k => k === "owner" || k === "exceeded")
+    && leaseName(row.external.owner) && leaseName(row.id)
     && (row.external.exceeded === undefined || row.external.exceeded === true)
     && row.key === "lease:" + row.id && row.batchId === row.key && row.action === "external-lease"
     && row.version === "1" && Array.isArray(row.path) && row.path.length === 2
@@ -107,8 +108,7 @@ export function createScheduler(
   const waiters = new Map<string, { total: number; ready: number }>();
   const pending = new Map<string, (PromiseWithResolvers<Ticket> & { resident: boolean }) | "external">();
   let externalActive = 0;
-  // 保存 queued 的过程中也可能获配。宿主串行处理管理请求，只有读到 granted 的那次才能确认。
-  const undelivered = new Map<string, "allocated" | "observed">();
+  let lastGrantRevision = 0;
   let leaseBatch: Batch | undefined;
   const rejectQueued = new Map<string, () => void>();
   const requests = new Map<string, (error?: unknown) => void>();
@@ -284,22 +284,15 @@ export function createScheduler(
         && (entry.status === "pending" || entry.status === "paused");
       const item: Item = { batchId, id, path: path.slice(), action, version, ...(legacy && { legacy: true }) };
       if (row.external !== undefined || key.startsWith("lease:")) {
-        const pools = Object.keys(entry.task.uses);
-        if (!isExternalTicket(row) || batches.get(batchId) !== leaseBatch || legacy
-          || (row.external.exceeded && entry.status !== "stopped")
-          || !pools.length || pools.some(name => !name.startsWith("shared:"))
-          || !["pending", "paused", "running", "stopped", "succeeded"].includes(entry.status)) {
-          throw new Error("外部额度票据无效");
-        }
-        item.external = { owner: row.external.owner };
-        if (row.external.exceeded) item.external.exceeded = true;
-        if (entry.status === "pending" || entry.status === "paused") pending.set(key, "external");
-        if (pending.has(key) || entry.status === "running") externalActive++;
+        item.external = restoreExternal(row, entry, snapshot.admissionVersion);
       }
       register(key, item);
     }
     if (items.size !== state.count()) throw new Error("调度快照缺少调用");
-    for (const row of state.queuedUsages()) latest.set(row.id, row.requestId);
+    for (const row of state.queuedUsages()) {
+      if (items.get(row.id)?.external) throw new Error("外部额度票据不能变更占用");
+      latest.set(row.id, row.requestId);
+    }
     if (snapshot.deadlines !== undefined) {
       if (!plainObject(snapshot.deadlines)) throw new Error("调度快照截止时间格式错误");
       for (const [id, time] of Object.entries(snapshot.deadlines)) {
@@ -412,7 +405,7 @@ export function createScheduler(
       rejectQueued.delete(ticket.id);
       publish(allocation);
       if (selected === "external" || selected.resident) publish(state.setResident(ticket, true));
-      if (selected === "external") undelivered.set(ticket.id, "allocated");
+      if (selected === "external") lastGrantRevision = state.revision;
       else selected.resolve(ticket);
     }
   }
@@ -550,10 +543,39 @@ export function createScheduler(
     return leaseBatch = { policy, ...compileResourcePolicy(sharedNames, "lease:", policy) };
   }
 
+  function restoreExternal(row: Record<string, unknown>, { task, status, run }: Entry, admissionVersion: unknown): External {
+    const { id, priority, uses, dependsOn, observes, requires, mutex } = task;
+    const pools = Object.keys(uses);
+    if (!isExternalTicket(row) || admissionVersion !== 1 || row.legacy !== undefined || batches.get(id) !== leaseBatch
+      || priority !== 0 || dependsOn.length || observes.length || requires.length || mutex.length || blocked.has(id)
+      || !pools.length || pools.some(name => !name.startsWith("shared:"))
+      || (row.external.exceeded && status !== "stopped")) {
+      throw new Error("外部额度票据无效：" + id);
+    }
+    switch (status) {
+      case "pending": case "paused":
+        if ((status === "paused") !== pools.some(name => pausedPools.has(name)) ||
+            pools.some(name => uses[name] > quotas[name].limit)) throw new Error("外部额度排队状态与共享池不一致：" + id);
+        pending.set(id, "external");
+        externalActive++;
+        break;
+      case "running":
+        // 外部执行方没有可等待的完工承诺，恢复后仍须持有原票。
+        if (!run || state.setResident(state.ticket(id, run)!, true, { preview: true }) !== null) {
+          throw new Error("外部额度缺少常驻占用：" + id);
+        }
+        externalActive++;
+        break;
+      case "succeeded": case "stopped": break;
+      default: throw new Error("外部额度票据状态无效：" + id);
+    }
+    return { ...row.external };
+  }
+
   function leaseDemand(uses: unknown) {
     try {
       const entries = Object.entries(readQuotas(uses, "lease.uses", "uses"));
-      if (!entries.length) throw new Error("需要非空额度");
+      if (!entries.length) throw new Error("lease.uses 需要非空额度");
       return Object.fromEntries(entries.map(([name, n]) => [sharedKey(name), n]));
     } catch (cause) {
       return leaseError(400, cause instanceof Error ? cause.message : "额度无效");
@@ -571,6 +593,7 @@ export function createScheduler(
       if (prior) {
         if (!isDeepStrictEqual(state.get(key)!.task.uses, demand)) return leaseError(409, "同一编号的申请内容不一致");
       } else {
+        if (batches.has(key)) return leaseError(409, "外部额度编号与已有批次冲突");
         if (Object.entries(demand).some(([name, n]) => n > quotas[name].limit)) return { id, owner, status: "exceeded" };
         const batch = externalBatch();
         const added = state.add({ id: key, priority: batch.policy.priority, uses: demand });
@@ -584,25 +607,23 @@ export function createScheduler(
         dispatch();
       }
     } else if (!prior) return { id, owner, status: "missing" };
-    const entry = state.get(key)!;
-    if (entry.status === "running") {
-      if (op !== "release") {
-        if (undelivered.get(key) === "allocated") undelivered.set(key, "observed");
-        return { id, owner, status: "granted" };
-      }
-      publish(state.settle(state.ticket(key, entry.run!)!));
-      undelivered.delete(key);
-      externalActive--;
-      return { id, owner, status: "released" };
+    const { status, run } = state.get(key)!;
+    switch (status) {
+      case "running":
+        if (op !== "release") return { id, owner, status: "granted" };
+        publish(state.settle(state.ticket(key, run!)!));
+        externalActive--;
+        return { id, owner, status: "released" };
+      case "pending": case "paused":
+        if (op !== "cancel") return { id, owner, status: "queued" };
+        pending.delete(key);
+        publish(state.stop([key]));
+        externalActive--;
+        return { id, owner, status: "cancelled" };
+      case "succeeded": return { id, owner, status: "released" };
+      case "stopped": return { id, owner, status: prior?.exceeded ? "exceeded" : "cancelled" };
+      default: throw new Error("外部额度票据状态无效：" + key);
     }
-    if (entry.status === "pending" || entry.status === "paused") {
-      if (op !== "cancel") return { id, owner, status: "queued" };
-      pending.delete(key);
-      publish(state.stop([key]));
-      externalActive--;
-      return { id, owner, status: "cancelled" };
-    }
-    return { id, owner, status: entry.status === "succeeded" ? "released" : prior?.exceeded ? "exceeded" : "cancelled" };
   }
 
   // 本地实例独占原票。获配后即使 signal 随即中止，也必须由实例方确认实际释放。
@@ -991,11 +1012,8 @@ export function createScheduler(
     ...dispatchAPI, subscribe, cleanup, available, hold, pauseLimit, pausedLimits, setLimit,
     externalLease,
     get hasExternalWork() { return externalActive !== 0; },
-    leaseNeedsSave(id: string) { return undelivered.has("lease:" + id); },
-    confirmLease(id: string) {
-      const key = "lease:" + id;
-      if (undelivered.get(key) === "observed") undelivered.delete(key);
-    },
+    get hasUsage() { return shared.some(([, pool]) => pool.used > 0); },
+    get lastGrantRevision() { return lastGrantRevision; },
     registeredPolicy: (batchId: string) => batches.get(batchId)?.policy,
     cancelUsage: (id: string) => cancelUsage(id),
     usageRequests() {

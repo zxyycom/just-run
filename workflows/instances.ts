@@ -1,7 +1,7 @@
 // node workflows/instances.ts [just-run.min.mjs]。只在临时 JR_HOME 创建本机实例。
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -10,7 +10,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { connect, openClient } from "../src/client.ts";
-import { connectInstance } from "../src/instances.ts";
+import { manageProject, selectProject } from "../src/install.ts";
+import { configureInstance, connectInstance } from "../src/instances.ts";
 import { object } from "../src/model.ts";
 import { serve } from "../src/server.ts";
 import { installHost } from "./idle-fixture.ts";
@@ -94,7 +95,6 @@ try {
   const other = file("second");
   process.env.JR_HOME = join(other, "home");
   try {
-    const { configureInstance } = await import("../src/instances.ts");
     await configureInstance("default", address, true);
     await assert.rejects(connectInstance("default"), /全局 JR 宿主/);
     const second = await installHost(other, process.argv[2]);
@@ -107,13 +107,14 @@ try {
     await assert.rejects(connectInstance("default"), /runtime.*999\.0\.0/);
     await writeFile(lock, original);
     const peer = await connectInstance("default");
-    try {
-      assert.partialDeepStrictEqual(peer.health.host, { entry: second, name: "default" });
-    } finally {
-      await peer.shutdown();
-    }
+    assert.partialDeepStrictEqual(peer.health.host, { entry: second, name: "default", version: "1.2.3" });
   } finally {
-    process.env.JR_HOME = home;
+    try {
+      const peer = await existing().catch(error => { if (!error.refused) throw error; });
+      if (peer) await peer.shutdown();
+    } finally {
+      process.env.JR_HOME = home;
+    }
   }
   const results = await Promise.allSettled([a, b].map(cwd => cli(cwd, ["health"])));
   const [first, second] = results.map(result => {
@@ -139,6 +140,8 @@ try {
   await port[Symbol.asyncDispose]();
   await assert.rejects(cli(b, ["configure", "lab", "--listen", alternate, "--idle-timeout-ms", "0"]),
     { ...offline, stderr: /idleTimeoutMs/ });
+  await configureInstance("manual", alternate, false);
+  await assert.rejects(connectInstance("manual"), { refused: true });
   const manual = await cli(b, ["configure", "lab", "--listen", alternate, "--auto-start", "--idle-timeout-ms", "60000"]);
   assert.equal(manual.idleTimeoutMs, 60000);
   await assert.rejects(connectInstance("lab", { connectOnly: true }), { refused: true });
@@ -172,24 +175,46 @@ try {
   assert.partialDeepStrictEqual(await owner.list(), { total: 1 });
   assert.deepEqual(await cli(a, ["shutdown"]), { closed: true });
   await assert.rejects(existing(), { refused: true });
-  // 同一构建的两份本地发行样例与独立入口轮流首调；全局宿主的版本和路径不随之改变。
-  for (const [dir, version] of [[a, "2.0.0"], [b, "3.0.0"]] as const) {
-    const local = join(dir, "just-run");
-    await mkdir(local);
-    const caller = join(local, "cli.mjs");
-    await writeFile(join(local, "jr.yaml"), JSON.stringify({
+  // 两个项目分别按自己的锁运行带版本标记的发行入口；共用被测 CLI，不模拟历史协议。
+  async function caller(dir: string, version: string) {
+    const cwd = join(dir, "caller");
+    await mkdir(cwd);
+    const project = join(cwd, "jr.yaml");
+    await writeFile(project, "plugins: {local: ./release.yaml}");
+    const code = [
+      'console.error("caller@" + ' + JSON.stringify(version) + ');',
+      'process.env.JR_INVOKED_AS = "global-jr";',
+      'await import(' + JSON.stringify(pathToFileURL(entry).href) + ');',
+    ].join("\n");
+    await writeFile(join(cwd, "cli.mjs"), code);
+    await writeFile(join(cwd, "release.yaml"), JSON.stringify({
       name: "just-run", version, exports: { cli: { "global-jr": "cli.mjs" } },
+      artifacts: { default: { "cli.mjs": { url: "./cli.mjs", sha256: hash("sha256", code) } } },
     }));
-    await writeFile(caller, "await import(" + JSON.stringify(pathToFileURL(entry).href) + ");");
-    const { stdout } = await run(process.execPath, [caller, "service", "health"], {
-      cwd: dir, env, timeout: 30_000, windowsHide: true,
-    });
-    const current = JSON.parse(stdout);
-    assert.partialDeepStrictEqual(current.host, { entry: installed, name: "default", version: "1.2.3" });
-    assert.equal((await cli(dir === a ? b : a, ["health"])).instance, current.instance);
-    assert.deepEqual(await cli(dir, ["shutdown"]), { closed: true });
+    await manageProject("install", {}, project);
+    const { pin } = await selectProject(project, "local", "./release.yaml");
+    assert.equal(pin?.version, version, "项目锁必须选中指定的调用方版本");
+    return async () => {
+      const { stdout, stderr } = await run(process.execPath, [entry, "local.global-jr", "service", "health"], {
+        cwd, env: { ...env, JR_INVOKED_AS: "jr" }, timeout: 30_000, windowsHide: true,
+      });
+      assert(stderr.split(/\r?\n/).includes("caller@" + version), "调用方版本不符：" + version);
+      const current = JSON.parse(stdout);
+      assert.partialDeepStrictEqual(current.host, { entry: installed, name: "default", version: "1.2.3" });
+      await assert.rejects(readFile(join(cwd, "instances", "default", "service.yaml")), { code: "ENOENT" });
+      return { instance: current.instance, version };
+    };
+  }
+  const alpha = await caller(a, "2.0.0");
+  const beta = await caller(b, "3.0.0");
+  for (const [start, reuse] of [[alpha, beta], [beta, alpha]]) {
+    const leader = await start();
+    const follower = await reuse();
+    assert.notEqual(leader.version, follower.version);
+    assert(leader.instance);
+    assert.equal(follower.instance, leader.instance);
+    assert.deepEqual(await cli(b, ["shutdown"]), { closed: true });
     await assert.rejects(existing(), { refused: true });
-    await assert.rejects(readFile(join(dir, "instances", "default", "service.yaml")), { code: "ENOENT" });
   }
   const next = await cli(b, ["start", "--config", config]);
   assert(next.admin && next.instance !== first.instance);

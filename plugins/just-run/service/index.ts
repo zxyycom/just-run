@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { checkAction, checkDigest, checkId, connect as explicit, endpoint, type Connection } from "../../../src/client.ts";
 import { checkName } from "../../../src/config.ts";
 import { configureInstance, connectInstance } from "../../../src/instances.ts";
-import { object, type Json } from "../../../src/model.ts";
+import { object } from "../../../src/model.ts";
 import { parseRequest } from "../../../src/request.ts";
 import { readCommandInput, readInvocation } from "../../cli/file-input.ts";
 import { command } from "../terminal.ts";
@@ -29,10 +29,11 @@ export const configure = command<Setup>(async ({ name, instance, listen, autoSta
   if (config !== undefined || connect !== undefined || (instance !== undefined && name !== undefined)) {
     throw new Error("configure 只接受一个实例名和 --listen 地址");
   }
-  const selected = name === undefined ? instance : name;
-  if (idleTimeoutMs !== undefined && !/^\d+$/.test(idleTimeoutMs)) throw new Error("--idle-timeout-ms 需要正整数毫秒数");
-  return configureInstance(selected === undefined ? "default" : selected, listen, autoStart,
-    idleTimeoutMs === undefined ? undefined : Number(idleTimeoutMs));
+  if (idleTimeoutMs !== undefined && (typeof idleTimeoutMs !== "string" || !/^\d+$/.test(idleTimeoutMs))) {
+    throw new Error("--idle-timeout-ms 需要正整数毫秒数");
+  }
+  const timeout = idleTimeoutMs === undefined ? undefined : Number(idleTimeoutMs);
+  return configureInstance(name ?? instance ?? "default", listen, autoStart, timeout);
 });
 
 export const start = command<Target>(async options => (await connect({ ...options, start: true })).health);
@@ -59,8 +60,7 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
     if (typeof input !== "string" || typeof target !== "string") throw new Error("需要服务端动作名和字符串输入");
     checkName(target, "target");
   }
-  const { request: raw, base, stdin } = await readInvocation(target, input);
-  let request: Json = raw;
+  let { request, base, stdin } = await readInvocation(target, input);
   if (object(request) && "scheduler" in request) {
     const { scheduler, ...business } = request;
     if (!object(scheduler) || Object.keys(scheduler).length !== 1) throw new Error("scheduler 需要 config 或 connect");
@@ -79,7 +79,8 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
     } else throw new Error("scheduler 需要 config 或 connect");
     request = business;
   }
-  return (await connect(options)).submit(id, request, inputs ? base : undefined, inputs ? { stdin } : undefined);
+  const client = await connect(options);
+  return inputs ? client.submit(id, request, base, { stdin }) : client.submit(id, request);
 });
 
 export const health = command<Target>(async options => (await connect(options)).health);

@@ -1,9 +1,13 @@
 // 源码直接运行此模块；单文件中 import.meta.filename 指向制品自身。
 export const entry = import.meta.filename;
 
-const worker = process.argv[3];
-if (process.send && process.argv[2] === "--jr-worker" && (worker === "service" || worker === "service-idle")) {
+const [, entryPath, mode, worker, config, name, version] = process.argv;
+if (process.send && mode === "--jr-worker" && (worker === "service" || worker === "service-idle")) {
+  const onDemand = worker === "service-idle";
+  const shared = onDemand || name !== undefined || version !== undefined;
+  if (!config || (shared && (!name || !version))) {
+    throw new Error("服务启动参数不完整，请核对实例名、全局版本和配置路径");
+  }
   const { runServiceChild } = await import("../../../src/server.ts");
-  const [, , , , config, name, version] = process.argv;
-  await runServiceChild(config, name && version ? { entry: process.argv[1], name, version, onDemand: worker === "service-idle" } : undefined);
+  await runServiceChild(config, name ? { entry: entryPath, name, version, onDemand } : undefined);
 }

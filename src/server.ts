@@ -269,17 +269,8 @@ export async function serve(configPath: string, launch?: Launch) {
       if (log) void appendFile(log, line, { mode: 0o600 }).catch(() => console.error("Just Run：写入访问日志失败"));
     });
     let release: (() => void) | undefined;
-    let settled = false;
-    let ended = false;
-    function finish() {
-      ended = true;
-      if (settled) release?.();
-    }
     route(req, res, transfer => {
-      if (!idle) return;
-      release = idle.hold(transfer ? "transfer" : "request");
-      res.once("finish", finish);
-      res.once("close", finish);
+      release = idle?.hold(transfer ? "transfer" : "request");
     }).then(result => {
       if (!res.headersSent) send(res, 200, result ?? null);
     }).catch((error: unknown) => {
@@ -289,8 +280,10 @@ export async function serve(configPath: string, launch?: Launch) {
       const message = status < 500 && error instanceof Error ? error.message : "调度器处理失败，请检查服务状态";
       send(res, status, { error: message });
     }).finally(() => {
-      settled = true;
-      if (ended) release?.();
+      // 路由结束后再归还。断连可能早于业务处理完成，流式响应也可能仍在发送。
+      if (!release) return;
+      if (res.writableFinished || res.destroyed) release();
+      else res.once("close", release);
     });
   }
 
@@ -307,7 +300,9 @@ export async function serve(configPath: string, launch?: Launch) {
   process.once("SIGTERM", stop);
   idle?.block("startup", false);
   return {
-    instance, close, closed: once(server, "close").then(() => {}),
+    instance, close,
+    // 手动关闭时监听端口可先于状态锁释放。closed 同时等待这两项，便于安全接续。
+    closed: once(server, "close").then(() => closing?.catch(() => {})),
     // 装配方在借出实例或保留进程内引用前取得，实际归还或交接后解除。
     hold(reason: "borrow" | "memory") {
       if (closing || retiring) fail(503, "宿主正在关闭，请重新连接");

@@ -120,7 +120,7 @@ export async function launchService(config: string, host?: { entry: string; vers
 export async function connect(options: Connection = {}, settings?: Json) {
   if (options.start && options.config && options.connect === undefined) {
     const { connectInstance, instanceName } = await import("./instances.ts");
-    const name = instanceName(options.config);
+    const name = await instanceName(options.config);
     if (name) return connectInstance(name, { start: true, tokenEnv: options.tokenEnv });
   }
   return openClient(options, { settings, launch: options.start ? launchService : undefined });
@@ -209,8 +209,8 @@ export async function openClient(
     if (mode === "challenge" && res.statusCode === 401 && object(data) && typeof data.error === "string") return null;
     if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
       if (!object(data) || typeof data.error !== "string") throw protocolError(res, "调度器错误响应不完整");
-      const rejected = res.statusCode !== undefined && res.statusCode >= 400 && res.statusCode < 500 ||
-        (res.statusCode === 503 && data.reconnect === true);
+      const rejected = (res.statusCode !== undefined && res.statusCode >= 400 && res.statusCode < 500)
+        || (res.statusCode === 503 && data.reconnect === true);
       throw Object.assign(protocolError(res, data.error), { rejected });
     }
     if (mode === "challenge") throw protocolError(res, "端口未要求认证，拒绝发送凭据");
@@ -312,11 +312,16 @@ export async function openClient(
   async function request(path: string, method = "GET", value?: Json) {
     return json(await send(path, jsonInit(method, value)));
   }
-  let response: http.IncomingMessage;
-  try {
-    response = await send("/health");
-  } catch (error) {
-    if (!operator?.launch || !options.config || !object(error) || !error.refused) throw error;
+  // 只有未发送凭据的探活明确拒连，才允许竞争启动权。超时、身份和协议错误原样返回。
+  async function probe() {
+    try {
+      return await healthData(await send("/health"));
+    } catch (error) {
+      if (!object(error) || error.refused !== true) throw error;
+    }
+  }
+
+  async function startOrReuse(config: string, launch: (config: string) => Promise<void>) {
     // 显式旧配置沿用普通/管理令牌的启动约定。受限上报令牌不能取得启动权。
     const authorized = token
       ? token === tokenFrom(auth?.adminTokenEnv) || (!local && token === tokenFrom(auth?.tokenEnv))
@@ -324,24 +329,21 @@ export async function openClient(
     if (!authorized) throw new Error("启动授权不匹配，请核对本机实例凭据或管理员 --token-env");
     const { lockStore } = await import("./store.ts");
     const until = performance.now() + 30_000;
+    const lock = resolve(config) + ".start";
     for (;;) {
       options.signal?.throwIfAborted();
-      const guard = await lockStore(resolve(options.config) + ".start").catch(error => {
-        if (error.cause?.code !== "EADDRINUSE") throw error;
+      const guard = await lockStore(lock).catch((error: unknown) => {
+        if (!object(error) || !object(error.cause) || error.cause.code !== "EADDRINUSE") throw error;
       });
       try {
-        // 同一实例的首调可能刚在另一个进程完成。锁内再次挑战，任何非拒连结果都不能触发启动。
-        try {
-          response = await send("/health");
-          break;
-        } catch (error) {
-          if (!object(error) || !error.refused) throw error;
-        }
-        if (performance.now() >= until) throw new Error(options.config + "：等待启动超时，请查询原入口");
+        // 锁内重查，也允许其他首调者直接复用已经就绪的进程。
+        const live = await probe();
+        if (live) return live;
+        if (performance.now() >= until) throw new Error(config + "：等待启动超时，请查询原入口");
         if (guard) {
-          await operator.launch(options.config);
-          response = await send("/health");
-          break;
+          options.signal?.throwIfAborted();
+          await launch(config);
+          return await healthData(await send("/health"));
         }
       } finally {
         await guard?.unlock();
@@ -349,7 +351,9 @@ export async function openClient(
       await delay(75, undefined, { signal: options.signal });
     }
   }
-  const health = await healthData(response);
+  const health = operator?.launch && options.config
+    ? await probe() ?? await startOrReuse(options.config, operator.launch)
+    : await healthData(await send("/health"));
 
   function job(id: string) {
     checkId(id);
@@ -410,7 +414,8 @@ export async function openClient(
         const { prepareInputs, InvalidSlots } = await import("./inputs.ts");
         const signals = [options.signal, signal, resolvers?.signal].filter((s): s is AbortSignal => s !== undefined);
         const stop = signals.length ? AbortSignal.any(signals) : undefined;
-        const put = stop ? (digest: string, file: string) => upload(digest, file, stop) : upload;
+        // send 已监听连接级取消。只在本次调用有独立取消范围时隔离上传，否则保留并发去重。
+        const put = signal || resolvers?.signal ? (digest: string, file: string) => upload(digest, file, stop) : upload;
         value = await prepareInputs(value, slots, put, inputBase, { ...resolvers, signal: stop }).catch(error => {
           throw error instanceof InvalidSlots ? protocolError(response, error.message) : error;
         });

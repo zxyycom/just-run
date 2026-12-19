@@ -13,12 +13,6 @@ export async function installHost(root: string, artifact?: string) {
     'import { appendFileSync } from "node:fs";',
     'appendFileSync("launches", "1");',
     'await import(' + JSON.stringify(worker) + ');',
-    'function sample(stage) {',
-    '  const rss = process.memoryUsage.rss(), handles = process.getActiveResourcesInfo();',
-    '  appendFileSync("metrics", JSON.stringify({stage, rss, handles}) + "\\n");',
-    '}',
-    'setTimeout(() => sample("idle"), 500).unref();',
-    'process.once("exit", () => sample("exit"));',
   ].join("\n"));
   const file = "host.mjs";
   const target = join(feed, "jr.yaml");

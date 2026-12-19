@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtempDisposable, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,20 +16,19 @@ import { serve } from "../src/server.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-consumer-"));
 const path = (name: string) => join(lab.path, name);
 const home = process.env.JR_HOME = path("home");
-const active = new Set<ReturnType<typeof fork>>();
-const labels = new Map<number, string>();
-let mode = "local";
+const active = new Map<ReturnType<typeof fork>, Promise<number | null>>();
 function command(...args: string[]) {
   const child = fork(join(import.meta.dirname, "consumer-cli.ts"), args, {
     cwd: lab.path, silent: true, timeout: 15000, execArgv: [],
-    env: { JR_HOME: home, SystemRoot: process.env.SystemRoot, NODE_V8_COVERAGE: path("coverage") },
+    env: { JR_HOME: home, SystemRoot: process.env.SystemRoot },
   });
-  active.add(child);
-  labels.set(child.pid!, mode + ":" + args.join(" "));
   let stdout = "", stderr = "";
-  child.stdout!.on("data", data => stdout += data);
+  child.stdout!.setEncoding("utf8").on("data", data => stdout += data);
   child.stderr!.setEncoding("utf8").on("data", data => stderr += data);
-  const exit = once(child, "close").then(([code]) => {
+  child.once("error", error => { stderr += error.message; });
+  const closed = new Promise<number | null>(resolve => child.once("close", resolve));
+  active.set(child, closed);
+  const exit = closed.then(code => {
     active.delete(child);
     return { code, stdout: stdout.trim(), stderr: stderr.trim() };
   });
@@ -57,7 +56,6 @@ for (const [id, units] of [["first", 1], ["second", 1], ["extra", 0], ["over", 2
 const args = ["app", "first.json"];
 assert.match(await ok(["--help"]), /PROJECT REQUEST/);
 assert.equal(JSON.parse(await ok(args)), "local:fixture");
-mode = "shared";
 await writeFile(file, JSON.stringify({ ...manifest, deployment: { inspect: { action: "probe" } } }));
 
 const port = createServer();
@@ -125,6 +123,7 @@ try {
   assert.equal(JSON.parse(await ok(["app", "extra.json"])), false);
   const over = await command("app", "over.json").exit;
   assert.equal(over.code, 1);
+  assert.equal(over.stdout, "");
   assert.match(over.stderr, /failed/);
   assert.equal(await readFile(join(hostDir, "denied"), "utf8"), "second:cancelled;over:exceeded;");
   await writeFile(join(hostDir, "release"), "");
@@ -135,8 +134,8 @@ try {
   tick();
   await Promise.race([host.closed, delay(5000, null, { ref: false }).then(() => assert.fail("宿主未闲退"))]);
 } finally {
-  for (const child of active) child.kill();
-  await Promise.allSettled([...active].map(child => once(child, "close")));
+  for (const child of active.keys()) child.kill();
+  await Promise.allSettled(active.values());
   await host.close();
 }
 const restored = await serve(config);
@@ -149,40 +148,28 @@ try {
   } finally { await client.close(); }
 } finally { await restored.close(); }
 
-// 只有业务声明的同轮只读工作可合并；下一轮即使文本相同也要重新读取。
+// 并发同键只采一次，成功后同键复用，换轮次重新采样。
 const release = Promise.withResolvers<void>();
 const both = Promise.withResolvers<void>();
+const reading = Promise.withResolvers<void>();
 let keys = 0;
 let reads = 0;
 const cache = createRuntime({ plugins: {
   sample: {
     key(input) { if (++keys === 2) both.resolve(); return input; },
-    async default() { const n = ++reads; await release.promise; return n; },
+    async default() { const n = ++reads; reading.resolve(); await release.promise; return n; },
   },
 } });
 try {
-  const first = cache.call("sample", 1);
-  const second = cache.call("sample", 1);
-  await Promise.race([both.promise, delay(5000, null, { ref: false }).then(() => assert.fail("两位读者未到齐"))]);
-  await new Promise<void>(resolve => setImmediate(resolve));
+  const samples = Promise.all([cache.call("sample", 1), cache.call("sample", 1)]);
+  const ready = Promise.all([both.promise, reading.promise]);
+  await Promise.race([ready, samples.then(() => assert.fail("放行前采样已返回")),
+    delay(5000, null, { ref: false }).then(() => assert.fail("两位读者未到齐"))]);
   assert.equal(reads, 1);
   release.resolve();
-  assert.deepEqual(await Promise.all([first, second]), [1, 1]);
+  assert.deepEqual(await samples, [1, 1]);
   assert.equal(await cache.call("sample", 1), 1);
   assert.equal(await cache.call("sample", 2), 2);
 } finally { release.resolve(); await cache.close(); }
 
-const reports = await readdir(path("coverage"));
-assert.equal(reports.length, labels.size);
-for (const name of reports) {
-  const { result } = JSON.parse(await readFile(join(path("coverage"), name), "utf8"));
-  function calls(file: string, fn: string) {
-    const script = result.find((s: { url: string }) => s.url === file || s.url.endsWith("/" + file));
-    return script?.functions.find((f: { functionName: string }) => f.functionName === fn)?.ranges[0].count ?? 0;
-  }
-  const label = labels.get(Number(name.split("-")[1]));
-  assert(label);
-  console.log(label, { runtimes: calls("src/runtime.ts", "createRuntime"),
-    schedulers: calls("src/scheduler.ts", "createScheduler"), children: calls("node:child_process", "spawn") });
-}
 console.log("独立命令跨目录、双进程争用、退出与撤销、即时降级、超限、闲退查单和分轮复用通过。");

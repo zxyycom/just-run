@@ -51,6 +51,15 @@ async function until(check: () => Promise<boolean>) {
     await delay(20);
   }
 }
+async function retired(service: { closed: Promise<void> }) {
+  const timeout = new AbortController();
+  try {
+    await Promise.race([service.closed, delay(8000, undefined, { signal: timeout.signal })
+      .then(() => assert.fail("达到闲退阈值后宿主未关闭"))]);
+  } finally {
+    timeout.abort();
+  }
+}
 const timeout = 100;
 
 const config = file("service.json");
@@ -72,16 +81,19 @@ async function blockers() {
 }
 const launch = { onDemand: true, clock };
 const service = await serve(config, launch);
-const client = await connect({ config });
 const job = { run: { $count: "once" } };
+let client: Awaited<ReturnType<typeof connect>>;
 try {
+  client = await connect({ config });
   const [stale] = timers.keys();
   tick(99);
   const giveBack = service.hold("borrow");
-  const handoff = service.hold("memory");
   tick(1);
+  assert((await blockers()).includes("borrow"));
+  const handoff = service.hold("memory");
   giveBack();
   tick(101);
+  assert((await blockers()).includes("memory"));
   handoff();
   stale();
   tick(99);
@@ -93,7 +105,7 @@ try {
   assert((await blockers()).includes("paused"));
   await client.control("saved", "resume");
   await client.manage("resume-limit", { name: "cpu" });
-  assert.partialDeepStrictEqual(await client.wait("saved"), { items: [{ result: 4 }] });
+  assert.partialDeepStrictEqual(await client.wait("saved", AbortSignal.timeout(5000)), { items: [{ result: 4 }] });
   await client.manage("subscribe", { name: "watch", objects: ["a"], actions: ["count"],
     when: { event: "input" }, request: job });
   tick(200);
@@ -101,17 +113,21 @@ try {
   await client.manage("unsubscribe", { name: "watch" });
 
   const digest = hash("sha256", "input");
-  const upload = request("http://" + listen + "/blobs/" + digest, { method: "PUT" });
+  const upload = request("http://" + listen + "/blobs/" + digest, { method: "PUT", signal: AbortSignal.timeout(8000) });
   try {
-    upload.write("in");
-    await until(async () => (await blockers()).includes("transfer"));
-    tick(200);
     const response = once(upload, "response");
-    upload.end("put");
-    const [res] = await response;
-    assert.equal(res.statusCode, 200);
-    res.resume();
-    await once(res, "end");
+    upload.write("in");
+    await Promise.all([
+      response.then(async ([res]) => {
+        assert.equal(res.statusCode, 200);
+        res.resume();
+        await once(res, "end");
+      }),
+      until(async () => (await blockers()).includes("transfer")).then(() => {
+        tick(200);
+        upload.end("put");
+      }),
+    ]);
   } finally {
     upload.destroy();
   }
@@ -119,7 +135,7 @@ try {
   tick(99);
   assert.equal((await health()).instance, service.instance);
   tick(1);
-  await service.closed;
+  await retired(service);
   await assert.rejects(health(), { refused: true });
 } finally {
   await service.close();
@@ -156,7 +172,7 @@ try {
   await owner.manage("lease", { ...waiting, op: "release" });
   assert.deepEqual(await blockers(), []);
   tick(timeout);
-  await held.closed;
+  await retired(held);
 } finally {
   await held.close();
 }
@@ -169,11 +185,17 @@ try {
   await rename(state, file("original"));
   tick(timeout);
   await until(async () => (await blockers()).includes("checkpoint-failed"));
-  await assert.rejects(lockStore(state), /独占/);
+  await assert.rejects(lockStore(state).then(async lock => {
+    await lock.unlock();
+    assert.fail("检查点故障后竟能取得状态锁");
+  }), /独占/);
   await assert.rejects(owner.submit("late", job), { statusCode: 503, submission: "rejected" });
   await rename(file("original"), state);
-} finally {
   await assert.rejects(broken.close(), /快照写入失败|状态保存失败/);
+} finally {
+  // 若前面的断言失败，也要释放故障宿主，且不让预期的关闭错误掩盖原错。
+  await broken.close().catch(() => {});
+  await broken.closed;
 }
 const recovered = await serve(config);
 try {
@@ -201,8 +223,6 @@ await writeFile(join(deployment, "recover.mjs"), [
 ].join("\n"));
 await installHost(lab.path, process.argv[2]);
 const existing = () => connectInstance("default", { connectOnly: true });
-const cold: number[] = [];
-const warm: number[] = [];
 const identities = new Set<string>();
 async function exited(host: unknown) {
   assert(object(host) && typeof host.pid === "number");
@@ -214,21 +234,16 @@ async function exited(host: unknown) {
 }
 try {
   for (let round = 0; round < 2; round++) {
-    const start = performance.now();
     const { health } = await connectInstance("default");
-    cold.push(Math.round(performance.now() - start));
     assert.partialDeepStrictEqual(health, { idle: { timeoutMs: 1200 } });
     identities.add(health.instance);
-    const reuse = performance.now();
     assert.equal((await existing()).health.instance, health.instance);
-    warm.push(Math.round(performance.now() - reuse));
     await exited(health.host);
     await assert.rejects(existing(), { refused: true });
   }
   assert.equal(identities.size, 2);
   if (!process.argv[2]) {
     assert.equal(await readFile(join(deployment, "launches"), "utf8"), "11");
-    console.log("两轮空闲及退出资源", await readFile(join(deployment, "metrics"), "utf8"));
   }
   const manual = await connectInstance("default", { start: true });
   assert.equal(manual.health.idle, undefined);
@@ -242,7 +257,7 @@ try {
     status: "done", items: [{ result: "upstream-17" }],
   });
   assert.equal(await readFile(join(deployment, "dispatches"), "utf8"), "x");
-  console.log("回环按需启动两轮、自动释放、手动常驻、异常退出后只续查原单通过", { cold, warm });
+  console.log("回环按需启动两轮、自动释放、手动常驻、异常退出后只续查原单通过");
 } finally {
   const live = await existing().catch(error => { if (!error.refused) throw error; });
   if (live) {

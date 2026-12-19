@@ -2,32 +2,34 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
-import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
-import { IncomingMessage } from "node:http";
-import { createServer } from "node:net";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { connect } from "../src/client.ts";
 import { object } from "../src/model.ts";
+import { createScheduler } from "../src/scheduler.ts";
 import { serve } from "../src/server.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-lease-"));
 process.env.JR_HOME = join(lab.path, "home");
 const config = join(lab.path, "service.yaml");
+async function listenOnLoopback(server: ReturnType<typeof createServer>) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  return "127.0.0.1:" + address.port;
+}
 const probe = createServer();
-probe.listen(0, "127.0.0.1");
-await once(probe, "listening");
-const address = probe.address();
-assert(address && typeof address !== "string");
-const listen = "127.0.0.1:" + address.port;
+const listen = await listenOnLoopback(probe);
 await probe[Symbol.asyncDispose]();
 await writeFile(join(lab.path, "task.mjs"), "export default input => input.src;");
 await writeFile(config, JSON.stringify({
-  listen, state: "state.json", log: "test.log",
+  listen, state: "state.json",
   init: { limits: { gpu: 1 }, plugins: { task: { module: "./task.mjs", slots: ["/src"], uses: { gpu: 1 } } } },
 }));
 
@@ -59,6 +61,30 @@ async function compete(id: string) {
   return status(id, JSON.parse(stdout));
 }
 
+// 任一方失败也要等另一子进程退出，再释放实例与临时目录。
+async function pair<T>(a: Promise<T>, b: Promise<T>) {
+  const [left, right] = await Promise.allSettled([a, b]);
+  if (left.status === "rejected") throw left.reason;
+  if (right.status === "rejected") throw right.reason;
+  return [left.value, right.value];
+}
+
+// 从有效的排队状态出发，只改共享池暂停标记，防止接回后漏发或永久挂起。
+{
+  const limits = { gpu: 1 };
+  const scheduler = createScheduler(limits);
+  assert.equal(scheduler.externalLease(acquire("holder")).status, "granted");
+  assert.equal(scheduler.externalLease(acquire("waiting")).status, "queued");
+  for (const pause of [false, true]) {
+    scheduler.pauseLimit("gpu", pause);
+    const snapshot = scheduler.snapshot();
+    const restored = createScheduler(limits, snapshot);
+    assert.equal(restored.externalLease({ ...ticket("waiting"), op: "query" }).status, "queued");
+    assert.throws(() => createScheduler(limits, { ...snapshot, pausedLimits: pause ? [] : ["gpu"] }),
+      /外部额度排队状态与共享池不一致/);
+  }
+}
+
 let service = await serve(config);
 try {
   let client = await connect({ config });
@@ -67,8 +93,7 @@ try {
     return status(id, await client.manage("lease", input));
   }
 
-  const workers = [work("left", "hello", "olleh"), work("right", "world", "dlrow")];
-  const [a, b] = await Promise.all(workers).finally(() => Promise.allSettled(workers));
+  const [a, b] = await pair(work("left", "hello", "olleh"), work("right", "world", "dlrow"));
   assert.notEqual(a.pid, b.pid);
   const [leader, waiter] = a.initial === "granted" ? [a, b] : [b, a];
   assert.deepEqual([leader.initial, waiter.initial], ["granted", "queued"]);
@@ -77,29 +102,34 @@ try {
   assert.partialDeepStrictEqual(await client.manage("inspect"), { usage: { gpu: 0 } });
   console.log("外部业务各执行一次，峰值 1", leader, waiter, events);
 
-  // 服务收到完整的申请正文后断开连接。原号查到占用才证明申请确已受理。
-  const requests = channel("http.server.request.start");
-  let dropped = 0;
-  function lose(message: unknown) {
-    if (!object(message)) return;
-    const req = message.request;
-    if (req instanceof IncomingMessage && req.method === "POST" && req.url === "/manage/lease") {
-      req.once("end", () => { dropped++; req.socket.destroy(); });
-    }
+  // 只丢已受理的响应，避免查原号时服务还没有处理申请。
+  {
+    const dropped: number[] = [];
+    await using relay = createServer((req, res) => {
+      const upstream = request("http://" + listen + req.url, {
+        method: req.method, headers: { ...req.headers, host: listen }, signal: AbortSignal.timeout(5000),
+      }, reply => {
+        if (req.method === "POST" && req.url === "/manage/lease") {
+          dropped.push(reply.statusCode!);
+          reply.resume();
+          return res.destroy();
+        }
+        res.writeHead(reply.statusCode!, reply.headers);
+        reply.pipe(res);
+      });
+      upstream.on("error", () => res.destroy());
+      req.pipe(upstream);
+    });
+    const remote = await connect({ connect: await listenOnLoopback(relay) });
+    await assert.rejects(remote.manage("lease", acquire("lost")), { refused: false });
+    assert.deepEqual(dropped, [200]);
   }
-  requests.subscribe(lose);
-  try {
-    await assert.rejects(lease("lost", "acquire"), { refused: false });
-  } finally {
-    requests.unsubscribe(lose);
-  }
-  assert.equal(dropped, 1);
   assert.equal(await lease("lost", "query"), "granted");
   assert.partialDeepStrictEqual(await client.manage("inspect"), { usage: { gpu: 1 } });
   assert.equal(await lease("lost", "release"), "released");
   console.log("lost 申请响应丢失，按原号查到 granted，占用 1，归还 released");
 
-  const results = await Promise.all([compete("a"), compete("b")]);
+  const results = await pair(compete("a"), compete("b"));
   const [first, second] = results[0] === "granted" ? ["a", "b"] : ["b", "a"];
   assert.deepEqual(results.sort(), ["granted", "queued"]);
   assert.equal(await lease(first, "cancel"), "granted");

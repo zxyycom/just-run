@@ -31,7 +31,7 @@ for (const dir of dirs) {
       actions: {
         copy: { module: "./never.mjs", uses: { cpu: 2 } }, named: "./never.mjs",
         missing: { module: "./never.mjs", hosted: true }, denied: "./never.mjs", wrong: "./never.mjs",
-        local: { module: "./local.mjs", uses: { cpu: 1 } }, via: "./via.yaml",
+        local: { module: "./local.mjs", uses: { cpu: 1 } }, via: "./via.yaml", unhosted: "./never.mjs",
       },
       cli: { sample: { commands: { "echo <text>": { call: "$copy" }, fixed: { call: "./via.yaml" } } } },
     },
@@ -50,14 +50,17 @@ async function invoke(cwd: string, ...args: string[]) {
   return stdout.trim();
 }
 
-async function start(name: string) {
-  const probe = createServer();
+async function loopback() {
+  await using probe = createServer();
   probe.listen(0, "127.0.0.1");
   await once(probe, "listening");
   const address = probe.address();
   assert(address && typeof address === "object");
-  await new Promise<void>(resolve => probe.close(() => resolve()));
-  const listen = "127.0.0.1:" + address.port;
+  return "127.0.0.1:" + address.port;
+}
+
+async function start(name: string) {
+  const listen = await loopback();
   const { config } = await configureInstance(name, listen, false);
   await writeFile(config, JSON.stringify({
     listen, state: "jobs.json", auth: { local: true }, autoStart: false,
@@ -78,7 +81,10 @@ try {
   await assert.rejects(project.call("missing", null), /缺少 deployment/);
   await assert.rejects(project.call("wrong", null), /部署版本/);
   await assert.rejects(project.submit("local", null), /显式托管/);
-  assert.match(await invoke(one, "preview", "copy", "ok"), /"action":"copy"/);
+  // 入口应在导入有副作用的本地实现前拒绝提交。
+  await assert.rejects(invoke(one, "run", "--submit", "unhosted", "x"), /显式托管/);
+  assert.partialDeepStrictEqual(JSON.parse(await invoke(one, "preview", "copy", "ok")),
+    [{ action: "copy", input: "ok" }]);
   await using first = await start("default");
   await using named = await start("studio");
   assert.equal(await invoke(one, "sample", "echo", "A"), "default:1:A");
@@ -101,13 +107,17 @@ try {
   }
   try {
     assert.equal(await result("early"), "default:5:D");
-    // 只断开这次已发出的测试 PUT。模拟服务已接受请求、调用方没有收到回执。
+    // 请求体收完后断开；是否真正受理由下面的原号查询证明。
     const events = channel("http.server.request.start");
+    let dropped = 0;
     function lose(message: unknown) {
       if (!object(message)) return;
       const req = message.request;
       if (req instanceof IncomingMessage && req.method === "PUT" && req.url === "/jobs/lost") {
-        req.once("end", () => req.socket.destroy());
+        req.once("end", () => {
+          dropped++;
+          req.socket.destroy();
+        });
       }
     }
     events.subscribe(lose);
@@ -117,9 +127,11 @@ try {
     } finally {
       events.unsubscribe(lose);
     }
+    assert.equal(dropped, 1, "应命中断线且不能自动重投原单");
     assert.equal(await result("lost"), "default:6:E");
     const next = await project.submit("copy", "F", { id: "after" });
-    assert.equal(await result(next.id), "default:7:F");
+    assert.equal(next.id, "after");
+    assert.equal(await result("after"), "default:7:F");
   } finally {
     await client.close();
   }

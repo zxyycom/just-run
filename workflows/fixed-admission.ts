@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { build } from "../plugins/build/index.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr fixed-"));
 const root = lab.path;
@@ -20,21 +21,29 @@ function run(cwd: string, as: string, ...args: string[]) {
     },
   }).trim();
 }
-const build = () => run(root, "global-jr", cli, "build");
 await put("copy.mjs", `import { appendFileSync } from "node:fs";
 export default () => { appendFileSync("calls", "x"); return "ok"; };`);
 await put("child.yaml", "run: {$copy: {}}");
 await put("outer.yaml", "run: {$inner: {}}");
 await put("lib.yaml", "exports: {actions: {copy: ./copy.mjs}}");
-for (const [manifest, stderr] of [
+// 构建规则矩阵走插件入口；只保留一次真实 CLI 拒绝及一次完整交付。
+for (const [manifest, reason] of [
   ["plugins: {copy: {module: ./copy.mjs, hosted: true}}\nexports: {cli: {sample: {call: $copy}}}", /hosted.*openProject/],
   ["plugins: {lib: ./lib.yaml}\ndeployment: {lib.copy: {action: remote}}\nexports: {cli: {sample: {call: $lib.copy}}}", /deployment\.lib\.copy.*openProject/],
-  ["plugins: {copy: ./copy.mjs}\ndeployment: {copy: {action: remote}}\nexports: {cli: {sample: ./outer.yaml}, actions: {inner: ./child.yaml}}", /deployment\.copy.*openProject/],
   ["plugins: {copy: ./copy.mjs}\nexports: {actions: {inner: {module: ./child.yaml, hosted: true}}}", /hosted.*openProject/],
 ] as const) {
   await put("jr.yaml", manifest);
-  assert.throws(build, { status: 1, stderr });
+  await assert.rejects(build({ file: join(root, "jr.yaml"), args: [] }), reason);
 }
+// 只构建 outer，沿依赖的默认动作进入子组合，不能靠另行构建 inner 触发拒绝。
+await put("provider.yaml", `defaultAction: inner
+plugins: {copy: ./copy.mjs}
+deployment: {copy: {action: remote}}
+exports: {actions: {inner: ./child.yaml}}`);
+await put("jr.yaml", `plugins: {inner: ./provider.yaml}
+exports: {cli: {sample: ./outer.yaml}}`);
+const buildCli = () => run(root, "global-jr", cli, "build");
+assert.throws(buildCli, { status: 1, stderr: /deployment\.copy.*openProject/ });
 console.log("直绑强制托管、依赖别名和嵌套部署均在构建时拒绝");
 
 await put("jr.yaml", `limits: {cpu: 1}
@@ -52,7 +61,7 @@ exports:
       commands: {direct: $copy, nested: $inner, over: $over, holding: $holding}
     fixed: ./outer.yaml
 `);
-build();
+buildCli();
 for (const name of ["sample.mjs", "fixed.mjs"]) await copyFile(join(root, "dist", name), join(alone, name));
 const sample = (name: string) => run(alone, "", "sample.mjs", name);
 assert.equal(sample("direct"), "ok");

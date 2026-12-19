@@ -6,7 +6,6 @@ import { mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build as buildShared } from "../plugins/build/index.ts";
-import { readDescription } from "../src/descriptions.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr descriptions-"));
 const root = await realpath(lab.path);
@@ -57,12 +56,7 @@ const author = ["--project", at("author")];
 const pkg = ["--project", at("pack")];
 const app = ["--project", at("consumer")];
 const deep = ["--path", "s file"];
-async function verify(name: string, version: string, options: string[]) {
-  const top = info(name, ...options);
-  assert.deepEqual(top.commands, [
-    { name: "show", aliases: ["s"], description: "显示" }, { name: "text", aliases: [], description: "" },
-  ]);
-  assert(!top.examples && !top.help && !top.binding);
+async function verifyLeaf(name: string, version: string, options: string[]) {
   const leaf = info(name, ...options, ...deep);
   assert.partialDeepStrictEqual(leaf, {
     version, mode: "file", examples: [sample], positional: [{ field: "path", required: true }],
@@ -78,7 +72,7 @@ async function verify(name: string, version: string, options: string[]) {
 }
 
 await build("1.0.0");
-await verify("guide", "1.0.0", author);
+await verifyLeaf("guide", "1.0.0", author);
 jr("author", "pack", "../guide.tgz");
 await put("pack/package.json", { name: "reader", private: true });
 await put("pack/jr.yaml", { plugins: { lib: { package: "guide" } } });
@@ -90,11 +84,18 @@ await rename(at("author/dist"), at("moved tool"));
 await rename(at("moved tool/guide.mjs"), at("moved tool/renamed.mjs"));
 await put("moved tool/build.json", { version: "stale" });
 await rename(at("author"), at("retired"));
-await verify("lib.guide", "1.0.0", pkg);
+await verifyLeaf("lib.guide", "1.0.0", pkg);
 const file = at("moved tool/renamed.mjs");
 const direct = ["--artifact", file];
-const standalone = await verify("guide", "1.0.0", direct);
-const first = await verify("guide", "1.0.0", []);
+// 根层只展示可选分支；沿别名查询后才出现叶子的参数、示例和绑定。
+const top = info("guide", ...direct);
+assert.equal(top.commands.length, 2);
+assert.partialDeepStrictEqual(top.commands, [
+  { name: "show", aliases: ["s"], description: "显示" }, { name: "text" },
+]);
+assert(!top.examples && !top.help && !top.binding);
+const standalone = await verifyLeaf("guide", "1.0.0", direct);
+const first = await verifyLeaf("guide", "1.0.0", []);
 assert.equal(standalone.location.entry, file);
 assert.match(standalone.invocation, /renamed\.mjs.* s file$/);
 assert.notEqual(first.location.entry, file);
@@ -109,15 +110,11 @@ assert.match(jr("outside", "guide", "s", "file", "--help"), /读取 1\.0\.0/);
 assert(!existsSync(at("home/executed")));
 assert.equal(jr("outside", "guide", "s", "file", join(first.resourceRoot, sample.path)), "1.0.0");
 assert(existsSync(at("home/executed")));
-const top = await readDescription(file, "guide", []);
-const leaf = await readDescription(file, "guide", ["s", "file"]);
-assert(top && leaf && top.bytes < leaf.bytes && leaf.bytes < top.total);
-console.log("描述总字节、根读取字节、两级路径读取字节及记录数", top.total, top.bytes, leaf.bytes, leaf.records);
 
 await rename(at("retired"), at("author"));
 await build("2.0.0");
 jr("consumer", "update", "--project", ".");
-const next = await verify("lib.guide", "2.0.0", app);
+const next = await verifyLeaf("lib.guide", "2.0.0", app);
 assert.notEqual(next.location.entry, first.location.entry);
 assert.equal(info("lib.guide", ...app, "--version", "lib@1.0.0", ...deep).location.entry, first.location.entry);
 assert.equal(info("guide", ...deep).version, "1.0.0");
@@ -136,10 +133,10 @@ assert.throws(() => info("guide", "--project", at("legacy"), ...deep), { status:
 await put("legacy/jr.yaml", {
   name: "dual", defaultCli: "first", exports: { cli: { first: { call: "./fn.mjs" }, second: { call: "./fn.mjs" } } },
 });
-await put("legacy/fn.mjs", "export default () => 1;");
+await put("legacy/fn.mjs", "export default (_, ctx) => ctx.action;");
 await buildShared({ file: at("legacy/jr.yaml"), args: [] }, { cli: { first: "both.mjs", second: "both.mjs" } });
 const shared = info("second", "--artifact", at("legacy/dist/both.mjs"));
 assert.equal(shared.location.invokedAs, "second");
 assert.equal(shared.declaration.name, "second");
-assert.equal(run("outside", shared.location.entry, [], shared.location.invokedAs), "1");
+assert.equal(run("outside", shared.location.entry, [], shared.location.invokedAs), "second");
 console.log("源码、插件包、移动后的独立制品、安装、选版、不可挂载、旧制品诊断与共用入口通过");

@@ -33,39 +33,39 @@ await writeFile(calls, "");
 await writeFile(join(app, "copy.mjs"), `
 import { appendFileSync } from "node:fs";
 export default value => {
-  appendFileSync(new URL("calls", import.meta.url), "x");
-  return value.text ?? value;
+  const text = value.text ?? value;
+  appendFileSync(new URL("calls", import.meta.url), text + "\\n");
+  return text;
 };`);
-await writeFile(join(app, "fixed.yaml"), "run: {$copy: ok}");
-for (const cpu of [undefined, 1, 2]) {
+await writeFile(join(app, "fixed.yaml"), "run: {$copy: yaml}");
+// 四条接线分别验证恰好满额和超额。无 uses 的父项由下方嵌套调用覆盖。
+for (const cpu of [1, 2]) {
   await writeFile(file, JSON.stringify({
     limits: { cpu: 1 },
     exports: {
-      actions: { copy: { module: "./copy.mjs", uses: cpu && { cpu } } },
+      actions: { copy: { module: "./copy.mjs", uses: { cpu } } },
       cli: { sample: { commands: { "echo <text>": { call: "$copy" }, fixed: { call: "./fixed.yaml" } } } },
     },
   }));
   const runtime = await openProject(file);
   try {
-    const before = await readFile(calls, "utf8");
-    const commands = [
-      ["jr", "sample", "echo", "ok"], ["jr", "sample", "fixed"],
-      ["global-jr", "run", "--project", "app", "copy", "ok"],
-    ];
-    for (const [command, ...args] of commands) {
-      if (cpu === 2) {
-        await assert.rejects(run(command, ...args), { code: 1, stdout: "", stderr: /cpu.*需要 2.*上限 1/ });
-      } else {
-        const result = await output(command, ...args);
-        if (command === "jr") assert.equal(result, "ok");
-        else assert.deepEqual(JSON.parse(result), [{ id: "default", result: "ok" }]);
+    const direct = ["jr", "sample", "echo", "direct"] as const;
+    const fixed = ["jr", "sample", "fixed"] as const;
+    const batch = ["global-jr", "run", "--project", "app", "copy", "batch"] as const;
+    if (cpu === 1) {
+      assert.equal(await output(...direct), "direct");
+      assert.equal(await output(...fixed), "yaml");
+      assert.deepEqual(JSON.parse(await output(...batch)), [{ id: "default", result: "batch" }]);
+      assert.equal(await runtime.call("copy", "api"), "api");
+    } else {
+      const stderr = /cpu.*需要 2.*上限 1/;
+      for (const [command, ...args] of [direct, fixed, batch]) {
+        await assert.rejects(run(command, ...args), { code: 1, stdout: "", stderr });
       }
+      await assert.rejects(runtime.call("copy", "api"), stderr);
     }
-    const call = runtime.call("copy", "ok");
-    if (cpu === 2) await assert.rejects(call, /cpu.*需要 2.*上限 1/);
-    else assert.equal(await call, "ok");
-    assert.equal(await readFile(calls, "utf8"), before + (cpu === 2 ? "" : "xxxx"));
-    console.log("四入口 cpu =", cpu ?? "省略", "通过");
+    assert.equal(await readFile(calls, "utf8"), "direct\nyaml\nbatch\napi\n");
+    console.log("四入口 cpu =", cpu, "通过");
   } finally {
     await runtime.close();
   }
@@ -140,8 +140,9 @@ try {
   for (const [options, result] of [[["--project", "app"], "1.0.0"], [["--global"], "2.0.0"]] as const) {
     assert.deepEqual(JSON.parse(await output("global-jr", "run", ...options, "check.yaml")), [{ id: "default", result }]);
   }
-  await assert.rejects(run("global-jr", "run", "check.yaml"), { stderr: /找不到 jr.yaml/, stdout: "" });
-  await assert.rejects(run("global-jr", "run", "--project", "absent", "check.yaml"), { stderr: /absent.*jr.yaml/ });
+  await assert.rejects(run("global-jr", "run", "check.yaml"), { code: 1, stderr: /找不到 jr.yaml/, stdout: "" });
+  await assert.rejects(run("global-jr", "run", "--project", "absent", "check.yaml"),
+    { code: 1, stderr: /absent.*jr.yaml/, stdout: "" });
   console.log("跨目录选源、两份锁、交错调用与独立关闭通过");
 } finally {
   await Promise.all([local.close(), global.close()]);

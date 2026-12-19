@@ -1,5 +1,5 @@
 import { dirname, resolve } from "node:path";
-import { readDocument } from "../../src/config.ts";
+import { checkName, readDocument } from "../../src/config.ts";
 import { claimStdin, stdinText, type Stdin } from "../../src/input-source.ts";
 import { maxDocumentBytes, parseRequest } from "../../src/request.ts";
 
@@ -20,7 +20,12 @@ export async function readCommandInput(file: string, stdin: Stdin = { open: () =
 export async function readInvocation(
   target: string, input?: string, cwd = process.cwd(), stdin: Stdin = { open: () => process.stdin },
 ) {
-  if (input !== undefined) return { request: { run: { ["$" + target]: input } }, base: cwd, stdin };
+  if (input !== undefined) {
+    checkName(target, "target");
+    if (typeof input !== "string") throw new Error("input：需要原样字符串");
+    return { request: { run: { ["$" + target]: input } }, base: cwd, stdin };
+  }
+  if (typeof target !== "string" || !target.trim() || target.includes("\0")) throw new Error("target：需要请求文件路径");
   const file = target === "-" ? target : resolve(cwd, target);
   const base = file === "-" ? cwd : dirname(file);
   return { request: await readCommandInput(file, stdin), base, stdin };

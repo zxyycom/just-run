@@ -9,13 +9,13 @@ import { commandFragment } from "../plugins/dsl/index.ts";
 import { nested } from "./bindings.ts";
 import { selectCommands } from "./command-selection.ts";
 import { bindingOptions, checkName, entryInfo, loadModule, moduleParts, readDocument, text } from "./config.ts";
-import { deployment, executeBatch, finish, localDispatch } from "./entrypoints.ts";
+import { deployment, executeAction, executeBatch } from "./entrypoints.ts";
 import { selectProject } from "./install.ts";
 import { checkRuntime, projectRef, sameLocation, type Pins, type ProjectRef } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { compose, object, type Binding, type Context, type Json, type Load, type Quotas } from "./model.ts";
 import { expandRequest } from "./request.ts";
-import { createRuntime, type DeclaredBinding } from "./runtime.ts";
+import type { DeclaredBinding } from "./runtime.ts";
 import { commandTarget, runAction } from "./structured.ts";
 import { terminalMode } from "./terminal.ts";
 
@@ -28,15 +28,14 @@ export async function runComposition(
   const local = new Map(registry);
   const snapshot = structuredClone(input);
   local.set("input", { version: "local", readOnly: true, plugin: { default: () => snapshot } });
-  const file = typeof source === "string" ? source : source.file;
-  const { kind, tasks, schedule } = typeof source === "string" ? expandRequest(await readDocument(file), local) : source.request;
   // 只允许按组合声明处的环境补绑。冻结的托管计划没有加载器，不能借上层项目扩展授权。
-  const load = typeof source === "string" ? undefined : source.load;
+  const { file, request, load, limits } = typeof source === "string"
+    ? { file: source, request: expandRequest(await readDocument(source), local) } : source;
+  const { kind, tasks, schedule } = request;
   const run = ctx?.[compose];
   if (ctx && !run) throw new Error(file + "：当前运行时不支持嵌套组合");
   const rows = run ? await run(tasks, local, schedule, prefix, load)
-    : await executeBatch({ registry: local, limits: typeof source === "string" ? undefined : source.limits,
-      load, request: { tasks, schedule } });
+    : await executeBatch({ registry: local, limits, load, request });
   return kind === "run" ? rows[0].result : rows;
 }
 
@@ -60,6 +59,7 @@ type Options = { dev?: boolean; version?: string; target?: string };
 type ProjectSource = string | ProjectDefinition;
 type Trail = { parents: string[]; requests: string[] };
 type ProjectBinding = DeclaredBinding & {
+  hosted?: true;
   asDefault?: (name: string) => ProjectBinding;
   onTrail?: (from: Trail, to: Trail) => ProjectBinding;
 };
@@ -146,6 +146,11 @@ export function projectExecution(owner: ProjectDefinition, version?: string) {
     call: services.call.bind(undefined, load),
     submit: services.submit.bind(undefined, load),
     request: (raw: Json) => resolveRequest(owner, raw, actions, {}),
+    async submitRequest(raw: Json, id?: string) {
+      const { request } = await resolveRequest(owner, raw, actions, {}, { submit: services });
+      const [task] = request.tasks;
+      return services.submit(load, task.action, task.input, { id });
+    },
     async composition(file: string, input: Json) {
       const path = { parents: [], requests: [] };
       const plan = await composition(file, owner, path, {}, version, scope);
@@ -153,6 +158,12 @@ export function projectExecution(owner: ProjectDefinition, version?: string) {
       return runComposition(source, input, registry);
     },
   };
+}
+
+function childCalls(name: string, binding: ProjectBinding, input: Json) {
+  const calls = nested(binding, input);
+  if (binding.hosted && calls.size) throw new Error("$" + name + "：托管动作不能转交本地槽位调用，请部署整个组合");
+  return calls.values();
 }
 
 function projectActions(
@@ -179,7 +190,7 @@ function projectActions(
     });
   }
   async function load(action: string, input: Json) {
-    const registry = new Map<string, Binding>();
+    const registry = new Map<string, ProjectBinding>();
     const walk: Traversal = {};
     async function bind(name: string, value?: Json) {
       if (trail && name === "input") return; // 当前组合已注入本次输入。
@@ -190,7 +201,7 @@ function projectActions(
       }
       registry.set(name, binding);
       if (value === undefined || (!binding.slots && !binding.callbacks)) return;
-      for (const call of nested(binding, value).values()) {
+      for (const call of childCalls(name, binding, value)) {
         await bind(call.action, call.callback ? undefined : call.input);
       }
     }
@@ -206,18 +217,35 @@ export function loadProjectRequest(owner: ProjectDefinition, raw: Json, version?
 }
 
 async function resolveRequest(
-  owner: ProjectDefinition, raw: Json, actions: ReturnType<typeof projectActions>, walk: Traversal, trail?: Trail,
+  owner: ProjectDefinition, raw: Json, actions: ReturnType<typeof projectActions>, walk: Traversal,
+  { trail, submit }: { trail?: Trail; submit?: ReturnType<typeof deployment> } = {},
 ) {
   const { resolve, load } = actions;
   const registry = new Map<string, ProjectBinding>();
   if (trail) registry.set("input", { version: "local", readOnly: true, plugin: { default: () => null } });
+  // 展开后才能识别有效槽位。在下一层导入模块前，拒绝跨越托管边界的本地调用。
+  function checkTransfer(name: string, input: Json) {
+    const binding = registry.get(name);
+    if (!binding?.slots && !binding?.callbacks) return;
+    for (const call of childCalls(name, binding, input)) {
+      if (!call.callback) checkTransfer(call.action, call.input);
+    }
+  }
+  let hasHostedSlots = false;
   for (;;) {
     const request = expandRequest(raw, registry, { deferUnknown: true });
+    // 首轮只识别外层目标，不为不支持的批次、调度或本地动作加载实现。
+    if (submit && !registry.size) {
+      if (request.kind !== "run" || request.schedule) throw new Error("--submit 只接受单项 run，批次和调度请用 batch submit");
+      submit.requireRoute(request.tasks[0].action);
+    }
+    if (hasHostedSlots) for (const task of request.tasks) checkTransfer(task.action, task.input);
     if (!request.pending) return { registry, request, limits: owner.limits, load };
     for (const name of request.pending) {
       const binding = await resolve(name, walk);
       if (!binding) throw new Error(owner.file + " $" + name + "：未绑定实例");
       registry.set(name, binding);
+      if (binding.hosted && (binding.slots || binding.callbacks)) hasHostedSlots = true;
     }
   }
 }
@@ -232,7 +260,7 @@ async function composition(
     next.files?.add(file);
     const trail = { parents, requests: [...requests, file] };
     const actions = projectActions(owner, version, scope, trail);
-    const { registry, request, load, limits } = await resolveRequest(owner, await readDocument(file), actions, next, trail);
+    const { registry, request, load, limits } = await resolveRequest(owner, await readDocument(file), actions, next, { trail });
     // 静态请求可以共享，回调实参补绑仍须按实际来路判环。只在执行组合时
     // 换掉当前一层的来路；未取用的槽位不递归实例化整棵组合。
     return incoming => {
@@ -297,10 +325,7 @@ export async function runStructuredCommand(
     if (ref.kind === "request") return runProjectRequest(resolve(base, ref.path), manifest, input, selected);
     const env = projectExecution(await readProjectDefinition(manifest), selected);
     try {
-      const registry = await env.load(ref.action, input);
-      const dispatch = await localDispatch(env.limits);
-      const runtime = createRuntime(registry, [], dispatch);
-      return await finish(runtime.call(ref.action, input, new AbortController().signal, registry, env.load), dispatch);
+      return await executeAction(env, ref.action, input);
     } finally {
       await env.close();
     }
@@ -407,8 +432,11 @@ type Selected = {
   settings: Omit<Binding, "plugin">;
 };
 
-export async function selectAction(owner: ProjectDefinition, target: string, consumer?: string) {
-  const { selected } = await project(owner, "select", consumer ? [await realpath(consumer)] : [], { target, publicOnly: !!consumer });
+export async function selectAction(
+  owner: ProjectDefinition, target: string, { consumer, version }: { consumer?: string; version?: string } = {},
+) {
+  const parents = consumer ? [await realpath(consumer)] : [];
+  const { selected } = await project(owner, "select", parents, { target, version, publicOnly: !!consumer });
   if (!selected) throw new Error(owner.file + "：未找到" + (consumer ? "公开" : "") + "动作 " + target);
   return selected;
 }

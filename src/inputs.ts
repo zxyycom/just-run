@@ -60,12 +60,13 @@ export async function prepareInputs(
   base?: string,
   resolvers: Resolvers = {},
 ): Promise<Json> {
+  const { signal, stdin } = resolvers;
+  signal?.throwIfAborted();
   // 展开与本地调用使用同一套槽位和合并规则；客户端不加载或执行服务插件。
   const registry = readSlots(slots);
   const { tasks, schedule, kind } = expandRequest(request, registry);
-  const { signal, stdin } = resolvers;
-  const root = typeof base === "string" && base.trim() ? resolve(base) : undefined;
-  type Source = { target: Record<string, Json>; location: string; base: string };
+  const root = typeof base === "string" && base.trim() && !base.includes("\0") ? resolve(base) : undefined;
+  type Source = { target: Record<string, Json>; key: string; location: string; base: string };
   const inputs: (Source & { value: string; lookup?: Resolver })[] = [];
   let stream: (Source & { stdin: Stdin }) | undefined;
 
@@ -103,7 +104,7 @@ export async function prepareInputs(
       if (!object(target) || typeof value !== "string" || !value.trim() || value.includes("\0")) {
         throw new Error(location + "：本地输入需要非空路径或 ID");
       }
-      const source = { target, location, base: directory };
+      const source = { target, key: "$" + kind, location, base: directory };
       if (kind === "file" && value === "-") {
         stream = { ...source, stdin: claimStdin(stdin, location) };
         continue;
@@ -125,23 +126,28 @@ export async function prepareInputs(
   function attach(source: Source, path: string, ref: Ref) {
     const { target, location, base } = source;
     files.set(ref.sha256, { path, at: location + "（基准 " + base + "）" });
-    delete target[Object.keys(target)[0]];
+    delete target[source.key];
     Object.assign(target, ref);
   }
 
-  // 变体可能多次引用同一原件。路径只在本批复用摘要；不同路径仍按内容去重上传。
+  // 变体可重复使用同一文件。解析器可能改写任意原件，不能跨解析复用旧路径的摘要。
   const byPath = new Map<string, Ref>();
   for (const source of inputs) {
     const { location, base, value, lookup } = source;
     signal?.throwIfAborted();
     try {
-      const local = lookup ? await lookup(value) : value;
-      signal?.throwIfAborted();
-      if (typeof local !== "string" || !local.trim()) throw new Error();
+      let local = value;
+      if (lookup) {
+        local = await lookup(value);
+        signal?.throwIfAborted();
+        if (typeof local !== "string" || !local.trim() || local.includes("\0")) throw new Error();
+        byPath.clear();
+      }
       const path = resolve(base, local);
       let ref = byPath.get(path);
       if (!ref) {
         if (!(await stat(path)).isFile()) throw new Error();
+        signal?.throwIfAborted();
         ref = await fingerprint(createReadStream(path, { signal }));
         byPath.set(path, ref);
       }
@@ -153,6 +159,7 @@ export async function prepareInputs(
   }
 
   async function transfer() {
+    signal?.throwIfAborted();
     // 仅发送实际任务，不把 defs、被覆盖的模板路径或本地库 ID 带到服务。
     const rows = tasks.map(({ id, action, input }) => ({ id, run: { ["$" + action]: input } }));
     const result: Record<string, Json> = kind === "run" ? { run: rows[0].run } : { tasks: rows };

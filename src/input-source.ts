@@ -17,6 +17,7 @@ export function claimStdin(stdin: Stdin | undefined, at: string) {
 // Readable 也可能产生字符串或对象。摘要、字节数与暂存内容必须来自同一份字节。
 async function* stdinBytes(stdin: Stdin, signal?: AbortSignal) {
   try {
+    signal?.throwIfAborted();
     const source = stdin.open();
     const chunks: AsyncIterable<unknown> = signal ? addAbortSignal(signal, source) : source;
     for await (const part of chunks) {
@@ -43,7 +44,7 @@ export async function stdinText(stdin: Stdin, limit?: number) {
   let text = "";
   for await (const chunk of stdinBytes(stdin)) {
     bytes += chunk.byteLength;
-    if (limit !== undefined && bytes > limit) throw new Error(stdin.owner + "：标准输入超过 1 MiB");
+    if (limit !== undefined && bytes > limit) throw new Error(stdin.owner + "：标准输入超过 " + limit / 1024 ** 2 + " MiB");
     text += decode(chunk);
   }
   return text + decode();
@@ -55,13 +56,14 @@ export async function withStdinFile<T>(
 ): Promise<T> {
   signal?.throwIfAborted();
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-stdin-")).catch(() => {
+    signal?.throwIfAborted();
     throw new Error(stdin.owner + "：无法创建标准输入暂存目录");
   });
   const path = join(dir.path, "input");
   let ref;
   try {
-    await using output = await open(path, "wx", 0o600);
     signal?.throwIfAborted();
+    await using output = await open(path, "wx", 0o600);
     ref = await fingerprint(stdinBytes(stdin, signal), output);
   } catch {
     signal?.throwIfAborted();

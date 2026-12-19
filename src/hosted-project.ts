@@ -40,7 +40,7 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
   const { owner: consumer, alias, action, source, provider, packageVersion } = target;
   const files = hostedFiles(stage);
   const declarations: unknown[] = [];
-  const root = await selectAction(provider, action, consumer);
+  const root = await selectAction(provider, action, { consumer });
   if (packageVersion && root.owner === provider && provider.doc.version === undefined && root.settings.version === "local") {
     root.settings.version = packageVersion;
   }

@@ -121,17 +121,7 @@ async function sourceDetails(item: Cli, context: Context, file?: string) {
   const ref = commandTarget(target.target, environment);
   if (ref.kind !== "action") return { ...details, binding: { kind: ref.kind, project: owner.name, version: owner.version } };
   const selection = file && sameLocation(environment, file) ? context.version : undefined;
-  if (selection && !Object.hasOwn(owner.actions, ref.action)) {
-    // 只在命令自己的声明环境内查其依赖。该层 plugins 对命令可见，下一层仍只允许公开动作。
-    const { exports, ...doc } = owner.doc;
-    const local = { ...owner, doc, defaultAction: undefined };
-    const [action] = await listProject(local, selection, ref.action, "action");
-    if (!action) throw new Error(environment + "：命令依赖的动作未安装或未公开");
-    const { project, version, declaredName } = action;
-    return { ...details, binding: { kind: ref.kind, project, version,
-      action: Object.hasOwn(owner.plugins, ref.action) && !Object.hasOwn(owner.refs, ref.action) ? undefined : declaredName } };
-  }
-  const selected = await selectAction(owner, ref.action);
+  const selected = await selectAction(owner, ref.action, { version: selection });
   return { ...details, binding: publicAction(selected.owner, selected.name) };
 }
 

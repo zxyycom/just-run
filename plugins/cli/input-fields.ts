@@ -11,11 +11,13 @@ export function inputFields(value: unknown, scope: Parameters, document: boolean
   if (value === undefined) return;
   if (!object(value)) throw new Error(at + "：inputFields 需要字段表");
   const fields: Fields = new Map();
-  const args = new Set(scope.positional.filter(arg => !arg.many).map(arg => arg.field));
-  for (const option of scope.options.values()) if (option.type === "string") args.add(option.field);
+  // baseDir 可由调用端补入；若签名显式绑定了它，仍必须是单值字符串。
+  const args = new Map([["baseDir", true]]);
+  for (const arg of scope.positional) args.set(arg.field, !arg.many);
+  for (const option of scope.options.values()) args.set(option.field, option.type === "string");
   for (const [field, kind] of Object.entries(value)) {
     const location = at + ".inputFields." + field;
-    if (!field || (!document && field !== "baseDir" && !args.has(field))) {
+    if (!field.trim() || (!document && !args.get(field))) {
       throw new Error(location + "：需要单个字符串参数");
     }
     if (kind !== "file" && kind !== "directory" && kind !== "path" && kind !== "text") {
@@ -29,6 +31,18 @@ export function inputFields(value: unknown, scope: Parameters, document: boolean
 
 type Reader = (file: string, stdin: Stdin) => Promise<Json>;
 type Consumer = (value: Json) => Promise<unknown>;
+
+async function inputPath(field: string, kind: "file" | "directory" | "path", value: Json, root: string) {
+  const at = field + "（基准 " + root + "）";
+  if (typeof value !== "string" || !value.trim() || value.includes("\0")) throw new Error(at + "：需要非空路径");
+  const path = resolve(root, value);
+  if (kind === "path") return path;
+  const info = await stat(path).catch(() => undefined);
+  if (!(kind === "file" ? info?.isFile() : info?.isDirectory())) {
+    throw new Error(at + "：" + (kind === "file" ? "文件" : "目录") + "不可用");
+  }
+  return path;
+}
 
 // 文件内字段和命令行选项各用自己的基准；只处理显式声明的顶层字段。
 export async function invokeWithInputs(
@@ -56,45 +70,31 @@ export async function invokeWithInputs(
   }
   if (!fields) return consume(args);
   const data: Record<string, Json> = { ...document, ...args };
-  const override = fields.has("baseDir") && Object.hasOwn(args, "baseDir");
-  if (fields.has("baseDir")) {
-    const root = override ? cwd : base;
-    const value = Object.hasOwn(data, "baseDir") ? data.baseDir : ".";
-    if (typeof value !== "string" || !value.trim() || value.includes("\0")) {
-      throw new Error("baseDir（基准 " + root + "）：需要非空目录");
-    }
-    base = resolve(root, value);
-    data.baseDir = base;
-  }
-
-  let capture: string | undefined;
+  let capture: { field: string; kind: "file" | "text" } | undefined;
   for (const [field, kind] of fields) {
     if (!Object.hasOwn(data, field)) continue;
     const value = data[field];
-    if (typeof value !== "string") throw new Error(field + " 需要字符串");
+    if (kind === "text" && typeof value !== "string") throw new Error(field + " 需要字符串");
     if (value === "-" && (kind === "file" || kind === "text")) {
       claimStdin(stdin, field);
-      capture = field;
+      capture = { field, kind };
     }
+  }
+  let optionBase = cwd;
+  if (fields.has("baseDir")) {
+    const override = Object.hasOwn(args, "baseDir");
+    const value = Object.hasOwn(data, "baseDir") ? data.baseDir : ".";
+    base = await inputPath("baseDir", "directory", value, override ? cwd : base);
+    data.baseDir = base;
+    if (override) optionBase = base;
   }
   for (const [field, kind] of fields) {
-    if (field === capture || kind === "text" || !Object.hasOwn(data, field)) continue;
-    const root = Object.hasOwn(args, field) && !override ? cwd : base;
-    const value = data[field];
-    const at = field + "（基准 " + root + "）";
-    if (typeof value !== "string" || !value.trim() || value.includes("\0")) throw new Error(at + "：需要非空路径");
-    const path = resolve(root, value);
-    if (kind !== "path") {
-      const info = await stat(path).catch(() => undefined);
-      if (!(kind === "file" ? info?.isFile() : info?.isDirectory())) {
-        throw new Error(at + "：" + (kind === "file" ? "文件" : "目录") + "不可用");
-      }
-    }
-    data[field] = path;
+    if (field === "baseDir" || field === capture?.field || kind === "text" || !Object.hasOwn(data, field)) continue;
+    data[field] = await inputPath(field, kind, data[field], Object.hasOwn(args, field) ? optionBase : base);
   }
   if (capture === undefined) return consume(data);
-  const field = capture;
-  if (fields.get(field) === "file") {
+  const { field, kind } = capture;
+  if (kind === "file") {
     return withStdinFile(stdin, path => {
       data[field] = path;
       return consume(data);

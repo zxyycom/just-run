@@ -40,19 +40,21 @@ const read = (args: string[], content = "") =>
     // 接收方从自己的目录读；未在调用端定位的 a 会误读为 host。
     const readAtService = (path: string) => readFile(resolve(service, path), "utf8");
     const also = typeof data.also === "string" ? await readAtService(data.also) : null;
-    return [await readAtService(data.source), also, data.note, data.out, data.label];
+    return { source: await readAtService(data.source), also, note: data.note, out: data.out, label: data.label };
   }, "demo", readCommandInput, { cwd, stdin: stream(content) });
 
 await writeFile(join(jobs, "data.yaml"), "source: a\nlabel: '-'\nout: result");
 await writeFile(join(jobs, "other.yaml"), "baseDir: media\nsource: a");
-for (const [file, expected] of [
-  ["jobs/data.yaml", ["job", "caller", null, join(jobs, "result"), "-"]],
-  ["jobs/other.yaml", ["explicit", "caller", null, null, null]],
-] as const) {
-  const result = await read([file, "--also", "a"]);
+async function success(args: string[], content = "") {
+  const result = await read(args, content);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), expected);
+  const value: unknown = JSON.parse(result.stdout);
+  assert(object(value));
+  return value;
 }
+assert.deepEqual(await success(["jobs/data.yaml", "--also", "a"]),
+  { source: "job", also: "caller", out: join(jobs, "result"), label: "-" });
+assert.deepEqual(await success(["jobs/other.yaml", "--also", "a"]), { source: "explicit", also: "caller" });
 for (const args of [["-", "--note", "-"], ["jobs/data.yaml", "--note=-", "--also", "-"]]) {
   const result = await read(args);
   assert.equal(result.exitCode, 1);
@@ -61,26 +63,29 @@ for (const args of [["-", "--note", "-"], ["jobs/data.yaml", "--note=-", "--also
 }
 assert.equal((await read(["-", "--help"])).exitCode, 0);
 assert.equal(opens, 0, "帮助与可提前判定的冲突都不能消费 stdin");
-assert.deepEqual(JSON.parse((await read(["-"], "source: a")).stdout), ["caller", null, null, null, null]);
-assert.equal(JSON.parse((await read(["jobs/data.yaml", "--note", "-"])).stdout)[2], "");
-assert.equal(JSON.parse((await read(["jobs/data.yaml", "--note", "-"], "甲\r\n")).stdout)[2], "甲\r\n");
+assert.equal((await success(["-"], "source: a")).source, "caller");
+for (const text of ["", "甲\r\n"]) {
+  assert.equal((await success(["jobs/data.yaml", "--note", "-"], text)).note, text);
+}
+assert.equal((await success(["jobs/data.yaml", "--also", "-"], "附件")).also, "附件");
 assert.deepEqual((await readInvocation("echo", "-", cwd)).request, { run: { $echo: "-" } });
 console.log("文件、stdin、baseDir、选项的基准和原样字符串、空文本、读前冲突通过");
 
 const limit = 1024 * 1024;
-const doc = '"甲"';
-const padding = Buffer.alloc(limit - Buffer.byteLength(doc), 32);
-assert.equal(await readCommandInput("-", stream(doc, padding)), "甲");
+const doc = Buffer.from('"甲"');
+const padding = Buffer.alloc(limit - doc.length, 32);
+// 多字节字符跨块，文档按原始字节累计。
+assert.equal(await readCommandInput("-", stream(doc.subarray(0, 2), doc.subarray(2), padding)), "甲");
 await assert.rejects(readCommandInput("-", stream(doc, padding, " ")), /1 MiB/);
 await assert.rejects(readCommandInput("-", stream("")), /为空/);
 await assert.rejects(readCommandInput("-", stream(Buffer.from([255]))), /UTF-8/);
 
 const slots = { show: ["/src"] };
 const job = (value: Json) => ({ run: { $show: { src: { $file: value } } } });
-const uploads: Buffer[] = [];
+const uploads: string[] = [];
 async function upload(id: string, path: string) {
   const bytes = await readFile(path);
-  uploads.push(bytes);
+  uploads.push(bytes.toString());
   assert.equal(hash("sha256", bytes), id);
 }
 await writeFile(join(jobs, "job.json"), JSON.stringify(job("a")));
@@ -89,7 +94,7 @@ for (const target of ["jobs/job.json", "-"]) {
   await prepareInputs(request, slots, upload, base, { stdin });
 }
 await prepareInputs(job({ path: "a", baseDir: "media" }), slots, upload, jobs);
-assert.deepEqual(uploads.map(b => b.toString()), ["job", "caller", "explicit"]);
+assert.deepEqual(uploads, ["job", "caller", "explicit"]);
 const before = opens;
 const attachment = job("-");
 await assert.rejects(prepareInputs(attachment, slots, upload, undefined, { stdin: stream("a") }), /--inputs/);
@@ -106,6 +111,11 @@ assert.equal(opens, before + 1);
 await assert.rejects(prepareInputs(job("missing"), slots, upload, jobs), error =>
   error instanceof Error && error.message.includes("src/$file") && error.message.includes(jobs));
 assert.equal(uploads.length, 3);
+// 提前撤销不能占用唯一读者；下一次调用仍能消费同一条流。
+const untouched = stream("next");
+await assert.rejects(prepareInputs(attachment, slots, upload, jobs,
+  { stdin: untouched, signal: AbortSignal.abort() }), { name: "AbortError" });
+assert.equal(await readCommandInput("-", untouched), "next");
 console.log("1 MiB 文档边界、附件基准、未授权、未声明、缺失、跨阶段重复读取通过");
 
 // 文件替换为引用会改变 JSON 体积。边界按 UTF-8 字节算，超限时不得留下已补的附件。

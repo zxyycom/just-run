@@ -45,6 +45,7 @@ export type CallStatus = "queued" | "running" | "unconfirmed" | "failed" | "canc
 
 export interface Dispatch {
   disposeBatch?(batchId: string): void;
+  policyFor?(batchId: string, schedule: Schedule): Schedule;
   check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule): void;
   recover(callId: string, path: string[], action: string, version: string, status: CallStatus): void;
   watch?(callId: string, path: string[], signal: AbortSignal): () => void;
@@ -78,6 +79,8 @@ export interface Context extends Lease {
   readonly action: string;
   readonly input: Json;
   readonly signal: AbortSignal;
+  /** 最外层调用未能交付结果时，撤销准备随结果交付的临时资源。 */
+  readonly discardSignal?: AbortSignal;
   readonly faults: Faults;
   get(value: Json): Promise<Json>;
   checkPermission(expression: Json): void;

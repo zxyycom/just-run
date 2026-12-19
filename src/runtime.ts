@@ -29,7 +29,12 @@ export type Call = {
 };
 
 type Position = { batchId: string; description: string; call?: Call };
-type Flight = { controller: AbortController; waiters: number; result: Promise<Json> };
+type Batch = {
+  positions: string[];
+  children?: Set<string>;
+  deferred?: { owned: Set<string>; targets: string[]; index: number };
+};
+type Flight = { controller: AbortController; waiters: number; result: Promise<Json>; discard?: AbortController };
 export type DeclaredBinding = Binding & { declaration?: string };
 
 function pathOf(at: string): string[] {
@@ -102,11 +107,12 @@ type Change = "call" | FaultChange;
 export function createRuntime(
   registry: Registry, snapshot: Json = [], dispatch?: Dispatch,
   checkpoint?: (kind: Change) => Promise<void>, faultState?: FaultState,
+  originFor?: (batchId: string, childOf?: string) => { bindings: Registry; schedule: Schedule },
 ) {
   if (!Array.isArray(snapshot)) throw new Error("调用快照格式错误");
   const records = new Map<string, { call: Call; first?: string; count: number }>();
   const positions = new Map<string, Position>();
-  const batches = new Map<string, { positions: string[]; children?: Set<string> }>();
+  const batches = new Map<string, Batch>();
   const shared = new Map<string, Call>();
   const active = new Map<string | Call, Flight>();
   const releaseAfter = new Map<string | Call, string>();
@@ -122,16 +128,29 @@ export function createRuntime(
   }
 
   function register(at: string, position: Position) {
-    if (!positions.has(at)) batch(position.batchId).positions.push(at);
+    const group = batch(position.batchId);
+    const added = !positions.has(at);
+    if (added) group.positions.push(at);
     positions.set(at, position);
+    // 组合的平铺清单要补入新位置；重进旧位置则不能再假设它已结算。
+    if (!releaseAfter.size) return;
+    const owner = records.get(position.batchId)?.call.childBatchOf;
+    const root = owner === undefined ? group : batches.get(owner);
+    if (!root?.deferred) return;
+    if (!added) delete root.deferred;
+    else if (root.deferred.targets !== group.positions) root.deferred.targets.push(at);
   }
 
   function childBatch(record: Call, owner: string) {
     if (record.childBatchOf !== undefined && record.childBatchOf !== owner) {
-      batches.get(record.childBatchOf)?.children?.delete(record.callId);
+      const prior = batches.get(record.childBatchOf);
+      prior?.children?.delete(record.callId);
+      delete prior?.deferred;
     }
     record.childBatchOf = owner;
-    (batch(owner).children ??= new Set()).add(record.callId);
+    const group = batch(owner);
+    (group.children ??= new Set()).add(record.callId);
+    delete group.deferred;
   }
 
   for (const record of snapshot.map(readCall)) {
@@ -139,12 +158,13 @@ export function createRuntime(
     if (record.childBatchOf !== undefined) childBatch(record, record.childBatchOf);
     const keys = Object.keys(record.positions);
     records.set(record.callId, { call: record, first: keys[0], count: keys.length });
+    const owner = pathOf(keys[0]);
+    if (record.origin && JSON.stringify(record.origin.path) !== keys[0]) throw new Error("调用快照原位置错误");
     for (const at of keys) {
       if (positions.has(at)) throw new Error("调用快照位置重复：" + at);
-      register(at, { batchId: pathOf(at)[0], description: record.positions[at], call: record });
+      const [batchId] = at === keys[0] ? owner : pathOf(at);
+      register(at, { batchId, description: record.positions[at], call: record });
     }
-    const owner = pathOf(keys[0]);
-    if (record.origin && JSON.stringify(record.origin.path) !== JSON.stringify(owner)) throw new Error("调用快照原位置错误");
     dispatch?.recover(record.callId, owner, record.action, record.version, record.state.status);
     if (record.key && record.state.status !== "failed" && record.state.status !== "cancelled") {
       if (shared.has(record.key)) throw new Error("调用快照存在重复的共享键");
@@ -180,19 +200,69 @@ export function createRuntime(
     return positions.get(JSON.stringify([batchId, id]))?.call?.state.status;
   }
 
+  // 票据和嵌套位置归原单，但暂停看实际等待者。共享调用运行中仍可能有人加入或退出。
+  type Waiter = { path: string[]; signal: AbortSignal };
+  type Audience = {
+    waiters: Map<Waiter, { count: number; leave: () => void }>;
+    children: Set<(waiter: Waiter, add: boolean) => void>;
+  };
+  const audiences = new WeakMap<Call, Audience>();
+  function watch(record: Call, parent: Call | undefined, path: string[], signal: AbortSignal) {
+    if (!originFor) return record.key && dispatch?.watch?.(record.callId, path, signal);
+    const observe = dispatch?.watch;
+    if (!observe) return;
+    const source = parent && audiences.get(parent);
+    if (!source && !record.key) return;
+    const group: Audience = audiences.get(record) ?? { waiters: new Map(), children: new Set() };
+    audiences.set(record, group);
+    // 同一等待位置沿多条路径到达同一子调用时只登记一次。
+    const change = (waiter: Waiter, add: boolean) => {
+      const link = group.waiters.get(waiter);
+      if (add) {
+        if (link) { link.count++; return; }
+        if (waiter.signal.aborted) return;
+        group.waiters.set(waiter, { count: 1, leave: observe(record.callId, waiter.path, waiter.signal) });
+      } else {
+        if (!link || --link.count) return;
+        link.leave();
+        group.waiters.delete(waiter);
+      }
+      for (const child of group.children) child(waiter, add);
+    };
+    if (source) {
+      source.children.add(change);
+      for (const waiter of source.waiters.keys()) change(waiter, true);
+      return () => {
+        source.children.delete(change);
+        for (const waiter of source.waiters.keys()) change(waiter, false);
+      };
+    }
+    const waiter = { path, signal };
+    change(waiter, true);
+    return () => change(waiter, false);
+  }
+
   function release(batchId: string, ephemeral: boolean) {
     healthy();
-    const root = batches.get(batchId);
-    const owned = new Set([batchId, ...(root?.children ?? [])]);
-    const targets = root?.children?.size
+    const root: Batch = batches.get(batchId) ?? { positions: [] };
+    const prior = ephemeral ? root.deferred : undefined;
+    if (prior) delete root.deferred;
+    const owned = prior?.owned ?? new Set([batchId, ...(root.children ?? [])]);
+    const targets = prior?.targets ?? (root.children?.size
       ? [...owned].flatMap(id => batches.get(id)?.positions ?? [])
-      : root?.positions ?? [];
+      : root.positions);
+    // 已检查的终态位置不会自行重启。等阻塞项结算后从该项继续，不反复展开组合和扫描前缀。
+    let index = prior?.index ?? 0;
+    function defer(id: string | Call) {
+      root.deferred = { owned, targets, index };
+      releaseAfter.set(id, batchId);
+    }
     // 首位置拥有调用，其他批次仅拥有引用。先检查整组，再同时移除位置和查重索引。
-    for (const at of targets) {
+    for (; index < targets.length; index++) {
+      const at = targets[index];
       if (active.has(at)) {
         if (!ephemeral) throw new Error(batchId + "：调用还在执行");
-        releaseAfter.set(at, batchId);
-        return;
+        return defer(at);
       }
       const call = positions.get(at)!.call;
       if (!call) continue;
@@ -207,7 +277,7 @@ export function createRuntime(
       if (executing || ["queued", "running", "unconfirmed"].includes(call.state.status)) {
         if (!ephemeral) throw new Error(batchId + "：只能清理终态调用");
         // 等当前共享工作或同键接续结算。已停在待核对状态的调用不随别的批次重查。
-        if (executing || (call.key && call.state.status !== "unconfirmed")) releaseAfter.set(call, batchId);
+        if (executing || (call.key && call.state.status !== "unconfirmed")) defer(call);
         return;
       }
     }
@@ -260,6 +330,8 @@ export function createRuntime(
     return new Promise<Json>((resolve, reject) => {
       function stop() {
         if (--work.waiters === 0) {
+          // 结果已提交但还在逐层返回时，迟到的取消不能再撤销随结果交付的资源。
+          if (typeof id !== "string" && id.state.status === "done") return;
           // 最后一位用户停止时，等真实结算后再让宿主读取取消结果。
           work.controller.abort(signal.reason);
           if (signal.reason !== "shutdown") return;
@@ -281,7 +353,7 @@ export function createRuntime(
 
   // 单次嵌入调用没有可重放的批次。仅保留显式键的结果；共享工作的首位等待者
   // 提前退出时，等后续等待者结算再一起回收原票。未确认的占用不能提前归还。
-  async function call(action: string, input: Json, signal: AbortSignal, bindings: Registry, load?: Load) {
+  async function call(action: string, input: Json, signal: AbortSignal, bindings?: Registry, load?: Load) {
     const batchId = randomUUID();
     try {
       const task = { id: "default", action, input, sources: {} };
@@ -300,26 +372,33 @@ export function createRuntime(
     }
   }
 
-  async function runTasks(
-    tasks: readonly Task[], bindings: Registry, signal: AbortSignal, schedule: Schedule,
-    base: string[], parents: Call[], readOnly = false, prefix = "", load?: Load,
-  ): Promise<{ id: string; result: Json }[]> {
-    const batchId = base[0];
+  function environment(batchId: string, bindings: Registry | undefined, schedule: Schedule, load?: Load) {
     healthy();
     if (!object(schedule) || "scheduler" in schedule) throw new Error("schedule 需要对象，不能指定 scheduler");
     if (!dispatch && Object.keys(schedule).length) throw new Error("指定 schedule 需要调度器");
-    schedule = structuredClone(schedule);
-    const frozen = new Map<string, Binding>();
+    schedule = dispatch?.policyFor?.(batchId, schedule) ?? structuredClone(schedule);
+    // 托管修订和纯代码环境的固定注册表可直接读；动态补绑只能写本次副本。
+    const scoped = new Map<string, DeclaredBinding>();
+    const frozen = load || (bindings && !originFor) ? scoped : bindings ?? registry;
     function bind(more: Registry) {
       for (const [name, binding] of more) {
-        if (frozen.has(name)) continue;
-        frozen.set(name, {
+        if (scoped.has(name)) continue;
+        scoped.set(name, {
           ...binding, plugin: { ...binding.plugin }, slots: binding.slots?.slice(), uses: structuredClone(binding.uses),
         });
       }
     }
-    bind(bindings);
-    preflight(tasks, frozen);
+    if (frozen === scoped) bind(bindings ?? registry);
+
+    // 钩子的 this 可写。静态表也要隔离实际取用的插件，同一次调用的求键和执行共用接收者。
+    function forCall(name: string) {
+      const prior = scoped.get(name);
+      if (prior) return prior;
+      const binding = bindingFor(frozen, name);
+      const local = { ...binding, plugin: { ...binding.plugin } };
+      scoped.set(name, local);
+      return local;
+    }
 
     // 替换参数和接续用的原输入可能包含初次预检时没有的调用。
     function checkInput(id: string, action: string, input: Json) {
@@ -336,17 +415,32 @@ export function createRuntime(
       return { path, at, action, input, position, scope };
     }
 
+    function requireReadOnly(action: string, here: string) {
+      if (!bindingFor(frozen, action).readOnly) throw new Error(here + "：get、求键和只读实例只能调用只读动作");
+    }
+    return { batchId, schedule, frozen, load, bind, forCall, checkInput, reserve, requireReadOnly };
+  }
+
+  async function runTasks(
+    tasks: readonly Task[], bindings: Registry | undefined, signal: AbortSignal, schedule: Schedule,
+    base: string[], parents: Call[], readOnly = false, prefix = "", load?: Load,
+  ): Promise<{ id: string; result: Json }[]> {
+    const submitted = environment(base[0], bindings, schedule, load);
+    preflight(tasks, submitted.frozen);
+
     async function evaluate(
-      request: ReturnType<typeof reserve>, parent: AbortSignal, ancestors: Call[],
+      request: ReturnType<typeof submitted.reserve>, parent: AbortSignal, ancestors: Call[], caller = submitted,
     ): Promise<Json> {
       const { path, at, action, input, position } = request;
-      const binding = bindingFor(frozen, action);
+      const binding = caller.forCall(action);
       const instance = prefix + action;
       const { plugin, version } = binding;
       const location = at + " $" + instance;
       register(at, position);
 
-      function context(value: Json, signal: AbortSignal, execution?: { record: Call; lease?: Lease }): Context {
+      function context(value: Json, signal: AbortSignal, execution?: { record: Call; lease?: Lease }, scope = caller): Context {
+        const { schedule, load, bind, forCall, checkInput, reserve, requireReadOnly } = scope;
+        const binding = forCall(action);
         const record = execution?.record;
         const slots = nested(binding, value);
         const checkResult = slotResults(binding, value, slots, location);
@@ -380,7 +474,7 @@ export function createRuntime(
           }
           // 同键跨批续查时，嵌套位置和额度仍归原始调用。
           const child = reserve([...(record?.origin?.path ?? path), item.path], item.action, actual);
-          const result = await evaluate(child, signal, record ? [...ancestors, record] : ancestors);
+          const result = await evaluate(child, signal, record ? [...ancestors, record] : ancestors, scope);
           // 共享的是目标结果；每个调用方都要按自己的槽位声明验收。
           if (item.callback) validate(item.callback, "resultSchema", result, here + " 回调返回");
           else checkResult?.(item.path, result);
@@ -388,6 +482,16 @@ export function createRuntime(
         }
         return {
           action, signal, faults: faults.access,
+          get discardSignal() {
+            // 子动作成功不等于借用已交付。只给实际需要回收的调用建立外层失败通知。
+            const owner = active.get(ancestors[0] ?? record ?? at);
+            if (!owner) throw new Error(location + "：调用已经结束");
+            if (!owner.discard) {
+              const discard = owner.discard = new AbortController();
+              void owner.result.catch(() => discard.abort());
+            }
+            return owner.discard.signal;
+          },
           [compose](tasks, local, policy, alias = "", localLoad?: Load) {
             signal.throwIfAborted();
             if (!record?.origin || record.state.status !== "running") throw new Error(location + "：只能在执行期间运行组合");
@@ -398,7 +502,7 @@ export function createRuntime(
               if (Object.keys(schedule.limits ?? {}).length) {
                 effective = { ...schedule, limits: { ...schedule.limits, ...policy.limits } };
               } else {
-                childBatch(record, ancestors[0]?.origin?.path[0] ?? base[0]);
+                childBatch(record, records.get(base[0])?.call.childBatchOf ?? base[0]);
                 base = [record.callId];
                 effective = { ...schedule, ...policy };
               }
@@ -414,7 +518,7 @@ export function createRuntime(
             signal.throwIfAborted();
             const slot = slots.get(expression);
             if (!slot) throw new Error(location + "：权限检查需要已声明槽位中的调用表达式");
-            bindingFor(frozen, slot.action).plugin.default.checkPermission?.();
+            forCall(slot.action).plugin.default.checkPermission?.();
           },
           call: (expression, input) => access(expression, true, input),
           setUsage(uses) {
@@ -450,10 +554,59 @@ export function createRuntime(
         };
       }
 
+      // 只记录本次实际执行并验收过的约束。其他等待者（包括同位置并发）按自己的契约验收。
+      let checkedResult: Binding["resultSchema"];
       async function execute(record: Call, signal: AbortSignal): Promise<Json> {
         healthy();
-        const origin = record.origin!;
+        if (!record.origin) throw new UnconfirmedCall(location + "：缺少原调用位置");
+        const { origin } = record;
+        // 接回方只提供等待位置。求键和等待仍在本方；接续、回调替换及后续嵌套均归原单。
+        let scope = caller;
+        const id = origin.path[0];
+        const crossing = id !== caller.batchId || (parents.length > 0 && JSON.stringify(origin.path) !== at);
+        if (originFor && crossing) {
+          const group = records.get(id)?.call;
+          const owner = originFor(id, group?.childBatchOf);
+          let bindings = owner.bindings;
+          if (parents.length) {
+            // 托管组合的私有表只随整份计划的修订复用。$input 是例外，须重新绑定到原组合的实参。
+            const { revision } = caller.forCall(action);
+            let authorized = false;
+            for (let i = prefix.indexOf("."); i !== -1; i = prefix.indexOf(".", i + 1)) {
+              const root = bindings.get(prefix.slice(0, i));
+              if (root?.[compose] && root.revision === revision) { authorized = true; break; }
+            }
+            if (!revision || !authorized) {
+              throw new UnconfirmedCall(location + "：原组合修订不可用");
+            }
+            let container = group;
+            for (let n = origin.path.length - 1; n >= 2; n--) {
+              const parent = positions.get(JSON.stringify(origin.path.slice(0, n)))?.call;
+              if (parent && parent.action + "." === prefix) { container = parent; break; }
+            }
+            if (!container?.origin || container.action + "." !== prefix) {
+              throw new UnconfirmedCall(location + "：缺少原组合输入");
+            }
+            const input = container.origin.input;
+            bindings = new Map(caller.frozen).set("input", {
+              version: "local", readOnly: true, plugin: { default: () => input },
+            });
+          }
+          scope = environment(id, bindings, owner.schedule);
+        }
+        const { frozen, schedule, reserve } = scope;
         const fresh = record.state.status === "queued";
+        if (crossing || !fresh) {
+          try {
+            preflight([{ id: origin.path[1], action, input: origin.input, sources: {} }], frozen);
+            reserve(origin.path, action, origin.input);
+          } catch (cause) {
+            if (!crossing || !originFor) throw cause;
+            throw new UnconfirmedCall(location + "：原单绑定缺失或不一致", { cause });
+          }
+        }
+        const binding = scope.forCall(action);
+        const { plugin } = binding;
         const { progress } = record;
         // 固定组合本身不外发，重进同一请求后由每个子调用核对它自己的进度和位置。
         const resume = !fresh && !binding[compose];
@@ -461,10 +614,6 @@ export function createRuntime(
           record.state = { status: "unconfirmed" };
           await save();
           throw new Error(location + "：调用可能已发，缺少接续身份或 resume，须核对后再处理");
-        }
-        if (origin.path[0] !== batchId || !fresh) {
-          preflight([{ id: origin.path[1], action, input: origin.input, sources: {} }], frozen);
-          reserve(origin.path, action, origin.input);
         }
 
         function finish(status: "failed" | "cancelled") {
@@ -474,7 +623,7 @@ export function createRuntime(
 
         async function start(lease?: Lease): Promise<Json> {
           const execution = { record, lease };
-          const ctx = context(structuredClone(origin.input), signal, execution);
+          const ctx = context(structuredClone(origin.input), signal, execution, scope);
           let cancelling: Promise<boolean> | undefined;
           let unsettledChild = false;
           function stop() {
@@ -504,6 +653,7 @@ export function createRuntime(
             healthy();
             const result = asJson(output, location + " 结果");
             validate(binding, "resultSchema", result, location);
+            checkedResult = binding.resultSchema;
             record.state = { status: "done", result };
             delete record.origin;
             return result;
@@ -595,7 +745,7 @@ export function createRuntime(
         if (state.status === "unconfirmed") throw new UnconfirmedCall(location + "：调用结果待核对，不能重新发起调用");
         if (active.has(record) || state.status === "queued" || state.status === "running") {
           const result = join(record, signal, child => execute(record, child));
-          const leave = record.key && dispatch?.watch?.(record.callId, path, signal);
+          const leave = watch(record, ancestors.at(-1), path, signal);
           const work = leave ? result.finally(leave) : result;
           try {
             if (linked && checkpoint) return (await Promise.all([work, save()]))[0];
@@ -615,14 +765,10 @@ export function createRuntime(
         if (state.status !== "done") throw new Error(location + "：原调用已失败");
         if (linked && checkpoint) await save();
         signal.throwIfAborted();
-        validate(binding, "resultSchema", state.result, location);
         return state.result;
       });
+      if (binding.resultSchema !== checkedResult) validate(binding, "resultSchema", result, location);
       return structuredClone(result);
-    }
-
-    function requireReadOnly(action: string, here: string) {
-      if (!bindingFor(frozen, action).readOnly) throw new Error(here + "：get、求键和只读实例只能调用只读动作");
     }
 
     const ids = new Set<string>();
@@ -630,10 +776,10 @@ export function createRuntime(
       if ("schedule" in task || "scheduler" in task) throw new Error("任务项不支持 schedule 或 scheduler");
       if (ids.has(task.id)) throw new Error("任务项重复：" + task.id);
       ids.add(task.id);
-      if (readOnly) requireReadOnly(task.action, task.id + " $" + task.action);
-      return reserve([...base, task.id], task.action, asJson(task.input, task.id));
+      if (readOnly) submitted.requireReadOnly(task.action, task.id + " $" + task.action);
+      return submitted.reserve([...base, task.id], task.action, asJson(task.input, task.id));
     });
-    dispatch?.check(tasks, frozen, batchId, schedule);
+    dispatch?.check(tasks, submitted.frozen, submitted.batchId, submitted.schedule);
     const work = requests.map(async request => ({
       id: request.path.at(-1)!, result: await evaluate(request, signal, parents),
     }));

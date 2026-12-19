@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { createHostTriggers, type TriggerHost } from "../src/host-triggers.ts";
 import { openHost } from "../src/host.ts";
+import { triggerRule } from "../src/trigger-rules.ts";
 
 type Host = Awaited<ReturnType<typeof openHost>>;
 const minute = 60_000;
@@ -266,6 +268,13 @@ test("额度同步 100 → 10 → 100 不漏报；预演、同值不提醒，耗
   await host.manage("set-limit", { name: "budget", value: 0 });
   await wait(host, 3);
   assert.deepEqual(await f.calls(), [10, 0]);
+  await admin(host, "disable", "low");
+  await host.manage("set-limit", { name: "budget", value: 7 }); // 无订阅时改变余额，不能沿用上次的 0。
+  await host.manage("subscribe", { name: "late", objects: ["pool"], actions: ["warn"],
+    when: { available: "budget", below: 20, reset: 30 }, request: { run: { $warn: "$trigger.value" } } });
+  const late = await wait(host, 4);
+  assert(late.some(row => row.trigger?.name === "late"), "未发生新占用也须校准后来订阅的余额");
+  assert.deepEqual(await f.calls(), [10, 0, 7]);
 });
 
 test("手动与巡检竞争同一额度；A 执行中、B 批次暂停，各自只补最新待办", async t => {
@@ -448,6 +457,37 @@ test("新订阅从来源水位开始；取消再订不唤醒旧防抖窗口", as
   f.tick(22);
   const rows = await wait(host, 4);
   assert.deepEqual(rows.filter(row => row.trigger?.name === "other").map(row => row.trigger?.at), [22]);
+});
+
+test("退订待办按原规则逐项核权；兼容逐对象内联的旧快照，排空后释放规则", () => {
+  const rule = triggerRule("poll", { objects: ["A", "B"], when: { at: 10, every: 10 },
+    request: { run: { $sample: "$trigger.object" } } }, ["sample"], {}, "subscription");
+  const rules = new Map([[rule.key, rule]]);
+  const clock = { now: () => 10, schedule: () => () => {} };
+  const host: TriggerHost = {
+    wake() {}, settled() {}, versions: () => ({ sample: "old" }), stage: () => "missing",
+  };
+  const driver = createHostTriggers(rules, undefined, false, host, clock)!;
+  driver.advance();
+  const saved = driver.snapshot(new Map());
+  driver.close();
+  assert.equal(saved.retired?.length, 1, "两个对象共用一份退役规则");
+  const legacy = { ...saved, retired: undefined, runs: saved.runs.map(run => ({ ...run, retired: rule })) };
+  const invalid = structuredClone(saved);
+  invalid.runs[1].waiting![0].versions = { sample: "old", extra: "unapproved" };
+  assert.throws(() => createHostTriggers(new Map(), invalid, true, host, clock), /授权范围/);
+  assert.throws(() => createHostTriggers(new Map(), { ...saved, retired: [] }, true, host, clock), /缺少退役规则/);
+  const conflict = structuredClone(legacy);
+  conflict.runs[1].retired = { ...rule, actions: ["sample", "extra"] };
+  assert.throws(() => createHostTriggers(new Map(), conflict, true, host, clock), /退役规则.*不一致/);
+  for (const snapshot of [legacy, saved]) {
+    const restored = createHostTriggers(new Map(), JSON.parse(JSON.stringify(snapshot)), true, {
+      ...host, stage: (_, { record, versions }) => ({ id: [record.object, record.occurrence, versions.sample].join(":") }),
+    }, clock)!;
+    assert.deepEqual(restored.advance([], true), ["A:1:old", "B:1:old"]);
+    assert(!restored.snapshot().retired?.length, "排空后不再保留退役规则");
+    restored.close();
+  }
 });
 
 test("替换巡检规则只排空旧轮次已登记的待办", async t => {

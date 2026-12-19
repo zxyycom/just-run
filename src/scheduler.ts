@@ -8,7 +8,7 @@ import { isStringArray, object, plainObject, type Admission, type CallStatus, ty
 type Shortage = Extract<Admission, { ok: false }>["reasons"][number];
 type Event = { revision: number; kind: Change["kind"] };
 type Item = Pick<Invocation, "batchId" | "id" | "path" | "action"> & { version: string };
-type Position = { key: string; scopes: string[] };
+type Position = { key: string; id: string };
 type Pool = { limit: number; used: number };
 
 function include<T>(index: Map<string, Set<T>>, name: string, value: T) {
@@ -40,6 +40,7 @@ function reason({ name, used, limit, amount }: Omit<Shortage, "scope">): Shortag
 
 export function createScheduler(
   limits: Quotas, snapshot?: unknown, onAvailable?: (revision: number, available: Quotas, notify: boolean) => void,
+  needsSample?: () => boolean,
 ) {
   if (snapshot !== undefined && !object(snapshot)) throw new Error("调度快照需要对象");
   const state = snapshot === undefined ? initialState(limits) : State.restore(snapshot.state);
@@ -53,8 +54,9 @@ export function createScheduler(
   // 清理和查询只认原调用；暂停和恢复还要考虑其他批次的当前等待位置。
   const owners = new Map<string, Set<string>>();
   const watching = new Map<string, Set<Position>>();
-  const blocked = new Map<string, string[]>();
-  const waiters = new Map<string, Set<Position>>();
+  // 每批单独清理，undefined 代表暂停整个批次，其他成员是单项暂停。
+  const blocked = new Map<string, Set<string | undefined>>();
+  const waiters = new Map<string, { total: number; ready: number }>();
   const pending = new Map<string, (ticket: Ticket) => void>();
   const attached = new Set<string>();
   const listeners = new Set<(event: Event) => void>();
@@ -80,28 +82,33 @@ export function createScheduler(
     for (const scope of scopes(item.path)) include(owners, scope, key);
   }
 
+  function paused([batchId, id]: string[]) {
+    const group = blocked.get(batchId);
+    return !!group && (group.has(undefined) || group.has(id));
+  }
+
   function isBlocked(key: string) {
-    if (!blocked.size) return false;
-    // 票据和额度归原调用；共享工作仅在所有当前等待位置都暂停时停发。
-    const positions = waiters.get(key);
-    if (!positions) return scopes(items.get(key)!.path).some(scope => blocked.has(scope));
-    for (const position of positions) if (!position.scopes.some(scope => blocked.has(scope))) return false;
-    return true;
+    const group = waiters.get(key);
+    return group ? group.ready === 0 : paused(items.get(key)!.path);
   }
 
   function watch(key: string, path: string[], signal: AbortSignal) {
-    const position = { key, scopes: scopes(path) };
-    const joined = waiters.has(key);
-    const wasBlocked = joined && isBlocked(key);
-    include(waiters, key, position);
-    for (const scope of position.scopes) include(watching, scope, position);
-    if (joined) refresh(key, wasBlocked);
+    const position = { key, id: path[1] };
+    const targets = scopes(path);
+    const group = waiters.get(key) ?? { total: 0, ready: 0 };
+    const wasBlocked = group.ready === 0;
+    group.total++;
+    if (!paused(path)) group.ready++;
+    waiters.set(key, group);
+    for (const scope of targets) include(watching, scope, position);
+    if (group.total > 1 && wasBlocked && group.ready) refresh(key, true);
     // 调额可能已排入一次派发；退出要在同一轮 abort 内生效。
     function leave() {
-      if (!exclude(waiters, key, position)) return;
-      for (const scope of position.scopes) exclude(watching, scope, position);
+      if (!exclude(watching, targets[0], position)) return;
+      exclude(watching, targets[1], position);
       signal.removeEventListener("abort", leave);
-      if (waiters.has(key)) refresh(key);
+      if (!--group.total) waiters.delete(key);
+      else if (!paused(path) && --group.ready === 0) refresh(key);
     }
     signal.addEventListener("abort", leave, { once: true });
     return leave;
@@ -128,6 +135,8 @@ export function createScheduler(
   }
 
   function policyFor(batchId: string, schedule: unknown) {
+    const batch = batches.get(batchId);
+    if (batch && schedule === batch) return batch;
     if (!plainObject(schedule) || Object.keys(schedule).some(k => k !== "limits" && k !== "priority")) {
       throw new Error("schedule 只接受 limits 和 priority");
     }
@@ -135,9 +144,10 @@ export function createScheduler(
     if (typeof priority !== "number" || !Number.isSafeInteger(priority)) throw new Error("schedule.priority 需要安全整数");
     const policy = { priority, limits: readQuotas(limits, "schedule.limits", "limits") };
     for (const name of Object.keys(policy.limits)) known(name);
-    const batch = batches.get(batchId);
     if (batch && !isDeepStrictEqual(batch, policy)) throw new Error(batchId + "：同批次 schedule 不一致");
-    return batch ?? policy;
+    if (batch) return batch;
+    Object.freeze(policy.limits);
+    return Object.freeze(policy);
   }
 
   if (snapshot) {
@@ -157,7 +167,7 @@ export function createScheduler(
       if (!isStringArray(path) || ![1, 2].includes(path.length)) {
         throw new Error("调度快照暂停范围错误");
       }
-      blocked.set(JSON.stringify(path), path.slice());
+      include(blocked, path[0], path[1]);
     }
     for (const row of entries) {
       if (!object(row)) throw new Error("调度快照调用格式错误");
@@ -223,13 +233,16 @@ export function createScheduler(
     while (pending.size) {
       const head = state.select(undefined, { preview: true });
       if (!head) return;
-      // 恢复时队首可能还未接回，只有这时才枚举可选项找下一位等待者。
-      const selected = head.change.kind === "running" && pending.has(head.change.id)
-        ? state.apply(head)
-        : state.select(ids => ids.find(id => pending.has(id)) ?? null);
+      if (head.change.kind !== "running") throw new Error("调度预演未返回派发项");
+      // 暂时从就绪队列摘下未接回的旧项，保留优先级和原序。接回时由 acquire 重新核对暂停范围。
+      const resolve = pending.get(head.change.id);
+      if (!resolve) {
+        state.pause([head.change.id]);
+        continue;
+      }
+      const selected = state.apply(head);
       const ticket = selected.result;
       if (!ticket) return;
-      const resolve = pending.get(ticket.id)!;
       pending.delete(ticket.id);
       publish(selected);
       resolve(ticket);
@@ -286,7 +299,7 @@ export function createScheduler(
     const { kind } = change;
     const changed = changedQuotas(change, options?.before);
     // 同步捕获本次提交的余量；异步订阅后再回查会漏掉同一轮内的短暂越界。
-    if (changed?.sample) onAvailable?.(revision, available(), options?.notify ?? true);
+    if (changed?.sample && (!needsSample || needsSample())) onAvailable?.(revision, available(), options?.notify ?? true);
     // 提交时固定收件人。微任务按版本顺序通知，重入产生的变更排在当前通知之后。
     if (listeners.size) {
       const recipients = [...listeners];
@@ -311,7 +324,7 @@ export function createScheduler(
     if (attached.has(key)) throw new Error(action + "：调用已接续");
     const policy = batches.get(batchId);
     if (!policy) throw new Error(batchId + "：批次未登记");
-    const batchLimits = policy.limits;
+    const { limits: batchLimits, priority } = policy;
     function uses(value: Quotas): Quotas {
       const result: Quotas = {};
       for (const [name, n] of demand(action, value)) {
@@ -326,7 +339,7 @@ export function createScheduler(
       if (existing?.status === "running" && existing.run) return state.ticket(key, existing.run)!;
       if (!existing) {
         const initial = uses(info.binding.uses ?? {});
-        const added = state.add({ id: key, priority: policy!.priority, uses: initial });
+        const added = state.add({ id: key, priority, uses: initial });
         register(key, { batchId, id, path: path.slice(), action, version: info.binding.version });
         publish(added);
       } else if (existing.status !== "pending" && existing.status !== "paused") {
@@ -428,14 +441,19 @@ export function createScheduler(
   function control(batchId: string, id: string | undefined, pause: boolean) {
     const path = id === undefined ? [batchId] : [batchId, id];
     const scope = JSON.stringify(path);
-    if (pause === blocked.has(scope)) return;
+    const group = blocked.get(batchId);
+    if (pause === !!group?.has(id)) return;
     const affected = new Set(owners.get(scope));
     for (const { key } of watching.get(scope) ?? []) affected.add(key);
-    if (pause) blocked.set(scope, path);
+    const suspended = !pause ? [...affected].filter(key => waiting.has("call:" + key) && isBlocked(key)) : [];
+    for (const position of watching.get(scope) ?? []) {
+      // 同一位置可以既被整批暂停又被单项暂停。另一层仍暂停时可运行人数不变。
+      if (group?.has(id === undefined ? position.id : undefined)) continue;
+      waiters.get(position.key)!.ready += pause ? -1 : 1;
+    }
+    if (pause) include(blocked, batchId, id);
     else {
-      // 解除一个位置的暂停，不一定改变共享调用的可运行性。
-      const suspended = [...affected].filter(key => waiting.has("call:" + key) && isBlocked(key));
-      blocked.delete(scope);
+      exclude(blocked, batchId, id);
       for (const key of suspended) if (!isBlocked(key)) wake("call:" + key);
     }
     const keys: string[] = [];
@@ -460,22 +478,23 @@ export function createScheduler(
     publish(removed);
   }
 
-  const dispatchAPI: Dispatch = { check, execute, recover, watch };
+  const dispatchAPI = { check, execute, recover, watch, policyFor } satisfies Dispatch;
   return {
     ...dispatchAPI, subscribe, cleanup, available,
+    registeredPolicy: (batchId: string) => batches.get(batchId),
     get revision() { return state.revision; },
     snapshot() {
       return {
         state: state.snapshot(),
         policies: Array.from(batches, ([batchId, policy]) => ({ batchId, policy: structuredClone(policy) })),
         entries: Array.from(items, ([key, item]) => ({ key, ...structuredClone(item) })),
-        blocks: structuredClone([...blocked.values()]),
+        blocks: [...blocked].flatMap(([batch, ids]) => Array.from(ids, id => id === undefined ? [batch] : [batch, id])),
       };
     },
     disposeBatch(batchId: string) {
       cleanup(batchId);
       batches.delete(batchId);
-      for (const [key, path] of blocked) if (path[0] === batchId) blocked.delete(key);
+      blocked.delete(batchId);
     },
     block(batchId: string, id?: string) { control(batchId, id, true); },
     unblock(batchId: string, id?: string) { control(batchId, id, false); },
@@ -493,7 +512,9 @@ export function createScheduler(
         const key = task.id;
         const item = items.get(key)!;
         const reasons = state.diagnose(key).filter(r => r.kind === "quota").map(reason);
-        return { batchId: item.batchId, id: item.id, action: item.action, path: item.path.slice(), status, reasons };
+        // 内部尚未接回的项逻辑上仍在等候，不是管理员暂停的项。
+        const visible = status === "paused" && !pending.has(key) && !isBlocked(key) ? "pending" : status;
+        return { batchId: item.batchId, id: item.id, action: item.action, path: item.path.slice(), status: visible, reasons };
       });
     },
     pause(batchId: string, id: string) { control(batchId, id, true); },

@@ -5,13 +5,13 @@ import { advanceSequence } from "../plugins/events/index.ts";
 import { openAttachments } from "./attachments.ts";
 import type { TriggerClock, TriggerObservation, TriggerRecord } from "../vendor/scheduler-core/src/triggers.ts";
 import { asJson, digest, nested, preflight, slotsOf } from "./bindings.ts";
-import { isCatalogState, openCatalog, type CatalogState } from "./catalog.ts";
+import { isCatalogState, openCatalog, type CatalogState, type Versions } from "./catalog.ts";
 import { readDocument } from "./config.ts";
 import { readFaultState, type FaultState } from "./faults.ts";
 import { createHostTriggers, type TriggerHost } from "./host-triggers.ts";
 import { object, type Binding, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
 import { expandRequest, readQuotas } from "./request.ts";
-import { createRuntime, type Call } from "./runtime.ts";
+import { createRuntime, UnconfirmedCall, type Call } from "./runtime.ts";
 import { createScheduler } from "./scheduler.ts";
 import { openStore } from "./store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
@@ -21,7 +21,7 @@ type Outcome = { status: "done"; result: Json } | { status: "failed" | "cancelle
 type Status = "queued" | "running" | "paused" | Outcome["status"];
 type Item = { task: Task; paused?: boolean; stopping?: boolean; outcome?: Outcome };
 type Batch = {
-  id: string; digest: string; versions: Record<string, string>; schedule: Schedule; items: Item[];
+  id: string; digest: string; versions: Versions; schedule: Schedule; items: Item[];
   paused?: boolean; rerun?: boolean;
   trigger?: { name: string; object: string; round: number; at: number };
 };
@@ -61,22 +61,54 @@ function sequenceTable(value: unknown): value is Record<string, number> {
   return object(value) && Object.values(value).every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
 }
 
+// 编号只在本次快照内有效。0 引用同一份快照的 catalog.active；其余修订随最后一个引用一起退出。
+function saveBatches(active: Versions, batches: Iterable<Batch>) {
+  const index = new Map<Versions, number>([[active, 0]]);
+  const revisions: Versions[] = [];
+  const rows = Array.from(batches, batch => {
+    let id = index.get(batch.versions);
+    if (id === undefined) {
+      id = revisions.push(batch.versions);
+      index.set(batch.versions, id);
+    }
+    return { ...batch, versions: id };
+  });
+  return { batches: rows, revisions };
+}
+
 function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
   if (value === undefined) return;
   if (!object(value) || value.format !== 1 || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
-  const { limits, catalog, batches, scheduler, calls, faults, triggers, subscriptions, sequences } = value.data;
+  const { limits, catalog, batches, revisions, scheduler, calls, faults, triggers, subscriptions, sequences } = value.data;
   if (sequences !== undefined && !sequenceTable(sequences)) throw new Error("来源序号无效");
   if (subscriptions !== undefined && !Array.isArray(subscriptions)) throw new Error("订阅记录需要数组");
   if (faults === undefined) throw new Error("状态文件缺少故障快照");
-  if (!isCatalogState(catalog)
-    || !Array.isArray(batches) || !object(scheduler) || !Array.isArray(calls)) throw new Error("状态文件缺少托管记录");
+  if (!Array.isArray(batches) || !object(scheduler) || !Array.isArray(calls)) throw new Error("状态文件缺少托管记录");
+  // 旧版逐批内联绑定；新旧表均须引用已登记的 pin，原件是否可用另行核对。
+  const archived = revisions === undefined ? batches.map(batch => object(batch) && batch.versions) : revisions;
+  if (!Array.isArray(archived) || !isCatalogState(catalog, archived)) throw new Error("托管目录或批次绑定修订无效");
+  for (const table of archived) Object.freeze(table);
+  const tables = [catalog.active, ...archived];
+  const inline = revisions === undefined ? new Map<string, unknown>([[JSON.stringify(catalog.active), catalog.active]]) : undefined;
   const ids = new Set<string>();
   for (const batch of batches) {
     if (!object(batch) || typeof batch.id !== "string" || ids.has(batch.id) || typeof batch.digest !== "string"
-      || !object(batch.versions) || !object(batch.schedule) || !Array.isArray(batch.items) || !batch.items.length
+      || !object(batch.schedule) || !Array.isArray(batch.items) || !batch.items.length
       || !batch.items.every(i => object(i) && object(i.task) && typeof i.task.id === "string")) {
       throw new Error("批次记录不完整或提交号重复");
+    }
+    if (!inline) {
+      const id = batch.versions;
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 0 || id >= tables.length) {
+        throw new Error("批次引用的绑定修订不存在");
+      }
+      batch.versions = tables[id];
+    } else if (!batch.trigger && !batch.rerun) {
+      // 只在迁移普通提交时合并相同的完整表；不能从同名触发器推断授权修订。
+      const key = JSON.stringify(batch.versions);
+      if (!inline.has(key)) inline.set(key, batch.versions);
+      batch.versions = inline.get(key);
     }
     ids.add(batch.id);
   }
@@ -84,7 +116,7 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
     scheduler, calls, faults, triggers, subscriptions, sequences };
 }
 
-function missing(task: Task, registry: Contracts, versions: Record<string, string>, catalog: Catalog) {
+function missing(task: Task, registry: Contracts, versions: Versions, catalog: Catalog) {
   function find(action: string, input: Json): string | undefined {
     const binding = registry.get(action);
     if (!binding) {
@@ -161,15 +193,15 @@ async function start(
     versions: triggerVersions,
     stage(rule, { record, value, versions }) {
       const bindings = catalog.bindings(versions);
-      const rejection = bindings.size === Object.keys(versions).length ? "invalid" : "missing";
+      const rejection = () => bindings.size === Object.keys(versions).length ? "invalid" : "missing";
       let batch;
       try {
         batch = triggerBatch(rule, record, versions, bindings, value);
       } catch {
-        return rejection;
+        return rejection();
       }
       if (batches.has(batch.id)) throw new Error("触发身份与已有批次冲突");
-      if (stage(batch, bindings) !== undefined) return rejection;
+      if (stage(batch, bindings) !== undefined) return rejection();
       return { id: batch.id };
     },
     settled(id) {
@@ -182,10 +214,24 @@ async function start(
   };
   let triggers = createHostTriggers(rules, saved?.triggers, recovering, triggerHost, clock);
   // 先校验规则和待办，再让目录加载接续需要的旧实现。恢复与释放使用同一组引用。
-  function* pendingBindings(): Generator<[string, string]> {
-    for (const { versions, items } of batches.values()) {
+  function* pendingBindings(calls: readonly Call[]): Generator<[string, string]> {
+    // 首项可以已取消，甚至外层已结束，但它的嵌套调用仍可能在为另一批工作。
+    const held = new Set<string>();
+    const groups = new Map<string, string[]>();
+    for (const call of calls) {
+      if (call.childBatchOf !== undefined && call.origin) groups.set(call.callId, call.origin.path);
+    }
+    for (const { key, origin, state } of calls) {
+      if (key && origin && ["queued", "running", "unconfirmed"].includes(state.status)) {
+        const path = groups.get(origin.path[0]) ?? origin.path;
+        held.add(JSON.stringify(path.slice(0, 2)));
+      }
+    }
+    const expanded = new Set<Versions>();
+    for (const { id, versions, items } of batches.values()) {
       for (const item of items) {
-        if (!unsettled(item)) continue;
+        if (expanded.has(versions)) break;
+        if (!unsettled(item) && (!held.size || !held.has(JSON.stringify([id, item.task.id])))) continue;
         const { action, input } = item.task;
         yield [action, versions[action]];
         const root = catalog.lookup(action, versions[action]);
@@ -196,6 +242,7 @@ async function start(
           // 子动作的实参可被回调替换，可能需要冻结表中的其他槽位目标。
           if (binding && slotsOf(binding).length) {
             yield* Object.entries(versions);
+            expanded.add(versions);
             break;
           }
         }
@@ -203,11 +250,23 @@ async function start(
     }
     yield* triggers?.pendingBindings() ?? [];
   }
-  if (saved?.catalog.versions.some(pin => pin.grant)) await attachments.restore(catalog.attached(pendingBindings()));
-  const scheduler = createScheduler(limits, saved?.scheduler, (...args) => triggers?.onAvailable?.(...args));
-  const runtime = createRuntime(catalog.bindings(), saved?.calls, scheduler, checkpoint, faultState);
+  const scheduler = createScheduler(limits, saved?.scheduler,
+    (...args) => triggers?.onAvailable?.(...args), () => !!triggers?.onAvailable);
+  function originFor(id: string, childOf?: string) {
+    const batch = batches.get(childOf ?? id);
+    // 独立组合子批没有宿主批次行，只能使用调度器已核验且尚未清理的原策略。
+    const schedule = childOf === undefined ? batch?.schedule : scheduler.registeredPolicy(id);
+    if (!batch || !schedule || (childOf !== undefined && batches.has(id))) {
+      throw new UnconfirmedCall("共享调用缺少原始批次或策略");
+    }
+    return { bindings: catalog.bindings(batch.versions), schedule };
+  }
+  // 每次派发都显式提供对应修订，运行时不常驻持有启动时的实现。
+  const runtime = createRuntime(new Map(), saved?.calls, scheduler, checkpoint, faultState, originFor);
   const { faults } = runtime;
-  let confirmed = callsByPosition(runtime.snapshot());
+  const initial = runtime.snapshot();
+  if (saved?.catalog.versions.some(pin => pin.grant)) await attachments.restore(catalog.attached(pendingBindings(initial)));
+  let confirmed = callsByPosition(initial);
   const active = new Map<Item, AbortController>();
   const unavailable = new Map<Item, string>();
   const listeners = new Set<(event: Event) => void>();
@@ -254,12 +313,13 @@ async function start(
   async function persist(kind: string) {
     if (failed) throw failed;
     try {
+      const state = catalog.snapshot();
       const data = {
-        limits, catalog: { ...catalog.snapshot(), attachments: attachments.snapshot() }, batches: [...batches.values()],
+        limits, catalog: { ...state, attachments: attachments.snapshot() }, ...saveBatches(state.active, batches.values()),
         subscriptions: subscriptions.size ? Array.from(subscriptions.values(), item => item.spec) : undefined,
         sequences: sequences.size ? Object.fromEntries(sequences) : undefined,
         scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(), triggers: triggers?.snapshot(),
-      } satisfies Saved;
+      } satisfies Omit<Saved, "batches"> & ReturnType<typeof saveBatches>;
       capturedProgress = runtime.progressRevision;
       // 摘要与落盘共用同一份冻结的 JSON，避免再次遍历整份历史。
       const body = JSON.stringify(data);
@@ -269,7 +329,7 @@ async function start(
       writing = store.saveJson(`{"format":1,"data":${body},"checksum":"${checksum}"}`).then(async () => {
         confirmed = callsByPosition(data.calls);
         notify(kind);
-        if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings());
+        if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings(data.calls));
       });
       await writing;
     } catch (cause) {
@@ -335,12 +395,13 @@ async function start(
       ...(batch.trigger && { trigger: { ...batch.trigger } }) };
   }
 
-  function dispatch(batch: Batch, bindings: Registry = catalog.bindings(batch.versions)) {
+  function dispatch(batch: Batch, bindings?: Registry) {
+    const policy = scheduler.policyFor(batch.id, batch.schedule);
     for (const item of batch.items) {
       if (active.has(item)) continue;
       const fact = confirmed.get(JSON.stringify([batch.id, item.task.id]));
       // 调用可能已结算，但进程在宿主写回执前退出。恢复时直接采纳已确认事实。
-      if (item.outcome && !(item.outcome.status === "unconfirmed" && fact?.status === "running")) continue;
+      if (item.outcome && !(item.outcome.status === "unconfirmed" && (fact?.status === "running" || fact?.status === "queued"))) continue;
       if (fact?.status === "done") {
         item.outcome = { status: "done", result: fact.result };
         continue;
@@ -354,6 +415,7 @@ async function start(
         continue;
       }
       delete item.outcome;
+      bindings ??= catalog.bindings(batch.versions);
       const error = missing(item.task, bindings, batch.versions, catalog);
       if (error) {
         unavailable.set(item, error);
@@ -362,15 +424,20 @@ async function start(
       const controller = new AbortController();
       active.set(item, controller);
       // 显式重跑须创建根调用；其余动作仍可复用原有的按需取值。
-      const root = bindings.get(item.task.action)!;
-      const registry = batch.rerun && root.plugin.key
-        ? new Map(bindings).set(item.task.action, { ...root, plugin: { ...root.plugin, key: undefined } })
-        : bindings;
-      const work = runtime.run([item.task], batch.id, controller.signal, batch.schedule, registry);
+      const { action } = item.task;
+      const root = bindings.get(action)!;
+      const target = batch.rerun && root.plugin.key ? { ...root, plugin: { ...root.plugin, key: undefined } } : root;
+      // 无槽动作不会从实参引入其他动作。含槽时须保留原作用域，不能只取请求里静态可见的名字。
+      const registry = !slotsOf(root).length ? new Map([[action, target]])
+        : target === root ? bindings : new Map(bindings).set(action, target);
+      const work = runtime.run([item.task], batch.id, controller.signal, policy, registry);
       void work.then<Outcome, Outcome>(
         ([{ result }]) => ({ status: "done", result }),
-        () => {
+        cause => {
           const status = runtime.status(batch.id, item.task.id);
+          if (status === "queued" && cause instanceof UnconfirmedCall) {
+            return { status: "unconfirmed", error: "等待原单绑定恢复，未派发" };
+          }
           if (status === "unconfirmed" || (status === "running" && !item.stopping)) {
             return { status: "unconfirmed", error: "调用结果未确认，请按原身份核对" };
           }
@@ -398,7 +465,7 @@ async function start(
     batches.set(batch.id, batch);
   }
 
-  async function accept(batch: Batch, bindings: Registry = catalog.bindings(batch.versions)) {
+  async function accept(batch: Batch, bindings: Registry) {
     const error = stage(batch, bindings);
     if (error !== undefined) fail(400, error);
     await checkpoint("submit");
@@ -412,10 +479,7 @@ async function start(
   }
 
   function triggerVersions(rule: Rule) {
-    return Object.fromEntries(rule.actions.flatMap(name => {
-      const version = catalog.active.get(name);
-      return version === undefined ? [] : [[name, version]];
-    }));
+    return catalog.freeze(rule.actions);
   }
 
   function checkAlertQuota({ when }: Rule, bindings: Contracts) {
@@ -425,7 +489,7 @@ async function start(
     }
   }
 
-  function triggerBatch(rule: Rule, record: TriggerRecord, versions: Record<string, string>, bindings: Contracts, value?: number) {
+  function triggerBatch(rule: Rule, record: TriggerRecord, versions: Versions, bindings: Contracts, value?: number) {
     const { object, occurrence: round, at } = record;
     const id = "trigger-" + digest([versions, rule.key, object, round]);
     const request = requestFor(rule.request, record, value);
@@ -451,7 +515,7 @@ async function start(
       return view(prior);
     }
     if (/^trigger-[0-9a-f]{64}$/.test(id)) fail(409, "提交号为宿主触发规则保留");
-    const versions = Object.fromEntries(catalog.active);
+    const versions = catalog.freeze();
     const bindings = catalog.bindings(versions);
     let expanded;
     try {

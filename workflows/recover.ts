@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { setImmediate } from "node:timers/promises";
 import { asJson } from "../src/bindings.ts";
-import { object, type Binding, type Json, type Task } from "../src/model.ts";
+import { compose, object, type Binding, type Json, type Task } from "../src/model.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { createScheduler } from "../src/scheduler.ts";
 
@@ -205,6 +205,43 @@ async function cancelRunning(saved: boolean) {
   console.log(saved ? "外部取消先返回" : "无接续身份", "收尾与恢复保留一份占用", events.join(" → "));
 }
 
+// 临时组合退出后两项仍被借用，后结算的子项还会在组合的独立批次中登记新位置。
+async function releaseShared() {
+  const a = Promise.withResolvers<number>();
+  const b = Promise.withResolvers<void>();
+  const jobs = [job("A"), { ...job("B"), input: { child: { $leaf: null } } }];
+  const bindings = new Map<string, Binding>();
+  bindings.set("group", { version: "1", [compose]: true, plugin: {
+    default: (_, ctx) => ctx[compose]!(jobs, bindings, { limits: { cpu: 2 } }),
+  } });
+  bindings.set("work", { version: "1", slots: ["/child"], uses: { cpu: 1 }, plugin: {
+    key: value => value,
+    async default(input, ctx) {
+      if (!object(input)) return a.promise;
+      await b.promise;
+      return ctx.call(input.child);
+    },
+  } });
+  bindings.set("leaf", { version: "1", plugin: { default: () => 2 } });
+  const queue = createScheduler({ cpu: 2 });
+  const runtime = createRuntime(bindings, [], queue);
+  const stop = new AbortController();
+  const first = runtime.call("group", null, stop.signal, bindings);
+  while (queue.usage().cpu !== 2) await setImmediate();
+  const [one, two] = jobs.map(item => runtime.run([item], "peer"));
+  while (jobs.some(item => runtime.status("peer", item.id) !== "running")) await setImmediate();
+  stop.abort();
+  await assert.rejects(first, /取消/);
+  a.resolve(1);
+  assert.equal((await one)[0].result, 1);
+  assert(runtime.snapshot().some(row => row.action === "group"), "不能提前拆除原组");
+  b.resolve();
+  assert.equal((await two)[0].result, 2);
+  runtime.cleanup("peer");
+  assert.deepEqual(runtime.snapshot(), []);
+  assert.deepEqual(queue.inspect(), []);
+}
+
 async function unsafe() {
   const sent: Json[] = [];
   let refusedSave = false;
@@ -248,6 +285,7 @@ try {
   await cancelQueued();
   await cancelRunning(false);
   await cancelRunning(true);
+  await releaseShared();
   await unsafe();
 } finally {
   clearTimeout(timeout);

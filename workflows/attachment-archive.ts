@@ -137,16 +137,17 @@ try {
 }
 
 // X 已入批但被额度拦住，Y 只存在于下一轮待办中，Z 是当前绑定。
-// 每轮的两个动作共用授权。须先恢复 X 的 tick 才能从槽位发现 stamp，不能借用 Y 或 Z。
+// stamp 仅出现在回调的替换实参里，须按该批授权恢复，不能借用 Y 或 Z。
 let now = 100;
 const clock = { now: () => now, schedule: () => () => {} };
-const tick = (at: string | number) => ({ run: { $tick: { time: { $stamp: at } } } });
+const tick = (at: string | number) => ({ run: { $tick: { at, time: { $bridge: {} } } } });
 await put("poll.yaml", { state: "poll.json", log: "access.log", init: { limits: { gate: 0 } } });
 await put("source/jr.yaml", {
   name: "clock", defaultService: "main", limits: { gate: 1 },
   exports: {
-    actions: { tick: { module: "./tick.mjs", uses: { gate: 1 }, slots: ["/time"] }, stamp: "./tick.mjs#stamp" },
-    services: { main: { actions: ["tick", "stamp"], triggers: ["poll"] } },
+    actions: { tick: { module: "./tick.mjs", uses: { gate: 1 }, callbacks: { "/time": {} } },
+      bridge: { module: "./tick.mjs#bridge", slots: ["/from"] }, stamp: "./tick.mjs#stamp" },
+    services: { main: { actions: ["tick", "bridge", "stamp"], triggers: ["poll"] } },
     triggers: { poll: { objects: ["meter"], when: { at: 100, every: 10 }, request: tick("$trigger.at") } },
   },
 });
@@ -155,7 +156,14 @@ host = await open();
 try {
   for (const version of ["X", "Y", "Z"]) {
     await put("source/tick.mjs", `
-      export default async ({time}, ctx) => "${version}:" + await ctx.call(time);
+      export default async ({at, time}, ctx) => {
+        try { return "${version}:" + await ctx.call(time, {from: {$stamp: at}}); }
+        catch (error) {
+          if (/\\$stamp.*未绑定实例/.test(error.message)) return "denied";
+          throw error;
+        }
+      };
+      export const bridge = ({from}, ctx) => ctx.call(from);
       export const stamp = at => "${version}" + at;
     `);
     await attach({ project: "source/jr.yaml" });
@@ -177,9 +185,14 @@ try {
   await expect(y.id, "Y:Y110");
   await host.submit("current", tick(120));
   await expect("current", "Z:Z120");
-  const final = await host.manage("inspect", {});
-  assert("plugins" in final);
-  assert.deepEqual(final.plugins.filter(p => p.available).map(p => p.name).sort(), ["stamp", "tick"]);
+  await host.manage("subscribe", { name: "limited", actions: ["tick", "bridge"], objects: ["meter"],
+    when: { event: "check" }, request: tick(130) });
+  const final = await host.manage("event", { source: "check", object: "meter", sequence: 1 });
+  assert("triggers" in final);
+  const limited = final.triggers.find(rule => rule.name === "limited")?.lastId;
+  assert(limited);
+  await expect(limited, "denied");
+  assert.deepEqual(final.plugins.filter(p => p.available).map(p => p.name).sort(), ["bridge", "stamp", "tick"]);
   console.log("原批、仅待办引用和当前绑定分别恢复，终态释放旧副本通过");
 } finally {
   await host.close();

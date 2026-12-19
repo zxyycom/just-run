@@ -1,5 +1,6 @@
 // 在独立仓根目录运行 node workflows/host.ts。只使用本次创建的目录与合成插件。
 import assert from "node:assert/strict";
+import { hash } from "node:crypto";
 import { once } from "node:events";
 import { mock } from "node:test";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -90,6 +91,12 @@ async function recovery() {
     await host.manage("set-limit", { name: "cpu", value: 0 });
     await host.close();
     assert.equal(await history(), "发a;");
+    // 旧版逐批内联，目录已换到 2；按原单接续和排队的两项仍须使用 1。
+    const legacy = JSON.parse(await readFile(file(settings.state), "utf8"));
+    legacy.data.batches[0].versions = { job: "1", echo: "local" };
+    delete legacy.data.revisions;
+    legacy.checksum = hash("sha256", JSON.stringify(legacy.data));
+    await writeFile(file(settings.state), JSON.stringify(legacy));
     settings.init.limits.cpu = 4;
     await save();
     host = await openHost(config);
@@ -170,6 +177,62 @@ async function shared(restart: boolean) {
   }
 }
 
+// 首位置退出后，接回的是它保存的单号，不能用剩余等待者的回调授权或新版本。
+async function sharedOrigin() {
+  await writeFile(file("origin.mjs"), `
+    import { once } from "node:events";
+    export const key = input => input.id;
+    export default async ({id}, ctx) => {
+      await ctx.save(17);
+      process.emit("jr-owner-saved", id);
+      await once(ctx.signal, "abort");
+      ctx.signal.throwIfAborted();
+    };
+    export async function resume(ticket, ctx) {
+      try { return await ctx.call(ctx.input.via, { leaf: { $main: ticket } }); }
+      catch (error) { if (/\\$main.*未绑定实例/.test(error.message)) return "未授权"; throw error; }
+    }
+    export const forward = (input, ctx) => ctx.call(input.leaf);
+    export const original = (ticket, ctx) => ctx.setUsage({cpu: 1}).ok ? "v1:" + ticket : "借用了等待方上限";
+  `);
+  const forward = { module: "./origin.mjs#forward", slots: ["/leaf"] };
+  await writeFile(config, JSON.stringify({
+    state: "origin.json", log: ".", init: { limits: { cpu: 1 }, plugins: {
+      owner: { module: "./origin.mjs", callbacks: { "/via": {} } }, forward,
+      main: { module: "./origin.mjs#original", version: "1" },
+    } }, catalog: { next: { module: "./second.mjs", version: "2" } },
+  }));
+  const run = (id: string) => ({ $owner: { id, via: { $forward: {} } } });
+  let host = await openHost(config);
+  try {
+    const saved = () => once(process, "jr-owner-saved", { signal: AbortSignal.timeout(5000) });
+    const nested = saved();
+    await host.submit("A", { run: { $forward: { leaf: run("version") } }, schedule: { limits: { cpu: 1 } } });
+    await nested;
+    await host.manage("subscribe", { name: "limited", objects: ["a"], actions: ["owner", "forward"],
+      when: { event: "change" }, request: { run: run("grant") } });
+    const restricted = saved();
+    await host.report("event", { source: "change", object: "a", sequence: 1 });
+    await restricted;
+    const trigger = (await host.list(1, 1)).items[0].id;
+    await host.manage("register", { name: "main", alias: "next" });
+    for (const [id, owner] of [["version", "A"], ["grant", trigger]]) {
+      await host.submit(id, { run: run(id), schedule: { limits: { cpu: 0 } } });
+      await wait(host, id, row => row.status === "running");
+      await host.control(owner, "pause");
+      await host.control(owner, "stop");
+      await wait(host, owner, row => row.status === "cancelled");
+    }
+    await host.close();
+    host = await openHost(config);
+    const results = await Promise.all(["version", "grant"].map(id => wait(host, id)));
+    assert.deepEqual(results.map(({ items: [item] }) => "result" in item && item.result), ["v1:17", "未授权"]);
+    console.log("共享原单按嵌套首位置的旧版和触发授权接续");
+  } finally {
+    await host.close();
+  }
+}
+
 async function failures() {
   settings.state = "isolated.json";
   settings.init.limits.cpu = 0;
@@ -236,6 +299,7 @@ try {
   `);
   await shared(false);
   await shared(true);
+  await sharedOrigin();
 } finally {
   await rm(root, { recursive: true, force: true, maxRetries: 3 });
 }

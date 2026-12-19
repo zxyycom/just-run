@@ -8,7 +8,7 @@ import { isDigest } from "./hosted-archive.ts";
 import { prepareProject } from "./hosted-project.ts";
 import { selectProject } from "./install.ts";
 import { readProjectDefinition } from "./manifest.ts";
-import { object, type Binding, type Quotas } from "./model.ts";
+import { object, type Binding, type Quotas, type Registry } from "./model.ts";
 import { readQuotas } from "./request.ts";
 
 export { digest };
@@ -17,7 +17,8 @@ export { digest };
 type Version = { name: string; version: string; digest: string };
 export type AttachedPin = Version & { project: true; grant: string; attachment: string };
 type Pin = AttachedPin | Version & { project?: true; grant?: undefined; attachment?: undefined };
-export type CatalogState = { versions: Pin[]; active: Record<string, string>; attachments?: string[] };
+export type Versions = Readonly<Record<string, string>>;
+export type CatalogState = { versions: Pin[]; active: Versions; attachments?: string[] };
 type Copy = Awaited<ReturnType<typeof mkdtempDisposable>>;
 type References = Iterable<[name: string, version: string]>;
 
@@ -33,7 +34,7 @@ function isPin(value: unknown): value is Pin {
       : value.project === true && isDigest(value.grant) && typeof value.attachment === "string" && !!value.attachment);
 }
 
-export function isCatalogState(value: unknown): value is CatalogState {
+export function isCatalogState(value: unknown, revisions: unknown[] = []): value is CatalogState {
   if (!object(value) || !Array.isArray(value.versions) || !object(value.active)) return false;
   if (value.attachments !== undefined && (!Array.isArray(value.attachments) || !value.attachments.every(isDigest))) return false;
   const versions = new Set<string>();
@@ -41,8 +42,11 @@ export function isCatalogState(value: unknown): value is CatalogState {
     if (!isPin(pin)) return false;
     versions.add(identity(pin.name, token(pin)));
   }
-  return versions.size === value.versions.length && Object.entries(value.active).every(([name, version]) =>
-    typeof version === "string" && versions.has(identity(name, version)));
+  function known(table: unknown) {
+    return object(table) && Object.entries(table).every(([name, version]) =>
+      typeof version === "string" && versions.has(identity(name, version)));
+  }
+  return versions.size === value.versions.length && known(value.active) && revisions.every(known);
 }
 
 function identity(name: string, version: string) {
@@ -90,11 +94,35 @@ export async function openCatalog(
   const copies = new Set<Copy>();
   const dynamic = new Map<string, Copy>();
 
+  // 修订只在本目录内复用。授权表独立于完整环境，即使此刻恰好包含相同的动作。
+  let current = saved && Object.freeze(saved.catalog.active);
+  let scopes: WeakMap<readonly string[], Versions> | undefined;
+  let registries: WeakMap<Versions, Registry> | undefined;
+  function invalidate() {
+    current = undefined;
+    scopes = undefined;
+    registries = undefined;
+  }
+
+  function freeze(allowed?: readonly string[]): Versions {
+    if (!allowed) return current ??= Object.freeze(Object.fromEntries(active));
+    scopes ??= new WeakMap();
+    const prior = scopes.get(allowed);
+    if (prior) return prior;
+    const scoped = Object.freeze(Object.fromEntries(allowed.flatMap(name => {
+      const version = active.get(name);
+      return version === undefined ? [] : [[name, version]];
+    })));
+    scopes.set(allowed, scoped);
+    return scoped;
+  }
+
   async function close() {
     await Promise.all([...copies].map(copy => copy.remove()));
     copies.clear();
     dynamic.clear();
     loaded.clear();
+    invalidate();
   }
 
   const limits = saved?.limits ?? (object(init) && "limits" in init ? readQuotas(init.limits, path + " limits", "limits") : {});
@@ -145,7 +173,7 @@ export async function openCatalog(
     const key = identity(name, binding.version);
     const known = loaded.has(key);
     check?.(binding);
-    loaded.set(key, binding);
+    if (!known) loaded.set(key, binding);
     return { pin: { name, version: binding.version, digest: fingerprint }, known };
   }
 
@@ -154,6 +182,7 @@ export async function openCatalog(
     if (known && active.get(pin.name) === id) return false;
     versions.set(identity(pin.name, id), pin);
     active.set(pin.name, id);
+    invalidate();
     return true;
   }
 
@@ -205,12 +234,16 @@ export async function openCatalog(
     return loaded.get(identity(name, version));
   }
 
-  function bindings(frozen?: Record<string, string>) {
+  function bindings(frozen: Versions = freeze()): Registry {
+    registries ??= new WeakMap();
+    const prior = registries.get(frozen);
+    if (prior) return prior;
     const registry = new Map<string, Binding>();
-    for (const [name, version] of frozen ? Object.entries(frozen) : active) {
+    for (const [name, version] of Object.entries(frozen)) {
       const binding = lookup(name, version);
       if (binding) registry.set(name, binding);
     }
+    registries.set(frozen, registry);
     return registry;
   }
 
@@ -229,11 +262,22 @@ export async function openCatalog(
   }
 
   return {
-    limits, active, bindings, lookup, close, attached,
+    limits, freeze, bindings, lookup, close, attached,
+    active: {
+      has: (name: string) => active.has(name),
+      delete(name: string) {
+        if (!active.delete(name)) return false;
+        invalidate();
+        return true;
+      },
+    },
     // 重跑是新工作。裁掉整张冻结表中失效的授权，避免回调替换实参时取到仅供旧单接续的实现。
-    rerunVersions(frozen: Record<string, string>) {
-      return Object.fromEntries(Object.entries(frozen).filter(([name, version]) =>
-        active.has(name) && (active.get(name) === version || !versions.get(identity(name, version))?.grant)));
+    rerunVersions(frozen: Versions): Versions {
+      if (frozen === current) return frozen;
+      const entries = Object.entries(frozen);
+      const allowed = entries.filter(([name, version]) =>
+        active.has(name) && (active.get(name) === version || !versions.get(identity(name, version))?.grant));
+      return allowed.length === entries.length ? frozen : Object.freeze(Object.fromEntries(allowed));
     },
     cached: (name: string, revision: string) => lookup(name, "project:" + revision),
     retain(grant: string, attachment: string, name: string, binding: Binding, copy?: Copy, restore = false) {
@@ -264,11 +308,12 @@ export async function openCatalog(
         loaded.delete(key);
         removing.push(copy.remove().then(() => { copies.delete(copy); }, () => {}));
       }
+      if (removing.length) registries = undefined;
       await Promise.all(removing);
     },
     publicVersion: (name: string, id: string) => versions.get(identity(name, id))?.version ?? id,
     snapshot(): CatalogState {
-      return { versions: [...versions.values()], active: Object.fromEntries(active) };
+      return { versions: [...versions.values()], active: freeze() };
     },
     async register(name: string, alias: string, check?: Check) {
       const spec = available.get(alias);

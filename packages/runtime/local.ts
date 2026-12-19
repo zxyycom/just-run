@@ -13,7 +13,7 @@ export function localRuntime({ registry = new Map(), load, limits }: Source): Lo
   const engine = createRuntime(registry, [], limits === undefined ? undefined : createScheduler(limits));
   const pending = new Set<Promise<Json>>();
   let closing: Promise<void> | undefined;
-  let current: { engine: typeof engine; registry: Registry; load?: Source["load"] } | undefined = { engine, registry, load };
+  let current: { engine: typeof engine; load?: Source["load"] } | undefined = { engine, load };
 
   async function invoke(name: string, input: Json, signal?: AbortSignal) {
     const state = current;
@@ -24,7 +24,7 @@ export function localRuntime({ registry = new Map(), load, limits }: Source): Lo
       checkName(name, "action");
       const value = asJson(input, "$" + name);
       stage = "load";
-      const bindings = state.load ? await state.load(name, value) : state.registry;
+      const bindings = state.load ? await state.load(name, value) : undefined;
       signal?.throwIfAborted();
       stage = "execute";
       // 宿主用 shutdown 表示保留接续；应用传给 abort 的任意原因只表示取消。

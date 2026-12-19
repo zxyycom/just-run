@@ -1,12 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
 import { TriggerDriver, Triggers, type TriggerClock, type TriggerKey, type TriggerObservation,
   type TriggerRecord, type TriggerSnapshot } from "../vendor/scheduler-core/src/triggers.ts";
+import type { Versions } from "./catalog.ts";
 import { isStringArray, object, type Json, type Quotas } from "./model.ts";
 import { conditions, isStoredRule, type Rule } from "./trigger-rules.ts";
 import { eventIndex } from "../plugins/events/index.ts";
 import { nextTime } from "../plugins/time/index.ts";
 
 // 已由内核判定发生、尚未登记为批次的工作。等待期间不重新选择实现或读取观测值。
-type Due = { record: TriggerRecord; versions: Record<string, string>; value?: number };
+type Due = { record: TriggerRecord; versions: Versions; value?: number };
 type Run = TriggerKey & {
   lastId?: string; running?: TriggerRecord; waiting?: Due[]; error?: string;
   retired?: Rule;
@@ -14,7 +16,7 @@ type Run = TriggerKey & {
 type Change = { source: string; version: number; value: number };
 export type TriggerHost = {
   wake(): void;
-  versions(rule: Rule): Record<string, string>;
+  versions(rule: Rule): Versions;
   stage(rule: Rule, work: Due): { id: string } | "missing" | "invalid";
   // undefined 表示尚未确认结算，包括缺件与可能已外发的调用。
   settled(id: string): { result?: Json } | undefined;
@@ -28,17 +30,14 @@ function natural(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function validRun(run: unknown): run is Run {
+function validRun(run: unknown): run is Omit<Run, "retired"> & { retired?: true | Rule } {
   if (!object(run) || typeof run.rule !== "string" || typeof run.object !== "string"
     || (run.error !== undefined && typeof run.error !== "string")
     || (run.lastId !== undefined && typeof run.lastId !== "string")) return false;
   const matches = (record: unknown) => object(record) && record.rule === run.rule && record.object === run.object
     && natural(record.occurrence) && natural(record.at);
   if (run.running !== undefined && (!run.lastId || !matches(run.running))) return false;
-  if (run.retired !== undefined) {
-    const rule = run.retired;
-    if (!isStoredRule(rule) || rule.key !== run.rule || !rule.objects.includes(run.object)) return false;
-  }
+  if (run.retired !== undefined && run.retired !== true && !isStoredRule(run.retired)) return false;
   return run.waiting === undefined || (Array.isArray(run.waiting) && run.waiting.every(work =>
     object(work) && matches(work.record) && object(work.versions) && isStringArray(Object.values(work.versions))
     && (work.value === undefined || typeof work.value === "number" && Number.isFinite(work.value))));
@@ -63,13 +62,46 @@ function restore(rules: Map<string, Rule>, saved: unknown, legacy: boolean) {
   const dormant = prior.entries.filter(entry => !rules.has(entry.rule.rule));
   current.entries = current.entries.map(entry => entries.get(key(entry.rule)) ?? entry);
   for (const rule of saved.disabled) disabled.add(rule);
-  for (const run of saved.runs) {
-    if (!validRun(run) || runs.has(key(run)) || !entries.has(key(run))) throw new Error("触发快照轮次不一致");
-    const rule = rules.get(run.rule) ?? run.retired;
-    if (rule && run.waiting?.some(work => Object.keys(work.versions).some(action => !rule.actions.includes(action)))) {
+  // 只有显式退订的待办可按原授权排空。暂缺配置的同名规则仍须等待恢复。
+  const retired = new Map<string, Rule>();
+  if (saved.retired !== undefined) {
+    if (!Array.isArray(saved.retired)) throw new Error("退役规则表无效");
+    for (const rule of saved.retired) {
+      if (!isStoredRule(rule) || retired.has(rule.key)) throw new Error("退役规则无效或重复");
+      retired.set(rule.key, rule);
+    }
+  }
+  const grants = new Map<Rule, { objects: Set<string>; actions: Set<string> }>();
+  function checkGrant(rule: Rule, run: Omit<Run, "retired">) {
+    let grant = grants.get(rule);
+    if (!grant) {
+      grant = { objects: new Set(rule.objects), actions: new Set(rule.actions) };
+      grants.set(rule, grant);
+    }
+    if (!grant.objects.has(run.object)
+      || run.waiting?.some(work => Object.keys(work.versions).some(action => !grant.actions.has(action)))) {
       throw new Error("触发待办超出原规则授权范围");
     }
-    runs.set(key(run), run);
+  }
+  for (const run of saved.runs) {
+    if (!validRun(run)) throw new Error("触发快照轮次不一致");
+    const id = key(run);
+    if (runs.has(id) || !entries.has(id)) throw new Error("触发快照轮次不一致");
+    // 旧快照逐对象内联规则；合并前逐份确认身份和内容，不能以后一个覆盖前一个。
+    if (run.retired && run.retired !== true) {
+      const prior = retired.get(run.rule);
+      if (run.retired.key !== run.rule || prior && !isDeepStrictEqual(prior, run.retired)) {
+        throw new Error("退役规则与原轮次不一致");
+      }
+      if (!prior) retired.set(run.rule, run.retired);
+    }
+    const original = run.retired ? retired.get(run.rule) : undefined;
+    if (run.retired && !original) throw new Error("触发快照缺少退役规则");
+    if (original) checkGrant(original, run);
+    const active = rules.get(run.rule);
+    if (active && active !== original && run.waiting) checkGrant(active, run);
+    for (const work of run.waiting ?? []) Object.freeze(work.versions);
+    runs.set(id, { ...run, retired: active || !run.waiting?.length ? undefined : original });
   }
   for (const change of saved.changes) {
     if (!object(change) || typeof change.source !== "string" || !natural(change.version) || !natural(change.value)) {
@@ -274,7 +306,7 @@ export function createHostTriggers(
         for (const due of run.waiting ?? []) yield* Object.entries(due.versions);
       }
     },
-    onAvailable: [...rules.values()].some(({ when }) => when.kind === "threshold" && when.shared) ? capture : undefined,
+    get onAvailable() { return monitored.size ? capture : undefined; },
     arm() { if (engine.timers) driver.arm(engine.timers.next()); },
     close() {
       closed = true;
@@ -290,12 +322,16 @@ export function createHostTriggers(
       }
       state.entries.push(...dormant);
       // 轮次已经登记后即按原请求和绑定排空。退役规则没有驱动，不产生下一轮。
+      const retired = new Map<string, Rule>();
       const saved = [...runs.values()].map(run => {
-        const rule = rules.get(run.rule);
-        if (replacement && rule && !replacement.has(run.rule) && run.waiting?.length) return { ...run, retired: rule };
-        return run;
+        if (!run.waiting?.length) return run;
+        const rule = run.retired ?? (replacement && !replacement.has(run.rule) ? rules.get(run.rule) : undefined);
+        if (!rule) return run;
+        retired.set(run.rule, rule);
+        return { ...run, retired: true };
       });
-      return { engine: state, disabled: [...disabled], runs: saved, changes };
+      return { engine: state, disabled: [...disabled], runs: saved, changes,
+        retired: retired.size ? [...retired.values()] : undefined };
     },
     inspect() {
       return engine.snapshot().entries.flatMap(({ rule, paused, occurrence, next }) => {

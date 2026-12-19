@@ -10,7 +10,7 @@ let writes = 0;
 let shared = 0;
 const submitted = [];
 const plugins = {
-  write: () => ++writes,
+  write: { default() { this.default = () => -1; return ++writes; } },
   bad: { default: () => "oops", resultSchema: { type: "integer" } },
   external: {
     key: ticket => ticket,
@@ -31,6 +31,8 @@ const plugins = {
 };
 const jr = createRuntime({ plugins });
 const second = createRuntime({ plugins });
+// 修改注册来源或本次钩子的接收者，都不能替换下一次执行的实现。
+plugins.write.default = () => -2;
 assert.deepEqual((await Promise.all([jr.call("write", 1), jr.call("write", 1)])).sort(), [1, 2]);
 await assert.rejects(jr.call("bad", null), /bad.*resultSchema/);
 await assert.rejects(jr.call("external", "failed"), { status: "failed" });

@@ -153,8 +153,47 @@ async function partialRecovery() {
   runtime.cleanup("c");
   restored.disposeBatch("c");
   assert.deepEqual(selected(["c", "a"]), ["a:pending"]);
-  await Promise.all([run(runtime, "a"), run(runtime, "b")]);
+  const reopened = createScheduler({}, restored.snapshot());
+  const resumed = createRuntime(registry, runtime.snapshot(), reopened);
+  await Promise.all([run(resumed, "a"), run(resumed, "b")]);
   assert.deepEqual(started, ["c", "b", "a"], "补位后按原优先级执行，不按接回次序发票");
+}
+
+async function sharedScopes() {
+  const queue = createScheduler({ cpu: 0 });
+  const starts: Json[] = [];
+  const registry = new Map<string, Binding>([["work", {
+    version: "1", uses: { cpu: 1 }, plugin: {
+      key: input => input === "b" ? "a" : input,
+      default(input) { starts.push(input); return input; },
+    },
+  }]]);
+  const engine = createRuntime(registry, [], queue);
+  const policy = { limits: { cpu: 1 } };
+  const job = engine.run([task("a", "work"), task("b", "work")], "jobs", undefined, policy);
+  await until(() => engine.status("jobs", "b") === "queued");
+  policy.limits.cpu = 2;
+  assert.throws(() => queue.check([], registry, "jobs", policy), /不一致/);
+  queue.pause("jobs", "a");
+  assert.equal(queue.inspect()[0].status, "pending", "仍有等待者时共享调用应可以补位");
+  queue.block("jobs");
+  queue.pause("jobs", "b");
+  queue.unblock("jobs");
+  queue.setLimit("cpu", 1);
+  await setImmediate();
+  assert.deepEqual(starts, [], "解除批次暂停不可抵消逐项暂停");
+  queue.resume("jobs", "b");
+  assert.deepEqual((await job).map(row => row.result), ["a", "a"]);
+  assert.deepEqual(starts, ["a"]);
+  queue.block("other");
+  engine.cleanup("jobs");
+  queue.disposeBatch("jobs");
+  const remaining = engine.run([task("next", "work")], "other");
+  await until(() => engine.status("other", "next") === "queued");
+  await engine.run([task("a", "work", "again")], "jobs");
+  assert.deepEqual(starts, ["a", "again"], "清理后同号可再派发，其他批次仍须暂停");
+  queue.unblock("other");
+  assert.equal((await remaining)[0].result, "next");
 }
 
 async function quotaWait() {
@@ -277,6 +316,7 @@ try {
   await batches();
   await nested();
   await partialRecovery();
+  await sharedScopes();
   await quotaWait();
   for (const status of ["done", "failed", "cancelled"] as const) await releaseComposition(status);
 } finally {

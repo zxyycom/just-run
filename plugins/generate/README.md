@@ -58,6 +58,27 @@ node $jr generate status trial/receipt.json
 
 `status` 只读回执。对[异步渠道](#异步查单)，原进程退出后用 `node $jr generate resume trial/receipt.json` 按原渠道版本续查带 `taskId` 的 `running` 项。受理不明时先对账，禁止重投。
 
+## 选择执行位置与额度
+
+- **本地批次**：`generate submit` 和 `resume` 通过 JR 的批次入口执行。每个站点默认同时处理一项；在提交请求中用 `schedule.limits` 按站点名指定正整数。这个上限只管本次命令，两个终端各跑一次 `generate submit` 不会共用本地额度。
+- **跨命令共用额度**：将动作绑定到[同一宿主](#托管生成)，在宿主设置 `submit`。独立应用按 [Runtime 项目接口](../../packages/runtime/README.md#选择执行环境)设置 `deployment`，让多个项目的动作指向同一实例的 `shot`。只把可交给宿主的输入按值传入，本地渠道、文件路径和槽位调用不能代替宿主授权。
+
+托管动作预检后用 `requestUsage` 排队。申请前保存申请号和完整目标，关停后按原号接回；获配后复核停发，停发时归还额度再等恢复。自组装的 `createGenerate` 同时申请提交和在途额度，发送前再核对授权；受理后仅保留在途额度，进入取件阶段归还。详见[阶段与对账](../../examples/generate/README.md#按阶段接续)。
+
+关闭托管调用方只结束本方等待。要撤销仍在排队的额度申请，先按[宿主管理说明](../../docs/hosting.md#查额度和等待)查 `requestId`。提交前撤销成功，本项失败且不外发；若已获配，撤销不会回滚业务。申请号、宿主提交号和渠道原单号各有用途，查回执用宿主提交号，查上游用渠道原单号。
+
+### 离线复验
+
+在 JR 源码仓根目录运行，临时目录由脚本清理：
+
+| 命令 | 核对内容 |
+| --- | --- |
+| [node workflows/generate-queue.ts](../../workflows/generate-queue.ts) | 替身渠道，撤销、排队时撤权、关停接回、停发后恢复、原单续查与受理不明不重发；拦截并统计 `fetch` |
+| [node workflows/generate.ts](../../workflows/generate.ts) | 回环上传、生成、取件与中断恢复；同图只上传一次，各生成项仍独立提交 |
+| [node workflows/consumer.ts](../../workflows/consumer.ts) | 由项目外启动[独立命令](../../workflows/consumer-cli.ts)，分别核对帮助、相对路径、嵌套动作、两个进程竞争一份额度、即时尝试、超限和闲退后重开查单 |
+
+独立命令只调用 `openProject` 和项目的 `call`、`close`。测试夹具负责临时实例和管理操作。每个命令的计数只含该进程内的 Runtime、调度器及其启动的子进程，不含测试父进程内的宿主。同一轮次的只读采样可通过明确的 `key` 合并在途调用和复用成功结果；下一轮换键。生成订单按原回执接续，不按相同提示词合并。
+
 ## 在使用方项目中试用别名
 
 沿用[从源码试跑](#从源码试跑)会话里的 `$jr`、临时目录 `$lab`、本地源和离线渠道。在 `$lab` 新建 `jr.yaml`。已有项目应合并下列声明，保留自己的其他配置。
@@ -106,7 +127,7 @@ node $jr run action.yaml
 随包绑定和运行时指定的渠道共用以下约定：
 
 1. `profiles()` 列出站点与模型。`open(profile, model)` 返回线路、停发依赖和版本摘要。线路或适配器变化时更新 `version`（SHA-256）。
-2. `plan()` 组装并校验输入，`preview` 只含可展示的摘要。`submit(ctx, order, save)` 外发前将 `order.state` 设为 `unknown` 并等待 `save()`。同步交付直接返回 `Output[]`；异步受理后设置 `order.taskId` 和 `order.state = "running"`，返回 `undefined`。
+2. `plan()` 组装并校验输入，`preview` 只含可展示的摘要。`submit(ctx, order, save)` 外发前将 `order.state` 设为 `unknown` 并等待 `save()`。保存失败必须停止；实际发送前复核 `ctx.signal`、站点与账号停发状态以及渠道授权。同步交付直接返回 `Output[]`；异步受理后设置 `order.taskId` 和 `order.state = "running"`，返回 `undefined`。
 3. 每项结果用稳定的 SHA-256 摘要 `ref` 标识，`read()` 返回已校验的字节和扩展名。账号、凭据及临时下载地址留在渠道端。
 
 ### 异步查单

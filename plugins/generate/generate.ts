@@ -5,6 +5,7 @@ import { object, type Binding, type Context, type Json, type Quotas } from "../.
 import { connect, taskId, type Connection, type Prompt } from "./channel.ts";
 import { faultName, submission, type FaultOptions } from "./faults.ts";
 import { content, contentSchema, expression, publicUrl, type Content } from "./upload.ts";
+import { reserve } from "./usage.ts";
 
 type Generate = Connection & {
   version: string;
@@ -92,16 +93,6 @@ async function prepare(value: Json, ctx: Context, options: Generate): Promise<Pr
   return input;
 }
 
-async function usage(ctx: Context, demand: Quotas) {
-  for (;;) {
-    const result = ctx.setUsage(demand);
-    if (result.ok) return;
-    // 外部可能已受理。保留原尝试对账，不能以本次调额失败确认外部失败。
-    if (result.exceeded) throw new Error("在途需求超过额度上限，请按原单核对");
-    await ctx.wait();
-  }
-}
-
 type Collection = { refs: string[]; files: Content[] };
 
 export function createGenerate(options: Generate): Binding {
@@ -119,13 +110,15 @@ export function createGenerate(options: Generate): Binding {
     return ctx.fail(reason);
   }
 
-  async function follow(ctx: Context, id: string, saved?: Collection) {
+  async function follow(ctx: Context, id: string, saved?: Collection, resuming = false) {
     if (!saved) {
       // 先保存上游已给出的原单号。即使调整占用失败，也能直接续查而不是只剩发送意图。
       ctx.report({ stage: "running", id });
       await ctx.save({ stage: "running", id });
     }
-    await usage(ctx, saved ? {} : inFlight);
+    // 提交时已一次取得两组额度，正常转入查单只做归还。
+    if (saved) ctx.setUsage({});
+    else if (!resuming) ctx.setUsage(inFlight);
     if (saved && saved.files.length === saved.refs.length
       && (await Promise.all(saved.files.map(file => blobs.has(file.sha256)))).every(Boolean)) {
       return { id, files: saved.files };
@@ -149,7 +142,7 @@ export function createGenerate(options: Generate): Binding {
         return ctx.save({ stage: "collecting", id, refs, files });
       };
       await save();
-      await usage(ctx, {});
+      ctx.setUsage({});
       for (const [i, item] of reply.files.entries()) {
         if (files[i] && await blobs.has(files[i].sha256)) continue;
         files[i] = await channel.collect(root, item.url, ctx.signal);
@@ -159,8 +152,8 @@ export function createGenerate(options: Generate): Binding {
     }
   }
 
-  async function isolate(ctx: Context, attempt: string) {
-    await usage(ctx, inFlight);
+  async function isolate(ctx: Context, attempt: string, resuming = false) {
+    if (!resuming) ctx.setUsage(inFlight);
     ctx.report({ stage: "unknown", attempt });
     await ctx.save({ stage: "unknown", attempt });
     const reconcile = options.reconcile;
@@ -168,15 +161,16 @@ export function createGenerate(options: Generate): Binding {
     const decision = await reconcile(attempt, ctx.signal);
     if (decision === "rejected") return failed(ctx, "对账确认未受理");
     if (!taskId(decision.id)) throw new Error("对账缺少可靠的上游任务号");
-    return follow(ctx, decision.id);
+    return follow(ctx, decision.id, undefined, true);
   }
 
-  async function start(input: Json, ctx: Context) {
-    if (authorize() !== true) throw new Error("未授权向指定生成站点提交");
+  async function start(input: Json, ctx: Context, prior?: Record<string, Json>) {
+    if (authorize() !== true) return failed(ctx, "未授权向指定生成站点提交");
     // 同名同版实例重建后沿用停发状态，不能靠凭据、随机数或模型名标识账号。
     const dependency = account ?? "account:" + JSON.stringify([site, ctx.action, version]);
     ctx.report({ stage: "preparing" });
-    await ctx.save({ stage: "preparing" });
+    if (!prior) await ctx.save({ stage: "preparing" });
+    else if (prior.requestId === undefined) ctx.setUsage({});
     let prompt: Prompt | undefined;
     const attempt = randomUUID();
     const demand = { ...submit, ...inFlight };
@@ -184,6 +178,14 @@ export function createGenerate(options: Generate): Binding {
       const gate = submission(ctx, site, dependency, faults?.classify);
       const name = gate.blocked();
       if (name) {
+        // 已登记的原申请须先接回，不能另领新号，也不能在停发中重新准备素材。
+        if (prior?.requestId !== undefined) {
+          await reserve(ctx, demand, { stage: "preparing" }, prior);
+          await ctx.save({ stage: "preparing" });
+          ctx.setUsage({});
+          prior = undefined;
+          continue;
+        }
         await ctx.faults.wait(name, ctx.signal);
         continue;
       }
@@ -191,10 +193,12 @@ export function createGenerate(options: Generate): Binding {
         prompt = await prepare(input, ctx, options);
         continue; // 上传期间也可能停发。
       }
-      const admission = ctx.setUsage(demand);
-      if (!admission.ok) {
-        if (admission.exceeded) return failed(ctx, "提交或在途需求超过额度上限");
-        await ctx.wait();
+      await reserve(ctx, demand, { stage: "preparing" }, prior);
+      prior = undefined;
+      if (authorize() !== true) return failed(ctx, "提交前授权已撤回");
+      if (gate.blocked()) {
+        await ctx.save({ stage: "preparing" });
+        ctx.setUsage({});
         continue;
       }
       ctx.report({ stage: "sending", attempt });
@@ -226,9 +230,15 @@ export function createGenerate(options: Generate): Binding {
       async resume(progress, ctx) {
         if (!object(progress)) throw new Error("生成接续进度无效");
         const { stage, id, attempt, refs, files } = progress;
-        if (stage === "preparing") return start(ctx.input, ctx);
-        if ((stage === "sending" || stage === "unknown") && taskId(attempt)) return isolate(ctx, attempt);
-        if (stage === "running" && taskId(id)) return follow(ctx, id);
+        if (stage === "preparing") return start(ctx.input, ctx, progress);
+        if ((stage === "sending" || stage === "unknown") && taskId(attempt)) {
+          await reserve(ctx, inFlight, { stage, attempt }, progress);
+          return isolate(ctx, attempt, true);
+        }
+        if (stage === "running" && taskId(id)) {
+          await reserve(ctx, inFlight, { stage, id }, progress);
+          return follow(ctx, id, undefined, true);
+        }
         if (stage === "collecting" && taskId(id) && Array.isArray(refs) && refs.length
           && refs.every(ref => typeof ref === "string") && Array.isArray(files)
           && files.length <= refs.length && files.every(content)) return follow(ctx, id, { refs, files });

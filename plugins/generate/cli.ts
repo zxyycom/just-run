@@ -4,10 +4,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { launcher } from "../cli/invocation.ts";
 import { readDocument } from "../../src/config.ts";
+import { executeBatch } from "../../src/entrypoints.ts";
 import { object, type Binding, type Context, type Schedule, type Task } from "../../src/model.ts";
 import { expandRequest } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
-import { createScheduler } from "../../src/scheduler.ts";
 import { openStore } from "../../src/store.ts";
 import { taskId } from "./channel.ts";
 import { loadProvider, validCount, validDigest, type Channel, type Order, type Output, type Plan, type Provider } from "./provider.ts";
@@ -139,6 +138,8 @@ async function dispatch(file: string, provider: Provider, plans?: Map<string, Jo
     const tasks: Task[] = [];
     const registry = new Map<string, Binding>();
     const limits: Record<string, number> = Object.create(null);
+    // 渠道抛错后，额度可能先于批次异常传递给下一项。归还前就关掉发单入口。
+    let failure: { error: unknown } | undefined;
     for (const item of active) {
       const { id, profile } = item;
       const job = plans?.get(id);
@@ -150,23 +151,20 @@ async function dispatch(file: string, provider: Provider, plans?: Map<string, Jo
         version: item.version, uses: { [profile]: 1 },
         plugin: {
           async default(_, ctx) {
-            await execute(ctx, channel, item, dirname(file), save, job?.plan);
-            return item.state;
+            if (failure) throw failure.error;
+            try {
+              await execute(ctx, channel, item, dirname(file), save, job?.plan);
+              return item.state;
+            } catch (error) {
+              failure ??= { error };
+              throw error;
+            }
           },
         },
       });
     }
-    const runtime = createRuntime(registry, [], createScheduler(limits));
-    const controller = new AbortController();
     if (plans) await save();
-    try {
-      await runtime.run(tasks, "batch", controller.signal, schedule);
-    } catch (error) {
-      // 回执存储或调度失败不能按单项业务失败吞掉。先停止派发，再释放批次锁。
-      controller.abort();
-      await runtime.drain();
-      throw error;
-    }
+    await executeBatch({ registry, limits, request: { tasks, schedule } });
     const view = receipt(items);
     const ok = view.state === "completed";
     console.log(JSON.stringify({ ok, receipt: file, ...view }));

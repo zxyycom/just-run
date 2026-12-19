@@ -5,6 +5,7 @@ import { object, type Context, type Json } from "../../src/model.ts";
 import { taskId } from "./channel.ts";
 import { loadProvider, localPath, validCount, validDigest, type Order, type Output, type Provider } from "./provider.ts";
 import { content, type Content } from "./upload.ts";
+import { reserve } from "./usage.ts";
 
 type Collection = { refs: string[]; files: Content[] };
 
@@ -74,35 +75,43 @@ async function follow(ctx: Context, target: Target, order: Order, saved?: Collec
 }
 
 // 停发只影响新提交，等候故障解除时不占额度。
-async function acquire(ctx: Context, dependencies: string[]) {
+async function acquire(ctx: Context, channel: Target["channel"], prior?: Record<string, Json>) {
+  const preparing = { stage: "preparing", version: channel.version } as const;
+  const stopped = () => channel.dependencies.find(name => ctx.faults.stopped(name));
   for (;;) {
     ctx.signal.throwIfAborted();
-    const blocked = dependencies.find(name => ctx.faults.stopped(name));
-    if (blocked !== undefined) {
+    const blocked = stopped();
+    if (blocked !== undefined && prior?.requestId === undefined) {
       await ctx.faults.wait(blocked, ctx.signal);
       continue;
     }
-    const attempt = ctx.setUsage({ submit: 1 });
-    if (attempt.ok) return;
-    if (attempt.exceeded) return failed(ctx, "提交需求超过额度上限");
-    await ctx.wait();
+    await reserve(ctx, { submit: 1 }, preparing, prior);
+    if (stopped() === undefined) return;
+    // 先清掉获配编号，避免关停快照把已归还的目标当成可重放的获配。
+    await ctx.save(preparing);
+    ctx.setUsage({});
+    prior = undefined;
   }
 }
 
-async function start(ctx: Context, target: Target) {
+async function start(ctx: Context, target: Target, prior?: Record<string, Json>) {
   const { params, channel, blobs } = target;
   const { version } = channel;
   ctx.report({ stage: "preparing" });
-  await ctx.save({ stage: "preparing", version });
+  if (!prior) await ctx.save({ stage: "preparing", version });
   // 托管模式只传内容存储，不能用宿主路径作为本机素材解析基准。
   const job = await channel.plan(params, blobs, false).catch(() =>
     failed(ctx, "生成预检失败，请核对模型、渠道选项、素材槽和补件摘要"));
   if (job.expected !== undefined && !validCount(job.expected)) return failed(ctx, "预期交付数量无效");
   const order: Order = { model: params.model, state: "queued", expected: job.expected };
-  await acquire(ctx, channel.dependencies);
+  await acquire(ctx, channel, prior);
+  ctx.signal.throwIfAborted();
   const results = await job.submit(ctx, order, async () => {
     ctx.report({ stage: "sending" });
     await ctx.save({ stage: "sending", version });
+    if (channel.dependencies.some(name => ctx.faults.stopped(name))) {
+      return failed(ctx, "站点或账户已停发，本项未提交");
+    }
   });
   if (taskId(order.taskId)) {
     // 先保存受理身份，再归还提交额度。崩溃时不得以新提交替代旧单。
@@ -134,13 +143,13 @@ export function cancel(progress: Json) {
 async function recover(provider: Provider | undefined, progress: Json, ctx: Context) {
   if (!object(progress)) throw new Error("缺少生成接续依据");
   const { stage, version, id, expected, refs, files } = progress;
-  ctx.setUsage({});
+  if (stage !== "preparing" || progress.requestId === undefined) ctx.setUsage({});
   if (stage !== "preparing" && stage !== "running" && stage !== "collecting") {
     throw new Error("无法确认受理，禁止重发");
   }
   const selected = await target(ctx.input, provider).catch(() => { throw new Error("无法恢复原站点或取件目录"); });
   if (version !== selected.channel.version) throw new Error("生成线路或模块已改变，须恢复原版本");
-  if (stage === "preparing") return start(ctx, selected);
+  if (stage === "preparing") return start(ctx, selected, progress);
   const { model } = selected.params;
   if (stage === "running" && taskId(id) && (expected === null || validCount(expected))) {
     return follow(ctx, selected, { model, state: "running", taskId: id, expected: expected ?? undefined });

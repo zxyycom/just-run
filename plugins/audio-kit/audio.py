@@ -71,28 +71,31 @@ def run(*cmd, cwd=None):
 
 def inspect(source):
     data = json.loads(run("ffprobe", "-v", "error", "-protocol_whitelist", "file",
-                          "-select_streams", "a", "-show_entries",
-                          "format=start_time:stream=index,codec_name,sample_rate,channels,"
-                          "channel_layout,start_time,time_base:stream_tags=language",
+                          "-show_entries", "format=start_time:stream=index,codec_type,codec_name,"
+                          "sample_rate,channels,channel_layout,start_pts,time_base:stream_tags=language",
                           "-of", "json", source))
-    origin = float(data["format"].get("start_time", 0))
+    streams = data.get("streams", [])
+    starts = {s["index"]: s["start_pts"] * Fraction(s["time_base"]) for s in streams if "start_pts" in s}
+    # 容器起点只有微秒精度。只用落在该舍入区间内的流起点补精度，保留各轨真实偏移。
+    reported = Fraction(data["format"].get("start_time", 0))
+    origin = min((t for t in starts.values() if abs(t - reported) <= Fraction(1, 2_000_000)), default=reported)
     tracks = [{
         "track": i, "streamIndex": s["index"], "codec": s.get("codec_name"),
         "sampleRate": int(s["sample_rate"]), "channelCount": s["channels"],
         "layout": s.get("channel_layout"), "language": s.get("tags", {}).get("language"),
         "timeBase": s["time_base"],
-        "trackStart": round(float(s["start_time"]) - origin, 9) if "start_time" in s else None,
-    } for i, s in enumerate(data.get("streams", []))]
-    return {"source": str(source), "origin": origin, "tracks": tracks}
+        "trackStart": round(float(starts[s["index"]] - origin), 9) if s["index"] in starts else None,
+    } for i, s in enumerate(s for s in streams if s["codec_type"] == "audio")]
+    return origin, {"source": str(source), "origin": float(origin), "tracks": tracks}
 
 
-def contact_time(args, source):
+def contact_time(args, source, base):
     if "contact" not in args:
         return number(args["contactTime"], "contactTime") if "contactTime" in args else None
     contact = args["contact"]
     if "contactTime" in args or not isinstance(contact, dict):
         raise ValueError("contact 须为单帧回执，不能与 contactTime 同传")
-    if not isinstance(contact.get("source"), str) or not source.samefile(contact["source"]):
+    if not isinstance(contact.get("source"), str) or not source.samefile(base / contact["source"]):
         raise ValueError("contact.source 与测量对象须为同一源片")
     images = contact.get("images")
     if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
@@ -113,10 +116,10 @@ def sync(contact, onset, channel, missing_track=False):
 def decode(source, track, origin, start, end, preroll, channel, temp, clip):
     # 同一股 PCM 同时写出数据和每包的 PTS/长度，避免仅按容器声明的轨道起点推算。
     rate = track["sampleRate"]
-    first = math.ceil((origin + start) * rate - 1e-7)
+    first = math.ceil((origin + Fraction(str(start))) * rate)
     trim = f"atrim=start_pts={first - preroll}"
     if end is not None:
-        trim += f":end_pts={math.ceil((origin + end) * rate - 1e-7)}"
+        trim += f":end_pts={math.ceil((origin + Fraction(str(end))) * rate)}"
     if clip and channel is not None:
         trim += f",pan=mono|c0=c{channel}"
     fmt, codec = ("[f=wav]../clip.wav", "pcm_s16le") if clip else ("[f=f32le]samples.raw", "pcm_f32le")
@@ -242,6 +245,7 @@ def analyze(samples, skip, channel, target, config, at, out):
     if config["spectrum"]:
         stats["spectrumFile"] = write_json(out / f"ch{channel}-spectrum.json", {
             "x": [at(i * hop) for i in range(len(columns))], "y": freq.tolist(),
+            "xStep": hop / config["sampleRate"], "yStep": config["sampleRate"] / window,
             "values": list(zip(*columns)), "xUnit": "s", "yUnit": "Hz", "unit": "FS",
         })
     nearest = min((e["time"] for e in onsets), key=lambda t: abs(t - target) if target is not None else t,
@@ -283,7 +287,7 @@ def main(action, args, source, base):
                        "waveform", "contactTime", "contact"])
     if unknown := args.keys() - fields:
         raise ValueError(f"{action} 未知字段：{unknown}")
-    info = inspect(source)
+    origin, info = inspect(source)
     if action == "tracks":
         return info
     tracks = info.pop("tracks")
@@ -293,7 +297,7 @@ def main(action, args, source, base):
     end = number(args["end"], "end") if "end" in args else None
     if end is not None and end <= start:
         raise ValueError("end 须大于 start")
-    contact = contact_time(args, source)
+    contact = contact_time(args, source, base)
     if not tracks and action == "measure":
         return {**info, "track": track, "channels": [], "sync": sync(contact, None, channel, True)}
     if track >= len(tracks):
@@ -307,11 +311,12 @@ def main(action, args, source, base):
     out = output_dir(base, args)
     with tempfile.TemporaryDirectory(dir=out) as folder:
         temp = Path(folder)
-        pts, count, skip = decode(source, info, info["origin"], start, end,
+        pts, count, skip = decode(source, info, origin, start, end,
                                   config.get("silenceSamples", 0), channel, temp, clip)
+        first_time = float(Fraction(pts, rate) - origin)
 
         def at(index):
-            return round((pts + index) / rate - info["origin"], 9)
+            return round(first_time + index / rate, 9)
 
         info.update(outDir=str(out), requested={"start": start, "end": end},
                     start=at(0), end=at(count), sampleCount=count)

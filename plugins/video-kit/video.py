@@ -23,13 +23,15 @@ def request():
             base = path.parent
             text = path.read_text(encoding="utf-8-sig")
         try:
-            args = json.loads(text)
-        except ValueError:
+            args = json.loads(text.lstrip("\ufeff"))
+        except json.JSONDecodeError:
             import yaml
             try:
                 args = yaml.safe_load(text)
             except yaml.YAMLError as error:
-                raise ValueError(f"{name}：无效 YAML/JSON，{error.problem_mark}") from error
+                mark = getattr(error, "problem_mark", None)
+                where = f"第 {mark.line + 1} 行，第 {mark.column + 1} 列" if mark else "请检查编码"
+                raise ValueError(f"{name}：无效 YAML/JSON，{where}") from error
         if not isinstance(args, dict) or "baseDir" in args:
             raise ValueError(f"{name}：须提供参数对象；baseDir 仅用于直接动作")
     elif "baseDir" in args:
@@ -95,14 +97,19 @@ def samples(args, times, stop):
             if right - left > 256:
                 raise ValueError("最多 256 帧，请缩短窗口或指定 step")
             return [(times[i], i) for i in range(left, right)]
-        step = number(args["step"], "step")
-        if not step or (end - start) / step > 256 + 1e-9:
+        # 按请求的十进制步长计数；不能先把请求点舍入到帧时钟或右端点。
+        first, limit, step = (Fraction(str(v)) for v in (start, end, number(args["step"], "step")))
+        if not step or (limit - first) / step > 256:
             raise ValueError("step 须大于零且窗口最多采样 256 次")
-        points = [t for i in range(256) if (t := round(start + i * step, 9)) < end]
+        points = [float(first + i * step) for i in range(math.ceil((limit - first) / step))]
+        if points[-1] >= end or any(b <= a for a, b in zip(points, points[1:])):
+            raise ValueError("step 太小，无法在窗口内表示不同的请求时点")
     elif "step" in args:
         raise ValueError("step 需要 end")
+    elif "start" not in args:
+        return [(times[0], 0)]
     else:
-        points = [start] if "start" in args else [times[0]]
+        points = [start]
 
     hits = []
     for point in points:
@@ -125,7 +132,7 @@ def frames(args, source, base, data, stream, origin):
     if not raw or any("best_effort_timestamp" not in f for f in raw):
         raise ValueError("没有可定位的视频帧或缺少呈现时间戳")
     tick = Fraction(stream["time_base"])
-    times = [round(float(f["best_effort_timestamp"] * tick) - origin, 9) for f in raw]
+    times = [round(float(f["best_effort_timestamp"] * tick - origin), 9) for f in raw]
     if any(b <= a for a, b in zip(times, times[1:])):
         raise ValueError("显示时间戳未严格递增，无法可靠对点")
     duration = raw[-1].get("duration", raw[-1].get("pkt_duration", 0))
@@ -157,30 +164,46 @@ def frames(args, source, base, data, stream, origin):
     }
 
 
-def clip(args, source, base, origin):
+def clip(args, source, base, origin, tick, audio_streams):
     start = number(args.get("start", 0), "start")
     end = number(args.get("end"), "end")
     if end <= start:
         raise ValueError("end 须大于 start")
     track = args.get("audioTrack", 0)
-    # 两条轨减去同一时刻；分别减 STARTPTS 会把延迟入场的声音移到画面开头。
-    begin = f"{origin + start:.6f}"
-    def cut(prefix):
-        return f"{prefix}trim=start={begin}:end={origin + end:.6f},{prefix}setpts=PTS-({begin})/TB"
+    # 在与 frames 一致的纳秒精度上裁帧、平移，再由 MKV 量化到毫秒。
+    # 直接在 1/25 等源时间基上 trim、setpts 会错选边界帧，甚至得到重复 PTS。
+    # 先在源时基消去整数部分，避免 TS 等非零起点的舍入跨过帧边界。
+    offset = origin // tick
+    residual = round((origin - offset * tick) * 10**9)
+    begin, stop = (residual + math.ceil(Fraction(str(t)) * 10**9) for t in (start, end))
+    video = (f"setpts=PTS-({offset}),settb=1/1000000000,"
+             f"trim=start_pts={begin}:end_pts={stop},setpts=PTS-({begin})")
 
     audio = ["-an"]
     if track is not None:
         number(track, "audioTrack", integer=True)
-        optional = "" if "audioTrack" in args else "?"
-        audio = ["-map", f"0:a:{track}{optional}", "-af", cut("a"), "-c:a", "pcm_s16le"]
+        if track >= len(audio_streams) and "audioTrack" in args:
+            raise ValueError(f"缺少 audioTrack={track}，共有 {len(audio_streams)} 条音轨")
+    if track is not None and audio_streams:
+        # 与 Audio Kit 一样向上取整到采样边界；两轨不能分别减 STARTPTS。
+        rate = int(audio_streams[track]["sample_rate"])
+        first, last = (math.ceil((origin + Fraction(str(t))) * rate) for t in (start, end))
+        trim = f"atrim=start_pts={first}:end_pts={last},asetpts=PTS-({first})"
+        audio = ["-map", f"0:a:{track}", "-af", trim, "-c:a", "pcm_s16le",
+                 "-stats_enc_pre:a", "pipe:1", "-stats_enc_pre_fmt:a", "audio {pts}"]
     out = output_dir(base, args)
     file = out / "clip.mkv"
-    run("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-n", "-copyts", "-protocol_whitelist",
-        "file", "-i", source, "-map", "0:V:0", "-vf", cut(""), "-fps_mode", "passthrough",
-        "-enc_time_base:v", "demux", "-c:v", "ffv1", *audio, "-avoid_negative_ts", "disabled", file)
-    info = probe(file, "-count_packets", "-show_entries", "stream=codec_type,nb_read_packets,start_time")
-    starts = {s["codec_type"]: round(start + float(s["start_time"]), 9)
-              for s in info["streams"] if s.get("nb_read_packets") and "start_time" in s}
+    # 读取送编帧的原始 PTS 和裁过的 PCM 样点，不能从 MKV 的毫秒时间戳反推源时点。
+    stats = run("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-n", "-copyts", "-protocol_whitelist",
+                "file", "-i", source, "-map", "0:V:0", "-vf", video, "-fps_mode", "passthrough",
+                "-enc_time_base:v", "filter", "-c:v", "ffv1", "-stats_enc_pre:v", "pipe:1",
+                "-stats_enc_pre_fmt:v", "video {ptsi}", *audio, "-avoid_negative_ts", "disabled", file)
+    starts = {}
+    for line in stats.decode("ascii").splitlines():
+        kind, pts = line.split()
+        if kind not in starts:
+            stamp = int(pts) * tick if kind == "video" else Fraction(first + int(pts), rate)
+            starts[kind] = round(float(stamp - origin), 9)
     if "video" not in starts:
         raise ValueError(f"窗口内没有视频帧：{start}–{end} s")
     return {"outDir": str(out), "file": str(file), "start": start, "end": end,
@@ -193,17 +216,32 @@ def main(action, args, source, base):
     fields |= {"times", "indices", "step", "neighbors"} if action == "frames" else {"audioTrack"}
     if unknown := args.keys() - fields:
         raise ValueError(f"{action} 未知字段：{unknown}")
-    options = ["-show_frames"] if action == "frames" else []
-    data = probe(source, "-select_streams", "V:0", *options, "-show_entries",
-                 "format=start_time:stream=index,time_base:frame=best_effort_timestamp,duration,pkt_duration"
-                 if options else "format=start_time:stream=index,time_base")
+    entries = "format=start_time:stream=index,time_base,start_pts"
+    if action == "frames":
+        entries += ":frame=best_effort_timestamp,duration,pkt_duration"
+    data = probe(source, "-select_streams", "V:0", "-show_entries", entries)
     if not data.get("streams"):
         raise ValueError(f"file 缺少视频轨：{source}")
-    origin = float(data["format"].get("start_time", 0))
     stream = data["streams"][0]
-    result = (frames(args, source, base, data, stream, origin) if action == "frames"
-              else clip(args, source, base, origin))
-    return {"source": str(source), "origin": origin, "streamIndex": stream["index"], **result}
+    tick = Fraction(stream["time_base"])
+    reported = Fraction(data["format"].get("start_time", 0))
+    # 用与容器微秒起点匹配的原始 PTS 补精度。视频延后入场时，零点可能来自其他流。
+    origin = stream["start_pts"] * tick if "start_pts" in stream else None
+    if action == "clip" or origin is None or abs(origin - reported) > Fraction(1, 2_000_000):
+        streams = probe(source, "-show_entries", "stream=codec_type,start_pts,time_base,sample_rate")["streams"]
+        stamps = (s["start_pts"] * Fraction(s["time_base"]) for s in streams if "start_pts" in s)
+        origin = min((t for t in stamps if abs(t - reported) <= Fraction(1, 2_000_000)), default=reported)
+    result = {"source": str(source), "origin": float(origin), "streamIndex": stream["index"]}
+    if action == "clip":
+        audio = [s for s in streams if s["codec_type"] == "audio"]
+        return {**result, **clip(args, source, base, origin, tick, audio)}
+    result.update(frames(args, source, base, data, stream, origin))
+    receipt = Path(result["outDir"]) / "receipt.json"
+    result["receiptFile"] = str(receipt)
+    selection = {k: v for k, v in args.items() if k not in ("baseDir", "file", "outDir")}
+    with receipt.open("x", encoding="utf-8") as file:
+        json.dump({**result, "request": selection}, file, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return result
 
 
 if __name__ == "__main__":

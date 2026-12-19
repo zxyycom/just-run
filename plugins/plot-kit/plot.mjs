@@ -26,12 +26,13 @@ async function render(input, signal) {
 }
 
 export default async function plot({source, ...options}, ctx) {
-  if (source === undefined) return render(options, ctx.signal);
+  const signal = ctx?.signal;
+  if (source === undefined) return render(options, signal);
   const data = await ctx.call(source);
   try {
-    return {...await render({...options, data}, ctx.signal), data};
+    return {...await render({...options, data}, signal), data};
   } catch (err) {
-    if (ctx.signal.aborted) throw err;
+    if (signal?.aborted) throw err;
     return {status: "partial", data, error: err.message};
   }
 }

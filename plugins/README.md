@@ -79,6 +79,11 @@ Generate 将模拟渠道 `offline.mjs` 和说明一起交付；已启用时，�
 | 需求 | 项目与入口 | 使用说明 |
 | --- | --- | --- |
 | 在 YAML 组合请求中解析命令行参数 | [CLI](cli/jr.yaml) 的 `command` 动作 | [传入原始参数数组](cli/README.md#在组合请求中解析参数) |
+| 比较图片、定位原件、查颜色或运动 | [Image Kit](image-kit/jr.yaml) · `image` | [拼版与原图测量](image-kit/README.md) |
+| 从实验表、向量或频谱绘图 | [Plot Kit](plot-kit/jr.yaml) · `plot` | [取数、绘图与重绘](plot-kit/README.md) |
+| 取原帧、找邻帧或截短片 | [Video Kit](video-kit/jr.yaml) · `video` | [按实际时点复看](video-kit/README.md) |
+| 测量电平、起音、频谱和声画时差 | [Audio Kit](audio-kit/jr.yaml) · `audio` | [按轨道和声道取样](audio-kit/README.md) |
+| 盲选图片、明选方案、收回批注 | [Pick Board](pick-board/jr.yaml) · `pick` | [本机网页与批次映射](pick-board/README.md) |
 | 通过渠道生成图片或视频 | [Generate](generate/jr.yaml) 的 `generate` 命令和动作 | [从安装版试跑](generate/README.md#从安装版试跑) · [从源码构建](generate/README.md#从源码试跑) · [渠道实现](generate/README.md#渠道实现约定) · [托管生成](generate/README.md#托管生成) |
 
-要绑定自己的动作，见[插件开发](../docs/plugins.md)。
+这些项目可在源码目录单独试用或[打包、挂载到消费项目](../docs/distribution.md#交付可组合的插件包)。按各自说明准备需要的本机依赖。要绑定自己的动作，见[插件开发](../docs/plugins.md)。

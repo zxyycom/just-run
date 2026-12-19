@@ -38,7 +38,7 @@
       "261219-analyze-cost-before-tuning": "sha256:77dd51517ec3815a9da8f4342b99bec13cf4ecaa2f749d08e650aca77a9d3fbb",
       "261219-apply-capacity-at-admission": "sha256:c1898e14f8f1294ca09fd5da5d3335a7c0bc22f2fe78c39c10c8f537e7338068",
       "261219-checkpoint-host-state-with-deltas": "sha256:612da5e299f2c218b4779eff9aa05882e355cac4269328afcd79aa4908124c36",
-      "261219-compose-media-tools-as-optional-projects": "sha256:c155a54e116c29635fa3d8d7c7acc8d48d0e877af4daab29b12fa0af5a538360",
+      "261219-compose-media-tools-as-optional-projects": "sha256:10b05b5ac9b4ce8d05bb967940141a71b4c04a122882126180b33a6be154cae7",
       "261219-drive-scheduler-as-passive-state": "sha256:02010c96823ff7542e3a88111e05ccac02989655fcdff43eb22ed06ff2b6387c",
       "261219-prioritize-queued-resource-requests": "sha256:3641a447cd93887feec8266c735117ac9766042da3539811be8b98ebef61061a"
     },
@@ -621,7 +621,7 @@
       "sourcePath": "261219-compose-media-tools-as-optional-projects.md",
       "title": "媒体处理由可独立安装的项目组合",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-19T05:43:13Z",
       "purpose": "让模型和人按需取数、绘图、拼版或评选，使用方能替换其中一步",
       "background": "不同任务只需要部分能力，大型矩阵不适合塞进请求，媒体库已有成熟实现",

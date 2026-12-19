@@ -6,6 +6,7 @@
 
 | 问题 | 决策 | 当前用法 |
 | --- | --- | --- |
+| 媒体计算、绘图和评选如何拆分？ | [按独立结果组合选装项目](records/decisions/261219-compose-media-tools-as-optional-projects.md) | [按任务选择插件](../plugins/README.md#可选项目) · [组合验收](../workflows/media-tools.ts) |
 | 谁驱动调度、派发工作和回收资源？ | [由宿主驱动被动、确定的调度状态机](records/decisions/261219-drive-scheduler-as-passive-state.md) | [内核与宿主](../vendor/scheduler-core/README.md) · [调整占用](plugins.md#占用失败与接续) |
 | 同一动作怎样同时占用多种资源？ | [由调度内核提供资源组合，调用方映射资源名](records/decisions/261218-compose-resources-in-scheduler-core.md) | [组合资源](request-syntax.md#组合资源) |
 | 降至零和暂停有什么区别？ | [容量调整只约束新申请，不追溯已获配占用](records/decisions/261219-apply-capacity-at-admission.md) | [查额度和等待](hosting.md#查额度和等待) |

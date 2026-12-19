@@ -2,7 +2,7 @@
 title: 媒体处理由可独立安装的项目组合
 id: 261219-compose-media-tools-as-optional-projects
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-19T05:43:13Z
 purpose: 让模型和人按需取数、绘图、拼版或评选，使用方能替换其中一步
 background: 不同任务只需要部分能力，大型矩阵不适合塞进请求，媒体库已有成熟实现

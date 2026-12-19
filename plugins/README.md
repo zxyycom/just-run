@@ -74,7 +74,7 @@ jr review check echo --help=cli
 
 ## 可选项目
 
-Generate 将模拟渠道 `offline.mjs` 和说明一起交付；已启用时，可直接从[本机安装目录](../docs/installation.md#查阅本机文档)取用。
+下表列出可选项目的命令或动作，不代表当前环境已经安装。先[查当前项目](#选择查询范围)的实际挂载名和依赖别名，再按插件手册准备所需环境。
 
 | 需求 | 项目与入口 | 使用说明 |
 | --- | --- | --- |
@@ -86,4 +86,4 @@ Generate 将模拟渠道 `offline.mjs` 和说明一起交付；已启用时，�
 | 盲选图片、明选方案、收回批注 | [Pick Board](pick-board/jr.yaml) · `pick` | [本机网页与批次映射](pick-board/README.md) |
 | 通过渠道生成图片或视频 | [Generate](generate/jr.yaml) 的 `generate` 命令和动作 | [从安装版试跑](generate/README.md#从安装版试跑) · [从源码构建](generate/README.md#从源码试跑) · [渠道实现](generate/README.md#渠道实现约定) · [托管生成](generate/README.md#托管生成) |
 
-这些项目可在源码目录单独试用或[打包、挂载到消费项目](../docs/distribution.md#交付可组合的插件包)。按各自说明准备需要的本机依赖。要绑定自己的动作，见[插件开发](../docs/plugins.md)。
+从[本机安装目录](../docs/installation.md#查阅本机文档)查已接入项目的说明和样例，例如 Generate 的模拟渠道 `offline.mjs`。源码项目可单独试用或[打包给其他项目](../docs/distribution.md#交付可组合的插件包)。绑定自己的动作见[插件开发](../docs/plugins.md)。

@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
@@ -11,6 +11,7 @@ import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readMa
 import {
   address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease,
 } from "../../src/install-release.ts";
+import type { BindingSource } from "../../src/descriptions.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
@@ -21,6 +22,7 @@ import {
   commandRuntime, compositionBindings, writeComposition, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
+import { descriptionBlock } from "./descriptions.ts";
 import { stageResources } from "./resources.ts";
 
 type Project = ({ file: string } | { definition: ProjectDefinition }) & { args: string[] };
@@ -83,7 +85,7 @@ async function runtimeModule(stage: string) {
 async function bundle(base: string, item: Entry, target: string, main: string, requests: Iterable<string>) {
   const { source, members, tree } = item;
   const origin = tree ? source + " exports.cli." + tree.name : source;
-  const out = await compile(base, main, target, origin);
+  const out = await compile(base, main, target, origin, tree?.runtime ? "builder" : "mini");
   // 构建工具直接导入自己的运行时，另存一份供它在其他项目中构建独立命令。
   if (tree?.runtime) {
     const buildRuntime = tree.runtime.module;
@@ -106,7 +108,7 @@ async function bundle(base: string, item: Entry, target: string, main: string, r
   const inputs = authorFiles(out.inputs);
   const local = (file: string) => relative(base, file).split(sep).join("/");
   if (main !== source) inputs.push(...new Set([local(source), ...[...requests].map(local)]));
-  const record = { inputs, exports: out.exports, sha256: hash("sha256", await readFile(target)) };
+  const record = { inputs, exports: out.exports };
   return { record, omitted: authorFiles(out.omitted) };
 }
 
@@ -261,7 +263,8 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
   protect(await realpath(base), outputRoot);
   const stage = await mkdtemp(join(outputRoot, ".build-"));
   try {
-    const files: Record<string, Awaited<ReturnType<typeof bundle>>["record"]> = {};
+    const records = new Map<string, Awaited<ReturnType<typeof bundle>>["record"]>();
+    const descriptions = new Map<string, Map<string, BindingSource>>();
     const embedded = new Set<string>();
     const providers = new Map([[file, definition]]);
     const sources = new Set<string>();
@@ -275,10 +278,12 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
         locals ??= await compositionBindings(definition);
         const module = entry.tree?.runtime?.module ?? (runtime ??= await runtimeModule(stage));
         main = target + ".js";
-        requests = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, locals, providers });
+        const result = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, locals, providers });
+        requests = result.requests;
+        if (entry.tree) descriptions.set(name, result.bindings);
       }
       const result = await bundle(base, entry, target, main, requests);
-      files[name] = result.record;
+      records.set(name, result.record);
       // 裁掉的实现仍是源码，不能被同名制品覆盖。自定义运行时只接管动态加载检查。
       for (const path of result.omitted) sources.add(resolve(base, path));
       for (const input of result.record.inputs) {
@@ -308,6 +313,16 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     for (const owner of owners.values()) {
       const extra = await stageResources(owner, outputRoot, stage, [...topLevel, ...Object.keys(resources ?? {})]);
       if (extra) resources = { ...resources, ...extra };
+    }
+    // 资源准备完成后写入随包路径，再对最终字节做一次摘要；发布和安装沿用同一份校验。
+    const files: Record<string, unknown> = Object.create(null);
+    const paths = Object.keys(resources ?? {});
+    for (const [name, record] of records) {
+      const target = join(stage, name);
+      const tree = entries.get(name)?.tree;
+      const bindings = descriptions.get(name);
+      if (tree && bindings) await appendFile(target, descriptionBlock(definition, tree, commands, paths, bindings));
+      files[name] = { ...record, sha256: hash("sha256", await readFile(target)) };
     }
     const report = { manifest: digest(doc), exports: exported, files, resources, embedded: [...embedded] };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");

@@ -6,9 +6,30 @@
 | --- | --- | --- |
 | 改名挂载命令树、组合动作 | [`global-jr pack`](#交付可组合的插件包) | 插件包 `.tgz`，用 `global-jr add` 接入，依赖由 pnpm 解析 |
 | 直接用 Node 运行独立命令 | [`global-jr build`](#分发命令树) | mini 包：入口 `.mjs` 和所需资源，无需安装 JR |
-| 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作、可执行命令、服务入口与规则，不提供可再挂载的树 |
+| 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作、可逐层查询的独立命令、服务入口与规则，不提供可再挂载的树 |
 
 下文说明默认操作。若项目在顶层 `commands` 中声明了同名[作者请求](plugins.md#项目入口)，则由该请求决定输出位置和格式。
+
+## 查询交付的命令和来源
+
+用同一个公开名查根，再沿 `commands` 选择下一层。`--path` 不写根名，允许子命令别名。以[笔记项目](../examples/command-tree/jr.yaml)的 `notes` 为例，下面分别查询作者目录、改名后的独立制品和已在隔离环境启用的发行版：
+
+```sh
+global-jr plugin info notes --project "./command tree"
+global-jr plugin info notes --project "./command tree" --path "title format"
+global-jr plugin info notes --artifact "./moved tool/renamed.mjs" --path "title format"
+global-jr plugin info notes --path "title format"
+```
+
+- 源码和 `pack` 的插件包使用清单里的命令树。用 `add` 接入后，按[使用方实际名称](../plugins/README.md#读取查询结果)查；只查依赖本身时用 `--alias <直接依赖别名>` 和提供方的公开名。
+- 对默认构建的命令树，`build` 把分层描述放在同一个 `.mjs` 末尾。`--artifact` 只读指定文件，名称仍填原导出名，不与项目、别名、来源、选版选项并用。共享文件按[启动入口](#输出文件与入口选择)区分不同导出。返回 `location.invokedAs` 时，用 Node 直接运行前须把 `JR_INVOKED_AS` 设为该值。每层公开描述上限为 8 MiB。单独移动时保留所需资源的相对布局。
+- `publish` 和安装沿用制品的完整摘要。已启用的发行版按正常分派选取制品；用 `--project <目录>` 查使用方，临时选已下载版本可加 `--version 别名@版本`。同目录的旧 `build.json` 不参与查询。`--source` 只查发行清单，不下载制品，不能代替安装后的深层查询。
+
+核对同名工具时先看 `location.entry`、`project` 和 `version`：入口是本次 JR 选中的清单或可执行文件，不代表系统 PATH 中的所有同名命令。`declaration` 记录原项目、版本和规范命令路径；`invocation` 使用本次名称和子命令别名。`binding` 区分模块、请求、命名动作，只公开可对外引用的动作名。源码或包的 `location.environment` 指向绑定清单；独立和安装制品的 `embedded` 表示构建时已经固定的绑定。要确认某个公开动作能否在当前项目单独使用，另查 `global-jr plugin info <动作名> --kind action --alias <别名> --project .`。
+
+`positional`、`options` 和 `examples` 只描述当前层。文件输入的 `inputFields` 指明字段类型；`inputBase` 区分命令行工作目录与输入文件目录。`resources` 列出声明的随包路径，`resourceRoot` 给出本次定位的根目录。把示例引用的资源相对路径接到该根下再传给命令；普通字符串和样例对象不改写。源项目的生成式资源须先打包或构建才有最终清单。不要把私有信息写入帮助、默认值或公开样例。
+
+查不到子命令时核对上一层的 `commands`；提示动作未安装或未公开时核对使用方、别名和锁定版本。旧脚本仍按原方式执行，可尝试 `--help`；若提示未提供结构化命令树，需取得带描述的新制品。能查询不代表可以用 `别名#cli/命令` 重新挂载；组合仍用源码或插件包。见[离线验证](../workflows/descriptions.ts)。
 
 ## 交付可组合的插件包
 
@@ -117,7 +138,7 @@ export function prepare({ version }: { version: string }) {
 
 构建按当前项目选版，把命令树各目标和固定请求用到的函数编入制品。已嵌入的依赖别名记在 `build.json` 的 `embedded` 中，发行时省去对应运行依赖。其他项目依赖仍须指向发行清单。
 
-命令树和固定组合内嵌的动作可用 `slots` 和 `callbacks`，仍不支持 `uses`、`declaration` 或 `native`。需要这些能力或动态调度时，使用[项目内的动态组合](plugins.md#项目入口)。
+命令树和固定组合内嵌的动作可用 `slots`、`callbacks` 和 `uses`。本地准入沿用项目额度，内层调用继承外层约束。选中的动作带 `hosted: true` 或命中 `deployment` 时，构建会指出绑定位置；用 [`openProject()`](../packages/runtime/README.md) 按部署调用。含 `declaration` 或 `native` 的动作使用[项目内的动态组合](plugins.md#项目入口)。
 
 **文件输入**：mini 可用 [`input: file`](../plugins/cli/README.md#用文件或标准输入调用动作) 传数据，但不能直接指向声明了槽位或回调的动作，即使样本中只有普通值。让 `call` 指向固定的 YAML 请求，在请求里写明调用目标，用 `{$input: {}}` 读取文件值。若要让数据文件决定调用哪个动作，保留普通 JR 命令树，用插件包交付。
 

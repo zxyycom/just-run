@@ -90,7 +90,7 @@ try {
 | 部署和维护服务 | [实例](instances.md)管连接与身份，[接入](attachments.md)管授权与订阅，[托管](hosting.md)管批次、触发条件与恢复 |
 | 修改 JR 本身 | 本页维护源码、自构建和验证步骤；[记录](records.md)保存取舍与依据 |
 
-新增随版资料时，更新[资源准备动作](../scripts/resources.ts)中的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
+新增随版资料时，更新[资源准备动作](../scripts/resources.ts)中的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。`examples` 是声明中的使用样例；样例引用的文件要单独随 `resources` 交付，按[实际制品](distribution.md#查询交付的命令和来源)的 `resourceRoot` 复核。维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
 资源准备从[服务项目](../plugins/just-run/service/jr.yaml)单独构建 [`request` 和 `query` 客户端](distribution.md#随命令交付子进程入口)，也构建 [events](../plugins/events/jr.yaml) 和 [time](../plugins/time/jr.yaml) 动作。只复制交付目录里的项目和示例，按[跨项目续查](../examples/README.md#两个项目共用一次提交)与[监测示例](attachments.md#试跑余额提醒)核对，不依赖服务源码。
 
@@ -112,6 +112,7 @@ try {
 | --- | --- |
 | 挂载的声明是否同时控制源码和独立命令 | [`node workflows/root-manifest.ts`](../workflows/root-manifest.ts)（需要 Bun），在临时副本中更换绑定和选项名，对比两种入口的行为与帮助 |
 | 公开声明与示例 | [`node workflows/capabilities.ts`](../workflows/capabilities.ts) 只读检查随仓声明。另跑 `node workflows/capabilities.ts count transform` 检查预览、错误定位与回调；追加 `package` 验证脱离作者目录的插件包、改名挂载和独立命令（pnpm 11.9.0、Bun、tar） |
+| 交付后按路径查询命令 | [`node workflows/descriptions.ts`](../workflows/descriptions.ts) 对照源码、包、移位的独立命令与安装版，核对选版、示例资源和旧制品诊断；另验能否挂载（离线 pnpm、Bun、tar） |
 | 定向查找与重复调用 | [`node workflows/targeted-loading.ts`](../workflows/targeted-loading.ts) 对照查询和执行，检查重名、循环、并发首调与契约复用；[`node workflows/runtime-boundary.ts`](../workflows/runtime-boundary.ts) 验证跨项目转导和不同入口失败后的初始化次数 |
 | 跨项目挂载、环境与版本选择 | [`node workflows/mounts.ts`](../workflows/mounts.ts) · [`node workflows/environment.ts`](../workflows/environment.ts)（需要 Bun） · [`node workflows/versions.ts`](../workflows/versions.ts) |
 | 模板、调用快照与进程内调度 | [`node workflows/local.ts`](../workflows/local.ts) · [`node workflows/scheduled.ts`](../workflows/scheduled.ts) |
@@ -120,13 +121,17 @@ try {
 | 直接包依赖、默认动作与交付后再挂载 | [`node workflows/package-project.ts`](../workflows/package-project.ts) · [`node workflows/plugin-package.ts`](../workflows/plugin-package.ts)（后者需 pnpm 11.9.0、Bun 和 tar） |
 | 跨文件声明、原生 `$ref`、槽位和回调校验 | [`node workflows/manifest-dsl.ts`](../workflows/manifest-dsl.ts) · [`node workflows/schema-inputs.ts`](../workflows/schema-inputs.ts) |
 | 命令树、文件与标准输入、单文件命令 | [`node workflows/command-tree.ts`](../workflows/command-tree.ts) · [`node workflows/structured-cli.ts`](../workflows/structured-cli.ts)（需要 Bun） |
+| 调用目录与附件 | [`node workflows/inputs-invocation.ts`](../workflows/inputs-invocation.ts) 查同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理；[`node workflows/inputs.ts`](../workflows/inputs.ts) 查摘要去重、损坏补件与中断清理 |
 | 项目与插件查询、制品复用、路径设置 | [`node workflows/discovery.ts`](../workflows/discovery.ts) · [`node workflows/artifact-store.ts`](../workflows/artifact-store.ts) · [`node workflows/setup.ts`](../workflows/setup.ts)（临时配置文件） |
 | 安装作者项目、组合请求中的 CLI 动作 | [`node workflows/install-author.ts`](../workflows/install-author.ts) · [`node workflows/cli-plugin.ts`](../workflows/cli-plugin.ts) |
 | 两轮自构建、资源、发布与首装 | [`node workflows/build.ts`](../workflows/build.ts) · [`node workflows/resources.ts`](../workflows/resources.ts) · [`node workflows/release.ts`](../workflows/release.ts) · 构建后运行 [`node workflows/bootstrap.ts <输出目录>`](../workflows/bootstrap.ts) |
-| 组合运行与[独立打包](distribution.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](../workflows/composition.ts) · [`node workflows/build-composition.ts`](../workflows/build-composition.ts) |
+| 组合运行与[独立打包](distribution.md#把固定组合打包成独立入口) | [`node workflows/composition.ts`](../workflows/composition.ts) · [`node workflows/build-composition.ts`](../workflows/build-composition.ts) · [固定组合准入](../workflows/fixed-admission.ts) |
 | 回调与外部工具 | [`node workflows/declarations.ts`](../workflows/declarations.ts) · [mdpeek 对照](../examples/mdpeek/README.md) · [Decision 查询](../examples/decision/README.md) |
 | 取帧、图像计算、音频测量与重绘 | [`node workflows/media-tools.ts`](../workflows/media-tools.ts) 在临时项目用合成片段验证时点、分区与数据重用。按[各插件说明](../plugins/README.md#可选项目)准备 Python、FFmpeg、Pillow、NumPy、OpenCV 和 Matplotlib；绘图可单独指定 `PLOT_KIT_PYTHON` |
 | Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts) 单独构建并安装 Generate；[托管交付](../examples/README.md#组合交付和接入工具)用 [`node workflows/delivery.ts <输出目录>`](../workflows/delivery.ts)，传入含 `just-run.min.mjs` 的构建目录。两者都需要 Bun |
+| 独立应用复用项目动作 | [`node workflows/consumer.ts`](../workflows/consumer.ts) 从项目外运行[测试命令](../workflows/consumer-cli.ts)，对照本地组合和双进程共享额度，区分停止等待与撤销申请、并发合并与成功缓存，闲退后查原单 |
+| Generate 必需额度排队 | [`node workflows/generate-queue.ts`](../workflows/generate-queue.ts) 用离线替身核对撤销、发前复核、停发与原号接续，确认受理不明不重发、外部请求为零 |
+| 媒体插件的进程寿命 | [`node workflows/native-processes.ts`](../workflows/native-processes.ts) 及[媒体输入](../workflows/media-stdin.ts)核对调用方 stdin、排队、取消、失联和释放；[借用与闲退](../workflows/native-idle.ts)验证真实进程释放；[`node workflows/native-media.ts 5`](../workflows/native-media.ts) 用合成输入对照四个插件的单次与复用结果、启动次数和耗时。依赖与选型见[源码装配示例](native-processes.md) |
 
 ### 验证程序接口和接入
 
@@ -139,6 +144,7 @@ try {
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
 | 跨项目提交、同版重载与触发 | [`node workflows/service-client.ts`](../workflows/service-client.ts) · [`node workflows/host-bindings.ts`](../workflows/host-bindings.ts) · [`node workflows/host-triggers.ts`](../workflows/host-triggers.ts) |
 | 空实例与接入 | [`node workflows/instances.ts`](../workflows/instances.ts) 核对启停、身份和受限上报；[`node workflows/attachments.ts`](../workflows/attachments.ts) 核对预览、授权、开发重载与退出 |
+| 按需启动与安全闲退 | [`node workflows/idle.ts`](../workflows/idle.ts) 用测试时钟和临时回环实例检查保活、健康检查不续期、检查点故障、手动常驻和重启续查 |
 | 接入归档与交付 | [`node workflows/attachment-archive.ts`](../workflows/attachment-archive.ts) 移开原项目，核对依赖、声明资源、缺件隔离、原批和待办恢复；[`node workflows/attachment-delivery.ts`](../workflows/attachment-delivery.ts) 在临时目录打包、发布到本地目录并安装，移开作者目录后验证两种来源的入口、规则和随包程序（离线 pnpm、Bun、tar） |
 | 时间和事件 | [`node workflows/events.ts`](../workflows/events.ts) 对比进程内回调、可控时钟、服务持久订阅、受限上报与只读采样 |
 | 托管模块及依赖副本 | [`node workflows/host-dependencies.ts`](../workflows/host-dependencies.ts) 对照可选依赖、CommonJS 与 ESM 路径解析 |
@@ -182,6 +188,8 @@ try {
 
 | 验收边界 | 工作流 |
 | --- | --- |
+| 项目入口与本地准入 | [entrypoints](../workflows/entrypoints.ts) 对照直绑命令、YAML、`run` 和 `openProject` 的选源、超限与嵌套取消；[entrypoints-cost](../workflows/entrypoints-cost.ts) 分开看首调和后续 100 次的环境、调度器及连接创建数 |
+| 跨进程协调 | [entrypoints-service](../workflows/entrypoints-service.ts) 查默认与具名实例、拒绝、断线后查原单；[external-lease](../workflows/external-lease.ts) 查两个外部进程和托管任务争用同一池、撤销、降额与重启归还 |
 | 组合与授权 | [resource-policy](../workflows/resource-policy.ts) 查映射、汇合和批内限制；[host-bindings](../workflows/host-bindings.ts) 查组合激活时的越权、溢出和换版隔离 |
 | 准入和控制 | [scheduled](../workflows/scheduled.ts) 查旧通知接口和共享等待者；[quota-usage](../workflows/quota-usage.ts) 查优先级、互等、撤销与降额；[host-usage](../workflows/host-usage.ts) 从宿主管理入口查暂停、撤销和组合子批 |
 | 兼容与接续 | [recover](../workflows/recover.ts) 对照旧零容量快照与新申请，核对重启不重置截止时间、丢失获配通知不重扣 |
@@ -192,10 +200,13 @@ try {
 
 ### 验证托管服务
 
-`workflows/build.ts` 结束时清理临时产物。要保留第二轮构建目录，按[验证两个命令链接](#验证两个命令链接)的第一段创建 `$lab` 和 `$entry`，回到仓库根，在同一 PowerShell 会话中运行。注意 `instances` 和 `attachment-delivery` 接受 **CLI 文件**，其余示例接受**完整目录**：
+`workflows/build.ts` 结束时清理临时产物。要保留第二轮构建目录，按[验证两个命令链接](#验证两个命令链接)的第一段创建 `$lab` 和 `$entry`，回到仓库根，在同一 PowerShell 会话中运行。注意 `entrypoints`、`entrypoints-service`、`idle`、`instances` 和 `attachment-delivery` 接受 **CLI 文件**，其余示例接受**完整目录**：
 
 ```powershell
 node $entry build "$lab/second"
+node workflows/entrypoints.ts "$lab/second/just-run.min.mjs"
+node workflows/entrypoints-service.ts "$lab/second/just-run.min.mjs"
+node workflows/idle.ts "$lab/second/just-run.min.mjs"
 node workflows/instances.ts "$lab/second/just-run.min.mjs"
 node workflows/attachment-delivery.ts "$lab/second/just-run.min.mjs"
 node workflows/events.ts "$lab/second"

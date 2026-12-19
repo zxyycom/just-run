@@ -339,6 +339,9 @@ async function directRelease(file: string) {
   return localize(file, pin);
 }
 
+// 固定制品没有下一轮构建运行时。编译时裁掉作者构建分支，实例读取发行锁无需携带构建器。
+declare const __JR_FIXED_MINI__: true;
+
 // 只有显式目录允许构建。锁指向不可变的本机发行清单，更新和补件无需再信任作者目录。
 async function installAuthor(dir: string, consumer: string, state: Awaited<ReturnType<typeof projectState>>, old: Pins) {
   const author = await realpath(dir);
@@ -547,7 +550,10 @@ async function fetchTarget(
       break;
     }
     const author = isAbsolute(location) && (await lstat(location).catch(absent))?.isDirectory();
-    const pin = author ? await installAuthor(location, file, state, old) : await directRelease(location);
+    let pin: Pin;
+    if (!author) pin = await directRelease(location);
+    else if (typeof __JR_FIXED_MINI__ === "undefined") pin = await installAuthor(location, file, state, old);
+    else throw new Error("从作者目录安装需要带构建运行时的 global-jr");
     const alias = projectName(pin.name, "name");
     const current = Object.hasOwn(old, alias) ? old[alias] : undefined;
     if (use && current) {

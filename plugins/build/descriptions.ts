@@ -1,0 +1,52 @@
+import type { ProjectDefinition } from "../../src/manifest.ts";
+import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "../../src/descriptions.ts";
+import { object } from "../../src/model.ts";
+import { commandOrigin, type Declaration } from "../cli/tree.ts";
+import type { TreeEntry } from "./composition.ts";
+
+// 白名单投影；不复制模块、调用短键、启动参数和选项里的扩展配置。示例对象是原样的公开输入。
+function fields(spec?: Declaration) {
+  if (!spec) return;
+  const { description, help, examples, example, aliases, alias, exclusive, output, argv, input, stopAtPositional } = spec;
+  const options = object(spec.options) ? Object.fromEntries(Object.entries(spec.options).map(([name, value]) => {
+    if (!object(value)) return [name, value];
+    const { type, field, description, default: fallback } = value;
+    return [name, { type, field, description, default: fallback }];
+  })) : undefined;
+  return { description, help, examples, example, aliases, alias, exclusive, output, options,
+    argv, input, inputFields: spec.inputFields, stopAtPositional, call: spec.call === undefined ? undefined : "_" };
+}
+
+// 按子在前、父在后写独立注释行。UTF-8 字节定位，不让用户文本中的 JS 换行符结束注释。
+export function descriptionBlock(
+  project: ProjectDefinition, entry: TreeEntry, commands: Map<string, TreeEntry>, resources: string[],
+  bindings: Map<string, BindingSource>,
+) {
+  const lines: Buffer[] = [];
+  let bytes = 0;
+  const names = entry.launches?.keys() ?? [entry.name];
+  const entries = Object.fromEntries(Array.from(names, key => [key, commands.get(key)?.tree[commandOrigin]]));
+  const { example, examples } = project.doc;
+  const fallback = entry.tree.example === undefined && entry.tree.examples === undefined ? { example, examples } : {};
+  const header = { entries, project: project.name, version: project.version, resources, ...fallback,
+    defaultCli: project.defaultCli, defaultAction: project.defaultAction };
+  function write(node: ReturnType<typeof layers>, root = false): { offset: number; size: number } {
+    const { group, action, syntax } = node;
+    const children = Array.from(node.children, ([name, child]) => ({
+      name, aliases: aliases(child), description: child.group?.description || child.action?.description || "", ...write(child),
+    }));
+    const origin = root ? undefined : group?.[commandOrigin] ?? action?.[commandOrigin];
+    const binding = typeof action?.call === "string" ? bindings.get(action.call) : undefined;
+    const row = { ...(root ? header : {}), group: fields(group), action: group === action ? undefined : fields(action),
+      syntax, origin, binding, children };
+    const line = Buffer.from("//" + JSON.stringify(row).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029") + "\n");
+    checkLayerSize(line.length, entry.name);
+    const offset = bytes;
+    lines.push(line);
+    bytes += line.length;
+    return { offset, size: line.length };
+  }
+  const { size } = write(layers(entry.tree), true);
+  const fixed = (n: number) => String(n).padStart(digits, "0");
+  return Buffer.concat([Buffer.from("\n"), ...lines, Buffer.from(marker + fixed(bytes) + fixed(size) + "\n")]);
+}

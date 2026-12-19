@@ -1,13 +1,17 @@
-import { dirname, join } from "node:path";
-import { launcher } from "../plugins/cli/invocation.ts";
+import { realpath } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { launcher, quoteArg } from "../plugins/cli/invocation.ts";
 import { describe, projectDetails, publishedEntries, summary } from "../plugins/declarations/describe.ts";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
 import { text } from "./config.ts";
+import { publicAction, readDescription, selectedTarget } from "./descriptions.ts";
 import { selectProject } from "./install.ts";
-import { isPackageRef, projectName, type Pin } from "./install-release.ts";
+import { isPackageRef, projectName, sameLocation, type Pin } from "./install-release.ts";
 import { home, sourceProjects } from "./install-sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
-import { listProject, type Entry as ProjectEntry } from "./project.ts";
+import { isStringArray } from "./model.ts";
+import { listProject, selectAction, type Entry as ProjectEntry } from "./project.ts";
+import { commandTarget } from "./structured.ts";
 
 export function globalManifest() {
   return join(home(), "jr.yaml");
@@ -60,7 +64,7 @@ function projectSummary({ name, version, description, source, sourceName }: Pin)
 
 type Query = {
   name?: string; source?: string; version?: string; launcher?: string;
-  alias?: string; kind?: string; path?: string;
+  alias?: string; kind?: string; path?: string; artifact?: string;
 };
 
 // 按调用时的绑定查安装位置。包版本与项目声明的 version 含义不同，不能相互覆盖。
@@ -99,6 +103,68 @@ async function installedProjects(file?: string, name?: string) {
   return rows;
 }
 
+type Cli = Extract<ProjectEntry, { kind: "cli" }>;
+type Context = Parameters<typeof describe>[1];
+
+// 定向查所选节点；只有本次直接调用的项目能把 --version 传给自己的动作依赖。
+async function sourceDetails(item: Cli, context: Context, file?: string) {
+  const key = item.tree && selectedTarget(item.tree, context.path ?? []);
+  const target = key === undefined ? undefined : item.targets?.get(key);
+  const environment = target?.manifest ?? item.manifest;
+  const owner = await readProjectDefinition(environment);
+  const resources = owner.doc.resources;
+  const details = {
+    location: { entry: item.entry, environment, format: "declaration" },
+    resourceRoot: dirname(environment), resources: isStringArray(resources) ? resources : undefined,
+  };
+  if (!target) return details;
+  const ref = commandTarget(target.target, environment);
+  if (ref.kind !== "action") return { ...details, binding: { kind: ref.kind, project: owner.name, version: owner.version } };
+  const selection = file && sameLocation(environment, file) ? context.version : undefined;
+  if (selection && !Object.hasOwn(owner.actions, ref.action)) {
+    // 只在命令自己的声明环境内查其依赖。该层 plugins 对命令可见，下一层仍只允许公开动作。
+    const { exports, ...doc } = owner.doc;
+    const local = { ...owner, doc, defaultAction: undefined };
+    const [action] = await listProject(local, selection, ref.action, "action");
+    if (!action) throw new Error(environment + "：命令依赖的动作未安装或未公开");
+    const { project, version, declaredName } = action;
+    return { ...details, binding: { kind: ref.kind, project, version,
+      action: Object.hasOwn(owner.plugins, ref.action) && !Object.hasOwn(owner.refs, ref.action) ? undefined : declaredName } };
+  }
+  const selected = await selectAction(owner, ref.action);
+  return { ...details, binding: publicAction(selected.owner, selected.name) };
+}
+
+async function artifactDetails(file: string, name: string, path: string[], selected?: { item: Cli; context: Context }) {
+  const data = await readDescription(file, name, path);
+  if (!data) {
+    if (selected) return;
+    throw new Error(file + "：" + name + " 未提供结构化命令树，版本未知；请用 node " + quoteArg(file) + " --help 或重新构建");
+  }
+  const { project, version, tree, defaultAction, defaultCli, binding, resources, example, examples } = data;
+  if (selected && (selected.item.project !== project || selected.item.version !== version)) {
+    throw new Error(file + "：制品 " + project + "@" + version + " 与所选 "
+      + selected.item.project + "@" + selected.item.version + " 不一致，请重新安装");
+  }
+  const item: Cli = selected?.item ?? {
+    name, project, version, kind: "cli", entry: file, manifest: file, description: "", defaultAction, defaultCli, example, examples,
+  };
+  const context = selected?.context ?? { root: "node " + quoteArg(file), defaultCli: name, path };
+  const detail = describe(item, { ...context, descriptionTree: tree });
+  return { ...detail, defaultCli, binding, resources, resourceRoot: dirname(file),
+    location: { entry: file, environment: "embedded", format: "artifact", invokedAs: data.invokedAs } };
+}
+
+async function details(item: Parameters<typeof describe>[0], context: Context, file?: string) {
+  if (item.kind !== "cli" || !("entry" in item)) return describe(item, context);
+  if (item.tree) return { ...describe(item, context), ...await sourceDetails(item, context, file) };
+  if (/\.mjs$/i.test(item.entry) && await regularFile(item.entry)) {
+    const result = await artifactDetails(item.entry, item.exportName ?? item.name, context.path ?? [], { item, context });
+    if (result) return result;
+  }
+  return { ...describe(item, context), location: { entry: item.entry, format: "unstructured" } };
+}
+
 export async function queryEntries(kind: "project" | "plugin", query: Query, file?: string) {
   const { name, source, version, launcher: entry, alias } = query;
   if (source !== undefined) projectName(source, "--source");
@@ -117,6 +183,16 @@ export async function queryEntries(kind: "project" | "plugin", query: Query, fil
   const kindFilter = query.kind ?? (path ? "cli" : undefined);
   if (kindFilter !== undefined && kindFilter !== "cli" && kindFilter !== "action") throw new Error("--kind 需要 cli 或 action");
   if (path && kindFilter !== "cli") throw new Error("--path 只适用于 cli 命令");
+  if (query.artifact !== undefined) {
+    if (!name || file || alias !== undefined || version !== undefined || source !== undefined || kindFilter === "action") {
+      throw new Error("--artifact 只适用于独立命令，不能和 --project、--alias、--version、--source 并用");
+    }
+    const artifact = resolve(text(query.artifact, "--artifact"));
+    if (!/\.mjs$/i.test(artifact)) throw new Error("--artifact 需要 .mjs 文件");
+    const target = await realpath(artifact);
+    if (!await regularFile(target)) throw new Error(artifact + "：找不到制品");
+    return artifactDetails(target, name, path ?? []);
+  }
   let project: ProjectDefinition | undefined;
   let providerOnly = false;
   if (alias !== undefined) {
@@ -132,15 +208,18 @@ export async function queryEntries(kind: "project" | "plugin", query: Query, fil
     : await discoverEntries(project ?? file, version, name, kindFilter);
   if (name === undefined) return entries.map(summary);
   const root = entry ?? launcher();
-  const matches = entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(item => {
-    if (!alias || !project) return describe(item, { root, defaultCli, version, path });
+  const matches = await Promise.all(entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(async item => {
+    if (!alias || !project) return details(item, { root, defaultCli, version, path }, file);
     // 显式 exports 下依赖的命令未必对外可见，按提供方目录展示，不臆造使用方的挂载名。
     if (item.kind === "cli" && providerOnly) {
-      return { alias, directory: dirname(project.file), ...describe(item, { root, path, defaultCli }) };
+      return { alias, directory: dirname(project.file), ...await details(item, { root, path, defaultCli }) };
     }
     const qualified = item.kind === "cli" && !file ? item : { ...item, name: alias + "." + name };
-    return { alias, ...describe(qualified, { root, path }) };
-  });
+    return { alias, ...await details(qualified, { root, path }) };
+  }));
+  if (!matches.length && kindFilter === "action" && !source) {
+    throw new Error("当前环境未安装或未公开动作：" + name + "；请检查 --project 或用 --alias 指定提供方");
+  }
   if (!matches.length) throw new Error("找不到公开入口：" + (alias ? alias + "." : "") + name + (source ? "（源 " + source + "）" : ""));
   return matches.length === 1 ? matches[0] : matches;
 }

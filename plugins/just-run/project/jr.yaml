@@ -119,13 +119,15 @@ exports:
           options:
             kind: {type: string, description: cli 或 action；省略时返回所有同名入口}
             path: {type: string, description: 根命令下的子命令路径，多级用空格分隔}
+            artifact: {type: string, description: 直接读取独立命令树 .mjs，不执行制品；名称填原导出名}
             alias: {type: string, description: 直接查询依赖的公开名，不与 --source、--version 并用}
           help: |
             用 plugin list 查实际名称。按挂载名查询时，--path 只填根命令之后的词。
             用 project list 查直接依赖别名；--alias 后按提供方的公开名查，不需要使用方重新导出。
             examples 每项是一次输入；动作的 callbacks 按 JSON Pointer 标出可换步骤及输入、返回约束。
             例如在笔记项目查询 transform，只替换 via 的目标即可切换处理方式。
-            查询不加载业务模块，不执行示例。
+            查独立制品用 --artifact <文件>，不与 --project、--alias、--version、--source 并用。
+            location.entry 指出实际入口，resourceRoot 是随包资源根。查询不加载业务模块，不执行示例。
           examples:
             - {name: notes, kind: cli, path: title format, project: .}
             - {name: transform, kind: action, project: .}

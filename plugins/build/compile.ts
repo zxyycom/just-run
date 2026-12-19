@@ -124,11 +124,13 @@ export async function checkLoads(file: string, moved: boolean) {
 }
 
 // 普通包只转换包内模块，保留由包管理器解析的导入；独立入口不能留下非 Node 依赖。
-export async function compile(base: string, main: string, target: string, source: string, mode: "mini" | "package" = "mini") {
+export async function compile(base: string, main: string, target: string, source: string, profile: "mini" | "builder" | "package" = "mini") {
+  const mode = profile === "builder" ? "mini" : profile;
   try {
     await promisify(execFile)("bun", [
       "--no-env-file", "build", main, "--target=node", "--format=esm",
       mode === "mini" ? "--minify" : "--packages=external",
+      ...(profile === "mini" ? ["--define=__JR_FIXED_MINI__=true"] : []),
       "--outfile=" + target, "--metafile=" + target + ".json",
     ], { cwd: base, windowsHide: true });
   } catch (error) {

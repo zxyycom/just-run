@@ -39,8 +39,12 @@ export const projectRun = terminal<{ alias: string; command: string; args: strin
 type PluginQuery = ProjectOption & { source?: string; version?: string };
 export const pluginList = command<PluginQuery>(async ({ project, ...query }) =>
   queryEntries("plugin", query, await projectFile(project)));
-type PluginInfo = PluginQuery & { name: string; kind?: string; path?: string; alias?: string };
+type PluginInfo = PluginQuery & { name: string; kind?: string; path?: string; alias?: string; artifact?: string };
 export const pluginInfo = command<PluginInfo>(async ({ project, ...query }) => {
+  if (query.artifact !== undefined) {
+    if (project !== undefined) throw new Error("--artifact 不能和 --project 并用");
+    return queryEntries("plugin", query);
+  }
   const file = await projectFile(project);
   return queryEntries("plugin", { ...query, launcher: file ? projectLauncher() : undefined }, file);
 });

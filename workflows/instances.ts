@@ -7,6 +7,7 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { connect, openClient } from "../src/client.ts";
 import { connectInstance } from "../src/instances.ts";
@@ -171,6 +172,25 @@ try {
   assert.partialDeepStrictEqual(await owner.list(), { total: 1 });
   assert.deepEqual(await cli(a, ["shutdown"]), { closed: true });
   await assert.rejects(existing(), { refused: true });
+  // 同一构建的两份本地发行样例与独立入口轮流首调；全局宿主的版本和路径不随之改变。
+  for (const [dir, version] of [[a, "2.0.0"], [b, "3.0.0"]] as const) {
+    const local = join(dir, "just-run");
+    await mkdir(local);
+    const caller = join(local, "cli.mjs");
+    await writeFile(join(local, "jr.yaml"), JSON.stringify({
+      name: "just-run", version, exports: { cli: { "global-jr": "cli.mjs" } },
+    }));
+    await writeFile(caller, "await import(" + JSON.stringify(pathToFileURL(entry).href) + ");");
+    const { stdout } = await run(process.execPath, [caller, "service", "health"], {
+      cwd: dir, env, timeout: 30_000, windowsHide: true,
+    });
+    const current = JSON.parse(stdout);
+    assert.partialDeepStrictEqual(current.host, { entry: installed, name: "default", version: "1.2.3" });
+    assert.equal((await cli(dir === a ? b : a, ["health"])).instance, current.instance);
+    assert.deepEqual(await cli(dir, ["shutdown"]), { closed: true });
+    await assert.rejects(existing(), { refused: true });
+    await assert.rejects(readFile(join(dir, "instances", "default", "service.yaml")), { code: "ENOENT" });
+  }
   const next = await cli(b, ["start", "--config", config]);
   assert(next.admin && next.instance !== first.instance);
   assert.equal(next.host.entry, installed);

@@ -1,5 +1,5 @@
 import { commandInvocation } from "../cli/invocation.ts";
-import { commandText, describeCommand } from "../cli/tree.ts";
+import { commandText, describeCommand, type Declaration } from "../cli/tree.ts";
 import { entryInfo } from "../../src/config.ts";
 import type { Pin } from "../../src/install-release.ts";
 import type { ProjectDefinition } from "../../src/manifest.ts";
@@ -48,7 +48,9 @@ export function projectDetails(item: ProjectDefinition | Pin) {
 }
 
 // 只投影公开字段。模块、绑定、调用短键和源码路径不属于公共描述。
-export function describe(item: Entry, context: { root: string; defaultCli?: string; version?: string; path?: string[] }) {
+export function describe(item: Entry, context: {
+  root: string; defaultCli?: string; version?: string; path?: string[]; descriptionTree?: Declaration;
+}) {
   const { name, project, version, help, defaultAction } = item;
   const { example, examples } = samples(item);
   const declaration = { project, version, name: "declaredName" in item ? item.declaredName ?? name : name };
@@ -66,14 +68,20 @@ export function describe(item: Entry, context: { root: string; defaultCli?: stri
   const invocation = name === context.defaultCli ? context.root : commandInvocation(context.root, name, context.version);
   const expand = (value: unknown) => typeof value === "string" ? commandText(value, name, invocation) : value;
   const path = context.path ?? [];
-  if ("tree" in item && item.tree) {
-    const node = describeCommand(item.tree, name, invocation, path);
+  const tree = context.descriptionTree ?? ("tree" in item ? item.tree : undefined);
+  if (tree) {
+    const node = describeCommand(tree, name, invocation, path);
     return {
       ...base, ...node, declaration: node.declaration ?? declaration,
+      inputBase: node.mode === "file" || node.inputFields ? {
+        argv: "cwd", stdin: "cwd", document: node.mode === "file" ? "fileDirectory" : undefined,
+        baseDir: node.inputFields?.baseDir === "directory" ? "baseDir" : undefined,
+      } : undefined,
       description: node.description || (path.length ? "" : item.description),
       ...(!path.length && !node.examples ? { example: expand(example), examples: examples?.map(expand) } : {}),
     };
   }
-  if (path.length) throw new Error(name + "：未提供结构化命令树，不能查询 " + path.join(" "));
+  if (path.length) throw new Error(project + "@" + version + " " + name + "：未提供结构化命令树，不能查询 "
+    + path.join(" ") + "；请用 " + invocation + " --help，或安装带公开描述的版本");
   return { ...base, invocation, help: expand(help), example: expand(example), examples: examples?.map(expand) };
 }

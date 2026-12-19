@@ -3,6 +3,7 @@ import { basename, dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { asJson, checkSchemas, nested, slotsOf } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
+import { publicAction, type BindingSource } from "../../src/descriptions.ts";
 import { checkRuntime } from "../../src/install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { object, type Binding, type Json, type Task } from "../../src/model.ts";
@@ -12,7 +13,8 @@ import type { CommandTree } from "../cli/mounts.ts";
 
 export type EntryKind = "cli" | "actions";
 type Local = Pick<Binding, "slots" | "callbacks" | "opaque" | "readOnly"> & {
-  spec: Record<string, unknown>; at: string; owner: ProjectDefinition; alias?: string; prefix: string;
+  spec: Record<string, unknown>; at: string; owner: ProjectDefinition; alias?: string; prefix: string; name: string;
+  environment: ProjectDefinition;
 };
 
 // 构建时只读声明，不加载作者代码，也不把开发依赖带进公开组合。
@@ -71,7 +73,7 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         const { slots, callbacks, opaque, readOnly } = await bindingOptions({
           slots: spec.slots, callbacks: paths, opaque: spec.opaque, readOnly: spec.readOnly,
         }, base, at);
-        locals.set(name, { at, spec, slots, callbacks, opaque, readOnly, owner, alias, prefix });
+        locals.set(name, { at, spec, slots, callbacks, opaque, readOnly, owner, alias, prefix, name: key, environment: project });
       }
     }
     return files;
@@ -81,6 +83,23 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
 }
 
 type Locals = ReadonlyMap<string, Local>;
+
+// 只检查实际内联的动作。依赖可在调用环境按别名部署，也可能在声明处已要求托管。
+function requireLocal({ spec, at, environment, owner, name }: Local, target: string) {
+  function check(project: ProjectDefinition, action: string) {
+    const table = project.doc.deployment;
+    if (table === undefined) return;
+    const location = project.file + " deployment";
+    if (!object(table)) throw new Error(location + "：需要按动作名绑定的对象，请改用 openProject()");
+    if (Object.hasOwn(table, action)) {
+      throw new Error(location + "." + action + "：固定组合不能内联托管动作，请改用 openProject()");
+    }
+  }
+  check(environment, target);
+  if (owner !== environment) check(owner, name);
+  if (spec.hosted !== undefined && typeof spec.hosted !== "boolean") throw new Error(at + ".hosted：需要布尔值");
+  if (spec.hosted) throw new Error(at + ".hosted：固定组合不能内联托管动作，请改用 openProject()");
+}
 
 // 只沿已声明的槽位和回调查找依赖，普通数据里的 $ 键不参与绑定。
 export function requestBindings(locals: Locals, task: Task, source: string) {
@@ -163,6 +182,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
 }) {
   const imports: string[] = [];
   const requests = new Set<string>();
+  const bindings = new Map<string, BindingSource>();
   const privateScopes = new Map<string, Locals>();
   const functions = new Map<Locals, Map<string, { run: string; files: Set<string> }>>();
 
@@ -179,12 +199,13 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
 
   async function plugin(local: Local, locals: Locals, name: string, parents: string[], files?: Set<string>) {
     const { spec, at, owner, alias } = local;
+    requireLocal(local, name);
     providers.set(owner.file, owner);
     const base = dirname(owner.file);
     if (alias) embedded.add(alias);
-    const unsupported = ["uses", "declaration", "native"].find(k => k in spec);
+    const unsupported = ["declaration", "native"].find(k => k in spec);
     if (unsupported) throw new Error(at + "：固定组合不支持 " + unsupported);
-    const options = await bindingOptions(spec, base, at, undefined, owner.version);
+    const options = await bindingOptions(spec, base, at, owner.limits, owner.version);
     checkSchemas(options, at);
     const { path, member } = moduleParts(typeof spec.module === "string" ? spec.module : "", at);
     const file = resolve(base, path);
@@ -239,13 +260,14 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     for (const [name, local] of used) entries.push(await plugin(local, locals, name, path, nested));
     // 仅共享函数体；任务、输入绑定和运行表仍在每次调用时创建。
     const run = "fixed" + imports.length;
-    imports.push(`const ${run} = (value, ctx) => runFixed(${literal(task)}, value, new Map([${entries.join(",")}]), ctx, ${quote(prefix)});`);
+    imports.push(`const ${run} = (value, ctx) => runFixed(${literal(task)}, value, new Map([${entries.join(",")}]), ctx, ${quote(prefix)}, limits);`);
     scoped.set(key, { run, files: nested });
     if (files) for (const file of nested) files.add(file);
     return run;
   }
 
   const use = `import {runAction, runFixed, runCommand, writeTerminal} from ${quote(runtimeModule)};`;
+  const capacity = (owner: ProjectDefinition) => `const limits = ${owner.limits ? literal(owner.limits) : "undefined"};`;
 
   async function command({ name, targets }: TreeEntry) {
     const handlers: string[] = [];
@@ -265,6 +287,11 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
         scope = owner === project ? locals : await compositionBindings(owner, false);
         scopes.set(manifest, scope);
       }
+      const provider = providers.get(manifest);
+      if (!provider) throw new Error(manifest + "：缺少命令提供方");
+      if (ref.kind !== "action") {
+        bindings.set(key, { kind: ref.kind, project: provider.name, version });
+      }
       let run: string;
       if (ref.kind === "request") {
         run = await fixed(scope, resolve(dirname(manifest), ref.path), false);
@@ -278,11 +305,12 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
         if (input === "file" && slotsOf(local).length) {
           throw new Error(manifest + " " + name + "：" + target + " 的 input: file 可能动态指定槽位或回调目标，请改用固定组合");
         }
+        bindings.set(key, publicAction(local.owner, local.name));
         const binding = await plugin(local, scope, ref.action, []);
-        run = `input => runAction(${quote(ref.action)}, input, new Map([${binding}]))`;
+        run = `input => runAction(${quote(ref.action)}, input, new Map([${binding}]), limits)`;
       }
       const branch = main + "." + handlers.length + ".js";
-      const load = await writeBranch(branch, [use, ...imports.splice(0), "export default " + run + ";"].join("\n"));
+      const load = await writeBranch(branch, [use, capacity(provider), ...imports.splice(0), "export default " + run + ";"].join("\n"));
       functions.clear(); // 下个延迟加载的分支有自己的导入和函数声明。
       // 直接绑定模块时，动作名来自本次调用；命名动作和固定请求保留各自的上下文。
       const args = ref.kind === "module" ? "input, displayName" : "input";
@@ -333,11 +361,19 @@ function invoke(target, input) {
 }
 ${dispatch}`);
   } else {
+    // 直接导出的 YAML 动作没有经过 plugin()，同一文件还可能对应多个导出名。
+    if (entry.composition === "actions") for (const name of Object.keys(project.actions)) {
+      const local = locals.get(name);
+      const path = local?.spec.module;
+      if (local && typeof path === "string" && resolve(dirname(project.file), path) === entry.source) {
+        requireLocal(local, name);
+      }
+    }
     const run = await fixed(locals, entry.source, entry.readOnly);
     const print = entry.terminal ? "writeTerminal(result)" : "console.log(JSON.stringify(result))";
     const end = entry.composition === "cli" ? "const result = await run(process.argv.slice(2)); " + print : "export default run;";
-    await writeFile(main, [use, ...imports, "const run = " + run + ";", end].join("\n"));
+    await writeFile(main, [use, capacity(project), ...imports, "const run = " + run + ";", end].join("\n"));
   }
 
-  return requests;
+  return { requests, bindings };
 }

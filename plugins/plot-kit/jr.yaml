@@ -1,0 +1,44 @@
+name: plot-kit
+version: ./package.json#/version
+description: 由表格、向量或矩阵绘图，保存可重绘记录
+resources: [./plot.py, ./requirements.txt, ./README.md]
+exports:
+  cli:
+    plot:
+      help: |
+        趋势或分组用 line/bar/scatter，事件和波形用 waveform。
+        时频矩阵用 spectrogram，区域强弱用 heatmap；
+        带方向的位移用 vector，按时序的坐标点用 trajectory。
+        用 render 传 YAML/JSON 请求，或用 - 读标准输入。
+      commands:
+        render <request>:
+          call: $plot
+          description: 从数据绘图，或把上次的 receiptFile 作为请求重绘
+          examples: [{request: plot.yaml}, {request: '-'}]
+  actions:
+    plot:
+      module: ./plot.mjs
+      description: 按轴、单位与色标绘图，可接上游动作，失败时保留已取得的数据
+      help: |
+        data 直接传表、矩阵或 CSV/JSON 文件。用 source 传一个 JR 动作，select 指定结果中的数据路径。
+        compact 压缩刻度并隐藏图例；comparison 固定百分制纵轴与图例。后一个预设和显式参数优先。
+      slots: [/source]
+      schema:
+        type: object
+        oneOf: [{required: [request]}, {required: [data]}, {required: [source]}]
+        properties:
+          request: {type: string, minLength: 1}
+          kind: {enum: [line, bar, scatter, waveform, heatmap, spectrogram, vector, trajectory]}
+          select: {type: string}
+          preset: {anyOf: [{type: array}, {type: string}]}
+          outDir: {type: string}
+          baseDir: {type: string}
+      resultSchema:
+        type: object
+        required: [status]
+        properties:
+          status: {enum: [saved, partial]}
+      examples:
+        - kind: line
+          data: [{x: 1, y: 5}, {x: 2, y: 3}]
+        - {kind: heatmap, data: [[1, 2], [0, null]]}

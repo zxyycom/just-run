@@ -1,0 +1,5 @@
+# 替换 overview 返回的 receiptFile 和要回查的图号。
+run:
+  $image.locate:
+    receiptFile: overview/receipt.json
+    ids: ['01']

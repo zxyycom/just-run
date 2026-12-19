@@ -1,0 +1,5 @@
+run:
+  $image.board:
+    images: media/
+    preset: [overview, codex]
+    layout: justified

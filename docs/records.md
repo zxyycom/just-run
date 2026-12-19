@@ -44,7 +44,7 @@
 
 | 问题 | 决策 | 当前用法 |
 | --- | --- | --- |
-| 取数、出图和评选怎样分工？ | [按独立产物拆分](records/decisions/261219-compose-media-tools-as-optional-projects.md) | [选用入口](../plugins/README.md#可选项目) · [组合验收](../workflows/media-tools.ts) |
+| 取数、出图和评选怎样分工？ | [独立选装与共享拼版配置](records/decisions/261219-share-media-presets-across-entry-points.md) | [选用入口](../plugins/README.md#可选项目) · [组合请求](../examples/media/README.md) |
 | 预设冲突时哪些值可以覆盖？ | [按生效参数绘制](records/decisions/261219-resolve-media-presets-before-rendering.md) | [拼版限制](../plugins/image-kit/README.md#输出预算和复现) · [绘图复现](../plugins/plot-kit/README.md#从实验表开始) |
 | 怎样判断确认完成后是否又有修改？ | [区分批次、差异段和版本](records/decisions/261219-recover-picks-from-batch-state.md) | [续评与读回](../plugins/pick-board/README.md#续评和读回) |
 | 怎样从成品定位原件？ | [区分请求、命中和展示位置](records/decisions/261219-trace-media-results-to-originals.md) | [原图定位](../plugins/image-kit/README.md#按回执回到原件) · [帧映射](../plugins/video-kit/README.md#帧与时间轴) · [音轨时点](../plugins/audio-kit/README.md#选择计量与回听) |

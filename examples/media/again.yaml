@@ -1,0 +1,9 @@
+run:
+  $pick.create:
+    from:
+      mapFile: round/pick-board.json
+      group: G01
+      mark: shortlist
+    items: [new.png]
+    options: {preset: [review, codex]}
+    board: {$image.board: {}}

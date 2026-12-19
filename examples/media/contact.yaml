@@ -1,0 +1,17 @@
+defs:
+  file: shot.mkv
+run:
+  $plot.plot:
+    kind: waveform
+    select: channels.0.waveformFile
+    source:
+      $audio.measure:
+        file: {$ref: '#/defs/file'}
+        channel: 0
+        start: 0.25
+        end: 0.75
+        waveform: true
+        contact:
+          $video.frames:
+            file: {$ref: '#/defs/file'}
+            times: [0.59]

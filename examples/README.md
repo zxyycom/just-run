@@ -2,6 +2,8 @@
 
 先[准备 jr 和 global-jr](../docs/installation.md#运行-jr)。用 `global-jr check` 找到本版 README，从它所在的目录按需复制示例到空工作目录，保留相对路径。未另行说明时从工作目录运行。要试托管，见[两个项目共用一次提交](#两个项目共用一次提交)；要交付工具，见[从源码联调到插件包](#从源码联调到插件包)。
 
+复看本地媒体时，从[源码中的媒体组合示例](media/README.md)选请求，按示例绑定所需的[可选插件](../plugins/README.md#可选项目)。
+
 ## 查看清单与命令帮助
 
 复制 `examples/command-tree/`：

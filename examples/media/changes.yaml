@@ -1,0 +1,19 @@
+# 按转正后原图像素填写 [左, 上, 右, 下)，两张图使用同一裁框。
+defs:
+  pair: [before.png, after.png]
+  box: [16, 12, 80, 72]
+tasks:
+  - id: difference
+    run:
+      $image.compare:
+        images: {$ref: '#/defs/pair'}
+        crop: {$ref: '#/defs/box'}
+        views: [diff, overlay]
+  - id: detail
+    run:
+      $image.board:
+        images: {$ref: '#/defs/pair'}
+        crop: {$ref: '#/defs/box'}
+        preset: detail
+        columns: 2
+        context: each

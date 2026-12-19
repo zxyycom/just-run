@@ -1,0 +1,9 @@
+run:
+  $image.board:
+    images:
+      $pick.read:
+        mapFile: round/pick-board.json
+        view: regions
+        pointSize: 192
+    preset: [detail, codex]
+    context: each

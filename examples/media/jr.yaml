@@ -1,0 +1,7 @@
+name: media-examples
+plugins:
+  image: ../../plugins/image-kit/jr.yaml
+  pick: ../../plugins/pick-board/jr.yaml
+  plot: ../../plugins/plot-kit/jr.yaml
+  audio: ../../plugins/audio-kit/jr.yaml
+  video: ../../plugins/video-kit/jr.yaml

@@ -1,0 +1,10 @@
+run:
+  $plot.plot:
+    kind: heatmap
+    select: series
+    unit: px/pair
+    source:
+      $image.flow:
+        images: {$video.frames: {file: shot.mkv, start: 0, end: 0.4}}
+        grid: [2, 1]
+        step: 0

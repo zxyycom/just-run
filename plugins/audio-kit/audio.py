@@ -9,6 +9,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
+
+
+INLINE_LIMIT = 32
 
 
 def request():
@@ -24,13 +28,15 @@ def request():
             base = path.parent
             text = path.read_text(encoding="utf-8-sig")
         try:
-            args = json.loads(text)
-        except ValueError:
+            args = json.loads(text.lstrip("\ufeff"))
+        except json.JSONDecodeError:
             import yaml
             try:
                 args = yaml.safe_load(text)
             except yaml.YAMLError as error:
-                raise ValueError(f"{name}：无效 YAML/JSON，{error.problem_mark}") from error
+                mark = getattr(error, "problem_mark", None)
+                where = f"第 {mark.line + 1} 行，第 {mark.column + 1} 列" if mark else "请检查编码"
+                raise ValueError(f"{name}：无效 YAML/JSON，{where}") from error
         if not isinstance(args, dict) or "baseDir" in args:
             raise ValueError(f"{name}：须提供参数对象；baseDir 仅用于直接动作")
     elif "baseDir" in args:
@@ -63,19 +69,20 @@ def number(value, field, *, integer=False, minimum=0):
     return value
 
 
-def run(*cmd, cwd=None, report=False):
-    result = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
-    if result.returncode:
-        reason = result.stderr.decode("utf-8", "replace").strip()[-1200:]
-        raise ValueError(f"{cmd[0]} 失败 ({result.returncode})：{reason}")
-    return result.stderr if report else result.stdout
-
+def run(*cmd, stage, cwd=None):
+    try:
+        result = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, check=True)
+    except FileNotFoundError as error:
+        raise ValueError(f"{stage}：找不到 {cmd[0]}，请检查安装和 PATH") from error
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f"{stage}：{cmd[0]} 失败（退出码 {error.returncode}）") from error
+    return result
 
 def inspect(source):
     data = json.loads(run("ffprobe", "-v", "error", "-protocol_whitelist", "file",
                           "-show_entries", "format=start_time:stream=index,codec_type,codec_name,"
                           "sample_rate,channels,channel_layout,start_pts,time_base:stream_tags=language",
-                          "-of", "json", source))
+                          "-of", "json", source, stage=f"探测音轨 {source}，请检查媒体格式").stdout)
     streams = data.get("streams", [])
     starts = {s["index"]: s["start_pts"] * Fraction(s["time_base"]) for s in streams if "start_pts" in s}
     # 容器起点只有微秒精度。只用落在该舍入区间内的流起点补精度，保留各轨真实偏移。
@@ -91,7 +98,21 @@ def inspect(source):
     return origin, {"source": str(source), "origin": float(origin), "tracks": tracks}
 
 
-def contact_time(args, source, base):
+class ContactBatch(NamedTuple):
+    times: list
+    tolerance_ms: float
+
+
+def contact_request(args, source, base):
+    if "contactTimes" in args:
+        points = args["contactTimes"]
+        if {"contact", "contactTime"} & args.keys() or not isinstance(points, list) or not 1 <= len(points) <= 256:
+            raise ValueError("contactTimes 须为 1–256 个原片秒数，不能与 contact 或 contactTime 同传")
+        for point in points:
+            number(point, "contactTimes")
+        return ContactBatch(points, number(args.get("toleranceMs", 100), "toleranceMs"))
+    if "toleranceMs" in args:
+        raise ValueError("toleranceMs 仅用于 contactTimes")
     if "contact" not in args:
         return number(args["contactTime"], "contactTime") if "contactTime" in args else None
     contact = args["contact"]
@@ -105,57 +126,59 @@ def contact_time(args, source, base):
     return number(images[0].get("time"), "contact.images[0].time")
 
 
-def sync(contact, onset, channel, missing_track=False):
-    missing = []
-    if contact is None:
-        missing.append("contactTime")
-    if onset is None:
-        missing.append("track" if missing_track else "onsetTime")
-    return {"contactTime": contact, "onsetTime": onset, "channel": channel, "missing": missing,
-            "deltaMs": None if missing else round(1000 * (onset - contact), 6)}
-
-
-def contacts(args):
-    if "contactTimes" not in args:
-        if "toleranceMs" in args:
-            raise ValueError("toleranceMs 仅用于 contactTimes")
-        return None
-    points = args["contactTimes"]
-    if {"contact", "contactTime"} & args.keys() or not isinstance(points, list) or not 1 <= len(points) <= 256:
-        raise ValueError("contactTimes 须为 1–256 个原片秒数，不能与 contact 或 contactTime 同传")
-    for point in points:
-        number(point, "contactTimes")
-    return points, number(args.get("toleranceMs", 100), "toleranceMs")
-
-
-def match_contacts(batch, onsets, channel, out, *, missing_track=False):
-    points, tolerance = batch
-    times = [e["time"] for e in onsets]
-    # 用与样点时间相同的纳秒精度比较闭区间，避免二进制浮点丢失恰好压线的起音。
-    ranges = [range(bisect_left(times, round(t - tolerance / 1000, 9)),
-                    bisect_right(times, round(t + tolerance / 1000, 9))) for t in points]
+def match_contacts(batch, times, channel, absent):
+    # 按请求的十进制值计算闭区间；只在比较时转回秒，不把触点向附近的样点舍入。
+    radius = Fraction(str(batch.tolerance_ms)) / 1000
+    ranges = []
+    for point in batch.times:
+        center = Fraction(str(point))
+        left = bisect_left(times, float(center - radius))
+        right = bisect_right(times, float(center + radius))
+        ranges.append(range(left, right))
     total = sum(map(len, ranges))
     if total > 250000:
         raise ValueError("触点与起音候选超过 250000 对，请缩小 toleranceMs 或分批对点")
     uses = Counter(i for indices in ranges for i in indices)
     rows = []
-    for t, indices in zip(points, ranges):
-        candidates = [{"onsetTime": times[i], "deltaMs": round((times[i] - t) * 1000, 6)}
+    for point, indices in zip(batch.times, ranges):
+        candidates = [{"onsetTime": times[i], "deltaMs": round((times[i] - point) * 1000, 6)}
                       for i in indices]
-        unique = len(indices) == 1 and uses[indices[0]] == 1
-        row = sync(t, times[indices[0]] if unique else None, channel, missing_track=missing_track)
-        if candidates:
-            row["missing"] = []
-        row.update(status="candidate" if unique else "ambiguous" if candidates else "missing",
-                   candidates=candidates)
-        rows.append(row)
-    result = {"syncsCount": len(rows), "toleranceMs": tolerance}
-    if len(rows) <= 32 and total <= 32:
-        result["syncs"] = rows
+        if not candidates:
+            status = "missing"
+        elif len(indices) == 1 and uses[indices[0]] == 1:
+            status = "candidate"
+        else:
+            status = "ambiguous"
+        match = candidates[0] if status == "candidate" else {"onsetTime": None, "deltaMs": None}
+        rows.append({"contactTime": point, "channel": channel, "status": status, **match,
+                     "missing": [] if candidates else [absent], "candidates": candidates})
+    return rows, total
+
+
+def alignment(target, onsets, channel, out):
+    """None 表示无音轨；空序列表示有音轨但窗内没有起音。"""
+    absent = "track" if onsets is None else "onsetTime"
+    times = [event["time"] for event in onsets or ()]
+    if isinstance(target, ContactBatch):
+        rows, total = match_contacts(target, times, channel, absent)
+        result = {"syncsCount": len(rows), "toleranceMs": target.tolerance_ms}
+        if len(rows) <= INLINE_LIMIT and total <= INLINE_LIMIT:
+            result["syncs"] = rows
+        else:
+            name = "syncs.json" if onsets is None else f"ch{channel}-syncs.json"
+            result["syncsFile"] = write_json(out / name, rows)
+        return result
+
+    missing = []
+    if target is None:
+        missing.append("contactTime")
+        onset = times[0] if times else None
     else:
-        name = "syncs.json" if missing_track else f"ch{channel}-syncs.json"
-        result["syncsFile"] = write_json(out / name, rows)
-    return result
+        onset = min(times, key=lambda t: abs(t - target), default=None)
+    if onset is None:
+        missing.append(absent)
+    return {"sync": {"contactTime": target, "onsetTime": onset, "channel": channel, "missing": missing,
+                     "deltaMs": None if missing else round((onset - target) * 1000, 6)}}
 
 
 def decode(source, track, origin, start, end, preroll, channel, temp, clip):
@@ -170,7 +193,8 @@ def decode(source, track, origin, start, end, preroll, channel, temp, clip):
     fmt, codec = ("[f=wav]../clip.wav", "pcm_s16le") if clip else ("[f=f32le]samples.raw", "pcm_f32le")
     run("ffmpeg", "-nostdin", "-n", "-xerror", "-v", "error", "-copyts", "-protocol_whitelist",
         "file", "-i", source, "-map", f"0:{track['streamIndex']}", "-af", trim,
-        "-c:a", codec, "-f", "tee", fmt + "|[f=framecrc]timing.txt", cwd=temp)
+        "-c:a", codec, "-f", "tee", fmt + "|[f=framecrc]timing.txt", cwd=temp,
+        stage=f"解码 {source} 音轨 {track['track']}，请检查编码及时间窗")
     pts = None
     count = 0
     tolerance = max(1, math.ceil(Fraction(track["timeBase"]) * rate))
@@ -205,13 +229,14 @@ def levels(samples):
 
 
 def loudness(temp, rate, width, channel, skip):
-    # 复用原始浮点样点，不测回听 WAV；FFmpeg 7 的 loudnorm 在诊断流中输出 JSON。
+    # FFmpeg 7 将 loudnorm 的 JSON 报告写在诊断流中。排除起音检测的窗前保护段。
     filters = f"atrim=start_sample={skip},pan=mono|c0=c{channel},loudnorm=print_format=json"
-    log = run("ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-xerror", "-f", "f32le",
-              "-ar", str(rate), "-ac", str(width), "-i", "samples.raw", "-af", filters,
-              "-f", "null", "-", cwd=temp, report=True).decode("utf-8", "replace")
+    result = run("ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-xerror", "-f", "f32le",
+                 "-ar", str(rate), "-ac", str(width), "-i", "samples.raw", "-af", filters,
+                 "-f", "null", "-", cwd=temp, stage=f"声道 {channel} 响度测量，请检查 loudnorm 滤镜")
+    log = result.stderr.decode("utf-8", "replace")
     try:
-        report, _ = json.JSONDecoder().raw_decode(log[log.rindex("{"):])
+        report, _ = json.JSONDecoder().raw_decode(log, log.rindex("{"))
         integrated, peak = float(report["input_i"]), float(report["input_tp"])
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f"声道 {channel}：无法读取 FFmpeg loudnorm 输入统计") from error
@@ -271,7 +296,7 @@ def write_json(path, value):
     return str(path)
 
 
-def analyze(samples, skip, channel, target, batch, config, at, out):
+def analyze(samples, skip, channel, config, at, out):
     import numpy as np
     signal = samples[skip:]
     stats = {"channel": channel, **levels(signal)}
@@ -309,7 +334,7 @@ def analyze(samples, skip, channel, target, batch, config, at, out):
     for name, values in (("levels", rows), ("onsets", onsets), ("silences", silences)):
         stats[name + "Count"] = len(values)
         stats[name + "File"] = write_json(out / f"ch{channel}-{name}.json", values)
-        if len(values) <= 32:
+        if len(values) <= INLINE_LIMIT:
             stats[name] = values
     if config["waveform"]:
         path = out / f"ch{channel}-waveform.json"
@@ -327,15 +352,10 @@ def analyze(samples, skip, channel, target, batch, config, at, out):
             "xStep": hop / config["sampleRate"], "yStep": config["sampleRate"] / window,
             "values": list(zip(*columns)), "xUnit": "s", "yUnit": "Hz", "unit": "FS",
         })
-    if batch is not None:
-        return {**stats, **match_contacts(batch, onsets, channel, out)}
-    nearest = min((e["time"] for e in onsets), key=lambda t: abs(t - target) if target is not None else t,
-                  default=None)
-    stats["sync"] = sync(target, nearest, channel)
-    return stats
+    return stats, onsets
 
 
-def settings(args, rate):
+def settings(args, rate, options):
     config = {"sampleRate": rate, "thresholdDb": number(args.get("thresholdDb", -50), "thresholdDb", minimum=-180)}
     if config["thresholdDb"] > 0:
         raise ValueError("thresholdDb 须在 -180 到 0 dBFS 之间")
@@ -345,10 +365,6 @@ def settings(args, rate):
         if not (4 if key == "window" else 1) <= count <= 10 * rate:
             raise ValueError(f"{key}Ms 对应样点过少或超过 10 秒")
         config[key + "Samples"] = count
-    for key in ("waveform", "spectrum", "loudness"):
-        config[key] = args.get(key, False)
-        if not isinstance(config[key], bool):
-            raise ValueError(f"{key} 须为布尔值")
     bands = args.get("bands", [])
     if not isinstance(bands, list):
         raise ValueError("bands 须为 [低频 Hz, 高频 Hz] 列表")
@@ -356,7 +372,7 @@ def settings(args, rate):
         if (not isinstance(pair, list) or len(pair) != 2
                 or not number(pair[0], "bands") < number(pair[1], "bands") <= rate / 2):
             raise ValueError(f"bands 每项须满足 0 ≤ 低频 < 高频 ≤ {rate / 2} Hz")
-    return {**config, "bands": bands}
+    return {**config, **options, "bands": bands}
 
 
 def main(action, args, source, base):
@@ -378,22 +394,26 @@ def main(action, args, source, base):
     end = number(args["end"], "end") if "end" in args else None
     if end is not None and end <= start:
         raise ValueError("end 须大于 start")
-    batch = contacts(args)
-    contact = contact_time(args, source, base)
-    if not tracks and action == "measure":
-        if batch is not None:
-            out = output_dir(base, args) if len(batch[0]) > 32 else None
-            return {**info, "track": track, "channels": [],
-                    **match_contacts(batch, [], channel, out, missing_track=True)}
-        return {**info, "track": track, "channels": [], "sync": sync(contact, None, channel, True)}
+    if action == "measure":
+        target = contact_request(args, source, base)
+        options = {key: args.get(key, False) for key in ("waveform", "spectrum", "loudness")}
+        for key, value in options.items():
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} 须为布尔值")
+        if not tracks:
+            needs_file = isinstance(target, ContactBatch) and len(target.times) > INLINE_LIMIT
+            out = output_dir(base, args) if needs_file else None
+            return {**info, "track": track, "channels": [], **alignment(target, None, channel, out)}
     if track >= len(tracks):
         raise ValueError(f"缺少 track={track}，共有 {len(tracks)} 条音轨")
     info.update(tracks[track])
     rate, width = info["sampleRate"], info["channelCount"]
+    if rate <= 0 or width <= 0:
+        raise ValueError(f"音轨 {track} 缺少有效的采样率或声道数：{source}")
     if channel is not None and channel >= width:
         raise ValueError(f"channel={channel} 越界，该轨有 {width} 个声道，从 0 开始")
     clip = action == "clip"
-    config = {} if clip else settings(args, rate)
+    config = {} if clip else settings(args, rate, options)
     out = output_dir(base, args)
     with tempfile.TemporaryDirectory(dir=out) as folder:
         temp = Path(folder)
@@ -419,12 +439,15 @@ def main(action, args, source, base):
             if len(raw) != (count + skip) * width * 4:
                 raise ValueError("解码样点数与声道或时间戳不一致")
             samples = np.ndarray((count + skip, width), dtype="<f4", buffer=raw)
-            results = [analyze(samples[:, c], skip, c, contact, batch, config, at, out) for c in selected]
-        if config["loudness"]:
-            for stats in results:
-                stats["loudness"] = loudness(temp, rate, width, stats["channel"], skip)
-        summary = {k: results[0][k] for k in ("sync", "syncs", "syncsCount", "syncsFile", "toleranceMs")
-                   if k in results[0]}
+            results = []
+            for c in selected:
+                stats, onsets = analyze(samples[:, c], skip, c, config, at, out)
+                sync = alignment(target, onsets, c, out)
+                if not results:
+                    summary = sync
+                if config["loudness"]:
+                    stats["loudness"] = loudness(temp, rate, width, c, skip)
+                results.append({**stats, **sync})
         return {**info, "analysis": config, "channels": results, **summary}
 
 

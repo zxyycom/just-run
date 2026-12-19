@@ -64,6 +64,7 @@ test("错开窗口仍定位 +80 ms，样点和频谱复用同一时间轴", asyn
   assert.equal(spectrum.x.length, 8); // 199 ms 内有 8 个完整的 40 ms 窗，不给尾段补零。
   assert.deepEqual([spectrum.x[5], spectrum.y[20]], [2.101, 500]);
   assert.deepEqual([spectrum.xUnit, spectrum.yUnit, spectrum.unit], ["s", "Hz", "FS"]);
+  assert.deepEqual([spectrum.xStep, spectrum.yStep], [0.02, 25]);
   assert.ok(Math.abs(spectrum.values[20][5] - 0.5) < 0.0001);
   assert.ok(Math.abs(ch.levels[5].bandPower[0] - 0.125) < 0.0001);
 });
@@ -77,8 +78,9 @@ test("无音轨时明确缺项，不能构造零时差", async () => {
   assert.deepEqual(sync.missing, ["track"]);
   assert.equal(sync.deltaMs, null);
   const multiple = await measure({file, baseDir: dir.path, contactTimes: [0, 0.04]});
-  assert.deepEqual(multiple.syncs.map(s => [s.missing, s.deltaMs, s.candidates]),
-    [[["track"], null, []], [["track"], null, []]]);
+  assert.deepEqual(multiple.syncs.map(s => [s.contactTime, s.status, s.missing, s.deltaMs, s.candidates]), [
+    [0, "missing", ["track"], null, []], [0.04, "missing", ["track"], null, []],
+  ]);
 });
 
 test("多触点按请求顺序保留候选：压线、两声、共用起音与无匹配", async () => {
@@ -86,20 +88,26 @@ test("多触点按请求顺序保留候选：压线、两声、共用起音与�
   const file = join(dir.path, "响点.wav");
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
     "aevalsrc='eq(n,800)+eq(n,2400)+eq(n,2880)+eq(n,4800)':s=8000:d=1", "-c:a", "pcm_s16le", file]);
-  const input = {file, baseDir: dir.path, contactTimes: [0.33, 0.06, 0.59, 0.62, 0.9], toleranceMs: 40};
+  // 0.1 s 在第 2 个触点的右边界；0.6 s 在第 4 个触点的左边界。
+  const input = {file, baseDir: dir.path, contactTimes: [0.33, 0.06, 0.59, 0.64, 0.9], toleranceMs: 40};
   const result = await measure(input);
   assert.deepEqual(result.channels[0].syncs, result.syncs);
-  assert.deepEqual(result.syncs.map(s => [s.contactTime, s.status, s.onsetTime, s.deltaMs,
+  assert.deepEqual(result.syncs.map(s => [s.contactTime, s.status, s.missing, s.onsetTime, s.deltaMs,
     s.candidates.map(c => [c.onsetTime, c.deltaMs])]), [
-    [0.33, "ambiguous", null, null, [[0.3, -30], [0.36, 30]]],
-    [0.06, "candidate", 0.1, 40, [[0.1, 40]]],
-    [0.59, "ambiguous", null, null, [[0.6, 10]]],
-    [0.62, "ambiguous", null, null, [[0.6, -20]]],
-    [0.9, "missing", null, null, []],
+    [0.33, "ambiguous", [], null, null, [[0.3, -30], [0.36, 30]]],
+    [0.06, "candidate", [], 0.1, 40, [[0.1, 40]]],
+    [0.59, "ambiguous", [], null, null, [[0.6, 10]]],
+    [0.64, "ambiguous", [], null, null, [[0.6, -40]]],
+    [0.9, "missing", ["onsetTime"], null, null, []],
   ]);
+  await assert.rejects(measure({...input, contactTime: 0}), /contactTimes/);
+
+  const simultaneous = Array(32).fill(0.1);
+  const limit = await measure({...input, contactTimes: simultaneous, toleranceMs: 0});
+  assert.deepEqual(limit.syncs.map(s => s.status), Array(32).fill("ambiguous"));
   // 分别只让触点数、候选对数越过 32，避免任一限额失效仍通过。
   for (const [contactTimes, toleranceMs, pairs] of [
-    [[...Array(32).fill(0.1), 0.9], 0, 32],
+    [[...simultaneous, 0.100125], 0, 32], // 相隔一个样点已不在零容差内。
     [[...Array(16).fill(0.33), 0.06], 40, 33],
   ]) {
     const many = await measure({...input, contactTimes, toleranceMs});
@@ -110,7 +118,6 @@ test("多触点按请求顺序保留候选：压线、两声、共用起音与�
     assert.deepEqual(rows.map(row => row.contactTime), contactTimes);
     assert.equal(rows.flatMap(row => row.candidates).length, pairs);
   }
-  await assert.rejects(measure({...input, contactTime: 0}), /contactTimes/);
 });
 
 test("原窗分声道响度、真峰值和近满刻度计数，不计窗前保护段", async () => {
@@ -118,14 +125,15 @@ test("原窗分声道响度、真峰值和近满刻度计数，不计窗前保�
   const file = join(dir.path, "峰值.wav");
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
     "aevalsrc='0.5*sin(2*PI*1000*t)|if(lt(n,4800),1,0)|" +
-    "1.25*eq(n,9600)+eq(n,14400)-eq(n,19200)*32767/32768':s=48000:d=1.1",
+    "eq(n,7200)*32766/32768+1.25*eq(n,9600)+eq(n,14400)-eq(n,19200)*32767/32768':s=48000:d=1.1",
     "-c:a", "pcm_f32le", file]);
   const {channels: [tone, quiet, spike]} = await measure({file, baseDir: dir.path, start: 0.1, loudness: true});
   assert.ok(Math.abs(tone.loudness.integratedLufs + 9) < 0.2);
   assert.ok(Math.abs(tone.loudness.truePeakDbTP + 6.02) < 0.1);
   assert.deepEqual(quiet.loudness, {integratedLufs: null, truePeakDbTP: null});
   assert.equal(quiet.clipping.sampleCount, 0);
-  // +1.25、+1、负向近满刻度都应计入，只有第一个严格越界。
+  // 0.15 s 比门槛低一级；+1.25、+1、负向压线都应计入，只有 +1.25 严格越界。
   assert.deepEqual([spike.clipping.sampleCount, spike.clipping.overCount, spike.clipping.firstTime], [3, 1, 0.2]);
+  assert.equal(spike.clipping.ratio, 3 / 48000);
   assert.ok(spike.loudness.truePeakDbTP > 1);
 });

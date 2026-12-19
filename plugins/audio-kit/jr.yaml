@@ -22,7 +22,8 @@ exports:
           help: |
             file 必填。start/end 切窗；选 track、channel。调 windowMs、hopMs、thresholdDb 和 silenceMs。
             waveform 或 spectrum 为 true 时另存样点表或频谱矩阵。contactTime 是画面触点，正差表示声晚。
-            loudness 为 true 时加测响度、真峰值与近满刻度样点。contactTimes 按 toleranceMs 逐项列候选。
+            loudness 为 true 时加测响度、真峰值与近满刻度样点。contactTimes 按 toleranceMs 逐项列候选，含两端。
+            读 syncs 或 syncsFile；只有唯一且未与其他触点共用的起音才给出时差。
           examples: [{request: measure.yaml}, {request: '-'}]
         clip <request>:
           call: $clip
@@ -54,7 +55,8 @@ exports:
         断声看 silences，爆音看 peakDbFS，两声间隔看 onsets。波形用 waveform，时频矩阵用 spectrum，频带功率用 bands。
         每声道 spectrumFile 单文件含 x、y、values、xUnit、yUnit、unit，按频率行、时间列复用。
         contactTime 给原片触点秒数，或 contact 嵌套同一源片的单帧动作。sync 取近邻起音，deltaMs 为正表示声晚。
-        多点改用 contactTimes，toleranceMs 默认 100；syncs 或 syncsFile 逐项保留候选，有歧义时不选。
+        多点改用 contactTimes；toleranceMs 默认 100，含两端，0 只查同时起音。
+        syncs 按请求顺序列 candidate、ambiguous 或 missing；触点或候选对超过 32 时读 syncsFile。
         loudness 打开每声道的 integratedLufs、truePeakDbTP 和 clipping。顶层对点对应首个声道；精确对点请指定 channel。
       examples:
         - {file: shot.mp4, track: 0, channel: 0, start: 1.5, end: 2.5, contactTime: 2}
@@ -101,12 +103,26 @@ exports:
       resultSchema:
         type: object
         required: [source, origin, track, channels]
-        oneOf: [{required: [sync]}, {required: [syncs]}, {required: [syncsFile]}]
+        oneOf:
+          - required: [sync]
+          - required: [syncs, syncsCount, toleranceMs]
+          - required: [syncsFile, syncsCount, toleranceMs]
         properties:
           channels: {type: array}
-          sync: {type: object, required: [contactTime, onsetTime, deltaMs, missing]}
-          syncs: {type: array, items: {type: object, required: [contactTime, status, candidates, deltaMs]}}
-          syncsFile: {type: string}
+          sync: {type: object, required: [contactTime, onsetTime, deltaMs, missing, channel]}
+          syncsCount: {type: integer, minimum: 1, maximum: 256}
+          toleranceMs: {type: number, minimum: 0}
+          syncs:
+            type: array
+            minItems: 1
+            maxItems: 32
+            items:
+              type: object
+              required: [contactTime, onsetTime, deltaMs, missing, channel, status, candidates]
+              properties:
+                status: {enum: [candidate, ambiguous, missing]}
+                candidates: {type: array, items: {type: object, required: [onsetTime, deltaMs]}}
+          syncsFile: {type: string, minLength: 1}
     clip:
       module: ./actions.mjs#clip
       description: 另存原采样率 WAV

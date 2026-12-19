@@ -82,10 +82,14 @@ export type Connection = {
 };
 
 // 不看子进程的控制台输出。只在它完成初始化或报告端口竞争后重新验证服务。
-async function start(config: string) {
-  const { entry } = await import("../plugins/just-run/service/child.ts");
-  const child = spawn(process.execPath, [entry, "--jr-worker", "service", resolve(config)], {
+export async function launchService(config: string, host?: { entry: string; version: string; name: string; idle: boolean }) {
+  const { entry } = host ?? await import("../plugins/just-run/service/child.ts");
+  // 使用不同的 worker 名，旧版不能悄悄忽略闲退而变成常驻。
+  const args = [entry, "--jr-worker", host?.idle ? "service-idle" : "service", resolve(config)];
+  if (host) args.push(host.name, host.version);
+  const child = spawn(process.execPath, args, {
     cwd: dirname(resolve(config)),
+    ...(host && { env: { ...process.env, JR_INVOKED_AS: "global-jr", NODE_OPTIONS: undefined, NODE_PATH: undefined } }),
     windowsHide: true, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   try {
@@ -102,7 +106,8 @@ async function start(config: string) {
       });
       child.once("exit", () => {
         clearTimeout(timeout);
-        reject(new Error("调度器启动时退出，请检查配置与状态"));
+        reject(new Error(host ? config + "：全局宿主 " + entry + "@" + host.version + " 启动时退出，请检查 worker 兼容性与配置"
+          : "调度器启动时退出，请检查配置与状态"));
       });
     });
   } finally {
@@ -112,8 +117,13 @@ async function start(config: string) {
 }
 
 // 仅显式配置和受信实例可读取本机密钥、传入启动器。独立的请求和查询动作只用 openClient。
-export function connect(options: Connection = {}, settings?: Json) {
-  return openClient(options, { settings, launch: options.start ? start : undefined });
+export async function connect(options: Connection = {}, settings?: Json) {
+  if (options.start && options.config && options.connect === undefined) {
+    const { connectInstance, instanceName } = await import("./instances.ts");
+    const name = instanceName(options.config);
+    if (name) return connectInstance(name, { start: true, tokenEnv: options.tokenEnv });
+  }
+  return openClient(options, { settings, launch: options.start ? launchService : undefined });
 }
 
 type Request = {
@@ -153,7 +163,7 @@ export function jobError(id: string, cause: unknown) {
 
 export async function openClient(
   options: Omit<Connection, "start"> & { signal?: AbortSignal },
-  operator?: { settings?: Json; launch?: typeof start },
+  operator?: { settings?: Json; launch?: (config: string) => Promise<void> },
 ) {
   if (options.config !== undefined && options.connect !== undefined) throw new Error("config 与 connect 只能指定一个");
   if (operator?.launch && !options.config) throw new Error("启动需要受信 --config 或 --instance，不能用 --connect");
@@ -199,7 +209,8 @@ export async function openClient(
     if (mode === "challenge" && res.statusCode === 401 && object(data) && typeof data.error === "string") return null;
     if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
       if (!object(data) || typeof data.error !== "string") throw protocolError(res, "调度器错误响应不完整");
-      const rejected = res.statusCode !== undefined && res.statusCode >= 400 && res.statusCode < 500;
+      const rejected = res.statusCode !== undefined && res.statusCode >= 400 && res.statusCode < 500 ||
+        (res.statusCode === 503 && data.reconnect === true);
       throw Object.assign(protocolError(res, data.error), { rejected });
     }
     if (mode === "challenge") throw protocolError(res, "端口未要求认证，拒绝发送凭据");
@@ -217,7 +228,9 @@ export async function openClient(
       throw protocolError(response, url.origin + "：实例身份或管理权限不匹配");
     }
     instance ??= health.instance;
-    return { service: health.service, version: health.version, instance, admin: health.admin };
+    return { service: health.service, version: health.version, instance, admin: health.admin,
+      ...(local && health.admin && object(health.host) && { host: health.host }),
+      ...(health.admin && object(health.idle) && { idle: health.idle }) };
   }
 
   // 每个操作独占一条连接。换端口持有者或连接被关闭时，不能把凭据和正文交给新套接字。
@@ -252,7 +265,7 @@ export async function openClient(
         init.signal?.throwIfAborted();
         if (timeout.aborted) throw new Error(url.origin + "：请求超时，请查询原入口");
         const refused = route === "/health" && !credential && object(cause) && cause.code === "ECONNREFUSED";
-        throw Object.assign(new Error(url.origin + (refused ? "：连接被拒绝" : "：连接失败或响应不明，请查询原入口")),
+        throw Object.assign(new Error(url.origin + (refused ? "：连接被拒绝，请重新连接原实例" : "：连接失败或响应不明，请查询原入口")),
           { refused });
       });
       if (res.headers["x-just-run"] !== "1") {
@@ -309,8 +322,32 @@ export async function openClient(
       ? token === tokenFrom(auth?.adminTokenEnv) || (!local && token === tokenFrom(auth?.tokenEnv))
       : !auth || local !== undefined;
     if (!authorized) throw new Error("启动授权不匹配，请核对本机实例凭据或管理员 --token-env");
-    await operator.launch(options.config);
-    response = await send("/health");
+    const { lockStore } = await import("./store.ts");
+    const until = performance.now() + 30_000;
+    for (;;) {
+      options.signal?.throwIfAborted();
+      const guard = await lockStore(resolve(options.config) + ".start").catch(error => {
+        if (error.cause?.code !== "EADDRINUSE") throw error;
+      });
+      try {
+        // 同一实例的首调可能刚在另一个进程完成。锁内再次挑战，任何非拒连结果都不能触发启动。
+        try {
+          response = await send("/health");
+          break;
+        } catch (error) {
+          if (!object(error) || !error.refused) throw error;
+        }
+        if (performance.now() >= until) throw new Error(options.config + "：等待启动超时，请查询原入口");
+        if (guard) {
+          await operator.launch(options.config);
+          response = await send("/health");
+          break;
+        }
+      } finally {
+        await guard?.unlock();
+      }
+      await delay(75, undefined, { signal: options.signal });
+    }
   }
   const health = await healthData(response);
 
@@ -371,8 +408,10 @@ export async function openClient(
         const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" }, signal });
         const slots = await json(response);
         const { prepareInputs, InvalidSlots } = await import("./inputs.ts");
-        const put = signal ? (digest: string, file: string) => upload(digest, file, signal) : upload;
-        value = await prepareInputs(value, slots, put, inputBase, resolvers).catch(error => {
+        const signals = [options.signal, signal, resolvers?.signal].filter((s): s is AbortSignal => s !== undefined);
+        const stop = signals.length ? AbortSignal.any(signals) : undefined;
+        const put = stop ? (digest: string, file: string) => upload(digest, file, stop) : upload;
+        value = await prepareInputs(value, slots, put, inputBase, { ...resolvers, signal: stop }).catch(error => {
           throw error instanceof InvalidSlots ? protocolError(response, error.message) : error;
         });
       }
@@ -385,7 +424,9 @@ export async function openClient(
       options.signal?.throwIfAborted();
       // 探活、槽位与补件不代表作业已发；仅实际发出 PUT 且未收到明确拒绝时受理不明。
       const rejected = !dispatched || (object(error) && error.rejected === true);
-      throw Object.assign(jobError(id, error), { submission: rejected ? "rejected" : "unknown" });
+      const failure = jobError(id, error);
+      if (!rejected) failure.message += "；受理不明，请重新连接原实例按原号查询，勿重复提交";
+      throw Object.assign(failure, { submission: rejected ? "rejected" : "unknown" });
     }
   }
 

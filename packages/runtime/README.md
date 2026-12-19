@@ -1,6 +1,6 @@
 # 在 Node 应用中调用 JR
 
-准备 Node.js 24.18+ 和 ESM 项目（`package.json` 含 `"type": "module"`）。向提供方取得单独打包的 `@just-run/runtime`，放在项目根目录。JR 命令发行版带示例，库要另装；调用时不需要全局 JR。
+准备 Node.js 24.18+ 和 ESM 项目（`package.json` 含 `"type": "module"`）。向提供方取得单独打包的 `@just-run/runtime`，放在项目根目录。JR 命令发行版带示例，库要另装；本地执行不需要全局 JR。
 
 ```sh
 pnpm add ./just-run-runtime-0.1.0.tgz
@@ -41,6 +41,24 @@ const jr = await openProject("./jr.yaml");
 ```
 
 `openProject` 沿用项目依赖和锁，显式选版可传第二个参数 `{ version: "lib@1.0.0" }`（`lib` 是依赖别名）。动作和槽位按需加载。切版时新建环境并试调所需动作，再关闭旧环境。已装配的函数和已加载的绑定不会随源文件热更；Node 按模块 URL 缓存代码，换实现用新路径或新进程。
+
+**跨目录调用**：在 JR 仓库根运行 `global-jr run --project examples/command-tree examples/command-tree/count.yaml`，返回 `[{"id":"default","result":11}]`。相同工作目录下，在已安装本包的应用中调用：
+
+```js
+import { openProject } from "@just-run/runtime/project";
+const jr = await openProject({ project: "examples/command-tree" });
+try {
+  console.log(await jr.call("count", { text: "Quick start" })); // 11
+} finally {
+  await jr.close();
+}
+```
+
+字符串参数指清单文件，`{ project: dir }` 只读该目录的 `jr.yaml`；`{ global: true }` 等同于动作选项 `--global`，只读 `JR_HOME/jr.yaml`。缺少项目、动作或锁定制品时不改用其他来源。
+
+**项目按部署托管**：普通 `uses` 使用本地 `limits`。若部署方在项目清单写了 `deployment: {count: {action: sharedCount}}`，原来的 `jr.call("count", input)` 会通过已授权的本机 `default` 调用 `sharedCount`，不导入本地实现。指定 `instance: studio` 只用该实例。可选的 `version` 核对项目解析出的动作版本，服务端修订由部署方管理。需要强制托管时，在动作声明上加 `hosted: true`，缺绑定则拒绝执行。服务端必须已开放匹配的动作；嵌套调用不能把本地槽位表达式当成服务端授权，跨进程组合请整体部署。
+
+仅已绑定的动作可用 `await jr.call("count", input, { id })` 等业务值，或 `await jr.submit("count", input, { id })` 先取回执。二选一。提交前保存实例名和唯一的 `id`，失联后用下方 `connectService({ instance: "default" })` 连回原实例并 `query(id)`。同一项目环境按实例复用连接；关闭只停止本方等待，不关闭宿主。
 
 **交给服务**：先确认服务已开放接收字符串的 `count`。本机已授权的具名实例可按配置启动；显式地址只连接已有服务。按授权选择一种：
 

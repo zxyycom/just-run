@@ -3,6 +3,7 @@ description: 启动调度服务、提交和管理任务
 
 buildWorkers:
   service: ./child.ts
+  service-idle: ./child.ts
 
 defs:
   connection:
@@ -25,7 +26,7 @@ exports:
           commands:
             submit <target> [input]:
               call: $submit
-              description: 提交请求文件，或指定服务端动作名和字符串输入
+              description: 提交请求文件（- 读标准输入），或指定服务端动作名和字符串输入。--inputs 可传二进制附件，同一次调用只能有一个字段或请求使用标准输入
               options:
                 id: {type: string, description: 指定提交号，省略时自动生成}
                 inputs: {type: boolean, description: 授权读取并补传本机素材。请求文件目录仅是相对路径基准，授权前核对目标服务、绝对路径和 ../ 指向的文件}
@@ -46,7 +47,8 @@ exports:
         - description: 配置、启停和管理常驻实例
           help: |
             先选空闲回环端口。configure 只在当前用户的 JR_HOME 保存本机认证和空实例配置。
-            有 --auto-start 时首次 health 可拉起服务，否则先用 start。客户端退出后服务继续运行。
+            有 --auto-start 时首次 health 可拉起全局安装的宿主，否则先用 start。默认常驻。
+            另加 --idle-timeout-ms 才允许按需启动的宿主安全闲退。health 不续期。
             用 manage preview-attach 预览，确认后再 attach。步骤见随版 docs/instances.md 和 docs/hosting.md。
           examples:
             - '{cli} configure --listen 127.0.0.1:7310 --auto-start'
@@ -63,22 +65,24 @@ exports:
                 token-env: null
                 listen: {type: string, description: 回环地址和空闲端口}
                 auto-start: {type: boolean, description: 授权在连接被拒时按此配置启动}
+                idle-timeout-ms: {type: string, description: 配合 --auto-start 设置连续安全空闲毫秒数（1–2147483647），省略常驻}
               help: |
                 默认名 default。返回 config 路径；指定其他名称后，用 --instance 名称选择。
                 请使用仅当前用户可写的绝对 JR_HOME，保护实例目录内的 admin.key。
               examples:
                 - {listen: '127.0.0.1:7310', autoStart: true}
+                - {listen: '127.0.0.1:7312', autoStart: true, idleTimeoutMs: '60000'}
                 - {name: lab, listen: '127.0.0.1:7311'}
             start:
               call: ./index.ts#start
               options: {start: null, connect-only: null}
-              description: 显式后台启动或复用受信实例，保持常驻至 shutdown
+              description: 新启动的后台实例常驻，复用时保留已有进程的策略
               examples:
                 - {instance: lab}
                 - {config: service.yaml}
             health:
               call: $health
-              description: 查询进程身份 instance 与管理权限 admin
+              description: 查询进程身份和权限；本机管理员可核对 host 的实例名、制品路径、版本与 idle 阻塞原因
               examples:
                 - {instance: lab, connectOnly: true}
             manage <action> [input]:
@@ -91,6 +95,7 @@ exports:
                 可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
                 换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
                 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
+                manage lease 仅协调外部额度，见 docs/hosting.md。
                 observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
                 用 --file 传文件或标准输入。预览和确认步骤见随版 docs/attachments.md。
               examples:

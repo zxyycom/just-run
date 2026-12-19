@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { advanceSequence } from "../plugins/events/index.ts";
 import { openAttachments } from "./attachments.ts";
-import type { TriggerClock, TriggerObservation, TriggerRecord } from "../vendor/scheduler-core/src/triggers.ts";
+import { TriggerDriver, type TriggerClock, type TriggerObservation, type TriggerRecord } from "../vendor/scheduler-core/src/triggers.ts";
 import { asJson, digest, nested, preflight, slotsOf } from "./bindings.ts";
 import { isCatalogState, openCatalog, type CatalogState, type Versions } from "./catalog.ts";
 import { readDocument } from "./config.ts";
@@ -14,7 +14,7 @@ import { object, type Binding, type Json, type Quotas, type Registry, type Sched
 import { expandRequest, readQuotas } from "./request.ts";
 import { compileResourceDemand } from "./resource-policy.ts";
 import { createRuntime, UnconfirmedCall, type Call } from "./runtime.ts";
-import { createScheduler } from "./scheduler.ts";
+import { createScheduler, isExternalTicket } from "./scheduler.ts";
 import { openStore, prepareSnapshot } from "./store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 
@@ -36,17 +36,77 @@ type Catalog = Awaited<ReturnType<typeof openCatalog>>;
 type Contracts = ReadonlyMap<string, Omit<Binding, "plugin">>;
 type Event = { kind: string; revision: number };
 
+type Blocker = "startup" | "request" | "transfer" | "control" | "checkpoint" | "checkpoint-failed"
+  | "work" | "queued" | "running" | "paused" | "unconfirmed" | "usage" | "subscription" | "watch" | "listener"
+  | "borrow" | "memory" | "external-lease" | "release-failed";
+
+const monotonic: TriggerClock = {
+  now: () => Math.floor(performance.now()),
+  schedule(at, wake) {
+    const timer = setTimeout(wake, at - this.now());
+    return () => clearTimeout(timer);
+  },
+};
+
+// 同一事件循环内完成最后复核和关闭受理。TriggerDriver 还会核对已撤销但出队的旧通知。
+export function idleGuard(timeoutMs: number, expire: () => void, clock = monotonic) {
+  const counts = new Map<Blocker, number>([["startup", 1]]);
+  let since: number | undefined;
+  let stopped = false;
+  const driver = new TriggerDriver(() => {
+    if (stopped || counts.size) return;
+    stopped = true;
+    expire();
+  }, clock);
+  function set(reason: Blocker, count: number) {
+    if (count) counts.set(reason, count);
+    else counts.delete(reason);
+    if (stopped) return;
+    if (counts.size && since !== undefined) {
+      since = undefined;
+      driver.arm(null);
+    } else if (!counts.size && since === undefined) {
+      since = clock.now();
+      driver.arm(since + timeoutMs);
+    }
+  }
+  return {
+    block(reason: Blocker, active: boolean) { set(reason, active ? 1 : 0); },
+    hold(reason: Blocker) {
+      if (stopped) fail(503, "宿主正在关闭，请重新连接");
+      set(reason, (counts.get(reason) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (!released) set(reason, counts.get(reason)! - 1);
+        released = true;
+      };
+    },
+    inspect() {
+      return { timeoutMs, idleMs: since === undefined ? 0 : clock.now() - since, blockers: [...counts.keys()] };
+    },
+    close() { stopped = true; driver.close(); },
+  };
+}
+type Idle = ReturnType<typeof idleGuard>;
+
 function unsettled({ outcome }: Item) {
   return !outcome || outcome.status === "unconfirmed";
 }
 
 // 只索引已确认的公开报告与执行状态。progress 是插件的私有接续信息。
-function callsByPosition(snapshot: readonly Call[]) {
+function callsByPosition(snapshot: readonly Call[], idle?: Idle) {
   const calls = new Map<string, Call["state"] & { report?: Json }>();
+  let queued = false, running = false, unconfirmed = false;
   for (const { state, positions, report } of snapshot) {
+    queued ||= state.status === "queued";
+    running ||= state.status === "running";
+    unconfirmed ||= state.status === "unconfirmed";
     const fact = { ...state, report };
     for (const at of Object.keys(positions)) calls.set(at, fact);
   }
+  idle?.block("queued", queued);
+  idle?.block("running", running);
+  idle?.block("unconfirmed", unconfirmed);
   return calls;
 }
 
@@ -93,7 +153,7 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
     if (object(call) && typeof call.callId === "string") callIds.add(call.callId);
   }
   if (!Array.isArray(scheduler.entries) || scheduler.entries.some(row =>
-    !object(row) || typeof row.key !== "string" || !callIds.has(row.key))) {
+    !object(row) || typeof row.key !== "string" || (!callIds.has(row.key) && !isExternalTicket(row)))) {
     throw new Error("调度票据缺少对应的原调用");
   }
   // 旧版逐批内联绑定；新旧表均须引用已登记的 pin，原件是否可用另行核对。
@@ -153,7 +213,7 @@ export async function readHostConfig(configPath: string) {
   return { configPath, config, state, log };
 }
 
-export async function openHost(source: string | Awaited<ReturnType<typeof readHostConfig>>, clock?: TriggerClock) {
+export async function openHost(source: string | Awaited<ReturnType<typeof readHostConfig>>, clock?: TriggerClock, idle?: Idle) {
   const { configPath, config, state, log } = typeof source === "string" ? await readHostConfig(source) : source;
   // 只让宿主持有读写生命周期所需的方法，避免清理批次后仍保留启动时的整份快照。
   const { saved: initial, ...store } = await openStore(state);
@@ -166,7 +226,7 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
     try {
       const rules = await readRules(configPath, config.triggers, catalog.limits);
       const attachments = await openAttachments(resolve(configPath), state, catalog, saved?.catalog.attachments);
-      return await start(store, catalog, faultState, attachments, rules, saved, log, clock);
+      return await start(store, catalog, faultState, attachments, rules, saved, log, clock, idle);
     } catch (error) {
       await catalog.close();
       throw error;
@@ -180,7 +240,7 @@ export async function openHost(source: string | Awaited<ReturnType<typeof readHo
 async function start(
   store: Pick<Awaited<ReturnType<typeof openStore>>, "saveSnapshot" | "close">, catalog: Catalog,
   faultState: FaultState, attachments: Awaited<ReturnType<typeof openAttachments>>,
-  baseRules: Map<string, Rule>, saved?: ReturnType<typeof snapshot>, log?: string, clock?: TriggerClock,
+  baseRules: Map<string, Rule>, saved?: ReturnType<typeof snapshot>, log?: string, clock?: TriggerClock, idle?: Idle,
 ) {
   const limits = catalog.limits;
   const recovering = saved !== undefined;
@@ -279,7 +339,7 @@ async function start(
   if (initial.some(call => call.childBatchOf !== undefined && batches.has(call.callId))) {
     throw new Error("托管快照中提交号与内部组合子批冲突");
   }
-  let confirmed = callsByPosition(initial);
+  let confirmed = callsByPosition(initial, idle);
   for (const batch of batches.values()) {
     for (const { task, outcome } of batch.items) {
       if (outcome?.status !== "done") continue;
@@ -301,16 +361,42 @@ async function start(
   let writing = Promise.resolve();
   let pendingCalls: Promise<void> | undefined;
   let capturedProgress = runtime.progressRevision;
+  let timer: NodeJS.Timeout | undefined;
+  let unresolved = false;
+  let retiring = false;
+
+  // 随活动项启停进度保存。仅有历史记录时不保留轮询定时器。
+  function workChanged() {
+    idle?.block("work", !!active.size || !!unavailable.size || unresolved);
+    if (!active.size) {
+      clearInterval(timer);
+      timer = undefined;
+    } else {
+      timer ??= setInterval(() => {
+        if (!failed && capturedProgress !== runtime.progressRevision) void checkpoint("progress").catch(() => {});
+      }, 500).unref();
+    }
+  }
+
+  function bindingsChanged() {
+    if (!idle) return;
+    let watching = false;
+    for (const grant of attachments.active.values()) if (grant.watch.length) { watching = true; break; }
+    idle.block("watch", watching);
+    idle.block("external-lease", scheduler.hasExternalWork);
+    idle.block("usage", Object.values(scheduler.usage()).some(value => value > 0));
+  }
 
   // 控制请求与结果发布串行，运行和插件保存不占用控制队列。
   function serial<T>(fn: () => T | Promise<T>) {
-    if (closing) return Promise.reject(Object.assign(new Error("宿主正在关闭"), { statusCode: 503 }));
+    if (closing || retiring) return Promise.reject(Object.assign(new Error("宿主正在关闭"), { statusCode: 503 }));
+    const release = idle?.hold("control");
     const result = tail.then(() => {
       if (failed) throw failed;
       if (closing) fail(503, "宿主正在关闭");
       return fn();
     });
-    tail = result.then(() => {}, () => {});
+    tail = result.then(() => release?.(), () => release?.());
     return result;
   }
 
@@ -326,11 +412,13 @@ async function start(
 
   function checkpoint(kind: string) {
     // 同轮并发调用共用一次快照，均等到落盘后才能继续。取快照前先分开下一组。
-    if (kind !== "call") return persist(kind);
-    return pendingCalls ??= Promise.resolve().then(() => {
+    if (kind === "call" && pendingCalls) return pendingCalls;
+    const release = !closing && !retiring && idle ? idle.hold("checkpoint") : undefined;
+    if (kind !== "call") return persist(kind).finally(release);
+    return pendingCalls = Promise.resolve().then(() => {
       pendingCalls = undefined;
       return persist(kind);
-    });
+    }).finally(release);
   }
 
   async function persist(kind: string) {
@@ -344,13 +432,22 @@ async function start(
         scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(), triggers: triggers?.snapshot(),
       } satisfies Omit<Saved, "batches"> & ReturnType<typeof saveBatches>;
       capturedProgress = runtime.progressRevision;
+      if (idle && !retiring) {
+        const state = data.triggers;
+        const disabled = new Set(state?.disabled);
+        let listening = false;
+        for (const key of rules.keys()) if (!disabled.has(key)) { listening = true; break; }
+        idle.block("subscription", listening || !!state?.runs.some(run => run.waiting?.length) || !!state?.changes.length);
+        idle.block("paused", active.size > 0 && (data.scheduler.blocks.length > 0 || data.scheduler.pausedLimits.length > 0));
+        bindingsChanged();
+      }
       const snapshot = prepareSnapshot(data);
       const { checksum } = snapshot;
-      if (checksum === persisted) return await writing;
+      if (checksum === persisted && kind !== "idle") return await writing;
       persisted = checksum;
       // 暂停是在线核对完整快照的边界；其余变更只等本次增量提交。
-      writing = store.saveSnapshot(snapshot, { checkpoint: kind === "pause" || kind === "close" }).then(async () => {
-        confirmed = callsByPosition(data.calls);
+      writing = store.saveSnapshot(snapshot, { checkpoint: kind === "pause" || kind === "close" || kind === "idle" }).then(async () => {
+        confirmed = callsByPosition(data.calls, idle);
         notify(kind);
         if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings(data.calls));
       });
@@ -362,6 +459,7 @@ async function start(
 
   function halt(message: string, cause: unknown): never {
     if (failed) throw failed;
+    idle?.block("checkpoint-failed", true);
     failed = Object.assign(new Error(message, { cause }), { statusCode: 503 });
     triggers?.close();
     for (const controller of active.values()) controller.abort("shutdown");
@@ -424,7 +522,10 @@ async function start(
       if (active.has(item)) continue;
       const fact = confirmed.get(JSON.stringify([batch.id, item.task.id]));
       // 调用可能已结算，但进程在宿主写回执前退出。恢复时直接采纳已确认事实。
-      if (item.outcome && !(item.outcome.status === "unconfirmed" && (fact?.status === "running" || fact?.status === "queued"))) continue;
+      if (item.outcome && !(item.outcome.status === "unconfirmed" && (fact?.status === "running" || fact?.status === "queued"))) {
+        unresolved ||= item.outcome.status === "unconfirmed";
+        continue;
+      }
       if (fact?.status === "done") {
         item.outcome = { status: "done", result: fact.result };
         continue;
@@ -434,6 +535,7 @@ async function start(
         continue;
       }
       if (item.stopping) {
+        unresolved = true;
         item.outcome = { status: "unconfirmed", error: "停止中断，须核对原调用" };
         continue;
       }
@@ -470,10 +572,13 @@ async function start(
       ).then(outcome => serial(async () => {
         active.delete(item);
         item.outcome = outcome;
+        unresolved ||= outcome.status === "unconfirmed";
+        workChanged();
         delete item.stopping;
         await publish("settle");
       })).catch(() => { /* 关闭时按调用快照接续；保存失败已锁死宿主 */ });
     }
+    workChanged();
   }
 
   // 预检失败不登记。手动提交返回具体原因，自动触发按原绑定是否可用决定是否保留待办。
@@ -799,6 +904,15 @@ async function start(
         }
         return inspect();
       }
+      case "lease": {
+        const previous = scheduler.revision;
+        const result = scheduler.externalLease(input);
+        if (previous !== scheduler.revision || scheduler.leaseNeedsSave(result.id)) {
+          await publish(action);
+          scheduler.confirmLease(result.id);
+        }
+        return result;
+      }
       case "cancel-usage": {
         fields("id");
         const id = nameOf(input.id, "id");
@@ -895,22 +1009,35 @@ async function start(
   try {
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
     for (const batch of batches.values()) dispatch(batch);
+    bindingsChanged();
     if (!saved || triggers) await serial(() => publish(saved ? "recover" : "init"));
   } catch (error) {
+    clearInterval(timer);
     triggers?.close();
     for (const controller of active.values()) controller.abort("shutdown");
     await runtime.drain();
     throw error;
   }
   for (const grant of attachments.active.values()) attachments.watch(grant, reload);
-  const timer = setInterval(() => {
-    // 只有报告与动态占用不要求立即保存。停发、暂停或等额度时无需反复复制整份历史。
-    if (!failed && active.size && capturedProgress !== runtime.progressRevision) {
-      void checkpoint("progress").catch(() => {});
+
+  // 自动交接绝不调用手动关闭的 abort/finally 路径。完整检查点和插件释放成功前保留状态锁。
+  async function retire() {
+    if (!idle || closing || retiring || failed || active.size || scheduler.hasExternalWork || idle.inspect().blockers.length) {
+      throw new Error("宿主仍有活动，不能空闲退出");
     }
-  }, 500).unref();
+    retiring = true;
+    await tail;
+    await runtime.drain();
+    await persist("idle");
+    triggers?.close();
+    attachments.close();
+    await catalog.close();
+    await store.close({ checkpoint: false });
+    notify("idle-exit");
+  }
 
   async function close() {
+    idle?.close();
     triggers?.close();
     clearInterval(timer);
     try {
@@ -954,9 +1081,16 @@ async function start(
       return [name, binding.opaque?.length ? { slots, opaque: [...binding.opaque] } : slots];
     }))),
     subscribe(listener: (event: Event) => void) {
+      if (retiring || closing) fail(503, "宿主正在关闭");
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      idle?.block("listener", true);
+      return () => {
+        const removed = listeners.delete(listener);
+        idle?.block("listener", listeners.size > 0);
+        return removed;
+      };
     },
+    retire,
     close: () => closing ??= close(),
   };
 }

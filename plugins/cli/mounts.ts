@@ -146,8 +146,8 @@ export function projectCommands(
       } else if (syntax) {
         const item = typeof value === "string" ? { call: value } : value;
         if (!record(item) || !item.call || "commands" in item) throw new Error(at + "." + signature + "：带参数的签名需要 call");
-        const { call, argv, input, stopAtPositional, ...group } = item;
-        yield expand(name, { ...group, commands: { [syntax]: { call, argv, input, stopAtPositional } } });
+        const { call, argv, input, inputFields, stopAtPositional, ...group } = item;
+        yield expand(name, { ...group, commands: { [syntax]: { call, argv, input, inputFields, stopAtPositional } } });
       } else if (typeof value === "string" && !value.startsWith("$") && !/#(?:cli|\/defs)\//.test(value)) {
         yield { name, spec: { module: value } };
       } else if (record(value) && ("module" in value || "native" in value)) {

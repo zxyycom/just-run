@@ -9,6 +9,7 @@ import { commandFragment } from "../plugins/dsl/index.ts";
 import { nested } from "./bindings.ts";
 import { selectCommands } from "./command-selection.ts";
 import { bindingOptions, checkName, entryInfo, loadModule, moduleParts, readDocument, text } from "./config.ts";
+import { deployment, executeBatch, finish, localDispatch } from "./entrypoints.ts";
 import { selectProject } from "./install.ts";
 import { checkRuntime, projectRef, sameLocation, type Pins, type ProjectRef } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
@@ -18,7 +19,7 @@ import { createRuntime, type DeclaredBinding } from "./runtime.ts";
 import { commandTarget, runAction } from "./structured.ts";
 import { terminalMode } from "./terminal.ts";
 
-type CompositionSource = string | { file: string; request: ReturnType<typeof expandRequest>; load?: Load };
+type CompositionSource = string | { file: string; request: ReturnType<typeof expandRequest>; load?: Load; limits?: Quotas };
 
 // 输入是一个局部只读动作。槽位由运行时按需取值，不在请求文本中替换数据。
 export async function runComposition(
@@ -34,7 +35,8 @@ export async function runComposition(
   const run = ctx?.[compose];
   if (ctx && !run) throw new Error(file + "：当前运行时不支持嵌套组合");
   const rows = run ? await run(tasks, local, schedule, prefix, load)
-    : await createRuntime(local).run(tasks, file, undefined, schedule, local, load);
+    : await executeBatch({ registry: local, limits: typeof source === "string" ? undefined : source.limits,
+      load, request: { tasks, schedule } });
   return kind === "run" ? rows[0].result : rows;
 }
 
@@ -104,6 +106,7 @@ async function readDependency(file: string, name: string, ref: ProjectRef, versi
 type Scope = {
   dependencies: Map<string, ReturnType<typeof readDependency>>;
   retries: Map<string, string>;
+  services?: ReturnType<typeof deployment>;
 };
 
 function newScope(): Scope {
@@ -131,6 +134,27 @@ export function projectLoader(definition: ProjectDefinition, { version }: { vers
   return projectActions(definition, version).load;
 }
 
+// 每次打开只持有一份依赖表和一组部署连接。命令、请求与嵌入入口都从这里取得绑定。
+export function projectExecution(owner: ProjectDefinition, version?: string) {
+  const services = deployment(owner);
+  const scope = { ...newScope(), services };
+  const actions = projectActions(owner, version, scope);
+  const { load } = actions;
+  return {
+    load, limits: owner.limits, close: services.close,
+    hosted: (name: string) => services.route(name) !== undefined,
+    call: services.call.bind(undefined, load),
+    submit: services.submit.bind(undefined, load),
+    request: (raw: Json) => resolveRequest(owner, raw, actions, {}),
+    async composition(file: string, input: Json) {
+      const path = { parents: [], requests: [] };
+      const plan = await composition(file, owner, path, {}, version, scope);
+      const { source, registry } = plan(path);
+      return runComposition(source, input, registry);
+    },
+  };
+}
+
 function projectActions(
   definition: ProjectDefinition, version?: string,
   scope = newScope(), trail?: Trail, prepared?: Map<string, ProjectBinding>,
@@ -141,9 +165,16 @@ function projectActions(
     const ready = prepared?.get(name);
     if (ready) return ready;
     return once(bindings, name, async () => {
-      const loaded = await project(definition, "load", trail?.parents ?? [], {
+      const services = scope.services;
+      const target = services?.owner === definition ? services.route(name) : undefined;
+      const loaded = await project(definition, target ? "select" : "load", trail?.parents ?? [], {
         version, target: name, scope, requests: trail?.requests,
       }, walk);
+      if (target && services) {
+        const selected = loaded.selected;
+        if (!selected) throw new Error(definition.file + " deployment." + name + "：找不到项目动作");
+        return services.bind(target, selected.settings, selected.at);
+      }
       return loaded.registry.get(name);
     });
   }
@@ -153,7 +184,10 @@ function projectActions(
     async function bind(name: string, value?: Json) {
       if (trail && name === "input") return; // 当前组合已注入本次输入。
       const binding = registry.get(name) ?? await resolve(name, walk);
-      if (!binding) return; // 由统一预检报告未绑定的位置。
+      if (!binding) {
+        if (scope.services) throw new Error(definition.file + " $" + name + "：未绑定实例");
+        return; // 不执行的声明检查由统一预检报告位置。
+      }
       registry.set(name, binding);
       if (value === undefined || (!binding.slots && !binding.callbacks)) return;
       for (const call of nested(binding, value).values()) {
@@ -167,11 +201,14 @@ function projectActions(
 }
 
 // 未取得动作声明前，不能猜测其输入里的 $ 键是不是调用。每次只补齐新出现的一层。
-export async function loadProjectRequest(
-  owner: ProjectDefinition, raw: Json, version?: string,
-  scope?: Scope, trail?: Trail, walk: Traversal = {},
+export function loadProjectRequest(owner: ProjectDefinition, raw: Json, version?: string) {
+  return resolveRequest(owner, raw, projectActions(owner, version), {});
+}
+
+async function resolveRequest(
+  owner: ProjectDefinition, raw: Json, actions: ReturnType<typeof projectActions>, walk: Traversal, trail?: Trail,
 ) {
-  const { resolve, load } = projectActions(owner, version, scope, trail);
+  const { resolve, load } = actions;
   const registry = new Map<string, ProjectBinding>();
   if (trail) registry.set("input", { version: "local", readOnly: true, plugin: { default: () => null } });
   for (;;) {
@@ -194,16 +231,17 @@ async function composition(
   return reuse(walk, walk.plans ??= new Map(), key, [...parents, ...requests], async next => {
     next.files?.add(file);
     const trail = { parents, requests: [...requests, file] };
-    const { registry, request, load } = await loadProjectRequest(owner, await readDocument(file), version, scope, trail, next);
+    const actions = projectActions(owner, version, scope, trail);
+    const { registry, request, load, limits } = await resolveRequest(owner, await readDocument(file), actions, next, trail);
     // 静态请求可以共享，回调实参补绑仍须按实际来路判环。只在执行组合时
     // 换掉当前一层的来路；未取用的槽位不递归实例化整棵组合。
     return incoming => {
-      if (incoming === path) return { source: { file, request, load }, registry };
+      if (incoming === path) return { source: { file, request, load, limits }, registry };
       const current = { parents: incoming.parents, requests: [...incoming.requests, file] };
       const local = new Map<string, ProjectBinding>();
       for (const [name, binding] of registry) local.set(name, binding.onTrail?.(trail, current) ?? binding);
       const actions = projectActions(owner, version, scope, current, local);
-      return { source: { file, request, load: actions.load }, registry: local };
+      return { source: { file, request, load: actions.load, limits }, registry: local };
     };
   });
 }
@@ -230,10 +268,12 @@ function bindComposition(
 }
 
 export async function runProjectRequest(file: string, manifest: string, input: Json, version?: string) {
-  const path = { parents: [], requests: [] };
-  const plan = await composition(file, await readProjectDefinition(manifest), path, {}, version);
-  const { source, registry } = plan(path);
-  return runComposition(source, input, registry);
+  const env = projectExecution(await readProjectDefinition(manifest), version);
+  try {
+    return await env.composition(file, input);
+  } finally {
+    await env.close();
+  }
 }
 
 // 分派完成前不加载业务模块。依赖转导只改命令名，目标仍相对声明它的清单解析。
@@ -255,9 +295,15 @@ export async function runStructuredCommand(
     }
     const selected = sameLocation(manifest, cli.manifest) ? selection : undefined;
     if (ref.kind === "request") return runProjectRequest(resolve(base, ref.path), manifest, input, selected);
-    const load = projectLoader(await readProjectDefinition(manifest), { version: selected });
-    const registry = await load(ref.action, input);
-    return createRuntime(registry).call(ref.action, input, new AbortController().signal, registry, load);
+    const env = projectExecution(await readProjectDefinition(manifest), selected);
+    try {
+      const registry = await env.load(ref.action, input);
+      const dispatch = await localDispatch(env.limits);
+      const runtime = createRuntime(registry, [], dispatch);
+      return await finish(runtime.call(ref.action, input, new AbortController().signal, registry, env.load), dispatch);
+    } finally {
+      await env.close();
+    }
   }, invocation, readCommandInput);
 }
 
@@ -497,6 +543,8 @@ async function openProject(
     }
 
     const info = { name, declaredName: name, ...origin, ...entryInfo(spec, doc, at) };
+    if (spec.hosted !== undefined && typeof spec.hosted !== "boolean") throw new Error(at + ".hosted：需要布尔值");
+    if (mode === "load" && spec.hosted) throw new Error(at + "：动作要求托管，缺少 deployment 绑定");
     if ("native" in spec && "module" in spec) throw new Error(at + "：native 与 module 不能并用");
     const module = "native" in spec ? undefined : text(spec.module, at + ".module");
     const settings = await bindingOptions(spec, base, at, limits, version);

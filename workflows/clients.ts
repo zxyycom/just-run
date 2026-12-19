@@ -63,6 +63,9 @@ await build("py", python, "-m", "venv", "--without-pip", "env");
 await build("py", python, "-m", "pip", "--python", venv, "install", "--find-links", "wheels", "jr-client");
 await build("py", venv, "-I", "-B", "-m", "unittest", "discover", "-s", join(source, "clients/python/tests"));
 await build("rs/clients/rust", "cargo", "test", "--frozen");
+// 两个示例各自维护锁文件；用库锁初始化，避免离线解析时重新选择已撤回的版本。
+const libraryLock = file("rs/clients/rust/Cargo.lock");
+await copyFile(libraryLock, file("rs/Cargo.lock"));
 await build("rs", "cargo", "build", "--offline");
 console.log("空目录安装 Python、路径导入 Rust、各自本地测试和文档示例编译通过");
 
@@ -85,6 +88,7 @@ rs.push("}", "fn main() {", 'let x = Draft { profile:"demo".into(), model:"echo"
   'println!("{}", serde_json::to_string(&x).unwrap());', "}");
 await writeFile(file("py/hints.py"), py.join("\n"));
 await mkdir(file("hints/src"), { recursive: true });
+await copyFile(libraryLock, file("hints/Cargo.lock"));
 await writeFile(file("hints/Cargo.toml"), `[package]
 name = "hints"
 version = "0.1.0"

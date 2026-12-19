@@ -6,12 +6,13 @@ import { once } from "node:events";
 import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { connect, openClient } from "../src/client.ts";
 import { connectInstance } from "../src/instances.ts";
 import { object } from "../src/model.ts";
 import { serve } from "../src/server.ts";
+import { installHost } from "./idle-fixture.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr instances-"));
 const file = (...parts: string[]) => join(lab.path, ...parts);
@@ -85,12 +86,43 @@ try {
   await assert.rejects(cli(a, ["health", "--token-env", "JR_TEST_INVALID"]), { ...offline, stderr: /管理员/ });
   await assert.rejects(cli(a, ["shutdown"]), offline);
   await assert.rejects(existing(), { refused: true });
+  await assert.rejects(cli(a, ["health"]), { ...offline, stderr: /全局 JR 宿主/ });
+  await assert.rejects(connect({ config, start: true }), /全局 JR 宿主/);
+  const installed = await installHost(lab.path, process.argv[2]);
+  // 另一安装环境复用同名实例和端口。缺少发行锁或锁的运行时不兼容，都不能借用前一个环境。
+  const other = file("second");
+  process.env.JR_HOME = join(other, "home");
+  try {
+    const { configureInstance } = await import("../src/instances.ts");
+    await configureInstance("default", address, true);
+    await assert.rejects(connectInstance("default"), /全局 JR 宿主/);
+    const second = await installHost(other, process.argv[2]);
+    assert.notEqual(second, installed);
+    const lock = join(other, "home", "jr.lock");
+    const original = await readFile(lock, "utf8");
+    const incompatible = JSON.parse(original);
+    incompatible.plugins["just-run"].runtime = "999.0.0";
+    await writeFile(lock, JSON.stringify(incompatible));
+    await assert.rejects(connectInstance("default"), /runtime.*999\.0\.0/);
+    await writeFile(lock, original);
+    const peer = await connectInstance("default");
+    try {
+      assert.partialDeepStrictEqual(peer.health.host, { entry: second, name: "default" });
+    } finally {
+      await peer.shutdown();
+    }
+  } finally {
+    process.env.JR_HOME = home;
+  }
   const results = await Promise.allSettled([a, b].map(cwd => cli(cwd, ["health"])));
   const [first, second] = results.map(result => {
     if (result.status === "rejected") throw result.reason;
     return result.value;
   });
   assert(first.admin && first.instance && first.instance === second.instance);
+  assert.partialDeepStrictEqual(first.host, { entry: installed, name: "default", version: "1.2.3" });
+  assert.equal(first.idle, undefined);
+  if (!process.argv[2]) assert.equal(await readFile(join(dirname(config), "launches"), "utf8"), "1");
   const owner = await existing();
   assert.equal(owner.health.instance, first.instance);
   const empty = await owner.manage("inspect");
@@ -104,11 +136,15 @@ try {
   const port = createServer();
   const alternate = await listen(port);
   await port[Symbol.asyncDispose]();
-  const manual = await cli(b, ["configure", "lab", "--listen", alternate]);
-  await assert.rejects(connectInstance("lab"), { refused: true });
+  await assert.rejects(cli(b, ["configure", "lab", "--listen", alternate, "--idle-timeout-ms", "0"]),
+    { ...offline, stderr: /idleTimeoutMs/ });
+  const manual = await cli(b, ["configure", "lab", "--listen", alternate, "--auto-start", "--idle-timeout-ms", "60000"]);
+  assert.equal(manual.idleTimeoutMs, 60000);
+  await assert.rejects(connectInstance("lab", { connectOnly: true }), { refused: true });
   const foreground = await serve(manual.config);
   try {
     const selected = await cli(a, ["health", "--instance", "lab"]);
+    assert.equal(selected.idle, undefined, "前台进程不采用自动退出策略");
     assert.equal(selected.instance, foreground.instance);
     assert.notEqual(selected.instance, first.instance);
   } finally {
@@ -135,8 +171,9 @@ try {
   assert.partialDeepStrictEqual(await owner.list(), { total: 1 });
   assert.deepEqual(await cli(a, ["shutdown"]), { closed: true });
   await assert.rejects(existing(), { refused: true });
-  const next = await cli(b, ["start"]);
+  const next = await cli(b, ["start", "--config", config]);
   assert(next.admin && next.instance !== first.instance);
+  assert.equal(next.host.entry, installed);
   assert.partialDeepStrictEqual(await (await existing()).query("sample"), { items: [{ result: 5 }] });
   console.log("空实例并发启动、拒绝假身份、跨项目复用、文件和标准输入、单次取消与显式重启通过");
 } finally {

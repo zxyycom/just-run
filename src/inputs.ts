@@ -4,11 +4,12 @@ import { resolve } from "node:path";
 import { nested } from "./bindings.ts";
 import { fingerprint } from "./blobs.ts";
 import { inputPaths } from "./config.ts";
+import { claimStdin, withStdinFile, type Stdin } from "./input-source.ts";
 import { child, object, type Json } from "./model.ts";
-import { expandRequest } from "./request.ts";
+import { expandRequest, maxDocumentBytes } from "./request.ts";
 
 type Resolver = (id: string) => string | Promise<string>;
-export type Resolvers = { eagle?: Resolver; library?: Resolver };
+export type Resolvers = { eagle?: Resolver; library?: Resolver; stdin?: Stdin; signal?: AbortSignal };
 type Upload = (digest: string, path: string) => Promise<void>;
 
 // 一个回调对应同一连接和授权范围。只共享在途补件，完成后下一批仍要查缺。
@@ -61,8 +62,12 @@ export async function prepareInputs(
 ): Promise<Json> {
   // 展开与本地调用使用同一套槽位和合并规则；客户端不加载或执行服务插件。
   const registry = readSlots(slots);
-  const { tasks, schedule } = expandRequest(request, registry);
-  const inputs: { target: Record<string, Json>; location: string; value: string; lookup?: Resolver }[] = [];
+  const { tasks, schedule, kind } = expandRequest(request, registry);
+  const { signal, stdin } = resolvers;
+  const root = typeof base === "string" && base.trim() ? resolve(base) : undefined;
+  type Source = { target: Record<string, Json>; location: string; base: string };
+  const inputs: (Source & { value: string; lookup?: Resolver })[] = [];
+  let stream: (Source & { stdin: Stdin }) | undefined;
 
   function collect(action: string, input: Json, at: string) {
     const binding = registry.get(action);
@@ -82,45 +87,96 @@ export async function prepareInputs(
         collect(kind, call.input, location);
         continue;
       }
-      if (!object(target) || typeof call.input !== "string" || !call.input.trim()) {
+      if (!root) throw new Error(location + "：本地输入需要 --inputs 授权和基准目录");
+      let value = call.input;
+      let directory = root;
+      // 基准只在显式的文件表达式里生效，不拿业务对象中的同名字段改变授权目标。
+      if (kind === "file" && object(value)) {
+        const { path, baseDir } = value;
+        if (Object.keys(value).some(key => key !== "path" && key !== "baseDir") ||
+            typeof baseDir !== "string" || !baseDir.trim() || baseDir.includes("\0")) {
+          throw new Error(location + "：文件对象需要 path 和非空 baseDir");
+        }
+        directory = resolve(root, baseDir);
+        value = path;
+      }
+      if (!object(target) || typeof value !== "string" || !value.trim() || value.includes("\0")) {
         throw new Error(location + "：本地输入需要非空路径或 ID");
       }
-      if (!base) throw new Error(location + "：本地输入需要 --inputs 授权");
+      const source = { target, location, base: directory };
+      if (kind === "file" && value === "-") {
+        stream = { ...source, stdin: claimStdin(stdin, location) };
+        continue;
+      }
       const lookup = kind === "file" ? undefined : resolvers[kind];
       if (kind !== "file" && typeof lookup !== "function") {
         throw new Error(location + "：未授权本地解析或缺少解析器");
       }
-      inputs.push({ target, location, value: call.input, lookup });
+      inputs.push({ ...source, value, lookup });
     }
   }
 
   // 整批先查声明和授权，再读本地文件，全部可读后才允许向服务传入。
   for (const task of tasks) collect(task.action, task.input, task.id + " $" + task.action);
   if (base === undefined) return request;
-  if (inputs.length && (typeof upload !== "function" || typeof base !== "string" || !base)) {
-    throw new Error("本地输入需要获准的传入方法和基准目录");
+  if ((inputs.length || stream) && typeof upload !== "function") throw new Error("本地输入需要获准的传入方法");
+  type Ref = Awaited<ReturnType<typeof fingerprint>>;
+  const files = new Map<string, { path: string; at: string }>();
+  function attach(source: Source, path: string, ref: Ref) {
+    const { target, location, base } = source;
+    files.set(ref.sha256, { path, at: location + "（基准 " + base + "）" });
+    delete target[Object.keys(target)[0]];
+    Object.assign(target, ref);
   }
-  const files = new Map<string, string>();
-  for (const { target, location, value, lookup } of inputs) {
+
+  // 变体可能多次引用同一原件。路径只在本批复用摘要；不同路径仍按内容去重上传。
+  const byPath = new Map<string, Ref>();
+  for (const source of inputs) {
+    const { location, base, value, lookup } = source;
+    signal?.throwIfAborted();
     try {
       const local = lookup ? await lookup(value) : value;
+      signal?.throwIfAborted();
       if (typeof local !== "string" || !local.trim()) throw new Error();
       const path = resolve(base, local);
-      if (!(await stat(path)).isFile()) throw new Error();
-      const ref = await fingerprint(createReadStream(path));
-      files.set(ref.sha256, path);
-      delete target[Object.keys(target)[0]];
-      Object.assign(target, ref);
+      let ref = byPath.get(path);
+      if (!ref) {
+        if (!(await stat(path)).isFile()) throw new Error();
+        ref = await fingerprint(createReadStream(path, { signal }));
+        byPath.set(path, ref);
+      }
+      attach(source, path, ref);
     } catch {
-      throw new Error(location + "：本地输入解析或读取失败，请检查原件和访问权限");
+      signal?.throwIfAborted();
+      throw new Error(location + "（基准 " + base + "）：本地输入解析或读取失败，请检查原件和访问权限");
     }
   }
-  for (const [digest, path] of files) await supply(upload, digest, path);
 
-  // 仅发送实际任务，不把 defs、被覆盖的模板路径或本地库 ID 带到服务。
-  const rows = tasks.map(({ id, action, input }) => ({ id, run: { ["$" + action]: input } }));
-  const result: Record<string, Json> = object(request) && "run" in request && !("variants" in request)
-    ? { run: rows[0].run } : { tasks: rows };
-  if (schedule) result.schedule = { ...schedule };
-  return result;
+  async function transfer() {
+    // 仅发送实际任务，不把 defs、被覆盖的模板路径或本地库 ID 带到服务。
+    const rows = tasks.map(({ id, action, input }) => ({ id, run: { ["$" + action]: input } }));
+    const result: Record<string, Json> = kind === "run" ? { run: rows[0].run } : { tasks: rows };
+    if (schedule) result.schedule = { ...schedule };
+    if (Buffer.byteLength(JSON.stringify(result)) > maxDocumentBytes) throw new Error("交接后的请求超过 1 MiB");
+    for (const [digest, { path, at }] of files) {
+      signal?.throwIfAborted();
+      try {
+        await supply(upload, digest, path);
+      } catch (cause) {
+        signal?.throwIfAborted();
+        const error = new Error(at + "：附件传输失败", { cause });
+        if (object(cause) && typeof cause.statusCode === "number") Object.assign(error, { statusCode: cause.statusCode });
+        throw error;
+      }
+    }
+    signal?.throwIfAborted();
+    return result;
+  }
+
+  const pendingStdin = stream;
+  if (!pendingStdin) return transfer();
+  return withStdinFile(pendingStdin.stdin, (path, ref) => {
+    attach(pendingStdin, path, ref);
+    return transfer();
+  }, signal);
 }

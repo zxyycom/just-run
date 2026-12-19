@@ -6,7 +6,9 @@ import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createBlobs } from "./blobs.ts";
 import { endpoint, localCredentials, tokenFrom, validId } from "./client.ts";
-import { openHost, readHostConfig } from "./host.ts";
+import { idleGuard, openHost, readHostConfig } from "./host.ts";
+import { idleTimeout } from "./instances.ts";
+import type { TriggerClock } from "../vendor/scheduler-core/src/triggers.ts";
 import { object, type Json } from "./model.ts";
 import { maxDocumentBytes, parseRequest } from "./request.ts";
 
@@ -94,10 +96,16 @@ function send(res: ServerResponse, status: number, value: unknown) {
   res.end(data);
 }
 
+type Launch = { onDemand: boolean; name?: string; version?: string; entry?: string; clock?: TriggerClock };
+
 // 先独占端口，再让宿主锁定并读取状态。并发连接等待同一个初始化结果。
-export async function serve(configPath: string) {
+export async function serve(configPath: string, launch?: Launch) {
   const settings = await readHostConfig(configPath);
   const { config, state, log } = settings;
+  const timeout = idleTimeout(config.idleTimeoutMs);
+  if (launch?.onDemand && (timeout === undefined || config.autoStart !== true)) {
+    throw new Error(configPath + "：未授权按需启动与空闲退出，请重新核对配置");
+  }
   if (typeof config.listen !== "string") throw new Error("服务配置需要 listen 地址");
   const url = endpoint(config.listen, true);
   const configAuth = config.auth;
@@ -111,12 +119,33 @@ export async function serve(configPath: string) {
   const server = createServer(handle);
   const ready = Promise.withResolvers<Awaited<ReturnType<typeof openHost>>>();
   let closing: Promise<void> | undefined;
+  let retiring: Promise<void> | undefined;
+  let retirementFailed = false;
+  const idle = launch?.onDemand && timeout !== undefined ? idleGuard(timeout, expire, launch.clock) : undefined;
+
+  function disconnect() {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    server.close();
+  }
+
+  function expire() {
+    // 设置门闩与请求取得 hold 都在第一次 await 前。只排空已受理的响应，不强制断开套接字。
+    retiring = ready.promise.then(host => host.retire()).then(disconnect, () => {
+      retirementFailed = true;
+      if (!idle?.inspect().blockers.includes("checkpoint-failed")) idle?.block("release-failed", true);
+      console.error("Just Run 空闲退出失败，已保留实例，请核对检查点与插件释放状态");
+    });
+  }
 
   function close() {
     closing ??= (async () => {
-      process.off("SIGINT", stop);
-      process.off("SIGTERM", stop);
-      server.close();
+      idle?.close();
+      if (retiring) {
+        await retiring;
+        if (!retirementFailed) return;
+      }
+      disconnect();
       const host = await ready.promise;
       await host.close();
     })();
@@ -130,7 +159,7 @@ export async function serve(configPath: string) {
     });
   }
 
-  async function route(req: IncomingMessage, res: ServerResponse) {
+  async function route(req: IncomingMessage, res: ServerResponse, accept: (transfer: boolean) => void) {
     if (closing) fail(503, "调度器正在关闭");
     if (req.headers.origin !== undefined || (!configAuth && req.headers.host !== url.host)) {
       fail(403, "入口不允许浏览器或非本机访问");
@@ -147,10 +176,19 @@ export async function serve(configPath: string) {
     }
     const principal = authorize(req);
     const admin = principal === "admin";
+    if (!health && retiring && !(retirementFailed && admin && path === "/shutdown")) {
+      res.setHeader("Connection", "close");
+      send(res, 503, { reconnect: true, error: retirementFailed
+        ? "空闲退出失败，未受理；请管理员检查原实例" : "宿主正在空闲退出，未受理；请重新连接原实例" });
+      return;
+    }
+    if (!health && path !== "/shutdown") accept(path.startsWith("/blobs/"));
     const host = await ready.promise;
     const requireAdmin = () => { if (!admin) fail(403, "需要管理权限"); };
 
-    if (health) return { service: "just-run", version: 1, instance, admin };
+    if (health) return { service: "just-run", version: 1, instance, admin,
+      ...(admin && local && launch?.entry && { host: { entry: launch.entry, version: launch.version, name: launch.name, pid: process.pid } }),
+      ...(admin && idle && { idle: { ...idle.inspect(), ...(retiring && { reason: retirementFailed ? "failed" : "idle" }) } }) };
     const action = /^\/manage\/([a-z][a-z0-9-]*)$/.exec(path);
     if (typeof principal === "object") {
       const op = action?.[1];
@@ -230,7 +268,19 @@ export async function serve(configPath: string) {
       console.error(line.trimEnd());
       if (log) void appendFile(log, line, { mode: 0o600 }).catch(() => console.error("Just Run：写入访问日志失败"));
     });
-    route(req, res).then(result => {
+    let release: (() => void) | undefined;
+    let settled = false;
+    let ended = false;
+    function finish() {
+      ended = true;
+      if (settled) release?.();
+    }
+    route(req, res, transfer => {
+      if (!idle) return;
+      release = idle.hold(transfer ? "transfer" : "request");
+      res.once("finish", finish);
+      res.once("close", finish);
+    }).then(result => {
       if (!res.headersSent) send(res, 200, result ?? null);
     }).catch((error: unknown) => {
       if (res.headersSent) return res.destroy();
@@ -238,12 +288,15 @@ export async function serve(configPath: string) {
         error.statusCode >= 400 && error.statusCode <= 599 ? error.statusCode : 500;
       const message = status < 500 && error instanceof Error ? error.message : "调度器处理失败，请检查服务状态";
       send(res, status, { error: message });
+    }).finally(() => {
+      settled = true;
+      if (ended) release?.();
     });
   }
 
   server.listen({ host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port || 80), exclusive: true });
   await once(server, "listening");
-  ready.resolve(openHost(settings));
+  ready.resolve(openHost(settings, undefined, idle));
   try {
     await ready.promise;
   } catch (error) {
@@ -252,14 +305,22 @@ export async function serve(configPath: string) {
   }
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
-  return { instance, close };
+  idle?.block("startup", false);
+  return {
+    instance, close, closed: once(server, "close").then(() => {}),
+    // 装配方在借出实例或保留进程内引用前取得，实际归还或交接后解除。
+    hold(reason: "borrow" | "memory") {
+      if (closing || retiring) fail(503, "宿主正在关闭，请重新连接");
+      return idle?.hold(reason) ?? (() => {});
+    },
+  };
 }
 
 // 与前台命令共用同一启动实现。端口竞争交由父进程重新探测和鉴权。
-export async function runServiceChild(config: string) {
+export async function runServiceChild(config: string, launch?: Launch) {
   if (!process.send) throw new Error("调度器子进程需要 IPC");
   try {
-    await serve(config);
+    await serve(config, launch);
     process.send("ready");
   } catch (error) {
     if (object(error) && error.code === "EADDRINUSE") {

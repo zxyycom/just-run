@@ -3,6 +3,8 @@ import {
   commandLine, execute, failure, option, optionHelp, record, success, validate,
   type Input, type Option, type Output, type Parameters, type Terminal,
 } from "./command.ts";
+import type { Stdin } from "../../src/input-source.ts";
+import { inputFields, invokeWithInputs } from "./input-fields.ts";
 import { invocation, quoteArg } from "./invocation.ts";
 
 // 来源只在发现时使用，不向独立命令的 JSON 声明写入项目元数据。
@@ -28,6 +30,7 @@ type Node = {
   groupOptions: Map<string, Option>;
   scope: Scope;
   action?: Action;
+  fields?: ReturnType<typeof inputFields>;
 };
 
 function strings(value: unknown, at: string): string[] {
@@ -208,6 +211,9 @@ function tree(spec: unknown, at = "cli", official = false) {
     if (branch === root && ("alias" in item || "aliases" in item)) {
       throw new Error(at + "：根命令不支持 alias 或 aliases，请在 exports.cli 下声明命令名，别名仅用于子命令");
     }
+    if (item.inputFields !== undefined && item.call === undefined && item.commands !== undefined) {
+      throw new Error(at + "：inputFields 需要 call");
+    }
     if (item.argv !== undefined && typeof item.argv !== "boolean") throw new Error(at + "：argv 需要布尔值");
     if (item.argv && item.call === undefined) throw new Error(at + "：argv: true 需要 call");
     if (item.commands !== undefined && item.input !== undefined && item.call === undefined) {
@@ -263,12 +269,15 @@ function tree(spec: unknown, at = "cli", official = false) {
       if (argv && (node.scope.positional.length || node.scope.options.size || spec.positional !== undefined)) {
         throw new Error(at + "：argv: true 原样转发参数，不能同时解析位置参数或选项（含继承选项）");
       }
+      if (argv && spec.inputFields !== undefined) throw new Error(at + "：argv 不能声明 inputFields");
+      node.fields = inputFields(spec.inputFields, node.scope, spec.input === "file", at);
       if (spec.input === undefined) {
         node.action = { target, syntax, mode: argv ? "argv" : "parameters" };
       } else {
         const [arg] = node.scope.positional;
-        if (spec.input !== "file" || !arg?.required || arg.many || node.scope.positional.length !== 1 || node.scope.options.size) {
-          throw new Error(at + "：input: file 只接受一个必填路径，不能附加选项");
+        if (spec.input !== "file" || !arg?.required || arg.many || node.scope.positional.length !== 1 ||
+            [...node.scope.options.values()].some(option => option.type !== "string" || !node.fields?.has(option.field))) {
+          throw new Error(at + "：input: file 只接受一个必填路径，附加选项需在 inputFields 声明字符串字段");
         }
         node.action = { target, syntax, mode: "file", field: arg.field };
       }
@@ -380,6 +389,7 @@ export function describeCommand(spec: Declaration, name: string, root: string, p
     declaration: origin && { ...origin, path: declaredPath },
     help: node.help.length ? commandText(node.help.join("\n"), name, invocation) : undefined,
     examples, example: node.example === undefined ? examples?.[0] : render(node.example),
+    ...(node.fields && { inputFields: Object.fromEntries(node.fields) }),
     mode: action?.mode, syntax: action?.syntax, output: scope.output,
     positional: scope.positional, options: Object.fromEntries(scope.options),
     exclusive: scope.exclusive, stopAtPositional: scope.stopAtPositional,
@@ -390,6 +400,9 @@ function help(name: string, root: string, path: string, node: Node, cliHelp: boo
   const expand = (text: string) => commandText(text, name, path);
   const lines = [usage(path, node), node.description, ...node.help.map(text => expand(text).trimEnd())].filter(Boolean);
   if (node.action?.mode === "file") lines.push("输入：YAML 或 JSON 文件，- 从标准输入读取。");
+  if (node.fields?.size) {
+    lines.push("输入字段：" + [...node.fields].map(([field, kind]) => field + ": " + kind).join("，"));
+  }
   if (node.aliases.length) lines.push("别名：" + node.aliases.join("、"));
   if (node.children.size) {
     lines.push("", "子命令：");
@@ -438,7 +451,8 @@ function locate(name: string, node: Node, args: string[]) {
 
 export async function runCommand(
   name: string, spec: unknown, args: string[], invoke: (target: string, input: Json) => Promise<unknown>,
-  cli = name, readInput?: (file: string) => Promise<Json>,
+  cli = name, readInput?: (file: string, stdin: Stdin) => Promise<Json>,
+  { cwd = process.cwd(), stdin = { open: () => process.stdin } }: { cwd?: string; stdin?: Stdin } = {},
 ): Promise<Terminal> {
   try {
     const { node, path, line } = locate(cli, tree(spec).root, args);
@@ -454,11 +468,9 @@ export async function runCommand(
     }
     if (!action || !input) return show();
     return invocation.run({ ...invocation.getStore(), command: path }, () => execute(node.scope.output, async () => {
-      if (action.mode !== "file") return invoke(action.target, input);
-      const file = input[action.field];
-      if (typeof file !== "string" || !file) throw new Error(path + "：需要输入文件路径");
-      if (!readInput) throw new Error(path + "：当前运行时不支持文件输入");
-      return invoke(action.target, await readInput(file));
+      if (!node.fields && action.mode !== "file") return invoke(action.target, input);
+      return invokeWithInputs(input, node.fields, action.mode === "file" ? action.field : undefined, readInput,
+        value => invoke(action.target, value), cwd, stdin);
     }));
   } catch (error) {
     return failure(error, 2);

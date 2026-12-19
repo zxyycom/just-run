@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { checkAction, checkDigest, checkId, connect as explicit, endpoint, type Connection } from "../../../src/client.ts";
-import { checkName, readDocument } from "../../../src/config.ts";
+import { checkName } from "../../../src/config.ts";
 import { configureInstance, connectInstance } from "../../../src/instances.ts";
 import { object, type Json } from "../../../src/model.ts";
 import { parseRequest } from "../../../src/request.ts";
-import { readCommandInput } from "../../cli/file-input.ts";
+import { readCommandInput, readInvocation } from "../../cli/file-input.ts";
 import { command } from "../terminal.ts";
 
 type Target = Connection & { instance?: string; connectOnly?: boolean };
@@ -24,13 +24,15 @@ function connect(options: Target) {
   return connectInstance(instance, options);
 }
 
-type Setup = Target & { name?: string; listen: string; autoStart?: boolean };
-export const configure = command<Setup>(async ({ name, instance, listen, autoStart = false, config, connect }) => {
+type Setup = Target & { name?: string; listen: string; autoStart?: boolean; idleTimeoutMs?: string };
+export const configure = command<Setup>(async ({ name, instance, listen, autoStart = false, idleTimeoutMs, config, connect }) => {
   if (config !== undefined || connect !== undefined || (instance !== undefined && name !== undefined)) {
     throw new Error("configure 只接受一个实例名和 --listen 地址");
   }
   const selected = name === undefined ? instance : name;
-  return configureInstance(selected === undefined ? "default" : selected, listen, autoStart);
+  if (idleTimeoutMs !== undefined && !/^\d+$/.test(idleTimeoutMs)) throw new Error("--idle-timeout-ms 需要正整数毫秒数");
+  return configureInstance(selected === undefined ? "default" : selected, listen, autoStart,
+    idleTimeoutMs === undefined ? undefined : Number(idleTimeoutMs));
 });
 
 export const start = command<Target>(async options => (await connect({ ...options, start: true })).health);
@@ -57,8 +59,8 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
     if (typeof input !== "string" || typeof target !== "string") throw new Error("需要服务端动作名和字符串输入");
     checkName(target, "target");
   }
-  let request: Json = input === undefined ? await readDocument(target) : { run: { ["$" + target]: input } };
-  const base = input === undefined ? dirname(resolve(target)) : process.cwd();
+  const { request: raw, base, stdin } = await readInvocation(target, input);
+  let request: Json = raw;
   if (object(request) && "scheduler" in request) {
     const { scheduler, ...business } = request;
     if (!object(scheduler) || Object.keys(scheduler).length !== 1) throw new Error("scheduler 需要 config 或 connect");
@@ -77,7 +79,7 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
     } else throw new Error("scheduler 需要 config 或 connect");
     request = business;
   }
-  return (await connect(options)).submit(id, request, inputs ? base : undefined);
+  return (await connect(options)).submit(id, request, inputs ? base : undefined, inputs ? { stdin } : undefined);
 });
 
 export const health = command<Target>(async options => (await connect(options)).health);

@@ -10,13 +10,16 @@ exports:
       $merge:
         - $/defs/local
         - call: $preview
-          description: 预检并输出任务数组，不调用插件的 key 或默认函数
+          description: 预检并输出任务数组，不调用插件的 key 或默认函数。用 - 从标准输入读请求
           examples: [{config: local.yaml, target: request.json}]
     run <target> [input]:
       $merge:
         - $/defs/local
         - call: $run
-          description: 在当前进程执行请求并输出结果数组
+          description: 按项目绑定执行请求并输出结果数组。用 - 从标准输入读请求
+          options:
+            submit: {type: boolean, description: 只提交一个已绑定的托管动作并返回服务回执}
+            id: {type: string, description: 与 --submit 一起指定原单核对用的唯一提交号}
           examples: [{config: local.yaml, target: count, input: hello}]
 
 defs:
@@ -27,7 +30,11 @@ defs:
     options:
       config: {type: string, description: 指定受信配置，省略时使用最近的 jr.yaml}
       version: $/defs/version
-    exclusive: [config, version]
+      project: {type: string, description: 仅从指定目录的 jr.yaml 解析动作}
+      global: {type: boolean, description: 明确选择 JR_HOME/jr.yaml 中的动作}
+    exclusive: [config, project, global]
     help: |
       target 是请求文件；提供 input 时，target 是本地动作名，input 按字面字符串传入。
       选项放在 target 前。预检也会加载模块，请仅使用受信配置。
+      在 JR 仓库根运行 global-jr run --project examples/command-tree examples/command-tree/count.yaml
+      请求文件相对工作目录。默认只找最近项目，不因动作缺失改用全局。

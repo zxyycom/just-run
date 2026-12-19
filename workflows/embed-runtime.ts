@@ -13,6 +13,7 @@ import manifest from "../packages/runtime/package.json" with { type: "json" };
 import { packRuntime } from "../scripts/pack-runtime.ts";
 import { configureInstance, connectInstance } from "../src/instances.ts";
 import { withPnpm } from "../src/pnpm.ts";
+import { installHost } from "./idle-fixture.ts";
 
 // Windows 上服务端口关闭后，子进程可能还在退出，其 cwd 的释放晚于 shutdown 回执。
 const root = await mkdtemp(join(tmpdir(), "jr consumer-"));
@@ -99,6 +100,7 @@ await put("inner.mjs", "let n = 0; export const key = () => 1; export default ()
 await put("outer.mjs", "export const key = () => 1; export default () => 'outer';");
 if (process.argv.includes("--cost")) console.log(await node("--expose-gc", "cost.mjs"));
 
+await installHost(root);
 const { config } = await configureInstance("desk", connect, true);
 const file = (name: string) => join(dirname(config), name);
 await writeFile(config, JSON.stringify({

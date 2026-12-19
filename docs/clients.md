@@ -4,6 +4,8 @@
 
 客户端 `0.1.0` 使用 JR HTTP **协议 1**。带令牌时还要求匿名探活的 401 响应提供[实例身份头](#http-与-json-契约v1-单动作)；仅凭服务软件版本或协议号不能确认兼容。
 
+**先选执行方**：要让服务执行动作，用下方 `call` 或 `submit`。若程序必须自己操作本地对象，只向 JR [申请共享额度](#在调用进程内执行)。这两个包不提供额度管理方法，也不负责唤醒实例或[补传附件](hosting.md#传入文件与取件)。
+
 ## 准备连接
 
 请部署方提供以下三项，放到调用进程的环境里：
@@ -103,6 +105,16 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 | `not_found` / `conflict` | 当前实例没有记录 / 同号异内容。核对原单与输入 |
 | `transport` / `service` / `timeout` / `interrupted` | 连接中断、服务错误、超过预算、调用者停止等待 |
 | `business` | `call` 遇到 `paused`、`failed`、`cancelled` 或 `unconfirmed`。看 Python 的 `error.status` 或 Rust 的 `Kind::Business(status)`，按[原单处置](hosting.md#根据回执继续)核实 |
+
+## 在调用进程内执行
+
+由受信的本机管理程序按[外部额度示例](hosting.md#在外部进程执行只申请共享额度)调用 `global-jr service manage` 的 `lease` 操作或 `POST /manage/lease`。上文的普通用户令牌没有管理权。服务只接收申请号、占用者、额度和控制操作，业务输入与结果留在调用进程。
+
+例如程序要自己计算 `len("hello")`，按示例申请一份 `cpu`。分开核对三件事：
+
+1. 收到原申请的 `status: granted`，才可开始。若为 `queued`，按原 `owner` 和 `id` 查询，不用作业客户端的 `wait`。
+2. 在本进程计算并核对结果为 `5`。这是业务完成的证据；重复查到 `granted` 不是再次执行的指令。
+3. 即使业务失败，也要在确认实际占用结束后归还，核对 `released`。断线时向原实例查原申请，不以进程退出或超时推断已经释放。
 
 ## HTTP 与 JSON 契约（v1 单动作）
 

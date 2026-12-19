@@ -1,10 +1,19 @@
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
-import { connect, endpoint } from "./client.ts";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { endpoint, launchService, openClient } from "./client.ts";
 import { readDocument } from "./config.ts";
 import { object } from "./model.ts";
+
+// 显式 --config 指向同一共享实例时也不能让调用方替换部署程序。
+export function instanceName(config: string) {
+  const home = process.env.JR_HOME ?? join(homedir(), ".jr");
+  const target = resolve(config);
+  const name = basename(dirname(target));
+  if (name && !relative(join(home, "instances", name, "service.yaml"), target)) return name;
+}
 
 // 不经项目发现或安装器。相对 JR_HOME 会把启动授权交给当前工作目录。
 async function directory(name: string, create: boolean) {
@@ -38,18 +47,49 @@ async function directory(name: string, create: boolean) {
   return target;
 }
 
-export async function configureInstance(name: string, listen: string, autoStart: boolean) {
+export function idleTimeout(value: unknown) {
+  if (value === undefined) return;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) {
+    throw new Error("idleTimeoutMs 需要 1–2147483647 的整数毫秒数");
+  }
+  return value;
+}
+
+export async function configureInstance(name: string, listen: string, autoStart: boolean, idleTimeoutMs?: number) {
   const url = endpoint(listen, true);
   if (!/:\d+\/?$/.test(listen)) throw new Error("listen 需要指定端口");
   if (typeof autoStart !== "boolean") throw new Error("autoStart 需要布尔值");
+  const timeout = idleTimeout(idleTimeoutMs);
+  if (timeout !== undefined && !autoStart) throw new Error("--idle-timeout-ms 需要 --auto-start");
   const dir = await directory(name, true);
   const config = join(dir, "service.yaml");
   const address = url.host + (url.port ? "" : ":80");
   const settings = "listen: '" + address + "'\nstate: jobs.json\nauth:\n  local: true\nautoStart: " + autoStart + "\n";
   const options = { flag: "wx", mode: 0o600 };
   await writeFile(join(dir, "admin.key"), randomBytes(32).toString("hex"), options);
-  await writeFile(config, settings, options);
-  return { name, config, listen: address, autoStart };
+  await writeFile(config, settings + (timeout === undefined ? "" : "idleTimeoutMs: " + timeout + "\n"), options);
+  return { name, config, listen: address, autoStart, ...(timeout !== undefined && { idleTimeoutMs: timeout }) };
+}
+
+// 只在锁内确认拒连后解析已启用的发行锁。只读校验这一个制品，不安装、不查 PATH。
+async function globalHost(config: string) {
+  const { directory, globalPins } = await import("./install.ts");
+  const { materializeArtifact } = await import("./artifact-store.ts");
+  try {
+    const candidates = Object.values(await globalPins()).filter(pin => pin.exports.cli?.["global-jr"]);
+    const [pin] = candidates;
+    if (candidates.length !== 1 || pin.name !== "just-run") {
+      throw new Error("需要在 JR_HOME 唯一启用导出 global-jr 的 just-run 发行版，请核对 jr.yaml 和 jr.lock");
+    }
+    const spec = pin.exports.cli!["global-jr"];
+    const path = typeof spec === "string" ? spec : spec.module;
+    const entry = join(directory(pin), path);
+    // globalPins 解析发行锁时已经核对平台和 runtime。
+    await materializeArtifact(entry, pin.artifacts[path], pin.source, false);
+    return { entry, version: pin.version };
+  } catch (cause) {
+    throw new Error(config + "：无法使用全局 JR 宿主：" + (cause instanceof Error ? cause.message : "请核对安装"), { cause });
+  }
 }
 
 export async function connectInstance(name: string, options: {
@@ -65,6 +105,14 @@ export async function connectInstance(name: string, options: {
       typeof settings.autoStart !== "boolean") {
     throw new Error(config + "：实例需要 auth.local: true 和布尔 autoStart");
   }
+  const timeout = idleTimeout(settings.idleTimeoutMs);
   const start = !options.connectOnly && (options.start || settings.autoStart);
-  return connect({ config, tokenEnv: options.tokenEnv, start }, settings);
+  return openClient({ config, tokenEnv: options.tokenEnv }, {
+    settings,
+    launch: start ? async () => {
+      const host = await globalHost(config);
+      if (!isDeepStrictEqual(await readDocument(config), settings)) throw new Error(config + "：实例配置已变化，请重新连接");
+      await launchService(config, { ...host, name, idle: !options.start && timeout !== undefined });
+    } : undefined,
+  });
 }

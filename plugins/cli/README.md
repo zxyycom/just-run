@@ -126,15 +126,32 @@ jr measure title.json
 echo '{"text":"Quick start"}' | jr measure -
 ```
 
-该模式只接收一个必填位置参数，不能再带选项（包括继承的选项）。路径相对工作目录，文件用 [YAML 或 JSON](../../docs/request-syntax.md#文件格式)；`-` 从标准输入读取一份 YAML 文档，也能接收 JSON。上限都是 1 MiB。
+该模式只接收一个必填位置参数，只有在 `inputFields` 声明后才能附加对应的字符串选项（含继承选项）。路径相对工作目录，文件用 [YAML 或 JSON](../../docs/request-syntax.md#文件格式)；`-` 从标准输入读取一份 YAML 文档，也能接收 JSON。上限都是 1 MiB。
 
-文件里只放输入值，不套 `run`，也不展开请求的 `$ref` 或 `$merge`。未声明 `input: file` 时，文件名和 `-` 都是普通参数，例如 `jr notes count -` 输出 `1`。
+文件里只放输入值，不套 `run`，也不展开请求的 `$ref` 或 `$merge`。未声明 `input: file` 和 `inputFields` 时，文件名和 `-` 都是普通参数，例如 `jr notes count -` 输出 `1`。
 
 普通 JR 命令指向 `$动作` 时，仍按动作的 Schema、[槽位和回调](../../docs/plugins.md#嵌套调用与复用)解释输入。文件可以从**声明这条命令的项目**中选择已绑定的调用目标，只接受受信输入。
 
 例如在[联调示例](../../examples/README.md#直接引用作者清单)的 `app/jr.yaml` 中，给 `exports.cli` 增加与 `review` 同级的 `send <path>: {call: $lib, input: file}`。把 `{text: hello, via: {$a: {}}}` 保存为 `app/data.yaml`，在 `app/` 运行 `jr send data.yaml` 得到 `a:HELLO`。这里 `$lib` 选提供方的默认动作，`$a` 由使用方 `app` 绑定。
 
 要构建 mini 包，不能直接用这个 `send` 声明。改用[固定组合](../../docs/distribution.md#把固定组合打包成独立入口)，构建时确定回调目标。上面的 `measure` 不涉及槽位或回调，可直接构建。
+
+### 声明输入字段
+
+在带 `call` 的命令上用 `inputFields` 声明顶层字段。键是参数绑定后的字段名，例如 `--out-dir` 对应 `outDir`。不声明的字段按原值传递。以下命令把文档和可选的命令行输入合在一个对象中：
+
+```yaml
+"inspect <doc> [--also <path>] [--note <text>]":
+  call: $show
+  input: file
+  inputFields: {baseDir: directory, source: file, also: file, note: text, outDir: path}
+```
+
+- `file` 和 `directory` 解析为绝对路径，检查文件或目录是否存在。文件值为 `-` 时原样暂存字节，动作须在本次调用完成前消费；不要把临时路径当作可排队的持久引用。
+- `path` 只定位路径，不要求已经存在，适合输出位置。`text` 保留普通字符串，只有 `-` 读取 UTF-8 文本，保留换行和空文本。
+- 声明 `baseDir: directory` 时，省略值会补入当前输入的基准目录。文档中的相对路径以文档目录为准；选项以调用目录为准。同名选项覆盖文档字段。详见[路径与标准输入](../../docs/request-syntax.md#路径与标准输入)。
+
+不使用 `input: file` 时，也可以给单值位置参数和字符串选项声明 `inputFields`。帮助、示例查询和 `argv: true` 不读取文件或 stdin；原样转发模式不能声明输入字段。
 
 ## 从首个位置参数起保留原文
 

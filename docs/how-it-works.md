@@ -13,7 +13,11 @@
 
 只有找不到项目时，`jr` 才选全局环境。选中项目后，有 [`defaultCli`](projects.md#指定项目默认命令树) 就把参数交给指定的命令树，否则按命令名查找。笔记项目没有指定默认树，所以要写 `jr notes count "Quick start"`。项目里缺少命令时，可用 `global-jr` 显式调用全局工具。
 
-`plugin list` 等管理命令沿用[入口选定的环境](installation.md#安装项目)，可用 `--project` 指定目标。本地 `run` 和 `preview` 则根据工作目录查找动作，没有项目时需要[指定配置](projects.md#直接绑定模块)。
+`plugin list` 等管理命令沿用[入口选定的环境](installation.md#安装项目)。`run` 和 `preview` 默认从工作目录找最近的项目，找不到或缺少动作就报错。可在请求文件或动作名前指定一个来源：
+
+- `--project <目录>`：只读该目录的 `jr.yaml`。在 JR 仓库根运行 `global-jr run --project examples/command-tree examples/command-tree/count.yaml`，应得到 `[{"id":"default","result":11}]`。
+- `--global`：读 `JR_HOME/jr.yaml` 的动作。使用全局命令不等于选择全局动作。两个项目即使动作同名，也各自按依赖和锁解析；可加 `--version 别名@精确版本` 临时选版。
+- [`--config <文件>`](projects.md#直接绑定模块)：直接绑定受信模块，不读项目部署，不能同时选版。
 
 `count.yaml` 相对工作目录读取，`./text.mjs#count` 相对清单定位。从另一个项目运行同一份请求可能选中另一组动作。用 [`global-jr project inspect`](projects.md#读取展开后的清单) 查看工作目录对应的声明。
 
@@ -49,13 +53,37 @@
 
 | 执行方 | 当前入口 | 何时返回 |
 | --- | --- | --- |
-| 当前进程 | `global-jr run`，每次新建运行时，可在[请求中限制资源占用](request-syntax.md#调度) | 执行成功返回逐项结果，失败报告错误 |
+| 项目选择 | 直绑命令、YAML 和 `global-jr run` 默认在当前进程执行，可在[请求中限制本地资源占用](request-syntax.md#调度) | 命令按原格式输出；`run` 返回逐项结果，单项托管可加 `--submit` 先取回执 |
 | Node 应用进程 | [JS/TS 本地库](../packages/runtime/README.md)用 `createRuntime` 装配函数，或用 `openProject` 打开清单 | `await jr.call(name, input)` 直接取业务值。可连续调用，结束后 `await jr.close()` |
 | 常驻服务 | 终端用 [`global-jr batch submit`](hosting.md#本机示例)，项目用 [`request` 动作](hosting.md#用动作提交和查询)，程序用 [JS/TS](plugins.md#在创建环境时选执行方) 或 [Python/Rust](clients.md) 客户端 | `submit` 先取回执，`batch wait` 等待原提交。`request` 动作可传 `wait: true`；程序用 `call` 等待业务值 |
 
 例如在[排序示例](../examples/README.md#两个项目共用一次提交)运行 `global-jr run request.yaml`，本地执行 `$svc.request`，服务执行内层的 `$choose`。本地预览不能证明服务上有这个动作。服务接管后，即使客户端停止等待也不会取消任务。换个项目用 `query` 查原号，按[各项状态](hosting.md#根据回执继续)判断结果。
 
 动作返回 Promise 不会让进程常驻。需要在客户端退出后继续发起新一轮请求，由部署方在服务端[启用规则](hosting.md#自动触发)。
+
+### 将原命令绑定到实例
+
+项目的 `limits` 提供进程内容量。直绑 `$动作`、YAML、`run` 和 `openProject().call()` 都按同一规则检查 `uses`。例如 `limits: {cpu: 1}` 时，申请 1 可以执行，申请 2 的新任务在业务开始前失败。单独声明 `uses` 不会连接服务。嵌套组合沿用父调用的资源归属、取消信号和只读约束。
+
+需要跨 CLI 共享额度、复用实例或让服务接管工作时，部署方先在[受信实例](instances.md)上[开放对应动作](hosting.md#激活项目动作)，再在**动作环境的清单**里逐项绑定。例如两个项目都保留原来的 `jr sample echo hi`，各自的 `jr.yaml` 写：
+
+```yaml
+exports:
+  cli:
+    sample:
+      commands:
+        echo <text>: {call: $copy}
+  actions:
+    copy: {module: ./copy.mjs, hosted: true}
+deployment:
+  copy: {action: sharedCopy}
+```
+
+这里 `copy` 是项目动作，`sharedCopy` 是服务开放的名字，接收 `{text: hi}`。省略 `instance` 用已授权的 `default`；改为 `{action: sharedCopy, instance: studio}` 只连 `studio`。绑定使用所选环境的动作名（含依赖别名），不会搜索其他项目。可加 `version: "1.0.0"` 限制**项目解析出的动作版本**；服务端实际修订由部署方在实例上管理，客户端不按同名猜测版本。
+
+有绑定时只读取项目声明，不导入该动作的本地实现。实际额度由服务端声明和调度，不重复扣本地额度。`hosted: true` 用于禁止缺少部署时本地执行；可本地运行的动作省略它。实例不可用、动作未开放、版本不符都直接报错。`preview` 不连接服务，不能证明远端已开放。只在受信项目使用部署声明。这些规则适用于 JR 读取项目清单时；已编译进其他独立程序的固定组合不会重读项目部署，独立应用需要通过 [`openProject`](../packages/runtime/README.md#选择执行环境) 选择项目。
+
+默认等待业务值；`global-jr run --submit --id order-1 request.yaml` 只接受一个已绑定的 `run`，返回服务回执。先保存目标和唯一提交号，受理不明用 `global-jr batch status --instance default order-1` 查原单，勿重新提交。服务调用按 JSON 值交接，不传本地槽位调用。组合内每个托管动作是单独的提交；需要服务整体调度、保留调用关系或统一回执时，部署整个组合或用 [`batch submit`](hosting.md#本机示例)。
 
 ### 重复调用会复用什么
 

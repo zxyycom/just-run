@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 
 def request():
@@ -65,17 +66,18 @@ def number(value, field, *, integer=False, minimum=0):
     return value
 
 
-def run(*cmd, cwd=None):
-    result = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
-    if result.returncode:
-        reason = result.stderr.decode("utf-8", "replace").strip()[-1200:]
-        raise ValueError(f"{cmd[0]} 失败 ({result.returncode})：{reason}")
+def run(*cmd, stage, cwd=None):
+    try:
+        result = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, check=True)
+    except FileNotFoundError as error:
+        raise ValueError(f"{stage}：找不到 {cmd[0]}，请检查安装和 PATH") from error
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f"{stage}：{cmd[0]} 失败（退出码 {error.returncode}）") from error
     return result.stdout
-
 
 def probe(file, *options):
     return json.loads(run("ffprobe", "-v", "error", "-protocol_whitelist", "file",
-                          *options, "-of", "json", file))
+                          *options, "-of", "json", file, stage=f"探测视频 {file}，请检查媒体格式"))
 
 
 def samples(args, times, stop):
@@ -128,16 +130,59 @@ def samples(args, times, stop):
     return hits
 
 
-def timeline(data, stream, origin):
-    raw = data.get("frames", [])
+class VideoInfo(NamedTuple):
+    metadata: dict
+    origin: Fraction
+    tick: Fraction
+    frames: list
+    audio: list
+
+
+def video_info(source, action):
+    entries = "format=start_time:stream=index,time_base,start_pts"
+    if action == "frames":
+        entries += ":frame=best_effort_timestamp,duration,pkt_duration"
+    data = probe(source, "-select_streams", "V:0", "-show_entries", entries)
+    if not data.get("streams"):
+        raise ValueError(f"file 缺少视频轨：{source}")
+    streams = []
+    stream = data["streams"][0]
+    tick = Fraction(stream["time_base"])
+    reported = Fraction(data["format"].get("start_time", 0))
+    # 用与容器微秒起点匹配的原始 PTS 补精度。视频延后入场时，零点可能来自其他流。
+    origin = stream["start_pts"] * tick if "start_pts" in stream else None
+    if action == "clip" or origin is None or abs(origin - reported) > Fraction(1, 2_000_000):
+        streams = probe(source, "-show_entries", "stream=codec_type,start_pts,time_base,sample_rate")["streams"]
+        stamps = (s["start_pts"] * Fraction(s["time_base"]) for s in streams if "start_pts" in s)
+        origin = min((t for t in stamps if abs(t - reported) <= Fraction(1, 2_000_000)), default=reported)
+    result = {"source": str(source), "origin": float(origin), "streamIndex": stream["index"]}
+    if action != "clip":
+        result["timeBase"] = stream["time_base"]
+    audio = [s for s in streams if s["codec_type"] == "audio"]
+    return VideoInfo(result, origin, tick, data.get("frames", []), audio)
+
+
+def validate_timeline(times, stop):
+    if not isinstance(times, list) or not times:
+        raise ValueError("时间轴 times 须为非空数组")
+    previous = None
+    for time in times:
+        if type(time) not in (int, float) or not math.isfinite(time):
+            raise ValueError("时间轴含无效显示时点")
+        if previous is not None and time <= previous:
+            raise ValueError("显示时间戳未严格递增，无法可靠对点")
+        previous = time
+    if type(stop) not in (int, float) or not math.isfinite(stop) or stop < times[-1]:
+        raise ValueError("时间轴 stop 无效或早于末帧")
+
+
+def timeline(raw, tick, origin):
     if not raw or any("best_effort_timestamp" not in f for f in raw):
         raise ValueError("没有可定位的视频帧或缺少呈现时间戳")
-    tick = Fraction(stream["time_base"])
     times = [round(float(f["best_effort_timestamp"] * tick - origin), 9) for f in raw]
-    if any(b <= a for a, b in zip(times, times[1:])):
-        raise ValueError("显示时间戳未严格递增，无法可靠对点")
     duration = raw[-1].get("duration", raw[-1].get("pkt_duration", 0))
-    stop = round(times[-1] + float(duration * tick), 9)
+    stop = round(float((raw[-1]["best_effort_timestamp"] + duration) * tick - origin), 9)
+    validate_timeline(times, stop)
     return times, stop
 
 
@@ -162,16 +207,28 @@ def read_receipt(path, source, fingerprint):
             raise ValueError("不是可复用的新版取帧回执")
         if saved["source"] != str(source) or saved["sourceSha256"] != fingerprint:
             raise ValueError("源片路径不同或内容已变化")
-        clock = Path(saved["timelineFile"])
-        if not clock.is_absolute() or not clock.is_file() or digest(clock) != saved["timelineSha256"]:
-            raise ValueError("时间轴缺失或已变化")
-        data = json.loads(clock.read_text(encoding="utf-8"))
-        info = {k: saved[k] for k in ("source", "origin", "streamIndex", "timeBase", "sourceSha256",
-                                     "timelineFile", "timelineSha256")}
+        if type(saved["origin"]) not in (int, float) or not math.isfinite(saved["origin"]):
+            raise ValueError("origin 须为有限数值")
+        number(saved["streamIndex"], "streamIndex", integer=True)
+        try:
+            if not isinstance(saved["timeBase"], str) or Fraction(saved["timeBase"]) <= 0:
+                raise ValueError
+        except (ValueError, ZeroDivisionError) as error:
+            raise ValueError("timeBase 须为正的时间基") from error
         if not isinstance(saved["frameCache"], dict):
             raise ValueError("帧索引无效")
+        clock = Path(saved["timelineFile"])
+        if not clock.is_absolute() or not clock.is_file():
+            raise ValueError("时间轴缺失")
+        content = clock.read_bytes()
+        if hashlib.sha256(content).hexdigest() != saved["timelineSha256"]:
+            raise ValueError("时间轴已变化")
+        data = json.loads(content)
+        validate_timeline(data["times"], data["stop"])
+        info = {k: saved[k] for k in ("source", "origin", "streamIndex", "timeBase", "sourceSha256",
+                                     "timelineFile", "timelineSha256")}
         return info, data["times"], data["stop"], saved["frameCache"]
-    except (KeyError, TypeError, OSError, ValueError) as error:
+    except (KeyError, TypeError, OSError, ValueError, OverflowError) as error:
         raise ValueError(f"receiptFile {path} 无法复用：{error}；请不带回执重新取帧") from error
 
 
@@ -181,7 +238,8 @@ def extract(source, indices, out, cache):
     select = "+".join(f"eq(n,{i})" for i in indices)
     run("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-n", "-copyts", "-protocol_whitelist",
         "file", "-i", source, "-map", "0:V:0", "-vf", f"select='{select}'",
-        "-fps_mode", "passthrough", "-frames:v", str(len(indices)), "frame-%03d.png", cwd=out)
+        "-fps_mode", "passthrough", "-frames:v", str(len(indices)), "frame-%03d.png", cwd=out,
+        stage=f"从 {source} 提取 PNG，请检查解码和输出目录 {out}")
     for count, index in enumerate(indices, 1):
         file = out / f"frame-{count:03d}.png"
         if not file.is_file():
@@ -189,7 +247,20 @@ def extract(source, indices, out, cache):
         cache[str(index)] = {"file": str(file), "sha256": digest(file)}
 
 
-def frames(args, source, base, info, times, stop, cache, before):
+def frames(args, source, base):
+    before = source.stat()
+    fingerprint = digest(source)
+    if "receiptFile" in args:
+        name = args["receiptFile"]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("receiptFile 须为已有取帧回执路径")
+        info, times, stop, cache = read_receipt(base / name, source, fingerprint)
+    else:
+        video = video_info(source, "frames")
+        times, stop = timeline(video.frames, video.tick, video.origin)
+        info = {**video.metadata, "sourceSha256": fingerprint}
+        cache = {}
+
     hits = samples(args, times, stop)
     neighbors = number(args.get("neighbors", 0), "neighbors", integer=True)
     if neighbors > 255:
@@ -228,33 +299,78 @@ def frames(args, source, base, info, times, stop, cache, before):
     return result
 
 
-def changes(rows, scene, still, seconds):
-    """突变看 scdet 分数；相邻两次大跳变提示夹在中间的异常帧。"""
-    result = []
-    quiet = 0
-    for i, (index, time, diff, score) in enumerate(rows):
-        if i and diff > still:
-            quiet = i
-        if i > quiet and (i + 1 == len(rows) or rows[i + 1][2] > still):
-            first, start = rows[quiet][:2]
-            duration = round(time - start, 9)
-            if duration >= seconds:
-                result.append({"kind": "still", "index": first, "time": start,
-                               "endIndex": index, "end": time, "duration": duration})
-        if not i or diff < scene:
+class FrameMetric(NamedTuple):
+    index: int
+    time: float
+    diff: float
+    score: float
+
+
+def scan_metrics(lines, origin, tick, start, end):
+    """按整数 PTS 还原显示时点；scdet 还可能输出额外的 lavfi.scd.time。"""
+    rows = []
+    previous = None
+    index = 0
+    for line in lines:
+        if line.startswith("lavfi.scd.time="):
             continue
-        # 从片头解码保留原序号。窗内首对没有上一对，按 scdet 冷启动取当前帧差。
-        if i == 1:
-            score = diff
-        if (i + 1 < len(rows) and rows[i + 1][2] >= scene
-                and (i == 1 or rows[i - 1][2] < scene)
-                and (i + 2 == len(rows) or rows[i + 2][2] < scene)):
-            result.append({"kind": "anomaly", "index": index, "time": time,
-                           "beforeDiff": diff, "afterDiff": rows[i + 1][2]})
-        elif score >= scene and not (result and result[-1]["kind"] == "anomaly"
-                                     and result[-1]["index"] == index - 1):
-            result.append({"kind": "scene", "index": index, "time": time, "score": score})
-    return result
+        try:
+            header, _, stamp = line.partition("pts:")
+            if not header.startswith("frame:") or int(header[6:]) != index:
+                raise ValueError
+            pts = int(stamp.split()[0])
+            diff_key, _, diff_value = next(lines).partition("=")
+            score_key, _, score_value = next(lines).partition("=")
+            if diff_key != "lavfi.scd.mafd" or score_key != "lavfi.scd.score":
+                raise ValueError
+            diff, score = float(diff_value), float(score_value)
+            if not (0 <= diff <= 100 and 0 <= score <= 100):
+                raise ValueError
+        except (ValueError, IndexError, StopIteration) as error:
+            raise ValueError(f"FFmpeg scdet 第 {index} 帧序号、PTS 或帧差分数无效") from error
+        time = round(float(pts * tick - origin), 9)
+        if previous is not None and time <= previous:
+            raise ValueError(f"第 {index} 帧显示时间戳未严格递增，不能定位候选")
+        previous = time
+        if time >= start and (end is None or time < end):
+            # 窗内第一对不与窗外帧差比较，按本对帧差计分。
+            rows.append(FrameMetric(index, time, diff, diff if len(rows) == 1 else score))
+        index += 1
+    if not rows:
+        raise ValueError("窗口内没有可定位的视频帧")
+    return rows
+
+
+def changes(rows, scene, still, seconds):
+    """每个差值属于后一帧；按连续小差、连续大差分别判定。"""
+    events = []
+    i = 1
+    while i < len(rows):
+        first = i
+        if rows[i].diff <= still:
+            while i < len(rows) and rows[i].diff <= still:
+                i += 1
+            begin, last = rows[first - 1], rows[i - 1]
+            duration = round(last.time - begin.time, 9)
+            if duration >= seconds:
+                events.append({"kind": "still", "index": begin.index, "time": begin.time,
+                               "endIndex": last.index, "end": last.time, "duration": duration})
+        elif rows[i].diff >= scene:
+            while i < len(rows) and rows[i].diff >= scene:
+                i += 1
+            if i - first == 2:
+                # 只有孤立的两次大跳变才指向中间帧，这一对不再报切镜。
+                middle = rows[first]
+                events.append({"kind": "anomaly", "index": middle.index, "time": middle.time,
+                               "beforeDiff": middle.diff, "afterDiff": rows[first + 1].diff})
+            else:
+                for frame in rows[first:i]:
+                    if frame.score >= scene:
+                        events.append({"kind": "scene", "index": frame.index, "time": frame.time,
+                                       "score": frame.score})
+        else:
+            i += 1
+    return events
 
 
 def scan(args, source, base, origin, tick):
@@ -268,34 +384,19 @@ def scan(args, source, base, origin, tick):
     if not still < scene <= 100 or not seconds:
         raise ValueError("须满足 0 ≤ stillThreshold < sceneThreshold ≤ 100，stillSeconds > 0")
     out = output_dir(base, args)
-    # 保持从片头计数，避免把窗内序号当原片序号；按流时间基读整数 PTS，不解析低精度 pts_time。
+    # 从片头计数。粗裁留一个时基单位的余量，最终按与 frames 相同的纳秒时点判断 [start,end)。
     filters = [f"settb={tick}"]
     if end is not None:
-        filters.append(f"trim=end_pts={math.ceil((origin + Fraction(str(end))) / tick)}")
+        limit = math.ceil((origin + Fraction(str(end))) / tick) + 1
+        filters.append(f"trim=end_pts={limit}")
     filters.extend(["scale=160:90:flags=area", "format=gbrp", "metadata=mode=delete", "scdet",
                     "metadata=mode=print:file=metrics.txt"])
-    rows = []
     with tempfile.TemporaryDirectory(dir=out) as temp:
         run("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-copyts", "-protocol_whitelist", "file",
             "-i", source, "-map", "0:V:0", "-vf", ",".join(filters), "-fps_mode", "passthrough",
-            "-f", "null", "-", cwd=temp)
+            "-f", "null", "-", cwd=temp, stage=f"扫描 {source}，请检查解码和 scdet 滤镜")
         with (Path(temp) / "metrics.txt").open(encoding="ascii") as metrics:
-            for line in metrics:
-                if not line.startswith("frame:"):
-                    continue
-                head, _, stamp = line.partition("pts:")
-                index = int(head[6:])
-                time = round(float(int(stamp.split()[0]) * tick - origin), 9)
-                diff, score = next(metrics, ""), next(metrics, "")
-                if not diff.startswith("lavfi.scd.mafd=") or not score.startswith("lavfi.scd.score="):
-                    raise ValueError("FFmpeg scdet 未返回完整的帧差与镜头分数")
-                if time < start or (end is not None and time >= end):
-                    continue
-                if rows and (time <= rows[-1][1] or index != rows[-1][0] + 1):
-                    raise ValueError("显示时间戳未严格递增或序号不连续，不能定位候选")
-                rows.append((index, time, float(diff.split("=")[1]), float(score.split("=")[1])))
-    if not rows:
-        raise ValueError("窗口内没有可定位的视频帧")
+            rows = scan_metrics(metrics, origin, tick, start, end)
     events = changes(rows, scene, still, seconds)
     result = {"outDir": str(out), "frameCount": len(rows), "candidatesCount": len(events),
               "requested": {"start": start, "end": end}, "sceneThreshold": scene,
@@ -340,7 +441,8 @@ def clip(args, source, base, origin, tick, audio_streams):
     stats = run("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-n", "-copyts", "-protocol_whitelist",
                 "file", "-i", source, "-map", "0:V:0", "-vf", video, "-fps_mode", "passthrough",
                 "-enc_time_base:v", "filter", "-c:v", "ffv1", "-stats_enc_pre:v", "pipe:1",
-                "-stats_enc_pre_fmt:v", "video {ptsi}", *audio, "-avoid_negative_ts", "disabled", file)
+                "-stats_enc_pre_fmt:v", "video {ptsi}", *audio, "-avoid_negative_ts", "disabled", file,
+                stage=f"从 {source} 切片，请检查编码支持和输出目录 {out}")
     starts = {}
     for line in stats.decode("ascii").splitlines():
         kind, pts = line.split()
@@ -361,39 +463,14 @@ def main(action, args, source, base):
                "clip": {"audioTrack"}}[action]
     if unknown := args.keys() - fields:
         raise ValueError(f"{action} 未知字段：{unknown}")
-    entries = "format=start_time:stream=index,time_base,start_pts"
     if action == "frames":
-        before = source.stat()
-        fingerprint = digest(source)
-        if "receiptFile" in args:
-            name = args["receiptFile"]
-            if not isinstance(name, str) or not name.strip():
-                raise ValueError("receiptFile 须为已有取帧回执路径")
-            info, times, stop, cache = read_receipt(base / name, source, fingerprint)
-            return frames(args, source, base, info, times, stop, cache, before)
-        entries += ":frame=best_effort_timestamp,duration,pkt_duration"
-    data = probe(source, "-select_streams", "V:0", "-show_entries", entries)
-    if not data.get("streams"):
-        raise ValueError(f"file 缺少视频轨：{source}")
-    stream = data["streams"][0]
-    tick = Fraction(stream["time_base"])
-    reported = Fraction(data["format"].get("start_time", 0))
-    # 用与容器微秒起点匹配的原始 PTS 补精度。视频延后入场时，零点可能来自其他流。
-    origin = stream["start_pts"] * tick if "start_pts" in stream else None
-    if action == "clip" or origin is None or abs(origin - reported) > Fraction(1, 2_000_000):
-        streams = probe(source, "-show_entries", "stream=codec_type,start_pts,time_base,sample_rate")["streams"]
-        stamps = (s["start_pts"] * Fraction(s["time_base"]) for s in streams if "start_pts" in s)
-        origin = min((t for t in stamps if abs(t - reported) <= Fraction(1, 2_000_000)), default=reported)
-    result = {"source": str(source), "origin": float(origin), "streamIndex": stream["index"]}
-    if action == "clip":
-        audio = [s for s in streams if s["codec_type"] == "audio"]
-        return {**result, **clip(args, source, base, origin, tick, audio)}
-    result["timeBase"] = stream["time_base"]
+        return frames(args, source, base)
+    video = video_info(source, action)
     if action == "scan":
-        return {**result, **scan(args, source, base, origin, tick)}
-    times, stop = timeline(data, stream, origin)
-    result["sourceSha256"] = fingerprint
-    return frames(args, source, base, result, times, stop, {}, before)
+        result = scan(args, source, base, video.origin, video.tick)
+    else:
+        result = clip(args, source, base, video.origin, video.tick, video.audio)
+    return {**video.metadata, **result}
 
 
 if __name__ == "__main__":

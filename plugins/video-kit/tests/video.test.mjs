@@ -88,7 +88,7 @@ test("越界帧号和只有声音的原片分别指出原因", async () => {
   await assert.rejects(frames({...request, file: audio}), /视频轨|视频流/);
 });
 
-test("非零起点的变帧率片：闪帧、切镜和片尾静止候选能按原序号回查", async () => {
+test("变帧率片按原序号回查闪帧、切镜和片尾静止；只比较窗内相邻帧", async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "video-kit-"));
   const file = join(dir.path, "闪帧.mkv");
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
@@ -97,23 +97,19 @@ test("非零起点的变帧率片：闪帧、切镜和片尾静止候选能按�
   const input = {file, baseDir: dir.path};
   const result = await scan({...input, start: 0.04, end: 0.4, stillSeconds: 0.08});
   assert.equal(result.frameCount, 7);
-  assert.deepEqual(result.candidates.map(c => [c.kind, c.index, c.time, c.end]), [
-    ["anomaly", 2, 0.16, undefined], ["scene", 5, 0.28, undefined], ["still", 5, 0.28, 0.36],
+  assert.deepEqual(result.candidates.map(c => [c.kind, c.index, c.time]), [
+    ["anomaly", 2, 0.16], ["scene", 5, 0.28], ["still", 5, 0.28],
   ]);
+  const still = result.candidates.find(c => c.kind === "still");
+  assert.deepEqual([still.endIndex, still.end, still.duration], [7, 0.36, 0.08]);
   const take = await frames({...input, indices: result.candidates.map(c => c.index)});
   assert.deepEqual(take.images.map(i => i.time), [0.16, 0.28]);
   const single = await scan({...input, start: 0.16, end: 0.2});
   assert.deepEqual([single.frameCount, single.candidates], [1, []]);
-});
-
-test("窗外白帧不应掩盖窗内从黑到白的切镜", async () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "video-kit-"));
-  const file = join(dir.path, "white-black-white.mkv");
-  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
-    "nullsrc=s=16x16:r=25:d=0.12,geq=lum='if(eq(N,1),16,235)':cb=128:cr=128", "-c:v", "ffv1", file]);
-  const result = await scan({file, baseDir: dir.path, start: 0.04, end: 0.12});
-  assert.equal(result.frameCount, 2);
-  assert.deepEqual(result.candidates.map(c => [c.kind, c.index, c.time]), [["scene", 2, 0.08]]);
+  // 同一闪帧放到窗首，窗外的黑帧不能掩盖窗内白到黑的切镜。
+  const pair = await scan({...input, start: 0.16, end: 0.24});
+  assert.equal(pair.frameCount, 2);
+  assert.deepEqual(pair.candidates.map(c => [c.kind, c.index, c.time]), [["scene", 3, 0.2]]);
 });
 
 test("较多切镜只传路径，保留末次切镜的实际时间", async () => {
@@ -121,11 +117,15 @@ test("较多切镜只传路径，保留末次切镜的实际时间", async () =>
   const file = join(dir.path, "cuts.mkv");
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
     "nullsrc=s=16x16:r=25:d=2.72,geq=lum='16+200*mod(floor(N/2),2)':cb=128:cr=128", "-c:v", "ffv1", file]);
-  const result = await scan({file, baseDir: dir.path});
+  const input = {file, baseDir: dir.path};
+  const limit = await scan({...input, end: 2.64});
+  assert.equal(limit.candidates.length, 32);
+  const result = await scan(input);
   assert.equal(result.candidates, undefined);
   const cuts = JSON.parse(readFileSync(result.candidatesFile, "utf8"));
-  assert.deepEqual([result.candidatesCount, cuts.length], [33, 33]);
-  assert.deepEqual([cuts.at(-1).kind, cuts.at(-1).index, cuts.at(-1).time], ["scene", 66, 2.64]);
+  assert.equal(result.candidatesCount, 33);
+  assert.deepEqual(cuts.map(c => [c.kind, c.index, c.time]),
+    Array.from({length: 33}, (_, i) => ["scene", 2 * (i + 1), (i + 1) * 80 / 1000]));
 });
 
 test("续取复用原时间轴与 PNG，只补缺口；同路径、同大小换片也拒绝旧回执", async () => {
@@ -145,12 +145,17 @@ test("续取复用原时间轴与 PNG，只补缺口；同路径、同大小换�
   // 第三轮没请求 1；下一轮仍应复用 1，仅补被替换的 0。
   const damaged = third.images[0].file;
   const original = readFileSync(damaged);
-  writeFileSync(damaged, "changed");
+  const replacement = readFileSync(third.images[1].file);
+  writeFileSync(damaged, replacement); // 另一帧的有效 PNG，文件存在且能解码。
   const repaired = await frames({...input, receiptFile: third.receiptFile, indices: [0, 1]});
   assert.deepEqual([repaired.reusedCount, repaired.extractedCount], [1, 1]);
   assert.deepEqual(repaired.images[1], first.images[0]);
   assert.deepEqual(readFileSync(repaired.images[0].file), original);
-  assert.equal(readFileSync(damaged, "utf8"), "changed");
+  assert.deepEqual(readFileSync(damaged), replacement);
+  const clock = readFileSync(third.timelineFile);
+  writeFileSync(third.timelineFile, Buffer.concat([clock, Buffer.from(" ")]));
+  await assert.rejects(frames(request), /receiptFile.*时间轴/);
+  writeFileSync(third.timelineFile, clock);
   const different = readFileSync(input.file);
   different[different.length - 1] ^= 1;
   writeFileSync(input.file, different);

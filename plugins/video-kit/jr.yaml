@@ -1,6 +1,6 @@
 name: video-kit
 version: ./package.json#/version
-description: 按显示时点取原帧、邻帧或原速合封短片
+description: 初筛变化候选、按显示时点取原帧和邻帧、原速合封短片
 resources: [./video.py, ./README.md]
 
 exports:
@@ -15,7 +15,7 @@ exports:
         scan <request>:
           call: $scan
           description: 按实际时点找切镜、单帧突变和静止区间候选
-          help: file 必填；start/end 选窗。读 candidates 或 candidatesFile，按 index 补取邻帧。
+          help: file 必填；按原片秒选 [start,end) 窗内相邻帧。读 candidates 或 candidatesFile，按原片 index 补取邻帧。
           examples: [{request: scan.yaml}, {request: '-'}]
         frames <request>:
           call: $frames
@@ -36,8 +36,8 @@ exports:
       module: ./actions.mjs#scan
       description: 从缩小帧初筛切镜、单帧突变和静止区间
       help: |
-        按原片秒选 [start,end)。sceneThreshold、stillThreshold 为帧差分数，stillSeconds 为静止下限。
-        candidates 或 candidatesFile 给出 kind、index、time；按 index 用 frames 补邻帧核对。
+        按原片秒选 [start,end)。sceneThreshold 筛切镜和孤立的两次大帧差；stillThreshold、stillSeconds 筛静止区间。
+        candidates 给出 kind、index、time，超过 32 条时读 candidatesFile；按原片 index 用 frames 补邻帧核对。
       examples: [{file: shot.mp4, start: 1, end: 5, stillSeconds: 0.4}]
       schema:
         type: object
@@ -58,8 +58,19 @@ exports:
         required: [source, origin, streamIndex, timeBase, frameCount, candidatesCount]
         oneOf: [{required: [candidates]}, {required: [candidatesFile]}]
         properties:
-          candidates: {type: array, items: {type: object, required: [kind, index, time]}}
-          candidatesFile: {type: string}
+          frameCount: {type: integer, minimum: 1}
+          candidatesCount: {type: integer, minimum: 0}
+          candidates:
+            type: array
+            maxItems: 32
+            items:
+              type: object
+              required: [kind, index, time]
+              properties:
+                kind: {enum: [scene, anomaly, still]}
+                index: {type: integer, minimum: 0}
+                time: {type: number, minimum: 0}
+          candidatesFile: {type: string, minLength: 1}
     frames:
       module: ./actions.mjs#frames
       description: 取有序原帧和实际呈现时点
@@ -88,8 +99,11 @@ exports:
           receiptFile: {type: string, minLength: 1}
       resultSchema:
         type: object
-        required: [source, origin, outDir, receiptFile, images, mappings, intervals, reusedCount, extractedCount]
+        required: [source, origin, streamIndex, timeBase, sourceSha256, timelineFile, timelineSha256,
+                   outDir, receiptFile, images, mappings, intervals, reusedCount, extractedCount]
         properties:
+          reusedCount: {type: integer, minimum: 0}
+          extractedCount: {type: integer, minimum: 0}
           images:
             type: array
             minItems: 1

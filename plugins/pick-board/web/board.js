@@ -1,5 +1,5 @@
 import { quoteRange, renderText, selectedText } from "./annotations.js";
-import { imageURL, picture } from "./viewer.js";
+import { displayQuery, imagesChanged, imageURL, picture } from "./viewer.js";
 
 const $ = id => document.getElementById(id);
 const rail = $("rail"), deck = $("deck");
@@ -51,7 +51,7 @@ const modal = () => document.querySelector("dialog[open]");
 
 // 读写都只接收本批链接下的完整合并态。不要在盲选页展示可能带有路径的服务诊断。
 async function request(flags, changes) {
-  const query = flags ? "?source=" + Number(flags.source) + "&ai=" + Number(flags.ai) : "";
+  const query = displayQuery(board, flags);
   const options = { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) };
   if (changes) Object.assign(options, {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -80,7 +80,7 @@ function receipt() {
     const status = failure ? "同步失败" : incomplete ? "保存中…" : "已保存";
     $("status").textContent = done + "/" + board.groups.length + " 题 · " + statuses[board.status] + " · " + status;
     $("messages").firstElementChild.textContent = "本题与整批留言" + (group.note || board.note ? " •" : "");
-    $("edit-status").textContent = status + (failure ? "，请关闭后核对" : "");
+    $("edit-status").textContent = $("draft").validationMessage || status + (failure ? "，请关闭后核对" : "");
     $("ai").disabled = $("source").disabled = incomplete;
     for (const node of document.querySelectorAll(".write")) node.disabled = Boolean(busy);
     $("complete").disabled ||= board.status === "completed" && !incomplete;
@@ -111,13 +111,7 @@ async function load(flags = board, poll = false) {
   const id = ++epoch;
   reading = true;
   try {
-    let next = await request(flags);
-    if (epoch !== id || (poll && editing())) return;
-    // 纯明选默认展示来源，不代表用户授权揭晓后来追加的第一道盲题。
-    if (board?.groups.every(g => g.mode === "open") && next.groups.some(g => g.mode === "blind") &&
-        (next.source || next.ai)) {
-      next = await request({ source: false, ai: false });
-    }
+    const next = await request(flags);
     if (epoch !== id || (poll && editing())) return;
     if (poll && JSON.stringify(next) === JSON.stringify(board)) return;
     failure = null;
@@ -157,16 +151,17 @@ async function flush() {
   try {
     const next = await request(board, batch);
     pending.splice(0, writing);
+    const nextGroup = next.groups.find(g => g.id === group.id);
     const added = batch.find(c => c.add);
     if (added && added.group === group.id) {
-      view.active = next.groups.find(g => g.id === group.id).items.at(-1).id;
+      view.active = nextGroup.items.at(-1).id;
       view.filter = "all";
       view.compare = null;
     }
-    // 留言失焦时可能正在按下取舍按钮。回执不应重建按钮、打断这一次点击。
-    if (batch.every(c => "note" in c)) {
+    // 留言失焦时可能正按下取舍按钮。仅在图片也未变化时跳过重绘。
+    if (batch.every(c => "note" in c) && !imagesChanged(group, nextGroup)) {
       board = next;
-      group = board.groups.find(g => g.id === group.id);
+      group = nextGroup;
       receipt();
     } else show(next);
     if (added) scrollToActive();
@@ -639,9 +634,17 @@ function edit(item) {
   $("original-body").textContent = item?.body ?? "";
   const unsaved = item && pending.findLast(c => c.item === item.id && "edit" in c);
   draft.value = adding ? "" : unsaved ? unsaved.edit ?? item.body : bodyOf(item);
-  draft.oninput = adding ? null : () => save({ group: group.id, item: item.id, edit: draft.value }, true);
+  draft.setCustomValidity("");
+  receipt();
+  draft.oninput = adding ? null : () => {
+    const needsBody = !item.images.length && (group.mode === "blind" || !item.title.trim());
+    draft.setCustomValidity(needsBody && !draft.value.trim() ? "正文不能为空，空稿未保存" : "");
+    if (!draft.validity.valid) return receipt();
+    save({ group: group.id, item: item.id, edit: draft.value }, true);
+  };
   draft.onblur = flush;
   $("restore").onclick = () => {
+    draft.setCustomValidity("");
     draft.value = item.body;
     save({ group: group.id, item: item.id, edit: null });
   };

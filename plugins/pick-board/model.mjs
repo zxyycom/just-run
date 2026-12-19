@@ -36,13 +36,22 @@ export function nextNumber(state) {
 export const code = (prefix, n) => prefix + String(n).padStart(2, "0");
 export const marks = ["pending", "primary", "shortlist", "rejected"];
 
-export function candidate({ title = "", body = "", ai = "", source = "", editable, images = [], custom = false, group = "" }) {
+export function checkContent(mode, item) {
+  // 用户改稿可撤回，原文和当前展示内容都必须在未揭晓时可见。
+  if (item.images.length || (mode === "open" && item.title.trim())) return;
+  check(item.body.trim() && (item.edit ?? item.body).trim(),
+    mode === "blind" ? "盲选隐藏标题，请提供非空的公开正文或图片" : "候选至少提供正文、标题或图片");
+}
+
+export function candidate(mode, { title = "", body = "", ai = "", source = "", editable, images = [], custom = false }) {
   check(typeof editable === "boolean", "editable 需要布尔值");
-  check(text(title, "title").trim() || text(body, "body").trim() || images.length, "候选至少提供正文、标题或图片");
-  return {
-    title, body: text(body, "body"), ai: text(ai, "ai"), source: text(source, "source"), group, images,
+  const item = {
+    title: text(title, "title"), body: text(body, "body"), ai: text(ai, "ai"), source: text(source, "source"),
+    group: "", images,
     editable, custom, mark: "pending", note: "", tags: [], edit: null, annotations: [],
   };
+  checkContent(mode, item);
+  return item;
 }
 
 // 只有题目表、候选表按标识合并，排序、批注等列表整体替换。
@@ -59,16 +68,20 @@ function overlay(target, patch) {
       target[key] = structuredClone(value);
     }
   }
-  return target;
 }
 
-export function merged(doc, count = doc.diff.length) {
+// 写入时保留本段起点，用于计算同一方的净变化；读取只需要最终状态。
+export function merged(doc, writingAs) {
   const state = structuredClone(doc.initial);
-  for (const { by, ...patch } of doc.diff.slice(0, count)) {
+  const last = doc.diff.at(-1);
+  let base;
+  for (const segment of doc.diff) {
+    const { by, ...patch } = segment;
     choice(by, ["user", "agent"], "by");
+    if (segment === last && by === writingAs) base = structuredClone(state);
     overlay(state, patch);
   }
-  return state;
+  return { state, base };
 }
 
 function difference(base, result) {
@@ -86,22 +99,16 @@ function difference(base, result) {
   return delta;
 }
 
-export function revise(doc, by, change) {
-  const split = doc.diff.length - Number(doc.diff.at(-1)?.by === by);
-  const base = merged(doc, split);
-  const current = structuredClone(base);
-  if (split < doc.diff.length) {
-    const { by: _, ...patch } = doc.diff[split];
-    overlay(current, patch);
-  }
-  change(current);
-  const delta = difference(base, current);
+export function revise({ doc, state, base }, by, change) {
+  const split = base ? doc.diff.length - 1 : doc.diff.length;
+  const start = base ?? structuredClone(state);
+  change(state, doc.version);
+  const delta = difference(start, state);
   const tail = Object.keys(delta).length ? [{ by, ...delta }] : [];
   if (!isDeepStrictEqual(tail, doc.diff.slice(split))) {
     doc.diff.splice(split, Infinity, ...tail);
     doc.version++;
   }
-  return current;
 }
 
 export function progress(doc, state) {
@@ -119,14 +126,19 @@ export function answer(group) {
   return entries.some(([id, item]) => !none.has(id) && item.mark !== "pending") ? "answered" : "unanswered";
 }
 
+const annotationFields = {
+  text: ["quote", "start", "end", "before", "after"],
+  point: ["image", "x", "y"],
+  rect: ["image", "x", "y", "w", "h"],
+};
+const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
+
 function annotations(list, item) {
   check(Array.isArray(list), "annotations 需要数组");
   const ids = new Set();
   for (const a of list) {
-    const common = ["type", "id", "note", "tags"];
-    const extra = { text: ["quote", "start", "end", "before", "after"], point: ["image", "x", "y"], rect: ["image", "x", "y", "w", "h"] };
-    const type = choice(a?.type, Object.keys(extra), "批注 type");
-    fields(a, [...common, ...extra[type]], "批注");
+    const type = choice(a?.type, Object.keys(annotationFields), "批注 type");
+    fields(a, ["type", "id", "note", "tags", ...annotationFields[type]], "批注");
     check(!ids.has(text(a.id, "批注 id", true)), "批注 id 重复");
     ids.add(a.id);
     text(a.note, "批注 note");
@@ -138,7 +150,6 @@ function annotations(list, item) {
       check(Number.isSafeInteger(a.start) && Number.isSafeInteger(a.end) && a.start >= 0 && a.end > a.start, "文字选区无效");
     } else {
       check(Number.isInteger(a.image) && item.images[a.image], "批注图片序号无效");
-      const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
       check(unit(a.x) && unit(a.y), "点位须在原图 0–1 范围");
       if (type === "rect") check(unit(a.w) && unit(a.h) && a.w > 0 && a.h > 0 &&
         a.x + a.w <= 1 + Number.EPSILON && a.y + a.h <= 1 + Number.EPSILON, "批注框为空或越界");
@@ -165,6 +176,7 @@ function editItem(group, change) {
   if ("edit" in change) {
     check(item.editable, "此候选未开放改写");
     item.edit = change.edit === null ? null : text(change.edit, "edit");
+    checkContent(group.mode, item);
   }
 }
 
@@ -177,7 +189,7 @@ function editGroup(state, change) {
   if ("add" in change) {
     check(group.custom, "此题未开放自填");
     fields(change.add, ["title", "body"], "自填候选");
-    group.items[code("M", nextNumber(state))] = candidate({ ...change.add, custom: true, editable: true });
+    group.items[code("M", nextNumber(state))] = candidate(group.mode, { ...change.add, custom: true, editable: true });
   }
   if ("none" in change) {
     check(typeof change.none === "boolean", "none 需要布尔值");
@@ -201,19 +213,17 @@ function editGroup(state, change) {
   }
 }
 
-export function feedback(doc, changes) {
+export function feedback(state, version, changes) {
   check(Array.isArray(changes) && changes.length, "changes 需要非空数组");
-  return revise(doc, "user", state => {
-    for (const [index, change] of changes.entries()) {
-      if (change && Object.hasOwn(change, "group")) editGroup(state, change);
-      else if (change?.complete === true) {
-        fields(change, ["complete"], "完成确认");
-        check(index === changes.length - 1, "请在最后一条改动确认完成");
-        if (index || state.completedVersion !== doc.version) state.completedVersion = doc.version + 1;
-      } else {
-        fields(change, ["note"], "整批改动");
-        state.note = text(change.note, "note");
-      }
+  for (const [index, change] of changes.entries()) {
+    if (change && Object.hasOwn(change, "group")) editGroup(state, change);
+    else if (change?.complete === true) {
+      fields(change, ["complete"], "完成确认");
+      check(index === changes.length - 1, "请在最后一条改动确认完成");
+      if (index || state.completedVersion !== version) state.completedVersion = version + 1;
+    } else {
+      fields(change, ["note"], "整批改动");
+      state.note = text(change.note, "note");
     }
-  });
+  }
 }

@@ -26,9 +26,9 @@ async function probe(origin) {
 
 export async function link({ mapFile, doc }) {
   const port = Number(process.env.PICK_BOARD_PORT ?? 41789);
-  check(Number.isInteger(port) && port >= 1024 && port <= 65535, "PICK_BOARD_PORT 需要 1024–65535 的整数");
   const origin = "http://127.0.0.1:" + port;
   try {
+    check(Number.isInteger(port) && port >= 1024 && port <= 65535, "PICK_BOARD_PORT 需要 1024–65535 的整数");
     try {
       await probe(origin);
     } catch (error) {

@@ -37,20 +37,13 @@ export function selectedText(root, range) {
   };
 }
 
-// 同一句出现多次时，不能仅凭旧下标把评论转给另一处。
-export function locateQuote(text, { start, end, quote, before, after }) {
+// 即便改稿后只剩一个同文，也可能删掉的正是原来那处。
+export function locateQuote(text, { quote, before, after }) {
   if (!quote) return null;
-  const matchesContext = pos => text.endsWith(before, pos) && text.startsWith(after, pos + quote.length);
-  const first = text.indexOf(quote);
-  if (first < 0) return null;
-  if (text.indexOf(quote, first + 1) < 0) return first;
-  let found = text.slice(start, end) === quote && matchesContext(start) ? start : null;
-  for (let pos = first; pos >= 0; pos = text.indexOf(quote, pos + 1)) {
-    if (pos === found || !matchesContext(pos)) continue;
-    if (found !== null) return null;
-    found = pos;
-  }
-  return found;
+  const context = before + quote + after;
+  const first = text.indexOf(context);
+  if (first < 0 || text.indexOf(context, first + 1) >= 0) return null;
+  return first + before.length;
 }
 
 export function quoteRange(root, annotation) {

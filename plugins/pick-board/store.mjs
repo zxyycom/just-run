@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { check, code, marks, merged, text } from "./model.mjs";
+import { check, code, marks, merged, revise, text } from "./model.mjs";
 import { mime } from "./sources.mjs";
 
 const format = "pick-board/1";
@@ -45,24 +45,25 @@ function validate(state, version) {
   for (let n = 1; n <= ids.size; n++) valid(ids.has(code("M", n)));
 }
 
-export function load(mapFile, { batchId, version } = {}) {
-  let doc, state;
+export function load(mapFile, { batchId, version } = {}, writingAs) {
+  let doc, snapshot;
   try {
     doc = JSON.parse(readFileSync(mapFile, "utf8"));
     check(doc.format === format && typeof doc.batchId === "string" && doc.batchId.length === 36 &&
       Number.isSafeInteger(doc.version) && doc.version >= 0 && Array.isArray(doc.diff), "格式不是 " + format);
-    state = merged(doc);
-    validate(state, doc.version);
+    snapshot = merged(doc, writingAs);
+    validate(snapshot.state, doc.version);
   } catch (error) {
-    throw new Error("无法读取评选映射 " + mapFile + "：" + error.message, { cause: error });
+    const reason = error instanceof SyntaxError ? "JSON 格式错误" : error.message;
+    throw new Error("无法读取评选映射 " + mapFile + "：" + reason, { cause: error });
   }
   check(batchId === undefined || doc.batchId === batchId, "此位置已换成另一批评选，请核对映射并重新打开", 409);
   check(version === undefined || doc.version === version, "保存版本已变化，请刷新核对后再提交", 409);
-  return { mapFile, doc, state };
+  return { mapFile, doc, ...snapshot };
 }
 
 // 所有写入口共用文件锁；锁内重读和校验，不以旧快照覆盖其他进程的改动。
-export async function update(mapFile, expected, change) {
+export async function update(mapFile, expected, by, change) {
   const lock = mapFile + ".lock";
   for (let i = 0; ; i++) {
     try {
@@ -75,9 +76,10 @@ export async function update(mapFile, expected, change) {
     }
   }
   try {
-    const { doc } = load(mapFile, expected);
+    const batch = load(mapFile, expected, by);
+    const { doc, state } = batch;
     const previous = doc.version;
-    const state = change(doc);
+    revise(batch, by, change);
     if (doc.version !== previous) {
       validate(state, doc.version);
       const temp = mapFile + "." + randomUUID() + ".tmp";

@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { extname, resolve } from "node:path";
-import { candidate, check, choice, code, fields, find, nextNumber, strings, text } from "./model.mjs";
+import { candidate, check, checkContent, choice, code, fields, find, nextNumber, strings, text } from "./model.mjs";
 
 const types = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
@@ -18,9 +18,9 @@ function stamp(file) {
   }
 }
 
-export function imageStatus(image) {
+export function imageInfo(image) {
   const now = stamp(image.file);
-  return !now ? "missing" : now === image.stamp ? "ok" : "changed";
+  return { stamp: now, status: !now ? "missing" : now === image.stamp ? "ok" : "changed" };
 }
 
 function image(entry, base) {
@@ -61,7 +61,7 @@ function addItems(group, entries, base, first) {
     check(!("file" in entry && "images" in entry), "候选 file 和 images 二选一");
     const images = "file" in entry ? [entry.file] : entry.images ?? [];
     check(Array.isArray(images), "images 需要图片列表");
-    blocks.at(-1).items.push(candidate({
+    blocks.at(-1).items.push(candidate(group.mode, {
       ...entry, editable: entry.editable ?? group.editable, images: images.map(file => image(file, base)),
     }));
   }
@@ -116,14 +116,14 @@ export function appendTo(state, input, base) {
   if ("updates" in input) {
     check(Array.isArray(input.updates), "updates 需要数组");
     for (const change of input.updates) {
-      const perItem = Object.hasOwn(change, "item");
+      const perItem = change && Object.hasOwn(change, "item");
       const keys = ["title", "ai", perItem ? "body" : "description"];
       fields(change, ["group", ...(perItem ? ["item"] : []), ...keys], "说明更新");
       const group = find(state.groups, change.group, "题目");
       const entry = perItem ? find(group.items, change.item, "候选") : group;
       check(!entry.custom || !perItem, "不可代改用户自填项");
       for (const key of keys) if (key in change) entry[key] = text(change[key], key);
-      if (perItem) check(entry.body.trim() || entry.title.trim() || entry.images.length, "候选内容不可为空");
+      if (perItem) checkContent(group.mode, entry);
     }
   }
 }

@@ -1,11 +1,12 @@
-import { randomBytes } from "node:crypto";
+import { hash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { createReadStream } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { createServer } from "node:http";
 import { isAbsolute } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { answer, check, feedback, fields, progress } from "./model.mjs";
-import { imageStatus, mime } from "./sources.mjs";
+import { imageInfo, mime } from "./sources.mjs";
 import { load, update } from "./store.mjs";
 
 const assets = {
@@ -28,8 +29,9 @@ function snapshot({ doc, state }, params) {
         body: item.body, edit: item.edit, editable: item.editable, custom: item.custom,
         mark: item.mark, tags: item.tags, note: item.note, annotations: item.annotations,
         images: item.images.map((image, index) => {
-          const status = imageStatus(image);
-          return { url: "./image/" + id + "/" + index + "?v=" + status, status, file: source ? image.file : "" };
+          const { stamp, status } = imageInfo(image);
+          const version = stamp ? hash("sha256", stamp, "base64url").slice(0, 16) : "missing";
+          return { url: "./image/" + id + "/" + index + "?v=" + version, status, file: source ? image.file : "" };
         }),
       })),
     })),
@@ -60,10 +62,7 @@ function send(res, result, status = 200) {
 async function stream(res, file, type) {
   const input = createReadStream(file);
   // 打开成功后才写响应头；文件缺失时仍能返回 404，不向浏览器泄露路径。
-  await new Promise((resolve, reject) => {
-    input.once("open", resolve);
-    input.once("error", reject);
-  });
+  await once(input, "open");
   res.writeHead(200, { "Content-Type": type });
   await pipeline(input, res);
 }
@@ -79,7 +78,9 @@ async function route(req, res, links) {
   if (get && url.pathname === "/health") return send(res, { service: "pick-board/1" });
   if (req.method === "POST" && url.pathname === "/register") {
     check(!headers.origin && !headers["sec-fetch-site"] && headers["x-pick-board"] === "1", "仅允许本机命令注册", 403);
-    const { mapFile, batchId } = await json(req);
+    const input = await json(req);
+    fields(input, ["mapFile", "batchId"], "注册");
+    const { mapFile, batchId } = input;
     check(typeof mapFile === "string" && isAbsolute(mapFile) && typeof batchId === "string", "需要映射绝对路径和批次标识");
     const file = await realpath(mapFile);
     load(file, { batchId });
@@ -100,7 +101,8 @@ async function route(req, res, links) {
     const input = await json(req);
     fields(input, ["version", "changes"], "保存");
     check(Number.isSafeInteger(input.version), "需要保存版本 version");
-    const result = await update(file, { batchId, version: input.version }, doc => feedback(doc, input.changes));
+    const result = await update(file, { batchId, version: input.version }, "user",
+      (state, version) => feedback(state, version, input.changes));
     return send(res, snapshot(result, url.searchParams));
   }
   const image = /^image\/(M\d+)\/(\d+)$/.exec(name);
@@ -108,7 +110,7 @@ async function route(req, res, links) {
     const { state } = load(file, { batchId });
     const group = Object.values(state.groups).find(group => Object.hasOwn(group.items, image[1]));
     const original = group?.items[image[1]].images[Number(image[2])];
-    check(original && imageStatus(original) !== "missing", "原图不可用", 404);
+    check(original && imageInfo(original).status !== "missing", "原图不可用", 404);
     return stream(res, original.file, mime(original.file));
   }
   check(false, "不存在此接口", 404);

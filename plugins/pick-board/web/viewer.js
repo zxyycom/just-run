@@ -1,5 +1,21 @@
 import { pointAt, rectangle } from "./annotations.js";
 
+// 只发送偏离默认值的选择。纯明选时默认开，不等于已确认揭晓未来的盲题。
+export function displayQuery(board, flags = board) {
+  if (!board) return "";
+  const defaultOn = board.groups.every(group => group.mode === "open");
+  const params = new URLSearchParams();
+  for (const key of ["source", "ai"]) {
+    if (flags[key] !== defaultOn) params.set(key, flags[key] ? "1" : "0");
+  }
+  return params.size ? "?" + params : "";
+}
+
+export function imagesChanged(group, next) {
+  return group.items.some((item, i) => item.images.some((image, j) =>
+    image.url !== next.items[i].images[j].url));
+}
+
 export function imageURL(image) {
   if (image.status === "missing" || !image.url.startsWith("./image/")) return null;
   const url = new URL(image.url, location.href);

@@ -17,6 +17,7 @@
       "261217-separate-generation-from-providers": "sha256:ec22818ab06b0e06748573d61b253e83fea9f749ec1fd4ba06d8782ff6ff112a",
       "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee",
       "261218-choose-data-handoff-by-capability": "sha256:835567f8c1a8844cf465db3450cc8d6d8416338f30718e9fbc905a7fba3db602",
+      "261218-compose-resources-in-scheduler-core": "sha256:d2de8393106ee311fa6da03f6d9c121544a17d66c4b63b69a63a68a0cb5d957e",
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
       "261218-design-for-the-next-consumer": "sha256:9ab7c9d26f8aeb602f9da308ea9be5f3ac4f3cced8aa0f6d99751baebbe74f68",
       "261218-manage-instance-lifetimes-by-environment": "sha256:aad7d30b987c290d37c1fc5cf672f33ed259588849d5373fdaa4291b1724e351",
@@ -32,7 +33,12 @@
       "261218-share-immutable-binding-revisions": "sha256:de4f30defe729c811ff7d1c14ffb65ef4e0872532f759797df8fa43ed3e3c316",
       "261218-submit-triggered-work-through-host": "sha256:5566cd2200dec04eee474d18515faebaeaae4466e2b9721b6a7a7e7e5f0c5170",
       "261218-use-capability-based-data-providers": "sha256:272a9825d5d5baa2c96fb316c3ee7690125b58d090baf251ad68f70d56cc5710",
-      "261218-use-source-without-publishing": "sha256:bef09517e5933a4dc1cb471beeeaa939494addd0b17a5010ceab6c08abfe326a"
+      "261218-use-source-without-publishing": "sha256:bef09517e5933a4dc1cb471beeeaa939494addd0b17a5010ceab6c08abfe326a",
+      "261219-account-for-instance-usage-separately": "sha256:9d76b79f9f7d41247eb5d647a62f8b1c25e53fd5713493d3059702651e347cfe",
+      "261219-analyze-cost-before-tuning": "sha256:77dd51517ec3815a9da8f4342b99bec13cf4ecaa2f749d08e650aca77a9d3fbb",
+      "261219-apply-capacity-at-admission": "sha256:20155493327a9f25a74464d486455e63fffee5861d67be76d2de8e16bac702ea",
+      "261219-drive-scheduler-as-passive-state": "sha256:02010c96823ff7542e3a88111e05ccac02989655fcdff43eb22ed06ff2b6387c",
+      "261219-prioritize-queued-resource-requests": "sha256:55a5babd40efc74d50db4d857afe8797a89a422e329ed0314c265b4cecf3334b"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -235,6 +241,23 @@
         "handoff",
         "just-run",
         "performance"
+      ],
+      "relations": []
+    },
+    "261218-compose-resources-in-scheduler-core": {
+      "name": "compose-resources-in-scheduler-core",
+      "sourcePath": "261218-compose-resources-in-scheduler-core.md",
+      "title": "由调度内核提供资源组合，调用方映射资源名",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-18T17:45:08Z",
+      "purpose": "让同一动作在不同资源约束下运行，直接使用调度内核的宿主也能复用组合规则",
+      "background": "批次上限只是多份资源约束的一种用法，把展开写在 JR 或动作内部会重复实现并绑定业务场景",
+      "decision": "调用方绑定逻辑资源名，scheduler-core 按定义准备单位占用映射，准入算法统一处理实际资源向量",
+      "tags": [
+        "just-run",
+        "quotas",
+        "scheduling"
       ],
       "relations": []
     },
@@ -518,6 +541,93 @@
         "just-run",
         "project-authoring",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261219-account-for-instance-usage-separately": {
+      "name": "account-for-instance-usage-separately",
+      "sourcePath": "261219-account-for-instance-usage-separately.md",
+      "title": "按实例和动作各自的占用期记账",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-19T02:37:41Z",
+      "purpose": "让共享实例长期持有资源，单次调用只负责自己的额外用量",
+      "background": "初始化结束不代表资源释放，按每个使用者重复计费又会高估共享占用",
+      "decision": "同一资源池统一准入，实例持有量与调用增量分开，按实际释放结果归还",
+      "tags": [
+        "just-run",
+        "lifecycle",
+        "quotas",
+        "scheduling"
+      ],
+      "relations": []
+    },
+    "261219-analyze-cost-before-tuning": {
+      "name": "analyze-cost-before-tuning",
+      "sourcePath": "261219-analyze-cost-before-tuning.md",
+      "title": "先分析复杂度，再用实测决定优化取舍",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-19T02:37:41Z",
+      "purpose": "让每次调整都能说明工作量如何增长，按实际收益选择实现",
+      "background": "小样本耗时会掩盖争用放大，单层提速也可能被复制、通知或保存抵消",
+      "decision": "先核对规模、最坏路径与操作次数，再比较运行常数、内存和端到端成本",
+      "tags": [
+        "architecture",
+        "just-run",
+        "performance"
+      ],
+      "relations": []
+    },
+    "261219-apply-capacity-at-admission": {
+      "name": "apply-capacity-at-admission",
+      "sourcePath": "261219-apply-capacity-at-admission.md",
+      "title": "容量调整只约束新申请，不追溯已获配占用",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-19T02:26:15Z",
+      "purpose": "让共享和局部额度在零容量、降额与运行中调额时遵循同一规则",
+      "background": "用零容量表达暂停会让超限请求无限等待，降低上限也不能证明运行项已经释放资源",
+      "decision": "区分容量与余量，超限申请失败，既有占用沿用原票据，临时停发用显式暂停",
+      "tags": [
+        "just-run",
+        "quotas",
+        "scheduling"
+      ],
+      "relations": []
+    },
+    "261219-drive-scheduler-as-passive-state": {
+      "name": "drive-scheduler-as-passive-state",
+      "sourcePath": "261219-drive-scheduler-as-passive-state.md",
+      "title": "由宿主驱动被动、确定的调度状态机",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-19T02:26:15Z",
+      "purpose": "让本地与常驻宿主按同一套资源约束和优先级作出可核对的准入决定",
+      "background": "调度内核看不到外部工作是否结束，策略选择和释放结果需要有明确来源",
+      "decision": "宿主串行输入变更，内核判定准入并记录占用，插件和宿主负责实际执行与回收",
+      "tags": [
+        "hosting",
+        "just-run",
+        "scheduling"
+      ],
+      "relations": []
+    },
+    "261219-prioritize-queued-resource-requests": {
+      "name": "prioritize-queued-resource-requests",
+      "sourcePath": "261219-prioritize-queued-resource-requests.md",
+      "title": "先分配给能满足的排队申请，立即调整只取余量",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-19T02:37:41Z",
+      "purpose": "让必须取得资源的工作有序推进，允许其他工作只尝试一次",
+      "background": "通知所有等待者重试会反复争抢同一份额度，立即尝试又不应承担整队扫描",
+      "decision": "初次派发与动态排队共用准入，排队获配即记账，立即调整不入队，等待通知不预留额度",
+      "tags": [
+        "admission",
+        "just-run",
+        "quotas",
+        "scheduling"
       ],
       "relations": []
     }

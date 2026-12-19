@@ -6,6 +6,8 @@
 
 | 问题 | 决策 | 当前用法 |
 | --- | --- | --- |
+| 谁驱动调度、派发工作和回收资源？ | [由宿主驱动被动、确定的调度状态机](records/decisions/261219-drive-scheduler-as-passive-state.md) | [内核与宿主](../vendor/scheduler-core/README.md) · [调整占用](plugins.md#占用失败与接续) |
+| 如何判断性能问题值得优化？ | [先分析复杂度，再用实测决定优化取舍](records/decisions/261219-analyze-cost-before-tuning.md) | [核对工作量与性能](development.md#核对工作量与性能) |
 | 业务逻辑和使用方的选择怎么分？ | [用第二个项目检验工具能否复用](records/decisions/261218-design-for-the-next-consumer.md) | [换一个命令名](../README.md#在另一个项目里复用) · [替换存储动作](../examples/plugin-callbacks.md#换一个存储动作) |
 | 换版时谁仍能使用原绑定？ | [同一环境按不可变修订共享绑定](records/decisions/261218-share-immutable-binding-revisions.md) | [托管切换](hosting.md#切换新提交的绑定) · [恢复验证](../workflows/host.ts) |
 | 普通调用也要先查询槽位吗？ | [分开服务提交、声明查询和本地文件交接](records/decisions/261218-separate-submission-from-input-transfer.md) | [提交](hosting.md#用动作提交和查询) · [文件授权](hosting.md#传入文件与取件) |
@@ -35,6 +37,10 @@
 
 ## 已采用的后续方向
 
+- [由调度内核提供资源组合，调用方映射资源名](records/decisions/261218-compose-resources-in-scheduler-core.md)：动作只声明需求，调度环境定义换算，批次只是一种任务分组。
+- [容量调整只约束新申请，不追溯已获配占用](records/decisions/261219-apply-capacity-at-admission.md)：零容量拒绝新增正需求，暂停另行表达；降额保留原票据和占用。
+- [先分配给能满足的排队申请，立即调整只取余量](records/decisions/261219-prioritize-queued-resource-requests.md)：排队成功即获配，重试通知不代表已取得资源。
+- [按实例和动作各自的占用期记账](records/decisions/261219-account-for-instance-usage-separately.md)：共享实例的长期占用只记一次，各次调用单独结算额外用量。
 - [把 JR 自己的 YAML 作为其他项目的范本](records/decisions/261217-treat-jr-yaml-as-a-project-example.md)：修改根清单或示例时，按[清单维护规则](development.md#维护根清单)在普通项目中验证。
 
 ## 候选决策

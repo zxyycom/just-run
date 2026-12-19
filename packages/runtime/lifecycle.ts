@@ -57,6 +57,13 @@ function defer(stack: Cleanup[], cleanup: Cleanup) {
   stack.push(cleanup);
 }
 
+async function unwind(node: Instance, stack: Cleanup[], stage: "cleanup" | "release", errors: unknown[]) {
+  for (const cleanup of stack.reverse()) {
+    try { await cleanup(); } catch (cause) { errors.push(failure(node, stage, cause)); }
+  }
+  stack.length = 0;
+}
+
 // 解除等待不会取消另一个持有者正在使用的初始化。
 async function wait(ready: Promise<void>, signal: AbortSignal) {
   const cancelled = Promise.withResolvers<never>();
@@ -97,20 +104,21 @@ export function createLifecycle<T extends object>(bindings: {
   }
   const checked = new Set<string>();
   const path = new Set<string>();
-  function check(name: string) {
-    if (checked.has(name)) return;
+  function check(name: string): Definition {
+    const binding = definitions.get(name);
+    if (!binding) throw new Error("未绑定依赖：" + [...path, name].join(" -> "));
+    if (checked.has(name)) return binding;
     if (path.has(name)) throw new Error("生命周期依赖环：" + [...path, name].join(" -> "));
     path.add(name);
-    const binding = definitions.get(name);
-    if (!binding) throw new Error("未绑定依赖：" + [...path].join(" -> "));
     for (const dep of binding.dependsOn) {
-      check(dep);
-      if (binding.scope === "environment" && definitions.get(dep)!.scope === "use") {
+      const child = check(dep);
+      if (binding.scope === "environment" && child.scope === "use") {
         throw new Error(name + "：共享实例不能持有使用期依赖 " + dep);
       }
     }
     path.delete(name);
     checked.add(name);
+    return binding;
   }
   for (const name of definitions.keys()) check(name);
 
@@ -209,12 +217,9 @@ export function createLifecycle<T extends object>(bindings: {
         errors.push(failure(node, binding.create ? "stop" : "disconnect", cause));
       }
     }
-    for (const cleanup of node.cleanups.reverse()) {
-      try { await cleanup(); } catch (cause) { errors.push(failure(node, "cleanup", cause)); }
-    }
+    if (node.cleanups.length) await unwind(node, node.cleanups, "cleanup", errors);
     for (const child of [...node.dependencies.values()].reverse()) await drop(child, node, errors, failed);
     node.dependencies.clear();
-    node.cleanups.length = 0;
     live.delete(node);
     if (shared.get(node.name) === node) shared.delete(node.name);
     stopped.resolve();
@@ -245,10 +250,7 @@ export function createLifecycle<T extends object>(bindings: {
 
     async function finish() {
       const errors: unknown[] = [];
-      for (const cleanup of cleanups.reverse()) {
-        try { await cleanup(); } catch (cause) { errors.push(failure(node, "release", cause)); }
-      }
-      cleanups.length = 0;
+      if (cleanups.length) await unwind(node, cleanups, "release", errors);
       await drop(node, client, errors, receivedFailure);
       clients.delete(release);
       if (signal?.aborted && !closing) cancelledErrors.push(...errors);

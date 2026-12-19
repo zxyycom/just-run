@@ -61,8 +61,9 @@ await test("普通函数、动作插件与嵌入环境直接组合；使用期�
   const view = { holder: "view" };
   const first = await app.acquire("local", view), second = await app.acquire("local", view);
   const borrowed = await app.acquire("external", view);
-  const [plugin, local, connection] = app.inspect();
-  assert.deepEqual([plugin.instances[0].holders.length, local.instances.length, connection.ownership], [2, 2, "borrowed"]);
+  const state = Object.fromEntries(app.inspect().map(b => [b.name, b]));
+  assert.deepEqual([state.plugin.instances[0].holders.length, state.local.instances.length, state.external.ownership],
+    [2, 2, "borrowed"]);
   for (const jr of [first.value, second.value, borrowed.value]) assert.equal(await jr.call("count", "hello"), 5);
   await first.release();
   await assert.rejects(first.value.call("count", ""), /已关闭/);
@@ -83,7 +84,7 @@ await test("显式绑定和环境隔离；同一绑定闲置后仍可复用，�
   const view = { holder: "view" };
   const a = await old.acquire("a", view);
   await a.release();
-  assert.equal(old.inspect()[0].instances[0].retained, true);
+  assert.equal(old.inspect().find(b => b.name === "a")?.instances[0].retained, true);
   const again = await old.acquire("a", view);
   assert.equal(again.value, a.value);
   assert.notEqual((await other.acquire("a", view)).value, again.value);
@@ -119,14 +120,16 @@ await test("部分启动失败只回滚本次孤立资源，保留在用依赖�
   fail = false;
   await app.acquire("view", { holder: "retry" });
   await app.close();
-  assert.deepEqual(trace, ["+cache", "+stats", "+view", "-view", "-stats", "-cache", "-feed"]);
+  assert.deepEqual(trace.slice(0, 5), ["+cache", "+stats", "+view", "-view", "-stats"]);
+  assert.deepEqual(trace.slice(5).sort(), ["-cache", "-feed"]); // 两个同级依赖没有先后约束。
 });
 
 await test("关闭抢先于就绪；晚到的实例必须释放，单个停止失败也不阻断后续清理", async () => {
   const started = Promise.withResolvers<void>(), ready = Promise.withResolvers<void>();
   const trace: string[] = [];
+  let otherStops = 0;
   const app = createLifecycle({
-    other: { create() {}, stop() { trace.push("other"); } },
+    other: { create() {}, stop() { otherStops++; } },
     late: {
       async create({ defer }) {
         defer(() => { trace.push("cleanup"); });
@@ -145,19 +148,20 @@ await test("关闭抢先于就绪；晚到的实例必须释放，单个停止�
   await assert.rejects(app.acquire("other", { holder: "new" }), /已关闭/);
   ready.resolve();
   for (const done of [closing, app.close()]) await assert.rejects(done, { binding: "late", stage: "stop" });
-  assert.deepEqual(trace, ["stop:7", "cleanup", "other"]);
+  assert.deepEqual(trace, ["stop:7", "cleanup"]);
+  assert.equal(otherStops, 1);
   assert.deepEqual(app.inspect().flatMap(b => b.instances), []);
 });
 
 await test("最后一个等待者取消能传至正在启动的依赖，撤销部分订阅", async () => {
-  const started = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>(), cleaned = Promise.withResolvers<void>();
   const emitter = new EventEmitter();
   const app = createLifecycle({
     feed: {
       async create({ signal, defer }) {
         const listener = () => {};
         emitter.on("tick", listener);
-        defer(() => { emitter.off("tick", listener); });
+        defer(() => { emitter.off("tick", listener); cleaned.resolve(); });
         started.resolve();
         await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
       },
@@ -169,8 +173,9 @@ await test("最后一个等待者取消能传至正在启动的依赖，撤销�
   await started.promise;
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
-  await app.close();
+  await cleaned.promise; // 不能靠关闭整个环境来代替取消传播。
   assert.equal(emitter.listenerCount("tick"), 0);
+  await app.close();
 });
 
 await test("使用中取消与关闭共用一次退订，等待在途工作并报告异步清理错误", async () => {

@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | 点的颜色、区域的明暗 | `measure`：原件、点或裁框，可给底色 | RGBA、亮度和分区统计 | 原像素裁片、指定底色合成 |
 | 透明边缘是否干净 | `measure`：带透明通道的原件 | 原始 alpha 范围和分布 | 黑白底并排、灰度蒙版 |
-| 哪些帧值得复查 | `measure`：按需选 `metrics` | 清晰度、曝光两端占比、RGB 分布、非透明框 | 结合原件核实 |
+| 哪些帧值得复查 | `measure`：按需选 [下列指标](#可选画质指标) | 清晰度、曝光两端占比、RGB 分布、非透明框 | 可另取裁片复核 |
 | 一组图里有无近重复 | `duplicates`：至少两张，可不同尺寸 | 达到相似度下限的图片对 | 仅给候选，不改原件 |
 | 同取景返修改在哪里 | `compare`：同尺寸前后图，可给保护蒙版 | 变化框、像素数、保护区变化量、逐对差分 | 同尺度前后裁片、叠图、差图 |
 | 哪侧停住、何时折返 | `flow`：有序图像对或帧序列 | 带符号位移、分区幅值、轨迹、有效像素数 | 将数据交给 Plot Kit 画箭头或热图 |
@@ -50,14 +50,14 @@ metrics: [sharpness, exposure, color, alphaBounds]
 background: "#808080"
 ```
 
-只计算列出的指标，结果与 `brightness` 同级。除透明框外沿用取色时的底色。清晰度和曝光还会按 `grid` 分区单独计算。
+在 `metrics` 中列出所需指标，按名称从 `items[i]` 读取，例如 `items[0].exposure.darkFraction`。除 `alphaBounds` 外，指标沿用取色时的底色。`sharpness` 和 `exposure` 还会在 `items[i].regions` 中按 `grid` 分区计算。
 
 | 指标 | 返回值和读法 |
 | --- | --- |
 | `sharpness` | 8 位灰度的拉普拉斯响应方差，另需光流所用的 NumPy 和 OpenCV。同尺度同内容下越大通常边缘越清楚，噪点也会抬高数值 |
 | `exposure` | `darkFraction` 是灰度 ≤ 5 的像素占比，`brightFraction` 是 ≥ 250 的像素占比，均为 0–1。黑白背景也计入 |
 | `color` | `r,g,b` 各 16 个计数，依次对应 0–15、16–31、…、240–255，各通道计数和等于裁区面积 |
-| `alphaBounds` | 原件 alpha 大于 0 的像素外接框，含半透明边缘，使用原图坐标；全透明返回 `null` |
+| `alphaBounds` | 裁区内原件 alpha 大于 0 的像素外接框，含半透明边缘，使用原图坐标；裁区全透明返回 `null` |
 
 ## compare：逐对差分
 
@@ -70,9 +70,9 @@ views: [before, after, overlay, diff]
 outDir: changes
 ```
 
-按原始 8 位 RGBA，取每像素最大的通道绝对差。严格大于 `threshold`（默认 0，范围 0–255）才计入 `changedPixels` 和原图变化框 `bbox`，无变化时框为 `null`。`meanDelta`、`maxDelta` 不扣阈值。`protected` 单列同尺寸灰度蒙版中纯黑保护区的统计。`regions` 提供同一时间段内各分区的差分。`views` 可取前、后裁片、各半叠图、最大通道差灰度图。未对齐和有损编码也会造成变化。
+按原始 8 位 RGBA，取每像素最大的通道绝对差。严格大于 `threshold`（默认 0，范围 0–255）才计入 `changedPixels` 和原图变化框 `bbox`，无变化时框为 `null`。`meanDelta`、`maxDelta` 不扣阈值。`protected` 单列同尺寸灰度蒙版中纯黑保护区的统计。`pairs[].regions` 按 `grid` 给出各分区的差分。`views` 可取前、后裁片、各半叠图、最大通道差灰度图。未对齐和有损编码也会造成变化。
 
-可选 `perceptual: true` 在 `pairs[].similarity` 附加整幅裁区的视觉近似分数，不受保护蒙版和差分阈值影响。算法同下。
+可选 `perceptual: true` 在 `pairs[].similarity` 附加整幅裁区的视觉近似分数，不受保护蒙版和差分阈值影响。与 [近重复筛查](#duplicates全组近重复候选)使用同一算法。
 
 ## duplicates：全组近重复候选
 
@@ -81,7 +81,7 @@ images: [a.png, b.jpg, a-small.png]
 minSimilarity: 0.95
 ```
 
-运行 `jr image duplicates request.yaml` 或调用 `$image.duplicates`。按后图、前图的输入顺序两两比较，允许不同尺寸。返回 `pairs: [{from, to, similarity}, ...]`，包括不相邻的候选；无命中为 `[]`。只保留分数大于等于 `minSimilarity`（0–1，默认 0.95）的图对。按图片数平方增加比较次数，建议按批次筛选。
+运行 `jr image duplicates request.yaml` 或调用 `$image.duplicates`。逐张与前面所有图片比较，允许尺寸不同。例中检查图对 1–2、1–3、2–3。`pairs` 的每条记录含 `from`、`to` 和 `similarity`；无命中为 `[]`，大表按[明细路径](#复用数据与明细)读取。只保留分数大于等于 `minSimilarity`（0–1，默认 0.95）的图对。按图片数平方增加比较次数，建议按批次筛选。
 
 先预乘 alpha，把裁区缩放到 32 × 32，再取四通道中最大的均方根误差，分数为 `1 − 误差 / 255`。全透明处的隐藏颜色不影响分数。分数为 1 只表示缩略图一致；细字、微小动作、比例差异可能被忽略，移位或裁切也可能漏掉相似图。请按原件复核，不自动删除或选用。
 
@@ -105,12 +105,12 @@ globalMotion: compensate
 
 ### 区分整体平移和局部运动
 
-省略 `globalMotion` 保留原始光流，不估计平移。开启时，顶层 `globalMotion` 记录所选模式：
+只看原始光流时省略 `globalMotion`。要判断局部是否随背景一起移动，先确认背景占多数有效纹理，且画面运动以平移为主。主体占满画面、转场、旋转、变焦或视差明显时，整体位移不能代表相机运动。开启后，顶层 `globalMotion` 记录所选模式：
 
 - `estimate`：保留原始读数，另给 `pairs[].globalMotion`（`validPixels,dx,dy,magnitude,speed`）。取整个裁区内所有有效位移的水平、垂直中位数，幅值取该向量的长度。符号表示画面内容移动方向。无有效像素时四个运动量均为 `null`。
 - `compensate`：先从每个有效向量扣除上述平移，再计算 `regions`、`vectors` 和 `series` 的位移、幅值及速度。向量起点和 `tracks` 始终用原图坐标跟随真实落点，方便复查。
 
-生成[分区时间表](#复用数据与明细)时，两种模式都附 `globalDx,globalDy,globalMagnitude`。例如背景右移 3 px、人物右移 5 px，补偿后人物约右移 2 px。仅适合背景占多数有效纹理的平移；主体占满画面、转场、旋转、变焦或视差明显时，这个估计不能代表相机运动。
+生成[分区时间表](#复用数据与明细)时，两种模式都附 `globalDx,globalDy,globalMagnitude`。例如背景右移 3 px、人物右移 5 px，补偿后人物约右移 2 px。`tracks` 仍沿人物在原图上的实际位移前进。
 
 ## 复用数据与明细
 
@@ -129,7 +129,9 @@ globalMotion: compensate
 | 第一对图的方向 | 先把上例 `step: 0` 换成正数导出向量，再用 `select: pairs.0.vectors`、`kind: vector`。叠层按原件范围设置两轴，如高 360 px 的整图用 `y: {domain: [360,0]}` |
 | 第一个跟踪点的路径 | `select: tracks.0`，`kind: trajectory`，按数组顺序连接 `x,y` |
 
-`items`、`pairs`、`series`、`tracks` 分别以约 256 KiB 为界，单对的 `vectors` 以约 64 KiB 为界。小表直接返回数组；超限时**原键返回 JSON 数组绝对路径**，并给同路径的 `File` 和条数 `Count`。例如 `series == seriesFile`，`seriesCount` 是行数。外置 `items`、`pairs` 另附首尾原件 `range`。
+### 读取大表
+
+`items`、`pairs`、`series`、`tracks` 分别以约 256 KiB 为界，单对的 `vectors` 以约 64 KiB 为界。小表直接返回数组；超限时原键返回 JSON 数组的绝对路径，并给同路径的 `File` 和条数 `Count`。例如 `series == seriesFile`，`seriesCount` 是行数。外置 `items`、`pairs` 另附首尾原件 `range`。
 
 把完整结果作为 Plot Kit 的 `data`，`select: series`、`pairs.0.vectors`、`tracks.0` 都能沿路径读取外置数组。自行按下标取数时，每遇到路径先读对应 JSON。只看分区时用 `step: 0` 避免导出稠密向量。
 

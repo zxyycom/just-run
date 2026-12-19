@@ -1,6 +1,8 @@
-# 按转正后原图像素填写 [左, 上, 右, 下)，两张图使用同一裁框。
+# 两个任务共用同尺寸原图和同一裁框。坐标按转正后像素填写，右边和下边不含。
 defs:
-  pair: [before.png, after.png]
+  pair:
+    - {file: before.png, id: A, group: pair}
+    - {file: after.png, id: B, group: pair}
   box: [16, 12, 80, 72]
 tasks:
   - id: difference
@@ -17,3 +19,4 @@ tasks:
         preset: detail
         columns: 2
         context: each
+        label: {content: id, small: outside}

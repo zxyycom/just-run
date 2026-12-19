@@ -2,8 +2,10 @@ run:
   $image.board:
     images:
       $pick.read:
+        # 使用保存过图片点注或框注的批次；文字批注用 merged 读回。
         mapFile: round/pick-board.json
         view: regions
         pointSize: 192
     preset: [detail, codex]
     context: each
+    label: {content: id, small: outside}

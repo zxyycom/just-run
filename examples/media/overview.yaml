@@ -3,3 +3,6 @@ run:
     images: media/
     preset: [overview, codex]
     layout: justified
+    label: {content: id, small: outside}
+    # 与 locate.yaml 对应；重跑时换新目录并同步回查路径。
+    outDir: overview

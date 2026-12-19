@@ -1,10 +1,11 @@
-# 替换为旧批次映射和新候选的路径；相对路径按本文件所在目录解释。
+# Pick 业务请求：路径相对本文件。先核对 G01 的备选和将公开的展示稿。
 from:
   mapFile: round/pick-board.json
   group: G01
   mark: shortlist
-  keepNotes: true
+  keepNotes: true  # 旧意见仅存入私有 previous；只需来源编号时省略此项。
 items: [new.png]
+# 接入拼版回调时才使用以下限制；小图无法满足短边下限时调低或省略该项。
 options:
   preset: [review, codex]
   min_image_edge: 128

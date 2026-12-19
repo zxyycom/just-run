@@ -2,9 +2,12 @@ run:
   $plot.plot:
     kind: heatmap
     select: series
+    x: {unit: s}
     unit: px/pair
     source:
       $image.flow:
-        images: {$video.frames: {file: shot.mkv, start: 0, end: 0.4}}
+        # 窗内至少两帧。每对相邻帧各取左右两区的位移幅值，省去箭头采样。
+        images:
+          $video.frames: {file: shot.mkv, start: 0, end: 0.4}
         grid: [2, 1]
         step: 0

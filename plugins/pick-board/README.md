@@ -8,6 +8,7 @@
 
 ```powershell
 $batch = jr pick create D:/work/text.yaml | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw '创建失败，请先检查诊断中的映射路径' }
 $batch.url
 ```
 
@@ -16,6 +17,7 @@ $batch.url
 ```powershell
 $ref = @{mapFile=$batch.mapFile; batchId=$batch.batchId}
 $saved = $ref | ConvertTo-Json | jr pick read - | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw '读回失败，请核对批次' }
 ($ref + @{view='merged'}) | ConvertTo-Json | jr pick read -
 ($ref + @{version=$saved.version; group='G01'; items=@('补充方案')}) | ConvertTo-Json | jr pick append -
 $ref | ConvertTo-Json | jr pick open -
@@ -44,7 +46,7 @@ $ref | ConvertTo-Json | jr pick open -
 | `select` | `one` 单选、`multiple` 多选、`mark` 标记（主选、备选、淘汰、待评）、`rank` 排序。主选是偏好，排序可只排部分。 |
 | `items` | 目录只展开当前层图片，文件名自然排序；列表字符串按扩展名识别图片（PNG、JPEG、WebP、GIF、AVIF、BMP），其余作正文。明确路径用 `file`，多图用 `images`；需要以图片后缀结尾的文字用 `body`。 |
 | `title`、`body`、`source`、`ai` | 候选标题、基础 Markdown 正文、来源与初评。题目说明用 `description`。盲题的候选标题在揭晓后显示，必须另有图片或非空正文；无图时自填、改稿及更新原文也需保留正文。题名、说明、正文是公开的，勿写入来源。 |
-| `tags`、`custom`、`editable` | 题目预设标签、允许自填文字候选、允许改写正文。单项可另设 `editable`。原文与改稿分开保存。 |
+| `tags`、`custom`、`editable` | 题目预设标签、允许自填文字候选、允许改写正文。题级 `custom`、`editable` 可省略；显式设置只用 `true` 或 `false`。普通新题两者默认关闭。单项可另设 `editable`，原文与改稿分开保存。 |
 
 **比较**：勾选缩略图后点“并排对比”，可固定基准图、用方向键轮换右图、同步缩放或切换白天／黑夜底色。勾选、筛选和缩放不改变取舍。
 
@@ -63,7 +65,7 @@ $ref | ConvertTo-Json | jr pick open -
 
 ### 图片批注与缺图
 
-`mark` 可选 `primary`、`shortlist`、`rejected` 或 `pending`。筛选条件取交集；`diff` 只读整批。`images` 和 `regions` 视图直接遍历 `result.images`；交给 Image Kit 时传整份结果，保留 `warnings`。
+`mark` 可选 `primary`、`shortlist`、`rejected` 或 `pending`。筛选条件取交集；`diff` 只读整批。`images` 和 `regions` 只返回 `images` 和 `warnings`。需对照批注原文时，先从整批 `read` 取得 `version`，再带这个版本分别读 `regions` 和 `merged`。交给 Image Kit 时传整份图片视图，保留提醒。
 
 - `warnings` 形如 `[{id: M01, image: 1, status: missing}]`，这里的 `image` 从 0 起。缺图跳过且不补号，`changed` 仍返回当前原件。图片视图只报筛选命中的原件，`regions` 进一步限于命中的图片批注，同图只报一次。`diff` 和 `merged` 仍报告整批。
 - **空列表**：单独 `read` 返回 `images: []`。有 `missing` 时按 `id` 和 `image` 找回原件；没有缺图提醒时查筛选条件，`regions` 只收图片点注和框注。
@@ -72,20 +74,14 @@ $ref | ConvertTo-Json | jr pick open -
 
 ### 另开一轮盲选
 
-把 [again.yaml](examples/again.yaml) 复制到工作目录，替换路径，执行 `jr pick create again.yaml`。该命令只开网页；示例中的 `options` 仅在传入拼板回调时生效。要同时拼版，绑定 `pick` 和 `image`，在 JR 中传：
+要保留原号和本轮意见，用[追加](#追加与完成)。要把旧备选和新候选一起洗牌，复制 [again.yaml](examples/again.yaml)，按以下步骤创建独立批次：
 
-```yaml
-run:
-  $pick.create:
-    from: {mapFile: round/pick-board.json, group: G01, mark: shortlist, keepNotes: true}
-    items: [new.png]
-    options: {preset: [review, codex], min_image_edge: 128}
-    board: {$image.board: {}}
-```
+1. **选旧项**：用 `read` 核对旧题，把 `mapFile` 填到该题的 `from`，可加 `batchId`、`version` 锁定版本。旧批次有多题时必填 `from.group`。`ids`、`mark`、`tag` 取交集，全部省略时选 `shortlist`（备选）。没有命中会报错。
+2. **核对公开内容**：候选用最新展示稿作新正文，保留原图引用、文件检查基准和对照组。核对题名、说明、正文、标签和图片是否适合公开。仅有隐藏标题的旧项需要先补正文或图片。`items` 只写新增项，可省略。
+3. **确认权限**：新题继承旧题的标题、说明、布局、选择方式、预设标签和自填、改稿开关，可逐项覆盖。省略题级 `editable` 时旧项各自保留改稿权限；显式 `true` 或 `false` 统一覆盖所有继承项。新增项仍可单独设置。YAML 的 `editable:` 留空是空值，继承时省略整行。
+4. **创建并核对**：运行 `jr pick create again.yaml` 取得网页链接；同时拼版见[配合 Image Kit](#配合-image-kit)。`from` 要求 `blind` 和 `shuffle`，省略时自动采用。新批次从版本 0 开始，全部待评。旧批次不变，新编号可能恰好与旧号相同。
 
-- 每道题可写一个 `from`，旧批次有多题时必须指定 `group`。可加 `batchId`、`version` 锁定已读版本。`ids`、`mark`、`tag` 取交集，三者都省略时取备选 `shortlist`。没有命中则报错。`items` 仅写新增项，可省略。
-- 新题继承旧题的标题、说明、布局、选择方式、预设标签及自填和改稿开关，可逐项覆盖。显式设置 `editable` 会统一覆盖继承项的改稿权限；省略时各旧项保留原值。新增项可单独设置 `editable`。候选以最新展示稿为新正文，保留原图引用、文件检查基准和对照组。请确认题目与正文适合公开。新旧候选一起盲选洗牌、重新编号，旧号可能碰巧相同。新映射独立保存，初始版本为 0，全部待评，旧批次不变。
-- 私有 `merged` 中，复用项的 `previous` 可查旧 `batchId`、`version`、`group`、`id`。仅 `from.keepNotes: true` 另存该项旧短评、初评、标签和批注；网页即使揭晓也不下发这些旧意见。只保留直接来源，不串联历史。
+私有 `merged` 中的 `previous` 指向直接来源的 `batchId`、`version`、`group` 和 `id`。示例的 `from.keepNotes: true` 还把旧短评、初评、标签和批注存入 `previous`；省略该项只存来源。即使揭晓，网页也不下发 `previous` 中的意见。
 
 ### 追加与完成
 
@@ -98,11 +94,18 @@ run:
 
 ## 配合 Image Kit
 
-使用方清单在 `plugins` 绑定别名 `pick` 和 `image`。把 `board` 回调放在 JR 调用表达式里，业务文件只放评选参数。下列 JR 请求分别保存，用 `global-jr run <请求文件>` 执行，从首项 `result` 读结果。将 `blind.yaml` 换成业务文件路径，`round/pick-board.json` 换成创建返回的 `mapFile`，编号按该批候选填写：
+在使用方清单中绑定 `pick` 和 `image`，把 `board` 回调写在 JR 请求中。以下两例分别另存为请求文件，用 `global-jr run <请求文件>` 执行，读首项 `result`。
+
+**创建并拼全批**：引用已填好的[业务请求](examples/again.yaml)，沿用文件中的 `options`。首次建批可把 `request` 换成 [blind.yaml](examples/blind.yaml) 的副本。拼版包含所有题的可用图片，包括明选题。
 
 ```yaml
-run: {$pick.create: {request: blind.yaml, options: {preset: [review, codex]}, board: {$image.board: {}}}}
+run:
+  $pick.create:
+    request: again.yaml
+    board: {$image.board: {}}
 ```
+
+**按原号另出**：填创建时返回的 `mapFile` 和实际候选号。也可按题号、标记或标签筛选，按需指定新的 `outDir`。
 
 ```yaml
 run:
@@ -113,23 +116,23 @@ run:
     board: {$image.board: {}}
 ```
 
-创建时拼全批可用图片（含明选题），另出时可按题号、候选号、标记或标签筛选。回调收到有序的 `images: [{file,id,group?}]`、固定的 `label: {content: id, small: outside}` 和绝对路径 `outDir`。另出可指定新 `outDir`。
+回调收到有序的 `images`（含 `file`、`id` 和可选的 `group`、单图尺度限制）、固定的 `label: {content: id, small: outside}` 和绝对路径 `outDir`。默认在映射所在目录下新建拼版子目录。
 
 - `create` 和 `board` 共用 `options`，写在业务文件或与 `request` 同级，二选一。仅对本次拼版生效。`preset` 默认 `review`，也可指定名称或有序列表，由 Image Kit 加载。可另设 `output`、`layout`、`columns`、`per_page`、`cost`、`context`。
 - `min_image_edge` 限制内容短边像素，`min_scale` 限制相对裁后原件的比例。可在 `options` 中统一设置，也可在候选的图片列表里为单图覆盖，如 `images: [{file: a.png, min_scale: 0.5}]`。
 
 ### 拼版结果与重试
 
-先看顶层 `warnings` 核对原件。顶层 `status` 是评选进度，拼版看 `board.status`：
+先看顶层 `warnings` 核对整批原件，按号另出时也可能包含筛选范围外的提醒。顶层 `status` 是评选进度，拼版看 `board.status`：
 
 | 情况 | 结果与下一步 |
 | --- | --- |
-| Image Kit 拼版成功 | `saved`；读 `board.images`、`board.receiptFile`、`board.warnings`。部分缺图时保留其余图的原号 |
+| Image Kit 拼版成功 | `saved`；读 `board.images`、页数 `board.pages`、`board.receiptFile` 和 `board.warnings`。部分缺图时保留其余图的原号 |
 | 未传回调 | `create` 返回 `skipped`；`board` 有可用图时返回 `ready`，将 `board.input` 交给 Image Kit |
 | 没有可用图 | `skipped`；读 `board.reason` 和顶层 `warnings` |
 | 回调失败 | 动作报错，映射已保存。用诊断中的 `mapFile` 调 `open` 重取链接，或调 `$pick.board` 带回调重试 |
 
-绑定命令树 `start <request>` 时，可将 `request: blind.yaml` 改为 `request: {$input: {}}` 接收业务文件路径。
+绑定命令树 `start <request>` 时，可将 `request: again.yaml` 改为 `request: {$input: {}}` 接收业务文件路径。
 
 ### 拼批注局部
 
@@ -146,7 +149,7 @@ run:
 ## 本机服务与恢复
 
 - `create` 和 `open` 复用本机服务，未运行时在 `127.0.0.1:41789` 启动。端口被其他程序占用时，用 `PICK_BOARD_PORT` 指定独立端口。服务在内存中用随机链接 ID 定位映射路径与批次。重启后，旧链接失效，用 `open` 取新链接。停服会影响所有批次，先确认已保存并核对 `serverPid`。
-- 仅处理受信的本机请求和映射。制板者先排查画面里的来源标识，保管本机链接、原件、映射和私有回执。**盲评模型只接收匿名成品、公开盲号和评审要求。**
+- 仅处理受信的本机请求和映射。制板者先排查画面里的来源标识，保管本机链接、原件、映射和私有回执。**盲评模型只接收匿名成品、公开盲号和评审要求**。
 - 原件按绝对路径引用，不复制。大小或文件时间变化提示 `changed`，缺图提示 `missing`；仅作提醒，不是内容校验。换图后仍可评选和另出拼板，请核对批注位置。缺图在页面保留原位，交给拼版时跳过。
 - 批次采用同目录独占锁和临时文件替换，不要手改映射。若写入进程意外中断后持续提示写锁忙，先确认没有进程仍在写该批次，备份映射并检查同名 `.lock` 目录，确认是遗留空锁后再移开。不要用旧页面覆盖已替换的批次。
 

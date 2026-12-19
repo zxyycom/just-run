@@ -1,4 +1,4 @@
-# 替换 overview 返回的 receiptFile 和要回查的图号。
+# 用总览的 result.receiptFile 和原图号。带前导零的图号用引号保留。
 run:
   $image.locate:
     receiptFile: overview/receipt.json

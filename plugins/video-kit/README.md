@@ -2,7 +2,7 @@
 
 | 要回答的问题 | 先取什么 | 还需要什么 |
 | --- | --- | --- |
-| 哪一帧闪了、切了、停了？ | [`scan` 找候选](#初筛切镜异常帧和静止区间)，`frames` 按显示序号[凭回执补帧](#凭回执补帧) | 把取帧结果整体交给 Image Kit 的 `images`，算帧差、分区亮度或光流 |
+| 哪一帧闪了、切了、停了？ | [`scan` 找候选](#初筛切镜异常帧和静止区间)，`frames` 按显示序号取帧，再[凭取帧回执补帧](#凭回执补帧) | 把取帧结果整体交给 Image Kit 的 `images`，算帧差、分区亮度或光流 |
 | 停住的是哪一侧、是否折返？ | 缩短时间窗，逐帧或用 `neighbors` 补前后帧 | 位移方向与幅值分开读；可用 Plot Kit 画分区曲线或向量 |
 | 声音早了还是晚了？ | 找到触点帧的 `time`，用 Audio Kit 比对起音 | 用 `clip` 合封原速短片核对，不能从稀疏抽样推断连续动作 |
 
@@ -32,21 +32,23 @@ outDir: frames-a
 
 ## 初筛切镜、异常帧和静止区间
 
-`scan` 只需 `file`，可用原片秒数 `start`、`end` 限定半开窗口，默认从 0 到片尾。FFmpeg 从片头解码计数，用 160×90 彩色缩略帧做 `scdet`，不导出整组 PNG。按流时间基换算整数 PTS，返回的 `index` 是原片显示序号（从 0 起），`time` 是相对容器起点的实际呈现秒数。只比较窗内相邻帧，首对以本对帧差计分。要检查窗首帧与前一帧之间的切镜，请把 `start` 提前到前一帧。
+`scan` 只需 `file`，可用原片秒数 `start`、`end` 限定 `[start,end)`，默认从 0 到片尾。把候选的 `index`（从 0 起的原片显示序号）放入 `frames` 的 `indices` 数组，配合 `neighbors` 看前后帧。`time` 是相对容器起点的实际呈现秒数。
 
 读 `frameCount`、`candidatesCount`；至多 32 条时直接读 `candidates`，更多时读 `candidatesFile` 指向的 JSON 数组。按 `kind` 区分：
 
-| kind | 筛查依据与定位 |
+| `kind` | 筛查依据与定位 |
 | --- | --- |
 | `scene` | 切镜分数 `score` 达到 `sceneThreshold`（默认 10），定位变化后的帧 |
-| `anomaly` | 孤立的连续两次大帧差，`beforeDiff` 和 `afterDiff` 都达到上述阈值；定位中间帧，不再把这两次跳变另算切镜 |
+| `anomaly` | 孤立的连续两次大帧差，`beforeDiff` 和 `afterDiff` 都达到 `sceneThreshold`；定位中间帧，不再把这两次跳变另算切镜 |
 | `still` | 相邻帧平均绝对差不超过 `stillThreshold`（默认 0.1）且持续至少 `stillSeconds`（默认 0.5）。`index/time` 到 `endIndex/end` 都是已观察帧，`duration` 为两端时差，不推算末帧时长 |
 
-分数满足 0 ≤ `stillThreshold` < `sceneThreshold` ≤ 100。分数不是概率；快速运动或连续切镜也可能触发异常，微小局部动作可能被缩图掩盖，静止不等于卡顿。用邻帧回查，窗边事件需扩大窗口。
+阈值须满足 `0 ≤ stillThreshold < sceneThreshold ≤ 100`，`stillSeconds` 大于 0。FFmpeg 从片头解码计数，用 160 × 90 彩色缩略帧做 `scdet`，按流时间基换算整数 PTS。只比较窗内相邻帧，首对以本对帧差计分。要检查窗首切镜，请把 `start` 提前至少一帧。
+
+分数是筛查线索。快速运动或连续切镜也可能触发异常，微小局部动作可能被缩图掩盖。确认卡顿还需原速回看。
 
 ## 帧与时间轴
 
-`frames` 选择第一条非封面视频流。只给 `file` 取第一帧。时间单位为秒，原片零点见 `origin`（容器起点，能匹配时用流起始 PTS 补足精度）。取帧扫描全片的解码显示时间戳，按显示序号提取，不用标称帧率反推时点。
+`frames` 选择第一条非封面视频流。只给 `file` 取第一帧。时间单位为秒，原片零点见 `origin`（容器起点，能匹配时用流起始 PTS 补足精度）。首次取帧扫描全片的解码显示时间戳，按显示序号提取，不用标称帧率反推时点。
 
 | 选法 | 含义 |
 | --- | --- |
@@ -63,7 +65,11 @@ outDir: frames-a
 
 ### 凭回执补帧
 
-`scan` 的 `index` 用来选帧；可复用的 `receiptFile` 来自 `frames`。首次取帧把全片显示时点另存为 `timelineFile`。下一次传同一个 `file`、上次的 `receiptFile` 和本次选帧条件，可跳过全片 ffprobe 帧扫描。新回执保留累计帧索引；`images` 和 `mappings` 只描述本次请求。`reusedCount`、`extractedCount` 分别是复用和新取的张数。以下 Node 示例假定 `jr` 已[绑定 `video`](#jr-请求与程序调用)。
+1. **取候选帧**：把 `scan` 的候选序号交给 `frames`。保留 `frames` 返回的 `receiptFile`、全片时间轴 `timelineFile` 和 PNG。
+2. **补邻帧**：传同一个 `file`、上次取帧的 `receiptFile` 和本次选帧条件，可跳过全片 ffprobe 帧扫描。
+3. **查覆盖**：`reusedCount`、`extractedCount` 分别是复用和新取张数。`images` 和 `mappings` 只描述本次请求；继续补帧用新回执，其中 `frameCache` 保留累计索引。
+
+以下 Node 示例假定 `jr` 已[绑定 `video`](#jr-请求与程序调用)。
 
 ```js
 import { readFile } from "node:fs/promises";
@@ -78,7 +84,7 @@ if (events.length) {
 }
 ```
 
-复用仍须顺序读取源片核对 SHA-256，缺图时 FFmpeg 从头解码到所需位置。已有 PNG 通过校验后直接引用原路径，缺失或改动的图只在新目录补取；全命中不运行 FFmpeg。请保留前序目录和时间轴，只使用可信的本地回执。源片路径或内容变化、时间轴丢失或不一致、旧版回执缺少校验信息时，请去掉 `receiptFile` 重新取帧。
+复用仍须顺序读取源片核对 SHA-256，缺图时 FFmpeg 从头解码到所需位置。已有 PNG 通过校验后直接引用原路径，缺失或改动的图只在新目录补取；全命中不运行 FFmpeg。请保留前序目录和时间轴，只使用可信的本地回执。源片路径或内容变化、时间轴丢失或不一致、回执缺少校验信息时，省略 `receiptFile` 重新取帧。
 
 ## 原速回看
 

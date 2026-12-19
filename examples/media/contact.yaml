@@ -1,3 +1,4 @@
+# 视频和音频共用同一源片。测量窗要覆盖触点附近的起音。
 defs:
   file: shot.mkv
 run:
@@ -14,4 +15,5 @@ run:
         contact:
           $video.frames:
             file: {$ref: '#/defs/file'}
+            # 选一个已核实的触点；对点用命中帧的实际呈现时间。
             times: [0.59]

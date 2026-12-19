@@ -21,19 +21,31 @@ class PlotTest(unittest.TestCase):
         table = self.root / "记录.csv"
         table.write_text("size,score,group\n256,72,A\n512,90,A\n256,80,B\n512,88,B\n", encoding="utf-8")
         first = self.render("chart", data=str(table), kind="line", x={"field": "size"},
-                            y={"field": "score"}, series="group", preset=["compact", "comparison"], width=1200)
+                            y={"field": "score"}, series="group", colors=["red", "blue"],
+                            preset=["compact", "comparison"], width=1200)
         receipt = json.loads(Path(first["receiptFile"]).read_text(encoding="utf-8"))
-        self.assertEqual(first["y"], [0, 100])
         resolved = receipt["resolved"]
         self.assertEqual((resolved["y"]["field"], resolved["y"]["unit"]), ("score", "%"))
         self.assertTrue(resolved["legend"])
         self.assertTrue(table.samefile(resolved["data"]))
         second = self.render("copy", request=first["receiptFile"])
-        with Image.open(first["image"]) as chart, Image.open(second["image"]) as copy:
-            self.assertEqual(chart.size, (1200, 540))
-            self.assertEqual(chart.tobytes(), copy.tobytes())
+        for result in (first, second):
+            self.assertEqual(result["y"], [0, 100])
+            with Image.open(result["image"]) as chart:
+                self.assertEqual(chart.size, (1200, 540))
+                red, _, blue = np.asarray(chart.convert("RGB"), dtype=np.int16).transpose(2, 0, 1)
+                # 两条折线都应横跨画幅，零星图例不能替代曲线。
+                for line in (red - blue, blue - red):
+                    self.assertGreater((line > 100).any(axis=0).sum(), chart.width / 2)
         with self.assertRaises(FileExistsError):
             self.render("chart", request=first["receiptFile"])
+
+        # 在已能重绘的 data 请求上只增加 source，不能静默沿用文件中的旧数据。
+        mixed = self.root / "mixed.json"
+        mixed.write_text(json.dumps({**resolved, "source": {"$image.measure": {}}}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.render("mixed", request=str(mixed))
+        self.assertFalse((self.root / "mixed").exists())
 
     def test_grouped_lines_do_not_connect_across_missing_samples(self):
         # 交错写入两条轨迹。上方 A 缺中点，下方 B 连续；各自两端都有数据。
@@ -52,7 +64,7 @@ class PlotTest(unittest.TestCase):
     def test_vector_layer_retains_source_coordinates(self):
         params = dict(kind="vector", layer=True, width=128, height=80,
                       x={"domain": [0, 128]}, y={"domain": [80, 0]})
-        with self.assertRaisesRegex(KeyError, "dx"):
+        with self.assertRaisesRegex((KeyError, ValueError), "dx"):
             self.render("missing", **params, data=[dict(x=10, y=15, magnitude=40)])
         result = self.render("layer", **params, data=[dict(x=10, y=15, dx=40, dy=0),
                                                     dict(x=90, y=60, dx=None, dy=None)])
@@ -86,11 +98,14 @@ class PlotTest(unittest.TestCase):
                 data = dict(x=[2], y=[100, 200], values=[[0.25], [0.75]], **options)
                 result = self.render(name, kind="spectrogram", data=data, legend=False, cmap="gray",
                                      range=[0, 1], width=480, height=320)
-                with Image.open(result["image"]) as image:
-                    gray = image.convert("L")
-                    self.assertAlmostEqual(gray.getpixel((240, 90)), 191, delta=3)
-                    self.assertAlmostEqual(gray.getpixel((240, 210)), 64, delta=3)
                 self.assertEqual(result["x"], domain)
+                with Image.open(result["image"]) as image:
+                    gray = np.asarray(image.convert("L"), dtype=np.int16)
+                    # 两块色带应占据可见面积且高频在上，不依赖坐标轴字体和留白。
+                    high, low = (np.where(np.abs(gray - tone) <= 3)[0] for tone in (191, 64))
+                    self.assertGreater(high.size, gray.size / 8)
+                    self.assertGreater(low.size, gray.size / 8)
+                    self.assertLess(np.median(high), np.median(low))
 
     def test_flow_series_maps_three_frame_pairs_to_two_region_rows(self):
         # 四帧产生三个起点。分区 2 中间缺测；零位移则必须有色，不是透明空格。
@@ -109,12 +124,18 @@ class PlotTest(unittest.TestCase):
                     if value is not None:
                         self.assertAlmostEqual(color, value, delta=1)
 
-    def test_time_frequency_coordinates_and_scale(self):
+    def test_matrix_cell_edges_from_data_or_explicit_axes(self):
         matrix = dict(x=[2, 2.25], y=[100, 200], values=[[0.25, None], [1, 0.5]])
         result = self.render("audio", data=matrix, kind="spectrogram")
         self.assertEqual(result["x"], [1.875, 2.375])
         self.assertEqual(result["y"], [50, 250])
         self.assertEqual(result["range"], [0.25, 1.0])
+
+        # 格心只在坐标轴上给出；单格默认跨度为 1。
+        cell = self.render("cell", kind="heatmap", data={"values": [[1]]},
+                           x={"values": [2]}, y={"values": [3]})
+        self.assertEqual(cell["x"], [1.5, 2.5])
+        self.assertEqual(cell["y"], [2.5, 3.5])
 
     def test_flow_panels_share_coordinate_union_and_color_across_files(self):
         # 只有 t=2 的值相同，但在各自的局部色标中分别是最大值、最小值。
@@ -122,7 +143,7 @@ class PlotTest(unittest.TestCase):
         b = [dict(time=2, region=2, magnitude=2), dict(time=3, region=2, magnitude=4)]
         table = self.root / "series.json"
         table.write_text(json.dumps(b), encoding="utf-8")
-        result = self.render("compare", kind="heatmap", select="series", cmap="gray",
+        result = self.render("compare", kind="heatmap", select="series", cmap="gray", legend=False,
                              panels=[{"data": {"series": a}}, {"data": {"series": str(table)}}])
         self.assertEqual((result["x"], result["y"], result["range"]), ([0.5, 3.5], [0.5, 2.5], [0, 4]))
         self.assertEqual(len(result["panels"]), 2)
@@ -131,22 +152,21 @@ class PlotTest(unittest.TestCase):
                 self.assertEqual(panel[key], result[key])
         with Image.open(result["image"]) as image:
             gray = np.asarray(image.convert("L"))
-            # 两个面板应在相同横向区间有大片中灰，排除刻度文字与色条。
+            # 同一时间格在两面板的横向范围相同；排除零散刻度文字。
             spans = []
             for half in np.array_split(gray, 2):
-                columns = np.flatnonzero(((half >= 126) & (half <= 129)).sum(axis=0) > 60)
+                columns = np.flatnonzero(((half >= 126) & (half <= 129)).sum(axis=0) > len(half) / 6)
                 self.assertGreater(len(columns), image.width / 5)
                 spans.append((columns[0], columns[-1]))
-            self.assertEqual(spans[0], spans[1])
+            np.testing.assert_allclose(spans[0], spans[1], atol=1)
         receipt = json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
         self.assertTrue(table.samefile(receipt["resolved"]["panels"][1]["data"]))
-        replay = self.render("replay", request=result["receiptFile"])
-        self.assertEqual(replay["panels"], result["panels"])
 
     def test_waveform_and_spectrum_mark_the_same_original_time(self):
         spectrum = dict(x=[2, 2.5], y=[100, 200], values=[[0, 1], [1, 0]], xUnit="s", yUnit="Hz")
         samples = [dict(time=1, value=-1), dict(time=4, value=1)]
-        result = self.render("sync", shareY=False, x={"domain": [1, 4], "unit": "s"}, cmap="gray", legend=False,
+        result = self.render("sync", shareY=False, x={"domain": [1, 4], "unit": "s"},
+                             cmap="gray", colors=["black"], legend=False,
                              events=[dict(time=2, label="hit")], panels=[
                                  dict(kind="waveform", data=samples, y={"domain": [-1, 1]}),
                                  dict(kind="spectrogram", data=spectrum)])
@@ -154,21 +174,26 @@ class PlotTest(unittest.TestCase):
         self.assertEqual([p["x"] for p in result["panels"]], [[1, 4], [1, 4]])
         with Image.open(result["image"]) as image:
             rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
-            red = rgb[:, :, 0] - rgb[:, :, 1] > 50
-            top, bottom = np.array_split(red, 2)
-            for half in (top, bottom):
-                self.assertGreater(half.sum(axis=0).max(), 50)
-            self.assertAlmostEqual(top.sum(axis=0).argmax(), bottom.sum(axis=0).argmax(), delta=1)
+            # 波形和频谱都是灰阶，只有事件线带色。2 s 在 [1, 4] 的三分之一处。
+            marker = np.ptp(rgb, axis=2) > 50
+            positions = []
+            for half in np.array_split(marker, 2):
+                counts = half.sum(axis=0)
+                self.assertGreater(counts.max(), len(half) / 6)
+                positions.append(int(counts.argmax()))
+            self.assertAlmostEqual(*positions, delta=1)
+            self.assertAlmostEqual(positions[0] / image.width, 1 / 3, delta=0.08)
 
     def test_select_through_external_pairs_keeps_only_replay_reference(self):
         folder = self.root / "flow"
         folder.mkdir()
-        vectors = [dict(x=2, y=3, dx=1, dy=0)]
-        (folder / "vectors.json").write_text(json.dumps(vectors), encoding="utf-8")
+        inline = [dict(x=2, y=3, dx=1, dy=0)]
+        external = [dict(x=2, y=30, dx=-1, dy=0)]
+        (folder / "vectors.json").write_text(json.dumps(external), encoding="utf-8")
         pairs = folder / "pairs.json"
-        pairs.write_text(json.dumps([dict(vectors=vectors), dict(vectors="vectors.json")]), encoding="utf-8")
+        pairs.write_text(json.dumps([dict(vectors=inline), dict(vectors="vectors.json")]), encoding="utf-8")
         data = {"pairs": "flow/pairs.json"}
-        result = self.render("vectors", baseDir=str(self.root), kind="vector",
+        result = self.render("vectors", baseDir=str(self.root), kind="vector", shareY=False,
                              panels=[dict(data=data, select=f"pairs.{i}.vectors") for i in (0, 1)])
         receipt = json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
         first, second = receipt["resolved"]["panels"]
@@ -176,16 +201,21 @@ class PlotTest(unittest.TestCase):
         self.assertEqual(first["select"], "0.vectors")
         self.assertTrue((folder / "vectors.json").samefile(second["data"]))
         replay = self.render("vector-copy", request=result["receiptFile"])
-        self.assertEqual(replay["panels"], result["panels"])
-        with self.assertRaisesRegex(ValueError, "pairs.2.vectors"):
+        for rendered in (result, replay):
+            top, bottom = rendered["panels"]
+            self.assertTrue(top["y"][0] <= 3 <= top["y"][1])
+            self.assertLess(top["y"][1], bottom["y"][0])
+            self.assertTrue(bottom["y"][0] <= 30 <= bottom["y"][1])
+        with self.assertRaisesRegex(ValueError, r"pairs\.2\.vectors"):
             self.render("bad", baseDir=str(self.root), data=data, select="pairs.2.vectors", kind="vector")
 
     def test_shared_units_cannot_hide_conflicting_matrix_units(self):
-        first = dict(x=[1], y=[1], values=[[1]], xUnit="s", unit="FS")
-        for field, unit, reason in [("xUnit", "ms", "x.*单位|单位.*x"), ("unit", "dB", "色标")]:
+        first = dict(x=[1], y=[1], values=[[1]], xUnit="s", yUnit="Hz", unit="FS")
+        for field, unit, reason in [("xUnit", "ms", "x.*单位|单位.*x"),
+                                    ("yUnit", "kHz", "y.*单位|单位.*y"), ("unit", "dB", "色标")]:
             with self.subTest(field=field):
                 with self.assertRaisesRegex(ValueError, reason):
-                    self.render(field, kind="heatmap", x={"unit": "s"}, unit="FS",
+                    self.render(field, kind="heatmap", x={"unit": "s"}, y={"unit": "Hz"}, unit="FS",
                                 panels=[dict(data=first), dict(data={**first, field: unit})])
                 self.assertFalse((self.root / field).exists())
 

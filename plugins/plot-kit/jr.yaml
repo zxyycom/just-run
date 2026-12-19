@@ -9,7 +9,7 @@ exports:
         趋势或分组用 line/bar/scatter，事件和波形用 waveform。
         时频矩阵用 spectrogram，区域强弱用 heatmap；
         带方向的位移用 vector，按时序的坐标点用 trajectory。
-        多份数据用 panels 共用时间轴和色标。用 render 传 YAML/JSON 请求，或用 - 读标准输入。
+        多份数据用 panels 共用横轴，热图共用色标。render 接受 YAML/JSON 请求、回执路径或 -（标准输入）。
       commands:
         render <request>:
           call: $plot
@@ -20,10 +20,12 @@ exports:
       module: ./plot.mjs
       description: 按轴、单位与色标绘图，可接上游动作，失败时保留已取得的数据
       help: |
-        data 直接传表、矩阵或 CSV/JSON 文件。用 source 传一个 JR 动作，select 指定结果中的数据路径。
+        request、data、panels、source 四选一。data 可传表、矩阵或 CSV/JSON 路径；source 只接 JR 动作。
+        select 按点分隔字段和数组下标，沿途遇到文件继续读取。用 receiptFile 重绘，无需再次调用 source。
         panels 每项给 data，可各写 kind、title 和 select。共用 x、y 轴和热图色标；
         不同纵轴用 shareY: false。顶层 events 按原始时间标在各图。
         compact 压缩刻度并隐藏图例；comparison 固定百分制纵轴与图例。后一个预设和显式参数优先。
+        saved 返回 image 和 receiptFile；source 取数后绘图失败返回 partial、data 和 error。
       slots: [/source]
       schema:
         type: object
@@ -33,7 +35,12 @@ exports:
           panels:
             type: array
             minItems: 1
-            items: {type: object, required: [data]}
+            items:
+              type: object
+              required: [data]
+              properties:
+                kind: {$ref: '#/properties/kind'}
+                select: {$ref: '#/properties/select'}
           shareY: {type: boolean}
           kind: {enum: [line, bar, scatter, waveform, heatmap, spectrogram, vector, trajectory]}
           select: {type: string}
@@ -43,8 +50,20 @@ exports:
       resultSchema:
         type: object
         required: [status]
-        properties:
-          status: {enum: [saved, partial]}
+        oneOf:
+          - required: [image, receiptFile, x]
+            properties:
+              status: {const: saved}
+              image: {type: string}
+              receiptFile: {type: string}
+              x: {type: array}
+              y: {type: array}
+              range: {type: array}
+              panels: {type: array, items: {type: object, required: [kind, x, y]}}
+          - required: [data, error]
+            properties:
+              status: {const: partial}
+              error: {type: string}
       examples:
         - kind: line
           data: [{x: 1, y: 5}, {x: 2, y: 3}]

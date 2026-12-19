@@ -223,14 +223,18 @@ test("从指定题取备选混入新图，独立编号，私有评论不进入�
   writeFileSync(oldFile, png);
   writeFileSync(newFile, png);
   const old = await create({ baseDir: root, groups: [
-    { items: ["别题"] },
+    { items: ["别题"], select: "mark" },
     { title: "材质", description: "选细节", layout: "grid", tags: ["质感"], select: "mark",
       items: ["不带走", { title: "旧标题", source: "旧来源", ai: "旧初评", editable: true,
         images: [{ file: oldFile, min_scale: 0.5 }] }] },
   ] });
   const annotation = { id: "p", type: "point", image: 0, x: 0, y: 0, note: "旧批注" };
-  await save(old.url, 0, [{ group: "G02", item: "M03", mark: "shortlist", edit: "展示稿",
-    note: "旧短评", tags: ["旧标签"], annotations: [annotation] }, { complete: true }]);
+  await save(old.url, 0, [
+    { group: "G01", item: "M01", mark: "shortlist" },
+    { group: "G02", item: "M03", mark: "shortlist", edit: "展示稿",
+      note: "旧短评", tags: ["旧标签"], annotations: [annotation] },
+    { complete: true },
+  ]);
   const before = readFileSync(old.mapFile);
   const from = { mapFile: old.mapFile, batchId: old.batchId, version: 1, group: "G02" };
   const options = { preset: ["review", "codex"], min_image_edge: 2, min_scale: 0.25 };
@@ -249,7 +253,8 @@ test("从指定题取备选混入新图，独立编号，私有评论不进入�
   const carried = group.items.find(i => i.previous);
   assert.deepEqual([group.editable, carried.editable], [false, true]);
   assert.deepEqual([carried.body, carried.note, carried.tags, carried.annotations], ["展示稿", "", [], []]);
-  assert.deepEqual(carried.previous, { batchId: old.batchId, version: 1, group: "G02", id: "M03",
+  const origin = { batchId: old.batchId, version: 1, group: "G02", id: "M03" };
+  assert.deepEqual(carried.previous, { ...origin,
     note: "旧短评", ai: "旧初评", tags: ["旧标签"], annotations: [annotation] });
   assert.deepEqual(next.warnings, [{ id: carried.id, image: 0, status: "changed" }]);
   assert.doesNotMatch(JSON.stringify(await get(url)), /旧|previous|M03|old\.png/);
@@ -267,9 +272,7 @@ test("从指定题取备选混入新图，独立编号，私有评论不进入�
   assert.deepEqual(retry.board.input, { ...input, outDir: retry.board.input.outDir });
   const fresh = await create({ baseDir: root, from });
   const [freshGroup] = read({ mapFile: fresh.mapFile, view: "merged" }).groups;
-  assert.deepEqual(freshGroup.items.map(item => item.previous), [
-    { batchId: old.batchId, version: 1, group: "G02", id: "M03" },
-  ]);
+  assert.deepEqual(freshGroup.items.map(item => item.previous), [origin]);
   assert.doesNotMatch(JSON.stringify(freshGroup), /旧短评|旧标签|旧批注|旧初评/);
   await assert.rejects(create({ baseDir: root, from, order: "given" }), /shuffle/);
   await assert.rejects(create({ baseDir: root, from: { ...from, version: 0 } }), /版本/);

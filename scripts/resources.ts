@@ -85,6 +85,7 @@ export async function prepare({ version }: { version: string }) {
     "clients/python/pyproject.toml", "clients/python/jr_client/__init__.py", "clients/python/jr_client/py.typed",
     "clients/rust/Cargo.toml", "clients/rust/Cargo.lock", "clients/rust/src/lib.rs",
     "packages/runtime/examples/count.mjs", "packages/runtime/examples/count.ts",
+    "packages/runtime/examples/lifecycle.mjs", "packages/runtime/examples/table.ts", "packages/runtime/examples/dashboard.mjs",
     "examples/monitor/jr.yaml", "examples/monitor/account.mjs", "examples/monitor/observe.yaml",
     "plugins/cli/command.ts", ...notes, ...serviceExample,
     "examples/video-size/tools/jr.yaml", "examples/video-size/tools/check.mjs",

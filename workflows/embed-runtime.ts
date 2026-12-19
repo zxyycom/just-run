@@ -42,7 +42,9 @@ const node = async (...args: string[]) => {
   assert.equal(stderr, "");
   return stdout.trim();
 };
-for (const file of ["count.mjs", "count.ts"]) assert.equal(await node(file), "5");
+for (const file of ["count.mjs", "count.ts", "lifecycle.mjs"]) assert.equal(await node(file), "5");
+assert.equal(await node("table.ts"), "8");
+assert.equal(await node("dashboard.mjs"), "ok");
 
 async function listen(server: Server) {
   server.listen(0, "127.0.0.1");
@@ -59,7 +61,7 @@ const connect = await address();
 await put("address.json", { connect });
 const compiler = join(dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "bin/tsc");
 await node(compiler, "--noEmit", "--strict", "--module", "NodeNext", "--target", "ES2024",
-  "--resolveJsonModule", "--noUncheckedSideEffectImports", "count.ts", "check.ts");
+  "--resolveJsonModule", "--noUncheckedSideEffectImports", "count.ts", "table.ts", "check.ts");
 console.log("纯代码 JS/TS、事件与计时公开声明、严格类型检查通过");
 
 await put("jr.yaml", {

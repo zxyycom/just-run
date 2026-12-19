@@ -7,6 +7,9 @@
   "exports": {
     ".": { "types": "./types/packages/runtime/runtime.d.ts", "import": "./runtime.mjs" },
     "./runtime": { "types": "./types/packages/runtime/runtime.d.ts", "import": "./runtime.mjs" },
+    "./lifecycle": { "types": "./types/packages/runtime/lifecycle.d.ts", "import": "./lifecycle.mjs" },
+    "./data": { "types": "./types/packages/runtime/data.d.ts", "import": "./data.mjs" },
+    "./handoff": { "types": "./types/packages/runtime/handoff.d.ts", "import": "./handoff.mjs" },
     "./project": { "types": "./types/packages/runtime/project.d.ts", "import": "./project.mjs" },
     "./service": { "types": "./types/packages/runtime/service.d.ts", "import": "./service.mjs" }
   },

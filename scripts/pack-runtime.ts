@@ -22,12 +22,12 @@ export async function packRuntime(directory: string) {
   // 先按完整源码图检查；仅为列入清单的公开入口和共享模型生成声明，不分发调度内核的内部类型。
   typescript();
   typescript("--noEmit", "false", "--declaration", "--emitDeclarationOnly",
-    "--noCheck", "--noResolve", "--outDir", join(stage, "types"));
-  for (const name of ["runtime", "project", "service"] as const) {
-    const main = join(source, name + ".ts");
-    const output = join(stage, manifest.exports[`./${name}`].import);
-    const report = await compile(root, main, output, main);
-    if (name === "runtime") {
+    "--noCheck", "--noResolve", "--stripInternal", "--outDir", join(stage, "types"));
+  for (const [entry, target] of Object.entries(manifest.exports)) {
+    if (entry === ".") continue; // 根入口是 ./runtime 的别名。
+    const main = join(source, entry + ".ts");
+    const report = await compile(root, main, join(stage, target.import), main);
+    if (entry === "./runtime") {
       const unexpected = report.inputs.find(file => /(^|\/)(yaml|terminal|cli)(\/|\.ts$)/.test(file));
       if (unexpected) throw new Error("纯运行时不应包含 " + unexpected);
     }

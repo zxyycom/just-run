@@ -1,8 +1,9 @@
 import { schema } from "../../plugins/schema/index.ts";
 import { asJson, checkName, checkPlugin, checkSchemas, readBindingOptions } from "../../src/bindings.ts";
 import {
-  object, type Binding, type Context, type FaultReason, type Json, type Plugin, type Quotas,
+  object, type Binding, type Context, type Dispatch, type FaultReason, type Json, type Plugin, type Quotas,
 } from "../../src/model.ts";
+import { createScheduler } from "../../src/scheduler.ts";
 import { localRuntime } from "./local.ts";
 
 export type { Context, Json, Quotas };
@@ -28,7 +29,27 @@ export interface Action extends Pick<Binding, "schema" | "resultSchema" | "readO
   default(input: Json, context: Context): unknown;
 }
 
-type Options = { plugins: Record<string, Action | Action["default"]>; limits?: Quotas };
+/** 同一对象才竞争额度；关闭一个使用方不关闭资源池。 */
+export interface Resources {
+  usage(): Quotas;
+  available(): Quotas;
+  setLimit(name: string, limit: number): void;
+  /** @internal 只用初始表核对声明的名字，准入时以调度器当前容量为准。 */
+  readonly initialLimits: Readonly<Quotas>;
+  /** @internal 同包各入口独立打包，直接传递能力，不按类或模块身份查表。 */
+  readonly scheduler: Dispatch & Pick<ReturnType<typeof createScheduler>, "hold">;
+}
+
+export function createResources(limits: Quotas): Resources {
+  const scheduler = createScheduler(limits);
+  const { usage, available, setLimit } = scheduler;
+  return Object.freeze({ scheduler, initialLimits: Object.freeze(available()), usage, available, setLimit });
+}
+
+type Options = { plugins: Record<string, Action | Action["default"]> } & (
+  | { limits?: Quotas; resources?: never }
+  | { resources: Resources; limits?: never }
+);
 
 function binding(name: string, entry: Action | Action["default"], limits?: Quotas): Binding {
   const at = "plugins." + name;
@@ -51,9 +72,15 @@ function binding(name: string, entry: Action | Action["default"], limits?: Quota
   return { ...settings, plugin: { default: run, key, resume, cancel } };
 }
 
-export function createRuntime({ plugins, limits }: Options): LocalRuntime {
-  if (!object(plugins) || !Object.keys(plugins).length) throw new Error("plugins 需要至少一个具名动作");
+export function createRuntime({ plugins, limits, resources }: Options): LocalRuntime {
+  const names = object(plugins) ? Object.keys(plugins) : [];
+  if (!names.length) throw new Error("plugins 需要至少一个具名动作");
+  if (resources !== undefined && limits !== undefined) throw new Error("resources 和 limits 不能同时指定");
+  if (resources !== undefined && typeof resources?.scheduler?.execute !== "function") {
+    throw new TypeError("resources 需要 createResources 返回的对象");
+  }
+  const declared = resources?.initialLimits ?? limits;
   const registry = new Map<string, Binding>();
-  for (const [name, entry] of Object.entries(plugins)) registry.set(name, binding(name, entry, limits));
-  return localRuntime({ registry, limits });
+  for (const name of names) registry.set(name, binding(name, plugins[name], declared));
+  return localRuntime({ registry, limits, scheduler: resources?.scheduler });
 }

@@ -1,4 +1,5 @@
-import { createEvents, createRuntime, scheduleTime, type Runtime, type TriggerRecord } from "@just-run/runtime";
+import { createEvents, createResources, createRuntime, scheduleTime, type Runtime, type TriggerRecord } from "@just-run/runtime";
+import { createLifecycle } from "@just-run/runtime/lifecycle";
 import { openProject } from "@just-run/runtime/project";
 import { connectService, ServiceError } from "@just-run/runtime/service";
 import { createHandoff } from "@just-run/runtime/handoff";
@@ -6,7 +7,7 @@ import { dataPlugins } from "@just-run/runtime/data";
 import settings from "./address.json" with { type: "json" };
 
 async function consume(jr: Runtime) {
-  const result = await jr.call("count", "hello");
+  const result = await jr.call("count", "hello", { signal: AbortSignal.timeout(6000) });
   if (result !== 5) throw new Error("count：" + result);
 }
 
@@ -19,7 +20,22 @@ try {
   await channel.close();
 }
 
-const direct = createRuntime({ plugins: { count: (text: string) => text.length } });
+const resources = createResources({ memory: 3 });
+const app = createLifecycle({
+  cache: { uses: { memory: 2 }, create: () => new Map<string, number>(), stop(cache) { cache.clear(); } },
+}, { resources });
+const cache = await app.acquire("cache", { holder: "consumer" });
+const direct = createRuntime({ resources, plugins: {
+  count: {
+    uses: { memory: 1 },
+    default(text: string) {
+      if (resources.usage().memory !== 3) throw new Error("实例与动作没有共享额度");
+      return cache.value.set(text, text.length).get(text);
+    },
+  },
+} });
+// @ts-expect-error 不能同时指定共享环境和独立额度。
+if (false) createRuntime({ resources, limits: {}, plugins: { count: () => 0 } });
 // @ts-expect-error 动作入参必须是 JSON 值。
 if (false) await direct.call("count", () => 5);
 const project = await openProject("./jr.yaml");
@@ -27,13 +43,17 @@ const named = await connectService({ instance: "desk" });
 const remote = await connectService({ connect: settings.connect, tokenEnv: "JR_TEST_TOKEN" });
 try {
   for (const jr of [direct, project, remote, named]) await consume(jr);
-  const bad = await remote.call("count", 42).catch((error: unknown) => error);
+  const bad = await remote.call("count", 42, { signal: AbortSignal.timeout(6000) }).catch((error: unknown) => error);
   if (!(bad instanceof ServiceError) || bad.statusCode !== 400 || bad.status !== "rejected") {
     throw new Error("服务输入校验失败未向调用方报告");
   }
+  await cache.release();
+  if (resources.usage().memory !== 2) throw new Error("空闲时只应保留实例占用");
 } finally {
   await Promise.all([direct.close(), project.close(), remote.close(), named.close()]);
+  await app.close();
 }
+if (resources.usage().memory !== 0) throw new Error("关闭后仍有占用");
 
 const fail = (error: unknown) => { throw error; };
 const events = createEvents(fail);

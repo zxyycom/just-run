@@ -1,4 +1,10 @@
-type Cleanup = () => void | Promise<void>;
+import { addAbortListener } from "node:events";
+import { readQuotas, type Quotas } from "../../src/model.ts";
+import type { Resources } from "./runtime.ts";
+
+/** 正常返回确认释放；无法核实时返回 unconfirmed 或抛错。 */
+type CleanupResult = void | "unconfirmed";
+type Cleanup = () => CleanupResult | Promise<CleanupResult>;
 type Scope = "environment" | "use";
 type State = "starting" | "ready" | "stopping";
 type Name<T> = keyof T & string;
@@ -14,9 +20,9 @@ export type LifecycleBinding<Value, T = Record<string, unknown>> = {
   scope?: Scope;
   dependsOn?: readonly Name<T>[];
 } & (
-  | { create(context: StartContext<T>): Value | Promise<Value>; stop?(value: Value): void | Promise<void>;
-      borrow?: never; disconnect?: never }
-  | { borrow: Value; disconnect?(value: Value): void | Promise<void>; create?: never; stop?: never }
+  | { create(context: StartContext<T>): Value | Promise<Value>; stop?(value: Value): CleanupResult | Promise<CleanupResult>;
+      uses?: Quotas; borrow?: never; disconnect?: never }
+  | { borrow: Value; disconnect?(value: Value): void | Promise<void>; create?: never; stop?: never; uses?: never }
 );
 
 export interface Lease<Value> {
@@ -27,6 +33,8 @@ export interface Lease<Value> {
 }
 
 type Holder = { holder: string };
+type Ticket = Awaited<ReturnType<Resources["scheduler"]["hold"]>>;
+type Unconfirmed = "create" | "stop" | "cleanup" | "release" | "settle";
 type Instance = {
   name: string;
   id: number;
@@ -39,11 +47,14 @@ type Instance = {
   stopped?: Promise<void>;
   value: unknown;
   cleanups: Cleanup[];
+  ticket?: Ticket;
+  entered?: boolean;
+  unconfirmed?: Unconfirmed;
 };
 
-function failure(node: Instance, stage: "create" | "stop" | "disconnect" | "cleanup" | "release", cause: unknown) {
+function failure(node: Instance, stage: "admission" | "disconnect" | Unconfirmed, cause: unknown) {
   return Object.assign(new Error(node.holder + " " + stage + " 失败", { cause }), {
-    binding: node.name, instance: node.id, stage,
+    binding: node.name, instance: node.id, stage, ...(node.ticket && { ticket: node.ticket.id }),
   });
 }
 
@@ -57,9 +68,19 @@ function defer(stack: Cleanup[], cleanup: Cleanup) {
   stack.push(cleanup);
 }
 
+function checkRelease(node: Instance, result: unknown) {
+  // 已记账的 JS 钩子也必须遵守 void 成功约定，不能把未知回执当作已释放。
+  if (result === "unconfirmed" || (node.ticket && result !== undefined)) throw new Error("资源释放结果未确认");
+}
+
 async function unwind(node: Instance, stack: Cleanup[], stage: "cleanup" | "release", errors: unknown[]) {
   for (const cleanup of stack.reverse()) {
-    try { await cleanup(); } catch (cause) { errors.push(failure(node, stage, cause)); }
+    try {
+      checkRelease(node, await cleanup());
+    } catch (cause) {
+      node.unconfirmed ??= stage;
+      errors.push(failure(node, stage, cause));
+    }
   }
   stack.length = 0;
 }
@@ -79,7 +100,10 @@ async function wait(ready: Promise<void>, signal: AbortSignal) {
 /** 每次装配固定一份绑定；不按模块、对象内容或进程身份推测共享。 */
 export function createLifecycle<T extends object>(bindings: {
   [K in keyof T]: LifecycleBinding<T[K], NoInfer<T>>;
-}) {
+}, { resources }: { resources?: Resources } = {}) {
+  if (resources !== undefined && typeof resources?.scheduler?.hold !== "function") {
+    throw new TypeError("resources 需要 createResources 返回的对象");
+  }
   type Definition = LifecycleBinding<unknown, T> & { scope: Scope; dependsOn: readonly Name<T>[] };
   const definitions = new Map<string, Definition>();
   for (const [name, binding] of Object.entries<LifecycleBinding<unknown, T>>(bindings)) {
@@ -91,6 +115,7 @@ export function createLifecycle<T extends object>(bindings: {
     }
     const common = { scope, dependsOn: [...new Set(dependsOn)] };
     if ("borrow" in binding) {
+      if ("uses" in binding) throw new TypeError(name + "：借用对象不能重复声明 uses");
       if ("create" in binding || "stop" in binding || (disconnect !== undefined && typeof disconnect !== "function")) {
         throw new TypeError(name + "：借用对象只允许 disconnect");
       }
@@ -99,7 +124,17 @@ export function createLifecycle<T extends object>(bindings: {
       if (typeof create !== "function" || "disconnect" in binding || (stop !== undefined && typeof stop !== "function")) {
         throw new TypeError(name + "：需要 create 和可选的 stop");
       }
-      definitions.set(name, { ...common, create, stop });
+      let uses = binding.uses;
+      if (uses !== undefined) {
+        uses = readQuotas(uses, name + ".uses", "uses");
+        const keys = Object.keys(uses);
+        if (!keys.length) uses = undefined;
+        for (const key of keys) {
+          if (!resources) throw new Error(name + ".uses 需要 resources");
+          if (!Object.hasOwn(resources.initialLimits, key)) throw new Error(name + ".uses：未定义额度 " + key);
+        }
+      }
+      definitions.set(name, { ...common, create, stop, uses });
     }
   }
   const checked = new Set<string>();
@@ -125,6 +160,7 @@ export function createLifecycle<T extends object>(bindings: {
   const shared = new Map<string, Instance>();
   const live = new Set<Instance>();
   const retained = new Set<Instance>();
+  const unconfirmed = new Map<string, { name: string; id: number; ticket: Ticket; stage: Unconfirmed }>();
   const clients = new Set<() => Promise<void>>();
   const cancelledErrors: unknown[] = [];
   let sequence = 0;
@@ -172,6 +208,17 @@ export function createLifecycle<T extends object>(bindings: {
     }
     signal.throwIfAborted();
     if (closing) throw new Error(node.name + "：环境已关闭");
+    if (binding.uses && resources) {
+      try {
+        node.ticket = await resources.scheduler.hold(node.holder, binding.uses, signal);
+      } catch (cause) {
+        throw failure(node, "admission", cause);
+      }
+      // 撤销可能晚于获配、早于交票。未进入 create 时可以直接退回原票。
+      signal.throwIfAborted();
+      if (closing) throw new Error(node.name + "：环境已关闭");
+      node.entered = true;
+    }
     let registering = true;
     try {
       node.value = binding.create ? await binding.create({
@@ -209,18 +256,41 @@ export function createLifecycle<T extends object>(bindings: {
     node.state = "stopping";
     node.controller.abort();
     const created = !failed && await node.ready.then(() => true, () => false);
+    if (node.entered && !node.cleanups.length && !(created && binding.stop)) {
+      node.unconfirmed = created ? "stop" : "create";
+      if (!failed) errors.push(failure(node, node.unconfirmed, new Error("没有 stop 或 defer 确认资源释放")));
+    }
     if (created) {
       try {
-        if (binding.create) await binding.stop?.(node.value);
+        if (binding.create) checkRelease(node, await binding.stop?.(node.value));
         else await binding.disconnect?.(node.value);
       } catch (cause) {
+        node.unconfirmed ??= "stop";
         errors.push(failure(node, binding.create ? "stop" : "disconnect", cause));
       }
     }
     if (node.cleanups.length) await unwind(node, node.cleanups, "cleanup", errors);
-    for (const child of [...node.dependencies.values()].reverse()) await drop(child, node, errors, failed);
-    node.dependencies.clear();
+    // 每张票只按本实例的清理结果结算，既不被其他依赖的错误污染，也不受其成功抵消。
+    if (node.ticket) {
+      const { name, id, ticket } = node;
+      if (!node.unconfirmed) {
+        try {
+          ticket.release();
+        } catch (cause) {
+          node.unconfirmed = "settle";
+          errors.push(failure(node, "settle", cause));
+        }
+      }
+      if (node.unconfirmed) unconfirmed.set(ticket.id, { name, id, ticket, stage: node.unconfirmed });
+      node.ticket = undefined;
+    }
     live.delete(node);
+    // 只约束使用者先于提供方。兄弟之间可能竞争同一池，不能串行等待其停止。
+    if (node.dependencies.size) {
+      const children = [...node.dependencies.values()].reverse();
+      await Promise.all(children.map(child => drop(child, node, errors, failed)));
+      node.dependencies.clear();
+    }
     if (shared.get(node.name) === node) shared.delete(node.name);
     stopped.resolve();
   }
@@ -261,7 +331,7 @@ export function createLifecycle<T extends object>(bindings: {
       if (phase !== "releasing") {
         if (phase === "waiting") ended.reject(signal?.reason ?? new Error(name + "：环境已关闭"));
         phase = "releasing";
-        signal?.removeEventListener("abort", cancel);
+        cancellation?.[Symbol.dispose]();
         finish().then(released.resolve, released.reject);
       }
       return released.promise;
@@ -271,7 +341,8 @@ export function createLifecycle<T extends object>(bindings: {
       void release().catch(() => {});
     }
     clients.add(release);
-    signal?.addEventListener("abort", cancel, { once: true });
+    // 同一信号可由多个使用方监听，其他监听器不能截断本方的取消和清理。
+    const cancellation = signal && addAbortListener(signal, cancel);
     try {
       await Promise.race([node.ready, ended.promise]);
       signal?.throwIfAborted();
@@ -294,16 +365,33 @@ export function createLifecycle<T extends object>(bindings: {
     }
   }
 
+  /** 宿主核实已释放后，凭未确认票号结算。不能归还在用、外部或已结算的票。 */
+  function confirmReleased(ticket: string): boolean {
+    const record = unconfirmed.get(ticket);
+    if (!record) return false;
+    record.ticket.release();
+    unconfirmed.delete(ticket);
+    return true;
+  }
+
   function inspect() {
-    const instances = new Map<string, { id: number; state: State; retained: boolean; holders: string[] }[]>();
+    const instances = new Map<string, {
+      id: number; state: State | "unconfirmed"; retained: boolean; holders: string[]; ticket?: string; stage?: Unconfirmed;
+    }[]>();
     for (const node of live) {
       const group = instances.get(node.name) ?? [];
-      group.push({ id: node.id, state: node.state, retained: retained.has(node), holders: [...node.holders].map(h => h.holder) });
+      group.push({ id: node.id, state: node.state, retained: retained.has(node),
+        holders: [...node.holders].map(h => h.holder), ...(node.ticket && { ticket: node.ticket.id }) });
       instances.set(node.name, group);
+    }
+    for (const { name, id, stage, ticket } of unconfirmed.values()) {
+      const group = instances.get(name) ?? [];
+      group.push({ id, state: "unconfirmed", retained: false, holders: [], stage, ticket: ticket.id });
+      instances.set(name, group);
     }
     return [...definitions].map(([name, binding]) => ({
       name, scope: binding.scope, ownership: binding.create ? "owned" as const : "borrowed" as const,
-      dependsOn: [...binding.dependsOn], instances: instances.get(name) ?? [],
+      dependsOn: [...binding.dependsOn], ...(binding.uses && { uses: { ...binding.uses } }), instances: instances.get(name) ?? [],
     }));
   }
 
@@ -312,17 +400,18 @@ export function createLifecycle<T extends object>(bindings: {
     const pending = [...clients];
     closing = Promise.resolve().then(async () => {
       const errors = cancelledErrors;
-      for (const result of await Promise.allSettled(pending.map(release => release()))) {
+      // 解除环境保留；空闲根立即收尾，其余节点由最后一个持有者 drop。
+      // 不按取得顺序或整层等待，否则某个 stop 可能正在等另一条分支归还额度。
+      const idle = [...retained].filter(node => !node.holders.size);
+      retained.clear();
+      const work = [...pending.map(release => release()), ...idle.map(node => dispose(node, errors))];
+      for (const result of await Promise.allSettled(work)) {
         if (result.status === "rejected") errors.push(result.reason);
-      }
-      for (const node of [...retained].reverse()) {
-        retained.delete(node);
-        await dispose(node, errors);
       }
       checkErrors(errors);
     });
     return closing;
   }
 
-  return { acquire, inspect, close };
+  return { acquire, inspect, confirmReleased, close };
 }

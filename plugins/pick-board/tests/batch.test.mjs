@@ -184,8 +184,9 @@ test("按命中原图报告告警；点注贴边平移、超长截短，私有�
   const annotations = [
     { ...point, id: "gone", image: 0 },
     { ...point, id: "edge" },
-    { ...point, id: "center", x: 0.5, y: 0.5 },
     { ...point, id: "other", image: 2, tags: [] },
+    { ...point, id: "center", x: 0.5, y: 0.5 },
+    { id: "box", type: "rect", image: 1, x: 0.25, y: 0, w: 0.5, h: 0.5, note: "原框", tags: ["取样"] },
   ];
   await save(url, 0, [{ group: "G01", item: "M01", annotations }]);
   renameSync(files[0], files[0] + ".moved");
@@ -202,7 +203,8 @@ test("按命中原图报告告警；点注贴边平移、超长截短，私有�
   assert.deepEqual(read({ ...query, pointSize: 3 }), {
     images: [
       { file: files[1], id: "M01-2-A2", point: [7, 3], crop: [5, 1, 8, 4] },
-      { file: files[1], id: "M01-2-A3", point: [4, 2], crop: [3, 1, 6, 4] },
+      { file: files[1], id: "M01-2-A4", point: [4, 2], crop: [3, 1, 6, 4] },
+      { file: files[1], id: "M01-2-A5", crop: [2, 0, 6, 2] },
     ], warnings: [missing, changed],
   });
   assert.deepEqual(read({ ...query, pointSize: 6 }).images[1].crop, [1, 0, 7, 4]);
@@ -222,8 +224,9 @@ test("从指定题取备选混入新图，独立编号，私有评论不进入�
   writeFileSync(newFile, png);
   const old = await create({ baseDir: root, groups: [
     { items: ["别题"] },
-    { title: "材质", description: "选细节", layout: "grid", tags: ["质感"], select: "mark", editable: true,
-      items: ["不带走", { title: "旧标题", source: "旧来源", ai: "旧初评", images: [{ file: oldFile, min_scale: 0.5 }] }] },
+    { title: "材质", description: "选细节", layout: "grid", tags: ["质感"], select: "mark",
+      items: ["不带走", { title: "旧标题", source: "旧来源", ai: "旧初评", editable: true,
+        images: [{ file: oldFile, min_scale: 0.5 }] }] },
   ] });
   const annotation = { id: "p", type: "point", image: 0, x: 0, y: 0, note: "旧批注" };
   await save(old.url, 0, [{ group: "G02", item: "M03", mark: "shortlist", edit: "展示稿",
@@ -244,7 +247,7 @@ test("从指定题取备选混入新图，独立编号，私有评论不进入�
   assert.deepEqual([group.id, group.mode, group.order, group.answer], ["G01", "blind", "shuffle", "unanswered"]);
   assert.deepEqual(group.items.map(i => [i.id, i.mark]), [["M01", "pending"], ["M02", "pending"]]);
   const carried = group.items.find(i => i.previous);
-  assert.equal(carried.editable, true);
+  assert.deepEqual([group.editable, carried.editable], [false, true]);
   assert.deepEqual([carried.body, carried.note, carried.tags, carried.annotations], ["展示稿", "", [], []]);
   assert.deepEqual(carried.previous, { batchId: old.batchId, version: 1, group: "G02", id: "M03",
     note: "旧短评", ai: "旧初评", tags: ["旧标签"], annotations: [annotation] });
@@ -263,7 +266,11 @@ test("从指定题取备选混入新图，独立编号，私有评论不进入�
   assert.notEqual(retry.board.input.outDir, input.outDir);
   assert.deepEqual(retry.board.input, { ...input, outDir: retry.board.input.outDir });
   const fresh = await create({ baseDir: root, from });
-  assert.doesNotMatch(readFileSync(fresh.mapFile, "utf8"), /旧短评|旧标签|旧批注|旧初评/);
+  const [freshGroup] = read({ mapFile: fresh.mapFile, view: "merged" }).groups;
+  assert.deepEqual(freshGroup.items.map(item => item.previous), [
+    { batchId: old.batchId, version: 1, group: "G02", id: "M03" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(freshGroup), /旧短评|旧标签|旧批注|旧初评/);
   await assert.rejects(create({ baseDir: root, from, order: "given" }), /shuffle/);
   await assert.rejects(create({ baseDir: root, from: { ...from, version: 0 } }), /版本/);
   await assert.rejects(create({ baseDir: root, from: { ...from, mark: "primary" }, items: ["新项"] }), /未选中/);
@@ -271,10 +278,10 @@ test("从指定题取备选混入新图，独立编号，私有评论不进入�
   assert.deepEqual(readFileSync(old.mapFile), before);
 });
 
-test("新一轮关闭改稿后，网页不得改写继承项", async () => {
+test("复评改稿权限拒绝空值，关闭后网页不得改写继承项", async () => {
   const old = await create({ baseDir: root, editable: true, items: ["甲"] });
-  const { mapFile, url } = await create({ baseDir: root, editable: false, items: ["乙"],
-    from: { mapFile: old.mapFile, ids: ["M01"] } });
+  const round = { baseDir: root, items: ["乙"], from: { mapFile: old.mapFile, ids: ["M01"] } };
+  const { mapFile, url } = await create({ ...round, editable: false });
   const [group] = (await get(url)).groups;
   const carried = group.items.find(item => item.body === "甲");
   const denied = await save(url, 0, [{ group: group.id, item: carried.id, edit: "越权改稿" }], 400);
@@ -283,6 +290,7 @@ test("新一轮关闭改稿后，网页不得改写继承项", async () => {
   assert.deepEqual(group.items.map(item => item.editable), [false, false]);
   const saved = read({ mapFile, ids: [carried.id] });
   assert.deepEqual([saved.version, saved.groups[0].items[0].edit], [0, null]);
+  await assert.rejects(create({ ...round, editable: null }), /editable/);
 });
 
 test("纯明选首次追加盲题，默认轮询和保存都不得下发来源与初评", async () => {

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
 import { link } from "./link.mjs";
 import { answer, candidate, check, choice, feedback, fields, find, marks, progress, strings, text } from "./model.mjs";
-import { addGroups, appendTo, checkMinimums, groupKeys, imageInfo } from "./sources.mjs";
+import { addGroups, appendTo, checkMinimums, imageInfo } from "./sources.mjs";
 import { createMap, load, update } from "./store.mjs";
 
 function request(input) {
@@ -26,29 +26,26 @@ function request(input) {
 }
 
 // 回调表达式保留 JR 传入的对象身份；普通数据文件不可指定调用目标。
-async function withBoard({ board, options, ...input }, ctx) {
+async function withBoard({ board, options: supplied, ...input }, ctx) {
   if ("request" in input && typeof input.request !== "string") {
     const value = ctx?.get ? await ctx.get(input.request) : input.request;
     input.request = typeof value === "string" ? value : value?.request;
   }
-  const parsed = request(input);
+  const { data: raw, base } = request(input);
+  check(raw && typeof raw === "object" && !Array.isArray(raw), "请求内容必须是对象");
+  check(supplied === undefined || !("options" in raw), "拼板 options 请只在请求文件或调用处写一次");
+  const { options = supplied, ...data } = raw;
   if (options !== undefined) {
-    check(parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data), "请求内容必须是对象");
-    check(parsed.data.options === undefined, "拼板 options 请只在请求文件或调用处写一次");
-    parsed.data.options = options;
-  }
-  const settings = parsed.data?.options;
-  if (settings !== undefined) {
-    fields(settings, ["preset", "output", "layout", "columns", "per_page", "cost", "context",
+    fields(options, ["preset", "output", "layout", "columns", "per_page", "cost", "context",
       "min_image_edge", "min_scale"], "拼板 options");
-    checkMinimums(settings);
-    if ("preset" in settings) {
-      const names = Array.isArray(settings.preset) ? settings.preset : [settings.preset];
+    checkMinimums(options);
+    if ("preset" in options) {
+      const names = Array.isArray(options.preset) ? options.preset : [options.preset];
       check(names.length, "options.preset 需要预设名或非空列表");
       for (const name of names) text(name, "options.preset", true);
     }
   }
-  return { ...parsed, callback: board };
+  return { data, base, options, callback: board };
 }
 
 function existing(parsed, keys = []) {
@@ -85,7 +82,7 @@ function previousItems(from, base) {
   const { doc, state } = load(mapFile, from);
   const groups = Object.keys(state.groups);
   check(from.group !== undefined || groups.length === 1, "旧批次有多道题，请用 from.group 指定题号");
-  const group = from.group === undefined ? groups[0] : from.group;
+  const { group = groups[0] } = from;
   check(from.keepNotes === undefined || typeof from.keepNotes === "boolean", "from.keepNotes 需要布尔值");
   const mark = ["ids", "tag", "mark"].some(key => key in from) ? from.mark : "shortlist";
   const matches = selectItems(state, { ...from, group, mark });
@@ -142,6 +139,7 @@ function inspect({ doc, state, mapFile }, filter) {
   const regions = [];
   for (const [key, group] of Object.entries(state.groups)) {
     const included = filter && (!filter.group || filter.group === key);
+    if (imagesOnly && !included) continue;
     const items = [];
     for (const [id, item] of Object.entries(group.items)) {
       const selected = matches?.has(id);
@@ -206,12 +204,11 @@ async function render({ info, groups }, { callback, ctx, base, outDir: output, o
 }
 
 export async function create(input, ctx) {
-  const { data, base, callback } = await withBoard(input, ctx);
-  const keys = data?.groups !== undefined ? ["title", "groups"] : [...groupKeys, "from"];
-  fields(data, [...keys, "outDir", "options"], "创建");
-  const { outDir, options, ...spec } = data;
-  const initial = { title: text(data.title ?? "评选", "title"), note: "", completedVersion: null, groups: {} };
-  addGroups(initial, "groups" in data ? data.groups : [spec], base, previousItems);
+  const { data, base, callback, options } = await withBoard(input, ctx);
+  const { outDir, ...spec } = data;
+  if ("groups" in spec) fields(spec, ["title", "groups"], "创建");
+  const initial = { title: text(spec.title ?? "评选", "title"), note: "", completedVersion: null, groups: {} };
+  addGroups(initial, "groups" in spec ? spec.groups : [spec], base, previousItems);
   if (spec.from && spec.title === undefined) initial.title = initial.groups.G01.title || initial.title;
   const batch = createMap(initial, base, outDir);
   const connection = await link(batch);
@@ -264,9 +261,8 @@ export function read(input) {
 }
 
 export async function board(input, ctx) {
-  const target = existing(await withBoard(input, ctx), ["outDir", "options", ...filters]);
-  const { mapFile, data, base, callback } = target;
+  const { mapFile, data, base, callback, options } = existing(await withBoard(input, ctx), ["outDir", ...filters]);
   const result = inspect(load(mapFile, data), data);
-  const board = await render(result, { callback, ctx, base, outDir: data.outDir, options: data.options });
+  const board = await render(result, { callback, ctx, base, outDir: data.outDir, options });
   return { ...result.info, board };
 }

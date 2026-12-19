@@ -97,7 +97,7 @@ function addItems(group, entries, base, first, carried = []) {
   return first;
 }
 
-export const groupKeys = ["title", "description", "ai", "items", "custom", "editable", "tags", "mode", "order", "layout", "select"];
+const groupKeys = ["title", "description", "ai", "items", "custom", "editable", "tags", "mode", "order", "layout", "select"];
 
 export function addGroups(state, specs, base, resolveFrom) {
   check(Array.isArray(specs) && specs.length, "groups 需要非空题目列表");
@@ -105,6 +105,7 @@ export function addGroups(state, specs, base, resolveFrom) {
   let index = Object.keys(state.groups).length;
   for (let spec of specs) {
     fields(spec, resolveFrom ? [...groupKeys, "from"] : groupKeys, "题目");
+    const overrideEditable = "editable" in spec;
     let carried = [];
     if ("from" in spec) {
       const previous = resolveFrom(spec.from, base);
@@ -112,24 +113,25 @@ export function addGroups(state, specs, base, resolveFrom) {
       check((spec.mode ?? "blind") === "blind" && (spec.order ?? "shuffle") === "shuffle",
         "从旧批次新建时须使用 blind 盲选和 shuffle 洗牌");
       carried = previous.items;
-      // 仅本轮显式指定时覆盖旧候选各自的改稿权限。
-      if ("editable" in spec) {
-        for (const item of carried) item.editable = spec.editable;
-      }
       spec = { title, description, layout, select, tags, custom, editable, ...spec, mode: "blind", order: "shuffle" };
     }
     const mode = choice(spec.mode ?? "open", ["blind", "open"], "mode");
     const blind = mode === "blind";
+    const { custom = false, editable = false } = spec;
+    check(typeof custom === "boolean" && typeof editable === "boolean", "custom、editable 需要布尔值");
     const group = {
       title: text(spec.title ?? "", "title"), description: text(spec.description ?? "", "description"),
       ai: text(spec.ai ?? "", "ai"), tags: strings(spec.tags ?? [], "tags"), mode,
       order: choice(spec.order ?? (blind ? "shuffle" : "given"), ["shuffle", "given"], "order"),
       layout: choice(spec.layout ?? (blind ? "focus" : "side"), ["grid", "side", "focus", "list"], "layout"),
       select: choice(spec.select ?? (blind ? "mark" : "one"), ["one", "multiple", "mark", "rank"], "select"),
-      custom: spec.custom ?? false, editable: spec.editable ?? false,
+      custom, editable,
       items: {}, note: "", rank: [], noneOf: [],
     };
-    check(typeof group.custom === "boolean" && typeof group.editable === "boolean", "custom、editable 需要布尔值");
+    // 省略时保留各旧项的改稿权限；显式覆盖只使用已校验的题目值。
+    if (overrideEditable) {
+      for (const item of carried) item.editable = group.editable;
+    }
     first = addItems(group, spec.items, base, first, carried);
     state.groups[code("G", ++index)] = group;
   }

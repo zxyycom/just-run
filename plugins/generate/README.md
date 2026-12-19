@@ -67,17 +67,7 @@ node $jr generate status trial/receipt.json
 
 关闭托管调用方只结束本方等待。要撤销仍在排队的额度申请，先按[宿主管理说明](../../docs/hosting.md#查额度和等待)查 `requestId`。提交前撤销成功，本项失败且不外发；若已获配，撤销不会回滚业务。申请号、宿主提交号和渠道原单号各有用途，查回执用宿主提交号，查上游用渠道原单号。
 
-### 离线复验
-
-在 JR 源码仓根目录运行，临时目录由脚本清理：
-
-| 命令 | 核对内容 |
-| --- | --- |
-| [node workflows/generate-queue.ts](../../workflows/generate-queue.ts) | 替身渠道，撤销、排队时撤权、关停接回、停发后恢复、原单续查与受理不明不重发；拦截并统计 `fetch` |
-| [node workflows/generate.ts](../../workflows/generate.ts) | 回环上传、生成、取件与中断恢复；同图只上传一次，各生成项仍独立提交 |
-| [node workflows/consumer.ts](../../workflows/consumer.ts) | 由项目外启动[独立命令](../../workflows/consumer-cli.ts)，分别核对帮助、相对路径、嵌套动作、两个进程竞争一份额度、即时尝试、超限和闲退后重开查单 |
-
-独立命令只调用 `openProject` 和项目的 `call`、`close`。测试夹具负责临时实例和管理操作。每个命令的计数只含该进程内的 Runtime、调度器及其启动的子进程，不含测试父进程内的宿主。同一轮次的只读采样可通过明确的 `key` 合并在途调用和复用成功结果；下一轮换键。生成订单按原回执接续，不按相同提示词合并。
+生成订单按原回执接续，相同提示词仍然可以产生不同订单。开发时可在 JR 仓库根用[排队与恢复](../../workflows/generate-queue.ts)和[生成与取件](../../workflows/generate.ts)验证停发、对账及逐单提交。
 
 ## 在使用方项目中试用别名
 

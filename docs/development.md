@@ -131,7 +131,7 @@ try {
 | Generate 安装与离线交付 | [`node workflows/generate-project.ts`](../workflows/generate-project.ts) 单独构建并安装 Generate；[托管交付](../examples/README.md#组合交付和接入工具)用 [`node workflows/delivery.ts <输出目录>`](../workflows/delivery.ts)，传入含 `just-run.min.mjs` 的构建目录。两者都需要 Bun |
 | 独立应用复用项目动作 | [`node workflows/consumer.ts`](../workflows/consumer.ts) 从项目外运行[测试命令](../workflows/consumer-cli.ts)，对照本地组合和双进程共享额度，区分停止等待与撤销申请、并发合并与成功缓存，闲退后查原单 |
 | Generate 必需额度排队 | [`node workflows/generate-queue.ts`](../workflows/generate-queue.ts) 用离线替身核对撤销、发前复核、停发与原号接续，确认受理不明不重发、外部请求为零 |
-| 媒体插件的进程寿命 | [`node workflows/native-processes.ts`](../workflows/native-processes.ts) 及[媒体输入](../workflows/media-stdin.ts)核对调用方 stdin、排队、取消、失联和释放；[借用与闲退](../workflows/native-idle.ts)验证真实进程释放；[`node workflows/native-media.ts 5`](../workflows/native-media.ts) 用合成输入对照四个插件的单次与复用结果、启动次数和耗时。依赖与选型见[源码装配示例](native-processes.md) |
+| 媒体输入与进程寿命 | [CLI 与宿主输入](../workflows/media-stdin.ts) · [排队与失联](../workflows/native-processes.ts) · [借用与闲退](../workflows/native-idle.ts) · [四类媒体的复验方法和成本对照](resources/native-process-cost.md) |
 
 ### 验证程序接口和接入
 

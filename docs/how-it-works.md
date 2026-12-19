@@ -13,11 +13,15 @@
 
 只有找不到项目时，`jr` 才选全局环境。选中项目后，有 [`defaultCli`](projects.md#指定项目默认命令树) 就把参数交给指定的命令树，否则按命令名查找。笔记项目没有指定默认树，所以要写 `jr notes count "Quick start"`。项目里缺少命令时，可用 `global-jr` 显式调用全局工具。
 
-`plugin list` 等管理命令沿用[入口选定的环境](installation.md#安装项目)。`run` 和 `preview` 默认从工作目录找最近的项目，找不到或缺少动作就报错。可在请求文件或动作名前指定一个来源：
+`plugin list` 等管理命令沿用[入口选定的环境](installation.md#安装项目)。`run` 和 `preview` 默认从工作目录向上找最近的项目。要另选动作来源，在请求文件或动作名前加以下一项：
 
-- `--project <目录>`：只读该目录的 `jr.yaml`。在 JR 仓库根运行 `global-jr run --project examples/command-tree examples/command-tree/count.yaml`，应得到 `[{"id":"default","result":11}]`。
-- `--global`：读 `JR_HOME/jr.yaml` 的动作。使用全局命令不等于选择全局动作。两个项目即使动作同名，也各自按依赖和锁解析；可加 `--version 别名@精确版本` 临时选版。
-- [`--config <文件>`](projects.md#直接绑定模块)：直接绑定受信模块，不读项目部署，不能同时选版。
+| 选项 | 动作来源 |
+| --- | --- |
+| `--project <目录>` | 指定目录的 `jr.yaml`，不向上查找 |
+| `--global` | `JR_HOME/jr.yaml`。单用 `global-jr` 只选择全局命令 |
+| [`--config <文件>`](projects.md#直接绑定模块) | 受信配置直接绑定的模块，不使用项目部署、`--version` 或 `--submit` |
+
+项目各自按依赖与锁解析同名动作，缺少项目或动作就报错。临时选用已安装的发行依赖可加 `--version 别名@精确版本`。从[笔记示例](../README.md#运行第一个动作)的工作目录执行 `global-jr run --project examples/command-tree examples/command-tree/count.yaml`，应得到 `[{"id":"default","result":11}]`。
 
 `count.yaml` 相对工作目录读取，`./text.mjs#count` 相对清单定位。从另一个项目运行同一份请求可能选中另一组动作。用 [`global-jr project inspect`](projects.md#读取展开后的清单) 查看工作目录对应的声明。
 
@@ -53,7 +57,7 @@
 
 | 执行方 | 当前入口 | 何时返回 |
 | --- | --- | --- |
-| 项目选择 | 直绑命令、YAML 和 `global-jr run` 默认在当前进程执行，可在[请求中限制本地资源占用](request-syntax.md#调度) | 命令按原格式输出；`run` 返回逐项结果，单项托管可加 `--submit` 先取回执 |
+| 当前进程或[项目绑定的实例](#将原命令绑定到实例) | 直绑 `$动作` 的命令、YAML 组合和 `global-jr run` 默认[在本地调度](request-syntax.md#调度) | 命令按原格式输出；`run` 返回逐项结果，托管单项可先取回执 |
 | Node 应用进程 | [JS/TS 本地库](../packages/runtime/README.md)用 `createRuntime` 装配函数，或用 `openProject` 打开清单 | `await jr.call(name, input)` 直接取业务值。可连续调用，结束后 `await jr.close()` |
 | 常驻服务 | 终端用 [`global-jr batch submit`](hosting.md#本机示例)，项目用 [`request` 动作](hosting.md#用动作提交和查询)，程序用 [JS/TS](plugins.md#在创建环境时选执行方) 或 [Python/Rust](clients.md) 客户端 | `submit` 先取回执，`batch wait` 等待原提交。`request` 动作可传 `wait: true`；程序用 `call` 等待业务值 |
 
@@ -63,9 +67,9 @@
 
 ### 将原命令绑定到实例
 
-项目的 `limits` 提供进程内容量。直绑 `$动作`、YAML、`run` 和 `openProject().call()` 都按同一规则检查 `uses`。例如 `limits: {cpu: 1}` 时，申请 1 可以执行，申请 2 的新任务在业务开始前失败。单独声明 `uses` 不会连接服务。嵌套组合沿用父调用的资源归属、取消信号和只读约束。
+本地执行时，直绑 `$动作` 的命令、YAML 组合、`run` 和 `openProject` 都用当前环境的 `limits` 检查动作的 `uses`。例如 `limits: {cpu: 1}` 可容纳 1 份，申请 2 份的新任务在执行前失败。嵌套调用沿用父调用的额度归属、取消信号和只读约束。
 
-需要跨 CLI 共享额度、复用实例或让服务接管工作时，部署方先在[受信实例](instances.md)上[开放对应动作](hosting.md#激活项目动作)，再在**动作环境的清单**里逐项绑定。例如两个项目都保留原来的 `jr sample echo hi`，各自的 `jr.yaml` 写：
+要让两个项目沿用 `jr sample echo hi`，同时共享一个服务的额度，先在[受信实例](instances.md)上[开放动作](hosting.md#激活项目动作) `sharedCopy`，确认它接收 `{text: hi}`。再在两个项目各自的 `jr.yaml` 里绑定：
 
 ```yaml
 exports:
@@ -79,11 +83,20 @@ deployment:
   copy: {action: sharedCopy}
 ```
 
-这里 `copy` 是项目动作，`sharedCopy` 是服务开放的名字，接收 `{text: hi}`。省略 `instance` 用已授权的 `default`；改为 `{action: sharedCopy, instance: studio}` 只连 `studio`。绑定使用所选环境的动作名（含依赖别名），不会搜索其他项目。可加 `version: "1.0.0"` 限制**项目解析出的动作版本**；服务端实际修订由部署方在实例上管理，客户端不按同名猜测版本。
+- **选动作**：`deployment` 的键是当前动作环境中的名字（依赖动作含别名），`action` 是服务端名字。挂载来的命令按声明它的项目解析。绑定后只读该动作的声明，执行和计量都由服务负责。
+- **选实例**：省略 `instance` 用已授权的 `default`，写 `{action: sharedCopy, instance: studio}` 只连 `studio`。可加 `version: "1.0.0"` 核对项目解析出的动作版本；服务端修订由部署方管理。
+- **核对授权**：只使用受信清单。`hosted: true` 要求必须绑定；允许缺绑定时本地执行才省略它。已绑定但实例不可用、动作未开放或版本不符时直接报错。`preview` 不连接实例，服务是否就绪需另查。
 
-有绑定时只读取项目声明，不导入该动作的本地实现。实际额度由服务端声明和调度，不重复扣本地额度。`hosted: true` 用于禁止缺少部署时本地执行；可本地运行的动作省略它。实例不可用、动作未开放、版本不符都直接报错。`preview` 不连接服务，不能证明远端已开放。只在受信项目使用部署声明。这些规则适用于 JR 读取项目清单时；已编译进其他独立程序的固定组合不会重读项目部署，独立应用需要通过 [`openProject`](../packages/runtime/README.md#选择执行环境) 选择项目。
+**选择返回方式**：原命令等待结果。若只想取回执，把 `run: {$copy: {text: hi}}` 存为 `request.yaml`，用下面两条命令提交一次、查一次。示例使用 `default`；执行前换成实际实例名和本次唯一提交号，并保存两者。受理不明时只查原单。
 
-默认等待业务值；`global-jr run --submit --id order-1 request.yaml` 只接受一个已绑定的 `run`，返回服务回执。先保存目标和唯一提交号，受理不明用 `global-jr batch status --instance default order-1` 查原单，勿重新提交。服务调用按 JSON 值交接，不传本地槽位调用。组合内每个托管动作是单独的提交；需要服务整体调度、保留调用关系或统一回执时，部署整个组合或用 [`batch submit`](hosting.md#本机示例)。
+```sh
+global-jr run --submit --id order-1 request.yaml
+global-jr batch status --instance default order-1
+```
+
+`--id` 须配合 `--submit`。后者只接受一个已绑定动作的 `run`（可用字符串简写），不接受 `variants`、`tasks` 或 `schedule`。跨进程只传 JSON 值，不能转交本地槽位调用或回调。组合中的托管调用各自提交；要保留调用关系就整体部署组合，要统一调度和回执用 [`batch submit`](hosting.md#本机示例)。
+
+独立程序中已编译的固定组合不重读项目部署。独立应用要按清单选择执行方，用 [`openProject`](../packages/runtime/README.md#选择执行环境)。
 
 ### 重复调用会复用什么
 

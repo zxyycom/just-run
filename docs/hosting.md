@@ -2,7 +2,7 @@
 
 托管服务保存整批请求后返回回执。客户端可以退出，也可以等待同一批工作。**已有提交号时先查原单**，停止等待不会取消已接管的工作。
 
-- 保留原项目命令：[按动作绑定实例](how-it-works.md#将原命令绑定到实例)。业务必须由自己的进程执行时，改看[只申请共享额度](#在外部进程执行只申请共享额度)。
+- 只托管项目中的某个动作：[将原命令绑定到实例](how-it-works.md#将原命令绑定到实例)。业务留在自己的进程且需与服务共用额度：[申请外部额度](#在外部进程执行只申请共享额度)。
 - 使用已有服务：[选择连接](#准备与连接) → [用动作提交和查询](#用动作提交和查询)或用 `global-jr batch` [查回执](#根据回执继续) · [传入文件与取件](#传入文件与取件)。
 - 部署服务：[启动空实例](instances.md) → [接入项目、订阅和上报](attachments.md)。也可以[从已有配置启动](#本机示例)。另见[自动触发](#自动触发)、[管理服务](#管理服务)和[保存与恢复](#保存和恢复)。
 
@@ -19,7 +19,7 @@
 
 终端和请求文件都未指定目标时，终端用具名实例 `default`，不会猜测端口。[客户端动作](#用动作提交和查询)有自己的连接默认值。
 
-按需启动使用该 `JR_HOME` 已启用的全局 JR。只有[显式配置空闲退出](instances.md#显式开启空闲退出)的按需进程才会闲退；健康检查不续期，等待中的工作和未归还的外部占用会阻止退出。重启后核实新的进程身份，仍按原实例、原编号续查。
+具名实例从该 `JR_HOME` 已启用的全局 JR 启动。要让按需启动的进程自动停止，须[显式开启空闲退出](instances.md#显式开启空闲退出)。重启后核实新的进程身份，仍按原实例、原编号续查。
 
 请求顶层的 `scheduler` 只供 `batch submit` 选连接，与[本批额度和优先级 `schedule`](request-syntax.md#调度) 分开。如需在请求中指定连接，以下两种写法选其一：
 
@@ -98,7 +98,7 @@ run:
 
 ## 根据回执继续
 
-`submit` 接受[请求文件或动作名加字符串](request-syntax.md#单次调用)。与 `global-jr run` 不同，`batch submit` 在动作名后仍解析选项。要给本机示例的 `count` 传字面量 `--help`，用 `global-jr batch submit --config .local/service.yaml --id trial-help count '--' --help`。
+`batch submit` 接受[请求文件、标准输入或动作名加字符串](request-syntax.md#路径与标准输入)。与 `global-jr run` 不同，它在动作名后仍解析选项。要给本机示例的 `count` 传字面量 `--help`，用 `global-jr batch submit --config .local/service.yaml --id trial-help count '--' --help`。
 
 提交前选定并保存唯一的 `id`。用 1 至 128 位英文字母、数字、`-`、`_` 或非首位的点；不要使用自动触发保留的 `trigger-` 加 64 位小写十六进制数。命令行省略 `--id` 时自动生成。记录保留期间，服务按实际收到的请求判断：同号同内容返回原批次，同号异内容报 409。
 
@@ -126,11 +126,15 @@ run:
 
 Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
 
-**基准目录不限制可读取的范围**。`batch submit` 从请求文件所在目录解析槽位中的 `$file`，从 stdin 读请求时改用调用目录。例如 `jobs/request.yaml` 中的 `{$file: {baseDir: media, path: a.png}}` 指向 `jobs/media/a.png`。用文件提交请求时，可在一个槽位写 `{$file: '-'}` 接收调用方 stdin 的原始字节，不能再用同一流读请求。见[路径与标准输入](request-syntax.md#路径与标准输入)。
+**授权本机附件**：以下沿用[托管附件](request-syntax.md#托管附件)中的 `jobs/request.yaml`，假设 `service.yaml` 指向已开放 `show` 和槽位 `/src` 的受信服务。
 
-加 `--inputs` 前，核对目标服务、用途和整批请求展开后每个 `$file` 实际指向的文件，尤其是绝对路径和含 `..` 的路径。确认后选定新号，以已声明对应输入槽的服务为例，执行 `global-jr batch submit --config service.yaml --id upload-1 --inputs jobs/request.yaml`。客户端整批核对授权、读取并计算摘要，按摘要补齐缺件，最后提交已将文件替换为 `{sha256, size}` 的请求。附件可超过 1 MiB；请求文档和替换后的 JSON 各限 1 MiB。补件成功后仍须查收批次回执。
+1. 核对服务、用途和整批展开后每个 `$file` 的来源。本例读取 `jobs/media/a.png`。基准目录不限制访问，尤其要核对绝对路径、`..` 和标准输入的实际内容。
+2. 保存本次唯一提交号，获准后执行 `global-jr batch submit --config service.yaml --id upload-1 --inputs jobs/request.yaml`。客户端先核对整批授权和输入，计算摘要，把附件替换为 `{sha256, size}`。请求文档和替换后的 JSON 各限 1 MiB，单独传输的附件可以更大。
+3. 客户端按摘要补齐缺件后才提交请求。补件成功还要[核对批次回执](#根据回执继续)。排队和执行使用服务保存的内容；客户端为 stdin 暂存的文件在补件结束、失败或取消后清理。
 
-**多个任务使用同一份内容**：确认目标服务已保存该文件、动作接受文件引用后，把已有的 `{sha256, size}` 放在请求的 `defs.source`，各任务在对应输入处写 `{$ref: "#/defs/source"}`。这样只[传递引用值](request-syntax.md#引用与合并)，不读本地文件，也不补件。若 `defs.source` 存的是 `$file`，客户端仍逐处读取文件计算摘要，同一批内按摘要合并补件。
+**源码客户端**：用 `client.submit(id, request, inputBase, { stdin })` 传入调用方的 `stdin` 对象（如 `{ open: () => process.stdin }`）。读请求与补件须共用同一个对象。省略时不会自行读取宿主的标准输入。
+
+**多个任务使用同一份内容**：确认目标服务已保存该文件、动作接受文件引用后，把已有的 `{sha256, size}` 放在请求的 `defs.source`，各任务在对应输入处写 `{$ref: "#/defs/source"}`。这样只[传递引用值](request-syntax.md#引用与合并)，不读本地文件，也不补件。若 `defs.source` 存的是 `$file`，仍需授权读取本地文件。同批中指向同一路径的 `$file` 可复用摘要，不同路径的相同内容也只补一次。
 
 `$library`、`$eagle` 另需[源码客户端](../src/client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。此签名只适用于源码客户端；随版 `request` 动作和 [Node 包的 `submit`](../packages/runtime/README.md#中断与关闭) 都不提供本地补传。
 
@@ -168,18 +172,28 @@ Node 客户端对普通请求只检查外层，直接提交给服务按实际绑
 
 ### 在外部进程执行，只申请共享额度
 
-本机受信程序可以用管理接口 `POST /manage/lease` 申请与托管动作相同的共享资源。程序保留业务输入并自行执行。普通托管动作直接提交即可。请求使用已有的[实例连接和管理权限](#管理服务)。
+业务必须在本机程序内执行，又要和托管动作共用额度时，由受信管理程序调用 `global-jr service manage` 的 `lease` 操作或 `POST /manage/lease`。服务只管理额度，业务输入、执行和结果由调用方负责。托管动作由服务调度，无需另申请。
 
-先生成并保存唯一的申请号 `id` 和占用者标识 `owner`。两者各为 1–128 个英文字母、数字、下划线、短横线或非首位的点。示例中的固定编号仅用于一次隔离试跑。沿用[本机示例](#本机示例)的服务和 `cpu` 池。将下列内容保存到 `lease.json`，运行 `global-jr service manage --config .local/service.yaml lease --file lease.json`。后续操作换用对应的 JSON 文件，保持连接、`owner` 和 `id` 不变：
+以下沿用[本机示例](#本机示例)的 `cpu` 池和[管理权限](#管理服务)。申请前保存实例、唯一申请号 `id` 和占用者标识 `owner`。两项标识各为 1–128 个英文字母、数字、下划线、短横线或非首位的点。固定编号只用于一次隔离试跑。
 
-```json
-{"op":"acquire","id":"encode-001","owner":"video","uses":{"cpu":1}}
-```
+1. **申请**：将下列对象保存为 `lease.json`。`uses` 至少列一个已有共享池，用量为正安全整数。
 
-- 核对回包的 `id`、`owner` 和 `status`。只有 `granted` 才能执行，业务是否完成由调用方判断。收到 `queued` 后用 `{"op":"query","id":"encode-001","owner":"video"}` 查询。首次即超限的 `exceeded` 不登记；排队后因降额超限的申请保留终态。
-- 除 `acquire` 外仅传 `op`、`id` 和 `owner`。用 `cancel` 撤销等待，收到 `cancelled` 才表示撤销成功；返回 `granted` 表示已获配。确认资源已释放或尚未使用后，用 `{"op":"release","id":"encode-001","owner":"video"}` 归还，核对 `released`。对排队项归还只返回 `queued`。
-- 同号同内容返回原状态，换占用者或需求冲突报 409。重复归还仍返回 `released`。断线或进程消失不会自动归还。核对原实例和原号；查无记录返回 `missing`，不能当作已获配或已释放。
-- 外部票据随实例状态保存。重启后先核实服务身份，继续查询原号。管理员核实执行方及其子进程均已释放后可代为归还。未结算申请阻止自动闲退。
+   ```json
+   {"op":"acquire","id":"encode-001","owner":"video","uses":{"cpu":1}}
+   ```
+
+2. **核对**：执行 `global-jr service manage --config .local/service.yaml lease --file lease.json`。核对回包的 `id`、`owner` 和 `status`。后续操作用同一命令换文件，正文只传 `op`、`id`、`owner`，例如 `{"op":"query","id":"encode-001","owner":"video"}`。
+3. **按状态处理**：只有 `granted` 才可开工。业务结束（含失败）后，确认执行方及其子进程实际用完资源，再用 `{"op":"release","id":"encode-001","owner":"video"}` 归还。
+
+| `status` | 下一步 |
+| --- | --- |
+| `queued` | 用 `query` 查原号，放弃等待用 `cancel`。对排队项执行 `release` 仍返回 `queued` |
+| `granted` | 已获配。`cancel` 返回此值说明撤销未生效；若决定不用，确认尚未使用后归还。重复查到获配不重复执行业务 |
+| `cancelled`、`released` | 分别确认已撤销等待、已归还。重复归还仍返回 `released` |
+| `exceeded` | 需求超限。首次申请即超限不登记；排队后因降额超限则保留终态 |
+| `missing` | 原号无记录，核对实例和标识，不能据此认定已获配或已归还 |
+
+已登记的申请同号同内容返回原状态，换占用者或更改需求报 409。断线或进程退出不会自动归还；排队和未归还的占用都阻止[空闲退出](instances.md#显式开启空闲退出)。申请随实例状态保存，重启后核实新进程身份再查原号。管理员确认执行方及其子进程都已释放资源后可代为归还。
 
 ## 激活项目动作
 

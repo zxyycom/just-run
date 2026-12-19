@@ -12,24 +12,34 @@
 
 ## 查询交付的命令和来源
 
-用同一个公开名查根，再沿 `commands` 选择下一层。`--path` 不写根名，允许子命令别名。以[笔记项目](../examples/command-tree/jr.yaml)的 `notes` 为例，下面分别查询作者目录、改名后的独立制品和已在隔离环境启用的发行版：
+先查根命令，再按 `commands` 中的名称或别名逐层查询。`--path` 从子命令开始写。以[笔记项目](../examples/command-tree/jr.yaml)的 `notes` 为例，按当前持有的内容选一组命令：
 
 ```sh
-global-jr plugin info notes --project "./command tree"
-global-jr plugin info notes --project "./command tree" --path "title format"
+global-jr plugin info notes --project "./examples/command-tree"
+global-jr plugin info notes --project "./examples/command-tree" --path "title format"
+
+# 已将构建产物移动并改名，仍用原导出名
 global-jr plugin info notes --artifact "./moved tool/renamed.mjs" --path "title format"
+
+# 已在当前全局环境启用发行版
 global-jr plugin info notes --path "title format"
 ```
 
-- 源码和 `pack` 的插件包使用清单里的命令树。用 `add` 接入后，按[使用方实际名称](../plugins/README.md#读取查询结果)查；只查依赖本身时用 `--alias <直接依赖别名>` 和提供方的公开名。
-- 对默认构建的命令树，`build` 把分层描述放在同一个 `.mjs` 末尾。`--artifact` 只读指定文件，名称仍填原导出名，不与项目、别名、来源、选版选项并用。共享文件按[启动入口](#输出文件与入口选择)区分不同导出。返回 `location.invokedAs` 时，用 Node 直接运行前须把 `JR_INVOKED_AS` 设为该值。每层公开描述上限为 8 MiB。单独移动时保留所需资源的相对布局。
-- `publish` 和安装沿用制品的完整摘要。已启用的发行版按正常分派选取制品；用 `--project <目录>` 查使用方，临时选已下载版本可加 `--version 别名@版本`。同目录的旧 `build.json` 不参与查询。`--source` 只查发行清单，不下载制品，不能代替安装后的深层查询。
+| 手头有什么 | 如何选择入口 |
+| --- | --- |
+| 源码或插件包 | `--project` 指向项目目录。用 `add` 接入后按[实际挂载名](../plugins/README.md#读取查询结果)查；只查提供方时加 `--alias <直接依赖别名>`，使用原公开名 |
+| 独立命令树 | `--artifact` 单独选择一个 `.mjs` 文件，按需读取内嵌描述，每层上限 8 MiB。复制时保留所需资源的相对布局 |
+| 已启用的发行版 | 按运行时的名称和锁选取制品。项目内用 `--project <目录>`，临时选已下载版本可加 `--version 别名@版本` |
+| 发行源 | `--source` 只查发行清单。查询子命令需要实际制品 |
 
-核对同名工具时先看 `location.entry`、`project` 和 `version`：入口是本次 JR 选中的清单或可执行文件，不代表系统 PATH 中的所有同名命令。`declaration` 记录原项目、版本和规范命令路径；`invocation` 使用本次名称和子命令别名。`binding` 区分模块、请求、命名动作，只公开可对外引用的动作名。源码或包的 `location.environment` 指向绑定清单；独立和安装制品的 `embedded` 表示构建时已经固定的绑定。要确认某个公开动作能否在当前项目单独使用，另查 `global-jr plugin info <动作名> --kind action --alias <别名> --project .`。
+### 核对查询结果
 
-`positional`、`options` 和 `examples` 只描述当前层。文件输入的 `inputFields` 指明字段类型；`inputBase` 区分命令行工作目录与输入文件目录。`resources` 列出声明的随包路径，`resourceRoot` 给出本次定位的根目录。把示例引用的资源相对路径接到该根下再传给命令；普通字符串和样例对象不改写。源项目的生成式资源须先打包或构建才有最终清单。不要把私有信息写入帮助、默认值或公开样例。
+- **命中的入口**：`location.entry`、`project` 和 `version` 确认 JR 选中的清单或文件；系统 PATH 中同名工具的优先级由终端决定。共享制品返回 `location.invokedAs` 时，直接用 Node 启动前将 `JR_INVOKED_AS` 设为该值。
+- **声明与调用**：`declaration` 给出原项目、版本和规范路径，`invocation` 使用当前名称和别名。`binding` 标明模块、请求或命名动作，仅公开可对外引用的动作名。`location.environment` 是绑定清单路径或表示构建时已固定的 `embedded`。
+- **本层参数**：看 `positional`、`options` 和 `examples`。文件输入用 `inputFields` 指明字段类型，`inputBase` 给出[路径基准](../plugins/cli/README.md#声明输入字段)。
+- **随包资源**：把 `resources` 中的相对路径接到 `resourceRoot` 下再传给命令。生成式资源的完整清单以打包或构建结果为准。帮助、选项默认值和示例都对外公开，只写可公开的内容。
 
-查不到子命令时核对上一层的 `commands`；提示动作未安装或未公开时核对使用方、别名和锁定版本。旧脚本仍按原方式执行，可尝试 `--help`；若提示未提供结构化命令树，需取得带描述的新制品。能查询不代表可以用 `别名#cli/命令` 重新挂载；组合仍用源码或插件包。见[离线验证](../workflows/descriptions.ts)。
+需要用 `别名#cli/命令` 重新挂载时，选择源码或插件包。要单独调用动作，用 `global-jr plugin info <动作名> --kind action --alias <别名> --project .` 确认当前项目可见的入口。旧制品缺少结构化描述时，可用 `--help` 查看用法，或取得带描述的版本。
 
 ## 交付可组合的插件包
 

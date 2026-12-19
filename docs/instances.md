@@ -6,7 +6,9 @@
 
 在同一用户、同一个受保护的 `JR_HOME` 下操作。选择空闲回环端口。以下示例创建 `default` 并授权按需启动；若只允许显式启动，省略 `--auto-start`，在首次查询前执行 `global-jr service start`。
 
-先按[安装说明](installation.md#运行-jr)在这个环境**启用**导出 `global-jr` 的 `just-run` 发行版。仅有 PATH 链接、项目自带的 JR 或下载缓存都不够。用 `global-jr project info just-run` 核对全局依赖（改过别名时填实际别名）。启动器按 `JR_HOME/jr.yaml` 和 `jr.lock` 选择已启用的制品并校验摘要。缺件、来源冲突或运行时不兼容时，按报错中的配置路径核对安装；不会借用当前目录的副本、自动下载或改锁。
+**先核对启动来源**：用 `global-jr project info just-run` 查全局依赖（改过别名时用实际别名）。启动具名实例需要在该 `JR_HOME` [启用 JR 发行版](installation.md#构建并安装-jr)，且只有这一份 `just-run` 导出 `global-jr`。仅有 PATH 链接、项目副本或下载缓存都不够。
+
+启动器按 `JR_HOME/jr.yaml` 和 `jr.lock` 选定制品并校验摘要。缺件、来源冲突或运行时不兼容时，按报错中的路径核对安装。启动不会借用项目副本、自动下载或改锁。
 
 若待接入的动作声明了 `uses`，或规则监测共享额度，先在 `configure` 返回的配置文件里设置对应的 `init.limits`（如 `init: {limits: {cpu: 2}}`），再首次启动。[已有状态](hosting.md#保存和恢复)不会重新读取 `init`，`set-limit` 只能调整已有额度。
 
@@ -20,7 +22,9 @@ global-jr service health --connect-only
 global-jr service manage inspect
 ```
 
-记下 `configure` 返回的配置路径 `config`。`default` 是稳定的实例名，`health` 返回的 `instance` 是本次进程的身份。两个项目复用同一进程和额度池，调用方仍在自己的目录解释命令和输入。核对本机管理员返回的 `host.name`、`host.entry`、`host.version` 和 `host.pid`；重启后重新探活并核对新 `instance`。旧版 v1 或自行前台启动的进程可没有 `host`，能连接不代表它已换到新版。空实例的 `inspect` 中 `plugins` 和 `attachments` 都是空数组。
+**核对两个项目是否共用服务**：保存 `configure` 返回的配置路径 `config`。`default` 是稳定的配置名，`health.instance` 标识本次进程。两个项目看到同一进程时共用它的额度池，仍各自在调用目录解析命令和输入。空实例的 `inspect` 返回空的 `plugins` 和 `attachments` 数组。
+
+本机管理员还可用 `health` 的 `host.name`、`host.entry`、`host.version` 和 `host.pid` 核对实际启动来源。重启后重新探活，核实新的 `instance`。旧版 v1 或自行前台启动的进程可能没有 `host`；仅凭连接成功无法确认已换版。
 
 要[试跑余额提醒](attachments.md#试跑余额提醒)，保持服务运行。客户端退出不会停止服务。试用结束且确认没有其他使用者后才关停：
 
@@ -33,7 +37,7 @@ global-jr service health --connect-only
 
 ## 显式开启空闲退出
 
-`autoStart` 仅授权唤醒。默认不闲退。新建实例可同时指定两个选项，下面的 60 秒只是示例：
+`--auto-start` 授权按需启动，默认保持常驻。要让新实例连续空闲 60 秒后退出，创建时同时设置两个选项：
 
 ```powershell
 global-jr service configure demo --listen 127.0.0.1:7312 --auto-start --idle-timeout-ms 60000
@@ -41,18 +45,29 @@ global-jr service health --instance demo
 global-jr service health --instance demo --connect-only
 ```
 
-已有实例在停机后保留原配置、密钥和状态，设置顶层 `autoStart: true` 和 `idleTimeoutMs: 60000`（整数毫秒，1–2147483647）。移除后一个字段恢复常驻。需使用支持闲退的全局制品。按需新启动的进程才采用该时长；`serve`、`service start`、显式 `--start` 新建的进程常驻，复用在线实例不会改变其策略。短于首次鉴权、准备输入或连续命令间隔的阈值可能导致频繁重连。
+已有实例先停机，保留原配置、密钥和状态，在配置顶层设 `autoStart: true` 和 `idleTimeoutMs: 60000`（整数毫秒，1–2147483647）。移除 `idleTimeoutMs` 恢复常驻。阈值要留足首次鉴权、准备输入和连续调用的时间。
 
-本机管理员用 `health --connect-only` 读 `idle.timeoutMs`、`idle.idleMs` 和 `idle.blockers`；未启用时没有 `idle`。健康探测不续期；管理查询、批次请求和文件传输是业务。每次解除最后一项阻塞后，才从零开始计算连续空闲时间：
+只有按需启动的新进程才使用 `idleTimeoutMs`，全局 JR 版本须支持空闲退出。`serve`、`service start` 或显式 `--start` 新建的进程常驻；复用在线进程沿用原来的策略。
 
-- `request`、`transfer`：含请求体、响应发送和断连后的处理；`control`、`checkpoint`：控制队列与状态写入。
-- `work`、`queued`、`running`、`paused`、`unconfirmed`：在途任务、暂停待办或原调用未核清。用 `batch status <原号>` 和 `service manage inspect` 核对。`usage`、`external-lease` 包括未归还额度或外部排队申请；[外部额度](hosting.md)要按原申请号交接。
-- `subscription`、`watch`、`listener`：进程内规则、待办、开发监听或宿主订阅。暂停规则仍保留监听责任；确定无需运行后由管理员禁用、取消订阅或移除接入。仅有已结算回执不阻止退出。
-- `borrow`、`memory`：装配方通过 `serve` 返回的 `hold` 登记借用或内存引用，实际归还或完成交接后调用返回的释放函数。未登记的进程外活动无法自动判断。
+### 查为什么还在运行
 
-到期后拒收新业务，写完整检查点、释放插件副本和状态锁，再关闭监听。交接中 `idle.reason` 为 `idle`，成功写入 `idle-exit` 事件。若见 `checkpoint-failed`、`release-failed` 或 `reason: failed`，保持原实例，按[保存与恢复](hosting.md#保存和恢复)核对状态和日志；处理故障后再显式关停、重启并查原号。不要强行绕过锁。
+本机管理员用 `global-jr service health --instance demo --connect-only` 查看 `idle.timeoutMs`、`idle.idleMs` 和 `idle.blockers`。未启用时没有 `idle`。健康检查不续期；管理查询、批次操作和传输会打断空闲。最后一项阻塞解除后才从零开始计时。仅保留已结算回执不阻止退出。
 
-收到明确的“未受理，请重新连接”时，重新选择原实例，沿用原提交号和原内容。若发送后断流、超时或受理不明，先用 `global-jr batch status <原号>` 查询；旧客户端连接绑定旧进程身份，重启后需重新建立连接。不要换号重投。普通请求的客户端超时为 15 秒，文件传输为 600 秒，启动就绪等待为 30 秒；这些上限与闲退阈值各自独立。
+| `idle.blockers` | 核对事项 |
+| --- | --- |
+| `request`、`transfer`、`control`、`checkpoint` | 等待请求体读取、响应发送、断连后处理、控制队列或状态写入结束 |
+| `work`、`queued`、`running`、`paused`、`unconfirmed` | 按下文查原单；用 `global-jr service manage --instance demo inspect` 核对暂停和待处理工作 |
+| `usage`、`external-lease` | 检查未归还的占用及排队申请；[外部额度](hosting.md#在外部进程执行只申请共享额度)按原申请号处理 |
+| `subscription`、`watch`、`listener` | 检查规则、待办、开发监听和宿主订阅。暂停规则仍须监听；确认不再需要后由管理员禁用、取消订阅或移除接入 |
+| `borrow`、`memory` | 装配方用 `serve` 返回的 `hold` 登记借用或内存引用，实际归还或交接后调用释放函数。宿主无法推断未登记的进程外活动 |
+
+### 退出后接续
+
+到期时 `idle.reason` 为 `idle`。宿主拒收新业务，写完整检查点、释放插件副本和状态锁，记录 `idle-exit` 并关闭监听。重启后旧连接仍绑定旧进程身份，核实原状态和新身份后重新连接。
+
+- **明确未受理且提示重新连接**：连回原实例，沿用原提交号和内容。
+- **断流、超时或受理不明**：先用 `global-jr batch status --instance demo <原提交号>` [查原单](hosting.md#根据回执继续)，把 `demo` 换成原实例名，勿换号重投。JR 命令的普通请求超时为 15 秒，文件传输为 600 秒，启动就绪等待为 30 秒，均与空闲阈值无关。
+- **出现 `checkpoint-failed`、`release-failed` 或 `reason: failed`**：保留原实例和锁，按[保存与恢复](hosting.md#保存和恢复)核对状态和日志。排除故障后再显式关停、重启并查原号。
 
 ## 选择与启停
 

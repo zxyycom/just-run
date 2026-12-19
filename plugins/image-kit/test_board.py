@@ -21,6 +21,19 @@ def plan(sizes, **params):
 
 
 class LayoutTest(unittest.TestCase):
+    def test_justified_compacts_mixed_aspects_without_upscaling(self):
+        page, = plan([(320, 160), (160, 320)], layout="justified")
+        self.assertEqual([entry["rect"] for entry in page["items"]], [(0, 0, 320, 160), (320, 0, 400, 160)])
+        self.assertEqual(page["pixels"], page["area"])
+
+    def test_channel_presets_keep_custom_hard_limits(self):
+        _, options = options_for(dict(preset=["antigravity", "print"], presets={
+            "print": {"output": {"quality": 90, "max_edge": 2600, "max_pixels": 1000000}}
+        }))
+        self.assertEqual(options["output"], dict(format="webp", quality=90, max_edge=2400, max_pixels=1000000))
+        with self.assertRaisesRegex(ValueError, "内置"):
+            options_for(dict(presets={"codex": {}}))
+
     def test_landscape_and_portrait_can_share_two_columns(self):
         # 横图需 640×360，竖图需 360×640。两格各 640×640 正好用完像素预算。
         page, = plan([(1600, 900), (900, 1600)], columns=2, min_image_edge=360,
@@ -80,6 +93,87 @@ class BoardTest(unittest.TestCase):
     def board(self, **data):
         result = self.call("board", **data)
         return result, json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
+
+    def test_justified_can_fit_by_moving_label_inside(self):
+        # 90 px 时外置角标会超高；到 96 px 后可内置，仍有可行解。
+        Image.new("RGB", (128, 128)).save(self.root / "square.png")
+        _, record = self.board(images=["square.png"], layout="justified", min_image_edge=90,
+                               label={"content": "id", "small": "outside"},
+                               output={"max_width": 100, "max_height": 100})
+        page, = record["pages"]
+        item, = page["items"]
+        self.assertEqual((page["width"], page["height"], item["rect"]), (100, 100, [0, 0, 100, 100]))
+        self.assertEqual((item["label"]["position"], item["label"]["text"]), ("inside", "01"))
+
+    def test_all_missing_regions_keep_the_upstream_warning(self):
+        upstream = dict(images=[], warnings=[{"id": "M01", "image": 0, "status": "missing"}])
+        with self.assertRaises(ValueError) as failure:
+            self.call("board", images=upstream, outDir="empty")
+        self.assertIn("M01", str(failure.exception))
+        self.assertRegex(str(failure.exception), r"\bimage\b\D+0\b")
+        self.assertIn("missing", str(failure.exception))
+        self.assertFalse((self.root / "empty").exists())
+
+    def test_justified_wrap_and_locate_with_outside_labels(self):
+        # 两行宽高比之和都是 3；第一行净宽 300，第二行少一个间距。
+        images = []
+        for n, width in enumerate([400, 100, 100, 200, 400], 1):
+            file = f"{n}.png"
+            Image.new("RGB", (width + 10, 210), "red").save(self.root / file)
+            images.append(dict(file=file, crop=[10, 10, width + 10, 210], group="set"))
+        params = dict(images=images, preset="codex", layout="justified", gap=2, margin=3,
+                      label={"position": "outside"}, min_scale=0.5, min_image_edge=50,
+                      output=dict(max_width=310, max_height=290, max_pixels=89900))
+        result, record = self.board(**params)
+        self.assertEqual(record["effective"]["output"]["soft_bytes"], 307200)
+        page, = record["pages"]
+        self.assertEqual(page["rowCounts"], [3, 2])
+        self.assertIn("01 02 03 / 04 05", result["guides"][0])
+        self.assertLessEqual(page["pixels"], 89900)
+        items = page["items"]
+        self.assertEqual([it["id"] for it in items], ["01", "02", "03", "04", "05"])
+        self.assertEqual([it["rect"] for it in items[:3]],
+                         [[3, 3, 203, 103], [205, 3, 255, 103], [257, 3, 307, 103]])
+        ref = dict(receiptFile=result["receiptFile"])
+        hit, = self.call("locate", point=[230, 53], **ref)["hits"]
+        self.assertEqual((hit["id"], hit["point"]), ("02", (60, 110)))
+        self.assertEqual(self.call("locate", point=items[1]["label"]["rect"][:2], **ref)["hits"], [])
+        params["output"]["max_width"] = 309
+        with self.assertRaisesRegex(ValueError, "同页放不下"):
+            self.board(**params)
+
+    def test_byte_split_keeps_groups_and_page_numbers(self):
+        # 每张独立噪声包含 3072 字节；固定画布下两张可存，三张不能。
+        images = []
+        for n, group in enumerate([None, "pair", "pair", None], 1):
+            file = f"noise{n}.png"
+            Image.frombytes("RGB", (32, 32), random.Random(n).randbytes(3072)).save(self.root / file)
+            images.append(dict(file=file, group=group))
+        params = dict(layout="justified", min_image_edge=32, label={"content": "none"},
+                      output=dict(format="png", max_bytes=7000, sizes=[[128, 32]]))
+        result, record = self.board(images=images, **params)
+        self.assertEqual(result["pages"], 3)
+        self.assertEqual([[it["id"] for it in page["items"]] for page in record["pages"]],
+                         [["01"], ["02", "03"], ["04"]])
+        for n, (page, file) in enumerate(zip(record["pages"], result["images"], strict=True), 1):
+            self.assertEqual((page["page"], page["file"]), (n, file))
+            path = Path(file)
+            self.assertEqual(page["bytes"], path.stat().st_size)
+            self.assertLessEqual(page["bytes"], 7000)
+            with Image.open(path) as im:
+                self.assertEqual(im.size, (128, 32))
+        self.assertGreater(min(a["bytes"] for a in record["repaginations"][0]["attempts"]), 7000)
+        hit, = self.call("locate", receiptFile=result["receiptFile"], page=2, point=[40, 4])["hits"]
+        self.assertEqual(hit["id"], "03")
+        params["output"]["max_bytes"] = 4000
+        with self.assertRaisesRegex(ValueError, "pair.*max_bytes=4000"):
+            self.board(images=images[:3], outDir="blocked", **params)
+        failed = json.loads((self.root / "blocked/receipt.json").read_text(encoding="utf-8"))
+        self.assertEqual((failed["status"], failed["failedPage"], failed["failedIds"]),
+                         ("partial", 2, ["02", "03"]))
+        saved, = failed["pages"]
+        self.assertEqual([saved["page"], saved["items"][0]["id"]], [1, "01"])
+        self.assertEqual(list((self.root / "blocked").glob("*.png")), [Path(saved["file"])])
 
     def test_16bit_gray_is_scaled_for_preview_and_measurement_only(self):
         Image.new("I;16", (1, 1), 32768).save(self.root / "gray.png")

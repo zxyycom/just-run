@@ -5,8 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
 import { link } from "./link.mjs";
-import { answer, check, choice, feedback, fields, find, marks, progress, strings, text } from "./model.mjs";
-import { addGroups, appendTo, groupKeys, imageInfo } from "./sources.mjs";
+import { answer, candidate, check, choice, feedback, fields, find, marks, progress, strings, text } from "./model.mjs";
+import { addGroups, appendTo, checkMinimums, groupKeys, imageInfo } from "./sources.mjs";
 import { createMap, load, update } from "./store.mjs";
 
 function request(input) {
@@ -26,12 +26,29 @@ function request(input) {
 }
 
 // 回调表达式保留 JR 传入的对象身份；普通数据文件不可指定调用目标。
-async function withBoard({ board, ...input }, ctx) {
+async function withBoard({ board, options, ...input }, ctx) {
   if ("request" in input && typeof input.request !== "string") {
     const value = ctx?.get ? await ctx.get(input.request) : input.request;
     input.request = typeof value === "string" ? value : value?.request;
   }
-  return { ...request(input), callback: board };
+  const parsed = request(input);
+  if (options !== undefined) {
+    check(parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data), "请求内容必须是对象");
+    check(parsed.data.options === undefined, "拼板 options 请只在请求文件或调用处写一次");
+    parsed.data.options = options;
+  }
+  const settings = parsed.data?.options;
+  if (settings !== undefined) {
+    fields(settings, ["preset", "output", "layout", "columns", "per_page", "cost", "context",
+      "min_image_edge", "min_scale"], "拼板 options");
+    checkMinimums(settings);
+    if ("preset" in settings) {
+      const names = Array.isArray(settings.preset) ? settings.preset : [settings.preset];
+      check(names.length, "options.preset 需要预设名或非空列表");
+      for (const name of names) text(name, "options.preset", true);
+    }
+  }
+  return { ...parsed, callback: board };
 }
 
 function existing(parsed, keys = []) {
@@ -41,41 +58,108 @@ function existing(parsed, keys = []) {
   return { ...parsed, mapFile };
 }
 
-// 不传筛选请求时只生成回执。读回和拼板让整批警告与候选共用一次原件检查。
-function inspect({ doc, state, mapFile }, filter) {
-  const { group: groupId, mark, tag, ids, view } = filter ?? {};
+const filters = ["group", "ids", "mark", "tag"];
+
+function selectItems(state, { group: groupId, mark, tag, ids }) {
   if (groupId !== undefined) find(state.groups, groupId, "题目");
   if (mark !== undefined) choice(mark, marks, "mark");
   if (tag !== undefined) text(tag, "tag", true);
   const remaining = ids === undefined ? null : new Set(strings(ids, "ids"));
   check(!remaining || remaining.size, "ids 至少需要一个候选号");
-  const imagesOnly = view === "images" || view === "regions";
-  const warnings = [];
-  const groups = [];
+  const matches = new Set();
   for (const [key, group] of Object.entries(state.groups)) {
-    const included = filter && (!groupId || groupId === key);
-    const items = [];
+    if (groupId && groupId !== key) continue;
     for (const [id, item] of Object.entries(group.items)) {
-      const requested = included && (!remaining || remaining.delete(id));
-      const selected = requested && (!mark || item.mark === mark) &&
-        (!tag || item.tags.includes(tag) || item.annotations.some(a => a.tags?.includes(tag)));
-      if (!selected && imagesOnly) continue;
-      const images = [];
-      const pair = item.group || (item.images.length > 1 ? id : "");
-      for (const [index, image] of item.images.entries()) {
-        const { status } = imageInfo(image);
-        if (status !== "ok") warnings.push({ id, image: index, status });
-        if (!selected) continue;
-        const imageId = item.images.length === 1 ? id : id + "-" + (index + 1);
-        images.push({ id: imageId, file: image.file, status, ...(pair ? { group: pair } : {}) });
-      }
-      if (selected) items.push({ id, ...item, images });
+      if (remaining && !remaining.delete(id)) continue;
+      if (mark && item.mark !== mark) continue;
+      if (tag && !item.tags.includes(tag) && !item.annotations.some(a => a.tags?.includes(tag))) continue;
+      matches.add(id);
     }
-    if (included) groups.push({ ...group, id: key, answer: answer(group), items });
   }
   if (remaining?.size) throw new Error("找不到候选：" + [...remaining].join(", "));
+  return matches;
+}
+
+function previousItems(from, base) {
+  const { mapFile } = existing({ data: from, base }, [...filters, "keepNotes"]);
+  const { doc, state } = load(mapFile, from);
+  const groups = Object.keys(state.groups);
+  check(from.group !== undefined || groups.length === 1, "旧批次有多道题，请用 from.group 指定题号");
+  const group = from.group === undefined ? groups[0] : from.group;
+  check(from.keepNotes === undefined || typeof from.keepNotes === "boolean", "from.keepNotes 需要布尔值");
+  const mark = ["ids", "tag", "mark"].some(key => key in from) ? from.mark : "shortlist";
+  const matches = selectItems(state, { ...from, group, mark });
+  check(matches.size, "from 未选中旧候选，请核对题号和筛选条件");
+  const source = state.groups[group];
+  const items = [];
+  for (const id of matches) {
+    const old = source.items[id];
+    // 只取本次展示内容及原始文件戳。旧意见不写入新一轮的公开反馈或可揭晓的初评。
+    const item = candidate("blind", {
+      title: old.title, source: old.source, body: old.edit ?? old.body, images: old.images, editable: old.editable,
+    });
+    item.group = old.group;
+    item.previous = { batchId: doc.batchId, version: doc.version, group, id };
+    if (from.keepNotes) {
+      const { note, ai, tags, annotations } = old;
+      Object.assign(item.previous, { note, ai, tags, annotations });
+    }
+    items.push(item);
+  }
+  return { group: source, items };
+}
+
+function inspectImage(item, id, index, warnings) {
+  const image = item.images[index];
+  const { status } = imageInfo(image);
+  if (status !== "ok") warnings.push({ id, image: index, status });
+  const imageId = item.images.length === 1 ? id : id + "-" + (index + 1);
+  const result = { id: imageId, file: image.file, status };
+  if (image.min_image_edge !== undefined) result.min_image_edge = image.min_image_edge;
+  if (image.min_scale !== undefined) result.min_scale = image.min_scale;
+  return result;
+}
+
+// 只检查命中批注的图片。同图多条批注只报一次，跳过缺图后仍沿用原始序号。
+function collectRegions(item, id, tag, warnings, regions) {
+  const images = new Map();
+  for (const [index, a] of item.annotations.entries()) {
+    if (a.type === "text" || (tag && !item.tags.includes(tag) && !a.tags?.includes(tag))) continue;
+    if (!images.has(a.image)) images.set(a.image, inspectImage(item, id, a.image, warnings));
+    const { status, ...image } = images.get(a.image);
+    if (status === "missing") continue;
+    const { type, x, y, w, h } = a;
+    regions.push({ ...image, id: image.id + "-A" + (index + 1), annotation: { type, x, y, w, h } });
+  }
+}
+
+// 普通读回保留整批告警；图片视图只报告本次命中的原件。
+function inspect({ doc, state, mapFile }, filter) {
+  const matches = filter && selectItems(state, filter);
+  const imagesOnly = filter?.view === "images" || filter?.view === "regions";
+  const warnings = [];
+  const groups = [];
+  const regions = [];
+  for (const [key, group] of Object.entries(state.groups)) {
+    const included = filter && (!filter.group || filter.group === key);
+    const items = [];
+    for (const [id, item] of Object.entries(group.items)) {
+      const selected = matches?.has(id);
+      if (!selected && imagesOnly) continue;
+      if (filter?.view === "regions") {
+        collectRegions(item, id, filter.tag, warnings, regions);
+        continue;
+      }
+      const images = item.images.map((_, index) => inspectImage(item, id, index, warnings));
+      if (!selected) continue;
+      const pair = item.group || (item.images.length > 1 ? id : "");
+      if (pair) for (const image of images) image.group = pair;
+      items.push({ id, ...item, images });
+    }
+    if (included && filter.view !== "regions") groups.push({ ...group, id: key, answer: answer(group), items });
+  }
   const info = { mapFile, batchId: doc.batchId, ...progress(doc, state), warnings };
-  return { info, groups };
+  return { info, groups, regions };
 }
 
 function originals(groups) {
@@ -83,23 +167,14 @@ function originals(groups) {
   return images.filter(image => image.status !== "missing").map(({ status, ...image }) => image);
 }
 
-function regions(groups, tag) {
-  const selected = [];
-  for (const item of groups.flatMap(group => group.items)) {
-    for (const [index, a] of item.annotations.entries()) {
-      if (a.type === "text" || (tag && !item.tags.includes(tag) && !a.tags?.includes(tag))) continue;
-      const image = item.images[a.image];
-      if (image.status === "missing") continue;
-      const { type, x, y, w, h } = a;
-      selected.push({ file: image.file, id: image.id + "-A" + (index + 1), annotation: { type, x, y, w, h } });
-    }
-  }
+function projectRegions(selected, pointSize) {
   if (!selected.length) return [];
   const python = process.env.PICK_BOARD_PYTHON || (process.platform === "win32" ? "python" : "python3");
   let output;
   try {
     output = execFileSync(python, ["-B", "-X", "utf8", fileURLToPath(new URL("./regions.py", import.meta.url))], {
-      input: JSON.stringify(selected), encoding: "utf8", stdio: "pipe", windowsHide: true, maxBuffer: 16 * 1024 * 1024,
+      input: JSON.stringify({ regions: selected, pointSize }), encoding: "utf8", stdio: "pipe",
+      windowsHide: true, maxBuffer: 16 * 1024 * 1024,
     });
   } catch (error) {
     const reason = error.status === 3 ? error.stderr.trim().split("\n").at(-1) : error.code ?? "退出码 " + error.status;
@@ -121,7 +196,6 @@ async function render({ info, groups }, { callback, ctx, base, outDir: output, o
   const outDir = output === undefined ? join(dirname(info.mapFile), "board-" + randomUUID())
     : resolve(base, text(output, "outDir", true));
   check(!existsSync(outDir), "拼板 outDir 已存在，请改用新目录：" + outDir);
-  fields(options ?? {}, ["preset", "output", "layout", "columns", "per_page", "cost", "context"], "拼板 options");
   const input = { images, preset: "review", ...options, label: { content: "id", small: "outside" }, outDir };
   if (!callback) return { status: "ready", input };
   try {
@@ -133,14 +207,16 @@ async function render({ info, groups }, { callback, ctx, base, outDir: output, o
 
 export async function create(input, ctx) {
   const { data, base, callback } = await withBoard(input, ctx);
-  fields(data, data?.groups !== undefined ? ["title", "groups", "outDir"] : [...groupKeys, "outDir"], "创建");
-  const { outDir, ...spec } = data;
+  const keys = data?.groups !== undefined ? ["title", "groups"] : [...groupKeys, "from"];
+  fields(data, [...keys, "outDir", "options"], "创建");
+  const { outDir, options, ...spec } = data;
   const initial = { title: text(data.title ?? "评选", "title"), note: "", completedVersion: null, groups: {} };
-  addGroups(initial, "groups" in data ? data.groups : [spec], base);
+  addGroups(initial, "groups" in data ? data.groups : [spec], base, previousItems);
+  if (spec.from && spec.title === undefined) initial.title = initial.groups.G01.title || initial.title;
   const batch = createMap(initial, base, outDir);
   const connection = await link(batch);
   const result = inspect(batch, callback ? {} : undefined);
-  const board = callback ? await render(result, { callback, ctx, base }) :
+  const board = callback ? await render(result, { callback, ctx, base, options }) :
     { status: "skipped", reason: "未指定拼板回调，网页可独立评选" };
   return { ...result.info, ...connection, board };
 }
@@ -164,17 +240,19 @@ export async function complete(input) {
   return inspect(batch).info;
 }
 
-const filters = ["group", "ids", "mark", "tag"];
-
 export function read(input) {
-  const { mapFile, data } = existing(request(input), ["view", ...filters]);
+  const { mapFile, data } = existing(request(input), ["view", "pointSize", ...filters]);
   const batch = load(mapFile, data);
   const filtered = filters.some(key => key in data);
   const view = choice(data.view ?? (filtered ? "merged" : "diff"), ["diff", "merged", "images", "regions"], "view");
   check(!filtered || view !== "diff", "完整差异不可筛选，请改用 merged");
-  const { info, groups } = inspect(batch, data);
-  if (view === "images") return originals(groups);
-  if (view === "regions") return regions(groups, data.tag);
+  if ("pointSize" in data) {
+    check(view === "regions" && Number.isSafeInteger(data.pointSize) && data.pointSize > 0,
+      "pointSize 仅用于 view: regions，需为正整数像素");
+  }
+  const { info, groups, regions } = inspect(batch, data);
+  if (view === "images") return { images: originals(groups), warnings: info.warnings };
+  if (view === "regions") return { images: projectRegions(regions, data.pointSize), warnings: info.warnings };
   const { title, note } = batch.state;
   if (view === "merged") return { ...info, title, note, groups };
   return {

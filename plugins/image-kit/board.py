@@ -1,5 +1,6 @@
 """拼版与从几何回执返回原件。"""
 
+from collections import deque
 from io import BytesIO
 import json
 from math import ceil, isfinite
@@ -9,23 +10,10 @@ import tempfile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from layout import Panel, fits, paginate, project_box, resize_page
+from layout import Panel, fits, paginate, project_box, resize_page, split_page
 
 
-PRESETS = {
-    "overview": {"layout": "auto", "per_page": 16, "target_edge": 0, "target_scale": 0},
-    "review": {"layout": "grid", "per_page": 16, "target_edge": 320, "target_scale": 0},
-    "detail": {"layout": "grid", "per_page": 16, "target_edge": 0, "target_scale": 0.5},
-    "contact-sheet": {"layout": "grid", "per_page": 24, "target_edge": 0, "target_scale": 0,
-                      "label": {"content": "id"}},
-    "lossless": {"output": {"format": "png"}},
-}
-DEFAULTS = {
-    **PRESETS["overview"], "context": "none", "gap": 0, "margin": 0, "upscale": False,
-    "min_scale": 0, "min_image_edge": 0, "cost": "pages", "tile": 32,
-    "output": {"format": "webp", "quality": 80},
-    "label": {"content": "auto", "position": "inside", "small": "omit"},
-}
+PRESET_FILE = Path(__file__).with_name("presets.json")
 LIMITS = {"max_width", "max_height", "max_edge", "max_pixels", "max_bytes"}
 FORMATS = {"webp": "WEBP", "png": "PNG", "jpeg": "JPEG"}
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif"}
@@ -52,11 +40,15 @@ def scale(n, name):
 
 
 def options_for(request):
+    config = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
+    builtins = config["presets"]
+    default = config["default_preset"]
+    defaults = {**builtins[default], **config["defaults"]}
     custom = request.get("presets", {})
-    if not isinstance(custom, dict) or custom.keys() & PRESETS.keys():
+    if not isinstance(custom, dict) or custom.keys() & builtins.keys():
         raise ValueError("presets 需为对象且不能重定义内置预设")
-    available = {**PRESETS, **custom}
-    names = request.get("preset", "overview")
+    available = {**builtins, **custom}
+    names = request.get("preset", default)
     if isinstance(names, str):
         names = [names]
     if not isinstance(names, list) or not all(isinstance(n, str) and n in available for n in names):
@@ -65,10 +57,10 @@ def options_for(request):
               if k not in ("images", "upstreamReceiptFile", "baseDir", "outDir", "op", "preset", "presets")}
     options = {}
     output, label = {}, {}
-    for patch in [DEFAULTS, *(available[n] for n in names), params]:
-        fields(patch, DEFAULTS.keys() | {"columns", "crop"}, "board")
+    for patch in [defaults, *(available[n] for n in names), params]:
+        fields(patch, defaults.keys() | {"columns", "crop"}, "board")
         fields(patch.get("output", {}), LIMITS | {"format", "quality", "sizes", "edge", "soft_bytes"}, "output")
-        fields(patch.get("label", {}), DEFAULTS["label"], "label")
+        fields(patch.get("label", {}), defaults["label"], "label")
         options.update(patch)
         label.update(patch.get("label", {}))
         for k, v in patch.get("output", {}).items():
@@ -98,7 +90,7 @@ def options_for(request):
             raise ValueError(f"output.sizes 交集为空或与上限冲突，请调整规格或上限：{output}")
         output["sizes"] = allowed
     elif not output.keys() & {"edge", "max_width", "max_height", "max_edge", "max_pixels"}:
-        output["edge"] = 1024
+        output["edge"] = config["fallback_edge"]
     if options["cost"] not in ("pages", "tiles") or type(options["upscale"]) is not bool:
         raise ValueError("cost 选 pages/tiles；upscale 需要布尔值")
     if options["context"] not in ("none", "shared", "each"):
@@ -106,8 +98,11 @@ def options_for(request):
     if isinstance(options["layout"], list):
         if "columns" in options:
             raise ValueError("layout 矩阵不能另设 columns")
+    elif options["layout"] == "justified":
+        if "columns" in options:
+            raise ValueError("layout: justified 自动换行，不能另设 columns")
     elif options["layout"] not in ("auto", "grid"):
-        raise ValueError("layout 选 auto/grid 或矩阵")
+        raise ValueError("layout 选 auto/grid/justified 或矩阵")
     if (label["content"] not in ("auto", "none", "id", "time", "name")
             or label["position"] not in ("inside", "outside") or label["small"] not in ("omit", "outside")):
         raise ValueError("label.content 选 auto/none/id/time/name，position 选 inside/outside，small 选 omit/outside")
@@ -287,15 +282,20 @@ def encode(batch, page, sources, font, options, attempts):
                 canvas = render(page, sources, font)
             elif not reduce_quality:
                 break
-    if not saved:
-        raise ValueError(f"{[p.id for p in batch]} 本次 {len(attempts)} 次编码未达 max_bytes={hard}，"
-                         f"最小 {min(a['bytes'] for a in attempts)} 字节；可调尺寸、质量或上限")
     return saved
 
 
 def guide_for(page, number, matrix):
     ids = [it["id"] for it in page["items"] if it["role"] != "context"]
     rows, cols = page["rows"], page["columns"]
+    if matrix == "justified":
+        if page["items"][-1]["role"] == "context":
+            ids.append(ids[0] + "概览")
+        lines, start = [], 0
+        for count in page["rowCounts"]:
+            lines.append(" ".join(ids[start:start + count]))
+            start += count
+        return f"第 {number} 页，{rows} 行，逐行向右：" + " / ".join(lines)
     prefix = f"第 {number} 页，{rows} 行 {cols} 列"
     if isinstance(matrix, list):
         slots = dict(enumerate(ids, 1))
@@ -334,7 +334,7 @@ def board(request):
         options["label"]["content"] = "id" if len(sources) > 1 else "none"
     font = label_font()
     panels = [panel_for(s, options, font) for s in sources.values()]
-    batches = paginate(panels, [s.get("group") for s in sources.values()], options)
+    pending = deque(paginate(panels, [s.get("group") for s in sources.values()], options))
     folder = new_dir(request)
     receipt = folder / "receipt.json"
     pages, warnings = [], []
@@ -343,9 +343,25 @@ def board(request):
     if "upstreamReceiptFile" in request:
         record["upstreamReceiptFile"] = request["upstreamReceiptFile"]
     try:
-        for number, (batch, plan) in enumerate(batches, 1):
+        while pending:
+            batch, plan = pending.popleft()
+            number = len(pages) + 1
             attempts = []
-            page, data = encode(batch, plan, sources, font, options, attempts)
+            saved = encode(batch, plan, sources, font, options, attempts)
+            if saved is None:
+                groups = [sources[p.id].get("group") for p in batch]
+                parts = split_page(batch, groups, plan, options)
+                if not parts:
+                    unit = f"组 {groups[0]} " if groups[0] else "单图 "
+                    hard = options["output"]["max_bytes"]
+                    raise ValueError(f"{unit}{[p.id for p in batch]} 不可再拆，{len(attempts)} 次编码未达 "
+                                     f"max_bytes={hard}，最小 {min(a['bytes'] for a in attempts)} 字节；"
+                                     "可调整尺寸、质量或上限")
+                record.setdefault("repaginations", []).append(dict(
+                    page=number, ids=[p.id for p in batch], splitAfter=parts[0][0][-1].id, attempts=attempts))
+                pending.extendleft(reversed(parts))
+                continue
+            page, data = saved
             file = folder / f"board-{number:02d}.{page['format']}"
             with file.open("xb") as f:
                 f.write(data)
@@ -360,7 +376,8 @@ def board(request):
                 if r - l < p.target[0] or b - t < p.target[1]:
                     warnings.append(f"{p.id} 未达推荐尺度，保留硬底线")
     except Exception as exc:
-        record.update(status="partial" if pages else "failed", error=str(exc), failedPage=number, attempts=attempts)
+        record.update(status="partial" if pages else "failed", error=str(exc), failedPage=number,
+                      failedIds=[p.id for p in batch], attempts=attempts)
         save_receipt(receipt, record)
         raise ValueError(f"第 {number} 页失败：{exc}；已保存 {len(pages)} 页，回执 {receipt}") from exc
     save_receipt(receipt, record)

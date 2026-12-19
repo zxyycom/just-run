@@ -28,3 +28,4 @@ async function run(action, input, ctx) {
 
 export const clip = (input, ctx) => run("clip", input, ctx);
 export const frames = (input, ctx) => run("frames", input, ctx);
+export const scan = (input, ctx) => run("scan", input, ctx);

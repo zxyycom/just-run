@@ -76,4 +76,56 @@ test("无音轨时明确缺项，不能构造零时差", async () => {
   assert.deepEqual(channels, []);
   assert.deepEqual(sync.missing, ["track"]);
   assert.equal(sync.deltaMs, null);
+  const multiple = await measure({file, baseDir: dir.path, contactTimes: [0, 0.04]});
+  assert.deepEqual(multiple.syncs.map(s => [s.missing, s.deltaMs, s.candidates]),
+    [[["track"], null, []], [["track"], null, []]]);
+});
+
+test("多触点按请求顺序保留候选：压线、两声、共用起音与无匹配", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "audio-kit-"));
+  const file = join(dir.path, "响点.wav");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+    "aevalsrc='eq(n,800)+eq(n,2400)+eq(n,2880)+eq(n,4800)':s=8000:d=1", "-c:a", "pcm_s16le", file]);
+  const input = {file, baseDir: dir.path, contactTimes: [0.33, 0.06, 0.59, 0.62, 0.9], toleranceMs: 40};
+  const result = await measure(input);
+  assert.deepEqual(result.channels[0].syncs, result.syncs);
+  assert.deepEqual(result.syncs.map(s => [s.contactTime, s.status, s.onsetTime, s.deltaMs,
+    s.candidates.map(c => [c.onsetTime, c.deltaMs])]), [
+    [0.33, "ambiguous", null, null, [[0.3, -30], [0.36, 30]]],
+    [0.06, "candidate", 0.1, 40, [[0.1, 40]]],
+    [0.59, "ambiguous", null, null, [[0.6, 10]]],
+    [0.62, "ambiguous", null, null, [[0.6, -20]]],
+    [0.9, "missing", null, null, []],
+  ]);
+  // 分别只让触点数、候选对数越过 32，避免任一限额失效仍通过。
+  for (const [contactTimes, toleranceMs, pairs] of [
+    [[...Array(32).fill(0.1), 0.9], 0, 32],
+    [[...Array(16).fill(0.33), 0.06], 40, 33],
+  ]) {
+    const many = await measure({...input, contactTimes, toleranceMs});
+    assert.equal(many.syncs, undefined);
+    assert.equal(many.channels[0].syncs, undefined);
+    const rows = read(many.syncsFile);
+    assert.equal(many.syncsCount, contactTimes.length);
+    assert.deepEqual(rows.map(row => row.contactTime), contactTimes);
+    assert.equal(rows.flatMap(row => row.candidates).length, pairs);
+  }
+  await assert.rejects(measure({...input, contactTime: 0}), /contactTimes/);
+});
+
+test("原窗分声道响度、真峰值和近满刻度计数，不计窗前保护段", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "audio-kit-"));
+  const file = join(dir.path, "峰值.wav");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+    "aevalsrc='0.5*sin(2*PI*1000*t)|if(lt(n,4800),1,0)|" +
+    "1.25*eq(n,9600)+eq(n,14400)-eq(n,19200)*32767/32768':s=48000:d=1.1",
+    "-c:a", "pcm_f32le", file]);
+  const {channels: [tone, quiet, spike]} = await measure({file, baseDir: dir.path, start: 0.1, loudness: true});
+  assert.ok(Math.abs(tone.loudness.integratedLufs + 9) < 0.2);
+  assert.ok(Math.abs(tone.loudness.truePeakDbTP + 6.02) < 0.1);
+  assert.deepEqual(quiet.loudness, {integratedLufs: null, truePeakDbTP: null});
+  assert.equal(quiet.clipping.sampleCount, 0);
+  // +1.25、+1、负向近满刻度都应计入，只有第一个严格越界。
+  assert.deepEqual([spike.clipping.sampleCount, spike.clipping.overCount, spike.clipping.firstTime], [3, 1, 0.2]);
+  assert.ok(spike.loudness.truePeakDbTP > 1);
 });

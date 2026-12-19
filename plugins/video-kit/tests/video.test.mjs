@@ -4,7 +4,7 @@ import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import test from "node:test";
-import { frames, clip } from "../actions.mjs";
+import { frames, clip, scan } from "../actions.mjs";
 
 function source(dir) {
   // 四个灰阶，显示时点 0、40、160、200 ms；音轨迟 120 ms，容器时间从 4 s 开始。
@@ -86,4 +86,73 @@ test("越界帧号和只有声音的原片分别指出原因", async () => {
   const request = {file, baseDir: dir.path, indices: [0]};
   await assert.rejects(frames({...request, indices: [0, 4]}), /indices.*4/);
   await assert.rejects(frames({...request, file: audio}), /视频轨|视频流/);
+});
+
+test("非零起点的变帧率片：闪帧、切镜和片尾静止候选能按原序号回查", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "video-kit-"));
+  const file = join(dir.path, "闪帧.mkv");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+    "nullsrc=s=16x16:r=25:d=0.32,geq=lum='if(eq(N,2),235,if(lt(N,5),16,150))':cb=128:cr=128," +
+    "setpts='if(lt(N,2),N,N+2)'", "-fps_mode", "passthrough", "-c:v", "ffv1", "-output_ts_offset", "4", file]);
+  const input = {file, baseDir: dir.path};
+  const result = await scan({...input, start: 0.04, end: 0.4, stillSeconds: 0.08});
+  assert.equal(result.frameCount, 7);
+  assert.deepEqual(result.candidates.map(c => [c.kind, c.index, c.time, c.end]), [
+    ["anomaly", 2, 0.16, undefined], ["scene", 5, 0.28, undefined], ["still", 5, 0.28, 0.36],
+  ]);
+  const take = await frames({...input, indices: result.candidates.map(c => c.index)});
+  assert.deepEqual(take.images.map(i => i.time), [0.16, 0.28]);
+  const single = await scan({...input, start: 0.16, end: 0.2});
+  assert.deepEqual([single.frameCount, single.candidates], [1, []]);
+});
+
+test("窗外白帧不应掩盖窗内从黑到白的切镜", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "video-kit-"));
+  const file = join(dir.path, "white-black-white.mkv");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+    "nullsrc=s=16x16:r=25:d=0.12,geq=lum='if(eq(N,1),16,235)':cb=128:cr=128", "-c:v", "ffv1", file]);
+  const result = await scan({file, baseDir: dir.path, start: 0.04, end: 0.12});
+  assert.equal(result.frameCount, 2);
+  assert.deepEqual(result.candidates.map(c => [c.kind, c.index, c.time]), [["scene", 2, 0.08]]);
+});
+
+test("较多切镜只传路径，保留末次切镜的实际时间", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "video-kit-"));
+  const file = join(dir.path, "cuts.mkv");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+    "nullsrc=s=16x16:r=25:d=2.72,geq=lum='16+200*mod(floor(N/2),2)':cb=128:cr=128", "-c:v", "ffv1", file]);
+  const result = await scan({file, baseDir: dir.path});
+  assert.equal(result.candidates, undefined);
+  const cuts = JSON.parse(readFileSync(result.candidatesFile, "utf8"));
+  assert.deepEqual([result.candidatesCount, cuts.length], [33, 33]);
+  assert.deepEqual([cuts.at(-1).kind, cuts.at(-1).index, cuts.at(-1).time], ["scene", 66, 2.64]);
+});
+
+test("续取复用原时间轴与 PNG，只补缺口；同路径、同大小换片也拒绝旧回执", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "video-kit-"));
+  const input = {file: source(dir.path), baseDir: dir.path};
+  const first = await frames({...input, times: [0.12]});
+  const second = await frames({...input, receiptFile: first.receiptFile, times: [0.04, 0.12], neighbors: 1});
+  assert.deepEqual([second.reusedCount, second.extractedCount], [1, 2]);
+  assert.deepEqual(second.images.map(i => i.time), [0, 0.04, 0.16]);
+  assert.equal(second.images[1].file, first.images[0].file);
+  assert.equal(second.timelineFile, first.timelineFile);
+  const request = {...input, receiptFile: second.receiptFile, indices: [2, 0]};
+  const third = await frames(request);
+  assert.deepEqual(third.images, [second.images[0], second.images[2]]);
+  assert.deepEqual(third.mappings.map(m => m.index), [2, 0]);
+  assert.equal(third.extractedCount, 0);
+  // 第三轮没请求 1；下一轮仍应复用 1，仅补被替换的 0。
+  const damaged = third.images[0].file;
+  const original = readFileSync(damaged);
+  writeFileSync(damaged, "changed");
+  const repaired = await frames({...input, receiptFile: third.receiptFile, indices: [0, 1]});
+  assert.deepEqual([repaired.reusedCount, repaired.extractedCount], [1, 1]);
+  assert.deepEqual(repaired.images[1], first.images[0]);
+  assert.deepEqual(readFileSync(repaired.images[0].file), original);
+  assert.equal(readFileSync(damaged, "utf8"), "changed");
+  const different = readFileSync(input.file);
+  different[different.length - 1] ^= 1;
+  writeFileSync(input.file, different);
+  await assert.rejects(frames(request), /receiptFile.*源片.*变化/);
 });

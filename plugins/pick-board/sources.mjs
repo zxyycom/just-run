@@ -23,13 +23,22 @@ export function imageInfo(image) {
   return { stamp: now, status: !now ? "missing" : now === image.stamp ? "ok" : "changed" };
 }
 
+export function checkMinimums(options) {
+  if ("min_image_edge" in options) check(Number.isSafeInteger(options.min_image_edge) && options.min_image_edge >= 0,
+    "min_image_edge 需要非负整数像素");
+  if ("min_scale" in options) check(Number.isFinite(options.min_scale) && options.min_scale >= 0,
+    "min_scale 需要非负数");
+}
+
 function image(entry, base) {
-  if (typeof entry !== "string") fields(entry, ["file"], "图片");
-  const file = resolve(base, text(typeof entry === "string" ? entry : entry.file, "file", true));
+  if (typeof entry === "string") entry = { file: entry };
+  fields(entry, ["file", "min_scale", "min_image_edge"], "图片");
+  checkMinimums(entry);
+  const file = resolve(base, text(entry.file, "file", true));
   check(mime(file), "不支持的图片扩展名：" + extname(file));
   const original = stamp(file);
   check(original, "找不到原图：" + file);
-  return { file, stamp: original };
+  return { ...entry, file, stamp: original };
 }
 
 function expand(items, base) {
@@ -48,20 +57,26 @@ function expand(items, base) {
   });
 }
 
-function addItems(group, entries, base, first) {
+function addItems(group, entries, base, first, carried = []) {
   const blocks = [];
   const used = new Set();
-  for (const entry of expand(entries, base)) {
-    const pair = entry.group === undefined ? "" : text(entry.group, "对照组 group", true);
+  function collect(pair, item) {
     if (!pair || pair !== blocks.at(-1)?.pair) {
       check(!used.has(pair), "同一对照组请连续填写");
       if (pair) used.add(pair);
       blocks.push({ pair, items: [] });
     }
+    blocks.at(-1).items.push(item);
+  }
+  // 旧对照组和新增组即使同名也不能拼成一组；统一洗牌后再发公开编号。
+  for (const item of carried) collect(item.group && "old:" + item.group, item);
+  const additions = carried.length && entries === undefined ? [] : expand(entries, base);
+  for (const entry of additions) {
+    const pair = entry.group === undefined ? "" : "new:" + text(entry.group, "对照组 group", true);
     check(!("file" in entry && "images" in entry), "候选 file 和 images 二选一");
     const images = "file" in entry ? [entry.file] : entry.images ?? [];
     check(Array.isArray(images), "images 需要图片列表");
-    blocks.at(-1).items.push(candidate(group.mode, {
+    collect(pair, candidate(group.mode, {
       ...entry, editable: entry.editable ?? group.editable, images: images.map(file => image(file, base)),
     }));
   }
@@ -84,12 +99,25 @@ function addItems(group, entries, base, first) {
 
 export const groupKeys = ["title", "description", "ai", "items", "custom", "editable", "tags", "mode", "order", "layout", "select"];
 
-export function addGroups(state, specs, base) {
+export function addGroups(state, specs, base, resolveFrom) {
   check(Array.isArray(specs) && specs.length, "groups 需要非空题目列表");
   let first = nextNumber(state);
   let index = Object.keys(state.groups).length;
-  for (const spec of specs) {
-    fields(spec, groupKeys, "题目");
+  for (let spec of specs) {
+    fields(spec, resolveFrom ? [...groupKeys, "from"] : groupKeys, "题目");
+    let carried = [];
+    if ("from" in spec) {
+      const previous = resolveFrom(spec.from, base);
+      const { title, description, layout, select, tags, custom, editable } = previous.group;
+      check((spec.mode ?? "blind") === "blind" && (spec.order ?? "shuffle") === "shuffle",
+        "从旧批次新建时须使用 blind 盲选和 shuffle 洗牌");
+      carried = previous.items;
+      // 仅本轮显式指定时覆盖旧候选各自的改稿权限。
+      if ("editable" in spec) {
+        for (const item of carried) item.editable = spec.editable;
+      }
+      spec = { title, description, layout, select, tags, custom, editable, ...spec, mode: "blind", order: "shuffle" };
+    }
     const mode = choice(spec.mode ?? "open", ["blind", "open"], "mode");
     const blind = mode === "blind";
     const group = {
@@ -102,7 +130,7 @@ export function addGroups(state, specs, base) {
       items: {}, note: "", rank: [], noneOf: [],
     };
     check(typeof group.custom === "boolean" && typeof group.editable === "boolean", "custom、editable 需要布尔值");
-    first = addItems(group, spec.items, base, first);
+    first = addItems(group, spec.items, base, first, carried);
     state.groups[code("G", ++index)] = group;
   }
 }

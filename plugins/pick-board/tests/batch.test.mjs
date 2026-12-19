@@ -114,9 +114,10 @@ test("各题独立，原文与改稿、文字选区、标签和自填可在重�
   assert.equal((await save(reopened.url, 2, [{ ...item, edit: null }])).groups[0].items[0].edit, null);
 });
 
+// 8×4 PNG，让归一化点框换算时的宽高颠倒可见。
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAD0lEQVR4nGNkwAFYqCcBAAMgAA5SLchgAAAAAElFTkSuQmCC", "base64");
+
 test("盲题只发公开内容，拼板与批注保留原号，换图只提醒、缺图跳过", async () => {
-  // 8×4 PNG，让归一化点框换算时的宽高颠倒可见。
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAD0lEQVR4nGNkwAFYqCcBAAMgAA5SLchgAAAAAElFTkSuQmCC", "base64");
   const files = ["secret-one.png", "secret-two.png", "secret-three.png"];
   for (const file of files) writeFileSync(join(root, file), png);
   const first = { title: "secret-title", ai: "secret-ai", source: "secret-source", group: "secret-pair" };
@@ -144,12 +145,13 @@ test("盲题只发公开内容，拼板与批注保留原号，换图只提醒�
   const rect = { id: "r", type: "rect", image: 0, x: 0.5, y: 0.3, w: 0.5, h: 0.5, note: "位置", tags: ["框"] };
   await save(url, 0, [{ ...entry, annotations: [{ ...rect, w: 0.6 }] }], 400);
   await save(url, 0, [{ ...entry, annotations: [point, rect], mark: "primary" }]);
-  assert.deepEqual(read({ mapFile, view: "images", mark: "primary" }).map(i => i.file), [pair[0].file]);
+  assert.deepEqual(read({ mapFile, view: "images", mark: "primary" }), { images: [pair[0]], warnings: [] });
   assert.deepEqual(read({ mapFile, tag: "框" }).groups[0].items[0].annotations, [point, rect]);
   const regions = read({ mapFile, view: "regions" });
-  assert.deepEqual(regions.map(r => [r.file, r.point ?? r.crop]), [
-    [pair[0].file, [7, 3]], [pair[0].file, [4, 1, 8, 4]],
-  ]);
+  assert.deepEqual(regions, { images: [
+    { id: entry.item + "-A1", file: pair[0].file, point: [7, 3] },
+    { id: entry.item + "-A2", file: pair[0].file, crop: [4, 1, 8, 4] },
+  ], warnings: [] });
   writeFileSync(pair[0].file, Buffer.concat([png, Buffer.alloc(1)]));
   const firstChange = await save(url, 1, [{ ...entry, note: "核对换图" }]);
   assert.ok(imagesChanged(blind.groups[0], firstChange.groups[0]));
@@ -172,6 +174,115 @@ test("盲题只发公开内容，拼板与批注保留原号，换图只提醒�
   assert.deepEqual(reopened.warnings.map(w => [w.id, w.status]), [[entry.item, "changed"], [pair[1].id, "missing"]]);
   assert.deepEqual((await board({ mapFile })).board.input.images, result.images.filter(i => i.id !== pair[1].id));
   assert.equal(read({ mapFile }).version, 2);
+});
+
+test("按命中原图报告告警；点注贴边平移、超长截短，私有批注按原序号回查", async () => {
+  const files = ["left.png", "right.png", "unused.png"].map(name => join(root, name));
+  for (const file of files) writeFileSync(file, png);
+  const { mapFile, url } = await create({ baseDir: root, items: [{ images: files }, "其他"] });
+  const point = { type: "point", image: 1, x: 1, y: 1, note: "私有点注", tags: ["取样"] };
+  const annotations = [
+    { ...point, id: "gone", image: 0 },
+    { ...point, id: "edge" },
+    { ...point, id: "center", x: 0.5, y: 0.5 },
+    { ...point, id: "other", image: 2, tags: [] },
+  ];
+  await save(url, 0, [{ group: "G01", item: "M01", annotations }]);
+  renameSync(files[0], files[0] + ".moved");
+  for (const file of files.slice(1)) writeFileSync(file, Buffer.concat([png, Buffer.alloc(1)]));
+  const missing = { id: "M01", image: 0, status: "missing" };
+  const changed = { id: "M01", image: 1, status: "changed" };
+  const all = [missing, changed, { ...changed, image: 2 }];
+  assert.deepEqual(read({ mapFile, ids: ["M02"] }).warnings, all);
+  assert.deepEqual(read({ mapFile, view: "images", ids: ["M02"] }), { images: [], warnings: [] });
+  const originals = read({ mapFile, view: "images" });
+  assert.deepEqual(originals.warnings, all);
+  assert.deepEqual(originals.images.map(i => i.id), ["M01-2", "M01-3"]);
+  const query = { mapFile, view: "regions", tag: "取样" };
+  assert.deepEqual(read({ ...query, pointSize: 3 }), {
+    images: [
+      { file: files[1], id: "M01-2-A2", point: [7, 3], crop: [5, 1, 8, 4] },
+      { file: files[1], id: "M01-2-A3", point: [4, 2], crop: [3, 1, 6, 4] },
+    ], warnings: [missing, changed],
+  });
+  assert.deepEqual(read({ ...query, pointSize: 6 }).images[1].crop, [1, 0, 7, 4]);
+  renameSync(files[1], files[1] + ".moved");
+  assert.deepEqual(read({ ...query, pointSize: 192 }), {
+    images: [], warnings: [missing, { ...missing, image: 1 }],
+  });
+  assert.deepEqual(read({ mapFile, ids: ["M01"] }).groups[0].items[0].annotations, annotations);
+  for (const pointSize of [0, 1.5]) assert.throws(() => read({ ...query, pointSize }), /pointSize/);
+  assert.throws(() => read({ mapFile, view: "images", pointSize: 3 }), /pointSize/);
+});
+
+test("从指定题取备选混入新图，独立编号，私有评论不进入网页或拼板", async () => {
+  const oldFile = join(root, "old.png");
+  const newFile = join(root, "new.png");
+  writeFileSync(oldFile, png);
+  writeFileSync(newFile, png);
+  const old = await create({ baseDir: root, groups: [
+    { items: ["别题"] },
+    { title: "材质", description: "选细节", layout: "grid", tags: ["质感"], select: "mark", editable: true,
+      items: ["不带走", { title: "旧标题", source: "旧来源", ai: "旧初评", images: [{ file: oldFile, min_scale: 0.5 }] }] },
+  ] });
+  const annotation = { id: "p", type: "point", image: 0, x: 0, y: 0, note: "旧批注" };
+  await save(old.url, 0, [{ group: "G02", item: "M03", mark: "shortlist", edit: "展示稿",
+    note: "旧短评", tags: ["旧标签"], annotations: [annotation] }, { complete: true }]);
+  const before = readFileSync(old.mapFile);
+  const from = { mapFile: old.mapFile, batchId: old.batchId, version: 1, group: "G02" };
+  const options = { preset: ["review", "codex"], min_image_edge: 2, min_scale: 0.25 };
+  const request = join(root, "again.json");
+  writeFileSync(request, JSON.stringify({ from: { ...from, mark: "shortlist", keepNotes: true }, items: ["new.png"] }));
+  writeFileSync(oldFile, Buffer.concat([png, Buffer.alloc(1)]));
+  const next = await create({ request, options, board: { $render: {} } }, { call: (_, input) => input });
+  const { mapFile, url, board: input } = next;
+  assert.notEqual(next.batchId, old.batchId);
+  assert.deepEqual([next.version, next.status], [0, "draft"]);
+  const merged = read({ mapFile, view: "merged" });
+  const [group] = merged.groups;
+  assert.deepEqual([merged.title, group.description, group.layout, group.tags], ["材质", "选细节", "grid", ["质感"]]);
+  assert.deepEqual([group.id, group.mode, group.order, group.answer], ["G01", "blind", "shuffle", "unanswered"]);
+  assert.deepEqual(group.items.map(i => [i.id, i.mark]), [["M01", "pending"], ["M02", "pending"]]);
+  const carried = group.items.find(i => i.previous);
+  assert.equal(carried.editable, true);
+  assert.deepEqual([carried.body, carried.note, carried.tags, carried.annotations], ["展示稿", "", [], []]);
+  assert.deepEqual(carried.previous, { batchId: old.batchId, version: 1, group: "G02", id: "M03",
+    note: "旧短评", ai: "旧初评", tags: ["旧标签"], annotations: [annotation] });
+  assert.deepEqual(next.warnings, [{ id: carried.id, image: 0, status: "changed" }]);
+  assert.doesNotMatch(JSON.stringify(await get(url)), /旧|previous|M03|old\.png/);
+  const revealed = await save(url, 0, [{ note: "新评" }], 200, "?source=1&ai=1");
+  assert.doesNotMatch(JSON.stringify(revealed), /旧短评|旧标签|旧批注|旧初评|previous|M03/);
+  assert.match(JSON.stringify(revealed), /旧来源/);
+  assert.deepEqual(input.images.map(i => i.id), ["M01", "M02"]);
+  assert.deepEqual(input.images.find(i => i.file === oldFile), { file: oldFile, id: carried.id, min_scale: 0.5 });
+  assert.ok(input.images.some(i => i.file === newFile));
+  assert.doesNotMatch(JSON.stringify(input), /旧|previous|M03/);
+  assert.deepEqual(input.label, { content: "id", small: "outside" });
+  for (const [key, value] of Object.entries(options)) assert.deepEqual(input[key], value);
+  const retry = await board({ mapFile, options });
+  assert.notEqual(retry.board.input.outDir, input.outDir);
+  assert.deepEqual(retry.board.input, { ...input, outDir: retry.board.input.outDir });
+  const fresh = await create({ baseDir: root, from });
+  assert.doesNotMatch(readFileSync(fresh.mapFile, "utf8"), /旧短评|旧标签|旧批注|旧初评/);
+  await assert.rejects(create({ baseDir: root, from, order: "given" }), /shuffle/);
+  await assert.rejects(create({ baseDir: root, from: { ...from, version: 0 } }), /版本/);
+  await assert.rejects(create({ baseDir: root, from: { ...from, mark: "primary" }, items: ["新项"] }), /未选中/);
+  await assert.rejects(create({ baseDir: root, from, options: { label: { content: "name" } } }), /label/);
+  assert.deepEqual(readFileSync(old.mapFile), before);
+});
+
+test("新一轮关闭改稿后，网页不得改写继承项", async () => {
+  const old = await create({ baseDir: root, editable: true, items: ["甲"] });
+  const { mapFile, url } = await create({ baseDir: root, editable: false, items: ["乙"],
+    from: { mapFile: old.mapFile, ids: ["M01"] } });
+  const [group] = (await get(url)).groups;
+  const carried = group.items.find(item => item.body === "甲");
+  const denied = await save(url, 0, [{ group: group.id, item: carried.id, edit: "越权改稿" }], 400);
+  assert.match(denied.error, /改写/);
+  assert.equal(group.editable, false);
+  assert.deepEqual(group.items.map(item => item.editable), [false, false]);
+  const saved = read({ mapFile, ids: [carried.id] });
+  assert.deepEqual([saved.version, saved.groups[0].items[0].edit], [0, null]);
 });
 
 test("纯明选首次追加盲题，默认轮询和保存都不得下发来源与初评", async () => {

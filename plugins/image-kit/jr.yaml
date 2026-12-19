@@ -1,7 +1,7 @@
 name: image-kit
 version: ./package.json#/version
-description: 拼版、原件定位与复看、像素测量、标注、差分和光流
-resources: [./main.py, ./board.py, ./layout.py, ./measurements.py, ./README.md, ./measurements.md, ./examples/]
+description: 拼版、原件定位与复看、画质测量、标注、差分、近重复筛查和光流
+resources: [./main.py, ./board.py, ./layout.py, ./presets.json, ./measurements.py, ./README.md, ./measurements.md, ./examples/]
 
 exports:
   cli:
@@ -9,8 +9,9 @@ exports:
       help: |
         传 YAML/JSON 请求路径（图片路径相对请求文件），或用 - 读取标准输入（相对当前目录）。
         overview 看构图；review 均衡比较；detail 看原件局部；contact-sheet 按号查图；lossless 用 PNG。
-        从板找原图用 locate，另存原像素用 revisit。取色或查透明度用 measure；
-        按坐标画标记和叠图用 annotate；同尺寸改动用 compare；有序帧位移用 flow。
+        控制长边和单页字节用 codex；按张计费、优先少出页用 antigravity。
+        从板找原图用 locate，另存原像素用 revisit。取色或查画质用 measure；
+        画标记和叠图用 annotate；同尺寸改动用 compare；整组查近重复用 duplicates；有序帧位移用 flow。
         写文件只用新目录。详见 README.md 和 measurements.md。
       examples: ['{cli} board board.yaml', '{cli} locate -']
       commands:
@@ -21,6 +22,8 @@ exports:
             images 给目录或有序列表。preset 可叠加：overview 省页，review 等格均分，
             detail 保局部，contact-sheet 查编号，lossless 用 PNG。cost 为 pages 时同页数保细节，
             tiles 可略缩省图块。label.content 可指定 id 或 time；context 可选 none/shared/each。
+            横竖图混排可选 layout: justified。codex 建议长边 1024 px、软预算 300 KiB；
+            antigravity 适合单张成本接近的通道，在长边和像素上限内尽量少出页。
           examples: [{request: board.yaml}, {request: '-'}]
         overview <images> [--out-dir <dir>]:
           call: $board
@@ -36,7 +39,8 @@ exports:
           examples: [{request: revisit.yaml}]
         measure <request>:
           call: $measure
-          description: 按原件点位和裁区取色、亮度与透明度
+          description: 取色、亮度和透明度，可选画质指标
+          help: metrics 可选 sharpness、exposure、color、alphaBounds。
           examples: [{request: measure.yaml}]
         annotate <request>:
           call: $annotate
@@ -45,10 +49,17 @@ exports:
         compare <request>:
           call: $compare
           description: 比较两图或相邻帧，可传保护蒙版
+          help: perceptual 为 true 时附加整幅裁区的视觉近似分数 similarity。
           examples: [{request: compare.yaml}]
+        duplicates <request>:
+          call: $duplicates
+          description: 整组两两筛选近重复候选，可跨尺寸
+          help: minSimilarity 为 0–1 的近似分数下限，默认 0.95。只列候选，需复看原件。
+          examples: [{request: duplicates.yaml}]
         flow <request>:
           call: $flow
           description: 取有序帧光流、分区统计和向量
+          help: globalMotion 选 estimate 估计整体平移，选 compensate 查看扣除平移后的局部运动。
           examples: [{request: flow.yaml}]
 
   actions:
@@ -59,6 +70,7 @@ exports:
       help: |
         overview 看构图，review 比候选，detail 看细节，contact-sheet 定位，lossless 无损编码。
         images 给目录或有序列表；同组连续且不拆页。输出只用新目录。
+        横竖图混排可选 layout: justified。codex 控制建议长边和字节；antigravity 适合按张计费，优先少出页。
         pages 优先少出页，tiles 可略缩省图块。硬上限在 output 内取交集。
       examples:
         - {images: media/}
@@ -74,14 +86,14 @@ exports:
             oneOf:
               - {type: string, minLength: 1}
               - {type: array, minItems: 1, items: {oneOf: [{type: object, required: [file]}, {type: string}]}}
-              - {type: object, required: [images], properties: {images: {type: array, minItems: 1}}}
+              - {type: object, required: [images], properties: {images: {type: array}, warnings: {type: array}}}
           selection: {type: object, required: [receiptFile]}
           baseDir: {type: string}
           outDir: {type: string}
           preset: {oneOf: [{type: string}, {type: array, items: {type: string}}]}
           presets: {type: object}
           output: {type: object}
-          layout: {oneOf: [{enum: [auto, grid]}, {type: array, minItems: 1}]}
+          layout: {oneOf: [{enum: [auto, grid, justified]}, {type: array, minItems: 1}]}
           columns: {type: integer, minimum: 1}
           per_page: {type: integer, minimum: 1}
           context: {enum: [none, shared, each]}
@@ -109,7 +121,7 @@ exports:
       module: ./actions.mjs#measure
       slots: [/images]
       description: 取原件像素、区域亮度及透明度
-      help: images 或 selection 指定原件，points 指定取样点，crop 指定区域。
+      help: images 或 selection 指定原件，points 指定取样点，crop 指定区域。metrics 可选 sharpness、exposure、color、alphaBounds。
       examples: [{images: [a.png], points: [[15, 25]], crop: [10, 20, 60, 80]}]
       schema: $/defs/sources
       resultSchema: $/defs/items
@@ -125,15 +137,23 @@ exports:
       module: ./actions.mjs#compare
       slots: [/images]
       description: 比较改动范围和保护区
-      help: 按顺序传同尺寸图片。mask 指定保护蒙版。
+      help: 按顺序传同尺寸图片。mask 指定保护蒙版。perceptual 为 true 时另给 similarity。
       examples: [{images: [a.png, b.png], mask: protect.png}]
+      schema: $/defs/sources
+      resultSchema: $/defs/pairs
+    duplicates:
+      module: ./actions.mjs#duplicates
+      slots: [/images]
+      description: 整组筛选视觉近似的图片对，允许尺寸不同
+      help: 对所有图两两比较，返回 similarity 不低于 minSimilarity（默认 0.95）的 pairs。请复看原件。
+      examples: [{images: media/, minSimilarity: 0.97}]
       schema: $/defs/sources
       resultSchema: $/defs/pairs
     flow:
       module: ./actions.mjs#flow
       slots: [/images]
       description: 从前帧到后帧计算位移、幅值与分区统计
-      help: 有序 images 可带实际秒数 time；只有正时间差才换算速度。
+      help: 有序 images 可带实际秒数 time；只有正时间差才换算速度。globalMotion 选 estimate 估计平移，compensate 扣除平移。
       examples: [{images: [{file: a.png, time: 1}, {file: b.png, time: 1.04}], grid: [2, 1], step: 16}]
       schema: $/defs/sources
       resultSchema: $/defs/pairs
@@ -163,9 +183,31 @@ defs:
         oneOf:
           - {type: string, minLength: 1}
           - {type: array, minItems: 1, items: {oneOf: [{type: object, required: [file]}, {type: string}]}}
-          - {type: object, required: [images], properties: {images: {type: array, minItems: 1}}}
+          - {type: object, required: [images], properties: {images: {type: array}, warnings: {type: array}}}
       selection: {type: object, required: [receiptFile]}
       outDir: {type: string}
       baseDir: {type: string}
-  items: {type: object, oneOf: [{required: [items]}, {required: [itemsFile, itemsCount]}]}
-  pairs: {type: object, oneOf: [{required: [pairs]}, {required: [pairsFile, pairsCount]}]}
+      metrics: {type: array, uniqueItems: true, items: {enum: [sharpness, exposure, color, alphaBounds]}}
+      perceptual: {type: boolean}
+      minSimilarity: {type: number, minimum: 0, maximum: 1}
+      globalMotion: {enum: [estimate, compensate]}
+  items:
+    type: object
+    required: [items]
+    oneOf:
+      - properties: {items: {type: array}}
+      - required: [itemsFile, itemsCount]
+        properties:
+          items: {type: string, minLength: 1}
+          itemsFile: {type: string, minLength: 1}
+          itemsCount: {type: integer, minimum: 1}
+  pairs:
+    type: object
+    required: [pairs]
+    oneOf:
+      - properties: {pairs: {type: array}}
+      - required: [pairsFile, pairsCount]
+        properties:
+          pairs: {type: string, minLength: 1}
+          pairsFile: {type: string, minLength: 1}
+          pairsCount: {type: integer, minimum: 1}

@@ -1,0 +1,10 @@
+# 替换为旧批次映射和新候选的路径；相对路径按本文件所在目录解释。
+from:
+  mapFile: round/pick-board.json
+  group: G01
+  mark: shortlist
+  keepNotes: true
+items: [new.png]
+options:
+  preset: [review, codex]
+  min_image_edge: 128

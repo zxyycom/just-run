@@ -9,7 +9,9 @@ async function run(op, input, ctx) {
   const slot = input.images;
   if (slot && typeof slot === "object" && !Array.isArray(slot)) {
     const result = Object.hasOwn(slot, "images") ? slot : await ctx.call(slot);
-    const images = Array.isArray(result) ? result : { images: result?.images, receiptFile: result?.receiptFile };
+    const images = Array.isArray(result) ? result : {
+      images: result?.images, receiptFile: result?.receiptFile, warnings: result?.warnings,
+    };
     input = { ...input, images };
   }
   const python = process.env.IMAGE_KIT_PYTHON || (process.platform === "win32" ? "python" : "python3");
@@ -41,4 +43,5 @@ export const revisit = (input, ctx) => run("revisit", input, ctx);
 export const measure = (input, ctx) => run("measure", input, ctx);
 export const annotate = (input, ctx) => run("annotate", input, ctx);
 export const compare = (input, ctx) => run("compare", input, ctx);
+export const duplicates = (input, ctx) => run("duplicates", input, ctx);
 export const flow = (input, ctx) => run("flow", input, ctx);

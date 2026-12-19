@@ -2,11 +2,11 @@
 
 | 要回答的问题 | 先取什么 | 还需要什么 |
 | --- | --- | --- |
-| 哪一帧闪了、停了？ | `frames` 取连续 PNG、实际时点和帧间隔 | 把 `images` 交给 Image Kit 算帧差、分区亮度或光流 |
+| 哪一帧闪了、切了、停了？ | [`scan` 找候选](#初筛切镜异常帧和静止区间)，`frames` 按显示序号[凭回执补帧](#凭回执补帧) | 把取帧结果整体交给 Image Kit 的 `images`，算帧差、分区亮度或光流 |
 | 停住的是哪一侧、是否折返？ | 缩短时间窗，逐帧或用 `neighbors` 补前后帧 | 位移方向与幅值分开读；可用 Plot Kit 画分区曲线或向量 |
 | 声音早了还是晚了？ | 找到触点帧的 `time`，用 Audio Kit 比对起音 | 用 `clip` 合封原速短片核对，不能从稀疏抽样推断连续动作 |
 
-这是独立的 Just Run 选装项目。取帧和切片只需 Python 3、FFmpeg 与 ffprobe（建议 FFmpeg 7+，在 PATH）；YAML 请求另需 PyYAML。Windows 默认 `python`，其他平台 `python3`，可用 `VIDEO_KIT_PYTHON` 指定解释器。无需安装其他 Kit。
+这是独立的 Just Run 选装项目。取帧和切片只需 Python 3、FFmpeg 与 ffprobe（建议 FFmpeg 7+，在 PATH）；YAML 请求另需 PyYAML。Windows 默认 `python`，其他平台 `python3`，可用 `VIDEO_KIT_PYTHON` 指定解释器。
 
 ## 命令
 
@@ -14,6 +14,7 @@
 
 ```powershell
 jr video --help
+'{"file":"shot.mp4","start":1,"end":5,"stillSeconds":0.4}' | jr video scan -
 '{"file":"shot.mp4","times":[2.01],"neighbors":1}' | jr video frames -
 '{"file":"shot.mp4","start":1.5,"end":2.5}' | jr video clip -
 ```
@@ -28,6 +29,20 @@ outDir: frames-a
 ```
 
 相对路径以请求文件目录为准，标准输入 `-` 以当前目录为准。直接动作接受 `baseDir`，省略则用当前目录。`outDir` 必须不存在；省略则在同一基准目录创建唯一子目录。回执中的文件路径均为绝对路径。解码失败可能留下本次目录，请换新目录重试。
+
+## 初筛切镜、异常帧和静止区间
+
+`scan` 只需 `file`，可用原片秒数 `start`、`end` 限定半开窗口，默认从 0 到片尾。FFmpeg 从片头解码计数，用 160×90 彩色缩略帧做 `scdet`，不导出整组 PNG。按流时间基换算整数 PTS，返回的 `index` 是原片显示序号（从 0 起），`time` 是相对容器起点的实际呈现秒数。只比较窗内相邻帧，首对以本对帧差计分。要检查窗首帧与前一帧之间的切镜，请把 `start` 提前到前一帧。
+
+读 `frameCount`、`candidatesCount`；至多 32 条时直接读 `candidates`，更多时读 `candidatesFile` 指向的 JSON 数组。按 `kind` 区分：
+
+| kind | 筛查依据与定位 |
+| --- | --- |
+| `scene` | 切镜分数 `score` 达到 `sceneThreshold`（默认 10），定位变化后的帧 |
+| `anomaly` | 孤立的连续两次大帧差，`beforeDiff` 和 `afterDiff` 都达到上述阈值；定位中间帧，不再把这两次跳变另算切镜 |
+| `still` | 相邻帧平均绝对差不超过 `stillThreshold`（默认 0.1）且持续至少 `stillSeconds`（默认 0.5）。`index/time` 到 `endIndex/end` 都是已观察帧，`duration` 为两端时差，不推算末帧时长 |
+
+分数满足 0 ≤ `stillThreshold` < `sceneThreshold` ≤ 100。分数不是概率；快速运动或连续切镜也可能触发异常，微小局部动作可能被缩图掩盖，静止不等于卡顿。用邻帧回查，窗边事件需扩大窗口。
 
 ## 帧与时间轴
 
@@ -46,6 +61,27 @@ outDir: frames-a
 - **查请求命中**：`mappings` 按请求顺序列 `{requested,index,id,time}`，不含补出的邻帧。`requested` 是请求秒数，按序号或逐帧时直接记该帧时间。`time` 才是实际呈现起点。
 - **算相邻帧对**：`images` 按呈现顺序列 `{file,id,time}`，含邻帧。`id` 如 `v0-f25` 对应源片显示序号 25。多次命中同一帧只写一张图，不同帧即使像素相同也分开保留。`intervals[i]` 是 `images[i]` 到下一张的实际秒差。
 
+### 凭回执补帧
+
+`scan` 的 `index` 用来选帧；可复用的 `receiptFile` 来自 `frames`。首次取帧把全片显示时点另存为 `timelineFile`。下一次传同一个 `file`、上次的 `receiptFile` 和本次选帧条件，可跳过全片 ffprobe 帧扫描。新回执保留累计帧索引；`images` 和 `mappings` 只描述本次请求。`reusedCount`、`extractedCount` 分别是复用和新取的张数。以下 Node 示例假定 `jr` 已[绑定 `video`](#jr-请求与程序调用)。
+
+```js
+import { readFile } from "node:fs/promises";
+const file = "shot.mp4";
+const scan = await jr.call("video.scan", {file});
+const events = scan.candidates ?? JSON.parse(await readFile(scan.candidatesFile, "utf8"));
+if (events.length) {
+  const indices = [events[0].index];
+  const take = await jr.call("video.frames", {file, indices});
+  const more = await jr.call("video.frames", {file, indices, receiptFile: take.receiptFile, neighbors: 2});
+  console.log(more.reusedCount, more.extractedCount, more.images);
+}
+```
+
+复用仍须顺序读取源片核对 SHA-256，缺图时 FFmpeg 从头解码到所需位置。已有 PNG 通过校验后直接引用原路径，缺失或改动的图只在新目录补取；全命中不运行 FFmpeg。请保留前序目录和时间轴，只使用可信的本地回执。源片路径或内容变化、时间轴丢失或不一致、旧版回执缺少校验信息时，请去掉 `receiptFile` 重新取帧。
+
+## 原速回看
+
 `clip` 必填 `end`，`start` 默认 0。按 `[start,end)` 转为 MKV（FFV1 视频、16 位 PCM 音频）。默认带第一条音轨（如有）；`audioTrack` 从 0 选轨，`null` 只保留视频。两轨使用相同偏移，保留延迟。查 `firstVideoTime`、`firstAudioTime`（无音频为 `null`）和 `sourceAtZero`：从短片开头播放的秒数加 `sourceAtZero` 即对应原片秒数，受 MKV 毫秒时间基限制。
 
 ## JR 请求与程序调用
@@ -57,11 +93,11 @@ run:
   $video.frames: {file: shot.mp4, indices: [25, 26, 27, 28]}
 ```
 
-Node 运行时已绑定上述别名时，直接消费业务值：
+要算光流，在 Node 运行时再绑定 `image`。要把单个触点交给 Audio Kit，绑定 `audio` 后给 `audio.measure` 传同一 `file` 和 `contact: take`，此时 `take.images` 必须恰有一张。下面是多帧光流示例：
 
 ```js
 const take = await jr.call("video.frames", {file: "shot.mp4", start: 1, end: 1.16});
-// 若另行绑定了 Image Kit，传完整取帧结果，保留上游回执路径。
+// 传完整取帧结果，保留上游回执路径。
 const flow = await jr.call("image.flow", {images: take, grid: [2, 1]});
 console.log(flow.upstreamReceiptFile);
 ```

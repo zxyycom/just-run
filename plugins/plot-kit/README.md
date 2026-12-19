@@ -8,6 +8,8 @@
 | 空间分布、频谱 | `heatmap`、`spectrogram` | 数值矩阵（行对应 y，列对应 x），或带坐标的 `{x, y, values, xUnit, yUnit, unit}`（如 Audio Kit 频谱文件） |
 | 方向或路径 | `vector`、`trajectory` | 向量记录 `{x,y,dx,dy}`，或按顺序给出的坐标点 |
 
+单图传 `data`，同图比较用 [panels](#多份数据共轴比较)，现场取数用 JR 的 [source](#从计算结果绘图)。重绘和失败处理见[读回与重绘](#读回与重绘)。
+
 ## 从实验表开始
 
 准备 Just Run、Python 3.12 和 [绘图依赖](requirements.txt)。Windows 默认调用 `python`，其他系统调用 `python3`；可用 `PLOT_KIT_PYTHON` 指定解释器。在插件目录运行 `jr plot render chart.yaml`。JSON/YAML 文件内路径相对请求文件；用 `-` 读标准输入时相对当前目录。
@@ -28,8 +30,41 @@ width: 1200
 
 - `data` 可给 CSV（首行为列名）或 JSON 路径。折线按输入顺序连接，纵轴缺测用 `null` 或空字段断开。柱状图横轴可用分类名，其他坐标取数值。
 - 默认 1200 × 675。`compact` 取 960 × 540、紧凑刻度、隐藏图例。`comparison` 打开图例，纵轴设为 0–100 和 `%`，数据须已是百分数。预设从左到右逐字段覆盖，最后用显式参数，数组整体替换。上例得到 1200 × 540，显示图例。
-- 坐标轴可填 `label` 和 `domain: [起点, 终点]`。多图比较固定轴范围，热图用相同的 `cmap` 和 `range: [最小值, 最大值]`，其他图用 `colors` 数组。
-- 成功返回 `status: saved`、PNG 路径 `image` 和 `receiptFile`。显式 `outDir` 须为新目录；省略时在当前工作目录新建唯一目录。回执的 `resolved` 是可修改的请求，`result` 记实际轴范围、色标和路径。保留引用的数据文件，用 `jr plot render <回执路径>` 重绘。
+- 坐标轴可填 `label` 和 `domain: [起点, 终点]`。热图用 `cmap` 和 `range: [最小值, 最大值]`，其他图用 `colors` 数组。
+
+## 多份数据共轴比较
+
+用 `panels` 代替顶层 `data` 或 `source`，按数组顺序从上到下画在一张 PNG 上。以下请求可直接存为 `compare.yaml`，运行 `jr plot render compare.yaml`。两图在第 2 秒都取值 2，应为同色；横轴覆盖 0.5–3.5 秒，色标覆盖 0–4。
+
+```yaml
+kind: heatmap
+select: series
+x: {unit: s}
+unit: px/pair
+panels:
+  - title: A
+    data:
+      series: [{time: 1, region: 1, magnitude: 0}, {time: 2, region: 1, magnitude: 2}]
+  - title: B
+    data:
+      series: [{time: 2, region: 1, magnitude: 2}, {time: 3, region: 1, magnitude: 4}]
+```
+
+在使用方绑定 `plot` 后，已有两份光流结果就直接传 `jr.call("plot.plot", {kind: "heatmap", select: "series", panels: [{data: flowA}, {data: flowB}]})`。每份 `series` 都可以是数组或 JSON 路径。比较不同量纲时，只共用时间轴。例如用同一段音频的波形和频谱核对触点，替换为实际的 `waveformFile`、`spectrumFile`：
+
+```yaml
+shareY: false
+x: {label: 原片时间, unit: s, domain: [1.8, 2.3]}
+events: [{time: 2, label: 触点}]
+panels:
+  - {title: 波形, kind: waveform, data: wave.json, y: {domain: [-1, 1]}}
+  - {title: 频谱, kind: spectrogram, data: spectrum.json, y: {label: 频率}}
+```
+
+- 每项必填 `data`，可分别写 `title`、`kind`、`select`、`x`、`y`、`value`、`series` 等。顶层 `title` 是总标题，`width`、`height` 是整图尺寸。面板只读已有数据；透明叠层 `layer` 用单图。
+- x 轴始终共享，y 轴默认共享。共享范围按全部面板自动确定，或在顶层用 `x.domain`、`y.domain` 指定；`shareY: false` 时每项可单独给 `y.domain`。事件线按相同 x 坐标画在每个面板。请先统一时间原点和单位，绘图不重采样、不换算单位。分类柱图只与柱图比较。
+- 所有热图与频谱共用顶层 `cmap` 和一根色标，默认按全组有效值取范围；跨次比较可显式固定 `range`。共用轴与色标时，矩阵的 `xUnit`、`yUnit`、`unit` 与面板、顶层声明必须一致。显式单位可以补缺，已有单位冲突会报错。秒与毫秒先换算；光流幅值与频谱能量分别出图。
+- 结果顶层给共享的 `x`、共享时的 `y`、有热图时的 `range`；`panels` 按输入顺序列出 `kind`、实际 `x`、`y` 和适用的 `range`。回执保存各面板的取数依据。
 
 ## 从计算结果绘图
 
@@ -54,8 +89,16 @@ run:
     scale: 3
 ```
 
-`source` 只调用一次。`select` 先在返回值中按字段和从 0 起的下标取值，再读取选中的文件（如 `channels.0.spectrumFile`）。若上游已给 `seriesFile`，可直接用它作 `data`；需要继续索引文件内某一项时，先读出 JSON 数组。
+`source` 是 JR 动作槽位，只调用一次。业务文件用 `data` 或 `panels` 传已有数据。`select` 按点分隔字段和从 0 起的数组下标。沿途遇到文件路径就读入，再继续取值：`pairs.0.vectors` 允许 `pairs` 和 `vectors` 各自为 JSON 路径，`channels.0.spectrumFile` 可直接读取频谱。文件内相对路径以该文件所在目录为准。
 
-组合成功同时返回上游结果 `data`。取数成功但绘图失败时，读 `status: partial`、`error` 和 `data`。修正绘图参数，用返回的 `data` 替换 `source`，保留适用的 `select`，换新目录重绘。
+## 读回与重绘
 
-在插件目录用 `python -B -m unittest -v test_plot` 验证。`global-jr pack <新文件.tgz>` 交付可组合插件，`global-jr build <新目录>` 交付独立命令；保留配套的 `plot.py`，用 `node <新目录>/plot.mjs render chart.yaml` 运行。
+- **`saved`**：读 PNG 路径 `image` 和 `receiptFile`，用了 `source` 还会得到原始上游结果 `data`。显式 `outDir` 须为新目录；省略时在当前工作目录新建唯一目录。
+- **`partial`**：仅当 `source` 已取数、后续绘图失败且调用未取消时返回。按 `error` 修正请求，用返回的 `data` 替换 `source`，保留适用的 `select`，换新目录重绘。上游失败、取消或直接用 `data`、`panels` 绘图失败时，动作报错。
+- **复用回执**：运行 `jr plot render <回执路径>`。回执的 `resolved` 是可改的请求，`result` 记录实际范围与路径。保留 `resolved` 引用的文件及剩余索引；单份内联数据紧凑编码超过 256 KiB 时另存为 `data-序号.json`（从 0 起）。
+
+## 单独验证与交付
+
+在插件目录用装有绘图依赖的 Python 执行 `python -B -m unittest -v test_plot`。用 `global-jr pack <新文件.tgz>` 交付可组合插件，或用 `global-jr build <新目录>` 交付独立命令，保留配套的 `plot.py`。
+
+将上面的 `compare.yaml` 放在临时目录，在该目录执行 `node <构建目录>/plot.mjs render compare.yaml`，核对共享范围和两个面板；再用返回的 `receiptFile` 替换 `compare.yaml` 运行，确认生成新目录且范围一致。无需其他媒体插件或运行中的服务。

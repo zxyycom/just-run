@@ -3,10 +3,11 @@
 | 要回答的问题 | 先读什么 | 补查或复听 |
 | --- | --- | --- |
 | 哪一轨断声、爆音、左右不平衡？ | `tracks` 找轨，`measure` 比各声道电平、峰值与静音段 | `waveform` 导出样点，`clip` 另存单声道或全声道 WAV |
+| 哪个声道接近满刻度、真峰值多高？ | `measure` 加 [`loudness: true`](#可选响度真峰值和削波信号) | 从 `clipping.firstTime` 附近复听，核对波形 |
 | 两声是否分开，哪段频带变了？ | 起音间隔和 `levels[].bandPower` 的分带功率 | 短静音查 `silenceMs`；频带变化用 `spectrum` 取时频矩阵画声谱，再回听 |
-| 撞击声早了还是晚了？ | 同源画面触点、声音起点与 `sync.deltaMs` | 画共轴波形，回看原片或用 Video Kit 原速合封短片 |
+| 撞击声早了还是晚了？ | [单点用 `contactTime`，多点用 `contactTimes`](#jr-请求与对点) | 画共轴波形，回看原片或用 Video Kit 原速合封短片 |
 
-独立 Just Run 选装项目。需要 Python 3 和 ffprobe；回听、测量另需 FFmpeg（建议 7+），测量用 NumPy，YAML 请求用 PyYAML。Windows 默认 `python`，其他平台 `python3`；可用 `AUDIO_KIT_PYTHON` 指定解释器。无需其他 Kit 即可测量或给出时差。
+独立 Just Run 选装项目。需要 Python 3 和 ffprobe；回听、测量另需 FFmpeg（建议 7+），测量用 NumPy，YAML 请求用 PyYAML。Windows 默认 `python`，其他平台 `python3`；可用 `AUDIO_KIT_PYTHON` 指定解释器。
 
 ## 命令
 
@@ -15,6 +16,7 @@
 ```powershell
 '{"file":"shot.mp4"}' | jr audio tracks -
 '{"file":"shot.mp4","track":0,"channel":0,"start":1.5,"end":2.5}' | jr audio clip -
+'{"file":"shot.mp4","channel":0,"loudness":true,"contactTimes":[1,2],"toleranceMs":100}' | jr audio measure -
 jr audio measure measure.yaml
 ```
 
@@ -43,9 +45,16 @@ bands: [[100, 500], [500, 2000]]
 - `levels` 分窗给 `time`、`end`（原片秒）与上述指标，窗长 `windowMs` 默认 40，步长 `hopMs` 默认 20。末尾不完整窗只算电平。`analysis` 记录按采样率折算的实际窗长、步长及静音时长（样点）。
 - `silences` 记录绝对样值连续低于 `thresholdDb`（默认 −50 dBFS）至少 `silenceMs`（默认 10 ms）的窗内区间。`onsets` 是首个达阈值或满足静音时长后重新达阈值的样点，`sample` 相对实际窗首，`time` 为原片秒，`interval` 为与上一起音的秒差。会提前读取静音时长以排除窗首的持续声。短于静音间隔的两声可能被合并；混音中阈值候选不等于已确认的声源。
 
+### 可选响度、真峰值和削波信号
+
+`loudness: true` 按声道复用实际测量窗内的浮点样点，不含检测起音的窗前样点。默认不运行这一步，不依赖绘图库。
+
+- `channels[i].loudness.integratedLufs`、`truePeakDbTP` 分别取 FFmpeg `loudnorm` 的输入综合响度（LUFS）和输入真峰值（dBTP）。每个选中声道单独按单声道测量，不代表节目混合响度。静音、时长不足等造成的非有限读数为 `null`；滤镜不可用会报错。
+- `channels[i].clipping` 中，`sampleCount` 为绝对值至少达到 `threshold`（32767/32768，含 16 位 PCM 正满刻度）的样点数，`ratio` 为占该声道窗内样点的比例，`firstTime` 为首次达到的原片秒数（无则为 `null`）。`overCount` 只数绝对值严格大于 1 的样点。近满刻度、样点越界和真峰值越界是不同信号，不能单凭计数断言削波失真。
+
 ## 明细与复用
 
-`levels`、`silences`、`onsets` 各自保留 `…Count` 和完整 JSON 的 `…File`，不超过 32 条时也直接返回数组。较大结果只传路径：
+每个 `channels[i]` 的 `levels`、`silences`、`onsets` 各有条数和完整 JSON 路径（如 `levelsCount`、`levelsFile`）；各自不超过 32 条时另附同名数组。波形和频谱按需生成，始终按路径取。
 
 - `waveform: true` → `waveformFile`，记录数组 `[{time,value},…]`（原片秒、归一化样值）。
 - `spectrum: true` → `spectrumFile`，JSON 对象中的 `x` 是完整窗起点（s），`y` 是频率（Hz）。`xStep` 为实际步长（秒），`yStep` 为频点间距（Hz），供单列或单行绘图确定跨度。`values[频率行][时间列]` 是周期 Hann 窗单边幅值（FS，除以窗和，非直流与非奈奎斯特分量乘二）。单位见 `xUnit`、`yUnit` 和 `unit`。
@@ -65,7 +74,26 @@ console.log(result.sync);
 
 `channels[i].sync` 取该声道窗内距触点最近的起音，顶层 `sync` 只对应第一个返回的声道。`deltaMs = (onsetTime − contactTime) × 1000`，正值表示声晚。触点 2.000 s、声音 2.080 s 即 +80 ms。无触点时列首个起音；缺触点、缺起音或源片没有音轨时列 `sync.missing`，时差留 `null`。无音轨时 `channels` 为空；有轨但选错轨号或采样窗为空则报错。
 
-已有同一源片的单帧回执时，可用 `contact` 代替 `contactTime`。下例另行绑定 `video`，在 JR 请求中现场取帧。存为 `sync.yaml`，用 `global-jr preview sync.yaml` 预检，`global-jr run sync.yaml` 执行，读首项 `result.sync`。触点由调用者选定，以实际呈现时点而非请求秒数计算。
+多触点改传 `contactTimes`（1–256 个原片秒数，与 `contactTime`、`contact` 互斥）。`toleranceMs` 只用于多触点，默认 100，即比较前后各 100 ms，包含边界；0 只取同时起音。请把触点前后的搜索范围包含在测量窗内，窗外声音不参与。
+
+```js
+const batch = await jr.call("audio.measure", {
+  file: "shot.mp4", channel: 0, contactTimes: [1, 2], toleranceMs: 100, loudness: true
+});
+// Node：import { readFile } from "node:fs/promises";
+const rows = batch.syncs ?? JSON.parse(await readFile(batch.syncsFile, "utf8"));
+for (const row of rows) console.log(row.contactTime, row.status, row.candidates);
+```
+
+每声道按请求顺序返回 `syncs`，顶层对应首个声道，多点不另给单点 `sync`。每行的 `candidates` 按起音先后保留 `onsetTime` 与带符号的 `deltaMs`：
+
+- `candidate`：仅一个候选且未落入其他触点范围，才填行上的 `onsetTime` 和 `deltaMs`。这只是时间邻近，仍需辨认声源。
+- `ambiguous`：多个起音、同一起音可能对应多个触点（包括重复触点）时，不强行配对，行上两值为 `null`。
+- `missing`：无候选或无音轨，行上两值为 `null`，`missing` 区分 `onsetTime` 和 `track`。
+
+`syncsCount` 为触点数。触点或候选对超过 32 时，改读 `syncsFile` 指向的完整 JSON 数组。每声道超过 250000 对请缩小容差或分批。
+
+**以帧对点**：`contact` 接收同一源片的取帧结果对象，读取 `source` 和唯一一项 `images[0].time`。持有 `receiptFile` 时先读 JSON；要核对邻帧另取一批。下例另行绑定 `video`，在 JR 请求中现场取帧。存为 `sync.yaml`，用 `global-jr preview sync.yaml` 预检，`global-jr run sync.yaml` 执行，读首项 `result.sync`。触点由调用者选定，以实际呈现时点而非请求秒数计算。
 
 ```yaml
 run:
@@ -78,7 +106,7 @@ run:
       $video.frames: {file: shot.mp4, times: [2.01]}
 ```
 
-已有 `spectrumFile` 时，把路径直接作为 Plot Kit 的 `data` 重绘。要一次取得测量和图，另行绑定 `plot`，用下面的 JR 请求调用一次 `measure`，从返回的 `data` 复用测量结果：
+已有 `spectrumFile` 时，把路径直接作为 Plot Kit 的 `data` 重绘。要一次取得测量和图，另行绑定 `plot`，用下面的 JR 请求调用一次 `measure`，从返回的 `data` 复用测量结果。先看绘图 `status`：`saved` 读 `image`；`partial` 读 `error` 和 `data`，例如无音轨时 `data.channels` 为空：
 
 ```yaml
 run:

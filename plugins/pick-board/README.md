@@ -1,6 +1,6 @@
 # Pick Board · 本机评选
 
-要先看候选再揭晓来源，用盲选；要把说明和多张配图当作一个方案比较，用明选。一份链接可混排多道题。评选是反馈，不代表正式定版。
+要先看候选再揭晓来源，用盲选；要把说明和多张配图当作一个方案比较，用明选。一份链接可混排多道题。同轮保留编号用[追加](#追加与完成)，旧备选与新方案重新洗牌用[另开一轮盲选](#另开一轮盲选)。要按号出图或复看批注，见[配合 Image Kit](#配合-image-kit)。评选记录偏好，正式定版由用户决定。
 
 ## 先试文字评选
 
@@ -34,6 +34,7 @@ $ref | ConvertTo-Json | jr pick open -
 | --- | --- |
 | 比较文字方案，允许自填与改稿 | [text.yaml](examples/text.yaml)：替换 `items`，按需提供标签 |
 | 先看图片，后看来源 | [blind.yaml](examples/blind.yaml)：把 `items` 指向图片目录 |
+| 用旧备选和新图另开盲选 | [again.yaml](examples/again.yaml)：替换旧 `mapFile`、题号和新图路径 |
 | 在一个链接中先盲选再明选 | [mixed.yaml](examples/mixed.yaml)：替换五个图片路径。第一题将前后对照图作为一组洗牌，第二题按整套方案选择，第三题可多选 |
 
 | 字段 | 用法 |
@@ -57,10 +58,34 @@ $ref | ConvertTo-Json | jr pick open -
 | --- | --- | --- |
 | 助手接收所有意见 | 不加筛选，默认 `view: diff` | 完整差异、版本及各题取舍摘要，包括未选和淘汰项的反馈 |
 | 按当前顺序查看方案 | `view: merged`，或按 `group`、`ids`、`mark`、`tag` 筛选 | `groups[].items` 保留原文、改稿、初评、取舍和批注 |
-| 传给下一步处理 | `view: images`，例如加 `mark: primary` | 可用原件数组，多图编号如 `M01-1`、`M01-2` |
-| 取批注位置 | `view: regions` | 框注返回转正原图的 `crop: [左,上,右,下]`（右下不含），点注保留全图和 `point: [x,y]` |
+| 传给下一步处理 | `view: images`，例如加 `mark: primary` | `{images, warnings}`，多图编号如 `M01-1`、`M01-2` |
+| 取批注位置 | `view: regions`，可加 `pointSize: 256` | `{images, warnings}`，框注给出 `crop`，点注保留 `point: [x,y]`，指定边长时另给 `crop` |
 
-后两种视图跳过缺图，只返回数组。换算批注坐标需 Python 3 与 Pillow，可用 `PICK_BOARD_PYTHON` 指定解释器。筛选 `mark` 可用 `primary`、`shortlist`、`rejected` 或 `pending`。
+### 图片批注与缺图
+
+`mark` 可选 `primary`、`shortlist`、`rejected` 或 `pending`。筛选条件取交集；`diff` 只读整批。`images` 和 `regions` 视图直接遍历 `result.images`；交给 Image Kit 时传整份结果，保留 `warnings`。
+
+- `warnings` 形如 `[{id: M01, image: 1, status: missing}]`，这里的 `image` 从 0 起。缺图跳过且不补号，`changed` 仍返回当前原件。图片视图只报筛选命中的原件，`regions` 进一步限于命中的图片批注，同图只报一次。`diff` 和 `merged` 仍报告整批。
+- **空列表**：单独 `read` 返回 `images: []`。有 `missing` 时按 `id` 和 `image` 找回原件；没有缺图提醒时查筛选条件，`regions` 只收图片点注和框注。
+- `regions` 按转正原图像素换算，`crop: [左, 上, 右, 下]` 右下不含。点注默认用整图；`pointSize` 是正整数像素，以标注点为中心裁正方形，贴边平移，某一轴不足时取该轴全长。框注不受影响。需要 Python 3 和 Pillow，可用 `PICK_BOARD_PYTHON` 指定解释器。
+- 批注编号按原列表计数，筛选不改号。例如 `M01-2-A3` 对应候选 `M01` 的第二张图和第三条批注。用同一 `version` 读 `{mapFile, view: merged, ids: [M01]}`，在该候选 `annotations[2]` 查原坐标、`note` 和 `tags`。拼板输入不带批注正文和标签。
+
+### 另开一轮盲选
+
+把 [again.yaml](examples/again.yaml) 复制到工作目录，替换路径，执行 `jr pick create again.yaml`。该命令只开网页；示例中的 `options` 仅在传入拼板回调时生效。要同时拼版，绑定 `pick` 和 `image`，在 JR 中传：
+
+```yaml
+run:
+  $pick.create:
+    from: {mapFile: round/pick-board.json, group: G01, mark: shortlist, keepNotes: true}
+    items: [new.png]
+    options: {preset: [review, codex], min_image_edge: 128}
+    board: {$image.board: {}}
+```
+
+- 每道题可写一个 `from`，旧批次有多题时必须指定 `group`。可加 `batchId`、`version` 锁定已读版本。`ids`、`mark`、`tag` 取交集，三者都省略时取备选 `shortlist`。没有命中则报错。`items` 仅写新增项，可省略。
+- 新题继承旧题的标题、说明、布局、选择方式、预设标签及自填和改稿开关，可逐项覆盖。显式设置 `editable` 会统一覆盖继承项的改稿权限；省略时各旧项保留原值。新增项可单独设置 `editable`。候选以最新展示稿为新正文，保留原图引用、文件检查基准和对照组。请确认题目与正文适合公开。新旧候选一起盲选洗牌、重新编号，旧号可能碰巧相同。新映射独立保存，初始版本为 0，全部待评，旧批次不变。
+- 私有 `merged` 中，复用项的 `previous` 可查旧 `batchId`、`version`、`group`、`id`。仅 `from.keepNotes: true` 另存该项旧短评、初评、标签和批注；网页即使揭晓也不下发这些旧意见。只保留直接来源，不串联历史。
 
 ### 追加与完成
 
@@ -76,7 +101,7 @@ $ref | ConvertTo-Json | jr pick open -
 使用方清单在 `plugins` 绑定别名 `pick` 和 `image`。把 `board` 回调放在 JR 调用表达式里，业务文件只放评选参数。下列 JR 请求分别保存，用 `global-jr run <请求文件>` 执行，从首项 `result` 读结果。将 `blind.yaml` 换成业务文件路径，`round/pick-board.json` 换成创建返回的 `mapFile`，编号按该批候选填写：
 
 ```yaml
-run: {$pick.create: {request: blind.yaml, board: {$image.board: {}}}}
+run: {$pick.create: {request: blind.yaml, options: {preset: [review, codex]}, board: {$image.board: {}}}}
 ```
 
 ```yaml
@@ -84,22 +109,38 @@ run:
   $pick.board:
     mapFile: round/pick-board.json
     ids: [M03, M07]
-    options: {output: {max_width: 1200}}
+    options: {preset: [review, codex], output: {max_width: 1200}, min_scale: 0.25}
     board: {$image.board: {}}
 ```
 
-创建时拼全批可用图片（含明选题），另出时可按题号、候选号、标记或标签筛选。回调收到有序的 `images: [{file,id,group?}]`、`preset: review`、`label: {content: id, small: outside}` 和绝对路径 `outDir`。另出可指定新 `outDir` 和 `options`（`preset`、`output`、`layout`、`columns`、`per_page`、`cost`、`context`）。
+创建时拼全批可用图片（含明选题），另出时可按题号、候选号、标记或标签筛选。回调收到有序的 `images: [{file,id,group?}]`、固定的 `label: {content: id, small: outside}` 和绝对路径 `outDir`。另出可指定新 `outDir`。
 
-- 回调成功看 `board.images` 和 `board.receiptFile`。无可用图时 `board.status=skipped`；单独运行 `jr pick board` 有图时返回 `board.status=ready` 和 `board.input`，供 Image Kit 拼版。
-- 回调失败时按报错保留的映射，用 `open` 重开、`board` 加回调另出。绑定命令树 `start <request>` 时，可将第一份请求中的 `request: blind.yaml` 改为 `request: {$input: {}}` 来接收业务文件路径。
+- `create` 和 `board` 共用 `options`，写在业务文件或与 `request` 同级，二选一。仅对本次拼版生效。`preset` 默认 `review`，也可指定名称或有序列表，由 Image Kit 加载。可另设 `output`、`layout`、`columns`、`per_page`、`cost`、`context`。
+- `min_image_edge` 限制内容短边像素，`min_scale` 限制相对裁后原件的比例。可在 `options` 中统一设置，也可在候选的图片列表里为单图覆盖，如 `images: [{file: a.png, min_scale: 0.5}]`。
 
-要拼批注局部，用 `view: regions`。下例取标为“肩甲可用”的框注裁区或点注对应的整图；若标签打在候选上，会取该项全部图片批注：
+### 拼版结果与重试
+
+先看顶层 `warnings` 核对原件。顶层 `status` 是评选进度，拼版看 `board.status`：
+
+| 情况 | 结果与下一步 |
+| --- | --- |
+| Image Kit 拼版成功 | `saved`；读 `board.images`、`board.receiptFile`、`board.warnings`。部分缺图时保留其余图的原号 |
+| 未传回调 | `create` 返回 `skipped`；`board` 有可用图时返回 `ready`，将 `board.input` 交给 Image Kit |
+| 没有可用图 | `skipped`；读 `board.reason` 和顶层 `warnings` |
+| 回调失败 | 动作报错，映射已保存。用诊断中的 `mapFile` 调 `open` 重取链接，或调 `$pick.board` 带回调重试 |
+
+绑定命令树 `start <request>` 时，可将 `request: blind.yaml` 改为 `request: {$input: {}}` 接收业务文件路径。
+
+### 拼批注局部
+
+先按[图片批注与缺图](#图片批注与缺图)核对 `view: regions` 的结果。下例取标为“肩甲可用”的框注裁区或点注周围 256 像素见方的局部；若标签打在候选上，会取该项全部图片批注：
 
 ```yaml
 run:
   $image.board:
-    images: {$pick.read: {mapFile: round/pick-board.json, view: regions, tag: 肩甲可用}}
+    images: {$pick.read: {mapFile: round/pick-board.json, view: regions, tag: 肩甲可用, pointSize: 256}}
     preset: detail
+    label: {content: id, small: outside}
 ```
 
 ## 本机服务与恢复

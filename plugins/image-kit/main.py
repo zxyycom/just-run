@@ -41,8 +41,8 @@ def prepare(op, input, stdin=None):
             data["presets"] = {**presets, **data.get("presets", {})}
     if data.get("op", op) != op:
         raise ValueError(f"op 与动作 {op} 不匹配")
-    if "upstreamReceiptFile" in data:
-        raise ValueError("请通过 images 对象的 receiptFile 提供上游回执")
+    if "upstreamReceiptFile" in data or "upstreamWarnings" in data:
+        raise ValueError("请通过 images 对象的 receiptFile、warnings 提供上游回执和提醒")
     if "selection" in data:
         if op in ("locate", "revisit") or "images" in data:
             raise ValueError("selection 与 images 二选一，定位与复看请直接给 receiptFile")
@@ -57,6 +57,10 @@ def prepare(op, input, stdin=None):
         if not isinstance(images.get("images"), list):
             raise ValueError("images 槽位需返回数组或 {images: [...]}")
         data["images"] = images["images"]
+        if "warnings" in images:
+            if not isinstance(images["warnings"], list):
+                raise ValueError("images.warnings 必须为数组")
+            data["upstreamWarnings"] = images["warnings"]
         if "receiptFile" in images:
             receipt = images["receiptFile"]
             if not isinstance(receipt, str) or not receipt.strip():
@@ -72,16 +76,28 @@ def prepare(op, input, stdin=None):
 
 
 def run(request):
+    request = request.copy()
+    warnings = request.pop("upstreamWarnings", None)
     op = request["op"]
+    if op == "board" and request.get("images") == [] and warnings:
+        # 预检失败没有成品回执，诊断只带定位原图所需的字段。
+        issues = [{k: w[k] for k in ("id", "image", "status") if k in w}
+                  for w in warnings if isinstance(w, dict) and "status" in w]
+        if issues:
+            raise ValueError(f"images 没有可拼版的图片；上游 warnings: {json.dumps(issues, ensure_ascii=False)}")
     if op in ("board", "locate", "revisit"):
         import board
 
-        return board.run(request)
-    if op in ("measure", "annotate", "compare", "flow"):
+        result = board.run(request)
+    elif op in ("measure", "annotate", "compare", "duplicates", "flow"):
         import measurements
 
-        return measurements.run(request)
-    raise ValueError(f"未知动作 {op}")
+        result = measurements.run(request)
+    else:
+        raise ValueError(f"未知动作 {op}")
+    if warnings is not None:
+        result["warnings"] = warnings + result.get("warnings", [])
+    return result
 
 
 if __name__ == "__main__":

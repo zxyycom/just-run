@@ -161,7 +161,7 @@ class Outputs:
                             file.write(",\n")
                         file.write(json.dumps(row, ensure_ascii=False, allow_nan=False))
                     file.write("]\n")
-                summary = {key + "File": str(path), key + "Count": count}
+                summary = {key: str(path), key + "File": str(path), key + "Count": count}
                 if key in ("items", "pairs"):
                     summary["range"] = {"from": buffered[0].get("source") or buffered[0]["from"],
                                         "to": row.get("source") or row["to"]}
@@ -179,21 +179,45 @@ def _background(rgba, color):
     return Image.alpha_composite(Image.new("RGBA", rgba.size, color), rgba)
 
 
-def _measure(frame, points, color, grid, views, out, index):
+def _source_bounds(bounds, crop):
+    return [v + crop[i % 2] for i, v in enumerate(bounds)] if bounds else None
+
+
+def _luma(gray, metrics):
+    hist = gray.histogram()
+    values = dict(brightness=_stats(hist))
+    if "exposure" in metrics:
+        pixels = gray.width * gray.height
+        values["exposure"] = dict(darkFraction=sum(hist[:6]) / pixels, brightFraction=sum(hist[250:]) / pixels)
+    if "sharpness" in metrics:
+        import cv2
+        import numpy as np
+
+        values["sharpness"] = float(cv2.Laplacian(np.asarray(gray), cv2.CV_32F).var())
+    return values
+
+
+def _measure(frame, points, color, grid, views, metrics, out, index):
     rgba = frame.rgba
     sampled = _background(rgba, color) if color else rgba
     gray = sampled.convert("L")
     alpha = rgba.getchannel("A")
     hist = alpha.histogram()
-    brightness = _stats(gray.histogram())
+    overall = _luma(gray, metrics)
     values = []
     for point in points:
         xy = _point(point, frame.crop, "points")
         values.append(dict(x=point[0], y=point[1], rgba=list(sampled.getpixel(xy)), brightness=gray.getpixel(xy)))
-    regions = [dict(box=box, brightness=brightness if box == frame.crop else _stats(gray.crop(local).histogram()))
+    regions = [dict(box=box, **(overall if box == frame.crop else _luma(gray.crop(local), metrics)))
                for box, local in frame.regions(grid)]
-    item = dict(source=frame.source, points=values, brightness=brightness, regions=regions,
+    item = dict(source=frame.source, points=values, **overall, regions=regions,
                 alpha=dict(**_stats(hist), transparent=hist[0], partial=sum(hist[1:-1]), opaque=hist[-1]))
+    if "color" in metrics:
+        counts = sampled.histogram()
+        item["color"] = {name: [sum(counts[i:i + 16]) for i in range(start, start + 256, 16)]
+                         for name, start in zip("rgb", (0, 256, 512))}
+    if "alphaBounds" in metrics:
+        item["alphaBounds"] = _source_bounds(alpha.getbbox(), frame.crop)
     if views:
         pictures = {"crop": rgba, "composite": sampled, "alpha": alpha}
         if "blackWhite" in views:
@@ -211,11 +235,35 @@ def _delta_stats(delta, threshold, box, mask=None):
     changed = delta.point([255 * (i > threshold) for i in range(256)])
     if mask is not None:
         changed = ImageChops.darker(changed, mask)
-    bounds = changed.getbbox()
     return dict(totalPixels=total, changedPixels=sum(hist[threshold + 1:]),
-                bbox=[v + box[i % 2] for i, v in enumerate(bounds)] if bounds else None,
+                bbox=_source_bounds(changed.getbbox(), box),
                 meanDelta=sum(i * n for i, n in enumerate(hist)) / total if total else None,
                 maxDelta=next((i for i in range(255, -1, -1) if hist[i]), None))
+
+
+def _thumbnail(frame):
+    # 预乘 alpha，避免透明区隐藏的 RGB 干扰视觉候选。
+    return frame.rgba.convert("RGBa").resize((32, 32), Image.Resampling.LANCZOS)
+
+
+def _similarity(a, b):
+    return 1 - max(ImageStat.Stat(ImageChops.difference(a, b)).rms) / 255
+
+
+def _duplicates(request, frames, result):
+    minimum = _number(request.get("minSimilarity", 0.95), "minSimilarity")
+    if not 0 <= minimum <= 1:
+        raise ValueError("minSimilarity 应在 0–1 之间")
+    result["minSimilarity"] = minimum
+    result["units"]["similarity"] = "0-1"
+    previous = []
+    for frame in frames:
+        thumb = _thumbnail(frame)
+        for source, other in previous:
+            score = _similarity(other, thumb)
+            if score >= minimum:
+                yield {"from": source, "to": frame.source, "similarity": score}
+        previous.append((frame.source, thumb))
 
 
 def _compare(first, second, threshold, mask, grid, views, out, index):
@@ -243,7 +291,7 @@ def _motion(dx, dy, magnitude, dt):
     return dict(dx=dx, dy=dy, magnitude=magnitude, speed=speed)
 
 
-def _flow(first, second, dt, grid, step, tracks, out, index):
+def _flow(first, second, dt, grid, step, tracks, global_motion, out, index):
     import cv2
     import numpy as np
 
@@ -269,15 +317,7 @@ def _flow(first, second, dt, grid, step, tracks, out, index):
         dx, dy = map(float, field[v, u])
         return _motion(dx, dy, math.hypot(dx, dy), dt)
 
-    regions = []
-    for box, (l, t, r, btm) in first.regions(grid):
-        samples = field[t:btm, l:r][valid[t:btm, l:r]]
-        dx = dy = magnitude = None
-        if len(samples):
-            dx, dy = map(float, np.median(samples, axis=0))
-            magnitude = float(np.median(np.hypot(samples[:, 0], samples[:, 1])))
-        regions.append(dict(box=box, validPixels=len(samples), **_motion(dx, dy, magnitude, dt)))
-
+    # 跟踪点必须先用真实落点推进，否则去除平移后会在下一帧采错位置。
     for track in tracks:
         x, y = track[-1]["x"], track[-1]["y"]
         if x is not None:
@@ -289,16 +329,33 @@ def _flow(first, second, dt, grid, step, tracks, out, index):
                 y += motion["dy"]
         track.append(_track_point(second, x, y))
 
+    result = {}
+    if global_motion:
+        count = int(valid.sum())
+        shift = _motion(None, None, None, dt)
+        if count:
+            dx, dy = map(float, np.median(field[valid], axis=0, overwrite_input=True))
+            shift = _motion(dx, dy, math.hypot(dx, dy), dt)
+            if global_motion == "compensate":
+                field -= (dx, dy)
+        result["globalMotion"] = dict(validPixels=count, **shift)
+
+    regions = []
+    for box, (l, t, r, btm) in first.regions(grid):
+        samples = field[t:btm, l:r][valid[t:btm, l:r]]
+        dx = dy = magnitude = None
+        if len(samples):
+            dx, dy = map(float, np.median(samples, axis=0))
+            magnitude = float(np.median(np.hypot(samples[:, 0], samples[:, 1])))
+        regions.append(dict(box=box, validPixels=len(samples), **_motion(dx, dy, magnitude, dt)))
+
     interval = math.ceil(max(w, h) / 12) if step is None else step
-    result = dict(regions=regions, step=interval)
+    result.update(regions=regions, step=interval)
     if interval:
         vectors = (dict(x=x, y=y, **sample(x, y))
                    for y in range(top + min(interval, h) // 2, top + h, interval)
                    for x in range(left + min(interval, w) // 2, left + w, interval))
         result.update(out.rows("vectors", vectors, f"{index:03}-vectors", 64 * 1024))
-        if "vectorsFile" in result:
-            # 绘图动作可直接接数组或 JSON 路径，采样加密后仍用同一个 select。
-            result["vectors"] = result["vectorsFile"]
     return result
 
 
@@ -386,18 +443,19 @@ def _annotate(frame, marks, scale, layer_only, out, index):
 
 
 _OPTIONS = {
-    "measure": {"points", "grid", "background", "views"},
+    "measure": {"points", "grid", "background", "views", "metrics"},
     "annotate": {"marks", "scale", "layerOnly"},
-    "compare": {"threshold", "grid", "mask", "views"},
-    "flow": {"step", "grid", "tracks"},
+    "compare": {"threshold", "grid", "mask", "views", "perceptual"},
+    "duplicates": {"minSimilarity"},
+    "flow": {"step", "grid", "tracks", "globalMotion"},
 }
 
 
-def _views(request, allowed):
-    views = _list(request.get("views", []), "views")
-    if any(v not in allowed for v in views) or len(views) != len(set(views)):
-        raise ValueError(f"views 应从 {allowed} 中选择，不得重复")
-    return views
+def _choices(request, key, allowed):
+    values = _list(request.get(key, []), key)
+    if any(v not in allowed for v in values) or len(values) != len(set(values)):
+        raise ValueError(f"{key} 应从 {allowed} 中选择，不得重复")
+    return values
 
 
 def _items(request, frames, out, result):
@@ -413,13 +471,20 @@ def _items(request, frames, out, result):
 
     points = _list(request.get("points", []), "points")
     color = _color(request["background"], "background") if "background" in request else None
-    views = _views(request, ("crop", "composite", "blackWhite", "alpha"))
+    views = _choices(request, "views", ("crop", "composite", "blackWhite", "alpha"))
+    metrics = _choices(request, "metrics", ("sharpness", "exposure", "color", "alphaBounds"))
     if (color and color[3] != 255) or ("composite" in views and not color):
         raise ValueError("请用 background 指定不透明的合成底色")
     result["background"] = list(color) if color else None
     result["units"].update(brightness="0-255", rgba="0-255")
+    if "sharpness" in metrics:
+        result["units"]["sharpness"] = "gray²"
+    if "exposure" in metrics:
+        result["units"]["exposure"] = "0-1"
+    if "color" in metrics:
+        result["units"]["color"] = "pixels"
     for i, frame in enumerate(frames, 1):
-        yield _measure(frame, points, color, result["grid"], views, out, i)
+        yield _measure(frame, points, color, result["grid"], views, metrics, out, i)
 
 
 def _pairs(request, frames, out, result):
@@ -432,12 +497,22 @@ def _pairs(request, frames, out, result):
             path = _path(out.base, request["mask"], "mask")
             mask = _read(path, mask=True)
             result["mask"] = str(path)
-        views = _views(request, ("before", "after", "overlay", "diff"))
+        views = _choices(request, "views", ("before", "after", "overlay", "diff"))
+        perceptual = request.get("perceptual", False)
+        if not isinstance(perceptual, bool):
+            raise ValueError("perceptual 应为布尔值")
+        if perceptual:
+            result["units"]["similarity"] = "0-1"
         result["threshold"] = threshold
         result["units"].update(delta="0-255")
     else:
         step = _integer(request["step"], "step", 0, 2**31 - 1) if "step" in request else None
         seeds = _list(request.get("tracks", []), "tracks")
+        global_motion = request.get("globalMotion")
+        if "globalMotion" in request:
+            if global_motion not in ("estimate", "compensate"):
+                raise ValueError("globalMotion 应为 estimate 或 compensate")
+            result["globalMotion"] = global_motion
         tracks = []
         result["units"].update(displacement="px/pair", magnitude="px/pair", speed="px/s")
 
@@ -448,12 +523,14 @@ def _pairs(request, frames, out, result):
         dt = b["time"] - a["time"] if None not in (a["time"], b["time"]) else None
         if compare:
             data = _compare(first, second, threshold, mask, grid, views, out, i)
+            if perceptual:
+                data["similarity"] = _similarity(_thumbnail(first), _thumbnail(second))
         else:
             if i == 1:
                 for point in seeds:
                     _point(point, first.crop, "tracks")
                     tracks.append([_track_point(first, *point)])
-            data = _flow(first, second, dt, grid, step, tracks, out, i)
+            data = _flow(first, second, dt, grid, step, tracks, global_motion, out, i)
         yield {"from": a, "to": b, "dt": dt, **data}
     if not compare and tracks:
         result.update(out.rows("tracks", tracks, "tracks"))
@@ -469,13 +546,22 @@ def _with_series(records, out, result):
             row = dict(id=start["id"], time=start["time"], region=i)
             if "brightness" in region:
                 row["brightness"] = region["brightness"]["mean"]
+                if "sharpness" in region:
+                    row["sharpness"] = region["sharpness"]
+                if "exposure" in region:
+                    row.update(region["exposure"])
             else:
                 row.update(endId=end["id"], endTime=end["time"])
                 if "magnitude" in region:
                     row.update(magnitude=region["magnitude"], speed=region["speed"],
                                dx=region["dx"], dy=region["dy"])
+                    if "globalMotion" in record:
+                        shift = record["globalMotion"]
+                        row.update(globalDx=shift["dx"], globalDy=shift["dy"], globalMagnitude=shift["magnitude"])
                 else:
                     row.update(meanDelta=region["meanDelta"], changedPixels=region["changedPixels"])
+                    if "similarity" in record:
+                        row["similarity"] = record["similarity"]
             rows.append(row)
         yield record
     result.update(out.rows("series", rows, "series"))
@@ -485,7 +571,7 @@ def run(request: dict) -> dict:
     """返回可 JSON 序列化的数据；请求无效抛 ValueError，写文件失败抛 OSError。"""
     op = request.get("op")
     if not isinstance(op, str) or op not in _OPTIONS:
-        raise ValueError("op 应为 measure、annotate、compare 或 flow")
+        raise ValueError(f"op 应为 {'、'.join(_OPTIONS)}")
     unknown = request.keys() - {"op", "baseDir", "images", "upstreamReceiptFile", "crop", "outDir"} - _OPTIONS[op]
     if unknown:
         raise ValueError(f"{op} 未知参数：{', '.join(sorted(unknown))}")
@@ -495,7 +581,7 @@ def run(request: dict) -> dict:
     if not base.is_dir():
         raise ValueError(f"baseDir 目录不存在：{base}")
     images = _list(request.get("images"), "images")
-    paired = op in ("flow", "compare")
+    paired = op in ("flow", "compare", "duplicates")
     minimum = 2 if paired else 1
     if len(images) < minimum:
         raise ValueError(f"{op} 的 images 至少需要 {minimum} 张有序图片")
@@ -505,12 +591,17 @@ def run(request: dict) -> dict:
                                    box="[left,top,right,bottom)"))
     if "upstreamReceiptFile" in request:
         result["upstreamReceiptFile"] = request["upstreamReceiptFile"]
-    if op != "annotate":
+    if op in ("measure", "compare", "flow"):
         result["grid"] = request.get("grid", [1, 1])
     out = Outputs(base, request)
-    key, records = ("pairs", _pairs) if paired else ("items", _items)
-    rows = records(request, frames, out, result)
-    if op != "annotate" and len(images) > 1 and any(
+    key = "pairs" if paired else "items"
+    if op == "duplicates":
+        rows = _duplicates(request, frames, result)
+    elif paired:
+        rows = _pairs(request, frames, out, result)
+    else:
+        rows = _items(request, frames, out, result)
+    if "grid" in result and len(images) > 1 and any(
         isinstance(image, dict) and image.get("time") is not None for image in images
     ):
         rows = _with_series(rows, out, result)

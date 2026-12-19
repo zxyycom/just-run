@@ -1,20 +1,22 @@
 # Image Kit
 
-独立选装的 JR 项目。拼版与原件定位见本页；直接取数、标注或合成见[计算与标注示例](measurements.md)。
+独立选装的 JR 项目。从[第一次拼版](#第一次拼版)开始，按[输出预算](#输出预算和复现)选择预设，再[按回执回到原件](#按回执回到原件)。接上游动作见[JR 组合](#jr-组合分发与验证)。
 
 | 想做什么 | 命令或动作 | 输入与取舍 |
 | --- | --- | --- |
 | 粗看构图 | `board`，默认 `overview` | 目录或有序图片列表，默认每页最多 16 张 |
+| 混排横图和竖图 | `board` + `layout: justified` | 按原顺序自动换行，同一行等高、宽度随裁后比例变化 |
 | 比候选 | `board` + `review` | 等格均分，短边目标 320 px；显式同组不拆页 |
 | 比返修 | `board` + `detail` | 给原件裁框，优先保留一半边长；可配概览 |
 | 按号找图 | `board` + `contact-sheet` | 等格、每页上限 24 张；`locate` 从号或位置还原原件 |
 | 避免再次有损压缩 | `board` + `lossless` | PNG；仍可能缩放或合成背景。取原件像素用 `revisit` |
-| 查颜色、透明度 | `measure` | 原图点、区域和可选底色 |
-| 画线、框、文字、水印或叠图 | `annotate` | 原件坐标与标记，或已有图层 |
-| 查返修改动 | `compare` | 同尺寸前后图，可给保护蒙版或分区 |
-| 查运动强弱、方向或轨迹 | `flow` | 有序帧，可给分区、实际时点和跟踪起点 |
+| 查颜色、透明度或画质 | [`measure`](measurements.md#可选画质指标) | 取样点、裁区或 `metrics`，如清晰度、曝光 |
+| 画线、框、文字、水印或叠图 | [`annotate`](measurements.md#annotate原图坐标与透明图层) | 原件坐标与标记，或已有图层 |
+| 查返修改动 | [`compare`](measurements.md#compare逐对差分) | 同尺寸相邻图，可给保护蒙版，`perceptual: true` 另算近似分数 |
+| 跨尺寸查近重复 | [`duplicates`](measurements.md#duplicates全组近重复候选) | 全组两两筛查，按原件复核 |
+| 查运动强弱、方向或轨迹 | [`flow`](measurements.md#flow逐对位移与轨迹) | 有序帧；用 `globalMotion` [区分整体平移和局部运动](measurements.md#区分整体平移和局部运动) |
 
-依赖：JR、Python 3.12、Pillow（WebP 输出需相应编码支持）；YAML 请求用 PyYAML，光流另需 NumPy、OpenCV。Windows 默认调用 `python`，其余平台 `python3`，可用 `IMAGE_KIT_PYTHON` 指定解释器路径。无需连接服务。
+依赖：JR、Python 3.12、Pillow（WebP 输出需相应编码支持）；YAML 请求用 PyYAML，光流和 `sharpness` 另需 NumPy、OpenCV。Windows 默认调用 `python`，其余平台 `python3`，可用 `IMAGE_KIT_PYTHON` 指定解释器路径。
 
 ## 第一次拼版
 
@@ -36,11 +38,24 @@ jr image overview media
 - `label.content` 可选 `auto`、`id`、`time`、`name` 或 `none`。默认内置，短边不足 96 px、角标放不下或遮挡超过 10% 时省标。要保号用 `label: {content: id, small: outside}`；单帧保时间码用 `label: {content: time, small: outside}`，传 `time` 实际秒数。`position: outside` 强制外置，标签不计入定位矩形。长标签需给足宽度，中文需本机字形支持。
 - `context: none` 只排裁区；`each` 为局部配各自概览；`shared` 要求同一原图尺寸和裁框，每页末尾追加本页首图概览，沿用原号。例如八帧同页用 `columns: 3` 和 `context: shared`，第九格是概览。概览与局部可分别点选。
 - `layout: auto` 试排不同列数和画幅，优先有效画面面积；`grid` 还会尝试均分页数和保留末页格位。可用正整数 `columns` 指定列数，`per_page` 指定每页原图数上限，`gap`、`margin` 指定间距和外边距（默认 0）。图片等比居中，不放大小图；可显式 `upscale: true`。
+- `layout: justified` 不传 `columns`。按裁后宽高比试排各行，尽量填满行宽，保留原图比例（像素取整），不额外裁切。不同的行可以有不同高度和张数；小图不放大、标签外置或固定画布时可能留白。同组可换行但不跨页；`each` 的概览和局部始终相邻。用 `min_image_edge` 或 `min_scale` 指定细节底线。`label.small: outside` 只在内置放不下时外置，试排会分别考虑两种位置；要求始终外置用 `label.position: outside`。
 - [矩阵示例](examples/matrix.yaml)用矩阵代替 `columns` 和 `per_page`，数字按页内顺序从 1 连续编号，不等于图号。各行等长，每个数字填满一个矩形，跨格图只画一次。按原图比例选填充率高的画幅；重复使用同一版式，末页缺项留空。用 `shared` 时预留最后一个位置。
 
 ## 输出、预算和复现
 
-`preset` 接受名称或列表。普通参数依次采用默认值、从左到右的预设和显式选项；对象逐字段覆盖，数组整体替换。`output` 的硬限制取交集，建议值按普通参数处理。
+拼版默认值、用途和渠道预设统一由插件读取同目录的 [presets.json](presets.json)。`preset` 接受名称或列表。先用默认值，再从左到右套用预设，最后应用显式选项。`label`、`output` 逐字段合并；`output.max_*` 各取较小值，`output.sizes` 取交集，交集为空或没有合规尺寸时报错。
+
+例如把下面的请求保存为 `board.yaml`，运行 `jr image board board.yaml`。内置 `codex` 建议长边 1024 px、每页 300 KiB；若还有每页 400 KiB 的硬限制，另设 `max_bytes`。若当前通道单张成本接近、希望少出页，可用 `antigravity`：优先少出页，每页最多 2,359,296 像素、长边最多 2400 px。两者起始质量均为 80，消费项目直接传名称即可。
+
+```yaml
+images: media
+preset: [overview, codex]
+layout: justified
+gap: 4
+min_image_edge: 120
+label: {content: id, small: outside}
+output: {max_bytes: 409600}
+```
 
 **试用组合预设**：把 [presets.yaml](examples/presets.yaml) 复制到 `media/` 的上级目录，在插件目录执行 `jr image board <请求文件路径>`。对调 `preview` 和 `delivery` 后再运行，查看两份回执的 `effective.output`：起始质量从 85 变为 80，长边硬上限始终为 1200 px。实际编码结果见 `pages`。
 
@@ -55,7 +70,9 @@ jr image overview media
 | `min_image_edge`、`min_scale` | 内容短边像素、相对裁后原件的最低比例；可在单项覆盖同名字段，两者同时满足。推荐值为 `target_edge`、`target_scale` |
 | `cost` | 默认 `pages`，尽量少出页，同页数保细节。已知按方块计量时用 `tiles` 和 `tile: 32`，最多略缩 1/16 试图块边界，同档保留细节 |
 
-逐页实际编码，达标即停，最多三次；可降质量或从原件重排略小的同版画布，固定规格不缩。仍超硬上限时非零退出，不保存超限图。此时只说明本次尝试未达标，可调整规格或质量。输入和布局预检通过后才建目录。出图中途失败，诊断指向含已保存页和失败原因的回执，重试换新目录。
+每个候选页实际编码最多三次，达标即停；可降质量或从原件重排略小的同版画布，固定规格不缩。仅超 `soft_bytes` 时保存并告警。仍超 `max_bytes` 时，按原顺序在靠近中点的组界拆为两页重排，继续执行同样的硬限制。不指定组的每张图各算一组；原页有 N 组时，含原页一共最多试 2N−1 个候选页。试排不保证最少页数。
+
+输入和布局预检通过后才建目录。单图或整组不可再拆且仍不达标时非零退出，不保存超限图。按诊断找到失败回执，查看图号和编码尝试；可调整尺寸、质量或预算后换新目录重试。已保存页保留，页号连续。
 
 ## 按回执回到原件
 
@@ -63,7 +80,9 @@ jr image overview media
 
 - `preset` 记录预设名，`effective` 是生效参数。用 `{...receipt.effective, images: receipt.images}` 和新的输出目录复现。展开的 `images` 固定原号、绝对原件路径、转正尺寸、裁区、时点等，不再扫描目录。原件须保留原版本。
 - 上游返回 `{images, receiptFile}` 时，把整个对象作为 `images` 传入。拼板私有回执的 `upstreamReceiptFile` 指向上游回执，例如 Video Kit 的源片与帧映射。只传图片数组会丢掉这条引用。
-- `pages[]` 保存 `file,width,height,pixels,bytes,format,attempts,rows,columns` 等；`items[]` 的 `id` 对应原件，`role` 为 image/detail/context，`crop` 是来源裁框，`rect` 是导出页的实际内容范围，`scale` 为横纵比例，`label` 记录位置和可见文字。概览另有 `mark`、`markRect`。
+- `pages[]` 保存最终的 `page,file,width,height,pixels,bytes,format,attempts,rows,columns` 等。`justified` 的 `rowCounts` 是逐行位置数，`columns` 取最大值；`each` 一对算一个位置，`shared` 末尾概览单算一个。`guides` 用 `/` 分行。
+- `pages[].items[]` 的 `id` 对应原件，`role` 为 image/detail/context，`crop` 是来源裁框，`rect` 是导出页的实际内容范围，`scale` 为横纵比例，`label` 记录位置和可见文字。概览另有 `mark`、`markRect`。
+- 发生重分页时，`repaginations[]` 单独记录原候选页的起始页号 `page`、图号 `ids`、断点图号 `splitAfter` 和编码 `attempts`。失败时看 `failedPage`、`failedIds`、`attempts` 和 `error`；已有成品时状态为 `partial`，否则为 `failed`。
 
 以下沿用返修示例的图号，将 `hand/receipt.json` 换成实际 `receiptFile`，点位按成品选取：
 
@@ -72,9 +91,9 @@ jr image overview media
 '{"receiptFile":"hand/receipt.json","ids":["B1","A1"],"full":true}' | jr image revisit -
 ```
 
-`locate` 只读回执，无需拼板仍在原处。用 `ids` 按指定顺序取原号，或用从 1 开始的 `page`（默认 1）和成品像素 `point` 或 `box`。留白不命中，跨图框逐项返回交集，向外取整。`hits` 记录命中位置，点选返回原图点和所在图的裁区；`images` 可直接交给计算动作。可指定原件 `crop` 替代命中裁区，或用 `full: true` 取整张。`revisit` 用相同输入从转正原件另存原像素 PNG 与来源回执。
+`locate` 只读拼版回执，`ids`、`point`、`box` 三选一。用 `ids` 按指定顺序取原号，或用从 1 开始的 `page`（默认 1）和成品像素 `point` 或 `box`。留白返回空 `hits` 和 `images`；跨图框逐项返回交集，向外取整。`hits` 记录命中位置，点选返回原图点和所在图的裁区；`images` 可直接交给计算动作。可指定原件 `crop` 替代命中裁区，或用 `full: true` 取整张。`revisit` 用相同输入从转正原件另存原像素 PNG 与来源回执。`revisit` 和下述 `selection` 未命中时均报错。
 
-`board`、`measure`、`annotate`、`compare`、`flow` 都可用 `selection` 替代 `images`。例如执行 `jr image measure measure.yaml`，在两张原件的同一位置取色。`points` 填原件坐标；从成品点选时先用 `locate` 换算，取 `hits[].point`。
+`board` 和[五个计算动作](measurements.md#调用)都可用 `selection` 替代 `images`。例如执行 `jr image measure measure.yaml`，在两张原件的同一位置取色。`points` 填原件坐标；从成品点选时先用 `locate` 换算，取 `hits[].point`。
 
 ```yaml
 selection: {receiptFile: hand/receipt.json, ids: [A1, B1]}
@@ -93,6 +112,8 @@ run:
     output: {max_edge: 2048, quality: 85}
 ```
 
-`board`、`measure`、`annotate`、`compare`、`flow` 的 `/images` 槽位可调用返回 `{images: [...]}` 或数组的动作，如 `$video.frames`、`$image.locate` 或 `$pick.read`（`view: images`）。子动作按自身声明写文件。普通 `jr image board request.yaml` 只处理数据，不执行文件内的 JR 表达式。
+`board` 和五个计算动作的 `/images` 槽位接受图片数组或 `{images, receiptFile?, warnings?}`。直接嵌入 `$video.frames`、`$image.locate` 或 `$pick.read`（`view: images` 或 `regions`）时，传完整结果以保留来源和警告。普通 `jr image board request.yaml` 只读业务数据。
 
-在本项目目录用 `global-jr pack <新路径.tgz>` 分发可挂载的插件包；用 `global-jr build <新目录>` 分发独立命令。保持 Python 文件与 `image.mjs` 同级，在有运行依赖的机器直接用 `node <新目录>/image.mjs board board.yaml`。源码测试：`python -B -m unittest -v test_board test_measurements`，测试图只写临时目录。
+**接收 Pick Board 图片视图**：部分缺图时拼剩余图片，顶层 `warnings` 先列上游提醒，再列拼版提醒。私有拼版回执只记录本次提醒。命中的图全部缺失时，`board` 报错并列出 `id`、`image`（从 0 起）和 `status: missing`。若筛选没有命中，空列表也无法拼版；单独运行 `$pick.read` 核对筛选条件和批注类型。
+
+在本项目目录用 `global-jr pack <新路径.tgz>` 分发可挂载的插件包；用 `global-jr build <新目录>` 分发独立命令。保持 Python 文件、`presets.json` 与 `image.mjs` 同级，在有运行依赖的机器直接用 `node <新目录>/image.mjs board board.yaml`。源码测试：`python -B -m unittest -v test_board test_measurements`，测试图只写临时目录。

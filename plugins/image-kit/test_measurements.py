@@ -6,8 +6,9 @@ import tempfile
 import unittest
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
+import main
 import measurements
 
 
@@ -56,6 +57,69 @@ class MeasurementsTest(unittest.TestCase):
             self.assertEqual(alpha.getpixel((1, 0)), 0)
         with self.assertRaisesRegex(ValueError, "points"):
             self.call("measure", [ref], points=[[3, 1]])
+
+    def test_upstream_warnings_survive_board_and_measurement(self):
+        Image.new("RGB", (64, 64), "red").save(self.base / "a.png")
+        warning = {"id": "M02", "image": 1, "status": "missing"}
+        upstream = dict(images=["a.png"], receiptFile="original.json", warnings=[warning])
+        board = main.run(main.prepare("board", dict(baseDir=str(self.base), images=upstream,
+                                                   output={"format": "png", "soft_bytes": 1})))
+        self.assertEqual(board["warnings"][0], warning)
+        self.assertTrue(any("soft_bytes" in w for w in board["warnings"][1:]))
+        request = dict(baseDir=str(self.base), images=board)
+        measured = main.run(main.prepare("measure", request))
+        self.assertEqual(measured["warnings"], board["warnings"])
+        self.assertEqual(measured["upstreamReceiptFile"], board["receiptFile"])
+
+    def test_opt_in_metrics_use_sampled_colors_and_original_alpha(self):
+        image = Image.new("RGBA", (12, 10), (255, 0, 0, 0))
+        image.paste("white", (4, 3, 8, 7))
+        image.save(self.base / "edge.png")
+        image.filter(ImageFilter.GaussianBlur(1)).save(self.base / "soft.png")
+        frames = [dict(file="edge.png", time=0), dict(file="soft.png", time=1)]
+        result = self.call("measure", frames, background="black", crop=[2, 1, 10, 9],
+                           metrics=["sharpness", "exposure", "color", "alphaBounds"])
+        item, soft = result["items"]
+        self.assertEqual(item["alphaBounds"], [4, 3, 8, 7])
+        self.assertEqual(item["exposure"], {"darkFraction": 0.75, "brightFraction": 0.25})
+        self.assertEqual((item["color"]["r"][0], item["color"]["r"][-1]), (48, 16))
+        self.assertGreater(item["sharpness"], soft["sharpness"])
+        self.assertEqual(result["series"][0]["sharpness"], item["sharpness"])
+        clear = self.call("measure", ["edge.png"], crop=[0, 0, 2, 2], metrics=["alphaBounds"])["items"][0]
+        self.assertIsNone(clear["alphaBounds"])
+        self.assertNotIn("sharpness", clear)
+
+    def test_external_tables_keep_keys_count_and_order(self):
+        Image.new("L", (48, 32), 23).save(self.base / "a.png")
+        frames = [dict(file="a.png", time=t) for t in (2, 1, 4)]
+        result = self.call("compare", frames, grid=[48, 32])
+
+        def read_table(key, count):
+            self.assertEqual(result[key], result[key + "File"])
+            rows = json.loads(Path(result[key]).read_text(encoding="utf-8"))
+            self.assertEqual((result[key + "Count"], len(rows)), (count, count))
+            return rows
+
+        pairs = read_table("pairs", 2)
+        self.assertEqual([(p["from"]["time"], p["to"]["time"]) for p in pairs], [(2, 1), (1, 4)])
+        self.assertEqual((result["range"]["from"]["time"], result["range"]["to"]["time"]), (2, 4))
+        rows = read_table("series", 3072)
+        self.assertEqual([(rows[i]["time"], rows[i]["endTime"], rows[i]["region"])
+                          for i in (0, 1535, 1536, -1)], [(2, 1, 1), (2, 1, 1536), (1, 4, 1), (1, 4, 1536)])
+
+    def test_visual_candidates_include_non_adjacent_resizes_but_not_flat_color_collisions(self):
+        Image.new("RGB", (40, 40), "red").save(self.base / "a.png")
+        Image.new("RGB", (40, 40), "blue").save(self.base / "b.png")
+        Image.new("RGB", (20, 20), (250, 0, 0)).save(self.base / "c.png")
+        images = ["a.png", "b.png", "c.png"]
+        candidate, = self.call("duplicates", images)["pairs"]
+        self.assertEqual((candidate["from"]["id"], candidate["to"]["id"]), ("01", "03"))
+        self.assertGreater(candidate["similarity"], 0.95)
+        self.assertEqual(self.call("duplicates", images, minSimilarity=1)["pairs"], [])
+        exact, = self.call("duplicates", images + ["a.png"], minSimilarity=1)["pairs"]
+        self.assertEqual((exact["from"]["id"], exact["to"]["id"], exact["similarity"]), ("01", "04", 1))
+        pair = self.call("compare", ["a.png", "a.png"], perceptual=True)["pairs"][0]
+        self.assertEqual(pair["similarity"], 1)
 
     def test_compare_alpha_threshold_protection_and_source_bounds(self):
         image = Image.new("RGBA", (6, 4), "black")
@@ -138,11 +202,35 @@ class MeasurementsTest(unittest.TestCase):
         self.assertAlmostEqual(track[1]["x"], 52, delta=0.1)
         self.assertAlmostEqual(track[2]["x"], 48, delta=0.1)
 
+    def test_pan_compensation_preserves_local_motion_and_source_tracks(self):
+        rng = np.random.default_rng(12)
+        scene = rng.integers(0, 256, (150, 228), dtype=np.uint8)
+        tile = rng.integers(0, 256, (52, 54), dtype=np.uint8)
+        # 非循环取景：背景平移 (3,2)，中央贴片额外向右移动 3 px。
+        for i, (x, y) in enumerate(((5, 4), (2, 2))):
+            frame = scene[y:y + 144, x:x + 216].copy()
+            frame[46 + 2*i:98 + 2*i, 81 + 6*i:135 + 6*i] = tile
+            Image.fromarray(frame).save(self.base / f"{i}.png")
+        frames = [dict(file=f"{i}.png", time=i / 20) for i in range(2)]
+        raw = self.call("flow", frames, grid=[3, 3], globalMotion="estimate", step=0)
+        result = self.call("flow", frames, grid=[3, 3], globalMotion="compensate", step=24, tracks=[[108, 72]])
+        pair = result["pairs"][0]
+        self.assertAlmostEqual(raw["series"][0]["dx"], 3, delta=0.1)
+        self.assertAlmostEqual(raw["series"][0]["globalDy"], 2, delta=0.1)
+        self.assertAlmostEqual(pair["globalMotion"]["dx"], 3, delta=0.1)
+        self.assertAlmostEqual(pair["globalMotion"]["dy"], 2, delta=0.1)
+        self.assertLess(result["series"][0]["magnitude"], 0.1)
+        self.assertAlmostEqual(result["series"][4]["dx"], 3, delta=0.4)
+        arrow = next(v for v in pair["vectors"] if (v["x"], v["y"]) == (108, 60))
+        self.assertAlmostEqual(arrow["dx"], 3, delta=0.2)
+        self.assertAlmostEqual(result["tracks"][0][1]["x"], 114, delta=0.2)
+
     def test_missing_motion_and_external_vectors_are_not_silent_zeroes(self):
         Image.new("L", (32, 32), "white").save(self.base / "flat.png")
         frames = [dict(file="flat.png", time=t) for t in (0, 0.05)]
-        result = self.call("flow", frames, tracks=[[16, 16]], step=1)
+        result = self.call("flow", frames, tracks=[[16, 16]], step=1, globalMotion="compensate")
         pair = result["pairs"][0]
+        self.assertIsNone(pair["globalMotion"]["dx"])
         self.assertEqual(pair["regions"][0]["validPixels"], 0)
         self.assertIsNone(pair["regions"][0]["magnitude"])
         self.assertIsNone(result["tracks"][0][-1]["x"])

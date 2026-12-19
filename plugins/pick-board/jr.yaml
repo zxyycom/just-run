@@ -29,8 +29,11 @@ exports:
         create <request>:
           call: $create
           description: 新建单题或多题，取得本机链接和映射路径
-          help: items 给目录或候选列表；多题用 groups。mode 选 open 明选或 blind 盲选。outDir 必须是新目录。
-          examples: [{request: examples/text.yaml}, {request: '-'}]
+          help: |
+            items 给目录或候选列表；多题用 groups。mode 选 open 或 blind。outDir 必须是新目录。
+            from 给旧 mapFile、group 和筛选条件，默认取 shortlist；与 items 一起重新洗牌盲选。
+            from.keepNotes 为 true 时私存旧评语。拼板回调用 options.preset，如 [review, codex]。
+          examples: [{request: examples/text.yaml}, {request: examples/again.yaml}, {request: '-'}]
         open <request>:
           call: $open
           description: 用 mapFile 取新链接，不重排、不重绘
@@ -42,7 +45,10 @@ exports:
         read <request>:
           call: $read
           description: 用 mapFile 读取完整差异、合并态或筛选原件
-          help: view 选 diff、merged、images 或 regions；可用 mark、tag、ids、group 筛选，regions 需 Python 和 Pillow。
+          help: |
+            view 选 diff、merged、images 或 regions；可用 mark、tag、ids、group 筛选非 diff 视图。
+            images 和 regions 返回 {images, warnings}。regions 可用正整数 pointSize 指定点注裁区边长（像素）；
+            需 Python 和 Pillow，保留原图 point。按候选号用 merged 私查批注正文和标签。
           examples: [{request: read.yaml}, {request: '-'}]
         complete <request>:
           call: $complete
@@ -51,6 +57,7 @@ exports:
         board <request>:
           call: $board
           description: 按原盲号从 mapFile 准备 Image Kit 输入；JR 可传 board 回调另存拼板
+          help: options.preset 给预设名或列表，如 [review, codex]；可传 min_image_edge、min_scale，固定显示编号。
           examples: [{request: board.yaml}]
   actions:
     create:
@@ -58,15 +65,17 @@ exports:
       description: 新建批次并返回链接；可传 board 回调同时拼版
       help: |
         单题 items 给图片目录或候选列表，多题给 groups。题内 select 可选 one、multiple、mark、rank。
-        传 request 时只从该文件读取评选数据，board 回调放在外层。拼版失败后用映射重开，无需重建。
+        from 用 mapFile、group、mark、ids、tag 筛旧项，与 items 混排重编号；keepNotes 仅私存旧候选评语。
+        board 回调放在 request 外层。options 可写在文件或调用处，preset 给名称或列表，由 Image Kit 解析。
       examples:
         - {items: [方案一, 方案二], select: multiple}
         - {request: blind.yaml}
+        - {from: {mapFile: round/pick-board.json, group: G01, mark: shortlist, keepNotes: true}, items: [new.png], options: {preset: [review, codex]}}
       slots: [/request]
       callbacks: {/board: $/defs/render}
       schema:
         type: object
-        oneOf: [{required: [request]}, {required: [items]}, {required: [groups]}]
+        oneOf: [{required: [request]}, {anyOf: [{required: [items]}, {required: [from]}]}, {required: [groups]}]
         properties:
           request: {oneOf: [{type: string, minLength: 1}, {type: object, required: [request]}]}
           baseDir: {type: string}
@@ -79,7 +88,20 @@ exports:
           editable: {type: boolean}
           custom: {type: boolean}
           items: {oneOf: [{type: string}, {type: array, minItems: 1}]}
-          groups: {type: array, minItems: 1, items: {type: object, required: [items]}}
+          from:
+            type: object
+            required: [mapFile]
+            properties:
+              mapFile: {type: string, minLength: 1}
+              batchId: {type: string}
+              version: {type: integer, minimum: 0}
+              group: {type: string}
+              ids: {type: array, items: {type: string}, minItems: 1}
+              mark: {enum: [primary, shortlist, rejected, pending]}
+              tag: {type: string}
+              keepNotes: {type: boolean}
+          groups: {type: array, minItems: 1, items: {type: object, anyOf: [{required: [items]}, {required: [from]}]}}
+          options: {type: object}
           board: {type: object}
       resultSchema: $/defs/link
     open:
@@ -114,18 +136,27 @@ exports:
       module: ./actions.mjs#read
       readOnly: true
       description: 读取完整差异或合并态，按状态和标签取得原件、批注裁框
-      help: 不启动服务。images 和 regions 直接返回有序图片数组；导出批注像素坐标需要 Python 和 Pillow。
+      help: |
+        不启动服务。images 和 regions 返回 {images, warnings}，可整份传入 image 的 images 槽位。
+        regions 需 Python 和 Pillow；pointSize 按像素裁点注，保留 point。用 merged 回查批注和旧评语。
       examples:
         - {mapFile: round/pick-board.json}
         - {mapFile: round/pick-board.json, view: images, mark: primary}
-        - {mapFile: round/pick-board.json, view: regions, tag: 肩甲可用}
+        - {mapFile: round/pick-board.json, view: regions, tag: 肩甲可用, pointSize: 256}
       schema: $/defs/batch
-      resultSchema: {oneOf: [{type: object}, {type: array}]}
+      resultSchema:
+        type: object
+        required: [warnings]
+        oneOf: [{required: [batchId, version, groups]}, {required: [images]}]
+        properties:
+          images: {type: array, items: {type: object, required: [file, id]}}
+          warnings: {type: array, items: {type: object, required: [id, image, status]}}
     board:
       module: ./actions.mjs#board
       description: 从当前可用原件按原号另存拼板，或仅返回准备好的输入
+      help: options.preset 默认 review，也可传预设列表。可设 min_image_edge、min_scale，编号固定。
       examples:
-        - {mapFile: round/pick-board.json, ids: [M01, M03]}
+        - {mapFile: round/pick-board.json, ids: [M01, M03], options: {preset: [review, codex]}}
       slots: [/request]
       callbacks: {/board: $/defs/render}
       schema: $/defs/batch
@@ -146,6 +177,7 @@ defs:
       mark: {enum: [primary, shortlist, rejected, pending]}
       tag: {type: string}
       view: {enum: [diff, merged, images, regions]}
+      pointSize: {type: integer, minimum: 1}
       board: {type: object}
       outDir: {type: string}
       options: {type: object}

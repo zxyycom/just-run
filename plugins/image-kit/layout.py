@@ -2,6 +2,7 @@
 
 from bisect import bisect_left
 from dataclasses import dataclass
+from itertools import pairwise
 from math import ceil, floor, sqrt
 
 
@@ -23,6 +24,9 @@ class Panel:
     @property
     def height(self):
         return self.crop[3] - self.crop[1]
+
+    def width_at(self, height):
+        return max(1, round(self.width * height / self.height))
 
 
 def matrix_cells(matrix, count):
@@ -153,6 +157,25 @@ def item(panel, x, y, w, h, label, mark=None):
     return entry
 
 
+def label_position(p, w, h, options):
+    pos = options["label"]["position"] if p.text else "none"
+    bw, bh = p.badge
+    if pos == "inside" and (bw > w or bh > h or min(w, h) < 96 or bw * bh * 10 > w * h):
+        return options["label"]["small"]
+    return pos
+
+
+def label_box(p, pos, x, y):
+    label = {"position": pos}
+    if pos in ("inside", "outside"):
+        label.update(text=p.text, rect=(x, y, x + p.badge[0], y + p.badge[1]))
+    return label
+
+
+def overview(p):
+    return Panel(p.id, p.size, (0, 0, *p.size), (1, 1), (1, 1), "", (0, 0), "context")
+
+
 def arrange(panels, grid, size, options, strict):
     cols, rows, cells = grid
     gap, margin = options["gap"], options["margin"]
@@ -178,9 +201,7 @@ def arrange(panels, grid, size, options, strict):
             return None
         iw, ih = contain(p.width, p.height, lane, h, options["upscale"])
         bw, bh = p.badge
-        pos = options["label"]["position"] if p.text else "none"
-        if pos == "inside" and (bw > iw or bh > ih or min(iw, ih) < 96 or bw * bh * 10 > iw * ih):
-            pos = options["label"]["small"]
+        pos = label_position(p, iw, ih, options)
         if pos == "outside":
             if h <= bh or w < bw:
                 return None
@@ -192,17 +213,13 @@ def arrange(panels, grid, size, options, strict):
         if p.role == "detail":
             # 概览与局部共用原号；只用局部判定底线和比较有效面积。
             ow, oh = contain(*p.size, lane, h, False)
-            ctx = Panel(p.id, p.size, (0, 0, *p.size), (), (), "", (), "context")
-            items.append(item(ctx, x + (lane - ow) // 2, y + (h - oh) // 2, ow, oh,
+            items.append(item(overview(p), x + (lane - ow) // 2, y + (h - oh) // 2, ow, oh,
                               {"position": "none"}, mark=p.crop))
             x += w - lane
         left, top = x + (lane - iw) // 2, y + (h - ih) // 2
-        label = {"position": pos}
-        if pos in ("inside", "outside"):
-            lx, ly = (left, top) if pos == "inside" else (cell_left, y + h)
-            label.update(text=p.text, rect=(lx, ly, lx + bw, ly + bh))
+        lx, ly = (left, top) if pos == "inside" else (cell_left, y + h)
         mark = panels[0].crop if p.role == "context" else None
-        items.append(item(p, left, top, iw, ih, label, mark))
+        items.append(item(p, left, top, iw, ih, label_box(p, pos, lx, ly), mark))
         if mark is None:
             area += iw * ih
     return dict(width=width, height=height, pixels=width * height, columns=cols, rows=rows,
@@ -217,25 +234,166 @@ def page_panels(batch, options):
     return batch
 
 
+def row_breaks(ratios):
+    """每种行数试一种断行，按累计宽高比找最近的断点；局部与概览作为一个位置。"""
+    totals = [0]
+    for ratio in ratios:
+        totals.append(totals[-1] + ratio)
+    count = len(ratios)
+    for rows in range(1, count + 1):
+        lengths = []
+        start = 0
+        for remaining in range(rows, 1, -1):
+            goal = totals[start] + (totals[-1] - totals[start]) / remaining
+            end = bisect_left(totals, goal, start + 1, count - remaining + 1)
+            if end > start + 1 and goal - totals[end - 1] < totals[end] - goal:
+                end -= 1
+            lengths.append(end - start)
+            start = end
+        yield [*lengths, count - start]
+
+
+@dataclass(frozen=True)
+class Row:
+    panels: list[Panel]
+    ratio: float
+    gaps: int
+    minimum: int
+    maximum: float
+
+    def height_at(self, span):
+        return max(self.minimum, min(self.maximum, floor((span - self.gaps) / self.ratio + 1e-8)))
+
+
+def span_intervals(rows, upper, options):
+    """外置标签转为内置时整页可能变矮；只在标签位置不变的区间内二分。"""
+    cuts = {1, upper + 1}
+    label = options["label"]
+    if label["position"] == "inside" and label["small"] == "outside":
+        spans = range(upper + 1)
+        for row in rows:
+            for p in row.panels:
+                if not p.text:
+                    continue
+
+                def inside(span):
+                    h = row.height_at(span)
+                    return label_position(p, p.width_at(h), h, options) == "inside"
+
+                cuts.add(bisect_left(spans, True, lo=1, key=inside))
+    return pairwise(sorted(cuts))
+
+
+def justified(panels, options, strict, counts=None, bounds=None):
+    """逐种断行试最大可用行宽，行高按该行比例和原件上限单独确定。"""
+    gap = options["gap"]
+    output = options["output"]
+    edge = min(output.get(k, float("inf")) for k in ("edge", "max_edge", "max_pixels"))
+    max_w = min(output.get("max_width", edge), edge)
+    max_h = min(output.get("max_height", edge), edge)
+    sizes = output.get("sizes", [bounds or (max_w, max_h)])
+    ratios, floors = [], []
+    for p in panels:
+        ratio = p.width / p.height
+        w, h = p.target if strict else p.minimum
+        # 宽度取整恰好落在半像素时，round 可能向下取偶数。
+        low = max(h, ceil((w - 0.5) * p.height / p.width) if w > 1 else 1)
+        if p.width_at(low) < w:
+            low += 1
+        floors.append(low)
+        ratios.append(ratio + (p.size[0] / p.size[1] if p.role == "detail" else 0))
+    best = None
+    for lengths in [counts] if counts else row_breaks(ratios):
+        rows = []
+        start = 0
+        for length in lengths:
+            end = start + length
+            row = panels[start:end]
+            low = max(floors[start:end])
+            high = float("inf") if options["upscale"] else min(p.height for p in row)
+            if high < low:
+                break
+            gaps = gap * (length - 1 + sum(p.role == "detail" for p in row))
+            rows.append(Row(row, sum(ratios[start:end]), gaps, low, high))
+            start = end
+        if len(rows) != len(lengths):
+            continue
+        for width, height in sizes:
+            # 仅限高时由行比例反推搜索上界；无任何硬尺寸时以原件为界。
+            upper = width
+            if upper == float("inf"):
+                limit = max(p.height for p in panels) if height == float("inf") else height
+                upper = max(ceil(row.ratio * limit) + row.gaps for row in rows)
+            for left, stop in span_intervals(rows, upper, options):
+                right = stop - 1
+                while left <= right:
+                    span = (left + right) // 2
+                    page = arrange_rows(rows, lengths, span, options)
+                    if (page["width"] > width or page["height"] > height
+                            or not fits((page["width"], page["height"]), output)):
+                        right = span - 1
+                        continue
+                    left = span + 1
+                    if "sizes" in output:
+                        page.update(width=width, height=height, pixels=width * height)
+                    # 对成片留白加重惩罚，避免横竖小图为了维持原尺寸退成一图一行。
+                    fill = page["area"] / page["pixels"]
+                    score = (page["area"] * fill ** 2, page["area"], -abs(page["width"] - page["height"]))
+                    if not best or score > best[0]:
+                        best = score, page
+    return best[1] if best else None
+
+
+def arrange_rows(rows, lengths, span, options):
+    gap, margin = options["gap"], options["margin"]
+    y, width, area = margin, 0, 0
+    items = []
+    for row in rows:
+        h = row.height_at(span)
+        x, extra = margin, 0
+        for p in row.panels:
+            if p.role == "detail":
+                ow = max(1, round(p.size[0] * h / p.size[1]))
+                items.append(item(overview(p), x, y, ow, h, {"position": "none"}, p.crop))
+                x += ow + gap
+            w = p.width_at(h)
+            pos = label_position(p, w, h, options)
+            outside = pos == "outside"
+            slot = max(w, p.badge[0]) if outside else w
+            if outside:
+                extra = max(extra, p.badge[1])
+            label = label_box(p, pos, x, y + h if outside else y)
+            mark = rows[0].panels[0].crop if p.role == "context" else None
+            items.append(item(p, x + (slot - w) // 2, y, w, h, label, mark))
+            if mark is None:
+                area += w * h
+            x += slot + gap
+        width = max(width, x - gap + margin)
+        y += h + extra + gap
+    height = y - gap + margin
+    return dict(width=width, height=height, pixels=width * height, columns=max(lengths),
+                rows=len(rows), rowCounts=lengths, area=area, items=items)
+
+
 def resize_page(batch, page, options):
     """字节重试保留原版格位，禁止通过换布局或缩小固定规格绕过约束。"""
     if "sizes" in options["output"]:
         return None
     panels = page_panels(batch, options)
     cols, rows = page["columns"], page["rows"]
-    if isinstance(options["layout"], list):
-        grid = matrix_cells(options["layout"], cols * rows)
-    else:
-        grid = cols, rows, [(n % cols, n // cols, 1, 1) for n in range(len(panels))]
     size = int(page["width"] * 0.94), int(page["height"] * 0.94)
-    smaller = arrange(panels, grid, size, options, False)
+    if options["layout"] == "justified":
+        smaller = justified(panels, options, False, page["rowCounts"], size)
+    else:
+        grid = (matrix_cells(options["layout"], cols * rows) if isinstance(options["layout"], list)
+                else (cols, rows, [(n % cols, n // cols, 1, 1) for n in range(len(panels))]))
+        smaller = arrange(panels, grid, size, options, False)
     if smaller and options["cost"] == "tiles":
-        smaller["tiles"] = ceil(size[0] / options["tile"]) * ceil(size[1] / options["tile"])
+        smaller["tiles"] = ceil(smaller["width"] / options["tile"]) * ceil(smaller["height"] / options["tile"])
     return smaller
 
 
-def best_page(batch, options, matrix=None, slots=0, strict=True):
-    panels = page_panels(batch, options)
+def grid_page(panels, options, matrix, slots, strict):
     count = max(slots, len(panels))
     cols = options.get("columns")
     choices = [cols] if cols else range(1, count + 1)
@@ -253,12 +411,20 @@ def best_page(batch, options, matrix=None, slots=0, strict=True):
             score = (fill, page["area"], -page["pixels"], -abs(page["width"] - page["height"]), c)
             if not best or score > best[0]:
                 best = score, page, grid
-    if not best and not strict and "edge" in options["output"]:
+    return best[1:] if best else (None, None)
+
+
+def best_page(batch, options, matrix=None, slots=0, strict=True):
+    panels = page_panels(batch, options)
+    if options["layout"] == "justified":
+        page, grid = justified(panels, options, strict), None
+    else:
+        page, grid = grid_page(panels, options, matrix, slots, strict)
+    if not page and not strict and "edge" in options["output"]:
         output = {k: v for k, v in options["output"].items() if k != "edge"}
         return best_page(batch, dict(options, output=output), matrix, slots, strict=False)
-    if not best:
+    if not page:
         return None
-    _, page, grid = best
     if options["cost"] == "tiles":
         tile = options["tile"]
         def price(p):
@@ -270,11 +436,41 @@ def best_page(batch, options, matrix=None, slots=0, strict=True):
             for length in (w, h):
                 for edge in range((length - 1) // tile * tile, ceil(length * 15 / 16) - 1, -tile):
                     size = w * edge // length, h * edge // length
-                    alt = arrange(panels, grid, size, options, strict)
-                    if alt and price(alt) < price(page):
+                    alt = (arrange(panels, grid, size, options, strict) if grid else
+                           justified(panels, options, strict, page["rowCounts"], size))
+                    if (alt and alt["width"] >= w * 15 // 16 and alt["height"] >= h * 15 // 16
+                            and price(alt) < price(page)):
                         page = alt
         page["tiles"] = price(page)[0]
     return page
+
+
+def group_ends(groups):
+    return [i for i in range(1, len(groups)) if not groups[i] or groups[i] != groups[i-1]]
+
+
+def split_page(batch, groups, page, options):
+    """超限页只在组界二分。子页优先按原图数分摊像素，避免少图又放大到整页。"""
+    cuts = group_ends(groups)
+    if not cuts:
+        return []
+    mid = min(cuts, key=lambda i: abs(2 * i - len(batch)))
+    layout = options["layout"]
+    matrix = matrix_cells(layout, page["columns"] * page["rows"]) if isinstance(layout, list) else None
+    output = options["output"]
+    parts = []
+    for child in (batch[:mid], batch[mid:]):
+        plan = None
+        if "sizes" not in output:
+            pixels = page["pixels"] * len(child) // len(batch)
+            smaller = dict(options, output=dict(output, max_pixels=pixels))
+            plan = best_page(child, smaller, matrix, strict=False)
+        if not plan:
+            plan = best_page(child, options, matrix, strict=False)
+        if not plan:
+            raise ValueError(f"max_bytes 重分页时 {[p.id for p in child]} 无法满足原版式与尺寸底线")
+        parts.append((child, plan))
+    return parts
 
 
 def paginate(panels, groups, options):
@@ -288,8 +484,7 @@ def paginate(panels, groups, options):
         if limit < 1:
             raise ValueError("layout 没有局部图位置")
     batches, start = [], 0
-    ends = [i for i in range(1, len(groups)) if not groups[i] or groups[i] != groups[i-1]]
-    ends.append(len(groups))
+    ends = [*group_ends(groups), len(groups)]
     end_index = 0
     while start < len(panels):
         last = end_index

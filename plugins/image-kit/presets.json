@@ -1,0 +1,28 @@
+{
+  "default_preset": "overview",
+  "fallback_edge": 1024,
+  "defaults": {
+    "context": "none",
+    "gap": 0,
+    "margin": 0,
+    "upscale": false,
+    "min_scale": 0,
+    "min_image_edge": 0,
+    "cost": "pages",
+    "tile": 32,
+    "output": {"format": "webp", "quality": 80},
+    "label": {"content": "auto", "position": "inside", "small": "omit"}
+  },
+  "presets": {
+    "overview": {"layout": "auto", "per_page": 16, "target_edge": 0, "target_scale": 0},
+    "review": {"layout": "grid", "per_page": 16, "target_edge": 320, "target_scale": 0},
+    "detail": {"layout": "grid", "per_page": 16, "target_edge": 0, "target_scale": 0.5},
+    "contact-sheet": {
+      "layout": "grid", "per_page": 24, "target_edge": 0, "target_scale": 0,
+      "label": {"content": "id"}
+    },
+    "lossless": {"output": {"format": "png"}},
+    "codex": {"output": {"edge": 1024, "quality": 80, "soft_bytes": 307200}},
+    "antigravity": {"cost": "pages", "output": {"max_pixels": 2359296, "max_edge": 2400, "quality": 80}}
+  }
+}

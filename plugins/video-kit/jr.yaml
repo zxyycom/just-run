@@ -7,17 +7,23 @@ exports:
   cli:
     video:
       help: |
-        查闪帧、停顿或折返：frames 取连续 PNG，按 images 的实际时点做帧差或光流。
+        scan 初筛切镜、闪帧和静止候选；frames 取连续 PNG，传 receiptFile 复用已有时间轴与帧。
         查触点：times 指定原片秒数，neighbors 补两侧邻帧。查音画同步：clip 原速回看。
         传 YAML/JSON 文件（路径相对其目录）或 -（相对当前目录），outDir 必须是新目录。
       examples: ['{cli} frames frames.yaml', '{cli} clip -']
       commands:
+        scan <request>:
+          call: $scan
+          description: 按实际时点找切镜、单帧突变和静止区间候选
+          help: file 必填；start/end 选窗。读 candidates 或 candidatesFile，按 index 补取邻帧。
+          examples: [{request: scan.yaml}, {request: '-'}]
         frames <request>:
           call: $frames
           description: 取第一视频轨的 PNG 和原片时点
           help: |
             file 必填。start/end 逐帧，可加 step 定时取样；或 times 给时点、indices 给从 0 开始的显示序号。
             neighbors 指定前后各补几帧。images 按显示顺序去重，mappings 逐次保留命中。
+            可加 receiptFile 指向上次取帧回执，只提取缺口。源片已变请去掉 receiptFile。
           examples: [{request: frames.yaml}, {request: '-'}]
         clip <request>:
           call: $clip
@@ -26,12 +32,41 @@ exports:
           examples: [{request: clip.json}]
 
   actions:
+    scan:
+      module: ./actions.mjs#scan
+      description: 从缩小帧初筛切镜、单帧突变和静止区间
+      help: |
+        按原片秒选 [start,end)。sceneThreshold、stillThreshold 为帧差分数，stillSeconds 为静止下限。
+        candidates 或 candidatesFile 给出 kind、index、time；按 index 用 frames 补邻帧核对。
+      examples: [{file: shot.mp4, start: 1, end: 5, stillSeconds: 0.4}]
+      schema:
+        type: object
+        oneOf: [{required: [request], maxProperties: 1}, {required: [file], not: {required: [request]}}]
+        additionalProperties: false
+        properties:
+          request: {type: string, minLength: 1}
+          file: {type: string, minLength: 1}
+          baseDir: {type: string, minLength: 1}
+          outDir: {type: string, minLength: 1}
+          start: {type: number, minimum: 0}
+          end: {type: number, exclusiveMinimum: 0}
+          sceneThreshold: {type: number, exclusiveMinimum: 0, maximum: 100}
+          stillThreshold: {type: number, minimum: 0, exclusiveMaximum: 100}
+          stillSeconds: {type: number, exclusiveMinimum: 0}
+      resultSchema:
+        type: object
+        required: [source, origin, streamIndex, timeBase, frameCount, candidatesCount]
+        oneOf: [{required: [candidates]}, {required: [candidatesFile]}]
+        properties:
+          candidates: {type: array, items: {type: object, required: [kind, index, time]}}
+          candidatesFile: {type: string}
     frames:
       module: ./actions.mjs#frames
       description: 取有序原帧和实际呈现时点
       help: |
         查变化用 [start,end) 逐帧；定时抽查加 step；查某时刻正显示的画面用 times。
         直接选帧用 indices；neighbors 补前后邻帧。images 给图像计算，mappings 查重复命中，intervals 为相邻间隔秒数。
+        传同源 receiptFile 复用时间轴和 PNG，reusedCount、extractedCount 分别记录复用和新取张数。
       examples:
         - {file: shot.mp4, start: 1, end: 1.16}
         - {file: shot.mp4, times: [2.01], neighbors: 1}
@@ -50,9 +85,10 @@ exports:
           times: {type: array, minItems: 1, maxItems: 256, items: {type: number, minimum: 0}}
           indices: {type: array, minItems: 1, maxItems: 256, items: {type: integer, minimum: 0}}
           neighbors: {type: integer, minimum: 0, maximum: 255}
+          receiptFile: {type: string, minLength: 1}
       resultSchema:
         type: object
-        required: [source, origin, outDir, images, mappings, intervals]
+        required: [source, origin, outDir, receiptFile, images, mappings, intervals, reusedCount, extractedCount]
         properties:
           images:
             type: array

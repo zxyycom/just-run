@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import numpy as np
 from PIL import Image
 from plot import main
 
@@ -114,6 +115,85 @@ class PlotTest(unittest.TestCase):
         self.assertEqual(result["x"], [1.875, 2.375])
         self.assertEqual(result["y"], [50, 250])
         self.assertEqual(result["range"], [0.25, 1.0])
+
+    def test_flow_panels_share_coordinate_union_and_color_across_files(self):
+        # 只有 t=2 的值相同，但在各自的局部色标中分别是最大值、最小值。
+        a = [dict(time=1, region=1, magnitude=0), dict(time=2, region=1, magnitude=2)]
+        b = [dict(time=2, region=2, magnitude=2), dict(time=3, region=2, magnitude=4)]
+        table = self.root / "series.json"
+        table.write_text(json.dumps(b), encoding="utf-8")
+        result = self.render("compare", kind="heatmap", select="series", cmap="gray",
+                             panels=[{"data": {"series": a}}, {"data": {"series": str(table)}}])
+        self.assertEqual((result["x"], result["y"], result["range"]), ([0.5, 3.5], [0.5, 2.5], [0, 4]))
+        self.assertEqual(len(result["panels"]), 2)
+        for panel in result["panels"]:
+            for key in ("x", "y", "range"):
+                self.assertEqual(panel[key], result[key])
+        with Image.open(result["image"]) as image:
+            gray = np.asarray(image.convert("L"))
+            # 两个面板应在相同横向区间有大片中灰，排除刻度文字与色条。
+            spans = []
+            for half in np.array_split(gray, 2):
+                columns = np.flatnonzero(((half >= 126) & (half <= 129)).sum(axis=0) > 60)
+                self.assertGreater(len(columns), image.width / 5)
+                spans.append((columns[0], columns[-1]))
+            self.assertEqual(spans[0], spans[1])
+        receipt = json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
+        self.assertTrue(table.samefile(receipt["resolved"]["panels"][1]["data"]))
+        replay = self.render("replay", request=result["receiptFile"])
+        self.assertEqual(replay["panels"], result["panels"])
+
+    def test_waveform_and_spectrum_mark_the_same_original_time(self):
+        spectrum = dict(x=[2, 2.5], y=[100, 200], values=[[0, 1], [1, 0]], xUnit="s", yUnit="Hz")
+        samples = [dict(time=1, value=-1), dict(time=4, value=1)]
+        result = self.render("sync", shareY=False, x={"domain": [1, 4], "unit": "s"}, cmap="gray", legend=False,
+                             events=[dict(time=2, label="hit")], panels=[
+                                 dict(kind="waveform", data=samples, y={"domain": [-1, 1]}),
+                                 dict(kind="spectrogram", data=spectrum)])
+        self.assertEqual([p["y"] for p in result["panels"]], [[-1, 1], [50, 250]])
+        self.assertEqual([p["x"] for p in result["panels"]], [[1, 4], [1, 4]])
+        with Image.open(result["image"]) as image:
+            rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+            red = rgb[:, :, 0] - rgb[:, :, 1] > 50
+            top, bottom = np.array_split(red, 2)
+            for half in (top, bottom):
+                self.assertGreater(half.sum(axis=0).max(), 50)
+            self.assertAlmostEqual(top.sum(axis=0).argmax(), bottom.sum(axis=0).argmax(), delta=1)
+
+    def test_select_through_external_pairs_keeps_only_replay_reference(self):
+        folder = self.root / "flow"
+        folder.mkdir()
+        vectors = [dict(x=2, y=3, dx=1, dy=0)]
+        (folder / "vectors.json").write_text(json.dumps(vectors), encoding="utf-8")
+        pairs = folder / "pairs.json"
+        pairs.write_text(json.dumps([dict(vectors=vectors), dict(vectors="vectors.json")]), encoding="utf-8")
+        data = {"pairs": "flow/pairs.json"}
+        result = self.render("vectors", baseDir=str(self.root), kind="vector",
+                             panels=[dict(data=data, select=f"pairs.{i}.vectors") for i in (0, 1)])
+        receipt = json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
+        first, second = receipt["resolved"]["panels"]
+        self.assertTrue(pairs.samefile(first["data"]))
+        self.assertEqual(first["select"], "0.vectors")
+        self.assertTrue((folder / "vectors.json").samefile(second["data"]))
+        replay = self.render("vector-copy", request=result["receiptFile"])
+        self.assertEqual(replay["panels"], result["panels"])
+        with self.assertRaisesRegex(ValueError, "pairs.2.vectors"):
+            self.render("bad", baseDir=str(self.root), data=data, select="pairs.2.vectors", kind="vector")
+
+    def test_shared_units_cannot_hide_conflicting_matrix_units(self):
+        first = dict(x=[1], y=[1], values=[[1]], xUnit="s", unit="FS")
+        for field, unit, reason in [("xUnit", "ms", "x.*单位|单位.*x"), ("unit", "dB", "色标")]:
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.render(field, kind="heatmap", x={"unit": "s"}, unit="FS",
+                                panels=[dict(data=first), dict(data={**first, field: unit})])
+                self.assertFalse((self.root / field).exists())
+
+    def test_incompatible_units_do_not_silently_share_a_colorbar(self):
+        with self.assertRaisesRegex(ValueError, "色标"):
+            self.render("conflict", kind="heatmap", panels=[
+                dict(data=[[1]], unit="px/s"), dict(data=[[3]], unit="px/pair")])
+        self.assertFalse((self.root / "conflict").exists())
 
 
 if __name__ == "__main__":

@@ -45,7 +45,8 @@
       "261219-recover-picks-from-batch-state": "sha256:6317f69452b7316c0ae7b3ea8ab90348224d41a79c48ba516ea8b68f466f23b3",
       "261219-resolve-media-presets-before-rendering": "sha256:c794533a6f33f9223f66da429edaee6c1da18ee41f190901e163099e76f37551",
       "261219-share-media-presets-across-entry-points": "sha256:060ae91528ff8dad543e4f68dfffc7c9d72315f2f7184ce07f0f415177cc8697",
-      "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb"
+      "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb",
+      "261220-order-hosted-calls-by-explicit-relations": "sha256:9300fe7629c7bfb3d3cf14b10154cc9a32d415dfa2ac3a03d0e74e8ddc50ac6d"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -762,6 +763,23 @@
         "just-run",
         "media",
         "provenance"
+      ],
+      "relations": []
+    },
+    "261220-order-hosted-calls-by-explicit-relations": {
+      "name": "order-hosted-calls-by-explicit-relations",
+      "sourcePath": "261220-order-hosted-calls-by-explicit-relations.md",
+      "title": "按计划项的显式关系决定托管派发时机",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-20T00:38:29Z",
+      "purpose": "一次接管包含成功依赖和结束观察的请求，提交端退出后仍按计划推进",
+      "background": "排列和优先级无法区分成功后继续与失败后清理，执行顺序也不等同于结果交接",
+      "decision": "托管关系按展开项名引用，宿主依据确认的终态推进，关系本身不传递结果或授予读取权",
+      "tags": [
+        "hosting",
+        "just-run",
+        "scheduling"
       ],
       "relations": []
     }

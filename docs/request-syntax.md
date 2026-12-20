@@ -56,7 +56,7 @@ exports:
     sum: ./math.mjs#add
 ```
 
-将下文的普通加法请求保存为 `sum.yaml`，在这个目录执行 `global-jr preview sum.yaml` 核对，再用 `global-jr run sum.yaml` 运行。预览也会加载模块。[组合资源示例](#组合资源)另用带额度的配置。
+将下文的普通加法请求保存为 `sum.yaml`，在这个目录执行 `global-jr preview sum.yaml` 核对，再用 `global-jr run sum.yaml` 运行。预览也会加载模块。[同批前置关系](#同批前置关系)另用计数动作，[组合资源示例](#组合资源)另用带额度的配置。
 
 ## 单次调用
 
@@ -101,7 +101,7 @@ tasks:
     run: {$sum: {a: 1, b: 3}}
 ```
 
-结果为 `[{"id":"first","result":9},{"id":"second","result":4}]`。`tasks` 的 `id` 和 `variants` 的键都是项名：区分大小写、组内唯一、非空且无首尾空白。动作输入里的 `id` 是业务字段。书写顺序不规定执行顺序，也不会把上一项的结果传给下一项。
+结果为 `[{"id":"first","result":9},{"id":"second","result":4}]`。`tasks` 的 `id` 和 `variants` 的键都是项名：区分大小写、组内唯一、非空且无首尾空白。动作输入里的 `id` 是业务字段。书写顺序不规定执行顺序，也不会把上一项的结果传给下一项。托管时可声明[同批前置关系](#同批前置关系)。
 
 ## 引用与合并
 
@@ -146,6 +146,46 @@ schedule: {limits: {cpu: 1}, priority: 10}
 预检会拒绝无查重键的根动作的超限需求。带键动作可能复用已有调用，嵌套动作也可能不执行；实际新申请时仍要检查容量。预览通过不代表已获配。
 
 `schedule` 控制本批如何执行，不会定时发起下一批。`scheduler` 仅供 `global-jr batch submit` [选择服务连接](hosting.md#准备与连接)，不能传给 `preview`、`run` 或服务动作的内层请求。定时或按状态产生新请求，见[自动触发](hosting.md#自动触发)。
+
+### 同批前置关系
+
+`schedule.relations` 只用于同一托管批次。键是**等待方的项名**，值是一个对象，以下两个字段都可选，各接收一个前置项名数组。
+
+| 字段 | 什么时候可以继续 |
+| --- | --- |
+| `dependsOn` | 列出的项全部成功。任一项失败或确认取消，等待方就被阻断 |
+| `observes` | 列出的项全部确认结束，无论成功、失败还是取消 |
+
+等待方满足所有已声明的条件后，才按额度和优先级参与调度。未列为等待方的项照常调度。关系只控制时机，动作不能借此读取前置项的结果或错误，资源持有时间也不变。
+
+等待方和前置项都用展开后的顶层项名（`tasks` 的 `id` 或 `variants` 的键）。项名相同就能复用同一份关系，允许前向引用。组合动作整体算一项，不能引用内部步骤。
+
+预览和服务接管都拒绝未知项名、自引用和循环等待（包括两种关系合起来形成的环）。同一等待方不能重复列出同一前置，也不能把它同时列入两个字段。
+
+将以下请求保存为 `relations.yaml`。这里用 `count` 模拟每一步，各自只统计输入长度。`prepare` 成功后，`first` 和 `second` 可以并行。
+
+```yaml
+schedule:
+  relations:
+    first: {dependsOn: [prepare]}
+    second: {dependsOn: [prepare]}
+    cleanup: {dependsOn: [prepare], observes: [first, second]}
+    next: {dependsOn: [first, second, cleanup]}
+tasks:
+  - {id: prepare, run: {$count: go}}
+  - {id: first, run: {$count: hello}}
+  - {id: second, run: {$count: 'world!'}}
+  - {id: cleanup, run: {$count: end}}
+  - {id: next, run: {$count: next}}
+```
+
+**离线预览**：从本版 README 所在目录复制 [`examples/managed.yaml`](../examples/managed.yaml) 和 [`examples/plugins/count.mjs`](../examples/plugins/count.mjs) 到工作目录，保留相对路径。已有同版文件可直接复用。在 `relations.yaml` 所在的工作目录运行：
+
+```sh
+global-jr preview --config examples/managed.yaml relations.yaml
+```
+
+按项核对等待条件：`cleanup` 要求 `prepare` 成功、`first` 和 `second` 都确认结束；`next` 要求两项工作和清理都成功。执行时须[整批提交给服务](hosting.md#一次提交有前置关系的任务)，不能用本地 `run`。
 
 ### 组合资源
 

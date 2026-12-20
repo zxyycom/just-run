@@ -6,6 +6,7 @@ import type { ProjectRef } from "./install-release.ts";
 import type { ProjectDefinition } from "./manifest.ts";
 import { compose, type Binding, type Quotas } from "./model.ts";
 import { runComposition, selectAction } from "./project.ts";
+import { rejectRelations } from "./relations.ts";
 import { expandRequest } from "./request.ts";
 import { compileResourceDemand } from "./resource-policy.ts";
 
@@ -70,6 +71,7 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
     const slots = new Map<string, Selected["settings"]>([["input", { version: "local", readOnly: true }]]);
     // 每解析一层槽位，重新按该层的调用边界展开 $merge；普通数据里的 $ 键不是依赖。
     let expanded = expandRequest(raw, slots, { deferUnknown: true });
+    rejectRelations(expanded.schedule, file + " 组合内部");
     while (expanded.pending) {
       for (const key of expanded.pending) {
         const target = await selectAction(owner, key);

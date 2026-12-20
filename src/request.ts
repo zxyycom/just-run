@@ -2,6 +2,7 @@ import { createExpansion, merge } from "../plugins/dsl/expansion.ts";
 import parseYaml from "../plugins/yaml.ts";
 import { asJson, nested, slotsOf } from "./bindings.ts";
 import { child, object, type Binding, type Json, type Schedule, type Task } from "./model.ts";
+import { readRelations, validateRelations } from "./relations.ts";
 import { readSchedule } from "./resource-policy.ts";
 
 export { readQuotas } from "./model.ts";
@@ -92,7 +93,15 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
   kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule; pending?: string[];
 } {
   const root = requestRoot(request);
-  const schedule = "schedule" in root ? readSchedule(root.schedule) : undefined;
+  // 前置关系属于请求计划，直接调用调度器和恢复调度票时仍只接受资源策略。
+  let schedule: Schedule | undefined;
+  if (object(root.schedule) && Object.hasOwn(root.schedule, "relations")) {
+    const { relations, ...policy } = root.schedule;
+    schedule = readSchedule(policy);
+    schedule.relations = readRelations(relations);
+  } else if ("schedule" in root) {
+    schedule = readSchedule(root.schedule);
+  }
   // 只为本轮遇到的动作建索引。托管组合下一轮可能已经补齐声明。
   const byAction = new Map<string, Site[]>();
   function site(action: string): Site[] {
@@ -184,6 +193,7 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
     }
     tasks = Object.entries(root.variants).map(([id, diff]) => task(id, root.run, "", diff));
   }
+  if (schedule?.relations) validateRelations(ids, schedule.relations);
 
   // 只有合并后仍可达的未知动作才需要下一轮展开。已被变体覆盖的槽位
   // 既不需要加载，也不能让本轮跳过未使用定义的引用和循环检查。

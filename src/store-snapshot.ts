@@ -1,20 +1,31 @@
-import { hash } from "node:crypto";
+import { createHash, hash, type Hash } from "node:crypto";
 import { object } from "./model.ts";
 
-export type Snapshot = { readonly rows: readonly string[]; readonly checksum: string };
+type Prefix = { plans: readonly unknown[]; end: number; digest: Hash };
+export type Snapshot = { readonly rows: readonly string[]; readonly checksum: string; readonly prefix?: Prefix };
 
 // 同一份 JSON 同时用于 v1 摘要、检查点和前后两版比对。不深入解释插件的输入和结果。
 // 分行规则属于增量格式：恢复时从检查点按相同规则得到第 0 版行号。
-export function prepareSnapshot(data: Record<string, unknown>): Snapshot {
+export function prepareSnapshot(data: Record<string, unknown>, previous?: Snapshot): Snapshot {
   const rows: string[] = [];
-  function fields(value: Record<string, unknown>, prefix: string) {
-    rows.push(prefix + "{");
+  let prefix: Prefix | undefined;
+  function fields(value: Record<string, unknown>, separator: string) {
+    rows.push(separator + "{");
     let comma = "";
     for (const [name, item] of Object.entries(value)) {
       if (item === undefined) continue;
       const label = comma + JSON.stringify(name) + ":";
       comma = ",";
       if (Array.isArray(item)) {
+        // 仅宿主传上一版，保证计划对象不可变。新增、清理或重排时重新构造前缀。
+        const plans = rows.length === 1 && name === "plans";
+        const prior = previous?.prefix;
+        if (plans && previous && prior && item.length === prior.plans.length
+          && item.every((plan, i) => plan === prior.plans[i])) {
+          for (let i = 1; i < prior.end; i++) rows.push(previous.rows[i]);
+          prefix = prior;
+          continue;
+        }
         rows.push(label + "[");
         for (const [index, row] of item.entries()) {
           const separator = index ? "," : "";
@@ -23,6 +34,7 @@ export function prepareSnapshot(data: Record<string, unknown>): Snapshot {
           else rows.push(separator + (JSON.stringify(row) ?? "null"));
         }
         rows.push("]");
+        if (plans) prefix = { plans: item.slice(), end: rows.length, digest: createHash("sha256").update(rows.join("")) };
       } else if (object(item) && ["catalog", "scheduler", "state", "faults", "triggers", "engine"].includes(name)) {
         fields(item, label);
       } else {
@@ -32,7 +44,9 @@ export function prepareSnapshot(data: Record<string, unknown>): Snapshot {
     rows.push("}");
   }
   fields(data, "");
-  return Object.freeze({ rows: Object.freeze(rows), checksum: hash("sha256", rows.join("")) });
+  const checksum = prefix ? prefix.digest.copy().update(rows.slice(prefix.end).join("")).digest("hex")
+    : hash("sha256", rows.join(""));
+  return Object.freeze({ rows: Object.freeze(rows), checksum, prefix });
 }
 
 export function complete(snapshot: Snapshot) {

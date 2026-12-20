@@ -4,7 +4,9 @@ import type { Service } from "../packages/runtime/service.ts";
 import { asJson, checkName, preflight, validate } from "./bindings.ts";
 import { text } from "./config.ts";
 import type { ProjectDefinition } from "./manifest.ts";
-import { object, type Binding, type Json, type Load, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
+import {
+  object, type Binding, type Json, type Load, type Quotas, type Registry, type Schedule, type Task, type TaskRelations,
+} from "./model.ts";
 import { createRuntime } from "./runtime.ts";
 
 type Batch = {
@@ -63,15 +65,23 @@ export async function executeAction({ load, limits }: { load: Load; limits?: Quo
   return execute(registry, dispatch, (runtime, signal) => runtime.call(action, input, signal, registry, load));
 }
 
+type PreviewTask = Task & TaskRelations;
+
 export function executeBatch(batch: Batch): Promise<{ id: string; result: Json }[]>;
-export function executeBatch(batch: Batch, preview: boolean): Promise<Task[] | { id: string; result: Json }[]>;
+export function executeBatch(batch: Batch, preview: true): Promise<PreviewTask[]>;
+export function executeBatch(batch: Batch, preview: boolean): Promise<PreviewTask[] | { id: string; result: Json }[]>;
 export async function executeBatch({ registry, limits, load, request: { tasks, schedule } }: Batch, preview = false) {
   const dispatch = await localDispatch(registry, limits, schedule);
   const batchId = randomUUID();
   if (preview) {
     preflight(tasks, registry);
-    dispatch?.check(tasks, registry, batchId, schedule ?? {});
-    return tasks;
+    const { relations, ...policy } = schedule ?? {};
+    dispatch?.check(tasks, registry, batchId, policy);
+    if (!relations) return tasks;
+    return tasks.map(task => {
+      const waits = Object.hasOwn(relations, task.id) ? relations[task.id] : undefined;
+      return { ...task, dependsOn: waits?.dependsOn ?? [], observes: waits?.observes ?? [] };
+    });
   }
   return execute(registry, dispatch, (runtime, signal) => runtime.run(tasks, batchId, signal, schedule, registry, load));
 }

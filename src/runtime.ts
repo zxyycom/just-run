@@ -5,6 +5,7 @@ import {
   compose, isStringArray, object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
   type Load, type Registry, type Schedule, type Task,
 } from "./model.ts";
+import { rejectRelations } from "./relations.ts";
 
 // 已确认的终态失败仅结束当前调用，嵌套调用抛错不能替父项确认。
 class ConfirmedFailure extends Error {
@@ -386,6 +387,8 @@ export function createRuntime(
   function environment(batchId: string, bindings: Registry | undefined, schedule: Schedule, load?: Load) {
     healthy();
     if (!object(schedule) || "scheduler" in schedule) throw new Error("schedule 需要对象，不能指定 scheduler");
+    // 宿主已按关系选好可执行项，只把资源策略交给运行时。
+    rejectRelations(schedule, "本地 run");
     if (!dispatch && Object.keys(schedule).length) throw new Error("指定 schedule 需要调度器");
     schedule = dispatch?.policyFor?.(batchId, schedule) ?? structuredClone(schedule);
     // 托管修订和纯代码环境的固定注册表可直接读；动态补绑只能写本次副本。
@@ -506,6 +509,7 @@ export function createRuntime(
           [compose](tasks, local, policy, alias = "", localLoad?: Load) {
             signal.throwIfAborted();
             if (!record?.origin || record.state.status !== "running") throw new Error(location + "：只能在执行期间运行组合");
+            rejectRelations(policy, location + " 组合内部");
             // 不能换批绕过原上限或替换原映射。合并后有冲突时由调度器按同批规则拒绝。
             let base = record.origin.path;
             let effective = schedule;
@@ -781,7 +785,9 @@ export function createRuntime(
             // 退出当前等待者时，共享子项可能仍在为其他调用执行。这不是子项
             // 受理不明，不能因此永久保留已取消父项的调度票。
             const detached = signal.aborted && active.get(record)?.controller.signal.aborted === false;
-            if (ancestors.length && !detached && (record.state.status === "running" || record.state.status === "unconfirmed")) {
+            // 求键时父调用尚未登记，只有槽位路径能表明这是子调用；组合子批则保留祖先。
+            const child = path.length > 2 || ancestors.length > 0;
+            if (child && !detached && (record.state.status === "running" || record.state.status === "unconfirmed")) {
               throw new UnconfirmedCall(location + "：子调用结果待核对", { cause });
             }
             throw cause;

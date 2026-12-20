@@ -14,6 +14,7 @@ import { selectProject } from "./install.ts";
 import { checkRuntime, projectRef, sameLocation, type Pins, type ProjectRef } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { compose, object, type Binding, type Context, type Json, type Load, type Quotas } from "./model.ts";
+import { rejectRelations } from "./relations.ts";
 import { expandRequest } from "./request.ts";
 import type { DeclaredBinding } from "./runtime.ts";
 import { commandTarget, runAction } from "./structured.ts";
@@ -32,6 +33,7 @@ export async function runComposition(
   const { file, request, load, limits } = typeof source === "string"
     ? { file: source, request: expandRequest(await readDocument(source), local) } : source;
   const { kind, tasks, schedule } = request;
+  rejectRelations(schedule, file + " 组合内部");
   const run = ctx?.[compose];
   if (ctx && !run) throw new Error(file + "：当前运行时不支持嵌套组合");
   const rows = run ? await run(tasks, local, schedule, prefix, load)
@@ -234,6 +236,7 @@ async function resolveRequest(
   let hasHostedSlots = false;
   for (;;) {
     const request = expandRequest(raw, registry, { deferUnknown: true });
+    if (trail) rejectRelations(request.schedule, trail.requests.at(-1) + " 组合内部");
     // 首轮只识别外层目标，不为不支持的批次、调度或本地动作加载实现。
     if (submit && !registry.size) {
       if (request.kind !== "run" || request.schedule) throw new Error("--submit 只接受单项 run，批次和调度请用 batch submit");

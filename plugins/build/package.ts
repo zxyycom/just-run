@@ -15,6 +15,7 @@ import { object, type Json } from "../../src/model.ts";
 import { resolvePackage, resolvePackageProject, type PackageTables } from "../../src/package-project.ts";
 import { runPnpm } from "../../src/pnpm.ts";
 import { listProject } from "../../src/project.ts";
+import { rejectRelations } from "../../src/relations.ts";
 import { expandRequest } from "../../src/request.ts";
 import { commandTarget } from "../../src/structured.ts";
 import { isInlineCommand } from "../cli/tree.ts";
@@ -173,7 +174,8 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
       const { path, member } = moduleParts(spec, author);
       const source = await included(folder, path);
       if (!member && /\.ya?ml$/i.test(path)) {
-        const { tasks } = expandRequest(await readDocument(source), bindings);
+        const { tasks, schedule } = expandRequest(await readDocument(source), bindings);
+        rejectRelations(schedule, path + " 组合内部");
         for (const task of tasks) requestBindings(bindings, task, path);
         return spec;
       }

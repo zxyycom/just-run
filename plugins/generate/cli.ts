@@ -6,6 +6,7 @@ import { launcher } from "../cli/invocation.ts";
 import { readDocument } from "../../src/config.ts";
 import { executeBatch } from "../../src/entrypoints.ts";
 import { object, type Binding, type Context, type Schedule, type Task } from "../../src/model.ts";
+import { rejectRelations } from "../../src/relations.ts";
 import { expandRequest } from "../../src/request.ts";
 import { openStore } from "../../src/store.ts";
 import { taskId } from "./channel.ts";
@@ -203,8 +204,9 @@ export async function run(args: string[], provider?: Provider) {
   if (command !== "preview" && command !== "submit") throw new Error(usage);
   const output = values.output?.trim() ? resolve(values.output) : undefined;
   if (command === "submit" && !output) throw new Error(usage);
-  const channels = provider ?? await loadProvider();
   const { tasks, schedule } = expandRequest(await readDocument(source), new Map());
+  rejectRelations(schedule, "generate " + command);
+  const channels = provider ?? await loadProvider();
   const plans = new Map<string, Job>();
   const ids = new Set<string>();
   const profiles = new Set<string>();

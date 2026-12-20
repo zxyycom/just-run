@@ -27,6 +27,37 @@ async function copyRunning(source: string, target: string) {
   return segment(target);
 }
 
+test("结算复用不可变关系，换单后的增量仍还原为同一份完整快照", async () => {
+  await using dir = await temporary();
+  const path = join(dir.path, "state");
+  const store = await openStore(path);
+  let reads = 0;
+  const plan = { get clean() { reads++; return { observes: ["工作"] }; } };
+  const other = { clean: { dependsOn: ["准备"] } };
+  let previous: ReturnType<typeof prepareSnapshot> | undefined;
+  try {
+    for (const [step, plans] of [[plan], [plan], [other], [other, plan], [plan, other], undefined].entries()) {
+      const data = { plans, step };
+      const next = prepareSnapshot(data, previous);
+      if (step === 0) assert.equal(reads, 1);
+      if (step === 1) assert.equal(reads, 0, "只变进度时不再读取关系");
+      await store.saveSnapshot(next);
+      previous = next;
+      const copy = join(dir.path, "copy-" + step);
+      await copyRunning(path, copy);
+      const restored = await openStore(copy);
+      try {
+        assert.deepEqual(restored.saved, v1(data));
+      } finally {
+        await restored.close();
+      }
+      reads = 0;
+    }
+  } finally {
+    await store.close();
+  }
+});
+
 test("旧 JSON、排队前冻结、单写者和借锁者自己更新文件", async () => {
   await using dir = await temporary();
   const path = join(dir.path, "package.json");

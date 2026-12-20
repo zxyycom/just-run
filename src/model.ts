@@ -6,11 +6,13 @@ export interface Contract {
 
 export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
 export type Quotas = Record<string, number>;
+export type TaskRelations = { dependsOn?: string[]; observes?: string[] };
 export interface Schedule {
   limits?: Quotas;
   priority?: number;
   resources?: Record<string, Quotas>;
   map?: Record<string, string>;
+  relations?: Record<string, TaskRelations>;
 }
 
 export type Admission = { ok: true } | {

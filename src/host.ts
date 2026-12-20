@@ -11,6 +11,7 @@ import { readDocument } from "./config.ts";
 import { readFaultState, type FaultState } from "./faults.ts";
 import { createHostTriggers, type TriggerHost } from "./host-triggers.ts";
 import { object, type Binding, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
+import { readRelations, validateRelations } from "./relations.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { compileResourceDemand } from "./resource-policy.ts";
 import { createRuntime, UnconfirmedCall, type Call } from "./runtime.ts";
@@ -93,21 +94,62 @@ function unsettled({ outcome }: Item) {
   return !outcome || outcome.status === "unconfirmed";
 }
 
-// 只索引已确认的公开报告与执行状态。progress 是插件的私有接续信息。
-function callsByPosition(snapshot: readonly Call[], idle?: Idle) {
-  const calls = new Map<string, Call["state"] & { report?: Json }>();
-  let queued = false, running = false, unconfirmed = false;
-  for (const { state, positions, report } of snapshot) {
-    queued ||= state.status === "queued";
-    running ||= state.status === "running";
-    unconfirmed ||= state.status === "unconfirmed";
-    const fact = { ...state, report };
-    for (const at of Object.keys(positions)) calls.set(at, fact);
+// 关系只属于托管计划，不传入调度票、组合子批或共享调用的原单策略。
+function resourceSchedule({ relations, ...policy }: Schedule) {
+  return policy;
+}
+
+// 剩余计数和反向索引均可从计划和终态重建。按项的声明顺序登记同一前置的后继。
+function indexRelations(items: Item[], relations: NonNullable<Schedule["relations"]>) {
+  const waiting = new Map<Item, number>();
+  const successors = new Map<string, { item: Item; required: boolean }[]>();
+  for (const item of items) {
+    const id = item.task.id;
+    if (!Object.hasOwn(relations, id) || !unsettled(item)) continue;
+    let count = 0;
+    for (const kind of ["dependsOn", "observes"] as const) {
+      for (const name of relations[id][kind] ?? []) {
+        let edges = successors.get(name);
+        if (!edges) successors.set(name, edges = []);
+        edges.push({ item, required: kind === "dependsOn" });
+        count++;
+      }
+    }
+    if (count) waiting.set(item, count);
   }
-  idle?.block("queued", queued);
-  idle?.block("running", running);
-  idle?.block("unconfirmed", unconfirmed);
-  return calls;
+
+  // 失败可以提前确定阻断。阻断也是终态，迭代处理长链，观察者仍逐项等齐。
+  function advance(settled: Item[]) {
+    const ready: Item[] = [];
+    for (const source of settled) {
+      if (unsettled(source)) continue;
+      const id = source.task.id;
+      waiting.delete(source);
+      const edges = successors.get(id);
+      if (!edges) continue;
+      successors.delete(id);
+      for (const { item, required } of edges) {
+        const left = waiting.get(item);
+        if (!left || item.outcome) continue;
+        if (required && source.outcome?.status !== "done") {
+          item.outcome = { status: "failed", error: "前置项 " + id + " 未成功，已阻断" };
+          settled.push(item);
+        } else if (left === 1) {
+          waiting.delete(item);
+          ready.push(item);
+        } else waiting.set(item, left - 1);
+      }
+    }
+    return ready;
+  }
+  advance(items.filter(item => !unsettled(item)));
+  return { waiting, advance };
+}
+
+function terminalOutcome(item: Item, fact?: Call["state"]): Outcome | undefined {
+  if (fact?.status === "done") return { status: "done", result: fact.result };
+  if (fact?.status === "cancelled") return { status: "cancelled", error: "已停止" };
+  if (fact?.status === "failed") return { status: "failed", error: "$" + item.task.action + " 调用失败" };
 }
 
 function fail(statusCode: number, message: string): never {
@@ -127,22 +169,28 @@ function sequenceTable(value: unknown): value is Record<string, number> {
 function saveBatches(active: Versions, batches: Iterable<Batch>) {
   const index = new Map<Versions, number>([[active, 0]]);
   const revisions: Versions[] = [];
+  const plans: NonNullable<Schedule["relations"]>[] = [];
   const rows = Array.from(batches, batch => {
     let id = index.get(batch.versions);
     if (id === undefined) {
       id = revisions.push(batch.versions);
       index.set(batch.versions, id);
     }
-    return { ...batch, versions: id };
+    const { schedule } = batch;
+    if (!schedule.relations) return { ...batch, versions: id };
+    const relations = plans.push(schedule.relations) - 1;
+    return { ...batch, versions: id, schedule: { ...schedule, relations } };
   });
-  return { batches: rows, revisions };
+  // 关系计划在接管后固定。放在快照开头，结算项变化时可复用这段正文和摘要进度。
+  return { plans: plans.length ? plans : undefined, batches: rows, revisions };
 }
 
 function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
   if (value === undefined) return;
   if (!object(value) || value.format !== 1 || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
-  const { limits, catalog, batches, revisions, scheduler, calls, faults, triggers, subscriptions, sequences } = value.data;
+  const { limits, catalog, batches, revisions, plans, scheduler, calls, faults, triggers, subscriptions, sequences } = value.data;
+  if (plans !== undefined && !Array.isArray(plans)) throw new Error("托管关系计划需要数组");
   if (sequences !== undefined && !sequenceTable(sequences)) throw new Error("来源序号无效");
   if (subscriptions !== undefined && !Array.isArray(subscriptions)) throw new Error("订阅记录需要数组");
   if (faults === undefined) throw new Error("状态文件缺少故障快照");
@@ -172,6 +220,13 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
       || !object(batch.schedule) || !Array.isArray(batch.items) || !batch.items.length
       || !batch.items.every(i => object(i) && object(i.task) && typeof i.task.id === "string")) {
       throw new Error("批次记录不完整或提交号重复");
+    }
+    const plan = batch.schedule.relations;
+    if (plan !== undefined) {
+      if (!Array.isArray(plans) || typeof plan !== "number" || !Number.isSafeInteger(plan) || !object(plans[plan])) {
+        throw new Error("批次引用的关系计划不存在");
+      }
+      batch.schedule.relations = plans[plan];
     }
     if (!inline) {
       const id = batch.versions;
@@ -332,7 +387,7 @@ async function start(
   function originFor(id: string, childOf?: string) {
     const batch = batches.get(childOf ?? id);
     // 独立组合子批没有宿主批次行，只能使用调度器已核验且尚未清理的原策略。
-    const schedule = childOf === undefined ? batch?.schedule : scheduler.registeredPolicy(id);
+    const schedule = childOf === undefined ? batch && resourceSchedule(batch.schedule) : scheduler.registeredPolicy(id);
     if (!batch || !schedule || (childOf !== undefined && batches.has(id))) {
       throw new UnconfirmedCall("共享调用缺少原始批次或策略");
     }
@@ -345,8 +400,16 @@ async function start(
   if (initial.some(call => call.childBatchOf !== undefined && batches.has(call.callId))) {
     throw new Error("托管快照中提交号与内部组合子批冲突");
   }
+  const unresolved = new Map<string, { batch: Batch; item: Item }>();
   let confirmed = callsByPosition(initial, idle);
+  const plans = new WeakMap<Batch, ReturnType<typeof indexRelations>>();
   for (const batch of batches.values()) {
+    if (batch.schedule.relations !== undefined) {
+      const ids = new Set(batch.items.map(item => item.task.id));
+      if (ids.size !== batch.items.length) throw new Error(batch.id + "：托管快照中任务项重复");
+      batch.schedule.relations = readRelations(batch.schedule.relations);
+      validateRelations(ids, batch.schedule.relations);
+    }
     for (const { task, outcome } of batch.items) {
       if (outcome?.status !== "done") continue;
       const fact = confirmed.get(JSON.stringify([batch.id, task.id]));
@@ -357,6 +420,7 @@ async function start(
   }
   if (saved?.catalog.versions.some(pin => pin.grant)) await attachments.restore(catalog.attached(pendingBindings(initial)));
   const active = new Map<Item, AbortController>();
+  const deferred = new Set<Item>();
   const unavailable = new Map<Item, string>();
   const listeners = new Set<(event: Event) => void>();
   let revision = 0;
@@ -364,16 +428,17 @@ async function start(
   let closing: Promise<void> | undefined;
   let tail = Promise.resolve();
   let persisted = saved?.checksum ?? "";
+  let previous: ReturnType<typeof prepareSnapshot> | undefined;
   let writing = Promise.resolve();
   let pendingCalls: Promise<void> | undefined;
   let capturedProgress = runtime.progressRevision;
   let timer: NodeJS.Timeout | undefined;
-  let unresolved = false;
   let retiring = false;
 
   // 随活动项启停进度保存。仅有历史记录时不保留轮询定时器。
   function workChanged() {
-    idle?.block("work", !!active.size || !!unavailable.size || unresolved);
+    idle?.block("work", !!active.size || !!deferred.size || !!unavailable.size || !!unresolved.size);
+    if (deferred.size) idle?.block("paused", true);
     if (!active.size || closing || failed) {
       clearInterval(timer);
       timer = undefined;
@@ -431,8 +496,9 @@ async function start(
     if (failed) throw failed;
     try {
       const state = catalog.snapshot();
+      const { plans, ...savedBatches } = saveBatches(state.active, batches.values());
       const data = {
-        limits, catalog: { ...state, attachments: attachments.snapshot() }, ...saveBatches(state.active, batches.values()),
+        plans, limits, catalog: { ...state, attachments: attachments.snapshot() }, ...savedBatches,
         subscriptions: subscriptions.size ? Array.from(subscriptions.values(), item => item.spec) : undefined,
         sequences: sequences.size ? Object.fromEntries(sequences) : undefined,
         scheduler: scheduler.snapshot(), calls: runtime.snapshot(), faults: faults.snapshot(), triggers: triggers?.snapshot(),
@@ -444,10 +510,12 @@ async function start(
         let listening = false;
         for (const key of rules.keys()) if (!disabled.has(key)) { listening = true; break; }
         idle.block("subscription", listening || !!state?.runs.some(run => run.waiting?.length) || !!state?.changes.length);
-        idle.block("paused", active.size > 0 && (data.scheduler.blocks.length > 0 || data.scheduler.pausedLimits.length > 0));
+        idle.block("paused", (active.size > 0 || deferred.size > 0)
+          && (data.scheduler.blocks.length > 0 || data.scheduler.pausedLimits.length > 0));
         bindingsChanged();
       }
-      const snapshot = prepareSnapshot(data);
+      const snapshot = prepareSnapshot(data, previous);
+      previous = snapshot;
       const { checksum } = snapshot;
       if (checksum === persisted && kind !== "idle") return await writing;
       persisted = checksum;
@@ -506,6 +574,8 @@ async function start(
 
   function view(batch: Batch, index = callsByItem(scheduler.inspect(new Set([batch.id])))) {
     const { id } = batch;
+    const waiting = plans.get(batch)?.waiting;
+    const statuses = new Set<Status>();
     const items = batch.items.map(item => {
       const { task, paused } = item;
       const error = unavailable.get(item);
@@ -515,43 +585,109 @@ async function start(
       const fact = confirmed.get(position);
       const running = fact?.status === "running" || calls.some(call => call.status === "running");
       const status: Status = outcome?.status ?? (batch.paused || paused ? "paused" : running ? "running" : "queued");
+      // 等前置的项仍显示 queued，但不能让 wait 一直越过真正的暂停或待核对项。
+      if (status !== "queued" || !waiting?.has(item)) statuses.add(status);
       return { id: task.id, action: task.action, version: catalog.publicVersion(task.action, batch.versions[task.action]), status,
         ...structuredClone(outcome), reasons: calls.flatMap(c => c.reasons),
         ...(fact?.report !== undefined ? { progress: structuredClone(fact.report) } : {}) };
     });
     const order: Status[] = ["running", "queued", "paused", "unconfirmed", "failed", "cancelled", "done"];
-    return { id, status: order.find(s => items.some(i => i.status === s))!, items,
+    return { id, status: order.find(s => statuses.has(s))!, items,
       ...(batch.trigger && { trigger: { ...batch.trigger } }) };
   }
 
-  function dispatch(batch: Batch, bindings?: Registry) {
-    const policy = scheduler.policyFor(batch.id, batch.schedule);
+  // 同键调用可由别批甚至嵌套位置接回。复用已落盘的位置索引，只通知仍待核对的根项。
+  function callsByPosition(snapshot: readonly Call[], idle?: Idle) {
+    const calls = new Map<string, Call["state"] & { report?: Json }>();
+    const settled: string[] = [];
+    let queued = false, running = false, unconfirmed = false;
+    for (const { state, positions, report } of snapshot) {
+      queued ||= state.status === "queued";
+      running ||= state.status === "running";
+      unconfirmed ||= state.status === "unconfirmed";
+      const fact = { ...state, report };
+      const terminal = state.status === "done" || state.status === "failed" || state.status === "cancelled";
+      for (const at of Object.keys(positions)) {
+        calls.set(at, fact);
+        if (terminal && unresolved.has(at)) settled.push(at);
+      }
+    }
+    idle?.block("queued", queued);
+    idle?.block("running", running);
+    idle?.block("unconfirmed", unconfirmed);
+    // 保存可能正在控制队列内，不能在这里等待下一次串行结算。
+    if (settled.length) void serial(() => reconcileShared(settled)).catch(() => { /* 关闭时由原单恢复 */ });
+    return calls;
+  }
+
+  async function reconcileShared(positions: string[]) {
+    const settled = new Map<Batch, Item[]>();
+    for (const at of positions) {
+      const waiting = unresolved.get(at);
+      if (!waiting) continue;
+      const { batch, item } = waiting;
+      const outcome = terminalOutcome(item, confirmed.get(at));
+      if (!outcome) continue;
+      unresolved.delete(at);
+      unavailable.delete(item);
+      delete item.stopping;
+      item.outcome = outcome;
+      let group = settled.get(batch);
+      if (!group) settled.set(batch, group = []);
+      group.push(item);
+    }
+    if (!settled.size) return;
+    const ready = new Map<Batch, Item[]>();
+    for (const [batch, items] of settled) {
+      const next = plans.get(batch)?.advance(items);
+      if (next?.length) ready.set(batch, next);
+    }
+    workChanged();
+    await publish("settle");
+    for (const [batch, items] of ready) dispatch(batch, items);
+  }
+
+  function reconcile(batch: Batch, pendingChildren: ReadonlySet<string>) {
+    scheduler.policyFor(batch.id, resourceSchedule(batch.schedule));
     for (const item of batch.items) {
-      if (active.has(item)) continue;
-      const fact = confirmed.get(JSON.stringify([batch.id, item.task.id]));
+      if (!unsettled(item)) continue;
+      const at = JSON.stringify([batch.id, item.task.id]);
+      const fact = confirmed.get(at);
       // 调用可能已结算，但进程在宿主写回执前退出。恢复时直接采纳已确认事实。
-      if (item.outcome && !(item.outcome.status === "unconfirmed" && (fact?.status === "running" || fact?.status === "queued"))) {
-        unresolved ||= item.outcome.status === "unconfirmed";
-        continue;
-      }
-      if (fact?.status === "done") {
-        item.outcome = { status: "done", result: fact.result };
-        continue;
-      }
-      if (fact?.status === "cancelled") {
-        item.outcome = { status: "cancelled", error: "已停止" };
-        continue;
-      }
-      if (item.stopping) {
-        unresolved = true;
+      const outcome = terminalOutcome(item, fact);
+      if (outcome) {
+        item.outcome = outcome;
+        delete item.stopping;
+      } else if (item.stopping) {
         item.outcome = { status: "unconfirmed", error: "停止中断，须核对原调用" };
+      } else if (fact?.status === "unconfirmed") {
+        item.outcome = { status: "unconfirmed", error: "调用结果未确认，请按原身份核对" };
+      } else if (fact || pendingChildren.has(at)) {
+        // 求键时根记录尚未建立。仅有同位置在途子调用时，才可重进待核对的求键。
+        delete item.outcome;
+      }
+      if (item.outcome?.status === "unconfirmed") unresolved.set(at, { batch, item });
+    }
+    if (batch.schedule.relations) plans.set(batch, indexRelations(batch.items, batch.schedule.relations));
+  }
+
+  function dispatch(batch: Batch, candidates: Item[] = batch.items, bindings?: Registry) {
+    if (closing || failed || retiring) return;
+    const plan = plans.get(batch);
+    const policy = scheduler.registeredPolicy(batch.id) ?? scheduler.policyFor(batch.id, resourceSchedule(batch.schedule));
+    for (const item of candidates) {
+      if (item.outcome || item.stopping || active.has(item) || plan?.waiting.has(item) || unavailable.has(item)) continue;
+      // 还没进入运行时的项连求键也要等恢复；已有票据/共享等待者仍须按原身份接回。
+      if (plan && (batch.paused || item.paused) && !runtime.status(batch.id, item.task.id)) {
+        deferred.add(item);
         continue;
       }
-      delete item.outcome;
+      deferred.delete(item);
       bindings ??= catalog.bindings(batch.versions);
       const error = missing(item.task, bindings, batch.versions, catalog);
       if (error) {
         unavailable.set(item, error);
+        if (runtime.status(batch.id, item.task.id)) unresolved.set(JSON.stringify([batch.id, item.task.id]), { batch, item });
         continue;
       }
       const controller = new AbortController();
@@ -571,7 +707,8 @@ async function start(
           if (status === "queued" && cause instanceof UnconfirmedCall) {
             return { status: "unconfirmed", error: "等待原单绑定恢复，未派发" };
           }
-          if (status === "unconfirmed" || (status === "running" && !item.stopping)) {
+          if (status === "unconfirmed" || (status === "running" && !item.stopping)
+            || (!status && cause instanceof UnconfirmedCall)) {
             return { status: "unconfirmed", error: "调用结果未确认，请按原身份核对" };
           }
           if (item.stopping) return { status: "cancelled", error: "已停止" };
@@ -579,11 +716,18 @@ async function start(
         },
       ).then(outcome => serial(async () => {
         active.delete(item);
+        if (outcome.status === "unconfirmed") {
+          // 排队等待发布期间，别的等待方可能已经接回同一调用并写入终态。
+          const at = JSON.stringify([batch.id, item.task.id]);
+          outcome = terminalOutcome(item, confirmed.get(at)) ?? outcome;
+          if (outcome.status === "unconfirmed") unresolved.set(at, { batch, item });
+        }
         item.outcome = outcome;
-        unresolved ||= outcome.status === "unconfirmed";
+        if (outcome.status !== "unconfirmed") delete item.stopping;
+        const ready = plan?.advance([item]);
         workChanged();
-        delete item.stopping;
         await publish("settle");
+        if (ready?.length) dispatch(batch, ready);
       })).catch(() => { /* 关闭时按调用快照接续；保存失败已锁死宿主 */ });
     }
     workChanged();
@@ -594,10 +738,11 @@ async function start(
     const tasks = batch.items.map(item => item.task);
     try {
       preflight(tasks, registry);
-      scheduler.check(tasks, registry, batch.id, batch.schedule);
+      scheduler.check(tasks, registry, batch.id, resourceSchedule(batch.schedule));
     } catch (error) {
       return error instanceof Error ? error.message : "整批预检失败";
     }
+    if (batch.schedule.relations) plans.set(batch, indexRelations(batch.items, batch.schedule.relations));
     batches.set(batch.id, batch);
   }
 
@@ -605,7 +750,7 @@ async function start(
     const error = stage(batch, bindings);
     if (error !== undefined) fail(400, error);
     await checkpoint("submit");
-    dispatch(batch, bindings);
+    dispatch(batch, batch.items, bindings);
     return view(batch);
   }
 
@@ -695,6 +840,12 @@ async function start(
       return cleanup(batch);
     }
     if (op === "rerun") {
+      const relations = batch.schedule.relations;
+      if (target !== undefined && relations && Object.hasOwn(relations, target)) {
+        const { dependsOn = [], observes = [] } = relations[target];
+        const names = [...dependsOn, ...observes];
+        if (names.length) fail(409, target + " 有前置项 " + names.join("、") + "，请整批重跑");
+      }
       if (items.some(unsettled)) fail(409, "仅可重跑已结算项");
       const versions = catalog.rerunVersions(batch.versions);
       const bindings = catalog.bindings(versions);
@@ -704,16 +855,35 @@ async function start(
       const next = randomUUID();
       return accept({
         id: next, rerun: true, digest: digest([id, next]), versions,
-        schedule: batch.schedule, items: items.map(({ task }) => ({ task })),
+        schedule: target === undefined ? batch.schedule : resourceSchedule(batch.schedule),
+        items: items.map(({ task }) => ({ task })),
       }, bindings);
     }
     if (op !== "pause" && op !== "resume" && op !== "stop") fail(400, "不支持的控制动作");
-    const selected = items.filter(i => !i.outcome && !i.stopping);
+    const selected = items.filter(i => !i.stopping && (!i.outcome || (op === "stop" && unsettled(i))));
     const scope = target === undefined ? batch : items[0];
     // 原项退出后仍可解除其暂停范围，不能把仍被引用的嵌套调用锁死。
     if (!selected.length && !(op === "resume" && scope.paused)) return view(batch);
     if (op === "stop") {
-      for (const item of selected) item.stopping = true;
+      const cancelled: Item[] = [];
+      for (const item of selected) {
+        if (item.outcome || active.has(item) || runtime.status(id, item.task.id)) {
+          item.stopping = true;
+        } else {
+          deferred.delete(item);
+          unavailable.delete(item);
+          item.outcome = { status: "cancelled", error: "已停止" };
+          cancelled.push(item);
+        }
+      }
+      // 整批先标记再传播，不能把同批正在取消的观察者当作新工作。
+      const ready = plans.get(batch)?.advance(cancelled);
+      workChanged();
+      if (cancelled.length) await publish(op);
+      else await checkpoint(op);
+      for (const item of selected) active.get(item)?.abort();
+      if (ready?.length) dispatch(batch, ready);
+      return view(batch);
     } else if (op === "pause") {
       scope.paused = true;
       scheduler.block(id, target);
@@ -722,7 +892,7 @@ async function start(
       scheduler.unblock(id, target);
     }
     await checkpoint(op);
-    if (op === "stop") for (const item of selected) active.get(item)?.abort();
+    if (op === "resume" && deferred.size) dispatch(batch, selected.filter(item => deferred.has(item)));
     return view(batch);
   }
 
@@ -1015,6 +1185,14 @@ async function start(
   }
   checkRules(rules.values(), { allowMissing: recovering });
   try {
+    const pendingChildren = new Set<string>();
+    for (const [at, fact] of confirmed) {
+      if (fact.status !== "running" && fact.status !== "queued") continue;
+      // 调用位置已经由 createRuntime 校验，嵌套位置的前两段是宿主批号和项名。
+      const path: string[] = JSON.parse(at);
+      if (path.length > 2) pendingChildren.add(JSON.stringify(path.slice(0, 2)));
+    }
+    for (const batch of batches.values()) reconcile(batch, pendingChildren);
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
     for (const batch of batches.values()) dispatch(batch);
     bindingsChanged();

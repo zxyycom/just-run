@@ -3,7 +3,7 @@
 托管服务保存整批请求后返回回执。客户端可以退出，也可以等待同一批工作。**已有提交号时先查原单**，停止等待不会取消已接管的工作。
 
 - 只托管项目中的某个动作：[将原命令绑定到实例](how-it-works.md#将原命令绑定到实例)。业务留在自己的进程且需与服务共用额度：[申请外部额度](#在外部进程执行只申请共享额度)。
-- 使用已有服务：[选择连接](#准备与连接) → [用动作提交和查询](#用动作提交和查询)或用 `global-jr batch` [查回执](#根据回执继续) · [传入文件与取件](#传入文件与取件)。
+- 使用已有服务：[选择连接](#准备与连接) → 用 `global-jr batch` 或[客户端动作](#用动作提交和查询)提交 → [按回执继续](#根据回执继续)。另见[一次提交有前置关系的任务](#一次提交有前置关系的任务)、[传入文件与取件](#传入文件与取件)。
 - 部署服务：[启动空实例](instances.md) → [接入项目、订阅和上报](attachments.md)。也可以[从已有配置启动](#本机示例)。另见[自动触发](#自动触发)、[管理服务](#管理服务)和[保存与恢复](#保存和恢复)。
 
 ## 准备与连接
@@ -32,7 +32,9 @@
 
 本例用配置直接绑定计数动作，适合受信的单用户环境。未设 `auth` 时，所有能直连端口的进程都能管理批次和关停服务；[项目接入和动态订阅默认禁用](instances.md#管理输入和受限上报)。
 
-准备好[全局入口](installation.md#运行-jr)，从本版 README 所在目录复制 [`examples/batch.yaml`](../examples/batch.yaml) 和 [`examples/plugins/count.mjs`](../examples/plugins/count.mjs) 到空工作目录，保留相对路径。在两个终端进入该工作目录。新建 `.local/service.yaml`，选用空闲回环端口：
+准备好[全局入口](installation.md#运行-jr)。普通批次从本版 README 所在目录复制 [`examples/batch.yaml`](../examples/batch.yaml) 和 [`examples/plugins/count.mjs`](../examples/plugins/count.mjs) 到空工作目录，保留相对路径。只试[有前置关系的批次](#一次提交有前置关系的任务)时，沿用[离线预览](request-syntax.md#离线预览计数示例)的工作目录和文件。
+
+在两个终端进入同一工作目录。新建 `.local/service.yaml`，选用空闲回环端口：
 
 ```yaml
 listen: '127.0.0.1:7310'
@@ -44,7 +46,9 @@ init:
     count: {module: ../examples/plugins/count.mjs, version: '1', uses: {cpu: 1}}
 ```
 
-先在一个终端前台运行 `global-jr serve .local/service.yaml`。`started: false` 表示端口已有服务，请换用空闲端口重试。确认 `started: true` 后保持运行，在另一个终端执行：
+在一个终端前台运行 `global-jr serve .local/service.yaml`。`started: false` 表示端口已有服务，请换用空闲端口重试。确认 `started: true` 后保持运行。
+
+在第二个终端选择[有前置关系的批次](#一次提交有前置关系的任务)，或按下面的命令试跑普通批次。所有示例试完后，用 `global-jr service shutdown --config .local/service.yaml` 关闭自己启动的实例。
 
 ```powershell
 global-jr batch submit --config .local/service.yaml --id trial examples/batch.yaml
@@ -52,16 +56,20 @@ global-jr batch wait --config .local/service.yaml trial
 global-jr batch status --config .local/service.yaml trial
 ```
 
-`submit` 返回 `id: "trial"` 表示服务已接管。核对 `wait` 返回的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。下一节可沿用这个服务。试用结束后，用 `global-jr service shutdown --config .local/service.yaml` 关闭自己启动的实例。
+`submit` 返回 `id: "trial"` 表示服务已接管。核对 `wait` 返回的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。
 
 ### 一次提交有前置关系的任务
 
-在[本机示例](#本机示例)的工作目录[保存并预览 `relations.yaml`](request-syntax.md#同批前置关系)，沿用上述计数服务。
+先[保存并预览 `relations.yaml`](request-syntax.md#离线预览计数示例)，再按[本机示例](#本机示例)确认计数服务已启动。以下示例用 `plan-1` 作为本次提交号。若已用过，提交前选定并记录新号，两条命令一起替换。
 
-1. 用新提交号执行一次 `global-jr batch submit --config .local/service.yaml --id plan-1 relations.yaml`。收到 `id: "plan-1"` 的回执即可退出客户端，保持服务运行。
-2. 稍后在同一目录运行 `global-jr batch wait --config .local/service.yaml plan-1`。按 `items` 中的项名核对：正常完成时 `prepare`、`first`、`second`、`cleanup`、`next` 的 `result` 分别为 2、5、6、3、4。
+```sh
+global-jr batch submit --config .local/service.yaml --id plan-1 relations.yaml
+global-jr batch wait --config .local/service.yaml plan-1
+```
 
-若 `prepare` 成功后 `first` 失败，`second` 仍可继续。等 `second` 也结束，服务就能派发 `cleanup`。即使清理成功，`next` 仍因 `first` 失败而[被阻断](#根据回执继续)。
+收到 `id: "plan-1"` 的回执后，客户端即可退出。服务会自行派发后续项，稍后可在原目录单独执行第二条命令。按 `items[].id` 查结果：正常完成时五项均为 `done`，`prepare`、`first`、`second`、`cleanup`、`next` 的 `result` 依次为 2、5、6、3、4。
+
+**按同一计划判断失败的影响**：若 `prepare` 成功而 `first` 失败，`next` 会立即[被阻断](#前置项尚未结束或已失败)。`second` 仍可继续；等两项工作都结束，`cleanup` 仍可执行。若失败的是 `prepare`，`cleanup` 也会被阻断。
 
 ## 用动作提交和查询
 
@@ -88,7 +96,7 @@ run:
 
 进入 `app/`，用 `global-jr preview send.yaml` 核对外层动作和输入，再用 `global-jr run send.yaml` 提交。返回数组首项的 `result` 是回执，`id` 为 `trial-text`，其中 `items[0].status` 为 `done`，`items[0].result` 为 `5`。
 
-本地只调用 `$svc.request`，预览不会验证服务端的 `$count`。若改用 `batch submit`，只交内层业务请求（这里是 `run: {$count: hello}`），不要提交整份 `send.yaml`。
+本地预览只检查 `$svc.request` 的外层调用。提交[有前置关系的批次](#一次提交有前置关系的任务)时，把 `request` 的值换成 `relations.yaml` 的完整内容（含 `tasks` 和 `schedule`），并使用新提交号。若改用 `batch submit`，只交内层业务请求文件。
 
 | 需求 | 输入与返回 |
 | --- | --- |
@@ -125,21 +133,28 @@ run:
 | `done` | 读取 `result`，需要文件时[按摘要取件](#传入文件与取件) |
 | `failed`、`cancelled` | 已失败或已取消。重跑前先确认允许再次外发 |
 
-**有[同批前置关系](request-syntax.md#同批前置关系)时**，`queued` 也可能是在等前置项。暂停、重试中、等待取消确认和 `unconfirmed` 都不算结束。`dependsOn` 中任一项失败或确认取消，等待方不执行，回执记为 `failed`，`error` 指出直接阻断它的前置项名。对 `observes` 来说，被阻断的项也已结束。
+### 前置项尚未结束或已失败
 
-以下控制命令省略项名时作用于整批：
+有[同批前置关系](request-syntax.md#同批前置关系)时，按原请求找到等待方列出的前置项，再按 `items[].id` 查各项状态：
+
+- **仍在等**：前置项暂停、重试中、等待取消确认或 `unconfirmed` 时，等它结束的项仍可能显示 `queued`。即使 `wait` 已因批次暂停或受理不明而返回，也要先处理前置项，再查原号。
+- **已被阻断**：等待方未执行，状态为 `failed`，`error` 指出直接阻断它的前置项。沿该项继续查找失败或取消的原因。被阻断的项已经结算，满足其他项对它的 `observes` 条件。
+
+### 暂停、停止和重跑
+
+以下命令接在 `global-jr batch` 后，沿用原连接和权限。省略项名时作用于整批：
 
 - `pause trial second` 阻止新派发和新增占用，不中止运行中的动作。共享调用只有在所有当前等待者都暂停时才受阻。恢复整批不会解除逐项暂停，也不会恢复管理员暂停的池。
-- `stop trial second` 请求停止，等收尾后再查结算。整批 `stop` 后不再启动后续项，包括只等前项结束的清理动作。
-- `rerun trial second` 为已结算项创建**新批次和根调用**。原绑定须可用且授权仍有效，子调用仍可按键复用。动态接入的动作换版或退出后，旧回执仍可查，重跑不能恢复已撤销的权限。
+- `stop trial second` 请求停止一项。等确认取消后，观察该项结束的任务仍可继续。整批 `stop` 会阻止所有尚未启动的项，包括清理项。
+- `rerun trial second` 为已结算且没有前置的项创建新批次和根调用。原绑定须可用且授权仍有效，子调用仍可按键复用。动态接入的动作换版或退出后，旧回执仍可查，重跑不能恢复已撤销的权限。
 
-以[前置关系示例](#一次提交有前置关系的任务)为例，重跑获准后按新号取结果，原回执不变：
+以[计数计划](#一次提交有前置关系的任务)为例，先取得重跑授权，确认所选项都已结算。重跑成功后按返回的新号查结果，原回执不变。
 
-| 命令 | 结果 |
-| --- | --- |
-| `rerun plan-1` | 整批重跑，新批次保留原关系 |
-| `rerun plan-1 cleanup` | 有前置就拒绝单独重跑并列出前置项，即使它们都已成功 |
-| `rerun plan-1 prepare` | 无前置，可单独重跑。新批次只含 `prepare`，不带原关系 |
+| 重跑范围 | 命令（接在 `global-jr batch` 后） | 结果 |
+| --- | --- | --- |
+| 整批 | `rerun --config .local/service.yaml plan-1` | 新批次保留原关系 |
+| 有前置的单项 | `rerun --config .local/service.yaml plan-1 cleanup` | 拒绝并列出前置项，即使它们都已成功 |
+| 无前置的单项 | `rerun --config .local/service.yaml plan-1 prepare` | 新批次只含 `prepare`，不带原关系 |
 
 ## 传入文件与取件
 
@@ -378,7 +393,10 @@ global-jr service manage --config .local/monitor.yaml inspect
 
 1. **先保留现场，再用原配置启动**。缺主文件但仍有增量、缺少配套增量、提交位置冲突、序号断裂、摘要错误或缺少 `faults` 快照都会阻止恢复。写入失败也会中止派发。先排查存储与独占写入方，核对写入版本和最后一组完整备份；勿删状态重开。保存失败不能证明上游未受理。
 2. **查绑定**。用 `service manage inspect` 查 `plugins`。`active` 表示新提交选用的绑定，`available` 表示已加载。未结算项所需的原件缺失或摘要不符时，补齐原件后再重启；同名同版不能代替原实现。其他可用绑定仍可工作。
-3. **查原批次**。已结算项直接查回执，不必重载旧实现。服务按已保存的结算结果恢复[同批前置关系](request-syntax.md#同批前置关系)，自动继续派发就绪项，无需重新提交。中断的外部工作凭 `resume(progress, ctx)` 接续；缺少依据时按 `unconfirmed` 核对原单并保留占用。动态等待按[原申请号和目标](plugins.md#排队与撤销)接回，停机不重置截止时间；已到期的等待按撤销处理。公开进度可合并更新，不能替代插件保存的接续信息。
+3. **查原批次**。服务依据保存的计划和结算结果继续派发就绪项。按原号[核对等待或阻断原因](#前置项尚未结束或已失败)，无需重新提交。
+   - 已结算项直接查回执，不必重载旧实现。
+   - 中断的外部工作凭 `resume(progress, ctx)` 接续。缺少依据时按 `unconfirmed` 核对原单并保留占用。公开进度可合并更新，不能替代插件保存的接续信息。
+   - 动态等待按[原申请号和目标](plugins.md#排队与撤销)接回，停机不重置截止时间；已到期的等待按撤销处理。
 4. **查触发进度**。服务保存批次和触发进度后才派发，重启按规则修订和对象接续。清理批次不重置上报序号。配置规则首次启动即启用；恢复没有触发记录的旧快照时先保持停用，管理员核对后用 `enable-trigger` 启用。同一修订保留暂停或停用状态；改变规则或动作授权会产生新修订。
 
 Generate 的 `sending` 表示已保存外发意图，不能证明上游已受理，也不能据此重发。[公开动作](../plugins/generate/README.md#托管生成)在 `sending` 或 `unknown` 阶段没有尝试号，须核对原单；[回环示例的 createGenerate](../examples/generate/README.md#按阶段接续)另存本地 `attempt`，可交给受信回调对账。

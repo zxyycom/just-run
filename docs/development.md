@@ -142,7 +142,6 @@ try {
 | 数据交接与调用成本 | [`node workflows/handoff.ts`](../workflows/handoff.ts) 对照传值、借用、增量与漏报恢复；[分开测量](#测量交接与绑定成本)外部调用、回执、编码和 Worker |
 | Python/Rust 互查原单 | [`node workflows/clients.ts`](../workflows/clients.ts) 提取[文档](clients.md)中首个 `python`、`toml`、`rust` 代码块，在临时目录离线装包、编译并用回环服务互查。需 Python 3.11+、pip、venv、预装的[构建依赖](../clients/python/pyproject.toml)及支持 2024 edition 的 Rust、Cargo 和离线依赖缓存 |
 | 服务回执与中断恢复 | [`node workflows/service.ts`](../workflows/service.ts) · [`node workflows/project-host.ts`](../workflows/project-host.ts)（需要 Bun） |
-| [同批前置关系](request-syntax.md#同批前置关系) | [`node workflows/relations.ts`](../workflows/relations.ts) 在临时目录用进程内宿主对照 `tasks` 和 `variants`，验证自动派发、失败清理、阻断、取消、重启接续与重跑 |
 | 跨项目提交、同版重载与触发 | [`node workflows/service-client.ts`](../workflows/service-client.ts) · [`node workflows/host-bindings.ts`](../workflows/host-bindings.ts) · [`node workflows/host-triggers.ts`](../workflows/host-triggers.ts) |
 | 空实例与接入 | [`node workflows/instances.ts`](../workflows/instances.ts) 核对启停、身份和受限上报；[`node workflows/attachments.ts`](../workflows/attachments.ts) 核对预览、授权、开发重载与退出 |
 | 按需启动与安全闲退 | [`node workflows/idle.ts`](../workflows/idle.ts) 用测试时钟和临时回环实例检查保活、健康检查不续期、检查点故障、手动常驻和重启续查 |
@@ -195,7 +194,8 @@ try {
 | 准入和控制 | [scheduled](../workflows/scheduled.ts) 查旧通知接口和共享等待者；[quota-usage](../workflows/quota-usage.ts) 查优先级、互等、撤销与降额；[host-usage](../workflows/host-usage.ts) 从宿主管理入口查暂停、撤销和组合子批 |
 | 兼容与接续 | [recover](../workflows/recover.ts) 对照旧零容量快照与新申请，核对重启不重置截止时间、丢失获配通知不重扣 |
 | 实例与动作共池 | [instance-usage](../workflows/instance-usage.ts) 查共享、取消、关闭和未确认释放；[embed-runtime](../workflows/embed-runtime.ts) 查包外示例和类型 |
-| 宿主提交与恢复 | [store](../workflows/store.ts) 查独占、缺段、损坏和换代中断；[persistence](../workflows/persistence.ts) 查原单接续和外发次数；[persistence-cost](../workflows/persistence-cost.ts) 对照完整与增量保存 |
+| [同批前置关系](request-syntax.md#同批前置关系) | [relations](../workflows/relations.ts) 用进程内宿主对照 `tasks` 和 `variants`，核对预览与接管校验、无人查询时的派发、失败阻断与清理、单项和整批停止、重启接续与重跑 |
+| 宿主提交与恢复 | [store](../workflows/store.ts) 查关系计划变更后的快照一致性、独占、缺段、损坏和换代中断；[persistence](../workflows/persistence.ts) 查原单接续和外发次数；[persistence-cost](../workflows/persistence-cost.ts) 对照完整与增量保存 |
 
 按[工作量优先](#核对工作量与性能)读数：争用时先对齐获配次序、次数和最终占用，再比较 `attempts` 和 `checksIncludingInitial`。内核样本的 `checks` 不含 JR 的初次派发。保存时先核对恢复内容，再分开比较稳态写入字节、含初始和关闭快照的总量、编码、保存与重开耗时。减少写入不等于省去宿主构造和比较完整快照的成本。
 

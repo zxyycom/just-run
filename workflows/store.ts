@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { mock, test } from "node:test";
+import { complete } from "../src/store-snapshot.ts";
 import { lockStore, openStore, prepareSnapshot } from "../src/store.ts";
 
 const temporary = () => mkdtempDisposable(join(tmpdir(), "jr-store-"));
@@ -27,34 +28,25 @@ async function copyRunning(source: string, target: string) {
   return segment(target);
 }
 
-test("结算复用不可变关系，换单后的增量仍还原为同一份完整快照", async () => {
-  await using dir = await temporary();
-  const path = join(dir.path, "state");
-  const store = await openStore(path);
+test("结算不重读不可变关系，替换、重排和清空后快照与完整 v1 一致", () => {
+  const clean = { observes: ["工作"] };
   let reads = 0;
-  const plan = { get clean() { reads++; return { observes: ["工作"] }; } };
+  const plan = { get clean() { reads++; return clean; } };
   const other = { clean: { dependsOn: ["准备"] } };
-  let previous: ReturnType<typeof prepareSnapshot> | undefined;
-  try {
-    for (const [step, plans] of [[plan], [plan], [other], [other, plan], [plan, other], undefined].entries()) {
-      const data = { plans, step };
-      const next = prepareSnapshot(data, previous);
-      if (step === 0) assert.equal(reads, 1);
-      if (step === 1) assert.equal(reads, 0, "只变进度时不再读取关系");
-      await store.saveSnapshot(next);
-      previous = next;
-      const copy = join(dir.path, "copy-" + step);
-      await copyRunning(path, copy);
-      const restored = await openStore(copy);
-      try {
-        assert.deepEqual(restored.saved, v1(data));
-      } finally {
-        await restored.close();
-      }
-      reads = 0;
-    }
-  } finally {
-    await store.close();
+  const first = prepareSnapshot({ plans: [plan], step: 0 });
+  assert(reads > 0, "首次编码须触达关系探针");
+  reads = 0;
+  const settled = prepareSnapshot({ plans: [plan], step: 1 }, first);
+  assert.equal(reads, 0, "只改变进度时不应重新遍历关系");
+  assert.deepEqual(JSON.parse(complete(settled)), v1({ plans: [{ clean }], step: 1 }));
+
+  // 后缀替换时保留首项和长度，不能只凭它们复用旧计划。
+  const replacement = { clean: { observes: ["复核"] } };
+  let previous = settled;
+  for (const plans of [[plan, other], [plan, replacement], [replacement, plan], [replacement], undefined]) {
+    const data = { plans, step: 2 };
+    previous = prepareSnapshot(data, previous);
+    assert.deepEqual(JSON.parse(complete(previous)), v1(data));
   }
 });
 
@@ -260,18 +252,28 @@ test("正文刷盘后改名失败：恢复不能采纳完整但未发布的增�
   await using dir = await temporary();
   const path = join(dir.path, "state");
   const store = await openStore(path);
-  const next = prepareSnapshot({ order: 17, page: 2 });
-  await store.saveSnapshot(prepareSnapshot({ order: 17, page: 1 }));
+  const plan = { clean: { observes: ["工作"] } };
+  const first = prepareSnapshot({ plans: [{ setup: { dependsOn: ["建单"] } }], page: 0 });
+  const replacement = prepareSnapshot({ plans: [plan], page: 1 }, first);
+  const committed = { plans: [plan], page: 2 };
+  const settled = prepareSnapshot(committed, replacement);
+  await store.saveSnapshot(first);
+  await store.saveSnapshot(replacement);
+  await store.saveSnapshot(settled);
+  const next = prepareSnapshot({ plans: [{ clean: { dependsOn: ["准备"] } }], page: 3 }, settled);
   const prior = await segment(path);
+  const published = await readFile(prior, "utf8");
   try {
     await rejectRename(prior, () => store.saveSnapshot(next));
   } finally {
     await assert.rejects(store.close(), /保存失败/);
   }
-  assert((await readFile(prior, "utf8")).endsWith("\n"), "必须确实写出了完整记录");
+  const appended = (await readFile(prior, "utf8")).slice(published.length);
+  assert(appended.endsWith("\n"), "故障发生前须已写完换单记录");
+  assert.doesNotThrow(() => JSON.parse(appended), "未发布的增量本身须是完整记录");
   const recovered = await openStore(path);
   try {
-    assert.deepEqual(recovered.saved, v1({ order: 17, page: 1 }));
+    assert.deepEqual(recovered.saved, v1(committed));
   } finally {
     await recovered.close();
   }

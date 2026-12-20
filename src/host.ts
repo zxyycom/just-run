@@ -10,8 +10,10 @@ import { isCatalogState, openCatalog, type CatalogState, type Versions } from ".
 import { readDocument } from "./config.ts";
 import { readFaultState, type FaultState } from "./faults.ts";
 import { createHostTriggers, type TriggerHost } from "./host-triggers.ts";
-import { object, type Binding, type Json, type Quotas, type Registry, type Schedule, type Task } from "./model.ts";
-import { readRelations, validateRelations } from "./relations.ts";
+import {
+  isStringArray, object, type Binding, type CallStatus, type Json, type Quotas, type Registry, type Schedule, type Task,
+} from "./model.ts";
+import { predecessors, readRelations, validateRelations, type Relations } from "./relations.ts";
 import { expandRequest, readQuotas } from "./request.ts";
 import { compileResourceDemand } from "./resource-policy.ts";
 import { createRuntime, UnconfirmedCall, type Call } from "./runtime.ts";
@@ -20,7 +22,8 @@ import { openStore, prepareSnapshot } from "./store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 
 type Operation = "pause" | "resume" | "stop" | "rerun" | "cleanup";
-type Outcome = { status: "done"; result: Json } | { status: "failed" | "cancelled" | "unconfirmed"; error: string };
+type Terminal = { status: "done"; result: Json } | { status: "failed" | "cancelled"; error: string };
+type Outcome = Terminal | { status: "unconfirmed"; error: string };
 type Status = "queued" | "running" | "paused" | Outcome["status"];
 type Item = { task: Task; paused?: boolean; stopping?: boolean; outcome?: Outcome };
 type Batch = {
@@ -28,6 +31,9 @@ type Batch = {
   paused?: boolean; rerun?: boolean;
   trigger?: { name: string; object: string; round: number; at: number };
 };
+type HostedItem = { batch: Batch; item: Item };
+type Settlement = HostedItem & { outcome: Outcome };
+type SharedSettlement = HostedItem & { at: string; outcome: Terminal };
 type Saved = {
   limits: Quotas; catalog: CatalogState; batches: Batch[]; calls: Json;
   scheduler: unknown; faults: unknown; triggers?: unknown; subscriptions?: Json[];
@@ -90,8 +96,24 @@ export function idleGuard(timeoutMs: number, expire: () => void, clock = monoton
 }
 type Idle = ReturnType<typeof idleGuard>;
 
+function position(batchId: string, itemId: string) {
+  return JSON.stringify([batchId, itemId]);
+}
+
 function unsettled({ outcome }: Item) {
   return !outcome || outcome.status === "unconfirmed";
+}
+
+function finish(item: Item, outcome: Terminal) {
+  item.outcome = outcome;
+  delete item.stopping;
+}
+
+const stopped = Object.freeze({ status: "cancelled", error: "已停止" } as const);
+const unconfirmedCall = Object.freeze({ status: "unconfirmed", error: "调用结果未确认，请按原身份核对" } as const);
+
+function callFailed(item: Item): Terminal {
+  return { status: "failed", error: "$" + item.task.action + " 调用失败" };
 }
 
 // 关系只属于托管计划，不传入调度票、组合子批或共享调用的原单策略。
@@ -100,29 +122,27 @@ function resourceSchedule({ relations, ...policy }: Schedule) {
 }
 
 // 剩余计数和反向索引均可从计划和终态重建。按项的声明顺序登记同一前置的后继。
-function indexRelations(items: Item[], relations: NonNullable<Schedule["relations"]>) {
+function indexRelations(items: readonly Item[], relations: Relations) {
   const waiting = new Map<Item, number>();
   const successors = new Map<string, { item: Item; required: boolean }[]>();
   for (const item of items) {
     const id = item.task.id;
     if (!Object.hasOwn(relations, id) || !unsettled(item)) continue;
     let count = 0;
-    for (const kind of ["dependsOn", "observes"] as const) {
-      for (const name of relations[id][kind] ?? []) {
-        let edges = successors.get(name);
-        if (!edges) successors.set(name, edges = []);
-        edges.push({ item, required: kind === "dependsOn" });
-        count++;
-      }
+    for (const { kind, id: source } of predecessors(relations[id])) {
+      const edges = successors.get(source);
+      const edge = { item, required: kind === "dependsOn" };
+      if (edges) edges.push(edge);
+      else successors.set(source, [edge]);
+      count++;
     }
     if (count) waiting.set(item, count);
   }
-
   // 失败可以提前确定阻断。阻断也是终态，迭代处理长链，观察者仍逐项等齐。
-  function advance(settled: Item[]) {
+  function advance(changed: readonly Item[]) {
+    const settled = changed.filter(item => !unsettled(item));
     const ready: Item[] = [];
     for (const source of settled) {
-      if (unsettled(source)) continue;
       const id = source.task.id;
       waiting.delete(source);
       const edges = successors.get(id);
@@ -132,7 +152,7 @@ function indexRelations(items: Item[], relations: NonNullable<Schedule["relation
         const left = waiting.get(item);
         if (!left || item.outcome) continue;
         if (required && source.outcome?.status !== "done") {
-          item.outcome = { status: "failed", error: "前置项 " + id + " 未成功，已阻断" };
+          finish(item, { status: "failed", error: "前置项 " + id + " 未成功，已阻断" });
           settled.push(item);
         } else if (left === 1) {
           waiting.delete(item);
@@ -142,14 +162,40 @@ function indexRelations(items: Item[], relations: NonNullable<Schedule["relation
     }
     return ready;
   }
-  advance(items.filter(item => !unsettled(item)));
-  return { waiting, advance };
+  advance(items);
+  return { waiting: (item: Item) => waiting.has(item), advance };
 }
 
-function terminalOutcome(item: Item, fact?: Call["state"]): Outcome | undefined {
-  if (fact?.status === "done") return { status: "done", result: fact.result };
-  if (fact?.status === "cancelled") return { status: "cancelled", error: "已停止" };
-  if (fact?.status === "failed") return { status: "failed", error: "$" + item.task.action + " 调用失败" };
+function terminalOutcome(item: Item, fact?: Call["state"]): Terminal | undefined {
+  if (!fact) return;
+  const { status } = fact;
+  switch (status) {
+    case "done": return { status: "done", result: fact.result };
+    case "cancelled": return stopped;
+    case "failed": return callFailed(item);
+    case "unconfirmed": case "queued": case "running": return;
+    default: throw new Error("未知调用状态：" + (status satisfies never));
+  }
+}
+
+// 调用可能已结算，但进程在宿主写回执前退出。求键时根记录也可能尚未建立。
+function recoveredOutcome(item: Item, fact: Call["state"] | undefined, pendingChild: boolean): Outcome | undefined {
+  const terminal = terminalOutcome(item, fact);
+  if (terminal) return terminal;
+  if (item.stopping) return { status: "unconfirmed", error: "停止中断，须核对原调用" };
+  if (fact?.status === "unconfirmed") return unconfirmedCall;
+  // 只有可接续的原调用或同位置的在途子调用，才允许重进待核对项。
+  if (!fact && !pendingChild) return item.outcome;
+}
+
+// 当前等待者退出时，共享调用可能仍在运行；不能把等待者的停止直接套到原单上。
+function rejectedOutcome(item: Item, status: CallStatus | undefined, cause: unknown): Outcome {
+  if (status === "queued" && cause instanceof UnconfirmedCall) {
+    return { status: "unconfirmed", error: "等待原单绑定恢复，未派发" };
+  }
+  if (status === "unconfirmed" || (status === "running" && !item.stopping)
+    || (status === undefined && cause instanceof UnconfirmedCall)) return unconfirmedCall;
+  return item.stopping ? stopped : callFailed(item);
 }
 
 function fail(statusCode: number, message: string): never {
@@ -169,7 +215,7 @@ function sequenceTable(value: unknown): value is Record<string, number> {
 function saveBatches(active: Versions, batches: Iterable<Batch>) {
   const index = new Map<Versions, number>([[active, 0]]);
   const revisions: Versions[] = [];
-  const plans: NonNullable<Schedule["relations"]>[] = [];
+  const plans: Relations[] = [];
   const rows = Array.from(batches, batch => {
     let id = index.get(batch.versions);
     if (id === undefined) {
@@ -223,10 +269,17 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
     }
     const plan = batch.schedule.relations;
     if (plan !== undefined) {
-      if (!Array.isArray(plans) || typeof plan !== "number" || !Number.isSafeInteger(plan) || !object(plans[plan])) {
+      if (!plans || typeof plan !== "number" || !Number.isSafeInteger(plan) || plan < 0 || plan >= plans.length) {
         throw new Error("批次引用的关系计划不存在");
       }
-      batch.schedule.relations = plans[plan];
+      const itemIds = new Set<string>();
+      for (const { task } of batch.items) {
+        if (itemIds.has(task.id)) throw new Error(batch.id + "：托管快照中任务项重复：" + task.id);
+        itemIds.add(task.id);
+      }
+      const relations = readRelations(plans[plan]);
+      validateRelations(itemIds, relations);
+      batch.schedule.relations = relations;
     }
     if (!inline) {
       const id = batch.versions;
@@ -361,7 +414,7 @@ async function start(
     for (const { id, versions, items } of batches.values()) {
       for (const item of items) {
         if (expanded.has(versions)) break;
-        if (!unsettled(item) && (!held.size || !held.has(JSON.stringify([id, item.task.id])))) continue;
+        if (!unsettled(item) && (!held.size || !held.has(position(id, item.task.id)))) continue;
         const { action, input } = item.task;
         yield [action, versions[action]];
         const root = catalog.lookup(action, versions[action]);
@@ -400,19 +453,13 @@ async function start(
   if (initial.some(call => call.childBatchOf !== undefined && batches.has(call.callId))) {
     throw new Error("托管快照中提交号与内部组合子批冲突");
   }
-  const unresolved = new Map<string, { batch: Batch; item: Item }>();
-  let confirmed = callsByPosition(initial, idle);
+  const unresolved = new Map<string, HostedItem>();
+  let confirmed = indexCalls(initial).calls;
   const plans = new WeakMap<Batch, ReturnType<typeof indexRelations>>();
   for (const batch of batches.values()) {
-    if (batch.schedule.relations !== undefined) {
-      const ids = new Set(batch.items.map(item => item.task.id));
-      if (ids.size !== batch.items.length) throw new Error(batch.id + "：托管快照中任务项重复");
-      batch.schedule.relations = readRelations(batch.schedule.relations);
-      validateRelations(ids, batch.schedule.relations);
-    }
     for (const { task, outcome } of batch.items) {
       if (outcome?.status !== "done") continue;
-      const fact = confirmed.get(JSON.stringify([batch.id, task.id]));
+      const fact = confirmed.get(position(batch.id, task.id));
       if (fact?.status !== "done" || !isDeepStrictEqual(fact.result, outcome.result)) {
         throw new Error("完成回执与原调用结果不一致");
       }
@@ -522,7 +569,10 @@ async function start(
       // 暂停是在线核对完整快照的边界；其余变更只等本次增量提交。
       writing = store.saveSnapshot(snapshot, { checkpoint: kind === "pause" || kind === "close" || kind === "idle" }).then(async () => {
         savedRevision = data.scheduler.state.revision;
-        confirmed = callsByPosition(data.calls, idle);
+        const { calls, settled } = indexCalls(data.calls);
+        confirmed = calls;
+        // 保存可能正在控制队列内，不能在这里等待下一次串行结算。
+        if (settled.length) void serial(() => reconcileShared(settled)).catch(() => { /* 关闭时由原单恢复 */ });
         notify(kind);
         if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings(data.calls));
       });
@@ -569,24 +619,24 @@ async function start(
   }
 
   function callsByItem(rows: ReturnType<typeof scheduler.inspect>) {
-    return Map.groupBy(rows, row => JSON.stringify([row.batchId, row.id]));
+    return Map.groupBy(rows, row => position(row.batchId, row.id));
   }
 
   function view(batch: Batch, index = callsByItem(scheduler.inspect(new Set([batch.id])))) {
     const { id } = batch;
-    const waiting = plans.get(batch)?.waiting;
+    const plan = plans.get(batch);
     const statuses = new Set<Status>();
     const items = batch.items.map(item => {
       const { task, paused } = item;
       const error = unavailable.get(item);
       const outcome = error ? { status: "unconfirmed" as const, error } : item.outcome;
-      const position = JSON.stringify([id, task.id]);
-      const calls = index.get(position) ?? [];
-      const fact = confirmed.get(position);
+      const at = position(id, task.id);
+      const calls = index.get(at) ?? [];
+      const fact = confirmed.get(at);
       const running = fact?.status === "running" || calls.some(call => call.status === "running");
       const status: Status = outcome?.status ?? (batch.paused || paused ? "paused" : running ? "running" : "queued");
       // 等前置的项仍显示 queued，但不能让 wait 一直越过真正的暂停或待核对项。
-      if (status !== "queued" || !waiting?.has(item)) statuses.add(status);
+      if (status !== "queued" || !plan?.waiting(item)) statuses.add(status);
       return { id: task.id, action: task.action, version: catalog.publicVersion(task.action, batch.versions[task.action]), status,
         ...structuredClone(outcome), reasons: calls.flatMap(c => c.reasons),
         ...(fact?.report !== undefined ? { progress: structuredClone(fact.report) } : {}) };
@@ -597,78 +647,83 @@ async function start(
   }
 
   // 同键调用可由别批甚至嵌套位置接回。复用已落盘的位置索引，只通知仍待核对的根项。
-  function callsByPosition(snapshot: readonly Call[], idle?: Idle) {
+  function indexCalls(snapshot: readonly Call[]) {
     const calls = new Map<string, Call["state"] & { report?: Json }>();
-    const settled: string[] = [];
+    const settled: SharedSettlement[] = [];
     let queued = false, running = false, unconfirmed = false;
     for (const { state, positions, report } of snapshot) {
       queued ||= state.status === "queued";
       running ||= state.status === "running";
       unconfirmed ||= state.status === "unconfirmed";
       const fact = { ...state, report };
-      const terminal = state.status === "done" || state.status === "failed" || state.status === "cancelled";
       for (const at of Object.keys(positions)) {
         calls.set(at, fact);
-        if (terminal && unresolved.has(at)) settled.push(at);
+        if (!unresolved.size) continue;
+        const waiting = unresolved.get(at);
+        if (!waiting) continue;
+        const outcome = terminalOutcome(waiting.item, state);
+        if (outcome) settled.push({ ...waiting, at, outcome });
       }
     }
     idle?.block("queued", queued);
     idle?.block("running", running);
     idle?.block("unconfirmed", unconfirmed);
-    // 保存可能正在控制队列内，不能在这里等待下一次串行结算。
-    if (settled.length) void serial(() => reconcileShared(settled)).catch(() => { /* 关闭时由原单恢复 */ });
-    return calls;
+    return { calls, settled };
   }
 
-  async function reconcileShared(positions: string[]) {
-    const settled = new Map<Batch, Item[]>();
-    for (const at of positions) {
-      const waiting = unresolved.get(at);
-      if (!waiting) continue;
-      const { batch, item } = waiting;
-      const outcome = terminalOutcome(item, confirmed.get(at));
-      if (!outcome) continue;
+  function reconcileShared(settled: readonly SharedSettlement[]) {
+    // 多份在途快照可能包含同一终态。只接回仍在等该位置的原项。
+    const changes = settled.filter(({ at, item }) => unresolved.get(at)?.item === item);
+    for (const { at, item } of changes) {
       unresolved.delete(at);
       unavailable.delete(item);
-      delete item.stopping;
-      item.outcome = outcome;
-      let group = settled.get(batch);
-      if (!group) settled.set(batch, group = []);
-      group.push(item);
     }
-    if (!settled.size) return;
-    const ready = new Map<Batch, Item[]>();
-    for (const [batch, items] of settled) {
-      const next = plans.get(batch)?.advance(items);
-      if (next?.length) ready.set(batch, next);
+    if (changes.length) return settle(changes);
+  }
+
+  function recordOutcome(batch: Batch, item: Item, outcome: Outcome) {
+    if (outcome.status === "unconfirmed") {
+      item.outcome = outcome;
+      unresolved.set(position(batch.id, item.task.id), { batch, item });
+    } else finish(item, outcome);
+  }
+
+  // 先确认同一轮的所有回执，再按批推进关系。保存失败或关闭时不派发后继。
+  async function settle(changes: readonly Settlement[]) {
+    let groups: Map<Batch, Item[]> | undefined;
+    for (const { batch, item, outcome } of changes) {
+      recordOutcome(batch, item, outcome);
+      if (outcome.status === "unconfirmed" || !plans.has(batch)) continue;
+      groups ??= new Map();
+      const items = groups.get(batch);
+      if (items) items.push(item);
+      else groups.set(batch, [item]);
+    }
+    const ready: { batch: Batch; items: Item[] }[] = [];
+    for (const [batch, changed] of groups ?? []) {
+      const items = plans.get(batch)?.advance(changed);
+      if (items?.length) ready.push({ batch, items });
     }
     workChanged();
     await publish("settle");
-    for (const [batch, items] of ready) dispatch(batch, items);
+    for (const { batch, items } of ready) dispatch(batch, items);
+  }
+
+  function prepareRelations(batch: Batch) {
+    const { relations } = batch.schedule;
+    if (relations) plans.set(batch, indexRelations(batch.items, relations));
   }
 
   function reconcile(batch: Batch, pendingChildren: ReadonlySet<string>) {
     scheduler.policyFor(batch.id, resourceSchedule(batch.schedule));
     for (const item of batch.items) {
       if (!unsettled(item)) continue;
-      const at = JSON.stringify([batch.id, item.task.id]);
-      const fact = confirmed.get(at);
-      // 调用可能已结算，但进程在宿主写回执前退出。恢复时直接采纳已确认事实。
-      const outcome = terminalOutcome(item, fact);
-      if (outcome) {
-        item.outcome = outcome;
-        delete item.stopping;
-      } else if (item.stopping) {
-        item.outcome = { status: "unconfirmed", error: "停止中断，须核对原调用" };
-      } else if (fact?.status === "unconfirmed") {
-        item.outcome = { status: "unconfirmed", error: "调用结果未确认，请按原身份核对" };
-      } else if (fact || pendingChildren.has(at)) {
-        // 求键时根记录尚未建立。仅有同位置在途子调用时，才可重进待核对的求键。
-        delete item.outcome;
-      }
-      if (item.outcome?.status === "unconfirmed") unresolved.set(at, { batch, item });
+      const at = position(batch.id, item.task.id);
+      const outcome = recoveredOutcome(item, confirmed.get(at), pendingChildren.has(at));
+      if (outcome) recordOutcome(batch, item, outcome);
+      else if (item.outcome) delete item.outcome;
     }
-    if (batch.schedule.relations) plans.set(batch, indexRelations(batch.items, batch.schedule.relations));
+    prepareRelations(batch);
   }
 
   function dispatch(batch: Batch, candidates: Item[] = batch.items, bindings?: Registry) {
@@ -676,7 +731,7 @@ async function start(
     const plan = plans.get(batch);
     const policy = scheduler.registeredPolicy(batch.id) ?? scheduler.policyFor(batch.id, resourceSchedule(batch.schedule));
     for (const item of candidates) {
-      if (item.outcome || item.stopping || active.has(item) || plan?.waiting.has(item) || unavailable.has(item)) continue;
+      if (item.outcome || item.stopping || active.has(item) || plan?.waiting(item) || unavailable.has(item)) continue;
       // 还没进入运行时的项连求键也要等恢复；已有票据/共享等待者仍须按原身份接回。
       if (plan && (batch.paused || item.paused) && !runtime.status(batch.id, item.task.id)) {
         deferred.add(item);
@@ -687,7 +742,7 @@ async function start(
       const error = missing(item.task, bindings, batch.versions, catalog);
       if (error) {
         unavailable.set(item, error);
-        if (runtime.status(batch.id, item.task.id)) unresolved.set(JSON.stringify([batch.id, item.task.id]), { batch, item });
+        if (runtime.status(batch.id, item.task.id)) unresolved.set(position(batch.id, item.task.id), { batch, item });
         continue;
       }
       const controller = new AbortController();
@@ -702,32 +757,15 @@ async function start(
       const work = runtime.run([item.task], batch.id, controller.signal, policy, registry);
       void work.then<Outcome, Outcome>(
         ([{ result }]) => ({ status: "done", result }),
-        cause => {
-          const status = runtime.status(batch.id, item.task.id);
-          if (status === "queued" && cause instanceof UnconfirmedCall) {
-            return { status: "unconfirmed", error: "等待原单绑定恢复，未派发" };
-          }
-          if (status === "unconfirmed" || (status === "running" && !item.stopping)
-            || (!status && cause instanceof UnconfirmedCall)) {
-            return { status: "unconfirmed", error: "调用结果未确认，请按原身份核对" };
-          }
-          if (item.stopping) return { status: "cancelled", error: "已停止" };
-          return { status: "failed", error: "$" + item.task.action + " 调用失败" };
-        },
-      ).then(outcome => serial(async () => {
+        cause => rejectedOutcome(item, runtime.status(batch.id, item.task.id), cause),
+      ).then(outcome => serial(() => {
         active.delete(item);
         if (outcome.status === "unconfirmed") {
           // 排队等待发布期间，别的等待方可能已经接回同一调用并写入终态。
-          const at = JSON.stringify([batch.id, item.task.id]);
+          const at = position(batch.id, item.task.id);
           outcome = terminalOutcome(item, confirmed.get(at)) ?? outcome;
-          if (outcome.status === "unconfirmed") unresolved.set(at, { batch, item });
         }
-        item.outcome = outcome;
-        if (outcome.status !== "unconfirmed") delete item.stopping;
-        const ready = plan?.advance([item]);
-        workChanged();
-        await publish("settle");
-        if (ready?.length) dispatch(batch, ready);
+        return settle([{ batch, item, outcome }]);
       })).catch(() => { /* 关闭时按调用快照接续；保存失败已锁死宿主 */ });
     }
     workChanged();
@@ -742,7 +780,7 @@ async function start(
     } catch (error) {
       return error instanceof Error ? error.message : "整批预检失败";
     }
-    if (batch.schedule.relations) plans.set(batch, indexRelations(batch.items, batch.schedule.relations));
+    prepareRelations(batch);
     batches.set(batch.id, batch);
   }
 
@@ -842,8 +880,7 @@ async function start(
     if (op === "rerun") {
       const relations = batch.schedule.relations;
       if (target !== undefined && relations && Object.hasOwn(relations, target)) {
-        const { dependsOn = [], observes = [] } = relations[target];
-        const names = [...dependsOn, ...observes];
+        const names = Array.from(predecessors(relations[target]), edge => edge.id);
         if (names.length) fail(409, target + " 有前置项 " + names.join("、") + "，请整批重跑");
       }
       if (items.some(unsettled)) fail(409, "仅可重跑已结算项");
@@ -872,7 +909,7 @@ async function start(
         } else {
           deferred.delete(item);
           unavailable.delete(item);
-          item.outcome = { status: "cancelled", error: "已停止" };
+          finish(item, stopped);
           cancelled.push(item);
         }
       }
@@ -1189,8 +1226,9 @@ async function start(
     for (const [at, fact] of confirmed) {
       if (fact.status !== "running" && fact.status !== "queued") continue;
       // 调用位置已经由 createRuntime 校验，嵌套位置的前两段是宿主批号和项名。
-      const path: string[] = JSON.parse(at);
-      if (path.length > 2) pendingChildren.add(JSON.stringify(path.slice(0, 2)));
+      const path: unknown = JSON.parse(at);
+      if (!isStringArray(path) || path.length < 2) throw new Error("调用快照位置错误");
+      if (path.length > 2) pendingChildren.add(position(path[0], path[1]));
     }
     for (const batch of batches.values()) reconcile(batch, pendingChildren);
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);

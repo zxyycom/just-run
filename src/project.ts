@@ -15,7 +15,7 @@ import { checkRuntime, projectRef, sameLocation, type Pins, type ProjectRef } fr
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { compose, object, type Binding, type Context, type Json, type Load, type Quotas } from "./model.ts";
 import { rejectRelations } from "./relations.ts";
-import { expandRequest } from "./request.ts";
+import { expandRequest, prepareRequest } from "./request.ts";
 import type { DeclaredBinding } from "./runtime.ts";
 import { commandTarget, runAction } from "./structured.ts";
 import { terminalMode } from "./terminal.ts";
@@ -234,8 +234,9 @@ async function resolveRequest(
     }
   }
   let hasHostedSlots = false;
+  const expand = prepareRequest(raw, { deferUnknown: true });
   for (;;) {
-    const request = expandRequest(raw, registry, { deferUnknown: true });
+    const request = expand(registry);
     if (trail) rejectRelations(request.schedule, trail.requests.at(-1) + " 组合内部");
     // 首轮只识别外层目标，不为不支持的批次、调度或本地动作加载实现。
     if (submit && !registry.size) {

@@ -5,7 +5,6 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { executeBatch } from "../src/entrypoints.ts";
 import { idleGuard, openHost } from "../src/host.ts";
@@ -41,6 +40,7 @@ await writeFile(file("keyed.mjs"), `
 `);
 const { job }: { job: Plugin } = await import(pathToFileURL(file("probe.mjs")).href);
 const starts: string[] = [];
+const failures: string[] = [];
 const entered = new Map<string, PromiseWithResolvers<void>>();
 const gates = new Map<string, PromiseWithResolvers<void | "fail">>();
 function hold(name: string) {
@@ -65,6 +65,7 @@ async function waitFor(...names: string[]) {
 }
 function reset() {
   starts.length = 0;
+  failures.length = 0;
   entered.clear();
   gates.clear();
 }
@@ -73,7 +74,10 @@ job.default = async (input, ctx) => {
   if (!object(input) || typeof input.id !== "string") throw new Error("需要项名");
   const { id } = input;
   if (id === "remote" || id === "stop") await ctx.save("ticket-" + id);
-  if (await step(id) === "fail") ctx.fail("模拟推理失败");
+  if (await step(id) === "fail") {
+    failures.push(id);
+    ctx.fail("模拟推理失败");
+  }
   if (id === "remote") throw new Error("已受理，回包中断");
   if (id === "work") {
     const first = ctx.setUsage({ gpu: 1 });
@@ -93,59 +97,110 @@ job.resume = async ticket => {
   await step("resume:" + ticket);
   return "confirmed:" + ticket;
 };
-job.cancel = ticket => step("cancel:" + ticket);
+job.cancel = async ticket => {
+  if (await step("cancel:" + ticket) === "fail") {
+    failures.push("cancel:" + ticket);
+    throw new Error("未收到取消确认");
+  }
+};
 
 type Host = Awaited<ReturnType<typeof openHost>>;
 type View = Awaited<ReturnType<Host["query"]>>;
+function settled(view: View) {
+  return view.items.every(item => ["done", "failed", "cancelled"].includes(item.status));
+}
 function statuses(view: View) {
   return Object.fromEntries(view.items.map(item => [item.id, item.status]));
 }
 
+// 先订阅再读取，提交或结算早于订阅也不会漏掉。超时只限制等待，不参与派发顺序。
 async function receipt(host: Host, id: string, ready: (view: View) => boolean = v => v.status === "done") {
-  const end = Date.now() + 5000;
-  for (;;) {
-    const view = await host.query(id);
-    if (ready(view)) return view;
-    if (Date.now() > end) assert.fail(id + " 回执超时：" + JSON.stringify(view));
-    await delay(5);
+  let changed = Promise.withResolvers<void>();
+  const unsubscribe = host.subscribe(() => changed.resolve());
+  const timeout = Promise.withResolvers<never>();
+  let last: View | undefined;
+  using timer = setTimeout(() => timeout.reject(new Error(id + " 回执超时：" + JSON.stringify(last))), 5000);
+  try {
+    for (;;) {
+      last = await Promise.race([host.query(id), timeout.promise]);
+      if (ready(last)) return last;
+      if (settled(last)) {
+        assert.fail(id + " 已结束，未达到预期状态：" + JSON.stringify(statuses(last)));
+      }
+      await Promise.race([changed.promise, timeout.promise]);
+      changed = Promise.withResolvers<void>();
+    }
+  } finally {
+    unsubscribe();
+  }
+}
+
+type Restart = () => Promise<Host>;
+type Idle = ReturnType<typeof idleGuard>;
+
+// 每个节点独占状态文件。探针由临时插件共享，顶层逐项 await，失败也要释放闸门再关宿主。
+async function withHost(name: string, check: (host: Host, restart: Restart, idle: Idle) => Promise<void>) {
+  reset();
+  const config = await configFor(name);
+  const idle = idleGuard(60_000, () => assert.fail("验收期间意外闲退"));
+  let host = await openHost(config, undefined, idle);
+  idle.block("startup", false);
+  async function restart() {
+    await host.close();
+    host = await openHost(config);
+    return host;
+  }
+  try {
+    await check(host, restart, idle);
+  } finally {
+    for (const gate of gates.values()) gate.resolve();
+    await host.close();
   }
 }
 
 const tasks = (...ids: string[]) => ids.map(id => ({ id, run: { $job: { id } } }));
 const registry: Registry = new Map([["job", { version: "1", plugin: job }]]);
-async function preview(raw: Json) {
+function preview(raw: Json) {
   return executeBatch({ registry, request: expandRequest(raw, registry) }, true);
 }
 
 async function admission(host: Host) {
   const pair = tasks("after", "before");
   const valid = { tasks: pair, schedule: { relations: { after: { observes: ["before"] } } } };
-  await preview(valid);
+  const after = (await preview(valid)).find(task => task.id === "after");
+  assert.deepEqual(after?.observes, ["before"]);
   await assert.rejects(executeBatch({ registry, request: expandRequest(valid, registry) }), /托管/);
+  const cycle = { after: { observes: ["before"] }, before: { dependsOn: ["after"] } };
   const invalid: [Json, RegExp][] = [
+    [{ after: { dependsOn: "before" } }, /dependsOn/],
     [{ missing: { dependsOn: ["before"] } }, /missing/],
     [{ after: { observes: ["absent"] } }, /absent/],
     [{ after: { dependsOn: ["after"] } }, /自身|自己|自引用/],
+    [{ after: { observes: ["before", "before"] } }, /重复/],
     [{ after: { dependsOn: ["before"], observes: ["before"] } }, /冲突|同时|重复/],
-    [{ after: { observes: ["before"] }, before: { dependsOn: ["after"] } }, /环/],
+    [cycle, /环/],
   ];
   for (const [relations, message] of invalid) {
-    const bad = { tasks: pair, schedule: { relations } };
-    await assert.rejects(preview(bad), message);
-    await assert.rejects(host.submit("invalid", bad), { statusCode: 400, message });
+    assert.throws(() => expandRequest({ tasks: pair, schedule: { relations } }, registry), message);
   }
+  // 两个入口共用展开校验。用混合环核对接管错误映射和无副作用，随后用原号提交合法请求。
+  await assert.rejects(host.submit("pair", { tasks: pair, schedule: { relations: cycle } }), {
+    statusCode: 400, message: /环/,
+  });
   assert.equal((await host.list(0, 1)).total, 0);
   assert.deepEqual(starts, []);
-  console.log("预览和接管拒绝非法图；本地执行不绕过关系");
+  await host.submit("pair", valid);
+  await receipt(host, "pair");
+  assert.deepEqual(starts, ["before", "after"]);
 }
 
-// 逆序声明。x-only 和 after-a1 分别证明 X、A1 已结算，独立分支无须等待 Y、A2。
+// 逆序声明。x-only 和 record 分别证明 X、A1 已结算，独立分支无须等待 Y、A2。
 const relations = {
-  audit: { observes: ["b1", "unload-y"] },
+  audit: { observes: ["b1", "cleanup"] },
   b1: { dependsOn: ["load-x", "load-z"] },
-  "load-z": { dependsOn: ["a1", "a2", "unload-y"] },
-  "unload-y": { dependsOn: ["load-y"], observes: ["a1", "a2"] },
-  "after-a1": { observes: ["a1"] },
+  "load-z": { dependsOn: ["a1", "a2", "cleanup"] },
+  cleanup: { dependsOn: ["load-y"], observes: ["a1", "a2"] },
+  record: { observes: ["a1"] },
   a1: { dependsOn: ["load-x", "load-y"] },
   a2: { dependsOn: ["load-x", "load-y"] },
   "x-only": { dependsOn: ["load-x"] },
@@ -155,29 +210,18 @@ const ids = [...Object.keys(relations), "load-x", "load-y"];
 function blocked(view: View, id: string, by: string) {
   const item = view.items.find(item => item.id === id);
   assert(item?.status === "failed" && "error" in item && item.error.includes(by), JSON.stringify(item));
-  assert(!starts.includes(id), id + " 被阻断，不能进入插件");
 }
 
-async function switchModels(host: Host, kind: "tasks" | "variants" | "rerun") {
+async function switchModels(host: Host, kind: "tasks" | "rerun") {
   reset();
   const releaseY = hold("load-y");
   const finishA1 = hold("a1");
   const finishA2 = hold("a2");
-  const unload = hold("unload-y");
-  const schedule = { relations };
-  // 两种写法使用相同输入和同一次故障。整批重跑时上游恢复成功，原批仍应保留失败结果。
-  const failed = kind !== "rerun";
-  const request: Json = kind === "variants"
-    ? { run: { $job: {} }, variants: Object.fromEntries(ids.map(id => [id, { id }])), schedule }
-    : { tasks: tasks(...ids), schedule };
-  if (kind !== "rerun") {
-    const rows = await preview(request);
-    const cleanup = rows.find(row => row.id === "unload-y");
-    assert(cleanup && "dependsOn" in cleanup && "observes" in cleanup);
-    assert.deepEqual(cleanup.dependsOn, ["load-y"]);
-    assert.deepEqual(cleanup.observes, ["a1", "a2"]);
-  }
-  const batch = kind === "rerun" ? await host.control("tasks", "rerun") : await host.submit(kind, request);
+  const finishCleanup = hold("cleanup");
+  const failed = kind === "tasks";
+  const batch = failed
+    ? await host.submit("tasks", { tasks: tasks(...ids), schedule: { relations } })
+    : await host.control("tasks", "rerun");
   if (kind === "rerun") assert.notEqual(batch.id, "tasks");
   else assert.equal(batch.id, kind);
 
@@ -187,17 +231,19 @@ async function switchModels(host: Host, kind: "tasks" | "variants" | "rerun") {
   releaseY();
   await waitFor("a1", "a2");
   finishA1(failed ? "fail" : undefined);
-  await waitFor("after-a1");
-  assert(!starts.includes("unload-y"), "A2 仍运行，不能清理");
+  await waitFor("record");
+  assert(!starts.includes("cleanup"), "A2 仍运行，不能清理");
   finishA2();
-  await waitFor("unload-y");
+  await waitFor("cleanup");
   assert(!starts.includes("load-z"), "清理尚未完成");
   assert(!starts.includes("audit"), "即使 b1 已阻断，观察者仍需等清理完成");
-  unload();
+  finishCleanup();
   await waitFor("audit");
 
-  const view = await receipt(host, batch.id, v => v.status === (failed ? "failed" : "done"));
-  const ran = failed ? ids.filter(id => id !== "load-z" && id !== "b1") : ids;
+  const view = await receipt(host, batch.id, settled);
+  assert.equal(view.status, failed ? "failed" : "done");
+  assert.deepEqual(failures, failed ? ["a1"] : [], "原批须命中指定故障，重跑应恢复成功");
+  const ran = failed ? ["load-x", "load-y", "x-only", "a1", "a2", "record", "cleanup", "audit"] : ids;
   assert.deepEqual(starts.toSorted(), ran.toSorted(), "每个获准动作只执行一次");
   if (failed) {
     blocked(view, "load-z", "a1");
@@ -215,22 +261,20 @@ async function switchModels(host: Host, kind: "tasks" | "variants" | "rerun") {
       assert.deepEqual(item.result, { id }, id + " 应只收到声明的输入");
     }
   }
-  console.log(kind, "无人轮询，原批回执：" + view.status, starts.join(" → "));
+  return view;
 }
 
 async function rerunOne(host: Host) {
   reset();
-  await assert.rejects(host.control("tasks", "rerun", "unload-y"), {
+  await assert.rejects(host.control("tasks", "rerun", "cleanup"), {
     statusCode: 409, message: /(?=.*load-y)(?=.*a1)(?=.*a2)/,
   });
-  await assert.rejects(host.control("tasks", "rerun", "after-a1"), { statusCode: 409, message: /a1/ });
+  await assert.rejects(host.control("tasks", "rerun", "record"), { statusCode: 409, message: /a1/ });
   const single = await host.control("tasks", "rerun", "load-y");
   assert.notEqual(single.id, "tasks");
   const view = await receipt(host, single.id);
   assert.deepEqual(view.items.map(i => i.id), ["load-y"]);
   assert.deepEqual(starts, ["load-y"]);
-  blocked(await host.query("tasks"), "load-z", "a1");
-  console.log("有前置拒绝单项重跑，独立项只执行自己，原回执保留");
 }
 
 function fanout(root: string, run: Json = { $job: { id: root } }) {
@@ -240,36 +284,61 @@ function fanout(root: string, run: Json = { $job: { id: root } }) {
   };
 }
 
-async function cancel(host: Host, whole: boolean) {
-  reset();
-  const id = whole ? "cancel-all" : "cancel-one";
+async function cancel(host: Host, mode: "one" | "all" | "unknown") {
   const confirm = hold("cancel:ticket-stop");
-  await host.submit(id, fanout("stop"));
+  await host.submit(mode, fanout("stop"));
   await waitFor("stop");
-  await host.control(id, "stop", whole ? undefined : "stop");
+  await host.control(mode, "stop", mode === "all" ? undefined : "stop");
   await waitFor("cancel:ticket-stop");
-  if (!whole) {
-    const pending = statuses(await host.query(id));
+  if (mode !== "all") {
+    const pending = statuses(await host.query(mode));
     assert.equal(pending.must, "queued");
     assert.equal(pending.watch, "queued");
   }
   assert.deepEqual(starts, ["stop", "cancel:ticket-stop"]);
-  confirm();
-  if (whole) {
-    const view = await receipt(host, id, v => v.status === "cancelled");
-    assert(view.items.every(item => item.status === "cancelled"));
+  confirm(mode === "unknown" ? "fail" : undefined);
+  if (mode === "unknown") {
+    const pending = await receipt(host, mode, v => v.status === "unconfirmed");
+    assert.deepEqual(failures, ["cancel:ticket-stop"]);
+    assert.deepEqual(statuses(pending), { must: "queued", watch: "queued", stop: "unconfirmed" });
+    assert.deepEqual(starts, ["stop", "cancel:ticket-stop"]);
+  } else if (mode === "all") {
+    const view = await receipt(host, mode, settled);
+    assert.equal(view.status, "cancelled");
+    assert.deepEqual(statuses(view), { must: "cancelled", watch: "cancelled", stop: "cancelled" });
     assert.deepEqual(starts, ["stop", "cancel:ticket-stop"], "整批取消不能启动观察者");
   } else {
     await waitFor("watch");
-    const view = await receipt(host, id, v => v.items.every(item => ["failed", "done", "cancelled"].includes(item.status)));
+    const view = await receipt(host, mode, settled);
     blocked(view, "must", "stop");
+    assert.equal(view.status, "failed");
     assert.deepEqual(statuses(view), { must: "failed", watch: "done", stop: "cancelled" });
+    assert.deepEqual(starts, ["stop", "cancel:ticket-stop", "watch"]);
   }
-  console.log(id, starts);
 }
 
-async function pause(host: Host, idle: ReturnType<typeof idleGuard>) {
-  reset();
+async function stopWaiting(host: Host) {
+  const release = hold("first");
+  await host.submit("waiting", {
+    tasks: tasks("first", "middle", "must", "watch"),
+    schedule: { relations: {
+      middle: { dependsOn: ["first"] },
+      must: { dependsOn: ["first", "middle"] },
+      watch: { observes: ["must"] },
+    } },
+  });
+  await waitFor("first");
+  await host.control("waiting", "stop", "middle");
+  // first 尚未结束；确认取消 middle 就应阻断 must，观察者无需等 first。
+  await waitFor("watch");
+  release();
+  const view = await receipt(host, "waiting", settled);
+  blocked(view, "must", "middle");
+  assert.deepEqual(statuses(view), { first: "done", middle: "cancelled", must: "failed", watch: "done" });
+  assert.deepEqual(starts, ["first", "watch"], "停止待发项后，前置成功也不能重新派发它");
+}
+
+async function pause(host: Host, idle: Idle) {
   const release = hold("prepare");
   await host.submit("pause", {
     tasks: tasks("watch", "work", "prepare"),
@@ -296,11 +365,9 @@ async function pause(host: Host, idle: ReturnType<typeof idleGuard>) {
   await receipt(host, "pause");
   assert.deepEqual(starts, ["prepare", "work", "watch"]);
   assert.deepEqual(idle.inspect().blockers, []);
-  console.log("整批恢复保留单项暂停，观察者等待额度重试成功");
 }
 
-async function closeAtSettlement(host: Host) {
-  reset();
+async function closeAtSettlement(host: Host, restart: Restart) {
   // 第一个结算已保存、后继还未派发。通知回调内立即关停，把关闭结果传回测试体。
   const unsubscribe = host.subscribe(({ kind }) => {
     if (kind === "settle") signal("closed").resolve(host.close());
@@ -315,83 +382,104 @@ async function closeAtSettlement(host: Host) {
     unsubscribe();
   }
   assert.deepEqual(starts, ["before"]);
-}
-
-const config = await configFor("host");
-const idle = idleGuard(60_000, () => assert.fail("验收期间意外闲退"));
-let host = await openHost(config, undefined, idle);
-idle.block("startup", false);
-try {
-  await admission(host);
-  await switchModels(host, "tasks");
-  await switchModels(host, "variants");
-  await switchModels(host, "rerun");
-  await rerunOne(host);
-  await pause(host, idle);
-  await cancel(host, false);
-  await cancel(host, true);
-  await closeAtSettlement(host);
-  host = await openHost(config);
+  host = await restart();
   await waitFor("after");
   await receipt(host, "between");
   assert.deepEqual(starts, ["before", "after"]);
-  assert((await host.query("cancel-all")).items.every(i => i.status === "cancelled"));
-  console.log("结算和派发之间重启，无轮询继续，整批取消仍生效");
-} finally {
-  for (const gate of gates.values()) gate.resolve();
-  await host.close();
 }
 
+async function variants(host: Host) {
+  // 关系引用变体名，故意让它和插件收到的 id 不同。
+  const request = {
+    run: { $job: {} },
+    variants: { next: { id: "must" }, clean: { id: "watch" }, work: { id: "compute" }, init: { id: "prepare" } },
+    schedule: { relations: {
+      next: { dependsOn: ["work"] }, clean: { dependsOn: ["init"], observes: ["work"] },
+    } },
+  };
+  const cleanup = (await preview(request)).find(row => row.id === "clean");
+  assert.deepEqual(cleanup?.dependsOn, ["init"]);
+  assert.deepEqual(cleanup?.observes, ["work"]);
+  const finish = hold("compute");
+  await host.submit("variants", request);
+  await waitFor("compute", "prepare");
+  assert.deepEqual(starts.toSorted(), ["compute", "prepare"], "变体尚未结算，不能执行后继");
+  finish("fail");
+  await waitFor("watch");
+  const view = await receipt(host, "variants", settled);
+  assert.equal(view.status, "failed");
+  assert.deepEqual(failures, ["compute"]);
+  blocked(view, "next", "work");
+  assert.deepEqual(statuses(view), { init: "done", work: "failed", clean: "done", next: "failed" });
+  assert.deepEqual(starts.toSorted(), ["compute", "prepare", "watch"]);
+}
+
+await test("非法关系在展开时拒绝，接管不占号，本地执行不绕过关系", () => withHost("admission", admission));
+await test("无人轮询时失败逐级阻断、清理等齐；整批和单项重跑保留原单", () => withHost("models", async host => {
+  const original = await switchModels(host, "tasks");
+  await switchModels(host, "rerun");
+  await rerunOne(host);
+  const saved = await host.query("tasks");
+  assert.deepEqual(statuses(saved), statuses(original));
+  blocked(saved, "load-z", "a1");
+}));
+await test("按变体名预览并派发，失败后仍清理", () => withHost("variants", variants));
+await test("整批恢复保留单项暂停，观察者等待额度重试成功", () =>
+  withHost("pause", (host, _, idle) => pause(host, idle)));
+await test("单项取消等确认，阻断依赖并放行观察者", () => withHost("one", host => cancel(host, "one")));
+await test("取消未确认时两类后继仍须等待", () => withHost("unknown", host => cancel(host, "unknown")));
+await test("停止尚在等前置的项，立即推进后继且不再补发", () => withHost("waiting", stopWaiting));
+await test("整批取消不启动观察者，重启后仍全部取消", () => withHost("all", async (host, restart) => {
+  await cancel(host, "all");
+  const restored = await restart();
+  assert.deepEqual(statuses(await restored.query("all")), { must: "cancelled", watch: "cancelled", stop: "cancelled" });
+  assert.deepEqual(starts, ["stop", "cancel:ticket-stop"]);
+}));
+await test("结算和派发之间重启，无轮询继续且不重发前置", () => withHost("between", closeAtSettlement));
+
 // 求键的只读子项没有共享键，重启只能靠原位置接续。跨批则只提交同键根项。
-async function recover(mode: "restart" | "key" | "shared") {
-  reset();
-  const config = await configFor(mode);
+async function recover(host: Host, restart: Restart, mode: "restart" | "key" | "shared") {
   const parent = { id: "parent", from: { $read: { id: "remote" } } };
   const run: Json = mode === "key" ? { $keyed: parent }
     : mode === "shared" ? { $keyed: { id: "remote", from: "same-key" } }
     : { $job: { id: "remote" } };
   const finish = hold("resume:ticket-remote");
-  let host = await openHost(config);
-  try {
-    await host.submit("original", fanout("source", run));
-    const pending = await receipt(host, "original", v => !["queued", "running"].includes(v.status));
-    assert.deepEqual(statuses(pending), { source: "unconfirmed", must: "queued", watch: "queued" });
-    assert.equal(pending.status, "unconfirmed");
-    assert.deepEqual(starts, ["remote"]);
+  await host.submit("original", fanout("source", run));
+  const pending = await receipt(host, "original", v => v.status === "unconfirmed");
+  assert.deepEqual(statuses(pending), { source: "unconfirmed", must: "queued", watch: "queued" });
+  assert.deepEqual(starts, ["remote"]);
 
-    if (mode === "shared") {
-      await host.submit("retry", { run: { $keyed: { id: "retry", from: "same-key" } } });
-    } else {
-      await host.close();
-      host = await openHost(config);
-    }
-    await waitFor("resume:ticket-remote");
-    const waiting = statuses(await host.query("original"));
-    assert(["running", "unconfirmed", "queued"].includes(waiting.source));
-    assert.equal(waiting.must, "queued");
-    assert.equal(waiting.watch, "queued");
-    assert.deepEqual(starts, ["remote", "resume:ticket-remote"]);
-    finish();
-
-    const confirmed = "confirmed:ticket-remote";
-    if (mode === "shared") {
-      const [retry] = (await receipt(host, "retry")).items;
-      assert.equal("result" in retry && retry.result, confirmed);
-    }
-    await waitFor("must", "watch");
-    const done = await receipt(host, "original");
-    assert.deepEqual(statuses(done), { source: "done", must: "done", watch: "done" });
-    const source = done.items.find(item => item.id === "source");
-    assert.deepEqual(source && "result" in source && source.result, mode === "key" ? parent : confirmed);
-    assert.deepEqual(starts.slice(0, -2), mode === "key"
-      ? ["remote", "resume:ticket-remote", "parent"] : ["remote", "resume:ticket-remote"]);
-    assert.deepEqual(starts.slice(-2).toSorted(), ["must", "watch"]);
-  } finally {
-    finish();
-    await host.close();
+  if (mode === "shared") {
+    await host.submit("retry", { run: { $keyed: { id: "retry", from: "same-key" } } });
+  } else {
+    host = await restart();
   }
+  await waitFor("resume:ticket-remote");
+  const waiting = statuses(await host.query("original"));
+  assert(["running", "unconfirmed", "queued"].includes(waiting.source));
+  assert.equal(waiting.must, "queued");
+  assert.equal(waiting.watch, "queued");
+  assert.deepEqual(starts, ["remote", "resume:ticket-remote"]);
+  finish();
+
+  const confirmed = "confirmed:ticket-remote";
+  await waitFor("must", "watch");
+  if (mode === "shared") {
+    const [retry] = (await receipt(host, "retry")).items;
+    assert.equal("result" in retry && retry.result, confirmed);
+  }
+  const done = await receipt(host, "original");
+  assert.deepEqual(statuses(done), { source: "done", must: "done", watch: "done" });
+  const source = done.items.find(item => item.id === "source");
+  assert.deepEqual(source && "result" in source && source.result, mode === "key" ? parent : confirmed);
+  assert.deepEqual(starts.slice(0, -2), mode === "key"
+    ? ["remote", "resume:ticket-remote", "parent"] : ["remote", "resume:ticket-remote"]);
+  assert.deepEqual(starts.slice(-2).toSorted(), ["must", "watch"]);
 }
 
-await test("根项受理未明，重启凭原票接续后放行两类后继", () => recover("restart"));
-await test("求键的只读子项未确认，重启续查成功后才执行父项和后继", () => recover("key"));
-await test("另一批同键续查成功，不重启也应交付原批结果并放行后继", () => recover("shared"));
+await test("根项受理未明，重启凭原票接续后放行两类后继", () =>
+  withHost("restart", (host, restart) => recover(host, restart, "restart")));
+await test("求键的只读子项未确认，重启续查成功后才执行父项和后继", () =>
+  withHost("key", (host, restart) => recover(host, restart, "key")));
+await test("另一批同键续查成功，不重启也应交付原批结果并放行后继", () =>
+  withHost("shared", (host, restart) => recover(host, restart, "shared")));

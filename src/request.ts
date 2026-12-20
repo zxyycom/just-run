@@ -89,19 +89,34 @@ export function requestRoot(request: unknown) {
   return root;
 }
 
-export function expandRequest(request: unknown, registry: Slots, { deferUnknown = false } = {}): {
-  kind: "run" | "variants" | "tasks"; tasks: Task[]; schedule?: Schedule; pending?: string[];
-} {
+export function expandRequest(request: unknown, registry: Slots, options?: { deferUnknown?: boolean }) {
+  return prepareRequest(request, options)(registry);
+}
+
+// 补绑只改变槽位解释。固定本次请求的输入、项名和调度要求，首轮即拒绝无效关系。
+export function prepareRequest(request: unknown, { deferUnknown = false } = {}) {
   const root = requestRoot(request);
-  // 前置关系属于请求计划，直接调用调度器和恢复调度票时仍只接受资源策略。
   let schedule: Schedule | undefined;
   if (object(root.schedule) && Object.hasOwn(root.schedule, "relations")) {
     const { relations, ...policy } = root.schedule;
-    schedule = readSchedule(policy);
-    schedule.relations = readRelations(relations);
+    schedule = { ...readSchedule(policy), relations: readRelations(relations) };
   } else if ("schedule" in root) {
     schedule = readSchedule(root.schedule);
   }
+  let unchecked = schedule?.relations;
+  return (registry: Slots) => {
+    const { ids, ...result } = expandTasks(root, registry, deferUnknown);
+    if (unchecked) {
+      validateRelations(ids, unchecked);
+      unchecked = undefined;
+    }
+    return { ...result, schedule };
+  };
+}
+
+function expandTasks(root: Record<string, Json>, registry: Slots, deferUnknown: boolean): {
+  kind: "run" | "variants" | "tasks"; tasks: Task[]; ids: Set<string>; pending?: string[];
+} {
   // 只为本轮遇到的动作建索引。托管组合下一轮可能已经补齐声明。
   const byAction = new Map<string, Site[]>();
   function site(action: string): Site[] {
@@ -193,7 +208,6 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
     }
     tasks = Object.entries(root.variants).map(([id, diff]) => task(id, root.run, "", diff));
   }
-  if (schedule?.relations) validateRelations(ids, schedule.relations);
 
   // 只有合并后仍可达的未知动作才需要下一轮展开。已被变体覆盖的槽位
   // 既不需要加载，也不能让本轮跳过未使用定义的引用和循环检查。
@@ -207,8 +221,8 @@ export function expandRequest(request: unknown, registry: Slots, { deferUnknown 
       }
     }
     for (const task of tasks) visit(task.action, task.input);
-    if (pending.size) return { kind, tasks, schedule, pending: [...pending] };
+    if (pending.size) return { kind, tasks, ids, pending: [...pending] };
   }
   checkUnused([]);
-  return { kind, tasks, schedule };
+  return { kind, tasks, ids };
 }

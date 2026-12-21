@@ -1,0 +1,5 @@
+run:
+  $systemSeries:
+    durationSeconds: 3
+    hostIntervalMs: 1000
+    gpu: false

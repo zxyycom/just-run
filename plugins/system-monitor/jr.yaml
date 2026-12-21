@@ -1,0 +1,70 @@
+name: system-monitor
+version: ./package.json#/version
+description: 读取 JR 所在机器的 CPU、内存和 NVIDIA GPU，按会话记录性能
+resources: [./README.md, ./integration.md, ./results.yaml, ./snapshot.yaml, ./series.yaml, ./watch.yaml, ./record.yaml]
+defaultAction: systemSnapshot
+defaultService: inspect
+exports:
+  services:
+    inspect: {actions: [systemSnapshot]}
+    observe: {actions: [systemSnapshot, systemWatch]}
+    monitor: {actions: [systemSnapshot, systemSeries, systemWatch, systemRecord]}
+  actions:
+    systemSnapshot:
+      module: ./actions.ts#snapshot
+      description: 读取一次系统快照。gpu 为 false 时只读 CPU 和内存。
+      readOnly: true
+      examples: [{gpu: false}]
+      schema:
+        type: object
+        additionalProperties: false
+        properties:
+          gpu: {type: boolean}
+      resultSchema: ./results.yaml#/snapshot
+    systemSeries:
+      module: ./actions.ts#series
+      description: 短时连续采样，直接返回各流数据表，可作为只读输入交给统计或绘图动作
+      help: 取 1 至 60 秒，主机默认每五秒，GPU 默认每秒。最多返回 256 条设备读数，截断计入 dropped。用 health.quality 核对采集质量。
+      readOnly: true
+      examples: [{durationSeconds: 3, hostIntervalMs: 1000, gpu: false}]
+      schema:
+        type: object
+        additionalProperties: false
+        required: [durationSeconds]
+        properties:
+          durationSeconds: {type: integer, minimum: 1, maximum: 60}
+          gpu: {type: boolean}
+          gpuIntervalMs: {type: integer, minimum: 1000, maximum: 60000}
+          hostIntervalMs: {type: integer, minimum: 1000, maximum: 60000}
+      resultSchema: ./results.yaml#/series
+    systemWatch:
+      module: ./actions.ts#watch
+      description: 托管一次持续观察，按原单查询 progress.latest，复用同一组采样
+      help: 用 durationSeconds 限定观察时长。每秒更新进度，查看 progress.health 和最近读数，结束返回计数和健康摘要；需要存档时用 systemRecord 并开启 live。
+      examples: [{durationSeconds: 30, hostIntervalMs: 1000}]
+      schema:
+        type: object
+        additionalProperties: false
+        required: [durationSeconds]
+        properties:
+          durationSeconds: {type: integer, minimum: 1, maximum: 86400}
+          gpu: {type: boolean}
+          gpuIntervalMs: {type: integer, minimum: 1000, maximum: 60000}
+          hostIntervalMs: {type: integer, minimum: 1000, maximum: 60000}
+      resultSchema: ./results.yaml#/summary
+    systemRecord:
+      module: ./actions.ts#record
+      description: 在宿主指定的专用目录分块写入时序数据，返回会话和统计
+      help: 宿主设置 JR_SYSTEM_MONITOR_ROOT。durationSeconds 为 1 至 86400 秒，GPU 默认每秒、主机每五秒采集。停止时封存尾块。用 health.quality 区分完整、部分和不可用。live 为 true 时在原单进度同步最近读数。
+      examples: [{durationSeconds: 30, gpu: true}]
+      schema:
+        type: object
+        additionalProperties: false
+        required: [durationSeconds]
+        properties:
+          durationSeconds: {type: integer, minimum: 1, maximum: 86400}
+          gpu: {type: boolean}
+          gpuIntervalMs: {type: integer, minimum: 1000, maximum: 60000}
+          hostIntervalMs: {type: integer, minimum: 1000, maximum: 60000}
+          live: {type: boolean}
+      resultSchema: ./results.yaml#/record

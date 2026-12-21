@@ -1,0 +1,5 @@
+run:
+  $systemWatch:
+    durationSeconds: 30
+    hostIntervalMs: 1000
+    gpuIntervalMs: 1000

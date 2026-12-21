@@ -1,0 +1,5 @@
+run:
+  $systemRecord:
+    durationSeconds: 30
+    gpuIntervalMs: 1000
+    hostIntervalMs: 5000

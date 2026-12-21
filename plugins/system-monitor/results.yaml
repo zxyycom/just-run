@@ -1,0 +1,154 @@
+snapshot:
+  type: object
+  required: [host, gpu]
+  properties:
+    host:
+      type: object
+      required: [atMs, logicalCpus, cpuBusyPct, totalBytes, freeBytes]
+      properties:
+        atMs: {type: integer}
+        logicalCpus: {type: integer, minimum: 0}
+        cpuBusyPct: {type: [number, "null"], minimum: 0, maximum: 100}
+        totalBytes: {type: integer, minimum: 0}
+        freeBytes: {type: integer, minimum: 0}
+    gpu:
+      type: object
+      required: [atMs, status, devices]
+      properties:
+        atMs: {type: integer}
+        status: {enum: [disabled, ok, missing, failed, invalid, timeout]}
+        devices:
+          type: array
+          items:
+            type: object
+            required: [index, uuid, busyPct, memoryBusyPct, usedMiB, totalMiB, powerW, powerLimitW, tempC, coreMHz, memoryMHz]
+            properties:
+              index: {type: integer}
+              uuid: {type: string}
+              busyPct: {type: [number, "null"], minimum: 0, maximum: 100}
+              memoryBusyPct: {type: [number, "null"], minimum: 0, maximum: 100}
+              usedMiB: {type: [number, "null"]}
+              totalMiB: {type: [number, "null"]}
+              powerW: {type: [number, "null"]}
+              powerLimitW: {type: [number, "null"]}
+              tempC: {type: [number, "null"]}
+              coreMHz: {type: [number, "null"]}
+              memoryMHz: {type: [number, "null"]}
+
+series:
+  type: object
+  required: [host, gpu, state, hostSamples, gpuSamples, gpuStatus, dropped, missedHostTicks, elapsedMs, health]
+  properties:
+    host:
+      type: array
+      items:
+        type: object
+        required: [atMs, monotonicMs, logicalCpus, cpuBusyPct, totalBytes, freeBytes, missed]
+        properties:
+          atMs: {type: integer}
+          monotonicMs: {type: integer}
+          logicalCpus: {type: integer, minimum: 0}
+          cpuBusyPct: {type: [number, "null"], minimum: 0, maximum: 100}
+          totalBytes: {type: integer, minimum: 0}
+          freeBytes: {type: integer, minimum: 0}
+          missed: {type: integer, minimum: 0}
+          windowMs: {type: [integer, "null"], minimum: 0}
+    gpu:
+      type: array
+      maxItems: 256
+      items:
+        type: object
+        required: [atMs, monotonicMs, index, uuid, busyPct, memoryBusyPct, usedMiB, totalMiB, powerW, powerLimitW, tempC, coreMHz, memoryMHz]
+        properties:
+          atMs: {type: integer}
+          monotonicMs: {type: integer}
+          index: {type: integer}
+          uuid: {type: string}
+          busyPct: {type: [number, "null"], minimum: 0, maximum: 100}
+          memoryBusyPct: {type: [number, "null"], minimum: 0, maximum: 100}
+          usedMiB: {type: [number, "null"]}
+          totalMiB: {type: [number, "null"]}
+          powerW: {type: [number, "null"]}
+          powerLimitW: {type: [number, "null"]}
+          tempC: {type: [number, "null"]}
+          coreMHz: {type: [number, "null"]}
+          memoryMHz: {type: [number, "null"]}
+    state:
+      type: array
+      items:
+        type: object
+        required: [atMs, monotonicMs]
+        properties:
+          atMs: {type: integer}
+          monotonicMs: {type: integer}
+          event: {enum: [start, stop]}
+          gpuStatus: {$ref: '#/properties/gpuStatus'}
+          gpuRestarts: {type: integer, minimum: 0}
+          health: {$ref: '#/properties/health'}
+    gpuStatus: {enum: [disabled, starting, ok, missing, failed, invalid, stalled]}
+    hostSamples: {type: integer, minimum: 0}
+    gpuSamples: {type: integer, minimum: 0}
+    dropped: {type: integer, minimum: 0}
+    missedHostTicks: {type: integer, minimum: 0}
+    elapsedMs: {type: integer, minimum: 0}
+    health:
+      type: object
+      required: [quality, gpuRestarts, lastGpuFault, maxGpuGapMs, peakQueued, maxHostDelayMs, droppedStates]
+      properties:
+        quality: {enum: [complete, partial, unavailable]}
+        gpuRestarts: {type: integer, minimum: 0}
+        lastGpuFault: {enum: [null, failed, invalid, stalled, missing]}
+        maxGpuGapMs: {type: [integer, "null"], minimum: 0}
+        droppedStates: {type: integer, minimum: 0}
+        peakQueued: {type: integer, minimum: 0}
+        maxHostDelayMs: {type: integer, minimum: 0}
+
+summary:
+  type: object
+  required: [hostSamples, gpuSamples, gpuStatus, dropped, missedHostTicks, elapsedMs, health]
+  properties:
+    gpuStatus: {enum: [disabled, starting, ok, missing, failed, invalid, stalled]}
+    hostSamples: {type: integer, minimum: 0}
+    gpuSamples: {type: integer, minimum: 0}
+    dropped: {type: integer, minimum: 0}
+    missedHostTicks: {type: integer, minimum: 0}
+    elapsedMs: {type: integer, minimum: 0}
+    health:
+      type: object
+      required: [quality, gpuRestarts, lastGpuFault, maxGpuGapMs, peakQueued, maxHostDelayMs, droppedStates]
+      properties:
+        quality: {enum: [complete, partial, unavailable]}
+        gpuRestarts: {type: integer, minimum: 0}
+        lastGpuFault: {enum: [null, failed, invalid, stalled, missing]}
+        maxGpuGapMs: {type: [integer, "null"], minimum: 0}
+        droppedStates: {type: integer, minimum: 0}
+        peakQueued: {type: integer, minimum: 0}
+        maxHostDelayMs: {type: integer, minimum: 0}
+
+record:
+  type: object
+  required: [session, chunks, rawBytes, compressedBytes, compressMs, writeMs, hostSamples, gpuSamples, gpuStatus, dropped, missedHostTicks, elapsedMs, health]
+  properties:
+    session: {type: string}
+    chunks: {type: integer, minimum: 1}
+    rawBytes: {type: integer, minimum: 1}
+    compressedBytes: {type: integer, minimum: 1}
+    compressMs: {type: integer, minimum: 0}
+    writeMs: {type: integer, minimum: 0}
+    gpuStatus: {enum: [disabled, starting, ok, missing, failed, invalid, stalled]}
+    hostSamples: {type: integer, minimum: 0}
+    gpuSamples: {type: integer, minimum: 0}
+    dropped: {type: integer, minimum: 0}
+    missedHostTicks: {type: integer, minimum: 0}
+    elapsedMs: {type: integer, minimum: 0}
+    health:
+      type: object
+      required: [quality, gpuRestarts, lastGpuFault, maxGpuGapMs, peakQueued, maxHostDelayMs, droppedStates]
+      properties:
+        quality: {enum: [complete, partial, unavailable]}
+        gpuRestarts: {type: integer, minimum: 0}
+        lastGpuFault: {enum: [null, failed, invalid, stalled, missing]}
+        maxGpuGapMs: {type: [integer, "null"], minimum: 0}
+        droppedStates: {type: integer, minimum: 0}
+        peakQueued: {type: integer, minimum: 0}
+        maxHostDelayMs: {type: integer, minimum: 0}

@@ -1,12 +1,12 @@
 # Generate：安装和接入渠道
 
-[Generate](jr.yaml) 导出同名命令和动作。下表使用[离线渠道](../../examples/generate/offline.mjs)的 `demo` 站点和 `echo` 模型。换渠道时先用 `profiles` 查可用组合。
+[Generate](jr.yaml) 导出同名命令和动作。下表使用[离线渠道](../../examples/generate/offline.mjs)的 `demo` 站点和 `echo` 模型。已启用 Generate，选[安装版](#从安装版试跑)；手里有 JR 源码和构建依赖，选[源码版](#从源码试跑)。两条路径都只在本机生成文本。换渠道时先用 `profiles` 查可用组合。
 
 | 入口 | 请求文件内容 | 怎样取结果 |
 | --- | --- | --- |
-| 命令 `generate submit` | `run: {$demo: {model: echo, prompt: hello}}` | `$demo` 已选站点，输入不能再写 `profile`。读输出目录的 `receipt.json` 和文件 |
-| [项目动作](#在使用方项目中试用别名) | `run: {$media.generate: {profile: demo, model: echo, prompt: sample}}` | `media` 是项目依赖别名。用 `result.files` 中的摘要在本机存储目录取件 |
-| [托管动作](#托管生成) | `run: {$shot: {profile: demo, model: echo, prompt: hello}}` | `shot` 是服务实例名。凭批次提交号查询，再按摘要取件 |
+| 命令 `generate submit` | `run: {$demo: {model: echo, prompt: hello}}` | `$demo` 已选站点，输入不能再写 `profile`。[按回执路径读文件](#按命令回执取件) |
+| [项目动作](#在使用方项目中试用别名) | `run: {$media.generate: {profile: demo, model: echo, prompt: sample}}` | `media` 是项目依赖别名。[按摘要读本机文件](#按动作摘要取件) |
+| [托管动作](#托管生成) | `run: {$shot: {profile: demo, model: echo, prompt: hello}}` | `shot` 是服务实例名。[查原批次并下载](#按托管回执取件) |
 
 | 渠道何时确定 | 选用方式 |
 | --- | --- |
@@ -15,59 +15,67 @@
 
 ## 从安装版试跑
 
-已全局启用 Generate 时，在新的 PowerShell 7.4+ 会话中使用随版模拟渠道。下面的命令在临时目录生成文本和回执：
+已全局启用 Generate 时，新开 PowerShell 7.4+ 会话。在安装目录找到随包的 `offline.mjs`，切到新临时目录，后续命令只用这个模拟渠道。
 
 ```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 $package = global-jr project info generate | ConvertFrom-Json
-$env:JR_GENERATE_PROVIDER = Join-Path $package.directory offline.mjs
-Set-Location ([IO.Directory]::CreateTempSubdirectory('generate-').FullName)
+$env:JR_GENERATE_PROVIDER = (Resolve-Path -LiteralPath (Join-Path $package.directory offline.mjs)).Path
+$lab = [IO.Directory]::CreateTempSubdirectory('generate-').FullName
+Set-Location -LiteralPath $lab
 global-jr generate profiles
 'run: {$demo: {model: echo, prompt: hello}}' | Set-Content demo.yaml
 global-jr generate preview demo.yaml
 global-jr generate submit demo.yaml --output trial
-global-jr generate status trial/receipt.json
+$receipt = global-jr generate status trial/receipt.json | ConvertFrom-Json
 ```
 
-`profiles` 应列出 `demo/echo`。核对 `status` 返回的 `state` 为 `completed`，打开 `items[0].files[0].path` 指向的文本文件，内容应为 `hello`。要使用自己的渠道，见[运行时指定渠道](#运行时指定渠道)。
+`profiles` 应列出 `demo` 站点的 `echo` 模型。接下来[按命令回执取件](#按命令回执取件)。接入自己的渠道见[运行时指定渠道](#运行时指定渠道)。
 
 ## 从源码试跑
 
-按[仓库说明](../../docs/development.md#从本仓运行)准备依赖和 Bun，在仓库根运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts) 验证离线交付。手动试跑时，在仓库根新开 PowerShell 7.4+ 会话。若已构建 JR，可把第一行的 `src/cli.ts` 换成 `dist/just-run.min.mjs`，两种方式都在本会话显式选择全局入口：
+已按[仓库说明](../../docs/development/guide.md#从本仓运行)准备依赖和 Bun 时，在仓库根运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts) 可自动验证离线交付。
+
+手动试跑时，在仓库根新开 PowerShell 7.4+ 会话。下例构建 Generate 并发布到临时 `JR_HOME` 的本地源，从安装结果加载模拟渠道。若已构建 JR，可将 `src/cli.ts` 换成 `dist/just-run.min.mjs`。本会话用 `node $jr` 调用 `global-jr`。
 
 ```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 $jr = (Resolve-Path src/cli.ts).Path
 $env:JR_INVOKED_AS = 'global-jr'
-$lab = [IO.Directory]::CreateTempSubdirectory("jr-demo-").FullName
+$lab = [IO.Directory]::CreateTempSubdirectory('jr-demo-').FullName
 $env:JR_HOME = Join-Path $lab home
-$env:JR_GENERATE_PROVIDER = (Resolve-Path examples/generate/offline.mjs).Path
 Push-Location plugins/generate
 try {
   node $jr build "$lab/dist"
   node $jr publish "$lab/dist" "$env:JR_HOME/sources/local/generate"
 } finally { Pop-Location }
-Set-Location $lab
+Set-Location -LiteralPath $lab
 node $jr use generate --source local
+$package = node $jr project info generate | ConvertFrom-Json
+$env:JR_GENERATE_PROVIDER = (Resolve-Path -LiteralPath (Join-Path $package.directory offline.mjs)).Path
 node $jr generate profiles
 'run: {$demo: {model: echo, prompt: hello}}' | Set-Content demo.yaml
 node $jr generate preview demo.yaml
 node $jr generate submit demo.yaml --output trial
-node $jr generate status trial/receipt.json
+$receipt = node $jr generate status trial/receipt.json | ConvertFrom-Json
 ```
 
-[离线渠道](../../examples/generate/offline.mjs)列出 `demo` 站点的 `echo` 模型。核对回执 `state: completed`，打开 `items[0].files[0].path` 指向的文本文件，内容应为 `hello`。
+## 按命令回执取件
 
-`status` 只读回执。对[异步渠道](#异步查单)，原进程退出后用 `node $jr generate resume trial/receipt.json` 按原渠道版本续查带 `taskId` 的 `running` 项。受理不明时先对账，禁止重投。
+沿用任一试跑会话。`status` 只读 `trial/receipt.json`，不联系渠道。确认批次完成后，用回执中的 `path` 读本次生成的文件：
 
-## 选择执行位置与额度
+```powershell
+if ($receipt.state -ne 'completed') { throw '批次未完成，请检查原回执' }
+$file = $receipt.items[0].files[0]
+if ($file.bytes -ne 5 -or (Get-FileHash -LiteralPath $file.path).Hash -ne $file.sha256) {
+  throw '文件与命令回执不符'
+}
+Get-Content -LiteralPath $file.path -Raw
+```
 
-- **本地批次**：`generate submit` 和 `resume` 通过 JR 的批次入口执行。每个站点默认同时处理一项；在提交请求中用 `schedule.limits` 按站点名指定正整数。这个上限只管本次命令，两个终端各跑一次 `generate submit` 不会共用本地额度。
-- **跨命令共用额度**：将动作绑定到[同一宿主](#托管生成)，在宿主设置 `submit`。独立应用按 [Runtime 项目接口](../../packages/runtime/README.md#选择执行环境)设置 `deployment`，让多个项目的动作指向同一实例的 `shot`。只把可交给宿主的输入按值传入，本地渠道、文件路径和槽位调用不能代替宿主授权。
-
-托管动作预检后用 `requestUsage` 排队。申请前保存申请号和完整目标，关停后按原号接回；获配后复核停发，停发时归还额度再等恢复。自组装的 `createGenerate` 同时申请提交和在途额度，发送前再核对授权；受理后仅保留在途额度，进入取件阶段归还。详见[阶段与对账](../../examples/generate/README.md#按阶段接续)。
-
-关闭托管调用方只结束本方等待。要撤销仍在排队的额度申请，先按[宿主管理说明](../../docs/hosting.md#查额度和等待)查 `requestId`。提交前撤销成功，本项失败且不外发；若已获配，撤销不会回滚业务。申请号、宿主提交号和渠道原单号各有用途，查回执用宿主提交号，查上游用渠道原单号。
-
-生成订单按原回执接续，相同提示词仍然可以产生不同订单。开发时可在 JR 仓库根用[排队与恢复](../../workflows/generate-queue.ts)和[生成与取件](../../workflows/generate.ts)验证停发、对账及逐单提交。
+应读到 `hello`（5 字节）。再试新批次时，`--output` 要选新目录。对[异步渠道](#异步查单)，原进程退出后用 `global-jr generate resume trial/receipt.json`（源码版用 `node $jr generate resume trial/receipt.json`）按原渠道版本续查带 `taskId` 的 `running` 项。受理不明时先对账，禁止重投。
 
 ## 在使用方项目中试用别名
 
@@ -94,10 +102,86 @@ try {
   node $jr $tool.name @params
 } finally { $env:JR_INVOKED_AS = 'global-jr' }
 @{run = @{('$' + $action.name) = $action.example}} | ConvertTo-Json -Depth 8 | Set-Content action.yaml
-node $jr run action.yaml
+$results = node $jr run action.yaml | ConvertFrom-Json
 ```
 
-[清单](jr.yaml)中的脚本命令用 `{args: [profiles]}` 提供参数，运行后列出 `demo/echo`。动作示例提供 `profile`、`model`、`prompt` 三个输入字段。把它放在 `run` 下的 `$media.generate` 中即可调用。最后一条命令返回的 `result.files[0].sha256` 是 `$lab/blobs` 下的文件名，文件内容应为 `sample`。
+[清单](jr.yaml)中的脚本命令用 `{args: [profiles]}` 提供参数，运行后列出 `demo/echo`。动作示例提供 `profile`、`model`、`prompt` 三个输入字段。把它放在 `run` 下的 `$media.generate` 中即可调用。
+
+### 按动作摘要取件
+
+这次 `run` 返回结果数组。动作把文件存入 `JR_GENERATE_ROOT`，文件名就是 `sha256`，不带扩展名。在同一会话中运行：
+
+```powershell
+$file = $results[0].result.files[0]
+$path = Join-Path $env:JR_GENERATE_ROOT $file.sha256
+if ($file.size -ne 6 -or (Get-FileHash -LiteralPath $path).Hash -ne $file.sha256) {
+  throw '文件与动作结果不符'
+}
+Get-Content -LiteralPath $path -Raw
+```
+
+应读到 `sample`（6 字节）。服务执行的动作要向[原服务取件](#按托管回执取件)。
+
+## 托管生成
+
+1. **安装项目依赖**：沿用[使用方项目](#在使用方项目中试用别名)的 `media` 依赖和锁。其他项目先在 `jr.yaml` 中[声明依赖](../../docs/installation/releases.md#在本地项目中按名称声明依赖)，执行 `global-jr install --project .`。
+2. **配置服务进程**：沿用安装时的 `JR_HOME`，将 `JR_GENERATE_ROOT` 设为服务状态文件同级 `blobs` 目录的绝对路径。运行时绑定渠道的服务还需设置 `JR_GENERATE_PROVIDER`。上面的离线会话已将这两个变量指向 `$lab/blobs` 和安装目录中的 `offline.mjs`。
+3. **绑定动作**：在使用方清单同目录新建 `service.yaml`。下例仅供[受信的单用户本机](../../docs/hosting/batches.md#本机示例)，先选空闲端口和未使用的状态文件。首次初始化时将 `media.generate` 绑定为 `shot`：
+
+```yaml
+listen: '127.0.0.1:7310'
+state: jobs.json
+init:
+  limits: {submit: 1}
+  plugins:
+    shot: {project: ./jr.yaml, alias: media, action: generate}
+```
+
+在使用方目录运行 `global-jr serve service.yaml`（沿用源码试跑会话时用 `node $jr serve service.yaml`）。确认 `started: true` 后保持运行。若端口已占用或返回 `started: false`，换空闲端口重试，不向已有实例提交或发出关闭命令。
+
+### 按托管回执取件
+
+另开 PowerShell 7.4+ 终端，准备好同版 `global-jr`，进入同一使用方目录。下面只用回环连接和离线渠道。首次提交时选未用过的提交号并留存；已有提交号时跳过下面的写文件和提交步骤。
+
+```powershell
+'run: {$shot: {profile: demo, model: echo, prompt: hello}}' | Set-Content shot.yaml
+global-jr batch submit --config service.yaml --id trial-shot shot.yaml
+```
+
+用原配置和原提交号等回执。`wait` 遇到暂停或受理不明也会返回；只有 `done` 才能从 `result.files` 取摘要。服务端文件用 `service fetch` 下载到**新文件**，目标已存在时换路径，不要重提批次。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$batch = global-jr batch wait --config service.yaml trial-shot | ConvertFrom-Json
+$item = $batch.items[0]
+if ($item.status -ne 'done') { throw "请按原号核对：$($item.status)" }
+$file = $item.result.files[0]
+$saved = global-jr service fetch --config service.yaml $file.sha256 trial-shot.txt | ConvertFrom-Json
+if ($saved.sha256 -ne $file.sha256 -or $saved.size -ne $file.size -or $saved.size -ne 5) {
+  throw '下载结果与托管回执不符'
+}
+Get-Content -LiteralPath $saved.path -Raw
+```
+
+`fetch` 校验摘要后才写出目标文件。应读到 `hello`（5 字节）。只关闭自己启动的实例：`global-jr service shutdown --config service.yaml`。其他文件用法见[传入文件与取件](../../docs/hosting/files.md#传入文件与取件)。
+
+### 接续原单与换版
+
+`submit` 限制并发提交数。异步任务保存上游单号和 `running` 后即归还名额，恢复时由原版本渠道[续查](#异步查单)。若只保存了 `sending` 或 `unknown`，公开动作没有可续查的上游单号，也没有 `attempt`；保留[原提交号](../../docs/hosting/batches.md#根据回执继续)对账，禁止重发。
+
+换版时在使用方执行 `global-jr update media --project .`，由管理员[激活新版](../../docs/hosting/management.md#激活项目动作)。旧单接续需保留原制品和匹配的渠道。自行组合上传与生成实例见[回环示例](../../examples/generate/README.md)。
+
+## 选择执行位置与额度
+
+- **本地批次**：`generate submit` 和 `resume` 通过 JR 的批次入口执行。每个站点默认同时处理一项；在提交请求中用 `schedule.limits` 按站点名指定正整数。这个上限只管本次命令，两个终端各跑一次 `generate submit` 不会共用本地额度。
+- **跨命令共用额度**：将动作绑定到[同一宿主](#托管生成)，在宿主设置 `submit`。独立应用按 [Runtime 项目接口](../../packages/runtime/README.md#选择执行环境)设置 `deployment`，让多个项目的动作指向同一实例的 `shot`。只把可交给宿主的输入按值传入，本地渠道、文件路径和槽位调用不能代替宿主授权。
+
+托管动作预检后用 `requestUsage` 排队。申请前保存申请号和完整目标，关停后按原号接回；获配后复核停发，停发时归还额度再等恢复。自组装的 `createGenerate` 同时申请提交和在途额度，发送前再核对授权；受理后仅保留在途额度，进入取件阶段归还。详见[阶段与对账](../../examples/generate/README.md#按阶段接续)。
+
+关闭托管调用方只结束本方等待。要撤销仍在排队的额度申请，先按[宿主管理说明](../../docs/hosting/limits.md#查额度和等待)查 `requestId`。提交前撤销成功，本项失败且不外发；若已获配，撤销不会回滚业务。申请号、宿主提交号和渠道原单号各有用途，查回执用宿主提交号，查上游用渠道原单号。
+
+生成订单按原回执接续，相同提示词仍然可以产生不同订单。开发时可在 JR 仓库根用[排队与恢复](../../workflows/generate-queue.ts)和[生成与取件](../../workflows/generate.ts)验证停发、对账及逐单提交。
 
 ## 随项目安装渠道
 
@@ -106,7 +190,7 @@ node $jr run action.yaml
 - 命令调用 [`main(process.argv.slice(2), provider)`](cli.ts)。
 - 动作调用 [`createAction(provider)`](action.ts)，导出返回的 `default`、`resume` 和 `cancel`。
 
-参照[清单](jr.yaml)声明入口、额度和[动作输入](input.schema.json)，按[项目流程](../../docs/distribution.md#构建与发布)发布。安装时选用自己的项目名。绑定的入口直接使用包内渠道，真实凭据在调用时从包外读取。
+参照[清单](jr.yaml)声明入口、额度和[动作输入](input.schema.json)，按[项目流程](../../docs/distribution/build.md#构建与发布)发布。安装时选用自己的项目名。绑定的入口直接使用包内渠道，真实凭据在调用时从包外读取。
 
 ## 运行时指定渠道
 
@@ -130,31 +214,3 @@ node $jr run action.yaml
 | [公开托管动作](action.ts) | 渠道应在 `query()` 内等待或间隔轮询，响应 `ctx.signal` 中止 | 动作无法确认原单进度，托管项会进入 `unconfirmed`。不能用这个返回值通知宿主稍后再轮询 |
 
 同一渠道供两种入口使用时，在 `query()` 内等到终态。查单异常不等于上游已失败；保留原单身份，不能重新提交。`batch wait` 只等托管回执，不替渠道查上游。
-
-## 托管生成
-
-1. **安装项目依赖**：沿用[使用方项目](#在使用方项目中试用别名)的 `media` 依赖和锁。其他项目先在 `jr.yaml` 中[声明依赖](../../docs/installation.md#在本地项目中按名称声明依赖)，执行 `global-jr install --project .`。
-2. **配置服务进程**：沿用安装时的 `JR_HOME`，将 `JR_GENERATE_ROOT` 设为服务状态文件同级 `blobs` 目录的绝对路径。运行时绑定渠道的服务还需设置 `JR_GENERATE_PROVIDER`。
-3. **绑定动作**：在使用方清单同目录新建 `service.yaml`。下例仅供[受信的单用户本机](../../docs/hosting.md#本机示例)，先选空闲端口和未使用的状态文件。首次初始化时将 `media.generate` 绑定为 `shot`：
-
-```yaml
-listen: '127.0.0.1:7310'
-state: jobs.json
-init:
-  limits: {submit: 1}
-  plugins:
-    shot: {project: ./jr.yaml, alias: media, action: generate}
-```
-
-在使用方目录运行 `global-jr serve service.yaml`（沿用源码试跑会话时用 `node $jr serve service.yaml`）。确认 `started: true` 后，在另一个已准备好[全局入口](../../docs/installation.md#运行-jr)的终端进入同一目录，把表中的 `$shot` 请求保存为 `shot.yaml`，运行：
-
-```powershell
-global-jr batch submit --config service.yaml --id trial-shot shot.yaml
-global-jr batch wait --config service.yaml trial-shot
-```
-
-核对 `items[0].status` 为 `done`，用 `items[0].result.files[0].sha256` [取件](../../docs/hosting.md#传入文件与取件)，内容应为 `hello`。只关闭自己启动的服务：`global-jr service shutdown --config service.yaml`。
-
-`submit` 限制并发提交数。异步任务保存上游单号和 `running` 后即归还名额，恢复时由原版本渠道[续查](#异步查单)。若只保存了 `sending` 或 `unknown`，公开动作没有可续查的上游单号，也没有 `attempt`；保留[原提交号](../../docs/hosting.md#根据回执继续)对账，禁止重发。
-
-换版时在使用方执行 `global-jr update media --project .`，由管理员[激活新版](../../docs/hosting.md#激活项目动作)。旧单接续需保留原制品和匹配的渠道。自行组合上传与生成实例见[回环示例](../../examples/generate/README.md)。

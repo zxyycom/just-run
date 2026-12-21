@@ -2,7 +2,7 @@
 
 在同一 Node 应用中连续调用同一个媒体动作时，可用 `pythonBinding` 让它复用一个串行 Python 进程。例如，批量取色时可让 `image.measure` 只加载一次图像库。需要 JR 源码和该插件的 Python 依赖。
 
-普通 CLI 和清单动作默认每次启动独立进程。零散调用、并行处理或需要隔离第三方库状态时，优先用默认方式。已有程序只需按字符串参数调用，见[原生命令](plugins.md#原生命令)。比较启动开销和驻留内存，见[离线复验与成本样本](resources/native-process-cost.md)。
+普通 CLI 和清单动作默认每次启动独立进程。零散调用、并行处理或需要隔离第三方库状态时，优先用默认方式。已有程序只需按字符串参数调用，见[原生命令](binding.md#原生命令)。比较启动开销和驻留内存，见[离线复验与成本样本](../resources/native-process-cost.md)。
 
 声明了 `input: file` 的媒体命令接收不超过 1 MiB 的 YAML 或 JSON 请求文档。未指定 `baseDir` 时，文件内相对路径从文档目录解析；给 `-` 时，CLI 读取调用方的标准输入并以调用目录为基准。嵌入、托管或复用动作请直接传参数对象或可访问的请求文件路径；`request: "-"` 在这些动作中会报错。
 
@@ -35,14 +35,14 @@ try {
 
 ## 共享与释放
 
-- [生命周期](../packages/runtime/README.md#管理插件实例)按环境和绑定名共享，首次进入进程传输才启动 Python。每个绑定固定一份动作、实现版本、工作目录（默认装配时的目录）及解释器（`python` 选项优先，其次各插件的 `*_KIT_PYTHON`，最后 Windows 的 `python` 或其他系统的 `python3`）。需要固定解释器文件时给绝对路径。版本是装配者指定的修订标记，不做文件校验。换版本、换参数或换目录时新建绑定，旧绑定不热换代码。
-- 同一环境中的多位使用者各自 `acquire`、`release`。把在途工作或本方 Runtime 关闭登记到自己的 `lease.defer`，不直接关共享进程。带长期额度时给 `pythonBinding` 传 `uses`，给环境传[同一个资源池](../packages/runtime/README.md#同时限制实例和动作)。票覆盖实例寿命，包含空闲期和失联后的重建。动作增量单独声明。
+- [生命周期](../../packages/runtime/README.md#管理插件实例)按环境和绑定名共享，首次进入进程传输才启动 Python。每个绑定固定一份动作、实现版本、工作目录（默认装配时的目录）及解释器（`python` 选项优先，其次各插件的 `*_KIT_PYTHON`，最后 Windows 的 `python` 或其他系统的 `python3`）。需要固定解释器文件时给绝对路径。版本是装配者指定的修订标记，不做文件校验。换版本、换参数或换目录时新建绑定，旧绑定不热换代码。
+- 同一环境中的多位使用者各自 `acquire`、`release`。把在途工作或本方 Runtime 关闭登记到自己的 `lease.defer`，不直接关共享进程。带长期额度时给 `pythonBinding` 传 `uses`，给环境传[同一个资源池](../../packages/runtime/README.md#同时限制实例和动作)。票覆盖实例寿命，包含空闲期和失联后的重建。动作增量单独声明。
 - `app.inspect()` 可查持有者，`lease.value.busy` 可查取数、排队、在途调用或进程回收。动作结束不等于借用已归还。单独关闭示例中的 `jr` 不关闭 `app`。
 - 复用不缓存业务结果。已有 `jr.yaml` 的槽位、校验和动作额度仍由装配方声明；手动创建 Runtime 时需要这些选项就按源声明传入。相对路径按绑定的工作目录解释；共享应用优先传绝对路径和对象。
 
 ## 装配到按需宿主
 
-在同一 Node 进程里，由装配方为每次借用登记 [`borrow` 保活](instances.md#显式开启空闲退出)。下面沿用上例的 `app` 创建方式，替换其后的使用与关闭部分。`config` 指向已设置 `autoStart: true` 和 `idleTimeoutMs` 的本机配置。
+在同一 Node 进程里，由装配方为每次借用登记 [`borrow` 保活](../service/instances.md#显式开启空闲退出)。下面沿用上例的 `app` 创建方式，替换其后的使用与关闭部分。`config` 指向已设置 `autoStart: true` 和 `idleTimeoutMs` 的本机配置。
 
 ```js
 import { serve } from "./src/server.ts";
@@ -72,9 +72,9 @@ await stopped; // 由装配方等待整个环境收尾，不在每次借用里�
 
 ## 传输与失败
 
-[单次入口](../plugins/native-process/python.mjs)按命令参数执行，标准输入是一份 JSON，标准输出是一份 JSON。四个插件独立打包，不能静态导入包外文件。每个包的 `python.mjs` 是该源的随包副本，改动时同步四份；[媒体工作流](resources/native-process-cost.md)会校验一致性。独立命令和插件包无须安装复用模块。
+[单次入口](../../plugins/native-process/python.mjs)按命令参数执行，标准输入是一份 JSON，标准输出是一份 JSON。四个插件独立打包，不能静态导入包外文件。每个包的 `python.mjs` 是该源的随包副本，改动时同步四份；[媒体工作流](../resources/native-process-cost.md)会校验一致性。独立命令和插件包无须安装复用模块。
 
-[复用入口](../plugins/native-process/index.ts)使用同目录的 [worker.py](../plugins/native-process/worker.py) 加载入口的 `execute(packet)`。UTF-8 每行一帧，就绪帧是 `["ready", PID]`，请求是 `[id, packet]`，回应是 `[id, exitCode, stderr, result]`。只给受信的串行工具使用。Python 级诊断按调用捕获；成功只返回原业务值，业务错误保留消息、`stderr` 和 `exitCode`。进程自身的诊断另行排空，仅在失联错误附最近 4096 个字符。绘图带 `source` 时仍保留已有的 `partial` 语义。
+[复用入口](../../plugins/native-process/index.ts)使用同目录的 [worker.py](../../plugins/native-process/worker.py) 加载入口的 `execute(packet)`。UTF-8 每行一帧，就绪帧是 `["ready", PID]`，请求是 `[id, packet]`，回应是 `[id, exitCode, stderr, result]`。只给受信的串行工具使用。Python 级诊断按调用捕获；成功只返回原业务值，业务错误保留消息、`stderr` 和 `exitCode`。进程自身的诊断另行排空，仅在失联错误附最近 4096 个字符。绘图带 `source` 时仍保留已有的 `partial` 语义。
 
 | 情况 | 调用方观察和处置 |
 | --- | --- |

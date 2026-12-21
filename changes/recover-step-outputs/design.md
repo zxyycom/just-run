@@ -4,7 +4,7 @@
 
 ## Context
 
-[托管服务](../../docs/hosting.md)支持按摘要取件，清理批次与处理外置文件分开。[插件](../../docs/plugins.md)可用 `ctx.save` 保存接续信息并用 `resume` 恢复；[运行时](../../src/runtime.ts)对缺少接续依据的在途调用保留待核对状态。进程退出后，回执中的临时路径或内存编号未必仍能打开。
+[托管服务](../../docs/hosting/batches.md)支持按摘要取件，清理批次与处理外置文件分开。[插件](../../docs/plugins/binding.md)可用 `ctx.save` 保存接续信息并用 `resume` 恢复；[运行时](../../src/runtime.ts)对缺少接续依据的在途调用保留待核对状态。进程退出后，回执中的临时路径或内存编号未必仍能打开。
 
 [数据提供方约定](../../docs/records/decisions/261218-use-capability-based-data-providers.md)区分释放引用、销毁数据和关闭实例。这里关注重启后能否再次取得同一份内容，独立于同机读者如何共享内存。
 

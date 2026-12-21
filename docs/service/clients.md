@@ -1,10 +1,10 @@
 # 用 Python 或 Rust 调用 JR
 
-从 JR 完整发行版取 [Python 包](../clients/python/pyproject.toml)或 [Rust crate](../clients/rust/Cargo.toml)，连接已运行的受信本机服务。两个客户端每次只提交一个动作，也能按原号互查结果。调用端无需 Node、JR 命令或项目清单。
+从 JR 完整发行版取 [Python 包](../../clients/python/pyproject.toml)或 [Rust crate](../../clients/rust/Cargo.toml)，连接已运行的受信本机服务。两个客户端每次只提交一个动作，也能按原号互查结果。调用端无需 Node、JR 命令或项目清单。
 
 客户端 `0.1.0` 使用 JR HTTP **协议 1**。带令牌时还要求匿名探活的 401 响应提供[实例身份头](#http-与-json-契约v1-单动作)；仅凭服务软件版本或协议号不能确认兼容。
 
-下方的 `call` 和 `submit` 都让服务执行动作。两个包只连接已有服务；[补传附件](hosting.md#传入文件与取件)用 JR 命令。业务要留在本进程并共享额度时，另走[管理接口](#在调用进程内执行)。
+下方的 `call` 和 `submit` 都让服务执行动作。两个包只连接已有服务；[补传附件](../hosting/files.md#传入文件与取件)用 JR 命令。业务要留在本进程并共享额度时，另走[管理接口](#在调用进程内执行)。
 
 ## 准备连接
 
@@ -16,7 +16,7 @@
 
 **自行试跑**：两个示例都需要接收字符串、返回长度的 `count`。固定提交号只用于新测试服务；实际调用前[另选并保存提交号](#跨进程继续)。
 
-1. 按[本机示例](hosting.md#本机示例)准备文件。在 `.local/service.yaml` 顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，给服务进程注入两个不同的一次性值，再运行 `global-jr serve .local/service.yaml`。
+1. 按[本机示例](../hosting/batches.md#本机示例)准备文件。在 `.local/service.yaml` 顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，给服务进程注入两个不同的一次性值，再运行 `global-jr serve .local/service.yaml`。
 2. 在同一目录的另一终端注入相同的 `JR_USER`，用 `global-jr service health --config .local/service.yaml --token-env JR_USER` 核对 `instance` 与启动回执一致、`admin: false`。按上述三项给调用端配置地址、进程身份和普通令牌。
 3. 试完并核对原单后，管理员在服务工作目录执行 `global-jr service shutdown --config .local/service.yaml --token-env JR_ADMIN`。
 
@@ -85,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Python | Rust：`let r = jr.wait("python-quit", None)?;` | `r.status == jr_client::Status::Done` 且 `r.result == Some(json!(2))` |
 | Rust | Python：`r = jr.wait("rust-quit")` | `r.status == Status.DONE and r.result == 2` |
 
-服务重启会换进程身份。先让管理员核实[原状态与绑定](hosting.md#保存和恢复)，再显式指定核准的新身份查询原号。
+服务重启会换进程身份。先让管理员核实[原状态与绑定](../hosting/recovery.md#保存和恢复)，再显式指定核准的新身份查询原号。
 
 | 方法 | 承诺 |
 | --- | --- |
@@ -104,11 +104,11 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 | `identity` / `version` / `protocol` | 服务或实例不匹配、协议号未支持、标记或回执结构损坏。停止并核实部署 |
 | `not_found` / `conflict` | 当前实例没有记录 / 同号异内容。核对原单与输入 |
 | `transport` / `service` / `timeout` / `interrupted` | 连接中断、服务错误、超过预算、调用者停止等待 |
-| `business` | `call` 遇到 `paused`、`failed`、`cancelled` 或 `unconfirmed`。看 Python 的 `error.status` 或 Rust 的 `Kind::Business(status)`，按[原单处置](hosting.md#根据回执继续)核实 |
+| `business` | `call` 遇到 `paused`、`failed`、`cancelled` 或 `unconfirmed`。看 Python 的 `error.status` 或 Rust 的 `Kind::Business(status)`，按[原单处置](../hosting/batches.md#根据回执继续)核实 |
 
 ## 在调用进程内执行
 
-例如 Python 程序自己计算 `len("hello")`，但需要与托管作业共用 `cpu`。由受信的本机管理程序按[外部额度示例](hosting.md#在外部进程执行只申请共享额度)申请一份额度。上文的普通用户令牌没有管理权，两个作业客户端也不提供 `lease` 方法。
+例如 Python 程序自己计算 `len("hello")`，但需要与托管作业共用 `cpu`。由受信的本机管理程序按[外部额度示例](../hosting/limits.md#在外部进程执行只申请共享额度)申请一份额度。上文的普通用户令牌没有管理权，两个作业客户端也不提供 `lease` 方法。
 
 1. 按原 `owner`、`id` 查询额度，只有 `granted` 才开始。客户端的 `wait` 只查作业。
 2. 在本地计算一次，核对结果为 `5`。服务只记录额度状态，重复查到 `granted` 不要求重算。
@@ -124,13 +124,13 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 
 所有响应（含错误）必须含 `X-Just-Run: 1` 和 `Content-Type: application/json`（允许 charset）。正文按 `Content-Length` 读取，或使用无扩展、无尾字段的 `Transfer-Encoding: chunked`。每块数据后必须有 CRLF，最后以 `0\r\n\r\n` 结束；即使 JSON 已完整，分隔符错误或缺末尾空行也按协议错误处理。
 
-仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；[引用与合并](request-syntax.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。两个客户端都按完整 JSON 正文检查嵌套深度（根为 0，最多 100）。数字必须有限且绝对值不超过 `9007199254740991`，浮点按双精度处理；精确大整数或金额请与动作约定用字符串。
+仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；[引用与合并](../execution/requests.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。两个客户端都按完整 JSON 正文检查嵌套深度（根为 0，最多 100）。数字必须有限且绝对值不超过 `9007199254740991`，浮点按双精度处理；精确大整数或金额请与动作约定用字符串。
 
 Rust 输入是 `&Value`。构造动态浮点值时先用 `jr_client::number(x)?`，直接把 NaN 或无穷交给 `json!` 会在调用前变成 null。启用同版 `serde_json` 的 `arbitrary_precision` 时，小数仍为 `Value::Number`，数值范围不变。
 
 ## 类型提示试验
 
-以公开的 [Generate 输入描述](../plugins/generate/input.schema.json)为例，只比较 `profile`、`model`、`prompt`、`duration`、`backend`，不连接生成服务。两份提示由[消费工作流](../workflows/clients.ts)从同一描述生成并试用。
+以公开的 [Generate 输入描述](../../plugins/generate/input.schema.json)为例，只比较 `profile`、`model`、`prompt`、`duration`、`backend`，不连接生成服务。两份提示由[消费工作流](../../workflows/clients.ts)从同一描述生成并试用。
 
 - Python 的 `TypedDict` 要求三个字符串，`NotRequired[int]` 表示可省略时长，`NotRequired[dict[str, Json]]` 可保存 `{"seed": null}`。直接用字典，运行期不强制类型。
 - Rust 用三个 `String`、`Option<u64>` 和 `Option<Map<String, Value>>`。可选字段省略时需要显式跳过序列化；字典内的 `Value::Null` 与缺键不同。直接把普通可选字段映射成 `Option<T>` 会合并缺失和 null。

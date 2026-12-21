@@ -49,7 +49,8 @@ exports:
             先选空闲回环端口。configure 只在当前用户的 JR_HOME 保存本机认证和空实例配置。
             有 --auto-start 时首次 health 可拉起全局安装的宿主，否则先用 start。默认常驻。
             另加 --idle-timeout-ms 才允许按需启动的宿主安全闲退。health 不续期。
-            用 manage preview-attach 预览，确认后再 attach。步骤见随版 docs/instances.md 和 docs/hosting.md。
+            用 manage preview-attach 预览，确认后再 attach。步骤见随版 docs/service/attachments.md。
+            实例配置见 docs/service/instances.md，批次提交和查询见 docs/hosting/batches.md。
           examples:
             - '{cli} configure --listen 127.0.0.1:7310 --auto-start'
             - '{cli} health'
@@ -95,9 +96,9 @@ exports:
                 可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
                 换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
                 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
-                manage lease 仅协调外部额度，见 docs/hosting.md。
+                manage lease 仅协调外部额度，见 docs/hosting/limits.md。
                 observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
-                用 --file 传文件或标准输入。预览和确认步骤见随版 docs/attachments.md。
+                用 --file 传文件或标准输入。预览和确认步骤见随版 docs/service/attachments.md。
               examples:
                 - {action: preview-attach, file: preview.yaml}
                 - {action: attach, file: approved.json}

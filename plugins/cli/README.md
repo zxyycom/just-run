@@ -1,6 +1,8 @@
 # 用清单声明命令行
 
-在 `exports.cli` 下给根命令命名，写出子命令、参数和调用目标。要让 `jr` 直接使用其中一棵树，在清单顶层[指定 `defaultCli`](../../docs/projects.md#指定项目默认命令树)。`jr` 自带这套解析能力，直接使用[笔记项目](../../examples/command-tree/jr.yaml)即可。自己解析参数的脚本仍可[直接声明路径](../../docs/projects.md#已有命令)；要在组合请求里处理原始参数数组，见 [`cli.command` 动作](#在组合请求中解析参数)。
+在 `exports.cli` 下给根命令命名，写出子命令、参数和调用目标。要让 `jr` 直接使用其中一棵树，在清单顶层[指定 `defaultCli`](../../docs/projects/commands.md#指定项目默认命令树)。`jr` 自带这套解析能力，直接使用[笔记项目](../../examples/command-tree/jr.yaml)即可。自己解析参数的脚本仍可[直接声明路径](../../docs/projects/commands.md#已有命令)；要在组合请求里处理原始参数数组，见 [`cli.command` 动作](#在组合请求中解析参数)。
+
+查声明：[路径与别名](#路径与别名) · [参数与选项](#签名与选项) · [文件与标准输入](#用文件或标准输入调用动作) · [转交原始参数](#转交原始参数) · [调用目标与输出](#调用目标与输出)
 
 ## 逐级查看帮助
 
@@ -36,7 +38,7 @@ examples:
 jr notes title format "Quick start" --upper
 ```
 
-[改名挂载](../../docs/projects.md#组合已有命令)后，`jr docs heading format --help=cli` 显示 `jr docs heading format "Quick start" --upper`。两种帮助都不执行示例。
+[改名挂载](../../docs/projects/commands.md#组合已有命令)后，`jr docs heading format --help=cli` 显示 `jr docs heading format "Quick start" --upper`。两种帮助都不执行示例。
 
 | 当前节点 | 示例写法 |
 | --- | --- |
@@ -52,17 +54,17 @@ global-jr plugin info notes --project . --path "title format"
 global-jr plugin info notes --project . --path count
 ```
 
-第一条的 `examples` 含上面的对象；第二条有两项，与 `jr notes count --help` 一致。`--path` 只填根命令之后的命令词，多级路径用引号包成一个参数。查[改名后的挂载点](../../docs/projects.md#组合已有命令)时，在使用方运行 `global-jr plugin info docs --project . --path "heading format"`。返回的 `invocation` 是本次入口，`declaration` 指向提供方。
+第一条的 `examples` 含上面的对象；第二条有两项，与 `jr notes count --help` 一致。`--path` 只填根命令之后的命令词，多级路径用引号包成一个参数。查[改名后的挂载点](../../docs/projects/commands.md#组合已有命令)时，在使用方运行 `global-jr plugin info docs --project . --path "heading format"`。返回的 `invocation` 是本次入口，`declaration` 指向提供方。
 
-在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。省略占位符的文本示例按相对树根的参数处理。`--help=cli` 只转换对象示例，对象里的占位符保留原文。[直接启动的脚本](../../docs/projects.md#已有命令)自行处理帮助参数。
+在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。省略占位符的文本示例按相对树根的参数处理。`--help=cli` 只转换对象示例，对象里的占位符保留原文。[直接启动的脚本](../../docs/projects/commands.md#已有命令)自行处理帮助参数。
 
-新清单用 `examples` 数组。兼容旧命令树时，帮助优先列 `examples`，省略时显示 `example`；两处的参数对象都要通过签名校验。旧命令节点的 `example` 若是字符串数组，按多条文本展示；[动作的数组输入](../../docs/projects.md#查公开入口)则是一份业务值。
+新清单用 `examples` 数组。兼容旧命令树时，帮助优先列 `examples`，省略时显示 `example`；两处的参数对象都要通过签名校验。旧命令节点的 `example` 若是字符串数组，按多条文本展示；[动作的数组输入](../../docs/projects/create.md#查公开入口)则是一份业务值。
 
 ## 路径与别名
 
 `exports.cli` 的键可以是根命令名，也可以是带参数的签名。例如在[笔记清单](../../examples/command-tree/jr.yaml)的 `notes` 同级添加 `"length <text>": $count`，即可用 `jr length "Quick start"` 得到 `11`。查询和挂载时用根命令名 `length`。
 
-`alias` 和 `aliases` 只用于子命令。`book.notes` 中的 `book` 是[依赖别名](../../docs/projects.md#本地项目)。要把依赖的完整命令树挂到自己的 `commands` 下，用 [`book#cli/notes`](../../docs/projects.md#组合已有命令)。
+`alias` 和 `aliases` 只用于子命令。`book.notes` 中的 `book` 是[依赖别名](../../docs/projects/create.md#本地项目)。要把依赖的完整命令树挂到自己的 `commands` 下，用 [`book#cli/notes`](../../docs/projects/commands.md#组合已有命令)。
 
 下面是另一种写法：把[示例清单](../../examples/command-tree/jr.yaml)的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
 
@@ -126,15 +128,15 @@ jr measure title.json
 echo '{"text":"Quick start"}' | jr measure -
 ```
 
-该模式只接收一个必填位置参数，只有在 `inputFields` 声明后才能附加对应的字符串选项（含继承选项）。路径相对工作目录，文件用 [YAML 或 JSON](../../docs/request-syntax.md#文件格式)；`-` 从标准输入读取一份 YAML 文档，也能接收 JSON。上限都是 1 MiB。
+该模式只接收一个必填位置参数，只有在 `inputFields` 声明后才能附加对应的字符串选项（含继承选项）。路径相对工作目录，文件用 [YAML 或 JSON](../../docs/execution/requests.md#文件格式)；`-` 从标准输入读取一份 YAML 文档，也能接收 JSON。上限都是 1 MiB。
 
 文件里只放输入值，不套 `run`，也不展开请求的 `$ref` 或 `$merge`。未声明 `input: file` 和 `inputFields` 时，文件名和 `-` 都是普通参数，例如 `jr notes count -` 输出 `1`。
 
-普通 JR 命令指向 `$动作` 时，仍按动作的 Schema、[槽位和回调](../../docs/plugins.md#嵌套调用与复用)解释输入。文件可以从**声明这条命令的项目**中选择已绑定的调用目标，只接受受信输入。
+普通 JR 命令指向 `$动作` 时，仍按动作的 Schema、[槽位和回调](../../docs/plugins/binding.md#嵌套调用与复用)解释输入。文件可以从**声明这条命令的项目**中选择已绑定的调用目标，只接受受信输入。
 
-例如在[联调示例](../../examples/README.md#直接引用作者清单)的 `app/jr.yaml` 中，给 `exports.cli` 增加与 `review` 同级的 `send <path>: {call: $lib, input: file}`。把 `{text: hello, via: {$a: {}}}` 保存为 `app/data.yaml`，在 `app/` 运行 `jr send data.yaml` 得到 `a:HELLO`。这里 `$lib` 选提供方的默认动作，`$a` 由使用方 `app` 绑定。
+例如在[联调示例](../../examples/plugin-package.md#直接引用作者清单)的 `app/jr.yaml` 中，给 `exports.cli` 增加与 `review` 同级的 `send <path>: {call: $lib, input: file}`。把 `{text: hello, via: {$a: {}}}` 保存为 `app/data.yaml`，在 `app/` 运行 `jr send data.yaml` 得到 `a:HELLO`。这里 `$lib` 选提供方的默认动作，`$a` 由使用方 `app` 绑定。
 
-要构建 mini 包，不能直接用这个 `send` 声明。改用[固定组合](../../docs/distribution.md#把固定组合打包成独立入口)，构建时确定回调目标。上面的 `measure` 不涉及槽位或回调，可直接构建。
+要构建 mini 包，不能直接用这个 `send` 声明。改用[固定组合](../../docs/distribution/composition.md#把固定组合打包成独立入口)，构建时确定回调目标。上面的 `measure` 不涉及槽位或回调，可直接构建。
 
 ### 声明输入字段
 
@@ -149,7 +151,7 @@ echo '{"text":"Quick start"}' | jr measure -
 
 - `file` 和 `directory` 解析为绝对路径，检查文件或目录是否存在。文件值为 `-` 时原样暂存字节，动作须在本次调用完成前消费；不要把临时路径当作可排队的持久引用。
 - `path` 只定位路径，不要求已经存在，适合输出位置。`text` 保留普通字符串，只有 `-` 读取 UTF-8 文本，保留换行和空文本。
-- 声明 `baseDir: directory` 后，省略值时 JR 会补入文档目录（从 stdin 读取时为调用目录）。同名选项覆盖文档字段。文档内和命令行上指定的 `baseDir` 作用范围见[路径与标准输入](../../docs/request-syntax.md#路径与标准输入)。
+- 声明 `baseDir: directory` 后，省略值时 JR 会补入文档目录（从 stdin 读取时为调用目录）。同名选项覆盖文档字段。文档内和命令行上指定的 `baseDir` 作用范围见[路径与标准输入](../../docs/execution/inputs.md#路径与标准输入)。
 
 不使用 `input: file` 时，也可以给单值位置参数和字符串选项声明 `inputFields`。帮助、示例查询和 `argv: true` 不读取文件或 stdin；原样转发模式不能声明输入字段。
 
@@ -185,21 +187,21 @@ exports:
 
 - 目标接收 `{args: [...]}`，数组保留未消费的参数及顺序，包括 `--`。此节点不能再声明位置参数或选项，也不能继承选项。
 - 同层还有 `commands` 时，先用首个参数匹配子命令或别名；未匹配才交给本层的 `call`。例如 [Just Run 自己的命令树](../../jr.yaml)先匹配已挂载的命令，再将其余调用交给根动作。
-- 若原脚本直接读 `process.argv`，用[脚本路径](../../docs/projects.md#已有命令)；`exports.cli` 中直接写 YAML 路径时，组合请求收到的是数组，见 [`$input` 对照表](../../docs/plugins.md#项目入口)。
+- 若原脚本直接读 `process.argv`，用[脚本路径](../../docs/projects/commands.md#已有命令)；`exports.cli` 中直接写 YAML 路径时，组合请求收到的是数组，见 [`$input` 对照表](../../docs/plugins/binding.md#项目入口)。
 
 ## 调用目标与输出
 
-签名的值可以直接写目标，也可用 `call` 配合说明和选项。清单先展开[局部引用](../../docs/projects.md#复用声明)，如 `title: $/defs/titles`；`$count` 始终指向动作，即便定义中也有 `count`。以下三种目标默认接收按签名解析的具名对象：
+签名的值可以直接写目标，也可用 `call` 配合说明和选项。清单先展开[局部引用](../../docs/projects/manifest.md#复用声明)，如 `title: $/defs/titles`；`$count` 始终指向动作，即便定义中也有 `count`。以下三种目标默认接收按签名解析的具名对象：
 
 | 目标 | 调用方式 |
 | --- | --- |
 | `./text.mjs#format` | 相对清单定位 JS/TS 函数；省略 `#导出名` 时取默认导出 |
-| `$count`、`$book.count` | 使用声明项目中的动作绑定，保留[输入和结果约束](../../docs/plugins.md#模块与声明) |
+| `$count`、`$book.count` | 使用声明项目中的动作绑定，保留[输入和结果约束](../../docs/plugins/binding.md#模块与声明) |
 | `./command.yaml` | 运行组合请求，用 `{$input: {}}` 取得这个对象 |
 
 要应用 `count` 的 Schema，目标写 `$count`。直接写 `./text.mjs#count` 只选择函数，不会按文件名查找动作契约。
 
-默认原样写出字符串，其他结果输出一行 JSON。`output: json` 也会把字符串编码为 JSON。`output: terminal` 接收 [`stdout`、`stderr` 和 `exitCode`](../../docs/projects.md#yaml-命令的终端输出)。分组的 `output` 可由子级覆盖。参数错误退出 `2`；目标抛错、动作校验失败或终端结果无效退出 `1`，诊断写入标准错误。打包条件见[分发命令树](../../docs/distribution.md#分发命令树)。
+默认原样写出字符串，其他结果输出一行 JSON。`output: json` 也会把字符串编码为 JSON。`output: terminal` 接收 [`stdout`、`stderr` 和 `exitCode`](../../docs/projects/commands.md#yaml-命令的终端输出)。分组的 `output` 可由子级覆盖。参数错误退出 `2`；目标抛错、动作校验失败或终端结果无效退出 `1`，诊断写入标准错误。打包条件见[分发命令树](../../docs/distribution/build.md#分发命令树)。
 
 ## 在组合请求中解析参数
 
@@ -236,4 +238,4 @@ run:
 
 运行 `jr title "Quick start" --upper`，应输出 `QUICK START`。`positional` 按顺序列出必填字段，`options` 的每项用对象声明，默认字段名与选项名相同。
 
-`args` 是读取参数数组的普通槽位，`action` 是[回调参数](../../docs/plugins.md#回调参数)。`{$format: {}}` 只指定目标。解析成功后，`cli.command` 才把 `{text: "Quick start", upper: true}` 交给 `format` 校验和处理。运行 `jr title --help` 会显示帮助，跳过回调。外层 `output: terminal` 负责写出结果或诊断并设置退出码。
+`args` 是读取参数数组的普通槽位，`action` 是[回调参数](../../docs/plugins/binding.md#回调参数)。`{$format: {}}` 只指定目标。解析成功后，`cli.command` 才把 `{text: "Quick start", upper: true}` 交给 `format` 校验和处理。运行 `jr title --help` 会显示帮助，跳过回调。外层 `output: terminal` 负责写出结果或诊断并设置退出码。

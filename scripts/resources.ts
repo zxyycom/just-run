@@ -12,10 +12,18 @@ import { object } from "../src/model.ts";
 // 只选能在安装目录里使用的资料和示例。源码、工作流和维护记录保留版本链接。
 const guides = [
   "README.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
-  "docs/installation.md", "docs/how-it-works.md", "docs/projects.md", "docs/request-syntax.md",
-  "docs/plugins.md", "docs/distribution.md", "docs/hosting.md", "docs/instances.md", "docs/attachments.md",
-  "docs/clients.md", "docs/native-processes.md", "packages/runtime/README.md",
-  "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md",
+  "docs/installation/start.md", "docs/installation/commands.md", "docs/installation/dependencies.md", "docs/installation/releases.md",
+  "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",
+  "docs/execution/overview.md", "docs/execution/requests.md", "docs/execution/inputs.md", "docs/execution/scheduling.md",
+  "docs/plugins/binding.md", "docs/plugins/contracts.md", "docs/plugins/runtime.md", "docs/plugins/usage.md",
+  "docs/plugins/native-processes.md",
+  "docs/distribution/build.md", "docs/distribution/resources.md", "docs/distribution/standalone.md",
+  "docs/distribution/composition.md", "docs/distribution/package.md",
+  "docs/hosting/batches.md", "docs/hosting/files.md", "docs/hosting/limits.md", "docs/hosting/management.md",
+  "docs/hosting/events.md", "docs/hosting/recovery.md",
+  "docs/service/instances.md", "docs/service/attachments.md", "docs/service/clients.md",
+  "packages/runtime/README.md",
+  "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
 ];
 
 const repository = resolve(import.meta.dirname, "..");

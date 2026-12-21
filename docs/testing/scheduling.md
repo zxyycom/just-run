@@ -1,0 +1,42 @@
+# 验证资源调度与保存
+
+[文档导航](../document-navigation.md) · [复跑入口](../development/guide.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
+
+准备好[源码和内核检出](../development/guide.md#从本仓运行)后，从 **JR 根目录**直接运行与改动相关的工作流。只验收 JR 的请求展开、同批关系、宿主控制或保存恢复，无需先跑内核工作流。
+
+## 选择准入场景
+
+核对适配边界：带 `limits` 的配置用 [`loadConfig`](../../src/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../../src/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。[JR 调度适配](../../src/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限与旧单例外。对照 [`Dispatch` 和 `Lease`](../../src/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
+
+| 要核对的边界 | 命令与观察点 |
+| --- | --- |
+| 项目入口与本地准入 | [`node workflows/entrypoints.ts`](../../workflows/entrypoints.ts) 对照直绑命令、YAML、`run` 和 `openProject` 的选源、超限与嵌套取消 |
+| 跨进程协调 | [`node workflows/entrypoints-service.ts`](../../workflows/entrypoints-service.ts) 查默认与具名实例、拒绝和断线续查；[`node workflows/external-lease.ts`](../../workflows/external-lease.ts) 查两个外部进程与托管任务争用同一池、撤销、降额与重启归还 |
+| 组合与授权 | [`node workflows/resource-policy.ts`](../../workflows/resource-policy.ts) 查映射、汇合和批内限制；[`node workflows/host-bindings.ts`](../../workflows/host-bindings.ts) 查激活时的越权、溢出和换版隔离，Windows 需能在临时目录创建目录联接 |
+| 等待与控制 | [`node workflows/scheduled.ts`](../../workflows/scheduled.ts) 查旧通知接口和共享等待者；[`node workflows/quota-usage.ts`](../../workflows/quota-usage.ts) 查优先级、互等、撤销与降额；[`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 从管理入口查暂停、撤销和组合子批 |
+| 实例与动作共池 | [`node workflows/instance-usage.ts`](../../workflows/instance-usage.ts) 查共享、取消、关闭和未确认释放。另用[包外消费](runtime.md#打包和消费-node-库)验收公开类型和示例 |
+
+## 验证同批关系
+
+按[同批前置关系](../execution/scheduling.md#同批前置关系)运行 [`node workflows/relations.ts`](../../workflows/relations.ts)。脚本用进程内宿主对照 `tasks` 和 `variants`，核对预览与接管校验、无人查询时的派发、[失败阻断与清理](strategy.md#示例失败后清理)、单项和整批停止、重启接续与重跑。要验证通过 CLI 提交和续查，另选[服务入口](service.md#验证托管服务)。
+
+## 验证保存和恢复
+
+| 要排查的现象 | 命令与观察点 |
+| --- | --- |
+| 旧单重启后重新计时或重扣 | [`node workflows/recover.ts`](../../workflows/recover.ts) 对照旧零容量快照与新申请，核对重启不重置截止时间、丢失获配通知不重扣 |
+| 状态不一致或无法重开 | [`node workflows/store.ts`](../../workflows/store.ts) 查关系计划变更后的快照一致性、独占、缺段、损坏和换代中断 |
+| 受理后重启又外发 | [`node workflows/persistence.ts`](../../workflows/persistence.ts) 查原单接续和实际外发次数；版本切换或归档缺件按[绑定来源](service.md#区分两条恢复路径)另验 |
+
+对照次数和写入量时见[准入与保存成本](../development/performance.md#准入与保存成本)。
+
+## 何时另验内核
+
+变更内核、更新 JR 的内核指针，或需要把问题定位到内核时，按[内核工作流](../../vendor/scheduler-core/workflows/README.md#组合与等待)选对应场景。例如资源映射看 `resources.ts`，排队准入看 `queue.ts`，互等看 `waiting.ts`。内核脚本在 **vendor/scheduler-core** 目录运行，内核本身无需安装依赖。以下 PowerShell 示例只验收队列：
+
+```powershell
+Push-Location vendor/scheduler-core
+try { node workflows/queue.ts } finally { Pop-Location }
+```
+
+内核取票只证明已记为在途。回到 JR 根目录，用上面对应的宿主场景核对实际派发、回执和恢复。内核变更与 JR 指针更新分别记录结果。

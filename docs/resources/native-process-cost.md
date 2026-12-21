@@ -1,6 +1,6 @@
 # 媒体插件进程复用：复验方法和成本样本
 
-[选择进程寿命](../native-processes.md)后，在 JR 仓库根按需验证：
+[选择进程寿命](../plugins/native-processes.md)后，在 JR 仓库根按需验证：
 
 - [`node workflows/native-processes.ts`](../../workflows/native-processes.ts)：只需 Python，使用受控的临时文件屏障、异常退出及错号，核对撤销、队列、分片、失联、切版、借用和归还。
 - [`node workflows/native-idle.ts`](../../workflows/native-idle.ts)：只需 Python 标准库。在临时目录和回环端口上推进宿主时钟，验证借用跨过闲退阈值后仍可复用同一 PID，归还后满一个空闲期自动关服，环境收尾后原 PID 已退出。

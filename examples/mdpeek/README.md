@@ -1,6 +1,6 @@
 # 用 mdpeek 阅读 Markdown 及关联文档
 
-按[源码运行说明](../../docs/development.md#从本仓运行)准备 Just Run 和 Bun，另备已构建的 mdpeek 0.1.0 源码目录（含构建依赖、`src/cli.ts` 和对照制品 `dist/mdpeek.min.mjs`）。在 Just Run 仓库根目录运行 [`node workflows/mdpeek.ts "<mdpeek 源码目录>"`](../../workflows/mdpeek.ts)。
+按[源码运行说明](../../docs/development/guide.md#从本仓运行)准备 Just Run 和 Bun，另备已构建的 mdpeek 0.1.0 源码目录（含构建依赖、`src/cli.ts` 和对照制品 `dist/mdpeek.min.mjs`）。在 Just Run 仓库根目录运行 [`node workflows/mdpeek.ts "<mdpeek 源码目录>"`](../../workflows/mdpeek.ts)。
 
 工作流在临时目录中把[作者清单](jr.yaml)的命令入口替换成传入的源码入口，构建并发布到临时 `feed/`，再为[使用项目](reader/jr.yaml)安装依赖。直接在仓库的 `reader/` 下运行会缺少这个发行源。
 

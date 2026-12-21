@@ -14,10 +14,10 @@
 ## 从 JR 源码根试跑
 
 ```powershell
-node src/cli.ts run --project plugins/system-monitor plugins/system-monitor/snapshot.yaml
-node src/cli.ts run --project plugins/system-monitor plugins/system-monitor/series.yaml
+bun run just-run run --project plugins/system-monitor plugins/system-monitor/snapshot.yaml
+bun run just-run run --project plugins/system-monitor plugins/system-monitor/series.yaml
 $env:JR_SYSTEM_MONITOR_ROOT = [IO.Directory]::CreateTempSubdirectory('jr-monitor-').FullName
-node src/cli.ts run --project plugins/system-monitor plugins/system-monitor/record.yaml
+bun run just-run run --project plugins/system-monitor plugins/system-monitor/record.yaml
 ```
 
 前两条无需配置目录。最后一条记录 30 秒。只有 `systemRecord` 要求在**执行动作的进程**中设置 `JR_SYSTEM_MONITOR_ROOT`，指向不经链接的私有绝对目录。每个目录同时只允许一份记录。正常结束和取消时会封存尾块并释放占用。长时运行前先[选择满额行为](#选择满额行为)。

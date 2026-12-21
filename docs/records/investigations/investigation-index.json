@@ -42,7 +42,7 @@
   "sourceRevision": {
     "entries": {
       "261213-simplify-generate-service": "sha256:797a91f3cb6489aaf2de15791236baf16d5a409140f085ba557c9341e28a20ed",
-      "261218-embed-runtime-and-triggers": "sha256:b80737c70612defab0aaf6578273f36413fcfe9babfac4cc8ea497cdbc316e43"
+      "261218-embed-runtime-and-triggers": "sha256:ac7905c9162bfdd93974f396f101897b0a0019c3067c1ea09e3eaf99fab0e4f8"
     },
     "metadata": "sha256:ad239f69455040edff99a6eaf4b9225367dda57fc00a297a785bfbc73a34be7b"
   }

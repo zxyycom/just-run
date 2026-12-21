@@ -1,0 +1,81 @@
+# 构建与首装演练
+
+[文档导航](../document-navigation.md) · [源码准备](guide.md#从本仓运行) · [离线说明验收](guides.md#核对安装结果)
+
+从 JR 根目录运行。构建需要 PATH 中的 Bun。只查构建逻辑时选对应工作流；要验收指定制品或命令链接，再保留输出目录。
+
+| 验收目标 | 命令与观察点 |
+| --- | --- |
+| 两轮自构建 | [`node workflows/build.ts`](../../workflows/build.ts) 用首轮 CLI 再构建一次，核对两轮入口、资源、内嵌 Skill 和普通项目构建。退出时清理临时产物 |
+| 资源准备 | [`node workflows/resources.ts`](../../workflows/resources.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
+| 发行与更新 | [`node workflows/release.ts`](../../workflows/release.ts) 查两轮本地发布、历史清单、相对依赖、外置 Schema、同版换件与失败保留旧锁 |
+| 全新安装 | [`node workflows/bootstrap.ts dist`](../../workflows/bootstrap.ts) 读取**完整构建目录**，在临时目录发布和安装。把 `dist` 换成实际输出目录，核对安装版帮助、命令、动作和选版 |
+
+## 准备临时制品
+
+在 JR 根目录新开 PowerShell 7.4+ 会话，确保没有同名函数或别名遮住后续链接。下列演练共用这个会话，只在临时 `JR_HOME` 安装。遇到错误先停止，确认失败步骤后再继续。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
+$env:JR_HOME = Join-Path $lab home
+$env:JR_INVOKED_AS = $null
+bun run build "$lab/out"
+$entry = Join-Path $lab out/just-run.min.mjs
+node $entry check
+```
+
+从 `check` 的 `readme` 打开笔记示例和清单说明，核对它们都在 `$lab/out` 中。若只移出单文件，把 `$entry` 改为移出后的文件路径，仍可用 `node $entry skill` 读内嵌原文，`check` 不再给出随版 README 路径。
+
+## 验证两个命令链接
+
+完成[临时构建](#准备临时制品)后，先让同一文件在笔记目录中分别以 `jr` 和 `global-jr` 运行：
+
+```powershell
+Push-Location examples/command-tree
+try {
+  node $entry notes count "Quick start"
+  $env:JR_INVOKED_AS = 'global-jr'
+  node $entry plugin list
+  node $entry plugin list --project .
+} finally { Pop-Location }
+```
+
+默认入口输出 `11`。切到全局入口后，空环境返回 `[]`；加 `--project .` 应列出笔记项目的命令 `notes` 和动作 `count`。
+
+回到仓库根，保持全局入口，发布到新的本地目录并启用。创建链接后清除入口变量，让链接各自选择启动参数：
+
+```powershell
+bun run just-run publish "$lab/out" "$lab/jr-feed"
+node $entry use "$lab/jr-feed/jr.yaml"
+node $entry link jr
+node $entry link global-jr
+$env:JR_INVOKED_AS = $null
+$env:PATH = (Join-Path $env:JR_HOME bin) + [IO.Path]::PathSeparator + $env:PATH
+Get-Command jr, global-jr | Select-Object Name, Source
+Push-Location examples/command-tree
+try {
+  jr notes count "Quick start"
+  global-jr plugin list --project .
+} finally { Pop-Location }
+```
+
+先看 `Get-Command` 的两个路径是否都来自临时 `JR_HOME` 下的 `bin`。后两条命令应分别输出 `11` 和笔记项目的入口列表。创建链接时还没修改会话 PATH，`inPath: false` 并不表示创建失败。这只验证当前会话，不能证明[持久 PATH 与新终端继承](../installation/commands.md#选择路径配置)。
+
+只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。
+
+## 保留第二轮制品
+
+只需完成[临时构建](#准备临时制品)，无需安装或创建链接。在同一会话的 JR 根目录用第一轮文件再构建一次：
+
+```powershell
+$env:JR_INVOKED_AS = 'global-jr'
+$second = Join-Path $lab second
+node $entry build $second
+$env:JR_INVOKED_AS = $null
+$cli = Join-Path $second just-run.min.mjs
+node workflows/bootstrap.ts $second
+```
+
+`$second` 是完整目录，`$cli` 是其中的单文件。按[托管服务制品验证](../testing/service.md#用制品复跑)选用。关闭会话会恢复环境；保留 `$lab` 到复核结束，再清理本次创建的临时目录。

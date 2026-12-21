@@ -4,7 +4,7 @@
 
 ## Context
 
-JR 已有[插件动作和回调](../../docs/plugins.md)。下例展示目标体验，假定 Python 环境已经注册 `Path`，动作返回路径列表。
+JR 已有[插件动作和回调](../../docs/plugins/binding.md)。下例展示目标体验，假定 Python 环境已经注册 `Path`，动作返回路径列表。
 
 ```python
 return [Path(p).name for p in jr.git.changed() if p.endswith(".md")]

@@ -1,4 +1,4 @@
-// 独立插件随包携带。源：plugins/native-process/python.mjs，见 docs/native-processes.md。
+// 独立插件随包携带。源：plugins/native-process/python.mjs。
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 

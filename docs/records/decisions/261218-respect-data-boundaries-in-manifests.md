@@ -26,5 +26,5 @@ relations: []
 ## 决策
 
 - 采用: 按[声明所在位置](261217-separate-declaration-expansion-from-calls.md)显式选择文件和其中的数据。名称、版本与描述可直接引用已有 JSON 或 YAML 字段，无需为某种包清单增加隐式继承规则。读取数据不执行目标代码。
-- 在动作和回调的 `schema`、`resultSchema` 位置，DSL 可以引用整份契约，取得契约后停止解释内部字段。内联、外置与[声明生成](../../plugins.md#从声明生成帮助和校验规则)的契约交给同一 Schema 插件，内部引用按 JSON Schema 规则解释。
+- 在动作和回调的 `schema`、`resultSchema` 位置，DSL 可以引用整份契约，取得契约后停止解释内部字段。内联、外置与[声明生成](../../plugins/contracts.md#从声明生成帮助和校验规则)的契约交给同一 Schema 插件，内部引用按 JSON Schema 规则解释。
 - 由运行时决定何时校验。普通输入直接检查；按需取值时检查实际结果；回调在调用时检查实参与返回值。复用声明本身不会触发调用。

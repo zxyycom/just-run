@@ -1,0 +1,36 @@
+# 文档导航
+
+本页供维护 JR 源码仓时使用。授权与交付见 [AGENTS](../AGENTS.md)。使用 JR 或查阅离线说明，从 [README](../README.md) 开始。
+
+## 按改动找入口
+
+| 要核对的行为或任务 | 入口 |
+| --- | --- |
+| 安装、更新或交付工具 | [安装与更新](installation/start.md) · [构建与发布](distribution/build.md) |
+| 声明项目、组合命令或绑定动作 | [项目清单](projects/create.md) · [插件绑定](plugins/binding.md) |
+| 追踪一次调用、展开请求或安排同批任务 | [执行路径](execution/overview.md) · [请求语法](execution/requests.md) |
+| 在应用中调用动作或连接服务 | [Node 运行库](../packages/runtime/README.md) · [Python 与 Rust 客户端](service/clients.md) |
+| 管理实例、接入项目或续查原单 | [服务实例](service/instances.md) · [项目接入](service/attachments.md) · [批次托管](hosting/batches.md) |
+| 从源码运行 JR、选择检查或复跑 | [开发指南](development/guide.md) |
+| 修改或审查实现、设计或审查测试 | [编码规范](development/coding-style.md) · [测试策略](testing/strategy.md) |
+| 维护 README、示例或随版 Skill | [维护使用说明](development/guides.md) · [Just Run Skill](../skills/just-run/SKILL.md) |
+
+## 工程判断
+
+| 遇到的问题 | 方法与依据 |
+| --- | --- |
+| 需求解决什么问题，由哪一层负责？ | [产品与架构判断](../.agents/skills/product-architecture-judgment/SKILL.md) |
+| 哪些实现可以删除或复用？ | [最小实现](../.agents/skills/minimal-implementation/SKILL.md) |
+| 同一依赖的调用和错误处理应在哪里集中？ | [依赖边界设计](../.agents/skills/dependency-boundary-design/SKILL.md) |
+| 多个调用方能共享哪些契约，哪些差异应保留？ | [公约数设计](../.agents/skills/common-denominator-design/SKILL.md) |
+| 如何设计回归用例或审查已有测试？ | [Test Design](../.agents/skills/test-design/SKILL.md) |
+| 哪些工作随规模增长，值得优化吗？ | [性能分析与优化](../.agents/skills/performance-optimization/SKILL.md) · [JR 性能测量](development/performance.md) |
+| 文档或 Agent 指令能否让读者正确行动？ | [ai-ready-docs](../.agents/skills/ai-ready-docs/SKILL.md) |
+
+## 计划与决策
+
+| 要查找或维护的内容 | 入口 |
+| --- | --- |
+| 跨会话实施计划与验收 | [计划目录](../changes) · [Change Plan](../.agents/skills/change-plan/SKILL.md) · [结项审查](development/guide.md#change-结项审查) |
+| 长期取舍与候选 | [正式决策索引](records/decisions/decision-index.json) · [Decision Records](../.agents/skills/decision-records/SKILL.md) |
+| 历史调查 | [调度中心选型](records/investigations/261213-simplify-generate-service.md) · [常驻应用与触发实验](records/investigations/261218-embed-runtime-and-triggers.md) |

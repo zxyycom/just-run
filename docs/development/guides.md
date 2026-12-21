@@ -1,0 +1,47 @@
+# 维护使用说明
+
+[文档导航](../document-navigation.md) · [开发指南](guide.md#维护与复跑) · [文档审阅方法](../../.agents/skills/ai-ready-docs/SKILL.md)
+
+先选一个真实的使用方，写清它要复用哪个动作、哪些选择会变、怎样确认结果。用公开声明和随版说明试一次；遇到缺口，先分辨是入口难找、契约含糊，还是实现确实做不到。新设计与现行用法分开记录。
+
+## 选择正文位置
+
+新主题放进对应领域，从最接近任务的入口链接。领域入口或跨领域任务变化时，更新[文档导航](../document-navigation.md)。Skill 负责通用操作，项目指南只补本仓的入口和约束。
+
+| 读者要做什么 | 完整说明放在哪里 |
+| --- | --- |
+| 选工具、安装或运行 | [根 README](../../README.md) 引导选用；[安装说明](../installation/start.md)和[插件查询](../../plugins/README.md)从已有入口出发 |
+| 开发自己的项目 | [清单](../projects/create.md)、[请求语法](../execution/requests.md)、[动作契约](../plugins/binding.md)和[构建发布](../distribution/build.md)维护通用规则；插件自己的用法随项目维护 |
+| 在程序里调用 | [Node 包](../../packages/runtime/README.md)提供独立的 JS/TS 用法，包内链接只指向随包文件；[Python/Rust 客户端](../service/clients.md)说明受信连接、协议与续查 |
+| 部署和维护服务 | [实例](../service/instances.md)管连接与身份，[接入](../service/attachments.md)管授权与订阅，[托管](../hosting/batches.md)管批次、触发条件与恢复 |
+| 修改 JR 本身 | [开发指南](guide.md)负责源码、自构建和复跑；长期取舍从[计划与决策](../document-navigation.md#计划与决策)进入 |
+
+## 准备随版资料
+
+新增随版资料时，更新[资源准备动作](../../scripts/resources.ts)中的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。`examples` 是声明中的使用样例；样例引用的文件要单独随 `resources` 交付，按[实际制品](../../plugins/README.md#查询交付的命令和来源)的 `resourceRoot` 复核。
+
+维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
+
+资源准备从[服务项目](../../plugins/just-run/service/jr.yaml)单独构建 [`request` 和 `query` 客户端](../distribution/standalone.md#随命令交付子进程入口)，也构建 [events](../../plugins/events/jr.yaml) 和 [time](../../plugins/time/jr.yaml) 动作。只复制交付目录里的项目和示例，按[跨项目续查](../../examples/README.md#两个项目共用一次提交)与[监测示例](../service/attachments.md#接入监测项目试跑余额提醒)核对，不依赖服务源码。
+
+## 维护随版 Skill
+
+设计取舍、命令作用域、插件调用或请求语法变化时，检查 [Just Run Skill](../../skills/just-run/SKILL.md) 是否仍能指导助手作出选择。先用已有动作完成一次任务，再只为缺少的步骤写插件。在空目录验证命令、单次与批量请求、嵌套调用和回调替换。
+
+[skill 命令](../../plugins/just-run/skill.ts)在源码中读取该文件，在[独立文件](../installation/start.md#获取随版-skill)中读取构建时内嵌的原文。[`node workflows/build.ts`](../../workflows/build.ts)（需 Bun） 核对两轮构建后的输出与原文逐字一致。
+
+## 核对安装结果
+
+在 JR 根目录按[构建与首装演练](build.md)准备完整输出。以 `dist` 为例，运行 [`node workflows/bootstrap.ts dist`](../../workflows/bootstrap.ts)。按[离线交付要求](../records/decisions/261217-deliver-offline-usage-docs.md)，在源码目录外只用安装结果复核：
+
+1. 从 `global-jr check` 的 `readme` 打开清单规范和笔记示例。安装版 README 应直接链接 `docs/projects/create.md` 和 `examples/command-tree/jr.yaml`，清单说明也能直接到达笔记清单。
+2. 在安装副本的 `examples/command-tree` 中运行下列命令。前两条帮助分别提供参数对象和可复制的命令行；后两条应输出 `QUICK START` 和结果为 `11` 的回执。
+
+```sh
+jr notes title format --help
+jr notes title format --help=cli
+jr notes title format "Quick start" --upper
+global-jr run count.yaml
+```
+
+再按安装版的[联调示例](../../examples/plugin-package.md)切换离线回调、替换依赖来源并移开临时作者目录，核对帮助、结果和随包资源。这个手动场景另需 pnpm 11.9.0、Bun 和 tar。

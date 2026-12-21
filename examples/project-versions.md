@@ -4,7 +4,7 @@
 
 ## 引用本地源码
 
-准备 [`jr` 和 `global-jr`](../docs/installation.md#运行-jr) 以及 PowerShell 7.4+，构建时还需要 Bun。以下命令在同一会话中运行；若没有命令链接，先用源码或 `just-run.min.mjs` 定义[临时会话函数](../docs/installation.md#临时使用两个命令)。`JR_HOME` 指向临时目录，关闭会话恢复原环境，示例文件保留。
+准备 [`jr` 和 `global-jr`](../docs/installation/start.md#运行-jr) 以及 PowerShell 7.4+，构建时还需要 Bun。以下命令在同一会话中运行；若没有命令链接，先用源码或 `just-run.min.mjs` 定义[临时会话函数](../docs/installation/start.md#临时使用两个命令)。`JR_HOME` 指向临时目录，关闭会话恢复原环境，示例文件保留。
 
 ```powershell
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
@@ -53,7 +53,7 @@ global-jr plugin info marker.mark --project .
 
 ## 发布并安装第一版
 
-在作者目录[构建并发布到临时本机源](../docs/distribution.md#构建与发布)，然后下载并在临时 `JR_HOME` 中全局启用：
+在作者目录[构建并发布到临时本机源](../docs/distribution/build.md#构建与发布)，然后下载并在临时 `JR_HOME` 中全局启用：
 
 ```powershell
 Set-Location "$lab/author"
@@ -111,4 +111,4 @@ global-jr run --version marker@2.0.0 request.yaml
 jr --version marker@2.0.0 marker.stamp hello
 ```
 
-再运行 `global-jr run request.yaml`，结果仍为第一版。项目的 `marker` 没有限定版本范围，可直接用 `global-jr update marker --project .` 切换。更新项目锁后，用 `global-jr run request.yaml` 和 `jr marker.stamp hello` 核对动作和命令都返回第二版。详见[安装与选版](../docs/installation.md#安装与选版)。
+再运行 `global-jr run request.yaml`，结果仍为第一版。项目的 `marker` 没有限定版本范围，可直接用 `global-jr update marker --project .` 切换。更新项目锁后，用 `global-jr run request.yaml` 和 `jr marker.stamp hello` 核对动作和命令都返回第二版。详见[安装与选版](../docs/installation/releases.md#安装与选版)。

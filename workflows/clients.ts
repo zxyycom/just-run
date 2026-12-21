@@ -34,7 +34,7 @@ async function build(cwd: string, cmd: string, ...args: string[]) {
   return result.stdout;
 }
 
-const docs = (await readFile(join(distribution, "docs/clients.md"), "utf8")).replaceAll("\r\n", "\n");
+const docs = (await readFile(join(distribution, "docs/service/clients.md"), "utf8")).replaceAll("\r\n", "\n");
 function snippet(language: string) {
   const code = docs.split("```" + language + "\n")[1]?.split("\n```")[0];
   assert(code, "缺少 " + language + " 示例");

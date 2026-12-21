@@ -1,4 +1,4 @@
-// 从干净的使用方串联公开动作。运行条件见 docs/development.md。
+// 从干净的使用方串联公开动作。运行条件见 docs/testing/integrations.md。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";

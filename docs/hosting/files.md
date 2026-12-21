@@ -1,0 +1,47 @@
+# 传入文件与取件
+
+普通用户可以向[已选服务](batches.md#准备与连接)补传输入，也可以从原服务下载结果。[补传](#授权本机附件)前须核准读取范围，提交时加 `--inputs`。下载用 `service fetch`，传入文件摘要和新文件路径。
+
+## 按摘要取件
+
+先在原服务上[查回执](batches.md#根据回执继续)，选中 `status: done` 的目标项，确认结果指向服务保存的文件。下载命令为 `global-jr service fetch --config service.yaml <SHA-256> <新文件路径>`。摘要是 64 位小写十六进制串，不能填批次号、上游单号或文件名。
+
+例如，沿用 [Generate 托管示例](../../plugins/generate/README.md#托管生成)的工作目录、`service.yaml` 和单项批次 `trial-shot`。在关停服务前执行：
+
+```powershell
+$job = global-jr batch status --config service.yaml trial-shot | ConvertFrom-Json
+if ($job.id -ne 'trial-shot' -or $job.items[0].status -ne 'done') { throw '先核对原单' }
+$digest = $job.items[0].result.files[0].sha256
+if ($digest -cnotmatch '^[a-f0-9]{64}$') { throw '缺少有效的文件摘要' }
+global-jr service fetch --config service.yaml $digest ./trial-shot.txt
+```
+
+客户端在目标目录校验内容的 SHA-256，再用硬链接发布文件；目录须存在且支持硬链接，已存在的目标不会被覆盖。核对返回的 `sha256`、`size` 和 `path`；上述离线示例文件的内容应为 `hello`。取件失败先核对原服务、摘要与保存路径，无需再发生成请求。
+
+## 授权本机附件
+
+终端使用的 Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
+
+以下沿用[托管附件](../execution/inputs.md#托管附件)中的 `jobs/request.yaml`，假设 `service.yaml` 指向已开放 `show` 和槽位 `/src` 的受信服务。
+
+1. 核对服务、用途和整批展开后每个 `$file` 的来源。本例读取 `jobs/media/a.png`。基准目录不限制访问，尤其要核对绝对路径、`..` 和标准输入的实际内容。同一次提交中只有一处可读标准输入：请求用 `-` 时不能再从 stdin 读附件；用 `{$file: '-'}` 读附件时请求须来自文件。
+
+2. 保存唯一提交号，确认授权后执行下方命令。客户端先核对整批授权和输入，计算摘要，把附件替换为 `{sha256, size}`。请求文档和替换后的 JSON 各限 1 MiB，单独传输的附件可以更大。
+
+   ```powershell
+   global-jr batch submit --config service.yaml --id upload-1 --inputs jobs/request.yaml
+   ```
+
+3. 客户端按摘要补齐缺件后才提交请求。补件成功还要[核对批次回执](batches.md#根据回执继续)。排队和执行使用服务保存的内容；客户端为 stdin 暂存的文件在补件结束、失败或取消后清理。
+
+`--inputs` 的授权止于所选服务。向图床发布和向生成站点提交须分别授权，见 [Generate 上传授权](../../examples/generate/README.md#配置受信实例)。
+
+## 在多个任务中复用内容
+
+确认目标服务已保存该文件、动作接受文件引用后，把已有的 `{sha256, size}` 放在请求的 `defs.source`，各任务在对应输入处写 `{$ref: "#/defs/source"}`。这样只[传递引用值](../execution/requests.md#引用与合并)，不读本地文件，也不补件。若 `defs.source` 存的是 `$file`，仍需授权读取本地文件。同批中指向同一路径的 `$file` 可复用摘要，不同路径的相同内容也只补一次。
+
+## 从源码客户端补传
+
+用 `client.submit(id, request, inputBase, { stdin })` 传入调用方的 `stdin` 对象（如 `{ open: () => process.stdin }`）。读请求与补件须共用同一个对象。省略时不会自行读取宿主的标准输入。
+
+`$library`、`$eagle` 另需[源码客户端](../../src/client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。此签名只适用于源码客户端；随版 `request` 动作和 [Node 包的 `submit`](../../packages/runtime/README.md#中断与关闭) 都不提供本地补传。

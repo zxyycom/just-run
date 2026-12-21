@@ -192,6 +192,8 @@ try {
 | 跨进程协调 | [entrypoints-service](../workflows/entrypoints-service.ts) 查默认与具名实例、拒绝、断线后查原单；[external-lease](../workflows/external-lease.ts) 查两个外部进程和托管任务争用同一池、撤销、降额与重启归还 |
 | 组合与授权 | [resource-policy](../workflows/resource-policy.ts) 查映射、汇合和批内限制；[host-bindings](../workflows/host-bindings.ts) 查组合激活时的越权、溢出和换版隔离 |
 | 准入和控制 | [scheduled](../workflows/scheduled.ts) 查旧通知接口和共享等待者；[quota-usage](../workflows/quota-usage.ts) 查优先级、互等、撤销与降额；[host-usage](../workflows/host-usage.ts) 从宿主管理入口查暂停、撤销和组合子批 |
+| [跨批改序](hosting.md#跨批调整派发顺序) | [reorder](../workflows/reorder.ts) 用临时宿主核对初次派发、动态申请和前置放行后的执行顺序，检查并发冲突、暂停、重开和旧绑定 |
+| [Generate 单卡派单](../plugins/generate/README.md#单卡派单渠道) | [generate-window](../workflows/generate-window.ts) 用模拟渠道核对补件期间的占用、开跑后补位、重开接回原申请、取件前归还额度和成败原号 |
 | 兼容与接续 | [recover](../workflows/recover.ts) 对照旧零容量快照与新申请，核对重启不重置截止时间、丢失获配通知不重扣 |
 | 实例与动作共池 | [instance-usage](../workflows/instance-usage.ts) 查共享、取消、关闭和未确认释放；[embed-runtime](../workflows/embed-runtime.ts) 查包外示例和类型 |
 | [同批前置关系](request-syntax.md#同批前置关系) | [relations](../workflows/relations.ts) 用进程内宿主对照 `tasks` 和 `variants`，核对预览与接管校验、无人查询时的派发、失败阻断与清理、单项和整批停止、重启接续与重跑 |

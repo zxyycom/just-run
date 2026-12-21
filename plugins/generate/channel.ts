@@ -214,23 +214,38 @@ export function connect(options: Connection) {
   };
 }
 
+// /queue 的条目与 /history 中的 prompt 共用同一身份格式。缺少关联号不等于关联号损坏。
+export function comfyIdentity(row: unknown) {
+  if (!Array.isArray(row) || !taskId(row[1])) throw new Error("ComfyUI 原单号无效");
+  const extra: unknown = row[3];
+  if (extra !== undefined && !object(extra)) throw new Error("ComfyUI 附加信息无效");
+  const client = extra?.client_id;
+  if (client !== undefined && !taskId(client)) throw new Error("ComfyUI 关联号无效");
+  return { id: row[1], client };
+}
+
 // 调用方提供受信 workflow 工厂；请求只传生成参数，不接收任意工作流。
-export function comfy(workflow: (input: Prompt) => Json): Channel {
+export function comfy(workflow: (input: Prompt) => Json, clientId?: string): Channel {
   return {
     async submit(input, ctx) {
       const { ok, status, body } = await ctx.site.request({
-        method: "POST", path: "/prompt", body: { prompt: workflow(input), client_id: randomUUID() },
+        method: "POST", path: "/prompt", body: { prompt: workflow(input), client_id: clientId ?? randomUUID() },
       });
       if (ok && object(body) && taskId(body.prompt_id)) return { kind: "pending", taskId: body.prompt_id };
-      const kind = status === 400 && object(body) && body.error ? "rejected" : "acceptance-unknown";
+      const kind = status === 400 && object(body) && body.error && body.prompt_id === undefined ? "rejected" : "acceptance-unknown";
       return { kind, status, body };
     },
     async query({ id }, ctx) {
       const { ok, body } = await ctx.site.request({ method: "GET", path: "/history/" + encodeURIComponent(id) });
       const item = ok && object(body) && body[id];
       if (!object(item) || !object(item.status)) return { kind: "unknown" };
+      if (item.prompt !== undefined) {
+        const original = comfyIdentity(item.prompt);
+        if (original.id !== id || clientId && original.client && original.client !== clientId) return { kind: "unknown" };
+      }
       if (item.status.status_str === "error") return { kind: "failed", taskId: id };
-      if (item.status.completed !== true || !object(item.outputs)) return { kind: "processing", taskId: id };
+      if (item.status.completed !== true) return { kind: "processing", taskId: id };
+      if (!object(item.outputs)) return { kind: "completed", taskId: id };
       const files: { url: string; name: string }[] = [];
       for (const node of Object.values(item.outputs)) {
         if (!object(node)) continue;
@@ -238,7 +253,7 @@ export function comfy(workflow: (input: Prompt) => Json): Channel {
           const list = node[group];
           if (!Array.isArray(list)) continue;
           for (const entry of list) {
-            if (!object(entry) || typeof entry.filename !== "string") throw new Error("ComfyUI 输出缺少文件名");
+            if (!object(entry) || typeof entry.filename !== "string" || !entry.filename) return { kind: "completed", taskId: id };
             const params = new URLSearchParams({
               filename: entry.filename, subfolder: typeof entry.subfolder === "string" ? entry.subfolder : "",
               type: typeof entry.type === "string" ? entry.type : "output",

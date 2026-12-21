@@ -183,6 +183,7 @@ Node 客户端对普通请求只检查外层，直接提交给服务按实际绑
 | 命令 | 效果 |
 | --- | --- |
 | `service manage inspect` | 查动作绑定 `plugins`、接入修订 `attachments`、动态订阅名 `subscriptions`、额度、占用、派发状态、[触发进度](#自动触发) `triggers` 和[依赖故障](#按依赖停发与恢复) `faults` |
+| `service manage reorder --file order.yaml` | 按 `inspect.orderRevision` [跨批调整派发顺序](#跨批调整派发顺序)，保存成功后返回新的管理视图 |
 | `service manage preview-attach --file target.yaml` | 只连接已启动实例。[核准修订后接入](attachments.md#选择实现与换版)用 `attach`，移除用 `detach` |
 | `service manage subscribe --file signal.yaml` | 为已启用的动作[注册持久订阅](attachments.md#订阅和上报)。取消用 `unsubscribe`；上报用 `event` 或 `observe`，可另授权[受限身份](instances.md#管理输入和受限上报) |
 | `service manage restore-fault` | 按[管理员恢复](#管理员恢复)传入已停发的依赖名 |
@@ -193,6 +194,28 @@ Node 客户端对普通请求只检查外层，直接提交给服务按实际绑
 | `service manage unload '{"name":"count"}'` | 停用新提交对该名字的绑定，保留旧调用需要的版本 |
 | `batch cleanup trial` | 只清理整批已结算记录。仍被其他批次引用时拒绝，外置文件另管 |
 | `service shutdown` | 停止触发并关闭服务，等待收尾和保存状态。不接受 `--start`，也不代表取消上游任务 |
+
+### 跨批调整派发顺序
+
+管理员用 `reorder` **替换整个服务的优先列表**。它决定就绪项竞争额度的先后，不能保证整批依次完成。需要等 B 结算才继续派发 A 时，先[暂停 A](#暂停停止和重跑)，核对未结项，待 B 结算后再恢复 A。已获配的工作继续执行。
+
+1. 沿用原连接执行 `global-jr service manage --config .local/service.yaml inspect`，查 `orderRevision` 和 `order`。同时查各批回执，保留仍需优先的其他批次项。
+2. 按 `batchId` 和顶层项 `id` 列出希望优先的项。可选尚在等[前置](#前置项尚未结束或已失败)或初次派发的项，以及调度票为 `running` 但[动态申请](#查额度和等待)仍是 `pending` 或 `paused` 的项。共享调用只选原持票位置，组合内部子批和外部额度申请不在此列。
+3. 将下例保存为 `order.yaml`，用查到的修订号和实际项替换示例值。假设修订为 3，只有 B 的两项和 A 的一项需要优先：
+
+```yaml
+revision: 3
+order:
+  - {batchId: B, id: one}
+  - {batchId: B, id: two}
+  - {batchId: A, id: two}
+```
+
+运行 `global-jr service manage --config .local/service.yaml reorder --file order.yaml`。程序接口用 `host.manage("reorder", { revision, order })`，HTTP 用 `POST /manage/reorder` 传同一对象。核对返回的 `orderRevision` 已加一且 `order` 与提交一致。
+
+- **顺序**：先选列表中能获配的项。若 `B/one` 暂停而 `B/two` 已就绪，后者可先获配。其余项按原优先级和排队规则竞争。改序保留暂停、原绑定、动态申请号、持有量和截止时间。用最新修订和 `order: []` 恢复默认顺序。
+- **修订**：从 0 开始，重开保留。普通结算不改修订，列表可能仍含已执行项，下次提交须剔除。清理列表引用的批次会移除对应条目并增加修订。
+- **失败**：格式错误或重复项返回 400，批次或项不存在返回 404，修订过期、目标已获配且没有等待申请、停止中或待核对返回 409。校验失败整份不生效。冲突或回包丢失时重新查 `inspect` 和原批次回执。
 
 ### 查额度和等待
 
@@ -385,6 +408,7 @@ global-jr service manage --config .local/monitor.yaml inspect
 
 ### 升级和回退
 
+- **旧快照无改序记录**：从默认顺序、修订 0 开始。回退到不支持[跨批改序](#跨批调整派发顺序)的版本前，核对仍在等待的项。
 - **旧零容量等待**：旧调度快照没有 `admissionVersion` 时，已在调度器登记、尚未获配的初次任务（含暂停项）沿用原身份等扩容，再次保存仍保留兼容标记。沿用原号核对并用 `set-limit` 恢复所需容量；若另有暂停，还须分别解除。新申请不继承此例外，不能靠重新提交续等。
 - **旧绑定和规则**：新版能读入逐批内联的绑定和逐对象内联的退役规则，核对修订与授权后，下一次保存改用共享记录。
 - **回退**：`format: 1` 不保证旧程序能读新快照。先停写并核对备份后受理和完成的工作，再恢复与旧版配套的整组备份，不混用不同时间的主文件和增量目录。
@@ -399,4 +423,4 @@ global-jr service manage --config .local/monitor.yaml inspect
    - 动态等待按[原申请号和目标](plugins.md#排队与撤销)接回，停机不重置截止时间；已到期的等待按撤销处理。
 4. **查触发进度**。服务保存批次和触发进度后才派发，重启按规则修订和对象接续。清理批次不重置上报序号。配置规则首次启动即启用；恢复没有触发记录的旧快照时先保持停用，管理员核对后用 `enable-trigger` 启用。同一修订保留暂停或停用状态；改变规则或动作授权会产生新修订。
 
-Generate 的 `sending` 表示已保存外发意图，不能证明上游已受理，也不能据此重发。[公开动作](../plugins/generate/README.md#托管生成)在 `sending` 或 `unknown` 阶段没有尝试号，须核对原单；[回环示例的 createGenerate](../examples/generate/README.md#按阶段接续)另存本地 `attempt`，可交给受信回调对账。
+生成动作的 `sending` 仅表明已保存外发意图。保留原提交号，按[Generate 托管回执](../plugins/generate/README.md#托管回执与接续)或[回环示例的接续约定](../examples/generate/README.md#按阶段接续)对账，禁止据此重发。

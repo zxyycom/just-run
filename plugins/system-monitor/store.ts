@@ -1,5 +1,5 @@
 import { hash, randomUUID } from "node:crypto";
-import { link, lstat, mkdir, readFile, readlink, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readFile, readlink, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -15,10 +15,17 @@ const busy = "监控目录已占用；请核实原记录任务及 .recording";
 // 与 JR 状态库相同，本机端点随进程退出释放。独立插件不能依赖宿主源码。
 async function lockRecording(path: string, session: string, rotate: boolean) {
   if (!rotate || (process.platform !== "win32" && process.platform !== "linux")) {
-    await writeFile(path, session, { flag: "wx", mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
+    const handle = await open(path, "wx", 0o600).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "EEXIST") throw new MonitorStoreError(busy);
       throw error;
     });
+    try {
+      await using marker = handle;
+      await marker.writeFile(session);
+    } catch (error) {
+      await unlink(path);
+      throw error;
+    }
     return () => unlink(path);
   }
   const windows = process.platform === "win32";
@@ -92,11 +99,21 @@ export function chunkWriter(root: string, session: string, remaining: number, re
   let chunks = 0, compressedBytes = 0, rawBytes = 0, seq = 0, start = 0;
   let pending = "", bytes = 0;
   let compressMs = 0, writeMs = 0;
+  let failure: { cause: unknown } | undefined;
   async function flush() {
     if (!pending) return;
     const raw = pending;
     pending = "";
     bytes = 0;
+    try {
+      await publish(raw);
+    } catch (cause) {
+      // 可能已认领旧块，也可能已写入暂存。取消收尾不能跳过失败行再用同一块号。
+      failure = { cause };
+      throw cause;
+    }
+  }
+  async function publish(raw: string) {
     const started = performance.now();
     const data = await compress(raw, { level: 6 });
     const compressed = performance.now();
@@ -112,6 +129,7 @@ export function chunkWriter(root: string, session: string, remaining: number, re
     chunks++;
   }
   async function append(stream: "host" | "gpu" | "state", atMs: number, monotonicMs: number, values: object) {
+    if (failure) throw failure.cause;
     const line = JSON.stringify({ session, seq, stream, atMs, monotonicMs, values }) + "\n";
     const length = Buffer.byteLength(line);
     if (length > blockBytes) throw new Error("监控记录超过块上限");

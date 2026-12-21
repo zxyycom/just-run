@@ -87,6 +87,7 @@ export async function openBlocks(root: string, session: string, limit: number, r
     if (!gaps.some(g => g.session === session && g.first <= index && index <= g.last)) {
       const tail = gaps.at(-1);
       if (tail?.session === session && tail.last + 1 === index) tail.last = index;
+      else if (tail?.session === session && tail.first - 1 === index) tail.first = index;
       else gaps.push({ session, first: index, last: index });
       if (gaps.length > gapLimit) gaps.shift();
       await writeFile(path + ".tmp", JSON.stringify(gaps), { flag: "wx", mode: 0o600, flush: true });

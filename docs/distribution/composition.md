@@ -6,7 +6,7 @@
 
 命令树和固定组合内嵌的动作可用 `slots`、`callbacks` 和 `uses`。本地准入沿用项目额度，内层调用继承外层约束。选中的动作带 `hosted: true` 或命中 `deployment` 时，构建会指出绑定位置；用 [`openProject()`](../../packages/runtime/README.md) 按部署调用。含 `declaration` 或 `native` 的动作使用[项目内的动态组合](../plugins/binding.md#项目入口)。
 
-**文件输入**：mini 可用 [`input: file`](../../plugins/cli/README.md#用文件或标准输入调用动作) 传数据，但不能直接指向声明了槽位或回调的动作，即使样本中只有普通值。让 `call` 指向固定的 YAML 请求，在请求里写明调用目标，用 `{$input: {}}` 读取文件值。若要让数据文件决定调用哪个动作，保留普通 JR 命令树，用[插件包](package.md)交付。
+固定组合用 `{$input: {}}` 取得[调用方传入的值](../plugins/binding.md#项目入口)。需要读取文件或管道时，用[本地命令函数](../../plugins/cli/README.md#用文件或标准输入调用动作)处理输入。
 
 ## 在固定组合中传入回调
 

@@ -38,7 +38,7 @@ const provider = {
   name: "stamp", version: "./package.json#/version", defaultAction: "route", resources: { call: "./prepare.mjs" },
   exports: {
     cli: { stamp: { commands: {
-      "echo <text>": "$echo", "read <file>": { input: "file", call: "$echo" }, guide: "./act.ts#guide",
+      "echo <text>": "$echo", "read <file>": "./act.ts#read", guide: "./act.ts#guide",
     } } },
     actions: {
       echo: { module: "./act.ts#echo", schema: "./input.json" },
@@ -52,8 +52,13 @@ await put("stamp/prepare.mjs", 'export default ({version}) => ({"guide.txt": {co
 await put("stamp/act.ts", [
   'import normalize from "@audit/text";',
   'import {readFileSync} from "node:fs";',
+  'import {text} from "node:stream/consumers";',
   "export const echo = ({text}: {text: string}) => normalize(text);",
   "export const route = ({via, text}, ctx) => ctx.call(via, normalize(text));",
+  'export async function read({file}, {cli}) {',
+  '  if (file !== "-") throw new Error("stdin only");',
+  '  return normalize(await text(cli.stdin()));',
+  '}',
   'export const guide = () => readFileSync(new URL("./guide.txt", import.meta.url), "utf8");',
 ].join("\n"));
 global("stamp", "install", "--project", ".");
@@ -104,10 +109,6 @@ global("app", "pack", "../review.tgz");
 global("app", "build", "../out");
 global("app", "publish", "../out", "../feed");
 await rename(at("out"), at("alone"));
-const manifest = await readFile(at("app/jr.yaml"), "utf8");
-await put("app/jr.yaml", 'plugins: {lib: {package: stamp}}\nexports: {cli: {"review <path>": {input: file, call: $lib}}}');
-assert.throws(() => global("app", "build", "../alone"), { status: 1, stderr: /input: file.*固定组合/ });
-await put("app/jr.yaml", manifest);
 await rename(at("app"), at("retired-app"));
 await mkdir(at("next"));
 await put("next/package.json", { private: true });
@@ -117,7 +118,7 @@ assert.equal(node("next", [cli, "inspect", "send"]), "a:HELLO");
 assert.equal(node("next", [cli, "inspect", "check", "guide"]), "1.0.0");
 assert.equal(node("alone", ["review.mjs", "send"]), "a:HELLO");
 assert.equal(node("alone", ["review.mjs", "check", "guide"]), "1.0.0");
-assert.equal(node("alone", ["review.mjs", "check", "read", "-"], "", "text: hello"), "HELLO");
+assert.equal(node("alone", ["review.mjs", "check", "read", "-"], "", " hello "), "HELLO");
 await put("retired-app/offline.mjs", 'import missing from "missing-lib"; export const a = missing;');
 assert.throws(() => global("retired-app", "build", "../broken"), { status: 1, stderr: /missing-lib/ });
 
@@ -154,4 +155,4 @@ assert.equal(await readFile(at("probe/lib/review.mjs"), "utf8"), original);
 await put("probe/jr.yaml", "resources: [./lib/]\nexports: {cli: {review: {call: ./act.ts}}}");
 assert.throws(() => global("probe", "pack", "lib/out/fixture.tgz"), { status: 1, stderr: /资源目录包含输出目录/ });
 assert(!existsSync(at("probe/lib/out")));
-console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、文件输入与缺件诊断通过。");
+console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、命令读取管道与缺件诊断通过。");

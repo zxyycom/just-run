@@ -1,14 +1,11 @@
 import { addAbortListener } from "node:events";
 import { asJson, checkName } from "../../src/bindings.ts";
-import type { Dispatch, Json, Load, Quotas, Registry } from "../../src/model.ts";
+import type { ActionSource, Dispatch, Json, Load } from "../../src/model.ts";
 import { createRuntime, UnconfirmedCall } from "../../src/runtime.ts";
 import { createScheduler } from "../../src/scheduler.ts";
 import type { LocalRuntime } from "./runtime.ts";
 
-type Source = { limits?: Quotas; scheduler?: Dispatch } & (
-  | { registry: Registry; load?: never }
-  | { load: Load; registry?: never }
-);
+type Source = ActionSource & { scheduler?: Dispatch };
 
 export function localRuntime({ registry = new Map(), load, limits, scheduler }: Source): LocalRuntime {
   let closing: Promise<void> | undefined;
@@ -42,7 +39,7 @@ export function localRuntime({ registry = new Map(), load, limits, scheduler }: 
     },
   };
   const engine = createRuntime(registry, [], dispatch ?? (limits === undefined ? undefined : createScheduler(limits)));
-  let current: { engine: typeof engine; load?: Source["load"] } | undefined = { engine, load };
+  let current: { engine: typeof engine; load?: Load } | undefined = { engine, load };
 
   async function invoke(name: string, input: Json, signal?: AbortSignal) {
     const state = current;
@@ -59,7 +56,7 @@ export function localRuntime({ registry = new Map(), load, limits, scheduler }: 
       // 宿主用 shutdown 表示保留接续；应用传给 abort 的任意原因只表示取消。
       const controller = new AbortController();
       using cancellation = signal && addAbortListener(signal, () => controller.abort());
-      return await state.engine.call(name, value, controller.signal, bindings, state.load);
+      return await state.engine.call(name, value, controller.signal, bindings, { load: state.load });
     } catch (cause) {
       const status = cause instanceof UnconfirmedCall ? "unconfirmed"
         : signal?.aborted || cause === withdrawn ? "cancelled" : "failed";

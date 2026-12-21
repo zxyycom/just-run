@@ -7,14 +7,14 @@ import type { TreeEntry } from "./composition.ts";
 // 白名单投影；不复制模块、调用短键、启动参数和选项里的扩展配置。示例对象是原样的公开输入。
 function fields(spec?: Declaration) {
   if (!spec) return;
-  const { description, help, examples, example, aliases, alias, exclusive, output, argv, input, stopAtPositional } = spec;
+  const { description, help, examples, example, aliases, alias, exclusive, output, argv, stopAtPositional } = spec;
   const options = object(spec.options) ? Object.fromEntries(Object.entries(spec.options).map(([name, value]) => {
     if (!object(value)) return [name, value];
     const { type, field, description, default: fallback } = value;
     return [name, { type, field, description, default: fallback }];
   })) : undefined;
   return { description, help, examples, example, aliases, alias, exclusive, output, options,
-    argv, input, inputFields: spec.inputFields, stopAtPositional, call: spec.call === undefined ? undefined : "_" };
+    argv, stopAtPositional, call: spec.call === undefined ? undefined : "_" };
 }
 
 // 按子在前、父在后写独立注释行。UTF-8 字节定位，不让用户文本中的 JS 换行符结束注释。

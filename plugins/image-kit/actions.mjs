@@ -23,12 +23,3 @@ export const annotate = tool("annotate");
 export const compare = tool("compare");
 export const duplicates = tool("duplicates");
 export const flow = tool("flow");
-
-export const boardDocument = board.document;
-export const locateDocument = locate.document;
-export const revisitDocument = revisit.document;
-export const measureDocument = measure.document;
-export const annotateDocument = annotate.document;
-export const compareDocument = compare.document;
-export const duplicatesDocument = duplicates.document;
-export const flowDocument = flow.document;

@@ -63,7 +63,7 @@ global-jr run sum.yaml
 global-jr run --config examples/local.yaml count --help
 ```
 
-[这里的 `count`](../../examples/local.yaml) 接收字符串，等价请求为 `run: {$count: "--help"}`，结果为 `6`。笔记项目的 [`count`](../../examples/command-tree/count.yaml) 接收对象，要用请求文件。`global-jr run count title.json` 传的是字符串 `title.json`。要直接读入数据文件或标准输入，用声明了 [`input: file` 的命令](../../plugins/cli/README.md#用文件或标准输入调用动作)，文件里只放动作输入。
+[这里的 `count`](../../examples/local.yaml) 接收字符串，等价请求为 `run: {$count: "--help"}`，结果为 `6`。笔记项目的 [`count`](../../examples/command-tree/count.yaml) 接收对象，要用请求文件。`global-jr run count title.json` 传的是字符串 `title.json`。只含业务数据的文件由[命令实现自行读取](../../plugins/cli/README.md#用文件或标准输入调用动作)。
 
 ## 同一动作的多组输入
 

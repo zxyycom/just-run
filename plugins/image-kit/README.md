@@ -16,7 +16,9 @@
 | 跨尺寸查近重复 | [`duplicates`](measurements.md#duplicates全组近重复候选) | 全组两两筛查，按原件复核 |
 | 查运动强弱、方向或轨迹 | [`flow`](measurements.md#flow逐对位移与轨迹) | 有序帧；用 `globalMotion` [区分整体平移和局部运动](measurements.md#区分整体平移和局部运动) |
 
-依赖：JR、Python 3.12、Pillow（WebP 输出需相应编码支持）；YAML 请求用 PyYAML，光流和 `sharpness` 另需 NumPy、OpenCV。Windows 默认调用 `python`，其余平台 `python3`，可用 `IMAGE_KIT_PYTHON` 指定解释器路径。
+准备 JR、Python 3.12 和 Pillow（WebP 输出需相应编码支持）。光流和 `sharpness` 另需 NumPy、OpenCV。Windows 默认调用 `python`，其余平台 `python3`；可用 `IMAGE_KIT_PYTHON` 指定解释器。
+
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装 `yaml`（需 pnpm 11.9.0）。独立命令已内嵌该依赖。直接调用动作读取 YAML 文件需要 PyYAML。
 
 ## 第一次拼版
 
@@ -27,7 +29,9 @@ jr image overview media
 '{"images":"media"}' | jr image board -
 ```
 
-除目录快捷命令 `overview` 外，表中各动作都接受 YAML/JSON 文件或 `-`，内容直接写业务参数。文件内路径相对请求文件，标准输入相对当前目录。JR 动作可传 `{request: board.yaml}` 或直接传对象；后者的路径按 `baseDir` 或当前目录解析。输出只用新目录，省略 `outDir` 时在路径基准下新建唯一目录。
+带 `<request>` 的命令读取一份不超过 1 MiB 的 UTF-8 YAML/JSON 对象。业务参数写在顶层，`request` 只用于指定输入来源。文件内的路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可用 `baseDir` 从该位置另选目录。
+
+JR 动作可传 `{request: board.yaml}` 或直接传对象；后者的路径按 `baseDir` 或当前目录解析。输出只用新目录，省略 `outDir` 时在路径基准下新建唯一目录。
 
 ## 排列图片与局部对照
 
@@ -38,6 +42,7 @@ jr image overview media
 - `images` 是目录时只看本层，按文件名自然排序（2 在 10 前）；列表保序，每项是文件名或 `{file,id?,group?,time?,frame?,name?,crop?}`。图片读取第一帧，按 EXIF 转正。点和框用转正后原件整数像素，左上原点，向右、向下为正，框 `[左,上,右,下)`，单项裁框优先。未指定裁框时不裁切。
 - 省略 `id` 时按所在位置从 `"01"` 起编号。显式和自动编号合在一起必须唯一。YAML 中带前导零的编号请加引号。组名用字符串，同组连续填写。多图默认只画半透明短号，单图默认无字。匿名分发只传公开编号、成品和必要的 `guides`；完整回执包含原件路径，请勿转发。
 - `label.content` 可选 `auto`、`id`、`time`、`name` 或 `none`。默认内置，短边不足 96 px、角标放不下或遮挡超过 10% 时省标。要保号用 `label: {content: id, small: outside}`；单帧保时间码用 `label: {content: time, small: outside}`，传 `time` 实际秒数。`position: outside` 强制外置，标签不计入定位矩形。长标签需给足宽度，中文需本机字形支持。
+
 ### 布局与概览
 
 - `context: none` 只排裁区；`each` 为局部配各自概览；`shared` 要求同一原图尺寸和裁框，每页末尾追加本页首图概览，沿用原号。例如八帧同页用 `columns: 3` 和 `context: shared`，第九格是概览。概览与局部可分别点选。

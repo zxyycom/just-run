@@ -12,7 +12,7 @@ await using temp = await mkdtempDisposable(join(tmpdir(), "jr structured-"));
 const root = join(import.meta.dirname, "..");
 const src = join(root, "src/cli.ts");
 const standalone = join(temp.path, "tools.mjs");
-const payload = { title: "JR", nested: [true, 7], $ref: "#/literal" };
+const payload = { profile: "inside", $ref: "#/literal" };
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
@@ -67,6 +67,7 @@ example: {args: [default]}
 plugins: {lib: ./dep/jr.yaml}
 exports:
   actions:
+    inspect: ./inspect.mjs
     hi:
       module: ./hi.mjs
       example: {module: "$/defs/missing", "$": "{name}", data: [false, null, {"$ref": "#/missing"}]}
@@ -84,7 +85,8 @@ exports:
         other: lib#cli/wrapped
         hidden: lib#/defs/internal
         "echo <text>": ./echo.yaml
-        "read <path>": {call: ./echo.yaml, input: file}
+        "read <manifest> [--profile <name>]": {call: $inspect, help: 传 JSON 文件，- 表示标准输入}
+        where: {call: ./inspect.mjs#where, alias: at}
         broken: ./broken.mjs
     quick:
       examples: [{file: "$/defs/missing", run: true}]
@@ -96,6 +98,16 @@ export function list(input: { model: string }) { return input; }`);
   await put("broken.mjs", 'throw new Error("未选择的分支不应初始化"); export default () => "broken";');
   await put("hi.mjs", 'export default value => typeof value === "string" ? "hello " + value : "hello";');
   await put("echo.yaml", "run: {$input: {}}");
+  await put("inspect.mjs", `import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { json } from "node:stream/consumers";
+export function where(_, {cli: {cwd, projectDir = null, commandDir = null, command}}) {
+  return {cwd, projectDir, commandDir, command};
+}
+export default async function inspect({manifest, profile}, {cli}) {
+  const doc = manifest === "-" ? await json(cli.stdin()) : JSON.parse(await readFile(resolve(cli.cwd, manifest), "utf8"));
+  return {manifest: doc, profile: profile ?? null};
+}`);
   await mkdir(join(project.path, "consumer"));
   await put("consumer/jr.yaml", "plugins: {pack: ../jr.yaml}");
   const sourceHelp = execute("jr", join(project.path, "consumer"), src, "pack.tools", "--help");
@@ -136,12 +148,16 @@ export function list(input: { model: string }) { return input; }`);
   assert(!existsSync(join(installed, "loaded")), "已安装命令显示帮助不应加载业务模块");
   await copyFile(join(project.path, "feed/1.0.0/tools.mjs"), standalone);
   // 数据路径相对调用目录，而非命令清单或组合请求所在目录。
-  const cwd = join(project.path, "sub");
+  const cwd = join(project.path, "consumer", "sub");
   await mkdir(cwd);
-  await put("sub/data.yaml", 'title: "JR"\nnested: [true, 7]\n$ref: "#/literal"\n');
+  await put("consumer/sub/data.json", JSON.stringify(payload));
+  assert.deepEqual(JSON.parse(execute("jr", cwd, src, "pack.tools", "at")), {
+    cwd, projectDir: join(project.path, "consumer"), commandDir: project.path, command: "jr pack.tools at",
+  });
   assert.match(run(project.path, src, "tools", "read", "--help"), /标准输入/);
-  assert.deepEqual(JSON.parse(run(cwd, src, "tools", "read", "data.yaml")), payload);
-  assert.deepEqual(JSON.parse(run(cwd, src, "tools", "echo", "data.yaml")), { text: "data.yaml" });
+  assert.deepEqual(JSON.parse(run(cwd, src, "pack.tools", "read", "data.json", "--profile", "work")),
+    { manifest: payload, profile: "work" });
+  assert.deepEqual(JSON.parse(run(cwd, src, "pack.tools", "echo", "data.json")), { text: "data.json" });
   verify(project.path, "jr tools", "jr", src, "tools");
 
   // 通过别名调用源码命令：同一依赖中未选中的动作可以尚未实现。
@@ -158,12 +174,14 @@ exports: {cli: {wrapped: $process}, actions: {${actions}}}`);
   assert.equal(run(consumer, src, "pack.quick", "x").trim(), "dep:wrapped:true");
 }
 verify(temp.path, "node tools.mjs", undefined, standalone);
-const piped = spawnSync(process.execPath, [standalone, "read", "-"], {
+assert.deepEqual(JSON.parse(run(temp.path, standalone, "where")),
+  { cwd: temp.path, command: "node tools.mjs where", projectDir: null, commandDir: null });
+const piped = spawnSync(process.execPath, [standalone, "read", "-", "--profile", "work"], {
   cwd: temp.path, env, windowsHide: true, encoding: "utf8", input: JSON.stringify(payload), timeout: 45_000,
 });
 if (piped.error) throw piped.error;
 assert.equal(piped.status, 0, piped.stderr);
-assert.deepEqual(JSON.parse(piped.stdout), payload);
+assert.deepEqual(JSON.parse(piped.stdout), { manifest: payload, profile: "work" });
 assert.deepEqual(helpExamples(execute("tools", temp.path, standalone, "--help")),
   ["tools models list abc", { file: "{name} {cli}", run: true }]);
 console.log("结构化 CLI：源码与安装依赖别名帮助一致、函数、依赖动作、组合请求、二次构建与独立运行通过");

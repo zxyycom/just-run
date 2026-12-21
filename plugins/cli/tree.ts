@@ -1,10 +1,10 @@
-import { isStringArray, type Json } from "../../src/model.ts";
+import { dirname, resolve } from "node:path";
+import { claimStdin, type Stdin } from "../../src/input-source.ts";
+import { isStringArray, type CliContext, type Json } from "../../src/model.ts";
 import {
   commandLine, execute, failure, option, optionHelp, record, success, validate,
   type Input, type Option, type Output, type Parameters, type Terminal,
 } from "./command.ts";
-import type { Stdin } from "../../src/input-source.ts";
-import { inputFields, invokeWithInputs } from "./input-fields.ts";
 import { invocation, quoteArg } from "./invocation.ts";
 
 // 来源只在发现时使用，不向独立命令的 JSON 声明写入项目元数据。
@@ -13,10 +13,7 @@ type Origin = { project: string; name: string; version: string; alias?: string }
 export type Declaration = Record<string, unknown> & { [commandOrigin]?: Origin };
 type Scope = Parameters & { output: Output; optionFields?: ReadonlySet<string> };
 type Example = string | { input: Declaration; args: string[] };
-type Action = { target: string; syntax: string } & (
-  | { mode: "parameters" | "argv" }
-  | { mode: "file"; field: string }
-);
+type Action = { target: string; syntax: string; mode: "parameters" | "argv" };
 type Node = {
   word: string;
   description: string;
@@ -30,7 +27,6 @@ type Node = {
   groupOptions: Map<string, Option>;
   scope: Scope;
   action?: Action;
-  fields?: ReturnType<typeof inputFields>;
 };
 
 function strings(value: unknown, at: string): string[] {
@@ -211,14 +207,13 @@ function tree(spec: unknown, at = "cli", official = false) {
     if (branch === root && ("alias" in item || "aliases" in item)) {
       throw new Error(at + "：根命令不支持 alias 或 aliases，请在 exports.cli 下声明命令名，别名仅用于子命令");
     }
-    if (item.inputFields !== undefined && item.call === undefined && item.commands !== undefined) {
-      throw new Error(at + "：inputFields 需要 call");
+    if ((item.call !== undefined || item.commands !== undefined) &&
+        (item.input !== undefined || item.inputFields !== undefined)) {
+      const field = item.input !== undefined ? "input" : "inputFields";
+      throw new Error(at + "：" + field + " 已移除，请删除该字段并在命令实现中读取文件或标准输入");
     }
     if (item.argv !== undefined && typeof item.argv !== "boolean") throw new Error(at + "：argv 需要布尔值");
     if (item.argv && item.call === undefined) throw new Error(at + "：argv: true 需要 call");
-    if (item.commands !== undefined && item.input !== undefined && item.call === undefined) {
-      throw new Error(at + "：input: file 需要声明在带 call 的命令上");
-    }
     if (item.stopAtPositional !== undefined && typeof item.stopAtPositional !== "boolean") {
       throw new Error(at + "：stopAtPositional 需要布尔值");
     }
@@ -269,18 +264,7 @@ function tree(spec: unknown, at = "cli", official = false) {
       if (argv && (node.scope.positional.length || node.scope.options.size || spec.positional !== undefined)) {
         throw new Error(at + "：argv: true 原样转发参数，不能同时解析位置参数或选项（含继承选项）");
       }
-      if (argv && spec.inputFields !== undefined) throw new Error(at + "：argv 不能声明 inputFields");
-      node.fields = inputFields(spec.inputFields, node.scope, spec.input === "file", at);
-      if (spec.input === undefined) {
-        node.action = { target, syntax, mode: argv ? "argv" : "parameters" };
-      } else {
-        const [arg] = node.scope.positional;
-        if (spec.input !== "file" || !arg?.required || arg.many || node.scope.positional.length !== 1 ||
-            [...node.scope.options.values()].some(option => option.type !== "string" || !node.fields?.has(option.field))) {
-          throw new Error(at + "：input: file 只接受一个必填路径，附加选项需在 inputFields 声明字符串字段");
-        }
-        node.action = { target, syntax, mode: "file", field: arg.field };
-      }
+      node.action = { target, syntax, mode: argv ? "argv" : "parameters" };
     }
     for (const [key, child] of branch.children) {
       const sub = compile(child, scope, at + " " + key, key);
@@ -322,7 +306,7 @@ export function checkCommandExamples(spec: Declaration, at: string) {
   const inputs = new Map<string, { input: Json; at: string }[]>();
   function collect(node: Node, location: string) {
     const action = node.action;
-    if (action && action.mode !== "file") {
+    if (action) {
       for (const [index, sample] of node.examples.entries()) {
         if (typeof sample === "string") continue;
         const input = action.mode === "argv" ? { args: sample.args }
@@ -389,7 +373,6 @@ export function describeCommand(spec: Declaration, name: string, root: string, p
     declaration: origin && { ...origin, path: declaredPath },
     help: node.help.length ? commandText(node.help.join("\n"), name, invocation) : undefined,
     examples, example: node.example === undefined ? examples?.[0] : render(node.example),
-    ...(node.fields && { inputFields: Object.fromEntries(node.fields) }),
     mode: action?.mode, syntax: action?.syntax, output: scope.output,
     positional: scope.positional, options: Object.fromEntries(scope.options),
     exclusive: scope.exclusive, stopAtPositional: scope.stopAtPositional,
@@ -399,10 +382,6 @@ export function describeCommand(spec: Declaration, name: string, root: string, p
 function help(name: string, root: string, path: string, node: Node, cliHelp: boolean) {
   const expand = (text: string) => commandText(text, name, path);
   const lines = [usage(path, node), node.description, ...node.help.map(text => expand(text).trimEnd())].filter(Boolean);
-  if (node.action?.mode === "file") lines.push("输入：YAML 或 JSON 文件，- 从标准输入读取。");
-  if (node.fields?.size) {
-    lines.push("输入字段：" + [...node.fields].map(([field, kind]) => field + ": " + kind).join("，"));
-  }
   if (node.aliases.length) lines.push("别名：" + node.aliases.join("、"));
   if (node.children.size) {
     lines.push("", "子命令：");
@@ -450,14 +429,14 @@ function locate(name: string, node: Node, args: string[]) {
 }
 
 export async function runCommand(
-  name: string, spec: unknown, args: string[], invoke: (target: string, input: Json) => Promise<unknown>,
-  cli = name, readInput?: (file: string, stdin: Stdin) => Promise<Json>,
+  name: string, spec: unknown, args: string[], invoke: (target: string, input: Json, context: CliContext) => Promise<unknown>,
+  invocationName = name,
   { cwd = process.cwd(), stdin = { open: () => process.stdin } }: { cwd?: string; stdin?: Stdin } = {},
 ): Promise<Terminal> {
   try {
-    const { node, path, line } = locate(cli, tree(spec).root, args);
+    const { node, path, line } = locate(invocationName, tree(spec).root, args);
     const { action } = node;
-    const show = () => success(help(name, cli, path, node, line.cliHelp));
+    const show = () => success(help(name, invocationName, path, node, line.cliHelp));
     if (line.empty && node.children.size) return show();
     let input: Input | undefined;
     if (action?.mode === "argv") {
@@ -467,11 +446,13 @@ export async function runCommand(
       input = line.parse(node.scope, usage(path, node), action ? undefined : path);
     }
     if (!action || !input) return show();
-    return invocation.run({ ...invocation.getStore(), command: path }, () => execute(node.scope.output, async () => {
-      if (!node.fields && action.mode !== "file") return invoke(action.target, input);
-      return invokeWithInputs(input, node.fields, action.mode === "file" ? action.field : undefined, readInput,
-        value => invoke(action.target, value), cwd, stdin);
-    }));
+    const active = invocation.getStore();
+    const context: CliContext = {
+      cwd: resolve(cwd), command: path, ...(active?.file && { projectDir: dirname(active.file) }),
+      stdin: () => claimStdin(stdin, path).open(),
+    };
+    return invocation.run({ ...active, command: path }, () =>
+      execute(node.scope.output, () => invoke(action.target, input, context)));
   } catch (error) {
     return failure(error, 2);
   }

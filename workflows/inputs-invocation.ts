@@ -3,73 +3,68 @@ import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { access, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Readable } from "node:stream";
-import { readCommandInput, readInvocation } from "../plugins/cli/file-input.ts";
-import { projectCommands } from "../plugins/cli/mounts.ts";
+import { text } from "node:stream/consumers";
 import { runCommand } from "../plugins/cli/tree.ts";
+import { readCommandInput, readInvocation } from "../plugins/just-run/file-input.ts";
 import { prepareInputs } from "../src/inputs.ts";
-import { object, type Json } from "../src/model.ts";
+import { object, type CliContext, type Json } from "../src/model.ts";
+import { runAction } from "../src/structured.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
 const cwd = lab.path;
 const jobs = join(cwd, "jobs");
 const media = join(jobs, "media");
-const service = join(cwd, "service");
-for (const [dir, marker] of [[cwd, "caller"], [jobs, "job"], [media, "explicit"], [service, "host"]]) {
+for (const [dir, marker] of [[cwd, "caller"], [jobs, "job"], [media, "explicit"]]) {
   if (dir !== cwd) await mkdir(dir);
   await writeFile(join(dir, "a"), marker);
 }
 
-const spec = {
-  "read <doc> [--also <path>] [--note <text>]": {
-    call: "$show", input: "file",
-    inputFields: { baseDir: "directory", source: "file", also: "file", note: "text", out: "path" },
-  },
-};
-const [command] = projectCommands({
-  file: join(cwd, "jr.yaml"), name: "demo", version: "1.0.0", cli: spec, doc: {},
-}, new Map()).declarations();
+const command = { "<manifest> [--profile <name>]": "$show" };
 let opens = 0;
 const stream = (...chunks: (string | Buffer)[]) => ({
   open() { opens++; return Readable.from(chunks.map(chunk => Buffer.from(chunk))); },
 });
-const read = (args: string[], content = "") =>
-  runCommand("read", command.spec, args, async (_, data) => {
-    assert(object(data) && typeof data.source === "string");
-    // 接收方从自己的目录读；未在调用端定位的 a 会误读为 host。
-    const readAtService = (path: string) => readFile(resolve(service, path), "utf8");
-    const also = typeof data.also === "string" ? await readAtService(data.also) : null;
-    return { source: await readAtService(data.source), also, note: data.note, out: data.out, label: data.label };
-  }, "demo", readCommandInput, { cwd, stdin: stream(content) });
-
-await writeFile(join(jobs, "data.yaml"), "source: a\nlabel: '-'\nout: result");
-await writeFile(join(jobs, "other.yaml"), "baseDir: media\nsource: a");
-async function success(args: string[], content = "") {
-  const result = await read(args, content);
+const stdin = stream("profile: inside");
+for (const manifest of ["missing.json", "-"]) {
+  const result = await runCommand("read", command, [manifest, "--profile", "work"],
+    async (_, data, cli) => ({ data, cwd: cli.cwd }), "jr read", { cwd, stdin });
   assert.equal(result.exitCode, 0, result.stderr);
-  const value: unknown = JSON.parse(result.stdout);
-  assert(object(value));
-  return value;
+  assert.deepEqual(JSON.parse(result.stdout), { data: { manifest, profile: "work" }, cwd });
 }
-assert.deepEqual(await success(["jobs/data.yaml", "--also", "a"]),
-  { source: "job", also: "caller", out: join(jobs, "result"), label: "-" });
-assert.deepEqual(await success(["jobs/other.yaml", "--also", "a"]), { source: "explicit", also: "caller" });
-for (const args of [["-", "--note", "-"], ["jobs/data.yaml", "--note=-", "--also", "-"]]) {
-  const result = await read(args);
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /note.*标准输入/);
-  assert.equal(result.stdout, "");
-}
+const read = (args: string[]) => runCommand("read", command, args, async (_, input, cli) => {
+  const content = await text(cli.stdin());
+  assert.throws(() => cli.stdin(), /重复使用标准输入/);
+  return { input, text: content };
+}, "jr read", { cwd, stdin });
 assert.equal((await read(["-", "--help"])).exitCode, 0);
-assert.equal(opens, 0, "帮助与可提前判定的冲突都不能消费 stdin");
-assert.equal((await success(["-"], "source: a")).source, "caller");
-for (const text of ["", "甲\r\n"]) {
-  assert.equal((await success(["jobs/data.yaml", "--note", "-"], text)).note, text);
-}
-assert.equal((await success(["jobs/data.yaml", "--also", "-"], "附件")).also, "附件");
+assert.equal(opens, 0, "解析直接参数和帮助不消费 stdin");
+const consumed = await read(["-"]);
+assert.equal(consumed.exitCode, 0, consumed.stderr);
+assert.deepEqual(JSON.parse(consumed.stdout), { input: { manifest: "-" }, text: "profile: inside" });
+assert.equal(opens, 1);
+
+// 只有直接执行取得命令上下文。求键和它调用的只读槽位都不能借走 stdin。
+const seen: { key?: CliContext; inner?: CliContext } = {};
+const direct = await runAction("outer", { value: { $inner: {} } }, new Map([
+  ["outer", { version: "1", slots: ["/value"], plugin: {
+    key: async (input, ctx) => {
+      assert(object(input));
+      seen.key = ctx.cli;
+      await ctx.get(input.value);
+      return "outer";
+    },
+    default: (_, ctx) => ctx.cli?.cwd,
+  } }],
+  ["inner", { version: "1", readOnly: true, plugin: {
+    default: (_, ctx) => { seen.inner = ctx.cli; return null; },
+  } }],
+]), undefined, { cwd, command: "outer", stdin: () => assert.fail("不应打开标准输入") });
+assert.equal(direct, cwd);
+assert.deepEqual(seen, { key: undefined, inner: undefined });
 assert.deepEqual((await readInvocation("echo", "-", cwd)).request, { run: { $echo: "-" } });
-console.log("文件、stdin、baseDir、选项的基准和原样字符串、空文本、读前冲突通过");
+console.log("路径和 - 原样交付，调用目录、按需读取、重复读取保护通过");
 
 const limit = 1024 * 1024;
 const doc = Buffer.from('"甲"');

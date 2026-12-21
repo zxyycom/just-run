@@ -19,6 +19,8 @@
 
 函数接收 `input`，按需使用第二个参数 `ctx`，返回 JSON 值或解析为该值的 Promise。例如 `run: {$sum: {a: 7, b: 2}}` 传入 `{a: 7, b: 2}`。业务字段由插件定义。
 
+命令树直接执行本地函数时，另从 [`ctx.cli`](../../plugins/cli/README.md#读取调用上下文) 取得调用目录与标准输入。
+
 在空目录的 `math.mjs` 写 `export const add = ({ a, b }) => a + b;`。要校验输入和结果，把路径展开成带 `module` 的对象。同目录的 `jr.yaml` 写：
 
 ```yaml
@@ -96,7 +98,7 @@ callbacks:
 | --- | --- |
 | `exports.actions` 声明的动作 | 调用者传来的那个 JSON 值 |
 | `exports.cli` 直接指向的 YAML 命令 | 命令名之后的字符串数组 |
-| [命令树](../../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象；[`argv: true`](../../plugins/cli/README.md#转交原始参数) 传 `{args: [...]}`，[`input: file`](../../plugins/cli/README.md#用文件或标准输入调用动作) 传文件或标准输入中的值 |
+| [命令树](../../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象，路径和 `-` 仍是字符串；[`argv: true`](../../plugins/cli/README.md#转交原始参数) 传 `{args: [...]}` |
 | `commands` 声明的作者命令 | `{file, args}`，即项目清单路径和参数数组 |
 
 例如[读取请求](../../examples/mdpeek/reader/read.yaml)把 `{$input: {}}` 放在 `$docs.probe` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。

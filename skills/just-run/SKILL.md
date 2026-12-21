@@ -83,11 +83,22 @@ exports:
 
 `#count` 选具名导出，默认导出只写路径。`jr size --help` 显示必填 `<text>` 和开关 `[--clean]`。`jr size " JR " --clean` 传入 `{text: " JR ", clean: true}`，应得到 `2`。再试[动作调用](#调用已有动作)。
 
-### 直接读数据文件
+### 读取文件或管道
 
-在 `exports.cli` 加 `measure <path>: {call: $count, input: file}`，用 `jr measure title.json` 读取 `{"text":"Just Run"}`。文件不带 `run` 外层；槽位可选择动作，只读受信输入。
+命令收到的是路径或字符 `-`。要读取小型受信 JSON，在 `exports.cli` 加 `measure <path>: ./text.mjs#measure`，在 `text.mjs` 增加：
 
-`global-jr run -` 读请求，`jr measure -` 读输入对象，`global-jr run trim -` 传字面量。一次调用只读一次 stdin。文档里的声明路径相对文档目录，stdin 文档和命令行参数默认相对调用目录，`baseDir` 只覆盖声明范围。
+```js
+import { createReadStream } from "node:fs";
+import { resolve } from "node:path";
+import { json } from "node:stream/consumers";
+
+export async function measure({ path }, { cli }) {
+  const stream = path === "-" ? cli.stdin() : createReadStream(resolve(cli.cwd, path));
+  return count(await json(stream));
+}
+```
+
+把 `{"text":"Just Run"}` 存为 `title.json`，运行 `jr measure title.json`，或将同一内容通过管道传给 `jr measure -`，都输出 `8`。这里 `cli.cwd` 是调用目录，`cli.stdin()` 只能取一次。相比之下，`global-jr run -` 读 JR 请求，`global-jr run trim -` 传字符串 `-`。
 
 ## 复用输入和批量调用
 

@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { asJson, digest, nested, preflight, slotResults, validate } from "./bindings.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
-  compose, isStringArray, object, type Binding, type CallStatus, type Context, type Dispatch, type Invocation, type Json, type Lease,
-  type Load, type Registry, type Schedule, type Task,
+  compose, isStringArray, object, type Binding, type CallStatus, type CliContext, type Context, type Dispatch,
+  type Invocation, type Json, type Lease, type Load, type Registry, type Schedule, type Task,
 } from "./model.ts";
 import { rejectRelations } from "./relations.ts";
 
@@ -360,16 +360,18 @@ export function createRuntime(
     tasks: readonly Task[], batchId: string, signal = new AbortController().signal,
     schedule: Schedule = {}, bindings: Registry = registry, load?: Load,
   ) {
-    return runTasks(tasks, bindings, signal, schedule, [batchId], [], false, "", load);
+    return runTasks(tasks, bindings, signal, schedule, [batchId], { load });
   }
 
-  // 单次嵌入调用没有可重放的批次。仅保留显式键的结果；共享工作的首位等待者
+  // 单次调用没有可重放的批次。仅保留显式键的结果；共享工作的首位等待者
   // 提前退出时，等后续等待者结算再一起回收原票。未确认的占用不能提前归还。
-  async function call(action: string, input: Json, signal: AbortSignal, bindings?: Registry, load?: Load) {
+  async function call(
+    action: string, input: Json, signal: AbortSignal, bindings?: Registry, options: { load?: Load; cli?: CliContext } = {},
+  ) {
     const batchId = randomUUID();
     try {
       const task = { id: "default", action, input, sources: {} };
-      const [row] = await runTasks([task], bindings, signal, {}, [batchId], [], false, "", load);
+      const [row] = await runTasks([task], bindings, signal, {}, [batchId], options);
       return row.result;
     } catch (cause) {
       // 在回收临时位置前读结算事实。共享项仍在为其他等待者执行时，只取消本方等待。
@@ -437,13 +439,16 @@ export function createRuntime(
 
   async function runTasks(
     tasks: readonly Task[], bindings: Registry | undefined, signal: AbortSignal, schedule: Schedule,
-    base: string[], parents: Call[], readOnly = false, prefix = "", load?: Load,
+    base: string[], { parents = [], readOnly, prefix = "", load, cli }: {
+      parents?: Call[]; readOnly?: boolean; prefix?: string; load?: Load; cli?: CliContext;
+    },
   ): Promise<{ id: string; result: Json }[]> {
     const submitted = environment(base[0], bindings, schedule, load);
     preflight(tasks, submitted.frozen);
 
     async function evaluate(
-      request: ReturnType<typeof submitted.reserve>, parent: AbortSignal, ancestors: Call[], caller = submitted,
+      request: ReturnType<typeof submitted.reserve>, parent: AbortSignal, ancestors: Call[], caller: typeof submitted,
+      command?: CliContext,
     ): Promise<Json> {
       const { path, at, action, input, position } = request;
       const binding = caller.forCall(action);
@@ -496,6 +501,8 @@ export function createRuntime(
         }
         return {
           action, signal, faults: faults.access,
+          // 入口只交给直接目标；求键、槽位求值和组合另建上下文。
+          ...(execution && command && { cli: command }),
           get discardSignal() {
             // 子动作成功不等于借用已交付。只给实际需要回收的调用建立外层失败通知。
             const owner = active.get(ancestors[0] ?? record ?? at);
@@ -526,8 +533,9 @@ export function createRuntime(
               }
             }
             // 只能由声明组合的项目补齐动态绑定，冻结计划不能借用外层的加载权限。
-            return runTasks(tasks, local, signal, effective, base,
-              [...ancestors, record], binding.readOnly, prefix + alias, localLoad);
+            return runTasks(tasks, local, signal, effective, base, {
+              parents: [...ancestors, record], readOnly: binding.readOnly, prefix: prefix + alias, load: localLoad,
+            });
           },
           get input() { return value; },
           get: value => access(value, false),
@@ -813,7 +821,7 @@ export function createRuntime(
     });
     dispatch?.check(tasks, submitted.frozen, submitted.batchId, submitted.schedule);
     const work = requests.map(async request => ({
-      id: request.path.at(-1)!, result: await evaluate(request, signal, parents),
+      id: request.path.at(-1)!, result: await evaluate(request, signal, parents, submitted, cli),
     }));
     if (!parents.length || work.length === 1) return Promise.all(work);
     // 并行组合里先失败的一项不能覆盖其他项的待确认结果。

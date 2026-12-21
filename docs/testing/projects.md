@@ -17,7 +17,7 @@ node workflows/capabilities.ts package
 | --- | --- |
 | 根命令为什么没随声明变化？ | [`node workflows/root-manifest.ts`](../../workflows/root-manifest.ts) 在临时副本中改绑定和选项名，对比源码与独立制品两个入口的范围、行为和帮助（Bun） |
 | 找到了哪个项目或动作？ | [`node workflows/project.ts`](../../workflows/project.ts) 查最近清单、作用域和冲突；[`node workflows/mounts.ts`](../../workflows/mounts.ts) 查跨项目挂载；[`node workflows/discovery.ts`](../../workflows/discovery.ts) 查项目与插件查询 |
-| 选项、文件或标准输入传给了谁？ | [`node workflows/command-tree.ts`](../../workflows/command-tree.ts) 查逐层帮助、目标分派、参数转发与回退；[`node workflows/structured-cli.ts`](../../workflows/structured-cli.ts) 查文件、stdin 和构建出的单文件命令（Bun） |
+| 命令拿到哪些参数和调用信息？ | [`node workflows/command-tree.ts`](../../workflows/command-tree.ts) 查声明诊断、帮助、分派与转发；[`node workflows/structured-cli.ts`](../../workflows/structured-cli.ts) 对照源码挂载和单文件命令的目录、别名与文件或管道输入（Bun） |
 | 路径和附件是否随调用方式变化？ | [`node workflows/inputs-invocation.ts`](../../workflows/inputs-invocation.ts) 查同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理；[`node workflows/inputs.ts`](../../workflows/inputs.ts) 查摘要去重、损坏补件与中断清理 |
 | 声明和回调在哪一步校验？ | [`node workflows/manifest-dsl.ts`](../../workflows/manifest-dsl.ts) 查跨文件声明；[`node workflows/schema-inputs.ts`](../../workflows/schema-inputs.ts) 查原生 `$ref`、槽位与回调；[`node workflows/declarations.ts`](../../workflows/declarations.ts) 查声明生成、双方校验和安装后离线调用（Bun） |
 | 模板或组合请求怎样执行？ | [`node workflows/local.ts`](../../workflows/local.ts) 查模板和调用快照；[`node workflows/composition.ts`](../../workflows/composition.ts) 查组合运行；[`node workflows/cli-plugin.ts`](../../workflows/cli-plugin.ts) 查组合中的 CLI 动作（Bun） |

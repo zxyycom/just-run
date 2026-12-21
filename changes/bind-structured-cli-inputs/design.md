@@ -1,46 +1,31 @@
 # Design
 
-在现有字段绑定处评估增加文档类型，让动作同时收到完整清单与独立的调用选项。
+把识别参数和消费参数分开。命令实现决定路径、格式、校验和合并，命令树不隐式访问外部输入。
 
 ## Context
 
-[命令树](../../plugins/cli/tree.ts)的 `input: file` 负责整个动作输入，配合 `inputFields` 足以处理顶层选项覆盖。[字段绑定](../../plugins/cli/input-fields.ts)中的 `file` 交付路径，`text` 交付字符串。需要保留嵌套数据时，动作还缺少直接接收解析结果的方式。
+原先的整份输入路径会用同名选项覆盖文档字段；输入字段还负责路径转换、读流和暂存。仓内四个媒体清单共 15 个命令只用到整份文档与 `baseDir`。JR 的 run、preview、batch submit 已经显式解析请求。
 
 ## Goals / Non-Goals
 
-由插件声明文档字段，调用者显式选择来源。保留整份文档、路径、文本和原样参数的现有语义。对象存储的当前文件与指定版本清单仍是两类操作，命令分工由插件维护。
+保留短命令和组合 DSL 的分工。调用上下文仅供本地命令直接执行时使用，与业务 JSON、声明输出和托管协议分开。此次安装范围为工作区四个媒体插件的直接依赖。
 
 ## Decisions
 
 ### Intended Change
 
-候选声明（待评估，尚未实现）：
-
-```yaml
-"inspect <manifest> [--profile <name>]":
-  call: $inspect
-  inputFields: {manifest: document}
-```
-
-给定 `files.json` 为 `{"files":["a.png"],"profile":"inside"}`，预期 `jr inspect files.json --profile work` 向动作交付：
-
-```json
-{"profile":"work","manifest":{"files":["a.png"],"profile":"inside"}}
-```
-
-复用[命令输入读取](../../plugins/cli/file-input.ts)的格式、大小上限、路径基准和标准输入占用规则。只解析显式声明的参数，解析阶段将内容视为数据。动作绑定沿用现有 Schema、槽位和回调规则。
+- 只接受直接参数与 argv 转发。旧配置在命令节点上报迁移错误，仍允许显式子命令表使用同名命令词。
+- 本地直接命令目标通过 `ctx.cli` 获取调用目录、匹配命令、可得的使用方与声明目录和按需打开的 stdin。命令实现选择是否读取。独立制品不携带构建机路径。
+- 按[声明与调用分工](../../docs/records/decisions/261217-separate-declaration-expansion-from-calls.md)，文件内容不进入 JR 调用展开。JR 请求入口保留自己的读取器。
 
 ### Resulting Impacts
 
-- 帮助区分路径、文本和文档；查询帮助时无需读取输入。
-- 用 JSON、等价 YAML 和标准输入 `-` 验证上例，检查内外层同名值都保留。无效文档、超限或重复占用标准输入应在动作执行前报错。
-- 在源码入口和独立构建产物上对照结果与错误，回归整份输入加选项、路径、文本和未声明字段。
+去掉命令树的文件模式、读取器注入和描述字段。媒体插件用命名动作接收路径，随包适配器读取请求，拒绝嵌套 `request`。文档中的业务值直接交给所选的 Python 进程，跳过 JR 槽位求值。绘图回执由 Plot Kit 提取 `resolved`。
 
 ## Risks / Trade-offs
 
-嵌套参数保留来源边界，选择本机配置的权限仍由插件判断。若文件内容也能指定更多本机文件，读取范围会超出调用者的显式选择。首版优先评估仅从命令行直接接收文档来源。
+仓外旧清单需删除旧字段，让命令入口先解析路径再交给原来的业务函数。媒体命令按每次一份、最多 1 MiB 读取，按需加载 `yaml`。四个独立项目各自声明依赖，随包适配器与[维护源](../../plugins/native-process/python.mjs)的一致性由[进程复验](../../workflows/native-media.ts)检查。
 
 ## Open Questions
 
-- 结合解析器和动作 Schema，首版接受任意 JSON 值，还是限于对象和数组？
-- 位置参数和单值选项是否都需要支持？是否允许与整份 `input: file` 并用？
+无。

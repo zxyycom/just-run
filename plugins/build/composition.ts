@@ -1,7 +1,7 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { asJson, checkSchemas, nested, slotsOf } from "../../src/bindings.ts";
+import { asJson, checkSchemas, nested } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
 import { publicAction, type BindingSource } from "../../src/descriptions.ts";
 import { checkRuntime } from "../../src/install-release.ts";
@@ -273,9 +273,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     const handlers: string[] = [];
     const workers = new Map<string, string>();
     const scopes = new Map<string, Locals>();
-    let fileInput = false;
-    for (const [key, { target, manifest, version, alias, input }] of targets) {
-      if (input === "file") fileInput = true;
+    for (const [key, { target, manifest, version, alias }] of targets) {
       if (alias) embedded.add(alias);
       requests.add(manifest);
       const ref = commandTarget(target, manifest + " exports.cli." + name);
@@ -293,34 +291,34 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
         bindings.set(key, { kind: ref.kind, project: provider.name, version });
       }
       let run: string;
+      let args: string;
       if (ref.kind === "request") {
+        // 固定组合的第二个参数是父动作上下文，不接收命令上下文。
         run = await fixed(scope, resolve(dirname(manifest), ref.path), false);
+        args = "input";
       } else if (ref.kind === "module") {
         const handler = modulePlugin(resolve(dirname(manifest), ref.path), ref.member);
         const binding = `{version:${quote(version)}, plugin:${handler}}`;
-        run = `(input, action) => runAction(action, input, new Map([[action, ${binding}]]))`;
+        run = `(input, cli, action) => runAction(action, input, new Map([[action, ${binding}]]), undefined, cli)`;
+        args = "input, cli, displayName";
       } else {
         const local = scope.get(ref.action);
         if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
-        if (input === "file" && slotsOf(local).length) {
-          throw new Error(manifest + " " + name + "：" + target + " 的 input: file 可能动态指定槽位或回调目标，请改用固定组合");
-        }
         bindings.set(key, publicAction(local.owner, local.name));
         const binding = await plugin(local, scope, ref.action, []);
-        run = `input => runAction(${quote(ref.action)}, input, new Map([${binding}]), limits)`;
+        run = `(input, cli) => runAction(${quote(ref.action)}, input, new Map([${binding}]), limits, cli)`;
+        args = "input, cli";
       }
       const branch = main + "." + handlers.length + ".js";
       const load = await writeBranch(branch, [use, capacity(provider), ...imports.splice(0), "export default " + run + ";"].join("\n"));
       functions.clear(); // 下个延迟加载的分支有自己的导入和函数声明。
-      // 直接绑定模块时，动作名来自本次调用；命名动作和固定请求保留各自的上下文。
-      const args = ref.kind === "module" ? "input, displayName" : "input";
-      handlers.push(`[${quote(key)}, async input => (await ${load}).default(${args})]`);
+      handlers.push(`[${quote(key)}, async (input, cli) => (await ${load}).default(${args})]`);
     }
-    return { handlers, workers, fileInput };
+    return { handlers, workers };
   }
 
   if (entry.tree) {
-    const { handlers, workers, fileInput } = await command(entry.tree);
+    const { handlers, workers } = await command(entry.tree);
     const { name, tree: spec, runtime, launches, defaultCli } = entry.tree;
     const selected = launches ? defaultCli : name;
     const setup: string[] = [];
@@ -333,8 +331,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
           process.exit(1);
         }`);
     }
-    const reader = fileInput ? `import {readCommandInput} from ${quote(runtimeModule)};` : "";
-    const invoke = `args => runCommand(displayName, ${literal(spec)}, args, invoke${fileInput ? ", readCommandInput" : ""})`;
+    const invoke = `args => runCommand(displayName, ${literal(spec)}, args, invoke)`;
     if (runtime?.start) {
       const load = await writeBranch(main + ".launch.js", `import {start} from ${quote(runtime.start)}; export default start;`);
       // 入口名属于命令上下文；自定义 start 只接收回调和清单中显式给出的选项。
@@ -352,12 +349,12 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   if (!worker) throw new Error("未知子进程入口");
   await worker();
 } else { ${launch} }` : launch;
-    await writeFile(main, `${use}${reader}
+    await writeFile(main, `${use}
 const entry = process.env.JR_INVOKED_AS || ${quote(selected)};
 const displayName = process.env.JR_DISPLAY_NAME || entry;
 const handlers = new Map([${handlers.join(",")}]);
-function invoke(target, input) {
-  return handlers.get(target)(input);
+function invoke(target, input, cli) {
+  return handlers.get(target)(input, cli);
 }
 ${dispatch}`);
   } else {

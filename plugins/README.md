@@ -109,7 +109,7 @@ global-jr plugin info notes --path "title format"
 | 要看什么 | 读取什么 |
 | --- | --- |
 | 实际名称与来源 | `name` 是查询范围内的入口名。`declaration` 给出原项目、版本、声明名和规范路径；命令挂载还会标明别名、原路径 |
-| 结构化命令 | `invocation` 给出当前名称和别名下的调用方式；`path`、`aliases` 和 `commands` 分别列出命令路径、别名和直接子命令；有签名时读 `mode`、`syntax`、`positional`、`options`、`exclusive`。文件输入看 `inputFields` 与 [`inputBase`](cli/README.md#声明输入字段) |
+| 结构化命令 | `invocation` 给出当前入口的调用方式；`path`、`aliases` 和 `commands` 列出路径、别名和直接子命令。参数看 `mode`、`syntax`、`positional`、`options`、`exclusive`；文件和管道的用法看 `help` 与 `examples` |
 | 动作 | `schema`、`resultSchema`、`callbacks`、`slots`、`opaque`、`readOnly`、`uses`。没有声明的约束不猜测。按[笔记示例](../docs/projects/create.md#从查询结果替换回调)替换一步 |
 | 试用输入 | `help` 与该节点的 [`examples`](../docs/projects/create.md#查公开入口) |
 | 调用目标 | `binding` 标明模块、请求或命名动作，只公开可对外引用的动作名。`location.environment` 是绑定清单路径或构建时已固定的 `embedded` |

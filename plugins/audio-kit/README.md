@@ -7,7 +7,9 @@
 | 两声是否分开，哪段频带变了？ | 起音间隔和 `levels[].bandPower` 的分带功率 | 短静音查 `silenceMs`；频带变化用 `spectrum` 取时频矩阵画声谱，再回听 |
 | 撞击声早了还是晚了？ | [单点用 `contactTime`，多点用 `contactTimes`](#jr-请求与对点) | 画共轴波形，回看原片或用 Video Kit 原速合封短片 |
 
-独立 Just Run 选装项目。需要 Python 3 和 ffprobe；回听、测量另需 FFmpeg（建议 7+），测量用 NumPy，YAML 请求用 PyYAML。Windows 默认 `python`，其他平台 `python3`；可用 `AUDIO_KIT_PYTHON` 指定解释器。
+准备 JR、Python 3 和 ffprobe。回听、测量另需 FFmpeg（建议 7+），测量用 NumPy。Windows 默认 `python`，其他平台 `python3`；可用 `AUDIO_KIT_PYTHON` 指定解释器。
+
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装 `yaml`（需 pnpm 11.9.0）。独立命令已内嵌该依赖。直接调用动作读取 YAML 文件需要 PyYAML。
 
 ## 命令
 
@@ -34,7 +36,9 @@ spectrum: true
 bands: [[100, 500], [500, 2000]]
 ```
 
-传 YAML/JSON 文件时路径相对请求文件，`-` 相对当前目录。直接动作可给 `baseDir`，默认当前目录。写入使用新 `outDir`，省略时在基准目录创建唯一子目录；回执路径为绝对路径。失败后若有部分输出，换目录重试。
+命令读取一份不超过 1 MiB 的 UTF-8 YAML/JSON 对象。业务参数写在顶层，`request` 只用于指定输入来源。文件内的路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可用 `baseDir` 从该位置另选目录。
+
+直接传参调用动作时，`baseDir` 默认是当前目录。写入使用新 `outDir`，省略时在基准目录创建唯一子目录；回执路径为绝对路径。失败后若有部分输出，换目录重试。
 
 ## 选择、计量与回听
 

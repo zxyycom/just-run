@@ -73,10 +73,6 @@ export function describe(item: Entry, context: {
     const node = describeCommand(tree, name, invocation, path);
     return {
       ...base, ...node, declaration: node.declaration ?? declaration,
-      inputBase: node.mode === "file" || node.inputFields ? {
-        argv: "cwd", stdin: "cwd", document: node.mode === "file" ? "fileDirectory" : undefined,
-        baseDir: node.inputFields?.baseDir === "directory" ? "baseDir" : undefined,
-      } : undefined,
       description: node.description || (path.length ? "" : item.description),
       ...(!path.length && !node.examples ? { example: expand(example), examples: examples?.map(expand) } : {}),
     };

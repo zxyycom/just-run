@@ -1,8 +1,8 @@
 import { loadConfig } from "../../../src/config.ts";
-import { readInvocation } from "../../cli/file-input.ts";
 import { executeBatch } from "../../../src/entrypoints.ts";
-import { expandRequest } from "../../../src/request.ts";
 import { openExecution } from "../../../src/project-entry.ts";
+import { expandRequest } from "../../../src/request.ts";
+import { readInvocation } from "../file-input.ts";
 import { command } from "../terminal.ts";
 
 type LocalInput = {

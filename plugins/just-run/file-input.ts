@@ -3,7 +3,7 @@ import { checkName, readDocument } from "../../src/config.ts";
 import { claimStdin, stdinText, type Stdin } from "../../src/input-source.ts";
 import { maxDocumentBytes, parseRequest } from "../../src/request.ts";
 
-// 帮助和普通参数不触碰标准输入。只读数据，不在这里解释请求或执行嵌套动作。
+// JR 自己的命令选择何时读请求。读入后才由对应的执行入口解释 DSL。
 export async function readCommandInput(file: string, stdin: Stdin = { open: () => process.stdin }) {
   if (file !== "-") return readDocument(file);
   claimStdin(stdin, "请求文档");

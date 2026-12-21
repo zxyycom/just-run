@@ -5,7 +5,8 @@ import { asJson, checkName, preflight, validate } from "./bindings.ts";
 import { text } from "./config.ts";
 import type { ProjectDefinition } from "./manifest.ts";
 import {
-  object, type Binding, type Json, type Load, type Quotas, type Registry, type Schedule, type Task, type TaskRelations,
+  object, type ActionSource, type Binding, type CliContext, type Json, type Load, type Quotas,
+  type Registry, type Schedule, type Task, type TaskRelations,
 } from "./model.ts";
 import { createRuntime } from "./runtime.ts";
 
@@ -59,10 +60,10 @@ async function execute<T>(
   }
 }
 
-export async function executeAction({ load, limits }: { load: Load; limits?: Quotas }, action: string, input: Json) {
-  const registry = await load(action, input);
-  const dispatch = await localDispatch(registry, limits);
-  return execute(registry, dispatch, (runtime, signal) => runtime.call(action, input, signal, registry, load));
+export async function executeAction({ registry, load, limits }: ActionSource, action: string, input: Json, cli?: CliContext) {
+  const bindings = registry ?? await load(action, input);
+  const dispatch = await localDispatch(bindings, limits);
+  return execute(bindings, dispatch, (runtime, signal) => runtime.call(action, input, signal, bindings, { load, cli }));
 }
 
 type PreviewTask = Task & TaskRelations;

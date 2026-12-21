@@ -11,5 +11,3 @@ export const measure = tool("measure", run => async (input, ctx) => {
   }
   return run(input, ctx);
 });
-
-export const measureDocument = measure.document;

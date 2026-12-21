@@ -28,9 +28,9 @@ const put = (file: string, data: unknown) => writeFile(at(file), typeof data ===
 for (const dir of ["author", "consumer", "outside", "pack", "legacy"]) await mkdir(at(dir));
 await put("author/package.json", { name: "guide", version: "1.0.0", files: ["jr.yaml", "print.mjs"] });
 await put("author/print.mjs", [
-  'import {writeFileSync} from "node:fs";',
+  'import {readFileSync, writeFileSync} from "node:fs";',
   'writeFileSync(process.env.JR_HOME + "/executed", "yes");',
-  'export default ({text}) => text;',
+  'export default ({text, path}) => text ?? JSON.parse(readFileSync(path, "utf8")).text;',
 ].join("\n"));
 const sample = { path: "sample.json" };
 async function build(version: string) {
@@ -41,7 +41,7 @@ async function build(version: string) {
     exports: {
       cli: { guide: { commands: {
         show: { alias: "s", description: "显示", commands: {
-          "file <path>": { call: "$print", input: "file", inputFields: { text: "text" }, examples: [sample], help: "用 {cli} 读取 " + version },
+          "file <path>": { call: "$print", examples: [sample], help: "用 {cli} 显示 " + version },
         } },
         "text write <text>": { call: "$print", options: { upper: { type: "boolean", description: "大写" } } },
       } } },
@@ -59,12 +59,12 @@ const deep = ["--path", "s file"];
 async function verifyLeaf(name: string, version: string, options: string[]) {
   const leaf = info(name, ...options, ...deep);
   assert.partialDeepStrictEqual(leaf, {
-    version, mode: "file", examples: [sample], positional: [{ field: "path", required: true }],
-    inputFields: { text: "text" }, inputBase: { document: "fileDirectory", argv: "cwd", stdin: "cwd" },
+    version, mode: "parameters", examples: [sample], positional: [{ field: "path", required: true }],
     declaration: { project: "guide", version, name: "guide", path: ["show", "file"] },
     binding: { kind: "action", action: "print", project: "guide", version },
   });
-  assert.equal(leaf.help, "用 " + leaf.invocation + " 读取 " + version);
+  assert(!("inputFields" in leaf || "inputBase" in leaf));
+  assert.equal(leaf.help, "用 " + leaf.invocation + " 显示 " + version);
   assert.doesNotMatch(JSON.stringify(leaf), /private\.mjs|print\.mjs|hidden/);
   assert.deepEqual(leaf.resources, ["sample.json"]);
   assert.deepEqual(JSON.parse(await readFile(join(leaf.resourceRoot, leaf.example.path), "utf8")), { text: version });
@@ -105,8 +105,8 @@ assert.equal(info("print", "--alias", "guide", "--kind", "action").examples[0].t
 assert.throws(() => info("guide", "--path", "s gone"), { status: 1, stderr: /找不到子命令.*gone/ });
 assert.throws(() => info("absent", "--kind", "action"), { status: 1, stderr: /未安装.*动作/ });
 assert(!existsSync(at("home/executed")));
-assert.match(run("outside", file, ["s", "file", "--help"]), /读取 1\.0\.0/);
-assert.match(jr("outside", "guide", "s", "file", "--help"), /读取 1\.0\.0/);
+assert.match(run("outside", file, ["s", "file", "--help"]), /显示 1\.0\.0/);
+assert.match(jr("outside", "guide", "s", "file", "--help"), /显示 1\.0\.0/);
 assert(!existsSync(at("home/executed")));
 assert.equal(jr("outside", "guide", "s", "file", join(first.resourceRoot, sample.path)), "1.0.0");
 assert(existsSync(at("home/executed")));

@@ -2,7 +2,7 @@
 
 在 `exports.cli` 下给根命令命名，写出子命令、参数和调用目标。要让 `jr` 直接使用其中一棵树，在清单顶层[指定 `defaultCli`](../../docs/projects/commands.md#指定项目默认命令树)。`jr` 自带这套解析能力，直接使用[笔记项目](../../examples/command-tree/jr.yaml)即可。自己解析参数的脚本仍可[直接声明路径](../../docs/projects/commands.md#已有命令)；要在组合请求里处理原始参数数组，见 [`cli.command` 动作](#在组合请求中解析参数)。
 
-查声明：[路径与别名](#路径与别名) · [参数与选项](#签名与选项) · [文件与标准输入](#用文件或标准输入调用动作) · [转交原始参数](#转交原始参数) · [调用目标与输出](#调用目标与输出)
+查声明：[路径与别名](#路径与别名) · [参数与选项](#签名与选项) · [文件与标准输入](#用文件或标准输入调用动作) · [调用上下文](#读取调用上下文) · [转交原始参数](#转交原始参数) · [调用目标与输出](#调用目标与输出)
 
 ## 逐级查看帮助
 
@@ -43,7 +43,6 @@ jr notes title format "Quick start" --upper
 | 当前节点 | 示例写法 |
 | --- | --- |
 | [按签名解析](#签名与选项) | 按最终字段名和类型写对象。`--out-dir` 对应 `outDir`；有 `field` 时用指定的名字 |
-| [读取文件或标准输入](#用文件或标准输入调用动作) | 按位置参数名传路径或 `-`。例如 `measure <path>` 写 `examples: [{path: title.json}]`，文件内容由动作约定 |
 | [转交原始参数](#转交原始参数) | `argv: true` 时对象只写 `args` 字符串数组，如 `examples: [{args: [project, inspect]}]` |
 | 只有子命令的分组 | 用文本指向一次具体调用，例如在 `notes` 下写 `examples: ['{cli} count hello']` |
 
@@ -115,45 +114,54 @@ exclusive: [quiet, verbose]
 
 ## 用文件或标准输入调用动作
 
-动作接收结构化数据时，可以在签名旁声明 `input: file`。例如在[笔记项目](../../examples/command-tree/jr.yaml)的 `exports.cli` 下增加这一项：
+命令树按签名绑定参数。运行 `jr inspect files.json --profile work` 时，函数收到 `{manifest: "files.json", profile: "work"}`。由函数决定文件格式、路径基准和同名字段的处理方式。帮助和示例校验只用参数值。
+
+在空目录创建 `jr.yaml`：
 
 ```yaml
-measure <path>: {call: $count, input: file}
+exports:
+  cli:
+    "inspect <manifest> [--profile <name>]":
+      call: ./inspect.mjs
+      help: 传 JSON 文件路径，或用 - 从标准输入读取
+      examples: [{manifest: files.json, profile: work}]
 ```
 
-把 `{"text":"Quick start"}` 保存为 `title.json`。在笔记目录用文件和管道传入同一个对象，两次都应输出 `11`：
+在同目录创建 `inspect.mjs`。这个命令约定 `-` 表示标准输入，其他字符串是路径。示例适用于小型受信 JSON：
+
+```js
+import { createReadStream } from "node:fs";
+import { resolve } from "node:path";
+import { json } from "node:stream/consumers";
+
+export default async function inspect({ manifest, profile }, { cli }) {
+  const stream = manifest === "-" ? cli.stdin() : createReadStream(resolve(cli.cwd, manifest));
+  return { manifest: await json(stream), profile: profile ?? null };
+}
+```
+
+把 `{"profile":"inside"}` 保存为 `files.json`，分别从文件和管道读取：
 
 ```sh
-jr measure title.json
-echo '{"text":"Quick start"}' | jr measure -
+jr inspect files.json --profile work
+echo '{"profile":"inside"}' | jr inspect - --profile work
 ```
 
-该模式只接收一个必填位置参数，只有在 `inputFields` 声明后才能附加对应的字符串选项（含继承选项）。路径相对工作目录，文件用 [YAML 或 JSON](../../docs/execution/requests.md#文件格式)；`-` 从标准输入读取一份 YAML 文档，也能接收 JSON。上限都是 1 MiB。
+两种写法都输出 `{"manifest":{"profile":"inside"},"profile":"work"}`。文档和选项各自保留了 `profile`。
 
-文件里只放输入值，不套 `run`，也不展开请求的 `$ref` 或 `$merge`。未声明 `input: file` 和 `inputFields` 时，文件名和 `-` 都是普通参数，例如 `jr notes count -` 输出 `1`。
+## 读取调用上下文
 
-普通 JR 命令指向 `$动作` 时，仍按动作的 Schema、[槽位和回调](../../docs/plugins/binding.md#嵌套调用与复用)解释输入。文件可以从**声明这条命令的项目**中选择已绑定的调用目标，只接受受信输入。
+命令树直接执行本地 JS/TS 函数或本地 `$动作` 时，从第二个参数 `ctx` 的 `cli` 属性取调用环境。第一个参数和 `ctx.input` 只含业务输入。
 
-例如在[联调示例](../../examples/plugin-package.md#直接引用作者清单)的 `app/jr.yaml` 中，给 `exports.cli` 增加与 `review` 同级的 `send <path>: {call: $lib, input: file}`。把 `{text: hello, via: {$a: {}}}` 保存为 `app/data.yaml`，在 `app/` 运行 `jr send data.yaml` 得到 `a:HELLO`。这里 `$lib` 选提供方的默认动作，`$a` 由使用方 `app` 绑定。
+| 字段 | 用途 |
+| --- | --- |
+| `cwd` | 调用时的绝对工作目录。用户从项目的子目录运行时，仍指该子目录 |
+| `projectDir`（可选） | JR 选中的使用方项目目录。全局环境或直接运行独立文件时可缺省 |
+| `commandDir`（可选） | 声明命令的清单目录，挂载后仍指提供方。独立制品中缺省；随模块交付的资源用 `import.meta.url` 定位 |
+| `command` | 本次匹配的命令路径，保留所用入口和别名，如 `jr inspect` |
+| `stdin()` | 调用时打开标准输入，返回可异步迭代的字节或文本流。一次命令只能领取一次 |
 
-要构建 mini 包，不能直接用这个 `send` 声明。改用[固定组合](../../docs/distribution/composition.md#把固定组合打包成独立入口)，构建时确定回调目标。上面的 `measure` 不涉及槽位或回调，可直接构建。
-
-### 声明输入字段
-
-在带 `call` 的命令上用 `inputFields` 声明顶层字段。键是参数绑定后的字段名，例如 `--out-dir` 对应 `outDir`。不声明的字段按原值传递。以下命令把文档和可选的命令行输入合在一个对象中：
-
-```yaml
-"inspect <doc> [--also <path>] [--note <text>]":
-  call: $show
-  input: file
-  inputFields: {baseDir: directory, source: file, also: file, note: text, outDir: path}
-```
-
-- `file` 和 `directory` 解析为绝对路径，检查文件或目录是否存在。文件值为 `-` 时原样暂存字节，动作须在本次调用完成前消费；不要把临时路径当作可排队的持久引用。
-- `path` 只定位路径，不要求已经存在，适合输出位置。`text` 保留普通字符串，只有 `-` 读取 UTF-8 文本，保留换行和空文本。
-- 声明 `baseDir: directory` 后，省略值时 JR 会补入文档目录（从 stdin 读取时为调用目录）。同名选项覆盖文档字段。文档内和命令行上指定的 `baseDir` 作用范围见[路径与标准输入](../../docs/execution/inputs.md#路径与标准输入)。
-
-不使用 `input: file` 时，也可以给单值位置参数和字符串选项声明 `inputFields`。帮助、示例查询和 `argv: true` 不读取文件或 stdin；原样转发模式不能声明输入字段。
+需要在普通请求、组合或远端复用动作时，把读取工作放在本地命令入口，再把数据交给动作。这些调用中的 `ctx.cli` 为 `undefined`。
 
 ## 从首个位置参数起保留原文
 

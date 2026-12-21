@@ -12,7 +12,11 @@
 
 ## 从实验表开始
 
-准备 Just Run、Python 3.12 和 [绘图依赖](requirements.txt)。Windows 默认调用 `python`，其他系统调用 `python3`；可用 `PLOT_KIT_PYTHON` 指定解释器。在插件目录运行 `jr plot render chart.yaml`。JSON/YAML 文件内路径相对请求文件；用 `-` 读标准输入时相对当前目录。
+准备 Just Run、Python 3.12 和[绘图依赖](requirements.txt)。Windows 默认调用 `python`，其他系统调用 `python3`；可用 `PLOT_KIT_PYTHON` 指定解释器。
+
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装 `yaml`（需 pnpm 11.9.0）。独立命令已内嵌该依赖。
+
+将以下内容保存为 `chart.yaml`，在插件目录运行 `jr plot render chart.yaml`。命令读取一份不超过 1 MiB 的 UTF-8 YAML/JSON 对象，直接传 `data` 或 `panels`。文件内的路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可用 `baseDir` 从该位置另选目录。
 
 ```yaml
 kind: line

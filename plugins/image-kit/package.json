@@ -2,6 +2,7 @@
   "name": "@just-run/image-kit",
   "version": "0.1.0",
   "type": "module",
+  "dependencies": { "yaml": "2.8.2" },
   "scripts": { "test": "python -B -m unittest -v test_board test_measurements" },
   "files": ["jr.yaml", "actions.mjs", "python.mjs", "main.py", "board.py", "presets.json", "layout.py", "measurements.py", "README.md", "measurements.md", "examples"]
 }

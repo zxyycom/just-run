@@ -1,5 +1,6 @@
 // node workflows/command-tree.ts；直接验证源码与独立构建共用的命令边界。
 import assert from "node:assert/strict";
+import { projectCommands } from "../plugins/cli/mounts.ts";
 import { commandTargets, runCommand } from "../plugins/cli/tree.ts";
 import { helpExamples } from "./support/help.ts";
 
@@ -210,15 +211,20 @@ assert.match(await noCall(["exec", "--config-file"], 2, tools), /--config-file/)
 assert.throws(() => commandTargets({ call: "$exec", stopAtPositional: "true" }), /stopAtPositional/);
 assert.throws(() => commandTargets({ ...forward, stopAtPositional: true }), /stopAtPositional/);
 
-// input 是调用节点的输入模式，不是分组默认值；显式命令表仍可用 input 作命令名。
-const inputGroup = { commands: { input: "$show" } };
+// 旧声明不能悄悄改传原路径；显式命令表里的同名命令仍可用。
+const inputGroup = { commands: { input: "$show", inputFields: "$show" } };
 await check(inputGroup, ["input"], "$show", {});
-assert.throws(() => commandTargets({ ...inputGroup, input: "file" }), /input.*call/);
-const read = { call: "$read", input: "file" };
-for (const signature of ["read [file]", "read <file...>", "read <file> <other>", "read <file> [--run]"]) {
-  assert.throws(() => commandTargets({ [signature]: read }), /input: file/, signature);
+await check(inputGroup, ["inputFields"], "$show", {});
+for (const [field, value] of Object.entries({ input: "file", inputFields: { path: "file" } })) {
+  const declaration = { call: "$read", [field]: value };
+  const error = new RegExp("read.*" + field + "\\b.*已移除");
+  assert.throws(() => commandTargets({ "read <path>": declaration }), error);
+  // 顶层签名会拆成分组和默认调用，不能在拆分时丢掉非法字段。
+  const project = projectCommands({
+    file: "jr.yaml", name: "demo", version: "1", doc: {}, cli: { "read <path>": declaration },
+  }, new Map());
+  assert.throws(() => project.declarations().next(), error);
 }
-assert.throws(() => commandTargets({ options: { quiet: "boolean" }, commands: { "read <file>": read } }), /input: file/);
 
 // 发现时按所在节点的真实签名校验，不能等到查看帮助或运行时才报错。
 assert.throws(() => commandTargets({ ...forward, example: { args: [1] } }), /example.*args/);

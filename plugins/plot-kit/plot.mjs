@@ -1,7 +1,8 @@
 import { pythonAction } from "./python.mjs";
 
-const plot = pythonAction({
+export default pythonAction({
   kit: "plot", entry: new URL("./plot.py", import.meta.url),
+  prepareDocument,
   wrap: render => async ({ source, ...options }, ctx) => {
     if (source === undefined) return render(options, ctx);
     const data = await ctx.call(source);
@@ -14,14 +15,12 @@ const plot = pythonAction({
   },
 });
 
-export default plot;
-
 // 和 Python 文件入口一样，回执只重放 resolved，不重新获取 source。
-export function render({ baseDir, ...doc }, ctx) {
+function prepareDocument({ baseDir, ...doc }) {
   const data = "resolved" in doc && "result" in doc ? doc.resolved : doc;
   if (!data || typeof data !== "object" || Array.isArray(data) || "baseDir" in data) {
     throw new Error("plot: 回执需要不含 baseDir 的 resolved 参数对象");
   }
-  if ("source" in data) throw new Error("plot: 请求文件只接受 data 或 panels，source 仅用于直接动作");
-  return plot.document({ ...data, baseDir }, ctx);
+  if ("source" in data || "request" in data) throw new Error("plot: 请求文件只接受 data 或 panels，source 和 request 仅用于直接动作");
+  return { ...data, baseDir };
 }

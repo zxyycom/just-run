@@ -86,8 +86,22 @@ export type Faults = {
 // 项目加载器用这个内部入口提交已经展开的组合，不占用普通插件的命名方法。
 export const compose: unique symbol = Symbol("compose");
 export type Load = (action: string, input: Json) => Promise<Registry>;
+export type ActionSource = { limits?: Quotas } & (
+  | { registry: Registry; load?: never }
+  | { load: Load; registry?: never }
+);
+
+// 仅本地命令的直接目标可用。不属于业务输入、调用快照或跨进程请求。
+export interface CliContext {
+  readonly command: string;
+  readonly cwd: string;
+  readonly projectDir?: string;
+  readonly commandDir?: string;
+  stdin(): AsyncIterable<Uint8Array | string>;
+}
 
 export interface Context extends Lease {
+  readonly cli?: CliContext;
   [compose]?(
     tasks: readonly Task[], bindings: Registry, schedule?: Schedule, prefix?: string, load?: Load,
   ): Promise<{ id: string; result: Json }[]>;

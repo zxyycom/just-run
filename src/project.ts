@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { readCommandInput } from "../plugins/cli/file-input.ts";
 import { projectCommands, type CommandImports, type CommandTree } from "../plugins/cli/mounts.ts";
 import { runCommand } from "../plugins/cli/tree.ts";
 import { commandFragment } from "../plugins/dsl/index.ts";
@@ -314,26 +313,27 @@ export async function runStructuredCommand(
     invocation?: string; version?: string;
   } = {},
 ) {
-  return runCommand(cli.name, cli.tree, args, async (key, input) => {
+  return runCommand(cli.name, cli.tree, args, async (key, input, context) => {
     const binding = cli.targets?.get(key);
     if (!binding) throw new Error(cli.manifest + "：缺少命令绑定 " + cli.name);
     const { manifest, target, version } = binding;
     const base = dirname(manifest);
+    const command = { ...context, commandDir: base };
     const at = manifest + " " + cli.name;
     const ref = commandTarget(target, at);
     if (ref.kind === "module") {
       const module = await loadModule(ref, base, at, { version });
-      return runAction(cli.name, input, new Map([[cli.name, module]]));
+      return runAction(cli.name, input, new Map([[cli.name, module]]), undefined, command);
     }
     const selected = sameLocation(manifest, cli.manifest) ? selection : undefined;
     if (ref.kind === "request") return runProjectRequest(resolve(base, ref.path), manifest, input, selected);
     const env = projectExecution(await readProjectDefinition(manifest), selected);
     try {
-      return await executeAction(env, ref.action, input);
+      return await executeAction(env, ref.action, input, command);
     } finally {
       await env.close();
     }
-  }, invocation, readCommandInput);
+  }, invocation);
 }
 
 export async function loadProject(source: ProjectSource, options: Options = {}): Promise<{

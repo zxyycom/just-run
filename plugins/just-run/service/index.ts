@@ -5,7 +5,7 @@ import { checkName } from "../../../src/config.ts";
 import { configureInstance, connectInstance } from "../../../src/instances.ts";
 import { object } from "../../../src/model.ts";
 import { parseRequest } from "../../../src/request.ts";
-import { readCommandInput, readInvocation } from "../../cli/file-input.ts";
+import { readCommandInput, readInvocation } from "../file-input.ts";
 import { command } from "../terminal.ts";
 
 type Target = Connection & { instance?: string; connectOnly?: boolean };

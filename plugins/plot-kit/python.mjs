@@ -1,6 +1,77 @@
 // 独立插件随包携带。源：plugins/native-process/python.mjs。
 import { execFile } from "node:child_process";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const maxRequestBytes = 1024 * 1024;
+
+async function requestText(stream, signal) {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  let text = "";
+  for await (const part of stream) {
+    signal?.throwIfAborted();
+    const chunk = typeof part === "string" ? Buffer.from(part) : part;
+    bytes += chunk.byteLength;
+    if (bytes > maxRequestBytes) throw new Error("媒体请求超过 1 MiB");
+    text += decoder.decode(chunk, { stream: true });
+  }
+  if (!bytes) throw new Error("媒体请求为空");
+  return text + decoder.decode();
+}
+
+async function parseRequest(text, extension) {
+  // .json 先核对严格语法。转成普通对象前统一检查重复键、标签和别名。
+  if (extension === ".json") {
+    try { JSON.parse(text); } catch { throw new Error("媒体请求不是有效的 JSON"); }
+  }
+  const { parseDocument, visit, isAlias, isMap, isScalar } = await import("yaml");
+  const doc = parseDocument(text, { prettyErrors: false, resolveKnownTags: false, uniqueKeys: false });
+  if (doc.errors.length || doc.warnings.length || doc.directives.yaml.version !== "1.2" || !isMap(doc.contents)) {
+    throw new Error("媒体请求需要单个 YAML 1.2 或 JSON 对象");
+  }
+  visit(doc, {
+    Node(_, node, path) {
+      if (path.length > 200 || isAlias(node) || node.anchor || node.tag ||
+          (isScalar(node) && typeof node.value === "number" && !Number.isFinite(node.value))) {
+        throw new Error("媒体请求过深或含不支持的 YAML 值");
+      }
+      if (!isMap(node)) return;
+      const keys = new Set();
+      for (const { key } of node.items) {
+        if (!isScalar(key) || typeof key.value !== "string" || keys.has(key.value)) {
+          throw new Error("媒体请求的键必须是唯一字符串");
+        }
+        keys.add(key.value);
+      }
+    },
+  });
+  return doc.toJS({ maxAliasCount: 0 });
+}
+
+async function readRequest(request, { cli, signal }) {
+  if (typeof request !== "string" || !request.trim() || request.includes("\0")) {
+    throw new Error("request 需要请求文件路径或 -");
+  }
+  const file = request === "-" ? undefined : resolve(cli.cwd, request);
+  const extension = file ? extname(file).toLowerCase() : ".yaml";
+  try {
+    if (![".yaml", ".yml", ".json"].includes(extension)) throw new Error("请求文件需要 .yaml、.yml 或 .json 后缀");
+    const text = await requestText(file ? createReadStream(file, { signal }) : cli.stdin(), signal);
+    const data = await parseRequest(text, extension);
+    if (Object.hasOwn(data, "request")) throw new Error("请求文档内不能再指定 request");
+    const { baseDir = "." } = data;
+    if (typeof baseDir !== "string" || !baseDir.trim() || baseDir.includes("\0")) throw new Error("baseDir 需要非空目录路径");
+    data.baseDir = resolve(file ? dirname(file) : cli.cwd, baseDir);
+    if (!(await stat(data.baseDir)).isDirectory()) throw new Error("baseDir 不是目录：" + data.baseDir);
+    return data;
+  } catch (cause) {
+    signal?.throwIfAborted();
+    throw new Error((file ?? "标准输入") + "：" + cause.message, { cause });
+  }
+}
 
 function once({ python, args, maxBuffer, failure }, packet, signal) {
   const body = JSON.stringify(packet);
@@ -23,7 +94,7 @@ function once({ python, args, maxBuffer, failure }, packet, signal) {
 }
 
 // 只替换进程传输，槽位和部分结果仍走同一动作。
-export function pythonAction({ kit, entry, action, op, wrap = run => run }) {
+export function pythonAction({ kit, entry, action, op, wrap = run => run, prepareDocument = data => data }) {
   const env = kit.toUpperCase() + "_KIT_PYTHON";
   const label = kit + (action ? " " + action + "：" : op ? " " + op + ": " : ": ");
   const script = fileURLToPath(entry);
@@ -41,17 +112,20 @@ export function pythonAction({ kit, entry, action, op, wrap = run => run }) {
     return { python, args, label, maxBuffer: (op ? 16 : 4) * 1024 * 1024, failure };
   }
   function bind(send) {
-    const invoke = wrap(async (input, ctx) => send({ op, input }, ctx?.signal));
+    const run = async (input, ctx) => send({ op, input }, ctx?.signal);
+    const invoke = wrap(run);
     return async (input, ctx) => {
       ctx?.signal?.throwIfAborted();
-      if (input.request === "-") throw new Error(label + "request 为 - 时须由 CLI 读取标准输入，动作请传参数对象或文件路径");
+      if (ctx?.cli && Object.hasOwn(input, "request")) {
+        if (Object.keys(input).length !== 1) throw new Error(label + "request 不能与其他参数混用");
+        // 文档是业务数据，直接交给已选的进程，不经过解释 JR 槽位的 wrap。
+        const data = await readRequest(input.request, ctx);
+        ctx.signal?.throwIfAborted();
+        return run(prepareDocument(data), ctx);
+      }
+      if (input.request === "-") throw new Error(label + "request 为 - 时须使用媒体命令读取标准输入，动作请传参数对象或文件路径");
       return invoke(input, ctx);
     };
   }
-  // CLI 已读取文档并定位 baseDir。业务数据不能再次读请求文件或执行 JR 槽位。
-  async function document(input, ctx) {
-    if (Object.hasOwn(input, "request")) throw new Error(label + "请求文档内不能再指定 request");
-    return once(command(), { op, input }, ctx?.signal);
-  }
-  return Object.assign(bind((packet, signal) => once(command(), packet, signal)), { command, bindPython: bind, document });
+  return Object.assign(bind((packet, signal) => once(command(), packet, signal)), { command, bindPython: bind });
 }

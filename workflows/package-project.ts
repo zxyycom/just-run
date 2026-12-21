@@ -54,36 +54,16 @@ exports:
     review:
       commands:
         check <text>: $suite.lib
-        named <path>: {call: $suite.lib.route, input: file}
+        named <text>: $suite.lib.route
 `);
-const input = await put("input.json", '{"text":"file"}');
 for (const ref of ["../" + pkg + "/jr.yaml", "{package: '@lab/stamp'}"]) {
   await put("suite/jr.yaml", "plugins: {lib: " + ref + "}");
   const [review] = await listProject(app);
   assert(review.kind === "cli" && review.tree);
   assert.deepEqual(await runStructuredCommand(review, ["check", "ok"]), { stdout: "stamp:ok", stderr: "", exitCode: 0 });
-  assert.deepEqual(await runStructuredCommand(review, ["named", input]), { stdout: "stamp:file", stderr: "", exitCode: 0 });
+  assert.deepEqual(await runStructuredCommand(review, ["named", "file.json"]), { stdout: "stamp:file.json", stderr: "", exitCode: 0 });
 }
 
-// 只有读入文件后才能确定 slot 和 callback 的目标；无需加载相邻的 unused。
-const send = await put("sender/jr.yaml", `plugins:
-  wrap: {module: ./send.mjs#wrap, slots: [/text], callbacks: {/via: {schema: {type: string}}}}
-  read: {module: ./send.mjs#read, readOnly: true}
-  send: ./send.mjs#send
-  unused: ./missing.mjs
-exports:
-  cli:
-    deliver <path>: {input: file, call: $wrap}
-`);
-await put("sender/send.mjs", `
-  export const wrap = async ({text, via}, ctx) => ctx.call(via, await ctx.get(text));
-  export const read = s => s.toUpperCase();
-  export const send = s => "sent:" + s;
-`);
-const [deliver] = await listProject(send);
-assert(deliver.kind === "cli");
-const data = await put("message.yaml", "text: {$read: hello}\nvia: {$send: {}}");
-assert.deepEqual(await runStructuredCommand(deliver, [data]), { stdout: "sent:HELLO", stderr: "", exitCode: 0 });
 await put("suite/jr.yaml", "plugins: {lib: {package: '@lab/stamp'}}\nexports: {actions: {lib: ./other.mjs}}");
 await assert.rejects(listProject(suite), /冲突.*lib/);
 await put(pkg + "/jr.yaml", "defaultAction: hidden\nplugins: {hidden: ./act.mjs}\nexports: {actions: {}}");

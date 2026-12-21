@@ -14,14 +14,10 @@ exports:
       commands:
         tracks <request>:
           call: $tracks
-          input: file
-          inputFields: {baseDir: directory}
           description: 传 file 查音轨编号、起点、采样率及声道
           examples: [{request: media.yaml}, {request: '-'}]
         measure <request>:
-          call: ./actions.mjs#measureDocument
-          input: file
-          inputFields: {baseDir: directory}
+          call: $measure
           description: 取电平、静音、起音、波形和频谱数据
           help: |
             file 必填。start/end 切窗；选 track、channel。调 windowMs、hopMs、thresholdDb 和 silenceMs。
@@ -31,8 +27,6 @@ exports:
           examples: [{request: measure.yaml}, {request: '-'}]
         clip <request>:
           call: $clip
-          input: file
-          inputFields: {baseDir: directory}
           description: 用指定音轨、声道和时窗另存回听 WAV
           help: file 必填。默认第 0 轨全部声道；用 channel 单取一个声道，start/end 选原片时间窗。
           examples: [{request: clip.json}]

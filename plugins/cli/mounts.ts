@@ -3,7 +3,7 @@ import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";
 import { commandOrigin, commandPath, commandTargets, exampleTemplate, isInlineCommand, type Declaration as Spec } from "./tree.ts";
 
-export type CommandBinding = { manifest: string; version: string; target: string; alias?: string; input?: "file" };
+export type CommandBinding = { manifest: string; version: string; target: string; alias?: string };
 export type CommandTree = { tree: Spec; targets: Map<string, CommandBinding> };
 type Dependency = { name: string } & (CommandTree | { tree?: never; targets?: never });
 export type CommandImports = Map<string, { error: unknown } | {
@@ -84,7 +84,6 @@ export function projectCommands(
         const binding: CommandBinding | undefined = mount
           ? mount.command.targets.get(item.call) : { manifest, version, target: item.call };
         if (!binding) throw new Error(at + "." + name + path + "：缺少调用绑定");
-        if (!mount && item.input === "file") binding.input = "file";
         // 仅短键随树写入制品；不同项目可以有同名私有动作和相同的相对路径。
         const key = String(targets.size);
         targets.set(key, mount ? { ...binding, alias: mount.alias } : binding);
@@ -146,8 +145,8 @@ export function projectCommands(
       } else if (syntax) {
         const item = typeof value === "string" ? { call: value } : value;
         if (!record(item) || !item.call || "commands" in item) throw new Error(at + "." + signature + "：带参数的签名需要 call");
-        const { call, argv, input, inputFields, stopAtPositional, ...group } = item;
-        yield expand(name, { ...group, commands: { [syntax]: { call, argv, input, inputFields, stopAtPositional } } });
+        const { call, argv, stopAtPositional, ...group } = item;
+        yield expand(name, { ...group, commands: { [syntax]: { call, argv, stopAtPositional } } });
       } else if (typeof value === "string" && !value.startsWith("$") && !/#(?:cli|\/defs)\//.test(value)) {
         yield { name, spec: { module: value } };
       } else if (record(value) && ("module" in value || "native" in value)) {

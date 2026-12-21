@@ -5,12 +5,11 @@ import { runCommand as dispatch } from "../cli/tree.ts";
 
 export { runAction } from "../../src/structured.ts";
 export { writeTerminal } from "../../src/terminal.ts";
-export { readCommandInput } from "../cli/file-input.ts";
 
 export function runCommand(
-  name: string, spec: unknown, args: string[], invoke: Parameters<typeof dispatch>[3], readInput?: Parameters<typeof dispatch>[5],
+  name: string, spec: unknown, args: string[], invoke: Parameters<typeof dispatch>[3],
 ) {
-  return dispatch(name, spec, args, invoke, launcher(), readInput);
+  return dispatch(name, spec, args, invoke, launcher());
 }
 
 export async function runFixed(

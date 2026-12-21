@@ -12,9 +12,7 @@ exports:
         多份数据用 panels 共用横轴，热图共用色标。render 接受 YAML/JSON 请求、回执路径或 -（标准输入）。
       commands:
         render <request>:
-          call: ./plot.mjs#render
-          input: file
-          inputFields: {baseDir: directory}
+          call: $plot
           description: 从数据绘图，或把上次的 receiptFile 作为请求重绘
           examples: [{request: plot.yaml}, {request: '-'}]
   actions:

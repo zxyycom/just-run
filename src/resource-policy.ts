@@ -1,5 +1,5 @@
 import { compileResources } from "../vendor/scheduler-core/src/resources.ts";
-import { child, plainObject, readQuotas, type Quotas, type Schedule } from "./model.ts";
+import { child, plainObject, readQuotas, type Quotas, type ResourcePolicy } from "./model.ts";
 
 function resourceName(value: unknown, path: string) {
   if (typeof value !== "string" || !value || value.trim() !== value) {
@@ -9,12 +9,12 @@ function resourceName(value: unknown, path: string) {
 }
 
 // 请求、直接调用与恢复共用字段校验；共享池、引用关系与映射权限在绑定调度环境时检查。
-export function readSchedule(value: unknown): Schedule {
+export function readSchedule(value: unknown): ResourcePolicy {
   if (!plainObject(value)) throw new Error("/schedule：需要对象");
   for (const key of Object.keys(value)) {
     if (!["limits", "resources", "map"].includes(key)) throw new Error(child("/schedule", key) + "：未知字段");
   }
-  const policy: Schedule = {};
+  const policy: ResourcePolicy = {};
   if (value.limits !== undefined) policy.limits = readQuotas(value.limits, "/schedule/limits", "limits");
   if (Object.hasOwn(value, "resources")) {
     const path = "/schedule/resources";
@@ -38,7 +38,7 @@ export function batchPrefix(batchId: string) {
 }
 
 // 托管激活和实际调度共用同一套权限检查。预检不分配批次，也不按当前余量决定绑定是否有效。
-export function compileResourceDemand(pools: Quotas, schedule: Schedule) {
+export function compileResourceDemand(pools: Quotas, schedule: ResourcePolicy) {
   function requirePool(key: string) {
     if (!Object.hasOwn(pools, key)) throw new Error("未知额度：" + key);
   }
@@ -78,7 +78,7 @@ export function compileResourceDemand(pools: Quotas, schedule: Schedule) {
   };
 }
 
-export function compileResourcePolicy(shared: Quotas, batchId: string, schedule: Schedule) {
+export function compileResourcePolicy(shared: Quotas, batchId: string, schedule: ResourcePolicy) {
   // 调度器复用冻结的池名表；不能逐批用 isFrozen 遍历它。普通可扩展对象先复制。
   const pools = Object.isExtensible(shared) ? readQuotas(shared, "limits", "limits") : shared;
   const demand = compileResourceDemand(pools, schedule);

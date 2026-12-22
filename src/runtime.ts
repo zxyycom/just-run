@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { asJson, digest, nested, preflight, slotResults, validate } from "./bindings.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
-  compose, isStringArray, object, type Binding, type CallStatus, type CliContext, type Context, type Dispatch,
+  compose, isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type CallWaiter, type CliContext, type Context, type Dispatch,
   type Invocation, type Json, type Lease, type Load, type Registry, type Schedule, type Task,
 } from "./model.ts";
 import { rejectRelations } from "./relations.ts";
@@ -50,35 +50,34 @@ function pathOf(at: string): string[] {
   return path;
 }
 
-function isCall(value: Json): value is Call {
-  if (!object(value) || !object(value.positions) || !object(value.state)) return false;
-  const { status, result } = value.state;
-  const origin = value.origin;
-  if (origin !== undefined && (!object(origin) || origin.input === undefined || !isStringArray(origin.path)
-    || !Object.hasOwn(value.positions, JSON.stringify(origin.path)))) return false;
-  if ((status === "queued" || status === "running") && !origin) return false;
-  return typeof value.callId === "string" && !!value.callId && typeof value.action === "string" && typeof value.version === "string"
-    && (value.key === undefined || typeof value.key === "string")
-    && (value.childBatchOf === undefined || typeof value.childBatchOf === "string")
-    && Object.keys(value.positions).length > 0
-    && isStringArray(Object.values(value.positions))
-    && (status === "queued" || status === "running" || status === "failed" || status === "cancelled" || status === "unconfirmed"
-      || (status === "done" && result !== undefined));
+function isPositionMap(value: unknown): value is Record<string, string> {
+  return object(value) && Object.keys(value).length > 0 && isStringArray(Object.values(value));
 }
 
 // 保存时每个输入、结果、报告和接续值各自受限，恢复时不能让所有批次共用一份请求预算。
-function readCall(value: Json): Call {
-  if (!isCall(value)) throw new Error("调用快照格式错误");
-  const { callId, action, version, positions, key, origin, report, progress, state } = value;
+function readCall(value: unknown): Call {
+  if (!object(value) || !isPositionMap(value.positions) || !object(value.state)) throw new Error("调用快照格式错误");
+  const { callId, action, version, positions, key, childBatchOf, origin, report, progress, state } = value;
+  if (typeof callId !== "string" || !callId || typeof action !== "string" || typeof version !== "string"
+    || (key !== undefined && typeof key !== "string") || (childBatchOf !== undefined && typeof childBatchOf !== "string")) {
+    throw new Error("调用快照身份无效");
+  }
+  const { status, result } = state;
+  if (!isUnsettledCall(status) && status !== "failed" && status !== "cancelled" && status !== "done") {
+    throw new Error("调用快照状态无效");
+  }
   const record: Call = {
     callId, action, version, positions: { ...positions },
-    state: state.status === "done"
-      ? { status: "done", result: asJson(state.result, "调用快照结果") }
-      : { status: state.status },
+    state: status === "done" ? { status, result: asJson(result, "调用快照结果") } : { status },
   };
   if (key !== undefined) record.key = key;
-  if (value.childBatchOf !== undefined) record.childBatchOf = value.childBatchOf;
-  if (origin) record.origin = { path: origin.path.slice(), input: asJson(origin.input, "调用快照输入") };
+  if (childBatchOf !== undefined) record.childBatchOf = childBatchOf;
+  if (origin !== undefined) {
+    if (!object(origin) || !isStringArray(origin.path) || !Object.hasOwn(positions, JSON.stringify(origin.path))) {
+      throw new Error("调用快照原位置错误");
+    }
+    record.origin = { path: origin.path.slice(), input: asJson(origin.input, "调用快照输入") };
+  } else if (status === "queued" || status === "running") throw new Error("调用快照缺少原调用位置");
   if (report !== undefined) record.report = asJson(report, "调用快照进度");
   if (progress !== undefined) record.progress = asJson(progress, "调用快照接续信息");
   return record;
@@ -110,7 +109,7 @@ function describe(registry: Registry, action: string, input: Json, managed: bool
 type Change = "call" | FaultChange;
 
 export function createRuntime(
-  registry: Registry, snapshot: Json = [], dispatch?: Dispatch,
+  registry: Registry, snapshot: unknown = [], dispatch?: Dispatch,
   checkpoint?: (kind: Change) => Promise<void>, faultState?: FaultState,
   originFor?: (batchId: string, childOf?: string) => { bindings: Registry; schedule: Schedule },
 ) {
@@ -182,7 +181,10 @@ export function createRuntime(
       const [batchId] = at === keys[0] ? owner : pathOf(at);
       register(at, { batchId, description: record.positions[at], call: record });
     }
-    dispatch?.recover(record.callId, owner, record.action, record.version, record.state.status, () => rejectQueued(record));
+    dispatch?.recover({
+      callId: record.callId, path: owner, action: record.action, version: record.version, status: record.state.status,
+      rejectQueued: () => rejectQueued(record),
+    });
     if (record.key && record.state.status !== "failed" && record.state.status !== "cancelled") {
       if (shared.has(record.key)) throw new Error("调用快照存在重复的共享键");
       shared.set(record.key, record);
@@ -218,29 +220,30 @@ export function createRuntime(
   }
 
   // 恢复时只有独占原位置才有权撤票。按真实结算路径一并释放共享键。
-  function restoreStop(batchId: string, task: Task, bindings: Registry, withdraw: (key: string) => boolean) {
+  function restoreStop(batchId: string, task: Task, bindings: Registry) {
     const at = JSON.stringify([batchId, task.id]);
     const position = positions.get(at);
-    const record = position?.call;
-    if (record?.state.status !== "queued" || record.progress !== undefined || record.report !== undefined
+    if (!position?.call) return;
+    const record = position.call;
+    if (record.state.status !== "queued" || record.progress !== undefined || record.report !== undefined
       || record.childBatchOf !== undefined || records.get(record.callId)?.count !== 1 || active.has(record) || active.has(at)) return;
     const { action, input } = task;
     const binding = bindings.get(action);
     if (!binding || record.action !== action || record.version !== binding.version || !isDeepStrictEqual(record.origin?.input, input)
-      || nested(binding, input).size || position?.description !== describe(bindings, action, input, true).description) return;
-    if (!withdraw(record.callId)) return;
+      || nested(binding, input).size || position.description !== describe(bindings, action, input, true).description) return;
+    if (!dispatch?.withdrawInitial?.(record.callId)) return;
     finish(record, "cancelled");
     return record.state;
   }
 
   // 票据和嵌套位置归原单，但暂停看实际等待者。共享调用运行中仍可能有人加入或退出。
-  type Waiter = { path: string[]; signal: AbortSignal };
+  type Waiter = Omit<CallWaiter, "callId">;
   type Audience = {
     waiters: Map<Waiter, { count: number; leave: () => void }>;
     children: Set<(waiter: Waiter, add: boolean) => void>;
   };
   const audiences = new WeakMap<Call, Audience>();
-  function watch(record: Call, parent: Call | undefined, path: string[], signal: AbortSignal) {
+  function watch(record: Call, parent: Call | undefined, direct: Waiter) {
     const observe = dispatch?.watch;
     if (!observe) return;
     const source = parent && audiences.get(parent);
@@ -253,7 +256,9 @@ export function createRuntime(
       if (add) {
         if (link) { link.count++; return; }
         if (waiter.signal.aborted) return;
-        group.waiters.set(waiter, { count: 1, leave: observe(record.callId, waiter.path, waiter.signal, !source && path.length === 2) });
+        // 继承的等待者也可能带两个路径段，但只有直接根调用可接管宿主的排队位置。
+        const leave = observe({ callId: record.callId, path: waiter.path, signal: waiter.signal, root: direct.root });
+        group.waiters.set(waiter, { count: 1, leave });
       } else {
         if (!link || --link.count) return;
         link.leave();
@@ -269,9 +274,8 @@ export function createRuntime(
         for (const waiter of source.waiters.keys()) change(waiter, false);
       };
     }
-    const waiter = { path, signal };
-    change(waiter, true);
-    return () => change(waiter, false);
+    change(direct, true);
+    return () => change(direct, false);
   }
 
   function release(batchId: string, ephemeral: boolean) {
@@ -306,7 +310,7 @@ export function createRuntime(
         throw new Error(batchId + "：调用仍被其他批次引用");
       }
       const executing = active.has(call);
-      if (executing || ["queued", "running", "unconfirmed"].includes(call.state.status)) {
+      if (executing || isUnsettledCall(call.state.status)) {
         if (!ephemeral) throw new Error(batchId + "：只能清理终态调用");
         // 等当前共享工作或同键接续结算。已停在待核对状态的调用不随别的批次重查。
         if (executing || (call.key && call.state.status !== "unconfirmed")) defer(call);
@@ -471,6 +475,8 @@ export function createRuntime(
       command?: CliContext,
     ): Promise<Json> {
       const { path, at, action, input, position } = request;
+      // 求键时父调用尚未登记，只有槽位路径能表明这是子调用；组合子批则保留祖先。
+      const root = path.length === 2 && !ancestors.length;
       const binding = caller.forCall(action);
       const instance = prefix + action;
       const { plugin, version } = binding;
@@ -649,7 +655,7 @@ export function createRuntime(
           }
           scope = environment(id, bindings, owner.schedule);
         }
-        const { frozen, schedule, reserve } = scope;
+        const { frozen, reserve } = scope;
         const fresh = record.state.status === "queued";
         if (crossing || !fresh) {
           try {
@@ -736,9 +742,9 @@ export function createRuntime(
         let admissionFailed = false;
         const info: Invocation = {
           callId: record.callId, batchId: origin.path[0], id: origin.path[1], path: origin.path,
-          action: instance, binding, schedule, signal, checkpoint: checkpoint && save,
+          action: instance, binding, signal, checkpoint: checkpoint && save,
           rejectQueued() { admissionFailed = true; rejectQueued(record); },
-          retain: () => !!failure || ["queued", "running", "unconfirmed"].includes(record.state.status),
+          retain: () => !!failure || isUnsettledCall(record.state.status),
         };
         // 和调度器的 stop 在同一次 abort 中更新；快照不能看到“已停票 + 待发调用”。
         function cancelQueued() {
@@ -777,7 +783,7 @@ export function createRuntime(
           }
           if (!record) {
             record = {
-              callId: (path.length === 2 ? dispatch?.initialKey?.(path[0], path[1]) : undefined) ?? randomUUID(),
+              callId: (root ? dispatch?.initialKey?.(path[0], path[1]) : undefined) ?? randomUUID(),
               action: instance, version, positions: {}, origin: { path, input }, state: { status: "queued" },
             };
             if (key) {
@@ -804,7 +810,7 @@ export function createRuntime(
         if (state.status === "unconfirmed") throw new UnconfirmedCall(location + "：调用结果待核对，不能重新发起调用");
         if (active.has(record) || state.status === "queued" || state.status === "running") {
           const result = join(record, signal, child => execute(record, child));
-          const leave = watch(record, ancestors.at(-1), path, signal);
+          const leave = record.key || ancestors.length ? watch(record, ancestors.at(-1), { path, signal, root }) : undefined;
           const work = leave ? result.finally(leave) : result;
           try {
             if (linked && checkpoint) return (await Promise.all([work, save()]))[0];
@@ -814,9 +820,7 @@ export function createRuntime(
             // 退出当前等待者时，共享子项可能仍在为其他调用执行。这不是子项
             // 受理不明，不能因此永久保留已取消父项的调度票。
             const detached = signal.aborted && active.get(record)?.controller.signal.aborted === false;
-            // 求键时父调用尚未登记，只有槽位路径能表明这是子调用；组合子批则保留祖先。
-            const child = path.length > 2 || ancestors.length > 0;
-            if (child && !detached && (record.state.status === "running" || record.state.status === "unconfirmed")) {
+            if (!root && !detached && (record.state.status === "running" || record.state.status === "unconfirmed")) {
               const error = new UnconfirmedCall(location + "：子调用结果待核对", { cause });
               if (!ancestors.length) error.keyChild = path.slice(2);
               throw error;
@@ -860,6 +864,7 @@ export function createRuntime(
 
   return {
     run, call, status, drain, faults, restoreStop,
+    hasCall: (callId: string) => records.has(callId),
     cleanup(batchId: string) { release(batchId, false); },
     get progressRevision() { return progressRevision; },
     snapshot: () => structuredClone(Array.from(records.values(), entry => entry.call)),

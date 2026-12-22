@@ -7,10 +7,12 @@ export interface Contract {
 export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
 export type Quotas = Record<string, number>;
 export type TaskRelations = { dependsOn?: string[]; observes?: string[] };
-export interface Schedule {
+export interface ResourcePolicy {
   limits?: Quotas;
   resources?: Record<string, Quotas>;
   map?: Record<string, string>;
+}
+export interface Schedule extends ResourcePolicy {
   relations?: Record<string, TaskRelations>;
 }
 
@@ -48,22 +50,32 @@ export interface Invocation {
   path: string[];
   action: string;
   binding: Binding;
-  schedule: Schedule;
   signal: AbortSignal;
 }
 
 export type CallStatus = "queued" | "running" | "unconfirmed" | "failed" | "cancelled" | "done";
 
+// 调用仍须保留原票或接续依据；不等同于宿主回执的等待或暂停状态。
+export function isUnsettledCall(status: unknown) {
+  return status === "queued" || status === "running" || status === "unconfirmed";
+}
+
+export type CallWaiter = Pick<Invocation, "callId" | "path" | "signal"> & { root: boolean };
+export type RecoveredCall = Pick<Invocation, "callId" | "path" | "action" | "rejectQueued"> & {
+  version: string; status: CallStatus;
+};
+
 export interface Dispatch {
   initialKey?(batchId: string, id: string): string | undefined;
+  withdrawInitial?(callId: string): boolean;
   disposeBatch?(batchId: string): void;
   linkBatch?(batchId: string, parent: string[]): void;
   unconfirmed?(callId: string): void;
-  policyFor?(batchId: string, schedule: Schedule): Schedule;
-  registeredPolicy?(batchId: string): Schedule | undefined;
-  check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule): void;
-  recover(callId: string, path: string[], action: string, version: string, status: CallStatus, rejectQueued?: () => void): void;
-  watch?(callId: string, path: string[], signal: AbortSignal, root?: boolean): () => void;
+  policyFor?(batchId: string, schedule: ResourcePolicy): ResourcePolicy;
+  registeredPolicy?(batchId: string): ResourcePolicy | undefined;
+  check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: ResourcePolicy): void;
+  recover(call: RecoveredCall): void;
+  watch?(waiter: CallWaiter): () => void;
   execute(info: Invocation, start: (lease: Lease) => Promise<Json>): Promise<Json>;
 }
 

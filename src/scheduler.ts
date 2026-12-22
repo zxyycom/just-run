@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { State, type Change, type Commit, type Entry, type Ticket, type Uses, type QueuedUsage, type QueueRef } from "../vendor/scheduler-core/src/state.ts";
+import { waiting as isWaiting } from "../vendor/scheduler-core/src/model.ts";
+import { State, type Change, type Commit, type Entry, type Ticket, type Uses, type QueuedUsage, type QueueRef,
+  type Task as CoreTask } from "../vendor/scheduler-core/src/state.ts";
 import { nested } from "./bindings.ts";
-import { isStringArray, object, plainObject, type Admission, type CallStatus, type Dispatch, type Invocation, type Json, type Lease,
-  readQuotas, type Quotas, type Registry, type Schedule, type Task, type UsageCancellation, type UsageOptions } from "./model.ts";
+import { isStringArray, object, plainObject, type Admission, type CallStatus, type CallWaiter, type Dispatch, type Invocation,
+  type Json, type Lease, readQuotas, type Quotas, type RecoveredCall, type Registry, type ResourcePolicy, type Schedule, type Task,
+  type UsageCancellation, type UsageOptions } from "./model.ts";
 import { compileResourcePolicy, readSchedule } from "./resource-policy.ts";
 import { predecessors } from "./relations.ts";
 
@@ -14,16 +17,22 @@ type LeaseResult = {
   id: string; owner: string;
   status: "missing" | "queued" | "granted" | "exceeded" | "cancelled" | "released";
 };
-type Item = Pick<Invocation, "batchId" | "id" | "path" | "action"> & (
-  { version: string; external?: External; staged?: never } | { staged: true; version?: never; external?: never; via?: string[] }
+type Origin = Pick<Invocation, "batchId" | "id" | "path" | "action">;
+type Item = Origin & (
+  | { kind: "staged"; via?: string[] }
+  | { kind: "call"; version: string }
+  | { kind: "external"; version: string; external: External }
 );
-type Reference = Pick<Item, "batchId" | "id"> & { key: string } &
+type CallItem = Extract<Item, { kind: "call" }>;
+type QueueTarget = Pick<Origin, "batchId" | "id"> & { status: CallStatus | undefined; mode: "order" | "pause" };
+export type QueueReference = Pick<Origin, "batchId" | "id"> & { key: string } &
   ({ kind: "start" } | { kind: "usage"; run: string; requestId: string });
-type Move = { target: Reference } & ({ before: Reference } | { after: Reference });
+type Move = { target: QueueReference } & ({ before: QueueReference } | { after: QueueReference });
 const unbound = "awaiting-call";
+const admissionVersion = 2;
 
 export function checkAdmissionVersion(snapshot: Record<string, unknown>) {
-  if (snapshot.admissionVersion !== 2) throw new Error("调度快照准入版本不支持");
+  if (snapshot.admissionVersion !== admissionVersion) throw new Error("调度快照准入版本不支持");
 }
 
 const leaseName = (value: unknown): value is string =>
@@ -54,7 +63,7 @@ function readLease(input: unknown) {
   return { op, id, owner, uses } as const;
 }
 
-type Policy = Schedule & { limits: Quotas };
+type Policy = ResourcePolicy & { limits: Quotas };
 type Batch = ReturnType<typeof compileResourcePolicy> & { policy: Policy };
 type Position = { key: string; path: string[]; ready: boolean };
 type Waiters = { total: number; ready: number; roots?: Set<string[]> };
@@ -157,34 +166,42 @@ export function createScheduler(
     latest.delete(key);
   }
 
+  // 宿主只核对登记身份与调用、任务的归属，不再解析调度快照。
+  function* registrations() {
+    for (const [key, { kind, batchId, id, action }] of items) yield { key, kind, batchId, id, action };
+  }
+
   // 仅登记位置，不求键、不声明占用。两种前置都限制相对次序；是否成功、能否
   // 发起真实调用由宿主按业务项确认，不能从共享调用的内核结算推断。
   function stage(batchId: string, tasks: readonly Task[], { relations }: Schedule) {
-    const keys = new Map(tasks.map(({ id }) => [id, randomUUID()]));
-    const add = tasks.map(({ id }) => ({
-      id: keys.get(id)!, requires: [unbound],
-      observes: relations && Object.hasOwn(relations, id)
-        ? Array.from(predecessors(relations[id]), edge => keys.get(edge.id)!) : [],
-    }));
+    const add: CoreTask[] = tasks.map(() => ({ id: randomUUID(), requires: [unbound] }));
+    if (relations) {
+      const slots = new Map(tasks.map(({ id }, i) => [id, add[i]]));
+      for (const [id, relation] of Object.entries(relations)) {
+        slots.get(id)!.observes = Array.from(predecessors(relation), edge => slots.get(edge.id)!.id);
+      }
+    }
     const commit = state.edit({ add });
-    for (const { id, action } of tasks) {
-      register(keys.get(id)!, { batchId, id, action, path: [batchId, id], staged: true });
+    for (const [i, { id, action }] of tasks.entries()) {
+      register(add[i].id, { kind: "staged", batchId, id, action, path: [batchId, id] });
     }
     publish(commit);
   }
 
   function initialKey(batchId: string, id: string) {
-    for (const key of targets(batchId, id)) if (items.get(key)!.staged) return key;
+    for (const key of targets(batchId, id)) if (items.get(key)!.kind === "staged") return key;
   }
 
   // 合并到仍在队的共享调用时，同一业务后继可能经多个前置等同一张票。
   // 只为发生合并的后继保留每条边原属的项名，退出某个等待位置时仅撤它的边。
-  function redirect(key: string, replacement?: string, departing?: string[]) {
+  function redirect(key: string, change: { kind: "discard" } | { kind: "merge"; target: string } | { kind: "detach"; path: string[] }) {
+    const replacement = change.kind === "merge" ? change.target : undefined;
+    const departing = change.kind === "detach" ? change.path : undefined;
     const update = [];
     const sources = [];
     for (const source of state.query({ observes: key })) {
       const item = items.get(source)!;
-      if (!item.staged || (departing && item.batchId !== departing[0])) continue;
+      if (item.kind !== "staged" || (departing && item.batchId !== departing[0])) continue;
       const before = state.get(source)!.task.observes;
       const observes: string[] = [];
       const names: string[] | undefined = replacement || item.via ? [] : undefined;
@@ -208,7 +225,7 @@ export function createScheduler(
 
   function discard(batchId: string, id: string) {
     const key = initialKey(batchId, id);
-    if (key) redirect(key);
+    if (key) redirect(key, { kind: "discard" });
   }
 
   // 子批独立记账，但停发仍受组合所在的原位置控制。恢复时运行时按原单重建该关系。
@@ -242,13 +259,13 @@ export function createScheduler(
     return { ...reason({ name, used, limit, amount }), paused: true };
   }
 
-  function watch(key: string, path: string[], signal: AbortSignal, root = path.length === 2) {
+  function watch({ callId: key, path, signal, root }: CallWaiter) {
     const group: Waiters = waiters.get(key) ?? { total: 0, ready: 0 };
     if (root) {
       const slot = initialKey(path[0], path[1]);
       if (slot && slot !== key) {
         const status = state.get(key)?.status;
-        redirect(slot, status === "pending" || status === "paused" ? key : undefined);
+        redirect(slot, status && isWaiting(status) ? { kind: "merge", target: key } : { kind: "discard" });
       }
       (group.roots ??= new Set()).add(path);
     }
@@ -268,7 +285,7 @@ export function createScheduler(
       signal.removeEventListener("abort", leave);
       if (root) {
         group.roots!.delete(path);
-        if (signal.aborted && signal.reason !== "shutdown") redirect(key, undefined, path);
+        if (signal.aborted && signal.reason !== "shutdown") redirect(key, { kind: "detach", path });
       }
       if (!--group.total) waiters.delete(key);
       else if (position.ready && --group.ready === 0) refresh(key);
@@ -369,30 +386,29 @@ export function createScheduler(
         || typeof id !== "string" || typeof action !== "string" || typeof version !== "string"
         || !isStringArray(path) || path[0] !== batchId || path[1] !== id) throw new Error("调度快照调用与内核记录不一致");
       if (row.legacy !== undefined || entry.task.requires.length) throw new Error("调度快照存在无效的调用标记");
-      const item: Item = { batchId, id, path: path.slice(), action, version };
+      const origin = { batchId, id, path: path.slice(), action, version };
       if (row.external !== undefined || key.startsWith("lease:")) {
-        item.external = restoreExternal(row, entry);
-      }
-      register(key, item);
+        register(key, { kind: "external", ...origin, external: restoreExternal(row, entry) });
+      } else register(key, { kind: "call", ...origin });
     }
     for (const row of staged) {
-      if (!object(row)) throw new Error("调度快照待绑定位置格式错误");
+      if (!object(row) || typeof row.key !== "string") throw new Error("调度快照待绑定位置格式错误");
       const { key, batchId, id, action } = row;
-      const entry = typeof key === "string" && state.get(key);
-      if (!entry || typeof key !== "string" || items.has(key) || key.startsWith("lease:")
+      const entry = state.get(key);
+      if (!entry || items.has(key) || key.startsWith("lease:")
         || typeof batchId !== "string" || !batches.has(batchId) || typeof id !== "string" || typeof action !== "string"
-        || initialKey(batchId, id) || (entry.status !== "pending" && entry.status !== "paused")
+        || initialKey(batchId, id) || !isWaiting(entry.status)
         || !isDeepStrictEqual(entry.task.requires, [unbound]) || Object.keys(entry.task.uses).length) {
         throw new Error("调度快照待绑定位置与内核记录不一致");
       }
       const { via } = row;
       if (via !== undefined && (!isStringArray(via) || via.length !== entry.task.observes.length ||
         new Set(via).size !== via.length)) throw new Error("调度快照共享前置位置无效");
-      register(key, { batchId, id, action, path: [batchId, id], staged: true, via: via?.slice() });
+      register(key, { kind: "staged", batchId, id, action, path: [batchId, id], via: via?.slice() });
     }
     if (items.size !== state.count()) throw new Error("调度快照缺少调用");
     for (const row of state.queuedUsages()) {
-      if (items.get(row.id)?.external) throw new Error("外部额度票据不能变更占用");
+      if (items.get(row.id)?.kind === "external") throw new Error("外部额度票据不能变更占用");
       latest.set(row.id, row.requestId);
     }
     if (snapshot.deadlines !== undefined) {
@@ -400,7 +416,7 @@ export function createScheduler(
       for (const [id, time] of Object.entries(snapshot.deadlines)) {
         const request = state.queuedUsage(id);
         if (typeof time !== "number" || !Number.isSafeInteger(time) || time < 0 ||
-          !request || !["pending", "paused"].includes(request.status)) throw new Error(id + "：调度快照截止时间无效");
+          !request || !isWaiting(request.status)) throw new Error(id + "：调度快照截止时间无效");
         trackDeadline(id, time);
       }
       expireDue();
@@ -409,31 +425,33 @@ export function createScheduler(
 
   if (pending.size) scheduleDispatch();
 
-  function recover(key: string, path: string[], action: string, version: string, status: CallStatus, reject?: () => void) {
+  function recover({ callId: key, path, action, version, status, rejectQueued: reject }: RecoveredCall) {
     const item = items.get(key);
-    if (item && (action !== item.action || (!item.staged && version !== item.version) || !isDeepStrictEqual(path, item.path))) {
+    if (item && (action !== item.action || (item.kind !== "staged" && version !== item.version) || !isDeepStrictEqual(path, item.path))) {
       throw new Error(action + "：调用与调度记录不一致");
     }
-    if (item?.staged && status === "queued") return;
     const entry = state.get(key);
-    if (status === "queued") {
-      if (reject && (entry?.status === "pending" || entry?.status === "paused")) rejectQueued.set(key, reject);
-      // 可能已被内核选中，但尚未进入插件。也可能尚未向内核登记。
-      if (!entry || ["pending", "paused", "running"].includes(entry.status)) return;
-    } else if (status === "running" || status === "unconfirmed") {
-      if (entry?.status === "running") {
+    switch (status) {
+      case "queued":
+        // 可能尚未向内核绑定，也可能已经选中但还没进入插件。两者都不能当作可撤销的排队票。
+        if (!entry || item?.kind === "staged" || entry.status === "running") return;
+        if (!isWaiting(entry.status)) break;
+        if (reject) rejectQueued.set(key, reject);
+        return;
+      case "running": case "unconfirmed":
+        if (entry?.status !== "running") break;
         if (status === "unconfirmed") unconfirmed(key);
         return;
-      }
-    } else {
-      // 结果先落盘、后归还。中断在两者之间时，只补原票的结算。
-      if (entry?.status === "running" && entry.run) {
-        // 恢复期记录余量变化，宿主完成整批恢复前不抢先唤醒。
-        settle(state.ticket(key, entry.run)!, status === "done", false);
-        return;
-      }
-      if (!entry || entry.status === (status === "done" ? "succeeded" : "failed")
-        || ((status === "cancelled" || status === "failed") && entry.status === "stopped")) return;
+      case "done": case "failed": case "cancelled":
+        // 结果先落盘、后归还。中断在两者之间时只补原票结算，恢复期间不抢先唤醒。
+        if (entry?.status === "running" && entry.run) {
+          settle(state.ticket(key, entry.run)!, status === "done", false);
+          return;
+        }
+        if (!entry || entry.status === (status === "done" ? "succeeded" : "failed")
+          || (status !== "done" && entry.status === "stopped")) return;
+        break;
+      default: throw new Error("未知调用状态：" + (status satisfies never));
     }
     throw new Error(action + "：调用状态与原调度票据不一致");
   }
@@ -442,13 +460,13 @@ export function createScheduler(
   function withdrawInitial(key: string) {
     if (!rejectQueued.has(key) || attached.has(key) || pending.has(key)) return false;
     const entry = state.get(key);
-    if (entry?.status !== "pending" && entry?.status !== "paused") return false;
+    if (!entry || !isWaiting(entry.status)) return false;
     rejectQueued.delete(key);
     publish(state.stop([key]));
     return true;
   }
 
-  function check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule) {
+  function check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: ResourcePolicy) {
     const batch = prepare(batchId, schedule);
     const fresh = !batches.has(batchId);
     // 同一份声明按检查级别复用；先遇到按需槽位时，根项仍须补查容量。
@@ -484,7 +502,7 @@ export function createScheduler(
     return () => listeners.delete(listener);
   }
 
-  function canReorder(batchId: string, id: string, status?: CallStatus, mode: "order" | "pause" = "order") {
+  function canTarget({ batchId, id, status, mode }: QueueTarget) {
     expireDue();
     if (mode === "pause") {
       // 插队会一起阻塞嵌套申请。根票即使未占额度，也不能把持有资源的子调用锁在插队批之后。
@@ -496,14 +514,14 @@ export function createScheduler(
     for (const key of targets(batchId, id)) {
       const item = items.get(key)!;
       if (item.path.length !== 2) continue;
-      if (item.staged) return status === undefined || status === "queued";
+      if (item.kind === "staged") return status === undefined || status === "queued";
       const entry = state.get(key)!;
       if (entry.status === "running") {
         const request = state.pendingUsage(key);
         if (status !== "running" || !request) return false;
         return mode === "order" || requests.has(request.requestId);
       }
-      return status === "queued" && (entry.status === "pending" || entry.status === "paused");
+      return status === "queued" && isWaiting(entry.status);
     }
     // 共享调用只有原位置拥有队列身份，不能由另一等待方重复移动。
     return false;
@@ -520,10 +538,10 @@ export function createScheduler(
 
   function move(revision: number, moves: readonly Move[]) {
     expireDue();
-    function reference(ref: Reference): QueueRef {
+    function reference(ref: QueueReference): QueueRef {
       const { key } = ref;
       const item = items.get(key);
-      if (!item || item.external || item.path.length !== 2 || item.batchId !== ref.batchId || item.id !== ref.id) {
+      if (!item || item.kind === "external" || item.path.length !== 2 || item.batchId !== ref.batchId || item.id !== ref.id) {
         throw new Error("队列位置与原调用不一致");
       }
       return ref.kind === "start" ? { id: key, kind: ref.kind }
@@ -562,25 +580,28 @@ export function createScheduler(
       const head = state.admit({ preview: true }, awaitingDelivery());
       if (!head) return;
       const { change } = head;
-      // 只有恢复后还没有接回执行方的调用才失去派发资格；不能替失联调用占票。
-      if (change.kind === "granted" && !requests.has(change.requestId)) {
-        publish(state.pauseUsage(change.requestId));
-        continue;
-      }
-      if (change.kind === "running" && !pending.has(change.id)) {
-        publish(state.pause([change.id]));
-        continue;
-      }
-      const before = change.kind === "granted" ? state.get(change.id)!.task.uses : undefined;
-      const allocation = state.apply(head);
-      const ticket = allocation.result;
-      if (!ticket) throw new Error("调度未返回票据");
-      if ("requestId" in ticket) {
-        requests.get(ticket.requestId)!();
+      // 接续中只暂缓交付；预演仍选中却无人接收的才是失联申请，不能替它占票。
+      if (change.kind === "granted") {
+        const finish = requests.get(change.requestId);
+        if (!finish) {
+          publish(state.pauseUsage(change.requestId));
+          continue;
+        }
+        const before = state.get(change.id)!.task.uses;
+        const allocation = state.apply(head);
+        finish();
         publish(allocation, { before });
         continue;
       }
-      const selected = pending.get(ticket.id)!;
+      if (change.kind !== "running") throw new Error("调度预演未返回派发项");
+      const selected = pending.get(change.id);
+      if (!selected) {
+        publish(state.pause([change.id]));
+        continue;
+      }
+      const allocation = state.apply(head);
+      const ticket = allocation.result;
+      if (!ticket || "requestId" in ticket) throw new Error("调度未返回初次票据");
       pending.delete(ticket.id);
       rejectQueued.delete(ticket.id);
       publish(allocation);
@@ -668,7 +689,7 @@ export function createScheduler(
     return result;
   }
 
-  async function acquire(key: string, item: Item, value: Quotas, signal: AbortSignal, info?: Invocation): Promise<Ticket> {
+  async function acquire(key: string, item: CallItem, value: Quotas, signal: AbortSignal, info?: Invocation): Promise<Ticket> {
     const existing = state.get(key);
     if (existing?.status === "running" && existing.run) {
       const ticket = state.ticket(key, existing.run)!;
@@ -681,26 +702,26 @@ export function createScheduler(
       } else publish(state.setResident(ticket, false));
       return ticket;
     }
-    const slot = items.get(key);
-    if (!existing || slot?.staged) {
+    const staged = items.get(key)?.kind === "staged";
+    if (!existing || staged) {
       const batch = batches.get(item.batchId)!;
       try {
         const initial = batch.uses(value);
         checkCapacity(item.id, item.action, initial, batch.limits);
         // 宿主已确认全部业务前置，绑定原位置而非重新排尾。
-        const added = slot?.staged
+        const added = staged
           ? state.edit({ update: [{ id: key, requires: [], observes: [], uses: initial }] })
           : state.add({ id: key, uses: initial });
         // 已登记位置的原批和原项不变，无需再次建立归属索引。
-        if (slot?.staged) items.set(key, item);
+        if (staged) items.set(key, item);
         else register(key, item);
         publish(added);
       } catch (error) {
-        if (slot?.staged) discard(slot.batchId, slot.id);
+        if (staged) discard(item.batchId, item.id);
         info?.rejectQueued?.();
         throw error;
       }
-    } else if (existing.status !== "pending" && existing.status !== "paused") {
+    } else if (!isWaiting(existing.status)) {
       throw new Error(item.action + "：不能重新派发终态调用");
     }
     refresh(key);
@@ -777,7 +798,8 @@ export function createScheduler(
   function externalLease(input: Json): LeaseResult {
     const { op, id, owner, uses } = readLease(input);
     const key = "lease:" + id;
-    const prior = items.get(key)?.external;
+    const item = items.get(key);
+    const prior = item?.kind === "external" ? item.external : undefined;
     if (prior && prior.owner !== owner) return leaseError(409, "额度编号已绑定其他占用者");
     if (op === "acquire") {
       const demand = leaseDemand(uses);
@@ -789,7 +811,7 @@ export function createScheduler(
         const batch = externalBatch();
         const added = state.add({ id: key, uses: demand });
         batches.set(key, batch);
-        register(key, { batchId: key, id, path: [key, id], action: "external-lease", version: "1", external: { owner } });
+        register(key, { kind: "external", batchId: key, id, path: [key, id], action: "external-lease", version: "1", external: { owner } });
         externalActive++;
         pending.set(key, "external");
         publish(added);
@@ -822,7 +844,7 @@ export function createScheduler(
     signal.throwIfAborted();
     const id = randomUUID();
     batches.set(id, prepare(id, {}));
-    const item = { batchId: id, id, path: [id, id], action: name, version: "local" };
+    const item: CallItem = { kind: "call", batchId: id, id, path: [id, id], action: name, version: "local" };
     let ticket: Ticket;
     try {
       ticket = await acquire(id, item, uses, signal);
@@ -932,7 +954,7 @@ export function createScheduler(
       if (!isDeepStrictEqual(state.get(ticket.id)!.task.uses, target)) throw new Error(id + "：获配后占用已经改变");
       return;
     }
-    if (row.status !== "pending" && row.status !== "paused") throw usageError(id, row.status);
+    if (!isWaiting(row.status)) throw usageError(id, row.status);
     const done = Promise.withResolvers<unknown>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     function detach() {
@@ -995,7 +1017,7 @@ export function createScheduler(
     attached.set(key, info);
     let ticket: Ticket;
     try {
-      const item = { batchId, id, path: path.slice(), action, version: info.binding.version };
+      const item: CallItem = { kind: "call", batchId, id, path: path.slice(), action, version: info.binding.version };
       ticket = await acquire(key, item, info.binding.uses ?? {}, signal, info);
     } catch (error) {
       attached.delete(key);
@@ -1182,7 +1204,9 @@ export function createScheduler(
       rejectQueued.delete(key);
       const awaiting = pending.get(key);
       if (awaiting === "external") {
-        items.get(key)!.external!.exceeded = true;
+        const item = items.get(key);
+        if (item?.kind !== "external") throw new Error("缺少外部额度票据：" + key);
+        item.external.exceeded = true;
         externalActive--;
       } else awaiting?.reject(usageError(items.get(key)!.action + " " + name, "exceeded"));
       pending.delete(key);
@@ -1194,7 +1218,10 @@ export function createScheduler(
 
   function cleanup(batchId: string, id?: string) {
     const keys = [...targets(batchId, id)];
-    if (keys.some(key => attached.has(key) || ["pending", "paused", "running"].includes(state.get(key)!.status))) {
+    if (keys.some(key => {
+      const { status } = state.get(key)!;
+      return attached.has(key) || isWaiting(status) || status === "running";
+    })) {
       throw new Error(batchId + "：只能清理终态调度记录");
     }
     const removed = state.cleanup(keys);
@@ -1222,10 +1249,12 @@ export function createScheduler(
     return { requestId, status, uses: { ...uses }, ...(deadline !== undefined && { deadline }), ...(reason && { reason }) };
   }
 
-  const dispatchAPI = { check, execute, recover, watch, policyFor, disposeBatch, linkBatch, unconfirmed, initialKey } satisfies Dispatch;
+  const dispatchAPI = { check, execute, recover, watch, policyFor, disposeBatch, linkBatch, unconfirmed,
+    initialKey, withdrawInitial } satisfies Dispatch;
   return {
     ...dispatchAPI, subscribe, cleanup, available, hold, pauseLimit, pausedLimits, setLimit,
-    stage, discard, admissionQueue, move, canReorder, holdDispatch, withdrawInitial,
+    stage, discard, admissionQueue, move, canTarget, holdDispatch, registrations,
+    hasRegistration: (callId: string) => items.has(callId),
     setHandoff(callback: NonNullable<typeof handoff>) { handoff = callback; },
     externalLease,
     get hasExternalWork() { return externalActive !== 0; },
@@ -1248,12 +1277,16 @@ export function createScheduler(
       const staged = [];
       const entries = [];
       for (const [key, item] of items) {
-        if (item.staged) staged.push({ key, batchId: item.batchId, id: item.id, action: item.action,
-          ...(item.via && { via: item.via.slice() }) });
-        else entries.push({ key, ...structuredClone(item) });
+        const { kind, batchId, id, action, path } = item;
+        if (kind === "staged") {
+          staged.push({ key, batchId, id, action, ...(item.via && { via: item.via.slice() }) });
+        } else {
+          entries.push({ key, batchId, id, path: path.slice(), action, version: item.version,
+            ...(kind === "external" && { external: { ...item.external } }) });
+        }
       }
       return {
-        admissionVersion: 2,
+        admissionVersion,
         state: state.snapshot(),
         policies: Array.from(batches, ([batchId, { policy }]) => ({ batchId, policy: structuredClone(policy) })),
         deadlines: Object.fromEntries(deadlines),
@@ -1272,7 +1305,7 @@ export function createScheduler(
       const stalled = batchIds ? undefined : stalls();
       const entries: Entry[] = [];
       function collect(key: string) {
-        if (!items.get(key)!.staged) entries.push(state.get(key)!);
+        if (items.get(key)!.kind !== "staged") entries.push(state.get(key)!);
       }
       if (batchIds) {
         for (const batch of batchIds) for (const key of targets(batch)) collect(key);
@@ -1285,8 +1318,8 @@ export function createScheduler(
         const item = items.get(key)!;
         const last = latest.get(key);
         const request = last ? state.queuedUsage(last) : null;
-        const waiting = status === "pending" || status === "paused";
-        const target = waiting ? task.uses : request?.status === "pending" || request?.status === "paused" ? request.uses : undefined;
+        const waiting = isWaiting(status);
+        const target = waiting ? task.uses : request && isWaiting(request.status) ? request.uses : undefined;
         const reasons: Shortage[] = [];
         if (target) for (const [name, n] of Object.entries(target)) {
           const amount = n - (waiting ? 0 : task.uses[name] ?? 0);

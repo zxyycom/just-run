@@ -36,13 +36,16 @@ bun run just-run run --help
 
 [门禁](../../scripts/gate.ts)在检查失败或不可用时返回非零。[结构审阅](../../scripts/docs.ts)只作提示，可达性按正文相对行内链接估算。
 
-[计划与决策](../document-navigation.md#计划与决策)的仓库入口示例：`bun run change list`、`bun run decision search 复杂度`。首次使用计划工具时用 `bun run setup:change` 恢复依赖。Decision Records 首次使用按 [Skill 的工具运行前置](../../.agents/skills/decision-records/SKILL.md#工具运行前置)一次性安装，决策入口已选定本仓记录目录。
+## 查询计划与决策
+
+- **实施计划**：用 `bun run change list` 查看当前计划。首次使用先用 `bun run setup:change` 恢复依赖。
+- **长期取舍**：用主题词搜索活动决策，例如 `bun run decision search 拓扑队列`。候选另用 `bun run decision candidates` 查看。首次使用按 [Decision Records 的运行前置](../../.agents/skills/decision-records/SKILL.md#工具运行前置)安装。
 
 ## 维护与复跑
 
 改动公开用法时，对照同一任务改动前后的写法，看看[使用者能少操心什么](philosophy.md#留给以后的自己)。改请求语法，可以用[三个镜头](../../examples/README.md#运行三镜头示例)核对共用输入和逐项差异；改插件接口，试试[第二个项目](../records/decisions/261218-design-for-the-next-consumer.md)能否单独复用其中一步。
 
-修改实现先查[编码规范](coding-style.md)，设计和审查用例查[测试策略](../testing/strategy.md)。安装、服务和恢复验证遵守[隔离与证据](../testing/strategy.md#隔离与证据)。
+修改实现先查[编码规范](coding-style.md)，设计和审查用例查[测试策略](../testing/strategy.md)。安装、服务和恢复验证遵守[隔离与证据](../testing/strategy.md#隔离与证据)。交付前[核对取舍与落地情况](knowledge-maintenance.md#交付前反查)。
 
 | 这次改什么 | 从哪里验证 |
 | --- | --- |
@@ -83,7 +86,3 @@ bun run just-run publish ./jr-out ./jr-feed
 ## 核对工作量与性能
 
 用[性能分析与优化](../../.agents/skills/performance-optimization/SKILL.md)推导成本、选择对照并判断是否值得改动。JR 的命令与读数按路径查：[入口与重复调用](performance.md#入口与重复调用)、[准入与保存成本](performance.md#准入与保存成本)、[交接与绑定成本](performance.md#测量交接与绑定成本)。
-
-## Change 结项审查
-
-验收时，按[计划与决策](../document-navigation.md#计划与决策)核对本次改动涉及的长期取舍。用现行清单、文档和验证结果说明哪些行为已经落地，哪些仍是计划；存在新取舍时，保留后续维护者需要的理由与适用边界。

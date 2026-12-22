@@ -55,6 +55,7 @@
       "261222-compose-generation-in-caller-projects": "sha256:03adaec79d6458b24a6dbcaf2081aa6c95bd2fb2e5e31c82ffa9124bcb71d6c7",
       "261222-keep-r2-access-at-delivery": "sha256:5e16ba33bd0da94e3ba965c3d2e75747ddb3773a7a85fd1e80623e10613c9ef9",
       "261222-let-commands-read-external-inputs": "sha256:cda2a8fc8af844e93e494ea6b21359f0ce83c8af19c3c6e649151c5339e69ea4",
+      "261222-maintain-decisions-when-choices-are-made": "sha256:74bdd9f4c6dbed53c2b80a03814522e30a4accaa91a240c91f8850b1521f88c0",
       "261222-maintain-jr-from-its-own-checkout": "sha256:e83130987a656e7cfdfd4b980206cc3504d950f3f33aa676a394c8e625b11bdf",
       "261222-preserve-evidence-on-recording-rotation": "sha256:4222343809e82cf337a06c22444928d0abd8c244ae2cfd1d9c6d94fa40c598c2",
       "261222-report-sampling-quality-separately": "sha256:9432c5f081f38ce4d7586316b552601385ad5773237fe2b5d022d822f9653bad",
@@ -932,6 +933,23 @@
       "tags": [
         "cli",
         "inputs",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261222-maintain-decisions-when-choices-are-made": {
+      "name": "maintain-decisions-when-choices-are-made",
+      "sourcePath": "261222-maintain-decisions-when-choices-are-made.md",
+      "title": "在日常工作中记录长期取舍，交付前核对遗漏",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:53:02Z",
+      "purpose": "让下一位维护者不靠对话和已结项计划也能恢复采用理由",
+      "background": "只在 Change 结项时检查会漏掉日常讨论和直接改动，索引一致也发现不了缺失的判断",
+      "decision": "形成长期决定时自主记录理由，交付前对照讨论和实际改动核对遗漏与落地情况",
+      "tags": [
+        "decision-records",
+        "development",
         "just-run"
       ],
       "relations": []

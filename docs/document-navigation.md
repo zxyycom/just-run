@@ -34,6 +34,8 @@
 
 | 要查找或维护的内容 | 入口 |
 | --- | --- |
-| 跨会话实施计划与验收 | [计划目录](../changes) · [Change Plan](../.agents/skills/change-plan/SKILL.md) · [结项审查](development/guide.md#change-结项审查) |
-| 长期取舍与候选 | [正式决策索引](records/decisions/decision-index.json) · [Decision Records](../.agents/skills/decision-records/SKILL.md) |
+| 选择记录位置、判断何时交接 | [项目知识维护](development/knowledge-maintenance.md) · [交付前反查](development/knowledge-maintenance.md#交付前反查) |
+| 查找计划、决策或候选 | [查询命令与运行前置](development/guide.md#查询计划与决策) |
+| 维护长期决策 | [Decision Records](../.agents/skills/decision-records/SKILL.md) · [正式决策索引](records/decisions/decision-index.json) |
+| 规划、验收或结项 | [Change Plan](../.agents/skills/change-plan/SKILL.md) · [计划目录](../changes) |
 | 历史调查 | [调度中心选型](records/investigations/261213-simplify-generate-service.md) · [常驻应用与触发实验](records/investigations/261218-embed-runtime-and-triggers.md) |

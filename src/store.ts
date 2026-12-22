@@ -4,7 +4,7 @@ import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, unlink, 
 import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { object } from "./model.ts";
-import { changes, complete, prepareSnapshot, replay, type Snapshot } from "./store-snapshot.ts";
+import { admissionVersion, changes, complete, prepareSnapshot, replay, type Snapshot } from "./store-snapshot.ts";
 
 export { prepareSnapshot };
 
@@ -47,6 +47,10 @@ async function replace(path: string, content: string, create: boolean) {
 type Head = { base: string; count: number; bytes: number; digest: string };
 type Journal = Head & { path: string; stamp: BigIntStats; last: Snapshot };
 class IncompatibleJournal extends Error {}
+
+function checkJournalVersion(checkpoint: Snapshot, version: unknown) {
+  if (version !== checkpoint.admissionVersion) throw new IncompatibleJournal("调度增量与检查点准入版本不一致");
+}
 
 // 文件名就是提交点：刷盘后同目录改名，一次原子操作同时发布长度和摘要。
 // 进程中断若留下旧名，只能读旧名指定的前缀，不能从正文猜测提交位置。
@@ -129,7 +133,7 @@ async function recover(directory: string, names: string[], value: Record<string,
   if (!stamp.isFile() || stamp.size < head.bytes) throw new Error("已提交增量被截断");
   const bytes = await prefix(path, head.bytes);
   let digest = hash("sha256", jrJournal + checksum);
-  const entries: unknown[] = [];
+  const entries: Record<string, unknown>[] = [];
   for (let start = 0; start < bytes.length;) {
     const end = bytes.indexOf(10, start);
     if (end < 0) throw new Error("已提交增量缺少行尾");
@@ -139,9 +143,7 @@ async function recover(directory: string, names: string[], value: Record<string,
       throw new Error("增量缺失、重复或前序摘要不符");
     }
     // 每段只解析一次最终正文；不能让后续增量掩盖中途混入的旧调度协议。
-    if (entry.admissionVersion !== last.admissionVersion) {
-      throw new IncompatibleJournal(path + "：状态读取失败，调度增量与检查点准入版本不一致");
-    }
+    checkJournalVersion(last, entry.admissionVersion);
     entries.push(entry);
     digest = hash("sha256", line);
     start = end + 1;
@@ -155,6 +157,8 @@ async function recover(directory: string, names: string[], value: Record<string,
     if (last.checksum !== hash("sha256", body)) throw new Error("增量恢复结果摘要错误");
     restored = JSON.parse(body);
     if (!object(restored)) throw new Error("增量恢复结果需要对象");
+    // 增量头和检查点相符，还须确认实际交付给宿主的正文没有切换协议。
+    checkJournalVersion(last, admissionVersion(restored));
   }
   return {
     journal: { ...head, path, stamp, last } satisfies Journal,
@@ -163,7 +167,7 @@ async function recover(directory: string, names: string[], value: Record<string,
 }
 
 async function append(head: Journal, next: Snapshot) {
-  if (next.admissionVersion !== head.last.admissionVersion) throw new Error("调度增量与检查点准入版本不一致");
+  checkJournalVersion(head.last, next.admissionVersion);
   const path = head.path;
   const sequence = head.count + 1;
   const line = JSON.stringify({ sequence, previous: head.digest, admissionVersion: next.admissionVersion,
@@ -212,7 +216,7 @@ export async function openStore(file: string, { checkpointEvery = 128 } = {}) {
         const names = await files(directory);
         const recovered = saved.format === 2 ? await recover(directory, names, saved) : undefined;
         journal = recovered?.journal;
-        const scheduled = object(saved.data.scheduler) && saved.data.scheduler.admissionVersion !== undefined;
+        const scheduled = admissionVersion(saved.data) !== undefined;
         for (const name of names) {
           const target = join(directory, name);
           if (target === journal?.path) continue;
@@ -223,9 +227,7 @@ export async function openStore(file: string, { checkpointEvery = 128 } = {}) {
           // 新代空文件可能已创建但尚未发布；非空旧代须有明确交接证据，不能按时间猜。
           const staged = !destination && !head.count && !head.bytes && info.size === 0n;
           // 带准入版本的调度器换代必有交接标记。仅核对末条会让夹带旧记录的整段被误删。
-          if (scheduled && !staged && !destination) {
-            throw new IncompatibleJournal(target + "：状态读取失败，调度增量缺少换代交接标记");
-          }
+          if (scheduled && !staged && !destination) throw new IncompatibleJournal("调度增量缺少换代交接标记");
           const covered = destination ? destination === hash("sha256", content)
             : saved.format === 1 && !staged && await merged(target, head, saved.checksum);
           if (!staged && !covered) throw new Error("主文件与已提交增量不匹配，请核对是否单独回退了主文件");
@@ -236,8 +238,8 @@ export async function openStore(file: string, { checkpointEvery = 128 } = {}) {
     } else if ((await files(directory)).length) throw new Error("状态主文件丢失，不能用初始配置覆盖增量");
   } catch (cause) {
     await unlock();
-    if (cause instanceof IncompatibleJournal) throw cause;
-    throw new Error(path + "：状态读取失败，请检查文件内容和权限", { cause });
+    const reason = cause instanceof IncompatibleJournal ? cause.message : "请检查文件内容和权限";
+    throw new Error(path + "：状态读取失败，" + reason, { cause });
   }
 
   let closed = false;

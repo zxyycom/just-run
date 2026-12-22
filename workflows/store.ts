@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { mock, test } from "node:test";
+import { object } from "../src/model.ts";
 import { complete } from "../src/store-snapshot.ts";
 import { lockStore, openStore, prepareSnapshot } from "../src/store.ts";
 
@@ -212,27 +213,43 @@ test("夹带旧调度记录的增量，即使摘要链和末条结果有效，�
   } finally {
     await store.close({ checkpoint: false });
   }
-  const { jrJournal } = await json(path);
-  const log = await segment(path);
-  const [first, last] = (await readFile(log, "utf8")).trimEnd().split("\n").map(row => JSON.parse(row));
+  const checkpoint: unknown = await json(path);
+  assert(object(checkpoint) && typeof checkpoint.jrJournal === "string");
+  const { jrJournal } = checkpoint;
+  const rows = (await readFile(await segment(path), "utf8")).trimEnd().split("\n");
+  const first: unknown = JSON.parse(rows[0]);
+  const last: unknown = JSON.parse(rows[1]);
+  assert(object(first) && object(last));
+  assert.equal(first.admissionVersion, 2);
   assert.equal(last.admissionVersion, 2);
-  // 旧格式不带准入版本。只移除首条的标记，重算后续链接及文件名，避免因摘要不符而误过。
-  delete first.admissionVersion;
-  const line = JSON.stringify(first);
-  last.previous = hash("sha256", line);
-  const end = JSON.stringify(last);
-  const body = line + "\n" + end + "\n";
-  const target = join(path + ".journal",
-    [jrJournal, 2, Buffer.byteLength(body), hash("sha256", end), "jsonl"].join("."));
-  await writeFile(log, body);
-  await rename(log, target);
+
+  // 每次只改一个协议边界，保持前序链接、末条摘要、长度和提交点一致。
+  async function replaceLog(start: object, end: object) {
+    const line = JSON.stringify(start);
+    const tail = JSON.stringify({ ...end, previous: hash("sha256", line) });
+    const body = line + "\n" + tail + "\n";
+    const target = join(path + ".journal",
+      [jrJournal, 2, Buffer.byteLength(body), hash("sha256", tail), "jsonl"].join("."));
+    const log = await segment(path);
+    await writeFile(log, body);
+    await rename(log, target);
+  }
   async function rejected(reason: RegExp) {
     const head = await readFile(path);
+    const log = await segment(path);
+    const body = await readFile(log);
     await assert.rejects(openStore(path).then(s => s.close()), reason);
     assert.deepEqual(await readFile(path), head);
-    assert.equal(await segment(path), target);
-    assert.equal(await readFile(target, "utf8"), body);
+    assert.equal(await segment(path), log);
+    assert.deepEqual(await readFile(log), body);
   }
+  // 两条头标记均正常，实际交付的正文却换成旧协议。
+  const switched = { ...scheduled(2), scheduler: { admissionVersion: 1 } };
+  await replaceLog(first, { ...last, checksum: v1(switched).checksum, parts: [JSON.stringify(switched)] });
+  await rejected(/调度增量与检查点准入版本不一致/);
+
+  // 最终正文正常，只有中途混入的旧记录缺少准入版本。
+  await replaceLog({ ...first, admissionVersion: undefined }, last);
   await rejected(/调度增量与检查点准入版本不一致/);
   // 完整主文件就位后，末条结果相符也不能代替调度增量的换代交接标记。
   const full = v1(scheduled(2));

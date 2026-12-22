@@ -9,6 +9,12 @@ export type Snapshot = {
   readonly admissionVersion?: number;
 };
 
+// 未携带调度器的普通快照也使用同一增量格式。是否支持该版本由调度器判断。
+export function admissionVersion(data: Record<string, unknown>) {
+  const value = object(data.scheduler) ? data.scheduler.admissionVersion : undefined;
+  return typeof value === "number" ? value : undefined;
+}
+
 // 同一份 JSON 同时用于 v1 摘要、检查点和前后两版比对。不深入解释插件的输入和结果。
 // 分行规则属于增量格式：恢复时从检查点按相同规则得到第 0 版行号。
 export function prepareSnapshot(data: Record<string, unknown>, previous?: Snapshot): Snapshot {
@@ -51,9 +57,7 @@ export function prepareSnapshot(data: Record<string, unknown>, previous?: Snapsh
   fields(data, "");
   const checksum = prefix ? prefix.digest.copy().update(rows.slice(prefix.end).join("")).digest("hex")
     : hash("sha256", rows.join(""));
-  const version = object(data.scheduler) ? data.scheduler.admissionVersion : undefined;
-  const admissionVersion = typeof version === "number" ? version : undefined;
-  return Object.freeze({ rows: Object.freeze(rows), checksum, prefix, admissionVersion });
+  return Object.freeze({ rows: Object.freeze(rows), checksum, prefix, admissionVersion: admissionVersion(data) });
 }
 
 export function complete(snapshot: Snapshot) {
@@ -106,8 +110,8 @@ export function changes(before: Snapshot, after: Snapshot) {
   return parts;
 }
 
-export function replay(before: Snapshot, value: unknown): Snapshot {
-  if (!object(value) || !Array.isArray(value.parts) || typeof value.checksum !== "string") {
+export function replay(before: Snapshot, value: Record<string, unknown>): Snapshot {
+  if (!Array.isArray(value.parts) || typeof value.checksum !== "string") {
     throw new Error("增量缺少变更行或快照摘要");
   }
   const rows: string[] = [];

@@ -54,27 +54,25 @@ init:
 
 托管源码或直接包时，使用项目内的 JS/TS 模块或 YAML 组合。导入路径用字面量，运行时读取的交付文件列入 [`resources` 路径数组](../distribution/resources.md#随项目交付资源)，例如[采集程序](../../examples/service/rank/jr.yaml)。映射或生成的资源先在作者端打包。激活时固定所选实现、组合请求、依赖和声明资源，不冻结外部实时业务数据。动作的 `uses` 还须对应服务共享额度。
 
-使用可选项目 Generate 时，先按其[托管说明](../../plugins/generate/README.md#托管生成)配置渠道和存储。将 `generate` 绑定为 `shot` 后，离线渠道的示例为 `run: {$shot: {profile: demo, model: echo, prompt: hello}}`，成功后用该项 `result.files` 中的摘要[取件](files.md#按摘要取件)。
-
 ## 切换新提交的绑定
 
 `register` 的 `name` 是服务动作名，`alias` 是 `catalog` 中的候选名。若需新增候选，先按[保存和恢复](recovery.md#保存和恢复)安排停机，再修改配置并重启。修改 `init.plugins` 不会覆盖已有状态。
 
-例如，使用方把已安装的 JR 发行项目取名为 `media`，服务把它的 `generate` 动作开放为 `shot`。要切换到已安装的 `2.0.0`，在服务配置中准备以下候选（按实际版本和使用方路径替换）：
+例如，[双版本示例](../../examples/project-versions.md#只更新本机命令)的使用方把 `stamp` 发行项目取名为 `marker`。假设服务已将它的 `mark` 动作开放为 `stamp`，要切换到已安装的 `2.0.0`，在服务配置中准备以下候选（按实际版本和使用方路径替换）：
 
 ```yaml
 catalog:
-  next: {project: ./jr.yaml, alias: media, action: generate, version: '2.0.0'}
+  next: {project: ./jr.yaml, alias: marker, action: mark, version: '2.0.0'}
 ```
 
-确认 `service.yaml` 指向目标服务，已经备好匹配的渠道、存储和旧单所需的制品，再执行：
+确认 `service.yaml` 指向目标服务，已保留旧单所需的制品，再执行：
 
 ```powershell
-@{name='shot'; alias='next'} | ConvertTo-Json | global-jr service manage --config service.yaml register --file -
+@{name='stamp'; alias='next'} | ConvertTo-Json | global-jr service manage --config service.yaml register --file -
 global-jr service manage --config service.yaml inspect
 ```
 
-在 `plugins` 中核对 `shot` 的版本、`active` 和 `available`。候选加载失败时保留原绑定。只需停用该配置动作时，给 `unload` 传 `{"name":"shot"}`，无需指定候选。动态接入的动作由原接入管理，服务拒绝用 `register` 或 `unload` 改动。
+在 `plugins` 中核对 `stamp` 的版本、`active` 和 `available`。候选加载失败时保留原绑定。只需停用该配置动作时，给 `unload` 传 `{"name":"stamp"}`，无需指定候选。动态接入的动作由原接入管理，服务拒绝用 `register` 或 `unload` 改动。
 
 ### 试跑同版重载
 

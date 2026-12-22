@@ -33,7 +33,7 @@
 
 - **等待子调用**：若子调用也需要父调用持有的唯一名额，父调用先用 `ctx.setUsage({})` 让出，再调用子项。其他任务也可能先取得名额。父调用继续使用该资源前须重新申请。
 
-- **报告与保存**：`ctx.report(value)` 替换最近一次公开进度。用 `await ctx.save(progress)` 单独保存非 `null` 的私有接续信息，供 `resume(progress, ctx)` 按原身份续办，原输入在 `ctx.input`。涉及外发时，发送前保存尝试身份和意图。若上游返回任务号，再保存该号码，供接续时查原单。分阶段释放额度见 [Generate 示例](../../examples/generate/README.md#按阶段接续)。
+- **报告与保存**：`ctx.report(value)` 替换最近一次公开进度。用 `await ctx.save(progress)` 单独保存非 `null` 的私有接续信息，供 `resume(progress, ctx)` 按原身份续办，原输入在 `ctx.input`。涉及外发时，发送前保存尝试身份和意图。若上游返回任务号，再保存该号码，供接续时查原单。只有外发意图时，不能据此判定上游是否受理。
 
 - **确认失败**：确认当前调用终止且失败时，把脱敏后的原因传给 `ctx.fail(reason)`，让异常向外传播。保存接续信息后抛普通异常会保留接续机会；子调用的 `fail` 只确认子调用。外部受理不明时保留身份，按[托管恢复规则](../hosting/recovery.md#保存和恢复)核对。
 
@@ -47,6 +47,6 @@
 
 1. 为每个依赖选稳定、非空、无首尾空白的非秘密名称。同一运行时按名称共享计数和停发状态。
 2. 新外发前用 `await ctx.faults.wait(name, ctx.signal)` 等待放行。异步准备后，紧邻发送前再用 `ctx.faults.stopped(name)` 检查全部所需依赖；若已停发，回到等待步骤。
-3. 按回包顺序同步调用 `ctx.faults.observe(name, reason)`，传入[固定原因](../../src/model.ts)（`unknown`、`site-offline`、`account-unpaid`、`credential-invalid` 或 `upload-offline`），或用 `null` 打断连续计数。随仓 Generate 已实现[提交分类与图床核验](../../examples/generate/references/protocol.md#给提交错误分类)。
+3. 按回包顺序同步调用 `ctx.faults.observe(name, reason)`，传入[固定原因](../../src/model.ts)（`unknown`、`site-offline`、`account-unpaid`、`credential-invalid` 或 `upload-offline`），或用 `null` 打断连续计数。若请求可能跨越停发和恢复，插件须区分外发轮次。旧轮次回包只用于结算原单，不再调用 `observe`。
 
 在 `createRuntime` 或 `openProject` 返回的本地环境中，用 `jr.faults.inspect()` 查看故障，核实后用 `await jr.faults.restore(name)` 解除停发。托管服务由[管理员恢复](../hosting/recovery.md#管理员恢复)。

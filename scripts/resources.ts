@@ -118,8 +118,3 @@ export async function prepare({ version }: { version: string }) {
 export function cli() {
   return documents("plugins/cli", ["README.md"], {}, Object.fromEntries(notes.map(file => [file, file])));
 }
-
-export function generate() {
-  return documents("plugins/generate", ["README.md"], { "input.schema.json": "./input.schema.json" },
-    { "offline.mjs": "examples/generate/offline.mjs" });
-}

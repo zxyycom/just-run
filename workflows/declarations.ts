@@ -39,10 +39,19 @@ const generated = await build();
 assert.match(generated.help, /upload.*source: string.*Promise<string>.*上传素材/);
 const uploads: Json[] = [];
 const shared: Json[] = [];
+let permitted = false;
+function upload(value: Json) {
+  uploads.push(value);
+  return value === "ok" ? "url" : "other";
+}
+upload.checkPermission = () => {
+  if (!permitted) throw new Error("未获上传授权");
+};
 const registry = new Map<string, Binding>([
   ["generate", { version: "1", ...generated, plugin: { default(input, ctx) {
     assert(object(input));
     if (input.image === "skip") return "unused";
+    ctx.checkPermission(input.upload);
     return ctx.call(input.upload, input.image === "wrong" ? 42 : input.image);
   } } }],
   ["ordinary", { version: "1", slots: ["/upload"], plugin: { default: () => null } }],
@@ -54,7 +63,7 @@ const registry = new Map<string, Binding>([
   }],
   ["strict", {
     version: "1", schema: { type: "string", minLength: 2 }, resultSchema: { const: "url" },
-    plugin: { default(value) { uploads.push(value); return value === "ok" ? "url" : "other"; } },
+    plugin: { default: upload },
   }],
   ["loose", { version: "1", plugin: {
     key: () => "same",
@@ -78,7 +87,9 @@ assert.throws(() => check({ $strict: "ok" }), /upload.*占位/);
 assert.throws(() => check({ $missing: {} }), /upload.*未绑定/);
 check(strict);
 assert.equal((await runtime.run(tasks("skip", strict), "skip"))[0].result, "unused");
+await assert.rejects(runtime.run(tasks("ok", strict), "denied"), /未获上传授权/);
 assert.deepEqual(uploads, []);
+permitted = true;
 assert.equal((await runtime.run(tasks("ok", strict), "valid"))[0].result, "url");
 assert.deepEqual(uploads, ["ok"]);
 

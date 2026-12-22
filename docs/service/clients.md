@@ -127,12 +127,3 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；[引用与合并](../execution/requests.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。两个客户端都按完整 JSON 正文检查嵌套深度（根为 0，最多 100）。数字必须有限且绝对值不超过 `9007199254740991`，浮点按双精度处理；精确大整数或金额请与动作约定用字符串。
 
 Rust 输入是 `&Value`。构造动态浮点值时先用 `jr_client::number(x)?`，直接把 NaN 或无穷交给 `json!` 会在调用前变成 null。启用同版 `serde_json` 的 `arbitrary_precision` 时，小数仍为 `Value::Number`，数值范围不变。
-
-## 类型提示试验
-
-以公开的 [Generate 输入描述](../../plugins/generate/input.schema.json)为例，只比较 `profile`、`model`、`prompt`、`duration`、`backend`，不连接生成服务。两份提示由[消费工作流](../../workflows/clients.ts)从同一描述生成并试用。
-
-- Python 的 `TypedDict` 要求三个字符串，`NotRequired[int]` 表示可省略时长，`NotRequired[dict[str, Json]]` 可保存 `{"seed": null}`。直接用字典，运行期不强制类型。
-- Rust 用三个 `String`、`Option<u64>` 和 `Option<Map<String, Value>>`。可选字段省略时需要显式跳过序列化；字典内的 `Value::Null` 与缺键不同。直接把普通可选字段映射成 `Option<T>` 会合并缺失和 null。
-
-这五个字段手写只需一份短声明，生成减少重复录入，但仍须指定 JSON 映射与省略规则。正则、非空白、最小时长、授权及渠道参数限制仍由服务校验。试验不覆盖媒体联合类型，不在客户端引入通用生成器。

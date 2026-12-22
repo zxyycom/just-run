@@ -50,7 +50,7 @@ bun run just-run run --help
 | 运行库、生命周期、数据或跨语言调用 | [验证程序接口和接入](../testing/runtime.md) |
 | 准入、同批前置、撤销或快照 | [验证资源调度与保存](../testing/scheduling.md) |
 | 实例、触发、绑定、闲退或服务交付 | [验证托管服务](../testing/service.md) |
-| 原生工具、媒体或 Generate | [外部工具与可选项目](../testing/integrations.md) |
+| 原生工具或媒体处理 | [外部工具与可选项目](../testing/integrations.md) |
 | 加载、交接、排队或保存成本 | [核对工作量与性能](#核对工作量与性能) |
 
 ## 维护根清单
@@ -76,7 +76,7 @@ bun run just-run publish ./jr-out ./jr-feed
 
 - 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独运行 JR 并读取内嵌 Skill。源码和独立文件都默认启动 `jr`；用 `JR_INVOKED_AS=global-jr` 选择全局入口。Windows 示例见[验证两个命令链接](build.md#验证两个命令链接)。
 - 需要完整发行版时，保留整个输出目录供第二步生成本地发行源。用 `node workflows/bootstrap.ts ./jr-out` 对构建目录验收首装。正式发布前用干净检出构建，确认[随版说明](guides.md#准备随版资料)引用的源码提交可访问。
-- [Generate](../../plugins/generate/jr.yaml) 等可选项目需[单独构建和安装](../../plugins/generate/README.md#从源码试跑)。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)也单独打包。
+- [可选项目](../../plugins/README.md#可选项目)按各自说明接入。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)单独打包。
 
 ## 核对工作量与性能
 

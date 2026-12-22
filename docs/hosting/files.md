@@ -4,37 +4,37 @@
 
 ## 按摘要取件
 
-先在原服务上[查回执](batches.md#根据回执继续)，选中 `status: done` 的目标项，确认结果指向服务保存的文件。下载命令为 `global-jr service fetch --config service.yaml <SHA-256> <新文件路径>`。摘要是 64 位小写十六进制串，不能填批次号、上游单号或文件名。
+先在原服务上[查回执](batches.md#根据回执继续)，选中 `status: done` 的目标项，确认结果指向服务保存的文件。下载命令为 `global-jr service fetch --config .local/service.yaml <SHA-256> <新文件路径>`。摘要是 64 位小写十六进制串，不能填批次号、上游单号或文件名。
 
-例如，沿用 [Generate 托管示例](../../plugins/generate/README.md#托管生成)的工作目录、`service.yaml` 和单项批次 `trial-shot`。在关停服务前执行：
+例如，[下方附件示例](#授权本机附件)中的 `show` 直接返回 `src`，所以摘要在 `result.sha256`。沿用提交时的服务和提交号 `upload-1`，执行：
 
 ```powershell
-$job = global-jr batch status --config service.yaml trial-shot | ConvertFrom-Json
-if ($job.id -ne 'trial-shot' -or $job.items[0].status -ne 'done') { throw '先核对原单' }
-$digest = $job.items[0].result.files[0].sha256
+$job = global-jr batch status --config .local/service.yaml upload-1 | ConvertFrom-Json
+if ($job.id -ne 'upload-1' -or $job.items[0].status -ne 'done') { throw '先核对原单' }
+$digest = $job.items[0].result.sha256
 if ($digest -cnotmatch '^[a-f0-9]{64}$') { throw '缺少有效的文件摘要' }
-global-jr service fetch --config service.yaml $digest ./trial-shot.txt
+global-jr service fetch --config .local/service.yaml $digest ./copy.png
 ```
 
-客户端在目标目录校验内容的 SHA-256，再用硬链接发布文件；目录须存在且支持硬链接，已存在的目标不会被覆盖。核对返回的 `sha256`、`size` 和 `path`；上述离线示例文件的内容应为 `hello`。取件失败先核对原服务、摘要与保存路径，无需再发生成请求。
+客户端在目标目录校验内容的 SHA-256，再用硬链接发布文件；目录须存在且支持硬链接，已存在的目标不会被覆盖。核对返回的 `sha256`、`size` 和 `path`；本例的 `copy.png` 应与上传的 `a.png` 内容一致。取件失败先核对原服务、摘要与保存路径，不要重投批次。
 
 ## 授权本机附件
 
 终端使用的 Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
 
-以下沿用[托管附件](../execution/inputs.md#托管附件)中的 `jobs/request.yaml`，假设 `service.yaml` 指向已开放 `show` 和槽位 `/src` 的受信服务。
+准备[托管附件](../execution/inputs.md#托管附件)中的 `jobs/request.yaml` 和有权上传的 `jobs/media/a.png`。按[本机示例](batches.md#本机示例)准备全新测试实例。首次启动前，在 `.local/show.mjs` 写 `export default ({src}) => src;`，在 `.local/service.yaml` 的 `init.plugins` 下增加 `show: {module: ./show.mjs, slots: [/src]}`。
 
 1. 核对服务、用途和整批展开后每个 `$file` 的来源。本例读取 `jobs/media/a.png`。基准目录不限制访问，尤其要核对绝对路径、`..` 和标准输入的实际内容。同一次提交中只有一处可读标准输入：请求用 `-` 时不能再从 stdin 读附件；用 `{$file: '-'}` 读附件时请求须来自文件。
 
 2. 保存唯一提交号，确认授权后执行下方命令。客户端先核对整批授权和输入，计算摘要，把附件替换为 `{sha256, size}`。请求文档和替换后的 JSON 各限 1 MiB，单独传输的附件可以更大。
 
    ```powershell
-   global-jr batch submit --config service.yaml --id upload-1 --inputs jobs/request.yaml
+   global-jr batch submit --config .local/service.yaml --id upload-1 --inputs jobs/request.yaml
    ```
 
 3. 客户端按摘要补齐缺件后才提交请求。补件成功还要[核对批次回执](batches.md#根据回执继续)。排队和执行使用服务保存的内容；客户端为 stdin 暂存的文件在补件结束、失败或取消后清理。
 
-`--inputs` 的授权止于所选服务。向图床发布和向生成站点提交须分别授权，见 [Generate 上传授权](../../examples/generate/README.md#配置受信实例)。
+`--inputs` 只授权向所选服务补传文件。动作如需将文件发送给其他服务，须另行取得授权。
 
 ## 在多个任务中复用内容
 

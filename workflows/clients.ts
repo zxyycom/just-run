@@ -9,8 +9,6 @@ import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import schema from "../plugins/generate/input.schema.json" with { type: "json" };
-import { validator } from "../plugins/schema/index.ts";
 import { connect } from "../src/client.ts";
 import { object, type Json } from "../src/model.ts";
 import { serve } from "../src/server.ts";
@@ -63,51 +61,10 @@ await build("py", python, "-m", "venv", "--without-pip", "env");
 await build("py", python, "-m", "pip", "--python", venv, "install", "--find-links", "wheels", "jr-client");
 await build("py", venv, "-I", "-B", "-m", "unittest", "discover", "-s", join(source, "clients/python/tests"));
 await build("rs/clients/rust", "cargo", "test", "--frozen");
-// 两个示例各自维护锁文件；用库锁初始化，避免离线解析时重新选择已撤回的版本。
-const libraryLock = file("rs/clients/rust/Cargo.lock");
-await copyFile(libraryLock, file("rs/Cargo.lock"));
+// 用库锁初始化示例，避免离线解析时重新选择已撤回的版本。
+await copyFile(file("rs/clients/rust/Cargo.lock"), file("rs/Cargo.lock"));
 await build("rs", "cargo", "build", "--offline");
 console.log("空目录安装 Python、路径导入 Rust、各自本地测试和文档示例编译通过");
-
-// 只投影 Generate 的五个字段。选定子集之外的约束交原描述验证。
-const py = ["from typing import TypedDict, NotRequired", "from jr_client import Json", "import json", "class Draft(TypedDict):"];
-const rs = ["#[derive(serde::Serialize)]", "struct Draft {"];
-for (const name of ["profile", "model", "prompt", "duration", "backend"] as const) {
-  const property = schema.properties[name];
-  const required = schema.required.includes(name);
-  const [p, r] = !("type" in property) ? ["dict[str, Json]", "serde_json::Map<String, serde_json::Value>"]
-    : property.type === "integer" ? ["int", "u64"] : ["str", "String"];
-  py.push("    " + name + ": " + (required ? p : "NotRequired[" + p + "]"));
-  if (!required) rs.push('    #[serde(skip_serializing_if = "Option::is_none")]');
-  rs.push("    " + name + ": " + (required ? r : "Option<" + r + ">") + ",");
-}
-py.push('x: Draft = {"profile":"demo","model":"echo","prompt":"sample","backend":{"seed":None}}',
-  'assert Draft.__required_keys__ == {"profile", "model", "prompt"}', "print(json.dumps(x))");
-rs.push("}", "fn main() {", 'let x = Draft { profile:"demo".into(), model:"echo".into(), prompt:"sample".into(),',
-  'duration:None, backend:Some([("seed".into(), serde_json::Value::Null)].into_iter().collect()) };',
-  'println!("{}", serde_json::to_string(&x).unwrap());', "}");
-await writeFile(file("py/hints.py"), py.join("\n"));
-await mkdir(file("hints/src"), { recursive: true });
-await copyFile(libraryLock, file("hints/Cargo.lock"));
-await writeFile(file("hints/Cargo.toml"), `[package]
-name = "hints"
-version = "0.1.0"
-edition = "2024"
-[dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
-`);
-await writeFile(file("hints/src/main.rs"), rs.join("\n"));
-const valid = validator(schema, "generate");
-assert(valid);
-for (const output of [await build("py", venv, "-I", "-B", "hints.py"), await build("hints", "cargo", "run", "--offline")]) {
-  const value: unknown = JSON.parse(output);
-  assert(object(value));
-  assert.deepEqual(value, { profile: "demo", model: "echo", prompt: "sample", backend: { seed: null } });
-  assert(valid(value));
-  assert(!valid({ ...value, duration: 0 }));
-}
-console.log("公开动作描述的必填、可省略、可空值及服务校验差异通过");
 
 async function listen(server: Server) {
   server.listen(0, "127.0.0.1");
@@ -311,6 +268,8 @@ try {
     assert.equal((await consume(other, connection, "query", held)).status, "queued");
     await admin.control(held, "pause");
     assert.equal((await consume(lang, connection, "wait", held)).status, "paused");
+    // wait 遇到 paused 就返回。先解除批次暂停，让它能等到取消结算；cpu 池仍暂停。
+    await admin.control(held, "resume");
     await admin.control(held, "stop");
     assert.equal((await consume(lang, connection, "wait", held)).status, "cancelled");
     for (const status of ["failed", "unconfirmed"]) {

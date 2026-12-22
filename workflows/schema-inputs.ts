@@ -69,7 +69,11 @@ const tasks = (mode: string, value: Json, extra = {}) => expand({
 const get = async (id: string, value: Json) => (await runtime.run(tasks("get", value), id))[0].result;
 const bad = { $read: "bad" };
 assert.throws(() => preflight(tasks("skip", 42), registry), /rows\/0.*schema/);
-assert.throws(() => preflight(tasks("invalid", bad), registry), /mode.*schema/);
+const invalidVariant = expand({
+  run: { $take: { mode: "skip", rows: [bad] } },
+  variants: { bad: { mode: "invalid" } },
+}, registry);
+assert.throws(() => preflight(invalidVariant, registry), /#\/variants\/bad\/mode.*schema/);
 assert.throws(() => preflight(tasks("skip", bad, { unbound: bad }), registry), /unbound.*schema/);
 assert.throws(() => preflight(tasks("skip", { $read: 42 }), registry), /rows\/0.*read.*schema/);
 assert.throws(() => preflight(tasks("skip", { $missing: {} }), registry), /未绑定/);

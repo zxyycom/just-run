@@ -16,7 +16,7 @@
 | 动态接入 | [`node workflows/attachments.ts`](../../workflows/attachments.ts) 核对预览、授权、开发重载与退出；[`node workflows/attachment-delivery.ts`](../../workflows/attachment-delivery.ts) 在临时目录打包、本地发布并安装，移开作者目录后核对入口、规则与随包程序（离线 pnpm 11.9.0、Bun、tar） |
 | 触发与时间 | [`node workflows/host-triggers.ts`](../../workflows/host-triggers.ts) 查宿主触发；[`node workflows/events.ts`](../../workflows/events.ts) 对比进程内回调、可控时钟、服务持久订阅、受限上报与只读采样 |
 | 绑定与依赖 | [`node workflows/host-bindings.ts`](../../workflows/host-bindings.ts) 查同版重载、授权和隔离；[`node workflows/host-dependencies.ts`](../../workflows/host-dependencies.ts) 对照可选依赖、CommonJS 与 ESM 路径解析 |
-| 故障与接续 | [`node workflows/faults.ts`](../../workflows/faults.ts) 查故障停发；[`node workflows/host.ts`](../../workflows/host.ts) 查保存、版本切换与原单接续；额度与快照故障见[保存和恢复](scheduling.md#验证保存和恢复) |
+| 故障与接续 | [`node workflows/faults.ts`](../../workflows/faults.ts) 用合成动作查跨批计数、重启后保留停发状态和恢复写入失败时不放行；[`node workflows/host.ts`](../../workflows/host.ts) 查保存、版本切换与原单接续；额度与快照故障见[保存和恢复](scheduling.md#验证保存和恢复) |
 
 在 Windows 上，`host-bindings`、`host-dependencies` 和 `attachment-archive` 需要在临时目录中创建目录联接。
 
@@ -29,7 +29,7 @@
 
 ## 区分两条恢复路径
 
-- [配置绑定](../hosting/management.md#切换新提交的绑定)：[`node workflows/project-host.ts`](../../workflows/project-host.ts)（需 Bun）自建两版[测试动作](../../plugins/generate/loopback.ts)。更新锁后，`shot` 仍使用 `1.0.0`；管理员按 `catalog.next` 注册后，新提交切到 `2.0.0`。重启时旧件缺失或摘要不符，旧版显示 `available: false`，中断项为 `unconfirmed`。补齐原件再重启，核对旧站 `job-1` 累计提交一次、查单两次、取件一次。
+- [配置绑定](../hosting/management.md#切换新提交的绑定)：[`node workflows/project-host.ts`](../../workflows/project-host.ts) 自建两版测试动作。更新锁后，`job` 仍使用 `1.0.0`；管理员按 `catalog.next` 注册后，新提交切到 `2.0.0`。重启时旧件缺失或摘要不符，旧版显示 `available: false`，中断项为 `unconfirmed`。补齐原件再重启，核对批次 `old` 中的动作只启动一次、按 `job-1` 接续一次。
 - [动态接入](../hosting/recovery.md#保存和恢复)：[`node workflows/attachment-archive.ts`](../../workflows/attachment-archive.ts) 移开安装目录后仍能用受信归档接续。反向核对：归档缺件或同路径变更时，即使安装目录可用，也不能加载替代实现。
 
 ## 用制品复跑
@@ -53,7 +53,9 @@ node workflows/attachment-delivery.ts $cli
 node workflows/events.ts $second
 node workflows/clients.ts $second
 node workflows/bootstrap.ts $second
+node workflows/delivery.ts $second
 node workflows/service-delivery.ts $second
 ```
 
-[安装版服务动作](../../workflows/service-delivery.ts)会在临时目录发布和安装。核对仅凭安装副本即可预览请求，切换回调后仍能跨项目续查原单，三次提交分两轮、每轮只采集一次。
+- [托管交付](../../workflows/delivery.ts)用构建目录里的 `just-run.min.mjs` 启动回环服务，核对附件授权和补传、中断后按原单接续而不重发、[按摘要取件](../hosting/files.md#按摘要取件)的内容与原件一致。
+- [安装版服务动作](../../workflows/service-delivery.ts)会在临时目录发布和安装。核对仅凭安装副本即可预览请求，切换回调后仍能跨项目续查原单，三次提交分两轮、每轮只采集一次。

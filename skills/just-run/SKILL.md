@@ -242,7 +242,7 @@ finally { await jr.close(); }
 
 - **调整占用**：传完整目标，成功后归还省略的池。可换方案用 `ctx.setUsage(target)` 检查 `ok`；`await ctx.wait()` 只通知重试。必须获配用 `await ctx.requestUsage(target, {id, timeoutMs: 30000})`，成功已记账。每次新申请用独立编号，超时只撤销等待。托管接续先保存编号和目标。
 - **长期实例**：把同一份 `createResources(limits)` 交给 `createLifecycle` 和 `createRuntime`。实例只计一次长期占用，动作只计增量；释放未确认时保留占用。随版示例见 `packages/runtime/examples/lifecycle.mjs`。
-- **托管 Generate**：容量内余量不足时排队，获配后复核停发。用宿主提交号查回执，`sending` 或 `unknown` 先对账。并发合并和成功缓存不能代替持久回执。
+- **外部工作**：插件获配后，在外发前复核所需依赖是否停发。受理不明时按原号核对，不能用并发合并或成功缓存代替持久回执。
 
 ## 选择执行和返回方式
 

@@ -11,10 +11,10 @@
 | `service manage inspect` 中的 `faults[].reason` | 停发条件 |
 | --- | --- |
 | `unknown` | 按插件报告顺序连续达到阈值；停发前报告 `null` 打断计数 |
-| `site-offline`、`upload-offline` | 确认站点或图床停服，立即停对应站点或图床 |
+| `site-offline`、`upload-offline` | 确认站点或上传服务停服，立即停对应依赖 |
 | `account-unpaid`、`credential-invalid` | 确认欠费或凭据失效，立即停对应账号 |
 
-`unknown` 是依赖的故障分类，`unconfirmed` 是单项结果未确认。例如 [Generate 的提交分类](../../examples/generate/references/protocol.md#给提交错误分类)可以把一次明确拒单的 5xx 计为 `unknown`，同时把该项结算为 `failed`。
+`unknown` 表示依赖故障的原因不明，`unconfirmed` 表示单项结果未确认。例如，上游明确拒单但原因不明时，插件可以对该依赖报告 `unknown`，同时用 `ctx.fail` 将该项结算为 `failed`。
 
 停发只拦截需要该依赖的新外发。在途任务按原身份续查、取件；受理不明时保留适用占用，先对账。停发不改变共享上限，迟到的成功回包、`resume` 和 `set-limit` 都不能解除停发。
 
@@ -79,8 +79,6 @@
 | 动态申请 | 按[原申请号和目标](../plugins/usage.md#排队与撤销)接回，停机不重置截止时间；到期按撤销处理 |
 
 [队列](queue.md#调整申请顺序)中的 `delivery` 表示原执行尚未接回动态申请。若本轮有足够余量，后项的 `quota` 原因可带 `queued`，表示暂时留给前项的增量，不是实际占用。同池剩余份额和其他池仍可用。
-
-Generate 的 `sending` 表示已保存外发意图，不能证明上游已受理，也不能据此重发。[公开动作](../../plugins/generate/README.md#托管生成)在 `sending` 或 `unknown` 阶段没有尝试号，须核对原单；[回环示例的 createGenerate](../../examples/generate/README.md#按阶段接续)另存本地 `attempt`，可交给受信回调对账。
 
 ### 保存停止意向后中断
 

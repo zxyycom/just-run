@@ -13,7 +13,7 @@
 | 怎样接入监测项目 | [试跑余额提醒](../docs/service/attachments.md#接入监测项目试跑余额提醒) · [监测清单](monitor/jr.yaml)和自己的空实例 | 上报模拟余额，按触发的提交号查提醒 |
 | 怎样把命令交给其他项目 | [从源码联调到插件包](plugin-package.md) · 先用 JR，打包再备 pnpm、Bun 和 tar | 换回调、移开作者目录后核对输出 |
 
-接入其他工具或试用 Generate，见[组合、交付和接入工具](#组合交付和接入工具)。
+更多示例见[组合、交付和接入工具](#组合交付和接入工具)。
 
 ## 查看清单与命令帮助
 
@@ -123,5 +123,3 @@ cd ..
 | 复看本地媒体 | 在[媒体组合示例](media/README.md)选请求，按需绑定[可选插件](../plugins/README.md#可选项目) |
 | 复用现有 Markdown 阅读工具 | [mdpeek](mdpeek/README.md)，另备工具源码和构建产物 |
 | 将外部程序作为动作调用 | [Decision 查询](decision/README.md)，另备可执行文件 |
-| 试用 Generate 的公开命令和动作 | 已启用 Generate 时打开[项目随附的 README](../docs/installation/start.md#查阅本机文档)，用同目录的 `offline.mjs` 试跑；有源码时见[构建和试跑](../plugins/generate/README.md#从源码试跑) |
-| 验证上传、提交和恢复 | [Generate 回环试跑](generate/README.md)，使用本地模拟服务。[托管交付工作流](../workflows/delivery.ts)另用 Bun 将[绑定工厂](../plugins/generate/index.ts)打包为临时的 `factories.mjs`，供[生成](hosted/generate.mjs)和[上传](hosted/upload.mjs)模块导入 |

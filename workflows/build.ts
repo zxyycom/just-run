@@ -43,7 +43,7 @@ const globalJr = invokedAs("global-jr");
     for (const name of ["jr", "global-jr"]) assert.equal(report.exports.cli[name].module, file);
     const inputs: string[] = report.files[file].inputs;
     assert(inputs.includes("jr.yaml"));
-    assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/generate/")));
+    assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/audio-kit/")));
     const cli = out + "-renamed.mjs";
     await copyFile(join(out, file), cli);
     assert.equal(JSON.parse(run(alone, cli, "check")).readme, undefined);

@@ -182,7 +182,9 @@ try {
       res.writeHead(409, headers);
       return res.end('{"error":false}');
     }
-    const upstream = request("http://" + address + req.url, {
+    // 同号、同内容、合法回执，唯独实际提交方式不同。
+    const path = req.method === "PUT" && req.url === "/jobs/changed-mode" ? req.url + "/held" : req.url;
+    const upstream = request("http://" + address + path, {
       method: req.method, headers: req.headers, signal: AbortSignal.timeout(5000),
     }, reply => {
       res.writeHead(reply.statusCode!, reply.headers);
@@ -300,6 +302,21 @@ try {
   const calls = (await readFile(file("calls"), "utf8")).split(";").filter(Boolean);
   assert.deepEqual(calls.sort(), ["hello", "later", "inner", "slot", "nested", "failed", "unconfirmed"].sort());
   console.log("内外引用与槽位合并、立即回执、暂停、取消、断线和中止等待后续查、协议错误、失败与受理不明通过");
+
+  const client = await connect({ connect: rejoin.connect, tokenEnv: user.tokenEnv });
+  const batchId = "changed-mode";
+  await assert.rejects(client.submit(batchId, held),
+    { id: batchId, statusCode: 200, submission: "unknown", message: /提交方式/ });
+  const { submissionId, activation } = await admin.query(batchId);
+  assert.deepEqual(activation, { status: "held" });
+
+  // 调用方可在请求发出后复用参数对象；回执必须核对本次发送的接管身份。
+  const intent = { batchId, submissionId };
+  const activating = admin.manage("activate", intent);
+  intent.submissionId = "next";
+  assert.partialDeepStrictEqual(await activating, { id: batchId, submissionId, activation: { status: "active" } });
+  assert.equal((await admin.wait(batchId, AbortSignal.timeout(5000))).status, "done");
+  console.log("提交方式不符按受理不明处理，激活按发送时的接管身份核对");
 } finally {
   await service.close();
 }

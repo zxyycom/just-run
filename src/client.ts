@@ -403,8 +403,10 @@ export async function openClient(
     return value;
   }
 
-  async function submit(held: boolean, id: string, value: Json, inputBase?: string, resolvers?: Resolvers, signal?: AbortSignal) {
-    // 独立路径让不支持待激活的宿主拒绝请求，绝不退回立即派发。
+  async function submit(
+    mode: "regular" | "held", id: string, value: Json, inputBase?: string, resolvers?: Resolvers, signal?: AbortSignal,
+  ) {
+    const held = mode === "held";
     const path = job(id) + (held ? "/held" : "");
     let dispatched = false;
     try {
@@ -425,7 +427,8 @@ export async function openClient(
         ...jsonInit("PUT", value), signal, onDispatch() { dispatched = true; },
       });
       const result = await receipt(id, reply);
-      if (held && !result.activation) throw protocolError(reply, "缺少待激活提交回执");
+      // 已激活的原单重放仍带 activation。用提交方式核对，不能只看当前运行状态。
+      if (("activation" in result) !== held) throw protocolError(reply, "回执与原提交方式不符");
       return result;
     } catch (error) {
       signal?.throwIfAborted();
@@ -442,7 +445,7 @@ export async function openClient(
     return receipt(id, await send(job(id), { signal }));
   }
   return {
-    health, submit: submit.bind(null, false), submitHeld: submit.bind(null, true), query, upload, download,
+    health, submit: submit.bind(null, "regular"), submitHeld: submit.bind(null, "held"), query, upload, download,
     list: (offset = 0, limit = 50) => request("/jobs?offset=" + offset + "&limit=" + limit),
     async wait(id: string, signal?: AbortSignal, checkPending?: (value: Json) => void) {
       const stop = signal && options.signal ? AbortSignal.any([signal, options.signal]) : signal ?? options.signal;
@@ -458,16 +461,17 @@ export async function openClient(
     },
     async manage(action: string, input: Json = {}) {
       checkAction(action);
-      if (action === "activate") {
-        if (!object(input) || typeof input.batchId !== "string") throw new Error("激活需要 batchId");
-        const reply = await send("/manage/activate", jsonInit("POST", input));
-        const result = await receipt(input.batchId, reply);
-        if (!object(result.activation) || result.activation.status !== "active" || result.submissionId !== input.submissionId) {
-          throw protocolError(reply, "激活回执状态或接管身份不符");
-        }
-        return result;
+      const path = "/manage/" + action;
+      if (action !== "activate") return request(path, "POST", input);
+
+      if (!object(input) || typeof input.batchId !== "string") throw new Error("激活需要 batchId");
+      const { batchId, submissionId } = input;
+      const reply = await send(path, jsonInit("POST", input));
+      const result = await receipt(batchId, reply);
+      if (!object(result.activation) || result.activation.status !== "active" || result.submissionId !== submissionId) {
+        throw protocolError(reply, "激活回执状态或接管身份不符");
       }
-      return request("/manage/" + action, "POST", input);
+      return result;
     },
     shutdown: () => request("/shutdown", "POST"),
   };

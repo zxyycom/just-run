@@ -70,7 +70,7 @@ export function count({ text, clean = false }) {
 }
 ```
 
-`jr.yaml` 绑定同一函数为动作和命令，只需动作时省略 `cli`：
+本例在 `jr.yaml` 中公开 `count` 和 `trim` 两个动作，并给 `count` 配一条命令。若调用方只要计数，`trim` 留作内部函数即可；只需动作时可省略 `cli`：
 
 ```yaml
 exports:

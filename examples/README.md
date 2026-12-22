@@ -1,10 +1,13 @@
 # 按场景运行示例
 
-先[准备 jr 和 global-jr](../docs/installation/start.md#运行-jr)。`global-jr check` 返回的 `readme` 所在目录是完整发行版的根目录。按下表把需要的文件复制到空工作目录，保留相对路径。每个示例从工作目录开始，文件只改副本。手边只有 `just-run.min.mjs` 和本文时，取同版完整发行版补齐示例。无需复制文件的练习有[手写回调](plugin-callbacks.md#手写回调)或[源码联调](plugin-package.md#直接引用作者清单)，两者都给出了完整文件内容。
+先[准备 `jr` 和 `global-jr`](../docs/installation/start.md#运行-jr)。用 `global-jr check` 找到本版 `readme`，从它所在的目录复制示例到空工作目录，保留 `examples/…` 的相对路径。每个示例从工作目录开始，只改副本。
+
+只有 `just-run.min.mjs` 时，可先试[手写回调](plugin-callbacks.md#手写回调)或[源码联调](plugin-package.md#直接引用作者清单)，这两页给出了完整文件内容。要用随附文件，取同版完整发行版。
 
 | 想验证什么 | 示例与准备 | 观察结果 |
 | --- | --- | --- |
 | 命令从哪里来 | [查看清单与命令帮助](#查看清单与命令帮助) · `examples/command-tree/` | 展开后的 `title` 和帮助都列出 `format` |
+| 怎样复用别人的动作，再提供自己的动作 | [把新写的一步留给别人](#把新写的一步留给别人) · `examples/command-tree/` | 编辑器和书目工具共用加书名号的函数 |
 | 怎样只改一项输入 | [批量统计标题](#批量统计标题) · 沿用笔记项目 | 两个结果为 11、5，空串预览失败 |
 | 怎样复用参考图和时长 | [运行三镜头示例](#运行三镜头示例) · 本地模拟模块 | 三个镜头分别为 5、5、10 秒 |
 | 怎样限制一批任务的并发 | [在当前进程调度](#在当前进程调度) · 本地计数模块 | 两项依次运行，返回 5 和 6 |
@@ -30,6 +33,46 @@ jr notes title --help
 
 这份清单没有 `defaultCli`，所以命令行中要写 `notes`。要让 `jr` 直接接受子命令，见[指定项目默认命令树](../docs/projects/commands.md#指定项目默认命令树)。
 
+## 把新写的一步留给别人
+
+编辑器要去掉书名两端的空白，再加书名号。它可以复用[笔记项目](command-tree/jr.yaml)的 `transform`，只写一个加书名号的[字符串回调](../docs/projects/create.md#从查询结果替换回调)。书目工具已有整理好的书名，可以直接用这个新动作。
+
+在工作目录的 `examples/` 下准备三个同级目录：`command-tree/`、`editor/` 和 `catalog/`。已做过 [README 的复用示例](../README.md#在另一个项目里复用)时，只需新建 `catalog/`。以下路径相对 `examples/`。
+
+在 `editor/title.mjs` 中写：
+
+```js
+export const bookTitle = text => "《" + text + "》";
+```
+
+在 `editor/jr.yaml` 中引用笔记项目，公开 `bookTitle`。沿用 README 的清单时，保留原有的 `plugins` 和 `exports.cli`，只在 `exports` 下增加 `actions`：
+
+```yaml
+plugins:
+  book: ../command-tree/jr.yaml
+exports:
+  actions:
+    bookTitle: ./title.mjs#bookTitle
+```
+
+在 `editor/title.yaml` 中用 `via` 把处理后的书名交给 `bookTitle`：
+
+```yaml
+run: {$book.transform: {text: "  西游记  ", via: {$bookTitle: {}}}}
+```
+
+在 `catalog/jr.yaml` 中只引用编辑器：
+
+```yaml
+plugins:
+  editor: ../editor/jr.yaml
+```
+
+| 进入目录 | 运行 | 返回项的 `result` |
+| --- | --- | --- |
+| `editor/` | `global-jr run title.yaml` | `《西游记》` |
+| `catalog/` | `global-jr run editor.bookTitle 红楼梦` | `《红楼梦》` |
+
 ## 批量统计标题
 
 沿用 `examples/command-tree/` 副本，已在[笔记目录](../README.md#运行第一个动作)时跳过下面的 `cd`。在 [`count.yaml`](command-tree/count.yaml) 的单次调用上加 `variants`，就能复用 [`notes count <text>`](command-tree/jr.yaml) 的动作约束。将以下内容另存为 `examples/command-tree/titles.yaml`：
@@ -51,7 +94,9 @@ global-jr run titles.yaml
 
 ## 运行三镜头示例
 
-复制 [`examples/shots.yaml`](shots.yaml)、[`examples/local.yaml`](local.yaml) 和 `examples/plugins/`。请求在 `run` 中写一次参考图、画幅和时长，再用 `variants` 给三个镜头分别写提示词。本地配置选择模拟模块。
+复制 [`examples/shots.yaml`](shots.yaml)、[`examples/local.yaml`](local.yaml) 和 `examples/plugins/`。本例用离线模块模拟素材读取、上传和视频生成。
+
+三个镜头共用的参考图、画幅和默认时长在 `run` 里写一次。看 `variants` 就能比较每个镜头的提示词，只有拉远镜头单独指定了时长。
 
 ```sh
 global-jr preview --config examples/local.yaml examples/shots.yaml
@@ -59,6 +104,8 @@ global-jr run --config examples/local.yaml examples/shots.yaml
 ```
 
 预览中 `wide`、`close` 都是 5 秒；`pull-back` 是 10 秒，`sources["/duration"]` 指向 `/variants/pull-back/duration`。运行得到三个模拟结果。
+
+试着把 `run` 里的 `duration: 5` 改为 `duration: 6`，另存为 `examples/longer.yaml`。用 `global-jr preview --config examples/local.yaml examples/longer.yaml` 确认：前两个镜头一起变成 6 秒，单独指定的拉远镜头仍是 10 秒。
 
 ## 在当前进程调度
 

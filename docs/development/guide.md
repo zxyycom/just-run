@@ -40,6 +40,8 @@ bun run just-run run --help
 
 ## 维护与复跑
 
+改动公开用法时，对照同一任务改动前后的写法，看看[使用者能少操心什么](philosophy.md#留给以后的自己)。改请求语法，可以用[三个镜头](../../examples/README.md#运行三镜头示例)核对共用输入和逐项差异；改插件接口，试试[第二个项目](../records/decisions/261218-design-for-the-next-consumer.md)能否单独复用其中一步。
+
 修改实现先查[编码规范](coding-style.md)，设计和审查用例查[测试策略](../testing/strategy.md)。安装、服务和恢复验证遵守[隔离与证据](../testing/strategy.md#隔离与证据)。
 
 | 这次改什么 | 从哪里验证 |

@@ -11,7 +11,7 @@ import { object } from "../src/model.ts";
 
 // 只选能在安装目录里使用的资料和示例。源码、工作流和维护记录保留版本链接。
 const guides = [
-  "README.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
+  "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
   "docs/installation/start.md", "docs/installation/commands.md", "docs/installation/dependencies.md", "docs/installation/releases.md",
   "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",
   "docs/execution/overview.md", "docs/execution/requests.md", "docs/execution/inputs.md", "docs/execution/scheduling.md",

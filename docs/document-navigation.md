@@ -21,6 +21,7 @@
 
 | 遇到的问题 | 方法与依据 |
 | --- | --- |
+| JR 为什么这样设计？ | [让拆解和复用成为最顺手的做法](development/philosophy.md) |
 | 需求解决什么问题，由哪一层负责？ | [产品与架构判断](../.agents/skills/product-architecture-judgment/SKILL.md) |
 | 哪些实现可以删除或复用？ | [最小实现](../.agents/skills/minimal-implementation/SKILL.md) |
 | 同一依赖的调用和错误处理应在哪里集中？ | [依赖边界设计](../.agents/skills/dependency-boundary-design/SKILL.md) |

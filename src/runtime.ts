@@ -213,6 +213,17 @@ export function createRuntime(
     return positions.get(JSON.stringify([batchId, id]))?.call?.state.status;
   }
 
+  // 恢复时只有独占原位置才有权撤票。按真实结算路径一并释放共享键。
+  function restoreStop(batchId: string, id: string, withdraw: (key: string) => boolean) {
+    const at = JSON.stringify([batchId, id]);
+    const record = positions.get(at)?.call;
+    if (record?.state.status !== "queued" || record.progress !== undefined || record.childBatchOf !== undefined
+      || records.get(record.callId)?.count !== 1 || active.has(record) || active.has(at)) return false;
+    if (!withdraw(record.callId)) return false;
+    finish(record, "cancelled");
+    return true;
+  }
+
   // 票据和嵌套位置归原单，但暂停看实际等待者。共享调用运行中仍可能有人加入或退出。
   type Waiter = { path: string[]; signal: AbortSignal };
   type Audience = {
@@ -836,7 +847,7 @@ export function createRuntime(
   }
 
   return {
-    run, call, status, drain, faults,
+    run, call, status, drain, faults, restoreStop,
     cleanup(batchId: string) { release(batchId, false); },
     get progressRevision() { return progressRevision; },
     snapshot: () => structuredClone(Array.from(records.values(), entry => entry.call)),

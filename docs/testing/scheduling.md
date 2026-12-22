@@ -41,6 +41,7 @@
 | --- | --- |
 | 旧单重启后重新计时或重扣 | [`node workflows/recover.ts`](../../workflows/recover.ts) 对照旧零容量快照与新申请，核对重启不重置截止时间、丢失获配通知不重扣 |
 | 状态不一致或无法重开 | [`node workflows/store.ts`](../../workflows/store.ts) 查关系计划变更后的快照一致性、独占、缺段、损坏和换代中断 |
+| [停止意向已保存，取消未送达](../hosting/recovery.md#保存停止意向后中断) | [`node workflows/recover-stop.ts`](../../workflows/recover-stop.ts) 从首次停止落盘时复制的临时状态和增量日志重开。独占排队项不进插件，回执 `cancelled`、票 `stopped`，旧项只执行一次；已运行项保持 `unconfirmed`；另批仍在等的共享票按原调用结算 |
 | 受理后重启又外发 | [`node workflows/persistence.ts`](../../workflows/persistence.ts) 查原单接续和实际外发次数；版本切换或归档缺件按[绑定来源](service.md#区分两条恢复路径)另验 |
 
 对照次数和写入量时见[准入与保存成本](../development/performance.md#准入与保存成本)。

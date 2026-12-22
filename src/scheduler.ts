@@ -340,6 +340,16 @@ export function createScheduler(
     throw new Error(action + "：调用状态与原调度票据不一致");
   }
 
+  // 仅补撤尚未重新接入、未曾获配的初次票；运行票和外部票不走这条路径。
+  function withdrawInitial(key: string) {
+    if (!rejectQueued.has(key) || attached.has(key) || pending.has(key)) return false;
+    const entry = state.get(key);
+    if (entry?.status !== "pending" && entry?.status !== "paused") return false;
+    rejectQueued.delete(key);
+    publish(state.stop([key]));
+    return true;
+  }
+
   function check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule) {
     const batch = prepare(batchId, schedule);
     const fresh = !batches.has(batchId);
@@ -1140,7 +1150,7 @@ export function createScheduler(
   const dispatchAPI = { check, execute, recover, watch, policyFor, disposeBatch, linkBatch, unconfirmed } satisfies Dispatch;
   return {
     ...dispatchAPI, subscribe, cleanup, available, hold, pauseLimit, pausedLimits, setLimit,
-    setOrder, canReorder, reserveStart,
+    setOrder, canReorder, reserveStart, withdrawInitial,
     externalLease,
     get hasExternalWork() { return externalActive !== 0; },
     get hasUsage() { return shared.some(([, pool]) => pool.used > 0); },

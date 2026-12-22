@@ -528,6 +528,17 @@ async function start(
   // 每次派发都显式提供对应修订，运行时不常驻持有启动时的实现。
   const runtime = createRuntime(new Map(), saved?.calls, scheduler, checkpoint, faultState, originFor);
   const { faults } = runtime;
+  // stop 意向已保存但 abort 尚未送达。仅在没有求键子调用、共享等待者或获配事实时补撤。
+  let restoredStop = false;
+  for (const batch of batches.values()) {
+    for (const { task, stopping } of batch.items) {
+      if (stopping !== true) continue;
+      const binding = catalog.lookup(task.action, batch.versions[task.action]);
+      if (binding && !nested(binding, task.input).size && runtime.restoreStop(batch.id, task.id, scheduler.withdrawInitial)) {
+        restoredStop = true;
+      }
+    }
+  }
   const initial = runtime.snapshot();
   if (initial.some(call => call.childBatchOf !== undefined && batches.has(call.callId))) {
     throw new Error("托管快照中提交号与内部组合子批冲突");
@@ -1491,6 +1502,7 @@ async function start(
         returns.push(batch);
       }
     }
+    if (restoredStop) await checkpoint("stop");
     for (const batch of returns) await releaseIfSettled(batch);
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
     for (const batch of batches.values()) dispatch(batch, batch.items, { pendingChildren });

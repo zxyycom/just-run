@@ -1,18 +1,18 @@
 import { json } from "node:stream/consumers";
-import { localBatch, localPaths, type Operation } from "./local.ts";
-import { linkReferences, objects, prepareObjects, verifyReferences } from "./objects.ts";
+import type { Operation } from "./local.ts";
+import { linkReferences, prepareObjects, verifyReferences } from "./objects.ts";
 import { BindingError, bindR2, MissingObjectError, objectProfile, type Reader, type Store } from "./r2.ts";
-import { FileInputError } from "./originals.ts";
+import { FileInputError, localBatch, localPaths } from "./originals.ts";
 import { references } from "./references.ts";
 import { destination } from "./settings.ts";
 
 function parse(mode: Operation, input: unknown) {
   const target = destination(process.env);
-  if (mode === "put") return { target, batch: objects(localPaths(input, process.env.OBJECT_STORE_ROOT)) };
   if (mode === "resolve" || mode === "url") {
     return { target, refs: references(input, target) };
   }
-  return { target, batch: prepareObjects(localBatch(input, process.env)) };
+  const originals = mode === "put" ? localPaths(input, process.env.OBJECT_STORE_ROOT) : localBatch(input, process.env);
+  return { target, batch: prepareObjects(originals) };
 }
 
 function isOperation(mode: string | undefined): mode is Operation {

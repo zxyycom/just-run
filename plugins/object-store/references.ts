@@ -23,24 +23,24 @@ function parseReference(item: unknown, target: Target): ObjectRef {
   return { key, sha256, size, mediaType };
 }
 
+// 返回元数据快照。一个摘要只对应一个签名结果，冲突时不能按任一版本交付。
+export function uniqueMetadata(items: ObjectInfo[]) {
+  const seen = new Map<string, ObjectInfo>();
+  for (const { sha256, size, mediaType } of items) {
+    const prior = seen.get(sha256);
+    if (prior && (prior.size !== size || prior.mediaType !== mediaType)) throw Error("同一对象的元数据冲突");
+    if (!prior) seen.set(sha256, { sha256, size, mediaType });
+  }
+  return [...seen.values()];
+}
+
 // 只接受当前授权域能推导出的对象键，不把调用方给的路径交给签名器。
 export function references(input: unknown, target: Target): ObjectRef[] {
   if (!input || typeof input !== "object" || !("objects" in input) || !Array.isArray(input.objects)
     || !input.objects.length || input.objects.length > 32
     || ("files" in input && input.files !== input.objects.length)) throw Error("无效的对象清单");
-  const seen = new Map<string, ObjectRef>();
-  let total = 0;
-  return input.objects.map((item: unknown) => {
-    const ref = parseReference(item, target);
-    const { sha256, size, mediaType } = ref;
-    const prior = seen.get(sha256);
-    if (prior) {
-      if (size !== prior.size || mediaType !== prior.mediaType) throw Error("同一对象的元数据冲突");
-      return prior;
-    }
-    total += size;
-    if (total > maxBatchBytes) throw Error("对象总量超过 64 MiB");
-    seen.set(sha256, ref);
-    return ref;
-  });
+  const refs = input.objects.map((item: unknown) => parseReference(item, target));
+  const total = uniqueMetadata(refs).reduce((sum, item) => sum + item.size, 0);
+  if (total > maxBatchBytes) throw Error("对象总量超过 64 MiB");
+  return refs;
 }

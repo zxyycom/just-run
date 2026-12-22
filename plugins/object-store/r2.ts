@@ -55,10 +55,21 @@ function signedUrl(config: Target, presign: Presign) {
 
 export function storage(config: Target, presign: Presign, send: Send): Store & Reader {
   const url = signedUrl(config, presign);
+  // 网络异常可能包含完整的签名地址，只传递请求阶段和调用方取消原因。
+  async function request(hash: string, method: "HEAD" | "PUT", signal: AbortSignal, init?: RequestInit) {
+    signal.throwIfAborted();
+    try {
+      const response = await send(url(hash, method), { ...init, signal, redirect: "error", method });
+      await response.body?.cancel();
+      signal.throwIfAborted();
+      return response;
+    } catch {
+      signal.throwIfAborted();
+      throw Error(method + " 请求失败");
+    }
+  }
   async function inspect(hash: string, size: number, signal: AbortSignal, media: string) {
-    signal.throwIfAborted();
-    const proof = await send(url(hash, "HEAD"), { signal, redirect: "error", method: "HEAD" });
-    signal.throwIfAborted();
+    const proof = await request(hash, "HEAD", signal);
     if (proof.status === 404) throw new MissingObjectError();
     if (proof.status !== 200) throw Error("lookup unconfirmed");
     return expires(proof.headers, size, media);
@@ -71,10 +82,8 @@ export function storage(config: Target, presign: Presign, send: Send): Store & R
         return await inspect(hash, bytes.length, signal, media);
       } catch (error) {
         if (!(error instanceof MissingObjectError)) throw error;
-        signal.throwIfAborted();
-        const target = url(hash, "PUT");
-        const put = await send(target, {
-          signal, redirect: "error", method: "PUT", body: bytes,
+        const put = await request(hash, "PUT", signal, {
+          body: bytes,
           headers: { "If-None-Match": "*", "Content-Type": media },
         });
         if (put.status !== 200 && put.status !== 412) throw Error("write unconfirmed");
@@ -101,9 +110,13 @@ function parseProfile(data: unknown, bucketName: string): Profile {
 
 export async function objectProfile({ bucket, credential }: { bucket: string; credential?: string }) {
   if (!credential) throw Error("missing credential reference");
-  const value = await Bun.secrets.get({ service: "jr-object-store", name: credential });
-  if (!value) throw Error("missing credential");
-  return parseProfile(JSON.parse(value), bucket);
+  try {
+    const value = await Bun.secrets.get({ service: "jr-object-store", name: credential });
+    if (!value) throw Error();
+    return parseProfile(JSON.parse(value), bucket);
+  } catch {
+    throw new BindingError("无法读取存储凭据，请核对条目和格式");
+  }
 }
 
 function presigner(config: Target, data: Profile): Presign {

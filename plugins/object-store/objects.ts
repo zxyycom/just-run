@@ -1,7 +1,7 @@
 import { objectKey, openIndex } from "./index/confirm.ts";
-import { originals, type ObjectInfo } from "./originals.ts";
+import type { localBatch, ObjectInfo } from "./originals.ts";
 import type { Reader, Store, Target } from "./r2.ts";
-import { reference, type ObjectRef } from "./references.ts";
+import { reference, uniqueMetadata, type ObjectRef } from "./references.ts";
 
 type IndexConfig = { file: string; scope: string };
 
@@ -17,7 +17,7 @@ async function ensure<T extends ObjectInfo>(
   async function worker() {
     for (const entry of queue) {
       combined.throwIfAborted();
-      const key = objectKey(entry.sha256, entry.size, entry.mediaType);
+      const key = objectKey(entry);
       const result = await index.ensure(key, async () => {
         const expiry = await verify(entry, combined);
         combined.throwIfAborted();
@@ -32,8 +32,8 @@ async function ensure<T extends ObjectInfo>(
     signal.throwIfAborted();
     // 等待慢文件时，先命中的记录可能已经过期。
     const now = Date.now();
-    for (const { sha256, size, mediaType } of entries) {
-      if (!index.has(objectKey(sha256, size, mediaType), now)) throw Error("confirmation expired");
+    for (const entry of entries) {
+      if (!index.has(objectKey(entry), now)) throw Error("confirmation expired");
     }
     return { localHits, confirmed: entries.length - localHits };
   } catch (error) {
@@ -57,17 +57,12 @@ export async function linkReferences(
 
 // 引用只能复查已有对象。缺失时由持有原件的调用方决定是否重新准备。
 export async function verifyReferences(refs: ObjectRef[], store: Reader, signal: AbortSignal, config: IndexConfig) {
-  const unique = new Map(refs.map(ref => [ref.sha256, ref]));
-  const stats = await ensure([...unique.values()], ({ sha256, size, mediaType }, stop) =>
+  const stats = await ensure(uniqueMetadata(refs), ({ sha256, size, mediaType }, stop) =>
     store.inspect(sha256, size, stop, mediaType), signal, config);
   return { ...stats, objects: refs };
 }
 
-export function objects(files: string[], expected?: string[]) {
-  return prepareObjects(originals(files, expected));
-}
-
-export function prepareObjects({ summary, unique, order }: ReturnType<typeof originals>) {
+export function prepareObjects({ summary, unique, order }: ReturnType<typeof localBatch>) {
   async function prepare(store: Pick<Store, "confirm">, signal: AbortSignal, config: IndexConfig) {
     const stats = await ensure([...unique.values()], ({ sha256, bytes, mediaType }, stop) =>
       store.confirm(sha256, bytes, stop, mediaType), signal, config);

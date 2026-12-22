@@ -10,36 +10,33 @@ function sql(name: string) {
   return readFileSync(new URL(`./${name}.sql`, import.meta.url), "utf8");
 }
 
-export function objectKey(digest: string, size: number, media: string) {
-  return digest + ":" + size + ":" + media;
+export function objectKey({ sha256, size, mediaType }: ObjectInfo) {
+  return sha256 + ":" + size + ":" + mediaType;
 }
 
 function scopedId(scope: string, key: string) {
   return createHash("sha256").update(scope).update("\0").update(key).digest("hex");
 }
 
-// One read-only connection per batch. No lock held during signing or uploads.
-export function unconfirmed<T extends ObjectInfo>(
-  file: string, scope: string, items: T[],
-) {
-  if (!scope) return items;
+// 每次查询共用一个只读连接，签名期间不持锁。
+export function confirmed(file: string, scope: string, items: ObjectInfo[]) {
+  if (!scope || !items.length) return [];
   try {
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       const hit = db.prepare(sql("hit"));
       const now = Date.now();
-      return items.filter(({ sha256, size, mediaType }) =>
-        !hit.get(scopedId(scope, objectKey(sha256, size, mediaType)), now, now));
+      return items.filter(item => hit.get(scopedId(scope, objectKey(item)), now, now));
     } finally {
       db.close();
     }
   } catch {
-    // Missing, busy or unreadable means there is no local proof of a hit.
-    return items;
+    // 索引缺失、忙碌或不可读时按未命中处理。
+    return [];
   }
 }
 
-// Only a trusted adapter supplies the file and scope. The index never stores a URL.
+// 执行端绑定索引和授权域，索引只保存对象标识和确认区间。
 export function openIndex(file: string, scope: string, now = Date.now) {
   if (!scope) throw Error("missing scope");
   const db = new DatabaseSync(file);
@@ -48,6 +45,7 @@ export function openIndex(file: string, scope: string, now = Date.now) {
     const hit = db.prepare(sql("hit"));
     const remember = db.prepare(sql("remember"));
     const prune = db.prepare(sql("prune"));
+    let pruned = false;
     function has(key: string, at: number) {
       return !!hit.get(scopedId(scope, key), at, at);
     }
@@ -56,12 +54,15 @@ export function openIndex(file: string, scope: string, now = Date.now) {
       async ensure(key: string, verify: () => Promise<number>) {
         if (has(key, now())) return "local";
 
-        // No transaction spans the remote check. Only confirmed success can create a hit.
+        // 远端复查时不持有事务。每批只清理一次，命中仍逐项检查两个时间边界。
         const expires = await verify();
         const checked = now();
         const until = Math.min(checked + freshnessMs, expires - reserveMs);
         if (!Number.isSafeInteger(expires) || until <= checked) throw Error("object lifetime");
-        prune.run(checked, checked);
+        if (!pruned) {
+          prune.run(checked, checked);
+          pruned = true;
+        }
         remember.run(scopedId(scope, key), checked, until);
         return "verified";
       },

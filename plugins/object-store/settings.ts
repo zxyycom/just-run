@@ -25,7 +25,9 @@ export function storageProfile(name: unknown = "default") {
 }
 
 export function localAbsolute(path: string | undefined): path is string {
-  return !!path && isAbsolute(path) && !/^[\\/]{2}/.test(path);
+  if (!path || !isAbsolute(path) || /^[\\/]{2}/.test(path)) return false;
+  // Windows 的单斜杠路径还依赖进程所在盘符。
+  return process.platform !== "win32" || /^[a-z]:[\\/]/i.test(path);
 }
 
 export function destination(env: NodeJS.ProcessEnv) {

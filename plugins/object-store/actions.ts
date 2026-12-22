@@ -2,7 +2,8 @@ import { createReadStream } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import type { CliContext, Context, Json } from "../../src/model.ts";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { linkLocal, localBatch, prepareLocal } from "./local.ts";
+import { linkLocal, prepareLocal } from "./local.ts";
+import { localBatch } from "./originals.ts";
 import { storageProfile } from "./settings.ts";
 
 type Command = { cli: CliContext; signal: AbortSignal };

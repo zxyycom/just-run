@@ -1,7 +1,7 @@
-import { unconfirmed } from "./index/confirm.ts";
+import { confirmed } from "./index/confirm.ts";
 import type { ObjectInfo } from "./originals.ts";
 import { createSigner, objectProfile, type Store } from "./r2.ts";
-import { references } from "./references.ts";
+import { references, uniqueMetadata } from "./references.ts";
 import { destination } from "./settings.ts";
 
 export { destination };
@@ -21,19 +21,24 @@ export async function confirmedLinks<C extends Binding>(
   open: (config: C) => Promise<Signer> = openSigner,
 ) {
   signal.throwIfAborted();
-  const links = new Map<string, string>();
-  if (!items.length) return links;
-  const missing = new Set(unconfirmed(config.file, config.scope, items));
-  if (policy === "all" && missing.size) throw Error("对象缺少有效确认，请先 resolve");
-  const hits = items.filter(item => !missing.has(item));
-  if (!hits.length) return links;
-  const signer = await open(config);
-  signal.throwIfAborted();
-  if (unconfirmed(config.file, config.scope, hits).length) throw Error("对象确认已失效，请先 resolve");
-  for (const { sha256 } of hits) {
-    if (!links.has(sha256)) links.set(sha256, signer.sign(sha256));
+  const unique = uniqueMetadata(items);
+  const hits = confirmed(config.file, config.scope, unique);
+  if (policy === "all" && hits.length !== unique.length) throw Error("对象缺少有效确认，请先 resolve");
+  if (!hits.length) return new Map<string, string>();
+  let signer: Signer;
+  try {
+    signer = await open(config);
+  } catch {
+    signal.throwIfAborted();
+    throw Error("无法打开对象签名器，请核对本机凭据和端点");
   }
-  return links;
+  signal.throwIfAborted();
+  if (confirmed(config.file, config.scope, hits).length !== hits.length) throw Error("对象确认已失效，请先 resolve");
+  try {
+    return new Map(hits.map(({ sha256 }) => [sha256, signer.sign(sha256)]));
+  } catch {
+    throw Error("对象签名失败，请核对目标配置");
+  }
 }
 
 export async function readLinks(

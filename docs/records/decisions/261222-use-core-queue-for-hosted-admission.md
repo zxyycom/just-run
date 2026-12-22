@@ -1,5 +1,5 @@
 ---
-title: 托管准入只使用内核队列，显式区分改序与等待
+title: 托管准入只使用内核的拓扑队列，显式区分改序与等待
 id: 261222-use-core-queue-for-hosted-admission
 status: active
 alignment: aligned
@@ -31,7 +31,7 @@ relations:
 
 ## 决策
 
-- 采用: JR 串行驱动[被动内核](../../../vendor/scheduler-core/docs/decisions/261222-order-admission-by-topology.md)。业务身份、授权、实际派发、外部确认和保存归宿主；合法次序、票据和占用归内核。JR 以该队列为唯一顺序来源，查队时映射业务位置，移动时提交原身份和修订。
+- 采用: JR 串行驱动[被动内核](../../../vendor/scheduler-core/docs/decisions/261222-order-admission-by-topology.md)。业务身份、授权、实际派发、外部确认和保存归宿主；合法次序、票据和占用归内核。JR 以内核的拓扑队列为唯一顺序来源，查队时映射业务位置，移动时提交原身份和修订。
 - 初次派发和运行中的调额申请共同排队，获配才记账。立即增加只取余量，`ctx.wait()` 只通知重试。恢复时，由宿主标明暂不能接收结果的原申请，内核按队列判断本轮可供补位的余量。
 - 归还额度、撤销申请与停止执行各自确认。[降额](261219-apply-capacity-at-admission.md)保留已有占用；外部资源须确认释放后才在本地回收。
 - [同批前置](261220-order-hosted-calls-by-explicit-relations.md)和插队等待都约束能否派发。后者还限制新增占用，由插队批次持有；整批确认结算后只解除它自己的等待，不回滚后来的移动或手动控制。需要同时生效的激活、移动和等待先共同保存，再允许外发。

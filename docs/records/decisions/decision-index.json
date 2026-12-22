@@ -5,7 +5,12 @@
   "metadata": {},
   "sourceRevision": {
     "entries": {
+      "261215-focus-just-run-on-repeatable-requests": "sha256:8fd31426e605b5cf70104ea2bc27d736ef726e021fc014de7e4801051d9794c8",
+      "261215-save-intent-and-reconcile-acceptance": "sha256:e06e2b10b6b4b3ddaf402deeb1192509a9a291c76eba53fd8fbe2b4497965b00",
+      "261215-share-calls-by-explicit-key": "sha256:58570ed2410610843cdd8ca1d81a3d51c39f7a6485dcbead85bf2e34ab9fedad",
+      "261215-stop-dispatch-by-dependency": "sha256:eb2dc2f0ded91467bd343a707dfd1521455b8658b961d687734f6685c809bbf3",
       "261216-freeze-hosted-bindings-per-submission": "sha256:2e02155f9c0f402143f5f31907810d1da7893f83cc106a863262b7939ba41e2f",
+      "261216-validate-callbacks-at-use": "sha256:b3092b6c8c44a015765d05da736da331c47168b4b76d8422858213eb9fd00bdd",
       "261216-version-command-and-action-exports-together": "sha256:d2f3f988a96253143059a9bb00bcc14f76d87e17356c08f779e797d84f4a1917",
       "261217-bind-functions-as-actions": "sha256:ec07345a19f2a46700faae9021e9a6145647c204b863d5960cf154400a85d2c5",
       "261217-compose-just-run-as-a-project": "sha256:a6e04cd184cc556f011417efc649b34b65dacab8b94f8052f4a816e1c534d2e7",
@@ -19,7 +24,7 @@
       "261218-choose-data-handoff-by-capability": "sha256:835567f8c1a8844cf465db3450cc8d6d8416338f30718e9fbc905a7fba3db602",
       "261218-compose-resources-in-scheduler-core": "sha256:b48cabf8e7b98bef3a3883c7af4230b5bc1a44644e6e6f1d9d6c4d5b0d2b8357",
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
-      "261218-design-for-the-next-consumer": "sha256:3230808ff477c9b13a7e2854a6beddd86523d7c67557bee4605a5449a5b664b6",
+      "261218-design-for-the-next-consumer": "sha256:94a36e2ffad2b828985986881b874c19216c7220ce9bcf4528e3c4fa937475e4",
       "261218-manage-instance-lifetimes-by-environment": "sha256:9270a7e8128f31c315c45f79e5891366f896ac373f79a2100c9ab61e392a120d",
       "261218-preserve-composition-in-plugin-packages": "sha256:bdf840a071d0dc415a230be972b3d0e570755ff5ec16e87d50fa755b65a10f41",
       "261218-preserve-shared-structure": "sha256:6381e49215c02078be399eb40b72bca5f1a95a7af19ecff2c715aaa061150697",
@@ -47,11 +52,85 @@
       "261219-share-media-presets-across-entry-points": "sha256:060ae91528ff8dad543e4f68dfffc7c9d72315f2f7184ce07f0f415177cc8697",
       "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb",
       "261220-order-hosted-calls-by-explicit-relations": "sha256:f77422f2ae0fc2a92b79c20f3479fb36431925de961d749a04c211bd05ae3587",
-      "261222-use-core-queue-for-hosted-admission": "sha256:24c9c4063853bbafa62523b1bc0552230ccd96f4273be9cdc9b74b52a933fcd0"
+      "261222-compose-generation-in-caller-projects": "sha256:03adaec79d6458b24a6dbcaf2081aa6c95bd2fb2e5e31c82ffa9124bcb71d6c7",
+      "261222-keep-r2-access-at-delivery": "sha256:5e16ba33bd0da94e3ba965c3d2e75747ddb3773a7a85fd1e80623e10613c9ef9",
+      "261222-let-commands-read-external-inputs": "sha256:cda2a8fc8af844e93e494ea6b21359f0ce83c8af19c3c6e649151c5339e69ea4",
+      "261222-maintain-jr-from-its-own-checkout": "sha256:e83130987a656e7cfdfd4b980206cc3504d950f3f33aa676a394c8e625b11bdf",
+      "261222-preserve-evidence-on-recording-rotation": "sha256:4222343809e82cf337a06c22444928d0abd8c244ae2cfd1d9c6d94fa40c598c2",
+      "261222-report-sampling-quality-separately": "sha256:9432c5f081f38ce4d7586316b552601385ad5773237fe2b5d022d822f9653bad",
+      "261222-reuse-confirmed-r2-objects": "sha256:009210297e327f9eb41fbbcab7349ebbfe2c233e9a8faa911b1b5365a8de6f97",
+      "261222-review-contributions-by-use-case": "sha256:fec2c05c7ff9a2215a7a64ee796d91cb4241e02059a8da080c86c874f898ea36",
+      "261222-use-core-queue-for-hosted-admission": "sha256:808544be6a21a5bbd7dda0a4a86edbbf97c15c576d2e1095baefcd34a9d6c299"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
   "entries": {
+    "261215-focus-just-run-on-repeatable-requests": {
+      "name": "focus-just-run-on-repeatable-requests",
+      "sourcePath": "261215-focus-just-run-on-repeatable-requests.md",
+      "title": "用重复请求的共性和差异检验 DSL",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:07Z",
+      "purpose": "提交前能看清每项要做什么，执行后能按项对应结果",
+      "background": "复制整条命令容易漏改参数，把函数逐层翻译成 YAML 仍难看出各项差异",
+      "decision": "用可展开的简写表达共性和变化，复杂逻辑交给动作，执行关系另行指定",
+      "tags": [
+        "dsl",
+        "just-run",
+        "request-management"
+      ],
+      "relations": []
+    },
+    "261215-save-intent-and-reconcile-acceptance": {
+      "name": "save-intent-and-reconcile-acceptance",
+      "sourcePath": "261215-save-intent-and-reconcile-acceptance.md",
+      "title": "关键保存以外部受理为界",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "中断后能接续原单，避免把回包丢失当成未提交",
+      "background": "本地保存和外部受理不能一起完成，公开进度也不足以确认受理",
+      "decision": "先保存外发意图，取得上游身份后保存并续查，受理不明时保留原尝试对账",
+      "tags": [
+        "external-acceptance",
+        "just-run",
+        "recovery"
+      ],
+      "relations": []
+    },
+    "261215-share-calls-by-explicit-key": {
+      "name": "share-calls-by-explicit-key",
+      "sourcePath": "261215-share-calls-by-explicit-key.md",
+      "title": "按调用位置和显式键复用工作",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让多项请求共用一次准备工作，同时保留有意重复的调用",
+      "background": "相同输入既可能是同一次上传，也可能是有意重复的生成",
+      "decision": "同一位置沿用原调用，跨位置由插件显式给出共享键，隔离授权并按等待者处理停止",
+      "tags": [
+        "call-sharing",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261215-stop-dispatch-by-dependency": {
+      "name": "stop-dispatch-by-dependency",
+      "sourcePath": "261215-stop-dispatch-by-dependency.md",
+      "title": "按依赖停发新请求",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "阻止多批请求继续冲击故障依赖，保留其他依赖和原单的处理能力",
+      "background": "单项结果不能代表依赖状态，旧请求的回包还可能跨过恢复时点",
+      "decision": "按依赖和回包顺序判定停发，明确故障立即拦截，连续未知错误兜底，核实后显式恢复",
+      "tags": [
+        "dependency-faults",
+        "just-run"
+      ],
+      "relations": []
+    },
     "261216-freeze-hosted-bindings-per-submission": {
       "name": "freeze-hosted-bindings-per-submission",
       "sourcePath": "261216-freeze-hosted-bindings-per-submission.md",
@@ -66,6 +145,22 @@
         "hosting",
         "just-run",
         "recovery"
+      ],
+      "relations": []
+    },
+    "261216-validate-callbacks-at-use": {
+      "name": "validate-callbacks-at-use",
+      "sourcePath": "261216-validate-callbacks-at-use.md",
+      "title": "在取用回调时校验双方契约",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让调用方按需提供实际参数，复用结果时也能确认返回值可用",
+      "background": "预检时只有目标和占位，目标可接受的值未必符合每个调用方的约定",
+      "decision": "预检确认回调绑定和占位，取用时分别校验实参与结果，复用时保留调用方校验",
+      "tags": [
+        "callbacks",
+        "just-run"
       ],
       "relations": []
     },
@@ -784,10 +879,150 @@
       ],
       "relations": []
     },
+    "261222-compose-generation-in-caller-projects": {
+      "name": "compose-generation-in-caller-projects",
+      "sourcePath": "261222-compose-generation-in-caller-projects.md",
+      "title": "使用方以普通动作组合生成流程",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让生成任务直接复用 JR 的请求、调度和接续能力",
+      "background": "通用执行已能承接原有调度职责，剩下的站点和模型选择取决于使用项目",
+      "decision": "用普通动作接入渠道，由使用项目组合生成流程，有具体共性缺口时再扩展 JR",
+      "tags": [
+        "generate",
+        "just-run",
+        "plugins"
+      ],
+      "relations": [
+        {
+          "type": "替代",
+          "target": "261217-separate-generation-from-providers",
+          "summary": "保留渠道归属，以普通项目组合取代统一生成入口"
+        }
+      ]
+    },
+    "261222-keep-r2-access-at-delivery": {
+      "name": "keep-r2-access-at-delivery",
+      "sourcePath": "261222-keep-r2-access-at-delivery.md",
+      "title": "把 R2 凭据和临时读链接留在受信端",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让跨任务交接的对象回执与实际读取权限分开",
+      "background": "托管结果可能长期保存，临时链接可直接读对象，凭据来源又因环境而异",
+      "decision": "执行方提供凭据，JR 动作只交接统计或回执，受信发送端在交付时签发链接",
+      "tags": [
+        "credentials",
+        "object-store",
+        "r2"
+      ],
+      "relations": []
+    },
+    "261222-let-commands-read-external-inputs": {
+      "name": "let-commands-read-external-inputs",
+      "sourcePath": "261222-let-commands-read-external-inputs.md",
+      "title": "由命令实现读取文件和标准输入",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让命令参数与业务文档中的同名字段各自保持含义",
+      "background": "命令树隐式读取并合并文档，会在业务实现看到输入前覆盖数据",
+      "decision": "命令树绑定直接参数或转交原始参数，命令实现决定是否读取、如何解释和合并",
+      "tags": [
+        "cli",
+        "inputs",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261222-maintain-jr-from-its-own-checkout": {
+      "name": "maintain-jr-from-its-own-checkout",
+      "sourcePath": "261222-maintain-jr-from-its-own-checkout.md",
+      "title": "以 JR 仓库为独立工作区",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让换了机器或接手项目的维护者能定位改动并复验结果",
+      "background": "个人环境与上层仓库会悄悄补足缺失的工具、规则和依赖",
+      "decision": "以递归检出和明示前置为起点，随仓维护开发入口，分别验证源码和交付物",
+      "tags": [
+        "development",
+        "just-run"
+      ],
+      "relations": []
+    },
+    "261222-preserve-evidence-on-recording-rotation": {
+      "name": "preserve-evidence-on-recording-rotation",
+      "sourcePath": "261222-preserve-evidence-on-recording-rotation.md",
+      "title": "系统监控轮转回收封块时保留缺口证据",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让接收方能区分已收到的封块和可能漏收的区间",
+      "background": "有限空间下无法同时保证持续记录和保留全部历史，目录缺块也不能证明漏收",
+      "decision": "默认保留已封块，显式轮转才可强制回收并留下缺口，实际接收以接收方为准",
+      "tags": [
+        "persistence",
+        "plugins",
+        "system-monitor"
+      ],
+      "relations": []
+    },
+    "261222-report-sampling-quality-separately": {
+      "name": "report-sampling-quality-separately",
+      "sourcePath": "261222-report-sampling-quality-separately.md",
+      "title": "系统监控分别报告动作完成与采集质量",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让使用方判断哪些测量可用，识别间歇故障与漏采",
+      "background": "动作能正常结束，但某个来源可能缺席或在中途丢行",
+      "decision": "System Monitor 分别保留动作结果、启用来源的采集质量和缺口证据",
+      "tags": [
+        "plugins",
+        "system-monitor"
+      ],
+      "relations": []
+    },
+    "261222-reuse-confirmed-r2-objects": {
+      "name": "reuse-confirmed-r2-objects",
+      "sourcePath": "261222-reuse-confirmed-r2-objects.md",
+      "title": "由可选的 R2 对象存储插件封装内容复用和确认缓存",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让调用方一次取得读链接，重复使用原件时减少网络请求",
+      "background": "同一文件可反复分享，路径不能证明内容相同，远端对象也可能过期",
+      "decision": "插件按目标、授权域和内容复用限时确认，缓存未命中先查远端，确认缺件才条件创建",
+      "tags": [
+        "object-store",
+        "plugins",
+        "r2"
+      ],
+      "relations": []
+    },
+    "261222-review-contributions-by-use-case": {
+      "name": "review-contributions-by-use-case",
+      "sourcePath": "261222-review-contributions-by-use-case.md",
+      "title": "跨仓协作按使用方的原始需求验收",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T14:25:23Z",
+      "purpose": "让使用方交出可复现的场景，由 JR 维护者负责公共方案",
+      "background": "私有工作区的实现能证明需求，却可能依赖特定版本、部署和业务选择",
+      "decision": "使用方提供场景或局部实现，JR 选择通用做法、验证并在原讨论说明用法与余项",
+      "tags": [
+        "contributing",
+        "development",
+        "just-run"
+      ],
+      "relations": []
+    },
     "261222-use-core-queue-for-hosted-admission": {
       "name": "use-core-queue-for-hosted-admission",
       "sourcePath": "261222-use-core-queue-for-hosted-admission.md",
-      "title": "托管准入只使用内核队列，显式区分改序与等待",
+      "title": "托管准入只使用内核的拓扑队列，显式区分改序与等待",
       "status": "active",
       "alignment": "aligned",
       "createdAt": "2026-12-22T08:07:34Z",

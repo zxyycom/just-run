@@ -89,7 +89,7 @@ exports:
                 - {instance: lab, connectOnly: true}
             manage <action> [input]:
               call: $manage
-              description: 管理项目和规则，或上报观测值与事件
+              description: 管理队列、额度、项目和规则，或上报观测值与事件
               options:
                 file: {type: string, description: 用 YAML 或 JSON 文件代替内联 JSON 对象，- 读标准输入}
               help: |
@@ -97,8 +97,9 @@ exports:
                 可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
                 换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
                 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
-                inspect 的 queueVersion 为 1 时，用 queue.revision 和条目的 ref 向 reorder 提交相对移动 move。
-                activate 传 batchId、submissionId 激活待派发批次。可同时带 move、pause 或两者，见 docs/hosting/management.md。
+                inspect 返回 queueVersion 为 1 时，reorder 用 move 调整尝试次序，目标和锚点取条目的 ref。
+                activate 用 batchId、submissionId 放行待激活批次，可加 move 改序或 pause 让指定旧项等整批结算。
+                传 move 或 pause 时，revision 取同次 inspect 的 queue.revision。见 docs/hosting/queue.md。
                 manage lease 仅协调外部额度，见 docs/hosting/limits.md。
                 observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
                 用 --file 传文件或标准输入。预览和确认步骤见随版 docs/service/attachments.md。

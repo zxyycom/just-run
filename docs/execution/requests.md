@@ -126,19 +126,24 @@ run:
 
 共享池由执行环境定义：本地在 `jr.yaml` 或[本地配置](../projects/create.md#直接绑定模块)中写 `limits`，托管时由服务[首次启动](../hosting/batches.md#本机示例)的 `init.limits` 建立。[动作的 `uses`](../plugins/contracts.md#动作字段) 声明初始用量。请求只能增加约束，不能创建共享池。
 
-可选的 `schedule` 与 `run` 或 `tasks` 并列，不写在单项里。以下是[计数请求](../../examples/batch.yaml)中的调度部分，配合[共享额度配置](../../examples/managed.yaml)使用：
+可选的 `schedule` 与 `run` 或 `tasks` 并列，不写在单项里。只接受以下字段：
+
+| 目的 | 字段 |
+| --- | --- |
+| 限制本批可同时占用的份额 | `limits`：共享池名 → 非负安全整数。动作的用量是正安全整数 |
+| 一次调用同时占用多个池 | [`resources` 和 `map`](scheduling.md#组合资源) |
+| 等同批指定项成功或结束 | [`relations`](scheduling.md#同批前置关系)：可[离线预览](scheduling.md#离线预览计数示例)，执行时整批交给服务 |
+
+例如，[计数请求](../../examples/batch.yaml)配合[共享额度配置](../../examples/managed.yaml)使用。每项占 1 份 CPU，共享上限为 2，下面的设置使本批一次最多执行一项：
 
 ```yaml
 schedule: {limits: {cpu: 1}}
 ```
 
-- `schedule.limits` 按共享池名限制本批。例中每项占 1 份 CPU，共享上限为 2，本批最多同时占 1 份。上限用非负安全整数，用量用正安全整数。
-- 初次派发和[运行中排队](../plugins/usage.md#排队与撤销)共用一条队列。新申请默认排尾，前置排在后继之前。队首受阻可由后面的申请补位，不抢占在途工作。服务管理员可以[移动申请](../hosting/management.md#跨批调整派发顺序)。旧字段 `schedule.priority` 已移除，传 `0` 也报错。
-
-**容量与余量不同**。换算后的初始需求超过共享或批内任一上限就失败；未超限但余量不足才等归还。容量为零时不能新增正用量。临时停发用[暂停分配](../hosting/limits.md#调额与暂停分配)，旧实例换版见[升级和回退](../hosting/recovery.md#升级和回退)。
+**容量与余量不同**。换算后的初始需求超过共享或批内任一上限就失败；未超限但余量不足才等归还。容量为零时不能新增正用量。临时停发用[暂停分配](../hosting/limits.md#调额与暂停分配)。
 
 预检会拒绝无查重键的根动作的超限需求。带键动作可能复用已有调用，嵌套动作也可能不执行；实际新申请时仍要检查容量。预览通过不代表已获配。
 
-`schedule` 控制本批如何执行，不会定时发起下一批。`scheduler` 仅供 `global-jr batch submit` [选择服务连接](../hosting/batches.md#准备与连接)，不能传给 `preview`、`run` 或服务动作的内层请求。定时或按状态产生新请求，见[自动触发](../hosting/events.md#自动触发)。
+同一执行环境中，初次派发和[运行中排队](../plugins/usage.md#排队与撤销)共用队列。新申请默认排尾；队首受阻时，后面的申请可以先获配。托管时，管理员可[改序或让旧项等待新批结算](../hosting/queue.md)。
 
-要让一次调用同时占用多个池，用 [`schedule.resources` 和 `schedule.map`](scheduling.md#组合资源)。要等同批指定项成功或结束，用 [`schedule.relations`](scheduling.md#同批前置关系)，本地可[离线预览](scheduling.md#离线预览计数示例)，执行时整批交给服务。
+`schedule` 控制本批如何执行。定时或按状态产生新请求，见[自动触发](../hosting/events.md#自动触发)。`scheduler` 仅供 `global-jr batch submit` [选择服务连接](../hosting/batches.md#准备与连接)，不能传给 `preview`、`run` 或服务动作的内层请求。

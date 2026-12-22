@@ -47,7 +47,7 @@
       "261219-share-media-presets-across-entry-points": "sha256:060ae91528ff8dad543e4f68dfffc7c9d72315f2f7184ce07f0f415177cc8697",
       "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb",
       "261220-order-hosted-calls-by-explicit-relations": "sha256:f77422f2ae0fc2a92b79c20f3479fb36431925de961d749a04c211bd05ae3587",
-      "261222-use-core-queue-for-hosted-admission": "sha256:aab0b833f4226d1a7830129330b468743ed3e1986bf575d202c69c837b77f785"
+      "261222-use-core-queue-for-hosted-admission": "sha256:24c9c4063853bbafa62523b1bc0552230ccd96f4273be9cdc9b74b52a933fcd0"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },

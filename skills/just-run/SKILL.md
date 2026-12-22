@@ -249,6 +249,7 @@ finally { await jr.close(); }
 - **原命令等结果**：默认在本地执行。若 `jr.yaml` 写了 `deployment: {count: {action: sharedCount}}`，先核对 `default` 实例已授权且开放 `sharedCount`；写了 `instance` 就只用该实例。`preview` 不连服务。`hosted: true` 缺绑定、服务拒绝或失联时停下核对，不在本地重跑。
 - **单项先取回执**：仅限已绑定动作的单项 `run`，不带 `schedule`。`global-jr run --submit --id trial count.yaml` 提交，`global-jr batch status --instance default trial` 续查。提交前换成实际实例名和唯一编号并留存。
 - **整批托管**：用服务端动作名，跨进程按值交接。组合依赖本地槽位调用时整体部署。提交前保存目标和唯一提交号；停止等待不会取消已接管的工作。
+- **先接管、后放行**：请管理员在目标服务用 `service manage inspect` 确认 `queueVersion` 为 `1`，再用 `global-jr batch submit --held` 提交。保存 `id` 和 `submissionId` 供管理员激活。`move` 只改尝试次序；要让指定旧项等新批结算，激活时加 `pause`。详见随版 `docs/hosting/queue.md`。
 
 ### 按原号查结果
 
@@ -260,7 +261,7 @@ finally { await jr.close(); }
 | 立即查原号 | `status --config service.yaml trial` | `$svc.query` 只传连接和 `id` |
 | 等到不再排队或运行 | `wait --config service.yaml trial` | 在 `request` 或 `query` 动作的输入中加 `wait: true` |
 
-终端的 `--config service.yaml` 可换为 `--instance 配置名` 或 `--connect 地址`。终端和请求都未指定目标时用已配置的 `default`。禁止按需启动时加 `--connect-only`。
+终端的 `--config service.yaml` 可换为 `--instance 配置名` 或 `--connect 地址`。终端省略目标时使用已配置的 `default`；只连现有服务加 `--connect-only`。[客户端动作](#用客户端动作提交和查询)按地址直连，续查时显式指定原服务。
 
 逐项检查 `items`。只有 `done`、`failed`、`cancelled` 已结算，只取 `done` 的 `result`。`paused` 或 `unconfirmed` 也会结束等待，须核对原单。
 

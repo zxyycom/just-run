@@ -59,6 +59,8 @@ ${function:global-jr} = ${function:jr}
 
 先选**使用方**。以下 `global-jr` 命令省略 `--project` 时管理全局环境（`JR_HOME` 下的本地项目），不是当前目录。`--project .` 指定当前目录，不向上查找；作为参数传入的相对路径仍从执行命令的工作目录解析。新建纯 JR 使用方时，在空目录的 `jr.yaml` 写 `plugins: {}`。只有 `package.json` 的项目可直接用 `add`、`install`、`update`、`remove`；`use` 和项目查询需要 `jr.yaml`。
 
+**切换全局 JR 版本前**，为该 `JR_HOME` 下的[具名实例](../service/instances.md)逐一[核对状态兼容性](../hosting/recovery.md#升级和回退)。
+
 | 目标 | 在使用方根目录执行 | 实际影响 |
 | --- | --- | --- |
 | [恢复已有依赖](dependencies.md#恢复已有依赖) | `global-jr install --project .` | 按声明和匹配的锁恢复，必要时补锁。要求锁不变时加 `--frozen-lockfile` |

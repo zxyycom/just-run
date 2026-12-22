@@ -11,6 +11,7 @@
 | 追踪一次调用、展开请求或安排同批任务 | [执行路径](execution/overview.md) · [请求语法](execution/requests.md) |
 | 在应用中调用动作或连接服务 | [Node 运行库](../packages/runtime/README.md) · [Python 与 Rust 客户端](service/clients.md) |
 | 管理实例、接入项目或续查原单 | [服务实例](service/instances.md) · [项目接入](service/attachments.md) · [批次托管](hosting/batches.md) |
+| 改变派发顺序、控制额度或恢复托管状态 | [队列与激活](hosting/queue.md) · [共享额度](hosting/limits.md) · [停发与恢复](hosting/recovery.md) |
 | 从源码运行 JR、选择检查或复跑 | [开发指南](development/guide.md) |
 | 修改或审查实现、设计或审查测试 | [编码规范](development/coding-style.md) · [测试策略](testing/strategy.md) |
 | 维护 README、示例或随版 Skill | [维护使用说明](development/guides.md) · [Just Run Skill](../skills/just-run/SKILL.md) |

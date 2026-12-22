@@ -4,6 +4,8 @@
 
 部署方负责[选择与启停](#选择与启停)、[分配身份](#区分访问身份)和[空闲退出](#显式开启空闲退出)。有现成服务时，普通用户按[连接选项](../hosting/batches.md#准备与连接)提交和查询，上报方按[受限权限](#管理输入和受限上报)发送观测值或事件。
 
+**已有实例升级前**，先[核对状态兼容性](../hosting/recovery.md#升级和回退)。具名实例下次启动会使用该 `JR_HOME` 启用的全局 JR。状态不兼容时须先在原版排空并备份。
+
 ## 第一次启动
 
 在同一用户、同一个受保护的 `JR_HOME` 下操作。选择空闲回环端口。以下示例创建 `default` 并授权按需启动；若只允许显式启动，省略 `--auto-start`，在首次查询前执行 `global-jr service start`。
@@ -31,7 +33,7 @@ global-jr service manage inspect
 
 **核对两个项目是否共用服务**：保存 `configure` 返回的配置路径 `config`。`default` 是稳定的配置名，`health.instance` 标识本次进程。两个项目看到同一进程时共用它的额度池，仍各自在调用目录解析命令和输入。空实例的 `inspect` 返回空的 `plugins` 和 `attachments` 数组。
 
-本机管理员还可用 `health` 的 `host.name`、`host.entry`、`host.version` 和 `host.pid` 核对实际启动来源。重启后重新探活，核实新的 `instance`。旧版 v1 或自行前台启动的进程可能没有 `host`。待激活和改序要另查 [`inspect` 的管理能力](../hosting/management.md#检查目标服务)。旧实例切换到拓扑队列版前须先[排空并备份](../hosting/recovery.md#升级和回退)，不能直接换程序重启。
+本机管理员还可用 `health` 的 `host.name`、`host.entry`、`host.version` 和 `host.pid` 核对实际启动来源。自行前台启动等情况下可能没有 `host`。重启后重新探活，核实新的 `instance`。待激活和改序另查 [`inspect` 的管理能力](../hosting/management.md#检查目标服务)。
 
 要[试跑余额提醒](attachments.md#接入监测项目试跑余额提醒)，保持服务运行。客户端退出不会停止服务。试用结束且确认没有其他使用者后才关停：
 
@@ -53,13 +55,13 @@ global-jr service health --connect-only
 
 ## 区分访问身份
 
-每个实例只服务同一数据授权范围。`health.admin` 只表示是否有管理权限；同为 `false` 的普通用户和受限上报方按实际授权操作。
+每个实例只服务同一数据授权范围。[查队列、改序和激活批次](../hosting/queue.md)需要管理权。`health.admin` 只表示是否有管理权限；同为 `false` 的普通用户和受限上报方按实际授权操作。
 
 | 身份 | 如何配置 | 可以做什么 |
 | --- | --- | --- |
 | 本机管理员 | `auth.local: true` 和受保护的 `admin.key` | 从本机实例或受信配置连接，[管理服务](../hosting/management.md) |
 | 令牌管理员 | `auth.adminTokenEnv` | 管理服务、清理记录、启停规则、接入项目和发放额度 |
-| 普通用户 | `auth.tokenEnv` | 提交（含[待激活](../hosting/batches.md#待激活)）、查询、控制该服务的批次，补传和[下载文件](../hosting/files.md#按摘要取件)。权限不限于自己提交的批次；查队列、改序和[激活批次](../hosting/management.md#激活待派发批次)须由管理员操作 |
+| 普通用户 | `auth.tokenEnv` | 提交（含[待激活](../hosting/batches.md#待激活)）、查询、暂停、恢复、停止和重跑批次，补传和[下载文件](../hosting/files.md#按摘要取件)。权限不限于自己提交的批次 |
 | 受限上报方 | `auth.reporters` | 探活，只向获准的来源和对象上报 `event` 或 `observe`；不能查询批次、管理项目或关闭服务 |
 
 共享服务可在配置顶层设置 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`。具名实例保留 `local: true`，把所需字段合并到原 `auth`。服务进程从环境取得不同的值，客户端用 `--token-env JR_USER` 或 `--token-env JR_ADMIN` 选择对应身份，客户端动作使用 `tokenEnv`。配置只写变量名。

@@ -1,11 +1,11 @@
 {
   "name": "@just-run/object-store",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "type": "module",
   "engines": { "node": ">=24.18" },
   "dependencies": { "yaml": "2.8.2" },
   "files": [
     "jr.yaml", "actions.ts", "local.ts", "originals.ts", "media.ts",
-    "references.ts", "settings.ts", "r2.ts", "README.md"
+    "references.ts", "settings.ts", "r2.ts", "README.md", "integration.md"
   ]
 }

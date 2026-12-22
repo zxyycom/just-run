@@ -21,9 +21,12 @@
 
 ## 对象存储
 
-使用 Bun 和 Node.js，在仓库根目录运行 `node --test workflows/object-store.ts workflows/object-store-cli.ts`。[存储与引用](../../workflows/object-store.ts)用模拟响应核对条件写入、过期和签名；[命令交付](../../workflows/object-store-cli.ts)在临时目录构建后验证配置隔离、文件和标准输入，另用 Generate 的离线 `demo/echo` 回执驱动 `prepare`，移走原件后执行 `resolve`。存储确认由临时索引模拟，无需云端凭据。
+准备 Node.js 和 Bun，运行 `node --test workflows/object-store.ts workflows/object-store-cli.ts`。两组检查都使用合成输入和隔离索引，无需云端凭据。
 
-交付插件包时，按[独立接入步骤](../../plugins/object-store/README.md#在其他-jr-项目中使用)在新目录改名挂载命令。用包内 `files.yaml` 和 `example.txt` 运行离线检查，对照示例结果，并用项目别名调用 `check`。
+- [存储与引用](../../workflows/object-store.ts)：模拟 HEAD 和条件 PUT，核对同键复查、确认期限、授权域隔离和签名结果。
+- [命令与动作](../../workflows/object-store-cli.ts)：在构建目录验证随包样例、配置选择和错误输出。用 Generate 的离线 `demo/echo` 回执执行 `prepare`，移走原件后核对 `resolve`。
+
+交付前在插件源码目录用 `global-jr install --project .` 恢复依赖，再按[插件包验收](../distribution/package.md#打包与验收)运行 `global-jr pack ../object-store.tgz`。移开临时作者目录，在独立使用方按[集成指南](../../plugins/object-store/integration.md#接入插件包)改名挂载。用包内样例对照[离线检查](../../plugins/object-store/README.md#启用与离线试用)，再用项目别名调用动作，验证发送端能从包内读取索引查询语句。
 
 ## Generate 离线交付与排队
 

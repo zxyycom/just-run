@@ -63,7 +63,7 @@ exports:
         put 按路径准备当前文件。check、prepare 接受文件清单；resolve、url 只接受对象引用。
         清单传 UTF-8 JSON/YAML 文件名，或用 - 读取标准输入，最多 512 KiB。
         路径相对于绑定的 ROOT，JR 内容引用需要单独授权的 BLOBS 目录。
-      examples: ['{cli} put example.txt', '{cli} prepare files.yaml --profile work']
+      examples: ['{cli} check files.yaml --env', '{cli} prepare files.yaml --profile work']
       commands:
         put <paths...>:
           call: ./actions.ts#put
@@ -129,9 +129,4 @@ exports:
                 mediaType: {type: string, minLength: 3}
               additionalProperties: false
       resultSchema: $/defs/prepared
-      examples:
-        - objects:
-            - key: 'objects/<授权域摘要>/<内容摘要>'
-              sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
-              size: 5
-              mediaType: application/octet-stream
+      help: 传入同一存储配置下 put 或 prepare 的完整回执，或仅传回执中的 objects 数组作为 objects 字段。

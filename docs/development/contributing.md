@@ -4,6 +4,8 @@
 
 ## 提交场景或改动
 
+在 [JR 的新建 Issue 页](https://github.com/zxyycom/just-run/issues/new/choose)选择类型，或[提交 PR](https://github.com/zxyycom/just-run/compare)。下表链接指向模板原文。用命令行提交或手动填写时，按模板正文组织内容即可。
+
 | 手上有什么 | 在 JR 仓库提交什么 |
 | --- | --- |
 | 实际结果与预期不符 | [缺陷 Issue](../../.github/ISSUE_TEMPLATE/bug.md)：给出最小复现、实际加载的版本和预期结果 |

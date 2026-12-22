@@ -483,3 +483,31 @@ await test("求键的只读子项未确认，重启续查成功后才执行父�
   withHost("key", (host, restart) => recover(host, restart, "key")));
 await test("另一批同键续查成功，不重启也应交付原批结果并放行后继", () =>
   withHost("shared", (host, restart) => recover(host, restart, "shared")));
+
+await test("待激活不求键；重开后仍须显式激活，停止和清理复用批号都使原意向失效", () =>
+  withHost("stale", async (host, restart) => {
+    const request = { tasks: [
+      { id: "parent", run: { $keyed: { id: "parent", from: { $read: { id: "lookup" } } } } },
+    ] };
+    const b = await host.submitHeld("B", request);
+    host = await restart();
+    assert.deepEqual(await host.submitHeld("B", request), b);
+    assert.deepEqual(await host.control("B", "resume"), b);
+    const before = await host.manage("inspect", {});
+    assert("orderRevision" in before);
+    assert(!before.items.some(row => row.batchId === "B"));
+    assert.deepEqual(starts, []);
+
+    await host.control("B", "stop");
+    const plain = { batchId: b.id, submissionId: b.submissionId };
+    await assert.rejects(host.manage("activate", plain), { statusCode: 409 });
+    await host.control("B", "cleanup");
+    const replacement = await host.submitHeld("B", request);
+    await assert.rejects(host.manage("activate", plain), { statusCode: 409 });
+    assert.deepEqual(await host.query("B"), replacement);
+    const intent = { batchId: replacement.id, submissionId: replacement.submissionId };
+    await host.manage("activate", intent);
+    const done = await receipt(host, "B");
+    assert.deepEqual(await host.manage("activate", intent), done);
+    assert.deepEqual(starts, ["lookup", "parent"]);
+  }));

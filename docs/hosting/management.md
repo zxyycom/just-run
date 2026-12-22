@@ -1,6 +1,6 @@
 # 管理服务
 
-管理员负责启停、检查、调额、清理和激活动作。普通用户可以[控制批次](batches.md#根据回执继续)和[按摘要取件](files.md#按摘要取件)；[受限上报方](../service/instances.md#管理输入和受限上报)只能探活和上报获准的来源与对象。
+管理员负责启停、检查、调额、清理、[激活待派发批次](#激活待派发批次)和[开放项目动作](#激活项目动作)。普通用户可以[控制批次](batches.md#根据回执继续)和[按摘要取件](files.md#按摘要取件)；[受限上报方](../service/instances.md#管理输入和受限上报)只能探活和上报获准的来源与对象。
 
 ## 检查目标服务
 
@@ -20,6 +20,16 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 | `faults` | 按依赖核对停发状态。排除故障后用 [`restore-fault`](recovery.md#管理员恢复) 恢复 |
 
 管理命令沿用同一连接。对象参数可用 [`--file` 传文件或标准输入](../service/instances.md#管理输入和受限上报)，下文用 PowerShell 7.4+。
+
+## 激活待派发批次
+
+只有管理员能激活[待激活批次](batches.md#待激活)。先核对目标实例、原提交回执和放行范围。激活只接受 `batchId` 和 `submissionId`，不接受 `revision`、`order` 或 `pause`。需要同时改序或暂停其他项时停止，不要拆成多次操作。
+
+1. 查原号，确认当前回执与保存的接管身份相符、`activation.status` 仍为 `held`。把 `{"batchId":"B","submissionId":"替换为原回执中的值"}` 保存为 `intent.json`，两项分别取自原回执的 `id` 和 `submissionId`。
+2. 沿用原连接执行 `global-jr service manage --config .local/service.yaml activate --file intent.json`。同一对象可传给管理员的 `client.manage("activate", intent)`、进程内的 `host.manage("activate", intent)` 或 `POST /manage/activate`。普通用户请求激活返回 403。
+3. 宿主核实原绑定仍可用且允许启动，保存激活意向后才派发。返回的是**该批次的回执**。核对 `id`、`submissionId` 和 `activation.status`（应为 `active`）；这只表示已放行，仍须按[各项状态](batches.md#根据回执继续)判断获配与完成。
+
+**激活回包丢失**：先查原号和接管身份。`activation.intentDigest` 标识已生效的意向；原样重放只返回当前回执。接管身份不符、并非待激活提交或激活前已停止过任一项时返回 409，不要改用新身份重试。
 
 ## 跨批调整派发顺序
 

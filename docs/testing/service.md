@@ -9,6 +9,7 @@
 | 要验收的行为 | 命令与观察点 |
 | --- | --- |
 | CLI 连接与回执 | [`node workflows/service.ts`](../../workflows/service.ts) 用源码 CLI 验证端口冲突、只连接、并发按需启动、同号冲突、暂停恢复与切版 |
+| [管理员激活](../hosting/management.md#激活待派发批次) | [`node workflows/service.ts`](../../workflows/service.ts) 对照 CLI 的 `--held` 和源码客户端 `submitHeld`，核对普通用户激活报 403、换提交方式或接管身份报 409、附带改序报 400；重启后激活并重放，核对原回执。求键和批号复用见[准入场景](scheduling.md#选择准入场景) |
 | 实例启停 | [`node workflows/instances.ts`](../../workflows/instances.ts) 查空实例、身份和受限上报；自动退出见[按需启动与安全闲退](#按需启动与安全闲退) |
 | 跨项目提交 | [`node workflows/service-client.ts`](../../workflows/service-client.ts) 从两个使用方查原单，区分中止等待、取消与受理不明。其他语言见[客户端验证](runtime.md#跨语言续查) |
 | 动态接入 | [`node workflows/attachments.ts`](../../workflows/attachments.ts) 核对预览、授权、开发重载与退出；[`node workflows/attachment-delivery.ts`](../../workflows/attachment-delivery.ts) 在临时目录打包、本地发布并安装，移开作者目录后核对入口、规则与随包程序（离线 pnpm 11.9.0、Bun、tar） |

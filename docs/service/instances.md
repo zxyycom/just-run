@@ -59,7 +59,7 @@ global-jr service health --connect-only
 | --- | --- | --- |
 | 本机管理员 | `auth.local: true` 和受保护的 `admin.key` | 从本机实例或受信配置连接，[管理服务](../hosting/management.md) |
 | 令牌管理员 | `auth.adminTokenEnv` | 管理服务、清理记录、启停规则、接入项目和发放额度 |
-| 普通用户 | `auth.tokenEnv` | 提交、查询、控制该服务的批次，补传和[下载文件](../hosting/files.md#按摘要取件)。权限不限于自己提交的批次 |
+| 普通用户 | `auth.tokenEnv` | 提交、查询、控制该服务的批次，补传和[下载文件](../hosting/files.md#按摘要取件)。权限不限于自己提交的批次；[激活待派发批次](../hosting/management.md#激活待派发批次)须由管理员操作 |
 | 受限上报方 | `auth.reporters` | 探活，只向获准的来源和对象上报 `event` 或 `observe`；不能查询批次、管理项目或关闭服务 |
 
 共享服务可在配置顶层设置 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`。具名实例保留 `local: true`，把所需字段合并到原 `auth`。服务进程从环境取得不同的值，客户端用 `--token-env JR_USER` 或 `--token-env JR_ADMIN` 选择对应身份，客户端动作使用 `tokenEnv`。配置只写变量名。
@@ -120,6 +120,6 @@ global-jr service health --instance demo --connect-only
 
 到期时 `idle.reason` 为 `idle`。宿主拒收新业务，写完整检查点、释放插件副本和状态锁，记录 `idle-exit` 并关闭监听。重启后旧连接仍绑定旧进程身份，核实原状态和新身份后重新连接。
 
-- **明确未受理且提示重新连接**：连回原实例，沿用原提交号和内容。
+- **明确未受理且提示重新连接**：连回原实例，沿用原提交号、内容和[提交方式](../hosting/batches.md#提交新批次)。
 - **断流、超时或受理不明**：先用 `global-jr batch status --instance demo <原提交号>` [查原单](../hosting/batches.md#根据回执继续)，把 `demo` 换成原实例名，勿换号重投。JR 命令的普通请求超时为 15 秒，文件传输为 600 秒，启动就绪等待为 30 秒，均与空闲阈值无关。
 - **出现 `checkpoint-failed`、`release-failed` 或 `reason: failed`**：保留原实例和锁，按[保存与恢复](../hosting/recovery.md#保存和恢复)核对状态和日志。排除故障后再显式关停、重启并查原号。

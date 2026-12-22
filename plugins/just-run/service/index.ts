@@ -51,10 +51,11 @@ export const serve = command<{ config: string }>(async ({ config }) => {
   }
 });
 
-type Submission = Target & { id?: string; inputs?: boolean; target: string; input?: string };
+type Submission = Target & { id?: string; inputs?: boolean; held?: boolean; target: string; input?: string };
 
-export const submit = command<Submission>(async ({ id = randomUUID(), inputs, target, input, ...options }) => {
+export const submit = command<Submission>(async ({ id = randomUUID(), inputs, held, target, input, ...options }) => {
   checkId(id);
+  if (held !== undefined && typeof held !== "boolean") throw new Error("held 需要布尔值");
   if (inputs !== undefined && typeof inputs !== "boolean") throw new Error("inputs 需要布尔值");
   if (input !== undefined) {
     if (typeof input !== "string" || typeof target !== "string") throw new Error("需要服务端动作名和字符串输入");
@@ -80,7 +81,8 @@ export const submit = command<Submission>(async ({ id = randomUUID(), inputs, ta
     request = business;
   }
   const client = await connect(options);
-  return inputs ? client.submit(id, request, base, { stdin }) : client.submit(id, request);
+  const send = held ? client.submitHeld : client.submit;
+  return inputs ? send(id, request, base, { stdin }) : send(id, request);
 });
 
 export const health = command<Target>(async options => (await connect(options)).health);

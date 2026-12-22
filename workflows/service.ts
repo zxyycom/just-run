@@ -115,6 +115,8 @@ try {
   await assert.rejects(connect({ connect: listen }), { statusCode: 401 });
   const client = await connect(user);
   const manager = await connect(admin);
+  const info = await manager.manage("inspect");
+  assert(object(info) && !Object.hasOwn(info, "admissionVersion"));
   await manager.manage("pause-limit", { name: "cpu" });
   await assert.rejects(client.manage("resume-limit", { name: "cpu" }), { statusCode: 403 });
   await assert.rejects(client.manage("set-limit", { name: "cpu", value: 2 }), { statusCode: 403 });
@@ -139,6 +141,7 @@ try {
   const flags = ["--connect", listen, "--token-env", user.tokenEnv];
   const accepted = await cli("batch", "submit", ...flags, "--id", "one", "count", "hello");
   assert.equal(accepted.id, "one");
+  assert.equal(typeof accepted.submissionId, "string");
   assert.partialDeepStrictEqual(await cli("batch", "list", ...flags),
     { total: 1, items: [{ id: "one", status: "queued" }] }, "list 应查询已接管的批次");
   const page = await cli("batch", "list", "1", "100", ...flags);
@@ -154,6 +157,13 @@ try {
   const done = await cli("batch", "wait", ...flags, "one");
   assert.partialDeepStrictEqual(done, { id: "one", status: "done", items: [{ version: "1", result: 5 }] });
   assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "一次本地、一次托管，重传不能多执行");
+  const held = await client.submitHeld("later", request);
+  assert.partialDeepStrictEqual(held, { status: "paused", activation: { status: "held" } });
+  assert.equal(typeof held.submissionId, "string");
+  assert.deepEqual(await cli("batch", "submit", ...flags, "--held", "--id", "later", "count", "hello"), held);
+  const activation = { batchId: "later", submissionId: held.submissionId };
+  await assert.rejects(client.manage("activate", activation), { statusCode: 403 });
+  await assert.rejects(client.submit("later", request), { statusCode: 409 });
   assert.deepEqual(await cli("service", "shutdown", ...local), { closed: true });
 
   await rename(file("state.json"), file("moved.json"));
@@ -164,6 +174,14 @@ try {
   await save();
   await start();
   const restored = await startup();
+  assert.deepEqual(await restored.control("later", "resume"), held);
+  await assert.rejects(restored.manage("activate", { ...activation, submissionId: "wrong" }), { statusCode: 409 });
+  await assert.rejects(restored.manage("activate", { ...activation, revision: 0, order: [] }), { statusCode: 400 });
+  assert.partialDeepStrictEqual(await restored.manage("activate", activation), { activation: { status: "active" } });
+  const completed = await restored.wait("later", AbortSignal.timeout(5000));
+  assert.partialDeepStrictEqual(completed, { status: "done", items: [{ result: 105 }] });
+  assert.deepEqual(await restored.manage("activate", activation), completed);
+  assert.deepEqual(await restored.submitHeld("later", request), completed);
   assert.partialDeepStrictEqual(await restored.query("one"),
     { id: "one", status: "done", items: [{ id: "default", version: "1", result: 5 }] });
   await restored.submit("two", request);

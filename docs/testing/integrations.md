@@ -19,6 +19,10 @@
 
 用同一组合成媒体对照进程复用时，见[四类媒体复验与成本](../resources/native-process-cost.md)。
 
+## 对象存储
+
+使用 Bun 和 Node.js，在仓库根目录运行 `node --test workflows/object-store.ts workflows/object-store-cli.ts`。[存储与引用](../../workflows/object-store.ts)用模拟响应核对条件写入、过期和签名；[命令交付](../../workflows/object-store-cli.ts)在临时目录构建后验证文件、标准输入和用户配置。无需云端凭据，不验证真实 R2 网络或计费。
+
 ## Generate 离线交付与排队
 
 - **独立项目**：准备 Bun，运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts)。单独构建并安装 Generate，核对按需绑定渠道、动作取件和离线命令。JR 自构建不包含该可选项目。

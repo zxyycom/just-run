@@ -1,0 +1,117 @@
+name: object-store
+version: 0.6.0
+resources: {call: ./build.ts#resources}
+description: 校验本机文件，按内容复用私有 R2 对象并交付可复查的有序引用
+defs:
+  originals:
+    type: object
+    additionalProperties: false
+    required: [files]
+    properties:
+      files:
+        type: array
+        minItems: 1
+        maxItems: 32
+        items:
+          type: object
+          additionalProperties: false
+          required: [path, sha256]
+          properties:
+            path: {type: string, minLength: 1, maxLength: 1024}
+            sha256: {type: string, pattern: '^[a-fA-F0-9]{64}$', maxLength: 64}
+  summary:
+    type: object
+    required: [files, distinct, bytes]
+    properties:
+      files: {type: integer, minimum: 1}
+      distinct: {type: integer, minimum: 1}
+      bytes: {type: integer, minimum: 1}
+  prepared:
+    type: object
+    required: [objects, files, distinct, bytes, confirmed, localHits, keys]
+    properties:
+      files: {type: integer, minimum: 1}
+      distinct: {type: integer, minimum: 1}
+      bytes: {type: integer, minimum: 1}
+      confirmed: {type: integer, minimum: 0}
+      localHits: {type: integer, minimum: 0}
+      keys: {type: array, items: {type: string}}
+      objects:
+        type: array
+        minItems: 1
+        maxItems: 32
+        items:
+          type: object
+          additionalProperties: false
+          required: [key, sha256, size, mediaType]
+          properties:
+            key: {type: string, minLength: 1}
+            sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+            size: {type: integer, minimum: 1, maximum: 10485760}
+            mediaType: {type: string, minLength: 3}
+exports:
+  cli:
+    object:
+      description: 按内容复用私有 R2 对象，支持混合文件清单
+      help: |
+        put 按路径准备当前文件，使用 --profile 选择用户配置（默认 default），根目录默认当前目录。
+        check、prepare 和 url 使用环境绑定。用 ≤512 KiB 的 UTF-8 JSON/YAML 清单指定版本，- 表示标准输入。
+        清单内的原件路径相对于 OBJECT_STORE_ROOT。check 仅检查本机。prepare 和按文件出链可能上传。
+        url 也接受 put 或 prepare 的完整结果；按引用出链只复查对象。
+        示例：{"files":[{"path":"reports/day.csv","sha256":"<64 位十六进制摘要>"}]}
+      commands:
+        put <paths...>:
+          call: ./actions.ts#put
+          options:
+            profile: {type: string, description: 用户存储配置名，默认 default}
+          description: 按路径准备当前文件，去重后按需上传，返回有序引用
+          examples: [{paths: [a.png, b.csv]}]
+        check <file>: {call: ./actions.ts#checkFiles, description: 离线核对原件摘要和大小}
+        prepare <file>: {call: ./actions.ts#prepareFiles, description: 准备私有 R2 对象并返回有序引用，可能上传}
+        url <file>: {call: ./actions.ts#url, description: 用原件或对象引用出链，仅限受信管道}
+  actions:
+    check:
+      module: ./actions.ts#check
+      description: 按顺序核对相对路径和 SHA-256，返回去重统计
+      readOnly: true
+      schema: $/defs/originals
+      slots: [/files]
+      resultSchema: $/defs/summary
+      examples:
+        - files: [{path: example.txt, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}]
+    prepare:
+      module: ./actions.ts#prepare
+      description: 按清单准备私有 R2 对象，可能上传；返回统计和有序对象引用
+      schema: $/defs/originals
+      slots: [/files]
+      resultSchema: $/defs/prepared
+      examples:
+        - files: [{path: example.txt, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}]
+    resolve:
+      module: ./actions.ts#resolve
+      description: 复查同域引用并更新本地确认，必要时仅查询远端，返回引用和统计
+      slots: [/objects]
+      schema:
+        type: object
+        required: [objects]
+        properties:
+          objects:
+            type: array
+            minItems: 1
+            maxItems: 32
+            items:
+              type: object
+              required: [key, sha256, size, mediaType]
+              properties:
+                key: {type: string, minLength: 1}
+                sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+                size: {type: integer, minimum: 1, maximum: 10485760}
+                mediaType: {type: string, minLength: 3}
+              additionalProperties: false
+      resultSchema: $/defs/prepared
+      examples:
+        - objects:
+            - key: 'objects/<授权域摘要>/<内容摘要>'
+              sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
+              size: 5
+              mediaType: application/octet-stream

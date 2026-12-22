@@ -23,9 +23,10 @@
 
 准备 Node.js 24.18+ 和构建用的 Bun，运行 `node --test workflows/object-store.ts workflows/object-store-cli.ts`。只用合成输入、模拟上游和隔离索引，不接入真实 R2。
 
-- [原件与存储](../../workflows/object-store.ts)：核对版本、取消、确认期限和授权域隔离。对照 HEAD、条件 PUT 和补查次数，区分写入证据充分、缺证和冲突；核对 Node 客户端签名及整批去重。
-- [命令与动作](../../workflows/object-store-cli.ts)：在构建目录核对随包样例、配置隔离、按路径或清单 `share`、按回执 `url` 和失败输出。用 JR 内容目录保存的附件引用调用 `prepare`，移走原件后用回执调用 `resolve`。
+- [原件与存储](../../workflows/object-store.ts)：核对版本、取消、确认期限、授权域隔离和同批去重。对照 HEAD、条件 PUT 和补查次数，区分写入证据充分、缺证和冲突。
+- [命令、动作与 Node 客户端](../../workflows/object-store-cli.ts)：在构建目录验证随包样例、配置隔离、`share`、`url`、失败输出和 `access.mjs` 签名。用 JR 内容目录中的附件引用调用 `prepare`，移走原件后用回执调用 `resolve`。
 
-**验证 JR 实际补件**：在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。将回执中的 `{sha256, size}` 填入[附件引用示例](../../plugins/object-store/integration.md#传递原件和引用)的 `defs.source`，用 `check` 核对两个位置只有一份内容。要离线复查，按[命令与动作工作流](../../workflows/object-store-cli.ts)在隔离索引中预置同域确认，再用 `prepare` 取得两个位置的回执，移走测试原件后用 `resolve` 核对原顺序。
+另按改动选择手动验收：
 
-**单独验收插件包**：在临时插件源码副本[恢复依赖并打包](../../plugins/object-store/integration.md#接入插件包)，按[插件包验收](../distribution/package.md#打包与验收)移开临时作者目录。在独立使用方从 PATH 排除 Bun，再安装、改名挂载并离线检查。核对 `$store.check` 的去重统计；用模拟确认和测试凭据调用[Node 发送端](../../plugins/object-store/integration.md#在受信-node-进程内出链)，验证 `access.mjs` 能读取随包的 `index/*.sql`。只核对链接的目标、有效期和签名字段，不输出链接。
+- **JR 实际补件**：在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。按[动作示例](../../plugins/object-store/integration.md#传递原件和引用)绑定内容目录，把 `defs.source` 换成回执中的 `{sha256, size}`。`$store.check` 应返回 `files: 2`、`distinct: 1`，`bytes` 等于附件大小。
+- **独立插件包**：在临时源码副本[打包](../../plugins/object-store/integration.md#从源码打包)，[移开临时作者目录](../distribution/package.md#打包与验收)。在独立使用方从 PATH 排除 Bun，按[接入示例](../../plugins/object-store/integration.md#接入插件包)安装、改名挂载并核对离线结果。用模拟确认和测试凭据调用[Node 发送端](../../plugins/object-store/integration.md#在受信-node-进程内出链)，验证包内 `access.mjs` 能读取 `index/*.sql`。只核对链接的目标、有效期和签名字段，不输出链接。

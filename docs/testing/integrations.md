@@ -18,3 +18,14 @@
 | 取帧、图像计算、音频测量与重绘 | [`node workflows/media-tools.ts`](../../workflows/media-tools.ts) 在临时项目用合成片段验证时点、分区和数据重用。按[各插件说明](../../plugins/README.md#可选项目)准备 Python、FFmpeg、Pillow、NumPy、OpenCV 和 Matplotlib；绘图可单独指定 `PLOT_KIT_PYTHON` |
 
 用同一组合成媒体对照进程复用时，见[四类媒体复验与成本](../resources/native-process-cost.md)。
+
+## 私有 R2 对象存储
+
+准备 Node.js 和 Bun，运行 `node --test workflows/object-store.ts workflows/object-store-cli.ts`。使用合成输入和隔离索引，不需要云端凭据。
+
+- [存储与引用](../../workflows/object-store.ts)：模拟 HEAD 和条件 PUT，核对同键复查、确认期限、授权域隔离和签名。
+- [命令与动作](../../workflows/object-store-cli.ts)：在构建目录核对随包样例、配置隔离和错误输出。用 JR 内容目录保存的附件引用调用 `prepare`，移走原件后用回执调用 `resolve`。存储确认由临时索引模拟。
+
+要验证实际补件，在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。将收到的 `{sha256, size}` 填入[附件引用示例](../../plugins/object-store/integration.md#传递原件和引用)的 `defs.source`，用 `check` 核对两个位置只有一份内容。离线复查时，按上述工作流预置隔离索引的模拟确认，再用 `prepare` 取得两个位置的回执，移走测试原件后用 `resolve` 核对原顺序。
+
+单独交付时，在临时插件源码副本用 `global-jr install --project .` 恢复依赖，按[插件包验收](../distribution/package.md#打包与验收)运行 `global-jr pack ../object-store.tgz`。移开临时作者目录后，在独立使用方[改名挂载并离线检查](../../plugins/object-store/integration.md#接入插件包)，再核对 `$store.check` 和[发送端](../../plugins/object-store/integration.md#在受信-bun-进程内出链)能否读取各自的随包资源。

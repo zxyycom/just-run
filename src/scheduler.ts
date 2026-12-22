@@ -376,12 +376,23 @@ export function createScheduler(
     return () => listeners.delete(listener);
   }
 
-  function canReorder(batchId: string, id: string, status?: CallStatus) {
+  function canReorder(batchId: string, id: string, status?: CallStatus, mode: "order" | "pause" = "order") {
     expireDue();
+    if (mode === "pause") {
+      // 插队会一起阻塞嵌套申请。根票即使未占额度，也不能把持有资源的子调用锁在插队批之后。
+      for (const key of affectedCalls(JSON.stringify([batchId, id]))) {
+        const entry = state.get(key);
+        if (entry?.status === "running" && Object.values(entry.task.uses).some(n => n > 0)) return false;
+      }
+    }
     for (const key of targets(batchId, id)) {
       if (items.get(key)!.path.length !== 2) continue;
       const entry = state.get(key)!;
-      if (entry.status === "running") return status === "running" && !!state.pendingUsage(key);
+      if (entry.status === "running") {
+        const request = state.pendingUsage(key);
+        if (status !== "running" || !request) return false;
+        return mode === "order" || requests.has(request.requestId);
+      }
       return status === "queued" && (entry.status === "pending" || entry.status === "paused");
     }
     // 等待前置或尚未登记。共享调用只能从持票的原位置调整。
@@ -1003,17 +1014,22 @@ export function createScheduler(
     return owners.get(scope) ?? [];
   }
 
+  function affectedCalls(scope: string) {
+    const affected = new Set(owners.get(scope));
+    for (const key of affected) {
+      if (parents.has(key)) for (const child of targets(key)) affected.add(child);
+    }
+    for (const { key } of watching.get(scope) ?? []) affected.add(key);
+    return affected;
+  }
+
   function control(batchId: string, id: string | undefined, pause: boolean) {
     expireDue();
     const path = id === undefined ? [batchId] : [batchId, id];
     const scope = JSON.stringify(path);
     const group = blocked.get(batchId);
     if (pause === !!group?.has(id)) return;
-    const affected = new Set(owners.get(scope));
-    for (const key of affected) {
-      if (parents.has(key)) for (const child of targets(key)) affected.add(child);
-    }
-    for (const { key } of watching.get(scope) ?? []) affected.add(key);
+    const affected = affectedCalls(scope);
     const suspended = !pause && waiting.size ? [...affected].filter(key => waiting.has("call:" + key) && isBlocked(key)) : [];
     if (pause) include(blocked, batchId, id);
     else exclude(blocked, batchId, id);

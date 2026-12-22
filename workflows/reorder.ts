@@ -43,7 +43,12 @@ await writeFile(file("dynamic.mjs"), `
     return execute(id, ctx);
   }
   async function execute(id, ctx) {
-    await ctx.requestUsage({ gpu: 1 }, { id: "wait:" + id, timeoutMs: 60000 });
+    try {
+      await ctx.requestUsage({ gpu: 1 }, { id: "wait:" + id, timeoutMs: 60000 });
+    } catch (error) {
+      if (error.code === "cancelled") return "withdrawn";
+      throw error;
+    }
     if (id === "current") {
       if (!ctx.signal.aborted) await once(ctx.signal, "abort");
       ctx.signal.throwIfAborted();
@@ -175,6 +180,68 @@ try {
   await host.control("G", "resume", "three");
   await until(s => s.items.some(row => row.batchId === "G" && row.id === "three" && row.status === "succeeded"));
   assert.match(await readFile(file("ran"), "utf8"), /new:G3;$/);
+
+  // 同一池中既有初次票也有在等的动态申请。插队不能靠优先级或停整个池代替暂停范围。
+  await host.manage("pause-limit", { name: "gpu" });
+  const h = await host.submit("H", { tasks: [
+    dynamic("one", "H1"), job("two", "H2"), job("three", "H3"), job("four", "H4"), dynamic("withdraw", "H5"), job("free", "free"),
+  ] });
+  const i = await host.submitHeld("I", { tasks: [job("first", "I1"), job("last", "I2")] });
+  await host.control("I", "pause", "last");
+  const preview = await until(s => s.items.filter(row => row.batchId === "H" && row.request?.status === "paused").length === 2);
+  const items = ["two", "one", "three", "four", "withdraw"];
+  const insert = {
+    batchId: i.id, submissionId: i.submissionId, revision: preview.orderRevision,
+    order: [ref("I", "first"), ...items.map(id => ref("H", id))],
+    pause: { batchId: h.id, submissionId: h.submissionId, items },
+  };
+  const activate = (intent: typeof insert) => host.manage("activate", intent);
+  await assert.rejects(activate({ ...insert, revision: insert.revision - 1 }), { statusCode: 409 });
+  await assert.rejects(activate({ ...insert, pause: { ...insert.pause, submissionId: "stale" } }), { statusCode: 409 });
+  await assert.rejects(activate({ ...insert, order: insert.order.slice(0, 2) }), { statusCode: 400 });
+  assert.equal((await inspect()).orderRevision, insert.revision);
+  assert.equal((await host.query("I")).activation?.status, "held");
+  assert(!(await host.query("H")).items.some(row => row.status === "paused"));
+
+  const committed = insert.revision + 1;
+  for (const result of await Promise.all([activate(insert), activate(insert)])) {
+    assert.partialDeepStrictEqual(result, { id: "I", activation: {
+      status: "active", orderRevision: committed, pause: { ...insert.pause, status: "waiting" },
+    } });
+  }
+  await host.control("H", "pause", "three");
+  await host.control("H", "stop", "four");
+  assert.deepEqual(await host.manage("cancel-usage", { id: "wait:H5" }), { id: "wait:H5", status: "cancelled" });
+  await until(s => s.items.some(row => row.batchId === "H" && row.id === "withdraw" && row.status === "succeeded"));
+  await host.control("H", "pause");
+  const later = [ref("I", "first"), ref("H", "one"), ref("H", "two")];
+  await host.manage("reorder", { revision: committed, order: later });
+  await host.close();
+  host = await openHost(config);
+  await assert.rejects(activate({ ...insert, revision: committed + 1 }), { statusCode: 409 });
+  await activate(insert);
+  await host.control("H", "resume");
+  await host.manage("resume-limit", { name: "gpu" });
+  await until(s => s.items.some(row => row.batchId === "H" && row.id === "free" && row.status === "succeeded"));
+  assert.match(await readFile(file("ran"), "utf8"), /new:I1;new:free;$/);
+  assert.partialDeepStrictEqual(await host.query("H"), { items: [{ id: "one", status: "paused", pausedBy: ["I"] }] });
+  // 停掉插队批最后一项也是结算。自动回接不能解掉后加的整批暂停，手动整批恢复也要保留逐项暂停。
+  await host.control("H", "pause");
+  await host.control("I", "stop", "last");
+  await host.close();
+  host = await openHost(config);
+  const returned = await host.query("H");
+  assert.deepEqual(returned.items.map(row => row.status), ["paused", "paused", "paused", "cancelled", "done", "done"]);
+  assert.partialDeepStrictEqual(returned.items[4], { result: "withdrawn" });
+  assert.partialDeepStrictEqual(await activate(insert), { activation: { pause: { status: "released" } } });
+  assert.partialDeepStrictEqual(await inspect(), { orderRevision: committed + 1, order: later });
+  await host.control("H", "resume");
+  await until(s => s.items.filter(row => row.batchId === "H" && row.status === "succeeded").length === 4);
+  assert.match(await readFile(file("ran"), "utf8"), /H1;new:H2;$/);
+  assert.deepEqual((await host.query("H")).items.map(row => row.status), ["done", "done", "paused", "cancelled", "done", "done"]);
+  await host.control("H", "resume", "three");
+  await until(s => s.items.some(row => row.batchId === "H" && row.id === "three" && row.status === "succeeded"));
+  assert.match(await readFile(file("ran"), "utf8"), /new:H3;$/);
   console.log(await readFile(file("ran"), "utf8"));
 } finally {
   await host.close();

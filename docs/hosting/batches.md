@@ -6,6 +6,7 @@
 | --- | --- |
 | 提交和查询 | [选连接](#准备与连接) → [用终端提交](#提交新批次)或[用动作提交](#用动作提交和查询) → [按回执处理](#根据回执继续) |
 | 先交请求，稍后再派发 | [提交待激活批次](#待激活) → [管理员激活](management.md#激活待派发批次) |
+| 让指定旧项等新批结算 | [插队激活](management.md#插队激活) → [核对回接](#插队后核对回接) |
 | 第一次试跑 | [本机计数服务](#本机示例) · [一次提交有前置关系的任务](#一次提交有前置关系的任务) |
 | 传文件或取结果 | [核准本机输入](files.md#授权本机附件) · [按摘要取件](files.md#按摘要取件) |
 | 沿用项目命令或在自己的进程执行 | [将原命令绑定到实例](../execution/overview.md#将原命令绑定到实例) · 受信管理程序[只申请共享额度](limits.md#在外部进程执行只申请共享额度) |
@@ -50,7 +51,7 @@ global-jr batch wait hello-1
 
 ### 待激活
 
-需要先交齐请求、核准后才派发时，先向部署方确认目标服务支持待激活，再上传附件或提交。仅凭 `health.version` 不能确认。服务不支持时停止，**不要先普通提交再暂停**，动作可能已经启动。
+需要先交齐请求、核准后才派发时，用 `--held`。凡是依赖接管身份或待激活流程，都要在上传附件或提交前请管理员[核对目标服务的 `admissionVersion`](management.md#检查目标服务)。无法确认时停止，**不要先普通提交再暂停**，动作可能已经启动。
 
 沿用[本机计数服务](#本机示例)，给这次请求选一个未用过的提交号 `B`：
 
@@ -83,10 +84,19 @@ global-jr batch status --config .local/service.yaml B
 | 项的 `status` | 怎样处理 |
 | --- | --- |
 | `queued`、`running` | 看插件报告的 `progress` 和 `reasons`。额度限制看 `scope`（`shared` 或 `batch`）；`paused: true` 时请管理员[查暂停的池](limits.md#查额度和等待)。依赖停发时 `reasons` 可为空，另[查 `faults`](recovery.md#管理员恢复) |
-| `paused` | 手动暂停用 `resume trial second` 或整批 `resume trial`。若 `activation.status` 为 `held`，按[待激活](#待激活)处理，`resume` 不能代替激活 |
+| `paused` | 手动暂停用 `resume trial second` 或整批 `resume trial`。另查[待激活](#待激活)的 `activation.status` 和[插队暂停](#插队后核对回接)的 `items[].pausedBy`；`resume` 只解除对应的手动暂停 |
 | `unconfirmed` | 保留原提交号，核对绑定和[接续依据](recovery.md#中断后核对)。拒绝 `rerun` 和整批清理 |
 | `done` | 读取 `result`，需要文件时[按摘要取件](files.md#按摘要取件) |
 | `failed`、`cancelled` | 已失败或已取消。重跑前先确认允许再次外发 |
+
+### 插队后核对回接
+
+[插队激活](management.md#插队激活)让旧批 A 的指定项等新批 B **全部结算**。回接是宿主自动解除这一次暂停，客户端不必在线。按原号查两批：
+
+- **B**：`activation.orderRevision` 是激活时改序后的修订，不一定是当前修订。`activation.pause` 记录 A 的接管身份和项名。看 `activation.pause.status`：`waiting` 表示仍在等待，`released` 表示已回接。即使 B 有失败项，也要等每项都为 `done`、`failed` 或 `cancelled`；`unconfirmed` 不算结算。回接前不能清理两批。
+- **A**：`items[].pausedBy` 列出仍暂停该项的插队批号。B 回接只移除 B，不解除其他插队、手动暂停、池暂停或依赖停发，也不恢复已撤销的申请、已停止的项或旧顺序。
+
+若 B 一直未确认，按[中断后核对](recovery.md#中断后核对)查原单。不要拿子调用结果代替父项结算。
 
 ### 前置项尚未结束或已失败
 

@@ -97,7 +97,7 @@ exports:
                 可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
                 换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
                 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
-                activate 传 batchId、submissionId 激活待派发批次。见 docs/hosting/batches.md。
+                activate 传 batchId、submissionId 激活待派发批次。跨批改序和插队见 docs/hosting/management.md。
                 manage lease 仅协调外部额度，见 docs/hosting/limits.md。
                 observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
                 用 --file 传文件或标准输入。预览和确认步骤见随版 docs/service/attachments.md。

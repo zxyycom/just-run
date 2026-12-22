@@ -115,8 +115,7 @@ try {
   await assert.rejects(connect({ connect: listen }), { statusCode: 401 });
   const client = await connect(user);
   const manager = await connect(admin);
-  const info = await manager.manage("inspect");
-  assert(object(info) && !Object.hasOwn(info, "admissionVersion"));
+  assert.partialDeepStrictEqual(await manager.manage("inspect"), { admissionVersion: 1 });
   await manager.manage("pause-limit", { name: "cpu" });
   await assert.rejects(client.manage("resume-limit", { name: "cpu" }), { statusCode: 403 });
   await assert.rejects(client.manage("set-limit", { name: "cpu", value: 2 }), { statusCode: 403 });
@@ -176,7 +175,6 @@ try {
   const restored = await startup();
   assert.deepEqual(await restored.control("later", "resume"), held);
   await assert.rejects(restored.manage("activate", { ...activation, submissionId: "wrong" }), { statusCode: 409 });
-  await assert.rejects(restored.manage("activate", { ...activation, revision: 0, order: [] }), { statusCode: 400 });
   assert.partialDeepStrictEqual(await restored.manage("activate", activation), { activation: { status: "active" } });
   const completed = await restored.wait("later", AbortSignal.timeout(5000));
   assert.partialDeepStrictEqual(completed, { status: "done", items: [{ result: 105 }] });

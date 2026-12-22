@@ -16,24 +16,50 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 | `plugins`、`attachments` | 核对动作的 `active`（新提交选用）和 `available`（已加载），按接入名、修订和动作列表[选择换版方式](#激活项目动作) |
 | `subscriptions`、`triggers` | 查动态订阅名、规则进度和 `lastId`，据此[查看触发结果或暂停规则](events.md#控制规则和批次) |
 | `limits`、`usage`、`pausedLimits`、`items` | [查额度和等待](limits.md#查额度和等待)，区分调度记录和批次回执。业务留在外部进程时用 [`lease`](limits.md#在外部进程执行只申请共享额度) |
+| 顶层 `admissionVersion` | 依赖接管身份、[待激活](batches.md#待激活)或[插队](#插队激活)时，在上传附件或提交前确认值为数字 `1`。它表示普通和待激活回执都有 `submissionId`，且支持 `submitHeld` 和带改序、暂停的 `activate`。查询失败、缺失或值不符时停止；`health.version` 和调度快照中的同名字段都不能代替 |
 | `orderRevision`、`order` | 核对当前优先列表及修订，用 [`reorder` 跨批调整派发顺序](#跨批调整派发顺序) |
 | `faults` | 按依赖核对停发状态。排除故障后用 [`restore-fault`](recovery.md#管理员恢复) 恢复 |
 
-管理命令沿用同一连接。对象参数可用 [`--file` 传文件或标准输入](../service/instances.md#管理输入和受限上报)，下文用 PowerShell 7.4+。
+管理员也可用 `client.manage("inspect")` 或 `POST /manage/inspect`（正文 `{}`）。管理命令沿用同一连接。对象参数可用 [`--file` 传文件或标准输入](../service/instances.md#管理输入和受限上报)，下文用 PowerShell 7.4+。
 
 ## 激活待派发批次
 
-只有管理员能激活[待激活批次](batches.md#待激活)。先核对目标实例、原提交回执和放行范围。激活只接受 `batchId` 和 `submissionId`，不接受 `revision`、`order` 或 `pause`。需要同时改序或暂停其他项时停止，不要拆成多次操作。
+只有管理员能激活[待激活批次](batches.md#待激活)。先[检查目标服务](#检查目标服务)，再按需要准备**一份**激活意向：只放行用下面的两个身份字段；同时改序或暂停旧项时，先按[插队激活](#插队激活)补齐字段，再执行第 2 步。
 
 1. 查原号，确认当前回执与保存的接管身份相符、`activation.status` 仍为 `held`。把 `{"batchId":"B","submissionId":"替换为原回执中的值"}` 保存为 `intent.json`，两项分别取自原回执的 `id` 和 `submissionId`。
 2. 沿用原连接执行 `global-jr service manage --config .local/service.yaml activate --file intent.json`。同一对象可传给管理员的 `client.manage("activate", intent)`、进程内的 `host.manage("activate", intent)` 或 `POST /manage/activate`。普通用户请求激活返回 403。
 3. 宿主核实原绑定仍可用且允许启动，保存激活意向后才派发。返回的是**该批次的回执**。核对 `id`、`submissionId` 和 `activation.status`（应为 `active`）；这只表示已放行，仍须按[各项状态](batches.md#根据回执继续)判断获配与完成。
 
-**激活回包丢失**：先查原号和接管身份。`activation.intentDigest` 标识已生效的意向；原样重放只返回当前回执。接管身份不符、并非待激活提交或激活前已停止过任一项时返回 409，不要改用新身份重试。
+**激活回包丢失**：先查原号、接管身份和 `inspect`。保存完整的 `intent.json`；`activation.intentDigest` 标识生效的意向（忽略对象键顺序，保留数组顺序）。原样重放只返回当前回执，不会覆盖后续改序。更改已生效的意向、接管身份不符、并非待激活提交或激活前已停止过任一项都报 409。不要自动换号或套用最新修订。
+
+### 插队激活
+
+**激活并改序**：在激活意向中同时加上 `revision`（取 `inspect.orderRevision`）和 `order`（[完整优先列表](#跨批调整派发顺序)）。不传 `pause` 时，旧项不必等新批结算。
+
+**激活、改序并暂停旧项**：要让旧项等新批结算，再加 `pause`。只能选另一批已入队的任务；用原回执核对两批的 `id` 和 `submissionId`。列出旧批中要暂停的顶层项名，`items` 非空、无重复，每一项都要出现在本次 `order` 中。
+
+例如，当前修订为 3，仅优先新批 B 的 `default` 和旧批 A 的 `second`，且让后者等 B 结算。将示例值换成核准的修订、范围和接管身份，作为上面第 2 步的 `intent.json`：
+
+```json
+{
+  "batchId": "B", "submissionId": "替换为B的接管身份",
+  "revision": 3,
+  "order": [{"batchId": "B", "id": "default"}, {"batchId": "A", "id": "second"}],
+  "pause": {"batchId": "A", "submissionId": "替换为A的接管身份", "items": ["second"]}
+}
+```
+
+**哪些项能暂停**：可选仍在等前置、尚未启动或初次票仍在排队的项。运行中的根调用须有已接回、仍在等待的[动态申请](limits.md#查额度和等待)。正在异步求键但还没有根票、已获配而未等新额度、停止中、已结算或待核对的项都不能选。
+
+宿主还会检查暂停涉及的所有运行票，包括嵌套调用、关联组合子批和共享等待位置。**只要有一张票仍持有正额度就拒绝**，即使根票不占额度或 B 不需要同一种资源。例如子调用持有 CPU 等 GPU，暂停它可能让 B 等不到 CPU。归还 CPU 后仍需重新核对等待状态。
+
+只提交一次 `activate`，不要先暂停或改序。宿主重新校验后把暂停、改序和激活一起保存。暂停范围格式错误或未列入 `order` 报 400，目标不存在报 404，修订过期或旧项已不适合暂停报 409。首次激活校验失败时三项都不生效，B 仍待激活。成功后[按两批回执核对回接](batches.md#插队后核对回接)。
+
+暂停限制新派发和新增占用，不抢占在途工作。[共享调用](../plugins/binding.md#嵌套调用与复用)仍可为其他未暂停的等待者执行。JR 的等待记录不能证明上游未受理，遇到[求键中断](recovery.md#中断后核对)须核对父项。
 
 ## 跨批调整派发顺序
 
-管理员用 `reorder` **替换整个服务的优先列表**。它决定就绪项竞争额度的先后，不能保证整批依次完成。需要等 B 结算才继续派发 A 时，先[暂停 A](batches.md#暂停停止和重跑)，核对未结项，待 B 结算后再恢复 A。已获配的工作继续执行。
+管理员用 `reorder` **替换整个服务的优先列表**。它决定就绪项竞争额度的先后，不能保证整批依次完成。需要 A 的指定项等 B 结算时，用[插队激活](#插队激活)。普通改序不暂停旧项，也不要求它们先归还已持有的额度。
 
 1. 沿用原连接执行 `global-jr service manage --config .local/service.yaml inspect`，查 `orderRevision` 和 `order`。同时查各批回执，保留仍需优先的其他批次项。
 2. 按 `batchId` 和顶层项 `id` 列出希望优先的项。可选尚在等[前置](batches.md#前置项尚未结束或已失败)或初次派发的项，以及调度票为 `running` 但[动态申请](limits.md#查额度和等待)仍是 `pending` 或 `paused` 的项。共享调用只选原持票位置，组合内部子批和外部额度申请不在此列。

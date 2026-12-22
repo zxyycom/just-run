@@ -484,19 +484,99 @@ await test("求键的只读子项未确认，重启续查成功后才执行父�
 await test("另一批同键续查成功，不重启也应交付原批结果并放行后继", () =>
   withHost("shared", (host, restart) => recover(host, restart, "shared")));
 
-await test("待激活不求键；重开后仍须显式激活，停止和清理复用批号都使原意向失效", () =>
-  withHost("stale", async (host, restart) => {
+await test("激活前不求键；插队批失败和嵌套受理未决并存，重开查实后无人操作也回接", () =>
+  withHost("insert", async (host, restart) => {
     const request = { tasks: [
-      { id: "parent", run: { $keyed: { id: "parent", from: { $read: { id: "lookup" } } } } },
+      { id: "parent", run: { $keyed: { id: "parent", from: { $read: { id: "remote" } } } } },
+      ...tasks("rejected"),
     ] };
-    const b = await host.submitHeld("B", request);
+    const held = await host.submitHeld("B", request);
     host = await restart();
-    assert.deepEqual(await host.submitHeld("B", request), b);
-    assert.deepEqual(await host.control("B", "resume"), b);
+    assert.deepEqual(await host.submitHeld("B", request), held);
+    assert.partialDeepStrictEqual(await host.manage("inspect", {}), { usage: { cpu: 0, gpu: 0 } });
+    const finishOld = hold("in-flight");
+    const old = await host.submit("A", {
+      tasks: tasks("in-flight", "later"), schedule: { relations: { later: { observes: ["in-flight"] } } },
+    });
+    await waitFor("in-flight");
     const before = await host.manage("inspect", {});
     assert("orderRevision" in before);
     assert(!before.items.some(row => row.batchId === "B"));
-    assert.deepEqual(starts, []);
+    assert.deepEqual(starts, ["in-flight"]);
+
+    const reject = hold("rejected"), interrupt = hold("remote");
+    const intent = {
+      batchId: "B", submissionId: held.submissionId, revision: before.orderRevision,
+      order: [{ batchId: "B", id: "parent" }, { batchId: "A", id: "later" }],
+      pause: { batchId: "A", submissionId: old.submissionId, items: ["later"] },
+    };
+    await host.manage("activate", intent);
+    await waitFor("remote", "rejected");
+    // 尚无根票时子调用已在途。暂停新工作，不能把接续原单也挡在暂停外。
+    await host.control("B", "pause", "parent");
+    interrupt();
+    finishOld();
+    reject("fail");
+    await receipt(host, "A", v => statuses(v)["in-flight"] === "done");
+    const pending = await receipt(host, "B", v => v.status === "unconfirmed");
+    assert.deepEqual(statuses(pending), { parent: "unconfirmed", rejected: "failed" });
+    assert.partialDeepStrictEqual(pending.activation, { pause: { status: "waiting" } });
+    assert.equal((await host.control("A", "resume", "later")).status, "paused");
+
+    const confirm = hold("resume:ticket-remote");
+    host = await restart();
+    await waitFor("resume:ticket-remote");
+    assert(!starts.includes("later"));
+    const unsubscribe = host.subscribe(async () => {
+      const state = await host.manage("inspect", {});
+      if ("items" in state && state.items.some(row => row.action === "keyed" && row.status === "paused")) {
+        signal("root-paused").resolve();
+      }
+    });
+    try {
+      confirm();
+      await waitFor("root-paused");
+      assert(!starts.includes("parent"));
+    } finally {
+      unsubscribe();
+    }
+    await host.control("B", "resume", "parent");
+    await waitFor("later");
+    const settledB = await host.manage("activate", intent);
+    assert.partialDeepStrictEqual(settledB, { status: "failed", activation: { pause: { status: "released" } } });
+    await receipt(host, "A");
+    assert.deepEqual(starts.slice(3), ["resume:ticket-remote", "parent", "later"]);
+  }));
+
+await test("预览后旧项进入嵌套求键、获配或结算，旧激活意向均不能拦截原单", () =>
+  withHost("stale", async host => {
+    const unlock = hold("prepare"), keyed = hold("lookup"), finish = hold("existing");
+    const a = await host.submit("A", {
+      tasks: [...tasks("prepare"), { id: "existing", run: { $keyed: { id: "existing", from: { $read: { id: "lookup" } } } } }],
+      schedule: { relations: { existing: { dependsOn: ["prepare"] } } },
+    });
+    const request = { tasks: tasks("later") };
+    const b = await host.submitHeld("B", request);
+    const intent = {
+      batchId: b.id, submissionId: b.submissionId, revision: 0,
+      order: [{ batchId: b.id, id: "later" }, { batchId: a.id, id: "existing" }],
+      pause: { batchId: a.id, submissionId: a.submissionId, items: ["existing"] },
+    };
+    async function stale() {
+      await assert.rejects(host.manage("activate", intent), { statusCode: 409 });
+      assert.partialDeepStrictEqual(await host.manage("inspect", {}), { orderRevision: 0, order: [] });
+      assert.deepEqual(await host.query("B"), b);
+    }
+    unlock();
+    await waitFor("lookup");
+    await stale();
+    keyed();
+    await waitFor("existing");
+    await stale();
+    finish();
+    await receipt(host, "A");
+    await stale();
+    assert.deepEqual(starts, ["prepare", "lookup", "existing"]);
 
     await host.control("B", "stop");
     const plain = { batchId: b.id, submissionId: b.submissionId };
@@ -505,9 +585,37 @@ await test("待激活不求键；重开后仍须显式激活，停止和清理�
     const replacement = await host.submitHeld("B", request);
     await assert.rejects(host.manage("activate", plain), { statusCode: 409 });
     assert.deepEqual(await host.query("B"), replacement);
-    const intent = { batchId: replacement.id, submissionId: replacement.submissionId };
-    await host.manage("activate", intent);
-    const done = await receipt(host, "B");
-    assert.deepEqual(await host.manage("activate", intent), done);
-    assert.deepEqual(starts, ["lookup", "parent"]);
+  }));
+
+await test("两次插队覆盖同一旧项，最后一批结算与回接之间关闭，重启只补剩余动作", () =>
+  withHost("overlap", async (host, restart) => {
+    await host.manage("pause-limit", { name: "cpu" });
+    const old = await host.submit("A", { tasks: tasks("old") });
+    const finish = hold("C");
+    for (const [revision, batchId] of ["B", "C"].entries()) {
+      const { submissionId } = await host.submitHeld(batchId, { tasks: tasks(batchId) });
+      await host.manage("activate", {
+        batchId, submissionId, revision, order: [{ batchId: old.id, id: "old" }],
+        pause: { batchId: old.id, submissionId: old.submissionId, items: ["old"] },
+      });
+    }
+    await host.manage("resume-limit", { name: "cpu" });
+    await waitFor("C");
+    await receipt(host, "B");
+    assert.partialDeepStrictEqual(await host.query("A"), { status: "paused", items: [{ pausedBy: ["C"] }] });
+    const unsubscribe = host.subscribe(({ kind }) => {
+      if (kind === "settle") signal("closed").resolve(host.close());
+    });
+    try {
+      finish();
+      await waitFor("closed");
+    } finally {
+      unsubscribe();
+    }
+    assert.deepEqual(starts.toSorted(), ["B", "C"]);
+    host = await restart();
+    await waitFor("old");
+    await receipt(host, "A");
+    assert.deepEqual(starts.toSorted(), ["B", "C", "old"]);
+    assert.partialDeepStrictEqual(await host.query("C"), { activation: { pause: { status: "released" } } });
   }));

@@ -8,12 +8,24 @@
     "activation": {
       "type": "object",
       "required": ["status"],
+      "dependencies": { "pause": ["orderRevision"] },
       "if": { "properties": { "status": { "const": "active" } } },
       "then": { "required": ["intentDigest"] },
       "else": { "maxProperties": 1 },
       "properties": {
         "status": { "enum": ["held", "active"] },
-        "intentDigest": { "type": "string", "minLength": 1 }
+        "intentDigest": { "type": "string", "minLength": 1 },
+        "orderRevision": { "type": "integer", "minimum": 1 },
+        "pause": {
+          "type": "object",
+          "required": ["batchId", "submissionId", "items", "status"],
+          "properties": {
+            "batchId": { "type": "string", "minLength": 1 },
+            "submissionId": { "type": "string", "minLength": 1 },
+            "items": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+            "status": { "enum": ["waiting", "released"] }
+          }
+        }
       }
     },
     "status": { "enum": ["queued", "running", "paused", "done", "failed", "cancelled", "unconfirmed"] },
@@ -26,6 +38,7 @@
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "status": { "$ref": "#/properties/status" },
+          "pausedBy": { "type": "array", "items": { "type": "string", "minLength": 1 } },
           "result": true,
           "error": { "type": "string" }
         },

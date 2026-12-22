@@ -14,6 +14,7 @@
 | 跨进程协调 | [`node workflows/entrypoints-service.ts`](../../workflows/entrypoints-service.ts) 查默认与具名实例、拒绝和断线续查；[`node workflows/external-lease.ts`](../../workflows/external-lease.ts) 查两个外部进程与托管任务争用同一池、撤销、降额与重启归还 |
 | 组合与授权 | [`node workflows/resource-policy.ts`](../../workflows/resource-policy.ts) 查映射、汇合和批内限制；[`node workflows/host-bindings.ts`](../../workflows/host-bindings.ts) 查激活时的越权、溢出和换版隔离，Windows 需能在临时目录创建目录联接 |
 | 等待与控制 | [`node workflows/scheduled.ts`](../../workflows/scheduled.ts) 查旧通知接口和共享等待者；[`node workflows/quota-usage.ts`](../../workflows/quota-usage.ts) 查优先级、互等、撤销与降额；[`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 从管理入口查暂停、撤销和组合子批 |
+| [跨批改序](../hosting/management.md#跨批调整派发顺序) | [`node workflows/reorder.ts`](../../workflows/reorder.ts) 用临时宿主核对初次派发、动态申请和前置放行后的执行顺序，检查并发冲突、暂停、重开和旧绑定 |
 | 实例与动作共池 | [`node workflows/instance-usage.ts`](../../workflows/instance-usage.ts) 查共享、取消、关闭和未确认释放。另用[包外消费](runtime.md#打包和消费-node-库)验收公开类型和示例 |
 
 ## 验证同批关系

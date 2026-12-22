@@ -16,9 +16,32 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 | `plugins`、`attachments` | 核对动作的 `active`（新提交选用）和 `available`（已加载），按接入名、修订和动作列表[选择换版方式](#激活项目动作) |
 | `subscriptions`、`triggers` | 查动态订阅名、规则进度和 `lastId`，据此[查看触发结果或暂停规则](events.md#控制规则和批次) |
 | `limits`、`usage`、`pausedLimits`、`items` | [查额度和等待](limits.md#查额度和等待)，区分调度记录和批次回执。业务留在外部进程时用 [`lease`](limits.md#在外部进程执行只申请共享额度) |
+| `orderRevision`、`order` | 核对当前优先列表及修订，用 [`reorder` 跨批调整派发顺序](#跨批调整派发顺序) |
 | `faults` | 按依赖核对停发状态。排除故障后用 [`restore-fault`](recovery.md#管理员恢复) 恢复 |
 
 管理命令沿用同一连接。对象参数可用 [`--file` 传文件或标准输入](../service/instances.md#管理输入和受限上报)，下文用 PowerShell 7.4+。
+
+## 跨批调整派发顺序
+
+管理员用 `reorder` **替换整个服务的优先列表**。它决定就绪项竞争额度的先后，不能保证整批依次完成。需要等 B 结算才继续派发 A 时，先[暂停 A](batches.md#暂停停止和重跑)，核对未结项，待 B 结算后再恢复 A。已获配的工作继续执行。
+
+1. 沿用原连接执行 `global-jr service manage --config .local/service.yaml inspect`，查 `orderRevision` 和 `order`。同时查各批回执，保留仍需优先的其他批次项。
+2. 按 `batchId` 和顶层项 `id` 列出希望优先的项。可选尚在等[前置](batches.md#前置项尚未结束或已失败)或初次派发的项，以及调度票为 `running` 但[动态申请](limits.md#查额度和等待)仍是 `pending` 或 `paused` 的项。共享调用只选原持票位置，组合内部子批和外部额度申请不在此列。
+3. 将下例保存为 `order.yaml`，用查到的修订号和实际项替换示例值。假设修订为 3，只有 B 的两项和 A 的一项需要优先：
+
+```yaml
+revision: 3
+order:
+  - {batchId: B, id: one}
+  - {batchId: B, id: two}
+  - {batchId: A, id: two}
+```
+
+运行 `global-jr service manage --config .local/service.yaml reorder --file order.yaml`。程序接口用 `host.manage("reorder", { revision, order })`，HTTP 用 `POST /manage/reorder` 传同一对象。核对返回的 `orderRevision` 已加一且 `order` 与提交一致。
+
+- **顺序**：先选列表中能获配的项。若 `B/one` 暂停而 `B/two` 已就绪，后者可先获配。其余项按原优先级和排队规则竞争。改序保留暂停、原绑定、动态申请号、持有量和截止时间。用最新修订和 `order: []` 恢复默认顺序。
+- **修订**：从 0 开始，重开保留。普通结算不改修订，列表可能仍含已执行项，下次提交须剔除。清理列表引用的批次会移除对应条目并增加修订。
+- **失败**：格式错误或重复项返回 400，批次或项不存在返回 404，修订过期、目标已获配且没有等待申请、停止中或待核对返回 409。校验失败整份不生效。冲突或回包丢失时重新查 `inspect` 和原批次回执。
 
 ## 激活项目动作
 

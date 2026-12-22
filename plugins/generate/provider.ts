@@ -8,6 +8,7 @@ export type Order = {
   model: string;
   state: "queued" | "running" | "completed" | "failed" | "unknown";
   taskId?: string;
+  attempt?: string;
   expected?: number;
   reason?: string;
 };
@@ -20,15 +21,26 @@ export type Output = {
 export type Plan = {
   expected?: number;
   preview: Record<string, Json>;
-  submit(ctx: Context, order: Order, save: () => Promise<void>): Promise<Output[] | undefined>;
+  submit(ctx: Context, order: Order, save: (prepared?: Json) => Promise<void>): Promise<Output[] | undefined>;
+};
+
+// 单卡渠道在 save(prepared) 前完成补件。prepared 是可重开的小型引用，不含素材或凭据。
+export type Dispatch = { mode: "observe" } | {
+  mode: "single";
+  // 单次 open 的事件订阅由动作在本次外发/跟踪退出时清理；close 可重复调用，不撤单。
+  close?(): void;
+  beforeSend?(signal: AbortSignal, attempt: string): Promise<{ reason: string; retryMs: number } | undefined>;
+  reconcile(attempt: string, signal: AbortSignal): Promise<string>;
+  withdraw(id: string, attempt: string): Promise<void>;
 };
 
 // version 标识线路及适配器版本。原单恢复时只有相同的线路才可接续。
 export type Channel = {
   version: string;
   dependencies: string[];
-  plan(input: Record<string, Json>, root: MediaRoot, preview: boolean): Promise<Plan>;
-  query(ctx: Context, order: Order): Promise<Output[] | undefined>;
+  dispatch?: Dispatch;
+  plan(input: Record<string, Json>, root: MediaRoot, preview: boolean, prepared?: Json): Promise<Plan>;
+  query(ctx: Context, order: Order, started?: () => Promise<void>): Promise<Output[] | undefined>;
 };
 export type Provider = {
   profiles(): Promise<{ name: string; models: string[] }[]>;

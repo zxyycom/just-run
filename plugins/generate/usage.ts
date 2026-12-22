@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { object, type Context, type Json, type Quotas } from "../../src/model.ts";
 
-type Progress = { stage: "preparing"; version?: string }
+type Progress = { stage: "preparing"; version?: string; prepared?: Json }
   | { stage: "sending" | "unknown"; attempt: string }
   | { stage: "running"; id: string };
 
@@ -10,7 +10,7 @@ export async function reserve(ctx: Context, target: Quotas, progress: Progress, 
   let id: string;
   if (prior?.requestId !== undefined) {
     const saved = prior.target;
-    if (typeof prior.requestId !== "string" || !prior.requestId.trim() || !object(saved)
+    if (typeof prior.requestId !== "string" || !prior.requestId || prior.requestId !== prior.requestId.trim() || !object(saved)
       || Object.keys(saved).length !== Object.keys(target).length
       || Object.entries(target).some(([key, amount]) => saved[key] !== amount)) {
       throw new Error("生成额度申请与原目标不符，请恢复原配置");
@@ -33,7 +33,7 @@ export async function reserve(ctx: Context, target: Quotas, progress: Progress, 
     }
     const reason = error.code === "exceeded"
       ? "生成需求超过额度上限，请检查提交和在途额度"
-      : error.code === "cancelled" ? "提交额度申请已撤销" : "提交额度申请互等";
+      : error.code === "cancelled" ? "生成额度申请已撤销" : "生成额度申请互等";
     ctx.report({ stage: "failed", reason });
     return ctx.fail(reason);
   }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { rank } from "../vendor/scheduler-core/src/ready.ts";
-import { State, type Change, type Commit, type Entry, type Ticket, type Uses, type QueuedUsage } from "../vendor/scheduler-core/src/state.ts";
+import { State, type Change, type Commit, type Delta, type Entry, type Ticket, type Uses, type QueuedUsage } from "../vendor/scheduler-core/src/state.ts";
 import { nested } from "./bindings.ts";
 import { isStringArray, object, plainObject, type Admission, type CallStatus, type Dispatch, type Invocation, type Json, type Lease,
   readQuotas, type Quotas, type Registry, type Schedule, type Task, type UsageCancellation, type UsageOptions } from "./model.ts";
@@ -100,6 +100,10 @@ export function createScheduler(
   const items = new Map<string, Item>();
   // 清理和查询只认原调用；暂停和恢复还要考虑其他批次的当前等待位置。
   const owners = new Map<string, Set<string>>();
+  // 按原批次和顶层项标识，而非登记时间；后续满足依赖的项也能使用同一顺序。
+  const preferred = new Map<string, number>();
+  const incoming = new Map<string, Uses>();
+  let handoff: ((batchId: string, id: string, succeeded: boolean) => void) | undefined;
   const watching = new Map<string, Set<Position>>();
   // 每批单独清理，undefined 代表暂停整个批次，其他成员是单项暂停。
   const blocked = new Map<string, Set<string | undefined>>();
@@ -133,6 +137,7 @@ export function createScheduler(
 
   function register(key: string, item: Item) {
     items.set(key, item);
+    if (incoming.size && item.path.length === 2) incoming.delete(JSON.stringify(item.path));
     for (const scope of scopes(item.path)) include(owners, scope, key);
   }
 
@@ -371,6 +376,110 @@ export function createScheduler(
     return () => listeners.delete(listener);
   }
 
+  function canReorder(batchId: string, id: string, status?: CallStatus) {
+    expireDue();
+    for (const key of targets(batchId, id)) {
+      if (items.get(key)!.path.length !== 2) continue;
+      const entry = state.get(key)!;
+      if (entry.status === "running") return status === "running" && !!state.pendingUsage(key);
+      return status === "queued" && (entry.status === "pending" || entry.status === "paused");
+    }
+    // 等待前置或尚未登记。共享调用只能从持票的原位置调整。
+    return status === undefined;
+  }
+
+  function setOrder(order: readonly Pick<Item, "batchId" | "id">[], onHandoff?: typeof handoff) {
+    preferred.clear();
+    for (const { batchId, id } of order) preferred.set(JSON.stringify([batchId, id]), preferred.size);
+    handoff = onHandoff;
+    scheduleDispatch();
+  }
+
+  // 前置刚归还或整批刚恢复时，优先后继可能还在等宿主保存，尚无初次票。
+  // 只保留这次交接中能满足的声明需求；实际获配仍须经过内核。
+  function reserveStart(batchId: string, id: string, uses: Quotas) {
+    const scope = JSON.stringify([batchId, id]);
+    if (!preferred.has(scope)) return;
+    const demand = batches.get(batchId)!.uses(uses);
+    incoming.set(scope, demand);
+    return () => {
+      if (incoming.get(scope) !== demand) return;
+      incoming.delete(scope);
+      scheduleDispatch();
+    };
+  }
+
+  function preference() {
+    const reserved = new Map<string, number>();
+    function fits(target: Uses, held?: Uses) {
+      return Object.entries(target).every(([name, n]) =>
+        n - (held?.[name] ?? 0) <= remaining(quotas[name]) - (reserved.get(name) ?? 0));
+    }
+    function reserve(target: Uses, held?: Uses) {
+      for (const [name, n] of Object.entries(target)) {
+        const need = n - (held?.[name] ?? 0);
+        if (need > 0) reserved.set(name, (reserved.get(name) ?? 0) + need);
+      }
+    }
+    function accepts(key: string) {
+      const { task } = state.get(key)!;
+      const row = state.pendingUsage(key);
+      return row ? fits(row.uses, task.uses) : fits(task.uses);
+    }
+    for (const scope of preferred.keys()) {
+      const start = incoming.get(scope);
+      if (start && !Object.keys(start).some(name => pausedPools.has(name)) && fits(start)) reserve(start);
+      for (const key of owners.get(scope) ?? []) {
+        if (items.get(key)!.path.length !== 2) continue;
+        const { status, task } = state.get(key)!;
+        const row = state.pendingUsage(key);
+        if (!row) {
+          if (status === "pending" && pending.has(key) && fits(task.uses)) return (id: string) => id === key;
+          continue;
+        }
+        if (demandBlocked(key, row.uses, task.uses) || !fits(row.uses, task.uses)) continue;
+        if (requests.has(row.requestId)) {
+          if (row.status === "pending") return (id: string) => id === key;
+        } else if (attached.has(key) && !reviewAfterWait.has(row.requestId)) {
+          // 原票已接回，插件尚未按原编号接续。只保护净增量，不提前确认获配。
+          reserve(row.uses, task.uses);
+        }
+      }
+    }
+    return reserved.size ? accepts : undefined;
+  }
+
+  // 内核不允许改写运行票的优先级。只在同步选择期间摘下抢先的候选；
+  // 不撤销申请、不触碰已暂停项，恢复后才交付获配结果。
+  function admit(head: Delta<Ticket | QueuedUsage | null>) {
+    const accepts = preferred.size ? preference() : undefined;
+    const skipped: string[] = [];
+    const usages: string[] = [];
+    try {
+      while (accepts) {
+        const { change } = head;
+        if (change.kind !== "running" && change.kind !== "granted") throw new Error("调度预演未返回派发项");
+        const waiting = change.kind === "running" ? pending.has(change.id) : requests.has(change.requestId);
+        if (waiting && accepts(change.id)) break;
+        if (change.kind === "running") {
+          state.pause([change.id]);
+          skipped.push(change.id);
+        } else {
+          state.pauseUsage(change.requestId);
+          usages.push(change.requestId);
+        }
+        const next = state.admit({ preview: true });
+        if (!next) return;
+        head = next;
+      }
+      const before = head.change.kind === "granted" ? state.get(head.change.id)!.task.uses : undefined;
+      return { allocation: state.apply(head), before };
+    } finally {
+      if (skipped.length) state.resume(skipped);
+      for (const id of usages) state.resumeUsage(id);
+    }
+  }
+
   function dispatch() {
     if (!scheduled) return; // 同轮的立即增量可能已先行驱动这次分配。
     scheduled = false;
@@ -380,27 +489,25 @@ export function createScheduler(
       if (!head) return;
       const { change } = head;
       // 暂时摘下未接回的旧项，保留原序；不能让失联的调用替其他人占票。
-      if (change.kind === "granted") {
-        const finish = requests.get(change.requestId);
-        if (!finish) {
-          publish(state.pauseUsage(change.requestId));
-          continue;
-        }
-        const before = state.get(change.id)!.task.uses;
-        const granted = state.apply(head);
-        finish();
-        publish(granted, { before });
+      if (change.kind === "granted" && !requests.has(change.requestId)) {
+        publish(state.pauseUsage(change.requestId));
         continue;
       }
-      if (change.kind !== "running") throw new Error("调度预演未返回派发项");
-      const selected = pending.get(change.id);
-      if (!selected) {
+      if (change.kind === "running" && !pending.has(change.id)) {
         publish(state.pause([change.id]));
         continue;
       }
-      const allocation = state.apply(head);
+      const admitted = admit(head);
+      if (!admitted) return;
+      const { allocation, before } = admitted;
       const ticket = allocation.result;
-      if (!ticket || "requestId" in ticket) throw new Error("调度未返回初次票据");
+      if (!ticket) throw new Error("调度未返回票据");
+      if ("requestId" in ticket) {
+        requests.get(ticket.requestId)!();
+        publish(allocation, { before });
+        continue;
+      }
+      const selected = pending.get(ticket.id)!;
       pending.delete(ticket.id);
       rejectQueued.delete(ticket.id);
       publish(allocation);
@@ -656,6 +763,7 @@ export function createScheduler(
       // 动作可能在另一条异步分支出错。断开旧接收方及其事件和计时器，不撤销原申请。
       requests.get(row.requestId)?.(new Error(row.requestId + "：调用已退出，请按原编号接续额度申请"));
       publish(state.pauseUsage(row.requestId));
+      if (preferred.size) scheduleDispatch();
     }
   }
 
@@ -697,6 +805,7 @@ export function createScheduler(
     requests.get(id)?.(usageError(id, "cancelled", cause));
     publish(commit);
     retainAfterWait(id);
+    if (preferred.size) scheduleDispatch();
     return "cancelled";
   }
 
@@ -882,7 +991,10 @@ export function createScheduler(
       denied?.finish();
       attached.delete(key);
       if (info.retain()) wake(call);
-      else settle(ticket, ok);
+      else {
+        if (preferred.size && path.length === 2) handoff?.(batchId, id, ok);
+        settle(ticket, ok);
+      }
     }
   }
 
@@ -921,6 +1033,7 @@ export function createScheduler(
     }
     if (keys.length) publish(pause ? state.pause(keys) : state.resume(keys));
     else wake();
+    if (preferred.size) scheduleDispatch();
   }
 
   function pausedLimits() {
@@ -939,6 +1052,7 @@ export function createScheduler(
     for (const key of state.pendingUsageIds(pool)) refreshUsage(key);
     if (!pause) wake(pool);
     wake();
+    if (preferred.size) scheduleDispatch();
   }
 
   function setLimit(name: string, limit: number) {
@@ -1010,6 +1124,7 @@ export function createScheduler(
   const dispatchAPI = { check, execute, recover, watch, policyFor, disposeBatch, linkBatch, unconfirmed } satisfies Dispatch;
   return {
     ...dispatchAPI, subscribe, cleanup, available, hold, pauseLimit, pausedLimits, setLimit,
+    setOrder, canReorder, reserveStart,
     externalLease,
     get hasExternalWork() { return externalActive !== 0; },
     get hasUsage() { return shared.some(([, pool]) => pool.used > 0); },
@@ -1052,7 +1167,11 @@ export function createScheduler(
       } else {
         for (const key of items.keys()) entries.push(state.get(key)!);
       }
-      return entries.sort(rank).map(({ task, status }) => {
+      function precedence({ task }: Entry) {
+        const { path } = items.get(task.id)!;
+        return path.length === 2 ? preferred.get(JSON.stringify(path)) ?? preferred.size : preferred.size;
+      }
+      return entries.sort(preferred.size ? (a, b) => precedence(a) - precedence(b) || rank(a, b) : rank).map(({ task, status }) => {
         const key = task.id;
         const item = items.get(key)!;
         const last = latest.get(key);

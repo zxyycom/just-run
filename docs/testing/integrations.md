@@ -24,3 +24,4 @@
 - **独立项目**：准备 Bun，运行 [`node workflows/generate-project.ts`](../../workflows/generate-project.ts)。单独构建并安装 Generate，核对按需绑定渠道、动作取件和离线命令。JR 自构建不包含该可选项目。
 - **托管交付**：准备 Bun 和[完整 JR 构建目录](../development/build.md#准备临时制品)，运行 [`node workflows/delivery.ts dist`](../../workflows/delivery.ts)，把 `dist` 替换为含 `just-run.min.mjs` 的目录。对照[托管示例](../../examples/README.md#组合交付和接入工具)核对首次查单中断、重启续查、无重复上传或提交及取件摘要。
 - **提交与等待**：[`node workflows/generate.ts`](../../workflows/generate.ts) 查上传复用、受理不明和保留在途占用；[`node workflows/generate-queue.ts`](../../workflows/generate-queue.ts) 用离线替身核对必需额度排队、撤销、发前复核、停发和原号接续。确认受理不明时不重发、外部请求为零。
+- **[单卡派单](../../plugins/generate/README.md#单卡派单渠道)**：[`node workflows/generate-window.ts`](../../workflows/generate-window.ts) 用模拟渠道核对补件期间的占用、开跑后补位、重开接回原申请、取件前归还额度和成败原号。

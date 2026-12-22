@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 命令 `generate submit` | `run: {$demo: {model: echo, prompt: hello}}` | `$demo` 已选站点，输入不能再写 `profile`。[按回执路径读文件](#按命令回执取件) |
 | [项目动作](#在使用方项目中试用别名) | `run: {$media.generate: {profile: demo, model: echo, prompt: sample}}` | `media` 是项目依赖别名。[按摘要读本机文件](#按动作摘要取件) |
-| [托管动作](#托管生成) | `run: {$shot: {profile: demo, model: echo, prompt: hello}}` | `shot` 是服务实例名。[查原批次并下载](#按托管回执取件) |
+| [托管动作](#托管生成) | `run: {$shot: {profile: demo, model: echo, prompt: hello}}` | `shot` 是服务绑定的动作名。[查原批次并下载](#按托管回执取件) |
 
 | 渠道何时确定 | 选用方式 |
 | --- | --- |
@@ -166,9 +166,15 @@ Get-Content -LiteralPath $saved.path -Raw
 
 `fetch` 校验摘要后才写出目标文件。应读到 `hello`（5 字节）。只关闭自己启动的实例：`global-jr service shutdown --config service.yaml`。其他文件用法见[传入文件与取件](../../docs/hosting/files.md#传入文件与取件)。
 
-### 接续原单与换版
+### 托管回执与接续
 
-`submit` 限制并发提交数。异步任务保存上游单号和 `running` 后即归还名额，恢复时由原版本渠道[续查](#异步查单)。若只保存了 `sending` 或 `unknown`，公开动作没有可续查的上游单号，也没有 `attempt`；保留[原提交号](../../docs/hosting/batches.md#根据回执继续)对账，禁止重发。
+按[原提交号](../../docs/hosting/batches.md#根据回执继续)查 `items[].status` 和 `progress`。异步原号保留在 `progress.id`，包括收片、成功和原单失败时。成功结果仍只有 `files`。
+
+| `progress.stage` | 默认渠道 | [单卡渠道](#单卡派单渠道) |
+| --- | --- | --- |
+| `sending`、`unknown` | 受理不明，无尝试号，按原回执对账，禁止重发 | 保留 `attempt` 和两份占用，只接回唯一匹配的原单 |
+| `running` | 保存原号后归还 `submit`，由原版本渠道续查 | `started: false` 表示已取号、尚未证实开跑。`started: true` 后可补下一项，仍受在途上限约束 |
+| `collecting` | 按原结果引用和已保存文件接续取件 | 同样按原结果取件，取件期间不占派单窗口 |
 
 换版时在使用方执行 `global-jr update media --project .`，由管理员[激活新版](../../docs/hosting/management.md#激活项目动作)。旧单接续需保留原制品和匹配的渠道。自行组合上传与生成实例见[回环示例](../../examples/generate/README.md)。
 
@@ -177,11 +183,11 @@ Get-Content -LiteralPath $saved.path -Raw
 - **本地批次**：`generate submit` 和 `resume` 通过 JR 的批次入口执行。每个站点默认同时处理一项；在提交请求中用 `schedule.limits` 按站点名指定正整数。这个上限只管本次命令，两个终端各跑一次 `generate submit` 不会共用本地额度。
 - **跨命令共用额度**：将动作绑定到[同一宿主](#托管生成)，在宿主设置 `submit`。独立应用按 [Runtime 项目接口](../../packages/runtime/README.md#选择执行环境)设置 `deployment`，让多个项目的动作指向同一实例的 `shot`。只把可交给宿主的输入按值传入，本地渠道、文件路径和槽位调用不能代替宿主授权。
 
-托管动作预检后用 `requestUsage` 排队。申请前保存申请号和完整目标，关停后按原号接回；获配后复核停发，停发时归还额度再等恢复。自组装的 `createGenerate` 同时申请提交和在途额度，发送前再核对授权；受理后仅保留在途额度，进入取件阶段归还。详见[阶段与对账](../../examples/generate/README.md#按阶段接续)。
+默认托管动作在预检后用 `requestUsage` 申请 `submit`，保存申请号和目标，重开时按原号接回。获配后复核停发，停发时归还额度再等恢复。需要限制已受理任务时，按接入方式选[单卡派单渠道](#单卡派单渠道)或[自行组合的 createGenerate](../../examples/generate/README.md#按阶段接续)。
 
 关闭托管调用方只结束本方等待。要撤销仍在排队的额度申请，先按[宿主管理说明](../../docs/hosting/limits.md#查额度和等待)查 `requestId`。提交前撤销成功，本项失败且不外发；若已获配，撤销不会回滚业务。申请号、宿主提交号和渠道原单号各有用途，查回执用宿主提交号，查上游用渠道原单号。
 
-生成订单按原回执接续，相同提示词仍然可以产生不同订单。开发时可在 JR 仓库根用[排队与恢复](../../workflows/generate-queue.ts)和[生成与取件](../../workflows/generate.ts)验证停发、对账及逐单提交。
+同一提示词可能对应多份订单，按[原回执接续](#托管回执与接续)。
 
 ## 随项目安装渠道
 
@@ -201,12 +207,21 @@ Get-Content -LiteralPath $saved.path -Raw
 随包绑定和运行时指定的渠道共用以下约定：
 
 1. `profiles()` 列出站点与模型。`open(profile, model)` 返回线路、停发依赖和版本摘要。线路或适配器变化时更新 `version`（SHA-256）。
-2. `plan()` 组装并校验输入，`preview` 只含可展示的摘要。`submit(ctx, order, save)` 外发前将 `order.state` 设为 `unknown` 并等待 `save()`。保存失败必须停止；实际发送前复核 `ctx.signal`、站点与账号停发状态以及渠道授权。同步交付直接返回 `Output[]`；异步受理后设置 `order.taskId` 和 `order.state = "running"`，返回 `undefined`。
+2. `plan()` 组装并校验输入，`preview` 只含可展示的摘要。`submit(ctx, order, save)` 外发前将 `order.state` 设为 `unknown` 并等待 `save()`（[单卡渠道](#单卡派单渠道)传入补件引用）。保存失败必须停止；实际发送前复核 `ctx.signal`、站点与账号停发状态以及渠道授权。同步交付直接返回 `Output[]`；异步受理后设置 `order.taskId` 和 `order.state = "running"`，返回 `undefined`。
 3. 每项结果用稳定的 SHA-256 摘要 `ref` 标识，`read()` 返回已校验的字节和扩展名。账号、凭据及临时下载地址留在渠道端。
+
+### 单卡派单渠道
+
+以下是[托管动作](action.ts)读取的 [`Channel.dispatch`](provider.ts) 契约。`{mode: "observe"}` 拒绝新派单。使用 `{mode: "single", …}` 时，同一设备由一个宿主派单。例如，可将共享额度设为 `{submit: 2, inFlight: 2, notStarted: 1}`，动作初始 `uses: {submit: 1}`。`submit` 控制准备并发；后两项分别限制在途数和其中尚未证实开跑的数量。
+
+1. **准备**：在 `submit` 中完成补件，设 `order.state = "unknown"`，等待 `save(prepared)`。传入可恢复的小型 JSON 引用，不含素材或凭据。动作保存引用后归还准备额度；从此处接续时，`plan` 从第四个参数取得原引用并复用。
+2. **外发**：动作取得在途和待开跑额度各一份后，调用可选的 `beforeSend(signal, attempt)`。返回 `{reason, retryMs}` 时归还额度，稍后重试检查。只有 `save` 成功返回后才用 `order.attempt` 关联外发。受理不明时，`reconcile(attempt, signal)` 只能返回唯一匹配的原号。
+3. **开跑**：异步受理后按[异步查单](#异步查单)接续。`query(ctx, order, started)` 核实原单开跑后执行 `await started?.()`。动作保存开跑证据后归还待开跑额度；取得结果并保存取件进度后归还在途额度，再读取文件。
+4. **撤回**：请求停止尚未证实开跑的原单时，`withdraw(id, attempt)` 须核实仍可撤回且撤回已生效才成功返回。已开跑、身份冲突或证据不足时抛错，保留占用待核对。
 
 ### 异步查单
 
-[Provider](provider.ts) 的 `query(ctx, order)` 只查 `order.taskId` 对应的原单。两个入口每次续查都只调用一次 `query()`，不会在它返回后自动循环。确认完成时返回非空的 `Output[]`；确认失败时设置 `order.state = "failed"` 并返回 `undefined`。仍在处理时：
+[Channel](provider.ts) 的 `query(ctx, order)` 只查 `order.taskId` 对应的原单。两个入口每次续查都只调用一次 `query()`，不会在它返回后自动循环。确认完成时返回非空的 `Output[]`；确认失败时设置 `order.state = "failed"` 并返回 `undefined`。仍在处理时：
 
 | 入口 | 谁负责等待 | 保持 `running` 返回 `undefined` 的结果 |
 | --- | --- | --- |

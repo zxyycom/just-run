@@ -1,6 +1,6 @@
 import { filetypemime } from "magic-bytes.js";
 
-// 类型参与远端元数据核对和本地确认键。沿用旧版的截断检查和 WAV 名称。
+// 类型同时用于远端元数据核对和本地确认键；文件头识别后还需排除明显截断的样本。
 export function mediaType(bytes: Buffer) {
   const types = filetypemime(bytes.subarray(0, 12));
   if (types.includes("image/png") && bytes.length >= 45 && bytes.toString("latin1", 12, 16) === "IHDR"

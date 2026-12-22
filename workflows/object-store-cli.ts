@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { createBlobs } from "../src/blobs.ts";
 import { object } from "../src/model.ts";
@@ -58,7 +59,7 @@ test("JR 动作接受路径和托管内容引用；移走内容后按对象回�
   assert.deepEqual(await run("check", input), stats);
   // 以隔离索引模拟已确认的同域对象，执行端没有任何存储凭据。
   const target = destination(env);
-  await prepareObjects(await localPaths([digest], blobs)).prepare({ confirm: async () => expires() }, t.signal, target);
+  await prepareObjects(await localPaths([digest], blobs), { confirm: async () => expires() }, t.signal, target);
   const receipt = await run("prepare", input);
   const key = "files/" + target.scope + "/" + digest;
   const item = { key, sha256: digest, size: bytes.length, mediaType: "application/octet-stream" };
@@ -68,7 +69,7 @@ test("JR 动作接受路径和托管内容引用；移走内容后按对象回�
   assert.deepEqual(await run("resolve", receipt), receipt);
 });
 
-test("在同一份 JR 构建产物上核对命令交付", async t => {
+test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-bundles-"));
   const dest = join(dir.path, "dist");
   const base = isolated(dir.path);
@@ -87,23 +88,27 @@ test("在同一份 JR 构建产物上核对命令交付", async t => {
   await mkdir(profiles, { recursive: true });
   const profile = { ...binding, OBJECT_STORE_INDEX: file };
   await writeFile(join(profiles, "default.json"), JSON.stringify(profile));
-  const execute = (args: string[], stdin?: string, credentials?: NodeJS.ProcessEnv) => {
+  const auth = { accessKeyId: randomUUID(), secretAccessKey: randomUUID() };
+  const credentials = { OBJECT_STORE_ACCESS_KEY_ID: auth.accessKeyId, OBJECT_STORE_SECRET_ACCESS_KEY: auth.secretAccessKey };
+  const execute = (args: string[], stdin?: string, supplied?: typeof credentials) => {
     const result = promisify(execFile)(process.execPath, [offline, join(dest, "object.mjs"), ...args], {
       cwd: dir.path, windowsHide: true, signal: t.signal,
-      env: { ...env, ...credentials }, timeout: 15_000,
+      env: { ...env, ...supplied }, timeout: 15_000,
     });
     result.child.stdin!.end(stdin);
     return result;
   };
   const run = async (args: string[], stdin?: string): Promise<unknown> =>
     JSON.parse((await execute(args, stdin)).stdout);
-  async function rejected(args: string[], reason: RegExp, stdin?: string) {
-    await assert.rejects(execute(args, stdin), (error: unknown) => {
+  async function rejected(args: string[], reason: RegExp, stdin?: string, supplied?: typeof credentials) {
+    await assert.rejects(execute(args, stdin, supplied), (error: unknown) => {
       assert.ok(error instanceof Error && "stdout" in error && "stderr" in error);
+      assert.ok("code" in error && typeof error.code === "number" && error.code !== 0 && error.code !== 78);
       assert.ok(error.stdout === "");
       const message = String(error.stderr);
       assert.ok(!/sensitive-sample|样本|[a-f0-9]{64}|X-Amz-/i.test(message));
-      assert.match(message, reason);
+      assert.ok(Object.values(credentials).every(value => !message.includes(value)));
+      assert.ok(reason.test(message), "未报告预期原因：" + reason);
       return true;
     });
   }
@@ -135,7 +140,7 @@ test("在同一份 JR 构建产物上核对命令交付", async t => {
 
   const target = destination(profile);
   const batch = await localPaths(files.map(item => item.path), dir.path);
-  await prepareObjects(batch).prepare({ confirm: async () => expires() }, t.signal, target);
+  await prepareObjects(batch, { confirm: async () => expires() }, t.signal, target);
   const keys = files.map(item => target.prefix + "/" + target.scope + "/" + item.sha256.toLowerCase());
   const refs = files.map((item, i) => ({
     key: keys[i], sha256: item.sha256.toLowerCase(), size: data[i].length,
@@ -145,8 +150,61 @@ test("在同一份 JR 构建产物上核对命令交付", async t => {
   const json = "示例.json";
   await writeFile(join(dir.path, json), data[1]);
 
+  // 只断言字段判断结果，失败时也不打印链接、签名或凭据。
+  function signed(value: string, key: string, { accessKeyId, secretAccessKey } = auth) {
+    assert.ok(URL.canParse(value));
+    const url = new URL(value);
+    assert.ok(url.origin === target.endpoint && url.pathname === "/fixture/" + key);
+    assert.ok(url.searchParams.get("X-Amz-Credential")?.startsWith(accessKeyId + "/"));
+    assert.ok(url.searchParams.get("X-Amz-Signature") && !value.includes(secretAccessKey));
+    return url.searchParams;
+  }
+
+  await t.test("独立 Node 客户端：条件写入后命中，移走原件仍可用单项回执出链", async t => {
+    const requests: Request[] = [];
+    t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+      const request = new Request(...args);
+      requests.push(request);
+      if (request.method === "HEAD") return new Response(null, { status: 404 });
+      return new Response(null, { headers: {
+        date: new Date().toUTCString(), "x-amz-expiration": 'expiry-date="' + new Date(expires()).toUTCString() + '"',
+      } });
+    });
+    // 在导入前隔离传输与执行端凭据，显式传入的另一对凭据不可与环境混用。
+    t.mock.property(process, "env", credentials);
+    const { createObjectStore }: typeof import("../plugins/object-store/access.ts") =
+      await import(pathToFileURL(join(dest, "access.mjs")).href);
+    const options = {
+      account: binding.OBJECT_STORE_ACCOUNT, bucket: "fixture", prefix: "files", scope: "one",
+      root: dir.path, index: join(dir.path, "node.sqlite"), accessKeyId: randomUUID(), secretAccessKey: randomUUID(),
+    };
+    const client = createObjectStore(options);
+    const source = join(dir.path, "node.bin");
+    await writeFile(source, jpeg);
+    const shared = await client.share("node.bin");
+    const receipt = await client.prepare({ path: "node.bin", sha256: files[0].sha256 });
+    const text = JSON.stringify(receipt);
+    assert.ok([options.accessKeyId, options.secretAccessKey, ...Object.values(credentials), "X-Amz-"]
+      .every(mark => !text.includes(mark)));
+    assert.partialDeepStrictEqual(receipt, { localHits: 1, confirmed: 0, objects: [refs[0]] });
+    await unlink(source);
+    const linked = await client.url(receipt);
+    assert.deepEqual(requests.map(r => r.method), ["HEAD", "PUT"]);
+    for (const value of [shared, linked]) {
+      const params = signed(value, keys[0], options);
+      assert.ok(params.get("X-Amz-Expires") === "900");
+    }
+    const [, put] = requests.map(r => signed(r.url, keys[0], options));
+    const headers = put.get("X-Amz-SignedHeaders")?.split(";");
+    assert.ok(headers?.includes("if-none-match") && headers.includes("content-type"));
+    await assert.rejects(client.url(prepared), /单个/);
+    await assert.rejects(async () => createObjectStore({ ...options, secretAccessKey: undefined }).url(receipt), /凭据/);
+    const empty = createObjectStore({ ...options, index: join(dir.path, "empty.sqlite") });
+    await assert.rejects(empty.url(receipt), /缺失/);
+    assert.deepEqual(requests.map(r => r.method), ["HEAD", "PUT", "HEAD"]);
+  });
+
   await t.test("一步交付路径或清单与分步出链均按序输出，重复内容复用同一链接", async () => {
-    const credentials = { OBJECT_STORE_ACCESS_KEY_ID: randomUUID(), OBJECT_STORE_SECRET_ACCESS_KEY: randomUUID() };
     for (const { args, stdin } of [
       { args: ["share", files[0].path, json, files[2].path] },
       { args: ["share", "--manifest", "-"], stdin: JSON.stringify({ files }) },
@@ -160,12 +218,8 @@ test("在同一份 JR 构建产物上核对命令交付", async t => {
       assert.equal(links.length, keys.length);
       assert.ok(links[0] === links[2]);
       for (const [i, value] of links.entries()) {
-        assert.ok(URL.canParse(value));
-        const url = new URL(value);
-        assert.ok(url.origin === target.endpoint && url.pathname === "/fixture/" + keys[i]);
-        assert.ok(url.searchParams.get("X-Amz-Credential")?.startsWith(credentials.OBJECT_STORE_ACCESS_KEY_ID + "/"));
-        assert.ok(!value.includes(credentials.OBJECT_STORE_SECRET_ACCESS_KEY));
-        assert.ok(url.searchParams.get("X-Amz-Signature") && url.searchParams.get("X-Amz-Expires") === "900");
+        const params = signed(value, keys[i]);
+        assert.ok(params.get("X-Amz-Expires") === "900");
       }
     }
   });
@@ -177,7 +231,8 @@ test("在同一份 JR 构建产物上核对命令交付", async t => {
     await rejected(["put", json, "../outside"], /第 2 .*相对文件路径/);
     await writeFile(paths[1], jpeg);
     await rejected(["prepare", list], /第 2 .*SHA-256/);
-    await rejected(["share", "--manifest", list], /第 2 .*SHA-256/);
+    // 第一项可签发，第二项换件时也不得输出部分链接。
+    await rejected(["share", "--manifest", list], /第 2 .*SHA-256/, undefined, credentials);
   });
 
   await t.test("具名配置按受信根目录读取混合来源；默认配置不继承内容目录", async () => {

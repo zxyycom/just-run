@@ -1,7 +1,7 @@
 import { confirmed, objectKey, openIndex } from "./confirm.ts";
 import type { localBatch, ObjectInfo } from "./originals.ts";
 import type { Store, Target } from "./r2.ts";
-import { reference, uniqueMetadata, type ObjectRef } from "./references.ts";
+import { reference, uniqueMetadata, type references, type ObjectRef } from "./references.ts";
 
 type IndexConfig = { file: string; scope: string };
 
@@ -69,30 +69,24 @@ export async function signConfirmed(
   return links;
 }
 
-// 引用只能复查已有对象。缺失时由持有原件的调用方决定是否重新准备。
-export async function verifyReferences(
-  refs: ObjectRef[], store: Pick<Store, "inspect">, signal: AbortSignal, config: IndexConfig,
-) {
-  const unique = uniqueMetadata(refs);
-  const stats = await ensure(unique, ({ sha256, size, mediaType }, stop) =>
-    store.inspect(sha256, size, stop, mediaType), signal, config);
-  return {
-    files: refs.length, distinct: unique.length, bytes: unique.reduce((sum, item) => sum + item.size, 0),
-    ...stats, objects: refs, keys: refs.map(ref => ref.key),
-  };
+function orderedReferences(objects: ObjectRef[]) {
+  return { objects, keys: objects.map(ref => ref.key) };
 }
 
-export function prepareObjects({ summary, unique, order }: Awaited<ReturnType<typeof localBatch>>) {
-  async function prepare(store: Pick<Store, "confirm">, signal: AbortSignal, config: IndexConfig) {
-    const stats = await ensure([...unique.values()], ({ sha256, bytes, mediaType }, stop) =>
-      store.confirm(sha256, bytes, stop, mediaType), signal, config);
-    return { ...summary, ...stats };
-  }
-  function describe(target: Target) {
-    return order.map(hash => {
-      const item = unique.get(hash)!;
-      return reference(target, hash, item.size, item.mediaType);
-    });
-  }
-  return { summary, describe, prepare };
+// 引用只能复查已有对象。缺失时由持有原件的调用方决定是否重新准备。
+export async function verifyReferences(
+  { objects, unique, summary }: ReturnType<typeof references>,
+  store: Pick<Store, "inspect">, signal: AbortSignal, config: IndexConfig,
+) {
+  const stats = await ensure(unique, store.inspect, signal, config);
+  return { ...summary, ...stats, ...orderedReferences(objects) };
+}
+
+export async function prepareObjects(
+  { summary, unique, order }: Awaited<ReturnType<typeof localBatch>>,
+  store: Pick<Store, "confirm">, signal: AbortSignal, target: Target & IndexConfig,
+) {
+  const stats = await ensure([...unique.values()], store.confirm, signal, target);
+  const objects = order.map(hash => reference(target, unique.get(hash)!));
+  return { ...summary, ...stats, ...orderedReferences(objects) };
 }

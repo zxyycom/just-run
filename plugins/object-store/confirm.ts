@@ -18,8 +18,10 @@ function scopedId(scope: string, key: string) {
   return createHash("sha256").update(scope).update("\0").update(key).digest("hex");
 }
 
+// 各连接独立编译查询，只复用准备和签名前后反复读取的 SQL 文本。
+let hitSql: string | undefined;
 function lookup(db: DatabaseSync, scope: string) {
-  const hit = db.prepare(sql("hit"));
+  const hit = db.prepare(hitSql ??= sql("hit"));
   return (key: string, atMs: number) => !!hit.get(scopedId(scope, key), atMs, atMs);
 }
 

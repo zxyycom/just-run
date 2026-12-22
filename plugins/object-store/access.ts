@@ -43,13 +43,18 @@ export function createObjectStore(options: Options) {
   };
 }
 
-// 按内容查找可只取命中项，按引用交付则要求全部命中。签名器打开期间确认可能过期。
 export async function confirmedLinks<C extends Binding>(
   items: ObjectInfo[], config: C, signal: AbortSignal, policy: "all" | "hits",
-  open: Open<C> = bindR2,
+  open?: Open<C>,
 ) {
   signal.throwIfAborted();
-  const unique = uniqueMetadata(items);
+  return signLocal(uniqueMetadata(items), config, signal, policy, open);
+}
+
+// 按内容查找可只取命中项，按引用交付则要求全部命中。签名器打开期间确认可能过期。
+async function signLocal<C extends Binding>(
+  unique: ObjectInfo[], config: C, signal: AbortSignal, policy: "all" | "hits", open: Open<C> = bindR2,
+) {
   const hits = confirmed(config.file, config.scope, unique);
   if (policy === "all" && hits.length !== unique.length) throw Error("对象缺少有效确认，请先 resolve");
   if (!hits.length) return new Map<string, string>();
@@ -66,8 +71,9 @@ export async function confirmedLinks<C extends Binding>(
 export async function readLinks(
   input: unknown, signal: AbortSignal, open?: Open<Binding>,
 ) {
+  signal.throwIfAborted();
   const target = destination(process.env);
-  const refs = references(input, target);
-  const links = await confirmedLinks(refs, target, signal, "all", open);
-  return refs.map(ref => links.get(ref.sha256)!);
+  const { objects, unique } = references(input, target);
+  const links = await signLocal(unique, target, signal, "all", open);
+  return objects.map(ref => links.get(ref.sha256)!);
 }

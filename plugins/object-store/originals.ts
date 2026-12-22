@@ -12,7 +12,7 @@ export class FileInputError extends Error {}
 export type ObjectInfo = { sha256: string; size: number; mediaType: string };
 export type FileSource = { path: string; sha256?: string } | { sha256: string; size: number };
 type Content = { sha256: string; size: number; bytes?: Buffer<ArrayBuffer> };
-type Original = ObjectInfo & { bytes: Buffer<ArrayBuffer> };
+export type Original = ObjectInfo & { bytes: Buffer<ArrayBuffer> };
 
 export function identify(bytes: Buffer): ObjectInfo {
   return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, mediaType: mediaType(bytes) };

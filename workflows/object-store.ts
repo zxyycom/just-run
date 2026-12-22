@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { hash as digest } from "node:crypto";
 import { mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openIndex, objectKey } from "../plugins/object-store/confirm.ts";
-import { checkBatch, localBatch, localPaths } from "../plugins/object-store/originals.ts";
+import { checkBatch, localBatch, localPaths, type Original } from "../plugins/object-store/originals.ts";
 import { mediaType } from "../plugins/object-store/media.ts";
-import { references } from "../plugins/object-store/references.ts";
+import { references, type ObjectRef } from "../plugins/object-store/references.ts";
 import { prepareObjects, signConfirmed, verifyReferences } from "../plugins/object-store/objects.ts";
 import { MissingObjectError, storage, type Store } from "../plugins/object-store/r2.ts";
 import { destination } from "../plugins/object-store/settings.ts";
-import { confirmedLinks, createObjectStore, readLinks } from "../plugins/object-store/access.ts";
+import { confirmedLinks, readLinks } from "../plugins/object-store/access.ts";
 
 const binding = {
   OBJECT_STORE_ACCOUNT: "a".repeat(32), OBJECT_STORE_BUCKET: "fixture", OBJECT_STORE_PREFIX: "files",
@@ -20,7 +20,11 @@ const binding = {
 const config = { ...destination(binding), file: ":memory:" };
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 const jpeg = Buffer.from("ffd8ffe000104a4649460001ffd9", "hex");
-const hash = createHash("sha256").update(png).digest("hex");
+const hash = digest("sha256", png);
+const pngInfo = { sha256: hash, size: png.length, mediaType: "image/png" };
+const jpegInfo = { sha256: digest("sha256", jpeg), size: jpeg.length, mediaType: "image/jpeg" };
+const pngRef = { ...pngInfo, key: "files/" + config.scope + "/" + hash };
+const jpegRef = { ...jpegInfo, key: "files/" + config.scope + "/" + jpegInfo.sha256 };
 const expires = () => Date.now() + 86_400_000;
 
 function lifetime(until = expires()) {
@@ -46,7 +50,7 @@ test("按文件内容识别类型，未知内容保留为二进制", () => {
 
 test("共享索引一小时内命中不续期；期限不足、确认失败和时钟回拨后必须复查", async () => {
   let clock = 1_000;
-  const id = objectKey({ sha256: hash, size: png.length, mediaType: "image/png" });
+  const id = objectKey(pngRef);
   const index = openIndex(":memory:", config.scope, () => clock);
   const ok = async () => clock + 86_400_000;
   try {
@@ -66,9 +70,14 @@ test("共享索引一小时内命中不续期；期限不足、确认失败和�
 
 // 传状态码，或对该次 200 回包单独覆盖响应头；0 模拟响应丢失。
 function fixture(...responses: (number | Record<string, string>)[]) {
+  const signed: string[] = [];
   const requests: { method: string; path: string }[] = [];
   const writes: { init: RequestInit; response?: Response }[] = [];
-  const client = storage(config, key => config.endpoint + "/fixture/" + key + "?X-Amz-Signature=fixture",
+  const client = storage(config,
+    (key, { method }) => {
+      signed.push(method);
+      return config.endpoint + "/fixture/" + key + "?X-Amz-Signature=fixture";
+    },
     async (url, init) => {
       requests.push({ method: init.method!, path: new URL(url).pathname });
       const reply = responses.shift();
@@ -85,9 +94,10 @@ function fixture(...responses: (number | Record<string, string>)[]) {
       if (init.method === "PUT") writes.push({ init, response });
       return response;
     });
-  const run = (signal = new AbortController().signal) => client.confirm(hash, png, signal, "image/png");
+  const run = (signal = new AbortController().signal) => client.confirm({ ...pngInfo, bytes: png }, signal);
   function expect(...methods: string[]) {
     const path = "/fixture/files/" + config.scope + "/" + hash;
+    assert.deepEqual(signed, methods);
     assert.deepEqual(requests, methods.map(method => ({ method, path })));
     // 断言留在替身外，避免请求层的错误映射掩盖失败。
     for (const { init, response } of writes) {
@@ -101,9 +111,13 @@ function fixture(...responses: (number | Record<string, string>)[]) {
   return { run, expect };
 }
 
-test("404 才条件写；写入期限可证时省去复查，证据不足或冲突必须复查", async () => {
-  const direct = fixture(404, 200);
-  assert.ok(await direct.run() > Date.now() + 930_000);
+test("404 才条件写；写入期限可证时省去复查，证据不足或冲突必须复查", async t => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const expiry = now + 16 * 60_000;
+  const direct = fixture(404, lifetime(expiry));
+  const until = await direct.run();
+  assert.ok(until > now + 930_000 && until <= expiry);
   direct.expect("HEAD", "PUT");
   for (const { run, expect } of [
     fixture(404, 412, 200),
@@ -115,58 +129,65 @@ test("404 才条件写；写入期限可证时省去复查，证据不足或冲�
     expect("HEAD", "PUT", "HEAD");
   }
   const conflict = fixture(404, 412, 403);
-  await assert.rejects(conflict.run(), /unconfirmed/);
+  await assert.rejects(conflict.run(), /HEAD.*未获授权/);
   conflict.expect("HEAD", "PUT", "HEAD");
+  const refused = fixture(404, 403);
+  await assert.rejects(refused.run(), /PUT.*未获授权/);
+  refused.expect("HEAD", "PUT");
 });
 
-test("写入响应丢失时不重发，下一轮先查同键", async () => {
-  const { run, expect } = fixture(404, 0, 200);
-  await assert.rejects(run(), { message: "PUT 请求失败" });
-  expect("HEAD", "PUT");
-  assert.ok(await run() > Date.now());
-  expect("HEAD", "PUT", "HEAD");
+test("写入结果不明时不重发，下一轮先查同键", async () => {
+  for (const failure of [0, 500]) {
+    const { run, expect } = fixture(404, failure, 200);
+    await assert.rejects(run(), (error: unknown) => {
+      assert.ok(error instanceof Error && /PUT.*结果不明/.test(error.message) && !error.message.includes("transport-detail"));
+      return true;
+    });
+    expect("HEAD", "PUT");
+    assert.ok(await run() > Date.now());
+    expect("HEAD", "PUT", "HEAD");
+  }
 });
 
 test("取消、异常响应或元数据不符不能补传", async () => {
   const cancelled = fixture(404);
   await assert.rejects(cancelled.run(AbortSignal.abort()), { name: "AbortError" });
   cancelled.expect();
-  for (const scenario of [fixture(403), fixture(500), fixture({ "content-length": "0" }),
-    fixture({ "content-type": "application/octet-stream" }),
-    fixture({ "x-amz-expiration": "" }), fixture({ date: new Date(0).toUTCString() })]) {
-    await assert.rejects(scenario.run(), /unconfirmed/);
+  for (const [scenario, reason] of [
+    [fixture(403), /HEAD.*未获授权/], [fixture(500), /HEAD.*500/],
+    [fixture({ "content-length": "1" }), /HEAD.*元数据/],
+    [fixture({ "content-type": "application/octet-stream" }), /HEAD.*元数据/],
+    [fixture({ "x-amz-expiration": "" }), /HEAD.*清理期限/],
+    [fixture({ date: new Date(0).toUTCString() }), /HEAD.*清理期限/],
+  ] as const) {
+    await assert.rejects(scenario.run(), reason);
     scenario.expect("HEAD");
   }
 });
 
-async function samples(root: string) {
-  await writeFile(join(root, "a.bin"), png);
-  await writeFile(join(root, "b.bin"), jpeg);
-  return async (...names: string[]) => prepareObjects(await localPaths(names, root));
-}
-
 test("混合文件保留原始字节和顺序，重复内容只确认和签发一次", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "objects-media-"));
-  const batch = await samples(dir.path);
-  const job = await batch("a.bin", "b.bin", "a.bin");
-  assert.deepEqual(job.summary, { files: 3, distinct: 2, bytes: png.length + jpeg.length });
-  const calls: string[] = [];
+  await writeFile(join(dir.path, "a.bin"), png);
+  await writeFile(join(dir.path, "b.bin"), jpeg);
+  const batch = await localPaths(["a.bin", "b.bin", "a.bin"], dir.path);
+  const calls: Original[] = [];
   const store: Pick<Store, "confirm"> = {
-    confirm: async (_hash, data, _signal, mime) => {
-      assert.deepEqual(data, mime === "image/png" ? png : jpeg);
-      calls.push(mime);
-      return expires();
-    },
+    confirm: async original => { calls.push(original); return expires(); },
   };
   const target = { ...config, file: join(dir.path, "proof.sqlite") };
-  await job.prepare(store, t.signal, target);
-  assert.deepEqual(calls.sort(), ["image/jpeg", "image/png"]);
-  const refs = job.describe(target);
-  assert.deepEqual(refs.map(item => item.mediaType), ["image/png", "image/jpeg", "image/png"]);
+  const { objects: refs, ...stats } = await prepareObjects(batch, store, t.signal, target);
+  assert.deepEqual(calls.sort((a, b) => a.size - b.size), [
+    { ...jpegInfo, bytes: jpeg }, { ...pngInfo, bytes: png },
+  ]);
+  assert.deepEqual(refs, [pngRef, jpegRef, pngRef]);
+  assert.deepEqual(stats, {
+    files: 3, distinct: 2, bytes: png.length + jpeg.length, localHits: 0, confirmed: 2,
+    keys: [pngRef.key, jpegRef.key, pngRef.key],
+  });
   // 同一秒重复签发也可能得到相同链接，直接核对签名调用。
   const signed: string[] = [];
   await signConfirmed(refs, { sign(digest) { signed.push(digest); return "link"; } }, t.signal, target);
-  assert.deepEqual(signed.sort(), [hash, createHash("sha256").update(jpeg).digest("hex")].sort());
+  assert.deepEqual(signed.sort(), [hash, jpegRef.sha256].sort());
 });
 
 test("逐项核对原件版本，拒绝同名等长替换，上传使用核对时的快照", async t => {
@@ -177,7 +198,7 @@ test("逐项核对原件版本，拒绝同名等长替换，上传使用核对�
   await writeFile(join(dir.path, "first.jpg"), first);
   await writeFile(b, second);
   const version = (path: string, data: Buffer) => ({
-    path, sha256: createHash("sha256").update(data).digest("hex").toUpperCase(),
+    path, sha256: digest("sha256", data).toUpperCase(),
   });
   const a = version("first.jpg", first);
   const files = [a, version("second.jpg", second), a];
@@ -188,24 +209,24 @@ test("逐项核对原件版本，拒绝同名等长替换，上传使用核对�
   await writeFile(b, first);
   await assert.rejects(read(files), /第 2 .*SHA-256/);
   await writeFile(b, second);
-  const job = prepareObjects(await read(files));
+  const batch = await read(files);
   await writeFile(b, first);
   const confirmed: Buffer[] = [];
   const store: Pick<Store, "confirm"> = {
-    confirm: async (_hash, data) => { confirmed.push(data); return expires(); },
+    confirm: async ({ bytes }) => { confirmed.push(bytes); return expires(); },
   };
-  await job.prepare(store, t.signal, { ...config, file: join(dir.path, "proof.sqlite") });
-  assert.deepEqual(job.describe(config).map(item => item.sha256), files.map(item => item.sha256.toLowerCase()));
+  const receipt = await prepareObjects(batch, store, t.signal, { ...config, file: join(dir.path, "proof.sqlite") });
+  assert.deepEqual(receipt.objects.map(item => item.sha256), files.map(item => item.sha256.toLowerCase()));
   assert.equal(confirmed.length, 2);
   assert.ok(confirmed.some(data => data.equals(first)) && confirmed.some(data => data.equals(second)));
 });
 
-test("离线检查核对多兆文件尾部；开始后取消仍保留取消原因", async () => {
+test("离线检查核对跨块的文件尾部；开始后取消仍保留取消原因", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "objects-check-"));
-  const bytes = Buffer.alloc(2_500_000);
+  const bytes = Buffer.alloc(1024 * 1024 + 1);
   bytes[bytes.length - 1] = 1;
   await writeFile(join(dir.path, "data"), bytes);
-  const input = { files: [{ path: "data", sha256: createHash("sha256").update(bytes).digest("hex") }] };
+  const input = { files: [{ path: "data", sha256: digest("sha256", bytes) }] };
   const env = { OBJECT_STORE_ROOT: dir.path };
   assert.deepEqual(await checkBatch(input, env), { files: 1, distinct: 1, bytes: bytes.length });
   const stop = new AbortController();
@@ -217,61 +238,29 @@ test("离线检查核对多兆文件尾部；开始后取消仍保留取消原�
   await assert.rejects(checkBatch(input, env), /第 1 .*SHA-256/);
 });
 
-test("Node 一步交付：条件写入后准备命中，移走原件仍按回执签发 15 分钟链接", async t => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), "objects-store-"));
-  const source = join(dir.path, "a.bin");
-  await writeFile(source, png);
-  const requests: Request[] = [];
-  t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
-    const request = new Request(...args);
-    requests.push(request);
-    return request.method === "HEAD" ? new Response(null, { status: 404 }) : new Response(null, { headers: lifetime() });
-  });
-  const options = {
-    account: binding.OBJECT_STORE_ACCOUNT, bucket: "fixture", prefix: "files", scope: "one",
-    root: dir.path, index: join(dir.path, "proof.sqlite"), accessKeyId: randomUUID(), secretAccessKey: randomUUID(),
-  };
-  // 进程也有一对测试凭据：客户端显式提供时不应混用或回退。
-  t.mock.property(process, "env", { OBJECT_STORE_ACCESS_KEY_ID: randomUUID(), OBJECT_STORE_SECRET_ACCESS_KEY: randomUUID() });
-  const client = createObjectStore(options);
-  const shared = await client.share("a.bin");
-  const receipt = await client.prepare({ path: "a.bin", sha256: hash });
-  const text = JSON.stringify(receipt);
-  assert.ok([options.accessKeyId, options.secretAccessKey, "X-Amz-"].every(mark => !text.includes(mark)));
-  assert.partialDeepStrictEqual(receipt, { localHits: 1, confirmed: 0, objects: [{ sha256: hash }] });
-  await unlink(source);
-  const linked = await client.url(receipt);
-  assert.deepEqual(requests.map(r => r.method), ["HEAD", "PUT"]);
-  for (const value of [shared, linked, ...requests.map(r => r.url)]) {
-    assert.ok(URL.canParse(value));
-    const url = new URL(value);
-    assert.ok(url.origin === config.endpoint && url.pathname === "/fixture/files/" + config.scope + "/" + hash);
-    assert.ok(url.searchParams.get("X-Amz-Credential")?.startsWith(options.accessKeyId + "/"));
-    assert.ok(url.searchParams.get("X-Amz-Signature"));
-    assert.ok(!value.includes(options.secretAccessKey));
+async function seed(target: typeof config, item: ObjectRef, until = expires()) {
+  const index = openIndex(target.file, target.scope);
+  try {
+    await index.ensure(objectKey(item), async () => until);
+  } finally {
+    index.close();
   }
-  for (const value of [shared, linked]) assert.equal(new URL(value).searchParams.get("X-Amz-Expires"), "900");
-  const signed = new URL(requests[1].url).searchParams.get("X-Amz-SignedHeaders")?.split(";");
-  assert.ok(signed?.includes("if-none-match") && signed.includes("content-type"));
-  await assert.rejects(async () => createObjectStore({ ...options, secretAccessKey: undefined }).url(receipt), /凭据/);
-  const empty = createObjectStore({ ...options, index: join(dir.path, "empty.sqlite") });
-  await assert.rejects(empty.url(receipt), /缺失/);
-  assert.deepEqual(requests.map(r => r.method), ["HEAD", "PUT", "HEAD"]);
-});
+}
 
 test("批内等待期间旧确认越过签名截止时整批停止", async t => {
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
   await using dir = await mkdtempDisposable(join(tmpdir(), "object-time-"));
   const target = { ...config, file: join(dir.path, "proof.sqlite") };
-  const from = await samples(dir.path);
-  const prior = await from("a.bin");
-  await prior.prepare({ confirm: async () => now + 16 * 60_000 }, t.signal, target);
-  const refs = (await from("a.bin", "b.bin")).describe(target);
+  await seed(target, pngRef, now + 16 * 60_000);
+  const refs = references({ objects: [pngRef, jpegRef] }, target);
   const store = {
     inspect: async () => { now += 30_000; return expires(); },
   };
   await assert.rejects(verifyReferences(refs, store, t.signal, target), /expired/);
+  // 整批失败仍应保留刚取得的另一项确认。
+  const retry = references({ objects: [jpegRef] }, target);
+  assert.equal((await verifyReferences(retry, store, t.signal, target)).localHits, 1);
 });
 
 test("原件移走后按引用复用；过期只查远端，拒绝串域、类型篡改和不存在的对象", async t => {
@@ -281,9 +270,8 @@ test("原件移走后按引用复用；过期只查远端，拒绝串域、类�
   t.mock.method(Date, "now", () => now);
   const source = join(dir.path, "source.bin");
   await writeFile(source, png);
-  const batch = prepareObjects(await localPaths(["source.bin", "source.bin"], dir.path));
-  await batch.prepare({ confirm: async () => expires() }, t.signal, target);
-  const refs = batch.describe(target);
+  const batch = await localPaths(["source.bin", "source.bin"], dir.path);
+  const { objects: refs } = await prepareObjects(batch, { confirm: async () => expires() }, t.signal, target);
   await unlink(source);
   const methods: string[] = [];
   let status = 200;
@@ -297,9 +285,9 @@ test("原件移走后按引用复用；过期只查远端，拒绝串域、类�
   assert.equal((await verify()).localHits, 1);
   const other = destination({ ...binding, OBJECT_STORE_SCOPE: "other" });
   assert.throws(() => references({ objects: refs }, other), /授权域/);
-  assert.throws(() => references({ objects: [refs[0], { ...refs[0], size: 1 }] }, target));
+  assert.throws(() => references({ objects: [refs[0], { ...refs[0], size: 1 }] }, target), /冲突/);
   assert.deepEqual(methods, []);
-  await assert.rejects(verify([{ ...refs[0], mediaType: "image/jpeg" }]), /unconfirmed/);
+  await assert.rejects(verify([{ ...refs[0], mediaType: "image/jpeg" }]), /HEAD.*元数据/);
   assert.deepEqual(methods, ["HEAD"]);
   now += 3_600_000;
   assert.equal((await verify()).confirmed, 1);
@@ -315,11 +303,7 @@ test("按引用交付须整批确认；按内容查找只签有效命中，同�
   const env = { ...binding, OBJECT_STORE_INDEX: file, OBJECT_STORE_ROOT: "" };
   t.mock.property(process, "env", env);
   const target = { ...config, file };
-  const from = await samples(dir.path);
-  const a = await from("a.bin");
-  const b = await from("b.bin");
-  const [firstRef] = a.describe(target);
-  const receipt = { objects: [firstRef, ...b.describe(target), firstRef] };
+  const receipt = { objects: [pngRef, jpegRef, pngRef] };
   let opens = 0;
   let signs = 0;
   const open = async () => {
@@ -329,17 +313,21 @@ test("按引用交付须整批确认；按内容查找只签有效命中，同�
       return "https://fixture.invalid/" + digest;
     } };
   };
-  const proof = { confirm: async () => expires() };
-  await a.prepare(proof, t.signal, target);
-  const other = destination({ ...env, OBJECT_STORE_SCOPE: "other" });
-  assert.equal((await confirmedLinks(receipt.objects, other, t.signal, "hits", open)).size, 0);
+  await seed(target, pngRef);
+  for (const change of [
+    { OBJECT_STORE_ACCOUNT: "b".repeat(32) }, { OBJECT_STORE_BUCKET: "other" },
+    { OBJECT_STORE_PREFIX: "other" }, { OBJECT_STORE_SCOPE: "other" },
+  ]) {
+    const other = destination({ ...env, ...change });
+    assert.equal((await confirmedLinks(receipt.objects, other, t.signal, "hits", open)).size, 0);
+  }
   await assert.rejects(readLinks(receipt, t.signal, open), /resolve/);
   assert.equal(opens, 0);
   assert.equal(signs, 0);
   const hits = await confirmedLinks(receipt.objects, destination(process.env), t.signal, "hits", open);
-  assert.deepEqual([...hits], [[firstRef.sha256, "https://fixture.invalid/" + firstRef.sha256]]);
+  assert.deepEqual([...hits], [[hash, "https://fixture.invalid/" + hash]]);
   assert.equal(signs, 1);
-  await b.prepare(proof, t.signal, target);
+  await seed(target, jpegRef);
   const links = await readLinks(receipt, t.signal, open);
   assert.deepEqual(links, receipt.objects.map(ref => "https://fixture.invalid/" + ref.sha256));
   assert.equal(signs, 3);
@@ -351,19 +339,17 @@ test("受信发送端拒绝同摘要冲突，等待签名器后复查期限，�
   const target = { ...config, file };
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  await writeFile(join(dir.path, "one.png"), png);
-  const job = prepareObjects(await localPaths(["one.png"], dir.path));
-  await job.prepare({ confirm: async () => expires() }, t.signal, target);
-  const [ref] = job.describe(target);
+  const ref = pngRef;
+  await seed(target, ref);
   let signs = 0;
   const open = async () => ({ sign() { signs++; return "link"; } });
   await assert.rejects(confirmedLinks([ref, { ...ref, size: 1 }], target, t.signal, "hits", open), /冲突/);
   await assert.rejects(confirmedLinks([ref], target, t.signal, "hits", async () => {
     throw Error("internal-detail");
-  }), { message: "无法打开对象签名器，请核对本机凭据和端点" });
+  }), { message: /^(?!.*internal-detail).*打开.*签名器/ });
   await assert.rejects(confirmedLinks([ref], target, t.signal, "hits", async () => ({
     async sign() { throw Error("internal-detail"); },
-  })), { message: "对象签名失败，请核对目标配置" });
+  })), { message: /^(?!.*internal-detail).*签名失败/ });
   await assert.rejects(confirmedLinks([ref], target, t.signal, "hits", async () => {
     now += 3_600_000;
     return open();

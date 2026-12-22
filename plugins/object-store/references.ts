@@ -3,7 +3,8 @@ import { objectPath, type Target } from "./r2.ts";
 
 export type ObjectRef = ObjectInfo & { key: string };
 
-export function reference(target: Target, sha256: string, size: number, mediaType: string): ObjectRef {
+// 只提取回执字段，原件快照中的 bytes 留在准备阶段。
+export function reference(target: Target, { sha256, size, mediaType }: ObjectInfo): ObjectRef {
   return { key: objectPath(target, sha256), sha256, size, mediaType };
 }
 
@@ -35,12 +36,13 @@ export function uniqueMetadata(items: ObjectInfo[]) {
 }
 
 // 只接受当前授权域能推导出的对象键，不把调用方给的路径交给签名器。
-export function references(input: unknown, target: Target): ObjectRef[] {
+export function references(input: unknown, target: Target) {
   if (!input || typeof input !== "object" || !("objects" in input) || !Array.isArray(input.objects)
     || !input.objects.length || input.objects.length > 32
     || ("files" in input && input.files !== input.objects.length)) throw Error("无效的对象清单");
-  const refs = input.objects.map((item: unknown) => parseReference(item, target));
-  const total = uniqueMetadata(refs).reduce((sum, item) => sum + item.size, 0);
-  if (total > maxBatchBytes) throw Error("对象总量超过 64 MiB");
-  return refs;
+  const objects = input.objects.map((item: unknown) => parseReference(item, target));
+  const unique = uniqueMetadata(objects);
+  const bytes = unique.reduce((sum, item) => sum + item.size, 0);
+  if (bytes > maxBatchBytes) throw Error("对象总量超过 64 MiB");
+  return { objects, unique, summary: { files: objects.length, distinct: unique.length, bytes } };
 }

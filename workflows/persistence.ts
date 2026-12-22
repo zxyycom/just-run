@@ -37,7 +37,7 @@ await writeFile(file("job.mjs"), `
   const sent = value => appendFileSync(new URL("sent", import.meta.url), value + ";");
   export default async (value, ctx) => {
     sent("发" + value);
-    if (value === "a") return "已完成";
+    if (value !== "b") return "已完成";
     await ctx.save({ order: 17, page: 1 });
     await ctx.save({ order: 17, page: 2 });
     process.emit("jr-persistence-saved");
@@ -55,6 +55,9 @@ const crash = file("crash");
 const request = { run: { $job: "b" } };
 let host = await openHost(config);
 try {
+  await assert.rejects(host.submit("A", { run: { $job: "a" }, schedule: { priority: 0 } }),
+    { statusCode: 400, message: /\/schedule\/priority/ });
+  assert.equal((await host.list(0, 10)).total, 0);
   await host.submit("A", { run: { $job: "a" } });
   await done(host, "A");
 } finally {
@@ -76,6 +79,7 @@ try {
 }
 const full = await json(config.state);
 assert.equal(full.format, 1);
+assert.equal(full.data.scheduler.admissionVersion, 2);
 const original: Snapshot = full.data.scheduler.state;
 assert(original.tasks.some(row => row.status === "running" && row.run), "对照组必须保留在途票");
 assert.equal(await history(), "发a;发b;");
@@ -116,7 +120,16 @@ try {
 }
 await rejectedStart({ ...config, state: crash, config: { ...config.config, init: false } }, /init 需要对象/);
 await rejectedStart({ ...config, state: invalid }, /故障快照/);
-console.log("回退主文件、非法 init、缺失 faults 均拒绝启动，磁盘现场未改");
+const legacy = file("legacy");
+const old = await openStore(legacy);
+try {
+  const scheduler = { ...full.data.scheduler, admissionVersion: 1 };
+  await old.saveSnapshot(prepareSnapshot({ ...full.data, scheduler }));
+} finally {
+  await old.close();
+}
+await rejectedStart({ ...config, state: legacy }, /调度快照准入版本不支持/);
+console.log("回退主文件、非法 init、缺失 faults 和旧调度版本均拒绝启动，磁盘现场未改");
 
 // 同一份原单由崩溃现场接续，不再运行已完成项，不分配新票。重复提交只返回原回执。
 host = await openHost({ ...config, state: crash, log: file("other-events") });
@@ -169,3 +182,50 @@ for (const mode of ["missing", "duplicate"]) {
   }
 }
 console.log("增量提交失败不回执、不通知、不派发，补回原件后无幽灵提交");
+
+// 同一个改序现场分别从完整快照和增量重开。只放行其中一份，不重复外发。
+const base = file("queue");
+const replay = file("queue-replay");
+const owner = { id: "reserved", owner: "worker" };
+async function inspect() {
+  const view = await host.manage("inspect", {});
+  assert("queue" in view);
+  return { queue: view.queue, usage: view.usage };
+}
+host = await openHost({ ...config, state: base });
+let moved;
+try {
+  await host.manage("lease", { ...owner, op: "acquire", uses: { cpu: 1 } });
+  await host.submitHeld("Q", { tasks: ["c", "d"].map(id => ({ id, run: { $job: id } })) });
+  const { queue } = await inspect();
+  const [first, second] = queue.entries.map(row => row.ref);
+  assert(first && second);
+  await host.manage("reorder", { revision: queue.revision, move: [{ target: second, before: first }] });
+  moved = await inspect();
+  assert.deepEqual(moved.queue.entries.map(row => row.ref?.id), ["d", "c"]);
+  assert.deepEqual(moved.usage, { cpu: 1 });
+  await cp(base, replay);
+  await cp(base + ".journal", replay + ".journal", { recursive: true });
+  assert((await readFile(await segment(replay), "utf8")).trimEnd().split("\n").length > 1);
+} finally {
+  await host.close();
+}
+assert.equal((await json(base)).format, 1);
+assert.equal((await json(replay)).format, 2);
+for (const state of [base, replay]) {
+  host = await openHost({ ...config, state });
+  try {
+    assert.deepEqual(await inspect(), moved, "恢复应保留修订、位置、原身份及外部占用");
+    if (state === replay) {
+      const { submissionId } = await host.query("Q");
+      await host.manage("lease", { ...owner, op: "release" });
+      await host.manage("activate", { batchId: "Q", submissionId });
+      await done(host, "Q");
+      assert.deepEqual((await inspect()).usage, { cpu: 0 });
+    }
+  } finally {
+    await host.close();
+  }
+}
+assert.equal(await history(), "发a;发b;查17/2;发d;发c;");
+console.log("完整快照与检查点加连续增量恢复同一修订、队序和占用，放行后仅执行 d、c 各一次");

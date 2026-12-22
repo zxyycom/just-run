@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compileResourcePolicy, parseResourcePolicy } from "../src/resource-policy.ts";
+import { compileResourcePolicy, readSchedule } from "../src/resource-policy.ts";
 
 // 核对批内额度与需求使用同一池、不同批不串账，不限定批号的编码。
 function localKey(limits: Record<string, number>, name: string) {
@@ -10,16 +10,16 @@ function localKey(limits: Record<string, number>, name: string) {
 }
 
 test("只解析已声明字段并隔离输入，图检查延至绑定共享池", () => {
-  assert.deepEqual(parseResourcePolicy({ priority: 0 }), {});
-  assert.deepEqual(parseResourcePolicy({ map: {} }), { map: {} });
+  for (const priority of [0, 1]) assert.throws(() => readSchedule({ priority }), /\/schedule\/priority/);
+  assert.deepEqual(readSchedule({ map: {} }), { map: {} });
   const raw = { resources: { render: { gpu: 2 } }, map: { gpu: "render" } };
-  const parsed = parseResourcePolicy(raw);
+  const parsed = readSchedule(raw);
   raw.resources.render.gpu = 1;
   raw.map.gpu = "gpu";
   assert.deepEqual(parsed, { resources: { render: { gpu: 2 } }, map: { gpu: "render" } });
   assert.throws(() => compileResourcePolicy({}, "A", parsed), /gpu/);
-  assert.throws(() => parseResourcePolicy({ resources: { "a/b": { gpu: 0 } } }), /resources\/a~1b\/gpu/);
-  assert.throws(() => parseResourcePolicy({ map: { gpu: " gpu" } }), /map\/gpu/);
+  assert.throws(() => readSchedule({ resources: { "a/b": { gpu: 0 } } }), /resources\/a~1b\/gpu/);
+  assert.throws(() => readSchedule({ map: { gpu: " gpu" } }), /map\/gpu/);
 });
 
 test("映射增加约束，组合、直接需求与批内池按实际份数同时记账", () => {
@@ -69,7 +69,7 @@ test("组合别名可作映射目标和依赖，但不能作为直接需求或�
 test("特殊键与带分隔符的资源保留原义，修改外部声明不改变已编译策略", () => {
   const shared = { ["__proto__"]: 1, "gpu:0": 1 };
   const source = { resources: { constructor: { ["__proto__"]: 1, "gpu:0": 1 } }, map: { ["__proto__"]: "constructor" } };
-  const policy = compileResourcePolicy(shared, "A", { ...parseResourcePolicy(source), limits: { ["__proto__"]: 1 } });
+  const policy = compileResourcePolicy(shared, "A", { ...readSchedule(source), limits: { ["__proto__"]: 1 } });
   Object.assign(shared, { extra: 1 });
   assert.throws(() => policy.uses({ extra: 1 }), /未知额度/);
   assert.deepEqual(policy.uses({ ["__proto__"]: 1 }), {

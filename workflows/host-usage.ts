@@ -83,8 +83,25 @@ async function result(id: string, expected: string) {
 
 try {
   await host.manage("pause-limit", { name: "memory" });
-  await host.submit("withdraw", { run: { $render: "withdraw" }, schedule });
+  const original = await host.submit("withdraw", { run: { $render: "withdraw" }, schedule });
   await waiting("withdraw");
+  // 已持有 CPU、正在等显存：可以调下一次申请的次序，不能靠插队把现有占用锁在后面。
+  const held = await host.submitHeld("later", { run: { $other: null } });
+  const current = await host.manage("inspect", {});
+  assert("queue" in current);
+  const { revision, entries: [first, second] } = current.queue;
+  assert(first.ref?.kind === "usage" && second.ref?.kind === "start");
+  const move = [{ target: first.ref, after: second.ref }];
+  const prior = await host.query(original.id);
+  await assert.rejects(host.manage("activate", {
+    batchId: held.id, submissionId: held.submissionId, revision, move,
+    pause: { batchId: original.id, submissionId: original.submissionId, items: ["default"] },
+  }), { statusCode: 409 });
+  assert.deepEqual(await host.query(original.id), prior);
+  assert.deepEqual(await host.query(held.id), held);
+  assert.deepEqual(await host.manage("inspect", {}), current);
+  await host.manage("reorder", { revision, move });
+  await host.control("later", "stop");
   // 提交号不是申请号。撤销等待不取消业务，插件仍能返回自己的结果。
   assert.deepEqual(await host.manage("cancel-usage", { id: "withdraw" }), { id: "withdraw", status: "missing" });
   assert.deepEqual(await host.manage("cancel-usage", { id: "usage-withdraw" }),

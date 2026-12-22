@@ -1,6 +1,7 @@
 // 子仓根目录：node workflows/relations.ts。只打开临时目录里的进程内宿主。
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { cpSync } from "node:fs";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +21,8 @@ async function configFor(name: string) {
     state: name + ".state", log: name + ".events",
     init: { limits: { cpu: 3, gpu: 1 }, plugins: {
       job: { module: "./job.mjs", uses: { cpu: 1 } },
+      pair: { module: "./job.mjs", uses: { cpu: 2 } },
+      shared: { module: "./keyed.mjs", slots: ["/from"], uses: { cpu: 1 } },
       read: { module: "./job.mjs", readOnly: true },
       keyed: { module: "./keyed.mjs", slots: ["/from"] },
     } },
@@ -28,17 +31,18 @@ async function configFor(name: string) {
 }
 
 // 宿主按修订加载入口。通过同一个本地模块共享探针，避免轮询回执推动派发。
-await writeFile(file("probe.mjs"), "export const job = {};");
+await writeFile(file("probe.mjs"), "export const job = {}, keys = [];");
 await writeFile(file("job.mjs"), `
   import { job } from "./probe.mjs";
   export default job.default;
   export const { resume, cancel } = job;
 `);
 await writeFile(file("keyed.mjs"), `
+  import { keys } from "./probe.mjs";
   export { default, resume } from "./job.mjs";
-  export const key = (input, ctx) => ctx.get(input.from);
+  export const key = (input, ctx) => { keys.push(input.id); return ctx.get(input.from); };
 `);
-const { job }: { job: Plugin } = await import(pathToFileURL(file("probe.mjs")).href);
+const { job, keys }: { job: Plugin; keys: string[] } = await import(pathToFileURL(file("probe.mjs")).href);
 const starts: string[] = [];
 const failures: string[] = [];
 const entered = new Map<string, PromiseWithResolvers<void>>();
@@ -64,6 +68,7 @@ async function waitFor(...names: string[]) {
   await Promise.race([Promise.all(names.map(name => signal(name).promise)), timeout.promise]);
 }
 function reset() {
+  keys.length = 0;
   starts.length = 0;
   failures.length = 0;
   entered.clear();
@@ -483,3 +488,252 @@ await test("求键的只读子项未确认，重启续查成功后才执行父�
   withHost("key", (host, restart) => recover(host, restart, "key")));
 await test("另一批同键续查成功，不重启也应交付原批结果并放行后继", () =>
   withHost("shared", (host, restart) => recover(host, restart, "shared")));
+
+await test("激活前不求键；插队批失败和嵌套受理未决并存，重开查实后无人操作也回接", () =>
+  withHost("insert", async (host, restart) => {
+    const request = { tasks: [
+      { id: "parent", run: { $keyed: { id: "parent", from: { $read: { id: "remote" } } } } },
+      ...tasks("rejected"),
+    ] };
+    const held = await host.submitHeld("B", request);
+    host = await restart();
+    assert.deepEqual(await host.submitHeld("B", request), held);
+    assert.partialDeepStrictEqual(await host.manage("inspect", {}), { usage: { cpu: 0, gpu: 0 } });
+    const finishOld = hold("in-flight");
+    const old = await host.submit("A", {
+      tasks: tasks("in-flight", "later"), schedule: { relations: { later: { observes: ["in-flight"] } } },
+    });
+    await waitFor("in-flight");
+    const before = await host.manage("inspect", {});
+    assert("queue" in before);
+    assert(!before.items.some(row => row.batchId === "B"));
+    assert.deepEqual(keys, [], "待激活期间及重开时不能提前求键");
+    assert.deepEqual(starts, ["in-flight"]);
+
+    const reject = hold("rejected"), interrupt = hold("remote");
+    const intent = {
+      batchId: "B", submissionId: held.submissionId, revision: before.queue.revision,
+      pause: { batchId: "A", submissionId: old.submissionId, items: ["later"] },
+    };
+    await host.manage("activate", intent);
+    await waitFor("remote", "rejected");
+    assert.deepEqual(keys, ["parent"]);
+    // 尚无根票时子调用已在途。暂停新工作，不能把接续原单也挡在暂停外。
+    await host.control("B", "pause", "parent");
+    interrupt();
+    finishOld();
+    reject("fail");
+    await receipt(host, "A", v => statuses(v)["in-flight"] === "done");
+    const pending = await receipt(host, "B", v => v.status === "unconfirmed");
+    assert.deepEqual(statuses(pending), { parent: "unconfirmed", rejected: "failed" });
+    assert.partialDeepStrictEqual(pending.activation, { pause: { status: "waiting" } });
+    assert.equal((await host.control("A", "resume", "later")).status, "paused");
+
+    const confirm = hold("resume:ticket-remote");
+    host = await restart();
+    await waitFor("resume:ticket-remote");
+    assert(!starts.includes("later"));
+    // 批次本身已经暂停；等求键结束后新登记的根票也确实暂停，再放行。
+    const paused = signal("root-paused");
+    const unsubscribe = host.subscribe(async () => {
+      const state = await host.manage("inspect", {}).catch(paused.reject);
+      if (state && "items" in state && state.items.some(row => row.action === "keyed" && row.status === "paused")) {
+        paused.resolve();
+      }
+    });
+    try {
+      confirm();
+      await waitFor("root-paused");
+      assert(!starts.includes("parent"));
+    } finally {
+      unsubscribe();
+    }
+    await host.control("B", "resume", "parent");
+    await waitFor("later");
+    const settledB = await host.manage("activate", intent);
+    assert.partialDeepStrictEqual(settledB, { status: "failed", activation: { pause: { status: "released" } } });
+    await receipt(host, "A");
+    assert.deepEqual(starts.slice(3), ["resume:ticket-remote", "parent", "later"]);
+  }));
+
+await test("旧项进入嵌套求键、获配或结算，即使使用最新修订也不能插队拦截", () =>
+  withHost("stale", async host => {
+    const unlock = hold("prepare"), keyed = hold("lookup"), finish = hold("existing");
+    const a = await host.submit("A", {
+      tasks: [...tasks("prepare"), { id: "existing", run: { $keyed: { id: "existing", from: { $read: { id: "lookup" } } } } }],
+      schedule: { relations: { existing: { dependsOn: ["prepare"] } } },
+    });
+    const request = { tasks: tasks("later") };
+    const b = await host.submitHeld("B", request);
+    const intent = {
+      batchId: b.id, submissionId: b.submissionId,
+      pause: { batchId: a.id, submissionId: a.submissionId, items: ["existing"] },
+    };
+    async function stale() {
+      const state = await host.manage("inspect", {});
+      assert("queue" in state);
+      await assert.rejects(host.manage("activate", { ...intent, revision: state.queue.revision }), { statusCode: 409 });
+      assert.partialDeepStrictEqual(await host.manage("inspect", {}), { queue: state.queue });
+      assert.deepEqual(await host.query("B"), b);
+    }
+    unlock();
+    await waitFor("lookup");
+    await stale();
+    keyed();
+    await waitFor("existing");
+    await stale();
+    finish();
+    await receipt(host, "A");
+    await stale();
+    assert.deepEqual(starts, ["prepare", "lookup", "existing"]);
+
+    await host.control("B", "stop");
+    const plain = { batchId: b.id, submissionId: b.submissionId };
+    await assert.rejects(host.manage("activate", plain), { statusCode: 409 });
+    await host.control("B", "cleanup");
+    const replacement = await host.submitHeld("B", request);
+    await assert.rejects(host.manage("activate", plain), { statusCode: 409 });
+    assert.deepEqual(await host.query("B"), replacement);
+  }));
+
+await test("两次插队覆盖同一旧项，最后一批结算与回接之间关闭，重启只补剩余动作", () =>
+  withHost("overlap", async (host, restart) => {
+    await host.manage("pause-limit", { name: "cpu" });
+    const old = await host.submit("A", { tasks: tasks("old") });
+    const finish = hold("C");
+    for (const batchId of ["B", "C"]) {
+      const { submissionId } = await host.submitHeld(batchId, { tasks: tasks(batchId) });
+      const state = await host.manage("inspect", {});
+      assert("queue" in state);
+      await host.manage("activate", {
+        batchId, submissionId, revision: state.queue.revision,
+        pause: { batchId: old.id, submissionId: old.submissionId, items: ["old"] },
+      });
+    }
+    await host.manage("resume-limit", { name: "cpu" });
+    await waitFor("C");
+    await receipt(host, "B");
+    assert.partialDeepStrictEqual(await host.query("A"), { status: "paused", items: [{ pausedBy: ["C"] }] });
+    const unsubscribe = host.subscribe(({ kind }) => {
+      if (kind === "settle") signal("closed").resolve(host.close());
+    });
+    try {
+      finish();
+      await waitFor("closed");
+    } finally {
+      unsubscribe();
+    }
+    assert.deepEqual(starts.toSorted(), ["B", "C"]);
+    host = await restart();
+    await waitFor("old");
+    await receipt(host, "A");
+    assert.deepEqual(starts.toSorted(), ["B", "C", "old"]);
+    assert.partialDeepStrictEqual(await host.query("C"), { activation: { pause: { status: "released" } } });
+  }));
+
+// 提交时 one 已可排队，two 还没有调用。验证的不是显示位置，而是前置归还后谁先进入插件。
+async function moveSuccessor(host: Host) {
+  const state = await host.manage("inspect", {});
+  assert("queue" in state);
+  const find = (id: string) => state.queue.entries.find(row => row.ref?.batchId === "G" && row.ref.id === id)?.ref;
+  const target = find("two"), before = find("one");
+  assert(target && before);
+  const moved = await host.manage("reorder", { revision: state.queue.revision, move: [{ target, before }] });
+  assert("queue" in moved);
+  assert.deepEqual(moved.queue.entries.slice(-2).map(row => row.ref?.id), ["two", "one"]);
+}
+
+await test("前置失败经阻断项传给观察者，观察者仍按调整后的位置先获配", () =>
+  withHost("cascade", async host => {
+    await host.manage("set-limit", { name: "cpu", value: 1 });
+    await host.manage("pause-limit", { name: "cpu" });
+    const fail = hold("bad");
+    await host.submit("G", {
+      tasks: tasks("bad", "blocked", "one", "two"),
+      schedule: { relations: { blocked: { dependsOn: ["bad"] }, two: { observes: ["blocked"] } } },
+    });
+    await moveSuccessor(host);
+    await host.manage("resume-limit", { name: "cpu" });
+    fail("fail");
+    const view = await receipt(host, "G", settled);
+    blocked(view, "blocked", "bad");
+    assert.deepEqual(starts, ["bad", "two", "one"]);
+  }));
+
+await test("两张票同轮归还，后继必须在竞争者之前拿到全部容量", () =>
+  withHost("concurrent", async host => {
+    await host.manage("set-limit", { name: "cpu", value: 2 });
+    const a = hold("a"), b = hold("b");
+    await host.submit("G", {
+      tasks: [...tasks("a", "b"), ...["one", "two"].map(id => ({ id, run: { $pair: { id } } }))],
+      schedule: { relations: { two: { dependsOn: ["a", "b"] } } },
+    });
+    await waitFor("a", "b");
+    await moveSuccessor(host);
+    a();
+    b();
+    await receipt(host, "G");
+    assert.deepEqual(starts.slice(2), ["two", "one"]);
+  }));
+
+await test("重开后同键原票归还，另一批的后继按内核位置登记，不能重复启动共享项", () =>
+  withHost("shared-order", async (host, restart) => {
+    await host.manage("set-limit", { name: "cpu", value: 1 });
+    await host.manage("pause-limit", { name: "cpu" });
+    const shared = (id: string) => ({ id, run: { $shared: { id, from: "same" } } });
+    await host.submit("owner", { tasks: [shared("shared-owner")] });
+    await host.submit("G", {
+      tasks: [shared("gate"), ...tasks("one", "two")],
+      schedule: { relations: { two: { dependsOn: ["gate"] } } },
+    });
+    await moveSuccessor(host);
+    host = await restart();
+    const restored = await host.manage("inspect", {});
+    assert("queue" in restored);
+    assert.deepEqual(restored.queue.entries.map(row => row.ref?.id), ["shared-owner", "two", "one"]);
+    await host.manage("resume-limit", { name: "cpu" });
+    await receipt(host, "G");
+    assert.deepEqual(starts, ["shared-owner", "two", "one"]);
+  }));
+
+await test("额度恢复刚落盘即中断：先接回的外部租约不能越过队首内部票", () =>
+  withHost("lease-order", async host => {
+    const config = await configFor("lease-copy");
+    const lease = { id: "external", owner: "external-worker" };
+    await host.manage("set-limit", { name: "cpu", value: 1 });
+    await host.manage("pause-limit", { name: "cpu" });
+    await host.submit("G", { tasks: tasks("first") });
+    assert.partialDeepStrictEqual(await host.manage("lease", { ...lease, op: "acquire", uses: { cpu: 1 } }),
+      { status: "queued" });
+    const copied = signal("lease-copy");
+    const unsubscribe = host.subscribe(({ kind }) => {
+      if (kind !== "resume-limit") return;
+      try {
+        for (const suffix of [".state", ".state.journal"]) {
+          cpSync(file("lease-order" + suffix), file("lease-copy" + suffix), { recursive: true });
+        }
+        copied.resolve();
+      } catch (error) { copied.reject(error); }
+    });
+    try {
+      await Promise.all([waitFor("lease-copy"), host.manage("resume-limit", { name: "cpu" })]);
+    } finally {
+      unsubscribe();
+    }
+    await receipt(host, "G");
+    assert.deepEqual(starts, ["first"]);
+    reset();
+    const finish = hold("first");
+    const restored = await openHost(config);
+    try {
+      assert.partialDeepStrictEqual(await restored.manage("lease", { ...lease, op: "query" }), { status: "queued" });
+      await waitFor("first");
+      finish();
+      await receipt(restored, "G");
+      assert.deepEqual(starts, ["first"]);
+      assert.partialDeepStrictEqual(await restored.manage("lease", { ...lease, op: "release" }), { status: "released" });
+    } finally {
+      finish();
+      await restored.close();
+    }
+  }));

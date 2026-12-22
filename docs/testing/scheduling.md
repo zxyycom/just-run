@@ -6,15 +6,30 @@
 
 ## 选择准入场景
 
-核对适配边界：带 `limits` 的配置用 [`loadConfig`](../../src/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../../src/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。[JR 调度适配](../../src/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限与旧单例外。对照 [`Dispatch` 和 `Lease`](../../src/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
+核对适配边界：带 `limits` 的配置用 [`loadConfig`](../../src/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../../src/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。[JR 调度适配](../../src/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限。对照 [`Dispatch` 和 `Lease`](../../src/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
 
 | 要核对的边界 | 命令与观察点 |
 | --- | --- |
 | 项目入口与本地准入 | [`node workflows/entrypoints.ts`](../../workflows/entrypoints.ts) 对照直绑命令、YAML、`run` 和 `openProject` 的选源、超限与嵌套取消 |
 | 跨进程协调 | [`node workflows/entrypoints-service.ts`](../../workflows/entrypoints-service.ts) 查默认与具名实例、拒绝和断线续查；[`node workflows/external-lease.ts`](../../workflows/external-lease.ts) 查两个外部进程与托管任务争用同一池、撤销、降额与重启归还 |
 | 组合与授权 | [`node workflows/resource-policy.ts`](../../workflows/resource-policy.ts) 查映射、汇合和批内限制；[`node workflows/host-bindings.ts`](../../workflows/host-bindings.ts) 查激活时的越权、溢出和换版隔离，Windows 需能在临时目录创建目录联接 |
-| 等待与控制 | [`node workflows/scheduled.ts`](../../workflows/scheduled.ts) 查旧通知接口和共享等待者；[`node workflows/quota-usage.ts`](../../workflows/quota-usage.ts) 查优先级、互等、撤销与降额；[`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 从管理入口查暂停、撤销和组合子批 |
+| 等待与控制 | [`node workflows/scheduled.ts`](../../workflows/scheduled.ts) 查旧通知接口和共享等待者；[`node workflows/quota-usage.ts`](../../workflows/quota-usage.ts) 查混合队列、互等、撤销与降额；[`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 从管理入口查暂停、撤销和组合子批 |
+| [跨批改序](../hosting/management.md#跨批调整派发顺序) | [`node workflows/reorder.ts`](../../workflows/reorder.ts) 对照队列身份、动态申请号和期限与实际启动记录。重开后 G2 先于 G1，逐项暂停的 G3 仍不执行；F2 接回前，其他池可补位，同池的 F1 不能抢先获配 |
+| [待激活](../hosting/batches.md#待激活)与[插队](../hosting/management.md#插队激活) | 命令、接管身份和权限见[服务入口](service.md#选择源码工作流)；暂停范围、占用和回接见[插队场景](#验证插队与回接) |
 | 实例与动作共池 | [`node workflows/instance-usage.ts`](../../workflows/instance-usage.ts) 查共享、取消、关闭和未确认释放。另用[包外消费](runtime.md#打包和消费-node-库)验收公开类型和示例 |
+
+## 验证插队与回接
+
+在进程内宿主对照[两批回执](../hosting/batches.md#插队后核对回接)、实际启动记录与管理视图。按要排查的现象选择：
+
+| 要验证的边界 | 命令与观察点 |
+| --- | --- |
+| 求键、接管身份与结算 | [`node workflows/relations.ts`](../../workflows/relations.ts) 核对激活前不求键；复用批号或旧项已开始求键时，旧意向被拒绝。一项失败而另一项未确认时不能回接；两次插队重叠时，重启只补尚未完成的回接 |
+| 并发、重放与手动控制 | [`node workflows/reorder.ts`](../../workflows/reorder.ts) 查修订、旧批身份和暂停范围冲突；同一意向只改序一次，重开与回接不覆盖后续改序、手动暂停、停止或撤销 |
+| 根调用持有额度 | [`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 让动作占 CPU 等显存，插队暂停报 409，普通改序仍可用原修订 |
+| 根票不占额度，子调用仍占用 | [`node workflows/insert-quota.ts`](../../workflows/insert-quota.ts) 对照子调用等 GPU 时是否归还 CPU：仍持有时报 409，两批回执与管理视图不变；归还后允许插队，核对自动回接、旧批完成及占用归零 |
+
+[`node workflows/insert-key-recovery.ts`](../../workflows/insert-key-recovery.ts) 对照直接续查与另一批先接回同键子调用。检查父项执行次数与旧项回接；已受理、结果未明的父项不得重发。见[中断后核对](../hosting/recovery.md#中断后核对)。
 
 ## 验证同批关系
 
@@ -24,8 +39,10 @@
 
 | 要排查的现象 | 命令与观察点 |
 | --- | --- |
-| 旧单重启后重新计时或重扣 | [`node workflows/recover.ts`](../../workflows/recover.ts) 对照旧零容量快照与新申请，核对重启不重置截止时间、丢失获配通知不重扣 |
+| 同版重启后重新计时或重扣 | [`node workflows/recover.ts`](../../workflows/recover.ts) 核对重启不重置截止时间、丢失获配通知不重扣 |
+| [升级边界](../hosting/recovery.md#升级和回退) | [`node workflows/recover.ts`](../../workflows/recover.ts) 拒绝旧调度快照和策略；[`node workflows/persistence.ts`](../../workflows/persistence.ts) 核对拒绝启动且原件未改；[`node workflows/store.ts`](../../workflows/store.ts) 在摘要链有效时也拒绝混入旧调度增量。另用隔离副本演练旧版排空、新目录启动和整套回退 |
 | 状态不一致或无法重开 | [`node workflows/store.ts`](../../workflows/store.ts) 查关系计划变更后的快照一致性、独占、缺段、损坏和换代中断 |
+| [停止意向已保存，取消未送达](../hosting/recovery.md#保存停止意向后中断) | [`node workflows/recover-stop.ts`](../../workflows/recover-stop.ts) 对照配置绑定与动态接入、普通与插队提交。独占排队项不进插件，回执 `cancelled`、票 `stopped`；已运行项保持 `unconfirmed`，共享票按原调用结算。动态接入缺归档时，补回原件再重开才允许补撤 |
 | 受理后重启又外发 | [`node workflows/persistence.ts`](../../workflows/persistence.ts) 查原单接续和实际外发次数；版本切换或归档缺件按[绑定来源](service.md#区分两条恢复路径)另验 |
 
 对照次数和写入量时见[准入与保存成本](../development/performance.md#准入与保存成本)。

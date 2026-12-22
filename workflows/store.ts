@@ -11,6 +11,7 @@ import { lockStore, openStore, prepareSnapshot } from "../src/store.ts";
 
 const temporary = () => mkdtempDisposable(join(tmpdir(), "jr-store-"));
 const json = async (file: string) => JSON.parse(await readFile(file, "utf8"));
+const scheduled = (n: number) => ({ scheduler: { admissionVersion: 2 }, n });
 function v1(data: object) {
   const body = JSON.stringify(data);
   return { format: 1, data: JSON.parse(body), checksum: hash("sha256", body) };
@@ -101,7 +102,7 @@ test("从 v1 开始跨表增删、原位变更、残尾续写、定期和显式�
   const copy = join(dir.path, "restarted");
   const data = {
     batches: [{ id: "甲", items: [{ id: 1, result: "甲" }] }], revisions: [],
-    scheduler: { state: { tasks: [{ id: "a", run: "原票" }] }, entries: [{ key: "a" }] },
+    scheduler: { admissionVersion: 2, state: { tasks: [{ id: "a", run: "原票" }] }, entries: [{ key: "a" }] },
     calls: [{ callId: "a", progress: "单号" }], sequences: { site: 1 }, triggers: undefined,
   };
   await writeFile(path, JSON.stringify(v1(data)));
@@ -202,6 +203,44 @@ test("已确认的前缀缺段、重复、截断、摘要损坏或文件丢失�
   }
 });
 
+test("夹带旧调度记录的增量，即使摘要链和末条结果有效，也不能重放或认作已合并", async () => {
+  await using dir = await temporary();
+  const path = join(dir.path, "state");
+  const store = await openStore(path);
+  try {
+    for (const n of [0, 1, 2]) await store.saveSnapshot(prepareSnapshot(scheduled(n)));
+  } finally {
+    await store.close({ checkpoint: false });
+  }
+  const { jrJournal } = await json(path);
+  const log = await segment(path);
+  const [first, last] = (await readFile(log, "utf8")).trimEnd().split("\n").map(row => JSON.parse(row));
+  assert.equal(last.admissionVersion, 2);
+  // 旧格式不带准入版本。只移除首条的标记，重算后续链接及文件名，避免因摘要不符而误过。
+  delete first.admissionVersion;
+  const line = JSON.stringify(first);
+  last.previous = hash("sha256", line);
+  const end = JSON.stringify(last);
+  const body = line + "\n" + end + "\n";
+  const target = join(path + ".journal",
+    [jrJournal, 2, Buffer.byteLength(body), hash("sha256", end), "jsonl"].join("."));
+  await writeFile(log, body);
+  await rename(log, target);
+  async function rejected(reason: RegExp) {
+    const head = await readFile(path);
+    await assert.rejects(openStore(path).then(s => s.close()), reason);
+    assert.deepEqual(await readFile(path), head);
+    assert.equal(await segment(path), target);
+    assert.equal(await readFile(target, "utf8"), body);
+  }
+  await rejected(/调度增量与检查点准入版本不一致/);
+  // 完整主文件就位后，末条结果相符也不能代替调度增量的换代交接标记。
+  const full = v1(scheduled(2));
+  assert.equal(last.checksum, full.checksum);
+  await writeFile(path, JSON.stringify(full));
+  await rejected(/调度增量缺少换代交接标记/);
+});
+
 test("磁盘丢件时连同排队的检查点一起拒绝；恢复原件后只读回确认过的数据", async () => {
   await using dir = await temporary();
   for (const fail of ["base", "rows"]) {
@@ -283,33 +322,33 @@ test("完整换代中断：主文件提交前按旧代续接，提交后认新�
   await using dir = await temporary();
   const path = join(dir.path, "state");
   const store = await openStore(path);
-  for (const n of [0, 1]) await store.saveSnapshot(prepareSnapshot({ n }));
+  for (const n of [0, 1]) await store.saveSnapshot(prepareSnapshot(scheduled(n)));
   try {
-    await rejectRename(path, () => store.saveSnapshot(prepareSnapshot({ n: 2 }), { checkpoint: true }));
+    await rejectRename(path, () => store.saveSnapshot(prepareSnapshot(scheduled(2)), { checkpoint: true }));
   } finally {
     await assert.rejects(store.close(), /保存失败/);
   }
   const prior = await openStore(path);
   try {
-    assert.deepEqual(prior.saved, v1({ n: 1 }));
+    assert.deepEqual(prior.saved, v1(scheduled(1)));
   } finally {
     await prior.close({ checkpoint: false });
   }
-  await writeFile(path, JSON.stringify(v1({ n: 0 })));
+  await writeFile(path, JSON.stringify(v1(scheduled(0))));
   await assert.rejects(openStore(path).then(s => s.close()), /读取失败/);
   // 复现主文件已经切换、旧增量尚未清理的另一个中断点。
-  await writeFile(path, JSON.stringify(v1({ n: 2 })));
+  await writeFile(path, JSON.stringify(v1(scheduled(2))));
   const next = await openStore(path);
   try {
-    assert.deepEqual(next.saved, v1({ n: 2 }));
-    await next.saveSnapshot(prepareSnapshot({ n: 3 }));
+    assert.deepEqual(next.saved, v1(scheduled(2)));
+    await next.saveSnapshot(prepareSnapshot(scheduled(3)));
     await segment(path);
   } finally {
     await next.close();
   }
 });
 
-test("旧版合并遗留的增量，只有末条已提交结果与 v1 相符时才接受", async () => {
+test("非调度数据的旧合并遗留增量，只有末条已提交结果与 v1 相符时才接受", async () => {
   await using dir = await temporary();
   const path = join(dir.path, "state");
   const store = await openStore(path);

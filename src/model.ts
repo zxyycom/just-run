@@ -9,7 +9,6 @@ export type Quotas = Record<string, number>;
 export type TaskRelations = { dependsOn?: string[]; observes?: string[] };
 export interface Schedule {
   limits?: Quotas;
-  priority?: number;
   resources?: Record<string, Quotas>;
   map?: Record<string, string>;
   relations?: Record<string, TaskRelations>;
@@ -56,6 +55,7 @@ export interface Invocation {
 export type CallStatus = "queued" | "running" | "unconfirmed" | "failed" | "cancelled" | "done";
 
 export interface Dispatch {
+  initialKey?(batchId: string, id: string): string | undefined;
   disposeBatch?(batchId: string): void;
   linkBatch?(batchId: string, parent: string[]): void;
   unconfirmed?(callId: string): void;
@@ -63,7 +63,7 @@ export interface Dispatch {
   registeredPolicy?(batchId: string): Schedule | undefined;
   check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: Schedule): void;
   recover(callId: string, path: string[], action: string, version: string, status: CallStatus, rejectQueued?: () => void): void;
-  watch?(callId: string, path: string[], signal: AbortSignal): () => void;
+  watch?(callId: string, path: string[], signal: AbortSignal, root?: boolean): () => void;
   execute(info: Invocation, start: (lease: Lease) => Promise<Json>): Promise<Json>;
 }
 

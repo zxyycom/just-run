@@ -22,7 +22,7 @@ async function compare(rows: number) {
   const data = {
     batches: [{ id: "原批", items: history }],
     calls: history.map(({ id }) => ({ callId: String(id), progress: 0 })),
-    scheduler: { state: { tasks: history.map(({ id }) => ({ id, run: String(id) })) } },
+    scheduler: { admissionVersion: 2, state: { tasks: history.map(({ id }) => ({ id, run: String(id) })) } },
   };
   const before = await openStore(full);
   const after = await openStore(delta);

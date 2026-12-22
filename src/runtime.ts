@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { asJson, digest, nested, preflight, slotResults, validate } from "./bindings.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
@@ -13,7 +14,10 @@ class ConfirmedFailure extends Error {
 }
 
 // 只有未结算的调用向外传播待核对状态，不能把确认失败的子项也当作可接续。
-export class UnconfirmedCall extends Error {}
+export class UnconfirmedCall extends Error {
+  // 仅当根动作还在求键时记录中断的槽位；不能把普通业务或共享键命中当成未外发。
+  keyChild?: string[];
+}
 
 export type Call = {
   callId: string;
@@ -213,6 +217,22 @@ export function createRuntime(
     return positions.get(JSON.stringify([batchId, id]))?.call?.state.status;
   }
 
+  // 恢复时只有独占原位置才有权撤票。按真实结算路径一并释放共享键。
+  function restoreStop(batchId: string, task: Task, bindings: Registry, withdraw: (key: string) => boolean) {
+    const at = JSON.stringify([batchId, task.id]);
+    const position = positions.get(at);
+    const record = position?.call;
+    if (record?.state.status !== "queued" || record.progress !== undefined || record.report !== undefined
+      || record.childBatchOf !== undefined || records.get(record.callId)?.count !== 1 || active.has(record) || active.has(at)) return;
+    const { action, input } = task;
+    const binding = bindings.get(action);
+    if (!binding || record.action !== action || record.version !== binding.version || !isDeepStrictEqual(record.origin?.input, input)
+      || nested(binding, input).size || position?.description !== describe(bindings, action, input, true).description) return;
+    if (!withdraw(record.callId)) return;
+    finish(record, "cancelled");
+    return record.state;
+  }
+
   // 票据和嵌套位置归原单，但暂停看实际等待者。共享调用运行中仍可能有人加入或退出。
   type Waiter = { path: string[]; signal: AbortSignal };
   type Audience = {
@@ -233,7 +253,7 @@ export function createRuntime(
       if (add) {
         if (link) { link.count++; return; }
         if (waiter.signal.aborted) return;
-        group.waiters.set(waiter, { count: 1, leave: observe(record.callId, waiter.path, waiter.signal) });
+        group.waiters.set(waiter, { count: 1, leave: observe(record.callId, waiter.path, waiter.signal, !source && path.length === 2) });
       } else {
         if (!link || --link.count) return;
         link.leave();
@@ -757,7 +777,8 @@ export function createRuntime(
           }
           if (!record) {
             record = {
-              callId: randomUUID(), action: instance, version, positions: {}, origin: { path, input }, state: { status: "queued" },
+              callId: (path.length === 2 ? dispatch?.initialKey?.(path[0], path[1]) : undefined) ?? randomUUID(),
+              action: instance, version, positions: {}, origin: { path, input }, state: { status: "queued" },
             };
             if (key) {
               record.key = key;
@@ -796,7 +817,9 @@ export function createRuntime(
             // 求键时父调用尚未登记，只有槽位路径能表明这是子调用；组合子批则保留祖先。
             const child = path.length > 2 || ancestors.length > 0;
             if (child && !detached && (record.state.status === "running" || record.state.status === "unconfirmed")) {
-              throw new UnconfirmedCall(location + "：子调用结果待核对", { cause });
+              const error = new UnconfirmedCall(location + "：子调用结果待核对", { cause });
+              if (!ancestors.length) error.keyChild = path.slice(2);
+              throw error;
             }
             throw cause;
           }
@@ -836,7 +859,7 @@ export function createRuntime(
   }
 
   return {
-    run, call, status, drain, faults,
+    run, call, status, drain, faults, restoreStop,
     cleanup(batchId: string) { release(batchId, false); },
     get progressRevision() { return progressRevision; },
     snapshot: () => structuredClone(Array.from(records.values(), entry => entry.call)),

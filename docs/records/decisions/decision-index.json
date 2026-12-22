@@ -36,17 +36,18 @@
       "261218-use-source-without-publishing": "sha256:7d90e78c74b1cf676bea113b902317fbd1c05f4bac103e6a7ce721e3f13facd3",
       "261219-account-for-instance-usage-separately": "sha256:6278d65973ccafaa558a7a1c7e1b8962f52bd8034df589bdb774880d9ba62e41",
       "261219-analyze-cost-before-tuning": "sha256:cf4aa251b54967838d749ed8cbd891a6b2233f493d3d873d5010b18e48cda237",
-      "261219-anchor-shared-host-at-global-installation": "sha256:0cdfc7b52fcf70052203282d5e4407eec128d77916db82ab59ddbf5b4c3d90a6",
+      "261219-anchor-shared-host-at-global-installation": "sha256:ba11ee89597a0471e3af774c1290b6c906d2a8fe4184fc64add3da2645ca55df",
       "261219-apply-capacity-at-admission": "sha256:c1898e14f8f1294ca09fd5da5d3335a7c0bc22f2fe78c39c10c8f537e7338068",
       "261219-checkpoint-host-state-with-deltas": "sha256:eeb7739c4dcc85bcd3366a1d7df115faf8c1063ab5acf8e6170b0755eaa596f3",
       "261219-compose-media-tools-as-optional-projects": "sha256:604e571b9e5050e7ba4ea1daadc939edda99a69120e5e38510da398685088daf",
-      "261219-drive-scheduler-as-passive-state": "sha256:02010c96823ff7542e3a88111e05ccac02989655fcdff43eb22ed06ff2b6387c",
-      "261219-prioritize-queued-resource-requests": "sha256:cab083a78f3825e866aeb76d8dff5740bb0a63d572b387529ba291b3d8b0bf7c",
+      "261219-drive-scheduler-as-passive-state": "sha256:a8e43f5bcb52f74ffbc2a3a8e5c0e1fcb6193dee47a6c44d18fecc767e2ca8ab",
+      "261219-prioritize-queued-resource-requests": "sha256:de6625429267bfe71e17989b105b9fb3919a1564aaa05f48c74cc7b053f346a6",
       "261219-recover-picks-from-batch-state": "sha256:6317f69452b7316c0ae7b3ea8ab90348224d41a79c48ba516ea8b68f466f23b3",
       "261219-resolve-media-presets-before-rendering": "sha256:5b2745d93864345fb0c80babd138b02ca4a948fa124e7c2f9dd4a8a66ff69657",
       "261219-share-media-presets-across-entry-points": "sha256:060ae91528ff8dad543e4f68dfffc7c9d72315f2f7184ce07f0f415177cc8697",
       "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb",
-      "261220-order-hosted-calls-by-explicit-relations": "sha256:f77422f2ae0fc2a92b79c20f3479fb36431925de961d749a04c211bd05ae3587"
+      "261220-order-hosted-calls-by-explicit-relations": "sha256:f77422f2ae0fc2a92b79c20f3479fb36431925de961d749a04c211bd05ae3587",
+      "261222-use-core-queue-for-hosted-admission": "sha256:aab0b833f4226d1a7830129330b468743ed3e1986bf575d202c69c837b77f785"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -658,9 +659,9 @@
     },
     "261219-drive-scheduler-as-passive-state": {
       "name": "drive-scheduler-as-passive-state",
-      "sourcePath": "261219-drive-scheduler-as-passive-state.md",
+      "sourcePath": "archive/261219-drive-scheduler-as-passive-state.md",
       "title": "由宿主驱动被动、确定的调度状态机",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-19T02:26:15Z",
       "purpose": "让本地与常驻宿主按同一套资源约束和优先级作出可核对的准入决定",
@@ -675,9 +676,9 @@
     },
     "261219-prioritize-queued-resource-requests": {
       "name": "prioritize-queued-resource-requests",
-      "sourcePath": "261219-prioritize-queued-resource-requests.md",
+      "sourcePath": "archive/261219-prioritize-queued-resource-requests.md",
       "title": "先分配给能满足的排队申请，立即调整只取余量",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-19T02:37:41Z",
       "purpose": "让必须取得资源的工作有序推进，允许其他工作只尝试一次",
@@ -782,6 +783,35 @@
         "scheduling"
       ],
       "relations": []
+    },
+    "261222-use-core-queue-for-hosted-admission": {
+      "name": "use-core-queue-for-hosted-admission",
+      "sourcePath": "261222-use-core-queue-for-hosted-admission.md",
+      "title": "托管准入只使用内核队列，显式区分改序与等待",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-22T08:07:34Z",
+      "purpose": "让宿主控制业务放行并在重启后延续同一份申请顺序",
+      "background": "数值优先级和另一份业务排序会给出不同队首，临时暂停其他申请还会制造虚假状态变化",
+      "decision": "由宿主驱动被动内核，按身份移动申请，以独立等待原因约束准入，按已保存的事实恢复",
+      "tags": [
+        "admission",
+        "hosting",
+        "just-run",
+        "scheduling"
+      ],
+      "relations": [
+        {
+          "type": "归并",
+          "target": "261219-drive-scheduler-as-passive-state",
+          "summary": "保留被动状态机与宿主回收边界，改用显式队列"
+        },
+        {
+          "type": "归并",
+          "target": "261219-prioritize-queued-resource-requests",
+          "summary": "保留混合准入与余量保护，移除数值优先级"
+        }
+      ]
     }
   }
 }

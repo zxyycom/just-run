@@ -52,7 +52,7 @@ await put("provider/act.mjs", record + [
 await put("provider/label.ts", 'export const label: string = "A";');
 await put("provider/run.yaml", 'run: {$inner.echo: X}');
 await put("provider/flight.yaml", "run: {$submit: {}}");
-await put("provider/lost.yaml", "schedule: {priority: 1}\nrun: {$submit: '18'}");
+await put("provider/lost.yaml", "schedule: {limits: {gpu: 1}}\nrun: {$submit: '18'}");
 await put("inner/jr.yaml", { limits: { gpu: 2 }, plugins: { echo: { module: "./echo.mjs", uses: { gpu: 2 } } } });
 await put("inner/echo.mjs", 'export const key = () => 1; export default value => "inner:" + value;');
 await put("provider/job.mjs", record + [
@@ -112,6 +112,7 @@ try {
   await activate("chain");
   await done("new-yaml", "inner:Y", { $chain: {} });
   for (const schedule of [
+    { priority: 0 },
     { limits: { missing: 1 } },
     { resources: { preview: { missing: 1 } } },
     { map: { gpu: "cpu" } },

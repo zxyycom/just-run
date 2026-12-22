@@ -73,6 +73,8 @@ async function pair<T>(a: Promise<T>, b: Promise<T>) {
 {
   const limits = { gpu: 1 };
   const scheduler = createScheduler(limits);
+  assert.throws(() => scheduler.externalLease({ ...acquire("rejected"), priority: 0 }), { statusCode: 400 });
+  assert.equal(scheduler.externalLease({ ...ticket("rejected"), op: "query" }).status, "missing");
   assert.equal(scheduler.externalLease(acquire("holder")).status, "granted");
   assert.equal(scheduler.externalLease(acquire("waiting")).status, "queued");
   for (const pause of [false, true]) {

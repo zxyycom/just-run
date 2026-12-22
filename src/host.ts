@@ -17,17 +17,22 @@ import { predecessors, readRelations, validateRelations, type Relations } from "
 import { expandRequest, readQuotas } from "./request.ts";
 import { compileResourceDemand } from "./resource-policy.ts";
 import { createRuntime, UnconfirmedCall, type Call } from "./runtime.ts";
-import { createScheduler } from "./scheduler.ts";
+import { checkAdmissionVersion, createScheduler } from "./scheduler.ts";
 import { openStore, prepareSnapshot } from "./store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 
 type Operation = "pause" | "resume" | "stop" | "rerun" | "cleanup";
 type Terminal = { status: "done"; result: Json } | { status: "failed" | "cancelled"; error: string };
-type Outcome = Terminal | { status: "unconfirmed"; error: string };
+type Outcome = Terminal | { status: "unconfirmed"; error: string; keyChild?: string[] };
 type Status = "queued" | "running" | "paused" | Outcome["status"];
 type Item = { task: Task; paused?: boolean; stopping?: boolean; outcome?: Outcome };
+type PauseScope = { batchId: string; submissionId: string; items: string[]; status: "waiting" | "released" };
+type Activation = { status: "held" } | {
+  status: "active"; intentDigest: string; queueRevision?: number; pause?: PauseScope;
+};
 type Batch = {
   id: string; digest: string; versions: Versions; schedule: Schedule; items: Item[];
+  submissionId: string; activation?: Activation;
   paused?: boolean; rerun?: boolean;
   trigger?: { name: string; object: string; round: number; at: number };
 };
@@ -104,11 +109,6 @@ function unsettled({ outcome }: Item) {
   return !outcome || outcome.status === "unconfirmed";
 }
 
-function finish(item: Item, outcome: Terminal) {
-  item.outcome = outcome;
-  delete item.stopping;
-}
-
 const stopped = Object.freeze({ status: "cancelled", error: "已停止" } as const);
 const unconfirmedCall = Object.freeze({ status: "unconfirmed", error: "调用结果未确认，请按原身份核对" } as const);
 
@@ -122,7 +122,7 @@ function resourceSchedule({ relations, ...policy }: Schedule) {
 }
 
 // 剩余计数和反向索引均可从计划和终态重建。按项的声明顺序登记同一前置的后继。
-function indexRelations(items: readonly Item[], relations: Relations) {
+function indexRelations(items: readonly Item[], relations: Relations, finish: (item: Item, outcome: Terminal) => void) {
   const waiting = new Map<Item, number>();
   const successors = new Map<string, { item: Item; required: boolean }[]>();
   for (const item of items) {
@@ -163,7 +163,10 @@ function indexRelations(items: readonly Item[], relations: Relations) {
     return ready;
   }
   advance(items);
-  return { waiting: (item: Item) => waiting.has(item), advance };
+  return {
+    waiting: (item: Item) => waiting.has(item), advance,
+    hasSuccessors: (id: string) => successors.has(id),
+  };
 }
 
 function terminalOutcome(item: Item, fact?: Call["state"]): Terminal | undefined {
@@ -179,13 +182,13 @@ function terminalOutcome(item: Item, fact?: Call["state"]): Terminal | undefined
 }
 
 // 调用可能已结算，但进程在宿主写回执前退出。求键时根记录也可能尚未建立。
-function recoveredOutcome(item: Item, fact: Call["state"] | undefined, pendingChild: boolean): Outcome | undefined {
+function recoveredOutcome(item: Item, fact?: Call["state"], keyChild?: Call["state"]): Outcome | undefined {
   const terminal = terminalOutcome(item, fact);
   if (terminal) return terminal;
   if (item.stopping) return { status: "unconfirmed", error: "停止中断，须核对原调用" };
   if (fact?.status === "unconfirmed") return unconfirmedCall;
-  // 只有可接续的原调用或同位置的在途子调用，才允许重进待核对项。
-  if (!fact && !pendingChild) return item.outcome;
+  // 只有明确中断在求键的项才能借原槽位重进。子调用可能已由别批接回；仍由父动作重新求键。
+  if (!fact && (!keyChild || keyChild.status === "unconfirmed")) return item.outcome;
 }
 
 // 当前等待者退出时，共享调用可能仍在运行；不能把等待者的停止直接套到原单上。
@@ -193,8 +196,10 @@ function rejectedOutcome(item: Item, status: CallStatus | undefined, cause: unkn
   if (status === "queued" && cause instanceof UnconfirmedCall) {
     return { status: "unconfirmed", error: "等待原单绑定恢复，未派发" };
   }
-  if (status === "unconfirmed" || (status === "running" && !item.stopping)
-    || (status === undefined && cause instanceof UnconfirmedCall)) return unconfirmedCall;
+  if (status === undefined && cause instanceof UnconfirmedCall) {
+    return cause.keyChild ? { ...unconfirmedCall, keyChild: cause.keyChild } : unconfirmedCall;
+  }
+  if (status === "unconfirmed" || (status === "running" && !item.stopping)) return unconfirmedCall;
   return item.stopping ? stopped : callFailed(item);
 }
 
@@ -209,6 +214,30 @@ function nameOf(value: unknown, field: string) {
 
 function sequenceTable(value: unknown): value is Record<string, number> {
   return object(value) && Object.values(value).every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
+}
+
+function readPause(value: unknown): PauseScope {
+  if (!object(value) || Object.keys(value).some(key => !["batchId", "submissionId", "items"].includes(key))
+    || !isStringArray(value.items) || !value.items.length || new Set(value.items).size !== value.items.length) {
+    fail(400, "pause 需要 batchId、submissionId 和无重复的非空 items");
+  }
+  return { batchId: nameOf(value.batchId, "pause.batchId"), submissionId: nameOf(value.submissionId, "pause.submissionId"),
+    items: value.items.map(id => nameOf(id, "pause.items")), status: "waiting" };
+}
+
+function savedActivation(value: unknown, revision: unknown) {
+  if (!object(value)) throw new Error("批次激活记录无效");
+  if (value.status === "held" && Object.keys(value).length === 1) return;
+  if (value.status !== "active" || typeof value.intentDigest !== "string") throw new Error("批次激活意向无效");
+  if ("orderRevision" in value) throw new Error("不支持旧版激活意向");
+  const { queueRevision, pause } = value;
+  if (queueRevision === undefined && pause === undefined) return;
+  if (typeof queueRevision !== "number" || !Number.isSafeInteger(queueRevision) || queueRevision < 0 ||
+      typeof revision !== "number" || queueRevision > revision) throw new Error("批次激活的队列修订无效");
+  if (pause === undefined) return;
+  if (!object(pause) || (pause.status !== "waiting" && pause.status !== "released")) throw new Error("插队回接状态无效");
+  const { status, ...scope } = pause;
+  readPause(scope);
 }
 
 // 编号只在本次快照内有效。0 引用同一份快照的 catalog.active；其余修订随最后一个引用一起退出。
@@ -236,11 +265,13 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
   if (!object(value) || value.format !== 1 || !object(value.data)
     || value.checksum !== hash("sha256", JSON.stringify(value.data))) throw new Error("状态文件格式或摘要错误");
   const { limits, catalog, batches, revisions, plans, scheduler, calls, faults, triggers, subscriptions, sequences } = value.data;
+  if ("orderRevision" in value.data || "order" in value.data) throw new Error("不支持旧版托管改序记录");
   if (plans !== undefined && !Array.isArray(plans)) throw new Error("托管关系计划需要数组");
   if (sequences !== undefined && !sequenceTable(sequences)) throw new Error("来源序号无效");
   if (subscriptions !== undefined && !Array.isArray(subscriptions)) throw new Error("订阅记录需要数组");
   if (faults === undefined) throw new Error("状态文件缺少故障快照");
   if (!Array.isArray(batches) || !object(scheduler) || !Array.isArray(calls)) throw new Error("状态文件缺少托管记录");
+  checkAdmissionVersion(scheduler);
   // 增量连续并不保证跨表一致。少了原调用时重新运行，会再次外发且无法归还旧票。
   const callIds = new Set<string>();
   for (const call of calls) {
@@ -254,6 +285,15 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
       if (!callIds.has(row.key)) throw new Error("调度票据缺少对应的原调用");
     } else if (callIds.has(row.key)) throw new Error("外部额度票据与原调用冲突");
   }
+  // 还没有原调用的队列位置只能属于未结算的托管项，不能被挂到另一批或已结束的任务上。
+  if (!Array.isArray(scheduler.staged)) throw new Error("状态文件缺少待绑定位置");
+  const staged = new Map<string, string>();
+  for (const row of scheduler.staged) {
+    if (!object(row) || typeof row.batchId !== "string" || typeof row.id !== "string" || typeof row.action !== "string") {
+      throw new Error("调度快照待绑定位置格式错误");
+    }
+    staged.set(position(row.batchId, row.id), row.action);
+  }
   // 旧版逐批内联绑定；新旧表均须引用已登记的 pin，原件是否可用另行核对。
   const archived = revisions === undefined ? batches.map(batch => object(batch) && batch.versions) : revisions;
   if (!Array.isArray(archived) || !isCatalogState(catalog, archived)) throw new Error("托管目录或批次绑定修订无效");
@@ -266,6 +306,17 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
       || !object(batch.schedule) || !Array.isArray(batch.items) || !batch.items.length
       || !batch.items.every(i => object(i) && object(i.task) && typeof i.task.id === "string")) {
       throw new Error("批次记录不完整或提交号重复");
+    }
+    nameOf(batch.submissionId, "submissionId");
+    if ("priority" in batch.schedule) throw new Error("托管批次不支持 schedule.priority");
+    if (batch.activation !== undefined) {
+      savedActivation(batch.activation, object(scheduler.state) && scheduler.state.revision);
+    }
+    if (staged.size) {
+      for (const item of batch.items) {
+        const at = position(batch.id, item.task.id);
+        if (staged.get(at) === item.task.action && unsettled(item)) staged.delete(at);
+      }
     }
     const plan = batch.schedule.relations;
     if (plan !== undefined) {
@@ -295,6 +346,7 @@ function snapshot(value: unknown): (Saved & { checksum: string }) | undefined {
     }
     ids.add(batch.id);
   }
+  if (staged.size) throw new Error("调度快照待绑定位置缺少对应的未结算任务");
   return { checksum: value.checksum, limits: readQuotas(limits, "状态 limits", "limits"), catalog, batches,
     scheduler, calls, faults, triggers, subscriptions, sequences };
 }
@@ -435,6 +487,9 @@ async function start(
   }
   const scheduler = createScheduler(limits, saved?.scheduler,
     (...args) => triggers?.onAvailable?.(...args), () => !!triggers?.onAvailable);
+  // 外部票在构建调度器时即可接回；同一队列中的内部票要等绑定和原调用核对完毕。
+  const releaseRecovery = saved && scheduler.holdDispatch();
+  scheduler.setHandoff(handoff);
   // 恢复插件绑定可能让出事件循环；在排队票重新派发前记住原快照的版本。
   let savedRevision = scheduler.revision;
   function originFor(id: string, childOf?: string) {
@@ -466,8 +521,24 @@ async function start(
     }
   }
   if (saved?.catalog.versions.some(pin => pin.grant)) await attachments.restore(catalog.attached(pendingBindings(initial)));
+  // 必须先核验动态授权和原绑定。只补撤未获配的独占票，并让下方回执核对读到撤销后的调用事实。
+  let restoredStop = false;
+  for (const batch of batches.values()) {
+    for (const { task, stopping } of batch.items) {
+      if (stopping !== true) continue;
+      const state = runtime.restoreStop(batch.id, task, catalog.bindings(batch.versions), scheduler.withdrawInitial);
+      if (state) {
+        confirmed.set(position(batch.id, task.id), state);
+        restoredStop = true;
+      }
+    }
+  }
   const active = new Map<Item, AbortController>();
+  // 只跟踪有后继的活动根项。null 表示仍在执行，归还原票后才需要暂缓下一次派发。
+  const handingOff = new Map<string, (() => void) | null>();
   const deferred = new Set<Item>();
+  // 只持久化插队批的意向。反向索引区分逐项手动暂停和各次尚未结算的插队。
+  const pausedBy = new Map<Item, Set<string>>();
   const unavailable = new Map<Item, string>();
   const listeners = new Set<(event: Event) => void>();
   let revision = 0;
@@ -622,27 +693,34 @@ async function start(
     return Map.groupBy(rows, row => position(row.batchId, row.id));
   }
 
+  function paused(batch: Batch, item: Item) {
+    return batch.activation?.status === "held" || batch.paused || item.paused || pausedBy.has(item);
+  }
+
   function view(batch: Batch, index = callsByItem(scheduler.inspect(new Set([batch.id])))) {
     const { id } = batch;
     const plan = plans.get(batch);
     const statuses = new Set<Status>();
     const items = batch.items.map(item => {
-      const { task, paused } = item;
+      const { task } = item;
+      const owners = pausedBy.get(item);
       const error = unavailable.get(item);
       const outcome = error ? { status: "unconfirmed" as const, error } : item.outcome;
       const at = position(id, task.id);
       const calls = index.get(at) ?? [];
       const fact = confirmed.get(at);
       const running = fact?.status === "running" || calls.some(call => call.status === "running");
-      const status: Status = outcome?.status ?? (batch.paused || paused ? "paused" : running ? "running" : "queued");
+      const status: Status = outcome?.status ?? (paused(batch, item) ? "paused" : running ? "running" : "queued");
       // 等前置的项仍显示 queued，但不能让 wait 一直越过真正的暂停或待核对项。
       if (status !== "queued" || !plan?.waiting(item)) statuses.add(status);
       return { id: task.id, action: task.action, version: catalog.publicVersion(task.action, batch.versions[task.action]), status,
-        ...structuredClone(outcome), reasons: calls.flatMap(c => c.reasons),
+        ...(owners && { pausedBy: [...owners] }),
+        ...(outcome?.status === "unconfirmed" ? { error: outcome.error } : structuredClone(outcome)), reasons: calls.flatMap(c => c.reasons),
         ...(fact?.report !== undefined ? { progress: structuredClone(fact.report) } : {}) };
     });
     const order: Status[] = ["running", "queued", "paused", "unconfirmed", "failed", "cancelled", "done"];
-    return { id, status: order.find(s => statuses.has(s))!, items,
+    return { id, submissionId: batch.submissionId, status: order.find(s => statuses.has(s))!, items,
+      ...(batch.activation && { activation: structuredClone(batch.activation) }),
       ...(batch.trigger && { trigger: { ...batch.trigger } }) };
   }
 
@@ -682,10 +760,13 @@ async function start(
   }
 
   function recordOutcome(batch: Batch, item: Item, outcome: Outcome) {
+    item.outcome = outcome;
     if (outcome.status === "unconfirmed") {
-      item.outcome = outcome;
       unresolved.set(position(batch.id, item.task.id), { batch, item });
-    } else finish(item, outcome);
+    } else {
+      delete item.stopping;
+      scheduler.discard(batch.id, item.task.id);
+    }
   }
 
   // 先确认同一轮的所有回执，再按批推进关系。保存失败或关闭时不派发后继。
@@ -693,7 +774,7 @@ async function start(
     let groups: Map<Batch, Item[]> | undefined;
     for (const { batch, item, outcome } of changes) {
       recordOutcome(batch, item, outcome);
-      if (outcome.status === "unconfirmed" || !plans.has(batch)) continue;
+      if (outcome.status === "unconfirmed" || (!plans.has(batch) && !waitingPause(batch))) continue;
       groups ??= new Map();
       const items = groups.get(batch);
       if (items) items.push(item);
@@ -706,34 +787,51 @@ async function start(
     }
     workChanged();
     await publish("settle");
+    for (const batch of groups?.keys() ?? []) await releaseIfSettled(batch);
     for (const { batch, items } of ready) dispatch(batch, items);
   }
 
   function prepareRelations(batch: Batch) {
     const { relations } = batch.schedule;
-    if (relations) plans.set(batch, indexRelations(batch.items, relations));
+    if (relations) {
+      plans.set(batch, indexRelations(batch.items, relations, (item, outcome) => recordOutcome(batch, item, outcome)));
+    }
   }
 
-  function reconcile(batch: Batch, pendingChildren: ReadonlySet<string>) {
+  // 不在归还时预测解锁集合：可能同轮归还多个前置，也可能失败沿关系传播后才放行观察者。
+  // 共享调用按每个根等待位置交接。各自确认回执并发起本轮登记后再开闸，不等待异步求键。
+  function handoff(batchId: string, id: string) {
+    if (!handingOff.size) return;
+    const at = position(batchId, id);
+    if (handingOff.get(at) === null) handingOff.set(at, scheduler.holdDispatch());
+  }
+
+  function reconcile(batch: Batch) {
     scheduler.policyFor(batch.id, resourceSchedule(batch.schedule));
     for (const item of batch.items) {
       if (!unsettled(item)) continue;
       const at = position(batch.id, item.task.id);
-      const outcome = recoveredOutcome(item, confirmed.get(at), pendingChildren.has(at));
+      const child = item.outcome?.status === "unconfirmed" && item.outcome.keyChild;
+      const keyChild = isStringArray(child) && child.length
+        ? confirmed.get(JSON.stringify([batch.id, item.task.id, ...child])) : undefined;
+      const outcome = recoveredOutcome(item, confirmed.get(at), keyChild);
       if (outcome) recordOutcome(batch, item, outcome);
       else if (item.outcome) delete item.outcome;
     }
     prepareRelations(batch);
   }
 
-  function dispatch(batch: Batch, candidates: Item[] = batch.items, bindings?: Registry) {
+  function dispatch(batch: Batch, candidates: Item[] = batch.items, { bindings, pendingChildren }: {
+    bindings?: Registry; pendingChildren?: ReadonlySet<string>;
+  } = {}) {
     if (closing || failed || retiring) return;
     const plan = plans.get(batch);
     const policy = scheduler.registeredPolicy(batch.id) ?? scheduler.policyFor(batch.id, resourceSchedule(batch.schedule));
     for (const item of candidates) {
       if (item.outcome || item.stopping || active.has(item) || plan?.waiting(item) || unavailable.has(item)) continue;
-      // 还没进入运行时的项连求键也要等恢复；已有票据/共享等待者仍须按原身份接回。
-      if (plan && (batch.paused || item.paused) && !runtime.status(batch.id, item.task.id)) {
+      // 待激活连求键也不能开始。暂停则只拦新工作：求键中的子调用可能先于根票落盘，仍须按原位置接回。
+      if (batch.activation?.status === "held" || (paused(batch, item) && !runtime.status(batch.id, item.task.id)
+        && !pendingChildren?.has(position(batch.id, item.task.id)))) {
         deferred.add(item);
         continue;
       }
@@ -747,6 +845,8 @@ async function start(
       }
       const controller = new AbortController();
       active.set(item, controller);
+      const predecessor = plan?.hasSuccessors(item.task.id) && position(batch.id, item.task.id);
+      if (predecessor) handingOff.set(predecessor, null);
       // 显式重跑须创建根调用；其余动作仍可复用原有的按需取值。
       const { action } = item.task;
       const root = bindings.get(action)!;
@@ -758,14 +858,17 @@ async function start(
       void work.then<Outcome, Outcome>(
         ([{ result }]) => ({ status: "done", result }),
         cause => rejectedOutcome(item, runtime.status(batch.id, item.task.id), cause),
-      ).then(outcome => serial(() => {
+      ).then(outcome => serial(async () => {
         active.delete(item);
         if (outcome.status === "unconfirmed") {
           // 排队等待发布期间，别的等待方可能已经接回同一调用并写入终态。
           const at = position(batch.id, item.task.id);
           outcome = terminalOutcome(item, confirmed.get(at)) ?? outcome;
         }
-        return settle([{ batch, item, outcome }]);
+        const release = predecessor && handingOff.get(predecessor);
+        if (predecessor) handingOff.delete(predecessor);
+        await settle([{ batch, item, outcome }]);
+        if (release) setImmediate(release);
       })).catch(() => { /* 关闭时按调用快照接续；保存失败已锁死宿主 */ });
     }
     workChanged();
@@ -777,6 +880,7 @@ async function start(
     try {
       preflight(tasks, registry);
       scheduler.check(tasks, registry, batch.id, resourceSchedule(batch.schedule));
+      scheduler.stage(batch.id, tasks, batch.schedule);
     } catch (error) {
       return error instanceof Error ? error.message : "整批预检失败";
     }
@@ -788,7 +892,7 @@ async function start(
     const error = stage(batch, bindings);
     if (error !== undefined) fail(400, error);
     await checkpoint("submit");
-    dispatch(batch, batch.items, bindings);
+    dispatch(batch, batch.items, { bindings });
     return view(batch);
   }
 
@@ -825,16 +929,16 @@ async function start(
       // 运行时动态申请和内部组合也不能反过来消耗正在监测的余量。
       schedule.limits = { ...schedule.limits, [rule.when.source]: 0 };
     }
-    return { id, digest: digest(request), versions, items, schedule, trigger: { name: rule.name, object, round, at } };
+    return { id, submissionId: randomUUID(), digest: digest(request), versions, items, schedule, trigger: { name: rule.name, object, round, at } };
   }
 
-  async function submit(id: string, input: Json) {
+  async function submit(id: string, input: Json, held = false) {
     nameOf(id, "id");
     const request = asJson(input, "请求");
     const fingerprint = digest(request);
     const prior = batches.get(id);
     if (prior) {
-      if (prior.digest !== fingerprint) fail(409, "提交号已用于其他内容");
+      if (prior.digest !== fingerprint || !!prior.activation !== held) fail(409, "提交号已用于其他内容或提交方式");
       return view(prior);
     }
     if (/^trigger-[0-9a-f]{64}$/.test(id)) fail(409, "提交号为宿主触发规则保留");
@@ -848,11 +952,160 @@ async function start(
     } catch (error) {
       fail(400, error instanceof Error ? error.message : "请求展开失败");
     }
-    return accept({ id, digest: fingerprint, versions, ...expanded }, bindings);
+    return accept({ id, submissionId: randomUUID(), digest: fingerprint, versions, ...expanded,
+      ...(held && { activation: { status: "held" } }) }, bindings);
+  }
+
+  function checkWaiting(batch: Batch, item: Item, mode: "pause" | "order") {
+    const id = item.task.id;
+    const status = runtime.status(batch.id, id);
+    // 异步求键时根票尚未创建，但嵌套动作可能已派发。可移动其位置，不接管这段等待。
+    if (mode === "pause" && status === undefined && active.has(item)) {
+      fail(409, position(batch.id, id) + "：调用已开始，请核对原单");
+    }
+    if (item.outcome || item.stopping || unavailable.has(item) || !scheduler.canReorder(batch.id, id, status, mode)) {
+      fail(409, position(batch.id, id) + (mode === "pause" ? "：已获配、已退出或无法确认仍在等待，不能插队暂停"
+        : "：仅可调整待派发项或等待中的额度申请"));
+    }
+  }
+
+  // 修订和请求身份均来自同一次 inspect。宿主核对接管身份，内核验证最终拓扑和仍在队的原票。
+  function changeQueue({ revision, move }: Record<string, Json>, pause?: PauseScope) {
+    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) fail(400, "revision 需要非负安全整数");
+    if (revision !== scheduler.revision) fail(409, "队列修订已变化，请重新 inspect");
+    const waiting = pause && pauseTargets(pause);
+    if (waiting) {
+      for (const item of waiting.items) checkWaiting(waiting.batch, item, "pause");
+      if (move === undefined) {
+        // 核对等待时可能兑现到期申请。没有 move 时，须自行复核内核修订。
+        if (revision !== scheduler.revision) fail(409, "队列修订已变化，请重新 inspect");
+        return waiting;
+      }
+    }
+    if (!Array.isArray(move) || !move.length) fail(400, "move 需要非空的相对移动数组");
+    const indexed = new Map<string, Map<string, Item>>();
+    const targets = new Set<string>();
+    function ref(value: unknown) {
+      if (!object(value) || (value.kind !== "start" && value.kind !== "usage") ||
+          Object.keys(value).some(k => !["batchId", "id", "submissionId", "key", "kind"].includes(k) &&
+            !(value.kind === "usage" && (k === "run" || k === "requestId")))) fail(400, "move 需要 inspect 中的 ref");
+      const batchId = nameOf(value.batchId, "ref.batchId");
+      const id = nameOf(value.id, "ref.id");
+      const key = nameOf(value.key, "ref.key");
+      const batch = get(batchId);
+      if (nameOf(value.submissionId, "ref.submissionId") !== batch.submissionId) fail(409, "队列位置的接管身份已变化");
+      let items = indexed.get(batchId);
+      if (!items) indexed.set(batchId, items = new Map(batch.items.map(item => [item.task.id, item])));
+      checkWaiting(batch, items.get(id) ?? fail(404, "队列任务项不存在：" + position(batchId, id)), "order");
+      return value.kind === "start" ? { batchId, id, key, kind: value.kind } as const
+        : { batchId, id, key, kind: value.kind, run: nameOf(value.run, "ref.run"),
+            requestId: nameOf(value.requestId, "ref.requestId") } as const;
+    }
+    const moves = move.map(row => {
+      if (!object(row) || Object.keys(row).length !== 2 || !("target" in row) || !("before" in row || "after" in row)) {
+        fail(400, "move 每项需要 target 及 before 或 after 之一");
+      }
+      const target = ref(row.target);
+      if (targets.has(target.key)) fail(400, "move 包含重复的目标");
+      targets.add(target.key);
+      return "before" in row ? { target, before: ref(row.before) } : { target, after: ref(row.after) };
+    });
+    try {
+      scheduler.move(revision, moves);
+    } catch (cause) {
+      fail(409, cause instanceof Error ? cause.message : "队列位置失效或违反拓扑约束");
+    }
+    return waiting;
+  }
+
+  function waitingPause(batch: Batch) {
+    const pause = batch.activation?.status === "active" && batch.activation.pause;
+    if (pause && pause.status === "waiting") return pause;
+  }
+
+  function pauseTargets(pause: PauseScope) {
+    const batch = get(pause.batchId);
+    if (batch.submissionId !== pause.submissionId || batch.activation?.status === "held") {
+      fail(409, "插队目标不是原已入队批次，请核对接管身份");
+    }
+    const ids = new Set(pause.items);
+    const items = batch.items.filter(item => ids.has(item.task.id));
+    if (items.length !== ids.size) fail(404, "插队暂停项不存在");
+    return { batch, items };
+  }
+
+  function blockFor(source: Batch, { batch, items }: ReturnType<typeof pauseTargets>) {
+    if (batch === source) fail(409, "插队不能暂停自身");
+    for (const item of items) {
+      const owners = pausedBy.get(item) ?? new Set<string>();
+      owners.add(source.id);
+      pausedBy.set(item, owners);
+      scheduler.block(batch.id, item.task.id);
+    }
+  }
+
+  // 与改序、解除等待共用落盘边界。保存失败后宿主停发，不能再打开派发闸门。
+  async function startDeferred(kind: string, batch: Batch, items: Item[]) {
+    const ready = deferred.size ? items.filter(item => deferred.has(item) && !paused(batch, item)) : [];
+    const release = scheduler.holdDispatch();
+    await checkpoint(kind);
+    if (ready.length) dispatch(batch, ready);
+    setImmediate(release);
+  }
+
+  // 先确认插队批结算，再解除自己的范围。两次保存间中断，恢复时仍从 waiting 接回。
+  async function releaseIfSettled(source: Batch) {
+    const pause = waitingPause(source);
+    if (!pause || closing || source.items.some(unsettled)) return;
+    const { batch, items } = pauseTargets(pause);
+    for (const item of items) {
+      const owners = pausedBy.get(item)!;
+      owners.delete(source.id);
+      if (owners.size) continue;
+      pausedBy.delete(item);
+      if (!item.paused) scheduler.unblock(batch.id, item.task.id);
+    }
+    pause.status = "released";
+    await startDeferred("release", batch, items);
+  }
+
+  // 激活和重跑都是新工作。只使用接管时冻结、现在仍获准启动的绑定，不能借用旧单的接续权。
+  function authorizedBindings(batch: Batch, items: readonly Item[]) {
+    const versions = catalog.rerunVersions(batch.versions);
+    const bindings = catalog.bindings(versions);
+    if (items.some(({ task }) => missing(task, bindings, versions, catalog))) return;
+    return { versions, bindings };
+  }
+
+  async function activate(input: Record<string, Json>) {
+    const batch = get(nameOf(input.batchId, "batchId"));
+    if (batch.submissionId !== nameOf(input.submissionId, "submissionId") || !batch.activation) {
+      fail(409, "不是原待激活批次，请核对提交回执");
+    }
+    const intentDigest = digest(input);
+    if (batch.activation.status === "active") {
+      if (batch.activation.intentDigest !== intentDigest) fail(409, "批次已按其他意向激活");
+      return view(batch);
+    }
+    if (batch.items.some(item => item.stopping || item.outcome)) fail(409, "待激活计划已停止，请核对原批次");
+    const { versions } = authorizedBindings(batch, batch.items) ?? fail(409, "原动作已退出授权或不可用，无法激活");
+    const pause = "pause" in input ? readPause(input.pause) : undefined;
+    // 不让出控制队列：全部校验通过后才移动，随后把等待归属与激活意向保存到同一份宿主快照。
+    const combined = !!pause || "move" in input;
+    if (combined) {
+      const waiting = changeQueue(input, pause);
+      if (waiting) blockFor(batch, waiting);
+    } else if ("revision" in input) fail(400, "revision 需要配合 move 或 pause");
+    batch.versions = versions;
+    batch.activation = { status: "active", intentDigest, ...(combined && { queueRevision: scheduler.revision }),
+      ...(pause && { pause }) };
+    await startDeferred("activate", batch, batch.items);
+    return view(batch);
   }
 
   async function cleanup(batch: Batch) {
     const { id } = batch;
+    if (batch.items.some(item => pausedBy.has(item)) || waitingPause(batch)) fail(409, "插队尚未回接，不能清理原批次");
     const rows = scheduler.inspect(new Set([id]));
     if (batch.items.some(unsettled) || rows.some(row => ["pending", "paused", "running"].includes(row.status))) {
       fail(409, "只能清理已结算的整批任务");
@@ -878,20 +1131,17 @@ async function start(
       return cleanup(batch);
     }
     if (op === "rerun") {
+      if (batch.activation?.status === "held") fail(409, "未激活的计划不能重跑");
       const relations = batch.schedule.relations;
       if (target !== undefined && relations && Object.hasOwn(relations, target)) {
         const names = Array.from(predecessors(relations[target]), edge => edge.id);
         if (names.length) fail(409, target + " 有前置项 " + names.join("、") + "，请整批重跑");
       }
       if (items.some(unsettled)) fail(409, "仅可重跑已结算项");
-      const versions = catalog.rerunVersions(batch.versions);
-      const bindings = catalog.bindings(versions);
-      if (items.some(({ task }) => missing(task, bindings, versions, catalog))) {
-        fail(409, "原动作已退出授权或不可用，请按当前绑定重新提交");
-      }
+      const { versions, bindings } = authorizedBindings(batch, items) ?? fail(409, "原动作已退出授权或不可用，请按当前绑定重新提交");
       const next = randomUUID();
       return accept({
-        id: next, rerun: true, digest: digest([id, next]), versions,
+        id: next, submissionId: randomUUID(), rerun: true, digest: digest([id, next]), versions,
         schedule: target === undefined ? batch.schedule : resourceSchedule(batch.schedule),
         items: items.map(({ task }) => ({ task })),
       }, bindings);
@@ -909,7 +1159,7 @@ async function start(
         } else {
           deferred.delete(item);
           unavailable.delete(item);
-          finish(item, stopped);
+          recordOutcome(batch, item, stopped);
           cancelled.push(item);
         }
       }
@@ -919,23 +1169,33 @@ async function start(
       if (cancelled.length) await publish(op);
       else await checkpoint(op);
       for (const item of selected) active.get(item)?.abort();
+      if (cancelled.length) await releaseIfSettled(batch);
       if (ready?.length) dispatch(batch, ready);
       return view(batch);
-    } else if (op === "pause") {
+    }
+    if (op === "pause") {
       scope.paused = true;
       scheduler.block(id, target);
+      await checkpoint(op);
     } else {
       delete scope.paused;
-      scheduler.unblock(id, target);
+      if (target === undefined || !pausedBy.has(items[0])) scheduler.unblock(id, target);
+      await startDeferred(op, batch, selected);
     }
-    await checkpoint(op);
-    if (op === "resume" && deferred.size) dispatch(batch, selected.filter(item => deferred.has(item)));
     return view(batch);
   }
 
   function inspect() {
+    const items = scheduler.inspect();
+    const { revision, entries } = scheduler.admissionQueue();
+    const queue = { revision, entries: entries.map(({ path, status, reasons, ...identity }) => {
+      const batch = path.length === 2 && batches.get(identity.batchId);
+      if (!batch) return { ...identity, status, reasons };
+      return { ref: { ...identity, submissionId: batch.submissionId }, status, reasons };
+    }) };
     return {
-      limits: { ...limits }, pausedLimits: scheduler.pausedLimits(), usage: scheduler.usage(), items: scheduler.inspect(),
+      queueVersion: 1, queue,
+      limits: { ...limits }, pausedLimits: scheduler.pausedLimits(), usage: scheduler.usage(), items,
       plugins: catalog.inspect(), faults: faults.inspect(), triggers: triggers?.inspect() ?? [],
       attachments: attachments.inspect(), subscriptions: [...subscriptions.keys()],
     };
@@ -1045,6 +1305,17 @@ async function start(
       case "inspect":
         fields();
         return inspect();
+      case "activate":
+        fields("batchId", "submissionId", "revision", "move", "pause");
+        return activate(input);
+      case "reorder": {
+        fields("revision", "move");
+        changeQueue(input);
+        const release = scheduler.holdDispatch();
+        await checkpoint(action);
+        release();
+        return inspect();
+      }
       case "preview-attach":
       case "attach": {
         const { revision, ...target } = input;
@@ -1230,11 +1501,22 @@ async function start(
       if (!isStringArray(path) || path.length < 2) throw new Error("调用快照位置错误");
       if (path.length > 2) pendingChildren.add(position(path[0], path[1]));
     }
-    for (const batch of batches.values()) reconcile(batch, pendingChildren);
+    const returns = [];
+    for (const batch of batches.values()) {
+      reconcile(batch);
+      const pause = waitingPause(batch);
+      if (pause) {
+        blockFor(batch, pauseTargets(pause));
+        returns.push(batch);
+      }
+    }
+    if (restoredStop) await checkpoint("stop");
+    for (const batch of returns) await releaseIfSettled(batch);
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
-    for (const batch of batches.values()) dispatch(batch);
+    for (const batch of batches.values()) dispatch(batch, batch.items, { pendingChildren });
     bindingsChanged();
     if (!saved || triggers) await serial(() => publish(saved ? "recover" : "init"));
+    if (releaseRecovery) setImmediate(releaseRecovery);
   } catch (error) {
     clearInterval(timer);
     triggers?.close();
@@ -1282,6 +1564,7 @@ async function start(
 
   return {
     submit: (id: string, request: Json) => serial(() => submit(id, request)),
+    submitHeld: (id: string, request: Json) => serial(() => submit(id, request, true)),
     query: (id: string) => serial(() => view(get(id))),
     list: (offset: number, limit: number) => serial(() => {
       if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) fail(400, "分页参数无效");

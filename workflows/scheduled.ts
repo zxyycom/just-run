@@ -137,7 +137,7 @@ async function partialRecovery() {
   const first = createRuntime(registry, [], queue);
   const stop = new AbortController();
   const run = (runtime: typeof first, id: string, signal?: AbortSignal) =>
-    runtime.run([task("job", "work", id)], id, signal, { priority: id === "b" ? 1 : 0 });
+    runtime.run([task("job", "work", id)], id, signal);
   const stopped = ["a", "b", "c"].map(id => assert.rejects(run(first, id, stop.signal), /取消/));
   await until(() => queue.inspect().length === 3);
   stop.abort("shutdown");
@@ -149,17 +149,17 @@ async function partialRecovery() {
   const selected = (ids: string[]) => restored.inspect(new Set(ids)).map(row => row.batchId + ":" + row.status);
   assert.deepEqual(restored.pausedLimits(), ["gpu"]);
   restored.pauseLimit("gpu", false);
-  assert.deepEqual(selected(["c", "a", "b"]), ["b:pending", "a:pending", "c:pending"]);
+  assert.deepEqual(selected(["c", "a", "b"]), ["a:pending", "b:pending", "c:pending"]);
   await run(runtime, "c");
-  assert.deepEqual(selected(["c", "b"]), ["b:pending", "c:succeeded"], "未接回的高优先级项不能占票或挡住补位");
+  assert.deepEqual(selected(["c", "b"]), ["b:pending", "c:succeeded"], "未接回的前项不能占票或挡住补位");
   assert.throws(() => restored.cleanup("b"), /终态/);
   runtime.cleanup("c");
   restored.disposeBatch("c");
   assert.deepEqual(selected(["c", "a"]), ["a:pending"]);
   const reopened = createScheduler({}, restored.snapshot());
   const resumed = createRuntime(registry, runtime.snapshot(), reopened);
-  await Promise.all([run(resumed, "a"), run(resumed, "b")]);
-  assert.deepEqual(started, ["c", "b", "a"], "补位后按原优先级执行，不按接回次序发票");
+  await Promise.all([run(resumed, "b"), run(resumed, "a")]);
+  assert.deepEqual(started, ["c", "a", "b"], "补位后按原队序执行，不按接回次序发票");
 }
 
 async function sharedScopes() {
@@ -188,6 +188,9 @@ async function sharedScopes() {
   assert.deepEqual(starts, [], "解除批次暂停不可抵消逐项暂停");
   queue.resume("jobs", "b");
   assert.deepEqual((await job).map(row => row.result), ["a", "a"]);
+  const removed = { limits: { cpu: 1 }, priority: 0 };
+  await assert.rejects(engine.run([task("a", "work")], "jobs", undefined, removed), /\/schedule\/priority/,
+    "复用同批同键结果前也须拒绝旧策略");
   assert.deepEqual(starts, ["a"]);
   queue.block("other");
   engine.cleanup("jobs");

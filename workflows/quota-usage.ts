@@ -188,7 +188,7 @@ await test("待核对的原票不能作为持有并等待时的释放出口", as
   assert.deepEqual(queue.usage(), { cpu: 0, gpu: 1 });
 });
 
-await test("同轮释放后，初次与动态按优先级、登记顺序获配，立即增量不能插队", async () => {
+await test("同轮释放后，初次与动态按登记顺序获配，立即增量不能插队", async () => {
   const queue = createScheduler({ gpu: 1 });
   const order: string[] = [];
   const owner = Promise.withResolvers<Context>();
@@ -213,18 +213,18 @@ await test("同轮释放后，初次与动态按优先级、登记顺序获配�
   await setImmediate();
   assert.equal(queue.usageRequests()[0]?.requestId, "dynamic");
   const second = runtime.run([job("initial", "initial")], "b");
-  const priority = runtime.run([job("high")], "c", undefined, { priority: 1 });
+  const third = runtime.run([job("later")], "c");
   await setImmediate();
   assert.equal(queue.inspect().find(row => row.id === "initial")?.status, "pending");
-  assert.equal(queue.usageRequests().find(row => row.requestId === "high")?.status, "pending");
-  assert.equal(ctx.cancelUsage("high"), "missing", "动作不能撤销其他票的等待");
+  assert.equal(queue.usageRequests().find(row => row.requestId === "later")?.status, "pending");
+  assert.equal(ctx.cancelUsage("dynamic"), "missing", "动作不能撤销其他票的等待");
   assert(ctx.setUsage({}).ok);
   assert(!ctx.setUsage({ gpu: 1 }).ok);
-  assert.equal(queue.cancelUsage("high"), "granted", "已入账但插件仍未收到通知");
+  assert.equal(queue.cancelUsage("dynamic"), "granted", "已入账但插件仍未收到通知");
   assert.deepEqual(order, []);
   release.resolve();
-  await Promise.all([holding, first, second, priority]);
-  assert.deepEqual(order, ["high", "dynamic", "initial"]);
+  await Promise.all([holding, first, second, third]);
+  assert.deepEqual(order, ["dynamic", "initial", "later"]);
   assert.equal(queue.usage().gpu, 0);
 });
 

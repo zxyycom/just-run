@@ -1,4 +1,4 @@
-schedule: {limits: {cpu: 1}, priority: 10}
+schedule: {limits: {cpu: 1}}
 tasks:
   - id: first
     run: {$count: hello}

@@ -215,6 +215,7 @@ export async function serve(configPath: string, launch?: Launch) {
       if (!validId(id)) fail(400, "提交号格式错误");
       if (!op && method === "GET") return await host.query(id);
       if (!op && method === "PUT") return await host.submit(id, await body(req));
+      if (op === "held" && method === "PUT") return await host.submitHeld(id, await body(req));
       if (method === "POST" && (op === "pause" || op === "resume" || op === "stop" || op === "rerun" || op === "cleanup")) {
         if (op === "cleanup") requireAdmin();
         const input = await body(req);

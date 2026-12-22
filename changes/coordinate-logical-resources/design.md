@@ -25,7 +25,7 @@
 | 限制为 4 | 外部仍可申请 16 | 14 |
 | 已划拨 4 | 外部可申请 12 | 12，组内还剩 2 |
 
-暂定先由[生命周期管理方](../../packages/runtime/README.md#同时限制实例和动作)掌握实例占用，撤销时停止新借用、等在途使用结束，确认释放后归还。宿主向[被动调度内核](../../docs/records/decisions/261219-drive-scheduler-as-passive-state.md)提交状态变化。若同模式共享、异模式排斥无法用现有条件与互斥表达，再评估新增约束。
+暂定先由[生命周期管理方](../../packages/runtime/README.md#同时限制实例和动作)掌握实例占用，撤销时停止新借用、等在途使用结束，确认释放后归还。宿主向[被动调度内核](../../docs/records/decisions/261222-use-core-queue-for-hosted-admission.md)提交状态变化。若同模式共享、异模式排斥无法用现有条件与互斥表达，再评估新增约束。
 
 ### Resulting Impacts
 

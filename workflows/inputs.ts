@@ -56,26 +56,30 @@ try {
   const missing = { $file: "never-read" };
   const request = {
     defs: { source: { $eagle: "E1" }, unused: missing },
-    schedule: { priority: 3 },
+    schedule: { limits: { cpu: 3 } },
     run: { $render: { media: [{ from: { $ref: "#/defs/source" } }], data: missing } },
     variants: { first: {}, second: { media: [{ from: { $inner: { asset: { $library: "L1" } } } }] } },
   };
   const lookups: string[] = [];
-  const eagle = (id: string) => { lookups.push(id); return "a"; };
-  await assert.rejects(prepareInputs(request, slots, supply, base, { eagle }), /library.*未授权/);
+  const sources = {
+    eagle: (id: string) => { lookups.push(id); return "a"; },
+    library: async (id: string) => { lookups.push(id); return "b"; },
+  };
+  await assert.rejects(prepareInputs({ ...request, schedule: { priority: 0 } }, slots, supply, base, sources),
+    /\/schedule\/priority/);
+  assert.equal(lookups.length, 0, "旧调度字段必须在读取内容前拒绝");
+  await assert.rejects(prepareInputs(request, slots, supply, base, { eagle: sources.eagle }), /library.*未授权/);
   assert.equal(lookups.length, 0, "后项缺授权时前项也不能读");
-  const result = await prepareInputs(request, slots, supply, base, {
-    eagle, library: async id => { lookups.push(id); return "b"; },
-  });
+  const result = await prepareInputs(request, slots, supply, base, sources);
   assert.deepEqual(lookups, ["E1", "L1"]);
   assert.deepEqual(result, {
-    schedule: { priority: 3 },
+    schedule: { limits: { cpu: 3 } },
     tasks: [
       { id: "first", run: { $render: { media: [{ from: ref }], data: missing } } },
       { id: "second", run: { $render: { media: [{ from: { $inner: { asset: ref } } }], data: missing } } },
     ],
   });
-  const plain = { id: "raw", run: { $plain: { media: [{ from: missing }] } } };
+  const plain = { id: "raw", run: { $plain: { priority: 0, media: [{ from: missing }] } } };
   const nestedPlain = { run: { $render: { media: [{ from: { $plain: { from: missing } } }] } } };
   assert.deepEqual(await prepareInputs(nestedPlain, {
     render: ["/media/*/from/$plain/from", "/media/*/from"], plain: [],

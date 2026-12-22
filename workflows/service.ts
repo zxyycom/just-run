@@ -75,7 +75,7 @@ try {
     import { appendFileSync } from "node:fs";
     export default text => { appendFileSync(new URL("calls", import.meta.url), text + ";"); return text.length; };
   `);
-  await writeFile(file("next.mjs"), "export default text => 100 + text.length;");
+  await writeFile(file("next.mjs"), 'import count from "./count.mjs"; export default text => 100 + count(text);');
   await writeFile(file("echo.mjs"), "export default input => input.from ?? input.literal;");
   await writeFile(file("local.yaml"), "plugins: {count: ./count.mjs}");
   await save();
@@ -115,6 +115,10 @@ try {
   await assert.rejects(connect({ connect: listen }), { statusCode: 401 });
   const client = await connect(user);
   const manager = await connect(admin);
+  const capability = await manager.manage("inspect");
+  assert(object(capability) && object(capability.queue) && !("admissionVersion" in capability));
+  assert.equal(capability.queueVersion, 1);
+  assert.deepEqual(capability.queue.entries, []);
   await manager.manage("pause-limit", { name: "cpu" });
   await assert.rejects(client.manage("resume-limit", { name: "cpu" }), { statusCode: 403 });
   await assert.rejects(client.manage("set-limit", { name: "cpu", value: 2 }), { statusCode: 403 });
@@ -139,6 +143,7 @@ try {
   const flags = ["--connect", listen, "--token-env", user.tokenEnv];
   const accepted = await cli("batch", "submit", ...flags, "--id", "one", "count", "hello");
   assert.equal(accepted.id, "one");
+  assert.equal(typeof accepted.submissionId, "string");
   assert.partialDeepStrictEqual(await cli("batch", "list", ...flags),
     { total: 1, items: [{ id: "one", status: "queued" }] }, "list 应查询已接管的批次");
   const page = await cli("batch", "list", "1", "100", ...flags);
@@ -154,6 +159,26 @@ try {
   const done = await cli("batch", "wait", ...flags, "one");
   assert.partialDeepStrictEqual(done, { id: "one", status: "done", items: [{ version: "1", result: 5 }] });
   assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "一次本地、一次托管，重传不能多执行");
+  const plan = { run: { $count: "later" } };
+  const held = await client.submitHeld("later", plan);
+  assert.partialDeepStrictEqual(held, { status: "paused", activation: { status: "held" } });
+  assert.equal(typeof held.submissionId, "string");
+  assert.deepEqual(await cli("batch", "submit", ...flags, "--held", "--id", "later", "count", "later"), held);
+  const activation = { batchId: "later", submissionId: held.submissionId };
+  await assert.rejects(client.manage("activate", activation), { statusCode: 403 });
+  await assert.rejects(client.submit("later", plan), { statusCode: 409 });
+  const other = await manager.submitHeld("other", request);
+  const { queue } = await cli("service", ...local, "manage", "inspect");
+  const [later, target] = queue.entries.map((entry: { ref: unknown }) => entry.ref);
+  assert.equal(later.submissionId, held.submissionId);
+  assert.equal(target.submissionId, other.submissionId);
+  const change = { revision: queue.revision, move: [{ target, before: later }] };
+  await assert.rejects(client.manage("reorder", change), { statusCode: 403 });
+  const moved = await cli("service", ...local, "manage", "reorder", JSON.stringify(change));
+  assert.deepEqual(moved.queue.entries.map((entry: { ref: unknown }) => entry.ref), [target, later]);
+  await assert.rejects(manager.manage("reorder", change), { statusCode: 409 });
+  await manager.control("other", "stop");
+  await manager.control("other", "cleanup");
   assert.deepEqual(await cli("service", "shutdown", ...local), { closed: true });
 
   await rename(file("state.json"), file("moved.json"));
@@ -164,11 +189,20 @@ try {
   await save();
   await start();
   const restored = await startup();
+  assert.deepEqual(await restored.control("later", "resume"), held);
+  await assert.rejects(restored.manage("activate", { ...activation, submissionId: "wrong" }), { statusCode: 409 });
+  assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "待激活、普通恢复和错误身份均不得外发");
+  assert.partialDeepStrictEqual(await restored.manage("activate", activation), { activation: { status: "active" } });
+  const completed = await restored.wait("later", AbortSignal.timeout(5000));
+  assert.partialDeepStrictEqual(completed, { status: "done", items: [{ result: 105 }] });
+  assert.deepEqual(await restored.manage("activate", activation), completed);
+  assert.deepEqual(await restored.submitHeld("later", plan), completed);
   assert.partialDeepStrictEqual(await restored.query("one"),
     { id: "one", status: "done", items: [{ id: "default", version: "1", result: 5 }] });
   await restored.submit("two", request);
   const next = await cli("batch", "wait", ...flags, "two");
   assert.partialDeepStrictEqual(next, { id: "two", status: "done", items: [{ version: "2", result: 105 }] });
+  assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;later;hello;", "激活与重放共一次，另批一次");
   console.log("同号重放及冲突、暂停恢复、冻结版本、状态迁移、注册与调额恢复通过");
 
   // 每四字节写入自身偏移，区分整块重复或错序；末尾单留一个 0xff 检查短尾。

@@ -4,7 +4,7 @@
 
 ## Why
 
-现行 [JR 请求](../../docs/execution/requests.md#调度)与[内核准入](../../vendor/scheduler-core/docs/resources/state.md)都使用 `priority`。初次派发与运行中排队申请共同竞争，但宿主无法直接调整它们的相对位置。[PR #1](https://github.com/zxyycom/just-run/pull/1) 因而在 JR 另存优先列表、重复判断余量，临时暂停排在前面的申请再恢复。只想改变次序，却写出了并未发生的暂停操作。
+变更前的 [JR 请求](../../docs/execution/requests.md#调度)与[内核准入](../../vendor/scheduler-core/docs/resources/state.md)都使用 `priority`。初次派发与运行中排队申请共同竞争，但宿主无法直接调整它们的相对位置。[PR #1](https://github.com/zxyycom/just-run/pull/1) 因而在 JR 另存优先列表、重复判断余量，临时暂停排在前面的申请再恢复。只想改变次序，却写出了并未发生的暂停操作。
 
 ## Outcome
 

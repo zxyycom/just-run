@@ -7,7 +7,6 @@ import { asJson } from "../src/bindings.ts";
 import { compose, object, type Binding, type Json, type Task } from "../src/model.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { createScheduler } from "../src/scheduler.ts";
-import { State } from "../vendor/scheduler-core/src/state.ts";
 
 function job(id: string): Task {
   return { id, input: id, action: "work", sources: {} };
@@ -65,6 +64,14 @@ async function restart() {
   await stopped;
   await first.drain();
   assert.deepEqual(events.slice().sort(), ["键:A", "键:B", "键:C", "发:A"].sort());
+
+  const { queue: stored } = JSON.parse(saved);
+  assert.equal(stored.admissionVersion, 2);
+  for (const admissionVersion of [undefined, 1]) {
+    assert.throws(() => createScheduler({}, { ...stored, admissionVersion }), /调度快照准入版本不支持/);
+  }
+  stored.policies[0].policy.priority = 0;
+  assert.throws(() => createScheduler({}, stored), /\/schedule\/priority/);
 
   const { scheduler, runtime } = restore(saved);
   assert.deepEqual(scheduler.usage(), { submit: 0, remote: 1 });
@@ -162,41 +169,6 @@ async function cancelQueued() {
   await assert.rejects(replay.runtime.run([job("queued")], "A", undefined, {}, registry), /已取消/);
   assert.equal(starts, 0, "已取消项不应执行");
   console.log("排队取消当刻恢复：未派发");
-}
-
-async function legacyWaiting() {
-  const queue = createScheduler({ slot: 1 });
-  queue.pauseLimit("slot", true);
-  let starts = 0;
-  const registry = new Map<string, Binding>([["work", {
-    version: "1", uses: { slot: 1 }, plugin: { default: () => ++starts },
-  }]]);
-  const runtime = createRuntime(registry, [], queue);
-  const stop = new AbortController();
-  const schedule = { limits: { slot: 1 } };
-  const first = assert.rejects(runtime.run([job("old")], "A", stop.signal, schedule));
-  await setImmediate();
-  stop.abort("shutdown");
-  await first;
-  await runtime.drain();
-  // 5e6c01b 允许零容量登记；沿用调用身份，按旧快照中 A 批的池名构造占用。
-  const { entries, policies, blocks } = queue.snapshot();
-  const legacy = new State({ limits: { "shared:slot": 0, "batch-IkEi:slot": 1 } }, "host");
-  legacy.add({ id: entries[0].key, uses: { "shared:slot": 1, "batch-IkEi:slot": 1 } });
-  const upgraded = createScheduler({}, { entries, policies, blocks, state: legacy.snapshot() });
-  const restored = createScheduler({}, upgraded.snapshot());
-  const resumed = createRuntime(registry, runtime.snapshot(), restored);
-  await assert.rejects(resumed.run([job("new")], "new"), /初始额度不足/);
-  const original = resumed.run([job("old")], "A", undefined, schedule);
-  await setImmediate();
-  assert.equal(starts, 0);
-  // 仅恢复零容量快照再扩容无法区分旧单和新单；派发前再次降额才会用到旧单例外。
-  restored.setLimit("slot", 1);
-  restored.setLimit("slot", 0);
-  assert.equal(restored.inspect()[0].status, "pending");
-  restored.setLimit("slot", 1);
-  assert.equal((await original)[0].result, 1);
-  assert.equal(restored.snapshot().entries[0].key, entries[0].key);
 }
 
 async function recoverRequest() {
@@ -391,7 +363,6 @@ try {
   await pause();
   await sharedPause();
   await cancelQueued();
-  await legacyWaiting();
   await recoverRequest();
   await cancelRunning(false);
   await cancelRunning(true);

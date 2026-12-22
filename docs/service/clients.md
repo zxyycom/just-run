@@ -4,7 +4,7 @@
 
 客户端 `0.1.0` 使用 JR HTTP **协议 1**。带令牌时还要求匿名探活的 401 响应提供[实例身份头](#http-与-json-契约v1-单动作)；仅凭服务软件版本或协议号不能确认兼容。
 
-下方的 `call` 和 `submit` 都让服务执行动作。两个包只连接已有服务；[补传附件](../hosting/files.md#传入文件与取件)用 JR 命令。业务要留在本进程并共享额度时，另走[管理接口](#在调用进程内执行)。
+下方的 `call` 和 `submit` 都是普通提交，只连接已有服务。要[先提交、稍后激活](../hosting/batches.md#待激活)或[补传附件](../hosting/files.md#传入文件与取件)，用 JR 命令。业务要留在本进程并共享额度时，另走[管理接口](#在调用进程内执行)。
 
 ## 准备连接
 
@@ -102,7 +102,7 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 | --- | --- |
 | `input` / `authorization` | 核对本地值、动作输入或服务权限，不自动换身份 |
 | `identity` / `version` / `protocol` | 服务或实例不匹配、协议号未支持、标记或回执结构损坏。停止并核实部署 |
-| `not_found` / `conflict` | 当前实例没有记录 / 同号异内容。核对原单与输入 |
+| `not_found` / `conflict` | 当前实例没有记录 / 同号但内容或提交方式不同。核对原单与输入 |
 | `transport` / `service` / `timeout` / `interrupted` | 连接中断、服务错误、超过预算、调用者停止等待 |
 | `business` | `call` 遇到 `paused`、`failed`、`cancelled` 或 `unconfirmed`。看 Python 的 `error.status` 或 Rust 的 `Kind::Business(status)`，按[原单处置](../hosting/batches.md#根据回执继续)核实 |
 
@@ -118,8 +118,8 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 
 1. 每次 PUT 或 GET 作业前，先匿名 `GET /health`。配置令牌时，只有收到 401、有效 JSON 错误和**唯一且与预期一致**的 `X-Just-Run-Instance` 响应头，才在**同一条直连 HTTP/1.1 连接**上带 `Authorization: Bearer <令牌>` 再次探活。实例不符报 `identity`，缺头或重复报 `protocol`；均不发令牌。旧服务若不返回此头，请升级服务。客户端不跟随跳转，不重连重发。
 2. 探活成功为 200，例：`{"service":"just-run","version":1,"instance":"864f60a0-f860-486a-930b-5bb4c32741ca","admin":false}`。核对服务名、版本、期望实例和布尔权限标志后，才沿用该连接和身份请求作业。请求头 `X-Just-Run-Instance` 填预期实例号，服务在处理作业前核对，不符返回 412。
-3. `PUT /jobs/{id}`，`Content-Type: application/json`，正文如 `{"run":{"$count":"hello"}}`。提交号为 1–128 个 ASCII 字母、数字、`_`、`-` 或非首位的点；不要用 `trigger-` 加 64 位小写十六进制数。记录保留期间，同号同内容返回原单（对象键顺序无关，数组顺序有关），异内容 409。查询用 `GET /jobs/{id}`，不带正文。
-4. 正常响应为 200，例：`{"id":"sample","status":"done","items":[{"id":"default","status":"done","result":5}]}`。必须是原号、单个 `default` 项、批与项同一已知状态；`done` 必须有 `result`。项可带 `error` 字符串、`action`、`version`、`progress` 和 `reasons` 等扩展；两包只交付身份、状态和完成结果，不把进度当作结果。
+3. `PUT /jobs/{id}`，`Content-Type: application/json`，正文如 `{"run":{"$count":"hello"}}`。提交号为 1–128 个 ASCII 字母、数字、`_`、`-` 或非首位的点；不要用 `trigger-` 加 64 位小写十六进制数。两包都用普通提交。记录保留期间，普通提交按原号和原内容重放时返回原单（对象键顺序无关，数组顺序有关）；内容不同或原单用[待激活方式](../hosting/batches.md#待激活)提交时返回 409。查询用 `GET /jobs/{id}`，不带正文。
+4. 正常响应为 200，最小示例：`{"id":"sample","status":"done","items":[{"id":"default","status":"done","result":5}]}`。必须是原号、单个 `default` 项、批与项同一已知状态；`done` 必须有 `result`。服务还可返回 `submissionId`，项可带 `error` 字符串、`action`、`version`、`progress` 和 `reasons` 等扩展。两包只交付 `job`、状态和完成结果；管理操作需要接管身份时，用 [JR 命令查原回执](../hosting/batches.md#根据回执继续)。
 5. 错误为非成功状态码和 `{"error":"说明"}`。400/413/415 表示输入、大小或媒体类型错误，401/403 表示授权失败，404 表示查无记录，409 表示冲突，412 表示实例不符，5xx 表示服务错误。不要靠说明文字分类。
 
 所有响应（含错误）必须含 `X-Just-Run: 1` 和 `Content-Type: application/json`（允许 charset）。正文按 `Content-Length` 读取，或使用无扩展、无尾字段的 `Transfer-Encoding: chunked`。每块数据后必须有 CRLF，最后以 `0\r\n\r\n` 结束；即使 JSON 已完整，分隔符错误或缺末尾空行也按协议错误处理。

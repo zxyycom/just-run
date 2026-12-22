@@ -8,9 +8,14 @@ function resourceName(value: unknown, path: string) {
   return value;
 }
 
-// 请求和恢复入口只解析字段；共享池、引用关系与映射权限在绑定调度环境时检查。
-export function parseResourcePolicy(value: Record<string, unknown>): Pick<Schedule, "resources" | "map"> {
-  const policy: Pick<Schedule, "resources" | "map"> = {};
+// 请求、直接调用与恢复共用字段校验；共享池、引用关系与映射权限在绑定调度环境时检查。
+export function readSchedule(value: unknown): Schedule {
+  if (!plainObject(value)) throw new Error("/schedule：需要对象");
+  for (const key of Object.keys(value)) {
+    if (!["limits", "resources", "map"].includes(key)) throw new Error(child("/schedule", key) + "：未知字段");
+  }
+  const policy: Schedule = {};
+  if (value.limits !== undefined) policy.limits = readQuotas(value.limits, "/schedule/limits", "limits");
   if (Object.hasOwn(value, "resources")) {
     const path = "/schedule/resources";
     if (!plainObject(value.resources)) throw new Error(path + "：需要组合资源对象");
@@ -26,22 +31,6 @@ export function parseResourcePolicy(value: Record<string, unknown>): Pick<Schedu
     ]));
   }
   return policy;
-}
-
-// 文档、直接调用与快照共用字段校验；只有登记批次时才补上默认优先级和上限。
-export function readSchedule(value: unknown): Schedule {
-  if (!plainObject(value)) throw new Error("/schedule：需要对象");
-  for (const key of Object.keys(value)) {
-    if (!["limits", "priority", "resources", "map"].includes(key)) throw new Error(child("/schedule", key) + "：未知字段");
-  }
-  const schedule: Schedule = parseResourcePolicy(value);
-  const { limits, priority } = value;
-  if (limits !== undefined) schedule.limits = readQuotas(limits, "/schedule/limits", "limits");
-  if (priority !== undefined) {
-    if (typeof priority !== "number" || !Number.isSafeInteger(priority)) throw new Error("/schedule/priority：需要安全整数");
-    schedule.priority = priority;
-  }
-  return schedule;
 }
 
 export function batchPrefix(batchId: string) {

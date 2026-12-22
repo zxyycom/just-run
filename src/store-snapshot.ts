@@ -2,7 +2,12 @@ import { createHash, hash, type Hash } from "node:crypto";
 import { object } from "./model.ts";
 
 type Prefix = { plans: readonly unknown[]; end: number; digest: Hash };
-export type Snapshot = { readonly rows: readonly string[]; readonly checksum: string; readonly prefix?: Prefix };
+export type Snapshot = {
+  readonly rows: readonly string[];
+  readonly checksum: string;
+  readonly prefix?: Prefix;
+  readonly admissionVersion?: number;
+};
 
 // 同一份 JSON 同时用于 v1 摘要、检查点和前后两版比对。不深入解释插件的输入和结果。
 // 分行规则属于增量格式：恢复时从检查点按相同规则得到第 0 版行号。
@@ -46,7 +51,9 @@ export function prepareSnapshot(data: Record<string, unknown>, previous?: Snapsh
   fields(data, "");
   const checksum = prefix ? prefix.digest.copy().update(rows.slice(prefix.end).join("")).digest("hex")
     : hash("sha256", rows.join(""));
-  return Object.freeze({ rows: Object.freeze(rows), checksum, prefix });
+  const version = object(data.scheduler) ? data.scheduler.admissionVersion : undefined;
+  const admissionVersion = typeof version === "number" ? version : undefined;
+  return Object.freeze({ rows: Object.freeze(rows), checksum, prefix, admissionVersion });
 }
 
 export function complete(snapshot: Snapshot) {
@@ -115,5 +122,5 @@ export function replay(before: Snapshot, value: unknown): Snapshot {
       for (let i = start; i < start + count; i++) rows.push(before.rows[i]);
     }
   }
-  return { rows, checksum: value.checksum };
+  return { rows, checksum: value.checksum, admissionVersion: before.admissionVersion };
 }

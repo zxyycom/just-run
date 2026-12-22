@@ -84,7 +84,7 @@ try {
   assert.deepEqual(await prepareInputs(nestedPlain, {
     render: ["/media/*/from/$plain/from", "/media/*/from"], plain: [],
   }, supply, base), nestedPlain, "父实例不能跨过子实例的槽位白名单");
-  assert.deepEqual(await prepareInputs({ tasks: [plain, { id: "ok", ...file("a") }] }, slots, supply, base),
+  assert.deepEqual(await prepareInputs({ tasks: [structuredClone(plain), { id: "ok", ...file("a") }] }, slots, supply, base),
     { tasks: [plain, { id: "ok", ...resolved }] });
   assert.equal(transfers, 0, "重开后有效文件不重传");
   console.log("变体、引用、嵌套、不同实例透传、整批授权和重用通过");

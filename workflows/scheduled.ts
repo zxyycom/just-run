@@ -146,16 +146,18 @@ async function partialRecovery() {
 
   const restored = createScheduler({}, queue.snapshot());
   const runtime = createRuntime(registry, first.snapshot(), restored);
-  const selected = (ids: string[]) => restored.inspect(new Set(ids)).map(row => row.batchId + ":" + row.status);
+  const selected = (ids: string[]) => Object.fromEntries(
+    restored.inspect(new Set(ids)).map(row => [row.batchId, row.status]),
+  );
   assert.deepEqual(restored.pausedLimits(), ["gpu"]);
   restored.pauseLimit("gpu", false);
-  assert.deepEqual(selected(["c", "a", "b"]), ["a:pending", "b:pending", "c:pending"]);
+  assert.deepEqual(selected(["c", "a", "b"]), { a: "pending", b: "pending", c: "pending" });
   await run(runtime, "c");
-  assert.deepEqual(selected(["c", "b"]), ["b:pending", "c:succeeded"], "未接回的前项不能占票或挡住补位");
+  assert.deepEqual(selected(["c", "b"]), { b: "pending", c: "succeeded" }, "未接回的前项不能占票或挡住补位");
   assert.throws(() => restored.cleanup("b"), /终态/);
   runtime.cleanup("c");
   restored.disposeBatch("c");
-  assert.deepEqual(selected(["c", "a"]), ["a:pending"]);
+  assert.deepEqual(selected(["c", "a"]), { a: "pending" });
   const reopened = createScheduler({}, restored.snapshot());
   const resumed = createRuntime(registry, runtime.snapshot(), reopened);
   await Promise.all([run(resumed, "b"), run(resumed, "a")]);

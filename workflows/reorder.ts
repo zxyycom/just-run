@@ -4,115 +4,82 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+import { test } from "node:test";
 import { openHost } from "../src/host.ts";
+import { runs, starts } from "./support/reorder/trace.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-order-"));
 const file = (name: string) => join(lab.path, name);
 process.env.JR_HOME = file("home");
-const config = file("host.json");
-const initial = { module: "./job.mjs", version: "1", uses: { gpu: 1 } };
-await writeFile(config, JSON.stringify({
-  state: "state.json", log: "events",
-  init: {
-    limits: { gpu: 1, cpu: 1 },
-    plugins: {
-      job: initial, dynamic: "./dynamic.mjs", ready: { module: "./ready.mjs", uses: { cpu: 1 } },
-      shared: { module: "./shared.mjs", uses: { gpu: 1 } },
-    },
-  },
-  catalog: { next: { ...initial, module: "./new.mjs", version: "2" } },
-}));
-await writeFile(file("job.mjs"), `
-  import { runs } from "./gate.mjs";
-  export default id => {
-    runs.push(id);
-    return id;
-  };
-`);
-await writeFile(file("new.mjs"), 'import run from "./job.mjs"; export default id => run("new:" + id);');
-await writeFile(file("shared.mjs"), 'export { default } from "./job.mjs"; export const key = id => id[0];');
-await writeFile(file("gate.mjs"), `
-  export const runs = [], starts = [], gate = Promise.withResolvers(), broken = Promise.withResolvers();
-`);
-const { runs, starts }: { runs: string[]; starts: string[] } = await import(pathToFileURL(file("gate.mjs")).href);
-let checked = 0;
-function dispatched(...expected: string[]) {
-  // 逐段检查全部新增调用；只比对末尾会放过提前外发或重复执行。
-  assert.deepEqual(runs.slice(checked), expected);
-  checked = runs.length;
-}
-await writeFile(file("ready.mjs"), 'import { gate, broken } from "./gate.mjs"; export default id => { (id ? broken : gate).resolve(); return true; };');
-await writeFile(file("dynamic.mjs"), `
-  import run from "./job.mjs";
-  import { gate, broken, starts } from "./gate.mjs";
-  import { once } from "node:events";
-  export default async (id, ctx) => {
-    starts.push(id);
-    await ctx.save(id);
-    return execute(id, ctx);
-  };
-  export async function resume(id, ctx) {
-    if (id === "broken") {
-      if (!ctx.signal.aborted) await Promise.race([broken.promise, once(ctx.signal, "abort")]);
-      throw new Error("原申请未接回");
-    }
-    if (id === "F2" && !ctx.signal.aborted) await Promise.race([gate.promise, once(ctx.signal, "abort")]);
-    ctx.signal.throwIfAborted();
-    return execute(id, ctx);
-  }
-  async function execute(id, ctx) {
-    try {
-      await ctx.requestUsage({ gpu: 1 }, { id: "wait:" + id, timeoutMs: 60000 });
-    } catch (error) {
-      if (error.code === "cancelled") return "withdrawn";
-      throw error;
-    }
-    if (id === "current") {
-      if (!ctx.signal.aborted) await once(ctx.signal, "abort");
-      ctx.signal.throwIfAborted();
-    }
-    return run(id);
-  }
-  export function cancel() {}
-`);
+const jobs = join(import.meta.dirname, "support/reorder/jobs.ts");
+const sharedJobs = join(import.meta.dirname, "support/reorder/shared.ts");
 
-let host = await openHost(config);
-async function inspect() {
+type Host = Awaited<ReturnType<typeof openHost>>;
+async function inspect(host: Host) {
   const state = await host.manage("inspect", {});
   assert("queue" in state);
   return state;
 }
-async function until(ready: (state: Awaited<ReturnType<typeof inspect>>) => boolean) {
-  const signal = AbortSignal.timeout(5000);
-  for (;;) {
-    const state = await inspect();
-    if (ready(state)) return state;
-    await delay(5, undefined, { signal });
-  }
-}
 type Inspection = Awaited<ReturnType<typeof inspect>>;
+
+async function scenario(name: string) {
+  const config = file(name + ".json");
+  const initial = { module: jobs + "#run", version: "1", uses: { gpu: 1 } };
+  await writeFile(config, JSON.stringify({
+    state: name + ".state", log: name + ".events",
+    init: {
+      limits: { gpu: 1, cpu: 1 },
+      plugins: {
+        job: initial, dynamic: jobs, ready: { module: jobs + "#ready", uses: { cpu: 1 } },
+        shared: { module: sharedJobs, uses: { gpu: 1 } },
+      },
+    },
+    catalog: { next: { ...initial, module: jobs + "#next", version: "2" } },
+  }));
+  // 各节点串行运行，独占状态文件；只在上一个宿主关闭后清空插件记录。
+  runs.length = starts.length = 0;
+  let host = await openHost(config);
+  async function restart() {
+    await host.close();
+    host = await openHost(config);
+    return host;
+  }
+  async function until(ready: (state: Inspection) => boolean) {
+    const signal = AbortSignal.timeout(5000);
+    for (;;) {
+      const state = await inspect(host);
+      if (ready(state)) return state;
+      await delay(5, undefined, { signal });
+    }
+  }
+  return { host, restart, until, [Symbol.asyncDispose]: () => host.close() };
+}
+
 function ref(state: Inspection, batchId: string, id: string) {
   const found = state.queue.entries.find(row => row.ref?.batchId === batchId && row.ref.id === id);
   assert(found?.ref, batchId + "/" + id);
   return found.ref;
 }
 const order = (state: Inspection) => state.queue.entries.map(row => row.ref?.batchId + "/" + row.ref?.id);
-function swap(state: Inspection, batchId: string) {
+function swap(host: Host, state: Inspection, batchId: string) {
   return host.manage("reorder", { revision: state.queue.revision, move: [
     { target: ref(state, batchId, "two"), before: ref(state, batchId, "one") },
   ] });
 }
 const job = (id: string, label: string) => ({ id, run: { $job: label } });
 const dynamic = (id: string, label: string) => ({ id, run: { $dynamic: label } });
-const old = { tasks: [job("two", "A2"), dynamic("three", "A3")] };
-const next = {
-  tasks: [dynamic("one", "B1"), job("two", "B2"), job("three", "B3"), job("gate", "gate")],
-  schedule: { relations: { two: { dependsOn: ["gate"] }, three: { dependsOn: ["gate"] } } },
-};
-const waiting = (s: Inspection) =>
-  s.items.filter(r => r.request?.status === "pending").map(r => [r.request!.requestId, r.request!.deadline]).sort();
-try {
+const waiting = (s: Inspection) => s.items.flatMap(({ request }) =>
+  request?.status === "pending" ? [{ id: request.requestId, deadline: request.deadline }] : []
+).sort((a, b) => a.id.localeCompare(b.id));
+
+await test("跨批改序：冲突整组回退，同修订只有一份生效，重启保留申请身份、期限和冻结版本", async () => {
+  await using queue = await scenario("mixed");
+  let { host, until, restart } = queue;
+  const old = { tasks: [job("two", "A2"), dynamic("three", "A3")] };
+  const next = {
+    tasks: [dynamic("one", "B1"), job("two", "B2"), job("three", "B3"), job("gate", "gate")],
+    schedule: { relations: { two: { dependsOn: ["gate"] }, three: { dependsOn: ["gate"] } } },
+  };
   await host.submit("held", { tasks: [dynamic("one", "current")] });
   await until(s => s.items.some(r => r.request?.status === "granted"));
   await host.submit("A", old);
@@ -120,8 +87,8 @@ try {
   await host.submit("B", next);
   const before = await until(s => waiting(s).length === 2);
   const requests = waiting(before);
-  assert.deepEqual(requests.map(([id]) => id), ["wait:A3", "wait:B1"]);
-  assert(requests.every(([, deadline]) => typeof deadline === "number"));
+  assert.deepEqual(requests.map(({ id }) => id), ["wait:A3", "wait:B1"]);
+  assert(requests.every(({ deadline }) => typeof deadline === "number"));
   const { revision } = before.queue;
   const b = (id: string) => ref(before, "B", id);
   const anchor = ref(before, "A", "two");
@@ -137,7 +104,7 @@ try {
   await assert.rejects(reorder([{ ...firstStep, target: { ...firstStep.target, requestId: "wrong" } }]), { statusCode: 409 });
   // B 的后继不能越过 gate。先做的合法移动也必须撤销。
   await assert.rejects(reorder([firstStep, { target: b("two"), before: b("gate") }]), { statusCode: 409 });
-  const rejected = await inspect();
+  const rejected = await inspect(host);
   assert.deepEqual(rejected.queue, before.queue);
   assert.deepEqual(rejected.usage, before.usage);
   assert.deepEqual(waiting(rejected), requests);
@@ -145,7 +112,7 @@ try {
   assert.equal(first.status, "fulfilled");
   assert.equal(second.status, "rejected");
   assert.equal(second.reason.statusCode, 409);
-  const saved = await inspect();
+  const saved = await inspect(host);
   const expected = ["B/one", "B/gate", "B/three", "B/two", "A/three", "A/two"];
   assert.equal(saved.queue.revision, revision + 1);
   assert.deepEqual(order(saved), expected);
@@ -153,59 +120,61 @@ try {
   assert.deepEqual(waiting(saved), requests);
   assert.deepEqual((await host.submit("A", old)).items.map(row => row.id), ["two", "three"]);
   await assert.rejects(host.submit("A", next), { statusCode: 409 });
-  await host.close();
-  host = await openHost(config);
+  host = await restart();
   const restored = await until(s => waiting(s).length === 2);
-  assert.deepEqual(order(restored), expected);
   assert.deepEqual(restored.queue.entries.map(row => row.ref), saved.queue.entries.map(row => row.ref));
   assert.deepEqual(waiting(restored), requests);
-  await assert.rejects(reorder(move), { statusCode: 409 });
+  // 用仍能改变位置的反向请求，避免把空移动产生的 409 当成过期修订保护。
+  await assert.rejects(reorder([{ target: anchor, before: firstStep.target }]), { statusCode: 409 });
   await host.control("held", "stop");
   await until(s => s.items.length === 7 && s.items.every(row => ["succeeded", "failed"].includes(row.status)));
-  dispatched("B1", "new:gate", "new:B3", "new:B2", "A3", "A2");
-  assert.equal((await inspect()).usage.gpu, 0);
+  assert.deepEqual(runs, ["B1", "new:gate", "new:B3", "new:B2", "A3", "A2"]);
+  assert.deepEqual(starts.toSorted(), ["A3", "B1", "current"]);
+  assert.equal((await inspect(host)).usage.gpu, 0);
   await assert.rejects(host.manage("reorder", { revision: saved.queue.revision, move }), { statusCode: 409 });
-  // 池在重开后的首个操作就被放开，原动态申请仍应先于低位初次票。
-  await host.manage("pause-limit", { name: "gpu" });
-  await host.submit("C", { tasks: [job("one", "C1"), dynamic("two", "C2")] });
-  const c = await until(s => s.items.some(r => r.request?.requestId === "wait:C2" && r.request.status === "paused"));
-  await swap(c, "C");
-  await host.close();
-  host = await openHost(config);
-  await host.manage("resume-limit", { name: "gpu" });
-  await until(s => s.items.filter(r => r.batchId === "C" && r.status === "succeeded").length === 2);
-  dispatched("C2", "new:C1");
+});
 
-  // 整批暂停后移动位置，动态申请与初次票都不应被改序隐式恢复。
+await test("改序不解除整批暂停，其他批次可补位，恢复后动态项先获配", async () => {
+  await using queue = await scenario("paused");
+  const { host, until } = queue;
   await host.manage("pause-limit", { name: "gpu" });
   await host.submit("D", { tasks: [job("one", "D1"), dynamic("two", "D2")] });
   await until(s => s.items.some(r => r.request?.requestId === "wait:D2" && r.request.status === "paused"));
   await host.control("D", "pause");
-  const paused = await inspect();
-  const reply = await swap(paused, "D");
+  const paused = await inspect(host);
+  const reply = await swap(host, paused, "D");
   assert("queue" in reply);
   assert.equal(reply.queue.revision, paused.queue.revision + 1);
   await host.manage("resume-limit", { name: "gpu" });
   await host.submit("E", { tasks: [job("one", "E1")] });
   await until(s => s.items.some(r => r.batchId === "E" && r.status === "succeeded"));
   assert.equal((await host.query("D")).status, "paused");
-  dispatched("new:E1");
+  assert.deepEqual(runs, ["E1"]);
   await host.control("D", "resume");
   await until(s => s.items.filter(r => r.batchId === "D" && r.status === "succeeded").length === 2);
-  dispatched("D2", "new:D1");
-  // 原申请接回需要另一项先运行；保护 GPU 时不得阻塞独立任务。
+  assert.deepEqual(runs, ["E1", "D2", "D1"]);
+  assert.deepEqual(starts, ["D2"]);
+});
+
+await test("重开后立即恢复额度，独立池可接回原申请，同池后项不得抢先", async () => {
+  await using queue = await scenario("delivery");
+  let { host, until, restart } = queue;
   await host.manage("pause-limit", { name: "gpu" });
   await host.submit("F", { tasks: [job("one", "F1"), dynamic("two", "F2")] });
   const prior = await until(s => s.items.some(r => r.request?.requestId === "wait:F2" && r.request.status === "paused"));
-  await swap(prior, "F");
-  await host.close();
-  host = await openHost(config);
+  await swap(host, prior, "F");
+  host = await restart();
   await host.manage("resume-limit", { name: "gpu" });
-  await host.submit("independent", { run: { $ready: null } });
+  await host.submit("independent", { run: { $ready: false } });
   await until(s => s.items.filter(r => r.batchId === "F" && r.status === "succeeded").length === 2);
-  dispatched("F2", "new:F1");
+  assert.deepEqual(runs, ["F2", "F1"]);
+  assert.deepEqual(starts, ["F2"]);
 
-  // 暂停期间前置结算。后继还没有初次票，恢复时也应先于已登记的普通项。
+});
+
+await test("暂停期间观察的前置被停止，重开按新位置获配并保留逐项暂停", async () => {
+  await using queue = await scenario("observes");
+  let { host, until, restart } = queue;
   await host.manage("pause-limit", { name: "gpu" });
   await host.submit("G", {
     tasks: [job("one", "G1"), job("two", "G2"), job("three", "G3"), job("gate", "G0")],
@@ -213,7 +182,7 @@ try {
   });
   await host.control("G", "pause", "three");
   await host.control("G", "pause");
-  const blocked = await inspect();
+  const blocked = await inspect(host);
   assert(!blocked.items.some(row => row.batchId === "G" && row.id === "two"));
   const g = (id: string) => ref(blocked, "G", id);
   await assert.rejects(host.manage("reorder", { revision: blocked.queue.revision,
@@ -222,18 +191,21 @@ try {
     move: ["three", "gate", "two"].map(id => ({ target: g(id), before: g("one") })) });
   await host.control("G", "stop", "gate");
   await until(s => s.items.some(row => row.batchId === "G" && row.id === "gate" && row.status === "stopped"));
-  await host.close();
-  host = await openHost(config);
+  host = await restart();
   await host.manage("resume-limit", { name: "gpu" });
   await host.control("G", "resume");
   await until(s => s.items.filter(row => row.batchId === "G" && row.status === "succeeded").length === 2);
   assert.equal((await host.query("G")).items.find(row => row.id === "three")?.status, "paused");
-  dispatched("new:G2", "new:G1");
+  assert.deepEqual(runs, ["G2", "G1"]);
   await host.control("G", "resume", "three");
   await until(s => s.items.some(row => row.batchId === "G" && row.id === "three" && row.status === "succeeded"));
-  dispatched("new:G3");
+  assert.deepEqual(runs, ["G2", "G1", "G3"]);
 
-  // 同一池中既有初次票也有在等的动态申请。插队不能靠改序或停整个池代替暂停范围。
+});
+
+await test("插队重放不覆盖后续改序、暂停、停止或撤销，结算仅解除自己的暂停", async () => {
+  await using queue = await scenario("insert");
+  let { host, until, restart } = queue;
   await host.manage("pause-limit", { name: "gpu" });
   const h = await host.submit("H", { tasks: [
     dynamic("one", "H1"), job("two", "H2"), job("three", "H3"), job("four", "H4"), dynamic("withdraw", "H5"), job("free", "free"),
@@ -253,7 +225,7 @@ try {
   await assert.rejects(activate({ ...insert, move: [] }), { statusCode: 400 });
   await assert.rejects(activate({ ...insert, move: [{ ...insert.move[0],
     before: { ...insert.move[0].before, key: "wrong" } }] }), { statusCode: 409 });
-  assert.deepEqual((await inspect()).queue, preview.queue);
+  assert.deepEqual((await inspect(host)).queue, preview.queue);
   assert.equal((await host.query("I")).activation?.status, "held");
   assert(!(await host.query("H")).items.some(row => row.status === "paused"));
 
@@ -268,37 +240,40 @@ try {
   assert.deepEqual(await host.manage("cancel-usage", { id: "wait:H5" }), { id: "wait:H5", status: "cancelled" });
   await until(s => s.items.some(row => row.batchId === "H" && row.id === "withdraw" && row.status === "succeeded"));
   await host.control("H", "pause");
-  const later = await inspect();
+  const later = await inspect(host);
   await host.manage("reorder", { revision: later.queue.revision, move: [
     { target: ref(later, "H", "one"), after: ref(later, "I", "first") },
   ] });
-  await host.close();
-  host = await openHost(config);
+  host = await restart();
   await assert.rejects(activate({ ...insert, revision: committed + 1 }), { statusCode: 409 });
   await activate(insert);
   await host.control("H", "resume");
   await host.manage("resume-limit", { name: "gpu" });
   await until(s => s.items.some(row => row.batchId === "H" && row.id === "free" && row.status === "succeeded"));
-  dispatched("new:I1", "new:free");
+  assert.deepEqual(runs, ["I1", "free"]);
   assert.partialDeepStrictEqual(await host.query("H"), { items: [{ id: "one", status: "paused", pausedBy: ["I"] }] });
   // 停掉插队批最后一项也是结算。自动回接不能解掉后加的整批暂停，手动整批恢复也要保留逐项暂停。
   await host.control("H", "pause");
   await host.control("I", "stop", "last");
-  await host.close();
-  host = await openHost(config);
+  host = await restart();
   const returned = await host.query("H");
   assert.deepEqual(returned.items.map(row => row.status), ["paused", "paused", "paused", "cancelled", "done", "done"]);
   assert.partialDeepStrictEqual(returned.items[4], { result: "withdrawn" });
   assert.partialDeepStrictEqual(await activate(insert), { activation: { pause: { status: "released" } } });
-  assert.deepEqual(order(await inspect()), ["H/one", "H/two", "H/three"]);
+  assert.deepEqual(order(await inspect(host)), ["H/one", "H/two", "H/three"]);
   await host.control("H", "resume");
   await until(s => s.items.filter(row => row.batchId === "H" && row.status === "succeeded").length === 4);
-  dispatched("H1", "new:H2");
+  assert.deepEqual(runs, ["I1", "free", "H1", "H2"]);
   assert.deepEqual((await host.query("H")).items.map(row => row.status), ["done", "done", "paused", "cancelled", "done", "done"]);
   await host.control("H", "resume", "three");
   await until(s => s.items.some(row => row.batchId === "H" && row.id === "three" && row.status === "succeeded"));
-  dispatched("new:H3");
-  // 同键的两批只有一个真实位置。仅激活并移动，不加等待；重开后共享调用只进一次插件。
+  assert.deepEqual(runs, ["I1", "free", "H1", "H2", "H3"]);
+  assert.deepEqual(starts.toSorted(), ["H1", "H5"]);
+});
+
+await test("同键等待者没有独立位置，激活只改序，重开后共享调用只进一次插件", async () => {
+  await using queue = await scenario("shared");
+  let { host, until, restart } = queue;
   await host.manage("pause-limit", { name: "gpu" });
   await host.submit("owner", { run: { $shared: "S1" } });
   const other = await host.submit("other", { run: { $shared: "S2" } });
@@ -311,15 +286,18 @@ try {
     { target, before: { ...owner, batchId: other.id, submissionId: other.submissionId } },
   ] }), { statusCode: 409 });
   await host.manage("activate", { ...combine, move: [{ target, before: owner }] });
-  await host.close();
-  host = await openHost(config);
-  assert.deepEqual(order(await inspect()), ["J/first", "owner/default"]);
+  host = await restart();
+  assert.deepEqual(order(await inspect(host)), ["J/first", "owner/default"]);
   await host.manage("resume-limit", { name: "gpu" });
   await until(s => s.items.some(row => row.batchId === "owner" && row.status === "succeeded"));
   assert.partialDeepStrictEqual(await host.query("other"), { status: "done", items: [{ result: "S1" }] });
-  dispatched("new:J1", "S1");
+  assert.deepEqual(runs, ["J1", "S1"]);
 
-  // 多个业务前置合并为同一张初次票，移动不能跨过仍有效的前置。
+});
+
+await test("同键前置合并与退出：跨批依赖和仍有效的观察边均不得被越过", async () => {
+  await using queue = await scenario("combined");
+  let { host, until, restart } = queue;
   await host.manage("pause-limit", { name: "gpu" });
   const sharedJob = (id: string, label: string) => ({ id, run: { $shared: label } });
   await host.submit("K", {
@@ -333,14 +311,13 @@ try {
     schedule: { relations: { after: { dependsOn: ["alias"] } } } });
   await host.control("K", "pause", "observe");
   await until(s => s.queue.entries.length === 5);
-  await host.close();
-  host = await openHost(config);
-  const merged = await inspect();
+  host = await restart();
+  const merged = await inspect(host);
   const beforeOwner = (s: Inspection, batchId: string, id: string) => host.manage("reorder", {
     revision: s.queue.revision, move: [{ target: ref(s, batchId, id), before: ref(s, "K", "one") }],
   });
   for (const batch of ["K", "L"]) await assert.rejects(beforeOwner(merged, batch, "after"), { statusCode: 409 });
-  assert.deepEqual((await inspect()).queue, merged.queue);
+  assert.deepEqual((await inspect(host)).queue, merged.queue);
   await host.control("K", "stop", "two");
   const detached = await until(s => !order(s).includes("K/after"));
   await assert.rejects(beforeOwner(detached, "K", "both"), { statusCode: 409 });
@@ -348,18 +325,22 @@ try {
   await host.control("K", "resume", "observe");
   await host.manage("resume-limit", { name: "gpu" });
   await until(s => !s.queue.entries.length && !s.usage.gpu);
-  dispatched("new:observe", "K1", "new:both", "new:cross");
+  assert.deepEqual(runs, ["observe", "K1", "both", "cross"]);
 
-  // resume 未接回原申请就失败：不预扣，也不能在交接期间被同池低位请求抢走份额。
+});
+
+await test("原申请接回失败：交接期间不预扣，不允许同池抢占，失败后可补位", async () => {
+  await using queue = await scenario("lost");
+  let { host, until, restart } = queue;
   await host.manage("pause-limit", { name: "gpu" });
   await host.submit("lost", { tasks: [job("one", "backup"), dynamic("two", "broken")] });
   const queued = await until(s => s.items.some(r => r.request?.requestId === "wait:broken" && r.request.status === "paused"));
-  const original = queued.items.find(r => r.request?.requestId === "wait:broken")!.request!;
-  await swap(queued, "lost");
-  await host.close();
-  host = await openHost(config);
+  const original = queued.items.find(r => r.request?.requestId === "wait:broken")?.request;
+  assert(original && typeof original.deadline === "number");
+  await swap(host, queued, "lost");
+  host = await restart();
   await host.manage("resume-limit", { name: "gpu" });
-  const reconnect = await inspect();
+  const reconnect = await inspect(host);
   assert.deepEqual(order(reconnect), ["lost/two", "lost/one"]);
   assert(reconnect.queue.entries[0].reasons.some(reason => reason.kind === "delivery"));
   assert.equal(reconnect.usage.gpu, 0);
@@ -370,10 +351,6 @@ try {
   assert.partialDeepStrictEqual(lost.items.find(r => r.request?.requestId === original.requestId)?.request,
     { status: "paused", deadline: original.deadline });
   assert.deepEqual(await host.manage("cancel-usage", { id: original.requestId }), { id: original.requestId, status: "cancelled" });
-  dispatched("new:backup");
-  assert.deepEqual(starts.toSorted(), ["A3", "B1", "C2", "D2", "F2", "H1", "H5", "broken", "current"],
-    "动态申请移位或重开后，只能接回原执行，不能重新进入动作");
-  console.log(runs.join(";"));
-} finally {
-  await host.close();
-}
+  assert.deepEqual(runs, ["backup"]);
+  assert.deepEqual(starts, ["broken"]);
+});

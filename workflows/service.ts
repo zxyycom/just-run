@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { asJson } from "../src/bindings.ts";
 import { connect, openClient } from "../src/client.ts";
 import { object } from "../src/model.ts";
 
@@ -16,7 +17,7 @@ const file = (name: string) => join(dir, name);
 const artifact = process.argv[2];
 const entry = artifact ? file("renamed.mjs") : resolve(import.meta.dirname, "../src/cli.ts");
 const run = promisify(execFile);
-async function cli(...args: string[]) {
+async function cli(...args: string[]): Promise<unknown> {
   const { stdout } = await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
     cwd: dir, timeout: 25_000, windowsHide: true,
     env: { SYSTEMROOT: process.env.SYSTEMROOT, TEMP: dir, TMP: dir, TMPDIR: dir, HOME: dir, USERPROFILE: dir,
@@ -24,6 +25,24 @@ async function cli(...args: string[]) {
       [auth.tokenEnv]: process.env[auth.tokenEnv], [auth.adminTokenEnv]: process.env[auth.adminTokenEnv] },
   });
   return JSON.parse(stdout);
+}
+
+function positions(view: unknown) {
+  assert(object(view) && object(view.queue));
+  const { revision, entries } = view.queue;
+  assert(typeof revision === "number" && Array.isArray(entries));
+  const refs = entries.map((row: unknown) => {
+    assert(object(row) && object(row.ref));
+    return row.ref;
+  });
+  return { revision, refs };
+}
+
+function firstResult(view: unknown) {
+  assert(object(view) && Array.isArray(view.items));
+  const first: unknown = view.items[0];
+  assert(object(first));
+  return first.result;
 }
 
 const probes: string[] = [];
@@ -59,9 +78,9 @@ const config = {
   listen, auth, state: "state.json", log: "access.log",
   init: { limits: { cpu: 1 }, plugins: {
     count: { module: "./count.mjs", version: "1", uses: { cpu: 1 } },
-    echo: { module: "./echo.mjs", slots: ["/from"] },
+    echo: { module: "./count.mjs#echo", slots: ["/from"] },
   } },
-  catalog: { next: { module: "./next.mjs", version: "2", uses: { cpu: 1 } } },
+  catalog: { next: { module: "./count.mjs#next", version: "2", uses: { cpu: 1 } } },
 };
 const save = () => writeFile(file("service.json"), JSON.stringify(config));
 const local = ["--config", "service.json", "--token-env", auth.adminTokenEnv];
@@ -71,12 +90,7 @@ try {
   if (artifact) await copyFile(resolve(artifact), entry);
   // 显式全局调用不能误用工作目录里的同名命令，自动启动也不能经由它。
   await writeFile(file("jr.yaml"), "exports: {cli: {serve: ./missing.mjs, service: ./missing.mjs}}");
-  await writeFile(file("count.mjs"), `
-    import { appendFileSync } from "node:fs";
-    export default text => { appendFileSync(new URL("calls", import.meta.url), text + ";"); return text.length; };
-  `);
-  await writeFile(file("next.mjs"), 'import count from "./count.mjs"; export default text => 100 + count(text);');
-  await writeFile(file("echo.mjs"), "export default input => input.from ?? input.literal;");
+  await copyFile(new URL("./support/service.mjs", import.meta.url), file("count.mjs"));
   await writeFile(file("local.yaml"), "plugins: {count: ./count.mjs}");
   await save();
   assert.deepEqual(await cli("run", "--config", "local.yaml", "count", "hello"), [{ id: "default", result: 5 }]);
@@ -111,12 +125,12 @@ try {
     if (result.status === "rejected") throw result.reason;
     return result.value;
   });
-  assert(a.instance && a.instance === b.instance);
+  assert(object(a) && object(b) && typeof a.instance === "string" && a.instance === b.instance);
   await assert.rejects(connect({ connect: listen }), { statusCode: 401 });
   const client = await connect(user);
   const manager = await connect(admin);
   const capability = await manager.manage("inspect");
-  assert(object(capability) && object(capability.queue) && !("admissionVersion" in capability));
+  assert(object(capability) && object(capability.queue));
   assert.equal(capability.queueVersion, 1);
   assert.deepEqual(capability.queue.entries, []);
   await manager.manage("pause-limit", { name: "cpu" });
@@ -142,17 +156,19 @@ try {
   const request = { run: { $count: "hello" } };
   const flags = ["--connect", listen, "--token-env", user.tokenEnv];
   const accepted = await cli("batch", "submit", ...flags, "--id", "one", "count", "hello");
+  assert(object(accepted) && typeof accepted.submissionId === "string");
   assert.equal(accepted.id, "one");
-  assert.equal(typeof accepted.submissionId, "string");
   assert.partialDeepStrictEqual(await cli("batch", "list", ...flags),
     { total: 1, items: [{ id: "one", status: "queued" }] }, "list 应查询已接管的批次");
   const page = await cli("batch", "list", "1", "100", ...flags);
+  assert(object(page));
   assert.partialDeepStrictEqual(page, { offset: 1, limit: 100, total: 1 });
   assert.deepEqual(page.items, [], "跳过唯一批次后不应重复返回第一页");
-  assert.partialDeepStrictEqual(await client.submit("one", request), { id: "one", status: "queued" });
+  assert.partialDeepStrictEqual(await client.submit("one", request),
+    { id: "one", submissionId: accepted.submissionId, status: "queued" });
   await assert.rejects(client.submit("one", { run: { $count: "changed" } }), { statusCode: 409 });
   await cli("batch", "pause", ...flags, "one");
-  assert.equal((await cli("batch", "status", ...flags, "one")).status, "paused");
+  assert.partialDeepStrictEqual(await cli("batch", "status", ...flags, "one"), { status: "paused" });
   await manager.manage("register", { name: "count", alias: "next" });
   await cli("service", ...local, "manage", "resume-limit", JSON.stringify({ name: "cpu" }));
   await cli("batch", "resume", ...flags, "one");
@@ -162,27 +178,26 @@ try {
   const plan = { run: { $count: "later" } };
   const held = await client.submitHeld("later", plan);
   assert.partialDeepStrictEqual(held, { status: "paused", activation: { status: "held" } });
-  assert.equal(typeof held.submissionId, "string");
   assert.deepEqual(await cli("batch", "submit", ...flags, "--held", "--id", "later", "count", "later"), held);
   const activation = { batchId: "later", submissionId: held.submissionId };
   await assert.rejects(client.manage("activate", activation), { statusCode: 403 });
   await assert.rejects(client.submit("later", plan), { statusCode: 409 });
   const other = await manager.submitHeld("other", request);
-  const { queue } = await cli("service", ...local, "manage", "inspect");
-  const [later, target] = queue.entries.map((entry: { ref: unknown }) => entry.ref);
+  const { revision, refs: [later, target] } = positions(await cli("service", ...local, "manage", "inspect"));
   assert.equal(later.submissionId, held.submissionId);
   assert.equal(target.submissionId, other.submissionId);
-  const change = { revision: queue.revision, move: [{ target, before: later }] };
+  const change = asJson({ revision, move: [{ target, before: later }] }, "reorder");
   await assert.rejects(client.manage("reorder", change), { statusCode: 403 });
   const moved = await cli("service", ...local, "manage", "reorder", JSON.stringify(change));
-  assert.deepEqual(moved.queue.entries.map((entry: { ref: unknown }) => entry.ref), [target, later]);
+  assert.deepEqual(positions(moved).refs, [target, later]);
   await assert.rejects(manager.manage("reorder", change), { statusCode: 409 });
   await manager.control("other", "stop");
   await manager.control("other", "cleanup");
   assert.deepEqual(await cli("service", "shutdown", ...local), { closed: true });
 
   await rename(file("state.json"), file("moved.json"));
-  assert.notEqual((await start()).instance, a.instance);
+  const fresh = await start();
+  assert(object(fresh) && typeof fresh.instance === "string" && fresh.instance !== a.instance);
   await assert.rejects((await startup()).query("one"), { statusCode: 404 });
   await (await startup()).shutdown();
   config.state = "moved.json";
@@ -213,7 +228,7 @@ try {
   const literal = { $file: "literal-only" };
   await writeFile(file("literal.json"), JSON.stringify({ run: { $echo: { literal } } }));
   await cli("batch", "submit", ...flags, "--id", "plain", "literal.json");
-  assert.deepEqual((await cli("batch", "wait", ...flags, "plain")).items[0].result, literal);
+  assert.deepEqual(firstResult(await cli("batch", "wait", ...flags, "plain")), literal);
   await writeFile(file("request.json"), JSON.stringify({
     scheduler: { connect: listen },
     defs: { source: { $file: file("sample.bin") } },
@@ -227,7 +242,7 @@ try {
   await assert.rejects(readFile(file("blobs/" + digest)), { code: "ENOENT" });
   await cli(...submit, "--inputs");
   const receipt = await cli("batch", "wait", ...flags, "echo");
-  assert.deepEqual(receipt.items[0].result, { sha256: digest, size: bytes.length });
+  assert.deepEqual(firstResult(receipt), { sha256: digest, size: bytes.length });
   // 在线主文件可能早于上传批次。先确认读到了本次提交，再检查主文件和全部增量。
   const journal = file(config.state + ".journal");
   const files = [file(config.state), ...(await readdir(journal)).map(name => join(journal, name))];

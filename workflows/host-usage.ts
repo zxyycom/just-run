@@ -1,6 +1,6 @@
 // node workflows/host-usage.ts：从托管入口交叉验证映射、调额和重启接回。
 import assert from "node:assert/strict";
-import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,10 +14,9 @@ const schedule = { resources: { render: { gpu: 1, memory: 2 } }, map: { gpu: "re
 await writeFile(file("jr.yaml"), "plugins: {lib: ./lib.yaml}");
 await writeFile(file("lib.yaml"), JSON.stringify({
   version: "1.0.0", limits: { gpu: 1, memory: 2 },
-  plugins: { unit: { module: "./unit.mjs", uses: { gpu: 1 } } },
+  plugins: { unit: { module: "./job.mjs#unit", uses: { gpu: 1 } } },
   exports: { actions: { composite: "./composite.yaml" } },
 }));
-await writeFile(file("unit.mjs"), 'export default () => "ran";');
 await writeFile(file("composite.yaml"), JSON.stringify({ schedule, run: { $unit: null } }));
 await writeFile(config, JSON.stringify({
   state: "state.json", log: "service.log",
@@ -30,27 +29,7 @@ await writeFile(config, JSON.stringify({
     },
   },
 }));
-await writeFile(file("job.mjs"), `
-  import { appendFileSync } from "node:fs";
-  const record = text => appendFileSync(new URL("calls", import.meta.url), text + ";");
-  export default async (id, ctx) => {
-    record("start:" + id);
-    await ctx.save(id);
-    return resume(id, ctx);
-  };
-  export async function resume(id, ctx) {
-    const requestId = "usage-" + id;
-    try {
-      await ctx.requestUsage({cpu: 1, gpu: 1}, {id: requestId, timeoutMs: 60000});
-    } catch (error) {
-      if (error.code === "cancelled" || error.code === "exceeded") return error.code;
-      throw error;
-    }
-    record("grant:" + id);
-    return ctx.cancelUsage(requestId);
-  }
-  export const other = () => "ok";
-`);
+await copyFile(new URL("./support/host-usage.mjs", import.meta.url), file("job.mjs"));
 
 let host = await openHost(config);
 async function waiting(id: string) {
@@ -100,7 +79,9 @@ try {
   assert.deepEqual(await host.query(original.id), prior);
   assert.deepEqual(await host.query(held.id), held);
   assert.deepEqual(await host.manage("inspect", {}), current);
-  await host.manage("reorder", { revision, move });
+  const moved = await host.manage("reorder", { revision, move });
+  assert("queue" in moved);
+  assert.deepEqual(moved.queue.entries.map(row => row.ref), [second.ref, first.ref]);
   await host.control("later", "stop");
   // 提交号不是申请号。撤销等待不取消业务，插件仍能返回自己的结果。
   assert.deepEqual(await host.manage("cancel-usage", { id: "withdraw" }), { id: "withdraw", status: "missing" });

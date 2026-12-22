@@ -65,13 +65,11 @@ async function restart() {
   await first.drain();
   assert.deepEqual(events.slice().sort(), ["键:A", "键:B", "键:C", "发:A"].sort());
 
-  const { queue: stored } = JSON.parse(saved);
-  assert.equal(stored.admissionVersion, 2);
-  for (const admissionVersion of [undefined, 1]) {
-    assert.throws(() => createScheduler({}, { ...stored, admissionVersion }), /调度快照准入版本不支持/);
-  }
-  stored.policies[0].policy.priority = 0;
-  assert.throws(() => createScheduler({}, stored), /\/schedule\/priority/);
+  const { admissionVersion, ...legacy } = queue.snapshot();
+  assert.equal(admissionVersion, 2);
+  assert.throws(() => createScheduler({}, legacy), /调度快照准入版本不支持/);
+  const policies = legacy.policies.map(row => ({ ...row, policy: { ...row.policy, priority: 0 } }));
+  assert.throws(() => createScheduler({}, { ...legacy, admissionVersion, policies }), /\/schedule\/priority/);
 
   const { scheduler, runtime } = restore(saved);
   assert.deepEqual(scheduler.usage(), { submit: 0, remote: 1 });

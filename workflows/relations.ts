@@ -1,113 +1,37 @@
 // 子仓根目录：node workflows/relations.ts。只打开临时目录里的进程内宿主。
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { cpSync } from "node:fs";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { executeBatch } from "../src/entrypoints.ts";
 import { idleGuard, openHost } from "../src/host.ts";
-import { object, type Json, type Plugin, type Registry } from "../src/model.ts";
+import type { Json, Registry } from "../src/model.ts";
 import { expandRequest } from "../src/request.ts";
+import * as job from "./support/relations/job.ts";
+import { failures, hold, keys, releaseAll, reset, signal, starts, waitFor } from "./support/relations/trace.ts";
 
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-relations-"));
 const file = (name: string) => join(dir.path, name);
 process.env.JR_HOME = file("home");
 async function configFor(name: string) {
   const path = file(name + ".json");
+  const plain = join(import.meta.dirname, "support/relations/job.ts");
+  const keyed = join(import.meta.dirname, "support/relations/keyed.ts");
   await writeFile(path, JSON.stringify({
     state: name + ".state", log: name + ".events",
     init: { limits: { cpu: 3, gpu: 1 }, plugins: {
-      job: { module: "./job.mjs", uses: { cpu: 1 } },
-      pair: { module: "./job.mjs", uses: { cpu: 2 } },
-      shared: { module: "./keyed.mjs", slots: ["/from"], uses: { cpu: 1 } },
-      read: { module: "./job.mjs", readOnly: true },
-      keyed: { module: "./keyed.mjs", slots: ["/from"] },
+      job: { module: plain, uses: { cpu: 1 } },
+      pair: { module: plain, uses: { cpu: 2 } },
+      shared: { module: keyed, slots: ["/from"], uses: { cpu: 1 } },
+      read: { module: plain, readOnly: true },
+      keyed: { module: keyed, slots: ["/from"] },
     } },
   }));
   return path;
 }
-
-// 宿主按修订加载入口。通过同一个本地模块共享探针，避免轮询回执推动派发。
-await writeFile(file("probe.mjs"), "export const job = {}, keys = [];");
-await writeFile(file("job.mjs"), `
-  import { job } from "./probe.mjs";
-  export default job.default;
-  export const { resume, cancel } = job;
-`);
-await writeFile(file("keyed.mjs"), `
-  import { keys } from "./probe.mjs";
-  export { default, resume } from "./job.mjs";
-  export const key = (input, ctx) => { keys.push(input.id); return ctx.get(input.from); };
-`);
-const { job, keys }: { job: Plugin; keys: string[] } = await import(pathToFileURL(file("probe.mjs")).href);
-const starts: string[] = [];
-const failures: string[] = [];
-const entered = new Map<string, PromiseWithResolvers<void>>();
-const gates = new Map<string, PromiseWithResolvers<void | "fail">>();
-function hold(name: string) {
-  const gate = Promise.withResolvers<void | "fail">();
-  gates.set(name, gate);
-  return gate.resolve;
-}
-function signal(name: string) {
-  let event = entered.get(name);
-  if (!event) entered.set(name, event = Promise.withResolvers<void>());
-  return event;
-}
-async function step(name: string) {
-  starts.push(name);
-  signal(name).resolve();
-  return gates.get(name)?.promise;
-}
-async function waitFor(...names: string[]) {
-  const timeout = Promise.withResolvers<never>();
-  using timer = setTimeout(() => timeout.reject(new Error("等待 " + names + " 超时，已启动：" + starts)), 5000);
-  await Promise.race([Promise.all(names.map(name => signal(name).promise)), timeout.promise]);
-}
-function reset() {
-  keys.length = 0;
-  starts.length = 0;
-  failures.length = 0;
-  entered.clear();
-  gates.clear();
-}
-
-job.default = async (input, ctx) => {
-  if (!object(input) || typeof input.id !== "string") throw new Error("需要项名");
-  const { id } = input;
-  if (id === "remote" || id === "stop") await ctx.save("ticket-" + id);
-  if (await step(id) === "fail") {
-    failures.push(id);
-    ctx.fail("模拟推理失败");
-  }
-  if (id === "remote") throw new Error("已受理，回包中断");
-  if (id === "work") {
-    const first = ctx.setUsage({ gpu: 1 });
-    if (first.ok || !first.paused) ctx.fail("首次申请应遇到 GPU 暂停");
-    const ready = ctx.wait();
-    signal("waiting").resolve();
-    await ready;
-    if (!ctx.setUsage({ gpu: 1 }).ok) ctx.fail("恢复 GPU 后重试仍未获配");
-  }
-  if (id === "stop") {
-    if (!ctx.signal.aborted) await once(ctx.signal, "abort");
-    ctx.signal.throwIfAborted();
-  }
-  return input;
-};
-job.resume = async ticket => {
-  await step("resume:" + ticket);
-  return "confirmed:" + ticket;
-};
-job.cancel = async ticket => {
-  if (await step("cancel:" + ticket) === "fail") {
-    failures.push("cancel:" + ticket);
-    throw new Error("未收到取消确认");
-  }
-};
 
 type Host = Awaited<ReturnType<typeof openHost>>;
 type View = Awaited<ReturnType<Host["query"]>>;
@@ -158,7 +82,7 @@ async function withHost(name: string, check: (host: Host, restart: Restart, idle
   try {
     await check(host, restart, idle);
   } finally {
-    for (const gate of gates.values()) gate.resolve();
+    releaseAll();
     await host.close();
   }
 }
@@ -533,26 +457,22 @@ await test("激活前不求键；插队批失败和嵌套受理未决并存，�
     host = await restart();
     await waitFor("resume:ticket-remote");
     assert(!starts.includes("later"));
-    // 批次本身已经暂停；等求键结束后新登记的根票也确实暂停，再放行。
-    const paused = signal("root-paused");
-    const unsubscribe = host.subscribe(async () => {
-      const state = await host.manage("inspect", {}).catch(paused.reject);
-      if (state && "items" in state && state.items.some(row => row.action === "keyed" && row.status === "paused")) {
-        paused.resolve();
-      }
-    });
-    try {
-      confirm();
-      await waitFor("root-paused");
-      assert(!starts.includes("parent"));
-    } finally {
-      unsubscribe();
+    // 只暂停了父项。先查实求键结束后新登记的根票也已暂停，再手动放行。
+    confirm();
+    const timeout = AbortSignal.timeout(5000);
+    for (;;) {
+      const state = await host.manage("inspect", {});
+      assert("queue" in state);
+      if (state.items.some(row => row.action === "keyed" && row.status === "paused")) break;
+      await delay(5, undefined, { signal: timeout });
     }
+    assert(!starts.includes("parent"));
     await host.control("B", "resume", "parent");
     await waitFor("later");
     const settledB = await host.manage("activate", intent);
     assert.partialDeepStrictEqual(settledB, { status: "failed", activation: { pause: { status: "released" } } });
     await receipt(host, "A");
+    assert.deepEqual(starts.slice(0, 3).toSorted(), ["in-flight", "rejected", "remote"]);
     assert.deepEqual(starts.slice(3), ["resume:ticket-remote", "parent", "later"]);
   }));
 
@@ -586,14 +506,21 @@ await test("旧项进入嵌套求键、获配或结算，即使使用最新修�
     await receipt(host, "A");
     await stale();
     assert.deepEqual(starts, ["prepare", "lookup", "existing"]);
+  }));
 
+await test("待激活计划停止或清理后复用批号，旧接管身份不能激活新计划", () =>
+  withHost("reuse-id", async host => {
+    const request = { tasks: tasks("later") };
+    const b = await host.submitHeld("B", request);
     await host.control("B", "stop");
     const plain = { batchId: b.id, submissionId: b.submissionId };
     await assert.rejects(host.manage("activate", plain), { statusCode: 409 });
     await host.control("B", "cleanup");
     const replacement = await host.submitHeld("B", request);
     await assert.rejects(host.manage("activate", plain), { statusCode: 409 });
+    assert.notEqual(replacement.submissionId, b.submissionId);
     assert.deepEqual(await host.query("B"), replacement);
+    assert.deepEqual(starts, []);
   }));
 
 await test("两次插队覆盖同一旧项，最后一批结算与回接之间关闭，重启只补剩余动作", () =>
@@ -614,8 +541,10 @@ await test("两次插队覆盖同一旧项，最后一批结算与回接之间�
     await waitFor("C");
     await receipt(host, "B");
     assert.partialDeepStrictEqual(await host.query("A"), { status: "paused", items: [{ pausedBy: ["C"] }] });
-    const unsubscribe = host.subscribe(({ kind }) => {
+    const releases: number[] = [];
+    const unsubscribe = host.subscribe(({ kind, revision }) => {
       if (kind === "settle") signal("closed").resolve(host.close());
+      if (kind === "release") releases.push(revision);
     });
     try {
       finish();
@@ -623,6 +552,7 @@ await test("两次插队覆盖同一旧项，最后一批结算与回接之间�
     } finally {
       unsubscribe();
     }
+    assert.deepEqual(releases, [], "关闭前不能已发布第二次回接");
     assert.deepEqual(starts.toSorted(), ["B", "C"]);
     host = await restart();
     await waitFor("old");
@@ -640,7 +570,8 @@ async function moveSuccessor(host: Host) {
   assert(target && before);
   const moved = await host.manage("reorder", { revision: state.queue.revision, move: [{ target, before }] });
   assert("queue" in moved);
-  assert.deepEqual(moved.queue.entries.slice(-2).map(row => row.ref?.id), ["two", "one"]);
+  assert.deepEqual(moved.queue.entries.flatMap(({ ref }) =>
+    ref?.batchId === "G" && (ref.id === "one" || ref.id === "two") ? [ref.id] : []), ["two", "one"]);
 }
 
 await test("前置失败经阻断项传给观察者，观察者仍按调整后的位置先获配", () =>

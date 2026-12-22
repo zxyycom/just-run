@@ -6,27 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
 import { openHost } from "../src/host.ts";
+import { events, finish, reset } from "./support/insert-quota/trace.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-insert-quota-"));
 const file = (name: string) => join(lab.path, name);
 process.env.JR_HOME = file("home");
-await writeFile(file("jobs.mjs"), `
-  export async function root(input, ctx) {
-    const [result] = await Promise.all([
-      ctx.call(input.child),
-      ctx.requestUsage({ gpu: 1 }, { id: "root-gpu" }),
-    ]);
-    return result;
-  }
-  export async function child(release, ctx) {
-    if (release && !ctx.setUsage({}).ok) throw new Error("归还 CPU 失败");
-    await ctx.requestUsage({ cpu: 1, gpu: 1 }, { id: "child-gpu" });
-    return "finished";
-  }
-  export function urgent() { return "inserted"; }
-`);
+const jobs = join(import.meta.dirname, "support/insert-quota/jobs.ts");
 
 async function until(ready: () => boolean | Promise<boolean>) {
   const signal = AbortSignal.timeout(5000);
@@ -38,9 +24,9 @@ async function scenario(release: boolean) {
   await writeFile(config, JSON.stringify({
     state: "state-" + release, log: "events",
     init: { limits: { cpu: 1, gpu: 2 }, plugins: {
-      root: { module: "./jobs.mjs#root", slots: ["/child"] },
-      child: { module: "./jobs.mjs#child", uses: { cpu: 1 } },
-      urgent: { module: "./jobs.mjs#urgent", uses: { cpu: 1 } },
+      root: { module: jobs + "#root", slots: ["/child"] },
+      child: { module: jobs + "#child", uses: { cpu: 1 } },
+      urgent: { module: jobs + "#urgent", uses: { cpu: 1 } },
     } },
   }));
   const host = await openHost(config);
@@ -62,20 +48,23 @@ async function scenario(release: boolean) {
     assert.deepEqual(before.usage, { cpu: release ? 0 : 1, gpu: 0 });
     const pair = before.queue.entries.flatMap(row => row.ref ? [row.ref] : []);
     assert.deepEqual(pair.map(ref => [ref.batchId, ref.kind]).sort(), [["old", "usage"], ["urgent", "start"]]);
+    // 只交换两个可见的根位置。两组使用相同的激活操作，唯一差异是子调用是否归还 CPU。
+    const move = [{ target: pair[1], before: pair[0] }];
     const intent = {
       batchId: held.id, submissionId: held.submissionId, revision: before.queue.revision,
+      move,
       pause: { batchId: old.id, submissionId: old.submissionId, items: ["default"] },
     };
     if (!release) {
-      // 只移动两个可见的根位置。登记先后不固定，始终交换，避免空移动掩盖拒绝原因。
-      const move = [{ target: pair[1], before: pair[0] }];
       const prior = await host.query(old.id);
-      await assert.rejects(host.manage("activate", { ...intent, move }), { statusCode: 409 });
+      await assert.rejects(host.manage("activate", intent), { statusCode: 409 });
       assert.deepEqual(await host.query(held.id), held);
       assert.deepEqual(await host.query(old.id), prior);
       assert.deepEqual(await inspect(), before);
       // 只改序不会暂停增量申请，仍可使用原修订。
-      await host.manage("reorder", { revision: before.queue.revision, move });
+      const moved = await host.manage("reorder", { revision: before.queue.revision, move });
+      assert("queue" in moved);
+      assert.deepEqual(moved.queue.entries.flatMap(row => row.ref ? [row.ref] : []), [pair[1], pair[0]]);
     } else {
       assert.partialDeepStrictEqual(await host.manage("activate", intent), {
         activation: { status: "active", pause: { status: "waiting" } },
@@ -100,35 +89,15 @@ await test("子调用已归还 CPU：允许插队，结算后自动回接嵌套�
 // 排队申请已撤销，旧项改用同步 setUsage。只拦调度队列不足以保护回接的保存窗口。
 async function releaseCheckpoint(fail: boolean) {
   const state = "release-" + fail;
-  const probe = state + "-probe.mjs";
-  await writeFile(file(probe), "export const events = [], finish = Promise.withResolvers();");
-  const { events, finish }: { events: string[]; finish: PromiseWithResolvers<void> } =
-    await import(pathToFileURL(file(probe)).href);
-  await writeFile(file(state + ".mjs"), `
-    import { events, finish } from "./${probe}";
-    export async function urgent() {
-      events.push("urgent");
-      await finish.promise;
-      return "B";
-    }
-    export async function old(_, ctx) {
-      try { await ctx.requestUsage({ gpu: 1 }, { id: "gpu" }); }
-      catch (error) { if (error.code !== "cancelled") throw error; }
-      while (!ctx.setUsage({ cpu: 1 }).ok) {
-        events.push("denied");
-        await ctx.wait();
-      }
-      events.push("granted");
-      return "A";
-    }
-  `);
+  reset();
   const config = file(state + ".json");
   await writeFile(config, JSON.stringify({
     state, log: "events", init: { limits: { cpu: 1, gpu: 1 }, plugins: {
-      old: "./" + state + ".mjs#old", urgent: "./" + state + ".mjs#urgent",
+      old: jobs + "#old", urgent: jobs + "#interrupted",
     } },
   }));
   const host = await openHost(config);
+  let unsubscribe: (() => void) | undefined;
   try {
     await host.manage("pause-limit", { name: "gpu" });
     const a = await host.submit("A", { run: { $old: null } });
@@ -147,7 +116,7 @@ async function releaseCheckpoint(fail: boolean) {
     await until(() => events.includes("urgent"));
     assert.deepEqual(await host.manage("cancel-usage", { id: "gpu" }), { id: "gpu", status: "cancelled" });
     await until(() => events.includes("denied"));
-    host.subscribe(({ kind }) => {
+    unsubscribe = host.subscribe(({ kind }) => {
       if (kind === "release") events.push("release");
       if (!fail || kind !== "settle" || events.includes("removed")) return;
       // B 已确认结算。仅移走本用例的日志段，让紧随其后的回接写入失败。
@@ -164,6 +133,7 @@ async function releaseCheckpoint(fail: boolean) {
       await until(async () => (await host.query("A")).status === "done");
     }
   } finally {
+    unsubscribe?.();
     finish.resolve();
     if (events.includes("removed")) await assert.rejects(host.close(), /状态保存失败/);
     else await host.close();

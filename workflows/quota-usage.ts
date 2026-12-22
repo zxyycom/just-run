@@ -209,21 +209,26 @@ await test("同轮释放后，初次与动态按登记顺序获配，立即增�
   const runtime = createRuntime(bindings, [], queue);
   const holding = runtime.run([job("holding", "owner")], "owner");
   const ctx = await owner.promise;
-  const first = runtime.run([job("dynamic")], "a");
-  await setImmediate();
-  assert.equal(queue.usageRequests()[0]?.requestId, "dynamic");
-  const second = runtime.run([job("initial", "initial")], "b");
-  const third = runtime.run([job("later")], "c");
-  await setImmediate();
-  assert.equal(queue.inspect().find(row => row.id === "initial")?.status, "pending");
-  assert.equal(queue.usageRequests().find(row => row.requestId === "later")?.status, "pending");
-  assert.equal(ctx.cancelUsage("dynamic"), "missing", "动作不能撤销其他票的等待");
-  assert(ctx.setUsage({}).ok);
-  assert(!ctx.setUsage({ gpu: 1 }).ok);
-  assert.equal(queue.cancelUsage("dynamic"), "granted", "已入账但插件仍未收到通知");
-  assert.deepEqual(order, []);
-  release.resolve();
-  await Promise.all([holding, first, second, third]);
+  const signal = AbortSignal.timeout(5_000);
+  const pending = [holding];
+  try {
+    // 按实际登记设置竞争次序，不假定动作能在一个事件循环内开始。
+    for (const task of [job("dynamic"), job("initial", "initial"), job("later")]) {
+      pending.push(runtime.run([task], task.id));
+      while (!queue.admissionQueue().entries.some(row => row.id === task.id &&
+        (task.action === "initial" ? row.kind === "start" : row.kind === "usage"))) {
+        await setImmediate(undefined, { signal });
+      }
+    }
+    assert.equal(ctx.cancelUsage("dynamic"), "missing", "动作不能撤销其他票的等待");
+    assert(ctx.setUsage({}).ok);
+    assert(!ctx.setUsage({ gpu: 1 }).ok);
+    assert.equal(queue.cancelUsage("dynamic"), "granted", "已入账但插件仍未收到通知");
+    assert.deepEqual(order, []);
+  } finally {
+    release.resolve();
+    await Promise.all(pending);
+  }
   assert.deepEqual(order, ["dynamic", "initial", "later"]);
   assert.equal(queue.usage().gpu, 0);
 });

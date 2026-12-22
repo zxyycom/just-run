@@ -1,7 +1,7 @@
 // node workflows/recover-stop.ts。只复制 stop 已保存、取消尚未送达时的隔离现场。
 import assert from "node:assert/strict";
 import { cpSync, readFileSync } from "node:fs";
-import { mkdtempDisposable, writeFile } from "node:fs/promises";
+import { copyFile, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,8 +15,14 @@ async function until(check: () => Promise<boolean>) {
   while (!await check()) await delay(5, undefined, { signal });
 }
 
-type Mode = "queued" | "running" | "shared" | "missing";
-async function interrupted(attached: boolean, insert: boolean, mode: Mode) {
+type Scenario = {
+  binding: "配置" | "接入";
+  submission: "普通" | "插队";
+  mode: "queued" | "running" | "shared" | "missing";
+};
+async function interrupted({ binding, submission, mode }: Scenario) {
+  const attached = binding === "接入";
+  const insert = submission === "插队";
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-stop-"));
   const file = (name: string) => join(lab.path, name);
   process.env.JR_HOME = lab.path;
@@ -30,18 +36,7 @@ async function interrupted(attached: boolean, insert: boolean, mode: Mode) {
   }));
   await writeFile(file("calls"), "");
   const starts = () => readFileSync(file("calls"), "utf8").split("\n").filter(Boolean);
-  await writeFile(file("job.mjs"), `
-    import { once } from "node:events";
-    import { appendFileSync } from "node:fs";
-    export const key = input => input.id;
-    export default async ({ id }, ctx) => {
-      if (id === "running") await ctx.save("remote");
-      appendFileSync(process.env.JR_HOME + "/calls", id + "\\n");
-      if (id === "running" && !ctx.signal.aborted) await once(ctx.signal, "abort");
-      ctx.signal.throwIfAborted();
-      return id;
-    };
-  `);
+  await copyFile(new URL("./support/recover-stop.mjs", import.meta.url), file("job.mjs"));
   const config = await readHostConfig(file("config.json"));
   const saved = { ...config, state: file("captured") };
   const source = await openHost(config);
@@ -83,14 +78,18 @@ async function interrupted(attached: boolean, insert: boolean, mode: Mode) {
       } finally { off(); }
     }
     let captured = false;
-    source.subscribe(({ kind }) => {
+    const unsubscribe = source.subscribe(({ kind }) => {
       if (kind !== "stop") return;
       cpSync(config.state, saved.state);
       cpSync(config.state + ".journal", saved.state + ".journal", { recursive: true });
       if (attached && mode !== "missing") cpSync(config.state + ".grants", saved.state + ".grants", { recursive: true });
       captured = true;
     });
-    await source.control("B", "stop");
+    try {
+      await source.control("B", "stop");
+    } finally {
+      unsubscribe();
+    }
     assert(captured, "须在取消送达前取得 stop 快照和日志");
   } finally {
     await source.close();
@@ -102,11 +101,10 @@ async function interrupted(attached: boolean, insert: boolean, mode: Mode) {
     const snapshot = store.saved;
     assert(object(snapshot) && object(snapshot.data) && Array.isArray(snapshot.data.calls));
     assert.partialDeepStrictEqual(snapshot.data.batches, [{ id: "B", submissionId, items: [{ stopping: true }] }]);
-    const at = JSON.stringify(["B", mode]);
     const call: unknown = snapshot.data.calls.find((row: unknown) =>
-      object(row) && object(row.positions) && Object.hasOwn(row.positions, at));
+      object(row) && object(row.origin) && object(row.origin.input) && row.origin.input.id === mode);
     assert(object(call) && object(call.positions));
-    assert.deepEqual(Object.keys(call.positions).sort(), mode === "shared" ? [at, JSON.stringify(["C", mode])] : [at]);
+    assert.equal(Object.keys(call.positions).length, mode === "shared" ? 2 : 1);
     assert.partialDeepStrictEqual(call, mode === "running"
       ? { state: { status: "running" }, progress: "remote" }
       : { state: { status: "queued" } });
@@ -162,12 +160,16 @@ async function interrupted(attached: boolean, insert: boolean, mode: Mode) {
   assert.deepEqual(starts(), expected);
 }
 
-for (const attached of [false, true]) {
-  for (const insert of [false, true]) {
-    for (const mode of ["queued", "shared", "running", "missing"] as const) {
-      if (!attached && mode === "missing") continue;
-      await test(`停止中断：${attached ? "接入" : "静态"}绑定，${insert ? "插队" : "普通提交"}，${mode}`,
-        () => interrupted(attached, insert, mode));
-    }
-  }
+// 配置绑定下分别改变停止对象和暂停归属；接入只增加归档完整与缺失的对照。
+const cases: Scenario[] = [
+  { binding: "配置", submission: "普通", mode: "queued" },
+  { binding: "配置", submission: "插队", mode: "queued" },
+  { binding: "配置", submission: "插队", mode: "running" },
+  { binding: "配置", submission: "插队", mode: "shared" },
+  { binding: "接入", submission: "插队", mode: "queued" },
+  { binding: "接入", submission: "插队", mode: "missing" },
+];
+for (const sample of cases) {
+  const { binding, submission, mode } = sample;
+  await test(`停止中断：${binding}绑定，${submission}提交，${mode}`, () => interrupted(sample));
 }

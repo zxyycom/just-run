@@ -1,5 +1,5 @@
 name: object-store
-version: 0.6.0
+version: ./package.json#/version
 resources: {call: ./build.ts#resources}
 description: 校验本机文件，按内容复用私有 R2 对象并交付可复查的有序引用
 defs:
@@ -15,8 +15,10 @@ defs:
         items:
           type: object
           additionalProperties: false
-          required: [path, sha256]
+          required: [sha256]
+          oneOf: [{required: [path]}, {required: [size]}]
           properties:
+            size: {type: integer, minimum: 1, maximum: 10485760}
             path: {type: string, minLength: 1, maxLength: 1024}
             sha256: {type: string, pattern: '^[a-fA-F0-9]{64}$', maxLength: 64}
   summary:
@@ -53,40 +55,58 @@ exports:
   cli:
     object:
       description: 按内容复用私有 R2 对象，支持混合文件清单
+      options:
+        profile: {type: string, description: 本机存储配置名，默认 default}
+        env: {type: boolean, description: 只用执行端 OBJECT_STORE_ 环境变量}
+      exclusive: [profile, env]
       help: |
-        put 按路径准备当前文件，使用 --profile 选择用户配置（默认 default），根目录默认当前目录。
-        check、prepare 和 url 使用环境绑定。用 ≤512 KiB 的 UTF-8 JSON/YAML 清单指定版本，- 表示标准输入。
-        清单内的原件路径相对于 OBJECT_STORE_ROOT。check 仅检查本机。prepare 和按文件出链可能上传。
-        url 也接受 put 或 prepare 的完整结果；按引用出链只复查对象。
-        示例：{"files":[{"path":"reports/day.csv","sha256":"<64 位十六进制摘要>"}]}
+        put 按路径准备当前文件。check、prepare 接受文件清单；resolve、url 只接受对象引用。
+        清单传 UTF-8 JSON/YAML 文件名，或用 - 读取标准输入，最多 512 KiB。
+        路径相对于绑定的 ROOT，JR 内容引用需要单独授权的 BLOBS 目录。
+      examples: ['{cli} put example.txt', '{cli} prepare files.yaml --profile work']
       commands:
         put <paths...>:
           call: ./actions.ts#put
-          options:
-            profile: {type: string, description: 用户存储配置名，默认 default}
           description: 按路径准备当前文件，去重后按需上传，返回有序引用
-          examples: [{paths: [a.png, b.csv]}]
-        check <file>: {call: ./actions.ts#checkFiles, description: 离线核对原件摘要和大小}
-        prepare <file>: {call: ./actions.ts#prepareFiles, description: 准备私有 R2 对象并返回有序引用，可能上传}
-        url <file>: {call: ./actions.ts#url, description: 用原件或对象引用出链，仅限受信管道}
+          examples: [{paths: [example.txt]}]
+        check <file>:
+          call: ./actions.ts#checkFiles
+          description: 离线核对清单中的路径或 JR 内容引用
+          help: 每项填写 sha256 和 path 或 size。用 - 读标准输入。
+          examples: [{file: files.yaml}, {file: '-', env: true}]
+        prepare <file>:
+          call: ./actions.ts#prepareFiles
+          description: 核对原件并按需上传，返回有序引用
+          help: 每项填写 sha256 和 path 或 size。用 - 读标准输入。
+          examples: [{file: files.yaml, profile: work}]
+        resolve <file>:
+          call: ./actions.ts#resolveFiles
+          description: 复查对象并更新本地确认，缺失时不补传
+          help: 用 put 或 prepare 的回执，- 表示标准输入。
+          examples: [{file: '-'}]
+        url <file>:
+          call: ./actions.ts#url
+          description: 仅按对象引用签发临时读链接，限受信管道
+          help: 用 put 或 prepare 的回执，- 表示标准输入。缺失时不补传。
+          examples: [{file: '-', profile: work}]
   actions:
     check:
       module: ./actions.ts#check
-      description: 按顺序核对相对路径和 SHA-256，返回去重统计
+      description: 按顺序核对路径或 JR 内容引用，返回去重统计
       readOnly: true
       schema: $/defs/originals
-      slots: [/files]
+      slots: [/files, /files/*]
       resultSchema: $/defs/summary
       examples:
         - files: [{path: example.txt, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}]
     prepare:
       module: ./actions.ts#prepare
-      description: 按清单准备私有 R2 对象，可能上传；返回统计和有序对象引用
+      description: 按路径清单或 JR 内容引用准备私有 R2 对象，可能上传；返回统计和有序对象引用
       schema: $/defs/originals
-      slots: [/files]
+      slots: [/files, /files/*]
       resultSchema: $/defs/prepared
       examples:
-        - files: [{path: example.txt, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}]
+        - files: [{size: 5, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}]
     resolve:
       module: ./actions.ts#resolve
       description: 复查同域引用并更新本地确认，必要时仅查询远端，返回引用和统计

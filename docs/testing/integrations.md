@@ -21,7 +21,9 @@
 
 ## 对象存储
 
-使用 Bun 和 Node.js，在仓库根目录运行 `node --test workflows/object-store.ts workflows/object-store-cli.ts`。[存储与引用](../../workflows/object-store.ts)用模拟响应核对条件写入、过期和签名；[命令交付](../../workflows/object-store-cli.ts)在临时目录构建后验证文件、标准输入和用户配置。无需云端凭据，不验证真实 R2 网络或计费。
+使用 Bun 和 Node.js，在仓库根目录运行 `node --test workflows/object-store.ts workflows/object-store-cli.ts`。[存储与引用](../../workflows/object-store.ts)用模拟响应核对条件写入、过期和签名；[命令交付](../../workflows/object-store-cli.ts)在临时目录构建后验证配置隔离、文件和标准输入，另用 Generate 的离线 `demo/echo` 回执驱动 `prepare`，移走原件后执行 `resolve`。存储确认由临时索引模拟，无需云端凭据。
+
+交付插件包时，按[独立接入步骤](../../plugins/object-store/README.md#在其他-jr-项目中使用)在新目录改名挂载命令。用包内 `files.yaml` 和 `example.txt` 运行离线检查，对照示例结果，并用项目别名调用 `check`。
 
 ## Generate 离线交付与排队
 

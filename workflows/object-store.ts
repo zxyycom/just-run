@@ -8,7 +8,7 @@ import { openIndex, objectKey } from "../plugins/object-store/index/confirm.ts";
 import { FileInputError } from "../plugins/object-store/originals.ts";
 import { mediaType } from "../plugins/object-store/media.ts";
 import { references } from "../plugins/object-store/references.ts";
-import { objects, verifyReferences } from "../plugins/object-store/objects.ts";
+import { linkReferences, objects, verifyReferences } from "../plugins/object-store/objects.ts";
 import { MissingObjectError, storage, type Store } from "../plugins/object-store/r2.ts";
 import { destination } from "../plugins/object-store/settings.ts";
 import { confirmedLinks, readLinks } from "../plugins/object-store/access.ts";
@@ -122,21 +122,19 @@ test("混合文件保留原件和顺序，同图只确认一次，按授权域�
   const job = objects([a, b, a]);
   assert.deepEqual(job.summary, { files: 3, distinct: 2, bytes: png.length + jpeg.length });
   const calls: string[] = [];
-  const store: Store = {
+  const store: Pick<Store, "confirm"> = {
     confirm: async (_hash, data, _signal, mime) => {
       assert.deepEqual(data, mime === "image/png" ? png : jpeg);
       calls.push(mime);
       return expires();
     },
-    sign: (digest: string) => "https://fixture.invalid/" + digest,
   };
-  const links = await job.links(store, t.signal, { ...config, file: join(dir.path, "proof.sqlite") });
+  await job.prepare(store, t.signal, { ...config, file: join(dir.path, "proof.sqlite") });
   assert.deepEqual(calls.sort(), ["image/jpeg", "image/png"]);
-  assert.equal(links[0], links[2]);
-  assert.notEqual(links[0], links[1]);
+  assert.deepEqual(job.describe(config).map(item => item.mediaType), ["image/png", "image/jpeg", "image/png"]);
   assert.notEqual(destination({ ...binding, OBJECT_STORE_SCOPE: "other" }).scope, config.scope);
   assert.throws(() => destination({ ...binding, OBJECT_STORE_ACCOUNT: "bad" }));
-  await assert.rejects(job.links({ ...store, confirm: async () => Date.now() + 60_000 }, t.signal, config));
+  await assert.rejects(job.prepare({ confirm: async () => Date.now() + 60_000 }, t.signal, config));
 });
 
 test("文件重跑按原顺序核对版本，同名等长替换时整批在存储操作前停止", async t => {
@@ -160,12 +158,11 @@ test("文件重跑按原顺序核对版本，同名等长替换时整批在存�
   const job = objects(files, expected);
   await writeFile(b, first);
   const confirmed: Buffer[] = [];
-  const store: Store = {
+  const store: Pick<Store, "confirm"> = {
     confirm: async (_hash, data) => { confirmed.push(data); return expires(); },
-    sign: digest => "https://fixture.invalid/" + digest,
   };
-  const links = await job.links(store, t.signal, { ...config, file: join(dir.path, "proof.sqlite") });
-  assert.deepEqual(links, expected.map(digest => "https://fixture.invalid/" + digest.toLowerCase()));
+  await job.prepare(store, t.signal, { ...config, file: join(dir.path, "proof.sqlite") });
+  assert.deepEqual(job.describe(config).map(item => item.sha256), expected.map(digest => digest.toLowerCase()));
   assert.equal(confirmed.length, 2);
   assert.ok(confirmed.some(data => data.equals(first)) && confirmed.some(data => data.equals(second)));
 });
@@ -196,12 +193,17 @@ test("跨批出链仅首次查询并条件上传，每批重签，部分失败�
     return new Response(null, { headers: { "content-type": "image/png", "content-length": String(png.length),
       date: new Date().toUTCString(), "x-amz-expiration": 'expiry-date="' + new Date(expires()).toUTCString() + '"' } });
   });
-  const first = await objects([image, image]).links(client, t.signal, dest);
-  const second = await objects([image]).links(client, t.signal, dest);
+  const batch = objects([image, image]);
+  await batch.prepare(client, t.signal, dest);
+  const refs = batch.describe(dest);
+  const first = await linkReferences(refs, client, t.signal, dest);
+  const second = await linkReferences([refs[0]], client, t.signal, dest);
   assert.deepEqual(calls, ["HEAD", "PUT", "HEAD"]);
   assert.equal(first[0], first[1]);
   assert.notEqual(first[0], second[0]);
-  await assert.rejects(objects([image, other]).links(client, t.signal, dest));
+  stored = "";
+  await assert.rejects(linkReferences(objects([image, other]).describe(dest), client, t.signal, dest), MissingObjectError);
+  assert.deepEqual(calls, ["HEAD", "PUT", "HEAD", "HEAD"]);
   assert.equal(reads, 2);
 });
 
@@ -217,10 +219,10 @@ test("批内等待期间旧确认越过签名截止时整批停止", async t => 
   await objects([a]).prepare({ confirm: async () => now + 16 * 60_000 }, t.signal, target);
   let signed = 0;
   const store = {
-    confirm: async () => { now += 30_000; return expires(); },
+    inspect: async () => { now += 30_000; return expires(); },
     sign: () => { signed++; return ""; },
   };
-  await assert.rejects(objects([a, b]).links(store, t.signal, target), /expired/);
+  await assert.rejects(linkReferences(objects([a, b]).describe(target), store, t.signal, target), /expired/);
   assert.equal(signed, 0);
 });
 

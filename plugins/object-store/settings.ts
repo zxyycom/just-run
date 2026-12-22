@@ -11,10 +11,10 @@ export function storageProfile(name: unknown = "default") {
     const data: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (!data || typeof data !== "object" || Array.isArray(data)) throw Error();
     const env: NodeJS.ProcessEnv = {};
-    for (const field of ["ACCOUNT", "BUCKET", "PREFIX", "SCOPE", "INDEX", "CREDENTIAL", "ROOT"]) {
+    for (const field of ["ACCOUNT", "BUCKET", "PREFIX", "SCOPE", "INDEX", "CREDENTIAL", "ROOT", "BLOBS"]) {
       const key = "OBJECT_STORE_" + field;
       const value: unknown = Reflect.get(data, key);
-      if (value === undefined && field === "ROOT") continue;
+      if (value === undefined && (field === "ROOT" || field === "BLOBS")) continue;
       if (typeof value !== "string" || !value.trim()) throw Error();
       env[key] = value;
     }

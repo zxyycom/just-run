@@ -45,8 +45,12 @@ async function ensure<T extends ObjectInfo>(
   }
 }
 
-export function signLinks(order: string[], store: Pick<Store, "sign">, signal: AbortSignal) {
+export async function linkReferences(
+  refs: ObjectRef[], store: Reader & Pick<Store, "sign">, signal: AbortSignal, config: IndexConfig,
+) {
+  await verifyReferences(refs, store, signal, config);
   signal.throwIfAborted();
+  const order = refs.map(ref => ref.sha256);
   const signed = new Map(Array.from(new Set(order), hash => [hash, store.sign(hash)] as const));
   return order.map(hash => signed.get(hash)!);
 }
@@ -75,9 +79,5 @@ export function prepareObjects({ summary, unique, order }: ReturnType<typeof ori
       return reference(target, hash, item.size, item.mediaType);
     });
   }
-  async function links(store: Store, signal: AbortSignal, config: IndexConfig) {
-    await prepare(store, signal, config);
-    return signLinks(order, store, signal);
-  }
-  return { summary, describe, links, prepare };
+  return { summary, describe, prepare };
 }

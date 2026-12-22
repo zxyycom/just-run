@@ -14,6 +14,8 @@ export async function resources({ root }: { root: string }) {
     "worker.ts": await bundle("./worker.ts"),
     "access.mjs": await bundle("./access.ts"),
     "README.md": "./README.md",
+    "example.txt": { content: "hello" },
+    "files.yaml": "./files.yaml",
     "hit.sql": "./index/hit.sql",
     "remember.sql": "./index/remember.sql",
     "schema.sql": "./index/schema.sql",

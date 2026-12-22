@@ -21,7 +21,7 @@ JR 自己也是一个项目，默认组合了命令行、请求执行、构建�
 | 维护正在运行的服务 | [按需启动与空闲退出](docs/service/instances.md#显式开启空闲退出) · [检查服务](docs/hosting/management.md#检查目标服务) · [调整共享额度](docs/hosting/limits.md) · [改序和激活批次](docs/hosting/queue.md) · [备份、升级和恢复原单](docs/hosting/recovery.md#保存和恢复) |
 | 按时间或事件触发 | [进程内回调](packages/runtime/README.md#本地事件和计时) · [服务订阅和上报](docs/service/attachments.md#订阅和上报) · [选择触发条件](docs/hosting/events.md#选择触发条件) |
 | 交付工具 | [从源码联调到插件包](examples/plugin-package.md#从源码联调到插件包) · [构建和发布](docs/distribution/build.md) |
-| 修改 JR 本身 | [文档导航](docs/document-navigation.md) · [源码开发与验证](docs/development/guide.md) |
+| 反馈问题或修改 JR | [提交 Issue 或 PR](docs/development/contributing.md) · [文档导航](docs/document-navigation.md) · [源码开发与验证](docs/development/guide.md) |
 
 ## 使用已有工具
 

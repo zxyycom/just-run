@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { ObjectInfo } from "../originals.ts";
-import { reserveMs } from "../r2.ts";
+import type { ObjectInfo } from "./originals.ts";
+import { reserveMs } from "./r2.ts";
 
 const freshnessMs = 60 * 60_000;
 
 function sql(name: string) {
-  return readFileSync(new URL(`./${name}.sql`, import.meta.url), "utf8");
+  return readFileSync(new URL(`./index/${name}.sql`, import.meta.url), "utf8");
 }
 
 export function objectKey({ sha256, size, mediaType }: ObjectInfo) {
@@ -18,18 +18,19 @@ function scopedId(scope: string, key: string) {
   return createHash("sha256").update(scope).update("\0").update(key).digest("hex");
 }
 
+function lookup(db: DatabaseSync, scope: string) {
+  const hit = db.prepare(sql("hit"));
+  return (key: string, atMs: number) => !!hit.get(scopedId(scope, key), atMs, atMs);
+}
+
 // 每次查询共用一个只读连接，签名期间不持锁。
 export function confirmed(file: string, scope: string, items: ObjectInfo[]) {
   if (!scope || !items.length) return [];
   try {
-    const db = new DatabaseSync(file, { readOnly: true });
-    try {
-      const hit = db.prepare(sql("hit"));
-      const now = Date.now();
-      return items.filter(item => hit.get(scopedId(scope, objectKey(item)), now, now));
-    } finally {
-      db.close();
-    }
+    using db = new DatabaseSync(file, { readOnly: true });
+    const has = lookup(db, scope);
+    const now = Date.now();
+    return items.filter(item => has(objectKey(item), now));
   } catch {
     // 索引缺失、忙碌或不可读时按未命中处理。
     return [];
@@ -42,13 +43,10 @@ export function openIndex(file: string, scope: string, now = Date.now) {
   const db = new DatabaseSync(file);
   try {
     db.exec(sql("schema"));
-    const hit = db.prepare(sql("hit"));
+    const has = lookup(db, scope);
     const remember = db.prepare(sql("remember"));
     const prune = db.prepare(sql("prune"));
     let pruned = false;
-    function has(key: string, at: number) {
-      return !!hit.get(scopedId(scope, key), at, at);
-    }
     return {
       has,
       async ensure(key: string, verify: () => Promise<number>) {

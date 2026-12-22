@@ -1,63 +1,65 @@
+import { AwsClient } from "aws4fetch";
+
+// aws4fetch 声明引用了 DOM 别名；只在该模块内对齐 Node 的 fetch 类型。
+declare module "aws4fetch" {
+  type HeadersInit = NonNullable<RequestInit["headers"]>;
+  type BodyInit = NonNullable<RequestInit["body"]>;
+}
+
 export const linkSeconds = 900;
 export const reserveMs = linkSeconds * 1_000 + 30_000;
 export type Target = { prefix: string; endpoint: string; bucket: string; scope: string };
+export type Credentials = { accessKeyId: string; secretAccessKey: string };
 export type Store = {
-  confirm: (hash: string, bytes: Buffer<ArrayBuffer>, signal: AbortSignal, media: string) => Promise<number>;
-  sign: (hash: string) => string;
-};
-
-export type Reader = {
   inspect: (hash: string, size: number, signal: AbortSignal, media: string) => Promise<number>;
+  confirm: (hash: string, bytes: Buffer<ArrayBuffer>, signal: AbortSignal, media: string) => Promise<number>;
+  sign: (hash: string) => string | Promise<string>;
 };
 export class MissingObjectError extends Error {}
 export class BindingError extends Error {}
 
 type Method = "HEAD" | "GET" | "PUT";
-type Presign = (path: string, options: { method: Method; expiresIn: number }) => string;
+type Presign = (path: string, options: {
+  method: Method; expiresIn: number; headers?: RequestInit["headers"];
+}) => string | Promise<string>;
 type Send = (url: string, init: RequestInit) => Promise<Response>;
 
-function expiryDate(headers: Headers) {
+function confirmedExpiry(headers: Headers, now: number) {
   const raw = headers.get("x-amz-expiration") ?? "";
   const date = /(?:^|,\s*)expiry-date="([^"]+)"/i.exec(raw)?.[1];
-  return Date.parse(date ?? "");
-}
-
-function expires(headers: Headers, length: number, media: string) {
-  const expiry = expiryDate(headers);
-  const now = Date.now();
+  const expiry = Date.parse(date ?? "");
   const server = Date.parse(headers.get("date") ?? "");
-  const size = Number(headers.get("content-length"));
-  const type = headers.get("content-type");
   const skew = server - now;
-  if (size !== length || type !== media || !Number.isFinite(skew) || Math.abs(skew) > 120_000 || !Number.isFinite(expiry)) {
-    throw Error("unconfirmed object");
-  }
+  if (!Number.isFinite(skew) || Math.abs(skew) > 120_000 || !Number.isFinite(expiry)) return;
   // 以本机时钟计算保守截止时间，预留服务端时间的秒级精度误差。
-  return expiry - Math.max(0, skew) - 1_000;
+  const until = expiry - Math.max(0, skew) - 1_000;
+  if (until > now + reserveMs) return until;
 }
 
 export function objectPath(config: Target, hash: string) {
   return config.prefix + "/" + config.scope + "/" + hash;
 }
 
-function signedUrl(config: Target, presign: Presign) {
-  return (hash: string, method: Method) => {
-    const path = objectPath(config, hash);
-    const value = presign(path, { method, expiresIn: method === "GET" ? linkSeconds : 300 });
-    const target = new URL(value);
-    if (target.origin !== config.endpoint || target.pathname !== "/" + config.bucket + "/" + path ||
-        !target.searchParams.has("X-Amz-Signature")) throw Error("unexpected storage target");
-    return value;
-  };
-}
-
-export function storage(config: Target, presign: Presign, send: Send): Store & Reader {
-  const url = signedUrl(config, presign);
+export function storage(config: Target, presign: Presign, send: Send): Store {
+  async function signedUrl(hash: string, method: Method, headers?: RequestInit["headers"]) {
+    try {
+      const path = objectPath(config, hash);
+      const value = await presign(path, { method, headers, expiresIn: method === "GET" ? linkSeconds : 300 });
+      const target = new URL(value);
+      if (target.origin !== config.endpoint || target.pathname !== "/" + config.bucket + "/" + path
+        || target.username || target.password || target.hash || !target.searchParams.get("X-Amz-Signature")) throw Error();
+      return target.href;
+    } catch {
+      throw Error("对象签名失败，请核对目标配置");
+    }
+  }
   // 网络异常可能包含完整的签名地址，只传递请求阶段和调用方取消原因。
   async function request(hash: string, method: "HEAD" | "PUT", signal: AbortSignal, init?: RequestInit) {
     signal.throwIfAborted();
     try {
-      const response = await send(url(hash, method), { ...init, signal, redirect: "error", method });
+      const signed = await signedUrl(hash, method, init?.headers);
+      signal.throwIfAborted();
+      const response = await send(signed, { ...init, signal, redirect: "error", method });
       await response.body?.cancel();
       signal.throwIfAborted();
       return response;
@@ -70,61 +72,54 @@ export function storage(config: Target, presign: Presign, send: Send): Store & R
     const proof = await request(hash, "HEAD", signal);
     if (proof.status === 404) throw new MissingObjectError();
     if (proof.status !== 200) throw Error("lookup unconfirmed");
-    return expires(proof.headers, size, media);
+    const expiry = confirmedExpiry(proof.headers, Date.now());
+    if (!expiry || proof.headers.get("content-length") !== String(size)
+      || proof.headers.get("content-type") !== media) throw Error("unconfirmed object");
+    return expiry;
   }
   return {
     inspect,
-    sign: hash => url(hash, "GET"),
+    sign: hash => signedUrl(hash, "GET"),
     async confirm(hash, bytes, signal, media) {
       try {
         return await inspect(hash, bytes.length, signal, media);
       } catch (error) {
         if (!(error instanceof MissingObjectError)) throw error;
-        const put = await request(hash, "PUT", signal, {
-          body: bytes,
-          headers: { "If-None-Match": "*", "Content-Type": media },
-        });
-        if (put.status !== 200 && put.status !== 412) throw Error("write unconfirmed");
       }
+      const put = await request(hash, "PUT", signal, {
+        body: bytes,
+        headers: { "If-None-Match": "*", "Content-Type": media },
+      });
+      // 200 确认写入本次快照及类型；PUT 响应的长度和类型不是对象元数据。
+      if (put.status === 200) {
+        const expiry = confirmedExpiry(put.headers, Date.now());
+        if (expiry) return expiry;
+      } else if (put.status !== 412) throw Error("write unconfirmed");
       return inspect(hash, bytes.length, signal, media);
     },
   };
 }
 
-// Bun 仅在存储进程和受信出链端提供，不向 JR 的 Node 宿主注入全局类型。
-type Binding = Target & { credential?: string };
-type Profile = { endpoint: string; bucket: string; accessKeyId: string; secretAccessKey: string };
-declare const Bun: {
-  secrets: { get(options: { service: string; name: string }): Promise<string | null> };
-  S3Client: new (options: Profile & { region: string; virtualHostedStyle: boolean }) => { presign: Presign };
-};
-
-// 凭据只在这里读取并交给匹配的 R2 客户端，不传给工作进程的调度或出链调用方。
-async function presigner({ bucket, endpoint, credential }: Binding): Promise<Presign> {
+function presigner({ bucket, endpoint }: Target, credentials?: Credentials): Presign {
   try {
-    if (!credential) throw Error();
-    const value = await Bun.secrets.get({ service: "jr-object-store", name: credential });
-    if (!value) throw Error();
-    const data: unknown = JSON.parse(value);
-    if (!data || typeof data !== "object" || !("endpoint" in data) || data.endpoint !== endpoint
-        || !("bucket" in data) || data.bucket !== bucket
-        || !("accessKeyId" in data) || typeof data.accessKeyId !== "string" || !data.accessKeyId
-        || !("secretAccessKey" in data) || typeof data.secretAccessKey !== "string" || !data.secretAccessKey) throw Error();
-    const client = new Bun.S3Client({
-      endpoint, bucket, region: "auto", virtualHostedStyle: false,
-      accessKeyId: data.accessKeyId, secretAccessKey: data.secretAccessKey,
-    });
-    return (path, options) => client.presign(path, options);
+    const { accessKeyId, secretAccessKey } = credentials === undefined ? {
+      accessKeyId: process.env.OBJECT_STORE_ACCESS_KEY_ID,
+      secretAccessKey: process.env.OBJECT_STORE_SECRET_ACCESS_KEY,
+    } : credentials;
+    if (!/^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(endpoint)
+      || typeof accessKeyId !== "string" || !accessKeyId.trim()
+      || typeof secretAccessKey !== "string" || !secretAccessKey.trim()) throw Error();
+    const client = new AwsClient({ accessKeyId, secretAccessKey, region: "auto", service: "s3", retries: 0 });
+    // 只签名，不用 SDK 发送或重试。显式签入条件头及默认会被忽略的 Content-Type。
+    return async (path, { method, headers, expiresIn }) => {
+      const url = endpoint + "/" + bucket + "/" + path + "?X-Amz-Expires=" + expiresIn;
+      return (await client.sign(url, { method, headers, aws: { signQuery: true, allHeaders: true } })).url;
+    };
   } catch {
-    throw new BindingError("无法绑定私有存储，请核对本机凭据和端点");
+    throw new BindingError("无法绑定私有存储，请核对执行端凭据和端点");
   }
 }
 
-export async function createSigner(config: Binding) {
-  const url = signedUrl(config, await presigner(config));
-  return { sign: (hash: string) => url(hash, "GET") };
-}
-
-export async function bindR2(config: Binding) {
-  return storage(config, await presigner(config), fetch);
+export function bindR2(config: Target, credentials?: Credentials) {
+  return storage(config, presigner(config, credentials), fetch);
 }

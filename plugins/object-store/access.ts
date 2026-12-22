@@ -1,6 +1,8 @@
-import { confirmed } from "./index/confirm.ts";
-import type { ObjectInfo } from "./originals.ts";
-import { createSigner, type Store } from "./r2.ts";
+import { confirmed } from "./confirm.ts";
+import { localStore } from "./local.ts";
+import { signConfirmed } from "./objects.ts";
+import type { FileSource, ObjectInfo } from "./originals.ts";
+import { bindR2, type Credentials, type Store } from "./r2.ts";
 import { references, uniqueMetadata } from "./references.ts";
 import { destination } from "./settings.ts";
 
@@ -10,11 +12,41 @@ export { identify, maxBytes } from "./originals.ts";
 
 type Binding = ReturnType<typeof destination>;
 type Signer = Pick<Store, "sign">;
+type Open<C> = (config: C) => Signer | Promise<Signer>;
+type Options = {
+  account: string; bucket: string; prefix: string; scope: string; index: string; root?: string; blobs?: string;
+} & Partial<Credentials>;
+type File = string | FileSource;
+
+// 受信进程只交付单项。凭据不放进目标、原件清单或可复用回执。
+export function createObjectStore(options: Options) {
+  const { account, bucket, prefix, scope, index, root = process.cwd(), blobs, accessKeyId, secretAccessKey } = options;
+  const env = {
+    OBJECT_STORE_ACCOUNT: account, OBJECT_STORE_BUCKET: bucket, OBJECT_STORE_PREFIX: prefix, OBJECT_STORE_SCOPE: scope,
+    OBJECT_STORE_INDEX: index, OBJECT_STORE_ROOT: root, OBJECT_STORE_BLOBS: blobs,
+  };
+  const credentials = accessKeyId === undefined && secretAccessKey === undefined
+    ? undefined : { accessKeyId: accessKeyId ?? "", secretAccessKey: secretAccessKey ?? "" };
+  const source = (file: File) => ({ manifest: { files: [typeof file === "string" ? { path: file } : file] } });
+  return {
+    async prepare(file: File, signal?: AbortSignal) {
+      return localStore(env, signal, credentials).prepare(source(file));
+    },
+    async share(file: File, signal?: AbortSignal) {
+      return (await localStore(env, signal, credentials).links(source(file)))[0];
+    },
+    async url(receipt: unknown, signal?: AbortSignal) {
+      if (!receipt || typeof receipt !== "object" || !("objects" in receipt)
+        || !Array.isArray(receipt.objects) || receipt.objects.length !== 1) throw Error("url 仅接受单个对象的回执");
+      return (await localStore(env, signal, credentials).links({ receipt }))[0];
+    },
+  };
+}
 
 // 按内容查找可只取命中项，按引用交付则要求全部命中。签名器打开期间确认可能过期。
 export async function confirmedLinks<C extends Binding>(
   items: ObjectInfo[], config: C, signal: AbortSignal, policy: "all" | "hits",
-  open: (config: C) => Promise<Signer> = createSigner,
+  open: Open<C> = bindR2,
 ) {
   signal.throwIfAborted();
   const unique = uniqueMetadata(items);
@@ -28,17 +60,11 @@ export async function confirmedLinks<C extends Binding>(
     signal.throwIfAborted();
     throw Error("无法打开对象签名器，请核对本机凭据和端点");
   }
-  signal.throwIfAborted();
-  if (confirmed(config.file, config.scope, hits).length !== hits.length) throw Error("对象确认已失效，请先 resolve");
-  try {
-    return new Map(hits.map(({ sha256 }) => [sha256, signer.sign(sha256)]));
-  } catch {
-    throw Error("对象签名失败，请核对目标配置");
-  }
+  return signConfirmed(hits, signer, signal, config);
 }
 
 export async function readLinks(
-  input: unknown, signal: AbortSignal, open: (target: Binding) => Promise<Signer> = createSigner,
+  input: unknown, signal: AbortSignal, open?: Open<Binding>,
 ) {
   const target = destination(process.env);
   const refs = references(input, target);

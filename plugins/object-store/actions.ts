@@ -2,24 +2,22 @@ import { createReadStream } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import type { CliContext, Context, Json } from "../../src/model.ts";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { linkLocal, prepareLocal } from "./local.ts";
-import { localBatch } from "./originals.ts";
+import { localStore, type Source } from "./local.ts";
+import { checkBatch } from "./originals.ts";
 import { storageProfile } from "./settings.ts";
 
 type Command = { cli: CliContext; signal: AbortSignal };
 type Selection = { profile?: string; env?: boolean };
 type Manifest = Selection & { file: string };
+type Paths = Selection & { paths: string[] };
 
 function cliEnvironment({ profile, env }: Selection, { cli, signal }: Command) {
   signal.throwIfAborted();
-  if (env) return process.env;
-  // Windows 环境变量名不区分大小写；配置文件与宿主绑定互不补齐。
-  const inherited = Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("OBJECT_STORE_"));
-  return { ...Object.fromEntries(inherited), OBJECT_STORE_ROOT: cli.cwd, ...storageProfile(profile) };
+  return env ? process.env : { OBJECT_STORE_ROOT: cli.cwd, ...storageProfile(profile) };
 }
 
 // 清单是数据，不展开动作；原件由存储执行端按绑定的根目录读取。
-async function manifest({ file }: Manifest, { cli, signal }: Command): Promise<unknown> {
+async function manifest(file: string, { cli, signal }: Command): Promise<unknown> {
   signal.throwIfAborted();
   const chunks: Buffer[] = [];
   let size = 0;
@@ -53,28 +51,42 @@ async function manifest({ file }: Manifest, { cli, signal }: Command): Promise<u
   }
 }
 
-export function put(input: Selection & { paths: string[] }, ctx: Command) {
-  return prepareLocal(import.meta.dirname, "put", input.paths, ctx.signal, cliEnvironment(input, ctx));
+export function put(input: Paths, ctx: Command) {
+  return localStore(cliEnvironment(input, ctx), ctx.signal).prepare({ paths: input.paths });
+}
+
+// url 只有 file 回执，share 只有 paths；两者都必须在读取或上传前拒绝终端输出。
+export async function links(input: Manifest | (Paths & { manifest?: boolean }), ctx: Command) {
+  if (process.stdout.isTTY) throw Error("临时链接只允许输出到受信管道");
+  if ("paths" in input && input.manifest && input.paths.length !== 1) throw Error("--manifest 只接受一份原件清单或 -");
+  const env = cliEnvironment(input, ctx);
+  let source: Source;
+  if ("file" in input) {
+    const receipt = await manifest(input.file, ctx);
+    if (!receipt || typeof receipt !== "object" || !("objects" in receipt)) throw Error("出链仅接受对象引用，请先 put 或 prepare");
+    source = { receipt };
+  } else {
+    source = input.manifest ? { manifest: await manifest(input.paths[0], ctx) } : { paths: input.paths };
+  }
+  const urls = await localStore(env, ctx.signal).links(source);
+  return urls.join("\n") + "\n";
 }
 
 export async function checkFiles(input: Manifest, ctx: Command) {
   const env = cliEnvironment(input, ctx);
-  return localBatch(await manifest(input, ctx), env).summary;
+  return checkBatch(await manifest(input.file, ctx), env, ctx.signal);
 }
 
 export async function prepareFiles(input: Manifest, ctx: Command) {
   const env = cliEnvironment(input, ctx);
-  return prepareLocal(import.meta.dirname, "prepare", await manifest(input, ctx), ctx.signal, env);
+  const files = await manifest(input.file, ctx);
+  return localStore(env, ctx.signal).prepare({ manifest: files });
 }
 
 export async function resolveFiles(input: Manifest, ctx: Command) {
   const env = cliEnvironment(input, ctx);
-  return prepareLocal(import.meta.dirname, "resolve", await manifest(input, ctx), ctx.signal, env);
-}
-
-export async function url(input: Manifest, ctx: Command) {
-  const env = cliEnvironment(input, ctx);
-  return linkLocal(import.meta.dirname, await manifest(input, ctx), ctx.signal, env);
+  const receipt = await manifest(input.file, ctx);
+  return localStore(env, ctx.signal).prepare({ receipt });
 }
 
 // 直接数组可逐项取槽；只读动作返回的数组是数据，不再解释其中的调用表达式。
@@ -90,16 +102,16 @@ async function originalsInput({ files }: { files: Json }, ctx: Context) {
 }
 
 export async function check(input: { files: Json }, ctx: Context) {
-  const batch = await originalsInput(input, ctx);
-  ctx.signal.throwIfAborted();
-  return localBatch(batch, process.env).summary;
+  return checkBatch(await originalsInput(input, ctx), process.env, ctx.signal);
 }
 
 export async function prepare(input: { files: Json }, ctx: Context) {
-  return prepareLocal(import.meta.dirname, "prepare", await originalsInput(input, ctx), ctx.signal);
+  const files = await originalsInput(input, ctx);
+  return localStore(process.env, ctx.signal).prepare({ manifest: files });
 }
 
 export async function resolve(input: { objects: Json }, ctx: Context) {
+  ctx.signal.throwIfAborted();
   const objects = await ctx.get(input.objects);
-  return prepareLocal(import.meta.dirname, "resolve", { ...input, objects }, ctx.signal);
+  return localStore(process.env, ctx.signal).prepare({ receipt: { ...input, objects } });
 }

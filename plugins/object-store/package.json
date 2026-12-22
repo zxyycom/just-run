@@ -1,11 +1,15 @@
 {
   "name": "@just-run/object-store",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "type": "module",
   "engines": { "node": ">=24.18" },
-  "dependencies": { "yaml": "2.8.2" },
+  "dependencies": {
+    "aws4fetch": "1.0.20",
+    "magic-bytes.js": "1.14.2",
+    "yaml": "2.8.2"
+  },
   "files": [
-    "jr.yaml", "actions.ts", "local.ts", "originals.ts", "media.ts",
-    "references.ts", "settings.ts", "r2.ts", "README.md", "integration.md"
+    "jr.yaml", "actions.ts", "local.ts", "objects.ts", "confirm.ts", "originals.ts",
+    "media.ts", "references.ts", "settings.ts", "r2.ts", "README.md", "integration.md"
   ]
 }

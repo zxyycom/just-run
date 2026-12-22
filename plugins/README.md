@@ -33,7 +33,7 @@
 | 初筛切镜、补取邻帧或截短片 | [Video Kit](video-kit/jr.yaml) · `video` | [按实际时点复看](video-kit/README.md) · [凭回执补帧](video-kit/README.md#凭回执补帧) |
 | 测量电平、起音、频谱和声画时差 | [Audio Kit](audio-kit/jr.yaml) · `audio` | [分声道取样](audio-kit/README.md) · [单点与多点](audio-kit/README.md#jr-请求与对点) |
 | 盲选图片、明选方案、收回批注 | [Pick Board](pick-board/jr.yaml) · `pick` | [本机评选](pick-board/README.md) · [新一轮盲选](pick-board/README.md#另开一轮盲选) · [批注与缺图](pick-board/README.md#图片批注与缺图) |
-| 将文件或 JR 附件存入私有 Cloudflare R2，按内容复用 | [Object Store](object-store/jr.yaml) · `object` | [命令与回执](object-store/README.md) · [接入插件包与动作](object-store/integration.md) |
+| 将文件或 JR 附件存入私有 Cloudflare R2，立即分享或稍后出链 | [Object Store](object-store/jr.yaml) · `object` | [一步分享与回执复用](object-store/README.md) · [JR 动作与 Node 发送端](object-store/integration.md) |
 
 从[本机安装目录](../docs/installation/start.md#查阅本机文档)查已接入项目的说明和样例。源码项目可单独试用或[打包给其他项目](../docs/distribution/package.md#交付可组合的插件包)。绑定自己的动作见[插件开发](../docs/plugins/binding.md)。
 

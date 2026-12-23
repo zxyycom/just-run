@@ -7,7 +7,7 @@ import { loadProject } from "../src/project.ts";
 import { expand } from "../src/request.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { providers, refresh } from "../plugins/magpie/src/accounts.ts";
-import native from "../plugins/magpie/src/native.ts";
+import native, { accountSchema } from "../plugins/magpie/src/native.ts";
 import { commands } from "./magpie/cli.ts";
 import { gateway, offline, override } from "./magpie/offline.ts";
 
@@ -46,6 +46,7 @@ test("查询只展示实际供应商、启用数和可选别名；刷新后别�
   const account = rows.find(row => row.on)?.account;
   assert.ok(account);
   assert.match(account, /^acct-[a-f0-9]{24}$/);
+  assert.match(account, new RegExp(accountSchema.pattern));
   assert.doesNotMatch(JSON.stringify([summary, list]), /private|route-|"pin"/);
   assert.deepEqual(calls.splice(0), discovery(3425));
 

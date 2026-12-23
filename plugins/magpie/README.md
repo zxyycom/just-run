@@ -46,7 +46,7 @@ run:
 
 按[原生请求契约](resources/native.schema.json)填写实际供应商、相对路径和允许的协议头。`body` 是已编码的 JSON 对象，其中的 `$ref` 和 `$merge` 按数据原样传递。插件负责写入账户选择头和内容类型。
 
-Node 消费方可从 `@just-run/magpie/resources/native.schema.json` 读取同一契约。单次命令要在离线检查中校验别名时，取 `properties.account`；这只能检查格式，账户是否可用由发送时的路由决定。
+Node 消费方可从 `@just-run/magpie/resources/native.schema.json` 读取同一契约。JR 插件离线校验账户别名时，用 `import { accountSchema } from "@just-run/magpie/native"` 获取其中的 `properties.account`。这只能检查格式，账户是否可用由发送时的路由决定。
 
 本地命令实现可从 **JR 打包后的插件包** 直接导入发送函数，复用同一份参数检查、账户选择与重试限制：
 

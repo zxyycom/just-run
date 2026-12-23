@@ -19,6 +19,7 @@ type NativeRequest = {
 };
 
 const validate = new Ajv({ ownProperties: true }).compile<NativeRequest>(schema);
+export const accountSchema = schema.properties.account;
 
 function encodeBody(body: NativeRequest["body"]) {
   try {

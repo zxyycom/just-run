@@ -12,7 +12,7 @@
 
 ## 在隔离目录复跑
 
-按[源码运行说明](../../docs/development/guide.md#从本仓运行)准备 JR、pnpm 11.9.0 和 tar。另备受信的 mdpeek 同版目录发行物和插件包，制备方法见 [mdpeek 作者说明](https://github.com/zxyycom/mdpeek#用-just-run-安装和组合)。在 JR 根目录运行：
+按[源码运行说明](../../docs/development/guide.md#从本仓运行)准备 JR、pnpm 11.9.0 和 tar。另备受信的 mdpeek 同版目录发行物和插件包。示例以 mdpeek 0.2.0 为验收版本；如需自行制备，按该版本随附的 README「从源码打包」操作。在 JR 根目录运行：
 
 ```sh
 node tests/integrations/mdpeek.integration.ts "<输出目录>/mdpeek" "<输出目录>/mdpeek.tgz"

@@ -14,13 +14,13 @@ function closedPair(c: Quotas, d?: Quotas) {
   const add = [{ id: "A", uses: { cpu: 1 } }, { id: "B", uses: { gpu: 1 } }, { id: "C", uses: c }];
   if (d) add.push({ id: "D", uses: d });
   state.edit({ add });
-  const tickets = add.map(({ id }) => {
+  const tickets = Object.fromEntries(add.map(({ id }) => {
     const ticket = state.select().result;
     assert(ticket && ticket.id === id);
-    return ticket;
-  });
-  assert.equal(state.queueUsage(tickets[0], { gpu: 1 }, "A").result.status, "pending");
-  assert.equal(state.queueUsage(tickets[1], { cpu: 1 }, "B").result.status, "pending");
+    return [id, ticket] as const;
+  }));
+  assert.equal(state.queueUsage(tickets.A, { gpu: 1 }, "A").result.status, "pending");
+  assert.equal(state.queueUsage(tickets.B, { cpu: 1 }, "B").result.status, "pending");
   assert.deepEqual(state.stalledUsages(), []);
   state.setLimit("gpu", 1);
   assert.deepEqual(reasons(state), { A: "deadlock", B: "deadlock" });
@@ -33,62 +33,57 @@ function reasons(state: State) {
 
 test("三票：C 独占无人申请的 IO，不应从受牵连变成互等成员", () => {
   const variants: Quotas[] = [{}, { io: 1 }];
-  const observed = variants.map(uses => {
+  for (const uses of variants) {
     const { state, tickets } = closedPair(uses);
-    assert.equal(state.queueUsage(tickets[2], { cpu: 1 }, "C").result.status, "pending");
-    const before = reasons(state);
-    assert.deepEqual(reasons(State.restore(state.snapshot())), before);
-    state.settle(tickets[2]);
+    assert.equal(state.queueUsage(tickets.C, { cpu: 1 }, "C").result.status, "pending");
+    const expected = { A: "deadlock", B: "deadlock", C: "blocked" };
+    assert.deepEqual(reasons(state), expected);
+    assert.deepEqual(reasons(State.restore(state.snapshot())), expected);
+    assert(state.settle(tickets.C).result);
     assert.deepEqual(reasons(state), { A: "deadlock", B: "deadlock" });
-    return before.C;
-  });
-  assert.deepEqual(observed, ["blocked", "blocked"]);
+  }
 });
 
 test("四票：D → C → A ↔ B，交换登记次序或给 D 一份闲置资源都不产生新环", () => {
-  const observations = [];
-  for (const spare of [false, true]) for (const order of ["CD", "DC"]) {
+  // 先跑原误拒轨迹，再分别交换登记顺序、移除 D 的占用。
+  const orders = [["D", "C"], ["C", "D"]] as const;
+  for (const spare of [true, false]) for (const [first, second] of orders) {
     const { state, tickets } = closedPair({ io: 1 }, spare ? { spare: 1 } : {});
-    const request = (s: State, id: string) => {
-      const ticket = s.ticket(id, tickets[id === "C" ? 2 : 3].run);
+    const request = (target: State, id: "C" | "D") => {
+      const ticket = target.ticket(id, tickets[id].run);
       assert(ticket);
-      return s.queueUsage(ticket, id === "C" ? { cpu: 1 } : { io: 1 }, id);
+      const { result } = target.queueUsage(ticket, id === "C" ? { cpu: 1 } : { io: 1 }, id);
+      assert.equal(result.status, "pending", JSON.stringify({ spare, first, second, id }));
     };
-    assert.equal(request(state, order[0]).result.status, "pending");
-    const snapshot = state.snapshot();
-    const copy = State.restore(snapshot);
-    const { result, delta } = request(state, order[1]);
-    assert.deepEqual(request(copy, order[1]).result, result);
-    if (!delta) assert.deepEqual(state.snapshot(), snapshot);
-    observations.push({ spare, order, status: result.status });
-    // 放回一份 GPU。拒绝不代表归还；若 C 未登记，需另行结算 C，D 才能继续。
-    state.setLimit("gpu", 2);
-    const granted = [];
-    for (let i = 0; i < tickets.length; i++) {
-      const next = state.admit().result;
-      if (!next) break;
-      granted.push(next.id);
-      const ticket = tickets.find(t => t.id === next.id);
-      assert(ticket);
-      state.settle(ticket);
+    request(state, first);
+    const copy = State.restore(state.snapshot());
+    for (const target of [state, copy]) {
+      request(target, second);
+      assert.deepEqual(reasons(target), { A: "deadlock", B: "deadlock", C: "blocked", D: "blocked" });
     }
-    if (!delta) {
-      assert.deepEqual(granted, ["A", "B"]);
-      assert.equal(state.usage().quotas.io.used, 1);
-      state.settle(tickets[2]);
-      assert.equal(state.admit().result?.id, "D");
-      state.settle(tickets[3]);
-    } else assert.deepEqual(granted, ["A", "B", "C", "D"]);
+
+    // A 先拿到 GPU，B 的 CPU 申请早于 C；只有 C 放回 IO，D 才能继续。
+    state.setLimit("gpu", 2);
+    for (const id of ["A", "B", "C", "D"]) {
+      const next = state.admit().result;
+      assert(next && "requestId" in next);
+      assert.equal(next.requestId, id);
+      assert.equal(next.id, id);
+      assert.equal(next.run, tickets[id].run);
+      assert(state.settle(tickets[id]).result);
+    }
+    assert.equal(state.admit().delta, null);
     assert.equal(state.usage().running, 0);
   }
-  assert.deepEqual(observations.filter(row => row.status !== "pending"), []);
 });
 
 test("真环对照：C 改为申请 D 手中的 spare，须拒绝新增的 C ↔ D", () => {
   const { state, tickets } = closedPair({ io: 1 }, { spare: 1 });
-  assert.equal(state.queueUsage(tickets[3], { io: 1 }, "D").result.status, "pending");
+  assert.equal(state.queueUsage(tickets.D, { io: 1 }, "D").result.status, "pending");
   const before = state.snapshot();
-  assert.equal(state.queueUsage(tickets[2], { spare: 1 }, "C").result.status, "deadlock");
+  const rejected = state.queueUsage(tickets.C, { spare: 1 }, "C");
+  assert.equal(rejected.result.status, "deadlock");
+  assert.equal(rejected.delta, null);
   assert.deepEqual(state.snapshot(), before);
 });
 
@@ -110,30 +105,40 @@ async function throughJR(spare: boolean) {
   }
   const runtime = createRuntime(registry, [], queue);
   const tasks = [...registry.keys()].map(id => ({ id, action: id, input: null, sources: {} }));
-  const running = runtime.run(tasks, "chain", AbortSignal.timeout(5000));
-  const ask = (id: string, target: Quotas) => actors.get(id)!.requestUsage(target, { id })
+  const deadline = AbortSignal.timeout(5000);
+  const stopActors = () => finish.resolve();
+  deadline.addEventListener("abort", stopActors, { once: true });
+  const running = runtime.run(tasks, "chain", deadline).finally(runtime.drain);
+  function actor(id: string) {
+    const ctx = actors.get(id);
+    assert(ctx, id);
+    return ctx;
+  }
+  const ask = (id: string, target: Quotas) => actor(id).requestUsage(target, { id })
     .then(() => "granted", (error: unknown) => {
       if (error instanceof Error && "code" in error) return error.code;
       throw error;
     });
   try {
     await Promise.race([started.promise, running]);
+    deadline.throwIfAborted();
     const release = queue.holdDispatch();
     try {
       const a = ask("A", { gpu: 1 }), b = ask("B", { cpu: 1 });
       queue.setLimit("gpu", 1);
       const d = ask("D", { io: 1 }), c = ask("C", { cpu: 1 });
-      const receipt = actors.get("C")!.cancelUsage("C");
-      for (const id of ["A", "B", "D"]) actors.get(id)!.cancelUsage(id);
-      assert.deepEqual(await Promise.all([a, b, d]), ["cancelled", "cancelled", "cancelled"]);
-      return { receipt, code: await c };
+      const receipt = actor("C").cancelUsage("C");
+      for (const id of ["A", "B", "D"]) actor(id).cancelUsage(id);
+      const [code, ...others] = await Promise.all([c, a, b, d]);
+      assert.deepEqual(others, ["cancelled", "cancelled", "cancelled"]);
+      return { receipt, code };
     } finally {
       release();
     }
   } finally {
-    finish.resolve();
+    deadline.removeEventListener("abort", stopActors);
+    stopActors();
     await running;
-    await runtime.drain();
     assert.deepEqual(queue.usage(), { cpu: 0, gpu: 0, io: 0, spare: 0 });
   }
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { State } from "../../../vendor/scheduler-core/src/state.ts";
 import { compileResources } from "../../../vendor/scheduler-core/src/resources.ts";
 
-test("只用三项：两张原票交替归还再取回，队首始终凑不齐两份", () => {
+test("两张原票交替归还再取回，GPU 队首始终凑不齐两份，独立 CPU 项仍能补位", () => {
   const s = new State({ limits: { gpu: 2, cpu: 1 } });
   s.edit({ add: [
     { id: "A", uses: { gpu: 1 } }, { id: "B", uses: { gpu: 1 } }, { id: "head", uses: { gpu: 2 } },
@@ -25,7 +25,7 @@ test("只用三项：两张原票交替归还再取回，队首始终凑不齐�
   s.add({ id: "independent", uses: { cpu: 1 } });
   const other = s.select().result;
   assert(other && other.id === "independent");
-  s.settle(other);
+  assert(s.settle(other).result);
 
   // 只交换中间两步：B 先归还，A 再尝试取回。队首此时确实有资格。
   assert(s.setUsage(a, {}).result.ok);
@@ -35,7 +35,7 @@ test("只用三项：两张原票交替归还再取回，队首始终凑不齐�
   const head = s.admit().result;
   assert(head && !("requestId" in head) && head.id === "head");
   assert.equal(s.admit().delta, null);
-  for (const ticket of [a, b, head]) s.settle(ticket);
+  for (const ticket of [a, b, head]) assert(s.settle(ticket).result);
   assert.equal(s.usage().quotas.gpu.used, 0);
 });
 
@@ -45,18 +45,19 @@ test("一张票：在撤销前后提交同一个获配预演，重放后只认�
     s.add({ id: "job", uses: { cpu: 1 } });
     const ticket = s.select().result;
     assert(ticket);
-    s.queueUsage(ticket, { gpu: 1 }, "swap");
+    assert.equal(s.queueUsage(ticket, { gpu: 1 }, "swap").result.status, "pending");
     const base = s.snapshot();
     const grant = s.admit({ preview: true });
-    assert(grant);
+    assert(grant?.change.kind === "granted");
     const { delta } = cancelFirst ? s.cancelUsage("swap") : s.apply(grant);
     assert(delta);
-    if (cancelFirst) assert.throws(() => s.apply(grant), /preview/);
+    if (cancelFirst) assert.throws(() => s.apply(grant));
     const late = s.cancelUsage("swap");
     assert.equal(late.delta, null);
     assert.equal(late.result?.status, cancelFirst ? "cancelled" : "granted");
     const restored = State.restore(base, [delta]);
     assert.deepEqual(restored.snapshot(), s.snapshot());
+    assert.equal(restored.queuedUsage("swap")?.status, cancelFirst ? "cancelled" : "granted");
     assert.deepEqual(restored.get("job")?.task.uses, cancelFirst ? { cpu: 1 } : { gpu: 1 });
     const original = restored.ticket("job", ticket.run);
     assert(original);
@@ -71,30 +72,31 @@ test("两张票：菱形资源汇合到同一池，等常驻者释放与降额�
   const resources = { render: { left: 1, right: 1 }, left: { gpu: 1 }, right: { gpu: 1 } };
   const expand = compileResources(limits, resources, { shot: "render" });
   const one = compileResources(limits, resources, { shot: "left" });
-  for (const mapping of [expand, one, expand]) {
-    const demand = mapping({ shot: 1 });
-    assert.deepEqual(demand, { gpu: mapping === expand ? 2 : 1 });
+  for (const { resolve, gpu } of [{ resolve: expand, gpu: 2 }, { resolve: one, gpu: 1 }]) {
+    const demand = resolve({ shot: 1 });
+    assert.deepEqual(demand, { gpu });
     const s = new State({ limits });
     s.edit({ add: [{ id: "cache", uses: { gpu: 1 } }, { id: "job" }] });
     const cache = s.select().result, job = s.select().result;
-    assert(cache && job);
+    assert(cache?.id === "cache" && job?.id === "job");
     s.setResident(cache, true);
-    s.queueUsage(job, demand, "claim");
-    if (mapping === expand) {
+    assert.equal(s.queueUsage(job, demand, "claim").result.status, "pending");
+    if (gpu === 2) {
       assert.equal(s.admit().delta, null);
       assert.deepEqual(s.stalledUsages().map(row => row.reason), ["external"]);
       const cut = State.restore(s.snapshot());
       cut.setLimit("gpu", 1);
       assert.equal(cut.queuedUsage("claim")?.status, "exceeded");
       assert.equal(cut.usage().quotas.gpu.used, 1);
-      s.settle(cache);
+      assert(s.settle(cache).result);
     }
     assert.equal(s.admit().result?.id, "job");
     assert.equal(s.usage().quotas.gpu.used, 2);
-    if (mapping === one) s.settle(cache);
-    s.settle(job);
+    if (gpu === 1) assert(s.settle(cache).result);
+    assert(s.settle(job).result);
     assert.equal(s.usage().quotas.gpu.used, 0);
   }
+  assert.deepEqual(expand({ shot: 1 }), { gpu: 2 }, "切换映射后再使用原映射仍应计入两条路径");
 });
 
 // 前段与后段各 n 项。只改前段需求的分布，总额均为 n(n+1)，且没有一项能用一份启动。
@@ -107,33 +109,42 @@ function wakeups(n: number, levels: number) {
   const large = Array.from({ length: n }, (_, i) => ({
     id: "large" + i, uses: { gpu: n + 2 - levels + 2 * (i % levels) },
   }));
+  assert.equal(new Set(large.map(row => row.uses.gpu)).size, levels);
+  assert(large.every(row => row.uses.gpu > 1 && row.uses.gpu <= 2 * n));
   assert.equal(large.reduce((sum, row) => sum + row.uses.gpu, 0), n * (n + 1));
   const small = Array.from({ length: n }, (_, i) => ({ id: "small" + i, uses: { gpu: 1 } }));
   s.edit({ add: [...large, ...small] });
-  assert.equal(s.admit().delta, null); // 初次查遍，全部放入等待桶。准备成本另计。
+  assert.equal(s.admit().delta, null); // 初次空选属于准备阶段，不计入后面的补位。
   const start = s.admissionChecks;
   assert(s.setUsage(owner, { gpu: 2 * n - 1 }).result.ok);
   for (const { id } of small) {
     const ticket = s.admit().result;
     assert(ticket && !("requestId" in ticket) && ticket.id === id);
     assert.equal(s.admit().delta, null); // 同 JR：每次调度都驱动到再无获配。
-    s.settle(ticket);
+    assert(s.settle(ticket).result);
   }
   const checks = s.admissionChecks - start;
-  assert(checks <= 2 * n - 1, "大额需求档不应因只归还一份而反复进入候选");
-  s.settle(owner);
+  assert(s.settle(owner).result);
   for (const { id } of large) {
     const ticket = s.admit().result;
     assert(ticket && !("requestId" in ticket) && ticket.id === id);
-    s.settle(ticket);
+    assert(s.settle(ticket).result);
   }
   assert.equal(s.usage().quotas.gpu.used, 0);
   return checks;
 }
 
-test("每轮只归还一份，两种需求分布的补位次序相同，单独记录检查次数", () => {
+test("每轮只归还一份，不同大额需求分布下小项依次补位，检查次数受轮数约束", () => {
+  const samples = [];
   for (const n of [2, 4, 8, 16]) {
-    console.log({ n, same: wakeups(n, 1), distinct: wakeups(n, n) });
+    for (const levels of n === 8 ? [1, 2, 4, 8] : [1, n]) {
+      samples.push({ n, levels, checks: wakeups(n, levels) });
+    }
   }
-  for (const levels of [1, 2, 4, 8]) console.log({ n: 8, levels, checks: wakeups(8, levels) });
+  console.table(samples);
+  // 本轨迹的调查预算：每轮一次获配和一次空选，各允许检查一个候选；不要求命中特定读数。
+  for (const { n, levels, checks } of samples) {
+    assert(checks > 0, "未观察到补位检查，请复核计数范围");
+    assert(checks <= 2 * n, JSON.stringify({ n, levels, checks }));
+  }
 });

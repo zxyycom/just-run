@@ -1,12 +1,13 @@
 # JR 测试策略
 
-从[文档导航](../document-navigation.md#按改动找入口)找到调用方依赖的行为，再确定哪种错误会伤害调用方、什么输入能触发它、观察哪个结果可以识别它。
+从[文档导航](../document-navigation.md#按改动找入口)找到调用方依赖的行为，按[测试与验证原则](../../AGENTS.md#测试与验证)决定这次要验证什么、哪些检查值得留下。
 
 ## 按任务选择流程
 
-- 只复跑已有检查：从[开发指南](../development/guide.md#维护与复跑)选最小相关命令。核对实际执行的场景、退出状态和跳过项。
-- 设计回归或改进具体用例：按 [Test Design](../../.agents/skills/test-design/SKILL.md#任务路由与读取) 的设计流程比较方案。修改测试代码和辅助脚本时遵守[编码规范](../development/coding-style.md)。
-- 审查一组既有测试：按 [Test Design](../../.agents/skills/test-design/SKILL.md#任务路由与读取) 的存量审查流程逐项判断，说明保留和退出各自影响的保护范围。
+- **试一个改动**：直接换输入或复用准备函数。例如把修改后的[三镜头请求](../../examples/shots.yaml)交给 `bun run just-run preview --config examples/local.yaml -`，对照展开值和[来源](../execution/requests.md#同一动作的多组输入)；调试恢复时可[换一个中断点](scheduling.md#换一个中断点)。
+- **写或改用例**：选好[观察点](#选择观察点)就可以动手。可用 `node:test` 写[独立测试](../../tests/hosting/resume.test.ts)。测试和辅助函数遵守[编码规范](../development/coding-style.md)。
+- **复跑已有检查**：从[开发指南](../development/guide.md#维护与复跑)选命令。核对实际执行的场景、退出状态和跳过项。
+- **专项设计与审查**：比较测试方案、解决观察或成本难题、系统审查一组存量测试时，按 [Test Design](../../.agents/skills/test-design/SKILL.md#任务路由与读取) 选流程。
 
 ## 选择观察点
 
@@ -15,7 +16,7 @@
 | 解析和展开 | 对照[请求语法](../execution/requests.md)核对预览、输入来源和非法输入的拒绝位置 |
 | 插件或运行库调用 | 从[调用方入口](runtime.md#验证程序接口和接入)核对实际输入、返回值、失败传播和调用次数 |
 | 资源准入 | 按[资源调度](scheduling.md#验证资源调度与保存)检查获准次序和最终占用 |
-| 托管和恢复 | 对照[服务回执](../hosting/batches.md#根据回执继续)与实际外发次数。验证无人查询时的推进，就让宿主在两次观察之间独立运行 |
+| 托管和恢复 | 对照[服务回执](../hosting/batches.md#根据回执继续)与实际外发。验证[原单接续](scheduling.md#验证保存和恢复)时，同一订单号可能对应不同进度，还要看续查内容。验证无人查询时的推进，就让宿主在两次观察之间独立运行 |
 | 发行与安装 | 在源码目录之外，只用[候选制品和随附说明](../development/build.md)完成调用 |
 | 性能变化 | 按[工作量与性能](../development/guide.md#核对工作量与性能)先对齐结果与副作用，再比较操作次数、空间和耗时 |
 

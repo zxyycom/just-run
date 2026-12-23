@@ -64,6 +64,7 @@
       "261222-use-core-queue-for-hosted-admission": "sha256:11e47bb4495f501e402d27828429adb73abd7ae77da1ab8b039f70ea40fb77d5",
       "261223-control-executions-by-position": "sha256:4f870e2f22f5c7c1b2b97838f9c9f2c451f4f57935537997ee536acb8ee8b86f",
       "261223-identify-tasks-across-executions": "sha256:4771a3d9af16f93ac5ecf368994c3f9745ede337e422e32f4c40f153302593ac",
+      "261223-keep-everyday-testing-lightweight": "sha256:0927a0c6cd50f081b9be80eef812bfd12315525e47932e26425d59718685ccc4",
       "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1107,6 +1108,22 @@
         "hosting",
         "just-run",
         "request-management"
+      ],
+      "relations": []
+    },
+    "261223-keep-everyday-testing-lightweight": {
+      "name": "keep-everyday-testing-lightweight",
+      "sourcePath": "261223-keep-everyday-testing-lightweight.md",
+      "title": "日常测试按调用方风险取舍，专项审查再用 Test Design",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-23T08:41:40Z",
+      "purpose": "让开发者便于试验，同时保留能发现实际错误的回归测试",
+      "background": "实现和断言可能沿用同一个误解，强制逐条举证或把断言移入工作流都增加日常成本",
+      "decision": "日常按简短原则直接验证和写测，方案比较、验证难题和成组审查再用 Test Design",
+      "tags": [
+        "development",
+        "testing"
       ],
       "relations": []
     },

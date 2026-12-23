@@ -26,7 +26,7 @@
 | 哪些实现可以删除或复用？ | [最小实现](../.agents/skills/minimal-implementation/SKILL.md) |
 | 同一依赖的调用和错误处理应在哪里集中？ | [依赖边界设计](../.agents/skills/dependency-boundary-design/SKILL.md) |
 | 多个调用方能共享哪些契约，哪些差异应保留？ | [公约数设计](../.agents/skills/common-denominator-design/SKILL.md) |
-| 如何设计回归用例或审查已有测试？ | [Test Design](../.agents/skills/test-design/SKILL.md) |
+| 需要比较测试方案或系统审查一组用例？ | [Test Design](../.agents/skills/test-design/SKILL.md) |
 | 哪些工作随规模增长，值得优化吗？ | [性能分析与优化](../.agents/skills/performance-optimization/SKILL.md) · [JR 性能测量](development/performance.md) |
 | 文档或 Agent 指令能否让读者正确行动？ | [ai-ready-docs](../.agents/skills/ai-ready-docs/SKILL.md) |
 
@@ -43,5 +43,6 @@
 | 批量调整约束，何时重算比逐边更新更快？ | [矩阵表示、增量与共同结构的实验](records/investigations/261223-compare-constraint-matrix-updates.md) |
 | 关系本身也会变，哪些现成方法支持整块修改、局部例外和双向查询？ | [动态二元关系的论文与实现对照](records/investigations/261223-survey-dynamic-binary-relations.md) |
 | 共享约束只改一项，为什么有时要重查整条队列？ | [局部例外、预计算与内核准入实验](records/investigations/261223-study-dynamic-relation-costs.md) |
+| 为什么把开发试验和回归保护分开判断？ | [调查回顾：从测试账本、Test Design 到 JR 工作流](records/investigations/261223-separate-development-feedback-from-regression-tests.md) · [试点结论：验证后留下什么？](records/issue-drafts/261223-development-feedback.md) |
 | JR 插件系统要接入 Cordis 还是只参考？ | [选型建议与 DSH 定制](records/investigations/261223-trace-cordis-and-dsh-lifecycles.md) · [两版核心与 JR 协作实测](records/investigations/261223-evaluate-cordis-for-jr.md) |
 | 历史调查 | [调度中心选型](records/investigations/261213-simplify-generate-service.md) · [常驻应用与触发实验](records/investigations/261218-embed-runtime-and-triggers.md) |

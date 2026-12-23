@@ -143,6 +143,68 @@ await test("已存进度的动作异常退出，同进程按原号接回，旧�
   assert.deepEqual(queue.usage(), { cpu: 0, gpu: 0 });
 });
 
+await test("接回前的保护解除时，排队项和立即尝试都能补位，不依赖实际归还", async () => {
+  for (const queued of [false, true]) for (const release of ["暂停原项", "暂停另一池", "降额", "撤销"]) {
+    const queue = createScheduler({ cpu: 2, gpu: 1, disk: 2 });
+    const resident = await queue.hold("cache", { cpu: 1 }, new AbortController().signal);
+    const entered = Promise.withResolvers<void>();
+    const reconnect = Promise.withResolvers<void>();
+    const target = { cpu: 1, gpu: 1 };
+    let waits = 0;
+    const runtime = createRuntime(new Map<string, Binding>([
+      ["owner", { version: "1", plugin: {
+        async default(_, ctx) {
+          await ctx.save("claim");
+          await Promise.race([ctx.requestUsage(target, { id: "claim" }), Promise.reject(new Error("断线"))]);
+        },
+        async resume(_, ctx) {
+          entered.resolve();
+          await reconnect.promise;
+          await assert.rejects(ctx.requestUsage(target, { id: "claim" }), { code: "cancelled" });
+          return null;
+        },
+      } }],
+      ["work", { version: "1", plugin: { async default(_, ctx) {
+        if (queued) await ctx.requestUsage({ gpu: 1 }, { id: "peer" });
+        else while (!ctx.setUsage({ gpu: 1 }).ok) {
+          waits++;
+          await ctx.wait();
+        }
+        assert.deepEqual(queue.usage(), { cpu: 1, gpu: 1, disk: 0 });
+        return null;
+      } } }],
+    ]), [], queue);
+    const owner = () => runtime.run([job("owner", "owner")], "A");
+    queue.pauseLimit("cpu", true);
+    await assert.rejects(owner(), /断线/);
+    const resumed = owner();
+    await entered.promise;
+    queue.pauseLimit("cpu", false);
+    const peer = runtime.run([job("peer")], "B");
+    try {
+      await setImmediate();
+      assert.equal(runtime.status("B", "peer"), "running", "尚未接回的原申请有权先用 GPU");
+      assert.deepEqual(queue.usage(), { cpu: 1, gpu: 0, disk: 0 });
+      queue.setLimit("disk", 1);
+      await setImmediate();
+      assert.equal(waits, queued ? 0 : 1, "无关池变化不应唤醒等待者");
+      if (release === "暂停原项") queue.block("A");
+      else if (release === "暂停另一池") queue.pauseLimit("cpu", true);
+      else if (release === "降额") queue.setLimit("cpu", 1); // 目标仍合法，但已没有 CPU 余量。
+      else assert.equal(queue.cancelUsage("claim"), "cancelled");
+      await setImmediate();
+      assert.equal(runtime.status("B", "peer"), "done", release);
+    } finally {
+      queue.cancelUsage("claim");
+      reconnect.resolve();
+      if (runtime.status("B", "peer") === "running") queue.setLimit("gpu", 2); // 仅在丢唤醒时解开等待。
+      await Promise.all([peer, resumed]);
+      resident.release();
+    }
+    assert.deepEqual(queue.usage(), { cpu: 0, gpu: 0, disk: 0 });
+  }
+});
+
 await test("预中止也保留撤销事实，恢复后不能按原号再分配", async () => {
   const queue = createScheduler({ gpu: 1 });
   const registry = new Map<string, Binding>([["work", { version: "1", plugin: {

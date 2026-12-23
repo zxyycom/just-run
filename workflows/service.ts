@@ -103,7 +103,7 @@ try {
     { code: 1, stdout: "", stderr: /提交号/ });
   await assert.rejects(cli("execution", "control", "pause-1", "pause", "x", "x", "--config", "service.json", "--start"),
     { code: 1, stdout: "", stderr: /executionIds/ });
-  assert.equal(probes.length, 0, "非法分页或提交号不得探测服务");
+  assert.equal(probes.length, 0, "非法分页、提交号或重复执行引用不得探测服务");
   await assert.rejects(start(), { code: 1, stdout: "", stderr: /端口冲突/ });
   assert(probes.includes("/health"), "健康检查应命中占位服务");
   simulateBreak = true;
@@ -112,9 +112,13 @@ try {
   await assert.rejects(broken.download(partial, file("partial.bin")));
   await assert.rejects(broken.query("one"), /未返回有效 JSON/);
   await assert.rejects(broken.controlExecutions({ id: "op", op: "pause", executionIds: ["a", "b"] }), /executionControl/);
-  await assert.rejects(broken.manage("activate", { batchId: "one", hold: { executionIds: ["a"], until: ["b"] } }),
-    /executionControl/);
-  await assert.rejects(broken.manage("reorder", { queueVersion: 2, revision: 1, move: [] }), /queueVersion/);
+  await assert.rejects(broken.manage("activate", {
+    batchId: "one", submissionId: "original", revision: 1, hold: { executionIds: ["a"], until: ["b"] },
+  }), /executionControl/);
+  const ref = (id: string) => ({ kind: "start", batchId: "one", submissionId: "original", id, key: id });
+  await assert.rejects(broken.manage("reorder", {
+    queueVersion: 2, revision: 1, move: [{ target: ref("b"), before: ref("a") }],
+  }), /queueVersion/);
   assert.deepEqual(interrupted, ["/blobs/" + partial, "/jobs/one"]);
   assert.deepEqual((await readdir(dir)).filter(name => name.startsWith("partial.bin")), []);
   foreign.close();
@@ -179,20 +183,20 @@ try {
   assert(Array.isArray(accepted.items) && Array.isArray(another.items));
   const [x, y] = [accepted.items[0], another.items[0]];
   assert(object(x) && object(y) && typeof x.executionId === "string" && typeof y.executionId === "string");
-  assert.notEqual(x.taskId, y.taskId);
-  const pause = ["execution", "control", "pause-1", "pause", y.executionId, x.executionId, ...flags];
-  assert.partialDeepStrictEqual(await cli(...pause), { id: "pause-1", op: "pause", items: [
+  const pause = await cli("execution", "control", "pause-1", "pause", y.executionId, x.executionId, ...flags);
+  assert.partialDeepStrictEqual(pause, { id: "pause-1", op: "pause", items: [
     { batchId: "another", executionId: y.executionId, status: "paused" },
     { batchId: "one", executionId: x.executionId, status: "paused" },
   ] });
   await client.controlExecutions({ id: "resume-1", op: "resume", executionIds: [x.executionId] });
-  const replay = await cli(...pause);
-  assert.deepEqual(await cli("execution", "status", "pause-1", ...flags), replay);
+  assert.partialDeepStrictEqual(await cli("execution", "status", "pause-1", ...flags), {
+    id: "pause-1", op: "pause", items: [{ executionId: y.executionId, status: "paused" }, { executionId: x.executionId, status: "queued" }],
+  });
   assert.partialDeepStrictEqual(await cli("execution", "query", x.executionId, y.executionId, ...flags), {
     items: [{ batchId: "one", status: "queued" }, { batchId: "another", status: "paused" }],
   });
   await client.controlExecutions({ id: "stop-1", op: "stop", executionIds: [y.executionId] });
-  console.log("跨提交控制、单项恢复、按原号续查与重放、按指定顺序查询执行通过");
+  console.log("跨提交控制、单项恢复、按原号续查与按指定顺序查询执行通过");
   await cli("batch", "pause", ...flags, "one");
   assert.partialDeepStrictEqual(await cli("batch", "status", ...flags, "one"), { status: "paused" });
   await manager.manage("register", { name: "count", alias: "next" });

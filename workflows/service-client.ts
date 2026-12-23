@@ -138,6 +138,8 @@ try {
   // PUT 由真实服务受理。首次等待断线，第二次由调用方主动中止，随后仍能按原号续查。
   let interrupted = false;
   const submissions: string[] = [];
+  const controls: string[] = [];
+  let droppedStatus: number | undefined;
   let slotQueries = 0;
   let badSlots: { status: number; body: Json } | undefined;
   const headers = { "X-Just-Run": "1", "X-Just-Run-Instance": service.instance };
@@ -150,6 +152,7 @@ try {
       return res.end(JSON.stringify(badSlots.body));
     }
     if (req.method === "PUT" && req.url?.startsWith("/jobs/")) submissions.push(req.url);
+    if (req.method === "PUT" && req.url?.startsWith("/controls/")) controls.push(req.url);
     if (req.method === "GET" && req.url === "/jobs/rejoin") {
       if (!interrupted) {
         interrupted = true;
@@ -189,6 +192,7 @@ try {
       method: req.method, headers: req.headers, signal: AbortSignal.timeout(5000),
     }, reply => {
       if (req.method === "PUT" && req.url === "/controls/retry") {
+        droppedStatus = reply.statusCode;
         reply.resume();
         return res.destroy();
       }
@@ -332,6 +336,8 @@ try {
   const input = { id: "retry", op: "rerun", executionIds: [executionId] };
   await assert.rejects(second("controlExecutions", { ...input, connect: rejoin.connect, tokenEnv: user.tokenEnv }),
     { id: input.id, submission: "unknown" });
+  assert.equal(droppedStatus, 200, "必须在服务受理后丢回执");
+  assert.deepEqual(controls, ["/controls/retry"], "受理不明不能自动重发");
   const retry = await first("queryControl", { ...user, id: input.id });
   assert(object(retry) && Array.isArray(retry.items) && object(retry.items[0]));
   const next = retry.items[0];
@@ -339,8 +345,9 @@ try {
   assert.notEqual(next.executionId, executionId);
   assert(typeof next.executionId === "string" && typeof next.batchId === "string");
   await admin.wait(next.batchId, AbortSignal.timeout(5000));
-  const current = await first("queryControl", { ...user, id: input.id });
-  assert.deepEqual(await second("controlExecutions", { ...user, ...input }), current);
+  assert.partialDeepStrictEqual(await second("controlExecutions", { ...user, ...input }), {
+    id: input.id, op: input.op, items: [{ executionId: next.executionId, status: "done" }],
+  });
   assert.partialDeepStrictEqual(await first("queryExecutions", { ...user, executionIds: [next.executionId, executionId] }),
     { items: [{ batchId: next.batchId, taskId, status: "done" }, { batchId: job.id, taskId, status: "done" }] });
   await assert.rejects(second("controlExecutions", { ...user, ...input, op: "stop" }),

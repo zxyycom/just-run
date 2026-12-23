@@ -39,7 +39,11 @@ async function jobs(t: TestContext) {
   const history = () => readFile(file("events"), "utf8");
   await put("first.mjs", first);
   await put("second.mjs", "export default value => 'v2:' + value;");
-  await put("echo.mjs", "let runs = 0; export const key = x => x; export default () => ++runs;");
+  await put("echo.mjs", `
+    let runs = 0;
+    export const key = x => x;
+    export default (x, ctx) => { ctx.report(x); return ++runs; };
+  `);
   await save();
   await put("events", "");
   return { file, settings, save, config, history, open, close };
@@ -199,12 +203,14 @@ test("共享调用尚有借用者时不能清理；显式重跑绕过根调用�
   const original = await wait(host, "owner");
   assert.partialDeepStrictEqual(original, { items: [{ result: 1 }] });
   await host.submit("borrower", echo);
-  assert.partialDeepStrictEqual(await wait(host, "borrower"), { items: [{ result: 1 }] });
+  assert.partialDeepStrictEqual(await wait(host, "borrower"), { items: [{ result: 1, progress: 3 }] });
   const fresh = await host.control("owner", "rerun");
   const repeated = await wait(host, fresh.id);
   assert.deepEqual(repeated.items.map(i => "result" in i && i.result), [2], "显式重跑不应命中根调用缓存");
   await assert.rejects(host.control("owner", "cleanup"), { statusCode: 409 });
   await host.manage("cleanup", { id: "borrower" });
+  const held = await host.submitHeld("borrower", echo);
+  assert.equal(held.items[0].progress, undefined, "清理后同名新位置不能继承已确认的旧进度");
   await host.control("owner", "cleanup");
   await assert.rejects(host.query("owner"), { statusCode: 404 });
 });

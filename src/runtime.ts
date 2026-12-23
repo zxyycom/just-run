@@ -120,6 +120,8 @@ export function createRuntime(
   const shared = new Map<string, Call>();
   const active = new Map<string | Call, Flight>();
   const releaseAfter = new Map<string | Call, string>();
+  // 只跟踪调用快照中的位置增删；同键命中终态也会增加位置。
+  let positionRevision = 0;
   let progressRevision = 0;
 
   function batch(id: string) {
@@ -281,6 +283,7 @@ export function createRuntime(
       positions.delete(at);
       if (!call) continue;
       delete call.positions[at];
+      positionRevision++;
       const refs = records.get(call.callId)!;
       if (refs.first === at) {
         delete refs.first;
@@ -758,6 +761,7 @@ export function createRuntime(
             if (refs) refs.count++;
             else records.set(record.callId, { call: record, first: at, count: 1 });
             record.positions[at] = position.description;
+            positionRevision++;
             position.call = record;
           }
         }
@@ -828,6 +832,7 @@ export function createRuntime(
     run, call, status, drain, faults, restoreStop,
     hasCall: (callId: string) => records.has(callId),
     cleanup(batchId: string) { release(batchId, false); },
+    get positionRevision() { return positionRevision; },
     get progressRevision() { return progressRevision; },
     snapshot: () => structuredClone(Array.from(records.values(), entry => entry.call)),
   };

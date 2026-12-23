@@ -348,9 +348,12 @@ async function start(
   const batches = new Map(saved?.batches.map(batch => [batch.id, batch]));
   const executions = new Map<string, HostedItem>();
   const positions = new Map<string, HostedItem>();
+  // 终态项只读：任务与结果由宿主持有，查询交付副本，重跑创建新项。清理后不再保留旧行。
+  const settledRows = new WeakMap<object, string | null>();
   const controls = new Map(saved?.controls.map(command => [command.id, command]));
   function indexBatch(batch: Batch) {
     for (const item of batch.items) {
+      if (!unsettled(item)) settledRows.set(item, null);
       const at = position(batch.id, item.task.id);
       if (executions.has(item.executionId) || positions.has(at)) throw new Error("托管执行引用或位置重复：" + at);
       const entry = { batch, item };
@@ -480,7 +483,8 @@ async function start(
     }
   }
   const unresolved = new Map<string, HostedItem>();
-  let confirmed = indexCalls(initial).calls;
+  let terminalPositionRevision: number | undefined;
+  let confirmed = indexCalls(initial, runtime.positionRevision).calls;
   // 各表由所属组件解码。增量连续仍不能证明跨表一致，须在接回原单或撤票前核对。
   const staged = new Map<string, string>();
   for (const { kind, key, batchId, id, action } of scheduler.registrations()) {
@@ -616,6 +620,7 @@ async function start(
     try {
       const state = catalog.snapshot();
       const { plans, ...savedBatches } = saveBatches(state.active, batches.values());
+      const positionRevision = runtime.positionRevision;
       const data = {
         plans, limits, catalog: { ...state, attachments: attachments.snapshot() }, ...savedBatches,
         controls: [...controls.values()],
@@ -634,7 +639,7 @@ async function start(
           && (scheduler.hasBlocks || data.scheduler.pausedLimits.length > 0));
         bindingsChanged();
       }
-      const snapshot = prepareSnapshot(data, previous);
+      const snapshot = prepareSnapshot(data, previous, settledRows);
       previous = snapshot;
       const { checksum } = snapshot;
       if (checksum === persisted && kind !== "idle") return await writing;
@@ -642,10 +647,13 @@ async function start(
       // 暂停是在线核对完整快照的边界；其余变更只等本次增量提交。
       writing = store.saveSnapshot(snapshot, { checkpoint: kind === "pause" || kind === "close" || kind === "idle" }).then(async () => {
         savedRevision = data.scheduler.state.revision;
-        const { calls, settled } = indexCalls(data.calls);
-        confirmed = calls;
-        // 保存可能正在控制队列内，不能在这里等待下一次串行结算。
-        if (settled.length) void serial(() => reconcileShared(settled)).catch(() => { /* 关闭时由原单恢复 */ });
+        // 仅已确认的整表终态不会再换状态或报告。写入期间可能新增待核对项，仍须按原序通知。
+        if (positionRevision !== terminalPositionRevision || unresolved.size) {
+          const { calls, settled } = indexCalls(data.calls, positionRevision);
+          confirmed = calls;
+          // 保存可能正在控制队列内，不能在这里等待下一次串行结算。
+          if (settled.length) void serial(() => reconcileShared(settled)).catch(() => { /* 关闭时由原单恢复 */ });
+        }
         notify(kind);
         if (persisted === checksum) await catalog.releaseUnused(data.catalog.active, pendingBindings(data.calls));
       });
@@ -760,7 +768,7 @@ async function start(
   }
 
   // 同键调用可由别批甚至嵌套位置接回。复用已落盘的位置索引，只通知仍待核对的根项。
-  function indexCalls(snapshot: readonly Call[]) {
+  function indexCalls(snapshot: readonly Call[], positionRevision: number) {
     const calls = new Map<string, Call["state"] & { report?: Json }>();
     const settled: SharedSettlement[] = [];
     let queued = false, running = false, unconfirmed = false;
@@ -781,6 +789,7 @@ async function start(
     idle?.block("queued", queued);
     idle?.block("running", running);
     idle?.block("unconfirmed", unconfirmed);
+    terminalPositionRevision = queued || running || unconfirmed ? undefined : positionRevision;
     return { calls, settled };
   }
 
@@ -796,6 +805,7 @@ async function start(
       unresolved.set(position(batch.id, item.task.id), { batch, item });
     } else {
       delete item.stopping;
+      settledRows.set(item, null);
       if (unresolved.size) unresolved.delete(position(batch.id, item.task.id));
       unavailable.delete(item);
       deferred.delete(item);
@@ -1214,6 +1224,7 @@ async function start(
     }
     batches.delete(id);
     for (const item of batch.items) {
+      settledRows.delete(item);
       executions.delete(item.executionId);
       positions.delete(position(id, item.task.id));
     }

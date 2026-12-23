@@ -61,6 +61,21 @@ test("结算不重读不可变关系，替换、重排和清空后快照与完�
   }
 });
 
+test("只复用宿主标记的定案回执；换位及同形可变项仍与完整 JSON 一致", () => {
+  let reads = 0;
+  const done = { status: "done", result: ["甲"] };
+  const fixed = { get outcome() { reads++; return done; } };
+  const mutable = { outcome: structuredClone(done) };
+  const rows = new WeakMap<object, string | null>([[fixed, null]]);
+  const first = prepareSnapshot({ batches: [{ items: [fixed, mutable] }] }, undefined, rows);
+  assert(reads > 0);
+  reads = 0;
+  mutable.outcome.result[0] = "乙";
+  const next = prepareSnapshot({ batches: [{ items: [mutable, fixed] }] }, first, rows);
+  assert.equal(reads, 0);
+  assert.deepEqual(JSON.parse(complete(next)), v1({ batches: [{ items: [mutable, { outcome: done }] }] }));
+});
+
 test("旧 JSON、排队前冻结、单写者和借锁者自己更新文件", async () => {
   await using dir = await temporary();
   const path = join(dir.path, "package.json");

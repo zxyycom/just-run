@@ -17,7 +17,9 @@ export function admissionVersion(data: Record<string, unknown>) {
 
 // 同一份 JSON 同时用于 v1 摘要、检查点和前后两版比对。不深入解释插件的输入和结果。
 // 分行规则属于增量格式：恢复时从检查点按相同规则得到第 0 版行号。
-export function prepareSnapshot(data: Record<string, unknown>, previous?: Snapshot): Snapshot {
+export function prepareSnapshot(
+  data: Record<string, unknown>, previous?: Snapshot, settledRows?: WeakMap<object, string | null>,
+): Snapshot {
   const rows: string[] = [];
   let prefix: Prefix | undefined;
   function fields(value: Record<string, unknown>, separator: string) {
@@ -42,7 +44,13 @@ export function prepareSnapshot(data: Record<string, unknown>, previous?: Snapsh
           const separator = index ? "," : "";
           // 大批次结算一项也只改对应的 items 行。
           if (name === "batches" && object(row)) fields(row, separator);
-          else rows.push(separator + (JSON.stringify(row) ?? "null"));
+          else {
+            // 仅宿主以 null 标记可复用的终态项。分隔符属于本次数组，不随行复用。
+            const saved = name === "items" ? settledRows?.get(row) : undefined;
+            const text = saved ?? JSON.stringify(row) ?? "null";
+            if (saved === null) settledRows?.set(row, text);
+            rows.push(separator + text);
+          }
         }
         rows.push("]");
         if (plans) prefix = { plans: item.slice(), end: rows.length, digest: createHash("sha256").update(rows.join("")) };

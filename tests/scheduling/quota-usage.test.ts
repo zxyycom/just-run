@@ -149,8 +149,8 @@ test("已存进度的动作异常退出，同进程按原号接回，旧信号�
   assert.deepEqual(queue.usage(), { cpu: 0, gpu: 0 });
 });
 
-for (const queued of [false, true]) for (const release of ["暂停原项", "暂停另一池", "降额", "撤销"]) {
-  test(`接回前的保护解除：${release}后${queued ? "排队项" : "立即尝试"}能补位，不依赖实际归还`, async t => {
+for (const queued of [false, true]) for (const release of ["暂停原项", "暂停另一池", "降额", "撤销", "目标池扩容"]) {
+  test(`接回前：${release}后${queued ? "排队项" : "立即尝试"}能补位，不依赖实际归还`, async t => {
     const queue = createScheduler({ cpu: 2, gpu: 1, disk: 2 });
     const stop = new AbortController();
     const resident = await queue.hold("cache", { cpu: 1 }, stop.signal);
@@ -203,16 +203,18 @@ for (const queued of [false, true]) for (const release of ["暂停原项", "暂�
       pending.push(peer);
       await Promise.race([attempted.promise, peer]);
       queue.setLimit("disk", 1);
-      await setImmediate(); // 让无关池触发的派发和可能的错误重试先完成。
+      queue.setLimit("cpu", 3); // 原申请仍能竞争 GPU，扩容 CPU 不会给 peer 腾出机会。
+      await setImmediate();
       const { entries } = queue.admissionQueue();
       assert.deepEqual(entries.map(row => [row.id, row.reasons.map(reason => reason.kind)]),
         queued ? [["owner", ["delivery"]], ["peer", ["quota"]]] : [["owner", ["delivery"]]]);
       assert.equal(runtime.status("B", "peer"), "running", "尚未接回的原申请有权先用 GPU");
       assert.deepEqual(queue.usage(), { cpu: 1, gpu: 0, disk: 0 });
-      assert.equal(waits, queued ? 0 : 1, "无关池变化不应唤醒等待者");
+      assert.equal(waits, queued ? 0 : 1, "无关池变化或仅竞争者的辅助池扩容不应唤醒等待者");
       if (release === "暂停原项") queue.block("A");
       else if (release === "暂停另一池") queue.pauseLimit("cpu", true);
       else if (release === "降额") queue.setLimit("cpu", 1); // 目标仍合法，但已没有 CPU 余量。
+      else if (release === "目标池扩容") queue.setLimit("gpu", 2);
       else assert.equal(queue.cancelUsage("claim"), "cancelled");
       assert.deepEqual((await peer)[0].result, { cpu: 1, gpu: 1, disk: 0 });
     } finally {

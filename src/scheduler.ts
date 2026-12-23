@@ -762,9 +762,11 @@ export function createScheduler(
     for (const resume of waiting.get(event) ?? []) resume();
   }
 
-  function wakeUsageWaiters(delta: Delta, pools: readonly string[]) {
+  function wakeUsageWaiters(delta: Delta, changed: ReturnType<typeof changedQuotas>) {
+    const pools = changed?.names ?? [];
     for (const name of pools) wake(name);
-    if (!contributorsByKey.size) return;
+    // 扩容只可能改善直接等待该池的申请，不会让原有竞争者失去资格。
+    if (changed?.limitRaised || !contributorsByKey.size) return;
     for (const key of state.usageRetryChanges(delta, pools)) {
       for (const contributor of contributorsByKey.get(key) ?? []) {
         for (const retry of retriesByContributor.get(contributor) ?? []) wake(retry);
@@ -786,8 +788,9 @@ export function createScheduler(
         }
         const pool = quotas[change.name];
         const prior = remaining(pool);
+        const limitRaised = change.limit > pool.limit;
         pool.limit = change.limit;
-        return { names: [change.name], sample: remaining(pool) !== prior };
+        return { names: [change.name], sample: remaining(pool) !== prior, limitRaised };
       }
       case "running": after = state.get(change.id)!.task.uses; break;
       case "granted": after = change.uses; break;
@@ -837,7 +840,7 @@ export function createScheduler(
         }
       });
     }
-    wakeUsageWaiters(delta, changed?.names ?? []);
+    wakeUsageWaiters(delta, changed);
     if (kind === "succeeded" || kind === "failed") wake("call:" + change.id);
     if (kind === "graph" && change.control?.resume.length) {
       for (const id of change.control.resume) wake("call:" + id);

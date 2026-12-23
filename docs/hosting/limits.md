@@ -10,7 +10,9 @@
 2. **查调度记录**。`inspect.items` 按登记顺序列出调用和外部租约。按 `batchId`、`id`、`action` 和 `path` 核对，组合内部可能有独立子批。尝试顺序看[队列](queue.md#调整申请顺序)，业务状态看[批次回执](batches.md#根据回执继续)。
 3. **查动态申请**。`items[].request` 只展示最近一次申请。`request.uses` 是换算后的目标用量，`request.deadline` 若存在是绝对截止时间（Unix 毫秒），暂停期间仍计时。初次派发和 `ctx.wait()` 不产生申请号。
 
-`request.reason` 可指出暂停（`paused`）、需外部释放或恢复（`external`）、资源互等（`deadlock`）和受牵连（`blocked`）。这是对已声明资源关系的诊断，不代表业务已失败或资源已释放。
+`request.reason` 可指出暂停（`paused`）、需外部释放或恢复（`external`）、资源互等（`deadlock`）和受牵连（`blocked`）。[诊断](../../vendor/scheduler-core/docs/resources/state.md#控制等待)只看已声明的资源关系，不代表业务已失败或资源已释放。
+
+例如 A、B 互相等待对方的额度，C 只等 A，没人等 C。即使 C 还占着其他资源，它也只是受牵连。优先核对 A、B 的占用和申请，单独撤销 C 的等待无法解开这对互等。
 
 ### 撤销一次动态等待
 

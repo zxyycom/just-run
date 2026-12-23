@@ -1,4 +1,4 @@
-// 调查反例，按契约断言。当前实现的偏差应使进程非零退出，见同目录 findings.md。
+// 调查反例，按契约断言；基线偏差与复跑方式见同目录 findings.md。
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Binding, Context, Quotas } from "../../../src/model.ts";

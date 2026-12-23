@@ -120,6 +120,7 @@ function wakeups(n: number, levels: number) {
     s.settle(ticket);
   }
   const checks = s.admissionChecks - start;
+  assert(checks <= 2 * n - 1, "大额需求档不应因只归还一份而反复进入候选");
   s.settle(owner);
   for (const { id } of large) {
     const ticket = s.admit().result;

@@ -1,4 +1,4 @@
-// 只适用于每池一份、唯一持有者、每张票只等另一池的封闭模型。
+// 第一组只看单持单等的封闭模型；第二组独立枚举同池不同持有量的归还组合。
 import assert from "node:assert/strict";
 import { State } from "../../../vendor/scheduler-core/src/state.ts";
 
@@ -69,3 +69,53 @@ function compare(n: number) {
 const rows = [2, 3, 4].map(compare);
 console.table(rows);
 assert(rows.every(row => !row.falseReject && !row.missed && !row.wrongReasons), "登记或诊断与单持单等模型不符");
+
+// 多人持同池 p、都在等唯一的 q。D 持 q 等 p；只有在其他人某种归还组合下，
+// 该人的归还能改变 D 是否拿到 p，才算对这条短缺有贡献。仅在小模型里枚举组合。
+function compareShares(held: number[]) {
+  const capacity = held.reduce((sum, n) => sum + n, 0);
+  const base = new State({ limits: { p: 2 * capacity, q: 1 } });
+  const owners = held.map((p, i) => ({ id: "H" + i, uses: { p } }));
+  base.edit({ add: [...owners, { id: "D", uses: { q: 1 } }] });
+  const tickets = owners.map(() => base.select().result!);
+  const last = tickets.pop()!;
+  const d = base.select().result!;
+  for (const ticket of tickets) assert.equal(base.queueUsage(ticket, { q: 1 }, ticket.id).result.status, "pending");
+  let checks = 0;
+  for (let demand = 1; demand <= capacity; demand++) {
+    const late = base.fork();
+    assert.equal(late.queueUsage(late.ticket(d.id, d.run)!, { p: demand }, "D").result.status, "pending");
+    const early = late.fork();
+    early.queueUsage(early.ticket(last.id, last.run)!, { q: 1 }, last.id);
+    early.setLimit("p", capacity);
+    late.setLimit("p", capacity);
+    const reasons = new Map(early.stalledUsages().map(r => [r.id, r.reason]));
+    assert.equal(reasons.get("D"), "deadlock");
+    for (const [i, amount] of held.entries()) {
+      const releases = [0];
+      for (const [j, n] of held.entries()) {
+        if (i !== j) releases.push(...releases.map(free => free + n));
+      }
+      const pivotal = releases.some(free => free < demand && free + amount >= demand);
+      const id = owners[i].id;
+      const context = JSON.stringify({ held, demand, id });
+      assert.equal(reasons.get(id), pivotal ? "deadlock" : "blocked", context);
+      if (id === last.id) {
+        const { result } = late.queueUsage(late.ticket(id, last.run)!, { q: 1 }, id);
+        assert.equal(result.status, pivotal ? "deadlock" : "pending", context);
+      }
+      checks++;
+    }
+  }
+  return checks;
+}
+
+let checks = 0;
+for (const a of [1, 2, 3, 4]) for (const b of [1, 2, 3, 4]) {
+  checks += compareShares([a, b]);
+  for (const c of [1, 2, 3, 4]) {
+    checks += compareShares([a, b, c]);
+    for (const d of [1, 2, 3, 4]) checks += compareShares([a, b, c, d]);
+  }
+}
+console.log("两至四个持有者，各持 1 至 4 份，核对各需求下的短缺贡献：", checks);

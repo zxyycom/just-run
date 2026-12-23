@@ -31,7 +31,7 @@ async function countedModule() {
   }
 }
 
-// 按旧集合的默认迭代器实际交出的成员计数。先用已知复制校准，防止探针失配却报告 0。
+// 同时计入复制和显式枚举。先用已知复制与按键遍历校准，防止探针失配却报告 0。
 function measure(graph: Measured, kind: Kind, size: number, edit: () => void) {
   const index = graph.index(kind);
   if (!index) {
@@ -41,19 +41,24 @@ function measure(graph: Measured, kind: Kind, size: number, edit: () => void) {
   }
   assert.equal(index.size, size);
   let reads = 0;
-  const original = index[Symbol.iterator].bind(index);
-  Object.defineProperty(index, Symbol.iterator, { configurable: true, value: function* () {
-    for (const row of original()) { reads++; yield row; }
-  } });
+  const methods = [Symbol.iterator, "keys", "values", "entries"] as const;
+  for (const method of methods) {
+    const original = index[method].bind(index);
+    Object.defineProperty(index, method, { configurable: true, value: function* () {
+      for (const row of original()) { reads++; yield row; }
+    } });
+  }
   try {
     if (index instanceof Set) new Set(index);
     else new Map(index);
     assert.equal(reads, size, "已知复制未被计入");
+    assert.equal([...index.keys()].length, size);
+    assert.equal(reads, size * 2, "已知枚举未被计入");
     reads = 0;
     edit();
     return reads;
   } finally {
-    Reflect.deleteProperty(index, Symbol.iterator);
+    for (const method of methods) Reflect.deleteProperty(index, method);
   }
 }
 
@@ -102,11 +107,11 @@ for (const kind of kinds) {
       const expected = exercise(new Relations(), n, width, kind);
       const { snapshot, reads } = exercise(new Counted(), n, width, kind);
       assert.deepEqual(snapshot, expected.snapshot);
-      if (kind === "来源" || kind === "等待") repeated += reads;
+      repeated += reads;
       counts.push(reads);
     }
     const [separate, together] = counts;
     console.log(kind, { n, separate, together });
   }
 }
-assert.equal(repeated, 0, "编辑不应枚举已有需求来源或剩余等待条件");
+assert.equal(repeated, 0, "局部编辑不应枚举整个旧索引");

@@ -14,7 +14,7 @@ import receiptSchema from "../plugins/just-run/service/receipt.schema.json" with
 import { validator } from "../plugins/schema/index.ts";
 import { fingerprint } from "./blobs.ts";
 import { readDocument } from "./config.ts";
-import { isExecutionOp, readControl, readSelection, validId, type Control } from "./host-control.ts";
+import { isExecutionOp, readControl, readSelection, validId, type ExecutionControl } from "./host-control.ts";
 import { queueVersion, readQueueChange } from "./host-queue.ts";
 import type { Resolvers } from "./inputs.ts";
 import { object, type Json } from "./model.ts";
@@ -61,13 +61,11 @@ export async function localCredentials(config: string, state: unknown, url: URL)
     .update(JSON.stringify([url.origin, target, instance, challenge])).digest("hex");
 }
 
-export { validId };
+export { validId, type ExecutionControl };
 
 export function checkId(id: string) {
   if (!validId(id)) throw new Error("提交号限 1–128 位字母数字、-、_ 或非首位的点");
 }
-
-export type ExecutionControl = Omit<Control, "results">;
 
 export function checkDigest(digest: string) {
   if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) throw new Error("文件摘要无效");

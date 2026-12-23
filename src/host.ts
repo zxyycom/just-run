@@ -9,7 +9,9 @@ import { asJson, digest, nested, preflight, slotsOf } from "./bindings.ts";
 import { isCatalogState, openCatalog, type CatalogState, type Versions } from "./catalog.ts";
 import { readDocument } from "./config.ts";
 import { readFaultState, type FaultState } from "./faults.ts";
-import { readControl, readControls, readSelection, validId, type Control } from "./host-control.ts";
+import {
+  readControl, readControls, readSelection, validId, type ControlRecord, type ExecutionControl, type Rerun,
+} from "./host-control.ts";
 import { queueVersion, readActivation, readQueueChange, type Activation, type HostedReference, type HoldScope, type PauseScope } from "./host-queue.ts";
 import { createHostTriggers, type TriggerHost } from "./host-triggers.ts";
 import {
@@ -24,7 +26,7 @@ import { checkAdmissionVersion, createScheduler } from "./scheduler.ts";
 import { openStore, prepareSnapshot } from "./store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 
-type Operation = Control["op"] | "cleanup";
+type Operation = ExecutionControl["op"] | "cleanup";
 type Terminal = { status: "done"; result: Json } | { status: "failed" | "cancelled"; error: string };
 type Outcome = Terminal | { status: "unconfirmed"; error: string; keyChild?: string[] };
 type Status = "queued" | "running" | "paused" | Outcome["status"];
@@ -42,7 +44,7 @@ type HostedItem = { batch: Batch; item: Item };
 type Settlement = HostedItem & { outcome: Outcome };
 type SharedSettlement = HostedItem & { at: string; outcome: Terminal };
 type Saved = {
-  limits: Quotas; catalog: CatalogState; batches: Batch[]; controls: Control[]; calls: Json;
+  limits: Quotas; catalog: CatalogState; batches: Batch[]; controls: ControlRecord[]; calls: Json;
   scheduler: unknown; faults: unknown; triggers?: unknown; subscriptions?: Json[];
   sequences?: Record<string, number>;
 };
@@ -334,17 +336,22 @@ async function start(
       positions.set(at, entry);
     }
   }
+  // 原请求仍可重放时保留查重依据；源单已清理但重跑结果完整时仍可续查。
+  function keepControl(command: ControlRecord) {
+    return command.executionIds.every(id => executions.has(id))
+      || command.op === "rerun" && command.results.every(id => executions.has(id));
+  }
   for (const batch of batches.values()) indexBatch(batch);
-  for (const { executionIds, results } of controls.values()) {
-    const missingInput = executionIds.some(id => !executions.has(id));
-    if (missingInput && (!results || results.some(id => !executions.has(id)))) throw new Error("控制凭据缺少执行引用");
-    results?.forEach((id, index) => {
-      const source = executions.get(executionIds[index]);
+  for (const command of controls.values()) {
+    if (!keepControl(command)) throw new Error("控制凭据缺少执行引用");
+    if (command.op !== "rerun") continue;
+    for (const [index, id] of command.results.entries()) {
+      const source = executions.get(command.executionIds[index]);
       const result = executions.get(id);
       if (result && (!result.batch.rerun || source && (source.item.taskId !== result.item.taskId || source === result))) {
         throw new Error("重跑凭据与任务身份不符");
       }
-    });
+    }
   }
   const subscriptions = new Map<string, { key: string; spec: Json }>();
   // 序号属于上报来源而非某个订阅。取消、重订或增加第二个监听者都不会重置水位。
@@ -716,9 +723,12 @@ async function start(
     })) };
   }
 
-  function controlView({ id, op, executionIds, results }: Control) {
-    if (results?.some(ref => !executions.has(ref))) fail(410, "重跑结果已清理，不能再次执行该操作");
-    return { id, op, ...selectedView(select(results ?? executionIds)) };
+  function controlView(command: ControlRecord) {
+    const { id, op, executionIds } = command;
+    const selected = op === "rerun"
+      ? command.results.map(ref => executions.get(ref) ?? fail(410, "重跑结果已清理，不能再次执行该操作"))
+      : select(executionIds);
+    return { id, op, ...selectedView(selected) };
   }
 
   // 同键调用可由别批甚至嵌套位置接回。复用已落盘的位置索引，只通知仍待核对的根项。
@@ -1178,11 +1188,7 @@ async function start(
       executions.delete(item.executionId);
       positions.delete(position(id, item.task.id));
     }
-    // 原请求仍可重放时不能丢掉查重依据。原单已清理而新执行完整时保留续查能力。
-    for (const [key, command] of controls) {
-      if (command.executionIds.some(ref => !executions.has(ref))
-        && (!command.results || command.results.some(ref => !executions.has(ref)))) controls.delete(key);
-    }
+    for (const [key, command] of controls) if (!keepControl(command)) controls.delete(key);
     await checkpoint("cleanup");
     return { ...prior, removed: true };
   }
@@ -1216,7 +1222,7 @@ async function start(
   }
 
   // 不同原单保留各自的预算、关系和授权。凭据只记输入到输出的对应，不充当新调度组。
-  async function rerun(selected: HostedItem[], command?: Control) {
+  async function rerun(selected: HostedItem[], command?: Rerun) {
     const prepared = [];
     const results = new Map<Item, string>();
     for (const [batch, group] of Map.groupBy(selected, row => row.batch)) {
@@ -1227,8 +1233,7 @@ async function start(
     }
     for (const plan of prepared) registerBatch(plan);
     if (command) {
-      command.results = selected.map(({ item }) => results.get(item)!);
-      controls.set(command.id, command);
+      controls.set(command.id, { ...command, results: selected.map(({ item }) => results.get(item)!) });
     }
     await checkpoint("rerun");
     for (const { batch, bindings } of prepared) dispatch(batch, batch.items, { bindings });
@@ -1276,7 +1281,7 @@ async function start(
       else if (op === "resume") await startDeferred(op, selected);
       else await checkpoint("pause-executions");
     }
-    return controlView(command);
+    return controlView(controls.get(id)!);
   }
 
   // 原协议的整批手动暂停有独立来源，不等同于按执行进行一次多选。

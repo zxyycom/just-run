@@ -288,7 +288,8 @@ export function createScheduler(
       const blocked = !graph.allowed(id, preview);
       if (state.isPaused(key) !== blocked) (blocked ? pause : resume).push(key);
     }
-    return { pause, resume };
+    // 需求图的派生层号在恢复后可能不同。只固定本次控制增量及唤醒顺序，不改变准入队序。
+    return { pause: pause.sort(), resume: resume.sort() };
   }
 
   function permissions(changed: readonly string[]) {

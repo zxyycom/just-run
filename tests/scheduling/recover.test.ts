@@ -31,6 +31,30 @@ test("调度快照拒绝无版本、旧准入版本和带 priority 的旧批次�
   assert.throws(() => createScheduler({}, { ...legacy, admissionVersion, policies }), /\/schedule\/priority/);
 });
 
+test("临时共享需求退出后，原实例和恢复实例的整批控制产生相同调度快照", t => {
+  const queue = createScheduler({});
+  const tasks = ["A", "B"].map(job);
+  queue.check(tasks, new Map([["work", { version: "1", plugin: { default: () => null } }]]), "batch", {});
+  queue.stage("batch", tasks, {});
+  const [a, b] = tasks.map(({ id }) => {
+    const callId = queue.initialKey("batch", id)!;
+    queue.watch({ callId, path: ["batch", id], root: true, signal: t.signal });
+    return callId;
+  });
+  // B 曾经也需要 A。撤掉这条边后，两份工作独立，但原实例可能仍先求 B 再求 A。
+  const leave = queue.watch({ callId: a, parentCallId: b, path: ["batch", "B", "child"], root: false, signal: t.signal });
+  leave();
+  const restored = createScheduler({}, queue.snapshot());
+  for (const status of ["paused", "pending"]) {
+    for (const q of [queue, restored]) {
+      if (status === "paused") q.block("batch");
+      else q.unblock("batch");
+      assert.deepEqual(q.admissionQueue().entries.map(row => [row.id, row.status]), [["A", status], ["B", status]]);
+    }
+    assert.deepEqual(queue.snapshot(), restored.snapshot());
+  }
+});
+
 test("重启凭原单续查且保留队序；不同版本不共享，最后引用清理后可再发", { timeout: 5000 }, async () => {
   const events: string[] = [];
   const reported = Promise.withResolvers<void>();

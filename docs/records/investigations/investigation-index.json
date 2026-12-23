@@ -35,6 +35,27 @@
       ],
       "title": "常驻应用如何组合 JR 动作并触发新任务"
     },
+    "261223-compare-constraint-matrix-updates": {
+      "formedAt": "2026-12-23T06:32:51Z",
+      "name": "compare-constraint-matrix-updates",
+      "question": "同一批申请的条件变化时，关系密度、本轮触及的边数和共同结构分别怎样影响计数成本？",
+      "relations": [
+        {
+          "type": "补充",
+          "target": "261223-survey-task-control-models",
+          "summary": "固定关系和输出，比较三种维护未满足条件计数的算法"
+        }
+      ],
+      "resourceIds": [],
+      "sourcePath": "261223-compare-constraint-matrix-updates.md",
+      "tags": [
+        "graph-algorithms",
+        "incremental-computation",
+        "performance",
+        "task-scheduling"
+      ],
+      "title": "批量调整约束：逐边更新、位图重算，还是保留共同结构？"
+    },
     "261223-evaluate-cordis-for-jr": {
       "formedAt": "2026-12-23T02:05:42Z",
       "name": "evaluate-cordis-for-jr",
@@ -53,6 +74,70 @@
         "plugins"
       ],
       "title": "Cordis 与 JR 协作实测：服务重挂、在途调用与释放确认"
+    },
+    "261223-study-dynamic-relation-costs": {
+      "formedAt": "2026-12-23T07:28:46Z",
+      "name": "study-dynamic-relation-costs",
+      "question": "动态关系能共享什么，局部例外怎样影响共享，分布和查询目标如何改变预计算与按需计算的代价？",
+      "relations": [
+        {
+          "type": "补充",
+          "target": "261223-survey-dynamic-binary-relations",
+          "summary": "用局部例外、读写分布和真实内核准入区分几种共享成本"
+        }
+      ],
+      "resourceIds": [
+        "261223-study-dynamic-relation-costs/admission.md",
+        "261223-study-dynamic-relation-costs/sharing.md",
+        "261223-study-dynamic-relation-costs/workload.md"
+      ],
+      "sourcePath": "261223-study-dynamic-relation-costs.md",
+      "tags": [
+        "dynamic-graph",
+        "incremental-computation",
+        "indexing",
+        "performance",
+        "task-scheduling"
+      ],
+      "title": "共享约束只改一项，为什么有时要重查整条队列？"
+    },
+    "261223-survey-dynamic-binary-relations": {
+      "formedAt": "2026-12-23T07:13:46Z",
+      "name": "survey-dynamic-binary-relations",
+      "question": "给定两组任意离散 ID，哪些现成方法能直接接收它们的笛卡尔积、保留局部差异，并支持点查、双向枚举和按来源撤回？",
+      "relations": [
+        {
+          "type": "补充",
+          "target": "261223-compare-constraint-matrix-updates",
+          "summary": "从固定关系上的条件变化，转向关系块本身的增删、重叠撤回与查询成本"
+        }
+      ],
+      "resourceIds": [],
+      "sourcePath": "261223-survey-dynamic-binary-relations.md",
+      "tags": [
+        "dynamic-graph",
+        "graph-algorithms",
+        "indexing",
+        "performance",
+        "sqlite"
+      ],
+      "title": "动态二元关系：整块增删、单点例外和双向查询能否兼得？"
+    },
+    "261223-survey-task-control-models": {
+      "formedAt": "2026-12-23T05:58:25Z",
+      "name": "survey-task-control-models",
+      "question": "跨提交控制具体执行、解除重叠约束和批量改边时，哪些能力可直接复用，哪些事实必须由 JR 或内核保留？",
+      "relations": [],
+      "resourceIds": [],
+      "sourcePath": "261223-survey-task-control-models.md",
+      "tags": [
+        "embedding",
+        "hosting",
+        "just-run",
+        "recovery",
+        "task-scheduling"
+      ],
+      "title": "动态任务控制：现成工作流能接管什么，调度内核能省下什么"
     },
     "261223-trace-cordis-and-dsh-lifecycles": {
       "formedAt": "2026-12-23T02:33:14Z",
@@ -88,7 +173,11 @@
     "entries": {
       "261213-simplify-generate-service": "sha256:797a91f3cb6489aaf2de15791236baf16d5a409140f085ba557c9341e28a20ed",
       "261218-embed-runtime-and-triggers": "sha256:ac7905c9162bfdd93974f396f101897b0a0019c3067c1ea09e3eaf99fab0e4f8",
+      "261223-compare-constraint-matrix-updates": "sha256:6e130b5fb519c312f1808ab173113b549b6faf3c326c5d707faf29a49bf4555e",
       "261223-evaluate-cordis-for-jr": "sha256:ff7e45a1dbe4bc142f709d2de1bddce75232eb8a8bc791339a8aa8dfad047bce",
+      "261223-study-dynamic-relation-costs": "sha256:9bae56d56e1ed7f890e30fc13587d37976ca0bc53b78312b1c2b2ae4d17b5690",
+      "261223-survey-dynamic-binary-relations": "sha256:32a8a045a458a0d6b6bf10965de2d6b0367861897e7d6b16427fcca770df2903",
+      "261223-survey-task-control-models": "sha256:f135aa6addfe1fdd9dcde74c697f61f61699f7b5bd30957a095b6a998ff91e13",
       "261223-trace-cordis-and-dsh-lifecycles": "sha256:52638cef68d126d29a9213a457fa40c3c1e194dd32808c1218d5939d06ef72a6"
     },
     "metadata": "sha256:ad239f69455040edff99a6eaf4b9225367dda57fc00a297a785bfbc73a34be7b"

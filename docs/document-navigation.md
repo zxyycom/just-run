@@ -35,8 +35,13 @@
 | 要查找或维护的内容 | 入口 |
 | --- | --- |
 | 选择记录位置、判断何时交接 | [项目知识维护](development/knowledge-maintenance.md) · [交付前反查](development/knowledge-maintenance.md#交付前反查) |
+| 方案还没定，怎样保存和继续讨论？ | [本地 Issue 草稿规范与模板](development/knowledge-maintenance.md#本地-issue-草稿) · [托管任务控制的讨论](records/issue-drafts/261223-hosted-task-control.md) |
 | 查找计划、决策或候选 | [查询命令与运行前置](development/guide.md#查询计划与决策) |
 | 维护长期决策 | [Decision Records](../.agents/skills/decision-records/SKILL.md) · [正式决策索引](records/decisions/decision-index.json) |
 | 规划、验收或结项 | [Change Plan](../.agents/skills/change-plan/SKILL.md) · [计划目录](../changes) |
+| 现成工作流能替 JR 管理哪些任务操作？ | [跨提交控制、共享工作与批量改边的方案对照](records/investigations/261223-survey-task-control-models.md) |
+| 批量调整约束，何时重算比逐边更新更快？ | [矩阵表示、增量与共同结构的实验](records/investigations/261223-compare-constraint-matrix-updates.md) |
+| 关系本身也会变，哪些现成方法支持整块修改、局部例外和双向查询？ | [动态二元关系的论文与实现对照](records/investigations/261223-survey-dynamic-binary-relations.md) |
+| 共享约束只改一项，为什么有时要重查整条队列？ | [局部例外、预计算与内核准入实验](records/investigations/261223-study-dynamic-relation-costs.md) |
 | JR 插件系统要接入 Cordis 还是只参考？ | [选型建议与 DSH 定制](records/investigations/261223-trace-cordis-and-dsh-lifecycles.md) · [两版核心与 JR 协作实测](records/investigations/261223-evaluate-cordis-for-jr.md) |
 | 历史调查 | [调度中心选型](records/investigations/261213-simplify-generate-service.md) · [常驻应用与触发实验](records/investigations/261218-embed-runtime-and-triggers.md) |

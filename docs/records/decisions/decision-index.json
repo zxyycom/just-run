@@ -61,7 +61,9 @@
       "261222-report-sampling-quality-separately": "sha256:9432c5f081f38ce4d7586316b552601385ad5773237fe2b5d022d822f9653bad",
       "261222-reuse-confirmed-r2-objects": "sha256:009210297e327f9eb41fbbcab7349ebbfe2c233e9a8faa911b1b5365a8de6f97",
       "261222-review-contributions-by-use-case": "sha256:fec2c05c7ff9a2215a7a64ee796d91cb4241e02059a8da080c86c874f898ea36",
-      "261222-use-core-queue-for-hosted-admission": "sha256:808544be6a21a5bbd7dda0a4a86edbbf97c15c576d2e1095baefcd34a9d6c299"
+      "261222-use-core-queue-for-hosted-admission": "sha256:808544be6a21a5bbd7dda0a4a86edbbf97c15c576d2e1095baefcd34a9d6c299",
+      "261223-identify-tasks-across-executions": "sha256:e6ea015eaa3c94803ccf4c07d1bed2e75c20bd5c11a23993ad63894049d913fe",
+      "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1065,6 +1067,40 @@
           "summary": "保留混合准入与余量保护，移除数值优先级"
         }
       ]
+    },
+    "261223-identify-tasks-across-executions": {
+      "name": "identify-tasks-across-executions",
+      "sourcePath": "261223-identify-tasks-across-executions.md",
+      "title": "让同一任务在多次执行间保留身份",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-23T02:54:43Z",
+      "purpose": "让调用方从回执认出同一任务的多次执行，不必还原提交过程",
+      "background": "提交号标识一次请求，项名只在请求内唯一，重跑换号后两者都无法单独标识任务",
+      "decision": "任务身份独立于提交与执行，重跑沿用任务身份，具体执行仍分别识别",
+      "tags": [
+        "hosting",
+        "just-run",
+        "request-management"
+      ],
+      "relations": []
+    },
+    "261223-keep-open-questions-in-local-issue-drafts": {
+      "name": "keep-open-questions-in-local-issue-drafts",
+      "sourcePath": "261223-keep-open-questions-in-local-issue-drafts.md",
+      "title": "用本地 Issue 草稿承接未定讨论",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-23T06:35:29Z",
+      "purpose": "让后来者从关键分歧继续讨论，不把提议误认成实施承诺",
+      "background": "调查报告保留当时的证据，Change 随结项退出，两者都不适合持续追踪未定方向",
+      "decision": "用仓库内的草稿记录关键转折和待决问题，结论收束后按用途交给决策与实施计划",
+      "tags": [
+        "development",
+        "issue-drafts",
+        "just-run"
+      ],
+      "relations": []
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "type": "object", "additionalProperties": false,
+  "properties": {
+    "model": {"type": "string"},
+    "format": {"enum": ["vercel", "openrouter"], "description": "请求协议。"},
+    "input": {"enum": ["text", "image", "audio", "video", "pdf"], "description": "输入模态；与 locate 一起使用时指定定位目标。"},
+    "question": {
+      "enum": ["boolean", "choice", "multiChoice", "score", "locate", "extract", "estimate", "forecast"],
+      "description": "题型。choice 指单选，multiChoice 仅用于筛选多选能力。"
+    },
+    "context": {"type": "integer", "minimum": 1, "description": "网关上下文窗口至少容纳的 token 数；未知窗口不匹配。"},
+    "native": {"type": "boolean", "description": "按题型和定位目标筛选原生或适配实现；不支持该能力的型号不匹配。"}
+  }
+}

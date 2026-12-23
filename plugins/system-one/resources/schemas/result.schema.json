@@ -1,0 +1,228 @@
+{
+  "title": "System One 决策结果",
+  "type": "object", "additionalProperties": false,
+  "required": ["format", "provider", "via", "model", "resolvedModel", "answers", "usage", "elapsedMs"],
+  "properties": {
+    "format": {"enum": ["vercel", "openrouter"]},
+    "provider": {"type": "string", "minLength": 1},
+    "via": {"type": "string", "pattern": "^\\$[^\\s$]+$"},
+    "model": {"type": "string", "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$"},
+    "resolvedModel": {"type": ["string", "null"]},
+    "truncated": {"type": "boolean"},
+    "elapsedMs": {"type": "integer", "minimum": 0},
+    "timing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["prepareMs", "encodeMs", "transportMs", "decodeMs"],
+      "description": "details 开启时返回。transportMs 为整个发送回调耗时，含网关与上游处理。",
+      "properties": {
+        "prepareMs": {"type": "number", "minimum": 0},
+        "encodeMs": {"type": "number", "minimum": 0},
+        "transportMs": {"type": "number", "minimum": 0},
+        "decodeMs": {"type": "number", "minimum": 0}
+      }
+    },
+    "requestBytes": {"type": "integer", "minimum": 0, "description": "发送正文按紧凑 JSON 序列化的 UTF-8 字节数。"},
+    "responseBytes": {"type": "integer", "minimum": 0, "description": "通道返回值按紧凑 JSON 重新序列化的 UTF-8 字节数，不代表网络流量。"},
+    "usage": {
+      "description": "未返回的用量或费用为 null。",
+      "type": "object", "additionalProperties": false, "required": ["inputTokens", "outputTokens", "costUsd"],
+      "properties": {
+        "inputTokens": {"type": ["integer", "null"], "minimum": 0},
+        "outputTokens": {"type": ["integer", "null"], "minimum": 0},
+        "costUsd": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "answers": {
+      "description": "按原始题目 ID 返回，独立判断展开的候选已合并。",
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"pattern": "^(?!\\$|__proto__$|prototype$|constructor$)\\S+$"},
+      "additionalProperties": {"anyOf": [
+        {"$ref": "#/definitions/boolean"}, {"$ref": "#/definitions/choice"}, {"$ref": "#/definitions/score"},
+        {"$ref": "#/definitions/locate"}, {"$ref": "#/definitions/extract"}, {"$ref": "#/definitions/estimate"},
+        {"$ref": "#/definitions/forecast"}, {"$ref": "#/definitions/refusal"}
+      ]}
+    }
+  },
+  "definitions": {
+    "probability": {"type": "number", "minimum": 0, "maximum": 1},
+    "probabilities": {"type": "object", "additionalProperties": {"$ref": "#/definitions/probability"}},
+    "choices": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "limited": {"type": "boolean", "description": "命中项超出 limit 时为 true。"},
+    "refusal": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": {"type": {"const": "refusal"}}
+    },
+    "boolean": {
+      "type": "object", "additionalProperties": false, "required": ["type", "probability"],
+      "properties": {
+        "type": {"const": "boolean"},
+        "probability": {"$ref": "#/definitions/probability"}, "confidence": {"$ref": "#/definitions/probability"}
+      }
+    },
+    "choice": {
+      "type": "object", "required": ["type"], "properties": {"type": {"const": "choice"}},
+      "oneOf": [
+        {
+          "additionalProperties": false, "required": ["choice"],
+          "properties": {
+            "type": {}, "choice": {"type": "string"},
+            "confidence": {"$ref": "#/definitions/probability"}, "probabilities": {"$ref": "#/definitions/probabilities"}
+          }
+        },
+        {
+          "additionalProperties": false, "required": ["source", "choices", "limited", "probabilities"],
+          "properties": {
+            "type": {}, "source": {"const": "boolean"}, "choices": {"$ref": "#/definitions/choices"},
+            "limited": {"$ref": "#/definitions/limited"}, "probabilities": {"$ref": "#/definitions/probabilities"}
+          }
+        }
+      ]
+    },
+    "score": {
+      "type": "object", "additionalProperties": false, "required": ["type", "score", "rawScore", "levels"],
+      "properties": {
+        "type": {"const": "score"}, "score": {"type": "number"}, "rawScore": {"type": "number", "minimum": 0},
+        "levels": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"type": "string"}},
+        "range": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+        "values": {"type": "array", "minItems": 2, "items": {"type": "number"}},
+        "confidence": {"$ref": "#/definitions/probability"}, "probabilities": {"$ref": "#/definitions/probabilities"}
+      },
+      "dependencies": {"values": {"required": ["probabilities"], "properties": {"range": false, "probabilities": {}}}}
+    },
+    "span": {
+      "description": "part 从 0 起，原输入项内的 UTF-16 偏移 [start, end)。",
+      "type": "object", "additionalProperties": false, "required": ["part", "start", "end", "quote"],
+      "properties": {
+        "part": {"type": "integer", "minimum": 0}, "quote": {"type": "string", "minLength": 1},
+        "start": {"type": "integer", "minimum": 0}, "end": {"type": "integer", "minimum": 1}
+      }
+    },
+    "time": {
+      "type": "object", "additionalProperties": false, "required": ["startSeconds", "endSeconds"],
+      "properties": {"startSeconds": {"type": "number", "minimum": 0}, "endSeconds": {"type": "number", "exclusiveMinimum": 0}}
+    },
+    "locate": {
+      "type": "object", "required": ["type", "source", "media"],
+      "properties": {"type": {"const": "locate"}, "source": {}, "media": {}},
+      "oneOf": [
+        {
+          "additionalProperties": false, "required": ["location"],
+          "properties": {
+            "type": {}, "media": {"const": "image"}, "source": {"const": "box"}, "confidence": {"$ref": "#/definitions/probability"},
+            "location": {
+              "type": "object", "additionalProperties": false, "required": ["left", "top", "right", "bottom"],
+              "properties": {
+                "left": {"$ref": "#/definitions/probability"}, "top": {"$ref": "#/definitions/probability"},
+                "right": {"$ref": "#/definitions/probability"}, "bottom": {"$ref": "#/definitions/probability"}
+              }
+            }
+          }
+        },
+        {
+          "properties": {"media": {"enum": ["text", "audio", "video"]}},
+          "oneOf": [
+            {
+              "additionalProperties": false, "required": ["choice", "location"],
+              "properties": {
+                "type": {}, "media": {}, "source": {"const": "choice"}, "choice": {"type": "string"}, "location": {},
+                "confidence": {"$ref": "#/definitions/probability"}, "probabilities": {"$ref": "#/definitions/probabilities"}
+              },
+              "if": {"properties": {"choice": {"const": "none"}}},
+              "then": {"properties": {"location": {"type": "null"}}},
+              "else": {"properties": {"location": {"type": "object"}}}
+            },
+            {
+              "additionalProperties": false, "required": ["choices", "locations", "limited", "probabilities"],
+              "properties": {
+                "type": {}, "media": {}, "source": {"const": "boolean"}, "locations": {}, "choices": {"$ref": "#/definitions/choices"},
+                "limited": {"$ref": "#/definitions/limited"}, "probabilities": {"$ref": "#/definitions/probabilities"}
+              }
+            }
+          ],
+          "if": {"properties": {"media": {"const": "text"}}},
+          "then": {"properties": {
+            "location": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/span"}]},
+            "locations": {"type": "array", "items": {"$ref": "#/definitions/span"}}
+          }},
+          "else": {"properties": {
+            "location": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/time"}]},
+            "locations": {"type": "array", "items": {"$ref": "#/definitions/time"}}
+          }}
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {}, "media": {"const": "text"}, "source": {},
+            "location": {"anyOf": [{"type": "null"}, {"$ref": "#/definitions/span"}]},
+            "locations": {"type": "array", "items": {"$ref": "#/definitions/span"}}, "limited": {"$ref": "#/definitions/limited"},
+            "confidences": {"type": "array", "items": {"$ref": "#/definitions/probability"}},
+            "unit": {"type": "string"}, "confidence": {"$ref": "#/definitions/probability"}, "p_null": {"$ref": "#/definitions/probability"},
+            "mean": {"$ref": "#/definitions/numbers"}, "median": {"$ref": "#/definitions/numbers"},
+            "p10": {"$ref": "#/definitions/numbers"}, "p90": {"$ref": "#/definitions/numbers"},
+            "p_below": {"$ref": "#/definitions/probability"}, "p_above": {"$ref": "#/definitions/probability"}, "steps": {"$ref": "#/definitions/steps"}
+          },
+          "oneOf": [
+            {"required": ["location"], "properties": {"source": {"const": "extract_text"}, "location": {}, "locations": false, "limited": false}},
+            {"required": ["locations", "limited"], "properties": {"source": {"const": "multi_extract_text"}, "locations": {}, "limited": {}, "location": false}}
+          ]
+        }
+      ]
+    },
+    "numbers": {"anyOf": [{"type": "number"}, {"type": "array", "items": {"type": "number"}}]},
+    "steps": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["value"],
+        "properties": {
+          "value": {"type": "number"},
+          "mean": {"$ref": "#/definitions/numbers"}, "median": {"$ref": "#/definitions/numbers"},
+          "p10": {"$ref": "#/definitions/numbers"}, "p90": {"$ref": "#/definitions/numbers"},
+          "p_below": {"$ref": "#/definitions/probability"}, "p_above": {"$ref": "#/definitions/probability"}
+        }
+      }
+    },
+    "extract": {
+      "type": "object", "additionalProperties": false, "required": ["type", "source", "valueType", "value"],
+      "properties": {
+        "type": {"const": "extract"}, "source": {}, "valueType": {}, "value": {},
+        "limited": {"$ref": "#/definitions/limited"}, "confidences": {"type": "array", "items": {"$ref": "#/definitions/probability"}},
+        "unit": {"type": "string"}, "confidence": {"$ref": "#/definitions/probability"}, "p_null": {"$ref": "#/definitions/probability"},
+        "mean": {"$ref": "#/definitions/numbers"}, "median": {"$ref": "#/definitions/numbers"},
+        "p10": {"$ref": "#/definitions/numbers"}, "p90": {"$ref": "#/definitions/numbers"},
+        "p_below": {"$ref": "#/definitions/probability"}, "p_above": {"$ref": "#/definitions/probability"}, "steps": {"$ref": "#/definitions/steps"}
+      },
+      "oneOf": [
+        {"properties": {"source": {"const": "extract_text"}, "valueType": {"const": "text"}, "value": {"type": ["string", "null"]}, "limited": false}},
+        {"properties": {"source": {"const": "extract_date"}, "valueType": {"const": "date"}, "value": {"type": ["string", "null"]}, "limited": false}},
+        {"properties": {"source": {"const": "extract_time"}, "valueType": {"const": "time"}, "value": {"type": ["string", "null"]}, "limited": false}},
+        {"properties": {"source": {"const": "extract_datetime"}, "valueType": {"const": "datetime"}, "value": {"type": ["string", "null"]}, "limited": false}},
+        {"properties": {"source": {"const": "extract_number"}, "valueType": {"const": "number"}, "value": {"type": ["number", "null"]}, "limited": false}},
+        {"properties": {"source": {"const": "extract_duration"}, "valueType": {"const": "duration"}, "value": {"type": ["number", "null"]}, "limited": false}},
+        {"required": ["limited"], "properties": {"limited": {}, "source": {"const": "multi_extract_text"}, "valueType": {"const": "text"}, "value": {"type": "array", "items": {"type": "string"}}}},
+        {"required": ["limited"], "properties": {"limited": {}, "source": {"const": "multi_extract_date"}, "valueType": {"const": "date"}, "value": {"type": "array", "items": {"type": "string"}}}},
+        {"required": ["limited"], "properties": {"limited": {}, "source": {"const": "multi_extract_number"}, "valueType": {"const": "number"}, "value": {"type": "array", "items": {"type": "number"}}}}
+      ]
+    },
+    "estimate": {
+      "type": "object", "additionalProperties": false, "required": ["type", "source", "value"],
+      "properties": {
+        "type": {"const": "estimate"}, "source": {"const": "extract_estimate"}, "value": {"type": "number"},
+        "unit": {"type": "string"}, "confidence": {"$ref": "#/definitions/probability"}, "p_null": {"$ref": "#/definitions/probability"},
+        "mean": {"$ref": "#/definitions/numbers"}, "median": {"$ref": "#/definitions/numbers"},
+        "p10": {"$ref": "#/definitions/numbers"}, "p90": {"$ref": "#/definitions/numbers"},
+        "p_below": {"$ref": "#/definitions/probability"}, "p_above": {"$ref": "#/definitions/probability"}, "steps": {"$ref": "#/definitions/steps"}
+      }
+    },
+    "forecast": {
+      "type": "object", "additionalProperties": false, "required": ["type", "source", "value", "interval"],
+      "properties": {
+        "type": {"const": "forecast"}, "source": {"const": "extract_forecast"},
+        "interval": {"enum": ["step", "minute", "hour", "day", "week", "month", "quarter", "year"]},
+        "value": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "number"}},
+        "unit": {"type": "string"}, "confidence": {"$ref": "#/definitions/probability"}, "p_null": {"$ref": "#/definitions/probability"},
+        "mean": {"$ref": "#/definitions/numbers"}, "median": {"$ref": "#/definitions/numbers"},
+        "p10": {"$ref": "#/definitions/numbers"}, "p90": {"$ref": "#/definitions/numbers"},
+        "p_below": {"$ref": "#/definitions/probability"}, "p_above": {"$ref": "#/definitions/probability"}, "steps": {"$ref": "#/definitions/steps"}
+      }
+    }
+  }
+}

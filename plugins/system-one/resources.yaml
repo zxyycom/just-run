@@ -1,0 +1,8 @@
+README.md: ./README.md
+resources: ./resources
+examples/benchmark.json: ./examples/benchmark.json
+examples/single.yaml: ./examples/single.yaml
+examples/match.yaml: ./examples/match.yaml
+examples/compare-models.yaml: ./examples/compare-models.yaml
+examples/text-batch.yaml: ./examples/text-batch.yaml
+examples/media.yaml: ./examples/media.yaml

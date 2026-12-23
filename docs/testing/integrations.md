@@ -9,6 +9,16 @@
 - [mdpeek 对照](../../examples/mdpeek/README.md)：准备 Bun 和已构建的 mdpeek 0.1.0 源码目录，含构建依赖、`src/cli.ts`、`dist/mdpeek.min.mjs`。运行 [`node tests/integrations/mdpeek.integration.ts "<mdpeek 源码目录>"`](../../tests/integrations/mdpeek.integration.ts)。
 - [Decision 查询](../../examples/decision/README.md)：运行 [`node tests/integrations/native.integration.ts "<可执行文件路径>"`](../../tests/integrations/native.integration.ts)，传入示例要求的 decision-records 0.2.8（Windows 用 `.exe`）。只在临时副本核对版本、列表和详情。维护仓库决策从[计划与决策](../document-navigation.md#计划与决策)进入。
 
+## System One 决策插件
+
+恢复 JR 开发依赖，按[作者步骤](../../plugins/system-one/examples/system-one-composition.md#从源码打包和试跑完整示例)备齐 Magpie 和 Metrics。回到 JR 根目录运行 `bun run gate` 和 `node --test "plugins/system-one/test/*.test.ts"`。只用临时目录、模拟网关与回调。
+
+在无作者源码的隔离目录分别验证独立命令和插件包。独立命令用 `examples boolean` 的输出检查文件和管道。插件包按[组合示例](../../plugins/system-one/examples/system-one-composition.md)在同一项目挂载命令并调用动作：
+
+- **跳过两个可选包**：用 pnpm 11.9.0 的 `ignoredOptionalDependencies`，确认两包均未安装。核对 `models`、`match`、不带 `account` 的单次检查及 [模拟发送](../../plugins/system-one/examples/review/offline.yaml)。`check`、`check-media` 省略 `via` 时结果无此字段；传入回调只校验、不调用。执行缺 `via` 应被拒绝。单次发送、显式 `account` 检查和 `models --refresh` 应提示缺少 Magpie。
+- **完整装配**：显式绑定 Magpie 后预览模型对比，应展开两项。分别执行一次单次发送和模拟发送；只有前者向模拟网关发送决策请求。统计库指向临时文件，核对两种通道的记录。
+- **只跳过 Metrics**：核对默认发送、自定义 `onAttempt` 和启用本机写库三种情况。写库失败只提示，不改变答案或发送次数。
+
 ## 媒体输入与进程寿命
 
 [进程内测试](../../tests/integrations/media-stdin.test.ts)核对字节限额和嵌入动作是否误读宿主 stdin。运行实际工具时按下表选择。

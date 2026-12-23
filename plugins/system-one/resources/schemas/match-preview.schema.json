@@ -1,0 +1,25 @@
+{
+  "title": "System One 整份请求匹配（JR 预览）",
+  "description": "预览检查顶层字段和筛选条件。材料和题目的完整契约见 system-one schema match。",
+  "type": "object",
+  "required": ["input", "questions"],
+  "additionalProperties": false,
+  "properties": {
+    "input": {"oneOf": [{"type": "string", "pattern": "\\S"}, {"type": "array", "minItems": 1}]},
+    "questions": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object"}},
+    "model": {"type": "string", "description": "与 format 一起标记当前路线，不参与筛选。"},
+    "format": {"enum": ["vercel", "openrouter"], "description": "当前路线的协议。限定候选协议请用 filter.format。"},
+    "provider": {"type": "string", "description": "候选结果沿用的供应商 ID，默认与候选协议同名。"},
+    "account": {"type": "string", "description": "接受已有请求的账户别名，仅检查格式。"},
+    "strict": {"type": "boolean", "description": "接受已有请求的 strict 设置。匹配范围始终是本地目录。"},
+    "details": {"type": "boolean", "description": "列出逐题计划及筛选范围内的排除原因。"},
+    "filter": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "format": {"$ref": "#/properties/format", "description": "限定候选协议。"},
+        "context": {"type": "integer", "minimum": 1, "description": "已知上下文窗口的下限，单位为 token。"},
+        "native": {"type": "boolean", "description": "true 要求全题原生，false 只列需要转换的路线。"}
+      }
+    }
+  }
+}

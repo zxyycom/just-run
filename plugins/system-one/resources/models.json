@@ -1,0 +1,70 @@
+{
+  "models": {
+    "google/gemini-decision-2": {"family": "multimodal", "formats": ["vercel"]},
+    "subquadratic/subq-snap-1.3": {"family": "decision", "formats": ["vercel"]},
+    "nace-ai/drex-max-v2": {"family": "decision", "formats": ["vercel", "openrouter"]},
+    "liquid/d1.3-ultra": {"family": "decision", "formats": ["vercel", "openrouter"]},
+    "baseten/bison-1": {"family": "decision", "formats": ["vercel", "openrouter"]},
+    "typesafe/jev-1.16": {"family": "box", "formats": ["openrouter"]},
+    "typesafe/jev-1.14": {"family": "box", "formats": ["openrouter"]},
+    "perplexity/pplx-decider-v1.3": {"family": "decision", "formats": ["openrouter"]},
+    "cloudflare/clairic": {"family": "clairic", "formats": ["openrouter"]},
+    "scaledown/extract": {"family": "scaledown", "formats": ["openrouter"]},
+    "inference-net/schematron-v2-small": {"family": "schematron", "formats": ["openrouter"]}
+  },
+  "families": {
+    "decision": {
+      "purpose": "图文判断",
+      "inputs": ["text", "image"],
+      "questions": ["boolean", "choice", "score", "locate"],
+      "locate": {"text": {"native": false, "description": "按句或按输入项选择"}},
+      "split": true
+    },
+    "multimodal": {
+      "purpose": "图文、音视频和 PDF 判断，音视频区间定位",
+      "inputs": ["text", "image", "audio", "video", "pdf"],
+      "questions": ["boolean", "choice", "score", "locate"],
+      "locate": {
+        "text": {"native": false, "description": "按句或按输入项选择"},
+        "audio": {"native": false, "description": "按 ranges 选择秒区间"},
+        "video": {"native": false, "description": "按 ranges 选择秒区间"}
+      },
+      "split": true
+    },
+    "box": {
+      "purpose": "图文判断和单图框选",
+      "inputs": ["text", "image"],
+      "questions": ["boolean", "choice", "score", "locate"],
+      "locate": {
+        "text": {"native": false, "description": "按句或按输入项选择"},
+        "image": {"native": true, "description": "单图单框，归一化坐标"}
+      },
+      "split": true
+    },
+    "clairic": {
+      "purpose": "原文定位、提取、估计、预测",
+      "inputs": ["text"],
+      "questions": ["extract", "locate", "estimate", "forecast"],
+      "locate": {"text": {"native": true, "description": "原文区间，UTF-16 偏移 [start, end)"}},
+      "constraint": "单段纯文本；与普通决策题分开提交。"
+    },
+    "scaledown": {
+      "purpose": "原文定位和文本提取",
+      "inputs": ["text"],
+      "questions": ["extract", "locate"],
+      "locate": {"text": {"native": true, "description": "原文区间，UTF-16 偏移 [start, end)"}},
+      "constraint": "单段纯文本，仅无单位文本提取和定位。"
+    },
+    "schematron": {
+      "purpose": "提取",
+      "inputs": ["text"],
+      "questions": ["extract"],
+      "constraint": "单段纯文本；与普通决策题分开提交。"
+    }
+  },
+  "selection": "choice 单选原生；多选（目录中为 multiChoice）或多段候选定位非原生，需显式指定 limit > 1 和 fallback: boolean；单次请求逐候选判断。",
+  "unverified": {
+    "inputs": ["text"],
+    "questions": ["boolean", "choice", "score"]
+  }
+}

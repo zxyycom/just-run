@@ -1,0 +1,7 @@
+packages:
+  - examples/review
+
+# 仅作者目录用本地候选包。交付包按 package.json 的版本声明依赖。
+overrides:
+  "@just-run/magpie@0.1.2": file:./.local/magpie-0.1.2.tgz
+  "@just-run/metrics@0.1.0": file:./.local/metrics.tgz

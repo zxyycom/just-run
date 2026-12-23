@@ -1,0 +1,23 @@
+{
+  "benchmark": "aa",
+  "title": "格式演示（合成样本，非实测）",
+  "version": "example",
+  "metrics": { "score": "示例分数" },
+  "tasks": {
+    "demo": {
+      "name": "demo", "label": "示例题", "actualMetric": "答对率",
+      "scoreWeightPercent": 100, "actualWeightPercent": 100
+    }
+  },
+  "snapshots": [{
+    "asOf": "2026-01-01",
+    "report": "example",
+    "models": [
+      {
+        "model": "example/unlisted", "name": "示例型号", "hostName": null,
+        "score": 0, "accuracyIndex": null, "weightedLatencyMs": 1,
+        "tasks": { "demo": { "score": 0, "actualPercent": 0 } }
+      }
+    ]
+  }]
+}

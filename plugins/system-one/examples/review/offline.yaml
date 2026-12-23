@@ -1,0 +1,9 @@
+# 在本目录运行 global-jr run offline.yaml；仅验证格式与回调，不访问模型。
+run:
+  $system-one:
+    format: vercel
+    model: nace-ai/drex-max-v2
+    via: {$offline: {}}
+    input: 包裹已签收。
+    questions:
+      arrived: {boolean: 包裹已送达吗？}

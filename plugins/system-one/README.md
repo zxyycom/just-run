@@ -1,0 +1,163 @@
+# System One 决策请求
+
+用一份材料回答一道或多道题，按题目 ID 取回答案。先试一次离线检查：
+
+```powershell
+system-one examples locate | system-one -
+```
+
+返回 `mode: check` 后，按需选模型、检查输入，再决定是否发送。以下命令使用已启用的短命令；只有独立制品时用 `node system-one.mjs` 代替 `system-one`，保留同目录资源。Node.js 需要 24.18+。
+
+`@just-run/system-one@0.9.3` 在同一份 `jr.yaml` 中导出命令树和动作。[消费项目](#在-jr-项目中复用)无需源码。查本地模型、匹配、检查（不填 `account`）或用自定义通道发送，都可以不装 Magpie 和 Metrics。
+
+## 选模型和协议
+
+只查一项能力或比较评测时，用 `models` 和 `benchmarks`。已有材料和题目时，直接[按整份请求匹配](#按整份请求匹配)。
+
+```powershell
+system-one models --format vercel
+system-one models --input image --question locate --native
+system-one models google/gemini-decision-2
+system-one benchmarks
+```
+
+- `models` 查[本地适配目录](resources/models.json)。协议、模态或题型拼错时提示可选值；合法筛选没有匹配时返回 `models: []`。用 `global-jr plugin info models --kind action --alias system-one` 查[筛选契约](resources/schemas/models.schema.json)。
+- `--context` 要求网关窗口至少容纳指定 token 数，未知窗口不匹配。列表与型号详情都只返回满足条件的网关。
+- `--native` 查原生实现；`--question choice` 查单选，`multiChoice` 查多选。搭配 `locate` 时，`--input` 指定位目标。能判断图片内容的模型未必能框选。
+- 内置目录仅用型号名标识已适配的协议和能力，不提供供应商报价、窗口或评测数据，也不保证账户能用该型号。型号详情的 `gateways` 列出各协议的本机参数，`aaDecisionIndex` 给出可选的评测综合分。
+- `benchmarks` 列出评测体系，`benchmarks aa` 查汇总，加型号查分项和权重。返回值中，`metrics` 解释计分口径，`tasks` 对照能力分和实际表现。`adapted: false` 表示仅供比较。
+
+### 用本机快照补充窗口、价格和评测
+
+默认不需要快照。没有参数记录时，`gateways` 中对应协议的值为 `null`，`match` 仍返回路线，`contextTokens` 为 `null`。此时指定 `--context` 或 `filter.context` 会排除该路线。
+
+要按窗口筛选，将 `SYSTEM_ONE_MODELS_SNAPSHOT` 设为自己信任的本机 JSON 文件的绝对路径。下面是**合成示例**，不是供应商参数：
+
+```json
+{
+  "models": {
+    "baseten/bison-1": {
+      "gateways": {
+        "vercel": { "contextTokens": 37, "inputUsdPerMillionTokens": 0 },
+        "openrouter": { "contextTokens": 73 }
+      }
+    }
+  }
+}
+```
+
+运行 `system-one models baseten/bison-1 --context 38`，应只剩 `openrouter`，输入价为 `null`。不加筛选时，两条路线都显示，`vercel` 的显式零价保留。
+
+- `contextTokens` 是正整数；`inputUsdPerMillionTokens` 是每百万输入 token 的美元价，须为非负有限数。字段省略或填 `null` 均表示未知。快照不能增加型号、协议或改变题型能力。
+- 型号详情、带窗口筛选的列表及 `match` 读取参数文件。路径、JSON 或参数无效时会报错。普通列表、请求检查和发送不依赖此文件。
+- 评测单独用 `SYSTEM_ONE_AA_SNAPSHOT` 指定受信 AA 快照的绝对路径，格式见[合成样本](examples/benchmark.json)。未配置时，`benchmarks` 列表为空，`aaDecisionIndex` 为 `null`。两类快照都不会自动下载；请放在项目和分发包之外。
+
+## 按整份请求匹配
+
+运行 `system-one match request.yaml`，也可以直接试 `system-one examples locate | system-one match -`。只需 `input` 和 `questions`。已有单次文件里的 `model` 和 `format` 用于标记当前路线（`current`）。
+
+每条 `matches` 记录对应一个型号和协议。以[图文混合题](examples/match.yaml)为例：框选和评分各一道，`issues` 显式允许拆成三个独立判断。看 `conversions` 确认转换的题目，`upstreamQuestions` 应为 5。
+
+| 需要 | 输入字段 |
+| --- | --- |
+| 限定协议或已知窗口下限 | `filter.format`、`filter.context`，窗口单位为 token |
+| 只看全题原生或需要转换的路线 | `filter.native: true` 或 `false`；省略时两类都列出 |
+| 核对展开方式 | `details: true` 返回逐题计划和排除原因；没有匹配时默认给出原因 |
+
+用 `system-one schema match` 查完整契约。匹配只看本地目录和材料声明，不读附件、不验证账户。选定路线后去掉 `filter`，填好 `model` 和 `format` 再检查。
+
+## 检查单次输入
+
+[单次文件](examples/single.yaml)必填 `format`、`model`、`input` 和 `questions`。用 `system-one schema` 查完整契约。命令从调用目录读取文件，或用 `-` 读取标准输入。限一份 UTF-8 JSON 或 YAML，最多 1 MiB，使用唯一字符串键，不含标签、锚点或别名。
+
+| 任务 | 入口与判断 |
+| --- | --- |
+| 选择一项或多项 | `system-one schema choice`。默认单选，`limit` 指定上限。原生能力优先；显式指定 `fallback: boolean` 才允许逐项判断 |
+| 定位文本或媒体 | `system-one schema locate`。原文偏移按 UTF-16 计；[媒体示例](examples/media.yaml)演示图片框选和音视频候选秒区间 |
+| 判断、评分、提取、估计或预测 | `system-one examples <题型>` 生成单次输入；`system-one --help` 列出题型 |
+
+```powershell
+system-one request.yaml
+system-one check-media request.yaml
+```
+
+普通检查只核对声明。显式填写 `account` 时，Magpie 校验别名格式，不查账户状态。未安装 Magpie 时，`system-one schema` 返回的完整单次输入契约不含 `account`。
+
+返回的 `capability: registered` 表示本地已有适配；`unverified` 仅开放纯文本判断、单选和评分。按需在输入顶层设置：
+
+- `strict: true`：检查和发送都要求已登记的型号与协议组合。
+- `details: true`：按题目 ID 返回 `questionPlan`，显示原生、候选单选或逐项判断的展开方式。候选定位的 `none` 计入候选数，逐项判断时只作排除条件。
+
+### 检查附件与固定版本
+
+在 `input` 数组中写 `{file: parcel.png}`，将 `SYSTEM_ONE_MEDIA_ROOT` 设为素材目录的绝对路径。含附件时普通检查的 `requestBytes` 为 `null`。
+
+`check-media` 读取附件，检查路径、文件头和合计 64 MiB 上限，返回附件总字节数和编码后的 JSON 正文字节数。它不发送材料，也不解码媒体。执行时会重新读取和检查。
+
+默认使用执行时的文件内容。排队或重试时若要固定版本，在素材目录运行 `(Get-FileHash -Algorithm SHA256 -LiteralPath .\parcel.png).Hash`，把结果作为字符串写入该附件的 `sha256` 字段。
+
+普通检查和 `match` 只校验摘要格式。`check-media` 和 `run` 分别核对读到的原始字节；任一附件不符，整份请求在发送前停止。
+
+## 发送与读取答案
+
+单次命令通过本机 Magpie 发送。`format` 选择协议；`provider` 指定供应商，默认与协议同名。`system-one models --refresh` 会刷新 Magpie 路由，不调用模型。多个账户启用时，从 `jr-magpie accounts` 的结果选取 `account` 别名。
+
+**确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令会读取附件、发送材料，可能计费。
+
+- 按 `answers.<题目 ID>` 取答案，先区分 `type: refusal` 和正常结果。用 `system-one result choice` 查单题结构，或查[完整结果契约](resources/schemas/result.schema.json)。
+- `usage` 中缺失的用量或费用为 `null`。`elapsedMs` 不含 CLI 启动和统计写入时间。
+- `details: true` 增加分阶段耗时和紧凑 JSON 的 UTF-8 字节数。`transportMs` 包含整个发送回调；字节数包含附件编码，不能直接换算成线路流量。
+
+## 可选统计
+
+默认不记录。一次发送尝试结束后至多通知一个目标，按以下顺序选择：
+
+1. `SYSTEM_ONE_METRICS_DISABLED=1` 暂停所有统计。
+2. JR 项目可在 `via` 旁指定 `onAttempt: {$observe: {}}`。动作接收[脱敏统计](resources/schemas/attempt.schema.json)，返回值不参与判题。单次输入文件不接收回调。
+3. 未指定动作时，设置 `SYSTEM_ONE_METRICS_DB` 为受信的本机绝对路径即可启用 SQLite 记录。插件只在写入时加载 `@just-run/metrics`，向 [system_one_requests](resources/sql/system-one-requests.sql) 追加一行。独立命令已包含该库。
+
+`system-one metrics` 只显示本机配置，不检测依赖或打开数据库。查询和预检都不触发统计。观察动作失败、缺少可选包或写库失败只提示，不改判题结果、不换目标、不补发。
+
+记录只含路由、题型、计数、耗时、用量和结果状态。按 `via` 区分真实和模拟通道，行数不等于计费次数。缺失费用和用量为 SQL `NULL`，字节数仅在 `details: true` 时采集。
+
+## 从任意目录试用随包示例
+
+全局接入 `system-one` 并启用短命令后，在 PowerShell 中离线匹配和检查：
+
+```powershell
+$so = (global-jr project info system-one | ConvertFrom-Json).directory
+system-one match (Join-Path $so examples/match.yaml)
+system-one (Join-Path $so examples/single.yaml)
+```
+
+## 在 JR 项目中复用
+
+把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。以下两项均为 `optionalDependencies`：
+
+- `@just-run/magpie@0.1.2`：单次命令仅在 `run`、显式指定 `account` 的检查和 `models --refresh` 时需要。JR 动作可改用自己的通道。
+- `@just-run/metrics@0.1.0`：仅在写入本机 SQLite 时需要。使用 `onAttempt` 不需要它。
+
+两者都不用时，先在消费项目的 `pnpm-workspace.yaml` 中设置（pnpm 11.9.0）：
+
+```yaml
+ignoredOptionalDependencies:
+  - "@just-run/magpie"
+  - "@just-run/metrics"
+```
+
+运行 `global-jr add ./system-one.tgz --project .`。以 `system-one` 为依赖别名时，用 `system-one#cli/system-one` 挂载命令树，或直接调用动作：
+
+- `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
+- `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，此时结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
+- `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。单次命令的输入文件不接收 `via` 或 `onAttempt`。
+
+### 预览 Magpie 批次
+
+[模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)都使用 `$magpie.native`。System One 不预绑定它。请在消费项目中直接依赖 Magpie，并在 `jr.yaml` 的 `plugins` 下绑定 `magpie: {package: "@just-run/magpie"}`，再从该项目根目录运行：
+
+```powershell
+$so = (global-jr project info system-one --project . | ConvertFrom-Json).directory
+global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
+```
+
+预览输出两组输入，含材料，不执行动作。改用 `run` 会发送材料，可能计费。

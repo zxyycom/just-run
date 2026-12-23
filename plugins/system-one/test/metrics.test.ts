@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { expand } from "../../../src/request.ts";
+import type { Json } from "../../../src/model.ts";
+import { loadProject } from "../../../src/project.ts";
+import { createRuntime } from "../../../src/runtime.ts";
+import { examples, singleExample } from "../src/discovery.ts";
+import { commands } from "./cli.ts";
+import { gateway, offline } from "./offline.ts";
+
+const root = join(import.meta.dirname, "..");
+const manifest = join(root, "jr.yaml");
+const otherTable = readFileSync(new URL("./sql/other-owner.sql", import.meta.url), "utf8");
+const readAttempts = readFileSync(new URL("./sql/read-attempts.sql", import.meta.url), "utf8");
+
+function createSharedDatabase(file: string) {
+  using db = new DatabaseSync(file);
+  db.exec(otherTable);
+}
+
+function rows(file: string) {
+  using db = new DatabaseSync(file, { readOnly: true });
+  return db.prepare(readAttempts).all();
+}
+
+test("查询、预检和显式停记都不创建数据库", async t => {
+  const { dir } = await offline(t);
+  const database = join(dir, "metrics.sqlite");
+  const { query } = await commands(manifest, "system-one");
+  assert.deepEqual(await query("metrics"), { database, table: "system_one_requests", enabled: true });
+  await query("check-media", join(root, "examples/single.yaml"));
+  assert.equal(existsSync(database), false);
+  process.env.SYSTEM_ONE_METRICS_DISABLED = "1";
+  assert.equal((await query("metrics")).enabled, false);
+  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $offline: {} } } } }, registry);
+  await createRuntime(registry).run(task, "disabled");
+  assert.equal(existsSync(database), false);
+});
+
+test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区别于缺失且不保存业务原文", async t => {
+  const route = { provider: "vercel", on: true, pin: "sensitive-pin" };
+  const { dir } = await gateway(t, [route], () => Response.json({
+    answers: { "sensitive-id": { type: "boolean", probability: 1 } },
+    usage: { inputTokens: 13, outputTokens: 0 }, providerMetadata: { gateway: { cost: "0" } },
+    model: "sensitive-response",
+  }));
+  const database = join(dir, "metrics.sqlite");
+  createSharedDatabase(database);
+  const { query } = await commands(manifest, "system-one");
+  const file = join(dir, "sensitive-file.json");
+  await writeFile(file, JSON.stringify({
+    ...singleExample({ kind: "boolean" }), input: "sensitive-input", details: true,
+    questions: { "sensitive-id": { boolean: "sensitive-question" } },
+  }));
+  const result = await query("run", file);
+  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  registry.set("deny", { version: "local", plugin: { default: () => ({ answers: { arrived: { type: "refusal" } } }) } });
+  const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $deny: {} } } } }, registry);
+  await createRuntime(registry).run(task, "refusal");
+  const attempts = rows(database);
+  assert.equal(attempts.length, 2);
+  assert.notEqual(attempts[0].request_id, attempts[1].request_id);
+  assert.partialDeepStrictEqual({ ...attempts[0] }, {
+    outcome: "ok", stage: "done", provider: "vercel", via: "$magpie.native", question_types: '["boolean"]',
+    question_count: 1, upstream_questions: 1,
+    input_tokens: 13, output_tokens: 0, cost_usd: 0, request_bytes: result.requestBytes,
+    response_bytes: result.responseBytes, other_value: "unchanged",
+  });
+  assert.partialDeepStrictEqual({ ...attempts[1] }, { outcome: "refusal", cost_usd: null, request_bytes: null });
+  assert.equal(readFileSync(database).includes("sensitive-"), false);
+});
+
+test("JR 显式观察替代本机写库；预检和停记均不触发，统计故障不改成功或失败", async t => {
+  const { dir } = await offline(t);
+  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  const attempts: Json[] = [];
+  const warn = t.mock.method(console, "error", () => {});
+  const send = t.mock.fn((): object => { throw new Error("channel-failed"); });
+  send.mock.mockImplementationOnce(() => ({
+    answers: { arrived: { type: "boolean", probability: 1 } }, usage: { inputTokens: 7 },
+  }));
+  registry.set("send", { version: "local", plugin: { default: send } });
+  registry.set("observe", { version: "local", plugin: { default: async value => {
+    attempts.push(value);
+    throw new Error("private-observer-error");
+  } } });
+  const input = {
+    ...examples.boolean, account: "private-user", input: "private-input",
+    questions: { arrived: { boolean: "private-question" } },
+    via: { $send: {} }, onAttempt: { $observe: {} },
+  };
+  const runtime = createRuntime(registry);
+  const call = (id: string, action = "$system-one") =>
+    runtime.run(expand({ run: { [action]: input } }, registry), id);
+  await call("check", "$system-one.check");
+  assert.equal(attempts.length, 0);
+  assert.equal(send.mock.callCount(), 0);
+  const [row] = await call("ok");
+  assert.partialDeepStrictEqual(row.result, { usage: { inputTokens: 7 } });
+  await assert.rejects(call("fail"), /channel-failed/);
+  assert.equal(attempts.length, 2);
+  assert.partialDeepStrictEqual(attempts[0], {
+    via: "$send", stage: "done", outcome: "ok", usage: { inputTokens: 7 },
+  });
+  assert.partialDeepStrictEqual(attempts[1], { stage: "transport", outcome: "failed" });
+  assert.doesNotMatch(JSON.stringify(attempts), /private-|arrived|answers|channel-failed/);
+  assert.equal(warn.mock.callCount(), 2);
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls.map(call => call.arguments)), /private-/);
+  process.env.SYSTEM_ONE_METRICS_DISABLED = "1";
+  await assert.rejects(call("disabled"), /channel-failed/);
+  assert.equal(attempts.length, 2);
+  assert.equal(send.mock.callCount(), 3);
+  assert.equal(existsSync(join(dir, "metrics.sqlite")), false);
+});
+
+test("区分通道与解码失败；统计库不能写时不改变模型结果或重放发送", async t => {
+  const { dir } = await offline(t);
+  const database = join(dir, "metrics.sqlite");
+  createSharedDatabase(database);
+  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  const answers = { arrived: { type: "boolean", probability: 1 } };
+  const send = t.mock.fn((): object => ({ answers }));
+  send.mock.mockImplementationOnce(() => { throw new Error("sensitive-error"); });
+  send.mock.mockImplementationOnce(() => ({ answers: {}, usage: { inputTokens: 8 } }), 1);
+  registry.set("send", { version: "local", plugin: { default: send } });
+  const runtime = createRuntime(registry);
+  const run = (id: string) => runtime.run(expand({
+    run: { "$system-one": { ...examples.boolean, details: true, via: { $send: {} } } },
+  }, registry), id);
+  await assert.rejects(run("failed"), /sensitive-error/);
+  await assert.rejects(run("invalid"), /答案/);
+  const attempts = rows(database);
+  assert.deepEqual(attempts.map(row => [row.stage, row.outcome, row.input_tokens]), [
+    ["transport", "failed", null], ["decode", "failed", 8],
+  ]);
+  assert.equal(attempts[0].response_bytes, null);
+  assert.equal(typeof attempts[1].response_bytes, "number");
+  assert.equal(readFileSync(database).includes("sensitive-"), false);
+  process.env.SYSTEM_ONE_METRICS_DB = dir;
+  const warn = t.mock.method(console, "error", () => {});
+  assert.partialDeepStrictEqual((await run("success"))[0].result, { answers });
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(send.mock.callCount(), 3);
+});

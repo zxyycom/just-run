@@ -1,0 +1,11 @@
+# system-one examples/single.yaml 离线检查；system-one run examples/single.yaml 才经 Magpie 发送，可能计费。
+format: vercel
+model: google/gemini-decision-2
+input: 包裹于周二送达。外包装完好，里面的物品已完全损坏。
+questions:
+  arrived: {boolean: 包裹是否已经送达？}
+  issues:
+    choice: 包裹存在哪些问题？
+    options: {late: 延迟送达, packaging: 包装破损, contents: 物品损坏}
+    limit: 2
+    fallback: boolean

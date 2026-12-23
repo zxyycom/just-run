@@ -1,0 +1,6 @@
+{
+  "name": "system-one-review",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@just-run/magpie": "0.1.2" }
+}

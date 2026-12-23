@@ -18,6 +18,8 @@
 
 当获配次数、候选检查数或日志大小没有解释开销时，分开数父关系读取、互等取证、重试登记、接回名单和重复编码。[小规模调度调查](../records/investigations/261223-trace-local-scheduling-costs.md)记录的是优化前的实现，新旧探针分别在[对应提交](#复核历史样本)运行。
 
+若任务已经清理或等待者已经退出，按[生命周期对照](../records/investigations/261223-check-scheduling-lifetimes.md)分别检查重开前的落盘状态、清理实际访问的回执和在途工作仍持有的回调。只看重开后的任务数，会漏掉恢复时才清除的旧池和没有出现在任务表中的引用。
+
 [同池对照](../../tests/scheduling/contention.ts)先占满唯一一份 GPU，等所有动作都尝试后再归还。两组都应每人获配一次，最终占用归零。立即尝试组用 `attempts − grants` 计等待后的重试次数；排队组用 `attempts` 计登记次数。内核的候选检查另看 `checksIncludingInitial`。
 
 ```sh

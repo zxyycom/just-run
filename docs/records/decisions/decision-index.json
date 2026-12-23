@@ -61,7 +61,7 @@
       "261222-report-sampling-quality-separately": "sha256:9432c5f081f38ce4d7586316b552601385ad5773237fe2b5d022d822f9653bad",
       "261222-reuse-confirmed-r2-objects": "sha256:009210297e327f9eb41fbbcab7349ebbfe2c233e9a8faa911b1b5365a8de6f97",
       "261222-review-contributions-by-use-case": "sha256:fec2c05c7ff9a2215a7a64ee796d91cb4241e02059a8da080c86c874f898ea36",
-      "261222-use-core-queue-for-hosted-admission": "sha256:4547b7c7521a060b6dac140f5e009defaea94aab8a73ad5e3738682eb26e5ab8",
+      "261222-use-core-queue-for-hosted-admission": "sha256:2c8c57e36323872e817ba918f75850a13bc661726308014c9f100d79bb92f06f",
       "261223-control-executions-by-position": "sha256:75060b09d4a10ddd39c9c125bdd386c7bf1e08ababcda7bf04e6a2eaaf6640db",
       "261223-identify-tasks-across-executions": "sha256:4771a3d9af16f93ac5ecf368994c3f9745ede337e422e32f4c40f153302593ac",
       "261223-keep-everyday-testing-lightweight": "sha256:0927a0c6cd50f081b9be80eef812bfd12315525e47932e26425d59718685ccc4",

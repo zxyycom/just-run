@@ -16,17 +16,18 @@
 
 ### 用小输入区分重复工作
 
-- **是候选检查还是动作重试？** 用[同池对照](../../tests/scheduling/contention.ts)先占满一份 GPU，等所有动作都尝试后再归还。立即尝试组的 `attempts − grants` 是等待后重试次数，不计入内核的候选检查。排队组的 `attempts` 是登记次数。两组都要核对每人只获配一次和最终占用归零。
-- **是登记还是派发？** 每组让 A 持 GPU 等 CPU，B 反向，另有 C 能自行归还第二份 GPU。每组使用独立的两个池。只把一张无关 disk 票改为常驻，登记结果应不变；改为让 C 常驻，B 才会加入互等。单独计入[登记判断](../../vendor/scheduler-core/src/queue.ts)访问的持有者与复制的池数，`admissionChecks` 看不到这段开销。
-- **是竞争判断还是重试通知？** 让 n 份尚未接回的申请各要 n 个池各 1 份，每池余量 n。先让一个动作尝试每池增加 1 份，其余动作在同一修订各试一池。分别计候选检查、[生成依据](../../vendor/scheduler-core/docs/resources/state.md#等待立即调整的重试机会)时展开的净增池、JR 登记和最后退出时拆除的成员。再穿插无关池降额，分开计内核的超限检查、JR 匹配的通知键和实际唤醒次数。
-- **是行重放还是调度重建？** 固定终态，重复恢复、暂停同一空闲池，改变连续增量条数。分别观察[重放每条记录](../../src/store-snapshot.ts)读取的旧行引用和[重建内核](../../vendor/scheduler-core/src/state.ts)的次数。重开后继续按原票归还，核对补位顺序与候选检查。
-
-从 JR 根目录跑第一组，保留每档的两种申请方式：
+[同池对照](../../tests/scheduling/contention.ts)先占满唯一一份 GPU，等所有动作都尝试后再归还。两组都应每人获配一次，最终占用归零。立即尝试组用 `attempts − grants` 计等待后的重试次数；排队组用 `attempts` 计登记次数。内核的候选检查另看 `checksIncludingInitial`。
 
 ```sh
 node --input-type=module -e 'import { contention } from "./tests/scheduling/contention.ts";
 for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.log(await contention(n, queued))'
 ```
+
+以下对照需要另行计数，插桩位置见[历史样本](#复核历史样本)：
+
+- **互等登记**：每组用独立的 CPU、GPU 池。A 持 GPU 等 CPU，B 反向，C 能自行归还第二份 GPU。把无关的磁盘票改为常驻，B 仍能登记；改为让 C 常驻，B 才因互等被拒。单独计[登记判断](../../vendor/scheduler-core/src/queue.ts)访问的持有者数和复制的池数，`admissionChecks` 不含这段工作。
+- **重试通知**：取 n 个池，每池余量 n。n 份待接回的申请都要每池 1 份。首个动作尝试每池增 1，其余 n − 1 人在同一修订各试一池。分开计候选检查、[生成依据](../../vendor/scheduler-core/docs/resources/state.md#等待立即调整的重试机会)时读取的净增池项、JR 登记和最后一人退出时拆除的成员。另对照无关池降额，区分内核超限检查、JR 匹配的键和实际唤醒次数。
+- **增量恢复**：交替暂停和恢复同一空闲池，固定终态，只改变增量条数。分别计[每条增量](../../src/store-snapshot.ts)读取的旧行引用和[重建内核](../../vendor/scheduler-core/src/state.ts)的次数。重开后按原票归还，核对补位顺序与候选检查。
 
 ### 何时重查调度策略
 
@@ -34,23 +35,32 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 
 | 现象 | 区分原因的对照 | 什么结果值得改 |
 | --- | --- | --- |
-| 大额申请一直等 | 两张原票各占一份 GPU，队首要两份。轮流归还再立即取回，或先让两人都归还 | 前者从未凑齐两份；后者若仍被越过，检查[队序](../../vendor/scheduler-core/docs/resources/state.md#动态排队)。承诺等待上限前，先比较预留会闲置多少额度 |
+| 大额申请一直等 | 两张原票各占一份，GPU 已满。队首只缺两份 GPU。轮流归还再立即取回，或先让两人都归还 | 前者从未凑齐两份；后者若仍被越过，检查[队序](../../vendor/scheduler-core/docs/resources/state.md#动态排队)。承诺等待上限前，先比较预留会闲置多少额度 |
 | 一次归还引起多次重试 | 两人同时等一份 GPU，第一人收到通知后放弃，第二人仍要能取用 | 仅通知第一人可能再也没有下一次归还。目标固定时对照[排队](../plugins/usage.md#占用失败与接续)，区分动作重试和内核重新检查 |
-| 停滞组漏列小票 | 五张票各持 2、2、1、1、1 份，都等第六张；第六张要前者归还 4 份。比较 2+2 与 2+1+1 | [同步判据](../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)能发现停滞，但不保证找全替代组合。需要按票穷举归因时，单独评估按需诊断成本 |
+| 停滞组漏列小票 | 五张票分持 2、2、1、1、1 份 GPU，都等第六张的 CPU；第六张要 4 份 GPU。全部登记后把 GPU 容量从 14 降到 7 | [同步判据](../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)在此例能找到 2+2，却漏掉 2+1+1。需要穷举替代组合时，单独评估按需诊断成本 |
 | 长期运行后恢复变慢 | 分别增加未确认占用和连续增量。核对[确认释放](../../tests/hosting/instance-usage.test.ts)后仍存活的监听、差异比较取行、重放取行和索引重建 | 旧票还在不代表监听泄漏；只有行重放超出预算且是主因时才改区间读取 |
-
-**复核历史样本**：在 JR 根用以下命令找对照报告和同目录脚本。复跑源码插桩时，按对应提交取 JR 和子模块，保留报告指定的本地基线历史。
-
-- 七类场景（内核 `219cf0d`）：`git show f5565c3:changes/optimize-scheduling-edge-cases/resources/scenarios.md`。例如 16 人争一份额度，共重试 136 次；固定 85 行重放 16 条增量，取旧行 1,360 次，内核只在终态重建一次。
-- 登记、许可、重试（内核 `49430b8`）：`git show 6a19703:changes/rewrite-scheduling-impacts/resources/delivery-cost.md`。同目录还有 `registration-cost.md` 和 `propagation.md`。分别看模拟票次、求值位置和监听成员，三者不能相加或换算成耗时。
 
 ### 批量控制和改边
 
-**共享许可**：让 A 和 B 都需要按需工作 W，W 之后接一条按需工作链。反复暂停、恢复 A，对照 B 始终放行与始终暂停。分开统计[许可传播](../../vendor/scheduler-core/docs/resources/relations.md#保存恢复与成本)预先收集的位置、求值位置和实际读边。再反转链首的一条边，另计改图和恢复时维护层号的成本。
+**共享许可**：A、B 共用以 W 开头的按需工作链。反复暂停、恢复 A，对照 B 始终放行与始终暂停。分别计[许可传播](../../vendor/scheduler-core/docs/resources/relations.md#保存恢复与成本)求值的位置数和实际读取的边数。另加 B → X，在 X → W 和 W → X 间反复换向，单独计改图和恢复时维护层号的成本。
 
 **内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。
 
 **另做宿主成本对照时**，参照[执行控制测试](../../tests/scheduling/host-executions.test.ts)准备两个相同的隔离环境，暂停资源池并等全部任务入队。一边用 `controlExecutions` 一次暂停 K 项，另一边用 `control` 逐项暂停 K 次。重开后核对只有目标项暂停、插件未运行，再比较回执条数、编码字节、通知和保存次数。逐项操作有 K 次独立受理，不能替代多选的整体校验和按操作号重放。
+
+### 复核历史样本
+
+在 JR 根目录查看七类边界场景与实测结果，以及互等登记、许可传播和重试通知的专项对照。提交号定位报告，实测版本、基线和插桩命令以各报告为准。复跑需保留对应的 JR 和内核 Git 历史。
+
+```sh
+git show f5565c3:changes/optimize-scheduling-edge-cases/resources/scenarios.md
+git show f5565c3:changes/optimize-scheduling-edge-cases/resources/findings.md
+git show 6a19703:changes/rewrite-scheduling-impacts/resources/registration-cost.md
+git show 6a19703:changes/rewrite-scheduling-impacts/resources/propagation.md
+git show 6a19703:changes/rewrite-scheduling-impacts/resources/delivery-cost.md
+```
+
+比较同一组输入下的模拟票次、求值位置数或监听成员数。这些计数不能换算成端到端耗时。
 
 ## 测量交接与绑定成本
 

@@ -4,7 +4,7 @@
 
 ## 起因
 
-[托管任务控制](261223-hosted-task-control.md)把共同提交、一次选择和持续限制分开了。现在单独暂停 A 已经能得到正确的结果，但如果 A 和 B 共用上传 W，B 仍允许 W 执行，为什么还要重新检查 W 的所有下游？
+[托管任务控制](261223-hosted-task-control.md)把共同提交、一次选择和持续限制分开了。A 和 B 共用上传 W，暂停 A 后 B 仍允许 W 执行。既然 W 的许可没变，为什么还要重新检查它的所有下游？
 
 维护者希望先按结果确定重写范围。范围大时从设计重新实现，旧版只按能力选用，既不因已有实现而保留结构，也不因重写而丢掉有价值的优化。
 
@@ -13,19 +13,17 @@
 起初怀疑内核缺一份统一的“受影响对象”清单。小案例却表明，同一个变化至少有三种问法：
 
 - **哪些事实必须保存？** A 已手动暂停，再加一份插队等待，即使当前许可没变，也得记住两个来源。否则重启后解除手动暂停就会误放行。
-- **回答这个问题必须读谁？** 新票 C 要登记，应该顺着它缺的池找持有者。只等 C 的人未必影响 C；但[旧版登记重放](../../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)还要判断归还 C 能否单独放行其他持有者，方向恰好相反。
+- **判断互等要读谁？** C 要登记时，顺着它缺的池找持有者。只等 C 的人未必影响 C；而[重放旧登记](../../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)可能还要反查：单独归还 C 的原占用，能否放行另一张持有资源的票？
 - **谁应该得到消息？** A 要 CPU 和 GPU，但还没接回。CPU 降额使 A 不能参与竞争，GPU 的实际用量没变，等待 GPU 的 B 却已有理由重试。反过来，通知 B 不等于 B 已获配，也不保证它还想申请。
 
 三者若混成一张表，要么遗漏来源或通知，要么把每次局部操作都扩大到全部可达对象。[前期实验](../investigations/261223-study-dynamic-relation-costs.md)也发现，取下一项和列出全部原因有不同的计算成本。
 
 ## 结论与去向
 
-`rewrite-scheduling-impacts` 分开处理三条路径，保留[原票、队序与宿主交付分工](../decisions/261222-use-core-queue-for-hosted-admission.md)。下列数字是特定小样本的访问次数，不是耗时倍率。[保存与恢复](../decisions/261219-checkpoint-host-state-with-deltas.md)按独立成本判断。
+`rewrite-scheduling-impacts` 保留[原票、队序与宿主交付分工](../decisions/261222-use-core-queue-for-hosted-admission.md)，按问题分别确定影响范围：
 
-**互等登记沿短缺池查找持有者**。[内核](../../../vendor/scheduler-core/src/queue.ts)从新票出发，完整诊断和旧版重放另选起点。16 组独立互等，逐组登记第二张票时，进入模拟的票次从 272 降到 32；改为共用紧缺池，两版都是 272。缩小范围要付出维护持有者反查和常驻小计的代价。[等量转交](../../../vendor/scheduler-core/docs/resources/state.md#诊断停滞)即使不改变总用量，也可能改变互等判断。
+- **互等登记**：内核沿短缺池找能影响新申请的持有者。独立组可以跳过，共用紧缺池时仍可能查遍所有组。[等量转交给常驻票](../../../vendor/scheduler-core/docs/resources/state.md#诊断停滞)虽不改总用量，却可能堵住原本能自行归还的出口。
+- **共享许可**：只改暂停来源时，内核[按最终许可传播](../../../vendor/scheduler-core/docs/decisions/261223-propagate-final-permissions.md)。B 仍支持按需工作 W，暂停 A 就查到 W 为止；最后一路许可消失，才继续查 W 的下游。JR 为实际变动的工作固定[控制顺序](../../testing/scheduling.md#验证保存和恢复)，使重启前后同样的操作得到相同快照。
+- **重试通知**：仅因竞争被拒时，内核给出[本次拒绝的依据](../../../vendor/scheduler-core/docs/decisions/261223-explain-usage-retries.md)，JR 匹配变化并通知一次。GPU 余量 2，第一张票要 1 份，已能挡住增 2；第二张再要 1 份，才挡住增 1。撤掉第二张的申请后，[增 1 的动作应收到重试通知](../../testing/scheduling.md#选择准入场景)。实际获配仍看[再次尝试或排队的结果](../../plugins/usage.md#占用失败与接续)。
 
-**只改暂停来源时，许可翻转才继续传播**。A、B 共用一条长 16 的按需工作链，连续切换 A 的暂停 16 次。B 始终放行时，求值从 272 次降到 32 次；只有 A 能支持时仍是 272 次。[求值顺序](../../../vendor/scheduler-core/docs/decisions/261223-propagate-final-permissions.md)可从需求边重建，但反复改向链首会抬高整条链的层号。JR 按最终变动的工作键固定[控制增量顺序](../../../tests/scheduling/recover.test.ts)，使临时关系退出后，重启与连续运行得到相同快照。
-
-**内核解释拒绝，JR 负责通知**。[竞争依据](../../../vendor/scheduler-core/docs/decisions/261223-explain-usage-retries.md)既按池共享，也按贡献者共享。16 份申请都跨 16 池，同一修订内先试全部池、其余 15 人再各试一池。新旧实现都只检查 16 次候选；若只为首池保留贡献者，随后取证就要重查。代价是不同修订的登记可能同时留存，最后一人退出也可能要拆整组登记。
-
-跨修订只按池名复用旧依据会漏通知：余量 2 时，第一份申请竞争 1 份，足以挡住增 2；第二份申请再竞争 1 份，才足以挡住增 1。[撤掉第二份](../../../tests/scheduling/quota-usage.test.ts)，增 1 的动作必须能重试。仍按[立即尝试和排队](../../plugins/usage.md#占用失败与接续)分别验收。若要改变同池通知范围或互等归因，先复核[边界样本](../../development/performance.md#何时重查调度策略)。
+重议时，按[历史样本](../../development/performance.md#复核历史样本)对照局部访问节省与索引维护、改边和监听清理成本。改变同池通知范围或互等归因前，先看[边界样本](../../development/performance.md#何时重查调度策略)。[保存与恢复](../decisions/261219-checkpoint-host-state-with-deltas.md)单独评估。

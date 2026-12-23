@@ -72,7 +72,7 @@ try {
 }
 const full = await readSnapshot(config.state);
 assert.equal(full.format, 1);
-assert.equal(full.scheduler.admissionVersion, 2);
+assert.equal(full.scheduler.admissionVersion, 3);
 assert(full.tasks.some((row: unknown) => object(row) && row.status === "running" && row.run), "对照组必须保留在途票");
 assert.equal(await history(), "发a;发b;");
 
@@ -124,7 +124,7 @@ async function rejectSnapshot(name: string, data: Record<string, unknown>, reaso
   await rejectedStart({ ...config, state }, reason);
 }
 await rejectSnapshot("legacy", {
-  ...full.data, scheduler: { ...full.scheduler, admissionVersion: 1 },
+  ...full.data, scheduler: { ...full.scheduler, admissionVersion: 2 },
 }, /调度快照准入版本不支持/);
 console.log("回退主文件、非法 init、缺失 faults 和旧调度版本均拒绝启动，磁盘现场未改");
 
@@ -212,10 +212,10 @@ try {
 }
 const complete = await readSnapshot(base);
 assert.equal(complete.format, 1);
-// 只去掉待激活队首 d 的位置，保留有效的内核快照及两项宿主计划。
+// 内核将队首 d 结算出队，宿主计划仍保留两项未结算的位置。
 // 未绑定位置不能在激活时被悄悄补回队尾。
 const incomplete = createScheduler({}, complete.scheduler);
-incomplete.discard("Q", "d");
+incomplete.outcomes([{ batchId: "Q", id: "d", ok: false }]);
 assert.deepEqual(incomplete.admissionQueue().entries.map(row => row.id), ["c"]);
 await rejectSnapshot("missing-position", {
   ...complete.data, scheduler: incomplete.snapshot(),

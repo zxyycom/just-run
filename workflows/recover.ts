@@ -66,7 +66,8 @@ async function restart() {
   assert.deepEqual(events.slice().sort(), ["键:A", "键:B", "键:C", "发:A"].sort());
 
   const { admissionVersion, ...legacy } = queue.snapshot();
-  assert.equal(admissionVersion, 2);
+  assert.equal(admissionVersion, 3);
+  assert.throws(() => createScheduler({}, { ...legacy, admissionVersion: 2 }), /调度快照准入版本不支持/);
   assert.throws(() => createScheduler({}, legacy), /调度快照准入版本不支持/);
   const policies = legacy.policies.map(row => ({ ...row, policy: { ...row.policy, priority: 0 } }));
   assert.throws(() => createScheduler({}, { ...legacy, admissionVersion, policies }), /\/schedule\/priority/);
@@ -146,6 +147,51 @@ async function sharedPause() {
   queue.unblock("B");
   assert.equal((await remaining)[0].result, 1);
   console.log("恢复当轮退出：仅恢复 B 后开始", starts, "次");
+}
+
+async function lateDemand() {
+  const queue = createScheduler({ immediate: 1, nested: 1, queued: 1 });
+  const entered = Promise.withResolvers<void>();
+  const proceed = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const runtime = createRuntime(new Map<string, Binding>([
+    ["work", { version: "1", slots: ["/child"], plugin: {
+      key: () => 1,
+      async default(input, ctx) {
+        events.push("parent");
+        entered.resolve();
+        await proceed.promise;
+        assert(object(input));
+        const immediate = ctx.setUsage({ immediate: 1 });
+        assert(!immediate.ok && immediate.paused);
+        await Promise.all([ctx.call(input.child), ctx.requestUsage({ queued: 1 }, { id: "later" })]);
+        events.push("grant");
+        return null;
+      },
+    } }],
+    ["leaf", { version: "1", uses: { nested: 1 }, plugin: { default() { events.push("leaf"); return null; } } }],
+  ]), [], queue);
+  const task = { ...job("p"), input: { child: { $leaf: null } } };
+  const first = runtime.run([task], "A");
+  await entered.promise;
+  queue.pause("A", "p");
+  proceed.resolve();
+  await setImmediate();
+  assert.deepEqual(queue.usage(), { immediate: 0, nested: 0, queued: 0 });
+  assert.deepEqual(queue.admissionQueue().entries.map(row => row.status), ["paused", "paused"]);
+  queue.pauseLimit("queued", true);
+  const stop = new AbortController();
+  const peer = assert.rejects(runtime.run([task], "B", stop.signal), /取消/);
+  await setImmediate();
+  assert.deepEqual(events, ["parent", "leaf"], "B 后加入也能支持已有子调用");
+  stop.abort();
+  await peer;
+  queue.pauseLimit("queued", false);
+  await setImmediate();
+  assert.equal(queue.usageRequests()[0].status, "paused", "B 退出后只剩暂停中的 A");
+  queue.resume("A", "p");
+  await first;
+  assert.deepEqual(events, ["parent", "leaf", "grant"]);
 }
 
 async function cancelQueued() {
@@ -360,6 +406,7 @@ try {
   await restart();
   await pause();
   await sharedPause();
+  await lateDemand();
   await cancelQueued();
   await recoverRequest();
   await cancelRunning(false);

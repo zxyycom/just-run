@@ -60,16 +60,16 @@ export function isUnsettledCall(status: unknown) {
   return status === "queued" || status === "running" || status === "unconfirmed";
 }
 
-export type CallWaiter = Pick<Invocation, "callId" | "path" | "signal"> & { root: boolean };
+export type CallWaiter = Pick<Invocation, "callId" | "path" | "signal"> & { root: boolean; parent?: string };
 export type RecoveredCall = Pick<Invocation, "callId" | "path" | "action" | "rejectQueued"> & {
   version: string; status: CallStatus;
 };
 
 export interface Dispatch {
   initialKey?(batchId: string, id: string): string | undefined;
+  withdrawDemand?(batchId: string, id: string): void;
   withdrawInitial?(callId: string): boolean;
   disposeBatch?(batchId: string): void;
-  linkBatch?(batchId: string, parent: string[]): void;
   unconfirmed?(callId: string): void;
   policyFor?(batchId: string, schedule: ResourcePolicy): ResourcePolicy;
   registeredPolicy?(batchId: string): ResourcePolicy | undefined;

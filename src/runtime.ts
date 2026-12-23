@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { asJson, digest, nested, preflight, slotResults, validate } from "./bindings.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
-  compose, isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type CallWaiter, type CliContext, type Context, type Dispatch,
+  compose, isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type CliContext, type Context, type Dispatch,
   type Invocation, type Json, type Lease, type Load, type Registry, type Schedule, type Task,
 } from "./model.ts";
 import { rejectRelations } from "./relations.ts";
@@ -152,7 +152,6 @@ export function createRuntime(
       delete prior?.deferred;
     }
     record.childBatchOf = owner;
-    if (record.origin) dispatch?.linkBatch?.(record.callId, record.origin.path);
     const group = batch(owner);
     (group.children ??= new Set()).add(record.callId);
     delete group.deferred;
@@ -219,8 +218,9 @@ export function createRuntime(
     return positions.get(JSON.stringify([batchId, id]))?.call?.state.status;
   }
 
-  // 恢复时只有独占原位置才有权撤票。按真实结算路径一并释放共享键。
+  // 停止意向已保存、取消可能尚未送达：先撤下本位置的需求，只有独占原位置才有权撤票。
   function restoreStop(batchId: string, task: Task, bindings: Registry) {
+    dispatch?.withdrawDemand?.(batchId, task.id);
     const at = JSON.stringify([batchId, task.id]);
     const position = positions.get(at);
     if (!position?.call) return;
@@ -234,48 +234,6 @@ export function createRuntime(
     if (!dispatch?.withdrawInitial?.(record.callId)) return;
     finish(record, "cancelled");
     return record.state;
-  }
-
-  // 票据和嵌套位置归原单，但暂停看实际等待者。共享调用运行中仍可能有人加入或退出。
-  type Waiter = Omit<CallWaiter, "callId">;
-  type Audience = {
-    waiters: Map<Waiter, { count: number; leave: () => void }>;
-    children: Set<(waiter: Waiter, add: boolean) => void>;
-  };
-  const audiences = new WeakMap<Call, Audience>();
-  function watch(record: Call, parent: Call | undefined, direct: Waiter) {
-    const observe = dispatch?.watch;
-    if (!observe) return;
-    const source = parent && audiences.get(parent);
-    if (!source && !record.key) return;
-    const group: Audience = audiences.get(record) ?? { waiters: new Map(), children: new Set() };
-    audiences.set(record, group);
-    // 同一等待位置沿多条路径到达同一子调用时只登记一次。
-    const change = (waiter: Waiter, add: boolean) => {
-      const link = group.waiters.get(waiter);
-      if (add) {
-        if (link) { link.count++; return; }
-        if (waiter.signal.aborted) return;
-        // 继承的等待者也可能带两个路径段，但只有直接根调用可接管宿主的排队位置。
-        const leave = observe({ callId: record.callId, path: waiter.path, signal: waiter.signal, root: direct.root });
-        group.waiters.set(waiter, { count: 1, leave });
-      } else {
-        if (!link || --link.count) return;
-        link.leave();
-        group.waiters.delete(waiter);
-      }
-      for (const child of group.children) child(waiter, add);
-    };
-    if (source) {
-      source.children.add(change);
-      for (const waiter of source.waiters.keys()) change(waiter, true);
-      return () => {
-        source.children.delete(change);
-        for (const waiter of source.waiters.keys()) change(waiter, false);
-      };
-    }
-    change(direct, true);
-    return () => change(direct, false);
   }
 
   function release(batchId: string, ephemeral: boolean) {
@@ -809,10 +767,10 @@ export function createRuntime(
         const { state } = record;
         if (state.status === "unconfirmed") throw new UnconfirmedCall(location + "：调用结果待核对，不能重新发起调用");
         if (active.has(record) || state.status === "queued" || state.status === "running") {
-          const result = join(record, signal, child => execute(record, child));
-          const leave = record.key || ancestors.length ? watch(record, ancestors.at(-1), { path, signal, root }) : undefined;
-          const work = leave ? result.finally(leave) : result;
+          // 先登记需求再开工。求键时尚无父调用，位置本身提出需求；组合子批只报告直接父调用。
+          const leave = dispatch?.watch?.({ callId: record.callId, parent: ancestors.at(-1)?.callId, path, signal, root });
           try {
+            const work = join(record, signal, child => execute(record, child));
             if (linked && checkpoint) return (await Promise.all([work, save()]))[0];
             return await work;
           } catch (cause) {
@@ -826,6 +784,8 @@ export function createRuntime(
               throw error;
             }
             throw cause;
+          } finally {
+            leave?.();
           }
         }
         if (state.status === "cancelled") throw new Error(location + "：原调用已取消");

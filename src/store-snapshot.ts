@@ -46,7 +46,7 @@ export function prepareSnapshot(data: Record<string, unknown>, previous?: Snapsh
         }
         rows.push("]");
         if (plans) prefix = { plans: item.slice(), end: rows.length, digest: createHash("sha256").update(rows.join("")) };
-      } else if (object(item) && ["catalog", "scheduler", "state", "faults", "triggers", "engine"].includes(name)) {
+      } else if (object(item) && ["catalog", "scheduler", "state", "relations", "faults", "triggers", "engine"].includes(name)) {
         fields(item, label);
       } else {
         rows.push(label + JSON.stringify(item));

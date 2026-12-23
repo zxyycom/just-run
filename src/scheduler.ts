@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { waiting as isWaiting } from "../vendor/scheduler-core/src/model.ts";
 import { State, type Change, type Commit, type Entry, type Ticket, type Uses, type QueuedUsage, type QueueRef,
   type Task as CoreTask } from "../vendor/scheduler-core/src/state.ts";
+import { Relations, type RelationObject, type RelationResult } from "../vendor/scheduler-core/src/relations.ts";
 import { nested } from "./bindings.ts";
 import { isStringArray, object, plainObject, type Admission, type CallStatus, type CallWaiter, type Dispatch, type Invocation,
   type Json, type Lease, readQuotas, type Quotas, type RecoveredCall, type Registry, type ResourcePolicy, type Schedule, type Task,
@@ -19,17 +20,16 @@ type LeaseResult = {
 };
 type Origin = Pick<Invocation, "batchId" | "id" | "path" | "action">;
 type Item = Origin & (
-  | { kind: "staged"; via?: string[] }
+  | { kind: "staged" }
   | { kind: "call"; version: string }
   | { kind: "external"; version: string; external: External }
 );
 type CallItem = Extract<Item, { kind: "call" }>;
-type QueueTarget = Pick<Origin, "batchId" | "id"> & { status: CallStatus | undefined; mode: "order" | "pause" };
 export type QueueReference = Pick<Origin, "batchId" | "id"> & { key: string } &
   ({ kind: "start" } | { kind: "usage"; run: string; requestId: string });
 type Move = { target: QueueReference } & ({ before: QueueReference } | { after: QueueReference });
 const unbound = "awaiting-call";
-const admissionVersion = 2;
+const admissionVersion = 3;
 
 export function checkAdmissionVersion(snapshot: Record<string, unknown>) {
   if (snapshot.admissionVersion !== admissionVersion) throw new Error("调度快照准入版本不支持");
@@ -65,9 +65,18 @@ function readLease(input: unknown) {
 
 type Policy = ResourcePolicy & { limits: Quotas };
 type Batch = ReturnType<typeof compileResourcePolicy> & { policy: Policy };
-type Position = { key: string; path: string[]; ready: boolean };
-type Waiters = { total: number; ready: number; roots?: Set<string[]> };
 type Pool = { limit: number; used: number };
+type Position = Pick<Origin, "batchId" | "id">;
+type Control = { batchId: string; id?: string; source?: string; until?: readonly Position[]; remove?: boolean };
+
+function scope(batchId: string, id?: string) {
+  return JSON.stringify(id === undefined ? [batchId] : [batchId, id]);
+}
+
+function position(at: string): Position {
+  const [batchId, id] = JSON.parse(at);
+  return { batchId, id };
+}
 
 function include<T>(index: Map<string, Set<T>>, name: string, value: T) {
   let group = index.get(name);
@@ -83,7 +92,7 @@ function exclude<T>(index: Map<string, Set<T>>, name: string, value: T) {
 }
 
 function scopes([batchId, id]: string[]) {
-  return [JSON.stringify([batchId]), JSON.stringify([batchId, id])];
+  return [scope(batchId), scope(batchId, id)];
 }
 
 function remaining({ limit, used }: Pool) {
@@ -117,16 +126,14 @@ export function createScheduler(
   const sharedNames = Object.freeze(Object.fromEntries(shared.map(([name, pool]) => [name, pool.limit])));
   const batches = new Map<string, Batch>();
   const items = new Map<string, Item>();
-  // 清理和查询只认原调用；暂停和恢复还要考虑其他批次的当前等待位置。
+  // 归属索引只认原调用。批次、位置与实际工作之间的需求和限制由内核保存。
+  const graph = snapshot ? Relations.restore(snapshot.relations) : new Relations();
+  const locations = new Map<string, Set<string>>();
+  const slots = new Map<string, string>();
   const owners = new Map<string, Set<string>>();
   let handoff: ((batchId: string, id: string) => void) | undefined;
   let dispatchHolds = 0;
-  const watching = new Map<string, Set<Position>>();
-  // 每批单独清理，undefined 代表暂停整个批次，其他成员是单项暂停。
-  const blocked = new Map<string, Set<string | undefined>>();
-  const parents = new Map<string, string[]>();
   const pausedPools = new Set<string>();
-  const waiters = new Map<string, Waiters>();
   const pending = new Map<string, (PromiseWithResolvers<Ticket> & { resident: boolean }) | "external">();
   let externalActive = 0;
   let lastGrantRevision = 0;
@@ -157,11 +164,14 @@ export function createScheduler(
 
   function register(key: string, item: Item) {
     items.set(key, item);
+    if (item.kind === "staged") slots.set(scope(item.batchId, item.id), key);
     for (const scope of scopes(item.path)) include(owners, scope, key);
   }
 
   function unregister(key: string) {
-    for (const scope of scopes(items.get(key)!.path)) exclude(owners, scope, key);
+    const item = items.get(key)!;
+    if (item.kind === "staged") slots.delete(scope(item.batchId, item.id));
+    for (const scope of scopes(item.path)) exclude(owners, scope, key);
     items.delete(key);
     latest.delete(key);
   }
@@ -171,16 +181,23 @@ export function createScheduler(
     for (const [key, { kind, batchId, id, action }] of items) yield { key, kind, batchId, id, action };
   }
 
-  // 仅登记位置，不求键、不声明占用。两种前置都限制相对次序；是否成功、能否
-  // 发起真实调用由宿主按业务项确认，不能从共享调用的内核结算推断。
+  // 批次是旧整批暂停的来源，不是控制列表。求键前只排位置，位置得到确认后才有真实工作。
   function stage(batchId: string, tasks: readonly Task[], { relations }: Schedule) {
+    const batch = scope(batchId);
     const add: CoreTask[] = tasks.map(() => ({ id: randomUUID(), requires: [unbound] }));
-    if (relations) {
-      const slots = new Map(tasks.map(({ id }, i) => [id, add[i]]));
-      for (const [id, relation] of Object.entries(relations)) {
-        slots.get(id)!.observes = Array.from(predecessors(relation), edge => slots.get(edge.id)!.id);
+    const keys = new Map(tasks.map(({ id }, i) => [id, add[i].id]));
+    const positions = tasks.map(({ id }, i) => {
+      const row: RelationObject = { id: scope(batchId, id), onDemand: true };
+      if (relations && Object.hasOwn(relations, id)) {
+        const relation = relations[id];
+        row.dependsOn = relation.dependsOn?.map(name => scope(batchId, name));
+        row.observes = relation.observes?.map(name => scope(batchId, name));
+        add[i].observes = Array.from(predecessors(relation), edge => keys.get(edge.id)!);
       }
-    }
+      return row;
+    });
+    graph.edit({ add: [{ id: batch }, ...positions], needs: positions.map(({ id }) => ({ from: batch, to: id })) });
+    locations.set(batchId, new Set(positions.map(row => row.id)));
     const commit = state.edit({ add });
     for (const [i, { id, action }] of tasks.entries()) {
       register(add[i].id, { kind: "staged", batchId, id, action, path: [batchId, id] });
@@ -188,70 +205,144 @@ export function createScheduler(
     publish(commit);
   }
 
-  function initialKey(batchId: string, id: string) {
-    for (const key of targets(batchId, id)) if (items.get(key)!.kind === "staged") return key;
+  function validatePlan(batchId: string, tasks: readonly Task[], { relations }: Schedule) {
+    const batch = scope(batchId);
+    if (!graph.has(batch) || locations.get(batchId)?.size !== tasks.length) throw new Error(batchId + "：调度位置与计划不符");
+    for (const { id } of tasks) {
+      const at = scope(batchId, id);
+      if (graph.settled(at) !== undefined) continue;
+      const relation = relations && Object.hasOwn(relations, id) ? relations[id] : undefined;
+      const remaining = graph.prerequisites(at);
+      for (const kind of ["dependsOn", "observes"] as const) {
+        const expected = (relation?.[kind] ?? []).map(name => scope(batchId, name)).filter(key => {
+          const ok = graph.settled(key);
+          if (kind === "dependsOn" && ok === false) throw new Error(at + "：成功前置已失败");
+          return ok === undefined;
+        });
+        if (!isDeepStrictEqual(expected, remaining[kind])) throw new Error(at + "：调度前置与计划不符");
+      }
+      if (!isDeepStrictEqual(graph.needers(at), [batch])) throw new Error(at + "：调度位置与原批次不符");
+    }
   }
 
-  // 合并到仍在队的共享调用时，同一业务后继可能经多个前置等同一张票。
-  // 只为发生合并的后继保留每条边原属的项名，退出某个等待位置时仅撤它的边。
-  function redirect(key: string, change: { kind: "discard" } | { kind: "merge"; target: string } | { kind: "detach"; path: string[] }) {
-    const replacement = change.kind === "merge" ? change.target : undefined;
-    const departing = change.kind === "detach" ? change.path : undefined;
+  function initialKey(batchId: string, id: string) {
+    return slots.get(scope(batchId, id));
+  }
+
+  // 业务前置始终引用原位置。只给仍在队的后继交付本次变化的一条排位边；
+  // 两个前置共享同一申请时按次数增减，不复制整列，也不用保存第二份边来源表。
+  function bindOrder(at: string, prior: string, replace?: string, detach = false) {
     const update = [];
-    const sources = [];
-    for (const source of state.query({ observes: key })) {
-      const item = items.get(source)!;
-      if (item.kind !== "staged" || (departing && item.batchId !== departing[0])) continue;
-      const before = state.get(source)!.task.observes;
-      const observes: string[] = [];
-      const names: string[] | undefined = replacement || item.via ? [] : undefined;
-      for (const [i, target] of before.entries()) {
-        const name = item.via?.[i] ?? items.get(target)!.id;
-        const next = target === key && (!departing || name === departing[1]) ? replacement : target;
-        if (!next) continue;
-        observes.push(next);
-        names?.push(name);
-      }
-      if (departing && observes.length === before.length) continue;
-      update.push({ id: source, observes });
-      if (names) sources.push({ item, names });
+    for (const next of graph.successors(at)) {
+      const id = slots.get(next);
+      if (id) update.push({ id, observes: { remove: [prior], ...(replace && { add: [replace] }) } });
     }
-    if (departing && !update.length) return;
-    const commit = state.edit({ update, remove: departing ? [] : [key] });
-    for (const { item, names } of sources) item.via = names;
-    if (!departing) unregister(key);
+    if (detach && !update.length) return;
+    const commit = state.edit({ update, remove: detach ? [] : [prior] });
+    if (!detach) unregister(prior);
     publish(commit);
   }
 
-  function discard(batchId: string, id: string) {
-    const key = initialKey(batchId, id);
-    if (key) redirect(key, { kind: "discard" });
-  }
-
-  // 子批独立记账，但停发仍受组合所在的原位置控制。恢复时运行时按原单重建该关系。
-  function linkBatch(batchId: string, parent: string[]) {
-    for (let path: string[] | undefined = parent; path; path = parents.get(path[0])) {
-      if (path[0] === batchId) throw new Error("组合子批不能循环引用");
+  // 尚未求键即退出、前置阻断、命中缓存结果：成组撤销未绑定位置及其排位边。
+  function discard(keys: string[]) {
+    if (!keys.length) return;
+    const removed = new Set(keys);
+    const links = new Map<string, string[]>();
+    for (const key of keys) {
+      for (const id of state.query({ observes: key })) {
+        if (!removed.has(id) && !links.has(id)) links.set(id, state.get(id)!.task.observes.filter(k => removed.has(k)));
+      }
     }
-    parents.set(batchId, parent.slice(0, 2));
+    const update = Array.from(links, ([id, remove]) => ({ id, observes: { remove } }));
+    const commit = state.edit({ update, remove: keys });
+    for (const key of keys) unregister(key);
+    publish(commit);
   }
 
-  function paused(path: string[]) {
-    for (let at: string[] | undefined = path; at; at = parents.get(at[0])) {
-      const group = blocked.get(at[0]);
-      if (group && (group.has(undefined) || group.has(at[1]))) return true;
+  // 只投影许可发生变化的工作或尚未绑定的位置。等待来源即使未改变队列也随 graph 保存。
+  function projection(changed: readonly string[], preview?: RelationResult) {
+    const pause: string[] = [], resume: string[] = [];
+    for (const id of changed) {
+      const key = slots.get(id) ?? id;
+      if (key !== id && graph.has(key)) continue; // 已有真实需求，不能再按首位置覆盖。
+      const status = state.get(key)?.status;
+      if (!status || (status !== "running" && !isWaiting(status))) continue;
+      const blocked = !graph.allowed(id, preview);
+      if (state.isPaused(key) !== blocked) (blocked ? pause : resume).push(key);
     }
-    return false;
+    return { pause, resume };
   }
 
-  function isBlocked(key: string) {
-    const group = waiters.get(key);
-    return group ? group.ready === 0 : paused(items.get(key)!.path);
+  function permissions(changed: readonly string[]) {
+    const control = projection(changed);
+    if (control.pause.length || control.resume.length) publish(state.control(control));
   }
 
-  function demandBlocked(key: string, target: Uses, held?: Uses) {
-    return isBlocked(key) || (pausedPools.size > 0 && Object.keys(target).some(name =>
-      pausedPools.has(name) && target[name] > (held?.[name] ?? 0)));
+  function outcomes(rows: readonly (Position & { ok: boolean })[]) {
+    const settle = rows.map(({ batchId, id, ok }) => ({ id: scope(batchId, id), ok }));
+    const { ready, blocked, changed, released } = graph.edit({ settle });
+    const remove = [];
+    for (const { id } of [...settle, ...blocked]) {
+      const key = slots.get(id);
+      if (key) remove.push(key);
+    }
+    discard(remove);
+    permissions(changed);
+    return {
+      ready: ready.map(position),
+      blocked: blocked.map(({ id, by }) => ({ ...position(id), by: position(by).id })),
+      released: [...new Set(released.filter(row => row.source !== "manual").map(row => row.source.slice(1)))],
+    };
+  }
+
+  // 本地 run 没有托管 stage，也允许预先暂停未来的批次或位置。
+  function ensureScope(batchId: string, id?: string) {
+    const batch = scope(batchId);
+    const at = scope(batchId, id);
+    if (!graph.has(at)) {
+      const add: RelationObject[] = graph.has(batch) ? [] : [{ id: batch }];
+      if (id !== undefined) {
+        add.push({ id: at, onDemand: true });
+        include(locations, batchId, at);
+      }
+      graph.edit({ add, needs: id === undefined ? [] : [{ from: batch, to: at }] });
+    }
+    return at;
+  }
+
+  function watch({ callId: key, parent, path, signal, root }: CallWaiter) {
+    const from = parent ?? ensureScope(path[0], path[1]);
+    const need = { from, to: key, ...(!root && { source: JSON.stringify(path) }) };
+    const slot = root && slots.get(from);
+    if (slot && slot !== key) {
+      const status = state.get(key)?.status;
+      bindOrder(from, slot, status && isWaiting(status) ? key : undefined);
+    }
+    const add = graph.has(key) ? [] : [{ id: key, onDemand: true }];
+    permissions(graph.edit({ add, needs: [need] }).changed);
+    // 退出与 abort 同轮生效；关停只断开交付，保留原需求和队序供接续。
+    let left = false;
+    function leave() {
+      if (left) return;
+      left = true;
+      signal.removeEventListener("abort", leave);
+      if (signal.reason === "shutdown" || !graph.has(key)) return;
+      const status = state.get(key)?.status;
+      if (status && status !== "running" && !isWaiting(status)) {
+        permissions(graph.edit({ remove: [key] }).changed);
+      } else if (graph.has(from)) {
+        if (root && signal.aborted && status && isWaiting(status)) bindOrder(from, key, undefined, true);
+        permissions(graph.edit({ needs: [{ ...need, remove: true }] }).changed);
+        if (!status && !graph.needers(key).length) graph.edit({ remove: [key] });
+      }
+    }
+    signal.addEventListener("abort", leave, { once: true });
+    return leave;
+  }
+
+  function poolBlocked(target: Uses, held?: Uses) {
+    return pausedPools.size > 0 && Object.keys(target).some(name =>
+      pausedPools.has(name) && target[name] > (held?.[name] ?? 0));
   }
 
   function pauseReason(name: string, amount: number): Shortage {
@@ -259,64 +350,12 @@ export function createScheduler(
     return { ...reason({ name, used, limit, amount }), paused: true };
   }
 
-  function watch({ callId: key, path, signal, root }: CallWaiter) {
-    const group: Waiters = waiters.get(key) ?? { total: 0, ready: 0 };
-    if (root) {
-      const slot = initialKey(path[0], path[1]);
-      if (slot && slot !== key) {
-        const status = state.get(key)?.status;
-        redirect(slot, status && isWaiting(status) ? { kind: "merge", target: key } : { kind: "discard" });
-      }
-      (group.roots ??= new Set()).add(path);
-    }
-    const position = { key, path, ready: !paused(path) };
-    const targets = scopes(path);
-    for (let at = parents.get(path[0]); at; at = parents.get(at[0])) targets.push(...scopes(at));
-    const wasBlocked = group.ready === 0;
-    group.total++;
-    if (position.ready) group.ready++;
-    waiters.set(key, group);
-    for (const scope of targets) include(watching, scope, position);
-    if (group.total > 1 && wasBlocked && group.ready) refresh(key, true);
-    // 调额可能已排入一次派发；退出要在同一轮 abort 内生效。
-    function leave() {
-      if (!exclude(watching, targets[0], position)) return;
-      for (let i = 1; i < targets.length; i++) exclude(watching, targets[i], position);
-      signal.removeEventListener("abort", leave);
-      if (root) {
-        group.roots!.delete(path);
-        if (signal.aborted && signal.reason !== "shutdown") redirect(key, { kind: "detach", path });
-      }
-      if (!--group.total) waiters.delete(key);
-      else if (position.ready && --group.ready === 0) refresh(key);
-    }
-    signal.addEventListener("abort", leave, { once: true });
-    return leave;
-  }
-
-  function refresh(key: string, wasBlocked = false) {
-    const entry = state.get(key);
-    if (!entry) return;
-    const { status, task } = entry;
-    if (status === "pending" && demandBlocked(key, task.uses)) publish(state.pause([key]));
-    else if (status === "paused" && !demandBlocked(key, task.uses)) publish(state.resume([key]));
-    else if (status === "running") {
-      refreshUsage(key, task.uses);
-      if (wasBlocked && !isBlocked(key)) {
-        wake("call:" + key);
-        wake();
-      }
-    }
-  }
-
-  function refreshUsage(key: string, held?: Uses) {
+  // 临时交付暂停与持续的工作限制独立；接回插件不能清除暂停来源。
+  function delivery(key: string) {
     const row = state.pendingUsage(key);
     if (!row || reviewAfterWait.has(row.requestId)) return;
-    const blocked = demandBlocked(key, row.uses, held ?? state.get(key)!.task.uses);
-    if (row.status === "pending" && blocked) publish(state.pauseUsage(row.requestId));
-    if (row.status === "paused" && !blocked && (requests.has(row.requestId) || reconnecting.has(row.requestId))) {
-      publish(state.resumeUsage(row.requestId));
-    }
+    if (poolBlocked(row.uses, state.get(key)!.task.uses)) publish(state.pauseUsage(row.requestId));
+    else if (requests.has(row.requestId) || reconnecting.has(row.requestId)) publish(state.resumeUsage(row.requestId));
   }
 
   function sharedKey(name: string) {
@@ -353,9 +392,9 @@ export function createScheduler(
   }
 
   if (snapshot) {
-    const { policies, entries, blocks, staged } = snapshot;
-    if (!Array.isArray(policies) || !Array.isArray(entries) || !Array.isArray(blocks) || !Array.isArray(staged)) {
-      throw new Error("调度快照缺少批次、调用、待绑定位置或暂停记录");
+    const { policies, entries, staged } = snapshot;
+    if (!Array.isArray(policies) || !Array.isArray(entries) || !Array.isArray(staged)) {
+      throw new Error("调度快照缺少批次、调用或待绑定位置");
     }
     if (snapshot.pausedLimits !== undefined) {
       if (!isStringArray(snapshot.pausedLimits)) throw new Error("调度快照暂停额度错误");
@@ -372,11 +411,12 @@ export function createScheduler(
       }
       batches.set(row.batchId, batch);
     }
-    for (const path of blocks) {
-      if (!isStringArray(path) || ![1, 2].includes(path.length)) {
-        throw new Error("调度快照暂停范围错误");
-      }
-      include(blocked, path[0], path[1]);
+    for (const { id, onDemand } of graph.snapshot().add) {
+      if (!id.startsWith("[")) continue;
+      const path: unknown = JSON.parse(id);
+      if (!isStringArray(path) || ![1, 2].includes(path.length) || !!onDemand !== (path.length === 2)
+        || scope(path[0], path[1]) !== id) throw new Error("调度快照控制位置无效");
+      if (path.length === 2) include(locations, path[0], id);
     }
     for (const row of entries) {
       if (!object(row) || typeof row.key !== "string") throw new Error("调度快照调用格式错误");
@@ -401,10 +441,15 @@ export function createScheduler(
         || !isDeepStrictEqual(entry.task.requires, [unbound]) || Object.keys(entry.task.uses).length) {
         throw new Error("调度快照待绑定位置与内核记录不一致");
       }
-      const { via } = row;
-      if (via !== undefined && (!isStringArray(via) || via.length !== entry.task.observes.length ||
-        new Set(via).size !== via.length)) throw new Error("调度快照共享前置位置无效");
-      register(key, { kind: "staged", batchId, id, action, path: [batchId, id], via: via?.slice() });
+      if (!graph.has(scope(batchId, id))) throw new Error("调度快照缺少待绑定位置的关系");
+      register(key, { kind: "staged", batchId, id, action, path: [batchId, id] });
+    }
+    for (const [key, item] of items) {
+      const id = graph.has(key) ? key : scope(item.batchId, item.id);
+      const { status } = state.get(key)!;
+      if ((isWaiting(status) || status === "running") && graph.has(id) && state.isPaused(key) === graph.allowed(id)) {
+        throw new Error("调度快照工作暂停与需求关系不一致");
+      }
     }
     if (items.size !== state.count()) throw new Error("调度快照缺少调用");
     for (const row of state.queuedUsages()) {
@@ -456,6 +501,14 @@ export function createScheduler(
     throw new Error(action + "：调用状态与原调度票据不一致");
   }
 
+  // 求键期间也可能已产生子需求。只撤本位置持有的直接边，不取消共享原票或推断停止结果。
+  function withdrawDemand(batchId: string, id: string) {
+    const at = scope(batchId, id);
+    if (!graph.has(at)) return;
+    const needs = graph.demands(at).map(row => ({ ...row, remove: true }));
+    if (needs.length) permissions(graph.edit({ needs }).changed);
+  }
+
   // 仅补撤尚未重新接入、未曾获配的初次票；运行票和外部票不走这条路径。
   function withdrawInitial(key: string) {
     if (!rejectQueued.has(key) || attached.has(key) || pending.has(key)) return false;
@@ -466,7 +519,8 @@ export function createScheduler(
     return true;
   }
 
-  function check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: ResourcePolicy) {
+  function check(tasks: readonly Task[], registry: Registry, batchId: string, schedule: ResourcePolicy,
+    { preview, freshRoots }: { preview?: boolean; freshRoots?: boolean } = {}) {
     const batch = prepare(batchId, schedule);
     const fresh = !batches.has(batchId);
     // 同一份声明按检查级别复用；先遇到按需槽位时，根项仍须补查容量。
@@ -477,7 +531,7 @@ export function createScheduler(
       const { uses } = binding;
       // 原批和显式键可能接回在途票或结果；查重后再对真正的新票检查容量。
       if (uses !== undefined) {
-        const initial = fresh && id !== undefined && !binding.plugin.key;
+        const initial = fresh && id !== undefined && (freshRoots || !binding.plugin.key);
         const prior = checked.get(uses);
         if (!prior || (initial && prior === "demand")) {
           const needs = batch.uses(uses);
@@ -491,10 +545,13 @@ export function createScheduler(
       if ("schedule" in task || "scheduler" in task) throw new Error(task.id + "：项内不支持 schedule 或 scheduler");
       visit(task.action, task.input, task.id);
     }
-    if (fresh) {
+    function accept() {
+      if (!fresh || batches.has(batchId)) return;
       batches.set(batchId, batch);
       for (const [name, n] of Object.entries(batch.limits)) publish(state.setLimit(name, n));
     }
+    if (!preview) accept();
+    return accept;
   }
 
   function subscribe(listener: (event: Event) => void): () => void {
@@ -502,14 +559,14 @@ export function createScheduler(
     return () => listeners.delete(listener);
   }
 
-  function canTarget({ batchId, id, status, mode }: QueueTarget) {
+  function canPause({ batchId, id, status }: Position & { status: CallStatus | undefined }) {
     expireDue();
-    if (mode === "pause") {
-      // 插队会一起阻塞嵌套申请。根票即使未占额度，也不能把持有资源的子调用锁在插队批之后。
-      for (const key of affectedCalls(JSON.stringify([batchId, id]))) {
-        const entry = state.get(key);
-        if (entry?.status === "running" && Object.values(entry.task.uses).some(n => n > 0)) return false;
-      }
+    // 插队不能把持有资源的嵌套调用锁在插队项之后；只沿实际需求核对受影响的占用。
+    const affected = new Set(graph.needs(scope(batchId, id)));
+    for (const key of affected) {
+      for (const child of graph.needs(key)) affected.add(child);
+      const entry = state.get(key);
+      if (entry?.status === "running" && Object.values(entry.task.uses).some(n => n > 0)) return false;
     }
     for (const key of targets(batchId, id)) {
       const item = items.get(key)!;
@@ -519,11 +576,11 @@ export function createScheduler(
       if (entry.status === "running") {
         const request = state.pendingUsage(key);
         if (status !== "running" || !request) return false;
-        return mode === "order" || requests.has(request.requestId);
+        return requests.has(request.requestId);
       }
       return status === "queued" && isWaiting(entry.status);
     }
-    // 共享调用只有原位置拥有队列身份，不能由另一等待方重复移动。
+    // 没有独立申请的共享等待者不能作为插队目标。
     return false;
   }
 
@@ -536,12 +593,13 @@ export function createScheduler(
     }) };
   }
 
-  function move(revision: number, moves: readonly Move[]) {
+  function move(revision: number, moves: readonly Move[], controls?: readonly Control[]) {
     expireDue();
     function reference(ref: QueueReference): QueueRef {
       const { key } = ref;
       const item = items.get(key);
-      if (!item || item.kind === "external" || item.path.length !== 2 || item.batchId !== ref.batchId || item.id !== ref.id) {
+      if (!item || item.kind === "external" || item.path.length !== 2 || item.batchId !== ref.batchId || item.id !== ref.id
+        || !graph.has(scope(item.batchId, item.id))) {
         throw new Error("队列位置与原调用不一致");
       }
       return ref.kind === "start" ? { id: key, kind: ref.kind }
@@ -550,11 +608,14 @@ export function createScheduler(
     const move = moves.map(step => ({
       target: reference(step.target), ...("before" in step ? { before: reference(step.before) } : { after: reference(step.after) }),
     }));
-    const commit = state.edit({ revision, move });
-    if (!commit.delta) throw new Error("移动未改变队列位置");
-    publish(commit);
+    // 同一修订校验排位与持续限制。移动无效时，两边都不能留下本次操作的事实。
+    const preview = controls && graph.preview(constraints(controls));
+    const edit = state.edit({ revision, move, ...(preview && { control: projection(preview.changed, preview) }) }, { preview: true });
+    if (edit?.change.kind !== "graph" || !edit.change.move.length) throw new Error("移动未改变队列位置");
+    if (preview) graph.apply(preview);
+    publish(state.apply(edit));
     scheduleDispatch();
-    return commit.delta.revision;
+    return edit.revision;
   }
 
   // 保存管理意向或交接已就绪的后继时暂缓驱动，不修改任何候选的暂停或占用。
@@ -683,6 +744,10 @@ export function createScheduler(
     }
     for (const name of changed?.names ?? []) wake(name);
     if (kind === "succeeded" || kind === "failed") wake("call:" + change.id);
+    if (kind === "graph" && change.control?.resume.length) {
+      for (const id of change.control.resume) wake("call:" + id);
+      scheduleDispatch();
+    }
     wake();
     if (kind === "pending" || kind === "usageResumed" || kind === "limit" || kind === "succeeded" ||
       kind === "failed" || (kind === "usage" && changed?.released)) scheduleDispatch();
@@ -697,7 +762,7 @@ export function createScheduler(
       if (waiting) {
         reviewAfterWait.delete(waiting.requestId);
         reconnecting.add(waiting.requestId);
-        refreshUsage(key, existing.task.uses);
+        delivery(key);
         scheduleDispatch();
       } else publish(state.setResident(ticket, false));
       return ticket;
@@ -711,20 +776,23 @@ export function createScheduler(
         // 宿主已确认全部业务前置，绑定原位置而非重新排尾。
         const added = staged
           ? state.edit({ update: [{ id: key, requires: [], observes: [], uses: initial }] })
-          : state.add({ id: key, uses: initial });
-        // 已登记位置的原批和原项不变，无需再次建立归属索引。
-        if (staged) items.set(key, item);
-        else register(key, item);
+          : state.edit({ add: [{ id: key, uses: initial }],
+            ...(graph.has(key) && !graph.allowed(key) && { control: { pause: [key] } }) });
+        if (staged) {
+          slots.delete(scope(item.batchId, item.id));
+          items.set(key, item);
+        } else register(key, item);
         publish(added);
       } catch (error) {
-        if (staged) discard(item.batchId, item.id);
+        if (staged) discard([key]);
         info?.rejectQueued?.();
         throw error;
       }
     } else if (!isWaiting(existing.status)) {
       throw new Error(item.action + "：不能重新派发终态调用");
     }
-    refresh(key);
+    if (poolBlocked(state.get(key)!.task.uses)) publish(state.pause([key]));
+    else if (existing?.status === "paused") publish(state.resume([key]));
     const selected = Promise.withResolvers<Ticket>();
     function stop() {
       if (!pending.delete(key)) return;
@@ -759,7 +827,7 @@ export function createScheduler(
     const { id, uses, dependsOn, observes, requires, mutex } = task;
     const pools = Object.keys(uses);
     if (!isExternalTicket(row) || batches.get(id) !== leaseBatch
-      || dependsOn.length || observes.length || requires.length || mutex.length || blocked.has(id)
+      || dependsOn.length || observes.length || requires.length || mutex.length || graph.has(scope(id))
       || !pools.length || pools.some(name => !name.startsWith("shared:"))
       || (row.external.exceeded && status !== "stopped")) {
       throw new Error("外部额度票据无效：" + id);
@@ -815,7 +883,7 @@ export function createScheduler(
         externalActive++;
         pending.set(key, "external");
         publish(added);
-        refresh(key);
+        if (poolBlocked(demand)) publish(state.pause([key]));
         scheduleDispatch();
         dispatch();
       }
@@ -945,7 +1013,7 @@ export function createScheduler(
         throw usageError(id, "cancelled", signal.reason);
       }
       row = publish(state.queueUsage(ticket, target, id));
-      if (row.status === "pending") {
+      if (isWaiting(row.status)) {
         latest.set(ticket.id, id);
         if (timeoutMs !== undefined) trackDeadline(id, Date.now() + timeoutMs);
       }
@@ -989,7 +1057,7 @@ export function createScheduler(
       else if (deadline !== undefined && deadline <= Date.now()) timeout(id);
       else {
         if (deadline !== undefined) timer = setTimeout(timeout, deadline - Date.now(), id);
-        refreshUsage(ticket.id);
+        delivery(ticket.id);
         scheduleDispatch();
       }
       // 若这一轮即可获配，只需保存最终事实，不为同一结果重复生成快照。
@@ -1035,9 +1103,9 @@ export function createScheduler(
       return { finish, promise: ready.promise, pools };
     }
     // 同步增加和唤醒后重试都要等交接保存、调用和相关池同时放行。
-    function waitIfPaused(pools: string[]) {
+    function deliveryWait(pools: string[], retry = false) {
       const paused = pausedPools.size ? pools.filter(name => pausedPools.has(name)) : [];
-      if (!dispatchHolds && !isBlocked(key) && !paused.length) return;
+      if (!dispatchHolds && !paused.length && (!retry || !state.isPaused(key))) return;
       const names = dispatchHolds ? ["dispatch", call, ...paused] : [call, ...paused];
       return { paused, listener: listen(names, pools) };
     }
@@ -1058,7 +1126,7 @@ export function createScheduler(
         const increased = Object.keys(next).filter(name => next[name] > (held[name] ?? 0));
         const exceeded = increased.some(name => next[name] > quotas[name].limit);
         if (increased.length && !exceeded) {
-          const blocked = waitIfPaused(increased);
+          const blocked = deliveryWait(increased);
           if (blocked) {
             denied = blocked.listener;
             const reasons = blocked.paused.map(name => pauseReason(name, next[name] - (held[name] ?? 0)));
@@ -1069,7 +1137,7 @@ export function createScheduler(
         const result = publish(state.setUsage(ticket, next), { before: held });
         if (result.ok) return result;
         denied = listen([call, ...result.reasons.map(r => r.name)], increased);
-        return { ok: false, ...(exceeded && { exceeded: true }), reasons: result.reasons.map(reason) };
+        return { ok: false, ...(exceeded ? { exceeded: true } : result.paused && { paused: true }), reasons: result.reasons.map(reason) };
       },
       async requestUsage(value, options) {
         active();
@@ -1093,7 +1161,7 @@ export function createScheduler(
           await next.promise;
           signal.removeEventListener("abort", next.finish);
           active();
-          const blocked = waitIfPaused(next.pools);
+          const blocked = deliveryWait(next.pools, true);
           if (!blocked) return;
           next = blocked.listener;
         }
@@ -1112,55 +1180,42 @@ export function createScheduler(
         if (request) reconnecting.delete(request.requestId);
         wake(call);
       } else {
-        const positions = waiters.get(key)?.roots;
-        if (positions?.size) {
-          for (const [batch, item] of positions) handoff?.(batch, item);
-        } else if (path.length === 2) handoff?.(batchId, id);
+        if (handoff && graph.has(key)) {
+          for (const at of graph.needers(key)) {
+            if (!at.startsWith("[") || slots.has(at)) continue; // 只交接根位置，跳过求键中的子调用。
+            const owner = position(at);
+            handoff(owner.batchId, owner.id);
+          }
+        }
         settle(ticket, ok);
       }
     }
   }
 
   function targets(batchId: string, id?: string) {
-    const scope = JSON.stringify(id === undefined ? [batchId] : [batchId, id]);
-    return owners.get(scope) ?? [];
+    return owners.get(scope(batchId, id)) ?? [];
   }
 
-  function affectedCalls(scope: string) {
-    const affected = new Set(owners.get(scope));
-    for (const key of affected) {
-      if (parents.has(key)) for (const child of targets(key)) affected.add(child);
-    }
-    for (const { key } of watching.get(scope) ?? []) affected.add(key);
-    return affected;
+  function constraints(rows: readonly Control[]) {
+    return { holds: rows.map(({ batchId, id, source, until, remove }) => ({
+      id: scope(batchId, id), source: source === undefined ? "manual" : ":" + source,
+      ...(until && { until: until.map(ref => scope(ref.batchId, ref.id)) }), ...(remove && { remove }),
+    })) };
   }
 
-  function control(batchId: string, id: string | undefined, pause: boolean) {
+  function control(rows: readonly Control[]) {
     expireDue();
-    const path = id === undefined ? [batchId] : [batchId, id];
-    const scope = JSON.stringify(path);
-    const group = blocked.get(batchId);
-    if (pause === !!group?.has(id)) return;
-    const affected = affectedCalls(scope);
-    const suspended = !pause && waiting.size ? [...affected].filter(key => waiting.has("call:" + key) && isBlocked(key)) : [];
-    if (pause) include(blocked, batchId, id);
-    else exclude(blocked, batchId, id);
-    for (const position of watching.get(scope) ?? []) {
-      const ready = !paused(position.path);
-      if (ready === position.ready) continue;
-      position.ready = ready;
-      waiters.get(position.key)!.ready += ready ? 1 : -1;
-    }
-    for (const key of suspended) if (!isBlocked(key)) wake("call:" + key);
-    const keys: string[] = [];
-    for (const key of affected) {
-      const entry = state.get(key);
-      if (!entry) continue;
-      if (entry.status === "running") refreshUsage(key, entry.task.uses);
-      else if (entry.status === (pause ? "pending" : "paused") && demandBlocked(key, entry.task.uses) === pause) keys.push(key);
-    }
-    if (keys.length) publish(pause ? state.pause(keys) : state.resume(keys));
-    else wake();
+    permissions(graph.edit(constraints(rows)).changed);
+  }
+
+  function manual(batchId: string, id: string | undefined, remove: boolean) {
+    ensureScope(batchId, id);
+    control([{ batchId, id, remove }]);
+  }
+
+  function holds(batchId: string, id: string) {
+    return graph.holding(scope(batchId, id)).flatMap(({ source, until }) =>
+      until ? [{ source: source.slice(1), until: until.map(position) }] : []);
   }
 
   function pausedLimits() {
@@ -1173,10 +1228,11 @@ export function createScheduler(
     if (pausedPools.has(pool) === pause) return;
     if (pause) pausedPools.add(pool);
     else pausedPools.delete(pool);
-    const affected = state.query({ uses: pool, status: pause ? "pending" : "paused" });
-    const keys = pause ? affected : affected.filter(key => !demandBlocked(key, state.get(key)!.task.uses));
+    const paused = state.query({ uses: pool, status: "paused" });
+    const keys = pause ? [...paused, ...state.query({ uses: pool, status: "pending" })]
+      : paused.filter(key => !poolBlocked(state.get(key)!.task.uses));
     if (keys.length) publish(pause ? state.pause(keys) : state.resume(keys));
-    for (const key of state.pendingUsageIds(pool)) refreshUsage(key);
+    for (const key of state.pendingUsageIds(pool)) delivery(key);
     if (!pause) wake(pool);
     wake();
   }
@@ -1225,6 +1281,8 @@ export function createScheduler(
       throw new Error(batchId + "：只能清理终态调度记录");
     }
     const removed = state.cleanup(keys);
+    const work = removed.result.filter(key => graph.has(key));
+    if (work.length) permissions(graph.edit({ remove: work }).changed);
     for (const key of removed.result) unregister(key);
     publish(removed);
   }
@@ -1232,8 +1290,11 @@ export function createScheduler(
   function disposeBatch(batchId: string) {
     cleanup(batchId);
     batches.delete(batchId);
-    parents.delete(batchId);
-    blocked.delete(batchId);
+    const batch = scope(batchId);
+    if (graph.has(batch)) {
+      permissions(graph.edit({ remove: [batch, ...locations.get(batchId) ?? []] }).changed);
+      locations.delete(batchId);
+    }
   }
 
   // 仅在完整诊断时做持有关系消除。单批查询与逐次准入不遍历其他批次的等待组。
@@ -1249,11 +1310,18 @@ export function createScheduler(
     return { requestId, status, uses: { ...uses }, ...(deadline !== undefined && { deadline }), ...(reason && { reason }) };
   }
 
-  const dispatchAPI = { check, execute, recover, watch, policyFor, disposeBatch, linkBatch, unconfirmed,
-    initialKey, withdrawInitial } satisfies Dispatch;
+  const dispatchAPI = { check, execute, recover, watch, policyFor, disposeBatch, unconfirmed,
+    initialKey, withdrawDemand, withdrawInitial } satisfies Dispatch;
   return {
     ...dispatchAPI, subscribe, cleanup, available, hold, pauseLimit, pausedLimits, setLimit,
-    stage, discard, admissionQueue, move, canTarget, holdDispatch, registrations,
+    stage, validatePlan, outcomes, control, holds, admissionQueue, move, canPause, holdDispatch, registrations,
+    holdSources: (batchId: string, id: string) => graph.holding(scope(batchId, id))
+      .flatMap(({ source, until }) => until ? [source.slice(1)] : []),
+    isPaused: (batchId: string, id?: string) => graph.held(scope(batchId, id), "manual"),
+    isReady: (batchId: string, id: string) => !graph.waiting(scope(batchId, id)),
+    settled: (batchId: string, id: string) => graph.settled(scope(batchId, id)),
+    hasSuccessors: (batchId: string, id: string) => graph.hasSuccessors(scope(batchId, id)),
+    get hasBlocks() { return graph.hasHolds; },
     hasRegistration: (callId: string) => items.has(callId),
     setHandoff(callback: NonNullable<typeof handoff>) { handoff = callback; },
     externalLease,
@@ -1279,7 +1347,7 @@ export function createScheduler(
       for (const [key, item] of items) {
         const { kind, batchId, id, action, path } = item;
         if (kind === "staged") {
-          staged.push({ key, batchId, id, action, ...(item.via && { via: item.via.slice() }) });
+          staged.push({ key, batchId, id, action });
         } else {
           entries.push({ key, batchId, id, path: path.slice(), action, version: item.version,
             ...(kind === "external" && { external: { ...item.external } }) });
@@ -1288,26 +1356,28 @@ export function createScheduler(
       return {
         admissionVersion,
         state: state.snapshot(),
+        relations: graph.snapshot(),
         policies: Array.from(batches, ([batchId, { policy }]) => ({ batchId, policy: structuredClone(policy) })),
         deadlines: Object.fromEntries(deadlines),
         pausedLimits: pausedLimits(),
         entries, staged,
-        blocks: [...blocked].flatMap(([batch, ids]) => Array.from(ids, id => id === undefined ? [batch] : [batch, id])),
       };
     },
-    block(batchId: string, id?: string) { control(batchId, id, true); },
-    unblock(batchId: string, id?: string) { control(batchId, id, false); },
+    block(batchId: string, id?: string) { manual(batchId, id, false); },
+    unblock(batchId: string, id?: string) { manual(batchId, id, true); },
     usage(): Quotas {
       return Object.fromEntries(shared.map(([name, pool]) => [name, pool.used]));
     },
-    inspect(batchIds?: ReadonlySet<string>) {
+    inspect(batchIds?: ReadonlySet<string>, positions?: readonly Position[]) {
       expireDue();
-      const stalled = batchIds ? undefined : stalls();
+      const stalled = batchIds || positions ? undefined : stalls();
       const entries: Entry[] = [];
       function collect(key: string) {
         if (items.get(key)!.kind !== "staged") entries.push(state.get(key)!);
       }
-      if (batchIds) {
+      if (positions) {
+        for (const { batchId, id } of positions) for (const key of targets(batchId, id)) collect(key);
+      } else if (batchIds) {
         for (const batch of batchIds) for (const key of targets(batch)) collect(key);
       } else {
         for (const key of items.keys()) collect(key);
@@ -1329,12 +1399,12 @@ export function createScheduler(
           else if (amount > limit - used) reasons.push(reason({ name, used, limit, amount }));
         }
         // 内部尚未接回的项逻辑上仍在等候，不是管理员暂停的项。
-        const visible = status === "paused" && !pending.has(key) && !demandBlocked(key, task.uses) ? "pending" : status;
+        const visible = status === "paused" && !pending.has(key) && !state.isPaused(key) && !poolBlocked(task.uses) ? "pending" : status;
         return { batchId: item.batchId, id: item.id, action: item.action, path: item.path.slice(), status: visible, reasons,
           ...(request && { request: requestView(request, stalled) }) };
       });
     },
-    pause(batchId: string, id: string) { control(batchId, id, true); },
-    resume(batchId: string, id: string) { control(batchId, id, false); },
+    pause(batchId: string, id: string) { manual(batchId, id, false); },
+    resume(batchId: string, id: string) { manual(batchId, id, true); },
   };
 }

@@ -76,6 +76,7 @@ async function interrupted({ binding, submission, mode }: Scenario) {
         await source.submit("C", request(mode));
         await until(async () => linked && (await source.query("C")).status === "queued");
       } finally { off(); }
+      await source.control("C", "pause", mode);
     }
     let captured = false;
     const unsubscribe = source.subscribe(({ kind }) => {
@@ -127,6 +128,11 @@ async function interrupted({ binding, submission, mode }: Scenario) {
     if (mode !== "running" && mode !== "missing") {
       await restored.manage("resume-limit", { name: "cpu" });
       if (mode === "shared") {
+        const waiting = await restored.manage("inspect", {});
+        assert("plugins" in waiting && waiting.items.some(row => row.batchId === "B" && row.status === "paused"),
+          "停止中的 B 不能为唯一其他等待者已暂停的共享原票提供准入许可");
+        assert.deepEqual(starts(), []);
+        await restored.control("C", "resume", mode);
         await until(async () => (await restored.query("C")).status === "done" && (await restored.query("B")).status === "done");
       }
       if (insert) await until(async () => (await restored.query("A")).status === "done");

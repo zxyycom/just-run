@@ -39,5 +39,13 @@
 
 ## Open Questions
 
-- 多份额共享同一池时，哪些归还组合足以证明参与互等？用小规模反例核对，不在每次排队时枚举全部组合。
+- [六票反例](resources/findings.md#多份额为什么不能只按池名连边)里能认出停滞，但找不全可替代的持有者。若要补全归因，先比较单独按需诊断的代价，不在每次登记时枚举全部组合。
 - 哪些实际负载有明确的等待、内存或恢复预算？若正确性不受影响，是否值得以降低其他请求吞吐或增加常驻内存为代价改善尾部表现？
+
+## Implementation Observations
+
+首批内核 `86894b7`，JR `8211497` 引用该版本，`9983cce` 修复适配层通知。已核对 JR 记录的 Git 对象和内核 HEAD 一致。互等证据及 v2 兼容边界由[内核决策](../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)维护。
+
+- Linux x86_64，Node 24.18.0 和 26.8.2：运行[四个探针](resources/findings.md#复跑与判读)、内核 `workflows/` 下的 `waiting`、`queue`、`relations`、`bulk`、`resources` 及 JR 的 `node workflows/quota-usage.ts`，常规断言通过。独立的 `node rings.ts --alternatives` 以更强判据复现未覆盖组合，退出 1。
+- Node 26.8.2：以 `node workflows/<名称>.ts` 复跑 `scheduled`、`recover`、`recover-stop`、`insert-quota`、`reorder`、`host-executions`、`instance-usage`、`composition`、`resource-policy`、`persistence`、`external-lease`。使用隔离的 JR_HOME，未接触在用实例。
+- 从 JR `9983cce` 和对应内核提交导出独立源码，复用已安装依赖，运行 `bun run gate --scope relations` 与 `node --test tests/hosting/resume.test.ts`，类型、文档链接、关系和接续检查均通过。另查探针与内核新增工作流的严格类型，核对两仓决策和 Change 结构。

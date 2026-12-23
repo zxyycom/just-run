@@ -119,3 +119,7 @@ for (const a of [1, 2, 3, 4]) for (const b of [1, 2, 3, 4]) {
   }
 }
 console.log("两至四个持有者，各持 1 至 4 份，核对各需求下的短缺贡献：", checks);
+
+// 可选的更强判据：检验能否认出每一种起决定作用的归还组合。
+// 这是归因能力的已知边界，和上面两组必须通过的回归分开跑。
+if (process.argv.includes("--alternatives")) compareShares([2, 2, 1, 1, 1]);

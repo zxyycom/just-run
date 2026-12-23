@@ -1,6 +1,6 @@
 # 用 mdpeek 阅读 Markdown 及关联文档
 
-准备受信的 mdpeek 发行目录（含 `jr.yaml` 和版本子目录）及同版插件包。作者可在 mdpeek 源码根运行 `npm ci` 后执行 `npm run pack:jr -- "<JR 仓库>/src/cli.ts" "<新输出目录>"`，生成下面用到的两份制品。使用方不需要 mdpeek 源码。
+准备受信的 mdpeek 发行目录（含 `jr.yaml` 和版本子目录）及同版插件包。作者在 PATH 中准备好支持 `pack`、`build`、`publish` 的 `global-jr` 后，可在 mdpeek 源码根运行 `npm ci` 和 `npm run pack:jr -- "<新输出目录>"`，生成下面用到的两份制品。使用方不需要 mdpeek 源码。
 
 按[源码运行说明](../../docs/development/guide.md#从本仓运行)准备 JR，确保有 pnpm 11.9.0 和 tar。在 JR 仓库根运行[集成测试](../../tests/integrations/mdpeek.integration.ts)：
 

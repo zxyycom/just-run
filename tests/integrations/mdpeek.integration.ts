@@ -1,26 +1,33 @@
-// node tests/integrations/mdpeek.integration.ts <mdpeek 0.1.0 源码目录>；使用该目录已构建的命令作对照。
+// node tests/integrations/mdpeek.integration.ts <mdpeek 发行目录> <同版插件包.tgz>
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { checkProjectExamples } from "../../plugins/declarations/examples.ts";
+import { readProjectDefinition } from "../../src/manifest.ts";
 import { readDocument } from "../../src/config.ts";
 import { isStringArray, object } from "../../src/model.ts";
 
-if (!process.argv[2]) throw new Error("请传入已构建的 mdpeek 0.1.0 源码目录");
-const source = resolve(process.argv[2]);
-const original = join(source, "dist/mdpeek.min.mjs");
+if (process.argv.length !== 4) throw new Error("请传入 mdpeek 发行目录和同版插件包 .tgz");
+const release = resolve(process.argv[2]);
+const manifest = await readDocument(join(release, "jr.yaml"));
+assert(object(manifest) && manifest.name === "mdpeek" && typeof manifest.version === "string");
+const { version } = manifest;
 const root = resolve(import.meta.dirname, "../..");
 const cli = join(root, "src/cli.ts");
 const example = join(root, "examples/mdpeek");
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr mdpeek-"));
-const author = join(tmp.path, "author");
+const app = join(tmp.path, "app");
 const reader = join(tmp.path, "reader");
 const outside = join(tmp.path, "outside");
-const feed = join(tmp.path, "feed");
-const home = join(tmp.path, "home");
+const home = process.env.JR_HOME = join(tmp.path, "home");
+const feed = join(home, "sources/local/mdpeek");
 const env = {
+  APPDATA: join(tmp.path, "roaming"), LOCALAPPDATA: join(tmp.path, "local"), PNPM_HOME: join(tmp.path, "pnpm"),
+  XDG_CACHE_HOME: join(tmp.path, "cache"), XDG_CONFIG_HOME: join(tmp.path, "config"),
+  pnpm_config_offline: "true", pnpm_config_store_dir: join(tmp.path, "store"),
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: home, JR_INVOKED_AS: "global-jr",
   HOME: tmp.path, USERPROFILE: tmp.path, TMPDIR: tmp.path, TMP: tmp.path, TEMP: tmp.path,
 };
@@ -37,57 +44,76 @@ function jr(cwd: string, ...args: string[]): unknown {
   return JSON.parse(stdout);
 }
 
-const manifest = await readDocument(join(example, "jr.yaml"));
-assert(object(manifest) && object(manifest.exports) && object(manifest.exports.cli));
-const pkg: unknown = JSON.parse(await readFile(join(source, "package.json"), "utf8"));
-assert(object(pkg));
-assert.equal(pkg.name, "mdpeek");
-assert.equal(pkg.version, manifest.version);
-await mkdir(author);
-assert(object(manifest.exports.cli.mdpeek));
-manifest.exports.cli.mdpeek.module = join(source, "src/cli.ts");
-await writeFile(join(author, "jr.yaml"), JSON.stringify(manifest));
-await copyFile(join(example, "probe.mjs"), join(author, "probe.mjs"));
-jr(author, "build");
-jr(author, "publish", "dist", feed);
-
-// 目录内只有独立命令和两份输入，原命令与新制品在同一读取根对照。
+// 两种交付方式均只取作者提供的制品。移开安装源后再做发现和调用。
+await cp(release, feed, { recursive: true });
+await cp(join(example, "reader"), reader, { recursive: true });
 await mkdir(outside);
-for (const file of ["a.md", "b.md"]) await copyFile(join(example, "reader", file), join(outside, file));
-const standalone = join(outside, "mdpeek.mjs");
-await copyFile(join(author, "dist/mdpeek.mjs"), standalone);
+await mkdir(app);
+for (const cwd of [outside, app]) {
+  for (const file of ["a.md", "b.md"]) await copyFile(join(reader, file), join(cwd, file));
+}
+await copyFile(resolve(process.argv[3]), join(tmp.path, "plugin.tgz"));
+await writeFile(join(app, "package.json"), '{"name":"reader","private":true}');
+await writeFile(join(app, "jr.yaml"), "plugins: {docs: {package: mdpeek}}");
+jr(app, "add", "../plugin.tgz", "--project", ".");
+jr(reader, "install", "--project", ".");
+assert(existsSync(join(reader, "jr.lock")));
+jr(outside, "use", "mdpeek", "--source", "local");
+await rename(feed, join(tmp.path, "offline"));
+await rename(join(tmp.path, "plugin.tgz"), join(tmp.path, "offline.tgz"));
+
+await checkProjectExamples(await readProjectDefinition(join(reader, "jr.yaml")));
+const pkg: unknown = JSON.parse(await readFile(join(app, "node_modules/mdpeek/package.json"), "utf8"));
+assert(object(pkg) && object(pkg.bin) && typeof pkg.bin.mdpeek === "string");
+assert.equal(pkg.name, manifest.name);
+assert.equal(pkg.version, version);
+const original = join(app, "node_modules/mdpeek", pkg.bin.mdpeek);
 function compare(args: string[], code: number) {
-  const expected = run(outside, original, "a.md", ...args);
+  const expected = run(outside, original, ...args);
   assert.equal(expected.status, code, expected.stderr);
-  assert.deepEqual(run(outside, standalone, "a.md", ...args), expected);
+  assert.deepEqual(run(outside, cli, "mdpeek", ...args), expected);
   return expected;
 }
-const text = compare(["--links", "1"], 0);
-assert.match(text.stdout, /L1  # A[\s\S]+3 Home\ta\.md/);
-const budget = compare(["--budget", "lines=1"], 1);
+compare(["--help"], 0);
+compare(["a.md"], 0);
+compare(["a.md", "b.md", "--links", "0", "--line-numbers"], 0);
+const text = compare(["a.md", "--links", "1"], 0);
+assert.match(text.stdout, /^# A[\s\S]+3 Home\ta\.md/);
+const budget = compare(["a.md", "--budget", "lines=1"], 1);
 assert.equal(budget.stdout, "");
 assert.match(budget.stderr, /lines=3 > 1/);
-const invalid = compare(["--probe", "bad"], 2);
-const probe = compare(["--probe", "1"], 0);
+compare(["a.md", "--probe", "bad"], 2);
+const probe = compare(["a.md", "--probe", "1"], 0);
 const layers: unknown = JSON.parse(probe.stdout);
 assert(Array.isArray(layers) && layers.length === 2 && object(layers[1]));
 assert.equal(layers[1].newLinks, 1);
-console.log("mdpeek 0.1.0：独立命令正文、引用、探测、预算和参数错误（0/1/2）与原命令一致");
-await rename(standalone, join(tmp.path, "standalone.mjs"));
+console.log("mdpeek", version, "插件包与目录发行命令的两路输出和退出码 0/1/2 一致");
 
-await cp(join(example, "reader"), reader, { recursive: true });
-jr(reader, "install", "--project", ".");
-assert(existsSync(join(reader, "jr.lock")));
 const query = { file: "a.md", depth: 1 };
+const reading = { text: text.stdout, diagnostics: text.stderr };
+const tasks = [];
+for (const [name, expected] of [["read", reading], ["probe", layers]] as const) {
+  const info = jr(app, "plugin", "info", "docs." + name, "--project", ".");
+  assert(object(info) && info.readOnly === true && info.version === version);
+  assert.deepEqual(info.slots, ["/source"]);
+  assert.deepEqual(info.example, { source: query });
+  tasks.push({ id: name, run: { ["$docs." + name]: info.example }, expected });
+}
+await mkdir(join(app, "requests"));
+await writeFile(join(app, "requests/a.md"), "请求目录不是读取根");
+await writeFile(join(app, "node_modules/mdpeek/dist/a.md"), "制品目录不是读取根");
+await writeFile(join(app, "requests/examples.json"), JSON.stringify({ tasks: tasks.map(({ id, run }) => ({ id, run })) }));
+assert.deepEqual(jr(app, "run", "requests/examples.json"), tasks.map(({ id, expected }) => ({ id, result: expected })));
+
 async function request(data: unknown) {
   await writeFile(join(reader, "request.json"), JSON.stringify(data));
   return jr(reader, "run", "request.json");
 }
-const rows = await request({ tasks: [
-  { id: "direct", run: { "$docs.probe": { source: query } } },
+assert.deepEqual(await request({ tasks: [
+  { id: "direct", run: { "$docs.read": { source: query } } },
   { id: "upstream", run: { $read: query } },
-] });
-assert.deepEqual(rows, [{ id: "direct", result: layers }, { id: "upstream", result: layers }]);
+  { id: "probe", run: { "$docs.probe": { source: query } } },
+] }), [{ id: "direct", result: reading }, { id: "upstream", result: reading }, { id: "probe", result: layers }]);
 
 // 外层先取标题，内层用自己的文件和深度探测，回到外层才取限额。
 const left = { title: "入口", query, limit: 0 };
@@ -101,11 +127,19 @@ assert.deepEqual(await request({ tasks: [
 ] }), [{ id: "a", result: a }, { id: "b", result: b }]);
 console.log("本地安装、直接与上游供值、读取检查报告、并发与嵌套取参通过");
 
+await writeFile(join(reader, "a.md"), "修订\n[缺](missing.md)");
+const updated = await request({ run: { $read: query } });
+assert(Array.isArray(updated) && object(updated[0]) && object(updated[0].result));
+assert.equal(updated[0].result.text, "修订\n[缺](missing.md)\n");
+assert.match(String(updated[0].result.diagnostics), /missing\.md.*不存在/);
+await writeFile(join(reader, "outside.json"), JSON.stringify({ run: { $read: { file: "../outside/a.md" } } }));
+const denied = run(reader, cli, "run", "outside.json");
+assert.equal(denied.status, 1);
+assert.match(denied.stderr, /越出读取根目录/);
+
 const windows = process.platform === "win32";
 const bin = join(home, "bin");
 const link = join(bin, windows ? "mdpeek.cmd" : "mdpeek");
-jr(outside, "use", join(feed, "jr.yaml"));
-await rename(feed, join(tmp.path, "offline"));
 assert(!existsSync(link));
 const entries = jr(outside, "plugin", "list");
 assert(Array.isArray(entries) && entries.length === 1);
@@ -113,12 +147,11 @@ const [tool] = entries;
 assert(object(tool) && typeof tool.description === "string" && typeof tool.name === "string");
 assert(!("example" in tool));
 assert.match(tool.description, /阅读 Markdown 及关联文档/);
-assert.deepEqual([tool.kind, tool.name, tool.project, tool.version], ["cli", "mdpeek", "mdpeek", "0.1.0"]);
+assert.deepEqual([tool.kind, tool.name, tool.project, tool.version], ["cli", "mdpeek", "mdpeek", version]);
 const info = jr(outside, "plugin", "info", tool.name);
 assert(object(info) && info.name === tool.name && object(info.example) && isStringArray(info.example.args));
 assert.deepEqual(info.example, { args: ["a.md", "--probe", "1"] });
 assert.deepEqual(run(outside, cli, info.name, ...info.example.args), probe);
-assert.deepEqual(run(outside, cli, tool.name, "a.md", "--probe", "bad"), invalid);
 
 jr(outside, "link", tool.name);
 assert(existsSync(link));

@@ -19,15 +19,10 @@ const home = process.env.JR_HOME = at("home");
 if (!selected.size) {
   let projects = 0, entries = 0;
   for await (const file of glob(["jr.yaml", "plugins/**/jr.yaml", "examples/**/jr.yaml"], {
-    cwd: root, exclude: ["**/node_modules/**", "**/dist/**", "**/feed/**"],
+    // mdpeek 使用方需要外部发行版，安装后由 tests/integrations/mdpeek.integration.ts 检查。
+    cwd: root, exclude: ["**/node_modules/**", "**/dist/**", "**/feed/**", "examples/mdpeek/reader/jr.yaml"],
   })) {
     const project = await readProjectDefinition(join(root, file));
-    // 外部 mdpeek 命令由 tests/integrations/mdpeek.integration.ts 提供实际入口，本轮只查随仓探测动作和消费方。
-    if (file === join("examples", "mdpeek", "jr.yaml")) {
-      delete project.cli.mdpeek;
-      console.log("mdpeek 独立命令另由 tests/integrations/mdpeek.integration.ts 配合外部制品验证");
-    }
-    if (file === join("examples", "mdpeek", "reader", "jr.yaml")) project.refs.docs = "../jr.yaml";
     const supplied = file === join("plugins", "cli", "jr.yaml") ? ["input", "greet"] : [];
     entries += await checkProjectExamples(project, supplied);
     projects++;

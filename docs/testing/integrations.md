@@ -6,7 +6,7 @@
 
 ## 原生命令对照
 
-- [mdpeek 对照](../../examples/mdpeek/README.md)：准备 Bun 和已构建的 mdpeek 0.1.0 源码目录，含构建依赖、`src/cli.ts`、`dist/mdpeek.min.mjs`。运行 [`node tests/integrations/mdpeek.integration.ts "<mdpeek 源码目录>"`](../../tests/integrations/mdpeek.integration.ts)。
+- [mdpeek 对照](../../examples/mdpeek/README.md)：准备同版目录发行物和插件包、pnpm 11.9.0 与 tar。运行 [`node tests/integrations/mdpeek.integration.ts "<发行目录>" "<插件包.tgz>"`](../../tests/integrations/mdpeek.integration.ts)，包含使用项目的声明检查。
 - [Decision 查询](../../examples/decision/README.md)：运行 [`node tests/integrations/native.integration.ts "<可执行文件路径>"`](../../tests/integrations/native.integration.ts)，传入示例要求的 decision-records 0.2.8（Windows 用 `.exe`）。只在临时副本核对版本、列表和详情。维护仓库决策从[计划与决策](../document-navigation.md#计划与决策)进入。
 
 ## 媒体输入与进程寿命

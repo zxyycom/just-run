@@ -168,5 +168,5 @@ cd ..
 | 在运行时传入回调实参 | [手写回调与声明生成](plugin-callbacks.md)，从类型声明构建需要 Bun 和 TypeScript |
 | 对比源码引用、本机安装与项目锁 | [发布同一工具的两个版本](project-versions.md)，需要 PowerShell 7.4+ 和 Bun |
 | 复看本地媒体 | 在[媒体组合示例](media/README.md)选请求，按需绑定[可选插件](../plugins/README.md#可选项目) |
-| 复用现有 Markdown 阅读工具 | [mdpeek](mdpeek/README.md)，另备工具源码和构建产物 |
+| 复用现有 Markdown 阅读工具 | [mdpeek](mdpeek/README.md)，另备同版目录发行物和插件包 |
 | 将外部程序作为动作调用 | [Decision 查询](decision/README.md)，另备可执行文件 |

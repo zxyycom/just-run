@@ -1,5 +1,5 @@
 plugins:
-  docs: ../feed/jr.yaml
+  docs: {project: mdpeek, source: local}
   check: {module: ./report.mjs#check, readOnly: true, slots: [/layers, /source]}
   report: {module: ./report.mjs#report, readOnly: true, slots: [/before, /after], callbacks: {/check: {}}}
 exports:

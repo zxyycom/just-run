@@ -75,6 +75,25 @@
       ],
       "title": "Cordis 与 JR 协作实测：服务重挂、在途调用与释放确认"
     },
+    "261223-separate-development-feedback-from-regression-tests": {
+      "formedAt": "2026-12-23T02:25:44Z",
+      "name": "separate-development-feedback-from-regression-tests",
+      "question": "我为什么从改进测试设计走到复用开发工作流？怎样让模型在开发时充分验证，又能判断哪些检查值得长期保留？",
+      "relations": [],
+      "resourceIds": [
+        "261223-separate-development-feedback-from-regression-tests/checks.md"
+      ],
+      "sourcePath": "261223-separate-development-feedback-from-regression-tests.md",
+      "tags": [
+        "development",
+        "just-run",
+        "regression-testing",
+        "test-design",
+        "test-evidence",
+        "workflows"
+      ],
+      "title": "我怎样改进模型写的测试：从测试账本、Test Design 到 JR 工作流"
+    },
     "261223-study-dynamic-relation-costs": {
       "formedAt": "2026-12-23T07:28:46Z",
       "name": "study-dynamic-relation-costs",
@@ -175,6 +194,7 @@
       "261218-embed-runtime-and-triggers": "sha256:ac7905c9162bfdd93974f396f101897b0a0019c3067c1ea09e3eaf99fab0e4f8",
       "261223-compare-constraint-matrix-updates": "sha256:6e130b5fb519c312f1808ab173113b549b6faf3c326c5d707faf29a49bf4555e",
       "261223-evaluate-cordis-for-jr": "sha256:ff7e45a1dbe4bc142f709d2de1bddce75232eb8a8bc791339a8aa8dfad047bce",
+      "261223-separate-development-feedback-from-regression-tests": "sha256:6b598401f9886d8781d14ca3c881778be1992b690a2e88af7cba52b2e066ac1a",
       "261223-study-dynamic-relation-costs": "sha256:9bae56d56e1ed7f890e30fc13587d37976ca0bc53b78312b1c2b2ae4d17b5690",
       "261223-survey-dynamic-binary-relations": "sha256:32a8a045a458a0d6b6bf10965de2d6b0367861897e7d6b16427fcca770df2903",
       "261223-survey-task-control-models": "sha256:f135aa6addfe1fdd9dcde74c697f61f61699f7b5bd30957a095b6a998ff91e13",

@@ -27,7 +27,7 @@ relations:
 ## 调查范围与依据
 
 - 2026-12-23，Linux x86-64，Node.js 26.8.2、pnpm 12.4.2。对照上游 `cordis@4.0.0-rc.12`、`4.0.0-rc.16` 和 DSH 的 `@deepseek-ai/cordis@4.2.1`，另实测 DSH 的 Loader、Include。三版核心及配置实验条件分别见随附资源。
-- JR `db4e855`、调度内核 `83bd051`。复跑 [lifecycle](../../../workflows/lifecycle.ts)、[instance-usage](../../../workflows/instance-usage.ts)、[data-access](../../../workflows/data-access.ts) 和 [handoff](../../../workflows/handoff.ts)，均通过。
+- JR `db4e855`、调度内核 `83bd051`。复跑 [lifecycle](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/lifecycle.ts)、[instance-usage](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/instance-usage.ts)、[data-access](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/data-access.ts) 和 [handoff](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/handoff.ts)，均通过。
 - DSH 启动器、编辑器与热更新策略依据 [`dsh-v0.3.0-rc.4` 源码及文档](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/vendor/README.md)。未运行完整 DSH，也未实施 JR 底层替换。维护成本是对调用路径的判断。
 
 ## 调查结果与边界
@@ -59,7 +59,7 @@ relations:
 
 ### 值得参考的两件事
 
-1. **清理归属与时序**：DSH 的 P2 补丁处理了手动退订尚未完成、所属插件又被关闭的竞态。JR 已用 `lease.defer` 管理使用者的退订，用创建期 `defer` 管理实例资源。[现有用例](../../../workflows/lifecycle.ts)可对照检查：重复关闭是否等到同一份清理完成，启动中断是否回收已取得的资源。
+1. **清理归属与时序**：DSH 的 P2 补丁处理了手动退订尚未完成、所属插件又被关闭的竞态。JR 已用 `lease.defer` 管理使用者的退订，用创建期 `defer` 管理实例资源。[调查时运行的生命周期用例](#调查范围与依据)可对照检查：重复关闭是否等到同一份清理完成，启动中断是否回收已取得的资源。
 2. **换版失败的诊断**：实测 DSH Loader 可保留无效的新输入，同时旧实例仍用上次有效值运行；直到依赖重新注册、插件再次激活时才报启动失败。DSH 的配置编辑器另有写前校验。JR 可借鉴的是在诊断中分清请求的修订、当前生效的修订和失败原因。
 
 ### 何时重议接入

@@ -191,14 +191,14 @@
   "sourceRevision": {
     "entries": {
       "261213-simplify-generate-service": "sha256:797a91f3cb6489aaf2de15791236baf16d5a409140f085ba557c9341e28a20ed",
-      "261218-embed-runtime-and-triggers": "sha256:ac7905c9162bfdd93974f396f101897b0a0019c3067c1ea09e3eaf99fab0e4f8",
+      "261218-embed-runtime-and-triggers": "sha256:46030d5467b22bdc1c7400ec9470e394e8e2ccf3a4f10e9089ff33bcfe1e1908",
       "261223-compare-constraint-matrix-updates": "sha256:6e130b5fb519c312f1808ab173113b549b6faf3c326c5d707faf29a49bf4555e",
-      "261223-evaluate-cordis-for-jr": "sha256:ff7e45a1dbe4bc142f709d2de1bddce75232eb8a8bc791339a8aa8dfad047bce",
+      "261223-evaluate-cordis-for-jr": "sha256:cf7ad50705feeea0f41e3c40e0d873b028563906fb16df2e08914da2b9822c42",
       "261223-separate-development-feedback-from-regression-tests": "sha256:6b598401f9886d8781d14ca3c881778be1992b690a2e88af7cba52b2e066ac1a",
       "261223-study-dynamic-relation-costs": "sha256:9bae56d56e1ed7f890e30fc13587d37976ca0bc53b78312b1c2b2ae4d17b5690",
       "261223-survey-dynamic-binary-relations": "sha256:32a8a045a458a0d6b6bf10965de2d6b0367861897e7d6b16427fcca770df2903",
       "261223-survey-task-control-models": "sha256:f135aa6addfe1fdd9dcde74c697f61f61699f7b5bd30957a095b6a998ff91e13",
-      "261223-trace-cordis-and-dsh-lifecycles": "sha256:52638cef68d126d29a9213a457fa40c3c1e194dd32808c1218d5939d06ef72a6"
+      "261223-trace-cordis-and-dsh-lifecycles": "sha256:cf387bc3506e754e6dba3c09b90fb78c31274846ebe0455c075ef160022e00e6"
     },
     "metadata": "sha256:ad239f69455040edff99a6eaf4b9225367dda57fc00a297a785bfbc73a34be7b"
   }

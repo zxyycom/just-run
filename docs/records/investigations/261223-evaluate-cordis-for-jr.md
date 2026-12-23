@@ -25,7 +25,7 @@ DeepSeek Harness（DSH）把 Agent 循环、工具和模型分别装成插件。
 
 - 2026-12-23，Linux x86-64，Node.js 26.8.2、pnpm 12.4.2、Bun 1.4.4。JR `db4e855`，调度内核 `83bd051`。使用独立临时目录、`JR_HOME` 和合成输入。
 - 核心包：[`@deepseek-ai/cordis@4.2.1`](https://registry.npmjs.org/@deepseek-ai/cordis/4.2.1) 与 [`cordis@4.0.0-rc.16`](https://registry.npmjs.org/cordis/4.0.0-rc.16)。用 Node 分别运行，未加载 DSH 的配置插件或启动完整 CLI。
-- JR 源码工作流：[按需加载](../../../workflows/targeted-loading.ts) 16 项、[生命周期](../../../workflows/lifecycle.ts) 13 项、[实例占用](../../../workflows/instance-usage.ts) 9 项及[宿主换版恢复](../../../workflows/host-bindings.ts)通过。运行方式及打包样本见随附资源。
+- JR 源码工作流：[按需加载](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/targeted-loading.ts) 16 项、[生命周期](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/lifecycle.ts) 13 项、[实例占用](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/instance-usage.ts) 9 项及[宿主换版恢复](https://github.com/zxyycom/just-run/blob/db4e855a8999bab5c697f3f16f8ec012df57e725/workflows/host-bindings.ts)通过。运行方式及打包样本见随附资源。
 
 ## 调查结果与边界
 

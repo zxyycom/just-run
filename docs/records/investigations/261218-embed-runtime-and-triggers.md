@@ -27,7 +27,7 @@ relations: []
 
 2026-12-18，在 Windows、Node.js 24.20.0 上检查 JR `74795ee` 及其固定的 scheduler-core `93acd32`。案例只保留软件类型与需求，以下数据和动作均为本地合成样本。
 
-- 复跑 [组合](../../../workflows/composition.ts)、[跨批调度](../../../workflows/scheduled.ts)和[原生命令](../../../workflows/native.ts)工作流。原生命令使用 decision-records 0.2.8，核对直接调用与 JR 调用的 JSON、诊断和退出码。三项均通过。
+- 复跑 [组合](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/composition.ts)、[跨批调度](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/scheduled.ts)和[原生命令](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/native.ts)工作流。原生命令使用 decision-records 0.2.8，核对直接调用与 JR 调用的 JSON、诊断和退出码。三项均通过。
 - 在同一进程中用 [请求展开](../../../src/request.ts)、[运行时](../../../src/runtime.ts)和[调度适配](../../../src/scheduler.ts)做下述对照。直接操作 [State](../../../vendor/scheduler-core/docs/resources/state.md) 复核每次提交的增量和结算后的占用。
 - 同日补验：在临时使用方项目中给服务命令换名，比较[本地加载](../../../src/project.ts)与[宿主注册](../../../src/catalog.ts)对同一组动作来源的处理。包依赖使用临时构造的直接依赖目录，未访问包源。
 

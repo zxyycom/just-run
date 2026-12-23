@@ -18,6 +18,7 @@
 
 - **是候选检查还是动作重试？** 用[同池对照](../../tests/scheduling/contention.ts)先占满一份 GPU，等所有动作都尝试后再归还。立即尝试组的 `attempts − grants` 是等待后重试次数，不计入内核的候选检查。排队组的 `attempts` 是登记次数。两组都要核对每人只获配一次和最终占用归零。
 - **是登记还是派发？** 每组让 A 持 GPU 等 CPU，B 反向，另有 C 能自行归还第二份 GPU。每组使用独立的两个池。只把一张无关 disk 票改为常驻，登记结果应不变；改为让 C 常驻，B 才会加入互等。单独计入[登记判断](../../vendor/scheduler-core/src/queue.ts)访问的持有者与复制的池数，`admissionChecks` 看不到这段开销。
+- **是竞争判断还是重试通知？** 让 n 份尚未接回的申请各要 n 个池各 1 份，每池余量 n。先让一个动作尝试每池增加 1 份，其余动作在同一修订各试一池。分别计候选检查、[生成依据](../../vendor/scheduler-core/docs/resources/state.md#等待立即调整的重试机会)时展开的净增池、JR 登记和最后退出时拆除的成员。再穿插无关池降额，分开计内核的超限检查、JR 匹配的通知键和实际唤醒次数。
 - **是行重放还是调度重建？** 固定终态，重复恢复、暂停同一空闲池，改变连续增量条数。分别观察[重放每条记录](../../src/store-snapshot.ts)读取的旧行引用和[重建内核](../../vendor/scheduler-core/src/state.ts)的次数。重开后继续按原票归还，核对补位顺序与候选检查。
 
 从 JR 根目录跑第一组，保留每档的两种申请方式：
@@ -38,9 +39,14 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 | 停滞组漏列小票 | 五张票各持 2、2、1、1、1 份，都等第六张；第六张要前者归还 4 份。比较 2+2 与 2+1+1 | [同步判据](../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)能发现停滞，但不保证找全替代组合。需要按票穷举归因时，单独评估按需诊断成本 |
 | 长期运行后恢复变慢 | 分别增加未确认占用和连续增量。核对[确认释放](../../tests/hosting/instance-usage.test.ts)后仍存活的监听、差异比较取行、重放取行和索引重建 | 旧票还在不代表监听泄漏；只有行重放超出预算且是主因时才改区间读取 |
 
-**复核历史样本**：在 JR 根运行 `git show f5565c3:changes/optimize-scheduling-edge-cases/resources/scenarios.md`，按表追到同一版本下的对照与脚本。该版本配套内核为 `219cf0d`。例如 16 人争一份额度，共重试 136 次；固定 85 行重放 16 条增量，取旧行 1,360 次，内核只在终态重建一次。这是特定序列的访问次数；复跑依赖源码插桩的脚本时应使用对应版本。
+**复核历史样本**：在 JR 根用以下命令找对照报告和同目录脚本。复跑源码插桩时，按对应提交取 JR 和子模块，保留报告指定的本地基线历史。
+
+- 七类场景（内核 `219cf0d`）：`git show f5565c3:changes/optimize-scheduling-edge-cases/resources/scenarios.md`。例如 16 人争一份额度，共重试 136 次；固定 85 行重放 16 条增量，取旧行 1,360 次，内核只在终态重建一次。
+- 登记、许可、重试（内核 `49430b8`）：`git show 6a19703:changes/rewrite-scheduling-impacts/resources/delivery-cost.md`。同目录还有 `registration-cost.md` 和 `propagation.md`。分别看模拟票次、求值位置和监听成员，三者不能相加或换算成耗时。
 
 ### 批量控制和改边
+
+**共享许可**：让 A 和 B 都需要按需工作 W，W 之后接一条按需工作链。反复暂停、恢复 A，对照 B 始终放行与始终暂停。分开统计[许可传播](../../vendor/scheduler-core/docs/resources/relations.md#保存恢复与成本)预先收集的位置、求值位置和实际读边。再反转链首的一条边，另计改图和恢复时维护层号的成本。
 
 **内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。
 

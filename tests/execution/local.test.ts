@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { counts } from "../../examples/plugins/counts.mjs";
 import { loadRegistry, readDocument } from "../../src/config.ts";
 import { executeBatch } from "../../src/entrypoints.ts";
-import { object, type Json } from "../../src/model.ts";
+import { object, type Binding, type Context, type Json } from "../../src/model.ts";
 import { expand, expandRequest, parseRequest } from "../../src/request.ts";
 import { createRuntime } from "../../src/runtime.ts";
 
@@ -76,6 +76,33 @@ test("get 不取用备用槽位，也不能触发非只读动作", async () => {
   assert.deepEqual(await read("direct"), [{ id: "default", result: "direct" }]);
   await assert.rejects(read({ "$image-host-a": "forbidden" }), /只读/);
   assert.deepEqual(counts, before);
+});
+
+test("同一位置的首位等待者退出后，失败仍交付给其余等待者，临时资源只在失败时回收", { timeout: 5000 }, async () => {
+  const entered = Promise.withResolvers<Context>();
+  const finish = Promise.withResolvers<never>();
+  let starts = 0;
+  const runtime = createRuntime(new Map<string, Binding>([["work", { version: "1", plugin: {
+    default(_, ctx) {
+      starts++;
+      entered.resolve(ctx);
+      return finish.promise;
+    },
+  } }]]));
+  const task = { id: "one", action: "work", input: null, sources: {} };
+  const stop = new AbortController();
+  const first = runtime.run([task], "batch", stop.signal);
+  const others = [runtime.run([task], "batch"), runtime.run([task], "batch")];
+  const { signal, discardSignal } = await entered.promise;
+  assert(discardSignal);
+  stop.abort();
+  await assert.rejects(first, /取消/);
+  assert.equal(signal.aborted, false);
+  assert.equal(discardSignal.aborted, false);
+  finish.reject(new Error("工作失败"));
+  await Promise.all(others.map(job => assert.rejects(job, /工作失败/)));
+  assert.equal(discardSignal.aborted, true);
+  assert.equal(starts, 1);
 });
 
 test("恢复后按项名重放原批；新批次独立生成，只复用同键的读取和上传", async () => {

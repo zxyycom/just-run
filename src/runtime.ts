@@ -39,7 +39,12 @@ type Batch = {
   children?: Set<string>;
   deferred?: { owned: Set<string>; targets: string[]; index: number };
 };
-type Flight = { controller: AbortController; waiters: number; result: Promise<Json>; discard?: AbortController };
+type Completion = { value: Json } | { error: unknown };
+type Flight = {
+  controller: AbortController; result: Promise<Json>; discard?: AbortController;
+  // 最后一人停止后可能仍须等真实结算。需求数与仍应交付结果的接收者不同。
+  waiters: number; listeners: Set<(outcome: Completion) => void>;
+};
 export type DeclaredBinding = Binding & { declaration?: string };
 
 function pathOf(at: string): string[] {
@@ -304,24 +309,31 @@ export function createRuntime(
     for (const id of owned) batches.delete(id);
   }
 
+  // 每份工作只订阅一次结果；Promise 的回调不能撤销，不能在这里引用某位等待者的信号。
+  function launch(id: string | Call, start: (signal: AbortSignal) => Promise<Json>) {
+    const controller = new AbortController();
+    const result = Promise.resolve().then(() => start(controller.signal)).finally(() => {
+      active.delete(id);
+      const batchId = releaseAfter.get(id);
+      if (batchId !== undefined) {
+        releaseAfter.delete(id);
+        release(batchId, true);
+      }
+    });
+    const flight: Flight = { controller, result, waiters: 0, listeners: new Set() };
+    function deliver(outcome: Completion) {
+      for (const listener of flight.listeners) listener(outcome);
+      flight.listeners.clear();
+    }
+    void result.then(value => deliver({ value }), error => deliver({ error: failure ?? error }));
+    active.set(id, flight);
+    return flight;
+  }
+
   // 位置共享异步求键，调用共享实际工作。两层都只在最后一位等待者退出时通知停止。
   function join(id: string | Call, signal: AbortSignal, start: (signal: AbortSignal) => Promise<Json>) {
     signal.throwIfAborted();
-    let flight = active.get(id);
-    if (!flight) {
-      const controller = new AbortController();
-      const result = Promise.resolve().then(() => start(controller.signal)).finally(() => {
-        active.delete(id);
-        const batchId = releaseAfter.get(id);
-        if (batchId !== undefined) {
-          releaseAfter.delete(id);
-          release(batchId, true);
-        }
-      });
-      flight = { controller, result, waiters: 0 };
-      active.set(id, flight);
-    }
-    const work = flight;
+    const work = active.get(id) ?? launch(id, start);
     work.controller.signal.throwIfAborted();
     work.waiters++;
     return new Promise<Json>((resolve, reject) => {
@@ -333,11 +345,16 @@ export function createRuntime(
           work.controller.abort(signal.reason);
           if (signal.reason !== "shutdown") return;
         }
+        work.listeners.delete(finish);
         reject(failure ?? new Error("已取消等待", { cause: signal.reason }));
       }
+      function finish(outcome: Completion) {
+        signal.removeEventListener("abort", stop);
+        if ("value" in outcome) resolve(outcome.value);
+        else reject(outcome.error);
+      }
+      work.listeners.add(finish);
       signal.addEventListener("abort", stop, { once: true });
-      work.result.then(resolve, error => reject(failure ?? error))
-        .finally(() => signal.removeEventListener("abort", stop));
     });
   }
 
@@ -813,9 +830,12 @@ export function createRuntime(
       return submitted.reserve([...base, task.id], task.action, asJson(task.input, task.id));
     });
     dispatch?.check(tasks, submitted.frozen, submitted.batchId, submitted.schedule);
-    const work = requests.map(async request => ({
-      id: request.path.at(-1)!, result: await evaluate(request, signal, parents, submitted, cli),
-    }));
+    // 首个等待者也可能提前离开。只把它的信号传给 evaluate，不让共享工作的闭包保留它。
+    const work = [];
+    for (const request of requests) {
+      const id = request.path.at(-1)!;
+      work.push(evaluate(request, signal, parents, submitted, cli).then(result => ({ id, result })));
+    }
     if (!parents.length || work.length === 1) return Promise.all(work);
     // 并行组合里先失败的一项不能覆盖其他项的待确认结果。
     const rows = await Promise.allSettled(work);

@@ -119,7 +119,7 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 1. 每次 PUT 或 GET 作业前，先匿名 `GET /health`。配置令牌时，只有收到 401、有效 JSON 错误和**唯一且与预期一致**的 `X-Just-Run-Instance` 响应头，才在**同一条直连 HTTP/1.1 连接**上带 `Authorization: Bearer <令牌>` 再次探活。实例不符报 `identity`，缺头或重复报 `protocol`；均不发令牌。旧服务若不返回此头，请升级服务。客户端不跟随跳转，不重连重发。
 2. 探活成功为 200，例：`{"service":"just-run","version":1,"instance":"864f60a0-f860-486a-930b-5bb4c32741ca","admin":false}`。核对服务名、版本、期望实例和布尔权限标志后，才沿用该连接和身份请求作业。请求头 `X-Just-Run-Instance` 填预期实例号，服务在处理作业前核对，不符返回 412。
 3. 普通提交用 `PUT /jobs/{id}`，`Content-Type: application/json`，正文如 `{"run":{"$count":"hello"}}`。按[提交号和重放规则](../hosting/batches.md#提交新批次)查重。同号换内容或用普通提交重放待激活批次，服务返回 409。查询用 `GET /jobs/{id}`，不带正文。
-4. 正常响应为 200。两包接受的最小回执示例：`{"id":"sample","status":"done","items":[{"id":"default","status":"done","result":5}]}`。必须是原号、单个 `default` 项、批与项同一已知状态；`done` 必须有 `result`。两包只交付 `job`、状态和完成结果。要看本版服务返回的接管身份 `submissionId`、进度或等待原因，用 [JR 命令查原回执](../hosting/batches.md#根据回执继续)。
+4. 正常响应为 200。两包接受的最小回执示例：`{"id":"sample","status":"done","items":[{"id":"default","status":"done","result":5}]}`。必须是原号、单个 `default` 项、批与项同一已知状态；`done` 必须有 `result`。本版服务每项另有 `taskId` 和 `executionId`，Python 与 Rust 从回执的 `task_id`、`execution_id` 读取；旧服务不提供时两者均为 `None`。它们用于[识别重跑和选定执行](../hosting/executions.md)，不改变按原号等待的方式。要看本版服务返回的接管身份 `submissionId`、进度或等待原因，用 [JR 命令查原回执](../hosting/batches.md#根据回执继续)。
 5. 错误为非成功状态码和 `{"error":"说明"}`。400/413/415 表示输入、大小或媒体类型错误，401/403 表示授权失败，404 表示查无记录，409 表示冲突，412 表示实例不符，5xx 表示服务错误。不要靠说明文字分类。
 
 所有响应（含错误）必须含 `X-Just-Run: 1` 和 `Content-Type: application/json`（允许 charset）。正文按 `Content-Length` 读取，或使用无扩展、无尾字段的 `Transfer-Encoding: chunked`。每块数据后必须有 CRLF，最后以 `0\r\n\r\n` 结束；即使 JSON 已完整，分隔符错误或缺末尾空行也按协议错误处理。

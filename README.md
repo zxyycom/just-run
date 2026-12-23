@@ -92,7 +92,7 @@ run: {$book.count: {text: "Quick start"}}
 - **使用已有服务**：按部署方提供的[连接方式](docs/hosting/batches.md#准备与连接)核对进程身份和权限。已配置本机默认实例时，用 `global-jr service health --connect-only`。
 - **首次部署**：先[配置并启动空实例](docs/service/instances.md#第一次启动)，再[预览项目入口](docs/service/attachments.md#接入监测项目试跑余额提醒)。管理员核准修订后用 `attach` 启用动作和规则。
 - **沿用项目命令**：默认每个进程独立计量。要跨进程共享额度，由部署方[将动作绑定到同一实例](docs/execution/overview.md#将原命令绑定到实例)。普通调用等待结果，单项托管请求可用 `global-jr run --submit` 先取回执。
-- **整批交给服务**：用 [`global-jr batch submit`](docs/hosting/batches.md#本机示例) 提交，收到回执就可退出。用 `global-jr batch wait` [按原号等结果](docs/hosting/batches.md#根据回执继续)。
+- **交给服务执行**：用 [`global-jr batch submit`](docs/hosting/batches.md#本机示例) 一次提交一项或多项，收到回执就可退出。可以[按原号等结果](docs/hosting/batches.md#根据回执继续)，也可以[跨提交选择执行、暂停或重跑](docs/hosting/executions.md)。
 - **安排先后顺序**：同批任务可以[声明前置关系并离线预览](docs/execution/scheduling.md#同批前置关系)，再[一次提交、按原号查结果](docs/hosting/batches.md#一次提交有前置关系的任务)。
 - **按时间或事件触发**：应用可用[进程内回调](packages/runtime/README.md#本地事件和计时)。交给服务时，由项目[声明订阅](docs/service/attachments.md#订阅和上报)，部署方[授权自动触发](docs/hosting/events.md#自动触发)。见[余额提醒示例](docs/service/attachments.md#接入监测项目试跑余额提醒)。
 - **维护实例**：[按需启动与空闲退出](docs/service/instances.md#显式开启空闲退出) · [检查服务](docs/hosting/management.md#检查目标服务) · [调整共享额度](docs/hosting/limits.md) · [改序和激活批次](docs/hosting/queue.md) · [备份与恢复](docs/hosting/recovery.md#保存和恢复)。

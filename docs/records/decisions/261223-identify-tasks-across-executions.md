@@ -2,7 +2,7 @@
 title: 让同一任务在多次执行间保留身份
 id: 261223-identify-tasks-across-executions
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-23T02:54:43Z
 purpose: 让调用方从回执认出同一任务的多次执行，不必还原提交过程
 background: 提交号标识一次请求，项名只在请求内唯一，重跑换号后两者都无法单独标识任务

@@ -16,7 +16,7 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 | `plugins`、`attachments` | 核对动作的 `active`（新提交选用）和 `available`（已加载），按接入名、修订和动作列表[选择换版方式](#激活项目动作) |
 | `subscriptions`、`triggers` | 查动态订阅名、规则进度和 `lastId`，据此[查看触发结果或暂停规则](events.md#控制规则和批次) |
 | `limits`、`usage`、`pausedLimits`、`items` | [查额度和等待](limits.md#查额度和等待)，区分调度记录和批次回执。业务留在外部进程时用 [`lease`](limits.md#在外部进程执行只申请共享额度) |
-| 顶层 `queueVersion` | 依赖接管身份、[待激活](batches.md#待激活)或[队列操作](queue.md)时，先确认值为数字 `1`。查询失败、缺少字段或值不符时停止；探活的 `version` 只表示 HTTP 协议版本 |
+| 顶层 `queueVersion` | 依赖接管身份、[待激活](batches.md#待激活)或[队列操作](queue.md)时，先确认值为数字 `2`。查询失败、缺少字段或值不符时停止；探活的 `version` 只表示 HTTP 协议版本，[执行控制](executions.md)另查 `health` 的 `executionControl: 1` |
 | `queue.revision`、`queue.entries` | 按本次修订和申请的尝试顺序[调整队列或激活批次](queue.md) |
 | `faults` | 按依赖核对停发状态。排除故障后用 [`restore-fault`](recovery.md#管理员恢复) 恢复 |
 

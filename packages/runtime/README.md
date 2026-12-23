@@ -82,6 +82,8 @@ const jr = await connectService({ instance: "default" });
 | 先取回执 | `await jr.submit(name, input, {id})`，记录回执的 `id` 和 `status` |
 | 查一次原单 | `await jr.query(id)` 查上述单项回执（项名 `default`）。仅在 `done` 时取 `items[0].result` |
 
+支持执行控制的服务还返回 `submissionId`（本次接管）、`items[0].taskId`（任务）和 `items[0].executionId`（这次执行）。续查或重放原单不会换执行；显式重跑保留任务身份，另给执行号。旧版服务可能缺少这些字段，不能按项名或输入补造。此客户端不提供控制或管理方法。
+
 从 `@just-run/runtime/service` 导入 `ServiceError`。核对错误的 `target`、`instance`、`id` 和已知的 `action`，再看 `stage` 和 `status`：
 
 - `submit` 阶段的 `rejected` 表示未发出作业或收到明确拒绝；`unknown` 表示受理不明。`wait` 阶段的 `interrupted` 只表示等待中断。连回原服务查原号；服务重启后先核实状态目录和新进程身份，避免换号重发。

@@ -22,7 +22,7 @@
 
 维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
-资源准备从[服务项目](../../plugins/just-run/service/jr.yaml)单独构建 [`request` 和 `query` 客户端](../distribution/standalone.md#随命令交付子进程入口)，也构建 [events](../../plugins/events/jr.yaml) 和 [time](../../plugins/time/jr.yaml) 动作。只复制交付目录里的项目和示例，按[跨项目续查](../../examples/README.md#两个项目共用一次提交)与[监测示例](../service/attachments.md#接入监测项目试跑余额提醒)核对，不依赖服务源码。
+资源准备从[服务项目](../../plugins/just-run/service/jr.yaml)单独构建 [提交、查询和执行控制动作](../distribution/standalone.md#随命令交付子进程入口)，也构建 [events](../../plugins/events/jr.yaml) 和 [time](../../plugins/time/jr.yaml) 动作。只复制交付目录里的项目和示例，按[跨项目续查](../../examples/README.md#两个项目共用一次提交)与[监测示例](../service/attachments.md#接入监测项目试跑余额提醒)核对，不依赖服务源码。
 
 ## 维护随版 Skill
 

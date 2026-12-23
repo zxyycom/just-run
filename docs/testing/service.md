@@ -9,7 +9,7 @@
 | 要验收的行为 | 命令与观察点 |
 | --- | --- |
 | CLI 连接与回执 | [`node workflows/service.ts`](../../workflows/service.ts) 验证端口冲突、只连接、并发按需启动、同号冲突、暂停恢复与切版 |
-| [改序和激活](../hosting/queue.md) | [`node workflows/service.ts`](../../workflows/service.ts) 对照 `--held` 和 `submitHeld`，核对 `queueVersion: 1`、普通用户改序或激活报 403、重用旧修订报 409。重启后 `resume` 不放行，按原身份激活并重放只执行一次 |
+| [改序和激活](../hosting/queue.md) | [`node workflows/service.ts`](../../workflows/service.ts) 对照 `--held` 和 `submitHeld`，核对 `queueVersion: 2`、普通用户改序或激活报 403、重用旧修订报 409。重启后 `resume` 不放行，按原身份激活并重放只执行一次 |
 | 激活时同时改序和暂停旧项 | 按[两批计数示例](../hosting/queue.md#试跑改序和等待)手动核对 CLI 返回的两批回执和队列。进程内的占用、重启与回接另选[插队场景](scheduling.md#验证插队与回接) |
 | 实例启停 | [`node workflows/instances.ts`](../../workflows/instances.ts) 查空实例、身份和受限上报；自动退出见[按需启动与安全闲退](#按需启动与安全闲退) |
 | 跨项目提交和回执核对 | [`node workflows/service-client.ts`](../../workflows/service-client.ts) 从两个使用方查原单，区分中止等待、取消与受理不明。普通提交收到待激活回执时按受理不明处理；激活请求发出后改写参数，仍按发送时的 `submissionId` 核对回执。其他语言见[客户端验证](runtime.md#跨语言续查) |

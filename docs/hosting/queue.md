@@ -8,12 +8,15 @@
 | 只放行 B | [`activate`](#激活待派发批次) | `batchId`、`submissionId` |
 | 放行 B，同时调整次序 | [`activate`](#激活待派发批次) | `batchId`、`submissionId`、`revision`、`move` |
 | 放行 B，让 A 的指定项等 B 全部结算 | [`activate` 插队](#插队激活) | `batchId`、`submissionId`、`revision`、`pause`；要同时改序再加 `move` |
+| 放行 B，让不同提交的执行只等 B 中的指定项 | [指定解除条件](#指定解除条件) | `batchId`、`submissionId`、`revision`、`hold`；可加 `move` |
 
 **改序只改变尝试次序**。队首受阻时，后面的申请仍可先获配；在途工作不受抢占。要在同一批内等指定项成功或结束，提交时声明[前置关系](../execution/scheduling.md#同批前置关系)。跨批操作可跟着[两批计数示例](#试跑改序和等待)试跑。
 
 ## 调整申请顺序
 
 `reorder` 可在同一批内移动申请，也可以跨批移动。目标和锚点都须来自同一服务的当前队列。
+
+原执行退出后，其他执行可能还在等待它发起的共享申请。要移动这类申请，先核对服务 `health` 和 `inspect` 的 `queueVersion` 都为 `2`，再在 `reorder` 或 `activate` 的 `move` 同级显式写入 `"queueVersion": 2`。仍用队列中的原 `ref`，不能换成其他等待者。省略版本时，来源执行已退出的移动仍会被拒绝。
 
 1. **查队列**。从同一次 `inspect` 取 `queue.revision` 和 `queue.entries`。按 `ref.batchId`、`ref.submissionId` 和 `ref.id` 核对[批次回执](batches.md#根据回执继续)的提交号、接管身份和项名。
 2. **写移动步骤**。`move` 是非空数组。每步用 `target` 指定申请，另选 `before` 或 `after` 指定锚点，把申请紧挨着放在锚点之前或之后。两处都复制条目的完整 `ref` 对象。按数组顺序移动，每个目标只能选一次，其余申请相对顺序不变。最终顺序中，仍在队的初次申请须排在其前置项之后。
@@ -30,7 +33,7 @@
 ## 激活待派发批次
 
 1. 查 B 的[原回执](batches.md#待激活)，核对 `submissionId` 与提交时一致、`activation.status` 仍为 `held`。将 `{"batchId":"B","submissionId":"替换为原回执中的值"}` 保存为 `intent.json`。
-2. 只放行时就用这两个字段。要同时改序或[暂停旧项](#插队激活)，加入本次 `inspect` 的 `queue.revision`（字段名 `revision`）和 `move`、`pause` 中的一项或两项。保留完整文件，便于[核对或重放](#处理拒绝或回包丢失)。
+2. 只放行时就用这两个字段。要同时改序或[暂停旧项](#插队激活)，加入本次 `inspect` 的 `queue.revision`（字段名 `revision`），再选 `move`、`pause` 或 [`hold`](#指定解除条件)。两种等待不能并用，都可配合 `move`。保留完整文件，便于[核对或重放](#处理拒绝或回包丢失)。
 3. 执行 `global-jr service manage --config .local/service.yaml activate --file intent.json`。服务核实原绑定仍可用且获准启动，校验并保存整份请求后才派发。返回 **B 的回执**：核对 `id`、`submissionId` 和 `activation.status: "active"`。其他暂停和额度限制仍生效。
 
 组合激活返回的 `activation.queueRevision` 记录激活生效时的修订。下次新操作要重新查队列。
@@ -44,6 +47,26 @@
 - **占用**：宿主检查受影响的运行票，包括嵌套调用、关联组合子批和共享等待位置。只要其中一张票仍占用额度就拒绝整份请求，即使根票没有占用、B 用的是其他池。
 
 暂停只限制所选位置的新派发和新增占用，在途工作可继续和归还额度。[共享调用](../plugins/binding.md#嵌套调用与复用)仍可为其他未暂停的等待者执行。服务在 B 全部结算后自动解除这次暂停，按[两批回执核对回接](batches.md#插队后核对回接)。
+
+## 指定解除条件
+
+紧急计算 main 和报表 report 一起提交待激活，report 观察 main。确认 `health` 返回 `executionControl: 1` 和 `queueVersion: 2`。若旧计算只需要等 main，就用 `hold` **代替** `pause`。分别从原回执复制[执行引用](executions.md)，不要填项名或任务身份。将下面的值和队列修订换成实际内容，再按[激活步骤](#激活待派发批次)提交。
+
+```json
+{
+  "batchId": "B",
+  "submissionId": "替换为B的接管身份",
+  "revision": 12,
+  "hold": {
+    "executionIds": ["旧计算的executionId"],
+    "until": ["B中main的executionId"]
+  }
+}
+```
+
+两份名单都要非空且不重复。`executionIds` 可跨原提交，仍须满足[插队对象和占用检查](#插队激活)。`until` 只能选本次激活的执行。激活、等待和可选的改序共同生效；等待本身不改变队序。
+
+查 B 的 `activation.hold.status`。选定的执行全部确认结束后，`waiting` 转为 `released`。成功、失败或确认取消都算结束，`unconfirmed` 不算。上例中 main 缺资源时旧计算不能单独启动；main 结束即可解除这次限制，不等 report，也不解除其他暂停。如果两者共享同一次实际工作，main 仍能让它执行，旧计算也可能收到共享结果。
 
 ## 处理拒绝或回包丢失
 

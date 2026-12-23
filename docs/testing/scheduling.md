@@ -24,6 +24,7 @@
 
 | 要验证的边界 | 命令与观察点 |
 | --- | --- |
+| 跨提交控制与指定回接 | [`node workflows/host-executions.ts`](../../workflows/host-executions.ts) 核对重跑归属、清理与重放、整体拒绝、共同停止、只等指定执行和原申请改序 |
 | 求键、接管身份与结算 | [`node workflows/relations.ts`](../../workflows/relations.ts) 核对激活前不求键；复用批号或旧项已开始求键时，旧意向被拒绝。一项失败而另一项未确认时不能回接；两次插队重叠时，重启只补尚未完成的回接 |
 | 并发、重放与手动控制 | [`node workflows/reorder.ts`](../../workflows/reorder.ts) 查修订、旧批身份和暂停范围冲突；同一意向只改序一次，重开与回接不覆盖后续改序、手动暂停、停止或撤销 |
 | 根调用持有额度 | [`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 让动作占 CPU 等显存，插队暂停报 409，普通改序仍可用原修订 |

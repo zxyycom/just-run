@@ -51,7 +51,7 @@
       "261219-resolve-media-presets-before-rendering": "sha256:5b2745d93864345fb0c80babd138b02ca4a948fa124e7c2f9dd4a8a66ff69657",
       "261219-share-media-presets-across-entry-points": "sha256:060ae91528ff8dad543e4f68dfffc7c9d72315f2f7184ce07f0f415177cc8697",
       "261219-trace-media-results-to-originals": "sha256:aac1d180a34651bd0b26124331e59146d1f264f31903c9f2ef1f5a177197a1eb",
-      "261220-order-hosted-calls-by-explicit-relations": "sha256:f77422f2ae0fc2a92b79c20f3479fb36431925de961d749a04c211bd05ae3587",
+      "261220-order-hosted-calls-by-explicit-relations": "sha256:e3343208c8082192ecbcb778d469c1c5135f76d50e7cbcbd827c44eeaadfabe1",
       "261222-compose-generation-in-caller-projects": "sha256:03adaec79d6458b24a6dbcaf2081aa6c95bd2fb2e5e31c82ffa9124bcb71d6c7",
       "261222-keep-r2-access-at-delivery": "sha256:5e16ba33bd0da94e3ba965c3d2e75747ddb3773a7a85fd1e80623e10613c9ef9",
       "261222-let-commands-read-external-inputs": "sha256:cda2a8fc8af844e93e494ea6b21359f0ce83c8af19c3c6e649151c5339e69ea4",
@@ -61,8 +61,9 @@
       "261222-report-sampling-quality-separately": "sha256:9432c5f081f38ce4d7586316b552601385ad5773237fe2b5d022d822f9653bad",
       "261222-reuse-confirmed-r2-objects": "sha256:009210297e327f9eb41fbbcab7349ebbfe2c233e9a8faa911b1b5365a8de6f97",
       "261222-review-contributions-by-use-case": "sha256:fec2c05c7ff9a2215a7a64ee796d91cb4241e02059a8da080c86c874f898ea36",
-      "261222-use-core-queue-for-hosted-admission": "sha256:808544be6a21a5bbd7dda0a4a86edbbf97c15c576d2e1095baefcd34a9d6c299",
-      "261223-identify-tasks-across-executions": "sha256:e6ea015eaa3c94803ccf4c07d1bed2e75c20bd5c11a23993ad63894049d913fe",
+      "261222-use-core-queue-for-hosted-admission": "sha256:11e47bb4495f501e402d27828429adb73abd7ae77da1ab8b039f70ea40fb77d5",
+      "261223-control-executions-by-position": "sha256:4f870e2f22f5c7c1b2b97838f9c9f2c451f4f57935537997ee536acb8ee8b86f",
+      "261223-identify-tasks-across-executions": "sha256:4771a3d9af16f93ac5ecf368994c3f9745ede337e422e32f4c40f153302593ac",
       "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -867,9 +868,9 @@
     },
     "261220-order-hosted-calls-by-explicit-relations": {
       "name": "order-hosted-calls-by-explicit-relations",
-      "sourcePath": "261220-order-hosted-calls-by-explicit-relations.md",
+      "sourcePath": "archive/261220-order-hosted-calls-by-explicit-relations.md",
       "title": "按计划项的显式关系决定托管派发时机",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-20T00:38:29Z",
       "purpose": "一次接管包含成功依赖和结束观察的请求，提交端退出后仍按计划推进",
@@ -1068,12 +1069,36 @@
         }
       ]
     },
+    "261223-control-executions-by-position": {
+      "name": "control-executions-by-position",
+      "sourcePath": "261223-control-executions-by-position.md",
+      "title": "按执行选择控制目标，以独立位置关系约束共享工作",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-23T08:37:32Z",
+      "purpose": "一次操作可跨提交选择执行，并在共享、取消和恢复后保持正确的准入与结算",
+      "background": "把业务位置合并为同一张工作票会误停其他等待者，逐项修改又可能在传播时丢失共同意图",
+      "decision": "宿主确认身份和外部结果，内核维护位置前置、需求与独立等待来源，按完整操作推导限制",
+      "tags": [
+        "admission",
+        "hosting",
+        "just-run",
+        "scheduling"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261220-order-hosted-calls-by-explicit-relations",
+          "summary": "保留同批前置语义，把传播交给内核并区分业务位置与共享工作"
+        }
+      ]
+    },
     "261223-identify-tasks-across-executions": {
       "name": "identify-tasks-across-executions",
       "sourcePath": "261223-identify-tasks-across-executions.md",
       "title": "让同一任务在多次执行间保留身份",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-23T02:54:43Z",
       "purpose": "让调用方从回执认出同一任务的多次执行，不必还原提交过程",
       "background": "提交号标识一次请求，项名只在请求内唯一，重跑换号后两者都无法单独标识任务",

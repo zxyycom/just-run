@@ -170,7 +170,7 @@
 ### Resulting Impacts
 
 - **协议和入口**：核对 [HTTP](../../src/server.ts)、[客户端](../../src/client.ts)、[CLI 与服务动作](../../plugins/just-run/service/jr.yaml)、[回执 Schema](../../plugins/just-run/service/receipt.schema.json)及 [Node](../../packages/runtime/service.ts)、[Python](../../clients/python/jr_client/__init__.py)、[Rust](../../clients/rust/src/lib.rs) 的提交、等待与续查。保留原有管理权限边界；不要求每个客户端新增管理能力。新能力不可用时明确拒绝，不能退回到循环发旧请求。
-- **旧状态与决策**：按旧回执、主快照、增量和绑定归档分别列出可无损读取、需显式迁移、只能[用旧版排空](../../docs/hosting/recovery.md#升级和回退)的情况。缺失的历史身份不可猜测；旧程序不能直接读不兼容的新状态。若采纳新模型，需记录[同批关系](../../docs/records/decisions/261220-order-hosted-calls-by-explicit-relations.md)、[整批回接](../../docs/records/decisions/261222-use-core-queue-for-hosted-admission.md)与调用位置定义的适用范围变化，再更新领域文档、示例和随版 Skill。
+- **旧状态与决策**：按旧回执、主快照、增量和绑定归档分别列出可无损读取、需显式迁移、只能[用旧版排空](../../docs/hosting/recovery.md#升级和回退)的情况。缺失的历史身份不可猜测；旧程序不能直接读不兼容的新状态。若采纳新模型，需记录[同批关系](../../docs/records/decisions/archive/261220-order-hosted-calls-by-explicit-relations.md)、[整批回接](../../docs/records/decisions/261222-use-core-queue-for-hosted-admission.md)与调用位置定义的适用范围变化，再更新领域文档、示例和随版 Skill。
 - **验收与交付**：先用非 JR 序列验证内核操作、拒绝、准入、保存恢复与成本，再用相同关系核对 JR 的真实插件进入次数、通知、回执和持久化。覆盖[现有宿主工作流](resources/baseline.md#现有验收入口)和[提案场景](proposal.md#success-criteria)。内核实现、JR 子模块指针及宿主接入分别验收；本稿不修改任一实现或指针。
 
 ## Risks / Trade-offs

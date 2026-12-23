@@ -10,7 +10,7 @@
 | 声明项目、组合命令或绑定动作 | [项目清单](projects/create.md) · [插件绑定](plugins/binding.md) |
 | 追踪一次调用、展开请求或安排同批任务 | [执行路径](execution/overview.md) · [请求语法](execution/requests.md) |
 | 在应用中调用动作或连接服务 | [Node 运行库](../packages/runtime/README.md) · [Python 与 Rust 客户端](service/clients.md) |
-| 管理实例、接入项目或续查原单 | [服务实例](service/instances.md) · [项目接入](service/attachments.md) · [批次托管](hosting/batches.md) |
+| 管理实例、接入项目或续查原单 | [服务实例](service/instances.md) · [项目接入](service/attachments.md) · [批次托管](hosting/batches.md) · [按执行控制和重跑](hosting/executions.md) |
 | 改变派发顺序、控制额度或恢复托管状态 | [队列与激活](hosting/queue.md) · [共享额度](hosting/limits.md) · [停发与恢复](hosting/recovery.md) |
 | 从源码运行 JR、选择检查或复跑 | [开发指南](development/guide.md) |
 | 提交 Issue 或 PR、回复使用方、判断能否关闭 | [跨仓贡献指南](development/contributing.md) |

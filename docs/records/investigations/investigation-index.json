@@ -34,6 +34,51 @@
         "triggers"
       ],
       "title": "常驻应用如何组合 JR 动作并触发新任务"
+    },
+    "261223-evaluate-cordis-for-jr": {
+      "formedAt": "2026-12-23T02:05:42Z",
+      "name": "evaluate-cordis-for-jr",
+      "question": "DSH 版和上游 Cordis 能替 JR 处理哪些依赖变化？插件卸载后，未完成的调用和资源由谁负责？",
+      "relations": [],
+      "resourceIds": [
+        "261223-evaluate-cordis-for-jr/core-experiments.md"
+      ],
+      "sourcePath": "261223-evaluate-cordis-for-jr.md",
+      "tags": [
+        "cordis",
+        "deepseek-harness",
+        "embedding",
+        "just-run",
+        "lifecycle",
+        "plugins"
+      ],
+      "title": "Cordis 与 JR 协作实测：服务重挂、在途调用与释放确认"
+    },
+    "261223-trace-cordis-and-dsh-lifecycles": {
+      "formedAt": "2026-12-23T02:33:14Z",
+      "name": "trace-cordis-and-dsh-lifecycles",
+      "question": "保持 JR 现有插件契约时，接入上游 Cordis 或 DSH 定制版能省掉哪些实现？哪些行为值得参考？",
+      "relations": [
+        {
+          "summary": "增加上游基线和配置插件对照，评估替换 JR 现有职责的成本",
+          "target": "261223-evaluate-cordis-for-jr",
+          "type": "补充"
+        }
+      ],
+      "resourceIds": [
+        "261223-trace-cordis-and-dsh-lifecycles/core-lifecycle.md",
+        "261223-trace-cordis-and-dsh-lifecycles/dsh-customizations.md"
+      ],
+      "sourcePath": "261223-trace-cordis-and-dsh-lifecycles.md",
+      "tags": [
+        "configuration",
+        "cordis",
+        "deepseek-harness",
+        "just-run",
+        "lifecycle",
+        "plugins"
+      ],
+      "title": "JR 插件系统该接入 Cordis，还是参考 DSH 的做法？"
     }
   },
   "metadata": {},
@@ -42,7 +87,9 @@
   "sourceRevision": {
     "entries": {
       "261213-simplify-generate-service": "sha256:797a91f3cb6489aaf2de15791236baf16d5a409140f085ba557c9341e28a20ed",
-      "261218-embed-runtime-and-triggers": "sha256:ac7905c9162bfdd93974f396f101897b0a0019c3067c1ea09e3eaf99fab0e4f8"
+      "261218-embed-runtime-and-triggers": "sha256:ac7905c9162bfdd93974f396f101897b0a0019c3067c1ea09e3eaf99fab0e4f8",
+      "261223-evaluate-cordis-for-jr": "sha256:ff7e45a1dbe4bc142f709d2de1bddce75232eb8a8bc791339a8aa8dfad047bce",
+      "261223-trace-cordis-and-dsh-lifecycles": "sha256:52638cef68d126d29a9213a457fa40c3c1e194dd32808c1218d5939d06ef72a6"
     },
     "metadata": "sha256:ad239f69455040edff99a6eaf4b9225367dda57fc00a297a785bfbc73a34be7b"
   }

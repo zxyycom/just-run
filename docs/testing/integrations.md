@@ -4,6 +4,12 @@
 
 在 JR 根目录运行。按场景准备本机程序和样本，只使用受信的程序与合成输入。可选项目有自己的构建和运行依赖。
 
+## Magpie 本机网关
+
+运行 [`node --test workflows/magpie.test.ts`](../../workflows/magpie.test.ts)。用临时实例文件和模拟响应核对账户歧义、缓存切换、取消、原生 JSON 透传及发送次数。仅明确拒绝建连允许重试。
+
+验证[插件包和独立命令](../../plugins/magpie/README.md)时，把 `JR_MAGPIE_GATEWAY` 指向模拟网关的配置，`JR_MAGPIE_CACHE_DIR` 指向独占临时子目录。用另一项目改名挂载命令、查询账户，按公开契约检查别名。预览应零发送；仅向回环模拟服务执行 `native`，验收一次 POST 及原始返回值。
+
 ## 原生命令对照
 
 - [mdpeek 对照](../../examples/mdpeek/README.md)：准备 Bun 和已构建的 mdpeek 0.1.0 源码目录，含构建依赖、`src/cli.ts`、`dist/mdpeek.min.mjs`。运行 [`node workflows/mdpeek.ts "<mdpeek 源码目录>"`](../../workflows/mdpeek.ts)。

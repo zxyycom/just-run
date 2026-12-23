@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["provider", "path", "headers", "body"],
+  "properties": {
+    "provider": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*$",
+      "description": "本机供应商 ID，单个安全路径片段。"
+    },
+    "account": {
+      "type": "string",
+      "pattern": "^acct-[a-f0-9]{24}$",
+      "description": "用 jr-magpie accounts 查询账户别名；省略时要求恰有一个启用账户。"
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9_.~-]*(/[A-Za-z0-9_~-][A-Za-z0-9_.~-]*)*$",
+      "description": "相对路径，片段间用一个 / 分隔，无前导斜杠、查询串或片段标识。"
+    },
+    "headers": {
+      "type": "object",
+      "propertyNames": {
+        "enum": ["ai-model-id", "ai-decision-model-specification-version", "ai-gateway-protocol-version"]
+      },
+      "additionalProperties": { "type": "string", "pattern": "^[!-~][ -~]*$" },
+      "description": "仅限白名单内的小写协议头；无需额外请求头时传空对象。"
+    },
+    "body": { "type": "object", "description": "由调用方编码的 JSON 对象。" }
+  }
+}

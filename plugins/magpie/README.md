@@ -48,6 +48,18 @@ run:
 
 Node 消费方可从 `@just-run/magpie/resources/native.schema.json` 读取同一契约。单次命令要在离线检查中校验别名时，取 `properties.account`；这只能检查格式，账户是否可用由发送时的路由决定。
 
+本地命令实现可从 **JR 打包后的插件包** 直接导入发送函数，复用同一份参数检查、账户选择与重试限制：
+
+```js
+import native from "@just-run/magpie/native";
+
+export function send(request, signal) {
+  return native(request, { signal });
+}
+```
+
+只有获得发送授权后才调用 `send`。通过 `global-jr pack` 生成包内的 Node 入口，普通源码目录和仅含独立命令的目录不提供此导入。
+
 **将对应命令中的 `preview` 换成 `run` 会转发材料，可能计费。** 插件向本机 `/v1/magpie/native/{provider}/{path}` 发送 POST，拒绝重定向，成功时返回原始 JSON。
 
 ## 本机发现与重试

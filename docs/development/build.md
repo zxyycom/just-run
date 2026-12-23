@@ -2,14 +2,14 @@
 
 [文档导航](../document-navigation.md) · [源码准备](guide.md#从本仓运行) · [离线说明验收](guides.md#核对安装结果)
 
-从 JR 根目录运行。构建需要 PATH 中的 Bun。只查构建逻辑时选对应工作流；要验收指定制品或命令链接，再保留输出目录。
+从 JR 根目录运行。`bun run gate --scope distribution` 核对[组合绑定与循环](../../tests/distribution/build-composition.test.ts)、[声明与回调](../../tests/distribution/declarations.test.ts)、[发行索引与制品路径](../../tests/distribution/release.test.ts)。实际构建需要 PATH 中的 Bun，按下表选择场景；要验收指定制品或命令链接，再保留输出目录。
 
 | 验收目标 | 命令与观察点 |
 | --- | --- |
-| 两轮自构建 | [`node workflows/build.ts`](../../workflows/build.ts) 用首轮 CLI 再构建一次，核对两轮入口、资源、内嵌 Skill 和普通项目构建。退出时清理临时产物 |
-| 资源准备 | [`node workflows/resources.ts`](../../workflows/resources.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
-| 发行与更新 | [`node workflows/release.ts`](../../workflows/release.ts) 查两轮本地发布、历史清单、相对依赖、外置 Schema、同版换件与失败保留旧锁 |
-| 全新安装 | [`node workflows/bootstrap.ts dist`](../../workflows/bootstrap.ts) 读取**完整构建目录**，在临时目录发布和安装。把 `dist` 换成实际输出目录，核对安装版帮助、命令、动作和选版 |
+| 两轮自构建 | [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts) 用首轮 CLI 再构建一次，核对两轮入口、资源、内嵌 Skill 和普通项目构建。退出时清理临时产物 |
+| 资源准备 | [`node tests/distribution/resources.integration.ts`](../../tests/distribution/resources.integration.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
+| 发行与更新 | [`node tests/distribution/release.integration.ts`](../../tests/distribution/release.integration.ts) 查两轮本地发布、历史清单、相对依赖、外置 Schema、同版换件与失败保留旧锁 |
+| 全新安装 | [`node tests/distribution/bootstrap.integration.ts dist`](../../tests/distribution/bootstrap.integration.ts) 读取**完整构建目录**，在临时目录发布和安装。把 `dist` 换成实际输出目录，核对安装版帮助、命令、动作和选版 |
 
 ## 准备临时制品
 
@@ -75,7 +75,7 @@ $second = Join-Path $lab second
 node $entry build $second
 $env:JR_INVOKED_AS = $null
 $cli = Join-Path $second just-run.min.mjs
-node workflows/bootstrap.ts $second
+node tests/distribution/bootstrap.integration.ts $second
 ```
 
 `$second` 是完整目录，`$cli` 是其中的单文件。按[托管服务制品验证](../testing/service.md#用制品复跑)选用。关闭会话会恢复环境；保留 `$lab` 到复核结束，再清理本次创建的临时目录。

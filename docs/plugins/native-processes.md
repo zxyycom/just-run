@@ -72,7 +72,7 @@ await stopped; // 由装配方等待整个环境收尾，不在每次借用里�
 
 ## 传输与失败
 
-[单次入口](../../plugins/native-process/python.mjs)按命令参数执行，标准输入是一份 JSON，标准输出是一份 JSON。四个插件独立打包，不能静态导入包外文件。每个包的 `python.mjs` 是该源的随包副本，改动时同步四份；[媒体工作流](../resources/native-process-cost.md)会校验一致性。独立命令和插件包无须安装复用模块。
+[单次入口](../../plugins/native-process/python.mjs)按命令参数执行，标准输入是一份 JSON，标准输出是一份 JSON。四个插件独立打包，不能静态导入包外文件。每个包的 `python.mjs` 是该源的随包副本，改动时同步四份；[媒体进程对照](../resources/native-process-cost.md)会校验一致性。独立命令和插件包无须安装复用模块。
 
 [复用入口](../../plugins/native-process/index.ts)使用同目录的 [worker.py](../../plugins/native-process/worker.py) 加载入口的 `execute(packet)`。UTF-8 每行一帧，就绪帧是 `["ready", PID]`，请求是 `[id, packet]`，回应是 `[id, exitCode, stderr, result]`。只给受信的串行工具使用。Python 级诊断按调用捕获；成功只返回原业务值，业务错误保留消息、`stderr` 和 `exitCode`。进程自身的诊断另行排空，仅在失联错误附最近 4096 个字符。绘图带 `source` 时仍保留已有的 `partial` 语义。
 

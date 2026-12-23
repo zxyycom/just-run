@@ -1,6 +1,6 @@
 # 开发与验证 Just Run
 
-首次维护先[准备源码环境](#从本仓运行)。要在业务项目试用改动，先看[跨仓协作](#跨仓协作)与[本机制品联调](local-trial.md)。已有环境时，按[改动范围](#维护与复跑)选工作流，或直接[选择检查](#选择检查)。以下命令在 JR 仓库根目录运行。
+首次维护先[准备源码环境](#从本仓运行)。要在业务项目试用改动，先看[跨仓协作](#跨仓协作)与[本机制品联调](local-trial.md)。已有环境时，先[选择检查](#选择检查)，再按[改动范围](#维护与复跑)定位具体场景。以下命令在 JR 仓库根目录运行。
 
 ## 从本仓运行
 
@@ -27,14 +27,19 @@ bun run just-run run --help
 
 ## 选择检查
 
+日常运行 `bun run gate`。[门禁](../../scripts/gate.ts)总会检查 TypeScript、Markdown 本地链接和标题锚点，再按最近一次提交（`HEAD~1...HEAD`）、已暂存和未暂存的改动、未忽略的新文件选测。Git 无法提供可靠差异时，运行全部常规测试。
+
+核对输出中的 `passed` 和 `not selected`。选中的检查失败或不可用时，门禁返回非零。任务跨多个提交或还要检查其他调用方时，按[改动范围](#维护与复跑)补验：
+
 | 目标 | 命令 |
 | --- | --- |
+| 在自动选择之外追加一个或多个领域 | `bun run gate --scope hosting --scope relations` |
+| 运行全部常规测试与静态检查 | `bun run gate --all` |
+| 查看可选领域和参数 | `bun run gate --help` |
 | 只检查 TypeScript | `bun run check` |
-| 检查类型、Markdown 本地链接和标题锚点 | `bun run gate` |
-| 追加同批前置关系验证 | `bun run gate --scope relations` |
 | 定位长页、拥挤目录和入口未覆盖的文档 | `bun run docs` |
 
-[门禁](../../scripts/gate.ts)在检查失败或不可用时返回非零。[结构审阅](../../scripts/docs.ts)只作提示，可达性按正文相对行内链接估算。
+`--scope` 和 `--all` 二选一。制品、服务启停、外部工具和性能测量按需[单独运行](../testing/strategy.md#按任务选择流程)。[文档结构审阅](../../scripts/docs.ts)只作提示，可达性按正文相对行内链接估算。
 
 ## 查询计划与决策
 
@@ -47,16 +52,19 @@ bun run just-run run --help
 
 修改实现先查[编码规范](coding-style.md)，设计和审查用例查[测试策略](../testing/strategy.md)。安装、服务和恢复验证遵守[隔离与证据](../testing/strategy.md#隔离与证据)。交付前[核对取舍与落地情况](knowledge-maintenance.md#交付前反查)。
 
-| 这次改什么 | 从哪里验证 |
-| --- | --- |
-| 签名、参数、帮助、项目解析或安装 | [维护根清单](#维护根清单) · [项目、命令与安装](../testing/projects.md) |
-| 打包、发布、首装或短命令 | [独立构建](#独立构建-just-run) · [构建与首装演练](build.md) |
-| README、示例或随版 Skill | [维护使用说明](guides.md) · [维护随版 Skill](guides.md#维护随版-skill) |
-| 运行库、生命周期、数据或跨语言调用 | [验证程序接口和接入](../testing/runtime.md) |
-| 准入、同批前置、撤销或快照 | [验证资源调度与保存](../testing/scheduling.md) |
-| 实例、触发、绑定、闲退或服务交付 | [验证托管服务](../testing/service.md) |
-| 原生工具或媒体处理 | [外部工具与可选项目](../testing/integrations.md) |
-| 加载、交接、排队或保存成本 | [核对工作量与性能](#核对工作量与性能) |
+| 这次改什么 | 常规测试领域 | 复跑与专项验收 |
+| --- | --- | --- |
+| 请求展开、本地执行、数据交接 | `execution` | [从清单到调用](../testing/projects.md#从清单到调用) · [程序接口](../testing/runtime.md) |
+| 项目加载、命令、签名或组合 | `projects` | [维护根清单](#维护根清单) · [项目与命令](../testing/projects.md) |
+| 来源、安装、发现或短命令 | `installation` | [从安装到查询](../testing/projects.md#从安装到查询) |
+| 声明生成、打包、发布或首装 | `distribution` | [独立构建](#独立构建-just-run) · [构建与首装演练](build.md) |
+| 托管、绑定、故障停发或原单接续 | `hosting` | [托管服务](../testing/service.md) · [保存和恢复](../testing/scheduling.md#验证保存和恢复) |
+| 同批前置关系 | `relations` | [前置、阻断与清理](../testing/scheduling.md#验证同批关系) |
+| 资源准入、插队或快照 | `scheduling` | [资源调度与保存](../testing/scheduling.md) |
+| 调用方、事件或计时 | `service` | [程序接入](../testing/runtime.md) · [服务启停与交付](../testing/service.md) |
+| 媒体输入、原生命令或对象存储 | `integrations` | [外部工具与可选项目](../testing/integrations.md) |
+
+改 README、示例或随版 Skill 时，按[维护使用说明](guides.md)和[维护随版 Skill](guides.md#维护随版-skill)核对交付物。比较加载、交接、排队或保存成本时，先[核对工作量与性能](#核对工作量与性能)。
 
 ## 维护根清单
 
@@ -80,7 +88,7 @@ bun run just-run publish ./jr-out ./jr-feed
 ```
 
 - 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独运行 JR 并读取内嵌 Skill。源码和独立文件都默认启动 `jr`；用 `JR_INVOKED_AS=global-jr` 选择全局入口。Windows 示例见[验证两个命令链接](build.md#验证两个命令链接)。
-- 需要完整发行版时，保留整个输出目录供第二步生成本地发行源。用 `node workflows/bootstrap.ts ./jr-out` 对构建目录验收首装。正式发布前用干净检出构建，确认[随版说明](guides.md#准备随版资料)引用的源码提交可访问。
+- 需要完整发行版时，保留整个输出目录供第二步生成本地发行源。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。正式发布前用干净检出构建，确认[随版说明](guides.md#准备随版资料)引用的源码提交可访问。
 - [可选项目](../../plugins/README.md#可选项目)按各自说明接入。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)单独打包。
 
 ## 核对工作量与性能

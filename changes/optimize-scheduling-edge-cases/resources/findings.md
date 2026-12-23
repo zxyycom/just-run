@@ -88,7 +88,7 @@ H0 到 H4 分持 `[2,2,1,1,1]` 份 p，都等 D 的 q；D 要 4 份 p。把 p �
 
 A 在断开前登记 CPU 和 GPU 各 1 份，恢复后还未按原号接回。CPU 容量为 2，常驻占用 1 份；GPU 容量为 1。B 只要 1 份 GPU。A 本轮可以获配时，队列先为它保护 GPU，但 `used` 仍为 0。撤销 A 的申请、暂停 A、暂停 CPU 或把 CPU 容量降到 1 都会让出机会。原实现只等实际归还，或没有在暂停后重新驱动派发。
 
-从仓库根运行 [`node --test --test-name-pattern='接回前的保护' workflows/quota-usage.ts`](../../../workflows/quota-usage.ts)。两种 B（排队、立即尝试后等待）各对照四种解除方式：解除前 B 不抢占，解除后完成且终态占用归零。只改无关的磁盘池，B 不重试。
+从仓库根运行 [`node --test --test-name-pattern='接回前的保护' tests/scheduling/quota-usage.test.ts`](../../../tests/scheduling/quota-usage.test.ts)。两种 B（排队、立即尝试后等待）各对照四种解除方式：解除前 B 不抢占，解除后完成且终态占用归零。只改无关的磁盘池，B 不重试。
 
 [JR 适配层](../../../src/scheduler.ts)按被保护的池登记一次性监听。仅在有此类监听时，跨池余额减少才额外查询变化池的竞争申请，初次申请的查询还含排序。代价随命中申请和涉及池数增长，不按等待者重复查队。撤销**同池**另一个本来就无法获配的申请，仍可能多通知一次；通知只提示重试，不保证获配。
 
@@ -141,9 +141,9 @@ A 在断开前登记 CPU 和 GPU 各 1 份，恢复后还未按原号接回。CP
 
 下列命令从仓库根运行，使用临时目录、合成上游和本机回环服务：
 
-- [`node workflows/instance-usage.ts`](../../../workflows/instance-usage.ts)：四种启动、退订或卸载未确认的占用都保留原票。异主确认无效，逐票确认后才归还，首份确认后其他工作可推进，最终归零。
-- [`node workflows/recover.ts`](../../../workflows/recover.ts) 与 [`node workflows/persistence.ts`](../../../workflows/persistence.ts)：获配已保存但通知未达时按原号接回；提交失败不派发、不通知，补回原件后无幽灵提交。快照和连续增量恢复的队序与占用一致。
-- [`node workflows/external-lease.ts`](../../../workflows/external-lease.ts)：两进程争用、跨重启同号重试、归还与托管取件通过。
+- [`node --test tests/hosting/instance-usage.test.ts`](../../../tests/hosting/instance-usage.test.ts)：四种启动、退订或卸载未确认的占用都保留原票。异主确认无效，逐票确认后才归还，首份确认后其他工作可推进，最终归零。
+- [`node --test tests/scheduling/recover.test.ts`](../../../tests/scheduling/recover.test.ts) 与 [`node --test tests/hosting/persistence.test.ts`](../../../tests/hosting/persistence.test.ts)：获配已保存但通知未达时按原号接回；提交失败不派发、不通知，补回原件后无幽灵提交。快照和连续增量恢复的队序与占用一致。
+- [`node tests/scheduling/external-lease.integration.ts`](../../../tests/scheduling/external-lease.integration.ts)：两进程争用、跨重启同号重试、归还与托管取件通过。
 
 这些结果验证了行为，未测真实生产服务和端到端延迟分布。闲置票据和恢复历史的维护成本待[补查](scenarios.md#长期占用与恢复成本)。
 

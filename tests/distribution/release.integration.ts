@@ -1,0 +1,106 @@
+// node tests/distribution/release.integration.ts：隔离作者目录、发行源、使用项目和本机缓存。
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
+import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { parse } from "yaml";
+import { object } from "../../src/model.ts";
+
+await using temp = await mkdtempDisposable(join(tmpdir(), "jr release-"));
+const at = (path: string) => join(temp.path, path);
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: "global-jr", JR_HOME: join(temp.path, "home"),
+  HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
+};
+const cli = join(import.meta.dirname, "../../src/cli.ts");
+function jr(dir: string, ...args: string[]): unknown {
+  return JSON.parse(execFileSync(process.execPath, [cli, ...args], {
+    cwd: at(dir), env, timeout: 45_000, encoding: "utf8", windowsHide: true, stdio: "pipe",
+  }));
+}
+const put = (path: string, value: unknown) => writeFile(at(path), JSON.stringify(value));
+const lock = () => readFile(at("app/jr.lock"), "utf8");
+const source = "../reg/suite/jr.yaml";
+const manifest = "reg/suite/jr.yaml";
+for (const dir of ["author", "reg/inner", "app"]) await mkdir(at(dir), { recursive: true });
+const code = "export default x => x;";
+await writeFile(at("reg/inner/mark.mjs"), code);
+const inner = {
+  name: "inner", version: "1.0.0", runtime: "0.1.0", exports: { actions: { mark: "mark.mjs" } },
+  artifacts: { default: { "mark.mjs": { url: "./mark.mjs", sha256: hash("sha256", code) } } },
+};
+await put("reg/inner/jr.yaml", inner);
+
+await put("app/jr.yaml", { plugins: { tools: source } });
+const input = { type: "string", minLength: 2 };
+await put("author/input.json", input);
+await writeFile(at("author/echo.mjs"), code);
+for (const n of [1, 2]) {
+  const version = n + ".0.0";
+  const schema = n === 1 ? true : "./input.json";
+  await put("author/jr.yaml", {
+    name: "suite", description: "回显", version, runtime: "0.1.0",
+    plugins: { inner: "../reg/inner/jr.yaml" }, devPlugins: { dev: "./missing.yaml" },
+    exports: { actions: { echo: { module: "./echo.mjs", schema, resultSchema: schema } } },
+  });
+  jr("author", "build");
+  jr("author", "publish", "dist", "../reg/suite");
+  jr("app", n === 1 ? "install" : "update", "--project", ".");
+  assert.partialDeepStrictEqual(JSON.parse(await lock()), {
+    plugins: { tools: { version, runtime: "0.1.0", plugins: { inner: { runtime: "0.1.0" } } } },
+  });
+}
+const info = jr("app", "plugin", "info", "--project", ".", "tools.echo");
+assert(object(info));
+assert.deepEqual(info.schema, input);
+assert.deepEqual(info.resultSchema, input);
+assert.throws(() => jr("app", "run", "tools.echo", "x"), { status: 1, stderr: /tools\.echo.*schema/ });
+const saved = await lock();
+const valid: unknown = parse(await readFile(at(manifest), "utf8"));
+assert(object(valid) && valid.version === "2.0.0" && object(valid.versions));
+const versions = valid.versions;
+assert.deepEqual(Object.keys(versions).sort(), ["1.0.0", "2.0.0"]);
+async function checkSnapshot(version: string, schema: unknown) {
+  const path = versions[version];
+  assert(typeof path === "string" && !isAbsolute(path));
+  const feed = dirname(at(manifest));
+  const file = resolve(feed, path);
+  assert(file.startsWith(feed + sep), "只能改动临时发行目录内的版本清单");
+  const snapshot: unknown = parse(await readFile(file, "utf8"));
+  assert(object(snapshot) && snapshot.version === version && object(snapshot.exports) && object(snapshot.exports.actions));
+  const echo = snapshot.exports.actions.echo;
+  assert(object(echo));
+  assert.deepEqual(echo.schema, schema);
+  assert(object(snapshot.plugins) && typeof snapshot.plugins.inner === "string");
+  assert.equal(resolve(dirname(file), snapshot.plugins.inner), at("reg/inner/jr.yaml"));
+  assert(object(snapshot.artifacts) && object(snapshot.artifacts.default));
+  const artifact = snapshot.artifacts.default["echo.mjs"];
+  assert(object(artifact) && typeof artifact.url === "string" && !isAbsolute(artifact.url));
+  assert.equal(hash("sha256", await readFile(resolve(dirname(file), artifact.url))), artifact.sha256);
+  return { path, file, snapshot, echo };
+}
+await checkSnapshot("1.0.0", true);
+const { path, file, snapshot, echo } = await checkSnapshot("2.0.0", input);
+const changed = "export default () => 'changed';";
+await writeFile(at("reg/suite/changed.mjs"), changed);
+const replacement = { url: "../changed.mjs", sha256: hash("sha256", changed) };
+// 声明错误使用新版本，避免被同版换件检查先拦下。
+const callbacks = { "/from": { resultSchema: { type: "invalid" } } };
+for (const [change, reason] of [
+  [{ artifacts: { default: { "echo.mjs": replacement } } }, /同版.*摘要/],
+  [{ runtime: "0.2.0" }, /runtime.*0\.2\.0/],
+  [{ version: "3.0.0", exports: { actions: { echo: { ...echo, schema: "./missing.json" } } } }, /schema.*missing\.json/],
+  [{ version: "3.0.0", exports: { actions: { echo: { ...echo, callbacks } } } }, /\/from.*resultSchema.*编译/],
+] as const) {
+  // 更新按版本索引读取快照，篡改的是实际会被选中的发行清单。
+  const candidate = { ...snapshot, ...change };
+  await writeFile(file, JSON.stringify(candidate));
+  const version = "version" in change ? change.version : valid.version;
+  await put(manifest, { ...valid, versions: { [version]: path } });
+  assert.throws(() => jr("app", "update", "--project", "."), { status: 1, stdout: "", stderr: reason });
+  assert.equal(await lock(), saved);
+}
+assert.deepEqual(jr("app", "run", "tools.echo", "hello"), [{ id: "default", result: "hello" }]);
+console.log("两轮发布与项目安装：历史清单、相对传递依赖、外置 Schema、运行版本、同版换件与失败保留旧锁通过");

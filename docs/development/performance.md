@@ -6,33 +6,33 @@
 
 ## 入口与重复调用
 
-- [`node workflows/entrypoints-cost.ts`](../../workflows/entrypoints-cost.ts) 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。读 `environments`、`declarations`、`reads`、`schedulers` 和 `connections`，分别定位环境创建、清单展开、文档读取、调度器创建和连接。调用次数只说明工作量，行为另用[定向加载](../testing/runtime.md#项目与常驻应用)核对。
-- [`node workflows/embed-runtime.ts --cost`](../../workflows/embed-runtime.ts) 在[包外消费](../testing/runtime.md#打包和消费-node-库)基础上测导入、准备、首调和重复调用。注意 `firstMs` 用毫秒，`stableUs` 用微秒；区分稳态堆、RSS 和关闭后的堆。需 pnpm 11.9.0 和 Bun。
+- [`node benchmarks/entrypoints-cost.ts`](../../benchmarks/entrypoints-cost.ts) 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。读 `environments`、`declarations`、`reads`、`schedulers` 和 `connections`，分别定位环境创建、清单展开、文档读取、调度器创建和连接。调用次数只说明工作量，行为另用[定向加载](../testing/runtime.md#项目与常驻应用)核对。
+- [`node tests/service/embed-runtime.integration.ts --cost`](../../tests/service/embed-runtime.integration.ts) 在[包外消费](../testing/runtime.md#打包和消费-node-库)基础上测导入、准备、首调和重复调用。注意 `firstMs` 用毫秒，`stableUs` 用微秒；区分稳态堆、RSS 和关闭后的堆。需 pnpm 11.9.0 和 Bun。
 
 ## 准入与保存成本
 
-- **争用**：[`node workflows/quota-usage.ts`](../../workflows/quota-usage.ts) 对照重试和排队。先核对获配顺序、`grants` 与最终占用，再读 `attempts`、`checksIncludingInitial`。后者包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，两者不能直接相减。
-- **保存**：[`node workflows/persistence-cost.ts`](../../workflows/persistence-cost.ts) 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。稳态比较 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时取中位数，`reopenMs` 是单次重开。减少写入不等于省去宿主构造和比较完整快照的成本，实际外发与恢复另见[宿主验收](../testing/scheduling.md#验证保存和恢复)。
+- **争用**：[`node benchmarks/quota-contention.ts`](../../benchmarks/quota-contention.ts) 对照 64 和 256 项的重试与排队。[日常测试](../../tests/scheduling/quota-usage.test.ts)只用 32 个排队项检查登记、顺序和候选检查量。先核对获配顺序、`grants` 与最终占用，再读 `attempts`、`checksIncludingInitial`。后者包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，两者不能直接相减。
+- **保存**：[`node benchmarks/persistence-cost.ts`](../../benchmarks/persistence-cost.ts) 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。稳态比较 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时取中位数，`reopenMs` 是单次重开。减少写入不等于省去宿主构造和比较完整快照的成本，实际外发与恢复另见[宿主验收](../testing/scheduling.md#验证保存和恢复)。
 
 ### 批量控制和改边
 
 **内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。
 
-**另做宿主成本对照时**，参照[执行控制工作流](../../workflows/host-executions.ts)准备两个相同的隔离环境，暂停资源池并等全部任务入队。一边用 `controlExecutions` 一次暂停 K 项，另一边用 `control` 逐项暂停 K 次。重开后核对只有目标项暂停、插件未运行，再比较回执条数、编码字节、通知和保存次数。逐项操作有 K 次独立受理，不能替代多选的整体校验和按操作号重放。
+**另做宿主成本对照时**，参照[执行控制测试](../../tests/scheduling/host-executions.test.ts)准备两个相同的隔离环境，暂停资源池并等全部任务入队。一边用 `controlExecutions` 一次暂停 K 项，另一边用 `control` 逐项暂停 K 次。重开后核对只有目标项暂停、插件未运行，再比较回执条数、编码字节、通知和保存次数。逐项操作有 K 次独立受理，不能替代多选的整体校验和按操作号重放。
 
 ## 测量交接与绑定成本
 
-在仓库根运行 [`node workflows/handoff-cost.ts`](../../workflows/handoff-cost.ts)。同一个[宽度判断函数](../../examples/video-size/tools/check.mjs)分别调用本地函数、原生命令和临时回环服务。每条路径各执行 3 次，核对提供方收到的字符串数组、等于下限、低于下限和无效宽度的结果。无需视频文件或 `ffprobe`。
+在仓库根运行 [`node benchmarks/handoff-cost.ts`](../../benchmarks/handoff-cost.ts)。同一个[宽度判断函数](../../examples/video-size/tools/check.mjs)分别调用本地函数、原生命令和临时回环服务。每条路径各执行 3 次，核对提供方收到的字符串数组、等于下限、低于下限和无效宽度的结果。无需视频文件或 `ffprobe`。
 
-运行 `node workflows/handoff-cost.ts --cost` 追加以下对照。保存运行环境和输出，按各组的预热、样本数、P50、P95 和范围比较；吞吐按计时段串行换算。
+运行 `node benchmarks/handoff-cost.ts --cost` 追加以下对照。保存运行环境和输出，按各组的预热、样本数、P50、P95 和范围比较；吞吐按计时段串行换算。
 
 | 对照 | 如何读数 |
 | --- | --- |
 | 回执 | 查询同一已完成批次，另计终端 JSON 再编码和解析。固定第二项排队，统计 1 次或 4 次查询加一次完整终态的 JSON 字节。`projectedStatusThenFullBytes` 是只查状态再取全量的推算，现有接口仍返回完整回执 |
-| [子进程](../../workflows/support/handoff-probe.mjs) | 逐行 JSON，分别跑空操作和宽度判断。每次启动与复用进程各调用 7 次；前者总耗时含启动，后者单列启动。写入、读回（含业务）、解码和验收分列，不含进程退出 |
-| [编码与 Worker](../../workflows/support/handoff-measure.ts) | JSON 与 `node:v8` 只测本地字节往返。单读者比较复制与转移，双读者比较两份复制与一次复制到共享缓冲。`copyBytes` 按消息语义算，`readBytes` 仍计每个读者的遍历。它们不是 JR 新增的传输协议 |
+| [子进程](../../benchmarks/support/handoff-probe.mjs) | 逐行 JSON，分别跑空操作和宽度判断。每次启动与复用进程各调用 7 次；前者总耗时含启动，后者单列启动。写入、读回（含业务）、解码和验收分列，不含进程退出 |
+| [编码与 Worker](../../benchmarks/support/handoff-measure.ts) | JSON 与 `node:v8` 只测本地字节往返。单读者比较复制与转移，双读者比较两份复制与一次复制到共享缓冲。`copyBytes` 按消息语义算，`readBytes` 仍计每个读者的遍历。它们不是 JR 新增的传输协议 |
 
-**增量读取**另看 [`node workflows/handoff.ts`](../../workflows/handoff.ts) 的完整快照读取次数和收到的变化字段数。它依赖已知的顶层替换；内存提供方写入仍准备完整快照，消费者还须核对修订，内容校验也可能遍历整表。
+**增量读取**另看 [`node --test tests/execution/handoff.test.ts`](../../tests/execution/handoff.test.ts) 的完整快照读取次数和收到的变化字段数。它依赖已知的顶层替换；内存提供方写入仍准备完整快照，消费者还须核对修订，内容校验也可能遍历整表。
 
 ### 绑定表与派发
 
@@ -40,4 +40,4 @@
 
 普通托管派发时，无槽根动作只需自身；声明槽位或回调的根动作保留原可见范围，供替换实参解析新目标。固定表可共享，每项按实际取用的不同绑定数 `K` 隔离插件接收者，复制 `O(K)` 项。另计槽位遍历和实参校验。
 
-项目动态补绑只写本次调用的副本。显式重跑含槽且带查重键的根动作时，还要复制原表以绕过根键。用 [`node workflows/host.ts`](../../workflows/host.ts) 核对共享、切版和原单接续。
+项目动态补绑只写本次调用的副本。显式重跑含槽且带查重键的根动作时，还要复制原表以绕过根键。用 [`node --test tests/hosting/host.test.ts`](../../tests/hosting/host.test.ts) 核对共享、切版和原单接续。

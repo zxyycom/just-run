@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { hash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
+import { delimiter, dirname, join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { promisify } from "node:util";
+import { discover, queryEntries } from "../../src/discovery.ts";
+import { manageProject, selectProject } from "../../src/install.ts";
+import { loadProject } from "../../src/project.ts";
+import { expand } from "../../src/request.ts";
+import { createRuntime } from "../../src/runtime.ts";
+import { projectWorkspace } from "../support/workspace.ts";
+
+const windows = process.platform === "win32";
+const source = "../feed/jr.yaml";
+const action = { module: "mark.mjs#mark", schema: { type: "string" }, slots: ["/get"],
+  callbacks: { "/get": { schema: true, resultSchema: false } }, example: "marker.mark hello" };
+function edition(n: number, cli = 'console.log(JSON.stringify([' + n + ', ...process.argv.slice(2)]));\n') {
+  const code = 'export const mark = value => ({v: ' + n + ', value});\nexport default () => ' + n + ';\n';
+  const files = { "mark.mjs": code, "cli.mjs": cli };
+  const version = n + ".0.0";
+  const entries = Object.fromEntries(Object.entries(files).map(([file, text]) =>
+    [file, { url: "./" + version + "/" + file, sha256: hash("sha256", text) }]));
+  const doc = { name: "stamp", version, description: "标记版本", exports: {
+    actions: { mark: action, version: "mark.mjs" }, cli: { stamp: "cli.mjs" },
+  }, artifacts: { default: entries } };
+  return { files, doc };
+}
+
+async function releaseFeed(t: TestContext) {
+  const { path, home, put, file } = await projectWorkspace(t);
+  const manifest = file("feed/jr.yaml");
+  const bin = file("home/bin");
+  const launcher = (name: string) => join(bin, windows ? name + ".cmd" : name);
+  const consumer = (name: string, ref: string) =>
+    put(name + "/jr.yaml", { plugins: { marker: ref }, devPlugins: { build: "./missing/jr.yaml" } });
+
+  async function publish(n: number) {
+    const { doc, files } = edition(n);
+    for (const [name, code] of Object.entries(files)) await put("feed/" + doc.version + "/" + name, code);
+    await put("feed/jr.yaml", doc);
+  }
+
+  async function linked(n: number, name: "stamp" | "jr" | "global-jr" = "stamp") {
+    const { stdout } = await promisify(execFile)(windows ? process.env.ComSpec! : name,
+      windows ? ["/d", "/c", name + '.cmd "two words"'] : ["two words"], {
+        cwd: path, timeout: 10_000, windowsHide: true, windowsVerbatimArguments: windows,
+        env: { PATH: [bin, dirname(process.execPath), ...(windows ? [] : ["/usr/bin", "/bin"])].join(delimiter) },
+      });
+    assert.deepEqual(JSON.parse(stdout), [n, "two words"]);
+  }
+
+  return { path, home, put, manifest, bin, launcher, consumer, publish, linked };
+}
+
+async function check(file: string, expected: number, alias = "marker.") {
+  const { registry } = await loadProject(file);
+  for (const key of ["mark", "version"]) assert.equal(registry.get(alias + key)?.version, expected + ".0.0", key);
+  const tasks = expand({ tasks: [
+    { id: "named", run: { ["$" + alias + "mark"]: "hello" } },
+    { id: "default", run: { ["$" + alias + "version"]: {} } },
+  ] }, registry);
+  assert.deepEqual(await createRuntime(registry).run(tasks, "verify"), [
+    { id: "named", result: { v: expected, value: "hello" } }, { id: "default", result: expected },
+  ]);
+}
+
+test("两项目独立选版；旧版缺件不得改用新版，发行清单离线时仍按锁修复", async t => {
+  const { home, manifest, launcher, consumer, publish } = await releaseFeed(t);
+  const a = await consumer("A", source);
+  const b = await consumer("B", source);
+  await publish(1);
+  await assert.rejects(selectProject(a, "marker", source), /global-jr install --project/);
+  await assert.rejects(manageProject("install", { source: "local" }, a), /--source/);
+  for (const file of [a, b]) await manageProject("install", {}, file);
+  await check(b, 1);
+  const { file: first } = await selectProject(a, "marker", source);
+  await publish(2);
+  await manageProject("update", { target: "marker" }, b);
+  await check(b, 2);
+  await check(a, 1);
+  const lock = join(dirname(a), "jr.lock");
+  const before = await readFile(lock, "utf8");
+  await manageProject("install", { target: manifest }, a);
+  assert(!existsSync(join(home, "jr.lock")));
+  assert(!existsSync(join(home, "jr.yaml")));
+  await manageProject("use", { target: manifest });
+  assert(!existsSync(launcher("stamp")));
+  assert.equal(await readFile(lock, "utf8"), before);
+  await assert.rejects(selectProject(a, "marker", source, "3.0.0"), /global-jr install marker@3\.0\.0 --project/);
+  await unlink(join(dirname(first), "mark.mjs"));
+  await assert.rejects(selectProject(a, "marker", source), /1\.0\.0.*feed.*global-jr install --project/);
+  await unlink(manifest);
+  await unlink(join(dirname(manifest), "1.0.0", "mark.mjs"));
+  await manageProject("install", {}, a);
+  await check(a, 1);
+  await check(b, 2);
+  assert.equal(await readFile(lock, "utf8"), before);
+});
+
+test("不经目录链接创建启动器，不覆盖或删除已有的非受管命令", async t => {
+  const { path, manifest, bin, launcher, publish } = await releaseFeed(t);
+  await publish(2);
+  await manageProject("use", { target: manifest });
+  const link = launcher("stamp");
+  await symlink(path, bin, windows ? "junction" : "dir");
+  await assert.rejects(manageProject("link", { target: "stamp" }), /普通目录/);
+  assert(!existsSync(link), "拒绝前不能经目录链接写入启动器");
+  await unlink(bin);
+  await mkdir(bin);
+  await writeFile(link, "existing command");
+  await assert.rejects(manageProject("link", { target: "stamp" }), /EEXIST/);
+  await assert.rejects(manageProject("unlink", { target: "stamp" }), /不是 jr 链接/);
+  assert.equal(await readFile(link, "utf8"), "existing command");
+});
+
+test("启动器保留带空格参数，只跟随所属项目更新；解除链接不影响发现", async t => {
+  const { manifest, launcher, put, publish, linked } = await releaseFeed(t);
+  await publish(2);
+  await manageProject("use", { target: manifest });
+  const link = launcher("stamp");
+  await manageProject("link", { target: "stamp" });
+  await linked(2);
+  // 同一份第二版制品交给两个项目，只更新 stamp。
+  const { doc } = edition(2);
+  const copy = await put("feed/other.yaml", {
+    ...doc, name: "other", description: "相同内容的独立项目", exports: { actions: doc.exports.actions },
+  });
+  await manageProject("use", { target: copy });
+  await publish(3);
+  await manageProject("update", { target: "stamp" });
+  await linked(3);
+  await manageProject("unlink", { target: "stamp" });
+  assert(!existsSync(link));
+  const projects = await queryEntries("project", {});
+  assert(Array.isArray(projects));
+  assert.deepEqual(new Set(projects.map(({ name, version, description }) => [name, version, description])), new Set([
+    ["stamp", "3.0.0", "标记版本"], ["other", "2.0.0", "相同内容的独立项目"],
+  ]));
+  assert.deepEqual((await discover()).map(entry => entry.name), ["stamp"]);
+});
+
+test("普通项目可分别提供 jr 和 global-jr，独立链接和撤销，重名冲突保留原目标", async t => {
+  const { put, publish, launcher, linked } = await releaseFeed(t);
+  async function tool(name: string, command: string, version: number) {
+    await publish(version);
+    const { doc } = edition(version);
+    return put("feed/" + name + ".yaml", { ...doc, name, exports: { cli: { [command]: "cli.mjs" } } });
+  }
+  const one = await tool("one", "jr", 1);
+  await manageProject("use", { target: one });
+  await manageProject("link", { target: "jr" });
+  assert(!existsSync(launcher("global-jr")));
+  await assert.rejects(manageProject("link", { target: "global-jr" }), /公开命令名/);
+  await manageProject("use", { target: await tool("two", "global-jr", 2) });
+  await manageProject("link", { target: "global-jr" });
+  const duplicate = await tool("duplicate", "jr", 3);
+  await assert.rejects(manageProject("use", { target: duplicate }), /命令重名：jr/);
+  await linked(1, "jr");
+  await manageProject("unlink", { target: "jr" });
+  assert(!existsSync(launcher("jr")));
+  await linked(2, "global-jr");
+  await manageProject("unlink", { target: "global-jr" });
+  assert(!existsSync(launcher("global-jr")));
+});
+
+test("HTTPS 更新：优先当前平台，中断、平台不匹配或摘要错误保留原锁，成功后可离线用内部依赖", async t => {
+  const { consumer } = await releaseFeed(t);
+  const url = "https://fixture.invalid/feed/jr.yaml";
+  const remote = await consumer("remote", url);
+  const current = edition(1);
+  const next = edition(2, 'console.log("remote v2");\n');
+  const platform = process.platform + "-" + process.arch;
+  const broken = { "other-platform": next.doc.artifacts.default };
+  let mode = "first";
+  const cliDownloads = new Set<string>();
+  t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+    if (mode === "offline") throw new Error("离线");
+    const { pathname: path } = new URL(new Request(...args).url);
+    if (path === "/feed/jr.yaml") {
+      const files = mode === "first" ? current.doc.artifacts.default : next.doc.artifacts.default;
+      const artifacts = mode === "platform" ? broken : { [platform]: files, default: {} };
+      return Response.json({ ...(mode === "first" ? current : next).doc, artifacts, plugins: { inner: "./child.yaml" } });
+    }
+    if (path === "/feed/child.yaml") return Response.json({ ...current.doc, name: "inner" });
+    if (path === "/feed/2.0.0/cli.mjs") {
+      cliDownloads.add(mode);
+      if (mode === "interrupt") throw new Error("连接中断");
+      if (mode === "digest") return new Response("wrong");
+    }
+    const match = /^\/feed\/([12])\.0\.0\/(mark|cli)\.mjs$/.exec(path);
+    assert(match, path);
+    const { files } = match[1] === "1" ? current : next;
+    return new Response(match[2] === "mark" ? files["mark.mjs"] : files["cli.mjs"]);
+  });
+  await manageProject("install", {}, remote);
+  const lock = join(dirname(remote), "jr.lock");
+  const original = await readFile(lock, "utf8");
+  assert.partialDeepStrictEqual(JSON.parse(original), { plugins: { marker: { exports: { actions: { mark: action } } } } });
+  await check(remote, 1);
+  for (const [fault, reason] of [["interrupt", /连接中断/], ["platform", /平台/], ["digest", /摘要/]] as const) {
+    mode = fault;
+    await assert.rejects(manageProject("update", {}, remote), reason);
+    assert.equal(cliDownloads.has(fault), fault !== "platform", fault);
+    assert.equal(await readFile(lock, "utf8"), original);
+    await check(remote, 1);
+  }
+  mode = "success";
+  await manageProject("update", {}, remote);
+  mode = "offline";
+  const { file: selected } = await selectProject(remote, "marker", url);
+  await check(remote, 2);
+  await check(selected, 1, "inner.");
+  assert(!(await loadProject(remote)).registry.has("marker.inner.mark"));
+});

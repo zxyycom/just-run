@@ -1,40 +1,154 @@
-import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import { commandCheck, defineConfig, run } from "@zxyycom/vibe-check";
+import { parseArgs } from "node:util";
+import {
+  all, any, changeFlag, collectProjectFiles, commandCheck, defineConfig, run,
+  type CheckFlagCondition, type ProjectChangeFlagRegion,
+} from "@zxyycom/vibe-check";
 import { documentationLinks } from "./docs.ts";
 
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 
-function command(checkId: string, args: string[]) {
+// 按测试实际覆盖的行为选领域，单纯经由同一入口导入不表示要跑所有领域。
+const runtimeInputs = [
+  "src/{bindings,config,model,request,resource-policy,runtime}.ts",
+  "plugins/{dsl,schema}/**", "plugins/yaml.ts",
+];
+const projectInputs = [
+  ...runtimeInputs, "src/{entrypoints,environment,manifest,project*,scheduler,structured}.ts",
+  "packages/runtime/**", "plugins/cli/**",
+];
+const installInputs = [
+  "src/{artifact-store,cli,command-selection,descriptions,discovery,install*,package-project,pnpm*,terminal}.ts",
+  "plugins/just-run/**", "jr.yaml",
+];
+const hostInputs = [
+  ...runtimeInputs, "src/{attachments,catalog,faults,host*,relations,scheduler,store*,trigger-rules}.ts",
+  "plugins/{events,time}/**",
+];
+const domains = {
+  execution: [
+    ...projectInputs, "src/{blobs,input-source,inputs,relations}.ts", "plugins/{events,just-run,time}/**",
+    "examples/{local,shots}.yaml", "examples/plugins/**",
+  ],
+  projects: [
+    ...projectInputs, ...installInputs, "src/input-source.ts", "examples/command-tree/**",
+    "tests/support/{help,workspace}.ts",
+  ],
+  hosting: [
+    ...hostInputs, ...installInputs, "src/{instances,manifest,project*,structured}.ts", "packages/runtime/**",
+    "tests/support/{host,trace,workspace}.ts", "tests/support/{host-job,service}.mjs",
+  ],
+  relations: [...hostInputs, "src/entrypoints.ts", "tests/support/{trace,workspace}.ts"],
+  scheduling: [...hostInputs, "src/{manifest,project*}.ts", "tests/support/{host,workspace}.ts"],
+  service: [...projectInputs, "src/{client,install-release,server,service-entry}.ts", "plugins/{events,time}/**"],
+  installation: [
+    ...projectInputs, ...installInputs, "src/setup.ts", "plugins/build/jr.yaml", "plugins/declarations/**",
+    "tests/support/workspace.ts",
+  ],
+  distribution: [
+    ...runtimeInputs, "src/{artifact-store,command-selection,descriptions,install*,manifest,project,structured}.ts",
+    "plugins/build/composition.ts", "plugins/declarations/**", "tests/support/workspace.ts",
+  ],
+  integrations: [
+    ...runtimeInputs, ...installInputs,
+    "src/{blobs,entrypoints,environment,input-source,manifest,native,project*,structured}.ts",
+    "plugins/{cli,image-kit,native-process,object-store}/**", "plugins/build/{composition,start}.ts",
+  ],
+};
+
+function command(checkId: string, args: string[], when?: CheckFlagCondition) {
   return commandCheck({
     checkId, displayName: checkId, executable: process.execPath, arguments: args,
     environment: { mode: "inherit" }, timeoutMs: 120_000, outputByteLimit: 4 * 1024 * 1024,
+    ...(when ? { enabledByFlags: { when } } : {}),
   });
 }
 
+function parseOptions() {
+  return parseArgs({
+    options: {
+      scope: { type: "string", multiple: true },
+      all: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
+  }).values;
+}
+
 async function main() {
-  const { values: { scope, help } } = parseArgs({
-    options: { scope: { type: "string" }, help: { type: "boolean", short: "h" } },
-  });
+  let options;
+  try {
+    options = parseOptions();
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    console.error(error.message);
+    console.error("用 bun run gate --help 查看参数和可选领域。");
+    return 2;
+  }
+  const { scope = [], all: runAll, help } = options;
+  const names = Object.keys(domains);
   if (help) {
-    console.log("bun run gate [--scope relations]：检查类型和仓库文档的本地链接与锚点；可追加同批关系验证。");
+    console.log("bun run gate：检查类型、文档链接和锚点，按最近一次提交和工作区变化选择领域测试。");
+    console.log("  --scope <领域>  追加指定领域，可重复。可用领域：" + names.join("、"));
+    console.log("  --all           运行全部常规测试，与 --scope 二选一。专项验收和性能测量另跑。");
     console.log("bun run docs：按需审阅长页、目录密度、散页和入口可达性，仅作提示。");
     return 0;
   }
-  if (scope !== undefined && scope !== "relations") {
-    console.error("未知检查范围：" + scope + "。可用范围：relations。");
+  if (runAll && scope.length) {
+    console.error("--all 与 --scope 请二选一。");
     return 2;
   }
+  for (const name of scope) {
+    if (!names.includes(name)) {
+      console.error("未知检查范围：" + name + "。可用范围：" + names.join("、"));
+      return 2;
+    }
+  }
 
+  const files = collectProjectFiles({
+    projectRoot,
+    // 领域内的嵌套目录即使叫 build 等名字，也要收集其中的常规测试。
+    selection: { patterns: ["tests/**/*.test.ts", "!tests/**/node_modules/**"], useDefaultExcludes: false },
+  });
+  const suites = Map.groupBy(files, file => file.split("/")[1]);
+  for (const [name, paths] of suites) {
+    if (!names.includes(name)) {
+      console.error("测试未归入门禁领域：" + paths[0] + "。请使用已有领域或在 scripts/gate.ts 声明新领域。");
+      return 1;
+    }
+  }
   const checks = [
     command("typecheck", ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"]),
     documentationLinks,
   ];
-  if (scope) checks.push(command("relations", ["workflows/relations.ts"]));
+  const shared = [
+    "scripts/gate.ts", "package.json", "pnpm-lock.yaml", "tsconfig.json",
+    "vendor/scheduler-core", "vendor/scheduler-core/**",
+  ];
+  const regions: Record<string, ProjectChangeFlagRegion> = {};
+  for (const [name, inputs] of Object.entries(domains)) {
+    const paths = suites.get(name);
+    if (!paths?.length) {
+      console.error("领域没有测试文件：" + name);
+      return 1;
+    }
+    regions[name] = { patterns: [...shared, ...inputs, `tests/${name}/**`, "!tests/**/*.integration.ts"] };
+    const when = any("all", "scope:" + name, all("fast", changeFlag(name)));
+    // vibe-check 同时调度多个领域，限制每个 Node 运行器再派生的进程数。
+    checks.push(command(name, ["--test", "--test-concurrency=2", ...paths], when));
+  }
+  const flags = runAll ? ["all"] : ["fast", ...scope.map(name => "scope:" + name)];
   const result = await run(defineConfig({
+    changes: { source: { compareWith: "HEAD~1" }, flags: regions },
     checks, outputs: { machinePublication: { enabled: false } },
-  }), { projectRoot });
-  if (result.kind === "completed" && result.aggregate === "passed") return 0;
+  }), { projectRoot, flags });
+  if (result.kind === "completed") {
+    if (result.aggregate === "passed") return 0;
+    for (const { checkId, outcome } of result.snapshot.checks) {
+      if (outcome.status !== "failed" && outcome.status !== "unavailable") continue;
+      const options = checks.find(check => check.checkId === checkId)?.options;
+      if (options && "arguments" in options) console.error("查看详情：node", ...options.arguments);
+    }
+  }
   if ("diagnostic" in result) console.error(result.diagnostic);
   return 1;
 }

@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { readFile, rename } from "node:fs/promises";
+import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { object, type Json } from "../../src/model.ts";
+import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
+import { attach, preview } from "./attachment.ts";
+
+const rules = {
+  low: { objects: ["account"], when: { source: "balance", below: 20, reset: 30 },
+    request: { run: { $notify: { amount: "$trigger.value", note: "private-sample" } } } },
+};
+const project = {
+  name: "account", defaultService: "monitor", version: "1.0.0",
+  exports: {
+    services: { manual: { actions: ["inspect"] }, monitor: { actions: ["inspect", "notify"], triggers: ["low"] } },
+    actions: { inspect: "./probe.mjs", notify: "./notify.mjs", cleanup: "./forbidden.mjs" }, triggers: rules,
+  },
+};
+const log = 'import {appendFileSync} from "node:fs"; const record = x => appendFileSync(process.env.JR_HOME + "/calls", x);';
+const probe = (label: string) => log + 'record("load");export default ()=>' + JSON.stringify(label);
+const dev = { project: "./jr.yaml", dev: true };
+const inspect = { run: { $inspect: {} } };
+
+async function account(t: TestContext) {
+  const { file, put, open, close } = await hostFixture(t);
+  await put("host.json", { state: "jobs.json", log: "access.log", init: { plugins: {} } });
+  await put("jr.yaml", project);
+  await put("home/calls", "");
+  await put("probe.mjs", probe("A"));
+  await put("notify.mjs", log + 'export default x=>{record("notify:"+x.amount);return x}');
+  await put("forbidden.mjs", log + 'record("forbidden");export default () => "cleanup";');
+  const calls = () => readFile(file("home/calls"), "utf8");
+  return { file, put, open, close, calls };
+}
+
+async function until(ready: () => Promise<boolean>) {
+  const end = performance.now() + 7000;
+  while (!await ready()) {
+    if (performance.now() > end) assert.fail("等待服务状态超时");
+    await delay(30);
+  }
+}
+
+async function result(host: Host, id: string, expected: Json) {
+  const view = await waitForReceipt(host, id);
+  assert.equal(view.status, "done");
+  const [item] = view.items;
+  assert("result" in item);
+  assert.deepEqual(item.result, expected);
+}
+
+const observe = (host: Host, sequence: number, value: number) =>
+  host.manage("observe", { source: "balance", object: "account", sequence, value });
+
+test("预览核对默认入口和规则授权；源码变更后旧修订不能接入，拒绝前不求值", async t => {
+  const { put, open, calls } = await account(t);
+  const host = await open();
+  const invalid = { ...rules.low, request: { run: { $cleanup: {} } } };
+  await put("ungranted.yaml", { ...project, exports: { ...project.exports, triggers: { low: invalid } } });
+  await assert.rejects(preview(host, { project: "./ungranted.yaml" }), /triggers\.low.*\$cleanup/);
+  const stale = await preview(host, dev);
+  assert.equal(stale.entry, "monitor");
+  assert.deepEqual(stale.actions, ["inspect", "notify"]);
+  assert.partialDeepStrictEqual(stale.rules, [{ name: "low", objects: ["account"] }]);
+  assert.equal(await calls(), "");
+  await put("probe.mjs", probe("stale"));
+  await assert.rejects(host.manage("attach", { ...dev, revision: stale.revision }), /修订/);
+  assert.equal(await calls(), "");
+});
+
+test("手动入口不授权规则；改用开发接入后只自动重载实现，新增授权须重新确认", async t => {
+  const { put, open, calls } = await account(t);
+  const host = await open();
+  await attach(host, { project: "./jr.yaml", entry: "manual" });
+  await assert.rejects(host.submit("hidden", { run: { $cleanup: {} } }), /未绑定/);
+  await assert.rejects(observe(host, 1, 18), /未启用/);
+  await host.submit("A", inspect);
+  await result(host, "A", "A");
+  const initial = await attach(host, dev);
+  const before = await calls();
+  await attach(host, dev);
+  assert.equal(await calls(), before, "重复接入不能重新执行模块");
+  await put("probe.mjs", probe("B"));
+  await until(async () => {
+    const info = await host.manage("inspect", {});
+    return "attachments" in info && info.attachments[0].revision !== initial;
+  });
+  await host.submit("B", inspect);
+  await result(host, "B", "B");
+  await result(host, "A", "A");
+  await put("jr.yaml", { ...project, exports: { ...project.exports, services: {
+    ...project.exports.services, monitor: { actions: ["inspect", "notify", "cleanup"], triggers: ["low"] },
+  } } });
+  await until(async () => {
+    const info = await host.manage("inspect", {});
+    return "attachments" in info && Boolean(info.attachments[0].error);
+  });
+  assert.doesNotMatch(await calls(), /forbidden/, "未授权动作不能先求值再回滚");
+  await assert.rejects(host.submit("bypass", { run: { $cleanup: {} } }), /未绑定/);
+  await host.submit("again", inspect);
+  await result(host, "again", "B");
+});
+
+test("切换实现并重启不重复提醒；日志轮转后沿用轮次，不写业务值", async t => {
+  const { file, put, open, close, calls } = await account(t);
+  let host = await open();
+  const input = { project: "./jr.yaml" };
+  await attach(host, input);
+  async function notification(sequence: number, amount: number) {
+    const state = await observe(host, sequence, amount);
+    assert("triggers" in state && state.triggers[0].lastId);
+    const id = state.triggers[0].lastId;
+    await result(host, id, { amount, note: "private-sample" });
+    // 日志异步追加；轮转后新文件也可能尚未创建。
+    await until(async () => {
+      try {
+        return (await readFile(file("access.log"), "utf8")).includes(id);
+      } catch (error) {
+        if (object(error) && error.code === "ENOENT") return false;
+        throw error;
+      }
+    });
+    return id;
+  }
+  async function checkLog(path: string, id: string, round: number) {
+    const text = await readFile(file(path), "utf8");
+    assert.doesNotMatch(text, /private-sample|"(?:amount|value)"\s*:/);
+    const records = text.trim().split("\n").flatMap(line => {
+      const row: unknown = JSON.parse(line);
+      assert(object(row));
+      return row.kind === "trigger-submit" ? [[row.id, row.name, row.round]] : [];
+    });
+    assert.deepEqual(records, [[id, "low", round]]);
+  }
+  const first = await notification(1, 19);
+  await observe(host, 2, 18);
+  assert.equal((await host.list(0, 10)).total, 1);
+  await put("probe.mjs", probe("B"));
+  await attach(host, input);
+  await close();
+  await rename(file("access.log"), file("previous.log"));
+  await checkLog("previous.log", first, 1);
+  host = await open();
+  await observe(host, 3, 12);
+  await observe(host, 4, 30);
+  const second = await notification(5, 17);
+  assert.notEqual(second, first);
+  await close();
+  await checkLog("access.log", second, 2);
+  assert.deepEqual((await calls()).match(/notify:\d+/g), ["notify:19", "notify:17"]);
+});
+
+test("同名接入冲突；退出只撤销自身动作和规则，旧结果可查但不能重跑", async t => {
+  const { put, open } = await account(t);
+  let host = await open();
+  await attach(host, dev);
+  await host.submit("A", inspect);
+  await result(host, "A", "A");
+  await put("second/jr.yaml", { name: "other", defaultService: "manual",
+    exports: { services: { manual: { actions: ["echo"] } }, actions: { echo: "./echo.mjs" } } });
+  await put("second/echo.mjs", "export default value=>value");
+  await attach(host, { project: "second/jr.yaml" });
+  await assert.rejects(attach(host, { ...dev, name: "third" }), /冲突/);
+  host = await open();
+  await host.manage("detach", { name: "account" });
+  await assert.rejects(observe(host, 6, 17), /未启用/);
+  await assert.rejects(host.submit("removed", inspect), /未绑定/);
+  await assert.rejects(host.control("A", "rerun"), { statusCode: 409 });
+  await result(host, "A", "A");
+  await host.submit("other", { run: { $echo: "ok" } });
+  await result(host, "other", "ok");
+});

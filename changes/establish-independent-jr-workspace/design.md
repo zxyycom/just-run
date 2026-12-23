@@ -4,7 +4,7 @@
 
 ## Context
 
-JR 已有[开发指南](../../docs/development/guide.md)和按行为划分的工作流。新会话需要从任务找到公开契约、实现位置、验证条件和计划工具。开发规则应能随检出恢复，发行材料应能独立交付。
+JR 已有[开发指南](../../docs/development/guide.md)和按领域组织的测试。新会话需要从任务找到公开契约、实现位置、验证条件和计划工具。开发规则应能随检出恢复，发行材料应能独立交付。
 
 ## Goals / Non-Goals
 
@@ -15,7 +15,7 @@ JR 已有[开发指南](../../docs/development/guide.md)和按行为划分的工
 ### Intended Change
 
 - [开发约定](../../AGENTS.md)规定工作边界，[文档导航](../../docs/document-navigation.md)按任务分流。项目文档规定如何实现和验证 JR，独立方法包提供可复用的判断流程。
-- [检查脚本](../../scripts/gate.ts)从 Vibe Check 包根组合检查。保留单独的类型检查和行为工作流，按[选择检查](../../docs/development/guide.md#选择检查)追加场景。
+- [检查脚本](../../scripts/gate.ts)从 Vibe Check 包根组合检查。按[选择检查](../../docs/development/guide.md#选择检查)核对自动选中的领域，按需补验或单独复跑。
 - 维护工具留在源码仓库。交付时从[随版资料](../../docs/development/guides.md#维护使用说明)验证消费路径。
 
 设计参考：Vibe Check `f43226c2` 的维护导航与测试策略。架构判断、最小实现、依赖边界、公约数和测试设计采用 WSL `ea6754ee` 的同名分发包，具体版本见各包的 `metadata.version`。
@@ -30,8 +30,8 @@ JR 已有[开发指南](../../docs/development/guide.md)和按行为划分的工
 
 ## Risks / Trade-offs
 
-本机依赖可能掩盖首装缺口，验收使用独立目录和临时环境。每个追加检查应能识别独立的失败；只运行类型和链接检查时，行为仍需对应工作流证明。
+本机依赖可能掩盖首装缺口，验收使用独立目录和临时环境。区分静态检查与行为验证，核对目标错误能否被实际运行的测试检出。
 
 ## Open Questions
 
-首次真实需求交接还缺哪些仓库信息？同一修订在 Linux 和 Windows 上恢复工具、执行共有工作流时有哪些差异？
+首次真实需求交接还缺哪些仓库信息？同一修订在 Linux 和 Windows 上恢复工具、执行相同测试时有哪些差异？

@@ -21,7 +21,9 @@
 - 从需求和调用方依赖的契约确定预期。考虑哪种错误实现也能通过，再选能区分对错的输入和观察点。
 - 验证后，按错误发生的可能性和影响决定是否长期保留测试。架构调整时复核相关路径和兼容要求，移除已失去保护价值的检查。
 
-仓库脚本用 `bun run <脚本名>`，按[开发指南](docs/development/guide.md#选择检查)选择最小相关检查。测试方法见[测试策略](docs/testing/strategy.md)；安装、服务与恢复验证遵守[隔离与证据](docs/testing/strategy.md#隔离与证据)。
+仓库脚本用 `bun run <脚本名>`。日常用 `bun run gate` 按变更选测，按[开发指南](docs/development/guide.md#选择检查)核对实际范围并补验遗漏的领域。
+
+测试方法见[测试策略](docs/testing/strategy.md)；安装、服务与恢复验证遵守[隔离与证据](docs/testing/strategy.md#隔离与证据)。
 
 ## 项目知识维护
 

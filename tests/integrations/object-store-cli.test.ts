@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { hash } from "node:crypto";
+import { mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { createBlobs } from "../../src/blobs.ts";
+import { object } from "../../src/model.ts";
+import { prepareObjects } from "../../plugins/object-store/objects.ts";
+import { localBatch, localPaths } from "../../plugins/object-store/originals.ts";
+import { destination, storageProfile } from "../../plugins/object-store/settings.ts";
+import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
+
+test("JR 动作接受路径和托管内容引用；移走内容后按对象回执复查", async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-object-flow-"));
+  const blobs = join(dir.path, "blobs");
+  const env = {
+    ...isolated(dir.path), ...binding, JR_INVOKED_AS: "global-jr",
+    OBJECT_STORE_ROOT: dir.path, OBJECT_STORE_BLOBS: blobs, OBJECT_STORE_INDEX: join(dir.path, "hits.sqlite"),
+  };
+  async function run(action: "check" | "prepare" | "resolve", input: unknown): Promise<unknown> {
+    const task = promisify(execFile)(process.execPath, [offline, launcher, "run", "-"], {
+      cwd: plugin, env, windowsHide: true, signal: t.signal, timeout: 30_000,
+    });
+    task.child.stdin!.end(JSON.stringify({ run: { ["$" + action]: input } }));
+    const output: unknown = JSON.parse((await task).stdout);
+    assert(Array.isArray(output) && output.length === 1 && object(output[0]));
+    return output[0].result;
+  }
+  const bytes = Buffer.from("hello");
+  const digest = hash("sha256", bytes);
+  const ref = await createBlobs(blobs).put(digest, Readable.from([bytes]));
+  const source = join(dir.path, "example.txt");
+  await writeFile(source, bytes);
+  const input = { files: [{ path: "example.txt" }, ref] };
+  const stats = { files: 2, distinct: 1, bytes: bytes.length };
+  assert.deepEqual(await run("check", input), stats);
+  // 以隔离索引模拟已确认的同域对象，执行端没有任何存储凭据。
+  const target = destination(env);
+  await prepareObjects(await localPaths([digest], blobs), { confirm: async () => expires() }, t.signal, target);
+  const receipt = await run("prepare", input);
+  const key = "files/" + target.scope + "/" + digest;
+  const item = { key, sha256: digest, size: bytes.length, mediaType: "application/octet-stream" };
+  assert.deepEqual(receipt, { ...stats, localHits: 1, confirmed: 0, keys: [key, key], objects: [item, item] });
+  await unlink(source);
+  await unlink(join(blobs, digest));
+  assert.deepEqual(await run("resolve", receipt), receipt);
+});
+
+test("内容目录以摘要定位，仍逐项核对实际字节和声称的长度", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-blob-"));
+  const sha256 = hash("sha256", jpeg);
+  const file = join(dir.path, sha256);
+  const ref = { sha256, size: jpeg.length };
+  const check = (files: unknown[]) => localBatch({ files }, { OBJECT_STORE_BLOBS: dir.path });
+  await writeFile(file, jpeg);
+  await assert.rejects(check([ref, { ...ref, size: ref.size + 1 }]), /第 2 .*size/);
+  await assert.rejects(check([{ ...ref, path: "a" }]), /第 1 .*path/);
+  await writeFile(file, Buffer.alloc(ref.size));
+  await assert.rejects(check([ref]), /第 1 .*SHA-256/);
+});
+
+test("配置名只能选择本机条目，原件只能使用根目录内的相对路径", async () => {
+  assert.throws(() => destination({ ...binding, OBJECT_STORE_ACCOUNT: "bad" }), /ACCOUNT/);
+  if (process.platform === "win32") assert.throws(() => destination({ ...binding, OBJECT_STORE_INDEX: "/db" }), /INDEX/);
+  for (const name of ["../default", "", "a".repeat(65)]) assert.throws(() => storageProfile(name), /配置名/);
+  for (const path of [import.meta.filename, "../outside", "C:outside", ".", "a\0b"]) {
+    await assert.rejects(localPaths([path], import.meta.dirname), /相对文件路径/);
+  }
+});

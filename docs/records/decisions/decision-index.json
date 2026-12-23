@@ -65,7 +65,8 @@
       "261223-control-executions-by-position": "sha256:75060b09d4a10ddd39c9c125bdd386c7bf1e08ababcda7bf04e6a2eaaf6640db",
       "261223-identify-tasks-across-executions": "sha256:4771a3d9af16f93ac5ecf368994c3f9745ede337e422e32f4c40f153302593ac",
       "261223-keep-everyday-testing-lightweight": "sha256:0927a0c6cd50f081b9be80eef812bfd12315525e47932e26425d59718685ccc4",
-      "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6"
+      "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6",
+      "261223-select-gate-tests-by-domain": "sha256:5c6219bf04d637d95ebaf3557bfa590f42f12bbb8f945da39489cbc70896d588"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1141,6 +1142,22 @@
         "development",
         "issue-drafts",
         "just-run"
+      ],
+      "relations": []
+    },
+    "261223-select-gate-tests-by-domain": {
+      "name": "select-gate-tests-by-domain",
+      "sourcePath": "261223-select-gate-tests-by-domain.md",
+      "title": "开发门禁按领域选测，保留直接复跑入口",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-23T09:53:50Z",
+      "purpose": "让开发者用一条命令得到相关反馈，也能主动补验依赖和复现失败",
+      "background": "逐条登记容易与测试脱节，默认全跑又会把不相关的环境和执行成本带入每次改动",
+      "decision": "按领域声明受影响的输入、自动收集常规测试，显式指定可补选，专项演练按需单独运行",
+      "tags": [
+        "development",
+        "testing"
       ],
       "relations": []
     }

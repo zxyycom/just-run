@@ -32,4 +32,4 @@
 ## Affected Owners
 
 - [内核准入与等待](../../vendor/scheduler-core/docs/resources/state.md)、[位置关系](../../vendor/scheduler-core/docs/resources/relations.md)和[内核工作流](../../vendor/scheduler-core/workflows/README.md)。
-- JR [动作占用](../../docs/plugins/usage.md)、[额度诊断](../../docs/hosting/limits.md)、[调度适配](../../src/scheduler.ts)、[接回工作流](../../workflows/quota-usage.ts)与[保存和恢复验证](../../docs/testing/scheduling.md#验证保存和恢复)。
+- JR [动作占用](../../docs/plugins/usage.md)、[额度诊断](../../docs/hosting/limits.md)、[调度适配](../../src/scheduler.ts)、[接回测试](../../tests/scheduling/quota-usage.test.ts)与[保存和恢复验证](../../docs/testing/scheduling.md#验证保存和恢复)。

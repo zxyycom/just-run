@@ -48,4 +48,4 @@ export const count = text => text.length;
 
 运行 `global-jr build`，再运行 `node dist/size.mjs hello`，应输出 `5`。只复制 `size.mjs` 到空目录也能运行。
 
-构建时检查回调目标是否已绑定、表达式是否为单键调用且占位为 `{}`。即使分支未选中，目标也要能打包。普通槽位预检原输入；回调的 `{}` 不参加实参校验。只有执行 `ctx.call` 时才按[回调契约](../plugins/binding.md#回调参数)检查实参（调用方、目标）和结果（目标、调用方）。例如传入空字符串会在 `$count` 的 `schema` 处失败。见[独立打包工作流](../../workflows/build-composition.ts)。
+构建时检查回调目标是否已绑定、表达式是否为单键调用且占位为 `{}`。即使分支未选中，目标也要能打包。普通槽位预检原输入；回调的 `{}` 不参加实参校验。只有执行 `ctx.call` 时才按[回调契约](../plugins/binding.md#回调参数)检查实参（调用方、目标）和结果（目标、调用方）。例如传入空字符串会在 `$count` 的 `schema` 处失败。见[独立打包测试](../../tests/distribution/build-composition.integration.ts)。

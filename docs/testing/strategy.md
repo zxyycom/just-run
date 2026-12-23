@@ -4,10 +4,12 @@
 
 ## 按任务选择流程
 
-- **试一个改动**：直接换输入或复用准备函数。例如把修改后的[三镜头请求](../../examples/shots.yaml)交给 `bun run just-run preview --config examples/local.yaml -`，对照展开值和[来源](../execution/requests.md#同一动作的多组输入)；调试恢复时可[换一个中断点](scheduling.md#换一个中断点)。
-- **写或改用例**：选好[观察点](#选择观察点)就可以动手。可用 `node:test` 写[独立测试](../../tests/hosting/resume.test.ts)。测试和辅助函数遵守[编码规范](../development/coding-style.md)。
-- **复跑已有检查**：从[开发指南](../development/guide.md#维护与复跑)选命令。核对实际执行的场景、退出状态和跳过项。
-- **专项设计与审查**：比较测试方案、解决观察或成本难题、系统审查一组存量测试时，按 [Test Design](../../.agents/skills/test-design/SKILL.md#任务路由与读取) 选流程。
+- **试一个改动**：先换输入或复用准备函数。例如把[三镜头请求](../../examples/shots.yaml)送到 `bun run just-run preview --config examples/local.yaml -` 的标准输入，对照展开值和[来源](../execution/requests.md#同一动作的多组输入)；调试恢复时可[换一个中断点](scheduling.md#换一个中断点)。
+- **复跑常规测试**：从[开发指南](../development/guide.md#选择检查)选择领域。单独复跑一个文件，例如 `node --test tests/hosting/resume.test.ts`。核对实际执行的场景、退出状态和跳过项。
+- **验证真实边界**：需要制品、外部工具或独立服务时，按[领域指南](../development/guide.md#维护与复跑)准备依赖和参数，用 `node tests/<领域>/<名称>.integration.ts` 运行。工作量对照另选[性能测量](../development/performance.md)。
+- **设计与审查**：写用例先选[观察点](#选择观察点)。比较测试方案、解决观察或成本难题、系统审查存量测试时，按 [Test Design](../../.agents/skills/test-design/SKILL.md#任务路由与读取) 选流程。
+
+留下的常规测试用 `node:test`，放在 `tests/<领域>/**/*.test.ts`，例如[原单接续](../../tests/hosting/resume.test.ts)。[门禁](../../scripts/gate.ts)按目录收集文件；新增领域或改变依赖时，同步核对哪些路径应触发选测。测试、夹具和测量脚本都遵守[编码规范](../development/coding-style.md)。
 
 ## 选择观察点
 
@@ -28,9 +30,13 @@
 2. `cleanup` 要求准备成功且观察两项工作结束，此时启动次数应为零。`next` 要求两项工作和清理都成功，已被 `first` 直接阻断，无需等清理结束：按 `items[].id` 查 `next`，其 `status` 应为 `failed`，`error` 指向 `first`。
 3. 让 `second` 成功结束，再让清理成功。核对 `cleanup` 恰好执行一次、`next` 从未启动且仍为 `failed`。启动记录证明动作未执行；单项回执区分已阻断和仍在排队。整批失败无法说明清理时机或后继状态。
 
-从 JR 根目录运行 [`node workflows/relations.ts`](../../workflows/relations.ts)。脚本的 `tasks` 用例让 `a1` 失败、`a2` 继续，核对清理时机、启动次数及最终回执：`load-z` 的直接原因是 `a1`，再下游的 `b1` 指向 `load-z`。上面第 2 步的中途回执是额外观察点，脚本在清理结束后才断言这两项的失败原因。
+[派发测试](../../tests/relations/dispatch.test.ts)还验证无人查询时的推进：`a1` 失败、`a2` 仍在运行时，观察下游 `b1` 的 `record` 已能启动，`cleanup` 仍须等待。最后再查回执，确认 `load-z` 被 `a1` 阻断，`b1` 被 `load-z` 阻断。单独复跑：
+
+```sh
+node --test --test-name-pattern="无人查询" tests/relations/dispatch.test.ts
+```
 
 ## 隔离与证据
 
 - 安装、服务与恢复验证使用独占临时目录和独立的 `JR_HOME`。用合成动作、回环地址和测试凭据，不复用部署中的实例、状态或凭据。等异步操作结束后，只回收本次创建的进程和文件。
-- 记录平台、命令、实际输入的源码或制品、观察结果与跳过项。使用替身时写明验证到的协议范围。混合工作流按阶段说明实际覆盖，例如[闲退验证](service.md#按需启动与安全闲退)。
+- 记录平台、命令、实际输入的源码或制品、观察结果与跳过项。使用替身时写明验证到的协议范围。分阶段运行时说明各阶段实际覆盖，例如[闲退验证](service.md#按需启动与安全闲退)。

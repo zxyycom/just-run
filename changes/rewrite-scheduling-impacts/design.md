@@ -61,3 +61,12 @@
 Linux x86_64、Node 24.18.0 和 26.8.2 上，在内核根运行 `node --test workflows/*.ts`，各通过 34 项；JR 根运行 `node --test tests/scheduling/{quota-usage,reorder,recover,resource-policy,scheduled}.test.ts`（Bash），各通过 56 项。[差分与旧增量](resources/registration-cost.md#行为对照)通过。Node 26.8.2 下 `bun run gate --all` 通过 11 项。独立的穷举对照 `rings.ts --alternatives` 仍能复现六票差异：持有量为 2、2、1、1、1，目标为 4 时，最后一张小票可登记；[现行判据](../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)不保证识别每个替代组合。
 
 **许可传播已采用。** 内核 `5868057`、JR 引用 `3aeea93`。[实际对照](resources/propagation.md)中，16 轮共享链求值 272 → 32，额外暂停 272 → 16，不等长两路互换 304 → 64；独占仍为 272。链首反向改边 16 次新增 136 次层号抬高。JR 排序只涉及最终暂停和恢复的工作，额外耗时上界按各组 O(K log(K+1)) 估计。临时 B → A 撤销后原图与恢复图可能层号不同；排序前，相同控制产生不同摘要，排序后[两轮快照相同](../../tests/scheduling/recover.test.ts)。取上述两个提交隔离复跑，Linux x86_64、Node 26.8.2 下内核 `node --test workflows/relations.ts` 8 项、JR `node --test tests/scheduling/recover.test.ts tests/relations/*.test.ts` 37 项均通过。
+
+**采用两层共享的重试依据。** 内核 `49430b8` 含许可待办整理 `819eea1`，JR `6027390` 接入，探针保存在 `6a19703`。16 份申请各跨 16 池，第一人尝试全部池，其余人各试一池。只保留首池依据的中间实现会把候选检查从 16 次放大到 256 次。最终版与旧 JR 都是 16 次，另为取证读 256 个净增池。每张申请各缺一池时仍可共用相交部分。[39 组对照](resources/delivery-cost.md)覆盖无等待、跨修订、主动退出和失效，排空后三张登记表、中止监听与占用归零。[真实动作回归](../../tests/scheduling/quota-usage.test.ts)另验接回、先通知后等待、保存失败和同池不同目标。
+
+**最终验收。** Linux x86_64、Bash，Node 24.18.0 和 26.8.2 分别运行：
+
+- 内核根 `node --test workflows/*.ts` 各通过 35 项。JR 根 `node --test tests/scheduling/{quota-usage,scheduled,recover,reorder,resource-policy}.test.ts tests/relations/*.test.ts` 各通过 81 项。
+- 在本目录的 `resources/` 下分别用 `node` 运行 `local-model.ts`、`registration-diff.ts`、`registration-cost.ts`、`replay.ts`、`permission-model.ts`、`propagation.ts`、`delivery.ts`、`proof-sharing.ts`、`delivery-cost.ts`，均通过。登记差分 6 组 74 步，固定图独立模型 65,536 对状态转换。
+
+Node 26.8.2、Bun 1.4.4 下 `bun run gate --all` 通过 11 项，探针和涉及的内核工作流另用严格 TypeScript 检查通过。两仓决策检查、文档链接及 `git diff --check` 通过，JR 引用与内核 HEAD 一致。独立正确性复核后，额外预演参数会被明确拒绝；按编码规范、Test Design 和 ai-ready-docs 分别复核源码、回归和说明。针对性变异确认回归能拦住误唤醒、遗漏通知和提前拆除共享成员。长期入口见[影响范围结论](../../docs/records/issue-drafts/261223-scheduling-impacts.md)和[历史样本](../../docs/development/performance.md#何时重查调度策略)。未测生产时延、堆字节、制品或部署。

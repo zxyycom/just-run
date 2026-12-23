@@ -1,5 +1,5 @@
-import { fastFrame, port, providers, proxies, slowFrame } from "./frames.ts";
-import { portNumber, withPipe } from "./pipe.ts";
+import { configPort, fastFrame, providers, proxies, slowFrame } from "./frames.ts";
+import { withPipe } from "./pipe.ts";
 
 export function readController(signal?: AbortSignal) {
   return withPipe(signal, async read => {
@@ -17,5 +17,5 @@ export function connectionReader() {
 }
 
 export function mixedPort(signal?: AbortSignal) {
-  return withPipe(signal, async read => portNumber(port(await read("/configs"))));
+  return withPipe(signal, async read => configPort(await read("/configs")));
 }

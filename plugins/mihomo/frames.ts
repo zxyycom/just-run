@@ -1,8 +1,12 @@
-import { fail } from "./pipe.ts";
+import { fail, isInvalidResponse } from "./pipe.ts";
 
-function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) fail();
-  return value as Record<string, unknown>;
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function object(value: unknown) {
+  if (!isObject(value)) fail();
+  return value;
 }
 
 function name(value: unknown) {
@@ -16,13 +20,13 @@ function text(value: unknown) {
   return value;
 }
 
-function bytes(value: unknown) {
+function nonNegativeInteger(value: unknown) {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) fail();
   return value;
 }
 
 export function delay(value: unknown) {
-  const ms = bytes(object(value).delay);
+  const ms = nonNegativeInteger(object(value).delay);
   if (ms > 65535) fail();
   return ms;
 }
@@ -66,7 +70,7 @@ export function proxies(input: unknown) {
   return { proxies: dictionary(object(input).proxies, proxy) };
 }
 
-function metadata(input: unknown, fast: boolean) {
+function metadata(input: unknown, mode: "slow" | "fast") {
   if (input == null) return null;
   const row = object(input);
   const network = text(row.network);
@@ -76,12 +80,12 @@ function metadata(input: unknown, fast: boolean) {
   return {
     host: text(row.host), sniffHost: text(row.sniffHost), process,
     processPath: !process?.trim() && path && !path.includes("://") ? path.split(/[\\/]/).at(-1) : null,
-    ...fast ? {} : { network, destinationIP },
+    ...(mode === "slow" ? { network, destinationIP } : {}),
   };
 }
 
-function evidence(row: Record<string, unknown>, fast: boolean) {
-  return { rule: text(row.rule), rulePayload: text(row.rulePayload), metadata: metadata(row.metadata, fast) };
+function evidence(row: Record<string, unknown>, mode: "slow" | "fast") {
+  return { rule: text(row.rule), rulePayload: text(row.rulePayload), metadata: metadata(row.metadata, mode) };
 }
 
 function flow(row: Record<string, unknown>) {
@@ -89,28 +93,26 @@ function flow(row: Record<string, unknown>) {
   if (chains != null && !Array.isArray(chains)) fail();
   return {
     id: text(row.id), start: text(row.start), chains: chains?.map(name) ?? null,
-    upload: upload == null ? null : bytes(upload), download: download == null ? null : bytes(download),
+    upload: upload == null ? null : nonNegativeInteger(upload),
+    download: download == null ? null : nonNegativeInteger(download),
   };
 }
 
 function slowRow(value: unknown) {
   const row = object(value);
-  return { ...evidence(row, false), ...flow(row) };
+  return { ...evidence(row, "slow"), ...flow(row) };
 }
 
 // 无效流量行仍可能提供有效名称。保留行序，不替应用合并同 ID 或改写实走链。
 function fastRow(value: unknown) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const row = object(value);
+  if (!isObject(value)) return null;
   let labels;
   try {
-    labels = evidence(row, true);
-  } catch {
-    return null;
-  }
-  try {
-    return { ...labels, ...flow(row) };
-  } catch {
+    labels = evidence(value, "fast");
+    return { ...labels, ...flow(value) };
+  } catch (error) {
+    if (!isInvalidResponse(error)) throw error;
+    if (!labels) return null;
     return { ...labels, id: null, start: null, chains: null, upload: null, download: null };
   }
 }
@@ -120,8 +122,8 @@ export function connections(input: unknown) {
   if (connections !== null && !Array.isArray(connections)) fail();
   return {
     rows: (connections ?? []) as unknown[],
-    uploadTotal: uploadTotal == null ? null : bytes(uploadTotal),
-    downloadTotal: downloadTotal == null ? null : bytes(downloadTotal),
+    uploadTotal: uploadTotal == null ? null : nonNegativeInteger(uploadTotal),
+    downloadTotal: downloadTotal == null ? null : nonNegativeInteger(downloadTotal),
   };
 }
 
@@ -136,6 +138,11 @@ export function fastFrame(input: unknown) {
   return { uploadTotal, downloadTotal, connections: rows.map(fastRow) };
 }
 
-export function port(input: unknown) {
-  return object(input)["mixed-port"];
+export function portNumber(value: unknown) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) fail();
+  return value;
+}
+
+export function configPort(input: unknown) {
+  return portNumber(object(input)["mixed-port"]);
 }

@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { object } from "../../src/model.ts";
 
 // 作者端只提供 tgz。消费方使用独立的 JR_HOME、pnpm 存储和无外部依赖的模拟管道。
 await using lab = await mkdtempDisposable(join(tmpdir(), "mihomo-"));
@@ -14,7 +15,7 @@ const env = {
   JR_INVOKED_AS: "global-jr", JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,
   TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),
   XDG_CACHE_HOME: at("cache"), XDG_CONFIG_HOME: at("config"), XDG_DATA_HOME: at("data"), PNPM_HOME: at("pnpm"),
-  pnpm_config_offline: "true", pnpm_config_store_dir: at("store"),
+  COREPACK_ENABLE_NETWORK: "0", pnpm_config_offline: "true", pnpm_config_store_dir: at("store"),
 };
 function node(cwd: string, args: string[], mode = "") {
   const result = spawnSync(process.execPath, args, {
@@ -26,7 +27,8 @@ function node(cwd: string, args: string[], mode = "") {
   return result.stdout.trim();
 }
 const archive = at("mihomo.tgz");
-const pkg = JSON.parse(node(join(root, "plugins/mihomo"), [cli, "pack", archive]));
+const pkg: unknown = JSON.parse(node(join(root, "plugins/mihomo"), [cli, "pack", archive]));
+assert(object(pkg) && pkg.name === "@just-run/mihomo" && typeof pkg.version === "string");
 const app = at("app");
 await mkdir(app);
 await writeFile(at("app/package.json"), '{"private":true,"name":"threshold","version":"1.0.0"}');
@@ -37,21 +39,26 @@ node(app, [cli, "add", archive, "--project", "."]);
 for (const file of ["mihomo-fixture.ts", "mihomo-offline.mjs"]) {
   await copyFile(join(import.meta.dirname, file), at(file));
 }
-const invoke = (mode: string, ...args: string[]) => node(app, ["--import", "../mihomo-offline.mjs", cli, ...args], mode);
+function invoke(mode: string, ...args: string[]): unknown {
+  return JSON.parse(node(app, ["--import", "../mihomo-offline.mjs", cli, ...args], mode));
+}
 const info = invoke("none", "plugin", "info", "mihomoSummary", "--kind", "action", "--alias", "monitor", "--project", ".");
-assert.match(info, /mihomoSummary/);
-invoke("none", "preview", "summary.yaml");
-assert.throws(() => invoke("none", "run", "invalid.yaml"), { status: 1, stderr: /schema/ });
-assert.throws(() => invoke("denied", "run", "summary.yaml"), (error: unknown) => {
-  const { status, stderr, stdout } = error as { status: number; stderr: string; stdout: string };
-  assert.equal(status, 1);
-  assert.match(stderr, /MIHOMO_DENIED/);
-  assert.doesNotMatch(stderr + stdout, /Fixture/);
-  return true;
+assert(object(info));
+assert.partialDeepStrictEqual(info, {
+  kind: "action", name: "monitor.mihomoSummary", alias: "monitor", readOnly: true, version: pkg.version,
+  schema: { type: "object", additionalProperties: false },
+  resultSchema: { type: "object", additionalProperties: false },
 });
-const [{ result }] = JSON.parse(invoke("summary", "run", "summary.yaml"));
-assert.equal(result.connectionCount >= 2, true);
-assert.equal(result.downloadTotal, null);
+const preview = invoke("none", "preview", "summary.yaml");
+assert(Array.isArray(preview) && preview.length === 1 && object(preview[0]));
+assert.equal(preview[0].action, info.name);
+assert.deepEqual(preview[0].input, {});
+assert.throws(() => invoke("none", "run", "invalid.yaml"), { status: 1, stderr: /schema/ });
+assert.throws(() => invoke("denied", "run", "summary.yaml"), { status: 1, stderr: /MIHOMO_DENIED/ });
+const rows = invoke("summary", "run", "summary.yaml");
+assert(Array.isArray(rows) && rows.length === 1 && object(rows[0]) && object(rows[0].result));
+assert.equal(rows[0].result.connectionCount, 2);
+assert.equal(rows[0].result.downloadTotal, null);
 
 const plain = at("plain");
 const installed = at("plain/node_modules/@just-run/mihomo");
@@ -62,7 +69,8 @@ node(plain, [join(root, "node_modules/typescript/bin/tsc"), "--ignoreConfig", "-
   "--target", "es2024", "--module", "NodeNext", "sample.mts"]);
 node(plain, ["--import", "../mihomo-offline.mjs", "sample.mts"], "plain");
 for (const path of [installed, at("app/node_modules/@just-run/mihomo")]) {
-  const manifest = JSON.parse(await readFile(join(path, "package.json"), "utf8"));
+  const manifest: unknown = JSON.parse(await readFile(join(path, "package.json"), "utf8"));
+  assert(object(manifest));
   assert.equal(manifest.name, pkg.name);
   assert.equal(manifest.version, pkg.version);
 }

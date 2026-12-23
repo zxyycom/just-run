@@ -2,8 +2,8 @@ import http from "node:http";
 import https from "node:https";
 import type { Socket } from "node:net";
 import tls from "node:tls";
-import { delay } from "./frames.ts";
-import { accepted, bounded, type Budget, fail, jsonBody, portNumber, reply, withPipe } from "./pipe.ts";
+import { delay, portNumber } from "./frames.ts";
+import { accepted, bounded, type Budget, fail, jsonBody, reply, withPipe } from "./pipe.ts";
 
 const reserved = new Set(["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "DNS", "GLOBAL"]);
 const privateSuffix = new Set([
@@ -62,13 +62,14 @@ export async function queryExit(port: number, signal: AbortSignal): Promise<unkn
   return bounded(signal, async budget => {
     const socket = await tunnel(portNumber(port), budget);
     stage = "ipquery";
-    const agent = new https.Agent({ maxCachedSessions: 0, keepAlive: false });
-    // 不使用默认 Agent：只允许在本次 CONNECT 移交的流上建立 TLS。
-    agent.createConnection = () => tls.connect({ socket, servername: host, rejectUnauthorized: true });
+    let agent: https.Agent | undefined;
     let request: http.ClientRequest | undefined;
     let response: http.IncomingMessage | undefined;
     try {
       budget.check();
+      agent = new https.Agent({ maxCachedSessions: 0, keepAlive: false });
+      // 只允许在本次 CONNECT 移交的流上建立 TLS。
+      agent.createConnection = () => tls.connect({ socket, servername: host, rejectUnauthorized: true });
       request = https.request({
         ...limits, hostname: host, path: "/?format=json", method: "GET",
         headers: { Accept: "application/json" }, agent, signal: budget.signal,
@@ -80,7 +81,7 @@ export async function queryExit(port: number, signal: AbortSignal): Promise<unkn
     } finally {
       response?.destroy();
       request?.destroy();
-      agent.destroy();
+      agent?.destroy();
       socket.destroy();
     }
   }).catch((error: unknown) => {

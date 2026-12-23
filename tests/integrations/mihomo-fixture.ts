@@ -8,6 +8,7 @@ import { Socket } from "node:net";
 import { Duplex, PassThrough } from "node:stream";
 import { mock } from "node:test";
 import tls from "node:tls";
+import { isDeepStrictEqual } from "node:util";
 
 export function json(value: unknown, status = 200) {
   const body = JSON.stringify(value);
@@ -18,14 +19,28 @@ export function json(value: unknown, status = 200) {
 // 只替换身份进程和连接，保留 Node 的 HTTP 解析、分块、断流和取消。
 export function offline(tracker: typeof mock = mock) {
   const io = {
-    identities: 0, holdIdentity: false, closed: 0, proxy: 200, port: 1234,
-    requests: [] as string[], sockets: [] as Duplex[], tls: 0, unexpected: 0,
+    identities: 0, holdIdentity: false, closed: 0, proxy: 200 as number | undefined, port: 1234,
+    requests: [] as string[], sockets: [] as Duplex[], tls: 0, unexpected: [] as string[],
+    verify() {
+      assert.deepEqual(io.unexpected, []);
+      assert.equal(io.identities, io.closed);
+      assert(io.sockets.every(socket => socket.destroyed));
+    },
     respond: (_path: string): string | Buffer | undefined => undefined,
   };
+  // 插件会把底层错误转成安全码。另记越界尝试，防止负例把夹具失败当成预期错误。
+  function block(operation: string): never {
+    io.unexpected.push(operation);
+    throw Error(operation);
+  }
+  tracker.method(Socket.prototype, "connect", () => block("socket"));
+  tracker.method(globalThis, "fetch", () => block("fetch"));
+  tracker.method(childProcess, "execFile", () => block("child process"));
+  tracker.method(childProcess, "spawnSync", () => block("sync process"));
+  tracker.method(https.Agent.prototype, "createConnection", () => block("direct HTTPS"));
   const sid = "S-1-0-789";
   tracker.method(childProcess, "spawn", (file: string, args: string[], { signal }: { signal: AbortSignal }) => {
-    assert.equal(file, "C:\\Windows\\System32\\whoami.exe");
-    assert.deepEqual(args, ["/user", "/fo", "csv", "/nh"]);
+    if (file !== "C:\\Windows\\System32\\whoami.exe" || !isDeepStrictEqual(args, ["/user", "/fo", "csv", "/nh"])) block("identity");
     io.identities++;
     const child = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
     const close = () => {
@@ -37,20 +52,13 @@ export function offline(tracker: typeof mock = mock) {
     else queueMicrotask(close);
     return child;
   });
-  const block = () => {
-    io.unexpected++;
-    throw Error("unexpected transport");
-  };
-  tracker.method(Socket.prototype, "connect", block);
-  tracker.method(globalThis, "fetch", block);
-  tracker.method(childProcess, "execFile", block);
-  tracker.method(https.Agent.prototype, "createConnection", block);
   function stream(kind: "pipe" | "tunnel" | "tls") {
     const socket = new Duplex({
       read() {},
       write(chunk, _encoding, done) {
         const line = chunk.toString().split("\r\n")[0];
         io.requests.push(line);
+        if (kind === "tunnel" && io.proxy === undefined) return done();
         const response = kind === "tunnel" ? "HTTP/1.1 " + io.proxy + " Proxy\r\n\r\n" : io.respond(line.split(" ")[1]);
         if (response !== undefined) this.push(response);
         done();
@@ -62,19 +70,16 @@ export function offline(tracker: typeof mock = mock) {
   let tunnel: Duplex | undefined;
   tracker.method(http.Agent.prototype, "createConnection", (options: http.RequestOptions) => {
     if (options.socketPath) {
-      assert.equal(options.socketPath, "\\\\.\\pipe\\verge-mihomo-production-" + hash("sha256", sid));
+      if (options.socketPath !== "\\\\.\\pipe\\verge-mihomo-production-" + hash("sha256", sid)) block("named pipe");
       return stream("pipe");
     }
-    assert.equal(options.host, "127.0.0.1");
-    assert.equal(Number(options.port), io.port);
+    if (options.host !== "127.0.0.1" || Number(options.port) !== io.port) block("proxy");
     return tunnel = stream("tunnel");
   });
   tracker.method(tls, "connect", (options: tls.ConnectionOptions) => {
     io.tls++;
-    assert.ok(tunnel);
-    assert.equal(options.socket, tunnel);
-    assert.equal(options.servername, "api.ipquery.io");
-    assert.equal(options.rejectUnauthorized, true);
+    if (!tunnel || options.socket !== tunnel || options.servername !== "api.ipquery.io"
+      || options.rejectUnauthorized !== true) block("TLS");
     return stream("tls");
   });
   return io;

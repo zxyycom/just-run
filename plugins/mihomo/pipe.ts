@@ -6,10 +6,11 @@ import http from "node:http";
 type Failure = "UNSUPPORTED" | "UNAVAILABLE" | "DENIED" | "TIMEOUT" | "TOO_LARGE" | "INVALID_RESPONSE";
 
 class MihomoError extends Error {
-  readonly code: string;
+  readonly code: `MIHOMO_${Failure}`;
   constructor(reason: Failure) {
-    super("MIHOMO_" + reason);
-    this.code = this.message;
+    const code = `MIHOMO_${reason}` as const;
+    super(code);
+    this.code = code;
   }
 }
 
@@ -17,15 +18,19 @@ export function fail(reason: Failure = "INVALID_RESPONSE"): never {
   throw new MihomoError(reason);
 }
 
+export function isInvalidResponse(error: unknown) {
+  return error instanceof MihomoError && error.code === "MIHOMO_INVALID_RESPONSE";
+}
+
 function classify(error: unknown): never {
   if (error instanceof MihomoError) throw error;
-  if (error instanceof Error && "code" in error) {
+  if (error instanceof Error && "code" in error && typeof error.code === "string") {
     switch (error.code) {
       case "EACCES": case "EPERM": fail("DENIED");
       case "ETIMEDOUT": fail("TIMEOUT");
       case "HPE_HEADER_OVERFLOW": fail("TOO_LARGE");
     }
-    if (String(error.code).startsWith("HPE_")) fail();
+    if (error.code.startsWith("HPE_")) fail();
   }
   fail("UNAVAILABLE");
 }
@@ -36,9 +41,10 @@ export type Budget = { signal: AbortSignal; check(): void };
 export async function bounded<T>(caller: AbortSignal | undefined, run: (budget: Budget) => Promise<T>) {
   if (caller !== undefined && !(caller instanceof AbortSignal)) fail();
   const stop = new AbortController();
-  const deadline = performance.now() + 5000;
-  const timer = setTimeout(() => stop.abort(), 5000);
-  const cancel = caller && addAbortListener(caller, () => stop.abort());
+  const timeoutMs = 5000;
+  const deadline = performance.now() + timeoutMs;
+  using cancel = caller && addAbortListener(caller, () => stop.abort());
+  const timer = setTimeout(() => stop.abort(), timeoutMs);
   function check() {
     if (caller?.aborted) throw new DOMException("Aborted", "AbortError");
     if (stop.signal.aborted || performance.now() >= deadline) fail("TIMEOUT");
@@ -54,7 +60,6 @@ export async function bounded<T>(caller: AbortSignal | undefined, run: (budget: 
     classify(error);
   } finally {
     clearTimeout(timer);
-    cancel?.[Symbol.dispose]();
   }
 }
 
@@ -103,8 +108,9 @@ export async function jsonBody(response: http.IncomingMessage, limit: number, bu
   if (!response.complete || (declared !== undefined && size !== Number(declared))) fail("UNAVAILABLE");
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
-  } catch {
-    fail();
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) fail();
+    throw error;
   }
 }
 
@@ -112,6 +118,11 @@ export function reply(request: http.ClientRequest) {
   return new Promise<http.IncomingMessage>((resolve, reject) => {
     request.on("error", reject);
     request.once("response", resolve);
+    // 101 会移交连接而非触发 response；不能让已脱离请求的流悬挂到超时后。
+    request.once("upgrade", (_response, socket) => {
+      socket.destroy();
+      reject(new MihomoError("INVALID_RESPONSE"));
+    });
     request.end();
   });
 }
@@ -143,9 +154,4 @@ export function withPipe<T>(signal: AbortSignal | undefined, run: (read: Get) =>
     if (cache) cache.path = path;
     return run(endpoint => get(path, endpoint, budget));
   });
-}
-
-export function portNumber(value: unknown) {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) fail();
-  return value;
 }

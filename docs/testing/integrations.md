@@ -23,7 +23,10 @@
 
 ## Mihomo 连接与测量
 
-`node --test tests/integrations/mihomo.test.ts` 用合成身份和内存流核对只读摘要、连续取帧、共享时限、取消和单次测量。另跑 [插件包验收](../../tests/integrations/mihomo.integration.ts)，用隔离目录安装同一个压缩包，核对 JR 动作与独立 Node 入口。需要仓库开发依赖、Bun、pnpm 11.9 和 tar，无需真实管道、代理或目标。
+两项验收都用合成身份和内存流，保留 Node 的 HTTP 解析。只核对 CONNECT 目标、TLS 参数和连接移交，不连接真实控制器、代理或站点。
+
+- [源码测试](../../tests/integrations/mihomo.test.ts)：运行 `node --test tests/integrations/mihomo.test.ts`，核对 JR 摘要与回执、快慢帧、时限与取消、单次测量和连接释放。
+- [插件包验收](../../tests/integrations/mihomo.integration.ts)：备好仓库开发依赖、Bun、pnpm 11.9.0 和 tar，运行 `node tests/integrations/mihomo.integration.ts`。在隔离项目中离线安装并调用 JR 动作；另解开同一包，核对独立 Node 入口、类型和观测结果。
 
 ## 私有 R2 对象存储
 

@@ -7,7 +7,7 @@
     "entries": {
       "261215-focus-just-run-on-repeatable-requests": "sha256:8fd31426e605b5cf70104ea2bc27d736ef726e021fc014de7e4801051d9794c8",
       "261215-save-intent-and-reconcile-acceptance": "sha256:e06e2b10b6b4b3ddaf402deeb1192509a9a291c76eba53fd8fbe2b4497965b00",
-      "261215-share-calls-by-explicit-key": "sha256:58570ed2410610843cdd8ca1d81a3d51c39f7a6485dcbead85bf2e34ab9fedad",
+      "261215-share-calls-by-explicit-key": "sha256:fa1f197a256b7ba3d9eca103fe55a78299777d5daf01311bf1798cef7dd32cc4",
       "261215-stop-dispatch-by-dependency": "sha256:eb2dc2f0ded91467bd343a707dfd1521455b8658b961d687734f6685c809bbf3",
       "261216-freeze-hosted-bindings-per-submission": "sha256:2e02155f9c0f402143f5f31907810d1da7893f83cc106a863262b7939ba41e2f",
       "261216-validate-callbacks-at-use": "sha256:b3092b6c8c44a015765d05da736da331c47168b4b76d8422858213eb9fd00bdd",
@@ -22,7 +22,7 @@
       "261217-separate-generation-from-providers": "sha256:5479350db3806f618adc43eab3fbb1b9d5ef1d4f4952cd2196fd7d80c4fb2438",
       "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee",
       "261218-choose-data-handoff-by-capability": "sha256:835567f8c1a8844cf465db3450cc8d6d8416338f30718e9fbc905a7fba3db602",
-      "261218-compose-resources-in-scheduler-core": "sha256:b48cabf8e7b98bef3a3883c7af4230b5bc1a44644e6e6f1d9d6c4d5b0d2b8357",
+      "261218-compose-resources-in-scheduler-core": "sha256:7abf6253aef35dfe32123bdb05f71a1c8b3945f5a183b399eaee531d04932bfb",
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
       "261218-design-for-the-next-consumer": "sha256:94a36e2ffad2b828985986881b874c19216c7220ce9bcf4528e3c4fa937475e4",
       "261218-manage-instance-lifetimes-by-environment": "sha256:9270a7e8128f31c315c45f79e5891366f896ac373f79a2100c9ab61e392a120d",

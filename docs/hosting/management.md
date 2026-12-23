@@ -100,5 +100,8 @@ global-jr service manage --config service.yaml inspect
 
 ## 清理记录和关停服务
 
-- **清理批次**：先核对[控制和重跑回执](executions.md#丢失回包和清理)，清理可能使操作号无法续查，原提交号也失去查重依据。确认整批已结算、已回接且无其他引用后，运行 `global-jr batch cleanup --config service.yaml trial`。核对返回 `removed: true`，外置文件另管。
-- `global-jr service shutdown --config service.yaml` 停止触发，等待收尾和保存状态后关闭服务。只关闭有权关停且已确认无人使用的实例；关停不接受 `--start`，也不代表已取消上游任务。[具名实例的按需启动授权](../service/instances.md#选择与启停)单独管理。
+**清理批次**。先核对[控制和重跑回执](executions.md#丢失回包和清理)，清理可能使操作号无法续查。确认整批已结算、插队已回接且本批发起的调用不再被其他批次引用后，运行 `global-jr batch cleanup --config service.yaml trial`，核对返回 `removed: true`。
+
+清理会移除本批的额度池和提交查重记录，保留共享池，外置文件另管。此后复用提交号按新批次接管，[`submissionId` 会变](batches.md#根据回执继续)，可另设[批内上限](../execution/requests.md#调度)，也可能再次外发。
+
+**关停服务**。`global-jr service shutdown --config service.yaml` 停止触发，等待收尾和保存状态后关闭服务。只关闭有权关停且已确认无人使用的实例；关停不接受 `--start`，也不代表已取消上游任务。[具名实例的按需启动授权](../service/instances.md#选择与启停)单独管理。

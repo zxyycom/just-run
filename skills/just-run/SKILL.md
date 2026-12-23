@@ -249,9 +249,7 @@ finally { await jr.close(); }
 - **原命令等结果**：默认在本地执行。若 `jr.yaml` 写了 `deployment: {count: {action: sharedCount}}`，先核对 `default` 实例已授权且开放 `sharedCount`；写了 `instance` 就只用该实例。`preview` 不连服务。`hosted: true` 缺绑定、服务拒绝或失联时停下核对，不在本地重跑。
 - **单项先取回执**：仅限已绑定动作的单项 `run`，不带 `schedule`。`global-jr run --submit --id trial count.yaml` 提交，`global-jr batch status --instance default trial` 续查。提交前换成实际实例名和唯一编号并留存。
 - **整批托管**：用服务端动作名，跨进程按值交接。组合依赖本地槽位调用时整体部署。提交前保存目标和唯一提交号；停止等待不会取消已接管的工作。
-- **先接管、后放行**：请管理员用 `service health` 和 `service manage inspect` 确认 `queueVersion: 2`，再用 `global-jr batch submit --held` 提交。保存 `id` 和 `submissionId` 供管理员激活。
-- **改序**：`move` 只改尝试次序。来源执行已退出、共享申请仍在队时，须和 `move` 一起显式传 `queueVersion: 2`，沿用原申请的 `ref`。省略版本仍会拒绝这类移动；没有 `move` 就不传版本。
-- **插队等待**：激活时用 `pause` 让旧项等新批全部结算。只等指定执行时，先核对 `health` 的 `executionControl: 1`，改用 `hold: {executionIds: [旧执行号], until: [指定执行号]}`。改序或等待都须传本次查队的 `revision`；重放保留原请求。详见随版 `docs/hosting/queue.md`。
+- **先接管、后放行**：请管理员[核对队列能力](#管理实例与额度)，再用 `global-jr batch submit --held` 提交。保存 `id` 和 `submissionId` 供管理员激活。
 
 ### 按原号查结果
 
@@ -269,13 +267,15 @@ finally { await jr.close(); }
 
 ### 按执行引用控制
 
-先在原服务用 `global-jr service health --connect-only` 确认 `executionControl: 1`。从提交回执的 `items` 保存每项的 `taskId` 和 `executionId`；前者用于归属，后者才是控制目标。下例把 `a`、`b` 换成同一服务内的执行号，可以来自不同提交。每次新操作先保存独立操作号，沿用原连接选项。
+要一次控制几项，可以跨提交选择。沿用原服务的连接选项，用 `global-jr service health --connect-only` 确认 `executionControl: 1`；能力不符时停止，拆成多次操作可能只改了一部分。把下面的 `a`、`b` 换成回执里的 `items[].executionId`，每次新控制先保存唯一操作号。
 
-- `global-jr execution control pause-1 pause a b` 一次暂停两项。`global-jr execution control resume-1 resume a` 只解除 a 的手动暂停，其他等待仍保留。
-- `global-jr execution status pause-1` 按操作号查当前结果。回包丢失先续查；记录保留期间，原号、原动作、原顺序重放不重复执行。用 `global-jr execution query a b` 直接查执行。
-- 停止用 `stop`，逐项核对实际结算。经授权重跑已结算的项用 `rerun`，同时选中原单中的全部前置项，含 `observes`。回执按原顺序交付新执行号，不换任务身份。
+| 目的 | 终端用 `global-jr execution` | 请求里用[客户端动作](#用客户端动作提交和查询) |
+| --- | --- | --- |
+| 查具体执行 | `query a b` | `$svc.queryExecutions` 传 `executionIds` |
+| 一起暂停，再单独恢复 a | `control pause-1 pause a b`，再用 `control resume-1 resume a` | `$svc.controlExecutions` 传 `id`、`op`、`executionIds` |
+| 回包丢失，按操作号查当前结果 | `status pause-1` | `$svc.queryControl` 传 `id` |
 
-在请求里分别用 `$svc.controlExecutions`（`id`、`op`、`executionIds`）、`$svc.queryControl`（`id`）和 `$svc.queryExecutions`（`executionIds`）。没有新能力时停止，不拆成多次旧批次操作。详见随版 `docs/hosting/executions.md`。
+记录保留期间，原操作号、原动作、原顺序重放只返回当前回执。`stop` 后逐项核对取消结果。获准重跑已结算的项时用 `rerun`，选齐原单中的全部直接和间接前置（含 `observes`）。按输入顺序核对新执行号和不变的 `taskId`。选择条件和清理影响见随版 `docs/hosting/executions.md`。
 
 ### 用客户端动作提交和查询
 
@@ -324,9 +324,10 @@ schedule:
 已有服务先用 `global-jr service health --connect-only` 核对进程 `instance` 和 `admin: true`。只在有授权时管理，默认选 `default`；换实例用 `--instance 配置名`，不填进程身份。
 
 - **首次部署**：确认 `JR_HOME` 已启用全局 JR，选空闲端口，用 `global-jr service configure --listen 127.0.0.1:7310` 建配置。需要共享池时先填 `init.limits`。常驻用 `global-jr service start`；按需在建配置时加 `--auto-start`，用 `global-jr service health` 唤醒。可同时配置 `--idle-timeout-ms 60000`，连续空闲 60 秒退出。重启后核实新进程再查原号。
+- **队列和激活**：先核对 `health` 和 `service manage inspect` 的 `queueVersion: 2`。`move` 只改尝试次序。激活时用 `pause` 让旧项等新批全部结算；只等指定执行用 `hold`，另核对 `health` 的 `executionControl: 1`。改序和等待须传本次查队的 `revision`，按随版 `docs/hosting/queue.md` 选择目标并保留原请求。
 - **等待额度**：零容量拒绝新增正需求，余量不足才等归还。临时暂停用 `pause-limit`，恢复用 `resume-limit`。用 `global-jr service manage inspect --connect-only` 查 `items[].request.requestId`，以此编号执行 `cancel-usage` 撤销等待，不停止批次。
 - **外部进程只借额度**：用 `global-jr service manage lease --file lease.json`，保存实例、`owner`、`id`。`queued` 用 `query` 续查或 `cancel` 撤销，`granted` 才开工，用完才 `release`。参数见随版 `docs/hosting/limits.md`。
-- **升级**：按 `docs/hosting/recovery.md` 的升级说明停写并成组备份，包括状态主文件和 `<状态文件>.journal/`。
+- **升级**：按 `docs/hosting/recovery.md` 核对状态版本，停写后成组备份。状态不兼容时须先在原版排空，再为新版准备独立状态目录。
 
 ## 接入项目与订阅事件
 

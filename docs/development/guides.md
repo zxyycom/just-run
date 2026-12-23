@@ -13,7 +13,8 @@
 | 选工具、安装或运行 | [根 README](../../README.md) 引导选用；[安装说明](../installation/start.md)和[插件查询](../../plugins/README.md)从已有入口出发 |
 | 开发自己的项目 | [清单](../projects/create.md)、[请求语法](../execution/requests.md)、[动作契约](../plugins/binding.md)和[构建发布](../distribution/build.md)维护通用规则；插件自己的用法随项目维护 |
 | 在程序里调用 | [Node 包](../../packages/runtime/README.md)提供独立的 JS/TS 用法，包内链接只指向随包文件；[Python/Rust 客户端](../service/clients.md)说明受信连接、协议与续查 |
-| 部署和维护服务 | [实例](../service/instances.md)管连接与身份，[接入](../service/attachments.md)管授权与订阅，[托管](../hosting/batches.md)管批次、触发条件与恢复 |
+| 部署和维护服务 | [实例](../service/instances.md)管连接与身份，[接入](../service/attachments.md)管授权与订阅；[触发](../hosting/events.md)和[恢复](../hosting/recovery.md)各有专页 |
+| 托管和控制任务 | [批次](../hosting/batches.md)管提交与回执，[执行](../hosting/executions.md)管多选和操作号续查，[队列](../hosting/queue.md)管改序与激活 |
 | 修改 JR 本身 | [开发指南](guide.md)负责源码、自构建和复跑；长期取舍从[计划与决策](../document-navigation.md#计划与决策)进入 |
 
 ## 准备随版资料
@@ -22,7 +23,7 @@
 
 维护流程、工作流和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
-资源准备从[服务项目](../../plugins/just-run/service/jr.yaml)单独构建 [提交、查询和执行控制动作](../distribution/standalone.md#随命令交付子进程入口)，也构建 [events](../../plugins/events/jr.yaml) 和 [time](../../plugins/time/jr.yaml) 动作。只复制交付目录里的项目和示例，按[跨项目续查](../../examples/README.md#两个项目共用一次提交)与[监测示例](../service/attachments.md#接入监测项目试跑余额提醒)核对，不依赖服务源码。
+资源准备单独构建[服务客户端](../distribution/standalone.md#随命令交付子进程入口)、[events](../../plugins/events/jr.yaml) 和 [time](../../plugins/time/jr.yaml) 动作。只复制交付目录里的项目和示例，按[跨项目续查](../../examples/README.md#两个项目共用一次提交)、[执行号查询](../testing/service.md#用制品复跑)和[监测示例](../service/attachments.md#接入监测项目试跑余额提醒)核对。
 
 ## 维护随版 Skill
 

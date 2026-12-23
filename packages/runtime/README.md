@@ -82,7 +82,7 @@ const jr = await connectService({ instance: "default" });
 | 先取回执 | `await jr.submit(name, input, {id})`，记录回执的 `id` 和 `status` |
 | 查一次原单 | `await jr.query(id)` 查上述单项回执（项名 `default`）。仅在 `done` 时取 `items[0].result` |
 
-支持执行控制的服务还返回 `submissionId`（本次接管）、`items[0].taskId`（任务）和 `items[0].executionId`（这次执行）。续查或重放原单不会换执行；显式重跑保留任务身份，另给执行号。旧版服务可能缺少这些字段，不能按项名或输入补造。此客户端不提供控制或管理方法。
+提交号清理后可复用。分次查询时，比对 `submit` 和 `query` 回执的 `submissionId`（接管）、`items[0].taskId`（任务）和 `items[0].executionId`（执行）。一次 `call` 轮询期间客户端会核对已知的这些标识；旧服务可能未提供。要暂停或重跑，用 JR 命令 `global-jr execution`。重跑保留任务号，另给执行号。
 
 从 `@just-run/runtime/service` 导入 `ServiceError`。核对错误的 `target`、`instance`、`id` 和已知的 `action`，再看 `stage` 和 `status`：
 

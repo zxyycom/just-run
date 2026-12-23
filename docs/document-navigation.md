@@ -10,7 +10,8 @@
 | 声明项目、组合命令或绑定动作 | [项目清单](projects/create.md) · [插件绑定](plugins/binding.md) |
 | 追踪一次调用、展开请求或安排同批任务 | [执行路径](execution/overview.md) · [请求语法](execution/requests.md) |
 | 在应用中调用动作或连接服务 | [Node 运行库](../packages/runtime/README.md) · [Python 与 Rust 客户端](service/clients.md) |
-| 管理实例、接入项目或续查原单 | [服务实例](service/instances.md) · [项目接入](service/attachments.md) · [批次托管](hosting/batches.md) · [按执行控制和重跑](hosting/executions.md) |
+| 管理实例或接入项目 | [服务实例](service/instances.md) · [项目接入](service/attachments.md) · [服务管理](hosting/management.md) |
+| 提交、续查、暂停或重跑 | [按批次或单项](hosting/batches.md) · [按执行号选择，可跨提交](hosting/executions.md) |
 | 改变派发顺序、控制额度或恢复托管状态 | [队列与激活](hosting/queue.md) · [共享额度](hosting/limits.md) · [停发与恢复](hosting/recovery.md) |
 | 从源码运行 JR、选择检查或复跑 | [开发指南](development/guide.md) |
 | 提交 Issue 或 PR、回复使用方、判断能否关闭 | [跨仓贡献指南](development/contributing.md) |
@@ -39,10 +40,13 @@
 | 查找计划、决策或候选 | [查询命令与运行前置](development/guide.md#查询计划与决策) |
 | 维护长期决策 | [Decision Records](../.agents/skills/decision-records/SKILL.md) · [正式决策索引](records/decisions/decision-index.json) |
 | 规划、验收或结项 | [Change Plan](../.agents/skills/change-plan/SKILL.md) · [计划目录](../changes) |
-| 现成工作流能替 JR 管理哪些任务操作？ | [跨提交控制、共享工作与批量改边的方案对照](records/investigations/261223-survey-task-control-models.md) |
-| 批量调整约束，何时重算比逐边更新更快？ | [矩阵表示、增量与共同结构的实验](records/investigations/261223-compare-constraint-matrix-updates.md) |
-| 关系本身也会变，哪些现成方法支持整块修改、局部例外和双向查询？ | [动态二元关系的论文与实现对照](records/investigations/261223-survey-dynamic-binary-relations.md) |
-| 共享约束只改一项，为什么有时要重查整条队列？ | [局部例外、预计算与内核准入实验](records/investigations/261223-study-dynamic-relation-costs.md) |
 | 为什么把开发试验和回归保护分开判断？ | [调查回顾：从测试账本、Test Design 到 JR 工作流](records/investigations/261223-separate-development-feedback-from-regression-tests.md) · [试点结论：验证后留下什么？](records/issue-drafts/261223-development-feedback.md) |
 | JR 插件系统要接入 Cordis 还是只参考？ | [选型建议与 DSH 定制](records/investigations/261223-trace-cordis-and-dsh-lifecycles.md) · [两版核心与 JR 协作实测](records/investigations/261223-evaluate-cordis-for-jr.md) |
 | 历史调查 | [调度中心选型](records/investigations/261213-simplify-generate-service.md) · [常驻应用与触发实验](records/investigations/261218-embed-runtime-and-triggers.md) |
+
+### 托管执行控制的调查参考
+
+以下调查按当时的版本和实验条件阅读。当前用法见[执行控制](hosting/executions.md)和[队列管理](hosting/queue.md)，采用依据见[按执行选择、按位置限制共享工作](records/decisions/261223-control-executions-by-position.md)。
+
+- **方案选型**：[现成工作流能处理哪些操作](records/investigations/261223-survey-task-control-models.md) · [动态关系如何支持整块修改、局部例外和双向查询](records/investigations/261223-survey-dynamic-binary-relations.md)
+- **成本对照**：[矩阵重算与逐边更新](records/investigations/261223-compare-constraint-matrix-updates.md) · [局部修改为何可能重查整队](records/investigations/261223-study-dynamic-relation-costs.md)

@@ -14,6 +14,7 @@
 | 跨进程协调 | [`node workflows/entrypoints-service.ts`](../../workflows/entrypoints-service.ts) 查默认与具名实例、拒绝和断线续查；[`node workflows/external-lease.ts`](../../workflows/external-lease.ts) 查两个外部进程与托管任务争用同一池、撤销、降额与重启归还 |
 | 组合与授权 | [`node workflows/resource-policy.ts`](../../workflows/resource-policy.ts) 查映射、汇合和批内限制；[`node workflows/host-bindings.ts`](../../workflows/host-bindings.ts) 查激活时的越权、溢出和换版隔离，Windows 需能在临时目录创建目录联接 |
 | 等待与控制 | [`node workflows/scheduled.ts`](../../workflows/scheduled.ts) 查 `ctx.wait()` 通知和共享等待者；[`node workflows/quota-usage.ts`](../../workflows/quota-usage.ts) 查混合队列、互等、撤销与降额；[`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 从管理入口查暂停、撤销和组合子批 |
+| [跨提交控制](../hosting/executions.md) | [`node workflows/host-executions.ts`](../../workflows/host-executions.ts) 核对选错一项整组拒绝、前置和后继共同停止、重跑按选择顺序返回新执行，以及清理后按操作号续查和重放 |
 | [同批和跨批改序](../hosting/queue.md#调整申请顺序) | [`node workflows/reorder.ts`](../../workflows/reorder.ts) 对照队列和实际启动记录。重启保留顺序、逐项暂停、动态申请号和截止时间；接回申请前，其他池可补位，同池后项不能抢走前项本轮可获配的份额 |
 | [待激活](../hosting/batches.md#待激活)与[插队](../hosting/queue.md#插队激活) | 命令、接管身份和权限见[服务入口](service.md#选择源码工作流)；暂停范围、占用和回接见[插队场景](#验证插队与回接) |
 | 实例与动作共池 | [`node workflows/instance-usage.ts`](../../workflows/instance-usage.ts) 查共享、取消、关闭和未确认释放。另用[包外消费](runtime.md#打包和消费-node-库)验收公开类型和示例 |
@@ -24,7 +25,7 @@
 
 | 要验证的边界 | 命令与观察点 |
 | --- | --- |
-| 跨提交控制与指定回接 | [`node workflows/host-executions.ts`](../../workflows/host-executions.ts) 核对重跑归属、清理与重放、整体拒绝、共同停止、只等指定执行和原申请改序 |
+| 指定回接与共享申请改序 | [`node workflows/host-executions.ts`](../../workflows/host-executions.ts) 核对 `main` 结算而 `report` 未运行时只解除插队等待；首个等待者退出后，用原引用和 `queueVersion: 2` 移动共享申请 |
 | 求键、接管身份与结算 | [`node workflows/relations.ts`](../../workflows/relations.ts) 核对激活前不求键；复用批号或旧项已开始求键时，旧意向被拒绝。一项失败而另一项未确认时不能回接；两次插队重叠时，重启只补尚未完成的回接 |
 | 并发、重放与手动控制 | [`node workflows/reorder.ts`](../../workflows/reorder.ts) 查修订、旧批身份和暂停范围冲突；同一意向只改序一次，重开与回接不覆盖后续改序、手动暂停、停止或撤销 |
 | 根调用持有额度 | [`node workflows/host-usage.ts`](../../workflows/host-usage.ts) 让动作占 CPU 等显存，插队暂停报 409，普通改序仍可用原修订 |

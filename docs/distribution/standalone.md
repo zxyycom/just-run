@@ -41,8 +41,8 @@ buildRuntime:
 
 ## 随命令交付子进程入口
 
-在 JR **源码仓库**中，`plugins/just-run/service/jr.yaml` 提供 `serve`、`service`、`batch` 和 `execution` 命令。把 `batch` 挂载为 `jobs` 后，独立的 `jobs submit --start --config service.yaml …` 也能启动服务。调度项目用 `buildWorkers: {service: ./child.ts}` 指定内部入口，调用方只需挂载需要的命令。
-
-**单文件** `just-run.min.mjs` 包含上述命令，但不含可供项目引用的客户端清单。**完整发行版**另在 `plugins/just-run/service/` 交付 `jr.yaml` 和 `actions.mjs`，须一起复制。这里的清单只提供[提交与查询](../hosting/batches.md#用动作提交和查询)和[按执行控制与续查](../hosting/executions.md#程序入口)动作，不能挂载命令。直接引用即可；再次打包可能被[静态加载检查](resources.md#模块与资源定位)拒绝。
+由声明命令的项目用 `buildWorkers` 指定子进程入口。例如，JR 源码的 `plugins/just-run/service/jr.yaml` 声明了 `buildWorkers: {service: ./child.ts}`。调用方只需挂载所需的命令树；把 `batch` 挂载为 `jobs` 后，独立的 `jobs submit --start --config service.yaml …` 也能启动服务。
 
 构建插件按命令树中每个调用目标的声明项目收集入口。同名入口须指向同一文件。子进程通过 IPC 启动同一制品时，用 `--jr-worker <入口名>` 选择模块，后接该模块需要的参数。普通调用仍进入公开命令树。
+
+JR 的单文件 `just-run.min.mjs` 可直接运行 `serve`、`service`、`batch` 和 `execution`。要在项目中引用服务动作，从完整发行版一起复制 `plugins/just-run/service/` 下的 `jr.yaml` 和 `actions.mjs`。这份清单只导出[提交与查询](../hosting/batches.md#用动作提交和查询)和[执行控制与续查](../hosting/executions.md#程序入口)动作，不能用于挂载命令树；再次打包可能被[静态加载检查](resources.md#模块与资源定位)拒绝。

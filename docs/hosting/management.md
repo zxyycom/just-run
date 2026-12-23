@@ -11,7 +11,10 @@ global-jr service health --config .local/service.yaml --connect-only
 global-jr service manage --config .local/service.yaml inspect --connect-only
 ```
 
-探活的 `version: 1` 只表示 HTTP 协议版本。使用本版[队列操作](queue.md)、[待激活提交](batches.md#待激活)或接管身份时，核对 `health` 和 `inspect` 顶层的 `queueVersion: 2`。使用 [`hold`](queue.md#指定解除条件) 还须核对 `health` 的 `executionControl: 1`。查询失败、缺字段或值不符时停止。普通用户[按执行控制](executions.md)只需核对 `health` 的执行控制能力，无需管理权限。
+按操作核对能力；查询失败、缺字段或值不符时停止。`health.version` 只表示 HTTP 协议版本。
+
+- 管理[队列](queue.md)、核准[待激活提交](batches.md#待激活)或确认支持接管身份：`health` 和 `inspect` 顶层均须有 `queueVersion: 2`。激活时用 [`hold`](queue.md#指定解除条件) 还须有 `health.executionControl: 1`。
+- 普通用户[按执行查询和控制](executions.md#从提交回执选目标)：只需在 `health` 核对执行控制能力。
 
 | `inspect` 返回什么 | 下一步 |
 | --- | --- |
@@ -97,5 +100,5 @@ global-jr service manage --config service.yaml inspect
 
 ## 清理记录和关停服务
 
-- `global-jr batch cleanup --config service.yaml trial` 只清理整批已结算记录，仍有调用或其他批次引用时拒绝。先核对相关的[执行控制与重跑回执](executions.md#丢失回包和清理)，清理可能使操作号无法续查。确认返回 `removed: true`，外置文件另管。清理后不能再依靠这条记录查重。
+- **清理批次**：先核对[控制和重跑回执](executions.md#丢失回包和清理)，清理可能使操作号无法续查，原提交号也失去查重依据。确认整批已结算、已回接且无其他引用后，运行 `global-jr batch cleanup --config service.yaml trial`。核对返回 `removed: true`，外置文件另管。
 - `global-jr service shutdown --config service.yaml` 停止触发，等待收尾和保存状态后关闭服务。只关闭有权关停且已确认无人使用的实例；关停不接受 `--start`，也不代表已取消上游任务。[具名实例的按需启动授权](../service/instances.md#选择与启停)单独管理。

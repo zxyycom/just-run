@@ -9,6 +9,7 @@
 | 要验收的行为 | 命令与观察点 |
 | --- | --- |
 | CLI 连接与回执 | [`node workflows/service.ts`](../../workflows/service.ts) 验证端口冲突、只连接、并发按需启动、同号冲突、暂停恢复与切版 |
+| [跨提交选择执行](../hosting/executions.md) | [`node workflows/service.ts`](../../workflows/service.ts) 核对 `executionControl: 1`、多选暂停后单项恢复和按操作号续查，缺能力时不发控制请求。[`node workflows/service-client.ts`](../../workflows/service-client.ts) 用客户端动作核对重跑回包丢失后续查、同号重放和按指定顺序查询新旧执行 |
 | [改序和激活](../hosting/queue.md) | [`node workflows/service.ts`](../../workflows/service.ts) 对照 `--held` 和 `submitHeld`，核对 `queueVersion: 2`、普通用户改序或激活报 403、重用旧修订报 409。重启后 `resume` 不放行，按原身份激活并重放只执行一次 |
 | 激活时同时改序和暂停旧项 | 按[两批计数示例](../hosting/queue.md#试跑改序和等待)手动核对 CLI 返回的两批回执和队列。进程内的占用、重启与回接另选[插队场景](scheduling.md#验证插队与回接) |
 | 实例启停 | [`node workflows/instances.ts`](../../workflows/instances.ts) 查空实例、身份和受限上报；自动退出见[按需启动与安全闲退](#按需启动与安全闲退) |
@@ -58,4 +59,4 @@ node workflows/service-delivery.ts $second
 ```
 
 - [托管交付](../../workflows/delivery.ts)用构建目录里的 `just-run.min.mjs` 启动回环服务，核对附件授权和补传、中断后按原单接续而不重发、[按摘要取件](../hosting/files.md#按摘要取件)的内容与原件一致。
-- [安装版服务动作](../../workflows/service-delivery.ts)会在临时目录发布和安装。核对仅凭安装副本即可预览请求，切换回调后仍能跨项目续查原单，三次提交分两轮、每轮只采集一次。
+- [安装版服务动作](../../workflows/service-delivery.ts)会在临时目录发布和安装。核对仅凭安装副本即可预览请求，切换回调后仍能跨项目续查原单，并用 `$svc.queryExecutions` 查到原任务和结果。三次提交分两轮、每轮只采集一次。

@@ -5,7 +5,7 @@
 | 你要做什么 | 从这里开始 |
 | --- | --- |
 | 提交和查询 | [选连接](#准备与连接) → [用终端提交](#提交新批次)或[用动作提交](#用动作提交和查询) → [按回执处理](#根据回执继续) |
-| 改序或让旧项等待新批结算 | 管理员[调整队列和激活批次](queue.md) → 提交方[核对插队暂停](#插队后核对回接) |
+| 改序或让旧项等新批的全部或指定项结算 | 管理员[调整队列和激活批次](queue.md) → 提交方[核对插队暂停](#插队后核对回接) |
 | 一次控制不同单里的几项、辨认重跑 | [按执行引用操作](executions.md) |
 | 暂停、停止或重跑 | [按整批或单项控制](#暂停停止和重跑) |
 | 第一次试跑 | [本机计数服务](#本机示例) · [一次提交有前置关系的任务](#一次提交有前置关系的任务) |
@@ -16,7 +16,7 @@
 
 ## 准备与连接
 
-终端先用 `global-jr service health --connect-only` 加目标和凭据选项，核对进程身份 `instance` 和管理权限 `admin`。提交、取件、续查和控制沿用同一目标。`global-jr batch` 和 `global-jr service` 的连接方式任选一种：
+终端先用 `global-jr service health --connect-only` 加目标和凭据选项，核对进程身份 `instance` 和管理权限 `admin`。提交、取件、续查和控制沿用同一目标。`global-jr batch`、`global-jr execution` 和 `global-jr service` 的连接方式任选一种：
 
 | 连接方式 | 行为 |
 | --- | --- |
@@ -90,12 +90,14 @@ global-jr batch status --config .local/service.yaml B
 
 ### 插队后核对回接
 
-使用 `hold` 时，按[指定解除条件](queue.md#指定解除条件)核对 `activation.hold`，不必等其他项结算。
+查插队批 B 的回执。只改序不会暂停旧项；若激活时指定了等待，核对以下两种范围之一：
 
-使用 `pause` [插队激活](queue.md#插队激活)后，旧批 A 的指定项等新批 B **全部结算**，服务再自动解除这次暂停（回接）。回接前两批都不能清理。按原号核对：
+- [`activation.pause`](queue.md#插队激活)：一个旧批中 `items` 指定的项等 B **全部结算**。
+- [`activation.hold`](queue.md#指定解除条件)：`executionIds` 指定的旧执行只等 B 中 `until` 指定的执行全部结算。
 
-- **B**：`activation.pause` 记录 A 的接管身份和项名，`activation.pause.status` 从 `waiting` 变为 `released` 表示已回接。失败和确认取消都算结算；有 `unconfirmed` 时须[核对原单](recovery.md#中断后核对)。只改序时没有 `activation.pause`。
-- **A**：`items[].pausedBy` 列出仍暂停该项的插队批号。回接只移除 B，其他插队、手动暂停、池暂停和依赖停发仍生效。已撤销的申请、已停止的项和旧顺序不会恢复。
+成功、失败和确认取消都算结算；`unconfirmed` 不算，须[核对原单](recovery.md#中断后核对)。对应的 `pause.status` 或 `hold.status` 从 `waiting` 变为 `released` 表示服务已解除这次等待（回接）。回接前，B 和受限旧批都不能清理。
+
+再查旧批的 `items[].pausedBy`：回接只移除 B，其他插队、手动暂停、池暂停和依赖停发仍生效。已撤销的申请、已停止的项和旧顺序不会恢复。
 
 ### 前置项尚未结束或已失败
 

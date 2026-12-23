@@ -14,13 +14,12 @@
 
 ## 调整申请顺序
 
-`reorder` 可在同一批内移动申请，也可以跨批移动。目标和锚点都须来自同一服务的当前队列。
-
-原执行退出后，其他执行可能还在等待它发起的共享申请。要移动这类申请，先核对服务 `health` 和 `inspect` 的 `queueVersion` 都为 `2`，再在 `reorder` 或 `activate` 的 `move` 同级显式写入 `"queueVersion": 2`。仍用队列中的原 `ref`，不能换成其他等待者。省略版本时，来源执行已退出的移动仍会被拒绝。
+`reorder` 可在同一批内移动申请，也可以跨批移动。`activate` 中的 `move` 遵循相同规则。
 
 1. **查队列**。从同一次 `inspect` 取 `queue.revision` 和 `queue.entries`。按 `ref.batchId`、`ref.submissionId` 和 `ref.id` 核对[批次回执](batches.md#根据回执继续)的提交号、接管身份和项名。
 2. **写移动步骤**。`move` 是非空数组。每步用 `target` 指定申请，另选 `before` 或 `after` 指定锚点，把申请紧挨着放在锚点之前或之后。两处都复制条目的完整 `ref` 对象。按数组顺序移动，每个目标只能选一次，其余申请相对顺序不变。最终顺序中，仍在队的初次申请须排在其前置项之后。
-3. **提交**。将 `revision` 和 `move` 保存为 `move.json`，执行 `global-jr service manage --config .local/service.yaml reorder --file move.json`，在返回的管理视图中核对新顺序。若要同时放行 B，把这两个字段交给下节的 `activate` 一次提交。
+3. **选定移动范围**。默认还要求目标和锚点的来源执行仍在等待。若原执行已退出，但其他执行仍在等这份共享申请，须在 `move` 同级显式写入 `"queueVersion": 2`，按仍在队的申请移动。两种方式都用队列中的原 `ref`，不能换成其他等待者。
+4. **提交**。将 `revision`、`move` 和选用的 `queueVersion` 保存为 `move.json`，执行 `global-jr service manage --config .local/service.yaml reorder --file move.json`，在返回的管理视图中核对新顺序。若要同时放行 B，把这些字段交给下节的 `activate` 一次提交。
 
 | `queue.entries` 中的条目 | 如何选目标和锚点 |
 | --- | --- |
@@ -50,7 +49,7 @@
 
 ## 指定解除条件
 
-紧急计算 main 和报表 report 一起提交待激活，report 观察 main。确认 `health` 返回 `executionControl: 1` 和 `queueVersion: 2`。若旧计算只需要等 main，就用 `hold` **代替** `pause`。分别从原回执复制[执行引用](executions.md)，不要填项名或任务身份。将下面的值和队列修订换成实际内容，再按[激活步骤](#激活待派发批次)提交。
+紧急计算 main 和报表 report 一起提交待激活，report 观察 main。确认 `health` 返回 `executionControl: 1` 和 `queueVersion: 2`。若旧计算只需要等 main，就用 `hold` **代替** `pause`。分别从原回执复制[执行引用](executions.md)，不要填项名或任务身份。将下面的值和队列修订换成实际内容，再按[激活步骤](#激活待派发批次)提交。没有 `move` 时，请求中不传 `queueVersion`。
 
 ```json
 {
@@ -66,18 +65,18 @@
 
 两份名单都要非空且不重复。`executionIds` 可跨原提交，仍须满足[插队对象和占用检查](#插队激活)。`until` 只能选本次激活的执行。激活、等待和可选的改序共同生效；等待本身不改变队序。
 
-查 B 的 `activation.hold.status`。选定的执行全部确认结束后，`waiting` 转为 `released`。成功、失败或确认取消都算结束，`unconfirmed` 不算。上例中 main 缺资源时旧计算不能单独启动；main 结束即可解除这次限制，不等 report，也不解除其他暂停。如果两者共享同一次实际工作，main 仍能让它执行，旧计算也可能收到共享结果。
+按[回执核对回接](batches.md#插队后核对回接)。上例中 main 缺资源时旧计算不能单独启动；main 确认结束，`activation.hold.status` 就转为 `released`，不等 report，也不解除其他暂停。如果两者共享同一次实际工作，main 仍能让它执行，旧计算也可能收到共享结果。
 
 ## 处理拒绝或回包丢失
 
 | 情况 | 下一步 |
 | --- | --- |
-| 400 参数错误 | 按[操作表](#调整队列和激活批次)核对必填字段、数组和 `ref`。只放行时不传 `revision` |
+| 400 参数错误 | 按[操作表](#调整队列和激活批次)核对必填字段、数组和 `ref`。只放行时不传 `revision`；`queueVersion` 只接受与 `move` 一起传的数字 `2` |
 | 403 无管理权，或 404 找不到批次或项 | 核对身份、原服务和项名 |
 | 409 冲突 | 重新查回执和队列。修订过期、申请失效、越过前置、次序未变或暂停范围不合法都会被拒绝。激活还要核对接管身份、停止记录和授权。校验失败时整单不生效，不自动替换修订重试 |
 | 断流、超时或保存未确认 | 先按原号核对接管身份和最新队列。单独改序须重新判断是否仍要移动；存储故障按[中断后核对](recovery.md#中断后核对)处理 |
 
-`activate` 按整份请求查重，`activation.intentDigest` 标识生效的请求。按原内容重放（含原修订，忽略对象键顺序，保留数组顺序）只返回当前回执，不覆盖后续改序。改变已生效的请求报 409。
+`activate` 按整份请求查重，`activation.intentDigest` 标识生效的请求。按原内容重放（含原修订，忽略对象键顺序，保留数组顺序）只返回当前回执，不覆盖后续改序。改变已生效的请求报 409，包括给原先省略版本的 `move` 补写 `queueVersion`。
 
 ## 试跑改序和等待
 

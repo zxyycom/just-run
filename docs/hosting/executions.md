@@ -4,7 +4,7 @@
 
 ## 从提交回执选目标
 
-按原方式[提交一项或多项](batches.md#提交新批次)，保存服务地址和提交号。先用 `global-jr service health` 核对服务及 `executionControl: 1`。能力不匹配时不要改成逐项发请求，部分操作先成功可能改变其他项的结果。
+按原方式[提交一项或多项](batches.md#提交新批次)，保存服务地址和提交号。用原连接选项探活，例如 `global-jr service health --config .local/service.yaml --connect-only`。核对进程身份和 `executionControl: 1`；仅有 `version: 1` 不代表支持执行控制。能力不匹配时停止，不要拆成逐项操作，以免只改了一部分。
 
 | 想做什么 | 读取哪个字段 |
 | --- | --- |
@@ -15,7 +15,7 @@
 
 ## 一次选择多项执行
 
-假设 A、B 是两个仍在等待的执行。把占位值换成回执里的执行引用，选用[原服务的连接选项](batches.md#准备与连接)。以下使用 PowerShell，操作号只供示例，实际使用时每个新动作先选定并保存一个新号。
+假设 A、B 是两个仍在等待的执行。把占位值换成回执里的执行引用，选用[原服务的连接选项](batches.md#准备与连接)。以下使用 PowerShell。每次新操作都先选定并保存新操作号，使用 1 至 128 位英文字母、数字、`-`、`_` 或非首位的点。
 
 ```powershell
 $a = "替换为A的executionId"
@@ -26,17 +26,17 @@ global-jr execution control --config .local/service.yaml resume-1 resume $a
 global-jr execution status --config .local/service.yaml pause-1
 ```
 
-选择必须非空、无重复。服务先核对整体，选错一个执行时不会先修改其他执行。回执的 `items` 按输入顺序列出直接操作的项，附带对应的 `batchId` 与 `submissionId`，不是每份原单的全部内容。
+选择必须非空、无重复。服务先核对整体，选错一个执行时不会先修改其他执行。`query` 返回 `{items}`，`control` 和 `status` 返回 `{id, op, items}`，这里的顶层 `id` 是操作号。`items` 按输入顺序逐项返回执行及其 `batchId`、`submissionId`，重跑时返回对应的**新执行**。
 
-- `pause` 阻止所选执行发起新工作或新增占用；不抢占已有资源，也不阻止共享工作为其他等待者完成。上例中的 `resume` 只解除 A 的手动暂停，B 不变。整单暂停、待激活、插队等待或池暂停仍须分别解除。
-- `stop` 一次声明全部要停止的目标。若前置和后继都要停，一起选择，避免先让后继因为前置失败而被阻断。保存意向不代表取消成功；有 `unconfirmed` 时按[原单核对](recovery.md#中断后核对)。
-- `rerun` 只针对已结算、允许重新执行且仍可使用原绑定的工作。选择须包含所需前置，服务不擅自补跑。按返回的新 `executionId` 查这次执行；其他执行的手动暂停不会自动选中它。
+- `pause`、`resume` 用于尚未结算、未在停止且无需核对结果的执行。暂停阻止新派发和新增占用，不抢占资源，也不阻止共享工作为其他等待者完成。上例只恢复 A 的手动暂停，等同于对 A 做[单项恢复](batches.md#暂停停止和重跑)。B 的暂停、整批暂停、待激活、插队等待和池暂停都不受影响。
+- `stop` 选择未结算、未在停止的执行。若前置和后继都要停，一起选择，避免后继先因前置失败而被阻断。保存意向不代表取消成功；有 `unconfirmed` 时按[原单核对](recovery.md#中断后核对)。
+- `rerun` 只用于已结算、允许再次外发且原绑定仍获授权可用的工作。[未激活的计划](batches.md#待激活)不能重跑。把每项在原单中直接和间接的 `dependsOn`、`observes` 前置都选上，即使它们已成功。每份原单各生成一份新批次，保留原额度约束和所选项间的关系。根调用重新执行，子调用仍可按键复用。
 
 ## 丢失回包和清理
 
-先用原操作号续查。记录保留期间，按同一操作号、同一动作和相同顺序的执行列表重放，不会再次应用操作；改动内容冲突。回执显示的是这些执行的**当前状态**，因此重查 `pause-1` 不会把已恢复的 A 再暂停。
+先用原操作号续查。记录保留期间，按同一操作号、同一动作和相同顺序的执行列表重放，不会再次应用操作；改动内容或顺序报 409。回执显示的是这些执行的**当前状态**，因此重查 `pause-1` 不会把已恢复的 A 再暂停。
 
-清理会缩短可续查的期限。保留原始和重跑回执中仍需使用的标识，先完成[核对再清理](management.md#清理记录和关停服务)。查不到记录、重跑结果已清理、断流或存储故障都不能证明从未受理；不要换号重跑来探测。
+先[核对再清理](management.md#清理记录和关停服务)。普通控制须保留所有选中的执行才能续查。重跑只要新执行全部保留，原单清理后仍可续查；原执行齐全但新执行已缺失时返回 410，不会补跑。操作记录不存在时续查返回 404。查不到记录、断流或存储故障都不能证明从未受理，不要换号重跑来探测。
 
 ## 程序入口
 
@@ -47,3 +47,5 @@ global-jr execution status --config .local/service.yaml pause-1
 | 控制 | `PUT /controls/{id}`，正文 `{op, executionIds}` | `controlExecutions({id, op, executionIds})` | `$svc.controlExecutions`，传 `id`、`op`、`executionIds` |
 | 续查控制 | `GET /controls/{id}` | `queryControl(id)` | `$svc.queryControl`，传 `id` |
 | 查询指定执行 | `POST /executions/query`，正文 `{executionIds}` | `queryExecutions(executionIds)` | `$svc.queryExecutions`，传 `executionIds` |
+
+表中的程序方法属于[源码客户端](../../src/client.ts)和[宿主](../../src/host.ts)。[Node 包](../../packages/runtime/README.md)与 [Python、Rust 客户端](../service/clients.md#跨进程继续)能从作业回执读取执行身份，不提供这三个方法。

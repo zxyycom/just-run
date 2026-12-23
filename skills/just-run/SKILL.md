@@ -249,8 +249,9 @@ finally { await jr.close(); }
 - **原命令等结果**：默认在本地执行。若 `jr.yaml` 写了 `deployment: {count: {action: sharedCount}}`，先核对 `default` 实例已授权且开放 `sharedCount`；写了 `instance` 就只用该实例。`preview` 不连服务。`hosted: true` 缺绑定、服务拒绝或失联时停下核对，不在本地重跑。
 - **单项先取回执**：仅限已绑定动作的单项 `run`，不带 `schedule`。`global-jr run --submit --id trial count.yaml` 提交，`global-jr batch status --instance default trial` 续查。提交前换成实际实例名和唯一编号并留存。
 - **整批托管**：用服务端动作名，跨进程按值交接。组合依赖本地槽位调用时整体部署。提交前保存目标和唯一提交号；停止等待不会取消已接管的工作。
-- **先接管、后放行**：请管理员用 `service manage inspect` 确认 `queueVersion` 为 `2`，再用 `global-jr batch submit --held` 提交。保存 `id` 和 `submissionId` 供管理员激活。
-- **改序和等待**：`move` 只改尝试次序；按仍在队的申请移动时，和 `move` 一起显式传 `queueVersion: 2`。让旧执行只等本次激活中的指定执行结算，用 `hold: {executionIds: [旧执行号], until: [指定执行号]}`；旧 `pause` 等整批。都要传本次查队的 `revision`，不改写已受理的意向。详见随版 `docs/hosting/queue.md`。
+- **先接管、后放行**：请管理员用 `service health` 和 `service manage inspect` 确认 `queueVersion: 2`，再用 `global-jr batch submit --held` 提交。保存 `id` 和 `submissionId` 供管理员激活。
+- **改序**：`move` 只改尝试次序。来源执行已退出、共享申请仍在队时，须和 `move` 一起显式传 `queueVersion: 2`，沿用原申请的 `ref`。省略版本仍会拒绝这类移动；没有 `move` 就不传版本。
+- **插队等待**：激活时用 `pause` 让旧项等新批全部结算。只等指定执行时，先核对 `health` 的 `executionControl: 1`，改用 `hold: {executionIds: [旧执行号], until: [指定执行号]}`。改序或等待都须传本次查队的 `revision`；重放保留原请求。详见随版 `docs/hosting/queue.md`。
 
 ### 按原号查结果
 
@@ -268,11 +269,11 @@ finally { await jr.close(); }
 
 ### 按执行引用控制
 
-先在原服务用 `global-jr service health` 确认 `executionControl: 1`。从提交回执的 `items` 保存每项的 `taskId` 和 `executionId`；前者用于归属，后者才是控制目标。下例把 `a`、`b` 换成同一服务内的执行号，可以来自不同提交。每次新操作用独立操作号，沿用原连接选项。
+先在原服务用 `global-jr service health --connect-only` 确认 `executionControl: 1`。从提交回执的 `items` 保存每项的 `taskId` 和 `executionId`；前者用于归属，后者才是控制目标。下例把 `a`、`b` 换成同一服务内的执行号，可以来自不同提交。每次新操作先保存独立操作号，沿用原连接选项。
 
 - `global-jr execution control pause-1 pause a b` 一次暂停两项。`global-jr execution control resume-1 resume a` 只解除 a 的手动暂停，其他等待仍保留。
-- `global-jr execution status pause-1` 按操作号查当前结果。回包丢失先续查；原号原内容重放不重复执行。用 `global-jr execution query a b` 直接查执行。
-- 停止用 `stop`，逐项核对实际结算。经授权重跑已结算的项用 `rerun`，同时选中所需前置项。回执按原顺序交付新执行号，不换任务身份。
+- `global-jr execution status pause-1` 按操作号查当前结果。回包丢失先续查；记录保留期间，原号、原动作、原顺序重放不重复执行。用 `global-jr execution query a b` 直接查执行。
+- 停止用 `stop`，逐项核对实际结算。经授权重跑已结算的项用 `rerun`，同时选中原单中的全部前置项，含 `observes`。回执按原顺序交付新执行号，不换任务身份。
 
 在请求里分别用 `$svc.controlExecutions`（`id`、`op`、`executionIds`）、`$svc.queryControl`（`id`）和 `$svc.queryExecutions`（`executionIds`）。没有新能力时停止，不拆成多次旧批次操作。详见随版 `docs/hosting/executions.md`。
 

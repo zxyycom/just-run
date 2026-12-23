@@ -14,6 +14,11 @@
 - **争用**：[`node workflows/quota-usage.ts`](../../workflows/quota-usage.ts) 对照重试和排队。先核对获配顺序、`grants` 与最终占用，再读 `attempts`、`checksIncludingInitial`。后者包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，两者不能直接相减。
 - **保存**：[`node workflows/persistence-cost.ts`](../../workflows/persistence-cost.ts) 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。稳态比较 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时取中位数，`reopenMs` 是单次重开。减少写入不等于省去宿主构造和比较完整快照的成本，实际外发与恢复另见[宿主验收](../testing/scheduling.md#验证保存和恢复)。
 
+### 一次选择与关系微调
+
+- **宿主控制**：按[执行控制工作流](../../workflows/host-executions.ts)准备隔离宿主，暂停资源池，等 N 项都入队。从同一初态分别发一次含 K 个引用的 `controlExecutions` 和 K 次原单逐项 `control`。对照直接回执条数、编码字节、通知和实际保存方式；重开后核对恰好 K 项暂停、其余项不变、插件未进入。前者有一次共同受理和一个续查号，后者有 K 次独立决定；不能用后者模拟前者的失败或重放语义。
+- **关系微调**：从内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/bulk.ts)，比较一次替换和一次增量编辑。固定 K 改变旧关系数 D，再固定 D 改变 K，核对正反查、增量回放和下一次获配。旧列为空时差异的额外字段可能更贵；已有合法次序与需修复队序的场景分开量。输入和增量只携带新引用，不代表内存中无需重建旧列或检查整队。
+
 ## 测量交接与绑定成本
 
 在仓库根运行 [`node workflows/handoff-cost.ts`](../../workflows/handoff-cost.ts)。同一个[宽度判断函数](../../examples/video-size/tools/check.mjs)分别调用本地函数、原生命令和临时回环服务。每条路径各执行 3 次，核对提供方收到的字符串数组、等于下限、低于下限和无效宽度的结果。无需视频文件或 `ffprobe`。

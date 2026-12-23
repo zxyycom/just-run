@@ -11,12 +11,13 @@ global-jr service health --config .local/service.yaml --connect-only
 global-jr service manage --config .local/service.yaml inspect --connect-only
 ```
 
+探活的 `version: 1` 只表示 HTTP 协议版本。使用本版[队列操作](queue.md)、[待激活提交](batches.md#待激活)或接管身份时，核对 `health` 和 `inspect` 顶层的 `queueVersion: 2`。使用 [`hold`](queue.md#指定解除条件) 还须核对 `health` 的 `executionControl: 1`。查询失败、缺字段或值不符时停止。普通用户[按执行控制](executions.md)只需核对 `health` 的执行控制能力，无需管理权限。
+
 | `inspect` 返回什么 | 下一步 |
 | --- | --- |
 | `plugins`、`attachments` | 核对动作的 `active`（新提交选用）和 `available`（已加载），按接入名、修订和动作列表[选择换版方式](#激活项目动作) |
 | `subscriptions`、`triggers` | 查动态订阅名、规则进度和 `lastId`，据此[查看触发结果或暂停规则](events.md#控制规则和批次) |
 | `limits`、`usage`、`pausedLimits`、`items` | [查额度和等待](limits.md#查额度和等待)，区分调度记录和批次回执。业务留在外部进程时用 [`lease`](limits.md#在外部进程执行只申请共享额度) |
-| 顶层 `queueVersion` | 依赖接管身份、[待激活](batches.md#待激活)或[队列操作](queue.md)时，先确认值为数字 `2`。查询失败、缺少字段或值不符时停止；探活的 `version` 只表示 HTTP 协议版本，[执行控制](executions.md)另查 `health` 的 `executionControl: 1` |
 | `queue.revision`、`queue.entries` | 按本次修订和申请的尝试顺序[调整队列或激活批次](queue.md) |
 | `faults` | 按依赖核对停发状态。排除故障后用 [`restore-fault`](recovery.md#管理员恢复) 恢复 |
 
@@ -96,5 +97,5 @@ global-jr service manage --config service.yaml inspect
 
 ## 清理记录和关停服务
 
-- `global-jr batch cleanup --config service.yaml trial` 只清理整批已结算记录，仍有调用或其他批次引用时拒绝。确认返回 `removed: true`，外置文件另管。清理后不能再依靠这条记录查重。
+- `global-jr batch cleanup --config service.yaml trial` 只清理整批已结算记录，仍有调用或其他批次引用时拒绝。先核对相关的[执行控制与重跑回执](executions.md#丢失回包和清理)，清理可能使操作号无法续查。确认返回 `removed: true`，外置文件另管。清理后不能再依靠这条记录查重。
 - `global-jr service shutdown --config service.yaml` 停止触发，等待收尾和保存状态后关闭服务。只关闭有权关停且已确认无人使用的实例；关停不接受 `--start`，也不代表已取消上游任务。[具名实例的按需启动授权](../service/instances.md#选择与启停)单独管理。

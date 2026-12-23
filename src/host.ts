@@ -1678,7 +1678,7 @@ async function start(
     triggers?.onAvailable?.(scheduler.revision, scheduler.available(), false);
     for (const batch of batches.values()) dispatch(batch, batch.items, { pendingChildren });
     bindingsChanged();
-    if (!saved || triggers) await serial(() => publish(saved ? "recover" : "init"));
+    if (!recovering || triggers) await serial(() => publish(recovering ? "recover" : "init"));
     if (releaseRecovery) setImmediate(releaseRecovery);
   } catch (error) {
     clearInterval(timer);

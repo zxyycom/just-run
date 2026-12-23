@@ -18,4 +18,4 @@
 
 - [x] 2.1 [复跑首批小模型和成本探针](resources/findings.md#复跑与判读)，记录前后计数、建索引与更新成本、仍有的放大路径和适用边界。
 - [x] 2.2 复核首批文档、决策、源码和测试，核对内核提交、JR 子模块引用、[工作流与门禁](resources/findings.md#工作流与门禁)。
-- [ ] 2.3 对照[场景清单](resources/scenarios.md)核对全部证据和后续选择，按[项目知识维护](../../docs/development/knowledge-maintenance.md)交接仍有独立复核价值的调查结论及重新评估条件。
+- [x] 2.3 对照[场景清单](resources/scenarios.md)核对全部证据和后续选择，按[项目知识维护](../../docs/development/knowledge-maintenance.md)交接仍有独立复核价值的调查结论及重新评估条件。

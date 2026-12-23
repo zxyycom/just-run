@@ -44,3 +44,5 @@
 [首批对照](resources/findings.md#复跑与判读)确认了上述四类问题。独立的六票检查仍能复现归因边界。
 
 第二轮在[独立组登记](resources/locality.md)和[同池重试](resources/findings.md#同池重试)中分别找到平方级的重复计算与动作重试，二者不能用同一个计数器衡量。[监听](resources/listeners.md)未随无关票累积。[保存与恢复](resources/history.md)的额外访问在快照构造、比较与行重放，终态只建一次内核索引。后续范围见[影响传播讨论](../../docs/records/issue-drafts/261223-scheduling-impacts.md)。
+
+已按[七类场景](resources/scenarios.md#复核结果与重新评估条件)核对复现入口与重议条件。在隔离目录取 JR `f5565c3` 和内核 `219cf0d`，Linux x86_64、Node 26.8.2 下从 `resources/` 分别运行 `node <脚本>.ts`：`wait-chain`、`rings`、`admission`、`copies`、`locality`、`listeners`、`history` 均通过。长期入口见[工作量与重议条件](../../docs/development/performance.md#何时重查调度策略)。独立组登记由 `rewrite-scheduling-impacts` 接手；更强的替代组合穷举、同池重试策略和存储重写各有独立的采用条件。

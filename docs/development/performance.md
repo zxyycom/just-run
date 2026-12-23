@@ -27,6 +27,19 @@ node --input-type=module -e 'import { contention } from "./tests/scheduling/cont
 for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.log(await contention(n, queued))'
 ```
 
+### 何时重查调度策略
+
+先看哪一步有机会推进，再决定是否增加索引或改变策略。下列例子都能用少量请求复现。
+
+| 现象 | 区分原因的对照 | 什么结果值得改 |
+| --- | --- | --- |
+| 大额申请一直等 | 两张原票各占一份 GPU，队首要两份。轮流归还再立即取回，或先让两人都归还 | 前者从未凑齐两份；后者若仍被越过，检查[队序](../../vendor/scheduler-core/docs/resources/state.md#动态排队)。承诺等待上限前，先比较预留会闲置多少额度 |
+| 一次归还引起多次重试 | 两人同时等一份 GPU，第一人收到通知后放弃，第二人仍要能取用 | 仅通知第一人可能再也没有下一次归还。目标固定时对照[排队](../plugins/usage.md#占用失败与接续)，区分动作重试和内核重新检查 |
+| 停滞组漏列小票 | 五张票各持 2、2、1、1、1 份，都等第六张；第六张要前者归还 4 份。比较 2+2 与 2+1+1 | [同步判据](../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)能发现停滞，但不保证找全替代组合。需要按票穷举归因时，单独评估按需诊断成本 |
+| 长期运行后恢复变慢 | 分别增加未确认占用和连续增量。核对[确认释放](../../tests/hosting/instance-usage.test.ts)后仍存活的监听、差异比较取行、重放取行和索引重建 | 旧票还在不代表监听泄漏；只有行重放超出预算且是主因时才改区间读取 |
+
+**复核历史样本**：在 JR 根运行 `git show f5565c3:changes/optimize-scheduling-edge-cases/resources/scenarios.md`，按表追到同一版本下的对照与脚本。该版本配套内核为 `219cf0d`。例如 16 人争一份额度，共重试 136 次；固定 85 行重放 16 条增量，取旧行 1,360 次，内核只在终态重建一次。这是特定序列的访问次数；复跑依赖源码插桩的脚本时应使用对应版本。
+
 ### 批量控制和改边
 
 **内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。

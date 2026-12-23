@@ -16,7 +16,7 @@
 
 ### 用小输入区分重复工作
 
-当获配次数、候选检查数或日志大小没有解释开销时，按[小规模调度对照](../records/investigations/261223-trace-local-scheduling-costs.md)分开数父关系读取、互等取证、重试登记、接回名单和重复编码。
+当获配次数、候选检查数或日志大小没有解释开销时，分开数父关系读取、互等取证、重试登记、接回名单和重复编码。[小规模调度调查](../records/investigations/261223-trace-local-scheduling-costs.md)记录的是优化前的实现，新旧探针分别在[对应提交](#复核历史样本)运行。
 
 [同池对照](../../tests/scheduling/contention.ts)先占满唯一一份 GPU，等所有动作都尝试后再归还。两组都应每人获配一次，最终占用归零。立即尝试组用 `attempts − grants` 计等待后的重试次数；排队组用 `attempts` 计登记次数。内核的候选检查另看 `checksIncludingInitial`。
 
@@ -52,7 +52,7 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 
 ### 复核历史样本
 
-在 JR 根目录查看七类边界场景与实测结果，以及互等登记、许可传播和重试通知的专项对照。提交号定位报告，实测版本、基线和插桩命令以各报告为准。复跑需保留对应的 JR 和内核 Git 历史。
+在 JR 根目录查看报告。复跑时使用报告指定的 JR 与内核版本，保留两仓 Git 历史。源码插桩只适用于各自版本。
 
 ```sh
 git show f5565c3:changes/optimize-scheduling-edge-cases/resources/scenarios.md
@@ -60,9 +60,18 @@ git show f5565c3:changes/optimize-scheduling-edge-cases/resources/findings.md
 git show 6a19703:changes/rewrite-scheduling-impacts/resources/registration-cost.md
 git show 6a19703:changes/rewrite-scheduling-impacts/resources/propagation.md
 git show 6a19703:changes/rewrite-scheduling-impacts/resources/delivery-cost.md
+git show 3057d70:docs/records/investigations/261223-trace-local-scheduling-costs.md
+git show ba64bf7:changes/reduce-scheduling-rework/resources/measurements.md
 ```
 
-比较同一组输入下的模拟票次、求值位置数或监听成员数。这些计数不能换算成端到端耗时。
+`ba64bf7` 与内核 `85257ff` 的 16 档对照说明了哪些成本要分开数：
+
+- 同键共享时，回执编码从 136 次降到 16 次，仍在线确认 16 次。另计调用行编码、完整正文和增量字节。
+- 16 份跨 16 池的申请不变，16 人分属不同修订时，JR 索引成员从 4,656 降到 576，资格判断仍读 4,096 个池项。
+- 恢复后稳定支持者排末位时，上游读取从 248 次降到 23 次；失去全部支持时仍可能读遍直接需求方。
+- 不等额持有时，仅在同次求解、同一池内复用最近一个无自持申请的同门槛证据。单次二分检查从 4,369 降到 272，仍要排序持有者并连边。无关池归还省下的是短缺项排序。
+
+这些计数不能换算成端到端耗时。
 
 ## 测量交接与绑定成本
 

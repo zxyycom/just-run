@@ -3,12 +3,15 @@ import { once } from "node:events";
 
 const sent = value => appendFileSync(new URL("sent", import.meta.url), value + ";");
 
-export default async function submit(value, ctx) {
-  sent("发" + value);
-  if (value !== "b") return "已完成";
-  await ctx.save({ order: 17, page: 1 });
-  await ctx.save({ order: 17, page: 2 });
-  process.emit("jr-persistence-saved");
+export default async function submit({ id, pages }, ctx) {
+  sent("发" + id);
+  if (!pages) return "已完成";
+  let progress;
+  for (const page of pages) {
+    progress = { order: 17, page };
+    await ctx.save(progress);
+  }
+  process.emit("jr-persistence-saved", progress);
   if (!ctx.signal.aborted) await once(ctx.signal, "abort");
   ctx.signal.throwIfAborted();
 }

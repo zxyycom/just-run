@@ -44,9 +44,35 @@
 | 状态不一致或无法重开 | [`node workflows/store.ts`](../../workflows/store.ts) 查关系计划变更后的快照、增量头与恢复正文的准入版本，另验独占、缺段、损坏和换代中断 |
 | 重启时丢失排位 | [`node workflows/persistence.ts`](../../workflows/persistence.ts) 对照完整快照和增量恢复的队序，放行后查实际执行顺序。分别移除待激活项的位置和排队原调用的登记，核对拒绝启动且原件未改 |
 | [停止意向已保存，取消未送达](../hosting/recovery.md#保存停止意向后中断) | [`node workflows/recover-stop.ts`](../../workflows/recover-stop.ts) 对照配置绑定与动态接入、普通与插队提交。独占排队项不进插件，回执 `cancelled`、票 `stopped`；已运行项保持 `unconfirmed`，共享票按原调用结算。动态接入缺归档时，补回原件再重开才允许补撤 |
-| 受理后重启又外发 | [`node workflows/persistence.ts`](../../workflows/persistence.ts) 查原单接续和实际外发次数；版本切换或归档缺件按[绑定来源](service.md#区分两条恢复路径)另验 |
+| 上游已受理，重启又发单或续查旧进度 | [`node --test tests/hosting/resume.test.ts`](../../tests/hosting/resume.test.ts) 连续保存两页，核对最后一次进度、实际发单次数、原接管身份和结果。版本切换或归档缺件按[绑定来源](service.md#区分两条恢复路径)另验 |
+| 恢复后换票、已完成项重跑或重放又联系上游 | [`node workflows/persistence.ts`](../../workflows/persistence.ts) 对照完整快照与增量恢复的原票和调用，核对已完成项及按原号重放的回执与上游记录 |
 
 对照次数和写入量时见[准入与保存成本](../development/performance.md#准入与保存成本)。
+
+### 换一个中断点
+
+想看[插件接续](../plugins/usage.md#子调用和外部工作)拿到哪次保存的进度，在 JR 根目录调用[原单准备函数](../../workflows/support/orders.ts)。下面在第 1 页保存成功后中断；改成 `[1, 2]` 就会在两次保存后中断。
+
+```sh
+node --input-type=module -e '
+import { prepareOrders, waitForReceipt } from "./workflows/support/orders.ts";
+await using orders = await prepareOrders();
+const { id, progress } = await orders.interrupt([1]);
+const receipt = await orders.reopen(host => waitForReceipt(host, id));
+console.log(progress, receipt, await orders.history());
+'
+```
+
+对照中断前的进度、回执和[合成上游](../../workflows/support/persistence.mjs)的记录。两个输入的结果都可能是 `17`。看 `发` 的次数和 `查` 后的页码，才能区分是否重发、接续到了哪一页。例如 `发b;查17/1;` 表示发了一次单，随后续查 17 号单的第 1 页。
+
+要试完成后再重启重放，从 `interrupt` 的返回值中一并取出 `request`，在上面的 JavaScript 末尾追加以下两行，对照两次的 `submissionId` 和累计记录：
+
+```js
+const replay = await orders.reopen(host => host.submit(id, request));
+console.log(replay, await orders.history());
+```
+
+每个进程一次只准备一个现场。函数临时切换 `JR_HOME`，等插件保存并暂停后，在宿主正常关闭前复制检查点和增量。`reopen` 从副本打开进程内宿主，回调结束就关闭；`await using` 在退出作用域时还原环境并删除临时目录。这里模拟的是中断时的磁盘状态，真实服务的备份按[保存和恢复](../hosting/recovery.md#保存和恢复)操作。
 
 ## 何时另验内核
 

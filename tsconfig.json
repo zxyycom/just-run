@@ -12,5 +12,5 @@
     "noEmit": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*.ts", "plugins/**/*.ts", "scripts/**/*.ts", "workflows/**/*.ts"]
+  "include": ["src/**/*.ts", "plugins/**/*.ts", "scripts/**/*.ts", "workflows/**/*.ts", "tests/**/*.ts"]
 }

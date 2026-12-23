@@ -1,30 +1,25 @@
 // node workflows/persistence.ts。合成上游只把外发与续查次数记在临时目录中。
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { copyFile, cp, mkdtempDisposable, readFile, readdir, rename, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { openHost, readHostConfig } from "../src/host.ts";
+import { openHost } from "../src/host.ts";
 import { object } from "../src/model.ts";
 import { createScheduler } from "../src/scheduler.ts";
 import { openStore, prepareSnapshot } from "../src/store.ts";
 import { State } from "../vendor/scheduler-core/src/state.ts";
+import { prepareOrders, waitForReceipt } from "./support/orders.ts";
 
 type Host = Awaited<ReturnType<typeof openHost>>;
 async function done(host: Host, id: string) {
-  const end = Date.now() + 5000;
-  for (;;) {
-    const view = await host.query(id);
-    if (view.status === "done") return view;
-    if (Date.now() >= end) assert.fail(JSON.stringify(view));
-    await delay(5);
-  }
+  const view = await waitForReceipt(host, id);
+  assert.equal(view.status, "done", JSON.stringify(view));
+  return view;
 }
 
-await using dir = await mkdtempDisposable(join(tmpdir(), "jr-persist-"));
-const file = (name: string) => join(dir.path, name);
-process.env.JR_HOME = file("home");
+await using orders = await prepareOrders();
+const { file, config, captured, history, interrupt } = orders;
+const crash = captured.state;
 async function readSnapshot(path: string) {
   const saved: unknown = JSON.parse(await readFile(path, "utf8"));
   assert(object(saved) && object(saved.data) && object(saved.data.scheduler));
@@ -32,49 +27,32 @@ async function readSnapshot(path: string) {
   assert(object(scheduler.state) && Array.isArray(scheduler.state.tasks));
   return { format: saved.format, data: saved.data, scheduler, state: scheduler.state, tasks: scheduler.state.tasks };
 }
-const history = () => readFile(file("sent"), "utf8");
 async function segment(state: string) {
   const names = await readdir(state + ".journal");
   assert.equal(names.length, 1);
   return join(state + ".journal", names[0]);
 }
-await copyFile(new URL("./support/persistence.mjs", import.meta.url), file("job.mjs"));
-await writeFile(file("host.json"), JSON.stringify({
-  state: "state", log: "events",
-  init: { limits: { cpu: 1 }, plugins: { job: { module: "./job.mjs", uses: { cpu: 1 } } } },
-}));
-const config = await readHostConfig(file("host.json"));
-const crash = file("crash");
-const request = { run: { $job: "b" } };
+const first = { run: { $job: { id: "a" } } };
 let host = await openHost(config);
 try {
-  await assert.rejects(host.submit("A", { run: { $job: "a" }, schedule: { priority: 0 } }),
+  await assert.rejects(host.submit("A", { ...first, schedule: { priority: 0 } }),
     { statusCode: 400, message: /\/schedule\/priority/ });
   assert.equal((await host.list(0, 10)).total, 0);
-  await host.submit("A", { run: { $job: "a" } });
+  await host.submit("A", first);
   await done(host, "A");
 } finally {
   await host.close();
 }
 const earlier = await readFile(config.state);
-host = await openHost(config);
-try {
-  const saved = once(process, "jr-persistence-saved", { signal: AbortSignal.timeout(5000) });
-  await host.submit("B", request);
-  await saved;
-  // 插件停在等待关机处，复制未关闭的磁盘现场；不复制通知日志。
-  await cp(config.state, crash);
-  await cp(config.state + ".journal", crash + ".journal", { recursive: true });
-  const records = await readFile(await segment(crash), "utf8");
-  assert(records.trimEnd().split("\n").length > 1, "需要跨连续增量恢复");
-} finally {
-  await host.close();
-}
+const { request } = await interrupt([1]);
+const records = await readFile(await segment(crash), "utf8");
+assert(records.trimEnd().split("\n").length > 1, "需要跨连续增量恢复");
 const full = await readSnapshot(config.state);
 assert.equal(full.format, 1);
 assert.equal(full.scheduler.admissionVersion, 3);
 assert(full.tasks.some((row: unknown) => object(row) && row.status === "running" && row.run), "对照组必须保留在途票");
-assert.equal(await history(), "发a;发b;");
+const beforeRecovery = await history();
+assert.equal(beforeRecovery, "发a;发b;");
 
 async function rejectedStart(source: typeof config, expected: RegExp) {
   async function files() {
@@ -128,16 +106,16 @@ await rejectSnapshot("legacy", {
 }, /调度快照准入版本不支持/);
 console.log("回退主文件、非法 init、缺失 faults 和旧调度版本均拒绝启动，磁盘现场未改");
 
-// 同一份原单由崩溃现场接续，不再运行已完成项，不分配新票。重复提交只返回原回执。
-host = await openHost({ ...config, state: crash, log: file("other-events") });
-try {
+// A 已经完成，B 仍在途。核对两者的原票与重放，接续页码由独立测试判断。
+const afterRecovery = await orders.reopen(async host => {
   assert.partialDeepStrictEqual(await done(host, "A"), { items: [{ result: "已完成" }] });
   const receipt = await done(host, "B");
-  assert.partialDeepStrictEqual(receipt, { items: [{ result: 17 }] });
+  const calls = await history();
+  assert.doesNotMatch(calls.slice(beforeRecovery.length), /发a;/, "已完成的 A 不应重跑");
   assert.deepEqual(await host.submit("B", request), receipt);
-} finally {
-  await host.close();
-}
+  return calls;
+});
+assert.equal(await history(), afterRecovery, "重放 B 只返回原回执，不应联系上游");
 const restored = await readSnapshot(crash);
 // 发票计数相同不能证明票据相同。按调用号核对每张票，不约束序列化行序。
 function tickets({ data, tasks }: Awaited<ReturnType<typeof readSnapshot>>) {
@@ -152,8 +130,7 @@ function tickets({ data, tasks }: Awaited<ReturnType<typeof readSnapshot>>) {
 }
 assert.equal(restored.state.lastRun, full.state.lastRun);
 assert.deepEqual(tickets(restored), tickets(full));
-assert.equal(await history(), "发a;发b;查17/2;");
-console.log("完整快照对照：原票、原调用、完成结果与最后一次续查身份一致");
+console.log("完整快照对照：保留原票与原调用，已完成项未重跑，重放只返回原回执");
 
 // 单写锁不阻止外部文件改动。缺件和同代重复都必须在确认、通知、派发前发现。
 for (const mode of ["missing", "duplicate"]) {
@@ -176,7 +153,7 @@ for (const mode of ["missing", "duplicate"]) {
   host = await openHost({ ...config, state });
   try {
     assert.equal((await host.list(0, 10)).total, 0);
-    assert.equal(await history(), "发a;发b;查17/2;");
+    assert.equal(await history(), afterRecovery);
   } finally {
     await host.close();
   }
@@ -196,7 +173,7 @@ host = await openHost({ ...config, state: base });
 let moved;
 try {
   await host.manage("lease", { ...owner, op: "acquire", uses: { cpu: 1 } });
-  await host.submitHeld("Q", { tasks: ["c", "d"].map(id => ({ id, run: { $job: id } })) });
+  await host.submitHeld("Q", { tasks: ["c", "d"].map(id => ({ id, run: { $job: { id } } })) });
   const { queue } = await inspect();
   const [first, second] = queue.entries.map(row => row.ref);
   assert(first && second);
@@ -245,7 +222,7 @@ for (const state of [base, replay]) {
     await host.close();
   }
 }
-assert.equal(await history(), "发a;发b;查17/2;发d;发c;");
+assert.equal(await history(), afterRecovery + "发d;发c;");
 console.log("完整快照与检查点加连续增量恢复同一修订、队序和占用，放行后仅执行 d、c 各一次");
 
 // 与未绑定位置丢失不同：保留排队原调用，删除对应的内核任务和调度登记。

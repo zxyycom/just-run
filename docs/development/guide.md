@@ -58,6 +58,10 @@ bun run just-run run --help
 | 原生工具或媒体处理 | [外部工具与可选项目](../testing/integrations.md) |
 | 加载、交接、排队或保存成本 | [核对工作量与性能](#核对工作量与性能) |
 
+## 本机统计库
+
+多个工具需要向同一文件写入各自的统计时，参阅[短连接读写和离线打包](../../packages/metrics/README.md)。用 `node --test workflows/metrics.test.ts` 验证只读查询和锁冲突。
+
 ## 维护根清单
 
 其他项目会直接仿写 JR 的 YAML。修改清单、构建请求或示例时，按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)在普通项目中试用。比如，声明新命令可参考[笔记项目](../../examples/command-tree/jr.yaml)；需要把原始参数交给下游时，再参考根入口的[参数转发](../../plugins/cli/README.md#转交原始参数)。

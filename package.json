@@ -8,6 +8,7 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "pack:runtime": "node scripts/pack-runtime.ts",
+    "pack:metrics": "tsc -p packages/metrics/tsconfig.json && pnpm --dir packages/metrics pack --pack-destination dist",
     "check": "tsc -p tsconfig.json",
     "gate": "node scripts/gate.ts",
     "docs": "node scripts/docs.ts",

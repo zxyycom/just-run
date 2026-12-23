@@ -52,7 +52,7 @@ const domains = {
   integrations: [
     ...runtimeInputs, ...installInputs,
     "src/{blobs,entrypoints,environment,input-source,manifest,native,project*,structured}.ts",
-    "plugins/{cli,image-kit,native-process,object-store}/**", "plugins/build/{composition,start}.ts",
+    "plugins/{cli,image-kit,mihomo,native-process,object-store}/**", "plugins/build/{composition,start}.ts",
   ],
 };
 

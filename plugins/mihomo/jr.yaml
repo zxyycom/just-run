@@ -1,0 +1,21 @@
+name: mihomo
+version: ./package.json#/version
+description: 只读当前执行用户的 Windows Verge 服务模式连接摘要
+resources: {call: ./build.ts#resources}
+exports:
+  actions:
+    mihomoSummary:
+      module: ./actions.ts#mihomoSummary
+      description: 读取一次连接数和累计字节，不触发测量
+      readOnly: true
+      examples: [{}]
+      schema: {type: object, additionalProperties: false}
+      resultSchema:
+        type: object
+        additionalProperties: false
+        required: [observedAt, connectionCount, uploadTotal, downloadTotal]
+        properties:
+          observedAt: {type: integer, minimum: 0, maximum: 9007199254740991}
+          connectionCount: {type: integer, minimum: 0, maximum: 9007199254740991}
+          uploadTotal: {type: [integer, 'null'], minimum: 0, maximum: 9007199254740991}
+          downloadTotal: {type: [integer, 'null'], minimum: 0, maximum: 9007199254740991}

@@ -1,0 +1,11 @@
+{
+  "name": "@just-run/mihomo",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24.18" },
+  "exports": {
+    "./observe.mjs": "./observe.mjs",
+    "./measure.mjs": "./measure.mjs"
+  },
+  "files": ["jr.yaml", "README.md", "actions.ts", "frames.ts", "pipe.ts"]
+}

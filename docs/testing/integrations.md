@@ -2,7 +2,7 @@
 
 [文档导航](../document-navigation.md) · [复跑入口](../development/guide.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
 
-在 JR 根目录用 `bun run gate --scope integrations` 补验媒体输入和对象存储的隔离测试。验证实际工具时，按下列场景准备受信的程序和合成输入。
+在 JR 根目录用 `bun run gate --scope integrations` 补验媒体输入、Mihomo 和对象存储的隔离测试。验证实际工具时，按下列场景准备受信的程序和合成输入。
 
 ## 原生命令对照
 
@@ -20,6 +20,10 @@
 | 取帧、图像计算、音频测量与重绘 | [`node tests/integrations/media-tools.integration.ts`](../../tests/integrations/media-tools.integration.ts) 在临时项目用合成片段验证时点、分区和数据重用。按[各插件说明](../../plugins/README.md#可选项目)准备 Python、FFmpeg、Pillow、NumPy、OpenCV 和 Matplotlib；绘图可单独指定 `PLOT_KIT_PYTHON` |
 
 用同一组合成媒体对照进程复用时，见[四类媒体复验与成本](../resources/native-process-cost.md)。
+
+## Mihomo 连接与测量
+
+`node --test tests/integrations/mihomo.test.ts` 用合成身份和内存流核对只读摘要、连续取帧、共享时限、取消和单次测量。另跑 [插件包验收](../../tests/integrations/mihomo.integration.ts)，用隔离目录安装同一个压缩包，核对 JR 动作与独立 Node 入口。需要仓库开发依赖、Bun、pnpm 11.9 和 tar，无需真实管道、代理或目标。
 
 ## 私有 R2 对象存储
 

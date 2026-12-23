@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { waiting as isWaiting } from "../vendor/scheduler-core/src/model.ts";
-import { State, type Change, type Commit, type Entry, type Ticket, type Uses, type QueuedUsage, type QueueRef,
-  type Task as CoreTask } from "../vendor/scheduler-core/src/state.ts";
+import {
+  State, type Change, type Commit, type Delta, type Entry, type QueuedUsage, type QueueRef,
+  type Task as CoreTask, type Ticket, type UsageRetry, type Uses,
+} from "../vendor/scheduler-core/src/state.ts";
 import { Relations, type RelationObject, type RelationResult, type RelationSnapshot } from "../vendor/scheduler-core/src/relations.ts";
 import { nested } from "./bindings.ts";
 import { isStringArray, object, plainObject, type Admission, type CallStatus, type CallWaiter, type Dispatch, type Invocation,
@@ -12,8 +14,7 @@ import { compileResourcePolicy, readSchedule } from "./resource-policy.ts";
 import { predecessors } from "./relations.ts";
 
 type Shortage = Extract<Admission, { ok: false }>["reasons"][number];
-type Retry = NonNullable<ReturnType<State["setUsageWithRetry"]>["retry"]>;
-type Contributor = Retry[number];
+type Contributor = UsageRetry[number];
 type Event = { revision: number; kind: Change["kind"] };
 type External = { owner: string; exceeded?: true };
 type LeaseResult = {
@@ -173,9 +174,9 @@ export function createScheduler(
   const attached = new Map<string, Invocation>();
   const listeners = new Set<(event: Event) => void>();
   // 内核失效键 → 竞争申请 → 拒绝依据 → 等待者。两层都按内核给出的对象身份共享，不按池名跨修订复用。
-  const contributors = new Map<string, Set<Contributor>>();
-  const retries = new Map<Contributor, Set<Retry>>();
-  const waiting = new Map<string | Retry, Set<() => void>>();
+  const contributorsByKey = new Map<string, Set<Contributor>>();
+  const retriesByContributor = new Map<Contributor, Set<UsageRetry>>();
+  const waiting = new Map<string | UsageRetry, Set<() => void>>();
   let scheduled = false;
 
   function available(): Quotas {
@@ -727,8 +728,49 @@ export function createScheduler(
     }
   }
 
-  function wake(event: string | Retry = "") {
+  // 拒绝时就订阅，避免额度在插件调用 wait 之前归还。两层共享登记都只在首人加入、末人退出时更新。
+  function listen({ call, signal, events, increases = [], retry }: {
+    call: string; signal: AbortSignal; events: readonly string[]; increases?: readonly string[]; retry?: UsageRetry;
+  }) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    function finish() {
+      if (exclude(waiting, call, finish) === undefined) return;
+      for (const name of events) exclude(waiting, name, finish);
+      if (retry && exclude(waiting, retry, finish) === 0) {
+        for (const contributor of retry) {
+          if (exclude(retriesByContributor, contributor, retry) !== 0) continue;
+          for (const key of contributor) exclude(contributorsByKey, key, contributor);
+        }
+      }
+      retry = undefined; // 先通知、后 wait 时只需保留已完成的结果。
+      signal.removeEventListener("abort", finish);
+      resolve();
+    }
+    include(waiting, call, finish);
+    for (const name of events) include(waiting, name, finish);
+    if (retry && include(waiting, retry, finish) === 1) {
+      for (const contributor of retry) {
+        if (include(retriesByContributor, contributor, retry) !== 1) continue;
+        for (const key of contributor) include(contributorsByKey, key, contributor);
+      }
+    }
+    signal.addEventListener("abort", finish, { once: true });
+    return { finish, promise, increases };
+  }
+
+  function wake(event: string | UsageRetry = "") {
     for (const resume of waiting.get(event) ?? []) resume();
+  }
+
+  function wakeUsageWaiters(delta: Delta, pools: readonly string[]) {
+    for (const name of pools) wake(name);
+    if (!contributorsByKey.size) return;
+    for (const key of state.usageRetryChanges(delta, pools)) {
+      for (const contributor of contributorsByKey.get(key) ?? []) {
+        for (const retry of retriesByContributor.get(contributor) ?? []) wake(retry);
+      }
+      if (!contributorsByKey.size) return;
+    }
   }
 
   // 内核决定准入；从已提交的变更提取受影响的池，同时更新共享读数。
@@ -795,15 +837,7 @@ export function createScheduler(
         }
       });
     }
-    for (const name of changed?.names ?? []) wake(name);
-    if (contributors.size) {
-      for (const key of state.usageRetryChanges(delta, changed?.names ?? [])) {
-        for (const contributor of contributors.get(key) ?? []) {
-          for (const retry of retries.get(contributor) ?? []) wake(retry);
-        }
-        if (!contributors.size) break;
-      }
-    }
+    wakeUsageWaiters(delta, changed?.names ?? []);
     if (kind === "succeeded" || kind === "failed") wake("call:" + change.id);
     if (kind === "graph" && change.control?.resume.length) {
       for (const id of change.control.resume) wake("call:" + id);
@@ -1157,41 +1191,12 @@ export function createScheduler(
       throw error;
     }
     const call = "call:" + key;
-    // 拒绝时就订阅，避免额度在插件调用 wait 之前归还。再次申请或退出时撤掉未用的订阅。
-    function listen({ events, increases = [], retry }: {
-      events: string[]; increases?: string[]; retry?: Retry;
-    }) {
-      const ready = Promise.withResolvers<void>();
-      function finish() {
-        if (exclude(waiting, call, finish) === undefined) return;
-        for (const name of events) exclude(waiting, name, finish);
-        if (retry && exclude(waiting, retry, finish) === 0) {
-          for (const contributor of retry) {
-            if (exclude(retries, contributor, retry) !== 0) continue;
-            for (const key of contributor) exclude(contributors, key, contributor);
-          }
-        }
-        retry = undefined; // 先通知、后 wait 时只需保留已完成的结果。
-        signal.removeEventListener("abort", finish);
-        ready.resolve();
-      }
-      include(waiting, call, finish);
-      for (const name of events) include(waiting, name, finish);
-      if (retry && include(waiting, retry, finish) === 1) {
-        for (const contributor of retry) {
-          if (include(retries, contributor, retry) !== 1) continue;
-          for (const key of contributor) include(contributors, key, contributor);
-        }
-      }
-      signal.addEventListener("abort", finish, { once: true });
-      return { finish, promise: ready.promise, increases };
-    }
     // 同步增加和唤醒后重试都要等交接保存、调用和相关池同时放行。
-    function deliveryWait(pools: string[], retry = false) {
+    function deliveryWait(pools: readonly string[], retry = false) {
       const paused = pausedPools.size ? pools.filter(name => pausedPools.has(name)) : [];
       if (!dispatchHolds && !paused.length && (!retry || !state.isPaused(key))) return;
       const events = dispatchHolds ? ["dispatch", ...paused] : paused;
-      return { paused, listener: listen({ events, increases: pools }) };
+      return { paused, listener: listen({ call, signal, events, increases: pools }) };
     }
     let denied: ReturnType<typeof listen> | undefined;
     function active() {
@@ -1221,7 +1226,7 @@ export function createScheduler(
         const attempt = state.setUsageWithRetry(ticket, next);
         const result = publish(attempt, { before: held });
         if (result.ok) return result;
-        denied = listen({ events: result.reasons.map(r => r.name), increases: increased, retry: attempt.retry });
+        denied = listen({ call, signal, events: result.reasons.map(r => r.name), increases: increased, retry: attempt.retry });
         return { ok: false, ...(exceeded ? { exceeded: true } : result.paused && { paused: true }), reasons: result.reasons.map(reason) };
       },
       async requestUsage(value, options) {
@@ -1239,7 +1244,7 @@ export function createScheduler(
       async wait() {
         active();
         // 没有先申请时仍等任一变化。额度变化与暂停可能同轮发生，恢复后才能重试。
-        let next = denied ?? listen({ events: [""] });
+        let next = denied ?? listen({ call, signal, events: [""] });
         denied = undefined;
         for (;;) {
           await next.promise;

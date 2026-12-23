@@ -16,6 +16,8 @@
 
 ### 用小输入区分重复工作
 
+当获配次数、候选检查数或日志大小没有解释开销时，按[小规模调度对照](../records/investigations/261223-trace-local-scheduling-costs.md)分开数父关系读取、互等取证、重试登记、接回名单和重复编码。
+
 [同池对照](../../tests/scheduling/contention.ts)先占满唯一一份 GPU，等所有动作都尝试后再归还。两组都应每人获配一次，最终占用归零。立即尝试组用 `attempts − grants` 计等待后的重试次数；排队组用 `attempts` 计登记次数。内核的候选检查另看 `checksIncludingInitial`。
 
 ```sh

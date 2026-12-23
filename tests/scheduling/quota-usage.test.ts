@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import type { Binding, Context, Task } from "../../src/model.ts";
+import type { Binding, Context, Json, Task } from "../../src/model.ts";
 import { createRuntime } from "../../src/runtime.ts";
 import { createScheduler } from "../../src/scheduler.ts";
 import { contention } from "./contention.ts";
@@ -223,6 +223,56 @@ for (const queued of [false, true]) for (const release of ["暂停原项", "暂�
     await resumed;
   });
 }
+
+test("同池不同目标：撤销后才 wait 仍能重试，另一池共享的竞争依据继续有效", { timeout: 5000 }, async t => {
+  const queue = createScheduler({ cpu: 1, gpu: 2 });
+  const ready = new Map(["A", "D", "B", "E", "C"].map(id => [id, Promise.withResolvers<Context>()]));
+  const finish = Promise.withResolvers<void>();
+  async function connected(id: Json, ctx: Context) {
+    ready.get(String(id))!.resolve(ctx);
+    await finish.promise;
+    return null;
+  }
+  const runtime = createRuntime(new Map([["work", { version: "1", plugin: {
+    async default(input, ctx) {
+      if (input !== "A" && input !== "D") return connected(input, ctx);
+      await ctx.save(input);
+      const request = ctx.requestUsage(input === "A" ? { cpu: 1, gpu: 1 } : { gpu: 1 }, { id: input });
+      await Promise.race([request, Promise.reject(new Error("断线"))]);
+    },
+    resume: connected,
+  } }]]), [], queue);
+  const run = (id: string) => runtime.run([job(id)], id, t.signal);
+  queue.pauseLimit("gpu", true);
+  for (const id of ["A", "D"]) await assert.rejects(run(id), /断线/);
+  const pending = Array.from(ready.keys(), run);
+  try {
+    const [, , b, e, c] = await Promise.all(Array.from(ready.values(), r => r.promise));
+    queue.block("D");
+    queue.pauseLimit("gpu", false);
+    assert(!b.setUsage({ gpu: 2 }).ok); // 只靠 A 就足以拒绝 B。
+    queue.unblock("D");
+    assert(!e.setUsage({ gpu: 1 }).ok); // E 的拒绝同时依赖 A 和 D。
+    assert(!c.setUsage({ gpu: 1 }).ok); // C 先和 E 等同一池，改试 CPU 时不能拆掉 E 的登记。
+    assert(!c.setUsage({ cpu: 1 }).ok); // 现在 C 与 E 共用 A，但不依赖 D。
+    assert.equal(queue.cancelUsage("D"), "cancelled");
+    assert.deepEqual(queue.usage(), { cpu: 0, gpu: 0 });
+    await e.wait();
+    assert(!b.setUsage({ gpu: 2 }).ok);
+    const cpu = c.wait();
+    assert.equal(await Promise.race([cpu, setImmediate("pending")]), "pending", "撤销 D 不影响只等 A 的 C");
+    // A 也申请了 GPU。先等撤销 A 唤醒 C，避免 E 改变 GPU 余量掩盖漏通知。
+    assert.equal(queue.cancelUsage("A"), "cancelled");
+    await cpu;
+    assert(e.setUsage({ gpu: 1 }).ok);
+    assert(c.setUsage({ cpu: 1 }).ok);
+    assert.deepEqual(queue.usage(), { cpu: 1, gpu: 1 });
+  } finally {
+    finish.resolve();
+    await Promise.all(pending);
+    assert.deepEqual(queue.usage(), { cpu: 0, gpu: 0 });
+  }
+});
 
 test("预中止也保留撤销事实，恢复后不能按原号再分配", async () => {
   const queue = createScheduler({ gpu: 1 });

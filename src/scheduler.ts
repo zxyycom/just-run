@@ -12,6 +12,8 @@ import { compileResourcePolicy, readSchedule } from "./resource-policy.ts";
 import { predecessors } from "./relations.ts";
 
 type Shortage = Extract<Admission, { ok: false }>["reasons"][number];
+type Retry = NonNullable<ReturnType<State["setUsageWithRetry"]>["retry"]>;
+type Contributor = Retry[number];
 type Event = { revision: number; kind: Change["kind"] };
 type External = { owner: string; exceeded?: true };
 type LeaseResult = {
@@ -94,17 +96,21 @@ function position(at: string): Position {
   return { batchId, id };
 }
 
-function include<T>(index: Map<string, Set<T>>, name: string, value: T) {
-  let group = index.get(name);
-  if (!group) index.set(name, group = new Set());
-  group.add(value);
+// 返回变更后的成员数；移除不存在的登记返回 undefined，区别于最后一人退出。
+function include<K, T>(index: Map<K, Set<T>>, key: K, value: T) {
+  let group = index.get(key);
+  if (!group) {
+    group = new Set();
+    index.set(key, group);
+  }
+  return group.add(value).size;
 }
 
-function exclude<T>(index: Map<string, Set<T>>, name: string, value: T) {
-  const group = index.get(name);
-  if (!group?.delete(value)) return false;
-  if (!group.size) index.delete(name);
-  return true;
+function exclude<K, T>(index: Map<K, Set<T>>, key: K, value: T) {
+  const group = index.get(key);
+  if (!group?.delete(value)) return;
+  if (!group.size) index.delete(key);
+  return group.size;
 }
 
 function scopes([batchId, id]: string[]) {
@@ -166,8 +172,10 @@ export function createScheduler(
   const latest = new Map<string, string>();
   const attached = new Map<string, Invocation>();
   const listeners = new Set<(event: Event) => void>();
-  const waiting = new Map<string, Set<() => void>>();
-  const claimWaiters = new Map<string, Set<() => void>>();
+  // 内核失效键 → 竞争申请 → 拒绝依据 → 等待者。两层都按内核给出的对象身份共享，不按池名跨修订复用。
+  const contributors = new Map<string, Set<Contributor>>();
+  const retries = new Map<Contributor, Set<Retry>>();
+  const waiting = new Map<string | Retry, Set<() => void>>();
   let scheduled = false;
 
   function available(): Quotas {
@@ -719,66 +727,16 @@ export function createScheduler(
     }
   }
 
-  function wake(name = "") {
-    for (const resume of waiting.get(name) ?? []) resume();
-  }
-
-  // 初次申请保护全部需求，调额只保护净增量。通知提示重新尝试，并不代表已经获配。
-  function wakeClaimWaiters(target: Uses, held?: Uses) {
-    for (const name of Object.keys(target)) {
-      if (target[name] <= (held?.[name] ?? 0)) continue;
-      for (const resume of claimWaiters.get(name) ?? []) resume();
-      if (!claimWaiters.size) break;
-    }
-  }
-
-  function wakeAfterWithdrawal(change: Change) {
-    if (!claimWaiters.size) return;
-    // 已撤销或超限的申请不在未决列表中，按原申请号读取目标。
-    if (change.kind === "cancelled" || change.kind === "usagePaused" || change.kind === "limit") {
-      const ids = change.kind === "limit" ? change.exceeded ?? [] : [change.requestId];
-      for (const id of ids) {
-        const row = state.queuedUsage(id)!;
-        wakeClaimWaiters(row.uses, state.get(row.id)!.task.uses);
-        if (!claimWaiters.size) break;
-      }
-    } else if (change.kind === "paused" || change.kind === "stopped" || change.kind === "graph") {
-      const keys = change.kind === "graph" ? change.control?.pause ?? [] : change.ids;
-      for (const key of keys) {
-        const { task, status } = state.get(key)!;
-        if (status === "running") {
-          const row = state.pendingUsage(key);
-          if (row) wakeClaimWaiters(row.uses, task.uses);
-        } else wakeClaimWaiters(task.uses);
-        if (!claimWaiters.size) break;
-      }
-    }
-  }
-
-  // 组合申请从余量足够变为不足时，也会让出它在其他池保护的份额。
-  // 本池变化已由 wake 通知；仅有跨池监听时才查竞争申请。
-  function wakeAfterBalanceDrop(name: string, prior: number, balance: number) {
-    if (balance >= prior || !claimWaiters.size || (claimWaiters.size === 1 && claimWaiters.has(name))) return;
-    for (const key of state.pendingUsageIds(name)) {
-      const row = state.pendingUsage(key)!;
-      if (row.status === "paused") continue;
-      const held = state.get(key)!.task.uses;
-      const increase = row.uses[name] - (held[name] ?? 0);
-      if (balance < increase && increase <= prior) wakeClaimWaiters(row.uses, held);
-      if (!claimWaiters.size) return;
-    }
-    for (const key of state.query({ uses: name, status: "pending" })) {
-      const { uses } = state.get(key)!.task;
-      if (balance < uses[name] && uses[name] <= prior) wakeClaimWaiters(uses);
-      if (!claimWaiters.size) return;
-    }
+  function wake(event: string | Retry = "") {
+    for (const resume of waiting.get(event) ?? []) resume();
   }
 
   // 内核决定准入；从已提交的变更提取受影响的池，同时更新共享读数。
   // 结算后任务仍保留末次占用，只有替换用量需要调用方传入提交前的值。
   function changedQuotas(change: Change, before?: Uses) {
     let after: Uses | undefined;
-    switch (change.kind) {
+    const { kind } = change;
+    switch (kind) {
       case "limit": {
         if (!change.name.startsWith("shared:")) {
           quotas[change.name] = { limit: change.limit, used: 0 };
@@ -787,15 +745,17 @@ export function createScheduler(
         const pool = quotas[change.name];
         const prior = remaining(pool);
         pool.limit = change.limit;
-        const balance = remaining(pool);
-        wakeAfterBalanceDrop(change.name, prior, balance);
-        return { names: [change.name], sample: balance !== prior };
+        return { names: [change.name], sample: remaining(pool) !== prior };
       }
       case "running": after = state.get(change.id)!.task.uses; break;
       case "granted": after = change.uses; break;
       case "succeeded": case "failed": before = state.get(change.id)!.task.uses; break;
       case "usage": after = change.update[0].uses; break; // 每次 setUsage 只替换一张票的占用
-      default: return;
+      case "condition": case "graph": case "retired": case "paused": case "pending":
+      case "stopped": case "initialExceeded": case "resident": case "queued": case "preCancelled":
+      case "usagePaused": case "usageResumed": case "cancelled":
+        return;
+      default: throw new Error("未知额度变更：" + (kind satisfies never));
     }
     const names: string[] = [];
     let sample = false;
@@ -807,10 +767,7 @@ export function createScheduler(
       const pool = quotas[name];
       const prior = remaining(pool);
       pool.used += diff;
-      const balance = remaining(pool);
-      // 立即调整只拿队列保护后的余额，不会挤掉其他申请。
-      if (change.kind === "running" || change.kind === "granted") wakeAfterBalanceDrop(name, prior, balance);
-      if (name.startsWith("shared:") && balance !== prior) sample = true;
+      if (name.startsWith("shared:") && remaining(pool) !== prior) sample = true;
     }
     // 旧池先处理差额，再补新增池，保持通知顺序而不为每次派发和结算构造并集。
     if (before) for (const name of Object.keys(before)) adjust(name, (after?.[name] ?? 0) - before[name]);
@@ -839,7 +796,14 @@ export function createScheduler(
       });
     }
     for (const name of changed?.names ?? []) wake(name);
-    wakeAfterWithdrawal(change);
+    if (contributors.size) {
+      for (const key of state.usageRetryChanges(delta, changed?.names ?? [])) {
+        for (const contributor of contributors.get(key) ?? []) {
+          for (const retry of retries.get(contributor) ?? []) wake(retry);
+        }
+        if (!contributors.size) break;
+      }
+    }
     if (kind === "succeeded" || kind === "failed") wake("call:" + change.id);
     if (kind === "graph" && change.control?.resume.length) {
       for (const id of change.control.resume) wake("call:" + id);
@@ -1194,23 +1158,32 @@ export function createScheduler(
     }
     const call = "call:" + key;
     // 拒绝时就订阅，避免额度在插件调用 wait 之前归还。再次申请或退出时撤掉未用的订阅。
-    function listen({ events, increases = [], watchClaims = false }: {
-      events: string[]; increases?: string[]; watchClaims?: boolean;
+    function listen({ events, increases = [], retry }: {
+      events: string[]; increases?: string[]; retry?: Retry;
     }) {
       const ready = Promise.withResolvers<void>();
       function finish() {
-        exclude(waiting, call, finish);
-        for (const name of events) {
-          exclude(waiting, name, finish);
-          if (watchClaims) exclude(claimWaiters, name, finish);
+        if (exclude(waiting, call, finish) === undefined) return;
+        for (const name of events) exclude(waiting, name, finish);
+        if (retry && exclude(waiting, retry, finish) === 0) {
+          for (const contributor of retry) {
+            if (exclude(retries, contributor, retry) !== 0) continue;
+            for (const key of contributor) exclude(contributors, key, contributor);
+          }
         }
+        retry = undefined; // 先通知、后 wait 时只需保留已完成的结果。
+        signal.removeEventListener("abort", finish);
         ready.resolve();
       }
       include(waiting, call, finish);
-      for (const name of events) {
-        include(waiting, name, finish);
-        if (watchClaims) include(claimWaiters, name, finish);
+      for (const name of events) include(waiting, name, finish);
+      if (retry && include(waiting, retry, finish) === 1) {
+        for (const contributor of retry) {
+          if (include(retries, contributor, retry) !== 1) continue;
+          for (const key of contributor) include(contributors, key, contributor);
+        }
       }
+      signal.addEventListener("abort", finish, { once: true });
       return { finish, promise: ready.promise, increases };
     }
     // 同步增加和唤醒后重试都要等交接保存、调用和相关池同时放行。
@@ -1245,14 +1218,10 @@ export function createScheduler(
           }
           if (scheduled) dispatch();
         }
-        const result = publish(state.setUsage(ticket, next), { before: held });
+        const attempt = state.setUsageWithRetry(ticket, next);
+        const result = publish(attempt, { before: held });
         if (result.ok) return result;
-        // 仅因队列保护而被拒时，撤销、暂停或另一池变化都能解除保护，本池用量可能不变。
-        denied = listen({
-          events: result.reasons.map(r => r.name),
-          increases: increased,
-          watchClaims: result.reasons.every(r => r.queued),
-        });
+        denied = listen({ events: result.reasons.map(r => r.name), increases: increased, retry: attempt.retry });
         return { ok: false, ...(exceeded ? { exceeded: true } : result.paused && { paused: true }), reasons: result.reasons.map(reason) };
       },
       async requestUsage(value, options) {
@@ -1273,9 +1242,7 @@ export function createScheduler(
         let next = denied ?? listen({ events: [""] });
         denied = undefined;
         for (;;) {
-          signal.addEventListener("abort", next.finish, { once: true });
           await next.promise;
-          signal.removeEventListener("abort", next.finish);
           active();
           const blocked = deliveryWait(next.increases, true);
           if (!blocked) return;

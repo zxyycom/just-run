@@ -16,7 +16,7 @@ async function invoke(input: Job, ctx?: Context, body?: Json) {
     const client = await service(input, ctx);
     if (body === undefined) return await (wait ? client.wait(id) : client.query(id));
     const receipt = await client.submit(id, body);
-    return wait && jobPending(receipt.status) ? await client.wait(id, undefined, undefined, receipt.submissionId) : receipt;
+    return wait && jobPending(receipt.status) ? await client.wait(receipt) : receipt;
   } catch (error) {
     throw jobError(id, ctx?.signal.aborted ? new Error("已停止等待，请按原号查询") : error);
   }

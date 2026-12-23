@@ -5,7 +5,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createBlobs } from "./blobs.ts";
-import { endpoint, localCredentials, tokenFrom, validId } from "./client.ts";
+import { endpoint, localCredentials, tokenFrom } from "./client.ts";
+import { executionControl, validId } from "./host-control.ts";
 import { queueVersion } from "./host-queue.ts";
 import { idleGuard, openHost, readHostConfig } from "./host.ts";
 import { idleTimeout } from "./instances.ts";
@@ -187,7 +188,7 @@ export async function serve(configPath: string, launch?: Launch) {
     const host = await ready.promise;
     const requireAdmin = () => { if (!admin) fail(403, "需要管理权限"); };
 
-    if (health) return { service: "just-run", version: 1, executionControl: 1, queueVersion, instance, admin,
+    if (health) return { service: "just-run", version: 1, executionControl, queueVersion, instance, admin,
       ...(admin && local && launch?.entry && { host: { entry: launch.entry, version: launch.version, name: launch.name, pid: process.pid } }),
       ...(admin && idle && { idle: { ...idle.inspect(), ...(retiring && { reason: retirementFailed ? "failed" : "idle" }) } }) };
     const action = /^\/manage\/([a-z][a-z0-9-]*)$/.exec(path);

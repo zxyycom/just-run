@@ -45,8 +45,18 @@ function firstResult(view: unknown) {
   return first.result;
 }
 
+function executionRows(view: unknown) {
+  assert(object(view) && Array.isArray(view.items));
+  return view.items.map((row: unknown) => {
+    assert(object(row));
+    const { batchId, submissionId, executionId, status } = row;
+    return { batchId, submissionId, executionId, status };
+  });
+}
+
 const probes: string[] = [];
 let simulateBreak = false;
+let capabilities: { queueVersion: number; executionControl?: number } = { queueVersion: 2 };
 const interrupted: string[] = [];
 // 已收到的内容本身是合法 JSON，摘要也匹配，不能靠解析或摘要失败掩盖断流。
 const partialBody = "{}";
@@ -57,7 +67,7 @@ const foreign = createServer((req, res) => {
   }
   res.setHeader("X-Just-Run", "1");
   if (req.url === "/health") {
-    return res.end(JSON.stringify({ service: "just-run", version: 1, instance: "test", admin: false }));
+    return res.end(JSON.stringify({ service: "just-run", version: 1, instance: "test", admin: false, ...capabilities }));
   }
   interrupted.push(req.url!);
   // 响应已开始，连接提前关闭，声明长度大于已有字节。
@@ -111,12 +121,17 @@ try {
   const partial = hash("sha256", partialBody);
   await assert.rejects(broken.download(partial, file("partial.bin")));
   await assert.rejects(broken.query("one"), /未返回有效 JSON/);
-  await assert.rejects(broken.controlExecutions({ id: "op", op: "pause", executionIds: ["a", "b"] }), /executionControl/);
-  await assert.rejects(broken.manage("activate", {
+  await assert.rejects(broken.controlExecutions({ id: "op", op: "pause", executionIds: ["a", "b"] }),
+    { id: "op", submission: "rejected", message: /executionControl/ });
+  const hold = {
     batchId: "one", submissionId: "original", revision: 1, hold: { executionIds: ["a"], until: ["b"] },
-  }), /executionControl/);
+  };
+  await assert.rejects(broken.manage("activate", hold), /executionControl/);
+  capabilities = { executionControl: 1, queueVersion: 1 };
+  const oldQueue = await openClient({ connect: listen, signal: AbortSignal.timeout(5000) });
+  await assert.rejects(oldQueue.manage("activate", hold), /queueVersion/);
   const ref = (id: string) => ({ kind: "start", batchId: "one", submissionId: "original", id, key: id });
-  await assert.rejects(broken.manage("reorder", {
+  await assert.rejects(oldQueue.manage("reorder", {
     queueVersion: 2, revision: 1, move: [{ target: ref("b"), before: ref("a") }],
   }), /queueVersion/);
   assert.deepEqual(interrupted, ["/blobs/" + partial, "/jobs/one"]);
@@ -180,22 +195,22 @@ try {
     { id: "one", submissionId: accepted.submissionId, status: "queued" });
   await assert.rejects(client.submit("one", { run: { $count: "changed" } }), { statusCode: 409 });
   const another = await client.submit("another", request);
-  assert(Array.isArray(accepted.items) && Array.isArray(another.items));
-  const [x, y] = [accepted.items[0], another.items[0]];
-  assert(object(x) && object(y) && typeof x.executionId === "string" && typeof y.executionId === "string");
-  const pause = await cli("execution", "control", "pause-1", "pause", y.executionId, x.executionId, ...flags);
-  assert.partialDeepStrictEqual(pause, { id: "pause-1", op: "pause", items: [
-    { batchId: "another", executionId: y.executionId, status: "paused" },
-    { batchId: "one", executionId: x.executionId, status: "paused" },
-  ] });
-  await client.controlExecutions({ id: "resume-1", op: "resume", executionIds: [x.executionId] });
-  assert.partialDeepStrictEqual(await cli("execution", "status", "pause-1", ...flags), {
-    id: "pause-1", op: "pause", items: [{ executionId: y.executionId, status: "paused" }, { executionId: x.executionId, status: "queued" }],
-  });
-  assert.partialDeepStrictEqual(await cli("execution", "query", x.executionId, y.executionId, ...flags), {
-    items: [{ batchId: "one", status: "queued" }, { batchId: "another", status: "paused" }],
-  });
-  await client.controlExecutions({ id: "stop-1", op: "stop", executionIds: [y.executionId] });
+  assert(Array.isArray(accepted.items) && object(accepted.items[0]));
+  const one = { batchId: "one", submissionId: accepted.submissionId, executionId: accepted.items[0].executionId };
+  const second = { batchId: "another", submissionId: another.submissionId, executionId: another.items[0].executionId };
+  assert(typeof one.executionId === "string" && typeof second.executionId === "string" && typeof second.submissionId === "string");
+  const pause = await cli("execution", "control", "pause-1", "pause", second.executionId, one.executionId, ...flags);
+  const frozen = { ...second, status: "paused" };
+  assert.partialDeepStrictEqual(pause, { id: "pause-1", op: "pause" });
+  assert.deepEqual(executionRows(pause), [frozen, { ...one, status: "paused" }]);
+  await client.controlExecutions({ id: "resume-1", op: "resume", executionIds: [one.executionId] });
+  const current = await cli("execution", "status", "pause-1", ...flags);
+  const resumed = { ...one, status: "queued" };
+  assert.partialDeepStrictEqual(current, { id: "pause-1", op: "pause" });
+  assert.deepEqual(executionRows(current), [frozen, resumed]);
+  const selected = await cli("execution", "query", one.executionId, second.executionId, ...flags);
+  assert.deepEqual(executionRows(selected), [resumed, frozen]);
+  await client.controlExecutions({ id: "stop-1", op: "stop", executionIds: [second.executionId] });
   console.log("跨提交控制、单项恢复、按原号续查与按指定顺序查询执行通过");
   await cli("batch", "pause", ...flags, "one");
   assert.partialDeepStrictEqual(await cli("batch", "status", ...flags, "one"), { status: "paused" });
@@ -207,6 +222,7 @@ try {
   assert.equal(await readFile(file("calls"), "utf8"), "hello;hello;", "一次本地、一次托管，重传不能多执行");
   const plan = { run: { $count: "later" } };
   const held = await client.submitHeld("later", plan);
+  assert(typeof held.submissionId === "string");
   assert.partialDeepStrictEqual(held, { status: "paused", activation: { status: "held" } });
   assert.deepEqual(await cli("batch", "submit", ...flags, "--held", "--id", "later", "count", "later"), held);
   const activation = { batchId: "later", submissionId: held.submissionId };

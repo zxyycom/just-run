@@ -41,6 +41,8 @@ try {
   });
   await assert.rejects(proxy.call("count", "hello", { id: "wrong-poll", signal: AbortSignal.timeout(6000) }),
     { id: "wrong-poll", stage: "wait", status: "interrupted", message: /单项回执/ });
+  await assert.rejects(proxy.call("count", "hello", { id: "changed-execution", signal: AbortSignal.timeout(6000) }),
+    { id: "changed-execution", stage: "wait", status: "interrupted", message: /执行身份/ });
   await assert.rejects(proxy.query(undefined), { status: "rejected", stage: "input" });
   await assert.rejects(proxy.submit("missing", null, { id: "unused" }),
     { id: "unused", stage: "submit", status: "rejected", statusCode: 400 });
@@ -53,17 +55,19 @@ try {
   await assert.rejects(client.call("unsure", null, { id: "unsure" }), { id: "unsure", status: "unconfirmed" });
   const paused = await client.submit("held", null, { id: "paused" });
   assert.equal(paused.status, "queued");
-  assert.equal(typeof paused.items[0].taskId, "string");
-  assert.equal(typeof paused.items[0].executionId, "string");
   const response = await fetch("http://" + connect + "/jobs/paused/pause", {
     method: "POST", headers: { Authorization: "Bearer " + process.env.JR_TEST_TOKEN, "Content-Type": "application/json" },
     body: "{}", signal: AbortSignal.timeout(6000),
   });
   assert.equal(response.status, 200);
-  await response.body.cancel();
-  const same = (await other.query(paused.id)).items[0];
-  assert.equal(same.taskId, paused.items[0].taskId);
-  assert.equal(same.executionId, paused.items[0].executionId);
+  // 对照服务直接返回的身份，不能让 submit 和 query 一起读反字段。
+  const original = await response.json();
+  const { taskId, executionId } = original.items[0];
+  assert(typeof original.submissionId === "string" && typeof taskId === "string" && typeof executionId === "string");
+  for (const receipt of [paused, await other.query(paused.id)]) {
+    assert.equal(receipt.submissionId, original.submissionId);
+    assert.partialDeepStrictEqual(receipt.items[0], { taskId, executionId });
+  }
   await assert.rejects(client.call("held", null, { id: "paused" }), { status: "paused" });
 
   const cancel = new AbortController();

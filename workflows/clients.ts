@@ -97,7 +97,14 @@ async function consume(lang: Language, target: Target, op: string, id = "test-1"
 // 在各语言包外用同一套可控服务器响应，观察实际发出的请求，错端口不送令牌。
 const languages: Language[] = ["py", "rs"];
 let fault: typeof cases.errors[number] | undefined;
-let polling = false;
+const submitted = { taskId: "task", executionId: "original" };
+const polls = [
+  { identity: submitted, kind: undefined },
+  { identity: { ...submitted, executionId: "replacement" }, kind: "identity" },
+  { identity: { ...submitted, taskId: "other" }, kind: "identity" },
+  { identity: {}, kind: "protocol" },
+];
+let polling: typeof polls[number] | undefined;
 let steps: string[] = [];
 let probeSocket: Socket;
 const value = cases.request.run.$echo;
@@ -106,7 +113,7 @@ const expected = cases.receipt.items[0].result;
 assert.notDeepEqual(expected, value);
 await using mock = createServer(async (req, res) => {
   const at = req.url === "/health" ? req.headers.authorization ? "health" : "probe" : "job";
-  steps.push(at === "job" ? req.method! : at);
+  steps.push(at === "job" ? req.method ?? "missing" : at);
   if (at === "probe") probeSocket = req.socket;
   else {
     assert(req.socket === probeSocket, "授权必须沿用匿名探测的连接");
@@ -141,8 +148,15 @@ await using mock = createServer(async (req, res) => {
   if (status >= 300 && status < 400) res.setHeader("Location", "/unexpected");
   res.setHeader("Content-Type", "application/json");
   res.statusCode = status;
-  if (polling && at === "job" && req.method === "PUT") {
-    res.end(JSON.stringify({ id: "test-1", status: "queued", items: [{ id: "default", status: "queued" }] }));
+  if (polling && at === "health") {
+    res.end(JSON.stringify({ ...cases.health, executionControl: 1 }));
+    return;
+  }
+  if (polling && at === "job") {
+    const submitting = req.method === "PUT";
+    const item = submitting ? { id: "default", status: "queued" } : cases.receipt.items[0];
+    const identity = submitting ? submitted : polling.identity;
+    res.end(JSON.stringify({ id: "test-1", status: item.status, items: [{ ...item, ...identity }] }));
     return;
   }
   if (at === "job" && (!bad || bad.chunkEnd !== undefined)) {
@@ -176,13 +190,20 @@ for (const lang of languages) {
     if (fault) assert.equal(result.kind, fault.kind, lang + " " + JSON.stringify(fault));
     else assert.deepEqual(result, { result: expected });
   }
-  // 服务端按号去重可能掩盖重发；强制首回执排队，直接检查轮询只查原单。
   fault = undefined;
-  steps = [];
-  polling = true;
-  assert.deepEqual(await consume(lang, sample, "call", "test-1", "echo", value), { result: expected });
-  assert.deepEqual(steps, ["probe", "health", "PUT", "probe", "health", "GET"], lang);
-  polling = false;
+  assert.deepEqual(await consume(lang, sample, "query"), {
+    status: "done", result: expected, taskId: null, executionId: null,
+  }, lang + " 不能为旧服务补造身份");
+  // 首回执排队；仅改变同号查询的身份，区分换单和缺少已声明的字段。
+  for (polling of polls) {
+    steps = [];
+    const result = await consume(lang, sample, "call", "test-1", "echo", value);
+    const sampleName = lang + " " + JSON.stringify(polling.identity);
+    assert.deepEqual(steps, ["probe", "health", "PUT", "probe", "health", "GET"], sampleName);
+    if (polling.kind) assert.equal(result.kind, polling.kind, sampleName);
+    else assert.deepEqual(result, { result: expected }, sampleName);
+  }
+  polling = undefined;
 }
 console.log("共用请求、回执和 " + cases.errors.length + " 组异常响应通过");
 
@@ -247,8 +268,12 @@ try {
     const before = lang === "py" ? 0 : (await calls()).length;
     const receipt = await consume(lang, connection, "submit", job, "echo", value);
     assert(["queued", "running", "done"].includes(String(receipt.status)));
-    const { taskId, executionId } = receipt;
-    assert(typeof taskId === "string" && typeof executionId === "string" && taskId !== executionId);
+    // 以服务原单为准；两个消费方若同时读反字段，彼此比较仍会相等。
+    const original = await admin.query(job);
+    assert(Array.isArray(original.items) && object(original.items[0]));
+    const { taskId, executionId } = original.items[0];
+    assert(typeof taskId === "string" && typeof executionId === "string");
+    assert.partialDeepStrictEqual(receipt, { taskId, executionId });
     assert.deepEqual(await consume(other, connection, "wait", job), { status: "done", result: value, taskId, executionId });
     assert.deepEqual(await consume(other, connection, "call", job, "echo", value), { result: value });
     assert.equal((await consume(lang, connection, "submit", job, "echo", "sensitive-test-data")).kind, "conflict");

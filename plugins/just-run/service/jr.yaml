@@ -176,7 +176,11 @@ exports:
         properties:
           id: {type: string, pattern: '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$'}
           op: {enum: [pause, resume, stop, rerun]}
-          executionIds: {type: array, minItems: 1, uniqueItems: true, items: {type: string, minLength: 1}}
+          executionIds:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items: {type: string, pattern: '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$'}
           config: {type: string, minLength: 1}
           connect: {type: string, minLength: 1}
           tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
@@ -206,7 +210,11 @@ exports:
         required: [executionIds]
         not: {required: [config, connect]}
         properties:
-          executionIds: {type: array, minItems: 1, uniqueItems: true, items: {type: string, minLength: 1}}
+          executionIds:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items: {type: string, pattern: '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$'}
           config: {type: string, minLength: 1}
           connect: {type: string, minLength: 1}
           tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}

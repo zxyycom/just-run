@@ -320,6 +320,7 @@ try {
   await assert.rejects(client.submit(batchId, held),
     { id: batchId, statusCode: 200, submission: "unknown", message: /提交方式/ });
   const { submissionId, activation } = await admin.query(batchId);
+  assert(typeof submissionId === "string");
   assert.deepEqual(activation, { status: "held" });
 
   // 调用方可在请求发出后复用参数对象；回执必须核对本次发送的接管身份。
@@ -339,17 +340,24 @@ try {
   assert.equal(droppedStatus, 200, "必须在服务受理后丢回执");
   assert.deepEqual(controls, ["/controls/retry"], "受理不明不能自动重发");
   const retry = await first("queryControl", { ...user, id: input.id });
-  assert(object(retry) && Array.isArray(retry.items) && object(retry.items[0]));
+  assert(object(retry) && Array.isArray(retry.items) && retry.items.length === 1 && object(retry.items[0]));
+  assert.partialDeepStrictEqual(retry, { id: input.id, op: input.op });
   const next = retry.items[0];
   assert.equal(next.taskId, taskId);
   assert.notEqual(next.executionId, executionId);
   assert(typeof next.executionId === "string" && typeof next.batchId === "string");
-  await admin.wait(next.batchId, AbortSignal.timeout(5000));
+  const rerun = await admin.wait(next.batchId, AbortSignal.timeout(5000));
+  assert.partialDeepStrictEqual(rerun, {
+    status: "done", items: [{ executionId: next.executionId, taskId, result: { text: "hello" } }],
+  });
   assert.partialDeepStrictEqual(await second("controlExecutions", { ...user, ...input }), {
     id: input.id, op: input.op, items: [{ executionId: next.executionId, status: "done" }],
   });
-  assert.partialDeepStrictEqual(await first("queryExecutions", { ...user, executionIds: [next.executionId, executionId] }),
-    { items: [{ batchId: next.batchId, taskId, status: "done" }, { batchId: job.id, taskId, status: "done" }] });
+  const selected = await first("queryExecutions", { ...user, executionIds: [next.executionId, executionId] });
+  assert.partialDeepStrictEqual(selected, { items: [
+    { executionId: next.executionId, batchId: next.batchId, taskId, status: "done" },
+    { executionId, batchId: job.id, taskId, status: "done" },
+  ] });
   await assert.rejects(second("controlExecutions", { ...user, ...input, op: "stop" }),
     { id: input.id, submission: "rejected", statusCode: 409 });
   console.log("跨项目重跑保留任务身份、按操作号和执行引用续查、重放与冲突通过");

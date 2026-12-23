@@ -99,7 +99,7 @@ export async function connectService(target: string | Target): Promise<Service> 
       check(value);
       if (job?.wait && jobPending(value.status)) {
         stage = "wait";
-        value = await client.wait(id, signal, check, value.submissionId);
+        value = await client.wait(value, signal, check);
         check(value);
       }
       return value;

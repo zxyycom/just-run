@@ -37,6 +37,7 @@
     {"at":"job","status":200,"body":{"id":"other","status":"done","items":[{"id":"default","status":"done","result":7}]},"kind":"protocol"},
     {"at":"job","body":{"id":"test-1","status":"done","items":[{"id":"other","status":"done","result":7}]},"kind":"protocol"},
     {"at":"job","body":{"id":"test-1","status":"done","items":[{"id":"default","taskId":"task","status":"done","result":7}]},"kind":"protocol"},
+    {"at":"job","body":{"id":"test-1","status":"done","items":[{"id":"default","executionId":"execution","status":"done","result":7}]},"kind":"protocol"},
     {"at":"job","body":{"id":"test-1","status":"done","items":[{"id":"default","status":"done","result":7},{"id":"second","status":"done","result":8}]},"kind":"protocol"},
     {"at":"job","body":{"id":"test-1","status":"done","items":[{"id":"default","status":"done","action":"other","result":7}]},"kind":"identity"},
     {"at":"job","status":200,"body":{"id":"test-1","status":"new","items":[{"id":"default","status":"new","result":1}]},"kind":"protocol"},

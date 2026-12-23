@@ -136,8 +136,16 @@ try {
   let switched = false;
   let leaked = false;
   let droppedStatus: number | undefined;
-  const identity = { id: "default", taskId: randomUUID(), executionId: randomUUID() };
-  const submissionId = randomUUID();
+  function receipt(id: string, item: { action: string } & (
+    | { status: "failed"; error: string | undefined }
+    | { status: "queued" | "running" }
+    | { status: "done"; result: number; executionId?: string }
+  )) {
+    return JSON.stringify({
+      id, submissionId: "submission-" + id, status: item.status,
+      items: [{ id: "default", taskId: "task-" + id, executionId: "execution-" + id, ...item }],
+    });
+  }
   await using relay = createServer((req, res) => {
     if (switched) {
       leaked ||= !!req.headers.authorization || req.url !== "/health";
@@ -146,29 +154,29 @@ try {
     }
     if (req.url?.startsWith("/jobs/") && req.method === "PUT") {
       submissions.push(req.url);
-      if (req.url === "/jobs/echo-auth" || req.url === "/jobs/wrong-poll") {
+      if (req.url === "/jobs/echo-auth" || req.url === "/jobs/wrong-poll" || req.url === "/jobs/changed-execution") {
         req.resume();
         res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
         if (req.url === "/jobs/echo-auth") {
-          return res.end(JSON.stringify({ id: "echo-auth", submissionId, status: "failed",
-            items: [{ ...identity, action: "count", status: "failed", error: req.headers.authorization }] }));
+          return res.end(receipt("echo-auth", { action: "count", status: "failed", error: req.headers.authorization }));
         }
-        return res.end(JSON.stringify({ id: "wrong-poll", submissionId, status: "queued",
-          items: [{ ...identity, action: "count", status: "queued" }] }));
+        return res.end(receipt(req.url.slice("/jobs/".length), { action: "count", status: "queued" }));
       }
       if (req.url === "/jobs/wrong-action") {
         req.resume();
         res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original, "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ id: "wrong-action", submissionId, status: "done",
-          items: [{ ...identity, action: "other", status: "done", result: 5 }] }));
+        return res.end(receipt("wrong-action", { action: "other", status: "done", result: 5 }));
       }
     }
     if (req.url?.startsWith("/jobs/") && req.method === "GET") {
       queries.push(req.url);
       if (req.url === "/jobs/wrong-poll") {
         res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
-        return res.end(JSON.stringify({ id: "wrong-poll", submissionId, status: "running",
-          items: [{ ...identity, action: "other", status: "running" }] }));
+        return res.end(receipt("wrong-poll", { action: "other", status: "running" }));
+      }
+      if (req.url === "/jobs/changed-execution") {
+        res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
+        return res.end(receipt("changed-execution", { action: "count", status: "done", executionId: "replacement", result: 5 }));
       }
       switched = true;
       res.writeHead(403, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
@@ -192,10 +200,10 @@ try {
   assert.equal(await node("service.mjs", connect, await listen(relay), await address()), "");
   assert.equal(droppedStatus, 200, "必须先受理再丢回执");
   assert.deepEqual(submissions.slice(1), [
-    "/jobs/wrong-action", "/jobs/echo-auth", "/jobs/wrong-poll", "/jobs/unused", "/jobs/revoked",
+    "/jobs/wrong-action", "/jobs/echo-auth", "/jobs/wrong-poll", "/jobs/changed-execution", "/jobs/unused", "/jobs/revoked",
   ]);
   await assert.rejects(owner.query("unused"), { statusCode: 404 }, "服务拒绝未知动作后不能留下已受理批次");
-  assert.deepEqual(queries, ["/jobs/wrong-poll", "/jobs/revoked"]);
+  assert.deepEqual(queries, ["/jobs/wrong-poll", "/jobs/changed-execution", "/jobs/revoked"]);
   assert(!leaked, "换实例后不能向新监听者发送原授权或业务请求");
   assert.equal(await readFile(file("calls"), "utf8"), "hello;".repeat(4));
   // 同端口的新监听者即使知道旧实例号，也不能仅凭回显实例号取得本机凭据。

@@ -9,6 +9,7 @@
       "type": "object",
       "required": ["status"],
       "dependencies": { "pause": ["queueRevision"], "hold": ["queueRevision"] },
+      "not": { "required": ["pause", "hold"] },
       "if": { "properties": { "status": { "const": "active" } } },
       "then": { "required": ["intentDigest"] },
       "else": { "maxProperties": 1 },

@@ -116,7 +116,10 @@ export const executions = command<Target & { executionIds: string[] }>(async ({ 
   return (await connect(options)).queryExecutions(ids);
 });
 
-export const controlStatus = command<Job>(async ({ id, ...options }) => (await jobClient(id, options)).queryControl(id));
+export const controlStatus = command<Target & { id: string }>(async ({ id, ...options }) => {
+  checkId(id, "操作号");
+  return (await connect(options)).queryControl(id);
+});
 
 function page(name: string, value: string | undefined, min: number, max: number) {
   if (value === undefined) return;

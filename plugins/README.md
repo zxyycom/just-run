@@ -30,13 +30,13 @@
 | --- | --- | --- |
 | 在 YAML 组合请求中解析命令行参数 | [CLI](cli/jr.yaml) 的 `command` 动作 | [传入原始参数数组](cli/README.md#在组合请求中解析参数) |
 | 查看 CPU、内存和 GPU，连续记录性能 | [System Monitor](system-monitor/jr.yaml) 的 `systemSnapshot`、`systemSeries`、`systemWatch`、`systemRecord` | [快照、短时取数、原单刷新与分块记录](system-monitor/README.md) |
-| 读取 Windows Verge 服务模式的连接数和累计字节 | [Mihomo](mihomo/jr.yaml) · `mihomoSummary` | [摘要、受信帧与单次测量](mihomo/README.md) |
 | 比较图片、定位原件、查颜色或运动 | [Image Kit](image-kit/jr.yaml) · `image` | [拼版与回查](image-kit/README.md) · [画质、近重复与光流](image-kit/measurements.md) |
 | 从实验表、向量或频谱绘图 | [Plot Kit](plot-kit/jr.yaml) · `plot` | [绘图](plot-kit/README.md) · [共轴比较与单位](plot-kit/README.md#多份数据共轴比较) |
 | 初筛切镜、补取邻帧或截短片 | [Video Kit](video-kit/jr.yaml) · `video` | [按实际时点复看](video-kit/README.md) · [凭回执补帧](video-kit/README.md#凭回执补帧) |
 | 测量电平、起音、频谱和声画时差 | [Audio Kit](audio-kit/jr.yaml) · `audio` | [分声道取样](audio-kit/README.md) · [单点与多点](audio-kit/README.md#jr-请求与对点) |
 | 盲选图片、明选方案、收回批注 | [Pick Board](pick-board/jr.yaml) · `pick` | [本机评选](pick-board/README.md) · [新一轮盲选](pick-board/README.md#另开一轮盲选) · [批注与缺图](pick-board/README.md#图片批注与缺图) |
 | 通过私有 Cloudflare R2 分享文件或 JR 附件 | [Object Store](object-store/jr.yaml) · `object` | [立即分享或保存回执](object-store/README.md) · [Node 发送端](object-store/integration.md#在受信-node-进程内出链) · [JR 项目接入](object-store/integration.md#接入插件包) |
+| 读取 Windows Verge 服务模式的连接数和累计字节 | [Mihomo](mihomo/jr.yaml) · `mihomoSummary` | [摘要、受信帧与单次测量](mihomo/README.md) |
 
 从[本机安装目录](../docs/installation/start.md#查阅本机文档)查已接入项目的说明和样例。源码项目可单独试用或[打包给其他项目](../docs/distribution/package.md#交付可组合的插件包)。绑定自己的动作见[插件开发](../docs/plugins/binding.md)。
 

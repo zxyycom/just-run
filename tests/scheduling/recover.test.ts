@@ -31,6 +31,19 @@ test("调度快照拒绝无版本、旧准入版本和带 priority 的旧批次�
   assert.throws(() => createScheduler({}, { ...legacy, admissionVersion, policies }), /\/schedule\/priority/);
 });
 
+test("恢复只退役旧快照中失去策略的批内池，再次重开不改修订", () => {
+  const queue = createScheduler({ cpu: 2, gpu: 1 });
+  queue.check([], new Map(), "keep", { limits: { cpu: 1 } });
+  const keep = queue.snapshot();
+  queue.check([], new Map(), "old", { limits: { cpu: 1, gpu: 0 } });
+  // 旧版整批清理只移除策略；保留原内核快照及其校验值。
+  const old = { ...queue.snapshot(), policies: keep.policies };
+  const migrated = createScheduler({}, old).snapshot();
+  assert.deepEqual(migrated.state.limits, keep.state.limits);
+  assert.equal(migrated.state.revision, old.state.revision + 1);
+  assert.deepEqual(createScheduler({}, migrated).snapshot(), migrated);
+});
+
 test("临时共享需求退出后，原实例和恢复实例的整批控制产生相同调度快照", t => {
   const queue = createScheduler({});
   const tasks = ["A", "B"].map(job);

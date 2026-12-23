@@ -142,8 +142,10 @@ export function createScheduler(
   const state = snapshot === undefined ? initialState(limits) : State.restore(snapshot.state, [], "host");
   const quotas: Record<string, Pool> = state.usage().quotas;
   const shared: [string, Pool][] = [];
+  const unclaimed = new Set<string>();
   for (const [name, pool] of Object.entries(quotas)) {
     if (name.startsWith("shared:")) shared.push([name.slice(7), pool]);
+    else if (name.startsWith("batch-")) unclaimed.add(name);
   }
   // 编译只依赖共享池名称，不随容量变化切换原批绑定。
   const sharedNames = Object.freeze(Object.fromEntries(shared.map(([name, pool]) => [name, pool.limit])));
@@ -464,6 +466,7 @@ export function createScheduler(
         ? sharedBatch : prepare(row.batchId, row.policy);
       for (const [name, n] of Object.entries(batch.limits)) {
         if (quotas[name]?.limit !== n) throw new Error("调度快照批次上限不一致");
+        unclaimed.delete(name);
       }
       batches.set(row.batchId, batch);
     }
@@ -515,6 +518,8 @@ export function createScheduler(
       }
       expireDue();
     }
+    // 旧版清理只删除策略。恢复时一次退役剩下的批内池，仍有票或申请引用则由内核拒绝。
+    if (unclaimed.size) publish(state.cleanup({ ids: [], limits: [...unclaimed] }));
   }
 
   if (pending.size) scheduleDispatch();
@@ -796,7 +801,10 @@ export function createScheduler(
       case "granted": after = change.uses; break;
       case "succeeded": case "failed": before = state.get(change.id)!.task.uses; break;
       case "usage": after = change.update[0].uses; break; // 每次 setUsage 只替换一张票的占用
-      case "condition": case "graph": case "retired": case "paused": case "pending":
+      case "retired":
+        for (const name of change.limits ?? []) delete quotas[name];
+        return;
+      case "condition": case "graph": case "paused": case "pending":
       case "stopped": case "initialExceeded": case "resident": case "queued": case "preCancelled":
       case "usagePaused": case "usageResumed": case "cancelled":
         return;
@@ -1366,23 +1374,26 @@ export function createScheduler(
     for (const id of exceeded) retainAfterWait(id);
   }
 
-  function cleanup(batchId: string, id?: string) {
-    const keys = [...targets(batchId, id)];
+  function retire(batchId: string, keys: string[], limits?: Quotas) {
     if (keys.some(key => {
       const { status } = state.get(key)!;
       return attached.has(key) || isWaiting(status) || status === "running";
     })) {
       throw new Error(batchId + "：只能清理终态调度记录");
     }
-    const removed = state.cleanup(keys);
+    const removed = state.cleanup(limits ? { ids: keys, limits: Object.keys(limits) } : keys);
     const work = removed.result.filter(key => graph.has(key));
     if (work.length) permissions(graph.edit({ remove: work }).changed);
     for (const key of removed.result) unregister(key);
     publish(removed);
   }
 
+  function cleanup(batchId: string, id?: string) {
+    retire(batchId, [...targets(batchId, id)]);
+  }
+
   function disposeBatch(batchId: string) {
-    cleanup(batchId);
+    retire(batchId, [...targets(batchId)], batches.get(batchId)?.limits);
     batches.delete(batchId);
     const batch = scope(batchId);
     if (graph.has(batch)) {

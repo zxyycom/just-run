@@ -58,6 +58,36 @@ test("旧请求即使 priority 为 0 也拒绝接管，改正后可用原号提�
   assert.equal(await orders.history(), "发a;");
 });
 
+test("清理后落盘只留共享池和排队批次的额度，重开后同号可换上限", async () => {
+  await using orders = await prepareOrders();
+  const schedule = { limits: { cpu: 1 } };
+  await orders.withHost(async host => {
+    await host.submit("A", { ...first, schedule });
+    await done(host, "A");
+    await host.manage("pause-limit", { name: "cpu" });
+    await host.submit("B", { run: { $job: { id: "b" } }, schedule });
+    await waitForReceipt(host, "B", view => view.items[0].reasons.some(r => r.paused));
+    await host.control("A", "cleanup");
+    await orders.capture();
+  });
+  // 重开会清理旧版留下的无主池，必须在重开前核对实际保存的内容。
+  const { state } = await readSnapshot(orders.config.state);
+  assert(object(state.limits));
+  assert.equal(Object.keys(state.limits).length, 2);
+  await checkDeltas(orders.captured.state);
+  await orders.reopen(async host => {
+    assert.equal((await inspect(host)).queue.revision, state.revision, "重放后不应再补清旧池");
+    await host.manage("resume-limit", { name: "cpu" });
+    await done(host, "B");
+    await host.manage("set-limit", { name: "cpu", value: 2 });
+    // 同一个动作这次实际需要两份，若沿用旧批上限就无法派发。
+    const pair = { limits: { cpu: 2 }, resources: { pair: { cpu: 2 } }, map: { cpu: "pair" } };
+    await host.submit("A", { ...first, schedule: pair });
+    await done(host, "A");
+  });
+  assert.equal(await orders.history(), "发a;发b;发a;");
+});
+
 // 发票计数相同不能证明票据相同。按调用号核对每张票，不约束序列化行序。
 function tickets({ data, tasks }: Awaited<ReturnType<typeof readSnapshot>>) {
   const runs = new Map(tasks.map((row: unknown) => {

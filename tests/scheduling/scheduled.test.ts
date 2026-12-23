@@ -204,6 +204,35 @@ test("共享工作按等待者决定能否启动，批次清理不影响其他�
   assert.equal((await remaining)[0].result, "next");
 });
 
+test("单项清理保留批内池，整批退出后同号可换上限", async () => {
+  const samples: number[] = [];
+  const queue = createScheduler({ cpu: 2 }, undefined, (_, free) => samples.push(free.cpu));
+  const registry = new Map<string, Binding>([["work", {
+    version: "1", uses: { cpu: 1 }, plugin: { default(_, ctx) { return ctx.setUsage({ cpu: 2 }).ok; } },
+  }]]);
+  const runtime = createRuntime(registry, [], queue);
+  queue.check([], registry, "peer", { limits: { cpu: 2 } });
+  const retained = queue.snapshot().state.limits;
+  for (const cpu of [1, 2]) {
+    const [row] = await runtime.run([task("job", "work")], "jobs", undefined, { limits: { cpu } });
+    assert.equal(row.result, cpu === 2);
+    runtime.cleanup("jobs");
+    if (cpu === 1) {
+      const before = queue.snapshot();
+      queue.cleanup("jobs", "job");
+      const after = queue.snapshot();
+      assert.equal(after.entries.length, 0);
+      assert.deepEqual(after.policies, before.policies);
+      assert.deepEqual(after.state.limits, before.state.limits);
+    }
+    const revision = queue.revision;
+    queue.disposeBatch("jobs");
+    assert.deepEqual(queue.snapshot().state.limits, retained);
+    assert.equal(queue.revision, revision + 1, "即使已没有票，退役批内池也是一次修订");
+  }
+  assert.deepEqual(samples, [1, 2, 1, 0, 2], "清理批内池不改变共享余额");
+});
+
 test("wait 只响应相关额度变化，不漏掉等待前的归还，暂停期间仍可取消", { timeout: 5000 }, async () => {
   const scheduler = createScheduler({ cpu: 1, gpu: 1, memory: 1 });
   const signal = new AbortController().signal;
@@ -284,6 +313,7 @@ async function releaseComposition(status: "done" | "failed" | "cancelled") {
   else await assert.rejects(other, status === "failed" ? /读取失败/ : { name: "AbortError" });
   const saved = scheduler.snapshot();
   assert.deepEqual(saved.policies.map(row => row.batchId), ["borrower"]);
+  assert.deepEqual(saved.state.limits, { "shared:cpu": 1 });
   const restored = createRuntime(bindings, engine.snapshot(), createScheduler({}, saved));
   assert.equal(restored.status("borrower", job.id), status);
   engine.cleanup("borrower");

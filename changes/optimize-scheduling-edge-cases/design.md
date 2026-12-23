@@ -41,4 +41,6 @@
 
 ## Implementation Observations
 
-[首批对照](resources/findings.md#复跑与判读)确认了上述四类问题。独立的六票检查仍能复现归因边界。长期占用和恢复已核对行为，工作量待[任务 1.5](tasks.md#implementation)补查。
+[首批对照](resources/findings.md#复跑与判读)确认了上述四类问题。独立的六票检查仍能复现归因边界。
+
+第二轮在[独立组登记](resources/locality.md)和[同池重试](resources/findings.md#同池重试)中分别找到平方级的重复计算与动作重试，二者不能用同一个计数器衡量。[监听](resources/listeners.md)未随无关票累积。[保存与恢复](resources/history.md)的额外访问在快照构造、比较与行重放，终态只建一次内核索引。后续范围见[影响传播讨论](../../docs/records/issue-drafts/261223-scheduling-impacts.md)。

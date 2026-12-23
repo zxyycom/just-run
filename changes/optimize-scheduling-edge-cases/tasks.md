@@ -1,6 +1,6 @@
 # Tasks
 
-先用小反例定位，再按根因修复，分别验收内核与 JR。首批验证见[复跑记录](resources/findings.md)；下一步补查长期占用与恢复成本，再核对全场景和交接。
+先用小反例定位，再按根因修复，分别验收内核与 JR。[调查结果](resources/findings.md)区分已经修复的问题、仍可复现的成本和需要另行判断的策略。
 
 ## Readiness
 
@@ -12,7 +12,7 @@
 - [x] 1.2 JR 在[接回前解除队列保护](resources/findings.md#接回前的补位)后推进排队和立即尝试，验证解除前不越过、不预扣，结束后无遗留。
 - [x] 1.3 按可满足的需求档[唤醒候选](resources/findings.md#候选检查)，核对最低档撤销、同档汇合、改序和普通单池准入。
 - [x] 1.4 减少[关系编辑](resources/findings.md#关系编辑)的重复复制，核对批量与逐次、失败回滚、过期预演、恢复和正反查。
-- [ ] 1.5 [回收失败和保存中断](resources/findings.md#回收与恢复对照)的行为已核对。按[长期占用与恢复成本](resources/scenarios.md#长期占用与恢复成本)补查工作量，分开记录必要访问和额外维护。
+- [x] 1.5 核对[常驻票与独立组登记](resources/locality.md)、[监听清理](resources/listeners.md)与[快照和连续增量恢复](resources/history.md)的工作量，分开记录必要访问和额外维护。行为对照见[回收与恢复](resources/findings.md#回收与恢复对照)。
 
 ## Verification
 

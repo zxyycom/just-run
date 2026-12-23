@@ -14,6 +14,19 @@
 - **争用**：[`node benchmarks/quota-contention.ts`](../../benchmarks/quota-contention.ts) 对照 64 和 256 项的重试与排队。[日常测试](../../tests/scheduling/quota-usage.test.ts)只用 32 个排队项检查登记、顺序和候选检查量。先核对获配顺序、`grants` 与最终占用，再读 `attempts`、`checksIncludingInitial`。后者包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，两者不能直接相减。
 - **保存**：[`node benchmarks/persistence-cost.ts`](../../benchmarks/persistence-cost.ts) 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。稳态比较 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时取中位数，`reopenMs` 是单次重开。减少写入不等于省去宿主构造和比较完整快照的成本，实际外发与恢复另见[宿主验收](../testing/scheduling.md#验证保存和恢复)。
 
+### 用小输入区分重复工作
+
+- **是候选检查还是动作重试？** 用[同池对照](../../tests/scheduling/contention.ts)先占满一份 GPU，等所有动作都尝试后再归还。立即尝试组的 `attempts − grants` 是等待后重试次数，不计入内核的候选检查。排队组的 `attempts` 是登记次数。两组都要核对每人只获配一次和最终占用归零。
+- **是登记还是派发？** 每组让 A 持 GPU 等 CPU，B 反向，另有 C 能自行归还第二份 GPU。每组使用独立的两个池。只把一张无关 disk 票改为常驻，登记结果应不变；改为让 C 常驻，B 才会加入互等。单独计入[登记判断](../../vendor/scheduler-core/src/queue.ts)访问的持有者与复制的池数，`admissionChecks` 看不到这段开销。
+- **是行重放还是调度重建？** 固定终态，重复恢复、暂停同一空闲池，改变连续增量条数。分别观察[重放每条记录](../../src/store-snapshot.ts)读取的旧行引用和[重建内核](../../vendor/scheduler-core/src/state.ts)的次数。重开后继续按原票归还，核对补位顺序与候选检查。
+
+从 JR 根目录跑第一组，保留每档的两种申请方式：
+
+```sh
+node --input-type=module -e 'import { contention } from "./tests/scheduling/contention.ts";
+for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.log(await contention(n, queued))'
+```
+
 ### 批量控制和改边
 
 **内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。

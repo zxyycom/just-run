@@ -48,6 +48,8 @@ run:
 
 Node 消费方可从 `@just-run/magpie/resources/native.schema.json` 读取同一契约。JR 插件离线校验账户别名时，用 `import { accountSchema } from "@just-run/magpie/native"` 获取其中的 `properties.account`。这只能检查格式，账户是否可用由发送时的路由决定。
 
+需要更新账户路由时，从同一个模块导入 `refresh`，执行 `await refresh({}, { signal })`。它会查询本机网关并更新缓存，不发送模型请求。仅在用户要求刷新时调用。
+
 本地命令实现可从 **JR 打包后的插件包** 直接导入发送函数，复用同一份参数检查、账户选择与重试限制：
 
 ```js

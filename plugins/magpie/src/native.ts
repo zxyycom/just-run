@@ -10,6 +10,8 @@ import {
   type ActionContext,
 } from "./gateway.ts";
 
+export { refresh } from "./accounts.ts";
+
 type NativeRequest = {
   provider: string;
   account?: string;

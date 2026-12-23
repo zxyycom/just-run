@@ -6,8 +6,8 @@ import * as v from "valibot";
 import { loadProject } from "../src/project.ts";
 import { expand } from "../src/request.ts";
 import { createRuntime } from "../src/runtime.ts";
-import { providers, refresh } from "../plugins/magpie/src/accounts.ts";
-import native, { accountSchema } from "../plugins/magpie/src/native.ts";
+import { providers } from "../plugins/magpie/src/accounts.ts";
+import native, { accountSchema, refresh } from "../plugins/magpie/src/native.ts";
 import { commands } from "./magpie/cli.ts";
 import { gateway, offline, override } from "./magpie/offline.ts";
 

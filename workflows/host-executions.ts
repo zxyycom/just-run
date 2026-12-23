@@ -54,11 +54,12 @@ await test("重跑保留归属，缺少前置整组拒绝，清理中间单、�
   const other = await host.submit("B", { tasks: [job("main")] });
   const [prep, main] = original.items;
   const b = other.items[0];
-  assert.notEqual(main.taskId, b.taskId);
+  assert.equal(new Set([prep.taskId, main.taskId, b.taskId]).size, 3);
   await until(async () => (await host.query("B")).status === "done" && (await host.query("A")).status === "done");
   // 先给一份可独立重跑的选择，再让另一单缺前置；成功时交错两单，不能按原单分组返回。
   const rerun = { id: "again", op: "rerun", executionIds: [main.executionId, b.executionId, prep.executionId] };
-  await assert.rejects(host.controlExecutions({ ...rerun, executionIds: [b.executionId, main.executionId] }), { statusCode: 409 });
+  await assert.rejects(host.controlExecutions({ ...rerun, executionIds: [b.executionId, main.executionId] }),
+    { statusCode: 409, message: /prepare/ });
   assert.equal((await host.list(0, 10)).total, 2);
   const next = await host.controlExecutions(rerun);
   assert.deepEqual(next.items.map(i => i.taskId), [main.taskId, b.taskId, prep.taskId]);
@@ -74,7 +75,7 @@ await test("重跑保留归属，缺少前置整组拒绝，清理中间单、�
   });
   host = await lab.restart();
   assert.deepEqual((await host.controlExecutions(rerun)).items.map(i => i.executionId), selected);
-  assert.equal(runs.length, 6);
+  assert.deepEqual(runs.toSorted(), ["main", "main", "main", "main", "prepare", "prepare"]);
   const third = (await host.controlExecutions({ id: "once-more", op: "rerun", executionIds: [newB.executionId] })).items[0];
   await until(async () => (await host.query(third.batchId)).status === "done");
   await host.control(newB.batchId, "cleanup");
@@ -87,8 +88,9 @@ await test("重跑保留归属，缺少前置整组拒绝，清理中间单、�
   assert.partialDeepStrictEqual(await host.queryControl("once-more"), {
     items: [{ taskId: b.taskId, executionId: third.executionId, status: "done" }],
   });
+  await assert.rejects(host.queryControl(rerun.id), { statusCode: 404 });
   await assert.rejects(host.queryExecutions([b.executionId]), { statusCode: 404 });
-  assert.equal(runs.length, 8);
+  assert.deepEqual(runs.slice(6), ["main", "main"]);
 });
 
 await test("跨提交控制：拒绝不改变其他项，单独恢复、重放和共同停止按原选择生效", async () => {
@@ -108,11 +110,14 @@ await test("跨提交控制：拒绝不改变其他项，单独恢复、重放�
   await assert.rejects(host.controlExecutions({ ...pause, executionIds: [second, "missing"] }), { statusCode: 404 });
   assert.deepEqual((await inspect()).queue, queue);
   assert.equal((await host.query("B")).items[0].status, "queued");
-  assert.deepEqual((await host.controlExecutions(pause)).items.map(i => i.executionId), [second, parent]);
+  const paused = await host.controlExecutions(pause);
+  assert.deepEqual(paused.items.map(i => [i.executionId, i.status]), [[second, "paused"], [parent, "paused"]]);
   await host.controlExecutions({ id: "thaw", op: "resume", executionIds: [second] });
   host = await lab.restart();
   await assert.rejects(host.controlExecutions({ ...pause, op: "resume" }), { statusCode: 409 });
-  assert.deepEqual((await host.controlExecutions(pause)).items.map(i => i.status), ["queued", "paused"]);
+  await assert.rejects(host.controlExecutions({ ...pause, executionIds: [parent, second] }), { statusCode: 409 });
+  const replay = await host.controlExecutions(pause);
+  assert.deepEqual(replay.items.map(i => [i.executionId, i.status]), [[second, "queued"], [parent, "paused"]]);
   assert.equal((await host.queryExecutions([other])).items[0].status, "queued");
   await host.controlExecutions({ id: "stop", op: "stop", executionIds: [parent, child] });
   await host.manage("resume-limit", { name: "gpu" });
@@ -120,6 +125,8 @@ await test("跨提交控制：拒绝不改变其他项，单独恢复、重放�
   assert.deepEqual((await host.queryControl("stop")).items.map(i => [i.executionId, i.status]),
     [[parent, "cancelled"], [child, "cancelled"]]);
   assert.deepEqual(runs, ["other", "second"]);
+  await host.control("B", "cleanup");
+  await assert.rejects(host.queryControl(pause.id), { statusCode: 404 });
 });
 
 await test("插队只等指定计算：缺资源不抢跑，报告仍排队时回接，不解除手动暂停", async () => {
@@ -144,12 +151,17 @@ await test("插队只等指定计算：缺资源不抢跑，报告仍排队时�
   await assert.rejects(host.manage("activate", { ...activate, hold: { executionIds: [old], until: [manual] } }),
     { statusCode: 409 });
   assert.deepEqual(await host.query("N"), next);
-  await host.manage("activate", activate);
+  assert.equal((await host.query("A")).status, "queued");
+  assert.partialDeepStrictEqual(await host.manage("activate", activate), {
+    activation: { hold: { ...activate.hold, status: "waiting" } },
+  });
   assert.deepEqual((await inspect()).queue.entries.map(row => row.ref), queue.entries.map(row => row.ref));
   await host.controlExecutions({ id: "manual", op: "pause", executionIds: [manual] });
   host = await lab.restart();
   await host.manage("resume-limit", { name: "gpu" });
-  assert.deepEqual((await host.queryExecutions(executionIds)).items.map(i => i.status), ["paused", "paused"]);
+  const waiting = await host.queryExecutions(executionIds);
+  assert.deepEqual(waiting.items.map(i => [i.executionId, i.status, i.pausedBy]),
+    [[old, "paused", ["N"]], [manual, "paused", ["N"]]]);
   await host.manage("resume-limit", { name: "device" });
   await until(async () => (await host.query("A")).status === "done");
   assert.deepEqual(runs, ["main", "old"]);
@@ -169,7 +181,8 @@ await test("首个等待者退出后，移动仍有效的共享申请，不改�
   await host.manage("pause-limit", { name: "gpu" });
   const a = await host.submit("A", { run: { $shared: "X1" } });
   await host.submit("M", { tasks: [job("middle")] });
-  await host.submit("B", { run: { $shared: "X2" } });
+  const b = await host.submit("B", { run: { $shared: "X2" } });
+  assert.notEqual(a.items[0].taskId, b.items[0].taskId);
   await until(async () => (await inspect()).queue.entries.length === 2);
   await host.controlExecutions({ id: "detach", op: "stop", executionIds: [a.items[0].executionId] });
   await until(async () => (await host.query("A")).items[0].status === "cancelled");

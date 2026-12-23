@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { waiting as isWaiting } from "../vendor/scheduler-core/src/model.ts";
 import { State, type Change, type Commit, type Entry, type Ticket, type Uses, type QueuedUsage, type QueueRef,
   type Task as CoreTask } from "../vendor/scheduler-core/src/state.ts";
-import { Relations, type RelationObject, type RelationResult } from "../vendor/scheduler-core/src/relations.ts";
+import { Relations, type RelationObject, type RelationResult, type RelationSnapshot } from "../vendor/scheduler-core/src/relations.ts";
 import { nested } from "./bindings.ts";
 import { isStringArray, object, plainObject, type Admission, type CallStatus, type CallWaiter, type Dispatch, type Invocation,
   type Json, type Lease, readQuotas, type Quotas, type RecoveredCall, type Registry, type ResourcePolicy, type Schedule, type Task,
@@ -67,14 +67,30 @@ type Policy = ResourcePolicy & { limits: Quotas };
 type Batch = ReturnType<typeof compileResourcePolicy> & { policy: Policy };
 type Pool = { limit: number; used: number };
 type Position = Pick<Origin, "batchId" | "id">;
-type Control = { batchId: string; id?: string; source?: string; until?: readonly Position[]; remove?: boolean };
+type Control =
+  | { batchId: string; id?: string; remove?: boolean }
+  | (Position & { source: string; until: readonly Position[] });
 
 function scope(batchId: string, id?: string) {
   return JSON.stringify(id === undefined ? [batchId] : [batchId, id]);
 }
 
+function readSavedScope(at: string) {
+  let path: unknown;
+  try {
+    path = JSON.parse(at);
+  } catch (cause) {
+    throw new Error("调度快照控制位置无效：" + at, { cause });
+  }
+  if (!isStringArray(path) || (path.length !== 1 && path.length !== 2) || scope(path[0], path[1]) !== at) {
+    throw new Error("调度快照控制位置无效：" + at);
+  }
+  return path;
+}
+
 function position(at: string): Position {
-  const [batchId, id] = JSON.parse(at);
+  // 只解码 scope 生成、或恢复时已核对的具体项。工作 ID 不参与反解。
+  const [batchId, id]: [string, string] = JSON.parse(at);
   return { batchId, id };
 }
 
@@ -127,8 +143,8 @@ export function createScheduler(
   const batches = new Map<string, Batch>();
   const items = new Map<string, Item>();
   // 归属索引只认原调用。批次、位置与实际工作之间的需求和限制由内核保存。
-  const graph = snapshot ? Relations.restore(snapshot.relations) : new Relations();
   const locations = new Map<string, Set<string>>();
+  const graph = snapshot ? restoreRelations(snapshot.relations) : new Relations();
   const slots = new Map<string, string>();
   const owners = new Map<string, Set<string>>();
   let handoff: ((batchId: string, id: string) => void) | undefined;
@@ -185,24 +201,24 @@ export function createScheduler(
   function stage(batchId: string, tasks: readonly Task[], { relations }: Schedule) {
     const batch = scope(batchId);
     const add: CoreTask[] = tasks.map(() => ({ id: randomUUID(), requires: [unbound] }));
-    const keys = new Map(tasks.map(({ id }, i) => [id, add[i].id]));
-    const positions = tasks.map(({ id }, i) => {
-      const row: RelationObject = { id: scope(batchId, id), onDemand: true };
-      if (relations && Object.hasOwn(relations, id)) {
-        const relation = relations[id];
+    const positions: RelationObject[] = tasks.map(({ id }) => ({ id: scope(batchId, id), onDemand: true }));
+    if (relations) {
+      const keys = new Map(tasks.map(({ id }, i) => [id, add[i].id]));
+      for (const [i, { id }] of tasks.entries()) {
+        if (!Object.hasOwn(relations, id)) continue;
+        const relation = relations[id], row = positions[i];
         row.dependsOn = relation.dependsOn?.map(name => scope(batchId, name));
         row.observes = relation.observes?.map(name => scope(batchId, name));
         add[i].observes = Array.from(predecessors(relation), edge => keys.get(edge.id)!);
       }
-      return row;
-    });
+    }
+    const staged = state.edit({ add }, { preview: true });
     graph.edit({ add: [{ id: batch }, ...positions], needs: positions.map(({ id }) => ({ from: batch, to: id })) });
     locations.set(batchId, new Set(positions.map(row => row.id)));
-    const commit = state.edit({ add });
     for (const [i, { id, action }] of tasks.entries()) {
       register(add[i].id, { kind: "staged", batchId, id, action, path: [batchId, id] });
     }
-    publish(commit);
+    if (staged) publish(state.apply(staged));
   }
 
   function validatePlan(batchId: string, tasks: readonly Task[], { relations }: Schedule) {
@@ -231,15 +247,16 @@ export function createScheduler(
 
   // 业务前置始终引用原位置。只给仍在队的后继交付本次变化的一条排位边；
   // 两个前置共享同一申请时按次数增减，不复制整列，也不用保存第二份边来源表。
-  function bindOrder(at: string, prior: string, replace?: string, detach = false) {
+  function bindOrder(at: string, prior: string, change: { kind: "merge"; target?: string } | { kind: "detach" }) {
+    const replace = change.kind === "merge" ? change.target : undefined;
     const update = [];
     for (const next of graph.successors(at)) {
       const id = slots.get(next);
       if (id) update.push({ id, observes: { remove: [prior], ...(replace && { add: [replace] }) } });
     }
-    if (detach && !update.length) return;
-    const commit = state.edit({ update, remove: detach ? [] : [prior] });
-    if (!detach) unregister(prior);
+    if (change.kind === "detach" && !update.length) return;
+    const commit = state.edit({ update, remove: change.kind === "merge" ? [prior] : [] });
+    if (change.kind === "merge") unregister(prior);
     publish(commit);
   }
 
@@ -301,22 +318,20 @@ export function createScheduler(
     const at = scope(batchId, id);
     if (!graph.has(at)) {
       const add: RelationObject[] = graph.has(batch) ? [] : [{ id: batch }];
-      if (id !== undefined) {
-        add.push({ id: at, onDemand: true });
-        include(locations, batchId, at);
-      }
+      if (id !== undefined) add.push({ id: at, onDemand: true });
       graph.edit({ add, needs: id === undefined ? [] : [{ from: batch, to: at }] });
+      if (id !== undefined) include(locations, batchId, at);
     }
     return at;
   }
 
-  function watch({ callId: key, parent, path, signal, root }: CallWaiter) {
-    const from = parent ?? ensureScope(path[0], path[1]);
+  function watch({ callId: key, parentCallId, path, signal, root }: CallWaiter) {
+    const from = parentCallId ?? ensureScope(path[0], path[1]);
     const need = { from, to: key, ...(!root && { source: JSON.stringify(path) }) };
     const slot = root && slots.get(from);
     if (slot && slot !== key) {
       const status = state.get(key)?.status;
-      bindOrder(from, slot, status && isWaiting(status) ? key : undefined);
+      bindOrder(from, slot, { kind: "merge", target: status && isWaiting(status) ? key : undefined });
     }
     const add = graph.has(key) ? [] : [{ id: key, onDemand: true }];
     permissions(graph.edit({ add, needs: [need] }).changed);
@@ -331,7 +346,7 @@ export function createScheduler(
       if (status && status !== "running" && !isWaiting(status)) {
         permissions(graph.edit({ remove: [key] }).changed);
       } else if (graph.has(from)) {
-        if (root && signal.aborted && status && isWaiting(status)) bindOrder(from, key, undefined, true);
+        if (root && signal.aborted && status && isWaiting(status)) bindOrder(from, key, { kind: "detach" });
         permissions(graph.edit({ needs: [{ ...need, remove: true }] }).changed);
         if (!status && !graph.needers(key).length) graph.edit({ remove: [key] });
       }
@@ -391,6 +406,36 @@ export function createScheduler(
     }
   }
 
+  function restoreRelations(input: unknown) {
+    const restored = Relations.restore(input);
+    // 内核已经逐项解析并核对过原快照。这里只校验 JR 分配的身份和来源，不再复制整张图。
+    const { add, holds } = input as RelationSnapshot;
+    for (const { id, onDemand, dependsOn, observes } of add) {
+      if (!id.startsWith("[")) {
+        if (!onDemand || dependsOn || observes) throw new Error("调度快照工作必须由位置按需发起：" + id);
+        continue;
+      }
+      const [batchId, itemId] = readSavedScope(id);
+      if (itemId === undefined) {
+        if (onDemand || dependsOn || observes) throw new Error("调度快照批次应独立发起：" + id);
+      } else {
+        if (!onDemand || !restored.has(scope(batchId))) throw new Error("调度快照位置缺少原批次：" + id);
+        include(locations, batchId, id);
+      }
+    }
+    for (const { id, source, until } of holds) {
+      if (id.startsWith("[")) {
+        if (source === "manual" && !until) continue;
+        if (until && source.startsWith(":") && readSavedScope(id).length === 2) {
+          const conditions = locations.get(source.slice(1));
+          if (conditions && until.every(at => conditions.has(at))) continue;
+        }
+      }
+      throw new Error("调度快照限制来源或解除条件无效：" + id);
+    }
+    return restored;
+  }
+
   if (snapshot) {
     const { policies, entries, staged } = snapshot;
     if (!Array.isArray(policies) || !Array.isArray(entries) || !Array.isArray(staged)) {
@@ -410,13 +455,6 @@ export function createScheduler(
         if (quotas[name]?.limit !== n) throw new Error("调度快照批次上限不一致");
       }
       batches.set(row.batchId, batch);
-    }
-    for (const { id, onDemand } of graph.snapshot().add) {
-      if (!id.startsWith("[")) continue;
-      const path: unknown = JSON.parse(id);
-      if (!isStringArray(path) || ![1, 2].includes(path.length) || !!onDemand !== (path.length === 2)
-        || scope(path[0], path[1]) !== id) throw new Error("调度快照控制位置无效");
-      if (path.length === 2) include(locations, path[0], id);
     }
     for (const row of entries) {
       if (!object(row) || typeof row.key !== "string") throw new Error("调度快照调用格式错误");
@@ -1197,19 +1235,22 @@ export function createScheduler(
   }
 
   function constraints(rows: readonly Control[]) {
-    return { holds: rows.map(({ batchId, id, source, until, remove }) => ({
-      id: scope(batchId, id), source: source === undefined ? "manual" : ":" + source,
-      ...(until && { until: until.map(ref => scope(ref.batchId, ref.id)) }), ...(remove && { remove }),
-    })) };
+    return { holds: rows.map(row => {
+      const id = scope(row.batchId, row.id);
+      if ("source" in row) return { id, source: ":" + row.source, until: row.until.map(ref => scope(ref.batchId, ref.id)) };
+      return { id, source: "manual", remove: row.remove };
+    }) };
   }
 
-  function control(rows: readonly Control[]) {
+  function control(rows: readonly Control[], { revision }: { revision?: number } = {}) {
     expireDue();
+    if (revision !== undefined && revision !== state.revision) throw new Error("队列修订已变化，请重新 inspect");
     permissions(graph.edit(constraints(rows)).changed);
   }
 
   function manual(batchId: string, id: string | undefined, remove: boolean) {
-    ensureScope(batchId, id);
+    if (remove && !graph.has(scope(batchId, id))) return;
+    if (!remove) ensureScope(batchId, id);
     control([{ batchId, id, remove }]);
   }
 

@@ -60,7 +60,10 @@ export function isUnsettledCall(status: unknown) {
   return status === "queued" || status === "running" || status === "unconfirmed";
 }
 
-export type CallWaiter = Pick<Invocation, "callId" | "path" | "signal"> & { root: boolean; parent?: string };
+export type CallWaiter = Pick<Invocation, "callId" | "path" | "signal"> & (
+  | { root: true; parentCallId?: never }
+  | { root: false; parentCallId?: string }
+);
 export type RecoveredCall = Pick<Invocation, "callId" | "path" | "action" | "rejectQueued"> & {
   version: string; status: CallStatus;
 };

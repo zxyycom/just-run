@@ -3,17 +3,23 @@ import { readSelection } from "./host-control.ts";
 import type { QueueReference } from "./scheduler.ts";
 
 export const queueVersion = 2;
-export type PauseScope = { batchId: string; submissionId: string; items: string[] };
-type Pause = PauseScope & { status: "waiting" | "released" };
-export type HoldScope = { executionIds: string[]; until: string[] };
-type Waiting = { pause?: PauseScope; hold?: HoldScope };
+type PauseScope = { batchId: string; submissionId: string; items: string[] };
+type HoldScope = { executionIds: string[]; until: string[] };
+export type WaitScope = PauseScope | HoldScope;
+type Release = { status: "waiting" | "released" };
+type Active = { status: "active"; intentDigest: string };
 export type Activation =
   | { status: "held" }
-  | { status: "active"; intentDigest: string; queueRevision?: number; pause?: Pause; hold?: HoldScope & Pick<Pause, "status"> };
+  | (Active & { queueRevision?: number; pause?: never; hold?: never })
+  | (Active & { queueRevision: number; pause: PauseScope & Release; hold?: never })
+  | (Active & { queueRevision: number; hold: HoldScope & Release; pause?: never });
 
 export type HostedReference = QueueReference & { submissionId: string };
 type Move = { target: HostedReference } & ({ before: HostedReference } | { after: HostedReference });
-type QueueChange = Waiting & { revision: number; move?: Move[] };
+type QueueChange = { revision: number } & (
+  | { move: Move[]; byRequest: boolean; scope?: WaitScope }
+  | { move?: never; byRequest: false; scope: WaitScope }
+);
 
 function identifier(value: unknown, field: string) {
   if (typeof value !== "string" || !value || value.trim() !== value) throw new Error(field + " 需要非空标识");
@@ -25,7 +31,7 @@ function isRevision(value: unknown): value is number {
 }
 
 // 同一个范围用于激活请求和重启回接；waiting / released 只能来自宿主保存的记录。
-function readScope(value: unknown): PauseScope {
+function readPause(value: unknown): PauseScope {
   if (!plainObject(value) || Object.keys(value).some(key => !["batchId", "submissionId", "items"].includes(key))) {
     throw new Error("pause 需要 batchId、submissionId 和 items");
   }
@@ -37,7 +43,7 @@ function readScope(value: unknown): PauseScope {
   return { batchId, submissionId, items };
 }
 
-function readHold(value: unknown): HoldScope {
+export function readHold(value: unknown): HoldScope {
   if (!plainObject(value) || Object.keys(value).some(key => key !== "executionIds" && key !== "until")) {
     throw new Error("hold 需要 executionIds 和 until");
   }
@@ -60,14 +66,14 @@ function readReference(value: unknown): HostedReference {
 
 export function readQueueChange(input: Record<string, unknown>): QueueChange {
   const { revision, move } = input;
-  if ("queueVersion" in input && (input.queueVersion !== queueVersion || move === undefined)) {
+  const byRequest = "queueVersion" in input;
+  if (byRequest && (input.queueVersion !== queueVersion || move === undefined)) {
     throw new Error("queueVersion 只接受配合 move 的版本 2");
   }
   if (!isRevision(revision)) throw new Error("revision 需要非负安全整数");
   if ("pause" in input && "hold" in input) throw new Error("pause 和 hold 只能指定一个");
-  const pause = "pause" in input ? readScope(input.pause) : undefined;
-  const hold = "hold" in input ? readHold(input.hold) : undefined;
-  if ((pause || hold) && move === undefined) return { revision, pause, hold };
+  const scope = "pause" in input ? readPause(input.pause) : "hold" in input ? readHold(input.hold) : undefined;
+  if (scope && move === undefined) return { revision, byRequest: false, scope };
   if (!Array.isArray(move) || !move.length) throw new Error("move 需要非空的相对移动数组");
   const targets = new Set<string>();
   const moves = Array.from(move, (row: unknown): Move => {
@@ -79,7 +85,7 @@ export function readQueueChange(input: Record<string, unknown>): QueueChange {
     targets.add(target.key);
     return "before" in row ? { target, before: readReference(row.before) } : { target, after: readReference(row.after) };
   });
-  return { revision, move: moves, pause, hold };
+  return { revision, move: moves, byRequest, scope };
 }
 
 export function readActivation(value: unknown, revision: unknown): Activation {
@@ -99,6 +105,6 @@ export function readActivation(value: unknown, revision: unknown): Activation {
   const { status: progress, ...scope } = reason;
   if (progress !== "waiting" && progress !== "released") throw new Error("插队回接状态无效");
   return hold === undefined
-    ? { status, intentDigest, queueRevision, pause: { ...readScope(scope), status: progress } }
+    ? { status, intentDigest, queueRevision, pause: { ...readPause(scope), status: progress } }
     : { status, intentDigest, queueRevision, hold: { ...readHold(scope), status: progress } };
 }

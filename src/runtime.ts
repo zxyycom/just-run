@@ -768,7 +768,9 @@ export function createRuntime(
         if (state.status === "unconfirmed") throw new UnconfirmedCall(location + "：调用结果待核对，不能重新发起调用");
         if (active.has(record) || state.status === "queued" || state.status === "running") {
           // 先登记需求再开工。求键时尚无父调用，位置本身提出需求；组合子批只报告直接父调用。
-          const leave = dispatch?.watch?.({ callId: record.callId, parent: ancestors.at(-1)?.callId, path, signal, root });
+          const leave = dispatch?.watch?.({
+            callId: record.callId, path, signal, ...(root ? { root } : { root, parentCallId: ancestors.at(-1)?.callId }),
+          });
           try {
             const work = join(record, signal, child => execute(record, child));
             if (linked && checkpoint) return (await Promise.all([work, save()]))[0];

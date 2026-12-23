@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mock } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { asJson } from "../src/bindings.ts";
-import { compose, object, type Binding, type Json, type Task } from "../src/model.ts";
+import { compose, object, type Admission, type Binding, type Json, type Task } from "../src/model.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { createScheduler } from "../src/scheduler.ts";
 
@@ -153,6 +153,8 @@ async function lateDemand() {
   const queue = createScheduler({ immediate: 1, nested: 1, queued: 1 });
   const entered = Promise.withResolvers<void>();
   const proceed = Promise.withResolvers<void>();
+  const leaf = Promise.withResolvers<void>();
+  const attempts: Admission[] = [];
   const events: string[] = [];
   const runtime = createRuntime(new Map<string, Binding>([
     ["work", { version: "1", slots: ["/child"], plugin: {
@@ -162,36 +164,61 @@ async function lateDemand() {
         entered.resolve();
         await proceed.promise;
         assert(object(input));
-        const immediate = ctx.setUsage({ immediate: 1 });
-        assert(!immediate.ok && immediate.paused);
+        attempts.push(ctx.setUsage({ immediate: 1 }));
         await Promise.all([ctx.call(input.child), ctx.requestUsage({ queued: 1 }, { id: "later" })]);
         events.push("grant");
         return null;
       },
     } }],
-    ["leaf", { version: "1", uses: { nested: 1 }, plugin: { default() { events.push("leaf"); return null; } } }],
+    ["leaf", { version: "1", uses: { nested: 1 }, plugin: {
+      default() { events.push("leaf"); leaf.resolve(); return null; },
+    } }],
   ]), [], queue);
   const task = { ...job("p"), input: { child: { $leaf: null } } };
-  const first = runtime.run([task], "A");
-  await entered.promise;
-  queue.pause("A", "p");
-  proceed.resolve();
-  await setImmediate();
-  assert.deepEqual(queue.usage(), { immediate: 0, nested: 0, queued: 0 });
-  assert.deepEqual(queue.admissionQueue().entries.map(row => row.status), ["paused", "paused"]);
-  queue.pauseLimit("queued", true);
+  const owner = new AbortController();
   const stop = new AbortController();
-  const peer = assert.rejects(runtime.run([task], "B", stop.signal), /取消/);
-  await setImmediate();
-  assert.deepEqual(events, ["parent", "leaf"], "B 后加入也能支持已有子调用");
-  stop.abort();
-  await peer;
-  queue.pauseLimit("queued", false);
-  await setImmediate();
-  assert.equal(queue.usageRequests()[0].status, "paused", "B 退出后只剩暂停中的 A");
-  queue.resume("A", "p");
-  await first;
-  assert.deepEqual(events, ["parent", "leaf", "grant"]);
+  const first = runtime.run([task], "A", owner.signal);
+  let peer: Promise<void> | undefined;
+  try {
+    await entered.promise;
+    // 当前有需求时，工作误存为独立发起也能得到相同许可；恢复必须拒绝这种快照。
+    const running = queue.snapshot();
+    const work = running.relations.add.find(row => row.id === running.entries[0].key);
+    assert(work?.onDemand);
+    assert.equal(createScheduler({}, running).isPaused("A", "p"), false);
+    delete work.onDemand;
+    assert.throws(() => createScheduler({}, running), /调度快照工作/);
+
+    queue.pause("A", "p");
+    const paused = queue.snapshot();
+    assert(createScheduler({}, paused).isPaused("A", "p"));
+    paused.relations.holds[0].source = "unknown";
+    assert.throws(() => createScheduler({}, paused), /调度快照限制/);
+    proceed.resolve();
+    const signal = AbortSignal.timeout(3000);
+    while (queue.admissionQueue().entries.length < 2) await setImmediate(undefined, { signal });
+    assert.partialDeepStrictEqual(attempts, [{ ok: false, paused: true }]);
+    assert.deepEqual(events, ["parent"]);
+    assert.deepEqual(queue.usage(), { immediate: 0, nested: 0, queued: 0 });
+    assert.deepEqual(queue.admissionQueue().entries.map(row => row.status), ["paused", "paused"]);
+    queue.pauseLimit("queued", true);
+    peer = assert.rejects(runtime.run([task], "B", stop.signal), /取消/);
+    await leaf.promise;
+    assert.deepEqual(events, ["parent", "leaf"], "B 后加入也能支持已有子调用");
+    stop.abort();
+    await peer;
+    queue.pauseLimit("queued", false);
+    assert.equal(queue.usageRequests()[0].status, "paused", "B 退出后只剩暂停中的 A");
+    queue.resume("A", "p");
+    await first;
+    assert.deepEqual(events, ["parent", "leaf", "grant"]);
+  } finally {
+    proceed.resolve();
+    stop.abort();
+    owner.abort();
+    await Promise.allSettled([first, peer]);
+    await runtime.drain();
+  }
 }
 
 async function cancelQueued() {
@@ -253,10 +280,20 @@ async function recoverRequest() {
   mock.timers.enable({ apis: ["Date"], now: saved.deadlines.claim - 1 });
   try {
     const delayed = createScheduler({}, saved);
+    const controlled = createScheduler({}, saved);
     assert.equal(delayed.inspect()[0].request?.status, "paused");
+    const { revision } = controlled.admissionQueue();
     mock.timers.tick(1);
     delayed.setLimit("memory", 0);
     assert.equal(delayed.inspect()[0].request?.status, "cancelled", "截止时刻先撤销，降额不能改判超限");
+
+    // 独立副本中，control 自己兑现超时。按兑现前的修订不得新增暂停来源。
+    const targets = [{ batchId: "A", id: "job" }];
+    assert.throws(() => controlled.control(targets, { revision }), /修订/);
+    assert.equal(controlled.usageRequests()[0].status, "cancelled");
+    assert.equal(controlled.isPaused("A", "job"), false);
+    controlled.control(targets, { revision: controlled.revision });
+    assert(controlled.isPaused("A", "job"));
   } finally {
     mock.timers.reset();
   }

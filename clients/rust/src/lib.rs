@@ -69,6 +69,8 @@ impl std::error::Error for Error {}
 pub struct Receipt {
     pub job: Job,
     pub status: Status,
+    pub task_id: Option<String>,
+    pub execution_id: Option<String>,
     pub result: Option<Value>,
 }
 
@@ -215,6 +217,7 @@ impl Client {
             .map(|(action, input)| body(id, action, input))
             .transpose()
             .map_err(error)?;
+        let mut execution_id = None;
         loop {
             if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
                 return Err(error(Kind::Interrupted));
@@ -222,10 +225,14 @@ impl Client {
             let receipt = self
                 .exchange(id, deadline, data.as_deref(), submit.map(|s| s.0))
                 .map_err(error)?;
+            if execution_id.is_some() && receipt.execution_id != execution_id {
+                return Err(error(Kind::Identity));
+            }
             let left = remaining(deadline).map_err(error)?;
             if !wait || !matches!(receipt.status, Status::Queued | Status::Running) {
                 return Ok(receipt);
             }
+            execution_id = receipt.execution_id;
             if data.take().is_none() {
                 thread::sleep(left.min(Duration::from_millis(250)));
             }
@@ -300,10 +307,21 @@ impl Client {
         {
             return Err(Kind::Identity);
         }
+        let (task_id, execution_id) = match (item.get("taskId"), item.get("executionId")) {
+            (None, None) if health["executionControl"] != 1 => (None, None),
+            (Some(Value::String(task)), Some(Value::String(execution)))
+                if valid_id(task) && valid_id(execution) =>
+            {
+                (Some(task.clone()), Some(execution.clone()))
+            }
+            _ => return Err(Kind::Protocol),
+        };
         let result = (status == Status::Done).then(|| reply["items"][0]["result"].take());
         Ok(Receipt {
             job: self.job(id),
             status,
+            task_id,
+            execution_id,
             result,
         })
     }

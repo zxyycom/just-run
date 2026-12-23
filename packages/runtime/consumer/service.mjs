@@ -53,12 +53,17 @@ try {
   await assert.rejects(client.call("unsure", null, { id: "unsure" }), { id: "unsure", status: "unconfirmed" });
   const paused = await client.submit("held", null, { id: "paused" });
   assert.equal(paused.status, "queued");
+  assert.equal(typeof paused.items[0].taskId, "string");
+  assert.equal(typeof paused.items[0].executionId, "string");
   const response = await fetch("http://" + connect + "/jobs/paused/pause", {
     method: "POST", headers: { Authorization: "Bearer " + process.env.JR_TEST_TOKEN, "Content-Type": "application/json" },
     body: "{}", signal: AbortSignal.timeout(6000),
   });
   assert.equal(response.status, 200);
   await response.body.cancel();
+  const same = (await other.query(paused.id)).items[0];
+  assert.equal(same.taskId, paused.items[0].taskId);
+  assert.equal(same.executionId, paused.items[0].executionId);
   await assert.rejects(client.call("held", null, { id: "paused" }), { status: "paused" });
 
   const cancel = new AbortController();

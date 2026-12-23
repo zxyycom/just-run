@@ -41,6 +41,8 @@ class Receipt:
     job: Job
     status: Status
     result: Json = field(default=None, repr=False)
+    task_id: str | None = None
+    execution_id: str | None = None
 
 
 class Error(Exception):
@@ -174,7 +176,7 @@ def _response(conn: http.HTTPConnection, job: Job, *, probe: bool = False) -> di
                     job, http_status=code)
 
 
-def _receipt(job: Job, data: dict[str, Json], action: str | None) -> Receipt:
+def _receipt(job: Job, data: dict[str, Json], action: str | None, identities: bool) -> Receipt:
     items = data.get("items")
     if (data.get("id") != job.id or not isinstance(items, list) or len(items) != 1
             or not isinstance(items[0], dict) or items[0].get("id") != "default"):
@@ -186,7 +188,14 @@ def _receipt(job: Job, data: dict[str, Json], action: str | None) -> Receipt:
         raise Error("protocol", job)
     if action is not None and item.get("action", action) != action:
         raise Error("identity", job)
-    return Receipt(job, status, item.get("result") if status == Status.DONE else None)
+    task_id, execution_id = item.get("taskId"), item.get("executionId")
+    if identities or "taskId" in item or "executionId" in item:
+        if (not isinstance(task_id, str) or not _ID.fullmatch(task_id)
+                or not isinstance(execution_id, str) or not _ID.fullmatch(execution_id)):
+            raise Error("protocol", job)
+    else:
+        task_id = execution_id = None
+    return Receipt(job, status, item.get("result") if status == Status.DONE else None, task_id, execution_id)
 
 
 @dataclass(frozen=True)
@@ -263,7 +272,7 @@ class Client:
                 if data is not None:
                     headers["Content-Type"] = "application/json"
                 conn.request("GET" if data is None else "PUT", "/jobs/" + job.id, data, headers)
-                receipt = _receipt(job, _response(conn, job), action)
+                receipt = _receipt(job, _response(conn, job), action, health.get("executionControl") == 1)
                 if expired or time.monotonic() >= deadline:
                     raise Error("timeout", job)
                 return receipt
@@ -294,11 +303,15 @@ class Client:
     def query(self, id: str) -> Receipt:
         return self._exchange(self._job(id), time.monotonic() + self.timeout)
 
-    def _poll(self, job: Job, deadline: float, cancel: Event | None, action: str | None) -> Receipt:
+    def _poll(self, job: Job, deadline: float, cancel: Event | None, action: str | None,
+              execution_id: str | None = None) -> Receipt:
         while True:
             if cancel is not None and cancel.is_set():
                 raise Error("interrupted", job)
             receipt = self._exchange(job, deadline, action=action)
+            if execution_id is not None and receipt.execution_id != execution_id:
+                raise Error("identity", job)
+            execution_id = receipt.execution_id
             if receipt.status not in (Status.QUEUED, Status.RUNNING):
                 return receipt
             delay = max(0, min(0.25, deadline - time.monotonic()))
@@ -317,7 +330,7 @@ class Client:
         deadline = time.monotonic() + self.timeout
         receipt = self._submit(id, action, value, deadline)
         if receipt.status in (Status.QUEUED, Status.RUNNING):
-            receipt = self._poll(receipt.job, deadline, None, action)
+            receipt = self._poll(receipt.job, deadline, None, action, receipt.execution_id)
         if receipt.status != Status.DONE:
             raise Error("business", receipt.job, status=receipt.status)
         return receipt.result

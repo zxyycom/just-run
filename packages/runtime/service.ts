@@ -13,9 +13,10 @@ type Options = { id?: string; signal?: AbortSignal };
 type Job = { action: string; input: Json; wait: boolean };
 type Status = CallStatus | "paused";
 type Unfinished = Exclude<Status, "done">;
-export type Receipt = { id: string } & (
-  | { status: "done"; items: [{ id: "default"; status: "done"; result: Json }] }
-  | { status: Unfinished; items: [{ id: "default"; status: Unfinished; error?: string }] }
+type Item = { id: "default"; taskId?: string; executionId?: string };
+export type Receipt = { id: string; submissionId?: string } & (
+  | { status: "done"; items: [Item & { status: "done"; result: Json }] }
+  | { status: Unfinished; items: [Item & { status: Unfinished; error?: string }] }
 );
 export interface Service extends Runtime {
   readonly target: string;
@@ -98,7 +99,7 @@ export async function connectService(target: string | Target): Promise<Service> 
       check(value);
       if (job?.wait && jobPending(value.status)) {
         stage = "wait";
-        value = await client.wait(id, signal, check);
+        value = await client.wait(id, signal, check, value.submissionId);
         check(value);
       }
       return value;

@@ -55,7 +55,8 @@ fn main() {
     let output = reply
         .map(|r| {
             check(&r.job);
-            json!({"status":format!("{:?}", r.status).to_lowercase(),"result":r.result})
+            json!({"status":format!("{:?}", r.status).to_lowercase(),"result":r.result,
+                "taskId":r.task_id, "executionId": r.execution_id})
         })
         .unwrap_or_else(error);
     println!("{output}");

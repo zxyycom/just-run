@@ -8,7 +8,7 @@
     "activation": {
       "type": "object",
       "required": ["status"],
-      "dependencies": { "pause": ["queueRevision"] },
+      "dependencies": { "pause": ["queueRevision"], "hold": ["queueRevision"] },
       "if": { "properties": { "status": { "const": "active" } } },
       "then": { "required": ["intentDigest"] },
       "else": { "maxProperties": 1 },
@@ -16,6 +16,15 @@
         "status": { "enum": ["held", "active"] },
         "intentDigest": { "type": "string", "minLength": 1 },
         "queueRevision": { "type": "integer", "minimum": 0 },
+        "hold": {
+          "type": "object",
+          "required": ["executionIds", "until", "status"],
+          "properties": {
+            "executionIds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+            "until": { "$ref": "#/properties/activation/properties/hold/properties/executionIds" },
+            "status": { "enum": ["waiting", "released"] }
+          }
+        },
         "pause": {
           "type": "object",
           "required": ["batchId", "submissionId", "items", "status"],
@@ -28,16 +37,21 @@
         }
       }
     },
-    "status": { "enum": ["queued", "running", "paused", "done", "failed", "cancelled", "unconfirmed"] },
+    "status": { "$ref": "#/properties/items/items/properties/status" },
     "items": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "required": ["id", "status"],
+        "dependencies": { "taskId": ["executionId"], "executionId": ["taskId"] },
         "properties": {
           "id": { "type": "string", "minLength": 1 },
-          "status": { "$ref": "#/properties/status" },
+          "taskId": { "type": "string", "minLength": 1 },
+          "executionId": { "type": "string", "minLength": 1 },
+          "batchId": { "type": "string", "minLength": 1 },
+          "submissionId": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["queued", "running", "paused", "done", "failed", "cancelled", "unconfirmed"] },
           "pausedBy": { "type": "array", "items": { "type": "string", "minLength": 1 } },
           "result": true,
           "error": { "type": "string" }

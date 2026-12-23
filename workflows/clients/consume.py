@@ -27,7 +27,8 @@ try:
     else:
         raise ValueError("unknown test operation")
     job = receipt.job
-    result = {"status": receipt.status, "result": receipt.result}
+    result = {"status": receipt.status, "result": receipt.result,
+              "taskId": receipt.task_id, "executionId": receipt.execution_id}
 except Error as error:
     print(repr(error), file=sys.stderr)
     job = error.job

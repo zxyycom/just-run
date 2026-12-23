@@ -241,13 +241,15 @@ try {
     const other = lang === "py" ? "rs" : "py";
     const { id } = await consume(lang, connection, "demo");
     assert.equal(id, lang === "py" ? "python-quit" : "rust-quit");
-    assert.deepEqual(await consume(other, connection, "wait", id), { status: "done", result: 2 });
+    assert.partialDeepStrictEqual(await consume(other, connection, "wait", id), { status: "done", result: 2 });
 
     const job = "cross-" + lang;
     const before = lang === "py" ? 0 : (await calls()).length;
     const receipt = await consume(lang, connection, "submit", job, "echo", value);
     assert(["queued", "running", "done"].includes(String(receipt.status)));
-    assert.deepEqual(await consume(other, connection, "wait", job), { status: "done", result: value });
+    const { taskId, executionId } = receipt;
+    assert(typeof taskId === "string" && typeof executionId === "string" && taskId !== executionId);
+    assert.deepEqual(await consume(other, connection, "wait", job), { status: "done", result: value, taskId, executionId });
     assert.deepEqual(await consume(other, connection, "call", job, "echo", value), { result: value });
     assert.equal((await consume(lang, connection, "submit", job, "echo", "sensitive-test-data")).kind, "conflict");
     assert.equal((await consume(lang, connection, "query", "missing")).kind, "not_found");
@@ -258,7 +260,7 @@ try {
 
     const interrupted = "lost-" + lang;
     assert.equal((await consume(lang, lost, "call", interrupted, "echo", null)).kind, "transport");
-    assert.deepEqual(await consume(other, lost, "wait", interrupted), { status: "done", result: null });
+    assert.partialDeepStrictEqual(await consume(other, lost, "wait", interrupted), { status: "done", result: null });
     assert.deepEqual((await calls()).slice(before), [value, null]);
 
     const held = "held-" + lang;

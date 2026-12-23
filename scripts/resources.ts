@@ -19,7 +19,8 @@ const guides = [
   "docs/plugins/native-processes.md",
   "docs/distribution/build.md", "docs/distribution/resources.md", "docs/distribution/standalone.md",
   "docs/distribution/composition.md", "docs/distribution/package.md",
-  "docs/hosting/batches.md", "docs/hosting/files.md", "docs/hosting/limits.md", "docs/hosting/management.md",
+  "docs/hosting/batches.md", "docs/hosting/executions.md", "docs/hosting/files.md", "docs/hosting/limits.md",
+  "docs/hosting/management.md",
   "docs/hosting/queue.md", "docs/hosting/events.md", "docs/hosting/recovery.md",
   "docs/service/instances.md", "docs/service/attachments.md", "docs/service/clients.md",
   "packages/runtime/README.md",
@@ -109,7 +110,8 @@ export async function prepare({ version }: { version: string }) {
   return documents("", guides, {
     ...Object.fromEntries(files.map(file => [file, "./" + file])),
     [manifest]: { content: cli.toString() },
-    ...await bundledActions("plugins/just-run/service", version, ["request", "query"]),
+    ...await bundledActions("plugins/just-run/service", version,
+      ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),
     ...await bundledActions("plugins/events", version),
     ...await bundledActions("plugins/time", version),
   });

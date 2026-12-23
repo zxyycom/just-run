@@ -9,10 +9,13 @@ import { dirname, join, resolve } from "node:path";
 import { buffer as readBuffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import receiptSchema from "../plugins/just-run/service/receipt.schema.json" with { type: "json" };
 import { validator } from "../plugins/schema/index.ts";
 import { fingerprint } from "./blobs.ts";
 import { readDocument } from "./config.ts";
+import { isExecutionOp, readControl, readSelection, validId, type Control } from "./host-control.ts";
+import { queueVersion, readQueueChange } from "./host-queue.ts";
 import type { Resolvers } from "./inputs.ts";
 import { object, type Json } from "./model.ts";
 import { parseJson, parseRequest, requestRoot } from "./request.ts";
@@ -58,13 +61,13 @@ export async function localCredentials(config: string, state: unknown, url: URL)
     .update(JSON.stringify([url.origin, target, instance, challenge])).digest("hex");
 }
 
-export function validId(id: unknown): id is string {
-  return typeof id === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/.test(id);
-}
+export { validId };
 
 export function checkId(id: string) {
   if (!validId(id)) throw new Error("提交号限 1–128 位字母数字、-、_ 或非首位的点");
 }
+
+export type ExecutionControl = Omit<Control, "results">;
 
 export function checkDigest(digest: string) {
   if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) throw new Error("文件摘要无效");
@@ -153,12 +156,20 @@ function mayUseLocalInputs(value: Json): boolean {
     key === "$file" || key === "$library" || key === "$eagle" || mayUseLocalInputs(value[key]));
 }
 
-export function jobError(id: string, cause: unknown) {
+export function jobError(id: string, cause: unknown, kind: "提交号" | "操作号" = "提交号") {
   if (cause instanceof Error && "id" in cause && cause.id === id) return cause;
   const message = cause instanceof Error ? cause.message : "调度器调用失败";
-  const error = Object.assign(new Error("提交号 " + id + "：" + message, { cause }), { id });
+  const error = Object.assign(new Error(kind + " " + id + "：" + message, { cause }), { id });
   if (object(cause) && typeof cause.statusCode === "number") Object.assign(error, { statusCode: cause.statusCode });
   return error;
+}
+
+// 探活和补件不代表作业或控制已发；只有发出 PUT 且未获明确拒绝才是受理不明。
+function acceptanceError(kind: "提交号" | "操作号", id: string, cause: unknown, dispatched: boolean) {
+  const rejected = !dispatched || (object(cause) && cause.rejected === true);
+  const error = jobError(id, cause, kind);
+  if (!rejected) error.message += "；受理不明，请重新连接原实例按原号查询，勿重复提交";
+  return Object.assign(error, { submission: rejected ? "rejected" : "unknown" });
 }
 
 export async function openClient(
@@ -229,6 +240,8 @@ export async function openClient(
     }
     instance ??= health.instance;
     return { service: health.service, version: health.version, instance, admin: health.admin,
+      ...(health.executionControl === 1 && { executionControl: 1 }),
+      ...(health.queueVersion === queueVersion && { queueVersion }),
       ...(local && health.admin && object(health.host) && { host: health.host }),
       ...(health.admin && object(health.idle) && { idle: health.idle }) };
   }
@@ -388,18 +401,55 @@ export async function openClient(
     }
   }
 
+  function requireExecutions() {
+    if (health.executionControl !== 1) throw new Error("该服务不支持执行控制，请核对原服务的 executionControl 能力");
+  }
+
+  // 同一份逐项结果用于查单和跨提交选择。旧 v1 可缺少执行身份，不替它补造。
+  function checkItems(response: http.IncomingMessage, items: Json[], selected?: Partial<ExecutionControl>) {
+    const ids = selected?.executionIds;
+    if (ids && items.length !== ids.length) throw protocolError(response, "执行回执与所选目标数量不符");
+    const originals = selected?.op === "rerun" ? new Set(ids) : undefined;
+    const seen = new Set<string>();
+    for (const [index, item] of items.entries()) {
+      if (!object(item) || (selected && (!validId(item.batchId) || !validId(item.submissionId)))) {
+        throw protocolError(response, "执行回执缺少原提交身份");
+      }
+      if (selected || health.executionControl === 1 || "executionId" in item) {
+        if (!validId(item.taskId) || !validId(item.executionId) || seen.has(item.executionId)) {
+          throw protocolError(response, "回执中的任务或执行身份无效");
+        }
+        if (ids && (originals ? originals.has(item.executionId) : item.executionId !== ids[index])) {
+          throw protocolError(response, "执行回执与所选目标不符");
+        }
+        seen.add(item.executionId);
+      }
+      if (token && typeof item.error === "string") item.error = diagnostic(item.error);
+    }
+  }
+
   // 提交回执也必须在进入等待前核对，不能用下一次成功的查询掩盖错号或缺项。
   async function receipt(id: string, response: http.IncomingMessage) {
     const value = await json(response);
     const valid = validator(receiptSchema, "批次回执");
-    if (response.statusCode !== 200 || !object(value) || value.id !== id || !valid?.(value)) {
+    if (response.statusCode !== 200 || !object(value) || value.id !== id || !Array.isArray(value.items)
+        || (health.executionControl === 1 && !validId(value.submissionId)) || !valid?.(value)) {
       throw protocolError(response, "调度器返回的回执不完整或提交号不符");
     }
-    if (token && Array.isArray(value.items)) {
-      for (const item of value.items) {
-        if (object(item) && typeof item.error === "string") item.error = diagnostic(item.error);
-      }
+    checkItems(response, value.items);
+    return value;
+  }
+
+  async function executionReceipt(response: http.IncomingMessage, expected: Partial<ExecutionControl>) {
+    const { id, op } = expected;
+    const value = await json(response);
+    const valid = validator(receiptSchema.properties.items, "执行回执");
+    if (response.statusCode !== 200 || !object(value) || value.id !== id || !Array.isArray(value.items)
+        || !valid?.(value.items) || (id === undefined ? value.op !== undefined : !isExecutionOp(value.op))
+        || (op !== undefined && value.op !== op)) {
+      throw protocolError(response, "执行回执不完整或操作不符");
     }
+    checkItems(response, value.items, expected);
     return value;
   }
 
@@ -433,11 +483,7 @@ export async function openClient(
     } catch (error) {
       signal?.throwIfAborted();
       options.signal?.throwIfAborted();
-      // 探活、槽位与补件不代表作业已发；仅实际发出 PUT 且未收到明确拒绝时受理不明。
-      const rejected = !dispatched || (object(error) && error.rejected === true);
-      const failure = jobError(id, error);
-      if (!rejected) failure.message += "；受理不明，请重新连接原实例按原号查询，勿重复提交";
-      throw Object.assign(failure, { submission: rejected ? "rejected" : "unknown" });
+      throw acceptanceError("提交号", id, error, dispatched);
     }
   }
 
@@ -447,10 +493,14 @@ export async function openClient(
   return {
     health, submit: submit.bind(null, "regular"), submitHeld: submit.bind(null, "held"), query, upload, download,
     list: (offset = 0, limit = 50) => request("/jobs?offset=" + offset + "&limit=" + limit),
-    async wait(id: string, signal?: AbortSignal, checkPending?: (value: Json) => void) {
+    async wait(id: string, signal?: AbortSignal, checkPending?: (value: Json) => void, submissionId?: Json) {
       const stop = signal && options.signal ? AbortSignal.any([signal, options.signal]) : signal ?? options.signal;
       for (;;) {
         const value = await query(id, signal);
+        if (submissionId !== undefined && value.submissionId !== submissionId) {
+          throw new Error("提交号 " + id + " 的接管身份已变化，请核对原服务");
+        }
+        submissionId = value.submissionId;
         if (!jobPending(value.status)) return value;
         checkPending?.(value);
         await delay(250, undefined, { signal: stop });
@@ -459,17 +509,54 @@ export async function openClient(
     control(id: string, op: "pause" | "resume" | "stop" | "rerun" | "cleanup", item?: string) {
       return request(job(id) + "/" + op, "POST", item === undefined ? {} : { item });
     },
+    async controlExecutions(input: ExecutionControl) {
+      requireExecutions();
+      const { id, op, executionIds } = readControl(input);
+      let dispatched = false;
+      try {
+        const reply = await send("/controls/" + id, {
+          ...jsonInit("PUT", { op, executionIds }), onDispatch() { dispatched = true; },
+        });
+        return await executionReceipt(reply, { id, op, executionIds });
+      } catch (cause) {
+        throw acceptanceError("操作号", id, cause, dispatched);
+      }
+    },
+    async queryControl(id: string) {
+      requireExecutions();
+      if (!validId(id)) throw new Error("操作号格式错误");
+      return executionReceipt(await send("/controls/" + id), { id });
+    },
+    async queryExecutions(ids: string[]) {
+      requireExecutions();
+      const executionIds = readSelection(ids);
+      return executionReceipt(await send("/executions/query", jsonInit("POST", { executionIds })), { executionIds });
+    },
     async manage(action: string, input: Json = {}) {
       checkAction(action);
       const path = "/manage/" + action;
+      // 只核对调用者选择的语义。自动补版本会改变旧激活意向的查重内容和可移动范围。
+      if ((action === "activate" || action === "reorder") && object(input)) {
+        if ("hold" in input) requireExecutions();
+        if ("queueVersion" in input && input.queueVersion !== queueVersion) throw new Error("不支持的 queueVersion");
+        if (("queueVersion" in input || "hold" in input) && health.queueVersion !== queueVersion) {
+          throw new Error("请核对原服务的 queueVersion，需要版本 " + queueVersion);
+        }
+      }
       if (action !== "activate") return request(path, "POST", input);
 
       if (!object(input) || typeof input.batchId !== "string") throw new Error("激活需要 batchId");
       const { batchId, submissionId } = input;
+      const hold = "hold" in input ? readQueueChange(input).hold : undefined;
       const reply = await send(path, jsonInit("POST", input));
       const result = await receipt(batchId, reply);
       if (!object(result.activation) || result.activation.status !== "active" || result.submissionId !== submissionId) {
         throw protocolError(reply, "激活回执状态或接管身份不符");
+      }
+      const applied = result.activation.hold;
+      if (hold ? !object(applied) || !isDeepStrictEqual(applied.executionIds, hold.executionIds)
+          || !isDeepStrictEqual(applied.until, hold.until) : applied !== undefined) {
+        throw protocolError(reply, "激活回执与指定等待不符");
       }
       return result;
     },

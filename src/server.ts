@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createBlobs } from "./blobs.ts";
 import { endpoint, localCredentials, tokenFrom, validId } from "./client.ts";
+import { queueVersion } from "./host-queue.ts";
 import { idleGuard, openHost, readHostConfig } from "./host.ts";
 import { idleTimeout } from "./instances.ts";
 import type { TriggerClock } from "../vendor/scheduler-core/src/triggers.ts";
@@ -186,7 +187,7 @@ export async function serve(configPath: string, launch?: Launch) {
     const host = await ready.promise;
     const requireAdmin = () => { if (!admin) fail(403, "需要管理权限"); };
 
-    if (health) return { service: "just-run", version: 1, instance, admin,
+    if (health) return { service: "just-run", version: 1, executionControl: 1, queueVersion, instance, admin,
       ...(admin && local && launch?.entry && { host: { entry: launch.entry, version: launch.version, name: launch.name, pid: process.pid } }),
       ...(admin && idle && { idle: { ...idle.inspect(), ...(retiring && { reason: retirementFailed ? "failed" : "idle" }) } }) };
     const action = /^\/manage\/([a-z][a-z0-9-]*)$/.exec(path);
@@ -208,6 +209,24 @@ export async function serve(configPath: string, launch?: Launch) {
     if (method === "GET" && path === "/jobs") {
       const params = new URL(req.url!, url).searchParams;
       return await host.list(page(params, "offset", 0, 0, Number.MAX_SAFE_INTEGER), page(params, "limit", 50, 1, 100));
+    }
+    if (method === "POST" && path === "/executions/query") {
+      const input = await body(req);
+      if (!object(input) || Object.keys(input).length !== 1 || !("executionIds" in input)) {
+        fail(400, "查询只接受 executionIds");
+      }
+      return host.queryExecutions(input.executionIds);
+    }
+    const control = /^\/controls\/([^/]+)$/.exec(path);
+    if (control) {
+      const id = control[1];
+      if (!validId(id)) fail(400, "操作号格式错误");
+      if (method === "GET") return host.queryControl(id);
+      if (method === "PUT") {
+        const input = await body(req);
+        if (!object(input) || "id" in input) fail(400, "控制参数只接受 op 和 executionIds");
+        return host.controlExecutions({ id, ...input });
+      }
     }
     const job = /^\/jobs\/([^/]+)(?:\/([^/]+))?$/.exec(path);
     if (job) {
@@ -264,7 +283,7 @@ export async function serve(configPath: string, launch?: Launch) {
     res.setHeader("Cache-Control", "no-store");
     res.on("finish", () => {
       // 仅记录固定类别和状态，不写路径、请求体、凭据、插件异常或返回值。
-      const category = /^\/(health|slots|jobs|manage|shutdown|blobs)(?:\/|\?|$)/.exec(req.url ?? "")?.[1] ?? "other";
+      const category = /^\/(health|slots|jobs|controls|executions|manage|shutdown|blobs)(?:\/|\?|$)/.exec(req.url ?? "")?.[1] ?? "other";
       const line = JSON.stringify({ at: new Date(), category, method: req.method, status: res.statusCode }) + "\n";
       console.error(line.trimEnd());
       if (log) void appendFile(log, line, { mode: 0o600 }).catch(() => console.error("Just Run：写入访问日志失败"));

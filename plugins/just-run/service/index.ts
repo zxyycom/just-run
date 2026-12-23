@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { checkAction, checkDigest, checkId, connect as explicit, endpoint, type Connection } from "../../../src/client.ts";
+import {
+  checkAction, checkDigest, checkId, connect as explicit, endpoint,
+  type Connection, type ExecutionControl,
+} from "../../../src/client.ts";
 import { checkName } from "../../../src/config.ts";
+import { readControl, readSelection } from "../../../src/host-control.ts";
 import { configureInstance, connectInstance } from "../../../src/instances.ts";
 import { object } from "../../../src/model.ts";
 import { parseRequest } from "../../../src/request.ts";
@@ -101,6 +105,18 @@ function jobClient(id: string, options: Target) {
 
 export const status = command<Job>(async ({ id, ...options }) => (await jobClient(id, options)).query(id));
 export const wait = command<Job>(async ({ id, ...options }) => (await jobClient(id, options)).wait(id));
+
+export const executionControl = command<Target & ExecutionControl>(async ({ id, op, executionIds, ...options }) => {
+  const input = readControl({ id, op, executionIds });
+  return (await connect(options)).controlExecutions(input);
+});
+
+export const executions = command<Target & { executionIds: string[] }>(async ({ executionIds, ...options }) => {
+  const ids = readSelection(executionIds);
+  return (await connect(options)).queryExecutions(ids);
+});
+
+export const controlStatus = command<Job>(async ({ id, ...options }) => (await jobClient(id, options)).queryControl(id));
 
 function page(name: string, value: string | undefined, min: number, max: number) {
   if (value === undefined) return;

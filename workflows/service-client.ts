@@ -163,7 +163,8 @@ try {
     }
     if (req.url === "/jobs/incomplete") {
       res.writeHead(200, headers);
-      return res.end(JSON.stringify({ id: "incomplete", status: "done", items: [{ id: "first", status: "done" }] }));
+      return res.end(JSON.stringify({ id: "incomplete", submissionId: "new", status: "done",
+        items: [{ id: "first", taskId: "task", executionId: "execution", status: "done" }] }));
     }
     if (req.url === "/jobs/foreign") {
       res.writeHead(200, { ...headers, "X-Just-Run-Instance": randomUUID() });
@@ -187,6 +188,10 @@ try {
     const upstream = request("http://" + address + path, {
       method: req.method, headers: req.headers, signal: AbortSignal.timeout(5000),
     }, reply => {
+      if (req.method === "PUT" && req.url === "/controls/retry") {
+        reply.resume();
+        return res.destroy();
+      }
       res.writeHead(reply.statusCode!, reply.headers);
       reply.pipe(res);
     });
@@ -243,6 +248,7 @@ try {
   let reads = 0;
   let disconnect = false;
   let leaked = false;
+  const legacyReceipt = { id: job.id, status: "done", items: [{ id: "default", status: "done", result: 5 }] };
   await using legacyServer = createServer((req, res) => {
     res.setHeader("X-Just-Run", "1");
     if (disconnect) leaked ||= !!req.headers.authorization;
@@ -255,10 +261,12 @@ try {
       return res.end(JSON.stringify({ service: "just-run", version: 1, instance: legacyId, admin: true }));
     }
     reads++;
-    res.end(JSON.stringify(done));
+    res.end(JSON.stringify(legacyReceipt));
   });
   const old = await connect({ connect: await listen(legacyServer), tokenEnv: user.tokenEnv });
-  assert.deepEqual(await old.query(job.id), done);
+  await assert.rejects(old.queryExecutions(["a"]), /executionControl/);
+  await assert.rejects(old.queryControl("op"), /executionControl/);
+  assert.deepEqual(await old.query(job.id), legacyReceipt);
   legacyId = randomUUID();
   await assert.rejects(old.query(job.id), /身份/);
   assert.equal(reads, 1);
@@ -317,6 +325,27 @@ try {
   assert.partialDeepStrictEqual(await activating, { id: batchId, submissionId, activation: { status: "active" } });
   assert.equal((await admin.wait(batchId, AbortSignal.timeout(5000))).status, "done");
   console.log("提交方式不符按受理不明处理，激活按发送时的接管身份核对");
+
+  assert(object(done) && Array.isArray(done.items) && object(done.items[0]));
+  const { executionId, taskId } = done.items[0];
+  assert(typeof taskId === "string" && typeof executionId === "string");
+  const input = { id: "retry", op: "rerun", executionIds: [executionId] };
+  await assert.rejects(second("controlExecutions", { ...input, connect: rejoin.connect, tokenEnv: user.tokenEnv }),
+    { id: input.id, submission: "unknown" });
+  const retry = await first("queryControl", { ...user, id: input.id });
+  assert(object(retry) && Array.isArray(retry.items) && object(retry.items[0]));
+  const next = retry.items[0];
+  assert.equal(next.taskId, taskId);
+  assert.notEqual(next.executionId, executionId);
+  assert(typeof next.executionId === "string" && typeof next.batchId === "string");
+  await admin.wait(next.batchId, AbortSignal.timeout(5000));
+  const current = await first("queryControl", { ...user, id: input.id });
+  assert.deepEqual(await second("controlExecutions", { ...user, ...input }), current);
+  assert.partialDeepStrictEqual(await first("queryExecutions", { ...user, executionIds: [next.executionId, executionId] }),
+    { items: [{ batchId: next.batchId, taskId, status: "done" }, { batchId: job.id, taskId, status: "done" }] });
+  await assert.rejects(second("controlExecutions", { ...user, ...input, op: "stop" }),
+    { id: input.id, submission: "rejected", statusCode: 409 });
+  console.log("跨项目重跑保留任务身份、按操作号和执行引用续查、重放与冲突通过");
 } finally {
   await service.close();
 }

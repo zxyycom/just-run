@@ -136,6 +136,8 @@ try {
   let switched = false;
   let leaked = false;
   let droppedStatus: number | undefined;
+  const identity = { id: "default", taskId: randomUUID(), executionId: randomUUID() };
+  const submissionId = randomUUID();
   await using relay = createServer((req, res) => {
     if (switched) {
       leaked ||= !!req.headers.authorization || req.url !== "/health";
@@ -148,25 +150,25 @@ try {
         req.resume();
         res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
         if (req.url === "/jobs/echo-auth") {
-          return res.end(JSON.stringify({ id: "echo-auth", status: "failed",
-            items: [{ id: "default", action: "count", status: "failed", error: req.headers.authorization }] }));
+          return res.end(JSON.stringify({ id: "echo-auth", submissionId, status: "failed",
+            items: [{ ...identity, action: "count", status: "failed", error: req.headers.authorization }] }));
         }
-        return res.end(JSON.stringify({ id: "wrong-poll", status: "queued",
-          items: [{ id: "default", action: "count", status: "queued" }] }));
+        return res.end(JSON.stringify({ id: "wrong-poll", submissionId, status: "queued",
+          items: [{ ...identity, action: "count", status: "queued" }] }));
       }
       if (req.url === "/jobs/wrong-action") {
         req.resume();
         res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original, "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ id: "wrong-action", status: "done",
-          items: [{ id: "default", action: "other", status: "done", result: 5 }] }));
+        return res.end(JSON.stringify({ id: "wrong-action", submissionId, status: "done",
+          items: [{ ...identity, action: "other", status: "done", result: 5 }] }));
       }
     }
     if (req.url?.startsWith("/jobs/") && req.method === "GET") {
       queries.push(req.url);
       if (req.url === "/jobs/wrong-poll") {
         res.writeHead(200, { "X-Just-Run": "1", "X-Just-Run-Instance": original });
-        return res.end(JSON.stringify({ id: "wrong-poll", status: "running",
-          items: [{ id: "default", action: "other", status: "running" }] }));
+        return res.end(JSON.stringify({ id: "wrong-poll", submissionId, status: "running",
+          items: [{ ...identity, action: "other", status: "running" }] }));
       }
       switched = true;
       res.writeHead(403, { "X-Just-Run": "1", "X-Just-Run-Instance": original });

@@ -82,6 +82,7 @@ async function check(cwd: string, file: string, id: string, result: string) {
   const receipt = rows[0].result;
   assert(Array.isArray(receipt.items) && receipt.items.length === 1);
   assert.partialDeepStrictEqual(receipt, { id, status: "done", items: [{ status: "done", result }] });
+  return receipt.items[0];
 }
 
 const child = fork(entry, ["serve", config], {
@@ -103,7 +104,14 @@ try {
     await writeFile(join(app, "next.json"), JSON.stringify({ run: { "$svc.request": { ...input, id } } }));
     await check(app, "next.json", id, "B");
   }
-  await check(reader, "query.yaml", "sample-1", "A");
+  const original = await check(reader, "query.yaml", "sample-1", "A");
+  assert(typeof original.taskId === "string" && typeof original.executionId === "string");
+  await writeFile(join(app, "find.json"), JSON.stringify({ run: { "$svc.queryExecutions": {
+    config: "./service.yaml", executionIds: [original.executionId],
+  } } }));
+  assert.partialDeepStrictEqual(await invoke(entry, app, "run", "find.json"), [
+    { result: { items: [{ batchId: "sample-1", taskId: original.taskId, result: "A" }] } },
+  ]);
   const batches = await invoke(entry, app, "batch", "list", "--config", config);
   assert.partialDeepStrictEqual(batches, { total: 3, items: [
     { id: "sample-1", status: "done" }, { id: "sample-2", status: "done" }, { id: "sample-3", status: "done" },

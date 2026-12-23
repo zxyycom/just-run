@@ -6,6 +6,26 @@ buildWorkers:
   service-idle: ./child.ts
 
 defs:
+  executionReceipt:
+    type: object
+    required: [items]
+    dependencies: {id: [op], op: [id]}
+    properties:
+      id: {type: string}
+      op: {enum: [pause, resume, stop, rerun]}
+      items:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          required: [batchId, submissionId, id, taskId, executionId, status]
+          properties:
+            batchId: {type: string}
+            submissionId: {type: string}
+            id: {type: string}
+            taskId: {type: string}
+            executionId: {type: string}
+            status: {enum: [queued, running, paused, done, failed, cancelled, unconfirmed]}
   connection:
     output: terminal
     options:
@@ -19,6 +39,23 @@ defs:
 
 exports:
   cli:
+    execution:
+      $merge:
+        - $/defs/connection
+        - description: 按执行引用查询或跨提交控制任务
+          help: |
+            从 batch status 的 items 取 executionId，不用 taskId 或项名。原服务的 health 需有 executionControl: 1。
+            控制前保存唯一操作号 id。回执不明时先用 status 查原操作号，同号原内容重放不重复执行。
+          commands:
+            control <id> <op> <executionIds...>:
+              call: ./index.ts#executionControl
+              description: 一次 pause、resume、stop 或 rerun 所选执行；重跑保留任务身份并返回新执行
+            query <executionIds...>:
+              call: ./index.ts#executions
+              description: 按输入顺序查询一项或多项具体执行
+            status <id>:
+              call: ./index.ts#controlStatus
+              description: 按操作号续查控制回执
     batch:
       $merge:
         - $/defs/connection
@@ -97,9 +134,11 @@ exports:
                 可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
                 换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
                 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
-                inspect 返回 queueVersion 为 1 时，reorder 用 move 调整尝试次序，目标和锚点取条目的 ref。
-                activate 用 batchId、submissionId 放行待激活批次，可加 move 改序或 pause 让指定旧项等整批结算。
-                传 move 或 pause 时，revision 取同次 inspect 的 queue.revision。见 docs/hosting/queue.md。
+                inspect 返回 queueVersion 为 2 时，reorder 用 move 调整尝试次序，目标和锚点取条目的 ref。
+                将 queueVersion: 2 与 move 一起传，按仍在队的申请调整；省略版本仍要求来源执行有效。
+                activate 用 batchId、submissionId 放行待激活批次，可加 move 改序或 hold 指定等待。
+                hold.executionIds 列旧执行，hold.until 列本次激活中须等到结算的执行。旧 pause 仍等整批。
+                传 move、hold 或 pause 时，revision 取同次 inspect 的 queue.revision。见 docs/hosting/queue.md。
                 manage lease 仅协调外部额度，见 docs/hosting/limits.md。
                 observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
                 用 --file 传文件或标准输入。预览和确认步骤见随版 docs/service/attachments.md。
@@ -126,6 +165,52 @@ exports:
         <config>: $serve
 
   actions:
+    controlExecutions:
+      module: ./actions.ts#controlExecutions
+      description: 用唯一操作号一次控制一项或多项执行，按输入顺序返回控制回执
+      schema:
+        type: object
+        additionalProperties: false
+        required: [id, op, executionIds]
+        not: {required: [config, connect]}
+        properties:
+          id: {type: string, pattern: '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$'}
+          op: {enum: [pause, resume, stop, rerun]}
+          executionIds: {type: array, minItems: 1, uniqueItems: true, items: {type: string, minLength: 1}}
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
+      resultSchema: $/defs/executionReceipt
+    queryControl:
+      module: ./actions.ts#queryControl
+      description: 按操作号查控制回执，返回当前结果
+      readOnly: true
+      schema:
+        type: object
+        additionalProperties: false
+        required: [id]
+        not: {required: [config, connect]}
+        properties:
+          id: {type: string, pattern: '^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$'}
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
+      resultSchema: $/defs/executionReceipt
+    queryExecutions:
+      module: ./actions.ts#queryExecutions
+      description: 按执行引用查询，按输入顺序返回当前结果
+      readOnly: true
+      schema:
+        type: object
+        additionalProperties: false
+        required: [executionIds]
+        not: {required: [config, connect]}
+        properties:
+          executionIds: {type: array, minItems: 1, uniqueItems: true, items: {type: string, minLength: 1}}
+          config: {type: string, minLength: 1}
+          connect: {type: string, minLength: 1}
+          tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
+      resultSchema: $/defs/executionReceipt
     request:
       module: ./actions.ts#request
       opaque: [/request]

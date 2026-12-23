@@ -6,7 +6,7 @@
 
 ## Magpie 本机网关
 
-运行 [`node --test workflows/magpie.test.ts`](../../workflows/magpie.test.ts)。用临时实例文件和模拟响应核对账户歧义、缓存切换、取消、原生 JSON 透传及发送次数。仅明确拒绝建连允许重试。
+运行 [`node --test tests/integrations/magpie.test.ts`](../../tests/integrations/magpie.test.ts)。用临时实例文件和模拟响应核对账户歧义、缓存切换、取消、原生 JSON 透传及发送次数。仅明确拒绝建连允许重试。
 
 验证[插件包和独立命令](../../plugins/magpie/README.md)时，把 `JR_MAGPIE_GATEWAY` 指向模拟网关的配置，`JR_MAGPIE_CACHE_DIR` 指向独占临时子目录。用另一项目改名挂载命令、查询账户，按公开契约检查别名。预览应零发送；仅向回环模拟服务执行 `native`，验收一次 POST 及原始返回值。
 

@@ -3,15 +3,15 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as v from "valibot";
-import { loadProject } from "../src/project.ts";
-import { expand } from "../src/request.ts";
-import { createRuntime } from "../src/runtime.ts";
-import { providers } from "../plugins/magpie/src/accounts.ts";
-import native, { accountSchema, refresh } from "../plugins/magpie/src/native.ts";
+import { loadProject } from "../../src/project.ts";
+import { expand } from "../../src/request.ts";
+import { createRuntime } from "../../src/runtime.ts";
+import { providers } from "../../plugins/magpie/src/accounts.ts";
+import native, { accountSchema, refresh } from "../../plugins/magpie/src/native.ts";
 import { commands } from "./magpie/cli.ts";
 import { gateway, offline, override } from "./magpie/offline.ts";
 
-const manifest = join(import.meta.dirname, "../plugins/magpie/jr.yaml");
+const manifest = join(import.meta.dirname, "../../plugins/magpie/jr.yaml");
 const provider = "custom";
 const active = { provider, on: true, pin: "route-first", label: "private" };
 const request = {

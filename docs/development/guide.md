@@ -60,7 +60,7 @@ bun run just-run run --help
 
 ## 本机统计库
 
-多个工具需要向同一文件写入各自的统计时，参阅[短连接读写和离线打包](../../packages/metrics/README.md)。用 `node --test workflows/metrics.test.ts` 验证只读查询和锁冲突。
+多个工具需要向同一文件写入各自的统计时，参阅[短连接读写和离线打包](../../packages/metrics/README.md)。用 `node --test tests/integrations/metrics.test.ts` 验证只读查询和锁冲突。
 
 ## 维护根清单
 

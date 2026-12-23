@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { readMetrics, writeMetrics } from "../packages/metrics/index.ts";
+import { readMetrics, writeMetrics } from "../../packages/metrics/index.ts";
 
 test("只读缺库不留目录；两位写入者共存，零值与缺库不同", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "jr-count-"));

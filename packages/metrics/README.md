@@ -24,4 +24,4 @@ export function count(file) {
 
 ## 从源码交付
 
-在 JR 根目录按锁恢复开发依赖，运行 `node --test workflows/metrics.test.ts` 验证连接契约。运行 `bun run pack:metrics` 在 `packages/metrics/dist/` 生成本地压缩包；在消费项目中用 `pnpm add <压缩包路径>` 安装。运行时只需要 Node.js。
+在 JR 根目录按锁恢复开发依赖，运行 `node --test tests/integrations/metrics.test.ts` 验证连接契约。运行 `bun run pack:metrics` 在 `packages/metrics/dist/` 生成本地压缩包；在消费项目中用 `pnpm add <压缩包路径>` 安装。运行时只需要 Node.js。

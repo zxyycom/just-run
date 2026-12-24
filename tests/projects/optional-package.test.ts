@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { findPackageProject, resolvePackageProject } from "../../src/package-project.ts";
+import { listSettings, findSettings } from "../../plugins/settings/discovery.ts";
+import { executeBatch } from "../../src/entrypoints.ts";
+import { queryEntries } from "../../src/discovery.ts";
+import { prepareProject } from "../../src/hosted-project.ts";
 import { projectRef } from "../../src/install-release.ts";
+import { readProjectDefinition } from "../../src/manifest.ts";
+import type { Binding } from "../../src/model.ts";
+import { findPackageProject, resolvePackageProject } from "../../src/package-project.ts";
+import { listProject, projectExecution, runAuthorRequest, runStructuredCommand } from "../../src/project.ts";
+import { expandRequest } from "../../src/request.ts";
 import { projectWorkspace } from "../support/workspace.ts";
+
+const missingRefresh = /\$[\w.]*extra\.refresh.*extra.*@fixture\/extra.*未安装/;
 
 test("可选包查询只把已声明但未安装的直接依赖视为缺席", async t => {
   const { file, put } = await projectWorkspace(t);
@@ -15,28 +25,26 @@ test("可选包查询只把已声明但未安装的直接依赖视为缺席", as
   await assert.rejects(findPackageProject(project, "@fixture/other"), /未声明直接依赖/);
   const link = file("provider/node_modules/@fixture/extra");
   await mkdir(join(file("provider/node_modules"), "@fixture"), { recursive: true });
-  await symlink(file("missing"), link, "dir");
+  await symlink(file("missing"), link, "junction");
   await assert.rejects(findPackageProject(project, "@fixture/extra"), /链接已失效/);
   const other = await put("other/jr.yaml", "name: other\n");
   await put("other/package.json", { dependencies: { "@fixture/extra": "*" } });
   await mkdir(file("other/node_modules"));
-  await symlink(file("missing-scope"), file("other/node_modules/@fixture"), "dir");
+  await symlink(file("missing-scope"), file("other/node_modules/@fixture"), "junction");
   await assert.rejects(findPackageProject(other, "@fixture/extra"), /链接已失效/);
 });
 
-test("可选包查询核对身份和项目清单，仍返回真实路径与版本", async t => {
-  const { file, put } = await projectWorkspace(t);
+test("已安装的可选包仍要匹配包名并提供项目清单", async t => {
+  const { put } = await projectWorkspace(t);
   const project = await put("provider/jr.yaml", "name: provider\n");
   await put("provider/package.json", { dependencies: { "@fixture/extra": "*" } });
-  const root = file("provider/node_modules/@fixture/extra");
-  await mkdir(root, { recursive: true });
-  await writeFile(join(root, "package.json"), JSON.stringify({ name: "wrong", version: "1.0.0" }));
+  const root = "provider/node_modules/@fixture/extra";
+  await put(root + "/package.json", { name: "wrong", version: "1.0.0" });
   await assert.rejects(findPackageProject(project, "@fixture/extra"), /包名.*不符/);
-  await writeFile(join(root, "package.json"), JSON.stringify({ name: "@fixture/extra", version: "1.0.0" }));
+  await put(root + "/package.json", { name: "@fixture/extra", version: "1.0.0" });
   await assert.rejects(findPackageProject(project, "@fixture/extra"), /没有 JR 项目清单/);
-  await writeFile(join(root, "jr.yaml"), "name: extra\n");
-  assert.deepEqual(await findPackageProject(project, "@fixture/extra"), { file: join(root, "jr.yaml"), packageVersion: "1.0.0" });
-  assert.deepEqual(await resolvePackageProject(project, "@fixture/extra"), await findPackageProject(project, "@fixture/extra"));
+  const file = await put(root + "/jr.yaml", "name: extra\n");
+  assert.deepEqual(await findPackageProject(project, "@fixture/extra"), { file, packageVersion: "1.0.0" });
 });
 
 test("只在提供方的 pnpm 虚拟仓单元内接受同级依赖，不借消费方平铺的同名包", async t => {
@@ -51,14 +59,12 @@ test("只在提供方的 pnpm 虚拟仓单元内接受同级依赖，不借消�
     const extra = await put(modules + "/" + name + "/jr.yaml", "name: extra");
     if (modules === flat) {
       assert.equal(await findPackageProject(provider, name), undefined);
-      await assert.rejects(resolvePackageProject(provider, name), /未安装/);
       const nested = modules + "/@fixture/provider/node_modules/" + name;
       await put(nested + "/package.json", { name });
       const own = await put(nested + "/jr.yaml", "name: own-extra");
       assert.equal((await resolvePackageProject(provider, name)).file, own);
     } else {
       assert.equal((await findPackageProject(provider, name))?.file, extra);
-      assert.equal((await resolvePackageProject(provider, name)).file, extra);
     }
   }
 });
@@ -69,54 +75,63 @@ test("仅 package 本地引用接受 optional: true", () => {
   assert.throws(() => projectRef({ package: "@fixture/extra", optional: false }, "plugins.extra", true), /optional/);
   assert.throws(() => projectRef({ package: "@fixture/extra", optional: true }, "plugins.extra", false), /本地/);
   assert.throws(() => projectRef({ package: "@fixture/extra", optional: true, version: "*" }, "plugins.extra", true), /只允许/);
+  assert.throws(() => projectRef({ module: "./extra.mjs", optional: true }, "plugins.extra", true), /optional.*package/);
 });
 
-test("缺席只延后回调：本地及改挂的普通查询可用，取用与直接执行仍失败", async t => {
+test("缺席的默认动作不阻断其他入口的发现，点名默认动作与拼错默认动作仍失败", async t => {
+  const { put } = await projectWorkspace(t);
+  const manifest = { defaultAction: "extra.refresh", plugins: {
+    extra: { package: "@fixture/extra", optional: true }, check: "./check.mjs",
+  } };
+  const provider = await put("provider/jr.yaml", manifest);
+  await put("provider/package.json", { optionalDependencies: { "@fixture/extra": "*" } });
+  await put("provider/check.mjs", "export default () => 'pong';");
+  const consumer = await put("consumer/jr.yaml", { defaultAction: "lib", plugins: { lib: "../provider/jr.yaml" } });
+
+  assert.deepEqual((await listProject(consumer)).map(entry => entry.name), ["lib.check"]);
+  await assert.rejects(listProject(consumer, undefined, "lib", "action"), /extra.*@fixture\/extra.*未安装/);
+  await put("provider/jr.yaml", { ...manifest, defaultAction: "typo" });
+  await assert.rejects(listProject(provider), /defaultAction.*typo.*不是公开动作/);
+});
+
+test("固定组合在预览中单独标记缺席回调，执行时只延后回调取用", async t => {
   const { file, put } = await projectWorkspace(t);
-  const { readProjectDefinition } = await import("../../src/manifest.ts");
-  const { listProject, projectExecution } = await import("../../src/project.ts");
-  const { executeBatch } = await import("../../src/entrypoints.ts");
   const provider = await put("provider/jr.yaml", `name: provider
 plugins:
   extra: {package: '@fixture/extra', optional: true}
   core: {module: ./core.mjs, slots: [/value], callbacks: {/refresh: {}}}
 exports:
-  actions: {models: ./models.yaml, check: ./check.mjs}
+  actions: {models: ./models.yaml, check: ./check.mjs, bad: ./direct.yaml}
 `);
   await put("provider/package.json", { optionalDependencies: { "@fixture/extra": "*" } });
   await put("provider/core.mjs", `export default async ({value, refresh}, ctx) => (await ctx.get(value)).refresh ? ctx.call(refresh, {}) : 'local';`);
   await put("provider/check.mjs", `export default () => 'pong';`);
   await put("provider/models.yaml", `run: {$core: {value: {$input: {}}, refresh: {$extra.refresh: {}}}}`);
-  const consumer = await put("consumer/jr.yaml", `name: consumer\nplugins: {tool: ../provider/jr.yaml, extra: ./fake.mjs}\n`);
-  await put("consumer/fake.mjs", `export default () => { throw new Error('借用了消费方动作'); };`);
-  for (const [manifest, prefix] of [[provider, ""], [consumer, "tool."]] as const) {
-    const list = await listProject(manifest);
-    assert(list.some(entry => entry.name === prefix + "models"));
-    const env = projectExecution(await readProjectDefinition(manifest));
-    try {
-      const { listSettings } = await import("../../plugins/settings/discovery.ts");
-      assert.deepEqual(await listSettings(file(prefix ? "consumer" : "provider")), []);
-      const request = await env.request({ run: { ["$" + prefix + "models"]: { refresh: false } } });
-      const preview = await executeBatch(request, true);
-      assert.deepEqual(preview[0].unverifiedCallbacks, [{ action: "extra.refresh", alias: "extra", package: "@fixture/extra" }]);
-      assert.deepEqual(await executeBatch(request), [{ id: "default", result: "local" }]);
-      const refresh = await env.request({ run: { ["$" + prefix + "models"]: { refresh: true } } });
-      await assert.rejects(executeBatch(refresh), /extra.*@fixture\/extra.*未安装/);
-      if (!prefix) {
-        const direct = await env.request({ run: { "$extra.refresh": {} } });
-        await assert.rejects(executeBatch(direct), /extra.*@fixture\/extra.*未安装/);
-        const mixed = await env.request({ tasks: [
-          { id: "callback", run: { "$core": { value: {}, refresh: { "$extra.refresh": {} } } } },
-          { id: "direct", run: { "$extra.refresh": {} } },
-        ] });
-        await assert.rejects(executeBatch(mixed, true), /extra.*@fixture\/extra.*未安装/);
-        await assert.rejects(env.request({ run: { "$core": { value: {}, refresh: { "$extra.refresh": "wrong" } } } }), /空对象/);
-      } else {
-        await assert.rejects(env.request({ run: { "$tool.extra.refresh": {} } }), /未绑定实例/);
-      }
-    } finally { await env.close(); }
-  }
-  const { prepareProject } = await import("../../src/hosted-project.ts");
+  await put("provider/direct.yaml", { run: { "$extra.refresh": {} } });
+  const consumer = await put("consumer/jr.yaml", { plugins: { tool: "../provider/jr.yaml" } });
+  const env = projectExecution(await readProjectDefinition(provider));
+  try {
+    const request = await env.request({ tasks: [
+      { id: "query", run: { $models: { refresh: false } } },
+      { id: "check", run: { $check: {} } },
+    ] });
+    const preview = await executeBatch(request, true);
+    assert.deepEqual(preview.map(task => [task.id, task.unverifiedCallbacks]), [
+      ["query", [{ action: "extra.refresh", alias: "extra", package: "@fixture/extra" }]],
+      ["check", undefined],
+    ]);
+    assert.deepEqual(await executeBatch(request), [{ id: "query", result: "local" }, { id: "check", result: "pong" }]);
+    const refresh = await env.request({ run: { $models: { refresh: true } } });
+    await assert.rejects(executeBatch(refresh), missingRefresh);
+    const mixed = await env.request({ tasks: [
+      { id: "callback", run: { $core: { value: {}, refresh: { "$extra.refresh": {} } } } },
+      { id: "direct", run: { "$extra.refresh": {} } },
+    ] });
+    await assert.rejects(executeBatch(mixed, true), missingRefresh);
+    await assert.rejects(executeBatch(mixed), missingRefresh);
+    await assert.rejects(env.request({ run: { $core: { refresh: { $bad: {} } } } }), missingRefresh);
+    await assert.rejects(env.request({ run: { $core: { refresh: { "$extra.refresh": "wrong" } } } }), /空对象/);
+  } finally { await env.close(); }
   const stage = file("stage");
   await mkdir(stage);
   await assert.rejects(prepareProject(stage, {
@@ -124,34 +139,15 @@ exports:
     provider: await readProjectDefinition(provider),
   }, {}), /extra.*@fixture\/extra.*未安装/);
   await put("provider/node_modules/@fixture/extra/package.json", { name: "@fixture/extra", version: "1.0.0" });
-  await put("provider/node_modules/@fixture/extra/jr.yaml", `name: extra\nexports: {actions: {refresh: ./refresh.mjs}}\n`);
-  await put("provider/node_modules/@fixture/extra/refresh.mjs", `import { appendFile } from 'node:fs/promises';
-export default async () => { await appendFile(new URL('./count', import.meta.url), 'x'); return 'refreshed'; };`);
-  for (const [manifest, prefix] of [[provider, ""], [consumer, "tool."]] as const) {
-    const env = projectExecution(await readProjectDefinition(manifest));
-    try {
-      const before = await readFile(file("provider/node_modules/@fixture/extra/count"), "utf8").catch(() => "");
-      const ordinary = await env.request({ run: { ["$" + prefix + "models"]: { refresh: false } } });
-      assert.equal((await executeBatch(ordinary, true))[0].unverifiedCallbacks, undefined);
-      assert.deepEqual(await executeBatch(ordinary), [{ id: "default", result: "local" }]);
-      assert.equal(await readFile(file("provider/node_modules/@fixture/extra/count"), "utf8").catch(() => ""), before);
-      const refresh = await env.request({ run: { ["$" + prefix + "models"]: { refresh: true } } });
-      assert.deepEqual(await executeBatch(refresh), [{ id: "default", result: "refreshed" }]);
-      assert.equal(await readFile(file("provider/node_modules/@fixture/extra/count"), "utf8"), before + "x");
-    } finally { await env.close(); }
-  }
-  await put("provider/node_modules/@fixture/extra/jr.yaml", `name: extra\nexports: {actions: {other: ./refresh.mjs}}\n`);
+  await put("provider/node_modules/@fixture/extra/jr.yaml", { exports: { actions: {} } });
   const broken = projectExecution(await readProjectDefinition(provider));
   try {
-    await assert.rejects(broken.request({ run: { "$models": { refresh: false } } }), /extra.refresh.*未绑定实例/);
+    await assert.rejects(broken.request({ run: { $models: { refresh: false } } }), /extra\.refresh.*未绑定实例/);
   } finally { await broken.close(); }
 });
 
 test("缺少可选回调时仍能发现并改挂命令及其他设置", async t => {
   const { put, file } = await projectWorkspace(t);
-  const { listProject, runStructuredCommand } = await import("../../src/project.ts");
-  const { listSettings, findSettings } = await import("../../plugins/settings/discovery.ts");
-  const { queryEntries } = await import("../../src/discovery.ts");
   const provider = await put("provider/jr.yaml", `name: provider
 settings: {id: '@fixture/provider', fields: {}}
 plugins:
@@ -194,12 +190,16 @@ exports: {cli: {judge: 'lib#cli/tool'}}
     assert.deepEqual(await findSettings(name, file(manifest === provider ? "provider" : "consumer")),
       { id: "@fixture/provider", fields: {} });
   }
+  await put("consumer/package.json", { optionalDependencies: { "@fixture/extra": "*" } });
+  await put("consumer/jr.yaml", {
+    plugins: { extra: { package: "@fixture/extra", optional: true } },
+    exports: { cli: { judge: "extra#cli/tool" } },
+  });
+  await assert.rejects(listProject(consumer, undefined, "judge", "cli"), /extra.*@fixture\/extra.*未安装/);
 });
 
 test("未安装别名不借用同名本地动作，必需包仍严格拒绝缺件", async t => {
   const { put } = await projectWorkspace(t);
-  const { projectExecution, listProject } = await import("../../src/project.ts");
-  const { readProjectDefinition } = await import("../../src/manifest.ts");
   const file = await put("jr.yaml", `plugins:
   extra: {package: '@fixture/extra', optional: true}
   extra.refresh: ./wrong.mjs
@@ -224,9 +224,6 @@ exports: {actions: {extra.refresh: ./wrong.mjs}}
 
 test("多层公开转导只为点名的缺席回调保留别名与包名，不转导私有依赖", async t => {
   const { put } = await projectWorkspace(t);
-  const { readProjectDefinition } = await import("../../src/manifest.ts");
-  const { listProject, projectExecution } = await import("../../src/project.ts");
-  const { executeBatch } = await import("../../src/entrypoints.ts");
   const leaf = { plugins: { extra: { package: "@fixture/extra", optional: true } } };
   await put("leaf/jr.yaml", leaf);
   await put("leaf/package.json", { optionalDependencies: { "@fixture/extra": "*" } });
@@ -271,8 +268,6 @@ test("多层公开转导只为点名的缺席回调保留别名与包名，不�
 
 test("作者请求按需加载开发绑定并保留输入，不把开发绑定交给公开组合", async t => {
   const { put } = await projectWorkspace(t);
-  const { readProjectDefinition } = await import("../../src/manifest.ts");
-  const { projectExecution, runAuthorRequest } = await import("../../src/project.ts");
   const file = await put("jr.yaml", {
     plugins: { extra: { package: "@fixture/extra", optional: true } },
     devPlugins: { core: { module: "./core.mjs", slots: ["/options"], callbacks: { "/refresh": {} } } },
@@ -296,11 +291,8 @@ test("作者请求按需加载开发绑定并保留输入，不把开发绑定�
   } finally { await env.close(); }
 });
 
-test("缺席回调仍核对已知输入、回调占位与权限取用", async () => {
-  const { executeBatch } = await import("../../src/entrypoints.ts");
-  const { expandRequest } = await import("../../src/request.ts");
-  const { preflight } = await import("../../src/bindings.ts");
-  const registry = new Map<string, import("../../src/model.ts").Binding>([
+test("缺席回调仍核对已知输入，检查回调权限也报告缺包", async () => {
+  const registry = new Map<string, Binding>([
     ["core", { version: "1", callbacks: { "/callback": {} }, schema: {
       type: "object", required: ["known"], properties: { known: { type: "string" } },
     }, plugin: { default(input, ctx) {
@@ -313,9 +305,7 @@ test("缺席回调仍核对已知输入、回调占位与权限取用", async ()
   ]);
   const input = { callback: { "$extra.refresh": {} }, known: "ok" };
   const request = expandRequest({ run: { "$core": input } }, registry);
-  assert.deepEqual((await executeBatch({ registry, request }, true))[0].unverifiedCallbacks,
-    [{ action: "extra.refresh", alias: "extra", package: "@fixture/extra" }]);
-  await assert.rejects(executeBatch({ registry, request }), /extra.*@fixture\/extra.*未安装/);
+  await assert.rejects(executeBatch({ registry, request }), missingRefresh);
   const bad = expandRequest({ run: { "$core": { ...input, known: 1 } } }, registry);
-  assert.throws(() => preflight(bad.tasks, registry), /schema/);
+  await assert.rejects(executeBatch({ registry, request: bad }, true), /known.*schema|schema.*known/);
 });

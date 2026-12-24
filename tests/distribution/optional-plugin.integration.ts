@@ -1,4 +1,4 @@
-// node tests/distribution/optional-plugin.integration.ts：同一份插件包，两个独立的消费项目和锁。
+// 同一份插件包，两个独立的消费项目和锁。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
@@ -19,7 +19,7 @@ const cli = join(import.meta.dirname, "../../src/cli.ts");
 function run(directory: string, command: string, ...args: string[]) {
   return execFileSync(process.execPath, [cli, command, ...args], {
     cwd: at(directory), encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
-    env: { ...env, JR_INVOKED_AS: ["tool", "judge"].includes(command) ? "jr" : "global-jr" },
+    env: { ...env, JR_INVOKED_AS: command === "judge" ? "jr" : "global-jr" },
   }).trim();
 }
 const put = (path: string, value: unknown) => writeFile(at(path), typeof value === "string" ? value : JSON.stringify(value));
@@ -48,43 +48,41 @@ await put("author/models.yaml", "run: {$read: {options: {$input: {}}, refresh: {
 await put("author/read.mjs", `export default async ({options, refresh}, ctx) =>
   (await ctx.get(options)).refresh ? ctx.call(refresh, {}) : "local";`);
 const workspace = { overrides: { [extra]: "file:../extra.tgz" } };
-function checkPreview(dir: string, prefix: string, installed: boolean) {
-  const [check] = JSON.parse(run(dir, "preview", prefix + "check", "{}"));
-  assert.equal(check.action, prefix + "check");
+function checkPreview(dir: string, installed: boolean) {
+  const [check] = JSON.parse(run(dir, "preview", "lib.check", "{}"));
+  assert.equal(check.action, "lib.check");
   assert.equal(check.unverifiedCallbacks, undefined);
-  const [models] = JSON.parse(run(dir, "preview", prefix + "models", "{}"));
-  assert.equal(models.action, prefix + "models");
+  const [models] = JSON.parse(run(dir, "preview", "lib.models", "{}"));
+  assert.equal(models.action, "lib.models");
   assert.deepEqual(models.unverifiedCallbacks, installed ? undefined : [{ action: "extra.refresh", alias: "extra", package: extra }]);
 }
-checkPreview("author", "", false);
-assert.equal(run("author", "tool", "check"), "pong");
-assert.equal(run("author", "tool", "models"), "local");
-assert.throws(() => run("author", "tool", "models", "--refresh"), { status: 1, stderr: /extra.*@fixture\/extra/ });
 await put("author/pnpm-workspace.yaml", workspace);
 run("author", "install", "--project", ".");
 run("author", "pack", "../catalog.tgz");
 await rename(at("author"), at("retired"));
 
-for (const dir of ["full", "local"]) {
+for (const [dir, installed] of [["full", true], ["local", false]] as const) {
   // 缺席侧仍然有消费方自己的同名必需依赖，不能用它替代提供方省略的依赖。
-  const own = dir === "local" ? { [extra]: "file:../extra.tgz" } : {};
+  const own = installed ? {} : { [extra]: "file:../extra.tgz" };
   await put(dir + "/package.json", { name: dir, private: true, dependencies: { catalog: "file:../catalog.tgz", ...own } });
-  await put(dir + "/pnpm-workspace.yaml", { ...workspace, ignoredOptionalDependencies: dir === "local" ? [extra] : [] });
+  await put(dir + "/pnpm-workspace.yaml", { ...workspace, ignoredOptionalDependencies: installed ? [] : [extra] });
   await put(dir + "/jr.yaml", { plugins: { lib: { package: "catalog" } }, exports: { cli: { judge: "lib#cli/tool" } } });
   run(dir, "install", "--project", ".");
-  if (dir === "local") assert.equal(JSON.parse(await readFile(at(dir, "node_modules", extra, "package.json"), "utf8")).name, extra);
+  if (!installed) assert.equal(JSON.parse(await readFile(at(dir, "node_modules", extra, "package.json"), "utf8")).name, extra);
   assert.partialDeepStrictEqual(JSON.parse(run(dir, "plugin", "list", "--project", ".")), [{ name: "judge" }]);
   assert.partialDeepStrictEqual(JSON.parse(run(dir, "settings", "list", "--project", ".")), [{ id: "catalog" }]);
   await put(dir + "/calls", "");
-  checkPreview(dir, "lib.", dir === "full");
+  checkPreview(dir, installed);
   assert.equal(run(dir, "judge", "check"), "pong");
   assert.equal(run(dir, "judge", "models"), "local");
   assert.equal(await readFile(at(dir, "calls"), "utf8"), "");
-  if (dir === "full") {
+  if (installed) {
     assert.equal(run(dir, "judge", "models", "--refresh"), "fresh");
-    assert.equal(await readFile(at(dir, "calls"), "utf8"), "1");
   } else {
-    assert.throws(() => run(dir, "judge", "models", "--refresh"), { status: 1, stderr: /extra.*@fixture\/extra/ });
+    assert.throws(() => run(dir, "judge", "models", "--refresh"), {
+      status: 1, stderr: /\$extra\.refresh.*extra.*@fixture\/extra.*未安装/,
+    });
   }
+  assert.equal(await readFile(at(dir, "calls"), "utf8"), installed ? "1" : "");
 }
 console.log("同一插件包改挂后按消费方安装的依赖刷新；缺席时普通查询和设置发现仍可用。");

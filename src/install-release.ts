@@ -11,9 +11,10 @@ type ModuleEntry = string | { module: string; [key: string]: unknown };
 type Artifact = { url: string; sha256: string };
 export type Pins = Record<string, Pin>;
 export type NamedProject = { project: string; source?: string; version?: string };
-export type ProjectRef = string | NamedProject | { package: string; optional?: true };
+type PackageRef = { package: string; optional?: true };
+export type ProjectRef = string | NamedProject | PackageRef;
 
-export function isPackageRef(ref: ProjectRef): ref is { package: string; optional?: true } {
+export function isPackageRef(ref: ProjectRef): ref is PackageRef {
   return typeof ref !== "string" && "package" in ref;
 }
 
@@ -124,10 +125,17 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
   if (object(spec)) {
     if ("package" in spec) {
       if (!local) throw new Error(at + "：package 仅用于本地使用方，发行依赖需要清单地址");
-      if (Object.keys(spec).some(key => key !== "package" && key !== "optional")) throw new Error(at + "：package 只允许可选的 optional 字段，版本由包管理器选择");
-      if (spec.optional !== undefined && spec.optional !== true) throw new Error(at + ".optional：只接受 true");
-      return { package: packageName(spec.package, at + ".package"), ...(spec.optional === true ? { optional: true as const } : {}) };
+      if (Object.keys(spec).some(key => key !== "package" && key !== "optional")) {
+        throw new Error(at + "：package 只允许可选的 optional 字段，版本由包管理器选择");
+      }
+      const ref: PackageRef = { package: packageName(spec.package, at + ".package") };
+      if ("optional" in spec) {
+        if (spec.optional !== true) throw new Error(at + ".optional：只接受 true");
+        ref.optional = true;
+      }
+      return ref;
     }
+    if ("optional" in spec) throw new Error(at + ".optional：只能与 package 一起指定");
     if ("project" in spec) {
       if (!local) throw new Error(at + "：按名称引用项目仅用于本地使用方，发行依赖需要清单地址");
       if (Object.keys(spec).some(key => key !== "project" && key !== "source" && key !== "version")) {

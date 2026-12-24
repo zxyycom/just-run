@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { asJson, digest, nested, preflight, slotResults, validate } from "./bindings.ts";
+import { asJson, digest, nested, OptionalPackageMissing, preflight, slotResults, validate } from "./bindings.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
   compose, isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type CliContext, type Context, type Dispatch,
@@ -467,6 +467,11 @@ export function createRuntime(
         const record = execution?.record;
         const slots = nested(binding, value);
         const checkResult = slotResults(binding, value, slots, location);
+        function slotTarget(action: string, here: string) {
+          const target = forCall(action);
+          if (target.unavailable) throw new OptionalPackageMissing(here + " $" + action, target.unavailable);
+          return target;
+        }
         function managed(): Lease {
           healthy();
           signal.throwIfAborted();
@@ -483,8 +488,7 @@ export function createRuntime(
             throw new Error(location + "：call 需要已声明槽位中的调用表达式");
           }
           const here = location + item.path;
-          const unavailable = forCall(item.action).unavailable;
-          if (unavailable) throw new Error(here + "：可选依赖 " + unavailable.alias + "（" + unavailable.package + "）未安装");
+          slotTarget(item.action, here);
           if (!explicit || !record || binding.readOnly) requireReadOnly(item.action, here);
           if (item.callback && replacement === undefined) throw new Error(here + "：回调需要通过 call 传入实参");
           const actual = replacement === undefined ? item.input : asJson(replacement, here);
@@ -550,9 +554,7 @@ export function createRuntime(
             signal.throwIfAborted();
             const slot = slots.get(expression);
             if (!slot) throw new Error(location + "：权限检查需要已声明槽位中的调用表达式");
-            const target = forCall(slot.action);
-            if (target.unavailable) throw new Error(location + slot.path + "：可选依赖 " + target.unavailable.alias + "（" + target.unavailable.package + "）未安装");
-            target.plugin.default.checkPermission?.();
+            slotTarget(slot.action, location + slot.path).plugin.default.checkPermission?.();
           },
           call: (expression, input) => access(expression, true, input),
           setUsage(uses) {

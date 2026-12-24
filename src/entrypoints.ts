@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
 import type { Service } from "../packages/runtime/service.ts";
-import { asJson, checkName, preflight, validate } from "./bindings.ts";
+import { asJson, checkName, preflight, preflightWithWarnings, validate } from "./bindings.ts";
 import { text } from "./config.ts";
 import type { ProjectDefinition } from "./manifest.ts";
 import {
   object, type ActionSource, type Binding, type CliContext, type Json, type Load, type Quotas,
-  type Registry, type Schedule, type Task, type TaskRelations,
+  type Registry, type Schedule, type Task, type TaskRelations, type UnverifiedCallback,
 } from "./model.ts";
 import { createRuntime } from "./runtime.ts";
 
@@ -66,7 +66,7 @@ export async function executeAction({ registry, load, limits }: ActionSource, ac
   return execute(bindings, dispatch, (runtime, signal) => runtime.call(action, input, signal, bindings, { load, cli }));
 }
 
-type PreviewTask = Task & TaskRelations & { unverifiedCallbacks?: { action: string; alias: string; package: string }[] };
+type PreviewTask = Task & TaskRelations & { unverifiedCallbacks?: UnverifiedCallback[] };
 
 export function executeBatch(batch: Batch): Promise<{ id: string; result: Json }[]>;
 export function executeBatch(batch: Batch, preview: true): Promise<PreviewTask[]>;
@@ -75,16 +75,19 @@ export async function executeBatch({ registry, limits, load, request: { tasks, s
   const dispatch = await localDispatch(registry, limits, schedule);
   const batchId = randomUUID();
   if (preview) {
-    const unverified = preflight(tasks, registry);
     const { relations, ...policy } = schedule ?? {};
-    dispatch?.check(tasks, registry, batchId, policy);
-    if (!relations && !unverified.size) return tasks;
-    return tasks.map(task => {
+    const rows = tasks.map(task => {
+      const unverifiedCallbacks = preflightWithWarnings([task], registry);
+      if (!relations && !unverifiedCallbacks) return task;
       const waits = relations && Object.hasOwn(relations, task.id) ? relations[task.id] : undefined;
-      const warnings = unverified.get(task.id);
-      return { ...task, ...(relations && { dependsOn: waits?.dependsOn ?? [], observes: waits?.observes ?? [] }),
-        ...(warnings?.length && { unverifiedCallbacks: warnings }) };
+      return {
+        ...task,
+        ...(relations && { dependsOn: waits?.dependsOn ?? [], observes: waits?.observes ?? [] }),
+        ...(unverifiedCallbacks && { unverifiedCallbacks }),
+      };
     });
+    dispatch?.check(tasks, registry, batchId, policy);
+    return rows;
   }
   return execute(registry, dispatch, (runtime, signal) => runtime.run(tasks, batchId, signal, schedule, registry, load));
 }

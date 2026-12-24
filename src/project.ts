@@ -6,14 +6,14 @@ import { projectCommands, type CommandImports, type CommandTree } from "../plugi
 import { runCommand } from "../plugins/cli/tree.ts";
 import type { SettingsSource } from "../plugins/declarations/settings.ts";
 import { commandFragment } from "../plugins/dsl/index.ts";
-import { nested, preflight } from "./bindings.ts";
+import { nested, OptionalPackageMissing, preflight, preflightWithWarnings } from "./bindings.ts";
 import { selectCommands } from "./command-selection.ts";
 import { bindingOptions, checkName, entryInfo, loadModule, moduleParts, readDocument, text } from "./config.ts";
 import { deployment, executeAction, executeBatch } from "./entrypoints.ts";
 import { findProjectSource, type ResolvedProject } from "./install.ts";
 import { checkRuntime, isPackageRef, projectRef, sameLocation, type Pins, type ProjectRef } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
-import { compose, object, type Binding, type Context, type Json, type Load, type Quotas } from "./model.ts";
+import { compose, object, type Binding, type Context, type Json, type Load, type MissingOptionalPackage, type Quotas } from "./model.ts";
 import { rejectRelations } from "./relations.ts";
 import { expandRequest, prepareRequest } from "./request.ts";
 import type { DeclaredBinding } from "./runtime.ts";
@@ -71,8 +71,9 @@ type Project = {
   selected?: Selected;
   expand: ReturnType<typeof projectCommands>["expand"];
 };
-type Plan = ((trail: Trail) => { source: CompositionSource; registry: Map<string, ProjectBinding> }) & {
-  unverified?: NonNullable<Binding["unverifiedCallbacks"]>;
+type Plan = {
+  prepare: (trail: Trail) => { source: CompositionSource; registry: Map<string, ProjectBinding> };
+  previewCallbacks?: Binding["previewCallbacks"];
 };
 
 // 一轮查找只共享已完成的子图。另一条路径的祖先可能藏在子图内部，
@@ -107,6 +108,11 @@ async function readDependency(file: string, name: string, ref: ProjectRef, versi
   const source = await findProjectSource(file, name, ref, version);
   if (!source) return undefined;
   return { source, definition: await readProjectDefinition(source.file, source.doc) };
+}
+
+function missingOptionalPackage(alias: string, ref: ProjectRef, at: string): MissingOptionalPackage {
+  if (!isPackageRef(ref) || !ref.optional) throw new Error(at + "：无法定位必需依赖 " + alias);
+  return { alias, package: ref.package };
 }
 
 function scopedDependency(cache: Scope["dependencies"], file: string, alias: string, ref: ProjectRef, version?: string) {
@@ -259,7 +265,15 @@ async function resolveRequest(
 
 type CompositionOptions = { version?: string; scope?: Scope; dev?: boolean };
 
-async function composition(
+async function resolveComposition(
+  file: string, owner: ProjectDefinition, trail: Trail, walk: Traversal, { version, scope, dev }: CompositionOptions,
+) {
+  const actions = projectActions(owner, version, scope, { trail, dev });
+  const { registry, request, load, limits } = await resolveRequest(owner, await readDocument(file), actions, walk, { trail });
+  return { registry, source: { file, request, load, limits } };
+}
+
+async function planComposition(
   file: string, owner: ProjectDefinition, path: Trail, walk: Traversal,
   { version, scope = newScope(), dev }: CompositionOptions,
 ): Promise<Plan> {
@@ -269,32 +283,30 @@ async function composition(
   return reuse(walk, walk.plans ??= new Map(), key, [...parents, ...requests], async next => {
     next.files?.add(file);
     const trail = { parents, requests: [...requests, file] };
-    const actions = projectActions(owner, version, scope, { trail, dev });
-    const { registry, request, load, limits } = await resolveRequest(owner, await readDocument(file), actions, next, { trail });
-    // 静态组合预先验证直接调用，并把未知回调传给上层预览。
-    const unverified = new Map<string, NonNullable<Binding["unverifiedCallbacks"]>[number]>();
-    for (const warnings of preflight(request.tasks, registry).values()) {
-      for (const warning of warnings) unverified.set(JSON.stringify([warning.action, warning.alias, warning.package]), warning);
-    }
-    // 静态请求可以共享，回调实参补绑仍须按实际来路判环。只在执行组合时
-    // 换掉当前一层的来路；未取用的槽位不递归实例化整棵组合。
-    const plan: Plan = incoming => {
-      if (incoming === path) return { source: { file, request, load, limits }, registry };
-      const current = { parents: incoming.parents, requests: [...incoming.requests, file] };
-      const local = new Map<string, ProjectBinding>();
-      for (const [name, binding] of registry) local.set(name, binding.onTrail?.(trail, current) ?? binding);
-      const actions = projectActions(owner, version, scope, { trail: current, prepared: local, dev });
-      return { source: { file, request, load: actions.load, limits }, registry: local };
+    const { source, registry } = await resolveComposition(file, owner, trail, next, { version, scope, dev });
+    // 即使组合被放在未取用的槽位里，直接调用与已知契约也要通过检查。
+    preflight(source.request.tasks, registry);
+    let warnings: ReturnType<typeof preflightWithWarnings> | null = null;
+    return {
+      previewCallbacks() {
+        if (warnings === null) warnings = preflightWithWarnings(source.request.tasks, registry);
+        return warnings;
+      },
+      // 回调实参补绑仍须按实际来路判环；仅执行组合时重绑当前一层。
+      prepare(incoming) {
+        if (incoming === path) return { source, registry };
+        const current = { parents: incoming.parents, requests: [...incoming.requests, file] };
+        const local = new Map<string, ProjectBinding>();
+        for (const [name, binding] of registry) local.set(name, binding.onTrail?.(trail, current) ?? binding);
+        const actions = projectActions(owner, version, scope, { trail: current, prepared: local, dev });
+        return { source: { ...source, load: actions.load }, registry: local };
+      },
     };
-    if (unverified.size) plan.unverified = [...unverified.values()];
-    return plan;
   });
 }
 
 async function runProjectComposition(file: string, owner: ProjectDefinition, input: Json, options: CompositionOptions) {
-  const path = { parents: [], requests: [] };
-  const plan = await composition(file, owner, path, {}, options);
-  const { source, registry } = plan(path);
+  const { source, registry } = await resolveComposition(file, owner, { parents: [], requests: [file] }, {}, options);
   return runComposition(source, input, registry);
 }
 
@@ -308,17 +320,17 @@ export function runAuthorRequest(owner: ProjectDefinition, request: string, args
 function bindComposition(
   name: string, local: Omit<DeclaredBinding, "plugin">, plan: Plan, trail: Trail, suffix = "",
 ): ProjectBinding {
-  let prepared: ReturnType<Plan> | undefined;
+  let prepared: ReturnType<Plan["prepare"]> | undefined;
   return {
     ...local,
-    ...(plan.unverified && { unverifiedCallbacks: plan.unverified }),
+    previewCallbacks: plan.previewCallbacks,
     asDefault: key => bindComposition(name, local, plan, trail, "." + key + suffix),
     onTrail: (from, to) => bindComposition(name, local, plan, {
       parents: [...to.parents, ...trail.parents.slice(from.parents.length)], requests: to.requests,
     }, suffix),
     plugin: {
       default(input, ctx) {
-        prepared ??= plan(trail);
+        prepared ??= plan.prepare(trail);
         return runComposition(prepared.source, input, prepared.registry, ctx, ctx && (ctx.action + suffix).slice(0, -name.length));
       },
     },
@@ -428,7 +440,7 @@ export async function candidateCommands(owner: ProjectDefinition, pins: Pins) {
     try {
       const dependency = await readDependency(owner.file, name, ref);
       if (!dependency) {
-        imports.set(name, { error: new Error(at + "：可选依赖 " + (isPackageRef(ref) ? ref.package : name) + " 未安装") });
+        imports.set(name, { error: new OptionalPackageMissing(at, missingOptionalPackage(name, ref, at)) });
         continue;
       }
       const { source, definition } = dependency;
@@ -631,14 +643,12 @@ async function openProject(
       const found = group === "devPlugins"
         ? await readDependency(file, name, ref) : await dependency(name, ref);
       if (!found) {
-        if (!isPackageRef(ref)) throw new Error(at + "：无法定位依赖");
-        const message = at + "：可选依赖 " + name + "（" + ref.package + "）未安装";
-        if (mount) throw new Error(message);
-        if ((mode === "select" || mode === "list") && target !== undefined) throw new Error(message);
-        if (mode === "load" && target !== undefined) {
+        const unavailable = missingOptionalPackage(name, ref, at);
+        if (mount || (target !== undefined && mode !== "load")) throw new OptionalPackageMissing(at, unavailable);
+        if (target !== undefined) {
           registerUnavailable(target, scope, {
-            version: "unavailable", unavailable: { alias: name, package: ref.package },
-            plugin: { default: () => { throw new Error(message); } },
+            version: "unavailable", unavailable,
+            plugin: { default: () => { throw new OptionalPackageMissing(at, unavailable); } },
           });
         }
         return;
@@ -694,8 +704,8 @@ async function openProject(
       } else if (/\.ya?ml$/i.test(module)) {
         const request = resolve(base, module);
         const trail = { parents, requests: options.requests ?? [] };
-        const plan = target === undefined ? () => ({ source: request, registry })
-          : await composition(request, definition, trail, walk, { version: options.version, scope: environment });
+        const plan = target === undefined ? { prepare: () => ({ source: request, registry }) }
+          : await planComposition(request, definition, trail, walk, { version: options.version, scope: environment });
         binding = bindComposition(name, local, plan, trail);
       } else {
         // Node 会缓存求值失败的 ESM。仅失败过的入口重试时使用新 URL，成功路径沿用原模块身份。
@@ -746,7 +756,15 @@ async function openProject(
   if (options.kind !== "cli" && defaultAction && doc.exports === undefined && (target === undefined || target === defaultAction)
     && !entries.some(item => item.kind === "action" && item.name === defaultAction)
     && !registry.get(defaultAction)?.unavailable) {
-    throw new Error(file + " defaultAction：" + defaultAction + " 不是公开动作");
+    const invalid = new Error(file + " defaultAction：" + defaultAction + " 不是公开动作");
+    if (target !== undefined) throw invalid;
+    // 批量发现略过缺席的入口；只在默认动作未列出时点名区分缺席和配置错误。
+    try {
+      await project(definition, "list", parents, { target: defaultAction, kind: "action", scope: environment }, walk);
+      throw invalid;
+    } catch (error) {
+      if (!(error instanceof OptionalPackageMissing)) throw error;
+    }
   }
   if (mode === "list" && options.kind !== "action") {
     for (const { name, spec, targets, settings } of commands.declarations()) {

@@ -27,6 +27,14 @@ export async function packageDependencies(directory: string): Promise<Map<string
 // 同一次打包可复用各声明目录的依赖表；实际链接和包身份仍逐个检查。
 export type PackageTables = Map<string, ReadonlyMap<string, string>>;
 
+function brokenLink(path: string) {
+  return new Error(path + "：依赖链接已失效，请检查源码目录并运行 global-jr install --project .");
+}
+
+function packageNotInstalled(projectFile: string, name: string) {
+  return new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+}
+
 // 不走包的 main 或 exports：纯清单包可以没有 JS 入口，也不必导出 package.json。
 async function findPackage(projectFile: string, name: string, usage: "node" | "binding", tables?: PackageTables) {
   packageName(name, projectFile + " package");
@@ -50,18 +58,16 @@ async function findPackage(projectFile: string, name: string, usage: "node" | "b
     const path = join(location, name);
     if (!await lstat(path).catch(absent)) {
       // ENOENT 也可能来自上级断链，不能把损坏的依赖目录当成缺包。
-      const parents = name.startsWith("@") ? [location, join(location, name.split("/")[0])] : [location];
-      for (const parent of parents) {
-        const info = await lstat(parent).catch(absent);
-        if (info?.isSymbolicLink() && !await realpath(parent).catch(absent)) {
-          throw new Error(parent + "：依赖链接已失效，请检查源码目录并运行 global-jr install --project .");
-        }
-        if (info && !info.isDirectory() && !info.isSymbolicLink()) throw new Error(parent + "：需要依赖目录");
+      const containing = dirname(path);
+      for (const directory of containing === location ? [location] : [location, containing]) {
+        const info = await lstat(directory).catch(absent);
+        if (info?.isSymbolicLink() && !await realpath(directory).catch(absent)) throw brokenLink(directory);
+        if (info && !info.isDirectory() && !info.isSymbolicLink()) throw new Error(directory + "：需要依赖目录");
       }
       continue;
     }
     const root = await realpath(path).catch(absent);
-    if (!root) throw new Error(path + "：依赖链接已失效，请检查源码目录并运行 global-jr install --project .");
+    if (!root) throw brokenLink(path);
     const file = join(root, "package.json");
     if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 缺少包清单");
     const pkg = await readDocument(file);
@@ -73,7 +79,7 @@ async function findPackage(projectFile: string, name: string, usage: "node" | "b
 
 export async function resolvePackage(projectFile: string, name: string, tables?: PackageTables) {
   const found = await findPackage(projectFile, name, "node", tables);
-  if (!found) throw new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+  if (!found) throw packageNotInstalled(projectFile, name);
   return found;
 }
 
@@ -88,6 +94,6 @@ export async function findPackageProject(projectFile: string, name: string, tabl
 
 export async function resolvePackageProject(projectFile: string, name: string, tables?: PackageTables) {
   const found = await findPackageProject(projectFile, name, tables);
-  if (!found) throw new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+  if (!found) throw packageNotInstalled(projectFile, name);
   return found;
 }

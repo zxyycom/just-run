@@ -1,7 +1,9 @@
 import { hash } from "node:crypto";
 import { checksExpression, validate, validator } from "../plugins/schema/index.ts";
 import { child, isStringArray, object, plainObject, pointerParts, readQuotas,
-  type Binding, type Contract, type Json, type Plugin, type Quotas, type Task } from "./model.ts";
+  type Binding, type Contract, type Json, type MissingOptionalPackage, type Plugin, type Quotas, type Task,
+  type UnverifiedCallback,
+} from "./model.ts";
 
 export { checkSchemas, validate } from "../plugins/schema/index.ts";
 
@@ -188,22 +190,29 @@ export function slotResults(binding: Binding, input: Json, calls: Map<Json, Expr
   };
 }
 
-export function preflight(tasks: readonly Task[], registry: ReadonlyMap<string, Omit<Binding, "plugin">>) {
-  const unverified = new Map<string, Map<string, { action: string; alias: string; package: string }>>();
-  function warn(task: Task, value: { action: string; alias: string; package: string }) {
-    let warnings = unverified.get(task.id);
-    if (!warnings) unverified.set(task.id, warnings = new Map());
-    warnings.set(JSON.stringify([value.action, value.alias, value.package]), value);
+export class OptionalPackageMissing extends Error {
+  constructor(location: string, { alias, package: name }: MissingOptionalPackage) {
+    super(location + "：可选依赖 " + alias + "（" + name + "）未安装");
   }
+}
+
+type Contracts = ReadonlyMap<string, Omit<Binding, "plugin">>;
+
+export function preflight(
+  tasks: readonly Task[], registry: Contracts, reportUnverified?: (warning: UnverifiedCallback) => void,
+): void {
   function inspect(task: Task, action: string, input: Json, path: string, callback?: Contract): void {
     const binding = registry.get(action);
     const location = (suffix = "") => task.id + " $" + action + " #" + (task.sources[path + suffix] ?? path + suffix);
     if (!binding) throw new Error(location() + "：未绑定实例");
-    if (binding.unavailable && !callback) {
-      throw new Error(location() + "：可选依赖 " + binding.unavailable.alias + "（" + binding.unavailable.package + "）未安装");
+    if (binding.unavailable) {
+      if (!callback) throw new OptionalPackageMissing(location(), binding.unavailable);
+      reportUnverified?.({ action, ...binding.unavailable });
     }
-    if (binding.unavailable) warn(task, { action, ...binding.unavailable });
-    for (const warning of binding.unverifiedCallbacks ?? []) warn(task, warning);
+    if (reportUnverified) {
+      const warnings = binding.previewCallbacks?.();
+      if (warnings) for (const warning of warnings) reportUnverified(warning);
+    }
     validator(binding.resultSchema, location());
     if (callback) {
       // 占位不是目标的输入；实参及其嵌套调用由 ctx.call 预检。
@@ -219,5 +228,13 @@ export function preflight(tasks: readonly Task[], registry: ReadonlyMap<string, 
     }
   }
   for (const task of tasks) inspect(task, task.action, task.input, "");
-  return new Map([...unverified].map(([id, warnings]) => [id, [...warnings.values()]]));
+}
+
+export function preflightWithWarnings(tasks: readonly Task[], registry: Contracts): UnverifiedCallback[] | undefined {
+  let warnings: Map<string, UnverifiedCallback> | undefined;
+  preflight(tasks, registry, warning => {
+    const { action, alias, package: name } = warning;
+    (warnings ??= new Map()).set(JSON.stringify([action, alias, name]), warning);
+  });
+  return warnings && [...warnings.values()];
 }

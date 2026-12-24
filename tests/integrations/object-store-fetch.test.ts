@@ -4,96 +4,144 @@ import { chmod, mkdtempDisposable, readFile, readdir, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { download } from "../../plugins/object-store/download.ts";
-import { MissingObjectError, StorageError } from "../../plugins/object-store/r2.ts";
+import { StorageError } from "../../plugins/object-store/r2.ts";
 
 const bytes = Buffer.from("verified object bytes");
 const info = { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, mediaType: "application/octet-stream" };
-const signal = () => new AbortController().signal;
-const response = (value = bytes) => new Response(value);
+function content(value = bytes) {
+  return new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(value); controller.close(); },
+  });
+}
 
-test("实际读回并校验后交付，不覆盖已有目标", async () => {
+test("实际读回并校验后交付，已有目标不再发起读取", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
   const output = join(dir.path, "copy");
-  assert.deepEqual(await download(info, output, signal(), async () => response()), { path: output, sha256: info.sha256, size: info.size });
-  assert.deepEqual(await readFile(output), bytes);
+  assert.deepEqual(await download(info, output, t.signal, async () => content()), { path: output, sha256: info.sha256, size: info.size });
   let called = false;
-  await assert.rejects(download(info, output, signal(), async () => { called = true; return response(); }), /目标已存在/);
+  await assert.rejects(download(info, output, t.signal, async () => { called = true; return content(); }), /目标已存在/);
   assert.equal(called, false);
+  assert.deepEqual(await readFile(output), bytes);
   assert.deepEqual(await readdir(dir.path), ["copy"]);
 });
 
-test("路径非法、长度不符、同长度错内容和部分流错误不交付且清理", async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
-  for (const path of ["relative", "//server/share/file", "\\\\server\\share\\file", dir.path, dir.path + "/", dir.path + "/.", dir.path + "/..", dir.path + "/x\0y"]) {
-    await assert.rejects(download(info, path, signal(), async () => { throw Error("不应读取"); }), /绝对新文件路径|目标已存在/);
+test("下载器拒绝非本机绝对路径，不发起读取", async t => {
+  let reads = 0;
+  for (const output of ["relative", "//server/share/file", "\\\\server\\share\\file"]) {
+    await assert.rejects(download(info, output, t.signal, async () => { reads++; return content(); }), /绝对新文件路径/);
   }
+  assert.equal(reads, 0);
+});
+
+test("截断、同长度错内容和中途断流不交付且清理", async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
+  const output = join(dir.path, "copy");
+  const broken = new ReadableStream<Uint8Array>({
+    start(c) { c.enqueue(bytes.subarray(0, 5)); },
+    pull(c) { c.error(Error("fixture-private")); },
+  }, { highWaterMark: 0 });
   const cases = [
-    () => new Response("denied secret", { status: 403 }),
-    () => response(bytes.subarray(1)),
-    () => response(Buffer.concat([bytes, Buffer.from("x")])),
-    () => response(Buffer.alloc(bytes.length, 1)),
-    () => {
-      let first = true;
-      return new Response(new ReadableStream({ pull(c) {
-        if (first) { first = false; c.enqueue(bytes.subarray(0, 5)); }
-        else c.error(Error("secret signed URL"));
-      } }));
-    },
-  ];
-  for (const make of cases) {
-    await assert.rejects(download(info, join(dir.path, "copy"), signal(), async () => make()), (error: unknown) => {
-      assert.ok(error instanceof Error && !error.message.includes("secret")); return true;
+    [content(bytes.subarray(1)), /长度.*不符/],
+    [content(Buffer.alloc(bytes.length, 1)), /摘要.*不符/],
+    [broken, /对象读取.*失败/],
+  ] as const;
+  for (const [body, diagnostic] of cases) {
+    await assert.rejects(download(info, output, t.signal, async () => body), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, diagnostic);
+      assert.doesNotMatch(error.message, /fixture-private/);
+      assert.equal(error.cause, undefined);
+      return true;
     });
     assert.deepEqual(await readdir(dir.path), []);
   }
 });
 
-test("下载期间竞争创建目标，保留竞争者内容", async () => {
+test("超长立即停止，临时文件清理不等待流源完成取消", async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
+  const release = Promise.withResolvers<void>();
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) { c.enqueue(bytes); c.enqueue(Buffer.from("x")); },
+    cancel() { cancelled = true; return release.promise; },
+  });
+  const watchdog = new AbortController();
+  const stop = new AbortController();
+  const pending = download(info, join(dir.path, "copy"), AbortSignal.any([t.signal, stop.signal]), async () => body);
+  try {
+    await assert.rejects(Promise.race([
+      pending,
+      delay(2000, undefined, { signal: watchdog.signal }).then(() => assert.fail("流未完成取消时，取回应已失败")),
+    ]), /长度超过回执/);
+    assert.equal(cancelled, true);
+    assert.equal(body.locked, false);
+    assert.deepEqual(await readdir(dir.path), []);
+  } finally {
+    watchdog.abort();
+    stop.abort();
+    release.resolve();
+    await pending.catch(() => {});
+  }
+});
+
+test("下载期间竞争创建目标，保留竞争者内容", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
   const output = join(dir.path, "copy");
-  await assert.rejects(download(info, output, signal(), async () => {
+  await assert.rejects(download(info, output, t.signal, async () => {
     await writeFile(output, "other");
-    return response();
+    return content();
   }), /目标已存在/);
   assert.equal(await readFile(output, "utf8"), "other");
   assert.deepEqual(await readdir(dir.path), ["copy"]);
 });
 
-test("中途取消释放流并清理，读取错误脱敏且存储错误保留", async () => {
+test("中途取消中断等待中的读取、释放流并清理", { timeout: 2000 }, async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
   const output = join(dir.path, "copy");
   const controller = new AbortController();
   let cancelled = false;
-  const pending = download(info, output, controller.signal, async () => new Response(new ReadableStream({
-    start(c) { c.enqueue(bytes.subarray(0, 3)); },
-    pull() { controller.abort("private reason"); },
+  const body = new ReadableStream<Uint8Array>({
+    start(c) { c.enqueue(bytes); },
+    pull(c) {
+      controller.abort("fixture-private");
+      // 仅在测试超时或结束时关闭，避免错误实现把主动结束当成取消。
+      t.signal.addEventListener("abort", () => { if (!cancelled) c.close(); }, { once: true });
+    },
     cancel() { cancelled = true; },
-  })));
-  await assert.rejects(pending, { name: "AbortError" });
+  }, { highWaterMark: 0 });
+  const pending = download(info, output, controller.signal, async () => body);
+  await assert.rejects(pending, { name: "AbortError", message: /^(?!.*fixture-private).*取消/ });
   assert.equal(cancelled, true);
-  for (const storage of [new StorageError("安全诊断"), new MissingObjectError()]) {
-    await assert.rejects(download(info, output, signal(), async () => { throw storage; }), error => error === storage);
-  }
-  const PretendStorageError = class StorageError extends Error {};
-  for (const error of [Error("secret signed URL"), new PretendStorageError("secret signed URL")]) {
-    await assert.rejects(download(info, output, signal(), async () => { throw error; }), (result: unknown) => {
-      assert.ok(result instanceof Error && !result.message.includes("secret") && result.cause === undefined); return true;
-    });
-  }
+  assert.equal(body.locked, false);
   assert.deepEqual(await readdir(dir.path), []);
 });
 
-test("清理失败时明确说明未交付并提示检查目录", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
+test("请求错误脱敏，只保留适配器的诊断", async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
+  const output = join(dir.path, "copy");
+  const storage = new StorageError("安全诊断");
+  await assert.rejects(download(info, output, t.signal, async () => { throw storage; }), error => error === storage);
+  const PretendStorageError = class StorageError extends Error {};
+  const untrusted = new PretendStorageError("fixture-private");
+  await assert.rejects(download(info, output, t.signal, async () => { throw untrusted; }), (error: unknown) => {
+    assert.ok(error instanceof Error && !error.message.includes("fixture-private") && error.cause === undefined);
+    return true;
+  });
+  assert.deepEqual(await readdir(dir.path), []);
+});
+
+test("清理失败时明确说明未交付并提示检查目录", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-fetch-"));
   try {
-    await assert.rejects(download(info, join(dir.path, "copy"), signal(), async () => {
+    await assert.rejects(download(info, join(dir.path, "copy"), t.signal, async () => {
       await chmod(dir.path, 0o500);
-      return response();
+      return content();
     }), /未交付.*清理失败/);
     const remaining = await readdir(dir.path);
     assert.equal(remaining.length, 1);
-    assert.match(remaining[0]!, /^\.jr-fetch-/);
+    assert.ok(!remaining.includes("copy"));
   } finally {
     await chmod(dir.path, 0o700);
   }

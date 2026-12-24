@@ -1,4 +1,4 @@
-import { basename, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import { download } from "./download.ts";
 import { prepareObjects, signConfirmed, verifyReferences } from "./objects.ts";
 import { FileInputError, localBatch, localPaths, type FileSource } from "./originals.ts";
@@ -107,6 +107,9 @@ function outputFile(output: unknown, cwd: string) {
   if (typeof output !== "string" || !output || output.includes("\0") || /^[\\/]{2}|[\\/]$/.test(output)
     || [".", ".."].includes(basename(output))) {
     throw Error("取回目标须为本机新文件路径，不能是目录");
+  }
+  if (process.platform === "win32" && /^[a-z]:/i.test(output) && !isAbsolute(output)) {
+    throw Error("取回目标请使用完整盘符路径或相对于调用目录的文件名");
   }
   return resolve(cwd, output);
 }

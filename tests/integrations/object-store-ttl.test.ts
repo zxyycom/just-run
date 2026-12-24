@@ -72,8 +72,8 @@ test("原生 fetch 流式 PUT 保留字节及长度；GET 只移交成功响应"
   mode = "early";
   await assert.rejects(store.confirm({ ...item, file }, t.signal), /PUT.*500/);
   mode = "read";
-  const response = await store.read(item.sha256, t.signal);
-  assert.equal(await response.text(), "payload");
+  const body = await store.read(item.sha256, t.signal);
+  assert.equal(await new Response(body).text(), "payload");
   mode = "denied";
   await assert.rejects(store.read(item.sha256, t.signal), /GET.*403/);
 });
@@ -119,12 +119,15 @@ test("流式 PUT 按已消费字节数采信 200，不等待 EOF 且提前响应
   }
 });
 
-test("GET 拒绝部分响应并释放响应体，取消优先于晚到的成功响应", async t => {
+test("GET 拒绝缺失或部分响应体，取消优先于晚到的成功响应", async t => {
   const config = { endpoint: "https://fixture.invalid", bucket: "b", prefix: "p", scope: "s" };
+  const presign = (path: string) => `${config.endpoint}/b/${path}?X-Amz-Signature=test`;
+  const empty = storage(config, presign, async () => new Response(null));
+  await assert.rejects(empty.read(item.sha256, t.signal), /GET.*响应体缺失/);
   for (const [status, contentRange, aborted] of [[206, false, false], [200, true, false], [200, false, true]] as const) {
     const stop = new AbortController();
     let discarded = false;
-    const store = storage(config, path => `${config.endpoint}/b/${path}?X-Amz-Signature=test`, async () => {
+    const store = storage(config, presign, async () => {
       if (aborted) stop.abort();
       return new Response(new ReadableStream({ cancel() { discarded = true; } }), {
         status, headers: contentRange ? { "content-range": "bytes 0-5/10" } : {},

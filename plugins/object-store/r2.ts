@@ -16,7 +16,7 @@ export type Store = {
   inspect: (object: ObjectInfo, signal: AbortSignal) => Promise<number | null>;
   confirm: (original: Original, signal: AbortSignal) => Promise<number | null>;
   sign: (hash: string, ttlSeconds?: number) => string | Promise<string>;
-  read: (hash: string, signal: AbortSignal) => Promise<Response>;
+  read: (hash: string, signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>;
 };
 // 只传递已知阶段和处理建议，不携带 SDK、网络异常或签名地址。
 export class StorageError extends Error {}
@@ -127,7 +127,7 @@ export function storage(config: Target, presign: Presign, send: Send): Store {
         throw new StorageError("GET 响应体缺失，无法读取对象");
       }
       // 只移交完整 GET 的响应体；调用方负责读完或取消。
-      return response;
+      return response.body;
     },
     async confirm(original, signal) {
       try {

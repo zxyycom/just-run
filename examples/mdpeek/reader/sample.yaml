@@ -1,0 +1,7 @@
+tasks:
+  - id: direct
+    run: {$docs.read: {source: {file: a.md, depth: 1}}}
+  - id: upstream
+    run: {$read: {file: a.md, depth: 1}}
+  - id: probe
+    run: {$docs.probe: {source: {file: a.md, depth: 1}}}

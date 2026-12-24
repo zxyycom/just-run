@@ -35,7 +35,9 @@
 
 ### 核对公开声明和示例
 
-运行 [`node tests/projects/capabilities.integration.ts`](../../tests/projects/capabilities.integration.ts) 只读查询公开声明。按要执行的示例追加参数：
+运行 [`node tests/projects/capabilities.integration.ts`](../../tests/projects/capabilities.integration.ts) 只读检查主线公开声明。要同时检查[按需准备的插件](../development/guide.md#维护独立插件)，追加 `--plugin <目录名>`，可重复。
+
+要执行示例，另起一次命令，在脚本名后选择以下参数：
 
 - `count transform`：核对预览、示例错误位置和回调替换。
 - `package`：把插件包移出作者目录，对照改名挂载和独立命令。需 pnpm 11.9.0、Bun 和 tar。

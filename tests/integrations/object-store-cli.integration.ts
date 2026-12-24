@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
-import { mkdir, mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -47,8 +47,8 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
   } }));
   const auth = { accessKeyId: randomUUID(), secretAccessKey: randomUUID() };
   const credentials = { OBJECT_STORE_ACCESS_KEY_ID: auth.accessKeyId, OBJECT_STORE_SECRET_ACCESS_KEY: auth.secretAccessKey };
-  const execute = (args: string[], stdin?: string, supplied?: NodeJS.ProcessEnv) => {
-    const result = promisify(execFile)(process.execPath, [offline, join(dest, "object.mjs"), ...args], {
+  const execute = (args: string[], stdin?: string, supplied?: NodeJS.ProcessEnv, preload = offline) => {
+    const result = promisify(execFile)(process.execPath, [preload, join(dest, "object.mjs"), ...args], {
       cwd: dir.path, windowsHide: true, signal: t.signal,
       env: { ...env, ...supplied }, timeout: 15_000,
     });
@@ -120,9 +120,11 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
 
   await t.test("独立 Node 客户端：条件写入后命中，移走原件仍可用单项回执出链", async t => {
     const requests: Request[] = [];
+    let deleted = false;
     t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
       const request = new Request(...args);
       requests.push(request);
+      if (request.method === "GET") return deleted ? new Response(null, { status: 404 }) : new Response(jpeg);
       if (request.method === "HEAD") return new Response(null, { status: 404 });
       return new Response(null, { headers: {
         date: new Date().toUTCString(), "x-amz-expiration": 'expiry-date="' + new Date(expires()).toUTCString() + '"',
@@ -165,6 +167,68 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
     const empty = createObjectStore({ ...options, index: join(dir.path, "empty.sqlite") });
     await assert.rejects(empty.url(receipt), /缺失/);
     assert.deepEqual(requests.map(r => r.method), ["HEAD", "PUT", "HEAD"]);
+    for (const [i, reader] of [client, empty].entries()) {
+      const copy = join(dir.path, "restored-" + i);
+      assert.deepEqual(await reader.fetch(receipt, copy), { path: copy, size: jpeg.length, sha256: refs[0].sha256 });
+      assert.deepEqual(await readFile(copy), jpeg);
+    }
+    assert.deepEqual(requests.slice(3).map(r => [r.method, r.redirect]), [["GET", "error"], ["GET", "error"]]);
+    // 即使确认仍命中，远端也可能已删件。取回不能补传或留下空文件。
+    deleted = true;
+    const before = await readdir(dir.path);
+    await assert.rejects(client.fetch(receipt, join(dir.path, "missing.bin")), /GET.*404.*缺失/);
+    assert.deepEqual(requests.slice(5).map(r => r.method), ["GET"]);
+    assert.deepEqual(await readdir(dir.path), before);
+  });
+
+  await t.test("CLI 从标准输入取回单件，不要求原件、索引或分享期限", async () => {
+    const input = JSON.stringify({ objects: [refs[0]] });
+    const mock = `
+      globalThis.fetch = async (url, init) => {
+        if (init.method !== "GET" || init.redirect !== "error" ||
+          new URL(url).pathname !== ${JSON.stringify("/fixture/" + keys[0])}) process.exit(78);
+        return new Response(Buffer.from("${jpeg.toString("hex")}", "hex"));
+      };
+    `;
+    const output = "restored.jpg";
+    const { stdout, stderr } = await execute(["fetch", "--env", "-", output], input, {
+      ...credentials, OBJECT_STORE_ROOT: undefined, OBJECT_STORE_INDEX: join(dir.path, "missing", "index"),
+    }, "--import=data:text/javascript," + encodeURIComponent(mock));
+    const path = join(dir.path, output);
+    assert.deepEqual(JSON.parse(stdout), { path, sha256: refs[0].sha256, size: jpeg.length });
+    assert.ok(!stderr.includes("X-Amz-"));
+    await rejected(["fetch", "-", output], /目标已存在/, input);
+    await rejected(["fetch", "-", "other"], /单个/, JSON.stringify(prepared));
+    await rejected(["fetch", "-", "other"], /授权域/, JSON.stringify({ objects: [{ ...refs[0], key: "other" }] }));
+    assert.deepEqual(await readFile(path), jpeg);
+  });
+
+  await t.test("按执行环境调高位置上限后，33 个重复位置可复查并按参数出链", async () => {
+    const files = Array(33).fill({ path: json });
+    const input = JSON.stringify({ files });
+    await rejected(["check", "-"], /maxFiles=32/, input);
+    const override = {
+      ...credentials, OBJECT_STORE_MAX_FILES: "64", OBJECT_STORE_INDEX: file,
+      OBJECT_STORE_ROOT: dir.path, OBJECT_STORE_DEFAULT_TTL: "1h",
+    };
+    const stats = { files: 33, distinct: 1, bytes: data[1].length };
+    assert.deepEqual(await run(["check", "--env", "-"], input, override), stats);
+    const receipt = await run(["prepare", "--env", "-"], input, override);
+    assert.deepEqual(receipt, { ...stats, localHits: 1, confirmed: 0, objects: Array(33).fill(refs[1]), keys: Array(33).fill(keys[1]) });
+    const text = JSON.stringify(receipt);
+    assert.deepEqual(await run(["resolve", "--env", "-"], text, override), receipt);
+    for (const [args, seconds] of [[["url", "--env", "-"], "3600"], [["url", "--env", "-", "--ttl", "5m"], "300"]] as const) {
+      const result = await execute([...args], text, override).catch(() => assert.fail("重复位置出链失败"));
+      const lines = result.stdout.trimEnd().split(/\r?\n/);
+      assert.equal(lines.length, 33);
+      assert.equal(new Set(lines).size, 1);
+      assert.equal(signed(lines[0], keys[1]).get("X-Amz-Expires"), seconds);
+    }
+    await rejected(["share", json, "--ttl", "2d"], /maxTTL/);
+    await rejected(["share", json, "--ttl", "0m"], /ttl/);
+    const result = await execute(["share", json, "--ttl", "2h"], undefined, credentials)
+      .catch(() => assert.fail("按时长分享失败"));
+    assert.equal(signed(result.stdout.trim(), keys[1]).get("X-Amz-Expires"), "7200");
   });
 
   await t.test("一步交付路径或清单与分步出链均按序输出，重复内容复用同一链接", async () => {

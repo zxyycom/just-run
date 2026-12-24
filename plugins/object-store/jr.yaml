@@ -62,7 +62,7 @@ exports:
         env: {type: boolean, description: 只用执行端 OBJECT_STORE_ 环境变量}
       exclusive: [profile, env]
       help: |
-        share 直接出链，put 返回回执。check、prepare 接受文件清单；resolve、url 只接受对象引用。
+        share 直接出链，put 返回回执。check、prepare 接受文件清单；resolve、url 复用回执，fetch 取回单件。
         清单传 UTF-8 JSON/YAML 文件名，或用 - 读取标准输入，最多 512 KiB。
         默认使用 JR Settings；--env 独立读取执行环境，与 --profile 互斥。
         原件路径相对于 root，省略时用调用目录；JR 内容引用需授权 blobs 目录。
@@ -103,6 +103,11 @@ exports:
             ttl: {type: string, description: 分享时长，正整数加 s、m、h 或 d，如 5m}
           help: 用 put 或 prepare 的回执，- 表示标准输入。缺失时不补传。
           examples: [{file: '-', profile: work}]
+        fetch <file> <output>:
+          call: ./actions.ts#fetchFile
+          description: 根据单件回执下载，核对长度与 SHA-256 后保存为新文件
+          help: 回执传文件名或 -。输出路径相对于调用目录，父目录须存在且支持硬链接。
+          examples: [{file: receipt.json, output: copy.bin, profile: work}]
   actions:
     check:
       module: ./actions.ts#check

@@ -16,6 +16,7 @@
     "options.json",
     "actions.ts",
     "defaults.ts",
+    "download.ts",
     "local.ts",
     "objects.ts",
     "confirm.ts",

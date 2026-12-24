@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtempDisposable, rename, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { test } from "node:test";
+import { confirmedLinks, createObjectStore, destination, identify, readLinks } from "../../plugins/object-store/access.ts";
+import { fetchFile, links } from "../../plugins/object-store/actions.ts";
 import { openObjectStore, selectObjectStore } from "../../plugins/object-store/defaults.ts";
 import { localStore } from "../../plugins/object-store/local.ts";
 import { prepareObjects } from "../../plugins/object-store/objects.ts";
@@ -83,6 +86,109 @@ test("受信设置目录是链接时拒绝，不回退且不回显输入路径",
     assert.ok(!error.message.includes(marker) && error.cause === undefined);
     return true;
   });
+});
+
+test("同一回执按设置、调用参数和剩余寿命出链，取回不受分享余量限制", async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "oss-policy-"));
+  const { base, data, context } = await setup(dir.path);
+  const file = join(base, "settings.yaml");
+  const policy = { maxBytes: jpeg.length, defaultTTL: "5m", maxTTL: "3h" };
+  await writeFile(file, JSON.stringify({ ...data, ...policy }));
+  const auth = { accessKeyId: "fixture", secretAccessKey: "fixture" };
+  let calls = 0;
+  const providers = { fixture() { calls++; return auth; } };
+  const methods: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_: unknown, init: RequestInit) => {
+    methods.push(init.method!);
+    if (init.method === "GET") return new Response(jpeg);
+    const expiresAt = new Date(Date.now() + 40 * 60_000).toUTCString();
+    return new Response(null, { headers: {
+      "content-type": "image/jpeg", "content-length": String(jpeg.length), date: new Date().toUTCString(),
+      "x-amz-expiration": 'expiry-date="' + expiresAt + '"',
+    } });
+  });
+  const client = await openObjectStore(undefined, { ...context, providers });
+  await assert.rejects(client.share("missing", { ttl: "4h" }), /maxTTL=3h/);
+  assert.equal(calls, 0);
+  await writeFile(join(dir.path, "a"), jpeg);
+  const receipt = await client.prepare("a");
+  const seconds = (link: string) => URL.parse(link)?.searchParams.get("X-Amz-Expires");
+  assert.equal(seconds(await client.url(receipt)), "300");
+  assert.equal(seconds(await client.share("a", { ttl: "1s", signal: t.signal })), "1");
+  const beforeShortfall = calls;
+  await assert.rejects(client.url(receipt, { ttl: "2h" }), /缩短 ttl/);
+  assert.equal(calls, beforeShortfall);
+  const explicit = createObjectStore({ ...data, ...auth, ...policy });
+  assert.equal(seconds(await explicit.url(receipt, { ttl: "20m" })), "1200");
+  const copy = join(dir.path, "copy");
+  await client.fetch(receipt, copy);
+  assert.deepEqual(await readFile(copy), jpeg);
+  assert.deepEqual(methods, ["HEAD", "GET"]);
+
+  const smaller = { ...data, ...policy, maxBytes: jpeg.length - 1 };
+  await writeFile(file, JSON.stringify(smaller));
+  const before = calls;
+  const limited = await openObjectStore(undefined, { ...context, providers });
+  await assert.rejects(limited.prepare("a"), /maxBytes/);
+  await assert.rejects(limited.fetch(receipt, copy), /maxBytes/);
+  await assert.rejects(createObjectStore({ ...smaller, ...auth }).url(receipt), /maxBytes/);
+  const env = { ...binding, OBJECT_STORE_INDEX: data.index, OBJECT_STORE_MAX_BYTES: String(smaller.maxBytes) };
+  t.mock.property(process, "env", env);
+  await assert.rejects(readLinks(receipt, t.signal), /maxBytes/);
+  await assert.rejects(confirmedLinks([identify(jpeg)], destination(env), t.signal, "hits"), /maxBytes/);
+  assert.equal(calls, before);
+  assert.deepEqual(methods, ["HEAD", "GET"]);
+});
+
+test("CLI 先拒绝超限 ttl，不读取标准输入清单", async t => {
+  let reads = 0;
+  t.mock.property(process, "env", { ...binding, OBJECT_STORE_MAX_TTL: "1h" });
+  await assert.rejects(links({ env: true, paths: ["-"], manifest: true, ttl: "2h" }, {
+    signal: t.signal,
+    cli: { command: "share", cwd: process.cwd(), stdin() { reads++; return Readable.from([]); } },
+  }), /maxTTL=1h/);
+  assert.equal(reads, 0);
+});
+
+test("CLI 和 Node 取回在归一化前拒绝目录意图，保留正常的新文件名", async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "oss-output-"));
+  const { data } = await setup(dir.path);
+  const auth = { accessKeyId: "fixture", secretAccessKey: "fixture" };
+  const env = { ...binding, OBJECT_STORE_INDEX: data.index,
+    OBJECT_STORE_ACCESS_KEY_ID: auth.accessKeyId, OBJECT_STORE_SECRET_ACCESS_KEY: auth.secretAccessKey };
+  const { prefix, scope } = destination(env);
+  const item = identify(jpeg);
+  const receipt = { objects: [{ ...item, key: `${prefix}/${scope}/${item.sha256}` }] };
+  const client = createObjectStore({ ...data, ...auth });
+  t.mock.property(process, "env", env);
+  const get = t.mock.method(globalThis, "fetch", async () => new Response(jpeg));
+  const cli = { command: "fetch", cwd: dir.path, stdin: () => Readable.from([JSON.stringify(receipt)]) };
+  const cliFetch = (output: string) => fetchFile({ file: "-", env: true, output }, { cli, signal: t.signal });
+  const nodeFetch = (output: string) => client.fetch(receipt, `${dir.path}/${output}`);
+  for (const take of [cliFetch, nodeFetch]) {
+    for (const output of ["new-dir/", "new-dir/.", "not-here/new-dir/..", "bad\0name/../copy"]) {
+      await assert.rejects(take(output), /新文件路径/);
+    }
+  }
+  assert.equal(get.mock.callCount(), 0);
+  assert.deepEqual(await readdir(dir.path), [".config"]);
+  const copy = join(dir.path, ".copy");
+  assert.deepEqual(await cliFetch(".copy"), { path: copy, sha256: item.sha256, size: item.size });
+  assert.deepEqual(await readFile(copy), jpeg);
+});
+
+test("拒绝无效的部署策略，不因参数缺失或非法而绕过上限", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "oss-invalid-"));
+  const { base, data, context } = await setup(dir.path);
+  for (const value of ["", "-1", "0", "1e2", "12.5", "9007199254740992"]) {
+    assert.throws(() => destination({ ...binding, OBJECT_STORE_MAX_FILES: value }), /maxFiles/);
+  }
+  assert.throws(() => createObjectStore({ ...data, maxTTL: "8d" }), /7d/);
+  const { policy } = destination({ ...binding, OBJECT_STORE_MAX_TTL: "7d" });
+  assert.equal(policy.linkSeconds("604800s"), 604_800);
+  assert.throws(() => policy.linkSeconds("604801s"), /7d/);
+  await writeFile(join(base, "settings.yaml"), JSON.stringify({ ...data, defaultTTL: "2h", maxTTL: "1h" }));
+  await assert.rejects(openObjectStore(undefined, context), /defaultTTL.*maxTTL/);
 });
 
 test("批量惰性取钥、授权与本地命中；无真实网络", async t => {

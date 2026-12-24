@@ -98,6 +98,12 @@ export async function resolveFiles(input: Manifest, ctx: Command) {
   return localStore(binding, ctx.signal).prepare({ receipt });
 }
 
+export async function fetchFile(input: Manifest & { output: string }, ctx: Command) {
+  const binding = await cliBinding(input, ctx);
+  const receipt = await manifest(input.file, ctx);
+  return localStore(binding, ctx.signal).fetch(receipt, input.output, ctx.cli.cwd);
+}
+
 // 直接数组可逐项取槽；只读动作返回的数组是数据，不再解释其中的调用表达式。
 async function originalsInput({ files }: { files: Json }, ctx: Context) {
   ctx.signal.throwIfAborted();

@@ -54,7 +54,13 @@ if (installed) {
 try {
   await rename(next, target);
 } catch (error) {
-  if (installed) await rename(previous, target);
+  if (installed) {
+    try {
+      await rename(previous, target);
+    } catch (rollback) {
+      throw new AggregateError([error, rollback], "Magpie 开发制品换入及回滚失败，请核对备份：" + previous, { cause: error });
+    }
+  }
   throw error;
 }
 if (installed) await rm(previous, { recursive: true });

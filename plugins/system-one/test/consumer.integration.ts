@@ -109,6 +109,12 @@ for (const name of omitted) {
   await assert.rejects(lstat(join(dirname(dirname(systemOne)), name)), { code: "ENOENT" });
 }
 delete env.JR_INVOKED_AS; // 挂载由默认 jr 入口在当前项目发现，不走 global-jr。
-const help = node(project, "../jr/just-run.min.mjs", "review", "judge", "models", "--help");
-assert.match(help, /review judge models/);
-console.log("System One：从离线安装根运行合成请求成功，Magpie 和 Metrics 未安装，review judge 挂载可用。");
+const cliInProject = "../jr/just-run.min.mjs";
+const model = "baseten/bison-1";
+const catalog: unknown = JSON.parse(node(project, cliInProject, "review", "judge", "models", model));
+assert.partialDeepStrictEqual(catalog, { model, gateways: { openrouter: null, vercel: null } });
+const schema: unknown = JSON.parse(node(project, cliInProject, "review", "judge", "schema"));
+assert(schema && typeof schema === "object" && "properties" in schema);
+assert(schema.properties && typeof schema.properties === "object" && Object.hasOwn(schema.properties, "input"));
+assert.equal(Object.hasOwn(schema.properties, "account"), false);
+console.log("System One：离线安装后运行合成请求，挂载查询和单次 Schema 均可用，两个可选包均未安装。");

@@ -24,6 +24,8 @@ test("未安装 Metrics 仍能检查和发送；按需写库失败只提示，�
   const root = join(import.meta.dirname, "..");
   const { query } = await commands(join(root, "jr.yaml"), "system-one");
   assert.equal((await query(join(root, "examples/single.yaml"))).mode, "check");
+  assert.equal((await query("metrics")).enabled, true);
+  assert.equal(loads, 0);
 
   const { registry } = await loadProject(join(root, "examples/offline/jr.yaml"));
   const send = t.mock.fn(() => ({ answers: { arrived: { type: "boolean", probability: 1 } } }));

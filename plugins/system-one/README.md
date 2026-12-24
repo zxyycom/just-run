@@ -1,28 +1,16 @@
 # System One 决策请求
 
-用一份材料回答一道或多道题，按题目 ID 取回答案。先试一次离线检查：
+用一份材料回答一道或多道题，按题目 ID 取回答案。需要 Node.js 24.18+。已有命令时先试一次离线检查：
 
 ```powershell
 system-one examples locate | system-one -
 ```
 
-返回 `mode: check` 后，按需选模型、检查输入，再决定是否发送。以下命令使用已启用的短命令；只有独立制品时用 `node system-one.mjs` 代替 `system-one`，保留同目录资源。Node.js 需要 24.18+。
+返回 `mode: check` 即可确认命令能处理单次输入。下文用 `system-one` 表示已链接的短命令；使用其他入口时按手里的制品替换：
 
-`@just-run/system-one@0.9.3` 在同一份 `jr.yaml` 中导出命令树和动作。[消费项目](#在-jr-项目中复用)无需源码。查本地模型、匹配、检查（不填 `account`）或用自定义通道发送，都可以不装 Magpie 和 Metrics。
-
-## 受信本机设置
-
-System One 在 JR Settings 声明五个普通字符串字段，只接受 `global`、`user` 和映射的环境变量，不接受当前目录设置：
-
-| 字段 | 环境变量 | 用途 |
-| --- | --- | --- |
-| `mediaRoot` | `SYSTEM_ONE_MEDIA_ROOT` | 素材目录绝对路径 |
-| `modelsSnapshot` | `SYSTEM_ONE_MODELS_SNAPSHOT` | 模型参数快照绝对路径 |
-| `aaSnapshot` | `SYSTEM_ONE_AA_SNAPSHOT` | AA 快照绝对路径 |
-| `metricsDb` | `SYSTEM_ONE_METRICS_DB` | SQLite 统计库绝对路径 |
-| `metricsDisabled` | `SYSTEM_ONE_METRICS_DISABLED` | 字符串 `1` 暂停统计，其他值不暂停 |
-
-例如在受信项目运行 `global-jr settings set system-one mediaRoot /absolute/media --scope user --project .`，再用 `global-jr settings explain system-one --project .` 核对来源。用户层覆盖全局层，环境变量覆盖两者；空环境变量也是覆盖。Node、CLI 和 JR 动作读取同一声明，调用前更改设置会生效。路径和快照必须由可信宿主选择，项目目录不能提供这些设置。素材与快照的读取和统计开关按下文原有条件触发。
+- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。Magpie 和 Metrics 已编入命令，执行时仍按功能按需调用。
+- **已全局接入的包**：用 `global-jr system-one`；需要短命令时另执行 `global-jr link system-one`。
+- **项目内复用**：用插件包[挂载命令树或组合动作](#在-jr-项目中复用)，按用法选择可选依赖。
 
 ## 选模型和协议
 
@@ -82,12 +70,12 @@ system-one benchmarks
 
 ## 检查单次输入
 
-[单次文件](examples/single.yaml)必填 `format`、`model`、`input` 和 `questions`。用 `system-one schema` 查完整契约。命令从调用目录读取文件，或用 `-` 读取标准输入。限一份 UTF-8 JSON 或 YAML，最多 1 MiB，使用唯一字符串键，不含标签、锚点或别名。
+[单次文件](examples/single.yaml)必填 `format`、`model`、`input` 和 `questions`。用 `system-one schema` 查完整契约。命令从调用目录读取文件，或用 `-` 读取标准输入。限一份 UTF-8 JSON 或 YAML，最多 1 MiB，使用唯一字符串键，不含标签、锚点或别名。要用 `via` 或 `onAttempt`，改用[JR 请求](#在-jr-项目中复用)。
 
 | 任务 | 入口与判断 |
 | --- | --- |
 | 选择一项或多项 | `system-one schema choice`。默认单选，`limit` 指定上限。原生能力优先；显式指定 `fallback: boolean` 才允许逐项判断 |
-| 定位文本或媒体 | `system-one schema locate`。原文偏移按 UTF-16 计；[媒体示例](examples/media.yaml)演示图片框选和音视频候选秒区间 |
+| 定位文本或媒体 | `system-one schema locate`。原文偏移按 UTF-16 计；[JR 媒体批次](examples/media.yaml)演示图片框选和音视频候选秒区间 |
 | 判断、评分、提取、估计或预测 | `system-one examples <题型>` 生成单次输入；`system-one --help` 列出题型 |
 
 ```powershell
@@ -95,7 +83,7 @@ system-one request.yaml
 system-one check-media request.yaml
 ```
 
-普通检查只核对声明。显式填写 `account` 时，Magpie 校验别名格式，不查账户状态。未安装 Magpie 时，`system-one schema` 返回的完整单次输入契约不含 `account`。
+普通检查只核对声明。显式填写 `account` 时，Magpie 校验别名格式，实际发送时才选择账户。插件包未安装 Magpie 时，`system-one schema` 返回的完整单次输入契约不含 `account`。
 
 返回的 `capability: registered` 表示本地已有适配；`unverified` 仅开放纯文本判断、单选和评分。按需在输入顶层设置：
 
@@ -114,7 +102,7 @@ system-one check-media request.yaml
 
 ## 发送与读取答案
 
-单次命令通过本机 Magpie 发送。`format` 选择协议；`provider` 指定供应商，默认与协议同名。`system-one models --refresh` 会刷新 Magpie 路由，不调用模型。多个账户启用时，从 `jr-magpie accounts` 的结果选取 `account` 别名。
+单次命令通过本机 Magpie 发送。`format` 选择协议；`provider` 指定供应商，默认与协议同名。`system-one models --refresh` 刷新本机账户路由，不调用模型。若供应商有多个启用账户，用 `jr-magpie accounts <供应商>` 查询可用的非空别名，填入 `account`。
 
 **确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令会读取附件、发送材料，可能计费。
 
@@ -124,34 +112,24 @@ system-one check-media request.yaml
 
 ## 可选统计
 
-默认不记录。一次发送尝试结束后至多通知一个目标，按以下顺序选择：
+默认不记录。请求进入发送阶段后，每次尝试结束至多通知一个目标，按以下顺序选择：
 
 1. `SYSTEM_ONE_METRICS_DISABLED=1` 暂停所有统计。
-2. JR 项目可在 `via` 旁指定 `onAttempt: {$observe: {}}`。动作接收[脱敏统计](resources/schemas/attempt.schema.json)，返回值不参与判题。单次输入文件不接收回调。
-3. 未指定动作时，设置 `SYSTEM_ONE_METRICS_DB` 为受信的本机绝对路径即可启用 SQLite 记录。插件只在写入时加载 `@just-run/metrics`，向 [system_one_requests](resources/sql/system-one-requests.sql) 追加一行。独立命令已包含该库。
+2. JR 项目可在 `via` 旁指定 `onAttempt: {$observe: {}}`。动作接收[脱敏统计](resources/schemas/attempt.schema.json)，返回值不参与判题。
+3. 未指定动作时，将 `SYSTEM_ONE_METRICS_DB` 设为受信的本机绝对路径即可启用 SQLite 记录。写入时加载 `@just-run/metrics`，向 [system_one_requests](resources/sql/system-one-requests.sql) 追加一行。
 
 `system-one metrics` 只显示本机配置，不检测依赖或打开数据库。查询和预检都不触发统计。观察动作失败、缺少可选包或写库失败只提示，不改判题结果、不换目标、不补发。
 
 记录只含路由、题型、计数、耗时、用量和结果状态。按 `via` 区分真实和模拟通道，行数不等于计费次数。缺失费用和用量为 SQL `NULL`，字节数仅在 `details: true` 时采集。
 
-## 从任意目录试用随包示例
-
-全局接入 `system-one` 并启用短命令后，在 PowerShell 中离线匹配和检查：
-
-```powershell
-$so = (global-jr project info system-one | ConvertFrom-Json).directory
-system-one match (Join-Path $so examples/match.yaml)
-system-one (Join-Path $so examples/single.yaml)
-```
-
 ## 在 JR 项目中复用
 
-把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。以下两项均为 `optionalDependencies`：
+准备 pnpm 11.9.0 和 tar，把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。查本地模型、匹配、检查（不填 `account`）或使用自定义通道和统计动作时，可以省略两个可选包：
 
-- `@just-run/magpie@0.1.2`：单次命令仅在 `run`、显式指定 `account` 的检查和 `models --refresh` 时需要。JR 动作可改用自己的通道。
-- `@just-run/metrics@0.1.0`：仅在写入本机 SQLite 时需要。使用 `onAttempt` 不需要它。
+- `@just-run/magpie`：单次命令的 `run`、显式指定 `account` 的检查和 `models --refresh` 才需要它。
+- `@just-run/metrics`：仅在选择 SQLite 记录时需要。
 
-两者都不用时，先在消费项目的 `pnpm-workspace.yaml` 中设置（pnpm 11.9.0）：
+两者都不用时，先在消费项目的 `pnpm-workspace.yaml` 中设置：
 
 ```yaml
 ignoredOptionalDependencies:
@@ -159,17 +137,17 @@ ignoredOptionalDependencies:
   - "@just-run/metrics"
 ```
 
-无两个可选包的离线组合见 [随包示例](examples/offline/jr.yaml)：在该目录运行 `global-jr run request.yaml`，使用合成通道而不访问网关；请先隔离设置并停用统计。
-
 运行 `global-jr add ./system-one.tgz --project .`。以 `system-one` 为依赖别名时，用 `system-one#cli/system-one` 挂载命令树，或直接调用动作：
 
 - `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
 - `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，此时结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
-- `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。单次命令的输入文件不接收 `via` 或 `onAttempt`。
+- `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。接入自定义通道时，动作接收[已编码请求](resources/schemas/transport.schema.json)，负责账户选择、认证和发送，返回含 `answers` 的原始响应或抛错。
+
+只用合成通道时，插件包内有 [offline 项目](examples/offline/jr.yaml)可试跑：隔离 JR 设置，设置 `SYSTEM_ONE_METRICS_DISABLED=1`，在项目目录执行 `global-jr run request.yaml`，应得到 `answers.arrived` 的布尔题答案。该项目引用插件包根的 `jr.yaml`，不能以独立命令目录代替。
 
 ### 预览 Magpie 批次
 
-[模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)都使用 `$magpie.native`。System One 不预绑定它。请在消费项目中直接依赖 Magpie，并在 `jr.yaml` 的 `plugins` 下绑定 `magpie: {package: "@just-run/magpie"}`，再从该项目根目录运行：
+[模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)都使用 `$magpie.native`。在消费项目中直接接入 Magpie（例如 `global-jr add ./magpie.tgz --project .`），确认 `plugins.magpie` 绑定的是 `{package: "@just-run/magpie"}`，再从该项目根目录运行：
 
 ```powershell
 $so = (global-jr project info system-one --project . | ConvertFrom-Json).directory
@@ -177,3 +155,17 @@ global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
 ```
 
 预览输出两组输入，含材料，不执行动作。改用 `run` 会发送材料，可能计费。
+
+## 受信本机设置
+
+命令和 JR 动作读取同一份 Settings 声明。环境变量（含空值）覆盖用户层，用户层覆盖全局层。素材、快照和统计路径由受信宿主选定，项目目录层无权覆盖。
+
+| 字段 | 环境变量 | 用途 |
+| --- | --- | --- |
+| `mediaRoot` | `SYSTEM_ONE_MEDIA_ROOT` | 素材目录绝对路径 |
+| `modelsSnapshot` | `SYSTEM_ONE_MODELS_SNAPSHOT` | 模型参数快照绝对路径 |
+| `aaSnapshot` | `SYSTEM_ONE_AA_SNAPSHOT` | AA 快照绝对路径 |
+| `metricsDb` | `SYSTEM_ONE_METRICS_DB` | SQLite 统计库绝对路径 |
+| `metricsDisabled` | `SYSTEM_ONE_METRICS_DISABLED` | 字符串 `1` 暂停统计，其他值不暂停 |
+
+例如，在已接入 System One 的项目根用 `global-jr settings set system-one mediaRoot /absolute/media --scope user --project .`，再用 `global-jr settings explain system-one --project .` 核对来源。

@@ -11,9 +11,11 @@ import { commands } from "./cli.ts";
 import { offline } from "./offline.ts";
 
 // 本文件由 node --test 单独加载。先屏蔽整个包，再通过同一份清单加载 CLI 和动作。
+let attempts = 0;
 const hooks = registerHooks({
   resolve(name, ctx, next) {
     if (name !== "@just-run/magpie" && !name.startsWith("@just-run/magpie/")) return next(name, ctx);
+    attempts++;
     throw Object.assign(new Error(name), { code: "ERR_MODULE_NOT_FOUND" });
   },
 });
@@ -26,10 +28,6 @@ test("未安装 Magpie 仍能查询、检查无账户的单次请求，并经自
   const { dir } = await offline(t);
   const { query } = await commands(manifest, "system-one");
   const sample = await query("examples", "boolean");
-  const validate = new Ajv().compile(await query("schema"));
-  assert.ok(!Object.hasOwn(sample, "account"));
-  assert.ok(validate(sample));
-  assert.equal(validate({ ...sample, account }), false);
   assert.partialDeepStrictEqual(await query("models"), { models: [{ model: sample.model }] });
   const file = join(dir, "single.json");
   await writeFile(file, JSON.stringify(sample));
@@ -47,6 +45,11 @@ test("未安装 Magpie 仍能查询、检查无账户的单次请求，并经自
   const [row] = await createRuntime(registry).run(tasks, "custom");
   assert.partialDeepStrictEqual(row.result, { via: "$send", answers });
   assert.equal(send.mock.callCount(), 1);
+  assert.equal(attempts, 0, "不含账户的离线入口和自定义通道不应尝试加载 Magpie");
+
+  const validate = new Ajv().compile(await query("schema"));
+  assert.ok(validate(sample));
+  assert.equal(validate({ ...sample, account }), false);
 });
 
 test("未安装 Magpie 时，刷新、单次发送和显式账户检查均须指出缺少的依赖", async t => {

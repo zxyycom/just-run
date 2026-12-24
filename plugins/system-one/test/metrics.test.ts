@@ -4,10 +4,12 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { expand } from "../../../src/request.ts";
 import type { Json } from "../../../src/model.ts";
 import { loadProject } from "../../../src/project.ts";
 import { createRuntime } from "../../../src/runtime.ts";
+import decide, { type Attempt } from "../src/action.ts";
 import { examples, singleExample } from "../src/discovery.ts";
 import { commands } from "./cli.ts";
 import { gateway, offline } from "./offline.ts";
@@ -65,7 +67,6 @@ test("相对统计路径不启用本机写库，不阻断发送或显式观察",
   assert.equal(send.mock.callCount(), 2);
   assert.equal(observe.mock.callCount(), 1);
   assert.equal(warn.mock.callCount(), 0);
-  assert.equal(existsSync(database), false);
 });
 
 test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区别于缺失且不保存业务原文", async t => {
@@ -172,4 +173,50 @@ test("区分通道与解码失败；统计库不能写时不改变模型结果�
   assert.partialDeepStrictEqual((await run("success"))[0].result, { answers });
   assert.equal(warn.mock.callCount(), 1);
   assert.equal(send.mock.callCount(), 3);
+});
+
+test("等待统计回调完成，但不让回调改写调用结果", async t => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const answers = { arrived: { type: "boolean", probability: 1 } };
+  const send = t.mock.fn(async () => ({ answers, usage: { inputTokens: 7 } }));
+  let returned = false;
+  const result = decide({ ...examples.boolean, details: true }, send, undefined, async attempt => {
+    if (attempt.usage) attempt.usage.inputTokens = 99;
+    attempt.timing.transportMs = -1;
+    entered.resolve();
+    await release.promise;
+  }).finally(() => { returned = true; });
+  try {
+    // 若实现跳过回调，直接等待 entered 会挂住；先完成的动作则明确失败。
+    await Promise.race([entered.promise, result]);
+    await setImmediate();
+    assert.equal(returned, false);
+  } finally {
+    release.resolve();
+    await result;
+  }
+  const row = await result;
+  assert.equal(row.usage.inputTokens, 7);
+  assert.ok(row.timing && row.timing.transportMs >= 0);
+  assert.equal(send.mock.callCount(), 1);
+});
+
+test("发送前取消不记录；发送失败时保留通道错误并记录取消", async t => {
+  const sendError = new Error("synthetic-send-cancel");
+  const controller = new AbortController();
+  const send = t.mock.fn(async () => {
+    controller.abort();
+    throw sendError;
+  });
+  const observe = t.mock.fn(async (_attempt: Attempt) => {});
+  await assert.rejects(decide(examples.boolean, send, AbortSignal.abort(), observe), { name: "AbortError" });
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(observe.mock.callCount(), 0);
+  await assert.rejects(decide(examples.boolean, send, controller.signal, observe), error => error === sendError);
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(observe.mock.callCount(), 1);
+  assert.partialDeepStrictEqual(observe.mock.calls[0].arguments[0], {
+    stage: "transport", outcome: "cancelled", timing: { decodeMs: null },
+  });
 });

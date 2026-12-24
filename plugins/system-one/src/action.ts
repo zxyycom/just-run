@@ -18,7 +18,7 @@ export function prepare(request: unknown) {
   const protocol = protocols[input.format];
   const plan = prepareQuestions(input, task, protocol.predicate);
   const parts = plan.materialInput === input.input ? task.parts : materials({ input: plan.materialInput });
-  return { input, via, protocol, format: input.format, parts, media: task.media, ...plan };
+  return { input, via, protocol, format: input.format, provider: input.provider ?? input.format, parts, media: task.media, ...plan };
 }
 
 type Plan = ReturnType<typeof prepare>;
@@ -27,12 +27,8 @@ function jsonBytes(value: unknown) {
   return Buffer.byteLength(JSON.stringify(value));
 }
 
-function identity({ input, format }: Plan) {
-  return {
-    format,
-    provider: input.provider ?? format,
-    model: input.model,
-  };
+function identity({ input, format, provider }: Plan) {
+  return { format, provider, model: input.model };
 }
 
 function summary(plan: Plan) {
@@ -59,10 +55,10 @@ export function inspect(request: unknown) {
 }
 
 async function encode(plan: Plan, signal?: AbortSignal) {
-  const { protocol, input } = plan;
+  const { protocol, input, provider } = plan;
   const { state, attachmentBytes } = await encodeInput(plan.parts, protocol, signal);
   const wire: DecisionRequest = {
-    provider: input.provider ?? input.format,
+    provider,
     ...(input.account && { account: input.account }),
     path: protocol.path,
     headers: protocol.headers(input.model),
@@ -108,6 +104,15 @@ export type Attempt = ReturnType<typeof dimensions> & {
 
 export type Observer = (attempt: Attempt) => Promise<unknown>;
 
+async function reportAttempt(observe: Observer, attempt: () => Attempt) {
+  try {
+    await observe(attempt());
+  } catch {
+    // 已发送的请求不能因观测失败重放，也不把观察方的错误原文写入诊断。
+    console.error("System One：本次统计未确认，请检查观察动作或本机统计依赖、路径和权限。");
+  }
+}
+
 export default async function decide(
   request: unknown,
   send: (wire: DecisionRequest) => Promise<unknown>,
@@ -126,23 +131,23 @@ export default async function decide(
   checkActive(signal);
   const encoded = performance.now();
   let stage: Attempt["stage"] = "transport";
-  let stageStart = encoded;
   let usage: Attempt["usage"];
   let responseBytes: number | undefined;
   let outcome: Attempt["outcome"] = "failed";
   const timing: Timing = { prepareMs: prepared - start, encodeMs: encoded - prepared, transportMs: 0, decodeMs: null };
+  let receivedAt: number | undefined;
   try {
     const raw = await send(wire);
-    stageStart = performance.now();
+    receivedAt = performance.now();
     stage = "decode";
-    timing.transportMs = stageStart - encoded;
+    timing.transportMs = receivedAt - encoded;
     if (plan.input.details) responseBytes = jsonBytes(raw);
-    const reply = readReply(plan.format, raw);
+    const { answers: rawAnswers, ...reply } = readReply(plan.format, raw);
     usage = reply.usage;
-    const answers = plan.decodeAnswers(reply.answers);
+    const answers = plan.decodeAnswers(rawAnswers);
     outcome = Object.values(answers).some(item => item.type === "refusal") ? "refusal" : "ok";
     const end = performance.now();
-    timing.decodeMs = end - stageStart;
+    timing.decodeMs = end - receivedAt;
     stage = "done";
     return {
       ...identity(plan),
@@ -154,24 +159,20 @@ export default async function decide(
     };
   } finally {
     if (stage !== "done") {
-      const duration = performance.now() - stageStart;
-      if (stage === "transport") timing.transportMs = duration;
-      else timing.decodeMs = duration;
+      const end = performance.now();
+      if (receivedAt === undefined) timing.transportMs = end - encoded;
+      else timing.decodeMs = end - receivedAt;
       if (signal?.aborted) outcome = "cancelled";
     }
     if (observe) {
-      // 已发送的请求不能因观测失败重放；观测方也不能改写返回给调用方的用量或耗时。
-      try {
-        await observe({
-          ...dimensions(plan), via, startedAt, stage, outcome, timing: { ...timing },
-          ...(usage && { usage: { ...usage } }),
-          ...(requestBytes !== undefined && { requestBytes }),
-          ...(responseBytes !== undefined && { responseBytes }),
-          elapsedMs: timing.prepareMs + timing.encodeMs + timing.transportMs + (timing.decodeMs ?? 0),
-        });
-      } catch {
-        console.error("System One：本次统计未确认，请检查观察动作或本机统计依赖、路径和权限。");
-      }
+      // 观察方不持有返回给调用方的用量或耗时对象。
+      await reportAttempt(observe, () => ({
+        ...dimensions(plan), via, startedAt, stage, outcome, timing: { ...timing },
+        ...(usage && { usage: { ...usage } }),
+        ...(requestBytes !== undefined && { requestBytes }),
+        ...(responseBytes !== undefined && { responseBytes }),
+        elapsedMs: timing.prepareMs + timing.encodeMs + timing.transportMs + (timing.decodeMs ?? 0),
+      }));
     }
   }
 }

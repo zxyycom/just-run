@@ -1,0 +1,293 @@
+// node tests/distribution/artifact-build.integration.ts
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtempDisposable, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
+import { authorCommand } from "../../src/build.ts";
+import { publish } from "../../plugins/build/index.ts";
+import { readDocument } from "../../src/config.ts";
+import { object } from "../../src/model.ts";
+import { loadProject, runComposition, listProject } from "../../src/project.ts";
+import { serviceEntries } from "../../src/service-entry.ts";
+
+await using tmp = await mkdtempDisposable(join(tmpdir(), "jr-artifact-build-"));
+const project = join(tmp.path, "project");
+const out = join(tmp.path, "out");
+await mkdir(project);
+await writeFile(join(project, "jr.yaml"), `exports:
+  cli: {one: ./one.mjs, two: ./two.mjs}
+  actions: {answer: ./answer.mjs}
+`);
+await writeFile(join(project, "one.mjs"), 'console.log("one");\n');
+await writeFile(join(project, "two.mjs"), 'console.log("two");\n');
+await writeFile(join(project, "answer.mjs"), 'export default () => 42;\n');
+const result = await artifact({ project, out, entries: { cli: ["one"] } });
+assert.equal(result.target, "build");
+assert.equal(result.path, out);
+assert.deepEqual(result.entries, { cli: ["one"] });
+assert.deepEqual(result.files, ["one.mjs"]);
+assert.equal(execFileSync(process.execPath, [join(out, "one.mjs")], { encoding: "utf8" }).trim(), "one");
+const report = JSON.parse(await readFile(join(out, "build.json"), "utf8"));
+assert.deepEqual(Object.keys(report.exports.cli), ["one"]);
+assert.equal(report.exports.actions, undefined);
+await assert.rejects(artifact({ project, out: join(tmp.path, "bad"), entries: { cli: ["missing"] } }), /入口不存在/);
+await assert.rejects(artifact({ project, packages: { example: "external" } }), /自足/);
+await assert.rejects(artifact({ project, target: "bundle" }), /out 和 jr/);
+console.log("artifact-build: ok");
+
+// 同一可选回调：完整版带实现，精简版不受安装状态影响。
+const optional = join(tmp.path, "optional");
+const dep = join(optional, "node_modules", "extra");
+await mkdir(dep, { recursive: true });
+await writeFile(join(optional, "package.json"), JSON.stringify({ dependencies: { extra: "1.0.0" } }));
+await writeFile(join(optional, "jr.yaml"), `name: fixture
+version: 1.0.0
+description: fixture
+defaultAction: answer
+plugins:
+  read: {module: ./read.mjs, slots: [/args], callbacks: {/refresh: {}}}
+  extra: {package: extra, optional: true}
+exports: {cli: {check: ./check.yaml}, actions: {answer: ./answer.mjs}}
+`);
+await writeFile(join(optional, "answer.mjs"), "export default () => 42;\n");
+await writeFile(join(optional, "check.yaml"), 'run: {$read: {args: {$input: {}}, refresh: {$extra.refresh: {}}}}\n');
+await writeFile(join(optional, "read.mjs"), 'export default async ({args, refresh}, ctx) => (await ctx.get(args))[0] === "refresh" ? ctx.call(refresh, {}) : "local";\n');
+await writeFile(join(dep, "package.json"), '{"name":"extra","version":"1.0.0"}');
+await writeFile(join(dep, "jr.yaml"), 'name: extra\nversion: 1.0.0\nexports: {actions: {refresh: ./refresh.mjs}}\n');
+await writeFile(join(dep, "refresh.mjs"), 'export default () => "remote";\n');
+const full = join(tmp.path, "full");
+const mini = join(tmp.path, "mini");
+const included = await artifact({ project: optional, out: full, bindings: { extra: "include" } });
+assert.equal(included.target, "build");
+assert.deepEqual(included.bindings, { extra: "include" });
+await assert.rejects(artifact({ project: optional, out: full, entries: { actions: ["answer"] },
+  bindings: { extra: "include" } }), /extra.*未引用/);
+await artifact({ project: optional, out: mini, entries: { cli: ["check"] }, bindings: { extra: "omit" } });
+const feed = join(tmp.path, "feed");
+await publish({ file: join(optional, "jr.yaml"), args: [mini, feed] });
+const release = await readDocument(join(feed, "jr.yaml"));
+assert(object(release));
+assert.equal(release.defaultAction, undefined);
+assert(!object(release.plugins) || !Object.hasOwn(release.plugins, "extra"));
+const call = (dir: string, ...args: string[]) => execFileSync(process.execPath, [join(dir, "check.mjs"), ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+assert.equal(call(full, "refresh"), '"remote"');
+assert.equal(call(mini), '"local"');
+assert.throws(() => call(mini, "refresh"), /extra.*未安装/);
+const originalManifest = await readFile(join(optional, "jr.yaml"), "utf8");
+await writeFile(join(dep, "jr.yaml"), `name: extra
+version: 1.0.0
+exports:
+  actions: {refresh: ./refresh.mjs}
+  cli: {remote: {commands: {refresh: $refresh}}}
+`);
+await writeFile(join(optional, "jr.yaml"), `plugins: {extra: {package: extra, optional: true}}
+exports: {cli: {remote: "extra#cli/remote"}}
+`);
+await assert.rejects(artifact({ project: optional, out: join(tmp.path, "mount-conflict"), bindings: { extra: "omit" } }), /省略.*extra.*冲突/);
+await writeFile(join(optional, "jr.yaml"), originalManifest);
+await writeFile(join(optional, "check.yaml"), 'run: {$extra.refresh: {}}\n');
+await assert.rejects(artifact({ project: optional, out: join(tmp.path, "conflict"), bindings: { extra: "omit" } }), /必需路径.*冲突/);
+console.log("artifact-build optional: ok");
+
+await writeFile(join(optional, "check.yaml"), 'run: {$read: {args: {$input: {}}, refresh: {$extra.refresh: {}}}}\n');
+await rm(dep, { recursive: true });
+await assert.rejects(artifact({ project: optional, out: join(tmp.path, "missing") }), /未安装/);
+await assert.rejects(artifact({ project: optional, entries: { actions: ["answer"] }, bindings: { extra: "include" } }), /extra.*未安装/);
+const absent = join(tmp.path, "absent");
+await artifact({ project: optional, out: absent, bindings: { extra: "omit" } });
+assert.equal(call(absent), '"local"');
+assert.throws(() => call(absent, "refresh"), /extra.*未安装/);
+await writeFile(join(optional, "jr.lock"), "{}");
+await assert.rejects(artifact({ project: optional, out: join(tmp.path, "locked"), bindings: { extra: "omit" } }), /jr\.lock/);
+await writeFile(join(optional, "jr.lock"), JSON.stringify({ plugins: { extra: {
+  source: "./feed/jr.yaml", name: "extra", version: "1.0.0", platform: "default",
+  exports: { cli: {}, actions: { refresh: "extra.mjs" } }, plugins: {},
+  artifacts: { "extra.mjs": { url: "./extra.mjs", sha256: "a".repeat(64) } },
+} } }));
+await assert.rejects(artifact({ project: optional, out: join(tmp.path, "pin-conflict"), bindings: { extra: "omit" } }), /package 与 jr\.lock/);
+await rm(join(optional, "jr.lock"));
+console.log("artifact-build optional absent: ok");
+
+// 发布的服务、触发规则和默认项应以实际交付的动作集合为准；未使用的本地可选包不是发行依赖。
+const partial = join(tmp.path, "partial");
+const partialOut = join(tmp.path, "partial-out");
+const partialFeed = join(tmp.path, "partial-feed");
+await mkdir(partial);
+await writeFile(join(partial, "jr.yaml"), `name: partial
+description: partial
+version: 1.0.0
+defaultService: all
+plugins: {unused: {package: unused, optional: true}}
+resources: [./README.md]
+exports:
+  cli: {tool: ./tool.mjs}
+  actions: {answer: ./actions.mjs#answer, extra: ./actions.mjs#extra}
+  services:
+    one: {actions: [answer], triggers: [needed]}
+    all: {actions: [answer, extra], triggers: [unselected]}
+  triggers:
+    needed: {objects: [one], when: {event: change}, request: {run: {$answer: {}}}}
+    unselected: {objects: [one], when: {event: change}, request: {run: {$extra: {}}}}
+`);
+await writeFile(join(partial, "package.json"), '{"optionalDependencies":{"unused":"1.0.0"}}');
+await writeFile(join(partial, "tool.mjs"), 'console.log("tool");');
+await writeFile(join(partial, "actions.mjs"), 'export const answer = () => 42; export const extra = () => 1;');
+await writeFile(join(partial, "README.md"), "delivered");
+const partialBuild = await artifact({ project: partial, out: partialOut, entries: { cli: ["tool"], actions: ["answer"] } });
+assert.equal(partialBuild.target, "build");
+assert.deepEqual(partialBuild.resources, ["README.md"]);
+assert.equal(await readFile(join(partialBuild.path, "README.md"), "utf8"), "delivered");
+await publish({ file: join(partial, "jr.yaml"), args: [partialOut, partialFeed] });
+for (const file of [join(partialFeed, "jr.yaml"), join(partialFeed, "1.0.0", "jr.yaml")]) {
+  const doc = await readDocument(file);
+  assert(object(doc) && object(doc.exports) && object(doc.exports.triggers));
+  assert.deepEqual([...serviceEntries(doc, file)], [["one", { actions: ["answer"], triggers: ["needed"] }]]);
+  assert.deepEqual(Object.keys(doc.exports.triggers), ["needed"]);
+  assert.equal(doc.defaultService, undefined);
+  assert(!object(doc.plugins) || !Object.hasOwn(doc.plugins, "unused"));
+}
+// 即使拿到旧的悬空构建记录，也不能提交版本或占用版本号。
+const buildRecordFile = join(partialOut, "build.json");
+const stale = JSON.parse(await readFile(buildRecordFile, "utf8"));
+stale.exports.services.one.actions.push("extra");
+await writeFile(buildRecordFile, JSON.stringify(stale));
+const invalidFeed = join(tmp.path, "invalid-feed");
+await assert.rejects(publish({ file: join(partial, "jr.yaml"), args: [partialOut, invalidFeed] }), /services\.one\.actions.*extra/);
+await assert.rejects(stat(join(invalidFeed, "1.0.0")), { code: "ENOENT" });
+await assert.rejects(stat(join(invalidFeed, "jr.yaml")), { code: "ENOENT" });
+console.log("artifact-build service publication: ok");
+
+// 同一个包的实际来源不能从别名或包名猜测。直接静态导入也属于必需路径。
+const sources = join(tmp.path, "sources");
+const sourceDep = join(sources, "node_modules", "extra");
+const vendor = join(tmp.path, "vendor");
+const vendorDep = join(vendor, "node_modules", "extra");
+for (const [folder, packageDir, version] of [[sources, sourceDep, "1.0.0"], [vendor, vendorDep, "2.0.0"]]) {
+  await mkdir(packageDir, { recursive: true });
+  await writeFile(join(folder, "package.json"), JSON.stringify({ dependencies: { extra: version } }));
+  await writeFile(join(packageDir, "package.json"), JSON.stringify({ name: "extra", version, type: "module", main: "main.mjs" }));
+  await writeFile(join(packageDir, "jr.yaml"), "exports: {actions: {run: ./main.mjs}}");
+  await writeFile(join(packageDir, "main.mjs"), "export default () => " + JSON.stringify(version) + ";");
+}
+await writeFile(join(vendor, "jr.yaml"), "plugins: {extra: {package: extra}}\nexports: {cli: {run: {call: $extra.run}}}");
+await writeFile(join(sources, "jr.yaml"), `plugins:
+  extra: {package: extra, optional: true}
+  shared: {package: extra}
+  extra.local: ./local.mjs
+  vendor: ../vendor/jr.yaml
+  broken: ../missing/jr.yaml
+exports:
+  cli:
+    local: {call: $extra.local}
+    remote: vendor#cli/run
+    shared: {call: $shared.run}
+    static: ./static.mjs
+    unselected: broken#cli/run
+`);
+await writeFile(join(sources, "local.mjs"), 'export default () => "local";');
+await writeFile(join(sources, "static.mjs"), 'import run from "extra"; console.log(run());');
+const sourceOut = join(tmp.path, "source-out");
+const selectSources = (cli: string[], options: Record<string, string> = { extra: "omit" }) =>
+  artifact({ project: sources, out: sourceOut, entries: { cli }, bindings: options });
+await assert.rejects(selectSources(["shared"]), /\$shared\.run.*省略.*extra.*共享来源/);
+await assert.rejects(selectSources(["static"]), /static\.mjs.*省略.*extra.*共享来源/);
+await assert.rejects(selectSources(["unselected"]), /broken.*缺|broken.*找不到/);
+await assert.rejects(artifact({ project: sources, out: sourceOut, entries: { cli: ["remote"] },
+  packages: { extra: "inline" } }), /extra.*未将该包/);
+const inlineOut = join(tmp.path, "inline-out");
+const sourceBuild = await artifact({ project: sources, out: inlineOut, entries: { cli: ["static"] },
+  packages: { extra: "inline" } });
+assert.equal(sourceBuild.target, "build");
+assert.deepEqual(sourceBuild.packages, { extra: "inline" });
+await selectSources(["local", "remote"]);
+await rename(sources, join(tmp.path, "sources-away"));
+await rename(vendor, join(tmp.path, "vendor-away"));
+for (const [dir, name, expected] of [[sourceOut, "local", "local"], [sourceOut, "remote", "2.0.0"], [inlineOut, "static", "1.0.0"]]) {
+  assert.equal(execFileSync(process.execPath, [join(dir, name + ".mjs")], { encoding: "utf8" }).trim(), expected);
+}
+console.log("artifact-build dependency sources: ok");
+
+assert.equal(parseArtifact({ target: "bundle", out: "/tmp/archive.mjs", jr: "/tmp/jr" }).target, "bundle");
+assert.throws(() => parseArtifact({ target: "bundle", out: "", jr: "/tmp/jr" }), /out/);
+assert.throws(() => parseArtifact({ target: "bundle", out: "/tmp/a", jr: "/tmp/jr", config: "site.json" }), /config 需要 project/);
+const custom = join(tmp.path, "custom");
+await mkdir(custom);
+await writeFile(join(custom, "jr.yaml"), `devPlugins: {echo: ./echo.mjs}
+commands: {build: ./custom.yaml}
+exports: {cli: {one: ./one.mjs}}
+`);
+await writeFile(join(custom, "echo.mjs"), 'export default x => x;\n');
+await writeFile(join(custom, "one.mjs"), 'console.log("one");\n');
+await writeFile(join(custom, "custom.yaml"), 'run: {$input: {}}\n');
+const customResult = await authorCommand(join(custom, "jr.yaml"), "build", ["--flag", "extra"]);
+assert.deepEqual(customResult, { file: join(custom, "jr.yaml"), args: ["--flag", "extra"] });
+const direct = await artifact({ project: custom, out: join(tmp.path, "direct") });
+assert.equal(direct.target, "build");
+console.log("artifact-build author dispatch: ok");
+
+const builderManifest = join(import.meta.dirname, "../../plugins/build/jr.yaml");
+const exposed = await listProject(builderManifest, undefined, undefined, "action");
+assert.deepEqual(exposed.map(entry => entry.name), ["build"]);
+const host = join(tmp.path, "host");
+await mkdir(host);
+await writeFile(join(host, "jr.yaml"), JSON.stringify({ plugins: { builder: builderManifest } }));
+const request = join(host, "request.yaml");
+await writeFile(request, JSON.stringify({ run: { "$builder.build": { project: custom, out: join(tmp.path, "action") } } }));
+const { registry } = await loadProject(join(host, "jr.yaml"));
+const actionResult = await runComposition(request, {}, registry);
+assert(object(actionResult));
+assert.equal(actionResult.target, "build");
+assert.equal(actionResult.path, join(tmp.path, "action"));
+const marker = join(host, "after-build");
+await writeFile(join(host, "sequence.mjs"), `import { writeFile } from "node:fs/promises";
+export default async ({build, options}, ctx) => {
+  const artifact = await ctx.call(build, options);
+  await writeFile(${JSON.stringify(marker)}, artifact.path);
+  return artifact.path;
+};`);
+await writeFile(join(host, "jr.yaml"), JSON.stringify({ plugins: {
+  builder: builderManifest, sequence: { module: "./sequence.mjs", callbacks: { "/build": {} } },
+} }));
+const { registry: chain } = await loadProject(join(host, "jr.yaml"));
+const options = { project: optional, out: join(tmp.path, "chain"), entries: { actions: ["answer"] } };
+const sequence = (options: object) => writeFile(request, JSON.stringify({ run: { $sequence: { build: { "$builder.build": {} }, options } } }));
+await sequence({ ...options, bindings: { extra: "include" } });
+await assert.rejects(runComposition(request, {}, chain), /extra.*未安装/);
+await assert.rejects(stat(marker), { code: "ENOENT" });
+await sequence(options);
+assert.equal(await runComposition(request, {}, chain), options.out);
+assert.equal(await readFile(marker, "utf8"), options.out);
+console.log("artifact-build public action: ok");
+const trees = join(tmp.path, "trees");
+await mkdir(trees);
+await writeFile(join(trees, "jr.yaml"), `defaultCli: a
+plugins: {say: ./say.mjs}
+exports:
+  cli:
+    a: {commands: {say: $say}}
+    b: {commands: {say: $say}}
+`);
+await writeFile(join(trees, "say.mjs"), 'export default () => "selected";\n');
+const treeOut = join(tmp.path, "tree-out");
+await artifact({ project: trees, out: treeOut, entries: { cli: ["b"] } });
+assert.equal(execFileSync(process.execPath, [join(treeOut, "b.mjs"), "say"], { encoding: "utf8" }).trim(), 'selected');
+console.log("artifact-build selected defaultCli: ok");
+const packProject = join(tmp.path, "pack-project");
+await mkdir(packProject);
+await writeFile(join(packProject, "package.json"), JSON.stringify({ name: "fixture-builder", version: "1.0.0", type: "module", files: ["jr.yaml", "actions.mjs"] }));
+await writeFile(join(packProject, "jr.yaml"), 'name: fixture-builder\nversion: 1.0.0\nexports: {actions: {one: ./actions.mjs#one, two: ./actions.mjs#two}}\n');
+await writeFile(join(packProject, "actions.mjs"), 'export const one = () => 1; export const two = () => 2;\n');
+const archive = join(tmp.path, "fixture.tgz");
+const packed = await artifact({ target: "pack", project: packProject, out: archive, entries: { actions: ["one"] } });
+assert.equal(packed.target, "pack");
+assert.equal(packed.path, archive);
+assert.deepEqual(packed.entries.actions, ["one"]);
+const unpack = join(tmp.path, "unpack");
+await mkdir(unpack);
+execFileSync("tar", ["-xzf", archive, "-C", unpack]);
+const packedManifest = await readDocument(join(unpack, "package", "jr.yaml"));
+assert(object(packedManifest) && object(packedManifest.exports) && object(packedManifest.exports.actions));
+assert.deepEqual(Object.keys(packedManifest.exports.actions), ["one"]);
+console.log("artifact-build pack dispatch: ok");

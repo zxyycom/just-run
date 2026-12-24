@@ -4,18 +4,36 @@ import { isDeepStrictEqual } from "node:util";
 import { asJson, checkSchemas, nested } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
 import { publicAction, type BindingSource } from "../../src/descriptions.ts";
-import { checkRuntime } from "../../src/install-release.ts";
+import { checkRuntime, isPackageRef } from "../../src/install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { object, type Binding, type Json, type Task } from "../../src/model.ts";
-import { expand } from "../../src/request.ts";
+import { prepareRequest } from "../../src/request.ts";
 import { commandTarget } from "../../src/structured.ts";
 import type { CommandTree } from "../cli/mounts.ts";
 
 export type EntryKind = "cli" | "actions";
 type Local = Pick<Binding, "slots" | "callbacks" | "opaque" | "readOnly"> & {
   spec: Record<string, unknown>; at: string; owner: ProjectDefinition; alias?: string; prefix: string; name: string;
-  environment: ProjectDefinition;
+  environment: ProjectDefinition; missing?: { alias: string; package: string };
 };
+
+async function localBinding(
+  owner: ProjectDefinition, key: string, value: unknown, group: "plugins" | "exports.actions",
+  environment: ProjectDefinition, prefix: string, alias?: string,
+): Promise<Local> {
+  const at = owner.file + " " + group + "." + key;
+  checkName(key, at);
+  const spec = typeof value === "string" ? { module: value } : value;
+  if (!object(spec)) throw new Error(at + "：需要模块声明");
+  // 展开和裁剪只需知道回调位置；选中动作后再读取它的外置 Schema。
+  const paths = object(spec.callbacks)
+    ? Object.fromEntries(Object.keys(spec.callbacks).map(path => [path, {}]))
+    : spec.callbacks;
+  const options = await bindingOptions({ slots: spec.slots, callbacks: paths, opaque: spec.opaque, readOnly: spec.readOnly },
+    dirname(owner.file), at);
+  return { at, spec, slots: options.slots, callbacks: options.callbacks, opaque: options.opaque,
+    readOnly: options.readOnly, owner, alias, prefix, name: key, environment };
+}
 
 // 构建时只读声明，不加载作者代码，也不把开发依赖带进公开组合。
 export async function compositionBindings(project: ProjectDefinition, root = true) {
@@ -28,7 +46,6 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
     if (parents.includes(identity)) throw new Error("项目循环依赖：" + chain.join(" -> "));
     checkRuntime(doc.runtime, file);
     const files = new Set([identity]);
-    const base = dirname(file);
     // 与项目装配一致：声明 exports 后，外层只能看到显式导出的动作。
     for (const [group, entries] of [["plugins", plugins], ["exports.actions", actions]] as const) {
       if (prefix && group === "plugins" && doc.exports !== undefined) continue;
@@ -38,10 +55,14 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         const name = prefix + key;
         const ref = group === "plugins" && refs[key];
         if (ref) {
-          const { selectProject } = await import("../../src/install.ts");
-          const source = await selectProject(file, key, ref);
+          const { findProjectSource } = await import("../../src/install.ts");
+          const source = await findProjectSource(file, key, ref);
+          if (!source) {
+            if (owner === project && isPackageRef(ref) && ref.optional) continue;
+            throw new Error(at + "：可选依赖未安装");
+          }
           // 逐别名选源并展开当前声明。只有同一修订的空子图与挂载前缀无关。
-          const child = await readProjectDefinition(source.file, source.doc);
+          const child = await readProjectDefinition(source.file, "doc" in source ? source.doc : undefined);
           const known = empty.get(child.file);
           let nested = known && isDeepStrictEqual(known.doc, child.doc) && !chain.some(parent => known.files.has(parent))
             ? known.files : undefined;
@@ -64,16 +85,7 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
           continue;
         }
         if (locals.has(name)) throw new Error(at + "：最终名称冲突 " + name);
-        const spec = typeof value === "string" ? { module: value } : value;
-        if (!object(spec)) throw new Error(at + "：需要模块声明");
-        // 展开和裁剪只需知道回调位置；选中动作后再读取它的外置 Schema。
-        const paths = object(spec.callbacks)
-          ? Object.fromEntries(Object.keys(spec.callbacks).map(path => [path, {}]))
-          : spec.callbacks;
-        const { slots, callbacks, opaque, readOnly } = await bindingOptions({
-          slots: spec.slots, callbacks: paths, opaque: spec.opaque, readOnly: spec.readOnly,
-        }, base, at);
-        locals.set(name, { at, spec, slots, callbacks, opaque, readOnly, owner, alias, prefix, name: key, environment: project });
+        locals.set(name, await localBinding(owner, key, value, group, project, prefix, alias));
       }
     }
     return files;
@@ -83,6 +95,110 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
 }
 
 type Locals = ReadonlyMap<string, Local>;
+export type BindingChoices = Record<string, "include" | "omit">;
+
+// 独立构建只沿当前入口的目标查找声明。按声明者和别名保留选源，不共享同名包的选版。
+export async function buildBindings(project: ProjectDefinition, choices: BindingChoices) {
+  const selected = new Map<ProjectDefinition, Map<string, Promise<ProjectDefinition | undefined>>>();
+  const identities = new Map<string, Promise<string>>();
+  function identity(file: string) {
+    const known = identities.get(file);
+    if (known) return known;
+    const path = realpath(file);
+    identities.set(file, path);
+    return path;
+  }
+  function dependency(owner: ProjectDefinition, alias: string) {
+    let refs = selected.get(owner);
+    if (!refs) selected.set(owner, refs = new Map());
+    const known = refs.get(alias);
+    if (known) return known;
+    const pending = (async () => {
+      const { findProjectSource } = await import("../../src/install.ts");
+      const source = await findProjectSource(owner.file, alias, owner.refs[alias]);
+      return source && readProjectDefinition(source.file, source.doc);
+    })();
+    refs.set(alias, pending);
+    return pending;
+  }
+  const omittedSources = new Map<string, string | undefined>();
+  const requiredSources = new Map<string, string>();
+  for (const [alias, choice] of Object.entries(choices)) {
+    const ref = project.refs[alias];
+    const at = project.file + " plugins." + alias;
+    if (!ref) throw new Error(at + "：未知绑定 " + alias);
+    if (choice === "omit" && (!isPackageRef(ref) || !ref.optional)) {
+      throw new Error(at + "：只能省略声明为 optional 的包绑定 " + alias);
+    }
+    const owner = await dependency(project, alias);
+    if (choice === "include" && !owner) throw new Error(at + "：要求携带的可选依赖 " + (isPackageRef(ref) ? ref.package : alias) + " 未安装");
+    if (choice === "omit") omittedSources.set(alias, owner && await identity(owner.file));
+  }
+
+  async function locate(
+    environment: ProjectDefinition, owner: ProjectDefinition, name: string, prefix: string,
+    parents: string[], via: { identity: string; at: string }[], source: string,
+  ): Promise<Local | undefined> {
+    const path = await identity(owner.file);
+    if (parents.includes(path)) throw new Error("项目循环依赖：" + [...parents, path].join(" -> "));
+    checkRuntime(owner.doc.runtime, owner.file);
+    let found: Local | undefined;
+    const unavailable: { at: string; alias: string; package: string; omitted: boolean }[] = [];
+    function add(binding: Local) {
+      if (found) throw new Error(source + "：最终名称冲突 $" + prefix + name + "（" + found.at + "、" + binding.at + "）");
+      found = binding;
+    }
+    if (Object.hasOwn(owner.actions, name)) add(await localBinding(owner, name, owner.actions[name], "exports.actions", environment, prefix));
+    if (!prefix || owner.doc.exports === undefined) {
+      if (Object.hasOwn(owner.plugins, name) && !Object.hasOwn(owner.refs, name)) {
+        add(await localBinding(owner, name, owner.plugins[name], "plugins", environment, prefix));
+      }
+      // 按请求名的分段定位已声明的依赖；只有真正解析出目标才参与名称冲突。
+      const aliases = [name];
+      for (let i = name.indexOf("."); i !== -1; i = name.indexOf(".", i + 1)) aliases.push(name.slice(0, i));
+      for (const alias of aliases) {
+        const ref = owner.refs[alias];
+        if (!ref) continue;
+        const at = owner.file + " plugins." + alias;
+        const omission = owner === project && omittedSources.has(alias);
+        const child = omission ? undefined : await dependency(owner, alias);
+        if (!child) {
+          if (isPackageRef(ref)) unavailable.push({ at, alias, package: ref.package, omitted: !!omission });
+          continue;
+        }
+        const member = name === alias ? child.defaultAction : name.slice(alias.length + 1);
+        if (!member) continue;
+        const hop = { identity: await identity(child.file), at: source + " $" + prefix + name + " via " + at };
+        const target = await locate(environment, child, member, prefix + alias + ".", [...parents, path], [...via, hop], source);
+        if (!target && name === alias) throw new Error(at + "：缺少默认动作 " + member);
+        if (target) add(prefix ? target : { ...target, alias });
+      }
+    }
+    if (found) {
+      if (omittedSources.size && !found.missing) for (const item of via) requiredSources.set(item.identity, item.at);
+      return found;
+    }
+    if (!unavailable.length) return;
+    if (unavailable.length > 1) throw new Error(source + "：无法确定 $" + prefix + name + " 的可选绑定：" + unavailable.map(item => item.at).join("、"));
+    const { alias, package: pkg, at, omitted } = unavailable[0];
+    if (!omitted) throw new Error(source + "：可选依赖 " + alias + "（" + pkg + "）未安装，独立构建要求带齐；" + at);
+    return { spec: {}, at, owner, environment, prefix, name, missing: { alias, package: pkg } };
+  }
+  return {
+    omittedSources, requiredSources,
+    resolve: (owner: ProjectDefinition, name: string, source: string) => locate(owner, owner, name, "", [], [], source),
+    async mount(alias: string, manifest: string, at: string) {
+      if (omittedSources.has(alias)) throw new Error(at + "：命令目标与省略的可选绑定 " + alias + " 冲突");
+      if (omittedSources.size) {
+        requiredSources.set(await identity(manifest), at);
+        const owner = await dependency(project, alias);
+        if (owner) requiredSources.set(await identity(owner.file), at);
+      }
+    },
+  };
+}
+
+type BuildBindings = Awaited<ReturnType<typeof buildBindings>>;
 
 // 只检查实际内联的动作。依赖可在调用环境按别名部署，也可能在声明处已要求托管。
 function requireLocal({ spec, at, environment, owner, name }: Local, target: string) {
@@ -104,14 +220,15 @@ function requireLocal({ spec, at, environment, owner, name }: Local, target: str
 // 只沿已声明的槽位和回调查找依赖，普通数据里的 $ 键不参与绑定。
 export function requestBindings(locals: Locals, task: Task, source: string) {
   const used = new Map<string, Local>();
-  function visit(name: string, input?: Json) {
+  function visit(name: string, input?: Json, callback = false) {
     if (name === "input") return;
     const local = locals.get(name);
     if (!local) throw new Error(source + "：固定组合需要本地绑定 $" + name);
+    if (local.missing && !callback) throw new Error(source + "：必需路径 $" + name + " 与省略的可选绑定 " + local.missing.alias + " 冲突");
     used.set(name, local);
     // 回调只绑定目标，{} 不是可以继续展开的实参。
     if (input === undefined) return;
-    for (const call of nested(local, input).values()) visit(call.action, call.callback ? undefined : call.input);
+    for (const call of nested(local, input).values()) visit(call.action, call.callback ? undefined : call.input, !!call.callback);
   }
   visit(task.action, task.input);
   return used;
@@ -124,10 +241,11 @@ export type TreeEntry = CommandTree & {
   launches?: Map<string, Record<string, unknown> | undefined>; defaultCli?: string;
 };
 export type CompositionEntry = {
-  source: string; composition?: EntryKind; tree?: TreeEntry; readOnly: boolean; terminal?: boolean;
+  source: string; composition?: EntryKind; tree?: TreeEntry; readOnly: boolean; terminal?: boolean; actionNames?: string[];
 };
 
 const quote = JSON.stringify;
+const sourceMessage = (name: string, pkg: string) => "回调 $" + name + "：可选依赖 " + pkg + " 已省略";
 const literal = (value: unknown) => `JSON.parse(${quote(quote(value))})`;
 
 function localModule(manifest: string, path: unknown, at: string) {
@@ -177,15 +295,27 @@ async function writeBranch(file: string, code: string) {
 }
 
 // 固定请求只在构建时展开并裁剪绑定，预检、槽位、实参和结果交给原运行时。
-export async function writeComposition({ entry, main, runtimeModule, embedded, project, locals, providers }: {
+export async function writeComposition({ entry, main, runtimeModule, embedded, project, locals, selection, providers }: {
   entry: CompositionEntry; main: string; runtimeModule: string; embedded: Set<string>;
-  project: ProjectDefinition; locals: Locals; providers: Map<string, ProjectDefinition>;
-}) {
+  project: ProjectDefinition; providers: Map<string, ProjectDefinition>;
+} & ({ locals: Locals; selection?: never } | { selection: BuildBindings; locals?: never })) {
   const imports: string[] = [];
   const requests = new Set<string>();
   const bindings = new Map<string, BindingSource>();
-  const privateScopes = new Map<string, Locals>();
-  const functions = new Map<Locals, Map<string, { run: string; files: Set<string> }>>();
+  const omitted = new Set<string>();
+  type Scope = (name: string, source: string) => Promise<Local | undefined>;
+  const scopes = new Map<ProjectDefinition, Scope>();
+  const functions = new Map<Scope, Map<string, { run: string; files: Set<string> }>>();
+  async function scopeFor(owner: ProjectDefinition) {
+    const known = scopes.get(owner);
+    if (known) return known;
+    const table = selection ? undefined : owner === project ? locals : await compositionBindings(owner, false);
+    const scope: Scope = selection
+      ? (name, source) => selection.resolve(owner, name, source)
+      : async name => table?.get(name);
+    scopes.set(owner, scope);
+    return scope;
+  }
 
   function modulePlugin(path: string, member: string) {
     const fn = "fn" + imports.length;
@@ -198,12 +328,17 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     return `{default:${fn}}`;
   }
 
-  async function plugin(local: Local, locals: Locals, name: string, parents: string[], files?: Set<string>) {
+  async function plugin(local: Local, locals: Scope, name: string, parents: string[], files?: Set<string>) {
     const { spec, at, owner, alias } = local;
+    if (local.missing) {
+      omitted.add(local.missing.alias);
+      const message = sourceMessage(name, local.missing.package);
+      return `[${quote(name)}, {version:"unavailable", unavailable:${literal(local.missing)}, plugin:{default:() => {throw new Error(${quote(message)})}}}]`;
+    }
     requireLocal(local, name);
     providers.set(owner.file, owner);
     const base = dirname(owner.file);
-    if (alias) embedded.add(alias);
+    if (alias && local.environment === project) embedded.add(alias);
     const unsupported = ["declaration", "native"].find(k => k in spec);
     if (unsupported) throw new Error(at + "：固定组合不支持 " + unsupported);
     const options = await bindingOptions(spec, base, at, owner.limits, owner.version);
@@ -212,14 +347,11 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     const file = resolve(base, path);
     let handler: string;
     if (/\.ya?ml$/i.test(path) && !member) {
-      let scope = locals;
       if (local.prefix) {
         // 挂载的组合在提供方的私有绑定表中展开，不借用调用方的同名动作。
-        const key = JSON.stringify([owner.file, owner.version]);
-        scope = privateScopes.get(key) ?? await compositionBindings(owner, false);
-        privateScopes.set(key, scope);
+        locals = await scopeFor(owner);
       }
-      const run = await fixed(scope, file, !!local.readOnly, parents, local.prefix, files);
+      const run = await fixed(locals, file, !!local.readOnly, parents, local.prefix, files);
       handler = `{default:${run}}`;
     } else {
       if (!/\.[cm]?[jt]s$/i.test(path) || /^https?:/i.test(path)) {
@@ -231,12 +363,12 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   }
 
   async function fixed(
-    locals: Locals, source: string, readOnly: boolean, parents: string[] = [], prefix = "", files?: Set<string>,
+    scope: Scope, source: string, readOnly: boolean, parents: string[] = [], prefix = "", files?: Set<string>,
   ): Promise<string> {
     if (parents.includes(source)) throw new Error(source + "：固定组合循环引用");
     const key = JSON.stringify([source, readOnly, prefix]);
-    let scoped = functions.get(locals);
-    if (!scoped) functions.set(locals, scoped = new Map());
+    let scoped = functions.get(scope);
+    if (!scoped) functions.set(scope, scoped = new Map());
     const known = scoped.get(key);
     if (known) {
       // 判环按请求路径而非作用域。同一文件在别的作用域中可能是当前路径的祖先。
@@ -250,7 +382,20 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     if (!object(request) || "tasks" in request || "variants" in request || "schedule" in request) {
       throw new Error(source + "：固定组合仅支持不带调度的单根 run 请求");
     }
-    const [task] = expand(request, locals);
+    const prepare = prepareRequest(request, { deferUnknown: true });
+    const locals = new Map<string, Local>();
+    const slots = new Map<string, Pick<Local, "slots" | "callbacks" | "opaque">>([["input", {}]]);
+    let expanded = prepare(slots);
+    while (expanded.pending) {
+      for (const name of expanded.pending) {
+        const local = await scope(name, source);
+        if (!local) throw new Error(source + "：固定组合需要本地绑定 $" + name);
+        locals.set(name, local);
+        slots.set(name, local);
+      }
+      expanded = prepare(slots);
+    }
+    const [task] = expanded.tasks;
     if (readOnly && task.action !== "input" && !locals.get(task.action)?.readOnly) {
       throw new Error(source + "：只读组合只能调用只读动作 $" + task.action);
     }
@@ -258,7 +403,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     const entries = [];
     const nested = new Set([source]);
     const path = [...parents, source];
-    for (const [name, local] of used) entries.push(await plugin(local, locals, name, path, nested));
+    for (const [name, local] of used) entries.push(await plugin(local, scope, name, path, nested));
     // 仅共享函数体；任务、输入绑定和运行表仍在每次调用时创建。
     const run = "fixed" + imports.length;
     imports.push(`const ${run} = (value, ctx) => runFixed(${literal(task)}, value, new Map([${entries.join(",")}]), ctx, ${quote(prefix)}, limits);`);
@@ -273,18 +418,21 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   async function command({ name, targets }: TreeEntry) {
     const handlers: string[] = [];
     const workers = new Map<string, string>();
-    const scopes = new Map<string, Locals>();
+    const commandScopes = new Map<string, Scope>();
     for (const [key, { target, manifest, version, alias }] of targets) {
-      if (alias) embedded.add(alias);
+      if (alias) {
+        await selection?.mount(alias, manifest, manifest + " exports.cli." + name + " " + target);
+        embedded.add(alias);
+      }
       requests.add(manifest);
       const ref = commandTarget(target, manifest + " exports.cli." + name);
-      let scope = scopes.get(manifest);
+      let scope = commandScopes.get(manifest);
       if (!scope) {
         const owner = manifest === project.file ? project : await readProjectDefinition(manifest);
         providers.set(manifest, owner);
         collectWorkers(owner, workers);
-        scope = owner === project ? locals : await compositionBindings(owner, false);
-        scopes.set(manifest, scope);
+        scope = await scopeFor(owner);
+        commandScopes.set(manifest, scope);
       }
       const provider = providers.get(manifest);
       if (!provider) throw new Error(manifest + "：缺少命令提供方");
@@ -303,8 +451,9 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
         run = `(input, cli, action) => runAction(action, input, new Map([[action, ${binding}]]), undefined, cli)`;
         args = "input, cli, displayName";
       } else {
-        const local = scope.get(ref.action);
+        const local = await scope(ref.action, manifest + " exports.cli." + name);
         if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
+        if (local.missing) throw new Error(manifest + "：必需路径 " + target + " 与省略的可选绑定 " + local.missing.alias + " 冲突");
         bindings.set(key, publicAction(local.owner, local.name));
         const binding = await plugin(local, scope, ref.action, []);
         run = `(input, cli) => runAction(${quote(ref.action)}, input, new Map([${binding}]), limits, cli)`;
@@ -360,18 +509,14 @@ function invoke(target, input, cli) {
 ${dispatch}`);
   } else {
     // 直接导出的 YAML 动作没有经过 plugin()，同一文件还可能对应多个导出名。
-    if (entry.composition === "actions") for (const name of Object.keys(project.actions)) {
-      const local = locals.get(name);
-      const path = local?.spec.module;
-      if (local && typeof path === "string" && resolve(dirname(project.file), path) === entry.source) {
-        requireLocal(local, name);
-      }
+    if (entry.composition === "actions") for (const name of entry.actionNames ?? []) {
+      requireLocal(await localBinding(project, name, project.actions[name], "exports.actions", project, ""), name);
     }
-    const run = await fixed(locals, entry.source, entry.readOnly);
+    const run = await fixed(await scopeFor(project), entry.source, entry.readOnly);
     const print = entry.terminal ? "writeTerminal(result)" : "console.log(JSON.stringify(result))";
     const end = entry.composition === "cli" ? "const result = await run(process.argv.slice(2)); " + print : "export default run;";
     await writeFile(main, [use, capacity(project), ...imports, "const run = " + run + ";", end].join("\n"));
   }
 
-  return { requests, bindings };
+  return { requests, bindings, omitted };
 }

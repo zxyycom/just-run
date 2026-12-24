@@ -9,7 +9,7 @@
 | 直接用 Node 运行独立命令 | [`global-jr build`](#分发命令树) | mini 包：入口 `.mjs` 和所需资源，无需安装 JR |
 | 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作、可逐层查询的独立命令、服务入口与规则，不提供可再挂载的树 |
 
-先在作者目录[恢复依赖](../installation/dependencies.md#恢复已有依赖)，核对 `jr.yaml` 顶层的 `commands`。以下操作使用默认插件；同名[作者请求](../plugins/binding.md#项目入口)会接管相应命令，决定输出位置和格式。构建和[准备资源](resources.md)可能执行作者代码。自定义 `commands.pack`、`commands.build` 和 `commands.publish` 可用 `devPlugins`；运行时需要的动作放在 `plugins` 或 `exports.actions`。
+先在作者目录[恢复依赖](../installation/dependencies.md#恢复已有依赖)，核对 `jr.yaml` 顶层的 `commands`。受信的同名[作者请求](../plugins/binding.md#项目入口)会接管相应命令，决定输出位置和格式。只有 `global-jr bundle` 用 `--project` 指定项目时，才会查找该项目的 `commands.bundle`；声明后分派一次，不再执行默认打包。构建和[准备资源](resources.md)可能执行作者代码。作者命令可用 `devPlugins`；运行时需要的动作放在 `plugins` 或 `exports.actions`。
 
 ## 分发命令树
 
@@ -53,3 +53,33 @@ global-jr plugin info notebook.notes --project ../app --path "title format"
 ### 交付服务入口
 
 提供[服务入口](../projects/manifest.md#声明服务入口)时，`pack` 保留包内清单的声明；默认 `build` 在 `build.json` 的 `exports` 中保留 `services` 和 `triggers`，`publish` 将它们和 `defaultService` 写入发行清单。要启用入口和规则，管理员用使用方清单和依赖别名[预览并接入](../service/attachments.md#选择实现与换版)。已有部署按[原接入方式换版](../installation/start.md#托管动作换版)。
+
+用 `entries` 选择部分入口时，只保留所需公开动作均已交付的服务，以及这些服务引用的触发规则。若未保留原默认服务，发布时不设置 `defaultService`。要保留独立导出的规则，使用全量构建。
+
+## 在请求中选择构建目标
+
+将构建插件绑定为 `builder`，用 `builder.build` 直接生成制品。动作不分派目标项目的作者命令；CLI 优先分派适用的作者命令，未声明时使用同一构建实现。
+
+例如 `./tool` 导出命令 `check`，只在刷新时使用可选包 `extra`。安装该包后，在工具项目中保存以下请求为 `variants.yaml`，执行 `global-jr run variants.yaml`。两份制品使用[同一个模板](../execution/requests.md#同一动作的多组输入)，各写入自己的目录：
+
+```yaml
+run:
+  $builder.build:
+    project: ./tool
+    entries: {cli: [check]}
+variants:
+  full: {out: ./full}
+  local: {out: ./local, bindings: {extra: omit}}
+```
+
+要只构建精简版，把 `local` 的 `out` 和 `bindings` 放到 `$builder.build` 的参数中，去掉 `variants`。
+
+`target` 可选 `build`（默认）、`pack`、`bundle`。`project` 是项目目录；纯 JR 的 `bundle` 可省略它。`out` 指定输出位置，`bundle` 必须提供输出文件和 `jr` 完整构建目录；`config` 仅适用于带项目的 bundle。`entries` 按 `cli` 和 `actions` 导出名选择入口，指定后未列出的类别为空；不指定则使用所有入口。
+
+| 目标 | 依赖选择 |
+| --- | --- |
+| `build` | 默认带齐选中入口引用的依赖。`bindings` 的键是目标项目的直接 JR 依赖别名；`include` 要求选中入口实际使用且带上该绑定，未引用或缺件均失败。`omit` 只用于声明为可选的包回调，仍需同一来源的必需路径会报冲突。`packages` 的键是目标项目的直接 Node 包名，只能指定 `inline`；制品未编入该来源的模块就失败。 |
+| `pack` | `packages` 可按 Node 包名选择 `inline` 或 `external`。 |
+| `bundle` | 按消费项目的锁交付，用 `bindings` 的 `include` 或 `omit` 核对结果。 |
+
+动作返回 `target` 和 `path`；独立构建的 `path` 是制品目录，`files` 和 `resources` 是目录内实际写入的入口文件和资源，`entries`、`bindings` 和 `packages` 描述交付结果。发布独立制品时，不把未用到的本地可选包或已经内嵌的 JR 绑定要求给使用方。失败会抛错；请求中的下一步应使用返回的路径，而不是解析终端输出。

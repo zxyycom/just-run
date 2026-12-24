@@ -55,7 +55,7 @@ ignoredOptionalDependencies:
 
 修改名单后，在消费项目执行 `pnpm install --no-frozen-lockfile`，更新锁并准备其余依赖。打包核对配置与锁中的名单一致，按锁保留必需依赖。JR 包引用允许缺席需同时满足两项条件：提供方[声明了可选绑定](../projects/manifest.md#公开入口与依赖)，且该包在提供方的 `optionalDependencies` 中并已按锁省略。只有开发依赖声明时，即使同名包在名单中也不能省略。
 
-在构建请求中用 `bindings` 对根项目的包别名指定 `include` 或 `omit`，可以检查本次交付是否符合预期。选择与实际恢复结果不符时，打包停止，原锁不变。
+在[构建请求](../distribution/build.md#在请求中选择构建目标)中用 `bindings` 对根项目的包别名指定 `include` 或 `omit`，可以检查本次交付是否符合预期。选择与实际恢复结果不符时，打包停止，原锁不变。
 
 打包接受独立项目的锁，不运行安装脚本，也不接收工作区成员或外部目录链接。若有 `pnpm-workspace.yaml`，其中只允许 `ignoredOptionalDependencies` 和 JR [随版包](dependencies.md#pnpm-与工作区)的精确版本 `overrides`。
 

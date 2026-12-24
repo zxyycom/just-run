@@ -9,18 +9,19 @@ import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-
 import { checkSchemas, digest } from "../../src/bindings.ts";
 import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../../src/config.ts";
 import {
-  address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, resolveRelease,
+  address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, isPackageRef, resolveRelease,
 } from "../../src/install-release.ts";
 import type { BindingSource } from "../../src/descriptions.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
+import { resolvePackage } from "../../src/package-project.ts";
 import { listProject } from "../../src/project.ts";
 import { terminalMode } from "../../src/terminal.ts";
 import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";
 import {
-  commandRuntime, compositionBindings, writeComposition, type CompositionEntry, type EntryKind, type TreeEntry,
+  buildBindings, commandRuntime, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
 import { descriptionBlock } from "./descriptions.ts";
@@ -106,14 +107,18 @@ async function bundle(base: string, item: Entry, target: string, main: string, r
   // 无依赖的独立模块无需改写，保留源字节及其摘要。
   if (source.endsWith(".mjs") && out.standalone) await copyFile(source, target);
   // 临时入口与生成的运行时不属于作者输入。
-  const inputs = authorFiles(out.inputs);
+  const modules = authorFiles(out.inputs);
+  const inputs = [...modules];
   const local = (file: string) => relative(base, file).split(sep).join("/");
   if (main !== source) inputs.push(...new Set([local(source), ...[...requests].map(local)]));
   const record = { inputs, exports: out.exports };
-  return { record, omitted: authorFiles(out.omitted) };
+  return { record, modules, omitted: authorFiles(out.omitted) };
 }
 
-export async function build(project: Project, { cli = {} }: { cli?: Record<string, unknown> } = {}) {
+export async function build(project: Project, { cli = {}, entries: selected, bindings = {}, packages = {} }: {
+  cli?: Record<string, unknown>; entries?: { cli?: string[]; actions?: string[] };
+  bindings?: BindingChoices; packages?: Record<string, "inline" | "external">;
+} = {}) {
   const { args } = project;
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
   const definition = await projectDefinition(project);
@@ -209,7 +214,10 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
   const commands = new Map<string, TreeEntry>();
   const modules: Record<string, unknown> = Object.create(null);
   if (Object.keys(definition.cli).length) {
-    for (const item of await listProject(definition, undefined, undefined, "cli")) {
+    const discovered = selected
+      ? (await Promise.all((selected.cli ?? []).map(name => listProject(definition, undefined, name, "cli")))).flat()
+      : await listProject(definition, undefined, undefined, "cli");
+    for (const item of discovered) {
       if (item.kind !== "cli") continue;
       if (item.tree) {
         const declaration = settingsFor(item.settings);
@@ -223,21 +231,21 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
   if (doc.buildRuntime !== undefined) {
     if (!object(doc.buildRuntime)) throw new Error(file + "：buildRuntime 需要命令名到运行时的映射");
     for (const [key, value] of Object.entries(doc.buildRuntime)) {
+      if (selected && !selected.cli?.includes(key)) continue;
       const tree = commands.get(key);
       if (!tree) throw new Error(file + " buildRuntime." + key + "：需要已导出的命令树");
       commands.set(key, { ...tree, runtime: commandRuntime(file, key, value) });
     }
   }
   const exported: Record<string, Record<string, unknown>> = {};
-  serviceEntries(doc, file);
-  if (object(doc.exports)) for (const kind of ["services", "triggers"] as const) {
-    const group = doc.exports[kind];
-    if (group === undefined) continue;
-    if (!object(group)) throw new Error(file + " exports." + kind + " 需要具名对象");
-    exported[kind] = group;
-  }
+  const serviceSpecs = serviceEntries(doc, file);
   for (const kind of ["cli", "actions"] as const) {
-    const group = kind === "cli" ? modules : definition.actions;
+    const available = kind === "cli" ? modules : definition.actions;
+    const names = selected?.[kind];
+    if (names) for (const name of names) {
+      if (!Object.hasOwn(available, name)) throw new Error(file + " exports." + kind + "." + name + "：入口不存在");
+    }
+    const group = selected ? Object.fromEntries((names ?? []).map(name => [name, available[name]])) : available;
     if (!Object.keys(group).length) continue;
     const items: Record<string, unknown> = Object.create(null);
     exported[kind] = items;
@@ -264,6 +272,7 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
       if (kind === "cli" && member) throw new Error(at + "：无效的模块导出");
       const name = output ?? actionFile(path);
       const entry = add(name, path, kind, member);
+      if (kind === "actions") (entry.actionNames ??= []).push(key);
       const module = name + (member ? "#" + member : "");
       if (kind === "cli" && object(value) && terminalMode(value.output, path, at)) {
         entry.terminal = true;
@@ -284,9 +293,27 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     }
   }
   if (!entries.size) throw new Error(file + "：无可构建的入口");
+  // 部分制品只继承闭合的服务和该组服务用到的规则。全量构建保留独立公开的规则。
+  const retained = new Map([...serviceSpecs].filter(([, service]) => !selected
+    || service.actions.every(name => Object.hasOwn(exported.actions ?? {}, name))));
+  const rules = new Set([...retained.values()].flatMap(service => service.triggers));
+  if (object(doc.exports)) for (const kind of ["services", "triggers"] as const) {
+    const group = doc.exports[kind];
+    if (group === undefined) continue;
+    if (!object(group)) throw new Error(file + " exports." + kind + " 需要具名对象");
+    const chosen = selected ? Object.fromEntries(Object.entries(group).filter(([name]) =>
+      kind === "services" ? retained.has(name) : rules.has(name))) : group;
+    if (!selected || Object.keys(chosen).length) exported[kind] = chosen;
+  }
   // 先核对所有入口和记录的目标，避免写完资源才发现入口被目录或链接占用。
   const topLevel = [...entries.keys(), "build.json"];
   for (const name of topLevel) await regularFile(join(dir, name));
+  const selection = await buildBindings(definition, bindings);
+  const inline = new Map<string, string>();
+  for (const [name, mode] of Object.entries(packages)) {
+    if (mode !== "inline") throw new Error(file + "：独立制品不能外置依赖 " + name);
+    inline.set(name, (await resolvePackage(file, name)).root);
+  }
   await mkdir(dir, { recursive: true });
   const outputRoot = await realpath(dir);
   protect(await realpath(base), outputRoot);
@@ -295,24 +322,30 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     const records = new Map<string, Awaited<ReturnType<typeof bundle>>["record"]>();
     const descriptions = new Map<string, Map<string, BindingSource>>();
     const embedded = new Set<string>();
+    const omittedBindings = new Set<string>();
+    const inlinePackages = new Set<string>();
+    const moduleSources = new Map<string, string>();
     const providers = new Map([[file, definition]]);
     const sources = new Set<string>();
     const fixedInputs = new Set<string>();
-    let locals, runtime;
+    let runtime;
     for (const [name, entry] of entries) {
       const target = join(stage, name);
       let main = entry.source;
       let requests: Iterable<string> = [];
       if (entry.composition) {
-        locals ??= await compositionBindings(definition);
         const module = entry.tree?.runtime?.module ?? (runtime ??= await runtimeModule(stage));
         main = target + ".js";
-        const result = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, locals, providers });
+        const result = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, selection, providers });
         requests = result.requests;
+        for (const alias of result.omitted) omittedBindings.add(alias);
         if (entry.tree) descriptions.set(name, result.bindings);
       }
       const result = await bundle(base, entry, target, main, requests);
       records.set(name, result.record);
+      if (inline.size || selection.omittedSources.size) {
+        for (const path of result.modules) moduleSources.set(resolve(base, path), name);
+      }
       // 裁掉的实现仍是源码，不能被同名制品覆盖。自定义运行时只接管动态加载检查。
       for (const path of result.omitted) sources.add(resolve(base, path));
       for (const input of result.record.inputs) {
@@ -320,6 +353,22 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
         sources.add(path);
         if (!entry.tree?.runtime) fixedInputs.add(path);
       }
+    }
+    // 请求的别名必须由选中的入口实际引用；不把已安装当成已交付。
+    for (const [alias, choice] of Object.entries(bindings)) {
+      if (choice === "include" && !embedded.has(alias)) throw new Error(file + " plugins." + alias + "：所选入口未引用该绑定，不能 include");
+    }
+    const omitRoots = new Map<string, string>();
+    for (const [alias, manifest] of selection.omittedSources) {
+      if (!manifest) continue;
+      const at = selection.requiredSources.get(manifest);
+      if (at) throw new Error(at + "：必需路径与省略的可选绑定 " + alias + " 共享来源，不能省略");
+      omitRoots.set(alias, dirname(manifest));
+    }
+    function inPackage(root: string, path: string) {
+      const name = relativeWithin(root, path);
+      // 嵌套安装的另一包不是当前包的模块。
+      return name !== undefined && !name.split(sep).includes("node_modules");
     }
     // 用相同的真实路径核对输入和输出，避免目录别名绕过源码及资源保护。
     const roots = new Set<string>();
@@ -335,7 +384,17 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
       protect(source, dir);
       const path = await realpath(source);
       protect(path, outputRoot);
+      const module = moduleSources.get(source);
+      if (module) {
+        for (const [alias, root] of omitRoots) if (inPackage(root, path)) {
+          throw new Error(file + " " + module + "：必需模块 " + relative(base, source) + " 与省略的可选绑定 " + alias + " 共享来源，不能省略");
+        }
+        for (const [name, root] of inline) if (inPackage(root, path)) inlinePackages.add(name);
+      }
       if (fixedInputs.has(source)) await checkLoads(path, !roots.has(dirname(path)));
+    }
+    for (const name of inline.keys()) if (!inlinePackages.has(name)) {
+      throw new Error(file + " packages." + name + "：所选入口未将该包的模块编入制品，不能 inline");
     }
     // 源码检查通过后才运行资源准备动作，每个实际提供方只准备一次。
     let resources: Awaited<ReturnType<typeof stageResources>>;
@@ -353,7 +412,15 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
       if (tree && bindings) await appendFile(target, descriptionBlock(definition, tree, commands, paths, bindings));
       files[name] = { ...record, sha256: hash("sha256", await readFile(target)) };
     }
-    const report = { manifest: digest(doc), settings, exports: exported, files, resources, embedded: [...embedded] };
+    const unusedOptionalBindings = Object.entries(definition.refs).filter(([key, ref]) =>
+      isPackageRef(ref) && ref.optional && !embedded.has(key) && !omittedBindings.has(key)).map(([alias]) => alias);
+    const bindingResults = Object.fromEntries([...Array.from(embedded, alias => [alias, "include"]),
+      ...Array.from(omittedBindings, alias => [alias, "omit"])]);
+    const packageResults = Object.fromEntries(Array.from(inlinePackages, name => [name, "inline"]));
+    const report = { manifest: digest(doc), settings, exports: exported, files, resources, embedded: [...embedded],
+      ...(omittedBindings.size ? { omittedBindings: [...omittedBindings] } : {}),
+      ...(unusedOptionalBindings.length ? { unusedOptionalBindings } : {}),
+      ...(inlinePackages.size ? { packages: packageResults } : {}), ...(selected ? { selectedEntries: true } : {}) };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");
     for (const name of Object.keys(resources ?? {})) {
       const output = join(outputRoot, name);
@@ -361,7 +428,9 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
       await rename(join(stage, "resources", name), output);
     }
     for (const name of topLevel) await rename(join(stage, name), join(outputRoot, name));
-    return { directory: dir, files: [...entries.keys()] };
+    const delivered = Object.fromEntries(Object.entries(exported).map(([kind, group]) => [kind, Object.keys(group)]));
+    return { directory: dir, files: [...entries.keys()], entries: delivered, resources: paths, embedded: [...embedded],
+      bindings: bindingResults, packages: packageResults };
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
@@ -372,7 +441,7 @@ export async function publish(project: Project) {
   if (args.length > 2 || args.some(arg => !arg || arg.startsWith("-"))) {
     throw new Error("用法：publish [制品目录] [发行目录]");
   }
-  const { file, doc, plugins } = await projectDefinition(project);
+  const { file, doc, plugins, refs: authorRefs } = await projectDefinition(project);
   const base = dirname(file);
   const dir = args[0] ? resolve(args[0]) : join(base, "dist");
   const feed = args[1] ? resolve(args[1]) : join(base, "feed");
@@ -402,8 +471,26 @@ export async function publish(project: Project) {
   // 固定组合已包含这些函数，安装时不再要求使用方取得作者的源码或本机源。
   const { embedded } = report;
   if (!isStringArray(embedded)) throw new Error(dir + " build.json：embedded 需要内联依赖名数组，请重新构建");
-  const imports = Object.entries(plugins).filter(([key]) => !embedded.includes(key));
+  const exclude = new Set(embedded);
+  for (const key of ["omittedBindings", "unusedOptionalBindings"]) {
+    const aliases = report[key] ?? [];
+    if (!isStringArray(aliases)) throw new Error(dir + " build.json：" + key + " 无效，请重新构建");
+    for (const alias of aliases) {
+      const ref = authorRefs[alias];
+      if (!ref || !isPackageRef(ref) || !ref.optional || exclude.has(alias)) {
+        throw new Error(dir + " build.json：" + key + " 无效：" + alias + "，请重新构建");
+      }
+      exclude.add(alias);
+    }
+  }
+  if (report.selectedEntries !== undefined && report.selectedEntries !== true) throw new Error(dir + " build.json：selectedEntries 无效，请重新构建");
+  const imports = Object.entries(plugins).filter(([key]) => !exclude.has(key));
   const refs = dependencies({ plugins: Object.fromEntries(imports) }, file);
+  const publishedDefaultAction = report.selectedEntries && typeof defaultAction === "string"
+    && (!object(report.exports.actions) || !Object.hasOwn(report.exports.actions, defaultAction)) ? undefined : defaultAction;
+  const publishedDefaultService = report.selectedEntries && typeof defaultService === "string"
+    && (!object(report.exports.services) || !Object.hasOwn(report.exports.services, defaultService)) ? undefined : defaultService;
+  serviceEntries({ exports: report.exports, ...(publishedDefaultService === undefined ? {} : { defaultService: publishedDefaultService }) }, record);
   function relativePlugins(base: string) {
     if (!Object.keys(refs).length) return;
     return Object.fromEntries(Object.entries(refs).map(([alias, ref]) => {
@@ -453,7 +540,7 @@ export async function publish(project: Project) {
       local[key] = { url: "./" + key, sha256 };
     }
     // 版本清单和制品一起提交。两份清单各以其最终目录为相对地址的基准。
-    const release = { name, version, description, example, examples, runtime, limits, defaultAction, defaultService,
+    const release = { name, version, description, example, examples, runtime, limits, defaultAction: publishedDefaultAction, defaultService: publishedDefaultService,
       settings, exports: report.exports };
     await writeFile(join(next, "jr.yaml"), stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },

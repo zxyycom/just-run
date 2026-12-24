@@ -33,13 +33,19 @@ const globalJr = invokedAs("global-jr");
   await mkdir(alone);
   async function verifyBuild(out: string) {
     const file = "just-run.min.mjs";
-    assert.deepEqual((await readdir(out)).filter(name => name.endsWith(".mjs")), [file]);
+    // 根目录另有随版安装和启动资源；只有 build.json 的 files 是命令入口。
+    assert.deepEqual((await readdir(out)).filter(name => name.endsWith(".mjs")).sort(),
+      ["app-start.mjs", "install.mjs", file].sort());
     const report = await readDocument(join(out, "build.json"));
     assert(object(report) && object(report.files) && object(report.files[file]));
     assert.deepEqual(Object.keys(report.files), [file]);
     const readme = join(out, "README.md");
     assert.partialDeepStrictEqual(JSON.parse(globalJr(alone, join(out, file), "check")), { ok: true, readme });
-    assert.partialDeepStrictEqual(report.resources, { "README.md": { sha256: hash("sha256", await readFile(readme)) } });
+    assert.partialDeepStrictEqual(report.resources, {
+      "README.md": { sha256: hash("sha256", await readFile(readme)) },
+      "app-start.mjs": { sha256: hash("sha256", await readFile(join(out, "app-start.mjs"))) },
+      "install.mjs": { sha256: hash("sha256", await readFile(join(out, "install.mjs"))) },
+    });
     assert(object(report.exports) && object(report.exports.cli));
     assert.deepEqual(Object.keys(report.exports.cli).sort(), ["global-jr", "jr"]);
     for (const name of ["jr", "global-jr"]) assert.partialDeepStrictEqual(report.exports.cli[name], { module: file });
@@ -77,6 +83,35 @@ const globalJr = invokedAs("global-jr");
   const notes = join(temp, "notes");
   globalJr(notesProject, cli, "build", notes);
   assert.equal(run(alone, join(notes, "notes.mjs"), "count", "hello").trim(), "5");
+
+  // CLI 预设分派一次作者请求；公开构建动作直接处理目标项目，不递归执行这些命令。
+  const custom = join(temp, "custom");
+  const calls = join(custom, "calls");
+  await mkdir(custom);
+  await writeFile(join(custom, "jr.yaml"), JSON.stringify({
+    commands: { build: "./custom.yaml", pack: "./custom.yaml", bundle: "./custom.yaml" },
+    devPlugins: { record: { module: "./record.mjs", slots: ["/options"] } },
+    exports: { cli: { hello: "./hello.mjs" } },
+  }));
+  await writeFile(join(custom, "hello.mjs"), 'console.log("hello");');
+  await writeFile(join(custom, "custom.yaml"), "run: {$record: {options: {$input: {}}}}");
+  await writeFile(join(custom, "record.mjs"), `import { appendFileSync } from "node:fs";
+export default async ({ options }, ctx) => {
+  const { args } = await ctx.get(options);
+  appendFileSync(new URL("./calls", import.meta.url), args[0] + ";");
+  return args;
+};`);
+  for (const [command, ...args] of [["build", "standalone"], ["pack", "plugin.tgz"],
+    ["bundle", "app.mjs", "--jr", first, "--project", custom]]) {
+    assert.deepEqual(JSON.parse(globalJr(custom, cli, command, ...args)), args);
+  }
+  const caller = join(temp, "caller");
+  await mkdir(caller);
+  await writeFile(join(caller, "jr.yaml"), JSON.stringify({ plugins: { make: join(first, "plugins/build/jr.yaml") } }));
+  await writeFile(join(caller, "request.json"), JSON.stringify({ run: { "$make.build": { project: custom, out: join(custom, "dist") } } }));
+  globalJr(caller, cli, "run", "request.json");
+  assert.equal(run(alone, join(custom, "dist/hello.mjs")).trim(), "hello");
+  assert.equal(await readFile(calls, "utf8"), "standalone;plugin.tgz;app.mjs;");
 
   // 源码目录与构建插件同名的普通工具，不需要提供下一轮构建用的运行时。
   const tool = join(temp, "tool");

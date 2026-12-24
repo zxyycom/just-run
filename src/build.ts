@@ -1,10 +1,12 @@
 import { dirname } from "node:path";
-import { build, publish } from "../plugins/build/index.ts";
-import { packPlugin } from "../plugins/build/package.ts";
+import { executeArtifact, parseArtifact, type ArtifactRequest } from "../plugins/build/artifact.ts";
+import { publish } from "../plugins/build/index.ts";
 import { readProjectDefinition } from "./manifest.ts";
 import { runAuthorRequest } from "./project.ts";
 
-export async function authorCommand(path: string, command: string, args: string[]): Promise<unknown> {
+export async function authorCommand(
+  path: string, command: string, args: string[], bundle?: Extract<ArtifactRequest, { target: "bundle" }>,
+): Promise<unknown> {
   const definition = await readProjectDefinition(path);
   const { file } = definition;
   if (Object.hasOwn(definition.commands, command)) {
@@ -13,9 +15,11 @@ export async function authorCommand(path: string, command: string, args: string[
     return runAuthorRequest(definition, request, args);
   }
 
-  // 只有公开模块的项目无需另写请求，也无需在构建、发布时执行目标模块。
-  if (command === "pack") return packPlugin(definition, args);
-  if (command === "build") return build({ definition, args });
+  if (command === "build" || command === "pack") {
+    if (args.length > 1 || args[0]?.startsWith("-")) throw new Error("用法：" + command + " [输出目录]");
+    return executeArtifact(parseArtifact({ target: command, project: dirname(file), out: args[0] }), definition);
+  }
+  if (command === "bundle" && bundle) return executeArtifact(bundle);
   if (command === "publish") return publish({ definition, args });
   throw new Error(file + "：未声明作者命令 " + command);
 }

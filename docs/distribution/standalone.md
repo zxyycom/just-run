@@ -33,7 +33,7 @@ buildRuntime:
 
 ### 输出文件与入口选择
 
-默认构建按 `buildRuntime.<命令>.file` 确定输出名，省略时用 `<命令>.mjs`。自定义构建请求可用构建动作的 `cli` 映射覆盖输出名。例如 JR 的[构建请求](../../requests/build.yaml)中，`$pack` 是[根清单](../../jr.yaml)给独立构建动作起的名字，和交付 `.tgz` 的 `global-jr pack` 命令不同。
+默认构建按 `buildRuntime.<命令>.file` 确定输出名，省略时用 `<命令>.mjs`。公开的 `builder.build` 用 `entries` 选择入口，文件名仍由清单决定。JR 根清单的[自举请求](../../requests/build.yaml)使用内部动作 `$pack`；它可接受 `cli` 文件名映射，与公开动作及交付 `.tgz` 的 `global-jr pack` 不同。
 
 多个命令树导出指向同一文件时，展开后的命令树、调用目标的绑定、运行时 `module` 和启动模块 `start` 都必须相同，只有启动参数 `options` 可以不同。显式指定同名文件也要满足这些条件。
 
@@ -46,3 +46,5 @@ buildRuntime:
 构建插件按命令树中每个调用目标的声明项目收集入口。同名入口须指向同一文件。子进程通过 IPC 启动同一制品时，用 `--jr-worker <入口名>` 选择模块，后接该模块需要的参数。普通调用仍进入公开命令树。
 
 JR 的单文件 `just-run.min.mjs` 可直接运行 `serve`、`service`、`batch` 和 `execution`。要在项目中引用服务动作，从完整发行版一起复制 `plugins/just-run/service/` 下的 `jr.yaml` 和 `actions.mjs`。这份清单只导出[提交与查询](../hosting/batches.md#用动作提交和查询)和[执行控制与续查](../hosting/executions.md#程序入口)动作，不能用于挂载命令树；再次打包可能被[静态加载检查](resources.md#模块与资源定位)拒绝。
+
+只需部分入口或明确精简可选回调时，使用[结构化构建动作](build.md#在请求中选择构建目标)。输出仍需随带 `build.json` 指定的资源；精简选择不会把必需依赖变成外部依赖。

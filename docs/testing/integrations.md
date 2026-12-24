@@ -42,12 +42,15 @@
 
 在源码中运行 `node --test tests/integrations/object-store*.test.ts`。只用合成输入、模拟上游和隔离索引，不接入真实 R2。
 
-- [原件与存储](../../tests/integrations/object-store.test.ts)：核对版本、取消、确认期限、授权域隔离和同批去重。对照 HEAD、条件 PUT 和补查次数，区分写入证据充分、缺证和冲突。
-- [动作与内容目录](../../tests/integrations/object-store-cli.test.ts)：用附件引用调用 `prepare`，移走原件后用回执调用 `resolve`。核对配置选择、摘要和实际长度。
+- [限额](../../tests/integrations/object-store-limits.test.ts)和[快照](../../tests/integrations/object-store-snapshots.test.ts)：比较恰好达限和多一个位置或字节，核对重复内容的计数、原件替换、短写、取消和清理。最后一项越限时整批不访问上游。
+- [原件与存储](../../tests/integrations/object-store.test.ts)和[签名时长](../../tests/integrations/object-store-ttl.test.ts)：对照 HEAD、条件 PUT 和补查次数。区分日期缺失、无效和余量不足，核对确认过期及旧记录重新查询。
+- [动作与内容目录](../../tests/integrations/object-store-cli.test.ts)：提高执行端限额，验证附件准备、去重及移走原件后的回执复查。
+- [单件取回](../../tests/integrations/object-store-fetch.test.ts)：核对实际字节、输出目录和响应释放；截断、超长、等长错内容和中途取消均不得交付，竞争创建的目标须保留。
 - [默认客户端](../../tests/integrations/object-store-defaults.test.ts)：核对未命名与命名配置隔离、未授权和取消。设置缺失或无效应失败，本机命中不取钥，同批多件首次需要联网时只取一次。
-- [命令与独立 Node 客户端](../../tests/integrations/object-store-cli.integration.ts)：备好 Bun，另跑 `node tests/integrations/object-store-cli.integration.ts`。在构建目录对照 CLI 与 `defaults.mjs` 的签名身份，切换绑定后两者都应更新。另验显式 `--env`、`access.mjs`、随包样例、`share`、`url` 和失败输出。
 
 另按改动选择手动验收：
 
+- [命令与独立 Node 客户端](../../tests/integrations/object-store-cli.integration.ts)：备好 Bun，另跑 `node tests/integrations/object-store-cli.integration.ts`。在构建目录对照 CLI 与 `defaults.mjs` 的签名身份，切换绑定后两者都应更新。另验 `--env`、`access.mjs`、随包样例、按次出链、单件取回和失败输出。
+- [大批次](../../tests/integrations/object-store-large.integration.ts)：运行 `node tests/integrations/object-store-large.integration.ts`，为系统临时目录预留 512 MiB 以上空间。用独立进程和回环 HTTP 比较 8 + 6 MiB 与 96 + 80 MiB，按 A、B、A 输入，两次 PUT 后取回 B 并复核摘要。每 5 ms 采样的 RSS 和外部缓冲包含模拟接收端，各自峰值增量须小于 128 MiB。临时盘只统计上传快照，峰值不超过 200 MiB，结束后无残留。
 - **JR 实际补件**：在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。按[动作示例](../../plugins/object-store/integration.md#传递原件和引用)绑定内容目录，把 `defs.source` 换成回执中的 `{sha256, size}`。`$store.check` 应返回 `files: 2`、`distinct: 1`，`bytes` 等于附件大小。
 - **独立插件包**：在临时源码副本[打包](../../plugins/object-store/integration.md#从源码打包)，[移开临时作者目录](../distribution/package.md#打包与验收)。在独立使用方从 PATH 排除 Bun，按[接入示例](../../plugins/object-store/integration.md#接入插件包)安装、改名挂载并核对离线结果。用模拟确认和测试凭据调用[Node 发送端](../../plugins/object-store/integration.md#在受信-node-进程内出链)，验证包内 `access.mjs` 能读取 `index/*.sql`。只核对链接的目标、有效期和签名字段，不输出链接。

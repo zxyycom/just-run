@@ -10,14 +10,14 @@
 
 | 对象 | 验证入口与观察点 |
 | --- | --- |
-| [Mihomo](../../plugins/mihomo/README.md) | `bun run gate --plugin mihomo` 检查只读摘要和观测边界；另用 `node plugins/mihomo/test/mihomo.integration.ts` 验证同包的 JR 与 Node 入口。 |
+| [Mihomo](../../plugins/mihomo/README.md) | `bun run gate --plugin mihomo` 检查只读摘要、观测与测量边界；另用 [`node plugins/mihomo/test/mihomo.integration.ts`](../../plugins/mihomo/test/mihomo.integration.ts) 验证同包的 JR 入口及 Node 导入和类型，需 Bun、pnpm 11.9.0 和 tar。 |
 | [Magpie](../../plugins/magpie/README.md) | `bun run gate --plugin magpie` 检查发现、账户选择、缓存命中后目标变动和不重放。 |
-| [System One](../../plugins/system-one/README.md) | `bun run gate --plugin system-one` 检查预检、替换通道与统计故障。制品另按[离线组合示例](../../plugins/system-one/examples/system-one-composition.md)验证。 |
+| [System One](../../plugins/system-one/README.md) | `bun run gate --plugin system-one` 检查预检、替换通道与统计故障。制品用下述消费联验复跑，或按[离线组合示例](../../plugins/system-one/examples/system-one-composition.md)手动接入。 |
 | [Metrics](../../packages/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` 验证缺库、锁冲突和事务清理。 |
 
-验证[可选包交付](../../tests/distribution/ignored-optional-delivery.integration.ts)时，运行 `node tests/distribution/ignored-optional-delivery.integration.ts`，使用本地合成包对照必需和可选依赖。
+验证[可选包交付](../installation/directory.md#准备生产依赖)时，准备 pnpm 11.9.0 和 tar，再运行 [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts)。此脚本使用本地合成包对照必需和可选依赖，无需完整 JR 构建。
 
-要从真实插件包复跑，先准备 System One 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向已有的离线存储和元数据缓存，运行 [`node plugins/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/system-one/test/consumer.integration.ts)。它检查 Magpie 的 Node 导入，再把省略两个可选包的消费项目打包，移开原项目并从安装目录运行合成请求。
+要从真实插件包复跑，先准备 System One、Bun、pnpm 11.9.0、tar 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向预热的 pnpm 存储和元数据缓存副本，运行 [`node plugins/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/system-one/test/consumer.integration.ts)。脚本先检查 Magpie 的 Node 导入，再将省略两个可选包的消费项目打包并移开原项目。安装后核对合成回答、两个包确实未安装，以及挂载的 `models` 和 `schema` 返回本地型号详情和不含 `account` 的输入契约。
 
 ## 原生命令对照
 

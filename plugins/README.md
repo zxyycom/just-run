@@ -33,7 +33,7 @@
 | 查看 CPU、内存和 GPU，连续记录性能 | [System Monitor](system-monitor/jr.yaml) 的 `systemSnapshot`、`systemSeries`、`systemWatch`、`systemRecord` | [快照、短时取数、原单刷新与分块记录](system-monitor/README.md) |
 | 读取 Windows Verge 服务模式的连接摘要 | [Mihomo](mihomo/jr.yaml) 的 `mihomoSummary` | [只读摘要与 Node 观测](mihomo/README.md) |
 | 查询本机网关账户、转发已编码请求 | [Magpie](magpie/jr.yaml) · `jr-magpie`、`native` | [账户选择与显式发送](magpie/README.md) |
-| 对文本或媒体判题，自选发送和统计动作 | [System One](system-one/jr.yaml) · `system-one` | [离线检查与执行](system-one/README.md) |
+| 对文本或媒体判题，自选发送和统计动作 | [System One](system-one/jr.yaml) · `system-one` 命令与默认动作 | [离线检查与执行](system-one/README.md) |
 | 比较图片、定位原件、查颜色或运动 | [Image Kit](image-kit/jr.yaml) · `image` | [拼版与回查](image-kit/README.md) · [画质、近重复与光流](image-kit/measurements.md) |
 | 从实验表、向量或频谱绘图 | [Plot Kit](plot-kit/jr.yaml) · `plot` | [绘图](plot-kit/README.md) · [共轴比较与单位](plot-kit/README.md#多份数据共轴比较) |
 | 初筛切镜、补取邻帧或截短片 | [Video Kit](video-kit/jr.yaml) · `video` | [按实际时点复看](video-kit/README.md) · [凭回执补帧](video-kit/README.md#凭回执补帧) |

@@ -1,0 +1,24 @@
+{
+  "id": "@just-run/system-one",
+  "fields": {
+    "mediaRoot": {"type": "string", "description": "受信素材目录的绝对路径"},
+    "modelsSnapshot": {"type": "string", "description": "受信模型参数快照的绝对路径"},
+    "aaSnapshot": {"type": "string", "description": "受信 AA 快照的绝对路径"},
+    "metricsDb": {"type": "string", "description": "受信统计数据库的绝对路径"},
+    "metricsDisabled": {"type": "string", "description": "设为 1 暂停全部统计"}
+  },
+  "sources": {
+    "mediaRoot": ["global", "user", "env"],
+    "modelsSnapshot": ["global", "user", "env"],
+    "aaSnapshot": ["global", "user", "env"],
+    "metricsDb": ["global", "user", "env"],
+    "metricsDisabled": ["global", "user", "env"]
+  },
+  "env": {
+    "mediaRoot": "SYSTEM_ONE_MEDIA_ROOT",
+    "modelsSnapshot": "SYSTEM_ONE_MODELS_SNAPSHOT",
+    "aaSnapshot": "SYSTEM_ONE_AA_SNAPSHOT",
+    "metricsDb": "SYSTEM_ONE_METRICS_DB",
+    "metricsDisabled": "SYSTEM_ONE_METRICS_DISABLED"
+  }
+}

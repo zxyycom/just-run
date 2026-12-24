@@ -1,0 +1,8 @@
+packages:
+  - examples/review
+
+# 只在源码工作区链接开发制品；使用目录链接，避免把本次打包的时间戳写进锁。
+overrides:
+  "@just-run/settings": link:../../packages/settings
+  "@just-run/magpie@0.1.2": link:../magpie/.local/system-one
+  "@just-run/metrics@0.1.0": link:../../packages/metrics

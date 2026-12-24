@@ -1,0 +1,18 @@
+{
+  "name": "@just-run/system-one",
+  "version": "0.9.3",
+  "type": "module",
+  "engines": { "node": ">=24.18" },
+  "scripts": { "setup:dev": "node setup.ts" },
+  "dependencies": {
+    "@just-run/settings": "0.2.0",
+    "ajv": "8.20.0",
+    "valibot": "1.5.0",
+    "yaml": "2.8.2"
+  },
+  "optionalDependencies": {
+    "@just-run/magpie": "0.1.2",
+    "@just-run/metrics": "0.1.0"
+  },
+  "files": ["jr.yaml", "settings.json", "settings.ts", "resources.yaml", "examples", "src", "commands.ts", "file-command.ts", "magpie.ts", "metrics.ts", "resources", "README.md"]
+}

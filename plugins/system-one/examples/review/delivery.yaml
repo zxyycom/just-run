@@ -1,0 +1,9 @@
+# 此项目决定题目和模型，调用方只提供原文。$input 是 JR 组合的局部只读动作。
+run:
+  $system-one.check:
+    format: vercel
+    model: google/gemini-decision-2
+    input: {$input: {}}
+    questions:
+      arrived: {boolean: 包裹已送达吗？}
+      evidence: {locate: 哪一句提到了送达？}

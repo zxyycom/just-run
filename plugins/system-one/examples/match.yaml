@@ -1,0 +1,11 @@
+# 离线匹配仅读取声明，无需准备图片。选好路线后去掉 filter，补上 model 和 format。
+input: [包装照片, {file: parcel.png}]
+filter: {format: openrouter, native: false}
+questions:
+  damage: {score: 受损程度}
+  region: {locate: 破损位置, media: image}
+  issues:
+    choice: 哪些问题存在？
+    options: {wet: 潮湿, torn: 撕裂, open: 拆封}
+    limit: 2
+    fallback: boolean

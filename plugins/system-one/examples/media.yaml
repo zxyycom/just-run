@@ -1,0 +1,47 @@
+# 在已绑定 system-one 和 magpie 的消费项目中预览：global-jr preview --project . <本文件路径>，不读附件。
+# run 会发送材料并可能计费。文件相对于显式设置的 SYSTEM_ONE_MEDIA_ROOT。
+tasks:
+  - id: clip
+    run:
+      $system-one:
+        via: {$magpie.native: {}}
+        format: vercel
+        model: google/gemini-decision-2
+        input:
+          - 按视频内的相对时间判断签收过程。
+          - {file: delivery.mp4}
+        questions:
+          signed:
+            locate: 收件人首次签字在什么时候？
+            ranges: {opening: [0, 3], middle: [3, 8], ending: [8, 12]}
+            none: 没有签字、时间不在候选内或看不清
+          clarity: {score: 画面清晰度如何？, range: [1, 10]}
+  - id: photo
+    run:
+      $system-one:
+        via: {$magpie.native: {}}
+        format: openrouter
+        model: typesafe/jev-1.16
+        input: [检查包裹正面。, {file: parcel.png}]
+        questions:
+          visible: {boolean: 能否看到破损处？}
+          damage: {locate: 框出最大的破损处。}
+  - id: documents
+    run:
+      $system-one:
+        via: {$magpie.native: {}}
+        format: vercel
+        model: google/gemini-decision-2
+        input:
+          - 先看订单，再听收件人留言。
+          - {file: order.pdf}
+          - {file: message.wav}
+        questions:
+          match: {boolean: 留言与订单的签收人一致吗？}
+          name:
+            locate: 留言里第一次念出签收人的姓名是在什么时候？
+            ranges: {opening: [0, 3], middle: [3, 8], ending: [8, 12]}
+          risk:
+            score: 需要人工复核的程度？
+            levels: [无需复核, 建议复核, 必须复核]
+            values: [0, 20, 100]

@@ -1,0 +1,25 @@
+# 在已绑定 system-one 和 magpie 的消费项目中预览两组输入：global-jr preview --project . <本文件路径>。
+# 执行时每个模型各发送一次请求，可能计费。
+run:
+  $system-one:
+    via: {$magpie.native: {}}
+    format: vercel
+    strict: true
+    details: true
+    input: 包裹于周二送达。外包装完好，里面的物品已完全损坏。
+    questions:
+      arrived: {boolean: 包裹是否已经送达？}
+      evidence: {locate: 哪一句提到了物品损坏？}
+      day:
+        choice: 哪天送达？
+        options: {monday: 周一, tuesday: 周二, unknown: 材料未说明}
+      damage:
+        score: 包裹损坏程度如何？
+        levels: [完好, 轻微损坏, 完全损坏]
+        range: [0, 100]
+# 每个变体只替换 model，共用材料和问题。
+variants:
+  gemini:
+    model: google/gemini-decision-2
+  drex:
+    model: nace-ai/drex-max-v2

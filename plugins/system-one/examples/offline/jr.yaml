@@ -1,0 +1,6 @@
+# 本地合成通道：不绑定 Magpie，也不需要 Metrics。
+name: system-one-offline
+version: 1.0.0
+plugins:
+  system-one: ../../jr.yaml
+  offline: ./transport.mjs

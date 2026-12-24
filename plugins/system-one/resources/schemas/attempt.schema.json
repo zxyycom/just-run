@@ -1,0 +1,45 @@
+{
+  "title": "System One 单次发送尝试",
+  "type": "object", "additionalProperties": false,
+  "required": [
+    "startedAt", "model", "format", "provider", "via", "outcome", "stage", "timing", "elapsedMs",
+    "questionTypes", "mediaTypes", "questionCount", "upstreamQuestions", "candidates"
+  ],
+  "properties": {
+    "startedAt": {"type": "string"},
+    "model": {"type": "string"},
+    "format": {"enum": ["vercel", "openrouter"]},
+    "provider": {"type": "string"},
+    "via": {"type": "string"},
+    "outcome": {"enum": ["ok", "refusal", "failed", "cancelled"]},
+    "stage": {"enum": ["transport", "decode", "done"]},
+    "questionTypes": {"type": "array", "items": {"type": "string"}},
+    "mediaTypes": {"type": "array", "items": {"type": "string"}},
+    "questionCount": {"type": "integer", "minimum": 1},
+    "upstreamQuestions": {"type": "integer", "minimum": 1},
+    "candidates": {"$ref": "#/definitions/count"},
+    "requestBytes": {"$ref": "#/definitions/count"},
+    "responseBytes": {"$ref": "#/definitions/count"},
+    "elapsedMs": {"type": "number", "minimum": 0},
+    "timing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["prepareMs", "encodeMs", "transportMs", "decodeMs"],
+      "properties": {
+        "prepareMs": {"type": "number", "minimum": 0},
+        "encodeMs": {"type": "number", "minimum": 0},
+        "transportMs": {"type": "number", "minimum": 0},
+        "decodeMs": {"type": ["number", "null"], "minimum": 0}
+      }
+    },
+    "usage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["inputTokens", "outputTokens", "costUsd"],
+      "properties": {
+        "inputTokens": {"type": ["integer", "null"], "minimum": 0},
+        "outputTokens": {"type": ["integer", "null"], "minimum": 0},
+        "costUsd": {"type": ["number", "null"], "minimum": 0}
+      }
+    }
+  },
+  "definitions": {"count": {"type": "integer", "minimum": 0}}
+}

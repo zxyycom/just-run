@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { createSettings } from "@just-run/settings";
+import { readProjectDefinition } from "../../../src/manifest.ts";
+import { readSettingsDeclaration } from "../../declarations/settings.ts";
+import declaration from "../settings.json" with { type: "json" };
+import { location, observer } from "../metrics.ts";
+import { benchmarks } from "../src/benchmarks.ts";
+import { models } from "../src/models.ts";
+import { inspectMedia } from "../src/action.ts";
+import { offline } from "./offline.ts";
+
+test("清单发现和 Node 调用使用同一份设置声明", async () => {
+  const project = await readProjectDefinition(join(import.meta.dirname, "../jr.yaml"));
+  assert.ok(project.settings);
+  assert.deepEqual(readSettingsDeclaration(project.settings), declaration);
+});
+
+test("受信用户层驱动素材、快照和统计，环境变量覆盖且停记优先", async t => {
+  const { dir } = await offline(t);
+  for (const name of ["SYSTEM_ONE_MEDIA_ROOT", "SYSTEM_ONE_MODELS_SNAPSHOT", "SYSTEM_ONE_AA_SNAPSHOT", "SYSTEM_ONE_METRICS_DB", "SYSTEM_ONE_METRICS_DISABLED"]) delete process.env[name];
+  const base = join(dir, ".config/jr/settings/@just-run/system-one");
+  await mkdir(base, { recursive: true });
+  const png = join(dir, "item.png");
+  await writeFile(png, Buffer.from("89504e470d0a1a0a", "hex"));
+  const params = join(dir, "models.json");
+  await writeFile(params, JSON.stringify({ models: { "baseten/bison-1": { gateways: { vercel: { contextTokens: 37 } } } } }));
+  const aa = join(import.meta.dirname, "../examples/benchmark.json");
+  const db = join(dir, "stats.sqlite");
+  await writeFile(join(base, "settings.yaml"), JSON.stringify({ mediaRoot: dir, modelsSnapshot: params, aaSnapshot: aa, metricsDb: db, metricsDisabled: "1" }));
+  assert.equal(location().enabled, false);
+  assert.equal(observer(async () => {}), undefined);
+  const benchmarkList = benchmarks();
+  assert.ok(benchmarkList.benchmarks?.length);
+  const catalog = models({ context: 37 });
+  assert.ok("models" in catalog && catalog.models.some(row => row.model === "baseten/bison-1"));
+  const result = await inspectMedia({ format: "vercel", model: "google/gemini-decision-2", input: [{ file: "item.png" }], questions: { arrived: { boolean: "到达？" } } });
+  assert.equal(result.attachmentBytes, 8);
+  process.env.SYSTEM_ONE_METRICS_DISABLED = "0";
+  assert.deepEqual(location(), { database: db, table: "system_one_requests", enabled: true });
+  assert.equal(typeof observer(async () => {}), "function");
+  const settings = createSettings(declaration, { home: dir, jrHome: join(dir, "jr-home"), cwd: dir, env: {} });
+  assert.equal(settings.resolveSync().sources.mediaRoot, "user");
+  await assert.rejects(settings.set("directory", "mediaRoot", dir), /不允许|来源/);
+});

@@ -1,0 +1,18 @@
+# 源码目录：jr review judge models 或 global-jr run delivery '包裹已送达。'
+name: review
+version: 1.0.0
+plugins:
+  system-one: ../../jr.yaml
+  magpie: {package: "@just-run/magpie"}
+  offline: ../offline/transport.mjs
+exports:
+  cli:
+    review:
+      commands:
+        judge: system-one#cli/system-one
+  actions:
+    delivery:
+      description: 检查签收题的配置，不请求模型
+      module: ./delivery.yaml
+      readOnly: true
+      schema: {type: string, pattern: '\S'}

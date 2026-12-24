@@ -1,0 +1,43 @@
+# 在已绑定 system-one 和 magpie 的消费项目中预览三个任务：global-jr preview --project . <本文件路径>。
+# 执行这三个任务会经本机 Magpie 发送材料，可能计费。
+defs:
+  transactions: Alice and Bob are customers. Carol is not a customer. Alice paid USD 42. Bob paid USD 16.
+tasks:
+  - id: customers
+    run:
+      $system-one:
+        via: {$magpie.native: {}}
+        format: vercel
+        model: nace-ai/drex-max-v2
+        input: {$ref: '#/defs/transactions'}
+        questions:
+          people:
+            choice: Which people are customers?
+            options: {alice: Alice, bob: Bob, carol: Carol}
+            limit: 2
+            fallback: boolean
+          paid:
+            locate: Which sentences explicitly mention a payment amount?
+            limit: 2
+            fallback: boolean
+  - id: spans
+    run:
+      $system-one:
+        via: {$magpie.native: {}}
+        format: openrouter
+        model: cloudflare/clairic
+        input: {$ref: '#/defs/transactions'}
+        questions:
+          customers: {extract: All customer names, limit: 2}
+          paid: {locate: Both amounts paid exactly as written without currency, limit: 2}
+  - id: demand
+    run:
+      $system-one:
+        via: {$magpie.native: {}}
+        format: openrouter
+        model: cloudflare/clairic
+        input: 'Alice and Bob are customers. Carol is not a customer. Alice paid USD 42. Bob paid USD 16. Daily order counts: 10,12,14,16.'
+        questions:
+          amount: {extract: Amount paid by Alice, type: number, unit: USD}
+          est: {estimate: Order count tomorrow, range: [0, 100], step: 1}
+          trend: {forecast: Daily order counts, range: [0, 100], step: 1, horizon: 2, interval: day}

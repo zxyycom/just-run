@@ -1,0 +1,198 @@
+{
+  "title": "System One 执行输入",
+  "$comment": "JR 两种检查直接引用 allOf/0。执行额外要求 via；根定义转引检查契约，保证两处的本地引用指向同一份规则。",
+  "type": "object",
+  "required": ["via"],
+  "properties": {"via": true},
+  "definitions": {
+    "callback": {"$ref": "#/allOf/0/definitions/callback"},
+    "limit": {"$ref": "#/allOf/0/definitions/limit"},
+    "threshold": {"$ref": "#/allOf/0/definitions/threshold"},
+    "key": {"$ref": "#/allOf/0/definitions/key"},
+    "text": {"$ref": "#/allOf/0/definitions/text"},
+    "material": {"$ref": "#/allOf/0/definitions/material"},
+    "pair": {"$ref": "#/allOf/0/definitions/pair"}
+  },
+  "allOf": [
+    {
+      "title": "System One 检查输入",
+      "type": "object",
+      "required": ["format", "model", "input", "questions"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"enum": ["vercel", "openrouter"], "description": "厂商协议，独立于发送动作。"},
+        "strict": {"type": "boolean", "default": false, "description": "只允许本地适配目录已登记的型号和协议组合；不验证账户权限。"},
+        "details": {"type": "boolean", "default": false, "description": "检查时返回逐题展开计划，发送时统计分阶段耗时和请求、响应 JSON 字节数。"},
+        "provider": {"type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$", "description": "发送目标的供应商 ID，缺省与 format 同名。"},
+        "account": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "description": "通道公布的账户别名；省略时要求唯一可选账户。"},
+        "via": {
+          "description": "检查时可省略，执行时必填。用空对象占位指定已绑定的发送动作。",
+          "$ref": "#/definitions/callback"
+        },
+        "onAttempt": {
+          "description": "可选的统计回调，代替本机记录。发送尝试结束后至多调用一次。",
+          "$ref": "#/definitions/callback"
+        },
+        "model": {"type": "string", "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$"},
+        "input": {
+          "description": "一段非空白文字，或按顺序混排的文字与显式附件。",
+          "oneOf": [
+            {"$ref": "#/definitions/material"},
+            {
+              "type": "array", "minItems": 1,
+              "items": {
+                "oneOf": [
+                  {"$ref": "#/definitions/material"},
+                  {
+                    "type": "object", "required": ["file"], "additionalProperties": false,
+                    "properties": {
+                      "file": {"$ref": "#/definitions/text"},
+                      "sha256": {
+                        "type": "string", "pattern": "^[a-fA-F0-9]{64}$",
+                        "description": "附件原始字节的预期 SHA-256，64 位十六进制。check-media 和发送时分别核对。"
+                      }
+                    },
+                    "description": "相对 SYSTEM_ONE_MEDIA_ROOT 的 PNG、JPEG、WAV、MP4 或 PDF 文件。"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "questions": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"$ref": "#/definitions/key"},
+          "additionalProperties": {
+            "type": "object",
+            "oneOf": [
+              {
+                "required": ["boolean"], "additionalProperties": false,
+                "properties": {
+                  "boolean": {"$ref": "#/definitions/text"},
+                  "criteria": {
+                    "type": "object", "minProperties": 1, "additionalProperties": false,
+                    "properties": {"true": {"$ref": "#/definitions/text"}, "false": {"$ref": "#/definitions/text"}}
+                  }
+                }
+              },
+              {
+                "required": ["choice", "options"], "additionalProperties": false,
+                "properties": {
+                  "choice": {"$ref": "#/definitions/text"},
+                  "limit": {"$ref": "#/definitions/limit"},
+                  "fallback": {"const": "boolean"},
+                  "threshold": {"$ref": "#/definitions/threshold"},
+                  "options": {
+                    "type": "object", "minProperties": 2,
+                    "propertyNames": {"$ref": "#/definitions/key"},
+                    "additionalProperties": {"$ref": "#/definitions/text"}
+                  }
+                }
+              },
+              {
+                "required": ["score"], "additionalProperties": false,
+                "not": {"required": ["range", "values"], "properties": {"range": {}, "values": {}}},
+                "properties": {
+                  "score": {"$ref": "#/definitions/text"},
+                  "levels": {
+                    "type": "array", "minItems": 2, "uniqueItems": true,
+                    "items": {"$ref": "#/definitions/text"},
+                    "default": ["很低", "低", "中", "高", "很高"]
+                  },
+                  "range": {"$ref": "#/definitions/pair"},
+                  "values": {
+                    "type": "array", "minItems": 2, "items": {"type": "number"},
+                    "description": "每级一个递增分值，按返回的等级概率加权；与线性 range 二选一。"
+                  }
+                }
+              },
+              {
+                "required": ["extract"], "additionalProperties": false,
+                "properties": {
+                  "extract": {"$ref": "#/definitions/text"},
+                  "type": {"enum": ["text", "number", "date", "time", "datetime", "duration"], "default": "text"},
+                  "unit": {"$ref": "#/definitions/text"},
+                  "limit": {"$ref": "#/definitions/limit"}
+                }
+              },
+              {
+                "required": ["range"], "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": ["estimate"],
+                    "properties": {"estimate": {}, "forecast": false, "horizon": false, "interval": false}
+                  },
+                  {
+                    "required": ["forecast", "horizon", "interval"],
+                    "properties": {"forecast": {}, "horizon": {}, "interval": {}, "estimate": false}
+                  }
+                ],
+                "properties": {
+                  "estimate": {"$ref": "#/definitions/text"},
+                  "forecast": {"$ref": "#/definitions/text"},
+                  "range": {"$ref": "#/definitions/pair"},
+                  "unit": {"$ref": "#/definitions/text"},
+                  "step": {"type": "number", "exclusiveMinimum": 0},
+                  "horizon": {"type": "integer", "minimum": 1, "maximum": 64},
+                  "interval": {"enum": ["step", "minute", "hour", "day", "week", "month", "quarter", "year"]}
+                }
+              },
+              {
+                "required": ["locate"], "additionalProperties": false,
+                "not": {
+                  "required": ["media", "granularity"],
+                  "properties": {"media": {"const": "image"}, "granularity": {}}
+                },
+                "properties": {
+                  "locate": {"$ref": "#/definitions/text"},
+                  "limit": {"$ref": "#/definitions/limit"},
+                  "fallback": {"const": "boolean"},
+                  "threshold": {"$ref": "#/definitions/threshold"},
+                  "media": {"enum": ["text", "image"]},
+                  "granularity": {
+                    "enum": ["sentence", "part"],
+                    "description": "仅用于判断模型的文本定位。默认 sentence 按句连续编号 s1、s2；part 把 input 数组中每个文本项作为整段，按原项序号编号 p1、p2，附件占位但不参与选择。两种粒度可共用一份材料。"
+                  }
+                },
+                "description": "按模型能力使用原生片段或候选定位。混合材料用 media: text 指向文字。文本位置含从 0 起的原输入项 part、项内 UTF-16 偏移 [start, end) 和原文 quote。单图使用归一化矩形框。"
+              },
+              {
+                "required": ["locate", "ranges"], "additionalProperties": false,
+                "properties": {
+                  "locate": {"$ref": "#/definitions/text"},
+                  "limit": {"$ref": "#/definitions/limit"},
+                  "fallback": {"const": "boolean"},
+                  "threshold": {"$ref": "#/definitions/threshold"},
+                  "media": {"enum": ["audio", "video"], "description": "仅有一个音视频文件时自动识别。混合输入中指定唯一的音频或视频。"},
+                  "ranges": {
+                    "type": "object", "minProperties": 1,
+                    "propertyNames": {"allOf": [{"$ref": "#/definitions/key"}, {"not": {"const": "none"}}]},
+                    "additionalProperties": {"$ref": "#/definitions/pair"},
+                    "description": "音视频候选片段，单位秒，左闭右开。选择 none 时 location 为 null。"
+                  },
+                  "none": {"$ref": "#/definitions/text", "description": "没有匹配片段的判定条件。单选作为空选项，独立判断时作为各候选均应排除的条件。"}
+                }
+              }
+            ]
+          }
+        }
+      },
+      "definitions": {
+        "callback": {
+          "type": "object", "minProperties": 1, "maxProperties": 1,
+          "propertyNames": {"pattern": "^\\$[^\\s$]+$"},
+          "additionalProperties": {"type": "object", "maxProperties": 0}
+        },
+        "limit": {
+          "type": "integer", "minimum": 1, "default": 1,
+          "description": "最多返回几项。1 为单值；大于 1 时返回列表，优先原生。仅显式 fallback: boolean 允许按候选拆成同一请求里的独立判断。"
+        },
+        "threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5, "description": "独立判断的入选概率下限。"},
+        "key": {"type": "string", "pattern": "^(?!\\$|__proto__$|prototype$|constructor$)\\S+$"},
+        "text": {"type": "string", "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
+        "material": {"type": "string", "pattern": "\\S"},
+        "pair": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}
+      }
+    }
+  ]
+}

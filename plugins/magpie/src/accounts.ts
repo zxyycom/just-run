@@ -20,7 +20,7 @@ import {
 } from "./gateway.ts";
 
 const accountList = v.object({
-  data: v.array(v.object({ ...accountFields, pin: v.nullish(v.string()) })),
+  data: v.array(v.object({ ...accountFields, pin: v.optional(v.unknown()) })),
 });
 const accountFilter = v.strictObject({
   provider: v.optional(v.pipe(v.string(), v.nonEmpty())),
@@ -63,16 +63,23 @@ type Pending = {
 
 const loading = new Map<string, Pending>();
 
-async function loadRoutes(target: Gateway, file: string, lookup: Lookup) {
-  const signal = timedSignal(lookup.controller.signal);
-  if (!lookup.refresh) {
-    const saved = await readCache(file, target.instance, signal);
-    // 读缓存期间若收到 refresh 或拒连重试，所有等待者一起重新发现。
-    if (saved && !lookup.refresh) {
-      return saved;
+async function loadRoutes(key: string, target: Gateway, file: string, lookup: Lookup) {
+  try {
+    const signal = timedSignal(lookup.controller.signal);
+    if (!lookup.refresh) {
+      const saved = await readCache(file, target.instance, signal);
+      // 读缓存期间若收到显式刷新，所有等待者一起重新发现。
+      if (saved && !lookup.refresh) {
+        return saved;
+      }
+    }
+    return await discover(target, file, signal);
+  } finally {
+    // 决定返回缓存命中时立即解除共享，后到的 refresh 不能接收已选定的旧结果。
+    if (loading.get(key)?.lookup === lookup) {
+      loading.delete(key);
     }
   }
-  return discover(target, file, signal);
 }
 
 async function waitForRoutes({ lookup, result }: Pending, signal: AbortSignal) {
@@ -109,13 +116,7 @@ async function routes(target: Gateway, refresh: boolean, signal: AbortSignal) {
 
   // 读取路由前登记共享任务和取消监听。合并缓存读取，避免 Windows 替换时仍有读者。
   const lookup = { refresh, controller: new AbortController(), waiters: 0 };
-  const result = Promise.resolve()
-    .then(() => loadRoutes(target, file, lookup))
-    .finally(() => {
-      if (loading.get(key)?.lookup === lookup) {
-        loading.delete(key);
-      }
-    });
+  const result = Promise.resolve().then(() => loadRoutes(key, target, file, lookup));
   const active = { lookup, result };
   loading.set(key, active);
   return waitForRoutes(active, signal);
@@ -132,13 +133,12 @@ function alias({ provider, pin }: Route) {
 type Selection = {
   provider: string;
   account?: string;
-  refresh: boolean;
   signal: AbortSignal;
 };
 
 export async function selectAccountPin(target: Gateway, selection: Selection) {
-  const { provider, account, refresh, signal } = selection;
-  const data = await routes(target, refresh, signal);
+  const { provider, account, signal } = selection;
+  const data = await routes(target, false, signal);
   const matches = data.filter(row =>
     row.on && row.provider === provider && (account === undefined || alias(row) === account)
   );

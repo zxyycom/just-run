@@ -47,7 +47,7 @@ function prepare(input: unknown) {
   // 异步发现前固定本次请求。
   return {
     provider: input.provider,
-    account: input.account,
+    account: Object.hasOwn(input, "account") ? input.account : undefined,
     path: input.provider + "/" + input.path,
     headers: { ...input.headers },
     body: encodeBody(input.body),
@@ -59,7 +59,7 @@ export default async function native(input: unknown, context?: ActionContext) {
   checkActive(signal, "原生请求");
   const { provider, account, path, headers, body } = prepare(input);
   const target = await readGateway(signal);
-  const pin = await selectAccountPin(target, { provider, account, refresh: false, signal });
+  const pin = await selectAccountPin(target, { provider, account, signal });
   // 缓存或共享发现之后实例可能已替换；失败时绝不发送或重放。
   await verifyIdentity(target.port, signal);
   const current = await readGateway(signal);

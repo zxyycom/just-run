@@ -92,6 +92,7 @@ export async function readCache(file: string, instance: string, signal: AbortSig
 }
 
 async function replaceCache(file: string, contents: Snapshot, signal: AbortSignal) {
+  checkActive(signal, "保存路由缓存");
   const temporary = file + "." + randomUUID();
   const handle = await open(temporary, "wx", 0o600);
   try {
@@ -114,6 +115,7 @@ export async function saveCache(file: string, contents: Snapshot, signal: AbortS
   if (await resolveCacheFile() !== file) {
     throw new Error(invalidDirectory);
   }
+  checkActive(signal, "保存路由缓存");
   try {
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
     await replaceCache(file, contents, signal);

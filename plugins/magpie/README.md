@@ -2,11 +2,11 @@
 
 用 `jr-magpie` 查询本机网关和账户。需要转发时，由 JR 项目显式调用 `native` 动作，协议编码与结果解释由调用方负责。
 
-需要 Node.js 24.18+ 和运行中的本机 Magpie。按手里的制品选择入口：
+需要 Node.js 24.18+；实际查询和转发还需要运行中的本机 Magpie。按手里的制品选择入口：
 
 - **独立命令**：在制品根目录用 `node jr-magpie.mjs` 代替下文的 `jr-magpie`，保留同级的 `magpie/` 说明和契约。
-- **插件包**：在消费项目中运行 `global-jr add ./magpie.tgz --project .`，以实际包路径为准。用 `magpie#cli/jr-magpie` 挂载命令树，动作按依赖别名调用。
-- **作者目录**：在 JR 仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin magpie`。进入 `plugins/magpie`，用 `jr` 代替 `jr-magpie`。用 `global-jr pack ../magpie.tgz` 生成插件包，或 `global-jr build` 生成独立命令。
+- **插件包**：准备 pnpm 11.9.0 和 tar，在消费项目中运行 `global-jr add ./magpie.tgz --project .`，以实际包路径为准。用 `magpie#cli/jr-magpie` 挂载命令树，动作按依赖别名调用。
+- **作者目录**：在 JR 仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin magpie`。进入 `plugins/magpie`，用 `jr` 代替 `jr-magpie`。用 Bun、pnpm 11.9.0 和 tar 运行 `global-jr pack ../magpie.tgz` 制包，或用 `global-jr build` 生成独立命令。
 
 ## 查询路由和选择账户
 
@@ -46,11 +46,11 @@ run:
 
 按[原生请求契约](resources/native.schema.json)填写实际供应商、相对路径和允许的协议头。`body` 是已编码的 JSON 对象，其中的 `$ref` 和 `$merge` 按数据原样传递。插件负责写入账户选择头和内容类型。
 
-Node 消费方可从 `@just-run/magpie/resources/native.schema.json` 读取同一契约。JR 插件离线校验账户别名时，用 `import { accountSchema } from "@just-run/magpie/native"` 获取其中的 `properties.account`。这只能检查格式，账户是否可用由发送时的路由决定。
+**将对应命令中的 `preview` 换成 `run` 会转发材料，可能计费。** 插件向本机 `/v1/magpie/native/{provider}/{path}` 发送 POST，拒绝重定向，成功时返回原始 JSON。
 
-需要更新账户路由时，从同一个模块导入 `refresh`，执行 `await refresh({}, { signal })`。它会查询本机网关并更新缓存，不发送模型请求。仅在用户要求刷新时调用。
+## 从 Node 调用
 
-本地命令实现可从 **JR 打包后的插件包** 直接导入发送函数，复用同一份参数检查、账户选择与不补发约束：
+安装用 `global-jr pack` 生成的插件包，从 `@just-run/magpie/native` 导入。源码目录和独立命令制品不提供这个包入口。
 
 ```js
 import native from "@just-run/magpie/native";
@@ -60,13 +60,14 @@ export function send(request, signal) {
 }
 ```
 
-只有获得发送授权后才调用 `send`。通过 `global-jr pack` 生成包内的 Node 入口，普通源码目录和仅含独立命令的目录不提供此导入。
+只有获得发送授权后才调用 `send`。发送沿用 JR 动作的输入、选账户和失败语义。
 
-**将对应命令中的 `preview` 换成 `run` 会转发材料，可能计费。** 插件向本机 `/v1/magpie/native/{provider}/{path}` 发送 POST，拒绝重定向，成功时返回原始 JSON。
+- 离线校验别名用同模块的 `accountSchema`（只检查格式）；完整契约从 `@just-run/magpie/resources/native.schema.json` 读取。
+- 用户要求刷新时调用同模块的 `await refresh({}, { signal })`，查询本机网关并更新缓存，不发送模型请求。
 
 ## 本机设置、发现与发送
 
-插件通过 JR Settings 统一读取路径，JR 动作和 Node 入口使用同一声明。`gateway` 和 `cacheDir` 只接受全局层、用户层和受信进程环境变量，不接受项目目录层。可用 `global-jr settings init magpie --scope user` 创建设置，再用 `settings explain magpie` 核对最终值和来源；环境变量优先于文件层。未设置时使用下列默认路径。路径须为本机绝对路径。
+JR 动作和 Node 入口使用同一份 Settings 声明。两个路径从受信进程环境变量、用户层、全局层依次取值，须为本机绝对路径。全局接入插件后，用 `global-jr settings init magpie --scope user` 创建设置模板，再用 `global-jr settings explain magpie` 核对有效值及来源；只在项目内接入时，两条命令都加 `--project .`。
 
 - `gateway` / `JR_MAGPIE_GATEWAY`：默认读取 `~/.config/magpie/gateway.json` 中的端口和实例标识。连接地址固定为 `127.0.0.1`。
 - `cacheDir` / `JR_MAGPIE_CACHE_DIR`：默认使用 `~/.cache/jr-magpie`。指定当前用户目录下的私有子目录；隔离测试可用系统临时目录下的专属子目录。`magpie.json` 含路由标识，仅供本机使用。

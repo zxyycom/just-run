@@ -59,8 +59,6 @@ export async function readGateway(signal: AbortSignal): Promise<Gateway> {
   return { port, instance };
 }
 
-export class ConnectionRefused extends Error {}
-
 type Query = "/api/hello" | "/v1/magpie/accounts" | "/v1/models";
 type Post = {
   path: string;
@@ -73,7 +71,7 @@ function transportError(error: unknown, stage: string) {
   const prefix = "Magpie " + stage + "：";
   if (cause && typeof cause === "object" && "code" in cause) {
     if (cause.code === "ECONNREFUSED" && "syscall" in cause && cause.syscall === "connect") {
-      return new ConnectionRefused(prefix + "连接被拒；" + refreshHint);
+      return new Error(prefix + "连接被拒；" + refreshHint);
     }
     if (cause.code === "ECONNRESET") {
       return new Error(prefix + "连接中断 (reset)");

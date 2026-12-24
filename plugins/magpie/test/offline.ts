@@ -26,9 +26,9 @@ export async function workspace(t: TestContext) {
   const file = join(dir.path, "gateway.json");
   override(t, "JR_MAGPIE_GATEWAY", file);
   override(t, "JR_MAGPIE_CACHE_DIR", dir.path);
-  const listen = (port: number, host = "127.0.0.1") =>
-    writeFile(file, JSON.stringify({ addr: host + ":" + port, pid: 1, started: "test" }));
-  return { dir: dir.path, listen };
+  const listen = (port: number, { host = "127.0.0.1", started = "test" } = {}) =>
+    writeFile(file, JSON.stringify({ addr: host + ":" + port, pid: 1, started }));
+  return { dir: dir.path, home, listen };
 }
 
 export async function offline(t: TestContext) {
@@ -39,29 +39,30 @@ export async function offline(t: TestContext) {
   return local;
 }
 
-type Account = { provider: string; on: boolean; pin?: string; label?: string };
+type Account = { provider: string; on: boolean; pin?: unknown; label?: string };
 type Post = { path: string; port: string; account: string | null; model: string | null; body: unknown };
 
 export async function gateway(
   t: TestContext,
   data: Account[],
-  respond: () => Response | Promise<Response>,
-  onAccounts?: () => void | Promise<void>,
-  onHello?: () => void | Promise<void>,
+  respond: (signal: AbortSignal) => Response | Promise<Response>,
+  hooks: {
+    beforeAccounts?: (signal: AbortSignal) => void | Promise<void>;
+    hello?: () => unknown;
+  } = {},
 ) {
   const { dir, listen } = await workspace(t);
   await listen(3425);
   const calls: string[] = [];
   const posts: Post[] = [];
   const violations: string[] = [];
-  async function query(path: string) {
+  async function query(path: string, signal: AbortSignal) {
     if (path === "/api/hello") {
-      await onHello?.();
-      return Response.json({ name: "magpie", extra: "private" });
+      return Response.json(await (hooks.hello?.() ?? { name: "magpie", extra: "private" }));
     }
     if (path === "/v1/models") return Response.json({ data: [{ id: "sample/model", extra: "private" }] });
     if (path === "/v1/magpie/accounts") {
-      await onAccounts?.();
+      await hooks.beforeAccounts?.(signal);
       return Response.json({ data });
     }
     violations.push("未知查询");
@@ -75,7 +76,9 @@ export async function gateway(
     const { origin, port, pathname: path } = new URL(request.url);
     calls.push(port + " " + (request.method === "GET" ? path : request.method));
     if (origin !== "http://127.0.0.1:" + port || request.redirect !== "error") violations.push("非回环或允许重定向");
-    if (request.method === "GET") return query(path);
+    const auth = path === "/api/hello" ? null : "Bearer jr-magpie";
+    if (request.headers.get("authorization") !== auth) violations.push("无效的网关鉴权头");
+    if (request.method === "GET") return query(path, request.signal);
     if (request.method !== "POST" || !path.startsWith("/v1/magpie/native/")) {
       violations.push("未知请求");
       throw new Error("未知请求");
@@ -84,7 +87,7 @@ export async function gateway(
     if (!headers.get("content-type")?.startsWith("application/json")) violations.push("非 JSON");
     const body: unknown = await request.json();
     posts.push({ path, port, account: headers.get("x-magpie-account"), model: headers.get("ai-model-id"), body });
-    return respond();
+    return respond(request.signal);
   });
   return { dir, listen, calls, posts };
 }

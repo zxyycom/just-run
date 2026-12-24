@@ -1,0 +1,35 @@
+{
+  "settings": {
+    "id": "@just-run/magpie",
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gateway": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cacheDir": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "sources": {
+      "gateway": [
+        "global",
+        "user",
+        "env"
+      ],
+      "cacheDir": [
+        "global",
+        "user",
+        "env"
+      ]
+    },
+    "env": {
+      "gateway": "JR_MAGPIE_GATEWAY",
+      "cacheDir": "JR_MAGPIE_CACHE_DIR"
+    }
+  }
+}

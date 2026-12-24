@@ -1,0 +1,2 @@
+overrides:
+  "@just-run/settings": link:../../packages/settings

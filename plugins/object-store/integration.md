@@ -1,12 +1,12 @@
 # 在 Node 或 JR 中接入私有 R2
 
-[Node 发送端](#在受信-node-进程内出链)可直接传参，也可[复用 CLI 的默认配置](#默认-node-入口)。[JR 项目](#接入插件包)用动作传递统计或[对象回执](README.md#使用回执)，由受信发送端在交付时签发链接。两种方式均需 Node.js 24.18+。
+[Node 客户端](#在受信-node-进程内出链)可直接传参，也可[复用 CLI 的默认配置](#默认-node-入口)。[JR 项目](#接入插件包)用动作传递统计或[对象回执](README.md#使用回执)，由受信客户端在交付时签发链接或取回单件。两种方式均需 Node.js 24.18+。
 
 ## 在受信 Node 进程内出链
 
 在应用中安装插件包后，按下例导入。也可直接使用构建目录中的 `access.mjs`，保留同级的 `index/` 及其中的 SQL 文件，改用相对路径导入。运行时无需 JR 或 Bun。
 
-先确认允许上传原件并核准接收方。将示例目标和路径换成[实际配置](README.md#选择存储配置)，由调用方提供凭据和发送函数 `send`。链接有效期 15 分钟，持有者即可读取，不要写入日志或 JR 结果。
+先确认允许上传原件并核准接收方。将示例目标和路径换成[实际配置](README.md#选择存储配置)，由调用方提供凭据和发送函数 `send`。链接持有者即可读取，不要写入日志或 JR 结果。
 
 ```js
 import { createObjectStore } from "@just-run/object-store/access.mjs";
@@ -17,29 +17,32 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
     prefix: "reports/tmp", scope: "team-a", index: "/srv/reports/confirm.sqlite",
     root: "/srv/reports/out", accessKeyId, secretAccessKey,
   });
-  const url = await store.share("report.pdf", signal);
+  const url = await store.share("report.pdf", { ttl: "2h", signal });
   await send(url);
 }
 ```
 
 `createObjectStore` 从参数取得目标和路径。省略 `root` 时用创建客户端时的工作目录，读取附件须另传 `blobs` 绝对目录。凭据 `accessKeyId` 和 `secretAccessKey` 成对传入；两项都省略时才从[执行环境](README.md#选择存储配置)读取。
 
-`file` 可以是相对路径字符串或[原件清单](README.md#指定原件版本)中的一项。三个方法都可省略 `signal`（`AbortSignal`）。
+`createObjectStore` 可直接传入[限额和链接时长](README.md#配置限额和链接时长)表中的同名字段，例如 `maxBytes: 134217728, maxBatchBytes: 201326592`。省略时使用内置默认值。两个 Node 入口都返回以下单件客户端：
 
 | 调用 | 结果 |
 | --- | --- |
-| `await store.share(file, signal)` | 核对原件，按需上传，返回一个 URL 字符串 |
+| `await store.share(file, { ttl, signal })` | 核对原件，按需上传，返回一个 URL 字符串 |
 | `await store.prepare(file, signal)` | 核对原件，按需上传，返回单项回执 |
-| `await store.url(receipt, signal)` | 复查并返回一个 URL，无需原件。只接受单项回执或仅含一个引用的 `{objects: [...]}` |
+| `await store.url(receipt, { ttl, signal })` | 复查并返回一个 URL，无需原件 |
+| `await store.fetch(receipt, "./copy.pdf", signal)` | [取回单件](README.md#取回单件)，返回 `{path, size, sha256}`。相对路径以调用时进程工作目录为准 |
+
+`file` 可以是相对路径字符串或[原件清单](README.md#指定原件版本)中的一项。`receipt` 是单件回执或仅含一个引用的 `{objects: [...]}`。所有方法的 `signal`（`AbortSignal`）均可省略。出链时可省略整个选项对象，或只传 `AbortSignal`；未指定 `ttl` 时使用 `defaultTTL`。
 
 ### 仅凭本地确认批量出链
 
 以下函数也从 `access.mjs` 导入，须传 `AbortSignal`。它们只查本机索引，默认从执行环境取签名凭据。
 
 - `await readLinks(receipt, signal)` 从环境读取存储配置，按回执顺序返回链接数组。缺少确认时，先用 `resolve` 复查。
-- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。对每份原件调用 `identify(buffer)` 组成 `items`，单件不超过 `maxBytes`；用 `destination(process.env)` 取得执行环境的 `binding`。
+- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。对每份原件调用 `identify(buffer)` 组成 `items`；用 `destination(process.env)` 取得执行环境的 `binding`。
 
-自备签名器时，在上述参数后追加 `open(target)`，返回带 `sign(sha256)` 方法的对象或相应的 Promise。
+两个入口均按执行环境的限额和默认时长处理。导出的 `maxBytes` 仅表示内置默认值。自备签名器时，在上述参数后追加 `open(target)`，返回带 `sign(sha256, ttlSeconds)` 方法的对象或相应的 Promise；签名器须按传入的秒数签发。
 
 ## 接入插件包
 
@@ -66,7 +69,9 @@ global-jr plugin info prepare --alias store --kind action --project .
 
 ## 传递原件和引用
 
-JR 动作只读[执行端环境变量](README.md#选择存储配置)。在上面的使用方目录沿用 `OBJECT_STORE_ROOT`，将下列请求存为 `check.yaml`，运行 `global-jr run check.yaml`：
+JR 动作只读[执行端环境变量](README.md#显式使用执行环境)。预览检查输入形状，实际件数和字节上限由执行端核对。需要本机取回时，将单件回执交给 CLI 或 Node 客户端。
+
+在上面的使用方目录沿用 `OBJECT_STORE_ROOT`，将下列请求存为 `check.yaml`，运行 `global-jr run check.yaml`：
 
 ```yaml
 defs:
@@ -102,7 +107,7 @@ const receipt = await store.prepare("report.pdf");
 const url = await store.url(receipt);
 ```
 
-设置路径和凭据引用见 [选择存储配置](README.md#选择存储配置)。`openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`，不从配置加载实现。已有客户端保持打开时选择的目标；切换配置后重新打开。`prepare`、`share`、`url` 只在联网或签名时取钥，每次调用是一个批次；绑定在实际取值时读取，不跨批缓存值。完整显式参数的 `createObjectStore` 仍从独立 `access.mjs` 导入，不加载 Settings。
+设置路径和凭据引用见[选择存储配置](README.md#选择存储配置)。`openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`，不从配置加载实现。已有客户端保持打开时选择的目标和策略；切换配置后重新打开。每次调用是一个批次，仅在联网或签名时取钥，不跨批缓存值。完整显式参数的 `createObjectStore` 从独立 `access.mjs` 导入，不加载 Settings。
 
 ### 自定义凭据来源
 

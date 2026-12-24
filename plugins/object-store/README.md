@@ -1,6 +1,6 @@
-# 用私有 Cloudflare R2 分享文件
+# 用私有 Cloudflare R2 分享和取回文件
 
-用 `object share` 将本机文件或 JR 附件按需上传，取得临时读链接。要延后发送或跨任务传递，先保存[对象回执](#使用回执)。程序接入见 [Node 发送端](integration.md#在受信-node-进程内出链)和 [JR 动作](integration.md#传递原件和引用)。
+立即分享用 `object share`。以后还要出链或[取回原件](#取回单件)，用 `object put` 或 `object prepare` 上传并保存[对象回执](#使用回执)。程序接入见 [Node 客户端](integration.md#在受信-node-进程内出链)和 [JR 动作](integration.md#传递原件和引用)。
 
 ## 选择命令
 
@@ -14,14 +14,31 @@
 
 `share`、`put` 和 `prepare` 可能上传原件，须先取得外传授权。`url` 和 `resolve` 只复查已有对象，缺失时不补传。只想离线核对原件，用 `check files.yaml`。
 
-链接有效期 15 分钟，持有者即可读取。先核准接收方，只用受信管道接收，不写入日志或 JR 结果。`share` 和 `url` 拒绝直接输出到终端；整批确认后按输入顺序每行输出一个链接，重复内容共用链接。
+链接持有者即可读取。先核准接收方，只用受信管道接收，不写入日志或 JR 结果。`share` 和 `url` 拒绝直接输出到终端；整批确认后按输入顺序每行输出一个链接，重复内容共用链接。
 
 例如，在 PowerShell 中用 `work` 配置分享两个文件，检查退出码后再交付 `$urls`：
 
 ```powershell
-$urls = @(global-jr object share --profile work a.png b.csv)
+$urls = @(global-jr object share --profile work --ttl 2h a.png b.csv)
 if ($LASTEXITCODE) { throw '出链失败' }
 ```
+
+`share` 和 `url` 都可用 `--ttl` 指定本次授权时长，例如 `5m` 或 `2h`。省略时使用[配置的默认值](#配置限额和链接时长)，初始为 15 分钟。时长超限或已知对象寿命不足时整批报错，不会缩短后交付。
+
+## 取回单件
+
+例如，用同一个 `work` 配置上传报告，之后即使移走原件也能取回：
+
+```sh
+global-jr object put --profile work report.pdf > receipt.json
+global-jr object fetch --profile work receipt.json ./copy.pdf
+```
+
+确认上传成功后再使用回执。也可用 `-` 从标准输入读回执。每次只取一个对象；从多件回执中选取时，传仅含该项的 `{objects: [...]}`。回执不含原始文件名，也不授予读权限。
+
+- 使用原存储目标和读权限即可。配置中仍需填写 `index`，但取回直接读取远端，无需确认索引、上传目录或分享链接。
+- 输出路径相对于调用目录。选择受信的本机目录和新文件名；父目录须已存在且支持硬链接。插件在同目录临时写入，核对长度和 SHA-256 后交付，返回绝对路径 `path`、`size` 和 `sha256`。
+- 目标已存在或被其他进程抢先创建时保留原文件。缺件、校验失败或中途取消时不交付部分内容。若提示已交付但清理失败，先检查目标和同目录的临时文件。
 
 ## 启用与离线试用
 
@@ -45,7 +62,7 @@ if ($LASTEXITCODE) { throw '出链失败' }
 - `{path, sha256}`：附上产出时的 SHA-256，防止重试时误传同名新文件。
 - `{sha256, size}`：[JR 附件引用](integration.md#传递原件和引用)。按小写摘要文件名从 `blobs`（环境模式为 `OBJECT_STORE_BLOBS`）取件，核对摘要和字节数。
 
-每批 1–32 个非空普通文件，单个最多 10 MiB，去重后最多 64 MiB。使用受信、无并发路径替换的目录。插件核对整批原件后才查确认记录或访问 R2，上传保留原始字节。按内容标记 PNG、JPEG、WebP、PDF、WAV、FLAC，其他类型用 `application/octet-stream`。
+每批至少一个非空普通文件。使用受信、无并发路径替换的目录。插件按[部署限额](#配置限额和链接时长)核对整批原件后才查确认记录或访问 R2，上传保留原始字节。按内容标记 PNG、JPEG、WebP、PDF、WAV、FLAC，其他类型用 `application/octet-stream`。
 
 ## 使用回执
 
@@ -62,7 +79,7 @@ CLI 和[默认 Node 入口](integration.md#默认-node-入口)只从 JR Settings
 global-jr settings init object --scope user
 ```
 
-要用独立配置，初始化、检查和调用时都加 `--profile work`。省略时使用未命名配置，授权名为 `default`，不能再用作命名配置。目标、路径和凭据引用必须来自同一个 `global` 或 `user` 层，调用目录中的设置不参与。
+要用独立配置，初始化、检查和调用时都加 `--profile work`。省略时使用未命名配置，授权名为 `default`，不能再用作命名配置。显式填写的目标、路径、限额、链接时长和凭据引用必须来自同一个 `global` 或 `user` 层，调用目录中的设置不参与。
 
 例如在受信用户层填写（账户、路径均为示例）：
 
@@ -98,26 +115,49 @@ global-jr object check files.yaml
 
 先核对字段和来源，再用自己的原件清单离线检查路径与版本。两条命令都不取钥，不能证明远端授权有效。准备和复查全部命中本地确认时也不取钥，出链仍须签名。
 
-从旧 JSON 迁移时，用下表把 `OBJECT_STORE_` 字段换成对应的设置名，再按上例补上 `credentials` 引用与授权。原默认配置不带 `--profile`，命名配置沿用原名。插件不读取或改写旧文件。
-
 ### 显式使用执行环境
 
 CLI 的 `--env` 与 `--profile` 互斥。`--env` 和 [JR 动作](integration.md#传递原件和引用)只用执行环境；联网或签名时从 `OBJECT_STORE_ACCESS_KEY_ID`、`OBJECT_STORE_SECRET_ACCESS_KEY` 取钥。不要把密钥写进设置、命令参数、JR 请求或日志。
 
 | JR Settings | `OBJECT_STORE_` 后缀 | 含义 |
 | --- | --- | --- |
-| `account`、`bucket` | `ACCOUNT`、`BUCKET` | R2 账户 ID（32 位小写十六进制）和私有桶名。对所用前缀配置清理规则，确保 HEAD 返回 `x-amz-expiration`。 |
+| `account`、`bucket` | `ACCOUNT`、`BUCKET` | R2 账户 ID（32 位小写十六进制）和私有桶名。 |
 | `prefix` | `PREFIX` | 键前缀，最长 128 个字符。用 `/` 分隔非空段，每段只含英文字母、数字、下划线或连字符。 |
 | `scope` | `SCOPE` | 授权域标识，1–80 个英文字母、数字、下划线、点或连字符。 |
 | `index` | `INDEX` | 仓库外、仅当前用户可写的 SQLite 绝对路径，父目录须存在。 |
 | `root` | `ROOT` | 受信原件目录的绝对路径。设置中省略时取调用目录；环境模式读取路径原件时须显式设置。 |
 | `blobs` | `BLOBS` | 仅附件引用需要。显式绑定已授权的本机 JR 内容目录绝对路径。 |
 
+### 配置限额和链接时长
+
+在存储配置中按需填写下列字段。使用执行环境时给第二列加 `OBJECT_STORE_` 前缀。三个限额均为正安全整数，对原件和回执同样生效。普通请求只能指定本次链接时长。
+
+| JR Settings | 环境变量后缀 | 含义和默认值 |
+| --- | --- | --- |
+| `maxBytes` | `MAX_BYTES` | 单件最多 10485760 字节（10 MiB） |
+| `maxFiles` | `MAX_FILES` | 每批最多 32 个位置，含重复项 |
+| `maxBatchBytes` | `MAX_BATCH_BYTES` | 按摘要去重后最多 67108864 字节（64 MiB） |
+| `defaultTTL` | `DEFAULT_TTL` | 省略 `--ttl` 时的时长，默认 `15m`，须不超过 `maxTTL` |
+| `maxTTL` | `MAX_TTL` | 单次授权上限，默认 `1d`，可调至 [R2 签名上限](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) `7d` |
+
+时长用正整数加 `s`、`m`、`h` 或 `d`。例如，允许每件 128 MiB、每批 64 个位置、去重后 192 MiB，并把默认时长改成半小时：
+
+```yaml
+maxBytes: 134217728
+maxFiles: 64
+maxBatchBytes: 201326592
+defaultTTL: 30m
+```
+
+提高上限前核对执行端资源。`check` 只读原件。准备上传时，每批最多保留 8 MiB 内存快照，按需使用 1 MiB 读缓冲，其余快照写入系统临时目录，逻辑大小不超过 `maxBatchBytes`。另为进程、网络缓冲、文件系统和并行批次留出余量。
+
+上传最多两路并发，只发送已核验的快照。每件使用一次条件 PUT，受 [R2 单次上传限制](https://developers.cloudflare.com/r2/platform/limits/)约束。提高字节上限不会放宽每批 60 秒的存储操作时限。
+
 ## 复用与失败重试
 
 对象键为 `前缀/授权域摘要/内容摘要`。账户、桶、前缀或授权域变化会隔离对象和确认记录。仅允许受信方写入：远端复查核对长度、类型和期限，不下载重算摘要。
 
-本地确认最多有效 1 小时，命中不联网、不续期，最迟在计划清理前 15 分 30 秒失效。提前删除对象或撤销权限时，本地确认可能暂时与远端状态不同。
+本地确认最多有效 1 小时，命中不联网、不续期。已知清理日期时，出链前后都会核对剩余时间，须覆盖本次授权时长、30 秒余量及保守的时钟修正。余量不足可改用较短时长。未提供日期时允许出链；日期格式错误或时钟异常则报错。链接不延长对象寿命，提前删件或撤权仍可能使链接失效。
 
 未命中先发 HEAD。仅在持有原件且 HEAD 返回 404 时才用 `If-None-Match: *` 条件创建。写入成功但缺少清理期限证明，或发生并发冲突（412）时，再发 HEAD 核实。
 

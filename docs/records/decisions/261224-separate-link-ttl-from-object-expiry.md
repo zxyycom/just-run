@@ -2,7 +2,7 @@
 title: 按交付需要签发链接，清理时间未知时允许出链
 id: 261224-separate-link-ttl-from-object-expiry
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-24T14:10:00Z
 purpose: 让同一存储目标按下游取件时间签发链接，兼容未返回清理日期的对象
 background: 链接授权时长与对象保留时间不同，缺少清理日期不能说明已确认的对象不可用

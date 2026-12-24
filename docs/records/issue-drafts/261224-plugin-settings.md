@@ -45,9 +45,6 @@
 
 - `resolve-plugin-settings`、`discover-settings-by-plugin`、`resolve-shared-settings` 负责声明、发现和共用。`use-media-settings` 用解释器与质量偏好核对实际效果。
 - `bind-settings-providers`、`share-object-store-defaults` 负责受信取值及 OSS 默认入口。`package-settings-for-node` 让各插件依赖[随版 Node 包](../decisions/261224-deliver-settings-as-node-package.md)。
-
-以下问题独立推进：
-
-- `configure-object-store-limits`：[部署限额与大文件](https://github.com/zxyycom/just-run/issues/13)，还要核对内存预算和原件版本保护。
-- `fetch-object-from-receipt`：[凭单件回执取回文件](261224-object-retrieval.md)，沿用现有配置和授权边界。
+- `configure-object-store-limits` 由执行端统一裁定[部署限额和链接时长](../../../plugins/object-store/README.md#配置限额和链接时长)，用[大批次联验](../../testing/integrations.md#私有-r2-对象存储)核对内存预算和原件版本保护。
+- `fetch-object-from-receipt` 沿用现有配置和授权边界[凭单件回执取回文件](261224-object-retrieval.md)。
 - `defer-optional-plugin-bindings`：[缺少可选回调包时仍能使用其他分支](261224-optional-plugin-bindings.md)，与是否使用 Settings 分开处理。

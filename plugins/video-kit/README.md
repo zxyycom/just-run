@@ -6,9 +6,13 @@
 | 停住的是哪一侧、是否折返？ | 缩短时间窗，逐帧或用 `neighbors` 补前后帧 | 位移方向与幅值分开读；可用 Plot Kit 画分区曲线或向量 |
 | 声音早了还是晚了？ | 找到触点帧的 `time`，用 Audio Kit 比对起音 | 用 `clip` 合封原速短片核对，不能从稀疏抽样推断连续动作 |
 
-准备 JR、Python 3、FFmpeg 与 ffprobe（建议 FFmpeg 7+，在 PATH）。Windows 默认 `python`，其他平台 `python3`；可用 `VIDEO_KIT_PYTHON` 指定解释器。
+准备 JR、Python 3、FFmpeg 与 ffprobe（建议 FFmpeg 7+，在 PATH）。Windows 默认 `python`，其他平台 `python3`。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装 `yaml`（需 pnpm 11.9.0）。独立命令已内嵌该依赖。直接调用动作读取 YAML 文件需要 PyYAML。
+用 `global-jr settings set @just-run/video-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/video-kit` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+
+解释器依次取 `VIDEO_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
+
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
 
 ## 命令
 

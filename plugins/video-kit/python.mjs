@@ -73,7 +73,7 @@ async function readRequest(request, { cli, signal }) {
   }
 }
 
-function once({ python, args, maxBuffer, failure }, packet, signal) {
+function once({ args, maxBuffer, failure }, python, packet, signal) {
   const body = JSON.stringify(packet);
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -94,25 +94,37 @@ function once({ python, args, maxBuffer, failure }, packet, signal) {
 }
 
 // 只替换进程传输，槽位和部分结果仍走同一动作。
-export function pythonAction({ kit, entry, action, op, wrap = run => run, prepareDocument = data => data }) {
-  const env = kit.toUpperCase() + "_KIT_PYTHON";
+export function pythonAction({
+  kit, entry, action, op, wrap = run => run, prepareDocument = data => data,
+  settings: readSettings, pythonEnv = kit.toUpperCase() + "_KIT_PYTHON", preparePacket = packet => packet,
+}) {
   const label = kit + (action ? " " + action + "：" : op ? " " + op + ": " : ": ");
   const script = fileURLToPath(entry);
   function failure(code, stderr, cause) {
-    const reason = code === "ENOENT" ? "找不到 Python 解释器，请配置 " + env
+    const reason = code === "ENOENT" ? "找不到 Python 解释器，请核对 " + (readSettings ? "python 设置或 " : "") + pythonEnv
       : code === 0 ? (op ? "Python 未返回合法 JSON" : "Python 未返回有效 JSON")
       : stderr.trim() || cause?.message || "Python 退出码 " + code;
     return Object.assign(new Error(label + reason, { cause }), {
       exitCode: typeof code === "number" ? code : undefined, stderr,
     });
   }
+  function executable(settings) {
+    const python = readSettings ? settings().python : process.env[pythonEnv];
+    return python || (process.platform === "win32" ? "python" : "python3");
+  }
   function command(worker) {
-    const python = process.env[env] || (process.platform === "win32" ? "python" : "python3");
     const args = ["-B", "-X", "utf8", ...(worker ? [worker] : []), script, ...(action ? [action] : [])];
-    return { python, args, label, maxBuffer: (op ? 16 : 4) * 1024 * 1024, failure };
+    // 装配可先取固定启动参数，不必读取本机 Settings。
+    return { get python() { return executable(readSettings); }, args, label, maxBuffer: (op ? 16 : 4) * 1024 * 1024, failure };
   }
   function bind(send) {
-    const run = async (input, ctx) => send({ op, input }, ctx?.signal);
+    const run = async (input, ctx) => {
+      ctx?.signal?.throwIfAborted();
+      // 一次交付的业务偏好和默认解释器共用同一次解析。
+      let values;
+      const settings = () => values ??= readSettings?.() ?? {};
+      return send(preparePacket({ op, input }, settings), ctx?.signal, () => executable(settings));
+    };
     const invoke = wrap(run);
     return async (input, ctx) => {
       ctx?.signal?.throwIfAborted();
@@ -127,5 +139,6 @@ export function pythonAction({ kit, entry, action, op, wrap = run => run, prepar
       return invoke(input, ctx);
     };
   }
-  return Object.assign(bind((packet, signal) => once(command(), packet, signal)), { command, bindPython: bind });
+  return Object.assign(bind((packet, signal, selectPython) => once(command(), selectPython(), packet, signal)),
+    { command, bindPython: bind });
 }

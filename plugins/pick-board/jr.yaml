@@ -1,20 +1,8 @@
 name: pick-board
 version: ./package.json#/version
+settings: ./options.json#/settings
 description: 本机明选与盲选；按保存版本续评并读取反馈
-resources:
-  - ./server.mjs
-  - ./store.mjs
-  - ./sources.mjs
-  - ./model.mjs
-  - ./regions.py
-  - ./web/index.html
-  - ./web/board.css
-  - ./web/board.js
-  - ./web/viewer.js
-  - ./web/annotations.js
-  - ./README.md
-  - ./web-api.md
-  - ./examples/
+resources: [server.mjs, store.mjs, sources.mjs, model.mjs, regions.py, web/index.html, web/board.css, web/board.js, web/viewer.js, web/annotations.js, README.md, web-api.md, examples]
 
 exports:
   cli:

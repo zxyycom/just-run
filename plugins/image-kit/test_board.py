@@ -8,10 +8,27 @@ import unittest
 
 from PIL import Image, ImageChops, ImageDraw
 
-from main import prepare, run
+from main import execute, prepare, run
+from board import options_for
 
 
 class BoardTest(unittest.TestCase):
+    def test_quality_preference_precedes_presets_and_explicit_output(self):
+        def quality(request, preference=None):
+            return options_for(request, preference)[1]["output"]["quality"]
+
+        self.assertEqual(quality({}), 80)
+        self.assertEqual(quality({}, 65), 65)
+        preset = {"preset": "print", "presets": {"print": {"output": {"quality": 73}}}}
+        self.assertEqual(quality(preset, 65), 73)
+        self.assertEqual(quality({**preset, "output": {"quality": 92}}, 65), 92)
+
+    def test_process_packet_quality_reaches_receipt(self):
+        Image.new("RGB", (8, 8)).save(self.root / "source.png")
+        result = execute({"op": "board", "input": {"baseDir": str(self.root), "images": ["source.png"]}, "quality": 65})
+        receipt = json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
+        self.assertEqual(receipt["effective"]["output"]["quality"], 65)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

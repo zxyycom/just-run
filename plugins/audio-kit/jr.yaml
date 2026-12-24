@@ -1,7 +1,8 @@
 name: audio-kit
 version: ./package.json#/version
+settings: ./options.json#/settings
 description: 枚举音轨、分声道取样与测量、按原片时点对齐声音和画面
-resources: [./audio.py, ./README.md]
+resources: [audio.py, README.md]
 
 exports:
   cli:

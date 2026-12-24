@@ -60,7 +60,7 @@ def merge_output(output, patch):
         output[key] = value
 
 
-def options_for(request):
+def options_for(request, quality=None):
     config = json.loads(PRESET_FILE.read_text(encoding="utf-8"))
     builtins = config["presets"]
     default = config["default_preset"]
@@ -81,7 +81,10 @@ def options_for(request):
               if k not in ("images", "upstreamReceiptFile", "baseDir", "outDir", "op", "preset", "presets")}
     allowed = defaults.keys() | builtins[default].keys() | {"columns", "crop"}
     options, output, label = {}, {}, {}
-    layers = [defaults, builtins[default], *(available[n] for n in names), params]
+    layers = [defaults]
+    if quality is not None:
+        layers.append({"output": {"quality": quality}})
+    layers.extend([builtins[default], *(available[n] for n in names), params])
     for patch in layers:
         fields(patch, allowed, "board")
         options.update(patch)
@@ -344,8 +347,8 @@ def save_receipt(path, record):
         json.dump(record, f, ensure_ascii=False, indent=2, allow_nan=False)
 
 
-def board(request):
-    names, options = options_for(request)
+def board(request, quality=None):
+    names, options = options_for(request, quality)
     sources = expand(request.get("images"), Path(request["baseDir"]), options)
     if options["label"]["content"] == "auto":
         options["label"]["content"] = "id" if len(sources) > 1 else "none"
@@ -479,9 +482,9 @@ def revisit(request, selected):
     return dict(status="saved", images=files, outDir=str(folder), receiptFile=str(receipt))
 
 
-def run(request):
+def run(request, quality=None):
     if request["op"] == "board":
-        return board(request)
+        return board(request, quality)
     selected = locate(request, Path(request["baseDir"]))
     if request["op"] == "locate":
         return selected

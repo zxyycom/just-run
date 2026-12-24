@@ -2,7 +2,19 @@
   "name": "@just-run/video-kit",
   "version": "0.1.0",
   "type": "module",
-  "dependencies": { "yaml": "2.8.2" },
-  "files": ["jr.yaml", "actions.mjs", "python.mjs", "video.py", "README.md"],
-  "scripts": { "test": "node --test tests/*.test.mjs" }
+  "dependencies": {
+    "yaml": "2.8.2",
+    "@just-run/settings": "0.2.0"
+  },
+  "files": [
+    "jr.yaml",
+    "options.json",
+    "actions.mjs",
+    "python.mjs",
+    "video.py",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
 }

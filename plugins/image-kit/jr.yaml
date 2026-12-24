@@ -1,7 +1,8 @@
 name: image-kit
 version: ./package.json#/version
+settings: ./options.json#/settings
 description: 拼版、原件定位与复看、画质测量、标注、差分、近重复筛查和光流
-resources: [./main.py, ./board.py, ./layout.py, ./presets.json, ./measurements.py, ./README.md, ./measurements.md, ./examples/]
+resources: [main.py, board.py, layout.py, presets.json, measurements.py, README.md, measurements.md, examples]
 
 exports:
   cli:

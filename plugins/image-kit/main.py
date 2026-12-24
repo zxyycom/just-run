@@ -98,7 +98,7 @@ def prepare(op, input, stdin=None):
     return dict(data, op=op, baseDir=str(base))
 
 
-def run(request):
+def run(request, quality=None):
     request = request.copy()
     warnings = request.pop("upstreamWarnings", None)
     op = request["op"]
@@ -111,7 +111,7 @@ def run(request):
     if op in ("board", "locate", "revisit"):
         import board
 
-        result = board.run(request)
+        result = board.run(request, quality)
     elif op in ("measure", "annotate", "compare", "duplicates", "flow"):
         import measurements
 
@@ -125,7 +125,9 @@ def run(request):
 
 def execute(packet):
     try:
-        return run(prepare(**packet))
+        packet = packet.copy()
+        quality = packet.pop("quality", None)
+        return run(prepare(**packet), quality)
     except Exception as exc:
         sys.exit(f"{type(exc).__name__}: {exc}")
 

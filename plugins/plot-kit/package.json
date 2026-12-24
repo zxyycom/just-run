@@ -2,6 +2,17 @@
   "name": "@just-run/plot-kit",
   "version": "0.1.0",
   "type": "module",
-  "dependencies": { "yaml": "2.8.2" },
-  "files": ["jr.yaml", "plot.mjs", "python.mjs", "plot.py", "requirements.txt", "README.md"]
+  "dependencies": {
+    "yaml": "2.8.2",
+    "@just-run/settings": "0.2.0"
+  },
+  "files": [
+    "jr.yaml",
+    "options.json",
+    "plot.mjs",
+    "python.mjs",
+    "plot.py",
+    "requirements.txt",
+    "README.md"
+  ]
 }

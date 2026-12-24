@@ -1,4 +1,6 @@
 import { fork } from "node:child_process";
+import { createSettings } from "@just-run/settings";
+import options from "./options.json" with { type: "json" };
 import { check } from "./model.mjs";
 
 async function start(port) {
@@ -25,10 +27,10 @@ async function probe(origin) {
 }
 
 export async function link({ mapFile, doc }) {
-  const port = Number(process.env.PICK_BOARD_PORT ?? 41789);
-  const origin = "http://127.0.0.1:" + port;
+  let origin;
   try {
-    check(Number.isInteger(port) && port >= 1024 && port <= 65535, "PICK_BOARD_PORT 需要 1024–65535 的整数");
+    const { port } = createSettings(options.settings).resolveSync().values;
+    origin = "http://127.0.0.1:" + port;
     try {
       await probe(origin);
     } catch (error) {
@@ -45,6 +47,6 @@ export async function link({ mapFile, doc }) {
     check(response.ok && /^[\w-]{22}$/.test(result.id), result.error || "注册失败");
     return { url: origin + "/b/" + result.id + "/", serverPid: result.pid };
   } catch (error) {
-    throw new Error("无法连接 Pick Board " + origin + "：" + error.message + "；保留映射，可用 open 重试：" + mapFile);
+    throw new Error("无法连接 Pick Board" + (origin ? " " + origin : "") + "：" + error.message + "；保留映射，可用 open 重试：" + mapFile);
   }
 }

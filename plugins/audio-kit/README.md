@@ -7,9 +7,13 @@
 | 两声是否分开，哪段频带变了？ | 起音间隔和 `levels[].bandPower` 的分带功率 | 短静音查 `silenceMs`；频带变化用 `spectrum` 取时频矩阵画声谱，再回听 |
 | 撞击声早了还是晚了？ | [单点用 `contactTime`，多点用 `contactTimes`](#jr-请求与对点) | 画共轴波形，回看原片或用 Video Kit 原速合封短片 |
 
-准备 JR、Python 3 和 ffprobe。回听、测量另需 FFmpeg（建议 7+），测量用 NumPy。Windows 默认 `python`，其他平台 `python3`；可用 `AUDIO_KIT_PYTHON` 指定解释器。
+准备 JR、Python 3 和 ffprobe。回听、测量另需 FFmpeg（建议 7+），测量用 NumPy。Windows 默认 `python`，其他平台 `python3`。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装 `yaml`（需 pnpm 11.9.0）。独立命令已内嵌该依赖。直接调用动作读取 YAML 文件需要 PyYAML。
+用 `global-jr settings set @just-run/audio-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/audio-kit` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+
+解释器依次取 `AUDIO_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
+
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
 
 ## 命令
 

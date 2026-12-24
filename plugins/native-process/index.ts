@@ -3,7 +3,7 @@ import { addAbortListener } from "node:events";
 import { join } from "node:path";
 import type { Context, Json, Quotas } from "../../packages/runtime/runtime.ts";
 
-type Send = (packet: unknown, signal?: AbortSignal) => Promise<unknown>;
+type Send = (packet: unknown, signal?: AbortSignal, selectPython?: () => string) => Promise<unknown>;
 type Run = (input: Json, ctx?: Pick<Context, "signal"> & Partial<Pick<Context, "call">>) => Promise<unknown>;
 export interface PythonAction {
   command(worker?: string): {
@@ -25,22 +25,21 @@ type Worker = {
   child: ChildProcessWithoutNullStreams; pid?: number; retiring: boolean; fault?: string;
 };
 
-// 固定启动参数；同一份声明在不同环境或不同绑定下仍创建独立会话。
+// 同一份声明可创建独立会话；默认解释器在会话首次交付时固定。
 export function pythonBinding(tool: PythonAction, { version, python, cwd = process.cwd(), uses }: Options) {
   if (!version.trim() || (python !== undefined && !python.trim())) throw new Error("需要版本和有效的解释器");
   const command = tool.command(join(import.meta.dirname, "worker.py"));
-  const executable = python ?? command.python;
   return {
     uses,
     create(): Session {
-      return serial(tool, { ...command, python: executable }, cwd, version);
+      return serial(tool, command, cwd, version, python);
     },
     stop(instance: Session) { return instance.close(); },
   };
 }
 
-function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>, cwd: string, version: string) {
-  const { python, args, label, maxBuffer, failure } = command;
+function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>, cwd: string, version: string, python?: string) {
+  const { args, label, maxBuffer, failure } = command;
   const waiting = new Set<Pending>();
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   const closed = Promise.withResolvers<void>();
@@ -100,7 +99,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
     pump();
   }
 
-  function start() {
+  function start(python: string) {
     const child = spawn(python, args, { cwd, windowsHide: true });
     const w: Worker = { child, retiring: false };
     worker = w;
@@ -153,7 +152,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
       return;
     }
     if (!worker) {
-      try { start(); } catch { failQueue("无法启动 Python"); }
+      try { start(python!); } catch { failQueue("无法启动 Python"); }
       return;
     }
     if (!worker.pid) return;
@@ -163,11 +162,12 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
     worker.child.stdin.write(next.frame);
   }
 
-  const send: Send = async (packet, signal) => {
+  const send: Send = async (packet, signal, selectPython) => {
     signal?.throwIfAborted();
     const id = ++sequence;
     const frame = Buffer.from(JSON.stringify([id, packet]) + "\n");
     if (bytes + frame.length > maxBuffer) throw lost(false, "Python 请求缓冲已满");
+    python ??= selectPython?.() ?? command.python;
     return new Promise((resolve, reject) => {
       const item: Pending = { id, frame, resolve, reject };
       waiting.add(item);

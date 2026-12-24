@@ -16,9 +16,15 @@
 | 跨尺寸查近重复 | [`duplicates`](measurements.md#duplicates全组近重复候选) | 全组两两筛查，按原件复核 |
 | 查运动强弱、方向或轨迹 | [`flow`](measurements.md#flow逐对位移与轨迹) | 有序帧；用 `globalMotion` [区分整体平移和局部运动](measurements.md#区分整体平移和局部运动) |
 
-准备 JR、Python 3.12 和 Pillow（WebP 输出需相应编码支持）。光流和 `sharpness` 另需 NumPy、OpenCV。Windows 默认调用 `python`，其余平台 `python3`；可用 `IMAGE_KIT_PYTHON` 指定解释器。
+准备 JR、Python 3.12 和 Pillow（WebP 输出需相应编码支持）。光流和 `sharpness` 另需 NumPy、OpenCV。Windows 默认调用 `python`，其余平台 `python3`。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装 `yaml`（需 pnpm 11.9.0）。独立命令已内嵌该依赖。直接调用动作读取 YAML 文件需要 PyYAML。
+用 `global-jr settings set @just-run/image-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/image-kit` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+
+解释器依次取 `IMAGE_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
+
+用 `global-jr settings set @just-run/image-kit quality 90 --scope user` 修改拼版默认质量。先用内置默认，再依次应用设置、预设、请求的 `output.quality`；输出硬上限仍只收紧。
+
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
 
 ## 第一次拼版
 

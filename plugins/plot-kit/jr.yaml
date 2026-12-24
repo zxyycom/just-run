@@ -1,7 +1,8 @@
 name: plot-kit
 version: ./package.json#/version
+settings: ./options.json#/settings
 description: 由表格、向量或矩阵绘图，保存可重绘记录
-resources: [./plot.py, ./requirements.txt, ./README.md]
+resources: [plot.py, requirements.txt, README.md]
 exports:
   cli:
     plot:

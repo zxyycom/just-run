@@ -1,7 +1,8 @@
 name: video-kit
 version: ./package.json#/version
+settings: ./options.json#/settings
 description: 初筛变化候选、按显示时点取原帧和邻帧、原速合封短片
-resources: [./video.py, ./README.md]
+resources: [video.py, README.md]
 
 exports:
   cli:

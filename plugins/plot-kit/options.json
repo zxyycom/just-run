@@ -1,0 +1,14 @@
+{
+  "settings": {
+    "id": "@just-run/plot-kit",
+    "fields": {
+      "python": {"type": "string", "shared": true, "description": "Python 解释器"}
+    },
+    "sources": {
+      "python": ["global", "user", "env"]
+    },
+    "env": {
+      "python": "PLOT_KIT_PYTHON"
+    }
+  }
+}

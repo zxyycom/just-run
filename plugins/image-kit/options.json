@@ -1,0 +1,15 @@
+{
+  "settings": {
+    "id": "@just-run/image-kit",
+    "fields": {
+      "python": {"type": "string", "shared": true, "description": "Python 解释器"},
+      "quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "拼版默认输出质量"}
+    },
+    "sources": {
+      "python": ["global", "user", "env"]
+    },
+    "env": {
+      "python": "IMAGE_KIT_PYTHON"
+    }
+  }
+}

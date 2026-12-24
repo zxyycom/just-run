@@ -4,7 +4,7 @@
 
 ## 先试文字评选
 
-需要 Node.js 24.18+、Just Run 和本包声明的 `yaml`。源码仓库恢复根依赖后，从本目录执行；使用方以 `pick` 为依赖别名时可挂载 `pick#cli/pick`。把[文字示例](examples/text.yaml)复制到独立工作目录，替换下例路径：
+需要 Node.js 24.18+、Just Run 和插件依赖。使用源码时，恢复仓库根依赖并在本插件目录执行 `global-jr install --project . --frozen-lockfile`（需 pnpm 11.9.0）。使用方以 `pick` 为依赖别名时可挂载 `pick#cli/pick`。把[文字示例](examples/text.yaml)复制到独立工作目录，替换下例路径：
 
 ```powershell
 $batch = jr pick create D:/work/text.yaml | ConvertFrom-Json
@@ -69,7 +69,7 @@ $ref | ConvertTo-Json | jr pick open -
 
 - `warnings` 形如 `[{id: M01, image: 1, status: missing}]`，这里的 `image` 从 0 起。缺图跳过且不补号，`changed` 仍返回当前原件。图片视图只报筛选命中的原件，`regions` 进一步限于命中的图片批注，同图只报一次。`diff` 和 `merged` 仍报告整批。
 - **空列表**：单独 `read` 返回 `images: []`。有 `missing` 时按 `id` 和 `image` 找回原件；没有缺图提醒时查筛选条件，`regions` 只收图片点注和框注。
-- `regions` 按转正原图像素换算，`crop: [左, 上, 右, 下]` 右下不含。点注默认用整图；`pointSize` 是正整数像素，以标注点为中心裁正方形，贴边平移，某一轴不足时取该轴全长。框注不受影响。需要 Python 3 和 Pillow，可用 `PICK_BOARD_PYTHON` 指定解释器。
+- `regions` 按转正原图像素换算，`crop: [左, 上, 右, 下]` 右下不含。点注默认用整图；`pointSize` 是正整数像素，以标注点为中心裁正方形，贴边平移，某一轴不足时取该轴全长。框注不受影响。只有实际转换批注才需要 Python 3 和 Pillow；见[解释器设置](#解释器设置)。
 - 批注编号按原列表计数，筛选不改号。例如 `M01-2-A3` 对应候选 `M01` 的第二张图和第三条批注。用同一 `version` 读 `{mapFile, view: merged, ids: [M01]}`，在该候选 `annotations[2]` 查原坐标、`note` 和 `tags`。拼板输入不带批注正文和标签。
 
 ### 另开一轮盲选
@@ -146,13 +146,20 @@ run:
     label: {content: id, small: outside}
 ```
 
+## 解释器设置
+
+用 `global-jr settings set @just-run/pick-board python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/pick-board` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+
+解释器依次取 `PICK_BOARD_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他系统为 `python3`）。设置文件只读全局层和用户层。
+
 ## 本机服务与恢复
 
-- `create` 和 `open` 复用本机服务，未运行时在 `127.0.0.1:41789` 启动。端口被其他程序占用时，用 `PICK_BOARD_PORT` 指定独立端口。服务在内存中用随机链接 ID 定位映射路径与批次。重启后，旧链接失效，用 `open` 取新链接。停服会影响所有批次，先确认已保存并核对 `serverPid`。
+- `create` 和 `open` 复用本机服务，未运行时按配置端口在 `127.0.0.1` 启动，默认端口为 `41789`。用 `global-jr settings set @just-run/pick-board port 41890 --scope user` 修改端口；`PICK_BOARD_PORT` 可临时覆盖。端口必须是 1024–65535 的整数，配置文件只读全局层和用户层。
+- 服务在内存中用随机链接 ID 定位映射路径与批次。重启后，旧链接失效，用 `open` 取新链接。停服会影响所有批次，先确认已保存并核对 `serverPid`。
 - 仅处理受信的本机请求和映射。制板者先排查画面里的来源标识，保管本机链接、原件、映射和私有回执。**盲评模型只接收匿名成品、公开盲号和评审要求**。
 - 原件按绝对路径引用，不复制。大小或文件时间变化提示 `changed`，缺图提示 `missing`；仅作提醒，不是内容校验。换图后仍可评选和另出拼板，请核对批注位置。缺图在页面保留原位，交给拼版时跳过。
 - 批次采用同目录独占锁和临时文件替换，不要手改映射。若写入进程意外中断后持续提示写锁忙，先确认没有进程仍在写该批次，备份映射并检查同名 `.lock` 目录，确认是遗留空锁后再移开。不要用旧页面覆盖已替换的批次。
 
 ## 开发验证
 
-在本目录执行 `node --test tests/*.test.mjs web/*.test.mjs`，使用系统分配的临时回环端口。打包前在插件目录执行 `pnpm install --frozen-lockfile --ignore-scripts` 恢复直接依赖，仅有 JR 根依赖不足以打包。用 `global-jr pack <新文件.tgz>` 交付可挂载插件；用 `global-jr build <新目录>` 构建独立命令，连同服务模块和 web 等资源保留整个输出目录，用 `node <新目录>/pick.mjs --help` 试跑。
+在本目录执行 `bun run test`，使用系统分配的临时回环端口。打包前须安装插件依赖，仅有 JR 根依赖不足以打包。用 `global-jr pack <新文件.tgz>` 交付可挂载插件；用 `global-jr build <新目录>` 构建独立命令，连同服务模块和 web 等资源保留整个输出目录，用 `node <新目录>/pick.mjs --help` 试跑。

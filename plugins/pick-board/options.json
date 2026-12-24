@@ -1,0 +1,17 @@
+{
+  "settings": {
+    "id": "@just-run/pick-board",
+    "fields": {
+      "python": {"type": "string", "shared": true, "description": "Python 解释器"},
+      "port": {"type": "integer", "minimum": 1024, "maximum": 65535, "default": 41789, "description": "本机评选服务端口"}
+    },
+    "sources": {
+      "python": ["global", "user", "env"],
+      "port": ["global", "user", "env"]
+    },
+    "env": {
+      "python": "PICK_BOARD_PYTHON",
+      "port": "PICK_BOARD_PORT"
+    }
+  }
+}

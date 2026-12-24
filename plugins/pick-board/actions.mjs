@@ -1,3 +1,5 @@
+import { createSettings } from "@just-run/settings";
+import options from "./options.json" with { type: "json" };
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -167,7 +169,7 @@ function originals(groups) {
 
 function projectRegions(selected, pointSize) {
   if (!selected.length) return [];
-  const python = process.env.PICK_BOARD_PYTHON || (process.platform === "win32" ? "python" : "python3");
+  const python = createSettings(options.settings).resolveSync().values.python || (process.platform === "win32" ? "python" : "python3");
   let output;
   try {
     output = execFileSync(python, ["-B", "-X", "utf8", fileURLToPath(new URL("./regions.py", import.meta.url))], {

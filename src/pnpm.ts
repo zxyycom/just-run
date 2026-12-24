@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { object } from "./model.ts";
+import { prepareBundled } from "./pnpm-bundled.ts";
 import { pnpmProject, pnpmVersion, withPnpmState } from "./pnpm-state.ts";
 import { lockStore } from "./store.ts";
 
@@ -28,10 +29,10 @@ function executable(directory: string) {
   throw new Error(directory + "：请先在 PATH 中提供 pnpm " + pnpmVersion);
 }
 
-async function pnpm(directory: string) {
+export async function pnpm(directory: string, environment = process.env, versionDirectory?: string) {
   const cli = executable(directory);
   const env: NodeJS.ProcessEnv = {
-    ...process.env, COREPACK_ENABLE_NETWORK: "0", COREPACK_ENABLE_AUTO_PIN: "0", COREPACK_ENABLE_PROJECT_SPEC: "0",
+    ...environment, COREPACK_ENABLE_NETWORK: "0", COREPACK_ENABLE_AUTO_PIN: "0", COREPACK_ENABLE_PROJECT_SPEC: "0",
     // 11.9.0 连 --version 也会加载配置；禁用切版、安装管理器和自定义钩子。
     pnpm_config_pm_on_fail: "ignore", pnpm_config_ignore_pnpmfile: "true", pnpm_config_ignore_scripts: "true",
     pnpm_config_update_notifier: "false",
@@ -58,7 +59,7 @@ async function pnpm(directory: string) {
         + "，请核对 pnpm " + pnpmVersion + "、依赖来源、工作区成员与锁文件");
     }
   }
-  if (await execute(dirname(cli.file), ["--version"], "--version") !== pnpmVersion) {
+  if (await execute(versionDirectory ?? dirname(cli.file), ["--version"], "--version") !== pnpmVersion) {
     throw new Error(directory + "：请使用 pnpm " + pnpmVersion + "，JR 不自动安装或切换包管理器");
   }
   // remove 不接受 --ignore-scripts/--offline；用所有操作均支持的配置参数。
@@ -79,7 +80,7 @@ export async function runPnpm(directory: string, args: string[]): Promise<void> 
   await run(args);
 }
 
-export async function withPnpm<T>(input: Operation, apply: () => Promise<T>): Promise<T> {
+export async function withPnpm<T>(input: Operation, apply: () => Promise<T>, resources?: string): Promise<T> {
   const { operation, target, frozenLockfile, latest } = input;
   if ((!target && (operation === "add" || operation === "remove")) || target?.startsWith("-")) {
     throw new Error(input.directory + "：pnpm " + operation + " 需要明确的包目标");
@@ -115,7 +116,25 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>): Pr
     if (frozenLockfile) args.push("--frozen-lockfile");
     if (operation === "update" && latest) args.push("--latest");
     if (target) args.push("--", target);
-    return await withPnpmState(project, !!frozenLockfile, () => run(args), apply);
+    let rollback: (() => Promise<void>) | undefined;
+    try {
+      return await withPnpmState(project, !!frozenLockfile, async () => {
+        rollback = await prepareBundled(project, operation, target, !!frozenLockfile, resources, {
+          async pack(directory, output) {
+            const pack = await pnpm(directory);
+            await pack(["pack", "--out", output]);
+          },
+          workspaceLinking: () => run(["config", "get", "link-workspace-packages"]),
+          listWorkspace: name => run(["list", "--depth=-1", "--json", "--filter", name]),
+        });
+        return run(args);
+      }, apply);
+    } catch (error) {
+      try { await rollback?.(); } catch (cause) {
+        throw new AggregateError([error, cause], project.root + "：随版包回滚失败，请核对 .jr-bundled", { cause: error });
+      }
+      throw error;
+    }
   } finally {
     await guard.unlock();
   }

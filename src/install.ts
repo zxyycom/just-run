@@ -661,7 +661,7 @@ async function previousCommands(file: string, pins: Pins, refs: Record<string, P
   return entries;
 }
 
-export async function manageProject(command: Operation, input: Input, projectFile?: string) {
+export async function manageProject(command: Operation, input: Input, projectFile?: string, resources?: string) {
   const { target, source, latest, frozenLockfile } = input;
   if (latest !== undefined && typeof latest !== "boolean") throw new Error("--latest 需要布尔值");
   if (frozenLockfile !== undefined && typeof frozenLockfile !== "boolean") throw new Error("--frozen-lockfile 需要布尔值");
@@ -691,7 +691,14 @@ export async function manageProject(command: Operation, input: Input, projectFil
   const saved = previous === undefined ? undefined : locked(previous, lock);
   if (saved && "source" in saved) throw new Error(lock + "：不能将发行缓存当作使用方项目管理");
   const old: Pins = saved?.plugins ?? Object.create(null);
-  const pnpm = await planPackage(file, state, old, command, input);
+  // 把 file: 本地来源交给原有路径接入流程，按调用目录解释。
+  let packageInput = input;
+  if (command === "add" && target?.startsWith("file:")) {
+    const path = target.slice(5);
+    if (!path.trim()) throw new Error("add file: 需要本地包路径");
+    packageInput = { ...input, target: resolve(path) };
+  }
+  const pnpm = await planPackage(file, state, old, command, packageInput);
   const plugins: Pins = Object.assign(Object.create(null), target ? old : {});
   const projects: string[] = [];
   const checks = new ArtifactChecks();
@@ -772,5 +779,5 @@ export async function manageProject(command: Operation, input: Input, projectFil
     };
   }
   if (projectFile === undefined && (pnpm || command === "add")) await mkdir(home(), { recursive: true });
-  return pnpm ? withPnpm(pnpm.input, apply) : apply();
+  return pnpm ? withPnpm(pnpm.input, apply, resources) : apply();
 }

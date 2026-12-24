@@ -43,6 +43,10 @@ jr notebook.notes count "Quick start"
 
 ## pnpm 与工作区
 
+完整 JR 随附可独立安装的 Node 包，例如 [Settings](../../plugins/settings/README.md#从-node-调用)。首次安装具名项目或接入本地插件包时，如果它直接声明了随版包的精确版本，JR 会为匹配的版本准备 `.jr-bundled/<摘要>.tgz`，并在 `pnpm-workspace.yaml` 中将来源映射限定到声明依赖的包。已有来源或已锁定版本优先。
+
+换机恢复时保留这些文件、原本地插件包和 `pnpm-lock.yaml`，其他依赖照常由 pnpm 取得。单独复制 JR 命令入口不含随版包。
+
 在 PATH 中提供 **pnpm 11.9.0**。Windows 下 JR 直接找 `pnpm.exe` 或 PATH 目录里的 `node_modules/pnpm/bin/pnpm.mjs`，不通过 `.ps1` 或 `.cmd`。JR 不自动安装或切换管理器。
 
 工作区用 `pnpm-workspace.yaml` 声明成员，使用根目录的共享锁和默认隔离式 `node_modules`。例如在根目录运行 `global-jr install --project ./apps/a` 只恢复成员 A，不给相邻成员补装依赖；共享锁和存储可能变化。遇到管理器声明、成员范围、锁文件或目录重定向冲突，先核对报错中的路径，不要删锁重试。

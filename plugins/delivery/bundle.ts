@@ -8,7 +8,7 @@ import { readDocument } from "../../src/config.ts";
 import { readDescription } from "../../src/descriptions.ts";
 import { exactVersion, isPackageRef } from "../../src/install-release.ts";
 import { absent } from "../../src/install-sources.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { readDeliveryDefinition, readProjectDefinition } from "../../src/manifest.ts";
 import { object } from "../../src/model.ts";
 import { findPackageProject, resolvePackage, resolvePackageProject } from "../../src/package-project.ts";
 import { checkLoads, compile } from "../build/compile.ts";
@@ -74,13 +74,17 @@ async function collectJR(source: string, target: string, includeBuildRecord = tr
 }
 
 type ProjectPackage = { alias: string; name: string; optional: boolean };
-type DeliveredPackages = Record<string, { package: string; disposition: "include" | "omit"; source?: string }>;
+type DeliveredPackages = Record<string,
+  | { package: string; disposition: "include"; source: string }
+  | { package: string; disposition: "omit" }
+>;
 
 // 核对暂存区中的实际包和引用。递归验证各提供方自己的声明，只对根项目别名应用调用方选择。
-async function checkProjectPackages(
-  stage: string, refs: Map<string, ProjectPackage[]>, { tables, omitted }: Awaited<ReturnType<typeof installNode>>,
-  choices: BundleOptions["bindings"],
-) {
+async function checkProjectPackages({ stage, refs, installed, choices }: {
+  stage: string; refs: Map<string, ProjectPackage[]>;
+  installed: Awaited<ReturnType<typeof installNode>>; choices: BundleOptions["bindings"];
+}) {
+  const { tables, omitted } = installed;
   const dependencies: DeliveredPackages = Object.create(null);
   const checked = new Set<string>();
   async function checkManifest(file: string, packageRoot: string) {
@@ -289,27 +293,22 @@ export async function collectBundle(stage: string, options: BundleOptions) {
       throw new Error("项目缺少 package.json 和 pnpm-lock.yaml");
     }
     for (const path of files) await copy(project, path, join(target, relative(project, path)));
-    // 展开结果已不含数据指针。只用交付副本复读，避免凭一个字段引用就复制整份作者数据。
+    // 从交付目录重新解析数据指针，只有作者明确声明的资源才能用于展开。
     for (const file of manifests) {
       const name = relative(project, file);
+      const delivered = join(target, name);
+      let manifest;
       try {
-        // 只改暂存区中的原始清单。保留数据指针，复读时仍须能从交付目录解析。
-        const delivered = join(target, name);
-        const raw = await readDocument(delivered);
-        if (object(raw) && ("commands" in raw || "devPlugins" in raw)) {
-          delete raw.commands;
-          delete raw.devPlugins;
-          await writeFile(delivered, JSON.stringify(raw, null, 2) + "\n");
-        }
-        await readProjectDefinition(delivered, raw);
+        manifest = await readDeliveryDefinition(delivered);
       } catch (cause) {
         throw new Error(name + "：无法展开交付清单，请核对引用的数据文件并将需要分发的文件列入 resources", { cause });
       }
+      if (manifest.stripped) await writeFile(delivered, JSON.stringify(manifest.raw, null, 2) + "\n");
     }
     if (node) {
       const installed = await installNode(target, work, node);
       for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, installed.tables);
-      dependencies = await checkProjectPackages(stage, packageRefs, installed, options.bindings);
+      dependencies = await checkProjectPackages({ stage, refs: packageRefs, installed, choices: options.bindings });
     }
     await copy(jr, join(jr, "app-start.mjs"), join(stage, "start.mjs"));
     await mkdir(join(stage, "defaults"), { recursive: true });

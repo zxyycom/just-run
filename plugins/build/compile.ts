@@ -123,14 +123,22 @@ export async function checkLoads(file: string, moved: boolean) {
   }
 }
 
-// 普通包只转换包内模块，保留由包管理器解析的导入；独立入口不能留下非 Node 依赖。
+// Bun 把已解析的 require.resolve 写成构建机的绝对路径。
+export function checkBundledResolve(source: string, importer?: string) {
+  if (importer) {
+    throw new Error(source + "：" + importer + " 合并后无法保留 require.resolve 的路径，请改用静态导入或 resources");
+  }
+}
+
+// 包构建默认保留外部导入；传入外置名单时，由打包方核对其余导入的实际来源。
 export async function compile(base: string, main: string, target: string, source: string, profile: "mini" | "builder" | "package" = "mini", packageExternals?: string[]) {
   const mode = profile === "builder" ? "mini" : profile;
+  const flags = mode === "mini" ? ["--minify"]
+    : packageExternals === undefined ? ["--packages=external"]
+    : packageExternals.flatMap(name => ["--external=" + name, "--external=" + name + "/*"]);
   try {
     await promisify(execFile)("bun", [
-      "--no-env-file", "build", main, "--target=node", "--format=esm",
-      ...(mode === "mini" ? ["--minify"] : packageExternals === undefined ? ["--packages=external"]
-        : packageExternals.flatMap(name => ["--external=" + name, "--external=" + name + "/*"])),
+      "--no-env-file", "build", main, "--target=node", "--format=esm", ...flags,
       ...(profile === "mini" ? ["--define=__JR_FIXED_MINI__=true"] : []),
       "--outfile=" + target, "--metafile=" + target + ".json",
     ], { cwd: base, windowsHide: true });
@@ -154,8 +162,7 @@ export async function compile(base: string, main: string, target: string, source
   const inputs: string[] = [];
   const omitted: string[] = [];
   let convert = false;
-  let resolved: string | undefined;
-  let resolveCall: string | undefined;
+  let bundledResolve: string | undefined;
   for (const [file, input] of Object.entries(report.inputs)) {
     if (!object(input) || !Array.isArray(input.imports)) throw new Error(source + "：无效的 Bun 输入 " + file);
     const emitted = out.inputs[file];
@@ -173,12 +180,11 @@ export async function compile(base: string, main: string, target: string, source
         omitted.push(item.path);
       }
       if (dropped) continue;
-      if (item.kind === "require-resolve") resolveCall = file;
       if (!item.external) {
-        if (mode === "package" && typeof item.original === "string" && !/^(?:\.|\/|[a-z]:)/i.test(item.original) && !isBuiltin(item.original)) {
+        if (mode === "package" && packageExternals !== undefined && typeof item.original === "string") {
           bundledImports.push({ from: file, spec: item.original, to: item.path });
         }
-        if (item.kind === "require-resolve") resolved = file;
+        if (item.kind === "require-resolve") bundledResolve = file;
         else if (mode === "package" && item.kind !== "require-call" && typeof item.original === "string") {
           // Bun 可直接导入数据（包括未标注类型的 JSON），不代表 Node 能加载原始 ESM。
           if (!/\.[cm]?js$/i.test(item.path) || resolve(base, dirname(file), item.original) !== resolve(base, item.path)) {
@@ -194,14 +200,11 @@ export async function compile(base: string, main: string, target: string, source
       externalImports.push({ from: file, spec: item.path });
     }
   }
-  // Bun 会把本地 require.resolve 写成构建机的绝对路径，移走作者目录后不可用。
-  if (resolved && (mode === "mini" || convert)) {
-    throw new Error(source + "：" + resolved + " 合并后无法保留 require.resolve 的路径，请改用静态导入或 resources");
-  }
+  if (mode === "mini" || convert) checkBundledResolve(source, bundledResolve);
   const entry = report.inputs[out.entryPoint];
   if (!object(entry) || !Array.isArray(entry.imports)) throw new Error(source + "：无效的 Bun 入口");
   // Bun 的报告不列出 CommonJS 包装器产生的默认导出。
   if (entry.format === "cjs" && !out.exports.includes("default")) out.exports.push("default");
   return { inputs, omitted, exports: out.exports,
-    standalone: !entry.imports.length, entryPoint: out.entryPoint, external, externalImports, bundledImports, convert, resolveCall };
+    standalone: !entry.imports.length, entryPoint: out.entryPoint, external, externalImports, bundledImports, convert, bundledResolve };
 }

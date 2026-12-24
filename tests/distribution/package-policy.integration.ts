@@ -1,111 +1,127 @@
 // node tests/distribution/package-policy.integration.ts：只用合成包和隔离目录。
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstat, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtempDisposable, readFile, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { packPlugin } from "../../plugins/build/package.ts";
+import { packPlugin, type PackOptions } from "../../plugins/build/package.ts";
 import { readProjectDefinition } from "../../src/manifest.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-pack-policy-"));
 const at = (...parts: string[]) => join(lab.path, ...parts);
 const cli = join(import.meta.dirname, "../../src/cli.ts");
-const invoke = (cwd: string, ...args: string[]) =>
-  spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" });
+function invokeAs(entry: "jr" | "global-jr", cwd: string, ...args: string[]) {
+  const run = spawnSync(process.execPath, [cli, ...args], {
+    cwd, encoding: "utf8", timeout: 30_000, env: { ...process.env, JR_INVOKED_AS: entry },
+  });
+  assert.ifError(run.error);
+  assert.equal(run.signal, null);
+  return run;
+}
+const invoke = (cwd: string, ...args: string[]) => invokeAs("jr", cwd, ...args);
+async function runFirst(cwd: string, expected: string) {
+  await writeFile(join(cwd, "verify.yaml"), "run: {$first: {}}");
+  const run = invokeAs("global-jr", cwd, "run", "verify.yaml");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), [{ id: "default", result: expected }]);
+}
 const writeJson = (file: string, value: unknown) => writeFile(file, JSON.stringify(value));
+async function pack(project: string, file: string, options?: PackOptions) {
+  return packPlugin(await readProjectDefinition(join(project, "jr.yaml")), [file], options);
+}
 async function unpackPlugin(file: string, dest: string) {
   await mkdir(dest, { recursive: true });
   execFileSync("tar", ["-xzf", file, "-C", dest]);
   return join(dest, "package");
 }
-async function rejectsWithoutPackage(project: string, file: string, error: RegExp, options?: Parameters<typeof packPlugin>[2]) {
-  await assert.rejects(packPlugin(await readProjectDefinition(join(project, "jr.yaml")), [file], options), error);
+async function rejectsWithoutPackage(project: string, file: string, error: RegExp, options?: PackOptions) {
+  await assert.rejects(pack(project, file, options), error);
   await assert.rejects(lstat(file), { code: "ENOENT" });
 }
-const author = at("author"), unpack = at("unpack");
-await mkdir(join(author, "node_modules", "inline-lib"), { recursive: true });
-await mkdir(join(author, "node_modules", "external-lib"), { recursive: true });
-await mkdir(unpack);
-for (const [name, value] of [["inline-lib", "inside"], ["external-lib", "author"]]) {
-  const dir = join(author, "node_modules", name);
-  await writeFile(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", type: "module", main: "index.js" }));
+async function writeLibrary(dir: string, name: string, value: string, version = "1.0.0") {
+  await mkdir(dir, { recursive: true });
+  await writeJson(join(dir, "package.json"), { name, version, type: "module", main: "index.js" });
   await writeFile(join(dir, "index.js"), `export default ${JSON.stringify(value)};`);
 }
-await writeFile(join(author, "package.json"), JSON.stringify({ name: "fixture-policy", version: "1.0.0", type: "module",
-  files: ["jr.yaml", "act.js"], dependencies: { "inline-lib": "1.0.0", "external-lib": "1.0.0" } }));
+const author = at("author");
+const installed = join(author, "node_modules");
+const inlineSource = at("installed", "inline-lib");
+const linkType = process.platform === "win32" ? "junction" : "dir";
+await writeLibrary(inlineSource, "inline-lib", "inside");
+await writeLibrary(join(installed, "external-lib"), "external-lib", "author");
+await symlink(inlineSource, join(installed, "inline-lib"), linkType);
+const authorPackage = { name: "fixture-policy", version: "1.0.0", type: "module",
+  files: ["jr.yaml", "act.js"], dependencies: { "inline-lib": "1.0.0", "external-lib": "1.0.0" } };
+await writeJson(join(author, "package.json"), authorPackage);
 await writeFile(join(author, "jr.yaml"), `name: fixture-policy\nexports:\n  cli:\n    tool:\n      commands:\n        run: $first\n  actions:\n    first: ./act.js#first\n    second: ./act.js#second\n`);
 const code = 'import a from "inline-lib"; import b from "external-lib"; export const first = () => a + ":" + b; export const second = () => "second";';
 await writeFile(join(author, "act.js"), code);
 const artifact = at("plugin.tgz");
-const result = await packPlugin(await readProjectDefinition(join(author, "jr.yaml")), [artifact], {
+const result = await pack(author, artifact, {
   packages: { "inline-lib": "inline", "external-lib": "external" }, entries: { actions: ["first"] },
 });
 assert.equal(result.file, artifact);
-assert.deepEqual(result.entries.cli, []);
-assert.deepEqual(result.entries.actions, ["first"]);
+assert.deepEqual(result.entries, { cli: [], actions: ["first"] });
 assert.deepEqual(result.dependencies, { "external-lib": "external", "inline-lib": "inline" });
-execFileSync("tar", ["-xzf", artifact, "-C", unpack]);
-const root = join(unpack, "package");
+const root = await unpackPlugin(artifact, at("unpack"));
 const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(pkg.dependencies["inline-lib"], undefined);
 assert.equal(pkg.dependencies["external-lib"], "1.0.0");
-const doc = parse(await readFile(join(root, "jr.yaml"), "utf8"));
-assert.deepEqual(Object.keys(doc.exports.actions), ["first"]);
-assert.deepEqual(Object.keys(doc.exports.cli), []);
+const definition = await readProjectDefinition(join(root, "jr.yaml"));
+assert.deepEqual(Object.keys(definition.actions), ["first"]);
+assert.deepEqual(Object.keys(definition.cli), []);
 const cliArchive = at("cli.tgz");
-const onlyCli = await packPlugin(await readProjectDefinition(join(author, "jr.yaml")), [cliArchive], { entries: { cli: ["tool"] } });
+const onlyCli = await pack(author, cliArchive, { entries: { cli: ["tool"] } });
 assert.deepEqual(onlyCli.entries, { cli: ["tool"], actions: [] });
-const cliUnpack = at("cli-unpack");
-await mkdir(cliUnpack);
-execFileSync("tar", ["-xzf", cliArchive, "-C", cliUnpack]);
-const cliDoc = parse(await readFile(join(cliUnpack, "package", "jr.yaml"), "utf8"));
-assert.deepEqual(Object.keys(cliDoc.exports.actions), []);
-assert.deepEqual(Object.keys(cliDoc.exports.cli), ["tool"]);
-assert.equal(cliDoc.plugins.first, "./act.js#first");
-await mkdir(join(author, "node_modules", "undeclared-lib"));
-await writeFile(join(author, "node_modules", "undeclared-lib", "package.json"), JSON.stringify({ name: "undeclared-lib", version: "1.0.0", type: "module", main: "index.js" }));
-await writeFile(join(author, "node_modules", "undeclared-lib", "index.js"), 'export default "wrong";');
+const cliRoot = await unpackPlugin(cliArchive, at("cli-unpack"));
+const cliDefinition = await readProjectDefinition(join(cliRoot, "jr.yaml"));
+assert.deepEqual(Object.keys(cliDefinition.actions), []);
+await writeLibrary(join(installed, "undeclared-lib"), "undeclared-lib", "wrong");
 await writeFile(join(author, "act.js"), 'import a from "inline-lib"; import b from "undeclared-lib"; export const first = () => a + b; export const second = () => "second";');
-await assert.rejects(packPlugin(await readProjectDefinition(join(author, "jr.yaml")), [at("undeclared.tgz")], { packages: { "inline-lib": "inline" } }), /声明运行依赖 undeclared-lib/);
+const inlineLibrary = { packages: { "inline-lib": "inline" } } satisfies PackOptions;
+await rejectsWithoutPackage(author, at("undeclared.tgz"), /声明运行依赖 undeclared-lib/, inlineLibrary);
+await writeFile(join(author, "act.js"), 'import a from "inline-lib"; import b from "./node_modules/external-lib/index.js"; export const first = () => a + b; export const second = () => "second";');
+await rejectsWithoutPackage(author, at("relative-dependency.tgz"), /external-lib.*请用包名导入/, inlineLibrary);
 await mkdir(join(author, "lib"));
 await writeFile(join(author, "lib", "impl.js"), 'export default new URL("./data.txt", import.meta.url).href;');
-const originalPkg = await readFile(join(author, "package.json"), "utf8");
-const withLib = JSON.parse(originalPkg);
-withLib.files.push("lib");
-await writeFile(join(author, "package.json"), JSON.stringify(withLib));
+const withLib = { ...authorPackage, files: [...authorPackage.files, "lib"] };
+await writeJson(join(author, "package.json"), withLib);
 await writeFile(join(author, "act.js"), 'import a from "inline-lib"; import b from "./lib/impl.js"; export const first = () => a + b; export const second = () => "second";');
-await assert.rejects(packPlugin(await readProjectDefinition(join(author, "jr.yaml")), [at("moved.tgz")], { packages: { "inline-lib": "inline" } }), /impl\.js.*import\.meta/);
+await rejectsWithoutPackage(author, at("moved.tgz"), /impl\.js.*import\.meta/, inlineLibrary);
 // 外置包名相同，不代表内联依赖所引用的实例可以改由消费方解析。
-const nested = join(author, "node_modules", "inline-lib");
-await mkdir(join(nested, "node_modules", "external-lib"), { recursive: true });
-await writeJson(join(nested, "package.json"), { name: "inline-lib", version: "1.0.0", type: "module", main: "index.js",
+await writeLibrary(join(inlineSource, "node_modules", "external-lib"), "external-lib", "nested", "2.0.0");
+await writeJson(join(inlineSource, "package.json"), { name: "inline-lib", version: "1.0.0", type: "module", main: "index.js",
   dependencies: { "external-lib": "2.0.0" } });
-await writeJson(join(nested, "node_modules", "external-lib", "package.json"), { name: "external-lib", version: "2.0.0", type: "module", main: "index.js" });
-await writeFile(join(nested, "node_modules", "external-lib", "index.js"), 'export default "nested";');
-await writeFile(join(nested, "index.js"), 'export { default } from "external-lib";');
+await writeFile(join(inlineSource, "index.js"), 'export { default } from "external-lib";');
 await writeFile(join(author, "act.js"), code);
 await rejectsWithoutPackage(author, at("wrong-external-instance.tgz"), /inline-lib.*无法保留外置依赖 external-lib/,
   { packages: { "inline-lib": "inline", "external-lib": "external" }, entries: { actions: ["first"] } });
-await writeFile(join(nested, "index.js"), 'export default "inside";');
+await writeLibrary(inlineSource, "inline-lib", "inside");
 // 只有内联才触发转换；原本能直接运行的 CJS 不应固化打包暂存目录。
 await writeJson(join(author, "package.json"), { ...withLib, files: ["jr.yaml", "act.cjs", "data.cjs"] });
-const authorDoc = await readFile(join(author, "jr.yaml"), "utf8");
 await writeJson(join(author, "jr.yaml"), { exports: { actions: { first: "./act.cjs" } } });
 await writeFile(join(author, "act.cjs"), 'const a = require("inline-lib"); module.exports = () => [a, require.resolve("./data.cjs")];');
 await writeFile(join(author, "data.cjs"), "module.exports = 1;");
 await rejectsWithoutPackage(author, at("resolved-temp-path.tgz"), /合并后无法保留 require\.resolve/,
-  { packages: { "inline-lib": "inline" } });
-await writeFile(join(author, "jr.yaml"), authorDoc);
-await writeFile(join(author, "package.json"), originalPkg);
-await writeFile(join(author, "act.js"), code);
-await mkdir(join(root, "node_modules", "external-lib"), { recursive: true });
-await writeFile(join(root, "node_modules", "external-lib", "package.json"), JSON.stringify({ name: "external-lib", type: "module", main: "index.js" }));
-await writeFile(join(root, "node_modules", "external-lib", "index.js"), 'export default "consumer";');
+  inlineLibrary);
+await writeJson(join(author, "package.json"), { ...withLib, files: ["jr.yaml", "act.cts"] });
+await writeJson(join(author, "jr.yaml"), { exports: { actions: { first: "./act.cts" } } });
+await writeFile(join(author, "act.cts"), 'module.exports = (): string => require.resolve("external-lib");');
+const resolveArchive = at("external-resolve.tgz");
+await pack(author, resolveArchive);
+const resolveRoot = await unpackPlugin(resolveArchive, at("unpacked-resolve"));
+for (const consumer of [root, cliRoot, resolveRoot]) {
+  await writeLibrary(join(consumer, "node_modules", "external-lib"), "external-lib", "consumer");
+}
+await writeLibrary(join(cliRoot, "node_modules", "inline-lib"), "inline-lib", "external");
 await rename(author, at("retired"));
-const entry = doc.exports.actions.first.split("#")[0];
-const loaded = await import(join(root, entry));
-assert.equal(loaded.first(), "inside:consumer");
+await rename(inlineSource, at("retired-inline-source"));
+await runFirst(root, "inside:consumer");
+const command = invoke(cliRoot, "tool", "run");
+assert.equal(command.status, 0, command.stderr);
+assert.equal(command.stdout.trim(), "external:consumer");
+await runFirst(resolveRoot, await realpath(join(resolveRoot, "node_modules", "external-lib", "index.js")));
 // 可选引用未安装时仍保留原声明；非可选引用继续严格失败。
 const optional = at("optional");
 await mkdir(optional);
@@ -116,19 +132,16 @@ const optionalDoc = { name: "fixture-optional", plugins: { extra: { package: "fi
 await writeFile(join(optional, "jr.yaml"), JSON.stringify(optionalDoc));
 await writeFile(join(optional, "act.js"), 'export const first = () => "ok";');
 const optionalFile = at("optional.tgz");
-await packPlugin(await readProjectDefinition(join(optional, "jr.yaml")), [optionalFile]);
-const optionalUnpack = at("optional-unpack");
-await mkdir(optionalUnpack);
-execFileSync("tar", ["-xzf", optionalFile, "-C", optionalUnpack]);
-const optionalManifest = parse(await readFile(join(optionalUnpack, "package", "jr.yaml"), "utf8"));
-assert.deepEqual(optionalManifest.plugins.extra, { package: "fixture-missing", optional: true });
+await pack(optional, optionalFile);
+const optionalRoot = await unpackPlugin(optionalFile, at("optional-unpack"));
+const optionalManifest = await readProjectDefinition(join(optionalRoot, "jr.yaml"));
+assert.deepEqual(optionalManifest.refs.extra, { package: "fixture-missing", optional: true });
 await writeFile(join(optional, "jr.yaml"), JSON.stringify({ ...optionalDoc, plugins: { extra: { package: "fixture-missing" } } }));
-await assert.rejects(packPlugin(await readProjectDefinition(join(optional, "jr.yaml")), [at("required.tgz")]), /fixture-missing.*未安装/);
+await rejectsWithoutPackage(optional, at("required.tgz"), /fixture-missing.*未安装/);
 
 // 选中的固定请求通过回调引用两个内部动作；无关动作和依赖均缺件。
-const partial = at("partial"), partialUnpack = at("partial-unpack");
+const partial = at("partial");
 await mkdir(partial);
-await mkdir(partialUnpack);
 await writeFile(join(partial, "package.json"), JSON.stringify({ name: "fixture-partial", version: "1.0.0", type: "module",
   dependencies: { "fixture-unused": "1.0.0" } }));
 await writeFile(join(partial, "jr.yaml"), `name: fixture-partial
@@ -136,9 +149,7 @@ plugins:
   unused: {package: fixture-unused}
 exports:
   cli:
-    tool:
-      commands:
-        run: ./flow.yaml
+    tool run: ./flow.yaml
   actions:
     worker:
       module: ./worker.mjs
@@ -150,20 +161,17 @@ await writeFile(join(partial, "flow.yaml"), 'run: {$worker: {via: {$finish: {}}}
 await writeFile(join(partial, "worker.mjs"), 'export default async (input, ctx) => ctx.call(input.via, "payload");');
 await writeFile(join(partial, "finish.mjs"), 'export default input => "done:" + input;');
 const partialFile = at("partial.tgz");
-await packPlugin(await readProjectDefinition(join(partial, "jr.yaml")), [partialFile], { entries: { cli: ["tool"] } });
-execFileSync("tar", ["-xzf", partialFile, "-C", partialUnpack]);
-const partialRoot = join(partialUnpack, "package");
-const partialDoc = parse(await readFile(join(partialRoot, "jr.yaml"), "utf8"));
-assert.deepEqual(Object.keys(partialDoc.plugins).sort(), ["finish", "worker"]);
-assert.equal(execFileSync(process.execPath, [cli, "tool", "run"],
-  { cwd: partialRoot, encoding: "utf8", env: process.env }).trim(), "done:payload");
+const requested = { entries: { cli: ["tool"] } };
+await pack(partial, partialFile, requested);
+const partialRoot = await unpackPlugin(partialFile, at("partial-unpack"));
+const partialRun = invoke(partialRoot, "tool", "run");
+assert.equal(partialRun.status, 0, partialRun.stderr);
+assert.equal(partialRun.stdout.trim(), "done:payload");
 await rename(join(partial, "finish.mjs"), join(partial, "not-packed.txt"));
-await assert.rejects(packPlugin(await readProjectDefinition(join(partial, "jr.yaml")), [at("partial-broken.tgz")],
-  { entries: { cli: ["tool"] } }), /缺少.*finish\.mjs/);
+await rejectsWithoutPackage(partial, at("partial-broken.tgz"), /缺少.*finish\.mjs/, requested);
 await rename(join(partial, "not-packed.txt"), join(partial, "finish.mjs"));
 await writeFile(join(partial, "flow.yaml"), 'run: {$unused.action: {}}\n');
-await assert.rejects(packPlugin(await readProjectDefinition(join(partial, "jr.yaml")), [at("partial-dependency.tgz")],
-  { entries: { cli: ["tool"] } }), /fixture-unused.*未安装/);
+await rejectsWithoutPackage(partial, at("partial-dependency.tgz"), /fixture-unused.*未安装/, requested);
 
 // 同一压缩包可被两个项目挂载；缺席只在实际请求回调时失败，不能当成直接调用。
 const callback = at("callback");
@@ -184,15 +192,15 @@ await writeFile(join(callback, "worker.mjs"), 'export default (input, ctx) => in
 await writeFile(join(callback, "cached.yaml"), 'run: {$worker: {via: {$refresh.go: {}}}}');
 await writeFile(join(callback, "fresh.yaml"), 'run: {$worker: {fresh: true, via: {$refresh.go: {}}}}');
 const callbackFile = at("callback.tgz"), defaultCallbackFile = at("default-callback.tgz");
-await packPlugin(await readProjectDefinition(join(callback, "jr.yaml")), [defaultCallbackFile]);
+await pack(callback, defaultCallbackFile);
 const defaultCallback = await unpackPlugin(defaultCallbackFile, at("unpacked-default-callback"));
 assert.deepEqual(parse(await readFile(join(defaultCallback, "jr.yaml"), "utf8")).plugins.refresh,
   { package: "fixture-refresh", optional: true });
-await packPlugin(await readProjectDefinition(join(callback, "jr.yaml")), [callbackFile], { entries: { cli: ["tool"] } });
+await pack(callback, callbackFile, requested);
 await writeFile(join(callback, "fresh.yaml"), 'run: {$refresh.go: {}}');
 await rejectsWithoutPackage(callback, at("optional-direct.tgz"), /refresh.go.*未安装/);
 await writeFile(join(callback, "fresh.yaml"), 'run: {$worker: {ordinary: {$refresh.go: {}}, via: {$refresh.go: {}}}}');
-await rejectsWithoutPackage(callback, at("optional-slot.tgz"), /refresh.go.*未安装/, { entries: { cli: ["tool"] } });
+await rejectsWithoutPackage(callback, at("optional-slot.tgz"), /refresh.go.*未安装/, requested);
 await rename(callback, at("retired-callback"));
 for (const installed of [false, true]) {
   const consumer = at("consumer-" + installed);
@@ -244,14 +252,13 @@ await writeJson(join(child, "jr.yaml"), {
 await writeFile(join(child, "ok.mjs"), 'export default () => "ok";');
 await writeFile(join(child, "snippet.mjs"), 'export default () => "snippet";');
 await writeFile(join(child, "public.ts"), 'export default (): string => "converted";');
-const requested = { entries: { cli: ["tool"] } };
 await rejectsWithoutPackage(mount, at("missing-child-export.tgz"), /插件包缺少 .*lib[/\\]bad.mjs/, requested);
 await writeFile(join(child, "bad.mjs"), 'export default () => "other";');
 await rejectsWithoutPackage(mount, at("missing-mounted-fragment.tgz"), /插件包缺少 .*lib[/\\]snippet.mjs/, requested);
 mountPkg.files.push("lib/snippet.mjs");
 await writeJson(join(mount, "package.json"), mountPkg);
 const mountFile = at("mount.tgz");
-await packPlugin(await readProjectDefinition(join(mount, "jr.yaml")), [mountFile], requested);
+await pack(mount, mountFile, requested);
 const mounted = await unpackPlugin(mountFile, at("unpacked-mount"));
 await rename(mount, at("retired-mount"));
 const childDoc = parse(await readFile(join(mounted, "lib", "jr.yaml"), "utf8"));

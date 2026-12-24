@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { readManifest, text } from "./config.ts";
+import { readDocument, readManifest, text } from "./config.ts";
 import { defaultActionName, dependencies } from "./install-release.ts";
 import { object, type Json } from "./model.ts";
 import { readQuotas } from "./request.ts";
@@ -32,7 +32,30 @@ function table(value: Json | undefined, at: string): Record<string, Json> {
 // 选版得到的原文可直接传入，避免重读或对同一份声明二次展开。
 export async function readProjectDefinition(path: string, raw?: Json) {
   const file = resolve(path);
+  return projectDefinition(file, table(await readManifest(file, raw), file));
+}
+
+// 只处理交付副本。先移除作者专用引用，避免为它们收集文件；再处理根级合并引入的字段。
+export async function readDeliveryDefinition(path: string) {
+  const file = resolve(path);
+  const raw = table(await readDocument(file), file);
+  const stripped = stripAuthorFields(raw);
   const doc = table(await readManifest(file, raw), file);
+  const expanded = stripAuthorFields(doc);
+  const definition = projectDefinition(file, doc);
+  // 仅当作者字段来自根级展开时才需要写回展开结果；挂载片段仍按原始 defs 取用。
+  const delivered = expanded ? { ...doc, ...(raw.defs === undefined ? {} : { defs: raw.defs }) } : raw;
+  return { raw: delivered, definition, stripped: stripped || expanded };
+}
+
+function stripAuthorFields(doc: Record<string, Json>) {
+  if (!Object.hasOwn(doc, "commands") && !Object.hasOwn(doc, "devPlugins")) return false;
+  delete doc.commands;
+  delete doc.devPlugins;
+  return true;
+}
+
+function projectDefinition(file: string, doc: Record<string, Json>) {
   const name = doc.name === undefined ? basename(dirname(file)) : text(doc.name, file + " name");
   const version = doc.version === undefined ? "local" : text(doc.version, file + " version");
   const description = doc.description === undefined ? "" : text(doc.description, file + " description");

@@ -45,13 +45,13 @@ test("只收声明的项目文件和校验过的 JR，保留版本及无服务�
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
-test("交付清单只保留运行入口，包内子项目也不依赖作者命令或开发绑定", async () => {
+test("应用与子项目去掉作者字段，保留合并得到的运行命令树", async () => {
   const f = await fixture();
   try {
     const authorOnly = { commands: { build: "./build.yaml" }, devPlugins: { compile: "./tools.mjs" } };
     const cli = { greet: { commands: { hello: "./hello.mjs" } } };
     await mkdir(join(f.project, "child"));
-    await writeFile(join(f.project, "child/jr.yaml"), JSON.stringify({ ...authorOnly, exports: { cli } }));
+    await writeFile(join(f.project, "child/jr.yaml"), JSON.stringify({ $merge: [authorOnly, { exports: { cli } }] }));
     await writeFile(join(f.project, "child/hello.mjs"), "export default () => 42;");
     const file = join(f.project, "jr.yaml");
     const app = { name: "sample", version: "1.2.3", plugins: { tool: "./child/jr.yaml" } };
@@ -60,7 +60,9 @@ test("交付清单只保留运行入口，包内子项目也不依赖作者命�
     await collectBundle(f.stage, f);
     assert.equal(await readFile(file, "utf8"), original);
     assert.deepEqual(parse(await readFile(join(f.stage, "project/jr.yaml"), "utf8")), app);
-    assert.deepEqual(parse(await readFile(join(f.stage, "project/child/jr.yaml"), "utf8")), { exports: { cli } });
+    const delivered = await readProjectDefinition(join(f.stage, "project/child/jr.yaml"));
+    assert.deepEqual(delivered.doc, { exports: { cli } });
+    assert.equal(await readFile(join(f.stage, "project/child/hello.mjs"), "utf8"), "export default () => 42;");
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 

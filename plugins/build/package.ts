@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtempDisposable, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, readFile, realpath, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
@@ -11,9 +11,9 @@ import { bindingOptions, moduleParts, readDocument, text } from "../../src/confi
 import { selectCommands } from "../../src/command-selection.ts";
 import { checkRuntime, exactVersion, isPackageRef, type ProjectRef } from "../../src/install-release.ts";
 import { findProjectSource } from "../../src/install.ts";
-import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
+import { readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
-import { object, type Binding, type Json } from "../../src/model.ts";
+import { isStringArray, object, type Binding, type Json } from "../../src/model.ts";
 import { packageName } from "../../src/package-name.ts";
 import { resolvePackage, type PackageTables } from "../../src/package-project.ts";
 import { runPnpm } from "../../src/pnpm.ts";
@@ -23,7 +23,7 @@ import { prepareRequest } from "../../src/request.ts";
 import { commandTarget } from "../../src/structured.ts";
 import { isInlineCommand } from "../cli/tree.ts";
 import { readSettingsDeclaration } from "../declarations/settings.ts";
-import { checkLoads, compile } from "./compile.ts";
+import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
 import { stageResources } from "./resources.ts";
 
@@ -78,29 +78,31 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
   const packed = await readDocument(join(root, "package.json"));
   if (!object(packed) || packed.name !== name || packed.version !== pkg.version) throw new Error(manifest + "：打包后名称或版本不一致");
   const dependencies = [packed.dependencies, packed.optionalDependencies];
-  const tables: PackageTables = new Map();
-  const inline = new Set<string>();
-  const inlineRoots = new Map<string, string>();
-  for (const [id, choice] of Object.entries(options.packages ?? {})) {
-    packageName(id, "packages");
-    if (choice !== "inline" && choice !== "external") throw new Error("packages." + id + "：需要 inline 或 external");
-    if (!dependencies.some(group => object(group) && typeof group[id] === "string")) throw new Error(manifest + "：未声明运行依赖 " + id);
-    if (choice === "inline") {
-      inlineRoots.set(id, (await resolvePackage(project.file, id, tables)).root);
-      inline.add(id);
-    }
-  }
-  const externals = inline.size ? [...new Set([packed.dependencies, packed.optionalDependencies, packed.peerDependencies, packed.devDependencies]
-    .flatMap(group => object(group) ? Object.keys(group) : []).filter(id => !inline.has(id)))] : undefined;
-  if (inline.size) await symlink(join(base, "node_modules"), join(root, "node_modules"), "dir");
-
   function dependency(spec: string) {
     const id = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
     if (!dependencies.some(group =>
       object(group) && Object.hasOwn(group, id) && typeof group[id] === "string" && group[id].trim())) {
-      throw new Error(manifest + "：请在 dependencies 中声明运行依赖 " + id);
+      throw new Error(manifest + "：请在 dependencies 或 optionalDependencies 中声明运行依赖 " + id);
     }
     return id;
+  }
+
+  const tables: PackageTables = new Map();
+  const inlineRoots = new Map<string, string>();
+  for (const [id, choice] of Object.entries(options.packages ?? {})) {
+    packageName(id, "packages");
+    if (choice !== "inline" && choice !== "external") throw new Error("packages." + id + "：需要 inline 或 external");
+    dependency(id);
+    if (choice === "inline") inlineRoots.set(id, (await resolvePackage(project.file, id, tables)).root);
+  }
+  const externals = inlineRoots.size ? [...new Set([...dependencies, packed.peerDependencies, packed.devDependencies]
+    .flatMap(group => object(group) ? Object.keys(group) : []).filter(id => !inlineRoots.has(id)))] : undefined;
+  const installed = join(base, "node_modules");
+  const stagedModules = join(root, "node_modules");
+  let installedRoot: string | undefined;
+  if (externals !== undefined) {
+    installedRoot = await realpath(installed);
+    await symlink(installed, stagedModules, process.platform === "win32" ? "junction" : "dir");
   }
 
   async function included(from: string, path: string) {
@@ -182,8 +184,8 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
 
   // 点名发现命令，并按请求展开器实际识别的动作、槽位和回调闭包保留声明。
   // JS 在运行时构造的动作名不在静态请求中，不能据此推测其他声明会被调用。
-  async function selectedBindings(cliNames: string[], actionNames: string[]) {
-    const keep = new Set<string>();
+  async function selectedBindings(cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
+    const keep = new Set(imports);
     const visited = new Set<string>();
     const requests = new Set<string>();
     async function request(path: string) {
@@ -208,10 +210,11 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
       requireAvailable(binding.settings, name, project.file);
       await retain(binding);
     }
-    for (const alias of selectCommands(project, new Set(cliNames)).imports.keys()) keep.add(alias);
     for (const name of actionNames) await action(name);
     for (const name of cliNames) {
-      for (const entry of await listProject(project, undefined, name, "cli")) {
+      const entries = await listProject(project, undefined, name, "cli");
+      if (!entries.length) throw new Error("entries.cli：未知入口 " + name);
+      for (const entry of entries) {
         if (entry.kind !== "cli") continue;
         if (!entry.tree) {
           const path = relative(base, entry.entry);
@@ -236,6 +239,10 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
   const projectPackages = new Set<string>();
   const inlined = new Set<string>();
   const deliveredEntries: { cli: string[]; actions: string[] } = { cli: [], actions: [] };
+  function localInput(path: string) {
+    const local = relativeWithin(root, resolve(root, path));
+    return local !== undefined && !local.split(sep).includes("node_modules");
+  }
   async function prepareModule(source: string) {
     const known = modules.get(source);
     if (known) return known;
@@ -244,37 +251,42 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
     const info = await compile(root, source, target, original, "package", externals);
     let moduleInlined = false;
     const localInputs: string[] = [];
-    const localInput = (path: string) => relativeWithin(root, resolve(root, path)) !== undefined
-      && !path.split(/[\\/]/).includes("node_modules");
-    for (const edge of info.bundledImports) {
-      if (!localInput(edge.from)) continue;
-      const id = dependency(edge.spec);
+    const actualInputs = new Map<string, string>();
+    for (const { from, spec, to } of info.bundledImports) {
+      if (!localInput(from) || localInput(to)) continue;
+      if (/^(?:[./\\]|[a-z]:)/i.test(spec)) {
+        throw new Error(original + "：" + from + " 引用了包外文件 " + spec + "，请用包名导入已声明的内联依赖");
+      }
+      const id = dependency(spec);
       const expected = inlineRoots.get(id);
       if (!expected) throw new Error(original + "：未选择内联的依赖被编入 " + id);
-      if (relativeWithin(expected, await realpath(resolve(root, edge.to))) === undefined) {
-        throw new Error(original + "：" + edge.from + " 编入的 " + id + " 不是声明的直接依赖实例");
+      const actual = actualInputs.get(to) ?? await realpath(resolve(root, to));
+      if (relativeWithin(expected, actual) === undefined) {
+        throw new Error(original + "：" + from + " 编入的 " + id + " 不是声明的直接依赖实例");
       }
+      actualInputs.set(to, actual);
     }
     for (const path of info.inputs) {
-      const absolute = resolve(root, path);
-      if (!localInput(path)) {
-        if (!inline.size) throw new Error(original + "：模块依赖越出插件包：" + path);
-        const actual = await realpath(absolute);
-        const modulesRoot = await realpath(join(base, "node_modules"));
-        if (!relativeWithin(modulesRoot, actual)) throw new Error(original + "：内联依赖越出 node_modules：" + path);
-        for (const [id, dependencyRoot] of inlineRoots) if (relativeWithin(dependencyRoot, actual) !== undefined) {
-          inlined.add(id);
-          moduleInlined = true;
-        }
-        await checkLoads(actual, true);
+      if (localInput(path)) {
+        localInputs.push(await included(root, path));
         continue;
       }
-      const file = await included(root, path);
-      localInputs.push(file);
+      if (!installedRoot) throw new Error(original + "：模块依赖越出插件包：" + path);
+      const actual = actualInputs.get(path) ?? await realpath(resolve(root, path));
+      let fromInline = false;
+      for (const [id, dependencyRoot] of inlineRoots) if (relativeWithin(dependencyRoot, actual) !== undefined) {
+        inlined.add(id);
+        fromInline = true;
+      }
+      if (fromInline) moduleInlined = true;
+      else if (relativeWithin(installedRoot, actual) === undefined) {
+        throw new Error(original + "：内联依赖越出已核对的依赖目录：" + path);
+      }
+      inputs.set(actual, true);
     }
     const merged = info.convert || moduleInlined;
+    if (moduleInlined) checkBundledResolve(original, info.bundledResolve);
     if (merged) {
-      if (info.resolveCall) throw new Error(original + "：" + info.resolveCall + " 合并后无法保留 require.resolve 的路径");
       for (const { from, spec } of info.externalImports) {
         // 把内联库的外部导入挪到插件入口会改用消费方解析，可能静默换成同名的其他实例。
         if (!localInput(from)) throw new Error(original + "：" + from + " 内联后无法保留外置依赖 " + spec + " 的解析位置");
@@ -297,48 +309,42 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
 
   const seen = new Set<string>();
   const commandChecks = new Map<string, (target: string, mounted: boolean) => Promise<string>>();
-  function stripAuthorFields(doc: Json) {
-    let stripped = false;
-    if (object(doc)) for (const field of ["commands", "devPlugins"]) if (Object.hasOwn(doc, field)) {
-      delete doc[field];
-      stripped = true;
+  function entryNames(kind: "cli" | "actions", value: unknown) {
+    if (!isStringArray(value) || new Set(value).size !== value.length) {
+      throw new Error("entries." + kind + "：需要不重复的入口名数组");
     }
-    return stripped;
+    return new Set(value);
   }
   async function prepare(file: string) {
     if (seen.has(file)) return;
     seen.add(file);
-    const raw = await readDocument(file);
+    const { raw, definition, stripped } = await readDeliveryDefinition(file);
     const primary = file === join(root, "jr.yaml");
-    let rewrite = stripAuthorFields(raw) || primary && options.entries !== undefined;
-    const definition = await readProjectDefinition(file, raw);
-    const { doc, refs, plugins, actions, cli, limits } = definition;
-    // 顶层引用也可能展开出作者字段。
-    rewrite = stripAuthorFields(doc) || rewrite;
+    let rewrite = stripped;
+    const { doc, refs, plugins, actions, limits } = definition;
     if (primary && options.entries) {
       if (!object(doc.exports)) throw new Error(project.file + "：选择入口需要显式 exports");
-      for (const [kind, selected, table] of [["cli", options.entries.cli ?? [], cli], ["actions", options.entries.actions ?? [], actions]] as const) {
-        if (!Array.isArray(selected) || selected.some(name => typeof name !== "string") || new Set(selected).size !== selected.length) throw new Error("entries." + kind + "：需要不重复的入口名数组");
-        for (const name of selected) if (!Object.hasOwn(table, name)) throw new Error("entries." + kind + "：未知入口 " + name);
-      }
-      const keep = await selectedBindings(options.entries.cli ?? [], options.entries.actions ?? []);
-      for (const [kind, selected, table] of [["cli", options.entries.cli ?? [], cli], ["actions", options.entries.actions ?? [], actions]] as const) {
-        for (const name of Object.keys(table)) if (!selected.includes(name)) {
-          if (kind === "actions" && keep.has(name)) {
-            if (Object.hasOwn(plugins, name)) throw new Error("entries.actions：内部动作名称冲突 " + name);
-            plugins[name] = table[name];
-            if (!object(doc.plugins)) doc.plugins = plugins;
-          }
-          delete table[name];
+      const cliNames = entryNames("cli", options.entries.cli ?? []);
+      const actionNames = entryNames("actions", options.entries.actions ?? []);
+      for (const name of actionNames) if (!Object.hasOwn(actions, name)) throw new Error("entries.actions：未知入口 " + name);
+      const selected = selectCommands(definition, cliNames);
+      const keep = await selectedBindings(cliNames, actionNames, selected.imports.keys());
+      definition.cli = doc.exports.cli = selected.cli;
+      for (const name of Object.keys(actions)) if (!actionNames.has(name)) {
+        if (keep.has(name)) {
+          if (Object.hasOwn(plugins, name)) throw new Error("entries.actions：内部动作名称冲突 " + name);
+          plugins[name] = actions[name];
+          if (!object(doc.plugins)) doc.plugins = plugins;
         }
+        delete actions[name];
       }
       for (const name of Object.keys(plugins)) if (!keep.has(name)) {
         delete plugins[name];
         delete refs[name];
       }
-      if (definition.defaultCli && !Object.hasOwn(cli, definition.defaultCli)) { delete doc.defaultCli; definition.defaultCli = undefined; }
+      if (definition.defaultCli && !cliNames.has(definition.defaultCli)) { delete doc.defaultCli; definition.defaultCli = undefined; }
       if (definition.defaultAction && !Object.hasOwn(actions, definition.defaultAction)) { delete doc.defaultAction; definition.defaultAction = undefined; }
-      changed = true;
+      rewrite = true;
     }
     serviceEntries(doc, file);
     const folder = dirname(file);
@@ -346,7 +352,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
     // 只在检查时把包引用定位到作者安装的直接依赖，不将绝对路径写回交付声明。
     for (const [alias, ref] of Object.entries(refs)) {
       if (isPackageRef(ref)) {
-        if (inline.has(ref.package)) throw new Error(author + " plugins." + alias + "：JR 项目引用不能内联 " + ref.package);
+        if (inlineRoots.has(ref.package)) throw new Error(author + " plugins." + alias + "：JR 项目引用不能内联 " + ref.package);
         projectPackages.add(ref.package);
         dependency(ref.package);
         const found = await packageSource(definition, alias, ref);
@@ -453,7 +459,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
         if (next !== target) paths.set(normalize(target), next);
       }
     }
-    if (paths.size) rewriteCommands(cli, paths);
+    if (paths.size) rewriteCommands(definition.cli, paths);
     if (rewrite) {
       // 内部片段挂载仍从原提供方按指针读取。只展开运行清单，不丢掉这些源码片段。
       await writeFile(file, stringify(!primary && object(raw) && Object.hasOwn(raw, "defs") ? { ...doc, defs: raw.defs } : doc));
@@ -463,7 +469,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
   await prepare(await included(root, "jr.yaml"));
   for (const [file, moved] of inputs) await checkLoads(file, moved);
   for (const id of packages) await resolvePackage(project.file, id, tables);
-  if (inline.size) await rm(join(root, "node_modules"));
+  if (externals !== undefined) await unlink(stagedModules);
   if (inlined.size) {
     for (const id of inlined) for (const group of dependencies) if (object(group)) delete group[id];
     await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");

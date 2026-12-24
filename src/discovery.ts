@@ -5,7 +5,7 @@ import { describe, projectDetails, publishedEntries, summary } from "../plugins/
 import { checkDirectory, regularFile } from "./artifact-store.ts";
 import { text } from "./config.ts";
 import { publicAction, readDescription, selectedTarget } from "./descriptions.ts";
-import { selectProject } from "./install.ts";
+import { findProjectSource, selectProject, type ResolvedProject } from "./install.ts";
 import { isPackageRef, projectName, sameLocation, type Pin } from "./install-release.ts";
 import { home, sourceProjects } from "./install-sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
@@ -30,7 +30,10 @@ export function hasOwnCommands(project: ProjectDefinition) {
 
 export async function dependencyCommands(project: ProjectDefinition, alias: string, target?: string) {
   if (!Object.hasOwn(project.refs, alias)) throw new Error(project.file + "：找不到项目依赖：" + alias);
-  const source = await selectProject(project.file, alias, project.refs[alias]);
+  return sourceCommands(await selectProject(project.file, alias, project.refs[alias]), target);
+}
+
+async function sourceCommands(source: ResolvedProject, target?: string) {
   const dependency = await readProjectDefinition(source.file, source.doc);
   return (await listProject(dependency, undefined, target, "cli")).filter(entry => entry.kind === "cli");
 }
@@ -45,8 +48,10 @@ export async function discoverEntries(file?: ProjectDefinition | string, version
   if (!project || kind === "action") return { entries: [] };
   // 全局工具使用公开命令名。按声明选取源码或锁定的制品，不能只枚举锁里的发行项。
   const commands = new Map<string, ProjectEntry>();
-  for (const alias of Object.keys(project.refs)) {
-    for (const entry of await dependencyCommands(project, alias, target)) {
+  for (const [alias, ref] of Object.entries(project.refs)) {
+    const selected = await findProjectSource(project.file, alias, ref);
+    if (!selected) continue;
+    for (const entry of await sourceCommands(selected, target)) {
       if (commands.has(entry.name)) throw new Error(project.file + "：全局命令重名 " + entry.name);
       commands.set(entry.name, entry);
     }
@@ -75,7 +80,8 @@ async function installedProjects(file?: string, name?: string) {
     const byAlias = name !== undefined && Object.hasOwn(owner.refs, name);
     for (const [alias, ref] of Object.entries(owner.refs)) {
       if (byAlias && name !== alias) continue;
-      const selected = await selectProject(owner.file, alias, ref);
+      const selected = name === alias ? await selectProject(owner.file, alias, ref) : await findProjectSource(owner.file, alias, ref);
+      if (!selected) continue;
       const directory = dirname(selected.file);
       if (selected.pin) {
         const pin = selected.pin;

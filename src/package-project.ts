@@ -28,7 +28,7 @@ export async function packageDependencies(directory: string): Promise<Map<string
 export type PackageTables = Map<string, ReadonlyMap<string, string>>;
 
 // 不走包的 main 或 exports：纯清单包可以没有 JS 入口，也不必导出 package.json。
-export async function resolvePackage(projectFile: string, name: string, tables?: PackageTables) {
+async function findPackage(projectFile: string, name: string, usage: "node" | "binding", tables?: PackageTables) {
   packageName(name, projectFile + " package");
   const base = await realpath(dirname(resolve(projectFile)));
   let dependencies = tables?.get(base);
@@ -38,14 +38,28 @@ export async function resolvePackage(projectFile: string, name: string, tables?:
   }
   if (!dependencies.has(name)) throw new Error(join(base, "package.json") + "：未声明直接依赖 " + name);
 
-  // 工作区成员和 link: 依赖优先使用各自目录的链接。pnpm 虚拟仓把依赖放在包的同级；
-  // 不能继续向任意祖先或 NODE_PATH 回退，否则缺件时可能选中另一使用方的版本。
+  // 普通 Node 导入（含 peer）可用同级包。JR 动作只认提供方自身安装的依赖，
+  // 以及 pnpm 的 .pnpm/<单元>/node_modules 内为该提供方准备的同级链接。
   const parent = dirname(base);
   const modules = basename(parent).startsWith("@") ? dirname(parent) : parent;
-  const paths = [join(base, "node_modules", name)];
-  if (basename(modules) === "node_modules") paths.push(join(modules, name));
-  for (const path of paths) {
-    if (!await lstat(path).catch(absent)) continue;
+  const locations = [join(base, "node_modules")];
+  if (basename(modules) === "node_modules" && (usage === "node" || basename(dirname(dirname(modules))) === ".pnpm")) {
+    locations.push(modules);
+  }
+  for (const location of locations) {
+    const path = join(location, name);
+    if (!await lstat(path).catch(absent)) {
+      // ENOENT 也可能来自上级断链，不能把损坏的依赖目录当成缺包。
+      const parents = name.startsWith("@") ? [location, join(location, name.split("/")[0])] : [location];
+      for (const parent of parents) {
+        const info = await lstat(parent).catch(absent);
+        if (info?.isSymbolicLink() && !await realpath(parent).catch(absent)) {
+          throw new Error(parent + "：依赖链接已失效，请检查源码目录并运行 global-jr install --project .");
+        }
+        if (info && !info.isDirectory() && !info.isSymbolicLink()) throw new Error(parent + "：需要依赖目录");
+      }
+      continue;
+    }
     const root = await realpath(path).catch(absent);
     if (!root) throw new Error(path + "：依赖链接已失效，请检查源码目录并运行 global-jr install --project .");
     const file = join(root, "package.json");
@@ -54,12 +68,26 @@ export async function resolvePackage(projectFile: string, name: string, tables?:
     if (!object(pkg) || pkg.name !== name) throw new Error(file + "：包名与直接依赖 " + name + " 不符");
     return { root, packageVersion: typeof pkg.version === "string" ? pkg.version : undefined };
   }
-  throw new Error(base + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+  return undefined;
 }
 
-export async function resolvePackageProject(projectFile: string, name: string, tables?: PackageTables) {
-  const { root, packageVersion } = await resolvePackage(projectFile, name, tables);
+export async function resolvePackage(projectFile: string, name: string, tables?: PackageTables) {
+  const found = await findPackage(projectFile, name, "node", tables);
+  if (!found) throw new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+  return found;
+}
+
+export async function findPackageProject(projectFile: string, name: string, tables?: PackageTables) {
+  const found = await findPackage(projectFile, name, "binding", tables);
+  if (!found) return undefined;
+  const { root, packageVersion } = found;
   const file = join(root, "jr.yaml");
   if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 没有 JR 项目清单");
   return { file, packageVersion };
+}
+
+export async function resolvePackageProject(projectFile: string, name: string, tables?: PackageTables) {
+  const found = await findPackageProject(projectFile, name, tables);
+  if (!found) throw new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+  return found;
 }

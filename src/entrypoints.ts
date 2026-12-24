@@ -66,7 +66,7 @@ export async function executeAction({ registry, load, limits }: ActionSource, ac
   return execute(bindings, dispatch, (runtime, signal) => runtime.call(action, input, signal, bindings, { load, cli }));
 }
 
-type PreviewTask = Task & TaskRelations;
+type PreviewTask = Task & TaskRelations & { unverifiedCallbacks?: { action: string; alias: string; package: string }[] };
 
 export function executeBatch(batch: Batch): Promise<{ id: string; result: Json }[]>;
 export function executeBatch(batch: Batch, preview: true): Promise<PreviewTask[]>;
@@ -75,13 +75,15 @@ export async function executeBatch({ registry, limits, load, request: { tasks, s
   const dispatch = await localDispatch(registry, limits, schedule);
   const batchId = randomUUID();
   if (preview) {
-    preflight(tasks, registry);
+    const unverified = preflight(tasks, registry);
     const { relations, ...policy } = schedule ?? {};
     dispatch?.check(tasks, registry, batchId, policy);
-    if (!relations) return tasks;
+    if (!relations && !unverified.size) return tasks;
     return tasks.map(task => {
-      const waits = Object.hasOwn(relations, task.id) ? relations[task.id] : undefined;
-      return { ...task, dependsOn: waits?.dependsOn ?? [], observes: waits?.observes ?? [] };
+      const waits = relations && Object.hasOwn(relations, task.id) ? relations[task.id] : undefined;
+      const warnings = unverified.get(task.id);
+      return { ...task, ...(relations && { dependsOn: waits?.dependsOn ?? [], observes: waits?.observes ?? [] }),
+        ...(warnings?.length && { unverifiedCallbacks: warnings }) };
     });
   }
   return execute(registry, dispatch, (runtime, signal) => runtime.run(tasks, batchId, signal, schedule, registry, load));

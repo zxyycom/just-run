@@ -145,6 +145,9 @@ export interface Plugin {
 export interface Binding extends Contract {
   plugin: Plugin;
   version: string;
+  // 仅项目加载器使用：提供方声明的可选直接依赖尚未安装，导出契约未知。
+  unavailable?: { alias: string; package: string };
+  unverifiedCallbacks?: { action: string; alias: string; package: string }[];
   // 托管的源码和安装包可在同一公开版本下有多个实现。
   revision?: string;
   // 只有已冻结请求的组合可按原位置重新进入，普通动作仍须凭进度接续。

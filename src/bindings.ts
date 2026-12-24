@@ -188,11 +188,22 @@ export function slotResults(binding: Binding, input: Json, calls: Map<Json, Expr
   };
 }
 
-export function preflight(tasks: readonly Task[], registry: ReadonlyMap<string, Omit<Binding, "plugin">>): void {
+export function preflight(tasks: readonly Task[], registry: ReadonlyMap<string, Omit<Binding, "plugin">>) {
+  const unverified = new Map<string, Map<string, { action: string; alias: string; package: string }>>();
+  function warn(task: Task, value: { action: string; alias: string; package: string }) {
+    let warnings = unverified.get(task.id);
+    if (!warnings) unverified.set(task.id, warnings = new Map());
+    warnings.set(JSON.stringify([value.action, value.alias, value.package]), value);
+  }
   function inspect(task: Task, action: string, input: Json, path: string, callback?: Contract): void {
     const binding = registry.get(action);
     const location = (suffix = "") => task.id + " $" + action + " #" + (task.sources[path + suffix] ?? path + suffix);
     if (!binding) throw new Error(location() + "：未绑定实例");
+    if (binding.unavailable && !callback) {
+      throw new Error(location() + "：可选依赖 " + binding.unavailable.alias + "（" + binding.unavailable.package + "）未安装");
+    }
+    if (binding.unavailable) warn(task, { action, ...binding.unavailable });
+    for (const warning of binding.unverifiedCallbacks ?? []) warn(task, warning);
     validator(binding.resultSchema, location());
     if (callback) {
       // 占位不是目标的输入；实参及其嵌套调用由 ctx.call 预检。
@@ -208,4 +219,5 @@ export function preflight(tasks: readonly Task[], registry: ReadonlyMap<string, 
     }
   }
   for (const task of tasks) inspect(task, task.action, task.input, "");
+  return new Map([...unverified].map(([id, warnings]) => [id, [...warnings.values()]]));
 }

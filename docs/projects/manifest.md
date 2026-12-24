@@ -17,6 +17,17 @@
 | 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](../plugins/binding.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
 | `limits` | 多次调用争用资源 | 额度名 → 共享上限。动作声明初始占用 `uses`，请求可再限制[本批额度](../execution/requests.md#调度) |
 
+提供方可以把已在自身 `package.json` 声明的直接包依赖标为可选：
+
+```yaml
+plugins:
+  extra: {package: "@example/extra", optional: true}
+```
+
+JR 按声明 `package` 的项目查找直接依赖。在 pnpm 的 `.pnpm` 虚拟仓里可以使用同一依赖单元的同级链接；平铺在消费方 `node_modules` 里的同名包不能替代提供方的依赖。
+
+只有该直接依赖确实未安装时，JR 才允许[回调位置延后缺包诊断](../plugins/binding.md#回调参数)。包管理器的可选依赖设置不会自动赋予 JR 这一语义。未声明依赖、断链、包身份不符或已安装但损坏仍报错。直接调用或挂载缺失目标也会失败，点名缺失动作时不能由同名本地动作接管。托管组合不能固定缺席的绑定身份时，接入会拒绝。
+
 ## 服务与部署
 
 | 字段 | 何时写 | 值与作用 |

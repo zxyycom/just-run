@@ -13,7 +13,7 @@ import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { projectState, readText, replace, saveState } from "./install-state.ts";
 import { planPackage } from "./install-packages.ts";
 import { object } from "./model.ts";
-import { resolvePackageProject } from "./package-project.ts";
+import { findPackageProject, resolvePackageProject } from "./package-project.ts";
 import { withPnpm } from "./pnpm.ts";
 import { candidateCommands, listProject } from "./project.ts";
 import { inCurrentPath } from "./setup.ts";
@@ -188,15 +188,20 @@ async function localized(file: string, pin: Pin) {
   return localize(await lockedLocation(file, pin), pin);
 }
 
+export type ResolvedProject =
+  | { file: string; doc: Awaited<ReturnType<typeof document>>; packageVersion?: string; pin?: never; origin?: never }
+  | { file: string; pin: Pin; origin: string | NamedProject; doc?: never; packageVersion?: never };
+
 // 普通调用和托管共用选版。托管摘要还需包含实际选中的逻辑源，即使声明省略了 source。
-export async function selectProject(projectFile: string, alias: string, ref: ProjectRef, version?: string) {
+export async function findProjectSource(projectFile: string, alias: string, ref: ProjectRef, version?: string): Promise<ResolvedProject | undefined> {
   const pins = await readLock(join(dirname(projectFile), "jr.lock"));
   const pin = Object.hasOwn(pins, alias) ? pins[alias] : undefined;
   if (isPackageRef(ref)) {
     if (pin) throw new Error(alias + "：package 与 jr.lock 的发行来源冲突，请先移除旧绑定或更换别名");
     if (version !== undefined) throw new Error(alias + "：package 版本由 pnpm 管理，不能用 --version 临时选版");
-    const { file, packageVersion } = await resolvePackageProject(projectFile, ref.package);
-    return { file, packageVersion, doc: await document(file) };
+    const selected = ref.optional ? await findPackageProject(projectFile, ref.package) : await resolvePackageProject(projectFile, ref.package);
+    if (!selected) return undefined;
+    return { ...selected, doc: await document(selected.file) };
   }
   if (version !== undefined && !exactVersion(version)) throw new Error(alias + "：需要精确版本：" + version);
   if (pin && !matches(pin, ref, projectFile)) {
@@ -228,6 +233,13 @@ export async function selectProject(projectFile: string, alias: string, ref: Pro
   }
   const label = typeof ref === "string" ? location : ref.project;
   throw new Error(alias + (version ? "@" + version : "") + " (" + label + ") 未安装；请运行 " + repair);
+}
+
+// 显式选择缺席的可选包仍是错误；列表使用 findProjectSource 自行跳过。
+export async function selectProject(projectFile: string, alias: string, ref: ProjectRef, version?: string) {
+  const selected = await findProjectSource(projectFile, alias, ref, version);
+  if (!selected) throw new Error(alias + "：可选依赖 " + (isPackageRef(ref) ? ref.package : "") + " 未安装");
+  return selected;
 }
 
 type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string };
@@ -487,13 +499,15 @@ async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Comm
   for (const key of Object.keys(project.plugins)) if (!Object.hasOwn(project.refs, key)) register(key);
   for (const [alias, ref] of Object.entries(project.refs)) {
     const pin = pins[alias];
+    if (pin && isPackageRef(ref)) throw new Error(alias + "：package 与 jr.lock 的发行来源冲突");
     if (pin) {
       if (pin.defaultAction) register(alias);
       for (const key of Object.keys(pin.exports.actions ?? {})) register(alias + "." + key);
       continue;
     }
     if (!isPackageRef(ref) && (typeof ref !== "string" || !isAbsolute(address(project.file, ref)))) continue;
-    const source = await selectProject(project.file, alias, ref);
+    const source = await findProjectSource(project.file, alias, ref);
+    if (!source) continue;
     const dependency = await readProjectDefinition(source.file, source.doc);
     const entries = await checkEntries(dependency);
     const names = entries.filter(item => item.kind === "cli").map(item => item.name);

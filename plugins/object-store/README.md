@@ -12,9 +12,9 @@
 | [原件清单](#指定原件版本) | `share --manifest files.yaml` | `prepare files.yaml` |
 | 同一存储配置下的回执 | `url receipt.json` | `resolve receipt.json` |
 
-`share`、`put` 和 `prepare` 可能上传原件，须先取得外传授权。`url` 和 `resolve` 只复查已有对象，缺失时不补传。只想离线核对原件，用 `check files.yaml`。
+离线核对原件用 `check files.yaml`。`share`、`put` 和 `prepare` 可能上传原件，须先取得外传授权；`url` 和 `resolve` 复用本地确认或查询已有对象，缺失时不补传。
 
-链接持有者即可读取。先核准接收方，只用受信管道接收，不写入日志或 JR 结果。`share` 和 `url` 拒绝直接输出到终端；整批确认后按输入顺序每行输出一个链接，重复内容共用链接。
+`share` 和 `url` 在整批确认后按输入顺序每行输出一个链接，重复内容共用链接。链接持有者即可读取。命令拒绝直接输出到终端；请核准接收方，用受信管道交付，不把链接写入命令参数、日志、回执或 JR 结果。
 
 例如，在 PowerShell 中用 `work` 配置分享两个文件，检查退出码后再交付 `$urls`：
 
@@ -27,18 +27,17 @@ if ($LASTEXITCODE) { throw '出链失败' }
 
 ## 取回单件
 
-例如，用同一个 `work` 配置上传报告，之后即使移走原件也能取回：
+用原存储目标和当前有效的读凭据取回文件。例如，已将 `global-jr object put --profile work report.pdf` 的成功输出保存为 `receipt.json`，移走原件后仍可执行：
 
 ```sh
-global-jr object put --profile work report.pdf > receipt.json
 global-jr object fetch --profile work receipt.json ./copy.pdf
 ```
 
-确认上传成功后再使用回执。也可用 `-` 从标准输入读回执。每次只取一个对象；从多件回执中选取时，传仅含该项的 `{objects: [...]}`。回执不含原始文件名，也不授予读权限。
+- **回执**：传文件路径或 `-`（标准输入）。从多件回执选取时，传只含所选项的 `{objects: [...]}`，省去整批统计。
+- **目标**：指定本机新文件，相对路径从调用目录解析，与 `root` 无关。选择受信、已存在且支持硬链接的父目录。
+- **结果**：同目录临时写入，核对长度和 SHA-256 后交付，返回 `{path, size, sha256}`，其中 `path` 是绝对路径。即使下载中途有人创建目标也不会覆盖。若提示已交付但清理失败，先检查目标和同目录的临时文件。
 
-- 使用原存储目标和读权限即可。配置中仍需填写 `index`，但取回直接读取远端，无需确认索引、上传目录或分享链接。
-- 输出路径相对于调用目录。选择受信的本机目录和新文件名；父目录须已存在且支持硬链接。插件在同目录临时写入，核对长度和 SHA-256 后交付，返回绝对路径 `path`、`size` 和 `sha256`。
-- 目标已存在或被其他进程抢先创建时保留原文件。缺件、校验失败或中途取消时不交付部分内容。若提示已交付但清理失败，先检查目标和同目录的临时文件。
+插件按当前存储目标和[限额](#配置限额和链接时长)核对回执，直接发 GET，不补传、不对外出链。配置仍需填写 `index`，取回时无需已有索引或上传目录。
 
 ## 启用与离线试用
 
@@ -68,18 +67,18 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 `put`、`prepare` 和 `resolve` 返回同一格式。复查或出链时传完整回执或 `{objects: [...]}`，沿用原存储配置，无需原件。例如，将 `global-jr object prepare --profile work files.yaml` 的成功输出保存为 `receipt.json`，发送时用受信管道接收 `global-jr object url --profile work receipt.json` 的输出。
 
-- `objects` 保留顺序和重复位置，每项含 `key`、`sha256`、`size`、`mediaType`。仅有 `keys` 不能复查或出链。
+- `objects` 保留顺序和重复位置，每项含 `key`、`sha256`、`size`、`mediaType`。仅有 `keys` 不能代替这些字段。回执不含原文件名、凭据或链接，也不授予读权限；只在需复查、出链或取回的调用方之间传递。
 - `files` 记录位置数，`distinct` 和 `bytes` 按不同内容统计。本地命中数 `localHits` 与本次远端确认数 `confirmed` 之和为 `distinct`。
 
 ## 选择存储配置
 
-CLI 和[默认 Node 入口](integration.md#默认-node-入口)只从 JR Settings 读取默认配置。先用挂载名初始化用户层，再在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--project .`；改挂后用新名字代替 `object`。
+不带 `--env` 的 CLI 和[默认 Node 入口](integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。先用挂载名初始化用户层，再在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--project .`；改挂后用新名字代替 `object`。
 
 ```sh
 global-jr settings init object --scope user
 ```
 
-要用独立配置，初始化、检查和调用时都加 `--profile work`。省略时使用未命名配置，授权名为 `default`，不能再用作命名配置。显式填写的目标、路径、限额、链接时长和凭据引用必须来自同一个 `global` 或 `user` 层，调用目录中的设置不参与。
+要用独立配置，初始化、检查和调用时都加 `--profile work`。命名配置不继承未命名配置。省略时使用未命名配置，`default` 是其保留授权名。把所有显式字段（包括路径、限额、时长和凭据引用）填在同一个 `global` 或 `user` 层；目录层不参与，缺失或无效的配置会报错。
 
 例如在受信用户层填写（账户、路径均为示例）：
 
@@ -104,7 +103,7 @@ providers:
       - {plugin: '@just-run/object-store', profile: default, field: credentials}
 ```
 
-使用 `--profile work` 时，授权条目的 `profile` 也要对应 `work`。CLI 和默认 Node 均支持内置 `env`。受信 Node 调用方还可以[注册自定义取值函数](integration.md#自定义凭据来源)。
+使用 `--profile work` 时，授权条目的 `profile` 也要对应 `work`。`use: env` 仅指定凭据从绑定列出的环境变量取值，目标和策略仍来自 Settings。受信 Node 调用方还可以[注册自定义取值函数](integration.md#自定义凭据来源)。
 
 ### 核对配置
 
@@ -113,24 +112,26 @@ global-jr settings explain object
 global-jr object check files.yaml
 ```
 
-先核对字段和来源，再用自己的原件清单离线检查路径与版本。两条命令都不取钥，不能证明远端授权有效。准备和复查全部命中本地确认时也不取钥，出链仍须签名。
+先核对字段和来源，再用自己的原件清单离线检查路径与版本。两条命令都不取钥，不能证明远端授权有效。`put`、`prepare` 和 `resolve` 在全批命中本地确认时也不取钥；出链须签名，取回须实际读取远端。
 
 ### 显式使用执行环境
 
-CLI 的 `--env` 与 `--profile` 互斥。`--env` 和 [JR 动作](integration.md#传递原件和引用)只用执行环境；联网或签名时从 `OBJECT_STORE_ACCESS_KEY_ID`、`OBJECT_STORE_SECRET_ACCESS_KEY` 取钥。不要把密钥写进设置、命令参数、JR 请求或日志。
+CLI 的 `--env` 与 `--profile` 互斥。`--env` 和 [JR 动作](integration.md#传递原件和引用)只读执行进程的 `OBJECT_STORE_` 变量。离线 `check` 只需绑定原件或附件目录，限额可沿用默认值。
+
+联网或签名时从 `OBJECT_STORE_ACCESS_KEY_ID`、`OBJECT_STORE_SECRET_ACCESS_KEY` 成对取钥。密钥留在受信执行端，不写入设置、命令参数、JR 请求或日志。
 
 | JR Settings | `OBJECT_STORE_` 后缀 | 含义 |
 | --- | --- | --- |
 | `account`、`bucket` | `ACCOUNT`、`BUCKET` | R2 账户 ID（32 位小写十六进制）和私有桶名。 |
 | `prefix` | `PREFIX` | 键前缀，最长 128 个字符。用 `/` 分隔非空段，每段只含英文字母、数字、下划线或连字符。 |
 | `scope` | `SCOPE` | 授权域标识，1–80 个英文字母、数字、下划线、点或连字符。 |
-| `index` | `INDEX` | 仓库外、仅当前用户可写的 SQLite 绝对路径，父目录须存在。 |
+| `index` | `INDEX` | 确认索引用的本机 SQLite 绝对路径。选仓库外、仅执行用户可写的位置；读写索引时父目录须存在。 |
 | `root` | `ROOT` | 受信原件目录的绝对路径。设置中省略时取调用目录；环境模式读取路径原件时须显式设置。 |
 | `blobs` | `BLOBS` | 仅附件引用需要。显式绑定已授权的本机 JR 内容目录绝对路径。 |
 
 ### 配置限额和链接时长
 
-在存储配置中按需填写下列字段。使用执行环境时给第二列加 `OBJECT_STORE_` 前缀。三个限额均为正安全整数，对原件和回执同样生效。普通请求只能指定本次链接时长。
+部署方设置三个正安全整数限额，对原件和回执（含取回）同样生效。请求可选择链接时长，不能提额。JR 请求和托管附件的上限独立计算。使用环境变量时给第二列加 `OBJECT_STORE_` 前缀，限额填十进制整数。
 
 | JR Settings | 环境变量后缀 | 含义和默认值 |
 | --- | --- | --- |
@@ -149,15 +150,17 @@ maxBatchBytes: 201326592
 defaultTTL: 30m
 ```
 
-提高上限前核对执行端资源。`check` 只读原件。准备上传时，每批最多保留 8 MiB 内存快照，按需使用 1 MiB 读缓冲，其余快照写入系统临时目录，逻辑大小不超过 `maxBatchBytes`。另为进程、网络缓冲、文件系统和并行批次留出余量。
+### 提高限额前核对资源
 
-上传最多两路并发，只发送已核验的快照。每件使用一次条件 PUT，受 [R2 单次上传限制](https://developers.cloudflare.com/r2/platform/limits/)约束。提高字节上限不会放宽每批 60 秒的存储操作时限。
+- **内存与临时盘**：`check` 只读原件。准备上传时，每批保留最多 8 MiB 内存快照，按需使用 1 MiB 读缓冲，其余快照写入系统临时目录，逻辑大小不超过 `maxBatchBytes`。确认该目录获准存放原件，并为进程、网络缓冲、文件系统和并行批次留出余量。
+- **传输**：最多两路并发，只发送已核验的快照。每个待上传对象使用一次条件 PUT，受 [R2 单次上传限制](https://developers.cloudflare.com/r2/platform/limits/)约束。
+- **时间**：准备、复查、出链或取回每次调用有 60 秒的批次预算。`share` 的原件核验、上传和签名共享这段时间。
 
 ## 复用与失败重试
 
 对象键为 `前缀/授权域摘要/内容摘要`。账户、桶、前缀或授权域变化会隔离对象和确认记录。仅允许受信方写入：远端复查核对长度、类型和期限，不下载重算摘要。
 
-本地确认最多有效 1 小时，命中不联网、不续期。已知清理日期时，出链前后都会核对剩余时间，须覆盖本次授权时长、30 秒余量及保守的时钟修正。余量不足可改用较短时长。未提供日期时允许出链；日期格式错误或时钟异常则报错。链接不延长对象寿命，提前删件或撤权仍可能使链接失效。
+本地确认最多有效 1 小时，命中不联网、不续期。签名前后均检查确认有效性；有清理日期时，剩余时间须覆盖本次授权时长、30 秒余量及保守的时钟修正。余量不足可改用较短时长。远端未提供清理日期时可凭有效确认出链，日期格式错误或时钟异常则报错。链接不延长对象寿命，提前删件或撤权仍可能使链接失效。
 
 未命中先发 HEAD。仅在持有原件且 HEAD 返回 404 时才用 `If-None-Match: *` 条件创建。写入成功但缺少清理期限证明，或发生并发冲突（412）时，再发 HEAD 核实。
 

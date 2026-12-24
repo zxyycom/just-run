@@ -1,12 +1,12 @@
 # 在 Node 或 JR 中接入私有 R2
 
-[Node 客户端](#在受信-node-进程内出链)可直接传参，也可[复用 CLI 的默认配置](#默认-node-入口)。[JR 项目](#接入插件包)用动作传递统计或[对象回执](README.md#使用回执)，由受信客户端在交付时签发链接或取回单件。两种方式均需 Node.js 24.18+。
+在受信 Node 进程中，用[全参数客户端](#在受信-node-进程内出链)或[默认客户端](#默认-node-入口)准备、分享或[取回单件](README.md#取回单件)。[JR 项目](#接入插件包)用动作处理一批原件，向受信客户端交接统计或[对象回执](README.md#使用回执)。两种方式均需 Node.js 24.18+。
 
 ## 在受信 Node 进程内出链
 
 在应用中安装插件包后，按下例导入。也可直接使用构建目录中的 `access.mjs`，保留同级的 `index/` 及其中的 SQL 文件，改用相对路径导入。运行时无需 JR 或 Bun。
 
-先确认允许上传原件并核准接收方。将示例目标和路径换成[实际配置](README.md#选择存储配置)，由调用方提供凭据和发送函数 `send`。链接持有者即可读取，不要写入日志或 JR 结果。
+先确认允许上传原件并核准接收方。将示例目标和路径换成[实际配置](README.md#选择存储配置)，由调用方提供凭据和发送函数 `send`。`send` 只向核准的接收方交付链接，不把链接写入日志、回执或 JR 结果。
 
 ```js
 import { createObjectStore } from "@just-run/object-store/access.mjs";
@@ -22,18 +22,18 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 }
 ```
 
-`createObjectStore` 从参数取得目标和路径。省略 `root` 时用创建客户端时的工作目录，读取附件须另传 `blobs` 绝对目录。凭据 `accessKeyId` 和 `secretAccessKey` 成对传入；两项都省略时才从[执行环境](README.md#选择存储配置)读取。
+`createObjectStore` 从参数取得目标和路径，不加载 Settings。省略 `root` 时用创建客户端时的工作目录，读取附件须另传 `blobs` 绝对目录。凭据 `accessKeyId` 和 `secretAccessKey` 成对传入；两项都省略时才从[执行环境](README.md#显式使用执行环境)取钥，目标和策略仍用参数。
 
 `createObjectStore` 可直接传入[限额和链接时长](README.md#配置限额和链接时长)表中的同名字段，例如 `maxBytes: 134217728, maxBatchBytes: 201326592`。省略时使用内置默认值。两个 Node 入口都返回以下单件客户端：
 
 | 调用 | 结果 |
 | --- | --- |
 | `await store.share(file, { ttl, signal })` | 核对原件，按需上传，返回一个 URL 字符串 |
-| `await store.prepare(file, signal)` | 核对原件，按需上传，返回单项回执 |
-| `await store.url(receipt, { ttl, signal })` | 复查并返回一个 URL，无需原件 |
-| `await store.fetch(receipt, "./copy.pdf", signal)` | [取回单件](README.md#取回单件)，返回 `{path, size, sha256}`。相对路径以调用时进程工作目录为准 |
+| `await store.prepare(file, signal)` | 核对原件，按需上传，返回含一个 `objects` 项的回执 |
+| `await store.url(receipt, { ttl, signal })` | 复用或更新确认并签发一个 URL，无需原件 |
+| `await store.fetch(receipt, "./copy.pdf", signal)` | 用存储读权限[取回单件](README.md#取回单件)，返回 `{path, size, sha256}`。相对输出路径以调用时进程工作目录为准 |
 
-`file` 可以是相对路径字符串或[原件清单](README.md#指定原件版本)中的一项。`receipt` 是单件回执或仅含一个引用的 `{objects: [...]}`。所有方法的 `signal`（`AbortSignal`）均可省略。出链时可省略整个选项对象，或只传 `AbortSignal`；未指定 `ttl` 时使用 `defaultTTL`。
+`file` 可以是相对于 `root` 的路径字符串，或[原件清单](README.md#指定原件版本)中的一项。`receipt` 是单件回执或仅含一个引用的 `{objects: [...]}`，不直接传 `objects[0]`。所有方法的 `signal`（`AbortSignal`）均可省略。出链时可省略整个选项对象，或只传 `AbortSignal`；未指定 `ttl` 时使用 `defaultTTL`。
 
 ### 仅凭本地确认批量出链
 
@@ -42,7 +42,7 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 - `await readLinks(receipt, signal)` 从环境读取存储配置，按回执顺序返回链接数组。缺少确认时，先用 `resolve` 复查。
 - `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。对每份原件调用 `identify(buffer)` 组成 `items`；用 `destination(process.env)` 取得执行环境的 `binding`。
 
-两个入口均按执行环境的限额和默认时长处理。导出的 `maxBytes` 仅表示内置默认值。自备签名器时，在上述参数后追加 `open(target)`，返回带 `sign(sha256, ttlSeconds)` 方法的对象或相应的 Promise；签名器须按传入的秒数签发。
+`readLinks` 从执行环境读取限额和默认时长；`confirmedLinks` 使用传入绑定中的策略，绑定未提供策略时用内置默认值。导出的 `maxBytes` 也只表示内置默认值。自备签名器时，在上述参数后追加 `open(target)`，返回带 `sign(sha256, ttlSeconds)` 方法的对象或相应的 Promise；签名器须按传入的秒数签发。
 
 ## 接入插件包
 
@@ -69,7 +69,7 @@ global-jr plugin info prepare --alias store --kind action --project .
 
 ## 传递原件和引用
 
-JR 动作只读[执行端环境变量](README.md#显式使用执行环境)。预览检查输入形状，实际件数和字节上限由执行端核对。需要本机取回时，将单件回执交给 CLI 或 Node 客户端。
+JR 动作从[执行端环境变量](README.md#显式使用执行环境)读取配置。预览可核对固定的输入形状，是否落在生效的件数和字节上限内以执行为准。签发链接或写入本机文件由受信 CLI 或 Node 客户端完成。
 
 在上面的使用方目录沿用 `OBJECT_STORE_ROOT`，将下列请求存为 `check.yaml`，运行 `global-jr run check.yaml`：
 
@@ -85,7 +85,7 @@ run:
 
 1. `$store.check` 离线核对同一原件的两个位置，预期首项 `result` 为 `{files: 2, distinct: 1, bytes: 5}`。
 2. 获准外传并配置存储后，换成 `$store.prepare` 按需上传。保存首项 `result` 中的回执：`objects` 保留两个位置，只确认一个对象。
-3. 复查时将回执传给 `$store.resolve`，无需原件，缺件时按[重试规则](README.md#复用与失败重试)处理。要交付整批，直接将回执传给同一配置下的 `jr storage url --env -`，用[受信管道](README.md#选择命令)接收链接。
+3. 复查时将回执的 `objects` 作为 `$store.resolve` 的 `objects` 输入，无需原件，缺件时按[重试规则](README.md#复用与失败重试)处理。要交付整批，从标准输入把回执（首项的 `result`，不是整份 JR 输出）交给同一存储目标下的 `jr storage url --env -`，用[受信管道](README.md#选择命令)接收链接。
 
 **替换原件**：`check` 和 `prepare` 都须获准读取原件。`defs.source` 可换为[指定版本](README.md#指定原件版本)的路径或 JR 附件的 `{sha256, size}`。用附件时，显式设 `OBJECT_STORE_BLOBS` 为已授权的本机内容目录绝对路径（JR 服务状态文件同级的 `blobs/`）。`batch submit --inputs` 只授权向所选 JR 服务补件，上传到 R2 须另行授权。
 
@@ -107,7 +107,7 @@ const receipt = await store.prepare("report.pdf");
 const url = await store.url(receipt);
 ```
 
-设置路径和凭据引用见[选择存储配置](README.md#选择存储配置)。`openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`，不从配置加载实现。已有客户端保持打开时选择的目标和策略；切换配置后重新打开。每次调用是一个批次，仅在联网或签名时取钥，不跨批缓存值。完整显式参数的 `createObjectStore` 从独立 `access.mjs` 导入，不加载 Settings。
+设置路径和凭据引用见[选择存储配置](README.md#选择存储配置)。`openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`。已有客户端保持打开时选择的目标和策略；更改目标或策略后重新打开。每次调用是一个批次，凭据在首次联网或签名时按授权取用，不跨批缓存。
 
 ### 自定义凭据来源
 

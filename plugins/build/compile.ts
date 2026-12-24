@@ -124,12 +124,13 @@ export async function checkLoads(file: string, moved: boolean) {
 }
 
 // 普通包只转换包内模块，保留由包管理器解析的导入；独立入口不能留下非 Node 依赖。
-export async function compile(base: string, main: string, target: string, source: string, profile: "mini" | "builder" | "package" = "mini") {
+export async function compile(base: string, main: string, target: string, source: string, profile: "mini" | "builder" | "package" = "mini", packageExternals?: string[]) {
   const mode = profile === "builder" ? "mini" : profile;
   try {
     await promisify(execFile)("bun", [
       "--no-env-file", "build", main, "--target=node", "--format=esm",
-      mode === "mini" ? "--minify" : "--packages=external",
+      ...(mode === "mini" ? ["--minify"] : packageExternals === undefined ? ["--packages=external"]
+        : packageExternals.flatMap(name => ["--external=" + name, "--external=" + name + "/*"])),
       ...(profile === "mini" ? ["--define=__JR_FIXED_MINI__=true"] : []),
       "--outfile=" + target, "--metafile=" + target + ".json",
     ], { cwd: base, windowsHide: true });
@@ -148,10 +149,13 @@ export async function compile(base: string, main: string, target: string, source
   if (outputs.length !== 1 || !object(out) || !object(out.inputs) || !isStringArray(out.exports)
     || typeof out.entryPoint !== "string") throw new Error(source + "：需要单文件 ESM 制品，请检查非 JS 依赖");
   const external = new Set<string>();
+  const externalImports: Array<{ from: string; spec: string }> = [];
+  const bundledImports: Array<{ from: string; spec: string; to: string }> = [];
   const inputs: string[] = [];
   const omitted: string[] = [];
   let convert = false;
   let resolved: string | undefined;
+  let resolveCall: string | undefined;
   for (const [file, input] of Object.entries(report.inputs)) {
     if (!object(input) || !Array.isArray(input.imports)) throw new Error(source + "：无效的 Bun 输入 " + file);
     const emitted = out.inputs[file];
@@ -169,7 +173,11 @@ export async function compile(base: string, main: string, target: string, source
         omitted.push(item.path);
       }
       if (dropped) continue;
+      if (item.kind === "require-resolve") resolveCall = file;
       if (!item.external) {
+        if (mode === "package" && typeof item.original === "string" && !/^(?:\.|\/|[a-z]:)/i.test(item.original) && !isBuiltin(item.original)) {
+          bundledImports.push({ from: file, spec: item.original, to: item.path });
+        }
         if (item.kind === "require-resolve") resolved = file;
         else if (mode === "package" && item.kind !== "require-call" && typeof item.original === "string") {
           // Bun 可直接导入数据（包括未标注类型的 JSON），不代表 Node 能加载原始 ESM。
@@ -183,6 +191,7 @@ export async function compile(base: string, main: string, target: string, source
       if (!/^[@\w./+-]+$/.test(item.path)) throw new Error(source + "：" + file + " 包含不支持的外部依赖");
       if (mode === "mini") throw new Error(source + "：" + file + " 仍需外部依赖 " + item.path + "，无法独立运行");
       external.add(item.path);
+      externalImports.push({ from: file, spec: item.path });
     }
   }
   // Bun 会把本地 require.resolve 写成构建机的绝对路径，移走作者目录后不可用。
@@ -194,5 +203,5 @@ export async function compile(base: string, main: string, target: string, source
   // Bun 的报告不列出 CommonJS 包装器产生的默认导出。
   if (entry.format === "cjs" && !out.exports.includes("default")) out.exports.push("default");
   return { inputs, omitted, exports: out.exports,
-    standalone: !entry.imports.length, entryPoint: out.entryPoint, external, convert };
+    standalone: !entry.imports.length, entryPoint: out.entryPoint, external, externalImports, bundledImports, convert, resolveCall };
 }

@@ -1,28 +1,29 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { stringify } from "yaml";
 import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-store.ts";
-import { asJson, checkSchemas } from "../../src/bindings.ts";
+import { asJson, checkSchemas, nested } from "../../src/bindings.ts";
 import { bindingOptions, moduleParts, readDocument, text } from "../../src/config.ts";
-import { checkRuntime, exactVersion, isPackageRef } from "../../src/install-release.ts";
+import { selectCommands } from "../../src/command-selection.ts";
+import { checkRuntime, exactVersion, isPackageRef, type ProjectRef } from "../../src/install-release.ts";
+import { findProjectSource } from "../../src/install.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
-import { object, type Json } from "../../src/model.ts";
+import { object, type Binding, type Json } from "../../src/model.ts";
 import { packageName } from "../../src/package-name.ts";
-import { resolvePackage, resolvePackageProject, type PackageTables } from "../../src/package-project.ts";
+import { resolvePackage, type PackageTables } from "../../src/package-project.ts";
 import { runPnpm } from "../../src/pnpm.ts";
-import { listProject } from "../../src/project.ts";
+import { listProject, selectAction } from "../../src/project.ts";
 import { rejectRelations } from "../../src/relations.ts";
-import { expandRequest } from "../../src/request.ts";
+import { prepareRequest } from "../../src/request.ts";
 import { commandTarget } from "../../src/structured.ts";
 import { isInlineCommand } from "../cli/tree.ts";
 import { readSettingsDeclaration } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";
-import { compositionBindings, requestBindings } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
 import { stageResources } from "./resources.ts";
 
@@ -49,7 +50,9 @@ function rewriteCommands(value: Json, paths: Map<string, string>, table = true):
   return value;
 }
 
-export async function packPlugin(project: ProjectDefinition, args: string[]) {
+export type PackOptions = { packages?: Record<string, "inline" | "external">; entries?: { cli?: string[]; actions?: string[] } };
+
+export async function packPlugin(project: ProjectDefinition, args: string[], options: PackOptions = {}) {
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
   const base = dirname(project.file);
   checkRuntime(project.doc.runtime, project.file);
@@ -75,6 +78,21 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
   const packed = await readDocument(join(root, "package.json"));
   if (!object(packed) || packed.name !== name || packed.version !== pkg.version) throw new Error(manifest + "：打包后名称或版本不一致");
   const dependencies = [packed.dependencies, packed.optionalDependencies];
+  const tables: PackageTables = new Map();
+  const inline = new Set<string>();
+  const inlineRoots = new Map<string, string>();
+  for (const [id, choice] of Object.entries(options.packages ?? {})) {
+    packageName(id, "packages");
+    if (choice !== "inline" && choice !== "external") throw new Error("packages." + id + "：需要 inline 或 external");
+    if (!dependencies.some(group => object(group) && typeof group[id] === "string")) throw new Error(manifest + "：未声明运行依赖 " + id);
+    if (choice === "inline") {
+      inlineRoots.set(id, (await resolvePackage(project.file, id, tables)).root);
+      inline.add(id);
+    }
+  }
+  const externals = inline.size ? [...new Set([packed.dependencies, packed.optionalDependencies, packed.peerDependencies, packed.devDependencies]
+    .flatMap(group => object(group) ? Object.keys(group) : []).filter(id => !inline.has(id)))] : undefined;
+  if (inline.size) await symlink(join(base, "node_modules"), join(root, "node_modules"), "dir");
 
   function dependency(spec: string) {
     const id = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
@@ -93,50 +111,250 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
     return source;
   }
 
+  const authorFile = (file: string) => relativeWithin(root, file) === undefined ? file : join(base, relative(root, file));
+  const packageSources = new Map<string, ReturnType<typeof findProjectSource>>();
+  function packageSource(owner: ProjectDefinition, alias: string, ref: ProjectRef) {
+    const file = authorFile(owner.file);
+    const key = JSON.stringify([file, alias]);
+    let found = packageSources.get(key);
+    if (!found) packageSources.set(key, found = findProjectSource(file, alias, ref));
+    return found;
+  }
+
+  type RequestBinding = Pick<Binding, "slots" | "callbacks" | "opaque" | "unavailable">;
+  async function requestBinding(owner: ProjectDefinition, name: string, at: string) {
+    const aliases = Object.keys(owner.refs).filter(alias => name === alias || name.startsWith(alias + "."));
+    const absent: NonNullable<RequestBinding["unavailable"]>[] = [];
+    for (const alias of aliases) {
+      const ref = owner.refs[alias];
+      if (isPackageRef(ref) && ref.optional && !await packageSource(owner, alias, ref)) absent.push({ alias, package: ref.package });
+    }
+    if (absent.length) {
+      // 缺席保留这个名称，不能用同名本地动作或另一个候选别名接管。
+      if (absent.length > 1 || aliases.length > 1 || Object.hasOwn(owner.actions, name)
+        || Object.hasOwn(owner.plugins, name) && !Object.hasOwn(owner.refs, name)) {
+        throw new Error(at + "：无法确定 $" + name + " 的可选绑定");
+      }
+      return { aliases, settings: { unavailable: absent[0] }, selected: undefined };
+    }
+    const selected = await selectAction(owner, name);
+    const spec = selected.owner.actions[selected.name] ?? selected.owner.plugins[selected.name];
+    const settings = object(spec) && "declaration" in spec
+      ? await bindingOptions(declarationOptions(dirname(authorFile(selected.owner.file)), spec, selected.at),
+        dirname(selected.owner.file), selected.at, selected.owner.limits)
+      : selected.settings;
+    return { aliases, settings, selected };
+  }
+
+  function requireAvailable(binding: RequestBinding, action: string, at: string) {
+    if (binding.unavailable) {
+      const { alias, package: pkg } = binding.unavailable;
+      throw new Error(at + " $" + action + "：可选依赖 " + alias + "（" + pkg + "）未安装");
+    }
+  }
+
+  // 裁剪和交付校验都按运行时识别的槽位区分调用与回调。缺席仅允许出现在回调占位。
+  async function inspectRequest(file: string, owner: ProjectDefinition, retain?: (binding: Awaited<ReturnType<typeof requestBinding>>) => Promise<void>) {
+    const bindings = new Map<string, RequestBinding>([["input", {}]]);
+    const expand = prepareRequest(await readDocument(file), { deferUnknown: true });
+    const at = relative(root, file);
+    for (;;) {
+      const result = expand(bindings);
+      rejectRelations(result.schedule, at + " 组合内部");
+      if (!result.pending) {
+        function visit(name: string, input: Json) {
+          const binding = bindings.get(name)!;
+          requireAvailable(binding, name, at);
+          for (const call of nested(binding, input).values()) {
+            if (!call.callback) visit(call.action, call.input);
+          }
+        }
+        for (const task of result.tasks) visit(task.action, task.input);
+        return;
+      }
+      for (const name of result.pending) {
+        const binding = await requestBinding(owner, name, at);
+        bindings.set(name, binding.settings);
+        await retain?.(binding);
+      }
+    }
+  }
+
+  // 点名发现命令，并按请求展开器实际识别的动作、槽位和回调闭包保留声明。
+  // JS 在运行时构造的动作名不在静态请求中，不能据此推测其他声明会被调用。
+  async function selectedBindings(cliNames: string[], actionNames: string[]) {
+    const keep = new Set<string>();
+    const visited = new Set<string>();
+    const requests = new Set<string>();
+    async function request(path: string) {
+      const file = await included(root, path);
+      if (requests.has(file)) return;
+      requests.add(file);
+      await inspectRequest(file, project, retain);
+    }
+    async function retain({ aliases, selected }: Awaited<ReturnType<typeof requestBinding>>) {
+      for (const alias of aliases) keep.add(alias);
+      if (!selected || selected.owner.file !== project.file) return;
+      keep.add(selected.name);
+      if (visited.has(selected.name)) return;
+      visited.add(selected.name);
+      if (selected.module) {
+        const { path, member } = moduleParts(selected.module, selected.at);
+        if (!member && /\.ya?ml$/i.test(path)) await request(path);
+      }
+    }
+    async function action(name: string) {
+      const binding = await requestBinding(project, name, project.file);
+      requireAvailable(binding.settings, name, project.file);
+      await retain(binding);
+    }
+    for (const alias of selectCommands(project, new Set(cliNames)).imports.keys()) keep.add(alias);
+    for (const name of actionNames) await action(name);
+    for (const name of cliNames) {
+      for (const entry of await listProject(project, undefined, name, "cli")) {
+        if (entry.kind !== "cli") continue;
+        if (!entry.tree) {
+          const path = relative(base, entry.entry);
+          if (/\.ya?ml$/i.test(path)) await request(path);
+          continue;
+        }
+        for (const target of entry.targets.values()) {
+          if (target.manifest !== project.file) continue;
+          const ref = commandTarget(target.target, project.file);
+          if (ref.kind === "action") await action(ref.action);
+          else if (ref.kind === "request") await request(ref.path);
+        }
+      }
+    }
+    return keep;
+  }
+
   let changed = false;
   const modules = new Map<string, { path: string; exports: string[] }>();
   const inputs = new Map<string, boolean>();
   const packages = new Set<string>();
-  const tables: PackageTables = new Map();
+  const projectPackages = new Set<string>();
+  const inlined = new Set<string>();
+  const deliveredEntries: { cli: string[]; actions: string[] } = { cli: [], actions: [] };
   async function prepareModule(source: string) {
     const known = modules.get(source);
     if (known) return known;
     const original = join(base, relative(root, source));
     const target = join(stage, modules.size + ".mjs");
-    const info = await compile(root, source, target, original, "package");
+    const info = await compile(root, source, target, original, "package", externals);
+    let moduleInlined = false;
+    const localInputs: string[] = [];
+    const localInput = (path: string) => relativeWithin(root, resolve(root, path)) !== undefined
+      && !path.split(/[\\/]/).includes("node_modules");
+    for (const edge of info.bundledImports) {
+      if (!localInput(edge.from)) continue;
+      const id = dependency(edge.spec);
+      const expected = inlineRoots.get(id);
+      if (!expected) throw new Error(original + "：未选择内联的依赖被编入 " + id);
+      if (relativeWithin(expected, await realpath(resolve(root, edge.to))) === undefined) {
+        throw new Error(original + "：" + edge.from + " 编入的 " + id + " 不是声明的直接依赖实例");
+      }
+    }
     for (const path of info.inputs) {
+      const absolute = resolve(root, path);
+      if (!localInput(path)) {
+        if (!inline.size) throw new Error(original + "：模块依赖越出插件包：" + path);
+        const actual = await realpath(absolute);
+        const modulesRoot = await realpath(join(base, "node_modules"));
+        if (!relativeWithin(modulesRoot, actual)) throw new Error(original + "：内联依赖越出 node_modules：" + path);
+        for (const [id, dependencyRoot] of inlineRoots) if (relativeWithin(dependencyRoot, actual) !== undefined) {
+          inlined.add(id);
+          moduleInlined = true;
+        }
+        await checkLoads(actual, true);
+        continue;
+      }
       const file = await included(root, path);
-      // 多个入口共享实现时，只要有一个入口需要跨目录合并，就按迁移检查。
-      inputs.set(file, inputs.get(file) || (info.convert && dirname(file) !== dirname(source)));
+      localInputs.push(file);
+    }
+    const merged = info.convert || moduleInlined;
+    if (merged) {
+      if (info.resolveCall) throw new Error(original + "：" + info.resolveCall + " 合并后无法保留 require.resolve 的路径");
+      for (const { from, spec } of info.externalImports) {
+        // 把内联库的外部导入挪到插件入口会改用消费方解析，可能静默换成同名的其他实例。
+        if (!localInput(from)) throw new Error(original + "：" + from + " 内联后无法保留外置依赖 " + spec + " 的解析位置");
+      }
     }
     for (const spec of info.external) packages.add(dependency(spec));
+    // 内联本身也会触发合并，必须检查跨目录文件的资源定位。
+    for (const file of localInputs) inputs.set(file, inputs.get(file) || (merged && dirname(file) !== dirname(source)));
     // 保留可直接加载的 JS 原件。转换产物与原入口同目录，保持资源定位不变。
     let path = source;
-    if (info.convert) {
+    if (merged) {
       path = source + ".mjs";
       await copyFile(target, path, constants.COPYFILE_EXCL);
     }
     const result = { path, exports: info.exports };
     modules.set(source, result);
+    if (merged) modules.set(path, result);
     return result;
   }
 
   const seen = new Set<string>();
+  const commandChecks = new Map<string, (target: string, mounted: boolean) => Promise<string>>();
+  function stripAuthorFields(doc: Json) {
+    let stripped = false;
+    if (object(doc)) for (const field of ["commands", "devPlugins"]) if (Object.hasOwn(doc, field)) {
+      delete doc[field];
+      stripped = true;
+    }
+    return stripped;
+  }
   async function prepare(file: string) {
     if (seen.has(file)) return;
     seen.add(file);
-    const definition = await readProjectDefinition(file);
+    const raw = await readDocument(file);
+    const primary = file === join(root, "jr.yaml");
+    let rewrite = stripAuthorFields(raw) || primary && options.entries !== undefined;
+    const definition = await readProjectDefinition(file, raw);
     const { doc, refs, plugins, actions, cli, limits } = definition;
+    // 顶层引用也可能展开出作者字段。
+    rewrite = stripAuthorFields(doc) || rewrite;
+    if (primary && options.entries) {
+      if (!object(doc.exports)) throw new Error(project.file + "：选择入口需要显式 exports");
+      for (const [kind, selected, table] of [["cli", options.entries.cli ?? [], cli], ["actions", options.entries.actions ?? [], actions]] as const) {
+        if (!Array.isArray(selected) || selected.some(name => typeof name !== "string") || new Set(selected).size !== selected.length) throw new Error("entries." + kind + "：需要不重复的入口名数组");
+        for (const name of selected) if (!Object.hasOwn(table, name)) throw new Error("entries." + kind + "：未知入口 " + name);
+      }
+      const keep = await selectedBindings(options.entries.cli ?? [], options.entries.actions ?? []);
+      for (const [kind, selected, table] of [["cli", options.entries.cli ?? [], cli], ["actions", options.entries.actions ?? [], actions]] as const) {
+        for (const name of Object.keys(table)) if (!selected.includes(name)) {
+          if (kind === "actions" && keep.has(name)) {
+            if (Object.hasOwn(plugins, name)) throw new Error("entries.actions：内部动作名称冲突 " + name);
+            plugins[name] = table[name];
+            if (!object(doc.plugins)) doc.plugins = plugins;
+          }
+          delete table[name];
+        }
+      }
+      for (const name of Object.keys(plugins)) if (!keep.has(name)) {
+        delete plugins[name];
+        delete refs[name];
+      }
+      if (definition.defaultCli && !Object.hasOwn(cli, definition.defaultCli)) { delete doc.defaultCli; definition.defaultCli = undefined; }
+      if (definition.defaultAction && !Object.hasOwn(actions, definition.defaultAction)) { delete doc.defaultAction; definition.defaultAction = undefined; }
+      changed = true;
+    }
     serviceEntries(doc, file);
     const folder = dirname(file);
-    const author = join(base, relative(root, file));
+    const author = authorFile(file);
     // 只在检查时把包引用定位到作者安装的直接依赖，不将绝对路径写回交付声明。
     for (const [alias, ref] of Object.entries(refs)) {
-      if (isPackageRef(ref)) refs[alias] = (await resolvePackageProject(author, dependency(ref.package), tables)).file;
+      if (isPackageRef(ref)) {
+        if (inline.has(ref.package)) throw new Error(author + " plugins." + alias + "：JR 项目引用不能内联 " + ref.package);
+        projectPackages.add(ref.package);
+        dependency(ref.package);
+        const found = await packageSource(definition, alias, ref);
+        if (found) refs[alias] = found.file;
+      }
       else if (typeof ref === "string") await prepare(await included(folder, ref));
       else throw new Error(author + " plugins." + alias + "：插件包需要包内清单或 package 依赖");
     }
-    let rewrite = false;
     if (doc.resources !== undefined) {
       const owner = author === project.file ? project : await readProjectDefinition(author);
       const work = join(stage, "prepare-" + seen.size);
@@ -173,14 +391,11 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
         if (object(spec)) checkSchemas(await bindingOptions(spec, folder, at, limits), at);
       }
     }
-    const bindings = await compositionBindings(definition);
-    async function module(spec: string, action: boolean) {
+    async function module(spec: string, action: boolean, mounted = false) {
       const { path, member } = moduleParts(spec, author);
       const source = await included(folder, path);
       if (!member && /\.ya?ml$/i.test(path)) {
-        const { tasks, schedule } = expandRequest(await readDocument(source), bindings);
-        rejectRelations(schedule, path + " 组合内部");
-        for (const task of tasks) requestBindings(bindings, task, path);
+        await inspectRequest(source, definition);
         return spec;
       }
       if (!/\.[cm]?[jt]s$/i.test(path)) throw new Error(spec + "：插件包需要 JS/TS 模块或 YAML 请求");
@@ -188,9 +403,18 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
       if (!action && member) throw new Error(spec + "：命令模块不能指定导出");
       if (action && !info.exports.includes(member ?? "default")) throw new Error(spec + "：缺少导出 " + (member ?? "default"));
       if (info.path === source) return spec;
+      if (mounted) throw new Error(author + "：" + spec + " 挂载片段需要转换，请改挂公开命令树或使用 Node 可直接加载的模块");
       rewrite = true;
       return "./" + relative(folder, info.path).split(sep).join("/") + (member ? "#" + member : "");
     }
+    async function command(target: string, mounted: boolean) {
+      const ref = commandTarget(target, author);
+      if (ref.kind !== "action") return module(target, true, mounted);
+      const binding = await requestBinding(definition, ref.action, author);
+      requireAvailable(binding.settings, ref.action, author);
+      return target;
+    }
+    commandChecks.set(file, command);
     for (const table of [plugins, actions]) {
       for (const [key, spec] of Object.entries(table)) {
         if (table === plugins && refs[key]) continue;
@@ -200,6 +424,9 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
     }
     const entries = await listProject(definition);
     if (!entries.length) throw new Error(author + "：没有可交付的公开入口");
+    if (primary) for (const entry of entries) {
+      deliveredEntries[entry.kind === "cli" ? "cli" : "actions"].push(entry.name);
+    }
     if (definition.defaultCli && !entries.some(item => item.kind === "cli" && item.name === definition.defaultCli && item.tree)) {
       throw new Error(author + " defaultCli：需要已导出的命令树 " + definition.defaultCli);
     }
@@ -214,28 +441,38 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
       }
       for (const { manifest, target } of entry.targets.values()) {
         // 挂载只改公开名称，模块仍由声明它的项目交付。
-        if (manifest !== file) continue;
-        const ref = commandTarget(target, author);
-        if (ref.kind === "action") {
-          if (!bindings.has(ref.action)) throw new Error(author + "：命令缺少绑定 " + target);
-        } else {
-          const next = await module(target, true);
-          if (next !== target) paths.set(normalize(target), next);
+        if (manifest !== file) {
+          if (relativeWithin(root, manifest) !== undefined) {
+            const check = commandChecks.get(manifest);
+            if (!check) throw new Error(author + "：无可交付的挂载清单 " + relative(root, manifest));
+            await check(target, true);
+          }
+          continue;
         }
+        const next = await command(target, false);
+        if (next !== target) paths.set(normalize(target), next);
       }
     }
     if (paths.size) rewriteCommands(cli, paths);
     if (rewrite) {
-      await writeFile(file, stringify(doc));
+      // 内部片段挂载仍从原提供方按指针读取。只展开运行清单，不丢掉这些源码片段。
+      await writeFile(file, stringify(!primary && object(raw) && Object.hasOwn(raw, "defs") ? { ...doc, defs: raw.defs } : doc));
       changed = true;
     }
   }
   await prepare(await included(root, "jr.yaml"));
   for (const [file, moved] of inputs) await checkLoads(file, moved);
   for (const id of packages) await resolvePackage(project.file, id, tables);
+  if (inline.size) await rm(join(root, "node_modules"));
+  if (inlined.size) {
+    for (const id of inlined) for (const group of dependencies) if (object(group)) delete group[id];
+    await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
+    changed = true;
+  }
   // 无需变换时直接交付 pnpm 原件；否则只重新封装已经核过的文件集合。
   if (changed) await tar(stage, ["-czf", "plugin.tgz", "package"]);
   await mkdir(dir, { recursive: true });
   await copyFile(archive, file, constants.COPYFILE_EXCL);
-  return { name, version: pkg.version, file };
+  return { name, version: pkg.version, file, entries: deliveredEntries,
+    dependencies: Object.fromEntries([...new Set([...packages, ...projectPackages, ...inlined])].map(id => [id, inlined.has(id) ? "inline" as const : "external" as const])) };
 }

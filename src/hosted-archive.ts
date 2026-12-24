@@ -3,8 +3,8 @@ import { link, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promi
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
 import { activateProject, type ActionPlan, type prepareProject } from "./hosted-project.ts";
-import { packageName } from "./install-release.ts";
 import { object } from "./model.ts";
+import { packageName } from "./package-name.ts";
 
 type Archive = Awaited<ReturnType<typeof prepareProject>>["archive"];
 

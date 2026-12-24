@@ -5,10 +5,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkDirectory, regularFile, relativeWithin } from "./artifact-store.ts";
 import { readDocument } from "./config.ts";
-import { packageName } from "./install-release.ts";
 import { absent } from "./install-sources.ts";
 import type { ProjectDefinition } from "./manifest.ts";
 import { isStringArray, object } from "./model.ts";
+import { packageName } from "./package-name.ts";
 import { resolvePackage } from "./package-project.ts";
 
 // 入口不能靠 URL 查询参数隔离：子模块仍复用原路径，延迟读取的文件也会跟着变化。

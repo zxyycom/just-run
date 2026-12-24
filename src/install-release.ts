@@ -4,6 +4,7 @@ import semver from "semver";
 import { asJson } from "./bindings.ts";
 import { checkName, entryInfo, exampleFields, expandManifest, moduleParts, text } from "./config.ts";
 import { object, type Json, type Quotas } from "./model.ts";
+import { isDeviceName, packageName } from "./package-name.ts";
 import { parseRequest, readQuotas } from "./request.ts";
 
 type ModuleEntry = string | { module: string; [key: string]: unknown };
@@ -100,21 +101,10 @@ export async function document(source: string) {
   }
 }
 
-const device = /^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]) *(?:\.|$)/i;
-
 export function projectName(value: unknown, at: string) {
   const name = text(value, at);
-  if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.+-]*$/u.test(name) || name.endsWith(".") || device.test(name)) {
+  if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.+-]*$/u.test(name) || name.endsWith(".") || isDeviceName(name)) {
     throw new Error(at + "：名称无效，不能是路径或设备名");
-  }
-  return name;
-}
-
-export function packageName(value: unknown, at: string) {
-  const name = text(value, at);
-  if (name.length > 214 || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(name)
-    || name.split("/").some(part => part.endsWith(".") || device.test(part))) {
-    throw new Error(at + "：需要包名或 @作用域/包名，不能包含路径或版本");
   }
   return name;
 }
@@ -176,7 +166,7 @@ export function dependencies(doc: Record<string, unknown>, file: string, local =
 }
 
 export function commandName(name: string) {
-  if (!/^[\w-][\w.-]*$/.test(name) || device.test(name) || name.endsWith(".")) throw new Error("命令名无效：" + name);
+  if (!/^[\w-][\w.-]*$/.test(name) || isDeviceName(name) || name.endsWith(".")) throw new Error("命令名无效：" + name);
   return name;
 }
 
@@ -194,7 +184,7 @@ export function checkArtifactPaths(paths: string[]) {
   for (const path of paths) {
     if (/^jr\.(yaml|lock)(\/|$)/i.test(path) || path.split("/").some(part =>
       !/^[\p{L}\p{N}_.@+ -]+$/u.test(part) || part.trim() !== part || part.endsWith(".")
-      || device.test(part))) {
+      || isDeviceName(part))) {
       throw new Error("制品路径无效：" + path);
     }
     const key = path.toUpperCase();

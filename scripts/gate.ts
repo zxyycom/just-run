@@ -18,7 +18,7 @@ const projectInputs = [
   "packages/runtime/**", "plugins/cli/**",
 ];
 const installInputs = [
-  "src/{artifact-store,cli,command-selection,descriptions,discovery,install*,package-project,pnpm*,terminal}.ts",
+  "src/{artifact-store,cli,command-selection,descriptions,discovery,install*,package-name,package-project,pnpm*,terminal}.ts",
   "plugins/just-run/**", "jr.yaml",
 ];
 const hostInputs = [

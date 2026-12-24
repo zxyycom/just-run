@@ -19,21 +19,21 @@ $env:JR_INVOKED_AS = $null
 
 ## 管理独立命令
 
-全局启用提供 `notes` 的项目后就能用 [`global-jr notes`](start.md#调用全局工具)。要直接输入 `notes`，还需创建链接并让终端能找到它。**源码和包的链接会记录 JR 启动入口路径**；请保持安装版入口长期有效，源码模式下保持源码入口及其依赖可用。
+全局启用提供 `notes` 的项目后就能用 [`global-jr notes`](start.md#调用全局工具)。要直接输入 `notes`，还需创建链接并让终端能找到它。源码或 pnpm 包的链接指向 JR 的启动入口；请保留该入口及其依赖。用随版动作创建此类链接时，启动入口来自动作提供方的安装版。
 
 1. 全局接入后按命令名运行 `global-jr link notes`。返回的 `file` 是 `JR_HOME/bin` 中的启动文件。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
 2. 若命令目录还不在 PATH，先用 `global-jr setup` 预览，核对 `bin`、配置目标和 `status`。确认后运行 `global-jr setup --apply`，再打开读取了新环境的终端，用 `notes --help` 验证。
 3. 要撤销路径设置，保持相同的 `JR_HOME` 和配置目标，运行 `global-jr setup --remove`。它只移除匹配的受管设置，保留其他配置和命令链接。`--apply` 和 `--remove` 互斥。
 
-定向接入或更新会保留无关链接。若新目标接手一个已不再由旧项目提供的命令名，JR 只撤销该名称的旧链接；要部署新命令，仍须显式运行 `link`。
+全局定向接入或更新会保留无关链接。命令由另一项目接手时，JR 撤销原链接；为新命令运行 `link`。
 
 如果全局清单自定义了命令环境，源码或 pnpm 包的链接无法保证走到 JR 默认分派，`link` 会拒绝创建；请继续用该环境公开的命令。直接指向发行制品的链接不受此限制。
 
-组合动作时，`link` / `unlink` 按全局公开命令名操作，不接受项目目标；`setup` 默认预览，传入 `{profile: "<文件>"}` 可明确选择 shell 配置文件，`apply: true` 或 `remove: true` 分别应用或撤销。三者返回结构化结果，失败抛异常。临时环境验证务必显式提供临时 `profile`，避免触及真实用户 PATH 或默认启动文件。
+在请求中用[随版管理动作](../../plugins/README.md#组合随版工具动作)操作时，给 `link` 或 `unlink` 传 `{target: notes}`。链接动作只接受全局公开命令名，返回 `file`、`names` 和 `inPath` 等字段；失败抛异常。
 
 ## 选择路径配置
 
-`global-jr setup` 默认只预览，不创建目录或写入配置。预览和应用都会检查 `bin` 是否被占用、持久设置是否冲突；发现冲突先报错。`--apply` 在需要时创建 `bin` 目录并持久化用户配置；重复应用不会重复添加。区分三项结果：
+`global-jr setup` 默认只读预览，先检查 `bin` 与持久设置是否冲突。`--apply` 在需要时创建 `bin` 目录并持久化用户配置；重复应用不会重复添加。动作 `setup` 同样默认预览，以 `profile` 选择配置文件，以 `apply: true` 或 `remove: true` 应用或撤销，成功返回配置结果，失败抛异常。区分三项结果：
 
 - `link` 创建启动文件；`setup` 的 `status` 描述持久设置，如 `added`（本次添加）或 `present`（已存在）。
 - `link`、`unlink` 和 `setup` 的 `inPath` 只检查本次 JR 进程继承的 PATH 是否包含 `bin`。它不证明配置已持久化、链接存在或命令没有被遮蔽。
@@ -44,7 +44,7 @@ $env:JR_INVOKED_AS = $null
 - **Windows**：默认更新当前用户的 PATH，用 `JR_MANAGED_BIN` 标记由 `jr` 添加的目录。原本就有的路径不由 `jr` 接管。
 - **POSIX shell**：默认写入 `~/.profile` 的受管区块。若 shell 读取其他启动文件，用 `--profile <文件>` 指定，例如先执行 `global-jr setup --profile ~/.zprofile`，确认后执行 `global-jr setup --profile ~/.zprofile --apply`，撤销时用 `global-jr setup --profile ~/.zprofile --remove`。在 Windows 显式指定 `--profile` 也会选择 shell 文件。
 
-临时设置 `JR_HOME` 只会改变命令目录等数据路径，**不会隔离用户 PATH 或默认启动文件**。仅试用时可按[临时会话示例](start.md#临时使用两个命令)操作。
+临时设置 `JR_HOME` 只会改变命令目录等数据路径，**不会隔离用户 PATH 或默认启动文件**。验证 `setup` 时显式选用临时 `profile` 文件；仅试用命令可用[临时会话函数](start.md#临时使用两个命令)。
 
 ## 从旧版成对链接升级
 

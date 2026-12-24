@@ -94,19 +94,38 @@ ${function:global-jr} = ${function:jr}
 
 ## 在请求中组合管理动作
 
-在调用方项目中接入提供管理动作的项目后，以其实际依赖别名调用 `add`、`install`、`use`、`update`、`remove`。这些动作要求明确指定 `project: <使用方目录>` 或 `global: true`，不能同时指定；`project` 不接受全局目录。目标路径按进程工作目录解析，而不是按管理动作所在目录解析。CLI 则按 `jr` / `global-jr` 选择的命令环境确定默认目标，`--project` 可显式选择项目。
+将[随版项目管理插件](../../plugins/README.md#组合随版工具动作)绑定为 `manage`，按[安装项目](#安装项目)选择 `add`、`install`、`use`、`update` 或 `remove`。终端命令按命令环境选择默认目标；这五个动作要求传入 `project: <使用方目录>` 或 `global: true`，二选一。全局目录只能用 `global: true` 选择。相对路径以运行请求的工作目录为准。接入后如需部署短命令，用[链接与 PATH 动作](commands.md#管理独立命令)。
 
-动作返回业务数据，不是终端包装。`add` 的 `tools` 列出接入的 JR 工具和依赖别名，`packages` 报告 pnpm 包的变动（普通 Node 库没有 JR 别名）；发行依赖由 `use` 启用，用 `releases` 查别名。将别名作为 `projectInfo` 的 `name`，或用 `pluginInfo` 的 `alias` 和入口 `name` 查询提供方；查询时沿用写入目标。详情必须提供 `name`，项目同名时使用依赖别名。`projectList`、`pluginList` 返回数组。
+动作直接返回结构化数据。通过 `add` 接入的 JR 工具从 `tools` 取别名，通过 `use` 启用的发行依赖从 `releases` 取别名；普通 Node 库只报告 `packages` 变动。查询沿用写入目标，将别名作为 `projectInfo.name`，或将别名和原入口名作为 `pluginInfo` 的 `alias` 和 `name`。用 `projectList`、`pluginList` 查列表。查发行源时用 `source` 代替项目或全局目标，也不与临时 `version` 并用；HTTPS 源查询会联网。
 
-未找到入口或操作失败会抛异常，未处理时父动作停止。查询动作与 `inspect` 可在声明的槽位中用 `ctx.get`；按前一步结果构造参数时，用声明的回调和 `ctx.call`。指定 `source` 是查发行源，与项目、全局目标或临时 `version` 不并用；HTTPS 源查询会联网。
+下例把[笔记源码](../../examples/command-tree/jr.yaml)接入使用方，再按返回的别名查询。将笔记示例复制到工具项目旁的 `../notebook`，并在空的 `../app` 中写入 `jr.yaml`（内容为 `plugins: {}`）。在工具项目清单的 `plugins` 下，除 `manage` 外再加入：
 
-例如在已声明 `/add`、`/info` 回调的父动作中，接入一个纯 JR 源码目录后查详情：
-
-```js
-const added = await ctx.call(input.add, { project: input.project, target: input.target });
-const tool = added.tools?.[0];
-if (!tool) throw new Error("没有接入 JR 工具");
-const info = await ctx.call(input.info, { project: input.project, name: tool.alias });
+```yaml
+connect:
+  module: ./connect.mjs
+  callbacks: {/add: {}, /info: {}}
 ```
 
-请求中的回调目标分别是管理项目实际别名下的 `add` 和 `projectInfo`。完整发行版的绑定路径见[组合随版工具动作](../../plugins/README.md#组合随版工具动作)。
+`connect.mjs` 根据前一步结果调用后一步；任何未处理的错误都会停止后续调用：
+
+```js
+export default async function connect({ project, target, add, info }, ctx) {
+  const added = await ctx.call(add, { project, target });
+  const tool = added.tools?.[0];
+  if (!tool) throw new Error("没有接入 JR 工具");
+  return ctx.call(info, { project, name: tool.alias });
+}
+```
+
+将以下请求保存为 `connect.yaml`，在工具项目中运行 `global-jr run connect.yaml`。核对回执中的 `result.alias` 为 `notebook`，`result.entries` 含 `count` 动作：
+
+```yaml
+run:
+  $connect:
+    project: ../app
+    target: ../notebook
+    add: {$manage.add: {}}
+    info: {$manage.projectInfo: {}}
+```
+
+要在流程中先制包，按[回调参数](../plugins/binding.md#回调参数)调用[构建动作](../distribution/build.md#在请求中选择构建目标)，把返回的 `path` 传给 `add` 的 `target`。输入已知时，可将查询动作或 `inspect` 放入只读槽位，用 `ctx.get` 取结果。

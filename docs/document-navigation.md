@@ -7,6 +7,7 @@
 | 要核对的行为或任务 | 入口 |
 | --- | --- |
 | 安装、更新或交付工具 | [安装与更新](installation/start.md) · [构建与发布](distribution/build.md) · [目录安装与升级](installation/directory.md) |
+| 在请求中构建、接入和查询插件 | [绑定随版工具](../plugins/README.md#组合随版工具动作) · [选择构建目标](distribution/build.md#在请求中选择构建目标) · [组合管理动作](installation/start.md#在请求中组合管理动作) |
 | 声明项目、组合命令或绑定动作 | [项目清单](projects/create.md) · [插件绑定](plugins/binding.md) |
 | 管理或接入插件设置 | [填写与查询](../plugins/settings/README.md) · [声明插件设置](../plugins/settings/README.md#声明插件设置) · [从 Node 调用](../plugins/settings/README.md#从-node-调用) · [验证设置](testing/projects.md#核对插件设置) |
 | 在私有 R2 分享或凭回执取回文件，调整部署限额 | [Object Store 命令](../plugins/object-store/README.md) · [配置与限额](../plugins/object-store/README.md#选择存储配置) · [Node 与 JR 接入](../plugins/object-store/integration.md) · [对象存储联验](testing/integrations.md#私有-r2-对象存储) |
@@ -39,8 +40,8 @@
 | --- | --- |
 | 选择记录位置、判断何时交接 | [项目知识维护](development/knowledge-maintenance.md) · [交付前反查](development/knowledge-maintenance.md#交付前反查) |
 | 方案还没定，怎样保存和继续讨论？ | [本地 Issue 草稿规范与模板](development/knowledge-maintenance.md#本地-issue-草稿) · [托管任务控制](records/issue-drafts/261223-hosted-task-control.md) · [一次调度变更影响谁](records/issue-drafts/261223-scheduling-impacts.md) |
-| 如何在请求里构建、安装和查询插件？ | [管理动作与终端结果](records/issue-drafts/261224-compose-management-actions.md) · [Change 分工](records/issue-drafts/261224-compose-management-actions.md#change-分工) |
-| 运行时可选的插件，交付时是否需要带上？ | [可选入口与可选依赖](records/issue-drafts/261224-optional-plugin-bindings.md) |
+| 为什么区分命令结果和动作结果？ | [管理动作的失败传播](records/issue-drafts/261224-compose-management-actions.md) |
+| 运行时可选的插件，交付时是否需要带上？ | [延后缺包诊断](records/decisions/261224-defer-absent-optional-callbacks.md) · [构建时选择](records/decisions/261224-select-optional-bindings-at-build-time.md) · [讨论过程](records/issue-drafts/261224-optional-plugin-bindings.md) |
 | Settings 与对象存储议题怎样收束？ | [用户设置与受信取值](records/issue-drafts/261224-plugin-settings.md) · [链接有效期](records/issue-drafts/261224-object-link-ttl.md) · [按回执取回原件](records/issue-drafts/261224-object-retrieval.md) · [Change 分工](records/issue-drafts/261224-plugin-settings.md#change-分工) |
 | 查找计划、决策或候选 | [查询命令与运行前置](development/guide.md#查询计划与决策) |
 | 维护长期决策 | [Decision Records](../.agents/skills/decision-records/SKILL.md) · [正式决策索引](records/decisions/decision-index.json) |

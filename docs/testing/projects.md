@@ -9,6 +9,7 @@
 | 要查什么 | 常规测试 |
 | --- | --- |
 | 找到了哪个项目或动作？ | [最近清单、作用域和冲突](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [项目与插件查询](../../tests/installation/discovery.test.ts) |
+| 回调依赖未安装时还能用哪些入口？ | [声明方选源、改挂、预览和实际取用](../../tests/projects/optional-package.test.ts) |
 | 命令收到哪些参数？ | [声明诊断、帮助、分派与转发](../../tests/projects/command-tree.test.ts) |
 | 文件和附件来自哪里？ | [同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理](../../tests/execution/inputs-invocation.test.ts) · [摘要去重、损坏补件与中断清理](../../tests/execution/inputs.test.ts) |
 | 声明和回调在哪一步校验？ | [跨文件声明](../../tests/projects/manifest-dsl.test.ts) · [原生 `$ref`、槽位与回调](../../tests/execution/schema-inputs.test.ts) · [声明生成和双方校验](../../tests/distribution/declarations.test.ts) |
@@ -53,7 +54,7 @@
 | [`node tests/distribution/declarations.integration.ts`](../../tests/distribution/declarations.integration.ts) | 安装后离线调用，核对声明和回调校验 |
 | [`node tests/distribution/cli-plugin.integration.ts`](../../tests/distribution/cli-plugin.integration.ts) | 调用组合中的 CLI 动作 |
 | [`node tests/distribution/build-composition.integration.ts`](../../tests/distribution/build-composition.integration.ts) | 核对[固定组合](../distribution/composition.md)的回调、转导、依赖裁剪和交付 |
-| [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) | 按入口构建，对照独立命令的完整与精简行为 |
+| [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) | 按入口构建，验证精简版不携带刷新实现、同源引用冲突和发布内容。制包场景还需 pnpm 11.9.0 和 tar |
 | [`node tests/distribution/fixed-admission.integration.ts`](../../tests/distribution/fixed-admission.integration.ts) | 核对准入、嵌套及超限时业务未执行。可追加 CLI 文件路径 |
 
 ## 从安装到查询
@@ -61,7 +62,7 @@
 先按现象选择常规测试。Windows 上涉及路径别名、依赖链接或重定向的场景需要能在临时目录创建目录联接。
 
 - **选版和安装**：[版本](../../tests/projects/versions.test.ts) · [选源与更新](../../tests/installation/sources.test.ts) · [项目锁、缺件恢复与独立链接](../../tests/installation/install.test.ts) · [制品复用](../../tests/installation/artifact-store.test.ts)
-- **使用安装结果**：[临时 shell 配置与路径设置](../../tests/installation/setup.test.ts) · [直接包依赖与默认动作](../../tests/installation/package-project.test.ts)
+- **使用安装结果**：[组合管理动作、查询与失败中止](../../tests/installation/management-actions.test.ts) · [临时 shell 配置与路径设置](../../tests/installation/setup.test.ts) · [直接包依赖与默认动作](../../tests/installation/package-project.test.ts)
 - **目录安装**：[打包](../../tests/distribution/delivery-bundle.test.ts) · [发行依赖搬移](../../tests/distribution/delivery-releases.test.ts) · [归档还原](../../tests/installation/delivery-archive.test.ts) · [现场配置](../../tests/installation/delivery-site.test.ts) · [升级和回滚](../../tests/installation/managed-delivery.test.ts)
 
 以下涉及包管理的专项用[离线 pnpm 11.9.0](../installation/dependencies.md#pnpm-与工作区)、本地包和隔离存储。Windows 上确认 JR 能找到 `pnpm.exe` 或 PATH 目录下的 `node_modules/pnpm/bin/pnpm.mjs`。
@@ -73,9 +74,10 @@
 | [`node tests/installation/pnpm.integration.ts`](../../tests/installation/pnpm.integration.ts) | pnpm | 写入范围、冻结恢复与失败回滚 |
 | [`node --test tests/installation/bundled-packages.integration.ts`](../../tests/installation/bundled-packages.integration.ts) | Bun、pnpm、tar | 随版普通包的本地来源、既有覆盖、双版本和冻结恢复 |
 | [`node tests/distribution/project-delivery.integration.ts dist`](../../tests/distribution/project-delivery.integration.ts) | 完整构建、Bun、pnpm，缓存有 `yaml@2.8.2` | 同机两处隔离安装，空 PATH 下启动、授权查词、撤销覆盖和文件损坏；升级后对照直接调用与已接入的旧绑定 |
+| [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts) | pnpm、tar | 解包核对实际保留及省略的依赖，验证显式选择与锁冲突时无输出、原锁不变 |
 | [`node tests/installation/manage-tools.integration.ts`](../../tests/installation/manage-tools.integration.ts) | pnpm | 源码联调与短命令 |
 | [`node tests/distribution/plugin-package.integration.ts`](../../tests/distribution/plugin-package.integration.ts) | pnpm、Bun、tar | 交付后再挂载、构建边界与缺件诊断 |
-| [`node tests/distribution/optional-plugin.integration.ts`](../../tests/distribution/optional-plugin.integration.ts) | pnpm、Bun、tar | 两个项目用同一份包，按各自的锁安装或省略刷新依赖；核对改挂、预览、设置和实际调用次数，排除消费方同名包干扰 |
+| [`node tests/distribution/optional-plugin.integration.ts`](../../tests/distribution/optional-plugin.integration.ts) | pnpm、Bun、tar | 两个项目用同一份包，分别安装和省略刷新依赖并生成各自的锁；核对改挂、预览、设置和实际调用次数，排除消费方同名包干扰 |
 | [`node tests/distribution/package-policy.integration.ts`](../../tests/distribution/package-policy.integration.ts) | pnpm、Bun、tar | 对照插件包中内嵌库与消费项目安装的外置库，核对实际取值和依赖声明 |
 | [`node tests/distribution/descriptions.integration.ts`](../../tests/distribution/descriptions.integration.ts) | pnpm、Bun、tar | 对照源码、包、移位的独立命令和安装版，核对选版、示例资源、旧制品诊断与挂载 |
 

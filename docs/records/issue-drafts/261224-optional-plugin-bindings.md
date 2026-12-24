@@ -12,9 +12,9 @@
 
 在 Linux、Node 26.8.2、JR `f257ff8` 下按 #11 复现。缺包时两边的 `check` 都返回 `pong`，但 `plugin list --project .` 失败，普通查询也在目录函数启动前失败。只在使用方放同名包无效。提供方补齐模拟包后，普通查询会加载刷新模块但不调用，显式刷新才调用一次。
 
-这里有两处检查：[项目枚举](../../../src/project.ts)会读取依赖；[请求展开](../../../src/request.ts)也会收集回调目标，[预检](../../../src/bindings.ts)要求目标已绑定。只改 `ctx.call` 太晚，全局跳过预检又会掩盖其他项目的错误。
+当时[枚举项目](../../../src/project.ts)和[预检回调](../../../src/bindings.ts)都会在业务函数启动前因缺包停止。只改 `ctx.call` 太晚，全局跳过预检又会掩盖其他项目的错误。
 
-**不用 CLI 和不加载 CLI 模块是两件事**。同一源码下跟踪 Node 模块加载，用 `createRuntime` 调用 [Object Store 的 Node 客户端](../../../plugins/object-store/access.ts)准备模拟对象，再由客户端签发链接，全程未加载 `plugins/cli/`。改用 `openProject` 执行 `check`，没有启动命令行，却加载了命令树、挂载、调用名和命令解析模块。[纯运行时打包](../../../scripts/pack-runtime.ts)对 CLI 依赖的检查不覆盖项目入口。
+同一版本下，从 Node 调用 [Object Store 客户端](../../../plugins/object-store/access.ts)未加载 `plugins/cli/`；用 `openProject` 执行 `check` 却加载了命令解析模块。两条路径都没启动终端，但它们的依赖不同。
 
 ### 依赖是按入口分开，还是在同一入口按条件使用？
 
@@ -31,4 +31,4 @@
 - [运行时可选](../decisions/261224-defer-absent-optional-callbacks.md)：提供方[声明可选包](../../projects/manifest.md)，只有确实缺席的回调保留为未验证目标。普通查询不执行刷新；请求刷新才报告别名和包名。直接调用、损坏的安装和已安装却缺少动作仍严格检查。
 - [交付时选择](../decisions/261224-select-optional-bindings-at-build-time.md)：即使作者装好了刷新插件，也能在[构建请求](../../distribution/build.md#在请求中选择构建目标)中显式省略可选回调；默认独立命令必须带齐。插件包保留外部引用，消费项目决定是否安装；离线应用以消费项目的锁为准。
 
-两类选择分别由 `defer-optional-plugin-bindings` 和 `unify-artifact-builds` 实施。随版工具与调用方验收见[Change 分工](261224-compose-management-actions.md#change-分工)。
+[同包双项目联验](../../../tests/distribution/optional-plugin.integration.ts)对照依赖安装和省略时的预览、设置发现及刷新次数；[独立构建联验](../../../tests/distribution/artifact-build.integration.ts)对照完整与精简制品。

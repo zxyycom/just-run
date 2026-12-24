@@ -678,11 +678,7 @@ async function previousCommands(file: string, pins: Pins, refs: Record<string, P
   return entries;
 }
 
-export async function manageProject(
-  command: Operation, args: Partial<Record<keyof Input, unknown>>,
-  location: string | { projectFile?: string; resources?: string; launcherEntry?: string } = {},
-) {
-  const { projectFile, resources, launcherEntry } = typeof location === "string" ? { projectFile: location } : location;
+function managementInput(command: Operation, args: Partial<Record<keyof Input, unknown>>): Input {
   const { target: supplied, latest, frozenLockfile } = args;
   if (latest !== undefined && typeof latest !== "boolean") throw new Error("--latest 需要布尔值");
   if (frozenLockfile !== undefined && typeof frozenLockfile !== "boolean") throw new Error("--frozen-lockfile 需要布尔值");
@@ -700,7 +696,19 @@ export async function manageProject(
   const local = command === "add" && supplied?.startsWith("file:") ? supplied.slice(5) : undefined;
   if (local?.trim() === "") throw new Error("add file: 需要本地包路径");
   const target = local === undefined ? supplied : resolve(local);
-  const input: Input = { target, source, latest, frozenLockfile };
+  return { target, source, latest, frozenLockfile };
+}
+
+export async function manageProject(
+  command: Operation, args: Partial<Record<keyof Input, unknown>>,
+  location: string | { projectFile?: string; resources?: string; launcherEntry?: string } = {},
+) {
+  const { projectFile, resources, launcherEntry } = typeof location === "string" ? { projectFile: location } : location;
+  const input = managementInput(command, args);
+  const { target, source, latest, frozenLockfile } = input;
+  if ((command === "link" || command === "unlink") && projectFile !== undefined) {
+    throw new Error(command + " 只作用于全局环境");
+  }
   await checkDirectory(home());
   if (command === "link" || command === "unlink") return manageLink(command, target, launcherEntry);
 
@@ -727,7 +735,11 @@ export async function manageProject(
     if (Object.hasOwn(old, alias)) checkRevision(old[alias], pin);
     projects.push(await materialize(await localized(file, pin), { install: true }, checks));
     plugins[alias] = pin;
-    releases.push({ alias, source: pin.sourceName ?? pin.source, previousVersion: old[alias]?.version, version: pin.version });
+    const previousVersion = old[alias]?.version;
+    releases.push({
+      alias, source: pin.sourceName ?? pin.source, version: pin.version,
+      ...(previousVersion === undefined ? {} : { previousVersion }),
+    });
   }
 
   if (target && !pnpm && (command === "install" || command === "use")) {
@@ -780,8 +792,14 @@ export async function manageProject(
     }
     const live = command === "remove" ? undefined : await liveEntries(project, plugins, active, launcherEntry);
     await checkConsumer(project, plugins, removed, live?.actions);
-    const tools = live?.tools.filter(tool => !target || (pnpm ? packages?.some(pkg => pkg.alias === tool.alias)
-      : command === "add" ? sameLocation(tool.source, resolve(target, "jr.yaml")) : tool.alias === target));
+    const packageAliases = new Set(packages?.map(pkg => pkg.alias));
+    const sourceManifest = target && !pnpm && command === "add" ? resolve(target, "jr.yaml") : undefined;
+    const tools = live?.tools.filter(tool => {
+      if (!target) return true;
+      if (pnpm) return packageAliases.has(tool.alias);
+      if (sourceManifest) return sameLocation(tool.source, sourceManifest);
+      return tool.alias === target;
+    });
     if (active) {
       const before = await previousCommands(file, old, state.refs);
       if (target) {
@@ -803,9 +821,17 @@ export async function manageProject(
       await save();
     }
     return {
-      file: next === undefined ? undefined : file, lock: result === undefined ? undefined : lock, projects,
-      releases: releases.length ? releases : undefined, packages: packages?.length ? packages : undefined,
-      tools: tools?.length ? tools : undefined,
+      projects,
+      ...(next === undefined ? {} : { file }),
+      ...(result === undefined ? {} : { lock }),
+      ...(releases.length ? { releases } : {}),
+      ...(tools?.length ? { tools } : {}),
+      ...(packages?.length ? { packages: packages.map(({ name, previousVersion, version, alias }) => ({
+        name,
+        ...(previousVersion === undefined ? {} : { previousVersion }),
+        ...(version === undefined ? {} : { version }),
+        ...(alias === undefined ? {} : { alias }),
+      })) } : {}),
     };
   }
   if (projectFile === undefined && (pnpm || command === "add")) await mkdir(home(), { recursive: true });

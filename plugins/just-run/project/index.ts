@@ -33,14 +33,6 @@ function managementHost() {
   };
 }
 
-// 省略内部对象未提供的可选字段；动作运行时负责 JSON 校验和快照，CLI 负责序列化。
-function presentFields(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(presentFields);
-  if (!plainObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)
-    .map(([key, item]) => [key, presentFields(item)]));
-}
-
 const managementFields = {
   install: ["target", "source", "frozenLockfile"],
   add: ["target"],
@@ -50,7 +42,9 @@ const managementFields = {
   link: ["target"],
   unlink: ["target"],
 };
-function management(operation: keyof typeof managementFields) {
+type ManagementOperation = keyof typeof managementFields;
+
+function management(operation: ManagementOperation, defaultTarget: "explicit" | "command" = "explicit") {
   const linkOnly = operation === "link" || operation === "unlink";
   const allowed = [...(linkOnly ? ["global"] : ["project", "global"]), ...managementFields[operation]];
   return async (input: unknown) => {
@@ -59,11 +53,11 @@ function management(operation: keyof typeof managementFields) {
       if (global !== undefined && global !== true) throw new Error(operation + " 只作用于全局环境");
       return manageProject(operation, { target }, managementHost());
     }
-    if (project === undefined && global === undefined) throw new Error("写入需要指定 project 或 global: true");
+    if (defaultTarget === "explicit" && project === undefined && global === undefined) {
+      throw new Error("写入需要指定 project 或 global: true");
+    }
     const file = await targetFile({ project, global }, operation !== "use");
-    return presentFields(await manageProject(operation, { target, source, latest, frozenLockfile }, {
-      ...managementHost(), projectFile: file,
-    }));
+    return manageProject(operation, { target, source, latest, frozenLockfile }, { ...managementHost(), projectFile: file });
   };
 }
 
@@ -74,13 +68,24 @@ export const update = management("update");
 export const remove = management("remove");
 export const link = management("link");
 export const unlink = management("unlink");
-export const setup = (input: unknown) => {
+export const setup = async (input: unknown) => {
   const { apply, remove, profile } = fields(input, "setup", ["apply", "remove", "profile"]);
   return setupPath({ apply, remove, profile });
 };
 
 function optionalText(value: unknown, name: string) {
   return value === undefined ? undefined : text(value, name);
+}
+
+// 查询描述复用 CLI 的投影，其中未声明的可选字段可能是 undefined。动作省略这些字段，保留 null。
+function omitUndefinedFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitUndefinedFields);
+  if (!plainObject(value)) return value;
+  const entries: [string, unknown][] = [];
+  for (const [key, item] of Object.entries(value)) {
+    if (item !== undefined) entries.push([key, omitUndefinedFields(item)]);
+  }
+  return Object.fromEntries(entries);
 }
 
 function queryAction(kind: "project" | "plugin", mode: "List" | "Info") {
@@ -97,7 +102,7 @@ function queryAction(kind: "project" | "plugin", mode: "List" | "Info") {
       throw new Error((source !== undefined ? "source" : "artifact") + " 不能和 project 或 global 并用");
     }
     const file = source === undefined && artifact === undefined ? await targetFile({ project, global }) : undefined;
-    return presentFields(await queryEntries(kind, {
+    return omitUndefinedFields(await queryEntries(kind, {
       name, source, artifact, version: optionalText(query.version, "version"),
       kind: optionalText(query.kind, "kind"), path: optionalText(query.path, "path"), alias: optionalText(query.alias, "alias"),
       launcher: kind === "plugin" && info && file ? projectLauncher() : undefined,
@@ -123,19 +128,15 @@ export const inspect = async (input: unknown) => {
   return inspectProject(await targetFile({ project, global }) ?? globalManifest());
 };
 
-// CLI 负责把当前命令环境转换为明确的写入目标，并将业务结果适配为终端协议。
-function cliManagement(work: (input: unknown) => Promise<unknown>) {
-  return command<Record<string, unknown>>(async input => {
-    if (input.project !== undefined || input.global !== undefined) return work(input);
-    const file = await projectFile();
-    return work(file ? { ...input, project: dirname(file) } : { ...input, global: true });
-  });
+// CLI 沿用已选中的命令环境，并将同一业务结果适配为终端协议。
+function cliManagement(operation: ManagementOperation) {
+  return command(management(operation, "command"));
 }
-export const cliInstall = cliManagement(install);
-export const cliAdd = cliManagement(add);
-export const cliUse = cliManagement(use);
-export const cliUpdate = cliManagement(update);
-export const cliRemove = cliManagement(remove);
+export const cliInstall = cliManagement("install");
+export const cliAdd = cliManagement("add");
+export const cliUse = cliManagement("use");
+export const cliUpdate = cliManagement("update");
+export const cliRemove = cliManagement("remove");
 export const cliLink = command(link);
 export const cliUnlink = command(unlink);
 export const cliSetup = command(setup);

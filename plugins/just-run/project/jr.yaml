@@ -23,7 +23,7 @@ exports:
       output: terminal
       description: 恢复依赖、按包别名安装或下载 JR 发行制品
       options:
-        project: $/defs/project
+        project: $/defs/consumer
         source: $/defs/source
         frozen-lockfile: {type: boolean, description: 只按已有锁恢复，不改锁}
       help: |
@@ -39,14 +39,14 @@ exports:
       output: terminal
       description: 添加 pnpm 包或引用受信源码目录，立即接入公开入口
       options:
-        project: {type: string, description: 指定使用方目录，可在已有 package.json 的目录初始化 JR 声明}
+        project: $/defs/consumer
       help: |
-        路径相对调用目录。包名、压缩包和 Node 目录由 pnpm 添加，版本由 pnpm 管理；纯 JR 目录直接引用 jr.yaml。
-        已声明的 package 别名优先，否则使用包名末段。没有 jr.yaml 的普通库只添加到 Node 项目。
-        作者依赖需在作者目录运行 global-jr install --project . 恢复。全局命令需另用 global-jr link <命令名> 部署。
+        本地路径相对调用目录，可用 file: 明确指定。pnpm 管理包名、压缩包和 Node 目录；纯 JR 目录直接引用 jr.yaml。
+        JR 包沿用已声明的 package 别名，否则用包名末段。普通 Node 库只写包依赖。
+        源码依赖应在作者目录恢复。全局接入后，用 global-jr link <命令名> 创建独立命令。
       examples:
         - {target: .}
-        - {target: ../tool.tgz, project: .}
+        - {target: "file:../tool.tgz", project: .}
     use <target>:
       call: $cliUse
       output: terminal
@@ -66,14 +66,14 @@ exports:
       output: terminal
       description: 在版本约束内更新并切换一个或全部依赖
       options:
-        project: $/defs/project
+        project: $/defs/consumer
         latest: {type: boolean, description: 允许跨越声明的版本约束，越界时同时更新声明}
     remove <target>:
       call: $cliRemove
       output: terminal
       description: 按来源移除依赖，同时撤销对应的全局受管链接
       options:
-        project: $/defs/project
+        project: $/defs/consumer
     link <target>: {call: $cliLink, output: terminal, description: 为指定的全局公开命令创建独立链接}
     unlink <target>: {call: $cliUnlink, output: terminal, description: 只移除指定命令的受管链接，保留已启用的项目}
     setup:
@@ -87,7 +87,7 @@ exports:
       exclusive: [apply, remove]
       help: |
         默认只预览。--apply 持久修改当前用户的 PATH；--remove 只撤销匹配的受管设置。
-        Windows 默认操作用户 PATH，其他平台默认写 ~/.profile。指定 --profile 时只操作该文件。
+        Windows 默认操作用户 PATH，其他平台默认写 ~/.profile。--profile 选择已有目录下的 shell 配置文件。
         临时 JR_HOME 不会隔离用户 PATH 和默认启动文件。
 
     project:
@@ -140,7 +140,6 @@ exports:
             用 plugin list 查实际名称。按挂载名查询时，--path 只填根命令之后的词。
             用 project list 查直接依赖别名；--alias 后按提供方的公开名查，不需要使用方重新导出。
             examples 每项是一次输入；动作的 callbacks 按 JSON Pointer 标出可换步骤及输入、返回约束。
-            例如在笔记项目查询 transform，只替换 via 的目标即可切换处理方式。
             查独立制品用 --artifact <文件>，不与 --project、--alias、--version、--source 并用。
             location.entry 指出实际入口，resourceRoot 是随包资源根。查询不加载业务模块，不执行示例。
           examples:
@@ -168,3 +167,4 @@ exports:
 defs:
   source: {type: string, description: 指定项目源}
   project: {type: string, description: 指定包含 jr.yaml 的项目目录}
+  consumer: {type: string, description: 指定含 jr.yaml 或 package.json 的使用方目录}

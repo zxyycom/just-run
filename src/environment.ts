@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { execute, isHelp, success, type Terminal } from "../plugins/cli/command.ts";
 import { commandInvocation, invocation as active, launcher, quoteArg } from "../plugins/cli/invocation.ts";
 import { json } from "../plugins/just-run/terminal.ts";
 import { authorCommand } from "./build.ts";
-import { dependencyCommands, discover, globalDefinition, globalManifest } from "./discovery.ts";
+import { dependencyCommands, discover, globalDefinition } from "./discovery.ts";
 import { sameLocation } from "./install-release.ts";
 import { absent, home } from "./install-sources.ts";
 import { findProject, hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
@@ -33,19 +33,15 @@ export async function projectFile(directory?: unknown, allowNodeProject = false)
       : manifest;
     if (!target?.isFile()) throw new Error("--project 找不到清单：" + file);
   }
-  // 锁和启动器属于真实目录；显式项目目标即使通过目录别名也不能落到全局。
-  if (sameLocation(file, globalManifest())) {
-    if (directory !== undefined) throw new Error("--project 不能指向全局环境");
-    return;
-  }
   const root = await realpath(dirname(file));
-  const globalRoot = await realpath(home()).catch(absent);
-  if (globalRoot && sameLocation(root, globalRoot)) {
+  const globalRoot = home();
+  const realGlobalRoot = await realpath(globalRoot).catch(absent);
+  // 显式项目目标不能通过目录别名落到全局；本地引用也从真实目录起算。
+  if (sameLocation(dirname(file), globalRoot) || (realGlobalRoot && sameLocation(root, realGlobalRoot))) {
     if (directory !== undefined) throw new Error("--project 不能指向全局环境");
     return;
   }
-  // 目录联接可能跨越父目录；保存的 ../ 引用必须从真实项目位置起算。
-  return relative(dirname(file), root) ? join(root, "jr.yaml") : file;
+  return join(root, "jr.yaml");
 }
 
 // 仅缺省全局环境使用随发行版提供的命令。接入的依赖不取代管理器；

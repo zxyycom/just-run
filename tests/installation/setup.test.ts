@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, link, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, link, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { setup } from "../../src/setup.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -47,6 +47,27 @@ test("路径冲突在预览和应用时都报错，且不写入配置或命令�
     assert.equal(await readFile(clean, "utf8"), "# user\n");
     assert.equal(await readFile(occupied, "utf8"), "not a directory");
   }
+});
+
+test("配置文件的父目录不存在时，预览和应用均不创建命令目录", async t => {
+  const { file } = await projectWorkspace(t);
+  const profile = file("missing/profile");
+  for (const apply of [false, true]) {
+    await assert.rejects(setup({ profile, apply }), /配置文件.*目录/);
+    await assert.rejects(stat(file("home")), { code: "ENOENT" });
+    await assert.rejects(stat(file("missing")), { code: "ENOENT" });
+  }
+  await mkdir(file("missing"));
+  assert.equal((await setup({ profile, apply: true })).status, "added");
+  assert.match(await readFile(profile, "utf8"), /export PATH=/);
+});
+
+test("配置文件不能与命令目录共用同一路径", async t => {
+  const { file, put } = await projectWorkspace(t);
+  await put("home/other", "");
+  const bin = file("home/bin");
+  await assert.rejects(setup({ profile: bin, apply: true }), /配置文件与命令目录相同/);
+  await assert.rejects(stat(bin), { code: "ENOENT" });
 });
 
 test("撤销保留用户后来追加的设置，重复撤销不再修改", async t => {

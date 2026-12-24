@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { lstat, mkdir, open, readFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, join, relative, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { checkDirectory } from "./artifact-store.ts";
 import { absent, home } from "./install-sources.ts";
 
@@ -70,13 +70,21 @@ function updateWindows(bin: string, mode: Mode) {
   }
 }
 
-async function updateProfile(profile: string, bin: string, mode: Mode, ensureBin: () => Promise<void>) {
+async function ensureBin(bin: string) {
+  await checkDirectory(bin);
+  await mkdir(bin, { recursive: true });
+}
+
+async function updateProfile(profile: string, bin: string, mode: Mode) {
   // Windows 上显式指定 profile 时写入 Git Bash 使用的盘符路径。
   const path = process.platform === "win32" ? bin.replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, drive: string) => "/" + drive.toLowerCase()) : bin;
   if (path.includes(":")) throw new Error("shell 的命令目录不能含冒号");
   const file = await lstat(profile).catch(absent);
   if (file && !file.isFile()) throw new Error(profile + "：请选择普通的 shell 配置文件");
   if (file && file.nlink !== 1) throw new Error(profile + "：不能修改有多个硬链接的 shell 配置文件");
+  if (!file && mode !== "remove" && !(await stat(dirname(profile)).catch(absent))?.isDirectory()) {
+    throw new Error(profile + "：配置文件的父目录必须已存在");
+  }
   const original = file ? await readFile(profile) : Buffer.alloc(0);
   let before: string;
   try {
@@ -94,7 +102,7 @@ async function updateProfile(profile: string, bin: string, mode: Mode, ensureBin
   if (mode === "preview") return present ? "present" : "available";
   if (mode === "remove" && !present) return "unmanaged";
   if (mode === "apply") {
-    await ensureBin();
+    await ensureBin(bin);
     if (present) return "present";
   }
   const handle = await open(profile, file ? "r+" : "wx", 0o600);
@@ -141,16 +149,12 @@ export async function setup(input: { apply?: unknown; remove?: unknown; profile?
   }
   const profile = input.profile !== undefined ? resolve(input.profile)
     : process.platform === "win32" ? undefined : join(homedir(), ".profile");
+  if (profile !== undefined && relative(profile, bin) === "") throw new Error(profile + "：配置文件与命令目录相同");
   if (mode !== "remove") await checkDirectory(bin);
-  async function ensureBin() {
-    // 配置预检可能等待文件系统，创建前再次核对目录。
-    await checkDirectory(bin);
-    await mkdir(bin, { recursive: true });
-  }
   if (profile === undefined && mode === "apply") {
     updateWindows(bin, "preview");
-    await ensureBin();
+    await ensureBin(bin);
   }
-  const status = profile ? await updateProfile(profile, bin, mode, ensureBin) : updateWindows(bin, mode);
+  const status = profile === undefined ? updateWindows(bin, mode) : await updateProfile(profile, bin, mode);
   return { bin, ...(profile === undefined ? {} : { profile }), status, mode, inPath: inCurrentPath(bin) };
 }

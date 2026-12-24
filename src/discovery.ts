@@ -3,7 +3,6 @@ import { dirname, join, resolve } from "node:path";
 import { launcher, quoteArg } from "../plugins/cli/invocation.ts";
 import { describe, projectDetails, publishedEntries, summary } from "../plugins/declarations/describe.ts";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
-import { text } from "./config.ts";
 import { publicAction, readDescription, selectedTarget } from "./descriptions.ts";
 import { findProjectSource, selectProject, type ResolvedProject } from "./install.ts";
 import { isPackageRef, projectName, sameLocation, type Pin } from "./install-release.ts";
@@ -71,7 +70,7 @@ type Query = {
 async function installedProjects(file?: string, name?: string) {
   const owner = file ? await readProjectDefinition(file) : await globalDefinition();
   const rows = [];
-  const matches = new Map<string, () => unknown>();
+  const matches = [];
   if (owner) {
     const byAlias = name !== undefined && Object.hasOwn(owner.refs, name);
     for (const [alias, ref] of Object.entries(owner.refs)) {
@@ -83,8 +82,8 @@ async function installedProjects(file?: string, name?: string) {
         const pin = selected.pin;
         if (name === undefined) rows.push({ alias, ...projectSummary(pin) });
         else if (name === alias || name === pin.name) {
-          matches.set(alias, () =>
-            ({ alias, ...projectSummary(pin), ...projectDetails(pin), directory, entries: publishedEntries(pin).map(summary) }));
+          matches.push({ alias, detail: () =>
+            ({ alias, ...projectSummary(pin), ...projectDetails(pin), directory, entries: publishedEntries(pin).map(summary) }) });
         }
         continue;
       }
@@ -97,16 +96,15 @@ async function installedProjects(file?: string, name?: string) {
         packageVersion: selected.packageVersion,
       };
       if (name !== undefined) {
-        matches.set(alias, async () =>
-          ({ ...row, directory, ...projectDetails(project), entries: (await listProject(project)).map(summary) }));
+        matches.push({ alias, detail: async () =>
+          ({ ...row, directory, ...projectDetails(project), entries: (await listProject(project)).map(summary) }) });
       } else rows.push(row);
     }
   }
   if (name === undefined) return rows;
-  if (matches.size > 1) throw new Error(name + "：匹配多个项目，请使用依赖别名：" + [...matches.keys()].join("、"));
-  const detail = matches.values().next().value;
-  if (!detail) throw new Error("找不到项目：" + name);
-  return detail();
+  if (matches.length > 1) throw new Error(name + "：匹配多个项目，请使用依赖别名：" + matches.map(match => match.alias).join("、"));
+  if (!matches.length) throw new Error("找不到项目：" + name);
+  return matches[0].detail();
 }
 
 type Cli = Extract<ProjectEntry, { kind: "cli" }>;
@@ -181,7 +179,7 @@ export async function queryEntries(kind: "project" | "plugin", query: Query, fil
       entries: publishedEntries(pin).map(summary),
     };
   }
-  const path = query.path === undefined ? undefined : text(query.path, "--path").trim().split(/\s+/);
+  const path = query.path?.trim().split(/\s+/);
   const kindFilter = query.kind ?? (path ? "cli" : undefined);
   if (kindFilter !== undefined && kindFilter !== "cli" && kindFilter !== "action") throw new Error("--kind 需要 cli 或 action");
   if (path && kindFilter !== "cli") throw new Error("--path 只适用于 cli 命令");
@@ -189,7 +187,7 @@ export async function queryEntries(kind: "project" | "plugin", query: Query, fil
     if (!name || file || alias !== undefined || version !== undefined || source !== undefined || kindFilter === "action") {
       throw new Error("--artifact 只适用于独立命令，不能和 --project、--alias、--version、--source 并用");
     }
-    const artifact = resolve(text(query.artifact, "--artifact"));
+    const artifact = resolve(query.artifact);
     if (!/\.mjs$/i.test(artifact)) throw new Error("--artifact 需要 .mjs 文件");
     const target = await realpath(artifact);
     if (!await regularFile(target)) throw new Error(artifact + "：找不到制品");

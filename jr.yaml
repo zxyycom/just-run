@@ -8,6 +8,7 @@ plugins:
   builder: ./plugins/build/jr.yaml
   local: ./plugins/just-run/local/jr.yaml
   service: ./plugins/just-run/service/jr.yaml
+  settings: ./plugins/settings/jr.yaml
 
 # JR 自构建使用 devPlugins 和 commands。普通项目可省略这两段，见 examples/command-tree/jr.yaml。
 devPlugins:
@@ -63,6 +64,7 @@ defs:
         - builder#cli
         - local#cli
         - service#cli
+        - settings#cli
         - check:
             call: ./plugins/just-run/check.ts
             description: 检查 Node.js 版本，显示当前入口文件和随版 README 的路径

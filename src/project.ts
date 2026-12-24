@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { projectCommands, type CommandImports, type CommandTree } from "../plugins/cli/mounts.ts";
 import { runCommand } from "../plugins/cli/tree.ts";
+import type { SettingsSource } from "../plugins/declarations/settings.ts";
 import { commandFragment } from "../plugins/dsl/index.ts";
 import { nested } from "./bindings.ts";
 import { selectCommands } from "./command-selection.ts";
@@ -52,7 +53,8 @@ export type Entry = {
   defaultCli?: string;
   help?: string;
 } & (
-  | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean } & (CommandTree | { tree?: never; targets?: never })
+  | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean; settings?: SettingsSource }
+    & (CommandTree | { tree?: never; targets?: never })
   | { kind: "action"; entry?: never; manifest?: never } & Omit<Binding, "plugin">
 );
 
@@ -389,8 +391,8 @@ function commandImport(
         fragment = commandFragment(source.doc, pointer, source.file);
         fragments.set(pointer, fragment);
       }
-      const { spec, targets } = child.expand(pointer, fragment);
-      return { name: pointer, tree: spec, targets };
+      const { spec, targets, settings } = child.expand(pointer, fragment);
+      return { name: pointer, tree: spec, targets, settings };
     },
   };
 }
@@ -645,12 +647,12 @@ async function openProject(
     throw new Error(file + " defaultAction：" + defaultAction + " 不是公开动作");
   }
   if (mode === "list" && options.kind !== "action") {
-    for (const { name, spec, targets } of commands.declarations()) {
+    for (const { name, spec, targets, settings } of commands.declarations()) {
       if (target !== undefined && name !== target) continue;
       const at = file + " exports.cli." + name;
       checkName(name, at);
       if (targetedExports) await checkPrivate(name, "cli");
-      const info = { name, declaredName: name, ...origin, kind: "cli" as const, manifest: file, ...entryInfo(spec, doc, at) };
+      const info = { name, declaredName: name, ...origin, kind: "cli" as const, manifest: file, settings, ...entryInfo(spec, doc, at) };
       if (targets) {
         register({ ...info, entry: file, tree: spec, targets }, "export");
       } else {

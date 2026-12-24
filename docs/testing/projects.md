@@ -16,6 +16,16 @@
 
 定向加载和重复调用见[程序接口](runtime.md#项目与常驻应用)，进程内等待、取消和共池见[资源调度](scheduling.md#选择准入场景)。
 
+### 核对插件设置
+
+运行 `node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.ts` 核对声明展开、分层来源、隔离写入、命令协议、跨项目发现和发行锁。单层检查通过但合并结果缺必填项时，完整检查应失败；凭据只接受引用，拒绝明文且不回显输入。
+
+复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/README.md#声明插件设置)创建合成插件：
+
+1. 用随版 JR [初始化用户层](../../plugins/settings/README.md#从模板开始)。本地 Schema 应与同层 `schema` 输出等价，质量仍为默认值 80。另在支持 YAML Schema 的编辑器中断网打开 YAML，核对质量说明、90 合法、101 越界。直接校验 JSON Schema 不能证明编辑器给出了提示。
+2. 用户层设 90，当前目录设 75。用随版 [Node 入口](../../plugins/settings/README.md#从-node-调用)与 CLI 的 `explain` 对照，应同为 75、来源 `directory`。
+3. 在[第二个项目改挂命令](../../plugins/settings/README.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../distribution/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
+
 ### 核对公开声明和示例
 
 运行 [`node tests/projects/capabilities.integration.ts`](../../tests/projects/capabilities.integration.ts) 只读查询公开声明。按要执行的示例追加参数：

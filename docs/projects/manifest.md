@@ -13,6 +13,7 @@
 | `examples` | 提供[调用样本](#编写入口示例) | 在项目、动作或命令节点上写数组。动作写业务输入，命令写参数对象，纯分组可写指路文本 |
 | `plugins` | 声明运行依赖 | 别名 → 动作声明、项目清单地址、[直接包依赖](create.md#包依赖与默认动作)或[发行项目名](../installation/releases.md#在本地项目中按名称声明依赖)。用 `别名.公开名` 引用依赖项目的公开入口 |
 | `defs` | 复用声明 | 供[本地复用](#复用声明)的具名片段；依赖方还可按路径[挂载源码命令](commands.md#组合已有命令) |
+| `settings` | 声明插件设置 | 提供方填写[稳定标识 `id` 和 `fields` 或 `schema`](../../plugins/settings/README.md#声明插件设置)。需要默认设置的入口[主动读取](../../plugins/settings/README.md#从-node-调用)，不会自动注入参数 |
 | 顶层 `commands`、`devPlugins` | 提供作者命令 | `commands` 把命令名映射到[请求文件](../plugins/binding.md#项目入口)。执行作者命令时还可用 `devPlugins` 声明的开发依赖。两者都不作为公开入口交付 |
 | `limits` | 多次调用争用资源 | 额度名 → 共享上限。动作声明初始占用 `uses`，请求可再限制[本批额度](../execution/requests.md#调度) |
 

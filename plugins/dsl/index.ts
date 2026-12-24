@@ -5,7 +5,7 @@ import { dataFiles } from "./data.ts";
 import { createExpansion } from "./expansion.ts";
 
 type ManifestSite = "root" | "exports" | "entries" | "declaration" | "commands" | "command" | "value"
-  | "metadata" | "schema" | "callbacks" | "contract" | "path" | "types";
+  | "metadata" | "schema" | "callbacks" | "contract" | "path" | "types" | "settings";
 
 // 具名表先按名字取声明，再解释字段。名为 help 或 schema 的命令仍然可以复用。
 function manifestChild(site: ManifestSite, key: string | number): ManifestSite | undefined {
@@ -13,10 +13,14 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
   switch (site) {
     case "root":
       if (key === "exports") return "exports";
+      if (key === "settings") return "settings";
       if (["plugins", "devPlugins", "commands", "buildRuntime", "buildWorkers"].includes(key)) return "entries";
       if (["name", "version", "description", "runtime", "defaultCli", "defaultAction"].includes(key)) return "metadata";
       if (key === "limits") return "value";
       return;
+    case "settings":
+      // fields 里的 Schema、默认值与来源都是数据，不解释其中的 $ref 或 $merge。
+      return key === "schema" ? "schema" : undefined;
     case "exports":
       if (key === "actions") return "entries";
       if (key === "cli") return "commands";

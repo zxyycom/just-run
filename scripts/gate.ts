@@ -32,6 +32,7 @@ const domains = {
   ],
   projects: [
     ...projectInputs, ...installInputs, "src/input-source.ts", "examples/command-tree/**",
+    "plugins/settings/**", "plugins/declarations/settings.ts",
     "tests/support/{help,workspace}.ts",
   ],
   hosting: [
@@ -46,8 +47,9 @@ const domains = {
     "tests/support/workspace.ts",
   ],
   distribution: [
-    ...runtimeInputs, "src/{artifact-store,command-selection,descriptions,install*,manifest,project,structured}.ts",
-    "plugins/build/composition.ts", "plugins/declarations/**", "tests/support/workspace.ts",
+    ...runtimeInputs, "src/{artifact-store,command-selection,descriptions,install*,manifest,package-name,project,structured}.ts",
+    "plugins/build/{composition,descriptions,index,package}.ts", "plugins/cli/mounts.ts", "plugins/declarations/**", "plugins/settings/**",
+    "scripts/resources.ts", "tests/support/workspace.ts",
   ],
   integrations: [
     ...runtimeInputs, ...installInputs,

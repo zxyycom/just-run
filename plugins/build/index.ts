@@ -17,6 +17,7 @@ import { serviceEntries } from "../../src/service-entry.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { listProject } from "../../src/project.ts";
 import { terminalMode } from "../../src/terminal.ts";
+import { readSettingsDeclaration, type SettingsSource } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";
 import {
   commandRuntime, compositionBindings, writeComposition, type CompositionEntry, type EntryKind, type TreeEntry,
@@ -181,13 +182,25 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
     return name;
   }
 
+  // 同一份提供方清单可能挂载多次。本轮构建只读、校验一次，不按可能重名的包或命令合并。
+  const declarations = new Map<SettingsSource, Record<string, Json>>();
+  function settingsFor(source?: SettingsSource) {
+    if (!source) return;
+    const prior = declarations.get(source);
+    if (prior) return prior;
+    const declaration = readSettingsDeclaration(source);
+    declarations.set(source, declaration);
+    return declaration;
+  }
+
+  const settings = settingsFor(definition.settings);
   // 发现层统一解释顶层签名、集合和跨项目挂载，不执行作者模块。
   const commands = new Map<string, TreeEntry>();
   const modules: Record<string, unknown> = Object.create(null);
   if (Object.keys(definition.cli).length) {
     for (const item of await listProject(definition)) {
       if (item.kind !== "cli") continue;
-      if (item.tree) commands.set(item.name, item);
+      if (item.tree) commands.set(item.name, { ...item, settings: settingsFor(item.settings) });
       modules[item.name] = definition.cli[item.name] ?? item.entry;
     }
   }
@@ -324,7 +337,7 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
       if (tree && bindings) await appendFile(target, descriptionBlock(definition, tree, commands, paths, bindings));
       files[name] = { ...record, sha256: hash("sha256", await readFile(target)) };
     }
-    const report = { manifest: digest(doc), exports: exported, files, resources, embedded: [...embedded] };
+    const report = { manifest: digest(doc), settings, exports: exported, files, resources, embedded: [...embedded] };
     await writeFile(join(stage, "build.json"), JSON.stringify(report, null, 2) + "\n");
     for (const name of Object.keys(resources ?? {})) {
       const output = join(outputRoot, name);
@@ -352,6 +365,7 @@ export async function publish(project: Project) {
   if (!await regularFile(record)) throw new Error(record + "：缺少构建记录，请重新构建");
   const report = await readDocument(record);
   if (!object(report) || report.manifest !== digest(doc) || !object(report.exports)
+    || (doc.settings === undefined) !== (report.settings === undefined)
     || !object(report.files) || !Object.keys(report.files).length
     || ((doc.resources !== undefined || report.resources !== undefined) && !object(report.resources))) {
     throw new Error(dir + "：构建记录不匹配，请重新构建");
@@ -366,6 +380,8 @@ export async function publish(project: Project) {
     || !exactVersion(version)) {
     throw new Error(file + "：发布需要 name、精确 version 和 description");
   }
+  const settings = report.settings === undefined ? undefined
+    : readSettingsDeclaration({ version, value: report.settings });
   const manifest = join(feed, "jr.yaml");
   // 固定组合已包含这些函数，安装时不再要求使用方取得作者的源码或本机源。
   const { embedded } = report;
@@ -421,7 +437,8 @@ export async function publish(project: Project) {
       local[key] = { url: "./" + key, sha256 };
     }
     // 版本清单和制品一起提交。两份清单各以其最终目录为相对地址的基准。
-    const release = { name, version, description, example, examples, runtime, limits, defaultAction, defaultService, exports: report.exports };
+    const release = { name, version, description, example, examples, runtime, limits, defaultAction, defaultService,
+      settings, exports: report.exports };
     await writeFile(join(next, "jr.yaml"), stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },
     }));

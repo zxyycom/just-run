@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { commandOrigin, commandPath, type Declaration } from "../plugins/cli/tree.ts";
+import { asJson } from "./bindings.ts";
 import { exampleFields, text } from "./config.ts";
 import { checkArtifactPaths } from "./install-release.ts";
 import type { ProjectDefinition } from "./manifest.ts";
@@ -154,7 +155,10 @@ export async function readDescription(file: string, name: string, path: string[]
   if (!object(entries) || !isStringArray(resources)) throw new Error(invalid);
   checkArtifactPaths(resources);
   if (!Object.hasOwn(entries, name)) throw new Error(file + "：找不到启动入口 " + name + "，可选：" + Object.keys(entries).join("、"));
-  const declaration = origin(entries[name], invalid);
+  const entry = entries[name];
+  const declaration = origin(entry, invalid);
+  const settings = object(entry) && entry.settings !== undefined
+    ? { version: declaration.version, value: asJson(entry.settings, invalid) } : undefined;
   const project = text(root.project, invalid);
   const version = text(root.version, invalid);
   let binding: BindingSource | undefined;
@@ -189,7 +193,7 @@ export async function readDescription(file: string, name: string, path: string[]
   }
   const tree = await expand(root, 0);
   const invokedAs = Object.keys(entries).length > 1 && root.defaultCli !== name ? name : undefined;
-  return { tree, project, version, resources, binding, invokedAs, ...exampleFields(root, invalid), bytes, records, total: stat.size - start,
+  return { tree, project, version, resources, binding, invokedAs, settings, ...exampleFields(root, invalid), bytes, records, total: stat.size - start,
     defaultCli: root.defaultCli === undefined ? undefined : text(root.defaultCli, invalid),
     defaultAction: root.defaultAction === undefined ? undefined : text(root.defaultAction, invalid) };
 }

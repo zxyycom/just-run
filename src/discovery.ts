@@ -36,7 +36,7 @@ export async function dependencyCommands(project: ProjectDefinition, alias: stri
 }
 
 // 同一次发现同时决定可见入口和默认命令，避免详情与实际分派使用不同的根。
-async function discoverEntries(file?: ProjectDefinition | string, version?: string, target?: string, kind?: ProjectEntry["kind"]) {
+export async function discoverEntries(file?: ProjectDefinition | string, version?: string, target?: string, kind?: ProjectEntry["kind"]) {
   const project = typeof file === "string" ? await readProjectDefinition(file) : file ?? await globalDefinition();
   if (project && (file || hasOwnCommands(project))) {
     return { entries: await listProject(project, version, target, kind), defaultCli: project.defaultCli };
@@ -125,17 +125,22 @@ async function sourceDetails(item: Cli, context: Context, file?: string) {
   return { ...details, binding: publicAction(selected.owner, selected.name) };
 }
 
-async function artifactDetails(file: string, name: string, path: string[], selected?: { item: Cli; context: Context }) {
+export async function commandDescription(file: string, name: string, path: string[], item?: Cli) {
   const data = await readDescription(file, name, path);
+  if (item && data && (item.project !== data.project || item.version !== data.version)) {
+    throw new Error(file + "：制品 " + data.project + "@" + data.version + " 与所选 "
+      + item.project + "@" + item.version + " 不一致，请重新安装");
+  }
+  return data;
+}
+
+async function artifactDetails(file: string, name: string, path: string[], selected?: { item: Cli; context: Context }) {
+  const data = await commandDescription(file, name, path, selected?.item);
   if (!data) {
     if (selected) return;
     throw new Error(file + "：" + name + " 未提供结构化命令树，版本未知；请用 node " + quoteArg(file) + " --help 或重新构建");
   }
   const { project, version, tree, defaultAction, defaultCli, binding, resources, example, examples } = data;
-  if (selected && (selected.item.project !== project || selected.item.version !== version)) {
-    throw new Error(file + "：制品 " + project + "@" + version + " 与所选 "
-      + selected.item.project + "@" + selected.item.version + " 不一致，请重新安装");
-  }
   const item: Cli = selected?.item ?? {
     name, project, version, kind: "cli", entry: file, manifest: file, description: "", defaultAction, defaultCli, example, examples,
   };

@@ -1,0 +1,56 @@
+name: jr-settings
+description: 按插件管理分层设置
+
+exports:
+  cli:
+    settings:
+      output: terminal
+      description: 查看插件设置、修改指定层并核对生效来源
+      help: |
+        用 {cli} list 查挂载名 name，再用 {cli} schema <name> 查看可填字段。
+        写入时用 --scope 指定 global（JR 全局）、user（系统用户）或 directory（当前调用目录）。
+        --project 只选择查询插件的项目，不改变设置目录。查看和检查设置不取凭据。
+        成功时结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出码非零。
+      options:
+        project: {type: string, description: 指定含 jr.yaml 的项目目录，省略时沿用当前命令环境}
+        profile: {type: string, description: 只使用指定名称的配置，不回退到默认 settings.yaml}
+      commands:
+        list:
+          call: ./cli.ts#list
+          options: {profile: null}
+          description: 列出支持设置的插件挂载名、稳定标识和版本
+        init <name> --scope <scope>:
+          call: ./cli.ts#init
+          options: $/defs/layer
+          description: 创建配置模板和本地 JSON Schema，返回路径，不覆盖已有文件
+          examples: [{name: image, scope: user}]
+        schema <name> [--scope <scope>]:
+          call: ./cli.ts#schema
+          options: $/defs/layer
+          description: 输出单层文件的 JSON Schema，默认查看 user 层
+        edit <name> --scope <scope>:
+          call: ./cli.ts#edit
+          options: $/defs/layer
+          description: 用编辑器修改指定层，删除字段即可撤销该层覆盖
+          help: 用 VISUAL 或 EDITOR 指定编辑器可执行文件，不带参数。保存前检查本层，校验失败不覆盖原文件。
+        get <name>:
+          call: ./cli.ts#get
+          description: 输出合并后的公开生效值
+        set <name> <field> <value> --scope <scope>:
+          call: ./cli.ts#set
+          options: $/defs/layer
+          description: 按插件声明解析值并修改指定层的一个顶层字段
+          help: 值以 - 开头时，把选项放在前面，在值前加 --。凭据字段只接受引用，不要传入明文。
+          examples: [{name: image, field: quality, value: "90", scope: user}]
+        explain <name>:
+          call: ./cli.ts#explain
+          description: 输出公开生效值及各字段的来源
+        check <name> [--scope <scope>]:
+          call: ./cli.ts#check
+          options: $/defs/layer
+          description: 默认检查合并结果，指定 --scope 时只检查该层文件
+          help: 单层检查通过不表示合并后满足必填项，也不验证凭据是否可用。
+
+defs:
+  layer:
+    scope: {type: string, description: global（JR 全局）、user（系统用户）或 directory（当前调用目录）}

@@ -9,6 +9,7 @@
 | 要做什么 | 如何使用 |
 | --- | --- |
 | 声明多级命令 | 在 `exports.cli` 写[签名和选项](cli/README.md)，无需引入 `cli` 项目 |
+| 管理插件设置 | 用 [`global-jr settings list`](settings/README.md) 查支持设置的命令。查当前项目加 `--project .`，再按挂载名[填写配置](settings/README.md#从模板开始) |
 | 读取 YAML 或 JSON | 按[文件格式](../docs/execution/requests.md#文件格式)解析文本。清单和请求中的[引用与合并](../docs/execution/requests.md#引用与合并)由 DSL 插件展开 |
 | 在清单中复用命令 | 文档内用 [`$/defs/…`](../docs/projects/manifest.md#复用声明)，跨项目用 [`别名#cli/命令` 挂载命令树](../docs/projects/commands.md#组合已有命令)，`call: $count` 调用动作 |
 | 在组合请求里读输入 | 用局部动作 [`$input`](../docs/plugins/binding.md#项目入口) 读取命令参数或调用者传入的值 |

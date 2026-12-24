@@ -20,6 +20,7 @@ import { rejectRelations } from "../../src/relations.ts";
 import { expandRequest } from "../../src/request.ts";
 import { commandTarget } from "../../src/structured.ts";
 import { isInlineCommand } from "../cli/tree.ts";
+import { readSettingsDeclaration } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";
 import { compositionBindings, requestBindings } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
@@ -158,6 +159,8 @@ export async function packPlugin(project: ProjectDefinition, args: string[]) {
         rewrite = true;
       }
     }
+    // 必须从 pnpm 选出的副本读取，避免只在作者目录中存在的 Schema 随包丢失。
+    if (definition.settings) readSettingsDeclaration(definition.settings);
     for (const table of [plugins, actions]) {
       for (const [key, value] of Object.entries(table)) {
         if (table === plugins && refs[key]) continue;

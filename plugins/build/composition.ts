@@ -120,6 +120,7 @@ export function requestBindings(locals: Locals, task: Task, source: string) {
 type CommandRuntime = { module: string; file?: string; start?: string; options?: Record<string, unknown> };
 export type TreeEntry = CommandTree & {
   name: string; runtime?: CommandRuntime;
+  settings?: Record<string, Json>;
   launches?: Map<string, Record<string, unknown> | undefined>; defaultCli?: string;
 };
 export type CompositionEntry = {

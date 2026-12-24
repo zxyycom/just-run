@@ -1,11 +1,12 @@
 import { isStringArray } from "../../src/model.ts";
+import type { SettingsSource } from "../declarations/settings.ts";
 import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";
 import { commandOrigin, commandPath, commandTargets, exampleTemplate, isInlineCommand, type Declaration as Spec } from "./tree.ts";
 
 export type CommandBinding = { manifest: string; version: string; target: string; alias?: string };
 export type CommandTree = { tree: Spec; targets: Map<string, CommandBinding> };
-type Dependency = { name: string } & (CommandTree | { tree?: never; targets?: never });
+type Dependency = { name: string; settings?: SettingsSource } & (CommandTree | { tree?: never; targets?: never });
 export type CommandImports = Map<string, { error: unknown } | {
   entries: Dependency[];
   internal(pointer: string): Dependency;
@@ -22,7 +23,9 @@ export function commandReference(value: unknown) {
 
 // 只有命令表和子命令值解释挂载；call、选项、帮助与普通数据不参与查找。
 export function projectCommands(
-  { file: manifest, name: project, version, cli, doc }: { file: string; name: string; version: string; cli: Spec; doc: Spec },
+  { file: manifest, name: project, version, cli, doc, settings: localSettings }: {
+    file: string; name: string; version: string; cli: Spec; doc: Spec; settings?: SettingsSource;
+  },
   imports: CommandImports,
 ) {
   const at = manifest + " exports.cli";
@@ -62,6 +65,7 @@ export function projectCommands(
 
   function expand(name: string, value: unknown) {
     const targets = new Map<string, CommandBinding>();
+    let settings = localSettings;
     type Mount = { alias: string; command: CommandTree & { name: string }; prefix: string };
     function visit(raw: unknown, path: string, mount?: Mount): Spec {
       const item = typeof raw === "string" ? { call: raw } : raw;
@@ -76,6 +80,8 @@ export function projectCommands(
             ? named(source.entries, ref.name) : source.internal(ref.pointer);
           if (!command) throw new Error(at + "." + name + path + "：找不到命令 " + raw);
           if (!command.tree) throw new Error(at + "." + name + path + "：" + raw + " 不是结构化命令树");
+          // 只有导出项自身是挂载引用时才沿用原提供方的设置；嵌入子命令不改变根的归属。
+          if (raw === value) settings = command.settings;
           const subtree = visit(command.tree, path, { alias, command, prefix: path });
           const origin = command.tree[commandOrigin];
           if (origin) subtree[commandOrigin] = { ...origin, alias };
@@ -130,10 +136,12 @@ export function projectCommands(
     };
     // 同一棵树可以多个名字共用一个文件，来源不参与制品内容比较。
     Object.defineProperty(spec, commandOrigin, { value: tree[commandOrigin] ?? { project, name, version }, enumerable: false });
-    return { name, spec, targets };
+    return { name, spec, targets, settings };
   }
 
-  function* declarations(): Generator<{ name: string; spec: Spec; targets?: CommandTree["targets"] }> {
+  function* declarations(): Generator<{
+    name: string; spec: Spec; targets?: CommandTree["targets"]; settings?: SettingsSource;
+  }> {
     // 顶层按命令词发现。将参数留给当前层默认调用，改名或整组嵌入时无需重建签名。
     for (const [signature, value] of entries(cli)) {
       const { words, syntax } = commandPath(signature, at);
@@ -148,9 +156,9 @@ export function projectCommands(
         const { call, argv, stopAtPositional, ...group } = item;
         yield expand(name, { ...group, commands: { [syntax]: { call, argv, stopAtPositional } } });
       } else if (typeof value === "string" && !value.startsWith("$") && !/#(?:cli|\/defs)\//.test(value)) {
-        yield { name, spec: { module: value } };
+        yield { name, spec: { module: value }, settings: localSettings };
       } else if (record(value) && ("module" in value || "native" in value)) {
-        yield { name, spec: value };
+        yield { name, spec: value, settings: localSettings };
       } else {
         yield expand(name, value);
       }

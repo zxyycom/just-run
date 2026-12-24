@@ -47,6 +47,7 @@ export async function readProjectDefinition(path: string, raw?: Json) {
   if (defaultCli && !Object.keys(cli).length) throw new Error(file + " defaultCli：需要在 exports.cli 中声明命令树");
   return {
     file, doc, name, version, description, limits, refs,
+    settings: doc.settings === undefined ? undefined : { file, version, value: doc.settings },
     plugins: table(doc.plugins, file + " plugins"),
     devPlugins: table(doc.devPlugins, file + " devPlugins"),
     commands: table(doc.commands, file + " commands"),

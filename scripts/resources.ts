@@ -3,6 +3,7 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { parseDocument, stringify } from "yaml";
+import { compile } from "../plugins/build/compile.ts";
 import { build } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
 import { readDocument } from "../src/config.ts";
@@ -12,6 +13,7 @@ import { object } from "../src/model.ts";
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
   "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
+  "plugins/settings/README.md",
   "docs/installation/start.md", "docs/installation/commands.md", "docs/installation/dependencies.md", "docs/installation/releases.md",
   "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",
   "docs/execution/overview.md", "docs/execution/requests.md", "docs/execution/inputs.md", "docs/execution/scheduling.md",
@@ -89,6 +91,15 @@ async function bundledActions(dir: string, version: string, names?: string[]) {
   return resources;
 }
 
+// Node 入口可独立复制，不依赖 JR 命令树或源码环境。
+async function bundledSettings() {
+  await using stage = await mkdtempDisposable(join(tmpdir(), "jr-settings-"));
+  const entry = "plugins/settings/index.ts";
+  const settings = join(stage.path, "index.mjs");
+  await compile(repository, join(repository, entry), settings, entry);
+  return { content: await readFile(settings, "utf8") };
+}
+
 export async function prepare({ version }: { version: string }) {
   const files = [
     "clients/python/pyproject.toml", "clients/python/jr_client/__init__.py", "clients/python/jr_client/py.typed",
@@ -109,6 +120,7 @@ export async function prepare({ version }: { version: string }) {
   cli.delete("resources");
   return documents("", guides, {
     ...Object.fromEntries(files.map(file => [file, "./" + file])),
+    "plugins/settings/index.mjs": await bundledSettings(),
     [manifest]: { content: cli.toString() },
     ...await bundledActions("plugins/just-run/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),

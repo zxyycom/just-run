@@ -31,6 +31,7 @@ export interface Pin {
   examples?: Json[];
   defaultAction?: string;
   defaultService?: string;
+  settings?: Record<string, Json>;
   exports: {
     actions?: Record<string, ModuleEntry>; cli?: Record<string, ModuleEntry>;
     services?: Record<string, Json>; triggers?: Record<string, Json>;
@@ -272,6 +273,14 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     source, name, version, runtime, limits, description, ...exampleFields(doc, source),
     defaultAction, exports, platform: chosen, artifacts, plugins,
   };
+  if (doc.settings !== undefined) {
+    const settings = asJson(doc.settings, "settings");
+    if (!object(settings)) throw new Error("settings 需要对象");
+    if (typeof settings.schema === "string" && !Object.hasOwn(artifacts, settings.schema.replace(/^\.\//, ""))) {
+      throw new Error("settings.schema 缺少制品");
+    }
+    pin.settings = settings;
+  }
   if (doc.defaultService !== undefined) {
     const name = text(doc.defaultService, "defaultService");
     if (!Object.hasOwn(exports.services ?? {}, name)) throw new Error("defaultService：" + name + " 不在 exports.services 中");

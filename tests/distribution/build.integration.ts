@@ -51,6 +51,13 @@ const globalJr = invokedAs("global-jr");
     const isolated: unknown = JSON.parse(run(alone, cli, "check"));
     assert(object(isolated) && isolated.ok === true && !("readme" in isolated));
     assert.equal(run(alone, cli, "skill"), await readFile(join(root, "skills/just-run/SKILL.md"), "utf8"));
+    // 用户可单独带走 Node 入口，不应要求 JR 清单、CLI 或作者的 node_modules。
+    await copyFile(join(out, "plugins/settings/index.mjs"), join(alone, "settings.mjs"));
+    const read = 'import { createSettings } from "./settings.mjs"; ' +
+      'console.log(JSON.stringify(await createSettings({ id: "example", fields: { quality: 80 } }).resolve()));';
+    assert.deepEqual(JSON.parse(run(alone, "--input-type=module", "-e", read)), {
+      values: { quality: 80 }, sources: { quality: "default" },
+    });
     assert.equal(run(notesProject, cli, "notes", "count", "hello").trim(), "5");
     const args = ["--config", join(root, "examples/local.yaml"), "count", "hello"];
     const preview: unknown = JSON.parse(globalJr(notesProject, cli, "preview", ...args));

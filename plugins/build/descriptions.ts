@@ -25,7 +25,10 @@ export function descriptionBlock(
   const lines: Buffer[] = [];
   let bytes = 0;
   const names = entry.launches?.keys() ?? [entry.name];
-  const entries = Object.fromEntries(Array.from(names, key => [key, commands.get(key)?.tree[commandOrigin]]));
+  const entries = Object.fromEntries(Array.from(names, key => {
+    const command = commands.get(key);
+    return [key, { ...command?.tree[commandOrigin], settings: command?.settings }];
+  }));
   const { example, examples } = project.doc;
   const fallback = entry.tree.example === undefined && entry.tree.examples === undefined ? { example, examples } : {};
   const header = { entries, project: project.name, version: project.version, resources, ...fallback,

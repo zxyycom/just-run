@@ -8,6 +8,7 @@
 | --- | --- |
 | 安装、更新或交付工具 | [安装与更新](installation/start.md) · [构建与发布](distribution/build.md) |
 | 声明项目、组合命令或绑定动作 | [项目清单](projects/create.md) · [插件绑定](plugins/binding.md) |
+| 管理或接入插件设置 | [填写与查询](../plugins/settings/README.md) · [声明插件设置](../plugins/settings/README.md#声明插件设置) · [从 Node 调用](../plugins/settings/README.md#从-node-调用) · [验证设置](testing/projects.md#核对插件设置) |
 | 追踪一次调用、展开请求或安排同批任务 | [执行路径](execution/overview.md) · [请求语法](execution/requests.md) |
 | 在应用中调用动作或连接服务 | [Node 运行库](../packages/runtime/README.md) · [Python 与 Rust 客户端](service/clients.md) |
 | 管理实例或接入项目 | [服务实例](service/instances.md) · [项目接入](service/attachments.md) · [服务管理](hosting/management.md) |

@@ -1,7 +1,7 @@
 // node tests/distribution/artifact-build.integration.ts
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtempDisposable, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
@@ -21,7 +21,7 @@ await writeFile(join(project, "jr.yaml"), `exports:
   actions: {answer: ./answer.mjs}
 `);
 await writeFile(join(project, "one.mjs"), 'console.log("one");\n');
-await writeFile(join(project, "two.mjs"), 'console.log("two");\n');
+await writeFile(join(project, "two.mjs"), 'import "./missing.mjs";\n');
 await writeFile(join(project, "answer.mjs"), 'export default () => 42;\n');
 const result = await artifact({ project, out, entries: { cli: ["one"] } });
 assert.equal(result.target, "build");
@@ -32,6 +32,10 @@ assert.equal(execFileSync(process.execPath, [join(out, "one.mjs")], { encoding: 
 const report = JSON.parse(await readFile(join(out, "build.json"), "utf8"));
 assert.deepEqual(Object.keys(report.exports.cli), ["one"]);
 assert.equal(report.exports.actions, undefined);
+const failed = join(tmp.path, "failed");
+await assert.rejects(artifact({ project, out: join(failed, "out"), entries: { cli: ["one", "two"] } }),
+  /two\.mjs.*Bun 构建失败/);
+await assert.rejects(stat(failed), { code: "ENOENT" });
 await assert.rejects(artifact({ project, out: join(tmp.path, "bad"), entries: { cli: ["missing"] } }), /入口不存在/);
 await assert.rejects(artifact({ project, packages: { example: "external" } }), /自足/);
 await assert.rejects(artifact({ project, target: "bundle" }), /out 和 jr/);
@@ -59,12 +63,20 @@ await writeFile(join(dep, "jr.yaml"), 'name: extra\nversion: 1.0.0\nexports: {ac
 await writeFile(join(dep, "refresh.mjs"), 'export default () => "remote";\n');
 const full = join(tmp.path, "full");
 const mini = join(tmp.path, "mini");
-const included = await artifact({ project: optional, out: full, bindings: { extra: "include" } });
+const included = await artifact({ project: optional, out: full });
 assert.equal(included.target, "build");
 assert.deepEqual(included.bindings, { extra: "include" });
+const fullFiles = (await readdir(full)).sort();
+const fullReport = await readFile(join(full, "build.json"));
 await assert.rejects(artifact({ project: optional, out: full, entries: { actions: ["answer"] },
   bindings: { extra: "include" } }), /extra.*未引用/);
-await artifact({ project: optional, out: mini, entries: { cli: ["check"] }, bindings: { extra: "omit" } });
+assert.deepEqual((await readdir(full)).sort(), fullFiles);
+assert.deepEqual(await readFile(join(full, "build.json")), fullReport);
+// 精简版只核对被省略依赖的来源，不需要它的动作声明有效。
+await writeFile(join(dep, "jr.yaml"), "defaultAction: absent\nexports: {actions: {refresh: ./refresh.mjs}}\n");
+const trimmed = await artifact({ project: optional, out: mini, entries: { cli: ["check"] }, bindings: { extra: "omit" } });
+assert.equal(trimmed.target, "build");
+assert.deepEqual(trimmed.bindings, { extra: "omit" });
 const feed = join(tmp.path, "feed");
 await publish({ file: join(optional, "jr.yaml"), args: [mini, feed] });
 const release = await readDocument(join(feed, "jr.yaml"));
@@ -72,7 +84,6 @@ assert(object(release));
 assert.equal(release.defaultAction, undefined);
 assert(!object(release.plugins) || !Object.hasOwn(release.plugins, "extra"));
 const call = (dir: string, ...args: string[]) => execFileSync(process.execPath, [join(dir, "check.mjs"), ...args], { encoding: "utf8", stdio: "pipe" }).trim();
-assert.equal(call(full, "refresh"), '"remote"');
 assert.equal(call(mini), '"local"');
 assert.throws(() => call(mini, "refresh"), /extra.*未安装/);
 const originalManifest = await readFile(join(optional, "jr.yaml"), "utf8");
@@ -93,6 +104,7 @@ console.log("artifact-build optional: ok");
 
 await writeFile(join(optional, "check.yaml"), 'run: {$read: {args: {$input: {}}, refresh: {$extra.refresh: {}}}}\n');
 await rm(dep, { recursive: true });
+assert.equal(call(full, "refresh"), '"remote"');
 await assert.rejects(artifact({ project: optional, out: join(tmp.path, "missing") }), /未安装/);
 await assert.rejects(artifact({ project: optional, entries: { actions: ["answer"] }, bindings: { extra: "include" } }), /extra.*未安装/);
 const absent = join(tmp.path, "absent");
@@ -155,8 +167,7 @@ stale.exports.services.one.actions.push("extra");
 await writeFile(buildRecordFile, JSON.stringify(stale));
 const invalidFeed = join(tmp.path, "invalid-feed");
 await assert.rejects(publish({ file: join(partial, "jr.yaml"), args: [partialOut, invalidFeed] }), /services\.one\.actions.*extra/);
-await assert.rejects(stat(join(invalidFeed, "1.0.0")), { code: "ENOENT" });
-await assert.rejects(stat(join(invalidFeed, "jr.yaml")), { code: "ENOENT" });
+await assert.rejects(stat(invalidFeed), { code: "ENOENT" });
 console.log("artifact-build service publication: ok");
 
 // 同一个包的实际来源不能从别名或包名猜测。直接静态导入也属于必需路径。
@@ -189,8 +200,8 @@ exports:
 await writeFile(join(sources, "local.mjs"), 'export default () => "local";');
 await writeFile(join(sources, "static.mjs"), 'import run from "extra"; console.log(run());');
 const sourceOut = join(tmp.path, "source-out");
-const selectSources = (cli: string[], options: Record<string, string> = { extra: "omit" }) =>
-  artifact({ project: sources, out: sourceOut, entries: { cli }, bindings: options });
+const selectSources = (cli: string[]) =>
+  artifact({ project: sources, out: sourceOut, entries: { cli }, bindings: { extra: "omit" } });
 await assert.rejects(selectSources(["shared"]), /\$shared\.run.*省略.*extra.*共享来源/);
 await assert.rejects(selectSources(["static"]), /static\.mjs.*省略.*extra.*共享来源/);
 await assert.rejects(selectSources(["unselected"]), /broken.*缺|broken.*找不到/);
@@ -210,6 +221,7 @@ for (const [dir, name, expected] of [[sourceOut, "local", "local"], [sourceOut, 
 console.log("artifact-build dependency sources: ok");
 
 assert.equal(parseArtifact({ target: "bundle", out: "/tmp/archive.mjs", jr: "/tmp/jr" }).target, "bundle");
+assert.throws(() => parseArtifact({ target: null, project }), /target/);
 assert.throws(() => parseArtifact({ target: "bundle", out: "", jr: "/tmp/jr" }), /out/);
 assert.throws(() => parseArtifact({ target: "bundle", out: "/tmp/a", jr: "/tmp/jr", config: "site.json" }), /config 需要 project/);
 const custom = join(tmp.path, "custom");

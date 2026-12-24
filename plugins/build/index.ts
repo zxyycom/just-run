@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, mkdtemp, mkdtempDisposable, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
@@ -63,6 +63,21 @@ function checkOutputDirectory(base: string, dir: string) {
   return checkDirectory(dir, relativeWithin(base, dir) === undefined ? dir : base);
 }
 
+async function removeEmptyOutput(dir: string, created: string) {
+  // 只回收本次 mkdir 新建的路径，保留已写入的制品或其他写入者留下的内容。
+  for (let path = dir; ; path = dirname(path)) {
+    const within = relativeWithin(created, path);
+    if (within === undefined) return;
+    try {
+      await rmdir(path);
+    } catch (error) {
+      if (object(error) && (error.code === "ENOTEMPTY" || error.code === "EEXIST")) return;
+      if (!object(error) || error.code !== "ENOENT") throw error;
+    }
+    if (!within) return;
+  }
+}
+
 function filename(value: unknown): string {
   if (typeof value !== "string" || !value.endsWith(".mjs")) {
     throw new Error("制品需要不含目录的 .mjs 文件名");
@@ -83,6 +98,13 @@ async function runtimeModule(stage: string) {
   return target;
 }
 
+// 供独立命令和随版工具使用，生成与 runtimeModule 配套的初始化代码。
+export async function builderRuntime(source: string, payload: string) {
+  await compile(dirname(source), source, payload, source);
+  const packed = deflateSync(await readFile(payload)).toString("base64");
+  return "import.meta.jrRuntime=" + JSON.stringify(packed) + ";\n";
+}
+
 // 每个制品单独打包。用 Bun 报告核对实际导出与依赖，不执行作者模块。
 async function bundle(base: string, item: Entry, target: string, main: string, requests: Iterable<string>) {
   const { source, members, tree } = item;
@@ -90,12 +112,8 @@ async function bundle(base: string, item: Entry, target: string, main: string, r
   const out = await compile(base, main, target, origin, tree?.runtime ? "builder" : "mini");
   // 构建工具直接导入自己的运行时，另存一份供它在其他项目中构建独立命令。
   if (tree?.runtime) {
-    const buildRuntime = tree.runtime.module;
-    const payload = target + ".runtime.js";
-    await compile(dirname(buildRuntime), buildRuntime, payload, buildRuntime);
-    const packed = deflateSync(await readFile(payload)).toString("base64");
-    const code = await readFile(target, "utf8");
-    await writeFile(target, "import.meta.jrRuntime=" + JSON.stringify(packed) + ";\n" + code);
+    const init = await builderRuntime(tree.runtime.module, target + ".runtime.js");
+    await writeFile(target, init + await readFile(target, "utf8"));
   }
   for (const member of members) {
     if (!out.exports.includes(member)) throw new Error(source + "：缺少导出 " + member);
@@ -228,30 +246,29 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       modules[item.name] = definition.cli[item.name] ?? item.entry;
     }
   }
-  if (doc.buildRuntime !== undefined) {
-    if (!object(doc.buildRuntime)) throw new Error(file + "：buildRuntime 需要命令名到运行时的映射");
-    for (const [key, value] of Object.entries(doc.buildRuntime)) {
-      if (selected && !selected.cli?.includes(key)) continue;
+  const runtimes = doc.buildRuntime;
+  if (runtimes !== undefined) {
+    if (!object(runtimes)) throw new Error(file + "：buildRuntime 需要命令名到运行时的映射");
+    for (const key of selected ? selected.cli ?? [] : Object.keys(runtimes)) {
+      if (!Object.hasOwn(runtimes, key)) continue;
       const tree = commands.get(key);
       if (!tree) throw new Error(file + " buildRuntime." + key + "：需要已导出的命令树");
-      commands.set(key, { ...tree, runtime: commandRuntime(file, key, value) });
+      tree.runtime = commandRuntime(file, key, runtimes[key]);
     }
   }
   const exported: Record<string, Record<string, unknown>> = {};
   const serviceSpecs = serviceEntries(doc, file);
   for (const kind of ["cli", "actions"] as const) {
     const available = kind === "cli" ? modules : definition.actions;
-    const names = selected?.[kind];
-    if (names) for (const name of names) {
-      if (!Object.hasOwn(available, name)) throw new Error(file + " exports." + kind + "." + name + "：入口不存在");
-    }
-    const group = selected ? Object.fromEntries((names ?? []).map(name => [name, available[name]])) : available;
-    if (!Object.keys(group).length) continue;
+    const names = selected ? selected[kind] ?? [] : Object.keys(available);
+    if (!names.length) continue;
     const items: Record<string, unknown> = Object.create(null);
     exported[kind] = items;
-    for (const [key, value] of Object.entries(group)) {
-      const spec = object(value) ? value.module : value;
+    for (const key of names) {
       const at = file + " exports." + kind + "." + key;
+      if (!Object.hasOwn(available, key)) throw new Error(at + "：入口不存在");
+      const value = available[key];
+      const spec = object(value) ? value.module : value;
       checkName(key, at);
       const tree = kind === "cli" ? commands.get(key) : undefined;
       if (kind === "cli") commandName(key);
@@ -294,16 +311,20 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   }
   if (!entries.size) throw new Error(file + "：无可构建的入口");
   // 部分制品只继承闭合的服务和该组服务用到的规则。全量构建保留独立公开的规则。
-  const retained = new Map([...serviceSpecs].filter(([, service]) => !selected
-    || service.actions.every(name => Object.hasOwn(exported.actions ?? {}, name))));
-  const rules = new Set([...retained.values()].flatMap(service => service.triggers));
+  const services = new Set<string>();
+  const rules = new Set<string>();
+  if (selected && exported.actions) for (const [name, service] of serviceSpecs) {
+    if (!service.actions.every(action => Object.hasOwn(exported.actions, action))) continue;
+    services.add(name);
+    for (const rule of service.triggers) rules.add(rule);
+  }
   if (object(doc.exports)) for (const kind of ["services", "triggers"] as const) {
     const group = doc.exports[kind];
     if (group === undefined) continue;
     if (!object(group)) throw new Error(file + " exports." + kind + " 需要具名对象");
-    const chosen = selected ? Object.fromEntries(Object.entries(group).filter(([name]) =>
-      kind === "services" ? retained.has(name) : rules.has(name))) : group;
-    if (!selected || Object.keys(chosen).length) exported[kind] = chosen;
+    const names = kind === "services" ? services : rules;
+    if (!selected) exported[kind] = group;
+    else if (names.size) exported[kind] = Object.fromEntries([...names].map(name => [name, group[name]]));
   }
   // 先核对所有入口和记录的目标，避免写完资源才发现入口被目录或链接占用。
   const topLevel = [...entries.keys(), "build.json"];
@@ -314,11 +335,12 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     if (mode !== "inline") throw new Error(file + "：独立制品不能外置依赖 " + name);
     inline.set(name, (await resolvePackage(file, name)).root);
   }
-  await mkdir(dir, { recursive: true });
-  const outputRoot = await realpath(dir);
-  protect(await realpath(base), outputRoot);
-  const stage = await mkdtemp(join(outputRoot, ".build-"));
+  const created = await mkdir(dir, { recursive: true });
   try {
+    const outputRoot = await realpath(dir);
+    protect(await realpath(base), outputRoot);
+    await using temporary = await mkdtempDisposable(join(outputRoot, ".build-"));
+    const stage = temporary.path;
     const records = new Map<string, Awaited<ReturnType<typeof bundle>>["record"]>();
     const descriptions = new Map<string, Map<string, BindingSource>>();
     const embedded = new Set<string>();
@@ -431,8 +453,15 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     const delivered = Object.fromEntries(Object.entries(exported).map(([kind, group]) => [kind, Object.keys(group)]));
     return { directory: dir, files: [...entries.keys()], entries: delivered, resources: paths, embedded: [...embedded],
       bindings: bindingResults, packages: packageResults };
-  } finally {
-    await rm(stage, { recursive: true, force: true });
+  } catch (cause) {
+    if (created) {
+      try {
+        await removeEmptyOutput(dir, created);
+      } catch (cleanup) {
+        throw new AggregateError([cause, cleanup], dir + "：构建失败且无法清理新建输出目录");
+      }
+    }
+    throw cause;
   }
 }
 

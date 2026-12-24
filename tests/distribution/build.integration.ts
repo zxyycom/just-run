@@ -33,12 +33,13 @@ const globalJr = invokedAs("global-jr");
   await mkdir(alone);
   async function verifyBuild(out: string) {
     const file = "just-run.min.mjs";
-    // 根目录另有随版安装和启动资源；只有 build.json 的 files 是命令入口。
-    assert.deepEqual((await readdir(out)).filter(name => name.endsWith(".mjs")).sort(),
-      ["app-start.mjs", "install.mjs", file].sort());
     const report = await readDocument(join(out, "build.json"));
-    assert(object(report) && object(report.files) && object(report.files[file]));
+    assert(object(report) && object(report.files) && object(report.files[file]) && object(report.resources));
     assert.deepEqual(Object.keys(report.files), [file]);
+    // 根目录可以增加安装资源；额外生成的独立入口或未登记的脚本会使自举交付不完整。
+    for (const name of await readdir(out)) {
+      if (name.endsWith(".mjs") && name !== file) assert(Object.hasOwn(report.resources, name), name);
+    }
     const readme = join(out, "README.md");
     assert.partialDeepStrictEqual(JSON.parse(globalJr(alone, join(out, file), "check")), { ok: true, readme });
     assert.partialDeepStrictEqual(report.resources, {
@@ -102,8 +103,9 @@ export default async ({ options }, ctx) => {
   return args;
 };`);
   for (const [command, ...args] of [["build", "standalone"], ["pack", "plugin.tgz"],
-    ["bundle", "app.mjs", "--jr", first, "--project", custom]]) {
-    assert.deepEqual(JSON.parse(globalJr(custom, cli, command, ...args)), args);
+    ["bundle", "app.mjs", "--jr", first, "--project", custom, "--config", "site.yaml"]]) {
+    const cwd = command === "bundle" ? alone : custom;
+    assert.deepEqual(JSON.parse(globalJr(cwd, cli, command, ...args)), args);
   }
   const caller = join(temp, "caller");
   await mkdir(caller);

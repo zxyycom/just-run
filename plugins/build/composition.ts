@@ -127,17 +127,20 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
     const ref = project.refs[alias];
     const at = project.file + " plugins." + alias;
     if (!ref) throw new Error(at + "：未知绑定 " + alias);
-    if (choice === "omit" && (!isPackageRef(ref) || !ref.optional)) {
-      throw new Error(at + "：只能省略声明为 optional 的包绑定 " + alias);
+    if (choice === "omit") {
+      if (!isPackageRef(ref) || !ref.optional) throw new Error(at + "：只能省略声明为 optional 的包绑定 " + alias);
+      // 省略只需要实体位置来查共享来源，不展开未选择的项目声明。
+      const { findProjectSource } = await import("../../src/install.ts");
+      const source = await findProjectSource(project.file, alias, ref);
+      omittedSources.set(alias, source && await identity(source.file));
+    } else if (!await dependency(project, alias)) {
+      throw new Error(at + "：要求携带的可选依赖 " + (isPackageRef(ref) ? ref.package : alias) + " 未安装");
     }
-    const owner = await dependency(project, alias);
-    if (choice === "include" && !owner) throw new Error(at + "：要求携带的可选依赖 " + (isPackageRef(ref) ? ref.package : alias) + " 未安装");
-    if (choice === "omit") omittedSources.set(alias, owner && await identity(owner.file));
   }
 
   async function locate(
     environment: ProjectDefinition, owner: ProjectDefinition, name: string, prefix: string,
-    parents: string[], via: { identity: string; at: string }[], source: string,
+    parents: string[], source: string,
   ): Promise<Local | undefined> {
     const path = await identity(owner.file);
     if (parents.includes(path)) throw new Error("项目循环依赖：" + [...parents, path].join(" -> "));
@@ -154,30 +157,31 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
         add(await localBinding(owner, name, owner.plugins[name], "plugins", environment, prefix));
       }
       // 按请求名的分段定位已声明的依赖；只有真正解析出目标才参与名称冲突。
+      const chain = [...parents, path];
       const aliases = [name];
-      for (let i = name.indexOf("."); i !== -1; i = name.indexOf(".", i + 1)) aliases.push(name.slice(0, i));
+      for (let end = name.indexOf("."); end !== -1; end = name.indexOf(".", end + 1)) aliases.push(name.slice(0, end));
       for (const alias of aliases) {
         const ref = owner.refs[alias];
         if (!ref) continue;
         const at = owner.file + " plugins." + alias;
-        const omission = owner === project && omittedSources.has(alias);
-        const child = omission ? undefined : await dependency(owner, alias);
+        const omitted = owner === project && omittedSources.has(alias);
+        const child = omitted ? undefined : await dependency(owner, alias);
         if (!child) {
-          if (isPackageRef(ref)) unavailable.push({ at, alias, package: ref.package, omitted: !!omission });
+          if (isPackageRef(ref)) unavailable.push({ at, alias, package: ref.package, omitted });
           continue;
         }
         const member = name === alias ? child.defaultAction : name.slice(alias.length + 1);
         if (!member) continue;
-        const hop = { identity: await identity(child.file), at: source + " $" + prefix + name + " via " + at };
-        const target = await locate(environment, child, member, prefix + alias + ".", [...parents, path], [...via, hop], source);
+        const target = await locate(environment, child, member, prefix + alias + ".", chain, source);
         if (!target && name === alias) throw new Error(at + "：缺少默认动作 " + member);
-        if (target) add(prefix ? target : { ...target, alias });
+        if (!target) continue;
+        add(prefix ? target : { ...target, alias });
+        if (omittedSources.size && !target.missing) {
+          requiredSources.set(await identity(child.file), source + " $" + prefix + name + " 经由 " + at);
+        }
       }
     }
-    if (found) {
-      if (omittedSources.size && !found.missing) for (const item of via) requiredSources.set(item.identity, item.at);
-      return found;
-    }
+    if (found) return found;
     if (!unavailable.length) return;
     if (unavailable.length > 1) throw new Error(source + "：无法确定 $" + prefix + name + " 的可选绑定：" + unavailable.map(item => item.at).join("、"));
     const { alias, package: pkg, at, omitted } = unavailable[0];
@@ -186,7 +190,7 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
   }
   return {
     omittedSources, requiredSources,
-    resolve: (owner: ProjectDefinition, name: string, source: string) => locate(owner, owner, name, "", [], [], source),
+    resolve: (owner: ProjectDefinition, name: string, source: string) => locate(owner, owner, name, "", [], source),
     async mount(alias: string, manifest: string, at: string) {
       if (omittedSources.has(alias)) throw new Error(at + "：命令目标与省略的可选绑定 " + alias + " 冲突");
       if (omittedSources.size) {
@@ -418,7 +422,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   async function command({ name, targets }: TreeEntry) {
     const handlers: string[] = [];
     const workers = new Map<string, string>();
-    const commandScopes = new Map<string, Scope>();
+    const environments = new Map<string, { owner: ProjectDefinition; scope: Scope }>();
     for (const [key, { target, manifest, version, alias }] of targets) {
       if (alias) {
         await selection?.mount(alias, manifest, manifest + " exports.cli." + name + " " + target);
@@ -426,16 +430,15 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       }
       requests.add(manifest);
       const ref = commandTarget(target, manifest + " exports.cli." + name);
-      let scope = commandScopes.get(manifest);
-      if (!scope) {
+      let environment = environments.get(manifest);
+      if (!environment) {
         const owner = manifest === project.file ? project : await readProjectDefinition(manifest);
         providers.set(manifest, owner);
         collectWorkers(owner, workers);
-        scope = await scopeFor(owner);
-        commandScopes.set(manifest, scope);
+        environment = { owner, scope: await scopeFor(owner) };
+        environments.set(manifest, environment);
       }
-      const provider = providers.get(manifest);
-      if (!provider) throw new Error(manifest + "：缺少命令提供方");
+      const { owner: provider, scope } = environment;
       if (ref.kind !== "action") {
         bindings.set(key, { kind: ref.kind, project: provider.name, version });
       }

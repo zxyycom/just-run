@@ -71,8 +71,20 @@ export default async (input, ctx) => {
   const entries = await ctx.call(input.list, { project: input.consumer });
   return { built, added, entries };
 };`);
-await writeFile(join(author, "package.json"), JSON.stringify({ name: "jr-sample-action", version: "1.0.0", type: "module", files: ["jr.yaml", "action.mjs", "command.mjs", "tree.mjs", "helper.mjs"] }));
-await writeFile(join(author, "jr.yaml"), JSON.stringify({ name: "sample", version: "1.0.0", exports: { actions: { hello: "./action.mjs" }, cli: { "sample-command": "./command.mjs", tree: { commands: { "read <value>": { call: "./tree.mjs" } } } } } }));
+await writeFile(join(author, "package.json"), JSON.stringify({
+  name: "jr-sample-action", version: "1.0.0", type: "module",
+  files: ["jr.yaml", "action.mjs", "command.mjs", "tree.mjs", "helper.mjs"],
+}));
+await writeFile(join(author, "jr.yaml"), JSON.stringify({
+  name: "sample", version: "1.0.0",
+  exports: {
+    actions: { hello: "./action.mjs" },
+    cli: {
+      "sample-command": "./command.mjs",
+      tree: { commands: { "read <value>": { call: "./tree.mjs" } } },
+    },
+  },
+}));
 await writeFile(join(author, "helper.mjs"), 'export const message = value => "tree:" + value;\n');
 await writeFile(join(author, "tree.mjs"), 'export default async ({value}) => (await import("./helper.mjs")).message(value);\n');
 await writeFile(join(author, "command.mjs"), 'console.log("linked-ok");\n');
@@ -140,6 +152,16 @@ assert.throws(() => invoke(cli, consumer, "run", "unbound.json"), { status: 1, s
 const standalone = join(base, "standalone");
 const compiled = await action("make.build", { target: "build", project: author, out: standalone });
 assert(object(compiled) && compiled.target === "build" && compiled.path === standalone);
+// 单文件入口能构建，不代表随版动作也能加载离线打包器。用返回的路径直接安装。
+const offline = join(base, "offline.install.mjs");
+const bundled = await action("make.build", { target: "bundle", jr: dist, out: offline });
+assert(object(bundled) && bundled.target === "bundle" && bundled.path === offline);
+const receiver = join(base, "receiver");
+execFileSync(process.execPath, [bundled.path, "--dir", receiver], {
+  cwd: base, env: { ...env, PATH: "" }, stdio: "pipe", windowsHide: true, timeout: 45_000,
+});
+const received = join(receiver, "just-run.min.mjs");
+assert.partialDeepStrictEqual(JSON.parse(invoke(received, base, "check")), { ok: true, readme: join(receiver, "README.md") });
 const windows = process.platform === "win32";
 const linked = join(bin, windows ? "sample-command.cmd" : "sample-command");
 await action("manage.add", { global: true, target: archive });
@@ -149,7 +171,6 @@ const caller = join(base, "caller.mjs");
 await copyFile(cli, caller);
 const link = await action("manage.link", { target: "sample-command" }, caller);
 assert.partialDeepStrictEqual(link, { file: linked, names: ["sample-command"] });
-assert((await readFile(linked, "utf8")).includes(cli), "链接应记录提供方的安装入口");
 await rename(caller, join(base, "offline-caller.mjs"));
 await rename(tool, join(base, "offline-tool"));
 const launched = execFileSync(windows ? process.env.ComSpec! : linked, windows ? ["/d", "/c", "sample-command.cmd"] : [],

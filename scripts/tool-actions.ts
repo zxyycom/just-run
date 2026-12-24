@@ -1,9 +1,9 @@
 import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
-import { deflateSync } from "node:zlib";
 import { stringify } from "yaml";
 import { compile } from "../plugins/build/compile.ts";
+import { builderRuntime } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
 import { bindingOptions, entryInfo, moduleParts } from "../src/config.ts";
 import { declarationOptions } from "../plugins/build/declaration.ts";
@@ -45,7 +45,7 @@ export async function toolActions(version: string): Promise<ResourceMap> {
         const { schema, resultSchema, callbacks } = binding;
         options = { ...normalized, schema, resultSchema, callbacks };
       }
-      const { path, member } = moduleParts(spec, project.file + " exports.actions." + name);
+      const { path, member } = moduleParts(spec, at);
       const alias = "action" + sequence++;
       exports.push(`export { ${member ?? "default"} as ${alias} } from ${JSON.stringify(resolve(dirname(project.file), path))};`);
       const module = posix.relative(dir, shared) + "#" + alias;
@@ -60,10 +60,9 @@ export async function toolActions(version: string): Promise<ResourceMap> {
   const runtime = join(stage.path, "runtime.js");
   await writeFile(entry, exports.join("\n") + "\n");
   await compile(repository, entry, output, "官方工具动作", "builder");
-  await compile(repository, join(repository, "plugins/build/standalone.ts"), runtime, "构建运行时");
-  const packed = deflateSync(await readFile(runtime)).toString("base64");
+  const init = await builderRuntime(join(repository, "plugins/build/standalone.ts"), runtime);
   resources[shared] = { content: 'import { fileURLToPath as __jrToolLauncherPath } from "node:url";\n' +
     'import.meta.jrLauncher=__jrToolLauncherPath(new URL("../just-run.min.mjs", import.meta.url));\n' +
-    "import.meta.jrRuntime=" + JSON.stringify(packed) + ";\n" + await readFile(output, "utf8") };
+    init + await readFile(output, "utf8") };
   return resources;
 }

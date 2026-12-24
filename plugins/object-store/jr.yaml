@@ -12,14 +12,13 @@ defs:
       files:
         type: array
         minItems: 1
-        maxItems: 32
         items:
           type: object
           additionalProperties: false
           oneOf: [{required: [path]}, {required: [size]}]
           dependencies: {size: [sha256]}
           properties:
-            size: {type: integer, minimum: 1, maximum: 10485760}
+            size: {type: integer, minimum: 1}
             path: {type: string, minLength: 1, maxLength: 1024}
             sha256: {type: string, pattern: '^[a-fA-F0-9]{64}$', maxLength: 64}
   prepared:
@@ -45,7 +44,6 @@ defs:
           objects:
             type: array
             minItems: 1
-            maxItems: 32
             items:
               type: object
               additionalProperties: false
@@ -53,7 +51,7 @@ defs:
               properties:
                 key: {type: string, minLength: 1}
                 sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
-                size: {type: integer, minimum: 1, maximum: 10485760}
+                size: {type: integer, minimum: 1}
                 mediaType: {type: string, minLength: 3}
 exports:
   cli:
@@ -76,6 +74,7 @@ exports:
           description: 按需上传，整批确认后每个位置输出一行临时读链接，限受信管道
           options:
             manifest: {type: boolean, description: 只传一份原件清单，或用 - 读标准输入}
+            ttl: {type: string, description: 分享时长，正整数加 s、m、h 或 d，如 2h}
           help: 默认将所有路径视为原件，包括 JSON 和 YAML 文件。
           examples: [{paths: [example.txt]}, {paths: ['-'], manifest: true}]
         put <paths...>:
@@ -100,6 +99,8 @@ exports:
         url <file>:
           call: ./actions.ts#links
           description: 仅按对象引用签发临时读链接，限受信管道
+          options:
+            ttl: {type: string, description: 分享时长，正整数加 s、m、h 或 d，如 5m}
           help: 用 put 或 prepare 的回执，- 表示标准输入。缺失时不补传。
           examples: [{file: '-', profile: work}]
   actions:

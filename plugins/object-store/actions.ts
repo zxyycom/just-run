@@ -4,6 +4,7 @@ import type { CliContext, Context, Json } from "../../src/model.ts";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { environmentFiles, environmentStore, localStore, type Source } from "./local.ts";
 import { checkBatch } from "./originals.ts";
+import { environmentPolicy } from "./policy.ts";
 import { selectObjectStore } from "./defaults.ts";
 
 type Command = { cli: CliContext; signal: AbortSignal };
@@ -16,9 +17,9 @@ async function cliBinding({ profile, env }: Selection, { cli, signal }: Command)
   return env ? environmentStore(process.env) : selectObjectStore(profile, { cwd: cli.cwd });
 }
 
-function executionStore(signal: AbortSignal) {
+function executionBinding(signal: AbortSignal) {
   signal.throwIfAborted();
-  return localStore(environmentStore(process.env), signal);
+  return environmentStore(process.env);
 }
 
 // 清单是数据，不展开动作；原件由存储执行端按绑定的根目录读取。
@@ -61,26 +62,28 @@ export async function put(input: Paths, ctx: Command) {
 }
 
 // url 只有 file 回执，share 只有 paths；两者都必须在读取或上传前拒绝终端输出。
-export async function links(input: Manifest | (Paths & { manifest?: boolean }), ctx: Command) {
+export async function links(input: (Manifest | (Paths & { manifest?: boolean })) & { ttl?: string }, ctx: Command) {
   if (process.stdout.isTTY) throw Error("临时链接只允许输出到受信管道");
   if ("paths" in input && input.manifest && input.paths.length !== 1) throw Error("--manifest 只接受一份原件清单或 -");
   const binding = await cliBinding(input, ctx);
-  let source: Source;
-  if ("file" in input) {
-    const receipt = await manifest(input.file, ctx);
-    if (!receipt || typeof receipt !== "object" || !("objects" in receipt)) throw Error("出链仅接受对象引用，请先 put 或 prepare");
-    source = { receipt };
-  } else {
-    source = input.manifest ? { manifest: await manifest(input.paths[0], ctx) } : { paths: input.paths };
+  async function source(): Promise<Source> {
+    if ("file" in input) {
+      const receipt = await manifest(input.file, ctx);
+      if (!receipt || typeof receipt !== "object" || !("objects" in receipt)) throw Error("出链仅接受对象引用，请先 put 或 prepare");
+      return { receipt };
+    }
+    return input.manifest ? { manifest: await manifest(input.paths[0], ctx) } : { paths: input.paths };
   }
-  const urls = await localStore(binding, ctx.signal).links(source);
+  const urls = await localStore(binding, ctx.signal).links(source, input.ttl);
   return urls.join("\n") + "\n";
 }
 
 export async function checkFiles(input: Manifest, ctx: Command) {
   ctx.signal.throwIfAborted();
-  const files = input.env ? environmentFiles(process.env) : (await selectObjectStore(input.profile, { cwd: ctx.cli.cwd })).files;
-  return checkBatch(await manifest(input.file, ctx), files, ctx.signal);
+  const binding = input.env ? undefined : await selectObjectStore(input.profile, { cwd: ctx.cli.cwd });
+  const files = binding?.files ?? environmentFiles(process.env);
+  const limits = binding?.target.policy ?? environmentPolicy(process.env);
+  return checkBatch(await manifest(input.file, ctx), files, ctx.signal, limits);
 }
 
 export async function prepareFiles(input: Manifest, ctx: Command) {
@@ -108,16 +111,19 @@ async function originalsInput({ files }: { files: Json }, ctx: Context) {
 }
 
 export async function check(input: { files: Json }, ctx: Context) {
-  return checkBatch(await originalsInput(input, ctx), environmentFiles(process.env), ctx.signal);
+  ctx.signal.throwIfAborted();
+  const limits = environmentPolicy(process.env);
+  return checkBatch(await originalsInput(input, ctx), environmentFiles(process.env), ctx.signal, limits);
 }
 
 export async function prepare(input: { files: Json }, ctx: Context) {
+  const binding = executionBinding(ctx.signal);
   const files = await originalsInput(input, ctx);
-  return executionStore(ctx.signal).prepare({ manifest: files });
+  return localStore(binding, ctx.signal).prepare({ manifest: files });
 }
 
 export async function resolve(input: { objects: Json }, ctx: Context) {
-  ctx.signal.throwIfAborted();
+  const binding = executionBinding(ctx.signal);
   const objects = await ctx.get(input.objects);
-  return executionStore(ctx.signal).prepare({ receipt: { ...input, objects } });
+  return localStore(binding, ctx.signal).prepare({ receipt: { ...input, objects } });
 }

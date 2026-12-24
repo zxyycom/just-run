@@ -1,7 +1,8 @@
+import { requireConfirmed } from "./confirm.ts";
 import { prepareObjects, signConfirmed, verifyReferences } from "./objects.ts";
 import { FileInputError, localBatch, localPaths, type FileSource } from "./originals.ts";
 import { bindR2, StorageError, type Credentials, type Store } from "./r2.ts";
-import { references } from "./references.ts";
+import { references, uniqueMetadata } from "./references.ts";
 import { destination } from "./settings.ts";
 
 export type Source = { paths: string[] } | { manifest: unknown } | { receipt: unknown };
@@ -53,9 +54,9 @@ export function localStore({ target, files, credentials }: Binding, signal?: Abo
     const source = "receipt" in input ? references(input.receipt, target) : input;
     try {
       if ("objects" in source) return await verifyReferences(source, remote, stop, target);
-      const originals = "paths" in source
-        ? await localPaths(source.paths, files.OBJECT_STORE_ROOT, stop)
-        : await localBatch(source.manifest, files, stop);
+      await using originals = "paths" in source
+        ? await localPaths(source.paths, files.OBJECT_STORE_ROOT, stop, target.policy)
+        : await localBatch(source.manifest, files, stop, target.policy);
       return await prepareObjects(originals, remote, stop, target);
     } catch (error) {
       checkCancellation(input);
@@ -67,11 +68,16 @@ export function localStore({ target, files, credentials }: Binding, signal?: Abo
     }
   }
 
-  async function links(source: Source) {
+  async function links(input: Source | (() => Promise<Source>), ttl?: string) {
+    const seconds = target.policy.linkSeconds(ttl);
+    const source = typeof input === "function" ? await input() : input;
+    checkCancellation(source);
     const { objects } = await prepare(source);
     checkCancellation(source);
     try {
-      const signed = await signConfirmed(objects, await open(), stop, target);
+      const unique = uniqueMetadata(objects);
+      requireConfirmed(target.file, target.scope, unique, seconds);
+      const signed = await signConfirmed(unique, await open(), stop, target, seconds);
       return objects.map(ref => signed.get(ref.sha256)!);
     } catch (error) {
       checkCancellation(source);
@@ -82,19 +88,36 @@ export function localStore({ target, files, credentials }: Binding, signal?: Abo
   return { prepare, links };
 }
 
+function requireSingleReceipt(receipt: unknown, command: "url") {
+  if (!receipt || typeof receipt !== "object" || !("objects" in receipt)
+    || !Array.isArray(receipt.objects) || receipt.objects.length !== 1) {
+    throw Error(command + " 仅接受单个对象的回执");
+  }
+}
+
+type LinkOptions = { ttl?: string; signal?: AbortSignal };
+function linkOptions(input: LinkOptions | AbortSignal): LinkOptions {
+  if (input instanceof AbortSignal) return { signal: input };
+  if (!input || typeof input !== "object" || Array.isArray(input)
+    || Object.keys(input).some(key => key !== "ttl" && key !== "signal")) throw Error("出链选项只接受 ttl 和 signal");
+  if (input.signal !== undefined && !(input.signal instanceof AbortSignal)) throw Error("signal 须为 AbortSignal");
+  return input;
+}
+
 export function objectStoreClient(binding: (signal?: AbortSignal) => Binding) {
   const source = (file: string | FileSource) => ({ manifest: { files: [typeof file === "string" ? { path: file } : file] } });
   return {
     async prepare(file: string | FileSource, signal?: AbortSignal) {
       return localStore(binding(signal), signal).prepare(source(file));
     },
-    async share(file: string | FileSource, signal?: AbortSignal) {
-      return (await localStore(binding(signal), signal).links(source(file)))[0];
+    async share(file: string | FileSource, options: LinkOptions | AbortSignal = {}) {
+      const { signal, ttl } = linkOptions(options);
+      return (await localStore(binding(signal), signal).links(source(file), ttl))[0];
     },
-    async url(receipt: unknown, signal?: AbortSignal) {
-      if (!receipt || typeof receipt !== "object" || !("objects" in receipt)
-        || !Array.isArray(receipt.objects) || receipt.objects.length !== 1) throw Error("url 仅接受单个对象的回执");
-      return (await localStore(binding(signal), signal).links({ receipt }))[0];
+    async url(receipt: unknown, options: LinkOptions | AbortSignal = {}) {
+      const { signal, ttl } = linkOptions(options);
+      requireSingleReceipt(receipt, "url");
+      return (await localStore(binding(signal), signal).links({ receipt }, ttl))[0];
     },
   };
 }

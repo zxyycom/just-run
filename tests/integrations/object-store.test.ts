@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { hash as digest } from "node:crypto";
-import { mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
+import { mkdtempDisposable, readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -55,7 +55,10 @@ test("共享索引一小时内命中不续期；期限不足、确认失败和�
     assert.equal(await index.ensure(id, ok), "local");
     assert.equal(confirmations, 1, "本地命中不能复查远端");
     clock++;
-    await assert.rejects(index.ensure(id, async () => clock + 930_000), /lifetime/);
+    assert.equal(await index.ensure(id, async () => clock + 930_000), "verified");
+    assert.equal(index.has(id, clock), true);
+    assert.equal(index.has(id, clock, 900), false);
+    clock += 930_000;
     assert.equal(await index.ensure(id, ok), "verified");
     clock--;
     await assert.rejects(index.ensure(id, async () => { throw Error("lost"); }), /lost/);
@@ -114,17 +117,12 @@ test("404 才条件写；写入期限可证时省去复查，证据不足或冲�
   const expiry = now + 16 * 60_000;
   const direct = fixture(404, lifetime(expiry));
   const until = await direct.run();
-  assert.ok(until > now + 930_000 && until <= expiry);
+  assert.ok(until !== null && until > now + 930_000 && until <= expiry);
   direct.expect("HEAD", "PUT");
-  for (const { run, expect } of [
-    fixture(404, 412, 200),
-    fixture(404, { "x-amz-expiration": "" }, 200),
-    fixture(404, lifetime(Date.now() + 900_000), 200),
-    fixture(404, { date: new Date(0).toUTCString() }, 200),
-  ]) {
-    assert.ok(await run() > Date.now() + 930_000);
-    expect("HEAD", "PUT", "HEAD");
-  }
+  const raced = fixture(404, 412, 200);
+  const verified = await raced.run();
+  assert.ok(verified !== null && verified > now + 930_000);
+  raced.expect("HEAD", "PUT", "HEAD");
   const conflict = fixture(404, 412, 403);
   await assert.rejects(conflict.run(), /HEAD.*未获授权/);
   conflict.expect("HEAD", "PUT", "HEAD");
@@ -141,7 +139,8 @@ test("写入结果不明时不重发，下一轮先查同键", async () => {
       return true;
     });
     expect("HEAD", "PUT");
-    assert.ok(await run() > Date.now());
+    const verified = await run();
+    assert.ok(verified !== null && verified > Date.now());
     expect("HEAD", "PUT", "HEAD");
   }
 });
@@ -154,8 +153,8 @@ test("取消、异常响应或元数据不符不能补传", async () => {
     [fixture(403), /HEAD.*未获授权/], [fixture(500), /HEAD.*500/],
     [fixture({ "content-length": "1" }), /HEAD.*元数据/],
     [fixture({ "content-type": "application/octet-stream" }), /HEAD.*元数据/],
-    [fixture({ "x-amz-expiration": "" }), /HEAD.*清理期限/],
-    [fixture({ date: new Date(0).toUTCString() }), /HEAD.*清理期限/],
+    [fixture({ "x-amz-expiration": "" }), /清理日期/],
+    [fixture({ date: new Date(0).toUTCString() }), /时钟/],
   ] as const) {
     await assert.rejects(scenario.run(), reason);
     scenario.expect("HEAD");
@@ -166,14 +165,18 @@ test("混合文件保留原始字节和顺序，重复内容只确认和签发�
   await using dir = await mkdtempDisposable(join(tmpdir(), "objects-media-"));
   await writeFile(join(dir.path, "a.bin"), png);
   await writeFile(join(dir.path, "b.bin"), jpeg);
-  const batch = await localPaths(["a.bin", "b.bin", "a.bin"], dir.path);
+  await using batch = await localPaths(["a.bin", "b.bin", "a.bin"], dir.path);
   const calls: Original[] = [];
   const store: Pick<Store, "confirm"> = {
     confirm: async original => { calls.push(original); return expires(); },
   };
   const target = { ...config, file: join(dir.path, "proof.sqlite") };
   const { objects: refs, ...stats } = await prepareObjects(batch, store, t.signal, target);
-  assert.deepEqual(calls.sort((a, b) => a.size - b.size), [
+  const snapshots = await Promise.all(calls.map(async original => ({
+    sha256: original.sha256, size: original.size, mediaType: original.mediaType,
+    bytes: "bytes" in original ? original.bytes : await readFile(original.file),
+  })));
+  assert.deepEqual(snapshots.sort((a, b) => a.size - b.size), [
     { ...jpegInfo, bytes: jpeg }, { ...pngInfo, bytes: png },
   ]);
   assert.deepEqual(refs, [pngRef, jpegRef, pngRef]);
@@ -206,11 +209,11 @@ test("逐项核对原件版本，拒绝同名等长替换，上传使用核对�
   await writeFile(b, first);
   await assert.rejects(read(files), /第 2 .*SHA-256/);
   await writeFile(b, second);
-  const batch = await read(files);
+  await using batch = await read(files);
   await writeFile(b, first);
   const confirmed: Buffer[] = [];
   const store: Pick<Store, "confirm"> = {
-    confirm: async ({ bytes }) => { confirmed.push(bytes); return expires(); },
+    confirm: async original => { confirmed.push("bytes" in original ? original.bytes : await readFile(original.file)); return expires(); },
   };
   const receipt = await prepareObjects(batch, store, t.signal, { ...config, file: join(dir.path, "proof.sqlite") });
   assert.deepEqual(receipt.objects.map(item => item.sha256), files.map(item => item.sha256.toLowerCase()));
@@ -244,17 +247,17 @@ async function seed(target: typeof config, item: ObjectRef, until = expires()) {
   }
 }
 
-test("批内等待期间旧确认越过签名截止时整批停止", async t => {
+test("批内等待期间对象到期时整批停止", async t => {
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
   await using dir = await mkdtempDisposable(join(tmpdir(), "object-time-"));
   const target = { ...config, file: join(dir.path, "proof.sqlite") };
-  await seed(target, pngRef, now + 16 * 60_000);
+  await seed(target, pngRef, now + 20_000);
   const refs = references({ objects: [pngRef, jpegRef] }, target);
   const store = {
     inspect: async () => { now += 30_000; return expires(); },
   };
-  await assert.rejects(verifyReferences(refs, store, t.signal, target), /expired/);
+  await assert.rejects(verifyReferences(refs, store, t.signal, target), /批处理期间失效/);
   // 整批失败仍应保留刚取得的另一项确认。
   const retry = references({ objects: [jpegRef] }, target);
   assert.equal((await verifyReferences(retry, store, t.signal, target)).localHits, 1);
@@ -267,7 +270,7 @@ test("原件移走后按引用复用；过期只查远端，拒绝串域、类�
   t.mock.method(Date, "now", () => now);
   const source = join(dir.path, "source.bin");
   await writeFile(source, png);
-  const batch = await localPaths(["source.bin", "source.bin"], dir.path);
+  await using batch = await localPaths(["source.bin", "source.bin"], dir.path);
   const { objects: refs } = await prepareObjects(batch, { confirm: async () => expires() }, t.signal, target);
   await unlink(source);
   const methods: string[] = [];

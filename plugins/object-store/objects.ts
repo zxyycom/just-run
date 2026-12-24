@@ -1,12 +1,13 @@
-import { confirmed, objectKey, openIndex } from "./confirm.ts";
+import { defaultTTLSeconds } from "./policy.ts";
+import { requireConfirmed, objectKey, openIndex } from "./confirm.ts";
 import type { localBatch, ObjectInfo } from "./originals.ts";
-import type { Store, Target } from "./r2.ts";
+import { StorageError, type Store, type Target } from "./r2.ts";
 import { reference, uniqueMetadata, type references, type ObjectRef } from "./references.ts";
 
 type IndexConfig = { file: string; scope: string };
 
 async function ensure<T extends ObjectInfo>(
-  entries: T[], verify: (entry: T, signal: AbortSignal) => Promise<number>, signal: AbortSignal, config: IndexConfig,
+  entries: T[], verify: (entry: T, signal: AbortSignal) => Promise<number | null>, signal: AbortSignal, config: IndexConfig,
 ) {
   signal.throwIfAborted();
   const index = openIndex(config.file, config.scope);
@@ -33,7 +34,7 @@ async function ensure<T extends ObjectInfo>(
     // 等待慢文件时，先命中的记录可能已经过期。
     const now = Date.now();
     for (const entry of entries) {
-      if (!index.has(objectKey(entry), now)) throw Error("confirmation expired");
+      if (!index.has(objectKey(entry), now)) throw new StorageError("对象确认在批处理期间失效，请重试本次操作");
     }
     return { localHits, confirmed: entries.length - localHits };
   } catch (error) {
@@ -47,18 +48,18 @@ async function ensure<T extends ObjectInfo>(
 
 // 打开签名器和异步签名都可能消耗确认余量；整批签完且仍有效才交付。
 export async function signConfirmed(
-  items: ObjectInfo[], signer: Pick<Store, "sign">, signal: AbortSignal, config: IndexConfig,
+  items: ObjectInfo[], signer: Pick<Store, "sign">, signal: AbortSignal, config: IndexConfig, ttlSeconds: number = defaultTTLSeconds,
 ) {
   const unique = uniqueMetadata(items);
   function check() {
     signal.throwIfAborted();
-    if (confirmed(config.file, config.scope, unique).length !== unique.length) throw Error("对象确认已失效，请先 resolve");
+    requireConfirmed(config.file, config.scope, unique, ttlSeconds);
   }
   check();
   const links = new Map<string, string>();
   try {
     for (const { sha256 } of unique) {
-      links.set(sha256, await signer.sign(sha256));
+      links.set(sha256, await signer.sign(sha256, ttlSeconds));
       signal.throwIfAborted();
     }
   } catch {

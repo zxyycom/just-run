@@ -21,6 +21,7 @@
     "confirm.ts",
     "originals.ts",
     "media.ts",
+    "policy.ts",
     "references.ts",
     "settings.ts",
     "r2.ts",

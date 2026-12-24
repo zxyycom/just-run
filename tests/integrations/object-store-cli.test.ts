@@ -52,6 +52,22 @@ test("JR 动作接受路径和托管内容引用；移走内容后按对象回�
   await unlink(source);
   await unlink(join(blobs, digest));
   assert.deepEqual(await run("resolve", receipt), receipt);
+  // 形状检查不能用旧默认值拒绝执行端已经放行的批次或回执。
+  const large = Buffer.alloc(10 * 1024 * 1024 + 1, 43);
+  const content = await createBlobs(blobs).put(hash("sha256", large), Readable.from([large]));
+  const repeated = { files: Array(33).fill(content) };
+  await assert.rejects(run("check", repeated), /maxFiles=32/);
+  Object.assign(env, { OBJECT_STORE_MAX_FILES: "64", OBJECT_STORE_MAX_BYTES: String(large.length) });
+  assert.deepEqual(await run("check", repeated), { files: 33, distinct: 1, bytes: large.length });
+  const { policy } = destination(env);
+  await using batch = await localPaths([content.sha256], blobs, t.signal, policy);
+  await prepareObjects(batch, { confirm: async () => expires() }, t.signal, target);
+  const result = await run("prepare", repeated);
+  assert.ok(object(result) && Array.isArray(result.objects));
+  assert.equal(result.objects.length, 33);
+  assert.deepEqual(await run("resolve", result), result);
+  Object.assign(env, { OBJECT_STORE_MAX_BYTES: String(large.length - 1) });
+  await assert.rejects(run("resolve", result), /maxBytes=10485760/);
 });
 
 test("内容目录以摘要定位，仍逐项核对实际字节和声称的长度", async () => {

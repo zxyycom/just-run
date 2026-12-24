@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import options from "./options.json" with { type: "json" };
 import { createSettings, createProviderReader, type SettingsProviders } from "@just-run/settings";
 import { objectStoreClient } from "./local.ts";
+import { storagePolicy } from "./policy.ts";
 import { StorageError, type Credentials } from "./r2.ts";
 import { localAbsolute, storageTarget } from "./settings.ts";
 
@@ -25,12 +26,13 @@ export async function selectObjectStore(profile?: string, context: ObjectStoreCo
       + "尚未初始化时用 settings init <挂载名> --scope user" + named + " 创建并填写设置");
   });
   const origin = sources.account;
-  if ((origin !== "global" && origin !== "user") || Object.keys(values).some(field => sources[field] !== origin)) {
-    throw Error("对象存储目标、路径和凭据引用必须来自同一受信设置层");
+  if ((origin !== "global" && origin !== "user")
+    || Object.keys(values).some(field => sources[field] !== origin && sources[field] !== "default")) {
+    throw Error("对象存储目标、路径、限额、链接时长和凭据引用必须来自同一受信设置层");
   }
   const { account, bucket, prefix, scope, index, root = cwd, blobs } = values;
   const target = storageTarget({ account, bucket, prefix, scope, index },
-    "对象存储的 JR Settings 目标无效，请核对账户、桶、前缀、授权域和本机 index 绝对路径");
+    "对象存储的 JR Settings 目标无效，请核对账户、桶、前缀、授权域和本机 index 绝对路径", storagePolicy(values));
   if (!localAbsolute(root)) throw Error("对象存储 root 需要本机绝对路径");
   if (blobs !== undefined && !localAbsolute(blobs)) throw Error("对象存储 blobs 需要本机绝对路径");
   const files = { OBJECT_STORE_ROOT: root, OBJECT_STORE_BLOBS: blobs };

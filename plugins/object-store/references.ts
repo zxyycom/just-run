@@ -1,4 +1,5 @@
-import { maxBatchBytes, maxBytes, type ObjectInfo } from "./originals.ts";
+import type { ObjectInfo } from "./originals.ts";
+import { checkCount, checkSize, checkTotal, defaultLimits, type Limits } from "./policy.ts";
 import { objectPath, type Target } from "./r2.ts";
 
 export type ObjectRef = ObjectInfo & { key: string };
@@ -17,7 +18,7 @@ function fields(item: unknown) {
 function parseReference(item: unknown, target: Target): ObjectRef {
   const { key, sha256, size, mediaType } = fields(item);
   if (typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256) || key !== objectPath(target, sha256)
-    || typeof size !== "number" || !Number.isSafeInteger(size) || size < 1 || size > maxBytes
+    || typeof size !== "number"
     || typeof mediaType !== "string" || !/^[a-z0-9.+-]{1,32}\/[a-z0-9.+-]{1,64}$/.test(mediaType)) {
     throw Error("对象引用与当前授权域或文件元数据不符");
   }
@@ -35,14 +36,25 @@ export function uniqueMetadata(items: ObjectInfo[]) {
   return [...seen.values()];
 }
 
+export function checkedMetadata(items: ObjectInfo[], limits: Limits) {
+  const unique = uniqueMetadata(items);
+  let bytes = 0;
+  for (const item of unique) {
+    checkSize(item.size, limits);
+    bytes += item.size;
+    checkTotal(bytes, limits);
+  }
+  return { unique, summary: { files: items.length, distinct: unique.length, bytes } };
+}
+
 // 只接受当前授权域能推导出的对象键，不把调用方给的路径交给签名器。
-export function references(input: unknown, target: Target) {
-  if (!input || typeof input !== "object" || !("objects" in input) || !Array.isArray(input.objects)
-    || !input.objects.length || input.objects.length > 32
-    || ("files" in input && input.files !== input.objects.length)) throw Error("无效的对象清单");
-  const objects = input.objects.map((item: unknown) => parseReference(item, target));
-  const unique = uniqueMetadata(objects);
-  const bytes = unique.reduce((sum, item) => sum + item.size, 0);
-  if (bytes > maxBatchBytes) throw Error("对象总量超过 64 MiB");
-  return { objects, unique, summary: { files: objects.length, distinct: unique.length, bytes } };
+export function references(input: unknown, target: Target & { policy?: Limits }, limits: Limits = target.policy ?? defaultLimits) {
+  if (!input || typeof input !== "object" || !("objects" in input)) throw Error("无效的对象清单");
+  const items: unknown = input.objects;
+  if (!Array.isArray(items)) throw Error("无效的对象清单");
+  const count = items.length;
+  if ("files" in input && input.files !== count) throw Error("无效的对象清单：files 与 objects 数量不符");
+  checkCount(count, limits);
+  const objects = Array.from({ length: count }, (_, i) => parseReference(items[i], target));
+  return { objects, ...checkedMetadata(objects, limits) };
 }

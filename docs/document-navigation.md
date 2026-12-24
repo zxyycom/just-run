@@ -38,6 +38,7 @@
 | --- | --- |
 | 选择记录位置、判断何时交接 | [项目知识维护](development/knowledge-maintenance.md) · [交付前反查](development/knowledge-maintenance.md#交付前反查) |
 | 方案还没定，怎样保存和继续讨论？ | [本地 Issue 草稿规范与模板](development/knowledge-maintenance.md#本地-issue-草稿) · [托管任务控制](records/issue-drafts/261223-hosted-task-control.md) · [一次调度变更影响谁](records/issue-drafts/261223-scheduling-impacts.md) |
+| Settings、OSS 和可选插件还有哪些问题待定？ | [用户设置与取值插件](records/issue-drafts/261224-plugin-settings.md) · [可选入口与可选依赖](records/issue-drafts/261224-optional-plugin-bindings.md) · [从 R2 取回原件](records/issue-drafts/261224-object-retrieval.md) · [Change 分工](records/issue-drafts/261224-plugin-settings.md#change-分工) |
 | 查找计划、决策或候选 | [查询命令与运行前置](development/guide.md#查询计划与决策) |
 | 维护长期决策 | [Decision Records](../.agents/skills/decision-records/SKILL.md) · [正式决策索引](records/decisions/decision-index.json) |
 | 规划、验收或结项 | [Change Plan](../.agents/skills/change-plan/SKILL.md) · [计划目录](../changes) |

@@ -8,7 +8,7 @@ import { openIndex, objectKey } from "../../plugins/object-store/confirm.ts";
 import { checkBatch, localBatch, localPaths, type Original } from "../../plugins/object-store/originals.ts";
 import { mediaType } from "../../plugins/object-store/media.ts";
 import { references, type ObjectRef } from "../../plugins/object-store/references.ts";
-import { prepareObjects, signConfirmed, verifyReferences } from "../../plugins/object-store/objects.ts";
+import { prepareObjects, verifyReferences } from "../../plugins/object-store/objects.ts";
 import { MissingObjectError, storage, type Store } from "../../plugins/object-store/r2.ts";
 import { destination } from "../../plugins/object-store/settings.ts";
 import { confirmedLinks, readLinks } from "../../plugins/object-store/access.ts";
@@ -186,7 +186,9 @@ test("混合文件保留原始字节和顺序，重复内容只确认和签发�
   });
   // 同一秒重复签发也可能得到相同链接，直接核对签名调用。
   const signed: string[] = [];
-  await signConfirmed(refs, { sign(digest) { signed.push(digest); return "link"; } }, t.signal, target);
+  await confirmedLinks(refs, target, t.signal, "all", () => ({
+    sign(digest) { signed.push(digest); return "link"; },
+  }));
   assert.deepEqual(signed.sort(), [hash, jpegRef.sha256].sort());
 });
 

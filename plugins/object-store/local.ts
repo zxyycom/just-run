@@ -1,5 +1,4 @@
 import { basename, resolve } from "node:path";
-import { requireConfirmed } from "./confirm.ts";
 import { download } from "./download.ts";
 import { prepareObjects, signConfirmed, verifyReferences } from "./objects.ts";
 import { FileInputError, localBatch, localPaths, type FileSource } from "./originals.ts";
@@ -64,22 +63,20 @@ export function localStore({ target, files, credentials }: Binding, signal?: Abo
       checkCancellation(input);
       if (error instanceof FileInputError || error instanceof StorageError) throw error;
       if (error instanceof Error && "code" in error && error.code === "ERR_SQLITE_ERROR") {
-        throw Error("无法读写本机确认索引，请核对 OBJECT_STORE_INDEX 所在目录、权限及占用");
+        throw Error("无法读写本机确认索引，请核对 index（环境模式为 OBJECT_STORE_INDEX）所在目录、权限及占用");
       }
       throw Error("未全部确认，请核对本机确认索引和对象清理期限");
     }
   }
 
   async function links(input: Source | (() => Promise<Source>), ttl?: string) {
-    const seconds = target.policy.linkSeconds(ttl);
+    const ttlSeconds = target.policy.linkSeconds(ttl);
     const source = typeof input === "function" ? await input() : input;
     checkCancellation(source);
     const { objects } = await prepare(source);
     checkCancellation(source);
     try {
-      const unique = uniqueMetadata(objects);
-      requireConfirmed(target.file, target.scope, unique, seconds);
-      const signed = await signConfirmed(unique, await open(), stop, target, seconds);
+      const signed = await signConfirmed(uniqueMetadata(objects), target, { signal: stop, mode: "all", ttlSeconds, open });
       return objects.map(ref => signed.get(ref.sha256)!);
     } catch (error) {
       checkCancellation(source);

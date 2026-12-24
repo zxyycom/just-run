@@ -1,4 +1,3 @@
-import { confirmed, requireConfirmed } from "./confirm.ts";
 import { objectStoreClient } from "./local.ts";
 import { signConfirmed } from "./objects.ts";
 import type { ObjectInfo } from "./originals.ts";
@@ -38,28 +37,28 @@ export async function confirmedLinks<C extends LocalBinding>(
   open?: Open<C>,
 ) {
   signal.throwIfAborted();
+  if (mode !== "all" && mode !== "hits") throw Error("出链模式须为 all 或 hits");
   if (!items.length) return new Map<string, string>();
   const limits = config.policy ?? defaultLimits;
   checkCount(items.length, limits);
   return signLocal(checkedMetadata(items, limits).unique, config, signal, mode, open);
 }
 
-// 按内容查找可只取命中项，按引用交付则要求全部命中。签名器打开期间确认可能过期。
-async function signLocal<C extends LocalBinding>(
+// 外部签名器的异常可能携带凭据，只向调用方暴露失败阶段。
+function signLocal<C extends LocalBinding>(
   unique: ObjectInfo[], config: C, signal: AbortSignal, mode: "all" | "hits", open: Open<C> = bindR2,
 ) {
-  const ttl = config.policy?.linkSeconds() ?? defaultTTLSeconds;
-  if (mode === "all") requireConfirmed(config.file, config.scope, unique, ttl);
-  const hits = mode === "all" ? unique : confirmed(config.file, config.scope, unique, ttl);
-  if (!hits.length) return new Map<string, string>();
-  let signer: Signer;
-  try {
-    signer = await open(config);
-  } catch {
-    signal.throwIfAborted();
-    throw Error("无法打开对象签名器，请核对本机凭据和端点");
-  }
-  return signConfirmed(hits, signer, signal, config, ttl);
+  return signConfirmed(unique, config, {
+    mode, signal, ttlSeconds: config.policy?.linkSeconds() ?? defaultTTLSeconds,
+    async open() {
+      try {
+        return await open(config);
+      } catch {
+        signal.throwIfAborted();
+        throw Error("无法打开对象签名器，请核对本机凭据和端点");
+      }
+    },
+  });
 }
 
 export async function readLinks(

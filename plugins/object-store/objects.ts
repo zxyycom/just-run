@@ -1,8 +1,7 @@
-import { defaultTTLSeconds } from "./policy.ts";
-import { requireConfirmed, objectKey, openIndex } from "./confirm.ts";
+import { confirmed, objectKey, openIndex, requireConfirmed } from "./confirm.ts";
 import type { localBatch, ObjectInfo } from "./originals.ts";
 import { StorageError, type Store, type Target } from "./r2.ts";
-import { reference, uniqueMetadata, type references, type ObjectRef } from "./references.ts";
+import { reference, type references, type ObjectRef } from "./references.ts";
 
 type IndexConfig = { file: string; scope: string };
 
@@ -46,19 +45,31 @@ async function ensure<T extends ObjectInfo>(
   }
 }
 
-// 打开签名器和异步签名都可能消耗确认余量；整批签完且仍有效才交付。
+type Signer = Pick<Store, "sign">;
+type Signing = {
+  mode: "all" | "hits";
+  ttlSeconds: number;
+  signal: AbortSignal;
+  open: () => Signer | Promise<Signer>;
+};
+
+// 只给去重后的有效对象取钥。取钥和签名都可能消耗确认余量，两个等待点后均须复查。
 export async function signConfirmed(
-  items: ObjectInfo[], signer: Pick<Store, "sign">, signal: AbortSignal, config: IndexConfig, ttlSeconds: number = defaultTTLSeconds,
+  unique: ObjectInfo[], { file, scope }: IndexConfig, { mode, ttlSeconds, signal, open }: Signing,
 ) {
-  const unique = uniqueMetadata(items);
+  signal.throwIfAborted();
+  const items = mode === "hits" ? confirmed(file, scope, unique, ttlSeconds) : unique;
+  const links = new Map<string, string>();
+  if (!items.length) return links;
   function check() {
     signal.throwIfAborted();
-    requireConfirmed(config.file, config.scope, unique, ttlSeconds);
+    requireConfirmed(file, scope, items, ttlSeconds);
   }
+  if (mode === "all") check();
+  const signer = await open();
   check();
-  const links = new Map<string, string>();
   try {
-    for (const { sha256 } of unique) {
+    for (const { sha256 } of items) {
       links.set(sha256, await signer.sign(sha256, ttlSeconds));
       signal.throwIfAborted();
     }

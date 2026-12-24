@@ -7,32 +7,39 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { confirmedLinks, destination } from "../../plugins/object-store/access.ts";
 import { confirmed, objectKey, openIndex, requireConfirmed } from "../../plugins/object-store/confirm.ts";
-import { signConfirmed } from "../../plugins/object-store/objects.ts";
 import { storage } from "../../plugins/object-store/r2.ts";
+import { binding } from "./object-store-fixture.ts";
 
 const item = { sha256: "a".repeat(64), size: 2_000_000, mediaType: "application/octet-stream" };
 
-test("未知清理时间、不同链接期限、签名后过期及旧索引隔离", async t => {
+test("旧索引须重新确认；清理日期未知时按配置签发，确认仍有一小时时限", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-ttl-"));
   const file = join(dir.path, "index.sqlite");
-  const scope = "scope";
+  const config = destination({ ...binding, OBJECT_STORE_INDEX: file, OBJECT_STORE_DEFAULT_TTL: "123s" });
+  const { scope } = config;
   using old = new DatabaseSync(file);
   old.exec("CREATE TABLE confirmed (id TEXT PRIMARY KEY, checked_ms INTEGER, until_ms INTEGER)");
   const id = createHash("sha256").update(scope).update("\0").update(objectKey(item)).digest("hex");
   old.prepare("INSERT INTO confirmed VALUES (?, ?, ?)").run(id, Date.now() - 1000, Date.now() + 3_600_000);
   const index = openIndex(file, scope);
-  assert.equal(confirmed(file, scope, [item]).length, 0);
-  await index.ensure(objectKey(item), async () => null);
+  try {
+    assert.equal(confirmed(file, scope, [item]).length, 0);
+    assert.equal(await index.ensure(objectKey(item), async () => null), "verified");
+  } finally {
+    index.close();
+  }
   assert.equal(confirmed(file, scope, [item], 3600).length, 1);
-  index.close();
-  const config = { file, scope };
-  let ttl = 0;
-  await signConfirmed([item], { sign: (_, seconds) => { ttl = seconds!; return "link"; } }, t.signal, config, 123);
+  let ttl: number | undefined;
+  await confirmedLinks([item], config, t.signal, "all", () => ({
+    sign: (_, seconds) => { ttl = seconds; return "link"; },
+  }));
   assert.equal(ttl, 123);
-  let now = Date.now();
-  t.mock.method(Date, "now", () => now);
-  await assert.rejects(signConfirmed([item], { sign: () => { now += 3_600_001; return "link"; } }, t.signal, config, 123), /失效/);
+  now += 3_600_000;
+  assert.equal(confirmed(file, scope, [item]).length, 0);
 });
 
 test("原生 fetch 流式 PUT 保留字节及长度；GET 只移交成功响应", async t => {
@@ -131,8 +138,8 @@ test("GET 拒绝部分响应并释放响应体，取消优先于晚到的成功�
 
 test("缺少期限可确认，已知期限只在出链时预留且复查无期限 PUT", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-unknown-"));
-  const target = { endpoint: "https://fixture.invalid", bucket: "b", prefix: "p", scope: "s", file: join(dir.path, "index") };
-  const presign = (path: string) => `${target.endpoint}/b/${path}?X-Amz-Signature=test`;
+  const target = destination({ ...binding, OBJECT_STORE_INDEX: join(dir.path, "index"), OBJECT_STORE_DEFAULT_TTL: "1m" });
+  const presign = (path: string) => `${target.endpoint}/${target.bucket}/${path}?X-Amz-Signature=test`;
   let calls = 0;
   const store = storage(target, presign, async (_, init) => {
     calls++;
@@ -155,8 +162,9 @@ test("缺少期限可确认，已知期限只在出链时预留且复查无期�
   assert.doesNotThrow(() => requireConfirmed(target.file, target.scope, [item], 89));
   assert.throws(() => requireConfirmed(target.file, target.scope, [item], 90), /清理时间不足.*缩短 ttl/);
   assert.throws(() => requireConfirmed(target.file, "other", [item], 90), /确认已失效.*resolve/);
-  await assert.rejects(signConfirmed([item], { sign: () => { now += 30_000; return "link"; } }, t.signal, target, 60),
-    /清理时间不足.*缩短 ttl/);
+  await assert.rejects(confirmedLinks([item], target, t.signal, "all", () => ({
+    sign() { now += 30_000; return "link"; },
+  })), /清理时间不足.*缩短 ttl/);
 });
 
 test("HEAD 区分未报告、无效及已过的清理日期", async t => {

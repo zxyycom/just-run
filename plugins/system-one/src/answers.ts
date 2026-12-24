@@ -1,13 +1,8 @@
 import * as v from "valibot";
 import type { Score } from "./questions.ts";
+import { finiteNumber, jsonObject, probability } from "./schema.ts";
 
-export const finiteNumber = v.pipe(v.number(), v.finite());
-export const probability = v.pipe(v.number(), v.minValue(0), v.maxValue(1));
 export const refusal = v.object({ type: v.literal("refusal") });
-// Valibot 的 object/record 也能遍历数组；协议的映射不能用数组代替。
-export const jsonObject = v.custom<Record<string, unknown>>(value =>
-  !!value && typeof value === "object" && !Array.isArray(value)
-);
 
 const confidence = v.optional(probability);
 const probabilities = v.optional(v.pipe(jsonObject, v.record(v.string(), probability)));

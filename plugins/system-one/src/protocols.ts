@@ -1,6 +1,7 @@
 import * as v from "valibot";
-import { finiteNumber, jsonObject, type Predicate } from "./answers.ts";
+import type { Predicate } from "./answers.ts";
 import type { Request } from "./questions.ts";
+import { finiteNumber, jsonObject } from "./schema.ts";
 
 const count = v.nullish(v.pipe(v.number(), v.safeInteger(), v.minValue(0)));
 const decimal = v.pipe(v.string(), v.regex(/^\d+(?:\.\d+)?(?:e[-+]?\d+)?$/i), v.transform(Number));

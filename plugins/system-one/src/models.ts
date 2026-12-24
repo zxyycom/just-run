@@ -4,6 +4,7 @@ import { readSnapshot } from "./snapshot.ts";
 import { aaDecisionIndex } from "./benchmarks.ts";
 import type { PlanningRequest, Request } from "./questions.ts";
 import { kindOf, RouteMismatch } from "./request.ts";
+import { finiteNumber, jsonObject } from "./schema.ts";
 
 export type Family = keyof typeof data.families;
 type Format = Request["format"];
@@ -63,12 +64,12 @@ function matchesCapability(group: Capabilities, { input, question, native }: Que
 }
 
 // 本机目录只补充已登记路线的数值，不能改变协议、能力或发送目标。
-const gateway = v.nullish(v.strictObject({
+const gateway = v.nullish(v.pipe(jsonObject, v.strictObject({
   contextTokens: v.nullish(v.pipe(v.number(), v.safeInteger(), v.minValue(1)), null),
-  inputUsdPerMillionTokens: v.nullish(v.pipe(v.number(), v.finite(), v.minValue(0)), null),
-}), null);
-const gateways = v.object({ vercel: gateway, openrouter: gateway });
-const snapshot = v.object({ models: v.record(v.string(), v.object({ gateways })) });
+  inputUsdPerMillionTokens: v.nullish(v.pipe(finiteNumber, v.minValue(0)), null),
+})), null);
+const gateways = v.pipe(jsonObject, v.object({ vercel: gateway, openrouter: gateway }));
+const snapshot = v.object({ models: v.pipe(jsonObject, v.record(v.string(), v.object({ gateways }))) });
 
 function loadParameters() {
   return readSnapshot("modelsSnapshot", "模型参数快照", snapshot)?.models;

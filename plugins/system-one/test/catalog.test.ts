@@ -81,6 +81,14 @@ test("参数快照须用绝对路径，读取和数值错误不能静默当作�
     await writeFile(file, JSON.stringify({ models: { [dual]: { gateways: { vercel } } } }));
     assert.throws(detail, /模型参数快照字段无效.*vercel/);
   }
+  for (const [data, field] of [
+    [{ models: [] }, /models/],
+    [{ models: { [dual]: { gateways: [] } } }, /gateways/],
+    [{ models: { [dual]: { gateways: { vercel: [] } } } }, /vercel/],
+  ] as const) {
+    await writeFile(file, JSON.stringify(data));
+    assert.throws(detail, field);
+  }
   assert.ok(list({}).has(dual));
 });
 
@@ -101,6 +109,15 @@ test("未配置评测不冒充分数；只对登记型号关联外部快照，�
     adapted: false, accuracyIndex: null, tasks: { demo: { actualPercent: 0, scoreWeightPercent: 100 } },
   });
   assert.equal(list({}).has("example/unlisted"), false);
+  const invalid = [
+    { ...data, metrics: [] },
+    { ...data, tasks: [] },
+    { ...data, snapshots: [{ ...data.snapshots[0], models: [{ ...rows[0], tasks: [] }] }] },
+  ];
+  for (const snapshot of invalid) {
+    await writeFile(file, JSON.stringify(snapshot));
+    assert.throws(() => benchmarks({ benchmark: "aa", model: "example/unlisted" }), /快照字段无效/);
+  }
   await writeFile(file, "{}");
   assert.throws(() => benchmarks(), /快照字段/);
   assert.ok(list({}).has(gemini));

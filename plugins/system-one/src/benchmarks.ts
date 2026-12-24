@@ -1,26 +1,26 @@
 import { readSnapshot } from "./snapshot.ts";
+import { finiteNumber, jsonObject } from "./schema.ts";
 import * as v from "valibot";
 import catalog from "../resources/models.json" with { type: "json" };
 
 const text = v.pipe(v.string(), v.nonEmpty());
-const number = v.pipe(v.number(), v.finite());
 const measurement = v.object({
-  score: number, actualPercent: number, nonHallucinationPercent: v.optional(number),
+  score: finiteNumber, actualPercent: finiteNumber, nonHallucinationPercent: v.optional(finiteNumber),
 });
 const snapshot = v.object({
   benchmark: v.literal("aa"), title: text, version: text,
   leaderboard: v.optional(text), methodology: v.optional(text), scope: v.optional(text),
-  metrics: v.record(text, text),
-  tasks: v.record(text, v.object({
-    name: text, label: text, scoreWeightPercent: number, actualMetric: text,
-    actualWeightPercent: number, nonHallucinationWeightPercent: v.optional(number),
-  })),
+  metrics: v.pipe(jsonObject, v.record(text, text)),
+  tasks: v.pipe(jsonObject, v.record(text, v.object({
+    name: text, label: text, scoreWeightPercent: finiteNumber, actualMetric: text,
+    actualWeightPercent: finiteNumber, nonHallucinationWeightPercent: v.optional(finiteNumber),
+  }))),
   snapshots: v.array(v.object({
     asOf: text, report: text, observedAt: v.nullish(text), scoring: v.nullish(text),
     models: v.array(v.object({
-      model: text, name: text, hostName: v.nullable(text), score: number,
-      accuracyIndex: v.nullable(number), weightedLatencyMs: number,
-      tasks: v.nullable(v.record(text, measurement)),
+      model: text, name: text, hostName: v.nullable(text), score: finiteNumber,
+      accuracyIndex: v.nullable(finiteNumber), weightedLatencyMs: finiteNumber,
+      tasks: v.nullable(v.pipe(jsonObject, v.record(text, measurement))),
     })),
   })),
 });

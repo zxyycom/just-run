@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Ajv } from "ajv";
@@ -316,6 +316,20 @@ test("路径越界与伪造文件头在发送前阻断", async t => {
   await assert.rejects(run("../a.png"), /越出/);
   await assert.rejects(run("bad.wav"), /文件头/);
   await assert.rejects(run("private-name.png"), /^(?!.*private-name).*附件/s);
+  assert.equal(send.mock.callCount(), 0);
+});
+
+test("单件各自达标但合计超出 64 MiB 时不发送", async t => {
+  const { dir } = await workspace(t);
+  await writeFile(join(dir, "first.pdf"), "%PDF-1.7");
+  {
+    await using handle = await open(join(dir, "full.pdf"), "w");
+    await handle.writeFile("%PDF-1.7");
+    await handle.truncate(64 * 1024 * 1024);
+  }
+  const send = t.mock.fn(async () => ({}));
+  const input = [{ file: "first.pdf" }, { file: "full.pdf" }];
+  await assert.rejects(execute({ ...vercel, input }, send), /64 MiB/);
   assert.equal(send.mock.callCount(), 0);
 });
 

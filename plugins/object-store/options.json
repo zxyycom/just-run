@@ -1,0 +1,26 @@
+{
+  "settings": {
+    "id": "@just-run/object-store",
+    "schema": {
+      "type": "object", "additionalProperties": false,
+      "required": ["account", "bucket", "prefix", "scope", "index", "credentials"],
+      "properties": {
+        "account": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+        "bucket": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"},
+        "prefix": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$", "maxLength": 128},
+        "scope": {"type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,80}$"},
+        "index": {"type": "string", "minLength": 1},
+        "root": {"type": "string", "minLength": 1},
+        "blobs": {"type": "string", "minLength": 1},
+        "credentials": {"type": "object", "additionalProperties": false, "required": ["from"], "properties": {"from": {"type": "string", "minLength": 1, "pattern": "\\S"}}}
+      }
+    },
+    "secrets": ["credentials"],
+    "sources": {
+      "account": ["global", "user"], "bucket": ["global", "user"],
+      "prefix": ["global", "user"], "scope": ["global", "user"],
+      "index": ["global", "user"], "root": ["global", "user"],
+      "blobs": ["global", "user"], "credentials": ["global", "user"]
+    }
+  }
+}

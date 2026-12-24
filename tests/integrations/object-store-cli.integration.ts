@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { prepareObjects } from "../../plugins/object-store/objects.ts";
 import { localPaths } from "../../plugins/object-store/originals.ts";
+import type { Credentials } from "../../plugins/object-store/r2.ts";
 import { destination } from "../../plugins/object-store/settings.ts";
 import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
 
@@ -30,10 +31,23 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
   const profiles = join(dir.path, ".config", "jr-object-store");
   await mkdir(profiles, { recursive: true });
   const profile = { ...binding, OBJECT_STORE_INDEX: file };
-  await writeFile(join(profiles, "default.json"), JSON.stringify(profile));
+  // 即使旧条目存在，制品也只能使用 Settings。
+  await writeFile(join(profiles, "missing.json"), JSON.stringify(profile));
+  await writeFile(join(profiles, "default.json"), JSON.stringify({ ...profile, OBJECT_STORE_BUCKET: "obsolete" }));
+  const settings = join(dir.path, ".config/jr/settings");
+  const store = join(settings, "@just-run/object-store");
+  await mkdir(join(store, "profiles"), { recursive: true });
+  const settingsData = { account: binding.OBJECT_STORE_ACCOUNT, bucket: binding.OBJECT_STORE_BUCKET,
+    prefix: binding.OBJECT_STORE_PREFIX, scope: binding.OBJECT_STORE_SCOPE,
+    index: file, credentials: { from: "fixture" } };
+  await writeFile(join(store, "settings.yaml"), JSON.stringify(settingsData));
+  await writeFile(join(settings, ".providers.yaml"), JSON.stringify({ providers: {
+    fixture: { use: "env", with: { accessKeyId: "OBJECT_STORE_ACCESS_KEY_ID", secretAccessKey: "OBJECT_STORE_SECRET_ACCESS_KEY" },
+      allow: [{ plugin: "@just-run/object-store", profile: "default", field: "credentials" }] },
+  } }));
   const auth = { accessKeyId: randomUUID(), secretAccessKey: randomUUID() };
   const credentials = { OBJECT_STORE_ACCESS_KEY_ID: auth.accessKeyId, OBJECT_STORE_SECRET_ACCESS_KEY: auth.secretAccessKey };
-  const execute = (args: string[], stdin?: string, supplied?: typeof credentials) => {
+  const execute = (args: string[], stdin?: string, supplied?: NodeJS.ProcessEnv) => {
     const result = promisify(execFile)(process.execPath, [offline, join(dest, "object.mjs"), ...args], {
       cwd: dir.path, windowsHide: true, signal: t.signal,
       env: { ...env, ...supplied }, timeout: 15_000,
@@ -41,8 +55,8 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
     result.child.stdin!.end(stdin);
     return result;
   };
-  const run = async (args: string[], stdin?: string): Promise<unknown> =>
-    JSON.parse((await execute(args, stdin)).stdout);
+  const run = async (args: string[], stdin?: string, supplied?: NodeJS.ProcessEnv): Promise<unknown> =>
+    JSON.parse((await execute(args, stdin, supplied)).stdout);
   async function rejected(args: string[], reason: RegExp, stdin?: string, supplied?: typeof credentials) {
     await assert.rejects(execute(args, stdin, supplied), (error: unknown) => {
       assert.ok(error instanceof Error && "stdout" in error && "stderr" in error);
@@ -50,7 +64,7 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
       assert.ok(error.stdout === "");
       const message = String(error.stderr);
       assert.ok(!/sensitive-sample|样本|[a-f0-9]{64}|X-Amz-/i.test(message));
-      assert.ok(Object.values(credentials).every(value => !message.includes(value)));
+      assert.ok(Object.values(supplied ?? credentials).every(value => !message.includes(value)));
       assert.ok(reason.test(message), "未报告预期原因：" + reason);
       return true;
     });
@@ -68,7 +82,8 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
   await t.test("默认配置与显式环境独立；随包样例可用，清单解析失败无原文", async () => {
     assert.deepEqual(await run(["check", list]), stats);
     const sample = join(dest, "files.yaml");
-    assert.deepEqual(await run(["check", "--env", sample]), { files: 1, distinct: 1, bytes: 5 });
+    assert.deepEqual(await run(["check", "--env", sample], undefined, { OBJECT_STORE_ACCOUNT: undefined }),
+      { files: 1, distinct: 1, bytes: 5 });
     await rejected(["--env", "check", list, "--profile", "default"], /互斥/);
     const repeated = "files: " + JSON.stringify(files);
     await rejected(["check", "-"], /清单/, repeated + "\n" + repeated);
@@ -94,7 +109,7 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
   await writeFile(join(dir.path, json), data[1]);
 
   // 只断言字段判断结果，失败时也不打印链接、签名或凭据。
-  function signed(value: string, key: string, { accessKeyId, secretAccessKey } = auth) {
+  function signed(value: string, key: string, { accessKeyId, secretAccessKey }: Credentials = auth) {
     assert.ok(URL.canParse(value));
     const url = new URL(value);
     assert.ok(url.origin === target.endpoint && url.pathname === "/fixture/" + key);
@@ -113,8 +128,11 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
         date: new Date().toUTCString(), "x-amz-expiration": 'expiry-date="' + new Date(expires()).toUTCString() + '"',
       } });
     });
-    // 在导入前隔离传输与执行端凭据，显式传入的另一对凭据不可与环境混用。
-    t.mock.property(process, "env", credentials);
+    // 损坏默认设置并移除 PATH；显式入口仍可工作，且优先使用显式的一对凭据。
+    const settingsFile = join(store, "settings.yaml");
+    await writeFile(settingsFile, "[");
+    t.after(() => writeFile(settingsFile, JSON.stringify(settingsData)));
+    t.mock.property(process, "env", { ...base, ...credentials, PATH: "" });
     const { createObjectStore }: typeof import("../../plugins/object-store/access.ts") =
       await import(pathToFileURL(join(dest, "access.mjs")).href);
     const options = {
@@ -142,6 +160,8 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
     assert.ok(headers?.includes("if-none-match") && headers.includes("content-type"));
     await assert.rejects(client.url(prepared), /单个/);
     await assert.rejects(async () => createObjectStore({ ...options, secretAccessKey: undefined }).url(receipt), /凭据/);
+    const fromEnv = createObjectStore({ ...options, accessKeyId: undefined, secretAccessKey: undefined });
+    signed(await fromEnv.url(receipt), keys[0]);
     const empty = createObjectStore({ ...options, index: join(dir.path, "empty.sqlite") });
     await assert.rejects(empty.url(receipt), /缺失/);
     assert.deepEqual(requests.map(r => r.method), ["HEAD", "PUT", "HEAD"]);
@@ -170,7 +190,7 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
   await t.test("路径和清单返回同一有序回执；指定版本换件后不能复用确认", async () => {
     assert.deepEqual(await run(["prepare", "refs.json"]), prepared);
     assert.deepEqual(await run(["put", files[0].path, json, files[2].path]), prepared);
-    await rejected(["put", "--profile", "missing", json], /存储配置/);
+    await rejected(["put", "--profile", "missing", json], /settings init <挂载名> --scope user --profile <配置名>/);
     await rejected(["put", json, "../outside"], /第 2 .*相对文件路径/);
     await writeFile(paths[1], jpeg);
     await rejected(["prepare", list], /第 2 .*SHA-256/);
@@ -183,15 +203,13 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
     const nested = join(dir.path, "nested");
     await mkdir(nested);
     await writeFile(join(nested, json), jpeg);
-    await writeFile(join(profiles, "named.json"), JSON.stringify({
-      ...profile, OBJECT_STORE_ROOT: nested, OBJECT_STORE_BLOBS: dir.path,
-      // 非秘密哨兵：配置文件中的同名字段不能代替执行端授权。
-      OBJECT_STORE_ACCESS_KEY_ID: "ignored", OBJECT_STORE_SECRET_ACCESS_KEY: "ignored",
+    await writeFile(join(store, "profiles/named.yaml"), JSON.stringify({
+      ...settingsData, root: nested, blobs: dir.path,
     }));
     assert.deepEqual(await run(["put", "--profile", "named", json]), {
       files: 1, distinct: 1, bytes: jpeg.length, localHits: 1, confirmed: 0, keys: [keys[0]], objects: [refs[0]],
     });
-    await rejected(["share", "--profile", "named", json], /凭据/);
+    await rejected(["share", "--profile", "named", json], /受信绑定与授权/, undefined, credentials);
     const content = { sha256: files[1].sha256, size: data[1].length };
     const mixed = JSON.stringify({ files: [{ ...files[0], path: json }, content, { ...files[0], path: json }] });
     const blob = join(dir.path, content.sha256);
@@ -207,5 +225,45 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
     assert.deepEqual(await run(["resolve", receipt]), prepared);
     await rejected(["url", receipt], /凭据/);
     await rejected(["url", list], /仅接受对象引用/);
+  });
+
+  await t.test("默认 CLI 和独立 Node 共用绑定，显式 --env 不读取它", async () => {
+    const providers = join(settings, ".providers.yaml");
+    const fixture = (name: string, allow: unknown[]) => writeFile(providers, JSON.stringify({
+      providers: { fixture: { use: "env", with: { accessKeyId: name, secretAccessKey: "BINDING_SECRET" }, allow } },
+    }));
+    const allow = [{ plugin: "@just-run/object-store", profile: "default", field: "credentials" }];
+    const script = `
+      import { readFileSync } from "node:fs";
+      import { openObjectStore } from ${JSON.stringify(pathToFileURL(join(dest, "defaults.mjs")).href)};
+      const store = await openObjectStore();
+      const receipt = JSON.parse(readFileSync(0, "utf8"));
+      process.stdout.write(await store.url(receipt));
+    `;
+    const bound = { first: { accessKeyId: randomUUID(), secretAccessKey: randomUUID() }, second: randomUUID() };
+    const supplied = { ...credentials, BINDING_FIRST: bound.first.accessKeyId, BINDING_SECOND: bound.second,
+      BINDING_SECRET: bound.first.secretAccessKey };
+    const receipt = JSON.stringify({ objects: [refs[0]] });
+    for (const [variable, accessKeyId] of [["BINDING_FIRST", bound.first.accessKeyId], ["BINDING_SECOND", bound.second]]) {
+      await fixture(variable, allow);
+      const cli = await execute(["url", "-"], receipt, supplied).catch(() => assert.fail("CLI 默认出链失败"));
+      const task = promisify(execFile)(process.execPath, [offline, "--input-type=module", "-e", script], {
+        cwd: dir.path, windowsHide: true, signal: t.signal, timeout: 15_000, env: { ...base, ...supplied, PATH: "" },
+      });
+      task.child.stdin!.end(receipt);
+      const node = await task.catch(() => assert.fail("独立 Node 默认出链失败"));
+      for (const result of [cli, node]) {
+        signed(result.stdout.trimEnd(), keys[0], { accessKeyId, secretAccessKey: bound.first.secretAccessKey });
+        assert.ok(!/X-Amz-/i.test(result.stderr) && Object.values(supplied).every(value => !result.stderr.includes(value)));
+      }
+    }
+    await fixture("BINDING_FIRST", []);
+    await rejected(["url", "-"], /受信绑定与授权/, receipt, supplied);
+    assert.deepEqual(await run(["resolve", "-"], receipt), {
+      files: 1, distinct: 1, bytes: refs[0].size, localHits: 1, confirmed: 0, keys: [keys[0]], objects: [refs[0]],
+    });
+    await writeFile(join(store, "settings.yaml"), "[sensitive-sample");
+    assert.deepEqual(await run(["check", "--env", join(dest, "files.yaml")]), { files: 1, distinct: 1, bytes: 5 });
+    await rejected(["check", list], /settings check <挂载名>/);
   });
 });

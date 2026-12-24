@@ -41,9 +41,9 @@ if ($LASTEXITCODE) { throw '出链失败' }
 
 原件清单只含 `files` 数组，以下三种对象可以混排：
 
-- `{path}`：读取 `OBJECT_STORE_ROOT` 下相对路径的当前内容。
+- `{path}`：读取 `root`（环境模式为 `OBJECT_STORE_ROOT`）下相对路径的当前内容。
 - `{path, sha256}`：附上产出时的 SHA-256，防止重试时误传同名新文件。
-- `{sha256, size}`：[JR 附件引用](integration.md#传递原件和引用)。按小写摘要文件名从 `OBJECT_STORE_BLOBS` 取件，核对摘要和字节数。
+- `{sha256, size}`：[JR 附件引用](integration.md#传递原件和引用)。按小写摘要文件名从 `blobs`（环境模式为 `OBJECT_STORE_BLOBS`）取件，核对摘要和字节数。
 
 每批 1–32 个非空普通文件，单个最多 10 MiB，去重后最多 64 MiB。使用受信、无并发路径替换的目录。插件核对整批原件后才查确认记录或访问 R2，上传保留原始字节。按内容标记 PNG、JPEG、WebP、PDF、WAV、FLAC，其他类型用 `application/octet-stream`。
 
@@ -56,32 +56,62 @@ if ($LASTEXITCODE) { throw '出链失败' }
 
 ## 选择存储配置
 
-CLI 默认读 `~/.config/jr-object-store/default.json`。`--profile work` 选同目录的 `work.json`；配置名限 1–64 位英文字母、数字、下划线或连字符。`--env` 改读执行端环境变量，与 `--profile` 互斥。目标和路径只取自选定来源。[JR 动作](integration.md#传递原件和引用)只用环境变量。
+CLI 和[默认 Node 入口](integration.md#默认-node-入口)只从 JR Settings 读取默认配置。先用挂载名初始化用户层，再在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--project .`；改挂后用新名字代替 `object`。
 
-**凭据**：联网或签名时，CLI 和 JR 动作从执行环境读取 `OBJECT_STORE_ACCESS_KEY_ID` 和 `OBJECT_STORE_SECRET_ACCESS_KEY`，使用配置文件时也一样。不要把密钥写进配置文件、命令参数、JR 请求或日志。`check` 无需凭据；准备和复查全部命中本地确认时也无需凭据，出链仍须签名。
-
-以下为 `work.json` 示例。按实际授权替换目标和本机绝对路径，配置文件中仅 `ROOT` 和 `BLOBS` 可省略。
-
-```json
-{
-  "OBJECT_STORE_ACCOUNT": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "OBJECT_STORE_BUCKET": "private-reports",
-  "OBJECT_STORE_PREFIX": "reports/tmp",
-  "OBJECT_STORE_SCOPE": "team-a",
-  "OBJECT_STORE_INDEX": "/srv/reports/confirm.sqlite",
-  "OBJECT_STORE_ROOT": "/srv/reports/out",
-  "OBJECT_STORE_BLOBS": "/srv/jr/blobs"
-}
+```sh
+global-jr settings init object --scope user
 ```
 
-| `OBJECT_STORE_` 后缀 | 设置 |
-| --- | --- |
-| `ACCOUNT`、`BUCKET` | R2 账户 ID（32 位小写十六进制）和私有桶名。对所用前缀配置清理规则，确保 HEAD 返回 `x-amz-expiration`。 |
-| `PREFIX` | 键前缀，最长 128 个字符。用 `/` 分隔非空段，每段只含英文字母、数字、下划线或连字符。 |
-| `SCOPE` | 授权域标识，1–80 个英文字母、数字、下划线、点或连字符。 |
-| `INDEX` | 仓库外、仅当前用户可写的 SQLite 绝对路径，父目录须存在。 |
-| `ROOT` | 受信原件目录的绝对路径。配置文件省略时取调用目录；环境变量模式读取路径原件时须显式设置。 |
-| `BLOBS` | 仅附件引用需要。显式绑定已授权的本机 JR 内容目录绝对路径。 |
+要用独立配置，初始化、检查和调用时都加 `--profile work`。省略时使用未命名配置，授权名为 `default`，不能再用作命名配置。目标、路径和凭据引用必须来自同一个 `global` 或 `user` 层，调用目录中的设置不参与。
+
+例如在受信用户层填写（账户、路径均为示例）：
+
+```yaml
+account: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+bucket: private-reports
+prefix: reports/tmp
+scope: team-a
+index: /srv/reports/confirm.sqlite
+root: /srv/reports/out
+credentials: {from: work-r2}
+```
+
+受信执行端还须在用户目录 `~/.config/jr/settings/.providers.yaml` 授权取钥。以下绑定供未命名配置使用，`with` 填环境变量名，不填密钥：
+
+```yaml
+providers:
+  work-r2:
+    use: env
+    with: {accessKeyId: OBJECT_STORE_ACCESS_KEY_ID, secretAccessKey: OBJECT_STORE_SECRET_ACCESS_KEY}
+    allow:
+      - {plugin: '@just-run/object-store', profile: default, field: credentials}
+```
+
+使用 `--profile work` 时，授权条目的 `profile` 也要对应 `work`。CLI 和默认 Node 均支持内置 `env`。受信 Node 调用方还可以[注册自定义取值函数](integration.md#自定义凭据来源)。
+
+### 核对配置
+
+```sh
+global-jr settings explain object
+global-jr object check files.yaml
+```
+
+先核对字段和来源，再用自己的原件清单离线检查路径与版本。两条命令都不取钥，不能证明远端授权有效。准备和复查全部命中本地确认时也不取钥，出链仍须签名。
+
+从旧 JSON 迁移时，用下表把 `OBJECT_STORE_` 字段换成对应的设置名，再按上例补上 `credentials` 引用与授权。原默认配置不带 `--profile`，命名配置沿用原名。插件不读取或改写旧文件。
+
+### 显式使用执行环境
+
+CLI 的 `--env` 与 `--profile` 互斥。`--env` 和 [JR 动作](integration.md#传递原件和引用)只用执行环境；联网或签名时从 `OBJECT_STORE_ACCESS_KEY_ID`、`OBJECT_STORE_SECRET_ACCESS_KEY` 取钥。不要把密钥写进设置、命令参数、JR 请求或日志。
+
+| JR Settings | `OBJECT_STORE_` 后缀 | 含义 |
+| --- | --- | --- |
+| `account`、`bucket` | `ACCOUNT`、`BUCKET` | R2 账户 ID（32 位小写十六进制）和私有桶名。对所用前缀配置清理规则，确保 HEAD 返回 `x-amz-expiration`。 |
+| `prefix` | `PREFIX` | 键前缀，最长 128 个字符。用 `/` 分隔非空段，每段只含英文字母、数字、下划线或连字符。 |
+| `scope` | `SCOPE` | 授权域标识，1–80 个英文字母、数字、下划线、点或连字符。 |
+| `index` | `INDEX` | 仓库外、仅当前用户可写的 SQLite 绝对路径，父目录须存在。 |
+| `root` | `ROOT` | 受信原件目录的绝对路径。设置中省略时取调用目录；环境模式读取路径原件时须显式设置。 |
+| `blobs` | `BLOBS` | 仅附件引用需要。显式绑定已授权的本机 JR 内容目录绝对路径。 |
 
 ## 复用与失败重试
 

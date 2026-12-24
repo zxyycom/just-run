@@ -1,26 +1,48 @@
 import { prepareObjects, signConfirmed, verifyReferences } from "./objects.ts";
-import { FileInputError, localBatch, localPaths } from "./originals.ts";
+import { FileInputError, localBatch, localPaths, type FileSource } from "./originals.ts";
 import { bindR2, StorageError, type Credentials, type Store } from "./r2.ts";
 import { references } from "./references.ts";
 import { destination } from "./settings.ts";
 
 export type Source = { paths: string[] } | { manifest: unknown } | { receipt: unknown };
+type CredentialSource = Credentials | ((signal: AbortSignal) => Promise<Credentials>);
+type Files = { OBJECT_STORE_ROOT?: string; OBJECT_STORE_BLOBS?: string };
+type Binding = { target: ReturnType<typeof destination>; files: Files; credentials?: CredentialSource };
+
+export function environmentFiles(env: NodeJS.ProcessEnv): Files {
+  const { OBJECT_STORE_ROOT, OBJECT_STORE_BLOBS } = env;
+  return { OBJECT_STORE_ROOT, OBJECT_STORE_BLOBS };
+}
+
+export function environmentStore(env: NodeJS.ProcessEnv): Binding {
+  return { target: destination(env), files: environmentFiles(env) };
+}
 
 // 每批共用一个截止时间和一次惰性绑定。仅准备或复查且全命中时不取凭据。
-export function localStore(env: NodeJS.ProcessEnv, signal?: AbortSignal, credentials?: Credentials) {
-  signal?.throwIfAborted();
-  const target = destination(env);
+export function localStore({ target, files, credentials }: Binding, signal?: AbortSignal) {
+  function checkCallerCancellation() {
+    if (signal?.aborted && typeof credentials === "function") {
+      throw new DOMException("对象存储操作已取消", "AbortError");
+    }
+    signal?.throwIfAborted();
+  }
+  checkCallerCancellation();
   const deadline = AbortSignal.timeout(60_000);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  let client: Store | undefined;
-  const open = () => client ??= bindR2(target, credentials);
+  let client: Promise<Store> | undefined;
+  const open = () => client ??= (async () => {
+    stop.throwIfAborted();
+    const value = typeof credentials === "function" ? await credentials(stop) : credentials;
+    stop.throwIfAborted();
+    return bindR2(target, value);
+  })();
   const remote: Pick<Store, "inspect" | "confirm"> = {
-    inspect: (...args) => open().inspect(...args),
-    confirm: (...args) => open().confirm(...args),
+    inspect: async (...args) => (await open()).inspect(...args),
+    confirm: async (...args) => (await open()).confirm(...args),
   };
 
   function checkCancellation(input: Source) {
-    signal?.throwIfAborted();
+    checkCallerCancellation();
     if (deadline.aborted) {
       const retry = "receipt" in input ? "用原回执重新 resolve" : "用同一版本原件重新 prepare";
       throw Error("对象存储执行超时，请" + retry);
@@ -32,8 +54,8 @@ export function localStore(env: NodeJS.ProcessEnv, signal?: AbortSignal, credent
     try {
       if ("objects" in source) return await verifyReferences(source, remote, stop, target);
       const originals = "paths" in source
-        ? await localPaths(source.paths, env.OBJECT_STORE_ROOT, stop)
-        : await localBatch(source.manifest, env, stop);
+        ? await localPaths(source.paths, files.OBJECT_STORE_ROOT, stop)
+        : await localBatch(source.manifest, files, stop);
       return await prepareObjects(originals, remote, stop, target);
     } catch (error) {
       checkCancellation(input);
@@ -49,7 +71,7 @@ export function localStore(env: NodeJS.ProcessEnv, signal?: AbortSignal, credent
     const { objects } = await prepare(source);
     checkCancellation(source);
     try {
-      const signed = await signConfirmed(objects, open(), stop, target);
+      const signed = await signConfirmed(objects, await open(), stop, target);
       return objects.map(ref => signed.get(ref.sha256)!);
     } catch (error) {
       checkCancellation(source);
@@ -58,4 +80,21 @@ export function localStore(env: NodeJS.ProcessEnv, signal?: AbortSignal, credent
   }
 
   return { prepare, links };
+}
+
+export function objectStoreClient(binding: (signal?: AbortSignal) => Binding) {
+  const source = (file: string | FileSource) => ({ manifest: { files: [typeof file === "string" ? { path: file } : file] } });
+  return {
+    async prepare(file: string | FileSource, signal?: AbortSignal) {
+      return localStore(binding(signal), signal).prepare(source(file));
+    },
+    async share(file: string | FileSource, signal?: AbortSignal) {
+      return (await localStore(binding(signal), signal).links(source(file)))[0];
+    },
+    async url(receipt: unknown, signal?: AbortSignal) {
+      if (!receipt || typeof receipt !== "object" || !("objects" in receipt)
+        || !Array.isArray(receipt.objects) || receipt.objects.length !== 1) throw Error("url 仅接受单个对象的回执");
+      return (await localStore(binding(signal), signal).links({ receipt }))[0];
+    },
+  };
 }

@@ -2,18 +2,23 @@ import { createReadStream } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import type { CliContext, Context, Json } from "../../src/model.ts";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { localStore, type Source } from "./local.ts";
+import { environmentFiles, environmentStore, localStore, type Source } from "./local.ts";
 import { checkBatch } from "./originals.ts";
-import { storageProfile } from "./settings.ts";
+import { selectObjectStore } from "./defaults.ts";
 
 type Command = { cli: CliContext; signal: AbortSignal };
 type Selection = { profile?: string; env?: boolean };
 type Manifest = Selection & { file: string };
 type Paths = Selection & { paths: string[] };
 
-function cliEnvironment({ profile, env }: Selection, { cli, signal }: Command) {
+async function cliBinding({ profile, env }: Selection, { cli, signal }: Command) {
   signal.throwIfAborted();
-  return env ? process.env : { OBJECT_STORE_ROOT: cli.cwd, ...storageProfile(profile) };
+  return env ? environmentStore(process.env) : selectObjectStore(profile, { cwd: cli.cwd });
+}
+
+function executionStore(signal: AbortSignal) {
+  signal.throwIfAborted();
+  return localStore(environmentStore(process.env), signal);
 }
 
 // 清单是数据，不展开动作；原件由存储执行端按绑定的根目录读取。
@@ -51,15 +56,15 @@ async function manifest(file: string, { cli, signal }: Command): Promise<unknown
   }
 }
 
-export function put(input: Paths, ctx: Command) {
-  return localStore(cliEnvironment(input, ctx), ctx.signal).prepare({ paths: input.paths });
+export async function put(input: Paths, ctx: Command) {
+  return localStore(await cliBinding(input, ctx), ctx.signal).prepare({ paths: input.paths });
 }
 
 // url 只有 file 回执，share 只有 paths；两者都必须在读取或上传前拒绝终端输出。
 export async function links(input: Manifest | (Paths & { manifest?: boolean }), ctx: Command) {
   if (process.stdout.isTTY) throw Error("临时链接只允许输出到受信管道");
   if ("paths" in input && input.manifest && input.paths.length !== 1) throw Error("--manifest 只接受一份原件清单或 -");
-  const env = cliEnvironment(input, ctx);
+  const binding = await cliBinding(input, ctx);
   let source: Source;
   if ("file" in input) {
     const receipt = await manifest(input.file, ctx);
@@ -68,25 +73,26 @@ export async function links(input: Manifest | (Paths & { manifest?: boolean }), 
   } else {
     source = input.manifest ? { manifest: await manifest(input.paths[0], ctx) } : { paths: input.paths };
   }
-  const urls = await localStore(env, ctx.signal).links(source);
+  const urls = await localStore(binding, ctx.signal).links(source);
   return urls.join("\n") + "\n";
 }
 
 export async function checkFiles(input: Manifest, ctx: Command) {
-  const env = cliEnvironment(input, ctx);
-  return checkBatch(await manifest(input.file, ctx), env, ctx.signal);
+  ctx.signal.throwIfAborted();
+  const files = input.env ? environmentFiles(process.env) : (await selectObjectStore(input.profile, { cwd: ctx.cli.cwd })).files;
+  return checkBatch(await manifest(input.file, ctx), files, ctx.signal);
 }
 
 export async function prepareFiles(input: Manifest, ctx: Command) {
-  const env = cliEnvironment(input, ctx);
+  const binding = await cliBinding(input, ctx);
   const files = await manifest(input.file, ctx);
-  return localStore(env, ctx.signal).prepare({ manifest: files });
+  return localStore(binding, ctx.signal).prepare({ manifest: files });
 }
 
 export async function resolveFiles(input: Manifest, ctx: Command) {
-  const env = cliEnvironment(input, ctx);
+  const binding = await cliBinding(input, ctx);
   const receipt = await manifest(input.file, ctx);
-  return localStore(env, ctx.signal).prepare({ receipt });
+  return localStore(binding, ctx.signal).prepare({ receipt });
 }
 
 // 直接数组可逐项取槽；只读动作返回的数组是数据，不再解释其中的调用表达式。
@@ -102,16 +108,16 @@ async function originalsInput({ files }: { files: Json }, ctx: Context) {
 }
 
 export async function check(input: { files: Json }, ctx: Context) {
-  return checkBatch(await originalsInput(input, ctx), process.env, ctx.signal);
+  return checkBatch(await originalsInput(input, ctx), environmentFiles(process.env), ctx.signal);
 }
 
 export async function prepare(input: { files: Json }, ctx: Context) {
   const files = await originalsInput(input, ctx);
-  return localStore(process.env, ctx.signal).prepare({ manifest: files });
+  return executionStore(ctx.signal).prepare({ manifest: files });
 }
 
 export async function resolve(input: { objects: Json }, ctx: Context) {
   ctx.signal.throwIfAborted();
   const objects = await ctx.get(input.objects);
-  return localStore(process.env, ctx.signal).prepare({ receipt: { ...input, objects } });
+  return executionStore(ctx.signal).prepare({ receipt: { ...input, objects } });
 }

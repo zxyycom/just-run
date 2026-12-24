@@ -4,10 +4,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@just-run/settings': link:../../packages/settings
+
 importers:
 
   .:
     dependencies:
+      '@just-run/settings':
+        specifier: link:../../packages/settings
+        version: link:../../packages/settings
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
-import { mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -11,7 +11,7 @@ import { createBlobs } from "../../src/blobs.ts";
 import { object } from "../../src/model.ts";
 import { prepareObjects } from "../../plugins/object-store/objects.ts";
 import { localBatch, localPaths } from "../../plugins/object-store/originals.ts";
-import { destination, storageProfile } from "../../plugins/object-store/settings.ts";
+import { destination } from "../../plugins/object-store/settings.ts";
 import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
 
 test("JR 动作接受路径和托管内容引用；移走内容后按对象回执复查", async t => {
@@ -21,6 +21,10 @@ test("JR 动作接受路径和托管内容引用；移走内容后按对象回�
     ...isolated(dir.path), ...binding, JR_INVOKED_AS: "global-jr",
     OBJECT_STORE_ROOT: dir.path, OBJECT_STORE_BLOBS: blobs, OBJECT_STORE_INDEX: join(dir.path, "hits.sqlite"),
   };
+  // 用户设置损坏不应影响只读执行环境的托管动作。
+  const settings = join(dir.path, ".config/jr/settings/@just-run/object-store");
+  await mkdir(settings, { recursive: true });
+  await writeFile(join(settings, "settings.yaml"), "[");
   async function run(action: "check" | "prepare" | "resolve", input: unknown): Promise<unknown> {
     const task = promisify(execFile)(process.execPath, [offline, launcher, "run", "-"], {
       cwd: plugin, env, windowsHide: true, signal: t.signal, timeout: 30_000,
@@ -63,10 +67,9 @@ test("内容目录以摘要定位，仍逐项核对实际字节和声称的长�
   await assert.rejects(check([ref]), /第 1 .*SHA-256/);
 });
 
-test("配置名只能选择本机条目，原件只能使用根目录内的相对路径", async () => {
+test("目标校验和原件根目录内的相对路径", async () => {
   assert.throws(() => destination({ ...binding, OBJECT_STORE_ACCOUNT: "bad" }), /ACCOUNT/);
   if (process.platform === "win32") assert.throws(() => destination({ ...binding, OBJECT_STORE_INDEX: "/db" }), /INDEX/);
-  for (const name of ["../default", "", "a".repeat(65)]) assert.throws(() => storageProfile(name), /配置名/);
   for (const path of [import.meta.filename, "../outside", "C:outside", ".", "a\0b"]) {
     await assert.rejects(localPaths([path], import.meta.dirname), /相对文件路径/);
   }

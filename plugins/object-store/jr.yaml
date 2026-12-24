@@ -1,6 +1,7 @@
 name: object-store
 version: ./package.json#/version
 resources: {call: ./build.ts#resources}
+settings: ./options.json#/settings
 description: 校验本机文件，按内容复用私有 R2 对象并交付可复查的有序引用
 defs:
   originals:
@@ -59,13 +60,15 @@ exports:
     object:
       description: 按内容复用私有 R2 对象，支持混合文件清单
       options:
-        profile: {type: string, description: 本机存储配置名，默认 default}
+        profile: {type: string, description: JR Settings 中的命名配置，省略时使用未命名配置}
         env: {type: boolean, description: 只用执行端 OBJECT_STORE_ 环境变量}
       exclusive: [profile, env]
       help: |
         share 直接出链，put 返回回执。check、prepare 接受文件清单；resolve、url 只接受对象引用。
         清单传 UTF-8 JSON/YAML 文件名，或用 - 读取标准输入，最多 512 KiB。
-        路径相对于绑定的 ROOT，JR 内容引用需要单独授权的 BLOBS 目录。
+        默认使用 JR Settings；--env 独立读取执行环境，与 --profile 互斥。
+        原件路径相对于 root，省略时用调用目录；JR 内容引用需授权 blobs 目录。
+        --env 模式下读取路径或内容引用须显式指定 OBJECT_STORE_ROOT 或 OBJECT_STORE_BLOBS。
       examples: ['{cli} check files.yaml --env', '{cli} share --manifest files.yaml --profile work']
       commands:
         share <paths...>:

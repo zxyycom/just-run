@@ -1,6 +1,6 @@
 # 在 Node 或 JR 中接入私有 R2
 
-[Node 发送端](#在受信-node-进程内出链)可直接分享单个原件。[JR 项目](#接入插件包)用动作传递统计或[对象回执](README.md#使用回执)，由受信发送端在交付时签发链接。两种方式均需 Node.js 24.18+。
+[Node 发送端](#在受信-node-进程内出链)可直接传参，也可[复用 CLI 的默认配置](#默认-node-入口)。[JR 项目](#接入插件包)用动作传递统计或[对象回执](README.md#使用回执)，由受信发送端在交付时签发链接。两种方式均需 Node.js 24.18+。
 
 ## 在受信 Node 进程内出链
 
@@ -37,7 +37,7 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 以下函数也从 `access.mjs` 导入，须传 `AbortSignal`。它们只查本机索引，默认从执行环境取签名凭据。
 
 - `await readLinks(receipt, signal)` 从环境读取存储配置，按回执顺序返回链接数组。缺少确认时，先用 `resolve` 复查。
-- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。对每份原件调用 `identify(buffer)` 组成 `items`，单件不超过 `maxBytes`；用 `destination(process.env)` 或 `destination(storageProfile("work"))` 取得 `binding`。
+- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。对每份原件调用 `identify(buffer)` 组成 `items`，单件不超过 `maxBytes`；用 `destination(process.env)` 取得执行环境的 `binding`。
 
 自备签名器时，在上述参数后追加 `open(target)`，返回带 `sign(sha256)` 方法的对象或相应的 Promise。
 
@@ -88,4 +88,50 @@ run:
 
 ## 从源码打包
 
-另备 Bun，在插件源码目录运行 `global-jr install --project . --frozen-lockfile`，再用 `global-jr pack ../object-store.tgz` 生成新包。仅联调源码时可把 `store` 的值换成插件清单的相对路径；`example.txt` 和 `access.mjs` 只在构建或打包时生成。
+另备 Bun，在仓库的插件源码目录运行 `global-jr install --project . --frozen-lockfile`，再用 `global-jr pack ../object-store.tgz` 生成新包。仅联调源码时可把 `store` 的值换成插件清单的相对路径；`example.txt`、`access.mjs` 和 `defaults.mjs` 只在构建或打包时生成。
+
+## 默认 Node 入口
+
+受信 Node 进程从插件包的 `@just-run/object-store/defaults.mjs` 导入 `openObjectStore`。下例直接使用构建目录，保留同级的 `index/` 及 SQL 文件。运行时无需 JR 或 Bun，与 CLI 使用同一份 Settings 和提供方授权。运行前先确认允许上传原件：
+
+```js
+import { openObjectStore } from "./defaults.mjs";
+const store = await openObjectStore(); // 或传入命名 profile，例如 "work"
+const receipt = await store.prepare("report.pdf");
+// 核准接收方后再出链，勿把链接写入日志或回执。
+const url = await store.url(receipt);
+```
+
+设置路径和凭据引用见 [选择存储配置](README.md#选择存储配置)。`openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`，不从配置加载实现。已有客户端保持打开时选择的目标；切换配置后重新打开。`prepare`、`share`、`url` 只在联网或签名时取钥，每次调用是一个批次；绑定在实际取值时读取，不跨批缓存值。完整显式参数的 `createObjectStore` 仍从独立 `access.mjs` 导入，不加载 Settings。
+
+### 自定义凭据来源
+
+已有自己的取钥程序时，由受信 Node 应用显式注册函数，设置只选择注册名。以下例子沿用[存储配置](README.md#选择存储配置)中的未命名配置和 `credentials: {from: work-r2}`。在用户的 `~/.config/jr/settings/.providers.yaml` 中给该绑定选择 `local`：
+
+```yaml
+providers:
+  work-r2:
+    use: local
+    with: {entry: reports}
+    allow:
+      - {plugin: '@just-run/object-store', profile: default, field: credentials}
+```
+
+在与构建产物同目录的应用代码中导入 `defaults.mjs`。把应用已有的 `readPair(entry, signal)` 传给 `openReports`，它应返回含 `accessKeyId` 和 `secretAccessKey` 的对象或对应的 Promise。
+
+```js
+import { openObjectStore } from "./defaults.mjs";
+
+export function openReports(readPair) {
+  return openObjectStore(undefined, {
+    providers: {
+      local({ entry }, signal) {
+        if (entry !== "reports") throw Error("未授权的凭据项");
+        return readPair(entry, signal);
+      },
+    },
+  });
+}
+```
+
+`await openReports(readPair)` 只打开配置，首次联网或签名时才调用函数。注册仅对这个客户端生效；内置 CLI 不会加载应用代码。若 CLI 也需要同一来源，可由受信启动程序为子进程提供环境变量，绑定仍用 `env`。未注册的实现会报错，不会换用其他凭据。

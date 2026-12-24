@@ -67,7 +67,9 @@
       "261223-keep-everyday-testing-lightweight": "sha256:0927a0c6cd50f081b9be80eef812bfd12315525e47932e26425d59718685ccc4",
       "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6",
       "261223-select-gate-tests-by-domain": "sha256:5c6219bf04d637d95ebaf3557bfa590f42f12bbb8f945da39489cbc70896d588",
-      "261224-keep-real-tools-as-optional-plugins": "sha256:998f165b46d83d10fac1cd6c94d151fd997cc4e2ae34c1c1c6c06c9b2c9bf800"
+      "261224-derive-settings-files-from-one-schema": "sha256:2d282177cd033474e557c18633b94dd1d6632183aa88c89fb433dfb9eee0c446",
+      "261224-keep-real-tools-as-optional-plugins": "sha256:998f165b46d83d10fac1cd6c94d151fd997cc4e2ae34c1c1c6c06c9b2c9bf800",
+      "261224-unify-plugin-settings": "sha256:132676fe8eb445fa9eb62d29e44702c96cf1e185408166e855024bbc7b51b098"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1162,6 +1164,23 @@
       ],
       "relations": []
     },
+    "261224-derive-settings-files-from-one-schema": {
+      "name": "derive-settings-files-from-one-schema",
+      "sourcePath": "261224-derive-settings-files-from-one-schema.md",
+      "title": "用一份插件声明指导配置填写和生效校验",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T06:56:32Z",
+      "purpose": "用户只填本层要改的值，编辑器和运行入口对同一版本的字段给出一致约束",
+      "background": "完整配置的必填项可能由别层提供；把默认值写入模板又会把它固定成用户覆盖",
+      "decision": "Settings 从同一声明提供各层文件的提示和校验，模板不写入生效值，合并后检查完整契约",
+      "tags": [
+        "plugins",
+        "schema",
+        "settings"
+      ],
+      "relations": []
+    },
     "261224-keep-real-tools-as-optional-plugins": {
       "name": "keep-real-tools-as-optional-plugins",
       "sourcePath": "261224-keep-real-tools-as-optional-plugins.md",
@@ -1176,6 +1195,23 @@
         "examples",
         "just-run",
         "plugins"
+      ],
+      "relations": []
+    },
+    "261224-unify-plugin-settings": {
+      "name": "unify-plugin-settings",
+      "sourcePath": "261224-unify-plugin-settings.md",
+      "title": "由 JR Settings 统一插件配置的读取与管理",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-24T06:37:29Z",
+      "purpose": "让用户按同一种方式管理不同插件的设置，插件作者只需声明业务需要",
+      "background": "各插件自行设计配置文件和取值流程，会重复实现并让同一设置在不同入口产生不同结果",
+      "decision": "由官方基础插件 Settings 管理配置存放、来源、合并与解释，各插件声明字段、默认值、允许来源和业务约束",
+      "tags": [
+        "just-run",
+        "plugins",
+        "settings"
       ],
       "relations": []
     }

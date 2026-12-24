@@ -10,14 +10,14 @@ import { exactVersion, isPackageRef } from "../../src/install-release.ts";
 import { absent } from "../../src/install-sources.ts";
 import { readProjectDefinition } from "../../src/manifest.ts";
 import { object } from "../../src/model.ts";
-import { resolvePackage, resolvePackageProject } from "../../src/package-project.ts";
+import { findPackageProject, resolvePackage, resolvePackageProject } from "../../src/package-project.ts";
 import { checkLoads, compile } from "../build/compile.ts";
 import { readSettingsDeclaration } from "../declarations/settings.ts";
 import { deliveryPath } from "./archive.ts";
 import { installNode, prepareNode } from "./pnpm.ts";
 import { projectReleases } from "./releases.ts";
 
-export type BundleOptions = { jr: string; project?: string; config?: string };
+export type BundleOptions = { jr: string; project?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
 
 const portable = (path: string) => path.split(sep).join("/");
 
@@ -73,16 +73,68 @@ async function collectJR(source: string, target: string, includeBuildRecord = tr
   if (includeBuildRecord) await writeFile(join(target, "build.json"), raw, { flag: "wx" });
 }
 
+type ProjectPackage = { alias: string; name: string; optional: boolean };
+type DeliveredPackages = Record<string, { package: string; disposition: "include" | "omit"; source?: string }>;
+
+// 核对暂存区中的实际包和引用。递归验证各提供方自己的声明，只对根项目别名应用调用方选择。
+async function checkProjectPackages(
+  stage: string, refs: Map<string, ProjectPackage[]>, { tables, omitted }: Awaited<ReturnType<typeof installNode>>,
+  choices: BundleOptions["bindings"],
+) {
+  const dependencies: DeliveredPackages = Object.create(null);
+  const checked = new Set<string>();
+  async function checkManifest(file: string, packageRoot: string) {
+    const actual = await realpath(file);
+    if (relativeWithin(packageRoot, actual) === undefined) throw new Error(file + "：包内项目引用越界");
+    if (checked.has(actual)) return;
+    checked.add(actual);
+    const child = await readProjectDefinition(actual);
+    for (const [alias, ref] of Object.entries(child.refs)) {
+      if (isPackageRef(ref)) {
+        await checkRef(actual, { alias, name: ref.package, optional: ref.optional === true });
+      } else {
+        if (typeof ref !== "string" || isAbsolute(ref) || /^[a-z][\w+.-]*:/i.test(ref)) {
+          throw new Error(actual + " plugins." + alias + "：离线包内项目需要包内相对清单或 package 引用");
+        }
+        await checkManifest(resolve(dirname(actual), ref), packageRoot);
+      }
+    }
+  }
+  async function checkRef(file: string, { alias, name, optional }: ProjectPackage, root = false) {
+    const choice = root && choices && Object.hasOwn(choices, alias) ? choices[alias] : undefined;
+    const found = optional ? await findPackageProject(file, name, tables) : await resolvePackageProject(file, name, tables);
+    const at = file + " plugins." + alias;
+    if (!found) {
+      if (!omitted.get(await realpath(dirname(file)))?.has(name)) {
+        throw new Error(at + "：" + name + " 未安装，只有按锁省略的 optionalDependencies 可以缺席");
+      }
+      if (choice === "include") throw new Error(at + "：锁未交付 " + name + "，与 include 冲突");
+    } else {
+      if (choice === "omit") throw new Error(at + "：锁未省略 " + name + "，与 omit 冲突");
+      await checkManifest(found.file, dirname(found.file));
+    }
+    if (root) dependencies[alias] = found
+      ? { package: name, disposition: "include", source: portable(relative(stage, found.file)) }
+      : { package: name, disposition: "omit" };
+  }
+  for (const [file, entries] of refs) {
+    for (const entry of entries) await checkRef(file, entry, file === join(stage, "project", "jr.yaml"));
+  }
+  return dependencies;
+}
+
 /** 收集到调用方持有的空 stage；失败时调用方负责移除 stage。 */
 export async function collectBundle(stage: string, options: BundleOptions) {
+  let dependencies: DeliveredPackages = {};
   if (options.project === undefined) {
     if (options.config !== undefined) throw new Error("--config 需要 --project");
+    if (options.bindings && Object.keys(options.bindings).length) throw new Error("bindings 需要 --project");
     await collectJR(options.jr, stage, false);
     const description = await readDescription(join(stage, "just-run.min.mjs"), "global-jr", []);
     if (!description || description.project !== "just-run" || !exactVersion(description.version)) {
       throw new Error("JR 主入口缺少 just-run 精确版本描述，请使用完整构建");
     }
-    return { kind: "jr" as const, name: "just-run", version: description.version };
+    return { kind: "jr" as const, name: "just-run", version: description.version, dependencies };
   }
   const project = await realpath(options.project);
   const target = join(stage, "project");
@@ -100,7 +152,7 @@ export async function collectBundle(stage: string, options: BundleOptions) {
   const declaredFiles = new Set<string>();
   const modules = new Set<string>();
   const external = new Set<string>();
-  const packageRefs = new Map<string, Set<string>>();
+  const packageRefs = new Map<string, ProjectPackage[]>();
   const work = await mkdtemp(join(tmpdir(), "jr-bundle-analysis-"));
   const packageDirs = new Set<string>();
   function projectPath(file: string, path: string) {
@@ -141,16 +193,16 @@ export async function collectBundle(stage: string, options: BundleOptions) {
       readSettingsDeclaration(def.settings);
       if (object(value) && value.id === undefined) await add(join(dirname(file), "package.json"));
     }
-    const refs = new Set<string>();
+    const refs: ProjectPackage[] = [];
     for (const [alias, ref] of Object.entries(def.refs)) {
       if (releases?.has(alias)) continue;
-      if (isPackageRef(ref)) refs.add(ref.package);
+      if (isPackageRef(ref)) refs.push({ alias, name: ref.package, optional: ref.optional === true });
       else {
         if (typeof ref !== "string" || isAbsolute(ref) || /^[a-z][\w+.-]*:/i.test(ref)) throw new Error(file + "：" + alias + " 需要根项目的 JR 发行锁或项目内源码");
         await manifest(projectPath(file, ref));
       }
     }
-    if (refs.size) packageRefs.set(file, refs);
+    if (refs.length) packageRefs.set(join(target, relative(project, file)), refs);
     if (def.doc.resources !== undefined) {
       if (!Array.isArray(def.doc.resources)) throw new Error(file + "：部署只支持显式 resources 路径数组");
       for (const p of def.doc.resources) {
@@ -174,7 +226,7 @@ export async function collectBundle(stage: string, options: BundleOptions) {
         declaredFiles.add(projectPath(file, p));
       }
     }
-    for (const table of [def.actions, def.cli, def.commands]) {
+    for (const table of [def.actions, def.cli]) {
       for (const entry of Object.values(table)) scan(entry);
     }
     for (const [alias, entry] of Object.entries(def.plugins)) {
@@ -222,6 +274,13 @@ export async function collectBundle(stage: string, options: BundleOptions) {
     if (config !== undefined) await add(local(project, config));
     const pkg = join(project, "package.json");
     const node = await lstat(pkg).catch(absent) ? await prepareNode(project, target) : undefined;
+    const rootRefs = new Map(packageRefs.get(join(target, "jr.yaml"))?.map(ref => [ref.alias, ref]));
+    for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
+      if (choice !== "include" && choice !== "omit") throw new Error("bindings." + alias + "：需要 include 或 omit");
+      const ref = rootRefs.get(alias);
+      if (!ref) throw new Error("bindings." + alias + "：不是根项目的包引用");
+      if (choice === "omit" && !ref.optional) throw new Error("bindings." + alias + "：必需引用不能省略 " + ref.name);
+    }
     if (node) {
       files.delete(pkg);
       files.delete(join(project, "pnpm-lock.yaml"));
@@ -234,24 +293,30 @@ export async function collectBundle(stage: string, options: BundleOptions) {
     for (const file of manifests) {
       const name = relative(project, file);
       try {
-        await readProjectDefinition(join(target, name));
+        // 只改暂存区中的原始清单。保留数据指针，复读时仍须能从交付目录解析。
+        const delivered = join(target, name);
+        const raw = await readDocument(delivered);
+        if (object(raw) && ("commands" in raw || "devPlugins" in raw)) {
+          delete raw.commands;
+          delete raw.devPlugins;
+          await writeFile(delivered, JSON.stringify(raw, null, 2) + "\n");
+        }
+        await readProjectDefinition(delivered, raw);
       } catch (cause) {
         throw new Error(name + "：无法展开交付清单，请核对引用的数据文件并将需要分发的文件列入 resources", { cause });
       }
     }
     if (node) {
-      const tables = await installNode(target, work, node);
-      for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, tables);
-      for (const [file, names] of packageRefs) {
-        for (const name of names) await resolvePackageProject(join(target, relative(project, file)), name, tables);
-      }
+      const installed = await installNode(target, work, node);
+      for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, installed.tables);
+      dependencies = await checkProjectPackages(stage, packageRefs, installed, options.bindings);
     }
     await copy(jr, join(jr, "app-start.mjs"), join(stage, "start.mjs"));
     await mkdir(join(stage, "defaults"), { recursive: true });
     await writeFile(join(stage, "defaults", "deployment.json"), JSON.stringify(config === undefined ? {} : { config }) + "\n", { flag: "wx" });
     const { validateSite } = await import("./site.ts");
     await validateSite(stage);
-    return { kind: "app" as const, name: rootDef.name, version: rootDef.version };
+    return { kind: "app" as const, name: rootDef.name, version: rootDef.version, dependencies };
   } finally { await rm(work, { recursive: true, force: true }); }
 }
 
@@ -261,7 +326,7 @@ export async function bundle(output: string, options: BundleOptions) {
   try {
     const stage = join(temp, "stage");
     await mkdir(stage);
-    const identity = await collectBundle(stage, options);
+    const { dependencies, ...identity } = await collectBundle(stage, options);
     const { writeArchive } = await import("./archive.ts");
     // 归档写到输出目录内的独占临时目录，成功后才以不覆盖的硬链接发布。
     const publish = await mkdtemp(join(dirname(out), ".jr-bundle-"));
@@ -270,6 +335,6 @@ export async function bundle(output: string, options: BundleOptions) {
       await writeArchive(join(stage, identity.kind === "jr" ? "install.mjs" : "jr/install.mjs"), stage, candidate, identity);
       await link(candidate, out);
     } finally { await rm(publish, { recursive: true, force: true }); }
-    return { file: out, ...identity };
+    return { file: out, ...identity, dependencies };
   } finally { await rm(temp, { recursive: true, force: true }); }
 }

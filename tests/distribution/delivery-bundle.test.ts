@@ -38,10 +38,29 @@ async function fixture(entry = source) {
 test("只收声明的项目文件和校验过的 JR，保留版本及无服务默认值", async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(await collectBundle(f.stage, f), { kind: "app", name: "sample", version: "1.2.3" });
+    assert.deepEqual(await collectBundle(f.stage, f), { kind: "app", name: "sample", version: "1.2.3", dependencies: {} });
     assert.equal(await readFile(join(f.stage, "project", "words.json"), "utf8"), '{"apple":"苹果"}');
     assert.deepEqual(JSON.parse(await readFile(join(f.stage, "defaults", "deployment.json"), "utf8")), {});
     await assert.rejects(readFile(join(f.stage, "project", "not-declared.txt")), { code: "ENOENT" });
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("交付清单只保留运行入口，包内子项目也不依赖作者命令或开发绑定", async () => {
+  const f = await fixture();
+  try {
+    const authorOnly = { commands: { build: "./build.yaml" }, devPlugins: { compile: "./tools.mjs" } };
+    const cli = { greet: { commands: { hello: "./hello.mjs" } } };
+    await mkdir(join(f.project, "child"));
+    await writeFile(join(f.project, "child/jr.yaml"), JSON.stringify({ ...authorOnly, exports: { cli } }));
+    await writeFile(join(f.project, "child/hello.mjs"), "export default () => 42;");
+    const file = join(f.project, "jr.yaml");
+    const app = { name: "sample", version: "1.2.3", plugins: { tool: "./child/jr.yaml" } };
+    const original = JSON.stringify({ ...app, ...authorOnly });
+    await writeFile(file, original);
+    await collectBundle(f.stage, f);
+    assert.equal(await readFile(file, "utf8"), original);
+    assert.deepEqual(parse(await readFile(join(f.stage, "project/jr.yaml"), "utf8")), app);
+    assert.deepEqual(parse(await readFile(join(f.stage, "project/child/jr.yaml"), "utf8")), { exports: { cli } });
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
@@ -326,7 +345,7 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
   try {
     if (process.platform !== "win32") await chmod(join(f.jr, "just-run.min.mjs"), 0o664);
     const out = join(f.root, "jr.install.mjs");
-    assert.deepEqual(await bundle(out, { jr: f.jr }), { file: out, kind: "jr", name: "just-run", version: "0.2.0" });
+    assert.deepEqual(await bundle(out, { jr: f.jr }), { file: out, kind: "jr", name: "just-run", version: "0.2.0", dependencies: {} });
     const restored = join(f.root, "restored");
     await mkdir(restored);
     assert.deepEqual(await extractArchive(out, restored), { kind: "jr", name: "just-run", version: "0.2.0" });

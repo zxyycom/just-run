@@ -18,6 +18,8 @@
 
 清单用 `settings: ./options.json#/settings` 这类数据引用时，在同一清单中声明 `resources: [options.json]`。交付的是整份文件，请先核对其余字段是否也适合分发。打包时会在交付副本中重新展开清单，缺少引用文件会停止。
 
+打包只保留运行入口，从应用及本地源码项目的清单副本中移除顶层作者命令 `commands` 和开发绑定 `devPlugins`。公开命令树中的子命令照常交付。
+
 有 JR 发行依赖时，先在项目中[按锁恢复](releases.md#按锁恢复)。打包按根项目 `jr.lock` 核对实际安装的制品，交付副本的清单改为引用项目内的 `.jr-releases/` 快照。快照记录版本、平台和文件摘要。原项目及其锁不变；接收端以本地项目身份使用这些实现，不重新连接发行源选版。
 
 有 Node 依赖时，先按[准备生产依赖](#准备生产依赖)在打包机生成独立锁、备齐包和离线存储。
@@ -51,7 +53,9 @@ ignoredOptionalDependencies:
   - "@example/optional-feature"
 ```
 
-修改名单后，在消费项目执行 `pnpm install --no-frozen-lockfile`，更新锁并准备其余依赖。打包核对配置与锁中的名单一致，按锁保留必需依赖。仍显式引用已省略包的绑定（如 JR 的 `package`）须先改用其他实现或移除。
+修改名单后，在消费项目执行 `pnpm install --no-frozen-lockfile`，更新锁并准备其余依赖。打包核对配置与锁中的名单一致，按锁保留必需依赖。JR 包引用允许缺席需同时满足两项条件：提供方[声明了可选绑定](../projects/manifest.md#公开入口与依赖)，且该包在提供方的 `optionalDependencies` 中并已按锁省略。只有开发依赖声明时，即使同名包在名单中也不能省略。
+
+在构建请求中用 `bindings` 对根项目的包别名指定 `include` 或 `omit`，可以检查本次交付是否符合预期。选择与实际恢复结果不符时，打包停止，原锁不变。
 
 打包接受独立项目的锁，不运行安装脚本，也不接收工作区成员或外部目录链接。若有 `pnpm-workspace.yaml`，其中只允许 `ignoredOptionalDependencies` 和 JR [随版包](dependencies.md#pnpm-与工作区)的精确版本 `overrides`。
 

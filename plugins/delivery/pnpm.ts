@@ -297,7 +297,10 @@ export async function installNode(root: string, config: string, { pkg, workspace
   }
   if (await lstat(modulesRoot).catch(absent)) await check(modulesRoot);
   const tables: PackageTables = new Map();
+  // 名单按包名匹配，省略事实属于声明该可选生产依赖的项目。
+  const omitted = new Map<string, Set<string>>();
   async function checkInstalled(file: string, manifest: Record<string, unknown>, groups: typeof productionGroups | typeof installedGroups) {
+    const skipped = new Set<string>();
     for (const group of groups) {
       const deps = manifest[group];
       if (deps === undefined) continue;
@@ -305,10 +308,15 @@ export async function installNode(root: string, config: string, { pkg, workspace
       const peerMeta = group === "peerDependencies" && object(manifest.peerDependenciesMeta) ? manifest.peerDependenciesMeta : undefined;
       for (const name of Object.keys(deps)) {
         const meta = peerMeta?.[name];
-        if (omitsOptional(manifest, group, name, ignored) || object(meta) && meta.optional === true) continue;
+        if (omitsOptional(manifest, group, name, ignored)) {
+          if (group === "optionalDependencies") skipped.add(name);
+          continue;
+        }
+        if (object(meta) && meta.optional === true) continue;
         await resolvePackage(file, name, tables);
       }
     }
+    if (skipped.size) omitted.set(await realpath(dirname(file)), skipped);
   }
   await checkInstalled(join(root, "package.json"), pkg, productionGroups);
   for (const folder of await readdir(virtual).catch(absent) ?? []) {
@@ -332,5 +340,5 @@ export async function installNode(root: string, config: string, { pkg, workspace
       }
     }
   }
-  return tables;
+  return { tables, omitted };
 }

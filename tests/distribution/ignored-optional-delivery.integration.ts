@@ -31,6 +31,10 @@ async function pack(path: string, name: string, deps: {
   dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>;
 } = {}) {
   await writeFile(join(payload, "package.json"), JSON.stringify({ name, version: "1.0.0", ...deps }));
+  await writeFile(join(payload, "jr.yaml"), name === "fixture-parent" || name === "fixture-broken"
+    ? `name: fixture-parent\nplugins: {local: ./nested.yaml}\n`
+    : `name: ${name}\n`);
+  await writeFile(join(payload, "nested.yaml"), `name: nested\nplugins: {child: {package: "${transitive}"${name === "fixture-broken" ? "" : ", optional: true"}}}\n`);
   const tar = process.platform === "win32" ? join(process.env.SystemRoot!, "System32", "tar.exe") : "/usr/bin/tar";
   execFileSync(tar, ["-czf", path, "-C", at("payload"), "package"], { cwd: root, env });
 }
@@ -43,9 +47,10 @@ await pack(join(app, "parent.tgz"), "fixture-parent", {
   dependencies: { [needed]: "1.0.0" }, optionalDependencies: { [transitive]: "1.0.0" },
 });
 await pack(join(app, "extra.tgz"), "fixture-extra");
+await pack(join(app, "broken.tgz"), "fixture-broken", { optionalDependencies: { [transitive]: "1.0.0" } });
 const manifest = JSON.stringify({
   name: "fixture-app", version: "1.0.0",
-  dependencies: { "fixture-parent": "file:./parent.tgz", [direct]: "1.0.0" },
+  dependencies: { "fixture-parent": "file:./parent.tgz", "fixture-broken": "file:./broken.tgz", [direct]: "1.0.0" },
   optionalDependencies: { [direct]: "file:./omitted.tgz", "fixture-extra": "file:./extra.tgz" },
 });
 const workspace = {
@@ -84,6 +89,38 @@ await writeFile(lockFile, lock);
 await writeFile(join(app, "jr.yaml"), project + "plugins: {missing: {package: " + direct + "}}\n");
 await assert.rejects(bundle(invalid, { project: app, jr }), /直接依赖 fixture-direct-drop 未安装/);
 await assert.rejects(lstat(invalid), { code: "ENOENT" });
+
+// 同一个锁允许明确声明为可选的缺席引用；显式选择不得暗中改锁。
+await writeFile(join(app, "jr.yaml"), project + "plugins: {missing: {package: " + direct + ", optional: true}, parent: {package: fixture-parent, optional: true}}\n");
+const optionalArchive = at("optional.install.mjs");
+const optional = await bundle(optionalArchive, { project: app, jr, bindings: { missing: "omit" } });
+assert.deepEqual(optional.dependencies.missing, { package: direct, disposition: "omit" });
+assert.equal(optional.dependencies.parent.disposition, "include");
+assert.match(optional.dependencies.parent.source!, /^project\/node_modules\//);
+const defaultChoice = await bundle(at("default.install.mjs"), { project: app, jr });
+assert.deepEqual(defaultChoice.dependencies.missing, { package: direct, disposition: "omit" });
+assert.equal(defaultChoice.dependencies.parent.disposition, "include");
+await assert.rejects(bundle(invalid, { project: app, jr, bindings: { missing: "include" } }), /missing.*include/);
+await assert.rejects(bundle(invalid, { project: app, jr, bindings: { parent: "omit" } }), /parent.*omit/);
+await assert.rejects(lstat(invalid), { code: "ENOENT" });
+assert.equal(await readFile(lockFile, "utf8"), lock);
+await writeFile(join(app, "jr.yaml"), project + "plugins: {bad: {package: fixture-broken}}\n");
+await assert.rejects(bundle(invalid, { project: app, jr }), /直接依赖 @fixture\/transitive-drop 未安装/);
+await assert.rejects(lstat(invalid), { code: "ENOENT" });
+await writeFile(join(app, "jr.yaml"), project);
+
+// 同一名字出现在忽略名单中，不代表仅开发依赖属于可省略的生产边。
+const dev = at("dev-only");
+await mkdir(dev);
+await pack(join(dev, "dev.tgz"), "fixture-dev");
+await writeFile(join(dev, "package.json"), JSON.stringify({ name: "dev-app", devDependencies: { "fixture-dev": "file:./dev.tgz" } }));
+await writeFile(join(dev, "pnpm-workspace.yaml"), stringify({ ignoredOptionalDependencies: ["fixture-dev"] }));
+await writeFile(join(dev, "jr.yaml"), project + "plugins: {dev: {package: fixture-dev, optional: true}}\n");
+await (await pnpm(dev, env, root))(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile"]);
+const devLock = await readFile(join(dev, "pnpm-lock.yaml"), "utf8");
+await assert.rejects(bundle(invalid, { project: dev, jr, bindings: { dev: "omit" } }), /plugins\.dev.*optionalDependencies/);
+await assert.rejects(lstat(invalid), { code: "ENOENT" });
+assert.equal(await readFile(join(dev, "pnpm-lock.yaml"), "utf8"), devLock);
 
 await rename(app, at("retired"));
 await extractArchive(archive, receiver);

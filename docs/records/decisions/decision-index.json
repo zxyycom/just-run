@@ -74,6 +74,7 @@
       "261224-keep-real-tools-as-optional-plugins": "sha256:998f165b46d83d10fac1cd6c94d151fd997cc4e2ae34c1c1c6c06c9b2c9bf800",
       "261224-scope-plugin-development-dependencies": "sha256:abc0d06d3626094ded30bdb85959502d1876ebf4222dbe5d9c447a2536e9d4b0",
       "261224-separate-jr-and-project-dependencies": "sha256:236890c3551441e8cd84328d7b69f446aabf88fcf634f33a6300f19ab12f1fe4",
+      "261224-separate-link-ttl-from-object-expiry": "sha256:ed81d3540ad66be91d4098b744efda7f1708f30c390c8690574831def46c5c3e",
       "261224-share-settings-by-field": "sha256:beea16b5d5dd5ddd47cda1de2ea40b19cd34304aca380dfaab6faa6d3789540d",
       "261224-unify-plugin-settings": "sha256:9bd2fb61ed827832567ff6a246c56ff578f69a140eff1e257e24810e612d2487",
       "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7"
@@ -1288,6 +1289,22 @@
         "deployment",
         "just-run",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261224-separate-link-ttl-from-object-expiry": {
+      "name": "separate-link-ttl-from-object-expiry",
+      "sourcePath": "261224-separate-link-ttl-from-object-expiry.md",
+      "title": "按交付需要签发链接，清理时间未知时允许出链",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-24T14:10:00Z",
+      "purpose": "让同一存储目标按下游取件时间签发链接，兼容未返回清理日期的对象",
+      "background": "链接授权时长与对象保留时间不同，缺少清理日期不能说明已确认的对象不可用",
+      "decision": "逐次选择链接时长，已知清理时间不足时拒绝出链，未提供日期时沿用有效的对象确认",
+      "tags": [
+        "object-store",
+        "r2"
       ],
       "relations": []
     },

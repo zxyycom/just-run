@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validator } from "../../plugins/schema/index.ts";
-import { compileSettings } from "../../plugins/settings/contract.ts";
+import { compileSettings, sharedDeclaration } from "../../plugins/settings/contract.ts";
 
 const id = "@fixture/image";
 const quality = { type: "integer", default: 80, minimum: 1, maximum: 100, description: "有损质量" };
@@ -208,4 +208,62 @@ test("完整声明同样限定凭据形状；动态键名、原始值和无效�
   rejectsSafely(() => c.parseValue("credentials", marker), /credentials/);
   const schema = { properties: { field: { $ref: "#/$defs/" + marker } } };
   rejectsSafely(() => compileSettings({ id, schema }), /\$ref/);
+});
+
+test("共用层按字段和来源过滤，先于全部专属层且保留嵌套来源", () => {
+  const c = compileSettings({ id, fields: {
+    data: { type: "object", shared: true, default: { a: 1 } },
+    private: { type: "integer" }, limited: { type: "integer", shared: true },
+  }, sources: { limited: ["user", "explicit"] }, env: { data: "DATA" } });
+  const shared = { global: { data: { a: 2 }, limited: "ignored", private: "ignored", unknown: 4 },
+    user: { data: { b: 3 }, limited: 9 }, directory: { data: { c: 4 } } };
+  assert.deepEqual(c.resolve({ global: { data: { a: 5 }, private: 6 } }, {}, {}, shared), {
+    values: { data: { a: 5, b: 3, c: 4 }, limited: 9, private: 6 },
+    sources: { data: "global", "/data/a": "global", "/data/b": "shared:user", "/data/c": "shared:directory",
+      limited: "shared:user", private: "global" },
+  });
+  assert.equal(c.resolve({}, { DATA: '{"env":true}' }, { data: { explicit: true } }, shared).sources.data, "explicit");
+  assert.throws(() => c.resolve({}, {}, {}, { user: { limited: "bad" } }), /shared:user.*limited/);
+  assert.throws(() => c.resolve({}, {}, {}, { invalid: {} } as never), /scope/);
+});
+
+test("共享声明只投影完整字段约束，拒绝不兼容权限和约束且不传播默认值", () => {
+  const first = { id, schema: { properties: { path: { $ref: "#/$defs/path" }, private: { type: "string" } },
+    required: ["private"], $defs: { path: { type: "object", properties: { default: { type: "integer", default: 4 } },
+      required: ["default"], additionalProperties: false } } }, shared: ["path"], sources: { path: ["user", "explicit"] } };
+  const second = { id: "other", fields: { path: { type: "object", properties: { default: { type: "integer", default: 7 } },
+    required: ["default"], additionalProperties: false, shared: true, description: "other" } },
+    sources: { path: ["explicit", "user"] } };
+  const declaration = sharedDeclaration([first, second]);
+  const c = compileSettings(declaration);
+  assert.deepEqual(c.resolve({}).values, {});
+  assert.deepEqual(c.resolve({ user: { path: { default: 8 } } }).values, { path: { default: 8 } });
+  assert.throws(() => c.resolve({ user: { path: {} } }), /path.*required/);
+  assert.throws(() => sharedDeclaration([first, { ...second, sources: { path: ["global"] } }]), /不兼容/);
+  assert.throws(() => sharedDeclaration([first, { ...second, fields: { path: { shared: true, type: "string" } } }]), /不兼容/);
+});
+
+test("共用约束比较忽略必填顺序、枚举顺序和枚举对象的成员顺序", () => {
+  const field = (required: string[], format: (number | { a: number; b: number })[]) => ({
+    type: "object", shared: true, properties: { path: { type: "string" }, format: { enum: format } }, required,
+  });
+  const a = { id, fields: { output: field(["path", "format"], [1, { a: 2, b: 3 }]) } };
+  const b = { id: "other", fields: { output: field(["format", "path"], [{ b: 3, a: 2 }, 1]) } };
+  const c = compileSettings(sharedDeclaration([a, b]));
+  const output = { path: "synthetic", format: { a: 2, b: 3 } };
+  assert.deepEqual(c.resolve({ user: { output } }).values, { output });
+  const conflict = { ...b, fields: { output: field(["format", "path"], [{ b: 3, a: 4 }, 1]) } };
+  assert.throws(() => sharedDeclaration([a, conflict]), /不兼容/);
+});
+
+test("非法共享声明不降级，完整声明也只共享指定顶层字段", () => {
+  for (const declaration of [
+    { id, fields: { token: { secret: true, shared: true } } },
+    { id, fields: { token: { secret: true } }, shared: ["token"] },
+    { id, fields: { field: { shared: "yes", type: "string" } } },
+    { id, fields: {}, shared: ["missing"] },
+    { id, fields: {}, shared: "field" },
+  ]) assert.throws(() => compileSettings(declaration), /shared|共用/);
+  const c = compileSettings({ id, schema: { properties: { a: { type: "number" }, b: { type: "number" } } }, shared: ["a"] });
+  assert.deepEqual(c.resolve({}, {}, {}, { user: { a: 1, b: 2 } }).values, { a: 1 });
 });

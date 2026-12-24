@@ -9,9 +9,15 @@ const reference = {
   properties: { from: { type: "string", minLength: 1, pattern: "\\S" } },
 };
 
-function expand(fields: Fields, secrets: Set<string>): Fields {
+function expand(fields: Fields, secrets: Set<string>, shared: Set<string>): Fields {
   return Object.fromEntries(Object.entries(fields).map(([name, field]) => {
     if (object(field)) {
+      if (field.shared !== undefined && typeof field.shared !== "boolean") {
+        throw new Error("settings.fields：shared 须为布尔值");
+      }
+      if (field.shared === true) shared.add(name);
+      const { shared: _shared, ...rule } = field;
+      field = rule;
       if (field.secret === undefined) return [name, field];
       if (field.secret !== true || Object.keys(field).some(key => key !== "secret" && key !== "description")) {
         throw new Error("settings.fields：凭据只声明 secret: true 和可选说明");
@@ -54,7 +60,7 @@ function relaxObject(rule: Fields, original: Fields, full: (branch: Json) => Jso
 }
 
 // 只展开文件实际可用的字段，不把未授权字段或整份定义表带进编辑器副本。
-function fileProperties(root: Fields, properties: Fields, secrets: Set<string>) {
+function fileProperties(root: Fields, properties: Fields, secrets: Set<string>, partial = true) {
   let remaining = 100_000;
   function localReference(ref: Json) {
     try {
@@ -112,9 +118,25 @@ function fileProperties(root: Fields, properties: Fields, secrets: Set<string>) 
     if (containsSecret(rule.default) || Array.isArray(rule.examples) && rule.examples.some(containsSecret)) {
       throw new Error("settings.schema：顶层默认值或示例不能包含凭据字段");
     }
-    if (rule !== root && object(rule.properties)) {
-      for (const [name, field] of Object.entries(rule.properties)) {
-        if (secrets.has(name)) project(field, false, 0, name);
+    if (rule !== root) {
+      const named = object(rule.properties) ? rule.properties : {};
+      const patterns = object(rule.patternProperties) ? Object.entries(rule.patternProperties).map(([pattern, field]) => {
+        try {
+          return { match: new RegExp(pattern, "u"), field };
+        } catch {
+          throw new Error("settings.schema：字段名模式无效");
+        }
+      }) : [];
+      for (const name of secrets) {
+        let covered = Object.hasOwn(named, name);
+        if (covered) project(named[name], false, 0, name);
+        for (const { match, field } of patterns) {
+          if (match.test(name)) {
+            project(field, false, 0, name);
+            covered = true;
+          }
+        }
+        if (!covered && rule.additionalProperties !== undefined) project(rule.additionalProperties, false, 0, name);
       }
     }
     if (rule.$ref !== undefined) roots.add(localReference(rule.$ref));
@@ -134,18 +156,19 @@ function fileProperties(root: Fields, properties: Fields, secrets: Set<string>) 
       throw new Error("settings：无效的字段名");
     }
     const secret = secrets.has(name);
-    fields[name] = project(field, !secret, 0, secret ? name : undefined);
+    fields[name] = project(field, partial && !secret, 0, secret ? name : undefined);
   }
   return fields;
 }
 
 export function settingsSchema(settings: Fields) {
-  const { fields, schema, secrets: names = [] } = settings;
-  if ((fields === undefined) === (schema === undefined) || !isStringArray(names)) {
-    throw new Error("settings：须选择 fields 或 schema，secrets 须为字段名数组");
+  const { fields, schema, secrets: names = [], shared: sharedNames = [] } = settings;
+  if ((fields === undefined) === (schema === undefined) || !isStringArray(names) || !isStringArray(sharedNames)) {
+    throw new Error("settings：须选择 fields 或 schema，secrets 和 shared 须为字段名数组");
   }
   const secrets = new Set(names);
-  const root: Fields = object(fields) ? { properties: expand(fields, secrets) } : object(schema) ? schema : {};
+  const shared = new Set(sharedNames);
+  const root: Fields = object(fields) ? { properties: expand(fields, secrets, shared) } : object(schema) ? schema : {};
   if (!object(root.properties) || root.type !== undefined && root.type !== "object"
     || root.$ref !== undefined || root.patternProperties !== undefined || root.default !== undefined
     || root.additionalProperties !== undefined && root.additionalProperties !== false) {
@@ -154,12 +177,20 @@ export function settingsSchema(settings: Fields) {
   for (const name of secrets) {
     if (!Object.hasOwn(root.properties, name)) throw new Error("settings.secrets：未知字段");
   }
+  for (const name of shared) {
+    if (!Object.hasOwn(root.properties, name) || secrets.has(name)) {
+      throw new Error("settings.shared：共用字段必须存在且不能是凭据");
+    }
+  }
   const full = { ...root, type: "object", additionalProperties: false };
   const properties = fileProperties(full, root.properties, secrets);
   // 简写已展开为引用；完整声明的额外约束与引用形状同时生效，不改写原 Schema 内的指针。
   for (const name of new Set(names)) properties[name] = { ...reference, allOf: [properties[name]] };
   const layer = { type: "object", properties, additionalProperties: false };
-  return { layer, secrets, check: compile(layer), complete: compile(full, layer) };
+  const fieldsToProject = root.properties;
+  return { layer, secrets, shared,
+    projected: () => fileProperties(full, Object.fromEntries([...shared].map(name => [name, fieldsToProject[name]])), new Set(), false),
+    check: compile(layer), complete: compile(full, layer) };
 }
 
 function compile(schema: Fields, layer = schema) {

@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
+import { symlink, unlink } from "node:fs/promises";
 import { test } from "node:test";
 import { invocation } from "../../plugins/cli/invocation.ts";
-import { findSettings, listSettings } from "../../plugins/settings/discovery.ts";
+import { descriptionBlock } from "../../plugins/build/descriptions.ts";
+import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
+import { readProjectDefinition } from "../../src/manifest.ts";
+import { commandTree } from "../../src/project.ts";
+import { findSettings, listSettings, sharedSettingsDeclarations } from "../../plugins/settings/discovery.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const image = { id: "@fixture/image", fields: { quality: 80 } };
@@ -35,9 +40,9 @@ test("改挂保留原提供方及外置 Schema 的基准；嵌入子命令不改
   });
   await invocation.run({ file: root }, async () => {
     assert.deepEqual(new Set(await listSettings()), new Set([
-      { name: "left", id: image.id, version: "1.0.0" },
-      { name: "right", id: "@other/image", version: "1.0.0" },
-      { name: "tools", id: app.id, version: "2.0.0" },
+      { names: ["left"], id: image.id, version: "1.0.0", source: file("a/jr.yaml") },
+      { names: ["right"], id: "@other/image", version: "1.0.0", source: file("b/jr.yaml") },
+      { names: ["tools"], id: app.id, version: "2.0.0", source: file("app/jr.yaml") },
     ]));
     assert.deepEqual(await findSettings("left"), image);
     assert.deepEqual(await findSettings("right"), { id: "@other/image", schema });
@@ -48,14 +53,15 @@ test("改挂保留原提供方及外置 Schema 的基准；嵌入子命令不改
 });
 
 test("直接包依赖按安装的清单切版；内联 Schema 的 $ref 不当作清单引用", async t => {
-  const { put, path } = await projectWorkspace(t);
+  const { put, path, file } = await projectWorkspace(t);
   await put("package.json", { dependencies: { [image.id]: "*" } });
   await put("jr.yaml", { plugins: { pkg: { package: image.id } }, exports: { cli: { photo: "pkg#cli/image" } } });
   const pkg = "node_modules/" + image.id;
   for (const [version, settings] of [["1.0.0", image], ["2.0.0", { id: image.id, schema }]] as const) {
     await put(pkg + "/package.json", { name: image.id, version });
-    await put(pkg + "/jr.yaml", { version: "./package.json#/version", settings, exports: { cli } });
-    assert.deepEqual(await listSettings(path), [{ name: "photo", id: image.id, version }]);
+    const { id: _id, ...withoutId } = settings;
+    await put(pkg + "/jr.yaml", { version: "./package.json#/version", settings: withoutId, exports: { cli } });
+    assert.deepEqual(await listSettings(path), [{ names: ["pkg", "photo"], id: image.id, version, source: file(pkg + "/jr.yaml") }]);
     assert.deepEqual(await findSettings("photo", path), settings);
   }
 });
@@ -92,8 +98,8 @@ test("全局入口不猜本地同名命令；项目点查不打开无关 Schema�
   await invocation.run({ file: undefined }, async () => {
     assert.deepEqual(await findSettings("image"), image);
     assert.deepEqual(new Set(await listSettings(file("app"))), new Set([
-      { name: "broken", id: "other", version: "local" },
-      { name: "photo", id: image.id, version: "local" },
+      { names: ["source", "broken"], id: "other", version: "local", source: file("bad/jr.yaml") },
+      { names: ["lib", "photo"], id: image.id, version: "local", source: file("lib/jr.yaml") },
     ]));
     assert.deepEqual(await findSettings("photo", file("app")), image);
     await assert.rejects(findSettings("image", file("app")), /挂载名/);
@@ -110,6 +116,144 @@ test("全局入口不猜本地同名命令；项目点查不打开无关 Schema�
       });
     }
     await put("home/jr.yaml", { plugins: { first: "../lib/jr.yaml", second: "../bad/jr.yaml" } });
-    await assert.rejects(findSettings("image"), /重名/);
+    assert.deepEqual((await listSettings()).map(({ id, names }) => [id, names]), [
+      [image.id, ["first", "image"]], ["other", ["second", "image"]],
+    ]);
+    assert.deepEqual(await findSettings(image.id), image);
+    await assert.rejects(findSettings("image"), /不唯一/);
   });
+});
+
+test("省略 id 只从提供方正式 package.json 推导，并在声明中内联", async t => {
+  const { put, file } = await projectWorkspace(t);
+  await put("provider/package.json", { name: "@fixture/original" });
+  await put("provider/parts/settings.json", { settings: { fields: image.fields } });
+  await put("provider/jr.yaml", {
+    name: "misleading", settings: "./parts/settings.json#/settings", exports: { cli },
+  });
+  await put("app/jr.yaml", {
+    plugins: { alias: "../provider/jr.yaml" }, exports: { cli: { renamed: "alias#cli/image" } },
+  });
+  assert.deepEqual(await listSettings(file("app")), [{ names: ["alias", "renamed"], id: "@fixture/original", version: "local", source: file("provider/jr.yaml") }]);
+  assert.deepEqual(await findSettings("renamed", file("app")), { id: "@fixture/original", fields: image.fields });
+  await put("provider/package.json", { name: "bad/path" });
+  await assert.rejects(findSettings("renamed", file("app")), /settings.id/);
+  await put("provider/package.json", '{"name":"first","name":"second"}');
+  await assert.rejects(findSettings("renamed", file("app")), /settings.id/);
+  if (process.platform !== "win32") {
+    const outside = await put("package.json", { name: "borrowed" });
+    const path = file("provider/package.json");
+    await unlink(path);
+    await symlink(outside, path);
+    await assert.rejects(findSettings("renamed", file("app")), /settings.id/);
+  }
+});
+
+test("转导同一个无描述脚本时，各挂载仍查询自己的提供方声明", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const python = { id: "python-kit", fields: { python: { type: "string", shared: true } } };
+  const shell = { id: "shell-kit", fields: { shell: { type: "string", shared: true } } };
+  await put("tool.mjs", 'throw new Error("不得运行脚本");');
+  const exports = { cli: { tool: "../tool.mjs" } };
+  await put("a/jr.yaml", { settings: python, exports });
+  await put("b/jr.yaml", { settings: shell, exports });
+  await put("app/jr.yaml", { plugins: { a: "../a/jr.yaml", b: "../b/jr.yaml" } });
+  const project = file("app");
+  assert.deepEqual(await listSettings(project), [
+    { names: ["a", "a.tool"], id: python.id, version: "local", source: file("a/jr.yaml") },
+    { names: ["b", "b.tool"], id: shell.id, version: "local", source: file("b/jr.yaml") },
+  ]);
+  assert.deepEqual(await sharedSettingsDeclarations(project), [python, shell]);
+});
+
+test("根项目及仅动作依赖按声明发现，多个入口不重复且稳定标识可点查", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const kit = { id: "action-kit", fields: { python: { type: "string", shared: true } } };
+  await put("kit/jr.yaml", { version: "2", settings: kit, exports: { actions: { scale: "./never.mjs" } } });
+  await put("kit/never.mjs", 'throw new Error("不得加载");');
+  const app = { id: "root-app", fields: { private: "yes" } };
+  await put("app/jr.yaml", { settings: app, plugins: { kit: "../kit/jr.yaml" } });
+  assert.deepEqual(await listSettings(file("app")), [
+    { id: "root-app", version: "local", source: file("app/jr.yaml"), names: [] },
+    { id: "action-kit", version: "2", source: file("kit/jr.yaml"), names: ["kit"] },
+  ]);
+  assert.deepEqual(await findSettings("action-kit", file("app")), kit);
+  assert.deepEqual(await sharedSettingsDeclarations(file("app")), [app, kit]);
+  await put("kit/jr.yaml", { version: "2", settings: kit, exports: { actions: { scale: "./never.mjs" }, cli: {
+    one: { call: "./never.mjs" }, two: { call: "./never.mjs" },
+  } } });
+  const rows = await listSettings(file("app"));
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[1].names, ["kit", "kit.one", "kit.two"]);
+  assert.deepEqual(await findSettings("kit.two", file("app")), kit);
+});
+
+test("不同来源同一标识不能按标识或设置别名选择", async t => {
+  const { put, file } = await projectWorkspace(t);
+  await put("a/jr.yaml", { settings: { id: "same", fields: { a: 1 } } });
+  await put("b/jr.yaml", { settings: { id: "same", fields: { b: 2 } } });
+  await put("app/jr.yaml", { plugins: { a: "../a/jr.yaml", b: "../b/jr.yaml" } });
+  assert.equal((await listSettings(file("app"))).length, 2);
+  await assert.rejects(findSettings("same", file("app")), /不唯一/);
+  await assert.rejects(findSettings("a", file("app")), /同一 settings.id/);
+});
+
+test("全局环境发现直接依赖及经公开入口转导的仅动作插件", async t => {
+  const { put } = await projectWorkspace(t);
+  const settings = { id: "global-action", fields: { python: { type: "string", shared: true } } };
+  await put("home/jr.yaml", { plugins: { action: "../action/jr.yaml" } });
+  await put("action/jr.yaml", { settings, exports: { actions: { run: "./never.mjs" } } });
+  await invocation.run({ file: undefined }, async () => {
+    assert.deepEqual((await listSettings()).map(row => [row.id, row.names]), [["global-action", ["action"]]]);
+    assert.deepEqual(await findSettings("global-action"), settings);
+    assert.deepEqual(await sharedSettingsDeclarations(), [settings]);
+    await put("bridge/jr.yaml", { plugins: { action: "../action/jr.yaml" } });
+    await put("home/jr.yaml", { plugins: { bridge: "../bridge/jr.yaml" } });
+    assert.deepEqual(await findSettings("global-action"), settings);
+    assert.deepEqual((await listSettings()).map(row => row.id), [settings.id]);
+  });
+});
+
+test("公开转导的传递动作带出设置提供方，不打开动作 Schema 或穿透私有依赖", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const visible = { id: "transitive-kit", fields: { python: { type: "string", shared: true } } };
+  await put("kit/jr.yaml", {
+    settings: visible, defaultAction: "scale",
+    exports: { actions: {
+      scale: { module: "./never.mjs", schema: "./missing.json" },
+      crop: "./never.mjs",
+    } },
+  });
+  await put("kit/never.mjs", 'throw new Error("不得加载");');
+  await put("private/jr.yaml", {
+    settings: { id: "private-kit", schema: "./private.json" },
+    exports: { actions: { hidden: "./never.mjs" } },
+  });
+  await put("bridge/jr.yaml", { plugins: { kit: "../kit/jr.yaml" } });
+  await put("sealed/jr.yaml", { plugins: { kit: "../private/jr.yaml" }, exports: {} });
+  await put("app/jr.yaml", { plugins: { bridge: "../bridge/jr.yaml", mirror: "../bridge/jr.yaml", sealed: "../sealed/jr.yaml" } });
+  assert.deepEqual(await listSettings(file("app")), [
+    { id: visible.id, version: "local", source: file("kit/jr.yaml"), names: [] },
+  ]);
+  assert.deepEqual(await findSettings(visible.id, file("app")), visible);
+  assert.deepEqual(await sharedSettingsDeclarations(file("app")), [visible]);
+});
+
+test("无来源键的旧制品仍能查询其内联声明，不执行制品", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const settings = { id: "artifact-original", fields: { quality: 80 } };
+  await put("provider/jr.yaml", { name: "provider", version: "1", settings,
+    exports: { cli: { image: { call: "./never.mjs" } } } });
+  const author = await readProjectDefinition(await put("author/jr.yaml", {
+    name: "author", version: "2", plugins: { provider: "../provider/jr.yaml" },
+    exports: { cli: { draw: "provider#cli/image" } },
+  }));
+  const entry = await commandTree(author, "draw");
+  assert(entry.settings);
+  const built = { ...entry, settings: { declaration: readSettingsDeclaration(entry.settings) } };
+  const block = descriptionBlock(author, built, new Map([["draw", built]]), [], new Map());
+  await put("release/draw.mjs", 'throw new Error("不得执行");' + block.toString());
+  await put("release/jr.yaml", { name: "author", version: "2", exports: { cli: { draw: "./draw.mjs" } } });
+  assert.deepEqual(await findSettings("artifact-original", file("release")), settings);
+  assert.deepEqual(await findSettings("draw", file("release")), settings);
 });

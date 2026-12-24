@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { commandOrigin, commandPath, type Declaration } from "../plugins/cli/tree.ts";
+import type { SettingsSource } from "../plugins/declarations/settings.ts";
 import { asJson } from "./bindings.ts";
 import { exampleFields, text } from "./config.ts";
 import { checkArtifactPaths } from "./install-release.ts";
@@ -157,8 +158,14 @@ export async function readDescription(file: string, name: string, path: string[]
   if (!Object.hasOwn(entries, name)) throw new Error(file + "：找不到启动入口 " + name + "，可选：" + Object.keys(entries).join("、"));
   const entry = entries[name];
   const declaration = origin(entry, invalid);
-  const settings = object(entry) && entry.settings !== undefined
-    ? { version: declaration.version, value: asJson(entry.settings, invalid) } : undefined;
+  let settings: SettingsSource | undefined;
+  if (object(entry) && entry.settings !== undefined) {
+    const provider = entry.settingsProvider;
+    if (provider !== undefined && (typeof provider !== "string" || !/^[0-9a-f]{64}$/.test(provider))) {
+      throw new Error(invalid);
+    }
+    settings = { version: declaration.version, value: asJson(entry.settings, invalid), provider };
+  }
   const project = text(root.project, invalid);
   const version = text(root.version, invalid);
   let binding: BindingSource | undefined;

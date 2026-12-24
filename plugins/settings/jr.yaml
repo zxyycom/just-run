@@ -7,45 +7,58 @@ exports:
       output: terminal
       description: 查看插件设置、修改指定层并核对生效来源
       help: |
-        用 {cli} list 查挂载名 name，再用 {cli} schema <name> 查看可填字段。
+        用 {cli} list 查插件稳定标识、版本、来源和可用名称，再用 {cli} schema <name> 或 {cli} schema --shared 查看可填字段。
+        <name> 可用稳定标识、依赖别名或命令挂载名。只导出动作的插件也可管理；不同来源共用标识时须先消除冲突。
         写入时用 --scope 指定 global（JR 全局）、user（系统用户）或 directory（当前调用目录）。
+        --shared 代替插件名，管理当前命令环境声明允许共用的字段；不能与 --profile 并用。
         --project 只选择查询插件的项目，不改变设置目录。查看和检查设置不取凭据。
         成功时结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出码非零。
       options:
         project: {type: string, description: 指定含 jr.yaml 的项目目录，省略时沿用当前命令环境}
         profile: {type: string, description: 只使用指定名称的配置，不回退到默认 settings.yaml}
+        shared: {type: boolean, description: 管理共用字段，不指定插件名或 --profile}
       commands:
         list:
           call: ./cli.ts#list
-          options: {profile: null}
-          description: 列出支持设置的插件挂载名、稳定标识和版本
-        init <name> --scope <scope>:
+          options: {profile: null, shared: null}
+          description: 按提供方列出设置标识、版本、来源和可用名称
+        init [name] --scope <scope>:
           call: ./cli.ts#init
           options: $/defs/layer
           description: 创建配置模板和本地 JSON Schema，返回路径，不覆盖已有文件
           examples: [{name: image, scope: user}]
-        schema <name> [--scope <scope>]:
+        schema [name] [--scope <scope>]:
           call: ./cli.ts#schema
           options: $/defs/layer
           description: 输出单层文件的 JSON Schema，默认查看 user 层
-        edit <name> --scope <scope>:
+        edit [name] --scope <scope>:
           call: ./cli.ts#edit
           options: $/defs/layer
           description: 用编辑器修改指定层，删除字段即可撤销该层覆盖
           help: 用 VISUAL 或 EDITOR 指定编辑器可执行文件，不带参数。保存前检查本层，校验失败不覆盖原文件。
-        get <name>:
+        get [name]:
           call: ./cli.ts#get
           description: 输出合并后的公开生效值
-        set <name> <field> <value> --scope <scope>:
+        set <name-or-field> <field-or-value> [value] --scope <scope>:
           call: ./cli.ts#set
           options: $/defs/layer
           description: 按插件声明解析值并修改指定层的一个顶层字段
-          help: 值以 - 开头时，把选项放在前面，在值前加 --。凭据字段只接受引用，不要传入明文。
-          examples: [{name: image, field: quality, value: "90", scope: user}]
-        explain <name>:
+          help: 普通模式依次传插件名、字段和值；使用 --shared 时只传字段和值。值以 - 开头时，把选项放在前面，在值前加 --。凭据字段只接受引用，不要传入明文。
+          examples:
+            - {nameOrField: image, fieldOrValue: quality, value: "90", scope: user}
+            - {nameOrField: python, fieldOrValue: /opt/python, shared: true, scope: user}
+        unset <name-or-field> [field] --scope <scope>:
+          call: ./cli.ts#unset
+          options: $/defs/layer
+          description: 删除指定层的顶层字段，未设置时不修改文件
+          help: 普通模式传插件名和字段；使用 --shared 时只传字段。
+          examples:
+            - {nameOrField: image, field: quality, scope: user}
+            - {nameOrField: python, shared: true, scope: user}
+        explain [name]:
           call: ./cli.ts#explain
           description: 输出公开生效值及各字段的来源
-        check <name> [--scope <scope>]:
+        check [name] [--scope <scope>]:
           call: ./cli.ts#check
           options: $/defs/layer
           description: 默认检查合并结果，指定 --scope 时只检查该层文件

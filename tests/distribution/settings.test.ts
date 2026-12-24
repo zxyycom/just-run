@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
-import { hash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { rename } from "node:fs/promises";
+import { readFile, rename } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { descriptionBlock } from "../../plugins/build/descriptions.ts";
-import { build } from "../../plugins/build/index.ts";
+import { build, publish } from "../../plugins/build/index.ts";
+import { invocation } from "../../plugins/cli/invocation.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { findSettings, listSettings } from "../../plugins/settings/discovery.ts";
-import { manageProject } from "../../src/install.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { manageProject, selectProject } from "../../src/install.ts";
 import type { Json } from "../../src/model.ts";
-import { commandTree } from "../../src/project.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("直接构建和改挂构建都拒绝凭据默认值或示例，不输出制品、不回显原文", async t => {
@@ -47,11 +46,14 @@ test("直接构建和改挂构建都拒绝凭据默认值或示例，不输出�
   const source = (rules: Record<string, Json>) => ({
     version: "local", value: { id: "image", secrets: ["credentials"], schema: { properties, ...rules } },
   });
-  const ordinary = source({ examples: [{ caption: "credentials" }] });
+  const ordinary = source({ examples: [{ caption: "credentials" }],
+    allOf: [{ patternProperties: { "^cap": { examples: ["caption"] } } }] });
   assert.deepEqual(readSettingsDeclaration(ordinary), ordinary.value);
   const forbidden: Record<string, Json>[] = [
     { examples: [{ credentials: marker }] },
     { allOf: [{ properties: { credentials: { default: marker } } }] },
+    { allOf: [{ patternProperties: { "^cred": { examples: [marker] } } }] },
+    { allOf: [{ properties: { caption: {} }, additionalProperties: { default: marker } }] },
     { if: { required: ["caption"] }, then: { properties: { credentials: { examples: [marker] } } } },
   ];
   for (const rules of forbidden) {
@@ -59,41 +61,141 @@ test("直接构建和改挂构建都拒绝凭据默认值或示例，不输出�
   }
 });
 
-test("发行锁保留脚本设置，已改挂的结构化入口只认制品内同版提供方的声明", async t => {
-  const { file, put } = await projectWorkspace(t);
+test("真实构建与发行锁保留仅动作、脚本、自有命令及改挂命令的设置", async t => {
+  const { path, file, put } = await projectWorkspace(t);
   const settings = { id: "tool", fields: { language: "zh" } };
   const schema = { properties: { quality: { type: "integer", default: 83 } } };
-  const author = { name: "tool", version: "3.0.0", settings };
+  const author = { name: "tool", version: "3.0.0", description: "Settings release fixture", settings };
   await put("image/jr.yaml", {
     version: "1.2.3", settings: { id: "@fixture/image", schema: "./schema.json" },
     exports: { cli: { image: { call: "./image.mjs" } } },
   });
   await put("image/schema.json", schema);
-  const project = await readProjectDefinition(await put("author/jr.yaml", {
-    ...author, plugins: { lib: "../image/jr.yaml" }, exports: { cli: { draw: "lib#cli/image" } },
-  }));
-  const entry = await commandTree(project, "draw");
-  assert(entry.settings);
-  const draw = { ...entry, settings: readSettingsDeclaration(entry.settings) };
-  const script = 'throw new Error("不得运行制品");';
-  const block = descriptionBlock(project, draw, new Map([["draw", draw]]), [], new Map());
-  const artifacts = { "draw.mjs": script + block.toString(), "tool.mjs": script };
-  for (const [name, data] of Object.entries(artifacts)) await put("release/" + name, data);
-  const exports = { cli: { draw: "draw.mjs", tool: "tool.mjs" } };
-  await put("release/jr.yaml", {
-    ...author, exports, artifacts: { default: Object.fromEntries(Object.entries(artifacts).map(([url, data]) =>
-      [url, { url, sha256: hash("sha256", data) }])) },
+  const script = 'throw new Error("不得加载业务入口"); export default () => null;';
+  await put("image/image.mjs", script);
+  await put("author/tool.mjs", script);
+  const project = await put("author/jr.yaml", {
+    ...author, plugins: { lib: "../image/jr.yaml", again: "../image/jr.yaml" },
+    exports: { cli: { draw: "lib#cli/image", repeat: "again#cli/image", tool: "./tool.mjs", own: { call: "./tool.mjs" } } },
   });
+  await build({ file: project, args: [file("out")] });
+  await publish({ file: project, args: [file("out"), file("release")] });
+
+  const action = { id: "action-kit", fields: { python: { type: "string", shared: true } } };
+  const actionProject = await put("action/jr.yaml", {
+    name: "action-kit", version: "2.0.0", description: "Action-only release fixture", settings: action,
+    exports: { actions: { scale: "./scale.mjs" } },
+  });
+  await put("action/scale.mjs", script);
+  await build({ file: actionProject, args: [file("action-out")] });
+  await publish({ file: actionProject, args: [file("action-out"), file("action-release")] });
+
+  const plugins = { lib: "../release/jr.yaml", action: "../action-release/jr.yaml" };
+  const app = await put("app/jr.yaml", { plugins });
+  await manageProject("install", {}, app);
+  const home = await put("home/jr.yaml", { plugins });
+  await manageProject("install", {}, home);
+  await put("through/jr.yaml", { plugins: { bridge: "../app/jr.yaml" } });
+  for (const name of ["image", "author", "action", "release", "action-release"]) {
+    await rename(file(name), file(name + "-offline"));
+  }
+  const toolFile = (await selectProject(app, "lib", plugins.lib)).file;
+  const actionFile = (await selectProject(app, "action", plugins.action)).file;
+  const rows = await listSettings(file("app"));
+  assert.deepEqual(new Set(rows.map(({ id, version, names }) => ({ id, version, names: new Set(names) }))), new Set([
+    { id: "tool", version: "3.0.0", names: new Set(["lib", "lib.tool", "lib.own"]) },
+    { id: "action-kit", version: "2.0.0", names: new Set(["action"]) },
+    { id: "@fixture/image", version: "1.2.3", names: new Set(["lib.draw", "lib.repeat"]) },
+  ]));
+  assert.equal(rows.length, 3);
+  assert.equal(rows.find(row => row.id === settings.id)?.source, toolFile);
+  assert.equal(rows.find(row => row.id === action.id)?.source, actionFile);
+  assert(["draw", "repeat"].some(name => join(dirname(toolFile), name + ".mjs") ===
+    rows.find(row => row.id === "@fixture/image")?.source));
+  for (const name of ["draw", "repeat"]) {
+    const data = await readFile(join(dirname(toolFile), name + ".mjs"), "utf8");
+    assert(!data.includes(path) && !data.includes(JSON.stringify(path).slice(1, -1)), "制品不携带现场的绝对路径");
+  }
+  for (const target of ["@fixture/image", "lib.draw", "lib.repeat"]) {
+    assert.deepEqual(await findSettings(target, file("app")), { id: "@fixture/image", schema });
+  }
+  for (const target of ["tool", "lib.tool", "lib.own"]) {
+    assert.deepEqual(await findSettings(target, file("app")), settings);
+  }
+  assert.deepEqual(await findSettings(action.id, file("app")), action);
+  assert.deepEqual((await listSettings(file("through"))).filter(row => row.id === action.id), [
+    { id: action.id, version: "2.0.0", source: actionFile, names: [] },
+  ]);
+  assert.deepEqual(await findSettings(action.id, file("through")), action);
+  await invocation.run({ file: undefined }, async () => {
+    assert.deepEqual((await listSettings()).map(({ id, names }) => [id, names]), [
+      ["tool", ["lib", "tool", "own"]], ["action-kit", ["action"]], ["@fixture/image", ["draw", "repeat"]],
+    ]);
+    assert.deepEqual(await findSettings("draw"), { id: "@fixture/image", schema });
+    assert.deepEqual(await findSettings("own"), settings);
+    assert.deepEqual(await findSettings("action-kit"), action);
+  });
+  await put("release-offline/jr.yaml", {
+    ...author, version: "4.0.0", exports: { cli: { draw: "./3.0.0/draw.mjs" } },
+  });
+  await assert.rejects(findSettings("draw", file("release-offline")), /制品版本/);
+});
+
+test("两个内容相同但来源不同的内联声明保留冲突，发行后的写入不落盘", async t => {
+  const { file, home, put } = await projectWorkspace(t);
+  const settings = { id: "same", fields: { value: "original" } };
+  for (const dir of ["left/kit", "right/kit"]) {
+    await put(dir + "/jr.yaml", {
+      version: "1.2.3", settings,
+      exports: { cli: { tool: { call: "./tool.mjs" } } },
+    });
+    await put(dir + "/tool.mjs", 'throw new Error("不得加载"); export default () => null;');
+  }
+  const project = await put("author/jr.yaml", {
+    name: "conflict", version: "3.0.0", description: "Same-ID fixture",
+    plugins: { left: "../left/kit/jr.yaml", right: "../right/kit/jr.yaml" },
+    exports: { cli: { first: "left#cli/tool", second: "right#cli/tool" } },
+  });
+  await build({ file: project, args: [file("out")] });
+  await publish({ file: project, args: [file("out"), file("release")] });
   const app = await put("app/jr.yaml", { plugins: { lib: "../release/jr.yaml" } });
   await manageProject("install", {}, app);
-  await rename(file("image"), file("retired"));
-  await rename(file("release"), file("offline"));
-  assert.deepEqual(await listSettings(file("app")), [
-    { name: "lib.draw", id: "@fixture/image", version: "1.2.3" },
-    { name: "lib.tool", id: "tool", version: "3.0.0" },
+  for (const dir of ["left", "right", "author", "release"]) await rename(file(dir), file(dir + "-offline"));
+  const rows = await listSettings(file("app"));
+  assert.deepEqual(rows.map(({ id, names }) => [id, names]), [["same", ["lib.first"]], ["same", ["lib.second"]]]);
+  assert.notEqual(rows[0].source, rows[1].source);
+  await assert.rejects(findSettings(settings.id, file("app")), /不唯一/);
+  const cli = spawnSync(process.execPath, [
+    join(import.meta.dirname, "../../src/cli.ts"), "settings", "set", "lib.first",
+    "value", "changed", "--project", ".", "--scope", "directory",
+  ], {
+    cwd: file("app"), encoding: "utf8", timeout: 15_000, windowsHide: true,
+    env: { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: home, HOME: file("user"), USERPROFILE: file("user") },
+  });
+  if (cli.error) throw cli.error;
+  assert.equal(cli.status, 1, cli.stderr);
+  assert.equal(cli.stdout, "");
+  assert.match(cli.stderr, /同一 settings.id/);
+  assert(!existsSync(file("app/.jr-settings")));
+});
+
+test("自建命令和仍使用外置 Schema 的来源清单只登记同一设置", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const schema = { properties: { value: { type: "integer", default: 83 } } };
+  const settings = { id: "kit", schema: "./schema.json" };
+  const owner = { name: "kit", version: "1.2.3", settings };
+  const manifest = await put("kit/jr.yaml", { ...owner, exports: { cli: { one: { call: "./tool.mjs" } } } });
+  await put("kit/tool.mjs", 'throw new Error("不得加载"); export default () => null;');
+  await put("kit/schema.json", schema);
+  await build({ file: manifest, args: [file("kit/out")] });
+  await put("kit/jr.yaml", { ...owner, exports: { cli: { one: "./out/one.mjs" } } });
+  assert.deepEqual(await findSettings("one", file("kit")), { id: settings.id, schema });
+  assert.deepEqual((await listSettings(file("kit"))).map(({ id, names }) => ({ id, names })), [
+    { id: settings.id, names: ["one"] },
   ]);
-  assert.deepEqual(await findSettings("lib.draw", file("app")), { id: "@fixture/image", schema });
-  assert.deepEqual(await findSettings("lib.tool", file("app")), settings);
-  await put("offline/jr.yaml", { ...author, version: "4.0.0", exports });
-  await assert.rejects(findSettings("draw", file("offline")), /制品版本/);
+
+  // 项目名称、版本和设置内容相同，仍不能把别处的制品算作本清单的来源。
+  await put("other/jr.yaml", { ...owner, settings: { id: settings.id, schema }, exports: { cli: { one: "../kit/out/one.mjs" } } });
+  assert.equal((await listSettings(file("other"))).filter(row => row.id === settings.id).length, 2);
+  await assert.rejects(findSettings("one", file("other")), /同一 settings.id/);
 });

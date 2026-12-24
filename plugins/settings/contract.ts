@@ -1,4 +1,5 @@
-import { asJson } from "../../src/bindings.ts";
+import { isDeepStrictEqual } from "node:util";
+import { asJson, digest } from "../../src/bindings.ts";
 import { child, isStringArray, object, type Json } from "../../src/model.ts";
 import { packageName } from "../../src/package-name.ts";
 import { settingsSchema } from "./schema.ts";
@@ -79,15 +80,16 @@ function forget(values: Values, sources: Origins, path: string) {
 
 export function compileSettings(declaration: unknown) {
   const settings = record(declaration, "settings");
-  if (Object.keys(settings).some(key => !["id", "fields", "schema", "env", "sources", "secrets"].includes(key))) {
+  if (Object.keys(settings).some(key => !["id", "fields", "schema", "env", "sources", "secrets", "shared"].includes(key))) {
     throw new Error("settings：未知声明项");
   }
   const id = packageName(settings.id, "settings.id");
-  const { layer, secrets, check, complete } = settingsSchema(settings);
+  const { layer, secrets, shared, projected, check, complete } = settingsSchema(settings);
   const { properties } = layer;
+  const fields = Object.entries(properties);
   const { allowed, variables } = policies(settings, properties, secrets);
   const defaults: Values = {};
-  for (const [name, rule] of Object.entries(properties)) {
+  for (const [name, rule] of fields) {
     if (object(rule) && rule.default !== undefined) defaults[name] = rule.default;
   }
   check(defaults, "default");
@@ -127,8 +129,16 @@ export function compileSettings(declaration: unknown) {
 
   function fileSchema(scope: Scope) {
     checkScope(scope);
-    const fields = Object.entries(properties).filter(([name]) => allowed(name, scope));
-    return structuredClone({ ...layer, properties: Object.fromEntries(fields) });
+    return structuredClone({ ...layer, properties: Object.fromEntries(fields.filter(([name]) => allowed(name, scope))) });
+  }
+
+  function hasFields(scope: Scope, sharedOnly = false) {
+    checkScope(scope);
+    return fields.some(([name]) => (!sharedOnly || shared.has(name)) && allowed(name, scope));
+  }
+
+  function requiresAbsoluteRoot(scope: Scope, sharedOnly: boolean) {
+    return fields.some(([name]) => (!sharedOnly || shared.has(name)) && allowed(name, scope) && !allowed(name, "directory"));
   }
 
   function checkLayer(scope: Scope, input: unknown) {
@@ -139,16 +149,18 @@ export function compileSettings(declaration: unknown) {
   // 先选层再访问路径。YAML 入口已经检查 JSON 数据；set 只需对改后的整层做一次校验。
   function fileLayer(scope: Scope) {
     checkScope(scope);
-    return (file: string, values: Values, change?: { field: string; text: string }) => {
+    function check(file: string, values: Values, change?: { field: string; text: string }) {
       const at = file + "：" + scope;
       if (!change) return validate(scope, values, at);
       const { field, text } = change;
       return validate(scope, record({ ...values, [field]: decode(field, text) }, at), at);
-    };
+    }
+    return { check, permits: (name: string) => allowed(name, scope) === true };
   }
 
-  function resolve(layers: Partial<Record<Scope, Values>>, env: Record<string, string | undefined> = {}, explicit: Values = {}) {
-    for (const scope of Object.keys(layers)) checkScope(scope);
+  function resolve(layers: Partial<Record<Scope, Values>>, env: Record<string, string | undefined> = {}, explicit: Values = {},
+    sharedLayers: Partial<Record<Scope, Values>> = {}) {
+    for (const scope of [...Object.keys(layers), ...Object.keys(sharedLayers)]) checkScope(scope);
     const values: Values = {};
     const sources: Origins = {};
     function apply(source: Scope | "explicit", input: unknown) {
@@ -156,6 +168,14 @@ export function compileSettings(declaration: unknown) {
       overlay(values, layer, sources, source);
     }
     overlay(values, structuredClone(defaults), sources, "default");
+    for (const scope of scopes) {
+      if (!Object.hasOwn(sharedLayers, scope) || sharedLayers[scope] === undefined) continue;
+      const source = "shared:" + scope;
+      const input = record(sharedLayers[scope], source);
+      const filtered = Object.fromEntries(Object.entries(input).filter(([name]) => shared.has(name) && allowed(name, scope)));
+      validate(scope, filtered, source);
+      overlay(values, filtered, sources, source);
+    }
     for (const scope of scopes) {
       if (!Object.hasOwn(layers, scope) || layers[scope] === undefined) continue;
       apply(scope, layers[scope]);
@@ -175,5 +195,57 @@ export function compileSettings(declaration: unknown) {
     return { values, sources };
   }
 
-  return { id, fileSchema, checkLayer, fileLayer, parseValue, resolve };
+  return { id, isShared: (name: string) => shared.has(name), fileSchema, hasFields, requiresAbsoluteRoot,
+    checkLayer, fileLayer, parseValue, resolve,
+    // 内部合成声明所需的完整字段投影和权限。
+    sharedFields: projected,
+    sharedSources: (field: string) => allSources.filter(source => allowed(field, source)) };
+}
+
+// 插件默认值和说明不是共用契约；字段内部的默认值也不应成为全局提示或默认。
+function withoutAnnotations(value: Json, comparison: boolean): Json {
+  if (!object(value)) return value;
+  const result: Values = {};
+  const maps = ["properties", "patternProperties", "$defs", "definitions", "dependencies"];
+  const branches = ["items", "additionalItems", "additionalProperties", "propertyNames", "contains",
+    "if", "then", "else", "not", "allOf", "anyOf", "oneOf"];
+  for (const [key, item] of Object.entries(value)) {
+    if (key === "default" || comparison && ["title", "description", "examples", "$comment"].includes(key)) continue;
+    if (comparison && key === "enum" && Array.isArray(item)) {
+      // JSON 对象成员顺序和枚举成员顺序都不影响取值约束。
+      result[key] = item.map(digest).sort();
+    } else if (comparison && ["required", "type"].includes(key) && isStringArray(item)) {
+      result[key] = [...item].sort();
+    } else if (maps.includes(key) && object(item)) {
+      result[key] = Object.fromEntries(Object.entries(item).map(([name, rule]) =>
+        [name, comparison && key === "dependencies" && isStringArray(rule) ? [...rule].sort() : withoutAnnotations(rule, comparison)]));
+    } else if (branches.includes(key)) {
+      result[key] = Array.isArray(item) ? item.map(rule => withoutAnnotations(rule, comparison)) : withoutAnnotations(item, comparison);
+    } else result[key] = item;
+  }
+  return result;
+}
+
+export function sharedDeclaration(declarations: readonly unknown[]): Values {
+  const properties: Values = {};
+  const sources: Values = {};
+  const comparable = new Map<string, Json>();
+  for (const declaration of declarations) {
+    const contract = compileSettings(declaration);
+    for (const [name, field] of Object.entries(contract.sharedFields())) {
+      const rule = withoutAnnotations(field, true);
+      const permissions = contract.sharedSources(name);
+      if (comparable.has(name)) {
+        if (!isDeepStrictEqual(comparable.get(name), rule)
+          || !isDeepStrictEqual(sources[name], permissions)) {
+          throw new Error("settings.shared/" + name + "：共用字段约束或来源不兼容");
+        }
+      } else {
+        comparable.set(name, rule);
+        properties[name] = withoutAnnotations(field, false);
+        sources[name] = permissions;
+      }
+    }
+  }
+  return { id: "jr-shared", schema: { type: "object", properties, additionalProperties: false }, sources, shared: Object.keys(properties) };
 }

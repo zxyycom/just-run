@@ -90,13 +90,23 @@ test("字面命令优先于默认文件签名，别名与可变参数按所选�
     { srcFile: "a", dest: "b", tags: ["tag", "--help"] });
 });
 
-test("位置参数之间的未知选项不回显疑似值，显式分隔后仍能传入", async () => {
+test("首个位置参数之后的未知选项不回显疑似值，并按签名提示", async () => {
   const settings = { "set <name> <field> <value>": "$set" };
+  assert.match(await noCall(["set", "--unknown", "image"], 2, settings), /未知选项 --unknown/);
   for (const args of [["set", "image"], ["set", "image", "credentials"]]) {
     const error = await noCall([...args, "-PRIVATE_MARKER"], 2, settings);
     assert.match(error, /未知选项.*--/);
     assert.doesNotMatch(error, /PRIVATE_MARKER/);
   }
+  const complete = ["set", "image", "amount", "1"];
+  for (const args of [complete, [...complete, "extra"]]) {
+    const error = await noCall([...args, "--PRIVATE_MARKER"], 2, settings);
+    assert.doesNotMatch(error, /PRIVATE_MARKER/);
+    assert.match(error, /用法：jr tools\.md set <name> <field> <value>/);
+  }
+  const variadic = await noCall(["copy", "a", "b", "tag", "--PRIVATE_MARKER"], 2, direct);
+  assert.doesNotMatch(variadic, /PRIVATE_MARKER/);
+  assert.match(variadic, /未知选项；tags .*--/);
   await check(settings, ["set", "image", "amount", "--", "-1"], "$set",
     { name: "image", field: "amount", value: "-1" });
 });

@@ -1,27 +1,48 @@
 import { dirname } from "node:path";
+import { digest } from "../../src/bindings.ts";
 import { object, type Json } from "../../src/model.ts";
 import { packageName } from "../../src/package-name.ts";
 import { readData } from "../dsl/data.ts";
 import { compileSettings } from "../settings/contract.ts";
 
 // 只传声明及其定位依据，不把项目的私有动作或依赖表带到公开描述。
-export type SettingsSource = { file?: string; version: string; value: Json };
+export type SettingsSource = { version: string; value: Json } & (
+  { file: string; provider?: never }
+  // 制品的来源键只作比较，不是文件地址。
+  | { file?: never; provider?: string }
+);
 
-export function settingsId(value: Json) {
-  return packageName(object(value) ? value.id : undefined, "settings.id");
+export function settingsProviderKey(canonicalManifest: string) {
+  return digest(canonicalManifest);
+}
+
+export function identifySettings(source: SettingsSource) {
+  const { value, file } = source;
+  if (!object(value)) throw new Error("settings：需要声明对象");
+  let id: unknown = value.id;
+  if (id === undefined && file) {
+    try {
+      const pkg = readData(dirname(file), "package.json");
+      if (object(pkg)) id = pkg.name;
+    } catch {
+      // 缺失或无效的 package.json 不能提供可靠身份。
+    }
+  }
+  return { ...source, value: { ...value, id: packageName(id, "settings.id") } };
 }
 
 // 发现和交付共用同一读取边界。独立制品只有内联声明，不能借目录中的同名文件补齐。
-export function inlineSettingsDeclaration({ file, value }: SettingsSource): Record<string, Json> {
+export function inlineSettingsDeclaration(source: SettingsSource): Record<string, Json> {
+  const { file, value } = source;
   if (!object(value) || (value.fields === undefined) === (value.schema === undefined)) {
     throw new Error("settings：需要声明 fields 或 schema，不能并用");
   }
-  settingsId(value);
-  if (typeof value.schema !== "string") return value;
+  const { value: declaration } = identifySettings(source);
+  if (typeof value.schema !== "string") return declaration;
   if (!file) throw new Error("settings.schema：制品须内联完整声明，请重新构建");
   try {
     const schema = readData(dirname(file), value.schema);
-    if (object(schema)) return { ...value, schema };
+    if (object(schema)) return { ...declaration, schema };
   } catch {
     // 文件名和解析器的原文片段都不是安全诊断。
   }

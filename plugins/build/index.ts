@@ -17,7 +17,7 @@ import { serviceEntries } from "../../src/service-entry.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { listProject } from "../../src/project.ts";
 import { terminalMode } from "../../src/terminal.ts";
-import { readSettingsDeclaration, type SettingsSource } from "../declarations/settings.ts";
+import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";
 import {
   commandRuntime, compositionBindings, writeComposition, type CompositionEntry, type EntryKind, type TreeEntry,
@@ -194,13 +194,29 @@ export async function build(project: Project, { cli = {} }: { cli?: Record<strin
   }
 
   const settings = settingsFor(definition.settings);
+  // 用真实声明位置区分同名、同版甚至内容相同的提供方。只下发不透明摘要，
+  // 归属不取决于命令名、挂载别名或独立制品的输出位置。
+  const settingsProviders = new Map<string, string>();
+  async function settingsProvider(source?: SettingsSource) {
+    if (!source?.file) return;
+    const prior = settingsProviders.get(source.file);
+    if (prior) return prior;
+    const key = settingsProviderKey(await realpath(source.file));
+    settingsProviders.set(source.file, key);
+    return key;
+  }
   // 发现层统一解释顶层签名、集合和跨项目挂载，不执行作者模块。
   const commands = new Map<string, TreeEntry>();
   const modules: Record<string, unknown> = Object.create(null);
   if (Object.keys(definition.cli).length) {
-    for (const item of await listProject(definition)) {
+    for (const item of await listProject(definition, undefined, undefined, "cli")) {
       if (item.kind !== "cli") continue;
-      if (item.tree) commands.set(item.name, { ...item, settings: settingsFor(item.settings) });
+      if (item.tree) {
+        const declaration = settingsFor(item.settings);
+        commands.set(item.name, {
+          ...item, settings: declaration && { declaration, provider: await settingsProvider(item.settings) },
+        });
+      }
       modules[item.name] = definition.cli[item.name] ?? item.entry;
     }
   }

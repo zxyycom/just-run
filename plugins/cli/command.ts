@@ -76,7 +76,7 @@ export function commandLine(args: string[]) {
   let index = 0;
   let help: string | undefined;
 
-  function next(options: Map<string, Option>, pending?: Positional): string | undefined {
+  function next(options: Map<string, Option>, positional?: { field: string } | { usage: string }): string | undefined {
     while (index < args.length) {
       const token = args[index];
       if (token === "--") return;
@@ -91,8 +91,13 @@ export function commandLine(args: string[]) {
       const key = flag.slice(2);
       const option = flag.startsWith("--") && options.get(key);
       if (!option) {
-        // 位置参数之间的未知选项可能是误传的敏感值。提示下一字段，不回显原文。
-        if (pending) throw new Error("未知选项；" + pending.field + " 以 - 开头时，请把选项移到前面并在值前加 --");
+        // 首个位置参数之后的未知选项可能是误传的敏感值，不回显原文。
+        if (positional) {
+          if ("field" in positional) {
+            throw new Error("未知选项；" + positional.field + " 以 - 开头时，请把选项移到前面并在值前加 --");
+          }
+          throw new Error("未知选项\n" + positional.usage);
+        }
         throw new Error("未知选项 " + flag);
       }
       if (values.has(key)) throw new Error(flag + " 重复");
@@ -121,9 +126,11 @@ export function commandLine(args: string[]) {
 
   function parse(params: Parameters, usage: string, group?: string): Input | undefined {
     const positionals: string[] = [];
+    const last = params.positional.at(-1);
     while (index < args.length) {
-      const pending = positionals.length ? params.positional[positionals.length] : undefined;
-      const word = next(params.options, pending);
+      const positional = last && positionals.length
+        ? params.positional[positionals.length] ?? (last.many ? last : { usage }) : undefined;
+      const word = next(params.options, positional);
       if (word === undefined || params.stopAtPositional) {
         if (args[index] === "--") ++index;
         while (index < args.length) positionals.push(args[index++]);

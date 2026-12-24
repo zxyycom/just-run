@@ -55,7 +55,7 @@ export type Entry = {
 } & (
   | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean; settings?: SettingsSource }
     & (CommandTree | { tree?: never; targets?: never })
-  | { kind: "action"; entry?: never; manifest?: never } & Omit<Binding, "plugin">
+  | { kind: "action"; entry?: never; manifest?: never; settings?: SettingsSource } & Omit<Binding, "plugin">
 );
 
 type Options = { dev?: boolean; version?: string; target?: string };
@@ -104,6 +104,10 @@ async function reuse<T>(
 async function readDependency(file: string, name: string, ref: ProjectRef, version?: string) {
   const source = await selectProject(file, name, ref, version);
   return { source, definition: await readProjectDefinition(source.file, source.doc) };
+}
+
+function scopedDependency(cache: Scope["dependencies"], file: string, alias: string, ref: ProjectRef, version?: string) {
+  return once(cache, JSON.stringify([file, alias, version]), () => readDependency(file, alias, ref, version));
 }
 
 type Scope = {
@@ -351,6 +355,37 @@ export async function listProject(file: ProjectSource, version?: string, target?
   return entries;
 }
 
+// 设置发现需要直接依赖和经公开入口转导的提供方；整个查询共用一轮选版。
+export async function listProjectSettings(owner: ProjectDefinition, { globalCommands }: { globalCommands: boolean }) {
+  const scope = newScope();
+  const walk: Traversal = {};
+  const declarations: { source: SettingsSource; alias?: string }[] = [];
+  if (owner.settings) declarations.push({ source: owner.settings });
+  const roots: ProjectDefinition[] = globalCommands ? [] : [owner];
+  for (const [alias, ref] of Object.entries(owner.refs)) {
+    const { definition } = await scopedDependency(scope.dependencies, owner.file, alias, ref);
+    if (definition.settings) declarations.push({ source: definition.settings, alias });
+    if (globalCommands) roots.push(definition);
+  }
+  const commands: Extract<Entry, { kind: "cli" }>[] = [];
+  const actions = new Set<SettingsSource>();
+  for (const root of roots) {
+    for (const item of (await project(root, "list", [], { kind: "cli", scope }, walk)).entries) {
+      if (item.kind === "cli") commands.push(item);
+    }
+    if (root.doc.exports === undefined) {
+      // 转导动作所需的来源和可见性仍由项目加载器判断，不准备动作调用契约。
+      for (const item of (await project(root, "list", [], { kind: "action", scope, settingsOnly: true }, walk)).entries) {
+        if (item.kind === "action" && item.settings) actions.add(item.settings);
+      }
+    }
+  }
+  for (const source of actions) declarations.push({ source });
+  const releases = new Set((await Promise.all(scope.dependencies.values())).flatMap(({ source }) =>
+    source.pin ? [source.file] : []));
+  return { declarations, commands, releases };
+}
+
 // 依赖变更提交前，命令树应看到候选发行入口而非磁盘上的旧锁。
 // 尚未恢复的其他依赖可以保留，只有真正挂载它的命令才需要解决缺件。
 export async function candidateCommands(owner: ProjectDefinition, pins: Pins) {
@@ -449,6 +484,7 @@ export async function selectAction(
 
 type Query = Options & {
   kind?: Entry["kind"]; scope?: Scope; requests?: string[]; publicOnly?: boolean;
+  settingsOnly?: boolean;
   commandNames?: Set<string>; fragments?: Map<string, Json>;
   misses?: Map<string, Completed<Project>>;
 };
@@ -466,7 +502,7 @@ async function project(source: ProjectSource, mode: Mode, parents: string[], opt
       { doc: source.doc, keep: child => !child.entries.length });
   }
   // 同一清单的点名、整组转导和内部片段可能各自需要不同的依赖。
-  const key = JSON.stringify([file, options.version, options.target, options.kind,
+  const key = JSON.stringify([file, options.version, options.target, options.kind, options.settingsOnly,
     options.commandNames && [...options.commandNames], options.fragments && [...options.fragments.keys()]]);
   return reuse(walk, walk.listings ??= new Map(), key, parents, next => openProject(source, file, mode, parents, options, next));
 }
@@ -507,7 +543,7 @@ async function openProject(
   function dependency(name: string, ref: ProjectRef) {
     // 显式选版只作用于本层；同一别名的挂载和判重共用一次选源。
     const requested = selection?.alias === name ? selection.version : undefined;
-    return once(dependencies, JSON.stringify([file, name, requested]), () => readDependency(file, name, ref, requested));
+    return scopedDependency(dependencies, file, name, ref, requested);
   }
 
   // 私有入口不出现在列表里，但与本层公开入口共用名称空间。只查可能产生
@@ -541,6 +577,7 @@ async function openProject(
     const spec = typeof value === "string" ? { module: value } : value;
     if (!object(spec)) throw new Error(at + "：需要模块或入口声明");
     const scope = group === "devPlugins" ? "dev" : group === "plugins" && doc.exports !== undefined ? "private" : "export";
+    if (options.settingsOnly && scope !== "export") return;
     const ref = group === "plugins" ? refs[name] : group === "devPlugins" ? projectRef(spec, at, "package" in spec) : undefined;
     const mount = group === "plugins" && ref ? query?.imports.get(name) : undefined;
     if (target !== undefined && !mount) {
@@ -560,7 +597,7 @@ async function openProject(
       const child = await project(provider, mode, chain, {
         target: childTarget, kind: mount ? "cli" : target === name ? "action" : options.kind,
         publicOnly: true, scope: environment, requests: options.requests, misses,
-        commandNames: mount?.names, fragments,
+        commandNames: mount?.names, fragments, settingsOnly: options.settingsOnly,
       }, walk);
       if (child.selected) selected = child.selected;
       if (mode === "list" && group === "plugins") imports.set(name, commandImport(source, child, at, fragments));
@@ -581,6 +618,10 @@ async function openProject(
     if (mode === "load" && spec.hosted) throw new Error(at + "：动作要求托管，缺少 deployment 绑定");
     if ("native" in spec && "module" in spec) throw new Error(at + "：native 与 module 不能并用");
     const module = "native" in spec ? undefined : text(spec.module, at + ".module");
+    if (options.settingsOnly) {
+      register({ ...info, kind: "action", settings: definition.settings }, scope);
+      return;
+    }
     const settings = await bindingOptions(spec, base, at, limits, version);
     let binding: ProjectBinding | undefined;
     if (mode === "select") {

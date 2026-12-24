@@ -27,7 +27,8 @@ export function descriptionBlock(
   const names = entry.launches?.keys() ?? [entry.name];
   const entries = Object.fromEntries(Array.from(names, key => {
     const command = commands.get(key);
-    return [key, { ...command?.tree[commandOrigin], settings: command?.settings }];
+    return [key, { ...command?.tree[commandOrigin], settings: command?.settings?.declaration,
+      settingsProvider: command?.settings?.provider }];
   }));
   const { example, examples } = project.doc;
   const fallback = entry.tree.example === undefined && entry.tree.examples === undefined ? { example, examples } : {};

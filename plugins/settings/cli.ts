@@ -1,27 +1,51 @@
-import { command } from "../just-run/terminal.ts";
+import { failure } from "../cli/command.ts";
+import { command, json, terminal } from "../just-run/terminal.ts";
 import type { Scope } from "./contract.ts";
-import { findSettings, listSettings } from "./discovery.ts";
-import { createSettings } from "./index.ts";
+import { findSettings, listSettings, sharedSettingsDeclarations } from "./discovery.ts";
+import { createSettings, createSharedSettings } from "./index.ts";
 
 type Project = { project?: string };
-type Target = Project & { name: string; profile?: string };
+type Target = Project & { name?: string; profile?: string; shared?: boolean };
 type Layer = Target & { scope: Scope };
 type Query = Target & { scope?: Scope };
 
-async function settings({ name, project, profile }: Target) {
-  return createSettings(await findSettings(name, project), { profile });
+function usage(message: string) {
+  return failure(new Error(message), 2);
 }
 
-async function resolve(input: Target) {
-  return (await settings(input)).resolve();
+async function withSettings({ name, project, profile, shared }: Target,
+  run: (settings: ReturnType<typeof createSettings>) => unknown) {
+  if (shared) {
+    if (profile !== undefined) return usage("--shared 不能与 --profile 同时使用");
+    if (name !== undefined) return usage("--shared 代替插件名，不能同时指定插件名");
+    return json(await run(createSharedSettings(await sharedSettingsDeclarations(project))));
+  }
+  if (!name) return usage("请指定插件名，或使用 --shared");
+  return json(await run(createSettings(await findSettings(name, project), { profile })));
 }
 
 export const list = command<Project>(({ project }) => listSettings(project));
-export const init = command<Layer>(async input => (await settings(input)).init(input.scope));
-export const schema = command<Query>(async input => (await settings(input)).schema(input.scope ?? "user"));
-export const edit = command<Layer>(async input => (await settings(input)).edit(input.scope));
-export const get = command<Target>(async input => (await resolve(input)).values);
-export const set = command<Layer & { field: string; value: string }>(async input =>
-  (await settings(input)).set(input.scope, input.field, input.value));
-export const explain = command(resolve);
-export const check = command<Query>(async input => (await settings(input)).check(input.scope));
+export const init = terminal<Layer>(input => withSettings(input, settings => settings.init(input.scope)));
+export const schema = terminal<Query>(input => withSettings(input, settings => settings.schema(input.scope ?? "user")));
+export const edit = terminal<Layer>(input => withSettings(input, settings => settings.edit(input.scope)));
+export const get = terminal<Target>(input => withSettings(input, async settings => (await settings.resolve()).values));
+export const set = terminal<Layer & { nameOrField: string; fieldOrValue: string; value?: string }>(async input => {
+  const { nameOrField, fieldOrValue, value, shared, scope } = input;
+  if (shared) {
+    if (!nameOrField || value !== undefined) return usage("--shared 需要字段和值");
+    return withSettings(input, settings => settings.set(scope, nameOrField, fieldOrValue));
+  }
+  if (!fieldOrValue || value === undefined) return usage("需要插件名、字段和值");
+  return withSettings({ ...input, name: nameOrField }, settings => settings.set(scope, fieldOrValue, value));
+});
+export const unset = terminal<Layer & { nameOrField: string; field?: string }>(async input => {
+  const { nameOrField, field, shared, scope } = input;
+  if (shared) {
+    if (!nameOrField || field !== undefined) return usage("--shared 只需要字段");
+    return withSettings(input, settings => settings.unset(scope, nameOrField));
+  }
+  if (!field) return usage("需要插件名和字段");
+  return withSettings({ ...input, name: nameOrField }, settings => settings.unset(scope, field));
+});
+export const explain = terminal<Target>(input => withSettings(input, settings => settings.resolve()));
+export const check = terminal<Query>(input => withSettings(input, settings => settings.check(input.scope)));

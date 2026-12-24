@@ -14,8 +14,9 @@ import { settingsPackage } from "./pack-settings.ts";
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
   "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
-  "docs/installation/start.md", "docs/installation/commands.md", "docs/installation/dependencies.md", "docs/installation/releases.md",
   "plugins/settings/README.md", "plugins/settings/providers.md",
+  "docs/installation/start.md", "docs/installation/directory.md", "docs/installation/commands.md",
+  "docs/installation/dependencies.md", "docs/installation/releases.md",
   "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",
   "docs/execution/overview.md", "docs/execution/requests.md", "docs/execution/inputs.md", "docs/execution/scheduling.md",
   "docs/plugins/binding.md", "docs/plugins/contracts.md", "docs/plugins/runtime.md", "docs/plugins/usage.md",
@@ -123,6 +124,8 @@ export async function prepare({ version }: { version: string }) {
     "plugins/settings/index.mjs": await standalone("plugins/settings/index.ts"),
     ...await settingsPackage(version),
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
+    "install.mjs": await standalone("plugins/delivery/install.ts"),
+    "app-start.mjs": await standalone("plugins/delivery/start.ts"),
     [manifest]: { content: cli.toString() },
     ...await bundledActions("plugins/just-run/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),

@@ -1,0 +1,289 @@
+import assert from "node:assert/strict";
+import { hash } from "node:crypto";
+import { chmod, mkdtemp, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { parse, stringify } from "yaml";
+import { bundle, collectBundle } from "../../plugins/delivery/bundle.ts";
+import { extractArchive } from "../../plugins/delivery/archive.ts";
+import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
+import { prepareNode } from "../../plugins/delivery/pnpm.ts";
+import { marker } from "../../src/descriptions.ts";
+import { manageProject } from "../../src/install.ts";
+import { readProjectDefinition } from "../../src/manifest.ts";
+import { projectWorkspace } from "../support/workspace.ts";
+
+const source = "export default () => 'ok';\n";
+
+async function fixture(entry = source) {
+  const root = await mkdtemp(join(tmpdir(), "jr-bundle-test-"));
+  const jr = join(root, "jr"), project = join(root, "project"), stage = join(root, "stage");
+  await Promise.all([jr, project, stage].map(p => mkdir(p)));
+  const resource = { sha256: hash("sha256", source) };
+  await writeFile(join(jr, "just-run.min.mjs"), entry);
+  await writeFile(join(jr, "build.json"), JSON.stringify({
+    files: { "just-run.min.mjs": { sha256: hash("sha256", entry) } },
+    resources: { "install.mjs": resource, "app-start.mjs": resource },
+  }));
+  await writeFile(join(jr, "install.mjs"), source);
+  await writeFile(join(jr, "app-start.mjs"), source);
+  await writeFile(join(project, "jr.yaml"), 'name: sample\nversion: 1.2.3\nresources: [./words.json]\nexports:\n  actions:\n    hello: ./hello.mjs\n');
+  await writeFile(join(project, "hello.mjs"), source);
+  await writeFile(join(project, "words.json"), '{"apple":"苹果"}');
+  await writeFile(join(project, "not-declared.txt"), "must not be copied");
+  return { root, jr, project, stage };
+}
+
+test("只收声明的项目文件和校验过的 JR，保留版本及无服务默认值", async () => {
+  const f = await fixture();
+  try {
+    assert.deepEqual(await collectBundle(f.stage, f), { kind: "app", name: "sample", version: "1.2.3" });
+    assert.equal(await readFile(join(f.stage, "project", "words.json"), "utf8"), '{"apple":"苹果"}');
+    assert.deepEqual(JSON.parse(await readFile(join(f.stage, "defaults", "deployment.json"), "utf8")), {});
+    await assert.rejects(readFile(join(f.stage, "project", "not-declared.txt")), { code: "ENOENT" });
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("随插件清单收集独立的设置 Schema", async () => {
+  const f = await fixture();
+  try {
+    await mkdir(join(f.project, "tool"));
+    await writeFile(join(f.project, "jr.yaml"), "name: sample\nversion: 1.2.3\nplugins: {tool: ./tool/jr.yaml}\n");
+    await writeFile(join(f.project, "tool", "jr.yaml"), "settings: {id: tool, schema: options.json}\n");
+    await writeFile(join(f.project, "tool", "options.json"), JSON.stringify({
+      type: "object", properties: { path: { type: "string" } },
+    }));
+    const source = await readProjectDefinition(join(f.project, "tool", "jr.yaml"));
+    await collectBundle(f.stage, f);
+    const installed = await readProjectDefinition(join(f.stage, "project", "tool", "jr.yaml"));
+    assert.deepEqual(readSettingsDeclaration(installed.settings!), readSettingsDeclaration(source.settings!));
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("清单投影不能借用作者目录：缺少数据文件时停止，列入资源后可搬移", async () => {
+  const f = await fixture();
+  try {
+    const tool = join(f.project, "tool");
+    const file = join(tool, "jr.yaml");
+    const manifest = "settings: ./options.json#/settings\n";
+    const settings = { id: "tool", fields: { quality: 81 } };
+    await mkdir(tool);
+    await writeFile(join(f.project, "jr.yaml"), "name: sample\nversion: 1.2.3\nplugins: {tool: ./tool/jr.yaml}\n");
+    await writeFile(file, manifest);
+    await writeFile(join(tool, "options.json"), JSON.stringify({ settings }));
+    const out = join(f.root, "app.mjs");
+    await assert.rejects(bundle(out, f), /tool.*jr\.yaml.*resources/);
+    await assert.rejects(stat(out), { code: "ENOENT" });
+
+    await writeFile(file, manifest + "resources: [options.json]\n");
+    await bundle(out, f);
+    await rename(f.project, join(f.root, "retired"));
+    await extractArchive(out, f.stage);
+    const installed = await readProjectDefinition(join(f.stage, "project/tool/jr.yaml"));
+    assert.deepEqual(installed.settings?.value, settings);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("拒绝损坏的 JR、资源目录中的现场数据和越界链接", async () => {
+  for (const mode of ["digest", "data", "link"] as const) {
+    const f = await fixture();
+    try {
+      if (mode === "digest") await writeFile(join(f.jr, "just-run.min.mjs"), "changed");
+      if (mode === "data") {
+        await mkdir(join(f.project, "data"));
+        await writeFile(join(f.project, "data", "state.json"), "private");
+        await writeFile(join(f.project, "jr.yaml"), 'name: sample\nversion: 1.2.3\nresources: [./data]\n');
+      }
+      if (mode === "link") {
+        await rm(join(f.project, "words.json"));
+        await symlink(join(f.jr, "install.mjs"), join(f.project, "words.json"));
+      }
+      await assert.rejects(collectBundle(f.stage, f), mode === "digest" ? /摘要不符/ : mode === "data" ? /现场配置/ : /符号链接/);
+    } finally { await rm(f.root, { recursive: true, force: true }); }
+  }
+});
+
+test("清单未声明的发行锁条目不能进入交付包", async () => {
+  const f = await fixture();
+  try {
+    const dictionary = {
+      source: "./feed/jr.yaml", name: "dictionary", version: "1.0.0", platform: "default",
+      artifacts: { "index.mjs": { url: "index.mjs", sha256: "a".repeat(64) } },
+      exports: { actions: { lookup: "./index.mjs" } }, plugins: {},
+    };
+    await writeFile(join(f.project, "jr.lock"), JSON.stringify({ plugins: { dictionary } }));
+    await assert.rejects(collectBundle(f.stage, f), /未声明或冲突的发行依赖 dictionary/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("快照只替代同名插件声明；移走对象形式插件的原发行清单仍能打包", async t => {
+  await projectWorkspace(t);
+  const f = await fixture();
+  try {
+    const feed = join(f.project, "feed"), file = join(f.project, "jr.yaml");
+    await mkdir(feed);
+    const provider = "export default () => 'locked';\n";
+    await writeFile(join(feed, "lookup.mjs"), provider);
+    await writeFile(join(feed, "jr.yaml"), JSON.stringify({
+      name: "dictionary", version: "1.0.0", exports: { actions: { lookup: "./lookup.mjs" } },
+      artifacts: { default: { "lookup.mjs": { url: "lookup.mjs", sha256: hash("sha256", provider) } } },
+    }));
+    await writeFile(file, JSON.stringify({
+      name: "sample", version: "1.2.3", plugins: { dictionary: { module: "./feed/jr.yaml" } },
+      exports: { actions: { dictionary: "./hello.mjs" } },
+    }));
+    await manageProject("install", {}, file);
+    assert.equal(parse(await readFile(file, "utf8")).plugins.dictionary.module, "./feed/jr.yaml");
+    await rename(feed, join(f.root, "old-feed"));
+
+    await collectBundle(f.stage, f);
+    const target = join(f.stage, "project");
+    const bundled = parse(await readFile(join(target, "jr.yaml"), "utf8"));
+    assert.match(bundled.plugins.dictionary, /^\.\/\.jr-releases\//);
+    assert.equal(await readFile(join(target, dirname(bundled.plugins.dictionary), "lookup.mjs"), "utf8"), provider);
+    assert.equal(await readFile(join(target, "hello.mjs"), "utf8"), await readFile(join(f.project, "hello.mjs"), "utf8"));
+    await assert.rejects(readFile(join(target, "feed", "jr.yaml")), { code: "ENOENT" });
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("递归源码引用不接受没有根锁条目的发行清单", async () => {
+  for (const key of ["artifacts", "versions"]) {
+    const f = await fixture();
+    try {
+      const local = join(f.project, "local");
+      await mkdir(local);
+      await writeFile(join(f.project, "jr.yaml"), JSON.stringify({
+        name: "sample", version: "1.2.3", plugins: { local: "./local/jr.yaml" },
+      }));
+      await writeFile(join(local, "jr.yaml"), JSON.stringify({ plugins: { dictionary: "./feed.yaml" } }));
+      await writeFile(join(local, "feed.yaml"), JSON.stringify({ name: "dictionary", version: "1.0.0", [key]: {} }));
+      await assert.rejects(collectBundle(f.stage, f), /feed\.yaml.*发行清单.*根项目.*锁/);
+    } finally { await rm(f.root, { recursive: true, force: true }); }
+  }
+});
+
+test("服务默认配置经现场校验：允许端口与数据声明，拒绝凭据", async () => {
+  for (const invalid of [false, true]) {
+    const f = await fixture();
+    try {
+      await writeFile(join(f.project, "service.yaml"),
+        "listen: 127.0.0.1:7310\nsite: [port, data]\n" + (invalid ? "auth: {token: private}\n" : ""));
+      if (invalid) {
+        await assert.rejects(collectBundle(f.stage, { ...f, config: "service.yaml" }), /只接受/);
+      } else {
+        await collectBundle(f.stage, { ...f, config: "service.yaml" });
+        assert.deepEqual(JSON.parse(await readFile(join(f.stage, "defaults", "deployment.json"), "utf8")), { config: "service.yaml" });
+        assert.match(await readFile(join(f.stage, "project", "service.yaml"), "utf8"), /7310/);
+      }
+    } finally { await rm(f.root, { recursive: true, force: true }); }
+  }
+});
+
+test("随版包准备核对锁、允许的配置及原件摘要", async () => {
+  for (const kind of ["missing", "changed", "workspace", "source"] as const) {
+    const f = await fixture();
+    try {
+      await writeFile(join(f.project, "package.json"), JSON.stringify({ name: "sample", version: "1.2.3", dependencies: { "@example/library": "1.0.0" } }));
+      const digest = "a".repeat(64);
+      const spec = "file:.jr-bundled/" + digest + ".tgz";
+      const overrides = { "sample@1.2.3>@example/library@1.0.0": spec.replace("file:", "file:./") };
+      await writeFile(join(f.project, "pnpm-lock.yaml"), stringify({
+        lockfileVersion: "9.0", importers: { ".": { dependencies: { "@example/library": { specifier: spec, version: spec } } } },
+        overrides,
+        packages: {
+          ["@example/library@" + spec]: {
+            version: "1.0.0", resolution: { integrity: "sha512-" + hash("sha512", "wrong content", "base64"), tarball: spec },
+          },
+        },
+      }));
+      await writeFile(join(f.project, "pnpm-workspace.yaml"), stringify({
+        overrides: kind === "source" ? { "sample@1.2.3>@example/library@1.0.0": "file:../outside.tgz" } : overrides,
+        ...(kind === "workspace" ? { packages: ["other"] } : {}),
+      }));
+      if (kind === "changed") {
+        await mkdir(join(f.project, ".jr-bundled"));
+        await writeFile(join(f.project, ".jr-bundled", digest + ".tgz"), "wrong content");
+      }
+      // 分支都在调用包管理器前决定，不需要 pnpm 或缓存。
+      const pending = prepareNode(f.project, f.stage);
+      if (kind === "missing") await assert.rejects(pending, { code: "ENOENT" });
+      else await assert.rejects(pending, { changed: /摘要不符/, workspace: /不支持工作区配置/, source: /覆盖只能引用/ }[kind]);
+    } finally { await rm(f.root, { recursive: true, force: true }); }
+  }
+});
+
+test("只取锁中仍在使用且明确声明的 tgz", async () => {
+  const f = await fixture();
+  try {
+    const overrides = { "removed@1.0.0>library@1.0.0": "file:./.jr-bundled/" + "a".repeat(64) + ".tgz" };
+    const lock = { lockfileVersion: "9.0", overrides, importers: { ".": {} } };
+    await writeFile(join(f.project, "package.json"), '{"name":"sample"}');
+    await writeFile(join(f.project, "pnpm-workspace.yaml"), stringify({ overrides }));
+    const lockFile = join(f.project, "pnpm-lock.yaml");
+    await writeFile(lockFile, stringify(lock));
+    const prepared = await prepareNode(f.project, f.stage);
+    assert.deepEqual([...prepared.tarballs], []);
+    assert.deepEqual(parse(await readFile(join(f.stage, "pnpm-workspace.yaml"), "utf8")).overrides, overrides);
+
+    const target = join(f.root, "invalid");
+    await mkdir(target);
+    await writeFile(lockFile, stringify({ ...lock, snapshots: { "parent@1.0.0": { dependencies: { tool: "file:tool.tgz" } } } }));
+    await assert.rejects(prepareNode(f.project, target), /tool：锁引用未声明的本地包/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("直接 tgz 不读外部、链接或与锁定摘要不符的项目文件", async t => {
+  for (const kind of ["外部文件", "项目内链接文件", "链接目录", "摘要不符"] as const) {
+    await t.test(kind, async () => {
+      const f = await fixture();
+      try {
+        const internal = join(f.project, "tool.tgz"), external = join(f.root, "tool.tgz");
+        const location = kind === "外部文件" ? external : kind === "链接目录" ? join(f.project, "alias", "tool.tgz") : internal;
+        const locator = kind === "链接目录" ? "file:alias/tool.tgz" : "file:tool.tgz";
+        const specifier = "file:" + location;
+        await writeFile(external, "different file");
+        if (kind === "项目内链接文件") {
+          await writeFile(join(f.project, "real.tgz"), "different file");
+          await symlink("real.tgz", internal);
+        } else if (kind === "链接目录") await symlink(f.root, join(f.project, "alias"), "dir");
+        else if (kind === "摘要不符") await writeFile(internal, "different file");
+        await writeFile(join(f.project, "package.json"), JSON.stringify({ dependencies: { tool: specifier } }));
+        await writeFile(join(f.project, "pnpm-lock.yaml"), stringify({
+          lockfileVersion: "9.0", importers: { ".": { dependencies: { tool: { specifier, version: locator } } } },
+          packages: { ["tool@" + locator]: { version: "1.0.0", resolution: { integrity: "sha512-" + hash("sha512", "locked file", "base64"), tarball: locator } } },
+        }));
+        const reason = {
+          外部文件: /项目内普通 \.tgz/, 项目内链接文件: /符号链接/, 链接目录: /普通目录/, 摘要不符: /完整性与锁不符/,
+        }[kind];
+        await assert.rejects(prepareNode(f.project, f.stage), reason);
+      } finally { await rm(f.root, { recursive: true, force: true }); }
+    });
+  }
+});
+
+test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描述", async () => {
+  const identity = { project: "just-run", version: "0.2.0" };
+  const row = "//" + JSON.stringify({
+    ...identity, entries: { "global-jr": { ...identity, name: "global-jr" } }, resources: [], children: [],
+  }) + "\n";
+  const length = String(Buffer.byteLength(row)).padStart(12, "0");
+  const entry = "export default 1;\n" + row + marker + length + length + "\n";
+  const f = await fixture(entry);
+  try {
+    if (process.platform !== "win32") await chmod(join(f.jr, "just-run.min.mjs"), 0o664);
+    const out = join(f.root, "jr.install.mjs");
+    assert.deepEqual(await bundle(out, { jr: f.jr }), { file: out, kind: "jr", name: "just-run", version: "0.2.0" });
+    const restored = join(f.root, "restored");
+    await mkdir(restored);
+    assert.deepEqual(await extractArchive(out, restored), { kind: "jr", name: "just-run", version: "0.2.0" });
+    assert.equal(await readFile(join(restored, "just-run.min.mjs"), "utf8"), entry);
+    if (process.platform !== "win32") {
+      assert.equal((await stat(join(restored, "just-run.min.mjs"))).mode & 0o777, 0o644 & ~process.umask());
+      assert.equal((await stat(join(f.jr, "just-run.min.mjs"))).mode & 0o777, 0o664);
+    }
+    await assert.rejects(readFile(join(restored, "project", "jr.yaml")), { code: "ENOENT" });
+    await assert.rejects(readFile(join(restored, "build.json")), { code: "ENOENT" });
+    await assert.rejects(bundle(join(f.root, "invalid.mjs"), { jr: f.jr, config: "service.yaml" }), /--config 需要 --project/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});

@@ -1,0 +1,74 @@
+# 将 JR 或应用安装到指定目录
+
+目标机准备 Node.js 24.18+。选择一个空目录或新路径作为安装根。只运行从受信渠道取得、已核对来源的安装器和交付包。包内摘要用于发现文件损坏，不能证明发布者身份。
+
+## 选择安装来源
+
+- 有 JR 发行清单：从对应完整构建取 `install.mjs`，运行 `node install.mjs --source ./feed/jr.yaml --dir ./tools/jr`。也能指定 HTTPS 清单。先用 `node ./tools/jr/just-run.min.mjs --help` 检查；是否[启用全局命令](commands.md)另行决定。
+- 有同平台的单文件交付包：运行 `node ./app.install.mjs --dir ./app`。若已有独立安装器，也可用 `node install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。用本地包安装不需要联网、pnpm、源项目或全局 JR。
+- 应用允许现场覆盖时，首次安装可加 `--port 7311 --data scratch`。安装只准备文件，不启动服务或接入项目。
+
+单装 JR 的入口在安装根。应用的 JR 位于 `jr/`，业务清单、资源和 Node 依赖位于 `project/`。`defaults/` 是随包默认值，`settings/` 和数据目录归现场管理。可从任意工作目录运行应用根的 `start.mjs`。
+
+安装根的 `manifest.json` 记录产品身份、平台、最低 Node 版本和受管文件。核对 `files` 下的相对路径与 `hash`；可识别的组件另列 `component.name` 和 `component.version`。应用启动前会复查文件。归档保留包内权限，发行清单安装按目标机的文件创建权限写入。
+
+## 制作应用包
+
+在打包机准备[完整 JR 构建](../development/guide.md#独立构建-just-run)和同平台项目。项目根包含有名称和精确版本的 `jr.yaml`，用 `resources` 路径数组列出随项目交付的资源。逐项核对受信文件和目录内容，勿将凭据、现场配置、缓存或任务状态列入资源。
+
+清单用 `settings: ./options.json#/settings` 这类数据引用时，在同一清单中声明 `resources: [options.json]`。交付的是整份文件，请先核对其余字段是否也适合分发。打包时会在交付副本中重新展开清单，缺少引用文件会停止。
+
+有 JR 发行依赖时，先在项目中[按锁恢复](releases.md#按锁恢复)。打包按根项目 `jr.lock` 核对实际安装的制品，交付副本的清单改为引用项目内的 `.jr-releases/` 快照。快照记录版本、平台和文件摘要。原项目及其锁不变；接收端以本地项目身份使用这些实现，不重新连接发行源选版。
+
+有 Node 依赖时，先用 pnpm 11.9.0 在打包机按锁准备依赖。打包从独立的 `pnpm-lock.yaml` 和本地存储恢复生产依赖，不执行安装脚本。本地插件包先放到项目根目录，再在该目录执行 `global-jr add ./tool.tgz --project .`，保留原包、锁和[随版包来源](dependencies.md#pnpm-与工作区)。工作区成员、外部目录链接和依赖安装脚本不适用。
+
+打包和解包都会在内存中处理整个归档，准备空间时要计入未压缩内容和编码副本。Python、FFmpeg 等由使用方按功能另行准备，不随离线包安装。
+
+以下示例在打包机的工作目录运行：完整 JR 构建在 `./dist`，项目在 `./my-project`。在项目根目录创建服务默认配置 `./my-project/service.yaml`：
+
+```yaml
+listen: 127.0.0.1:7310
+state: jobs.json
+site: [port, data]
+```
+
+`state` 是数据目录下的 JSON 文件名。需要额度时可加 `init: {limits: {cpu: 2}}`。只有 `site` 列出的字段可以在现场修改；不填时都不可调。服务身份与接入授权由现场管理。
+
+```sh
+global-jr bundle ./app.install.mjs --jr ./dist --project ./my-project --config service.yaml
+```
+
+`--config` 相对项目根；没有服务时省略，安装后用 `node ./app/start.mjs jr <命令>` 调用随包 JR，项目参数用 `--project .`。只打包 JR 时省略 `--project` 和 `--config`。
+
+## 启动、接入和调整
+
+先查现场配置，再前台启动：
+
+```sh
+node ./app/start.mjs settings
+node ./app/start.mjs
+```
+
+`values` 列出有效值，`sources` 中的 `default` 来自随包默认，`site` 来自现场覆盖。端口为 1–65535，数据目录是安装根下独立的目录名，默认 `data`。服务进程的 `JR_APP_DATA` 指向该目录。首次启动创建本机管理身份，请限制安装目录权限。
+
+在另一终端按[预览与接入](../service/attachments.md#选择实现与换版)核对动作、版本及修订，确认后再授权。将其中的 `global-jr` 换成 `node ./app/start.mjs jr`，并为服务和批次命令指定本机配置的绝对路径。以默认数据目录为例：
+
+```sh
+node ./app/start.mjs jr service health --config /path/to/app/data/.jr-instance/service.json
+```
+
+该入口在安装根的 `project/` 中运行。请求中的项目路径用安装版 `project/jr.yaml` 的绝对路径；更换了数据目录也要相应调整 `--config`。切换目录不会搬迁原有数据。
+
+停止服务后，可用 `node ./app/start.mjs settings set port 7311` 修改端口，或用 `node ./app/start.mjs settings unset port` 单独撤销。复查后重新启动。
+
+## 在原位置升级
+
+先备份现场文件和数据，停用该目录的进程，确认没有其他写入者。指定同一产品的新版本和原安装根：
+
+```sh
+node ./next.install.mjs --dir ./app --upgrade
+```
+
+也可给安装器的 `--source` 或 `--from` 命令加 `--upgrade`。安装器按 `manifest.json` 核对旧版归属，替换受管文件并移除退役文件，保留用户文件、现场设置和数据。已存状态时保持 `state` 文件名不变；数据迁移按[恢复约定](../hosting/recovery.md#升级和回退)另行处理。遇到身份不符、文件冲突、校验错误或新版不接受旧覆盖时，先处理诊断，不要删清单重装。重新启动和接入换版由管理员确认。
+
+若切换期间意外中断，保留相邻的 `<安装根>.jr-upgrade/`。确认进程均已停止并备份现状后，核对原路径及其中的 `previous/`；仅在原路径缺失且已确认旧版完整时将 `previous/` 恢复到原路径。不要用残留的暂存目录覆盖现有安装。

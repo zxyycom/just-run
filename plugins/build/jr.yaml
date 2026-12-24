@@ -12,11 +12,21 @@ exports:
       description: 构建独立入口与随附资源，默认输出到 dist/
       output: terminal
       call: $build
+    bundle <out> --jr <jr> [--project <project>] [--config <config>]:
+      description: 制作 JR 或已锁定应用的单文件离线安装包
+      help: |
+        --jr 指定完整 JR 构建目录。只打包 JR 时省略 --project 和 --config。
+        用 resources 数组列出随包文件。按根项目锁恢复 JR 发行依赖；有 package.json 时准备独立 pnpm 锁和包来源。
+        --config 指向项目内的服务默认配置文件。随包文件不得包含凭据或现场状态。
+        完整前提与命令示例见 docs/installation/directory.md 的「制作应用包」。
+      output: terminal
+      call: $bundle
     publish [dir] [feed]:
       description: 从制品目录发布到发行目录，默认从 dist/ 到 feed/
       output: terminal
       call: $publish
   actions:
+    bundle: ./commands.ts#bundle
     pack: ./commands.ts#pack
     build: ./commands.ts#build
     publish: ./commands.ts#publish

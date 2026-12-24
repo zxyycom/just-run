@@ -19,9 +19,16 @@ function parse(args: string[]): Options | undefined {
   let upgrade = false;
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
-    if (key === "--upgrade") { if (upgrade) throw new Error("--upgrade 重复"); upgrade = true; continue; }
-    if (!["--dir", "--source", "--from", "--port", "--data"].includes(key) || key in values || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error("参数无效：" + key);
-    values[key] = args[++i];
+    if (key === "--upgrade") {
+      if (upgrade) throw new Error("--upgrade 重复");
+      upgrade = true;
+      continue;
+    }
+    const value = args[++i];
+    if (!["--dir", "--source", "--from", "--port", "--data"].includes(key) || key in values || !value || value.startsWith("--")) {
+      throw new Error("参数无效：" + key);
+    }
+    values[key] = value;
   }
   if (!values["--dir"]) throw new Error("需要 --dir");
   if (values["--source"] && values["--from"]) throw new Error("--source 与 --from 不能并用");

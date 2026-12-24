@@ -1,0 +1,297 @@
+import { hash } from "node:crypto";
+import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
+import { devNull } from "node:os";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { parse, stringify } from "yaml";
+import { checkDirectory, relativeWithin } from "../../src/artifact-store.ts";
+import { readDocument } from "../../src/config.ts";
+import { exactVersion } from "../../src/install-release.ts";
+import { absent } from "../../src/install-sources.ts";
+import { object } from "../../src/model.ts";
+import { packageName } from "../../src/package-name.ts";
+import { resolvePackage, type PackageTables } from "../../src/package-project.ts";
+import { pnpm } from "../../src/pnpm.ts";
+import { bundledDigest, readPackedManifest } from "../../src/pnpm-bundled.ts";
+import { pnpmVersion } from "../../src/pnpm-state.ts";
+import { deliveryPath } from "./archive.ts";
+
+const dependencyGroups = ["dependencies", "optionalDependencies", "devDependencies"] as const;
+type Tarball = { name: string; spec: string; version?: string };
+
+async function sourceFile(root: string, file: string) {
+  await checkDirectory(dirname(file), root);
+  if (!(await lstat(file)).isFile()) throw new Error(file + "：需要普通文件，不能使用符号链接");
+}
+
+function installScripts(pkg: Record<string, unknown>) {
+  const scripts = pkg.scripts;
+  return object(scripts) && ["preinstall", "install", "postinstall", "pnpm:devPreinstall"].some(k => Object.hasOwn(scripts, k));
+}
+
+// tgz 必须来自明确登记的源。写入的是核对过摘要的同一份字节，而不是再复制一次源路径。
+async function copyLockedTarballs(project: string, target: string, entries: Map<string, Tarball>,
+  packages: Record<string, unknown>) {
+  const copied = new Map<string, { integrity: string; name: unknown; version: unknown }>();
+  for (const [id, pin] of Object.entries(packages)) {
+    if (!object(pin) || !object(pin.resolution) || pin.resolution.type !== undefined || typeof pin.resolution.integrity !== "string") {
+      throw new Error("pnpm-lock.yaml：只支持带完整性摘要的压缩包");
+    }
+    const entry = entries.get(id);
+    if (!entry) {
+      const { tarball } = pin.resolution;
+      const lockedVersion = id.slice(id.indexOf("@", 1) + 1);
+      if (!exactVersion(lockedVersion) || tarball !== undefined && (typeof tarball !== "string" || !/^https:\/\/[^/@?#]+\/[^?#]+$/.test(tarball))) {
+        throw new Error("pnpm-lock.yaml：只支持普通版本锁及项目直接声明的本地或随版包");
+      }
+      continue;
+    }
+    const { name, spec, version } = entry;
+    const path = spec.slice("file:".length);
+    if (!exactVersion(pin.version) || (version !== undefined && version !== pin.version) || pin.resolution.tarball !== spec) {
+      throw new Error(name + "：本地 tarball 位置或版本与锁不符");
+    }
+    let data = copied.get(path);
+    if (!data) {
+      const source = join(project, path);
+      await sourceFile(project, source);
+      const bytes = await readFile(source);
+      const integrity = "sha512-" + hash("sha512", bytes, "base64");
+      const bundled = bundledDigest(path);
+      if (bundled && hash("sha256", bytes) !== bundled) throw new Error(path + "：随版包摘要不符");
+      if (pin.resolution.integrity !== integrity) throw new Error(path + "：本地 tarball 完整性与锁不符");
+      const dest = join(target, path);
+      await mkdir(dirname(dest), { recursive: true });
+      await writeFile(dest, bytes, { flag: "wx" });
+      // 包身份来自已校验的原件，不依赖 pnpm 可能截短或哈希的虚拟仓目录名。
+      const pkg = await readPackedManifest(dest);
+      if (!object(pkg)) throw new Error(path + "：package/package.json 需要对象");
+      data = { integrity, name: pkg.name, version: pkg.version };
+      copied.set(path, data);
+    }
+    if (pin.resolution.integrity !== data.integrity) throw new Error(path + "：本地 tarball 完整性与锁不符");
+    if (data.name !== name || data.version !== pin.version) throw new Error(path + "：本地包实际身份与锁定版本不符");
+  }
+  return copied.keys();
+}
+
+function checkLockReferences(lock: Record<string, unknown>, importer: Record<string, unknown>, packages: Record<string, unknown>,
+  tarballs: Map<string, Tarball>) {
+  const snapshots = lock.snapshots ?? {};
+  if (!object(snapshots)) throw new Error("pnpm-lock.yaml snapshots：需要对象");
+  for (const [table, imported] of [[importer, true], ...Object.values(snapshots).map(snapshot => [snapshot, false] as const)] as const) {
+    if (!object(table)) throw new Error("pnpm-lock.yaml：依赖表无效");
+    for (const group of dependencyGroups) {
+      if (table[group] === undefined) continue;
+      const deps = table[group];
+      if (!object(deps)) throw new Error("pnpm-lock.yaml " + group + "：需要对象");
+      for (const [name, entry] of Object.entries(deps)) {
+        const version = imported && object(entry) ? entry.version : entry;
+        if (typeof version !== "string" || /^[./\\]/.test(version) || /(?:^|[(@])(?:link|workspace|portal|https?|git|github):/i.test(version)) {
+          throw new Error("pnpm-lock.yaml " + name + "：锁不能引用外部链接、目录或非包版本");
+        }
+        if (version.startsWith("file:")) {
+          const id = name + "@" + version.split("(")[0];
+          if (!tarballs.has(id)) throw new Error("pnpm-lock.yaml " + name + "：锁引用未声明的本地包");
+          if (!Object.hasOwn(packages, id)) throw new Error("pnpm-lock.yaml " + name + "：缺少引用的本地包锁条目");
+        }
+      }
+    }
+  }
+}
+
+function tarballPath(project: string, spec: string, at: string) {
+  const raw = spec.slice("file:".length);
+  const native = process.platform === "win32" ? raw.replaceAll("\\", "/") : raw;
+  const relativePath = relativeWithin(project, resolve(project, native));
+  const path = relativePath && relativePath.split(sep).join("/");
+  if (!/\.tgz$/i.test(native) || native.split("/").includes("..") || !path
+    || !deliveryPath("project/" + path) || /[#%]/.test(path)
+    || path.split("/").some(part => part.startsWith(".") || /^node_modules$/i.test(part))
+    || /^(?:data|settings|cache)\//i.test(path) || /(?:^|[._/-])(?:secret|credential|token)(?:[._/-]|$)/i.test(path)) {
+    throw new Error(at + "：file: 需要项目内普通 .tgz，且不能指向现场目录");
+  }
+  return path;
+}
+
+export async function prepareNode(project: string, target: string) {
+  const file = join(project, "package.json"), lockFile = join(project, "pnpm-lock.yaml");
+  await sourceFile(project, file);
+  await sourceFile(project, lockFile);
+  const rawPackage = await readFile(file, "utf8"), rawLock = await readFile(lockFile, "utf8");
+  const pkg: unknown = JSON.parse(rawPackage), lock: unknown = parse(rawLock);
+  if (!object(pkg)) throw new Error("package.json：需要对象");
+  if (installScripts(pkg)) throw new Error("package.json：部署不执行安装脚本，请先移除安装期依赖");
+  if (pkg.workspaces !== undefined || !object(lock) || lock.lockfileVersion !== "9.0"
+    || !object(lock.importers) || !object(lock.importers["."]) || Object.keys(lock.importers).length !== 1) {
+    throw new Error("pnpm-lock.yaml：只支持独立项目的 9.0 锁，不支持工作区");
+  }
+  if (lock.patchedDependencies !== undefined) throw new Error("pnpm-lock.yaml：离线部署暂不支持补丁");
+  const packages = lock.packages ?? {};
+  if (!object(packages)) throw new Error("pnpm-lock.yaml packages：需要对象");
+  const importer = lock.importers["."];
+  const entries = new Map<string, Tarball>();
+
+  // 仅接受 JR 随版精确版本覆盖，不允许其他工作区选项参与安装。
+  const workspaceFile = join(project, "pnpm-workspace.yaml");
+  const workspace = await lstat(workspaceFile).catch(absent);
+  if (workspace) {
+    await sourceFile(project, workspaceFile);
+    const value: unknown = parse(await readFile(workspaceFile, "utf8"));
+    if (!object(value) || Object.keys(value).some(k => k !== "overrides") || !object(value.overrides)) {
+      throw new Error("pnpm-workspace.yaml：只支持随版包的 overrides，不支持工作区配置");
+    }
+    const lockOverrides = lock.overrides;
+    if (!object(lockOverrides) || Object.keys(lockOverrides).length !== Object.keys(value.overrides).length) {
+      throw new Error("pnpm-lock.yaml：随版包覆盖与工作区配置不符");
+    }
+    for (const [selector, requested] of Object.entries(value.overrides)) {
+      // 安装端将覆盖限制到请求它的父包。多个消费方可以共用同一份锁定制品。
+      const prefix = selector.indexOf(">");
+      if (prefix !== -1) {
+        const parent = selector.slice(0, prefix);
+        const versionAt = parent.lastIndexOf("@");
+        if (versionAt > 0 && !exactVersion(parent.slice(versionAt + 1))) {
+          throw new Error("pnpm-workspace.yaml：父包版本必须是精确版本");
+        }
+        packageName(versionAt > 0 ? parent.slice(0, versionAt) : parent, "pnpm-workspace.yaml overrides");
+      }
+      const dependency = selector.slice(prefix + 1);
+      const at = dependency.lastIndexOf("@"), version = dependency.slice(at + 1);
+      if (at <= 0 || !exactVersion(version)) throw new Error("pnpm-workspace.yaml：overrides 需要包名和精确版本");
+      const name = packageName(dependency.slice(0, at), "pnpm-workspace.yaml overrides");
+      const path = typeof requested === "string" && requested.startsWith("file:./") ? requested.slice("file:./".length) : undefined;
+      if (!path || !bundledDigest(path)) throw new Error("pnpm-workspace.yaml：覆盖只能引用项目内 .jr-bundled/<sha256>.tgz");
+      if (lockOverrides[selector] !== requested) throw new Error("pnpm-lock.yaml：随版包覆盖与工作区配置不符");
+      const spec = "file:" + path;
+      const id = name + "@" + spec;
+      if (entries.has(id) && entries.get(id)?.version !== version) {
+        throw new Error("pnpm-workspace.yaml：同一个随版包文件不能覆盖不同版本");
+      }
+      entries.set(id, { name, spec, version });
+    }
+    await writeFile(join(target, "pnpm-workspace.yaml"), stringify(value), { flag: "wx" });
+  } else if (lock.overrides !== undefined) {
+    throw new Error("pnpm-lock.yaml：缺少锁定覆盖所用的 pnpm-workspace.yaml");
+  }
+
+  let rewritten = false;
+  for (const key of [...dependencyGroups, "peerDependencies"]) {
+    const deps = pkg[key];
+    if (deps === undefined) continue;
+    if (!object(deps)) throw new Error("package.json " + key + "：需要对象");
+    for (const [name, value] of Object.entries(deps)) {
+      const at = "package.json " + key + "." + packageName(name, "package.json " + key);
+      if (typeof value !== "string") throw new Error(at + "：依赖必须是字符串");
+      if (!value.startsWith("file:") || key === "peerDependencies") {
+        if (!/^(?:npm:(?:@[^/]+\/)?[\w.-]+@)?[\w.*~^<>=+| -]+$/.test(value)) {
+          throw new Error(at + "：只支持普通包版本及项目内直接 tgz 依赖");
+        }
+        continue;
+      }
+      const path = tarballPath(project, value, at);
+      const spec = "file:" + path;
+      const group = importer[key], item = object(group) ? group[name] : undefined;
+      if (!object(item) || item.specifier !== value || typeof item.version !== "string"
+        || !(item.version === spec || item.version.startsWith(spec + "("))) {
+        throw new Error(at + "：本地 tarball 声明、位置与锁不符");
+      }
+      entries.set(name + "@" + spec, { name, spec });
+      if (isAbsolute(value.slice("file:".length))) {
+        // 锁的 package 与 snapshot 仍指向原相对位置，只同步改写 importer 的请求。
+        deps[name] = item.specifier = "file:./" + path;
+        rewritten = true;
+      }
+    }
+  }
+  checkLockReferences(lock, importer, packages, entries);
+  const tarballs = await copyLockedTarballs(project, target, entries, packages);
+  await writeFile(join(target, "package.json"), rewritten ? JSON.stringify(pkg, null, 2) + "\n" : rawPackage, { flag: "wx" });
+  await writeFile(join(target, "pnpm-lock.yaml"), rewritten ? stringify(lock) : rawLock, { flag: "wx" });
+  return { pkg, workspace: !!workspace, tarballs };
+}
+
+// 安装在独占暂存区；不执行安装脚本、项目钩子或包管理器换版。
+export async function installNode(root: string, config: string, pkg: Record<string, unknown>, workspace: boolean) {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
+  }
+  delete env.NODE_PATH;
+  delete env.NODE_OPTIONS;
+  Object.assign(env, {
+    NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, XDG_CONFIG_HOME: config,
+    pnpm_config_store_dir: process.env.pnpm_config_store_dir ?? process.env.PNPM_CONFIG_STORE_DIR,
+    pnpm_config_offline: "true",
+  });
+  try {
+    const run = await pnpm(root, env, config);
+    await run(["install", "--offline", "--frozen-lockfile", "--prod",
+      ...(workspace ? [] : ["--ignore-workspace"]), "--config.enable-global-virtual-store=false",
+      "--config.node-linker=isolated", "--config.package-import-method=copy",
+      "--config.prefer-symlinked-executables=true",
+    ]);
+  } catch (error) {
+    const code = error instanceof Error ? error.message.match(/\b(?:ERR_PNPM_[A-Z0-9_]+|ENOENT|EACCES|EPERM)\b/)?.[0] : undefined;
+    throw new Error("离线恢复项目 Node 依赖失败" + (code ? " (" + code + ")" : "")
+      + "，请检查 pnpm " + pnpmVersion + "、锁和已有缓存");
+  }
+  const modulesRoot = join(root, "node_modules");
+  const virtual = join(modulesRoot, ".pnpm");
+  await checkDirectory(virtual, root);
+  // 包管理器状态不是运行输入，可能记录打包机的存储与项目路径。
+  for (const file of [".modules.yaml", ".package-map.json", ".pnpm-workspace-state-v1.json", ".pnpm/lock.yaml"]) {
+    await rm(join(modulesRoot, file), { force: true });
+  }
+  // 包树和可执行链接都必须可移动，且不能借用暂存区之外的文件。
+  async function check(dir: string) {
+    for (const name of await readdir(dir)) {
+      const path = join(dir, name), st = await lstat(path);
+      if (st.isSymbolicLink()) {
+        const link = await readlink(path);
+        const actual = await realpath(path).catch(absent);
+        if (isAbsolute(link) || !actual || !relativeWithin(modulesRoot, actual)) throw new Error(path + "：依赖链接缺失或越界");
+      } else if (st.isDirectory()) await check(path);
+      else if (!st.isFile()) throw new Error(path + "：不支持的依赖文件");
+      else if (dir.endsWith(sep + ".bin")) {
+        throw new Error(path + "：离线部署需要可移动的相对命令链接，不支持 pnpm shim");
+      }
+    }
+  }
+  if (await lstat(modulesRoot).catch(absent)) await check(modulesRoot);
+  const tables: PackageTables = new Map();
+  for (const key of ["dependencies", "optionalDependencies"]) {
+    const deps = pkg[key];
+    if (object(deps)) for (const name of Object.keys(deps)) await resolvePackage(join(root, "jr.yaml"), name, tables);
+  }
+  for (const folder of await readdir(virtual).catch(absent) ?? []) {
+    const modules = join(virtual, folder, "node_modules");
+    const names = await readdir(modules).catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT" || e.code === "ENOTDIR") return []; throw e; });
+    for (const name of names) {
+      const scope = join(modules, name);
+      const children = name.startsWith("@") ? (await lstat(scope)).isDirectory() ? await readdir(scope) : [] : [""];
+      for (const child of children) {
+        const dir = child ? join(scope, child) : scope;
+        if (!(await lstat(dir)).isDirectory()) continue;
+        const file = join(dir, "package.json");
+        const data = await readDocument(file);
+        if (!object(data)) throw new Error(file + "：无效的包清单");
+        if (installScripts(data)) {
+          throw new Error(file + "：依赖需要安装脚本，离线部署不支持");
+        }
+        const binding = await lstat(join(dir, "binding.gyp")).catch(absent);
+        if (binding) throw new Error(file + "：依赖需要本机构建，离线部署不支持");
+        for (const key of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+          const deps = data[key];
+          if (deps === undefined) continue;
+          if (!object(deps)) throw new Error(file + "：依赖清单无效");
+          for (const name of Object.keys(deps)) {
+            const peerMeta = object(data.peerDependenciesMeta) ? data.peerDependenciesMeta[name] : undefined;
+            if (key === "peerDependencies" && object(peerMeta) && peerMeta.optional === true) continue;
+            await resolvePackage(file, name, tables);
+          }
+        }
+      }
+    }
+  }
+  return tables;
+}

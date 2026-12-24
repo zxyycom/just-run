@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { collectBundle } from "../../plugins/delivery/bundle.ts";
+import { projectReleases } from "../../plugins/delivery/releases.ts";
+import { manageProject, selectProject } from "../../src/install.ts";
+import { readProjectDefinition } from "../../src/manifest.ts";
+import { object } from "../../src/model.ts";
+import { projectWorkspace } from "../support/workspace.ts";
+
+const query = 'import {readFileSync} from "node:fs"; export const lookup = () => readFileSync(new URL("word", import.meta.url), "utf8");';
+const settings = { id: "dictionary", fields: { language: { schema: { type: "string" }, default: "zh" } } };
+const service = { actions: ["query"] };
+const schema = { type: "string" };
+
+async function fixture(t: TestContext, extra: Record<string, string> = {}) {
+  const { put, file, home } = await projectWorkspace(t);
+  async function release(path: string, metadata: object, files: Record<string, string>) {
+    const artifacts = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([target, bytes]) => {
+      const url = "origin/" + target;
+      await put("feed/" + path + "/" + url, bytes);
+      return [target, { url, sha256: hash("sha256", bytes) }];
+    })));
+    return put("feed/" + path + "/jr.yaml", { ...metadata, artifacts: { default: artifacts } });
+  }
+  await release("child", {
+    name: "engine", version: "2.0.0", exports: { actions: { token: "./engine.mjs" } },
+  }, { "engine.mjs": "export default () => 'engine';\n" });
+  const origin = await release("parent", {
+    name: "dictionary", version: "1.2.3", description: "查词", defaultAction: "query", defaultService: "reading",
+    settings, plugins: { engine: "../child/jr.yaml" },
+    exports: { actions: { query: { module: "./lookup.mjs#lookup", schema: "./query.json" } }, services: { reading: service } },
+  }, { "lookup.mjs": query, word: "苹果", "query.json": JSON.stringify(schema), ...extra });
+  const app = await put("app/jr.yaml", {
+    name: "reader", version: "1.0.0", description: "读者", plugins: { dict: origin, local: "./local/jr.yaml" },
+  });
+  await put("app/local/jr.yaml", { name: "local", exports: { actions: { noop: "./noop.mjs" } } });
+  await put("app/local/noop.mjs", "export default () => 0;\n");
+  await manageProject("install", {}, app);
+  return { app, origin, file, put, home };
+}
+
+test("移动发行依赖快照后仍用原锁定的动作和资源，不需要发行源或作者缓存", async t => {
+  const { app, file, put, home } = await fixture(t);
+  const source = "export default () => 'ok';\n";
+  const entry = { sha256: hash("sha256", source) };
+  await put("jr/build.json", {
+    files: { "just-run.min.mjs": entry }, resources: { "install.mjs": entry, "app-start.mjs": entry },
+  });
+  for (const name of ["just-run.min.mjs", "install.mjs", "app-start.mjs"]) await put("jr/" + name, source);
+  const lock = await readFile(file("app/jr.lock"));
+  const author = await readFile(app);
+  await rename(file("feed"), file("hidden"));
+  await mkdir(file("stage"));
+  await collectBundle(file("stage"), { project: file("app"), jr: file("jr") });
+  assert.deepEqual(await readFile(file("app/jr.lock")), lock);
+  assert.deepEqual(await readFile(app), author);
+  await rename(file("app"), file("old-author"));
+  await rename(home, file("old-cache"));
+  await rename(file("stage"), file("installed"));
+
+  const project = await readProjectDefinition(file("installed/project/jr.yaml"));
+  assert.equal(project.description, "读者");
+  assert.equal(project.refs.local, "./local/jr.yaml");
+  assert.match(String(project.refs.dict), /^\.\/\.jr-releases\/.+\/jr\.yaml$/);
+  const selected = await selectProject(project.file, "dict", project.refs.dict);
+  const provider = await readProjectDefinition(selected.file);
+  assert.equal(provider.version, "1.2.3");
+  assert.equal(provider.defaultAction, "query");
+  assert.equal(provider.doc.defaultService, "reading");
+  assert.deepEqual(provider.actions.query, { module: "./lookup.mjs#lookup", schema: "./query.json" });
+  assert(object(provider.doc.exports));
+  assert.deepEqual(provider.doc.exports.services, { reading: service });
+  assert.deepEqual(provider.doc.settings, settings);
+  assert.deepEqual(new Set(provider.doc.resources as string[]), new Set(["word", "query.json"]));
+  const metadata = JSON.parse(await readFile(join(dirname(provider.file), "release.json"), "utf8"));
+  assert.deepEqual(metadata, {
+    name: "dictionary", version: "1.2.3", platform: "default",
+    files: { "lookup.mjs": hash("sha256", query), "query.json": hash("sha256", JSON.stringify(schema)), word: hash("sha256", "苹果") },
+  });
+  assert.match(String(provider.refs.engine), /^\.\/\.dependencies\/.+\/jr\.yaml$/);
+  const engine = await selectProject(provider.file, "engine", provider.refs.engine);
+  assert.equal((await readProjectDefinition(engine.file)).version, "2.0.0");
+  for (const manifest of [project, provider, { file: engine.file }]) {
+    const bytes = await readFile(manifest.file, "utf8");
+    for (const origin of [file("feed"), "origin/", "../child/jr.yaml", home]) assert.ok(!bytes.includes(origin), origin);
+    await assert.rejects(readFile(join(dirname(manifest.file), "jr.lock")), { code: "ENOENT" });
+  }
+
+  const request = await put("outside/lookup.yaml", "run: {$dict.query: apple}\n");
+  const result = execFileSync(process.execPath, [
+    join(import.meta.dirname, "../../src/cli.ts"), "run", "--project", file("installed/project"), request,
+  ], {
+    cwd: file("outside"), env: { ...process.env, JR_INVOKED_AS: "global-jr", PATH: "" }, encoding: "utf8", stdio: "pipe",
+  });
+  assert.deepEqual(JSON.parse(result), [{ id: "default", result: "苹果" }]);
+});
+
+test("根锁条目与 package 或其他发行来源冲突时拒绝交付", async t => {
+  const { app, file } = await fixture(t);
+  for (const [dict, reason] of [
+    [{ package: "dictionary" }, /未声明或冲突的发行依赖 dict/],
+    [file("other/jr.yaml"), /dict：来源已变化/],
+  ] as const) {
+    await writeFile(app, JSON.stringify({ plugins: { dict } }));
+    await assert.rejects(projectReleases(file("app"), file("stage")), reason);
+  }
+});
+
+test("根声明改写后仍保留原发行地址的，须显式改为直接声明", async t => {
+  const { app, file, origin } = await fixture(t);
+  await writeFile(app, JSON.stringify({ defs: { provider: origin }, plugins: { dict: "$/defs/provider" } }));
+  await assert.rejects(projectReleases(file("app"), file("stage")), /仍保留发行来源/);
+});
+
+test("不接受缺失的缓存锁，也不从原发行源或内容仓补齐制品", async t => {
+  const { app, file } = await fixture(t);
+  const root = await readProjectDefinition(app);
+  const { file: installed } = await selectProject(app, "dict", root.refs.dict);
+  const provider = await readProjectDefinition(installed);
+  const child = await selectProject(installed, "engine", provider.refs.engine);
+  const childArtifact = join(dirname(child.file), "engine.mjs");
+  await unlink(childArtifact);
+  await assert.rejects(projectReleases(file("app"), file("missing")), /engine\.mjs 缺失/);
+  // 替换目录项，不修改与内容仓共享的 inode。
+  await writeFile(childArtifact, "changed", { flag: "wx" });
+  await assert.rejects(projectReleases(file("app"), file("changed")), /engine\.mjs 摘要不符/);
+  await unlink(childArtifact);
+  await writeFile(childArtifact, "export default () => 'engine';\n", { flag: "wx" });
+  await unlink(join(dirname(installed), "jr.lock"));
+  await assert.rejects(projectReleases(file("app"), file("lock-missing")), /jr\.lock 缺失或内容不符/);
+});
+
+test("发行制品不能占用生成的快照记录或子依赖目录", async t => {
+  for (const path of ["Release.json", ".dependencies/" + hash("sha256", "engine") + "/words"]) {
+    await t.test(path, async t => {
+      const { file } = await fixture(t, { [path]: "conflicting artifact" });
+      await assert.rejects(projectReleases(file("app"), file("stage")), /制品路径(?:重复|冲突)/);
+    });
+  }
+});

@@ -9,12 +9,13 @@ import type { ResourceMap } from "../plugins/build/resources.ts";
 import { readDocument } from "../src/config.ts";
 import { readProjectDefinition } from "../src/manifest.ts";
 import { object } from "../src/model.ts";
+import { settingsPackage } from "./pack-settings.ts";
 
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
   "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
-  "plugins/settings/README.md",
   "docs/installation/start.md", "docs/installation/commands.md", "docs/installation/dependencies.md", "docs/installation/releases.md",
+  "plugins/settings/README.md", "plugins/settings/providers.md",
   "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",
   "docs/execution/overview.md", "docs/execution/requests.md", "docs/execution/inputs.md", "docs/execution/scheduling.md",
   "docs/plugins/binding.md", "docs/plugins/contracts.md", "docs/plugins/runtime.md", "docs/plugins/usage.md",
@@ -92,12 +93,11 @@ async function bundledActions(dir: string, version: string, names?: string[]) {
 }
 
 // Node 入口可独立复制，不依赖 JR 命令树或源码环境。
-async function bundledSettings() {
-  await using stage = await mkdtempDisposable(join(tmpdir(), "jr-settings-"));
-  const entry = "plugins/settings/index.ts";
-  const settings = join(stage.path, "index.mjs");
-  await compile(repository, join(repository, entry), settings, entry);
-  return { content: await readFile(settings, "utf8") };
+async function standalone(entry: string) {
+  await using stage = await mkdtempDisposable(join(tmpdir(), "jr-entry-"));
+  const target = join(stage.path, "index.mjs");
+  await compile(repository, join(repository, entry), target, entry);
+  return { content: await readFile(target, "utf8") };
 }
 
 export async function prepare({ version }: { version: string }) {
@@ -120,7 +120,9 @@ export async function prepare({ version }: { version: string }) {
   cli.delete("resources");
   return documents("", guides, {
     ...Object.fromEntries(files.map(file => [file, "./" + file])),
-    "plugins/settings/index.mjs": await bundledSettings(),
+    "plugins/settings/index.mjs": await standalone("plugins/settings/index.ts"),
+    ...await settingsPackage(version),
+    "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
     [manifest]: { content: cli.toString() },
     ...await bundledActions("plugins/just-run/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),

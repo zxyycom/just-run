@@ -19,6 +19,8 @@ bun run just-run --help
 bun run just-run run --help
 ```
 
+根依赖包含 Settings 源码链接，恢复后可直接运行媒体和对象存储的 Node 集成测试。要在源码仓内打包单个插件，先恢复根依赖，再在插件目录运行 `pnpm install --frozen-lockfile`，例如 `pnpm --dir plugins/image-kit install --frozen-lockfile`。插件自己的 `pnpm-workspace.yaml` 让源码开发使用同一个 Settings 源码链接；`pack` 制品不携带这个覆盖，仍声明普通版本依赖。
+
 确认第一条帮助列出 JR 命令，第二条显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./src/cli.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
 
 ## 跨仓协作

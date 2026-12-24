@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFile, mkdir, mkdtempDisposable, rename, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import manifest from "../../packages/settings/package.json" with { type: "json" };
+import { build } from "../../plugins/build/index.ts";
+import { settingsPackage } from "../../scripts/pack-settings.ts";
+
+test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立命令", async () => {
+  await using lab = await mkdtempDisposable(join(tmpdir(), "jr-settings-node-"));
+  const cwd = join(lab.path, "author");
+  const modules = join(cwd, "node_modules");
+  const files = await settingsPackage("1.2.3");
+  const published = JSON.parse(files["packages/settings/package.json"].content);
+  assert.equal(published.name, "@just-run/settings");
+  assert.equal(published.version, "1.2.3");
+  assert.deepEqual(published.dependencies, manifest.dependencies);
+
+  const packageDir = join(modules, published.name);
+  for (const [name, { content }] of Object.entries(files)) {
+    assert.ok(name.startsWith("packages/settings/"));
+    const file = join(packageDir, name.slice("packages/settings/".length));
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, content);
+  }
+  // 复用已安装的运行依赖，直接消费和下游构建使用同一份生成的包。
+  const dependencies = Object.keys(manifest.dependencies);
+  for (const name of dependencies) {
+    const source = dirname(fileURLToPath(import.meta.resolve(name + "/package.json")));
+    const target = join(modules, name);
+    await mkdir(dirname(target), { recursive: true });
+    await symlink(source, target, "junction");
+  }
+  const home = join(lab.path, "home");
+  const config = join(home, ".config/jr/settings/fixture");
+  await mkdir(config, { recursive: true });
+  await writeFile(join(config, "settings.yaml"), "quality: 67\n");
+
+  const env = { HOME: home, USERPROFILE: home, JR_HOME: join(lab.path, "jr"), SystemRoot: process.env.SystemRoot };
+  const consumer = "settings-consumer.mts";
+  const entry = "settings-command.mts";
+  for (const file of [consumer, entry]) await copyFile(join(import.meta.dirname, file), join(cwd, file));
+  execFileSync(process.execPath, [consumer], { cwd, env, timeout: 15_000 });
+
+  const tsc = join(dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "bin/tsc");
+  const typeRoots = fileURLToPath(new URL("../../node_modules/@types", import.meta.url));
+  execFileSync(process.execPath, [
+    tsc, "--ignoreConfig", "--noEmit", "--strict", "--module", "NodeNext",
+    "--target", "ES2024", "--allowImportingTsExtensions", "--types", "node", "--typeRoots", typeRoots, consumer,
+  ], { cwd, env, timeout: 15_000, stdio: "inherit" });
+
+  const project = join(cwd, "jr.yaml");
+  const out = join(lab.path, "dist");
+  await writeFile(project, JSON.stringify({ exports: { cli: { read: { call: "./" + entry } } } }));
+  await build({ file: project, args: [out] });
+  await rename(cwd, join(lab.path, "retired-author"));
+  const result = execFileSync(process.execPath, ["read.mjs"], { cwd: out, env, encoding: "utf8", timeout: 15_000 });
+  assert.deepEqual(JSON.parse(result), { quality: 67, source: "user" });
+});

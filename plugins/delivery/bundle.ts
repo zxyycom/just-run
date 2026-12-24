@@ -240,7 +240,7 @@ export async function collectBundle(stage: string, options: BundleOptions) {
       }
     }
     if (node) {
-      const tables = await installNode(target, work, node.pkg, node.workspace);
+      const tables = await installNode(target, work, node);
       for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, tables);
       for (const [file, names] of packageRefs) {
         for (const name of names) await resolvePackageProject(join(target, relative(project, file)), name, tables);

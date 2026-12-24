@@ -16,6 +16,7 @@ import { pnpmVersion } from "../../src/pnpm-state.ts";
 import { deliveryPath } from "./archive.ts";
 
 const dependencyGroups = ["dependencies", "optionalDependencies", "devDependencies"] as const;
+const ignoredOptionalKey = "ignoredOptionalDependencies";
 type Tarball = { name: string; spec: string; version?: string };
 
 async function sourceFile(root: string, file: string) {
@@ -26,6 +27,19 @@ async function sourceFile(root: string, file: string) {
 function installScripts(pkg: Record<string, unknown>) {
   const scripts = pkg.scripts;
   return object(scripts) && ["preinstall", "install", "postinstall", "pnpm:devPreinstall"].some(k => Object.hasOwn(scripts, k));
+}
+
+function ignoredOptionalNames(value: unknown, at: string) {
+  if (value === undefined) return [];
+  const field = at + " " + ignoredOptionalKey;
+  if (!Array.isArray(value)) throw new Error(field + "：需要包名数组");
+  return value.map((name: unknown) => packageName(name, field));
+}
+
+function omitsOptional(pkg: Record<string, unknown>, group: string, name: string, ignored: ReadonlySet<string>) {
+  // pnpm 以 optionalDependencies 为准，也移除 dependencies 中被同名可选声明覆盖的项。
+  return ignored.has(name) && (group === "optionalDependencies"
+    || group === "dependencies" && object(pkg.optionalDependencies) && Object.hasOwn(pkg.optionalDependencies, name));
 }
 
 // tgz 必须来自明确登记的源。写入的是核对过摘要的同一份字节，而不是再复制一次源路径。
@@ -75,7 +89,7 @@ async function copyLockedTarballs(project: string, target: string, entries: Map<
 }
 
 function checkLockReferences(lock: Record<string, unknown>, importer: Record<string, unknown>, packages: Record<string, unknown>,
-  tarballs: Map<string, Tarball>) {
+  tarballs: Map<string, Tarball>, ignored: ReadonlySet<string>) {
   const snapshots = lock.snapshots ?? {};
   if (!object(snapshots)) throw new Error("pnpm-lock.yaml snapshots：需要对象");
   for (const [table, imported] of [[importer, true], ...Object.values(snapshots).map(snapshot => [snapshot, false] as const)] as const) {
@@ -85,6 +99,9 @@ function checkLockReferences(lock: Record<string, unknown>, importer: Record<str
       const deps = table[group];
       if (!object(deps)) throw new Error("pnpm-lock.yaml " + group + "：需要对象");
       for (const [name, entry] of Object.entries(deps)) {
+        if (group === "optionalDependencies" && ignored.has(name)) {
+          throw new Error("pnpm-lock.yaml " + group + "：仍锁定了已忽略的 " + name + "，请在消费项目重新生成锁");
+        }
         const version = imported && object(entry) ? entry.version : entry;
         if (typeof version !== "string" || /^[./\\]/.test(version) || /(?:^|[(@])(?:link|workspace|portal|https?|git|github):/i.test(version)) {
           throw new Error("pnpm-lock.yaml " + name + "：锁不能引用外部链接、目录或非包版本");
@@ -131,20 +148,33 @@ export async function prepareNode(project: string, target: string) {
   const importer = lock.importers["."];
   const entries = new Map<string, Tarball>();
 
-  // 仅接受 JR 随版精确版本覆盖，不允许其他工作区选项参与安装。
+  // 只允许随版覆盖和按精确包名省略可选依赖。
   const workspaceFile = join(project, "pnpm-workspace.yaml");
   const workspace = await lstat(workspaceFile).catch(absent);
+  let workspaceConfig: Record<string, unknown> | undefined;
   if (workspace) {
     await sourceFile(project, workspaceFile);
     const value: unknown = parse(await readFile(workspaceFile, "utf8"));
-    if (!object(value) || Object.keys(value).some(k => k !== "overrides") || !object(value.overrides)) {
-      throw new Error("pnpm-workspace.yaml：只支持随版包的 overrides，不支持工作区配置");
+    if (!object(value) || Object.keys(value).length === 0
+      || Object.keys(value).some(k => k !== "overrides" && k !== ignoredOptionalKey)) {
+      throw new Error("pnpm-workspace.yaml：只支持随版包的 overrides 和 " + ignoredOptionalKey + "，不支持其他工作区配置");
     }
+    workspaceConfig = value;
+  }
+  const names = ignoredOptionalNames(workspaceConfig?.[ignoredOptionalKey], "pnpm-workspace.yaml").sort();
+  const lockedNames = ignoredOptionalNames(lock[ignoredOptionalKey], "pnpm-lock.yaml").sort();
+  if (names.length !== lockedNames.length || names.some((name, index) => name !== lockedNames[index])) {
+    throw new Error("pnpm-lock.yaml：" + ignoredOptionalKey + " 与 pnpm-workspace.yaml 不符，请在消费项目重新生成锁");
+  }
+  const ignored = new Set(names);
+  const overrides = workspaceConfig?.overrides;
+  if (overrides !== undefined) {
+    if (!object(overrides)) throw new Error("pnpm-workspace.yaml overrides：需要对象");
     const lockOverrides = lock.overrides;
-    if (!object(lockOverrides) || Object.keys(lockOverrides).length !== Object.keys(value.overrides).length) {
+    if (!object(lockOverrides) || Object.keys(lockOverrides).length !== Object.keys(overrides).length) {
       throw new Error("pnpm-lock.yaml：随版包覆盖与工作区配置不符");
     }
-    for (const [selector, requested] of Object.entries(value.overrides)) {
+    for (const [selector, requested] of Object.entries(overrides)) {
       // 安装端将覆盖限制到请求它的父包。多个消费方可以共用同一份锁定制品。
       const prefix = selector.indexOf(">");
       if (prefix !== -1) {
@@ -169,12 +199,12 @@ export async function prepareNode(project: string, target: string) {
       }
       entries.set(id, { name, spec, version });
     }
-    await writeFile(join(target, "pnpm-workspace.yaml"), stringify(value), { flag: "wx" });
   } else if (lock.overrides !== undefined) {
-    throw new Error("pnpm-lock.yaml：缺少锁定覆盖所用的 pnpm-workspace.yaml");
+    throw new Error("pnpm-lock.yaml：缺少锁定覆盖所用的 pnpm-workspace.yaml overrides");
   }
+  if (workspaceConfig) await writeFile(join(target, "pnpm-workspace.yaml"), stringify(workspaceConfig), { flag: "wx" });
 
-  let rewritten = false;
+  let packageRewritten = false, lockRewritten = false;
   for (const key of [...dependencyGroups, "peerDependencies"]) {
     const deps = pkg[key];
     if (deps === undefined) continue;
@@ -189,6 +219,12 @@ export async function prepareNode(project: string, target: string) {
         continue;
       }
       const path = tarballPath(project, value, at);
+      const relativeSpec = isAbsolute(value.slice("file:".length)) ? "file:./" + path : undefined;
+      if (relativeSpec) {
+        deps[name] = relativeSpec;
+        packageRewritten = true;
+      }
+      if (omitsOptional(pkg, key, name, ignored)) continue;
       const spec = "file:" + path;
       const group = importer[key], item = object(group) ? group[name] : undefined;
       if (!object(item) || item.specifier !== value || typeof item.version !== "string"
@@ -196,22 +232,22 @@ export async function prepareNode(project: string, target: string) {
         throw new Error(at + "：本地 tarball 声明、位置与锁不符");
       }
       entries.set(name + "@" + spec, { name, spec });
-      if (isAbsolute(value.slice("file:".length))) {
+      if (relativeSpec) {
         // 锁的 package 与 snapshot 仍指向原相对位置，只同步改写 importer 的请求。
-        deps[name] = item.specifier = "file:./" + path;
-        rewritten = true;
+        item.specifier = relativeSpec;
+        lockRewritten = true;
       }
     }
   }
-  checkLockReferences(lock, importer, packages, entries);
+  checkLockReferences(lock, importer, packages, entries, ignored);
   const tarballs = await copyLockedTarballs(project, target, entries, packages);
-  await writeFile(join(target, "package.json"), rewritten ? JSON.stringify(pkg, null, 2) + "\n" : rawPackage, { flag: "wx" });
-  await writeFile(join(target, "pnpm-lock.yaml"), rewritten ? stringify(lock) : rawLock, { flag: "wx" });
-  return { pkg, workspace: !!workspace, tarballs };
+  await writeFile(join(target, "package.json"), packageRewritten ? JSON.stringify(pkg, null, 2) + "\n" : rawPackage, { flag: "wx" });
+  await writeFile(join(target, "pnpm-lock.yaml"), lockRewritten ? stringify(lock) : rawLock, { flag: "wx" });
+  return { pkg, workspace: !!workspace, tarballs, ignored };
 }
 
 // 安装在独占暂存区；不执行安装脚本、项目钩子或包管理器换版。
-export async function installNode(root: string, config: string, pkg: Record<string, unknown>, workspace: boolean) {
+export async function installNode(root: string, config: string, { pkg, workspace, ignored }: Awaited<ReturnType<typeof prepareNode>>) {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
     if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
@@ -261,7 +297,9 @@ export async function installNode(root: string, config: string, pkg: Record<stri
   const tables: PackageTables = new Map();
   for (const key of ["dependencies", "optionalDependencies"]) {
     const deps = pkg[key];
-    if (object(deps)) for (const name of Object.keys(deps)) await resolvePackage(join(root, "jr.yaml"), name, tables);
+    if (object(deps)) for (const name of Object.keys(deps)) {
+      if (!omitsOptional(pkg, key, name, ignored)) await resolvePackage(join(root, "jr.yaml"), name, tables);
+    }
   }
   for (const folder of await readdir(virtual).catch(absent) ?? []) {
     const modules = join(virtual, folder, "node_modules");
@@ -285,6 +323,7 @@ export async function installNode(root: string, config: string, pkg: Record<stri
           if (deps === undefined) continue;
           if (!object(deps)) throw new Error(file + "：依赖清单无效");
           for (const name of Object.keys(deps)) {
+            if (omitsOptional(data, key, name, ignored)) continue;
             const peerMeta = object(data.peerDependenciesMeta) ? data.peerDependenciesMeta[name] : undefined;
             if (key === "peerDependencies" && object(peerMeta) && peerMeta.optional === true) continue;
             await resolvePackage(file, name, tables);

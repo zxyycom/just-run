@@ -208,7 +208,7 @@ test("随版包准备核对锁、允许的配置及原件摘要", async () => {
       // 分支都在调用包管理器前决定，不需要 pnpm 或缓存。
       const pending = prepareNode(f.project, f.stage);
       if (kind === "missing") await assert.rejects(pending, { code: "ENOENT" });
-      else await assert.rejects(pending, { changed: /摘要不符/, workspace: /不支持工作区配置/, source: /覆盖只能引用/ }[kind]);
+      else await assert.rejects(pending, { changed: /摘要不符/, workspace: /不支持其他工作区配置/, source: /覆盖只能引用/ }[kind]);
     } finally { await rm(f.root, { recursive: true, force: true }); }
   }
 });
@@ -230,6 +230,52 @@ test("只取锁中仍在使用且明确声明的 tgz", async () => {
     await mkdir(target);
     await writeFile(lockFile, stringify({ ...lock, snapshots: { "parent@1.0.0": { dependencies: { tool: "file:tool.tgz" } } } }));
     await assert.rejects(prepareNode(f.project, target), /tool：锁引用未声明的本地包/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("按明确包名省略可选依赖，配置必须与锁一致且锁不能保留已省略的可选边", async t => {
+  const names = ["@example/optional", "provider"];
+  const field = "ignoredOptionalDependencies";
+  const cases = [
+    { label: "通配符", config: ["@example/*"], locked: names, error: /pnpm-workspace.yaml ignoredOptionalDependencies：需要包名/ },
+    { label: "非数组", config: "provider", locked: names, error: /pnpm-workspace.yaml ignoredOptionalDependencies：需要包名数组/ },
+    { label: "锁中非数组", config: names, locked: null, error: /pnpm-lock.yaml ignoredOptionalDependencies：需要包名数组/ },
+    { label: "名单失配", config: names, locked: ["provider"], error: /ignoredOptionalDependencies 与 pnpm-workspace.yaml 不符/ },
+    { label: "仅锁有名单", config: undefined, locked: names, error: /ignoredOptionalDependencies 与 pnpm-workspace.yaml 不符/ },
+    { label: "仅配置有名单", config: names, locked: undefined, error: /ignoredOptionalDependencies 与 pnpm-workspace.yaml 不符/ },
+    { label: "锁含已省略的边", config: names, locked: names, stale: true, error: /仍锁定了已忽略的 @example\/optional/ },
+  ];
+  for (const { label, config, locked, stale, error } of cases) {
+    await t.test(label, async () => {
+      const f = await fixture();
+      try {
+        await writeFile(join(f.project, "package.json"), '{"name":"sample"}');
+        if (config !== undefined) await writeFile(join(f.project, "pnpm-workspace.yaml"), stringify({ [field]: config }));
+        await writeFile(join(f.project, "pnpm-lock.yaml"), stringify({
+          lockfileVersion: "9.0", importers: { ".": {} }, [field]: locked,
+          ...(stale ? { snapshots: { "parent@1.0.0": { optionalDependencies: { "@example/optional": "1.0.0" } } } } : {}),
+        }));
+        await assert.rejects(prepareNode(f.project, f.stage), error);
+      } finally { await rm(f.root, { recursive: true, force: true }); }
+    });
+  }
+});
+
+test("仅配置可选包忽略名单时，不需要已省略的本地压缩包", async () => {
+  const f = await fixture();
+  try {
+    const workspace = { ignoredOptionalDependencies: ["@example/optional"] };
+    const lock = stringify({ lockfileVersion: "9.0", importers: { ".": {} }, ...workspace });
+    await writeFile(join(f.project, "package.json"), JSON.stringify({
+      name: "sample", optionalDependencies: { "@example/optional": "file:" + join(f.project, "omitted.tgz") },
+    }));
+    await writeFile(join(f.project, "pnpm-lock.yaml"), lock);
+    await writeFile(join(f.project, "pnpm-workspace.yaml"), stringify(workspace));
+    const prepared = await prepareNode(f.project, f.stage);
+    assert.deepEqual([...prepared.tarballs], []);
+    assert.deepEqual(parse(await readFile(join(f.stage, "pnpm-workspace.yaml"), "utf8")), workspace);
+    assert.equal(await readFile(join(f.stage, "pnpm-lock.yaml"), "utf8"), lock);
+    assert.equal(JSON.parse(await readFile(join(f.stage, "package.json"), "utf8")).optionalDependencies["@example/optional"], "file:./omitted.tgz");
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 

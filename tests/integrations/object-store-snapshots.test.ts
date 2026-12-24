@@ -31,8 +31,8 @@ test("批内小件共享内存预算，溢出快照保留跨块尾部和核验�
   const temp = join(root, "temp");
   await mkdir(temp);
   setTemp(t, temp);
-  const small = Buffer.alloc(5 * mib, 1);
-  const large = Buffer.alloc(5 * mib + 3, 2);
+  const small = Buffer.alloc(4 * mib, 1);
+  const large = Buffer.alloc(4 * mib + 6, 2);
   Buffer.from("89504e470d0a1a0a", "hex").copy(large);
   large.write("IHDR", 12);
   // IEND 横跨最后两次读取；文件仍小于单个内存预算。
@@ -40,7 +40,8 @@ test("批内小件共享内存预算，溢出快照保留跨块尾部和核验�
   await writeFile(join(root, "a"), small);
   await writeFile(join(root, "b"), large);
   await writeFile(join(root, "c"), large);
-  const limits = { maxBytes: large.length, maxFiles: 4, maxBatchBytes: small.length + large.length };
+  // 允许暂存不同路径上的重复件，观察它是否在移交批次前释放。
+  const limits = { maxBytes: large.length, maxFiles: 4, maxBatchBytes: small.length + 2 * large.length };
   {
     await using batch = await localPaths(["a", "b", "c", "b"], root, undefined, limits);
     const a = digest(small);
@@ -52,22 +53,21 @@ test("批内小件共享内存预算，溢出快照保留跨块尾部和核验�
     assert.ok(memory && "bytes" in memory);
     assert.ok(disk && "file" in disk);
     assert.equal(disk.mediaType, "image/png");
-    const dirs = await readdir(temp);
-    assert.equal(dirs.length, 1);
-    assert.equal((await readdir(join(temp, dirs[0]))).length, 1);
+    assert.equal((await readdir(temp, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).length, 1);
     await writeFile(join(root, "a"), Buffer.from("changed"));
     await writeFile(join(root, "b"), Buffer.from("changed"));
-    assert.deepEqual(memory.bytes, small);
-    assert.deepEqual(await readFile(disk.file), large);
+    assert.equal(digest(memory.bytes), a);
+    assert.equal(digest(await readFile(disk.file)), b);
   }
   assert.deepEqual(await readdir(temp), []);
   large.write("X", large.length - 8);
   await writeFile(join(root, "a"), small);
   await writeFile(join(root, "b"), large);
-  await assert.rejects(preparePaths(["a", "b", "missing"], root, undefined, limits),
+  const exact = { ...limits, maxBatchBytes: small.length + large.length };
+  await assert.rejects(preparePaths(["a", "c", "missing"], root, undefined, exact),
     { constructor: FileInputError, message: /第 3 .*不可读/ });
   assert.deepEqual(await readdir(temp), []);
-  await using invalidTail = await localPaths(["a", "b"], root, undefined, limits);
+  await using invalidTail = await localPaths(["a", "b"], root, undefined, exact);
   assert.equal(invalidTail.unique.get(digest(large))?.mediaType, "application/octet-stream");
 });
 
@@ -104,7 +104,7 @@ test("拒绝指向根目录外的路径，不误拒根目录内的目录链接",
   assert.deepEqual(batch.order, [digest(sample), digest(sample)]);
 });
 
-test("部分写入会续写；中途取消保留原因、关闭快照并清理目录", async t => {
+test("落盘快照会续写短写，失败时关闭并清理", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-snapshot-cancel-"));
   const temp = join(dir.path, "temp");
   await mkdir(temp);
@@ -114,38 +114,58 @@ test("部分写入会续写；中途取消保留原因、关闭快照并清理�
   bytes.fill(1, 0, 73);
   await writeFile(file, bytes);
 
-  const probe = await open(file, "r");
-  const prototype: FileHandle = Object.getPrototypeOf(probe);
-  await probe.close();
-  const write: (buffer: Buffer, offset: number, length: number) => Promise<{ bytesWritten: number; buffer: Buffer }> = prototype.write;
-  const stop = new AbortController();
-  const reason = Error("中途取消");
-  let cancel = false;
-  let writesAfterCancel = 0;
-  let partial: { bytes: number; handle?: FileHandle } = { bytes: 0 };
-  t.mock.method(prototype, "write", async function (this: FileHandle, buffer: Buffer, offset: number, length: number) {
-    if (stop.signal.aborted) writesAfterCancel++;
-    if (partial.handle) return write.call(this, buffer, offset, length);
-    const result = await write.call(this, buffer, offset, Math.min(length, 73));
-    partial = { bytes: (await this.stat()).size, handle: this };
-    if (cancel) stop.abort(reason);
-    return result;
-  });
-
+  let prototype: FileHandle;
   {
-    await using batch = await localPaths(["large"], dir.path);
-    const item = batch.unique.get(digest(bytes));
-    assert.ok(item && "file" in item);
-    assert.deepEqual(await readFile(item.file), bytes);
-    assert.equal(partial.bytes, 73);
+    await using probe = await open(file, "r");
+    prototype = Object.getPrototypeOf(probe);
   }
-  assert.deepEqual(await readdir(temp), []);
+  const write: (buffer: Buffer, offset: number, length: number) => Promise<{ bytesWritten: number; buffer: Buffer }> = prototype.write;
+  const id = digest(bytes);
+  for (const scenario of ["取消", "磁盘写满", "短写后重试", "原件等长变更"] as const) {
+    await t.test(scenario, async t => {
+      const stop = new AbortController();
+      const reason = Error("中途取消");
+      let partial: { bytes: number; requested: number; handle: FileHandle } | undefined;
+      let writesAfterCancel = 0;
+      let diskFull = false;
+      t.mock.method(prototype, "write", async function (this: FileHandle, buffer: Buffer, offset: number, length: number) {
+        if (stop.signal.aborted) writesAfterCancel++;
+        if (!partial) {
+          const result = await write.call(this, buffer, offset, Math.min(length, 73));
+          partial = { bytes: (await this.stat()).size, requested: length, handle: this };
+          if (scenario === "取消") stop.abort(reason);
+          if (scenario === "原件等长变更") {
+            // 更改已读过的字节；摘要仍可能匹配旧内容，必须复核文件版本。
+            await using edit = await open(file, "r+");
+            await edit.writeFile(Buffer.of(0));
+            await edit.utimes(1, 1);
+          }
+          return result;
+        }
+        if (scenario === "磁盘写满") {
+          diskFull = true;
+          throw Object.assign(Error("fixture write failed"), { code: "ENOSPC" });
+        }
+        return write.call(this, buffer, offset, length);
+      });
 
-  cancel = true;
-  partial = { bytes: 0 };
-  await assert.rejects(preparePaths(["large"], dir.path, stop.signal), error => error === reason);
-  assert.equal(partial.bytes, 73);
-  assert.equal(writesAfterCancel, 0);
-  assert.equal(partial.handle?.fd, -1);
-  assert.deepEqual(await readdir(temp), []);
+      if (scenario === "短写后重试") {
+        await using batch = await localPaths(["large"], dir.path);
+        const item = batch.unique.get(id);
+        assert.ok(item && "file" in item);
+        assert.equal(digest(await readFile(item.file)), id);
+      } else if (scenario === "取消") {
+        await assert.rejects(preparePaths(["large"], dir.path, stop.signal), error => error === reason);
+        assert.equal(writesAfterCancel, 0);
+      } else if (scenario === "磁盘写满") {
+        await assert.rejects(preparePaths(["large"], dir.path), { constructor: FileInputError, message: /第 1 .*写入临时快照/ });
+        assert.ok(diskFull);
+      } else {
+        await assert.rejects(preparePaths(["large"], dir.path), { constructor: FileInputError, message: /第 1 .*核验期间发生变化/ });
+      }
+      assert.ok(partial && partial.bytes > 0 && partial.bytes < partial.requested);
+      assert.equal(partial.handle.fd, -1);
+      assert.deepEqual(await readdir(temp), []);
+    });
+  }
 });

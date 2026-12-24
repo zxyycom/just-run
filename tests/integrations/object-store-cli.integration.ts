@@ -97,7 +97,7 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
   });
 
   const target = destination(profile);
-  const batch = await localPaths(files.map(item => item.path), dir.path);
+  await using batch = await localPaths(files.map(item => item.path), dir.path);
   await prepareObjects(batch, { confirm: async () => expires() }, t.signal, target);
   const keys = files.map(item => target.prefix + "/" + target.scope + "/" + item.sha256.toLowerCase());
   const refs = files.map((item, i) => ({

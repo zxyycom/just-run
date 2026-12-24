@@ -248,8 +248,8 @@ test("提供方结果无效、抛错或取消时不回显、不用备用身份�
   const secret = "synthetic-private-marker";
   const ready = await selectObjectStore(undefined, context);
   // 先用模拟确认给签名反例准备有效本地回执，不让网络路径掩盖取值错误。
-  const receipt = await prepareObjects(await localPaths(["a"], dir.path), { confirm: async () => expires() },
-    t.signal, ready.target);
+  await using batch = await localPaths(["a"], dir.path);
+  const receipt = await prepareObjects(batch, { confirm: async () => expires() }, t.signal, ready.target);
   const rejected = (reason: RegExp) => (error: unknown) => {
     assert.ok(error instanceof Error && reason.test(error.message));
     assert.ok(!error.message.includes(secret) && error.cause === undefined);

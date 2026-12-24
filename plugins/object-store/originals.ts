@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, type Stats } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import { lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -24,9 +24,9 @@ export function identify(bytes: Buffer): ObjectInfo {
   return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, mediaType: mediaType(bytes) };
 }
 
-function unchanged(before: Stats, after: Stats) {
+function unchanged(before: BigIntStats, after: BigIntStats) {
   return after.isFile() && before.ino === after.ino && before.dev === after.dev && before.size === after.size
-    && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs;
+    && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs;
 }
 
 async function fileOperation<T>(operation: () => Promise<T>, diagnostic: string): Promise<T> {
@@ -50,15 +50,15 @@ async function readFile(path: string, i: number, remaining: { memoryBytes: numbe
   const snapshotError = `第 ${i + 1} 项无法写入临时快照，请核对系统临时目录的权限和可用空间`;
   const changed = `第 ${i + 1} 项原件在核验期间发生变化，请重试`;
   if (!localAbsolute(path)) throw new FileInputError(sourceError);
-  const stat = await fileOperation(() => lstat(path), sourceError);
-  const size = stat.size;
+  const stat = await fileOperation(() => lstat(path, { bigint: true }), sourceError);
   if (!stat.isFile()) throw new FileInputError(`第 ${i + 1} 项须为本机普通文件`);
+  const size = Number(stat.size);
   checkSize(size, limits);
   signal?.throwIfAborted();
   await using source = await openFile(path, readFlags, sourceError);
   const file = source.handle;
   // NOFOLLOW 约束末级；核对规范路径可以发现解析后仍存在的父目录替换。
-  if (!unchanged(stat, await fileOperation(() => file.stat(), sourceError))
+  if (!unchanged(stat, await fileOperation(() => file.stat({ bigint: true }), sourceError))
       || await fileOperation(() => realpath(path), sourceError) !== path) throw new FileInputError(changed);
   signal?.throwIfAborted();
   // 超出剩余总量的候选仍可能是重复内容，只计算摘要，不占快照空间。
@@ -98,8 +98,8 @@ async function readFile(path: string, i: number, remaining: { memoryBytes: numbe
     offset += bytesRead;
   }
   signal?.throwIfAborted();
-  if (!unchanged(stat, await fileOperation(() => file.stat(), sourceError))
-      || !unchanged(stat, await fileOperation(() => lstat(path), sourceError))
+  if (!unchanged(stat, await fileOperation(() => file.stat({ bigint: true }), sourceError))
+      || !unchanged(stat, await fileOperation(() => lstat(path, { bigint: true }), sourceError))
       || await fileOperation(() => realpath(path), sourceError) !== path) throw new FileInputError(changed);
   signal?.throwIfAborted();
   const info = { sha256: hash.digest("hex"), size };

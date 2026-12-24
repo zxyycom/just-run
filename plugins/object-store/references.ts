@@ -1,5 +1,5 @@
 import type { ObjectInfo } from "./originals.ts";
-import { checkCount, checkSize, checkTotal, defaultLimits, type Limits } from "./policy.ts";
+import { checkCount, checkSize, checkTotal, type Limits } from "./policy.ts";
 import { objectPath, type Target } from "./r2.ts";
 
 export type ObjectRef = ObjectInfo & { key: string };
@@ -48,13 +48,13 @@ export function checkedMetadata(items: ObjectInfo[], limits: Limits) {
 }
 
 // 只接受当前授权域能推导出的对象键，不把调用方给的路径交给签名器。
-export function references(input: unknown, target: Target & { policy?: Limits }, limits: Limits = target.policy ?? defaultLimits) {
+export function references(input: unknown, target: Target & { policy: Limits }) {
   if (!input || typeof input !== "object" || !("objects" in input)) throw Error("无效的对象清单");
   const items: unknown = input.objects;
   if (!Array.isArray(items)) throw Error("无效的对象清单");
   const count = items.length;
   if ("files" in input && input.files !== count) throw Error("无效的对象清单：files 与 objects 数量不符");
-  checkCount(count, limits);
+  checkCount(count, target.policy);
   const objects = Array.from({ length: count }, (_, i) => parseReference(items[i], target));
-  return { objects, ...checkedMetadata(objects, limits) };
+  return { objects, ...checkedMetadata(objects, target.policy) };
 }

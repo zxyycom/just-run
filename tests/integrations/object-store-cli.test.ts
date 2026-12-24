@@ -9,10 +9,24 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { createBlobs } from "../../src/blobs.ts";
 import { object } from "../../src/model.ts";
+import { check, prepare } from "../../plugins/object-store/actions.ts";
 import { prepareObjects } from "../../plugins/object-store/objects.ts";
 import { localBatch, localPaths } from "../../plugins/object-store/originals.ts";
 import { destination } from "../../plugins/object-store/settings.ts";
 import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
+
+test("已知批次超限时不取槽，整批由槽提供时只取一次再检查件数", async t => {
+  t.mock.property(process, "env", { ...binding, OBJECT_STORE_MAX_FILES: "1" });
+  const pair = [{ path: "first" }, { path: "second" }];
+  for (const action of [check, prepare]) {
+    const get = t.mock.fn(async () => pair);
+    const ctx = { signal: t.signal, get };
+    await assert.rejects(action({ files: pair }, ctx), /maxFiles=1/);
+    assert.equal(get.mock.callCount(), 0);
+    await assert.rejects(action({ files: { $source: {} } }, ctx), /maxFiles=1/);
+    assert.equal(get.mock.callCount(), 1);
+  }
+});
 
 test("JR 动作接受路径和托管内容引用；移走内容后按对象回执复查", async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "jr-object-flow-"));
@@ -44,7 +58,8 @@ test("JR 动作接受路径和托管内容引用；移走内容后按对象回�
   assert.deepEqual(await run("check", input), stats);
   // 以隔离索引模拟已确认的同域对象，执行端没有任何存储凭据。
   const target = destination(env);
-  await prepareObjects(await localPaths([digest], blobs), { confirm: async () => expires() }, t.signal, target);
+  await using originals = await localPaths([digest], blobs);
+  await prepareObjects(originals, { confirm: async () => expires() }, t.signal, target);
   const receipt = await run("prepare", input);
   const key = "files/" + target.scope + "/" + digest;
   const item = { key, sha256: digest, size: bytes.length, mediaType: "application/octet-stream" };

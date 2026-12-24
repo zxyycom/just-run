@@ -11,17 +11,17 @@ export type PolicyOptions = Partial<Limits> & { defaultTTL?: string; maxTTL?: st
 export class FileInputError extends Error {}
 
 export function checkCount(count: number, { maxFiles }: Limits) {
-  if (!count || count > maxFiles) throw new FileInputError(`每批需要 1–${maxFiles} 个文件（maxFiles=${maxFiles}，含重复位置）`);
+  if (!count) throw new FileInputError("每批至少需要一个文件");
+  if (count > maxFiles) throw new FileInputError(`本批有 ${count} 个位置（含重复项），超过 maxFiles=${maxFiles}，请分批`);
 }
 
 export function checkSize(size: number, { maxBytes }: Limits) {
-  if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes) {
-    throw new FileInputError(`单件 size 须为正整数且不超过 ${maxBytes} 字节（maxBytes=${maxBytes}）`);
-  }
+  if (!Number.isSafeInteger(size) || size < 1) throw new FileInputError("单件 size 须为正安全整数字节数");
+  if (size > maxBytes) throw new FileInputError(`单件 ${size} 字节，超过 maxBytes=${maxBytes}`);
 }
 
 export function checkTotal(bytes: number, { maxBatchBytes }: Limits) {
-  if (bytes > maxBatchBytes) throw new FileInputError(`去重后总量超过 ${maxBatchBytes} 字节（maxBatchBytes=${maxBatchBytes}），请分批`);
+  if (bytes > maxBatchBytes) throw new FileInputError(`去重后累计 ${bytes} 字节，超过 maxBatchBytes=${maxBatchBytes}，请分批`);
 }
 
 const seconds = new Map([["s", 1], ["m", 60], ["h", 3600], ["d", 86400]]);

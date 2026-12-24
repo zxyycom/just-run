@@ -30,12 +30,6 @@ importers:
       '@zxyycom/vibe-check':
         specifier: 0.0.5
         version: 0.0.5
-      aws4fetch:
-        specifier: 1.0.20
-        version: 1.0.20
-      magic-bytes.js:
-        specifier: 1.14.2
-        version: 1.14.2
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -240,9 +234,6 @@ packages:
     resolution: {integrity: sha512-XZ5apbzreCbXSKwPjJstu8R0zOi247w3XYwWxtwBXgpZrCyc1Ka7p9/xY0A9/diMewmHbEKz+FIraWaEWjlN5g==}
     engines: {node: '>=12'}
 
-  aws4fetch@1.0.20:
-    resolution: {integrity: sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g==}
-
   boundary@2.0.0:
     resolution: {integrity: sha512-rJKn5ooC9u8q13IMCrW0RSp31pxBCHE3y9V/tp3TdWSLf8Em3p6Di4NBpfzbJge9YjjFEsD0RtFEjtvHL5VyEA==}
 
@@ -440,9 +431,6 @@ packages:
 
   longest-streak@3.1.0:
     resolution: {integrity: sha512-9Ri+o0JYgehTaVBBDoMqIl8GXtbWg711O3srftcHhZ0dqnETqLaoIK0x17fUw9rFSlK/0NlsKe0Ahhyl5pXE2g==}
-
-  magic-bytes.js@1.14.2:
-    resolution: {integrity: sha512-DgMu63g91qfquJ970apWGSJ94+Y/Ez+t+pvz9rU4uwo+p8thDKEYoFFzhcZ8ONp4wDNdfR1chyeVWpaFzf5H1Q==}
 
   markdown-table@3.1.0:
     resolution: {integrity: sha512-xpeSCdM+B+6P3ncfgaB7FoDbtJ30xAe6Z18TGT7AgXJsHqCElCICZovQqdRMm7kHgpTyYv36EupqewoFFSB8vw==}
@@ -872,8 +860,6 @@ snapshots:
 
   ansi-regex@6.6.0: {}
 
-  aws4fetch@1.0.20: {}
-
   boundary@2.0.0: {}
 
   braces@3.0.3:
@@ -1037,8 +1023,6 @@ snapshots:
       commander: 8.3.0
 
   longest-streak@3.1.0: {}
-
-  magic-bytes.js@1.14.2: {}
 
   markdown-table@3.1.0: {}
 

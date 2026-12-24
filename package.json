@@ -9,7 +9,9 @@
     "build": "bun scripts/build.ts",
     "pack:runtime": "node scripts/pack-runtime.ts",
     "pack:metrics": "tsc -p packages/metrics/tsconfig.json && pnpm --dir packages/metrics pack --pack-destination dist",
-    "check": "tsc -p tsconfig.json",
+    "setup:dev": "node scripts/setup-development.ts default",
+    "setup:plugin": "node scripts/setup-development.ts plugin",
+    "check": "node scripts/check.ts",
     "gate": "node scripts/gate.ts",
     "docs": "node scripts/docs.ts",
     "change": "node .agents/skills/change-plan/scripts/change-plan.ts",
@@ -27,8 +29,6 @@
     "@types/node": "24.13.2",
     "@types/semver": "7.8.0",
     "@zxyycom/vibe-check": "0.0.5",
-    "aws4fetch": "1.0.20",
-    "magic-bytes.js": "1.14.2",
     "typescript": "7.0.2"
   }
 }

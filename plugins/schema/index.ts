@@ -214,7 +214,7 @@ const options = { ownProperties: true, addUsedSchema: false, allErrors: true };
 const meta = new Ajv(options);
 const validators = new WeakMap<object, ValidateFunction>();
 
-export function validator(value: Contract["schema"], location: string) {
+export function validator(value: Contract["schema"], location: string, { warnings = true } = {}) {
   if (value === undefined) return;
   if (typeof value === "boolean") return meta.compile(value);
   const prior = validators.get(value);
@@ -222,7 +222,7 @@ export function validator(value: Contract["schema"], location: string) {
   let check;
   try {
     meta.validateSchema(value, true);
-    check = new Ajv({ ...options, validateSchema: false }).compile(value);
+    check = new Ajv({ ...options, validateSchema: false, logger: warnings ? undefined : false }).compile(value);
   } catch (cause) {
     throw new Error(location + "：Schema 编译失败，" + (cause instanceof Error ? cause.message : "无效声明"), { cause });
   }

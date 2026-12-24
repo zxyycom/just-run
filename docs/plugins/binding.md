@@ -101,7 +101,7 @@ callbacks:
 | [命令树](../../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象，路径和 `-` 仍是字符串；[`argv: true`](../../plugins/cli/README.md#转交原始参数) 传 `{args: [...]}` |
 | `commands` 声明的作者命令 | `{file, args}`，即项目清单路径和参数数组 |
 
-例如[读取请求](../../examples/mdpeek/reader/read.yaml)把 `{$input: {}}` 放在 `$docs.read` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。
+例如 [mdpeek 读取组合](../../examples/mdpeek/README.md)把调用者传入的 `{file, depth}` 经 `{$input: {}}` 交给 `$docs.read` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。
 
 组合中的单个 `run` 返回根动作结果；`tasks` 或 `variants` 返回逐项结果数组。外层 `global-jr run` 仍把组合结果放在对应项的 `result` 中。在请求中调用组合动作时，内部动作沿用父运行时的额度、只读限制和显式键复用规则。交付独立制品时，先看[固定组合的适用范围](../distribution/composition.md#把固定组合打包成独立入口)。
 

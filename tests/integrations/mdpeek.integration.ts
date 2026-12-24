@@ -34,17 +34,20 @@ const env = {
   HOME: tmp.path, USERPROFILE: tmp.path, TMPDIR: tmp.path, TMP: tmp.path, TEMP: tmp.path,
 };
 
-function run(cwd: string, entry: string, ...args: string[]) {
-  // 在无 jr.yaml 的目录从普通 jr 启动。管理操作和显式项目请求使用全局入口。
-  const invocation = entry === cli && args[0] === "mdpeek" ? { ...env, JR_INVOKED_AS: "jr" } : env;
+function run(cwd: string, entry: string, args: string[], invocation = env) {
   const { error, status, stdout, stderr } = spawnSync(process.execPath, [entry, ...args],
     { cwd, env: invocation, encoding: "utf8", windowsHide: true, timeout: 30_000 });
   if (error) throw error;
   return { status, stdout, stderr };
 }
+// 在项目外测试普通 jr 的命令发现；管理和项目请求使用 global-jr。
+function mdpeek(...args: string[]) {
+  return run(outside, cli, ["mdpeek", ...args], { ...env, JR_INVOKED_AS: "jr" });
+}
+
 function jr(cwd: string, ...args: string[]): unknown {
-  const { status, stdout, stderr } = run(cwd, cli, ...args);
-  assert.equal(status, 0, stderr);
+  const { status, stdout, stderr } = run(cwd, cli, args);
+  assert.equal(status, 0, `${cwd}：global-jr ${args.join(" ")}\n${stderr}`);
   return JSON.parse(stdout);
 }
 
@@ -53,9 +56,7 @@ await cp(release, feed, { recursive: true });
 await cp(example, reader, { recursive: true });
 await cp(example, app, { recursive: true });
 await mkdir(outside);
-for (const cwd of [outside, app]) {
-  for (const file of ["a.md", "b.md"]) await copyFile(join(reader, file), join(cwd, file));
-}
+for (const file of ["a.md", "b.md"]) await copyFile(join(example, file), join(outside, file));
 await copyFile(resolve(process.argv[3]), join(tmp.path, "plugin.tgz"));
 await writeFile(join(app, "package.json"), JSON.stringify({ name: "reader", private: true }));
 const appManifest = await readDocument(join(app, "jr.yaml"));
@@ -69,17 +70,15 @@ jr(outside, "use", "mdpeek", "--source", "local");
 await rename(feed, join(tmp.path, "offline"));
 await rename(join(tmp.path, "plugin.tgz"), join(tmp.path, "offline.tgz"));
 
-const checked = await checkProjectExamples(await readProjectDefinition(join(reader, "jr.yaml")));
-assert(checked > 0, "使用项目缺少公开入口");
 const pkg: unknown = JSON.parse(await readFile(join(app, "node_modules/mdpeek/package.json"), "utf8"));
 assert(object(pkg) && object(pkg.bin) && typeof pkg.bin.mdpeek === "string");
 assert.equal(pkg.name, manifest.name);
 assert.equal(pkg.version, version);
 const original = join(app, "node_modules/mdpeek", pkg.bin.mdpeek);
 function compare(args: string[], code: number) {
-  const expected = run(outside, original, ...args);
+  const expected = run(outside, original, args);
   assert.equal(expected.status, code, expected.stderr);
-  assert.deepEqual(run(outside, cli, "mdpeek", ...args), expected);
+  assert.deepEqual(mdpeek(...args), expected);
   return expected;
 }
 compare(["--help"], 0);
@@ -116,39 +115,38 @@ await writeFile(join(app, "requests/a.md"), "请求目录不是读取根");
 await writeFile(join(app, "requests/examples.json"), JSON.stringify({ tasks: tasks.map(({ id, run }) => ({ id, run })) }));
 assert.deepEqual(jr(app, "run", "requests/examples.json"), tasks.map(({ id, expected }) => ({ id, result: expected })));
 
-async function request(cwd: string, data: unknown) {
-  await writeFile(join(cwd, "request.json"), JSON.stringify(data));
-  return jr(cwd, "run", "request.json");
-}
-for (const cwd of [reader, app]) {
-  assert.deepEqual(jr(cwd, "run", "sample.yaml"), [
-    { id: "direct", result: reading }, { id: "upstream", result: reading }, { id: "probe", result: layers },
-  ]);
-  await writeFile(join(cwd, "missing.json"), JSON.stringify({ run: { $read: { file: "missing.md" } } }));
-  const missing = run(cwd, cli, "run", "missing.json");
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /missing\.md/);
-}
-
 // 外层先取标题，内层用自己的文件和深度探测，回到外层才取限额。
 const left = { title: "入口", query, limit: 0 };
 const right = { title: "关联页", query: { file: "b.md", depth: 0 }, limit: 2 };
 const a = { title: "入口", result: { query, links: 1, reached: true }, limit: 0, fits: false };
 const b = { title: "关联页", result: { query: right.query, links: 0, reached: true }, limit: 2, fits: true };
-for (const cwd of [reader, app]) assert.deepEqual(await request(cwd, { tasks: [
-  { id: "a", run: { $review: left } }, { id: "b", run: { $review: right } },
-] }), [{ id: "a", result: a }, { id: "b", result: b }]);
-console.log("本地安装、直接与上游供值、读取检查报告、并发与嵌套取参通过");
+for (const cwd of [reader, app]) {
+  const checked = await checkProjectExamples(await readProjectDefinition(join(cwd, "jr.yaml")));
+  assert(checked > 0, cwd + "：使用项目缺少公开入口");
+  assert.deepEqual(jr(cwd, "run", "sample.yaml"), [
+    { id: "direct", result: reading }, { id: "upstream", result: reading }, { id: "probe", result: layers },
+  ]);
+  const request = join(cwd, "request.json");
+  await writeFile(request, JSON.stringify({ tasks: [
+    { id: "a", run: { $review: left } }, { id: "b", run: { $review: right } },
+  ] }));
+  assert.deepEqual(jr(cwd, "run", "request.json"), [{ id: "a", result: a }, { id: "b", result: b }]);
 
-await writeFile(join(reader, "a.md"), "修订\n[缺](missing.md)");
-const updated = await request(reader, { run: { $read: query } });
-assert(Array.isArray(updated) && object(updated[0]) && object(updated[0].result));
-assert.equal(updated[0].result.text, "修订\n[缺](missing.md)\n");
-assert.match(String(updated[0].result.diagnostics), /missing\.md.*不存在/);
-await writeFile(join(reader, "outside.json"), JSON.stringify({ run: { $read: { file: "../outside/a.md" } } }));
-const denied = run(reader, cli, "run", "outside.json");
-assert.equal(denied.status, 1);
-assert.match(denied.stderr, /越出读取根目录/);
+  for (const [file, reason] of [["missing.md", /missing\.md/], ["../outside/a.md", /越出读取根目录/]] as const) {
+    await writeFile(request, JSON.stringify({ run: { $read: { file } } }));
+    const denied = run(cwd, cli, ["run", "request.json"]);
+    assert.equal(denied.status, 1, cwd + "：" + file);
+    assert.match(denied.stderr, reason);
+  }
+  await writeFile(join(cwd, "a.md"), "修订\n[缺](missing.md)");
+  await writeFile(request, JSON.stringify({ run: { $read: query } }));
+  const updated = jr(cwd, "run", "request.json");
+  assert(Array.isArray(updated) && object(updated[0]) && object(updated[0].result));
+  assert.equal(updated[0].result.text, "修订\n[缺](missing.md)\n");
+  assert(typeof updated[0].result.diagnostics === "string");
+  assert.match(updated[0].result.diagnostics, /missing\.md.*不存在/);
+}
+console.log("两种制品的直接与上游供值、并发与嵌套取参、文件更新及读取边界检查通过");
 
 const windows = process.platform === "win32";
 const bin = join(home, "bin");
@@ -163,18 +161,19 @@ assert(tool.description.trim().length > 0);
 assert.deepEqual([tool.kind, tool.name, tool.project, tool.version], ["cli", "mdpeek", "mdpeek", version]);
 const info = jr(outside, "plugin", "info", tool.name);
 assert(object(info) && info.name === tool.name && object(info.example) && isStringArray(info.example.args));
-assert.deepEqual(run(outside, cli, info.name, ...info.example.args), probe);
+assert.deepEqual(mdpeek(...info.example.args), probe);
 
 jr(outside, "link", tool.name);
 assert(existsSync(link));
 const direct = spawnSync(windows ? process.env.ComSpec ?? "cmd.exe" : "mdpeek",
   windows ? ["/d", "/c", "mdpeek.cmd", "a.md", "--links", "1"] : ["a.md", "--links", "1"], {
     cwd: outside, encoding: "utf8", windowsHide: true, windowsVerbatimArguments: windows, timeout: 15_000,
-    env: { PATH: [bin, dirname(process.execPath), ...(windows ? [] : ["/usr/bin", "/bin"])].join(delimiter) },
+    env: { ...env, JR_INVOKED_AS: undefined,
+      PATH: [bin, dirname(process.execPath), ...(windows ? [] : ["/usr/bin", "/bin"])].join(delimiter) },
   });
 if (direct.error) throw direct.error;
 assert.deepEqual({ status: direct.status, stdout: direct.stdout, stderr: direct.stderr }, text);
 jr(outside, "unlink", tool.name);
 assert(!existsSync(link));
-assert.deepEqual(run(outside, cli, tool.name, "a.md", "--links", "1"), text);
+assert.deepEqual(mdpeek("a.md", "--links", "1"), text);
 console.log("项目外离线发现与帮助、默认无链接、显式链接和解除后调用通过");

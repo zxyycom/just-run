@@ -23,7 +23,7 @@
 
 ## 当前判断与下一步
 
-优先支持**单件上传回执**：它给出了预期长度和摘要，原件移走后仍可校验副本。`fetch-object-from-receipt` 拟先用现有配置支持 CLI 和显式传参的 Node 客户端。例如 `global-jr object fetch --profile work receipt.json ./copy.png` 是候选写法，当前没有此命令。`share-object-store-defaults` 引入[按配置创建的 Node 客户端](261224-plugin-settings.md#oss-的调用层次)时再复验。
+优先支持**单件上传回执**：它给出了预期长度和摘要，原件移走后仍可校验副本。`fetch-object-from-receipt` 拟沿用现有配置，覆盖 CLI、显式传参和[按配置创建的 Node 客户端](261224-plugin-settings.md#oss-的调用层次)。例如 `global-jr object fetch --profile work receipt.json ./copy.png` 是候选写法，当前没有此命令。
 
 - **读取权限**：按[存储配置](../../../plugins/object-store/README.md#选择存储配置)核对回执所属域，由[受信端](../decisions/261222-keep-r2-access-at-delivery.md)提供读权限。无需上传目录或写权限，缺件不补传。直接下载不向外输出链接，也不应要求对象剩余寿命足够签发完整的 15 分钟分享链接。
 - **本机交付**：调用方指定新路径，不从对象键或远端文件名推断。流式限制长度并核对摘要，通过后才交付，不覆盖已有目标。失败时只清理本次临时文件。

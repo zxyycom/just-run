@@ -32,7 +32,7 @@ exports:
     storage: store#cli/object
 ```
 
-`jr storage put sample.txt` 需要解析命令和读取默认配置。[JR 自带命令树解析](../../../plugins/cli/README.md)，不必再绑定一个 `cli` 插件。Node 目前可直接传参。`share-object-store-defaults` 拟让 Node 也能[按配置创建客户端](261224-plugin-settings.md#oss-的调用层次)，由默认入口带齐设置读取能力。两种 Node 用法都无需挂载命令。
+`jr storage put sample.txt` 需要解析命令和读取默认配置。[JR 自带命令树解析](../../../plugins/cli/README.md)，不必再绑定一个 `cli` 插件。Node 可直接传参，也可[按配置创建客户端](261224-plugin-settings.md#oss-的调用层次)，由默认入口带齐设置读取能力。两种 Node 用法都无需挂载命令。
 
 是否还要让只用动作的 `openProject` 避免加载命令解析模块，需单独判断。
 

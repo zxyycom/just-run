@@ -2,7 +2,7 @@
 title: 由 JR Settings 统一插件配置的读取与管理
 id: 261224-unify-plugin-settings
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-24T06:37:29Z
 purpose: 让用户按同一种方式管理不同插件的设置，插件作者只需声明业务需要
 background: 各插件自行设计配置文件和取值流程，会重复实现并让同一设置在不同入口产生不同结果

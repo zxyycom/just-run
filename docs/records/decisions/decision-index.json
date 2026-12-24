@@ -67,9 +67,15 @@
       "261223-keep-everyday-testing-lightweight": "sha256:0927a0c6cd50f081b9be80eef812bfd12315525e47932e26425d59718685ccc4",
       "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6",
       "261223-select-gate-tests-by-domain": "sha256:5c6219bf04d637d95ebaf3557bfa590f42f12bbb8f945da39489cbc70896d588",
+      "261224-deliver-settings-as-node-package": "sha256:e9ec71b8f3d53e2372536d66db2e7ae5e3fa7a00354a63090f9f2e5250ee115f",
       "261224-derive-settings-files-from-one-schema": "sha256:2d282177cd033474e557c18633b94dd1d6632183aa88c89fb433dfb9eee0c446",
+      "261224-discover-settings-by-plugin": "sha256:088255d03f868c2d0bf74988e639f0681a9ba98b2a51c7f1afcece176bfe924b",
+      "261224-install-from-sources-or-one-archive": "sha256:9dbb64c16db6082bef1d4435b0c314338a3e0ab2d1ba5105fe69efd7e4e1bb7d",
       "261224-keep-real-tools-as-optional-plugins": "sha256:998f165b46d83d10fac1cd6c94d151fd997cc4e2ae34c1c1c6c06c9b2c9bf800",
-      "261224-unify-plugin-settings": "sha256:132676fe8eb445fa9eb62d29e44702c96cf1e185408166e855024bbc7b51b098"
+      "261224-separate-jr-and-project-dependencies": "sha256:236890c3551441e8cd84328d7b69f446aabf88fcf634f33a6300f19ab12f1fe4",
+      "261224-share-settings-by-field": "sha256:beea16b5d5dd5ddd47cda1de2ea40b19cd34304aca380dfaab6faa6d3789540d",
+      "261224-unify-plugin-settings": "sha256:9bd2fb61ed827832567ff6a246c56ff578f69a140eff1e257e24810e612d2487",
+      "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1164,6 +1170,24 @@
       ],
       "relations": []
     },
+    "261224-deliver-settings-as-node-package": {
+      "name": "deliver-settings-as-node-package",
+      "sourcePath": "261224-deliver-settings-as-node-package.md",
+      "title": "以独立 Node 包交付 Settings 的运行能力",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T09:08:25Z",
+      "purpose": "插件作者显式导入 Settings 即可使用同一份设置声明，不必重复维护解析器的打包逻辑",
+      "background": "随仓相对导入不能直接交给独立插件包，逐个生成副本让六个插件同时承担同一份交付职责",
+      "decision": "Settings 作为默认插件随 JR 交付命令和同版本的 Node 包，业务入口显式导入，使用方按项目锁定依赖",
+      "tags": [
+        "node",
+        "plugins",
+        "project-delivery",
+        "settings"
+      ],
+      "relations": []
+    },
     "261224-derive-settings-files-from-one-schema": {
       "name": "derive-settings-files-from-one-schema",
       "sourcePath": "261224-derive-settings-files-from-one-schema.md",
@@ -1178,6 +1202,40 @@
         "plugins",
         "schema",
         "settings"
+      ],
+      "relations": []
+    },
+    "261224-discover-settings-by-plugin": {
+      "name": "discover-settings-by-plugin",
+      "sourcePath": "261224-discover-settings-by-plugin.md",
+      "title": "按插件声明发现设置",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T09:32:07Z",
+      "purpose": "插件只提供动作时也能管理设置，增删或改挂命令不改变设置的归属",
+      "background": "从命令列表找设置会漏掉没有命令的插件，还会把同一个插件的多个命令列为多份设置",
+      "decision": "按选定环境中插件的声明发现设置，命令挂载名只用于定位提供方，管理与共用字段使用同一组声明",
+      "tags": [
+        "discovery",
+        "plugins",
+        "settings"
+      ],
+      "relations": []
+    },
+    "261224-install-from-sources-or-one-archive": {
+      "name": "install-from-sources-or-one-archive",
+      "sourcePath": "261224-install-from-sources-or-one-archive.md",
+      "title": "在线安装与单包离线安装共用目录布局",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-24T10:04:04Z",
+      "purpose": "给定同一目标和版本，在有网和离线机器上获得相同的安装布局与运行入口",
+      "background": "项目可以同时依赖 JR 发行制品和 pnpm 包，离线机器只有兼容的 Node，不能再还原包源或缓存",
+      "decision": "用独立 Node 入口安装到指定目录，在线按 JR 发行清单和 pnpm 声明准备依赖，离线从一个压缩包取得全部受管文件",
+      "tags": [
+        "deployment",
+        "installation",
+        "project-delivery"
       ],
       "relations": []
     },
@@ -1198,12 +1256,45 @@
       ],
       "relations": []
     },
+    "261224-separate-jr-and-project-dependencies": {
+      "name": "separate-jr-and-project-dependencies",
+      "sourcePath": "261224-separate-jr-and-project-dependencies.md",
+      "title": "离线部署时分开 JR 发行版与项目依赖",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T09:54:56Z",
+      "purpose": "使用方能一次交付 JR 和项目，换机后仍从各自的目录加载选定的插件与依赖",
+      "background": "随版库与应用依赖可能同名不同版，混放会让项目的实际取用受 JR 的安装内容影响",
+      "decision": "部署包复用 JR 发行制品，分目录保存 JR 和项目，项目依赖按原锁组织并从项目内解析",
+      "tags": [
+        "deployment",
+        "just-run",
+        "project-delivery"
+      ],
+      "relations": []
+    },
+    "261224-share-settings-by-field": {
+      "name": "share-settings-by-field",
+      "sourcePath": "261224-share-settings-by-field.md",
+      "title": "插件按字段声明是否共用环境默认值",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T08:09:23Z",
+      "purpose": "让多个插件复用同一环境的默认值，同时保留各自的例外",
+      "background": "多个媒体插件可以使用同一个 Python 解释器，但同名字段未必含义相同",
+      "decision": "字段默认自用。仅对显式声明共用的字段，Settings 才合并环境默认值，插件专属值优先",
+      "tags": [
+        "plugins",
+        "settings"
+      ],
+      "relations": []
+    },
     "261224-unify-plugin-settings": {
       "name": "unify-plugin-settings",
       "sourcePath": "261224-unify-plugin-settings.md",
       "title": "由 JR Settings 统一插件配置的读取与管理",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-24T06:37:29Z",
       "purpose": "让用户按同一种方式管理不同插件的设置，插件作者只需声明业务需要",
       "background": "各插件自行设计配置文件和取值流程，会重复实现并让同一设置在不同入口产生不同结果",
@@ -1212,6 +1303,23 @@
         "just-run",
         "plugins",
         "settings"
+      ],
+      "relations": []
+    },
+    "261224-upgrade-managed-installations-in-place": {
+      "name": "upgrade-managed-installations-in-place",
+      "sourcePath": "261224-upgrade-managed-installations-in-place.md",
+      "title": "在原安装目录升级 JR 或应用并保留现场状态",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T10:14:07Z",
+      "purpose": "用户在相同路径升级安装内容，继续使用原有的配置和数据，失败后仍能运行旧版",
+      "background": "依赖更新能切换项目绑定，但不能识别整个安装根下哪些文件属于发行版，哪些属于现场",
+      "decision": "显式升级只切换同一安装的受管内容，保留现场配置、数据和未受管文件，验证失败时保留旧版",
+      "tags": [
+        "deployment",
+        "installation",
+        "project-delivery"
       ],
       "relations": []
     }

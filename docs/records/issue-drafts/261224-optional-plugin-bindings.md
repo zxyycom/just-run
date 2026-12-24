@@ -1,6 +1,6 @@
 # 不装 CLI 或刷新插件，哪些功能仍应可用？
 
-状态：讨论中 · 更新：2026-12-24
+状态：已收束 · 更新：2026-12-24
 
 ## 起因
 
@@ -16,32 +16,19 @@
 
 **不用 CLI 和不加载 CLI 模块是两件事**。同一源码下跟踪 Node 模块加载，用 `createRuntime` 调用 [Object Store 的 Node 客户端](../../../plugins/object-store/access.ts)准备模拟对象，再由客户端签发链接，全程未加载 `plugins/cli/`。改用 `openProject` 执行 `check`，没有启动命令行，却加载了命令树、挂载、调用名和命令解析模块。[纯运行时打包](../../../scripts/pack-runtime.ts)对 CLI 依赖的检查不覆盖项目入口。
 
-## 当前判断与下一步
+### 依赖是按入口分开，还是在同一入口按条件使用？
 
-先判断依赖能否随入口分开交付。只有同一入口根据运行时参数选择回调时，才考虑放宽缺包检查。
+[按入口组合](../decisions/261217-compose-just-run-as-a-project.md)能解决第一类问题。例如 Object Store 可以[从 Node 直接传参或读取设置](261224-plugin-settings.md#oss-的调用层次)，需要终端入口时再挂命令。项目入口是否延迟加载命令解析模块是另一项性能问题。
 
-### 能分开交付：按入口备齐依赖
+同一入口内，参数、上一步结果或调用方传入的回调都会改变实际依赖。维护者指出，作者无法穷举每项功能用到的插件。于是只声明绑定是否允许缺席，把分支选择交给业务函数。
 
-沿用[按入口组合](../decisions/261217-compose-just-run-as-a-project.md)的方向。对底层可选的能力，可以是上层入口的必需依赖。提供方随入口带齐实现，用户自己的配置文件和凭据不随包交付。例如使用方安装 Object Store 后，需要命令才挂载它：
+### 常用命令能否共用一个构建动作？
 
-```yaml
-plugins:
-  store: {package: "@just-run/object-store"}
-exports:
-  cli:
-    storage: store#cli/object
-```
+维护者希望直接在 `run` 时选一版交付，不另设构建方案。在 JR `ea71c9a` 上复现：普通请求能传入选择，只有作者命令能使用 `devPlugins`；当时三个构建动作都返回终端结果，制包失败时外层请求仍以 0 退出。这也是[管理动作](261224-compose-management-actions.md)需要区分调用失败与终端结果的原因。
 
-`jr storage put sample.txt` 需要解析命令和读取默认配置。[JR 自带命令树解析](../../../plugins/cli/README.md)，不必再绑定一个 `cli` 插件。Node 可直接传参，也可[按配置创建客户端](261224-plugin-settings.md#oss-的调用层次)，由默认入口带齐设置读取能力。两种 Node 用法都无需挂载命令。
+## 结论与去向
 
-是否还要让只用动作的 `openProject` 避免加载命令解析模块，需单独判断。
+- [运行时可选](../decisions/261224-defer-absent-optional-callbacks.md)：提供方[声明可选包](../../projects/manifest.md)，只有确实缺席的回调保留为未验证目标。普通查询不执行刷新；请求刷新才报告别名和包名。直接调用、损坏的安装和已安装却缺少动作仍严格检查。
+- [交付时选择](../decisions/261224-select-optional-bindings-at-build-time.md)：即使作者装好了刷新插件，也能在[构建请求](../../distribution/build.md#在请求中选择构建目标)中显式省略可选回调；默认独立命令必须带齐。插件包保留外部引用，消费项目决定是否安装；离线应用以消费项目的锁为准。
 
-### 同一入口按条件调用：讨论可选绑定
-
-`defer-optional-plugin-bindings` 只承接 #11 的条件回调。提议由提供方标记 `extra: {package: "@fixture/extra", optional: true}`。现有[项目引用](../../../src/install-release.ts)不支持这个写法，包管理器的 `optionalDependencies` 也不会放宽 JR 预检。拟议行为：
-
-- 只有提供方已标为可选、已声明为[直接依赖](../../../src/package-project.ts)且确实未安装的包，才记为缺席。列出其余公开入口，不虚构缺包的导出，也不从使用方或全局环境借用同名包。
-- 仅对传入的回调允许保留这个缺包状态。预检仍检查表达式、空占位和调用方契约。实际 `ctx.call` 时报告别名和包名，不能假报刷新成功。直接执行该动作仍应报错。
-- 包存在时沿用提供方的绑定和[双方契约校验](../decisions/261216-validate-callbacks-at-use.md)。必需依赖、坏链接、错误清单和已安装包缺少目标动作仍按原规则报错。
-
-待决定：缺包时 JR 能确认别名，却无法证明包会导出 `refresh`。是否接受成员拼写错误暂时无法发现？若接受，预览应怎样提示这项未完成的检查？
+两类选择分别由 `defer-optional-plugin-bindings` 和 `unify-artifact-builds` 实施。随版工具与调用方验收见[Change 分工](261224-compose-management-actions.md#change-分工)。

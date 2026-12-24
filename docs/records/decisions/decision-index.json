@@ -67,12 +67,14 @@
       "261223-keep-everyday-testing-lightweight": "sha256:0927a0c6cd50f081b9be80eef812bfd12315525e47932e26425d59718685ccc4",
       "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6",
       "261223-select-gate-tests-by-domain": "sha256:5c6219bf04d637d95ebaf3557bfa590f42f12bbb8f945da39489cbc70896d588",
+      "261224-defer-absent-optional-callbacks": "sha256:bd393eac34036c213122a1bbad5843778f09b94130d2b4588845b9be322aa333",
       "261224-deliver-settings-as-node-package": "sha256:e9ec71b8f3d53e2372536d66db2e7ae5e3fa7a00354a63090f9f2e5250ee115f",
       "261224-derive-settings-files-from-one-schema": "sha256:2d282177cd033474e557c18633b94dd1d6632183aa88c89fb433dfb9eee0c446",
       "261224-discover-settings-by-plugin": "sha256:088255d03f868c2d0bf74988e639f0681a9ba98b2a51c7f1afcece176bfe924b",
       "261224-install-from-sources-or-one-archive": "sha256:9dbb64c16db6082bef1d4435b0c314338a3e0ab2d1ba5105fe69efd7e4e1bb7d",
       "261224-keep-real-tools-as-optional-plugins": "sha256:998f165b46d83d10fac1cd6c94d151fd997cc4e2ae34c1c1c6c06c9b2c9bf800",
       "261224-scope-plugin-development-dependencies": "sha256:abc0d06d3626094ded30bdb85959502d1876ebf4222dbe5d9c447a2536e9d4b0",
+      "261224-select-optional-bindings-at-build-time": "sha256:0908da5d1642d307a532588cc83a5c56fd0c356204aa9ba2c08baaf099fa7359",
       "261224-separate-jr-and-project-dependencies": "sha256:236890c3551441e8cd84328d7b69f446aabf88fcf634f33a6300f19ab12f1fe4",
       "261224-separate-link-ttl-from-object-expiry": "sha256:a41abcf88f1390a0fedf777a82648175fc6b8c7b8c283739ec403ba940ac9436",
       "261224-share-settings-by-field": "sha256:beea16b5d5dd5ddd47cda1de2ea40b19cd34304aca380dfaab6faa6d3789540d",
@@ -1172,6 +1174,22 @@
       ],
       "relations": []
     },
+    "261224-defer-absent-optional-callbacks": {
+      "name": "defer-absent-optional-callbacks",
+      "sourcePath": "261224-defer-absent-optional-callbacks.md",
+      "title": "只为声明可选且确实缺席的回调延后缺包诊断",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T16:28:43Z",
+      "purpose": "让同一入口按实际执行路径使用插件，不要求作者穷举每个功能的依赖",
+      "background": "目录查询和刷新共享一份请求，缺少刷新插件仍能读本地数据，普遍放宽预检又会掩盖损坏和错绑",
+      "decision": "由提供方标记可选的直接包绑定，预览标注未验证的回调，实际取用时报缺包；其余路径保留严格检查",
+      "tags": [
+        "callbacks",
+        "dependency-management"
+      ],
+      "relations": []
+    },
     "261224-deliver-settings-as-node-package": {
       "name": "deliver-settings-as-node-package",
       "sourcePath": "261224-deliver-settings-as-node-package.md",
@@ -1272,6 +1290,21 @@
         "dependency-management",
         "development",
         "plugins"
+      ],
+      "relations": []
+    },
+    "261224-select-optional-bindings-at-build-time": {
+      "name": "select-optional-bindings-at-build-time",
+      "sourcePath": "261224-select-optional-bindings-at-build-time.md",
+      "title": "按交付目标选择是否带上可选绑定",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T15:40:45Z",
+      "purpose": "让同一构建请求在不同机器上交付相同的功能，缺件时明确失败",
+      "background": "可选回调缺席时普通查询仍能执行，若按构建机的安装情况自动裁剪，产物会悄悄失去刷新能力",
+      "decision": "独立入口默认带齐，只有显式精简才省略可选回调；插件包默认保留外部引用，离线应用按消费项目的锁交付",
+      "tags": [
+        "project-delivery"
       ],
       "relations": []
     },

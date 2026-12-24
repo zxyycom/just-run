@@ -72,6 +72,7 @@
       "261224-discover-settings-by-plugin": "sha256:088255d03f868c2d0bf74988e639f0681a9ba98b2a51c7f1afcece176bfe924b",
       "261224-install-from-sources-or-one-archive": "sha256:9dbb64c16db6082bef1d4435b0c314338a3e0ab2d1ba5105fe69efd7e4e1bb7d",
       "261224-keep-real-tools-as-optional-plugins": "sha256:998f165b46d83d10fac1cd6c94d151fd997cc4e2ae34c1c1c6c06c9b2c9bf800",
+      "261224-scope-plugin-development-dependencies": "sha256:abc0d06d3626094ded30bdb85959502d1876ebf4222dbe5d9c447a2536e9d4b0",
       "261224-separate-jr-and-project-dependencies": "sha256:236890c3551441e8cd84328d7b69f446aabf88fcf634f33a6300f19ab12f1fe4",
       "261224-share-settings-by-field": "sha256:beea16b5d5dd5ddd47cda1de2ea40b19cd34304aca380dfaab6faa6d3789540d",
       "261224-unify-plugin-settings": "sha256:9bd2fb61ed827832567ff6a246c56ff578f69a140eff1e257e24810e612d2487",
@@ -1252,6 +1253,23 @@
       "tags": [
         "examples",
         "just-run",
+        "plugins"
+      ],
+      "relations": []
+    },
+    "261224-scope-plugin-development-dependencies": {
+      "name": "scope-plugin-development-dependencies",
+      "sourcePath": "261224-scope-plugin-development-dependencies.md",
+      "title": "按主线开发清单准备插件依赖",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T12:12:03Z",
+      "purpose": "维护者能从干净检出验证主线，也能单独准备要修改的插件",
+      "background": "收录的插件各有开发依赖和平台要求，全仓安装或检查会让无关插件阻塞主线",
+      "decision": "仓库用清单选择默认开发的插件，其他插件按需通过项目脚本准备，类型检查和常规测试遵循相同范围",
+      "tags": [
+        "dependency-management",
+        "development",
         "plugins"
       ],
       "relations": []

@@ -4,7 +4,7 @@
 
 ## 从本仓运行
 
-准备 [Node.js 24.18+](../../package.json)、pnpm 和 Bun。pnpm 按锁文件恢复依赖，Bun 运行仓库脚本。首次获取源码时一并检出调度内核：
+准备 [Node.js 24.18+](../../package.json)、pnpm 11.9.0 和 Bun。pnpm 按锁文件恢复依赖，Bun 运行仓库脚本。首次获取源码时一并检出调度内核：
 
 ```sh
 git clone --recurse-submodules https://github.com/zxyycom/just-run.git
@@ -14,14 +14,27 @@ cd just-run
 已有检出或切换版本后，在保留子模块本地工作的前提下，用 `git submodule update --init --recursive` 对齐 `vendor/scheduler-core`。使用 JR 源码需要内核文件；[单独验收内核](../testing/scheduling.md#何时另验内核)按改动选择。
 
 ```sh
-pnpm install --frozen-lockfile
+bun run setup:dev
 bun run just-run --help
 bun run just-run run --help
 ```
 
-根依赖包含 Settings 源码链接，恢复后可直接运行媒体和对象存储的 Node 集成测试。要在源码仓内打包单个插件，先恢复根依赖，再在插件目录运行 `pnpm install --frozen-lockfile`，例如 `pnpm --dir plugins/image-kit install --frozen-lockfile`。插件自己的 `pnpm-workspace.yaml` 让源码开发使用同一个 Settings 源码链接；`pack` 制品不携带这个覆盖，仍声明普通版本依赖。
+`setup:dev` 按锁恢复根包和[默认开发清单](../../scripts/dev-plugins.json)中的插件。清单只列主线构建、测试或基准使用的独立插件目录名；JR 内部模块随根包维护。它不决定用户安装哪些插件。
 
 确认第一条帮助列出 JR 命令，第二条显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./src/cli.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
+
+## 维护独立插件
+
+在主线环境上按 `plugins/` 下的目录名追加插件。先阅读受信源码中的开发脚本，例如：
+
+```sh
+bun run setup:plugin system-one
+bun run gate --plugin system-one
+```
+
+第一步执行插件声明的 `setup:dev` 开发脚本（如有），再按插件自己的锁安装。这里会自动准备 Magpie 和 Metrics 的开发制品。[源码工作区](../../plugins/system-one/pnpm-workspace.yaml)使用本地链接，交付给消费者的包仍使用声明的版本。插件只有 Node 内置依赖时无需为它创建空锁。
+
+第二步追加该插件的类型检查和目录内的 `*.test.ts`、`*.test.mjs`。多个插件可以重复传 `--plugin`。未点名时，清单外插件的改动只提示补验；点名检查缺少必要依赖时会失败。门禁不代为安装。合入前核对插件自己的测试及[专项验证](../testing/integrations.md#独立插件与统计库)结果。
 
 ## 跨仓协作
 
@@ -36,7 +49,7 @@ bun run just-run run --help
 | 目标 | 命令 |
 | --- | --- |
 | 在自动选择之外追加一个或多个领域 | `bun run gate --scope hosting --scope relations` |
-| 运行全部常规测试与静态检查 | `bun run gate --all` |
+| 运行主线全部常规测试与静态检查 | `bun run gate --all` |
 | 查看可选领域和参数 | `bun run gate --help` |
 | 只检查 TypeScript | `bun run check` |
 | 定位长页、拥挤目录和入口未覆盖的文档 | `bun run docs` |

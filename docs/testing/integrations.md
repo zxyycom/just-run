@@ -4,9 +4,24 @@
 
 在 JR 根目录用 `bun run gate --scope integrations` 补验媒体输入和对象存储的隔离测试。验证实际工具时，按下列场景准备受信的程序和合成输入。
 
+## 独立插件与统计库
+
+按[开发指南](../development/guide.md#维护独立插件)点名准备插件。以下检查使用合成数据，不能代替真实服务验收。
+
+| 对象 | 验证入口与观察点 |
+| --- | --- |
+| [Mihomo](../../plugins/mihomo/README.md) | `bun run gate --plugin mihomo` 检查只读摘要和观测边界；另用 `node plugins/mihomo/test/mihomo.integration.ts` 验证同包的 JR 与 Node 入口。 |
+| [Magpie](../../plugins/magpie/README.md) | `bun run gate --plugin magpie` 检查发现、账户选择、缓存命中后目标变动和不重放。 |
+| [System One](../../plugins/system-one/README.md) | `bun run gate --plugin system-one` 检查预检、替换通道与统计故障。制品另按[离线组合示例](../../plugins/system-one/examples/system-one-composition.md)验证。 |
+| [Metrics](../../packages/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` 验证缺库、锁冲突和事务清理。 |
+
+验证[可选包交付](../../tests/distribution/ignored-optional-delivery.integration.ts)时，运行 `node tests/distribution/ignored-optional-delivery.integration.ts`，使用本地合成包对照必需和可选依赖。
+
+要从真实插件包复跑，先准备 System One 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向已有的离线存储和元数据缓存，运行 [`node plugins/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/system-one/test/consumer.integration.ts)。它检查 Magpie 的 Node 导入，再把省略两个可选包的消费项目打包，移开原项目并从安装目录运行合成请求。
+
 ## 原生命令对照
 
-- [mdpeek 对照](../../examples/mdpeek/README.md)：准备 Bun 和已构建的 mdpeek 0.1.0 源码目录，含构建依赖、`src/cli.ts`、`dist/mdpeek.min.mjs`。运行 [`node tests/integrations/mdpeek.integration.ts "<mdpeek 源码目录>"`](../../tests/integrations/mdpeek.integration.ts)。
+- [mdpeek 对照](../../examples/mdpeek/README.md#在隔离目录复跑)：用同版目录发行物和插件包核对命令、动作和组合请求。示例依赖外部制品，由这项测试在安装后检查公开声明。
 - [Decision 查询](../../examples/decision/README.md)：运行 [`node tests/integrations/native.integration.ts "<可执行文件路径>"`](../../tests/integrations/native.integration.ts)，传入示例要求的 decision-records 0.2.8（Windows 用 `.exe`）。只在临时副本核对版本、列表和详情。维护仓库决策从[计划与决策](../document-navigation.md#计划与决策)进入。
 
 ## 媒体输入与进程寿命

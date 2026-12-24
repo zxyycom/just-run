@@ -66,7 +66,8 @@
       "261223-identify-tasks-across-executions": "sha256:4771a3d9af16f93ac5ecf368994c3f9745ede337e422e32f4c40f153302593ac",
       "261223-keep-everyday-testing-lightweight": "sha256:0927a0c6cd50f081b9be80eef812bfd12315525e47932e26425d59718685ccc4",
       "261223-keep-open-questions-in-local-issue-drafts": "sha256:a9145f3829ad34e018a4c87ba804b2a37060fd43614869bce25063994c7d4cc6",
-      "261223-select-gate-tests-by-domain": "sha256:5c6219bf04d637d95ebaf3557bfa590f42f12bbb8f945da39489cbc70896d588"
+      "261223-select-gate-tests-by-domain": "sha256:5c6219bf04d637d95ebaf3557bfa590f42f12bbb8f945da39489cbc70896d588",
+      "261224-keep-real-tools-as-optional-plugins": "sha256:998f165b46d83d10fac1cd6c94d151fd997cc4e2ae34c1c1c6c06c9b2c9bf800"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1158,6 +1159,23 @@
       "tags": [
         "development",
         "testing"
+      ],
+      "relations": []
+    },
+    "261224-keep-real-tools-as-optional-plugins": {
+      "name": "keep-real-tools-as-optional-plugins",
+      "sourcePath": "261224-keep-real-tools-as-optional-plugins.md",
+      "title": "在 JR 仓库收录能示范实际用法的可选插件",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-24T02:55:29Z",
+      "purpose": "让使用者能直接选用工具，也能从真实项目学会怎样组合 JR",
+      "background": "只收通用基础能力会失去完整用例，把工具都放进核心又会增加无关依赖",
+      "decision": "按实际用途、复用和示例价值收录可选插件，收录与纳入核心或默认安装分开判断",
+      "tags": [
+        "examples",
+        "just-run",
+        "plugins"
       ],
       "relations": []
     }

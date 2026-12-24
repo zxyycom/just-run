@@ -1,6 +1,6 @@
 # 本机统计短连接
 
-`@just-run/metrics` 是使用 Node.js 24.18+ 内置 SQLite 的进程内库。调用方选择文件、表、等待时间、记录字段和故障提示。停记或没有配置文件位置时，直接跳过写入。
+`@just-run/metrics` 为 Node.js 24.18+ 应用打开短时 SQLite 连接。应用决定是否记录、写到哪里、用哪张表以及如何报告故障；开启记录后才调用 `writeMetrics`。
 
 ```js
 import { readMetrics, writeMetrics } from "@just-run/metrics";
@@ -20,7 +20,7 @@ export function count(file) {
 - `file` 指向受信本机目录中的绝对路径。已有目标须为独立普通文件。父目录和挂载由宿主控制；文件检查不防御其他进程同时替换路径。
 - 回调同步执行，返回或抛错时关闭连接。不要在里面等待异步工作，或把连接、语句、游标带出回调。
 - `readMetrics` 只读，文件不存在返回 `{available: false}`，不建目录。存在时返回 `{available: true, value}`。未建表如何处理由调用方决定；打开或查询失败会抛错。
-- `writeMetrics` 首次写入时创建目录和文件。`timeoutMs` 是 SQLite 等锁预算，零表示不等。需要多条语句原子提交时由回调管理事务。库不重试；将统计错误与已完成的业务分开处理。
+- `writeMetrics` 打开可写连接，目标缺失时创建目录和文件。`timeoutMs` 是 SQLite 等锁预算，取 0 至 2147483647 的整数毫秒，零表示不等。回调负责事务；打开或写入失败会抛错，由应用处理，不重试已经完成的业务。
 
 ## 从源码交付
 

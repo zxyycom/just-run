@@ -44,17 +44,20 @@ const domains = {
   service: [...projectInputs, "src/{client,install-release,server,service-entry}.ts", "plugins/{events,time}/**"],
   installation: [
     ...projectInputs, ...installInputs, "src/setup.ts", "plugins/build/jr.yaml", "plugins/declarations/**",
+    "plugins/delivery/{archive,install,managed,site}.ts",
     "tests/support/workspace.ts",
   ],
   distribution: [
-    ...runtimeInputs, "src/{artifact-store,command-selection,descriptions,install*,manifest,package-name,project,structured}.ts",
-    "plugins/build/{composition,descriptions,index,package}.ts", "plugins/cli/mounts.ts", "plugins/declarations/**", "plugins/settings/**",
-    "scripts/resources.ts", "tests/support/workspace.ts",
+    ...runtimeInputs, "src/{artifact-store,command-selection,descriptions,install*,manifest,package-*,pnpm*,project,structured}.ts",
+    "plugins/build/{commands,compile,composition,descriptions,index,package}.ts", "plugins/cli/mounts.ts",
+    "plugins/declarations/**", "plugins/settings/**",
+    "plugins/delivery/**", "scripts/resources.ts", "scripts/pack-settings.ts", "packages/settings/**", "tests/support/workspace.ts",
   ],
   integrations: [
     ...runtimeInputs, ...installInputs,
     "src/{blobs,entrypoints,environment,input-source,manifest,native,project*,structured}.ts",
-    "plugins/{cli,image-kit,native-process,object-store}/**", "plugins/build/{composition,start}.ts",
+    "plugins/{cli,image-kit,video-kit,audio-kit,plot-kit,pick-board,native-process,object-store,settings}/**",
+    "plugins/build/{compile,composition,start}.ts", "scripts/pack-settings.ts", "packages/settings/**",
   ],
 };
 

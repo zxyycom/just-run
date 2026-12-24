@@ -18,13 +18,20 @@
 
 ### 核对插件设置
 
-运行 `node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.ts` 核对声明展开、分层来源、隔离写入、命令协议、跨项目发现和发行锁。单层检查通过但合并结果缺必填项时，完整检查应失败；凭据只接受引用，拒绝明文且不回显输入。
+运行 `node --test tests/projects/settings-*.test.ts tests/distribution/settings.test.ts`，分开核对：
+
+- **来源与冲突**：根项目和只导出动作的直接依赖也能查到；同一声明的多个挂载只列一次。按稳定 ID 和挂载名分别点查。不同来源共用 ID 时，按别名写入也应失败且不创建配置。
+- **声明与解析**：单层合法但合并结果缺必填项时，完整检查应失败。凭据只接受引用，拒绝明文且不回显输入。查询不运行插件、不取凭据，也不打开无关 Schema。
+- **独立 Node 包**：另跑 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts)，用隔离的调用方按包名加载随版实现并检查类型。核对包版本、依赖及实际读取的用户值。再从这个包构建独立命令，移开作者目录后核对同一用户值。
 
 复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/README.md#声明插件设置)创建合成插件：
 
 1. 用随版 JR [初始化用户层](../../plugins/settings/README.md#从模板开始)。本地 Schema 应与同层 `schema` 输出等价，质量仍为默认值 80。另在支持 YAML Schema 的编辑器中断网打开 YAML，核对质量说明、90 合法、101 越界。直接校验 JSON Schema 不能证明编辑器给出了提示。
 2. 用户层设 90，当前目录设 75。用随版 [Node 入口](../../plugins/settings/README.md#从-node-调用)与 CLI 的 `explain` 对照，应同为 75、来源 `directory`。
 3. 在[第二个项目改挂命令](../../plugins/settings/README.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../distribution/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
+4. 用 [`--shared`](../../plugins/settings/README.md#共用一个值) 为用户层设置 Python，另为 `picture` 单独覆盖。CLI 和独立 Node 应先读到 `user`，执行 `unset picture python` 后恢复 `shared:user`。共用 Schema 里不能出现 `quality`。
+
+[提供方测试](../../tests/projects/settings-providers.test.ts)单独验证授权与取消。用不同合成值替换受信绑定，检查命令查询不取值、未授权时调用次数为零。确认失败诊断不含合成值，不能仅凭命令失败判断。
 
 ### 核对公开声明和示例
 
@@ -52,6 +59,7 @@
 
 - **选版和安装**：[版本](../../tests/projects/versions.test.ts) · [选源与更新](../../tests/installation/sources.test.ts) · [项目锁、缺件恢复与独立链接](../../tests/installation/install.test.ts) · [制品复用](../../tests/installation/artifact-store.test.ts)
 - **使用安装结果**：[临时 shell 配置与路径设置](../../tests/installation/setup.test.ts) · [直接包依赖与默认动作](../../tests/installation/package-project.test.ts)
+- **目录安装**：[打包](../../tests/distribution/delivery-bundle.test.ts) · [发行依赖搬移](../../tests/distribution/delivery-releases.test.ts) · [归档还原](../../tests/installation/delivery-archive.test.ts) · [现场配置](../../tests/installation/delivery-site.test.ts) · [升级和回滚](../../tests/installation/managed-delivery.test.ts)
 
 以下涉及包管理的专项用[离线 pnpm 11.9.0](../installation/dependencies.md#pnpm-与工作区)、本地包和隔离存储。Windows 上确认 JR 能找到 `pnpm.exe` 或 PATH 目录下的 `node_modules/pnpm/bin/pnpm.mjs`。
 
@@ -60,6 +68,8 @@
 | [`node tests/installation/environment.integration.ts`](../../tests/installation/environment.integration.ts) | Bun、pnpm | 对照源码、安装版和显式项目选择 |
 | [`node tests/installation/install-author.integration.ts`](../../tests/installation/install-author.integration.ts) | Bun | 从作者目录构建、升级、同版保护与离线恢复 |
 | [`node tests/installation/pnpm.integration.ts`](../../tests/installation/pnpm.integration.ts) | pnpm | 写入范围、冻结恢复与失败回滚 |
+| [`node --test tests/installation/bundled-packages.integration.ts`](../../tests/installation/bundled-packages.integration.ts) | Bun、pnpm、tar | 随版普通包的本地来源、既有覆盖、双版本和冻结恢复 |
+| [`node tests/distribution/project-delivery.integration.ts dist`](../../tests/distribution/project-delivery.integration.ts) | 完整构建、Bun、pnpm，缓存有 `yaml@2.8.2` | 同机两处隔离安装，空 PATH 下启动、授权查词、撤销覆盖和文件损坏；升级后对照直接调用与已接入的旧绑定 |
 | [`node tests/installation/manage-tools.integration.ts`](../../tests/installation/manage-tools.integration.ts) | pnpm | 源码联调与短命令 |
 | [`node tests/distribution/plugin-package.integration.ts`](../../tests/distribution/plugin-package.integration.ts) | pnpm、Bun、tar | 交付后再挂载、构建边界与缺件诊断 |
 | [`node tests/distribution/descriptions.integration.ts`](../../tests/distribution/descriptions.integration.ts) | pnpm、Bun、tar | 对照源码、包、移位的独立命令和安装版，核对选版、示例资源、旧制品诊断与挂载 |

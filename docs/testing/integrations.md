@@ -11,6 +11,8 @@
 
 ## 媒体输入与进程寿命
 
+用 [媒体设置测试](../../tests/integrations/media-settings.test.ts)对照解释器共用、单独覆盖和撤销。打包后按[共用示例](../../plugins/settings/README.md#共用一个值)核对两个挂载名；再设 Image Kit 的 `quality`，对未指定质量的拼版检查输出回执，区分“设置可见”和“业务已使用”。
+
 [进程内测试](../../tests/integrations/media-stdin.test.ts)核对字节限额和嵌入动作是否误读宿主 stdin。运行实际工具时按下表选择。
 
 | 验收目标 | 命令与运行条件 |
@@ -23,11 +25,12 @@
 
 ## 私有 R2 对象存储
 
-在源码中运行 `node --test tests/integrations/object-store.test.ts tests/integrations/object-store-cli.test.ts`。只用合成输入、模拟上游和隔离索引，不接入真实 R2。
+在源码中运行 `node --test tests/integrations/object-store*.test.ts`。只用合成输入、模拟上游和隔离索引，不接入真实 R2。
 
 - [原件与存储](../../tests/integrations/object-store.test.ts)：核对版本、取消、确认期限、授权域隔离和同批去重。对照 HEAD、条件 PUT 和补查次数，区分写入证据充分、缺证和冲突。
 - [动作与内容目录](../../tests/integrations/object-store-cli.test.ts)：用附件引用调用 `prepare`，移走原件后用回执调用 `resolve`。核对配置选择、摘要和实际长度。
-- [命令与独立 Node 客户端](../../tests/integrations/object-store-cli.integration.ts)：备好 Bun，另跑 `node tests/integrations/object-store-cli.integration.ts`，在构建目录验证随包样例、配置隔离、`share`、`url`、失败输出和 `access.mjs` 签名。
+- [默认客户端](../../tests/integrations/object-store-defaults.test.ts)：核对未命名与命名配置隔离、未授权和取消。设置缺失或无效应失败，本机命中不取钥，同批多件首次需要联网时只取一次。
+- [命令与独立 Node 客户端](../../tests/integrations/object-store-cli.integration.ts)：备好 Bun，另跑 `node tests/integrations/object-store-cli.integration.ts`。在构建目录对照 CLI 与 `defaults.mjs` 的签名身份，切换绑定后两者都应更新。另验显式 `--env`、`access.mjs`、随包样例、`share`、`url` 和失败输出。
 
 另按改动选择手动验收：
 

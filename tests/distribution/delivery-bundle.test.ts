@@ -240,10 +240,11 @@ test("按明确包名省略可选依赖，配置必须与锁一致且锁不能�
     { label: "通配符", config: ["@example/*"], locked: names, error: /pnpm-workspace.yaml ignoredOptionalDependencies：需要包名/ },
     { label: "非数组", config: "provider", locked: names, error: /pnpm-workspace.yaml ignoredOptionalDependencies：需要包名数组/ },
     { label: "锁中非数组", config: names, locked: null, error: /pnpm-lock.yaml ignoredOptionalDependencies：需要包名数组/ },
-    { label: "名单失配", config: names, locked: ["provider"], error: /ignoredOptionalDependencies 与 pnpm-workspace.yaml 不符/ },
+    { label: "名单等长但内容失配", config: names, locked: ["@example/unrelated", "provider"], error: /ignoredOptionalDependencies 与 pnpm-workspace.yaml 不符/ },
     { label: "仅锁有名单", config: undefined, locked: names, error: /ignoredOptionalDependencies 与 pnpm-workspace.yaml 不符/ },
     { label: "仅配置有名单", config: names, locked: undefined, error: /ignoredOptionalDependencies 与 pnpm-workspace.yaml 不符/ },
-    { label: "锁含已省略的边", config: names, locked: names, stale: true, error: /仍锁定了已忽略的 @example\/optional/ },
+    { label: "根项目锁含已省略的边", config: names, locked: names, stale: "importer", error: /仍锁定了已忽略的 @example\/optional/ },
+    { label: "传递包锁含已省略的边", config: names, locked: names, stale: "snapshot", error: /仍锁定了已忽略的 @example\/optional/ },
   ];
   for (const { label, config, locked, stale, error } of cases) {
     await t.test(label, async () => {
@@ -252,8 +253,11 @@ test("按明确包名省略可选依赖，配置必须与锁一致且锁不能�
         await writeFile(join(f.project, "package.json"), '{"name":"sample"}');
         if (config !== undefined) await writeFile(join(f.project, "pnpm-workspace.yaml"), stringify({ [field]: config }));
         await writeFile(join(f.project, "pnpm-lock.yaml"), stringify({
-          lockfileVersion: "9.0", importers: { ".": {} }, [field]: locked,
-          ...(stale ? { snapshots: { "parent@1.0.0": { optionalDependencies: { "@example/optional": "1.0.0" } } } } : {}),
+          lockfileVersion: "9.0", [field]: locked,
+          importers: { ".": stale === "importer" ? {
+            optionalDependencies: { "@example/optional": { specifier: "1.0.0", version: "1.0.0" } },
+          } : {} },
+          snapshots: stale === "snapshot" ? { "parent@1.0.0": { optionalDependencies: { "@example/optional": "1.0.0" } } } : undefined,
         }));
         await assert.rejects(prepareNode(f.project, f.stage), error);
       } finally { await rm(f.root, { recursive: true, force: true }); }
@@ -261,13 +265,16 @@ test("按明确包名省略可选依赖，配置必须与锁一致且锁不能�
   }
 });
 
-test("仅配置可选包忽略名单时，不需要已省略的本地压缩包", async () => {
+test("只配置忽略名单也能省略本地可选包和被同名可选声明覆盖的依赖", async () => {
   const f = await fixture();
   try {
-    const workspace = { ignoredOptionalDependencies: ["@example/optional"] };
-    const lock = stringify({ lockfileVersion: "9.0", importers: { ".": {} }, ...workspace });
+    const names = ["other", "@example/optional"];
+    const workspace = { ignoredOptionalDependencies: names };
+    const lock = stringify({ lockfileVersion: "9.0", importers: { ".": {} }, ignoredOptionalDependencies: [...names].reverse() });
     await writeFile(join(f.project, "package.json"), JSON.stringify({
-      name: "sample", optionalDependencies: { "@example/optional": "file:" + join(f.project, "omitted.tgz") },
+      name: "sample",
+      dependencies: { "@example/optional": "file:./shadowed.tgz" },
+      optionalDependencies: { "@example/optional": "file:" + join(f.project, "omitted.tgz") },
     }));
     await writeFile(join(f.project, "pnpm-lock.yaml"), lock);
     await writeFile(join(f.project, "pnpm-workspace.yaml"), stringify(workspace));

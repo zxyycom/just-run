@@ -15,9 +15,12 @@ import { bundledDigest, readPackedManifest } from "../../src/pnpm-bundled.ts";
 import { pnpmVersion } from "../../src/pnpm-state.ts";
 import { deliveryPath } from "./archive.ts";
 
-const dependencyGroups = ["dependencies", "optionalDependencies", "devDependencies"] as const;
+const productionGroups = ["dependencies", "optionalDependencies"] as const;
+const dependencyGroups = [...productionGroups, "devDependencies"] as const;
+const installedGroups = [...productionGroups, "peerDependencies"] as const;
 const ignoredOptionalKey = "ignoredOptionalDependencies";
 type Tarball = { name: string; spec: string; version?: string };
+type NodeInstall = { pkg: Record<string, unknown>; workspace: boolean; ignored: ReadonlySet<string> };
 
 async function sourceFile(root: string, file: string) {
   await checkDirectory(dirname(file), root);
@@ -150,9 +153,8 @@ export async function prepareNode(project: string, target: string) {
 
   // 只允许随版覆盖和按精确包名省略可选依赖。
   const workspaceFile = join(project, "pnpm-workspace.yaml");
-  const workspace = await lstat(workspaceFile).catch(absent);
   let workspaceConfig: Record<string, unknown> | undefined;
-  if (workspace) {
+  if (await lstat(workspaceFile).catch(absent)) {
     await sourceFile(project, workspaceFile);
     const value: unknown = parse(await readFile(workspaceFile, "utf8"));
     if (!object(value) || Object.keys(value).length === 0
@@ -243,11 +245,11 @@ export async function prepareNode(project: string, target: string) {
   const tarballs = await copyLockedTarballs(project, target, entries, packages);
   await writeFile(join(target, "package.json"), packageRewritten ? JSON.stringify(pkg, null, 2) + "\n" : rawPackage, { flag: "wx" });
   await writeFile(join(target, "pnpm-lock.yaml"), lockRewritten ? stringify(lock) : rawLock, { flag: "wx" });
-  return { pkg, workspace: !!workspace, tarballs, ignored };
+  return { pkg, workspace: workspaceConfig !== undefined, tarballs, ignored };
 }
 
 // 安装在独占暂存区；不执行安装脚本、项目钩子或包管理器换版。
-export async function installNode(root: string, config: string, { pkg, workspace, ignored }: Awaited<ReturnType<typeof prepareNode>>) {
+export async function installNode(root: string, config: string, { pkg, workspace, ignored }: NodeInstall) {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
     if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
@@ -295,12 +297,20 @@ export async function installNode(root: string, config: string, { pkg, workspace
   }
   if (await lstat(modulesRoot).catch(absent)) await check(modulesRoot);
   const tables: PackageTables = new Map();
-  for (const key of ["dependencies", "optionalDependencies"]) {
-    const deps = pkg[key];
-    if (object(deps)) for (const name of Object.keys(deps)) {
-      if (!omitsOptional(pkg, key, name, ignored)) await resolvePackage(join(root, "jr.yaml"), name, tables);
+  async function checkInstalled(file: string, manifest: Record<string, unknown>, groups: typeof productionGroups | typeof installedGroups) {
+    for (const group of groups) {
+      const deps = manifest[group];
+      if (deps === undefined) continue;
+      if (!object(deps)) throw new Error(file + " " + group + "：依赖清单无效");
+      const peerMeta = group === "peerDependencies" && object(manifest.peerDependenciesMeta) ? manifest.peerDependenciesMeta : undefined;
+      for (const name of Object.keys(deps)) {
+        const meta = peerMeta?.[name];
+        if (omitsOptional(manifest, group, name, ignored) || object(meta) && meta.optional === true) continue;
+        await resolvePackage(file, name, tables);
+      }
     }
   }
+  await checkInstalled(join(root, "package.json"), pkg, productionGroups);
   for (const folder of await readdir(virtual).catch(absent) ?? []) {
     const modules = join(virtual, folder, "node_modules");
     const names = await readdir(modules).catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT" || e.code === "ENOTDIR") return []; throw e; });
@@ -318,17 +328,7 @@ export async function installNode(root: string, config: string, { pkg, workspace
         }
         const binding = await lstat(join(dir, "binding.gyp")).catch(absent);
         if (binding) throw new Error(file + "：依赖需要本机构建，离线部署不支持");
-        for (const key of ["dependencies", "optionalDependencies", "peerDependencies"]) {
-          const deps = data[key];
-          if (deps === undefined) continue;
-          if (!object(deps)) throw new Error(file + "：依赖清单无效");
-          for (const name of Object.keys(deps)) {
-            if (omitsOptional(data, key, name, ignored)) continue;
-            const peerMeta = object(data.peerDependenciesMeta) ? data.peerDependenciesMeta[name] : undefined;
-            if (key === "peerDependencies" && object(peerMeta) && peerMeta.optional === true) continue;
-            await resolvePackage(file, name, tables);
-          }
-        }
+        await checkInstalled(file, data, installedGroups);
       }
     }
   }

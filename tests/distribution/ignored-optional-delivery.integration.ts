@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { mkdir, mkdtempDisposable, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { parse, stringify } from "yaml";
+import { parse, parseDocument, stringify } from "yaml";
 import { extractArchive } from "../../plugins/delivery/archive.ts";
 import { bundle } from "../../plugins/delivery/bundle.ts";
 import { pnpm } from "../../src/pnpm.ts";
@@ -58,8 +58,8 @@ const project = "name: fixture-app\nversion: 1.0.0\n";
 await writeFile(join(app, "jr.yaml"), project);
 const run = await pnpm(app, env, root);
 await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile"]);
-const lock = await readFile(join(app, "pnpm-lock.yaml"), "utf8");
-assert.deepEqual(parse(lock).ignoredOptionalDependencies, [needed, transitive, direct]);
+const lockFile = join(app, "pnpm-lock.yaml");
+const lock = await readFile(lockFile, "utf8");
 
 const entry = "export {};\n";
 const files = Object.fromEntries(await Promise.all(["just-run.min.mjs", "install.mjs", "app-start.mjs"].map(async name => {
@@ -69,11 +69,21 @@ const files = Object.fromEntries(await Promise.all(["just-run.min.mjs", "install
 await writeFile(join(jr, "build.json"), JSON.stringify({ files, resources: {} }));
 await bundle(archive, { project: app, jr });
 
+const invalid = at("invalid.install.mjs");
+// 冻结安装采用锁定的传递边；即使 pnpm 成功，JR 也必须拒绝缺少必需包的结果。
+const incomplete = parseDocument(lock);
+const parentPin = incomplete.getIn(["importers", ".", "dependencies", "fixture-parent", "version"]);
+assert.equal(typeof parentPin, "string");
+assert.ok(incomplete.deleteIn(["snapshots", "fixture-parent@" + parentPin, "dependencies", needed]));
+await writeFile(lockFile, incomplete.toString());
+await assert.rejects(bundle(invalid, { project: app, jr }), /直接依赖 @fixture\/needed 未安装/);
+await assert.rejects(lstat(invalid), { code: "ENOENT" });
+await writeFile(lockFile, lock);
+
 // 显式引用不是可省略的包边，不能产生缺件的应用。
 await writeFile(join(app, "jr.yaml"), project + "plugins: {missing: {package: " + direct + "}}\n");
-const invalid = at("invalid.install.mjs");
 await assert.rejects(bundle(invalid, { project: app, jr }), /直接依赖 fixture-direct-drop 未安装/);
-await assert.rejects(stat(invalid), { code: "ENOENT" });
+await assert.rejects(lstat(invalid), { code: "ENOENT" });
 
 await rename(app, at("retired"));
 await extractArchive(archive, receiver);
@@ -82,9 +92,9 @@ assert.equal(await readFile(join(restored, "package.json"), "utf8"), manifest);
 assert.equal(await readFile(join(restored, "pnpm-lock.yaml"), "utf8"), lock);
 assert.deepEqual(parse(await readFile(join(restored, "pnpm-workspace.yaml"), "utf8")), workspace);
 assert.equal(JSON.parse(await readFile(join(restored, "node_modules", "fixture-extra", "package.json"), "utf8")).name, "fixture-extra");
-await assert.rejects(stat(join(restored, "node_modules", direct)), { code: "ENOENT" });
+await assert.rejects(lstat(join(restored, "node_modules", direct)), { code: "ENOENT" });
 const parent = await realpath(join(restored, "node_modules", "fixture-parent"));
 const modules = dirname(parent);
 assert.equal(JSON.parse(await readFile(join(modules, needed, "package.json"), "utf8")).name, needed);
-await assert.rejects(stat(join(modules, transitive)), { code: "ENOENT" });
+await assert.rejects(lstat(join(modules, transitive)), { code: "ENOENT" });
 console.log("离线交付保留已锁定的必需包和未忽略的可选包，省略消费项目点名的可选包。");

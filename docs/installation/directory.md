@@ -20,18 +20,7 @@
 
 有 JR 发行依赖时，先在项目中[按锁恢复](releases.md#按锁恢复)。打包按根项目 `jr.lock` 核对实际安装的制品，交付副本的清单改为引用项目内的 `.jr-releases/` 快照。快照记录版本、平台和文件摘要。原项目及其锁不变；接收端以本地项目身份使用这些实现，不重新连接发行源选版。
 
-有 Node 依赖时，先用 pnpm 11.9.0 在打包机准备依赖。打包从独立的 `pnpm-lock.yaml`、本地存储和锁定的本地包恢复生产依赖，不执行安装脚本。本地插件包先放到项目根目录，再在该目录执行 `global-jr add ./tool.tgz --project .`，保留原包、锁和[随版包来源](dependencies.md#pnpm-与工作区)。
-
-若应用不使用某项可选功能，可在**消费项目根目录**的 `pnpm-workspace.yaml` 点名省略对应的可选包：
-
-```yaml
-ignoredOptionalDependencies:
-  - "@example/optional-feature"
-```
-
-只接受精确包名，不支持通配符、版本或路径。修改名单后，在消费项目用 pnpm 11.9.0 执行 `pnpm install --no-frozen-lockfile`，更新锁并准备其余依赖。锁中的忽略名单须与配置一致；打包不会重算锁，也不会省略同名的必需依赖。若项目仍显式引用被省略的包（例如通过 JR 的 `package` 绑定），打包会停止。
-
-该文件还允许指向 JR 随版包的精确版本 `overrides`，不接受其他工作区设置。工作区成员、外部目录链接和依赖安装脚本仍不适用。
+有 Node 依赖时，先按[准备生产依赖](#准备生产依赖)在打包机生成独立锁、备齐包和离线存储。
 
 打包和解包都会在内存中处理整个归档，准备空间时要计入未压缩内容和编码副本。Python、FFmpeg 等由使用方按功能另行准备，不随离线包安装。
 
@@ -50,6 +39,21 @@ global-jr bundle ./app.install.mjs --jr ./dist --project ./my-project --config s
 ```
 
 `--config` 相对项目根；没有服务时省略，安装后用 `node ./app/start.mjs jr <命令>` 调用随包 JR，项目参数用 `--project .`。只打包 JR 时省略 `--project` 和 `--config`。
+
+### 准备生产依赖
+
+使用 pnpm 11.9.0。打包按消费项目自己的 `pnpm-lock.yaml`、pnpm 本地存储和锁定的本地包离线恢复生产依赖。本地插件包放在项目根内，例如执行 `global-jr add ./tool.tgz --project .`，保留原包、锁和[随版包来源](dependencies.md#pnpm-与工作区)。
+
+不用某项可选功能时，在**消费项目根目录**的 `pnpm-workspace.yaml` 按精确包名点名省略依赖：
+
+```yaml
+ignoredOptionalDependencies:
+  - "@example/optional-feature"
+```
+
+修改名单后，在消费项目执行 `pnpm install --no-frozen-lockfile`，更新锁并准备其余依赖。打包核对配置与锁中的名单一致，按锁保留必需依赖。仍显式引用已省略包的绑定（如 JR 的 `package`）须先改用其他实现或移除。
+
+打包接受独立项目的锁，不运行安装脚本，也不接收工作区成员或外部目录链接。若有 `pnpm-workspace.yaml`，其中只允许 `ignoredOptionalDependencies` 和 JR [随版包](dependencies.md#pnpm-与工作区)的精确版本 `overrides`。
 
 ## 启动、接入和调整
 

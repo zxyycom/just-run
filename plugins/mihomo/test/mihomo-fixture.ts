@@ -19,12 +19,13 @@ export function json(value: unknown, status = 200) {
 // 只替换身份进程和连接，保留 Node 的 HTTP 解析、分块、断流和取消。
 export function offline(tracker: typeof mock = mock) {
   const io = {
-    identities: 0, holdIdentity: false, closed: 0, proxy: 200 as number | undefined, port: 1234,
+    identities: 0, holdIdentity: false, identityStdoutError: undefined as Error | undefined, identityKills: 0,
+    closed: 0, proxy: 200 as number | undefined, port: 1234,
     requests: [] as string[], sockets: [] as Duplex[], tls: 0, unexpected: [] as string[],
     verify() {
       assert.deepEqual(io.unexpected, []);
       assert.equal(io.identities, io.closed);
-      assert(io.sockets.every(socket => socket.destroyed));
+      assert(io.sockets.every(socket => socket.closed));
     },
     respond: (_path: string): string | Buffer | undefined => undefined,
   };
@@ -50,14 +51,33 @@ export function offline(tracker: typeof mock = mock) {
   tracker.method(childProcess, "spawn", (file: string, args: string[], { signal }: { signal: AbortSignal }) => {
     if (file !== "D:\\FixtureWindows\\System32\\whoami.exe" || !isDeepStrictEqual(args, ["/user", "/fo", "csv", "/nh"])) block("identity");
     io.identities++;
-    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      kill() {
+        io.identityKills++;
+        finish();
+        return true;
+      },
+    });
     const close = () => {
+      signal.removeEventListener("abort", finish);
       io.closed++;
-      child.stdout.end('"FixtureOwner","' + sid + '"');
+      if (!child.stdout.destroyed) child.stdout.end('"FixtureOwner","' + sid + '"');
       child.emit("close", 0);
     };
-    if (io.holdIdentity) signal.addEventListener("abort", () => setImmediate(close), { once: true });
-    else queueMicrotask(close);
+    let closing = false;
+    const finish = () => {
+      if (closing) return;
+      closing = true;
+      setImmediate(close);
+    };
+    if (io.identityStdoutError) {
+      const error = io.identityStdoutError;
+      signal.addEventListener("abort", finish, { once: true });
+      queueMicrotask(() => child.stdout.destroy(error));
+    } else if (io.holdIdentity) {
+      signal.addEventListener("abort", finish, { once: true });
+    } else queueMicrotask(close);
     return child;
   });
   function stream(kind: "pipe" | "tunnel" | "tls") {

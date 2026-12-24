@@ -26,7 +26,10 @@ export async function leafDelay(name: string, url: string, signal: AbortSignal) 
     || !name.isWellFormed() || reserved.has(name) || /^\.{1,2}$|[/\\\p{Cc}]/u.test(name)
     || typeof url !== "string" || !publicRoot(url)) fail();
   const query = new URLSearchParams({ url, timeout: "4000", expected: "200-399" });
-  return withPipe(signal, async read => delay(await read(`/proxies/${encodeURIComponent(name)}/delay?${query}`)));
+  return withPipe(signal, async read => {
+    const frame = await read(`/proxies/${encodeURIComponent(name)}/delay?${query}`, [503, 504]);
+    return frame === undefined ? 0 : delay(frame);
+  });
 }
 
 const host = "api.ipquery.io";

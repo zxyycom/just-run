@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { object } from "../../../src/model.ts";
@@ -57,8 +57,9 @@ assert.throws(() => invoke("none", "run", "invalid.yaml"), { status: 1, stderr: 
 assert.throws(() => invoke("denied", "run", "summary.yaml"), { status: 1, stderr: /MIHOMO_DENIED/ });
 const rows = invoke("summary", "run", "summary.yaml");
 assert(Array.isArray(rows) && rows.length === 1 && object(rows[0]) && object(rows[0].result));
-assert.equal(rows[0].result.connectionCount, 2);
-assert.equal(rows[0].result.downloadTotal, null);
+const { observedAt, ...summary } = rows[0].result;
+assert(typeof observedAt === "number" && Number.isSafeInteger(observedAt) && observedAt > 0);
+assert.deepEqual(summary, { connectionCount: 2, uploadTotal: 0, downloadTotal: null });
 
 const plain = at("plain");
 const installed = at("plain/node_modules/@just-run/mihomo");
@@ -67,11 +68,9 @@ execFileSync("tar", ["-xf", archive, "--strip-components=1", "-C", installed], {
 await copyFile(join(import.meta.dirname, "mihomo-consumer.mts"), at("plain/sample.mts"));
 node(plain, [join(root, "node_modules/typescript/bin/tsc"), "--ignoreConfig", "--strict", "--noEmit",
   "--target", "es2024", "--module", "NodeNext", "sample.mts"]);
-node(plain, ["--import", "../mihomo-offline.mjs", "sample.mts"], "plain");
-for (const path of [installed, at("app/node_modules/@just-run/mihomo")]) {
-  const manifest: unknown = JSON.parse(await readFile(join(path, "package.json"), "utf8"));
-  assert(object(manifest));
-  assert.equal(manifest.name, pkg.name);
-  assert.equal(manifest.version, pkg.version);
-}
-console.log(pkg.name, pkg.version, "JR threshold + standalone Node types and frames OK");
+// 限制消费进程只能读取夹具与制品，不能从作者目录补载依赖。
+const standalone = ["--permission", "--allow-fs-read=" + lab.path, "--import", "../mihomo-offline.mjs"];
+node(plain, [...standalone, "--input-type=module", "--eval",
+  'await import("@just-run/mihomo/observe.mjs"); await import("@just-run/mihomo/measure.mjs")'], "none");
+node(plain, [...standalone, "sample.mts"], "plain");
+console.log(pkg.name, pkg.version, "JR summary + standalone Node types, observation and measurement OK");

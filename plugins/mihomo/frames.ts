@@ -115,23 +115,24 @@ function fastRow(value: unknown) {
   }
 }
 
-export function connections(input: unknown) {
+export function connectionEnvelope(input: unknown) {
   const { connections, uploadTotal, downloadTotal } = object(input);
   if (connections !== null && !Array.isArray(connections)) fail();
+  const rows: unknown[] = connections ?? [];
   return {
-    rows: (connections ?? []) as unknown[],
+    rows,
     uploadTotal: uploadTotal == null ? null : nonNegativeInteger(uploadTotal),
     downloadTotal: downloadTotal == null ? null : nonNegativeInteger(downloadTotal),
   };
 }
 
 export function slowFrame(input: unknown) {
-  const { rows, ...totals } = connections(input);
+  const { rows, ...totals } = connectionEnvelope(input);
   return { ...totals, connections: rows.map(slowRow) };
 }
 
 export function fastFrame(input: unknown) {
-  const { rows, uploadTotal, downloadTotal } = connections(input);
+  const { rows, uploadTotal, downloadTotal } = connectionEnvelope(input);
   if (uploadTotal === null || downloadTotal === null) fail();
   return { uploadTotal, downloadTotal, connections: rows.map(fastRow) };
 }

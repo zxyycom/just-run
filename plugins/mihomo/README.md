@@ -2,11 +2,11 @@
 
 适用 Windows Verge 服务模式和 Node.js 24.18+。JR 只交付采样时间、连接数与累计字节；明细和主动测量仅供受信 Node 应用直接调用。
 
-管道操作固定使用当前执行用户的生产管道，身份程序从 Windows 的 `SystemRoot` 定位。先核准执行身份与读取范围；JR 的 `readOnly` 只声明动作性质。导入、查询声明和预览均不读管道，观测不触发测量。
+插件按 Windows 的 `SystemRoot` 定位身份程序，以当前执行用户访问生产管道。先核准执行身份与读取范围；JR 的 `readOnly` 只声明动作性质。查声明或预览可以先核对调用形状，实际执行才读管道。
 
 ## 用 JR 判断连接负载
 
-从源码制包时，在 JR 仓库根按锁恢复开发依赖，进入 `plugins/mihomo` 运行 `global-jr pack ../mihomo.tgz`（需要 Bun、pnpm 11.9.0 和 tar）。已有包可直接接入。
+从源码制包时，在 JR 仓库根运行 `bun run setup:dev`，再进入 `plugins/mihomo` 运行 `global-jr pack ../mihomo.tgz`。打包需要 Bun、pnpm 11.9.0 和 tar。已有包时直接接入。
 
 将 `mihomo.tgz` 放在使用方项目的上一级。在项目的 `jr.yaml` 声明：
 
@@ -27,7 +27,7 @@ run: {$monitor.mihomoSummary: {}}
 {"observedAt":1700000000000,"connectionCount":2,"uploadTotal":0,"downloadTotal":null}
 ```
 
-`observedAt` 是读完连接帧的 Unix 毫秒。连接数含无链行，`connections: null` 计零行，缺键则失败。累计字节的 `null` 表示缺测。上例满足调用方设定的 `connectionCount >= 2`，上传为零，下载量未知。
+`observedAt` 是读完连接帧的 Unix 毫秒。连接数含无链行，`connections: null` 计零行，缺键则失败。累计字节为 `null` 表示缺测，与已测得的零字节不同。
 
 ## 在受信 Node 进程内观测
 
@@ -35,8 +35,8 @@ run: {$monitor.mihomoSummary: {}}
 
 从 `@just-run/mihomo/observe.mjs` 导入，读取时可传入 `AbortSignal`：
 
-- **目录与连接**：`readController(signal?)` 依次 GET `/providers/proxies`、`/proxies`、`/connections`。结果 `{providers, proxies, connections, observedAt}` 保留各帧外层键，时间取自末帧。三帧不是原子快照；任一帧无效即停止。代理保留字典键、名称、类型、来源、当前选择和存活状态。`all` 为 `[]` 仅表示原值是数组，否则为 `null`；`history` 只保留末条，空数组与延迟零不同。
-- **连续采样**：每个订阅创建一个 `connectionReader()`，串行调用返回的 `read(signal?)`。只复用管道名，每次重新 GET `/connections`，两项累计量都必须有效。坏行保留位置，返回 `null` 或保留有效名称依据。应用负责计时和归因。结束时取消在途调用并丢弃读取器。
+- **目录与连接**：`readController(signal?)` 依次 GET `/providers/proxies`、`/proxies`、`/connections`。结果 `{providers, proxies, connections, observedAt}` 保留各帧外层键，时间取自末帧。三帧不是原子快照；任一帧无效即停止。代理保留字典键、名称、类型、来源、当前选择和存活状态。`all: []` 仅表示原值为数组，不代表组内没有成员；原值缺失或为空值时返回 `null`。`history` 只保留末条，空数组与延迟零不同。
+- **连续采样**：每个订阅用 `const read = connectionReader()` 创建读取函数，再串行调用 `await read(signal)`。读取器只复用管道名，每次重新 GET `/connections`，两项累计量都必须有效。坏行保留位置，返回 `null` 或仅保留有效归因字段。应用负责计时和归因。结束时取消在途调用并丢弃读取函数。
 - **混合端口**：单独获准后用 `mixedPort(signal?)` GET `/configs`，只返回 1–65535 的整数。使用端口另需授权。
 
 连接行按原序保留身份、实走链、计数和归因依据。`processPath` 仅在缺少进程名时回退到文件名，忽略 URL。仅 `readController` 返回连接的网络类型和目标 IP。
@@ -50,7 +50,7 @@ run: {$monitor.mihomoSummary: {}}
 
 ## 离线开发验证
 
-准备本插件开发环境后，在仓库根运行 `bun run gate --plugin mihomo`。合成夹具也可单独用 `node --test plugins/mihomo/test/mihomo.test.ts` 运行；它替换身份进程和网络，不验证 Windows 实机服务。`plugins/mihomo/test/mihomo.integration.ts` 是隔离的制包与消费联验，需本地 pnpm 11.9.0、tar 和开发依赖，不访问真实控制器。
+准备主线开发环境后，在仓库根运行 `bun run gate --plugin mihomo`。只复跑合成夹具可用 `node --test plugins/mihomo/test/mihomo.test.ts`。用 Bun、pnpm 11.9.0 和 tar 运行 `node plugins/mihomo/test/mihomo.integration.ts`，核对同一个插件包的 JR 动作与 Node 入口。两种验证都替换身份进程和网络。
 
 ## 时限与失败
 

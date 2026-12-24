@@ -30,6 +30,8 @@ const aborted = { name: "AbortError", message: "Aborted" };
 test("JR 预览和非法输入零读取；结果、进度与失败回执不带原文", async t => {
   const io = lab(t);
   const { registry } = await loadProject(join(import.meta.dirname, "../jr.yaml"));
+  assert.deepEqual([...registry.keys()], ["mihomoSummary"]);
+  assert.equal(registry.get("mihomoSummary")?.readOnly, true);
   const request = expandRequest({ run: { $mihomoSummary: {} } }, registry);
   await executeBatch({ registry, request }, true);
   const bad = expandRequest({ run: { $mihomoSummary: { url: "FixtureInput" } } }, registry);
@@ -41,11 +43,14 @@ test("JR 预览和非法输入零读取；结果、进度与失败回执不带�
   const run = (id: string) => runtime.run(request.tasks, id);
   let now = 1700000000000;
   t.mock.method(Date, "now", () => now);
-  io.respond = () => {
-    now += 100;
-    return json({ connections: [{ chains: ["FixtureChain"] }, { id: "FixtureID" }], uploadTotal: 0 });
-  };
-  assert.deepEqual(await run("summary"), [{ id: "default", result: {
+  // 摘要只计行；不应因为受信观测才使用的字段无效而失败。
+  const raw = json({ connections: [{ chains: ["FixtureChain"] }, { id: "FixtureID", chains: 42 }], uploadTotal: 0 });
+  io.respond = () => raw.slice(0, -1);
+  const summary = run("summary");
+  await turn();
+  now += 100;
+  io.sockets[0].push(raw.slice(-1));
+  assert.deepEqual(await summary, [{ id: "default", result: {
     observedAt: 1700000000100, connectionCount: 2, uploadTotal: 0, downloadTotal: null,
   } }]);
   io.respond = () => json(frame);
@@ -77,7 +82,7 @@ test("控制器逐帧校验后才继续；保留异键、组标记、末次零�
   await turn();
   assert.deepEqual(io.requests, [get("/providers/proxies")]);
   io.respond = path => path === "/proxies"
-    ? json({ proxies: { key: leaf, other: { ...leaf, history: [], all: [], now: "new" } } })
+    ? json({ proxies: { key: leaf, other: { ...leaf, history: [], all: ["FixtureMember"], now: "new" } } })
     : json({ connections: [{ chains: ["old"], metadata: {
       processPath: "FixtureFolder/app.exe", sourceIP: "FixtureIP", network: "tcp", destinationIP: "192.0.2.1",
     } }] });
@@ -125,12 +130,19 @@ test("慢读共享五秒；快读超时后只复用管道名，坏行保留总�
     null, { upload: -1, metadata: { host: "unit.example" } },
     { id: "flow", chains: ["old"], metadata: { processPath: "https://FixtureHost/app.exe",
       network: 42, destinationIP: { invalid: true } } },
+    { id: "flow", chains: ["new"], metadata: { process: "app", processPath: "FixtureFolder/app.exe" } },
   ] });
   const sample = await read();
   assert.equal(sample.downloadTotal, 8);
+  assert.equal(sample.connections.length, 4);
+  assert.equal(sample.connections[0], null);
   assert.equal(sample.connections[1]?.metadata?.host, "unit.example");
   assert.equal(sample.connections[1]?.upload, null);
-  assert.partialDeepStrictEqual(sample.connections[2], { id: "flow", chains: ["old"], metadata: { processPath: null } });
+  assert.partialDeepStrictEqual(sample.connections[2], { id: "flow", chains: ["old"] });
+  assert.deepEqual(sample.connections[2]?.metadata, { host: null, sniffHost: null, process: null, processPath: null });
+  assert.partialDeepStrictEqual(sample.connections[3], {
+    id: "flow", chains: ["new"], metadata: { process: "app", processPath: null },
+  });
   assert.doesNotMatch(JSON.stringify(sample), /Fixture/);
   for (const totals of [{}, { uploadTotal: -1, downloadTotal: 8 }, { uploadTotal: 0, downloadTotal: 1.5 }]) {
     io.respond = () => json({ connections: [], ...totals });
@@ -169,6 +181,23 @@ test("预取消零 I/O；身份在途和已收到部分正文时取消都释放�
   stream.abort("FixtureReason");
   await assert.rejects(reading, aborted);
   assert.equal(getEventListeners(stream.signal, "abort").length, 0);
+});
+
+test("身份输出流失败时终止子进程，等关闭后报告不可用", async t => {
+  const io = lab(t);
+  const { mixedPort } = await import("../observe.ts");
+  io.identityStdoutError = Error("FixtureStdout");
+  const caller = new AbortController();
+  const failed = assert.rejects(mixedPort(caller.signal), {
+    code: "MIHOMO_UNAVAILABLE", message: "MIHOMO_UNAVAILABLE",
+  });
+  await turn();
+  // 如果实现没有停止身份进程，由夹具取消收尾，失败不会等到五秒时限。
+  if (io.identityKills === 0) caller.abort();
+  await failed;
+  assert.equal(io.identityKills, 1);
+  assert.equal(io.closed, 1);
+  assert.deepEqual(io.requests, []);
 });
 
 test("只读数字端口；断管、拒绝、重定向、非 UTF-8、头和正文越限区分失败", async t => {
@@ -215,8 +244,10 @@ test("叶延迟只请求选定键；503/504 为失败读数，不吞掉权限错
     if (status === 403) await assert.rejects(result, denied);
     else assert.equal(await result, status === 200 ? 42 : 0);
   }
+  io.respond = () => json(null);
+  await assert.rejects(leafDelay("A #", url, t.signal), invalid);
   const line = get("/proxies/A%20%23/delay?url=https%3A%2F%2Fprobe.example.org%2F&timeout=4000&expected=200-399");
-  assert.deepEqual(io.requests, Array(4).fill(line));
+  assert.deepEqual(io.requests, Array(5).fill(line));
 });
 
 test("出口只经指定 CONNECT 与校验 TLS；拒绝、超限、重定向和取消不重试", async t => {

@@ -72,15 +72,18 @@ async function servicePipe({ signal, check }: Budget) {
     windowsHide: true, stdio: ["ignore", "pipe", "ignore"], signal,
   });
   let output = "";
-  let failure: unknown;
-  child.on("error", error => { failure = error; });
-  child.stdout.on("error", error => { failure = error; });
+  let failure: Error | undefined;
+  function stopReading(error: Error) {
+    if (failure) return;
+    failure = error;
+    child.kill();
+  }
+  child.on("error", error => { failure ??= error; });
+  child.stdout.on("error", stopReading);
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
     if (failure) return;
-    if (output.length + chunk.length > 4096) {
-      failure = new MihomoError("UNAVAILABLE");
-      child.kill();
-    } else output += chunk;
+    if (output.length + chunk.length > 4096) stopReading(new MihomoError("UNAVAILABLE"));
+    else output += chunk;
   });
   const code = await new Promise<number | null>(resolve => child.once("close", resolve));
   check();
@@ -131,17 +134,16 @@ export function reply(request: http.ClientRequest) {
 }
 
 type Endpoint = "/providers/proxies" | "/proxies" | "/connections" | "/configs" | `/proxies/${string}/delay?${string}`;
-type Get = (path: Endpoint) => Promise<unknown>;
+type Get = (path: Endpoint, emptyOn?: readonly number[]) => Promise<unknown>;
 
-async function get(socketPath: string, path: Endpoint, budget: Budget) {
+async function get(socketPath: string, path: Endpoint, budget: Budget, emptyOn?: readonly number[]) {
   budget.check();
   const request = http.request({ socketPath, path, method: "GET", signal: budget.signal, agent: false, maxHeaderSize: 16384 });
   let response: http.IncomingMessage | undefined;
   try {
     response = await reply(request);
-    if (path.startsWith("/proxies/") && (response.statusCode === 503 || response.statusCode === 504)) {
-      return { delay: 0 };
-    }
+    // 响应状态明确允许无正文时返回 undefined，与 JSON 的 null 区分。
+    if (response.statusCode !== undefined && emptyOn?.includes(response.statusCode)) return undefined;
     accepted(response.statusCode);
     return await jsonBody(response, 8 * 1024 * 1024, budget);
   } finally {
@@ -155,6 +157,6 @@ export function withPipe<T>(signal: AbortSignal | undefined, run: (read: Get) =>
     const path = cache?.path ?? await servicePipe(budget);
     budget.check();
     if (cache) cache.path = path;
-    return run(endpoint => get(path, endpoint, budget));
+    return run((endpoint, emptyOn) => get(path, endpoint, budget, emptyOn));
   });
 }

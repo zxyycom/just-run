@@ -76,7 +76,7 @@ export function commandLine(args: string[]) {
   let index = 0;
   let help: string | undefined;
 
-  function next(options: Map<string, Option>): string | undefined {
+  function next(options: Map<string, Option>, pending?: Positional): string | undefined {
     while (index < args.length) {
       const token = args[index];
       if (token === "--") return;
@@ -90,7 +90,11 @@ export function commandLine(args: string[]) {
       const flag = equal < 0 ? token : token.slice(0, equal);
       const key = flag.slice(2);
       const option = flag.startsWith("--") && options.get(key);
-      if (!option) throw new Error("未知选项 " + flag);
+      if (!option) {
+        // 位置参数之间的未知选项可能是误传的敏感值。提示下一字段，不回显原文。
+        if (pending) throw new Error("未知选项；" + pending.field + " 以 - 开头时，请把选项移到前面并在值前加 --");
+        throw new Error("未知选项 " + flag);
+      }
       if (values.has(key)) throw new Error(flag + " 重复");
       if (option.type === "boolean") {
         if (equal >= 0) throw new Error(flag + " 是布尔选项，不能带值");
@@ -118,7 +122,8 @@ export function commandLine(args: string[]) {
   function parse(params: Parameters, usage: string, group?: string): Input | undefined {
     const positionals: string[] = [];
     while (index < args.length) {
-      const word = next(params.options);
+      const pending = positionals.length ? params.positional[positionals.length] : undefined;
+      const word = next(params.options, pending);
       if (word === undefined || params.stopAtPositional) {
         if (args[index] === "--") ++index;
         while (index < args.length) positionals.push(args[index++]);

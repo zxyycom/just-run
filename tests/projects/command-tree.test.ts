@@ -90,6 +90,17 @@ test("字面命令优先于默认文件签名，别名与可变参数按所选�
     { srcFile: "a", dest: "b", tags: ["tag", "--help"] });
 });
 
+test("位置参数之间的未知选项不回显疑似值，显式分隔后仍能传入", async () => {
+  const settings = { "set <name> <field> <value>": "$set" };
+  for (const args of [["set", "image"], ["set", "image", "credentials"]]) {
+    const error = await noCall([...args, "-PRIVATE_MARKER"], 2, settings);
+    assert.match(error, /未知选项.*--/);
+    assert.doesNotMatch(error, /PRIVATE_MARKER/);
+  }
+  await check(settings, ["set", "image", "amount", "--", "-1"], "$set",
+    { name: "image", field: "amount", value: "-1" });
+});
+
 test("子级改绑选项、移除选项或修改类型后，前置值不能跨过命令词", async () => {
   const rebound = {
     options: { dir: "string" },

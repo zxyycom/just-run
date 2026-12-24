@@ -15,11 +15,43 @@
 | 在组合请求里读输入 | 用局部动作 [`$input`](../docs/plugins/binding.md#项目入口) 读取命令参数或调用者传入的值 |
 | 根据 TypeScript 声明生成帮助和校验规则 | 构建时读取动作的 [`declaration`](../docs/plugins/contracts.md#从声明生成帮助和校验规则) |
 | 构建与发布 | [`pack` 交付插件包，`build` 构建独立命令，`publish` 生成 JR 发行清单](../docs/distribution/build.md) |
-| 管理依赖和命令 | [`add` 接入目录或包，`use` 启用 JR 发行版](../docs/installation/start.md#安装项目)，[`link` 另行部署全局短命令](../docs/installation/commands.md#管理独立命令) |
+| 管理依赖和命令 | [`add` 接入目录或包，`use` 启用 JR 发行版](../docs/installation/start.md#安装项目)，[`link` 另行部署全局短命令](../docs/installation/commands.md#管理独立命令)；[组合随版工具动作](#组合随版工具动作) |
 | 在终端托管一批请求 | `global-jr batch` [提交和查询](../docs/hosting/batches.md#根据回执继续)，`global-jr service` [管理服务](../docs/hosting/management.md#管理服务) |
 | 在另一个项目里读取回执 | 引用完整发行版随附的[客户端项目](just-run/service/jr.yaml)，调用 [`request` 或 `query`](../docs/hosting/batches.md#用动作提交和查询)。[离线试跑](../examples/README.md#两个项目共用一次提交) |
 | 在常驻实例启用动作和规则 | [配置实例](../docs/service/instances.md)后用 `service manage preview-attach` 检查[项目入口](../docs/service/attachments.md#接入监测项目试跑余额提醒)，由管理员确认修订 |
 | 订阅、上报事件或计算下次巡检时间 | 引用完整发行版的 [events](events/jr.yaml) 或 [time](time/jr.yaml) 项目，见[订阅和上报](../docs/service/attachments.md#订阅和上报)。仅需进程内回调时用 [Node 库](../packages/runtime/README.md#本地事件和计时) |
+
+## 组合随版工具动作
+
+运行 `global-jr check`，将下例的 `/安装根` 换成完整 JR 的 `readme` 所在目录。完整安装随附同版的[构建动作](build/jr.yaml)和[项目管理动作](just-run/project/jr.yaml)；单独复制入口文件不会带走它们。把下面的绑定写入工具项目的 `jr.yaml`：
+
+```yaml
+plugins:
+  make: /安装根/plugins/build/jr.yaml
+  manage: /安装根/plugins/just-run/project/jr.yaml
+```
+
+在工具项目中核对两份声明的 `directory`、`version` 和 `entries`，再按提供方的原名查单个动作：
+
+```sh
+global-jr project info make --project .
+global-jr project info manage --project .
+global-jr plugin info build --alias make --kind action --project .
+```
+
+按[插件包前提](../docs/distribution/package.md#交付可组合的插件包)准备作者项目、Bun、pnpm 11.9.0 和 tar。将以下请求保存为工具项目中的 `pack.yaml`，换成实际路径后执行 `global-jr run pack.yaml`：
+
+```yaml
+run: {$make.build: {target: pack, project: /作者目录, out: /输出目录/tool.tgz}}
+```
+
+要接入制品，把首项的 `result.path` 填入下例的 `target`，用 `project` 指定使用方目录。保存为 `add.yaml`，在工具项目中运行 `global-jr run add.yaml`：
+
+```yaml
+run: {$manage.add: {target: /输出目录/tool.tgz, project: /使用方目录}}
+```
+
+要在一个请求中完成这些步骤，用父动作[选择构建目标](../docs/distribution/build.md#在请求中选择构建目标)，再[接入并查询](../docs/installation/start.md#在请求中组合管理动作)；未处理的失败会中止后续调用。接入不创建全局短命令；需要时另行[链接和配置 PATH](../docs/installation/commands.md#管理独立命令)。只供作者命令使用的绑定放入 [`devPlugins`](../docs/plugins/binding.md#项目入口)。
 
 ## 可选项目
 

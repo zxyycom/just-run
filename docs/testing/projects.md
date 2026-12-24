@@ -48,11 +48,12 @@
 
 | 命令 | 观察点 |
 | --- | --- |
-| [`node tests/distribution/root-manifest.integration.ts`](../../tests/distribution/root-manifest.integration.ts) | 在临时副本改绑定和选项名，比较源码与独立制品的命令范围、行为和帮助 |
+| [`node tests/distribution/root-manifest.integration.ts`](../../tests/distribution/root-manifest.integration.ts) | 在临时副本改绑定和选项名，对照源码与独立制品；移走副本并搬移发行目录后，调用随版工具 |
 | [`node tests/projects/structured-cli.integration.ts`](../../tests/projects/structured-cli.integration.ts) | 对照源码挂载和单文件命令的目录、别名、文件与管道输入 |
 | [`node tests/distribution/declarations.integration.ts`](../../tests/distribution/declarations.integration.ts) | 安装后离线调用，核对声明和回调校验 |
 | [`node tests/distribution/cli-plugin.integration.ts`](../../tests/distribution/cli-plugin.integration.ts) | 调用组合中的 CLI 动作 |
 | [`node tests/distribution/build-composition.integration.ts`](../../tests/distribution/build-composition.integration.ts) | 核对[固定组合](../distribution/composition.md)的回调、转导、依赖裁剪和交付 |
+| [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) | 按入口构建，对照独立命令的完整与精简行为 |
 | [`node tests/distribution/fixed-admission.integration.ts`](../../tests/distribution/fixed-admission.integration.ts) | 核对准入、嵌套及超限时业务未执行。可追加 CLI 文件路径 |
 
 ## 从安装到查询
@@ -74,6 +75,8 @@
 | [`node tests/distribution/project-delivery.integration.ts dist`](../../tests/distribution/project-delivery.integration.ts) | 完整构建、Bun、pnpm，缓存有 `yaml@2.8.2` | 同机两处隔离安装，空 PATH 下启动、授权查词、撤销覆盖和文件损坏；升级后对照直接调用与已接入的旧绑定 |
 | [`node tests/installation/manage-tools.integration.ts`](../../tests/installation/manage-tools.integration.ts) | pnpm | 源码联调与短命令 |
 | [`node tests/distribution/plugin-package.integration.ts`](../../tests/distribution/plugin-package.integration.ts) | pnpm、Bun、tar | 交付后再挂载、构建边界与缺件诊断 |
+| [`node tests/distribution/optional-plugin.integration.ts`](../../tests/distribution/optional-plugin.integration.ts) | pnpm、Bun、tar | 两个项目用同一份包，按各自的锁安装或省略刷新依赖；核对改挂、预览、设置和实际调用次数，排除消费方同名包干扰 |
+| [`node tests/distribution/package-policy.integration.ts`](../../tests/distribution/package-policy.integration.ts) | pnpm、Bun、tar | 对照插件包中内嵌库与消费项目安装的外置库，核对实际取值和依赖声明 |
 | [`node tests/distribution/descriptions.integration.ts`](../../tests/distribution/descriptions.integration.ts) | pnpm、Bun、tar | 对照源码、包、移位的独立命令和安装版，核对选版、示例资源、旧制品诊断与挂载 |
 
 JR 自身的两轮构建、资源和全新安装见[构建与首装演练](../development/build.md)。

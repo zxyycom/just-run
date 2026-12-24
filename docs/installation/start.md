@@ -109,4 +109,4 @@ if (!tool) throw new Error("没有接入 JR 工具");
 const info = await ctx.call(input.info, { project: input.project, name: tool.alias });
 ```
 
-请求中的回调目标分别是管理项目实际别名下的 `add` 和 `projectInfo`。
+请求中的回调目标分别是管理项目实际别名下的 `add` 和 `projectInfo`。完整发行版的绑定路径见[组合随版工具动作](../../plugins/README.md#组合随版工具动作)。

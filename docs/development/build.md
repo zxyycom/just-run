@@ -10,6 +10,7 @@
 | 资源准备 | [`node tests/distribution/resources.integration.ts`](../../tests/distribution/resources.integration.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
 | 发行与更新 | [`node tests/distribution/release.integration.ts`](../../tests/distribution/release.integration.ts) 查两轮本地发布、历史清单、相对依赖、外置 Schema、同版换件与失败保留旧锁 |
 | 全新安装 | [`node tests/distribution/bootstrap.integration.ts dist`](../../tests/distribution/bootstrap.integration.ts) 读取**完整构建目录**，在临时目录发布和安装。把 `dist` 换成实际输出目录，核对安装版帮助、命令、动作和选版 |
+| 随版工具 | [`node tests/distribution/tool-actions.integration.ts dist`](../../tests/distribution/tool-actions.integration.ts) 需要 pnpm 11.9.0 和 tar。用隔离安装版从另一个项目改名绑定工具，验证制包、接入、查询、命令链接和临时路径预览 |
 | 离线交付应用 | 按[目录安装专项](../testing/projects.md#从安装到查询)准备 pnpm 缓存，用同一份完整构建验证两处安装、现场覆盖和升级 |
 
 ## 准备临时制品

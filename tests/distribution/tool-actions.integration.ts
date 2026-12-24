@@ -1,0 +1,172 @@
+// node tests/distribution/tool-actions.integration.ts <完整构建目录>
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { access, copyFile, mkdir, mkdtempDisposable, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { object } from "../../src/model.ts";
+import { readDocument } from "../../src/config.ts";
+
+if (!process.argv[2]) throw new Error("请指定独占的完整构建目录");
+const dist = resolve(process.argv[2]);
+await using sandbox = await mkdtempDisposable(join(tmpdir(), "jr-tool-actions-test-"));
+const base = sandbox.path;
+const env = {
+  PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: base, USERPROFILE: base,
+  JR_HOME: join(base, "home"), TMPDIR: base, TEMP: base, TMP: base,
+  APPDATA: join(base, "config"), LOCALAPPDATA: join(base, "cache"),
+  XDG_CONFIG_HOME: join(base, "config"), XDG_CACHE_HOME: join(base, "cache"),
+  XDG_DATA_HOME: join(base, "data"), XDG_STATE_HOME: join(base, "state"),
+  pnpm_config_offline: "true", pnpm_config_store_dir: join(base, "store"), COREPACK_ENABLE_NETWORK: "0",
+};
+const tool = join(base, "tool");
+const author = join(base, "author");
+const consumer = join(base, "consumer");
+const profile = join(base, "profile");
+const profileText = "# isolated profile\n";
+const bin = join(env.JR_HOME, "bin");
+await Promise.all([tool, author, consumer].map(path => mkdir(path)));
+await writeFile(profile, profileText);
+function invoke(entry: string, cwd: string, ...args: string[]) {
+  return execFileSync(process.execPath, ["--no-global-search-paths", entry, ...args], {
+    cwd, env: { ...env, JR_INVOKED_AS: "global-jr" }, encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 120_000,
+  });
+}
+async function assertNoLinks() {
+  assert.deepEqual(await readdir(bin).catch((error: unknown) => {
+    if (object(error) && error.code === "ENOENT") return [];
+    throw error;
+  }), []);
+}
+const built = join(dist, "just-run.min.mjs");
+const feed = join(base, "feed");
+invoke(built, resolve(import.meta.dirname, "../.."), "publish", dist, feed);
+const installed: unknown = JSON.parse(invoke(built, tool, "install", join(feed, "jr.yaml")));
+assert(object(installed) && Array.isArray(installed.projects) && typeof installed.projects[0] === "string");
+await assertNoLinks();
+assert.equal(await readFile(profile, "utf8"), profileText);
+const installRoot = dirname(installed.projects[0]);
+const cli = join(installRoot, "just-run.min.mjs");
+const builderManifest = await readDocument(join(installRoot, "plugins/build/jr.yaml"));
+const managerManifest = await readDocument(join(installRoot, "plugins/just-run/project/jr.yaml"));
+const installedManifest = await readDocument(installed.projects[0]);
+assert(object(builderManifest) && object(managerManifest) && object(installedManifest));
+assert.equal(builderManifest.version, installedManifest.version);
+assert.equal(managerManifest.version, installedManifest.version);
+const sharedFile = join(installRoot, "plugins/tool-actions.mjs");
+console.log("随版共享动作模块字节数：", (await readFile(sharedFile)).length, "；JR 入口字节数：", (await readFile(cli)).length);
+await rename(feed, join(base, "offline-feed"));
+// 此后不再执行构建目录中的文件。两个提供方只来自本次安装。
+await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: {
+  make: join(installRoot, "plugins/build/jr.yaml"),
+  manage: join(installRoot, "plugins/just-run/project/jr.yaml"),
+}, exports: { actions: { pipeline: { module: "./pipeline.mjs", callbacks: { "/build": {}, "/add": {}, "/list": {} } } } } }));
+await writeFile(join(tool, "pipeline.mjs"), `import { appendFile } from "node:fs/promises";
+export default async (input, ctx) => {
+  await appendFile(input.log, "build; ");
+  const built = await ctx.call(input.build, { target: "pack", project: input.author, out: input.archive });
+  await appendFile(input.log, "add; ");
+  const added = await ctx.call(input.add, { project: input.consumer, target: built.path });
+  await appendFile(input.log, "list; ");
+  const entries = await ctx.call(input.list, { project: input.consumer });
+  return { built, added, entries };
+};`);
+await writeFile(join(author, "package.json"), JSON.stringify({ name: "jr-sample-action", version: "1.0.0", type: "module", files: ["jr.yaml", "action.mjs", "command.mjs", "tree.mjs", "helper.mjs"] }));
+await writeFile(join(author, "jr.yaml"), JSON.stringify({ name: "sample", version: "1.0.0", exports: { actions: { hello: "./action.mjs" }, cli: { "sample-command": "./command.mjs", tree: { commands: { "read <value>": { call: "./tree.mjs" } } } } } }));
+await writeFile(join(author, "helper.mjs"), 'export const message = value => "tree:" + value;\n');
+await writeFile(join(author, "tree.mjs"), 'export default async ({value}) => (await import("./helper.mjs")).message(value);\n');
+await writeFile(join(author, "command.mjs"), 'console.log("linked-ok");\n');
+await writeFile(join(author, "action.mjs"), 'export default value => "installed:" + value;\n');
+await writeFile(join(consumer, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0", private: true }));
+await writeFile(join(consumer, "jr.yaml"), "{}\n");
+async function action(name: string, input: unknown, entry = cli) {
+  const request = join(tool, "request.json");
+  await writeFile(request, JSON.stringify({ run: { ["$" + name]: input } }));
+  const rows: unknown = JSON.parse(invoke(entry, tool, "run", request));
+  assert(Array.isArray(rows) && rows.length === 1 && object(rows[0]));
+  return rows[0].result;
+}
+const info = await action("manage.pluginInfo", { project: tool, alias: "make", name: "build", kind: "action" });
+assert.partialDeepStrictEqual(info, {
+  alias: "make", kind: "action", name: "make.build", project: "jr-builder", version: installedManifest.version,
+});
+assert(object(info) && typeof info.description === "string" && info.description.trim());
+const cliInfo: unknown = JSON.parse(invoke(cli, tool, "plugin", "info", "build", "--alias", "make", "--kind", "action", "--project", "."));
+assert.deepEqual(cliInfo, info);
+const provider = await action("manage.projectInfo", { project: tool, name: "make" });
+assert(object(provider) && provider.directory === join(installRoot, "plugins/build"));
+const manager = await action("manage.projectInfo", { project: tool, name: "manage" });
+assert(object(manager) && manager.directory === join(installRoot, "plugins/just-run/project"));
+assert(typeof manager.description === "string" && manager.description.trim());
+const archive = join(base, "sample.tgz");
+const log = join(base, "calls");
+const callbacks = { build: { "$make.build": {} }, add: { "$manage.add": {} }, list: { "$manage.pluginList": {} } };
+const pipelineInput = { ...callbacks, author, consumer, archive, log };
+await writeFile(log, "");
+const result = await action("pipeline", pipelineInput);
+assert(object(result) && object(result.built) && result.built.target === "pack" && result.built.path === archive);
+assert.partialDeepStrictEqual(result.added, { file: join(consumer, "jr.yaml") });
+assert(Array.isArray(result.entries) && result.entries.some(row => object(row) && row.name === "jr-sample-action.hello"));
+assert.equal(await readFile(log, "utf8"), "build; add; list; ");
+const failed = join(tool, "failed.json");
+async function failure(input: typeof pipelineInput, stderr: RegExp, calls: string) {
+  await writeFile(log, "");
+  await writeFile(failed, JSON.stringify({ run: { $pipeline: input } }));
+  assert.throws(() => invoke(cli, tool, "run", failed), { status: 1, stdout: "", stderr });
+  assert.equal(await readFile(log, "utf8"), calls);
+}
+// 已有文件触发相同的制包拒绝；只允许父动作走到 build。
+const packError = /sample\.tgz[^\r\n]*插件包已存在/;
+await failure(pipelineInput, packError, "build; ");
+assert.throws(() => invoke(cli, author, "pack", archive), { status: 1, stdout: "", stderr: packError });
+// 第二份包确实已生成。同一个包、同一个不存在的使用方由两条入口拒绝。
+const missingConsumer = join(base, "missing-consumer");
+const otherArchive = join(base, "other.tgz");
+const addError = /--project 找不到清单：[^\r\n]*missing-consumer[\\/]jr\.yaml/;
+await failure({ ...pipelineInput, consumer: missingConsumer, archive: otherArchive }, addError, "build; add; ");
+await access(otherArchive);
+assert.throws(() => invoke(cli, tool, "add", otherArchive, "--project", missingConsumer),
+  { status: 1, stdout: "", stderr: addError });
+// 即使全局有同名实现，未绑定的消费项目也不能借用。
+const decoy = join(base, "make");
+await mkdir(decoy);
+await writeFile(join(decoy, "jr.yaml"), JSON.stringify({ name: "make", exports: { actions: { build: "./wrong.mjs" } } }));
+await writeFile(join(decoy, "wrong.mjs"), 'export default () => "wrong-global";\n');
+await action("manage.add", { global: true, target: decoy });
+const globalEntry = await action("manage.pluginInfo", { global: true, alias: "make", name: "build", kind: "action" });
+assert(object(globalEntry) && globalEntry.kind === "action");
+await writeFile(join(consumer, "unbound.json"), JSON.stringify({ run: { "$make.build": { project: author } } }));
+assert.throws(() => invoke(cli, consumer, "run", "unbound.json"), { status: 1, stderr: /make\.build/ });
+const standalone = join(base, "standalone");
+const compiled = await action("make.build", { target: "build", project: author, out: standalone });
+assert(object(compiled) && compiled.target === "build" && compiled.path === standalone);
+const windows = process.platform === "win32";
+const linked = join(bin, windows ? "sample-command.cmd" : "sample-command");
+await action("manage.add", { global: true, target: archive });
+await assertNoLinks();
+// 链接必须使用提供方的安装入口，不能依赖发起请求的单文件或项目。
+const caller = join(base, "caller.mjs");
+await copyFile(cli, caller);
+const link = await action("manage.link", { target: "sample-command" }, caller);
+assert.partialDeepStrictEqual(link, { file: linked, names: ["sample-command"] });
+assert((await readFile(linked, "utf8")).includes(cli), "链接应记录提供方的安装入口");
+await rename(caller, join(base, "offline-caller.mjs"));
+await rename(tool, join(base, "offline-tool"));
+const launched = execFileSync(windows ? process.env.ComSpec! : linked, windows ? ["/d", "/c", "sample-command.cmd"] : [],
+  { cwd: dirname(linked), env, encoding: "utf8", windowsHide: true, timeout: 45_000 });
+assert.equal(launched.trim(), "linked-ok");
+// 解除由另一个显式绑定的工具项目发起，而非已移走的请求项目。
+await mkdir(tool);
+await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: { manage: join(installRoot, "plugins/just-run/project/jr.yaml") } }));
+await action("manage.unlink", { target: "sample-command" });
+await assert.rejects(access(linked), { code: "ENOENT" });
+await rename(author, join(base, "offline-author"));
+assert.equal(execFileSync(process.execPath, [join(standalone, "tree.mjs"), "read", "ok"], { cwd: base, env, encoding: "utf8" }).trim(), "tree:ok");
+await rename(archive, join(base, "offline-sample.tgz"));
+assert.deepEqual(JSON.parse(invoke(cli, consumer, "run", "jr-sample-action.hello", "ok")), [{ id: "default", result: "installed:ok" }]);
+assert.equal(await readFile(profile, "utf8"), profileText);
+const preview = await action("manage.setup", { profile });
+assert(object(preview) && preview.mode === "preview" && preview.profile === profile);
+assert.equal(await readFile(profile, "utf8"), profileText);
+
+console.log("安装版工具动作：父动作串接及失败停止、未绑定拒绝、离线独立入口、链接与 profile 预览通过");

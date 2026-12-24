@@ -10,6 +10,7 @@ import { readDocument } from "../src/config.ts";
 import { readProjectDefinition } from "../src/manifest.ts";
 import { object } from "../src/model.ts";
 import { settingsPackage } from "./pack-settings.ts";
+import { toolActions } from "./tool-actions.ts";
 
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
@@ -129,6 +130,7 @@ export async function prepare({ version }: { version: string }) {
     [manifest]: { content: cli.toString() },
     ...await bundledActions("plugins/just-run/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),
+    ...await toolActions(version),
     ...await bundledActions("plugins/events", version),
     ...await bundledActions("plugins/time", version),
   });

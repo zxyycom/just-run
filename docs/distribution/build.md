@@ -58,7 +58,7 @@ global-jr plugin info notebook.notes --project ../app --path "title format"
 
 ## 在请求中选择构建目标
 
-将构建插件绑定为 `builder`，用 `builder.build` 直接生成制品。动作不分派目标项目的作者命令；CLI 优先分派适用的作者命令，未声明时使用同一构建实现。
+将[随版构建插件](../../plugins/README.md#组合随版工具动作)绑定为 `builder`，用 `builder.build` 直接生成制品。动作不分派目标项目的作者命令；CLI 优先分派适用的作者命令，未声明时使用同一构建实现。
 
 例如 `./tool` 导出命令 `check`，只在刷新时使用可选包 `extra`。安装该包后，在工具项目中保存以下请求为 `variants.yaml`，执行 `global-jr run variants.yaml`。两份制品使用[同一个模板](../execution/requests.md#同一动作的多组输入)，各写入自己的目录：
 

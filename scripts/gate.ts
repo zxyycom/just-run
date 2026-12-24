@@ -48,9 +48,9 @@ const domains = {
   ],
   distribution: [
     ...runtimeInputs, "src/{artifact-store,command-selection,descriptions,install*,manifest,package-*,pnpm*,project,structured}.ts",
-    "plugins/build/{commands,compile,composition,descriptions,index,package}.ts", "plugins/cli/mounts.ts",
+    "src/build.ts", "plugins/build/{artifact,commands,compile,composition,descriptions,index,package}.ts", "plugins/cli/mounts.ts",
     "plugins/declarations/**", "plugins/settings/**",
-    "plugins/delivery/**", "scripts/resources.ts", "scripts/pack-settings.ts", "packages/settings/**", "tests/support/workspace.ts",
+    "plugins/delivery/**", "scripts/{resources,tool-actions,pack-settings}.ts", "packages/settings/**", "tests/support/workspace.ts",
   ],
   integrations: [
     ...runtimeInputs, ...installInputs,

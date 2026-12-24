@@ -20,8 +20,9 @@ await mkdir(project);
 await mkdir(app);
 for (const path of [
   "src", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
-  "scripts/resources.ts", "README.md", "plugins/README.md", "docs", "examples",
-  "plugins/events", "plugins/time", "clients/python", "clients/rust", "packages/runtime",
+  "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "README.md", "plugins/README.md", "docs", "examples",
+  "plugins/events", "plugins/time", "plugins/settings", "plugins/delivery",
+  "clients/python", "clients/rust", "packages/runtime", "packages/settings/package.json",
   "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/schema", "plugins/yaml.ts",
 ]) {
   await cp(join(root, path), join(project, path), { recursive: true });
@@ -55,6 +56,7 @@ const commands = doc.exports.cli;
 const execute = "run <target> [input]";
 const preview = "preview <target> [input]";
 assert(commands[execute] && commands[preview]);
+commands["execute <target> [input]"] = commands[execute];
 commands[execute] = structuredClone(commands[preview]);
 // 换掉公开选项名，仍把配置路径交给原动作的 config 字段。
 assert(object(doc.defs) && object(doc.defs.local));
@@ -127,4 +129,20 @@ assert(object(expanded) && !("defs" in expanded));
 assert.partialDeepStrictEqual(expanded, {
   exports: { cli: { [execute]: { call: "$preview" }, [preview]: { call: "$preview" } } },
 });
-console.log("源码与独立制品的管理范围、绑定和选项一致；源码静态检查通过");
+// 随版工具必须能从搬移后的发行目录加载，不再借用构建时的 JR 源码树。
+await rename(project, join(lab.path, "offline-source"));
+const moved = join(lab.path, "moved");
+await rename(out, moved);
+const tools = join(lab.path, "tools");
+await mkdir(tools);
+await writeFile(join(tools, "jr.yaml"), stringify({ plugins: {
+  make: join(moved, "plugins/build/jr.yaml"), manage: join(moved, "plugins/just-run/project/jr.yaml"),
+} }));
+const global = command(renamed, "global-jr");
+await writeFile(join(tools, "make.json"), JSON.stringify({ run: { "$make.build": { project: app, out: join(app, "dist") } } }));
+assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "make.json")), [{ result: { path: join(app, "dist") } }]);
+assert.equal(command(join(app, "dist/run.mjs"))(app), "local command");
+await writeFile(join(tools, "inspect.json"), JSON.stringify({ run: { "$manage.inspect": { project: app } } }));
+assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "inspect.json")),
+  [{ result: { exports: { cli: { run: { module: "./own.mjs" } } } } }]);
+console.log("源码与独立制品的管理范围、绑定和选项一致；静态检查和移走源码后的随版工具通过");

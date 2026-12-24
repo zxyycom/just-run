@@ -1,33 +1,31 @@
 // node tests/projects/capabilities.integration.ts [--plugin <目录名> ...] | [count] [transform] [package]
-// 默认只检查官方声明。只有显式点名的用例才加载示例函数；package 还需 pnpm、Bun 和 tar。
+// 默认按开发清单只读检查；显式选择动作示例时才执行。package 还需 pnpm、Bun 和 tar。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFile, glob, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { checkProjectExamples, verifyActionExample } from "../../plugins/declarations/examples.ts";
 import { readProjectDefinition } from "../../src/manifest.ts";
 import { object } from "../../src/model.ts";
 import { developmentPlugins } from "../../scripts/dev-plugins.ts";
 import { helpExamples } from "../support/help.ts";
 
-const args = process.argv.slice(2);
-const pluginNames: string[] = [];
-while (args[0] === "--plugin") {
-  args.shift();
-  const name = args.shift();
-  if (!name || name.startsWith("--")) throw new Error("--plugin 需要插件目录名");
-  pluginNames.push(name);
-}
-const plugins = developmentPlugins(pluginNames);
-const selected = new Set(args);
-if (pluginNames.length && selected.size) throw new Error("--plugin 仅用于声明扫描");
+const { values, positionals } = parseArgs({
+  options: { plugin: { type: "string", multiple: true } },
+  allowPositionals: true,
+});
+const selected = new Set(positionals);
+if (values.plugin && selected.size) throw new Error("--plugin 仅用于声明扫描");
 for (const id of selected) if (!["count", "transform", "package"].includes(id)) throw new Error("未知验收用例：" + id);
 const root = resolve(import.meta.dirname, "../..");
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr capabilities-"));
 const at = (name: string) => join(lab.path, name);
 const home = process.env.JR_HOME = at("home");
 if (!selected.size) {
+  const { requested, excluded } = developmentPlugins(values.plugin);
+  const pending = new Set(requested.map(name => join("plugins", name, "jr.yaml")));
   let projects = 0, entries = 0;
   // 这些示例依赖消费项目提供的动作；真实绑定由各自的组合测试验证。
   const supplied = new Map([
@@ -37,12 +35,14 @@ if (!selected.size) {
   for await (const file of glob(["jr.yaml", "plugins/**/jr.yaml", "examples/**/jr.yaml"], {
     // mdpeek 使用方需要外部发行版，安装后由 tests/integrations/mdpeek.integration.ts 检查。
     cwd: root, exclude: ["**/node_modules/**", "**/dist/**", "**/.local/**", "**/feed/**", "examples/mdpeek/reader/jr.yaml",
-      ...plugins.optional.filter(name => !plugins.selected.includes(name)).map(name => `plugins/${name}/**`)],
+      ...excluded.map(name => `plugins/${name}/**`)],
   })) {
     const project = await readProjectDefinition(join(root, file));
     entries += await checkProjectExamples(project, supplied.get(file));
+    pending.delete(file);
     projects++;
   }
+  assert.equal(pending.size, 0, "未检查到点名的插件清单：" + [...pending].join("、"));
   assert(entries > 0, "没有找到可检查的公开入口");
   console.log("只读检查通过：" + projects + " 个项目，" + entries + " 个公开入口");
 } else {

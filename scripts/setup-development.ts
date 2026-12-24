@@ -25,20 +25,21 @@ function pnpm(directory: string, args: string[]): Promise<void> {
   });
 }
 
-async function prepare(directory: string, requiresLock: boolean, hook = false): Promise<void> {
+async function prepare(directory: string, { requiresLock, hasSetupHook = false }: {
+  requiresLock: boolean; hasSetupHook?: boolean;
+}): Promise<void> {
   const hasLock = existsSync(join(directory, "pnpm-lock.yaml"));
   if (requiresLock && !hasLock) {
     throw new Error(`${directory}: 缺少 pnpm-lock.yaml，无法冻结安装`);
   }
   const scope = existsSync(join(directory, "pnpm-workspace.yaml")) ? [] : ["--ignore-workspace"];
-  if (hook) await pnpm(directory, [...scope, "run", "setup:dev"]);
+  if (hasSetupHook) await pnpm(directory, [...scope, "run", "setup:dev"]);
   if (hasLock) await pnpm(directory, ["install", "--frozen-lockfile", "--ignore-scripts", ...scope]);
 }
 
 async function prepareSelectedPlugin(name: string): Promise<void> {
   const directory = join(root, "plugins", name);
-  const { hasDependencies, hasSetupHook } = readPluginPreparation(directory);
-  await prepare(directory, hasDependencies, hasSetupHook);
+  await prepare(directory, readPluginPreparation(directory));
 }
 
 export async function preparePlugin(name: string): Promise<void> {
@@ -49,14 +50,13 @@ export async function preparePlugin(name: string): Promise<void> {
 async function main(args: string[]): Promise<void> {
   if (args.length === 1 && args[0] === "default") {
     const { defaults } = developmentPlugins();
-    await prepare(root, true);
+    await prepare(root, { requiresLock: true });
     for (const name of defaults) await prepareSelectedPlugin(name);
     return;
   }
   if (args[0] === "plugin" && args.length > 1) {
-    const names = [...new Set(args.slice(1))];
-    developmentPlugins(names);
-    for (const name of names) await prepareSelectedPlugin(name);
+    const { requested } = developmentPlugins(args.slice(1));
+    for (const name of requested) await prepareSelectedPlugin(name);
     return;
   }
   throw new Error("用法：bun run setup:dev 或 bun run setup:plugin <名称...>");

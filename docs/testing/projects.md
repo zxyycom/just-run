@@ -35,7 +35,7 @@
 
 ### 核对公开声明和示例
 
-运行 [`node tests/projects/capabilities.integration.ts`](../../tests/projects/capabilities.integration.ts) 只读检查主线公开声明。要同时检查[按需准备的插件](../development/guide.md#维护独立插件)，追加 `--plugin <目录名>`，可重复。
+运行 [`node tests/projects/capabilities.integration.ts`](../../tests/projects/capabilities.integration.ts) 检查主线公开声明及示例形状，不执行示例。要同时检查[按需准备的插件](../development/guide.md#维护独立插件)，追加 `--plugin <目录名>`，可重复。[mdpeek](integrations.md#原生命令对照)依赖外部制品，由安装后的专项验证检查。
 
 要执行示例，另起一次命令，在脚本名后选择以下参数：
 

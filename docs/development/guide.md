@@ -21,7 +21,7 @@ bun run just-run run --help
 
 `setup:dev` 按锁恢复根包和[默认开发清单](../../scripts/dev-plugins.json)中的插件。清单只列主线构建、测试或基准使用的独立插件目录名；JR 内部模块随根包维护。它不决定用户安装哪些插件。
 
-确认第一条帮助列出 JR 命令，第二条显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./src/cli.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
+确认 `just-run --help` 列出 JR 命令，`run --help` 显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./src/cli.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
 
 ## 维护独立插件
 
@@ -32,9 +32,9 @@ bun run setup:plugin system-one
 bun run gate --plugin system-one
 ```
 
-第一步执行插件声明的 `setup:dev` 开发脚本（如有），再按插件自己的锁安装。这里会自动准备 Magpie 和 Metrics 的开发制品。[源码工作区](../../plugins/system-one/pnpm-workspace.yaml)使用本地链接，交付给消费者的包仍使用声明的版本。插件只有 Node 内置依赖时无需为它创建空锁。
+`setup:plugin` 先执行插件声明的 `setup:dev` 开发脚本（如有），再按插件自己的锁安装。声明了包依赖的插件须提供锁。例如，System One 的准备脚本需要 tar，并为[源码工作区](../../plugins/system-one/pnpm-workspace.yaml)生成 Magpie 和 Metrics 的本地开发制品；消费方仍按发布包声明的版本解析依赖。
 
-第二步追加该插件的类型检查和目录内的 `*.test.ts`、`*.test.mjs`。多个插件可以重复传 `--plugin`。未点名时，清单外插件的改动只提示补验；点名检查缺少必要依赖时会失败。门禁不代为安装。合入前核对插件自己的测试及[专项验证](../testing/integrations.md#独立插件与统计库)结果。
+`gate --plugin` 在主线检查之外追加该插件的类型检查及目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。`gate --plugin` 和 `check --plugin` 都会在缺少必需依赖（包括必需的 peer 依赖）时返回非零，不会隐式安装；先运行 `setup:plugin` 再复跑。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)核对常规测试未覆盖的交付边界。
 
 ## 跨仓协作
 

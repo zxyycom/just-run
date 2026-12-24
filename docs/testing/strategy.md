@@ -9,7 +9,12 @@
 - **验证真实边界**：需要制品、外部工具或独立服务时，按[领域指南](../development/guide.md#维护与复跑)准备依赖和参数，用 `node tests/<领域>/<名称>.integration.ts` 运行。工作量对照另选[性能测量](../development/performance.md)。
 - **设计与审查**：写用例先选[观察点](#选择观察点)。比较测试方案、解决观察或成本难题、系统审查存量测试时，按 [Test Design](../../.agents/skills/test-design/SKILL.md#任务路由与读取) 选流程。
 
-留下的常规测试用 `node:test`，放在 `tests/<领域>/**/*.test.ts`，例如[原单接续](../../tests/hosting/resume.test.ts)。[门禁](../../scripts/gate.ts)按目录收集文件；新增领域或改变依赖时，同步核对哪些路径应触发选测。测试、夹具和测量脚本都遵守[编码规范](../development/coding-style.md)。
+常规测试用 `node:test`，按谁需要这项保护选择位置：
+
+- 主线行为和跨插件契约放在 `tests/<领域>/**/*.test.ts`，例如[原单接续](../../tests/hosting/resume.test.ts)。[门禁](../../scripts/gate.ts)按领域收集，新增领域或改变依赖时核对触发选测的路径。
+- 独立插件的专属测试放在插件目录内，按[维护独立插件](../development/guide.md#维护独立插件)点名运行。需要制品或外部条件的检查另按[专项验证](integrations.md#独立插件与统计库)复跑。
+
+测试、夹具和测量脚本都遵守[编码规范](../development/coding-style.md)。
 
 ## 选择观察点
 

@@ -9,7 +9,8 @@ import { pathToFileURL } from "node:url";
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "jr-setup-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const dir of ["scripts", "plugins", "bin"]) mkdirSync(join(root, dir));
+  for (const dir of ["scripts", "plugins", "bin", "src"]) mkdirSync(join(root, dir));
+  copyFileSync(new URL("../../src/model.ts", import.meta.url), join(root, "src/model.ts"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   writeFileSync(join(root, "pnpm-lock.yaml"), "root lock\n");
   for (const script of ["setup-development.ts", "dev-plugins.ts"]) {
@@ -46,8 +47,8 @@ function fixture(t: TestContext) {
   plugin("empty", {}, false);
   plugin("bad", { dependencies: { b: "1" }, scripts: { "setup:dev": "prepare" } }, false);
   function execute(file: string, args: string[], extra: NodeJS.ProcessEnv = {}) {
-    return spawnSync(process.execPath, [join(root, file), ...args], {
-      cwd: root, encoding: "utf8", env: {
+    const result = spawnSync(process.execPath, [join(root, file), ...args], {
+      cwd: root, encoding: "utf8", timeout: 30_000, env: {
         ...process.env, ...extra,
         PATH: [join(root, "bin"), dirname(process.execPath), process.env.PATH].join(delimiter),
         CALL_LOG: log,
@@ -55,6 +56,8 @@ function fixture(t: TestContext) {
         PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "install",
       },
     });
+    if (result.error) throw result.error;
+    return result;
   }
   function calls(): { cwd: string; args: string[] }[] {
     return readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
@@ -82,7 +85,7 @@ test("default 按根、清单顺序准备，安装前运行插件准备且跳过
 test("plugin 只准备点名对象、去重，并在任何操作前验证全部名称", (t) => {
   const lab = fixture(t);
   const invalid = lab.run(["plugin", "beta", "../alpha"]);
-  assert.notEqual(invalid.status, 0);
+  assert.equal(invalid.status, 1, invalid.stderr);
   assert.match(invalid.stderr, /找不到独立插件 \.\.\/alpha/);
   assert.deepEqual(lab.calls(), []);
   const result = lab.run(["plugin", "beta", "beta", "empty"]);
@@ -93,14 +96,16 @@ test("plugin 只准备点名对象、去重，并在任何操作前验证全部�
 test("缺锁、准备失败或命令不合法时停止并返回非零", (t) => {
   const lab = fixture(t);
   const missing = lab.run(["plugin", "bad", "beta"]);
-  assert.notEqual(missing.status, 0);
+  assert.equal(missing.status, 1, missing.stderr);
   assert.match(missing.stderr, /bad.*pnpm-lock\.yaml/);
   assert.deepEqual(lab.calls(), []);
   const failed = lab.run(["default"], { FAIL_AT: "alpha" });
-  assert.notEqual(failed.status, 0);
+  assert.equal(failed.status, 1, failed.stderr);
   assert.match(failed.stderr, /alpha.*失败/);
   assert.equal(lab.calls().length, 2);
-  assert.notEqual(lab.run(["plugin"]).status, 0);
+  const usage = lab.run(["plugin"]);
+  assert.equal(usage.status, 1, usage.stderr);
+  assert.match(usage.stderr, /用法/);
 });
 
 test("导入无副作用，受信调用方可单独准备插件", (t) => {

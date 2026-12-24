@@ -68,6 +68,34 @@ function command(checkId: string, args: string[], when?: CheckFlagCondition) {
   });
 }
 
+const pluginNotice = "optional-plugin-changes";
+
+function skippedPluginNotice(excluded: string[]) {
+  return defineCheck({
+    checkId: pluginNotice,
+    displayName: "清单外插件补验提示",
+    enabledByFlags: { when: changeFlag(pluginNotice) },
+    execute: defineContextCallback("check.execute", {
+      contextNeeds: ["project"],
+      callback: (_, { project: { changes } }) => {
+        const changed = new Set<string>();
+        if (changes?.ok) {
+          for (const { path } of changes.files) {
+            if (path.startsWith("plugins/")) changed.add(path.split("/")[1]);
+          }
+        }
+        const messages = changes?.ok
+          ? excluded.filter(name => changed.has(name)).map(name =>
+            `清单外插件 ${name} 有改动，尚未验证；补验：bun run gate --plugin ${name}`)
+          : [`无法比较 Git 变更；未检查的清单外插件：${excluded.join("、")}。按需使用 bun run gate --plugin <名称> 补验。`];
+        return { status: "passed", data: {}, messages: messages.map(message => ({
+          level: "warning", code: pluginNotice, message,
+        })) };
+      },
+    }),
+  });
+}
+
 function parseOptions() {
   return parseArgs({
     options: {
@@ -90,7 +118,6 @@ async function main() {
     return 2;
   }
   const { scope = [], all: runAll, help } = options;
-  const plugin = [...new Set(options.plugin)];
   const names = Object.keys(domains);
   if (help) {
     console.log("bun run gate：检查类型、文档链接和锚点，按最近一次提交和工作区变化选择领域测试。");
@@ -113,7 +140,7 @@ async function main() {
 
   let pluginSet;
   try {
-    pluginSet = developmentPlugins(plugin);
+    pluginSet = developmentPlugins(options.plugin);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     return 2;
@@ -131,7 +158,7 @@ async function main() {
     }
   }
   const checks = [
-    command("typecheck", ["scripts/check.ts", ...plugin.flatMap(name => ["--plugin", name])]),
+    command("typecheck", ["scripts/check.ts", ...pluginSet.requested.flatMap(name => ["--plugin", name])]),
     documentationLinks,
   ];
   const shared = [
@@ -150,7 +177,7 @@ async function main() {
     // vibe-check 同时调度多个领域，限制每个 Node 运行器再派生的进程数。
     checks.push(command(name, ["--test", "--test-concurrency=2", ...paths], when));
   }
-  for (const name of plugin) {
+  for (const name of pluginSet.requested) {
     const paths = collectProjectFiles({
       projectRoot: join(projectRoot, "plugins", name),
       selection: {
@@ -163,30 +190,11 @@ async function main() {
       "--test", "--test-concurrency=2", ...paths.map(path => `plugins/${name}/${path}`),
     ]));
   }
-  const unselected = pluginSet.optional.filter(name => !pluginSet.selected.includes(name));
-  const pluginNotice = "optional-plugin-changes";
   regions[pluginNotice] = { patterns: ["plugins/**"] };
   const flags = runAll ? ["all"] : ["fast", ...scope.map(name => "scope:" + name)];
   const result = await run(defineConfig({
     changes: { source: { compareWith: "HEAD~1" }, flags: regions },
-    checks: unselected.length ? [...checks, defineCheck({
-      checkId: pluginNotice,
-      displayName: "清单外插件补验提示",
-      enabledByFlags: { when: changeFlag(pluginNotice) },
-      execute: defineContextCallback("check.execute", { contextNeeds: ["project"], callback: (_, { project }) => {
-        const changes = project.changes;
-        const changed = new Set(changes?.ok
-          ? changes.files.filter(({ path }) => path.startsWith("plugins/")).map(({ path }) => path.split("/")[1])
-          : []);
-        const messages = changes?.ok
-          ? unselected.filter(name => changed.has(name)).map(name =>
-            `清单外插件 ${name} 有改动，尚未验证；补验：bun run gate --plugin ${name}`)
-          : [`无法比较 Git 变更；未检查的清单外插件：${unselected.join("、")}。按需使用 bun run gate --plugin <名称> 补验。`];
-        return { status: "passed", data: {}, messages: messages.map(message => ({
-          level: "warning", code: pluginNotice, message,
-        })) };
-      } }),
-    })] : checks,
+    checks: pluginSet.excluded.length ? [...checks, skippedPluginNotice(pluginSet.excluded)] : checks,
     outputs: { machinePublication: { enabled: false } },
   }), { projectRoot, flags });
   if (result.kind === "completed") {

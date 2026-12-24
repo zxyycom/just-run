@@ -8,7 +8,7 @@ import { publicAction, readDescription, selectedTarget } from "./descriptions.ts
 import { findProjectSource, selectProject, type ResolvedProject } from "./install.ts";
 import { isPackageRef, projectName, sameLocation, type Pin } from "./install-release.ts";
 import { home, sourceProjects } from "./install-sources.ts";
-import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
+import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { isStringArray } from "./model.ts";
 import { listProject, selectAction, type Entry as ProjectEntry } from "./project.ts";
 import { commandTarget } from "./structured.ts";
@@ -21,11 +21,6 @@ export async function globalDefinition() {
   const file = globalManifest();
   await checkDirectory(home());
   if (await regularFile(file)) return readProjectDefinition(file);
-}
-
-// 只有依赖的全局清单沿用发行版管理器；自定义清单的执行和查询都由其公开声明决定。
-export function hasOwnCommands(project: ProjectDefinition) {
-  return Object.keys(project.cli).length > 0 || Object.keys(project.commands).length > 0;
 }
 
 export async function dependencyCommands(project: ProjectDefinition, alias: string, target?: string) {
@@ -76,6 +71,7 @@ type Query = {
 async function installedProjects(file?: string, name?: string) {
   const owner = file ? await readProjectDefinition(file) : await globalDefinition();
   const rows = [];
+  const matches = new Map<string, () => unknown>();
   if (owner) {
     const byAlias = name !== undefined && Object.hasOwn(owner.refs, name);
     for (const [alias, ref] of Object.entries(owner.refs)) {
@@ -87,7 +83,8 @@ async function installedProjects(file?: string, name?: string) {
         const pin = selected.pin;
         if (name === undefined) rows.push({ alias, ...projectSummary(pin) });
         else if (name === alias || name === pin.name) {
-          return { alias, ...projectSummary(pin), ...projectDetails(pin), directory, entries: publishedEntries(pin).map(summary) };
+          matches.set(alias, () =>
+            ({ alias, ...projectSummary(pin), ...projectDetails(pin), directory, entries: publishedEntries(pin).map(summary) }));
         }
         continue;
       }
@@ -100,13 +97,16 @@ async function installedProjects(file?: string, name?: string) {
         packageVersion: selected.packageVersion,
       };
       if (name !== undefined) {
-        return { ...row, directory, ...projectDetails(project), entries: (await listProject(project)).map(summary) };
-      }
-      rows.push(row);
+        matches.set(alias, async () =>
+          ({ ...row, directory, ...projectDetails(project), entries: (await listProject(project)).map(summary) }));
+      } else rows.push(row);
     }
   }
-  if (name !== undefined) throw new Error("找不到项目：" + name);
-  return rows;
+  if (name === undefined) return rows;
+  if (matches.size > 1) throw new Error(name + "：匹配多个项目，请使用依赖别名：" + [...matches.keys()].join("、"));
+  const detail = matches.values().next().value;
+  if (!detail) throw new Error("找不到项目：" + name);
+  return detail();
 }
 
 type Cli = Extract<ProjectEntry, { kind: "cli" }>;
@@ -169,6 +169,7 @@ async function details(item: Parameters<typeof describe>[0], context: Context, f
 export async function queryEntries(kind: "project" | "plugin", query: Query, file?: string) {
   const { name, source, version, launcher: entry, alias } = query;
   if (source !== undefined) projectName(source, "--source");
+  if (source !== undefined && version !== undefined) throw new Error("--source 和 --version 互斥");
   if (kind === "project") {
     if (!source) return installedProjects(file, name);
     const pins = await sourceProjects(source, name);

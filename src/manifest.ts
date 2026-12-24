@@ -61,3 +61,8 @@ export async function inspectProject(file?: string) {
   const { doc } = await readProjectDefinition(file ?? await requireProject());
   return doc;
 }
+
+// 只有依赖的全局清单沿用发行版管理器；自定义清单的执行和查询都由其公开声明决定。
+export function hasOwnCommands(project: ProjectDefinition) {
+  return Object.keys(project.cli).length > 0 || Object.keys(project.commands).length > 0;
+}

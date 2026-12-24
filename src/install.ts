@@ -9,7 +9,7 @@ import {
   manifestLocation, matchingVersions, release, sameLocation, satisfies, type NamedProject, type Pin, type Pins, type ProjectRef,
 } from "./install-release.ts";
 import { absent, home, lockedLocation, namedRelease } from "./install-sources.ts";
-import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
+import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { projectState, readText, replace, saveState } from "./install-state.ts";
 import { planPackage } from "./install-packages.ts";
 import { object } from "./model.ts";
@@ -488,7 +488,7 @@ async function checkEntries(project: ProjectDefinition) {
   return entries;
 }
 
-async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Commands) {
+async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Commands, launcherEntry?: string) {
   const tools = [];
   // 加载时私有动作和公开动作共用一张表；换版新增的默认动作也会占用别名本身。
   const actions = new Set(Object.keys(project.actions));
@@ -514,7 +514,7 @@ async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Comm
     if (global) {
       for (const name of names) {
         if (global.has(name)) throw new Error("本机命令重名：" + name + "，请检查 " + alias + " 的公开入口");
-        global.set(name, { entry: process.argv[1], alias, source: JSON.stringify(ref) });
+        global.set(name, { entry: launcherEntry ?? process.argv[1], alias, source: JSON.stringify(ref) });
       }
     }
     const exported = entries.filter(item => item.kind === "action").map(item => item.name);
@@ -525,16 +525,19 @@ async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Comm
   return { tools, actions };
 }
 
-async function manageLink(command: "link" | "unlink", target?: string) {
+async function manageLink(command: "link" | "unlink", target?: string, launcherEntry?: string) {
   const manifest = join(home(), "jr.yaml");
   if (!target || !await regularFile(manifest)) throw new Error(command + " 需要本机公开命令名");
   const project = await readProjectDefinition(manifest);
   const pins = await declaredPins(project);
   const before = command === "unlink" ? await previousCommands(project.file, pins, project.refs) : commands(pins);
-  if (command === "link") await liveEntries(project, pins, before);
+  if (command === "link") await liveEntries(project, pins, before, launcherEntry);
   const linked = before.get(target);
   if (!linked && command === "unlink") throw new Error("不是 jr 链接：" + target);
   if (!linked) throw new Error(command + " 需要本机公开命令名");
+  if (command === "link" && "entry" in linked && hasOwnCommands(project)) {
+    throw new Error(target + "：自定义全局命令环境不能为源码或包创建受管链接；请直接调用全局命令");
+  }
   const { file } = await launcher(target, linked);
   if (command === "unlink") {
     await changeLinks(new Map([[target, linked]]), new Map(), []);
@@ -675,22 +678,31 @@ async function previousCommands(file: string, pins: Pins, refs: Record<string, P
   return entries;
 }
 
-export async function manageProject(command: Operation, input: Input, projectFile?: string, resources?: string) {
-  const { target, source, latest, frozenLockfile } = input;
+export async function manageProject(
+  command: Operation, args: Partial<Record<keyof Input, unknown>>,
+  location: string | { projectFile?: string; resources?: string; launcherEntry?: string } = {},
+) {
+  const { projectFile, resources, launcherEntry } = typeof location === "string" ? { projectFile: location } : location;
+  const { target: supplied, latest, frozenLockfile } = args;
   if (latest !== undefined && typeof latest !== "boolean") throw new Error("--latest 需要布尔值");
   if (frozenLockfile !== undefined && typeof frozenLockfile !== "boolean") throw new Error("--frozen-lockfile 需要布尔值");
-  if (target !== undefined && typeof target !== "string") throw new Error(command + " 目标需要字符串");
-  if (target?.trim() === "" || (!target && (command === "use" || command === "remove" || command === "add"))) {
+  if (supplied !== undefined && typeof supplied !== "string") throw new Error(command + " 目标需要字符串");
+  if (supplied?.trim() === "" || (!supplied && (command === "use" || command === "remove" || command === "add"))) {
     throw new Error(command + " 目标不能为空");
   }
-  if (source !== undefined) {
-    if (!target || (command !== "install" && command !== "use")) throw new Error("--source 仅用于按名称选版");
-    projectName(source, "--source");
+  if (args.source !== undefined && (!supplied || (command !== "install" && command !== "use"))) {
+    throw new Error("--source 仅用于按名称选版");
   }
+  const source = args.source === undefined ? undefined : projectName(args.source, "--source");
   if (latest && command !== "update") throw new Error("--latest 仅用于 update");
-  if (frozenLockfile && (command !== "install" || target)) throw new Error("--frozen-lockfile 仅用于按锁恢复");
+  if (frozenLockfile && (command !== "install" || supplied)) throw new Error("--frozen-lockfile 仅用于按锁恢复");
+  // 按调用目录解析 file:，接入和结果筛选使用同一个目标。
+  const local = command === "add" && supplied?.startsWith("file:") ? supplied.slice(5) : undefined;
+  if (local?.trim() === "") throw new Error("add file: 需要本地包路径");
+  const target = local === undefined ? supplied : resolve(local);
+  const input: Input = { target, source, latest, frozenLockfile };
   await checkDirectory(home());
-  if (command === "link" || command === "unlink") return manageLink(command, target);
+  if (command === "link" || command === "unlink") return manageLink(command, target, launcherEntry);
 
   const file = projectFile === undefined ? join(home(), "jr.yaml") : resolve(projectFile);
   const lock = join(dirname(file), "jr.lock");
@@ -705,14 +717,7 @@ export async function manageProject(command: Operation, input: Input, projectFil
   const saved = previous === undefined ? undefined : locked(previous, lock);
   if (saved && "source" in saved) throw new Error(lock + "：不能将发行缓存当作使用方项目管理");
   const old: Pins = saved?.plugins ?? Object.create(null);
-  // 把 file: 本地来源交给原有路径接入流程，按调用目录解释。
-  let packageInput = input;
-  if (command === "add" && target?.startsWith("file:")) {
-    const path = target.slice(5);
-    if (!path.trim()) throw new Error("add file: 需要本地包路径");
-    packageInput = { ...input, target: resolve(path) };
-  }
-  const pnpm = await planPackage(file, state, old, command, packageInput);
+  const pnpm = await planPackage(file, state, old, command, input);
   const plugins: Pins = Object.assign(Object.create(null), target ? old : {});
   const projects: string[] = [];
   const checks = new ArtifactChecks();
@@ -773,14 +778,25 @@ export async function manageProject(command: Operation, input: Input, projectFil
       for (const [alias, pin] of Object.entries(plugins)) pins[alias] = await localized(file, pin);
       for (const [name, link] of commands(pins)) active.set(name, link);
     }
-    const live = command === "remove" ? undefined : await liveEntries(project, plugins, active);
+    const live = command === "remove" ? undefined : await liveEntries(project, plugins, active, launcherEntry);
     await checkConsumer(project, plugins, removed, live?.actions);
-    const tools = live?.tools.filter(tool => !target || tool.alias === target
-      || packages?.some(pkg => pkg.alias === tool.alias) || command === "add" && sameLocation(tool.source, resolve(target, "jr.yaml")));
+    const tools = live?.tools.filter(tool => !target || (pnpm ? packages?.some(pkg => pkg.alias === tool.alias)
+      : command === "add" ? sameLocation(tool.source, resolve(target, "jr.yaml")) : tool.alias === target));
     if (active) {
       const before = await previousCommands(file, old, state.refs);
-      if (command === "remove") {
-        for (const [name, link] of before) if (!removed.includes(link.alias)) before.delete(name);
+      if (target) {
+        // 全局校验会看见其他工具，但定向操作只能协调本次涉及的链接。
+        const affected = new Set([...removed, ...releases.map(item => item.alias), ...(tools ?? []).map(item => item.alias)]);
+        if (!pnpm && command === "update") affected.add(target);
+        const changedPackages = new Set(packages?.map(item => item.name));
+        for (const [alias, ref] of Object.entries(project.refs)) {
+          if (isPackageRef(ref) && changedPackages.has(ref.package)) affected.add(alias);
+        }
+        for (const [name, link] of before) {
+          const replacement = active.get(name);
+          // 新目标接手旧名时撤销旧链接，但不将它自动转成新工具的链接。
+          if (!affected.has(link.alias) && (!replacement || !affected.has(replacement.alias))) before.delete(name);
+        }
       }
       await changeLinks(before, active, [], save);
     } else {

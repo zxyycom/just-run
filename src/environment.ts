@@ -5,10 +5,10 @@ import { execute, isHelp, success, type Terminal } from "../plugins/cli/command.
 import { commandInvocation, invocation as active, launcher, quoteArg } from "../plugins/cli/invocation.ts";
 import { json } from "../plugins/just-run/terminal.ts";
 import { authorCommand } from "./build.ts";
-import { dependencyCommands, discover, globalDefinition, globalManifest, hasOwnCommands } from "./discovery.ts";
+import { dependencyCommands, discover, globalDefinition, globalManifest } from "./discovery.ts";
 import { sameLocation } from "./install-release.ts";
 import { absent, home } from "./install-sources.ts";
-import { findProject, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
+import { findProject, hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { commandTree, runProjectRequest, runStructuredCommand, type Entry } from "./project.ts";
 
 // 从全局入口查看本地项目时，示例使用管理器声明的默认入口。
@@ -17,7 +17,7 @@ export function projectLauncher() {
 }
 
 // 管理器的 undefined 表示全局。显式目录只找该目录，不沿父目录误改其他项目。
-export async function projectFile(directory?: string, allowNodeProject = false): Promise<string | undefined> {
+export async function projectFile(directory?: unknown, allowNodeProject = false): Promise<string | undefined> {
   let file: string | undefined;
   if (directory === undefined) {
     const selected = active.getStore();
@@ -33,11 +33,17 @@ export async function projectFile(directory?: string, allowNodeProject = false):
       : manifest;
     if (!target?.isFile()) throw new Error("--project 找不到清单：" + file);
   }
-  // 锁和启动器属于目录；从目录别名进入时也要同步全局链接。
-  if (sameLocation(file, globalManifest())) return;
+  // 锁和启动器属于真实目录；显式项目目标即使通过目录别名也不能落到全局。
+  if (sameLocation(file, globalManifest())) {
+    if (directory !== undefined) throw new Error("--project 不能指向全局环境");
+    return;
+  }
   const root = await realpath(dirname(file));
   const globalRoot = await realpath(home()).catch(absent);
-  if (globalRoot && sameLocation(root, globalRoot)) return;
+  if (globalRoot && sameLocation(root, globalRoot)) {
+    if (directory !== undefined) throw new Error("--project 不能指向全局环境");
+    return;
+  }
   // 目录联接可能跨越父目录；保存的 ../ 引用必须从真实项目位置起算。
   return relative(dirname(file), root) ? join(root, "jr.yaml") : file;
 }

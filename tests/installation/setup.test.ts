@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, link, readFile, writeFile } from "node:fs/promises";
+import { appendFile, link, readFile, stat, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { setup } from "../../src/setup.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -12,20 +12,41 @@ async function shell(t: TestContext) {
   // 显式 profile 在 Windows 也只修改临时 shell 文件，不触及用户 PATH。
   const profile = await put("profile", previous);
   const read = () => readFile(profile, "utf8");
-  return { profile, read, apply: { profile, apply: true }, remove: { profile, remove: true } };
+  return { profile, bin: file("tools and docs/bin"), read, apply: { profile, apply: true }, remove: { profile, remove: true } };
 }
 
 test("预览不写入，重复应用不重复添加，撤销恢复没有末尾换行的原文件", async t => {
-  const { profile, read, apply, remove } = await shell(t);
+  const { profile, bin, read, apply, remove } = await shell(t);
   assert.equal((await setup({ profile })).status, "available");
   assert.equal(await read(), previous);
+  await assert.rejects(stat(bin), { code: "ENOENT" });
   await setup(apply);
+  assert((await stat(bin)).isDirectory());
   const linked = await read();
   assert.match(linked, /tools and docs\/bin'/);
   await setup(apply);
   assert.equal(await read(), linked);
   await setup(remove);
   assert.equal(await read(), previous);
+});
+
+test("路径冲突在预览和应用时都报错，且不写入配置或命令目录", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const contents = "# user\n# Just Run: managed bin\n";
+  const profile = await put("profile", contents);
+  for (const apply of [false, true]) {
+    await assert.rejects(setup({ profile, apply }), /已有不同/);
+    assert.equal(await readFile(profile, "utf8"), contents);
+    await assert.rejects(stat(file("home/bin")), { code: "ENOENT" });
+  }
+
+  const clean = await put("profile", "# user\n");
+  const occupied = await put("home/bin", "not a directory");
+  for (const apply of [false, true]) {
+    await assert.rejects(setup({ profile: clean, apply }), /普通目录/);
+    assert.equal(await readFile(clean, "utf8"), "# user\n");
+    assert.equal(await readFile(occupied, "utf8"), "not a directory");
+  }
 });
 
 test("撤销保留用户后来追加的设置，重复撤销不再修改", async t => {

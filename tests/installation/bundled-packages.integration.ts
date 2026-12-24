@@ -58,7 +58,7 @@ await test("add 传递依赖、移走 JR 后运行并冻结恢复原锁", async 
   process.chdir(lab.path);
   try {
     // 无路径前缀的 .tgz 仍是调用目录中的文件，不是同名普通包。
-    await manageProject("add", { target: "plugin.tgz" }, at("app/jr.yaml"), bundle);
+    await manageProject("add", { target: "plugin.tgz" }, { projectFile: at("app/jr.yaml"), resources: bundle });
   } finally {
     process.chdir(previous);
   }
@@ -69,7 +69,7 @@ await test("add 传递依赖、移走 JR 后运行并冻结恢复原锁", async 
   await rename(bundle, at("old-distribution"));
   await rm(at("app/node_modules"), { recursive: true });
   try {
-    await manageProject("install", { frozenLockfile: true }, at("app/jr.yaml"), bundle);
+    await manageProject("install", { frozenLockfile: true }, { projectFile: at("app/jr.yaml"), resources: bundle });
     assert.equal(value("app"), "from-v1");
     assert.equal(await read("app/pnpm-lock.yaml"), lock);
   } finally {
@@ -84,7 +84,7 @@ await test("归档内的直接 tgz、随版覆盖及命令链接可搬移", { sk
   await put(dir + "/jr.yaml", "plugins: {}\n");
   const tgz = at(dir + "/tool.tgz");
   await writeFile(tgz, await readFile(at("plugin.tgz")));
-  await manageProject("add", { target: tgz }, at(dir + "/jr.yaml"), bundle);
+  await manageProject("add", { target: tgz }, { projectFile: at(dir + "/jr.yaml"), resources: bundle });
   await put(dir + "/jr.yaml", "name: sample\nversion: 1.2.3\n"
     + 'plugins: {tool: {package: "@fake-jr/plugin"}}\nexports: {actions: {hello: ./hello.mjs}}\n');
   await put(dir + "/hello.mjs", `export { default } from "${plugin}";\n`);
@@ -132,12 +132,12 @@ await test("归档内的直接 tgz、随版覆盖及命令链接可搬移", { sk
 await test("install 从本地 tgz 的声明取得传递依赖；不改用户已有来源", async () => {
   await project("install");
   await put("install/package.json", { private: true, dependencies: { "@fake-jr/plugin": "file:../plugin.tgz" } });
-  await manageProject("install", {}, at("install/jr.yaml"), bundle);
+  await manageProject("install", {}, { projectFile: at("install/jr.yaml"), resources: bundle });
   assert.equal(value("install"), "from-v1");
   await project("target-install");
   await put("target-install/package.json", { private: true, dependencies: { "@fake-jr/plugin": "file:../plugin.tgz" } });
   await put("target-install/jr.yaml", 'plugins:\n  plugin: {package: "@fake-jr/plugin"}\n');
-  await manageProject("install", { target: "plugin" }, at("target-install/jr.yaml"), bundle);
+  await manageProject("install", { target: "plugin" }, { projectFile: at("target-install/jr.yaml"), resources: bundle });
   assert.equal(value("target-install"), "from-v1");
   await put("other/package.json", { name, version: "1.0.0", type: "module", exports: "./index.mjs" });
   await put("other/index.mjs", 'export default "user-source";\n');
@@ -152,7 +152,7 @@ await test("install 从本地 tgz 的声明取得传递依赖；不改用户已�
     });
     const custom = '# user config\noverrides:\n  "' + selector + '": "file:../user.tgz"\n';
     await put(dir + "/pnpm-workspace.yaml", custom);
-    await manageProject("add", { target: at("plugin.tgz") }, at(dir + "/jr.yaml"), bundle);
+    await manageProject("add", { target: at("plugin.tgz") }, { projectFile: at(dir + "/jr.yaml"), resources: bundle });
     assert.equal(value(dir), "user-source");
     if (selector === name) assert.match(await read(dir + "/node_modules/" + name + "/index.mjs"), /user-source/);
     assert.equal(await read(dir + "/pnpm-workspace.yaml"), custom);
@@ -172,10 +172,10 @@ await test("工作区内添加插件不重定向使用方原有兼容范围，�
   await put(first + "/package.json", { name: "first", private: true, dependencies: { [name]: "^1.0.0" } });
   await project("workspace/apps/second");
   const valuePath = first + "/node_modules/" + name + "/index.mjs";
-  await manageProject("install", {}, at(first + "/jr.yaml"), bundle);
+  await manageProject("install", {}, { projectFile: at(first + "/jr.yaml"), resources: bundle });
   const before = await read(valuePath);
   assert.match(before, /workspace-library/);
-  await manageProject("add", { target: at("plugin.tgz") }, at(first + "/jr.yaml"), bundle);
+  await manageProject("add", { target: at("plugin.tgz") }, { projectFile: at(first + "/jr.yaml"), resources: bundle });
   const workspace = await read("workspace/pnpm-workspace.yaml");
   assert.match(workspace, /# keep comment/);
   const config = parse(workspace);
@@ -195,10 +195,10 @@ await test("首次安装和普通恢复都优先采用 pnpm 配置的同版本�
   await put(dir + "/local/index.js", 'module.exports = "local-source";\n');
   process.env.pnpm_config_link_workspace_packages = "true";
   try {
-    await manageProject("install", {}, at(dir + "/jr.yaml"), bundle);
+    await manageProject("install", {}, { projectFile: at(dir + "/jr.yaml"), resources: bundle });
     const lock = await read(dir + "/pnpm-lock.yaml");
     assert.match(lock, /version: link:local/);
-    await manageProject("install", {}, at(dir + "/jr.yaml"), bundle);
+    await manageProject("install", {}, { projectFile: at(dir + "/jr.yaml"), resources: bundle });
     assert.equal(await read(dir + "/pnpm-lock.yaml"), lock);
     assert.match(await read(dir + "/node_modules/" + name + "/index.js"), /local-source/);
     assert(!existsSync(at(dir + "/.jr-bundled")));
@@ -223,8 +223,8 @@ await test("仅当前安装解析的依赖才生成映射或制品", async () =>
   await withPnpm({ directory: at("unrelated"), operation: "install" }, async () => {}, bundle);
   await put("dev-only/package.json", { name: "dev-only", version: "1.0.0", devDependencies: { [name]: "1.0.0" } });
   await runPnpm(at("dev-only"), ["pack", "--out", at("dev-only.tgz")]);
-  await manageProject("add", { target: at("dev-only.tgz") }, at("unrelated/jr.yaml"), bundle);
-  await manageProject("add", { target: at("author") }, at("unrelated/jr.yaml"), bundle);
+  await manageProject("add", { target: at("dev-only.tgz") }, { projectFile: at("unrelated/jr.yaml"), resources: bundle });
+  await manageProject("add", { target: at("author") }, { projectFile: at("unrelated/jr.yaml"), resources: bundle });
   assert.match(JSON.parse(await read("unrelated/package.json")).dependencies["@fake-jr/plugin"], /^link:/);
   assert(!existsSync(at("unrelated/pnpm-workspace.yaml")));
   assert(!existsSync(at("unrelated/.jr-bundled")));
@@ -236,7 +236,7 @@ await test("新版 JR 不替换旧锁，并可为另一个精确版本增加独�
   await put("new-distribution/packages/library/index.mjs", 'export default "from-v2";\n');
   const oldLock = await read("app/pnpm-lock.yaml");
   const oldConfig = await read("app/pnpm-workspace.yaml");
-  await manageProject("install", {}, at("app/jr.yaml"), at("new-distribution"));
+  await manageProject("install", {}, { projectFile: at("app/jr.yaml"), resources: at("new-distribution") });
   assert.equal(value("app"), "from-v1");
   assert.equal(await read("app/pnpm-lock.yaml"), oldLock);
   assert.equal(await read("app/pnpm-workspace.yaml"), oldConfig);
@@ -245,7 +245,7 @@ await test("新版 JR 不替换旧锁，并可为另一个精确版本增加独�
     dependencies: { [name]: "2.0.0" }, exports: "./index.mjs" });
   await put("author2/index.mjs", `export {default} from "${name}";\n`);
   await runPnpm(at("author2"), ["pack", "--out", at("second.tgz")]);
-  await manageProject("add", { target: at("second.tgz") }, at("app/jr.yaml"), at("new-distribution"));
+  await manageProject("add", { target: at("second.tgz") }, { projectFile: at("app/jr.yaml"), resources: at("new-distribution") });
   const config = parse(await read("app/pnpm-workspace.yaml"));
   assert.equal(config.overrides[pluginSelector], parse(oldConfig).overrides[pluginSelector]);
   assert.match(config.overrides["@fake-jr/second@1.0.0>" + name + "@2.0.0"], /^file:\.\/\.jr-bundled\//);
@@ -265,7 +265,7 @@ await test("pnpm 解析失败也撤回新增覆盖和压缩包", async () => {
   const config = "# user settings\noverrides:\n  unrelated: 1.0.0\n";
   await put("resolution-failure/pnpm-workspace.yaml", config);
   const before = await read("resolution-failure/package.json");
-  await assert.rejects(manageProject("add", { target: at("bad-plugin.tgz") }, at("resolution-failure/jr.yaml"), bundle), /pnpm.*失败/);
+  await assert.rejects(manageProject("add", { target: at("bad-plugin.tgz") }, { projectFile: at("resolution-failure/jr.yaml"), resources: bundle }), /pnpm.*失败/);
   assert.equal(await read("resolution-failure/package.json"), before);
   assert.equal(await read("resolution-failure/pnpm-workspace.yaml"), config);
   for (const file of ["pnpm-lock.yaml", ".jr-bundled", "node_modules"]) {

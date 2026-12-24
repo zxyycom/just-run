@@ -1,10 +1,25 @@
 name: jr-package
 description: 管理项目依赖、查询入口和分派项目命令
 
+plugins:
+  cliInstall: ./index.ts#cliInstall
+  cliAdd: ./index.ts#cliAdd
+  cliUse: ./index.ts#cliUse
+  cliUpdate: ./index.ts#cliUpdate
+  cliRemove: ./index.ts#cliRemove
+  cliLink: ./index.ts#cliLink
+  cliUnlink: ./index.ts#cliUnlink
+  cliSetup: ./index.ts#cliSetup
+  cliProjectList: ./index.ts#cliProjectList
+  cliProjectInfo: ./index.ts#cliProjectInfo
+  cliPluginList: ./index.ts#cliPluginList
+  cliPluginInfo: ./index.ts#cliPluginInfo
+  cliInspect: ./index.ts#cliInspect
+
 exports:
   cli:
     install [target]:
-      call: $install
+      call: $cliInstall
       output: terminal
       description: 恢复依赖、按包别名安装或下载 JR 发行制品
       options:
@@ -20,7 +35,7 @@ exports:
         - {project: .}
         - {target: notes, source: local}
     add <target>:
-      call: $add
+      call: $cliAdd
       output: terminal
       description: 添加 pnpm 包或引用受信源码目录，立即接入公开入口
       options:
@@ -33,7 +48,7 @@ exports:
         - {target: .}
         - {target: ../tool.tgz, project: .}
     use <target>:
-      call: $use
+      call: $cliUse
       output: terminal
       description: 启用 JR 发行依赖，缺少时自动下载，写入项目声明和锁
       options:
@@ -47,22 +62,22 @@ exports:
         - {target: notes@2.0.0, source: local}
         - {target: marker@2.0.0, project: .}
     update [target]:
-      call: $update
+      call: $cliUpdate
       output: terminal
       description: 在版本约束内更新并切换一个或全部依赖
       options:
         project: $/defs/project
         latest: {type: boolean, description: 允许跨越声明的版本约束，越界时同时更新声明}
     remove <target>:
-      call: $remove
+      call: $cliRemove
       output: terminal
       description: 按来源移除依赖，同时撤销对应的全局受管链接
       options:
         project: $/defs/project
-    link <target>: {call: $link, output: terminal, description: 为指定的全局公开命令创建独立链接}
-    unlink <target>: {call: $unlink, output: terminal, description: 只移除指定命令的受管链接，保留已启用的项目}
+    link <target>: {call: $cliLink, output: terminal, description: 为指定的全局公开命令创建独立链接}
+    unlink <target>: {call: $cliUnlink, output: terminal, description: 只移除指定命令的受管链接，保留已启用的项目}
     setup:
-      call: $setup
+      call: $cliSetup
       output: terminal
       description: 预览或调整用户 PATH 中的 JR_HOME/bin
       options:
@@ -82,12 +97,12 @@ exports:
         source: $/defs/source
       commands:
         list:
-          call: $projectList
+          call: $cliProjectList
           options: {project: $/defs/project}
           exclusive: [project, source]
           description: 列出已接入的项目或源中可用的项目
         info <name>:
-          call: $projectInfo
+          call: $cliProjectInfo
           options: {project: $/defs/project}
           exclusive: [project, source]
           description: 查看项目信息、公开入口与实际来源
@@ -98,7 +113,7 @@ exports:
           description: 按依赖别名运行公开命令，避开同名管理命令
           help: alias 是当前环境 plugins 下的依赖名。command 后的参数原样交给目标，包括 --help。
         inspect [file]:
-          call: $inspect
+          call: $cliInspect
           options: {source: null, project: $/defs/project}
           description: 输出本地清单展开后的 JSON
           help: 仅读取清单，不加载业务模块或查询项目源。
@@ -111,9 +126,9 @@ exports:
         version: {type: string, description: 按别名@版本临时选版，只有一个依赖时可省略别名}
       exclusive: [source, version]
       commands:
-        list: {call: $pluginList, exclusive: [project, source], description: 列出可用入口}
+        list: {call: $cliPluginList, exclusive: [project, source], description: 列出可用入口}
         info <name>:
-          call: $pluginInfo
+          call: $cliPluginInfo
           exclusive: [project, source]
           description: 查看公开入口的来源、参数、契约和全部示例
           options:
@@ -143,12 +158,12 @@ exports:
     link: ./index.ts#link
     unlink: ./index.ts#unlink
     setup: ./index.ts#setup
-    projectList: ./index.ts#projectList
-    projectInfo: ./index.ts#projectInfo
+    projectList: {module: ./index.ts#projectList, readOnly: true}
+    projectInfo: {module: ./index.ts#projectInfo, readOnly: true}
     projectRun: ./index.ts#projectRun
-    inspect: ./index.ts#inspect
-    pluginList: ./index.ts#pluginList
-    pluginInfo: ./index.ts#pluginInfo
+    inspect: {module: ./index.ts#inspect, readOnly: true}
+    pluginList: {module: ./index.ts#pluginList, readOnly: true}
+    pluginInfo: {module: ./index.ts#pluginInfo, readOnly: true}
 
 defs:
   source: {type: string, description: 指定项目源}

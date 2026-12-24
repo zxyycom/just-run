@@ -91,3 +91,22 @@ ${function:global-jr} = ${function:jr}
 - **动态接入**：沿用原项目、依赖别名和接入名，[重新预览并核准修订](../service/attachments.md#选择实现与换版)，再用 `attach` 启用。仅显式授权 `dev: true` 的源码实现可自动重载；依赖、资源范围、清单或规则变化需重新授权。
 
 切换后再查实际绑定和修订。在途任务和已登记待办沿用原绑定，保留[恢复所需的旧版文件](../hosting/recovery.md#保存和恢复)。
+
+## 在请求中组合管理动作
+
+在调用方项目中接入提供管理动作的项目后，以其实际依赖别名调用 `add`、`install`、`use`、`update`、`remove`。这些动作要求明确指定 `project: <使用方目录>` 或 `global: true`，不能同时指定；`project` 不接受全局目录。目标路径按进程工作目录解析，而不是按管理动作所在目录解析。CLI 则按 `jr` / `global-jr` 选择的命令环境确定默认目标，`--project` 可显式选择项目。
+
+动作返回业务数据，不是终端包装。`add` 的 `tools` 列出接入的 JR 工具和依赖别名，`packages` 报告 pnpm 包的变动（普通 Node 库没有 JR 别名）；发行依赖由 `use` 启用，用 `releases` 查别名。将别名作为 `projectInfo` 的 `name`，或用 `pluginInfo` 的 `alias` 和入口 `name` 查询提供方；查询时沿用写入目标。详情必须提供 `name`，项目同名时使用依赖别名。`projectList`、`pluginList` 返回数组。
+
+未找到入口或操作失败会抛异常，未处理时父动作停止。查询动作与 `inspect` 可在声明的槽位中用 `ctx.get`；按前一步结果构造参数时，用声明的回调和 `ctx.call`。指定 `source` 是查发行源，与项目、全局目标或临时 `version` 不并用；HTTPS 源查询会联网。
+
+例如在已声明 `/add`、`/info` 回调的父动作中，接入一个纯 JR 源码目录后查详情：
+
+```js
+const added = await ctx.call(input.add, { project: input.project, target: input.target });
+const tool = added.tools?.[0];
+if (!tool) throw new Error("没有接入 JR 工具");
+const info = await ctx.call(input.info, { project: input.project, name: tool.alias });
+```
+
+请求中的回调目标分别是管理项目实际别名下的 `add` 和 `projectInfo`。

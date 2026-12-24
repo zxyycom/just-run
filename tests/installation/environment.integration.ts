@@ -134,8 +134,11 @@ for (const entry of [sourceGlobal, global]) {
   if (entry === global) entry(app, "use", "../sample.yaml");
   entry(app, "link", "sample");
   assert(existsSync(launcher));
-  entry(home, "remove", "sample", "--project", ".");
-  assert(!existsSync(launcher), "显式指定全局目录后仍残留启动器：" + launcher);
+  assert.throws(() => entry(home, "remove", "sample", "--project", "."),
+    { status: 1, stderr: /--project.*全局环境/ });
+  assert(existsSync(launcher), "误目标被拒绝后必须保留链接：" + launcher);
+  entry(home, "remove", "sample");
+  assert(!existsSync(launcher), "全局移除后仍残留启动器：" + launcher);
 }
 assert.throws(() => manage("sample"), { status: 1, stderr: /找不到公开命令.*sample/ });
 assert.equal(await readFile(join(app, "jr.lock"), "utf8"), lock);

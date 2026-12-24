@@ -1,9 +1,9 @@
 import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { regularFile } from "../../src/artifact-store.ts";
-import { commandDescription, globalDefinition, hasOwnCommands } from "../../src/discovery.ts";
+import { commandDescription, globalDefinition } from "../../src/discovery.ts";
 import { projectFile } from "../../src/environment.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { hasOwnCommands, readProjectDefinition } from "../../src/manifest.ts";
 import type { Json } from "../../src/model.ts";
 import { listProjectSettings, type Entry } from "../../src/project.ts";
 import { commandOrigin } from "../cli/tree.ts";

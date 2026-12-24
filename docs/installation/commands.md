@@ -19,15 +19,21 @@ $env:JR_INVOKED_AS = $null
 
 ## 管理独立命令
 
-全局启用提供 `notes` 的项目后就能用 [`global-jr notes`](start.md#调用全局工具)。要直接输入 `notes`，还需创建链接并让终端能找到它。**源码和包的链接会记录创建它的 JR 入口路径**，请用长期保留的入口执行 `link`。
+全局启用提供 `notes` 的项目后就能用 [`global-jr notes`](start.md#调用全局工具)。要直接输入 `notes`，还需创建链接并让终端能找到它。**源码和包的链接会记录 JR 启动入口路径**；请保持安装版入口长期有效，源码模式下保持源码入口及其依赖可用。
 
 1. 全局接入后按命令名运行 `global-jr link notes`。返回的 `file` 是 `JR_HOME/bin` 中的启动文件。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
 2. 若命令目录还不在 PATH，先用 `global-jr setup` 预览，核对 `bin`、配置目标和 `status`。确认后运行 `global-jr setup --apply`，再打开读取了新环境的终端，用 `notes --help` 验证。
 3. 要撤销路径设置，保持相同的 `JR_HOME` 和配置目标，运行 `global-jr setup --remove`。它只移除匹配的受管设置，保留其他配置和命令链接。`--apply` 和 `--remove` 互斥。
 
+定向接入或更新会保留无关链接。若新目标接手一个已不再由旧项目提供的命令名，JR 只撤销该名称的旧链接；要部署新命令，仍须显式运行 `link`。
+
+如果全局清单自定义了命令环境，源码或 pnpm 包的链接无法保证走到 JR 默认分派，`link` 会拒绝创建；请继续用该环境公开的命令。直接指向发行制品的链接不受此限制。
+
+组合动作时，`link` / `unlink` 按全局公开命令名操作，不接受项目目标；`setup` 默认预览，传入 `{profile: "<文件>"}` 可明确选择 shell 配置文件，`apply: true` 或 `remove: true` 分别应用或撤销。三者返回结构化结果，失败抛异常。临时环境验证务必显式提供临时 `profile`，避免触及真实用户 PATH 或默认启动文件。
+
 ## 选择路径配置
 
-`global-jr setup` 默认只预览。`--apply` 在需要时创建 `bin` 目录并持久化用户配置；重复应用不会重复添加。区分三项结果：
+`global-jr setup` 默认只预览，不创建目录或写入配置。预览和应用都会检查 `bin` 是否被占用、持久设置是否冲突；发现冲突先报错。`--apply` 在需要时创建 `bin` 目录并持久化用户配置；重复应用不会重复添加。区分三项结果：
 
 - `link` 创建启动文件；`setup` 的 `status` 描述持久设置，如 `added`（本次添加）或 `present`（已存在）。
 - `link`、`unlink` 和 `setup` 的 `inPath` 只检查本次 JR 进程继承的 PATH 是否包含 `bin`。它不证明配置已持久化、链接存在或命令没有被遮蔽。

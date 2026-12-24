@@ -70,7 +70,7 @@ function updateWindows(bin: string, mode: Mode) {
   }
 }
 
-async function updateProfile(profile: string, bin: string, mode: Mode) {
+async function updateProfile(profile: string, bin: string, mode: Mode, ensureBin: () => Promise<void>) {
   // Windows 上显式指定 profile 时写入 Git Bash 使用的盘符路径。
   const path = process.platform === "win32" ? bin.replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, drive: string) => "/" + drive.toLowerCase()) : bin;
   if (path.includes(":")) throw new Error("shell 的命令目录不能含冒号");
@@ -93,7 +93,10 @@ async function updateProfile(profile: string, bin: string, mode: Mode) {
   }
   if (mode === "preview") return present ? "present" : "available";
   if (mode === "remove" && !present) return "unmanaged";
-  if (mode === "apply" && present) return "present";
+  if (mode === "apply") {
+    await ensureBin();
+    if (present) return "present";
+  }
   const handle = await open(profile, file ? "r+" : "wx", 0o600);
   try {
     const current = await handle.stat();
@@ -125,7 +128,7 @@ export function inCurrentPath(bin: string) {
   return process.env.PATH?.split(delimiter).some(item => item && relative(item, bin) === "") ?? false;
 }
 
-export async function setup(input: { apply?: boolean; remove?: boolean; profile?: string }) {
+export async function setup(input: { apply?: unknown; remove?: unknown; profile?: unknown }) {
   for (const key of ["apply", "remove"] as const) {
     if (input[key] !== undefined && typeof input[key] !== "boolean") throw new Error("--" + key + " 需要布尔值");
   }
@@ -138,10 +141,16 @@ export async function setup(input: { apply?: boolean; remove?: boolean; profile?
   }
   const profile = input.profile !== undefined ? resolve(input.profile)
     : process.platform === "win32" ? undefined : join(homedir(), ".profile");
-  if (mode === "apply") {
+  if (mode !== "remove") await checkDirectory(bin);
+  async function ensureBin() {
+    // 配置预检可能等待文件系统，创建前再次核对目录。
     await checkDirectory(bin);
     await mkdir(bin, { recursive: true });
   }
-  const status = profile ? await updateProfile(profile, bin, mode) : updateWindows(bin, mode);
-  return { bin, profile, status, mode, inPath: inCurrentPath(bin) };
+  if (profile === undefined && mode === "apply") {
+    updateWindows(bin, "preview");
+    await ensureBin();
+  }
+  const status = profile ? await updateProfile(profile, bin, mode, ensureBin) : updateWindows(bin, mode);
+  return { bin, ...(profile === undefined ? {} : { profile }), status, mode, inPath: inCurrentPath(bin) };
 }

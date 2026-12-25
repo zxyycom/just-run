@@ -1,0 +1,157 @@
+name: Release JR
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.candidate.outputs.version }}
+      sums-hash: ${{ steps.candidate.outputs.sums-hash }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          submodules: recursive
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24.18.0'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.9.0
+      - uses: oven-sh/setup-bun@v2
+      - name: Prepare and check
+        run: |
+          set -euo pipefail
+          # A retry may consume the original artifact, never rebuild it.
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          submodules=$(git submodule status --recursive)
+          printf '%s\n' "$submodules"
+          if grep -qv '^ ' <<< "$submodules"; then
+            echo "::error::Expected every submodule at its recorded commit."
+            exit 1
+          fi
+          bun run setup:dev
+          bun run gate --all
+      - name: Build and verify candidate
+        id: candidate
+        run: |
+          set -euo pipefail
+          version=$(bun run release --check-version | jq -er '.version | select(type == "string" and test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))')
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]]
+            test -s "docs/releases/$version.md"
+            bun run release "$RUNNER_TEMP/candidate" "$GITHUB_REF_NAME"
+          else
+            bun run release "$RUNNER_TEMP/candidate"
+          fi
+          cd "$RUNNER_TEMP/candidate"
+          files=("just-run-$version.zip" just-run.install.mjs just-run.min.mjs)
+          shopt -s dotglob nullglob
+          entries=(*)
+          [[ ${#entries[@]} == 4 ]]
+          for file in SHA256SUMS.txt "${files[@]}"; do
+            [[ -f "$file" && ! -L "$file" && -s "$file" ]]
+          done
+          sha256sum "${files[@]}" | diff -u SHA256SUMS.txt -
+          unzip -tq "just-run-$version.zip"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sums-hash=$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: jr-candidate-${{ github.run_id }}
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    permissions: {}
+    outputs:
+      artifact-id: ${{ steps.verified.outputs.artifact-id }}
+    steps:
+      - *node
+      - &download
+        uses: actions/download-artifact@v8
+        with:
+          # An empty ID input would mean "download all".
+          artifact-ids: ${{ needs.build.outputs.artifact-id || 'missing' }}
+          path: ${{ runner.temp }}/candidate
+          merge-multiple: true
+      - &verify
+        name: Verify the original manifest and every asset
+        shell: bash
+        env:
+          SUMS_HASH: ${{ needs.build.outputs.sums-hash }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          [[ "$SUMS_HASH" =~ ^[0-9a-f]{64}$ ]]
+          echo "$SUMS_HASH  SHA256SUMS.txt" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS.txt
+      - name: Install from the single file and run JR
+        id: verified
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          VERSION: ${{ needs.build.outputs.version }}
+          JR_HOME: ${{ runner.temp }}/jr-home
+          JR_INVOKED_AS: global-jr
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          cd "$RUNNER_TEMP"
+          cp candidate/just-run.install.mjs .
+          node --no-global-search-paths just-run.install.mjs --dir "$RUNNER_TEMP/installed"
+          cd "$RUNNER_TEMP/installed"
+          node -e 'require("node:assert/strict").equal(require("./manifest.json").identity.version, process.env.VERSION)'
+          node --no-global-search-paths just-run.min.mjs check
+          echo "artifact-id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - *download
+      - *verify
+      - name: Verify and publish without replacing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          VERIFIED_ID: ${{ needs.windows.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$ARTIFACT_ID" == "$VERIFIED_ID" ]]
+          tag="v$VERSION"
+          [[ "$GITHUB_REF_NAME" == "$tag" ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          cd "$RUNNER_TEMP/candidate"
+          gh api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/docs/releases/$VERSION.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+          gh api --paginate "$repo/releases" | jq -es --arg tag "$tag" 'length > 0 and all(.[][]; .tag_name != $tag)'
+          [[ "$(gh api "$repo/commits/tags/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" \
+            --notes-file "$RUNNER_TEMP/notes.md" "just-run-$VERSION.zip" just-run.min.mjs just-run.install.mjs SHA256SUMS.txt

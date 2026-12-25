@@ -13,7 +13,7 @@ import { checkRuntime, exactVersion, isPackageRef, type ProjectRef } from "../..
 import { findProjectSource } from "../../src/install.ts";
 import { readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
-import { isStringArray, object, type Binding, type Json } from "../../src/model.ts";
+import { isStringArray, object, plainObject, type Binding, type Json } from "../../src/model.ts";
 import { packageName } from "../../src/package-name.ts";
 import { resolvePackage, type PackageTables } from "../../src/package-project.ts";
 import { runPnpm } from "../../src/pnpm.ts";
@@ -60,14 +60,15 @@ export type PackOptions = {
 
 export async function packPlugin(source: ProjectDefinition, args: string[], options: PackOptions = {}) {
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
-  const project = options.version === undefined ? source : withVersion(source, options.version);
+  const trial = options.version;
+  const project = trial === undefined ? source : withVersion(source, trial);
   const base = dirname(project.file);
   checkRuntime(project.doc.runtime, project.file);
   const manifest = join(base, "package.json");
   const pkg = await readDocument(manifest);
   if (!object(pkg) || !exactVersion(pkg.version)) throw new Error(manifest + "：需要包名和精确版本");
   const name = packageName(pkg.name, manifest + " name");
-  const version = options.version ?? pkg.version;
+  const version = trial ?? pkg.version;
   if (object(pkg.publishConfig) && pkg.publishConfig.directory !== undefined) {
     throw new Error(manifest + "：请在 publishConfig.directory 指定的交付项目内打包");
   }
@@ -76,6 +77,21 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
   const dir = dirname(file);
   await checkDirectory(dir, relativeWithin(base, dir) === undefined ? dir : base);
   if (await regularFile(file)) throw new Error(file + "：插件包已存在，请更换输出位置");
+
+  const tables: PackageTables = new Map();
+  if (options.dependencies !== undefined && !plainObject(options.dependencies)) throw new Error("dependencies：需要包名到精确版本的映射");
+  const pins = Object.entries(options.dependencies ?? {});
+  for (const [id, expected] of pins) {
+    packageName(id, "dependencies");
+    if (!exactVersion(expected)) throw new Error("dependencies." + id + "：需要精确版本");
+    if (![pkg.dependencies, pkg.optionalDependencies].some(group => object(group) && Object.hasOwn(group, id))) {
+      throw new Error(manifest + "：请在 dependencies 或 optionalDependencies 中声明运行依赖 " + id);
+    }
+    const actual = await resolvePackage(project.file, id, tables);
+    if (actual.packageVersion !== expected) {
+      throw new Error(`dependencies.${id}：安装版本 ${actual.packageVersion} 与指定版本 ${expected} 不一致`);
+    }
+  }
 
   await using temp = await mkdtempDisposable(join(tmpdir(), "jr-pack-"));
   const stage = temp.path;
@@ -87,25 +103,6 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
   if (!object(packed) || packed.name !== name || packed.version !== pkg.version) throw new Error(manifest + "：打包后名称或版本不一致");
   const dependencies = [packed.dependencies, packed.optionalDependencies]
     .filter((group): group is Record<string, Json> => object(group));
-  const tables: PackageTables = new Map();
-  for (const [id, expected] of Object.entries(options.dependencies ?? {})) {
-    packageName(id, "dependencies");
-    if (!exactVersion(expected)) throw new Error("dependencies." + id + "：需要精确版本");
-    const groups = dependencies.filter(group => Object.hasOwn(group, id));
-    if (!groups.length || ![pkg.dependencies, pkg.optionalDependencies].some(group => object(group) && Object.hasOwn(group, id))) {
-      throw new Error(manifest + "：请在 dependencies 或 optionalDependencies 中声明运行依赖 " + id);
-    }
-    const actual = await resolvePackage(project.file, id, tables);
-    if (actual.packageVersion !== expected) {
-      throw new Error(`dependencies.${id}：安装版本 ${actual.packageVersion} 与指定版本 ${expected} 不一致`);
-    }
-    for (const group of groups) group[id] = expected;
-  }
-  const packageChanged = options.version !== undefined || options.dependencies !== undefined;
-  if (packageChanged) {
-    packed.version = version;
-    await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
-  }
   function dependency(spec: string) {
     const id = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
     if (!dependencies.some(group =>
@@ -114,6 +111,18 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
     }
     return id;
   }
+
+  let packageChanged = packed.version !== version;
+  if (packageChanged) packed.version = version;
+  for (const [id, expected] of pins) {
+    dependency(id);
+    for (const group of dependencies) {
+      if (!Object.hasOwn(group, id) || group[id] === expected) continue;
+      group[id] = expected;
+      packageChanged = true;
+    }
+  }
+  if (packageChanged) await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
 
   const inlineRoots = new Map<string, string>();
   for (const [id, choice] of Object.entries(options.packages ?? {})) {
@@ -348,9 +357,9 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
     const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file);
     const primary = file === join(root, "jr.yaml");
     // 作者侧资源和交付副本共用试版号；子项目仍按自己的清单定版。
-    const override = primary ? options.version : undefined;
-    const definition = override === undefined ? delivered : withVersion(delivered, override);
-    let rewrite = stripped || override !== undefined;
+    const override = primary && trial !== undefined && delivered.version !== version;
+    const definition = override ? withVersion(delivered, version) : delivered;
+    let rewrite = stripped || override;
     const { doc, refs, plugins, actions, limits } = definition;
     if (primary && options.entries) {
       if (!object(doc.exports)) throw new Error(project.file + "：选择入口需要显式 exports");

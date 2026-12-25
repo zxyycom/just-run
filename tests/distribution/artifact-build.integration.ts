@@ -223,6 +223,8 @@ console.log("artifact-build dependency sources: ok");
 
 assert.equal(parseArtifact({ target: "bundle", out: "/tmp/archive.mjs", jr: "/tmp/jr" }).target, "bundle");
 assert.throws(() => parseArtifact({ target: null, project }), /target/);
+assert.throws(() => parseArtifact({ project, entries: new Map([["cli", ["read"]]]) }), /entries/);
+assert.throws(() => parseArtifact({ project, bindings: new Map([["extra", "omit"]]) }), /bindings/);
 assert.throws(() => parseArtifact({ target: "bundle", out: "", jr: "/tmp/jr" }), /out/);
 assert.throws(() => parseArtifact({ target: "bundle", out: "/tmp/a", jr: "/tmp/jr", config: "site.json" }), /config 需要 project/);
 const custom = join(tmp.path, "custom");

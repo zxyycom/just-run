@@ -3,7 +3,7 @@ import { text } from "../../src/config.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { exactVersion } from "../../src/install-release.ts";
 import { packageName } from "../../src/package-name.ts";
-import { isStringArray, object } from "../../src/model.ts";
+import { isStringArray, plainObject } from "../../src/model.ts";
 import type { BundleOptions } from "../delivery/bundle.ts";
 import type { BindingChoices } from "./composition.ts";
 import { build } from "./index.ts";
@@ -17,7 +17,7 @@ export type ArtifactRequest =
 
 function selectedEntries(value: unknown): PackOptions["entries"] {
   if (value === undefined) return;
-  if (!object(value)) throw new Error("entries：需要 cli、actions 名称数组");
+  if (!plainObject(value)) throw new Error("entries：需要 cli、actions 名称数组");
   for (const [kind, names] of Object.entries(value)) {
     if (kind !== "cli" && kind !== "actions") throw new Error("entries：不支持 " + kind);
     if (!isStringArray(names) || names.some(name => !name.trim()) || new Set(names).size !== names.length) {
@@ -29,7 +29,7 @@ function selectedEntries(value: unknown): PackOptions["entries"] {
 
 function choices<const T extends string>(value: unknown, key: string, valid: readonly T[]) {
   if (value === undefined) return;
-  if (!object(value)) throw new Error(key + "：需要名称到 " + valid.join(" 或 ") + " 的映射");
+  if (!plainObject(value)) throw new Error(key + "：需要名称到 " + valid.join(" 或 ") + " 的映射");
   const selected: Record<string, T> = Object.create(null);
   for (const [name, choice] of Object.entries(value)) {
     const mode = valid.find(item => item === choice);
@@ -41,7 +41,7 @@ function choices<const T extends string>(value: unknown, key: string, valid: rea
 
 // CLI 和动作共用边界校验；动作不会分派作者命令。
 export function parseArtifact(input: unknown): ArtifactRequest {
-  if (!object(input)) throw new Error("builder.build：需要构建参数对象");
+  if (!plainObject(input)) throw new Error("builder.build：需要构建参数对象");
   const allowed = ["target", "project", "out", "jr", "config", "entries", "bindings", "packages", "version", "dependencies"];
   for (const key of Object.keys(input)) if (!allowed.includes(key)) throw new Error("builder.build：不支持参数 " + key);
   const { target = "build" } = input;
@@ -55,7 +55,7 @@ export function parseArtifact(input: unknown): ArtifactRequest {
   if (version !== undefined && !exactVersion(version)) throw new Error("version：需要精确版本");
   let dependencies: Record<string, string> | undefined;
   if (input.dependencies !== undefined) {
-    if (!object(input.dependencies)) throw new Error("dependencies：需要包名到精确版本的映射");
+    if (!plainObject(input.dependencies)) throw new Error("dependencies：需要包名到精确版本的映射");
     const selected: Record<string, string> = Object.create(null);
     for (const [name, value] of Object.entries(input.dependencies)) {
       packageName(name, "dependencies");
@@ -94,9 +94,8 @@ export async function executeArtifact(request: ArtifactRequest, supplied?: Proje
     const result = await bundle(out, { jr, project, config, bindings });
     return { target: "bundle" as const, path: result.file, ...result };
   }
-  const { project, out, entries, packages } = request;
+  const { project, out, entries, packages, version } = request;
   const original = supplied ?? await readProjectDefinition(join(project, "jr.yaml"));
-  const version = request.version;
   const args = out === undefined ? [] : [out];
   if (request.target === "pack") {
     const { packPlugin } = await import("./package.ts");

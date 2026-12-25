@@ -13,10 +13,12 @@
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
+    "@just-run/events": "link:../events",
     "@just-run/execution": "link:../execution",
     "@just-run/inputs": "link:../inputs",
     "@just-run/paths": "link:../paths",
     "@just-run/project": "link:../project",
+    "@just-run/time": "link:../time",
     "typescript": "7.0.2"
   }
 }

@@ -17,7 +17,8 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
   const published = JSON.parse(files["packages/settings/package.json"].content);
   assert.equal(published.name, "@just-run/settings");
   assert.equal(published.version, "1.2.3");
-  assert.deepEqual(published.dependencies, manifest.dependencies);
+  const { ajv, yaml } = manifest.dependencies;
+  assert.deepEqual(published.dependencies, { ajv, yaml });
 
   const packageDir = join(modules, published.name);
   for (const [name, { content }] of Object.entries(files)) {
@@ -29,7 +30,7 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
   // 第二份独立制品模拟同一进程中不同打包产物的运行时。
   await cp(packageDir, join(modules, "@just-run/settings-copy"), { recursive: true });
   // 复用已安装的运行依赖，直接消费和下游构建使用同一份生成的包。
-  const dependencies = Object.keys(manifest.dependencies);
+  const dependencies = Object.keys(published.dependencies);
   for (const name of dependencies) {
     const source = dirname(fileURLToPath(import.meta.resolve(name + "/package.json")));
     const target = join(modules, name);
@@ -71,11 +72,21 @@ export const recursive = () => depth.read();
   execFileSync(process.execPath, [consumer], { cwd, env, timeout: 15_000 });
 
   const tsc = join(dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "bin/tsc");
+  function check(...args: string[]) {
+    execFileSync(process.execPath, [
+      tsc, "--ignoreConfig", "--noEmit", "--strict", "--module", "NodeNext", "--target", "ES2024", ...args,
+    ], { cwd, env, timeout: 15_000, stdio: "inherit" });
+  }
+  // 先不借用作者的 Node 类型；noResolve 下 schema 也应保留字段类型。
+  await writeFile(join(cwd, "standalone.mts"), [
+    'import { createSettings } from "@just-run/settings";',
+    'const schema = createSettings({ id: "fixture", fields: { quality: 80 } }).schema("user");',
+    '// @ts-expect-error type 是字符串，不能退化为 any。',
+    'schema.type.toFixed();',
+  ].join("\n"));
+  check("standalone.mts");
   const typeRoots = fileURLToPath(new URL("../../node_modules/@types", import.meta.url));
-  execFileSync(process.execPath, [
-    tsc, "--ignoreConfig", "--noEmit", "--strict", "--module", "NodeNext",
-    "--target", "ES2024", "--allowImportingTsExtensions", "--types", "node", "--typeRoots", typeRoots, consumer,
-  ], { cwd, env, timeout: 15_000, stdio: "inherit" });
+  check("--allowImportingTsExtensions", "--types", "node", "--typeRoots", typeRoots, consumer);
 
   const project = join(cwd, "jr.yaml");
   const out = join(lab.path, "dist");

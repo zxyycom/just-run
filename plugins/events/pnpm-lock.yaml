@@ -1,0 +1,20 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@just-run/contracts':
+        specifier: link:../contracts
+        version: link:../contracts
+      '@just-run/execution':
+        specifier: link:../execution
+        version: link:../execution
+    devDependencies:
+      '@just-run/service':
+        specifier: link:../service
+        version: link:../service

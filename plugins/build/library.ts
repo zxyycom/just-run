@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtempDisposable, readdir, realpath, unlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtempDisposable, readFile, readdir, realpath, unlink, writeFile } from "node:fs/promises";
 import { createRequire, isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -44,7 +44,46 @@ async function librarySources(project: string, manifest: Record<string, Json>, e
   return sources;
 }
 
-async function declarations(project: string, stage: string, sources: string[], tsconfig?: string) {
+// 让编译器在原项目的解析环境中读取生成的声明，保留 exports、子路径和纯类型引用的语义。
+// 只移动已内联模块的导入节点，不改同名的字符串字面量类型或注释。
+async function inlineTypes(compiler: string, config: string, outputs: Map<string, string>, packages: NonNullable<LibraryOptions["packages"]>) {
+  const load = createRequire(compiler);
+  const { API } = load("typescript/unstable/sync") as typeof import("typescript/unstable/sync");
+  const { isStringLiteral } = load("typescript/unstable/ast") as typeof import("typescript/unstable/ast");
+  const declarations = new Map<string, string>();
+  for (const [source, file] of outputs) {
+    if (!await regularFile(file)) continue;
+    declarations.set(source, await readFile(file, "utf8"));
+  }
+  const api = new API({ fs: { readFile: path => declarations.get(resolve(path)) } });
+  try {
+    using snapshot = api.updateSnapshot({ openProjects: [config] });
+    const project = snapshot.getProject(config);
+    if (!project) throw new Error("library：无法读取声明项目 " + config);
+    for (const source of declarations.keys()) {
+      const file = project.program.getSourceFile(source);
+      if (!file || file.text !== declarations.get(source)) throw new Error(source + "：编译器未读取生成的声明");
+      const out = outputs.get(source)!;
+      let text = file.text;
+      for (const node of file.imports.toReversed()) {
+        if (!isStringLiteral(node) || packages[packageId(node.text)] !== "inline") continue;
+        const target = project.checker.getSymbolAtLocation(node)?.declarations[0]?.resolve()?.getSourceFile();
+        const path = target && resolve(target.fileName);
+        const dest = path && declarations.has(path) && outputs.get(path);
+        if (!dest) {
+          throw new Error(source + "：未生成内联依赖 " + node.text + " 的声明，请检查 tsconfig 的声明输入");
+        }
+        const spec = relative(dirname(out), dest).split(sep).join("/").replace(/\.d\.(m?)ts$/, ".$1js");
+        text = text.slice(0, node.getStart()) + JSON.stringify(spec.startsWith("../") ? spec : "./" + spec) + text.slice(node.end);
+      }
+      if (text !== file.text) await writeFile(out, text);
+    }
+  } finally {
+    api.close();
+  }
+}
+
+async function declarations(project: string, stage: string, sources: string[], { tsconfig, packages = {} }: LibraryOptions) {
   const base = tsconfig === undefined ? undefined : await projectFile(project, tsconfig, "tsconfig");
   const dir = base ? dirname(base) : project;
   // 源码使用构建插件的工具；单文件制品可使用作者项目安装的 TypeScript。
@@ -94,16 +133,21 @@ async function declarations(project: string, stage: string, sources: string[], t
     },
   }));
   // noCheck 下 tsc 可能按 ../ 写出根外源码的声明；先检查含纯类型导入的完整输入。
+  const outputs = new Map<string, string>();
   for (const path of (await run(config, "--listFilesOnly")).split(/\r?\n/)) {
     if (!path || /\.d\.[cm]?ts$/i.test(path)) continue;
-    if (!relativeWithin(rootDir, resolve(project, path))) throw new Error(path + "：声明源码超出 tsconfig rootDir " + rootDir);
+    const source = resolve(project, path);
+    const local = relativeWithin(rootDir, source);
+    if (!local) throw new Error(path + "：声明源码超出 tsconfig rootDir " + rootDir);
+    outputs.set(source, join(types, local.replace(/\.(m?ts)$/, ".d.$1")));
   }
   await run(config);
+  if (Object.values(packages).includes("inline")) await inlineTypes(tsc, config, outputs, packages);
   const paths = new Map<string, string>();
   for (const source of sources) {
-    const name = relative(rootDir, source).replace(/\.(m?ts)$/, ".d.$1");
-    if (!await regularFile(join(types, name))) throw new Error(source + "：未生成入口声明，请检查 tsconfig 和 rootDir");
-    paths.set(source, "./types/" + name.split(sep).join("/"));
+    const file = outputs.get(source);
+    if (!file || !await regularFile(file)) throw new Error(source + "：未生成入口声明，请检查 tsconfig 和 rootDir");
+    paths.set(source, "./types/" + relative(types, file).split(sep).join("/"));
   }
   return { rootDir, paths, tsconfig: base };
 }
@@ -176,7 +220,7 @@ export async function buildLibrary(options: LibraryOptions) {
 
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-library-"));
   const root = join(stage.path, "package");
-  const types = await declarations(project, stage.path, [...new Set(sources.values())], options.tsconfig);
+  const types = await declarations(project, stage.path, [...new Set(sources.values())], options);
   const exports: Record<string, { types: string; import: string }> = {};
   const inputs: Record<string, string[]> = {};
   const built = new Map<string, { js: string; inputs: string[] }>();
@@ -196,6 +240,7 @@ export async function buildLibrary(options: LibraryOptions) {
     delivered.main = exports["."].import;
     delivered.types = exports["."].types;
   } else { delete delivered.main; delete delivered.types; }
+  delete delivered.devDependencies;
   delete delivered.module;
   delete delivered.typings;
   delete delivered.typesVersions;

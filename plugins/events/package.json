@@ -1,0 +1,23 @@
+{
+  "name": "@just-run/events",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@just-run/execution": "link:../execution",
+    "@just-run/contracts": "link:../contracts"
+  },
+  "peerDependencies": {
+    "@just-run/service": "*"
+  },
+  "peerDependenciesMeta": {
+    "@just-run/service": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@just-run/service": "link:../service"
+  }
+}

@@ -1,9 +1,9 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { asJson } from "../contracts/bindings.ts";
-import { checkName, type Json } from "../contracts/model.ts";
-import { schema, validator } from "../contracts/schema.ts";
-import { localProviderRoot, selectProvider, withProviderCancellation, type ProviderSelection } from "./providers.ts";
+import { asJson } from "@just-run/contracts/bindings";
+import { checkName, type Json } from "@just-run/contracts";
+import { schema, validator } from "@just-run/contracts/schema";
+import { localProviderRoot, selectProvider, withProviderCancellation, type ProviderEnv, type ProviderSelection } from "./providers.ts";
 
 const diagnostics = {
   aborted: "回调调用已取消；动作若已开始，取消不代表副作用已撤销",
@@ -58,7 +58,7 @@ function check(value: Json, validate: ReturnType<typeof validator>, code: "calle
 // 装配只确定授权和动作名；目标动作及其契约在实际调用时才加载。
 export function bindSettingsCallback(
   selection: ProviderSelection,
-  context: { home?: string; jrHome?: string; env?: NodeJS.ProcessEnv; schema?: unknown; resultSchema?: unknown } = {},
+  context: { home?: string; jrHome?: string; env?: ProviderEnv; schema?: unknown; resultSchema?: unknown } = {},
 ): { name: string; call(input: unknown, signal?: AbortSignal): Promise<unknown> } {
   const { home = homedir(), env = process.env } = context;
   const binding = selectProvider(selection, home);

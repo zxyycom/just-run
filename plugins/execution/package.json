@@ -7,7 +7,8 @@
     "./policy": "./policy.ts",
     "./host": "./host.ts",
     "./depth": "./depth.ts",
-    "./local": "./local.ts"
+    "./local": "./local.ts",
+    "./triggers": "./triggers.ts"
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts"

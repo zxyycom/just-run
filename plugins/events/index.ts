@@ -1,4 +1,4 @@
-import { TriggerDriver, Triggers, type TriggerClock, type TriggerRecord } from "../../vendor/scheduler-core/src/triggers.ts";
+import { TriggerDriver, Triggers, type TriggerClock, type TriggerRecord } from "@just-run/execution/triggers";
 
 type Kind = "observe" | "event" | "available";
 

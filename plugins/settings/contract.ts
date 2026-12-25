@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import { asJson, digest } from "../contracts/bindings.ts";
-import { child, isStringArray, object, pointerParts, type Json } from "../contracts/model.ts";
-import { packageName } from "../project/package-name.ts";
+import { asJson, digest } from "@just-run/contracts/bindings";
+import { child, isStringArray, object, pointerParts, type Json } from "@just-run/contracts";
+import { packageName } from "@just-run/project/package-name";
 import { settingsSchema } from "./schema.ts";
 
 const trusted = ["global", "user"] as const;
@@ -136,7 +136,7 @@ export function compileSettings(declaration: unknown) {
     return input[field];
   }
 
-  function fileSchema(scope: Scope) {
+  function fileSchema(scope: Scope): typeof layer {
     checkScope(scope);
     return structuredClone({ ...layer, properties: Object.fromEntries(fields.filter(([name]) => allowed(name, scope))) });
   }

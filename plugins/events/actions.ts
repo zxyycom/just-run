@@ -1,5 +1,5 @@
-import { openClient } from "../service/client.ts";
-import type { Context, Json } from "../contracts/model.ts";
+import { openClient } from "@just-run/service/client";
+import type { Context, Json } from "@just-run/contracts";
 
 type Destination = { connect?: string; config?: string; tokenEnv?: string };
 type Event = Destination & { source: string; object: string; sequence: number };

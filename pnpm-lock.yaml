@@ -18,6 +18,21 @@ importers:
         specifier: 2.8.2
         version: 2.8.2
     devDependencies:
+      '@just-run/build':
+        specifier: link:plugins/build
+        version: link:plugins/build
+      '@just-run/contracts':
+        specifier: link:plugins/contracts
+        version: link:plugins/contracts
+      '@just-run/declarations':
+        specifier: link:plugins/declarations
+        version: link:plugins/declarations
+      '@just-run/paths':
+        specifier: link:plugins/paths
+        version: link:plugins/paths
+      '@just-run/project':
+        specifier: link:plugins/project
+        version: link:plugins/project
       '@just-run/settings':
         specifier: link:plugins/settings
         version: link:plugins/settings
@@ -67,6 +82,7 @@ packages:
   '@secretlint/secretlint-rule-privatekey@13.0.5':
     resolution: {integrity: sha512-/6X/rvqul36d6VKBLhbMiG1Ot35/MlBJagnYI1QwJz9r7eCKwSLHcoqaedu6FCOqFbJ1NtBliL0NkwFthlEifA==}
     engines: {node: '>=22.0.0'}
+    deprecated: Built into secretlint v14 and later. Remove this package; the rule id still works. https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/privatekey.md
 
   '@secretlint/types@13.0.5':
     resolution: {integrity: sha512-VUIv9iZ9pg2lcWARUmR+7psoi02QBjgUtQnQGPRmAq/3Yt1whB5y52xwP2v5zxfj7C8KGrM2fxf7GhbHCHJUgQ==}

@@ -1,12 +1,13 @@
 import { addAbortListener } from "node:events";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { object } from "../contracts/model.ts";
-import parseYaml from "../dsl/yaml.ts";
+import { object } from "@just-run/contracts";
+import parseYaml from "@just-run/dsl/yaml";
 import { read } from "./files.ts";
 
 // 实现由受信装配端提供；配置只选择名字和传入数据，不加载代码。
 export type SettingsProviders = Record<string, (options: unknown, signal?: AbortSignal) => unknown | Promise<unknown>>;
+export type ProviderEnv = Record<string, string | undefined>;
 export type ProviderSelection = { plugin: string; profile?: string; field: string; from: string };
 type Permission = { plugin: string; profile: string; field: string };
 
@@ -27,7 +28,7 @@ function permission(entry: unknown): entry is Permission {
     && name(entry.plugin) && name(entry.profile) && name(entry.field);
 }
 
-function envValue(options: unknown, env: NodeJS.ProcessEnv) {
+function envValue(options: unknown, env: ProviderEnv) {
   if (!object(options)) throw Error();
   const names = Object.keys(options);
   const variable = (name: unknown) => {
@@ -99,7 +100,7 @@ export async function withProviderCancellation<T>(
   }
 }
 
-export function createProviderReader(context: { home?: string; env?: NodeJS.ProcessEnv; providers?: SettingsProviders } = {}) {
+export function createProviderReader(context: { home?: string; env?: ProviderEnv; providers?: SettingsProviders } = {}) {
   const { home = homedir(), env = process.env, providers = {} } = context;
   const cancelled = () => new Error("提供方取值已取消");
   return async (selection: ProviderSelection, signal?: AbortSignal): Promise<unknown> => {

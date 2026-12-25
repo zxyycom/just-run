@@ -26,6 +26,9 @@ importers:
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths
+      '@just-run/runtime':
+        specifier: link:../runtime
+        version: link:../runtime
       semver:
         specifier: 7.8.6
         version: 7.8.6

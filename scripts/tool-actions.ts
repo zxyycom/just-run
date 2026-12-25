@@ -2,14 +2,11 @@ import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { stringify } from "yaml";
-import { compile } from "../plugins/build/compile.ts";
-import { builderRuntime } from "../plugins/build/index.ts";
-import type { ResourceMap } from "../plugins/build/resources.ts";
-import { bindingOptions, entryInfo, moduleParts } from "../plugins/project/config.ts";
-import { declarationOptions } from "../plugins/build/declaration.ts";
-import { checkSchemas } from "../plugins/contracts/bindings.ts";
-import { readProjectDefinition } from "../plugins/project/manifest.ts";
-import { object } from "../plugins/contracts/model.ts";
+import { compile } from "@just-run/build/compile";
+import { actionMetadata, builderRuntime, type ResourceMap } from "@just-run/build";
+import { entryInfo, moduleParts } from "@just-run/project/config";
+import { readProjectDefinition } from "@just-run/project";
+import { object } from "@just-run/contracts";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {
@@ -41,11 +38,8 @@ export async function toolActions(version: string, installed: (dir: string) => s
       let options: unknown = source;
       if (object(source)) {
         entryInfo(source, project.doc, at);
-        const normalized = "declaration" in source ? declarationOptions(dirname(project.file), source, at) : source;
-        const binding = await bindingOptions(normalized, dirname(project.file), at, project.limits);
-        checkSchemas(binding, at);
-        const { schema, resultSchema, callbacks } = binding;
-        options = { ...normalized, schema, resultSchema, callbacks };
+        const { fields } = await actionMetadata(dirname(project.file), source, at, project.limits);
+        options = fields;
       }
       const { path, member } = moduleParts(spec, at);
       const alias = "action" + sequence++;

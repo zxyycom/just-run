@@ -17,6 +17,9 @@ importers:
       '@just-run/dsl':
         specifier: link:../dsl
         version: link:../dsl
+      '@just-run/events':
+        specifier: link:../events
+        version: link:../events
       '@just-run/execution':
         specifier: link:../execution
         version: link:../execution
@@ -29,6 +32,9 @@ importers:
       '@just-run/project':
         specifier: link:../project
         version: link:../project
+      '@just-run/time':
+        specifier: link:../time
+        version: link:../time
       typescript:
         specifier: 7.0.2
         version: 7.0.2

@@ -1,10 +1,23 @@
-import { resolve } from "node:path";
-import { artifact } from "../plugins/build/artifact.ts";
+import { join, resolve } from "node:path";
+import { object } from "@just-run/contracts";
+import { readDocument } from "@just-run/project/config";
+import { artifact } from "@just-run/build/artifact";
+
+// 本仓作者选择把本地链接编入交付库；普通版本依赖仍由消费方安装。
+export async function libraryOptions(project: string) {
+  const packages: Record<string, "inline"> = {};
+  const manifest = await readDocument(join(project, "package.json"));
+  if (object(manifest) && object(manifest.dependencies)) {
+    for (const [name, spec] of Object.entries(manifest.dependencies)) {
+      if (typeof spec === "string" && spec.startsWith("link:")) packages[name] = "inline";
+    }
+  }
+  return { project, packages, tsconfig: "./tsconfig.build.json" };
+}
 
 export async function packLibrary(project: string, directory?: string) {
   const result = await artifact({
-    target: "pack", project: resolve(project), out: directory === undefined ? undefined : resolve(directory),
-    tsconfig: "./tsconfig.build.json",
+    target: "pack", ...await libraryOptions(resolve(project)), out: directory === undefined ? undefined : resolve(directory),
   });
   if (result.target !== "pack") throw new Error("Node 库打包未返回压缩包");
   return result.file;

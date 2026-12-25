@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtempDisposable, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { object } from "../../plugins/contracts/model.ts";
 import { relativeWithin } from "../../plugins/paths/index.ts";
@@ -21,7 +21,7 @@ await mkdir(project);
 await mkdir(app);
 for (const path of [
   "jr.ts", "jr-actions.ts", "markdown.d.ts", "package.json", "tsconfig.json", "requests", "plugins", "vendor/scheduler-core/src",
-  "scripts/docs.ts", "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts",
+  "scripts",
   "README.md", "skills/just-run/SKILL.md", "docs", "examples", "clients",
 ]) {
   await cp(join(root, path), join(project, path), {
@@ -29,19 +29,25 @@ for (const path of [
       && !["target", "node_modules", ".local", "dist", "__pycache__"].includes(basename(source)),
   });
 }
-await symlink(join(root, "node_modules"), join(project, "node_modules"), process.platform === "win32" ? "junction" : "dir");
-// 同仓包必须指向可移走的源码副本；沿用作者目录的链接会让构建借用原实现。
+// 同仓包必须指向可移走的源码副本；仅第三方依赖复用作者的安装结果。
+const manifests = [project];
 for (const entry of await readdir(join(project, "plugins"), { recursive: true, withFileTypes: true })) {
-  if (!entry.isFile() || entry.name !== "package.json") continue;
-  const dir = entry.parentPath;
-  const manifest: unknown = JSON.parse(await readFile(join(dir, entry.name), "utf8"));
+  if (entry.isFile() && entry.name === "package.json") manifests.push(entry.parentPath);
+}
+for (const dir of manifests) {
+  const manifest: unknown = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
   assert(object(manifest));
-  if (!object(manifest.dependencies)) continue;
-  for (const [id, ref] of Object.entries(manifest.dependencies)) {
-    if (typeof ref !== "string" || !ref.startsWith("link:")) continue;
+  const links = {
+    ...(object(manifest.devDependencies) ? manifest.devDependencies : {}),
+    ...(object(manifest.dependencies) ? manifest.dependencies : {}),
+  };
+  for (const [id, ref] of Object.entries(links)) {
+    if (typeof ref !== "string") continue;
+    const source = ref.startsWith("link:") ? resolve(dir, ref.slice(5))
+      : join(root, relative(project, dir), "node_modules", id);
     const link = join(dir, "node_modules", id);
     await mkdir(dirname(link), { recursive: true });
-    await symlink(resolve(dir, ref.slice(5)), link, "junction");
+    await symlink(source, link, "junction");
   }
 }
 

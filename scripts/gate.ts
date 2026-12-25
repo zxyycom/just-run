@@ -46,13 +46,13 @@ const domains = {
   ],
   distribution: [
     ...projectInputs, ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
-    "plugins/{settings,delivery}/**", "scripts/{resources,tool-actions,pack-settings}.ts",
+    "plugins/{settings,delivery}/**", "scripts/{resources,tool-actions,pack-library,pack-settings}.ts",
     "clients/**", "tests/support/workspace.ts",
   ],
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",
     "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
-    "plugins/build/{compile,composition,library,module-entries}.ts", "scripts/pack-settings.ts", "plugins/extensions/metrics/**",
+    "plugins/build/{compile,composition,library,module-entries}.ts", "scripts/pack-{library,settings}.ts", "plugins/extensions/metrics/**",
   ],
 };
 

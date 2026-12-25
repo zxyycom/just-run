@@ -20,7 +20,7 @@ async function fixture(t: TestContext) {
     const path = "scripts/" + script + ".ts";
     await copyFile(new URL("../../" + path, import.meta.url), file(path));
   }
-  for (const name of ["typescript", "@types/node", "@zxyycom/vibe-check"]) {
+  for (const name of ["typescript", "@types/node", "@zxyycom/vibe-check", "@just-run/contracts"]) {
     const path = "node_modules/" + name;
     await mkdir(dirname(file(path)), { recursive: true });
     await symlink(await realpath(new URL("../../" + path, import.meta.url)), file(path), "junction");

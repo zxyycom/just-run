@@ -10,7 +10,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import manifest from "../../plugins/runtime/package.json" with { type: "json" };
-import { packLibrary } from "../../scripts/pack-library.ts";
+import { libraryOptions, packLibrary } from "../../scripts/pack-library.ts";
 import { buildLibrary } from "../../plugins/build/library.ts";
 import { configureInstance, connectInstance } from "../../plugins/service/instances.ts";
 import { object } from "../../plugins/contracts/model.ts";
@@ -35,8 +35,9 @@ process.env = {
 const runtimeProject = join(import.meta.dirname, "../../plugins/runtime");
 // 纯运行时入口不应因打包而引入 CLI、终端或 YAML 实现。
 const runtime = await buildLibrary({
-  project: runtimeProject, out: at("runtime-check"), entries: ["./runtime"], tsconfig: "./tsconfig.build.json",
+  ...await libraryOptions(runtimeProject), out: at("runtime-check"), entries: ["./runtime"],
 });
+assert(!Object.hasOwn(JSON.parse(await readFile(at("runtime-check/package.json"), "utf8")), "devDependencies"));
 assert(!runtime.inputs["./runtime"].some(file => /(^|[\\/])(yaml|terminal|cli)([\\/]|\.ts$)/.test(file)));
 const tarball = await packLibrary(runtimeProject, root);
 const app = at("app");
@@ -47,6 +48,9 @@ await put("package.json", {
 });
 await withPnpm({ operation: "install", directory: app }, async () => {});
 const installed = join(app, "node_modules", manifest.name);
+const delivered = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
+assert(!Object.hasOwn(delivered, "devDependencies"));
+assert.deepEqual(delivered.dependencies ?? {}, {});
 for (const file of manifest.files.filter(file => file.endsWith(".md"))) {
   assert.ok((await readFile(join(installed, file), "utf8")).trim(), `随包说明为空：${file}`);
 }

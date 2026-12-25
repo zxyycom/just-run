@@ -22,5 +22,13 @@
     "README.md",
     "lifecycle.md",
     "data.md"
-  ]
+  ],
+  "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/events": "link:../events",
+    "@just-run/execution": "link:../execution",
+    "@just-run/project": "link:../project",
+    "@just-run/service": "link:../service",
+    "@just-run/time": "link:../time"
+  }
 }

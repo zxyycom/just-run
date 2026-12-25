@@ -5,9 +5,9 @@ import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
-import { checkSchemas, digest } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/bindings";
 import { fileSha256 } from "@just-run/paths/fingerprint";
-import { bindingOptions, commandRuntime, entryInfo, moduleParts, readDocument, readManifest } from "@just-run/project/config";
+import { commandRuntime, entryInfo, moduleParts, readDocument, readManifest } from "@just-run/project/config";
 import {
   checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
   readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
@@ -26,9 +26,12 @@ import { checkLoads, compile } from "./compile.ts";
 import {
   buildBindings, checkDevMounts, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
-import { declarationOptions } from "./declaration.ts";
+import { actionMetadata } from "./declaration.ts";
 import { descriptionBlock } from "./descriptions.ts";
 import { stageResources } from "./resources.ts";
+
+export { actionMetadata };
+export type { ResourceMap } from "./resources.ts";
 
 type Project = ({ file: string } | { definition: ProjectDefinition }) & { args: string[] };
 type Entry = CompositionEntry & { members: string[] };
@@ -302,13 +305,9 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
         const { output, ...info } = value;
         items[key] = { ...info, module };
       } else if (kind === "actions" && object(value)) {
-        const options = "declaration" in value ? declarationOptions(base, value, at) : value;
-        // 按作者清单读取输入、结果和回调的 Schema，制品不再依赖作者目录。
-        const binding = await bindingOptions(options, base, at, limits);
-        checkSchemas(binding, at);
-        const { schema, resultSchema, callbacks } = binding;
-        if (binding.readOnly) entry.readOnly = true;
-        items[key] = { ...options, module, schema, resultSchema, callbacks };
+        const { readOnly, fields } = await actionMetadata(base, value, at, limits);
+        if (readOnly) entry.readOnly = true;
+        items[key] = { ...fields, module };
       } else {
         items[key] = object(value) ? { ...value, module } : module;
       }

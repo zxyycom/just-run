@@ -4,12 +4,11 @@ import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { stringify } from "yaml";
 import runtime from "../plugins/runtime/package.json" with { type: "json" };
-import { compile } from "../plugins/build/compile.ts";
-import { build } from "../plugins/build/index.ts";
-import type { ResourceMap } from "../plugins/build/resources.ts";
-import { readDocument } from "../plugins/project/config.ts";
-import { readProjectDefinition } from "../plugins/project/manifest.ts";
-import { object } from "../plugins/contracts/model.ts";
+import { compile } from "@just-run/build/compile";
+import { build, type ResourceMap } from "@just-run/build";
+import { readDocument } from "@just-run/project/config";
+import { readProjectDefinition } from "@just-run/project";
+import { object } from "@just-run/contracts";
 import { settingsEntry, settingsPackage } from "./pack-settings.ts";
 import { toolActions } from "./tool-actions.ts";
 

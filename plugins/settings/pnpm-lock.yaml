@@ -8,6 +8,21 @@ importers:
 
   .:
     dependencies:
+      '@just-run/contracts':
+        specifier: link:../contracts
+        version: link:../contracts
+      '@just-run/dsl':
+        specifier: link:../dsl
+        version: link:../dsl
+      '@just-run/execution':
+        specifier: link:../execution
+        version: link:../execution
+      '@just-run/paths':
+        specifier: link:../paths
+        version: link:../paths
+      '@just-run/project':
+        specifier: link:../project
+        version: link:../project
       ajv:
         specifier: 8.20.0
         version: 8.20.0

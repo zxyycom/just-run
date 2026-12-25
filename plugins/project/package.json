@@ -24,6 +24,7 @@
     "@just-run/execution": "link:../execution",
     "@just-run/native-process": "link:../native-process",
     "@just-run/paths": "link:../paths",
+    "@just-run/runtime": "link:../runtime",
     "semver": "7.8.6"
   }
 }

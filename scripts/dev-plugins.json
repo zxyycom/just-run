@@ -5,6 +5,7 @@
   "declarations",
   "delivery",
   "dsl",
+  "events",
   "execution",
   "extensions/audio-kit",
   "extensions/image-kit",
@@ -25,5 +26,6 @@
   "project",
   "runtime",
   "service",
-  "settings"
+  "settings",
+  "time"
 ]

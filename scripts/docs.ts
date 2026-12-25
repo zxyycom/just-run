@@ -1,8 +1,8 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
-import { isStringArray, object, type Context, type Json } from "../plugins/contracts/model.ts";
+import { isStringArray, object, type Context, type Json } from "@just-run/contracts";
 import type { ReviewResult } from "../plugins/extensions/document-review/review.ts";
-import type { Documentation } from "../plugins/declarations/documentation.ts";
+import type { Documentation } from "@just-run/declarations/documentation";
 
 // build 可以是源码项目名；入口发现和页面检查都只排除生成物、外部依赖和本地状态。
 const projectTrees = "{benchmarks,clients,examples,plugins}";
@@ -117,7 +117,7 @@ export async function run(input: Json, ctx: Context) {
 }
 
 if (import.meta.main) {
-  const { authorCommand } = await import("../plugins/build/author.ts");
+  const { authorCommand } = await import("@just-run/build/author");
   // 先完成模块初始化，作者请求才能加载本模块导出的动作。
   authorCommand(resolve(import.meta.dirname, "../jr.yaml"), "docs", process.argv.slice(2)).then(output => {
     if (typeof output !== "string") throw new Error("文档审阅请求未返回文本");

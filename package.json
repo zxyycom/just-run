@@ -6,7 +6,7 @@
     "node": ">=24.18"
   },
   "scripts": {
-    "build": "bun scripts/build.ts",
+    "build": "node scripts/build.ts",
     "release": "node scripts/release.ts",
     "pack:runtime": "node scripts/pack-library.ts plugins/runtime",
     "pack:metrics": "node scripts/pack-library.ts plugins/extensions/metrics",
@@ -28,6 +28,11 @@
     "yaml": "2.8.2"
   },
   "devDependencies": {
+    "@just-run/build": "link:plugins/build",
+    "@just-run/contracts": "link:plugins/contracts",
+    "@just-run/declarations": "link:plugins/declarations",
+    "@just-run/paths": "link:plugins/paths",
+    "@just-run/project": "link:plugins/project",
     "@just-run/settings": "link:plugins/settings",
     "@types/node": "24.13.2",
     "@types/semver": "7.8.0",

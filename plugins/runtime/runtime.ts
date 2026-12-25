@@ -1,18 +1,18 @@
-import { schema } from "../contracts/schema.ts";
-import { asJson, checkPlugin, checkSchemas, readBindingOptions } from "../contracts/bindings.ts";
+import { schema } from "@just-run/contracts/schema";
+import { asJson, checkPlugin, checkSchemas, readBindingOptions } from "@just-run/contracts/bindings";
 import {
   checkName, object, type Binding, type Context, type Dispatch, type Json, type LocalRuntime,
   type Plugin, type Quotas,
-} from "../contracts/model.ts";
-import { createScheduler } from "../execution/host.ts";
-import { localRuntime } from "../execution/local.ts";
-export type { LocalRuntime, Runtime } from "../contracts/model.ts";
+} from "@just-run/contracts";
+import { createScheduler } from "@just-run/execution/host";
+import { localRuntime } from "@just-run/execution/local";
+export type { LocalRuntime, Runtime } from "@just-run/contracts";
 
 export type { Context, Json, Quotas };
-export { createDepthGuard } from "../execution/depth.ts";
-export { createEvents } from "../events/index.ts";
-export { scheduleTime } from "../time/index.ts";
-export type { TriggerClock, TriggerRecord } from "../../vendor/scheduler-core/src/triggers.ts";
+export { createDepthGuard } from "@just-run/execution/depth";
+export { createEvents } from "@just-run/events";
+export { scheduleTime } from "@just-run/time";
+export type { TriggerClock, TriggerRecord } from "@just-run/execution/triggers";
 
 export interface Action extends Pick<Binding, "schema" | "resultSchema" | "readOnly" | "uses" | "slots" | "callbacks">,
   Omit<Plugin, "default"> {

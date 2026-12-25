@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
-import { createEvents } from "../events/index.ts";
-import { schema, validate, validator } from "../contracts/schema.ts";
-import { asJson } from "../contracts/bindings.ts";
-import { object } from "../contracts/model.ts";
+import { createEvents } from "@just-run/events";
+import { schema, validate, validator } from "@just-run/contracts/schema";
+import { asJson } from "@just-run/contracts/bindings";
+import { object } from "@just-run/contracts";
 import type { Action, Context, Json } from "./runtime.ts";
 
 export type DataOperation = "describe" | "read" | "create" | "write" | "update" | "acquire" | "release" | "dispose";

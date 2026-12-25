@@ -3,7 +3,7 @@
   "compilerOptions": { "rootDir": "../.." },
   "include": ["*.ts"],
   "files": [
-    "../contracts/model.ts", "../execution/depth.ts",
+    "../contracts/model.ts", "../execution/depth.ts", "../execution/triggers.ts",
     "../events/index.ts", "../time/index.ts", "../../vendor/scheduler-core/src/triggers.ts"
   ]
 }

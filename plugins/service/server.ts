@@ -10,7 +10,7 @@ import { executionControl, validId } from "./host/control.ts";
 import { queueVersion } from "./host/queue.ts";
 import { idleGuard, openHost, readHostConfig } from "./host/host.ts";
 import { idleTimeout } from "./instances.ts";
-import type { TriggerClock } from "../../vendor/scheduler-core/src/triggers.ts";
+import type { TriggerClock } from "@just-run/execution/triggers";
 import { object, type Json } from "@just-run/contracts";
 import { maxDocumentBytes, parseRequest } from "@just-run/dsl/request";
 

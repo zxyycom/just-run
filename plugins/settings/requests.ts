@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { object, type Json } from "../contracts/model.ts";
-import { expandRequest, maxDocumentBytes, parseRequest } from "../dsl/request.ts";
+import { object, type Json } from "@just-run/contracts";
+import { expandRequest, maxDocumentBytes, parseRequest } from "@just-run/dsl/request";
 import type { Values } from "./contract.ts";
 import { read, yamlFiles } from "./files.ts";
 

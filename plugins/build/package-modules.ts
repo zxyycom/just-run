@@ -62,6 +62,8 @@ export async function stageModules({ project, root, stage, selected, packed, opt
   if (sources.length) {
     const out = join(stage, "library");
     built = await buildLibrary({ project, out, entries: sources, packages: options.packages, tsconfig: options.tsconfig });
+    // 归档沿用 pnpm 清单，不会复制 buildLibrary 输出的清单。
+    delete packed.devDependencies;
     for (const key of sources) selected[key] = built.exports[key];
     if (sources.includes(".")) {
       packed.main = built.exports["."].import;

@@ -1,5 +1,5 @@
 import { addAbortListener } from "node:events";
-import type { Service } from "../runtime/service.ts";
+import type { Service } from "@just-run/runtime/service";
 import { asJson, preflight, validate } from "@just-run/contracts/bindings";
 import type { ProjectDefinition } from "./manifest.ts";
 import { checkName, object, text, type Binding, type Json, type Load } from "@just-run/contracts";
@@ -40,7 +40,7 @@ export function deployment(owner: ProjectDefinition) {
     if (closing) throw new Error(at + "：环境已关闭");
     let pending = connections.get(instance);
     if (!pending) {
-      pending = import("../runtime/service.ts").then(({ connectService }) => {
+      pending = import("@just-run/runtime/service").then(({ connectService }) => {
         if (closing) throw new Error("环境已关闭");
         return connectService({ instance });
       }).catch((cause: unknown) => {

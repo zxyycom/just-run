@@ -87,7 +87,11 @@ test("同协议切换供应商和账户只改变路由，不改正文或携带�
   assert.equal(wire.provider, "vercel");
   assert.equal(Object.hasOwn(wire, "account"), false);
   assert.deepEqual(other.wire, { ...wire, provider: "other", account: "alias" });
-  assert.doesNotMatch(JSON.stringify(wire), /magpie|authorization/i);
+  assert.deepEqual(wire.headers, {
+    "ai-model-id": vercel.model,
+    "ai-decision-model-specification-version": "4",
+    "ai-gateway-protocol-version": "0.0.1",
+  });
   assert.throws(() => inspect({ ...vercel, account: "" }), /account/);
 });
 

@@ -5,14 +5,18 @@
     "modelsSnapshot": {"type": "string", "description": "受信模型参数快照的绝对路径"},
     "aaSnapshot": {"type": "string", "description": "受信 AA 快照的绝对路径"},
     "metricsDb": {"type": "string", "description": "受信统计数据库的绝对路径"},
-    "metricsDisabled": {"type": "string", "description": "设为 1 暂停全部统计"}
+    "metricsDisabled": {"type": "string", "description": "设为 1 暂停全部统计"},
+    "via": {"type": "string", "pattern": "^[^\\s$]+$", "description": "单次 run 的发送通道绑定名"},
+    "refresh": {"type": "string", "pattern": "^[^\\s$]+$", "description": "models --refresh 的独立动作绑定名"}
   },
   "sources": {
     "mediaRoot": ["global", "user", "env"],
     "modelsSnapshot": ["global", "user", "env"],
     "aaSnapshot": ["global", "user", "env"],
     "metricsDb": ["global", "user", "env"],
-    "metricsDisabled": ["global", "user", "env"]
+    "metricsDisabled": ["global", "user", "env"],
+    "via": ["global", "user"],
+    "refresh": ["global", "user"]
   },
   "env": {
     "mediaRoot": "SYSTEM_ONE_MEDIA_ROOT",

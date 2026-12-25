@@ -8,7 +8,7 @@ system-one examples locate | system-one -
 
 返回 `mode: check` 即可确认命令能处理单次输入。下文用 `system-one` 表示已链接的短命令；使用其他入口时按手里的制品替换：
 
-- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。Magpie 和 Metrics 已编入命令，执行时仍按功能按需调用。
+- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。实际发送前先[选择默认通道](#选择默认通道)。
 - **已全局接入的包**：用 `global-jr system-one`；需要短命令时另执行 `global-jr link system-one`。
 - **项目内复用**：用插件包[挂载命令树或组合动作](#在-jr-项目中复用)，按用法选择可选依赖。
 
@@ -83,7 +83,7 @@ system-one request.yaml
 system-one check-media request.yaml
 ```
 
-普通检查只核对声明。显式填写 `account` 时，Magpie 校验别名格式，实际发送时才选择账户。插件包未安装 Magpie 时，`system-one schema` 返回的完整单次输入契约不含 `account`。
+普通检查只核对声明，不需要发送通道。`account` 可填由英文字母、数字、下划线和连字符组成的非空别名；账户是否可用由实际发送通道判断。
 
 返回的 `capability: registered` 表示本地已有适配；`unverified` 仅开放纯文本判断、单选和评分。按需在输入顶层设置：
 
@@ -100,11 +100,38 @@ system-one check-media request.yaml
 
 普通检查和 `match` 只校验摘要格式。`check-media` 和 `run` 分别核对读到的原始字节；任一附件不符，整份请求在发送前停止。
 
+## 选择默认通道
+
+单次命令的 `run` 需要 `via`，`models --refresh` 单独需要 `refresh`。两者分别授权，不使用的功能可以不配。项目中的 JR 动作仍由[请求显式传入通道](#在-jr-项目中复用)。
+
+先在受信的全局 JR 项目接入所选动作。例如用 Magpie 时，运行 `global-jr add ./magpie.tgz`，确认全局项目中别名为 `magpie`。把下面的条目加入用户文件 `~/.config/jr/settings/.providers.yaml` 的 `providers`：
+
+```yaml
+providers:
+  send:
+    use: action
+    with: {action: magpie.native}
+    allow: [{plugin: '@just-run/system-one', profile: default, field: via}]
+  update:
+    use: action
+    with: {action: magpie.refresh}
+    allow: [{plugin: '@just-run/system-one', profile: default, field: refresh}]
+```
+
+在 `~/.config/jr/settings/@just-run/system-one/settings.yaml` 中选择绑定名：
+
+```yaml
+via: send
+refresh: update
+```
+
+也可让设置请求返回绑定名。发送动作接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。刷新动作接收 `{}`，结果放在 `models --refresh` 输出的 `refresh` 字段中。命令只调用选中的动作。
+
 ## 发送与读取答案
 
-单次命令通过本机 Magpie 发送。`format` 选择协议；`provider` 指定供应商，默认与协议同名。`system-one models --refresh` 刷新本机账户路由，不调用模型。若供应商有多个启用账户，用 `jr-magpie accounts <供应商>` 查询可用的非空别名，填入 `account`。
+`format` 选择协议；`provider` 指定供应商，默认与协议同名。采用上例的 Magpie 时，`system-one models --refresh` 刷新本机账户路由，不调用模型。若供应商有多个启用账户，用 `jr-magpie accounts <供应商>` 查询可用的非空别名，填入 `account`。
 
-**确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令会读取附件、发送材料，可能计费。
+**确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令会读取附件、发送材料，可能计费。发送后即使报错，重试前也应先核对通道记录。
 
 - 按 `answers.<题目 ID>` 取答案，先区分 `type: refusal` 和正常结果。用 `system-one result choice` 查单题结构，或查[完整结果契约](resources/schemas/result.schema.json)。
 - `usage` 中缺失的用量或费用为 `null`。`elapsedMs` 不含 CLI 启动和统计写入时间。
@@ -124,16 +151,10 @@ system-one check-media request.yaml
 
 ## 在 JR 项目中复用
 
-准备 pnpm 11.9.0 和 tar，把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。查本地模型、匹配、检查（不填 `account`）或使用自定义通道和统计动作时，可以省略两个可选包：
-
-- `@just-run/magpie`：单次命令的 `run`、显式指定 `account` 的检查和 `models --refresh` 才需要它。
-- `@just-run/metrics`：仅在选择 SQLite 记录时需要。
-
-两者都不用时，先在消费项目的 `pnpm-workspace.yaml` 中设置：
+准备 pnpm 11.9.0 和 tar，把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。通道由使用它的项目自行接入。不用 SQLite 记录时，可在消费项目的 `pnpm-workspace.yaml` 中省略可选包：
 
 ```yaml
 ignoredOptionalDependencies:
-  - "@just-run/magpie"
   - "@just-run/metrics"
 ```
 
@@ -141,7 +162,7 @@ ignoredOptionalDependencies:
 
 - `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
 - `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，此时结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
-- `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。接入自定义通道时，动作接收[已编码请求](resources/schemas/transport.schema.json)，负责账户选择、认证和发送，返回含 `answers` 的原始响应或抛错。
+- `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。生成的 JR 示例中，需将 `$send` 替换为项目绑定的发送动作。接入自定义通道时，动作接收[已编码请求](resources/schemas/transport.schema.json)，负责账户选择、认证和发送，返回含 `answers` 的原始响应或抛错。
 
 只用合成通道时，插件包内有 [offline 项目](examples/offline/jr.yaml)可试跑：隔离 JR 设置，设置 `SYSTEM_ONE_METRICS_DISABLED=1`，在项目目录执行 `global-jr run request.yaml`，应得到 `answers.arrived` 的布尔题答案。该项目引用插件包根的 `jr.yaml`，不能以独立命令目录代替。
 
@@ -162,6 +183,8 @@ global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
 
 | 字段 | 环境变量 | 用途 |
 | --- | --- | --- |
+| `via` | — | [默认发送通道](#选择默认通道)的绑定名 |
+| `refresh` | — | 刷新动作的绑定名 |
 | `mediaRoot` | `SYSTEM_ONE_MEDIA_ROOT` | 素材目录绝对路径 |
 | `modelsSnapshot` | `SYSTEM_ONE_MODELS_SNAPSHOT` | 模型参数快照绝对路径 |
 | `aaSnapshot` | `SYSTEM_ONE_AA_SNAPSHOT` | AA 快照绝对路径 |

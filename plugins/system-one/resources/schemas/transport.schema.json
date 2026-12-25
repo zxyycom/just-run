@@ -5,7 +5,7 @@
   "additionalProperties": false,
   "properties": {
     "provider": {"type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$", "description": "已解析的供应商 ID。"},
-    "account": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "description": "通道公布的账户别名；省略时要求唯一可选账户。"},
+    "account": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "description": "发送通道解释的可选账户别名。"},
     "path": {"enum": ["api/v1/decisions", "v4/ai/decision-model"]},
     "headers": {"type": "object"},
     "body": {"type": "object", "required": ["questions"], "properties": {

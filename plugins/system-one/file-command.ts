@@ -1,10 +1,9 @@
 import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
-import { Ajv } from "ajv";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { loadMagpie, optionalMagpie } from "./magpie.ts";
+import { defaultCallback } from "./settings.ts";
 import { observer } from "./metrics.ts";
-import decide, { inspect, inspectMedia } from "./src/action.ts";
+import { decideWithChannel, inspect, inspectMedia } from "./src/action.ts";
 import { questionSchema } from "./src/discovery.ts";
 import { match } from "./src/match.ts";
 import { checkSchema } from "./src/request.ts";
@@ -14,18 +13,16 @@ type Command = {
   cli: { cwd: string; stdin(): AsyncIterable<Uint8Array | string> };
   signal: AbortSignal;
 };
-const ajv = new Ajv();
 
-// 只有单次命令由 Magpie 约束账户别名。JR 动作保留调用方通道的选择权。
-export async function singleSchema(input: { kind?: string }) {
+export function singleSchema(input: { kind?: string }) {
   if (input.kind !== undefined) return questionSchema(input);
-  const { via: _via, onAttempt: _onAttempt, account: _account, ...properties } = checkSchema.properties;
-  const magpie = await optionalMagpie();
+  const { via: _via, onAttempt: _onAttempt, ...properties } = checkSchema.properties;
+  const { callback: _callback, ...definitions } = checkSchema.definitions;
   return structuredClone({
     ...checkSchema,
     title: "System One 单次输入",
-    ...(!magpie && { description: "未安装 @just-run/magpie，不接受 account，不能使用 run 发送。" }),
-    properties: magpie ? { ...properties, account: magpie.accountSchema } : properties,
+    properties,
+    definitions,
   });
 }
 
@@ -76,15 +73,9 @@ async function single(input: FileInput, ctx: Command) {
     throw new Error("这是 Just Run 请求，请在项目目录用 global-jr preview 或 global-jr run");
   }
   if (Object.hasOwn(data, "via") || Object.hasOwn(data, "onAttempt")) {
-    throw new Error("单次命令只使用 Magpie；自定义 via 或 onAttempt 请使用 JR 请求");
+    throw new Error("单次命令不接受 via 或 onAttempt；自定义动作请使用 JR 请求");
   }
-  if ("account" in data) {
-    const { accountSchema } = await loadMagpie("account 校验");
-    if (!ajv.validate(accountSchema, data.account)) {
-      throw new Error("System One：account 格式无效，请用 jr-magpie accounts 查看可选别名");
-    }
-  }
-  return { ...data, via: { "$magpie.native": {} } };
+  return data;
 }
 
 export async function matchFile(input: FileInput, ctx: Command) {
@@ -101,6 +92,8 @@ export async function checkMediaFile(input: FileInput, ctx: Command) {
 
 export async function runFile(input: FileInput, ctx: Command) {
   const request = await single(input, ctx);
-  const { default: native } = await loadMagpie("run");
-  return decide(request, wire => native(wire, { signal: ctx.signal }), ctx.signal, observer());
+  return decideWithChannel(request, async () => {
+    const callback = await defaultCallback("via", ctx.signal);
+    return { via: "$" + callback.name, send: wire => callback.call(wire, ctx.signal) };
+  }, ctx.signal, observer());
 }

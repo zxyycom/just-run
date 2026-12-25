@@ -12,10 +12,11 @@ import { createRuntime } from "../../../src/runtime.ts";
 import decide, { type Attempt } from "../src/action.ts";
 import { examples, singleExample } from "../src/discovery.ts";
 import { commands } from "./cli.ts";
-import { gateway, offline } from "./offline.ts";
+import { defaultChannel, offline } from "./offline.ts";
 
 const root = join(import.meta.dirname, "..");
 const manifest = join(root, "jr.yaml");
+const consumer = join(root, "examples/offline/jr.yaml");
 const otherTable = readFileSync(new URL("./sql/other-owner.sql", import.meta.url), "utf8");
 const readAttempts = readFileSync(new URL("./sql/read-attempts.sql", import.meta.url), "utf8");
 
@@ -38,7 +39,7 @@ test("查询、预检和显式停记都不创建数据库", async t => {
   assert.equal(existsSync(database), false);
   process.env.SYSTEM_ONE_METRICS_DISABLED = "1";
   assert.equal((await query("metrics")).enabled, false);
-  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  const { registry } = await loadProject(consumer);
   const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $offline: {} } } } }, registry);
   await createRuntime(registry).run(task, "disabled");
   assert.equal(existsSync(database), false);
@@ -70,22 +71,21 @@ test("相对统计路径不启用本机写库，不阻断发送或显式观察",
 });
 
 test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区别于缺失且不保存业务原文", async t => {
-  const route = { provider: "vercel", on: true, pin: "sensitive-pin" };
-  const { dir } = await gateway(t, [route], () => Response.json({
+  const { dir, requests } = await defaultChannel(t, {
     answers: { "sensitive-id": { type: "boolean", probability: 1 } },
     usage: { inputTokens: 13, outputTokens: 0 }, providerMetadata: { gateway: { cost: "0" } },
     model: "sensitive-response",
-  }));
+  });
   const database = join(dir, "metrics.sqlite");
   createSharedDatabase(database);
   const { query } = await commands(manifest, "system-one");
   const file = join(dir, "sensitive-file.json");
   await writeFile(file, JSON.stringify({
-    ...singleExample({ kind: "boolean" }), input: "sensitive-input", details: true,
+    ...singleExample({ kind: "boolean" }), input: "sensitive-input", account: "sensitive-account", details: true,
     questions: { "sensitive-id": { boolean: "sensitive-question" } },
   }));
   const result = await query("run", file);
-  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  const { registry } = await loadProject(consumer);
   registry.set("deny", { version: "local", plugin: { default: () => ({ answers: { arrived: { type: "refusal" } } }) } });
   const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $deny: {} } } } }, registry);
   await createRuntime(registry).run(task, "refusal");
@@ -93,18 +93,19 @@ test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区
   assert.equal(attempts.length, 2);
   assert.notEqual(attempts[0].request_id, attempts[1].request_id);
   assert.partialDeepStrictEqual({ ...attempts[0] }, {
-    outcome: "ok", stage: "done", provider: "vercel", via: "$magpie.native", question_types: '["boolean"]',
+    outcome: "ok", stage: "done", provider: "vercel", via: "$send", question_types: '["boolean"]',
     question_count: 1, upstream_questions: 1,
     input_tokens: 13, output_tokens: 0, cost_usd: 0, request_bytes: result.requestBytes,
     response_bytes: result.responseBytes, other_value: "unchanged",
   });
   assert.partialDeepStrictEqual({ ...attempts[1] }, { outcome: "refusal", cost_usd: null, request_bytes: null });
+  assert.equal((await requests()).length, 1);
   assert.equal(readFileSync(database).includes("sensitive-"), false);
 });
 
 test("JR 显式观察替代本机写库；预检和停记均不触发，统计故障不改成功或失败", async t => {
   const { dir } = await offline(t);
-  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  const { registry } = await loadProject(consumer);
   const attempts: Json[] = [];
   const warn = t.mock.method(console, "error", () => {});
   const send = t.mock.fn((): object => { throw new Error("channel-failed"); });
@@ -149,7 +150,7 @@ test("区分通道与解码失败；统计库不能写时不改变模型结果�
   const { dir } = await offline(t);
   const database = join(dir, "metrics.sqlite");
   createSharedDatabase(database);
-  const { registry } = await loadProject(join(root, "examples/review/jr.yaml"));
+  const { registry } = await loadProject(consumer);
   const answers = { arrived: { type: "boolean", probability: 1 } };
   const send = t.mock.fn((): object => ({ answers }));
   send.mock.mockImplementationOnce(() => { throw new Error("sensitive-error"); });

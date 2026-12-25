@@ -3,7 +3,7 @@ import result from "../resources/schemas/result.schema.json" with { type: "json"
 import type { Request } from "./questions.ts";
 import { checkSchema, matchSchema } from "./request.ts";
 
-const via = { "$magpie.native": {} };
+const via = { $send: {} };
 const parcel = {
   format: "vercel",
   via,

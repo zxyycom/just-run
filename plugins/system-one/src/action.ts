@@ -113,9 +113,24 @@ async function reportAttempt(observe: Observer, attempt: () => Attempt) {
   }
 }
 
-export default async function decide(
+type Channel = { via: string; send: (wire: DecisionRequest) => Promise<unknown> };
+
+export default function decide(
   request: unknown,
-  send: (wire: DecisionRequest) => Promise<unknown>,
+  send: Channel["send"],
+  signal?: AbortSignal,
+  observe?: Observer,
+) {
+  return decideWithChannel(request, via => {
+    if (!via) throw new Error("System One：执行时必须指定 via 发送动作");
+    return { via, send };
+  }, signal, observe);
+}
+
+// 先校验业务请求，再装配发送通道；单次入口不用往数据里注入 JR 动作。
+export async function decideWithChannel(
+  request: unknown,
+  channel: (via?: string) => Channel | Promise<Channel>,
   signal?: AbortSignal,
   observe?: Observer,
 ) {
@@ -123,8 +138,8 @@ export default async function decide(
   const start = performance.now();
   checkActive(signal);
   const plan = prepare(request);
-  const { via } = plan;
-  if (!via) throw new Error("System One：执行时必须指定 via 发送动作");
+  const { via, send } = await channel(plan.via);
+  checkActive(signal);
   const prepared = performance.now();
   const { wire } = await encode(plan, signal);
   const requestBytes = plan.input.details ? jsonBytes(wire.body) : undefined;

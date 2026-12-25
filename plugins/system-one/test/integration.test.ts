@@ -14,17 +14,17 @@ import decide, { inspect } from "../src/action.ts";
 import { examples, singleExample } from "../src/discovery.ts";
 import { commands } from "./cli.ts";
 import { checkFile, runFile } from "../file-command.ts";
-import { gateway, offline } from "./offline.ts";
+import { defaultChannel, offline } from "./offline.ts";
 
 const root = join(import.meta.dirname, "..");
 const manifest = join(root, "jr.yaml");
-const consumer = join(root, "examples/review/jr.yaml");
-const { model, via } = examples.boolean;
+const consumer = join(root, "examples/offline/jr.yaml");
+const { model } = examples.boolean;
+const via = { $offline: {} };
 const answers = { arrived: { type: "boolean", probability: 1 } };
 
 test("单次示例符合无 via 契约，默认检查不读附件或联网，仅 run <file> 发送一次", async t => {
-  const data = [{ provider: "vercel", pin: "local", on: true }];
-  const { dir, calls, posts } = await gateway(t, data, () => Response.json({ answers }));
+  const { dir, requests } = await defaultChannel(t, { answers });
   const { query, invoke } = await commands(manifest, "system-one");
   const validate = new Ajv().compile(await query("schema"));
   const sample = await query("examples", "boolean");
@@ -36,41 +36,21 @@ test("单次示例符合无 via 契约，默认检查不读附件或联网，仅
   const checked = await query(file);
   assert.ok(!Object.hasOwn(checked, "questionPlan"));
   assert.partialDeepStrictEqual(checked, {
-    mode: "check", via: "$magpie.native", media: ["image/png"], upstreamQuestions: 1,
+    mode: "check", media: ["image/png"], upstreamQuestions: 1,
   });
   for (const args of [["run"], [file, "--run"], ["models", "--run"]]) {
     assert.equal((await invoke(...args)).exitCode, 2);
   }
-  assert.deepEqual(calls, []);
+  assert.deepEqual(await requests(), []);
   await writeFile(file, JSON.stringify(sample));
   const sent = await query("run", file);
   assert.ok(!Object.hasOwn(sent, "timing"));
-  assert.partialDeepStrictEqual(sent, { model, via: "$magpie.native", answers });
-  assert.equal(posts.length, 1);
-  assert.partialDeepStrictEqual(posts[0], {
-    path: "/v1/magpie/native/vercel/v4/ai/decision-model", account: "local", model,
+  assert.partialDeepStrictEqual(sent, { model, via: "$send", answers });
+  const wires = await requests();
+  assert.equal(wires.length, 1);
+  assert.partialDeepStrictEqual(wires[0], {
+    path: "v4/ai/decision-model", provider: "vercel", headers: { "ai-model-id": model },
   });
-});
-
-test("单次命令和公开契约按 Magpie 校验账户；自定义通道保留自己的别名", async t => {
-  const { dir } = await offline(t);
-  const { query, invoke } = await commands(manifest, "system-one");
-  const sample = { ...singleExample({ kind: "boolean" }), account: "demo", strict: true };
-  const validate = new Ajv().compile(await query("schema"));
-  assert.equal(validate(sample), false);
-  const file = join(dir, "alias.json");
-  await writeFile(file, JSON.stringify(sample));
-  for (const args of [[file], ["check-media", file], ["run", file]]) {
-    const result = await invoke(...args);
-    assert.equal(result.exitCode, 1);
-    assert.match(result.stderr, /account.*jr-magpie accounts/);
-    assert.doesNotMatch(result.stderr, /demo/);
-  }
-  const { registry } = await loadProject(consumer);
-  const request = { ...sample, via: { $offline: {} } };
-  const tasks = expand({ run: { "$system-one.check": request } }, registry);
-  const [row] = await createRuntime(registry).run(tasks, "custom-alias");
-  assert.partialDeepStrictEqual(row.result, { mode: "check", via: "$offline" });
 });
 
 test("严格模式在两种检查和发送前阻断未知型号", async t => {
@@ -87,8 +67,7 @@ test("严格模式在两种检查和发送前阻断未知型号", async t => {
 });
 
 test("预检后同名同长度换件：CLI 和 JR 在转发整份请求前按摘要拒绝", async t => {
-  const data = [{ provider: "vercel", pin: "local", on: true }];
-  const { dir, calls, posts } = await gateway(t, data, () => Response.json({ answers }));
+  const { dir, requests } = await defaultChannel(t, { answers });
   const { query, invoke } = await commands(manifest, "system-one");
   const file = join(dir, "pinned.json");
   const source = join(dir, "proof.pdf");
@@ -115,17 +94,17 @@ test("预检后同名同长度换件：CLI 和 JR 在转发整份请求前按摘
     assert.doesNotMatch(result.stderr, /proof\.pdf|[a-f0-9]{64}/i);
   }
   await assert.rejects(createRuntime(registry).run(tasks, "changed-media"), /SHA-256 不符/);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(await requests(), []);
   await writeFile(source, original);
   await query("run", file);
-  assert.equal(posts.length, 1);
-  assert.doesNotMatch(JSON.stringify(posts[0].body), /sha256|[a-f0-9]{64}/i);
+  const wires = await requests();
+  assert.equal(wires.length, 1);
+  assert.doesNotMatch(JSON.stringify(wires[0].body), /sha256|[a-f0-9]{64}/i);
 });
 
 test("附件检查与执行共用编码；仅显式发送，统计按 UTF-8 JSON 计量", async t => {
   const reply = { answers, model: "模拟响应" };
-  const data = [{ provider: "vercel", pin: "local", on: true }];
-  const { dir, calls, posts } = await gateway(t, data, () => Response.json(reply));
+  const { dir, requests } = await defaultChannel(t, reply);
   const { query, invoke } = await commands(manifest, "system-one");
   const file = join(dir, "request.json");
   const pdf = join(dir, "note.pdf");
@@ -145,11 +124,12 @@ test("附件检查与执行共用编码；仅显式发送，统计按 UTF-8 JSON
   const { registry } = await loadProject(consumer);
   const task = expand({ run: { "$system-one.check-media": { ...request, via } } }, registry);
   const [row] = await createRuntime(registry).run(task, "media");
-  assert.deepEqual(row.result, check);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(row.result, { ...check, via: "$offline" });
+  assert.deepEqual(await requests(), []);
   const sent = await query("run", file);
-  assert.equal(posts.length, 1);
-  assert.equal(check.requestBytes, Buffer.byteLength(JSON.stringify(posts[0].body)));
+  const wires = await requests();
+  assert.equal(wires.length, 1);
+  assert.equal(check.requestBytes, Buffer.byteLength(JSON.stringify(wires[0].body)));
   assert.equal(sent.requestBytes, check.requestBytes);
   assert.equal(sent.responseBytes, Buffer.byteLength(JSON.stringify(reply)));
   assert.ok(Object.hasOwn(sent, "timing"));
@@ -204,7 +184,7 @@ test("单次文件不能注入动作、通道、执行开关或 JR 批次", asyn
   const file = join(dir, "invalid.json");
   const sample = singleExample({ kind: "boolean" });
   const invalid = [
-    { via }, { onAttempt: { $offline: {} } }, { input: { "$magpie.status": {} } },
+    { via }, { onAttempt: { $offline: {} } }, { input: { $read: {} } },
     { mode: "check-media" }, { mode: "run" }, { tasks: [] },
   ];
   for (const extra of invalid) {
@@ -255,18 +235,19 @@ test("JR 执行预检要求显式绑定 via，可选 onAttempt；两个回调都
   assert.throws(() => check({ via, onAttempt: { $offline: { target: "x" } } }), /onAttempt/);
   assert.throws(() => check({}), /via/);
   assert.throws(() => check({ via: { $missing: {} } }), /未绑定/);
-  assert.throws(() => check({ via: { "$magpie.native": { key: "x" } } }), /via/);
-  assert.throws(() => check({ via: { ...via, $offline: {} } }), /via/);
+  assert.throws(() => check({ via: { $offline: { key: "x" } } }), /via/);
+  assert.throws(() => check({ via: { ...via, $other: {} } }), /via/);
 });
 
 test("消费项目挂载命令树，查询与动作一致，组合经 $input 读取签收原文", async t => {
   await offline(t);
-  const { invoke, query } = await commands(consumer, "review", "judge");
+  const review = join(root, "examples/review/jr.yaml");
+  const { invoke, query } = await commands(review, "review", "judge");
   const help = await invoke("models", "--help=cli");
   assert.equal(help.exitCode, 0, help.stderr);
   assert.match(help.stdout, /jr review judge models/);
   assert.equal((await query(join(root, "examples/single.yaml"))).mode, "check");
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadProject(review);
   const tasks = expand({ tasks: [
     { id: "model", run: { "$system-one.models": { model } } },
     { id: "schema", run: { "$system-one.schema": { kind: "choice" } } },
@@ -276,7 +257,7 @@ test("消费项目挂载命令树，查询与动作一致，组合经 $input 读
   const [details, schema, sample, delivery] = await createRuntime(registry).run(tasks, "review");
   assert.deepEqual(details.result, await query("models", model));
   assert.deepEqual(schema.result, await query("schema", "choice"));
-  assert.deepEqual(sample.result, { ...await query("examples", "locate"), via });
+  assert.deepEqual(sample.result, { ...await query("examples", "locate"), via: { $send: {} } });
   assert.partialDeepStrictEqual(delivery.result, { mode: "check", model, questions: ["arrived", "evidence"] });
 });
 
@@ -295,7 +276,7 @@ test("JR 预检不求值；只读槽只能提供非空白文字，检查不读�
   assert.equal(read.mock.callCount(), 0);
   assert.throws(() => preflight(tasks({ $missing: {} }), registry), /未绑定/);
   const runtime = createRuntime(registry);
-  await assert.rejects(runtime.run(tasks({ "$system-one": examples.boolean }), "nested"), /只读/);
+  await assert.rejects(runtime.run(tasks({ "$system-one": { ...examples.boolean, via } }), "nested"), /只读/);
   await assert.rejects(runtime.run(tasks([{ $read: { file: "x.png" } }]), "file"), /文字/);
   await assert.rejects(runtime.run(tasks({ $read: "  " }), "empty"), /input/);
   const [checked] = await runtime.run(request, "check");
@@ -326,7 +307,7 @@ test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，�
   const rows = await createRuntime(registry).run(tasks, "dual");
   assert.equal(first.length, 1);
   assert.deepEqual(first, second);
-  assert.doesNotMatch(JSON.stringify(first[0]), /magpie|account|authorization|local\.png/i);
+  assert.doesNotMatch(JSON.stringify(first[0]), /account|authorization|local\.png/i);
   assert.partialDeepStrictEqual(first[0], {
     provider: "vercel", path: "v4/ai/decision-model", headers: { "ai-model-id": model },
     body: {
@@ -338,7 +319,7 @@ test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，�
   assert.partialDeepStrictEqual(rows[1].result, { via: "$b", answers });
 });
 
-test("通道拒绝与回调返回缺少 answers 均原路失败，不重试或切回 Magpie", async t => {
+test("JR 通道拒绝与回调返回缺少 answers 均原路失败，不重试或切换通道", async t => {
   await offline(t);
   const { registry } = await loadProject(consumer);
   const send = t.mock.fn(() => ({ unexpected: true }));
@@ -348,7 +329,7 @@ test("通道拒绝与回调返回缺少 answers 均原路失败，不重试或�
   const tasks = expand({ run: { "$system-one": data } }, registry);
   const runtime = createRuntime(registry);
   await assert.rejects(runtime.run(tasks, "failed"), /通道拒绝/);
-  await assert.rejects(runtime.run(tasks, "invalid"), /answers|回调返回/);
+  await assert.rejects(runtime.run(tasks, "invalid"), /回调返回.*answers/);
   assert.equal(send.mock.callCount(), 2);
 });
 
@@ -393,47 +374,32 @@ test("筛选拼写错误先于刷新报错；有效的空交集返回空列表",
   assert.deepEqual(empty.models, []);
 });
 
-test("models --refresh 预热实际供应商；JR 与单次命令复用别名，协议仍由 format 决定", async t => {
-  const provider = "custom";
-  const data = [{ provider, pin: "local", on: true }];
+test("JR 与单次命令原样转交通道自己的别名，协议仍由 format 决定", async t => {
   const response = { answers: { arrived: { type: "noul", noul: 1 } } };
-  const { dir, posts, calls } = await gateway(t, data, () => Response.json(response));
+  const { dir, requests } = await defaultChannel(t, response);
   const { query } = await commands(manifest, "system-one");
-  const listed = await query("models", "--refresh", "--input", "video");
-  assert.deepEqual(listed.magpie, { port: 3425, providers: [{ id: provider, enabled: 1 }] });
-  assert.partialDeepStrictEqual(listed.models, [{ model }]);
-  assert.deepEqual(listed.models, (await query("models", "--input", "video")).models);
-  const project = await loadProject(consumer);
-  const [aliases] = await createRuntime(project.registry).run(
-    expand({ run: { "$magpie.accounts": { provider } } }, project.registry), "aliases",
-  );
-  const { accounts: [first] } = v.parse(v.object({
-    accounts: v.array(v.object({ account: v.string() })),
-  }), aliases.result);
-  assert.ok(first.account);
-  data.push({ provider, pin: "other", on: true });
-  await query("models", "--refresh");
-  assert.equal(posts.length, 0);
-  calls.length = 0;
   const request = {
-    ...singleExample({ kind: "boolean" }), format: "openrouter", model: "nace-ai/drex-max-v2", provider,
+    ...singleExample({ kind: "boolean" }), format: "openrouter", model: "nace-ai/drex-max-v2",
+    provider: "custom", account: "demo",
   };
   const { registry } = await loadProject(consumer);
-  const runtime = createRuntime(registry);
-  const run = (id: string, params: object) =>
-    runtime.run(expand({ run: { "$system-one": { ...params, via } } }, registry), id);
-  await assert.rejects(run("ambiguous", request), /唯一/);
-  const selected = { ...request, account: first.account };
-  assert.ok(new Ajv().compile(await query("schema"))(selected));
-  const [row] = await run("selected", selected);
-  assert.partialDeepStrictEqual(row.result, { provider, format: "openrouter", answers });
+  const send = t.mock.fn((_wire: Json) => response);
+  registry.set("direct", { version: "local", plugin: { default: send } });
+  const tasks = expand({ run: { "$system-one": { ...request, via: { $direct: {} } } } }, registry);
+  const [row] = await createRuntime(registry).run(tasks, "explicit");
+  assert.partialDeepStrictEqual(row.result, { provider: "custom", format: "openrouter", via: "$direct", answers });
+  assert.equal(send.mock.callCount(), 1);
+  assert.deepEqual(await requests(), []);
   const file = join(dir, "custom.json");
-  await writeFile(file, JSON.stringify(selected));
-  await query("run", file);
-  assert.deepEqual(calls.filter(call => call === "3425 POST"), ["3425 POST", "3425 POST"]);
-  assert.ok(calls.every(call => call === "3425 POST" || call === "3425 /api/hello"));
-  assert.deepEqual(posts[0], posts[1]);
-  assert.partialDeepStrictEqual(posts[0], {
-    account: "local", path: "/v1/magpie/native/custom/api/v1/decisions", body: { model: request.model },
+  await writeFile(file, JSON.stringify(request));
+  const checked = await query(file);
+  assert.ok(new Ajv().compile(await query("schema"))(request));
+  assert.equal(checked.mode, "check");
+  assert.deepEqual(await requests(), []);
+  assert.partialDeepStrictEqual(await query("run", file), { via: "$send", answers });
+  const wires = await requests();
+  assert.deepEqual(wires, [send.mock.calls[0].arguments[0]]);
+  assert.partialDeepStrictEqual(wires[0], {
+    provider: "custom", account: "demo", path: "api/v1/decisions", headers: {}, body: { model: request.model },
   });
 });

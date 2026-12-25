@@ -5,7 +5,7 @@ import { systemOneSettings } from "./settings.ts";
 import type { Observer } from "./src/action.ts";
 
 function settings() {
-  const { metricsDb, metricsDisabled } = systemOneSettings();
+  const { metricsDb, metricsDisabled } = systemOneSettings(["metricsDb", "metricsDisabled"]);
   return { database: metricsDb?.trim() || null, disabled: metricsDisabled === "1" };
 }
 

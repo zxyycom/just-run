@@ -24,7 +24,7 @@ async function inventory(dir: string) {
   return JSON.stringify(entries);
 }
 
-// 作者需要两个包的真实导出。Metrics 从 dist 导出，Magpie 的 Node 入口由 JR pack 生成。
+// Metrics 从 dist 导出；只有 review 示例项目直接依赖 Magpie 的 JR 制品。
 await preparePlugin("magpie");
 execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "packages/metrics/tsconfig.json"],
   { cwd: root, stdio: "inherit", windowsHide: true });

@@ -11,8 +11,7 @@
     "yaml": "2.8.2"
   },
   "optionalDependencies": {
-    "@just-run/magpie": "0.1.2",
     "@just-run/metrics": "0.1.0"
   },
-  "files": ["jr.yaml", "settings.json", "settings.ts", "resources.yaml", "examples", "src", "commands.ts", "file-command.ts", "magpie.ts", "metrics.ts", "resources", "README.md"]
+  "files": ["jr.yaml", "settings.json", "settings.ts", "resources.yaml", "examples", "src", "commands.ts", "file-command.ts", "metrics.ts", "resources", "README.md"]
 }

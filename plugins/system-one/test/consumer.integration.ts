@@ -66,7 +66,7 @@ node(magpie, "--input-type=module", "--eval", `
 `);
 console.log("Magpie：可从已安装的插件包导入 /native，未执行发送或查询。");
 
-const omitted = ["@just-run/magpie", "@just-run/metrics"];
+const omitted = ["@just-run/metrics"];
 const app = await consumer("system-one", omitted);
 const fixtures = join(app, "node_modules/@just-run/system-one/examples/offline");
 for (const name of ["transport.mjs", "request.yaml"]) {
@@ -102,8 +102,9 @@ const manifest: unknown = JSON.parse(await readFile(join(systemOne, "package.jso
 assert(manifest && typeof manifest === "object" && "optionalDependencies" in manifest);
 const declared = manifest.optionalDependencies;
 assert(declared && typeof declared === "object");
-for (const name of omitted) {
-  assert(Object.hasOwn(declared, name), name + " 应仍是可选依赖");
+assert(Object.hasOwn(declared, "@just-run/metrics"));
+assert(!Object.hasOwn(declared, "@just-run/magpie"));
+for (const name of [...omitted, "@just-run/magpie"]) {
   // 同时检查项目顶层和 pnpm 实际包旁的传递依赖，不能只检查直接依赖。
   await assert.rejects(lstat(join(modules, name)), { code: "ENOENT" });
   await assert.rejects(lstat(join(dirname(dirname(systemOne)), name)), { code: "ENOENT" });
@@ -116,5 +117,25 @@ assert.partialDeepStrictEqual(catalog, { model, gateways: { openrouter: null, ve
 const schema: unknown = JSON.parse(node(project, cliInProject, "review", "judge", "schema"));
 assert(schema && typeof schema === "object" && "properties" in schema);
 assert(schema.properties && typeof schema.properties === "object" && Object.hasOwn(schema.properties, "input"));
-assert.equal(Object.hasOwn(schema.properties, "account"), false);
-console.log("System One：离线安装后运行合成请求，挂载查询和单次 Schema 均可用，两个可选包均未安装。");
+assert(Object.hasOwn(schema.properties, "account"));
+
+// 动态选择默认回调。安装后才准备全局项目，确保运行时不会借用作者目录。
+const global = join(home, "jr");
+const settings = join(home, ".config/jr/settings");
+const requests = join(settings, "@just-run/system-one/settings.jr");
+await mkdir(global, { recursive: true });
+await mkdir(requests, { recursive: true });
+await copyFile(join(project, "transport.mjs"), join(global, "transport.mjs"));
+await writeFile(join(global, "jr.yaml"), "exports: {actions: {select: ./select.mjs, send: ./transport.mjs}}\n");
+await writeFile(join(global, "select.mjs"), 'export default () => ({via: "offline"});');
+await writeFile(join(requests, "via.yaml"), "provides: [via]\nrun: {$select: {}}\n");
+await writeFile(join(settings, ".providers.yaml"), JSON.stringify({ providers: {
+  offline: { use: "action", with: { action: "send" },
+    allow: [{ plugin: "@just-run/system-one", profile: "default", field: "via" }] },
+} }));
+const sample = join(root, "single.json");
+await writeFile(sample, JSON.stringify({ format: "vercel", model: "nace-ai/drex-max-v2",
+  input: "包裹已签收。", questions: { arrived: { boolean: "包裹已送达吗？" } } }));
+const sent: unknown = JSON.parse(node(project, cliInProject, "review", "judge", "run", sample));
+assert.partialDeepStrictEqual(sent, { via: "$send", answers: { arrived: { type: "boolean", probability: 1 } } });
+console.log("System One：离线安装后未装 Magpie 和 Metrics，显式通道与全局设置选择的合成通道均能处理判断题。");

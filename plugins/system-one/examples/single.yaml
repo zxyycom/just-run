@@ -1,4 +1,4 @@
-# system-one examples/single.yaml 离线检查；system-one run examples/single.yaml 才经 Magpie 发送，可能计费。
+# system-one examples/single.yaml 离线检查；system-one run examples/single.yaml 才经默认通道发送，可能计费。
 format: vercel
 model: google/gemini-decision-2
 input: 包裹于周二送达。外包装完好，里面的物品已完全损坏。

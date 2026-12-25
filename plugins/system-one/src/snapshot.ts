@@ -5,7 +5,7 @@ import { settingLabel, systemOneSettings } from "../settings.ts";
 
 // 只有宿主能选文件；读取失败不回显本机路径或文件内容。
 export function readSnapshot<Schema extends v.GenericSchema>(field: "modelsSnapshot" | "aaSnapshot", label: string, schema: Schema) {
-  const file = systemOneSettings()[field]?.trim();
+  const file = systemOneSettings([field])[field]?.trim();
   if (!file) return;
   if (!isAbsolute(file)) throw new Error(settingLabel(field) + " 需要绝对路径");
   let data: unknown;

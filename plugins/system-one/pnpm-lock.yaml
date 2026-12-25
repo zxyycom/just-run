@@ -26,9 +26,6 @@ importers:
         specifier: 2.8.2
         version: 2.8.2
     optionalDependencies:
-      '@just-run/magpie':
-        specifier: link:../magpie/.local/system-one
-        version: link:../magpie/.local/system-one
       '@just-run/metrics':
         specifier: link:../../packages/metrics
         version: link:../../packages/metrics

@@ -1,0 +1,8 @@
+{
+  "title": "System One 发送动作回包",
+  "type": "object",
+  "required": ["answers"],
+  "properties": {
+    "answers": {"type": "object"}
+  }
+}

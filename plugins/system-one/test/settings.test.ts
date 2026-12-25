@@ -65,3 +65,19 @@ test("受信用户层驱动素材、快照和统计，环境变量覆盖且停�
     process.chdir(cwd);
   }
 });
+
+test("静态设置只取所需字段，不启动无关的动态默认通道", async t => {
+  const { dir } = await offline(t);
+  delete process.env.SYSTEM_ONE_METRICS_DISABLED;
+  const base = join(dir, ".config/jr/settings/@just-run/system-one");
+  await mkdir(join(base, "settings.jr"), { recursive: true });
+  await writeFile(join(base, "settings.yaml"), JSON.stringify({ metricsDisabled: "1" }));
+  await writeFile(join(base, "settings.jr/via.yaml"), JSON.stringify({ provides: ["via"], run: { "$missing": {} } }));
+  assert.equal(location().enabled, false);
+  assert.partialDeepStrictEqual(models({ model: "google/gemini-decision-2" }), {
+    model: "google/gemini-decision-2",
+  });
+  const settings = createSettings(declaration, { home: dir, jrHome: join(dir, "jr-home"), cwd: dir, env: {} });
+  assert.equal(settings.resolveSync(["metricsDisabled"]).values.metricsDisabled, "1");
+  await assert.rejects(settings.resolve("via"));
+});

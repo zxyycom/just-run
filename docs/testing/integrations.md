@@ -17,7 +17,7 @@
 
 验证[可选包交付](../installation/directory.md#准备生产依赖)时，准备 pnpm 11.9.0 和 tar，再运行 [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts)。此脚本使用本地合成包对照必需和可选依赖，无需完整 JR 构建。
 
-要从真实插件包复跑，先准备 System One、Bun、pnpm 11.9.0、tar 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向预热的 pnpm 存储和元数据缓存副本，运行 [`node plugins/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/system-one/test/consumer.integration.ts)。脚本先检查 Magpie 的 Node 导入，再将省略两个可选包的消费项目打包并移开原项目。安装后核对合成回答、两个包确实未安装，以及挂载的 `models` 和 `schema` 返回本地型号详情和不含 `account` 的输入契约。
+要从真实插件包复跑，先准备 System One、Bun、pnpm 11.9.0、tar 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向预热的 pnpm 存储和元数据缓存副本，运行 [`node plugins/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/system-one/test/consumer.integration.ts)。脚本先检查 Magpie 的 Node 导入，再打包省略 Metrics 的消费项目，移开原项目后离线安装。确认 System One 未声明 Magpie，现场没有这两个包；挂载的 `models`、`schema` 能返回本地型号详情和含 `account` 的输入契约。分别通过显式 `via` 和设置请求选择的合成通道核对答案。
 
 ## 原生命令对照
 

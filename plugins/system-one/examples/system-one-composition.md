@@ -16,7 +16,7 @@ exports:
         judge: system-one#cli/system-one
 ```
 
-按[消费项目配置](../README.md#在-jr-项目中复用)省略两个可选包，再在项目根执行 `global-jr add ./system-one.tgz --project .`。JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
+按[消费项目配置](../README.md#在-jr-项目中复用)省略 Metrics，再在项目根执行 `global-jr add ./system-one.tgz --project .`。JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
 
 将下面的请求保存为 `check.yaml`，运行 `global-jr run check.yaml`。结果应有 `mode: check`，不含 `via`：
 
@@ -53,7 +53,7 @@ export default function observe({ via, outcome }) {
 
 ## 从源码打包和试跑完整示例
 
-插件作者另需 Bun。开发环境使用 Magpie 的打包入口和 Metrics 的编译产物，消费项目仍可分别省略它们。
+插件作者另需 Bun。源码中的 review 示例直接绑定 Magpie，System One 只在选择 SQLite 统计时需要 Metrics。
 
 1. 从 JR 仓库根目录运行 `bun run setup:dev`，再运行 `bun run setup:plugin system-one`，准备锁定的依赖和本地开发制品。
 2. 在 `plugins/system-one` 用 `global-jr pack ../system-one.tgz` 交付插件包，或用 `global-jr build` 生成独立命令。

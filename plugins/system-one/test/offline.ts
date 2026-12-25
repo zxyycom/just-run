@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempDisposable, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import type { DecisionRequest } from "../src/action.ts";
 
 export function override(t: TestContext, key: string, value: string) {
   const previous = process.env[key];
@@ -24,8 +25,6 @@ export async function workspace(t: TestContext) {
   override(t, "SYSTEM_ONE_METRICS_DISABLED", "0");
   override(t, "SYSTEM_ONE_AA_SNAPSHOT", "");
   override(t, "SYSTEM_ONE_MODELS_SNAPSHOT", "");
-  override(t, "JR_MAGPIE_GATEWAY", join(dir.path, "gateway.json"));
-  override(t, "JR_MAGPIE_CACHE_DIR", join(dir.path, "cache"));
   return { dir: dir.path };
 }
 
@@ -35,28 +34,46 @@ export async function offline(t: TestContext) {
   return workspace(t);
 }
 
-type Post = { path: string; account: string | null; model: string | null; body: unknown };
+export async function callbackWorkspace(t: TestContext) {
+  const { dir } = await offline(t);
+  const root = join(dir, "jr-home");
+  const settings = join(dir, ".config/jr/settings");
+  const systemOne = join(settings, "@just-run/system-one");
+  await mkdir(systemOne, { recursive: true });
+  await mkdir(root, { recursive: true });
+  const writeValues = (values: object) => writeFile(join(systemOne, "settings.yaml"), JSON.stringify(values));
+  const writeProviders = (providers: object) => writeFile(join(settings, ".providers.yaml"), JSON.stringify({ providers }));
+  const writeActions = (actions: object) => writeFile(join(root, "jr.yaml"), JSON.stringify({
+    name: "fixture", version: "1.0.0", exports: { actions },
+  }));
+  return { dir, root, systemOne, writeValues, writeProviders, writeActions };
+}
 
-export async function gateway(
-  t: TestContext,
-  data: { provider: string; on: boolean; pin: string }[],
-  respond: () => Response,
-) {
-  const { dir } = await workspace(t);
-  await writeFile(join(dir, "gateway.json"), JSON.stringify({ addr: "127.0.0.1:3425", pid: 1, started: "test" }));
-  const calls: string[] = [];
-  const posts: Post[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
-    const request = new Request(input, init);
-    const { pathname: path, port } = new URL(request.url);
-    calls.push(port + " " + (request.method === "GET" ? path : request.method));
-    if (path === "/api/hello") return Response.json({ name: "magpie" });
-    if (path === "/v1/magpie/accounts") return Response.json({ data });
-    assert.equal(request.method, "POST");
-    const { headers } = request;
-    const body: unknown = await request.json();
-    posts.push({ path, account: headers.get("x-magpie-account"), model: headers.get("ai-model-id"), body });
-    return respond();
-  });
-  return { dir, calls, posts };
+export function provider(action: string, field: "via" | "refresh") {
+  return { use: "action", with: { action }, allow: [{ plugin: "@just-run/system-one", profile: "default", field }] };
+}
+
+export async function recorded<T>(log: string): Promise<T[]> {
+  try {
+    return (await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+export async function defaultChannel(t: TestContext, reply: object) {
+  const { dir, root, writeValues, writeProviders, writeActions } = await callbackWorkspace(t);
+  const log = join(dir, "requests.jsonl");
+  await writeFile(join(root, "transport.mjs"), `
+    import { appendFile } from "node:fs/promises";
+    export default async function send(wire) {
+      await appendFile(${JSON.stringify(log)}, JSON.stringify(wire) + "\\n");
+      return ${JSON.stringify(reply)};
+    }
+  `);
+  await writeActions({ send: { module: "./transport.mjs" } });
+  await writeValues({ via: "default-send" });
+  await writeProviders({ "default-send": provider("send", "via") });
+  return { dir, requests: () => recorded<DecisionRequest>(log) };
 }

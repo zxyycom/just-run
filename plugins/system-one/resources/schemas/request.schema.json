@@ -24,7 +24,7 @@
         "strict": {"type": "boolean", "default": false, "description": "只允许本地适配目录已登记的型号和协议组合；不验证账户权限。"},
         "details": {"type": "boolean", "default": false, "description": "检查时返回逐题展开计划，发送时统计分阶段耗时和请求、响应 JSON 字节数。"},
         "provider": {"type": "string", "pattern": "^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$", "description": "发送目标的供应商 ID，缺省与 format 同名。"},
-        "account": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "description": "通道公布的账户别名；省略时要求唯一可选账户。"},
+        "account": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$", "description": "发送通道解释的可选账户别名。"},
         "via": {
           "description": "检查时可省略，执行时必填。用空对象占位指定已绑定的发送动作。",
           "$ref": "#/definitions/callback"

@@ -1,5 +1,5 @@
 import { Ajv } from "ajv";
-import { loadMagpie } from "./magpie.ts";
+import { defaultCallback } from "./settings.ts";
 import { observer } from "./metrics.ts";
 import modelQuery from "./resources/schemas/models.schema.json" with { type: "json" };
 import decide, { inspect, inspectMedia, type Attempt, type DecisionRequest } from "./src/action.ts";
@@ -30,8 +30,8 @@ export async function listModels(args: unknown, { signal }: Pick<Context, "signa
   const { refresh, ...query } = args;
   const catalog = models(query);
   if (!refresh) return catalog;
-  const magpie = await loadMagpie("models --refresh");
-  return { ...catalog, magpie: await magpie.refresh({}, { signal }) };
+  const callback = await defaultCallback("refresh", signal);
+  return { ...catalog, refresh: await callback.call({}, signal) };
 }
 
 type Invocation = { input: unknown; via?: object; onAttempt?: object };

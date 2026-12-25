@@ -10,10 +10,7 @@ defs:
     readOnly: true
   transport:
     schema: ./resources/schemas/transport.schema.json
-    resultSchema:
-      type: object
-      required: [answers]
-      properties: {answers: {type: object}}
+    resultSchema: ./resources/schemas/transport-result.schema.json
   request:
     schema: ./resources/schemas/request.schema.json#/allOf/0
     slots: [/input, /input/*]
@@ -38,7 +35,8 @@ exports:
       description: 查询决策模型与题型，检查或执行单次多模态请求
       help: |
         {cli} <file> 离线检查题目和材料声明。check-media 还会读取附件。run 才发送，可能计费。
-        单次输入指定 account 时按 Magpie 校验别名。此校验、run 和 models --refresh 需要 @just-run/magpie。
+        单次 run 使用受信设置中的 via；account 由选定通道解释。
+        models --refresh 调用受信设置中的 refresh，并把动作结果置于 refresh 字段。
         在请求内用 strict: true 限制已登记型号，details: true 查看逐题计划或执行统计。
         match <file> 按整份请求比较路线和题目转换。benchmarks 查自备的 AA 快照。metrics 显示本机统计库路径与表名。
         单次输入最多 1 MiB，必填 format、model、input、questions。用 {cli} schema 查看契约。
@@ -69,7 +67,7 @@ exports:
             question: {type: string, description: 按题型筛选；choice 指单选，multiChoice 指多选能力}
             context: {type: integer, description: 按 SYSTEM_ONE_MODELS_SNAPSHOT 筛选窗口下限（token），未知窗口不匹配}
             native: {type: boolean, description: 只看原生实现；定位目标用 --input 指定}
-            refresh: {type: boolean, description: 通过 @just-run/magpie 重新识别本机网关并更新账户路由缓存，不调用模型}
+            refresh: {type: boolean, description: 调用独立的 refresh 绑定并附上动作结果}
           description: 查询本地适配能力；实际权限由供应商决定
           examples:
             - {}
@@ -95,8 +93,10 @@ exports:
           description: 读取并校验附件，统计附件和编码后正文大小，不发送
         run <file>:
           call: ./file-command.ts#runFile
-          description: 读取附件，经 Magpie 发送，启用统计时记录本机用量，可能计费
-          help: 请先离线检查单次文件，确认材料和费用。要指定 via 或引用其他动作，请使用 JR 请求。
+          description: 读取附件，经受信设置的默认通道发送，启用统计时记录本机用量，可能计费
+          help: |
+            请先离线检查单次文件，确认材料和费用。发送后报错不代表未计费，重试前请核对通道记录。
+            要指定 via 或引用其他动作，请使用 JR 请求。
           examples: [{file: examples/single.yaml}]
   actions:
     benchmarks:
@@ -144,7 +144,7 @@ exports:
     examples:
       module: ./src/discovery.ts#example
       readOnly: true
-      description: 生成指定题型的 JR 动作输入示例（含 via）
+      description: 生成指定题型的 JR 动作输入示例；via 中的 $send 替换为项目已绑定的发送动作
       schema: {type: object, properties: {kind: {type: string}}, required: [kind], additionalProperties: false}
       resultSchema: ./resources/schemas/request.schema.json
       examples: [{kind: locate}]

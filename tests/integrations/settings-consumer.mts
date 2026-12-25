@@ -23,7 +23,7 @@ registerHooks({
 });
 
 assert.ok(import.meta.resolve("@just-run/settings").startsWith(root.href));
-const { createProviderReader, bindSettingsCallback } = await import("@just-run/settings");
+const { createProviderReader, bindSettingsCallback, createSettings } = await import("@just-run/settings");
 const providers: SettingsProviders = {};
 createProviderReader({ providers });
 const { default: readSettings } = await import("./settings-command.mts");
@@ -31,3 +31,23 @@ assert.deepEqual(await readSettings(), { quality: 67, source: "user", format: "w
 const callback = bindSettingsCallback({ plugin: "fixture", field: "transform", from: "calculate" });
 assert.equal(callback.name, "double");
 assert.equal(await callback.call(21), 42);
+
+// 同一制品的两个独立副本交替执行动作，深度不能因切换副本而归零。
+const copyPath = new URL("./node_modules/@just-run/settings-copy/index.mjs", import.meta.url).href;
+const copy: typeof import("@just-run/settings") = await import(copyPath);
+assert.notEqual(copy.createSettings, createSettings);
+const declaration = { id: "depth-fixture", fields: { depth: { type: "integer" } } };
+const readers = [createSettings, copy.createSettings].map(create => create(declaration));
+let calls = 0;
+const globals = globalThis as typeof globalThis & { __settingsDepth?: () => Promise<unknown> };
+globals.__settingsDepth = async () => {
+  calls++;
+  if (calls > 64) throw Error("第 65 层不应进入动作");
+  return (await readers[calls % 2].resolve("depth")).values;
+};
+try {
+  await assert.rejects(readers[0].resolve("depth"), /嵌套深度 64/);
+  assert.equal(calls, 64);
+} finally {
+  delete globals.__settingsDepth;
+}

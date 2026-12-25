@@ -174,32 +174,18 @@ test("无待取请求时 inspect 校验完整结果，字段选择仅要求选�
   assert.throws(() => coupled.resolveSync("quality", { quality: 80, format: "png" }), /const/);
 });
 
-test("动作直接递归取自己的设置时报错", { timeout: 5_000 }, async t => {
-  const lab = await projectWorkspace(t);
-  await lab.put("global/jr.yaml", "plugins: {policy: ./policy.yaml}\n");
-  await lab.put("global/policy.yaml", "exports: {actions: {value: ./value.mjs}}\n");
-  await lab.put("global/value.mjs", "export default async () => (await globalThis.__readSettings()).values;\n");
-  await lab.put("global/settings/image/settings.jr/quality.yaml", "provides: [quality]\nrun: {$policy.value: {}}\n");
-  const settings = createSettings(declaration, { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} });
-  const globals = globalThis as typeof globalThis & { __readSettings?: () => Promise<unknown> };
-  globals.__readSettings = () => settings.resolve("quality");
-  t.after(() => { delete globals.__readSettings; });
-  await assert.rejects(settings.resolve("quality"), /quality\.yaml.*循环引用/);
-});
-
-test("两个来源互相依赖时分别报循环引用，修正后同一实例可重试", { timeout: 5_000 }, async t => {
+test("同一来源允许有终止条件的再次进入", { timeout: 5_000 }, async t => {
   const lab = await projectWorkspace(t);
   await lab.put("global/jr.yaml", "exports: {actions: {value: ./value.mjs}}\n");
-  await lab.put("global/value.mjs", "export default ({field}) => globalThis.__otherField(field);\n");
-  for (const field of ["quality", "format"]) {
-    await lab.put("global/settings/image/settings.jr/" + field + ".yaml",
-      `provides: [${field}]\nrun: {$value: {field: ${field}}}\n`);
-  }
+  await lab.put("global/value.mjs", "export default () => globalThis.__readSettings();\n");
+  await lab.put("global/settings/image/settings.jr/quality.yaml", "provides: [quality]\nrun: {$value: {}}\n");
   const settings = createSettings(declaration, { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} });
-  const globals = globalThis as typeof globalThis & { __otherField?: (field: string) => Promise<unknown> };
-  globals.__otherField = field => settings.resolve(field === "format" ? "quality" : "format");
-  t.after(() => { delete globals.__otherField; });
-  await Promise.all(["quality", "format"].map(field => assert.rejects(settings.resolve(field), /循环引用/)));
-  globals.__otherField = async field => field === "quality" ? { quality: 85 } : { format: "webp" };
-  assert.deepEqual((await settings.resolve()).values, { quality: 85, format: "webp" });
+  const globals = globalThis as typeof globalThis & { __readSettings?: () => Promise<unknown> };
+  let calls = 0;
+  globals.__readSettings = async () => ++calls === 3 ? { quality: 85 } : (await settings.resolve("quality")).values;
+  t.after(() => { delete globals.__readSettings; });
+  assert.equal((await settings.resolve("quality")).values.quality, 85);
+  assert.equal(calls, 3);
+  assert.equal((await settings.resolve("quality")).values.quality, 85);
+  assert.equal(calls, 3);
 });

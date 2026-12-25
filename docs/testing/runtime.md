@@ -10,6 +10,7 @@
 
 | 核对目标 | 常规测试 |
 | --- | --- |
+| 嵌套深度 | [独立保护器、求键取值与回调边界](../../tests/execution/depth.test.ts) · [设置请求跨打包副本延续深度](../../tests/integrations/settings-package.test.ts) |
 | 定向查找与复用 | [重名、循环、并发首调和契约复用](../../tests/projects/targeted-loading.test.ts) · [跨项目转导与不同入口失败后的初始化次数](../../tests/projects/runtime-boundary.test.ts) |
 | 实例与数据 | [共享、依赖回滚与关闭](../../tests/hosting/lifecycle.test.ts) · [不同提供方、修订冲突和借用](../../tests/execution/data-access.test.ts) · [传值、增量与漏报恢复](../../tests/execution/handoff.test.ts) |
 | 服务调用方 | [同键读取](../../tests/service/consumer.test.ts) · [嵌套调用与取消](../../tests/service/entrypoints.test.ts) · [事件订阅与计时](../../tests/service/events.test.ts) |

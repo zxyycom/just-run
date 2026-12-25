@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtempDisposable, rename, symlink, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtempDisposable, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,8 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, content);
   }
+  // 第二份独立制品模拟同一进程中不同打包产物的运行时。
+  await cp(packageDir, join(modules, "@just-run/settings-copy"), { recursive: true });
   // 复用已安装的运行依赖，直接消费和下游构建使用同一份生成的包。
   const dependencies = Object.keys(manifest.dependencies);
   for (const name of dependencies) {
@@ -41,8 +43,16 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
 
   const env = { HOME: home, USERPROFILE: home, JR_HOME: join(lab.path, "jr"), SystemRoot: process.env.SystemRoot };
   await mkdir(env.JR_HOME);
-  await writeFile(join(env.JR_HOME, "jr.yaml"), "exports: {actions: {defaults: ./policy.mjs, double: ./policy.mjs#double}}\n");
-  await writeFile(join(env.JR_HOME, "policy.mjs"), 'export default () => ({format: "webp"}); export const double = n => n * 2;');
+  await writeFile(join(env.JR_HOME, "jr.yaml"), `exports:
+  actions:
+    defaults: ./policy.mjs
+    double: ./policy.mjs#double
+    recursive: ./policy.mjs#recursive
+`);
+  await writeFile(join(env.JR_HOME, "policy.mjs"), `export default () => ({format: "webp"});
+export const double = n => n * 2;
+export const recursive = () => globalThis.__settingsDepth();
+`);
   await writeFile(join(dirname(config), ".providers.yaml"), `providers:
   calculate:
     use: action
@@ -51,6 +61,9 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
 `);
   await mkdir(join(config, "settings.jr"));
   await writeFile(join(config, "settings.jr/format.yaml"), "provides: [format]\nrun: {$defaults: {}}\n");
+  const depthDir = join(dirname(config), "depth-fixture/settings.jr");
+  await mkdir(depthDir, { recursive: true });
+  await writeFile(join(depthDir, "depth.yaml"), "provides: [depth]\nload: each\nrun: {$recursive: {}}\n");
   const consumer = "settings-consumer.mts";
   const entry = "settings-command.mts";
   for (const file of [consumer, entry]) await copyFile(join(import.meta.dirname, file), join(cwd, file));

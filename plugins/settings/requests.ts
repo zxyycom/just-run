@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { object, type Json } from "../../src/model.ts";
@@ -8,8 +7,6 @@ import { read, yamlFiles } from "./files.ts";
 
 export type SettingRequest = { file: string; provides: string[]; load: "first" | "each"; request: Record<string, Json> };
 
-const chain = new AsyncLocalStorage<readonly string[]>();
-
 export function requestReader() {
   const completed = new Map<string, { item: SettingRequest; values: Values }>();
   return async (item: SettingRequest, produce: () => Promise<Values>) => {
@@ -18,11 +15,9 @@ export function requestReader() {
     if (load === "first" && prior && isDeepStrictEqual(item.provides, prior.item.provides)
       && isDeepStrictEqual(item.request, prior.item.request)) return prior.values;
 
-    const parents = chain.getStore() ?? [];
-    if (parents.includes(file)) throw Error(file + "：设置请求循环引用");
     if (prior) completed.delete(file);
     // 并发读取各自计算并返回，只有最先成功的普通值供后续读取复用。
-    const values = await chain.run([...parents, file], produce);
+    const values = await produce();
     if (load === "first" && !completed.has(file)) completed.set(file, { item, values });
     return values;
   };

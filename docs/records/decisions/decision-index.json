@@ -83,10 +83,12 @@
       "261225-authorize-default-callbacks-by-consumer": "sha256:e32208befd6ec59f8bc2780db1259f8689a49b7558dc1334852ae7cbbc900d1b",
       "261225-bound-action-nesting": "sha256:d6c9ba278cb5e1625aafdb7e6db994ae1c9a8ca1dc27c657c30e9522e94983db",
       "261225-derive-installation-targets-from-artifacts": "sha256:63d34eea8cb7da16bcddbd1b58c2e5738390a61b95dff5643d0d48ab13db18d0",
+      "261225-own-jr-implementation-by-capability": "sha256:a107142a1f890285d84b555df2bfdb825419cc41e776a6069ae88b69f063c4fb",
       "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
       "261225-publish-jr-from-a-cloud-workflow": "sha256:22f87a297ff3a690c5f7db8660f02b3576bfec94564a4a7ca82ce7aa35b41ca6",
       "261225-resolve-linked-versions-for-release": "sha256:0767994e202bff203b5e1d0f56a873b3a703bb23f6fb08b3ae035211df01cc57",
       "261225-reuse-versioning-and-release-actions": "sha256:974a17d68805e38b554095298267fe4f56efc9361bc9b08c0214846e5ce2463a",
+      "261225-scope-dev-plugins-to-delivery": "sha256:98df314e3d0d0925fd436e1af9bc13931bc8a8b8eb8516a2d7275e33249e5563",
       "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1448,6 +1450,23 @@
       ],
       "relations": []
     },
+    "261225-own-jr-implementation-by-capability": {
+      "name": "own-jr-implementation-by-capability",
+      "sourcePath": "261225-own-jr-implementation-by-capability.md",
+      "title": "让 JR 的实现随能力归属，移除根级 src",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-25T06:26:20Z",
+      "purpose": "使用者能从插件或运行时的公开入口复用能力，维护者能在同一处找到负责的实现",
+      "background": "根清单已经组合命令，但安装、执行和托管等实现仍混在根级源码目录，跨组件依赖难以辨认",
+      "decision": "根项目负责组合，领域实现归所属插件或运行时组件，移除根级 src 并按独立使用验证边界",
+      "tags": [
+        "architecture",
+        "just-run",
+        "plugins"
+      ],
+      "relations": []
+    },
     "261225-produce-settings-with-global-jr-requests": {
       "name": "produce-settings-with-global-jr-requests",
       "sourcePath": "261225-produce-settings-with-global-jr-requests.md",
@@ -1508,6 +1527,23 @@
       "decision": "由构建工具提供通用的版本与发行操作，每个项目选择联动范围、交付物和发布目标，JR 自己也按项目使用",
       "tags": [
         "build",
+        "project-delivery"
+      ],
+      "relations": []
+    },
+    "261225-scope-dev-plugins-to-delivery": {
+      "name": "scope-dev-plugins-to-delivery",
+      "sourcePath": "261225-scope-dev-plugins-to-delivery.md",
+      "title": "开发插件只改变默认交付选择",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-25T06:26:20Z",
+      "purpose": "同一工具在项目内按普通插件安装和调用，交付时由构建者决定是否带上",
+      "background": "把开发依赖限于作者命令，会让同一工具换个声明位置就失去普通调用和发行源恢复能力",
+      "decision": "开发依赖和普通依赖共用绑定、安装、运行与公开规则，开发依赖默认不交付，可显式选入",
+      "tags": [
+        "dependency-management",
+        "plugins",
         "project-delivery"
       ],
       "relations": []

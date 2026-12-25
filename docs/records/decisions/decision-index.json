@@ -22,7 +22,7 @@
       "261217-separate-generation-from-providers": "sha256:5479350db3806f618adc43eab3fbb1b9d5ef1d4f4952cd2196fd7d80c4fb2438",
       "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee",
       "261218-choose-data-handoff-by-capability": "sha256:835567f8c1a8844cf465db3450cc8d6d8416338f30718e9fbc905a7fba3db602",
-      "261218-compose-resources-in-scheduler-core": "sha256:7abf6253aef35dfe32123bdb05f71a1c8b3945f5a183b399eaee531d04932bfb",
+      "261218-compose-resources-in-scheduler-core": "sha256:15716b7187b580f50a4e76d1f93a91140af09f42eb7cb316da13b59ce2cbcbd5",
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
       "261218-design-for-the-next-consumer": "sha256:94a36e2ffad2b828985986881b874c19216c7220ce9bcf4528e3c4fa937475e4",
       "261218-manage-instance-lifetimes-by-environment": "sha256:9270a7e8128f31c315c45f79e5891366f896ac373f79a2100c9ab61e392a120d",

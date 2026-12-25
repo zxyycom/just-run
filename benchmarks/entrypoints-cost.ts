@@ -31,10 +31,10 @@ try {
           return source?.functions.find(fn => fn.functionName === name)?.ranges[0].count ?? 0;
         }
         console.log(JSON.stringify({
-          managed, calls, environments: count("src/project.ts", "projectExecution"),
+          managed, calls, environments: count("plugins/project/loader.ts", "projectExecution"),
           declarations: count("plugins/dsl/index.ts", "expandManifest"),
-          reads: count("src/config.ts", "readDocument"),
-          schedulers: count("src/scheduler.ts", "createScheduler"),
+          reads: count("plugins/project/config.ts", "readDocument"),
+          schedulers: count("packages/runtime/scheduling/scheduler.ts", "createScheduler"),
           connections: count("packages/runtime/service.ts", "connectService"),
         }));
       }

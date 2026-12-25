@@ -1,6 +1,6 @@
 import { success, type Terminal } from "../cli/command.ts";
-import { object } from "../../src/model.ts";
-import { NativeExit } from "../../src/native.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { NativeExit } from "../native-process/binding.ts";
 
 // 通用 CLI 会把抛出的异常转为退出码 1。先在 Just Run 边界保留原生诊断。
 export function failed(error: unknown): Terminal {

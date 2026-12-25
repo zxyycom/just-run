@@ -1,4 +1,4 @@
-import type { Context } from "../../../../src/model.ts";
+import type { Context } from "../../../../packages/runtime/core/model.ts";
 import { runs } from "./trace.ts";
 
 export const key = (id: string) => id;

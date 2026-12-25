@@ -8,9 +8,9 @@ import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { runCommand } from "../../plugins/cli/tree.ts";
 import { readCommandInput, readInvocation } from "../../plugins/just-run/file-input.ts";
-import { prepareInputs } from "../../src/inputs.ts";
-import { object, type CliContext, type Json } from "../../src/model.ts";
-import { runAction } from "../../src/structured.ts";
+import { prepareInputs } from "../../plugins/inputs/inputs.ts";
+import { object, type CliContext, type Json } from "../../packages/runtime/core/model.ts";
+import { runAction } from "../../plugins/cli/target.ts";
 
 const limit = 1024 * 1024;
 const slots = { show: ["/src"] };

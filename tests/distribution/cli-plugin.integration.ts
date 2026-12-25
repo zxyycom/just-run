@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr cli-"));
 const root = join(import.meta.dirname, "../..");
-const src = join(root, "src/cli.ts");
+const src = join(root, "plugins/just-run/cli.ts");
 const home = join(temp.path, "home");
 const app = join(temp.path, "tools");
 const standalone = join(temp.path, "greet.mjs");

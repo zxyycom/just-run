@@ -130,7 +130,7 @@ console.log(flow.upstreamReceiptFile);
 
 ## 单独交付与验证
 
-在插件源码目录执行 `node --test tests/*.test.mjs`。使用 JR 源码入口时，`node ../../src/cli.ts video --help` 对应 `jr video --help`；仅运行管理命令时设 `JR_INVOKED_AS=global-jr`。
+在插件源码目录执行 `node --test tests/*.test.mjs`。使用 JR 源码入口时，`node ../../plugins/just-run/cli.ts video --help` 对应 `jr video --help`；仅运行管理命令时设 `JR_INVOKED_AS=global-jr`。
 
 - `global-jr pack ../video-kit.tgz`：生成可组合插件包，使用方在自己的项目执行 `global-jr add ../video-kit.tgz --project .`。
 - `global-jr build ../video-mini`：保留输出目录中配套的 `video.py`，直接运行 `node ../video-mini/video.mjs frames frames.yaml`。两种交付均需上述本机媒体工具。

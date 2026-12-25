@@ -5,9 +5,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { mock, test } from "node:test";
-import { object } from "../../src/model.ts";
-import { complete } from "../../src/store-snapshot.ts";
-import { lockStore, openStore, prepareSnapshot } from "../../src/store.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { complete } from "../../plugins/just-run/service/state/snapshot.ts";
+import { lockStore } from "../../packages/runtime/io/file-lock.ts";
+import { openStore, prepareSnapshot } from "../../plugins/just-run/service/state/store.ts";
 
 const temporary = () => mkdtempDisposable(join(tmpdir(), "jr-store-"));
 const json = async (file: string): Promise<unknown> => JSON.parse(await readFile(file, "utf8"));

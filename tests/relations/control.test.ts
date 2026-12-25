@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { idleGuard } from "../../src/host.ts";
+import { idleGuard } from "../../plugins/just-run/service/host/host.ts";
 import { failures, hold, starts, waitFor } from "../support/trace.ts";
 import { blocked, fanout, prepareHost, receipt, settled, statuses, tasks, type Host } from "./host.ts";
 

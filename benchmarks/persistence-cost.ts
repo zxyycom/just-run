@@ -4,8 +4,8 @@ import { hash } from "node:crypto";
 import { cp, mkdtempDisposable, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { object } from "../src/model.ts";
-import { openStore, prepareSnapshot } from "../src/store.ts";
+import { object } from "../packages/runtime/core/model.ts";
+import { openStore, prepareSnapshot } from "../plugins/just-run/service/state/store.ts";
 
 const updates = 16;
 const warm = 3;

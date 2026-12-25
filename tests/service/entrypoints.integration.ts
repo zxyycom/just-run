@@ -7,13 +7,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { openProject } from "../../packages/runtime/project.ts";
-import { manageProject } from "../../src/install.ts";
+import { manageProject } from "../../plugins/install/install.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-"));
 const home = process.env.JR_HOME = join(lab.path, "home");
 const app = join(lab.path, "app");
 await mkdir(app);
-const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../src/cli.ts");
+const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../plugins/just-run/cli.ts");
 function run(command: string, ...args: string[]) {
   return promisify(execFile)(process.execPath, [cli, ...args], {
     cwd: command === "jr" ? app : lab.path, windowsHide: true, timeout: 15000,

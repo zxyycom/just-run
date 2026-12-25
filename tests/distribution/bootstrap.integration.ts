@@ -6,13 +6,13 @@ import { access, appendFile, mkdir, mkdtempDisposable, readFile, rename, writeFi
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, "../..");
 const dist = resolve(process.argv[2] ?? "dist");
-const src = join(root, "src/cli.ts");
+const src = join(root, "plugins/just-run/cli.ts");
 const cli = join(dist, "just-run.min.mjs");
 await using test = await mkdtempDisposable(join(tmpdir(), "jr bootstrap "));
 const home = join(test.path, "home");

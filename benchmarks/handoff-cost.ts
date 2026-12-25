@@ -9,12 +9,12 @@ import { parseArgs } from "node:util";
 import { localRuntime } from "../packages/runtime/local.ts";
 import { connectService } from "../packages/runtime/service.ts";
 import { json } from "../plugins/just-run/terminal.ts";
-import { connect, jobPending } from "../src/client.ts";
-import { loadBinding } from "../src/config.ts";
-import { object } from "../src/model.ts";
-import { nativePlugin } from "../src/native.ts";
-import { loadProject } from "../src/project.ts";
-import { serve } from "../src/server.ts";
+import { connect, jobPending } from "../plugins/just-run/service/client.ts";
+import { loadBinding } from "../plugins/project/config.ts";
+import { object } from "../packages/runtime/core/model.ts";
+import { nativePlugin } from "../plugins/native-process/binding.ts";
+import { loadProject } from "../plugins/project/loader.ts";
+import { serve } from "../plugins/just-run/service/server.ts";
 import { measure, timing } from "./support/handoff-measure.ts";
 import { loopback } from "../tests/support/loopback.ts";
 

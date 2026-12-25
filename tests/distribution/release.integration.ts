@@ -6,7 +6,7 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parse } from "yaml";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr release-"));
 const at = (path: string) => join(temp.path, path);
@@ -14,7 +14,7 @@ const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: "global-jr", JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
 };
-const cli = join(import.meta.dirname, "../../src/cli.ts");
+const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
 function jr(dir: string, ...args: string[]): unknown {
   return JSON.parse(execFileSync(process.execPath, [cli, ...args], {
     cwd: at(dir), env, timeout: 45_000, encoding: "utf8", windowsHide: true, stdio: "pipe",

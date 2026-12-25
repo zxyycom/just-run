@@ -1,6 +1,6 @@
 import { schema, validate, validator } from "../../plugins/schema/index.ts";
-import { asJson } from "../../src/bindings.ts";
-import { object } from "../../src/model.ts";
+import { asJson } from "./core/bindings.ts";
+import { object } from "./core/model.ts";
 import { checkBorrowPair, readScalar, type createMemoryData } from "./data.ts";
 import { createRuntime, type Action, type Json } from "./runtime.ts";
 

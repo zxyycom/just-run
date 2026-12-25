@@ -50,7 +50,7 @@ relations:
 
 | 候选接入点 | 可以交给 Cordis | JR 仍需承担的职责 |
 | --- | --- | --- |
-| 动作注册与加载 | 查找当前已注册的服务 | [普通函数绑定](../../../packages/runtime/runtime.ts)、[请求预检与回调](../../../src/bindings.ts)、按需加载和离线帮助。两份目录还要同步名称与版本 |
+| 动作注册与加载 | 查找当前已注册的服务 | [普通函数绑定](../../../packages/runtime/runtime.ts)、[请求预检与回调](../../../packages/runtime/core/bindings.ts)、按需加载和离线帮助。两份目录还要同步名称与版本 |
 | 实例生命周期 | 按依赖启停，撤销插件注册 | [首次申请才启动、共享范围、持有者和借用关系](../../../packages/runtime/README.md#管理插件实例)，以及[逐实例确认释放和归还额度](../decisions/261219-account-for-instance-usage-separately.md) |
 | 在途调用 | rc.16 的 `fiber.task` 可等待显式登记的任务 | [本地环境关闭](../../../packages/runtime/local.ts)还需撤销本方排队、等待已开始的动作并排空执行引擎 |
 | 配置与换版 | DSH 配套包可组合配置、更新部分字段 | [授权、修订切换和失败保留旧绑定](../../service/attachments.md#选择实现与换版)，以及[按原绑定续查旧单](../decisions/261216-freeze-hosted-bindings-per-submission.md) |

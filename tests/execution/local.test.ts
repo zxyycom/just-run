@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { counts } from "../../examples/plugins/counts.mjs";
-import { loadRegistry, readDocument } from "../../src/config.ts";
-import { executeBatch } from "../../src/entrypoints.ts";
-import { object, type Binding, type Context, type Json } from "../../src/model.ts";
-import { expand, expandRequest, parseRequest } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
+import { loadRegistry, readDocument } from "../../plugins/project/config.ts";
+import { executeBatch } from "../../packages/runtime/core/entrypoints.ts";
+import { object, type Binding, type Context, type Json } from "../../packages/runtime/core/model.ts";
+import { expand, expandRequest, parseRequest } from "../../plugins/dsl/request.ts";
+import { createRuntime } from "../../packages/runtime/core/runtime.ts";
 
 const examples = join(import.meta.dirname, "../../examples");
 const config = join(examples, "local.yaml");

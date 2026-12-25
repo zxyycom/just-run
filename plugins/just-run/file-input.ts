@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
-import { checkName, readDocument } from "../../src/config.ts";
-import { claimStdin, stdinText, type Stdin } from "../../src/input-source.ts";
-import { maxDocumentBytes, parseRequest } from "../../src/request.ts";
+import { checkName, readDocument } from "../project/config.ts";
+import { claimStdin, stdinText, type Stdin } from "../inputs/source.ts";
+import { maxDocumentBytes, parseRequest } from "../dsl/request.ts";
 
 // JR 自己的命令选择何时读请求。读入后才由对应的执行入口解释 DSL。
 export async function readCommandInput(file: string, stdin: Stdin = { open: () => process.stdin }) {

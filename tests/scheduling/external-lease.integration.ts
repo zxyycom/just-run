@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
-import { connect } from "../../src/client.ts";
-import { object } from "../../src/model.ts";
-import { serve } from "../../src/server.ts";
+import { connect } from "../../plugins/just-run/service/client.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { serve } from "../../plugins/just-run/service/server.ts";
 import { listen as listenOnLoopback, loopback } from "../support/loopback.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-lease-"));
@@ -46,7 +46,7 @@ function status(id: string, result: unknown) {
   return result.status;
 }
 async function compete(id: string) {
-  const cli = join(import.meta.dirname, "../../src/cli.ts");
+  const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
   const { stdout } = await run([cli, "service", "manage", "--config", config, "lease", JSON.stringify(acquire(id))]);
   return status(id, JSON.parse(stdout));
 }

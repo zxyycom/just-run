@@ -1,12 +1,12 @@
 import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { moduleParts } from "../../src/config.ts";
-import { checkSchemas, preflight, validate } from "../../src/bindings.ts";
-import type { ProjectDefinition } from "../../src/manifest.ts";
-import { object, type Binding, type Json } from "../../src/model.ts";
-import { listProject, projectLoader, selectAction } from "../../src/project.ts";
-import { commandTarget, runAction } from "../../src/structured.ts";
+import { moduleParts } from "../project/config.ts";
+import { checkSchemas, preflight, validate } from "../../packages/runtime/core/bindings.ts";
+import type { ProjectDefinition } from "../project/manifest.ts";
+import { object, type Binding, type Json } from "../../packages/runtime/core/model.ts";
+import { listProject, projectLoader, selectAction } from "../project/loader.ts";
+import { commandTarget, runAction } from "../cli/target.ts";
 import { checkCommandExamples } from "../cli/tree.ts";
 import { samples } from "./describe.ts";
 

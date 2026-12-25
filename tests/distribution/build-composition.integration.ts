@@ -7,13 +7,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { connect } from "../../src/client.ts";
-import { readDocument } from "../../src/config.ts";
-import { object } from "../../src/model.ts";
+import { connect } from "../../plugins/just-run/service/client.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { listen } from "../support/loopback.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr composition-"));
-const cli = join(import.meta.dirname, "../../src/cli.ts");
+const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,

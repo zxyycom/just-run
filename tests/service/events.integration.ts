@@ -7,12 +7,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { scheduleTime } from "../../plugins/time/index.ts";
-import { connect } from "../../src/client.ts";
-import { object, type Json } from "../../src/model.ts";
-import { loadProject } from "../../src/project.ts";
-import { expand } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
-import { serve } from "../../src/server.ts";
+import { connect } from "../../plugins/just-run/service/client.ts";
+import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { loadProject } from "../../plugins/project/loader.ts";
+import { expand } from "../../plugins/dsl/request.ts";
+import { createRuntime } from "../../packages/runtime/core/runtime.ts";
+import { serve } from "../../plugins/just-run/service/server.ts";
 import { checkedOutput } from "./child-output.ts";
 import { loopback } from "../support/loopback.ts";
 
@@ -102,7 +102,7 @@ try {
     { id: "emit", run: { "$events.emit": report } },
     { id: "observe", run: { "$events.observe": { ...report, value: { $sample: 13 } } } },
   ] }));
-  const cli = process.argv[2] ? resolve(process.argv[2], "just-run.min.mjs") : resolve(import.meta.dirname, "../../src/cli.ts");
+  const cli = process.argv[2] ? resolve(process.argv[2], "just-run.min.mjs") : resolve(import.meta.dirname, "../../plugins/just-run/cli.ts");
   const { stdout } = await checkedOutput(promisify(execFile)(process.execPath, [cli, "run", "report.json"], {
     cwd: dir.path, windowsHide: true, timeout: 15_000,
     env: { SystemRoot: process.env.SystemRoot, JR_HOME: file("home"), JR_INVOKED_AS: "global-jr",

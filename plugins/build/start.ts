@@ -1,5 +1,5 @@
-import { runEnvironment } from "../../src/environment.ts";
-import { writeTerminal } from "../../src/terminal.ts";
+import { runEnvironment } from "../just-run/environment.ts";
+import { writeTerminal } from "../cli/output.ts";
 import type { Terminal } from "../cli/command.ts";
 import { failed } from "../just-run/terminal.ts";
 

@@ -131,7 +131,7 @@ callbacks:
 
 程序路径含目录时，相对清单定位。JR 在固定 `args` 后追加请求中的字符串数组，不经过 shell。参数中的路径原样传给程序，子进程沿用调用时的工作目录。
 
-程序成功时，动作把标准输出解析成 JSON；标准错误原样转发。成功退出但标准输出不是 JSON 时，动作报错。非零退出时，[`NativeExit`](../../src/native.ts) 的 `exitCode` 保留退出码，`output` 保留能解析为 JSON 的标准输出。`global-jr run` 以对应状态退出，把该 JSON 写到标准错误。
+程序成功时，动作把标准输出解析成 JSON；标准错误原样转发。成功退出但标准输出不是 JSON 时，动作报错。非零退出时，[`NativeExit`](../../plugins/native-process/binding.ts) 的 `exitCode` 保留退出码，`output` 保留能解析为 JSON 的标准输出。`global-jr run` 以对应状态退出，把该 JSON 写到标准错误。
 
 `native` 只用于本地运行。要[托管](../hosting/management.md#激活项目动作)或[打包](../distribution/package.md#交付可组合的插件包)，用 JS/TS 动作适配外部程序，核对目标环境中的程序版本、路径与结果。若程序随项目提供，像[采集示例](../../examples/service/rank/jr.yaml)那样在 `resources` 列出它，按模块所在目录定位。
 

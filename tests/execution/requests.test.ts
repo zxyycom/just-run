@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expand } from "../../src/request.ts";
+import { expand } from "../../plugins/dsl/request.ts";
 
 test("变体独立覆盖引用的模板，显式写入相同的值也改变来源", () => {
   const base = { id: "business", options: { keep: true, duration: 5, label: "old", pages: [1, 2] } };

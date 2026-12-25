@@ -5,12 +5,12 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isStringArray, object } from "../../src/model.ts";
-import { runPnpm } from "../../src/pnpm.ts";
+import { isStringArray, object } from "../../packages/runtime/core/model.ts";
+import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr packages-"));
 const at = (path: string) => join(lab.path, path);
-const cli = join(import.meta.dirname, "../../src/cli.ts");
+const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,
   TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),

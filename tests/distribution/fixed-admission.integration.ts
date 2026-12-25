@@ -9,7 +9,7 @@ import { build } from "../../plugins/build/index.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr fixed-"));
 const root = lab.path;
 const home = process.env.JR_HOME = join(root, "home");
-const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../src/cli.ts");
+const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const alone = join(root, "alone");
 await mkdir(alone);
 const put = (file: string, body: string) => writeFile(join(root, file), body);

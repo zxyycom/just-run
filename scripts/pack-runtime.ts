@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import manifest from "../packages/runtime/package.json" with { type: "json" };
 import { compile } from "../plugins/build/compile.ts";
-import { runPnpm } from "../src/pnpm.ts";
+import { runPnpm } from "../plugins/pnpm/pnpm.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const source = join(root, "packages/runtime");

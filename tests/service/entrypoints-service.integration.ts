@@ -10,14 +10,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { openProject } from "../../packages/runtime/project.ts";
 import { connectService } from "../../packages/runtime/service.ts";
-import { configureInstance } from "../../src/instances.ts";
-import { object } from "../../src/model.ts";
-import { serve } from "../../src/server.ts";
+import { configureInstance } from "../../plugins/just-run/service/instances.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { serve } from "../../plugins/just-run/service/server.ts";
 import { loopback } from "../support/loopback.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-service-"));
 const home = process.env.JR_HOME = join(lab.path, "home");
-const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../src/cli.ts");
+const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const dirs = [join(lab.path, "one"), join(lab.path, "two")];
 for (const dir of dirs) {
   await mkdir(dir);

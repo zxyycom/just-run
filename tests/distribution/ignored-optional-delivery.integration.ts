@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { parse, parseDocument, stringify } from "yaml";
 import { extractArchive } from "../../plugins/delivery/archive.ts";
 import { bundle } from "../../plugins/delivery/bundle.ts";
-import { pnpm } from "../../src/pnpm.ts";
+import { pnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-delivery-optional-"));
 const root = await realpath(temp.path);

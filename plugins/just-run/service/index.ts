@@ -3,12 +3,12 @@ import { resolve } from "node:path";
 import {
   checkAction, checkDigest, checkId, connect as explicit, endpoint,
   type Connection, type ExecutionControl,
-} from "../../../src/client.ts";
-import { checkName } from "../../../src/config.ts";
-import { readControl, readSelection } from "../../../src/host-control.ts";
-import { configureInstance, connectInstance } from "../../../src/instances.ts";
-import { object } from "../../../src/model.ts";
-import { parseRequest } from "../../../src/request.ts";
+} from "./client.ts";
+import { checkName } from "../../project/config.ts";
+import { readControl, readSelection } from "./host/control.ts";
+import { configureInstance, connectInstance } from "./instances.ts";
+import { object } from "../../../packages/runtime/core/model.ts";
+import { parseRequest } from "../../dsl/request.ts";
 import { readCommandInput, readInvocation } from "../file-input.ts";
 import { command } from "../terminal.ts";
 
@@ -43,7 +43,7 @@ export const configure = command<Setup>(async ({ name, instance, listen, autoSta
 export const start = command<Target>(async options => (await connect({ ...options, start: true })).health);
 
 export const serve = command<{ config: string }>(async ({ config }) => {
-  const { serve: launch, runServiceChild } = await import("../../../src/server.ts");
+  const { serve: launch, runServiceChild } = await import("./server.ts");
   // 外部调用方也能用 fork 启动前台命令并等待同一份就绪回执。
   if (process.send) return runServiceChild(config);
   try {

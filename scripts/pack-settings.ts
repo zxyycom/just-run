@@ -24,7 +24,7 @@ export async function settingsPackage(version: string) {
     "--rootDir", root, "--outDir", types, entry,
     "plugins/settings/contract.ts", "plugins/settings/schema.ts", "plugins/settings/providers.ts",
     "plugins/settings/callbacks.ts", "plugins/settings/requests.ts",
-    "src/model.ts", "src/package-name.ts",
+    "packages/runtime/core/model.ts", "plugins/pnpm/package-name.ts",
   ], { cwd: root, windowsHide: true });
 
   const published = {

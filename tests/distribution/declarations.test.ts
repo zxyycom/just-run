@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import declarations from "../../plugins/declarations/index.ts";
-import { preflight } from "../../src/bindings.ts";
-import { object, type Binding, type Json } from "../../src/model.ts";
-import { expand } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
+import { preflight } from "../../packages/runtime/core/bindings.ts";
+import { object, type Binding, type Json } from "../../packages/runtime/core/model.ts";
+import { expand } from "../../plugins/dsl/request.ts";
+import { createRuntime } from "../../packages/runtime/core/runtime.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const text = { type: "string" };

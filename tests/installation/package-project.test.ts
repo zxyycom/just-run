@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, realpath, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
-import { projectRef } from "../../src/install-release.ts";
-import { resolvePackage, resolvePackageProject } from "../../src/package-project.ts";
-import { listProject, loadProject, runStructuredCommand } from "../../src/project.ts";
-import { expand } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
+import { projectRef } from "../../plugins/install/release.ts";
+import { resolvePackage, resolvePackageProject } from "../../plugins/pnpm/package-project.ts";
+import { listProject, loadProject, runStructuredCommand } from "../../plugins/project/loader.ts";
+import { expand } from "../../plugins/dsl/request.ts";
+import { createRuntime } from "../../packages/runtime/core/runtime.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const name = "@lab/stamp";

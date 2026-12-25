@@ -1,4 +1,4 @@
-import { isStringArray } from "../../src/model.ts";
+import { isStringArray } from "../../packages/runtime/core/model.ts";
 import type { SettingsSource } from "../declarations/settings.ts";
 import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";

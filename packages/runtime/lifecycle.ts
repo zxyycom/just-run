@@ -1,5 +1,5 @@
 import { addAbortListener } from "node:events";
-import { readQuotas, type Quotas } from "../../src/model.ts";
+import { readQuotas, type Quotas } from "./core/model.ts";
 import type { Resources } from "./runtime.ts";
 
 /** 正常返回确认释放；无法核实时返回 unconfirmed 或抛错。 */

@@ -5,12 +5,12 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { preview, run } from "../../plugins/just-run/local/index.ts";
 import { validator } from "../../plugins/schema/index.ts";
-import { queryEntries } from "../../src/discovery.ts";
-import { invokeProject } from "../../src/environment.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { object } from "../../src/model.ts";
-import { listProject, loadProject, loadProjectRequest, projectLoader, selectAction } from "../../src/project.ts";
-import { runAction } from "../../src/structured.ts";
+import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { invokeProject } from "../../plugins/just-run/environment.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { listProject, loadProject, loadProjectRequest, projectLoader, selectAction } from "../../plugins/project/loader.ts";
+import { runAction } from "../../plugins/cli/target.ts";
 import { helpExamples } from "../support/help.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 

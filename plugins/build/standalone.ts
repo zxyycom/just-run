@@ -1,10 +1,10 @@
-import { executeBatch } from "../../src/entrypoints.ts";
-import { compose, type Binding, type Context, type Json, type Quotas, type Task } from "../../src/model.ts";
+import { executeBatch } from "../../packages/runtime/core/entrypoints.ts";
+import { compose, type Binding, type Context, type Json, type Quotas, type Task } from "../../packages/runtime/core/model.ts";
 import { launcher } from "../cli/invocation.ts";
 import { runCommand as dispatch } from "../cli/tree.ts";
 
-export { runAction } from "../../src/structured.ts";
-export { writeTerminal } from "../../src/terminal.ts";
+export { runAction } from "../cli/target.ts";
+export { writeTerminal } from "../cli/output.ts";
 
 export function runCommand(
   name: string, spec: unknown, args: string[], invoke: Parameters<typeof dispatch>[3],

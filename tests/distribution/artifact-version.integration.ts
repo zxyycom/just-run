@@ -7,11 +7,11 @@ import { pathToFileURL } from "node:url";
 import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
 import { packPlugin } from "../../plugins/build/package.ts";
 import { withVersion } from "../../plugins/build/version.ts";
-import { readDescription } from "../../src/descriptions.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { readDocument } from "../../src/config.ts";
-import { object } from "../../src/model.ts";
-import { digest } from "../../src/bindings.ts";
+import { readDescription } from "../../plugins/declarations/artifact.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { digest } from "../../packages/runtime/core/bindings.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-version-test-"));
 

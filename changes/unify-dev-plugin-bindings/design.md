@@ -6,8 +6,8 @@
 
 在 `e60bd92` 上用同一份本地发行源对照：声明在 `plugins` 时，按名称和清单路径安装都能写锁并调用。改到 `devPlugins` 后，安装返回成功但未写锁。作者命令按名称引用时报声明错误，按清单路径引用则再次提示安装。
 
-- [依赖收集](../../src/install-release.ts)只遍历 `plugins`。[项目加载](../../src/project.ts)另用作者模式和独立的动作表处理 `devPlugins`。
-- [交付清单读取](../../src/manifest.ts)在展开前后移除两项作者字段。[构建动作](../../plugins/build/artifact.ts)允许 `build` 和 `bundle` 传 `bindings`，`pack` 目前拒绝该参数。
+- [依赖收集](../../plugins/install/release.ts)只遍历 `plugins`。[项目加载](../../plugins/project/loader.ts)另用作者模式和独立的动作表处理 `devPlugins`。
+- [交付清单读取](../../plugins/project/manifest.ts)在展开前后移除两项作者字段。[构建动作](../../plugins/build/artifact.ts)允许 `build` 和 `bundle` 传 `bindings`，`pack` 目前拒绝该参数。
 
 ## Goals / Non-Goals
 

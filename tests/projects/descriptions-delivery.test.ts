@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { describe } from "../../plugins/declarations/project.ts";
 import { artifact } from "../../plugins/build/artifact.ts";
-import { queryEntries } from "../../src/discovery.ts";
-import { object } from "../../src/model.ts";
+import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("实际构建与本地发行安装保留重映射阅读入口，不执行所查命令", async t => {
@@ -21,7 +21,7 @@ test("实际构建与本地发行安装保留重映射阅读入口，不执行�
   await put("author/README.md", "# Offline guide\n");
   await put("author/run.mjs", 'throw new Error("查询执行了业务"); export default () => null;');
   await put("consumer/jr.yaml", { plugins: { lib: "../feed/jr.yaml" } });
-  const cli = join(process.cwd(), "src/cli.ts");
+  const cli = join(process.cwd(), "plugins/just-run/cli.ts");
   const env = { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: file("home"), HOME: file("home"), USERPROFILE: file("home"),
     XDG_CONFIG_HOME: file("config"), XDG_CACHE_HOME: file("cache"), XDG_DATA_HOME: file("data") };
   function jr(dir: string, ...args: string[]) {

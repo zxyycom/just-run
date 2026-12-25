@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { compositionBindings, writeComposition } from "../../plugins/build/composition.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("同名兄弟绑定不能补齐依赖项目缺失的默认动作", async t => {

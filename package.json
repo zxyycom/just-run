@@ -18,7 +18,7 @@
     "change": "node .agents/skills/change-plan/scripts/change-plan.ts",
     "decision": "./.agents/skills/decision-records/bin/decision-records --decisions-dir docs/records/decisions",
     "setup:change": "pnpm --dir .agents/skills/change-plan install --ignore-workspace --prod --frozen-lockfile --ignore-scripts --config.node-linker=isolated",
-    "just-run": "node src/cli.ts"
+    "just-run": "node plugins/just-run/cli.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",

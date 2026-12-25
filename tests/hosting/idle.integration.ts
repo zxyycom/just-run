@@ -7,11 +7,11 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { connect } from "../../src/client.ts";
-import { configureInstance, connectInstance } from "../../src/instances.ts";
-import { object } from "../../src/model.ts";
-import { serve } from "../../src/server.ts";
-import { lockStore } from "../../src/store.ts";
+import { connect } from "../../plugins/just-run/service/client.ts";
+import { configureInstance, connectInstance } from "../../plugins/just-run/service/instances.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { serve } from "../../plugins/just-run/service/server.ts";
+import { lockStore } from "../../packages/runtime/io/file-lock.ts";
 import { installHost } from "../support/idle-fixture.ts";
 import { loopback } from "../support/loopback.ts";
 

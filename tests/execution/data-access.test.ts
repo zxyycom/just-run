@@ -4,8 +4,8 @@ import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { createMemoryData, dataPlugins } from "../../packages/runtime/data.ts";
 import { createRuntime, type Action, type Json } from "../../packages/runtime/runtime.ts";
-import { asJson } from "../../src/bindings.ts";
-import { object } from "../../src/model.ts";
+import { asJson } from "../../packages/runtime/core/bindings.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 function fields(value: Json) {
   assert(object(value));

@@ -110,7 +110,7 @@ test("仅受信读取加载动作和展开请求；管理命令区分未完成�
 writeFileSync(${JSON.stringify(loaded)}, "");
 export default ({image, business}) => ({ quality: image.width + image.height + business.tasks[0] });
 `);
-  const entry = join(import.meta.dirname, "../../src/cli.ts");
+  const entry = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
   function cli(command: string, ...args: string[]) {
     const result = spawnSync(process.execPath, [entry, "settings", command, "fixture", "--project", file("provider"), ...args], {
       cwd: file("."), encoding: "utf8", timeout: 15_000, windowsHide: true,

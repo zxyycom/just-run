@@ -10,8 +10,8 @@ import { test } from "node:test";
 import { parse } from "yaml";
 import { extractArchive } from "../../plugins/delivery/archive.ts";
 import { bundle as packBundle } from "../../plugins/delivery/bundle.ts";
-import { manageProject } from "../../src/install.ts";
-import { runPnpm, withPnpm } from "../../src/pnpm.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { runPnpm, withPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr bundled-"));
 const at = (name: string) => join(lab.path, name);

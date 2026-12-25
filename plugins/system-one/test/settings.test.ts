@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createSettings } from "@just-run/settings";
-import { readProjectDefinition } from "../../../src/manifest.ts";
+import { readProjectDefinition } from "../../project/manifest.ts";
 import { readSettingsDeclaration } from "../../declarations/settings.ts";
 import declaration from "../settings.json" with { type: "json" };
 import { location, observer } from "../metrics.ts";

@@ -3,13 +3,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { object } from "../../../src/model.ts";
+import { object } from "../../../packages/runtime/core/model.ts";
 
 // 作者端只提供 tgz。消费方使用独立的 JR_HOME、pnpm 存储和无外部依赖的模拟管道。
 await using lab = await mkdtempDisposable(join(tmpdir(), "mihomo-"));
 const at = (file: string) => join(lab.path, file);
 const root = resolve(import.meta.dirname, "../../..");
-const cli = join(root, "src/cli.ts");
+const cli = join(root, "plugins/just-run/cli.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GOMAXPROCS: "2",
   JR_INVOKED_AS: "global-jr", JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,

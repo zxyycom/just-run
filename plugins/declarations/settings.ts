@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
-import { digest } from "../../src/bindings.ts";
-import { object, type Json } from "../../src/model.ts";
-import { packageName } from "../../src/package-name.ts";
+import { digest } from "../../packages/runtime/core/bindings.ts";
+import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { packageName } from "../pnpm/package-name.ts";
 import { readData } from "../dsl/data.ts";
 import { compileSettings } from "../settings/contract.ts";
 

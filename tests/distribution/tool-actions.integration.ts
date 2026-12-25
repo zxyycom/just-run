@@ -5,8 +5,8 @@ import { hash } from "node:crypto";
 import { access, copyFile, mkdir, mkdtempDisposable, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { object } from "../../src/model.ts";
-import { readDocument } from "../../src/config.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { readDocument } from "../../plugins/project/config.ts";
 
 if (!process.argv[2]) throw new Error("请指定独占的完整构建目录");
 const dist = resolve(process.argv[2]);

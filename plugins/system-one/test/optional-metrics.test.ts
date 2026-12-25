@@ -3,9 +3,9 @@ import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadProject } from "../../../src/project.ts";
-import { expand } from "../../../src/request.ts";
-import { createRuntime } from "../../../src/runtime.ts";
+import { loadProject } from "../../project/loader.ts";
+import { expand } from "../../dsl/request.ts";
+import { createRuntime } from "../../../packages/runtime/core/runtime.ts";
 import { commands } from "./cli.ts";
 import { offline } from "./offline.ts";
 

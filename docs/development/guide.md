@@ -21,7 +21,7 @@ bun run just-run run --help
 
 `setup:dev` 按锁恢复根包和[默认开发清单](../../scripts/dev-plugins.json)中的插件。清单只列主线构建、测试或基准使用的独立插件目录名；JR 内部模块随根包维护。它不决定用户安装哪些插件。
 
-确认 `just-run --help` 列出 JR 命令，`run --help` 显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./src/cli.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
+确认 `just-run --help` 列出 JR 命令，`run --help` 显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./plugins/just-run/cli.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
 
 ## 维护独立插件
 

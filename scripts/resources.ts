@@ -7,9 +7,9 @@ import runtime from "../packages/runtime/package.json" with { type: "json" };
 import { compile } from "../plugins/build/compile.ts";
 import { build } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
-import { readDocument } from "../src/config.ts";
-import { readProjectDefinition } from "../src/manifest.ts";
-import { object } from "../src/model.ts";
+import { readDocument } from "../plugins/project/config.ts";
+import { readProjectDefinition } from "../plugins/project/manifest.ts";
+import { object } from "../packages/runtime/core/model.ts";
 import { settingsPackage } from "./pack-settings.ts";
 import { toolActions } from "./tool-actions.ts";
 

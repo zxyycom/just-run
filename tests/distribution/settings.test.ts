@@ -8,8 +8,9 @@ import { build, publish } from "../../plugins/build/index.ts";
 import { invocation } from "../../plugins/cli/invocation.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { findSettings, listSettings } from "../../plugins/settings/discovery.ts";
-import { manageProject, selectProject } from "../../src/install.ts";
-import type { Json } from "../../src/model.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { selectProject } from "../../plugins/project/source.ts";
+import type { Json } from "../../packages/runtime/core/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("直接构建和改挂构建都拒绝凭据默认值或示例，不输出制品、不回显原文", async t => {
@@ -166,7 +167,7 @@ test("两个内容相同但来源不同的内联声明保留冲突，发行后�
   assert.notEqual(rows[0].source, rows[1].source);
   await assert.rejects(findSettings(settings.id, file("app")), /不唯一/);
   const cli = spawnSync(process.execPath, [
-    join(import.meta.dirname, "../../src/cli.ts"), "settings", "set", "lib.first",
+    join(import.meta.dirname, "../../plugins/just-run/cli.ts"), "settings", "set", "lib.first",
     "value", "changed", "--project", ".", "--scope", "directory",
   ], {
     cwd: file("app"), encoding: "utf8", timeout: 15_000, windowsHide: true,

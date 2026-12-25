@@ -4,9 +4,10 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { ArtifactChecks, materializeArtifact } from "../../src/artifact-store.ts";
-import { discover } from "../../src/discovery.ts";
-import { manageProject, selectProject } from "../../src/install.ts";
+import { ArtifactChecks, materializeArtifact } from "../../plugins/install/artifact-store.ts";
+import { discover } from "../../plugins/just-run/project/discovery.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { selectProject } from "../../plugins/project/source.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const code = 'import { readFileSync } from "node:fs";\n' +

@@ -3,9 +3,9 @@ import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { join } from "node:path";
 import { commandFragment } from "../../plugins/dsl/index.ts";
-import { bindingOptions, expandManifest, readDocument, readManifest } from "../../src/config.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { expand } from "../../src/request.ts";
+import { bindingOptions, expandManifest, readDocument, readManifest } from "../../plugins/project/config.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { expand } from "../../plugins/dsl/request.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("额度名碰巧叫 help 或 default 时仍展开额度引用", () => {

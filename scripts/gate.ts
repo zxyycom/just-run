@@ -9,53 +9,48 @@ import { developmentPlugins, root as projectRoot } from "./dev-plugins.ts";
 
 // 按测试实际覆盖的行为选领域，单纯经由同一入口导入不表示要跑所有领域。
 const runtimeInputs = [
-  "src/{bindings,config,depth,model,request,resource-policy,runtime}.ts",
+  "packages/runtime/{core,io,scheduling}/**", "plugins/project/config.ts",
   "plugins/{dsl,schema}/**", "plugins/yaml.ts",
 ];
 const projectInputs = [
-  ...runtimeInputs, "src/{entrypoints,environment,manifest,project*,scheduler,structured}.ts",
+  ...runtimeInputs, "plugins/project/**", "plugins/just-run/environment.ts",
   "packages/runtime/**", "plugins/cli/**",
 ];
 const installInputs = [
-  "src/{artifact-store,cli,command-selection,descriptions,discovery,install*,package-name,package-project,pnpm*,terminal}.ts",
-  "plugins/just-run/**", "jr.yaml",
+  "plugins/{install,pnpm,declarations}/**", "plugins/just-run/*.ts", "plugins/just-run/project/**", "jr.yaml",
 ];
 const hostInputs = [
-  ...runtimeInputs, "src/{attachments,catalog,faults,host*,relations,scheduler,store*,trigger-rules}.ts",
-  "plugins/{events,time}/**",
+  ...runtimeInputs, "plugins/just-run/service/**", "plugins/{events,time}/**",
 ];
 const domains = {
   execution: [
-    ...projectInputs, "src/{blobs,input-source,inputs,relations}.ts", "plugins/{events,just-run,time}/**",
+    ...projectInputs, "plugins/{inputs,events,time}/**", "plugins/just-run/local/**", "plugins/just-run/service/state/blobs.ts",
     "examples/{local,shots}.yaml", "examples/plugins/**",
   ],
   projects: [
-    ...projectInputs, ...installInputs, "src/input-source.ts", "examples/command-tree/**",
-    "plugins/settings/**", "plugins/declarations/settings.ts",
+    ...projectInputs, ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
+    "plugins/{settings,document-review}/**", "requests/docs.yaml",
     "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],
   hosting: [
-    ...hostInputs, ...installInputs, "src/{instances,manifest,project*,structured}.ts", "packages/runtime/**",
+    ...hostInputs, ...installInputs, ...projectInputs,
     "tests/support/{host,trace,workspace}.ts", "tests/support/{host-job,service}.mjs",
   ],
-  relations: [...hostInputs, "src/entrypoints.ts", "tests/support/{trace,workspace}.ts"],
-  scheduling: [...hostInputs, "src/{manifest,project*}.ts", "tests/support/{host,workspace}.ts"],
-  service: [...projectInputs, "src/{client,install-release,server,service-entry}.ts", "plugins/{events,time}/**"],
+  relations: [...hostInputs, "tests/support/{trace,workspace}.ts"],
+  scheduling: [...hostInputs, "plugins/project/**", "tests/support/{host,workspace}.ts"],
+  service: [...projectInputs, "plugins/install/release.ts", "plugins/just-run/service/**", "plugins/{events,time}/**"],
   installation: [
-    ...projectInputs, ...installInputs, "src/{blobs,setup}.ts", "plugins/build/jr.yaml", "plugins/declarations/**",
-    "plugins/delivery/{archive,install,managed,site,targets}.ts",
-    "tests/support/workspace.ts",
+    ...projectInputs, ...installInputs, "plugins/build/jr.yaml",
+    "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/workspace.ts",
   ],
   distribution: [
-    ...runtimeInputs, "src/{artifact-store,blobs,command-selection,descriptions,install*,manifest,package-*,pnpm*,project,structured}.ts",
-    "src/build.ts", "plugins/build/**", "plugins/cli/mounts.ts", "requests/release.yaml", "scripts/release.ts",
-    "plugins/declarations/**", "plugins/settings/**",
-    "plugins/delivery/**", "scripts/{resources,tool-actions,pack-settings}.ts", "packages/settings/**", "tests/support/workspace.ts",
+    ...projectInputs, ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
+    "plugins/{settings,delivery}/**", "scripts/{resources,tool-actions,pack-settings}.ts",
+    "packages/settings/**", "tests/support/workspace.ts",
   ],
   integrations: [
-    ...runtimeInputs, ...installInputs,
-    "src/{blobs,entrypoints,environment,input-source,manifest,native,project*,structured}.ts",
-    "plugins/{cli,image-kit,video-kit,audio-kit,plot-kit,pick-board,native-process,object-store,settings}/**",
+    ...projectInputs, ...installInputs, "plugins/inputs/**",
+    "plugins/{image-kit,video-kit,audio-kit,plot-kit,pick-board,native-process,object-store,settings}/**",
     "plugins/build/{compile,composition,start}.ts", "scripts/pack-settings.ts", "packages/{metrics,settings}/**",
   ],
 };

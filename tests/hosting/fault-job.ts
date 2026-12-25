@@ -1,4 +1,4 @@
-import type { Context, FaultReason } from "../../src/model.ts";
+import type { Context, FaultReason } from "../../packages/runtime/core/model.ts";
 import { signal, step } from "../support/trace.ts";
 
 export type Job = { id: string; name?: string; reason?: FaultReason; outcome?: "accepted" | "uncertain" };

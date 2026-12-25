@@ -2,10 +2,10 @@ import { hash } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileSha256 } from "../../src/blobs.ts";
-import { readDescription } from "../../src/descriptions.ts";
-import { object } from "../../src/model.ts";
-import { maxDocumentBytes, parseRequest } from "../../src/request.ts";
+import { fileSha256 } from "../../packages/runtime/io/fingerprint.ts";
+import { readDescription } from "../declarations/artifact.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { maxDocumentBytes, parseRequest } from "../dsl/request.ts";
 import {
   deliveryLink, deliveryPath, deliveryPathKey, inside, resolveDeliveryLink, type Identity,
 } from "./archive.ts";

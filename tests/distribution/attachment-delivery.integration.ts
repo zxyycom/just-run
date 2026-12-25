@@ -5,12 +5,12 @@ import { mkdir, mkdtempDisposable, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { openHost } from "../../src/host.ts";
-import { object } from "../../src/model.ts";
+import { openHost } from "../../plugins/just-run/service/host/host.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-project-delivery-"));
 const at = (path: string) => join(lab.path, path);
-const cli = resolve(process.argv[2] ?? join(import.meta.dirname, "../../src/cli.ts"));
+const cli = resolve(process.argv[2] ?? join(import.meta.dirname, "../../plugins/just-run/cli.ts"));
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
   TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, HOME: lab.path, USERPROFILE: lab.path,

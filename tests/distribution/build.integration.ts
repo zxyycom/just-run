@@ -5,9 +5,9 @@ import { hash } from "node:crypto";
 import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readDocument } from "../../src/config.ts";
-import { release } from "../../src/install-release.ts";
-import { isStringArray, object } from "../../src/model.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { release } from "../../plugins/install/release.ts";
+import { isStringArray, object } from "../../packages/runtime/core/model.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 await using sandbox = await mkdtempDisposable(join(tmpdir(), "jr build-"));

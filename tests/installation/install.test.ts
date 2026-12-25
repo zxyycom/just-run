@@ -6,11 +6,12 @@ import { mkdir, readFile, rename, symlink, unlink, writeFile } from "node:fs/pro
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { discover, queryEntries } from "../../src/discovery.ts";
-import { manageProject, selectProject } from "../../src/install.ts";
-import { loadProject } from "../../src/project.ts";
-import { expand } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
+import { discover, queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { selectProject } from "../../plugins/project/source.ts";
+import { loadProject } from "../../plugins/project/loader.ts";
+import { expand } from "../../plugins/dsl/request.ts";
+import { createRuntime } from "../../packages/runtime/core/runtime.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const windows = process.platform === "win32";

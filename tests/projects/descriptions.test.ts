@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { artifactDocumentation, describe } from "../../plugins/declarations/project.ts";
-import { queryEntries } from "../../src/discovery.ts";
-import { locked, releaseMetadata } from "../../src/install-release.ts";
-import { directory } from "../../src/project-cache.ts";
-import { listProject, loadProject } from "../../src/project.ts";
-import { runAction } from "../../src/structured.ts";
+import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { locked, releaseMetadata } from "../../plugins/install/release.ts";
+import { directory } from "../../plugins/install/cache.ts";
+import { listProject, loadProject } from "../../plugins/project/loader.ts";
+import { runAction } from "../../plugins/cli/target.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("声明动作与不同挂载的管理查询共享选中项目描述，不加载业务或生成器", async t => {

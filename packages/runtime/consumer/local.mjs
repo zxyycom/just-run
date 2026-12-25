@@ -4,7 +4,7 @@ import { createDepthGuard, createRuntime } from "@just-run/runtime/runtime";
 import { openProject } from "@just-run/runtime/project";
 
 assert.throws(() => import.meta.resolve("yaml"), { code: "ERR_MODULE_NOT_FOUND" });
-assert.throws(() => import.meta.resolve("@just-run/runtime/src/runtime.ts"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
+assert.throws(() => import.meta.resolve("@just-run/runtime/core/runtime.ts"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 
 const guard = createDepthGuard(8);
 assert.equal(guard(() => 5), 5);

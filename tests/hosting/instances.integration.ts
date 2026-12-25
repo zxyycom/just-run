@@ -8,18 +8,19 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { connect, openClient } from "../../src/client.ts";
-import { manageProject, selectProject } from "../../src/install.ts";
-import { configureInstance, connectInstance } from "../../src/instances.ts";
-import { object } from "../../src/model.ts";
-import { serve } from "../../src/server.ts";
+import { connect, openClient } from "../../plugins/just-run/service/client.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { selectProject } from "../../plugins/project/source.ts";
+import { configureInstance, connectInstance } from "../../plugins/just-run/service/instances.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { serve } from "../../plugins/just-run/service/server.ts";
 import { installHost } from "../support/idle-fixture.ts";
 import { listen, loopback } from "../support/loopback.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr instances-"));
 const file = (...parts: string[]) => join(lab.path, ...parts);
 const home = process.env.JR_HOME = file("home");
-const entry = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../src/cli.ts");
+const entry = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const env = {
   SystemRoot: process.env.SystemRoot, TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path, HOME: lab.path,
   USERPROFILE: lab.path, JR_HOME: home, JR_INVOKED_AS: "global-jr", JR_TEST_INVALID: randomUUID(),

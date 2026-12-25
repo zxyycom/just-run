@@ -111,7 +111,7 @@ export async function run(input: { project: unknown; review: unknown; describe: 
 }
 
 if (import.meta.main) {
-  const { authorCommand } = await import("../src/build.ts");
+  const { authorCommand } = await import("../plugins/build/author.ts");
   // 先完成模块初始化，作者请求才能加载本模块导出的动作。
   authorCommand(resolve(import.meta.dirname, "../jr.yaml"), "docs", process.argv.slice(2)).then(output => {
     if (typeof output !== "string") throw new Error("文档审阅请求未返回文本");

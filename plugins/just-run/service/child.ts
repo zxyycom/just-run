@@ -8,6 +8,6 @@ if (process.send && mode === "--jr-worker" && (worker === "service" || worker ==
   if (!config || (shared && (!name || !version))) {
     throw new Error("服务启动参数不完整，请核对实例名、全局版本和配置路径");
   }
-  const { runServiceChild } = await import("../../../src/server.ts");
+  const { runServiceChild } = await import("./server.ts");
   await runServiceChild(config, name ? { entry: entryPath, name, version, onDemand } : undefined);
 }

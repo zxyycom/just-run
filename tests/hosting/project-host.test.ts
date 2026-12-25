@@ -4,9 +4,10 @@ import { once } from "node:events";
 import { copyFile, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { manageProject, selectProject } from "../../src/install.ts";
-import { loadProject } from "../../src/project.ts";
-import { runAction } from "../../src/structured.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { selectProject } from "../../plugins/project/source.ts";
+import { loadProject } from "../../plugins/project/loader.ts";
+import { runAction } from "../../plugins/cli/target.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 
 const source = "./feed.yaml";

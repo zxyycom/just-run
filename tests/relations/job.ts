@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { object, type Context, type Json } from "../../src/model.ts";
+import { object, type Context, type Json } from "../../packages/runtime/core/model.ts";
 import { failures, signal, step } from "../support/trace.ts";
 
 export default async function run(input: Json, ctx: Context) {

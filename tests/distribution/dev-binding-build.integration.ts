@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifact } from "../../plugins/build/artifact.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
-import { readDocument } from "../../src/config.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { object } from "../../src/model.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-dev-build-"));
 const at = (...p: string[]) => join(lab.path, ...p);
@@ -53,7 +53,7 @@ await assert.rejects(artifact({ target: "pack", project, out: at("bad.tgz") }), 
 await artifact({ target: "pack", project, out: at("selected.tgz"), bindings: { tool: "include" } });
 const delivered = await unpack("selected.tgz");
 assert.deepEqual({ ...delivered.plugins }, { tool: { module: "./tool.mjs" }, normal: { module: "./plain.mjs" } });
-const cli = join(import.meta.dirname, "../../src/cli.ts");
+const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const runPacked = (cwd: string) => execFileSync(process.execPath, [cli, "run", "run.yaml"], {
   cwd, env: { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: at("home") }, encoding: "utf8",
 });

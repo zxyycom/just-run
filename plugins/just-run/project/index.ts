@@ -1,12 +1,13 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { text } from "../../../src/config.ts";
-import { globalManifest, queryEntries } from "../../../src/discovery.ts";
-import { invokeDependency, invokeProject, projectFile, projectLauncher } from "../../../src/environment.ts";
-import { manageProject } from "../../../src/install.ts";
-import { inspectProject } from "../../../src/manifest.ts";
-import { isStringArray, plainObject } from "../../../src/model.ts";
-import { setup as setupPath } from "../../../src/setup.ts";
+import { text } from "../../project/config.ts";
+import { globalManifest } from "../../install/cache.ts";
+import { queryEntries } from "./discovery.ts";
+import { invokeDependency, invokeProject, projectFile, projectLauncher } from "../environment.ts";
+import { manageProject } from "../../install/install.ts";
+import { inspectProject } from "../../project/manifest.ts";
+import { isStringArray, plainObject } from "../../../packages/runtime/core/model.ts";
+import { setup as setupPath } from "./setup.ts";
 import { command, terminal } from "../terminal.ts";
 
 function fields(input: unknown, operation: string, allowed: readonly string[]) {
@@ -29,7 +30,7 @@ function managementHost() {
   if (typeof configured === "string") return { launcherEntry: configured, resources: dirname(configured) };
   return {
     launcherEntry: import.meta.url.endsWith(".ts")
-      ? fileURLToPath(new URL("../../../src/cli.ts", import.meta.url)) : process.argv[1],
+      ? fileURLToPath(new URL("../cli.ts", import.meta.url)) : process.argv[1],
   };
 }
 

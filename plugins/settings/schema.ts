@@ -1,4 +1,4 @@
-import { child, isStringArray, object, pointerParts, type Json } from "../../src/model.ts";
+import { child, isStringArray, object, pointerParts, type Json } from "../../packages/runtime/core/model.ts";
 import { jsonPointer } from "../dsl/expansion.ts";
 import { validator } from "../schema/index.ts";
 

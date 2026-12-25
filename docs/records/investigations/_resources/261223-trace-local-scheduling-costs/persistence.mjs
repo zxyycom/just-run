@@ -40,14 +40,14 @@ const probe = {
 };
 
 instrument({
-  "src/host.ts": [
+  "plugins/just-run/service/host/host.ts": [
     ["previous = snapshot;", "globalThis.probe.prepare(kind, snapshot); previous = snapshot;"],
     ["notify(kind);", "globalThis.probe.commit(kind, data); notify(kind);"],
     ["for (const at of Object.keys(positions)) {",
       "for (const at of Object.keys(positions)) { if (globalThis.probe.saves.length) globalThis.probe.saves.at(-1).indexed++;"],
     ["isDeepStrictEqual(fact.result, outcome.result)", "(globalThis.probe.checked++, isDeepStrictEqual(fact.result, outcome.result))"],
   ],
-  "src/store-snapshot.ts": [
+  "plugins/just-run/service/state/snapshot.ts": [
     ["const old = before.rows;", "const old = globalThis.probe.watch(before.rows);"],
     ["const rows = after.rows;", "const rows = globalThis.probe.watch(after.rows);"],
     ["rows.push(before.rows[i]);", "(globalThis.probe.replayed++, rows.push(before.rows[i]));"],

@@ -6,8 +6,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createSettings } from "../../plugins/settings/index.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { commandTree, runStructuredCommand } from "../../src/project.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { commandTree, runStructuredCommand } from "../../plugins/project/loader.ts";
 import { helpExamples } from "../support/help.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -41,7 +41,7 @@ async function workspace(t: TestContext) {
     return output(status, result.exitCode, result.stdout, result.stderr);
   }
   function cli(status: number, args: string[], editor?: string) {
-    const entry = join(import.meta.dirname, "../../src/cli.ts");
+    const entry = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
     const result = spawnSync(process.execPath, [entry, "settings", ...args], {
       cwd: dir.path, encoding: "utf8", timeout: 15_000, windowsHide: true,
       env: {

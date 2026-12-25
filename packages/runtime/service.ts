@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { asJson, checkName } from "../../src/bindings.ts";
-import { checkId, endpoint, jobPending, openClient } from "../../src/client.ts";
-import { connectInstance } from "../../src/instances.ts";
-import { object, type CallStatus, type Json } from "../../src/model.ts";
+import { asJson, checkName } from "./core/bindings.ts";
+import { checkId, endpoint, jobPending, openClient } from "../../plugins/just-run/service/client.ts";
+import { connectInstance } from "../../plugins/just-run/service/instances.ts";
+import { object, type CallStatus, type Json } from "./core/model.ts";
 import type { Runtime } from "./runtime.ts";
 
 // 单文件兼作受信实例的启动入口，不能把启动模块写进使用方的声明依赖。

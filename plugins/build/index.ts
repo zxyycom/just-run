@@ -4,21 +4,21 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { stringify } from "yaml";
-import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-store.ts";
-import { checkSchemas, digest } from "../../src/bindings.ts";
-import { fileSha256 } from "../../src/blobs.ts";
-import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../../src/config.ts";
+import { checkDirectory, regularFile, relativeWithin } from "../install/artifact-store.ts";
+import { checkSchemas, digest } from "../../packages/runtime/core/bindings.ts";
+import { fileSha256 } from "../../packages/runtime/io/fingerprint.ts";
+import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../project/config.ts";
 import {
   address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, isPackageRef,
   readDeliveryDocumentation, readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
-} from "../../src/install-release.ts";
-import type { BindingSource } from "../../src/descriptions.ts";
-import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
-import { serviceEntries } from "../../src/service-entry.ts";
-import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
-import { resolvePackage } from "../../src/package-project.ts";
-import { listProject } from "../../src/project.ts";
-import { terminalMode } from "../../src/terminal.ts";
+} from "../install/release.ts";
+import type { BindingSource } from "../declarations/artifact.ts";
+import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
+import { serviceEntries } from "../just-run/service/entry.ts";
+import { isStringArray, object, type Context, type Json } from "../../packages/runtime/core/model.ts";
+import { resolvePackage } from "../pnpm/package-project.ts";
+import { listProject } from "../project/loader.ts";
+import { terminalMode } from "../cli/output.ts";
 import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";
 import {

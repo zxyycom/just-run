@@ -26,7 +26,7 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 
 管理操作可用 [`service manage` 传入对象](../service/instances.md#管理输入和受限上报)，也可用 `POST /manage/<操作>` 发送同一对象（`Content-Type: application/json`）。
 
-[源码客户端](../../src/client.ts)和[进程内宿主](../../src/host.ts)分别调用 `client.manage(操作, 对象)` 和 `host.manage(操作, 对象)`。`inspect` 传 `{}`，CLI 可省略。
+[源码客户端](../../plugins/just-run/service/client.ts)和[进程内宿主](../../plugins/just-run/service/host/host.ts)分别调用 `client.manage(操作, 对象)` 和 `host.manage(操作, 对象)`。`inspect` 传 `{}`，CLI 可省略。
 
 ## 激活项目动作
 

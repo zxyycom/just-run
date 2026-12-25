@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { executeBatch } from "../../src/entrypoints.ts";
-import type { Json, Registry } from "../../src/model.ts";
-import { expandRequest } from "../../src/request.ts";
+import { executeBatch } from "../../packages/runtime/core/entrypoints.ts";
+import type { Json, Registry } from "../../packages/runtime/core/model.ts";
+import { expandRequest } from "../../plugins/dsl/request.ts";
 import { failures, hold, reset, starts, waitFor } from "../support/trace.ts";
 import { blocked, prepareHost, receipt, settled, statuses, tasks, type Host } from "./host.ts";
 import * as job from "./job.ts";

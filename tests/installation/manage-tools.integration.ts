@@ -6,13 +6,13 @@ import { mkdir, mkdtempDisposable, readFile, rename, stat, writeFile } from "nod
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { parse } from "yaml";
-import { object } from "../../src/model.ts";
-import { runPnpm } from "../../src/pnpm.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
 import { helpExamples } from "../support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr tools-"));
 const at = (path: string) => join(lab.path, path);
-const cli = join(import.meta.dirname, "../../src/cli.ts");
+const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const windows = process.platform === "win32";
 const bin = at("home/bin");
 const link = (name: string) => join(bin, name + (windows ? ".cmd" : ""));

@@ -7,7 +7,7 @@
 [根清单](../../jr.yaml)组合五个项目，并直接绑定 `check` 和 `skill`。这已经是插件组合；待解决的是提供方对根项目实现的依赖。
 
 - [管理插件](../../plugins/just-run/project/index.ts)从根级模块取得安装、查询、环境选择和 PATH 设置，还知道源码启动文件的位置。
-- [项目加载](../../src/project.ts)从安装模块导入 `findProjectSource`；[安装模块](../../src/install.ts)又从项目加载导入 `candidateCommands` 和 `listProject`。原样移动文件会保留这组双向依赖。
+- [项目加载](../../plugins/project/loader.ts)从安装模块导入 `findProjectSource`；[安装模块](../../plugins/install/install.ts)又从项目加载导入 `candidateCommands` 和 `listProject`。原样移动文件会保留这组双向依赖。
 - [构建命令](../../plugins/build/commands.ts)调用根级作者命令分派，后者再调用构建插件。这里是职责交叉，不能仅据目录引用判定存在模块循环。
 - [Runtime 包](../../packages/runtime)提供 Node 入口，执行、项目加载、服务客户端等实现仍来自根级模块。
 

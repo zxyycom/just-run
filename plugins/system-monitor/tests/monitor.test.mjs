@@ -15,7 +15,7 @@ import { createRuntime } from "../../../packages/runtime/runtime.ts";
 import { series } from "../actions.ts";
 import { monitorBinding } from "../live.ts";
 import { openProject } from "../../../packages/runtime/project.ts";
-import { openHost } from "../../../src/host.ts";
+import { openHost } from "../../just-run/service/host/host.ts";
 import { cpuBusy, parseGpu } from "../probes.ts";
 import { chunkWriter, withStore } from "../store.ts";
 

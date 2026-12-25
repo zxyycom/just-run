@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pnpm } from "../../src/pnpm.ts";
+import { pnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-optional-plugin-"));
 const at = (...parts: string[]) => join(temp.path, ...parts);
@@ -15,7 +15,7 @@ const env = {
   XDG_CONFIG_HOME: at("config"), XDG_DATA_HOME: at("data"), pnpm_config_offline: "true",
   pnpm_config_store_dir: at("store"),
 };
-const cli = join(import.meta.dirname, "../../src/cli.ts");
+const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
 function run(directory: string, command: string, ...args: string[]) {
   return execFileSync(process.execPath, [cli, command, ...args], {
     cwd: at(directory), encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { appendFile, link, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
-import { setup } from "../../src/setup.ts";
+import { setup } from "../../plugins/just-run/project/setup.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const previous = "# 用户原配置\r\nexport GREETING=hello";

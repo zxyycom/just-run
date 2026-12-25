@@ -5,11 +5,12 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, rename, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { authorCommand } from "../../src/build.ts";
-import { readDocument } from "../../src/config.ts";
-import { manageProject, selectProject } from "../../src/install.ts";
-import { release } from "../../src/install-release.ts";
-import { object } from "../../src/model.ts";
+import { authorCommand } from "../../plugins/build/author.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { selectProject } from "../../plugins/project/source.ts";
+import { release } from "../../plugins/install/release.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr resources-"));
 const at = (...parts: string[]) => join(lab.path, ...parts);

@@ -1,7 +1,7 @@
-import type { DeliveryDocumentation } from "../../src/install-release.ts";
-import type { ProjectDefinition } from "../../src/manifest.ts";
-import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "../../src/descriptions.ts";
-import { object } from "../../src/model.ts";
+import type { DeliveryDocumentation } from "../install/release.ts";
+import type { ProjectDefinition } from "../project/manifest.ts";
+import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "../declarations/artifact.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { commandOrigin, type Declaration } from "../cli/tree.ts";
 import type { TreeEntry } from "./composition.ts";
 

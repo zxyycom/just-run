@@ -6,8 +6,8 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { openHost } from "../src/host.ts";
-import { object, type Json } from "../src/model.ts";
+import { openHost } from "../plugins/just-run/service/host/host.ts";
+import { object, type Json } from "../packages/runtime/core/model.ts";
 import * as memory from "./support/monitor-memory.ts";
 
 const reads = 2;

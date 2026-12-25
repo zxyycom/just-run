@@ -5,10 +5,10 @@ import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { discover } from "../../src/discovery.ts";
-import { runEnvironment } from "../../src/environment.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { commandTree, runStructuredCommand } from "../../src/project.ts";
+import { discover } from "../../plugins/just-run/project/discovery.ts";
+import { runEnvironment } from "../../plugins/just-run/environment.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { commandTree, runStructuredCommand } from "../../plugins/project/loader.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const first = { name: "team", path: "feeds/one" };

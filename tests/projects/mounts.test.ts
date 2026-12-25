@@ -4,8 +4,8 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { join } from "node:path";
 import { commandTargets } from "../../plugins/cli/tree.ts";
-import { inspectProject } from "../../src/manifest.ts";
-import { listProject, runStructuredCommand } from "../../src/project.ts";
+import { inspectProject } from "../../plugins/project/manifest.ts";
+import { listProject, runStructuredCommand } from "../../plugins/project/loader.ts";
 import { helpExamples } from "../support/help.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 

@@ -1,11 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { checkDirectory, regularFile } from "../../src/artifact-store.ts";
-import { fileSha256 } from "../../src/blobs.ts";
-import { text } from "../../src/config.ts";
-import { checkArtifactPaths, exactVersion } from "../../src/install-release.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { isStringArray, plainObject } from "../../src/model.ts";
+import { checkDirectory, regularFile } from "../install/artifact-store.ts";
+import { fileSha256 } from "../../packages/runtime/io/fingerprint.ts";
+import { text } from "../project/config.ts";
+import { checkArtifactPaths, exactVersion } from "../install/release.ts";
+import { readProjectDefinition } from "../project/manifest.ts";
+import { isStringArray, plainObject } from "../../packages/runtime/core/model.ts";
 import { publishArtifacts } from "./index.ts";
 import { withVersion } from "./version.ts";
 

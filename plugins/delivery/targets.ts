@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { satisfies } from "semver";
-import { isStringArray, object } from "../../src/model.ts";
-import { parseRequest } from "../../src/request.ts";
+import { isStringArray, object } from "../../packages/runtime/core/model.ts";
+import { parseRequest } from "../dsl/request.ts";
 
 const platform = process.platform + "-" + process.arch;
 const node = "24.18.0";

@@ -6,7 +6,7 @@ import { instrument } from "./instrument.mjs";
 const counts = {};
 const after = (site, code) => [site, site + " " + code];
 instrument({
-  "src/scheduler.ts": [
+  "packages/runtime/scheduling/scheduler.ts": [
     after("const waiting = new Map<string | UsageRetry, Set<() => void>>();",
       "globalThis.probe.indexes = [waiting, retriesByContributor, contributorsByKey];"),
     after("if (!group?.delete(value)) return;", "if (globalThis.probe.indexes.includes(index)) globalThis.probe.removed++;"),
@@ -19,8 +19,8 @@ instrument({
     after("facts.set(candidate, Object.freeze(keys));", "globalThis.probe.keys += keys.length;"),
   ],
 }, counts);
-const { createScheduler } = await import("../../../../../src/scheduler.ts");
-const { createRuntime } = await import("../../../../../src/runtime.ts");
+const { createScheduler } = await import("../../../../../packages/runtime/scheduling/scheduler.ts");
+const { createRuntime } = await import("../../../../../packages/runtime/core/runtime.ts");
 
 function members() {
   return counts.indexes.map(index => [...index.values()].reduce((n, group) => n + group.size, 0));

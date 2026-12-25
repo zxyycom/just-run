@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
 import { createEvents } from "../../plugins/events/index.ts";
 import { schema, validate, validator } from "../../plugins/schema/index.ts";
-import { asJson } from "../../src/bindings.ts";
-import { object } from "../../src/model.ts";
+import { asJson } from "./core/bindings.ts";
+import { object } from "./core/model.ts";
 import type { Action, Context, Json } from "./runtime.ts";
 
 export type DataOperation = "describe" | "read" | "create" | "write" | "update" | "acquire" | "release" | "dispose";

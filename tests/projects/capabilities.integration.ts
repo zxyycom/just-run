@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkProjectExamples, verifyActionExample } from "../../plugins/declarations/examples.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { object } from "../../src/model.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { developmentPlugins } from "../../scripts/dev-plugins.ts";
 import { helpExamples } from "../support/help.ts";
 
@@ -56,7 +56,7 @@ if (!selected.size) {
     XDG_CACHE_HOME: at("cache"), XDG_CONFIG_HOME: at("config"), XDG_DATA_HOME: at("data"), PNPM_HOME: at("pnpm"),
     pnpm_config_offline: "true", pnpm_config_store_dir: at("store"),
   };
-  const cli = join(root, "src/cli.ts");
+  const cli = join(root, "plugins/just-run/cli.ts");
   const run = (cwd: string, name: string, args: string[], entry = cli) => execFileSync(process.execPath, [entry, ...args], {
     cwd, env: { ...env, JR_INVOKED_AS: name }, encoding: "utf8", windowsHide: true, stdio: "pipe", timeout: 45_000,
   });

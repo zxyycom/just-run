@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { Json } from "../../src/model.ts";
-import { maxDocumentBytes, parseRequest } from "../../src/request.ts";
+import type { Json } from "../../packages/runtime/core/model.ts";
+import { maxDocumentBytes, parseRequest } from "./request.ts";
 
 // 包根可以是包管理器建立的链接。根以内不跟随文件链接或中间目录链接。
 function localName(root: string, path: string, from: string) {

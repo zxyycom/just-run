@@ -5,7 +5,7 @@ import { mkdir, mkdtempDisposable, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 const text = { type: "string" };
 const callbacks = { "/upload": { schema: text, resultSchema: text } };
@@ -15,7 +15,7 @@ await using sandbox = await mkdtempDisposable(join(tmpdir(), "jr declaration rel
 const app = join(sandbox.path, "consumer");
 const author = join(sandbox.path, "author");
 const sub = join(author, "sub");
-const cli = join(import.meta.dirname, "../../src/cli.ts");
+const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: "global-jr", JR_HOME: join(sandbox.path, "home"),
   HOME: sandbox.path, USERPROFILE: sandbox.path, TEMP: sandbox.path, TMP: sandbox.path, TMPDIR: sandbox.path,

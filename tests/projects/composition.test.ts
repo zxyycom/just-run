@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { loadProject, loadProjectRequest } from "../../src/project.ts";
-import { expand } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
-import { createScheduler } from "../../src/scheduler.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { loadProject, loadProjectRequest } from "../../plugins/project/loader.ts";
+import { expand } from "../../plugins/dsl/request.ts";
+import { createRuntime } from "../../packages/runtime/core/runtime.ts";
+import { createScheduler } from "../../packages/runtime/scheduling/scheduler.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function project(t: TestContext) {

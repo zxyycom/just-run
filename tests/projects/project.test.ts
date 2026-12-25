@@ -4,15 +4,15 @@ import { existsSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { listProject, loadProject, runComposition } from "../../src/project.ts";
-import { queryEntries } from "../../src/discovery.ts";
-import { inspectProject } from "../../src/manifest.ts";
+import { listProject, loadProject, runComposition } from "../../plugins/project/loader.ts";
+import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { inspectProject } from "../../plugins/project/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function cli(invoked: "jr" | "global-jr", dir: string, ...args: string[]): Promise<unknown> {
   const home = process.env.JR_HOME;
   assert(home);
-  const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../../src/cli.ts"), ...args], {
+  const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../../plugins/just-run/cli.ts"), ...args], {
     cwd: dir, timeout: 15_000, windowsHide: true, env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: invoked, JR_HOME: home, HOME: home, USERPROFILE: home,
     },

@@ -5,12 +5,12 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { connect } from "../../src/client.ts";
-import { object, type Json } from "../../src/model.ts";
-import { loadProject } from "../../src/project.ts";
-import { expand } from "../../src/request.ts";
-import { createRuntime } from "../../src/runtime.ts";
-import { serve } from "../../src/server.ts";
+import { connect } from "../../plugins/just-run/service/client.ts";
+import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { loadProject } from "../../plugins/project/loader.ts";
+import { expand } from "../../plugins/dsl/request.ts";
+import { createRuntime } from "../../packages/runtime/core/runtime.ts";
+import { serve } from "../../plugins/just-run/service/server.ts";
 import { listen, loopback } from "../support/loopback.ts";
 
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-service-client-"));

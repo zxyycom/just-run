@@ -1,11 +1,12 @@
 import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
-import { regularFile } from "../../src/artifact-store.ts";
-import { commandDescription, globalDefinition } from "../../src/discovery.ts";
-import { projectFile } from "../../src/environment.ts";
-import { hasOwnCommands, readProjectDefinition } from "../../src/manifest.ts";
-import type { Json } from "../../src/model.ts";
-import { listProjectSettings, type Entry } from "../../src/project.ts";
+import { regularFile } from "../install/artifact-store.ts";
+import { globalDefinition } from "../install/cache.ts";
+import { commandDescription } from "../just-run/project/discovery.ts";
+import { projectFile } from "../just-run/environment.ts";
+import { hasOwnCommands, readProjectDefinition } from "../project/manifest.ts";
+import type { Json } from "../../packages/runtime/core/model.ts";
+import { listProjectSettings, type Entry } from "../project/loader.ts";
 import { commandOrigin } from "../cli/tree.ts";
 import { identifySettings, inlineSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
 

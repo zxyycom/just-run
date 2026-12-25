@@ -1,10 +1,10 @@
 import { commandInvocation } from "../cli/invocation.ts";
 import { commandText, describeCommand, type Declaration } from "../cli/tree.ts";
-import { entryInfo } from "../../src/config.ts";
-import type { Pin } from "../../src/install-release.ts";
-import type { ProjectDefinition } from "../../src/manifest.ts";
-import type { Json } from "../../src/model.ts";
-import type { Entry as ProjectEntry } from "../../src/project.ts";
+import { entryInfo } from "../project/config.ts";
+import type { Pin } from "../install/release.ts";
+import type { ProjectDefinition } from "../project/manifest.ts";
+import type { Json } from "../../packages/runtime/core/model.ts";
+import type { Entry as ProjectEntry } from "../project/loader.ts";
 
 // 源中只有发行清单；不读取制品，不把外置 Schema 当成本地路径。
 export function publishedEntries(pin: Pin) {

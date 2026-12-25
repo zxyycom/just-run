@@ -5,11 +5,11 @@ import { stringify } from "yaml";
 import { compile } from "../plugins/build/compile.ts";
 import { builderRuntime } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
-import { bindingOptions, entryInfo, moduleParts } from "../src/config.ts";
+import { bindingOptions, entryInfo, moduleParts } from "../plugins/project/config.ts";
 import { declarationOptions } from "../plugins/build/declaration.ts";
-import { checkSchemas } from "../src/bindings.ts";
-import { readProjectDefinition } from "../src/manifest.ts";
-import { object } from "../src/model.ts";
+import { checkSchemas } from "../packages/runtime/core/bindings.ts";
+import { readProjectDefinition } from "../plugins/project/manifest.ts";
+import { object } from "../packages/runtime/core/model.ts";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {

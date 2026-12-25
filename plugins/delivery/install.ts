@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { address, download, releaseMetadata, selectedManifest } from "../../src/install-release.ts";
+import { address, download, releaseMetadata, selectedManifest } from "../install/release.ts";
 import { deliveryPath, extractDelivery, type Identity } from "./archive.ts";
 import { checkDeliveryNode, deliveryTarget, portableFile } from "./targets.ts";
 import { discardDeliveryDirectory, installTree } from "./managed.ts";

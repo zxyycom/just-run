@@ -14,8 +14,8 @@ async function fixture(t: TestContext) {
     include: ["plugins/**/*.ts"],
   });
   await put("scripts/dev-plugins.json", ["default"]);
-  await mkdir(file("src"));
-  await copyFile(new URL("../../src/model.ts", import.meta.url), file("src/model.ts"));
+  await mkdir(file("packages/runtime/core"), { recursive: true });
+  await copyFile(new URL("../../packages/runtime/core/model.ts", import.meta.url), file("packages/runtime/core/model.ts"));
   for (const script of ["check", "gate", "docs", "dev-plugins"]) {
     const path = "scripts/" + script + ".ts";
     await copyFile(new URL("../../" + path, import.meta.url), file(path));

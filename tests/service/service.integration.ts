@@ -7,9 +7,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { asJson } from "../../src/bindings.ts";
-import { connect, openClient } from "../../src/client.ts";
-import { object } from "../../src/model.ts";
+import { asJson } from "../../packages/runtime/core/bindings.ts";
+import { connect, openClient } from "../../plugins/just-run/service/client.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { checkedOutput } from "./child-output.ts";
 import { listen as listenOnLoopback } from "../support/loopback.ts";
 
@@ -17,7 +17,7 @@ const dir = await mkdtemp(join(tmpdir(), "just-run-"));
 const file = (name: string) => join(dir, name);
 process.env.JR_HOME = file("jr-home");
 const artifact = process.argv[2];
-const entry = artifact ? file("renamed.mjs") : resolve(import.meta.dirname, "../../src/cli.ts");
+const entry = artifact ? file("renamed.mjs") : resolve(import.meta.dirname, "../../plugins/just-run/cli.ts");
 const run = promisify(execFile);
 async function cli(...args: string[]): Promise<unknown> {
   const { stdout } = await checkedOutput(run(process.execPath, ["--no-global-search-paths", entry, ...args], {

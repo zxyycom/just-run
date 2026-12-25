@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { version } from "../../plugins/build/version.ts";
-import { maxDocumentBytes } from "../../src/request.ts";
+import { maxDocumentBytes } from "../../plugins/dsl/request.ts";
 
 async function workspace(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "jr-version-test-"));

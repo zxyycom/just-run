@@ -6,12 +6,12 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtempDisposable, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr environments-"));
 const root = resolve(import.meta.dirname, "../..");
-const src = join(root, "src/cli.ts");
+const src = join(root, "plugins/just-run/cli.ts");
 const dist = join(lab.path, "dist");
 const feed = join(lab.path, "feed");
 const app = join(lab.path, "app");

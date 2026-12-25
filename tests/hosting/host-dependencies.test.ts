@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { hostedFiles } from "../../src/hosted-files.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { hostedFiles } from "../../plugins/just-run/service/state/files.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function provider(t: TestContext) {

@@ -6,9 +6,9 @@ import { copyFile, cp, mkdir, mkdtempDisposable, readFile, rename, writeFile } f
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { checkProjectExamples } from "../../plugins/declarations/examples.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { readDocument } from "../../src/config.ts";
-import { isStringArray, object } from "../../src/model.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { isStringArray, object } from "../../packages/runtime/core/model.ts";
 
 if (process.argv.length !== 4 || !process.argv[2] || !process.argv[3]) {
   throw new Error("请传入 mdpeek 发行目录和同版插件包 .tgz");
@@ -18,7 +18,7 @@ const manifest = await readDocument(join(release, "jr.yaml"));
 assert(object(manifest) && manifest.name === "mdpeek" && typeof manifest.version === "string");
 const { version } = manifest;
 const root = resolve(import.meta.dirname, "../..");
-const cli = join(root, "src/cli.ts");
+const cli = join(root, "plugins/just-run/cli.ts");
 const example = join(root, "examples/mdpeek/reader");
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr mdpeek-"));
 const app = join(tmp.path, "app");

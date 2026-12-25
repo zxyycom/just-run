@@ -1,5 +1,5 @@
-import { checkId, jobError, jobPending, openClient, type Connection, type ExecutionControl } from "../../../src/client.ts";
-import type { Context, Json } from "../../../src/model.ts";
+import { checkId, jobError, jobPending, openClient, type Connection, type ExecutionControl } from "./client.ts";
+import type { Context, Json } from "../../../packages/runtime/core/model.ts";
 
 type Target = Omit<Connection, "start">;
 type Job = Target & { id: string; wait?: boolean };

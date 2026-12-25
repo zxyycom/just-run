@@ -1,7 +1,7 @@
-import { loadConfig } from "../../../src/config.ts";
-import { executeBatch } from "../../../src/entrypoints.ts";
-import { openExecution } from "../../../src/project-entry.ts";
-import { expandRequest } from "../../../src/request.ts";
+import { loadConfig } from "../../project/config.ts";
+import { executeBatch } from "../../../packages/runtime/core/entrypoints.ts";
+import { openExecution } from "../../project/project-entry.ts";
+import { expandRequest } from "../../dsl/request.ts";
 import { readInvocation } from "../file-input.ts";
 import { command } from "../terminal.ts";
 

@@ -6,9 +6,10 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { collectBundle } from "../../plugins/delivery/bundle.ts";
 import { projectReleases } from "../../plugins/delivery/releases.ts";
-import { manageProject, selectProject } from "../../src/install.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
-import { object } from "../../src/model.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { selectProject } from "../../plugins/project/source.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const query = 'import {readFileSync} from "node:fs"; export const lookup = () => readFileSync(new URL("word", import.meta.url), "utf8");';
@@ -92,7 +93,7 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
 
   const request = await put("outside/lookup.yaml", "run: {$dict.query: apple}\n");
   const result = execFileSync(process.execPath, [
-    join(import.meta.dirname, "../../src/cli.ts"), "run", "--project", file("installed/project"), request,
+    join(import.meta.dirname, "../../plugins/just-run/cli.ts"), "run", "--project", file("installed/project"), request,
   ], {
     cwd: file("outside"), env: { ...process.env, JR_INVOKED_AS: "global-jr", PATH: "" }, encoding: "utf8", stdio: "pipe",
   });

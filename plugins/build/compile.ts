@@ -4,8 +4,8 @@ import { isBuiltin } from "node:module";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { SyntaxKind } from "typescript/unstable/ast";
-import { readDocument } from "../../src/config.ts";
-import { isStringArray, object } from "../../src/model.ts";
+import { readDocument } from "../project/config.ts";
+import { isStringArray, object } from "../../packages/runtime/core/model.ts";
 
 // Bun 的依赖表不包含变量 import/require。只检查源文件中的加载表达式，不执行作者代码。
 export async function checkLoads(file: string, moved: boolean) {

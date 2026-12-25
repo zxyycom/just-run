@@ -4,7 +4,7 @@
 
 ## Context
 
-- [管理插件](../../plugins/just-run/project/jr.yaml)已公开 `projectInfo`、`pluginInfo` 和 `inspect` 等只读动作。[查询实现](../../src/discovery.ts)选择依赖和制品，再用 [Declarations](../../plugins/declarations/describe.ts) 整理公开描述。
+- [管理插件](../../plugins/just-run/project/jr.yaml)已公开 `projectInfo`、`pluginInfo` 和 `inspect` 等只读动作。[查询实现](../../plugins/just-run/project/discovery.ts)选择依赖和制品，再用 [Declarations](../../plugins/declarations/describe.ts) 整理公开描述。
 - Declarations 目前由 TypeScript 模块直接调用。项目详情缺少阅读入口；[资源声明](../../docs/distribution/resources.md)可列文件、映射路径或在构建时生成内容，不能靠枚举 Markdown 推断入口。
 - [根项目](../../jr.yaml)组合管理、构建、运行、服务和设置插件。[文档脚本](../../scripts/docs.ts)从仓库级入口出发，无法判断只持有某个插件的读者能否找到其说明。
 

@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { object } from "../../src/model.ts";
-import { runPnpm, withPnpm } from "../../src/pnpm.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { runPnpm, withPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 // 复用父进程的离线环境，真正从另一个进程写同一份共享锁。
 if (process.argv[2] === "--add-member") {

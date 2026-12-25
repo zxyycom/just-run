@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
-import { createBlobs } from "../../src/blobs.ts";
-import { prepareInputs } from "../../src/inputs.ts";
+import { createBlobs } from "../../plugins/just-run/service/state/blobs.ts";
+import { prepareInputs } from "../../plugins/inputs/inputs.ts";
 
 const bytes = Buffer.concat([Buffer.alloc(160_000, 52), Buffer.from("end")]);
 const sha256 = hash("sha256", bytes);

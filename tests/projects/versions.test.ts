@@ -6,9 +6,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
-import { globalPins, manageProject } from "../../src/install.ts";
-import { object } from "../../src/model.ts";
-import { loadProject } from "../../src/project.ts";
+import { globalPins } from "../../plugins/install/cache.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { loadProject } from "../../plugins/project/loader.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const read = (path: string) => readFile(path, "utf8");
@@ -130,7 +131,7 @@ test("临时选版校验同址项目身份，允许原项目不同版本且不�
     }));
   }
   function show(version: string) {
-    const cli = join(import.meta.dirname, "../../src/cli.ts");
+    const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
     const result = spawnSync(process.execPath, [cli, "--version", "a@" + version, "a.show"], {
       cwd: dirname(app), encoding: "utf8", windowsHide: true, timeout: 15_000,
       env: { JR_HOME: home, JR_INVOKED_AS: "jr", HOME: lab.path, USERPROFILE: lab.path, SystemRoot: process.env.SystemRoot },

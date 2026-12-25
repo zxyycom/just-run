@@ -1,15 +1,15 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { asJson, checkSchemas, nested } from "../../src/bindings.ts";
-import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
-import { selectCommands } from "../../src/command-selection.ts";
-import { publicAction, type BindingSource } from "../../src/descriptions.ts";
-import { checkRuntime, isPackageRef } from "../../src/install-release.ts";
-import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
-import { object, type Binding, type Json, type Task } from "../../src/model.ts";
-import { prepareRequest } from "../../src/request.ts";
-import { commandTarget } from "../../src/structured.ts";
+import { asJson, checkSchemas, nested } from "../../packages/runtime/core/bindings.ts";
+import { bindingOptions, checkName, moduleParts, readDocument } from "../project/config.ts";
+import { selectCommands } from "../project/command-selection.ts";
+import { publicAction, type BindingSource } from "../declarations/artifact.ts";
+import { checkRuntime, isPackageRef } from "../install/release.ts";
+import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
+import { object, type Binding, type Json, type Task } from "../../packages/runtime/core/model.ts";
+import { prepareRequest } from "../dsl/request.ts";
+import { commandTarget } from "../cli/target.ts";
 import type { CommandTree } from "../cli/mounts.ts";
 
 export type EntryKind = "cli" | "actions";
@@ -56,7 +56,7 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
         const name = prefix + key;
         const ref = group === "plugins" && refs[key];
         if (ref) {
-          const { findProjectSource } = await import("../../src/install.ts");
+          const { findProjectSource } = await import("../project/source.ts");
           const source = await findProjectSource(file, key, ref);
           if (!source) {
             if (owner === project && isPackageRef(ref) && ref.optional) continue;
@@ -130,7 +130,7 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
     const known = refs.get(alias);
     if (known) return known;
     const pending = (async () => {
-      const { findProjectSource } = await import("../../src/install.ts");
+      const { findProjectSource } = await import("../project/source.ts");
       const source = await findProjectSource(owner.file, alias, owner.refs[alias]);
       return source && readProjectDefinition(source.file, source.doc);
     })();
@@ -153,7 +153,7 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
     if (choice === "omit") {
       if (!isPackageRef(ref) || !ref.optional) throw new Error(at + "：只能省略声明为 optional 的包绑定 " + alias);
       // 省略只需要实体位置来查共享来源，不展开未选择的项目声明。
-      const { findProjectSource } = await import("../../src/install.ts");
+      const { findProjectSource } = await import("../project/source.ts");
       const source = await findProjectSource(project.file, alias, ref);
       omittedSources.set(alias, source && await identity(source.file));
     } else if (!await dependency(project, alias)) {

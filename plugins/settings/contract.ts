@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import { asJson, digest } from "../../src/bindings.ts";
-import { child, isStringArray, object, pointerParts, type Json } from "../../src/model.ts";
-import { packageName } from "../../src/package-name.ts";
+import { asJson, digest } from "../../packages/runtime/core/bindings.ts";
+import { child, isStringArray, object, pointerParts, type Json } from "../../packages/runtime/core/model.ts";
+import { packageName } from "../pnpm/package-name.ts";
 import { settingsSchema } from "./schema.ts";
 
 const trusted = ["global", "user"] as const;

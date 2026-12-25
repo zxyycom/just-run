@@ -5,13 +5,13 @@ import { mkdir, mkdtempDisposable, readdir, readFile, rename, rm, stat, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
-import { authorCommand } from "../../src/build.ts";
+import { authorCommand } from "../../plugins/build/author.ts";
 import { publish } from "../../plugins/build/index.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
-import { readDocument } from "../../src/config.ts";
-import { object } from "../../src/model.ts";
-import { loadProject, runComposition, listProject } from "../../src/project.ts";
-import { serviceEntries } from "../../src/service-entry.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { loadProject, runComposition, listProject } from "../../plugins/project/loader.ts";
+import { serviceEntries } from "../../plugins/just-run/service/entry.ts";
 
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr-artifact-build-"));
 const project = join(tmp.path, "project");

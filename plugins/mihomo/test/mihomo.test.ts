@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { inspect } from "node:util";
-import { loadProject } from "../../../src/project.ts";
-import { executeBatch } from "../../../src/entrypoints.ts";
-import { expandRequest } from "../../../src/request.ts";
-import { createRuntime } from "../../../src/runtime.ts";
+import { loadProject } from "../../project/loader.ts";
+import { executeBatch } from "../../../packages/runtime/core/entrypoints.ts";
+import { expandRequest } from "../../dsl/request.ts";
+import { createRuntime } from "../../../packages/runtime/core/runtime.ts";
 import { json, offline } from "./mihomo-fixture.ts";
 
 function lab(t: TestContext) {

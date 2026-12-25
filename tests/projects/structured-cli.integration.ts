@@ -5,12 +5,12 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr structured-"));
 const root = join(import.meta.dirname, "../..");
-const src = join(root, "src/cli.ts");
+const src = join(root, "plugins/just-run/cli.ts");
 const standalone = join(temp.path, "tools.mjs");
 const payload = { profile: "inside", $ref: "#/literal" };
 const env = {

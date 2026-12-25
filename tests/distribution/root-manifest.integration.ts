@@ -5,7 +5,7 @@ import { cp, mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } fr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -19,7 +19,8 @@ const env = {
 await mkdir(project);
 await mkdir(app);
 for (const path of [
-  "src", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
+  "plugins/inputs", "plugins/install", "plugins/pnpm", "plugins/project",
+  "plugins/native-process", "plugins/document-review", "scripts/docs.ts", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
   "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts", "README.md", "plugins/README.md", "docs", "examples",
   "plugins/events", "plugins/time", "plugins/settings", "plugins/delivery",
   "clients/python", "clients/rust", "packages/runtime", "packages/settings/package.json",
@@ -70,7 +71,7 @@ await writeFile(join(app, "jr.yaml"), "exports: {cli: {run: {module: ./own.mjs, 
 await writeFile(join(app, "own.mjs"), 'console.log("local command");');
 await writeFile(join(app, "echo.mjs"), "export default text => text;");
 await writeFile(join(app, "config.yaml"), "plugins: {configured: ./echo.mjs}");
-const src = join(project, "src/cli.ts");
+const src = join(project, "plugins/just-run/cli.ts");
 const out = join(lab.path, "dist");
 const globalSource = command(src, "global-jr");
 const skill = await readFile(join(project, "skills/just-run/SKILL.md"), "utf8");

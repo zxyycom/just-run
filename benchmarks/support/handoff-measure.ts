@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { deserialize, serialize } from "node:v8";
 import { Worker } from "node:worker_threads";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 import { sum } from "./handoff-worker.ts";
 
 const report = (row: object) => console.log(JSON.stringify(row));

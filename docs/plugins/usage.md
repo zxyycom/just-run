@@ -55,7 +55,7 @@
 
 1. 为每个依赖选稳定、非空、无首尾空白的非秘密名称。同一运行时按名称共享计数和停发状态。
 2. 新外发前用 `await ctx.faults.wait(name, ctx.signal)` 等待放行。异步准备后，紧邻发送前再用 `ctx.faults.stopped(name)` 检查全部所需依赖；若已停发，回到等待步骤。
-3. 按回包顺序同步调用 `ctx.faults.observe(name, reason)`，传入[固定原因](../../src/model.ts)（`unknown`、`site-offline`、`account-unpaid`、`credential-invalid` 或 `upload-offline`），或用 `null` 打断连续计数。
+3. 按回包顺序同步调用 `ctx.faults.observe(name, reason)`，传入[固定原因](../../packages/runtime/core/model.ts)（`unknown`、`site-offline`、`account-unpaid`、`credential-invalid` 或 `upload-offline`），或用 `null` 打断连续计数。
 
    若请求可能跨越停发和恢复，插件须区分外发轮次。旧轮次回包只用于结算原单，不再调用 `observe`。
 

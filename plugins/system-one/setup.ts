@@ -4,9 +4,9 @@ import { lstat, mkdir, mkdtempDisposable, readdir, readFile, rename, rm, writeFi
 import { join } from "node:path";
 import { root } from "../../scripts/dev-plugins.ts";
 import { preparePlugin } from "../../scripts/setup-development.ts";
-import { checkDirectory } from "../../src/artifact-store.ts";
-import { absent } from "../../src/install-sources.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { checkDirectory } from "../install/artifact-store.ts";
+import { absent } from "../install/sources.ts";
+import { readProjectDefinition } from "../project/manifest.ts";
 import { packPlugin } from "../build/package.ts";
 
 // 只替换本脚本生成、之后未被手工改过的目录。记录空目录，拒绝链接及其它特殊文件。

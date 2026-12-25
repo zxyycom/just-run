@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
-import { claimStdin, type Stdin } from "../../src/input-source.ts";
-import { isStringArray, type CliContext, type Json } from "../../src/model.ts";
+import { claimStdin, type Stdin } from "../inputs/source.ts";
+import { isStringArray, type CliContext, type Json } from "../../packages/runtime/core/model.ts";
 import {
   commandLine, execute, failure, option, optionHelp, record, success, validate,
   type Input, type Option, type Output, type Parameters, type Terminal,

@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { cp, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readDocument } from "../../src/config.ts";
-import { object } from "../../src/model.ts";
+import { readDocument } from "../../plugins/project/config.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 if (!process.argv[2]) throw new Error("请传入 decision-records 0.2.8 可执行文件");
 const program = resolve(process.argv[2]);
@@ -42,7 +42,7 @@ async function compare(args: string[], code: number, sample?: string) {
   assert(object(expected));
   const request = join(cwd, sample ?? "query.json");
   if (!sample) await writeFile(request, JSON.stringify({ run: { $records: args } }));
-  const jr = run(process.execPath, [join(root, "src/cli.ts"), "run", request]);
+  const jr = run(process.execPath, [join(root, "plugins/just-run/cli.ts"), "run", request]);
   assert.equal(jr.status, code, jr.stderr);
   if (code === 0) {
     assert.equal(jr.stderr, direct.stderr);

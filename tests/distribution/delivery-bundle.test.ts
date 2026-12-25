@@ -10,9 +10,9 @@ import { extractArchive, extractDelivery } from "../../plugins/delivery/archive.
 import { main } from "../../plugins/delivery/install.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { prepareNode } from "../../plugins/delivery/pnpm.ts";
-import { marker } from "../../src/descriptions.ts";
-import { manageProject } from "../../src/install.ts";
-import { readProjectDefinition } from "../../src/manifest.ts";
+import { marker } from "../../plugins/declarations/artifact.ts";
+import { manageProject } from "../../plugins/install/install.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const source = "export default () => 'ok';\n";

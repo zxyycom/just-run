@@ -1,0 +1,99 @@
+import { lstat, realpath } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { regularFile } from "../install/artifact-store.ts";
+import { readDocument, text } from "../project/config.ts";
+import { absent } from "../install/sources.ts";
+import { object } from "../../packages/runtime/core/model.ts";
+import { packageName } from "./package-name.ts";
+
+export async function packageDependencies(directory: string): Promise<Map<string, string>> {
+  const file = join(directory, "package.json");
+  const result = new Map<string, string>();
+  if (!await regularFile(file)) return result;
+  const doc = await readDocument(file);
+  if (!object(doc)) throw new Error(file + "：需要包清单对象");
+  for (const key of ["peerDependencies", "devDependencies", "dependencies", "optionalDependencies"]) {
+    const group = doc[key];
+    if (group === undefined) continue;
+    const at = file + " " + key;
+    if (!object(group)) throw new Error(at + "：需要对象");
+    for (const [name, value] of Object.entries(group)) {
+      result.set(packageName(name, at), text(value, at + "." + name));
+    }
+  }
+  return result;
+}
+
+// 同一次打包可复用各声明目录的依赖表；实际链接和包身份仍逐个检查。
+export type PackageTables = Map<string, ReadonlyMap<string, string>>;
+
+function brokenLink(path: string) {
+  return new Error(path + "：依赖链接已失效，请检查源码目录并运行 global-jr install --project .");
+}
+
+function packageNotInstalled(projectFile: string, name: string) {
+  return new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+}
+
+// 不走包的 main 或 exports：纯清单包可以没有 JS 入口，也不必导出 package.json。
+async function findPackage(projectFile: string, name: string, usage: "node" | "binding", tables?: PackageTables) {
+  packageName(name, projectFile + " package");
+  const base = await realpath(dirname(resolve(projectFile)));
+  let dependencies = tables?.get(base);
+  if (!dependencies) {
+    dependencies = await packageDependencies(base);
+    tables?.set(base, dependencies);
+  }
+  if (!dependencies.has(name)) throw new Error(join(base, "package.json") + "：未声明直接依赖 " + name);
+
+  // 普通 Node 导入（含 peer）可用同级包。JR 动作只认提供方自身安装的依赖，
+  // 以及 pnpm 的 .pnpm/<单元>/node_modules 内为该提供方准备的同级链接。
+  const parent = dirname(base);
+  const modules = basename(parent).startsWith("@") ? dirname(parent) : parent;
+  const locations = [join(base, "node_modules")];
+  if (basename(modules) === "node_modules" && (usage === "node" || basename(dirname(dirname(modules))) === ".pnpm")) {
+    locations.push(modules);
+  }
+  for (const location of locations) {
+    const path = join(location, name);
+    if (!await lstat(path).catch(absent)) {
+      // ENOENT 也可能来自上级断链，不能把损坏的依赖目录当成缺包。
+      const containing = dirname(path);
+      for (const directory of containing === location ? [location] : [location, containing]) {
+        const info = await lstat(directory).catch(absent);
+        if (info?.isSymbolicLink() && !await realpath(directory).catch(absent)) throw brokenLink(directory);
+        if (info && !info.isDirectory() && !info.isSymbolicLink()) throw new Error(directory + "：需要依赖目录");
+      }
+      continue;
+    }
+    const root = await realpath(path).catch(absent);
+    if (!root) throw brokenLink(path);
+    const file = join(root, "package.json");
+    if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 缺少包清单");
+    const pkg = await readDocument(file);
+    if (!object(pkg) || pkg.name !== name) throw new Error(file + "：包名与直接依赖 " + name + " 不符");
+    return { root, packageVersion: typeof pkg.version === "string" ? pkg.version : undefined };
+  }
+  return undefined;
+}
+
+export async function resolvePackage(projectFile: string, name: string, tables?: PackageTables) {
+  const found = await findPackage(projectFile, name, "node", tables);
+  if (!found) throw packageNotInstalled(projectFile, name);
+  return found;
+}
+
+export async function findPackageProject(projectFile: string, name: string, tables?: PackageTables) {
+  const found = await findPackage(projectFile, name, "binding", tables);
+  if (!found) return undefined;
+  const { root, packageVersion } = found;
+  const file = join(root, "jr.yaml");
+  if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 没有 JR 项目清单");
+  return { file, packageVersion };
+}
+
+export async function resolvePackageProject(projectFile: string, name: string, tables?: PackageTables) {
+  const found = await findPackageProject(projectFile, name, tables);
+  if (!found) throw packageNotInstalled(projectFile, name);
+  return found;
+}

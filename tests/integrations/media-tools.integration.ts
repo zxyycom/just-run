@@ -5,7 +5,7 @@ import { mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { openProject } from "../../packages/runtime/project.ts";
-import { object } from "../../src/model.ts";
+import { object } from "../../packages/runtime/core/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "media tools-"));
 process.env.JR_HOME = join(lab.path, "home");

@@ -1,14 +1,14 @@
 import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
-import { regularFile } from "../paths/index.ts";
-import { globalDefinition } from "../project/cache.ts";
-import { commandDescription } from "../manager/discovery.ts";
-import { projectFile } from "../manager/target.ts";
-import { hasOwnCommands, readProjectDefinition } from "../project/manifest.ts";
-import type { Json } from "../contracts/model.ts";
-import { listProjectSettings, type Entry } from "../project/loader.ts";
-import { commandOrigin } from "../cli/tree.ts";
-import { identifySettings, inlineSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
+import { regularFile } from "@just-run/paths";
+import { globalDefinition } from "@just-run/project/cache";
+import { commandDescription } from "./discovery.ts";
+import { projectFile } from "./target.ts";
+import { hasOwnCommands, readProjectDefinition } from "@just-run/project";
+import type { Json } from "@just-run/contracts";
+import { listProjectSettings, type Entry } from "@just-run/project/load";
+import { commandOrigin } from "@just-run/cli/tree";
+import { identifySettings, inlineSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";
 
 type Cli = Extract<Entry, { kind: "cli" }>;
 type Provider = { id: string; source: SettingsSource; location: string; names: Set<string> };

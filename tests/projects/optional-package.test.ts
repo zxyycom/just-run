@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { listSettings, findSettings } from "../../plugins/settings/discovery.ts";
+import { listSettings, findSettings } from "../../plugins/manager/settings-discovery.ts";
 import { executeBatch } from "../../plugins/execution/index.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { prepareProject } from "../../plugins/service/state/project.ts";

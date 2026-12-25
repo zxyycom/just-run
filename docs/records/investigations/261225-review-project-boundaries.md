@@ -71,7 +71,7 @@ CLI、Declarations、Launcher、管理、本地执行和构建各自的审阅结
 ## 需要继续区分的边界
 
 1. **共享实现**：[分层后的基础能力](../../development/guide.md#按职责定位实现)有各自的入口。
-   例如 [Settings 的发现逻辑](../../../plugins/settings/discovery.ts)按相对路径使用管理插件，独立 Node 入口另行打包验证。调度内核按独立子模块核对。
+   例如调查时 Settings 按相对路径使用管理插件；此后[设置发现](../../../plugins/manager/settings-discovery.ts)归管理插件，独立 Node 入口另行打包验证。调度内核按独立子模块核对。
 2. **未声明的开发入口**：[System One 准备脚本](../../../plugins/extensions/system-one/setup.ts)依赖根脚本和其他插件实现。
    只从它的清单出发看不到这条路径。[启动测量](../../../benchmarks/cli-startup.ts)按位置找 JR 源码，也是有意依赖仓库的场景。
 3. **交付验证**：对照[安装版工具](../../../tests/distribution/tool-actions.integration.ts)和[独立 CLI](../../../tests/distribution/cli-plugin.integration.ts)。

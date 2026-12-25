@@ -117,7 +117,8 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
   CLI 处理[终端结果](../../plugins/cli/terminal.ts)，输入插件负责[读取请求](../../plugins/inputs/invocation.ts)。
 - [扩展插件](../../plugins/README.md)的源码集中在 `plugins/extensions/`。项目声明决定交付范围，[资源映射](../../scripts/resources.ts)决定安装路径。
 - [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)，读取[发行契约](../../plugins/project/release.ts)和[本地锁与缓存](../../plugins/project/cache.ts)。
-  [Declarations](../../plugins/declarations/README.md)描述项目、公开入口和清单引用，[Settings](../../plugins/settings/README.md)负责取值。
+  [Declarations](../../plugins/declarations/README.md)描述项目、公开入口和清单引用。
+  [管理命令](../../plugins/manager/settings.yaml)从项目发现设置，[Settings](../../plugins/settings/README.md)负责取值。
 - [构建项目](../../plugins/build/jr.yaml)处理作者命令和交付选择。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
 
 同仓源码包用 `package.json` 的 `exports` 指定可导入的入口。例如[服务](../../plugins/service/package.json)用 `link:` 声明对[路径检查](../../plugins/paths/package.json)的依赖，从 `@just-run/paths` 导入。

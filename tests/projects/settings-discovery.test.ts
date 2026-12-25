@@ -7,7 +7,7 @@ import { descriptionBlock } from "../../plugins/build/descriptions.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { commandTree } from "../../plugins/project/loader.ts";
-import { findSettings, listSettings, sharedSettingsDeclarations } from "../../plugins/settings/discovery.ts";
+import { findSettings, listSettings, sharedSettingsDeclarations } from "../../plugins/manager/settings-discovery.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const image = { id: "@fixture/image", fields: { quality: 80 } };

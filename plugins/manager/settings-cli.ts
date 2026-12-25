@@ -1,8 +1,9 @@
-import { failure } from "../cli/command.ts";
-import { command, json, terminal } from "../cli/terminal.ts";
-import type { Scope } from "./contract.ts";
-import { findSettings, listSettings, sharedSettingsDeclarations } from "./discovery.ts";
-import { createSettings, createSharedSettings } from "./index.ts";
+import { failure } from "@just-run/cli";
+import { command, json, terminal } from "@just-run/cli/terminal";
+import { findSettings, listSettings, sharedSettingsDeclarations } from "./settings-discovery.ts";
+import { createSettings, createSharedSettings } from "@just-run/settings";
+
+type Scope = Parameters<ReturnType<typeof createSettings>["init"]>[0];
 
 type Project = { project?: string };
 type Target = Project & { name?: string; profile?: string; shared?: boolean };

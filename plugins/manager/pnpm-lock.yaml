@@ -29,3 +29,6 @@ importers:
       '@just-run/project':
         specifier: link:../project
         version: link:../project
+      '@just-run/settings':
+        specifier: link:../settings
+        version: link:../settings

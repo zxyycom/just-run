@@ -16,6 +16,7 @@
     "@just-run/declarations": "link:../declarations",
     "@just-run/install": "link:../install",
     "@just-run/paths": "link:../paths",
-    "@just-run/project": "link:../project"
+    "@just-run/project": "link:../project",
+    "@just-run/settings": "link:../settings"
   }
 }

@@ -1,5 +1,5 @@
 import { invocation as active, launcher, quoteArg } from "@just-run/cli/invocation";
-import { globalDefinition } from "@just-run/install/cache";
+import { globalDefinition } from "@just-run/project/cache";
 import { hasOwnCommands, readProjectDefinition } from "@just-run/project";
 import { commandTree, runStructuredCommand } from "@just-run/project/load";
 import { projectFile } from "@just-run/manager/target";
@@ -17,7 +17,7 @@ export async function start(
     if (environment !== "nearest" && environment !== "global") {
       throw new Error("启动参数 environment 需要 nearest 或 global");
     }
-    writeTerminal(await runEnvironment(process.argv.slice(2), environment, defaultCommand, defaultCommand.defaultCli));
+    writeTerminal(await runEnvironment(process.argv.slice(2), environment, defaultCommand, defaultCommand.defaultCli, process.argv[1]));
   } catch (error) {
     writeTerminal(failed(error));
   }
@@ -27,11 +27,11 @@ export async function start(
 // 恢复前也不应该为分派 install 而先去加载尚未安装的依赖。
 export async function runEnvironment(
   args: string[], environment: "nearest" | "global", defaultCommand: (args: string[]) => Promise<Terminal>,
-  defaultCli?: string,
+  defaultCli?: string, launcherEntry?: string,
 ): Promise<Terminal> {
   const file = environment === "global" ? undefined : await projectFile();
   const projectLauncher = environment === "global" && defaultCli ? quoteArg(defaultCli) : undefined;
-  return active.run({ file, projectLauncher }, async () => {
+  return active.run({ file, projectLauncher, launcherEntry }, async () => {
     const project = file ? await readProjectDefinition(file) : await globalDefinition();
     if (!project || (!file && !hasOwnCommands(project))) return defaultCommand(args);
     if (project.defaultCli) {

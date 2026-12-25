@@ -1,9 +1,11 @@
+import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { globalManifest } from "@just-run/install/cache";
+import { globalManifest } from "@just-run/project/cache";
 import { queryEntries } from "./discovery.ts";
 import { invokeDependency, invokeProject } from "./dispatch.ts";
 import { projectFile, projectLauncher } from "./target.ts";
+import { invocation } from "@just-run/cli/invocation";
+import { readDescription } from "@just-run/declarations/artifact";
 import { manageProject } from "@just-run/install";
 import { inspectProject } from "@just-run/project";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
@@ -24,14 +26,22 @@ function targetFile({ project, global }: { project?: unknown; global?: unknown }
   return global === true ? undefined : projectFile(project, allowNode);
 }
 
-// 随版动作使用自己的入口和同版资源；普通 CLI 的资源仍由 pnpm 适配层从启动制品定位。
-function managementHost() {
+// 固定制品不携带作者构建器；随版动作使用同版启动器与资源。
+declare const __JR_FIXED_MINI__: true;
+async function managementHost(operation: ManagementOperation) {
   const configured = (import.meta as ImportMeta & { jrLauncher?: unknown }).jrLauncher;
-  if (typeof configured === "string") return { launcherEntry: configured, resources: dirname(configured) };
-  return {
-    launcherEntry: import.meta.url.endsWith(".ts")
-      ? fileURLToPath(new URL("../../jr.ts", import.meta.url)) : process.argv[1],
-  };
+  const launcherEntry = typeof configured === "string" ? configured : invocation.getStore()?.launcherEntry;
+  let resources = typeof configured === "string" ? dirname(configured) : undefined;
+  if (!resources && launcherEntry && (operation === "install" || operation === "add")) {
+    const description = await readDescription(launcherEntry, "global-jr", []);
+    if (description?.project === "just-run" && description.resources.includes("packages/bundled.json")) {
+      resources = dirname(await realpath(launcherEntry));
+    }
+  }
+  const buildAuthor = typeof __JR_FIXED_MINI__ === "undefined"
+    ? async (file: string, dist: string, feed: string) => (await import("@just-run/build/author")).buildAuthor(file, dist, feed)
+    : undefined;
+  return { launcherEntry, resources, buildAuthor };
 }
 
 const managementFields = {
@@ -52,13 +62,13 @@ function management(operation: ManagementOperation, defaultTarget: "explicit" | 
     const { project, global, target, source, latest, frozenLockfile } = fields(input, operation, allowed);
     if (linkOnly) {
       if (global !== undefined && global !== true) throw new Error(operation + " 只作用于全局环境");
-      return manageProject(operation, { target }, managementHost());
+      return manageProject(operation, { target }, await managementHost(operation));
     }
     if (defaultTarget === "explicit" && project === undefined && global === undefined) {
       throw new Error("写入需要指定 project 或 global: true");
     }
     const file = await targetFile({ project, global }, operation !== "use");
-    return manageProject(operation, { target, source, latest, frozenLockfile }, { ...managementHost(), projectFile: file });
+    return manageProject(operation, { target, source, latest, frozenLockfile }, { ...await managementHost(operation), projectFile: file });
   };
 }
 

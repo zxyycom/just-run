@@ -9,7 +9,7 @@ import { prepareProject } from "../../plugins/service/state/project.ts";
 import { projectRef } from "../../plugins/project/references.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import type { Binding } from "../../plugins/contracts/model.ts";
-import { findPackageProject, resolvePackageProject } from "../../plugins/pnpm/package-project.ts";
+import { findPackageProject, resolvePackageProject } from "../../plugins/project/packages.ts";
 import { listProject, projectExecution, runAuthorRequest, runStructuredCommand } from "../../plugins/project/loader.ts";
 import { expandRequest } from "../../plugins/dsl/request.ts";
 import { projectWorkspace } from "../support/workspace.ts";

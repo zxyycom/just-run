@@ -76,7 +76,7 @@ export async function configureInstance(name: string, listen: string, autoStart:
 
 // 只在锁内确认拒连后解析已启用的发行锁。只读校验这一个制品，不安装、不查 PATH。
 async function globalHost(config: string) {
-  const { directory, globalPins, materializeArtifact } = await import("@just-run/install/cache");
+  const { directory, globalPins, materializeArtifact } = await import("@just-run/project/cache");
   try {
     const candidates = Object.values(await globalPins()).filter(pin => pin.exports.cli?.["global-jr"]);
     const [pin] = candidates;

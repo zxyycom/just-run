@@ -1,11 +1,11 @@
 import { dirname, join } from "node:path";
 import { absent } from "@just-run/paths";
-import { document, exactVersion, type Pin } from "../install/release.ts";
+import { document, exactVersion, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
 import { isPackageRef, type NamedProject, type ProjectRef } from "./references.ts";
 import { readProjectDefinition } from "./manifest.ts";
-import { findPackageProject, resolvePackageProject } from "../pnpm/package-project.ts";
-import { cachedVersion, compatible, identity, localized, managementCommand, matches, materialize, readLock } from "../install/cache.ts";
+import { findPackageProject, resolvePackageProject } from "./packages.ts";
+import { cachedVersion, compatible, identity, localized, managementCommand, matches, materialize, readLock } from "./cache.ts";
 
 export type ResolvedProject =
   | { file: string; doc: Awaited<ReturnType<typeof document>>; packageVersion?: string; pin?: never; origin?: never }

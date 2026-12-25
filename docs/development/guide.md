@@ -111,10 +111,12 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
   [调度适配](../../plugins/execution/scheduling/scheduler.ts)调用独立内核。
 - 根目录的 [JR 应用](../../jr.yaml)直接组合插件，提供 [check 和 skill](../../jr-actions.ts)。
   [源码入口](../../jr.ts)交给 [Launcher](../../plugins/launcher/source.ts) 读取 `buildRuntime`，与独立制品共用[环境选择](../../plugins/launcher/start.ts)。
-- [管理插件](../../plugins/manager/jr.yaml)选择[目标项目](../../plugins/manager/target.ts)，负责[命令分派](../../plugins/manager/dispatch.ts)、查询、[安装](../../plugins/install/install.ts)和命令部署。
+- [管理插件](../../plugins/manager/jr.yaml)选择[目标项目](../../plugins/manager/target.ts)，负责[命令分派](../../plugins/manager/dispatch.ts)和查询。
+  [安装插件](../../plugins/install/install.ts)维护依赖与命令部署；安装作者目录时，管理插件提供[构建与本地发行](../../plugins/build/author.ts)。
+  直接调用 `manageProject` 的宿主按需传入 `buildAuthor`、随版资源目录 `resources` 或[命令链接的启动入口](../installation/commands.md#管理独立命令)。
   CLI 处理[终端结果](../../plugins/cli/terminal.ts)，输入插件负责[读取请求](../../plugins/inputs/invocation.ts)。
 - [扩展插件](../../plugins/README.md)的源码集中在 `plugins/extensions/`。项目声明决定交付范围，[资源映射](../../scripts/resources.ts)决定安装路径。
-- [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)。
+- [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)，读取[发行契约](../../plugins/project/release.ts)和[本地锁与缓存](../../plugins/project/cache.ts)。
   [Declarations](../../plugins/declarations/README.md)描述项目、公开入口和清单引用，[Settings](../../plugins/settings/README.md)负责取值。
 - [构建项目](../../plugins/build/jr.yaml)处理作者命令和交付选择。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
 

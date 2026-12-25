@@ -1,2 +1,2 @@
 name: jr-pnpm
-description: 解析插件包、选择 pnpm 并准备项目依赖
+description: 选择 pnpm 并按项目清单与锁文件准备依赖

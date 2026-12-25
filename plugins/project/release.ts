@@ -3,9 +3,9 @@ import { address } from "@just-run/paths/location";
 import { isDeviceName } from "@just-run/paths";
 import semver from "semver";
 import { asJson } from "@just-run/contracts/bindings";
-import { entryInfo, exampleFields, expandManifest, moduleParts } from "../project/config.ts";
+import { entryInfo, exampleFields, expandManifest, moduleParts } from "./config.ts";
 import { checkName, text, object, readQuotas, type Json, type Quotas } from "@just-run/contracts";
-import { defaultActionName, dependencies, projectName } from "../project/references.ts";
+import { defaultActionName, dependencies, projectName } from "./references.ts";
 import { parseRequest } from "@just-run/dsl/request";
 
 type ModuleEntry = string | { module: string; [key: string]: unknown };

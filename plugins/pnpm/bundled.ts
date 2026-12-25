@@ -1,17 +1,16 @@
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtempDisposable, readFile, realpath, rmdir, stat, unlink } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtempDisposable, readFile, rmdir, stat, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
-import { readDescription } from "../declarations/artifact.ts";
 import { readText, replace } from "@just-run/paths/text";
 import { object } from "@just-run/contracts";
-import { packageName } from "../project/package-name.ts";
+import { packageName } from "@just-run/project/package-name";
 import type { pnpmProject } from "./state.ts";
 
 type Bundle = { name: string; version: string; directory: string };
@@ -32,16 +31,6 @@ export function bundledPath(digest: string) {
 
 export function bundledDigest(path: string) {
   return path.startsWith(bundleDirectory + "/") ? /^([a-f0-9]{64})\.tgz$/.exec(path.slice(bundleDirectory.length + 1))?.[1] : undefined;
-}
-
-// 随版来源由启动制品的描述声明，不取决于此模块在打包前位于哪里。
-async function bundledRoot() {
-  const entry = process.argv[1];
-  const file = entry && await realpath(entry).catch(absent);
-  if (!file) return;
-  // 源码入口、独立工具和其他 Node 宿主可能没有 global-jr 描述。
-  const description = await readDescription(file, "global-jr", []).catch(() => undefined);
-  if (description?.project === "just-run" && description.resources.includes(catalogPath)) return dirname(file);
 }
 
 async function catalog(root: string): Promise<Bundle[]> {
@@ -147,9 +136,7 @@ export async function prepareBundled(
   project: Project, operation: "install" | "add" | "update" | "remove", target: string | undefined,
   frozen: boolean, root: string | undefined, pnpm: PnpmSources,
 ) {
-  if (frozen || operation !== "install" && operation !== "add") return;
-  root ??= await bundledRoot();
-  if (!root) return;
+  if (!root || frozen || operation !== "install" && operation !== "add") return;
   const source = target && localSource(target, project.directory);
   const targetVersion = target?.indexOf("@", 1) ?? -1;
   const bundles = await catalog(root);

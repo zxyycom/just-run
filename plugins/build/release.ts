@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { fileSha256 } from "@just-run/paths/fingerprint";
-import { checkArtifactPaths, exactVersion } from "@just-run/install/release";
+import { checkArtifactPaths, exactVersion } from "@just-run/project/release";
 import { readProjectDefinition } from "@just-run/project";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { publishArtifacts } from "./index.ts";

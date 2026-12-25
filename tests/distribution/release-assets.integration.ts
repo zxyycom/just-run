@@ -10,7 +10,7 @@ import { verifyInstallation } from "../../plugins/delivery/managed.ts";
 import { fileSha256 } from "../../plugins/paths/fingerprint.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
-import { exactVersion, releaseMetadata } from "../../plugins/install/release.ts";
+import { exactVersion, releaseMetadata } from "../../plugins/project/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 const [directory, version, ...extra] = process.argv.slice(2);

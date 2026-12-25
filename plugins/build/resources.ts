@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/pr
 import { dirname, join, relative, resolve } from "node:path";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { loadModule, readDocument } from "@just-run/project/config";
-import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "@just-run/install/release";
+import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import { text, object } from "@just-run/contracts";
 import { createRuntime } from "@just-run/execution";

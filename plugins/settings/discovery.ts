@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { regularFile } from "../paths/index.ts";
-import { globalDefinition } from "../install/cache.ts";
+import { globalDefinition } from "../project/cache.ts";
 import { commandDescription } from "../manager/discovery.ts";
 import { projectFile } from "../manager/target.ts";
 import { hasOwnCommands, readProjectDefinition } from "../project/manifest.ts";

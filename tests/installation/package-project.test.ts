@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, realpath, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { projectRef } from "../../plugins/project/references.ts";
-import { resolvePackage, resolvePackageProject } from "../../plugins/pnpm/package-project.ts";
+import { resolvePackage, resolvePackageProject } from "../../plugins/project/packages.ts";
 import { listProject, loadProject, runStructuredCommand } from "../../plugins/project/loader.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";

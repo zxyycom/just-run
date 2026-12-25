@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
-import { exactVersion } from "@just-run/install/release";
+import { exactVersion } from "@just-run/project/release";
 import { packageName } from "@just-run/project/package-name";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
 import type { BundleOptions } from "@just-run/delivery";

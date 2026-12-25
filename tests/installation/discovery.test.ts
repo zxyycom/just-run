@@ -3,7 +3,7 @@ import { readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
-import { locked, releaseMetadata } from "../../plugins/install/release.ts";
+import { locked, releaseMetadata } from "../../plugins/project/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 

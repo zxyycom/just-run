@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { locked, readDeliveryDocumentation } from "@just-run/install/release";
+import { locked, readDeliveryDocumentation } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import { isStringArray, object } from "@just-run/contracts";
 

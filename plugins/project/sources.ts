@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve, win32 } from "node:path";
 import { document, release, releaseMetadata, selectedManifest, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
-import { projectName, type NamedProject } from "../project/references.ts";
+import { projectName, type NamedProject } from "./references.ts";
 import { object, text } from "@just-run/contracts";
 
 export function home() {

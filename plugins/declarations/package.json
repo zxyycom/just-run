@@ -16,7 +16,6 @@
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
-    "@just-run/install": "link:../install",
     "@just-run/project": "link:../project",
     "@just-run/settings": "link:../settings",
     "typescript": "7.0.2"

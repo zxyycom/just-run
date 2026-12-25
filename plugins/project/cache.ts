@@ -4,17 +4,16 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
 import { checkSchemas, digest } from "@just-run/contracts/bindings";
-import { bindingOptions } from "../project/config.ts";
+import { bindingOptions } from "./config.ts";
 import { exactVersion, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
 import { address, sameLocation } from "@just-run/paths/location";
-import { isPackageRef, type ProjectRef } from "../project/references.ts";
+import { isPackageRef, type ProjectRef } from "./references.ts";
 import { home, lockedLocation } from "./sources.ts";
-import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
+import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { readText, replace } from "@just-run/paths/text";
 
 export { home, materializeArtifact };
 export { sourceProjects } from "./sources.ts";
-export { inCurrentPath } from "./command-path.ts";
 
 export async function readLock(file: string): Promise<Pins> {
   const data = await readText(file);

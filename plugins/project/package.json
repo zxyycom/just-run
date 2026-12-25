@@ -6,11 +6,16 @@
     ".": "./manifest.ts",
     "./config": "./config.ts",
     "./references": "./references.ts",
+    "./packages": "./packages.ts",
     "./package-name": "./package-name.ts",
     "./commands": "./command-selection.ts",
     "./resolve": "./source.ts",
     "./load": "./loader.ts",
-    "./open": "./project-entry.ts"
+    "./open": "./project-entry.ts",
+    "./release": "./release.ts",
+    "./cache": "./cache.ts",
+    "./sources": "./sources.ts",
+    "./artifact-store": "./artifact-store.ts"
   },
   "dependencies": {
     "@just-run/cli": "link:../cli",

@@ -2,32 +2,32 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
-import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
+import { ArtifactChecks, materializeArtifact } from "@just-run/project/artifact-store";
 import { checkSchemas, digest } from "@just-run/contracts/bindings";
-import { moduleParts } from "../project/config.ts";
+import { moduleParts } from "@just-run/project/config";
 import {
   checkRuntime, commandName, document, exactVersion, locked, manifestLocation, release, type Pin,
   type Pins,
-} from "./release.ts";
+} from "@just-run/project/release";
 import { address, sameLocation } from "@just-run/paths/location";
-import { isPackageRef, isProjectSource, projectName, type NamedProject, type ProjectRef } from "../project/references.ts";
-import { home, namedRelease } from "./sources.ts";
-import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
+import { isPackageRef, isProjectSource, projectName, type NamedProject, type ProjectRef } from "@just-run/project/references";
+import { home, namedRelease } from "@just-run/project/sources";
+import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { projectState, saveState } from "./state.ts";
 import { readText } from "@just-run/paths/text";
-import { planPackage } from "../pnpm/install.ts";
+import { planPackage } from "./package.ts";
 import { checkName, object } from "@just-run/contracts";
-import { withPnpm } from "../pnpm/pnpm.ts";
-import { candidateCommands, listProject } from "../project/loader.ts";
-import { findProjectSource, selectProject } from "../project/source.ts";
+import { withPnpm } from "@just-run/pnpm";
+import { candidateCommands, listProject } from "@just-run/project/load";
+import { findProjectSource, selectProject } from "@just-run/project/resolve";
 import { inCurrentPath } from "./command-path.ts";
 import { commandTarget } from "@just-run/cli/target";
 import {
   cachedRevisions, checkRevision, compatible, declaredPins, directory, downloaded, globalManifest, identity, localize,
   localized, managementCommand, matches, materialize, relativePin,
-} from "./cache.ts";
+} from "@just-run/project/cache";
 
-type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string };
+type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string | undefined };
 type Commands = Map<string, Target>;
 
 function commands(pins: Pins): Commands {
@@ -54,6 +54,7 @@ async function launcher(name: string, target: Target) {
   if ("entry" in target) {
     // 源码和包每次都由固定的 JR 入口重新分派，既不依赖 PATH 中的 global-jr，也不递归调用短命令。
     const { entry, alias } = target;
+    if (!entry) throw new Error(name + "：链接源码或包命令需要 JR 启动入口，请传入 launcherEntry 或用 global-jr link " + name);
     if (!isAbsolute(entry) || /[\0\r\n"]/.test(entry) || !/^[\w][\w.+-]*$/.test(alias)) {
       throw new Error(name + "：无法安全链接，请检查 JR 入口路径和项目别名 " + alias);
     }
@@ -136,11 +137,10 @@ async function directRelease(file: string) {
   return localize(file, pin);
 }
 
-// 固定制品没有下一轮构建运行时。编译时裁掉作者构建分支，实例读取发行锁无需携带构建器。
-declare const __JR_FIXED_MINI__: true;
+export type AuthorBuild = (file: string, dist: string, feed: string) => Promise<{ version: string; manifest: string }>;
 
 // 只有显式目录允许构建。锁指向不可变的本机发行清单，更新和补件无需再信任作者目录。
-async function installAuthor(dir: string, consumer: string, state: Awaited<ReturnType<typeof projectState>>, old: Pins) {
+async function installAuthor(dir: string, consumer: string, state: Awaited<ReturnType<typeof projectState>>, old: Pins, buildAuthor: AuthorBuild) {
   const author = await realpath(dir);
   if (author === await realpath(home()).catch(absent)) throw new Error("请把 JR_HOME 设在作者目录之外，避免覆盖项目锁");
   const file = join(author, "jr.yaml");
@@ -166,9 +166,7 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
   const feed = join(temp.path, "feed");
   let published;
   try {
-    const { build, publish } = await import("../build/index.ts");
-    const { directory } = await build({ file, args: [join(temp.path, "dist")] });
-    published = await publish({ file, args: [directory, feed] });
+    published = await buildAuthor(file, join(temp.path, "dist"), feed);
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : "构建失败";
     throw new Error(file + "：内置构建或发布失败：" + reason +
@@ -299,7 +297,7 @@ async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Comm
     if (global) {
       for (const name of names) {
         if (global.has(name)) throw new Error("本机命令重名：" + name + "，请检查 " + alias + " 的公开入口");
-        global.set(name, { entry: launcherEntry ?? process.argv[1], alias, source: JSON.stringify(ref) });
+        global.set(name, { entry: launcherEntry, alias, source: JSON.stringify(ref) });
       }
     }
     const exported = entries.filter(item => item.kind === "action").map(item => item.name);
@@ -336,7 +334,7 @@ async function manageLink(command: "link" | "unlink", target?: string, launcherE
 }
 
 async function fetchTarget(
-  target: string, source: string | undefined, file: string, state: Awaited<ReturnType<typeof projectState>>, old: Pins, use: boolean,
+  target: string, source: string | undefined, file: string, state: Awaited<ReturnType<typeof projectState>>, old: Pins, use: boolean, buildAuthor?: AuthorBuild,
 ) {
   const { refs } = state;
   if (isProjectSource(target) || /[\\/:]/.test(target) || target.startsWith(".")) {
@@ -354,7 +352,7 @@ async function fetchTarget(
     const author = isAbsolute(location) && (await lstat(location).catch(absent))?.isDirectory();
     let pin: Pin;
     if (!author) pin = await directRelease(location);
-    else if (typeof __JR_FIXED_MINI__ === "undefined") pin = await installAuthor(location, file, state, old);
+    else if (buildAuthor) pin = await installAuthor(location, file, state, old, buildAuthor);
     else throw new Error("从作者目录安装需要带构建运行时的 global-jr");
     const alias = projectName(pin.name, "name");
     const current = Object.hasOwn(old, alias) ? old[alias] : undefined;
@@ -486,9 +484,9 @@ function managementInput(command: Operation, args: Partial<Record<keyof Input, u
 
 export async function manageProject(
   command: Operation, args: Partial<Record<keyof Input, unknown>>,
-  location: string | { projectFile?: string; resources?: string; launcherEntry?: string } = {},
+  location: string | { projectFile?: string; resources?: string; launcherEntry?: string; buildAuthor?: AuthorBuild } = {},
 ) {
-  const { projectFile, resources, launcherEntry } = typeof location === "string" ? { projectFile: location } : location;
+  const { projectFile, resources, launcherEntry, buildAuthor } = typeof location === "string" ? { projectFile: location } : location;
   const input = managementInput(command, args);
   const { target, source, latest, frozenLockfile } = input;
   if ((command === "link" || command === "unlink") && projectFile !== undefined) {
@@ -528,7 +526,7 @@ export async function manageProject(
   }
 
   if (target && !pnpm && (command === "install" || command === "use")) {
-    const { alias, pin, ref } = await fetchTarget(target, source, file, state, old, command === "use");
+    const { alias, pin, ref } = await fetchTarget(target, source, file, state, old, command === "use", buildAuthor);
     checkName(alias, "plugins." + alias);
     const existing = state.refs[alias];
     const bindPath = command === "use" && typeof ref === "string" && !Object.hasOwn(old, alias);

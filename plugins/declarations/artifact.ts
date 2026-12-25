@@ -4,7 +4,7 @@ import { commandOrigin, type Declaration } from "@just-run/cli/tree";
 import type { SettingsSource } from "./settings.ts";
 import { asJson } from "@just-run/contracts/bindings";
 import { exampleFields } from "@just-run/project/config";
-import { checkArtifactPaths } from "@just-run/install/release";
+import { checkArtifactPaths } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import { text, isStringArray, object } from "@just-run/contracts";
 import { maxDocumentBytes } from "@just-run/dsl/request";

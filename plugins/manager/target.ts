@@ -2,7 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { absent } from "@just-run/paths";
 import { invocation as active, launcher } from "@just-run/cli/invocation";
-import { home } from "@just-run/install/cache";
+import { home } from "@just-run/project/cache";
 import { sameLocation } from "@just-run/paths/location";
 import { findProject } from "@just-run/project";
 

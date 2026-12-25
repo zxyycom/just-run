@@ -5,11 +5,11 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, rename, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { authorCommand } from "../../plugins/build/author.ts";
+import { authorCommand, buildAuthor } from "../../plugins/build/author.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
-import { release } from "../../plugins/install/release.ts";
+import { release } from "../../plugins/project/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr resources-"));
@@ -43,7 +43,7 @@ await write("resources.yaml", mapping);
 
 // 列表里的 YAML 原样交付。目录安装走内置构建，仍应保留相对路径。
 await declare(["./README.md", "./docs/", "./resources.yaml"]);
-const installed = await manageProject("install", { target: root });
+const installed = await manageProject("install", { target: root }, { buildAuthor });
 assert("projects" in installed);
 const folder = dirname(installed.projects[0]);
 assert.equal(await read(folder, "README.md"), guide);
@@ -131,7 +131,7 @@ assert.deepEqual(await documentation(), { status: "unknown" });
 // 受信作者目录的内置构建也执行一次。用独立缓存，避免干扰后面的发行版损坏检查。
 await unlink(join(root, "prepared"));
 process.env.JR_HOME = at("author-home");
-const author = await manageProject("install", { target: root });
+const author = await manageProject("install", { target: root }, { buildAuthor });
 assert("projects" in author);
 assert.equal(await read(dirname(author.projects[0]), "README.md"), project.version);
 process.env.JR_HOME = at("offline-home");

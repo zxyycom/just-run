@@ -8,7 +8,7 @@ import { readDocument } from "@just-run/project/config";
 import type { ProjectDefinition } from "@just-run/project";
 import { isStringArray, object } from "@just-run/contracts";
 import { packageName } from "@just-run/project/package-name";
-import { resolvePackage } from "@just-run/pnpm/resolve";
+import { resolvePackage } from "@just-run/project/packages";
 
 // 入口不能靠 URL 查询参数隔离：子模块仍复用原路径，延迟读取的文件也会跟着变化。
 // 只复制当前动作的导入及声明资源，不能把同目录的宿主状态、其他动作或开发文件算进来。

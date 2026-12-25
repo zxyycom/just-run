@@ -26,9 +26,6 @@ importers:
       '@just-run/execution':
         specifier: link:../execution
         version: link:../execution
-      '@just-run/install':
-        specifier: link:../install
-        version: link:../install
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths

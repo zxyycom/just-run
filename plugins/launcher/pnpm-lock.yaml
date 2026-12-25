@@ -14,9 +14,6 @@ importers:
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
-      '@just-run/install':
-        specifier: link:../install
-        version: link:../install
       '@just-run/manager':
         specifier: link:../manager
         version: link:../manager

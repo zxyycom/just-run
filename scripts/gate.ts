@@ -39,7 +39,7 @@ const domains = {
   ],
   relations: [...hostInputs, "tests/support/{trace,workspace}.ts"],
   scheduling: [...hostInputs, "plugins/project/**", "tests/support/{host,workspace}.ts"],
-  service: [...projectInputs, "plugins/install/release.ts", "plugins/service/**", "plugins/{events,time}/**"],
+  service: [...projectInputs, "plugins/service/**", "plugins/{events,time}/**"],
   installation: [
     ...projectInputs, ...installInputs, "plugins/build/jr.yaml",
     "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/workspace.ts",

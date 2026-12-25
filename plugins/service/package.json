@@ -15,9 +15,7 @@
     "@just-run/dsl": "link:../dsl",
     "@just-run/execution": "link:../execution",
     "@just-run/inputs": "link:../inputs",
-    "@just-run/install": "link:../install",
     "@just-run/paths": "link:../paths",
-    "@just-run/pnpm": "link:../pnpm",
     "@just-run/project": "link:../project",
     "typescript": "7.0.2"
   }

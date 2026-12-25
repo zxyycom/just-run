@@ -1,4 +1,4 @@
-import type { DeliveryDocumentation } from "@just-run/install/release";
+import type { DeliveryDocumentation } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "@just-run/declarations/artifact";
 import { object } from "@just-run/contracts";

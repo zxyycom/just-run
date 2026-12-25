@@ -11,7 +11,7 @@ import { bindingOptions, entryInfo, loadModule, moduleParts, readDocument } from
 import { deployment } from "./deployment.ts";
 import { executeAction, executeBatch, type DeclaredBinding } from "@just-run/execution";
 import { findProjectSource, type ResolvedProject } from "./source.ts";
-import { checkRuntime, type Pins } from "../install/release.ts";
+import { checkRuntime, type Pins } from "./release.ts";
 import { sameLocation } from "@just-run/paths/location";
 import { isPackageRef, type ProjectRef } from "./references.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";

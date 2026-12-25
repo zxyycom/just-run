@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { directory, globalPins } from "../../plugins/install/cache.ts";
+import { directory, globalPins } from "../../plugins/project/cache.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 
 // 通过实际安装入口在调用方创建的临时 JR_HOME 启用一份离线发行清单。

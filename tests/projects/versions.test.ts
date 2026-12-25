@@ -6,7 +6,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
-import { globalPins } from "../../plugins/install/cache.ts";
+import { globalPins } from "../../plugins/project/cache.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { loadProject } from "../../plugins/project/loader.ts";

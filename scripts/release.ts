@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { absent, checkDirectory } from "../plugins/paths/index.ts";
 import { authorCommand } from "../plugins/build/author.ts";
-import { exactVersion } from "../plugins/install/release.ts";
+import { exactVersion } from "../plugins/project/release.ts";
 import { isStringArray, object, type Context, type Json } from "../plugins/contracts/model.ts";
 
 const usage = "用法：bun run release <新输出目录> [vX.Y.Z] | --check-version | --set-version <X.Y.Z>";

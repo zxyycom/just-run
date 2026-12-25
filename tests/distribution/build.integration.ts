@@ -6,7 +6,7 @@ import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readDocument } from "../../plugins/project/config.ts";
-import { release } from "../../plugins/install/release.ts";
+import { release } from "../../plugins/project/release.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
 
 const root = resolve(import.meta.dirname, "../..");

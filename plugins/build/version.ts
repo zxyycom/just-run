@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:p
 import { randomUUID } from "node:crypto";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
-import { exactVersion } from "@just-run/install/release";
+import { exactVersion } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import { isStringArray, plainObject } from "@just-run/contracts";
 import { packageName } from "@just-run/project/package-name";

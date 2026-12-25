@@ -1,8 +1,14 @@
 import { dirname, join } from "node:path";
 import { executeArtifact, parseArtifact } from "./artifact.ts";
-import { publish } from "./index.ts";
+import { build, publish } from "./index.ts";
 import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { runAuthorRequest } from "@just-run/project/load";
+
+// 安装作者目录只使用内置构建和本地发行；不分派项目的同名请求。
+export async function buildAuthor(file: string, dist: string, feed: string) {
+  const { directory } = await build({ file, args: [dist] });
+  return publish({ file, args: [directory, feed] });
+}
 
 function declaredRequest({ commands, file }: ProjectDefinition, command: string) {
   if (!Object.hasOwn(commands, command)) return;

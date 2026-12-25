@@ -4,16 +4,16 @@
   "type": "module",
   "exports": {
     ".": "./install.ts",
-    "./release": "./release.ts",
-    "./cache": "./cache.ts",
-    "./state": "./state.ts"
+    "./state": "./state.ts",
+    "./command-path": "./command-path.ts"
   },
   "dependencies": {
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
     "@just-run/paths": "link:../paths",
-    "semver": "7.8.6",
+    "@just-run/pnpm": "link:../pnpm",
+    "@just-run/project": "link:../project",
     "yaml": "2.8.2"
   }
 }

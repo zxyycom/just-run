@@ -20,19 +20,17 @@ importers:
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths
-      semver:
-        specifier: 7.8.6
-        version: 7.8.6
+      '@just-run/pnpm':
+        specifier: link:../pnpm
+        version: link:../pnpm
+      '@just-run/project':
+        specifier: link:../project
+        version: link:../project
       yaml:
         specifier: 2.8.2
         version: 2.8.2
 
 packages:
-
-  semver@7.8.6:
-    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
-    engines: {node: '>=10'}
-    hasBin: true
 
   yaml@2.8.2:
     resolution: {integrity: sha512-mplynKqc1C2hTVYxd0PU2xQAc22TI1vShAYGksCCfxbn/dFwnHTNi1bvYsBTkhdUNtGIf5xNOg938rrSSYvS9A==}
@@ -40,7 +38,5 @@ packages:
     hasBin: true
 
 snapshots:
-
-  semver@7.8.6: {}
 
   yaml@2.8.2: {}

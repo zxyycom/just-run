@@ -11,14 +11,14 @@ import { bindingOptions, commandRuntime, entryInfo, moduleParts, readDocument, r
 import {
   checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
   readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
-} from "@just-run/install/release";
+} from "@just-run/project/release";
 import { address } from "@just-run/paths/location";
 import { dependencies, isPackageRef } from "@just-run/project/references";
 import type { BindingSource } from "@just-run/declarations/artifact";
 import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { serviceEntries } from "@just-run/service/entry";
 import { checkName, isStringArray, object, type Context, type Json } from "@just-run/contracts";
-import { resolvePackage } from "@just-run/pnpm/resolve";
+import { resolvePackage } from "@just-run/project/packages";
 import { listProject } from "@just-run/project/load";
 import { terminalMode } from "@just-run/cli/output";
 import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";

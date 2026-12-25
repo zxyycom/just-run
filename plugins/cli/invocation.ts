@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { relative, sep } from "node:path";
 
 // 独立制品和挂载的源码可能各自加载本模块；环境选址和已匹配的命令词属于同一次调用。
-type Invocation = { file?: string; projectLauncher?: string; command?: string };
+type Invocation = { file?: string; projectLauncher?: string; command?: string; launcherEntry?: string };
 const key = Symbol.for("just-run.environment");
 const shared: typeof globalThis & { [key]?: AsyncLocalStorage<Invocation> } = globalThis;
 export const invocation = shared[key] ??= new AsyncLocalStorage<Invocation>();

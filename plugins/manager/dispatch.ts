@@ -3,7 +3,7 @@ import { execute, isHelp, success, type Terminal } from "@just-run/cli";
 import { commandInvocation, invocation as active, launcher, quoteArg } from "@just-run/cli/invocation";
 import { json } from "@just-run/cli/terminal";
 import { dependencyCommands, discover } from "./discovery.ts";
-import { globalDefinition } from "@just-run/install/cache";
+import { globalDefinition } from "@just-run/project/cache";
 import { sameLocation } from "@just-run/paths/location";
 import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { runProjectRequest, runStructuredCommand, type Entry } from "@just-run/project/load";

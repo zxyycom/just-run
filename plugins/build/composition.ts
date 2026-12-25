@@ -5,7 +5,7 @@ import { checkSchemas, nested } from "@just-run/contracts/bindings";
 import { bindingOptions, localModule, moduleParts, readDocument, type CommandRuntime } from "@just-run/project/config";
 import { selectCommands } from "@just-run/project/commands";
 import { publicAction, type BindingSource } from "@just-run/declarations/artifact";
-import { checkRuntime } from "@just-run/install/release";
+import { checkRuntime } from "@just-run/project/release";
 import { isPackageRef } from "@just-run/project/references";
 import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { checkName, object, type Binding, type Json, type Task } from "@just-run/contracts";

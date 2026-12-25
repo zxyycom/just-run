@@ -1,8 +1,8 @@
 import { unlink } from "node:fs/promises";
 import { readText, replace } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
-import { isPackageRef, type ProjectRef } from "../project/references.ts";
-import { readProjectDefinition } from "../project/manifest.ts";
+import { isPackageRef, type ProjectRef } from "@just-run/project/references";
+import { readProjectDefinition } from "@just-run/project";
 import { object } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/request";
 

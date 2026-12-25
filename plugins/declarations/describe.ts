@@ -1,7 +1,7 @@
 import { commandInvocation } from "@just-run/cli/invocation";
 import { commandText, describeCommand, type Declaration } from "@just-run/cli/tree";
 import { entryInfo } from "@just-run/project/config";
-import type { Pin } from "@just-run/install/release";
+import type { Pin } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import type { Json } from "@just-run/contracts";
 import type { Entry as ProjectEntry } from "@just-run/project/load";

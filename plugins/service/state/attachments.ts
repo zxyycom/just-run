@@ -9,7 +9,7 @@ import { moduleParts } from "@just-run/project/config";
 import { archiveId, isDigest, publishFile, restoreArchive, saveArchive } from "./archive.ts";
 import { prepareProject } from "./project.ts";
 import { selectProject } from "@just-run/project/resolve";
-import { checkRuntime } from "@just-run/install/release";
+import { checkRuntime } from "@just-run/project/release";
 import { type ProjectRef } from "@just-run/project/references";
 import { readProjectDefinition } from "@just-run/project";
 import { checkName, text, isStringArray, object, type Binding, type Quotas } from "@just-run/contracts";

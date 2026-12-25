@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readFile, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { manageProject } from "../../plugins/install/install.ts";
 import { findProjectSource } from "../../plugins/project/source.ts";
 import { add, install, link, pluginInfo, pluginList, projectInfo, projectList, remove, setup, unlink, update } from "../../plugins/manager/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -55,7 +56,10 @@ test("全局接入、创建链接与撤销分别生效", async t => {
     await assert.rejects(link(input), /project|全局环境/);
   }
   await assert.rejects(stat(path), { code: "ENOENT" });
-  const linked = await link({ target: "hello" });
+  await assert.rejects(link({ target: "hello" }), /JR 启动入口/);
+  await assert.rejects(manageProject("link", { target: "hello" }), /JR 启动入口/);
+  await assert.rejects(stat(path), { code: "ENOENT" });
+  const linked = await manageProject("link", { target: "hello" }, { launcherEntry: cli });
   assert.partialDeepStrictEqual(linked, { file: path });
   const invoked = spawnSync(windows ? process.env.ComSpec! : path,
     windows ? ["/d", "/c", path] : [], { encoding: "utf8", timeout: 45_000, env: { ...process.env, JR_HOME: home } });
@@ -80,8 +84,13 @@ test("接手命令名只撤销该旧链接；更新原依赖才撤销剩余旧�
   await put("old/jr.yaml", { name: "old-tool", exports: { cli: { hello: "./hello.mjs", goodbye: "./hello.mjs" } } });
   await put("old/hello.mjs", 'console.log("hello");');
   await add({ target: file("old"), global: true });
-  await link({ target: "hello" });
-  await link({ target: "goodbye" });
+  const direct = globalCli(home, "link", "hello");
+  assert.equal(direct.status, 0, direct.stderr);
+  assert((await stat(launcher(home, "hello"))).isFile());
+  await put("caller/jr.yaml", { plugins: { manager: join(import.meta.dirname, "../../plugins/manager/jr.yaml") } });
+  const request = await put("link.json", { run: { "$manager.link": { target: "goodbye" } } });
+  const composed = globalCli(home, "run", "--project", file("caller"), request);
+  assert.equal(composed.status, 0, composed.stderr);
   const untouched = launcher(home, "goodbye");
   const before = await readFile(untouched);
   await put("old/jr.yaml", { name: "old-tool", exports: {} });

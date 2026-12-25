@@ -9,7 +9,7 @@ import { object } from "../../../contracts/model.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "mihomo-"));
 const at = (file: string) => join(lab.path, file);
 const root = resolve(import.meta.dirname, "../../../..");
-const cli = join(root, "jr.ts");
+const cli = join(root, "plugins/launcher/main.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, GOMAXPROCS: "2",
   JR_INVOKED_AS: "global-jr", JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,

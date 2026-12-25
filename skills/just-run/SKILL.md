@@ -32,7 +32,7 @@ global-jr check
 
 下文两个命令都改用 `node $jrEntry`，其余参数照写。代替 `global-jr` 前设 `$env:JR_INVOKED_AS = 'global-jr'`，先试 `node $jrEntry check`。代替 `jr` 前改设为 `'jr'`。
 
-`global-jr skill` 输出内嵌原文。若 `check` 返回 `readme`，下文随版路径从该文件所在目录查。只有单文件时，基础示例可直接照做；其他命令逐级加 `--help`，需要示例目录、客户端或部署规范时取同版完整发行版。
+`global-jr skill` 输出本版原文。若 `check` 返回 `readme`，下文随版路径从该文件所在目录查。只有单文件时，基础示例可直接照做；其他命令逐级加 `--help`，需要示例目录、客户端或部署规范时取同版完整发行版。
 
 ### 查动作和命令来源
 
@@ -219,7 +219,7 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 交付前在受信作者项目核对 `jr.yaml` 的 `commands`、输出目录和写入许可；构建可能执行代码。
 
-需要组合动作或重新挂载命令树时查 `global-jr pack --help`；独立运行查 `build --help`；离线安装查 `bundle --help`。
+需要组合动作或重新挂载命令树时查 `global-jr pack --help`；独立运行查 `global-jr build --help`；离线安装查 `global-jr bundle --help`。
 
 按随版 `docs/distribution/build.md` 和 `docs/distribution/package.md` 核对依赖与制品，排除凭据、用户设置和任务状态，再在独立使用方复测入口与资源。
 
@@ -227,7 +227,7 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 Node.js 24.18+ ESM 项目可另装配套 `@just-run/runtime`。受信清单用 `@just-run/runtime/project` 的 `openProject("./jr.yaml")`；用后关闭实例。
 
-应用内调用和示例见随版 `packages/runtime/README.md`，管理实例见 `packages/runtime/lifecycle.md`。
+应用内调用和实例管理见随版 `packages/runtime/README.md`、`packages/runtime/lifecycle.md`；源码中对应目录为 `plugins/runtime/`。
 
 用 `@just-run/runtime/service` 的 `connectService` 连接；具名实例可能按配置启动。保存目标和唯一 `id`，用 `call` 等结果或 `submit` 取回执；中断后在原服务 `query(id)` 查原号。
 

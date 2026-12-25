@@ -17,7 +17,7 @@ const projectInputs = [
   "plugins/runtime/**", "plugins/cli/**", "plugins/inputs/invocation.ts",
 ];
 const installInputs = [
-  "plugins/{install,pnpm,declarations}/**", "plugins/{local,manager}/**", "jr.ts", "jr-actions.ts", "markdown.d.ts", "jr.yaml",
+  "plugins/{install,pnpm,declarations}/**", "plugins/{local,manager}/**", "jr.yaml",
 ];
 const hostInputs = [
   ...runtimeInputs, "plugins/service/**", "plugins/{events,time}/**",
@@ -155,7 +155,7 @@ async function main() {
   const shared = [
     "scripts/gate.ts", "scripts/check.ts", "scripts/dev-plugins.ts", "scripts/dev-plugins.json", "package.json", "pnpm-lock.yaml", "tsconfig.json",
     "vendor/scheduler-core", "vendor/scheduler-core/**",
-    "jr.ts", "jr-actions.ts", "markdown.d.ts", "plugins/launcher/**",
+    "plugins/launcher/**", "skills/just-run/**", "tests/support/launcher.ts",
   ];
   const regions: Record<string, ProjectChangeFlagRegion> = {};
   for (const [name, inputs] of Object.entries(domains)) {

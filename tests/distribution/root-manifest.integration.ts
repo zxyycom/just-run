@@ -8,6 +8,7 @@ import { parse, stringify } from "yaml";
 import { object } from "../../plugins/contracts/model.ts";
 import { relativeWithin } from "../../plugins/paths/index.ts";
 import { helpExamples } from "../support/help.ts";
+import { sourceLauncher } from "../support/launcher.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr manifest-"));
@@ -20,9 +21,9 @@ const env = {
 await mkdir(project);
 await mkdir(app);
 for (const path of [
-  "jr.ts", "jr-actions.ts", "markdown.d.ts", "package.json", "tsconfig.json", "requests", "plugins", "vendor/scheduler-core/src",
+  "package.json", "tsconfig.json", "requests", "plugins", "vendor/scheduler-core/src",
   "scripts",
-  "README.md", "skills/just-run/SKILL.md", "docs", "examples", "clients",
+  "README.md", "skills/just-run", "docs", "examples", "clients",
 ]) {
   await cp(join(root, path), join(project, path), {
     recursive: true, filter: source => source !== join(root, "plugins/extensions")
@@ -51,9 +52,9 @@ for (const dir of manifests) {
   }
 }
 
-function command(entry: string, name?: string) {
+function command(entry: string, name?: string, home = env.JR_HOME) {
   return (cwd: string, ...args: string[]) => execFileSync(process.execPath, [entry, ...args], {
-    cwd, env: name ? { ...env, JR_INVOKED_AS: name } : env,
+    cwd, env: { ...env, JR_HOME: home, JR_INVOKED_AS: name },
     encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,
   }).trim();
 }
@@ -94,7 +95,7 @@ await writeFile(join(app, "jr.yaml"), "exports: {cli: {run: {module: ./own.mjs, 
 await writeFile(join(app, "own.mjs"), 'console.log("local command");');
 await writeFile(join(app, "echo.mjs"), "export default text => text;");
 await writeFile(join(app, "config.yaml"), "plugins: {configured: ./echo.mjs}");
-const src = join(project, "jr.ts");
+const src = join(project, relative(root, sourceLauncher));
 const out = join(lab.path, "dist");
 const globalSource = command(src, "global-jr");
 const skill = await readFile(join(project, "skills/just-run/SKILL.md"), "utf8");
@@ -105,13 +106,22 @@ await rename(join(out, "just-run.min.mjs"), renamed);
 const pkg: unknown = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
 assert(object(pkg) && object(pkg.engines) && typeof pkg.engines.node === "string");
 const { engines } = pkg;
+const customHome = join(lab.path, "custom");
+// 自定义全局命令只接管全局环境，最近项目仍有自己的同名命令。
+await mkdir(customHome, { recursive: true });
+await writeFile(join(customHome, "jr.yaml"), "exports: {cli: {run: ./global.mjs}}");
+await writeFile(join(customHome, "global.mjs"), 'console.log("global command");');
 for (const file of [src, renamed]) {
   const nearest = command(file);
   const global = command(file, "global-jr");
-  assert.partialDeepStrictEqual(JSON.parse(global(app, "check")), {
+  const environment = JSON.parse(global(app, "check"));
+  assert.equal(environment.readme, file === src ? join(project, "README.md") : undefined);
+  assert.partialDeepStrictEqual(environment, {
     ok: true, node: process.versions.node, required: engines.node, entry: file,
   });
-  assert.equal(nearest(app, "run"), "local command");
+  assert.equal(command(file, "global-jr", customHome)(app, "run"), "global command");
+  assert.equal(command(file, undefined, customHome)(app, "run"), "local command");
+  assert.throws(() => nearest(app, "check"), { status: 1, stderr: /check/ });
   assert.equal(global(app, "skill"), skill.trim());
   assert.match(global(app, "--help"), /Just Run/);
   // 管理动作沿用启动时选择的全局环境，显式指定目录才查询当前项目。

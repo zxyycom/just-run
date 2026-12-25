@@ -1,4 +1,5 @@
 // node tests/distribution/node-library.integration.ts [完整构建目录]：从已安装的包取值，不借用作者的源码。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } from "node:fs/promises";
@@ -12,7 +13,7 @@ await using lab = await mkdtempDisposable(join(tmpdir(), "jr node library-"));
 const at = (name: string) => join(lab.path, name);
 const project = at("source");
 const app = at("app");
-const cli = process.argv[2] ? resolve(process.argv[2], "just-run.min.mjs") : resolve(import.meta.dirname, "../../jr.ts");
+const cli = process.argv[2] ? resolve(process.argv[2], "just-run.min.mjs") : sourceLauncher;
 process.env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,
   TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),

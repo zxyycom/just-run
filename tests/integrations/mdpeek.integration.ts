@@ -1,4 +1,5 @@
 // node tests/integrations/mdpeek.integration.ts <mdpeek 发行目录> <同版插件包.tgz>
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -18,7 +19,6 @@ const manifest = await readDocument(join(release, "jr.yaml"));
 assert(object(manifest) && manifest.name === "mdpeek" && typeof manifest.version === "string");
 const { version } = manifest;
 const root = resolve(import.meta.dirname, "../..");
-const cli = join(root, "jr.ts");
 const example = join(root, "examples/mdpeek/reader");
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr mdpeek-"));
 const app = join(tmp.path, "app");

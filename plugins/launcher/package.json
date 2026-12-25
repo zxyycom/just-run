@@ -10,6 +10,7 @@
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/manager": "link:../manager",
-    "@just-run/project": "link:../project"
+    "@just-run/project": "link:../project",
+    "semver": "7.8.6"
   }
 }

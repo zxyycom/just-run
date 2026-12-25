@@ -1,4 +1,5 @@
 // node tests/distribution/plugin-package.integration.ts：只用本地压缩包、临时项目和隔离的 pnpm 存储。
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -10,7 +11,6 @@ import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr packages-"));
 const at = (path: string) => join(lab.path, path);
-const cli = join(import.meta.dirname, "../../jr.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: at("home"), HOME: lab.path, USERPROFILE: lab.path,
   TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),

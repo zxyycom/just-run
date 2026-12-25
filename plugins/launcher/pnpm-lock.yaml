@@ -20,3 +20,17 @@ importers:
       '@just-run/project':
         specifier: link:../project
         version: link:../project
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
+
+packages:
+
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
+    engines: {node: '>=10'}
+    hasBin: true
+
+snapshots:
+
+  semver@7.8.6: {}

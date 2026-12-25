@@ -1,4 +1,5 @@
 // 本地源码、pnpm 插件包与 JR 发行制品选择同一服务入口。只用临时离线存储。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtempDisposable, rename, writeFile } from "node:fs/promises";
@@ -10,7 +11,7 @@ import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-project-delivery-"));
 const at = (path: string) => join(lab.path, path);
-const cli = resolve(process.argv[2] ?? join(import.meta.dirname, "../../jr.ts"));
+const cli = process.argv[2] ? resolve(process.argv[2]) : sourceLauncher;
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
   TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, HOME: lab.path, USERPROFILE: lab.path,

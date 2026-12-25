@@ -5,7 +5,7 @@ import type { ReviewResult } from "../plugins/extensions/document-review/review.
 import type { Documentation } from "@just-run/declarations/documentation";
 
 // build 可以是源码项目名；入口发现和页面检查都只排除生成物、外部依赖和本地状态。
-const projectTrees = "{benchmarks,clients,examples,plugins}";
+const projectTrees = "{benchmarks,clients,examples,plugins,skills}";
 const excluded = "!**/{.git,.local,node_modules,dist,target,vendor}/**";
 const markdown = "*.{[mM][dD],[mM][aA][rR][kK][dD][oO][wW][nN]}";
 export const documentationLinks = markdownLinkValidation({
@@ -14,7 +14,7 @@ export const documentationLinks = markdownLinkValidation({
     patterns: [
       markdown,
       projectTrees + "/**/" + markdown,
-      "{docs,skills/just-run,changes}/**/" + markdown,
+      "{docs,changes}/**/" + markdown,
       ".agents/skills/performance-optimization/**/" + markdown,
       excluded,
     ],

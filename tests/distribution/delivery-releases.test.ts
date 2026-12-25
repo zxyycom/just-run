@@ -1,3 +1,4 @@
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
@@ -93,7 +94,7 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
 
   const request = await put("outside/lookup.yaml", "run: {$dict.query: apple}\n");
   const result = execFileSync(process.execPath, [
-    join(import.meta.dirname, "../../jr.ts"), "run", "--project", file("installed/project"), request,
+    sourceLauncher, "run", "--project", file("installed/project"), request,
   ], {
     cwd: file("outside"), env: { ...process.env, JR_INVOKED_AS: "global-jr", PATH: "" }, encoding: "utf8", stdio: "pipe",
   });

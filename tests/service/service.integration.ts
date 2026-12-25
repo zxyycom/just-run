@@ -1,4 +1,5 @@
 // node tests/service/service.integration.ts [构建目录/just-run.min.mjs]；只对临时目录和回环端口做合成验收。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
@@ -17,7 +18,7 @@ const dir = await mkdtemp(join(tmpdir(), "just-run-"));
 const file = (name: string) => join(dir, name);
 process.env.JR_HOME = file("jr-home");
 const artifact = process.argv[2];
-const entry = artifact ? file("renamed.mjs") : resolve(import.meta.dirname, "../../jr.ts");
+const entry = artifact ? file("renamed.mjs") : sourceLauncher;
 const run = promisify(execFile);
 async function cli(...args: string[]): Promise<unknown> {
   const { stdout } = await checkedOutput(run(process.execPath, ["--no-global-search-paths", entry, ...args], {

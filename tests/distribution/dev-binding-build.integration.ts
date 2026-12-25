@@ -1,4 +1,5 @@
 // node tests/distribution/dev-binding-build.integration.ts：临时项目与本地合成依赖。
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
@@ -53,7 +54,6 @@ await assert.rejects(artifact({ target: "pack", project, out: at("bad.tgz") }), 
 await artifact({ target: "pack", project, out: at("selected.tgz"), bindings: { tool: "include" } });
 const delivered = await unpack("selected.tgz");
 assert.deepEqual({ ...delivered.plugins }, { tool: { module: "./tool.mjs" }, normal: { module: "./plain.mjs" } });
-const cli = join(import.meta.dirname, "../../jr.ts");
 const runPacked = (cwd: string) => execFileSync(process.execPath, [cli, "run", "run.yaml"], {
   cwd, env: { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: at("home") }, encoding: "utf8",
 });

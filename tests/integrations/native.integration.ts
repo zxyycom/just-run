@@ -1,4 +1,5 @@
 // node tests/integrations/native.integration.ts <decision-records 可执行文件>
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cp, mkdtempDisposable, writeFile } from "node:fs/promises";
@@ -42,7 +43,7 @@ async function compare(args: string[], code: number, sample?: string) {
   assert(object(expected));
   const request = join(cwd, sample ?? "query.json");
   if (!sample) await writeFile(request, JSON.stringify({ run: { $records: args } }));
-  const jr = run(process.execPath, [join(root, "jr.ts"), "run", request]);
+  const jr = run(process.execPath, [sourceLauncher, "run", request]);
   assert.equal(jr.status, code, jr.stderr);
   if (code === 0) {
     assert.equal(jr.stderr, direct.stderr);

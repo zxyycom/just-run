@@ -15,12 +15,12 @@
     "check": "node scripts/check.ts",
     "gate": "node scripts/gate.ts",
     "docs": "node scripts/docs.ts",
-    "boundaries": "node jr.ts boundaries",
-    "measure:startup": "node jr.ts measure-startup",
+    "boundaries": "node plugins/launcher/main.ts boundaries",
+    "measure:startup": "node plugins/launcher/main.ts measure-startup",
     "change": "node .agents/skills/change-plan/scripts/change-plan.ts",
     "decision": "./.agents/skills/decision-records/bin/decision-records --decisions-dir docs/records/decisions",
     "setup:change": "pnpm --dir .agents/skills/change-plan install --ignore-workspace --prod --frozen-lockfile --ignore-scripts --config.node-linker=isolated",
-    "just-run": "node jr.ts"
+    "just-run": "node plugins/launcher/main.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",

@@ -146,7 +146,7 @@ run:
 
 ## 单独交付与验证
 
-在插件源码目录执行 `node --test tests/*.test.mjs`。JR 源码版 `node ../../../jr.ts audio --help` 等同 `jr audio --help`，仅执行管理命令时设 `JR_INVOKED_AS=global-jr`。
+在插件源码目录执行 `node --test tests/*.test.mjs`。JR 源码版 `node ../../../plugins/launcher/main.ts audio --help` 等同 `jr audio --help`，仅执行管理命令时设 `JR_INVOKED_AS=global-jr`。
 
 - `global-jr pack ../audio-kit.tgz`：生成插件包；使用方执行 `global-jr add ../audio-kit.tgz --project .`。
 - `global-jr build ../audio-mini`：保留输出目录中的 `audio.py`，直接运行 `node ../audio-mini/audio.mjs measure measure.yaml`。两种交付均需上述本机依赖。

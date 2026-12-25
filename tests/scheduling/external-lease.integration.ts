@@ -1,3 +1,4 @@
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
@@ -46,7 +47,7 @@ function status(id: string, result: unknown) {
   return result.status;
 }
 async function compete(id: string) {
-  const cli = join(import.meta.dirname, "../../jr.ts");
+  const cli = sourceLauncher;
   const { stdout } = await run([cli, "service", "manage", "--config", config, "lease", JSON.stringify(acquire(id))]);
   return status(id, JSON.parse(stdout));
 }

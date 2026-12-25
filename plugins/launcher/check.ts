@@ -1,0 +1,19 @@
+import { statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import semver from "semver";
+import { invocation } from "@just-run/cli/invocation";
+import { command } from "@just-run/cli/terminal";
+
+export const check = command(async () => {
+  const host = invocation.getStore();
+  const required = host?.launcherOptions?.node;
+  if (typeof required !== "string") throw new Error("启动声明缺少 options.node 版本要求");
+  const node = process.versions.node;
+  if (!semver.satisfies(node, required)) throw new Error("当前 Node.js 版本 " + node + "，JR 要求 " + required);
+  const entry = resolve(host?.launcherEntry ?? process.argv[1]);
+  const root = dirname(host?.sourceManifest ?? entry);
+  const readme = join(root, "README.md");
+  const hasGuides = statSync(join(root, "skills/just-run/SKILL.md"), { throwIfNoEntry: false })?.isFile()
+    && statSync(readme, { throwIfNoEntry: false })?.isFile();
+  return { ok: true, node, required, entry, readme: hasGuides ? readme : undefined };
+});

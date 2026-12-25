@@ -45,7 +45,7 @@ Runtime 的文档由[包清单](../../plugins/runtime/package.json)的 `files` �
 
 设计取舍、命令作用域、插件调用或请求语法变化时，检查 [Just Run Skill](../../skills/just-run/SKILL.md) 是否仍能指导助手作出选择。先用已有动作完成一次任务，再只为缺少的步骤写插件。在空目录验证命令、单次与批量请求、嵌套调用和回调替换。
 
-[skill 命令](../../jr-actions.ts)在源码中读取该文件，在[独立文件](../installation/start.md#获取随版-skill)中读取构建时内嵌的原文。[`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts)（需 Bun）核对两轮构建后的输出与原文逐字一致。
+[skill 命令](../../skills/just-run/index.mjs)在源码中读取该文件，在[独立文件](../installation/start.md#获取随版-skill)中读取构建时内嵌的原文。[`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts)（需 Bun）核对两轮构建后的输出与原文逐字一致。
 
 ## 核对安装结果
 

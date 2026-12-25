@@ -1,15 +1,19 @@
+import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commandRuntime } from "@just-run/project/config";
 import { launcher } from "@just-run/cli/invocation";
 import { failed } from "@just-run/cli/terminal";
-import { readProjectDefinition } from "@just-run/project";
+import { findProject, readProjectDefinition } from "@just-run/project";
 import { object } from "@just-run/contracts";
 import { commandTree, runStructuredCommand } from "@just-run/project/load";
 import { writeTerminal } from "@just-run/cli/output";
 
 // 源码入口按导出名读取同一份启动参数。共用制品在启动时按同一名字选择参数。
-export async function startSource(manifest: string) {
+export async function startSource(manifest?: string) {
   try {
+    // 启动器所在的外层项目提供宿主；调用目录只用于选择要运行的项目。
+    manifest ??= await findProject(dirname(import.meta.dirname));
+    if (!manifest) throw new Error("启动器外层缺少宿主项目 jr.yaml");
     const project = await readProjectDefinition(manifest);
     const name = process.env.JR_INVOKED_AS || project.defaultCli;
     const runtimes = project.doc.buildRuntime;
@@ -21,7 +25,7 @@ export async function startSource(manifest: string) {
     if (runtime.start) {
       const { start } = await import(pathToFileURL(runtime.start).href);
       if (typeof start !== "function") throw new Error(runtime.start + "：缺少 start 函数");
-      const command = Object.assign(run, { defaultCli: project.defaultCli });
+      const command = Object.assign(run, { defaultCli: project.defaultCli, sourceManifest: project.file });
       if (runtime.options) await start(command, runtime.options);
       else await start(command);
     } else {

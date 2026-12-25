@@ -1,4 +1,5 @@
 // 同一份插件包，两个独立的消费项目和锁。
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
@@ -15,7 +16,6 @@ const env = {
   XDG_CONFIG_HOME: at("config"), XDG_DATA_HOME: at("data"), pnpm_config_offline: "true",
   pnpm_config_store_dir: at("store"),
 };
-const cli = join(import.meta.dirname, "../../jr.ts");
 function run(directory: string, command: string, ...args: string[]) {
   return execFileSync(process.execPath, [cli, command, ...args], {
     cwd: at(directory), encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 45_000,

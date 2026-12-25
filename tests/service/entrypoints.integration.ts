@@ -1,4 +1,5 @@
 // node tests/service/entrypoints.integration.ts [just-run.min.mjs]，只在临时目录使用离线发行源。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
@@ -13,7 +14,7 @@ await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-"));
 const home = process.env.JR_HOME = join(lab.path, "home");
 const app = join(lab.path, "app");
 await mkdir(app);
-const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../jr.ts");
+const cli = process.argv[2] ? resolve(process.argv[2]) : sourceLauncher;
 function run(command: string, ...args: string[]) {
   return promisify(execFile)(process.execPath, [cli, ...args], {
     cwd: command === "jr" ? app : lab.path, windowsHide: true, timeout: 15000,

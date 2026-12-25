@@ -1,4 +1,5 @@
 // node tests/service/entrypoints-service.integration.ts [just-run.min.mjs]。仅使用临时 JR_HOME、前台回环实例。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
@@ -17,7 +18,7 @@ import { loopback } from "../support/loopback.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-service-"));
 const home = process.env.JR_HOME = join(lab.path, "home");
-const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../jr.ts");
+const cli = process.argv[2] ? resolve(process.argv[2]) : sourceLauncher;
 const dirs = [join(lab.path, "one"), join(lab.path, "two")];
 for (const dir of dirs) {
   await mkdir(dir);

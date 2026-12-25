@@ -1,4 +1,5 @@
 // node tests/installation/manage-tools.integration.ts：只使用临时项目、本地目录包和隔离的 pnpm 存储。
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -12,7 +13,6 @@ import { helpExamples } from "../support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr tools-"));
 const at = (path: string) => join(lab.path, path);
-const cli = join(import.meta.dirname, "../../jr.ts");
 const windows = process.platform === "win32";
 const bin = at("home/bin");
 const link = (name: string) => join(bin, name + (windows ? ".cmd" : ""));

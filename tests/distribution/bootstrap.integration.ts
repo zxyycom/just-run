@@ -1,4 +1,5 @@
 // node tests/distribution/bootstrap.integration.ts <第二轮构建目录>
+import { sourceLauncher as src } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
@@ -12,7 +13,6 @@ import { helpExamples } from "../support/help.ts";
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, "../..");
 const dist = resolve(process.argv[2] ?? "dist");
-const src = join(root, "jr.ts");
 const cli = join(dist, "just-run.min.mjs");
 await using test = await mkdtempDisposable(join(tmpdir(), "jr bootstrap "));
 const home = join(test.path, "home");

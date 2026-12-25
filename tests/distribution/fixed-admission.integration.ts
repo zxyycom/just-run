@@ -1,4 +1,5 @@
 // node tests/distribution/fixed-admission.integration.ts [just-run.min.mjs]，只在临时项目构建并运行移出的单文件。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
@@ -9,7 +10,7 @@ import { build } from "../../plugins/build/index.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr fixed-"));
 const root = lab.path;
 const home = process.env.JR_HOME = join(root, "home");
-const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../jr.ts");
+const cli = process.argv[2] ? resolve(process.argv[2]) : sourceLauncher;
 const alone = join(root, "alone");
 await mkdir(alone);
 const put = (file: string, body: string) => writeFile(join(root, file), body);

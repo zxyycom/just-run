@@ -1,7 +1,7 @@
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import { createSettings } from "../../plugins/settings/index.ts";
 import { readRequests, requestReader } from "../../plugins/settings/requests.ts";
@@ -110,7 +110,7 @@ test("仅受信读取加载动作和展开请求；管理命令区分未完成�
 writeFileSync(${JSON.stringify(loaded)}, "");
 export default ({image, business}) => ({ quality: image.width + image.height + business.tasks[0] });
 `);
-  const entry = join(import.meta.dirname, "../../jr.ts");
+  const entry = sourceLauncher;
   function cli(command: string, ...args: string[]) {
     const result = spawnSync(process.execPath, [entry, "settings", command, "fixture", "--project", file("provider"), ...args], {
       cwd: file("."), encoding: "utf8", timeout: 15_000, windowsHide: true,

@@ -1,4 +1,5 @@
 // node tests/distribution/build-composition.integration.ts；仅用临时项目和 PATH 中的 Bun。
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -13,7 +14,6 @@ import { object } from "../../plugins/contracts/model.ts";
 import { listen } from "../support/loopback.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr composition-"));
-const cli = join(import.meta.dirname, "../../jr.ts");
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,

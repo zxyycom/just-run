@@ -1,2 +1,10 @@
 name: launcher
 description: JR 源码和制品的启动策略
+
+exports:
+  cli:
+    check:
+      call: ./check.ts#check
+      output: terminal
+      description: 检查 Node.js 版本，显示当前入口文件和随版 README 的路径
+      help: 在项目中用 global-jr check 检查 JR 自身的运行环境。

@@ -1,4 +1,5 @@
 // 在 Just Run 仓根目录运行：node tests/distribution/declarations.integration.ts
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtempDisposable, rename, writeFile } from "node:fs/promises";
@@ -15,7 +16,6 @@ await using sandbox = await mkdtempDisposable(join(tmpdir(), "jr declaration rel
 const app = join(sandbox.path, "consumer");
 const author = join(sandbox.path, "author");
 const sub = join(author, "sub");
-const cli = join(import.meta.dirname, "../../jr.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: "global-jr", JR_HOME: join(sandbox.path, "home"),
   HOME: sandbox.path, USERPROFILE: sandbox.path, TEMP: sandbox.path, TMP: sandbox.path, TMPDIR: sandbox.path,

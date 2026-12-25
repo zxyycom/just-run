@@ -1,3 +1,4 @@
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, readFile, stat, symlink } from "node:fs/promises";
@@ -8,7 +9,6 @@ import { findProjectSource } from "../../plugins/project/source.ts";
 import { add, install, link, pluginInfo, pluginList, projectInfo, projectList, remove, setup, unlink, update } from "../../plugins/manager/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-const cli = join(import.meta.dirname, "../../jr.ts");
 const windows = process.platform === "win32";
 const launcher = (home: string, name: string) => join(home, "bin", name + (windows ? ".cmd" : ""));
 

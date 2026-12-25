@@ -1,0 +1,9 @@
+name: just-run-skill
+description: 获取随本版 JR 分发的入门说明
+exports:
+  cli:
+    skill:
+      call: ./index.mjs
+      output: terminal
+      description: 输出随本版 JR 分发的 Just Run 入门 Skill（Markdown）
+      help: 在项目中用 global-jr skill 获取全文。可直接交给助手阅读，或保存为 just-run/SKILL.md。

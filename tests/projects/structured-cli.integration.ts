@@ -1,4 +1,5 @@
 // node tests/projects/structured-cli.integration.ts；用临时项目验证源码与单文件命令。
+import { sourceLauncher as src } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -10,7 +11,6 @@ import { helpExamples } from "../support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr structured-"));
 const root = join(import.meta.dirname, "../..");
-const src = join(root, "jr.ts");
 const standalone = join(temp.path, "tools.mjs");
 const payload = { profile: "inside", $ref: "#/literal" };
 const env = {

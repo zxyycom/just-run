@@ -1,4 +1,5 @@
 // node tests/service/events.integration.ts [完整交付目录]。用受限回环客户端上报，核对服务重启后的触发结果。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -102,7 +103,7 @@ try {
     { id: "emit", run: { "$events.emit": report } },
     { id: "observe", run: { "$events.observe": { ...report, value: { $sample: 13 } } } },
   ] }));
-  const cli = process.argv[2] ? resolve(process.argv[2], "just-run.min.mjs") : resolve(import.meta.dirname, "../../jr.ts");
+  const cli = process.argv[2] ? resolve(process.argv[2], "just-run.min.mjs") : sourceLauncher;
   const { stdout } = await checkedOutput(promisify(execFile)(process.execPath, [cli, "run", "report.json"], {
     cwd: dir.path, windowsHide: true, timeout: 15_000,
     env: { SystemRoot: process.env.SystemRoot, JR_HOME: file("home"), JR_INVOKED_AS: "global-jr",

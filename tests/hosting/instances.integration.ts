@@ -1,4 +1,5 @@
 // node tests/hosting/instances.integration.ts [just-run.min.mjs]。只在临时 JR_HOME 创建本机实例。
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
@@ -20,7 +21,7 @@ import { listen, loopback } from "../support/loopback.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr instances-"));
 const file = (...parts: string[]) => join(lab.path, ...parts);
 const home = process.env.JR_HOME = file("home");
-const entry = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../jr.ts");
+const entry = process.argv[2] ? resolve(process.argv[2]) : sourceLauncher;
 const env = {
   SystemRoot: process.env.SystemRoot, TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path, HOME: lab.path,
   USERPROFILE: lab.path, JR_HOME: home, JR_INVOKED_AS: "global-jr", JR_TEST_INVALID: randomUUID(),

@@ -1,3 +1,4 @@
+import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -41,7 +42,7 @@ async function workspace(t: TestContext) {
     return output(status, result.exitCode, result.stdout, result.stderr);
   }
   function cli(status: number, args: string[], editor?: string) {
-    const entry = join(import.meta.dirname, "../../jr.ts");
+    const entry = sourceLauncher;
     const result = spawnSync(process.execPath, [entry, "settings", ...args], {
       cwd: dir.path, encoding: "utf8", timeout: 15_000, windowsHide: true,
       env: {

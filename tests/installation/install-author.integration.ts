@@ -1,4 +1,5 @@
 // node tests/installation/install-author.integration.ts；使用 PATH 中的 Bun 和独立的本机目录。
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -9,7 +10,6 @@ import { join } from "node:path";
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr author-"));
 const home = join(temp.path, "home");
 const author = join(temp.path, "stamp");
-const cli = join(import.meta.dirname, "../../jr.ts");
 const link = join(home, "bin", process.platform === "win32" ? "stamp.cmd" : "stamp");
 const lock = () => readFile(join(home, "jr.lock"), "utf8");
 const env = {

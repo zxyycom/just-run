@@ -1,4 +1,5 @@
 // node tests/distribution/cli-plugin.integration.ts；从已安装的插件构建命令，在工具目录外对照运行。
+import { sourceLauncher as src } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cp, copyFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
@@ -9,7 +10,6 @@ import { helpExamples } from "../support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr cli-"));
 const root = join(import.meta.dirname, "../..");
-const src = join(root, "jr.ts");
 const home = join(temp.path, "home");
 const app = join(temp.path, "tools");
 const standalone = join(temp.path, "greet.mjs");

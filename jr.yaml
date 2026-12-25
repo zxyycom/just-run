@@ -5,6 +5,8 @@ description: 预览和执行可复用的请求，管理项目命令与动作
 resources: {call: ./scripts/resources.ts#prepare}
 
 plugins:
+  launcher: ./plugins/launcher/jr.yaml
+  guide: ./skills/just-run/jr.yaml
   package: ./plugins/manager/jr.yaml
   builder: ./plugins/build/jr.yaml
   local: ./plugins/local/jr.yaml
@@ -61,9 +63,9 @@ exports:
 # 两个入口共用 JR 的启动模块。使用默认构建的项目可省略 buildRuntime。
 buildRuntime:
   jr:
-    $merge: [$/defs/runtime, {options: {environment: nearest}}]
+    $merge: [$/defs/runtime, {options: {environment: nearest, node: ./package.json#/engines/node}}]
   global-jr:
-    $merge: [$/defs/runtime, {options: {environment: global}}]
+    $merge: [$/defs/runtime, {options: {environment: global, node: ./package.json#/engines/node}}]
 
 defs:
   runtime:
@@ -94,11 +96,5 @@ defs:
         - local#cli
         - service#cli
         - settings#cli
-        - check:
-            call: ./jr-actions.ts#check
-            description: 检查 Node.js 版本，显示当前入口文件和随版 README 的路径
-            help: 在项目中用 global-jr check 检查 JR 自身的运行环境。
-        - skill:
-            call: ./jr-actions.ts#skill
-            description: 输出随本版 JR 分发的 Just Run 入门 Skill（Markdown）
-            help: 在项目中用 global-jr skill 获取全文。可直接交给助手阅读，或保存为 just-run/SKILL.md。
+        - launcher#cli
+        - guide#cli

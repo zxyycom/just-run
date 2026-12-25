@@ -1,4 +1,5 @@
 // node tests/installation/environment.integration.ts：在临时目录安装 JR，核对源码和独立制品的环境选择。
+import { sourceLauncher as src } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
@@ -11,7 +12,6 @@ import { helpExamples } from "../support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr environments-"));
 const root = resolve(import.meta.dirname, "../..");
-const src = join(root, "jr.ts");
 const dist = join(lab.path, "dist");
 const feed = join(lab.path, "feed");
 const app = join(lab.path, "app");

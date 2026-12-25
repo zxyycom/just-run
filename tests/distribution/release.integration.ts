@@ -1,4 +1,5 @@
 // node tests/distribution/release.integration.ts：隔离作者目录、发行源、使用项目和本机缓存。
+import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
@@ -14,7 +15,6 @@ const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: "global-jr", JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
 };
-const cli = join(import.meta.dirname, "../../jr.ts");
 function jr(dir: string, ...args: string[]): unknown {
   return JSON.parse(execFileSync(process.execPath, [cli, ...args], {
     cwd: at(dir), env, timeout: 45_000, encoding: "utf8", windowsHide: true, stdio: "pipe",

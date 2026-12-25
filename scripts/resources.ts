@@ -28,7 +28,7 @@ const guides = [
   "docs/hosting/batches.md", "docs/hosting/batch-actions.md", "docs/hosting/executions.md",
   "docs/hosting/files.md", "docs/hosting/limits.md", "docs/hosting/management.md",
   "docs/hosting/queue.md", "docs/hosting/events.md", "docs/hosting/recovery.md",
-  "docs/service/instances.md", "docs/service/attachments.md", "docs/service/clients.md",
+  "docs/service/instances.md", "docs/service/attachments.md", "docs/service/clients.md", "docs/service/client-protocol.md",
   ...runtime.files.filter(file => file.endsWith(".md")).map(file => "plugins/runtime/" + file),
   "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
 ];

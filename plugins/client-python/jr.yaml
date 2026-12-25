@@ -1,6 +1,6 @@
 name: jr-client-python
 version: 0.1.0
-description: 定位 JR 服务的 python 客户端包
+description: 定位 JR 服务的 Python 客户端包
 resources:
   - ./README.md
   - ./pyproject.toml

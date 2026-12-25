@@ -6,13 +6,14 @@ import { appendFile, copyFile, mkdir, mkdtempDisposable, readFile, writeFile } f
 import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { connect } from "../../plugins/service/client.ts";
 import { object, type Json } from "../../plugins/contracts/model.ts";
 import { serve } from "../../plugins/service/server.ts";
 import { checkedOutput } from "./child-output.ts";
 import cases from "./clients/protocol.json" with { type: "json" };
+import { clientPackages } from "../support/client-packages.ts";
 import { listen, loopback } from "../support/loopback.ts";
 
 const source = resolve(import.meta.dirname, "../..");
@@ -34,27 +35,28 @@ async function build(cwd: string, cmd: string, ...args: string[]) {
   return result.stdout;
 }
 
-const client = (language: string) => distribution === source ? join(source, "plugins/client-" + language) : join(distribution, "clients", language);
-
 const docs = (await readFile(join(distribution, "docs/service/clients.md"), "utf8")).replaceAll("\r\n", "\n");
-function snippet(language: string) {
-  const code = docs.split("```" + language + "\n")[1]?.split("\n```")[0];
-  assert(code, "缺少 " + language + " 示例");
-  return code + "\n";
+// 按跨进程示例使用的提交号和包名取代码，前面可以有其他同语言示例。
+function snippet(language: string, marker: string) {
+  for (const [, tag, body] of docs.matchAll(/^```(\w+)[ \t]*\n([\s\S]*?)^```[ \t]*$/gm)) {
+    if (tag === language && body.includes(marker)) return body;
+  }
+  throw new Error("客户端说明缺少 " + language + " 示例：" + marker);
 }
 
 await mkdir(file("rs/src/bin"), { recursive: true });
-await mkdir(file("py/clients/python/jr_client"), { recursive: true });
-await mkdir(file("rs/clients/rust/src"), { recursive: true });
-for (const path of ["pyproject.toml", "jr_client/__init__.py", "jr_client/py.typed"]) {
-  await copyFile(join(client("python"), path), file("py/clients/python/" + path));
+for (const { language, manifest, files } of clientPackages) {
+  const client = distribution === source ? join(source, "plugins/client-" + language) : join(distribution, "clients", language);
+  const app = language === "python" ? "py" : "rs";
+  for (const path of [manifest, ...files]) {
+    const destination = join(file(app), "clients", language, path);
+    await mkdir(dirname(destination), { recursive: true });
+    await copyFile(join(client, path), destination);
+  }
 }
-for (const path of ["Cargo.toml", "Cargo.lock", "src/lib.rs"]) {
-  await copyFile(join(client("rust"), path), file("rs/clients/rust/" + path));
-}
-await writeFile(file("py/demo.py"), snippet("python"));
-await writeFile(file("rs/Cargo.toml"), snippet("toml"));
-await writeFile(file("rs/src/main.rs"), snippet("rust"));
+await writeFile(file("py/demo.py"), snippet("python", "python-quit"));
+await writeFile(file("rs/Cargo.toml"), snippet("toml", "jr-client"));
+await writeFile(file("rs/src/main.rs"), snippet("rust", "rust-quit"));
 await copyFile(join(import.meta.dirname, "clients/consume.py"), file("py/consume.py"));
 await copyFile(join(import.meta.dirname, "clients/consume.rs"), file("rs/src/bin/consume.rs"));
 await mkdir(file("rs/clients/rust/tests"));
@@ -318,7 +320,7 @@ try {
 }
 
 // 由包外应用开启特性，Cargo 会把它合并到 jr-client 依赖的同版 serde_json。
-await appendFile(file("rs/Cargo.toml"), 'serde_json = { version = "=1.0.154", features = ["arbitrary_precision"] }\n');
+await appendFile(file("rs/Cargo.toml"), '\n[dependencies.serde_json]\nversion = "=1.0.154"\nfeatures = ["arbitrary_precision"]\n');
 await build("rs", "cargo", "build", "--offline", "--bin", "consume");
 fault = undefined;
 assert.deepEqual(await consume("rs", sample, "call", "test-1", "echo", value), { result: expected });

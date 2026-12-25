@@ -6,31 +6,27 @@ import { openProject } from "../../plugins/runtime/project.ts";
 import { build, publish } from "../../plugins/build/index.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
+import { clientPackages } from "../support/client-packages.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("分别安装客户端插件，断开发行源后定位各自原生包", async t => {
-  t.mock.property(process, "env", { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot });
-  const { path, file, put, cleanup } = await projectWorkspace(t);
-  Object.assign(process.env, { HOME: path, USERPROFILE: path, JR_HOME: file("home"), TMPDIR: path, TEMP: path, TMP: path });
-  for (const [language, manifest, ...files] of [
-    ["python", "pyproject.toml", "jr_client/__init__.py", "jr_client/py.typed"],
-    ["rust", "Cargo.toml", "Cargo.lock", "src/lib.rs"],
-  ]) {
+for (const { language, manifest, files } of clientPackages) {
+  test(language + " 客户端：从源码和断开发行源后的安装目录定位原生包", async t => {
+    t.mock.property(process, "env", { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot });
+    const { path, file, put, cleanup } = await projectWorkspace(t);
+    Object.assign(process.env, { HOME: path, USERPROFILE: path, TMPDIR: path, TEMP: path, TMP: path });
     const client = resolve(import.meta.dirname, "../../plugins/client-" + language);
     const project = join(client, "jr.yaml");
-    const sourceApp = await put(language + "/source/jr.yaml", { plugins: { sdk: project } });
+    const sourceApp = await put("source/jr.yaml", { plugins: { sdk: project } });
     const sourceConsumer = await openProject(sourceApp);
-    try {
-      assert.deepEqual(await sourceConsumer.call("sdk.locate", {}), { directory: client, manifest: join(client, manifest) });
-    } finally {
-      await sourceConsumer.close();
-    }
-    await build({ file: project, args: [file(language + "/out")] }, {});
-    await publish({ file: project, args: [file(language + "/out"), file(language + "/feed")] });
+    cleanup.defer(() => sourceConsumer.close());
+    assert.deepEqual(await sourceConsumer.call("sdk.locate", {}), { directory: client, manifest: join(client, manifest) });
+
+    await build({ file: project, args: [file("out")] }, {});
+    await publish({ file: project, args: [file("out"), file("feed")] });
     const source = "../feed/jr.yaml";
-    const app = await put(language + "/app/jr.yaml", { plugins: { sdk: source } });
+    const app = await put("app/jr.yaml", { plugins: { sdk: source } });
     await manageProject("install", {}, app);
-    await rename(file(language + "/feed"), file(language + "/offline"));
+    await rename(file("feed"), file("offline"));
     const installed = dirname((await selectProject(app, "sdk", source)).file);
     const consumer = await openProject(app);
     cleanup.defer(() => consumer.close());
@@ -39,6 +35,8 @@ test("分别安装客户端插件，断开发行源后定位各自原生包", as
       assert.deepEqual(await readFile(join(installed, name)), await readFile(join(client, name)), name);
     }
     await assert.rejects(consumer.call("sdk.locate", { language }), /language/);
-    await assert.rejects(access(join(installed, language === "python" ? "Cargo.toml" : "pyproject.toml")), { code: "ENOENT" });
-  }
-});
+    for (const other of clientPackages) {
+      if (other.language !== language) await assert.rejects(access(join(installed, other.manifest)), { code: "ENOENT" });
+    }
+  });
+}

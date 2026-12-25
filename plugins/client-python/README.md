@@ -1,10 +1,13 @@
 # JR Python 客户端
 
-本目录是独立的原生包和 JR 插件。复制本目录供 pip 安装使用；调用客户端不需要 Node 或 JR。在 JR 源码或完整发行版中，连接准备和调用示例见 `docs/service/clients.md`。
+在 Python 3.11+ 的虚拟环境中，从本目录执行 `python -m pip install .`，再用 `from jr_client import Client` 导入。
+构建依赖见 [pyproject.toml](pyproject.toml)。调用时只需 Python 标准库和已运行的本机 JR 服务。
+
+完整 JR 在 `clients/python/` 提供这个包。准备服务地址、实例身份和令牌时，参见 JR 源码或完整发行版的 `docs/service/clients.md`。
 
 ## 在 JR 项目中定位
 
-在使用方 `jr.yaml` 中绑定本插件（下例为源码同级目录；完整发行版使用 `clients/python/jr.yaml`，路径按实际位置调整）：
+需要从 JR 请求取得包路径时，在使用方的 `jr.yaml` 绑定本目录的清单。例如，使用方与源码目录 `client-python/` 同级：
 
 ```yaml
 plugins:
@@ -18,8 +21,10 @@ run:
   $sdk.locate: {}
 ```
 
-动作返回包的绝对路径 `directory` 和清单绝对路径 `manifest`，不安装包或连接服务。选择语言时绑定对应插件，而非传入语言参数。
+结果中的 `directory` 指向包目录，`manifest` 指向 `pyproject.toml`，都是绝对路径。定位动作只返回路径。
 
 ## 独立交付
 
-在本目录执行 `global-jr build`（需要 Bun）和 `global-jr publish`，交付生成的整个 `feed/`。使用方将绑定改为发行清单路径，在使用方目录执行 `global-jr install --project .`，再运行上述请求。原生包交付资源在 `jr.yaml` 中逐项声明。
+1. 在插件源码目录执行 `global-jr build`（需要 Bun），再执行 `global-jr publish`。
+2. 交付整个 `feed/` 目录。使用方把 `sdk` 指向收到的 `feed/jr.yaml`。
+3. 在使用方目录执行 `global-jr install --project .`，再运行上面的定位请求。

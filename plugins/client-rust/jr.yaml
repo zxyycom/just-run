@@ -1,6 +1,6 @@
 name: jr-client-rust
 version: 0.1.0
-description: 定位 JR 服务的 rust 客户端包
+description: 定位 JR 服务的 Rust 客户端包
 resources:
   - ./README.md
   - ./Cargo.toml

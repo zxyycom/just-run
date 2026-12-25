@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { object } from "../../plugins/contracts/model.ts";
 import { readDocument } from "../../plugins/project/config.ts";
+import { clientPackages } from "../support/client-packages.ts";
 
 if (!process.argv[2]) throw new Error("请指定独占的完整构建目录");
 const dist = resolve(process.argv[2]);
@@ -105,10 +106,7 @@ async function action(name: string, input: unknown, entry = cli) {
   assert(Array.isArray(rows) && rows.length === 1 && object(rows[0]));
   return rows[0].result;
 }
-for (const [language, name, ...files] of [
-  ["python", "pyproject.toml", "jr_client/__init__.py", "jr_client/py.typed"],
-  ["rust", "Cargo.toml", "Cargo.lock", "src/lib.rs"],
-]) {
+for (const { language, manifest: name, files } of clientPackages) {
   const directory = join(installRoot, "clients", language);
   const manifest = join(directory, name);
   assert.deepEqual(await action(language + ".locate", {}), { directory, manifest });

@@ -22,13 +22,24 @@
 
 ## 打包和消费 Node 库
 
-CLI 发行版带说明和示例；给 JS/TS 应用提供 ESM 库时，准备 pnpm 11.9.0 和 Bun，单独运行 `bun run pack:runtime <新输出目录>`。把生成的 `just-run-runtime-<版本>.tgz` 交给使用方，其中含类型、示例和[调用说明](../../plugins/runtime/README.md)。
+先按[源码准备](../development/guide.md#从本仓运行)恢复依赖。按验证目标选择：
 
-运行 [`node tests/service/embed-runtime.integration.ts`](../../tests/service/embed-runtime.integration.ts) 会自行打包，在全新消费目录离线安装，运行随包示例和严格类型检查。核对三种环境、合成应用、取消、关闭和丢回执后续查。它验证本次源码打出的包；需要比较首次和重复调用时，见[性能读数](../development/performance.md#入口与重复调用)。
+- **普通 Node 库**：[`node tests/distribution/node-library.integration.ts`](../../tests/distribution/node-library.integration.ts) 对照纯模块包与混合项目，核对公开入口和严格类型消费。
+- **Runtime**：[`node tests/service/embed-runtime.integration.ts`](../../tests/service/embed-runtime.integration.ts) 自行打包，在仓库外离线安装并执行随包示例。
+  核对类型、三种环境、合成应用、取消、关闭和丢回执后续查。比较首调与重复调用见[性能读数](../development/performance.md#入口与重复调用)。
+- **Settings**：[`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts) 核对随版包的取值、类型与独立命令构建。
+
+要把 Runtime 交给 JS/TS 应用，运行 `bun run pack:runtime <新输出目录>`。
+生成的 `just-run-runtime-<版本>.tgz` 含类型、示例和[调用说明](../../plugins/runtime/README.md)。
 
 ## 跨语言续查
 
-准备 Python 3.11+（Windows 用 `python`，其他平台用 `python3`）、支持 `--python` 的 pip、venv 和已安装的[构建依赖](../../plugins/client-python/pyproject.toml)，另备支持 2024 edition 的 Rust、Cargo 和离线依赖缓存。
+- **只检查插件**：[`node --test tests/distribution/client-project.test.ts`](../../tests/distribution/client-project.test.ts) 分别构建、安装两个项目，移走发行源后核对定位结果和包文件。
+- **验证跨语言调用**：运行 [`node tests/service/clients.integration.ts`](../../tests/service/clients.integration.ts)。
+  传入完整构建目录（例如 `dist`）时，从该目录取说明、客户端包和计数示例；省略参数则从源码取。驱动和原生测试始终来自仓库。
 
-- [`node tests/service/clients.integration.ts`](../../tests/service/clients.integration.ts) 默认使用仓库的[客户端说明](../service/clients.md)与客户端文件。脚本提取首个 `python`、`toml` 和 `rust` 代码块，在临时目录离线装包、编译并用回环服务互查原单。维护示例时保留这三个代码块的可执行性。
-- [`node tests/service/clients.integration.ts dist`](../../tests/service/clients.integration.ts) 改用**完整构建目录**中的说明、客户端文件与计数示例。测试驱动及本地测试仍来自仓库；验证已安装的服务动作另跑[服务交付](service.md#用制品复跑)。
+跨语言调用需要 Python 3.11+（Windows 用 `python`，其他平台用 `python3`）、支持 `--python` 的 pip、venv 和已安装的[构建依赖](../../plugins/client-python/pyproject.toml)。
+另备支持 2024 edition 的 Rust、Cargo 和离线依赖缓存。
+
+脚本从[客户端指南](../service/clients.md)取两种语言的提交示例和应用清单，在临时目录离线装包、编译并用回环服务互查原单。
+要验证已安装的服务动作，另跑[服务交付](service.md#用制品复跑)。

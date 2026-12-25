@@ -4,6 +4,8 @@
 
 ## Context
 
+以下为实施前的观察，源码链接按移交后的归属维护。
+
 在 `e60bd92` 上用同一份本地发行源对照：声明在 `plugins` 时，按名称和清单路径安装都能写锁并调用。改到 `devPlugins` 后，安装返回成功但未写锁。作者命令按名称引用时报声明错误，按清单路径引用则再次提示安装。
 
 - [依赖收集](../../plugins/install/release.ts)只遍历 `plugins`。[项目加载](../../plugins/project/loader.ts)另用作者模式和独立的动作表处理 `devPlugins`。
@@ -33,7 +35,7 @@ plugins:
 2. **按普通规则使用。** 移除作者专用的动作表。安装、查询、设置发现、挂载和执行共用绑定。发行源走 `jr.lock`，Node 包走 pnpm；更新来源或版本时保留 `dev`。
 3. **只在交付时选择。** 作者请求仍能使用构建工具。交付副本先计算所选绑定，再收集实现和资源。选入的绑定按普通依赖交付，移除本项目的 `dev` 标记。顶层 `commands` 仍归作者。
 
-建议沿用[构建动作](../../docs/distribution/build.md#在请求中选择构建目标)的 `bindings: {review: include}`，按目标项目的直接别名选入。以下是拟议行为：
+沿用[构建动作](../../docs/distribution/build.md#在请求中选择构建目标)的 `bindings: {review: include}`，按目标项目的直接别名选入。以下为交付语义：
 
 | 目标 | 默认 | 显式选入后 |
 | --- | --- | --- |
@@ -61,5 +63,11 @@ plugins:
 
 ## Open Questions
 
-- `pack` 选入直接 Node 开发包时，交付副本如何声明运行依赖？优先验证现有包规则能否表达，源清单和源锁保持不变。
-- 如何让 CLI 和作者请求传入同一选择？先验证通过普通 `run` 调用构建动作，比较需要哪些命令行简写。
+已决：三个目标共用构建动作的 `bindings`，通过请求选择直接别名。独立入口按实际引用编入；插件包交付包内声明，外部 Node 项目包要满足生产依赖规则。离线应用可选入直接开发包，在隔离副本交给 pnpm 重算并核对保留的锁。源码和源锁不改。
+
+### 验收记录
+
+- Linux x64、Node 26.8.2，pnpm 11.9.0 离线。普通请求与作者命令均可用同一别名，显式与隐式导出、`dev` 类型、旧字段拒绝、可选包缺席和按锁恢复通过。
+- `node tests/installation/manage-tools.integration.ts` 核对安装与恢复。版本写回保留经引用或合并取得的标记，锁中只记依赖身份。
+- `node tests/distribution/dev-binding-build.integration.ts`、`package-policy.integration.ts`、`ignored-optional-delivery.integration.ts` 和 `release.integration.ts` 通过。实查打包后清单、离线安装后运行、同包多别名及被排除的必需路径。
+- 已同步[项目清单](../../docs/projects/manifest.md)、[插件包](../../docs/distribution/package.md)、[离线交付](../../docs/installation/directory.md)和[绑定决策](../../docs/records/decisions/261225-scope-dev-plugins-to-delivery.md)。

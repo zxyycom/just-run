@@ -4,6 +4,8 @@
 
 ## Context
 
+以下为实施前的观察，源码链接按移交后的归属维护。
+
 - [管理插件](../../plugins/just-run/project/jr.yaml)已公开 `projectInfo`、`pluginInfo` 和 `inspect` 等只读动作。[查询实现](../../plugins/just-run/project/discovery.ts)选择依赖和制品，再用 [Declarations](../../plugins/declarations/describe.ts) 整理公开描述。
 - Declarations 目前由 TypeScript 模块直接调用。项目详情缺少阅读入口；[资源声明](../../docs/distribution/resources.md)可列文件、映射路径或在构建时生成内容，不能靠枚举 Markdown 推断入口。
 - [根项目](../../jr.yaml)组合管理、构建、运行、服务和设置插件。[文档脚本](../../scripts/docs.ts)从仓库级入口出发，无法判断只持有某个插件的读者能否找到其说明。
@@ -19,7 +21,7 @@
 ### Intended Change
 
 1. **开放声明动作。** 为 Declarations 提供项目清单和可独立绑定的只读动作。调用方能直接指定项目清单，按需读取项目摘要和公开入口详情。复用[现有描述](../../docs/records/decisions/261218-share-examples-through-public-descriptions.md)，输出结构化值。
-2. **按项目识别阅读入口。** 暂定以清单所在目录的 `README.md` 为默认入口。先用实际项目验证，再判断是否需要显式覆盖。入口归提供方；重复挂载、命令改名或仅导出动作都不改变归属。
+2. **按项目识别阅读入口。** 以清单所在目录的 `README.md` 为默认入口。入口归提供方；重复挂载、命令改名或仅导出动作都不改变归属。
 3. **按来源解释位置。** 源码位置相对所属清单，交付位置依据构建后的资源映射。区分可打开、未提供和当前来源无法确认。只持有制品时，从制品内定位，保持[离线可读](../../docs/records/decisions/261217-deliver-offline-usage-docs.md)。
 4. **公开文档审阅动作。** 文档插件接收阅读入口、可访问文件范围和篇幅阈值，返回不可达页和篇幅提示。调用方既能提供自己的入口，也能先从 Declarations 取得入口。
 5. **固定仓库用法。** 由根项目的 `commands` 调用审阅请求。请求选择要查的项目，合并仓库和 Skill 等独立入口，传入本仓阈值。保留 `bun run docs` 作为维护者的短入口。
@@ -42,5 +44,11 @@
 
 ## Open Questions
 
-- 默认入口和现有资源映射能否覆盖非标准文件名、多个独立入口及动态生成的说明？若不足，先确定最小声明及其路径基准。
-- 对没有独立交付目录、与其他插件共用资料的项目，怎样界定本项目读者可访问的页面？用默认插件和一个独立插件对照后定案。
+已决：源码使用同目录 README；按资源实际来源保留交付映射。无法确认来源的生成内容和无记录的独立制品报告未知，不为此新增作者字段。调用方可以为审阅动作提供多个入口和独立文件范围。
+
+### 验收记录
+
+- `node --test tests/projects/descriptions.test.ts tests/projects/descriptions-delivery.test.ts tests/projects/documentation.test.ts` 覆盖双别名、无 CLI、导入即失败的业务模块、动态生成器、移动制品、旧锁、互链孤页及隔离发行源安装。
+- `tests/distribution/descriptions.integration.ts` 复验插件包和独立制品。第二轮构建的 `tool-actions.integration.ts` 从隔离安装目录调用三个 Declarations 动作，验证同版身份及入口实际可读，默认制品没有文档审阅插件。
+- `bun run docs`、`bun run docs README.md`、`bun run docs --project plugins/system-one` 和 `bun run just-run docs --project plugins/document-review` 成功。全仓可达而 System One 单项目提示一篇组合示例；此示例只在源码和完整插件包提供，保留提示。
+- 合成项目通过实际作者请求复查：全仓只报一份自链孤页，限制到插件后另报仓库首页链接的专题，补中间页链接后仅余孤页。已交接[审阅规则](../../docs/development/guides.md#审阅长度与阅读路径)、[描述动作](../../plugins/declarations/README.md)和[独立审阅动作](../../plugins/document-review/README.md)。

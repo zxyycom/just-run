@@ -4,6 +4,8 @@
 
 ## Context
 
+以下为实施前的观察，源码链接按移交后的归属维护。
+
 [根清单](../../jr.yaml)组合五个项目，并直接绑定 `check` 和 `skill`。这已经是插件组合；待解决的是提供方对根项目实现的依赖。
 
 - [管理插件](../../plugins/just-run/project/index.ts)从根级模块取得安装、查询、环境选择和 PATH 设置，还知道源码启动文件的位置。
@@ -54,4 +56,12 @@
 
 ## Open Questions
 
-项目加载同时供 Node、管理和构建使用。哪些只读操作应成为 Declarations 的公开动作，哪些属于执行时的项目加载模块？先以查询清单和执行同一动作两条路径对照，再定模块位置。
+已决：[项目加载](../../plugins/project/loader.ts)负责装配和选源，[Declarations](../../plugins/declarations/README.md)读取公开描述。安装器和加载器复用[定位](../../plugins/project/source.ts)及锁缓存。Runtime 负责本地执行；托管路由由[项目部署](../../plugins/project/deployment.ts)解释。服务实现、回执和子进程由[服务项目](../../plugins/just-run/service/jr.yaml)维护。
+
+### 验收记录
+
+- 在 Linux x64 对照 `e60bd92` 和 `22a974a`。根级 54 个原文件已移交，启动帮助只有源码命令路径变化；静态运行导入探针没有发现模块循环。打开项目无需加载管理查询或安装命令。
+- `node benchmarks/entrypoints-cost.ts` 的四组工作量一致。首次各读一次清单，带资源池时创建一次调度器。两组后续 100 次调用均无新增环境、声明读取、调度器或服务连接。此项为次数比较，不是耗时承诺。
+- 从 `git archive 22a974a` 与锁定的调度子模块导出干净源码，复用已安装的工具依赖。用 `bun run build` 和首轮制品再次构建。第二轮在项目外通过 `global-jr check`，入口与 README 均在交付目录内。
+- `tests/distribution` 下的 `root-manifest`、`bootstrap`、`tool-actions`、`project-delivery`、`service-delivery`、`delivery`、`descriptions`、`dev-binding-build`、`ignored-optional-delivery` 以及 `tests/service/embed-runtime` 的 Node 集成脚本通过。含隔离首装、双目录升级、回环实例、独立 Runtime 包及严格类型消费。
+- `bun run gate --all --plugin magpie --plugin mihomo --plugin system-one` 通过 14/14。已交接[维护指南](../../docs/development/guide.md#按职责定位实现)和[实现归属决策](../../docs/records/decisions/261225-own-jr-implementation-by-capability.md)。未改动真实安装、子模块或线上环境。

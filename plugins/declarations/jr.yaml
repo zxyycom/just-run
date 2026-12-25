@@ -3,6 +3,27 @@ description: 查询项目公开声明和阅读入口
 resources: [./README.md]
 exports:
   actions:
+    references:
+      module: ./references.ts#references
+      description: 只读列出清单展开后的声明引用
+      readOnly: true
+      schema:
+        type: object
+        properties:
+          file: {type: string, description: 项目清单绝对路径}
+        required: [file]
+        additionalProperties: false
+      resultSchema:
+        type: array
+        items:
+          type: object
+          required: [field, path, kind, phase]
+          additionalProperties: false
+          properties:
+            field: {type: string}
+            path: {type: string}
+            kind: {enum: [module, project, resource, data, package]}
+            phase: {enum: [dev, runtime, build]}
     describe:
       module: ./project.ts#describe
       description: 只读查询指定清单的项目描述、公开入口和文档

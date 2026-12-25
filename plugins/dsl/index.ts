@@ -81,12 +81,13 @@ function manifestString(value: string, site: ManifestSite, from: string) {
   return value;
 }
 
-function manifestExpansion(doc: Record<string, Json>, file?: string) {
+function manifestExpansion(doc: Record<string, Json>, file?: string, references?: Map<string, Set<string>>) {
   return createExpansion<ManifestSite>(doc, {
     label: "清单",
     descend: manifestChild,
     deferMerge: site => site === "commands",
     string: manifestString,
+    references,
     load: file ? dataFiles(file, doc) : undefined,
     // Schema 只解析整值字符串；对象本身即使只有一个 $ref 也归 JSON Schema。
     opaque: site => site === "schema",
@@ -100,13 +101,24 @@ export function commandFragment(doc: Json, pointer: string, file?: string) {
   return collect(read({ $ref: pointer }, pointer, "command"));
 }
 
-export function expandManifest(doc: Json, file?: string): Json {
+function expand(doc: Json, file?: string, files?: Map<string, Set<string>>): Json {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   const { defs, ...manifest } = doc;
-  const { read, collect, checkUnused } = manifestExpansion(doc, file);
+  const { read, collect, checkUnused } = manifestExpansion(doc, file, files);
   const result = collect(read(manifest, "", "root"));
   checkUnused("declaration");
   return result;
+}
+
+export function expandManifest(doc: Json, file?: string): Json {
+  return expand(doc, file);
+}
+
+export function manifestReferences(doc: Json, file: string) {
+  const files = new Map<string, Set<string>>();
+  const value = expand(doc, file, files);
+  if (!object(value)) throw new Error("项目清单顶层必须是对象");
+  return { value, files };
 }
 
 export default (doc: Json) => expandManifest(doc);

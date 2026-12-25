@@ -5,11 +5,20 @@ type Part = {
   value: null | boolean | number | string | Part[] | Map<string, Part>;
   atomic?: boolean;
   deferred?: boolean;
+  via?: { file: string; levels: number }[];
 };
 
 // 依赖选版前保留命令表各部分及顺序。外层再合并分组时也不能吞掉挂载。
 function pending(source: string, parts: Part[]): Part {
   return { source, value: parts, deferred: true };
+}
+
+// 对象合并可能只保留部分字段。让引用跟随各自的值；回收结果时仍指向引用处的对象。
+function distributeReferences(part: Part) {
+  if (!part.via || !(part.value instanceof Map)) return;
+  const inherited = part.via.map(({ file, levels }) => ({ file, levels: levels + 1 }));
+  for (const item of part.value.values()) (item.via ??= []).push(...inherited);
+  delete part.via;
 }
 
 // 每次引用都独立展开，可以直接合入左侧；被替换的值和它的来源一起丢弃。
@@ -20,6 +29,8 @@ export function merge(left: Part, right: Part): Part {
   }
   if (left.deferred || right.deferred) return pending(left.source, [left, right]);
   if (left.atomic || right.atomic || !(left.value instanceof Map && right.value instanceof Map)) return right;
+  if (left.via) distributeReferences(left);
+  if (right.via) distributeReferences(right);
   for (const [key, part] of right.value) {
     const prior = left.value.get(key);
     left.value.set(key, prior ? merge(prior, part) : part);
@@ -59,6 +70,7 @@ type Syntax<Site> = {
   descend(site: Site, key: string | number): Site | undefined;
   string?(value: string, site: Site, from: string): string | { ref: string };
   load?(file: string, from: string): Document;
+  references?: Map<string, Set<string>>;
   opaque?(site: Site): boolean;
   call?(site: Site, keys: string[], source: string): Site | undefined;
   deferMerge?(site: Site): boolean;
@@ -102,6 +114,9 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
         used.add(target.source.split("/", 3).join("/"));
       }
       const part = read(target.value, next.file ? key : target.source, site, depth + 1, next);
+      if (syntax.references && next.file && next.file !== doc.file) {
+        (part.via ??= []).push({ file: next.file, levels: 0 });
+      }
       resolving.delete(key);
       return part;
     }
@@ -144,6 +159,13 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     characters -= at.length;
     if (characters < 0) throw new Error(part.source + "：" + syntax.label + "展开超限");
     if (sources) sources[at] = part.source;
+    if (syntax.references && part.via) for (const { file, levels } of part.via) {
+      let field = at;
+      for (let i = 0; i < levels; i++) field = field.slice(0, field.lastIndexOf("/"));
+      let files = syntax.references.get(field);
+      if (!files) syntax.references.set(field, files = new Set());
+      files.add(file);
+    }
     const value = part.value;
     if (Array.isArray(value)) {
       const path = part.deferred ? at + "/$merge" : at;

@@ -1,5 +1,6 @@
 name: ./package.json#/name
-version: 0.2.0
+version: 0.3.0
+deliveryPortable: true
 description: 预览和执行可复用的请求，管理项目命令与动作
 resources: {call: ./scripts/resources.ts#prepare}
 
@@ -18,10 +19,21 @@ devPlugins:
   release:
     module: ./plugins/build/index.ts#release
     slots: [/project]
+  prepareRelease:
+    module: ./scripts/release.ts#prepareRelease
+    slots: [/project]
+    callbacks:
+      /version: {}
+      /build: {}
+      /publish: {}
+      /bundle: {}
+      /checksums: {}
+      /verify: {}
 
 commands:
   build: ./requests/build.yaml
   publish: ./requests/publish.yaml
+  release: ./requests/release.yaml
 
 defaultCli: jr
 exports:

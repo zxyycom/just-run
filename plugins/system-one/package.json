@@ -5,7 +5,7 @@
   "engines": { "node": ">=24.18" },
   "scripts": { "setup:dev": "node setup.ts" },
   "dependencies": {
-    "@just-run/settings": "0.2.0",
+    "@just-run/settings": "0.3.0",
     "ajv": "8.20.0",
     "valibot": "1.5.0",
     "yaml": "2.8.2"

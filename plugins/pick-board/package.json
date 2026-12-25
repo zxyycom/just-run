@@ -15,7 +15,7 @@
     "web-api.md"
   ],
   "dependencies": {
-    "@just-run/settings": "0.2.0",
+    "@just-run/settings": "0.3.0",
     "yaml": "2.8.2"
   },
   "scripts": {

@@ -1,0 +1,20 @@
+run:
+  $prepareRelease:
+    project: {$input: {}}
+    version: {$builder.version: {}}
+    build: {$builder.build: {}}
+    publish: {$builder.publish: {}}
+    bundle: {$builder.build: {}}
+    checksums: {$builder.checksums: {}}
+    verify: {$builder.checksums: {}}
+    sameVersion: [packages/settings/package.json]
+    dependencies:
+      "@just-run/settings":
+        - plugins/audio-kit/package.json
+        - plugins/image-kit/package.json
+        - plugins/magpie/package.json
+        - plugins/object-store/package.json
+        - plugins/pick-board/package.json
+        - plugins/plot-kit/package.json
+        - plugins/system-one/package.json
+        - plugins/video-kit/package.json

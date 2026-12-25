@@ -162,7 +162,7 @@ global-jr settings explain picture --project .
 
 沿用上面的 `options.json`。在 `image-demo/` 按用途选择一种方式安装完整 JR 随附的包：
 
-- **按锁恢复或交付应用**：在具名 `package.json` 的 `dependencies` 中声明与 JR 同版的精确版本，如 `"@just-run/settings": "0.2.0"`。用完整 JR 运行 `global-jr install --project .`，保留[项目锁与随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。
+- **按锁恢复或交付应用**：在具名 `package.json` 的 `dependencies` 中填入随版 `packages/settings/package.json` 的精确版本。用完整 JR 运行 `global-jr install --project .`，保留[项目锁与随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。
 - **仅在本机试用**：运行 `pnpm add file:/path/to/jr/packages/settings`，让 pnpm 同时安装运行依赖。这个来源依赖本机 JR 目录，不能用于离线应用打包。
 
 将以下代码存为 `read.mjs`。运行只需要 Node 和项目依赖，无需 CLI。

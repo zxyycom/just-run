@@ -4,7 +4,7 @@
   "type": "module",
   "dependencies": {
     "yaml": "2.8.2",
-    "@just-run/settings": "0.2.0"
+    "@just-run/settings": "0.3.0"
   },
   "scripts": {
     "test": "python -B -m unittest -v test_board test_measurements"

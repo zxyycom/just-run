@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build": "bun scripts/build.ts",
+    "release": "node scripts/release.ts",
     "pack:runtime": "node scripts/pack-runtime.ts",
     "pack:metrics": "tsc -p packages/metrics/tsconfig.json && pnpm --dir packages/metrics pack --pack-destination dist",
     "setup:dev": "node scripts/setup-development.ts default",

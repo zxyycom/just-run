@@ -1,4 +1,3 @@
-import { hash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { appendFile, copyFile, mkdir, mkdtemp, mkdtempDisposable, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -7,6 +6,7 @@ import { deflateSync, inflateSync } from "node:zlib";
 import { stringify } from "yaml";
 import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-store.ts";
 import { checkSchemas, digest } from "../../src/bindings.ts";
+import { fileSha256 } from "../../src/blobs.ts";
 import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../../src/config.ts";
 import {
   address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, isPackageRef, resolveRelease,
@@ -435,7 +435,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       const tree = entries.get(name)?.tree;
       const bindings = descriptions.get(name);
       if (tree && bindings) await appendFile(target, descriptionBlock(definition, tree, commands, paths, bindings));
-      files[name] = { ...record, sha256: hash("sha256", await readFile(target)) };
+      files[name] = { ...record, sha256: await fileSha256(target) };
     }
     const unusedOptionalBindings = Object.entries(definition.refs).filter(([key, ref]) =>
       isPackageRef(ref) && ref.optional && !embedded.has(key) && !omittedBindings.has(key)).map(([alias]) => alias);
@@ -474,10 +474,15 @@ export async function publish(project: Project) {
   if (args.length > 2 || args.some(arg => !arg || arg.startsWith("-"))) {
     throw new Error("用法：publish [制品目录] [发行目录]");
   }
-  const { file, doc, plugins, refs: authorRefs } = await projectDefinition(project);
+  return publishArtifacts(await projectDefinition(project), { dir: args[0], feed: args[1] });
+}
+
+// 命令和动作只解析各自的输入；输出位置和发行规则由制品发布方统一决定。
+export async function publishArtifacts(definition: ProjectDefinition, paths: { dir?: string; feed?: string }) {
+  const { file, doc, plugins, refs: authorRefs } = definition;
   const base = dirname(file);
-  const dir = args[0] ? resolve(args[0]) : join(base, "dist");
-  const feed = args[1] ? resolve(args[1]) : join(base, "feed");
+  const dir = paths.dir === undefined ? join(base, "dist") : resolve(paths.dir);
+  const feed = paths.feed === undefined ? join(base, "feed") : resolve(paths.feed);
   await checkOutputDirectory(base, dir);
   const record = join(dir, "build.json");
   if (!await regularFile(record)) throw new Error(record + "：缺少构建记录，请重新构建");
@@ -568,7 +573,7 @@ export async function publish(project: Project) {
       const target = join(next, key);
       await mkdir(dirname(target), { recursive: true });
       await copyFile(source, target);
-      const sha256 = hash("sha256", await readFile(target));
+      const sha256 = await fileSha256(target);
       if (!object(info) || info.sha256 !== sha256) throw new Error(key + "：制品摘要不符，请重新构建");
       artifacts[key] = { url: "./" + version + "/" + key, sha256 };
       local[key] = { url: "./" + key, sha256 };

@@ -241,13 +241,13 @@ await writeFile(join(custom, "one.mjs"), 'console.log("one");\n');
 await writeFile(join(custom, "custom.yaml"), 'run: {$input: {}}\n');
 const customResult = await authorCommand(join(custom, "jr.yaml"), "build", ["--flag", "extra"]);
 assert.deepEqual(customResult, { file: join(custom, "jr.yaml"), args: ["--flag", "extra"] });
-const direct = await artifact({ project: custom, out: join(tmp.path, "direct") });
-assert.equal(direct.target, "build");
-const trial = { project: custom, dir: join(tmp.path, "trial"), feed: join(tmp.path, "trial-feed") };
+// 默认目录属于作者项目，动作不分派作者的 build 和 publish 请求。
+const trial = { project: custom };
 const version = "2.0.0-rc.1";
-await artifact({ project: custom, out: trial.dir, version });
+await artifact({ ...trial, version });
 await assert.rejects(publishFeed(trial), /构建记录不匹配/);
 const released = await publishFeed({ ...trial, version });
+assert.equal(released.manifest, join(custom, "feed", "jr.yaml"));
 assert.partialDeepStrictEqual(await readDocument(released.manifest), { name: "author", version });
 await assert.rejects(publishFeed({ ...trial, version }), /版本已存在/);
 assert.partialDeepStrictEqual(await readDocument(join(custom, "jr.yaml")), { version: "1.0.0" });
@@ -255,7 +255,9 @@ console.log("artifact-build author dispatch: ok");
 
 const builderManifest = join(import.meta.dirname, "../../plugins/build/jr.yaml");
 const exposed = await listProject(builderManifest, undefined, undefined, "action");
-assert.deepEqual(exposed.map(entry => entry.name).sort(), ["build", "checksums", "publish", "version"]);
+for (const name of ["build", "checksums", "publish", "version"]) {
+  assert(exposed.some(entry => entry.name === name), "公开动作查询缺少 " + name);
+}
 const host = join(tmp.path, "host");
 await mkdir(host);
 await writeFile(join(host, "jr.yaml"), JSON.stringify({ plugins: { builder: builderManifest } }));

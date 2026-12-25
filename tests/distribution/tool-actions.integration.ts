@@ -1,6 +1,7 @@
 // node tests/distribution/tool-actions.integration.ts <完整构建目录>
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { hash } from "node:crypto";
 import { access, copyFile, mkdir, mkdtempDisposable, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -157,10 +158,13 @@ const version = await action("make.version", { project: author, sameVersion: ["p
 assert.partialDeepStrictEqual(version, { version: "1.0.0" });
 const published = await action("make.publish", { project: author, dir: standalone, feed: localFeed });
 assert.partialDeepStrictEqual(published, { name: "sample", version: "1.0.0", manifest: join(localFeed, "jr.yaml") });
-const attachments = { dir: join(localFeed, "1.0.0"), files: ["tree.mjs"] };
-await action("make.checksums", attachments);
+const attachments = { dir: localFeed, files: ["jr.yaml"] };
+const sha256 = hash("sha256", await readFile(join(localFeed, "jr.yaml")));
+const sums = join(localFeed, "SHA256SUMS.txt");
+assert.partialDeepStrictEqual(await action("make.checksums", attachments), { path: sums, digests: { "jr.yaml": sha256 } });
+assert.equal(await readFile(sums, "utf8"), sha256 + "  jr.yaml\n");
 await action("make.checksums", { ...attachments, verify: true });
-assert.equal(invoke(join(attachments.dir, "tree.mjs"), base, "read", "feed").trim(), "tree:feed");
+assert.equal(invoke(join(localFeed, "1.0.0", "tree.mjs"), base, "read", "feed").trim(), "tree:feed");
 // 单文件入口能构建，不代表随版动作也能加载离线打包器。用返回的路径直接安装。
 const offline = join(base, "offline.install.mjs");
 const bundled = await action("make.build", { target: "bundle", jr: dist, out: offline });

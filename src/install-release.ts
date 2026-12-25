@@ -188,11 +188,13 @@ export function defaultActionName(value: unknown, at: string, actions?: Record<s
   return name;
 }
 
-// 构建、发布和读取发行清单/锁时用同一套落盘规则。根清单与锁不能被文件或目录占用。
-export function checkArtifactPaths(paths: string[]) {
+// 项目内要给清单和锁预留位置。独立附件只用文件名，清单本身也可以是附件。
+export function checkArtifactPaths(paths: string[], scope: "project" | "attachments" = "project") {
   const files = new Set<string>();
   for (const path of paths) {
-    if (/^jr\.(yaml|lock)(\/|$)/i.test(path) || path.split("/").some(part =>
+    if (scope === "attachments" && path.includes("/")) throw new Error("附件必须位于同一目录：" + path);
+    const reserved = scope === "project" && /^jr\.(yaml|lock)(\/|$)/i.test(path);
+    if (reserved || path.split("/").some(part =>
       !/^[\p{L}\p{N}_.@+ -]+$/u.test(part) || part.trim() !== part || part.endsWith(".")
       || isDeviceName(part))) {
       throw new Error("制品路径无效：" + path);

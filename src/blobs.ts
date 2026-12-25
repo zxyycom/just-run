@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, mkdir, open, rename, rm, type FileHandle } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
@@ -19,6 +20,10 @@ export async function fingerprint(source: AsyncIterable<Uint8Array>, copy?: File
     if (copy) await copy.writeFile(chunk);
   }
   return { sha256: hash.digest("hex"), size };
+}
+
+export async function fileSha256(path: string) {
+  return (await fingerprint(createReadStream(path))).sha256;
 }
 
 // 不同取件器共享同一目标的在途写入，完成或失败后不保留记录。

@@ -9,8 +9,8 @@ import { isStringArray, object } from "@just-run/contracts";
 
 // Bun 的依赖表不包含变量 import/require。只检查源文件中的加载表达式，不执行作者代码。
 // 仅审阅时把宿主 URL 也计为未知；制品检查仍由 moved 判断资源定位是否改变。
-export async function checkLoads(file: string, moved: boolean, mode: "build" | "review" = "build") {
-  if (!/\.[cm]?[jt]s$/i.test(file) && !(mode === "review" && /\.[jt]sx$/i.test(file))) return;
+export async function checkLoads(file: string, moved: boolean, mode: "build" | "review" | "library" = "build") {
+  if (!/\.[cm]?[jt]s$/i.test(file) && !(mode !== "build" && /\.[jt]sx$/i.test(file))) return;
   const code = await readFile(file, "utf8");
   // 普通入口和只有静态导入的模块不需要加载 TypeScript。注释和转义交给词法器判定。
   if (!/\b(?:import|require)\s*[(./]|\bcreateRequire\b|\\u/.test(code)) return;
@@ -100,7 +100,14 @@ export async function checkLoads(file: string, moved: boolean, mode: "build" | "
       && scanner.scan() === K.CloseParenToken;
   }
 
+  // 单文件库可以把制品自身作为子进程入口。仅允许直接导出文件名，不放行相对资源定位。
+  let selfExport = -1;
+  function exportedFile() {
+    if (scanner.scan() === K.ConstKeyword && scanner.scan() === K.Identifier && scanner.scan() === K.EqualsToken
+      && scanner.scan() === K.ImportKeyword) selfExport = scanner.getTokenEnd();
+  }
   for (let previous = K.EndOfFile, token = next(previous); token !== K.EndOfFile; previous = token, token = next(previous)) {
+    if (mode === "library" && token === K.ExportKeyword) scanner.lookAhead(exportedFile);
     if (token === K.Identifier && scanner.getTokenValue() === "createRequire") {
       throw new Error(file + "：无法静态收集 createRequire 的依赖，请改用静态 import 或声明 resources 并显式读取");
     }
@@ -108,6 +115,7 @@ export async function checkLoads(file: string, moved: boolean, mode: "build" | "
     if (previous === K.DotToken || previous === K.QuestionDotToken) continue;
     const dynamicImport = token === K.ImportKeyword;
     if (!dynamicImport && token !== K.RequireKeyword) continue;
+    const self = scanner.getTokenEnd() === selfExport;
     scanner.lookAhead(() => {
       let kind = scanner.scan();
       if (dynamicImport && kind === K.OpenBraceToken) return urlImport();
@@ -118,6 +126,8 @@ export async function checkLoads(file: string, moved: boolean, mode: "build" | "
         throw new Error(file + "：无法确定动态 " + (dynamicImport ? "import" : "require") + " 的依赖，请使用字面量模块路径");
       }
       if (moved && dynamicImport && kind === K.DotToken && scanner.scan() === K.Identifier && scanner.getTokenValue() === "meta") {
+        if (self && scanner.scan() === K.DotToken && scanner.scan() === K.Identifier && scanner.getTokenValue() === "filename"
+          && [K.SemicolonToken, K.EndOfFile].includes(scanner.scan())) return;
         throw new Error(file + "：合并会改变 import.meta 的资源定位，请在入口同目录读取资源或在构建前内联");
       }
     });
@@ -132,14 +142,17 @@ export function checkBundledResolve(source: string, importer?: string) {
 }
 
 // 包构建默认保留外部导入；传入外置名单时，由打包方核对其余导入的实际来源。
-export async function compile(base: string, main: string, target: string, source: string, profile: "mini" | "builder" | "package" = "mini", packageExternals?: string[]) {
-  const mode = profile === "builder" ? "mini" : profile;
+export async function compile(base: string, main: string, target: string, source: string,
+  profile: "mini" | "builder" | "package" | "library" = "mini", packageExternals?: string[], tsconfig?: string) {
+  const mode = profile === "library" ? "package" : profile === "builder" ? "mini" : profile;
   const flags = mode === "mini" ? ["--minify"]
     : packageExternals === undefined ? ["--packages=external"]
     : packageExternals.flatMap(name => ["--external=" + name, "--external=" + name + "/*"]);
   try {
     await promisify(execFile)("bun", [
-      "--no-env-file", "build", main, "--target=node", "--format=esm", ...flags,
+      "--no-env-file", ...(profile === "library" ? ["--no-install", "--no-macros"] : []),
+      ...(tsconfig ? ["--tsconfig-override=" + tsconfig] : []),
+      "build", main, "--target=node", "--format=esm", ...flags,
       ...(profile === "mini" ? ["--define=__JR_FIXED_MINI__=true"] : []),
       "--outfile=" + target, "--metafile=" + target + ".json",
     ], { cwd: base, windowsHide: true });

@@ -28,6 +28,8 @@ import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
 import { checkDevMounts, excludedBinding, type BindingChoices } from "./composition.ts";
 import { stageResources } from "./resources.ts";
+import { selectModules } from "./module-entries.ts";
+import { stageModules } from "./package-modules.ts";
 import { withVersion } from "./version.ts";
 
 // 只解开刚由 pnpm 选出的文件。校验、转换和生成都在临时副本中完成。
@@ -57,15 +59,39 @@ export type PackOptions = {
   version?: string;
   dependencies?: Record<string, string>;
   packages?: Record<string, "inline" | "external">;
-  entries?: { cli?: string[]; actions?: string[] };
+  entries?: { cli?: string[]; actions?: string[]; modules?: string[] };
+  tsconfig?: string;
   bindings?: BindingChoices;
 };
 
-export async function packPlugin(source: ProjectDefinition, args: string[], options: PackOptions = {}) {
+async function selectedProject(source: ProjectDefinition | string, options: PackOptions) {
+  const { entries, version } = options;
+  if (entries && !entries.cli?.length && !entries.actions?.length) {
+    if (!entries.modules?.length) throw new Error("entries：请至少选择一个公开入口");
+    return;
+  }
+  const file = typeof source === "string" ? resolve(source, "jr.yaml") : source.file;
+  const definition = typeof source !== "string" ? source
+    : await regularFile(file) ? await readProjectDefinition(file) : undefined;
+  if (!definition) {
+    if (entries?.cli?.length || entries?.actions?.length) throw new Error(file + "：所选 JR 入口需要项目清单");
+    return;
+  }
+  // 只描述包身份的清单没有可挂载的动作或命令；显式选择 JR 入口仍由项目加载器校验。
+  if (!entries && !Object.keys(definition.actions).length && !Object.keys(definition.cli).length
+    && !Object.keys(definition.plugins).length && !definition.defaultAction
+    && !definition.doc.resources && !definition.settings) return;
+  return version === undefined ? definition : withVersion(definition, version);
+}
+
+export async function packPlugin(source: ProjectDefinition | string, args: string[], options: PackOptions = {}) {
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
   const trial = options.version;
-  const project = trial === undefined ? source : withVersion(source, trial);
+  const base = typeof source === "string" ? resolve(source) : dirname(source.file);
+  const project = await selectedProject(source, options);
+  const manifest = join(base, "package.json");
   for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
+    if (!project) throw new Error("bindings：需要选择 JR 入口");
     const at = project.file + " plugins." + alias;
     if (!Object.hasOwn(project.plugins, alias)) throw new Error(at + "：未知绑定");
     if (!isDevBinding(project.plugins[alias])) throw new Error(at + "：pack 只能选择开发绑定");
@@ -75,9 +101,7 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
       throw new Error(project.file + " plugins." + alias + "：选入的依赖未安装");
     }
   }
-  const base = dirname(project.file);
-  checkRuntime(project.doc.runtime, project.file);
-  const manifest = join(base, "package.json");
+  if (project) checkRuntime(project.doc.runtime, project.file);
   const pkg = await readDocument(manifest);
   if (!object(pkg) || !exactVersion(pkg.version)) throw new Error(manifest + "：需要包名和精确版本");
   const name = packageName(pkg.name, manifest + " name");
@@ -100,7 +124,7 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
     if (![pkg.dependencies, pkg.optionalDependencies].some(group => object(group) && Object.hasOwn(group, id))) {
       throw new Error(manifest + "：请在 dependencies 或 optionalDependencies 中声明运行依赖 " + id);
     }
-    const actual = await resolvePackage(project.file, id, tables);
+    const actual = await resolvePackage(manifest, id, tables);
     if (actual.packageVersion !== expected) {
       throw new Error(`dependencies.${id}：安装版本 ${actual.packageVersion} 与指定版本 ${expected} 不一致`);
     }
@@ -114,6 +138,9 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
   await tar(stage, ["-xzf", "plugin.tgz"]);
   const packed = await readDocument(join(root, "package.json"));
   if (!object(packed) || packed.name !== name || packed.version !== pkg.version) throw new Error(manifest + "：打包后名称或版本不一致");
+  const selected = selectModules(packed, options.entries ? options.entries.modules ?? [] : undefined);
+  const moduleNames = Object.keys(selected);
+  if (!project && !moduleNames.length) throw new Error(base + "：没有可交付的公开入口");
   const dependencies = [packed.dependencies, packed.optionalDependencies]
     .filter((group): group is Record<string, Json> => object(group));
   function dependency(spec: string) {
@@ -142,7 +169,7 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
     packageName(id, "packages");
     if (choice !== "inline" && choice !== "external") throw new Error("packages." + id + "：需要 inline 或 external");
     dependency(id);
-    if (choice === "inline") inlineRoots.set(id, (await resolvePackage(project.file, id, tables)).root);
+    if (choice === "inline") inlineRoots.set(id, (await resolvePackage(manifest, id, tables)).root);
   }
   const externals = inlineRoots.size ? [...new Set([...dependencies, packed.peerDependencies, packed.devDependencies]
     .flatMap(group => object(group) ? Object.keys(group) : []).filter(id => !inlineRoots.has(id)))] : undefined;
@@ -292,7 +319,16 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
   const packages = new Set<string>();
   const projectPackages = new Set<string>();
   const inlined = new Set<string>();
-  const deliveredEntries: { cli: string[]; actions: string[] } = { cli: [], actions: [] };
+  const deliveredEntries: { cli: string[]; actions: string[]; modules?: string[] } = { cli: [], actions: [] };
+  if (moduleNames.length) deliveredEntries.modules = moduleNames;
+  function recordInline(actual: string) {
+    let matched = false;
+    for (const [id, dependencyRoot] of inlineRoots) if (relativeWithin(dependencyRoot, actual) !== undefined) {
+      inlined.add(id);
+      matched = true;
+    }
+    return matched;
+  }
   function localInput(path: string) {
     const local = relativeWithin(root, resolve(root, path));
     return local !== undefined && !local.split(sep).includes("node_modules");
@@ -327,12 +363,7 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
       }
       if (!installedRoot) throw new Error(original + "：模块依赖越出插件包：" + path);
       const actual = actualInputs.get(path) ?? await realpath(resolve(root, path));
-      let fromInline = false;
-      for (const [id, dependencyRoot] of inlineRoots) if (relativeWithin(dependencyRoot, actual) !== undefined) {
-        inlined.add(id);
-        fromInline = true;
-      }
-      if (fromInline) moduleInlined = true;
+      if (recordInline(actual)) moduleInlined = true;
       else if (relativeWithin(installedRoot, actual) === undefined) {
         throw new Error(original + "：内联依赖越出已核对的依赖目录：" + path);
       }
@@ -374,7 +405,7 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
     seen.add(file);
     const primary = file === join(root, "jr.yaml");
     const author = authorFile(file);
-    const original = primary ? project : await readProjectDefinition(author);
+    const original = primary && project ? project : await readProjectDefinition(author);
     const choices = primary ? options.bindings : undefined;
     const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file, choices);
     const skipped = Object.keys(original.plugins).filter(alias => isDevBinding(original.plugins[alias]) && choices?.[alias] !== "include");
@@ -384,8 +415,9 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
     const definition = override ? withVersion(delivered, version) : delivered;
     let rewrite = stripped || override;
     const { doc, refs, plugins, actions, limits } = definition;
+    const services = serviceEntries(doc, file);
     if (primary && options.entries) {
-      if (!object(doc.exports)) throw new Error(project.file + "：选择入口需要显式 exports");
+      if (!object(doc.exports)) throw new Error(author + "：选择入口需要显式 exports");
       const cliNames = entryNames("cli", options.entries.cli ?? []);
       const actionNames = entryNames("actions", options.entries.actions ?? []);
       for (const name of actionNames) if (!Object.hasOwn(actions, name)) throw new Error("entries.actions：未知入口 " + name);
@@ -409,9 +441,19 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
       }
       if (definition.defaultCli && !cliNames.has(definition.defaultCli)) { delete doc.defaultCli; definition.defaultCli = undefined; }
       if (definition.defaultAction && !Object.hasOwn(actions, definition.defaultAction)) { delete doc.defaultAction; definition.defaultAction = undefined; }
+      const triggers = new Set<string>();
+      for (const [name, service] of services) {
+        if (service.actions.every(action => actionNames.has(action))) {
+          for (const trigger of service.triggers) triggers.add(trigger);
+        } else {
+          if (object(doc.exports.services)) delete doc.exports.services[name];
+          if (doc.defaultService === name) delete doc.defaultService;
+        }
+      }
+      const rules = doc.exports.triggers;
+      if (object(rules)) for (const name of Object.keys(rules)) if (!triggers.has(name)) delete rules[name];
       rewrite = true;
     } else checkDevMounts(original, choices);
-    serviceEntries(doc, file);
     const folder = dirname(file);
     // 只在检查时把包引用定位到作者安装的直接依赖，不将绝对路径写回交付声明。
     for (const [alias, ref] of Object.entries(refs)) {
@@ -529,11 +571,27 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
       changed = true;
     }
   }
-  await prepare(await included(root, "jr.yaml"));
+  if (project) await prepare(await included(root, "jr.yaml"));
+  else if (await regularFile(join(root, "jr.yaml"))) {
+    await unlink(join(root, "jr.yaml"));
+    changed = true;
+  }
+  const library = await stageModules({
+    project: base, root, stage, selected, options, included, packed,
+    inline: externals && (async source => (await prepareModule(source)).path),
+  });
+  if (library || options.entries) packageChanged = true;
+  for (const id of library?.external ?? []) packages.add(id);
+  if (library && inlineRoots.size) {
+    for (const file of new Set(Object.values(library.inputs).flat())) recordInline(await realpath(file));
+  }
+  for (const id of inlineRoots.keys()) if (!inlined.has(id)) {
+    throw new Error(manifest + " packages." + id + "：所选入口未将该包的模块编入制品，不能 inline");
+  }
   for (const [file, moved] of inputs) await checkLoads(file, moved);
-  for (const id of packages) await resolvePackage(project.file, id, tables);
+  for (const id of packages) await resolvePackage(manifest, id, tables);
   if (externals !== undefined) await unlink(stagedModules);
-  if (inlined.size) {
+  if (inlined.size || packageChanged) {
     for (const id of inlined) for (const group of dependencies) delete group[id];
     await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
     changed = true;

@@ -9,15 +9,15 @@ import type { PackOptions } from "./package.ts";
 import { withVersion } from "./version.ts";
 
 export type ArtifactRequest =
-  | (Omit<PackOptions, "dependencies"> & { target: "build"; project: string; out?: string })
+  | (Omit<PackOptions, "dependencies" | "tsconfig"> & { target: "build"; project: string; out?: string })
   | (PackOptions & { target: "pack"; project: string; out?: string })
   | (BundleOptions & { target: "bundle"; out: string });
 
 function selectedEntries(value: unknown): PackOptions["entries"] {
   if (value === undefined) return;
-  if (!plainObject(value)) throw new Error("entries：需要 cli、actions 名称数组");
+  if (!plainObject(value)) throw new Error("entries：需要 cli、actions 或 modules 名称数组");
   for (const [kind, names] of Object.entries(value)) {
-    if (kind !== "cli" && kind !== "actions") throw new Error("entries：不支持 " + kind);
+    if (kind !== "cli" && kind !== "actions" && kind !== "modules") throw new Error("entries：不支持 " + kind);
     if (!isStringArray(names) || names.some(name => !name.trim()) || new Set(names).size !== names.length) {
       throw new Error("entries." + kind + "：需要非空且不重复的入口名");
     }
@@ -40,13 +40,16 @@ function choices<const T extends string>(value: unknown, key: string, valid: rea
 // CLI 和动作共用边界校验；动作不会分派作者命令。
 export function parseArtifact(input: unknown): ArtifactRequest {
   if (!plainObject(input)) throw new Error("builder.build：需要构建参数对象");
-  const allowed = ["target", "project", "out", "jr", "config", "entries", "bindings", "packages", "version", "dependencies"];
+  const allowed = ["target", "project", "out", "jr", "config", "entries", "bindings", "packages", "version", "dependencies", "tsconfig"];
   for (const key of Object.keys(input)) if (!allowed.includes(key)) throw new Error("builder.build：不支持参数 " + key);
   const { target = "build" } = input;
   if (target !== "build" && target !== "pack" && target !== "bundle") throw new Error("target：需要 build、pack 或 bundle");
   const path = (key: string) => input[key] === undefined ? undefined : text(input[key], key);
   const project = path("project"), out = path("out"), jr = path("jr"), config = path("config");
   const entries = selectedEntries(input.entries);
+  if (target !== "pack" && (entries?.modules !== undefined || input.tsconfig !== undefined)) {
+    throw new Error("entries.modules 和 tsconfig 仅适用于 pack");
+  }
   const bindings = choices(input.bindings, "bindings", ["include", "omit"]);
   const packages = choices(input.packages, "packages", ["inline", "external"]);
   const version = input.version;
@@ -73,7 +76,7 @@ export function parseArtifact(input: unknown): ArtifactRequest {
   if (!project) throw new Error("project：需要项目目录");
   if (jr !== undefined || config !== undefined) throw new Error("jr、config 仅适用于 bundle");
   if (target === "pack") {
-    return { target, project, out, entries, bindings, packages, version, dependencies };
+    return { target, project, out, entries, bindings, packages, version, dependencies, tsconfig: path("tsconfig") };
   }
   if (dependencies !== undefined) throw new Error("build 不支持 dependencies");
   if (packages && Object.values(packages).some(value => value === "external")) throw new Error("build 必须自足，不能 external");
@@ -92,13 +95,15 @@ export async function executeArtifact(request: ArtifactRequest, supplied?: Proje
     return { target: "bundle" as const, path: result.file, ...result };
   }
   const { project, out, entries, bindings, packages, version } = request;
-  const original = supplied ?? await readProjectDefinition(join(project, "jr.yaml"));
   const args = out === undefined ? [] : [out];
   if (request.target === "pack") {
     const { packPlugin } = await import("./package.ts");
-    const result = await packPlugin(original, args, { packages, entries, bindings, version, dependencies: request.dependencies });
+    const result = await packPlugin(supplied ?? project, args, {
+      packages, entries, bindings, version, dependencies: request.dependencies, tsconfig: request.tsconfig,
+    });
     return { target: "pack" as const, path: result.file, ...result };
   }
+  const original = supplied ?? await readProjectDefinition(join(project, "jr.yaml"));
   const definition = version === undefined ? original : withVersion(original, version);
   const result = await build({ definition, args }, { entries, bindings, packages });
   return { target: "build" as const, path: result.directory, ...result };

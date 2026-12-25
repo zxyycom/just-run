@@ -1,17 +1,76 @@
 # 交付可组合的插件包
 
-插件包保留可组合的命令树。要给用户一条可直接运行的 Node 命令，改用[独立构建](build.md#分发命令树)。
+`global-jr pack` 可以交付 Node 模块、JR 动作和命令树。要给用户一条可直接运行的命令，改用[独立构建](build.md#分发命令树)。
 
-准备 [pnpm 11.9.0](../installation/dependencies.md#pnpm-与工作区)、Bun 和 tar。项目根需要有带包名和精确版本的 `package.json` 及提供公开入口的 [`jr.yaml`](../projects/create.md)。
+准备 [pnpm 11.9.0](../installation/dependencies.md#pnpm-与工作区)、Bun 和 tar。
+在项目根的 `package.json` 声明包名和精确版本，用 `exports` 公开 Node 模块。
+需要向 JR 项目提供动作或命令时，再用 [`jr.yaml`](../projects/create.md) 声明对应入口。
 
 包版本取自 `package.json`；要让 JR 也报告同一版本，在 `jr.yaml` 写 `version: ./package.json#/version`。
 
-同时支持 Node 导入时，在同一目录的 `package.json` 中用 `exports` 公开模块，`jr.yaml` 中的 `exports` 则公开 JR 动作和命令。
-两者可共用实现。把制品装到仓库外的空项目，分别试用 JR 入口和 Node 导入；提供类型时，再编译一份 TypeScript 调用示例。
+## 交付 Node 库
+
+例如在空目录中写入 `package.json`：
+
+```json
+{
+  "name": "text-count",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { ".": "./count.ts" }
+}
+```
+
+在 `count.ts` 写 `export const count = ({text}: {text: string}) => [...text].length;`。
+在作者项目准备 TypeScript 7，运行 `global-jr pack ../count.tgz`。
+
+- 直接指向 `.ts` 或 `.mts` 的模块入口生成 ESM 和类型声明。
+- 已能在 Node 加载的 JS 入口及配套文件由 pnpm 选入包中。
+
+在另一个空目录执行 `pnpm add ../count.tgz`，再运行：
+
+```sh
+node --input-type=module -e "import {count} from 'text-count'; console.log(count({text:'abc'}))"
+```
+
+应输出 `3`。
+
+### 给同一实现增加 JR 动作
+
+要让同一个函数也能在请求中使用，在作者目录补一份 `jr.yaml`：
+
+```yaml
+exports:
+  actions:
+    count: ./count.ts#count
+```
+
+再次打包到新路径，默认同时公开模块和动作。要只交付模块，在[构建请求](build.md#在请求中选择构建目标)里选择子路径：
+
+```yaml
+run:
+  $builder.build:
+    target: pack
+    project: ./text-count
+    out: ./library.tgz
+    entries: {modules: ["."]}
+```
+
+`modules` 填 `package.json` 的导出名，如 `.` 或 `./client`；只要 JR 动作则写 `entries: {actions: [count]}`。
+入口裁剪控制公开名称；实际随包文件仍需核对 `files` 和忽略规则。
+
+需要指定编译配置时，传项目内的相对路径，如 `tsconfig: ./tsconfig.build.json`。
+声明生成与类型检查是两步，交付前在消费项目中用 `tsc --noEmit` 核对公开类型。
+
+### 在 Node 中调用构建插件
+
+- 交付压缩包：从 `@just-run/build/artifact` 导入 `artifact`，传入与构建动作相同的参数。
+- 只生成模块目录：从 `@just-run/build/library` 导入 `buildLibrary`，用绝对路径指定 `project` 和空的 `out`。
+  它编译直接指向 TypeScript 源码的入口，`entries` 填子路径数组。调用方负责静态资源和归档。
 
 ## 检查包内文件与依赖
 
-- pnpm 先按 `files` 和忽略规则选文件。包含 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。生成或重排资料用 [`resources`](resources.md#随项目交付资源)。有 `publishConfig.directory` 时，进入实际交付项目打包。
+- pnpm 先按 `files` 和忽略规则选文件。交付 JR 入口时，包含 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。生成或重排资料用 [`resources`](resources.md#随项目交付资源)。有 `publishConfig.directory` 时，进入实际交付项目打包。
 - JR 项目依赖用包内相对清单路径或 `{package: 包名}`。所选入口和完整交付的子项目用到的运行库与插件包须列入 `dependencies` 或 `optionalDependencies`，并在打包前安装；[可选回调插件](#让消费方选择是否安装回调插件)见下文。外部包由消费方安装。
 - 用 JS/TS 模块或 YAML 请求作为入口，核对[模块与资源定位](resources.md#模块与资源定位)。`pack` 在临时副本中检查引用和导出，保留命令树；需要转换时（如包内 TypeScript）在入口同目录生成 `.mjs` 并改写副本中的绑定。
 - 打包从根和包内项目的交付清单移除 `commands` 和默认未选入的 `dev: true` 绑定。只交付运行所需的文件：作者请求及资料是否随包，仍由 pnpm 文件规则和资源声明决定。

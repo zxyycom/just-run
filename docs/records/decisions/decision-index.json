@@ -82,6 +82,7 @@
       "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7",
       "261225-authorize-default-callbacks-by-consumer": "sha256:e32208befd6ec59f8bc2780db1259f8689a49b7558dc1334852ae7cbbc900d1b",
       "261225-bound-action-nesting": "sha256:41808e11762a4c076662fbe2edfae451c44e14f08d19f914594dbc5f26fe61ce",
+      "261225-build-ordinary-node-libraries": "sha256:76f8f1ad21ef6a1e364c4d7b28dc6c6c2162cefd8348a7544d336f9bf14cb533",
       "261225-colocate-jr-and-node-entries": "sha256:92c4da33ba351098f2b869154a1e73b93264ddcb43a2acb95bfd7cfa830e4d05",
       "261225-derive-installation-targets-from-artifacts": "sha256:63d34eea8cb7da16bcddbd1b58c2e5738390a61b95dff5643d0d48ab13db18d0",
       "261225-own-jr-implementation-by-capability": "sha256:7aed33bd95c68e99cdf90e8e627f146c89b77ebc55d451c6f218de3f947f5295",
@@ -1432,6 +1433,23 @@
       "tags": [
         "runtime",
         "settings"
+      ],
+      "relations": []
+    },
+    "261225-build-ordinary-node-libraries": {
+      "name": "build-ordinary-node-libraries",
+      "sourcePath": "261225-build-ordinary-node-libraries.md",
+      "title": "把普通 Node 库作为 JR 的通用构建目标",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T13:24:57Z",
+      "purpose": "让只提供 Node 模块的项目也能使用 JR 的公开构建能力",
+      "background": "插件可以同时导出 Node 模块，但单独交付库仍依赖项目各自的构建脚本",
+      "decision": "JR 支持构建普通 Node 库，库作者无需为此额外提供 JR 动作或 CLI 命令",
+      "tags": [
+        "build",
+        "node",
+        "project-delivery"
       ],
       "relations": []
     },

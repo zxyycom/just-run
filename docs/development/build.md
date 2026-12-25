@@ -11,6 +11,7 @@
 | 发行与更新 | [`node tests/distribution/release.integration.ts`](../../tests/distribution/release.integration.ts) 查两轮本地发布、历史清单、相对依赖、外置 Schema、同版换件与失败保留旧锁 |
 | 全新安装 | [`node tests/distribution/bootstrap.integration.ts dist`](../../tests/distribution/bootstrap.integration.ts) 读取**完整构建目录**，在临时目录发布和安装。把 `dist` 换成实际输出目录，核对安装版帮助、命令、动作和选版 |
 | 随版工具 | [`node tests/distribution/tool-actions.integration.ts dist`](../../tests/distribution/tool-actions.integration.ts) 需要完整构建目录、pnpm 11.9.0 和 tar。在另一项目改名绑定安装版工具，对照制包、接入与查询的成功结果和失败停止点；核对离线安装、命令链接和临时 PATH 预览 |
+| Node 库和混合包 | [`node tests/distribution/node-library.integration.ts dist`](../../tests/distribution/node-library.integration.ts) 用完整构建目录验证纯模块打包，在离线消费项目核对导入、类型和 JR 动作。省略目录时走源码 CLI |
 | 安装作者项目 | [`node tests/installation/management-author.integration.ts dist`](../../tests/installation/management-author.integration.ts) 直接调用随版管理动作，安装并启用临时作者目录，再从独立入口运行命令 |
 | 临时版本 | [`node tests/distribution/artifact-version.integration.ts`](../../tests/distribution/artifact-version.integration.ts) 核对临时版本及插件包的精确依赖，需 pnpm 11.9.0 和 tar |
 | 本地发行 | [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) 核对试版发行源、作者请求分派与失败边界，需 pnpm 11.9.0 和 tar |

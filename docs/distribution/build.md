@@ -5,6 +5,7 @@
 | 使用方要做什么 | 作者执行 | 交给使用方 |
 | --- | --- | --- |
 | 在兼容的目标机离线安装 | [`global-jr bundle`](../installation/directory.md#制作应用包) | 单个自带安装入口的压缩包，目标机预装兼容 Node |
+| 在 Node 应用导入模块 | [`global-jr pack`](package.md#交付-node-库) | 库的 `.tgz`，用 pnpm 安装；可同时交付 JR 入口 |
 | 改名挂载命令树、组合动作 | [`global-jr pack`](package.md#交付可组合的插件包) | 插件包 `.tgz`，用 `global-jr add` 接入，依赖由 pnpm 解析 |
 | 直接用 Node 运行独立命令 | [`global-jr build`](#分发命令树) | mini 包：入口 `.mjs` 和所需资源，无需安装 JR |
 | 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作、可逐层查询的独立命令、服务入口与规则，不提供可再挂载的树 |
@@ -91,7 +92,8 @@ run:
 | `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，`bindings` 选入开发绑定，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；[`dependencies`](package.md#临时指定版本与跟随依赖) 按直接运行依赖名指定精确版本 |
 | `bundle` | `out` 文件、`jr` 完整构建目录 | 打包应用时另填 `project`；可用相对项目根的 `config` 和 [`bindings`](../installation/directory.md#准备生产依赖) 指定服务配置和核对依赖 |
 
-`entries` 按 `cli` 和 `actions` 的公开名选择；传入后只导出点名的入口，省略整个字段则用全部入口。
+`entries` 按 `cli` 和 `actions` 的公开名选择；`pack` 还接受 [`modules` 子路径和 `tsconfig`](package.md#交付-node-库)。
+传入 `entries` 后只公开点名的入口，省略整个字段则用全部入口。
 
 试构建时，`build` 和 `pack` 可传精确的 `version`，例如 `1.1.0-rc.1`，只覆盖本次根项目的制品和资源生成版本，不回写源码。`bundle` 使用已有制品和项目锁。
 

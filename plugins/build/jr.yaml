@@ -10,8 +10,8 @@ plugins:
 exports:
   cli:
     pack [out]:
-      description: 用 pnpm 打包可挂载的插件，默认输出到 dist/
-      help: 需要 pnpm、tar 和 Bun。指定输出目录或新的 .tgz 文件；使用方运行 global-jr add ./包名.tgz --project .
+      description: 用 pnpm 打包 Node 库或可组合的 JR 项目，默认输出到 dist/
+      help: 指定输出目录或新的 .tgz 文件。需要 pnpm 和 tar；编译模块需要 Bun，生成类型需要 TypeScript。
       output: terminal
       call: $packCommand
     build [out]:

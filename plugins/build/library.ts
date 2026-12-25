@@ -1,0 +1,211 @@
+import { execFile } from "node:child_process";
+import { cp, mkdir, mkdtempDisposable, readdir, realpath, unlink, writeFile } from "node:fs/promises";
+import { createRequire, isBuiltin } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { isStringArray, object, type Json } from "@just-run/contracts";
+import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
+import { readDocument } from "@just-run/project/config";
+import { packageName } from "@just-run/project/package-name";
+import { exactVersion } from "@just-run/project/release";
+import { checkLoads, compile } from "./compile.ts";
+import { selectModules } from "./module-entries.ts";
+
+export interface LibraryOptions {
+  project: string;
+  out: string;
+  entries?: string[];
+  version?: string;
+  packages?: Record<string, "inline" | "external">;
+  tsconfig?: string;
+}
+
+async function projectFile(project: string, path: string, at: string) {
+  const file = resolve(project, path);
+  const local = relativeWithin(project, file);
+  if (isAbsolute(path) || !local || local.split(sep).includes("node_modules")) throw new Error(at + "：需要项目内相对路径");
+  await checkDirectory(dirname(file), project);
+  if (!await regularFile(file)) throw new Error(at + "：缺少文件 " + path);
+  return file;
+}
+
+async function librarySources(project: string, manifest: Record<string, Json>, entries?: string[]) {
+  const selected = selectModules(manifest, entries);
+  const sources = new Map<string, string>();
+  for (const [key, target] of Object.entries(selected)) {
+    if (typeof target !== "string" || !target.startsWith("./") || !/(?<!\.d)\.m?ts$/.test(target)
+      || /(?:^|[/\\])(?:\.\.?|node_modules)(?:[/\\]|$)/i.test(target.slice(2))) {
+      throw new Error("exports." + key + "：需要指向项目内 .ts 或 .mts 的简单入口");
+    }
+    sources.set(key, await projectFile(project, target, "exports." + key));
+  }
+  if (!sources.size || entries && entries.length !== sources.size) throw new Error("entries：需要非空且不重复的源码入口");
+  return sources;
+}
+
+async function declarations(project: string, stage: string, sources: string[], tsconfig?: string) {
+  const base = tsconfig === undefined ? undefined : await projectFile(project, tsconfig, "tsconfig");
+  const dir = base ? dirname(base) : project;
+  // 源码使用构建插件的工具；单文件制品可使用作者项目安装的 TypeScript。
+  let tsc: string;
+  try {
+    const path = createRequire(import.meta.url).resolve("typescript/package.json", { paths: [import.meta.dirname, project] });
+    tsc = join(dirname(path), "bin", "tsc");
+  } catch (cause) {
+    throw new Error("library：请在作者项目安装 TypeScript 7 及对应平台的原生编译器", { cause });
+  }
+  async function run(config: string, ...args: string[]) {
+    try {
+      const { stdout } = await promisify(execFile)(process.execPath, [tsc, "-p", config, ...args], {
+        cwd: project, windowsHide: true, maxBuffer: 8 * 1024 * 1024,
+      });
+      return stdout;
+    } catch (cause) {
+      const detail = object(cause) && typeof cause.stdout === "string" ? cause.stdout.split(/\r?\n/).filter(line => !isAbsolute(line)).join("\n").trim() : "";
+      throw new Error("library：类型生成失败，请检查 TypeScript、tsconfig 与入口" + (detail ? "\n" + detail : ""), { cause });
+    }
+  }
+
+  const shown: unknown = base ? JSON.parse(await run(base, "--showConfig")) : {};
+  const options = object(shown) && object(shown.compilerOptions) ? shown.compilerOptions : {};
+  const rootDir = typeof options.rootDir === "string" ? resolve(dir, options.rootDir) : project;
+  const files = new Set(sources);
+  // noResolve 项目自行列出声明依赖，其他项目只从所选入口展开。
+  if (options.noResolve && object(shown) && isStringArray(shown.files)) {
+    for (const file of shown.files) files.add(resolve(dir, file));
+  }
+  // 临时配置不在项目目录中，恢复作者目录向上可见的类型包。
+  const typeRoots: string[] = [];
+  for (let path = dir;; path = dirname(path)) {
+    typeRoots.push(join(path, "node_modules", "@types"));
+    if (dirname(path) === path) break;
+  }
+  const config = join(stage, "tsconfig.json");
+  const types = join(stage, "package", "types");
+  await writeFile(config, JSON.stringify({
+    extends: base, files: [...files], include: [],
+    compilerOptions: {
+      ...(base ? {} : { module: "NodeNext", target: "ES2024" }),
+      typeRoots: options.typeRoots === undefined ? typeRoots : undefined,
+      rootDir, declaration: true, emitDeclarationOnly: true, noEmit: false, noEmitOnError: true, noCheck: true,
+      outDir: types, declarationDir: types, incremental: true, tsBuildInfoFile: join(stage, "types.tsbuildinfo"),
+      stripInternal: true, rewriteRelativeImportExtensions: true,
+    },
+  }));
+  // noCheck 下 tsc 可能按 ../ 写出根外源码的声明；先检查含纯类型导入的完整输入。
+  for (const path of (await run(config, "--listFilesOnly")).split(/\r?\n/)) {
+    if (!path || /\.d\.[cm]?ts$/i.test(path)) continue;
+    if (!relativeWithin(rootDir, resolve(project, path))) throw new Error(path + "：声明源码超出 tsconfig rootDir " + rootDir);
+  }
+  await run(config);
+  const paths = new Map<string, string>();
+  for (const source of sources) {
+    const name = relative(rootDir, source).replace(/\.(m?ts)$/, ".d.$1");
+    if (!await regularFile(join(types, name))) throw new Error(source + "：未生成入口声明，请检查 tsconfig 和 rootDir");
+    paths.set(source, "./types/" + name.split(sep).join("/"));
+  }
+  return { rootDir, paths, tsconfig: base };
+}
+
+function packageId(spec: string) {
+  return spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+}
+
+function bundlePolicy(manifest: Record<string, Json>, packages: LibraryOptions["packages"] = {}) {
+  const dependencies = new Set([manifest.dependencies, manifest.optionalDependencies, manifest.peerDependencies]
+    .flatMap(group => object(group) ? Object.keys(group) : []));
+  for (const [id, mode] of Object.entries(packages)) {
+    if (!dependencies.has(id) || (mode !== "inline" && mode !== "external")) throw new Error("packages." + id + "：需要已声明的运行依赖和有效处理方式");
+  }
+  const external = [...dependencies].filter(id => packages[id] !== "inline");
+  return { dependencies, external, packages, usedExternal: new Set<string>() };
+}
+
+async function bundle(project: string, source: string, target: string,
+  { rootDir, tsconfig }: Awaited<ReturnType<typeof declarations>>, policy: ReturnType<typeof bundlePolicy>) {
+  const { dependencies, external, packages } = policy;
+  await mkdir(dirname(target), { recursive: true });
+  const info = await compile(project, source, target, source, "library", external, tsconfig);
+  await unlink(target + ".json");
+  function local(file: string) {
+    const path = relativeWithin(project, resolve(project, file));
+    return path !== undefined && !path.split(sep).includes("node_modules");
+  }
+  for (const { from, spec, to } of info.bundledImports) {
+    if (!local(from) || isBuiltin(spec)) continue;
+    if (/^(?:[./\\]|#)/.test(spec) || isAbsolute(spec)) {
+      if (to.split(/[/\\]/).includes("node_modules")) throw new Error(from + "：请用包名导入依赖 " + spec);
+      continue;
+    }
+    const id = packageId(spec);
+    if (!dependencies.has(id)) throw new Error(from + "：作者项目未声明依赖 " + id);
+    if (packages[id] !== "inline") throw new Error(from + "：作者项目依赖需要显式指定 inline " + id);
+  }
+  for (const { from, spec } of info.externalImports) {
+    const id = packageId(spec);
+    if (!dependencies.has(id)) throw new Error(from + "：外部依赖未声明 " + id);
+    if (from.split(/[/\\]/).includes("node_modules")) throw new Error(from + "：内联依赖不能改变外部依赖的解析位置 " + id);
+    policy.usedExternal.add(id);
+  }
+  const files = info.inputs.map(file => resolve(project, file));
+  for (const file of files) {
+    const actual = await realpath(file);
+    if (relativeWithin(rootDir, actual) === undefined && !actual.split(sep).includes("node_modules")) {
+      throw new Error(file + "：源码超出 tsconfig rootDir");
+    }
+    await checkLoads(actual, true, "library");
+  }
+  return files;
+}
+
+// 编译源码入口；pnpm 的选文件、静态文件和最终归档由调用方负责。
+export async function buildLibrary(options: LibraryOptions) {
+  if (!isAbsolute(options.project) || !isAbsolute(options.out)) throw new Error("library：project 和 out 必须是绝对路径");
+  const project = await realpath(options.project), out = resolve(options.out);
+  const manifest = await readDocument(join(project, "package.json"));
+  if (!object(manifest)) throw new Error("package.json：需要包清单对象");
+  const name = packageName(manifest.name, "package.json name");
+  const version = options.version ?? manifest.version;
+  if (!exactVersion(version)) throw new Error("library：需要精确版本");
+  const sources = await librarySources(project, manifest, options.entries);
+  const policy = bundlePolicy(manifest, options.packages);
+  await checkDirectory(out, relativeWithin(project, out) === undefined ? out : project);
+  await mkdir(out, { recursive: true });
+  if ((await readdir(out)).length) throw new Error("library：输出目录必须为空 " + out);
+
+  await using stage = await mkdtempDisposable(join(tmpdir(), "jr-library-"));
+  const root = join(stage.path, "package");
+  const types = await declarations(project, stage.path, [...new Set(sources.values())], options.tsconfig);
+  const exports: Record<string, { types: string; import: string }> = {};
+  const inputs: Record<string, string[]> = {};
+  const built = new Map<string, { js: string; inputs: string[] }>();
+  for (const [key, source] of sources) {
+    let result = built.get(source);
+    if (!result) {
+      const js = source === sources.get(".") ? "./index.mjs" : "./js/entry-" + built.size + ".mjs";
+      result = { js, inputs: await bundle(project, source, join(root, js), types, policy) };
+      built.set(source, result);
+    }
+    exports[key] = { types: types.paths.get(source)!, import: result.js };
+    inputs[key] = result.inputs;
+  }
+  const delivered: Record<string, unknown> = { ...manifest, type: "module", version, exports };
+  if (Array.isArray(manifest.files)) delivered.files = [...manifest.files, "index.mjs", "js", "types"];
+  if (exports["."]) {
+    delivered.main = exports["."].import;
+    delivered.types = exports["."].types;
+  } else { delete delivered.main; delete delivered.types; }
+  delete delivered.module;
+  delete delivered.typings;
+  delete delivered.typesVersions;
+  for (const group of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+    const table = delivered[group];
+    if (object(table)) delivered[group] = Object.fromEntries(Object.entries(table).filter(([id]) => policy.packages[id] !== "inline"));
+  }
+  await writeFile(join(root, "package.json"), JSON.stringify(delivered, null, 2) + "\n", { flag: "wx" });
+  for (const file of await readdir(root)) {
+    await cp(join(root, file), join(out, file), { recursive: true, force: false, errorOnExist: true });
+  }
+  return { name, version, entries: [...sources.keys()], inputs, exports, external: [...policy.usedExternal] };
+}

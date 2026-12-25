@@ -102,6 +102,13 @@ test("内容仓已有相同摘要也不能更换同版制品来源", async t => 
   await assert.rejects(manageProject("update", { target: "stamp" }), /同版.*摘要/);
 });
 
+test("只核验摘要时也拒绝 JR_HOME 同名前缀的相邻目录", async t => {
+  const { put } = await projectWorkspace(t);
+  const target = await put("home-copy/bin/main.mjs", code);
+  const source = await put("first.yaml", release("1.0.0", "./original.mjs"));
+  await assert.rejects(materializeArtifact(target, { sha256, url: "./original.mjs" }, source, false), /超出目录/);
+});
+
 test("拒绝经目录链接写入内容仓，目标目录保持为空", async t => {
   const { file, home, put } = await projectWorkspace(t);
   const outside = file("outside");

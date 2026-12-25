@@ -8,7 +8,7 @@ import { artifact } from "../../plugins/build/artifact.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-dev-build-"));
 const at = (...p: string[]) => join(lab.path, ...p);

@@ -1,8 +1,8 @@
 import { addAbortListener } from "node:events";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { object } from "../runtime/core/model.ts";
-import parseYaml from "../yaml.ts";
+import { object } from "../contracts/model.ts";
+import parseYaml from "../dsl/yaml.ts";
 import { read } from "./files.ts";
 
 // 实现由受信装配端提供；配置只选择名字和传入数据，不加载代码。

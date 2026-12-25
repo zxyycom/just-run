@@ -5,7 +5,7 @@ import { cp, mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } fr
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -24,7 +24,7 @@ for (const path of [
   "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts", "README.md", "plugins/README.md", "docs", "examples",
   "plugins/events", "plugins/time", "plugins/settings", "plugins/delivery",
   "clients", "plugins/runtime", "plugins/paths",
-  "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/schema", "plugins/yaml.ts",
+  "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/contracts", "plugins/execution",
 ]) {
   await cp(join(root, path), join(project, path), {
     recursive: true, filter: source => !["target", "node_modules", ".local", "dist", "__pycache__"].includes(basename(source)),

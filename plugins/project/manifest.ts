@@ -1,16 +1,14 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { readDocument, readManifest, text } from "./config.ts";
+import { absent } from "../paths/index.ts";
+import { readDocument, readManifest } from "./config.ts";
 import { defaultActionName, dependencies } from "./references.ts";
-import { object, type Json } from "../runtime/core/model.ts";
-import { readQuotas } from "../dsl/request.ts";
+import { object, readQuotas, text, type Json } from "../contracts/model.ts";
 
 export async function findProject(start = process.cwd()): Promise<string | undefined> {
   for (let dir = resolve(start); ; dir = dirname(dir)) {
     const file = join(dir, "jr.yaml");
-    const info = await stat(file).catch((error: unknown) => {
-      if (!object(error) || error.code !== "ENOENT") throw error;
-    });
+    const info = await stat(file).catch(absent);
     if (info?.isFile()) return file;
     if (dirname(dir) === dir) return;
   }

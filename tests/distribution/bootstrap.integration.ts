@@ -6,7 +6,7 @@ import { access, appendFile, mkdir, mkdtempDisposable, readFile, rename, writeFi
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 const run = promisify(execFile);

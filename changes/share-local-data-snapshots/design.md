@@ -4,7 +4,7 @@
 
 ## Context
 
-当前 [JR 动作结果](../../plugins/runtime/core/runtime.ts)经过 [JSON 值检查](../../plugins/runtime/core/bindings.ts)和复制。[原生命令](../../plugins/native-process/binding.ts)通过子进程输出返回 JSON。Node Worker 能共享缓冲，并不意味着独立的 Rust 进程能直接使用该缓冲，或 JS 获得了强制只读视图。
+当前 [JR 动作结果](../../plugins/execution/runtime.ts)经过 [JSON 值检查](../../plugins/contracts/bindings.ts)和复制。[原生命令](../../plugins/native-process/binding.ts)通过子进程输出返回 JSON。Node Worker 能共享缓冲，并不意味着独立的 Rust 进程能直接使用该缓冲，或 JS 获得了强制只读视图。
 
 ## Goals / Non-Goals
 

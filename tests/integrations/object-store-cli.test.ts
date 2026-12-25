@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { createBlobs } from "../../plugins/just-run/service/state/blobs.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { check, prepare } from "../../plugins/object-store/actions.ts";
 import { prepareObjects } from "../../plugins/object-store/objects.ts";
 import { localBatch, localPaths } from "../../plugins/object-store/originals.ts";

@@ -2,5 +2,11 @@
   "name": "@just-run/paths",
   "private": true,
   "type": "module",
-  "exports": "./index.ts"
+  "exports": {
+    ".": "./index.ts",
+    "./fingerprint": "./fingerprint.ts",
+    "./location": "./location.ts",
+    "./text": "./text.ts",
+    "./lock": "./file-lock.ts"
+  }
 }

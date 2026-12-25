@@ -1,4 +1,4 @@
-import type { Context, Json } from "../../plugins/runtime/core/model.ts";
+import type { Context, Json } from "../../plugins/contracts/model.ts";
 import { keys } from "../support/trace.ts";
 export { default, resume } from "./job.ts";
 

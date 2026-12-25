@@ -1,0 +1,12 @@
+{
+  "name": "@just-run/execution",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./policy": "./policy.ts",
+    "./host": "./host.ts",
+    "./depth": "./depth.ts",
+    "./local": "./local.ts"
+  }
+}

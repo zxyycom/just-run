@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { counts } from "../../examples/plugins/counts.mjs";
 import { loadRegistry, readDocument } from "../../plugins/project/config.ts";
-import { executeBatch } from "../../plugins/runtime/core/entrypoints.ts";
-import { object, type Binding, type Context, type Json } from "../../plugins/runtime/core/model.ts";
+import { executeBatch } from "../../plugins/execution/index.ts";
+import { object, type Binding, type Context, type Json } from "../../plugins/contracts/model.ts";
 import { expand, expandRequest, parseRequest } from "../../plugins/dsl/request.ts";
-import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
+import { createRuntime } from "../../plugins/execution/runtime.ts";
 
 const examples = join(import.meta.dirname, "../../examples");
 const config = join(examples, "local.yaml");

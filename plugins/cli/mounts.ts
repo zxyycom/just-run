@@ -1,8 +1,9 @@
-import { isStringArray } from "../runtime/core/model.ts";
+import { isStringArray } from "../contracts/model.ts";
 import type { SettingsSource } from "../declarations/settings.ts";
 import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";
-import { commandOrigin, commandPath, commandTargets, exampleTemplate, isInlineCommand, type Declaration as Spec } from "./tree.ts";
+import { commandPath, isInlineCommand } from "../contracts/commands.ts";
+import { commandOrigin, commandTargets, exampleTemplate, type Declaration as Spec } from "./tree.ts";
 
 export type CommandBinding = { manifest: string; version: string; target: string; alias?: string };
 export type CommandTree = { tree: Spec; targets: Map<string, CommandBinding> };

@@ -1,6 +1,6 @@
-import { openExecution } from "../../plugins/project/project-entry.ts";
-import { plainObject } from "./core/model.ts";
-import { localRuntime } from "./local.ts";
+import { openExecution } from "../project/project-entry.ts";
+import { plainObject } from "../contracts/model.ts";
+import { localRuntime } from "../execution/local.ts";
 import type { LocalRuntime } from "./runtime.ts";
 import type { Service } from "./service.ts";
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validator } from "../../plugins/schema/index.ts";
+import { validator } from "../../plugins/contracts/schema.ts";
 import { compileSettings, sharedDeclaration } from "../../plugins/settings/contract.ts";
 
 const id = "@fixture/image";

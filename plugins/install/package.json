@@ -1,0 +1,15 @@
+{
+  "name": "@just-run/install",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./install.ts",
+    "./release": "./release.ts",
+    "./cache": "./cache.ts",
+    "./state": "./state.ts"
+  },
+  "dependencies": {
+    "semver": "7.8.6",
+    "yaml": "2.8.2"
+  }
+}

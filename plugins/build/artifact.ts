@@ -1,9 +1,8 @@
 import { join } from "node:path";
-import { text } from "../project/config.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
 import { exactVersion } from "../install/release.ts";
 import { packageName } from "../project/package-name.ts";
-import { isStringArray, plainObject } from "../runtime/core/model.ts";
+import { text, isStringArray, plainObject } from "../contracts/model.ts";
 import type { BundleOptions } from "../delivery/bundle.ts";
 import { build } from "./index.ts";
 import type { PackOptions } from "./package.ts";

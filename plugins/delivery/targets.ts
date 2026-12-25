@@ -1,6 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { satisfies } from "semver";
-import { isStringArray, object } from "../runtime/core/model.ts";
+import { isStringArray, object } from "../contracts/model.ts";
 import { parseRequest } from "../dsl/request.ts";
 
 const platform = process.platform + "-" + process.arch;

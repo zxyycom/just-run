@@ -4,7 +4,7 @@ import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify, stripVTControlCharacters } from "node:util";
-import { isStringArray, object, plainObject } from "../runtime/core/model.ts";
+import { isStringArray, object, plainObject } from "../contracts/model.ts";
 import { checkLoads } from "./compile.ts";
 
 const run = promisify(execFile);

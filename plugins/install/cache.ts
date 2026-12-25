@@ -3,13 +3,18 @@ import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "../paths/index.ts";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
-import { checkSchemas, digest } from "../runtime/core/bindings.ts";
+import { checkSchemas, digest } from "../contracts/bindings.ts";
 import { bindingOptions } from "../project/config.ts";
-import { address, exactVersion, locked, manifestLocation, matchingVersions, sameLocation, satisfies, type Pin, type Pins } from "./release.ts";
+import { exactVersion, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
+import { address, sameLocation } from "../paths/location.ts";
 import { isPackageRef, type ProjectRef } from "../project/references.ts";
 import { home, lockedLocation } from "./sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { readText, replace } from "./state.ts";
+import { readText, replace } from "../paths/text.ts";
+
+export { home, materializeArtifact };
+export { sourceProjects } from "./sources.ts";
+export { inCurrentPath } from "./command-path.ts";
 
 export async function readLock(file: string): Promise<Pins> {
   const data = await readText(file);

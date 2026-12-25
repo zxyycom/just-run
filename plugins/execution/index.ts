@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { preflightWithWarnings } from "./bindings.ts";
+import { preflightWithWarnings } from "../contracts/bindings.ts";
 import {
   type ActionSource, type CliContext, type Json, type Load, type Quotas,
   type Registry, type Schedule, type Task, type TaskRelations, type UnverifiedCallback,
-} from "./model.ts";
+} from "../contracts/model.ts";
 import { createRuntime } from "./runtime.ts";
+
+export { createRuntime, InvalidActionResult, UnconfirmedCall, type Call, type DeclaredBinding } from "./runtime.ts";
 
 type Batch = {
   registry: Registry; limits?: Quotas; load?: Load;
@@ -19,7 +21,7 @@ function hasDemand(registry: Registry) {
 
 async function localDispatch(registry: Registry, limits?: Quotas, schedule?: Schedule) {
   if (!limits && !schedule && !hasDemand(registry)) return;
-  const { createScheduler } = await import("../scheduling/scheduler.ts");
+  const { createScheduler } = await import("./scheduling/scheduler.ts");
   return createScheduler(limits ?? {});
 }
 

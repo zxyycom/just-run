@@ -34,7 +34,7 @@ try {
           managed, calls, environments: count("plugins/project/loader.ts", "projectExecution"),
           declarations: count("plugins/dsl/index.ts", "expandManifest"),
           reads: count("plugins/project/config.ts", "readDocument"),
-          schedulers: count("plugins/runtime/scheduling/scheduler.ts", "createScheduler"),
+          schedulers: count("plugins/execution/scheduling/scheduler.ts", "createScheduler"),
           connections: count("plugins/runtime/service.ts", "connectService"),
         }));
       }

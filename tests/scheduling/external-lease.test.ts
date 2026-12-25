@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createScheduler } from "../../plugins/runtime/scheduling/scheduler.ts";
+import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";
 
 const acquire = (id: string) => ({ id, owner: "worker-" + id, op: "acquire", uses: { gpu: 1 } });
 

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { TriggerDriver, Triggers, type TriggerClock, type TriggerKey, type TriggerObservation,
   type TriggerRecord, type TriggerSnapshot } from "../../../../vendor/scheduler-core/src/triggers.ts";
 import type { Versions } from "../state/catalog.ts";
-import { isStringArray, object, type Json, type Quotas } from "../../../runtime/core/model.ts";
+import { isStringArray, object, type Json, type Quotas } from "../../../contracts/model.ts";
 import { conditions, isStoredRule, type Rule } from "./trigger-rules.ts";
 import { eventIndex } from "../../../events/index.ts";
 import { nextTime } from "../../../time/index.ts";

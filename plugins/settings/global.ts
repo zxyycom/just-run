@@ -1,12 +1,11 @@
 import { join } from "node:path";
-import { localRuntime } from "../runtime/local.ts";
-import { nested } from "../runtime/core/bindings.ts";
-import { executeBatch } from "../runtime/core/entrypoints.ts";
+import { localRuntime } from "../execution/local.ts";
+import { nested } from "../contracts/bindings.ts";
+import { executeBatch, InvalidActionResult } from "../execution/index.ts";
 import { readProjectDefinition } from "../project/manifest.ts";
-import { object, type Json } from "../runtime/core/model.ts";
+import { object, type Json } from "../contracts/model.ts";
 import { loadProjectRequest, projectLoader } from "../project/loader.ts";
-import { InvalidActionResult } from "../runtime/core/runtime.ts";
-import { validator } from "../schema/index.ts";
+import { validator } from "../contracts/schema.ts";
 import { settingsActionError } from "./callbacks.ts";
 
 // 来源固定在受信入口选定的全局项目，不能按请求所在目录重新发现。

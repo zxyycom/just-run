@@ -1,14 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { asJson, digest, nested, OptionalPackageMissing, preflight, slotResults, validate } from "./bindings.ts";
+import { asJson, digest, nested, OptionalPackageMissing, preflight, slotResults, validate } from "../contracts/bindings.ts";
 import { withActionDepth } from "./depth.ts";
-import { createFaults, type FaultChange, type FaultState } from "../scheduling/faults.ts";
+import { createFaults, type FaultChange, type FaultState } from "./scheduling/faults.ts";
 import {
   compose, isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type CliContext, type Context, type Dispatch,
   type Invocation, type Json, type Lease, type Load, type Registry, type Schedule, type Task,
-} from "./model.ts";
-import { rejectRelations } from "../scheduling/relations.ts";
+} from "../contracts/model.ts";
+import { rejectRelations } from "./scheduling/relations.ts";
 
 // 已确认的终态失败仅结束当前调用，嵌套调用抛错不能替父项确认。
 class ConfirmedFailure extends Error {

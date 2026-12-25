@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { pythonBinding, type PythonAction } from "../../plugins/native-process/index.ts";
-import type { Json } from "../../plugins/runtime/core/model.ts";
+import type { Json } from "../../plugins/contracts/model.ts";
 
 const root = join(import.meta.dirname, "../..");
 const kit = join(root, "plugins/image-kit");

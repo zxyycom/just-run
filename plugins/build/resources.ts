@@ -2,11 +2,11 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { absent, checkDirectory, regularFile, relativeWithin } from "../paths/index.ts";
-import { loadModule, readDocument, text } from "../project/config.ts";
+import { loadModule, readDocument } from "../project/config.ts";
 import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "../install/release.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
-import { object } from "../runtime/core/model.ts";
-import { createRuntime } from "../runtime/core/runtime.ts";
+import { text, object } from "../contracts/model.ts";
+import { createRuntime } from "../execution/index.ts";
 
 export type ResourceMap = Record<string, string | { content: string }>;
 

@@ -2,7 +2,8 @@ import { lstat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 export function absent(error: unknown) {
-  if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  if (error === null || typeof error !== "object" || Array.isArray(error)) throw error;
+  if (!("code" in error) || error.code !== "ENOENT") throw error;
 }
 
 // 包名和设置标识都会作为路径使用。各平台读写同一份声明时要接受相同的名称。

@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
-import { isStringArray, object, type Context, type Json } from "../plugins/runtime/core/model.ts";
+import { isStringArray, object, type Context, type Json } from "../plugins/contracts/model.ts";
 import type { ReviewResult } from "../plugins/document-review/review.ts";
 import type { Documentation } from "../plugins/declarations/documentation.ts";
 

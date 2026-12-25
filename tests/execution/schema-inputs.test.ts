@@ -3,11 +3,11 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkSchemas, nested, preflight, slotResults } from "../../plugins/runtime/core/bindings.ts";
+import { checkSchemas, nested, preflight, slotResults } from "../../plugins/contracts/bindings.ts";
 import { bindingOptions, readManifest } from "../../plugins/project/config.ts";
-import { object, type Binding, type Json } from "../../plugins/runtime/core/model.ts";
+import { object, type Binding, type Json } from "../../plugins/contracts/model.ts";
 import { expand } from "../../plugins/dsl/request.ts";
-import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
+import { createRuntime } from "../../plugins/execution/runtime.ts";
 
 const bad = { $read: "bad" };
 

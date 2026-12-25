@@ -1,4 +1,4 @@
-import { child, object, pointerParts, type Json } from "../runtime/core/model.ts";
+import { child, object, jsonPointer, type Json } from "../contracts/model.ts";
 
 type Part = {
   source: string;
@@ -36,30 +36,6 @@ export function merge(left: Part, right: Part): Part {
     left.value.set(key, prior ? merge(prior, part) : part);
   }
   return left;
-}
-
-export function jsonPointer(root: Json, ref: Json, at: string) {
-  if (typeof ref !== "string" || !(ref === "#" || ref.startsWith("#/"))) {
-    throw new Error(at + "：$ref 只接受文档内 # JSON Pointer");
-  }
-  let source: string;
-  try {
-    source = decodeURIComponent(ref.slice(1));
-  } catch {
-    throw new Error(at + "：$ref 百分号编码无效");
-  }
-  if (/~(?![01])/.test(source)) throw new Error(at + "：$ref 仅支持 ~0 和 ~1 转义");
-  let value = root;
-  for (const key of pointerParts(source)) {
-    if (Array.isArray(value) && /^(0|[1-9]\d*)$/.test(key) && Object.hasOwn(value, key)) {
-      value = value[Number(key)];
-    } else if (object(value) && Object.hasOwn(value, key)) {
-      value = value[key];
-    } else {
-      throw new Error(at + "：$ref 引用不存在，#" + source);
-    }
-  }
-  return { value, source };
 }
 
 type Document = { root: Json; file: string };

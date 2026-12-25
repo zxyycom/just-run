@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { openProject } from "../../plugins/runtime/project.ts";
 import { connectService } from "../../plugins/runtime/service.ts";
 import { configureInstance } from "../../plugins/just-run/service/instances.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { serve } from "../../plugins/just-run/service/server.ts";
 import { loopback } from "../support/loopback.ts";
 

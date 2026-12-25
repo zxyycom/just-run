@@ -9,7 +9,7 @@ import { projectReleases } from "../../plugins/delivery/releases.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const query = 'import {readFileSync} from "node:fs"; export const lookup = () => readFileSync(new URL("word", import.meta.url), "utf8");';

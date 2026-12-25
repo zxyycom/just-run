@@ -2,9 +2,9 @@ import { hash } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileSha256 } from "../runtime/io/fingerprint.ts";
+import { fileSha256 } from "../paths/fingerprint.ts";
 import { readDescription } from "../declarations/artifact.ts";
-import { object } from "../runtime/core/model.ts";
+import { object } from "../contracts/model.ts";
 import { maxDocumentBytes, parseRequest } from "../dsl/request.ts";
 import {
   deliveryLink, deliveryPath, deliveryPathKey, inside, resolveDeliveryLink, type Identity,

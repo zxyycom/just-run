@@ -1,0 +1,9 @@
+{
+  "name": "@just-run/inputs",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./inputs.ts",
+    "./stdin": "./source.ts"
+  }
+}

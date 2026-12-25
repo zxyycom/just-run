@@ -5,7 +5,7 @@ import { globalDefinition } from "../install/cache.ts";
 import { commandDescription } from "../just-run/project/discovery.ts";
 import { projectFile } from "../just-run/environment.ts";
 import { hasOwnCommands, readProjectDefinition } from "../project/manifest.ts";
-import type { Json } from "../runtime/core/model.ts";
+import type { Json } from "../contracts/model.ts";
 import { listProjectSettings, type Entry } from "../project/loader.ts";
 import { commandOrigin } from "../cli/tree.ts";
 import { identifySettings, inlineSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";

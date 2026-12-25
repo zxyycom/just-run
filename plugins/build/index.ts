@@ -5,18 +5,19 @@ import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { checkDirectory, regularFile, relativeWithin } from "../paths/index.ts";
 import { stringify } from "yaml";
-import { checkSchemas, digest } from "../runtime/core/bindings.ts";
-import { fileSha256 } from "../runtime/io/fingerprint.ts";
-import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../project/config.ts";
+import { checkSchemas, digest } from "../contracts/bindings.ts";
+import { fileSha256 } from "../paths/fingerprint.ts";
+import { bindingOptions, entryInfo, moduleParts, readDocument, readManifest } from "../project/config.ts";
 import {
-  address, checkArtifactPaths, checkRuntime, commandName, document,
-  exactVersion, readDeliveryDocumentation, readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
+  checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
+  readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
 } from "../install/release.ts";
+import { address } from "../paths/location.ts";
 import { dependencies, isPackageRef } from "../project/references.ts";
 import type { BindingSource } from "../declarations/artifact.ts";
 import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
 import { serviceEntries } from "../just-run/service/entry.ts";
-import { isStringArray, object, type Context, type Json } from "../runtime/core/model.ts";
+import { checkName, isStringArray, object, type Context, type Json } from "../contracts/model.ts";
 import { resolvePackage } from "../pnpm/package-project.ts";
 import { listProject } from "../project/loader.ts";
 import { terminalMode } from "../cli/output.ts";

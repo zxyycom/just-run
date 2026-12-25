@@ -1,11 +1,11 @@
 import { hash } from "node:crypto";
-import { checksExpression, validate, validator } from "../../../plugins/schema/index.ts";
-import { child, isStringArray, object, plainObject, pointerParts, readQuotas,
+import { checksExpression, validate, validator } from "./schema.ts";
+import { child, isStringArray, object, plainObject, pointerParts, readQuotas, text,
   type Binding, type Contract, type Json, type MissingOptionalPackage, type Plugin, type Quotas, type Task,
   type UnverifiedCallback,
 } from "./model.ts";
 
-export { checkSchemas, validate } from "../../../plugins/schema/index.ts";
+export { checkSchemas, validate } from "./schema.ts";
 
 // 拷贝请求、插件结果与快照，拒绝 JSON 序列化会悄悄丢失的值。
 export function asJson(value: unknown, location: string): Json {
@@ -44,12 +44,6 @@ export function checkSlot(pointer: string, at: string) {
   if (!pointer.startsWith("/") || /~(?![01])/.test(pointer)) throw new Error(at + "：无效的调用槽：" + pointer);
 }
 
-export function checkName(name: unknown, location: string): asserts name is string {
-  if (typeof name !== "string" || !name || name.trim() !== name || name.startsWith("$") || name === "ref" || name === "merge") {
-    throw new Error(location + "：实例名不能留空、带首尾空白、以 $ 开头或使用保留名 ref、merge");
-  }
-}
-
 export function checkPlugin(value: unknown, location: string): asserts value is Plugin {
   if (!object(value) || typeof value.default !== "function") {
     throw new Error(location + "：插件必须默认导出函数");
@@ -74,8 +68,8 @@ export function readBindingOptions(spec: Record<string, unknown>, {
   at: string; limits?: Quotas; fallback?: string;
   readSchema(value: unknown, location: string): Contract["schema"];
 }): Omit<Binding, "plugin"> {
-  const { version = fallback, readOnly } = spec;
-  if (typeof version !== "string" || !version.trim()) throw new Error(at + ".version：需要非空字符串");
+  const { version: declared = fallback, readOnly } = spec;
+  const version = text(declared, at + ".version");
   if (readOnly !== undefined && typeof readOnly !== "boolean") throw new Error(at + ".readOnly：需要布尔值");
   const slots = spec.slots === undefined ? undefined : inputPaths(spec.slots, at + ".slots");
   const opaque = spec.opaque === undefined ? undefined : inputPaths(spec.opaque, at + ".opaque");

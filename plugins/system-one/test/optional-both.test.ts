@@ -5,9 +5,9 @@ import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { loadProject } from "../../project/loader.ts";
 import { expand } from "../../dsl/request.ts";
-import { createRuntime } from "../../runtime/core/runtime.ts";
+import { createRuntime } from "../../execution/runtime.ts";
 import { offline } from "./offline.ts";
-import parseYaml from "../../yaml.ts";
+import parseYaml from "../../dsl/yaml.ts";
 
 test("两包均缺失时，随包组合以合成通道完成一次请求", async t => {
   await offline(t);

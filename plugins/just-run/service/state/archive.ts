@@ -3,7 +3,7 @@ import { link, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promi
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkDirectory, regularFile } from "../../../paths/index.ts";
 import { activateProject, type ActionPlan, type prepareProject } from "./project.ts";
-import { object } from "../../../runtime/core/model.ts";
+import { object } from "../../../contracts/model.ts";
 import { packageName } from "../../../project/package-name.ts";
 
 type Archive = Awaited<ReturnType<typeof prepareProject>>["archive"];

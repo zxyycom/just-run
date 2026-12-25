@@ -1,8 +1,7 @@
 import semver from "semver";
 import { packageName } from "./package-name.ts";
 import { isDeviceName } from "../paths/index.ts";
-import { object } from "../runtime/core/model.ts";
-import { checkName, text } from "./config.ts";
+import { checkName, object, text } from "../contracts/model.ts";
 
 export type NamedProject = { project: string; source?: string; version?: string };
 type PackageRef = { package: string; optional?: true };

@@ -6,7 +6,7 @@ import { mkdir, mkdtempDisposable, readFile, rename, stat, writeFile } from "nod
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { parse } from "yaml";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
 import { helpExamples } from "../support/help.ts";
 

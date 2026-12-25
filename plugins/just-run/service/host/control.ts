@@ -1,4 +1,4 @@
-import { plainObject } from "../../../runtime/core/model.ts";
+import { plainObject } from "../../../contracts/model.ts";
 
 export const executionControl = 1;
 

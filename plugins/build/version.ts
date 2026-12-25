@@ -6,7 +6,7 @@ import { absent, checkDirectory, regularFile, relativeWithin } from "../paths/in
 import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
 import { exactVersion } from "../install/release.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
-import { isStringArray, plainObject } from "../runtime/core/model.ts";
+import { isStringArray, plainObject } from "../contracts/model.ts";
 import { packageName } from "../project/package-name.ts";
 import { maxDocumentBytes, parseRequest } from "../dsl/request.ts";
 

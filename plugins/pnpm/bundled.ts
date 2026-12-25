@@ -9,8 +9,8 @@ import { absent, checkDirectory, regularFile } from "../paths/index.ts";
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
 import { readDescription } from "../declarations/artifact.ts";
-import { readText, replace } from "../install/state.ts";
-import { object } from "../runtime/core/model.ts";
+import { readText, replace } from "../paths/text.ts";
+import { object } from "../contracts/model.ts";
 import { packageName } from "../project/package-name.ts";
 import type { pnpmProject } from "./state.ts";
 

@@ -12,7 +12,7 @@
 
 在 Linux、Node 26.8.2、JR `f257ff8` 下按 #11 复现。缺包时两边的 `check` 都返回 `pong`，但 `plugin list --project .` 失败，普通查询也在目录函数启动前失败。只在使用方放同名包无效。提供方补齐模拟包后，普通查询会加载刷新模块但不调用，显式刷新才调用一次。
 
-当时[枚举项目](../../../plugins/project/loader.ts)和[预检回调](../../../plugins/runtime/core/bindings.ts)都会在业务函数启动前因缺包停止。只改 `ctx.call` 太晚，全局跳过预检又会掩盖其他项目的错误。
+当时[枚举项目](../../../plugins/project/loader.ts)和[预检回调](../../../plugins/contracts/bindings.ts)都会在业务函数启动前因缺包停止。只改 `ctx.call` 太晚，全局跳过预检又会掩盖其他项目的错误。
 
 同一版本下，从 Node 调用 [Object Store 客户端](../../../plugins/object-store/access.ts)未加载 `plugins/cli/`；用 `openProject` 执行 `check` 却加载了命令解析模块。两条路径都没启动终端，但它们的依赖不同。
 

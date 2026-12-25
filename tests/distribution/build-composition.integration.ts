@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { connect } from "../../plugins/just-run/service/client.ts";
 import { readDocument } from "../../plugins/project/config.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { listen } from "../support/loopback.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr composition-"));

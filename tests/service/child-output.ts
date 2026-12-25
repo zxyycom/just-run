@@ -1,4 +1,4 @@
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 // execFile 失败时错误对象也会携带两条输出流，须在交给断言或运行器之前检查。
 export async function checkedOutput(task: Promise<{ stdout: string; stderr: string }>, ...tokens: string[]) {

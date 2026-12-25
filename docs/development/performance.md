@@ -104,7 +104,7 @@ git show ba64bf7:changes/reduce-scheduling-rework/resources/measurements.md
 
 ### 绑定表与派发
 
-分开核对[目录](../../plugins/just-run/service/state/catalog.ts)、[派发](../../plugins/just-run/service/host/host.ts)与[调用](../../plugins/runtime/core/runtime.ts)。同一修订有 `A` 个可见绑定、`B` 批普通提交时，快照的绑定表和批次引用共 `O(A + B)` 项。切版或授权范围不同要另计各份修订；完整快照仍保存批次、调用和结果。
+分开核对[目录](../../plugins/just-run/service/state/catalog.ts)、[派发](../../plugins/just-run/service/host/host.ts)与[调用](../../plugins/execution/runtime.ts)。同一修订有 `A` 个可见绑定、`B` 批普通提交时，快照的绑定表和批次引用共 `O(A + B)` 项。切版或授权范围不同要另计各份修订；完整快照仍保存批次、调用和结果。
 
 普通托管派发时，无槽根动作只需自身；声明槽位或回调的根动作保留原可见范围，供替换实参解析新目标。固定表可共享，每项按实际取用的不同绑定数 `K` 隔离插件接收者，复制 `O(K)` 项。另计槽位遍历和实参校验。
 

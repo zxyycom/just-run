@@ -107,7 +107,7 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 - [源码启动](../../plugins/just-run/cli.ts)根据 `buildRuntime` 选入口。[项目管理](../../plugins/just-run/project/jr.yaml)组合查询、[安装](../../plugins/install/install.ts)和命令部署。
 - [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)。
   [Declarations](../../plugins/declarations/README.md)描述项目、公开入口和清单引用，[Settings](../../plugins/settings/README.md)负责取值。
-- [本地执行](../../plugins/just-run/local/jr.yaml)与[托管服务](../../plugins/just-run/service/jr.yaml)使用 [Runtime](../../plugins/runtime/README.md)。[调度适配](../../plugins/runtime/scheduling/scheduler.ts)调用独立内核。
+- [本地执行](../../plugins/just-run/local/jr.yaml)与[托管服务](../../plugins/just-run/service/jr.yaml)使用 [Runtime](../../plugins/runtime/README.md)。[调度适配](../../plugins/execution/scheduling/scheduler.ts)调用独立内核。
 - [构建项目](../../plugins/build/jr.yaml)处理作者命令和交付选择。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
 
 ## 独立构建 Just Run

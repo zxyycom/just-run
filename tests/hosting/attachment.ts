@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { object, type Json } from "../../plugins/runtime/core/model.ts";
+import { object, type Json } from "../../plugins/contracts/model.ts";
 import type { Host } from "../support/host.ts";
 
 export async function preview(host: Host, input: Record<string, Json>) {

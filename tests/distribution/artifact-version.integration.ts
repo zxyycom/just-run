@@ -10,8 +10,8 @@ import { withVersion } from "../../plugins/build/version.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { readDocument } from "../../plugins/project/config.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
-import { digest } from "../../plugins/runtime/core/bindings.ts";
+import { object } from "../../plugins/contracts/model.ts";
+import { digest } from "../../plugins/contracts/bindings.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-version-test-"));
 

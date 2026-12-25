@@ -3,7 +3,7 @@ import { access, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { locked, readDeliveryDocumentation } from "../install/release.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
-import { isStringArray, object } from "../runtime/core/model.ts";
+import { isStringArray, object } from "../contracts/model.ts";
 
 export type Documentation = { status: "available"; entry: string } | { status: "unavailable" | "unknown" };
 

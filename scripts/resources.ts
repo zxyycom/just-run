@@ -9,8 +9,8 @@ import { build } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
 import { readDocument } from "../plugins/project/config.ts";
 import { readProjectDefinition } from "../plugins/project/manifest.ts";
-import { object } from "../plugins/runtime/core/model.ts";
-import { settingsPackage } from "./pack-settings.ts";
+import { object } from "../plugins/contracts/model.ts";
+import { settingsEntry, settingsPackage } from "./pack-settings.ts";
 import { toolActions } from "./tool-actions.ts";
 
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
@@ -129,7 +129,7 @@ export async function prepare({ version }: { version: string }) {
   ];
   return documents({
     ...Object.fromEntries(files.map(file => [installed(file), "./" + file])),
-    "plugins/settings/index.mjs": await standalone("plugins/settings/index.ts"),
+    "plugins/settings/index.mjs": await standalone(settingsEntry),
     ...await settingsPackage(version),
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
     "install.mjs": await standalone("plugins/delivery/install.ts"),

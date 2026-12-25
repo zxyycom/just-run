@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { address } from "../paths/location.ts";
 import { isDeviceName } from "../paths/index.ts";
 import semver from "semver";
-import { asJson } from "../runtime/core/bindings.ts";
-import { checkName, entryInfo, exampleFields, expandManifest, moduleParts, text } from "../project/config.ts";
-import { object, type Json, type Quotas } from "../runtime/core/model.ts";
+import { asJson } from "../contracts/bindings.ts";
+import { entryInfo, exampleFields, expandManifest, moduleParts } from "../project/config.ts";
+import { checkName, text, object, readQuotas, type Json, type Quotas } from "../contracts/model.ts";
 import { defaultActionName, dependencies, projectName } from "../project/references.ts";
-import { parseRequest, readQuotas } from "../dsl/request.ts";
+import { parseRequest } from "../dsl/request.ts";
 
 type ModuleEntry = string | { module: string; [key: string]: unknown };
 type Artifact = { url: string; sha256: string };
@@ -62,23 +62,6 @@ export function exactVersion(version: unknown): version is string {
 function fields<T>(value: T, field: string) {
   if (!object(value)) throw new Error(field + " 需要对象");
   return value;
-}
-
-export function address(parent: string, ref: string) {
-  if (!ref.trim() || /[\0\r\n]/.test(ref)) throw new Error("来源无效");
-  if (parent.startsWith("https:") || (!isAbsolute(ref) && /^[a-z][\w+.-]*:/i.test(ref))) {
-    const url = URL.parse(ref, parent.startsWith("https:") ? parent : undefined);
-    if (!url || url.protocol !== "https:" || url.username || url.password || url.hash) {
-      throw new Error("远程来源仅支持不含凭据和片段的 HTTPS 地址");
-    }
-    return url.href;
-  }
-  return resolve(dirname(parent), ref);
-}
-
-// 只比较解析后的地址。Windows 路径按平台规则比较，HTTPS 和缓存键保留原文。
-export function sameLocation(a: string, b: string) {
-  return a === b || isAbsolute(a) && isAbsolute(b) && relative(a, b) === "";
 }
 
 export async function download(source: string) {

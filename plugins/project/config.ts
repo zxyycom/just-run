@@ -3,12 +3,12 @@ import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readData } from "../dsl/data.ts";
 import { expandManifest } from "../dsl/index.ts";
-import { schema } from "../schema/index.ts";
-import { asJson, checkName, checkPlugin, readBindingOptions } from "../runtime/core/bindings.ts";
-import { object, readQuotas, type Binding, type Json, type Quotas, type Registry } from "../runtime/core/model.ts";
+import { schema } from "../contracts/schema.ts";
+import { asJson, checkPlugin, readBindingOptions } from "../contracts/bindings.ts";
+import { checkName, object, readQuotas, text, type Binding, type Json, type Quotas, type Registry } from "../contracts/model.ts";
 import { parseRequest } from "../dsl/request.ts";
 
-export { checkName, inputPaths } from "../runtime/core/bindings.ts";
+export { expandManifest };
 
 export async function readDocument(path: string): Promise<Json> {
   const ext = extname(path).toLowerCase();
@@ -22,8 +22,6 @@ export async function readDocument(path: string): Promise<Json> {
     throw new Error("无法读取或解析 " + path + "：" + reason, { cause: error });
   }
 }
-
-export { expandManifest };
 
 export async function readManifest(file: string, raw?: Json): Promise<Json> {
   const doc = raw === undefined ? await readDocument(file) : raw;
@@ -42,11 +40,6 @@ function checkFields(value: unknown, location: string, names: string[]): asserts
   for (const key of Object.keys(value)) {
     if (!names.includes(key)) throw new Error(location + "：本地配置不支持字段 " + key);
   }
-}
-
-export function text(value: unknown, at: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(at + "：需要非空字符串");
-  return value;
 }
 
 // 保留原字段供发行清单和锁使用；旧单数即使本身是数组，也只是一个输入。

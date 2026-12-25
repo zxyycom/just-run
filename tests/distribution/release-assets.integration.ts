@@ -7,11 +7,11 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { deliveryPath } from "../../plugins/delivery/archive.ts";
 import { verifyInstallation } from "../../plugins/delivery/managed.ts";
-import { fileSha256 } from "../../plugins/runtime/io/fingerprint.ts";
+import { fileSha256 } from "../../plugins/paths/fingerprint.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
 import { exactVersion, releaseMetadata } from "../../plugins/install/release.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 const [directory, version, ...extra] = process.argv.slice(2);
 assert(directory?.trim() && exactVersion(version) && extra.length === 0,
@@ -95,6 +95,7 @@ assert.equal(await fileSha256(singleEntry), artifacts[cli].sha256, "独立入口
 
 // 两种安装必须交付同一批受管文件。另查必备资源，防止两者同步漏交。
 for (const path of ["README.md", "install.mjs", "packages/settings/index.mjs", "plugins/settings/index.mjs",
+  "packages/runtime/README.md", "packages/runtime/examples/count.mjs", "packages/runtime/examples/count.ts",
   "plugins/events/actions.mjs", "plugins/time/index.mjs", "plugins/tool-actions.mjs"]) {
   assert(Object.hasOwn(artifacts, path), "发行源缺少 " + path);
 }

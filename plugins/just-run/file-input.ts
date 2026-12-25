@@ -1,5 +1,6 @@
 import { dirname, resolve } from "node:path";
-import { checkName, readDocument } from "../project/config.ts";
+import { checkName } from "../contracts/model.ts";
+import { readDocument } from "../project/config.ts";
 import { claimStdin, stdinText, type Stdin } from "../inputs/source.ts";
 import { maxDocumentBytes, parseRequest } from "../dsl/request.ts";
 

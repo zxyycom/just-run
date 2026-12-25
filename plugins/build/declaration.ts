@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { object } from "../runtime/core/model.ts";
+import { object } from "../contracts/model.ts";
 import declarations from "../declarations/index.ts";
 
 export function declarationOptions(base: string, spec: Record<string, unknown>, at: string) {

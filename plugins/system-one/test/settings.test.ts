@@ -10,7 +10,7 @@ import { location, observer } from "../metrics.ts";
 import { benchmarks } from "../src/benchmarks.ts";
 import { models } from "../src/models.ts";
 import { inspectMedia } from "../src/action.ts";
-import parseYaml from "../../yaml.ts";
+import parseYaml from "../../dsl/yaml.ts";
 import { offline } from "./offline.ts";
 
 test("清单发现和 Node 调用使用同一份设置声明", async () => {

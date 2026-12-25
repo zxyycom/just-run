@@ -1,5 +1,5 @@
 import { addAbortListener, once } from "node:events";
-import { object, type Context } from "../../../../plugins/runtime/core/model.ts";
+import { object, type Context } from "../../../../plugins/contracts/model.ts";
 import { broken, gate, run, starts } from "./trace.ts";
 
 export { run };

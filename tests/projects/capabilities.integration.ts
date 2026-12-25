@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkProjectExamples, verifyActionExample } from "../../plugins/declarations/examples.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { developmentPlugins } from "../../scripts/dev-plugins.ts";
 import { helpExamples } from "../support/help.ts";
 

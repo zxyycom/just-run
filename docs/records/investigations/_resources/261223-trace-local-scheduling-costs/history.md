@@ -6,7 +6,7 @@
 node docs/records/investigations/_resources/261223-trace-local-scheduling-costs/history.mjs
 ```
 
-三组都用内存中的 [Runtime](../../../../../plugins/runtime/core/runtime.ts) 和 [JR 调度器](../../../../../plugins/runtime/scheduling/scheduler.ts)，不启动服务。计数不含端到端耗时、堆大小或落盘字节。
+三组都用内存中的 [Runtime](../../../../../plugins/execution/runtime.ts) 和 [JR 调度器](../../../../../plugins/execution/scheduling/scheduler.ts)，不启动服务。计数不含端到端耗时、堆大小或落盘字节。
 
 ## GPU 全暂停，磁盘派发还要核验谁？
 
@@ -37,7 +37,7 @@ node docs/records/investigations/_resources/261223-trace-local-scheduling-costs/
 
 清理后三组任务、申请和策略明细均为 0；**任务 ID 和申请号各保留 16 个**。[清理契约](../../../../../vendor/scheduler-core/docs/resources/state.md#控制等待)要求退役编号不可复用。恢复后再撤销旧号得到 `missing`，但重新登记旧号仍被拒；未清理时再撤销返回 `cancelled`。[申请清理](../../../../../vendor/scheduler-core/src/queue.ts)只沿该任务自己的申请集合转存编号。四组恢复后再申请并释放一份共享额度，均只检查 1 个候选，未再调用上述两种整表枚举。
 
-批内池是另一笔成本。[资源策略](../../../../../plugins/runtime/scheduling/resource-policy.ts)用批号和额度名生成池名，`disposeBatch` 删除策略却不删除这些池。它们不在[可调共享池](../../../../hosting/limits.md#调额与暂停分配)之内。每批新增一个唯一池时，n 轮后仍有 n 个批内定义，完整快照累计包含 n(n+1)/2 项。复用批号只是验证池名的对照。若要回收，应先核对引用及重用后换上限的行为，并让内核和 JR 同步去掉无引用池；只删快照字段会破坏校验，也不减少在线保留。
+批内池是另一笔成本。[资源策略](../../../../../plugins/execution/scheduling/resource-policy.ts)用批号和额度名生成池名，`disposeBatch` 删除策略却不删除这些池。它们不在[可调共享池](../../../../hosting/limits.md#调额与暂停分配)之内。每批新增一个唯一池时，n 轮后仍有 n 个批内定义，完整快照累计包含 n(n+1)/2 项。复用批号只是验证池名的对照。若要回收，应先核对引用及重用后换上限的行为，并让内核和 JR 同步去掉无引用池；只删快照字段会破坏校验，也不减少在线保留。
 
 ## 撤销的申请已不在表里，为什么查新批仍扫旧期限？
 

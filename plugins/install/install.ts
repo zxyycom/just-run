@@ -3,24 +3,29 @@ import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, u
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "../paths/index.ts";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
-import { checkSchemas, digest } from "../runtime/core/bindings.ts";
-import { checkName, moduleParts } from "../project/config.ts";
-import { address, checkRuntime, commandName, document, exactVersion, locked, manifestLocation, release, sameLocation, type Pin, type Pins } from "./release.ts";
+import { checkSchemas, digest } from "../contracts/bindings.ts";
+import { moduleParts } from "../project/config.ts";
+import {
+  checkRuntime, commandName, document, exactVersion, locked, manifestLocation, release, type Pin,
+  type Pins,
+} from "./release.ts";
+import { address, sameLocation } from "../paths/location.ts";
 import { isPackageRef, isProjectSource, projectName, type NamedProject, type ProjectRef } from "../project/references.ts";
 import { home, namedRelease } from "./sources.ts";
 import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { projectState, readText, saveState } from "./state.ts";
+import { projectState, saveState } from "./state.ts";
+import { readText } from "../paths/text.ts";
 import { planPackage } from "../pnpm/install.ts";
-import { object } from "../runtime/core/model.ts";
+import { checkName, object } from "../contracts/model.ts";
 import { withPnpm } from "../pnpm/pnpm.ts";
 import { candidateCommands, listProject } from "../project/loader.ts";
+import { findProjectSource, selectProject } from "../project/source.ts";
 import { inCurrentPath } from "./command-path.ts";
 import { commandTarget } from "../cli/target.ts";
 import {
   cachedRevisions, checkRevision, compatible, declaredPins, directory, downloaded, globalManifest, identity, localize,
   localized, managementCommand, matches, materialize, relativePin,
 } from "./cache.ts";
-import { findProjectSource, selectProject } from "../project/source.ts";
 
 type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string };
 type Commands = Map<string, Target>;

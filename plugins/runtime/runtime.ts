@@ -1,17 +1,17 @@
-import { schema } from "../../plugins/schema/index.ts";
-import { asJson, checkName, checkPlugin, checkSchemas, readBindingOptions } from "./core/bindings.ts";
+import { schema } from "../contracts/schema.ts";
+import { asJson, checkPlugin, checkSchemas, readBindingOptions } from "../contracts/bindings.ts";
 import {
-  object, type Binding, type Context, type Dispatch, type Json, type Plugin, type Quotas,
-} from "./core/model.ts";
-import { createScheduler } from "./scheduling/scheduler.ts";
-import { localRuntime } from "./local.ts";
-import type { LocalRuntime } from "./core/model.ts";
-export type { LocalRuntime, Runtime } from "./core/model.ts";
+  checkName, object, type Binding, type Context, type Dispatch, type Json, type LocalRuntime,
+  type Plugin, type Quotas,
+} from "../contracts/model.ts";
+import { createScheduler } from "../execution/host.ts";
+import { localRuntime } from "../execution/local.ts";
+export type { LocalRuntime, Runtime } from "../contracts/model.ts";
 
 export type { Context, Json, Quotas };
-export { createDepthGuard } from "./core/depth.ts";
-export { createEvents } from "../../plugins/events/index.ts";
-export { scheduleTime } from "../../plugins/time/index.ts";
+export { createDepthGuard } from "../execution/depth.ts";
+export { createEvents } from "../events/index.ts";
+export { scheduleTime } from "../time/index.ts";
 export type { TriggerClock, TriggerRecord } from "../../vendor/scheduler-core/src/triggers.ts";
 
 export interface Action extends Pick<Binding, "schema" | "resultSchema" | "readOnly" | "uses" | "slots" | "callbacks">,

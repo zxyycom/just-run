@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import type { Binding, Context, Json, Task } from "../../plugins/runtime/core/model.ts";
-import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
-import { createScheduler } from "../../plugins/runtime/scheduling/scheduler.ts";
+import type { Binding, Context, Json, Task } from "../../plugins/contracts/model.ts";
+import { createRuntime } from "../../plugins/execution/runtime.ts";
+import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";
 import { contention } from "./contention.ts";
 
 function job(id: string, action = "work"): Task {

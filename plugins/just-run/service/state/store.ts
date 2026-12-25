@@ -2,8 +2,8 @@ import { hash, randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { link, lstat, mkdir, open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { lockStore } from "../../../runtime/io/file-lock.ts";
-import { object } from "../../../runtime/core/model.ts";
+import { lockStore } from "../../../paths/file-lock.ts";
+import { object } from "../../../contracts/model.ts";
 import { admissionVersion, changes, complete, prepareSnapshot, replay, type Snapshot } from "./snapshot.ts";
 
 export { prepareSnapshot };

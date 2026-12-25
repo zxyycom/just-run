@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadProject } from "../../project/loader.ts";
 import { expand } from "../../dsl/request.ts";
-import { createRuntime } from "../../runtime/core/runtime.ts";
+import { createRuntime } from "../../execution/runtime.ts";
 import { commands } from "./cli.ts";
 import { offline } from "./offline.ts";
 

@@ -13,7 +13,7 @@ import { readDescription } from "../declarations/artifact.ts";
 import { exactVersion, readDeliveryPortable } from "../install/release.ts";
 import { isPackageRef } from "../project/references.ts";
 import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { object, type Binding } from "../runtime/core/model.ts";
+import { object, type Binding } from "../contracts/model.ts";
 import { findPackageProject, resolvePackage, resolvePackageProject } from "../pnpm/package-project.ts";
 import { checkLoads, compile } from "../build/compile.ts";
 import { readSettingsDeclaration } from "../declarations/settings.ts";

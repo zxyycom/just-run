@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { asJson, checkName } from "../runtime/core/bindings.ts";
-import type { Json } from "../runtime/core/model.ts";
-import { schema, validator } from "../schema/index.ts";
+import { asJson } from "../contracts/bindings.ts";
+import { checkName, type Json } from "../contracts/model.ts";
+import { schema, validator } from "../contracts/schema.ts";
 import { localProviderRoot, selectProvider, withProviderCancellation, type ProviderSelection } from "./providers.ts";
 
 const diagnostics = {

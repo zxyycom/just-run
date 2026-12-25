@@ -1,6 +1,5 @@
 import { Ajv, type AnySchema, type ErrorObject, type ValidateFunction } from "ajv";
-import { jsonPointer } from "../dsl/expansion.ts";
-import { child, isStringArray, object, type Contract, type Json, type Schema } from "../runtime/core/model.ts";
+import { child, jsonPointer, isStringArray, object, type Contract, type Json, type Schema } from "./model.ts";
 export type { Contract };
 
 export function schema(value: unknown, location: string): Contract["schema"] {

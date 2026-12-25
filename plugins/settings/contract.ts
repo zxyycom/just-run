@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { asJson, digest } from "../runtime/core/bindings.ts";
-import { child, isStringArray, object, pointerParts, type Json } from "../runtime/core/model.ts";
+import { asJson, digest } from "../contracts/bindings.ts";
+import { child, isStringArray, object, pointerParts, type Json } from "../contracts/model.ts";
 import { packageName } from "../project/package-name.ts";
 import { settingsSchema } from "./schema.ts";
 

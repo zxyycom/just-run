@@ -1,4 +1,4 @@
-import { object, type Context, type Json } from "../../../../plugins/runtime/core/model.ts";
+import { object, type Context, type Json } from "../../../../plugins/contracts/model.ts";
 import { events, finish } from "./trace.ts";
 
 export async function root(input: { child: Json }, ctx: Context) {

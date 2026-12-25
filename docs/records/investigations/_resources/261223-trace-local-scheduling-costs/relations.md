@@ -8,7 +8,7 @@ node docs/records/investigations/_resources/261223-trace-local-scheduling-costs/
 
 ## 相同调度快照，恢复后可能换了查找次序
 
-用[运行时](../../../../../plugins/runtime/core/runtime.ts)和[调度器](../../../../../plugins/runtime/scheduling/scheduler.ts)执行 n 项，先占住唯一的 GPU。插件为不同输入返回同一个查重键，先让 B 完成求键，再允许其他位置接入同一工作 W。确认只有一个调用、n 个引用、尚未执行。除 A、B 外全部暂停。保留原实例，另从它的调度快照重建调度器；各对 A 交替暂停、解除，共 n 次。
+用[运行时](../../../../../plugins/execution/runtime.ts)和[调度器](../../../../../plugins/execution/scheduling/scheduler.ts)执行 n 项，先占住唯一的 GPU。插件为不同输入返回同一个查重键，先让 B 完成求键，再允许其他位置接入同一工作 W。确认只有一个调用、n 个引用、尚未执行。除 A、B 外全部暂停。保留原实例，另从它的调度快照重建调度器；各对 A 交替暂停、解除，共 n 次。
 
 每次只有 A 的直接限制切换；B 始终支持 W。两边每次都只求值 W 一次，队列都只有原工作且保持 `pending`，准入修订不变。两边的完整调度快照在开始和结束时相等。再把 A、B 都暂停，两边的 W 都变为 `paused`。最后只在原实例解除全部暂停、归还 GPU，插件实际执行一次，所有位置都收到 B 的结果，用量归零。
 
@@ -37,4 +37,4 @@ node docs/records/investigations/_resources/261223-trace-local-scheduling-costs/
 
 表计结构编辑分支实际求值的位置数，0 不代表没有解析和写入。先删会让草稿中的来源数短暂归零，`link` 已把链首记为重算起点；补回后不会撤回这个标记。先加则始终只编辑来源集合。若最终端点关系未变，可以评估按端点汇总后再确定重算起点，仍须保存新来源并检查非法输入。
 
-X 的例子不同：每次操作都真改了边，新增边还要验环并维护层号。即使许可未变，也不能据此省掉图合法性检查。[JR 的接入与退出](../../../../../plugins/runtime/scheduling/scheduler.ts)分次提交；同一操作内交换来源是内核接口对照，不能推定所有 JR 调用都会遇到。
+X 的例子不同：每次操作都真改了边，新增边还要验环并维护层号。即使许可未变，也不能据此省掉图合法性检查。[JR 的接入与退出](../../../../../plugins/execution/scheduling/scheduler.ts)分次提交；同一操作内交换来源是内核接口对照，不能推定所有 JR 调用都会遇到。

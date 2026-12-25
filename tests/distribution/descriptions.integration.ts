@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build as buildShared } from "../../plugins/build/index.ts";
 import { describe } from "../../plugins/declarations/project.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr descriptions-"));
 const root = await realpath(lab.path);

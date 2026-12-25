@@ -1,14 +1,13 @@
 import { dirname, relative, resolve } from "node:path";
-import { checkSchemas, digest, preflight } from "../../../runtime/core/bindings.ts";
+import { checkSchemas, digest, preflight } from "../../../contracts/bindings.ts";
 import { loadModule, moduleParts } from "../../../project/config.ts";
 import { hostedFiles } from "./files.ts";
 import type { ProjectRef } from "../../../project/references.ts";
 import type { ProjectDefinition } from "../../../project/manifest.ts";
-import { compose, type Binding, type Quotas } from "../../../runtime/core/model.ts";
+import { compose, type Binding, type Quotas } from "../../../contracts/model.ts";
 import { runComposition, selectAction } from "../../../project/loader.ts";
-import { rejectRelations } from "../../../runtime/scheduling/relations.ts";
+import { rejectRelations, compileResourceDemand } from "../../../execution/policy.ts";
 import { type expandRequest, prepareRequest } from "../../../dsl/request.ts";
-import { compileResourceDemand } from "../../../runtime/scheduling/resource-policy.ts";
 
 type Selected = Awaited<ReturnType<typeof selectAction>>;
 // 首次激活和归档恢复共用同一份已解析的调用树。保留组合的展开结果、槽位及实例名，

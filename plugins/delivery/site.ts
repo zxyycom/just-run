@@ -3,7 +3,7 @@ import { lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/pro
 import { dirname, join } from "node:path";
 import { isDeviceName } from "../paths/index.ts";
 import { parse } from "yaml";
-import { isStringArray, object, readQuotas } from "../runtime/core/model.ts";
+import { isStringArray, object, readQuotas } from "../contracts/model.ts";
 
 type Overrides = { port?: number; data?: string };
 export type SiteOptions = { port?: string; data?: string };

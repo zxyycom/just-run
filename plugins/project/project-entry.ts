@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { text } from "./config.ts";
+import { text } from "../contracts/model.ts";
 import { globalDefinition, globalManifest } from "../install/cache.ts";
 import { readProjectDefinition, requireProject } from "./manifest.ts";
 import { projectExecution } from "./loader.ts";

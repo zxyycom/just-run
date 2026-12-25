@@ -1,5 +1,5 @@
 import { compileResources } from "../../../vendor/scheduler-core/src/resources.ts";
-import { child, plainObject, readQuotas, type Quotas, type ResourcePolicy } from "../core/model.ts";
+import { child, plainObject, readQuotas, type Quotas, type ResourcePolicy } from "../../contracts/model.ts";
 
 function resourceName(value: unknown, path: string) {
   if (typeof value !== "string" || !value || value.trim() !== value) {

@@ -1,11 +1,12 @@
 import { open } from "node:fs/promises";
-import { commandOrigin, commandPath, type Declaration } from "../cli/tree.ts";
+import { commandPath } from "../contracts/commands.ts";
+import { commandOrigin, type Declaration } from "../cli/tree.ts";
 import type { SettingsSource } from "./settings.ts";
-import { asJson } from "../runtime/core/bindings.ts";
-import { exampleFields, text } from "../project/config.ts";
+import { asJson } from "../contracts/bindings.ts";
+import { exampleFields } from "../project/config.ts";
 import { checkArtifactPaths } from "../install/release.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
-import { isStringArray, object } from "../runtime/core/model.ts";
+import { text, isStringArray, object } from "../contracts/model.ts";
 import { maxDocumentBytes } from "../dsl/request.ts";
 
 export type BindingSource = {

@@ -6,10 +6,10 @@ import {
   type Task as CoreTask, type Ticket, type UsageRetry, type Uses,
 } from "../../../vendor/scheduler-core/src/state.ts";
 import { Relations, type RelationObject, type RelationResult, type RelationSnapshot } from "../../../vendor/scheduler-core/src/relations.ts";
-import { nested } from "../core/bindings.ts";
+import { nested } from "../../contracts/bindings.ts";
 import { isStringArray, object, plainObject, type Admission, type CallStatus, type CallWaiter, type Dispatch, type Invocation,
   type Json, type Lease, readQuotas, type Quotas, type RecoveredCall, type Registry, type ResourcePolicy, type Schedule, type Task,
-  type UsageCancellation, type UsageOptions } from "../core/model.ts";
+  type UsageCancellation, type UsageOptions } from "../../contracts/model.ts";
 import { compileResourcePolicy, readSchedule } from "./resource-policy.ts";
 import { predecessors } from "./relations.ts";
 

@@ -3,7 +3,8 @@ import type { BigIntStats } from "node:fs";
 import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { absent, checkDirectory, regularFile } from "../paths/index.ts";
-import { address, download, type Pin } from "./release.ts";
+import { download, type Pin } from "./release.ts";
+import { address } from "../paths/location.ts";
 import { home } from "./sources.ts";
 
 function readonly(info: BigIntStats) {

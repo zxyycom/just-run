@@ -1,0 +1,2 @@
+name: jr-pnpm
+description: 解析插件包、选择 pnpm 并准备项目依赖

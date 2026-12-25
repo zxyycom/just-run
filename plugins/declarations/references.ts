@@ -1,9 +1,9 @@
 import { dirname, isAbsolute, resolve } from "node:path";
-import { child, object, plainObject, pointerParts } from "../runtime/core/model.ts";
+import { child, object, plainObject, pointerParts } from "../contracts/model.ts";
 import { manifestReferences } from "../dsl/index.ts";
 import { moduleParts, readDocument } from "../project/config.ts";
 import { isPackageRef, projectRef } from "../project/references.ts";
-import { commandPath, isInlineCommand } from "../cli/tree.ts";
+import { commandPath, isInlineCommand } from "../contracts/commands.ts";
 import { commandReference } from "../cli/mounts.ts";
 import { commandTarget } from "../cli/target.ts";
 

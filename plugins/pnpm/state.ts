@@ -4,8 +4,8 @@ import { dirname, isAbsolute, join, matchesGlob, relative } from "node:path";
 import { absent } from "../paths/index.ts";
 import { satisfies } from "semver";
 import { parse, parseAllDocuments } from "yaml";
-import { readText, replace } from "../install/state.ts";
-import { object } from "../runtime/core/model.ts";
+import { readText, replace } from "../paths/text.ts";
+import { object } from "../contracts/model.ts";
 
 export const pnpmVersion = "11.9.0";
 

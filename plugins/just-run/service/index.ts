@@ -4,10 +4,9 @@ import {
   checkAction, checkDigest, checkId, connect as explicit, endpoint,
   type Connection, type ExecutionControl,
 } from "./client.ts";
-import { checkName } from "../../project/config.ts";
 import { readControl, readSelection } from "./host/control.ts";
 import { configureInstance, connectInstance } from "./instances.ts";
-import { object } from "../../runtime/core/model.ts";
+import { checkName, object } from "../../contracts/model.ts";
 import { parseRequest } from "../../dsl/request.ts";
 import { readCommandInput, readInvocation } from "../file-input.ts";
 import { command } from "../terminal.ts";

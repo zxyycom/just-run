@@ -5,7 +5,7 @@ import { projectRef } from "../../plugins/project/references.ts";
 import { resolvePackage, resolvePackageProject } from "../../plugins/pnpm/package-project.ts";
 import { listProject, loadProject, runStructuredCommand } from "../../plugins/project/loader.ts";
 import { expand } from "../../plugins/dsl/request.ts";
-import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
+import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const name = "@lab/stamp";

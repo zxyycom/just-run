@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { rename, writeFile } from "node:fs/promises";
+import * as runtime from "@just-run/runtime";
 import { createDepthGuard, createRuntime } from "@just-run/runtime/runtime";
 import { openProject } from "@just-run/runtime/project";
 
+assert.equal(await import("@just-run/runtime/runtime"), runtime);
 assert.throws(() => import.meta.resolve("yaml"), { code: "ERR_MODULE_NOT_FOUND" });
 assert.throws(() => import.meta.resolve("@just-run/runtime/core/runtime.ts"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 

@@ -1,0 +1,2 @@
+name: jr-delivery
+description: 生成应用部署包、安装到目标目录并检查交付内容

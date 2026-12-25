@@ -7,12 +7,10 @@ import { absent, checkDirectory, relativeWithin } from "../paths/index.ts";
 import { parse, stringify } from "yaml";
 import { readDocument } from "../project/config.ts";
 import { exactVersion } from "../install/release.ts";
-import { object } from "../runtime/core/model.ts";
+import { object } from "../contracts/model.ts";
 import { packageName } from "../project/package-name.ts";
 import { resolvePackage, type PackageTables } from "../pnpm/package-project.ts";
-import { pnpm } from "../pnpm/pnpm.ts";
-import { bundledDigest, readPackedManifest } from "../pnpm/bundled.ts";
-import { pnpmVersion } from "../pnpm/state.ts";
+import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "../pnpm/pnpm.ts";
 import { deliveryPath } from "./archive.ts";
 
 const productionGroups = ["dependencies", "optionalDependencies"] as const;

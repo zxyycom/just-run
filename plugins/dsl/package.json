@@ -1,0 +1,14 @@
+{
+  "name": "@just-run/dsl",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./request": "./request.ts",
+    "./yaml": "./yaml.ts",
+    "./data": "./data.ts"
+  },
+  "dependencies": {
+    "yaml": "2.8.2"
+  }
+}

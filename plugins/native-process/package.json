@@ -1,0 +1,9 @@
+{
+  "name": "@just-run/native-process",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./binding": "./binding.ts"
+  }
+}

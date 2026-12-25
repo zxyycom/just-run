@@ -22,7 +22,7 @@ A、B、C 三个额度池各有一份。先分别占满 A 和 B，让 n 个申�
 
 **源码解释**：[`Ready.retarget`](../../../../../vendor/scheduler-core/src/ready.ts) 先把改过的项从旧组移出。直接归还 A，余下成员仍共享 B 不足这个理由；检查组首就足以先跳过它们。中途若又试着准入，例外项再次因 A 不足而入组，`join` 对声明求交，B 不再共同。归还 A 后，`first` 不能因组首缺 B 就跳过例外项，须逐个拆出阻塞者，直到选中它。`admissionQueue()` 枚举诊断，不做这个归组动作。缓存影响工作量，未改变准入语义。
 
-在 JR 根目录将以下代码传给 `node --input-type=module`（26.8.2）。输出列为 n、位置、分支、首次空预演、中间操作、归还 A 后首次选中、紧接着再试的检查数和获配 ID。使用 [State 公共接口](../../../../../vendor/scheduler-core/docs/resources/state.md)，不启动服务；[JR 派发](../../../../../plugins/runtime/scheduling/scheduler.ts)也会预演后提交，但样本中的改额操作直接调用内核，不代表 JR 的真实请求分布。
+在 JR 根目录将以下代码传给 `node --input-type=module`（26.8.2）。输出列为 n、位置、分支、首次空预演、中间操作、归还 A 后首次选中、紧接着再试的检查数和获配 ID。使用 [State 公共接口](../../../../../vendor/scheduler-core/docs/resources/state.md)，不启动服务；[JR 派发](../../../../../plugins/execution/scheduling/scheduler.ts)也会预演后提交，但样本中的改额操作直接调用内核，不代表 JR 的真实请求分布。
 
 ```js
 import { State } from './vendor/scheduler-core/src/state.ts';

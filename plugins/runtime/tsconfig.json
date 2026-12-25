@@ -1,8 +1,9 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": { "rootDir": "../.." },
-  "include": [
-    "runtime.ts", "lifecycle.ts", "data.ts", "handoff.ts", "project.ts", "service.ts", "./core/model.ts", "./core/depth.ts",
-    "../../plugins/events/index.ts", "../../plugins/time/index.ts", "../../vendor/scheduler-core/src/triggers.ts"
+  "include": ["*.ts"],
+  "files": [
+    "../contracts/model.ts", "../execution/depth.ts",
+    "../events/index.ts", "../time/index.ts", "../../vendor/scheduler-core/src/triggers.ts"
   ]
 }

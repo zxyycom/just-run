@@ -5,9 +5,9 @@ import { test, type TestContext } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { inspect } from "node:util";
 import { loadProject } from "../../project/loader.ts";
-import { executeBatch } from "../../runtime/core/entrypoints.ts";
+import { executeBatch } from "../../execution/index.ts";
 import { expandRequest } from "../../dsl/request.ts";
-import { createRuntime } from "../../runtime/core/runtime.ts";
+import { createRuntime } from "../../execution/runtime.ts";
 import { json, offline } from "./mihomo-fixture.ts";
 
 function lab(t: TestContext) {

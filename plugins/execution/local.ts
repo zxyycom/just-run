@@ -1,9 +1,8 @@
 import { addAbortListener } from "node:events";
-import { asJson, checkName } from "./core/bindings.ts";
-import type { ActionSource, Dispatch, Json, Load } from "./core/model.ts";
-import { createRuntime, UnconfirmedCall } from "./core/runtime.ts";
+import { asJson } from "../contracts/bindings.ts";
+import { checkName, type ActionSource, type Dispatch, type Json, type Load, type LocalRuntime } from "../contracts/model.ts";
+import { createRuntime, UnconfirmedCall } from "./runtime.ts";
 import { createScheduler } from "./scheduling/scheduler.ts";
-import type { LocalRuntime } from "./core/model.ts";
 
 type Source = ActionSource & { scheduler?: Dispatch };
 

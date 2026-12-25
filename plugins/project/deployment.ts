@@ -1,9 +1,8 @@
 import { addAbortListener } from "node:events";
 import type { Service } from "../runtime/service.ts";
-import { asJson, checkName, preflight, validate } from "../runtime/core/bindings.ts";
-import { text } from "./config.ts";
+import { asJson, preflight, validate } from "../contracts/bindings.ts";
 import type { ProjectDefinition } from "./manifest.ts";
-import { object, type Binding, type Json, type Load } from "../runtime/core/model.ts";
+import { checkName, object, text, type Binding, type Json, type Load } from "../contracts/model.ts";
 
 type Route = { action: string; instance: string; version?: string };
 type SubmitOptions = { id?: string; signal?: AbortSignal };

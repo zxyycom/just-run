@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { isDeepStrictEqual } from "node:util";
 import { endpoint, launchService, openClient } from "./client.ts";
 import { readDocument } from "../../project/config.ts";
-import { object } from "../../runtime/core/model.ts";
+import { object } from "../../contracts/model.ts";
 
 // 显式 --config 指向同一共享实例时也不能让调用方替换部署程序。
 export async function instanceName(config: string) {
@@ -76,8 +76,7 @@ export async function configureInstance(name: string, listen: string, autoStart:
 
 // 只在锁内确认拒连后解析已启用的发行锁。只读校验这一个制品，不安装、不查 PATH。
 async function globalHost(config: string) {
-  const { directory, globalPins } = await import("../../install/cache.ts");
-  const { materializeArtifact } = await import("../../install/artifact-store.ts");
+  const { directory, globalPins, materializeArtifact } = await import("../../install/cache.ts");
   try {
     const candidates = Object.values(await globalPins()).filter(pin => pin.exports.cli?.["global-jr"]);
     const [pin] = candidates;

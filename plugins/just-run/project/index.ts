@@ -1,12 +1,11 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { text } from "../../project/config.ts";
 import { globalManifest } from "../../install/cache.ts";
 import { queryEntries } from "./discovery.ts";
 import { invokeDependency, invokeProject, projectFile, projectLauncher } from "../environment.ts";
 import { manageProject } from "../../install/install.ts";
 import { inspectProject } from "../../project/manifest.ts";
-import { isStringArray, plainObject } from "../../runtime/core/model.ts";
+import { text, isStringArray, plainObject } from "../../contracts/model.ts";
 import { setup as setupPath } from "./setup.ts";
 import { command, terminal } from "../terminal.ts";
 

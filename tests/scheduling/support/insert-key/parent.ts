@@ -1,4 +1,4 @@
-import type { Context, Json } from "../../../../plugins/runtime/core/model.ts";
+import type { Context, Json } from "../../../../plugins/contracts/model.ts";
 import { keys, runs } from "./trace.ts";
 
 type Input = { id: string; from: Json };

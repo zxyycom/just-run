@@ -3,7 +3,7 @@ import { test, type TestContext } from "node:test";
 import { createMemoryData } from "../../plugins/runtime/data.ts";
 import { createHandoff, type Delivery, type HandoffSource } from "../../plugins/runtime/handoff.ts";
 import { createRuntime, type Json } from "../../plugins/runtime/runtime.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 function version(result: Json) {
   assert(object(result) && typeof result.object === "string" && typeof result.revision === "number");

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createMemoryData } from "../../plugins/runtime/data.ts";
 import { createRuntime, type Context, type Json } from "../../plugins/runtime/runtime.ts";
 import { collect, type Settings } from "../../plugins/system-monitor/collect.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 const data = createMemoryData();
 const producer = data.bind(["create", "write"]);

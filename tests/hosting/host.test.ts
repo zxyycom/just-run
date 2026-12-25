@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { openHost } from "../../plugins/just-run/service/host/host.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 
 const first = `

@@ -188,6 +188,41 @@ export function isStringArray(value: unknown): value is string[] {
   return true;
 }
 
+export function text(value: unknown, at: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(at + "：需要非空字符串");
+  return value;
+}
+
+export function checkName(name: unknown, location: string): asserts name is string {
+  if (typeof name !== "string" || !name || name.trim() !== name || name.startsWith("$") || name === "ref" || name === "merge") {
+    throw new Error(location + "：实例名不能留空、带首尾空白、以 $ 开头或使用保留名 ref、merge");
+  }
+}
+
+export function jsonPointer(root: Json, ref: Json, at: string) {
+  if (typeof ref !== "string" || !(ref === "#" || ref.startsWith("#/"))) {
+    throw new Error(at + "：$ref 只接受文档内 # JSON Pointer");
+  }
+  let source: string;
+  try {
+    source = decodeURIComponent(ref.slice(1));
+  } catch {
+    throw new Error(at + "：$ref 百分号编码无效");
+  }
+  if (/~(?![01])/.test(source)) throw new Error(at + "：$ref 仅支持 ~0 和 ~1 转义");
+  let value = root;
+  for (const key of pointerParts(source)) {
+    if (Array.isArray(value) && /^(0|[1-9]\d*)$/.test(key) && Object.hasOwn(value, key)) {
+      value = value[Number(key)];
+    } else if (object(value) && Object.hasOwn(value, key)) {
+      value = value[key];
+    } else {
+      throw new Error(at + "：$ref 引用不存在，#" + source);
+    }
+  }
+  return { value, source };
+}
+
 export function readQuotas(value: unknown, path: string, kind: "limits" | "uses"): Quotas {
   if (!plainObject(value)) throw new Error(path + "：需要具名额度对象");
   const minimum = kind === "uses" ? 1 : 0;

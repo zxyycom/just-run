@@ -1,4 +1,4 @@
-import type { Json } from "../../../../plugins/runtime/core/model.ts";
+import type { Json } from "../../../../plugins/contracts/model.ts";
 
 export const runs: string[] = [];
 export const keys = new Map<string, Json>();

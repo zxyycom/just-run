@@ -1,6 +1,5 @@
-import { child, isStringArray, object, pointerParts, type Json } from "../runtime/core/model.ts";
-import { jsonPointer } from "../dsl/expansion.ts";
-import { validator } from "../schema/index.ts";
+import { child, jsonPointer, isStringArray, object, pointerParts, type Json } from "../contracts/model.ts";
+import { validator } from "../contracts/schema.ts";
 
 type Fields = Record<string, Json>;
 

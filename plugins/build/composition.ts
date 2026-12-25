@@ -1,14 +1,14 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { asJson, checkSchemas, nested } from "../runtime/core/bindings.ts";
-import { bindingOptions, checkName, moduleParts, readDocument } from "../project/config.ts";
+import { asJson, checkSchemas, nested } from "../contracts/bindings.ts";
+import { bindingOptions, moduleParts, readDocument } from "../project/config.ts";
 import { selectCommands } from "../project/command-selection.ts";
 import { publicAction, type BindingSource } from "../declarations/artifact.ts";
 import { checkRuntime } from "../install/release.ts";
 import { isPackageRef } from "../project/references.ts";
 import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { object, type Binding, type Json, type Task } from "../runtime/core/model.ts";
+import { checkName, object, type Binding, type Json, type Task } from "../contracts/model.ts";
 import { prepareRequest } from "../dsl/request.ts";
 import { commandTarget } from "../cli/target.ts";
 import type { CommandTree } from "../cli/mounts.ts";

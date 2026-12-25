@@ -7,9 +7,9 @@ import { builderRuntime } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
 import { bindingOptions, entryInfo, moduleParts } from "../plugins/project/config.ts";
 import { declarationOptions } from "../plugins/build/declaration.ts";
-import { checkSchemas } from "../plugins/runtime/core/bindings.ts";
+import { checkSchemas } from "../plugins/contracts/bindings.ts";
 import { readProjectDefinition } from "../plugins/project/manifest.ts";
-import { object } from "../plugins/runtime/core/model.ts";
+import { object } from "../plugins/contracts/model.ts";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {

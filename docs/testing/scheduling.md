@@ -9,8 +9,8 @@
 核对适配边界：
 
 - 带 `limits` 的配置用 [`loadConfig`](../../plugins/project/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../../plugins/dsl/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。
-- [JR 调度适配](../../plugins/runtime/scheduling/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限。
-- 对照 [`Dispatch` 和 `Lease`](../../plugins/runtime/core/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
+- [JR 调度适配](../../plugins/execution/scheduling/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限。
+- 对照 [`Dispatch` 和 `Lease`](../../plugins/contracts/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
 
 | 要核对的边界 | 命令与观察点 |
 | --- | --- |

@@ -1,11 +1,10 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { nested } from "../runtime/core/bindings.ts";
-import { fingerprint } from "../runtime/io/fingerprint.ts";
-import { inputPaths } from "../project/config.ts";
+import { inputPaths, nested } from "../contracts/bindings.ts";
+import { fingerprint } from "../paths/fingerprint.ts";
 import { claimStdin, withStdinFile, type Stdin } from "./source.ts";
-import { child, object, type Json } from "../runtime/core/model.ts";
+import { child, object, type Json } from "../contracts/model.ts";
 import { expandRequest, maxDocumentBytes } from "../dsl/request.ts";
 
 type Resolver = (id: string) => string | Promise<string>;

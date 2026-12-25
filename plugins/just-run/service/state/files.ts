@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { absent, checkDirectory, regularFile, relativeWithin } from "../../../paths/index.ts";
 import { readDocument } from "../../../project/config.ts";
 import type { ProjectDefinition } from "../../../project/manifest.ts";
-import { isStringArray, object } from "../../../runtime/core/model.ts";
+import { isStringArray, object } from "../../../contracts/model.ts";
 import { packageName } from "../../../project/package-name.ts";
 import { resolvePackage } from "../../../pnpm/package-project.ts";
 

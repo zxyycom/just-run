@@ -11,27 +11,32 @@ import { runPnpm } from "../plugins/pnpm/pnpm.ts";
 const root = resolve(import.meta.dirname, "..");
 const source = join(root, "plugins/runtime");
 const tsc = join(dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "bin/tsc");
-function typescript(...args: string[]) {
-  execFileSync(process.execPath, [tsc, "-p", join(source, "tsconfig.json"), ...args],
-    { cwd: root, windowsHide: true, stdio: "inherit" });
-}
 
 export async function packRuntime(directory: string) {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-runtime-"));
   const stage = join(lab.path, "package");
-  // 先按完整源码图检查；仅为列入清单的公开入口和共享模型生成声明，不分发调度内核的内部类型。
+  const entries = new Map(Object.values(manifest.exports).map(file => [file, file.replace(/\.ts$/, ".mjs")]));
+  const config = join(lab.path, "tsconfig.json");
+  // 入口来自包清单；tsconfig 只补充公开接口引用的共享声明。
+  await writeFile(config, JSON.stringify({
+    extends: join(source, "tsconfig.json"),
+    compilerOptions: { typeRoots: [join(root, "node_modules/@types")] },
+    include: Array.from(entries.keys(), file => join(source, file)),
+  }));
+  function typescript(...args: string[]) {
+    execFileSync(process.execPath, [tsc, "-p", config, ...args], { cwd: root, windowsHide: true, stdio: "inherit" });
+  }
   typescript();
   typescript("--noEmit", "false", "--declaration", "--emitDeclarationOnly",
     "--noCheck", "--noResolve", "--stripInternal", "--outDir", join(stage, "types"));
-  const exports = Object.fromEntries(Object.entries(manifest.exports).map(([entry, source]) => {
-    const name = source.slice(2, -3);
-    return [entry, { types: `./types/plugins/runtime/${name}.d.ts`, import: `./${name}.mjs` }];
+  const exports = Object.fromEntries(Object.entries(manifest.exports).map(([entry, file]) => {
+    const types = "./types/plugins/runtime/" + file.slice(2).replace(/\.ts$/, ".d.ts");
+    return [entry, { types, import: entries.get(file) }];
   }));
-  for (const [entry, target] of Object.entries(exports)) {
-    if (entry === ".") continue; // 根入口是 ./runtime 的别名。
-    const main = join(source, entry + ".ts");
-    const report = await compile(root, main, join(stage, target.import), main);
-    if (entry === "./runtime") {
+  for (const [file, target] of entries) {
+    const main = join(source, file);
+    const report = await compile(root, main, join(stage, target), main);
+    if (file === manifest.exports["./runtime"]) {
       const unexpected = report.inputs.find(file => /(^|\/)(yaml|terminal|cli)(\/|\.ts$)/.test(file));
       if (unexpected) throw new Error("纯运行时不应包含 " + unexpected);
     }

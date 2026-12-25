@@ -7,9 +7,8 @@ import { commandInvocation, invocation as active, launcher, quoteArg } from "../
 import { json } from "./terminal.ts";
 import { authorCommand } from "../build/author.ts";
 import { dependencyCommands, discover } from "./project/discovery.ts";
-import { globalDefinition } from "../install/cache.ts";
-import { sameLocation } from "../install/release.ts";
-import { home } from "../install/sources.ts";
+import { globalDefinition, home } from "../install/cache.ts";
+import { sameLocation } from "../paths/location.ts";
 import { findProject, hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
 import { commandTree, runProjectRequest, runStructuredCommand, type Entry } from "../project/loader.ts";
 

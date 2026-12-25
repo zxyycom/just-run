@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import manifest from "../../plugins/runtime/package.json" with { type: "json" };
 import { packRuntime } from "../../scripts/pack-runtime.ts";
 import { configureInstance, connectInstance } from "../../plugins/just-run/service/instances.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { withPnpm } from "../../plugins/pnpm/pnpm.ts";
 import { installHost } from "../support/idle-fixture.ts";
 import { checkedOutput } from "./child-output.ts";

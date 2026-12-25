@@ -6,7 +6,7 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parse } from "yaml";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr release-"));
 const at = (path: string) => join(temp.path, path);

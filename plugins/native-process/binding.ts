@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { isStringArray, type Plugin } from "../runtime/core/model.ts";
+import { isStringArray, type Plugin } from "../contracts/model.ts";
 
 // 原生程序可以在非零退出时仍返回结构化诊断。退出策略由调用入口决定。
 export class NativeExit extends Error {

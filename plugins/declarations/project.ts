@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { isStringArray, object } from "../runtime/core/model.ts";
+import { isStringArray, object } from "../contracts/model.ts";
 import { listProject } from "../project/loader.ts";
 import { describe as describeEntry, projectDetails, summary } from "./describe.ts";
 import { sourceDocumentation } from "./documentation.ts";

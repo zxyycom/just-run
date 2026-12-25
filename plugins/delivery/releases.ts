@@ -6,8 +6,9 @@ import { directory } from "../install/cache.ts";
 import { selectProject } from "../project/source.ts";
 import { checkArtifactPaths, locked, type Pin } from "../install/release.ts";
 import { isPackageRef } from "../project/references.ts";
-import { projectState, readText } from "../install/state.ts";
-import type { Json } from "../runtime/core/model.ts";
+import { projectState } from "../install/state.ts";
+import { readText } from "../paths/text.ts";
+import type { Json } from "../contracts/model.ts";
 import { parseRequest } from "../dsl/request.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
 

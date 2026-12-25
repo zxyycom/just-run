@@ -1,0 +1,14 @@
+{
+  "name": "@just-run/contracts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./model.ts",
+    "./bindings": "./bindings.ts",
+    "./commands": "./commands.ts",
+    "./schema": "./schema.ts"
+  },
+  "dependencies": {
+    "ajv": "8.20.0"
+  }
+}

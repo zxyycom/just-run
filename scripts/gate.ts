@@ -9,8 +9,8 @@ import { developmentPlugins, root as projectRoot } from "./dev-plugins.ts";
 
 // 按测试实际覆盖的行为选领域，单纯经由同一入口导入不表示要跑所有领域。
 const runtimeInputs = [
-  "plugins/runtime/{core,io,scheduling}/**", "plugins/project/config.ts",
-  "plugins/{dsl,schema,paths}/**", "plugins/yaml.ts",
+  "plugins/{contracts,execution}/**", "plugins/project/config.ts",
+  "plugins/{dsl,paths}/**",
 ];
 const projectInputs = [
   ...runtimeInputs, "plugins/project/**", "plugins/just-run/environment.ts",

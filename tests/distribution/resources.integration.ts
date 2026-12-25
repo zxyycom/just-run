@@ -10,7 +10,7 @@ import { readDocument } from "../../plugins/project/config.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
 import { release } from "../../plugins/install/release.ts";
-import { object } from "../../plugins/runtime/core/model.ts";
+import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr resources-"));
 const at = (...parts: string[]) => join(lab.path, ...parts);

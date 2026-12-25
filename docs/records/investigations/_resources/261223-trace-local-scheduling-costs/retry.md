@@ -6,7 +6,7 @@
 node docs/records/investigations/_resources/261223-trace-local-scheduling-costs/retry.mjs
 ```
 
-[探针](retry.mjs)用 JR 的 [`createRuntime`](../../../../../plugins/runtime/core/runtime.ts) 和 [`createScheduler`](../../../../../plugins/runtime/scheduling/scheduler.ts) 驱动动作。暂停 p0，让原动作保存进度、登记调额、模拟断线，续跑到按原号接回之前。恢复 p0，核对队列中原申请只等交付，尚未占用。以下从其他动作已拿到空票后计数；只在源码的内存副本插桩，不启动服务，不计持久化、堆字节或耗时。
+[探针](retry.mjs)用 JR 的 [`createRuntime`](../../../../../plugins/execution/runtime.ts) 和 [`createScheduler`](../../../../../plugins/execution/scheduling/scheduler.ts) 驱动动作。暂停 p0，让原动作保存进度、登记调额、模拟断线，续跑到按原号接回之前。恢复 p0，核对队列中原申请只等交付，尚未占用。以下从其他动作已拿到空票后计数；只在源码的内存副本插桩，不启动服务，不计持久化、堆字节或耗时。
 
 ## 两张票、两个池
 

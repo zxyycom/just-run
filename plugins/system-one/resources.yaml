@@ -1,6 +1,7 @@
 README.md: ./README.md
 resources: ./resources
 examples/benchmark.json: ./examples/benchmark.json
+examples/model-snapshot.json: ./examples/model-snapshot.json
 examples/single.yaml: ./examples/single.yaml
 examples/match.yaml: ./examples/match.yaml
 examples/compare-models.yaml: ./examples/compare-models.yaml

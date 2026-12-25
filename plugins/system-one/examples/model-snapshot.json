@@ -1,0 +1,10 @@
+{
+  "models": {
+    "baseten/bison-1": {
+      "gateways": {
+        "vercel": { "contextTokens": 37, "inputUsdPerMillionTokens": 0 },
+        "openrouter": { "contextTokens": 73 }
+      }
+    }
+  }
+}

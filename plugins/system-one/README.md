@@ -23,40 +23,31 @@ system-one models google/gemini-decision-2
 system-one benchmarks
 ```
 
-- `models` 查[本地适配目录](resources/models.json)。协议、模态或题型拼错时提示可选值；合法筛选没有匹配时返回 `models: []`。用 `global-jr plugin info models --kind action --alias system-one` 查[筛选契约](resources/schemas/models.schema.json)。
+- `models` 查[本地适配目录](resources/models.json)。协议、模态或题型拼错时提示可选值；合法筛选没有匹配时返回 `models: []`。筛选字段见[筛选契约](resources/schemas/models.schema.json)。
 - `--context` 要求网关窗口至少容纳指定 token 数，未知窗口不匹配。列表与型号详情都只返回满足条件的网关。
 - `--native` 查原生实现；`--question choice` 查单选，`multiChoice` 查多选。搭配 `locate` 时，`--input` 指定位目标。能判断图片内容的模型未必能框选。
-- 内置目录仅用型号名标识已适配的协议和能力，不提供供应商报价、窗口或评测数据，也不保证账户能用该型号。型号详情的 `gateways` 列出各协议的本机参数，`aaDecisionIndex` 给出可选的评测综合分。
+- 内置目录标识已适配的协议和能力，不提供供应商报价、窗口或评测数据，也不保证账户能用该型号。型号详情的 `gateways` 列出各协议的本机参数，`aaDecisionIndex` 给出可选的评测综合分。
 - `benchmarks` 列出评测体系，`benchmarks aa` 查汇总，加型号查分项和权重。返回值中，`metrics` 解释计分口径，`tasks` 对照能力分和实际表现。`adapted: false` 表示仅供比较。
 
 ### 用本机快照补充窗口、价格和评测
 
 默认不需要快照。没有参数记录时，`gateways` 中对应协议的值为 `null`，`match` 仍返回路线，`contextTokens` 为 `null`。此时指定 `--context` 或 `filter.context` 会排除该路线。
 
-要按窗口筛选，将 `SYSTEM_ONE_MODELS_SNAPSHOT` 设为自己信任的本机 JSON 文件的绝对路径。下面是**合成示例**，不是供应商参数：
-
-```json
-{
-  "models": {
-    "baseten/bison-1": {
-      "gateways": {
-        "vercel": { "contextTokens": 37, "inputUsdPerMillionTokens": 0 },
-        "openrouter": { "contextTokens": 73 }
-      }
-    }
-  }
-}
-```
+要按窗口筛选，将 `SYSTEM_ONE_MODELS_SNAPSHOT` 设为受信本机 JSON 文件的绝对路径。试用时指向[合成快照](examples/model-snapshot.json)，其中的数值只用于演示。
 
 运行 `system-one models baseten/bison-1 --context 38`，应只剩 `openrouter`，输入价为 `null`。不加筛选时，两条路线都显示，`vercel` 的显式零价保留。
 
 - `contextTokens` 是正整数；`inputUsdPerMillionTokens` 是每百万输入 token 的美元价，须为非负有限数。字段省略或填 `null` 均表示未知。快照不能增加型号、协议或改变题型能力。
 - 型号详情、带窗口筛选的列表及 `match` 读取参数文件。路径、JSON 或参数无效时会报错。普通列表、请求检查和发送不依赖此文件。
-- 评测单独用 `SYSTEM_ONE_AA_SNAPSHOT` 指定受信 AA 快照的绝对路径，格式见[合成样本](examples/benchmark.json)。未配置时，`benchmarks` 列表为空，`aaDecisionIndex` 为 `null`。两类快照都不会自动下载；请放在项目和分发包之外。
+- 评测另用 `SYSTEM_ONE_AA_SNAPSHOT` 指定受信 AA 快照的绝对路径，见[合成样本](examples/benchmark.json)。未配置时，`benchmarks` 列表为空，`aaDecisionIndex` 为 `null`。
+
+两类快照都不会自动下载。自己的快照放在项目和分发包之外。
 
 ## 按整份请求匹配
 
-运行 `system-one match request.yaml`，也可以直接试 `system-one examples locate | system-one match -`。只需 `input` 和 `questions`。已有单次文件里的 `model` 和 `format` 用于标记当前路线（`current`）。
+运行 `system-one match request.yaml`，也可以直接试 `system-one examples locate | system-one match -`。只需 `input` 和 `questions`。
+
+复用单次文件时，`model` 和 `format` 只标记当前路线（`current`）。要限定候选路线，用下表中的 `filter`。
 
 每条 `matches` 记录对应一个型号和协议。以[图文混合题](examples/match.yaml)为例：框选和评分各一道，`issues` 显式允许拆成三个独立判断。看 `conversions` 确认转换的题目，`upstreamQuestions` 应为 5。
 
@@ -70,7 +61,9 @@ system-one benchmarks
 
 ## 检查单次输入
 
-[单次文件](examples/single.yaml)必填 `format`、`model`、`input` 和 `questions`。用 `system-one schema` 查完整契约。命令从调用目录读取文件，或用 `-` 读取标准输入。限一份 UTF-8 JSON 或 YAML，最多 1 MiB，使用唯一字符串键，不含标签、锚点或别名。要用 `via` 或 `onAttempt`，改用[JR 请求](#在-jr-项目中复用)。
+[单次文件](examples/single.yaml)必填 `format`、`model`、`input` 和 `questions`。用 `system-one schema` 查完整契约。命令从调用目录读取文件，或用 `-` 读取标准输入。
+
+限一份 UTF-8 JSON 或 YAML，最多 1 MiB，使用唯一字符串键，不含标签、锚点或别名。要用 `via` 或 `onAttempt`，改用[JR 请求](#在-jr-项目中复用)。
 
 | 任务 | 入口与判断 |
 | --- | --- |
@@ -104,7 +97,7 @@ system-one check-media request.yaml
 
 单次命令的 `run` 读取 `via`，`models --refresh` 读取 `refresh`。分别配置要用的功能；离线查询和检查不需要这两个绑定。JR 请求则[显式传入发送通道](#在-jr-项目中复用)。
 
-以 Magpie 为例，准备完整 JR、pnpm 11.9.0、tar 和 Magpie 插件包。即使用的是独立 System One 命令，也要将动作接入 System One 进程使用的全局 JR 项目（绝对路径 `JR_HOME`，默认 `~/.jr`）：
+以 Magpie 为例，准备完整 JR、pnpm 11.9.0、tar 和 Magpie 插件包。即使用独立 System One 命令，也要将动作接入其进程使用的全局 JR 项目（绝对路径 `JR_HOME`，默认 `~/.jr`）：
 
 ```powershell
 global-jr add ./magpie.tgz
@@ -141,7 +134,9 @@ refresh: update
 
 ## 发送与读取答案
 
-`format` 选择协议；`provider` 指定供应商，默认与协议同名。采用上例的 Magpie 时，先用 `global-jr jr-magpie status` 确认本机服务正在运行。`system-one models --refresh` 刷新账户路由，不调用模型。发送前确认供应商有可路由账户，且支持所选协议和型号。若有多个启用账户，用 `global-jr jr-magpie accounts <供应商>` 查询非空别名，填入 `account`。
+`format` 选择协议；`provider` 指定供应商，默认与协议同名。采用上例的 Magpie 时，先用 `global-jr jr-magpie status` 确认本机服务正在运行。`system-one models --refresh` 调用本机 Magpie 刷新账户路由，不调用模型。
+
+发送前确认供应商有可路由账户，且支持所选协议和型号。若有多个启用账户，用 `global-jr jr-magpie accounts <供应商>` 查询非空别名，填入 `account`。
 
 **确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令先校验题目和附件，再读取默认通道并发送。发送后即使报错或取消也可能计费，重试前应先核对通道记录。
 
@@ -163,33 +158,29 @@ refresh: update
 
 ## 在 JR 项目中复用
 
-准备 pnpm 11.9.0 和 tar，把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。消费项目自行绑定发送动作，无需为此配置单次命令的 `via` 或 `refresh`。不用 SQLite 记录时，可在消费项目的 `pnpm-workspace.yaml` 中省略可选包：
+准备 pnpm 11.9.0 和 tar，在有 `jr.yaml` 和 `package.json` 的消费项目根目录运行 `global-jr add ./system-one.tgz --project .`。
 
-```yaml
-ignoredOptionalDependencies:
-  - "@just-run/metrics"
-```
+自行绑定发送动作，无需配置单次命令的 `via` 或 `refresh`。不用 SQLite 时，可在 `pnpm-workspace.yaml` 的 `ignoredOptionalDependencies` 中列入 `@just-run/metrics`。以 `system-one` 为依赖别名：
 
-运行 `global-jr add ./system-one.tgz --project .`。以 `system-one` 为依赖别名时，用 `system-one#cli/system-one` 挂载命令树，或直接调用动作：
-
+- 用 `system-one#cli/system-one` 挂载命令树。
 - `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
-- `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，此时结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
-- `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。生成的 JR 示例中，需将 `$send` 替换为项目绑定的发送动作。接入自定义通道时，动作接收[已编码请求](resources/schemas/transport.schema.json)，负责账户选择、认证和发送，返回含 `answers` 的原始响应或抛错。
+- `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
+- `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。生成的 JR 示例需将 `$send` 替换为项目绑定的发送动作。
 
-完整插件包和源码的 `examples/system-one-composition.md` 演示了如何挂载命令、执行合成发送并观察统计。
+自定义发送动作接收[已编码请求](resources/schemas/transport.schema.json)，负责账户选择、认证和发送，返回含 `answers` 的原始响应或抛错。
 
-只想试跑一次固定回答时，使用完整插件包或已准备依赖的源码。[offline 项目](examples/offline/jr.yaml)引用插件根目录的 `jr.yaml`。先隔离 JR 设置并设置 `SYSTEM_ONE_METRICS_DISABLED=1`，再到项目目录执行 `global-jr run request.yaml`，应得到 `answers.arrived` 的布尔题答案。
+完整插件包和源码的 `examples/system-one-composition.md` 演示挂载命令、合成发送和统计。该示例不在独立命令的随版资源中。
+
+试跑固定回答时，按手里的文件选择工作目录：
+
+- **插件包或已准备依赖的源码**：进入 [examples/offline](examples/offline/jr.yaml)，该项目通过 `../../jr.yaml` 引用插件清单。
+- **独立命令**：随附的示例没有插件根清单。另在已绑定 `system-one` 的 JR 项目根目录放入 [request.yaml](examples/offline/request.yaml) 和 [transport.mjs](examples/offline/transport.mjs)，在 `plugins` 中加入 `offline: ./transport.mjs`。
+
+隔离 JR 设置，设 `SYSTEM_ONE_METRICS_DISABLED=1`，在所选项目中执行 `global-jr run request.yaml`，应得到 `answers.arrived` 的布尔题答案。
 
 ### 预览 Magpie 批次
 
-[模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)都使用 `$magpie.native`。在消费项目中直接接入 Magpie（例如 `global-jr add ./magpie.tgz --project .`），确认项目的 `plugins` 使用 `system-one` 和 `magpie` 两个别名（包绑定分别为 `{package: "@just-run/system-one"}` 和 `{package: "@just-run/magpie"}`）。若采用其他别名，复制示例后修改其中的 `$system-one` 和 `$magpie.native`。使用包安装的默认别名时，从消费项目根目录运行：
-
-```powershell
-$so = (global-jr project info system-one --project . | ConvertFrom-Json).directory
-global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
-```
-
-预览输出两组输入，含材料，只需能加载项目和动作声明，无需启动 Magpie。改用 `run` 前，确认本机 Magpie 正在运行、账户可路由且支持所选型号；执行会发送材料，可能计费。
+[模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)使用 `$magpie.native`。完整插件包或源码的组合示例包含预览步骤。预览含材料但不发送；改用 `run` 会发送材料，可能计费。
 
 ## 受信本机设置
 
@@ -205,4 +196,9 @@ global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
 | `metricsDb` | `SYSTEM_ONE_METRICS_DB` | SQLite 统计库绝对路径 |
 | `metricsDisabled` | `SYSTEM_ONE_METRICS_DISABLED` | 字符串 `1` 暂停统计，其他值不暂停 |
 
-例如，在已接入 System One 的项目根用 `global-jr settings set system-one mediaRoot /absolute/media --scope user --project .`，再用 `global-jr settings explain system-one --project .` 核对来源。
+例如，在已接入 System One 的项目根设置素材目录，再核对来源：
+
+```powershell
+global-jr settings set system-one mediaRoot /absolute/media --scope user --project .
+global-jr settings explain system-one --project .
+```

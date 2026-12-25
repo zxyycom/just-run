@@ -32,7 +32,7 @@ const domains = {
   projects: [
     ...projectInputs, ...installInputs, "src/input-source.ts", "examples/command-tree/**",
     "plugins/settings/**", "plugins/declarations/settings.ts",
-    "scripts/setup-development.ts", "tests/support/{help,workspace}.ts",
+    "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],
   hosting: [
     ...hostInputs, ...installInputs, "src/{instances,manifest,project*,structured}.ts", "packages/runtime/**",
@@ -124,7 +124,7 @@ async function main() {
     console.log("  --scope <领域>  追加指定领域，可重复。可用领域：" + names.join("、"));
     console.log("  --all           运行主线全部常规测试，与 --scope 二选一。专项验收和性能测量另跑。");
     console.log("  --plugin <名称>  追加验证独立插件，可重复；不安装依赖。");
-    console.log("bun run docs：按需审阅长页、目录密度、散页和入口可达性，仅作提示。");
+    console.log("bun run docs [文件…]：审阅全仓结构和篇幅，或定位指定文件的长行与长段落，仅作提示。");
     return 0;
   }
   if (runAll && scope.length) {

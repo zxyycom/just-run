@@ -26,4 +26,6 @@ export function count(file) {
 
 在 JR 根目录按锁恢复开发依赖，运行 `node --test tests/integrations/metrics.test.ts` 验证连接契约。
 
-运行 `bun run pack:metrics` 在 `plugins/extensions/metrics/dist/` 生成本地压缩包；在消费项目中用 `pnpm add <压缩包路径>` 安装。运行时只需要 Node.js。
+- **打包**：运行 `bun run pack:metrics` 在 `plugins/extensions/metrics/dist/` 生成本地压缩包，也可追加输出目录。
+- **使用**：消费项目用 `pnpm add <压缩包路径>` 安装。制品包含 JavaScript 和类型声明，运行时只需要 Node.js。
+- **开发**：源码工作区链接直接指向 TypeScript 入口。

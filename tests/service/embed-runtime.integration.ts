@@ -10,7 +10,8 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import manifest from "../../plugins/runtime/package.json" with { type: "json" };
-import { packRuntime } from "../../scripts/pack-runtime.ts";
+import { packLibrary } from "../../scripts/pack-library.ts";
+import { buildLibrary } from "../../plugins/build/library.ts";
 import { configureInstance, connectInstance } from "../../plugins/service/instances.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { withPnpm } from "../../plugins/pnpm/pnpm.ts";
@@ -31,7 +32,13 @@ process.env = {
   XDG_CACHE_HOME: at("cache"), XDG_CONFIG_HOME: at("config"), XDG_DATA_HOME: at("data"), PNPM_HOME: at("pnpm"),
   pnpm_config_offline: "true", pnpm_config_store_dir: at("store"), JR_TEST_TOKEN: token,
 };
-const tarball = await packRuntime(root);
+const runtimeProject = join(import.meta.dirname, "../../plugins/runtime");
+// 纯运行时入口不应因打包而引入 CLI、终端或 YAML 实现。
+const runtime = await buildLibrary({
+  project: runtimeProject, out: at("runtime-check"), entries: ["./runtime"], tsconfig: "./tsconfig.build.json",
+});
+assert(!runtime.inputs["./runtime"].some(file => /(^|[\\/])(yaml|terminal|cli)([\\/]|\.ts$)/.test(file)));
+const tarball = await packLibrary(runtimeProject, root);
 const app = at("app");
 await cp(join(import.meta.dirname, "../../plugins/runtime/consumer"), app, { recursive: true });
 const put = (name: string, value: unknown) => writeFile(join(app, name), typeof value === "string" ? value : JSON.stringify(value));

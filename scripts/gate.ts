@@ -52,7 +52,7 @@ const domains = {
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",
     "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
-    "plugins/build/{compile,composition}.ts", "scripts/pack-settings.ts", "plugins/extensions/metrics/**",
+    "plugins/build/{compile,composition,library,module-entries}.ts", "scripts/pack-settings.ts", "plugins/extensions/metrics/**",
   ],
 };
 

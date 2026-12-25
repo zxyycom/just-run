@@ -20,7 +20,7 @@ const env = {
 await mkdir(project);
 await mkdir(app);
 for (const path of [
-  "jr.ts", "jr-actions.ts", "markdown.d.ts", "package.json", "requests", "plugins", "vendor/scheduler-core/src",
+  "jr.ts", "jr-actions.ts", "markdown.d.ts", "package.json", "tsconfig.json", "requests", "plugins", "vendor/scheduler-core/src",
   "scripts/docs.ts", "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts",
   "README.md", "skills/just-run/SKILL.md", "docs", "examples", "clients",
 ]) {

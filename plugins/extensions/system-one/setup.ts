@@ -23,11 +23,8 @@ async function inventory(dir: string) {
   return JSON.stringify(entries);
 }
 
-// Metrics 从 dist 导出；只有 review 示例项目直接依赖 Magpie 的 JR 制品。
+// 只有 review 示例项目直接依赖 Magpie 的 JR 制品。
 await preparePlugin("extensions/magpie");
-execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "plugins/extensions/metrics/tsconfig.json"],
-  { cwd: root, stdio: "inherit", windowsHide: true });
-
 const magpie = join(root, "plugins/extensions/magpie");
 const local = join(magpie, ".local");
 await checkDirectory(local, magpie);

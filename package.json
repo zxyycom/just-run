@@ -8,8 +8,8 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "release": "node scripts/release.ts",
-    "pack:runtime": "node scripts/pack-runtime.ts",
-    "pack:metrics": "tsc -p plugins/extensions/metrics/tsconfig.json && pnpm --dir plugins/extensions/metrics pack --pack-destination dist",
+    "pack:runtime": "node scripts/pack-library.ts plugins/runtime",
+    "pack:metrics": "node scripts/pack-library.ts plugins/extensions/metrics",
     "setup:dev": "node scripts/setup-development.ts default",
     "setup:plugin": "node scripts/setup-development.ts plugin",
     "check": "node scripts/check.ts",

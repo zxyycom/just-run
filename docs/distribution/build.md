@@ -88,7 +88,7 @@ run:
 | `target` | 必填 | 可选与作用 |
 | --- | --- | --- |
 | `build`（默认） | `project` | `out` 为目录；`entries` 选入口，[`bindings`](composition.md#选择可选回调的交付方式) 按 JR 别名控制交付；`packages` 按直接 Node 包名指定 `inline`，要求制品实际编入该包的模块 |
-| `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；[`dependencies`](package.md#临时指定版本与跟随依赖) 按直接运行依赖名指定精确版本 |
+| `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，`bindings` 选入开发绑定，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；[`dependencies`](package.md#临时指定版本与跟随依赖) 按直接运行依赖名指定精确版本 |
 | `bundle` | `out` 文件、`jr` 完整构建目录 | 打包应用时另填 `project`；可用相对项目根的 `config` 和 [`bindings`](../installation/directory.md#准备生产依赖) 指定服务配置和核对依赖 |
 
 `entries` 按 `cli` 和 `actions` 的公开名选择；传入后只导出点名的入口，省略整个字段则用全部入口。

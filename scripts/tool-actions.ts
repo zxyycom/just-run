@@ -13,13 +13,14 @@ import { object } from "../src/model.ts";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {
+  "plugins/declarations": ["describe", "entry", "documentation"],
   "plugins/build": ["build", "version", "publish", "checksums"],
   "plugins/just-run/project": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
     "projectList", "projectInfo", "inspect", "pluginList", "pluginInfo"],
 };
 const shared = "plugins/tool-actions.mjs";
 
-// 按普通动作构建的规则展开契约，再把两个提供方的函数编入同一模块。它们共享体积较大的
+// 按普通动作构建的规则展开契约，再把各提供方的函数编入同一模块。它们共享体积较大的
 // TypeScript 扫描器和构建实现；只输出动作，不把命令树和作者资源一起交付。
 export async function toolActions(version: string): Promise<ResourceMap> {
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-tool-actions-"));

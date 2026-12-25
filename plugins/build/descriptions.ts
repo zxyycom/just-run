@@ -1,3 +1,4 @@
+import type { DeliveryDocumentation } from "../../src/install-release.ts";
 import type { ProjectDefinition } from "../../src/manifest.ts";
 import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "../../src/descriptions.ts";
 import { object } from "../../src/model.ts";
@@ -20,7 +21,7 @@ function fields(spec?: Declaration) {
 // 按子在前、父在后写独立注释行。UTF-8 字节定位，不让用户文本中的 JS 换行符结束注释。
 export function descriptionBlock(
   project: ProjectDefinition, entry: TreeEntry, commands: Map<string, TreeEntry>, resources: string[],
-  bindings: Map<string, BindingSource>,
+  bindings: Map<string, BindingSource>, documentation?: DeliveryDocumentation,
 ) {
   const lines: Buffer[] = [];
   let bytes = 0;
@@ -32,7 +33,7 @@ export function descriptionBlock(
   }));
   const { example, examples } = project.doc;
   const fallback = entry.tree.example === undefined && entry.tree.examples === undefined ? { example, examples } : {};
-  const header = { entries, project: project.name, version: project.version, resources, ...fallback,
+  const header = { entries, project: project.name, version: project.version, resources, documentation, ...fallback,
     defaultCli: project.defaultCli, defaultAction: project.defaultAction };
   function write(node: ReturnType<typeof layers>, root = false): { offset: number; size: number } {
     const { group, action, syntax } = node;

@@ -3,9 +3,10 @@ import { basename, dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { asJson, checkSchemas, nested } from "../../src/bindings.ts";
 import { bindingOptions, checkName, moduleParts, readDocument } from "../../src/config.ts";
+import { selectCommands } from "../../src/command-selection.ts";
 import { publicAction, type BindingSource } from "../../src/descriptions.ts";
 import { checkRuntime, isPackageRef } from "../../src/install-release.ts";
-import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
+import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { object, type Binding, type Json, type Task } from "../../src/model.ts";
 import { prepareRequest } from "../../src/request.ts";
 import { commandTarget } from "../../src/structured.ts";
@@ -14,7 +15,7 @@ import type { CommandTree } from "../cli/mounts.ts";
 export type EntryKind = "cli" | "actions";
 type Local = Pick<Binding, "slots" | "callbacks" | "opaque" | "readOnly"> & {
   spec: Record<string, unknown>; at: string; owner: ProjectDefinition; alias?: string; prefix: string; name: string;
-  environment: ProjectDefinition; missing?: { alias: string; package: string };
+  environment: ProjectDefinition; missing?: { alias: string; package: string; dev?: boolean };
 };
 
 async function localBinding(
@@ -97,6 +98,21 @@ export async function compositionBindings(project: ProjectDefinition, root = tru
 type Locals = ReadonlyMap<string, Local>;
 export type BindingChoices = Record<string, "include" | "omit">;
 
+export function excludedBinding(at: string, alias: string) {
+  return new Error(at + "：开发绑定 " + alias + " 默认不交付，请设置 bindings." + alias + ": include");
+}
+
+// 挂载发现会先按锁选源。先检查所选命令是否还需要已排除的绑定，避免把默认排除误报为缺包。
+export function checkDevMounts(project: ProjectDefinition, choices?: BindingChoices, names?: Set<string>) {
+  if (!Object.keys(project.cli).length || !Object.keys(project.refs).some(alias =>
+    isDevBinding(project.plugins[alias]) && choices?.[alias] !== "include")) return;
+  for (const alias of selectCommands(project, names).imports.keys()) {
+    if (isDevBinding(project.plugins[alias]) && choices?.[alias] !== "include") {
+      throw excludedBinding(project.file + " exports.cli", alias);
+    }
+  }
+}
+
 // 独立构建只沿当前入口的目标查找声明。按声明者和别名保留选源，不共享同名包的选版。
 export async function buildBindings(project: ProjectDefinition, choices: BindingChoices) {
   const selected = new Map<ProjectDefinition, Map<string, Promise<ProjectDefinition | undefined>>>();
@@ -125,8 +141,15 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
   const requiredSources = new Map<string, string>();
   for (const [alias, choice] of Object.entries(choices)) {
     const ref = project.refs[alias];
+    const spec = project.plugins[alias];
     const at = project.file + " plugins." + alias;
-    if (!ref) throw new Error(at + "：未知绑定 " + alias);
+    if (!Object.hasOwn(project.plugins, alias)) throw new Error(at + "：未知绑定 " + alias);
+    if (choice !== "include" && choice !== "omit") throw new Error(at + "：需要 include 或 omit");
+    if (isDevBinding(spec)) {
+      if (choice === "include" && ref && !await dependency(project, alias)) throw new Error(at + "：选入的依赖未安装");
+      continue;
+    }
+    if (!ref) throw new Error(at + "：只能选择开发绑定或可选包绑定");
     if (choice === "omit") {
       if (!isPackageRef(ref) || !ref.optional) throw new Error(at + "：只能省略声明为 optional 的包绑定 " + alias);
       // 省略只需要实体位置来查共享来源，不展开未选择的项目声明。
@@ -146,6 +169,7 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
     if (parents.includes(path)) throw new Error("项目循环依赖：" + [...parents, path].join(" -> "));
     checkRuntime(owner.doc.runtime, owner.file);
     let found: Local | undefined;
+    let excluded: string | undefined;
     const unavailable: { at: string; alias: string; package: string; omitted: boolean }[] = [];
     function add(binding: Local) {
       if (found) throw new Error(source + "：最终名称冲突 $" + prefix + name + "（" + found.at + "、" + binding.at + "）");
@@ -154,7 +178,9 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
     if (Object.hasOwn(owner.actions, name)) add(await localBinding(owner, name, owner.actions[name], "exports.actions", environment, prefix));
     if (!prefix || owner.doc.exports === undefined) {
       if (Object.hasOwn(owner.plugins, name) && !Object.hasOwn(owner.refs, name)) {
-        add(await localBinding(owner, name, owner.plugins[name], "plugins", environment, prefix));
+        const dev = isDevBinding(owner.plugins[name]);
+        if (dev && (owner !== project || choices[name] !== "include")) excluded = name;
+        else add(await localBinding(owner, name, owner.plugins[name], "plugins", environment, prefix, dev ? name : undefined));
       }
       // 按请求名的分段定位已声明的依赖；只有真正解析出目标才参与名称冲突。
       const chain = [...parents, path];
@@ -164,6 +190,14 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
         const ref = owner.refs[alias];
         if (!ref) continue;
         const at = owner.file + " plugins." + alias;
+        if (isDevBinding(owner.plugins[alias]) && (owner !== project || choices[alias] !== "include")) {
+          if (isPackageRef(ref) && ref.optional && owner === project) {
+            unavailable.push({ at, alias, package: ref.package, omitted: true });
+            continue;
+          }
+          excluded ??= alias;
+          continue;
+        }
         const omitted = owner === project && omittedSources.has(alias);
         const child = omitted ? undefined : await dependency(owner, alias);
         if (!child) {
@@ -182,16 +216,18 @@ export async function buildBindings(project: ProjectDefinition, choices: Binding
       }
     }
     if (found) return found;
+    if (excluded) throw excludedBinding(source + " $" + prefix + name + " " + owner.file, excluded);
     if (!unavailable.length) return;
     if (unavailable.length > 1) throw new Error(source + "：无法确定 $" + prefix + name + " 的可选绑定：" + unavailable.map(item => item.at).join("、"));
     const { alias, package: pkg, at, omitted } = unavailable[0];
     if (!omitted) throw new Error(source + "：可选依赖 " + alias + "（" + pkg + "）未安装，独立构建要求带齐；" + at);
-    return { spec: {}, at, owner, environment, prefix, name, missing: { alias, package: pkg } };
+    return { spec: {}, at, owner, environment, prefix, name, missing: { alias, package: pkg, dev: isDevBinding(owner.plugins[alias]) } };
   }
   return {
     omittedSources, requiredSources,
     resolve: (owner: ProjectDefinition, name: string, source: string) => locate(owner, owner, name, "", [], source),
     async mount(alias: string, manifest: string, at: string) {
+      if (isDevBinding(project.plugins[alias]) && choices[alias] !== "include") throw excludedBinding(at, alias);
       if (omittedSources.has(alias)) throw new Error(at + "：命令目标与省略的可选绑定 " + alias + " 冲突");
       if (omittedSources.size) {
         requiredSources.set(await identity(manifest), at);
@@ -228,7 +264,10 @@ export function requestBindings(locals: Locals, task: Task, source: string) {
     if (name === "input") return;
     const local = locals.get(name);
     if (!local) throw new Error(source + "：固定组合需要本地绑定 $" + name);
-    if (local.missing && !callback) throw new Error(source + "：必需路径 $" + name + " 与省略的可选绑定 " + local.missing.alias + " 冲突");
+    if (local.missing && !callback) {
+      if (local.missing.dev) throw excludedBinding(source + " $" + name, local.missing.alias);
+      throw new Error(source + "：必需路径 $" + name + " 与省略的可选绑定 " + local.missing.alias + " 冲突");
+    }
     used.set(name, local);
     // 回调只绑定目标，{} 不是可以继续展开的实参。
     if (input === undefined) return;
@@ -456,6 +495,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       } else {
         const local = await scope(ref.action, manifest + " exports.cli." + name);
         if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
+        if (local.missing?.dev) throw excludedBinding(manifest + " " + target, local.missing.alias);
         if (local.missing) throw new Error(manifest + "：必需路径 " + target + " 与省略的可选绑定 " + local.missing.alias + " 冲突");
         bindings.set(key, publicAction(local.owner, local.name));
         const binding = await plugin(local, scope, ref.action, []);

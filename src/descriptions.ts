@@ -200,7 +200,7 @@ export async function readDescription(file: string, name: string, path: string[]
   }
   const tree = await expand(root, 0);
   const invokedAs = Object.keys(entries).length > 1 && root.defaultCli !== name ? name : undefined;
-  return { tree, project, version, resources, binding, invokedAs, settings, ...exampleFields(root, invalid), bytes, records, total: stat.size - start,
+  return { tree, project, version, resources, documentation: root.documentation, binding, invokedAs, settings, ...exampleFields(root, invalid), bytes, records, total: stat.size - start,
     defaultCli: root.defaultCli === undefined ? undefined : text(root.defaultCli, invalid),
     defaultAction: root.defaultAction === undefined ? undefined : text(root.defaultAction, invalid) };
 }

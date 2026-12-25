@@ -104,7 +104,21 @@ await assert.rejects(artifact({ project: optional, out: join(tmp.path, "conflict
 console.log("artifact-build optional: ok");
 
 await writeFile(join(optional, "check.yaml"), 'run: {$read: {args: {$input: {}}, refresh: {$extra.refresh: {}}}}\n');
+// 同一可选包改成开发绑定：已安装也不默认带入；显式选入后恢复原有回调。
+const devManifest = originalManifest.replace("optional: true", "optional: true, dev: true");
+await writeFile(join(optional, "jr.yaml"), devManifest);
+const devOut = join(tmp.path, "dev-callback");
+const skipped = await artifact({ project: optional, out: devOut });
+assert.equal(skipped.target, "build");
+assert.deepEqual(skipped.bindings, { extra: "omit" });
+assert.equal(call(devOut), '"local"');
+assert.throws(() => call(devOut, "refresh"), /extra.*未安装/);
+await artifact({ project: optional, out: devOut, bindings: { extra: "include" } });
+assert.equal(call(devOut, "refresh"), '"remote"');
 await rm(dep, { recursive: true });
+await assert.rejects(artifact({ project: optional, out: devOut, bindings: { extra: "include" } }), /extra.*未安装/);
+assert.equal(call(devOut, "refresh"), '"remote"');
+await writeFile(join(optional, "jr.yaml"), originalManifest);
 assert.equal(call(full, "refresh"), '"remote"');
 await assert.rejects(artifact({ project: optional, out: join(tmp.path, "missing") }), /未安装/);
 await assert.rejects(artifact({ project: optional, entries: { actions: ["answer"] }, bindings: { extra: "include" } }), /extra.*未安装/);
@@ -232,7 +246,7 @@ await mkdir(custom);
 await writeFile(join(custom, "jr.yaml"), `name: author
 description: 作者命令和临时发行
 version: 1.0.0
-devPlugins: {echo: ./echo.mjs}
+plugins: {echo: {module: ./echo.mjs, dev: true}}
 commands: {build: ./custom.yaml, publish: ./custom.yaml}
 exports: {cli: {one: ./one.mjs}}
 `);

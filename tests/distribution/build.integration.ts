@@ -91,7 +91,7 @@ const globalJr = invokedAs("global-jr");
   await mkdir(custom);
   await writeFile(join(custom, "jr.yaml"), JSON.stringify({
     commands: { build: "./custom.yaml", pack: "./custom.yaml", bundle: "./custom.yaml" },
-    devPlugins: { record: { module: "./record.mjs", slots: ["/options"] } },
+    plugins: { record: { module: "./record.mjs", slots: ["/options"], dev: true } },
     exports: { cli: { hello: "./hello.mjs" } },
   }));
   await writeFile(join(custom, "hello.mjs"), 'console.log("hello");');
@@ -158,7 +158,7 @@ export default async ({ options }, ctx) => {
   const pair = {
     name: "pair", version: "1.0.0", description: "同一命令的两种启动方式",
     commands: { build: "./build.yaml" },
-    devPlugins: { pack: { module: join(root, "plugins/build/index.ts") + "#pack", slots: ["/project"] } },
+    plugins: { pack: { module: join(root, "plugins/build/index.ts") + "#pack", slots: ["/project"], dev: true } },
     exports: { cli: { plain: who, fancy: who } },
     defaultCli: "fancy",
     buildRuntime: { plain: shared, fancy: { ...shared, options } },

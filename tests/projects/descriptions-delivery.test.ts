@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { describe } from "../../plugins/declarations/project.ts";
+import { artifact } from "../../plugins/build/artifact.ts";
+import { queryEntries } from "../../src/discovery.ts";
+import { object } from "../../src/model.ts";
+import { projectWorkspace } from "../support/workspace.ts";
+
+test("实际构建与本地发行安装保留重映射阅读入口，不执行所查命令", async t => {
+  const { put, file } = await projectWorkspace(t);
+  await mkdir(file("author"), { recursive: true });
+  await mkdir(file("consumer"), { recursive: true });
+  await put("author/jr.yaml", {
+    name: "reader", version: "1.0.0", description: "fixture", resources: "./resources.yaml",
+    exports: { cli: { read: { call: "./run.mjs" } } },
+  });
+  await put("author/resources.yaml", { "docs/start.md": "./README.md" });
+  await put("author/README.md", "# Offline guide\n");
+  await put("author/run.mjs", 'throw new Error("查询执行了业务"); export default () => null;');
+  await put("consumer/jr.yaml", { plugins: { lib: "../feed/jr.yaml" } });
+  const cli = join(process.cwd(), "src/cli.ts");
+  const env = { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: file("home"), HOME: file("home"), USERPROFILE: file("home"),
+    XDG_CONFIG_HOME: file("config"), XDG_CACHE_HOME: file("cache"), XDG_DATA_HOME: file("data") };
+  function jr(dir: string, ...args: string[]) {
+    return execFileSync(process.execPath, [cli, ...args], { cwd: file(dir), env, encoding: "utf8", timeout: 45_000 });
+  }
+  jr("author", "build");
+  jr("author", "publish", "dist", "../feed");
+  jr("consumer", "install", "--project", ".");
+  await rename(file("author/dist"), file("moved"));
+  await rename(file("author"), file("retired"));
+  const artifact = file("moved/read.mjs");
+  const independent: unknown = JSON.parse(jr("consumer", "plugin", "info", "read", "--artifact", artifact));
+  assert(object(independent));
+  assert.deepEqual(independent.documentation, { status: "available", entry: file("moved/docs/start.md") });
+  const installed: unknown = JSON.parse(jr("consumer", "project", "info", "lib", "--project", "."));
+  assert(object(installed) && typeof installed.directory === "string");
+  const expected = join(installed.directory, "docs/start.md");
+  assert.deepEqual(installed.documentation, { status: "available", entry: expected });
+  assert.equal(await readFile(expected, "utf8"), "# Offline guide\n");
+  const direct = await describe({ file: join(installed.directory, "jr.yaml") });
+  assert.deepEqual(direct.documentation, installed.documentation);
+  // 不信任清单单独声称的映射，必须和发行锁相同。
+  const manifest = join(installed.directory, "jr.yaml");
+  const raw = JSON.parse(await readFile(manifest, "utf8"));
+  raw.documentation = { status: "unavailable" };
+  await writeFile(manifest, JSON.stringify(raw));
+  await assert.rejects(describe({ file: manifest }), /文档描述与发行锁不一致/);
+});
+
+test("资源数组随构建定位 README；动态生成器仅在构建执行，查询保持未知", async t => {
+  const { put, file } = await projectWorkspace(t);
+  await put("array/jr.yaml", { name: "array", resources: ["./README.md"], exports: { cli: { read: { call: "./run.mjs" } } } });
+  await put("array/README.md", "# Array\n");
+  await put("array/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
+  await artifact({ project: file("array"), out: file("array-dist") });
+  const arrayResult = await queryEntries("plugin", { name: "read", artifact: file("array-dist/read.mjs") });
+  assert.partialDeepStrictEqual(arrayResult, { documentation: { status: "available", entry: file("array-dist/README.md") } });
+  await put("dynamic/jr.yaml", { name: "dynamic", resources: { call: "./generate.mjs" }, exports: { cli: { read: { call: "./run.mjs" } } } });
+  await put("dynamic/README.md", "# Source\n");
+  await put("dynamic/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
+  await put("dynamic/generate.mjs", `import { appendFileSync } from "node:fs"; import { join } from "node:path";
+    export default ({root}) => { appendFileSync(join(root, "calls"), "x"); return {"docs/start.md": {content: "# Generated"}}; };`);
+  await artifact({ project: file("dynamic"), out: file("dynamic-dist") });
+  assert.equal(await readFile(file("dynamic/calls"), "utf8"), "x");
+  assert.partialDeepStrictEqual(await describe({ file: file("dynamic/jr.yaml") }),
+    { documentation: { status: "available", entry: file("dynamic/README.md") } });
+  const generated = await queryEntries("plugin", { name: "read", artifact: file("dynamic-dist/read.mjs") });
+  assert.partialDeepStrictEqual(generated, { documentation: { status: "unknown" } });
+  assert.equal(await readFile(file("dynamic/calls"), "utf8"), "x");
+  await put("dynamic-mapped/jr.yaml", { name: "dynamic-mapped", resources: { call: "./generate.mjs" }, exports: { cli: { read: { call: "./run.mjs" } } } });
+  await put("dynamic-mapped/README.md", "# Mapped\n");
+  await put("dynamic-mapped/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
+  await put("dynamic-mapped/generate.mjs", `import { appendFileSync } from "node:fs"; import { join } from "node:path";
+    export default ({root}) => { appendFileSync(join(root, "calls"), "y"); return {"docs/start.md": "./README.md"}; };`);
+  await artifact({ project: file("dynamic-mapped"), out: file("mapped-dynamic-dist") });
+  const mapped = await queryEntries("plugin", { name: "read", artifact: file("mapped-dynamic-dist/read.mjs") });
+  assert.partialDeepStrictEqual(mapped, { documentation: { status: "available", entry: file("mapped-dynamic-dist/docs/start.md") } });
+  assert.equal(await readFile(file("dynamic-mapped/calls"), "utf8"), "y");
+});
+
+test("独立构建的 Declarations 可在空目录运行查询动作", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const manifest = await put("target/jr.yaml", { name: "target", exports: { actions: { read: "./run.mjs" } } });
+  await put("target/README.md", "# Target\n");
+  await put("target/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
+  await artifact({ project: join(process.cwd(), "plugins/declarations"), out: file("declarations-dist") });
+  const program = `const m = await import(process.argv[1]); const v = await m.describe({file: process.argv[2]}); console.log(JSON.stringify(v));`;
+  const { pathToFileURL } = await import("node:url");
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", program,
+    pathToFileURL(file("declarations-dist/project.mjs")).href, manifest], {
+    cwd: file("target"), env: { PATH: process.env.PATH, HOME: file("empty-home"), JR_HOME: file("empty-home") },
+    encoding: "utf8", timeout: 45_000,
+  });
+  const result: unknown = JSON.parse(output);
+  assert.partialDeepStrictEqual(result, { name: "target", documentation: { status: "available", entry: file("target/README.md") },
+    entries: [{ name: "read", kind: "action" }] });
+});

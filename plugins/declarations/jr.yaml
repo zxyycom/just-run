@@ -1,0 +1,38 @@
+name: declarations
+description: 查询项目公开声明和阅读入口
+resources: [./README.md]
+exports:
+  actions:
+    describe:
+      module: ./project.ts#describe
+      description: 只读查询指定清单的项目描述、公开入口和文档
+      readOnly: true
+      schema:
+        type: object
+        properties:
+          file: {type: string, description: 项目清单绝对路径}
+        required: [file]
+        additionalProperties: false
+    documentation:
+      module: ./project.ts#documentation
+      description: 按清单输入顺序查询各项目的阅读入口
+      readOnly: true
+      schema:
+        type: object
+        properties:
+          files: {type: array, items: {type: string}, description: 项目清单绝对路径列表}
+        required: [files]
+        additionalProperties: false
+    entry:
+      module: ./project.ts#entry
+      description: 只读查询指定公开入口的详情
+      readOnly: true
+      schema:
+        type: object
+        properties:
+          file: {type: string, description: 项目清单绝对路径}
+          name: {type: string, description: 公开入口名}
+          kind: {enum: [cli, action]}
+          path: {type: array, items: {type: string}, description: 命令子路径}
+        required: [file, name]
+        additionalProperties: false

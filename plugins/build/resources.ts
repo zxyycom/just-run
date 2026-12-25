@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/pr
 import { dirname, join, relative, resolve } from "node:path";
 import { checkDirectory, regularFile, relativeWithin } from "../../src/artifact-store.ts";
 import { loadModule, readDocument, text } from "../../src/config.ts";
-import { checkArtifactPaths } from "../../src/install-release.ts";
+import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "../../src/install-release.ts";
 import { absent } from "../../src/install-sources.ts";
 import type { ProjectDefinition } from "../../src/manifest.ts";
 import { object } from "../../src/model.ts";
@@ -79,11 +79,14 @@ async function collect({ file, doc, version }: ProjectDefinition, dir: string, a
 
 // 暂存区和 Bun 的中间文件分开，构建记录只保留可交付的路径与摘要。
 export async function stageResources(project: ProjectDefinition, dir: string, stage: string, reserved: string[], archiveDir?: string) {
-  if (project.doc.resources === undefined) return;
   const resources = await collect(project, dir, archiveDir);
   checkArtifactPaths([...reserved, ...resources.map(([name]) => name)]);
   const report: Record<string, { sha256: string }> = Object.create(null);
+  // 入口身份跟随这批文件的真实来源；生成内容即使叫 README.md 也不是映射证据。
+  const readme = join(dirname(project.file), "README.md");
+  let documentation: DeliveryDocumentation = object(project.doc.resources) ? { status: "unknown" } : { status: "unavailable" };
   for (const [name, value] of resources) {
+    if (value === readme && documentation.status !== "mapped") documentation = { status: "mapped", entry: name };
     const output = join(dir, name);
     await checkDirectory(dirname(output), dir);
     await regularFile(output);
@@ -93,5 +96,5 @@ export async function stageResources(project: ProjectDefinition, dir: string, st
     await writeFile(target, data, { flag: "wx" });
     report[name] = { sha256: hash("sha256", data) };
   }
-  return report;
+  return { report, documentation: readDeliveryDocumentation(documentation, Object.keys(report), project.file) };
 }

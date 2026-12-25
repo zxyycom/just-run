@@ -24,6 +24,11 @@ const project = { name: "stamp", description: "资源示例", version: "1.0.0", 
 const declare = (resources: unknown) => write("jr.yaml", JSON.stringify({ ...project, resources }));
 const build = () => authorCommand(file, "build", [out]);
 const publish = () => authorCommand(file, "publish", [out, feed]);
+async function documentation() {
+  const record = await readDocument(join(out, "build.json"));
+  assert(object(record));
+  return record.documentation;
+}
 const bytes = Buffer.from([0, 255, 128, 13, 10]);
 const usage = "docs/sample files/usage.md";
 const guide = "[使用说明](" + usage + ")";
@@ -41,21 +46,31 @@ const installed = await manageProject("install", { target: root });
 assert("projects" in installed);
 const folder = dirname(installed.projects[0]);
 assert.equal(await read(folder, "README.md"), guide);
+assert.partialDeepStrictEqual(await readDocument(join(folder, "jr.yaml")), {
+  documentation: { status: "mapped", entry: "README.md" },
+});
 assert.equal(await read(folder, usage), "本版用法");
 assert.equal(await read(folder, "resources.yaml"), mapping);
 await declare("./resources.yaml");
 await build();
 assert.equal(await read(out, "intro.md"), guide);
+assert.deepEqual(await documentation(), { status: "mapped", entry: "intro.md" });
 assert.deepEqual(await readFile(join(out, "images/icon.bin")), bytes);
 assert(!existsSync(join(out, "resources.yaml")));
 await write("resources.json", JSON.stringify({ "docs/help.md": "./" + usage }));
 await declare("./resources.json");
 await build();
 assert.equal(await read(out, "docs/help.md"), "本版用法");
+assert.deepEqual(await documentation(), { status: "unavailable" });
 
 // 先放入一项能覆盖旧文件的资源，确认发现后续错误时没有提前写入。
 const report = await read(out, "build.json");
 const originalModule = await readFile(join(out, "stamp.mjs"));
+// 即使文件本身在制品中，命令入口也不能冒充已声明的阅读资源。
+await writeFile(join(out, "build.json"), JSON.stringify({ ...JSON.parse(report), documentation: { status: "mapped", entry: "stamp.mjs" } }));
+await assert.rejects(publish(), /文档入口.*资源清单/);
+assert(!existsSync(feed));
+await writeFile(join(out, "build.json"), report);
 for (const name of ["build.json", "stamp.mjs", "../escape"]) {
   await write("resources.json", JSON.stringify({ "docs/help.md": "./README.md", [name]: "./icon.bin" }));
   await assert.rejects(build(), /制品路径/, name);
@@ -85,6 +100,14 @@ await writeFile(join(blocked, "README.md"), "旧版说明");
 await assert.rejects(authorCommand(file, "build", [blocked]), /普通文件/);
 assert.equal(await read(blocked, "README.md"), "旧版说明");
 
+// 动作返回明确的源路径时，采用本次的实际目标。
+await write("locate.mjs", 'export default () => ({"guide/start.md": "./README.md"});');
+await declare({ call: "./locate.mjs" });
+await authorCommand(file, "build", [at("located")]);
+assert.partialDeepStrictEqual(await readDocument(at("located", "build.json")), {
+  documentation: { status: "mapped", entry: "guide/start.md" },
+});
+
 // 共享模块在项目外，动作得到的是声明项目根目录。自定义请求与直接构建使用同一插件。
 const module = at("prepare.mts");
 await writeFile(module, [
@@ -99,10 +122,11 @@ await write("build.yaml", "run: {$pack: {project: {$input: {}}}}");
 const resources = { call: "../../prepare.mts#prepare" };
 await write("jr.yaml", JSON.stringify({
   ...project, resources, commands: { build: "./build.yaml" },
-  devPlugins: { pack: { module: join(import.meta.dirname, "../../plugins/build/index.ts") + "#pack", slots: ["/project"] } },
+  plugins: { pack: { module: join(import.meta.dirname, "../../plugins/build/index.ts") + "#pack", slots: ["/project"], dev: true } },
 }));
 await build();
 assert.equal(await read(root, "prepared"), project.version);
+assert.deepEqual(await documentation(), { status: "unknown" });
 // 受信作者目录的内置构建也执行一次。用独立缓存，避免干扰后面的发行版损坏检查。
 await unlink(join(root, "prepared"));
 process.env.JR_HOME = at("author-home");

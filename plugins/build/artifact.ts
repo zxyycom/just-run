@@ -5,13 +5,12 @@ import { exactVersion } from "../../src/install-release.ts";
 import { packageName } from "../../src/package-name.ts";
 import { isStringArray, plainObject } from "../../src/model.ts";
 import type { BundleOptions } from "../delivery/bundle.ts";
-import type { BindingChoices } from "./composition.ts";
 import { build } from "./index.ts";
 import type { PackOptions } from "./package.ts";
 import { withVersion } from "./version.ts";
 
 export type ArtifactRequest =
-  | (Omit<PackOptions, "dependencies"> & { target: "build"; project: string; out?: string; bindings?: BindingChoices })
+  | (Omit<PackOptions, "dependencies"> & { target: "build"; project: string; out?: string })
   | (PackOptions & { target: "pack"; project: string; out?: string })
   | (BundleOptions & { target: "bundle"; out: string });
 
@@ -75,8 +74,7 @@ export function parseArtifact(input: unknown): ArtifactRequest {
   if (!project) throw new Error("project：需要项目目录");
   if (jr !== undefined || config !== undefined) throw new Error("jr、config 仅适用于 bundle");
   if (target === "pack") {
-    if (bindings !== undefined) throw new Error("pack 不支持 bindings");
-    return { target, project, out, entries, packages, version, dependencies };
+    return { target, project, out, entries, bindings, packages, version, dependencies };
   }
   if (dependencies !== undefined) throw new Error("build 不支持 dependencies");
   if (packages && Object.values(packages).some(value => value === "external")) throw new Error("build 必须自足，不能 external");
@@ -94,15 +92,15 @@ export async function executeArtifact(request: ArtifactRequest, supplied?: Proje
     const result = await bundle(out, { jr, project, config, bindings });
     return { target: "bundle" as const, path: result.file, ...result };
   }
-  const { project, out, entries, packages, version } = request;
+  const { project, out, entries, bindings, packages, version } = request;
   const original = supplied ?? await readProjectDefinition(join(project, "jr.yaml"));
   const args = out === undefined ? [] : [out];
   if (request.target === "pack") {
     const { packPlugin } = await import("./package.ts");
-    const result = await packPlugin(original, args, { packages, entries, version, dependencies: request.dependencies });
+    const result = await packPlugin(original, args, { packages, entries, bindings, version, dependencies: request.dependencies });
     return { target: "pack" as const, path: result.file, ...result };
   }
   const definition = version === undefined ? original : withVersion(original, version);
-  const result = await build({ definition, args }, { entries, bindings: request.bindings, packages });
+  const result = await build({ definition, args }, { entries, bindings, packages });
   return { target: "build" as const, path: result.directory, ...result };
 }

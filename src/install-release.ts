@@ -18,6 +18,8 @@ export function isPackageRef(ref: ProjectRef): ref is PackageRef {
   return typeof ref !== "string" && "package" in ref;
 }
 
+export type DeliveryDocumentation = { status: "mapped"; entry: string } | { status: "unavailable" | "unknown" };
+
 export interface Pin {
   source: string;
   sourceName?: string;
@@ -39,6 +41,7 @@ export interface Pin {
   };
   platform: string;
   artifacts: Record<string, Artifact>;
+  documentation?: DeliveryDocumentation;
   plugins: Pins;
 }
 
@@ -220,6 +223,23 @@ export function checkArtifactPaths(paths: string[], scope: "project" | "attachme
   }
 }
 
+// 元数据只指向发行清单明确列出的制品；旧锁省略时不合成字段。
+export function readDeliveryDocumentation(value: unknown, artifacts: string[], at: string): DeliveryDocumentation {
+  if (!object(value) || (value.status !== "mapped" && value.status !== "unavailable" && value.status !== "unknown")) {
+    throw new Error(at + "：文档描述状态无效");
+  }
+  if (value.status !== "mapped") {
+    if (Object.keys(value).some(key => key !== "status")) throw new Error(at + "：文档描述字段无效");
+    return { status: value.status };
+  }
+  if (typeof value.entry !== "string" || Object.keys(value).some(key => key !== "status" && key !== "entry")) {
+    throw new Error(at + "：文档入口无效");
+  }
+  checkArtifactPaths([value.entry]);
+  if (!artifacts.includes(value.entry)) throw new Error(at + "：文档入口不在资源清单中：" + value.entry);
+  return { status: "mapped", entry: value.entry };
+}
+
 function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, chosen: string, files: unknown): Pin {
   const name = text(doc.name, "name");
   const version = text(doc.version, "version");
@@ -294,6 +314,9 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     source, name, version, runtime, limits, description, ...exampleFields(doc, source),
     defaultAction, exports, platform: chosen, artifacts, plugins,
   };
+  if (doc.documentation !== undefined) {
+    pin.documentation = readDeliveryDocumentation(doc.documentation, Object.keys(artifacts), source + " documentation");
+  }
   if (doc.settings !== undefined) {
     const settings = asJson(doc.settings, "settings");
     if (!object(settings)) throw new Error("settings 需要对象");

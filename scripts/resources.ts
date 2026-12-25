@@ -17,7 +17,7 @@ const cliGuides = ["README.md", "inputs.md"];
 
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
-  "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md",
+  "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/declarations/README.md",
   ...cliGuides.map(file => "plugins/cli/" + file),
   "plugins/settings/README.md", "plugins/settings/development.md",
   "plugins/settings/providers.md", "plugins/settings/requests.md",

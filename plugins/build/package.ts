@@ -11,7 +11,7 @@ import { bindingOptions, moduleParts, readDocument, text } from "../../src/confi
 import { selectCommands } from "../../src/command-selection.ts";
 import { checkRuntime, exactVersion, isPackageRef, type ProjectRef } from "../../src/install-release.ts";
 import { findProjectSource } from "../../src/install.ts";
-import { readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
+import { isDevBinding, readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
 import { isStringArray, object, plainObject, type Binding, type Json } from "../../src/model.ts";
 import { packageName } from "../../src/package-name.ts";
@@ -25,6 +25,7 @@ import { isInlineCommand } from "../cli/tree.ts";
 import { readSettingsDeclaration } from "../declarations/settings.ts";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
+import { checkDevMounts, excludedBinding, type BindingChoices } from "./composition.ts";
 import { stageResources } from "./resources.ts";
 import { withVersion } from "./version.ts";
 
@@ -56,12 +57,23 @@ export type PackOptions = {
   dependencies?: Record<string, string>;
   packages?: Record<string, "inline" | "external">;
   entries?: { cli?: string[]; actions?: string[] };
+  bindings?: BindingChoices;
 };
 
 export async function packPlugin(source: ProjectDefinition, args: string[], options: PackOptions = {}) {
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
   const trial = options.version;
   const project = trial === undefined ? source : withVersion(source, trial);
+  for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
+    const at = project.file + " plugins." + alias;
+    if (!Object.hasOwn(project.plugins, alias)) throw new Error(at + "：未知绑定");
+    if (!isDevBinding(project.plugins[alias])) throw new Error(at + "：pack 只能选择开发绑定");
+    if (choice !== "include" && choice !== "omit") throw new Error(at + "：需要 include 或 omit");
+    const ref = project.refs[alias];
+    if (choice === "include" && ref && !await findProjectSource(project.file, alias, ref)) {
+      throw new Error(project.file + " plugins." + alias + "：选入的依赖未安装");
+    }
+  }
   const base = dirname(project.file);
   checkRuntime(project.doc.runtime, project.file);
   const manifest = join(base, "package.json");
@@ -159,9 +171,14 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
     return found;
   }
 
+  const excluded = new Map<string, string[]>();
   type RequestBinding = Pick<Binding, "slots" | "callbacks" | "opaque" | "unavailable">;
   async function requestBinding(owner: ProjectDefinition, name: string, at: string) {
     const aliases = Object.keys(owner.refs).filter(alias => name === alias || name.startsWith(alias + "."));
+    if (!aliases.length && !Object.hasOwn(owner.actions, name) && !Object.hasOwn(owner.plugins, name)) {
+      const skipped = excluded.get(authorFile(owner.file))?.find(alias => name === alias || name.startsWith(alias + "."));
+      if (skipped) throw excludedBinding(at + " $" + name, skipped);
+    }
     const absent: NonNullable<RequestBinding["unavailable"]>[] = [];
     for (const alias of aliases) {
       const ref = owner.refs[alias];
@@ -220,7 +237,7 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
 
   // 点名发现命令，并按请求展开器实际识别的动作、槽位和回调闭包保留声明。
   // JS 在运行时构造的动作名不在静态请求中，不能据此推测其他声明会被调用。
-  async function selectedBindings(cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
+  async function selectedBindings(project: ProjectDefinition, cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
     const keep = new Set(imports);
     const visited = new Set<string>();
     const requests = new Set<string>();
@@ -354,8 +371,13 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
   async function prepare(file: string) {
     if (seen.has(file)) return;
     seen.add(file);
-    const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file);
     const primary = file === join(root, "jr.yaml");
+    const author = authorFile(file);
+    const original = primary ? project : await readProjectDefinition(author);
+    const choices = primary ? options.bindings : undefined;
+    const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file, choices);
+    const skipped = Object.keys(original.plugins).filter(alias => isDevBinding(original.plugins[alias]) && choices?.[alias] !== "include");
+    if (skipped.length) excluded.set(author, skipped);
     // 作者侧资源和交付副本共用试版号；子项目仍按自己的清单定版。
     const override = primary && trial !== undefined && delivered.version !== version;
     const definition = override ? withVersion(delivered, version) : delivered;
@@ -366,8 +388,11 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
       const cliNames = entryNames("cli", options.entries.cli ?? []);
       const actionNames = entryNames("actions", options.entries.actions ?? []);
       for (const name of actionNames) if (!Object.hasOwn(actions, name)) throw new Error("entries.actions：未知入口 " + name);
+      checkDevMounts(original, choices, cliNames);
       const selected = selectCommands(definition, cliNames);
-      const keep = await selectedBindings(cliNames, actionNames, selected.imports.keys());
+      // 发现时按作者目录定位依赖，但不能让未选入的开发绑定参与解析。
+      const keep = await selectedBindings({ ...definition, file: author }, cliNames, actionNames, selected.imports.keys());
+      for (const [alias, choice] of Object.entries(options.bindings ?? {})) if (choice === "include") keep.add(alias);
       definition.cli = doc.exports.cli = selected.cli;
       for (const name of Object.keys(actions)) if (!actionNames.has(name)) {
         if (keep.has(name)) {
@@ -384,10 +409,9 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
       if (definition.defaultCli && !cliNames.has(definition.defaultCli)) { delete doc.defaultCli; definition.defaultCli = undefined; }
       if (definition.defaultAction && !Object.hasOwn(actions, definition.defaultAction)) { delete doc.defaultAction; definition.defaultAction = undefined; }
       rewrite = true;
-    }
+    } else checkDevMounts(original, choices);
     serviceEntries(doc, file);
     const folder = dirname(file);
-    const author = authorFile(file);
     // 只在检查时把包引用定位到作者安装的直接依赖，不将绝对路径写回交付声明。
     for (const [alias, ref] of Object.entries(refs)) {
       if (isPackageRef(ref)) {
@@ -401,10 +425,10 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
       else throw new Error(author + " plugins." + alias + "：插件包需要包内清单或 package 依赖");
     }
     if (doc.resources !== undefined) {
-      const owner = author === project.file ? project : await readProjectDefinition(author);
+      const owner = { ...definition, file: author };
       const work = join(stage, "prepare-" + seen.size);
       const resources = await stageResources(owner, folder, work, ["package.json", "node_modules"], dir);
-      const paths = Object.keys(resources ?? {});
+      const paths = Object.keys(resources.report);
       for (const key of paths) {
         const path = join(folder, key);
         const data = await readFile(join(work, "resources", key));
@@ -416,11 +440,10 @@ export async function packPlugin(source: ProjectDefinition, args: string[], opti
           changed = true;
         }
       }
-      // 映射和生成动作只在作者端解释。普通路径表无需重写清单。
-      if (!Array.isArray(doc.resources)) {
-        doc.resources = paths;
-        rewrite = true;
-      }
+      // 交付副本只列实际文件。即使 pnpm 自动收录 README，也不能把它误认为声明的映射。
+      doc.resources = paths;
+      doc.documentation = resources.documentation;
+      rewrite = true;
     }
     // 必须从 pnpm 选出的副本读取，避免只在作者目录中存在的 Schema 随包丢失。
     if (definition.settings) readSettingsDeclaration(definition.settings);

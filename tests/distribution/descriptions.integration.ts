@@ -6,6 +6,7 @@ import { mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build as buildShared } from "../../plugins/build/index.ts";
+import { describe } from "../../plugins/declarations/project.ts";
 import { object } from "../../src/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr descriptions-"));
@@ -41,9 +42,11 @@ await put("author/print.mjs", [
 const sample = { path: "sample.json" };
 async function build(version: string) {
   await put("author/sample.json", { text: version });
+  await put("author/README.md", "# Guide " + version + "\n");
+  await put("author/resources.yaml", { "docs/start.md": "./README.md", "sample.json": "./sample.json" });
   await put("author/jr.yaml", {
-    name: "guide", version, description: "文档", resources: ["sample.json"],
-    devPlugins: { hidden: "./private.mjs" },
+    name: "guide", version, description: "文档", resources: "./resources.yaml",
+    plugins: { hidden: { module: "./private.mjs", dev: true } },
     exports: {
       cli: { guide: { commands: {
         show: { alias: "s", description: "显示", commands: {
@@ -74,7 +77,8 @@ async function verifyLeaf(name: string, version: string, options: string[]) {
   assert(object(leaf.location) && typeof leaf.location.entry === "string");
   assert.equal(leaf.help, "用 " + leaf.invocation + " 显示 " + version);
   assert.doesNotMatch(JSON.stringify(leaf), /private\.mjs|print\.mjs|hidden/);
-  assert.deepEqual(leaf.resources, ["sample.json"]);
+  if (leaf.resources === undefined) assert.equal(options[1], at("author"));
+  else assert.deepEqual([...leaf.resources as string[]].sort(), ["docs/start.md", "sample.json"]);
   assert.deepEqual(leaf.example, sample);
   assert.deepEqual(JSON.parse(await readFile(join(leaf.resourceRoot, sample.path), "utf8")), { text: version });
   return {
@@ -109,6 +113,20 @@ assert(!("examples" in top || "help" in top || "binding" in top));
 const standalone = await verifyLeaf("guide", "1.0.0", direct);
 const first = await verifyLeaf("guide", "1.0.0", []);
 assert.equal(standalone.entry, file);
+const deliveredDoc = top.documentation;
+assert.deepEqual(deliveredDoc, { status: "available", entry: at("moved tool/docs/start.md") });
+assert.equal(await readFile(at("moved tool/docs/start.md"), "utf8"), "# Guide 1.0.0\n");
+const installed: unknown = JSON.parse(jr("outside", "project", "info", "lib", ...app));
+assert(object(installed) && typeof installed.directory === "string");
+const installedEntry = join(installed.directory, "docs/start.md");
+assert.deepEqual(installed.documentation, { status: "available", entry: installedEntry });
+assert.equal(await readFile(installedEntry, "utf8"), "# Guide 1.0.0\n");
+const installedDirect = await describe({ file: join(installed.directory, "jr.yaml") });
+assert.deepEqual(installedDirect.documentation, installed.documentation);
+const packed: unknown = JSON.parse(jr("outside", "project", "info", "lib", ...pkg));
+assert(object(packed) && typeof packed.directory === "string");
+assert.deepEqual(packed.documentation, { status: "available", entry: join(packed.directory, "docs/start.md") });
+assert.equal(await readFile(join(packed.directory, "docs/start.md"), "utf8"), "# Guide 1.0.0\n");
 assert.match(standalone.invocation, /renamed\.mjs.* s file$/);
 assert.notEqual(first.entry, file);
 assert.equal(first.environment, "embedded");

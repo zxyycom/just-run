@@ -179,8 +179,8 @@ await mkdir(callback);
 await writeJson(join(callback, "package.json"), { name: "fixture-callback", version: "1.0.0", type: "module",
   optionalDependencies: { "fixture-refresh": "1.0.0" } });
 const callbackDoc = {
-  name: "fixture-callback", plugins: { refresh: { package: "fixture-refresh", optional: true } },
-  commands: { "author-only": "./author.yaml" }, devPlugins: { builder: "./author-dev.yaml" },
+  name: "fixture-callback", plugins: { refresh: { package: "fixture-refresh", optional: true }, builder: { module: "./author-dev.yaml", dev: true } },
+  commands: { "author-only": "./author.yaml" },
   exports: {
     cli: { tool: { commands: { cached: "./cached.yaml", fresh: "./fresh.yaml" } } },
     actions: { worker: { module: "./worker.mjs", callbacks: { "/via": {} }, slots: ["/ordinary"] } },
@@ -245,7 +245,7 @@ await writeJson(join(mount, "jr.yaml"), { plugins: { lib: "./lib/jr.yaml" }, exp
   tool: { commands: { action: "$lib.ok", snippet: "lib#/defs/snippet", converted: "lib#cli/public" } },
 } } });
 await writeJson(join(child, "jr.yaml"), {
-  commands: { author: "./dev.yaml" }, devPlugins: { dev: "./dev.mjs" },
+  commands: { author: "./dev.yaml" }, plugins: { dev: { module: "./dev.mjs", dev: true } },
   defs: { snippet: { call: "./snippet.mjs" } },
   exports: { actions: { ok: "./ok.mjs", bad: "./bad.mjs" }, cli: { public: { call: "./public.ts" } } },
 });

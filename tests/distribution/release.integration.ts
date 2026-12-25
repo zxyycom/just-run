@@ -42,7 +42,7 @@ for (const n of [1, 2]) {
   const schema = n === 1 ? true : "./input.json";
   await put("author/jr.yaml", {
     name: "suite", description: "回显", version, runtime: "0.1.0",
-    plugins: { inner: "../reg/inner/jr.yaml" }, devPlugins: { dev: "./missing.yaml" },
+    plugins: { inner: "../reg/inner/jr.yaml", dev: { module: "./missing.yaml", dev: true } },
     exports: { actions: { echo: { module: "./echo.mjs", schema, resultSchema: schema } } },
   });
   jr("author", "build");

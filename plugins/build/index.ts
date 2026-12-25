@@ -10,10 +10,10 @@ import { fileSha256 } from "../../src/blobs.ts";
 import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../../src/config.ts";
 import {
   address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, isPackageRef,
-  readDeliveryPortable, resolveRelease,
+  readDeliveryDocumentation, readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
 } from "../../src/install-release.ts";
 import type { BindingSource } from "../../src/descriptions.ts";
-import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
+import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
 import { serviceEntries } from "../../src/service-entry.ts";
 import { isStringArray, object, type Context, type Json } from "../../src/model.ts";
 import { resolvePackage } from "../../src/package-project.ts";
@@ -22,7 +22,7 @@ import { terminalMode } from "../../src/terminal.ts";
 import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";
 import {
-  buildBindings, commandRuntime, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
+  buildBindings, checkDevMounts, commandRuntime, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
 import { descriptionBlock } from "./descriptions.ts";
@@ -234,6 +234,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   const commands = new Map<string, TreeEntry>();
   const modules: Record<string, unknown> = Object.create(null);
   if (Object.keys(definition.cli).length) {
+    checkDevMounts(definition, bindings, selected ? new Set(selected.cli ?? []) : undefined);
     const discovered = selected
       ? (await Promise.all((selected.cli ?? []).map(name => listProject(definition, undefined, name, "cli")))).flat()
       : await listProject(definition, undefined, undefined, "cli");
@@ -340,7 +341,8 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   const created = await mkdir(dir, { recursive: true });
   try {
     const outputRoot = await realpath(dir);
-    protect(await realpath(base), outputRoot);
+    const projectRoot = await realpath(base);
+    protect(projectRoot, outputRoot);
     await using temporary = await mkdtempDisposable(join(outputRoot, ".build-"));
     const stage = temporary.path;
     const records = new Map<string, Awaited<ReturnType<typeof bundle>>["record"]>();
@@ -421,10 +423,14 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       throw new Error(file + " packages." + name + "：所选入口未将该包的模块编入制品，不能 inline");
     }
     // 源码检查通过后才运行资源准备动作，每个实际提供方只准备一次。
-    let resources: Awaited<ReturnType<typeof stageResources>>;
+    let resources: Record<string, { sha256: string }> | undefined;
+    let documentation: DeliveryDocumentation = { status: "unavailable" };
+    const rootManifest = join(projectRoot, basename(file));
     for (const owner of owners.values()) {
+      if (owner.doc.resources === undefined) continue;
       const extra = await stageResources(owner, outputRoot, stage, [...topLevel, ...Object.keys(resources ?? {})]);
-      if (extra) resources = { ...resources, ...extra };
+      resources = { ...resources, ...extra.report };
+      if (owner.file === rootManifest) documentation = extra.documentation;
     }
     // 资源准备完成后写入随包路径，再对最终字节做一次摘要；发布和安装沿用同一份校验。
     const files: Record<string, unknown> = Object.create(null);
@@ -433,7 +439,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       const target = join(stage, name);
       const tree = entries.get(name)?.tree;
       const bindings = descriptions.get(name);
-      if (tree && bindings) await appendFile(target, descriptionBlock(definition, tree, commands, paths, bindings));
+      if (tree && bindings) await appendFile(target, descriptionBlock(definition, tree, commands, paths, bindings, documentation));
       files[name] = { ...record, sha256: await fileSha256(target) };
     }
     const unusedOptionalBindings = Object.entries(definition.refs).filter(([key, ref]) =>
@@ -441,7 +447,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     const bindingResults = Object.fromEntries([...Array.from(embedded, alias => [alias, "include"]),
       ...Array.from(omittedBindings, alias => [alias, "omit"])]);
     const packageResults = Object.fromEntries(Array.from(inlinePackages, name => [name, "inline"]));
-    const report = { manifest: digest(doc), settings, exports: exported, files, resources, embedded: [...embedded],
+    const report = { manifest: digest(doc), settings, documentation, exports: exported, files, resources, embedded: [...embedded],
       deliveryPortable,
       ...(omittedBindings.size ? { omittedBindings: [...omittedBindings] } : {}),
       ...(unusedOptionalBindings.length ? { unusedOptionalBindings } : {}),
@@ -503,6 +509,7 @@ export async function publishArtifacts(definition: ProjectDefinition, paths: { d
     || !exactVersion(version)) {
     throw new Error(file + "：发布需要 name、精确 version 和 description");
   }
+  const documentation = readDeliveryDocumentation(report.documentation, Object.keys(report.resources ?? {}), record);
   const settings = report.settings === undefined ? undefined
     : readSettingsDeclaration({ version, value: report.settings });
   const manifest = join(feed, "jr.yaml");
@@ -522,7 +529,7 @@ export async function publishArtifacts(definition: ProjectDefinition, paths: { d
     }
   }
   if (report.selectedEntries !== undefined && report.selectedEntries !== true) throw new Error(dir + " build.json：selectedEntries 无效，请重新构建");
-  const imports = Object.entries(plugins).filter(([key]) => !exclude.has(key));
+  const imports = Object.entries(plugins).filter(([key, spec]) => !exclude.has(key) && !isDevBinding(spec));
   const refs = dependencies({ plugins: Object.fromEntries(imports) }, file);
   const publishedDefaultAction = report.selectedEntries && typeof defaultAction === "string"
     && (!object(report.exports.actions) || !Object.hasOwn(report.exports.actions, defaultAction)) ? undefined : defaultAction;
@@ -580,7 +587,7 @@ export async function publishArtifacts(definition: ProjectDefinition, paths: { d
     // 版本清单和制品一起提交。两份清单各以其最终目录为相对地址的基准。
     const release = { name, version, description, example, examples, runtime, limits, deliveryPortable: doc.deliveryPortable,
       defaultAction: publishedDefaultAction, defaultService: publishedDefaultService,
-      settings, exports: report.exports };
+      settings, documentation, exports: report.exports };
     await writeFile(join(next, "jr.yaml"), stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },
     }));

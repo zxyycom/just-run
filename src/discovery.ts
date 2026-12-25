@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { launcher, quoteArg } from "../plugins/cli/invocation.ts";
 import { describe, projectDetails, publishedEntries, summary } from "../plugins/declarations/describe.ts";
+import { artifactDocumentation, describeProject } from "../plugins/declarations/project.ts";
 import { checkDirectory, regularFile } from "./artifact-store.ts";
 import { publicAction, readDescription, selectedTarget } from "./descriptions.ts";
 import { findProjectSource, selectProject, type ResolvedProject } from "./install.ts";
@@ -82,8 +83,10 @@ async function installedProjects(file?: string, name?: string) {
         const pin = selected.pin;
         if (name === undefined) rows.push({ alias, ...projectSummary(pin) });
         else if (name === alias || name === pin.name) {
-          matches.push({ alias, detail: () =>
-            ({ alias, ...projectSummary(pin), ...projectDetails(pin), directory, entries: publishedEntries(pin).map(summary) }) });
+          matches.push({ alias, detail: async () =>
+            ({ alias, ...projectSummary(pin), ...projectDetails(pin), directory,
+              documentation: await artifactDocumentation(directory, "documentation" in pin ? pin.documentation : undefined, Object.keys(pin.artifacts)),
+              entries: publishedEntries(pin).map(summary) }) });
         }
         continue;
       }
@@ -97,7 +100,7 @@ async function installedProjects(file?: string, name?: string) {
       };
       if (name !== undefined) {
         matches.push({ alias, detail: async () =>
-          ({ ...row, directory, ...projectDetails(project), entries: (await listProject(project)).map(summary) }) });
+          ({ ...row, directory, ...await describeProject(project) }) });
       } else rows.push(row);
     }
   }
@@ -144,13 +147,13 @@ async function artifactDetails(file: string, name: string, path: string[], selec
     if (selected) return;
     throw new Error(file + "：" + name + " 未提供结构化命令树，版本未知；请用 node " + quoteArg(file) + " --help 或重新构建");
   }
-  const { project, version, tree, defaultAction, defaultCli, binding, resources, example, examples } = data;
+  const { project, version, tree, defaultAction, defaultCli, binding, resources, example, examples, documentation } = data;
   const item: Cli = selected?.item ?? {
     name, project, version, kind: "cli", entry: file, manifest: file, description: "", defaultAction, defaultCli, example, examples,
   };
   const context = selected?.context ?? { root: "node " + quoteArg(file), defaultCli: name, path };
   const detail = describe(item, { ...context, descriptionTree: tree });
-  return { ...detail, defaultCli, binding, resources, resourceRoot: dirname(file),
+  return { ...detail, defaultCli, binding, resources, documentation: await artifactDocumentation(dirname(file), documentation, resources), resourceRoot: dirname(file),
     location: { entry: file, environment: "embedded", format: "artifact", invokedAs: data.invokedAs } };
 }
 
@@ -175,7 +178,7 @@ export async function queryEntries(kind: "project" | "plugin", query: Query, fil
     const pin = pins.find(item => item.name === name);
     if (!pin) throw new Error("找不到项目：" + name + (source ? "（源 " + source + "）" : ""));
     return {
-      ...projectSummary(pin), ...projectDetails(pin),
+      ...projectSummary(pin), ...projectDetails(pin), documentation: { status: "unknown" },
       entries: publishedEntries(pin).map(summary),
     };
   }

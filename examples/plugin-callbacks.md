@@ -36,6 +36,7 @@ run: {$generate: {image: frame, upload: {$store: {}}}}
 ```
 
 1. `global-jr preview request.yaml` 检查动作绑定和回调占位。`{}` 标明实参由 `generate` 在运行时提供。
+
 2. `global-jr run request.yaml` 返回 `[{"id":"default","result":"offline://frame"}]`。这次 `store` 收到的实参是 `"frame"`。
 
 试着在请求副本中把 `image` 换成数字。这里的 `generate` 没有声明输入 Schema，所以预览仍通过；运行时数字不满足 `/upload` 的字符串约定，在调用 `store` 前失败。见[回调校验时机](../docs/plugins/binding.md#回调参数)。
@@ -78,16 +79,20 @@ exports:
 ```
 
 1. 在 `author/` 依次执行 `global-jr build`、`global-jr publish`，默认生成 `author/feed/jr.yaml`。
+
 2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store` 和 `archive`。在 `request.yaml` 和 `archive.yaml` 中把 `$generate` 改成 `$media.generate`。
+
 3. 在 `consumer/` 执行 `global-jr install --project .`，用 `global-jr plugin info media.generate --project .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
 
 再用请求副本试一次数字 `image`。这次生成的输入 Schema 已要求 `image` 为字符串，**预览就会失败**，无需执行回调。见[从声明生成帮助和校验规则](../docs/plugins/contracts.md#从声明生成帮助和校验规则)。
 
 ## 给数组中的每项指定回调
 
-要上传两张图，不能在同一项里用同一个 `input.upload` 依次传两个不同的值。随仓的 [video-a](local.yaml) 把 `/media/*/from` 声明为普通槽位，把 `/media/*/via` 声明为回调。[处理函数](plugins/video.mjs)逐项用 `await ctx.get(item.from)` 取素材，再用 `await ctx.call(item.via, source)` 上传。省略某项的 `via` 就直接使用该项素材。
+要上传两张图，给每张图一个[独立的回调位置](../docs/plugins/binding.md#回调参数)，这样两次调用可以传不同实参。
 
-这个例子独立于上面的构建步骤。在含有 `examples/` 的[工作目录](README.md)把以下请求保存为 `pair.yaml`：
+[`video-a`](local.yaml) 把 `/media/*/from` 声明为普通槽位，把 `/media/*/via` 声明为回调。[处理函数](plugins/video.mjs)逐项用 `await ctx.get(item.from)` 取素材，再用 `await ctx.call(item.via, source)` 上传。省略某项的 `via` 就直接使用该项素材。
+
+本例只需完整发行版中的 `examples/local.yaml` 和 `examples/plugins/`。按[示例说明](README.md)复制这两项，在含有 `examples/` 的工作目录把以下请求保存为 `pair.yaml`：
 
 ```yaml
 run:
@@ -101,4 +106,7 @@ run:
 ```
 
 1. 运行 `global-jr preview --config examples/local.yaml pair.yaml`。两处 `via` 都能通过预检；改成 `via: {}` 或 `via: {$image-host-a: start}` 都会失败。
-2. 用原请求运行 `global-jr run --config examples/local.yaml pair.yaml`。`/media/0/via` 和 `/media/1/via` 分别收到 `start` 和 `end`，返回的 `result.media` 中两个 `value` 依次为 `offline://image-host-a/start` 和 `offline://image-host-a/end`。
+
+2. 用原请求运行 `global-jr run --config examples/local.yaml pair.yaml`。`/media/0/via` 和 `/media/1/via` 分别收到 `start` 和 `end`。
+
+   返回的 `result.media` 中两个 `value` 依次为 `offline://image-host-a/start` 和 `offline://image-host-a/end`。

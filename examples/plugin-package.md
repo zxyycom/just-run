@@ -23,6 +23,8 @@ export const route = (input, ctx) => ctx.call(input.via, echo(input));
 export const guide = () => readFileSync(new URL("./guide.txt", import.meta.url), "utf8").trim();
 ```
 
+### 公开入口与契约
+
 `stamp/jr.yaml` 公开命令树和两个动作。版本取自包清单，回调的实参和返回值共用同一份契约：
 
 ```yaml
@@ -90,7 +92,7 @@ global-jr preview send.yaml
 global-jr run send.yaml
 ```
 
-核对 `directory` 指向 `stamp/`。帮助中的示例应为 `jr review check echo " hello "`，执行得到 `HELLO`。`guide` 输出 `v1`，请求的 `result` 是 `a:HELLO`。
+源码联调时，`directory` 指向作者目录 `stamp/`。帮助中的示例应为 `jr review check echo " hello "`，执行得到 `HELLO`。`guide` 输出 `v1`，请求的 `result` 是 `a:HELLO`。
 
 1. 在 `send.yaml` 中只把 `$a` 换成 `$b`，再运行请求得到 `b:HELLO`。把默认动作 `$lib` 写全为 `$lib.route`，结果不变。
 2. 把 `stamp/guide.txt` 改成 `v2`，不改版本号。在 `app/` 重跑 `jr review check guide`，应读到 `v2`。
@@ -101,7 +103,8 @@ global-jr run send.yaml
 
 1. 在 `stamp/` 运行 `global-jr pack ../stamp.tgz`。
 2. 给 `app/` 增加 `package.json`（内容为 `{"private":true}`），把 `app/jr.yaml` 中的 `lib` 一行换成 `lib: {package: stamp}`。在 `app/` 执行 `global-jr add ../stamp.tgz --project .`。
-3. 将这个示例的 `stamp/` 临时改名。回到 `app/`，复跑[来源和结果检查](#核对来源和结果)：`source` 应为 `pnpm:stamp`，`packageVersion` 为 `1.0.0`。帮助和命令路径不变，`guide` 仍读到 `v2`，请求仍返回 `b:HELLO`。
+3. 将作者目录 `stamp/` 临时改名。回到 `app/`，重跑[上面的命令](#核对来源和结果)。这次 `directory` 指向已安装的包，`source` 为 `pnpm:stamp`，`packageVersion` 为 `1.0.0`。
+4. 核对帮助和命令路径不变，`guide` 仍读到 `v2`，请求仍返回 `b:HELLO`。
 
 ## 只交付独立命令
 

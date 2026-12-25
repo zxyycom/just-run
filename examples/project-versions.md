@@ -26,6 +26,8 @@ exports:
     stamp: ./main.mjs
 ```
 
+### 编写命令和动作
+
 `author/mark.mjs` 只收发业务数据：
 
 ```js
@@ -111,4 +113,6 @@ global-jr run --version marker@2.0.0 request.yaml
 jr --version marker@2.0.0 marker.stamp hello
 ```
 
-再运行 `global-jr run request.yaml`，结果仍为第一版。项目的 `marker` 没有限定版本范围，可直接用 `global-jr update marker --project .` 切换。更新项目锁后，用 `global-jr run request.yaml` 和 `jr marker.stamp hello` 核对动作和命令都返回第二版。详见[安装与选版](../docs/installation/releases.md#安装与选版)。
+再运行 `global-jr run request.yaml`，结果仍为第一版。项目的 `marker` 没有限定版本范围，可直接用 `global-jr update marker --project .` 切换。
+
+更新项目锁后，用 `global-jr run request.yaml` 和 `jr marker.stamp hello` 核对动作和命令都返回第二版。详见[安装与选版](../docs/installation/releases.md#安装与选版)。

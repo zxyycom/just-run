@@ -1,12 +1,16 @@
 # 把固定组合打包成独立入口
 
-`exports.cli`、`exports.actions` 和命令树的 `call` 都可指向 YAML 组合请求。[默认独立构建](build.md#分发命令树)需要 Bun，要求每份请求只含单个 `run`，不带 `tasks`、`variants` 或 `schedule`。可调用本地 JS/TS 函数、固定组合或直接依赖项目在 `exports.actions` 中公开的相应动作。
+`exports.cli`、`exports.actions` 和命令树的 `call` 都可指向 YAML 组合请求。[默认独立构建](build.md#分发命令树)需要 Bun，要求每份请求只含单个 `run`，不带 `tasks`、`variants` 或 `schedule`。
+
+可调用本地 JS/TS 函数、固定组合或直接依赖项目在 `exports.actions` 中公开的相应动作。
 
 构建沿选中入口的调用解析依赖，把命令树和固定请求用到的函数编入制品。挂载命令按提供方的清单解析调用目标。已嵌入的依赖别名记入 `build.json` 的 `embedded`，供[发布](build.md#构建与发布)核对。
 
-命令树和固定组合内嵌的动作可用 `slots`、`callbacks` 和 `uses`。本地准入沿用项目额度，内层调用继承外层约束。选中的动作带 `hosted: true` 或命中 `deployment` 时，构建会指出绑定位置；用 [`openProject()`](../../packages/runtime/README.md) 按部署调用。含 `declaration` 或 `native` 的动作使用[项目内的动态组合](../plugins/binding.md#项目入口)。
+命令树和固定组合内嵌的动作可用 `slots`、`callbacks` 和 `uses`。本地准入沿用项目额度，内层调用继承外层约束。
 
-固定组合用 `{$input: {}}` 取得[调用方传入的值](../plugins/binding.md#项目入口)。需要读取文件或管道时，用[本地命令函数](../../plugins/cli/README.md#用文件或标准输入调用动作)处理输入。
+选中的动作带 `hosted: true` 或命中 `deployment` 时，构建会指出绑定位置；用 [`openProject()`](../../packages/runtime/README.md) 按部署调用。含 `declaration` 或 `native` 的动作使用[项目内的动态组合](../plugins/binding.md#项目入口)。
+
+固定组合用 `{$input: {}}` 取得[调用方传入的值](../plugins/binding.md#项目入口)。需要读取文件或管道时，用[本地命令函数](../../plugins/cli/inputs.md#用文件或标准输入调用动作)处理输入。
 
 ## 在固定组合中传入回调
 
@@ -45,6 +49,8 @@ export async function read({ args, measure }, ctx) {
 
 export const count = text => text.length;
 ```
+
+### 验证独立运行和回调校验
 
 运行 `global-jr build`，再运行 `node dist/size.mjs hello`，应输出 `5`。只复制 `size.mjs` 到空目录也能运行。
 

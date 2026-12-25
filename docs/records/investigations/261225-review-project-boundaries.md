@@ -1,9 +1,9 @@
 # 哪些 JR 项目仍依赖仓库目录？
 
-2026-12-25 · Linux x64，Node 26.8.2、Bun 1.4.4。初查以 `50ca515` 为基线，复查见[插件归位后的结果](#插件归位后的结果)。
+2026-12-25 · Linux x64，Node 26.8.2、Bun 1.4.4。初查以 `50ca515` 为基线，最新复查见[根项目组合后的结果](#根项目组合后的结果)。
 
-**源码独立和制品独立是两件事。** 只复制 [CLI](../../../plugins/cli/README.md) 就能构建了。
-服务、构建和设置仍会从相邻目录取源码。验证随版动作可用，不能据此承诺这些源码目录可以单独复制。
+**源码独立和制品独立是两件事。** 只复制 [CLI](../../../plugins/cli/README.md) 项目源码就能构建 `command` 动作。
+构建插件本身使用同仓链接。需要在仓库外构建其他项目时，使用[独立制品](../../distribution/standalone.md)。
 
 ## 初查方法与结果
 
@@ -58,10 +58,20 @@ bun run boundaries plugins/build --imports
 Runtime、Settings 和 Metrics 的包清单与实现在各自的插件目录维护。
 三者的 JS 和 TypeScript 接口已用仓库外的消费项目验证。其他源码模块的 `link:` 依赖仍需同仓布局。
 
+## 根项目组合后的结果
+
+在 `9ba3f2d` 对 51 份清单复跑 `--imports`，包括新增的 [Launcher](../../../plugins/launcher/jr.yaml)。
+CLI、Declarations、Launcher、管理、本地执行和构建各自的审阅结果中，目录外引用均为 0。
+在隔离的全局环境跟踪源码入口，`check` 和 `--help` 均未加载构建插件。
+
+- 共 120 条目录外引用，其中服务 10 条、Settings 32 条。审阅覆盖声明和可追踪的导入，已声明的包依赖仍需按锁准备。
+- 未发现能确认的漏声明、未导出的包路径或内部文件引用。
+- 22 条待核实：14 条缺少目标包导出证据，4 条涉及动态加载或读取，2 条无法确定项目包入口，2 条需要生成制品。
+
 ## 需要继续区分的边界
 
 1. **共享实现**：[分层后的基础能力](../../development/guide.md#按职责定位实现)有各自的入口。
-   CLI、Declarations 和启动适配仍有被直接导入的源码，下一步需确认哪些属于公开契约。调度内核按独立子模块核对。
+   例如 [Settings 的发现逻辑](../../../plugins/settings/discovery.ts)按相对路径使用管理插件，独立 Node 入口另行打包验证。调度内核按独立子模块核对。
 2. **未声明的开发入口**：[System One 准备脚本](../../../plugins/extensions/system-one/setup.ts)依赖根脚本和其他插件实现。
    只从它的清单出发看不到这条路径。[启动测量](../../../benchmarks/cli-startup.ts)按位置找 JR 源码，也是有意依赖仓库的场景。
 3. **交付验证**：对照[安装版工具](../../../tests/distribution/tool-actions.integration.ts)和[独立 CLI](../../../tests/distribution/cli-plugin.integration.ts)。

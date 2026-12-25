@@ -24,7 +24,7 @@ function jr(cwd: string, ...args: string[]) {
 const project = {
   name: "stamp", version: "1.0.0", description: "输出版本",
   commands: { install: "./missing.yaml", build: "./missing.yaml", publish: "./missing.yaml" },
-  devPlugins: { pack: "./missing.yaml" }, exports: { cli: { stamp: "./main.ts" } },
+  plugins: { pack: { module: "./missing.yaml", dev: true } }, exports: { cli: { stamp: "./main.ts" } },
 };
 const manifest = join(author, "jr.yaml");
 await mkdir(author);

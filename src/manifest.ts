@@ -35,24 +35,44 @@ export async function readProjectDefinition(path: string, raw?: Json) {
   return projectDefinition(file, table(await readManifest(file, raw), file));
 }
 
-// 只处理交付副本。先移除作者专用引用，避免为它们收集文件；再处理根级合并引入的字段。
-export async function readDeliveryDefinition(path: string) {
-  const file = resolve(path);
-  const raw = table(await readDocument(file), file);
-  const stripped = stripAuthorFields(raw);
-  const doc = table(await readManifest(file, raw), file);
-  const expanded = stripAuthorFields(doc);
-  const definition = projectDefinition(file, doc);
-  // 仅当作者字段来自根级展开时才需要写回展开结果；挂载片段仍按原始 defs 取用。
-  const delivered = expanded ? { ...doc, ...(raw.defs === undefined ? {} : { defs: raw.defs }) } : raw;
-  return { raw: delivered, definition, stripped: stripped || expanded };
+type DeliveryChoices = Record<string, "include" | "omit">;
+
+export function isDevBinding(spec: unknown) {
+  return object(spec) && spec.dev === true;
 }
 
-function stripAuthorFields(doc: Record<string, Json>) {
-  if (!Object.hasOwn(doc, "commands") && !Object.hasOwn(doc, "devPlugins")) return false;
-  delete doc.commands;
-  delete doc.devPlugins;
-  return true;
+// 选择只作用于本项目的直接别名。保留源码绑定，消费方得到普通依赖。
+export function deliveryDefinition(project: ProjectDefinition, choices: DeliveryChoices = {}) {
+  const { commands, ...doc } = project.doc;
+  if (doc.plugins !== undefined) {
+    const plugins: Record<string, Json> = Object.create(null);
+    for (const [alias, spec] of Object.entries(project.plugins)) {
+      if (isDevBinding(spec) && choices[alias] !== "include") continue;
+      if (object(spec) && "dev" in spec) {
+        const { dev, ...binding } = spec;
+        plugins[alias] = binding;
+      } else {
+        plugins[alias] = spec;
+      }
+    }
+    doc.plugins = plugins;
+  }
+  return projectDefinition(project.file, doc);
+}
+
+export async function readDeliveryDefinition(path: string, choices?: DeliveryChoices) {
+  const file = resolve(path);
+  const raw = table(await readDocument(file), file);
+  const stripped = Object.hasOwn(raw, "commands");
+  delete raw.commands;
+  const source = await readProjectDefinition(file, raw);
+  const rewrite = Object.hasOwn(source.doc, "commands")
+    || Object.values(source.plugins).some(spec => object(spec) && "dev" in spec);
+  if (!rewrite) return { raw, definition: source, stripped };
+  // 分组或标记可以来自根级合并，写回展开结果并保留可挂载的原始片段。
+  const definition = deliveryDefinition(source, choices);
+  const delivered = raw.defs === undefined ? definition.doc : { ...definition.doc, defs: raw.defs };
+  return { raw: delivered, definition, stripped: true };
 }
 
 function projectDefinition(file: string, doc: Record<string, Json>) {
@@ -72,7 +92,6 @@ function projectDefinition(file: string, doc: Record<string, Json>) {
     file, doc, name, version, description, limits, refs,
     settings: doc.settings === undefined ? undefined : { file, version, value: doc.settings },
     plugins: table(doc.plugins, file + " plugins"),
-    devPlugins: table(doc.devPlugins, file + " devPlugins"),
     commands: table(doc.commands, file + " commands"),
     actions, defaultAction, cli, defaultCli,
   };

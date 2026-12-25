@@ -21,7 +21,16 @@
 
 `plugins` 用别名绑定动作声明或依赖项目。后者可填[相邻清单](create.md#本地项目)、[直接包依赖](create.md#包依赖与默认动作)或[发行项目名](../installation/releases.md#在本地项目中按名称声明依赖)。引用公开入口时写 `别名.公开名`。
 
-**区分两种命令**：`exports.cli` 面向使用方。顶层 `commands` 把作者命令名映射到[请求文件](../plugins/binding.md#项目入口)，执行时还可用 `devPlugins` 声明的开发依赖。`commands` 和 `devPlugins` 都不作为公开入口交付。
+**区分两种命令**：`exports.cli` 面向使用方。顶层 `commands` 把作者命令名映射到[请求文件](../plugins/binding.md#项目入口)。作者命令和普通请求共用 `plugins`，交付时移除作者命令。
+
+**按绑定选择交付**：在使用方标记 `dev: true`，让[构建和打包](../distribution/build.md#在请求中选择构建目标)默认排除该绑定。要随制品提供它，传入 `bindings: {review: include}`。例如：
+
+```yaml
+plugins:
+  review: {module: ./review/jr.yaml, dev: true}
+```
+
+标记不改变安装、锁定、调用或公开范围。省略 `exports` 时开发绑定也按别名公开；只想给本项目使用时，显式列出对外入口。允许缺包需另行声明 `optional`。
 
 **插件设置**：在清单顶层的 `settings` 下用 [`fields` 或 `schema` 声明字段](../../plugins/settings/development.md#选择字段声明)。入口要使用这些值，须在业务代码中[主动读取](../../plugins/settings/development.md#从-node-调用)。
 

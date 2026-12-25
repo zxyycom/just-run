@@ -167,6 +167,29 @@ test("项目锁按别名保留逻辑源，空缓存异地补件，更新失败�
   assert.equal(await run("marker.stamp", next), "2");
 });
 
+test("具名开发绑定更新版本时保留 dev，锁仍是纯来源", async t => {
+  const { file, put, read, manage, run, publish, configure } = await fixture(t);
+  await configure(first);
+  await publish(first.path, 1);
+  const app = await put("dev-app/jr.yaml", `defs: {tool: {project: stamp, version: ^1.0.0, dev: true}}
+plugins:
+  marker: {project: stamp, version: ^1.0.0, source: team, dev: true}
+  stamp: $/defs/tool
+`);
+  await manage(["install", "--project", file("dev-app")]);
+  assert.equal(await run("marker.stamp", app), "1");
+  await publish(first.path, 2);
+  await manage(["update", "--latest", "--project", file("dev-app")]);
+  const { plugins } = await readProjectDefinition(app);
+  assert.deepEqual(plugins.marker, { project: "stamp", version: "^2.0.0", source: "team", dev: true });
+  assert.deepEqual(plugins.stamp, { project: "stamp", version: "^2.0.0", dev: true });
+  const lock = await read("dev-app/jr.lock");
+  assert(!lock.includes('"dev"'));
+  await manage(["remove", "stamp", "--project", file("dev-app")]);
+  assert.deepEqual((await readProjectDefinition(app)).plugins, { marker: plugins.marker });
+  assert.equal(await run("marker.stamp", app), "2");
+});
+
 test("迁移目录源后保留受管链接的归属，同版换件仍须拒绝", async t => {
   const { configure, manage, run, put, publish, read, launcher } = await fixture(t);
   await configure(first);

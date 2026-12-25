@@ -122,7 +122,7 @@ assert(!existsSync(at("app/pnpm-lock.yaml")));
 assert(!existsSync(at("app/node_modules")));
 await put("one/echo.mjs", 'export default () => "OK";');
 await put("one/jr.yaml", { version: "3.1.0", exports: { cli: { show: "./main.mjs" }, actions: { echo: "./echo.mjs" } } });
-const consumer = "plugins: {lib: {package: '@lab/tool'}} # keep\n";
+const consumer = "plugins: {lib: {package: '@lab/tool', dev: true}} # keep\n";
 await put("app/jr.yaml", consumer);
 run(["add", "../one", "--project", "."]);
 assert.equal(await read("app/jr.yaml"), consumer);

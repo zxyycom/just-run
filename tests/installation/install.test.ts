@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, symlink, unlink, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
@@ -35,7 +35,7 @@ async function releaseFeed(t: TestContext) {
   const bin = file("home/bin");
   const launcher = (name: string) => join(bin, windows ? name + ".cmd" : name);
   const consumer = (name: string, ref: string) =>
-    put(name + "/jr.yaml", { plugins: { marker: ref }, devPlugins: { build: "./missing/jr.yaml" } });
+    put(name + "/jr.yaml", { plugins: { marker: ref } });
 
   async function publish(n: number) {
     const { doc, files } = edition(n);
@@ -66,6 +66,33 @@ async function check(file: string, expected: number, alias = "marker.") {
     { id: "named", result: { v: expected, value: "hello" } }, { id: "default", result: expected },
   ]);
 }
+
+test("安装明确拒绝旧 devPlugins，不写入锁", async t => {
+  const { put } = await projectWorkspace(t);
+  const file = await put("old/jr.yaml", { plugins: {}, devPlugins: { tool: "./tool.yaml" } });
+  await assert.rejects(manageProject("install", {}, file), /devPlugins/);
+  assert(!existsSync(join(dirname(file), "jr.lock")));
+});
+
+test("开发发行绑定与普通绑定同样安装、调用并在空缓存按锁恢复", async t => {
+  const { home, put, path, publish } = await releaseFeed(t);
+  const ordinary = await put("ordinary/jr.yaml", { plugins: { marker: { module: source, dev: false } } });
+  const development = await put("development/jr.yaml", { plugins: { marker: { module: source, dev: true } } });
+  await publish(1);
+  for (const file of [ordinary, development]) await manageProject("install", {}, file);
+  const ordinaryLock = await readFile(join(dirname(ordinary), "jr.lock"), "utf8");
+  const devLock = await readFile(join(dirname(development), "jr.lock"), "utf8");
+  assert.equal(devLock, ordinaryLock);
+  assert(!devLock.includes('"dev"'));
+  await check(ordinary, 1);
+  await check(development, 1);
+  await rename(home, join(path, "old-home"));
+  for (const file of [ordinary, development]) {
+    await manageProject("install", { frozenLockfile: true }, file);
+    await check(file, 1);
+  }
+  assert.equal(await readFile(join(dirname(development), "jr.lock"), "utf8"), devLock);
+});
 
 test("两项目独立选版；旧版缺件不得改用新版，发行清单离线时仍按锁修复", async t => {
   const { home, manifest, launcher, consumer, publish } = await releaseFeed(t);

@@ -3,244 +3,25 @@ import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, u
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ArtifactChecks, checkDirectory, materializeArtifact, regularFile } from "./artifact-store.ts";
 import { checkSchemas, digest } from "./bindings.ts";
-import { bindingOptions, checkName, moduleParts } from "./config.ts";
+import { checkName, moduleParts } from "./config.ts";
 import {
   address, checkRuntime, commandName, document, exactVersion, isPackageRef, isProjectSource, locked, projectName,
-  manifestLocation, matchingVersions, release, sameLocation, satisfies, type NamedProject, type Pin, type Pins, type ProjectRef,
+  manifestLocation, release, sameLocation, type NamedProject, type Pin, type Pins, type ProjectRef,
 } from "./install-release.ts";
-import { absent, home, lockedLocation, namedRelease } from "./install-sources.ts";
+import { absent, home, namedRelease } from "./install-sources.ts";
 import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
-import { projectState, readText, replace, saveState } from "./install-state.ts";
+import { projectState, readText, saveState } from "./install-state.ts";
 import { planPackage } from "./install-packages.ts";
 import { object } from "./model.ts";
-import { findPackageProject, resolvePackageProject } from "./package-project.ts";
 import { withPnpm } from "./pnpm.ts";
 import { candidateCommands, listProject } from "./project.ts";
 import { inCurrentPath } from "./setup.ts";
 import { commandTarget } from "./structured.ts";
 
-async function readLock(file: string): Promise<Pins> {
-  const data = await readText(file);
-  return data === undefined ? Object.create(null) : locked(data, file).plugins;
-}
-
-// source 是本机实际清单位置。目录源迁移时，按原父子目录的相对关系展开本机锁。
-function localize(source: string, pin: Pin): Pin {
-  const moved = isAbsolute(pin.source) && source !== pin.source;
-  const plugins: Pins = Object.create(null);
-  for (const [alias, child] of Object.entries(pin.plugins)) {
-    const ref = moved && isAbsolute(child.source) ? relative(dirname(manifestLocation(pin)), child.source) : child.source;
-    const base = pin.manifest ? address(source, pin.manifest) : source;
-    plugins[alias] = localize(address(base, ref), child);
-  }
-  return { ...pin, source, plugins };
-}
-
-// 索引允许不同版本指向不同清单。显式选版和托管恢复按源名和项目名查旧版。
-function namedKey(source: string, project: string) {
-  return JSON.stringify([source, project]);
-}
-
-function identity(pin: Pin) {
-  return pin.sourceName ? namedKey(pin.sourceName, pin.name) : pin.source;
-}
-
-function cacheRoot(source: string) {
-  const key = hash("sha256", JSON.stringify([source, process.platform, process.arch])).slice(0, 32);
-  return join(home(), "cache", key);
-}
-
-export function directory(pin: Pin) {
-  return join(cacheRoot(identity(pin)), pin.version, hash("sha256", JSON.stringify(pin)));
-}
-
-function checkRevision(before: Pin | undefined, next: Pin) {
-  if (!before || identity(before) !== identity(next) || before.version !== next.version) return;
-  if (next.sourceName && isAbsolute(next.source) && isAbsolute(before.source) && before.source !== next.source) {
-    before = localize(next.source, before);
-  }
-  if (digest(before) !== digest(next)) {
-    throw new Error(next.name + "@" + next.version + " (" + next.source + ")：同版发行内容摘要不符，请更换版本");
-  }
-}
-
-// 冻结任务可能只剩来源和版本。旧缓存若有多种内容，不能按目录顺序任选一份。
-async function cachedRevisions(source: string, version: string) {
-  const base = join(cacheRoot(source), version);
-  await checkDirectory(base);
-  const found: Pin[] = [];
-  for (const name of await readdir(base).catch(absent) ?? []) {
-    if (!/^[a-f0-9]{64}$/.test(name)) continue;
-    const file = join(base, name, "jr.lock");
-    await checkDirectory(dirname(file));
-    if (!await regularFile(file)) continue;
-    const saved = locked(await readFile(file, "utf8"), file);
-    if (!("source" in saved) || directory(saved) !== dirname(file)) continue;
-    checkRevision(found[0], saved);
-    found.push(saved);
-  }
-  return found;
-}
-
-async function cachedVersion(source: string, version: string) {
-  return (await cachedRevisions(source, version)).at(0);
-}
-
-// 缓存锁含本机绝对地址。写回项目时把目录源的子依赖还原为相对路径。
-function relativePin(pin: Pin, source: string): Pin {
-  const plugins: Pins = Object.create(null);
-  for (const [alias, child] of Object.entries(pin.plugins)) {
-    const ref = isAbsolute(child.source)
-      ? relative(dirname(manifestLocation(pin)), child.source).split(sep).join("/") : child.source;
-    plugins[alias] = relativePin(child, ref);
-  }
-  return { ...pin, source, plugins };
-}
-
-async function downloaded(source: string, project: string, range = "*") {
-  const key = namedKey(source, project);
-  const root = cacheRoot(key);
-  await checkDirectory(root);
-  const versions = exactVersion(range) ? [range] : (await readdir(root).catch(absent) ?? []).filter(exactVersion);
-  // 下载中断可能留下版本目录；只有最后写入的缓存锁才能证明该版本已下载。
-  for (const version of matchingVersions(versions, range)) {
-    const pin = await cachedVersion(key, version);
-    if (pin) return isAbsolute(pin.source) ? relativePin(pin, project + "/jr.yaml") : pin;
-  }
-}
-
-function managementCommand(file: string, command: string) {
-  const project = sameLocation(resolve(file), join(home(), "jr.yaml")) ? "" : " --project <项目目录>";
-  return "global-jr " + command + project;
-}
-
-type Materialization = { install: true } | { repair: string };
-
-async function materialize(pin: Pin, mode: Materialization, checks = new ArtifactChecks()): Promise<string> {
-  const install = "install" in mode;
-  if (install) checkRevision(await cachedVersion(identity(pin), pin.version), pin);
-  const dir = directory(pin);
-  const file = join(dir, "jr.yaml");
-  const { source, sourceName, manifest: path, artifacts, platform, plugins, ...manifest } = pin;
-  const sources: Record<string, string> = Object.create(null);
-  for (const [alias, child] of Object.entries(plugins)) {
-    await materialize(child, mode, checks);
-    sources[alias] = child.source;
-  }
-  try {
-    await checkDirectory(dir);
-    for (const [path, spec] of Object.entries(artifacts)) {
-      await materializeArtifact(join(dir, path), spec, manifestLocation(pin), install, checks);
-    }
-    if (install) {
-      for (const [name, spec] of Object.entries(pin.exports.actions ?? {})) {
-        if (typeof spec === "string") continue;
-        const at = "exports.actions." + name;
-        checkSchemas(await bindingOptions(spec, dir, at, pin.limits), at);
-      }
-    }
-    // 入口只含公开声明，内部依赖继续用所属项目的锁。最后写锁，供显式选版定位。
-    for (const [path, value] of [[file, { ...manifest, plugins: sources }], [join(dir, "jr.lock"), pin]] as const) {
-      const expected = JSON.stringify(value);
-      if (await regularFile(path) && await readFile(path, "utf8") === expected) continue;
-      if (!install) throw new Error(path + " 缺失或内容不符");
-      await replace(path, expected);
-    }
-    return file;
-  } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : "制品不可用";
-    const hint = install ? "" : "；请运行 " + mode.repair + " 补齐";
-    throw new Error(pin.name + "@" + pin.version + " (" + source + ")：" + reason + hint, { cause });
-  }
-}
-
-export async function globalPins(): Promise<Pins> {
-  await checkDirectory(home());
-  const project = join(home(), "jr.yaml");
-  if (!await regularFile(project)) return Object.create(null);
-  return declaredPins(await readProjectDefinition(project));
-}
-
-async function declaredPins({ file, refs }: ProjectDefinition) {
-  const pins = await readLock(join(dirname(file), "jr.lock"));
-  const declared: Pins = Object.create(null);
-  for (const [name, ref] of Object.entries(refs)) {
-    const pin = pins[name];
-    if (pin && matches(pin, ref, file) && compatible(pin, ref)) declared[name] = await localized(file, pin);
-  }
-  return declared;
-}
-
-function matches(pin: Pin, ref: ProjectRef, file: string) {
-  if (isPackageRef(ref)) return false;
-  if (typeof ref !== "string") {
-    return !!pin.sourceName && pin.name === ref.project && (!ref.source || ref.source === pin.sourceName);
-  }
-  if (pin.sourceName) return false;
-  return pin.source === ref || sameLocation(address(file, pin.source), address(file, ref));
-}
-
-function compatible(pin: Pin, ref: ProjectRef) {
-  return typeof ref === "string" || !isPackageRef(ref) && (!ref.version || satisfies(pin.version, ref.version));
-}
-
-async function localized(file: string, pin: Pin) {
-  return localize(await lockedLocation(file, pin), pin);
-}
-
-export type ResolvedProject =
-  | { file: string; doc: Awaited<ReturnType<typeof document>>; packageVersion?: string; pin?: never; origin?: never }
-  | { file: string; pin: Pin; origin: string | NamedProject; doc?: never; packageVersion?: never };
-
-// 普通调用和托管共用选版。托管摘要还需包含实际选中的逻辑源，即使声明省略了 source。
-export async function findProjectSource(projectFile: string, alias: string, ref: ProjectRef, version?: string): Promise<ResolvedProject | undefined> {
-  const pins = await readLock(join(dirname(projectFile), "jr.lock"));
-  const pin = Object.hasOwn(pins, alias) ? pins[alias] : undefined;
-  if (isPackageRef(ref)) {
-    if (pin) throw new Error(alias + "：package 与 jr.lock 的发行来源冲突，请先移除旧绑定或更换别名");
-    if (version !== undefined) throw new Error(alias + "：package 版本由 pnpm 管理，不能用 --version 临时选版");
-    const selected = ref.optional ? await findPackageProject(projectFile, ref.package) : await resolvePackageProject(projectFile, ref.package);
-    if (!selected) return undefined;
-    return { ...selected, doc: await document(selected.file) };
-  }
-  if (version !== undefined && !exactVersion(version)) throw new Error(alias + "：需要精确版本：" + version);
-  if (pin && !matches(pin, ref, projectFile)) {
-    throw new Error(alias + "：来源已变化，请运行 " + managementCommand(projectFile, "update " + alias));
-  }
-  const location = typeof ref === "string" ? address(projectFile, ref) : undefined;
-  // 本地作者清单可以直接使用，读取源码项目不依赖本机发行登记。项目锁仍然优先。
-  if (!pin && location && !location.startsWith("https:")) {
-    const local = await document(location).catch(absent);
-    if (!local) throw new Error(alias + "：找不到本地清单 " + location + "，请检查目录或恢复原文件");
-    if (!("artifacts" in local) && !("versions" in local)
-      && (!version || (await readProjectDefinition(location, local)).version === version)) {
-      return { file: location, doc: local };
-    }
-  }
-  if (pin && !compatible(pin, ref)) throw new Error(alias + "：锁定版本不满足声明，请运行 " + managementCommand(projectFile, "install"));
-  // 显式版本也需要本项目的来源授权，不能从本机或别的项目借锁。
-  const alternate = pin && version !== undefined && pin.version !== version;
-  const repair = managementCommand(projectFile, alternate ? "install " + alias + "@" + version : "install");
-  const chosen = pin && (alternate
-    ? await cachedVersion(pin.sourceName ? identity(pin) : address(projectFile, pin.source), version)
-    : await localized(projectFile, pin));
-  if (chosen) {
-    if (chosen.name !== pin.name) {
-      throw new Error(alias + "@" + chosen.version + "：发行项目名不符，锁定 " + pin.name + "，实际 " + chosen.name);
-    }
-    const origin = typeof ref === "string" ? ref : { project: chosen.name, source: chosen.sourceName };
-    return { file: await materialize(chosen, { repair }), pin: chosen, origin };
-  }
-  const label = typeof ref === "string" ? location : ref.project;
-  throw new Error(alias + (version ? "@" + version : "") + " (" + label + ") 未安装；请运行 " + repair);
-}
-
-// 显式选择缺席的可选包仍是错误；列表使用 findProjectSource 自行跳过。
-export async function selectProject(projectFile: string, alias: string, ref: ProjectRef, version?: string) {
-  const selected = await findProjectSource(projectFile, alias, ref, version);
-  if (!selected) throw new Error(alias + "：可选依赖 " + (isPackageRef(ref) ? ref.package : "") + " 未安装");
-  return selected;
-}
+import { cachedRevisions, checkRevision, compatible, declaredPins, directory, downloaded, identity, localize, localized, managementCommand, matches, materialize, relativePin } from "./project-cache.ts";
+import { findProjectSource, selectProject } from "./project-source.ts";
+export { directory, globalPins } from "./project-cache.ts";
+export { findProjectSource, selectProject, type ResolvedProject } from "./project-source.ts";
 
 type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string };
 type Commands = Map<string, Target>;

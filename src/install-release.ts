@@ -129,10 +129,11 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
     return { project: projectName(alias, at), version: constraint(spec, at) };
   }
   if (object(spec)) {
+    if ("dev" in spec && typeof spec.dev !== "boolean") throw new Error(at + ".dev：需要布尔值");
     if ("package" in spec) {
       if (!local) throw new Error(at + "：package 仅用于本地使用方，发行依赖需要清单地址");
-      if (Object.keys(spec).some(key => key !== "package" && key !== "optional")) {
-        throw new Error(at + "：package 只允许可选的 optional 字段，版本由包管理器选择");
+      if (Object.keys(spec).some(key => key !== "package" && key !== "optional" && key !== "dev")) {
+        throw new Error(at + "：package 只允许附加 optional、dev 字段，版本由包管理器选择");
       }
       const ref: PackageRef = { package: packageName(spec.package, at + ".package") };
       if ("optional" in spec) {
@@ -144,8 +145,8 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
     if ("optional" in spec) throw new Error(at + ".optional：只能与 package 一起指定");
     if ("project" in spec) {
       if (!local) throw new Error(at + "：按名称引用项目仅用于本地使用方，发行依赖需要清单地址");
-      if (Object.keys(spec).some(key => key !== "project" && key !== "source" && key !== "version")) {
-        throw new Error(at + "：按名称引用只允许 project 和可选的 version、source");
+      if (Object.keys(spec).some(key => !["project", "source", "version", "dev"].includes(key))) {
+        throw new Error(at + "：按名称引用只允许 project 和可选的 version、source、dev");
       }
       const project = projectName(spec.project, at + ".project");
       const ref: NamedProject = { project };
@@ -169,6 +170,9 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
 export function dependencies(doc: Record<string, unknown>, file: string): Record<string, string>;
 export function dependencies(doc: Record<string, unknown>, file: string, local: true): Record<string, ProjectRef>;
 export function dependencies(doc: Record<string, unknown>, file: string, local = false) {
+  if (Object.hasOwn(doc, "devPlugins")) {
+    throw new Error(file + "：不支持 devPlugins，请把绑定移到 plugins 并设置 dev: true；检查 exports 的公开范围");
+  }
   const sources: Record<string, ProjectRef> = Object.create(null);
   if (doc.plugins !== undefined) {
     for (const [alias, spec] of Object.entries(fields(doc.plugins, file + " plugins"))) {

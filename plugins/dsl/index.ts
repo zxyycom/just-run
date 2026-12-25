@@ -14,7 +14,7 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
     case "root":
       if (key === "exports") return "exports";
       if (key === "settings") return "settings";
-      if (["plugins", "devPlugins", "commands", "buildRuntime", "buildWorkers"].includes(key)) return "entries";
+      if (["plugins", "commands", "buildRuntime", "buildWorkers"].includes(key)) return "entries";
       if (["name", "version", "description", "runtime", "defaultCli", "defaultAction"].includes(key)) return "metadata";
       if (key === "limits") return "value";
       return;

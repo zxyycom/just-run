@@ -11,15 +11,17 @@ plugins:
   service: ./plugins/just-run/service/jr.yaml
   settings: ./plugins/settings/jr.yaml
 
-# JR 自构建使用 devPlugins 和 commands。普通项目可省略这两段，见 examples/command-tree/jr.yaml。
-devPlugins:
+  # 自构建动作与其他绑定一起使用，默认不随 JR 交付。
   pack:
+    dev: true
     module: ./plugins/build/index.ts#pack
     slots: [/project]
   release:
+    dev: true
     module: ./plugins/build/index.ts#release
     slots: [/project]
   prepareRelease:
+    dev: true
     module: ./scripts/release.ts#prepareRelease
     slots: [/project]
     callbacks:

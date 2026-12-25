@@ -44,6 +44,8 @@ plugins:
   marker: {project: stamp, version: ^1.2.0, source: local}
 ```
 
+开发用途可写成 `marker: {project: stamp, version: ^1.2.0, source: local, dev: true}`；它仍按相同规则安装、写锁、更新和恢复，只在默认交付时排除。
+
 在使用方目录运行 `global-jr install --project .`。若 `stamp` 公开了 `mark` 动作，就能在请求中写 `run: {$marker.mark: hello}`。依赖同名且按默认源顺序查找时，可以用 `stamp: ^1.2.0`。详见[发布两个版本](../../examples/project-versions.md)。
 
 ## 安装与选版

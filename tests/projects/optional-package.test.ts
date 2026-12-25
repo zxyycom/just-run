@@ -266,11 +266,13 @@ test("多层公开转导只为点名的缺席回调保留别名与包名，不�
   } finally { await installed.close(); }
 });
 
-test("作者请求按需加载开发绑定并保留输入，不把开发绑定交给公开组合", async t => {
+test("作者命令和公开组合共用开发绑定，按需解析可选回调", async t => {
   const { put } = await projectWorkspace(t);
   const file = await put("jr.yaml", {
-    plugins: { extra: { package: "@fixture/extra", optional: true } },
-    devPlugins: { core: { module: "./core.mjs", slots: ["/options"], callbacks: { "/refresh": {} } } },
+    plugins: {
+      extra: { package: "@fixture/extra", optional: true, dev: true },
+      core: { module: "./core.mjs", dev: true, slots: ["/options"], callbacks: { "/refresh": {} } },
+    },
     commands: { build: "./models.yaml" },
     exports: { actions: { models: "./models.yaml" } },
   });
@@ -283,11 +285,12 @@ test("作者请求按需加载开发绑定并保留输入，不把开发绑定�
   const definition = await readProjectDefinition(file);
   assert.deepEqual(await runAuthorRequest(definition, "./models.yaml", ["out"]), { file, args: ["out"] });
   await assert.rejects(runAuthorRequest(definition, "./models.yaml", ["--refresh"]), /extra.*@fixture\/extra.*未安装/);
-  await put("through-public.yaml", "run: {$models: {}}");
-  await assert.rejects(runAuthorRequest(definition, "./through-public.yaml", []), /\$core.*未绑定实例/);
+  await put("through-public.yaml", "run: {$models: {args: [inner]}}");
+  assert.deepEqual(await runAuthorRequest(definition, "./through-public.yaml", []), { args: ["inner"] });
   const env = projectExecution(definition);
   try {
-    await assert.rejects(env.request({ run: { $models: {} } }), /\$core.*未绑定实例/);
+    assert.deepEqual(await executeBatch(await env.request({ run: { $models: { args: ["direct"] } } })),
+      [{ id: "default", result: { args: ["direct"] } }]);
   } finally { await env.close(); }
 });
 

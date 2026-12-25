@@ -10,8 +10,8 @@ import { nested, OptionalPackageMissing, preflight, preflightWithWarnings } from
 import { selectCommands } from "./command-selection.ts";
 import { bindingOptions, checkName, entryInfo, loadModule, moduleParts, readDocument, text } from "./config.ts";
 import { deployment, executeAction, executeBatch } from "./entrypoints.ts";
-import { findProjectSource, type ResolvedProject } from "./install.ts";
-import { checkRuntime, isPackageRef, projectRef, sameLocation, type Pins, type ProjectRef } from "./install-release.ts";
+import { findProjectSource, type ResolvedProject } from "./project-source.ts";
+import { checkRuntime, isPackageRef, sameLocation, type Pins, type ProjectRef } from "./install-release.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import { compose, object, type Binding, type Context, type Json, type Load, type MissingOptionalPackage, type Quotas } from "./model.ts";
 import { rejectRelations } from "./relations.ts";
@@ -58,7 +58,7 @@ export type Entry = {
   | { kind: "action"; entry?: never; manifest?: never; settings?: SettingsSource } & Omit<Binding, "plugin">
 );
 
-type Options = { dev?: boolean; version?: string; target?: string };
+type Options = { version?: string; target?: string };
 type ProjectSource = string | ProjectDefinition;
 type Trail = { parents: string[]; requests: string[] };
 type ProjectBinding = DeclaredBinding & {
@@ -179,7 +179,7 @@ function childCalls(name: string, binding: ProjectBinding, input: Json) {
 
 function projectActions(
   definition: ProjectDefinition, version?: string,
-  scope = newScope(), { trail, prepared, dev }: { trail?: Trail; prepared?: Map<string, ProjectBinding>; dev?: boolean } = {},
+  scope = newScope(), { trail, prepared }: { trail?: Trail; prepared?: Map<string, ProjectBinding> } = {},
 ) {
   checkRuntime(definition.doc.runtime, definition.file);
   const bindings = new Map<string, Promise<ProjectBinding | undefined>>();
@@ -190,7 +190,7 @@ function projectActions(
       const services = scope.services;
       const target = services?.owner === definition ? services.route(name) : undefined;
       const loaded = await project(definition, target ? "select" : "load", trail?.parents ?? [], {
-        version, target: name, scope, requests: trail?.requests, dev,
+        version, target: name, scope, requests: trail?.requests,
       }, walk);
       if (target && services) {
         const selected = loaded.selected;
@@ -263,27 +263,27 @@ async function resolveRequest(
   }
 }
 
-type CompositionOptions = { version?: string; scope?: Scope; dev?: boolean };
+type CompositionOptions = { version?: string; scope?: Scope };
 
 async function resolveComposition(
-  file: string, owner: ProjectDefinition, trail: Trail, walk: Traversal, { version, scope, dev }: CompositionOptions,
+  file: string, owner: ProjectDefinition, trail: Trail, walk: Traversal, { version, scope }: CompositionOptions,
 ) {
-  const actions = projectActions(owner, version, scope, { trail, dev });
+  const actions = projectActions(owner, version, scope, { trail });
   const { registry, request, load, limits } = await resolveRequest(owner, await readDocument(file), actions, walk, { trail });
   return { registry, source: { file, request, load, limits } };
 }
 
 async function planComposition(
   file: string, owner: ProjectDefinition, path: Trail, walk: Traversal,
-  { version, scope = newScope(), dev }: CompositionOptions,
+  { version, scope = newScope() }: CompositionOptions,
 ): Promise<Plan> {
   const { parents, requests } = path;
   if (requests.includes(file)) throw new Error(file + "：组合循环引用");
-  const key = JSON.stringify([owner.file, version, file, dev]);
+  const key = JSON.stringify([owner.file, version, file]);
   return reuse(walk, walk.plans ??= new Map(), key, [...parents, ...requests], async next => {
     next.files?.add(file);
     const trail = { parents, requests: [...requests, file] };
-    const { source, registry } = await resolveComposition(file, owner, trail, next, { version, scope, dev });
+    const { source, registry } = await resolveComposition(file, owner, trail, next, { version, scope });
     // 即使组合被放在未取用的槽位里，直接调用与已知契约也要通过检查。
     preflight(source.request.tasks, registry);
     let warnings: ReturnType<typeof preflightWithWarnings> | null = null;
@@ -298,7 +298,7 @@ async function planComposition(
         const current = { parents: incoming.parents, requests: [...incoming.requests, file] };
         const local = new Map<string, ProjectBinding>();
         for (const [name, binding] of registry) local.set(name, binding.onTrail?.(trail, current) ?? binding);
-        const actions = projectActions(owner, version, scope, { trail: current, prepared: local, dev });
+        const actions = projectActions(owner, version, scope, { trail: current, prepared: local });
         return { source: { ...source, load: actions.load }, registry: local };
       },
     };
@@ -311,8 +311,7 @@ async function runProjectComposition(file: string, owner: ProjectDefinition, inp
 }
 
 export function runAuthorRequest(owner: ProjectDefinition, request: string, args: string[]) {
-  // 仅作者请求本身有开发绑定；进入一个动作的组合时按该动作的清单重新解析。
-  return runProjectComposition(resolve(dirname(owner.file), request), owner, { file: owner.file, args }, { dev: true });
+  return runProjectComposition(resolve(dirname(owner.file), request), owner, { file: owner.file, args }, {});
 }
 
 // 多层默认导出可能将 left.lib.route 缩写为 left。补齐省略的部分，
@@ -564,7 +563,6 @@ async function openProject(
   const misses = options.misses ?? (mode !== "list" && target !== undefined ? new Map<string, Completed<Project>>() : undefined);
   let selected: Selected | undefined;
   const registry = new Map<string, ProjectBinding>();
-  const dev = new Map<string, ProjectBinding>();
   const entries: Entry[] = [];
   const names = new Set<string>();
   const imports: CommandImports = new Map();
@@ -606,7 +604,7 @@ async function openProject(
     }
   }
 
-  type Visibility = "export" | "private" | "dev";
+  type Visibility = "export" | "private";
   function registerName(kind: Entry["kind"], name: string) {
     const key = kind + ":" + name;
     if (names.has(key)) throw new Error(file + "：最终名称冲突 " + name);
@@ -616,23 +614,23 @@ async function openProject(
   function register(item: Entry, scope: Visibility, binding?: Binding) {
     registerName(item.kind, item.name);
     if (scope === "export") entries.push(item);
-    if (binding) (scope === "dev" ? dev : registry).set(item.name, binding);
+    if (binding) registry.set(item.name, binding);
   }
 
   // 缺席只对点名的动作建立运行记录，不能登记成已存在的公开条目。
-  function registerUnavailable(name: string, scope: Visibility, binding: ProjectBinding) {
+  function registerUnavailable(name: string, binding: ProjectBinding) {
     registerName("action", name);
-    (scope === "dev" ? dev : registry).set(name, binding);
+    registry.set(name, binding);
   }
 
-  async function declare(name: string, value: unknown, group: "plugins" | "devPlugins" | "exports.actions") {
+  async function declare(name: string, value: unknown, group: "plugins" | "exports.actions") {
     const at = file + " " + group + "." + name;
     if (group !== "plugins") checkName(name, at);
     const spec = typeof value === "string" ? { module: value } : value;
     if (!object(spec)) throw new Error(at + "：需要模块或入口声明");
-    const scope = group === "devPlugins" ? "dev" : group === "plugins" && doc.exports !== undefined ? "private" : "export";
+    const scope = group === "plugins" && doc.exports !== undefined ? "private" : "export";
     if (options.settingsOnly && scope !== "export") return;
-    const ref = group === "plugins" ? refs[name] : group === "devPlugins" ? projectRef(spec, at, "package" in spec) : undefined;
+    const ref = group === "plugins" ? refs[name] : undefined;
     const mount = group === "plugins" && ref ? query?.imports.get(name) : undefined;
     if (target !== undefined && !mount) {
       // 命令可用本项目私有动作；跨项目只能沿公开别名逐层匹配。
@@ -640,13 +638,12 @@ async function openProject(
       if (target !== name && !(ref && target.startsWith(name + "."))) return;
     }
     if (ref) {
-      const found = group === "devPlugins"
-        ? await readDependency(file, name, ref) : await dependency(name, ref);
+      const found = await dependency(name, ref);
       if (!found) {
         const unavailable = missingOptionalPackage(name, ref, at);
         if (mount || (target !== undefined && mode !== "load")) throw new OptionalPackageMissing(at, unavailable);
         if (target !== undefined) {
-          registerUnavailable(target, scope, {
+          registerUnavailable(target, {
             version: "unavailable", unavailable,
             plugin: { default: () => { throw new OptionalPackageMissing(at, unavailable); } },
           });
@@ -670,7 +667,7 @@ async function openProject(
       if (mount && scope !== "export") return;
       if (mode === "load" && target !== undefined && childTarget !== undefined) {
         const binding = child.registry.get(childTarget);
-        if (binding?.unavailable) registerUnavailable(target, scope, binding);
+        if (binding?.unavailable) registerUnavailable(target, binding);
       }
       for (const item of child.entries) {
         const binding = item.kind === "action" ? child.registry.get(item.name) : undefined;
@@ -733,15 +730,13 @@ async function openProject(
     register({ ...info, ...settings, kind: "action" }, scope, binding);
   }
 
-  for (const group of ["plugins", "devPlugins"] as const) {
-    if (group === "devPlugins" && !options.dev) continue;
-    const table = definition[group];
-    if (group === "plugins" && (targetedExports || query)) {
-      for (const name of query?.imports.keys() ?? []) {
-        if (Object.hasOwn(refs, name)) await declare(name, table[name], group);
-      }
-    } else {
-      for (const name of candidates(table, commandNames)) await declare(name, table[name], group);
+  if (targetedExports || query) {
+    for (const name of query?.imports.keys() ?? []) {
+      if (Object.hasOwn(refs, name)) await declare(name, definition.plugins[name], "plugins");
+    }
+  } else {
+    for (const name of candidates(definition.plugins, commandNames)) {
+      await declare(name, definition.plugins[name], "plugins");
     }
   }
   if (options.kind !== "cli") {
@@ -784,5 +779,5 @@ async function openProject(
     }
   }
   // 作者命令另取扩展表；已导出的组合不能借作者命令访问开发依赖。
-  return { registry: dev.size ? new Map([...registry, ...dev]) : registry, limits, entries, selected, expand: commands.expand };
+  return { registry, limits, entries, selected, expand: commands.expand };
 }

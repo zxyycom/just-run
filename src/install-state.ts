@@ -5,6 +5,7 @@ import { regularFile } from "./artifact-store.ts";
 import { isPackageRef, type ProjectRef } from "./install-release.ts";
 import { absent } from "./install-sources.ts";
 import { readProjectDefinition } from "./manifest.ts";
+import { object } from "./model.ts";
 import { parseRequest } from "./request.ts";
 
 export async function readText(file: string) {
@@ -50,6 +51,7 @@ export async function projectState(file: string, original?: string) {
     if (!isMap(table)) throw new Error(file + "：请直接编辑 plugins 的引用来源");
     for (const [alias, spec] of changes) {
       const previous = table.get(alias, true);
+      const binding = plugins[alias];
       if (previous === undefined && Object.hasOwn(refs, alias)) {
         throw new Error(file + " plugins." + alias + "：请直接编辑合并来源");
       }
@@ -59,12 +61,15 @@ export async function projectState(file: string, original?: string) {
         if (typeof ref === "string" || isPackageRef(ref)) throw new Error(file + " plugins." + alias + "：请直接编辑声明来源");
         if (spec.source !== ref.source && spec.source) previous.set("source", spec.source);
         if (spec.version !== ref.version && spec.version) previous.set("version", spec.version);
-      } else if (isScalar(previous) && typeof spec !== "string" && !isPackageRef(spec) && spec.project === alias
-        && !spec.source && spec.version) {
+      } else if (isScalar(previous) && typeof binding === "string" && typeof spec !== "string" && !isPackageRef(spec)
+        && spec.project === alias && !spec.source && spec.version) {
         // 保留范围简写的引号和行内注释。
         previous.value = spec.version;
       } else {
-        const node = yaml.createNode(spec);
+        // 标记可能由引用或合并提供；替换来源时从展开后的绑定保留交付选择。
+        const dev = object(binding) ? binding.dev : undefined;
+        const value = dev === undefined ? spec : typeof spec === "string" ? { module: spec, dev } : { ...spec, dev };
+        const node = yaml.createNode(value);
         if (isScalar(previous)) {
           node.commentBefore = previous.commentBefore;
           node.comment = previous.comment;

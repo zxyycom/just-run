@@ -27,8 +27,7 @@ version: 1.0.0
 description: 标记输入
 plugins:
   trace: {module: ./impl.mjs#trace, slots: [/before, /inside, /after]}
-devPlugins:
-  buildOnly: ./impl.mjs
+  buildOnly: {module: ./impl.mjs, dev: true}
 commands: {audit: ./audit.yaml}
 exports:
   actions:
@@ -62,8 +61,7 @@ test("从子目录选择最近项目；查看声明不导入模块，受信预�
 
   // 只读检查可以在安装依赖、编写模块之前使用；引用和动作即使同名也有不同含义。
   const pending = await put("source/jr.yaml", `name: inspect-me
-plugins: {book: {project: notebook}}
-devPlugins: {pack: ./missing.mjs}
+plugins: {book: {project: notebook}, pack: {module: ./missing.mjs, dev: true}}
 commands: {build: ./build.yaml}
 defs:
   count: {commands: {"count <text>": $count}}
@@ -73,7 +71,7 @@ exports:
 `);
   assert.deepEqual(await cli("global-jr", cwd, "project", "inspect"), { plugins: { marker: "../author/jr.yaml" } });
   assert.deepEqual(await inspectProject(pending), {
-    name: "inspect-me", plugins: { book: { project: "notebook" } }, devPlugins: { pack: "./missing.mjs" },
+    name: "inspect-me", plugins: { book: { project: "notebook" }, pack: { module: "./missing.mjs", dev: true } },
     commands: { build: "./build.yaml" },
     exports: { cli: { notes: { commands: { "count <text>": "$count" } } }, actions: { count: "../author/impl.mjs" } },
   });
@@ -92,12 +90,25 @@ exports:
   assert.deepEqual(await cli("global-jr", cwd, "run", "request.yaml"), [{ id: "default", result: { v: 1, value: "hello" } }]);
 });
 
-test("普通依赖看不到私有和开发动作；作者命令能使用开发动作", async (t) => {
+test("开发标记不改变本项目的调用或跨项目的显式导出", async (t) => {
   const { file, author, consumer } = await authorProject(t);
   const { registry } = await loadProject(consumer);
   assert(!registry.has("marker.trace") && !registry.has("marker.buildOnly"));
-  assert(!(await loadProject(author)).registry.has("buildOnly"));
+  assert((await loadProject(author)).registry.has("buildOnly"));
+  assert.deepEqual(await cli("global-jr", file("author"), "run", "buildOnly", "audit"),
+    [{ id: "default", result: { v: 1, value: "audit" } }]);
   assert.deepEqual(await cli("jr", file("author"), "audit"), { v: 1, value: "audit" });
+});
+
+test("隐式导出包含开发绑定，旧分组和非布尔标记必须显式纠正", async t => {
+  const { put } = await projectWorkspace(t);
+  const owner = await put("owner/jr.yaml", { plugins: { review: { module: "./review.mjs", dev: true } } });
+  const consumer = await put("app/jr.yaml", { plugins: { docs: "../owner/jr.yaml" } });
+  assert.deepEqual((await listProject(consumer)).map(entry => entry.name), ["docs.review"]);
+  await put("owner/jr.yaml", { plugins: { review: { module: "./review.mjs", dev: "false" } } });
+  await assert.rejects(inspectProject(owner), /plugins\.review\.dev/);
+  await put("owner/jr.yaml", { devPlugins: { review: "./review.mjs" } });
+  await assert.rejects(inspectProject(owner), /devPlugins.*plugins.*dev: true.*exports/);
 });
 
 test("并发组合嵌套调用后仍取回各自的 $input，不向外泄露临时绑定", async (t) => {

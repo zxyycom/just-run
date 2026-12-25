@@ -1,8 +1,8 @@
 # 查询 JS/TS 模块导入
 
 [构建插件](../../plugins/build/jr.yaml)的 `imports` 动作从指定入口收集直接和传递导入。
-只对受信源码启用。Bun 负责导入图；补查加载表达式需要构建插件所在环境的 TypeScript 7 及对应平台编译器。
-缺少编译器时，报告保留导入图，并对需要补查的文件标记未知。
+只对受信源码启用。需要本机 Bun 生成导入图。补查加载表达式还需要构建插件所在环境的 TypeScript 7 和对应平台编译器。
+缺少编译器时，报告保留 Bun 找到的导入，对需要补查的文件标记未知。
 
 ## 选择入口
 
@@ -24,14 +24,28 @@
   例如 `src/main.ts` 导入 `./lib` 时，`to` 可以指向 `src/lib.ts`。
   如果目标在目录外，仍保留这条导入，但不列出该目标发出的导入。
 - 外置包保留包名和子路径，没有 `to`。这不能证明包已安装或已声明。
-- `createRequire(import.meta.url)` 创建的加载器以字面量解析包时，报告记录该包名。
-  这说明代码请求了哪个包；实际选择的文件仍取决于解析环境。
 - Node 内置模块和类型专用导入不计入运行依赖。
 
 `unknown` 的每项有文件绝对路径 `file` 和不含源码的原因 `reason`。
 变量加载、未解析的相对路径和外置的文件 URL 记在来源文件上。
 其他已观察到的导入仍保留。
 入口构建失败或 Bun 不可用时，受影响的入口记为未知，不返回含源码的构建诊断。
+
+### 工具依赖
+
+从 `node:module` 或 `module` 具名导入 `createRequire`（可改名）时，可以直接调用
+`createRequire(import.meta.url)` 返回的加载器，也可以先存入 `const`。加载或解析的包名是字符串字面量时，报告保留包名和子路径。
+
+```js
+import { createRequire } from "node:module";
+const load = createRequire(import.meta.url);
+const path = load.resolve("tool/api", { paths: [import.meta.dirname] });
+load(path);
+```
+
+这里的 `tool/api` 进入 `imports`。搜索选项不改变请求的包名，但会影响选中的文件。
+分析不会执行这段代码，所以 `load(path)` 仍记入 `unknown`。
+如果改用 `createRequire(base)`，即使包名固定，也只记待查。
 
 构建报告不覆盖所有运行时分支和文件读写。`unknown` 为空也不能证明项目可以独立交付。
 要按用途核对目录边界和包声明，见[项目审阅插件](../../plugins/extensions/project-review/README.md)。

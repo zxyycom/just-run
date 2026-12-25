@@ -71,6 +71,7 @@ export async function imports(input: unknown) {
 
   await using temp = await mkdtempDisposable(resolve(tmpdir(), "jr-imports-"));
   const sources = new Set<string>();
+  const resolutions = new Map<string, Map<string, "local" | "external">>();
   async function collect(entries: string[]): Promise<void> {
     const inputs = await build(root, entries, temp.path);
     if (inputs === null) {
@@ -96,6 +97,14 @@ export async function imports(input: unknown) {
         // Bun 为 CommonJS 包装注入的内部边不是源码导入。
         if (!item.external && item.path === "bun:wrap" && item.original === undefined) continue;
         const spec = typeof item.original === "string" ? item.original : item.path;
+        // Bun 可能把 require.resolve("pkg" + "/api") 的首段当成完整包名。
+        // 外置解析优先采用语法树的完整实参；无法补查时保留构建图。
+        if (item.kind === "require-resolve") {
+          const specs = resolutions.get(from) ?? new Map<string, "local" | "external">();
+          specs.set(spec, item.external ? "external" : "local");
+          resolutions.set(from, specs);
+          if (item.external) continue;
+        }
         if (!item.external) addEdge({ from, spec, to: resolve(root, item.path) });
         else external(from, spec);
       }
@@ -104,8 +113,15 @@ export async function imports(input: unknown) {
   await writeFile(join(temp.path, "bunfig.toml"), "");
   await collect(files);
   await loadEvidence(sources, temp.path, file => ({
-    external: spec => external(file, spec),
+    external: (spec, standardResolve) => {
+      if (standardResolve && resolutions.get(file)?.get(spec) === "local") return;
+      external(file, spec);
+    },
+    checked: () => resolutions.delete(file),
     unknown: reason => addUnknown(file, reason),
   }));
+  for (const [file, specs] of resolutions) {
+    for (const [spec, kind] of specs) if (kind === "external") external(file, spec);
+  }
   return { imports: edges, unknown };
 }

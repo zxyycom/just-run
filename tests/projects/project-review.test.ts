@@ -240,6 +240,7 @@ test("工具解析按引用阶段核对声明和子路径，同文件的动态�
   const main = await put("tool/prepare.ts", `
     import { createRequire } from "node:module";
     const require = createRequire(import.meta.url);
+    require("toolchain/api");
     const path = require.resolve("toolchain/private", { paths: [project, import.meta.dirname] });
     createRequire(import.meta.url).resolve("@scope/missing/package.json", { paths: [import.meta.dirname, project] });
     require(path);

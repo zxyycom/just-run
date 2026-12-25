@@ -52,17 +52,26 @@ test("固定解析按真实绑定收集，跳过遮蔽、注释、字符串和�
     import { createRequire as make } from "node:module";
     // make(import.meta.url).resolve("comment");
     const text = 'make(import.meta.url).resolve("string")';
-    const loader = make(import.meta.url);
+    const loader = make(import.meta.url) as NodeRequire;
+    export type Resolve = typeof loader.resolve;
+    export type { loader };
     function shadow(loader, make) {
       loader.resolve("shadowed");
       make(import.meta.url).resolve("not-a-tool");
     }
+    const api = { createRequire() {} };
+    const { createRequire: local } = api;
+    api.createRequire();
+    local();
     loader.resolve("node:path");
     loader.resolve("@scope/tool/sub", { paths: [import.meta.dirname, project] });
+    loader("direct-load");
     make(import.meta.url).resolve("fixed-tool");
   `);
   const result = await imports({ root, files: [file] });
-  assert.deepEqual(result.imports, [{ from: file, spec: "@scope/tool/sub" }, { from: file, spec: "fixed-tool" }]);
+  assert.deepEqual(new Set(result.imports), new Set([
+    { from: file, spec: "@scope/tool/sub" }, { from: file, spec: "direct-load" }, { from: file, spec: "fixed-tool" },
+  ]));
   assert.deepEqual(result.unknown, []);
   await assert.rejects(checkLoads(file, false), /createRequire/);
   await assert.rejects(checkLoads(file, true, "library"), /createRequire/);
@@ -108,19 +117,47 @@ test("不把来源不明的解析器当成固定包依赖，仍检查同文件�
   assert(!JSON.stringify(result).includes("SOURCE_SECRET"));
 });
 
+test("全局 require.resolve 保留本地目标，补查搜索选项和方括号调用，排除同名参数", async t => {
+  const { path: root, put } = await projectWorkspace(t);
+  const local = await put("local.cjs", 'require("transitive");');
+  const file = await put("entry.cjs", `
+    require.resolve("./local.cjs");
+    require.resolve("with-options", { paths: [project] });
+    require["resolve"]("by-key");
+    function shadow(require) { require.resolve("not-a-tool", {}); require["resolve"](name); }
+  `);
+  const result = await imports({ root, files: [file] });
+  assert.deepEqual(result.unknown, []);
+  assert.deepEqual(new Set(result.imports), new Set([
+    { from: file, spec: "./local.cjs", to: local }, { from: local, spec: "transitive" },
+    { from: file, spec: "with-options" }, { from: file, spec: "by-key" },
+  ]));
+});
+
 test("未追踪的工厂保留待查，CommonJS 动态加载不被同文件固定引用掩盖", async t => {
   const { path: root, put } = await projectWorkspace(t);
   const file = await put("factory.cjs", `
     const { createRequire: make } = require("node:module");
     make(__filename).resolve("unverified");
-    require.resolve("known");
+    (require.resolve)("known");
     require(process.env.SOURCE_SECRET);
     import(process.env.SOURCE_SECRET);
   `);
-  const result = await imports({ root, files: [file] });
+  const namespace = await put("namespace.mjs", `
+    import * as Module from "node:module";
+    Module["createRequire"](import.meta.url).resolve("unverified");
+  `);
+  const dynamic = await put("dynamic.cjs", 'require["resolve"](process.env.SOURCE_SECRET);');
+  const joined = await put("joined.cjs", 'require.resolve("SOURCE_SECRET" + "/api");');
+  const missing = await put("optional.cjs", 'try { require.resolve("./absent"); } catch {}');
+  const result = await imports({ root, files: [file, namespace, dynamic, joined, missing] });
   assert.deepEqual(result.imports, [{ from: file, spec: "known" }]);
   assert.deepEqual(new Set(result.unknown), new Set([
     { file, reason: "无法确定 createRequire 的依赖" },
+    { file: namespace, reason: "无法确定 createRequire 的依赖" },
+    { file: dynamic, reason: "无法确定动态 require 的目标" },
+    { file: joined, reason: "无法确定动态 require 的目标" },
+    { file: missing, reason: "无法解析导入目标" },
     { file, reason: "无法确定动态 require 的目标" },
     { file, reason: "无法确定动态 import 的目标" },
   ]));

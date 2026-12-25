@@ -4,7 +4,11 @@ import { extname } from "node:path";
 import type * as ts from "typescript/unstable/ast";
 import type { API, Checker } from "typescript/unstable/sync";
 
-type Evidence = { external(spec: string): void; unknown(reason: string): void };
+type Evidence = {
+  external(spec: string, standardResolve?: boolean): void;
+  unknown(reason: string): void;
+  checked(): void;
+};
 
 function inspect(ast: typeof ts, source: ts.SourceFile, checker: Checker, { external, unknown }: Evidence) {
   const factoryUnknown = "无法确定 createRequire 的依赖";
@@ -16,34 +20,66 @@ function inspect(ast: typeof ts, source: ts.SourceFile, checker: Checker, { exte
     if (!symbol || symbol.declarations.length !== 1) return unknown(factoryUnknown);
     for (const ref of checker.getReferencesToSymbolInFile(source.fileName, symbol)) {
       const use = ref.resolve();
-      if (!use) unknown(factoryUnknown);
-      else if (use !== name && !ast.isTypeQueryNode(use.parent)) visit(use);
+      if (!use) { unknown(factoryUnknown); continue; }
+      if (use === name) continue;
+      // typeof load.resolve 的直接父节点是限定名。类型查询和类型导出都不会调用加载器。
+      let parent = use.parent;
+      while (ast.isQualifiedName(parent)) parent = parent.parent;
+      if (ast.isTypeQueryNode(parent)) continue;
+      if (ast.isExportSpecifier(parent)) {
+        const declaration = parent.parent.parent;
+        if (parent.isTypeOnly || ast.isExportDeclaration(declaration) && declaration.isTypeOnly) continue;
+      }
+      visit(use);
     }
   }
 
-  function loader(use: ts.Node, fixedBase: boolean) {
-    const access = use.parent;
-    const target = ast.isPropertyAccessExpression(access) && access.expression === use && access.name.text === "resolve"
-      ? access : use;
+  function member(node: ts.Node, key: string) {
+    if (ast.isPropertyAccessExpression(node) && node.name.text === key) return node.expression;
+    if (ast.isElementAccessExpression(node) && ast.isStringLiteralLikeNode(node.argumentExpression)
+      && node.argumentExpression.text === key) return node.expression;
+  }
+
+  // 括号和类型断言不改变运行时的加载器和实参。
+  function outer(node: ts.Node) {
+    while (ast.isOuterExpression(node.parent) && node.parent.expression === node) node = node.parent;
+    return node;
+  }
+
+  function literal(call: ts.CallExpression) {
+    const [first] = call.arguments;
+    const spec = first && ast.skipOuterExpressions(first);
+    if (spec && ast.isStringLiteralLikeNode(spec)) return spec.text;
+  }
+
+  function loader(use: ts.Node, base: "global" | "module" | "unknown") {
+    const value = outer(use);
+    const access = value.parent;
+    const target = member(access, "resolve") === value ? outer(access) : value;
     const call = target.parent;
     if (!ast.isCallExpression(call) || call.expression !== target) return unknown(factoryUnknown);
-    const [spec] = call.arguments;
-    if (!spec || !ast.isStringLiteralLikeNode(spec)) unknown(dynamicRequire);
-    else if (fixedBase) external(spec.text);
+    const spec = literal(call);
+    if (spec === undefined) unknown(dynamicRequire);
+    else if (base !== "unknown") {
+      const standardResolve = base === "global" && ast.isPropertyAccessExpression(access) && call.arguments.length === 1;
+      external(spec, standardResolve);
+    }
   }
 
   function factory(use: ts.Node) {
+    use = outer(use);
     const call = use.parent;
     if (!ast.isCallExpression(call) || call.expression !== use) return unknown(factoryUnknown);
     const [base] = call.arguments;
-    const fixedBase = !!base && ast.isPropertyAccessExpression(base) && base.name.text === "url"
-      && ast.isMetaProperty(base.expression) && base.expression.keywordToken === ast.SyntaxKind.ImportKeyword;
-    if (!fixedBase) unknown(factoryUnknown);
-    const declaration = call.parent;
-    if (ast.isVariableDeclaration(declaration) && declaration.initializer === call && ast.isIdentifier(declaration.name)
+    const meta = base && member(ast.skipOuterExpressions(base), "url");
+    const origin = meta && ast.isMetaProperty(meta) && meta.keywordToken === ast.SyntaxKind.ImportKeyword ? "module" : "unknown";
+    if (origin === "unknown") unknown(factoryUnknown);
+    const value = outer(call);
+    const declaration = value.parent;
+    if (ast.isVariableDeclaration(declaration) && declaration.initializer === value && ast.isIdentifier(declaration.name)
       && (declaration.parent.flags & ast.NodeFlags.Const)) {
-      references(declaration.name, use => loader(use, fixedBase));
-    } else loader(call, fixedBase);
+      references(declaration.name, use => loader(use, origin));
+    } else loader(call, origin);
   }
 
   for (const statement of source.statements) {
@@ -60,31 +96,39 @@ function inspect(ast: typeof ts, source: ts.SourceFile, checker: Checker, { exte
     }
   }
 
+  const candidates: ts.Identifier[] = [];
   function visit(node: ts.Node): void {
-    // 命名空间取值和解构没有经过上面的导入绑定核对，只记待查，不猜字面量包名。
-    if (ast.isPropertyAccessExpression(node) && node.name.text === "createRequire") unknown(factoryUnknown);
+    // 只核对源码中有声明的同名属性。命名空间取值和解构来源不明时只记待查。
+    let owner: ts.Node | undefined = member(node, "createRequire");
     if (ast.isBindingElement(node)) {
       const key = node.propertyName ?? node.name;
-      if (key && (ast.isIdentifier(key) || ast.isStringLiteral(key)) && key.text === "createRequire") unknown(factoryUnknown);
+      if (key && (ast.isIdentifier(key) || ast.isStringLiteral(key)) && key.text === "createRequire") owner = node.parent;
+    }
+    if (owner) {
+      const type = checker.getTypeAtLocation(owner);
+      if (!type || !checker.getPropertyOfType(type, "createRequire")?.declarations.length) unknown(factoryUnknown);
     }
     if (ast.isCallExpression(node)) {
-      const target = node.expression;
-      const [spec] = node.arguments;
-      const fixed = spec && ast.isStringLiteralLikeNode(spec);
-      if (ast.isIdentifier(target) && target.text === "createRequire"
-        && !checker.getSymbolAtLocation(target)?.declarations.length) unknown(factoryUnknown);
-      if (target.kind === ast.SyntaxKind.ImportKeyword && !fixed) unknown("无法确定动态 import 的目标");
-      const resolve = ast.isPropertyAccessExpression(target) && target.name.text === "resolve";
-      const callee = resolve ? target.expression : target;
-      // const 加载器已按绑定处理；这里只补 CommonJS 的全局 require。
-      if (ast.isIdentifier(callee) && callee.text === "require" && !checker.getSymbolAtLocation(callee)?.declarations.length) {
-        if (!fixed) unknown(dynamicRequire);
-        else if (resolve) external(spec.text);
+      const target = ast.skipOuterExpressions(node.expression);
+      if (target.kind === ast.SyntaxKind.ImportKeyword && literal(node) === undefined) unknown("无法确定动态 import 的目标");
+      if (ast.isIdentifier(target) && target.text === "createRequire") candidates.push(target);
+      const callee = ast.skipOuterExpressions(member(target, "resolve") ?? target);
+      // Bun 已追踪字面量 require；require.resolve 需核对完整实参。
+      if (ast.isIdentifier(callee) && callee.text === "require" && (target !== callee || literal(node) === undefined)) {
+        candidates.push(callee);
       }
     }
     node.forEachChild(visit);
   }
   visit(source);
+  // 批量核对全局调用，避免每次 require 都与编译器进程往返。局部加载器由上面的绑定负责。
+  if (!candidates.length) return;
+  const symbols = checker.getSymbolAtLocation(candidates);
+  for (const [i, name] of candidates.entries()) {
+    if (symbols[i]?.declarations.length) continue;
+    if (name.text === "createRequire") unknown(factoryUnknown);
+    else loader(name, "global");
+  }
 }
 
 // 一个报告共用一次编译器会话。只提供已读源码和自建配置，不跟随作者的 tsconfig 或模块解析。
@@ -129,7 +173,10 @@ export async function loadEvidence(files: Set<string>, directory: string, report
       try {
         const source = project?.program.getSourceFile(name);
         if (!project || !source || project.program.getSyntacticDiagnostics(name).length) evidence.unknown("无法分析加载表达式");
-        else inspect(ast, source, project.checker, evidence);
+        else {
+          inspect(ast, source, project.checker, evidence);
+          evidence.checked();
+        }
       } catch { evidence.unknown("无法分析加载表达式"); }
     }
   } catch {

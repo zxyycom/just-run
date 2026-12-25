@@ -59,12 +59,10 @@ run:
 
 ### 固定解析和动态加载
 
-从 `node:module` 具名导入 `createRequire` 后，审阅会核对
-`createRequire(import.meta.url).resolve("tool/api")` 中的包和子路径。
-把同一加载器保存到 `const` 再调用也可以。包名固定不代表运行时的搜索目录和所选版本已确定。
+例如从 `node:module` 具名导入 `createRequire`，再用 `const load = createRequire(import.meta.url)` 创建加载器：
 
-例如 `const path = loader.resolve("tool/api"); loader(path);` 会核对 `tool/api`，
-同时在 `unknown` 保留动态加载。审阅不会执行解析器来推断 `path`。
+- `const path = load.resolve("tool/api")`：按来源文件的用途核对 `tool` 的声明和 `./api` 的导出。
+- `load(path)`：即使上面两项都通过，这次加载仍记入 `unknown`。请在交付环境核实实际加载的文件和版本。
 
 ### 如何核对包声明
 

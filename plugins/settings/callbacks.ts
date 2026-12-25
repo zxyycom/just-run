@@ -1,9 +1,9 @@
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { asJson, checkName } from "../../src/bindings.ts";
 import type { Json } from "../../src/model.ts";
 import { schema, validator } from "../schema/index.ts";
-import { selectProvider, withProviderCancellation, type ProviderSelection } from "./providers.ts";
+import { localProviderRoot, selectProvider, withProviderCancellation, type ProviderSelection } from "./providers.ts";
 
 const diagnostics = {
   aborted: "回调调用已取消；动作若已开始，取消不代表副作用已撤销",
@@ -60,16 +60,20 @@ export function bindSettingsCallback(
   selection: ProviderSelection,
   context: { home?: string; jrHome?: string; env?: NodeJS.ProcessEnv; schema?: unknown; resultSchema?: unknown } = {},
 ): { name: string; call(input: unknown, signal?: AbortSignal): Promise<unknown> } {
-  const home = context.home ?? homedir();
+  const { home = homedir(), env = process.env } = context;
   const binding = selectProvider(selection, home);
   if (binding.use !== "action") throw new Error("回调需要 use: action 的提供方绑定");
   if (Object.keys(binding.with).length !== 1 || !Object.hasOwn(binding.with, "action")) {
     throw new Error("回调绑定的 with 只能包含 action");
   }
   const action = binding.with.action;
-  try { checkName(action, "回调动作"); if (action.includes("$")) throw Error(); } catch { throw new Error("回调动作名无效"); }
-  const jrHome = context.jrHome ?? (context.env ?? process.env).JR_HOME ?? join(home, ".jr");
-  if (typeof jrHome !== "string" || !isAbsolute(jrHome) || process.platform === "win32" && !/^[a-z]:[\\/]/i.test(jrHome)) {
+  try {
+    checkName(action, "回调动作");
+  } catch {
+    throw new Error("回调动作名无效");
+  }
+  const jrHome = context.jrHome ?? (env.JR_HOME || join(home, ".jr"));
+  if (!localProviderRoot(jrHome)) {
     throw new Error("回调需要本机绝对路径 JR_HOME");
   }
   const { schema: inputSchema, resultSchema } = context;
@@ -92,7 +96,7 @@ export function bindSettingsCallback(
         try {
           actions = await import("./global.ts");
         } catch {
-          throw settingsActionError("configuration");
+          throw new CallbackError("configuration");
         }
         if (signal?.aborted) throw cancelled();
         let result;

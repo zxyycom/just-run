@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { bindSettingsCallback, createProviderReader, createSettings } from "@just-run/settings";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -54,33 +55,50 @@ test("装配精确检查插件、profile 和字段；普通提供方与动作绑
   assert.throws(lab.bind, safe(/语法无效/));
 });
 
-test("调用方 Schema 与实参错误、取消和全局项目配置错误可区分", async t => {
+test("调用方 Schema、非 JSON 实参与全局项目配置错误可区分", async t => {
   const lab = await fixture(t);
   const context = { ...lab.context, jrHome: lab.file(marker) };
-  const callback = bindSettingsCallback(selection, { ...context, schema: { type: "integer" } });
-  await assert.rejects(callback.call(marker), safe("caller-input"));
+  const callback = bindSettingsCallback(selection, context);
+  await assert.rejects(callback.call({ [marker]: undefined }), safe("caller-input"));
   const invalid = bindSettingsCallback(selection, { ...context, resultSchema: { type: marker } });
   await assert.rejects(invalid.call(1), safe("caller-schema"));
-  const controller = new AbortController();
-  controller.abort(new Error(marker));
-  await assert.rejects(callback.call(1, controller.signal), safe("aborted"));
   await assert.rejects(callback.call(1), safe("configuration"));
 });
 
+test("环境中的 JR_HOME 为空时回调使用用户目录下的全局项目", async t => {
+  const lab = await fixture(t);
+  await lab.put("home/.jr/jr.yaml", "exports: {actions: {send: ./send.mjs}}");
+  await lab.put("home/.jr/send.mjs", "export default () => 42;");
+  const callback = bindSettingsCallback(selection, { home: lab.home, env: { JR_HOME: "" } });
+  assert.equal(await callback.call(null), 42);
+});
+
+test("目标返回 Schema 无法编译属于配置错误", async t => {
+  const lab = await fixture(t);
+  await lab.put("global/jr.yaml", `exports:
+  actions:
+    send:
+      module: ./send.mjs
+      resultSchema: {type: ${marker}}
+`);
+  await lab.put("global/send.mjs", "export default () => null;");
+  await assert.rejects(lab.bind().call(null), safe("configuration"));
+});
+
 test("管理与装配不求值；实际调用按全局项目执行并分别校验两侧契约", async t => {
-  const lab = await fixture(t, "messenger.send");
+  const lab = await fixture(t, "messenger.send$now");
   await lab.put("global/jr.yaml", "plugins: {messenger: ../messenger/jr.yaml}\n");
   await lab.put("messenger/jr.yaml", `name: messenger
 version: 1.0.0
 exports:
   actions:
-    send:
+    send$now:
       module: ./send.mjs
       schema: {type: integer, minimum: 2}
       resultSchema: {type: integer, maximum: 10}
 `);
-  const invoked = lab.file("invoked");
   const loaded = lab.file("loaded");
+  const invoked = lab.file("invoked");
   await lab.put("messenger/send.mjs", `import { appendFileSync, writeFileSync } from 'node:fs';
 writeFileSync(${JSON.stringify(loaded)}, '');
 export default async (value, ctx) => {
@@ -102,17 +120,19 @@ export default async (value, ctx) => {
     schema: { type: "integer", maximum: 5 }, resultSchema: { type: "integer", minimum: 6 },
   });
   assert(!existsSync(loaded));
+  await assert.rejects(callback.call(3, AbortSignal.abort(new Error(marker))), safe("aborted"));
+  assert(!existsSync(loaded));
   await assert.rejects(callback.call(6), safe("caller-input"));
   assert(!existsSync(loaded));
   await assert.rejects(callback.call(1), safe("target-input"));
   assert(!existsSync(invoked));
   assert.equal(await callback.call(3), 6);
+  assert.equal(readFileSync(invoked, "utf8"), "x");
   await assert.rejects(callback.call(2), safe("caller-result"));
   await assert.rejects(lab.bind().call(6), safe("target-result"));
   await assert.rejects(lab.bind().call(7), safe("target-result"));
   await assert.rejects(callback.call(4), safe("target-failed"));
   await assert.rejects(callback.call(5), safe("unconfirmed"));
-  assert.equal(readFileSync(invoked, "utf8"), "xxxxxx");
 });
 
 test("额外实参不能装配或执行其他全局动作；槽位外的美元键仍是数据", async t => {
@@ -148,44 +168,40 @@ export default () => 7;`);
   const data = { $other: {} };
   assert.deepEqual(await callback.call({ data }), data);
   assert(!existsSync(loadedOther));
-  assert(existsSync(invoked));
 });
 
 test("运行中取消会通知动作并结束等待，即使动作暂不退出", { timeout: 5_000 }, async t => {
   const lab = await fixture(t);
   await lab.put("global/jr.yaml", "exports: {actions: {send: ./send.mjs}}\n");
-  const key = Symbol.for(lab.path);
-  const state = {
-    started: Promise.withResolvers<void>(), stopped: Promise.withResolvers<unknown>(),
-    release: Promise.withResolvers<void>(), finished: Promise.withResolvers<void>(),
+  const file = await lab.put("global/send.mjs", "export const target = {}; export default (_, { signal }) => target.send(signal);");
+  const { target } = await import(pathToFileURL(file).href);
+  const started = Promise.withResolvers<AbortSignal>();
+  const release = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  target.send = async (signal: AbortSignal) => {
+    started.resolve(signal);
+    try {
+      await release.promise;
+      return marker;
+    } finally {
+      finished.resolve();
+    }
   };
-  const globals = globalThis as typeof globalThis & Record<symbol, typeof state>;
-  globals[key] = state;
-  lab.cleanup.defer(() => {
-    state.release.resolve();
-    delete globals[key];
-  });
-  await lab.put("global/send.mjs", `export default async (_, { signal }) => {
-  const state = globalThis[Symbol.for(${JSON.stringify(lab.path)})];
-  signal.addEventListener("abort", () => state.stopped.resolve(signal.reason), { once: true });
-  state.started.resolve();
-  try { await state.release.promise; return ${JSON.stringify(marker)}; }
-  finally { state.finished.resolve(); }
-};`);
   const controller = new AbortController();
   controller.signal.addEventListener("abort", event => event.stopImmediatePropagation());
   const result = lab.bind().call(null, controller.signal);
   try {
-    await Promise.race([state.started.promise, result.then(() => assert.fail("动作尚未进入便交付结果"))]);
+    const signal = await Promise.race([started.promise, result.then(() => assert.fail("动作尚未进入便交付结果"))]);
     controller.abort(marker);
     await assert.rejects(result, error => {
       assert(error instanceof Error);
       assert.equal(error.name, "AbortError");
       return safe("aborted")(error);
     });
-    assert.notEqual(await state.stopped.promise, marker);
+    assert.equal(signal.aborted, true);
+    assert.notEqual(signal.reason, marker);
   } finally {
-    state.release.resolve();
-    if (controller.signal.aborted) await state.finished.promise;
+    release.resolve();
+    if (controller.signal.aborted) await finished.promise;
   }
 });

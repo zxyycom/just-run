@@ -12,6 +12,12 @@ type Permission = { plugin: string; profile: string; field: string };
 
 const providerFile = ".config/jr/settings/.providers.yaml";
 
+// 授权表和动作目标都要求本机绝对路径；Windows 上排除盘符相对路径和网络共享。
+export function localProviderRoot(value: unknown): value is string {
+  return typeof value === "string" && isAbsolute(value)
+    && (process.platform !== "win32" || /^[a-z]:[\\/]/i.test(value));
+}
+
 function name(value: unknown): value is string {
   return typeof value === "string" && !!value.trim();
 }
@@ -40,7 +46,7 @@ function envValue(options: unknown, env: NodeJS.ProcessEnv) {
 // 两种消费方式共享受信文件与精确授权，但不能互相执行对方的绑定。
 export function selectProvider({ plugin, profile = "default", field, from }: ProviderSelection, home: string) {
   if (![plugin, profile, field, from].every(name)) throw new Error("提供方选择需要插件、配置、字段和绑定名");
-  if (typeof home !== "string" || !isAbsolute(home) || process.platform === "win32" && !/^[a-z]:[\\/]/i.test(home)) {
+  if (!localProviderRoot(home)) {
     throw new Error("提供方绑定需要本机绝对路径的用户目录");
   }
   let text;
@@ -101,9 +107,9 @@ export function createProviderReader(context: { home?: string; env?: NodeJS.Proc
     const binding = selectProvider(selection, home);
     if (binding.use === "action") throw new Error("动作绑定不能作为取值提供方");
     const use = binding.use;
-    let provider: SettingsProviders[string] | undefined;
+    let provider: unknown;
     try {
-      provider = use === "env" ? options => envValue(options, env) : Object.getOwnPropertyDescriptor(providers, use)?.value;
+      provider = use === "env" ? (options: unknown) => envValue(options, env) : Object.getOwnPropertyDescriptor(providers, use)?.value;
     } catch {
       throw new Error("提供方实现未启用");
     }

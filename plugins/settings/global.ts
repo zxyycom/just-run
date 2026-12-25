@@ -39,6 +39,7 @@ export async function callSettingsAction(action: string, input: Json, jrHome: st
     target = registry.get(action);
     if (!target || target.unavailable) throw Error();
     checkInput = validator(target.schema, "回调目标输入", { warnings: false });
+    validator(target.resultSchema, "回调目标返回", { warnings: false });
   } catch {
     throw settingsActionError("configuration");
   }
@@ -49,6 +50,7 @@ export async function callSettingsAction(action: string, input: Json, jrHome: st
     // 格式错误的调用表达式也拒绝；解析错误可能含实参路径。
     throw settingsActionError("nested-input");
   }
+  // Runtime 预检与动作异常目前共用 execute 阶段；先判定实参不匹配以保留错误码。
   try {
     if (checkInput && !checkInput(input)) throw Error();
   } catch {

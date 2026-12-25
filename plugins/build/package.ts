@@ -26,6 +26,7 @@ import { readSettingsDeclaration } from "../declarations/settings.ts";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
 import { stageResources } from "./resources.ts";
+import { withVersion } from "./version.ts";
 
 // 只解开刚由 pnpm 选出的文件。校验、转换和生成都在临时副本中完成。
 async function tar(cwd: string, args: string[]) {
@@ -50,21 +51,28 @@ function rewriteCommands(value: Json, paths: Map<string, string>, table = true):
   return value;
 }
 
-export type PackOptions = { packages?: Record<string, "inline" | "external">; entries?: { cli?: string[]; actions?: string[] } };
+export type PackOptions = {
+  version?: string;
+  dependencies?: Record<string, string>;
+  packages?: Record<string, "inline" | "external">;
+  entries?: { cli?: string[]; actions?: string[] };
+};
 
-export async function packPlugin(project: ProjectDefinition, args: string[], options: PackOptions = {}) {
+export async function packPlugin(source: ProjectDefinition, args: string[], options: PackOptions = {}) {
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
+  const project = options.version === undefined ? source : withVersion(source, options.version);
   const base = dirname(project.file);
   checkRuntime(project.doc.runtime, project.file);
   const manifest = join(base, "package.json");
   const pkg = await readDocument(manifest);
   if (!object(pkg) || !exactVersion(pkg.version)) throw new Error(manifest + "：需要包名和精确版本");
   const name = packageName(pkg.name, manifest + " name");
+  const version = options.version ?? pkg.version;
   if (object(pkg.publishConfig) && pkg.publishConfig.directory !== undefined) {
     throw new Error(manifest + "：请在 publishConfig.directory 指定的交付项目内打包");
   }
   const out = args[0] ? resolve(args[0]) : join(base, "dist");
-  const file = out.endsWith(".tgz") ? out : join(out, name.replace(/^@/, "").replace("/", "-") + "-" + pkg.version + ".tgz");
+  const file = out.endsWith(".tgz") ? out : join(out, name.replace(/^@/, "").replace("/", "-") + "-" + version + ".tgz");
   const dir = dirname(file);
   await checkDirectory(dir, relativeWithin(base, dir) === undefined ? dir : base);
   if (await regularFile(file)) throw new Error(file + "：插件包已存在，请更换输出位置");
@@ -77,17 +85,36 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
   await tar(stage, ["-xzf", "plugin.tgz"]);
   const packed = await readDocument(join(root, "package.json"));
   if (!object(packed) || packed.name !== name || packed.version !== pkg.version) throw new Error(manifest + "：打包后名称或版本不一致");
-  const dependencies = [packed.dependencies, packed.optionalDependencies];
+  const dependencies = [packed.dependencies, packed.optionalDependencies]
+    .filter((group): group is Record<string, Json> => object(group));
+  const tables: PackageTables = new Map();
+  for (const [id, expected] of Object.entries(options.dependencies ?? {})) {
+    packageName(id, "dependencies");
+    if (!exactVersion(expected)) throw new Error("dependencies." + id + "：需要精确版本");
+    const groups = dependencies.filter(group => Object.hasOwn(group, id));
+    if (!groups.length || ![pkg.dependencies, pkg.optionalDependencies].some(group => object(group) && Object.hasOwn(group, id))) {
+      throw new Error(manifest + "：请在 dependencies 或 optionalDependencies 中声明运行依赖 " + id);
+    }
+    const actual = await resolvePackage(project.file, id, tables);
+    if (actual.packageVersion !== expected) {
+      throw new Error(`dependencies.${id}：安装版本 ${actual.packageVersion} 与指定版本 ${expected} 不一致`);
+    }
+    for (const group of groups) group[id] = expected;
+  }
+  const packageChanged = options.version !== undefined || options.dependencies !== undefined;
+  if (packageChanged) {
+    packed.version = version;
+    await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
+  }
   function dependency(spec: string) {
     const id = spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
     if (!dependencies.some(group =>
-      object(group) && Object.hasOwn(group, id) && typeof group[id] === "string" && group[id].trim())) {
+      Object.hasOwn(group, id) && typeof group[id] === "string" && group[id].trim())) {
       throw new Error(manifest + "：请在 dependencies 或 optionalDependencies 中声明运行依赖 " + id);
     }
     return id;
   }
 
-  const tables: PackageTables = new Map();
   const inlineRoots = new Map<string, string>();
   for (const [id, choice] of Object.entries(options.packages ?? {})) {
     packageName(id, "packages");
@@ -232,7 +259,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
     return keep;
   }
 
-  let changed = false;
+  let changed = packageChanged;
   const modules = new Map<string, { path: string; exports: string[] }>();
   const inputs = new Map<string, boolean>();
   const packages = new Set<string>();
@@ -318,9 +345,12 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
   async function prepare(file: string) {
     if (seen.has(file)) return;
     seen.add(file);
-    const { raw, definition, stripped } = await readDeliveryDefinition(file);
+    const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file);
     const primary = file === join(root, "jr.yaml");
-    let rewrite = stripped;
+    // 作者侧资源和交付副本共用试版号；子项目仍按自己的清单定版。
+    const override = primary ? options.version : undefined;
+    const definition = override === undefined ? delivered : withVersion(delivered, override);
+    let rewrite = stripped || override !== undefined;
     const { doc, refs, plugins, actions, limits } = definition;
     if (primary && options.entries) {
       if (!object(doc.exports)) throw new Error(project.file + "：选择入口需要显式 exports");
@@ -471,7 +501,7 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
   for (const id of packages) await resolvePackage(project.file, id, tables);
   if (externals !== undefined) await unlink(stagedModules);
   if (inlined.size) {
-    for (const id of inlined) for (const group of dependencies) if (object(group)) delete group[id];
+    for (const id of inlined) for (const group of dependencies) delete group[id];
     await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
     changed = true;
   }
@@ -479,6 +509,6 @@ export async function packPlugin(project: ProjectDefinition, args: string[], opt
   if (changed) await tar(stage, ["-czf", "plugin.tgz", "package"]);
   await mkdir(dir, { recursive: true });
   await copyFile(archive, file, constants.COPYFILE_EXCL);
-  return { name, version: pkg.version, file, entries: deliveredEntries,
+  return { name, version, file, entries: deliveredEntries,
     dependencies: Object.fromEntries([...new Set([...packages, ...projectPackages, ...inlined])].map(id => [id, inlined.has(id) ? "inline" as const : "external" as const])) };
 }

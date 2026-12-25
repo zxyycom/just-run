@@ -32,3 +32,21 @@
 3. 在没有作者目录的环境复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../../examples/plugin-package.md#从源码联调到插件包)。
 
 要区分原包导出名和挂载后的命令名，用[依赖别名和命令路径](../../plugins/README.md#区分提供方和使用方)分别查询。
+
+### 临时指定版本与跟随依赖
+
+在请求中调用 `builder.build` 的 `target: pack` 时，传精确的 `version` 可让包内 `package.json`、根 `jr.yaml`、根资源生成动作、默认输出文件名和返回的版本使用同一试版号。不改写源码，也不联动包内子项目。省略 `version` 时，包版本取自 `package.json`，JR 版本仍按清单解析。
+
+`dependencies` 只覆盖已声明的 `dependencies` 或 `optionalDependencies`。制包核对作者目录中已安装的直接依赖包名和完整版本（含 `+` 后的构建标识），即使是 `link:` 依赖也必须匹配。未安装或不匹配时不生成插件包。外置包的运行依赖改为指定的精确版本；内联包仍从制品运行依赖中移除。此操作不安装依赖，也不更新源码声明或锁文件。
+
+例如，[版本核对示例](versions.md#普通项目示例)中的插件要跟随已安装的 `demo-lib@1.3.0` 并保留插件独立版本，可在同一工具项目中运行以下请求。注意这里的映射值是**精确版本**，而 `builder.version` 的同名字段接收文件路径数组。
+
+```yaml
+run:
+  $builder.build:
+    target: pack
+    project: ./demo/plugin
+    dependencies: {demo-lib: "1.3.0"}
+```
+
+示例插件还须按本页准备公开入口和包内文件。核对解包后 `package.json` 的 `version` 仍为 `0.4.0`，`dependencies.demo-lib` 为 `1.3.0`。

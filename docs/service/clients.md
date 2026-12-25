@@ -2,6 +2,8 @@
 
 从 JR 完整发行版取 [Python 包](../../clients/python/pyproject.toml)或 [Rust crate](../../clients/rust/Cargo.toml)，连接已运行的受信本机服务。两个客户端每次只提交一个动作，也能按原号互查结果。调用端无需 Node、JR 命令或项目清单。
 
+如果由 JR 项目按语言选包，见[客户端项目的 `$sdk.locate` 用法](../../clients/README.md)。
+
 客户端 `0.1.0` 使用 JR HTTP **协议 1**。带令牌时还要求匿名探活的 401 响应提供[实例身份头](#http-与-json-契约v1-单动作)；仅凭服务软件版本或协议号不能确认兼容。
 
 下方的 `call` 和 `submit` 都是普通提交，只连接已有服务。要[先提交、稍后激活](../hosting/batches.md#待激活)或[补传附件](../hosting/files.md#传入文件与取件)，用 JR 命令。业务要留在本进程并共享额度时，另走[管理接口](#在调用进程内执行)。

@@ -81,13 +81,19 @@ async function bundledActions(dir: string, version: string, names?: string[]) {
   const actions = names ? Object.fromEntries(names.map(key => [key, project.actions[key]])) : project.actions;
   const definition = { ...project, cli: {}, actions };
   await using out = await mkdtempDisposable(join(tmpdir(), "jr-client-"));
-  const { files } = await build({ definition, args: [out.path] });
+  const { files, resources: assets } = await build({ definition, args: [out.path] });
   const report = await readDocument(join(out.path, "build.json"));
   if (!object(report) || !object(report.exports)) throw new Error(project.file + "：客户端构建记录缺少 exports");
   const resources: ResourceMap = {
-    [dir + "/jr.yaml"]: { content: stringify({ name: project.name, version, exports: report.exports }) },
+    [dir + "/jr.yaml"]: { content: stringify({
+      name: project.name, version, exports: report.exports, resources: assets.length ? assets : undefined,
+    }) },
   };
-  for (const file of files) resources[dir + "/" + file] = { content: await readFile(join(out.path, file), "utf8") };
+  // 随版动作和客户端源码都是文本；遇到二进制资源时不能按 UTF-8 有损转换。
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  for (const file of [...files, ...assets]) {
+    resources[dir + "/" + file] = { content: text.decode(await readFile(join(out.path, file))) };
+  }
   return resources;
 }
 
@@ -101,8 +107,6 @@ async function standalone(entry: string) {
 
 export async function prepare({ version }: { version: string }) {
   const files = [
-    "clients/python/pyproject.toml", "clients/python/jr_client/__init__.py", "clients/python/jr_client/py.typed",
-    "clients/rust/Cargo.toml", "clients/rust/Cargo.lock", "clients/rust/src/lib.rs",
     "packages/runtime/examples/count.mjs", "packages/runtime/examples/count.ts",
     "packages/runtime/examples/lifecycle.mjs", "packages/runtime/examples/table.ts", "packages/runtime/examples/dashboard.mjs",
     "examples/monitor/jr.yaml", "examples/monitor/account.mjs", "examples/monitor/observe.yaml",
@@ -121,6 +125,7 @@ export async function prepare({ version }: { version: string }) {
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
     "install.mjs": await standalone("plugins/delivery/install.ts"),
     "app-start.mjs": await standalone("plugins/delivery/start.ts"),
+    ...await bundledActions("clients", version),
     ...await bundledActions("plugins/just-run/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),
     ...await toolActions(version),

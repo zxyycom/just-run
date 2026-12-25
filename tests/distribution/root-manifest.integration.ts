@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { object } from "../../packages/runtime/core/model.ts";
 import { helpExamples } from "../support/help.ts";
@@ -23,10 +23,12 @@ for (const path of [
   "plugins/native-process", "plugins/document-review", "scripts/docs.ts", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
   "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts", "README.md", "plugins/README.md", "docs", "examples",
   "plugins/events", "plugins/time", "plugins/settings", "plugins/delivery",
-  "clients/python", "clients/rust", "packages/runtime", "packages/settings/package.json",
+  "clients", "packages/runtime", "packages/settings/package.json",
   "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/schema", "plugins/yaml.ts",
 ]) {
-  await cp(join(root, path), join(project, path), { recursive: true });
+  await cp(join(root, path), join(project, path), {
+    recursive: true, filter: source => !["target", "node_modules", ".local", "dist", "__pycache__"].includes(basename(source)),
+  });
 }
 await symlink(join(root, "node_modules"), join(project, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 

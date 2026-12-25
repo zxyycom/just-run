@@ -63,6 +63,7 @@ await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: {
   make: join(installRoot, "plugins/build/jr.yaml"),
   manage: join(installRoot, "plugins/just-run/project/jr.yaml"),
   query: declarations,
+  sdk: join(installRoot, "clients/jr.yaml"),
 }, exports: { actions: { pipeline: { module: "./pipeline.mjs", callbacks: { "/build": {}, "/add": {}, "/list": {} } } } } }));
 await writeFile(join(tool, "pipeline.mjs"), `import { appendFile } from "node:fs/promises";
 export default async (input, ctx) => {
@@ -100,6 +101,13 @@ async function action(name: string, input: unknown, entry = cli) {
   const rows: unknown = JSON.parse(invoke(entry, tool, "run", request));
   assert(Array.isArray(rows) && rows.length === 1 && object(rows[0]));
   return rows[0].result;
+}
+for (const [language, name, entry] of [["python", "pyproject.toml", "jr_client/__init__.py"], ["rust", "Cargo.toml", "src/lib.rs"]]) {
+  const directory = join(installRoot, "clients", language);
+  const manifest = join(directory, name);
+  assert.deepEqual(await action("sdk.locate", { language }), { directory, manifest });
+  await access(manifest);
+  await access(join(directory, entry));
 }
 const self = await action("query.describe", { file: declarations });
 assert.partialDeepStrictEqual(self, { name: "declarations", version: installedManifest.version,

@@ -46,7 +46,7 @@ const domains = {
   distribution: [
     ...projectInputs, ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
     "plugins/{settings,delivery}/**", "scripts/{resources,tool-actions,pack-settings}.ts",
-    "packages/settings/**", "tests/support/workspace.ts",
+    "clients/**", "packages/settings/**", "tests/support/workspace.ts",
   ],
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",

@@ -43,6 +43,7 @@ plugins:
 其他随版项目也按上面的路径写法绑定。以下路径相对于安装根：
 
 - **读取项目声明与文档入口**：绑定 [Declarations](declarations/README.md) 的 `plugins/declarations/jr.yaml`，调用 `describe` 查项目或 `entry` 查公开入口。
+- **定位 Python 和 Rust 包**：绑定 [服务客户端](../clients/README.md) 的 `clients/jr.yaml`，调用 `locate`。
 - **解析原始命令行参数**：将 `plugins/cli/jr.yaml` 绑定为 `cli`，在 YAML 请求里用 [`$cli.command`](cli/inputs.md#在组合请求中解析参数)。只声明命令树时直接用 `exports.cli`。
 - **提交和查询托管请求**：绑定 `plugins/just-run/service/jr.yaml`，调用 [`request` 或 `query`](../docs/hosting/batch-actions.md)。[离线试跑](../examples/README.md#两个项目共用一次提交)。
 - **事件和计时**：按需绑定 `plugins/events/jr.yaml`、`plugins/time/jr.yaml`，见[订阅和上报](../docs/service/attachments.md#订阅和上报)。仅在进程内使用时，见[Node 库](../packages/runtime/README.md#本地事件和计时)。

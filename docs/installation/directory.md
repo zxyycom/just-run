@@ -5,16 +5,29 @@
 ## 选择安装来源
 
 - 有 JR 发行清单：从对应完整构建取 `install.mjs`，运行 `node install.mjs --source ./feed/jr.yaml --dir ./tools/jr`。也能指定 HTTPS 清单。先用 `node ./tools/jr/just-run.min.mjs --help` 检查；是否[启用全局命令](commands.md)另行决定。
-- 有同平台的单文件交付包：运行 `node ./app.install.mjs --dir ./app`。若已有独立安装器，也可用 `node install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。用本地包安装不需要联网、pnpm、源项目或全局 JR。
+- 有与目标兼容的单文件交付包：运行 `node ./app.install.mjs --dir ./app`。若已有独立安装器，也可用 `node install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。用本地包安装不需要联网、pnpm、源项目或全局 JR。
 - 应用允许现场覆盖时，首次安装可加 `--port 7311 --data scratch`。安装只准备文件，不启动服务或接入项目。
 
 单装 JR 的入口在安装根。应用的 JR 位于 `jr/`，业务清单、资源和 Node 依赖位于 `project/`。`defaults/` 是随包默认值，`settings/` 和数据目录归现场管理。可从任意工作目录运行应用根的 `start.mjs`。
 
-安装根的 `manifest.json` 记录产品身份、平台、最低 Node 版本和受管文件。核对 `files` 下的相对路径与 `hash`；可识别的组件另列 `component.name` 和 `component.version`。应用启动前会复查文件。归档保留包内权限，发行清单安装按目标机的文件创建权限写入。
+安装根的 `manifest.json` 记录产品身份、平台要求、最低 Node 版本和受管文件。核对 `files` 下的相对路径与 `hash`；可识别的组件另列 `component.name` 和 `component.version`。应用启动前会复查文件。归档保留包内权限，发行清单安装按目标机的文件创建权限写入。
 
 ## 制作应用包
 
 在打包机准备[完整 JR 构建](../development/guide.md#独立构建-just-run)和同平台项目。项目根包含有名称和精确版本的 `jr.yaml`，用 `resources` 路径数组列出随项目交付的资源。逐项核对受信文件和目录内容，勿将凭据、现场配置、缓存或任务状态列入资源。
+
+### 目标平台与可移植性
+
+安装后查看安装根的 `manifest.json`。`format: 2` 和 `platform: "any"` 表示包不限定操作系统和 CPU 架构；`format: 1` 只接受记录的系统和架构组合（如 `linux-x64`）。旧包和旧目录仍按原限制检查。原地升级先验证旧目录，再按新制品的要求生成清单。两种格式都要求 Node.js 24.18+。
+
+- **纯 JR**：离线打包读取完整构建的 `build.json`，在线安装读取所选版本的发行清单。只有作者声明 `deliveryPortable: true` 且交付内容通过检查时才标为通用。在线安装还必须选中 `default` 制品。
+- **应用**：默认限于打包机的系统和架构。确认入口、生产依赖和文件布局可移植后，在项目根 `jr.yaml` 写 `deliveryPortable: true`。随包 JR 的构建也必须声明可移植；应用不能替 JR 放宽要求。
+
+即使有声明，原生模块、指定系统或架构的依赖、按平台选版的发行快照、符号链接或无法识别的文件仍会保留平台限制。安装、切换新版和应用启动时，JR 还会核对项目、随版库及实际安装的 Node 包在 `package.json` 中声明的 `engines.node`、`os` 和 `cpu`。锁中未安装的可选包不参与这一步。
+
+声明由作者负责。在每个目标环境用同一份制品实际安装并运行，尤其要核对原生模块接口、系统库、动态加载和外部命令。按功能另备、不随包分发的工具只影响相应功能。
+
+### 收集项目内容
 
 清单用 `settings: ./options.json#/settings` 这类数据引用时，在同一清单中声明 `resources: [options.json]`。交付的是整份文件，请先核对其余字段是否也适合分发。打包时会在交付副本中重新展开清单，缺少引用文件会停止。
 

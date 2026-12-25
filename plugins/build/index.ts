@@ -142,6 +142,9 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   const definition = await projectDefinition(project);
   const { file, doc, limits, defaultCli } = definition;
   if (!doc.exports) throw new Error(file + "：构建需要 exports");
+  if (doc.deliveryPortable !== undefined && typeof doc.deliveryPortable !== "boolean") {
+    throw new Error(file + " deliveryPortable：需要布尔值");
+  }
   checkRuntime(doc.runtime, file);
   const base = dirname(file);
   const dir = args[0] ? resolve(args[0]) : join(base, "dist");
@@ -440,6 +443,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       ...Array.from(omittedBindings, alias => [alias, "omit"])]);
     const packageResults = Object.fromEntries(Array.from(inlinePackages, name => [name, "inline"]));
     const report = { manifest: digest(doc), settings, exports: exported, files, resources, embedded: [...embedded],
+      deliveryPortable: doc.deliveryPortable,
       ...(omittedBindings.size ? { omittedBindings: [...omittedBindings] } : {}),
       ...(unusedOptionalBindings.length ? { unusedOptionalBindings } : {}),
       ...(inlinePackages.size ? { packages: packageResults } : {}), ...(selected ? { selectedEntries: true } : {}) };
@@ -479,6 +483,7 @@ export async function publish(project: Project) {
   if (!await regularFile(record)) throw new Error(record + "：缺少构建记录，请重新构建");
   const report = await readDocument(record);
   if (!object(report) || report.manifest !== digest(doc) || !object(report.exports)
+    || report.deliveryPortable !== doc.deliveryPortable
     || (doc.settings === undefined) !== (report.settings === undefined)
     || !object(report.files) || !Object.keys(report.files).length
     || ((doc.resources !== undefined || report.resources !== undefined) && !object(report.resources))) {
@@ -569,7 +574,8 @@ export async function publish(project: Project) {
       local[key] = { url: "./" + key, sha256 };
     }
     // 版本清单和制品一起提交。两份清单各以其最终目录为相对地址的基准。
-    const release = { name, version, description, example, examples, runtime, limits, defaultAction: publishedDefaultAction, defaultService: publishedDefaultService,
+    const release = { name, version, description, example, examples, runtime, limits, deliveryPortable: doc.deliveryPortable,
+      defaultAction: publishedDefaultAction, defaultService: publishedDefaultService,
       settings, exports: report.exports };
     await writeFile(join(next, "jr.yaml"), stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },

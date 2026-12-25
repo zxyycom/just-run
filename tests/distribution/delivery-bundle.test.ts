@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse, stringify } from "yaml";
 import { bundle, collectBundle } from "../../plugins/delivery/bundle.ts";
-import { extractArchive } from "../../plugins/delivery/archive.ts";
+import { extractArchive, extractDelivery } from "../../plugins/delivery/archive.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { prepareNode } from "../../plugins/delivery/pnpm.ts";
 import { marker } from "../../src/descriptions.ts";
@@ -358,6 +358,44 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
     }
     await assert.rejects(readFile(join(restored, "project", "jr.yaml")), { code: "ENOENT" });
     await assert.rejects(readFile(join(restored, "build.json")), { code: "ENOENT" });
+    const reportFile = join(f.jr, "build.json");
+    const report = JSON.parse(await readFile(reportFile, "utf8"));
+    await writeFile(reportFile, JSON.stringify({ ...report, deliveryPortable: true }));
+    const portable = join(f.root, "portable-jr.mjs"), portableStage = join(f.root, "portable-jr-stage");
+    await bundle(portable, { jr: f.jr });
+    await mkdir(portableStage);
+    assert.equal((await extractDelivery(portable, portableStage)).target.platform, "any");
     await assert.rejects(bundle(join(f.root, "invalid.mjs"), { jr: f.jr, config: "service.yaml" }), /--config 需要 --project/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("应用可移植声明贯穿打包，但原生制品优先", async () => {
+  const f = await fixture();
+  try {
+    const manifest = join(f.project, "jr.yaml");
+    await writeFile(manifest, (await readFile(manifest, "utf8")) + "deliveryPortable: true\n");
+    async function platform(label: string) {
+      const out = join(f.root, label + ".mjs"), stage = join(f.root, label);
+      await bundle(out, f);
+      await mkdir(stage);
+      return (await extractDelivery(out, stage)).target.platform;
+    }
+    const local = process.platform + "-" + process.arch;
+    const report = join(f.jr, "build.json");
+    const build = JSON.parse(await readFile(report, "utf8"));
+    assert.equal(await platform("undeclared-jr"), local);
+    await writeFile(report, JSON.stringify({ ...build, deliveryPortable: true }));
+    assert.equal(await platform("portable"), "any");
+    await writeFile(join(f.project, "native.node"), "native");
+    await writeFile(manifest, (await readFile(manifest, "utf8")).replace("./words.json", "./words.json, ./native.node"));
+    assert.equal(await platform("restricted"), local);
+    await writeFile(manifest, (await readFile(manifest, "utf8")).replace(", ./native.node", ""));
+    const native = "clients/worker.mjs";
+    await mkdir(join(f.jr, "clients"));
+    const bytes = Buffer.from("\x7fELF");
+    await writeFile(join(f.jr, native), bytes);
+    build.resources[native] = { sha256: hash("sha256", bytes) };
+    await writeFile(report, JSON.stringify({ ...build, deliveryPortable: true }));
+    assert.equal(await platform("restricted-jr"), local);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });

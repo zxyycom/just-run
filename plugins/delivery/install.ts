@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { address, download, releaseMetadata, selectedManifest } from "../../src/install-release.ts";
-import { checkDeliveryNode, deliveryPath, extractArchive, type Identity } from "./archive.ts";
+import { deliveryPath, extractDelivery, type Identity } from "./archive.ts";
+import { checkDeliveryNode, deliveryTarget, portableFile } from "./targets.ts";
 import { discardDeliveryDirectory, installTree } from "./managed.ts";
 
 const help = `用法：node install.mjs --source <JR发行清单> --dir <目录> [--upgrade]
@@ -40,7 +41,7 @@ function parse(args: string[]): Options | undefined {
   return { directory: resolve(values["--dir"]), source, from: values["--from"], upgrade, port, data };
 }
 
-async function online(source: string, stage: string): Promise<Identity> {
+async function online(source: string, stage: string) {
   const location = address(join(process.cwd(), "_"), source);
   const selected = await selectedManifest(location);
   const { pin, refs } = releaseMetadata(selected.doc, selected.file);
@@ -50,14 +51,17 @@ async function online(source: string, stage: string): Promise<Identity> {
   for (const name of Object.keys(pin.artifacts)) {
     if (!deliveryPath(name)) throw new Error("发行制品路径无效：" + name);
   }
+  let portable = pin.platform === "default" && selected.doc.deliveryPortable === true;
   for (const [path, spec] of Object.entries(pin.artifacts)) {
     const data = await download(address(selected.file, spec.url));
     if (hash("sha256", data) !== spec.sha256) throw new Error(path + "：SHA-256 摘要不符");
+    portable &&= portableFile(path, data);
     const target = join(stage, path);
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, data, { flag: "wx", mode: 0o644 });
   }
-  return { kind: "jr", name: pin.name, version: pin.version };
+  const identity: Identity = { kind: "jr", name: pin.name, version: pin.version };
+  return { identity, target: deliveryTarget(portable) };
 }
 
 export async function main(args: string[], self = fileURLToPath(import.meta.url)): Promise<void> {
@@ -74,9 +78,9 @@ export async function main(args: string[], self = fileURLToPath(import.meta.url)
   try {
     const stage = join(temporary, "stage");
     await mkdir(stage);
-    let identity: Identity;
+    let result;
     if (options.source) {
-      identity = await online(options.source, stage);
+      result = await online(options.source, stage);
     } else {
       let source = options.from ?? self;
       if (!isAbsolute(source) && /^[a-z][\w+.-]*:/i.test(source)) {
@@ -85,10 +89,11 @@ export async function main(args: string[], self = fileURLToPath(import.meta.url)
         source = join(temporary, "download.install.mjs");
         await writeFile(source, await download(url), { flag: "wx" });
       }
-      identity = await extractArchive(source, stage);
+      result = await extractDelivery(source, stage);
     }
+    const { identity, target } = result;
     if (identity.kind === "jr" && (options.port !== undefined || options.data !== undefined)) throw new Error("--port 和 --data 仅适用于应用包");
-    await installTree(stage, options.directory, identity, options.upgrade, { port: options.port, data: options.data });
+    await installTree(stage, options.directory, identity, options.upgrade, { port: options.port, data: options.data }, target);
     switched = true;
   } catch (error) {
     failure = error;

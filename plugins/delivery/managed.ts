@@ -6,8 +6,9 @@ import { readDocument } from "../../src/config.ts";
 import { readDescription } from "../../src/descriptions.ts";
 import { object } from "../../src/model.ts";
 import {
-  checkDeliveryNode, deliveryLink, deliveryPath, deliveryPathKey, deliveryTarget, inside, resolveDeliveryLink, type Identity,
+  deliveryLink, deliveryPath, deliveryPathKey, inside, resolveDeliveryLink, type Identity,
 } from "./archive.ts";
+import { checkPackageTarget, deliveryTarget, readTarget, type Target } from "./targets.ts";
 import { prepareSite, type SiteOptions } from "./site.ts";
 
 export type InstallationIdentity = Identity;
@@ -15,12 +16,17 @@ type Component = { name: string; version: string };
 // retained 的目录提供受管文件的路径，但目录本身原属用户，不随制品退役。
 type Entry = { type: "file"; hash: string; mode: number; component?: Component }
   | { type: "link"; target: string } | { type: "directory"; retained?: true };
-type Manifest = typeof deliveryTarget & { format: 1; identity: InstallationIdentity; files: Record<string, Entry> };
+type Manifest = Target & { identity: InstallationIdentity; files: Record<string, Entry> };
 
 async function hashFile(file: string): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
+}
+
+function runtimePackage(rel: string) {
+  return rel === "project/package.json" || /^(?:jr\/)?packages\/[^/]+\/package\.json$/.test(rel)
+    || /\/node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/.test(rel);
 }
 
 // 版本随对应文件及其摘要列出，供管理员核对；升级仍只依据安装身份和受管文件清单。
@@ -29,10 +35,8 @@ async function component(file: string, rel: string): Promise<Component | undefin
     const entry = await readDescription(file, "global-jr", []);
     if (entry) return { name: entry.project, version: entry.version };
   }
-  const library = /^(?:jr\/)?packages\/[^/]+\/package\.json$/.test(rel);
-  const installed = /\/node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/.test(rel);
   const plugin = rel.startsWith("project/") && !rel.includes("/node_modules/") && rel.endsWith("/jr.yaml");
-  if (!library && !installed && !plugin) return;
+  if (!runtimePackage(rel) && !plugin) return;
   const doc = await readDocument(file);
   if (object(doc) && typeof doc.name === "string" && typeof doc.version === "string") {
     return { name: doc.name, version: doc.version };
@@ -91,12 +95,9 @@ async function readManifest(directory: string): Promise<Manifest> {
     if (!(await lstat(file)).isFile()) throw new Error("不是普通文件");
     value = JSON.parse(await readFile(file, "utf8"));
   } catch (cause) { throw new Error("无法读取有效安装清单 manifest.json", { cause }); }
-  if (!object(value) || value.format !== 1 || !object(value.files)) throw new Error("安装清单格式无效");
+  if (!object(value) || !object(value.files)) throw new Error("安装清单格式无效");
   checkIdentity(value.identity);
-  if (value.platform !== deliveryTarget.platform || value.node !== deliveryTarget.node) {
-    throw new Error("安装清单的平台或 Node 版本要求不匹配");
-  }
-  checkDeliveryNode();
+  const target = readTarget(value, "安装清单");
   const files: Manifest["files"] = Object.create(null);
   const names = new Set<string>();
   for (const [name, entry] of Object.entries(value.files)) {
@@ -120,10 +121,10 @@ async function readManifest(directory: string): Promise<Manifest> {
     const parent = path.posix.dirname(name);
     if (parent !== "." && files[parent]?.type !== "directory") throw new Error(`安装清单缺少父目录: ${name}`);
   }
-  return { format: 1, identity: value.identity, ...deliveryTarget, files };
+  return { ...target, identity: value.identity, files };
 }
 
-async function checkManaged(directory: string, files: Record<string, Entry>): Promise<void> {
+async function checkManaged(directory: string, files: Record<string, Entry>, purpose: "run" | "replace"): Promise<void> {
   const rootReal = await realpath(directory);
   // 父目录总比子路径短，先核对父目录不会把符号链接当成目录遍历。
   const entries = Object.entries(files).sort(([a], [b]) => a.length - b.length);
@@ -139,6 +140,9 @@ async function checkManaged(directory: string, files: Record<string, Entry>): Pr
       if (!Object.hasOwn(files, target)) throw new Error(`受管链接指向非受管路径: ${name}`);
     } else if (!info.isFile() || (info.mode & 0o777) !== expected.mode || await hashFile(file) !== expected.hash) {
       throw new Error(`受管文件已改变: ${name}`);
+    } else if (purpose === "run" && runtimePackage(name)) {
+      // 切换 Node 后仍允许替换不再兼容的旧版，但启动和切入新版之前必须满足其运行要求。
+      checkPackageTarget(await readDocument(file), name);
     }
   }
 }
@@ -148,7 +152,7 @@ export async function verifyInstallation(directory: string): Promise<Installatio
   directory = path.resolve(directory);
   if (!(await lstat(directory)).isDirectory()) throw new Error("安装目标必须是目录且不能是链接");
   const manifest = await readManifest(directory);
-  await checkManaged(directory, manifest.files);
+  await checkManaged(directory, manifest.files, "run");
   return manifest.identity;
 }
 
@@ -211,7 +215,8 @@ async function copySiteFiles(directory: string, next: string, files: Manifest["f
 }
 
 /** 调用方停用安装目录、暂停其他写入并保持 stage 稳定；提供 site 时可在私有 stage 写入首次安装设置。 */
-export async function installTree(stage: string, directory: string, identity: InstallationIdentity, upgrade: boolean, site?: SiteOptions): Promise<void> {
+export async function installTree(stage: string, directory: string, identity: InstallationIdentity, upgrade: boolean, site?: SiteOptions, requirements = deliveryTarget()): Promise<void> {
+  const target = readTarget(requirements, "安装");
   checkIdentity(identity);
   stage = path.resolve(stage);
   directory = path.resolve(directory);
@@ -239,7 +244,7 @@ export async function installTree(stage: string, directory: string, identity: In
       if (upgrade) {
         old = await readManifest(directory);
         if (old.identity.kind !== identity.kind || old.identity.name !== identity.name) throw new Error("升级目标身份不匹配");
-        await checkManaged(directory, old.files);
+        await checkManaged(directory, old.files, "replace");
       } else if ((await readdir(directory)).length !== 0) throw new Error("首装目标目录必须为空");
     } else if (upgrade) throw new Error("升级目标不存在");
     if (site && identity.kind === "app") await prepareSite(stage, directory, upgrade, site);
@@ -257,10 +262,10 @@ export async function installTree(stage: string, directory: string, identity: In
     } else await mkdir(next);
     // 不跟随链接合并目录；前面的冲突检查阻止覆盖现场文件。
     await cp(stage, next, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
-    const manifest: Manifest = { format: 1, identity, ...deliveryTarget, files };
+    const manifest: Manifest = { ...target, identity, files };
     await writeFile(path.join(next, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
-    await checkManaged(next, files);
-    if (old) await checkManaged(directory, old.files);
+    await checkManaged(next, files, "run");
+    if (old) await checkManaged(directory, old.files, "replace");
     else if (present && (await readdir(directory)).length !== 0) throw new Error("首装目标目录必须为空");
     if (present) { await rename(directory, previous); state = "previous-moved"; }
     try { await rename(next, directory); } catch (cause) {

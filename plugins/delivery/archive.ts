@@ -4,22 +4,15 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:p
 import { gzipSync, gunzipSync } from "node:zlib";
 import { object } from "../../src/model.ts";
 import { isDeviceName } from "../../src/package-name.ts";
+import { deliveryTarget, portableFile, readTarget, type Target } from "./targets.ts";
 
 export type Identity = { kind: "jr" | "app"; name: string; version: string };
 type Entry = { path: string; mode: number } & (
   { type: "dir" } | { type: "file"; data: string; sha256: string } | { type: "link"; data: string }
 );
-type Payload = { format: 1; identity: Identity; platform: string; node: string; entries: Entry[] };
-export const deliveryTarget = { platform: process.platform + "-" + process.arch, node: "24.18.0" };
+type Payload = Target & { identity: Identity; entries: Entry[] };
 const marker = Buffer.from("Ci8qIEpSLURFTElWRVJZLUFSQ0hJVkUtMQo=", "base64").toString("utf8");
 const digest = (bytes: Buffer) => hash("sha256", bytes);
-export function checkDeliveryNode(): void {
-  const [major, minor] = process.versions.node.split(".").map(Number);
-  const [requiredMajor, requiredMinor] = deliveryTarget.node.split(".").map(Number);
-  if (major < requiredMajor || (major === requiredMajor && minor < requiredMinor)) {
-    throw new Error("交付安装需要 Node.js >=" + deliveryTarget.node);
-  }
-}
 export function deliveryPathKey(path: string): string {
   return path.toLowerCase();
 }
@@ -60,7 +53,7 @@ function checkRequired(identity: Identity, entries: Map<string, Entry>) {
   }
 }
 
-export async function writeArchive(installer: string, tree: string, output: string, identity: Identity): Promise<void> {
+export async function writeArchive(installer: string, tree: string, output: string, identity: Identity, portable = false): Promise<void> {
   if (!validIdentity(identity)) throw new Error("归档身份无效");
   const root = await realpath(tree);
   const entries = new Map<string, Entry>();
@@ -74,8 +67,10 @@ export async function writeArchive(installer: string, tree: string, output: stri
       if (info.isDirectory()) { entries.set(key, { path, type: "dir", mode }); await visit(file, path); }
       else if (info.isFile()) {
         const bytes = await readFile(file);
+        portable &&= portableFile(path, bytes);
         entries.set(key, { path, type: "file", mode, data: bytes.toString("base64"), sha256: digest(bytes) });
       } else if (info.isSymbolicLink()) {
+        portable = false;
         const target = await readlink(file);
         if (!deliveryLink(root, file, target)) throw new Error("归档链接越界或无效：" + path);
         await resolveDeliveryLink(root, path);
@@ -85,7 +80,7 @@ export async function writeArchive(installer: string, tree: string, output: stri
   }
   await visit(root, "");
   checkRequired(identity, entries);
-  const payload: Payload = { format: 1, identity, ...deliveryTarget, entries: [...entries.values()] };
+  const payload: Payload = { ...deliveryTarget(portable), identity, entries: [...entries.values()] };
   const compressed = gzipSync(Buffer.from(JSON.stringify(payload)));
   const prefix = await readFile(installer, "utf8");
   if (prefix.includes(marker)) throw new Error("安装入口已包含归档");
@@ -109,7 +104,7 @@ function readEntry(value: unknown, stage: string): Entry {
 }
 
 /** 将制品展开到调用方独占的空 stage。失败时调用方丢弃 stage。 */
-export async function extractArchive(file: string, stage: string): Promise<Identity> {
+export async function extractDelivery(file: string, stage: string) {
   const bytes = await readFile(file, "utf8");
   const pos = bytes.lastIndexOf(marker);
   if (pos < 0) throw new Error("不是 JR 交付包");
@@ -120,14 +115,13 @@ export async function extractArchive(file: string, stage: string): Promise<Ident
   let payload: unknown;
   try { payload = JSON.parse(gunzipSync(compressed).toString("utf8")); }
   catch { throw new Error("归档压缩数据损坏"); }
-  if (!object(payload) || payload.format !== 1 || !validIdentity(payload.identity) || !Array.isArray(payload.entries)) throw new Error("归档清单无效");
-  if (payload.platform !== deliveryTarget.platform) throw new Error("归档平台不匹配：" + payload.platform);
-  if (payload.node !== deliveryTarget.node) throw new Error("归档 Node.js 版本要求无效");
-  checkDeliveryNode();
+  if (!object(payload) || !validIdentity(payload.identity) || !Array.isArray(payload.entries)) throw new Error("归档清单无效");
+  const target = readTarget(payload, "归档");
   const entries = new Map<string, Entry>();
   const rawEntries: unknown[] = payload.entries;
   for (const value of rawEntries) {
     const entry = readEntry(value, stage);
+    if (target.format === 2 && entry.type === "link") throw new Error("通用归档不能包含链接：" + entry.path);
     const key = deliveryPathKey(entry.path);
     if (entries.has(key)) throw new Error("归档路径重复：" + entry.path);
     entries.set(key, entry);
@@ -152,6 +146,7 @@ export async function extractArchive(file: string, stage: string): Promise<Ident
     const path = join(root, entry.path);
     const data = Buffer.from(entry.data, "base64");
     if (data.toString("base64") !== entry.data || digest(data) !== entry.sha256) throw new Error("归档文件摘要不符：" + entry.path);
+    if (target.format === 2 && !portableFile(entry.path, data)) throw new Error("通用归档包含受限文件：" + entry.path);
     await writeFile(path, data, { mode: 0o600, flag: "wx" });
     await chmod(path, entry.mode);
   }
@@ -159,5 +154,10 @@ export async function extractArchive(file: string, stage: string): Promise<Ident
   for (const entry of links) await symlink(entry.data, join(root, entry.path));
   for (const entry of links) await resolveDeliveryLink(root, entry.path);
   for (const entry of directories.reverse()) await chmod(join(root, entry.path), entry.mode);
-  return payload.identity;
+  return { identity: payload.identity, target };
+}
+
+// 仅展开制品的调用方仍取得原来的身份对象。
+export async function extractArchive(file: string, stage: string): Promise<Identity> {
+  return (await extractDelivery(file, stage)).identity;
 }

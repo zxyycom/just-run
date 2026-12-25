@@ -51,7 +51,7 @@ export function checkActive(signal?: AbortSignal) {
 }
 
 async function mediaRoot() {
-  const directory = systemOneSettings(["mediaRoot"]).mediaRoot;
+  const { mediaRoot: directory } = systemOneSettings().read("mediaRoot");
   if (!directory || !isAbsolute(directory)) throw new Error("请将 mediaRoot 设置或 SYSTEM_ONE_MEDIA_ROOT 设为素材目录的绝对路径");
   try {
     return await realpath(directory);

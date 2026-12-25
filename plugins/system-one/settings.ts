@@ -8,9 +8,14 @@ type Field = keyof typeof declaration.fields;
 type StaticField = Exclude<Field, "via" | "refresh">;
 const resultVia = new RegExp(decisionResult.properties.via.pattern);
 
-// 同步调用只读取自身所需字段，不等待或启动动态回调来源。
-export function systemOneSettings<T extends StaticField>(fields: T[]) {
-  return createSettings(declaration).resolveSync(fields).values as Partial<Record<T, string>>;
+// 同一次业务操作可以分步选取静态字段，复用声明的编译结果。
+export function systemOneSettings() {
+  const settings = createSettings(declaration);
+  return {
+    read<T extends StaticField>(...fields: T[]) {
+      return settings.resolveSync(fields).values as Partial<Record<T, string>>;
+    },
+  };
 }
 
 export async function defaultCallback(field: "via" | "refresh", signal: AbortSignal) {

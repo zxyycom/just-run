@@ -77,7 +77,18 @@ test("静态设置只取所需字段，不启动无关的动态默认通道", as
   assert.partialDeepStrictEqual(models({ model: "google/gemini-decision-2" }), {
     model: "google/gemini-decision-2",
   });
-  const settings = createSettings(declaration, { home: dir, jrHome: join(dir, "jr-home"), cwd: dir, env: {} });
-  assert.equal(settings.resolveSync(["metricsDisabled"]).values.metricsDisabled, "1");
-  await assert.rejects(settings.resolve("via"));
+});
+
+test("停记和显式统计目标都不依赖本机数据库路径", async t => {
+  const { dir } = await offline(t);
+  delete process.env.SYSTEM_ONE_METRICS_DB;
+  const base = join(dir, ".config/jr/settings/@just-run/system-one/settings.jr");
+  await mkdir(base, { recursive: true });
+  await writeFile(join(base, "database.yaml"), JSON.stringify({ provides: ["metricsDb"], run: { "$missing": {} } }));
+  const custom = async () => {};
+  assert.throws(() => observer(), /异步/);
+  assert.equal(typeof observer(custom), "function");
+  process.env.SYSTEM_ONE_METRICS_DISABLED = "1";
+  assert.equal(observer(), undefined);
+  assert.equal(observer(custom), undefined);
 });

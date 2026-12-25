@@ -4,11 +4,6 @@ import { isAbsolute } from "node:path";
 import { systemOneSettings } from "./settings.ts";
 import type { Observer } from "./src/action.ts";
 
-function settings() {
-  const { metricsDb, metricsDisabled } = systemOneSettings(["metricsDb", "metricsDisabled"]);
-  return { database: metricsDb?.trim() || null, disabled: metricsDisabled === "1" };
-}
-
 // 与 Metrics 的本机路径约束一致，但查询与选择观察目标时不访问文件系统。
 function validDatabase(file: string | null): file is string {
   return file !== null && !file.includes("\0")
@@ -16,8 +11,9 @@ function validDatabase(file: string | null): file is string {
 }
 
 export function location() {
-  const { database, disabled } = settings();
-  return { database, table: "system_one_requests", enabled: !disabled && validDatabase(database) };
+  const { metricsDb, metricsDisabled } = systemOneSettings().read("metricsDb", "metricsDisabled");
+  const database = metricsDb?.trim() || null;
+  return { database, table: "system_one_requests", enabled: metricsDisabled !== "1" && validDatabase(database) };
 }
 
 // 源码入口和 JR 独立制品同在项目根目录，资源使用相同的相对路径。
@@ -32,9 +28,10 @@ let sql: ReturnType<typeof statements> | undefined;
 
 // 停记优先。项目的显式回调替代本机记录，两个目标不会互为重试路径。
 export function observer(custom?: Observer): Observer | undefined {
-  const { database, disabled } = settings();
-  if (disabled) return;
+  const settings = systemOneSettings();
+  if (settings.read("metricsDisabled").metricsDisabled === "1") return;
   if (custom) return custom;
+  const database = settings.read("metricsDb").metricsDb?.trim() || null;
   if (!validDatabase(database)) return;
   return async attempt => {
     const { writeMetrics } = await import("@just-run/metrics");

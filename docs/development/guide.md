@@ -97,7 +97,7 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 
 ## 独立构建 Just Run
 
-准备正式版本、核对联动组件及生成候选附件见[JR 云端发行](releasing.md)。下面的命令只生成构建目录和本地发行源。
+要生成可直接试装的 ZIP 和离线包，见[本机复验候选](releasing.md#本机复验候选)。只需构建目录或本地发行源时，用下面的命令。
 
 按[源码运行说明](#从本仓运行)准备依赖，用 `bun run build` 构建到默认的 `dist/`。要保留现有输出，改用新目录：
 
@@ -107,7 +107,7 @@ bun run just-run publish ./jr-out ./jr-feed
 ```
 
 - 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独运行 JR 并读取内嵌 Skill。源码和独立文件都默认启动 `jr`；用 `JR_INVOKED_AS=global-jr` 选择全局入口。Windows 示例见[验证两个命令链接](build.md#验证两个命令链接)。
-- 需要完整发行版时，保留整个输出目录供第二步生成本地发行源。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。正式发布前用干净检出构建，确认[随版说明](guides.md#准备随版资料)引用的源码提交可访问。
+- 需要完整发行版时，保留整个输出目录供第二步生成本地发行源。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。
 - [可选项目](../../plugins/README.md#可选项目)按各自说明接入。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)单独打包。
 
 ## 核对工作量与性能

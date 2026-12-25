@@ -25,6 +25,33 @@
 - **交付子项目**：包内相对清单引用按完整子项目交付。挂载其源码片段时还会检查片段的目标；需要转换片段目标时，改挂子项目的公开命令树，或使用 Node 可直接加载的模块。
 - **选内联库**：`packages` 按 `dependencies` 或 `optionalDependencies` 中的包名指定 `inline` 或 `external`。内联库从制品的外部依赖中移除；`{package: 包名}` 的 JR 项目引用须外置。如果内联会改变库的外部导入位置或 `require.resolve()` 的路径，保留该库为外部依赖。
 
+## 临时指定版本与跟随依赖
+
+用[随版构建动作](build.md#在请求中选择构建目标)制包时，分别选择要改变的版本：
+
+- `version` 指定根插件的精确试版号。包内 `package.json`、根 `jr.yaml`、根资源生成动作、默认文件名和返回版本一起采用它。子项目各自定版。省略时，包版本按作者的 `package.json`，JR 版本按清单解析。
+- `dependencies` 按 `dependencies` 或 `optionalDependencies` 中的直接包名指定精确版本。即使是 `link:` 来源，也须先在作者项目安装同名同版的包（含构建标识）；缺包或版本不符时制包失败。外置依赖在包内改为该精确版本，内联库仍从运行依赖中移除。
+
+这两个参数只影响本次交付副本。要更新源码声明，用[版本动作](versions.md)；其中的 `dependencies` 按包名列出待改的文件。
+
+例如，只固定依赖、保留插件版本。在已绑定 `builder` 的工具项目中，将[笔记示例](../../examples/command-tree/jr.yaml)所在目录复制为 `./plugin`，再创建两个文件：
+
+- `lib/package.json`：`{"name":"demo-lib","version":"1.3.0"}`。
+- `plugin/package.json`：`{"name":"notebook","version":"1.0.0","dependencies":{"demo-lib":"link:../lib"}}`。
+
+在 `plugin/` 执行 `pnpm install --offline --ignore-scripts` 建立本地依赖链接。回到工具项目，将以下请求保存为 `pack-notes.yaml`，执行 `global-jr run pack-notes.yaml`：
+
+```yaml
+run:
+  $builder.build:
+    target: pack
+    project: ./plugin
+    out: ./notebook.tgz
+    dependencies: {demo-lib: "1.3.0"}
+```
+
+用 `tar -xOf ./notebook.tgz package/package.json` 核对 `version` 仍为 `1.0.0`、`dependencies.demo-lib` 为 `1.3.0`。此例只核对包声明；实际交付时使用方还需能取得该精确版本。
+
 ## 打包与验收
 
 1. 在受信的作者目录[恢复依赖](../installation/dependencies.md#恢复已有依赖)，再执行 `global-jr pack ../tool.tgz`。省略输出路径时写入 `dist/`，返回的 `file` 是压缩包路径。已有同名包时另选新路径。
@@ -32,21 +59,3 @@
 3. 在没有作者目录的环境复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../../examples/plugin-package.md#从源码联调到插件包)。
 
 要区分原包导出名和挂载后的命令名，用[依赖别名和命令路径](../../plugins/README.md#区分提供方和使用方)分别查询。
-
-### 临时指定版本与跟随依赖
-
-在请求中调用 `builder.build` 的 `target: pack` 时，传精确的 `version` 可让包内 `package.json`、根 `jr.yaml`、根资源生成动作、默认输出文件名和返回的版本使用同一试版号。不改写源码，也不联动包内子项目。省略 `version` 时，包版本取自 `package.json`，JR 版本仍按清单解析。
-
-`dependencies` 只覆盖已声明的 `dependencies` 或 `optionalDependencies`。制包核对作者目录中已安装的直接依赖包名和完整版本（含 `+` 后的构建标识），即使是 `link:` 依赖也必须匹配。未安装或不匹配时不生成插件包。外置包的运行依赖改为指定的精确版本；内联包仍从制品运行依赖中移除。此操作不安装依赖，也不更新源码声明或锁文件。
-
-例如，[版本核对示例](versions.md#普通项目示例)中的插件要跟随已安装的 `demo-lib@1.3.0` 并保留插件独立版本，可在同一工具项目中运行以下请求。注意这里的映射值是**精确版本**，而 `builder.version` 的同名字段接收文件路径数组。
-
-```yaml
-run:
-  $builder.build:
-    target: pack
-    project: ./demo/plugin
-    dependencies: {demo-lib: "1.3.0"}
-```
-
-示例插件还须按本页准备公开入口和包内文件。核对解包后 `package.json` 的 `version` 仍为 `0.4.0`，`dependencies.demo-lib` 为 `1.3.0`。

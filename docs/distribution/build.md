@@ -61,9 +61,9 @@ global-jr plugin info notebook.notes --project ../app --path "title format"
 
 ## 在请求中选择构建目标
 
-将[随版构建插件](../../plugins/README.md#组合随版工具动作)绑定为 `builder`。可先用 [`builder.version`](versions.md) 核对项目版本，构建后用 [`builder.publish` 或 `builder.checksums`](#准备本地发行源和附件) 交付结果。动作直接使用默认实现，不分派目标项目的同名作者命令。
+将[随版构建插件](../../plugins/README.md#组合随版工具动作)绑定为 `builder`。请求可先[核对项目版本](versions.md)，再用 `builder.build` 生成制品，最后[准备发行源或校验附件](#准备本地发行源和附件)。构建和发布动作直接使用默认实现，跳过目标项目的同名作者请求。
 
-例如准备 Bun，把[笔记示例](../../examples/command-tree/jr.yaml)复制到工具项目下的 `./notebook`。在工具项目中保存以下请求为 `build-notes.yaml`，执行 `global-jr run build-notes.yaml`：
+例如准备 Bun，将[笔记示例](../../examples/command-tree/jr.yaml)所在的整个目录复制为工具项目下的 `./notebook`。在工具项目中保存以下请求为 `build-notes.yaml`，执行 `global-jr run build-notes.yaml`：
 
 ```yaml
 run:
@@ -80,18 +80,22 @@ run:
 | `target` | 必填 | 可选与作用 |
 | --- | --- | --- |
 | `build`（默认） | `project` | `out` 为目录；`entries` 选入口，[`bindings`](composition.md#选择可选回调的交付方式) 按 JR 别名控制交付；`packages` 按直接 Node 包名指定 `inline`，要求制品实际编入该包的模块 |
-| `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；`dependencies` 指定已声明运行依赖的精确版本 |
+| `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；[`dependencies`](package.md#临时指定版本与跟随依赖) 按直接运行依赖名指定精确版本 |
 | `bundle` | `out` 文件、`jr` 完整构建目录 | 打包应用时另填 `project`；可用相对项目根的 `config` 和 [`bindings`](../installation/directory.md#准备生产依赖) 指定服务配置和核对依赖 |
 
 `entries` 按 `cli` 和 `actions` 的公开名选择；传入后只导出点名的入口，省略整个字段则用全部入口。
 
-试版时，`build` 和 `pack` 可传精确的 `version`，例如 `1.1.0-rc.1`。它只对本次制品和资源生成生效，不回写源码。制包时若同时指定 `dependencies`，先确保[实际安装的依赖](package.md)与指定版本一致。`bundle` 按已有制品和项目锁打包。
+试构建时，`build` 和 `pack` 可传精确的 `version`，例如 `1.1.0-rc.1`，只覆盖本次根项目的制品和资源生成版本，不回写源码。`bundle` 使用已有制品和项目锁。
 
 成功返回 `target` 和 `path`（独立构建目录或打包文件），供下一步直接使用。独立构建还返回相对目录的 `files`、`resources`，以及实际交付的 `entries`、`bindings` 和 `packages`。失败抛异常。
 
 ## 准备本地发行源和附件
 
-接着上面的笔记项目，完成构建后，在工具项目中保存并运行另一份请求：
+完成[笔记项目构建](#在请求中选择构建目标)后，按交付方式选择请求。在工具项目根目录保存并运行，以下相对路径均从该目录解析。
+
+### 写入本地发行源
+
+保存为 `publish-notes.yaml`，执行 `global-jr run publish-notes.yaml`：
 
 ```yaml
 run:
@@ -101,9 +105,11 @@ run:
     feed: ./notes-feed
 ```
 
-`dir` 和 `feed` 相对调用目录，省略时分别使用作者项目下的 `dist/` 和 `feed/`。若构建时传了临时版本，在这里传相同的 `version`。动作按[本地发布规则](#构建与发布)核对记录和文件，返回 `name`、`version` 和 `manifest`。同一发行源内不能重发同版。
+核对结果中的 `name` 为 `notebook`、`version` 为 `1.0.0`、`manifest` 指向 `notes-feed/jr.yaml`。若构建时指定了临时版本，这里也要传相同的 `version`。省略 `dir` 或 `feed` 时分别使用作者项目下的 `dist/` 或 `feed/`。校验、同版冲突和交付范围见[构建与发布](#构建与发布)。
 
-如果只想分发独立命令，可单独生成校验清单：
+### 生成和复核附件摘要
+
+只交付独立命令时，将以下请求保存为 `notes-sums.yaml`，执行 `global-jr run notes-sums.yaml`：
 
 ```yaml
 run:
@@ -112,4 +118,8 @@ run:
     files: [notes.mjs]
 ```
 
-在 `dir` 内新建 `SHA256SUMS.txt`，返回清单路径 `path` 和摘要映射 `digests`。只处理点名的同目录普通制品文件，按文件名排序，不覆盖已有清单。交付前用同一组参数加 `verify: true`，核对清单是否仍与所选附件完全一致。校验成功后即可交给项目自己的发布流程。
+动作按文件名排序，在已有目录 `dir` 中新建 `SHA256SUMS.txt`，返回清单路径 `path` 和摘要映射 `digests`。已有清单时创建失败。交付前在 `files` 同级加 `verify: true` 再运行，按相同附件集合重算并逐字核对清单；缺件、换件或清单不符均报错。
+
+`files` 至少列出一个同目录普通文件的名称。名称可用字母、数字、`_`、`.`、`@`、`+`、`-` 和内部空格，不能以点结尾或使用设备保留名。忽略大小写后须互不重复，且不能选中 `SHA256SUMS.txt` 本身。
+
+要单独核对上面发行源的顶层清单，改用 `dir: ./notes-feed` 和 `files: [jr.yaml]`。生成后加 `verify: true` 复验。结果只覆盖 `jr.yaml` 的字节；要连同版本目录一起校验，可先将整个发行源打成一个归档，再对该归档生成摘要。

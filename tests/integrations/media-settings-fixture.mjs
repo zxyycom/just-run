@@ -6,12 +6,12 @@ import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { Writable } from "node:stream";
-import { tracks } from "../../plugins/audio-kit/actions.mjs";
-import { board, measure } from "../../plugins/image-kit/actions.mjs";
+import { tracks } from "../../plugins/extensions/audio-kit/actions.mjs";
+import { board, measure } from "../../plugins/extensions/image-kit/actions.mjs";
 import { pythonBinding } from "../../plugins/native-process/index.ts";
-import { create, open, read } from "../../plugins/pick-board/actions.mjs";
-import plot from "../../plugins/plot-kit/plot.mjs";
-import { frames } from "../../plugins/video-kit/actions.mjs";
+import { create, open, read } from "../../plugins/extensions/pick-board/actions.mjs";
+import plot from "../../plugins/extensions/plot-kit/plot.mjs";
+import { frames } from "../../plugins/extensions/video-kit/actions.mjs";
 
 const [scenario, lab] = process.argv.slice(2);
 assert.ok(lab && isAbsolute(lab), "需要测试创建的临时目录");

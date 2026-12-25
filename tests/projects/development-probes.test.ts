@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { object, type Json } from "../../plugins/contracts/model.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
-import { measureRuns, withWorkspace } from "../../plugins/development-probes/index.ts";
+import { measureRuns, withWorkspace } from "../../plugins/extensions/development-probes/index.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { loadProject } from "../../plugins/project/loader.ts";
@@ -13,7 +13,7 @@ import { projectWorkspace } from "../support/workspace.ts";
 test("独立构建的 probes 交给另一个 JR 项目调用", async t => {
   const { file, put } = await projectWorkspace(t);
   const source = file("source");
-  await cp(resolve(import.meta.dirname, "../../plugins/development-probes"), source, { recursive: true });
+  await cp(resolve(import.meta.dirname, "../../plugins/extensions/development-probes"), source, { recursive: true });
   const installed = await manageProject("install", { target: source });
   assert("projects" in installed);
   await rename(source, file("offline"));

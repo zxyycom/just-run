@@ -9,7 +9,7 @@ import { pythonBinding, type PythonAction } from "../../plugins/native-process/i
 import type { Json } from "../../plugins/contracts/model.ts";
 
 const root = join(import.meta.dirname, "../..");
-const kit = join(root, "plugins/image-kit");
+const kit = join(root, "plugins/extensions/image-kit");
 
 test("媒体管道按字节限长，文档字段只作为数据交给选定的进程", async () => {
   const { measure } = await import(pathToFileURL(join(kit, "actions.mjs")).href);

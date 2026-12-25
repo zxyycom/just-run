@@ -32,9 +32,9 @@ plugins:
       /checksums: {}
       /verify: {}
   declarations: {module: ./plugins/declarations/jr.yaml, dev: true}
-  documentReview: {module: ./plugins/document-review/jr.yaml, dev: true}
-  projectReview: {module: ./plugins/project-review/jr.yaml, dev: true}
-  probes: {module: ./plugins/development-probes/jr.yaml, dev: true}
+  documentReview: {module: ./plugins/extensions/document-review/jr.yaml, dev: true}
+  projectReview: {module: ./plugins/extensions/project-review/jr.yaml, dev: true}
+  probes: {module: ./plugins/extensions/development-probes/jr.yaml, dev: true}
   benchmark: {module: ./benchmarks/jr.yaml, dev: true}
   docsRunner:
     module: ./scripts/docs.ts#run

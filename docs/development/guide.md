@@ -30,13 +30,13 @@ bun run just-run run --help
 在主线环境上按 `plugins/` 下的目录名追加插件。先阅读受信源码中的开发脚本，例如：
 
 ```sh
-bun run setup:plugin system-one
-bun run gate --plugin system-one
+bun run setup:plugin extensions/system-one
+bun run gate --plugin extensions/system-one
 ```
 
 插件声明了包依赖时须提供锁。`setup:plugin` 先运行插件的 `setup:dev` 脚本（如有），再按该锁安装。
 
-System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它为[源码工作区](../../plugins/system-one/pnpm-workspace.yaml)准备两项本地依赖：review 示例直接使用 Magpie，统计功能可选用 Metrics。消费项目按发布包声明的版本解析依赖。
+System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要 tar。它为[源码工作区](../../plugins/extensions/system-one/pnpm-workspace.yaml)准备两项本地依赖：review 示例直接使用 Magpie，统计功能可选用 Metrics。消费项目按发布包声明的版本解析依赖。
 
 `gate --plugin` 在主线检查之外追加该插件的类型检查及目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。
 
@@ -103,7 +103,7 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 
 ### 按职责定位实现
 
-审阅一项能力时，从它自己的清单开始，按[报告字段](../../plugins/project-review/README.md#读报告)区分依赖发生的阶段。
+审阅一项能力时，从它自己的清单开始，按[报告字段](../../plugins/extensions/project-review/README.md#读报告)区分依赖发生的阶段。
 目录外引用是线索，独立交付仍须在隔离目录中复跑。
 
 - [动作契约](../../plugins/contracts/package.json)定义数据、绑定、命令签名和校验。[DSL](../../plugins/dsl/package.json)解析和展开请求。

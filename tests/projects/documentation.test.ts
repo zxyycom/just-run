@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inspectPage, review } from "../../plugins/document-review/review.ts";
+import { inspectPage, review } from "../../plugins/extensions/document-review/review.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const limits = { characters: 8000, lines: 200, section: 40, line: 120, paragraph: 160 };
@@ -63,7 +63,7 @@ test("文档审阅插件可从隔离发行源安装并由另一个项目调用",
   const { artifact } = await import("../../plugins/build/artifact.ts");
   const { publishFeed } = await import("../../plugins/build/release.ts");
   const { file, put, home } = await projectWorkspace(t);
-  const source = join(import.meta.dirname, "../../plugins/document-review");
+  const source = join(import.meta.dirname, "../../plugins/extensions/document-review");
   await cp(source, file("author"), { recursive: true });
   await mkdir(file("app"));
   await artifact({ project: file("author"), out: file("built") });

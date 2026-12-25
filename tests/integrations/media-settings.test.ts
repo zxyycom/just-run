@@ -26,7 +26,7 @@ test("复用会话装配不读 Settings，显式解释器跳过默认解析", ()
 test("四个随包 Python 适配器与源一致", () => {
   const canonical = readFileSync(join(root, "plugins/native-process/python.mjs"));
   for (const kit of ["image-kit", "video-kit", "audio-kit", "plot-kit"]) {
-    assert(readFileSync(join(root, "plugins", kit, "python.mjs")).equals(canonical), kit);
+    assert(readFileSync(join(root, "plugins", "extensions", kit, "python.mjs")).equals(canonical), kit);
   }
 });
 

@@ -14,6 +14,6 @@
 
 ## 结论与去向
 
-原先考虑把清理日期作为出链前提，但这会让长期存储的使用方为正常分享额外配置清理规则。`configure-object-store-limits` 按[出链决策](../decisions/261224-separate-link-ttl-from-object-expiry.md)让 `share` 和 `url` 支持[按次选择时长](../../../plugins/object-store/README.md#选择命令)，日期未知时允许出链。
+原先考虑把清理日期作为出链前提，但这会让长期存储的使用方为正常分享额外配置清理规则。`configure-object-store-limits` 按[出链决策](../decisions/261224-separate-link-ttl-from-object-expiry.md)让 `share` 和 `url` 支持[按次选择时长](../../../plugins/extensions/object-store/README.md#选择命令)，日期未知时允许出链。
 
-例如，同一回执在确认有效、远端未给清理日期时，省略 TTL 按内置默认值 15 分钟出链；已知只剩 40 分钟时，在部署策略允许的前提下，5 分钟可以签，2 小时应拒绝。[确认索引](../../../plugins/object-store/confirm.ts)分开保存确认期限和清理期限，旧索引记录按未命中重新确认。验证见[对象存储联验](../../testing/integrations.md#私有-r2-对象存储)；[直接取回](261224-object-retrieval.md)按本次读取和内容校验判断成功。
+例如，同一回执在确认有效、远端未给清理日期时，省略 TTL 按内置默认值 15 分钟出链；已知只剩 40 分钟时，在部署策略允许的前提下，5 分钟可以签，2 小时应拒绝。[确认索引](../../../plugins/extensions/object-store/confirm.ts)分开保存确认期限和清理期限，旧索引记录按未命中重新确认。验证见[对象存储联验](../../testing/integrations.md#私有-r2-对象存储)；[直接取回](261224-object-retrieval.md)按本次读取和内容校验判断成功。

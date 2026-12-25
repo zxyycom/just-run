@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { prepareObjects } from "../../plugins/object-store/objects.ts";
-import { localPaths } from "../../plugins/object-store/originals.ts";
-import type { Credentials } from "../../plugins/object-store/r2.ts";
-import { destination } from "../../plugins/object-store/settings.ts";
+import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";
+import { localPaths } from "../../plugins/extensions/object-store/originals.ts";
+import type { Credentials } from "../../plugins/extensions/object-store/r2.ts";
+import { destination } from "../../plugins/extensions/object-store/settings.ts";
 import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
 
 test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
@@ -135,7 +135,7 @@ test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
     await writeFile(settingsFile, "[");
     t.after(() => writeFile(settingsFile, JSON.stringify(settingsData)));
     t.mock.property(process, "env", { ...base, ...credentials, PATH: "" });
-    const { createObjectStore }: typeof import("../../plugins/object-store/access.ts") =
+    const { createObjectStore }: typeof import("../../plugins/extensions/object-store/access.ts") =
       await import(pathToFileURL(join(dest, "access.mjs")).href);
     const options = {
       account: binding.OBJECT_STORE_ACCOUNT, bucket: "fixture", prefix: "files", scope: "one",

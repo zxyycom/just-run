@@ -4,14 +4,14 @@ import { mkdtempDisposable, readFile, unlink, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openIndex, objectKey } from "../../plugins/object-store/confirm.ts";
-import { checkBatch, localBatch, localPaths, type Original } from "../../plugins/object-store/originals.ts";
-import { mediaType } from "../../plugins/object-store/media.ts";
-import { references, type ObjectRef } from "../../plugins/object-store/references.ts";
-import { prepareObjects, verifyReferences } from "../../plugins/object-store/objects.ts";
-import { MissingObjectError, storage, type Store } from "../../plugins/object-store/r2.ts";
-import { destination } from "../../plugins/object-store/settings.ts";
-import { confirmedLinks, readLinks } from "../../plugins/object-store/access.ts";
+import { openIndex, objectKey } from "../../plugins/extensions/object-store/confirm.ts";
+import { checkBatch, localBatch, localPaths, type Original } from "../../plugins/extensions/object-store/originals.ts";
+import { mediaType } from "../../plugins/extensions/object-store/media.ts";
+import { references, type ObjectRef } from "../../plugins/extensions/object-store/references.ts";
+import { prepareObjects, verifyReferences } from "../../plugins/extensions/object-store/objects.ts";
+import { MissingObjectError, storage, type Store } from "../../plugins/extensions/object-store/r2.ts";
+import { destination } from "../../plugins/extensions/object-store/settings.ts";
+import { confirmedLinks, readLinks } from "../../plugins/extensions/object-store/access.ts";
 import { binding, expires, jpeg } from "./object-store-fixture.ts";
 
 const config = { ...destination(binding), file: ":memory:" };

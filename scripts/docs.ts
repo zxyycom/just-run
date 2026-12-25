@@ -1,7 +1,7 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
 import { isStringArray, object, type Context, type Json } from "../plugins/contracts/model.ts";
-import type { ReviewResult } from "../plugins/document-review/review.ts";
+import type { ReviewResult } from "../plugins/extensions/document-review/review.ts";
 import type { Documentation } from "../plugins/declarations/documentation.ts";
 
 // build 可以是源码项目名；入口发现和页面检查都只排除生成物、外部依赖和本地状态。

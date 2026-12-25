@@ -8,7 +8,7 @@ import test from "node:test";
 import { object } from "../../plugins/contracts/model.ts";
 
 const root = join(import.meta.dirname, "../..");
-const kit = join(root, "plugins/image-kit");
+const kit = join(root, "plugins/extensions/image-kit");
 
 await test("同一份取色请求：CLI 的 - 相对调用目录，文件相对文档目录", () => {
   using lab = mkdtempDisposableSync(join(tmpdir(), "jr caller-"));

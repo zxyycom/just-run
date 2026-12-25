@@ -19,7 +19,7 @@ relations: []
 
 ## 背景
 
-例如，[Image Kit](../../../plugins/image-kit/README.md) 和 [Video Kit](../../../plugins/video-kit/README.md) 可以共用 Python 解释器，某个插件也可能需要独立的 Python 环境。反过来，两个插件即使都有 `quality` 字段，也可能采用不同的量表。字段同名不足以判断能否共用。
+例如，[Image Kit](../../../plugins/extensions/image-kit/README.md) 和 [Video Kit](../../../plugins/extensions/video-kit/README.md) 可以共用 Python 解释器，某个插件也可能需要独立的 Python 环境。反过来，两个插件即使都有 `quality` 字段，也可能采用不同的量表。字段同名不足以判断能否共用。
 
 ## 决策
 

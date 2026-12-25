@@ -10,10 +10,10 @@
 
 | 对象 | 验证入口与观察点 |
 | --- | --- |
-| [Mihomo](../../plugins/mihomo/README.md) | `bun run gate --plugin mihomo` 检查只读摘要、观测与测量边界；另用 [`node plugins/mihomo/test/mihomo.integration.ts`](../../plugins/mihomo/test/mihomo.integration.ts) 验证同包的 JR 入口及 Node 导入和类型，需 Bun、pnpm 11.9.0 和 tar。 |
-| [Magpie](../../plugins/magpie/README.md) | `bun run gate --plugin magpie` 检查发现、账户选择、缓存命中后目标变动和不重放。 |
-| [System One](../../plugins/system-one/README.md) | `bun run gate --plugin system-one` 检查预检、替换通道与统计故障。制品用下述消费联验复跑，或按[离线组合示例](../../plugins/system-one/examples/system-one-composition.md)手动接入。 |
-| [Metrics](../../plugins/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` 验证缺库、锁冲突和事务清理。 |
+| [Mihomo](../../plugins/extensions/mihomo/README.md) | `bun run gate --plugin extensions/mihomo` 检查只读摘要、观测与测量边界；另用 [`node plugins/extensions/mihomo/test/mihomo.integration.ts`](../../plugins/extensions/mihomo/test/mihomo.integration.ts) 验证同包的 JR 入口及 Node 导入和类型，需 Bun、pnpm 11.9.0 和 tar。 |
+| [Magpie](../../plugins/extensions/magpie/README.md) | `bun run gate --plugin extensions/magpie` 检查发现、账户选择、缓存命中后目标变动和不重放。 |
+| [System One](../../plugins/extensions/system-one/README.md) | `bun run gate --plugin extensions/system-one` 检查预检、替换通道与统计故障。制品用下述消费联验复跑，或按[离线组合示例](../../plugins/extensions/system-one/examples/system-one-composition.md)手动接入。 |
+| [Metrics](../../plugins/extensions/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` 验证缺库、锁冲突和事务清理。 |
 
 验证[可选包交付](../installation/directory.md#准备生产依赖)时，准备 pnpm 11.9.0 和 tar，再运行 [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts)。此脚本使用本地合成包对照必需和可选依赖，无需完整 JR 构建。
 
@@ -21,7 +21,7 @@
 
 先按[开发指南](../development/guide.md#维护独立插件)准备 System One 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。确保 PATH 中有 Bun、pnpm 11.9.0 和 tar，分别用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向预热的存储和元数据缓存副本。
 
-运行 [`node plugins/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/system-one/test/consumer.integration.ts)，分开核对：
+运行 [`node plugins/extensions/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/extensions/system-one/test/consumer.integration.ts)，分开核对：
 
 - **独立包**：在单独的消费项目中从 Magpie 包导入 `/native`。
 - **安装结果**：打包时省略可选的 Metrics，移开作者目录后离线安装。System One 项目中既没有 Metrics，也没有 Magpie。挂载的 `models` 返回本地型号详情，`schema` 包含 `account`。
@@ -67,5 +67,5 @@
   - 核验后替换原件 B，应仍只 PUT 两次且复查、出链保持原顺序；用收到的 PUT 字节服务 GET，取回的 B 应匹配原摘要。
   - 每 5 ms 采样（含同进程模拟接收端），大批次相对小批次的 RSS 峰值差和外部内存峰值差分别小于 128 MiB。
   - 只统计上传快照的逻辑大小，在首个 HEAD 到达时补采样；大批次快照峰值不超过 200 MiB，准备结束后快照目录须为空。
-- **JR 实际补件**：在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。按[动作示例](../../plugins/object-store/integration.md#传递原件和引用)绑定内容目录，把 `defs.source` 换成回执中的 `{sha256, size}`。`$store.check` 应返回 `files: 2`、`distinct: 1`，`bytes` 等于附件大小。
-- **独立插件包**：在临时源码副本[打包](../../plugins/object-store/integration.md#从源码打包)，[移开临时作者目录](../distribution/package.md#打包与验收)。在独立使用方从 PATH 排除 Bun，按[接入示例](../../plugins/object-store/integration.md#接入插件包)安装、改名挂载并核对离线结果。用模拟确认和测试凭据调用 [Node 客户端](../../plugins/object-store/integration.md#在受信-node-进程内出链)，验证包内 `access.mjs` 能读取 `index/*.sql`，只核对链接的目标、有效期和签名字段。
+- **JR 实际补件**：在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。按[动作示例](../../plugins/extensions/object-store/integration.md#传递原件和引用)绑定内容目录，把 `defs.source` 换成回执中的 `{sha256, size}`。`$store.check` 应返回 `files: 2`、`distinct: 1`，`bytes` 等于附件大小。
+- **独立插件包**：在临时源码副本[打包](../../plugins/extensions/object-store/integration.md#从源码打包)，[移开临时作者目录](../distribution/package.md#打包与验收)。在独立使用方从 PATH 排除 Bun，按[接入示例](../../plugins/extensions/object-store/integration.md#接入插件包)安装、改名挂载并核对离线结果。用模拟确认和测试凭据调用 [Node 客户端](../../plugins/extensions/object-store/integration.md#在受信-node-进程内出链)，验证包内 `access.mjs` 能读取 `index/*.sql`，只核对链接的目标、有效期和签名字段。

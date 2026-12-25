@@ -10,7 +10,7 @@ import { object } from "../../plugins/contracts/model.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "media tools-"));
 process.env.JR_HOME = join(lab.path, "home");
 const at = (name: string) => join(lab.path, name);
-const kit = (name: string) => resolve(import.meta.dirname, "../../plugins", name + "-kit/jr.yaml");
+const kit = (name: string) => resolve(import.meta.dirname, "../../plugins/extensions", name + "-kit/jr.yaml");
 await writeFile(at("jr.yaml"), JSON.stringify({
   plugins: { image: kit("image"), video: kit("video"), audio: kit("audio"), plot: kit("plot") },
 }));

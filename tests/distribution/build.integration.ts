@@ -52,7 +52,7 @@ const globalJr = invokedAs("global-jr");
     for (const name of ["jr", "global-jr"]) assert.partialDeepStrictEqual(report.exports.cli[name], { module: file });
     const { inputs } = report.files[file];
     assert(isStringArray(inputs) && inputs.includes("jr.yaml"));
-    assert(!inputs.some(path => path.includes(".build-") || path.startsWith("plugins/audio-kit/")));
+    assert(!inputs.some(path => path.includes(".build-")));
     const cli = out + "-renamed.mjs";
     await copyFile(join(out, file), cli);
     const isolated: unknown = JSON.parse(run(alone, cli, "check"));

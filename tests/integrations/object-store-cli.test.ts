@@ -9,10 +9,10 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { createBlobs } from "../../plugins/just-run/service/state/blobs.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { check, prepare } from "../../plugins/object-store/actions.ts";
-import { prepareObjects } from "../../plugins/object-store/objects.ts";
-import { localBatch, localPaths } from "../../plugins/object-store/originals.ts";
-import { destination } from "../../plugins/object-store/settings.ts";
+import { check, prepare } from "../../plugins/extensions/object-store/actions.ts";
+import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";
+import { localBatch, localPaths } from "../../plugins/extensions/object-store/originals.ts";
+import { destination } from "../../plugins/extensions/object-store/settings.ts";
 import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
 
 test("已知批次超限时不取槽，整批由槽提供时只取一次再检查件数", async t => {

@@ -20,7 +20,7 @@ await mkdir(project);
 await mkdir(app);
 for (const path of [
   "plugins/inputs", "plugins/install", "plugins/pnpm", "plugins/project",
-  "plugins/native-process", "plugins/document-review", "scripts/docs.ts", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
+  "plugins/native-process", "plugins/extensions/document-review", "scripts/docs.ts", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
   "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts", "README.md", "plugins/README.md", "docs", "examples",
   "plugins/events", "plugins/time", "plugins/settings", "plugins/delivery",
   "clients", "plugins/runtime", "plugins/paths",

@@ -44,7 +44,7 @@ async function connect(read: () => Promise<Json>) {
 
 async function compare(mode: "watch" | "memory", root: string) {
   const config = join(root, mode + ".json");
-  const module = join(import.meta.dirname, mode === "watch" ? "../plugins/system-monitor/actions.ts#watch" : "support/monitor-capture.ts");
+  const module = join(import.meta.dirname, mode === "watch" ? "../plugins/extensions/system-monitor/actions.ts#watch" : "support/monitor-capture.ts");
   await writeFile(config, JSON.stringify({ state: mode + ".state", log: mode + ".log", init: { plugins: { sample: { module } } } }));
   const host = await openHost(config);
   const events: string[] = [];

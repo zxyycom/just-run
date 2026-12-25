@@ -31,5 +31,5 @@ relations: []
   报告提供来源、目标和使用阶段。区分确定的目录外引用、当前包缺少的依赖声明，以及证据不足的未知项。
 - 审阅只作提示。使用方决定是否保留跨项目组合；构建和打包按[所选交付方式](261218-preserve-composition-in-plugin-packages.md)执行必要检查。
   可移植性仍用脱离作者目录后的真实消费验证。
-- [审阅动作](../../../plugins/project-review/README.md)可由其他项目独立选用。JR 用[开发绑定](261225-scope-dev-plugins-to-delivery.md)接入，
+- [审阅动作](../../../plugins/extensions/project-review/README.md)可由其他项目独立选用。JR 用[开发绑定](261225-scope-dev-plugins-to-delivery.md)接入，
   仓库选测和发布策略留在根项目。

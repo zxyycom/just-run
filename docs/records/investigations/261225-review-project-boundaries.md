@@ -15,7 +15,7 @@ bun run boundaries plugins/build
 bun run boundaries plugins/build --imports
 ```
 
-38 份清单均得到报告。汇总[审阅插件](../../../plugins/project-review/README.md#读报告)返回的记录数，不按目标去重。
+38 份清单均得到报告。汇总[审阅插件](../../../plugins/extensions/project-review/README.md#读报告)返回的记录数，不按目标去重。
 同一文件用于两个阶段可以有两条记录。数量用于定位，不作为门禁阈值。
 
 | 检查范围 | 目录外引用 | 确认缺少包声明 | 待核实 |
@@ -36,7 +36,7 @@ bun run boundaries plugins/build --imports
 | 根清单、`requests/` | 组合命令和作者请求。开发用工具用普通绑定加 `dev: true` 选用 |
 | `plugins/` | 有清单的项目与实现模块并存。`just-run/` 组织启动适配和本地执行、管理、服务三个项目 |
 | `clients/` | [语言包插件](../../../clients/README.md)负责定位和交付 Python、Rust 包；原生调用仍使用各自的语言接口 |
-| `benchmarks/` | [启动测量](../../../benchmarks/jr.yaml)是项目。通用隔离和计时由[开发探针](../../../plugins/development-probes/README.md)提供，其他场景仍有独立脚本 |
+| `benchmarks/` | [启动测量](../../../benchmarks/jr.yaml)是项目。通用隔离和计时由[开发探针](../../../plugins/extensions/development-probes/README.md)提供，其他场景仍有独立脚本 |
 | `packages/` | Runtime、Metrics 提供 Node 库。调查时 Settings 的包入口转导[插件实现](../../../plugins/settings/index.ts) |
 | `scripts/` | 准备开发环境、选测、组织随版资源与发行。仓库的选择策略留在调用方，通用操作可逐项交还提供方 |
 | `examples/`、`tests/` | 使用方示例、回归与隔离消费。跨项目联调本身就是需要验证的行为 |
@@ -46,7 +46,7 @@ bun run boundaries plugins/build --imports
 ## 插件归位后的结果
 
 在 `b7bbd6d` 对 50 份清单逐一运行带 `--imports` 的审阅。除 JR 声明外，此次还追踪
-[精确的 Node 导出](../../../plugins/project-review/README.md#如何核对导出)。导入按发起文件所属的包核对。
+[精确的 Node 导出](../../../plugins/extensions/project-review/README.md#如何核对导出)。导入按发起文件所属的包核对。
 初查和复查的入口集合不同，不能把总数之差当作修复量。
 
 | 记录 | 数量 | 解读 |
@@ -62,7 +62,7 @@ Runtime、Settings 和 Metrics 的包清单与实现在各自的插件目录维�
 
 1. **共享实现**：[分层后的基础能力](../../development/guide.md#按职责定位实现)有各自的入口。
    CLI、Declarations 和启动适配仍有被直接导入的源码，下一步需确认哪些属于公开契约。调度内核按独立子模块核对。
-2. **未声明的开发入口**：[System One 准备脚本](../../../plugins/system-one/setup.ts)依赖根脚本和其他插件实现。
+2. **未声明的开发入口**：[System One 准备脚本](../../../plugins/extensions/system-one/setup.ts)依赖根脚本和其他插件实现。
    只从它的清单出发看不到这条路径。[启动测量](../../../benchmarks/cli-startup.ts)按位置找 JR 源码，也是有意依赖仓库的场景。
 3. **交付验证**：对照[安装版工具](../../../tests/distribution/tool-actions.integration.ts)和[独立 CLI](../../../tests/distribution/cli-plugin.integration.ts)。
    对运行时拼接路径、外部程序和条件分支，按[证据边界](../decisions/261225-review-boundaries-by-evidence.md)选择实际使用场景复跑。

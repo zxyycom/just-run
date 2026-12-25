@@ -139,7 +139,7 @@ test("分组插件使用完整名称，项目内、依赖目录和链接不参�
   const selected = lab.run(["plugin", "group/build"]);
   assert.equal(selected.status, 0, selected.stderr);
   assert.deepEqual(lab.calls().slice(2), [{ cwd: join(lab.root, "plugins/group/build"), args: install }]);
-  for (const name of ["group/./build", "group/../alpha", "group/link", "group/build/hidden", "group/node_modules/hidden", "alpha/example", "yaml/example"]) {
+  for (const name of ["first", "group/./build", "group/../alpha", "group/link", "group/build/hidden", "group/node_modules/hidden", "alpha/example", "yaml/example"]) {
     const result = lab.run(["plugin", name]);
     assert.equal(result.status, 1, name);
     assert.match(result.stderr, /找不到独立插件/);

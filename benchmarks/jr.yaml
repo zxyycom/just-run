@@ -1,7 +1,7 @@
 name: jr-benchmarks
 description: JR 源码的测量场景
 plugins:
-  probes: ../plugins/development-probes/jr.yaml
+  probes: ../plugins/extensions/development-probes/jr.yaml
   checkStart: ./cli-startup.ts
 exports:
   actions:

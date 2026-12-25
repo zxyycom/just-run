@@ -29,7 +29,7 @@ const domains = {
   ],
   projects: [
     ...projectInputs, ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
-    "plugins/{settings,document-review,project-review,development-probes}/**", "plugins/build/imports.ts",
+    "plugins/settings/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/imports.ts",
     "requests/{docs,boundaries,measure-startup}.yaml", "benchmarks/{jr.yaml,isolated-start.yaml,cli-startup.ts}",
     "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],
@@ -51,8 +51,8 @@ const domains = {
   ],
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",
-    "plugins/{image-kit,video-kit,audio-kit,plot-kit,pick-board,native-process,object-store,settings}/**",
-    "plugins/build/{compile,composition,start}.ts", "scripts/pack-settings.ts", "plugins/metrics/**",
+    "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
+    "plugins/build/{compile,composition,start}.ts", "scripts/pack-settings.ts", "plugins/extensions/metrics/**",
   ],
 };
 

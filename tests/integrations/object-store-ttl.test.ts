@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { confirmedLinks, destination } from "../../plugins/object-store/access.ts";
-import { confirmed, objectKey, openIndex, requireConfirmed } from "../../plugins/object-store/confirm.ts";
-import { storage } from "../../plugins/object-store/r2.ts";
+import { confirmedLinks, destination } from "../../plugins/extensions/object-store/access.ts";
+import { confirmed, objectKey, openIndex, requireConfirmed } from "../../plugins/extensions/object-store/confirm.ts";
+import { storage } from "../../plugins/extensions/object-store/r2.ts";
 import { binding } from "./object-store-fixture.ts";
 
 const item = { sha256: "a".repeat(64), size: 2_000_000, mediaType: "application/octet-stream" };

@@ -31,4 +31,4 @@
 入口构建失败或 Bun 不可用时，受影响的入口记为未知，不返回含源码的构建诊断。
 
 构建报告不覆盖所有运行时分支和文件读写。`unknown` 为空也不能证明项目可以独立交付。
-要按用途核对目录边界和包声明，见[项目审阅插件](../../plugins/project-review/README.md)。
+要按用途核对目录边界和包声明，见[项目审阅插件](../../plugins/extensions/project-review/README.md)。

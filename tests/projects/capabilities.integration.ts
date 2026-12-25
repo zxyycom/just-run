@@ -30,7 +30,7 @@ if (!selected.size) {
   // 这些示例依赖消费项目提供的动作；真实绑定由各自的组合测试验证。
   const supplied = new Map([
     [join("plugins", "cli", "jr.yaml"), ["input", "greet"]],
-    [join("plugins", "system-one", "jr.yaml"), ["offline"]],
+    [join("plugins", "extensions", "system-one", "jr.yaml"), ["offline"]],
   ]);
   for await (const file of glob(["jr.yaml", "plugins/**/jr.yaml", "examples/**/jr.yaml"], {
     // mdpeek 使用方需要外部发行版，安装后由 tests/integrations/mdpeek.integration.ts 检查。

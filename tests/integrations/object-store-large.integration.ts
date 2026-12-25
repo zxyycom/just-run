@@ -35,8 +35,8 @@ async function generate(path: string, size: number, value: number) {
 }
 
 async function child(root: string, large: boolean) {
-  const { environmentStore, localStore } = await import("../../plugins/object-store/local.ts");
-  const { checkBatch } = await import("../../plugins/object-store/originals.ts");
+  const { environmentStore, localStore } = await import("../../plugins/extensions/object-store/local.ts");
+  const { checkBatch } = await import("../../plugins/extensions/object-store/originals.ts");
   const source = join(root, "source"), scratch = join(root, "tmp");
   await mkdir(source);
   const sizes = large ? [96 * MiB, 80 * MiB] : [8 * MiB, 6 * MiB];

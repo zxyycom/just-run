@@ -25,7 +25,7 @@ rc.16 还实测了实验性 [`setInject`](https://github.com/cordiverse/cordis/b
 
 给同一个 `Service` 实现 `add`。A、B 通过注入调用它，方法用 `this.ctx.effect` 登记；C 调用时改用服务构造函数保存的上下文。三版结果相同：初始 `ABC`，卸载 A 剩 `BC`，再卸载 B、C 仍剩 `C`，卸载服务才清空。
 
-[Service 方法的调用上下文](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/vendor/cordis/src/utils.ts#L121-L205)会转给调用方；闭包里保存的服务上下文仍属于服务。JR 的[共享实例用例](../../../../../plugins/system-monitor/tests/monitor.test.mjs)采用显式归属：两位使用者各用 `lease.defer` 登记自己的 `jr.close()`。
+[Service 方法的调用上下文](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/vendor/cordis/src/utils.ts#L121-L205)会转给调用方；闭包里保存的服务上下文仍属于服务。JR 的[共享实例用例](../../../../../plugins/extensions/system-monitor/tests/monitor.test.mjs)采用显式归属：两位使用者各用 `lease.defer` 登记自己的 `jr.close()`。
 
 ## 清理与事件分发
 

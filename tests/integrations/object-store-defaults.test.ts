@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { confirmedLinks, createObjectStore, destination, identify, readLinks } from "../../plugins/object-store/access.ts";
-import { fetchFile, links } from "../../plugins/object-store/actions.ts";
-import { openObjectStore, selectObjectStore } from "../../plugins/object-store/defaults.ts";
-import { localStore } from "../../plugins/object-store/local.ts";
-import { prepareObjects } from "../../plugins/object-store/objects.ts";
-import { localPaths } from "../../plugins/object-store/originals.ts";
+import { confirmedLinks, createObjectStore, destination, identify, readLinks } from "../../plugins/extensions/object-store/access.ts";
+import { fetchFile, links } from "../../plugins/extensions/object-store/actions.ts";
+import { openObjectStore, selectObjectStore } from "../../plugins/extensions/object-store/defaults.ts";
+import { localStore } from "../../plugins/extensions/object-store/local.ts";
+import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";
+import { localPaths } from "../../plugins/extensions/object-store/originals.ts";
 import { binding, expires, jpeg } from "./object-store-fixture.ts";
 
 async function setup(root: string) {

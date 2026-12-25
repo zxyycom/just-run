@@ -4,11 +4,11 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkBatch } from "../../plugins/object-store/originals.ts";
-import type { Limits } from "../../plugins/object-store/policy.ts";
-import { references } from "../../plugins/object-store/references.ts";
-import { environmentStore, localStore } from "../../plugins/object-store/local.ts";
-import { destination } from "../../plugins/object-store/settings.ts";
+import { checkBatch } from "../../plugins/extensions/object-store/originals.ts";
+import type { Limits } from "../../plugins/extensions/object-store/policy.ts";
+import { references } from "../../plugins/extensions/object-store/references.ts";
+import { environmentStore, localStore } from "../../plugins/extensions/object-store/local.ts";
+import { destination } from "../../plugins/extensions/object-store/settings.ts";
 import { binding } from "./object-store-fixture.ts";
 
 const sha = (bytes: Buffer) => hash("sha256", bytes);

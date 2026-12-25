@@ -23,7 +23,7 @@
 
 - 整页字符、行数和相邻标题间的行数包括示例。不同任务挤在一起时，按用途拆页并把入链指向新位置；需要连着运行的步骤尽量留在一起。
 - 正文行和段落按可见字符估算。保留链接文字和行内代码，略过链接地址、页首元数据、标题、表格和围栏代码。软换行仍算同一段。优先删重复说明，再把不同条件或操作分开。
-- [仓库请求](../../requests/docs.yaml)从 [Declarations](../../plugins/declarations/README.md) 取得各项目的入口，与仓库和 Skill 入口一起交给[文档审阅插件](../../plugins/document-review/README.md)。用 `bun run docs --project plugins/system-one` 只从该项目的入口沿正文相对链接检查项目内页面。交付时再从安装目录复查。
+- [仓库请求](../../requests/docs.yaml)从 [Declarations](../../plugins/declarations/README.md) 取得各项目的入口，与仓库和 Skill 入口一起交给[文档审阅插件](../../plugins/extensions/document-review/README.md)。用 `bun run docs --project plugins/extensions/system-one` 只从该项目的入口沿正文相对链接检查项目内页面。交付时再从安装目录复查。
 
 ## 准备随版资料
 

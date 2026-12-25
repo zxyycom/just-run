@@ -18,4 +18,4 @@
 
 请求用 `provides` 列出可能生成的字段，复用消费插件的声明。这样在动作加载前就能排除无关请求，也不用根据返回类型猜测重取频率。字段选择和 `first`、`each` 的例子见[用 JR 请求生成默认值](../../../plugins/settings/requests.md)。
 
-需要稍后接收业务输入的动作走[按消费方授权的默认回调](../decisions/261225-authorize-default-callbacks-by-consumer.md)。以 [System One](../../../plugins/system-one/README.md#选择默认通道) 为例，设置可以选发送通道，但读取设置本身不发送材料。
+需要稍后接收业务输入的动作走[按消费方授权的默认回调](../decisions/261225-authorize-default-callbacks-by-consumer.md)。以 [System One](../../../plugins/extensions/system-one/README.md#选择默认通道) 为例，设置可以选发送通道，但读取设置本身不发送材料。

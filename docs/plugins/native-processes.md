@@ -11,7 +11,7 @@
 从 Just Run 仓库根运行下列 ESM 示例（Node 24.18+，本机需 Pillow，替换图片路径）。第一次调用启动独立进程；后两次调用共用一个进程。图片至少 2×1。
 
 ```js
-import { measure } from "./plugins/image-kit/actions.mjs";
+import { measure } from "./plugins/extensions/image-kit/actions.mjs";
 import { createLifecycle } from "./plugins/runtime/lifecycle.ts";
 import { createRuntime } from "./plugins/runtime/runtime.ts";
 import { pythonBinding } from "./plugins/native-process/index.ts";

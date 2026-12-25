@@ -14,7 +14,7 @@
 
 当时[枚举项目](../../../plugins/project/loader.ts)和[预检回调](../../../plugins/contracts/bindings.ts)都会在业务函数启动前因缺包停止。只改 `ctx.call` 太晚，全局跳过预检又会掩盖其他项目的错误。
 
-同一版本下，从 Node 调用 [Object Store 客户端](../../../plugins/object-store/access.ts)未加载 `plugins/cli/`；用 `openProject` 执行 `check` 却加载了命令解析模块。两条路径都没启动终端，但它们的依赖不同。
+同一版本下，从 Node 调用 [Object Store 客户端](../../../plugins/extensions/object-store/access.ts)未加载 `plugins/cli/`；用 `openProject` 执行 `check` 却加载了命令解析模块。两条路径都没启动终端，但它们的依赖不同。
 
 ### 依赖是按入口分开，还是在同一入口按条件使用？
 

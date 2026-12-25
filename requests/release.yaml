@@ -10,11 +10,11 @@ run:
     sameVersion: [plugins/settings/package.json]
     dependencies:
       "@just-run/settings":
-        - plugins/audio-kit/package.json
-        - plugins/image-kit/package.json
-        - plugins/magpie/package.json
-        - plugins/object-store/package.json
-        - plugins/pick-board/package.json
-        - plugins/plot-kit/package.json
-        - plugins/system-one/package.json
-        - plugins/video-kit/package.json
+        - plugins/extensions/audio-kit/package.json
+        - plugins/extensions/image-kit/package.json
+        - plugins/extensions/magpie/package.json
+        - plugins/extensions/object-store/package.json
+        - plugins/extensions/pick-board/package.json
+        - plugins/extensions/plot-kit/package.json
+        - plugins/extensions/system-one/package.json
+        - plugins/extensions/video-kit/package.json

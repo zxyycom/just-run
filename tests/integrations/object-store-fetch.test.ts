@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { download } from "../../plugins/object-store/download.ts";
-import { StorageError } from "../../plugins/object-store/r2.ts";
+import { download } from "../../plugins/extensions/object-store/download.ts";
+import { StorageError } from "../../plugins/extensions/object-store/r2.ts";
 
 const bytes = Buffer.from("verified object bytes");
 const info = { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, mediaType: "application/octet-stream" };

@@ -28,7 +28,7 @@ relations:
 
 ## 决策
 
-- 采用: 各入口将预设名与显式参数交给 Image Kit。[拼版配置](../../../plugins/image-kit/presets.json)集中维护通用和渠道预设，随插件一起交付。使用方按任务和实测条件选择组合、补充约束，渲染器只看[生效参数](261219-resolve-media-presets-before-rendering.md)。
+- 采用: 各入口将预设名与显式参数交给 Image Kit。[拼版配置](../../../plugins/extensions/image-kit/presets.json)集中维护通用和渠道预设，随插件一起交付。使用方按任务和实测条件选择组合、补充约束，渲染器只看[生效参数](261219-resolve-media-presets-before-rendering.md)。
 - 保持[五个项目独立选装](../../../plugins/README.md#可选项目)。Image Kit 处理图片，Video Kit 定位画面时点，Audio Kit 测声，Plot Kit 用数据绘图，Pick Board 保存评选反馈。使用方组合动作、选择运行环境并负责素材登记。JR 核心只负责通用执行。
 - 小结果直接传 JSON；大表和媒体传文件引用，保留坐标、时点、单位和影响判断的提醒。供绘图选择的数据列外置时保留同一选择路径，让调用者可以独立重绘。
 - 插件按动作使用 Python、FFmpeg 等已有工具。另一个项目备齐相应依赖后，应能脱离作者目录调用安装包。历史请求与存档仍由原工具解释。

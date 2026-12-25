@@ -51,26 +51,28 @@ plugins:
 
 ## 可选项目
 
+源码中的 `extensions/` 只用于整理扩展项目，不是交付开关；各项目的交付方式仍按其说明选择。
+
 以下项目单独交付。已接入时，在项目根目录用 `global-jr project info <别名> --project .` 查 `directory`，从[本机目录](../docs/installation/start.md#查阅本机文档)打开随包资料。全局接入时省略 `--project .`。
 
 还没接入时，按手册准备环境并[接入项目](../docs/installation/start.md#安装项目)，再查实际挂载名和依赖别名。安装版中的源码手册链接需要联网。
 
-- [文档审阅](document-review/README.md)（动作 `review`）：按指定的阅读入口与文件范围提示不可达页面、长行和长段落。
-- [项目审阅](project-review/README.md)（动作 `review`）：按清单与模块导入提示目录外依赖、未声明的包和待核实项。
-- [开发探针](development-probes/README.md)（动作 `workspace`、`measure`）：在临时工作区调用动作，测量一组回调的耗时。
-- [System Monitor](system-monitor/README.md)（`systemSnapshot`、`systemSeries`、`systemWatch`、`systemRecord`）：查看 CPU、内存和 GPU，连续记录性能。
-- [Mihomo](mihomo/README.md)（`mihomoSummary`）：读取 Windows Verge 服务模式的连接摘要。
-- [Magpie](magpie/README.md)（命令 `jr-magpie`、动作 `native`）：查询本机网关账户、转发已编码请求。
-- [System One](system-one/README.md)（命令和默认动作都叫 `system-one`）：对文本或媒体判题，自选发送和统计动作。
-- [Object Store](object-store/README.md)（`object`）：通过私有 Cloudflare R2 分享文件或 JR 附件，凭回执取回单件。
+- [文档审阅](extensions/document-review/README.md)（动作 `review`）：按指定的阅读入口与文件范围提示不可达页面、长行和长段落。
+- [项目审阅](extensions/project-review/README.md)（动作 `review`）：按清单与模块导入提示目录外依赖、未声明的包和待核实项。
+- [开发探针](extensions/development-probes/README.md)（动作 `workspace`、`measure`）：在临时工作区调用动作，测量一组回调的耗时。
+- [System Monitor](extensions/system-monitor/README.md)（`systemSnapshot`、`systemSeries`、`systemWatch`、`systemRecord`）：查看 CPU、内存和 GPU，连续记录性能。
+- [Mihomo](extensions/mihomo/README.md)（`mihomoSummary`）：读取 Windows Verge 服务模式的连接摘要。
+- [Magpie](extensions/magpie/README.md)（命令 `jr-magpie`、动作 `native`）：查询本机网关账户、转发已编码请求。
+- [System One](extensions/system-one/README.md)（命令和默认动作都叫 `system-one`）：对文本或媒体判题，自选发送和统计动作。
+- [Object Store](extensions/object-store/README.md)（`object`）：通过私有 Cloudflare R2 分享文件或 JR 附件，凭回执取回单件。
 
 ### 媒体工具
 
-- [Image Kit](image-kit/README.md)（`image`）：比较图片、定位原件、查颜色或运动。
-- [Plot Kit](plot-kit/README.md)（`plot`）：从实验表、向量或频谱绘图。
-- [Video Kit](video-kit/README.md)（`video`）：初筛切镜、补取邻帧或截短片。
-- [Audio Kit](audio-kit/README.md)（`audio`）：测量电平、起音、频谱和声画时差。
-- [Pick Board](pick-board/README.md)（`pick`）：盲选图片、明选方案、收回批注。
+- [Image Kit](extensions/image-kit/README.md)（`image`）：比较图片、定位原件、查颜色或运动。
+- [Plot Kit](extensions/plot-kit/README.md)（`plot`）：从实验表、向量或频谱绘图。
+- [Video Kit](extensions/video-kit/README.md)（`video`）：初筛切镜、补取邻帧或截短片。
+- [Audio Kit](extensions/audio-kit/README.md)（`audio`）：测量电平、起音、频谱和声画时差。
+- [Pick Board](extensions/pick-board/README.md)（`pick`）：盲选图片、明选方案、收回批注。
 
 媒体项目可单独接入或[组合使用](../examples/media/README.md)。其中音频、视频、图像和绘图动作默认逐次启动 Python；在同一 Node 应用中连续串行调用时，可以[用源码复用进程](../docs/plugins/native-processes.md#用同一个动作比较)。
 

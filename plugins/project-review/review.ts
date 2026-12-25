@@ -177,9 +177,11 @@ export async function review(input: { project: unknown; references: unknown; imp
       undeclared.push({ from, package: name, phase });
       return;
     }
-    if (!checkExports || spec === name) return;
+    if (!checkExports) return;
     const key = "." + spec.slice(name.length);
-    const paths = exactPath(key) ? await project.exportsFor(name) : undefined;
+    const paths = key === "." || exactPath(key) ? await project.exportsFor(name) : undefined;
+    // 普通包的根入口也可以由 main 或默认文件提供。只有明确的导出表才限制它。
+    if (key === "." && !paths) return;
     if (!paths) unverifiedImport(from, "无法核对包导出：" + spec);
     else if (!paths.has(key)) unexported.push({ from, spec, phase });
   }
@@ -199,6 +201,25 @@ export async function review(input: { project: unknown; references: unknown; imp
     } else if (analyze && kind === "module" && /\.[cm]?[jt]sx?$/i.test(target)) {
       entries.add(target);
       byPhase[phase].add(target);
+    }
+  }
+  if (analyze) {
+    const own = await packages.read(root);
+    if (own && "exports" in own.manifest) {
+      const manifest = join(root, "package.json");
+      if (!own.paths) unverifiedImport(manifest, "无法确定项目包导出入口");
+      else for (const path of new Set(own.paths.values())) {
+        if (!/\.[cm]?[jt]sx?$/i.test(path)) continue;
+        const { target, exists } = await location(join(root, path));
+        if (!inside(root, target)) {
+          unverifiedImport(manifest, "包导出入口指向项目外：" + path);
+        } else if (!exists || !(await stat(target)).isFile()) {
+          unverifiedImport(manifest, "包导出入口不存在或不是文件：" + path);
+        } else {
+          entries.add(target);
+          byPhase.runtime.add(target);
+        }
+      }
     }
   }
   if (entries.size) {

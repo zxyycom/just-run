@@ -181,6 +181,7 @@ test("已声明的包与自身引用按导出键而非文件名核对，复杂�
   await put("tool/node_modules/invalid/package.json", { exports: { ".": "./../outside.js" } });
   const main = await put("tool/main.ts", `
     import "tool/private";
+    import "@scope/dep";
     import "@scope/dep/api";
     import "@scope/dep/public.js";
     import "@scope/dep/src/../api";
@@ -191,11 +192,42 @@ test("已声明的包与自身引用按导出键而非文件名核对，复杂�
   `);
   const result = await check("--imports");
   assert.deepEqual(result.undeclared, []);
-  assert.deepEqual(new Set(result.unexported), new Set(["tool/private", "@scope/dep/public.js"].map(spec => ({
+  assert.deepEqual(new Set(result.unexported), new Set(["tool/private", "@scope/dep", "@scope/dep/public.js"].map(spec => ({
     from: main, spec, phase: "runtime",
   }))));
   const uncertain = ["@scope/dep/src/../api", "complex/anything", "legacy/sub", "broken/sub", "invalid/sub"];
   assert.deepEqual(new Set(result.unknown), new Set(uncertain.map(spec => ({
     file: main, reason: "无法核对包导出：" + spec,
   }))));
+});
+
+test("Node 精确导出作为 runtime 入口，去重并提示无法确认的入口", async t => {
+  const { put, file, check } = await fixture(t);
+  await put("tool/jr.yaml", { plugins: { local: "./main.ts" } });
+  const main = await put("tool/main.ts", 'import "missing";');
+  const node = await put("tool/node.ts", 'import "dev-only";');
+  await put("outside/main.ts", 'import "escaped";');
+  await symlink(file("outside"), file("tool/link"), "junction");
+  await put("tool/package.json", {
+    exports: {
+      ".": "./main.ts", "./alias": "./main.ts", "./node": "./node.ts",
+      "./missing": "./generated.ts", "./link": "./link/main.ts",
+    },
+    devDependencies: { "dev-only": "*" },
+  });
+  const declarations = await check();
+  assert.deepEqual(declarations.undeclared, []);
+  assert.deepEqual(declarations.unknown, []);
+  const result = await check("--imports");
+  assert.deepEqual(new Set(result.undeclared), new Set([
+    { from: main, package: "missing", phase: "runtime" },
+    { from: node, package: "dev-only", phase: "runtime" },
+  ]));
+  assert.equal(result.undeclared.length, 2);
+  assert.equal(result.unknown.length, 2);
+  assert(result.unknown.every(item => item.file === file("tool/package.json")));
+  await put("tool/package.json", { exports: { ".": { import: "./node.ts" } } });
+  const conditional = await check("--imports");
+  assert.deepEqual(conditional.undeclared, [{ from: main, package: "missing", phase: "runtime" }]);
+  assert.deepEqual(conditional.unknown, [{ file: file("tool/package.json"), reason: "无法确定项目包导出入口" }]);
 });

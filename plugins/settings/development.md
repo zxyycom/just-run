@@ -142,7 +142,9 @@ export default async function image() {
 
 ### 按字段读取与覆盖
 
-`createSettings` 接收声明对象，外置 Schema 须先读成对象。第二个参数指定读取环境：`cwd` 选目录层，`home` 选用户主目录，`profile` 选[命名配置](README.md#选择设置层和命名配置)。
+只检查声明时，调用 `validateSettingsDeclaration(declaration)`。先将外置 Schema 读成对象。声明无效时抛错，校验过程不读取用户配置。
+
+`createSettings` 接收同样的声明对象。第二个参数指定读取环境：`cwd` 选目录层，`home` 选用户主目录，`profile` 选[命名配置](README.md#选择设置层和命名配置)。
 
 `env` 默认取进程环境。全局根依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。相对路径按 `cwd` 解析；[受限字段](README.md#选择设置层和命名配置)和[设置请求](requests.md#放置和执行规则)有绝对路径要求。
 

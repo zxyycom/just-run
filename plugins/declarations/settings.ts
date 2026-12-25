@@ -3,7 +3,7 @@ import { digest } from "../contracts/bindings.ts";
 import { object, type Json } from "../contracts/model.ts";
 import { packageName } from "../project/package-name.ts";
 import { readData } from "../dsl/data.ts";
-import { compileSettings } from "../settings/contract.ts";
+import { validateSettingsDeclaration } from "../settings/index.ts";
 
 // 只传声明及其定位依据，不把项目的私有动作或依赖表带到公开描述。
 export type SettingsSource = { version: string; value: Json } & (
@@ -52,6 +52,6 @@ export function inlineSettingsDeclaration(source: SettingsSource): Record<string
 // 交付的是原声明而非单层投影。外置内容内联后也须通过与运行时相同的声明校验。
 export function readSettingsDeclaration(source: SettingsSource) {
   const declaration = inlineSettingsDeclaration(source);
-  compileSettings(declaration);
+  validateSettingsDeclaration(declaration);
   return declaration;
 }

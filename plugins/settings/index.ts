@@ -156,6 +156,11 @@ function patch(file: string, text: string, field: string, expected: Values) {
   return next;
 }
 
+// 发现和构建只验证内联声明，不选择当前用户的配置目录。
+export function validateSettingsDeclaration(declaration: unknown): void {
+  compileSettings(declaration);
+}
+
 export function createSettings(declaration: unknown, context: Context = {}) {
   return settings(declaration, context, false);
 }

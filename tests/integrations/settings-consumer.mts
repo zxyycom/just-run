@@ -27,7 +27,10 @@ registerHooks({
   },
 });
 
-const { createProviderReader, bindSettingsCallback, createSettings } = await import("@just-run/settings");
+const { createProviderReader, bindSettingsCallback, createSettings, validateSettingsDeclaration } = await import("@just-run/settings");
+const quality = (value: unknown) => ({ id: "fixture", fields: { quality: { type: "integer", default: value } } });
+validateSettingsDeclaration(quality(80));
+assert.throws(() => validateSettingsDeclaration(quality("80")), /default\/quality/);
 const providers: SettingsProviders = {};
 createProviderReader({ providers });
 const { default: readSettings } = await import("./settings-command.mts");

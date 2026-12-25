@@ -10,7 +10,7 @@ async function fixture(t: TestContext) {
   const { path: cwd, file, put } = await projectWorkspace(t);
   await put("package.json", { type: "module" });
   await put("tsconfig.json", {
-    compilerOptions: { noEmit: true, skipLibCheck: true, types: [] },
+    compilerOptions: { noEmit: true, skipLibCheck: true, types: ["node"] },
     include: ["plugins/**/*.ts"],
   });
   await put("scripts/dev-plugins.json", ["default"]);
@@ -20,7 +20,7 @@ async function fixture(t: TestContext) {
     const path = "scripts/" + script + ".ts";
     await copyFile(new URL("../../" + path, import.meta.url), file(path));
   }
-  for (const name of ["typescript", "@zxyycom/vibe-check"]) {
+  for (const name of ["typescript", "@types/node", "@zxyycom/vibe-check"]) {
     const path = "node_modules/" + name;
     await mkdir(dirname(file(path)), { recursive: true });
     await symlink(await realpath(new URL("../../" + path, import.meta.url)), file(path), "junction");

@@ -91,11 +91,11 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 
 [package.json](../../package.json) 管理 Node 依赖和开发脚本。修改 `jr` 命令时按以下步骤核对：
 
-1. [根清单](../../jr.yaml)的 `exports.cli.jr` 和 `exports.cli.global-jr` 都引用 `$/defs/cli`。`defs.cli.commands` 合并[项目管理](../../plugins/just-run/project/jr.yaml)、[构建发布](../../plugins/build/jr.yaml)、[本地执行](../../plugins/just-run/local/jr.yaml)和[调度服务](../../plugins/just-run/service/jr.yaml)的命令，另有根项目直接声明的 `check` 和 `skill`。签名、帮助和动作绑定由提供命令的项目维护。
+1. [根清单](../../jr.yaml)的 `exports.cli.jr` 和 `exports.cli.global-jr` 都引用 `$/defs/cli`。`defs.cli.commands` 合并[项目管理](../../plugins/just-run/project/jr.yaml)、[构建发布](../../plugins/build/jr.yaml)、[本地执行](../../plugins/just-run/local/jr.yaml)、[调度服务](../../plugins/just-run/service/jr.yaml)和[设置](../../plugins/settings/jr.yaml)的命令，另有根项目直接声明的 `check` 和 `skill`。签名、帮助和动作绑定由提供命令的项目维护。
 2. 用 `bun run just-run run --help` 核对本地执行项目的签名，再用 `bun run just-run project inspect plugins/just-run/local/jr.yaml` 查看[展开后的声明](../projects/create.md#读取展开后的清单)。命令动作接收具名字段；根转发用 `argv: true` 保留原始参数。
-3. 顶层 `commands` 选择[构建](../../requests/build.yaml)、[本地发行源](../../requests/publish.yaml)和[发行附件](../../requests/release.yaml)请求。请求用到的开发依赖在 `devPlugins` 声明。共享文件名由 `defs.runtime.file` 指定。交付前[重新构建](#独立构建-just-run)，按[安装示例](build.md#验证两个命令链接)核对同一个文件在同一目录下的两种管理范围。
+3. 顶层 `commands` 选择[构建](../../requests/build.yaml)、[本地发行源](../../requests/publish.yaml)和[发行附件](../../requests/release.yaml)请求。与[文档审阅](../../requests/docs.yaml)一样，这些请求在 `plugins` 中绑定工具，用 `dev: true` 标记仅开发时需要的依赖。共享文件名由 `defs.runtime.file` 指定。交付前[重新构建](#独立构建-just-run)，按[安装示例](build.md#验证两个命令链接)核对同一个文件在同一目录下的两种管理范围。
 
-普通项目可直接按[分发命令树](../distribution/build.md#分发命令树)构建，省去 JR 自构建的 `devPlugins`、`commands`、请求文件和 `buildRuntime`。默认构建可静态打包业务模块；声明了 [`resources.call`](../distribution/resources.md) 时会执行资源准备动作。自定义构建请求还会加载项目动作和开发依赖。
+普通项目可直接按[分发命令树](../distribution/build.md#分发命令树)构建，省去 JR 自构建的 开发绑定、`commands`、请求文件和 `buildRuntime`。默认构建可静态打包业务模块；声明了 [`resources.call`](../distribution/resources.md) 时会执行资源准备动作。自定义构建请求还会加载项目动作和开发依赖。
 
 ## 独立构建 Just Run
 

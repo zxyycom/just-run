@@ -1,0 +1,24 @@
+name: document-review
+version: 0.1.0
+description: 从指定阅读入口检查 Markdown 可达性和篇幅
+resources: [README.md]
+exports:
+  actions:
+    review:
+      module: ./review.ts#review
+      description: 检查调用方给定的文件、入口和篇幅阈值
+      schema:
+        type: object
+        required: [files, entries, limits]
+        properties:
+          files: {type: array, items: {type: string}}
+          entries: {type: array, items: {type: string}}
+          limits:
+            type: object
+            required: [characters, lines, section, line, paragraph]
+            properties:
+              characters: {type: number, minimum: 0}
+              lines: {type: number, minimum: 0}
+              section: {type: number, minimum: 0}
+              line: {type: number, minimum: 0}
+              paragraph: {type: number, minimum: 0}

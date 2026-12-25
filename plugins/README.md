@@ -42,6 +42,7 @@ plugins:
 
 其他随版项目也按上面的路径写法绑定。以下路径相对于安装根：
 
+- **读取项目声明与文档入口**：绑定 [Declarations](declarations/README.md) 的 `plugins/declarations/jr.yaml`，调用 `describe` 查项目或 `entry` 查公开入口。
 - **解析原始命令行参数**：将 `plugins/cli/jr.yaml` 绑定为 `cli`，在 YAML 请求里用 [`$cli.command`](cli/inputs.md#在组合请求中解析参数)。只声明命令树时直接用 `exports.cli`。
 - **提交和查询托管请求**：绑定 `plugins/just-run/service/jr.yaml`，调用 [`request` 或 `query`](../docs/hosting/batch-actions.md)。[离线试跑](../examples/README.md#两个项目共用一次提交)。
 - **事件和计时**：按需绑定 `plugins/events/jr.yaml`、`plugins/time/jr.yaml`，见[订阅和上报](../docs/service/attachments.md#订阅和上报)。仅在进程内使用时，见[Node 库](../packages/runtime/README.md#本地事件和计时)。
@@ -52,6 +53,7 @@ plugins:
 
 还没接入时，按手册准备环境并[接入项目](../docs/installation/start.md#安装项目)，再查实际挂载名和依赖别名。安装版中的源码手册链接需要联网。
 
+- [文档审阅](document-review/README.md)（动作 `review`）：按指定的阅读入口与文件范围提示不可达页面、长行和长段落。
 - [System Monitor](system-monitor/README.md)（`systemSnapshot`、`systemSeries`、`systemWatch`、`systemRecord`）：查看 CPU、内存和 GPU，连续记录性能。
 - [Mihomo](mihomo/README.md)（`mihomoSummary`）：读取 Windows Verge 服务模式的连接摘要。
 - [Magpie](magpie/README.md)（命令 `jr-magpie`、动作 `native`）：查询本机网关账户、转发已编码请求。

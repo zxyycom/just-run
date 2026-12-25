@@ -31,8 +31,18 @@ plugins:
       /bundle: {}
       /checksums: {}
       /verify: {}
+  declarations: {module: ./plugins/declarations/jr.yaml, dev: true}
+  documentReview: {module: ./plugins/document-review/jr.yaml, dev: true}
+  docsRunner:
+    module: ./scripts/docs.ts#run
+    dev: true
+    slots: [/project]
+    callbacks:
+      /describe: {}
+      /review: {}
 
 commands:
+  docs: ./requests/docs.yaml
   build: ./requests/build.yaml
   publish: ./requests/publish.yaml
   release: ./requests/release.yaml

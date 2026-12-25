@@ -88,6 +88,7 @@
       "261225-publish-jr-from-a-cloud-workflow": "sha256:22f87a297ff3a690c5f7db8660f02b3576bfec94564a4a7ca82ce7aa35b41ca6",
       "261225-resolve-linked-versions-for-release": "sha256:0767994e202bff203b5e1d0f56a873b3a703bb23f6fb08b3ae035211df01cc57",
       "261225-reuse-versioning-and-release-actions": "sha256:974a17d68805e38b554095298267fe4f56efc9361bc9b08c0214846e5ce2463a",
+      "261225-review-boundaries-by-evidence": "sha256:f6ad0fcd95f34215cdacb8241c1f4bd2bc1607276da330bd12feeaa205b5a04d",
       "261225-scope-dev-plugins-to-delivery": "sha256:0db92ab354f643382d11a6cf3cb144f0a905b847d3206878c78e4c999238548b",
       "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789"
     },
@@ -1528,6 +1529,23 @@
       "tags": [
         "build",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261225-review-boundaries-by-evidence": {
+      "name": "review-boundaries-by-evidence",
+      "sourcePath": "261225-review-boundaries-by-evidence.md",
+      "title": "按证据提示项目的目录外依赖",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T07:46:02Z",
+      "purpose": "让项目在离开仓库之前能发现依赖，不把合理联调当成错误",
+      "background": "清单不能列出实现的所有依赖，而构建报告也不能说明任意运行时文件访问",
+      "decision": "从项目清单定位声明，按需补查导入，分别报告越界、包声明缺口与未知项，用隔离消费验证交付",
+      "tags": [
+        "development",
+        "project-delivery",
+        "project-manifest"
       ],
       "relations": []
     },

@@ -6,13 +6,19 @@
 
 ## 入口与重复调用
 
-- [`node benchmarks/entrypoints-cost.ts`](../../benchmarks/entrypoints-cost.ts) 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。读 `environments`、`declarations`、`reads`、`schedulers` 和 `connections`，分别定位环境创建、清单展开、文档读取、调度器创建和连接。调用次数只说明工作量，行为另用[定向加载](../testing/runtime.md#项目与常驻应用)核对。
+- [`node benchmarks/entrypoints-cost.ts`](../../benchmarks/entrypoints-cost.ts) 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。
+  - 读 `environments`、`declarations`、`reads`、`schedulers` 和 `connections`，分别定位环境创建、清单展开、文档读取、调度器创建和连接。
+  - 调用次数只说明工作量，行为另用[定向加载](../testing/runtime.md#项目与常驻应用)核对。
 - [`node tests/service/embed-runtime.integration.ts --cost`](../../tests/service/embed-runtime.integration.ts) 在[包外消费](../testing/runtime.md#打包和消费-node-库)基础上测导入、准备、首调和重复调用。注意 `firstMs` 用毫秒，`stableUs` 用微秒；区分稳态堆、RSS 和关闭后的堆。需 pnpm 11.9.0 和 Bun。
 
 ## 准入与保存成本
 
-- **争用**：[`node benchmarks/quota-contention.ts`](../../benchmarks/quota-contention.ts) 对照 64 和 256 项的重试与排队。[日常测试](../../tests/scheduling/quota-usage.test.ts)只用 32 个排队项检查登记、顺序和候选检查量。先核对获配顺序、`grants` 与最终占用，再读 `attempts`、`checksIncludingInitial`。后者包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，两者不能直接相减。
-- **保存**：[`node benchmarks/persistence-cost.ts`](../../benchmarks/persistence-cost.ts) 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。稳态比较 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时取中位数，`reopenMs` 是单次重开。减少写入不等于省去宿主构造和比较完整快照的成本，实际外发与恢复另见[宿主验收](../testing/scheduling.md#验证保存和恢复)。
+- **争用**：[`node benchmarks/quota-contention.ts`](../../benchmarks/quota-contention.ts) 对照 64 和 256 项的重试与排队。[日常测试](../../tests/scheduling/quota-usage.test.ts)只用 32 个排队项检查登记、顺序和候选检查量。
+  - 先核对获配顺序、`grants` 与最终占用，再读 `attempts`、`checksIncludingInitial`。
+  - `checksIncludingInitial` 包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，两者不能直接相减。
+- **保存**：[`node benchmarks/persistence-cost.ts`](../../benchmarks/persistence-cost.ts) 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。
+  - 稳态比较 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时取中位数，`reopenMs` 是单次重开。
+  - 减少写入不等于省去宿主构造和比较完整快照的成本，实际外发与恢复另见[宿主验收](../testing/scheduling.md#验证保存和恢复)。
 
 ### 用小输入区分重复工作
 
@@ -50,7 +56,11 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 
 **内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。
 
-**另做宿主成本对照时**，参照[执行控制测试](../../tests/scheduling/host-executions.test.ts)准备两个相同的隔离环境，暂停资源池并等全部任务入队。一边用 `controlExecutions` 一次暂停 K 项，另一边用 `control` 逐项暂停 K 次。重开后核对只有目标项暂停、插件未运行，再比较回执条数、编码字节、通知和保存次数。逐项操作有 K 次独立受理，不能替代多选的整体校验和按操作号重放。
+**另做宿主成本对照时**，参照[执行控制测试](../../tests/scheduling/host-executions.test.ts)准备两个相同的隔离环境，暂停资源池并等全部任务入队。
+
+一边用 `controlExecutions` 一次暂停 K 项，另一边用 `control` 逐项暂停 K 次。重开后核对只有目标项暂停、插件未运行，再比较回执条数、编码字节、通知和保存次数。
+
+逐项操作有 K 次独立受理，不能替代多选的整体校验和按操作号重放。
 
 ### 复核历史样本
 

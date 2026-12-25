@@ -41,7 +41,8 @@
 | 验收目标 | 命令与运行条件 |
 | --- | --- |
 | 输入来源 | [`node tests/integrations/media-stdin.integration.ts`](../../tests/integrations/media-stdin.integration.ts) 用 Image Kit 的本机依赖对照 CLI 路径和文档路径 |
-| 排队、失联与退出 | [`node tests/integrations/native-processes.integration.ts`](../../tests/integrations/native-processes.integration.ts) 查排队、撤销和失联；[`node tests/integrations/native-idle.integration.ts`](../../tests/integrations/native-idle.integration.ts) 查借用保活、归还后闲退和 Python 进程退出。两者只需 Python 标准库，后者还要回环端口 |
+| 排队与失联 | [`node tests/integrations/native-processes.integration.ts`](../../tests/integrations/native-processes.integration.ts) 查排队、撤销和失联，需 Python 标准库 |
+| 空闲退出 | [`node tests/integrations/native-idle.integration.ts`](../../tests/integrations/native-idle.integration.ts) 查借用保活、归还后闲退和 Python 进程退出，需 Python 标准库和回环端口 |
 | 取帧、图像计算、音频测量与重绘 | [`node tests/integrations/media-tools.integration.ts`](../../tests/integrations/media-tools.integration.ts) 在临时项目用合成片段验证时点、分区和数据重用。按[各插件说明](../../plugins/README.md#可选项目)准备 Python、FFmpeg、Pillow、NumPy、OpenCV 和 Matplotlib；绘图可单独指定 `PLOT_KIT_PYTHON` |
 
 用同一组合成媒体对照进程复用时，见[四类媒体复验与成本](../resources/native-process-cost.md)。
@@ -58,7 +59,13 @@
 
 按改动选择联验；使用隔离目录、合成原件和测试凭据，签名只比较字段，不回显链接、凭据或含签名请求的异常。
 
-- [命令与独立 Node 客户端](../../tests/integrations/object-store-cli.integration.ts)：备好 Bun，运行 `node tests/integrations/object-store-cli.integration.ts`。在同一构建目录用模拟存储对照 CLI 与 `defaults.mjs`，切换绑定后两者的签名身份都应更新。另验显式 `--env`、全参数 `access.mjs`、随包样例、按次出链和失败输出；取回需验证有无本地确认都发 GET，缺件不补传。
-- [大批次](../../tests/integrations/object-store-large.integration.ts)：为系统临时目录预留 512 MiB 以上，运行 `node tests/integrations/object-store-large.integration.ts`。在独立进程用回环 HTTP 比较 8 + 6 MiB 与 96 + 80 MiB，均按 A、B、A 输入。核验后替换原件 B，应仍只 PUT 两次且复查、出链保持原顺序；用收到的 PUT 字节服务 GET，取回的 B 应匹配原摘要。每 5 ms 采样（含同进程模拟接收端），大批次相对小批次的 RSS 峰值差和外部内存峰值差分别小于 128 MiB。只统计上传快照的逻辑大小，在首个 HEAD 到达时补采样；大批次快照峰值不超过 200 MiB，准备结束后快照目录须为空。
+- [命令与独立 Node 客户端](../../tests/integrations/object-store-cli.integration.ts)：备好 Bun，运行 `node tests/integrations/object-store-cli.integration.ts`。
+  - 在同一构建目录用模拟存储对照 CLI 与 `defaults.mjs`，切换绑定后两者的签名身份都应更新。
+  - 另验显式 `--env`、全参数 `access.mjs`、随包样例、按次出链和失败输出；取回需验证有无本地确认都发 GET，缺件不补传。
+- [大批次](../../tests/integrations/object-store-large.integration.ts)：为系统临时目录预留 512 MiB 以上，运行 `node tests/integrations/object-store-large.integration.ts`。
+  - 在独立进程用回环 HTTP 比较 8 + 6 MiB 与 96 + 80 MiB，均按 A、B、A 输入。
+  - 核验后替换原件 B，应仍只 PUT 两次且复查、出链保持原顺序；用收到的 PUT 字节服务 GET，取回的 B 应匹配原摘要。
+  - 每 5 ms 采样（含同进程模拟接收端），大批次相对小批次的 RSS 峰值差和外部内存峰值差分别小于 128 MiB。
+  - 只统计上传快照的逻辑大小，在首个 HEAD 到达时补采样；大批次快照峰值不超过 200 MiB，准备结束后快照目录须为空。
 - **JR 实际补件**：在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。按[动作示例](../../plugins/object-store/integration.md#传递原件和引用)绑定内容目录，把 `defs.source` 换成回执中的 `{sha256, size}`。`$store.check` 应返回 `files: 2`、`distinct: 1`，`bytes` 等于附件大小。
 - **独立插件包**：在临时源码副本[打包](../../plugins/object-store/integration.md#从源码打包)，[移开临时作者目录](../distribution/package.md#打包与验收)。在独立使用方从 PATH 排除 Bun，按[接入示例](../../plugins/object-store/integration.md#接入插件包)安装、改名挂载并核对离线结果。用模拟确认和测试凭据调用 [Node 客户端](../../plugins/object-store/integration.md#在受信-node-进程内出链)，验证包内 `access.mjs` 能读取 `index/*.sql`，只核对链接的目标、有效期和签名字段。

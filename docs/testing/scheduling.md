@@ -6,7 +6,11 @@
 
 ## 选择准入场景
 
-核对适配边界：带 `limits` 的配置用 [`loadConfig`](../../src/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../../src/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。[JR 调度适配](../../src/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限。对照 [`Dispatch` 和 `Lease`](../../src/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
+核对适配边界：
+
+- 带 `limits` 的配置用 [`loadConfig`](../../src/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../../src/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。
+- [JR 调度适配](../../src/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限。
+- 对照 [`Dispatch` 和 `Lease`](../../src/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
 
 | 要核对的边界 | 命令与观察点 |
 | --- | --- |
@@ -14,7 +18,8 @@
 | 组合额度 | [`node --test tests/scheduling/resource-policy.test.ts`](../../tests/scheduling/resource-policy.test.ts) 查映射、汇合和批内限制 |
 | 绑定授权 | [`node --test tests/hosting/host-bindings.test.ts`](../../tests/hosting/host-bindings.test.ts) 查激活时的越权、溢出和换版隔离，Windows 需能在临时目录创建目录联接 |
 | 共享等待者与批内额度 | [`node --test tests/scheduling/scheduled.test.ts`](../../tests/scheduling/scheduled.test.ts) 查 `ctx.wait()` 通知和共享等待者。对照单项清理与整批退出，核对批内池去留和共享余额 |
-| 混合队列与重试 | [`node --test tests/scheduling/quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) 查互等和补位。待接回的申请要 CPU 和 GPU，后项只等 GPU。扩容 CPU 时后项继续等；扩容 GPU 或降额使前项缺 CPU 时，后项能补位。另试 GPU 余 2，两项各争 1：先撤一项再调 `wait()`，增 1 的动作收到通知，增 2 仍被拒 |
+| 混合队列补位 | [`node --test tests/scheduling/quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) 前项等 CPU 和 GPU，后项只等 GPU。扩 CPU 时后项继续等；扩 GPU 或降额使前项缺 CPU 时后项能补位 |
+| 等待撤销与重试 | [`quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) 查互等。GPU 余 2，两项各争 1，先撤一项再调 `wait()`：增 1 的动作收到通知，增 2 仍被拒 |
 | 管理入口 | [`node --test tests/scheduling/host-usage.test.ts`](../../tests/scheduling/host-usage.test.ts) 从管理入口查暂停、撤销和组合子批 |
 | [跨提交控制](../hosting/executions.md) | [`node --test tests/scheduling/host-executions.test.ts`](../../tests/scheduling/host-executions.test.ts) 核对选错一项整组拒绝、前置和后继共同停止、重跑按选择顺序返回新执行，以及清理后按操作号续查和重放 |
 | [同批和跨批改序](../hosting/queue.md#调整申请顺序) | [`node --test tests/scheduling/reorder.test.ts`](../../tests/scheduling/reorder.test.ts) 对照队列和实际启动记录。重启保留顺序、逐项暂停、动态申请号和截止时间；接回申请前，其他池可补位，同池后项不能抢走前项本轮可获配的份额 |
@@ -58,7 +63,8 @@
 | 要排查的现象 | 命令与观察点 |
 | --- | --- |
 | 同版重启后重新计时或重扣 | [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 核对重启不重置截止时间、丢失获配通知不重扣 |
-| 清理后仍有旧批的额度池 | [`node --test tests/hosting/persistence.test.ts`](../../tests/hosting/persistence.test.ts) 先查完整快照中的池数，再从关闭前复制的检查点和增量恢复，确认排队批次可继续、同号新批可换上限。另用 [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 核对[遗留池](../hosting/recovery.md#升级和回退)只清一次，保留无任务但仍有策略的池 |
+| 清理后仍有旧批的额度池 | [`node --test tests/hosting/persistence.test.ts`](../../tests/hosting/persistence.test.ts) 先查完整快照中的池数，再从关闭前复制的检查点和增量恢复，确认排队批次可继续、同号新批可换上限 |
+| 遗留池重复清理 | [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 核对[遗留池](../hosting/recovery.md#升级和回退)只清一次，保留无任务但仍有策略的池 |
 | 重启后整批控制结果不一致 | [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 撤回临时需求 B → A 后从快照重建。两实例都先整批暂停再解除，每步核对 A、B 的队序、状态和完整调度快照 |
 | 状态不一致或无法重开 | [`node --test tests/scheduling/store.test.ts`](../../tests/scheduling/store.test.ts) 查关系计划变更后的快照、增量头与恢复正文的准入版本，另验独占、缺段、损坏和换代中断 |
 | 复用回执时读到旧值 | [`node --test tests/scheduling/store.test.ts`](../../tests/scheduling/store.test.ts) 交换已结算项和同形可变项的位置，修改可变项后对照完整 JSON。用 [`node --test tests/hosting/host.test.ts`](../../tests/hosting/host.test.ts) 查同键借用者能看到进度，清理后同名新位置没有旧进度 |

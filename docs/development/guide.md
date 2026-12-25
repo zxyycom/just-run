@@ -36,7 +36,9 @@ bun run gate --plugin system-one
 
 System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它为[源码工作区](../../plugins/system-one/pnpm-workspace.yaml)准备两项本地依赖：review 示例直接使用 Magpie，统计功能可选用 Metrics。消费项目按发布包声明的版本解析依赖。
 
-`gate --plugin` 在主线检查之外追加该插件的类型检查及目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。`gate --plugin` 和 `check --plugin` 都会在缺少必需依赖（包括必需的 peer 依赖）时返回非零，不会隐式安装；先运行 `setup:plugin` 再复跑。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)核对常规测试未覆盖的交付边界。
+`gate --plugin` 在主线检查之外追加该插件的类型检查及目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。
+
+`gate --plugin` 和 `check --plugin` 都会在缺少必需依赖（包括必需的 peer 依赖）时返回非零，不会隐式安装；先运行 `setup:plugin` 再复跑。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)核对常规测试未覆盖的交付边界。
 
 ## 跨仓协作
 
@@ -54,9 +56,9 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 | 运行主线全部常规测试与静态检查 | `bun run gate --all` |
 | 查看可选领域和参数 | `bun run gate --help` |
 | 只检查 TypeScript | `bun run check` |
-| 定位长页、拥挤目录和入口未覆盖的文档 | `bun run docs` |
+| 定位长页、长行、长段落和入口未覆盖的文档 | `bun run docs` |
 
-`--scope` 和 `--all` 二选一。制品、服务启停、外部工具和性能测量按需[单独运行](../testing/strategy.md#按任务选择流程)。[文档结构审阅](../../scripts/docs.ts)只作提示，可达性按正文相对行内链接估算。
+`--scope` 和 `--all` 二选一。制品、服务启停、外部工具和性能测量按需[单独运行](../testing/strategy.md#按任务选择流程)。[文档结构提示](guides.md#审阅长度与阅读路径)供人工判断。
 
 ## 查询计划与决策
 
@@ -85,7 +87,7 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 
 ## 维护根清单
 
-其他项目会直接仿写 JR 的 YAML。修改清单、构建请求或示例时，按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)在普通项目中试用。比如，声明新命令可参考[笔记项目](../../examples/command-tree/jr.yaml)；需要把原始参数交给下游时，再参考根入口的[参数转发](../../plugins/cli/README.md#转交原始参数)。
+其他项目会直接仿写 JR 的 YAML。修改清单、构建请求或示例时，按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)在普通项目中试用。比如，声明新命令可参考[笔记项目](../../examples/command-tree/jr.yaml)；需要把原始参数交给下游时，再参考根入口的[参数转发](../../plugins/cli/inputs.md#转交原始参数)。
 
 [package.json](../../package.json) 管理 Node 依赖和开发脚本。修改 `jr` 命令时按以下步骤核对：
 

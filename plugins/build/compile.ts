@@ -8,8 +8,9 @@ import { readDocument } from "../project/config.ts";
 import { isStringArray, object } from "../../packages/runtime/core/model.ts";
 
 // Bun 的依赖表不包含变量 import/require。只检查源文件中的加载表达式，不执行作者代码。
-export async function checkLoads(file: string, moved: boolean) {
-  if (!/\.[cm]?[jt]s$/i.test(file)) return;
+// 仅审阅时把宿主 URL 也计为未知；制品检查仍由 moved 判断资源定位是否改变。
+export async function checkLoads(file: string, moved: boolean, mode: "build" | "review" = "build") {
+  if (!/\.[cm]?[jt]s$/i.test(file) && !(mode === "review" && /\.[jt]sx$/i.test(file))) return;
   const code = await readFile(file, "utf8");
   // 普通入口和只有静态导入的模块不需要加载 TypeScript。注释和转义交给词法器判定。
   if (!/\b(?:import|require)\s*[(./]|\bcreateRequire\b|\\u/.test(code)) return;
@@ -92,7 +93,7 @@ export async function checkLoads(file: string, moved: boolean) {
       const end = scanner.scan();
       return end === K.CloseParenToken || end === K.CommaToken;
     }
-    if (!dynamicImport || arg !== K.Identifier) return false;
+    if (mode === "review" || !dynamicImport || arg !== K.Identifier) return false;
     const name = scanner.getTokenValue();
     return (scopes.some(scope => scope.has(name)) || fileCall(name))
       && scanner.scan() === K.DotToken && scanner.scan() === K.Identifier && scanner.getTokenValue() === "href"

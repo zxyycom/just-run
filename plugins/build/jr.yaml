@@ -32,6 +32,16 @@ exports:
       output: terminal
       call: $publishCommand
   actions:
+    imports:
+      module: ./imports.ts#imports
+      description: 用本机 Bun 分析受信 JS/TS 入口，返回传递导入和无法确定的来源
+      readOnly: true
+      schema:
+        type: object
+        required: [root, files]
+        properties:
+          root: {type: string, description: 项目根目录的绝对路径}
+          files: {type: array, items: {type: string}, description: 入口文件的绝对路径列表}
     build: ./artifact.ts#artifact
     version:
       module: ./version.ts#version

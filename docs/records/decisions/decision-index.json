@@ -82,7 +82,11 @@
       "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7",
       "261225-authorize-default-callbacks-by-consumer": "sha256:e32208befd6ec59f8bc2780db1259f8689a49b7558dc1334852ae7cbbc900d1b",
       "261225-bound-action-nesting": "sha256:d6c9ba278cb5e1625aafdb7e6db994ae1c9a8ca1dc27c657c30e9522e94983db",
+      "261225-derive-installation-targets-from-artifacts": "sha256:63d34eea8cb7da16bcddbd1b58c2e5738390a61b95dff5643d0d48ab13db18d0",
       "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
+      "261225-publish-jr-from-a-cloud-workflow": "sha256:22f87a297ff3a690c5f7db8660f02b3576bfec94564a4a7ca82ce7aa35b41ca6",
+      "261225-resolve-linked-versions-for-release": "sha256:0767994e202bff203b5e1d0f56a873b3a703bb23f6fb08b3ae035211df01cc57",
+      "261225-reuse-versioning-and-release-actions": "sha256:974a17d68805e38b554095298267fe4f56efc9361bc9b08c0214846e5ce2463a",
       "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1427,6 +1431,23 @@
       ],
       "relations": []
     },
+    "261225-derive-installation-targets-from-artifacts": {
+      "name": "derive-installation-targets-from-artifacts",
+      "sourcePath": "261225-derive-installation-targets-from-artifacts.md",
+      "title": "按交付内容确定安装包的运行环境要求",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-25T03:44:55Z",
+      "purpose": "让可移植的制品跨平台复用，同时在安装前识别依赖与目标环境的冲突",
+      "background": "制作机的系统和架构可能限制了本可复用的包，也不足以证明原生依赖能在目标机运行",
+      "decision": "按实际运行依赖、文件布局和作者声明判断兼容范围，已知冲突阻止安装，无法确认时保留目标限制",
+      "tags": [
+        "deployment",
+        "installation",
+        "project-delivery"
+      ],
+      "relations": []
+    },
     "261225-produce-settings-with-global-jr-requests": {
       "name": "produce-settings-with-global-jr-requests",
       "sourcePath": "261225-produce-settings-with-global-jr-requests.md",
@@ -1440,6 +1461,54 @@
       "tags": [
         "composition",
         "settings"
+      ],
+      "relations": []
+    },
+    "261225-publish-jr-from-a-cloud-workflow": {
+      "name": "publish-jr-from-a-cloud-workflow",
+      "sourcePath": "261225-publish-jr-from-a-cloud-workflow.md",
+      "title": "由云端工作流发布 JR 正式版",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-25T03:44:55Z",
+      "purpose": "让维护者可以在本机复验发行步骤，让使用方拿到云端验收过的同一批制品",
+      "background": "本地发行源可以用于试装，生成发行文件和对外发布却需要不同的权限和触发条件",
+      "decision": "JR 仓库由云端工作流从指定提交构建和验收，发布阶段只交付通过验收的原件",
+      "tags": [
+        "just-run",
+        "project-delivery"
+      ],
+      "relations": []
+    },
+    "261225-resolve-linked-versions-for-release": {
+      "name": "resolve-linked-versions-for-release",
+      "sourcePath": "261225-resolve-linked-versions-for-release.md",
+      "title": "显式选择同版组件和跟随更新的依赖",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T03:44:55Z",
+      "purpose": "让同版组件一起定版，独立插件可以只跟随依赖版本",
+      "background": "使用随版库的插件有自己的发行节奏，试构建也不应迫使作者提前改动源码版本",
+      "decision": "区分组件同版和依赖跟随，制包时落实精确依赖，正式定版写入源码，试构建允许临时指定版本",
+      "tags": [
+        "build",
+        "project-delivery"
+      ],
+      "relations": []
+    },
+    "261225-reuse-versioning-and-release-actions": {
+      "name": "reuse-versioning-and-release-actions",
+      "sourcePath": "261225-reuse-versioning-and-release-actions.md",
+      "title": "把版本管理和发行流程做成项目可复用的构建能力",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T03:39:34Z",
+      "purpose": "让 JR 和其他项目都能用公开动作管理版本并组合自己的发行流程",
+      "background": "构建结果可交给下一步，但只在 JR 仓库脚本里串联版本和制品，会让其他项目重复实现同样的步骤",
+      "decision": "由构建工具提供通用的版本与发行操作，每个项目选择联动范围、交付物和发布目标，JR 自己也按项目使用",
+      "tags": [
+        "build",
+        "project-delivery"
       ],
       "relations": []
     },

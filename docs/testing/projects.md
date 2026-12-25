@@ -23,9 +23,14 @@
 
 - **来源与冲突**：根项目和只导出动作的直接依赖也能查到；同一声明的多个挂载只列一次。按稳定 ID 和挂载名分别点查。不同来源共用 ID 时，按别名写入也应失败且不创建配置。
 - **声明与解析**：单层合法但合并结果缺必填项时，完整检查应失败。凭据只接受引用，拒绝明文且不回显输入。查询不运行插件、不取凭据，也不打开无关 Schema。
-- **按需生成**：用[请求测试](../../tests/projects/settings-requests.test.ts)与[取值测试](../../tests/projects/settings-demand.test.ts)核对待取清单、调用次数和最终值。管理命令不执行请求。高层完整覆盖时跳过低层，部分对象仍合并。让第一次读取暂停，验证第二次能独立返回，再核对后续读取是否按声明复用结果。
-- **默认回调**：[授权与调用测试](../../tests/projects/settings-callbacks.test.ts)分别观察装配和执行。验证身份不匹配时零调用、实参和返回契约、取消与诊断。
-- **独立 Node 包**：另跑 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts)，用隔离的调用方按包名加载随版实现并检查类型。核对包版本、依赖、用户静态值和全局请求结果。再从这个包构建独立命令，移开作者目录后核对同一组值。
+- **按需生成**：[请求预检](../../tests/projects/settings-requests.test.ts)对照管理命令的待取、有效、无效三种结果和模块加载记录。[按需读取](../../tests/projects/settings-demand.test.ts)用实际调用次数与最终值区分整值覆盖、对象合并和关联字段校验。
+- **并发与复用**：暂停第一次计算，第二次应能独立返回。再读时，`first` 复用同一版本最先成功的值，`each` 重新执行。改写请求后，旧计算仍返回给原调用方。
+- **授权与执行**：[提供方](../../tests/projects/settings-providers.test.ts)和[默认回调](../../tests/projects/settings-callbacks.test.ts)分别核对未授权时零调用、取消和诊断脱敏。回调还要区分目标加载、实参校验、动作执行和结果校验。
+
+另跑 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts) 验证随版 Node 包：
+
+1. 从隔离目录按包名导入，检查版本、依赖和 TypeScript 声明。让两份独立的包交替运行设置请求，第 65 层应在进入动作前被拒绝。
+2. 从包构建独立命令，移开作者目录后，对照命令与 Node 直接读取的用户值、来源和全局请求结果。
 
 复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/README.md#声明插件设置)创建合成插件：
 
@@ -33,8 +38,6 @@
 2. 用户层设 90，当前目录设 75。用随版 [Node 入口](../../plugins/settings/README.md#从-node-调用)与 CLI 的 `explain` 对照，应同为 75、来源 `directory`。
 3. 在[第二个项目改挂命令](../../plugins/settings/README.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../distribution/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
 4. 用 [`--shared`](../../plugins/settings/README.md#共用一个值) 为用户层设置 Python，另为 `picture` 单独覆盖。CLI 和独立 Node 应先读到 `user`，执行 `unset picture python` 后恢复 `shared:user`。共用 Schema 里不能出现 `quality`。
-
-[提供方测试](../../tests/projects/settings-providers.test.ts)单独验证授权与取消。用不同合成值替换受信绑定，检查命令查询不取值、未授权时调用次数为零。确认失败诊断不含合成值，不能仅凭命令失败判断。
 
 ### 核对公开声明和示例
 

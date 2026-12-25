@@ -1,10 +1,15 @@
 # 受信设置提供方
 
-`createProviderReader` 供受信执行端在确实需要值时调用。查看和检查设置不会执行提供方；`createSettings(...).resolve()` 可以[按需生成普通默认值](./requests.md)，但返回凭据引用和回调绑定名，不读取凭据或调用这些回调。选择中的插件、profile 和字段必须由受信装配端确定，不能信任请求自报身份。执行提供方代码需要信任其实现，授权表不是进程沙箱。
+先由受信装配端确定插件、profile 和字段，按这三项核对授权。不要用请求自报的身份。按消费方式选择入口：
+
+- 需要凭据或普通值时，用 `createProviderReader` 调用内置或已注册的提供方。
+- 要把业务数据交给选定的动作时，用 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
+
+`createSettings(...).resolve()` 可[按需生成普通默认值](requests.md)，对凭据和回调只返回引用或绑定名。授权表限定哪些绑定可以使用，执行代码仍须信任其实现。
 
 ## 用隔离目录试跑
 
-将随 JR 交付的 Settings `index.mjs` 复制到临时工作目录。另建隔离用户目录，把下面的 YAML 保存为其中的 `.config/jr/settings/.providers.yaml`。绑定只从指定的本机绝对用户目录读取；路径须经过普通目录，文件须为普通 UTF-8 YAML 文件。配置不执行脚本。
+把完整 JR 的 `plugins/settings/index.mjs` 复制到临时工作目录。另建隔离用户目录，把下面的 YAML 保存为其中的 `.config/jr/settings/.providers.yaml`。该文件须为普通 UTF-8 文件，所在路径只能经过普通目录；`home` 必须是本机绝对路径。
 
 ```yaml
 providers:
@@ -40,7 +45,7 @@ const credentials = await read({
 
 ## 为普通值接入提供方
 
-普通值的优先级由受信入口确定，不让业务设置选择任意代码。下面另存为 `demo-retries.mjs`，按相同方式传入用户目录。它优先用 Settings 解析出的值（包括显式的 `0`），只在缺值且实际消费时取值。同批成功和失败都复用同一 Promise，结果预期为 `2`，并只调用一次提供方。
+如果取值策略由装配端提供，可注册同名函数。下面的 `demo-retries.mjs` 优先使用已解析设置（包括显式的 `0`），缺值时才调用 `retryPolicy`。按前例传入隔离用户目录。脚本断言缺值时取得 `2`，同批两次读取只调用一次提供方。
 
 ```js
 import assert from 'node:assert/strict';
@@ -51,7 +56,7 @@ if (!home) throw Error('请传入隔离用户目录');
 const plugin = '@demo/worker';
 const settings = createSettings({
   id: plugin, fields: { retries: { type: 'integer', minimum: 0, maximum: 3 } },
-}, { home, jrHome: join(home, 'jr'), env: {} });
+}, { home, jrHome: join(home, 'jr'), cwd: home, env: {} });
 const valid = value => Number.isInteger(value) && value >= 0 && value <= 3;
 let calls = 0;
 const read = createProviderReader({ home, providers: {
@@ -80,44 +85,49 @@ assert.equal(calls, 1);
 
 受信装配方可注册同步或异步函数。上例的 `use: policy` 选择已注册的同名函数；`with` 对象作为第一个参数，第二个参数为可选 AbortSignal。实现校验参数，消费方校验结果。内置 `env` 不能被同名注册覆盖。取消、未授权、配置无效、实现缺失或抛错均失败，不回退；诊断不包含绑定内容或提供方错误。取消不能强制停止忽略 signal 的实现。
 
-读取器不缓存值。是否在一批操作内复用取值结果由消费方决定，凭据在下一批重新获取。
+读取器本身不缓存值。上例的 `batch` 显式复用同一 Promise，包括失败结果。这是调用方的批次策略，与[设置请求的取值时机](requests.md#何时重新取值)相互独立。
 
 ## 绑定稍后调用的动作
 
-受信装配端可用 `bindSettingsCallback` 把设置字符串选择的提供方绑定为回调。它同步读取 `.providers.yaml`，核对插件、profile 和字段授权，返回不带 `$` 的 `name` 和异步 `call(input, signal)`。装配不加载全局项目或动作；修改绑定或授权后须重新装配才能采用新配置。
+受信装配端可用 `bindSettingsCallback` 把设置字符串选择的提供方绑定为回调。它同步读取 `.providers.yaml`，核对插件、profile 和字段授权，返回动作名 `name` 和异步 `call(input, signal)`。`with.action` 填写公开动作名（如 `messenger.send`），不加 JR 调用表达式的 `$` 前缀。装配不加载全局项目或动作；修改绑定或授权后须重新装配才能采用新配置。
 
 实际调用在指定 `jrHome`（或 `env.JR_HOME`，默认用户目录下的 `.jr`）的全局项目中选择公开的本地动作。实参是 JSON 数据；如果在目标声明的槽位中加入动作表达式或回调占位，则拒绝调用，不能借此装配另一个全局动作。槽位之外的同名键仍是普通数据。
 
-例如在上述隔离用户目录的 `.providers.yaml` 中加入：
+以下是独立的合成回调示例。沿用临时工作目录中的 `index.mjs`，在隔离用户目录的 `.config/jr/settings/.providers.yaml` 中写入（若已跑过前例，合并到同一个 `providers` 映射）：
 
 ```yaml
 providers:
   message-route:
     use: action
-    with: {action: messenger.send}
+    with: {action: accept}
     allow:
       - {plugin: '@demo/worker', profile: default, field: via}
-  refresh-route:
-    use: action
-    with: {action: policy.refresh}
-    allow:
-      - {plugin: '@demo/worker', profile: default, field: refresh}
 ```
 
-受信入口根据已确认的消费身份和设置字段值绑定，不接受请求自报的身份：
+在隔离用户目录建立 `jr/jr.yaml` 和同级的 `accept.mjs`：
+
+```yaml
+exports:
+  actions:
+    accept: ./accept.mjs
+```
+
+```js
+export default message => message === "hello";
+```
+
+将以下脚本与 `index.mjs` 放在一起，运行 `node demo-callback.mjs <隔离用户目录的绝对路径>`，预期输出 `accept true`：
 
 ```js
 import { join } from 'node:path';
 import { bindSettingsCallback } from './index.mjs';
 const home = process.argv[2];
 if (!home) throw Error('请传入隔离用户目录');
-const jrHome = join(home, 'jr');
 const callback = bindSettingsCallback(
   { plugin: '@demo/worker', field: 'via', from: 'message-route' },
-  { home, jrHome, schema: { type: 'string' }, resultSchema: { type: 'boolean' } },
+  { home, jrHome: join(home, 'jr'), schema: { type: 'string' }, resultSchema: { type: 'boolean' } },
 );
-// 等到业务真正需要发送时才调用。全局 messenger.send 须符合双方契约。
-const accepted = await callback.call('hello');
+console.log(callback.name, await callback.call('hello'));
 ```
 
 `use: action` 只用于回调，`with` 只填写 `action`；普通或凭据提供方不能使用动作绑定。调用前分别检查调用方和目标的输入契约，返回前分别检查目标和调用方的返回契约。调用方可省略 `schema` 或 `resultSchema`，但实参和结果仍须是 JSON，且仍受目标契约约束。只授权可信动作：动作自己的实现和声明的组合不受绑定授权表沙箱限制。

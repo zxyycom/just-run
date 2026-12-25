@@ -1,6 +1,6 @@
 # JR Settings：管理插件设置
 
-用 [`global-jr`](../../docs/installation/start.md#运行-jr) 查哪些插件声明了设置。只提供动作的插件也能管理设置：
+用完整 JR 随附的 `global-jr` 查哪些插件声明了设置。只提供动作的插件也能管理设置：
 
 - 当前项目：在含 `jr.yaml` 的目录运行 `global-jr settings list --project .`。
 - 全局环境：运行 `global-jr settings list`，后续命令也省略 `--project .`。
@@ -64,7 +64,7 @@ global-jr settings explain image --project .
 
 `get` 返回公开生效值，示例的 `quality` 为 75。`explain` 同时返回 `values` 和最终来源 `sources`，此时 `sources.quality` 为 `directory`。成功结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出状态非零。
 
-有[待执行的设置请求](requests.md)时，管理命令只预检。`explain` 另列 `requests`，此时静态值和来源只是预览；`check` 返回 `ok: false` 和待取清单，`get` 提示改用受信调用方读取。
+管理命令预检[设置请求](requests.md)，不执行动作。仍有待取请求时，`explain` 的 `requests` 列出候选，`values` 和 `sources` 是暂定结果；`check` 正常退出并返回 `ok: false` 和 `requests`；`get` 以非零状态退出，请改用受信调用方读取。
 
 - `set` 修改一个顶层字段。字符串直接传，数字、布尔值、对象和数组按 JSON 传。值以 `-` 开头时，把选项移到前面，在值前加 `--`。
 - `edit` 用进程的 `VISUAL` 或 `EDITOR` 打开副本。指定单个可执行文件，不带参数，等保存后再退出。取消时不保存。编辑器退出失败、本层校验失败或原文件已被他人改动时，不覆盖原文件。
@@ -129,7 +129,7 @@ export default function image() { return "ok"; }
 
 ### 选择字段声明
 
-- `id` 使用稳定包名或 `@作用域/包名`。清单省略时，从提供方项目的 `package.json` 取 `name`；直接调用 Node 时传入含 `id` 的声明。隔离目录不能替代进程隔离。[打包](../../docs/distribution/package.md)时带上清单和引用文件，版本可写 `version: ./package.json#/version`。
+- `id` 使用稳定包名或 `@作用域/包名`。清单省略时，从提供方项目的 `package.json` 取 `name`；直接调用 Node 时传入含 `id` 的声明。[打包](../../docs/distribution/package.md)时带上清单和引用文件，版本可写 `version: ./package.json#/version`。
 - `fields` 和 `schema` 二选一。`fields` 中的字符串、数字、布尔值同时表示类型和默认值；数字按 `number` 处理。要限定整数或描述数组、对象，用字段 Schema。
 - 字段默认自用。按上例在顶层字段标 `shared: true`，或在完整 `schema` 旁声明 `"shared": ["python"]`。各插件保留自己的默认值。共用与环境变量映射彼此独立，均受 `sources` 限制。凭据字段只能自用。
 - 完整的 `schema` 可内联或引用项目内的 JSON/YAML。根对象用 `properties` 明列字段，禁止额外字段。字段可用 `$ref` 引用本地 `#/$defs/…` 或 `#/definitions/…` 的非递归定义。只取顶层字段的 `default`。可合并对象的必填项和跨字段条件留到合并后检查，数组元素须一次填全。
@@ -160,7 +160,7 @@ global-jr settings explain picture --project .
 
 ## 从 Node 调用
 
-在 `image-demo/` 按用途选择一种方式安装完整 JR 随附的包：
+沿用上面的 `options.json`。在 `image-demo/` 按用途选择一种方式安装完整 JR 随附的包：
 
 - **按锁恢复或交付应用**：在具名 `package.json` 的 `dependencies` 中声明与 JR 同版的精确版本，如 `"@just-run/settings": "0.2.0"`。用完整 JR 运行 `global-jr install --project .`，保留[项目锁与随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。
 - **仅在本机试用**：运行 `pnpm add file:/path/to/jr/packages/settings`，让 pnpm 同时安装运行依赖。这个来源依赖本机 JR 目录，不能用于离线应用打包。

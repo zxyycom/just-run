@@ -9,7 +9,8 @@
 | 安装、更新或交付工具 | [安装与更新](installation/start.md) · [构建与发布](distribution/build.md) · [目录安装与升级](installation/directory.md) |
 | 在请求中构建、接入和查询插件 | [绑定随版工具](../plugins/README.md#组合随版工具动作) · [选择构建目标](distribution/build.md#在请求中选择构建目标) · [组合管理动作](installation/start.md#在请求中组合管理动作) |
 | 声明项目、组合命令或绑定动作 | [项目清单](projects/create.md) · [插件绑定](plugins/binding.md) |
-| 管理或接入插件设置 | [填写与查询](../plugins/settings/README.md) · [声明插件设置](../plugins/settings/README.md#声明插件设置) · [从 Node 调用](../plugins/settings/README.md#从-node-调用) · [用 JR 请求生成默认值](../plugins/settings/requests.md) · [绑定回调](../plugins/settings/providers.md#绑定稍后调用的动作) · [验证设置](testing/projects.md#核对插件设置) |
+| 填写和管理插件设置 | [填写与查询](../plugins/settings/README.md) · [用 JR 请求生成默认值](../plugins/settings/requests.md) · [授权凭据与回调](../plugins/settings/providers.md) |
+| 为插件接入设置 | [声明字段](../plugins/settings/README.md#声明插件设置) · [从 Node 调用](../plugins/settings/README.md#从-node-调用) · [验证设置](testing/projects.md#核对插件设置) |
 | 在私有 R2 分享或凭回执取回文件，调整部署限额 | [Object Store 命令](../plugins/object-store/README.md) · [配置与限额](../plugins/object-store/README.md#选择存储配置) · [Node 与 JR 接入](../plugins/object-store/integration.md) · [对象存储联验](testing/integrations.md#私有-r2-对象存储) |
 | 追踪一次调用、展开请求或安排同批任务 | [执行路径](execution/overview.md) · [请求语法](execution/requests.md) |
 | 在应用中调用动作或连接服务 | [Node 运行库](../packages/runtime/README.md) · [Python 与 Rust 客户端](service/clients.md) |

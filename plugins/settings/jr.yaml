@@ -12,8 +12,7 @@ exports:
         写入时用 --scope 指定 global（JR 全局）、user（系统用户）或 directory（当前调用目录）。
         --shared 代替插件名，管理当前命令环境声明允许共用的字段；不能与 --profile 并用。
         --project 只选择查询插件的项目，不改变设置目录。
-        动态请求使用全局或用户层的同名 .jr 目录（如 settings.jr）下的 .yaml 文件，从 JR 全局项目解析动作。
-        管理命令不运行取值请求，也不取凭据。用 {cli} explain 查看待取请求。
+        用 {cli} explain 查看待取请求；管理命令不执行取值请求或读取凭据。
         成功时结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出码非零。
       options:
         project: {type: string, description: 指定含 jr.yaml 的项目目录，省略时沿用当前命令环境}
@@ -41,7 +40,7 @@ exports:
         get [name]:
           call: ./cli.ts#get
           description: 输出合并后的公开生效值
-          help: 有待取请求时以非零退出，不输出不完整的值。
+          help: 仅在结果完整时输出值；有待取请求时以非零退出。
         set <name-or-field> <field-or-value> [value] --scope <scope>:
           call: ./cli.ts#set
           options: $/defs/layer
@@ -67,8 +66,8 @@ exports:
           options: $/defs/layer
           description: 默认检查合并结果，指定 --scope 时只检查该层的设置文件和请求
           help: |
-            有待取请求时返回 ok 为 false 及 requests，命令仍正常退出。
-            不带 --scope 时，ok 为 true 表示完整结果通过校验；单层通过不表示合并后满足必填项。检查不验证凭据是否可用。
+            有待取请求时正常退出，JSON 返回 ok 为 false 及 requests。
+            ok 为 true 表示所选范围通过校验：默认检查完整结果，指定 --scope 只检查该层。
 
 defs:
   layer:

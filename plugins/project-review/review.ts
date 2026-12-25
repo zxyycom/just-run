@@ -176,18 +176,36 @@ export async function review(input: { project: unknown; references: unknown; imp
     unknown.push({ file, reason });
   }
 
-  let scope: ReturnType<typeof packageScope> | undefined;
-  async function checkPackage(from: string, spec: string, phase: Phase, checkExports = false) {
+  const scopes = new Map<string, ReturnType<typeof packageScope>>();
+  function scopeAt(dir: string) {
+    let scope = scopes.get(dir);
+    if (!scope) {
+      scope = packageScope(dir, packages);
+      scopes.set(dir, scope);
+    }
+    return scope;
+  }
+  async function importScope(from: string) {
+    for (let dir = dirname(from); inside(root, dir); dir = dirname(dir)) {
+      const scope = await scopeAt(dir);
+      if (scope) return scope;
+      if (dir === root) break;
+    }
+  }
+  async function checkPackage(source: Reference | Edge, phase: Phase) {
+    const manifest = "field" in source;
+    const from = manifest ? source.field : source.from;
+    const spec = manifest ? source.path : source.spec;
     // 未解析到文件不等于 npm 包。别名、URL 和其他协议没有可靠的包名。
     const name = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*(?=\/|$)/.exec(spec)?.[0];
     if (!name) return unverifiedImport(from, "无法从导入说明符确定包名");
-    const project = await (scope ??= packageScope(root, packages));
+    const project = manifest ? await scopeAt(root) : await importScope(from);
     if (!project) return unverifiedImport(from, "项目缺少 package.json，无法核对：" + name);
     if (!project.declares(name, phase)) {
       undeclared.push({ from, package: name, phase });
       return;
     }
-    if (!checkExports) return;
+    if (manifest) return;
     const key = "." + spec.slice(name.length);
     const paths = key === "." || exactPath(key) ? await project.exportsFor(name) : undefined;
     // 普通包的根入口也可以由 main 或默认文件提供。只有明确的导出表才限制它。
@@ -196,9 +214,10 @@ export async function review(input: { project: unknown; references: unknown; imp
     else if (!paths.has(key)) unexported.push({ from, spec, phase });
   }
 
-  for (const { field, path, kind, phase } of references) {
+  for (const reference of references) {
+    const { field, path, kind, phase } = reference;
     if (kind === "package") {
-      await checkPackage(field, path, phase);
+      await checkPackage(reference, phase);
       continue;
     }
     if (!isAbsolute(path)) throw new Error(field + "：引用需要绝对路径");
@@ -241,7 +260,7 @@ export async function review(input: { project: unknown; references: unknown; imp
       const queue = byPhase[phase];
       for (const from of queue) {
         for (const edge of graph.get(from) ?? []) {
-          if (edge.to === undefined) await checkPackage(from, edge.spec, phase, true);
+          if (edge.to === undefined) await checkPackage(edge, phase);
           else if (!isAbsolute(edge.to)) throw new Error(from + "：导入目标需要绝对路径");
           else if (inside(root, edge.to)) queue.add(edge.to);
           else {

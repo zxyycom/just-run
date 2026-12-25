@@ -243,3 +243,49 @@ test("没有 JR 动作时仍追踪 Node 实现，声明文件不产生运行依�
   assert.deepEqual(result.undeclared, [{ from: main, package: "missing", phase: "runtime" }]);
   assert.deepEqual(result.unknown.map(item => item.file), [file("tool/package.json")]);
 });
+
+test("源码裸导入使用最近包作用域，清单包引用仍属于 JR 根并保留阶段", async t => {
+  const { put, check } = await fixture(t);
+  await put("tool/jr.yaml", {
+    plugins: {
+      root: { package: "root-only" },
+      local: "./main.ts",
+      dev: { module: "./child/main.ts", dev: true },
+    },
+  });
+  await put("tool/package.json", { dependencies: { "root-only": "*", shared: "*" } });
+  await put("tool/node_modules/shared/package.json", { exports: { "./root": "./root.js" } });
+  const root = await put("tool/main.ts", 'import "root-only"; import "child-only"; import "./child/main.ts";');
+  await put("tool/child/package.json", {
+    dependencies: { "child-only": "*", shared: "*" }, devDependencies: { "dev-only": "*" },
+  });
+  await put("tool/child/node_modules/shared/package.json", { exports: { "./child": "./child.js" } });
+  const main = await put("tool/child/main.ts", `
+    import "root-only"; import "child-only"; import "dev-only";
+    import "shared/child"; import "shared/root"; import "./nested/helper.ts";
+  `);
+  const helper = await put("tool/child/nested/helper.ts", 'import "child-only"; import "root-only";');
+  const result = await check("--imports");
+  assert.deepEqual(new Set(result.undeclared), new Set([
+    { from: root, package: "child-only", phase: "runtime" },
+    { from: main, package: "root-only", phase: "runtime" },
+    { from: main, package: "root-only", phase: "dev" },
+    { from: main, package: "dev-only", phase: "runtime" },
+    { from: helper, package: "root-only", phase: "runtime" },
+    { from: helper, package: "root-only", phase: "dev" },
+  ]));
+  assert.deepEqual(new Set(result.unexported), new Set(["runtime", "dev"].map(phase => ({
+    from: main, spec: "shared/root", phase,
+  }))));
+  assert.deepEqual(result.unknown, []);
+});
+
+test("审阅根内找不到所属包时，源码导入待核实，不借用根外的声明", async t => {
+  const { put, check } = await fixture(t);
+  await put("package.json", { dependencies: { inherited: "*" } });
+  await put("tool/jr.yaml", { plugins: { local: "./src/main.ts" } });
+  const main = await put("tool/src/main.ts", 'import "inherited";');
+  const result = await check("--imports");
+  assert.deepEqual(result.undeclared, []);
+  assert.deepEqual(result.unknown.map(item => item.file), [main]);
+});

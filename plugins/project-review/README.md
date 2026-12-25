@@ -30,12 +30,13 @@ run:
     imports: {$builder.imports: {}}
 ```
 
-`references` 接收 `{file}`。`imports` 接收 `{root, files}`，JR 声明的项目内 JS/TS 模块是入口。
-同时检查本项目 `package.json` 精确导出的 JS/TS 实现，按 `runtime` 追踪，重复入口只分析一次。
-类型声明（如 `.d.ts`）留给消费方编译验证。
-这一步不执行入口模块或资源生成器，也不安装依赖。
+`references` 接收 `{file}`。`imports` 接收 `{root, files}`，每个 JS/TS 入口只分析一次：
 
-**`root` 限定报告来源，Bun 仍可能读取目录外源码。** 报告保留从项目内指向外部的导入，不把外部文件发出的导入算给本项目。
+- JR 声明的项目内模块按声明用途追踪。
+- 本项目 `package.json` 精确导出的实现按 `runtime` 追踪，类型声明（如 `.d.ts`）留给消费方编译验证。
+
+**`root` 限定报告来源，Bun 仍可能读取目录外源码。** 报告只统计项目内文件发出的导入。
+分析过程不执行入口模块或资源生成器，也不安装依赖。
 
 ## 读报告
 
@@ -45,7 +46,7 @@ run:
   声明路径越界或链接指向目录外都会提示。即使末端文件缺失，已知目录也能表明越界。
 - `undeclared`：`from` 指出引用位置，`package` 是当前用途缺少声明的包名。按包名核对子路径；有 `exports` 的包引用自身不算外部依赖。
 - `internal`：相对导入越界后，目标文件不在目标包的精确导出中。这条引用也保留在 `outside`。
-- `unexported`：已声明的包或自身引用使用了未公开的根入口或子路径。只查本项目自身或本项目 `node_modules` 中的包清单。
+- `unexported`：已声明的包或自身引用使用了未公开的根入口或子路径。导出表取自引用方自身或其 `node_modules` 中的包清单。
 - `unknown`：按 `file` 和 `reason` 补查。例如项目内引用缺失、无法确定包名、
   缺少包清单、动态加载或构建分析失败。无法核实不等于已经越界或漏声明。
 
@@ -53,7 +54,10 @@ run:
 作者命令和开发绑定（`dev`）。阶段沿导入传播，同一模块可能服务多个阶段。
 开发绑定默认不交付，仍可正常调用。
 
-依赖声明只查项目目录的 `package.json`。运行用途接受 `dependencies`、
+JR 清单中的包绑定查项目根的 `package.json`。JS/TS 导入从发起文件向上找最近的 `package.json`，查到受审项目根为止。
+例如子包导入 `dep` 时，子包须自行声明；父包和子包各自的声明只对本包生效。
+
+运行用途接受 `dependencies`、
 `optionalDependencies` 和 `peerDependencies`，构建和开发也接受 `devDependencies`。
 
 ### 如何核对导出

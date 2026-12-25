@@ -1,6 +1,6 @@
 # System Monitor
 
-读取动作执行环境中的 CPU、内存和 NVIDIA GPU。使用方在 [JR 请求](jr.yaml) 中选择数据量和去向：
+读取动作执行环境中的 CPU、内存和 NVIDIA GPU。按数据量和去向选择动作，表中链接是可复制的 JR 请求：
 
 | 用途 | 动作 | 数据交付 |
 | --- | --- | --- |
@@ -20,7 +20,9 @@ $env:JR_SYSTEM_MONITOR_ROOT = [IO.Directory]::CreateTempSubdirectory('jr-monitor
 bun run just-run run --project plugins/system-monitor plugins/system-monitor/record.yaml
 ```
 
-前两条无需配置目录。最后一条记录 30 秒。只有 `systemRecord` 要求在**执行动作的进程**中设置 `JR_SYSTEM_MONITOR_ROOT`，指向不经链接的私有绝对目录。每个目录同时只允许一份记录。正常结束和取消时会封存尾块并释放占用。长时运行前先[选择满额行为](#选择满额行为)。
+前两条无需配置目录。最后一条记录 30 秒。只有 `systemRecord` 要求在**执行动作的进程**中设置 `JR_SYSTEM_MONITOR_ROOT`，指向不经链接的私有绝对目录。每个目录同时只允许一份记录。
+
+正常结束和取消时会封存尾块并释放占用。长时运行前先[选择满额行为](#选择满额行为)。
 
 ## 复用一次采集
 
@@ -32,7 +34,11 @@ bun run just-run run --project plugins/system-monitor plugins/system-monitor/rec
 
 ## 判断采集健康
 
-`systemWatch` 和 `systemRecord` 运行中看 `progress.health.quality`。连续采集动作正常返回后看 `result.health.quality`，取消记录后看尾行的 `values.health.quality`。JR 的 `done` 只说明动作已返回。快照的 GPU 状态见 `gpu.status`。
+JR 的 `done` 只说明动作已返回。按阶段核对采集质量：
+
+- `systemWatch` 和 `systemRecord` 运行中看 `progress.health.quality`。
+- 连续采集动作正常返回后看 `result.health.quality`，取消记录后看尾行的 `values.health.quality`。
+- 快照的 GPU 状态见 `gpu.status`。
 
 | 质量 | 含义 |
 | --- | --- |
@@ -46,7 +52,9 @@ bun run just-run run --project plugins/system-monitor plugins/system-monitor/rec
 - 工具缺失（`missing`）：继续采主机。安装工具后重新发起采集。
 - 意外退出或停滞（`stalled`）：等旧进程关闭后重启。停滞指无有效输出达 5 秒与三倍采样周期中的较大值。首次等待 1 秒，连续失败逐次翻倍，最长 60 秒；连续三行有效读数后恢复初始等待时间。
 
-`health.maxGpuGapMs` 统计整个设备流从启动到首行、有效行之间及末行到当前或结束的最长间隔。没有有效行时为 `null`。多卡分析需另按 UUID 分组。`health.maxHostDelayMs` 记录主机采样相对计划的最大延迟，`health.peakQueued` 记录排队行数峰值，`health.droppedStates` 记录因积压丢弃的状态行数。长时记录另报累计压缩时间 `compressMs` 和写入封块时间 `writeMs`。
+`health.maxGpuGapMs` 统计整个设备流从启动到首行、有效行之间及末行到当前或结束的最长间隔。没有有效行时为 `null`。多卡分析需另按 UUID 分组。
+
+`health.maxHostDelayMs` 记录主机采样相对计划的最大延迟，`health.peakQueued` 记录排队行数峰值，`health.droppedStates` 记录因积压丢弃的状态行数。长时记录另报累计压缩时间 `compressMs` 和写入封块时间 `writeMs`。
 
 ## 在另一个项目里接收采样
 
@@ -54,7 +62,9 @@ bun run just-run run --project plugins/system-monitor plugins/system-monitor/rec
 
 ## 读取记录
 
-短时表每行直接给出 `atMs`、`monotonicMs` 和指标。长时记录按会话 UUID 和八位块号命名，从 `<session>-00000000.jsonl.gz` 开始，每块独立 gzip，按 5 分钟或 64 KiB 原文分块。每行含 `session`、会话内递增的行号 `seq`、宿主接收时间 `atMs`、会话相对时间 `monotonicMs`、来源 `stream` 和指标对象 `values`。工作流和任务归属由使用方根据会话、设备和时钟另行关联。
+短时表每行直接给出 `atMs`、`monotonicMs` 和指标。长时记录按会话 UUID 和八位块号命名，从 `<session>-00000000.jsonl.gz` 开始，每块独立 gzip，按 5 分钟或 64 KiB 原文分块。
+
+每行含 `session`、会话内递增的行号 `seq`、宿主接收时间 `atMs`、会话相对时间 `monotonicMs`、来源 `stream` 和指标对象 `values`。工作流和任务归属由使用方根据会话、设备和时钟另行关联。
 
 - `host`：操作系统可见的逻辑 CPU 数、两次读数间忙碌率、总内存及空闲字节。首次或计时异常时忙碌率为 `null`。受容器和系统口径影响。
 - `gpu`：每个可见设备一行，按 UUID 区分。来自一个持续查询的 `nvidia-smi` 进程；记录 GPU 和显存活动百分比、显存 MiB、功耗及上限 W、温度 °C、核心和显存频率 MHz。不可用值为 `null`，零值保留。
@@ -73,7 +83,9 @@ bun run just-run run --project plugins/system-monitor plugins/system-monitor/rec
 
 1. 接收方按 `session` 和块号读取 `.jsonl.gz`，在专用目录之外校验并保存。逐块确认后，只删除对应的已存封块。`.recording` 和所有 `.tmp` 由插件独占。
 2. 遇到缺号或读取时文件消失，继续收取后续块，再用已收清单核对插件发布的 `.gaps.json`。插件只在抢先移走封块时记缺口。接收方可能已保存但还没删除该块；是否收到以接收方记录为准。
-3. `.gaps.json` 在首次强制回收时产生，接收方只读。例如 `[{"session":"26416db9-94db-4ba6-93b6-228d550accbc","first":2,"last":4}]` 表示该会话的块号 2 至 4（含两端），与行号 `seq` 分开计数。连续回收同会话相邻块会合并，保留最近 512 段。需要更长历史时由接收方增量保存。
+3. `.gaps.json` 在首次强制回收时产生，接收方只读。连续回收同会话相邻块会合并，保留最近 512 段。需要更长历史时由接收方增量保存。
+
+   例如 `[{"session":"26416db9-94db-4ba6-93b6-228d550accbc","first":2,"last":4}]` 表示该会话的块号 2 至 4（含两端），与行号 `seq` 分开计数。
 
 ## 轮转记录意外退出后
 

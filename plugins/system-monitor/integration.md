@@ -24,10 +24,16 @@ run:
     y: {field: freeBytes, unit: B}
 ```
 
-复盘时把 `source` 换成 `data`，填入已保存的 `result.data` 即可重绘。自己的统计动作也可声明 `slots: [/source]`，用 `await ctx.get(input.source)` 读取这份值或只读采样动作。按包安装时可将 `machine` 绑定为 `{package: "@just-run/system-monitor"}`，请求沿用同一写法。
+复盘时把 `source` 换成 `data`，填入已保存的 `result.data` 即可重绘。自己的统计动作也可声明 `slots: [/source]`，用 `await ctx.get(input.source)` 读取这份值或只读采样动作。
+
+若已在消费项目安装两个插件包，将 `machine` 和 `chart` 分别绑定为 `{package: "@just-run/system-monitor"}` 和 `{package: "@just-run/plot-kit"}`，沿用同一份请求。
 
 ## 在同一 Node 环境共享探针
 
-嵌入 Node 应用时，将 [live.ts](live.ts) 的 `monitorBinding()` 交给 JR 的 `createLifecycle`。各使用方分别取得同一绑定，把 `lease.value.action` 绑定为只读动作。读取时复用 GPU 进程；CPU 首次读取建立基线，间隔达到 200 ms 后按需更新。各使用方独立释放租约。默认环境级实例保留到 `app.close()`，按使用期装配的实例在最后一个持有者释放时停止。
+嵌入 Node 应用需使用插件包或源码中的 `live.ts`。将它导出的 `monitorBinding()` 交给 JR 的 `createLifecycle`。各使用方分别取得同一绑定，把 `lease.value.action` 绑定为只读动作。
+
+读取时复用 GPU 进程；CPU 首次读取建立基线，间隔达到 200 ms 后按需更新。各使用方独立释放租约。
+
+默认环境级实例保留到 `app.close()`，按使用期装配的实例在最后一个持有者释放时停止。
 
 共享范围限于同一装配实例。独立的托管读者通过[查询原单](README.md#复用一次采集)查看最近值。

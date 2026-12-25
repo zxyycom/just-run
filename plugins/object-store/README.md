@@ -47,7 +47,11 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 - **JR 源码**：准备 JR 和 Bun，在已恢复依赖的仓库根目录用 `global-jr use ./plugins/object-store` 构建并全局启用。
 - **独立构建目录**：保留目录布局，直接用 `node ./object.mjs` 代替 `global-jr object`。
 
-全局接入后用 `global-jr object --help` 核对入口，用 `global-jr project info object-store` 查 `directory`。进入该目录，将 `OBJECT_STORE_ROOT` 设为当前目录的绝对路径，运行 `global-jr object check --env files.yaml`。独立构建目录中同样设置变量，运行 `node ./object.mjs check --env files.yaml`。
+全局接入后用 `global-jr object --help` 核对入口，用 `global-jr project info object-store` 查 `directory`。
+
+进入该目录，将 `OBJECT_STORE_ROOT` 设为当前目录的绝对路径，运行 `global-jr object check --env files.yaml`。
+
+独立构建目录中同样设置变量，运行 `node ./object.mjs check --env files.yaml`。
 
 随附的 [files.yaml](files.yaml) 指向 `example.txt`，预期 `{files: 1, distinct: 1, bytes: 5}`，无需配置 R2。移除全局绑定用 `global-jr remove object-store`，远端对象和本地确认仍保留。
 
@@ -65,7 +69,9 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 ## 使用回执
 
-`put`、`prepare` 和 `resolve` 返回同一格式。复查或出链时传完整回执或 `{objects: [...]}`，沿用原存储配置，无需原件。例如，将 `global-jr object prepare --profile work files.yaml` 的成功输出保存为 `receipt.json`，发送时用受信管道接收 `global-jr object url --profile work receipt.json` 的输出。
+`put`、`prepare` 和 `resolve` 返回同一格式。复查或出链时传完整回执或 `{objects: [...]}`，沿用原存储配置，无需原件。
+
+例如，将 `global-jr object prepare --profile work files.yaml` 的成功输出保存为 `receipt.json`。发送时用受信管道接收 `global-jr object url --profile work receipt.json` 的输出。
 
 - `objects` 保留顺序和重复位置，每项含 `key`、`sha256`、`size`、`mediaType`。仅有 `keys` 不能代替这些字段。回执不含原文件名、凭据或链接，也不授予读权限；只在需复查、出链或取回的调用方之间传递。
 - `files` 记录位置数，`distinct` 和 `bytes` 按不同内容统计。本地命中数 `localHits` 与本次远端确认数 `confirmed` 之和为 `distinct`。
@@ -160,7 +166,9 @@ defaultTTL: 30m
 
 对象键为 `前缀/授权域摘要/内容摘要`。账户、桶、前缀或授权域变化会隔离对象和确认记录。仅允许受信方写入：远端复查核对长度、类型和期限，不下载重算摘要。
 
-本地确认最多有效 1 小时，命中不联网、不续期。签名前后均检查确认有效性；有清理日期时，剩余时间须覆盖本次授权时长、30 秒余量及保守的时钟修正。余量不足可改用较短时长。远端未提供清理日期时可凭有效确认出链，日期格式错误或时钟异常则报错。链接不延长对象寿命，提前删件或撤权仍可能使链接失效。
+本地确认最多有效 1 小时，命中不联网、不续期。签名前后均检查确认有效性。有清理日期时，剩余时间须覆盖本次授权时长、30 秒余量及保守的时钟修正。余量不足可改用较短时长。
+
+远端未提供清理日期时可凭有效确认出链，日期格式错误或时钟异常则报错。链接不延长对象寿命，提前删件或撤权仍可能使链接失效。
 
 未命中先发 HEAD。仅在持有原件且 HEAD 返回 404 时才用 `If-None-Match: *` 条件创建。写入成功但缺少清理期限证明，或发生并发冲突（412）时，再发 HEAD 核实。
 

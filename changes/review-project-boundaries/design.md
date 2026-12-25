@@ -27,3 +27,15 @@ CLI 的绑定列表为空，构建却要调用根脚本。只核对直接绑定�
 ## Open Questions
 
 无。
+
+## Implementation Observations
+
+- 原 CLI 清单的资源生成器指向根脚本，复制插件后缺少生成器。改用静态资源，移除根项目的特殊清单改写。
+- 先后用声明和传递导入审阅 38 份清单，均取得报告。第二轮 308 条目录外引用、0 条确认缺少包声明、8 项待核实。
+  [目录调查](../../docs/records/investigations/261225-review-project-boundaries.md)与[长期判断](../../docs/records/decisions/261225-review-boundaries-by-evidence.md)已交接。
+- 用 `bun run build` 生成完整制品，使用安装版将单独复制的审阅插件构建并发布到临时目录。断开源码和发行源后，
+  新项目仅查声明时结果为空；补查导入时分别定位到一条间接越界、一个未声明包和一处动态加载。
+- Linux x64，Node 26.8.2、Bun 1.4.4、pnpm 11.9.0。`bun run gate --all --plugin magpie --plugin mihomo --plugin system-one` 通过 14/14。
+  Node 24.18.0 用 `node --test` 复跑本轮五个新增测试文件，26/26 通过。
+- 用 Node 执行 `tests/distribution/` 下的 `build`、`bootstrap`、`tool-actions`、`root-manifest` 和 `cli-plugin` 集成脚本均通过。
+  `bun run docs` 所选入口未遗漏审阅范围内的页面。未验证 Windows、云端发布或任意动态文件访问。

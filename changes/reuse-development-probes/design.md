@@ -27,3 +27,11 @@
 ## Open Questions
 
 无。
+
+## Implementation Observations
+
+- 仓库保留测量输入、阈值判断和启动命令。通用的临时环境和计时交给[开发探针](../../plugins/development-probes/README.md)，由普通开发绑定接入。
+- Linux x64、Node 26.8.2、Bun 1.4.4：`bun run measure:startup` 在三个不同工作区完成启动自检，返回三次计时的摘要。
+  在隔离项目安装独立制品、断开源码与本地发行源后，回调收到可用目录，结束后目录已清理，计时顺序为 0、1。
+- `node --test tests/projects/development-probes.test.ts` 覆盖成功、失败清理、异常停止和计时。Node 24.18.0 复测通过。
+  `bun run gate --all --plugin magpie --plugin mihomo --plugin system-one` 通过 14/14。没有把实测耗时作为性能承诺。

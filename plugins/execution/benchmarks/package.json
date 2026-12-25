@@ -1,0 +1,8 @@
+{
+  "name": "@just-run/execution-benchmarks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@just-run/development-probes": "link:../../extensions/development-probes"
+  }
+}

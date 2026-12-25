@@ -1,0 +1,7 @@
+name: execution-benchmarks
+description: 执行与调度开发测量场景
+exports:
+  actions:
+    contention:
+      module: ./actions.ts#contention
+      schema: {type: object, additionalProperties: false}

@@ -1,10 +1,10 @@
-// node benchmarks/entrypoints-cost.ts；只记录工作量，不用私有调用次数判定业务正确性。
+// node plugins/runtime/benchmarks/entrypoints-cost.ts；只记录工作量，不用私有调用次数判定业务正确性。
 import assert from "node:assert/strict";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openProject } from "../plugins/runtime/project.ts";
+import { openProject } from "../project.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-cost-"));
 process.env.JR_HOME = join(lab.path, "home");
@@ -33,7 +33,7 @@ try {
         console.log(JSON.stringify({
           managed, calls, environments: count("plugins/project/loader.ts", "projectExecution"),
           declarations: count("plugins/dsl/index.ts", "expandManifest"),
-          reads: count("plugins/project/config.ts", "readDocument"),
+          reads: count("plugins/dsl/document.ts", "readDocument"),
           schedulers: count("plugins/execution/scheduling/scheduler.ts", "createScheduler"),
           connections: count("plugins/runtime/service.ts", "connectService"),
         }));

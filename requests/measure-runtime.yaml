@@ -1,0 +1,5 @@
+tasks:
+  - id: entrypoints
+    run: {$runtimeBench.entrypoints: {}}
+  - id: handoff
+    run: {$runtimeBench.handoff: {cost: false}}

@@ -1,13 +1,14 @@
-// node benchmarks/system-monitor.ts：同一采样节奏下，对照托管进度和实例内存。仅使用临时宿主和父子进程通信。
+// node plugins/service/benchmarks/system-monitor.ts：同一采样节奏下，对照托管进度和实例内存。仅使用临时宿主和父子进程通信。
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { on } from "node:events";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { openHost } from "../plugins/service/host/host.ts";
-import { object, type Json } from "../plugins/contracts/model.ts";
+import { openHost } from "../host/host.ts";
+import { object, type Json } from "@just-run/contracts";
 import * as memory from "./support/monitor-memory.ts";
 
 const reads = 2;
@@ -44,7 +45,8 @@ async function connect(read: () => Promise<Json>) {
 
 async function compare(mode: "watch" | "memory", root: string) {
   const config = join(root, mode + ".json");
-  const module = join(import.meta.dirname, mode === "watch" ? "../plugins/extensions/system-monitor/actions.ts#watch" : "support/monitor-capture.ts");
+  const module = mode === "watch" ? fileURLToPath(import.meta.resolve("@just-run/system-monitor/actions")) + "#watch"
+    : join(import.meta.dirname, "support/monitor-capture.ts");
   await writeFile(config, JSON.stringify({ state: mode + ".state", log: mode + ".log", init: { plugins: { sample: { module } } } }));
   const host = await openHost(config);
   const events: string[] = [];

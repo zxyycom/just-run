@@ -37,7 +37,11 @@ plugins:
   documentReview: {module: ./plugins/extensions/document-review/jr.yaml, dev: true}
   projectReview: {module: ./plugins/extensions/project-review/jr.yaml, dev: true}
   probes: {module: ./plugins/extensions/development-probes/jr.yaml, dev: true}
-  benchmark: {module: ./benchmarks/jr.yaml, dev: true}
+  launcherBench: {module: ./plugins/launcher/benchmarks/jr.yaml, dev: true}
+  executionBench: {module: ./plugins/execution/benchmarks/jr.yaml, dev: true}
+  runtimeBench: {module: ./plugins/runtime/benchmarks/jr.yaml, dev: true}
+  serviceBench: {module: ./plugins/service/benchmarks/jr.yaml, dev: true}
+  nativeBench: {module: ./plugins/native-process/benchmarks/jr.yaml, dev: true}
   docsRunner:
     module: ./scripts/docs.ts#run
     dev: true
@@ -49,6 +53,10 @@ plugins:
 commands:
   boundaries: ./requests/boundaries.yaml
   measure-startup: ./requests/measure-startup.yaml
+  measure-runtime: ./requests/measure-runtime.yaml
+  measure-execution: ./requests/measure-execution.yaml
+  measure-service: ./requests/measure-service.yaml
+  measure-native-process: ./requests/measure-native-process.yaml
   docs: ./requests/docs.yaml
   build: ./requests/build.yaml
   publish: ./requests/publish.yaml

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { contention } from "../tests/scheduling/contention.ts";
+import { contention } from "./contention.ts";
 
 for (const count of [64, 256]) {
   const retry = await contention(count, false);

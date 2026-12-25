@@ -1,0 +1,10 @@
+name: launcher-benchmarks
+description: 源码启动测量场景
+plugins:
+  probes: ../../extensions/development-probes/jr.yaml
+  checkStart: ./cli-startup.ts
+exports:
+  actions:
+    isolatedStart:
+      description: 从独占临时工作区启动源码自检
+      module: ./isolated-start.yaml

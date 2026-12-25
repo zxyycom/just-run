@@ -1,7 +1,7 @@
 # 为开发探针准备工作区和计时
 
 需要干净的临时目录时用 `workspace`，需要重复测量时用 `measure`。
-两者都等待回调完成；回调失败时向调用方传递错误。插件本身不运行外部命令，也不依赖 npm 包。
+两者都等待回调完成；回调失败时向调用方传递错误。这两个 JR 动作不运行外部命令。插件只依赖 Node 内置模块。
 
 ## 在 JR 项目中调用
 
@@ -74,7 +74,12 @@ JR 不允许在同一回调位置更换实参；要复用同一个目标，像�
 
 ## 直接使用源码函数
 
-在支持 TypeScript 的 Node 中，从 `index.ts` 导入：
+在支持 TypeScript 的 Node 中，链接本目录为开发依赖，从 `@just-run/development-probes` 导入：
 
 - `withWorkspace(async ({ directory, env }) => ...)` 使用同一套工作区和清理规则，返回函数结果。
 - `measureRuns(iterations, async ({ index }) => ...)` 重复调用同一函数，返回上述计时摘要。次数必须为正安全整数。
+
+`@just-run/development-probes/process` 的 `runScenario(file, args, signal)` 在独立工作区用当前 Node 运行固定入口的绝对路径，返回
+`{stdout, stderr}`；可省略参数数组和取消信号。非零退出、超时、取消和输出过大时抛错，等待直属子进程退出再清理。工作目录与用户目录、JR 主目录和临时目录均隔离，仅继承 `PATH` 和 Windows 的 `SystemRoot`。调用方应选择固定的可信源码并校验参数；这不是权限沙箱，也不应把不受信输入当作文件路径。
+
+`@just-run/development-probes/loopback` 的 `listen(server)` 为调用方持有的服务器绑定本机回环并返回地址；调用方负责关闭服务器。`loopback()` 短暂探测并释放一个端口，返回地址后其他进程可能抢占，适用于允许绑定失败的临时测试，不保证预留端口。

@@ -1,0 +1,11 @@
+{
+  "name": "@just-run/service-benchmarks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@just-run/contracts": "link:../../contracts",
+    "@just-run/development-probes": "link:../../extensions/development-probes",
+    "@just-run/runtime": "link:../../runtime",
+    "@just-run/system-monitor": "link:../../extensions/system-monitor"
+  }
+}

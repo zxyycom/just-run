@@ -1,0 +1,10 @@
+{
+  "name": "@just-run/development-probes",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./process": "./process.ts",
+    "./loopback": "./loopback.ts"
+  }
+}

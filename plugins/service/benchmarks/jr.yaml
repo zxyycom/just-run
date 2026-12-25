@@ -1,0 +1,10 @@
+name: service-benchmarks
+description: 服务开发测量场景
+exports:
+  actions:
+    persistence:
+      module: ./actions.ts#persistence
+      schema: {type: object, additionalProperties: false}
+    monitor:
+      module: ./actions.ts#monitor
+      schema: {type: object, additionalProperties: false}

@@ -1,4 +1,4 @@
-// node benchmarks/handoff-cost.ts [--cost]；只访问临时宿主和合成数据。
+// node plugins/runtime/benchmarks/handoff-cost.ts [--cost]；只访问临时宿主和合成数据。
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
@@ -6,17 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { localRuntime } from "../plugins/execution/local.ts";
-import { connectService } from "../plugins/runtime/service.ts";
-import { json } from "../plugins/cli/terminal.ts";
-import { connect, jobPending } from "../plugins/service/client.ts";
-import { loadBinding } from "../plugins/project/config.ts";
-import { object } from "../plugins/contracts/model.ts";
-import { nativePlugin } from "../plugins/native-process/binding.ts";
-import { loadProject } from "../plugins/project/loader.ts";
-import { serve } from "../plugins/service/server.ts";
+import { localRuntime } from "@just-run/execution/local";
+import { connectService } from "../service.ts";
+import { json } from "@just-run/cli/terminal";
+import { connect, jobPending } from "@just-run/service/client";
+import { loadBinding } from "@just-run/project/config";
+import { object } from "@just-run/contracts";
+import { nativePlugin } from "@just-run/native-process/binding";
+import { loadProject } from "@just-run/project/load";
+import { serve } from "@just-run/service/server";
 import { measure, timing } from "./support/handoff-measure.ts";
-import { loopback } from "../tests/support/loopback.ts";
+import { loopback } from "@just-run/development-probes/loopback";
 
 const { values: { cost } } = parseArgs({ options: { cost: { type: "boolean" } } });
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-handoff-"));
@@ -40,7 +40,7 @@ try {
   const remote = await connectService({ connect: listen, tokenEnv });
   await using connection = { [Symbol.asyncDispose]: remote.close };
   assert.equal(remote.instance, server.instance);
-  const tools = join(import.meta.dirname, "../examples/video-size/tools/jr.yaml");
+  const tools = join(import.meta.dirname, "../../../examples/video-size/tools/jr.yaml");
   const { registry } = await loadProject(tools, { target: "check" });
   registry.set("local", await loadBinding(config, "local", probe));
   registry.set("external", { version: "1", plugin: nativePlugin(config, {

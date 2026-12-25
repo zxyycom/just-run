@@ -13,5 +13,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "exclude": ["plugins/runtime/consumer"],
-  "include": ["plugins/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", "benchmarks/**/*.ts"]
+  "include": ["plugins/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
 }

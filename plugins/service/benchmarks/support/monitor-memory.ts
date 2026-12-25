@@ -1,9 +1,9 @@
 // 实验装配：一个托管动作更新最近值；读者只能从自己的只读绑定取副本。
 import assert from "node:assert/strict";
-import { createMemoryData } from "../../plugins/runtime/data.ts";
-import { createRuntime, type Context, type Json } from "../../plugins/runtime/runtime.ts";
-import { collect, type Settings } from "../../plugins/extensions/system-monitor/collect.ts";
-import { object } from "../../plugins/contracts/model.ts";
+import { createMemoryData } from "@just-run/runtime/data";
+import { createRuntime, type Context, type Json } from "@just-run/runtime/runtime";
+import { collect, type Settings } from "@just-run/system-monitor/collect";
+import { object } from "@just-run/contracts";
 
 const data = createMemoryData();
 const producer = data.bind(["create", "write"]);

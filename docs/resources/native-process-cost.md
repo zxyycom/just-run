@@ -1,6 +1,15 @@
 # 媒体插件进程复用：复验方法和成本样本
 
-[选择进程寿命](../plugins/native-processes.md)后，先按[媒体输入与进程寿命](../testing/integrations.md#媒体输入与进程寿命)验证排队、失联和借用保活。要比较启动次数与开销，按[各插件说明](../../plugins/README.md#可选项目)准备媒体工具，在 JR 根目录运行 [`node benchmarks/native-media.ts 5`](../../benchmarks/native-media.ts)。次数为不小于 2 的整数。
+[选择进程寿命](../plugins/native-processes.md)后，先按[媒体输入与进程寿命](../testing/integrations.md#媒体输入与进程寿命)验证排队、失联和借用保活。
+要比较启动次数与开销，在 JR 源码根目录运行 `bun run just-run measure-native-process`，默认测 3 次。
+
+请求使用[开发探针](../../plugins/extensions/development-probes/README.md#直接使用源码函数)创建独立工作区。运行前准备：
+
+- 在 `PATH` 提供 FFmpeg、ffprobe、Python 和采样用的 `ps`。Windows 使用 `python` 和 PowerShell，其他平台使用 `python3` 和 `ps`。
+- 按[各插件说明](../../plugins/README.md#可选项目)在默认解释器中备齐四个插件所需的库。子进程不读取 JR 用户设置，也不继承 `*_KIT_PYTHON` 和 `PYTHONPATH`。
+
+要改变次数，把 `run: {$nativeBench.media: {count: 5}}` 保存为根目录的请求文件，用 `bun run just-run run <请求文件>` 执行。
+`count` 为不小于 2 的整数；从动作结果的 `stdout` 读取报告。
 
 脚本用合成的 0.3 秒音视频、两像素 PPM 和 2×2 热图，分别通过 Runtime 查轨、交替取帧、交替取色和绘图。先对照业务值、成品字节与进程启动次数，再读首调、后续中位数和总耗时。额外样本在插件边界核对错误消息、标准错误及退出码，不计入耗时。
 

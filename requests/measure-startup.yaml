@@ -1,6 +1,6 @@
 run:
   $probes.measure:
     runs:
-      - {$benchmark.isolatedStart: {}}
-      - {$benchmark.isolatedStart: {}}
-      - {$benchmark.isolatedStart: {}}
+      - {$launcherBench.isolatedStart: {}}
+      - {$launcherBench.isolatedStart: {}}
+      - {$launcherBench.isolatedStart: {}}

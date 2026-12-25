@@ -1,11 +1,11 @@
-// node benchmarks/persistence-cost.ts。比较同一串宿主保存输入；不启动调度器或外部服务。
+// node plugins/service/benchmarks/persistence-cost.ts。比较同一串宿主保存输入；不启动调度器或外部服务。
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
 import { cp, mkdtempDisposable, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { object } from "../plugins/contracts/model.ts";
-import { openStore, prepareSnapshot } from "../plugins/service/state/store.ts";
+import { object } from "@just-run/contracts";
+import { openStore, prepareSnapshot } from "../state/store.ts";
 
 const updates = 16;
 const warm = 3;

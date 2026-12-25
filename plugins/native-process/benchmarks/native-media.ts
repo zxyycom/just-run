@@ -1,4 +1,4 @@
-// node benchmarks/native-media.ts [次数]；用同一合成样本核对输出后再读耗时。
+// node plugins/native-process/benchmarks/native-media.ts [次数]；用同一合成样本核对输出后再读耗时。
 import assert from "node:assert/strict";
 import { ChildProcess, execFileSync } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
@@ -7,17 +7,17 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createLifecycle } from "../plugins/runtime/lifecycle.ts";
-import { createRuntime, type Json } from "../plugins/runtime/runtime.ts";
-import { pythonBinding, type PythonAction } from "../plugins/native-process/index.ts";
-import { object } from "../plugins/contracts/model.ts";
+import { createLifecycle } from "@just-run/runtime/lifecycle";
+import { createRuntime, type Json } from "@just-run/runtime/runtime";
+import { pythonBinding, type PythonAction } from "../index.ts";
+import { object } from "@just-run/contracts";
 
 const n = Number(process.argv[2] ?? 3);
-assert(process.argv.length <= 3 && Number.isSafeInteger(n) && n >= 2, "用法：node benchmarks/native-media.ts [次数]，次数为不小于 2 的整数");
+assert(process.argv.length <= 3 && Number.isSafeInteger(n) && n >= 2, "用法：node plugins/native-process/benchmarks/native-media.ts [次数]，次数为不小于 2 的整数");
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr native-"));
 const at = (name: string) => join(tmp.path, name);
 process.env.MPLCONFIGDIR = at("mpl");
-const plugins = resolve(import.meta.dirname, "../plugins");
+const plugins = resolve(import.meta.dirname, "../..");
 const adapter = await readFile(join(plugins, "native-process/python.mjs"), "utf8");
 const file = at("声画.mkv");
 execFileSync("ffmpeg", [
@@ -82,7 +82,7 @@ function pythonAction(value: unknown): asserts value is ReturnType<PythonAction[
 }
 
 for (const { kit, name, input, bad, reason, check } of samples) {
-  const dir = join(plugins, kit + "-kit");
+  const dir = join(plugins, "extensions", kit + "-kit");
   assert.equal(await readFile(join(dir, "python.mjs"), "utf8"), adapter, kit + "：请同步 python.mjs");
   const mod = await import(pathToFileURL(join(dir, kit === "plot" ? "plot.mjs" : "actions.mjs")).href);
   const tool: unknown = mod[name];

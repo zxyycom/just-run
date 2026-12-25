@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import check from "../../examples/video-size/tools/check.mjs";
+import check from "../../../../examples/video-size/tools/check.mjs";
 
 const streams = ([width]) => ({ streams: [{ width: Number(width) }] });
 

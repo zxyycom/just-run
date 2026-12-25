@@ -18,7 +18,7 @@
 要跨进程观察时，再选择：
 
 - **项目外调用**：[`node tests/service/consumer.integration.ts`](../../tests/service/consumer.integration.ts) 在 JR 项目之外运行[测试命令](../../tests/service/consumer-cli.ts)，对照本地组合与双进程共享额度，区分停止等待与撤销申请，闲退后按原号查单。临时目录需位于 JR 项目之外。
-- **采样与重连**：[`node benchmarks/system-monitor.ts`](../../benchmarks/system-monitor.ts) 用临时宿主和父子进程对照托管进度、实例内存与断开重连。
+- **采样与重连**：[服务测量请求](../../requests/measure-service.yaml)中的 `serviceBench.monitor` 用临时宿主和父子进程对照托管进度、实例内存与断开重连。
 
 ## 打包和消费 Node 库
 

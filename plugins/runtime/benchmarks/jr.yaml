@@ -1,0 +1,13 @@
+name: runtime-benchmarks
+description: 运行库开发测量场景
+exports:
+  actions:
+    entrypoints:
+      module: ./actions.ts#entrypoints
+      schema: {type: object, additionalProperties: false}
+    handoff:
+      module: ./actions.ts#handoff
+      schema:
+        type: object
+        properties: {cost: {type: boolean}}
+        additionalProperties: false

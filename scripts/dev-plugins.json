@@ -8,6 +8,7 @@
   "events",
   "execution",
   "extensions/audio-kit",
+  "extensions/development-probes",
   "extensions/image-kit",
   "extensions/metrics",
   "extensions/object-store",

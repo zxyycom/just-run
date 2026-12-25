@@ -26,3 +26,27 @@ importers:
       '@just-run/time':
         specifier: link:../time
         version: link:../time
+
+  benchmarks:
+    dependencies:
+      '@just-run/cli':
+        specifier: link:../../cli
+        version: link:../../cli
+      '@just-run/contracts':
+        specifier: link:../../contracts
+        version: link:../../contracts
+      '@just-run/development-probes':
+        specifier: link:../../extensions/development-probes
+        version: link:../../extensions/development-probes
+      '@just-run/execution':
+        specifier: link:../../execution
+        version: link:../../execution
+      '@just-run/native-process':
+        specifier: link:../../native-process
+        version: link:../../native-process
+      '@just-run/project':
+        specifier: link:../../project
+        version: link:../../project
+      '@just-run/service':
+        specifier: link:../../service
+        version: link:../../service

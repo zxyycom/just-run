@@ -39,6 +39,21 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  benchmarks:
+    dependencies:
+      '@just-run/contracts':
+        specifier: link:../../contracts
+        version: link:../../contracts
+      '@just-run/development-probes':
+        specifier: link:../../extensions/development-probes
+        version: link:../../extensions/development-probes
+      '@just-run/runtime':
+        specifier: link:../../runtime
+        version: link:../../runtime
+      '@just-run/system-monitor':
+        specifier: link:../../extensions/system-monitor
+        version: link:../../extensions/system-monitor
+
 packages:
 
   '@typescript/typescript-aix-ppc64@7.0.2':

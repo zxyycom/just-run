@@ -11,3 +11,15 @@ importers:
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
+
+  benchmarks:
+    dependencies:
+      '@just-run/contracts':
+        specifier: link:../../contracts
+        version: link:../../contracts
+      '@just-run/development-probes':
+        specifier: link:../../extensions/development-probes
+        version: link:../../extensions/development-probes
+      '@just-run/runtime':
+        specifier: link:../../runtime
+        version: link:../../runtime

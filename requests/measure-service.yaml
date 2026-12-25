@@ -1,0 +1,5 @@
+tasks:
+  - id: persistence
+    run: {$serviceBench.persistence: {}}
+  - id: monitor
+    run: {$serviceBench.monitor: {}}

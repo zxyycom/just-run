@@ -1,6 +1,6 @@
 # 哪些 JR 项目仍依赖仓库目录？
 
-2026-12-25 · Linux x64，Node 26.8.2、Bun 1.4.4。初查以 `50ca515` 为基线，最近一次抽查见[宿主与库的边界](#宿主与库的边界)。
+2026-12-25 · Linux x64，Node 26.8.2、Bun 1.4.4。初查以 `50ca515` 为基线，最近一次全仓复查见[跨插件入口与开发场景](#跨插件入口与开发场景)。
 
 **源码独立和制品独立是两件事。** 只复制 [CLI](../../../plugins/cli/README.md) 项目源码就能构建 `command` 动作。
 构建插件本身使用同仓链接。需要在仓库外构建其他项目时，使用[独立制品](../../distribution/standalone.md)。
@@ -36,7 +36,7 @@ bun run boundaries plugins/build --imports
 | 根清单、`requests/` | 组合命令和作者请求。开发用工具用普通绑定加 `dev: true` 选用 |
 | `plugins/` | 有清单的项目与实现模块并存。`just-run/` 组织启动适配和本地执行、管理、服务三个项目 |
 | `clients/` | 语言包插件负责定位和交付 Python、Rust 包；原生调用仍使用各自的语言接口 |
-| `benchmarks/` | [启动测量](../../../benchmarks/jr.yaml)是项目。通用隔离和计时由[开发探针](../../../plugins/extensions/development-probes/README.md)提供，其他场景仍有独立脚本 |
+| `benchmarks/` | 启动测量是项目。通用隔离和计时由[开发探针](../../../plugins/extensions/development-probes/README.md)提供，其他场景仍有独立脚本 |
 | `packages/` | Runtime、Metrics 提供 Node 库。调查时 Settings 的包入口转导[插件实现](../../../plugins/settings/index.ts) |
 | `scripts/` | 准备开发环境、选测、组织随版资源与发行。仓库的选择策略留在调用方，通用操作可逐项交还提供方 |
 | `examples/`、`tests/` | 使用方示例、回归与隔离消费。跨项目联调本身就是需要验证的行为 |
@@ -81,11 +81,35 @@ CLI、Declarations、Launcher、管理、本地执行和构建各自的审阅结
 消费纯模块包和混合包，另验[运行时](../../../tests/service/embed-runtime.integration.ts)及[随版设置包](../../../tests/integrations/settings-package.test.ts)。
 这些结果覆盖公开入口，不能据此推断单独复制任一源码目录即可构建。
 
+## 跨插件入口与开发场景
+
+以 `febe98d` 为基线调整公开模块、启动、语言包和测量项目。用 pnpm 11.9.0 按锁准备依赖，
+对 57 份清单逐一执行 `bun run boundaries <清单路径> --imports`。报告中未发现可确认的漏声明、未导出路径或内部引用。
+
+上次抽查的 9 个项目，目录外引用从 58 条减至 1 条：[Settings](../../../plugins/settings/jr.yaml) 显式挂载管理命令。
+待核实从 11 条减至 3 条：项目按 URL 导入，构建和声明插件分别根据编译器位置创建加载器和加载模块。
+工具的固定包名可以核对，具体加载哪个文件仍取决于运行环境。
+
+全仓的 **19 条目录外引用**包括示例联调 11 条、执行插件对接调度子模块 6 条、上述管理命令 1 条、
+[启动测量](../../../plugins/launcher/benchmarks/jr.yaml)绑定开发探针 1 条。
+
+全仓的 **13 条待核实**与目录外引用有重叠：
+
+| 对象 | 条数 | 还需什么证据 |
+| --- | ---: | --- |
+| 执行插件 | 6 | 调度子模块以源码路径提供接口，按[内核说明](../../../vendor/scheduler-core/README.md)和调度实测核对 |
+| Magpie | 1 | 条件导出按类型消费和 Node 加载分别核对 |
+| Mihomo | 2 | `observe.mjs`、`measure.mjs` 在构建后核对 |
+| Launcher、项目加载 | 2 | 由宿主选启动模块，或由项目指定目标 URL |
+| 构建、声明 | 2 | 实际选用的 TypeScript 路径，按库构建和类型消费核对 |
+
 ## 需要继续区分的边界
 
 1. **共享实现**：[分层后的基础能力](../../development/guide.md#按职责定位实现)有各自的入口。
    例如调查时 Settings 按相对路径使用管理插件；此后[设置发现](../../../plugins/manager/settings-discovery.ts)归管理插件，独立 Node 入口另行打包验证。调度内核按独立子模块核对。
 2. **未声明的开发入口**：[System One 准备脚本](../../../plugins/extensions/system-one/setup.ts)依赖根脚本和其他插件实现。
-   只从它的清单出发看不到这条路径。[启动测量](../../../benchmarks/cli-startup.ts)按位置找 JR 源码，也是有意依赖仓库的场景。
+   只从它的清单出发看不到这条路径。子进程的入口参数也不是模块导入。
+   例如[启动测量](../../../plugins/launcher/benchmarks/cli-startup.ts)启动相邻源码，服务测量直接观察所属插件的存储和宿主。
+   这些场景按[源码测量](../../development/performance.md)复跑，不能把上述 19 条当成所有路径依赖。
 3. **交付验证**：对照[安装版工具](../../../tests/distribution/tool-actions.integration.ts)和[独立 CLI](../../../tests/distribution/cli-plugin.integration.ts)。
    对运行时拼接路径、外部程序和条件分支，按[证据边界](../decisions/261225-review-boundaries-by-evidence.md)选择实际使用场景复跑。

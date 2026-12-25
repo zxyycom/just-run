@@ -7,7 +7,8 @@
     "./client": "./client.ts",
     "./instances": "./instances.ts",
     "./entry": "./entry.ts",
-    "./worker": "./child.ts"
+    "./worker": "./child.ts",
+    "./server": "./server.ts"
   },
   "dependencies": {
     "@just-run/cli": "link:../cli",

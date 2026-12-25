@@ -1,0 +1,10 @@
+name: native-process-benchmarks
+description: 原生进程开发测量场景
+exports:
+  actions:
+    media:
+      module: ./actions.ts#media
+      schema:
+        type: object
+        properties: {count: {type: integer, minimum: 2}}
+        additionalProperties: false

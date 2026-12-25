@@ -39,7 +39,11 @@ await put("package.json", {
   name: "consumer", private: true, type: "module", dependencies: { [manifest.name]: "file:../" + basename(tarball) },
 });
 await withPnpm({ operation: "install", directory: app }, async () => {});
-await cp(join(app, "node_modules", manifest.name, "examples"), app, { recursive: true });
+const installed = join(app, "node_modules", manifest.name);
+for (const file of manifest.files.filter(file => file.endsWith(".md"))) {
+  assert.ok((await readFile(join(installed, file), "utf8")).trim(), `随包说明为空：${file}`);
+}
+await cp(join(installed, "examples"), app, { recursive: true });
 const node = async (...args: string[]) => {
   const { stdout, stderr } = await checkedOutput(promisify(execFile)(process.execPath, args, {
     cwd: app, windowsHide: true, timeout: 30_000, env: { ...process.env, PATH: dirname(process.execPath) },

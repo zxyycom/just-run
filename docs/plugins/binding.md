@@ -8,18 +8,18 @@
 | 描述输入和结果 | [动作字段](contracts.md#动作字段) · [复用 Schema](contracts.md#复用-schema) · [从 TypeScript 声明生成契约](contracts.md#从声明生成帮助和校验规则) |
 | 让调用方选择实现 | [按需取值与复用](#嵌套调用与复用) · [传回调](#回调参数) |
 | 在运行中管理资源 | [调整占用与接续](usage.md#占用失败与接续) · [报告依赖故障](usage.md#插件如何报告故障) |
-| 在应用里直接取结果 | [嵌入运行时](runtime.md#嵌入运行时) · [插件实例与释放](../../packages/runtime/README.md#管理插件实例) |
+| 在应用里直接取结果 | [嵌入运行时](runtime.md#嵌入运行时) · [插件实例与释放](../../packages/runtime/lifecycle.md) |
 
 ## 模块与声明
 
-在 `exports.actions` 下公开动作，或在 `plugins` 下绑定模块供项目使用。后者是否对外可见取决于[是否声明了 `exports`](../projects/create.md#路径与可见性)。
+在 `exports.actions` 下公开动作，或在 `plugins` 下绑定模块供项目使用。省略 `exports` 时，`plugins` 中绑定的动作也会[按别名公开](../projects/create.md#路径与可见性)。
 
 - `count: ./plugins/count.mjs` 使用[默认导出](../../examples/plugins/count.mjs)。需要 [`key`](#嵌套调用与复用)、[`resume` 或 `cancel`](usage.md#子调用和外部工作) 时，在同一模块中额外导出这些函数。
 - `sum: ./math.mjs#add` 只取具名函数 `add`，不带入模块里的其他钩子。`#` 紧跟路径。一个模块可以按不同名字绑定多个函数。
 
 函数接收 `input`，按需使用第二个参数 `ctx`，返回 JSON 值或解析为该值的 Promise。例如 `run: {$sum: {a: 7, b: 2}}` 传入 `{a: 7, b: 2}`。业务字段由插件定义。
 
-命令树直接执行本地函数时，另从 [`ctx.cli`](../../plugins/cli/README.md#读取调用上下文) 取得调用目录与标准输入。
+命令树直接执行本地函数时，另从 [`ctx.cli`](../../plugins/cli/inputs.md#读取调用上下文) 取得调用目录与标准输入。
 
 在空目录的 `math.mjs` 写 `export const add = ({ a, b }) => a + b;`。要校验输入和结果，把路径展开成带 `module` 的对象。同目录的 `jr.yaml` 写：
 
@@ -44,7 +44,9 @@ global-jr preview sum.yaml
 global-jr run sum.yaml
 ```
 
-预览中 `input.b` 为数字 `2`，运行后首项 `result` 为 `9`。改传 `b: '2'`，输入 `schema` 会在预览时拒绝字符串。`resultSchema` 要等函数返回后才能检查。要让别人发现用法，写[输入示例](../projects/manifest.md#编写入口示例)，说明副作用和失败时的处理方式。其他选项见[动作字段](contracts.md#动作字段)。
+预览中 `input.b` 为数字 `2`，运行后首项 `result` 为 `9`。改传 `b: '2'`，输入 `schema` 会在预览时拒绝字符串。`resultSchema` 要等函数返回后才能检查。
+
+要让别人发现用法，写[输入示例](../projects/manifest.md#编写入口示例)，说明副作用和失败时的处理方式。其他选项见[动作字段](contracts.md#动作字段)。
 
 ## 把哪些选择留给使用方
 
@@ -77,9 +79,11 @@ global-jr run sum.yaml
 
 ### 调用位置与查重键
 
-同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行。可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按动作绑定、版本和键共享在执行的调用或成功结果。项目内的私有动作与使用方的同名动作按声明区分；托管源码和直接包还区分实际实现修订。不同授权范围应隔离运行时。
+同一批次、项名和嵌套路径标识一个调用位置。按原输入和绑定回到同一位置时沿用原调用。不同位置默认分别执行。
 
-要让同一轮内共享、下一轮重新读取，把轮次和影响采样的对象等字段纳入键，见[排序示例](../../examples/README.md#两个项目共用一次提交)。每次都要独立释放的[数据借用](../../packages/runtime/README.md#读写与借用数据)须分别取得，不能用共享键把两次借用合成一份。
+可选的 `key(input, ctx)` 返回 JSON 查重键，同一运行时按动作绑定、版本和键共享在执行的调用或成功结果。项目内的私有动作与使用方的同名动作按声明区分；托管源码和直接包还区分实际实现修订。不同授权范围应隔离运行时。
+
+要让同一轮内共享、下一轮重新读取，把轮次和影响采样的对象等字段纳入键，见[排序示例](../../examples/README.md#两个项目共用一次提交)。每次都要独立释放的[数据借用](../../packages/runtime/data.md)须分别取得，不能用共享键把两次借用合成一份。
 
 ## 回调参数
 
@@ -98,7 +102,11 @@ callbacks:
 
 本地运行可走不使用该回调的分支。调用回调（`ctx.call`）或检查其权限（`ctx.checkPermission`）时会报告缺包。托管接入要求能固定所需的绑定身份。
 
-同一调用位置不能更换实参。例如在同一项里先用 `input.upload` 上传 `"a"`，再用它上传 `"b"`，第二次会因与原位置不一致而失败。要处理多份素材，给每项各放一个回调：[声明 `/media/*/via`](../../examples/local.yaml)，在循环中用 `ctx.call(item.via, source)`。这里 `*` 匹配数组下标，`/media/0/via` 和 `/media/1/via` 是两个位置，可以传不同实参。见[双素材请求](../../examples/plugin-callbacks.md#给数组中的每项指定回调)。要试跑完整的单个回调，见[笔记项目换回调](../projects/create.md#从查询结果替换回调)。
+同一调用位置不能更换实参。例如在同一项里先用 `input.upload` 上传 `"a"`，再用它上传 `"b"`，第二次会因与原位置不一致而失败。
+
+要处理多份素材，给每项各放一个回调：[声明 `/media/*/via`](../../examples/local.yaml)，在循环中用 `ctx.call(item.via, source)`。这里 `*` 匹配数组下标，`/media/0/via` 和 `/media/1/via` 是两个位置，可以传不同实参。见[双素材请求](../../examples/plugin-callbacks.md#给数组中的每项指定回调)。
+
+要试跑完整的单个回调，见[笔记项目换回调](../projects/create.md#从查询结果替换回调)。
 
 ## 项目入口
 
@@ -108,7 +116,7 @@ callbacks:
 | --- | --- |
 | `exports.actions` 声明的动作 | 调用者传来的那个 JSON 值 |
 | `exports.cli` 直接指向的 YAML 命令 | 命令名之后的字符串数组 |
-| [命令树](../../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象，路径和 `-` 仍是字符串；[`argv: true`](../../plugins/cli/README.md#转交原始参数) 传 `{args: [...]}` |
+| [命令树](../../plugins/cli/README.md)中 `call` 指向的 YAML 请求 | 按签名解析的具名对象，路径和 `-` 仍是字符串；[`argv: true`](../../plugins/cli/inputs.md#转交原始参数) 传 `{args: [...]}` |
 | `commands` 声明的作者命令 | `{file, args}`，即项目清单路径和参数数组 |
 
 例如 [mdpeek 读取组合](../../examples/mdpeek/README.md)把调用者传入的 `{file, depth}` 经 `{$input: {}}` 交给 `$docs.read` 的 `source` 槽位，由后者用 `ctx.get` 取值。内部名字按声明组合的项目解析，嵌套和并发调用各取自己的输入。

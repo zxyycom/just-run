@@ -18,17 +18,25 @@ exports:
 jr greet hello
 ```
 
-这段脚本打印 `Hi hello`。`jr` 用 Node 启动入口并转交后续参数，保留原程序的输入输出和退出码。包括 `--help` 在内的参数由脚本自己解释。
+这段脚本打印 `Hi hello`。`jr` 用 Node 启动入口并转交后续参数，保留原程序的输入输出和退出码。包括 `--help` 在内的参数由脚本自己解释。若要向函数转交原始参数并保留 JR 的帮助，用 [`argv: true`](../../plugins/cli/inputs.md#转交原始参数)。
 
 ### YAML 命令的终端输出
 
-把 `exports.cli` 下的命令名指向[组合请求](../plugins/binding.md#项目入口)，例如 `report: ./command.yaml`。请求用 `{$input: {}}` 取得命令名之后的字符串数组。
+要把[组合请求](../plugins/binding.md#项目入口)当成命令，可在上例的 `exports.cli` 下、与 `greet` 同级加一行 `report: ./command.yaml`。在同一目录新建 `command.yaml`：
 
-YAML 命令默认将返回值打印为一行 JSON。若要分别写两路输出和退出码，在 `exports.cli` 使用 `{module: ./command.yaml, output: terminal}`。结果必须提供字符串 `stdout`、`stderr` 和 0 到 255 的整数 `exitCode`；文本按原样写入。可用 [`cli.command`](../../plugins/cli/README.md#在组合请求中解析参数) 从原始参数数组生成这个结果。
+```yaml
+run: {$input: {}}
+```
+
+执行 `jr report hello world`，输出 `["hello","world"]`。`$input` 在这里取得的是命令名之后的字符串数组。
+
+YAML 命令默认将返回值打印为一行 JSON。若要分别写标准输出、标准错误和退出码，把 `report` 的值换成 `{module: ./command.yaml, output: terminal}`。
+
+此时也要换掉上面返回数组的请求。结果必须提供字符串 `stdout`、`stderr` 和 0 到 255 的整数 `exitCode`；文本按原样写入。可用 [`cli.command`](../../plugins/cli/inputs.md#在组合请求中解析参数) 从原始参数数组生成这个结果。
 
 ## 指定项目默认命令树
 
-要让 `jr` 直接接收某棵命令树的参数，把它的导出名写在清单顶层的 `defaultCli`。例如，在空目录中放入以下 `jr.yaml` 和从笔记项目复制的 [text.mjs](../../examples/command-tree/text.mjs)：
+要让 `jr` 直接接收某棵命令树的参数，把它的导出名写在清单顶层的 `defaultCli`。例如，在空目录中放入以下 `jr.yaml` 和从完整笔记项目复制的 [text.mjs](../../examples/command-tree/text.mjs)（含 `format`，仅有计数函数的最小示例不够）：
 
 ```yaml
 defaultCli: tools
@@ -45,7 +53,9 @@ exports:
 
 ## 组合已有命令
 
-在空工作目录并排放置[完整的笔记项目](../../examples/command-tree/jr.yaml) `command-tree/` 和使用方 `app/`。在 `app/jr.yaml` 引用[本地项目](create.md#本地项目)并声明自己的命令树。`peek` 挂载公开命令树，`heading` 把原来的 `title` 分组换名挂载：
+如果只需一条自己的计数命令，用 `call: $book.count`。要沿用笔记项目的参数、帮助和子命令，挂载它的命令树。
+
+沿用[本地项目](create.md#本地项目)的布局：`examples/command-tree/` 是完整的笔记项目，`examples/app/` 是使用方。在 `app/jr.yaml` 写入以下内容。已有 `plugins` 时只补 `exports`，不要重复写键：
 
 ```yaml
 plugins:
@@ -58,17 +68,22 @@ exports:
         heading: 'book#/defs/titles'
 ```
 
-在 `app/` 中查看两个挂载点的帮助：
+在 `app/` 中先查看两个挂载点的帮助，再执行帮助里的示例：
 
 ```sh
 jr docs peek title format --help=cli
 jr docs heading format --help=cli
+jr docs peek title format "Quick start" --upper
+jr docs heading format "Quick start" --upper
+jr docs peek count "Quick start"
 ```
 
-帮助里的两条[命令行示例](../../plugins/cli/README.md#给命令写帮助和示例)分别以 `jr docs peek title format` 和 `jr docs heading format` 开头，复制执行都输出 `QUICK START`。改用 `--help` 可看到相同的参数对象。`jr docs peek count "Quick start"` 仍调用笔记项目的 `$count`，模块和动作约束按原项目解析。
+[帮助中的示例](../../plugins/cli/README.md#给命令写帮助和示例)从参数对象生成挂载后的命令行。两条 `format` 都输出 `QUICK START`，最后一条输出 `11`。改用 `--help` 可查看参数对象。
 
-- `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。从源码切到[插件包](../distribution/package.md#交付可组合的插件包)时保留这个挂载点。只有脚本或制品路径的入口能直接运行，但没有可挂载的树。
+命令内部的 `$count`、模块和动作约束仍按笔记项目解析。需要按新名称查询设置时，先区分[根命令和子命令挂载](../../plugins/settings/development.md#在另一个项目改挂命令)。
+
+**选哪种引用？**
+
+- `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。从源码切到[插件包](../distribution/package.md#交付可组合的插件包)时保留这个挂载点。脚本或制品路径可以直接运行，但没有可挂载的树。
 - `book#/defs/titles` 按指针取依赖源码清单中的命令片段，不要求它单独导出。发行清单不提供源码定义，插件包转换时也可能已展开 `defs`。跨包复用请挂载公开命令树。
-- 引入整组命令时，在 `commands` 下写 `$merge: [book#cli, other#cli]`，两个别名都要在 `plugins` 声明。命令冲突会报错，可改为逐项挂载并重命名。见[根清单](../../jr.yaml)。
-
-把挂载引用写在子命令名后。`call: $book.count` 只调用动作，不引入命令树。
+- 引入整组命令时，在 `commands` 下写 `$merge: [book#cli, other#cli]`，两个别名都要在 `plugins` 声明。命令冲突会报错，可改为逐项挂载并重命名。例如要在同一棵树中保留两个同名子命令，可将它们分别放在 `peek` 和 `otherDocs` 两个分组下。

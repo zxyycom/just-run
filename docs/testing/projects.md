@@ -32,11 +32,11 @@
 1. 从隔离目录按包名导入，检查版本、依赖和 TypeScript 声明。让两份独立的包交替运行设置请求，第 65 层应在进入动作前被拒绝。
 2. 从包构建独立命令，移开作者目录后，对照命令与 Node 直接读取的用户值、来源和全局请求结果。
 
-复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/README.md#声明插件设置)创建合成插件：
+复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/development.md#声明插件设置)创建合成插件：
 
 1. 用随版 JR [初始化用户层](../../plugins/settings/README.md#从模板开始)。本地 Schema 应与同层 `schema` 输出等价，质量仍为默认值 80。另在支持 YAML Schema 的编辑器中断网打开 YAML，核对质量说明、90 合法、101 越界。直接校验 JSON Schema 不能证明编辑器给出了提示。
-2. 用户层设 90，当前目录设 75。用随版 [Node 入口](../../plugins/settings/README.md#从-node-调用)与 CLI 的 `explain` 对照，应同为 75、来源 `directory`。
-3. 在[第二个项目改挂命令](../../plugins/settings/README.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../distribution/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
+2. 用户层设 90，当前目录设 75。用随版 [Node 入口](../../plugins/settings/development.md#从-node-调用)与 CLI 的 `explain` 对照，应同为 75、来源 `directory`。
+3. 在[第二个项目改挂命令](../../plugins/settings/development.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../distribution/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
 4. 用 [`--shared`](../../plugins/settings/README.md#共用一个值) 为用户层设置 Python，另为 `picture` 单独覆盖。CLI 和独立 Node 应先读到 `user`，执行 `unset picture python` 后恢复 `shared:user`。共用 Schema 里不能出现 `quality`。
 
 ### 核对公开声明和示例

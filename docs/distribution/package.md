@@ -1,8 +1,10 @@
 # 交付可组合的插件包
 
-准备 [pnpm 11.9.0](../installation/dependencies.md#pnpm-与工作区)、Bun 和 tar。项目根需要有带包名和精确版本的 `package.json` 及提供公开入口的 [`jr.yaml`](../projects/create.md)。包版本取自 `package.json`；要让 JR 也报告同一版本，在 `jr.yaml` 写 `version: ./package.json#/version`。
-
 插件包保留可组合的命令树。要给用户一条可直接运行的 Node 命令，改用[独立构建](build.md#分发命令树)。
+
+准备 [pnpm 11.9.0](../installation/dependencies.md#pnpm-与工作区)、Bun 和 tar。项目根需要有带包名和精确版本的 `package.json` 及提供公开入口的 [`jr.yaml`](../projects/create.md)。
+
+包版本取自 `package.json`；要让 JR 也报告同一版本，在 `jr.yaml` 写 `version: ./package.json#/version`。
 
 ## 检查包内文件与依赖
 
@@ -23,7 +25,9 @@
 
 - **选入口**：`entries` 只裁剪根项目的公开入口和绑定。所选命令树和固定请求使用的内部动作、槽位及回调照常随包。运行时构造的动作名或使用方稍后传入的回调无法靠静态引用选全；要保留这些目标，可省略 `entries` 或将它们也选为公开动作。裁剪入口不会自动清理 `package.json` 中的其他依赖。
 - **交付子项目**：包内相对清单引用按完整子项目交付。挂载其源码片段时还会检查片段的目标；需要转换片段目标时，改挂子项目的公开命令树，或使用 Node 可直接加载的模块。
-- **选内联库**：`packages` 按 `dependencies` 或 `optionalDependencies` 中的包名指定 `inline` 或 `external`。内联库从制品的外部依赖中移除；`{package: 包名}` 的 JR 项目引用须外置。如果内联会改变库的外部导入位置或 `require.resolve()` 的路径，保留该库为外部依赖。
+- **选内联库**：`packages` 按 `dependencies` 或 `optionalDependencies` 中的包名指定 `inline` 或 `external`。
+
+  内联库从制品的外部依赖中移除；`{package: 包名}` 的 JR 项目引用须外置。如果内联会改变库的外部导入位置或 `require.resolve()` 的路径，保留该库为外部依赖。
 
 ## 临时指定版本与跟随依赖
 
@@ -58,4 +62,4 @@ run:
 2. 把包放在使用方目录旁，在使用方执行 `global-jr add ../tool.tgz --project .`。用 `global-jr project list --project .` 查看[依赖别名](../projects/create.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
 3. 在没有作者目录的环境复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../../examples/plugin-package.md#从源码联调到插件包)。
 
-要区分原包导出名和挂载后的命令名，用[依赖别名和命令路径](../../plugins/README.md#区分提供方和使用方)分别查询。
+要区分原包导出名和挂载后的命令名，用[依赖别名和命令路径](../plugins/query.md#区分提供方和使用方)分别查询。

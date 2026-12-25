@@ -13,5 +13,5 @@
     "./project": { "types": "./types/packages/runtime/project.d.ts", "import": "./project.mjs" },
     "./service": { "types": "./types/packages/runtime/service.d.ts", "import": "./service.mjs" }
   },
-  "files": ["*.mjs", "types", "examples"]
+  "files": ["*.mjs", "types", "examples", "README.md", "lifecycle.md", "data.md"]
 }

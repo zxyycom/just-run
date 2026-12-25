@@ -35,9 +35,9 @@ try {
 
 ## 共享与释放
 
-- [生命周期](../../packages/runtime/README.md#管理插件实例)按环境和绑定名共享。装配时固定动作、实现版本和工作目录（默认装配时的目录）。版本是装配者指定的修订标记，不做文件校验。换版本、换参数或换目录时新建绑定。
+- [生命周期](../../packages/runtime/lifecycle.md)按环境和绑定名共享。装配时固定动作、实现版本和工作目录（默认装配时的目录）。版本是装配者指定的修订标记，不做文件校验。换版本、换参数或换目录时新建绑定。
 - 会话首次发送时选定解释器并启动 Python，优先用 `python` 选项，其次是插件的 `*_KIT_PYTHON`、专属设置、[共用设置](../../plugins/settings/README.md#共用一个值)，最后是 Windows 的 `python` 或其他系统的 `python3`。需要固定解释器文件时给绝对路径。更换解释器要新建会话，图片拼版质量等业务偏好仍按次读取。
-- 同一环境中的多位使用者各自 `acquire`、`release`。把在途工作或本方 Runtime 关闭登记到自己的 `lease.defer`，不直接关共享进程。带长期额度时给 `pythonBinding` 传 `uses`，给环境传[同一个资源池](../../packages/runtime/README.md#同时限制实例和动作)。票覆盖实例寿命，包含空闲期和失联后的重建。动作增量单独声明。
+- 同一环境中的多位使用者各自 `acquire`、`release`。把在途工作或本方 Runtime 关闭登记到自己的 `lease.defer`，不直接关共享进程。带长期额度时给 `pythonBinding` 传 `uses`，给环境传[同一个资源池](../../packages/runtime/lifecycle.md#同时限制实例和动作)。票覆盖实例寿命，包含空闲期和失联后的重建。动作增量单独声明。
 - `app.inspect()` 可查持有者，`lease.value.busy` 可查取数、排队、在途调用或进程回收。动作结束不等于借用已归还。单独关闭示例中的 `jr` 不关闭 `app`。
 - 复用不缓存业务结果。已有 `jr.yaml` 的槽位、校验和动作额度仍由装配方声明；手动创建 Runtime 时需要这些选项就按源声明传入。相对路径按绑定的工作目录解释；共享应用优先传绝对路径和对象。
 
@@ -75,7 +75,9 @@ await stopped; // 由装配方等待整个环境收尾，不在每次借用里�
 
 [单次入口](../../plugins/native-process/python.mjs)按命令参数执行，标准输入是一份 JSON，标准输出是一份 JSON。四个插件独立打包，不能静态导入包外文件。每个包的 `python.mjs` 是该源的随包副本，改动时同步四份；[媒体进程对照](../resources/native-process-cost.md)会校验一致性。独立命令和插件包无须安装复用模块。
 
-[复用入口](../../plugins/native-process/index.ts)使用同目录的 [worker.py](../../plugins/native-process/worker.py) 加载入口的 `execute(packet)`。UTF-8 每行一帧，就绪帧是 `["ready", PID]`，请求是 `[id, packet]`，回应是 `[id, exitCode, stderr, result]`。只给受信的串行工具使用。Python 级诊断按调用捕获；成功只返回原业务值，业务错误保留消息、`stderr` 和 `exitCode`。进程自身的诊断另行排空，仅在失联错误附最近 4096 个字符。绘图带 `source` 时仍保留已有的 `partial` 语义。
+[复用入口](../../plugins/native-process/index.ts)使用同目录的 [worker.py](../../plugins/native-process/worker.py) 加载入口的 `execute(packet)`。UTF-8 每行一帧，就绪帧是 `["ready", PID]`，请求是 `[id, packet]`，回应是 `[id, exitCode, stderr, result]`。只给受信的串行工具使用。
+
+Python 级诊断按调用捕获；成功只返回原业务值，业务错误保留消息、`stderr` 和 `exitCode`。进程自身的诊断另行排空，仅在失联错误附最近 4096 个字符。绘图带 `source` 时仍保留已有的 `partial` 语义。
 
 | 情况 | 调用方观察和处置 |
 | --- | --- |

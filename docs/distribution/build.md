@@ -25,11 +25,15 @@ node dist/notes.mjs title format "Quick start" --upper
 node dist/notes.mjs count "Quick start"
 ```
 
-这个例子没有外置资源，只交付笔记命令时可以单独复制 `dist/notes.mjs`。`format` 的帮助默认显示参数对象，换成 [`--help=cli`](../../plugins/cli/README.md#给命令写帮助和示例) 可查看完整命令行。后两条分别输出 `QUICK START` 和 `11`。要让其他项目继续调用计数动作，可[交付插件包](package.md#交付可组合的插件包)或[发布 JR 发行版](#构建与发布)。
+`format` 的帮助默认显示参数对象，换成 [`--help=cli`](../../plugins/cli/README.md#给命令写帮助和示例) 可查看完整命令行。后两条分别输出 `QUICK START` 和 `11`。
 
-`count <text>` 的目标是 `$count`，所以输入须满足 `schema`，返回值须满足 `resultSchema`。例如 `node dist/notes.mjs count ""` 传入空字符串，违反 `minLength: 1`，退出 `1`；省略 `<text>` 则是参数错误，退出 `2`。直接指向函数的 `format` 不会套用别的动作声明。
+`count <text>` 的目标是 `$count`，所以输入须满足 `schema`，返回值须满足 `resultSchema`。
 
-要查询复制或改名后的文件，按[独立制品查询规则](../../plugins/README.md#查询交付的命令和来源)用原导出名查 `--artifact`。能查子命令不代表能重新挂载命令树；后者需要源码或插件包。
+例如 `node dist/notes.mjs count ""` 传入空字符串，违反 `minLength: 1`，退出 `1`；省略 `<text>` 则是参数错误，退出 `2`。直接指向函数的 `format` 不会套用别的动作声明。
+
+这个例子没有外置资源，只交付笔记命令时可以单独复制 `dist/notes.mjs`。文件改名后，用 [`--artifact` 查询子命令](../plugins/query.md#查询交付的命令和来源)时仍填原导出名 `notes`。
+
+使用方要在请求里调用计数动作，可[交付插件包](package.md#交付可组合的插件包)或[发布 JR 发行版](#构建与发布)。要重新挂载命令树，则交付源码或插件包。
 
 按需扩展独立命令：[把组合请求编入制品](composition.md) · [随命令交付子进程入口](standalone.md#随命令交付子进程入口) · [自定义启动和共享文件](standalone.md#运行时与启动参数)。
 
@@ -38,7 +42,11 @@ node dist/notes.mjs count "Quick start"
 要让使用方按 JR 版本安装，在作者清单中填写 `name`、精确的 `version`、`description` 和公开入口。发布时，已嵌入的 JR 绑定和未交付的本地可选包绑定不列入发行依赖；其余项目依赖须指向可安装的发行清单。检查[资源与加载方式](resources.md)，准备 Bun，再按顺序执行：
 
 1. `global-jr build [输出目录]` 默认写入 `dist/`。用独立目录，避免覆盖同名输出。核对入口文件和 `build.json` 中的导出、文件摘要、资源和已嵌入的依赖。默认构建会检查公开动作的输入、结果和回调 Schema，把引用的 JSON 或 YAML 契约写入交付声明。
-2. `global-jr publish [制品目录] [发行目录]` 默认从 `dist/` 发布到本地 `feed/`。发布会校验清单、构建记录和制品摘要，写入 `feed/<版本>/` 下的清单与制品，再更新 `feed/jr.yaml` 的公开入口、制品地址、SHA-256 和 `versions` 索引。已有版本保留，版本号不可复用。
+
+2. `global-jr publish [制品目录] [发行目录]` 默认从 `dist/` 发布到本地 `feed/`。发布会校验清单、构建记录和制品摘要。已有版本保留，版本号不可复用。
+
+   按默认路径发布时，JR 先把清单与制品写入 `feed/<版本>/`，再更新 `feed/jr.yaml` 的公开入口、制品地址、SHA-256 和 `versions` 索引。
+
 3. 核对返回的 `name`、`version`、`manifest`。交付整个发行目录，保留相对布局和依赖地址。默认发布只写本地发行目录，不上传制品，也不切换使用方的锁。让使用方[按清单启用](../installation/releases.md#指定发行清单)，或按[目录源或 HTTPS 索引](../installation/releases.md#默认目录与自定义源)组织发行版，供按名称安装。
 
 例如，把新的笔记项目副本和空目录 `app/` 并排放置，在 `app/jr.yaml` 写入 `plugins: {}`。以下命令都在笔记项目副本中执行，用 `--project ../app` 指定验收用的使用方：

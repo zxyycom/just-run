@@ -38,7 +38,7 @@ when: {event: refreshed, debounce: 2000}
 request: {run: {$check: 19}}
 ```
 
-以下用 PowerShell 7.4+ 和默认实例。管理员先确认服务已启动，`check` 已启用。登记 `signal` 后上报一次事件并查看进度：
+以下用 PowerShell 7.4+ 和默认实例。若接入时用了其他名称，后续服务和批次命令都加原来的 `--instance 名称`。管理员先确认服务已启动，`check` 已启用。登记 `signal` 后上报一次事件并查看进度：
 
 ```powershell
 global-jr service manage subscribe --file signal.yaml
@@ -69,7 +69,9 @@ plugins:
   sample: {module: ./monitor/account.mjs#check, readOnly: true}
 ```
 
-`subscribe`、`unsubscribe` 需要管理权，`emit` 对应终端的 `event`，`observe` 可以用只读动作取值。它们沿用[客户端动作的连接方式](batches.md#用动作提交和查询)。默认空实例只有本机管理密钥；先按[受限上报](../service/instances.md#管理输入和受限上报)配置 `JR_REPORT` 并确认 [`watch`](../service/attachments.md#接入监测项目试跑余额提醒) 已启用，再按实际地址准备 `report.yaml`：
+`subscribe`、`unsubscribe` 需要管理权，`emit` 对应终端的 `event`，`observe` 可以用只读动作取值。它们沿用[客户端动作的连接方式](batch-actions.md)。
+
+由管理员按[受限上报](../service/instances.md#管理输入和受限上报)授权 `balance/demo`，确认 [`watch`](../service/attachments.md#接入监测项目试跑余额提醒) 已启用。上报方在调用进程中注入 `JR_REPORT`，按实际地址准备 `report.yaml`：
 
 ```yaml
 run:
@@ -82,7 +84,9 @@ run:
     value: {$sample: 30}
 ```
 
-在工作目录用 `global-jr preview report.yaml` 核对输入，确认后执行 `global-jr run report.yaml`。`accepted: true` 表示服务处理了上报，不是提醒结果。本例承接 `monitor/observe.yaml` 的首次上报，用序号 2 恢复阈值；若已上报过，改用更大序号。
+在工作目录用 `global-jr preview report.yaml` 核对输入，确认后执行 `global-jr run report.yaml`。
+
+`accepted: true` 表示服务处理了上报，不是提醒结果。本例承接 `monitor/observe.yaml` 的首次上报，用序号 2 恢复阈值；若已上报过，改用更大序号。
 
 ## 用计数服务试跑余额提醒
 
@@ -98,7 +102,9 @@ exports:
         run: {$count: $trigger.object}
 ```
 
-把计数服务配置另存为 `.local/monitor.yaml`，改用空闲回环端口、新状态文件和独立日志（如 `state: monitor.json`、`log: monitor.log`）。仅在受信的单用户环境使用此无认证配置。保留 `init`，在顶层增加以下授权。`project` 相对服务配置直接指向**定义规则的清单**，`actions` 只列允许该规则使用的服务端动作名，包括请求中的嵌套动作和回调：
+把计数服务配置另存为 `.local/monitor.yaml`，改用空闲回环端口、新状态文件和独立日志（如 `state: monitor.json`、`log: monitor.log`）。仅在受信的单用户环境使用此无认证配置。
+
+保留 `init`，在顶层增加以下授权。`project` 相对服务配置直接指向**定义规则的清单**，`actions` 只列允许该规则使用的服务端动作名，包括请求中的嵌套动作和回调：
 
 ```yaml
 triggers:
@@ -116,7 +122,9 @@ triggers:
 global-jr service manage --config .local/monitor.yaml inspect
 ```
 
-在 `triggers` 中找到 `name: warn`、`object: account`，将本次新增的 `lastId` 代入 `global-jr batch wait --config .local/monitor.yaml <提交号>`。首项应为 `done`，结果为 `7`（`account` 的长度）。重复报告同一序号不会产生新批次。试完用 `global-jr service shutdown --config .local/monitor.yaml` 关闭自己的实例。
+在 `triggers` 中找到 `name: warn`、`object: account`，将本次新增的 `lastId` 代入 `global-jr batch wait --config .local/monitor.yaml <提交号>`。首项应为 `done`，结果为 `7`（`account` 的长度）。重复报告同一序号不会产生新批次。
+
+试完用 `global-jr service shutdown --config .local/monitor.yaml` 关闭自己的实例。
 
 ## 控制规则和批次
 

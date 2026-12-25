@@ -32,7 +32,8 @@ export async function packRuntime(directory: string) {
       if (unexpected) throw new Error("纯运行时不应包含 " + unexpected);
     }
   }
-  for (const file of ["package.json", "README.md", "examples"]) {
+  const guides = manifest.files.filter(file => file.endsWith(".md"));
+  for (const file of ["package.json", "examples", ...guides]) {
     await cp(join(source, file), join(stage, file), { recursive: true });
   }
   const archive = join(lab.path, "library.tgz");

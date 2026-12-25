@@ -1,15 +1,21 @@
 # 受信设置提供方
 
-先由受信装配端确定插件、profile 和字段，按这三项核对授权。不要用请求自报的身份。按消费方式选择入口：
+从插件接入时先[读取设置](development.md#从-node-调用)，得到凭据引用（如 `{from: work-r2}`）或回调绑定名。
+
+受信调用方用插件的 `settings.id`、配置名 `profile` 和字段名 `field` 匹配 `allow` 中的同一条记录。用插件标识而非命令挂载名；身份不能由业务请求自报。
 
 - 需要凭据或普通值时，用 `createProviderReader` 调用内置或已注册的提供方。
 - 要把业务数据交给选定的动作时，用 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
 
-`createSettings(...).resolve()` 可[按需生成普通默认值](requests.md)，对凭据和回调只返回引用或绑定名。授权表限定哪些绑定可以使用，执行代码仍须信任其实现。
+从用户主目录的 `.config/jr/settings/.providers.yaml` 读取授权表。`home` 须为本机绝对路径；只注册可信实现，授权表不会隔离其代码。
 
 ## 用隔离目录试跑
 
-把完整 JR 的 `plugins/settings/index.mjs` 复制到临时工作目录。另建隔离用户目录，把下面的 YAML 保存为其中的 `.config/jr/settings/.providers.yaml`。该文件须为普通 UTF-8 文件，所在路径只能经过普通目录；`home` 必须是本机绝对路径。
+示例只用本地演示数据。把完整发行版的 `plugins/settings/index.mjs` 复制到临时工作目录，在那里运行脚本。
+
+另建空目录作为 `home`，用其绝对路径替换命令中的尖括号及其内容。配置路径均相对这个隔离目录，按需创建父目录。
+
+将下面的授权表保存到 `.config/jr/settings/.providers.yaml`。该文件须为普通 UTF-8 文件，路径只能经过普通目录。
 
 ```yaml
 providers:
@@ -17,7 +23,7 @@ providers:
     use: env
     with: {accessKeyId: DEMO_ACCESS_KEY, secretAccessKey: DEMO_SECRET_KEY}
     allow:
-      - {plugin: '@just-run/object-store', profile: work, field: credentials}
+      - {plugin: '@demo/archive', profile: work, field: credentials}
   retryPolicy:
     use: policy
     with: {retries: 2}
@@ -25,27 +31,53 @@ providers:
       - {plugin: '@demo/worker', profile: default, field: retries}
 ```
 
-把 JavaScript 保存为 `index.mjs` 同目录下的 `demo-providers.mjs`，用 `node ./demo-providers.mjs <隔离用户目录的绝对路径>` 运行：
+再把以下引用保存为 `.config/jr/settings/@demo/archive/profiles/work.yaml`：
+
+```yaml
+credentials: {from: work-r2}
+```
+
+### 验证授权与拒绝
+
+把以下 JavaScript 保存为 `index.mjs` 同目录下的 `demo-providers.mjs`，用 `node ./demo-providers.mjs "<隔离用户目录的绝对路径>"` 运行：
 
 ```js
-import { createProviderReader } from './index.mjs';
+import { join } from 'node:path';
+import { createProviderReader, createSettings } from './index.mjs';
 const home = process.argv[2];
 if (!home) throw Error('请传入隔离用户目录');
 const read = createProviderReader({
   home,
   env: { DEMO_ACCESS_KEY: 'example-id', DEMO_SECRET_KEY: 'example-secret' },
 });
+const plugin = '@demo/archive';
+const profile = 'work';
+const settings = createSettings({
+  id: plugin, fields: { credentials: { secret: true } },
+}, { home, profile, cwd: home, jrHome: join(home, 'jr'), env: {} });
+const { values } = await settings.resolve('credentials');
+if (!values.credentials) throw Error('未配置凭据引用');
 const credentials = await read({
-  plugin: '@just-run/object-store', profile: 'work', field: 'credentials', from: 'work-r2',
+  plugin, profile, field: 'credentials', from: values.credentials.from,
 });
-// 仅交给受信消费者；不要输出或保存 credentials。
+if (!credentials.accessKeyId || !credentials.secretAccessKey) throw Error('凭据不完整');
+console.log('授权读取成功');
+// 只把 credentials 交给受信消费者，不打印或保存。
 ```
 
-`home` 默认当前用户主目录，`env` 默认进程环境；省略 profile 等同 `default`，授权须同时匹配三项。`env` 也支持 `with: {name: DEMO_VARIABLE}`，返回该环境变量的字符串；上例返回 `{accessKeyId, secretAccessKey}`，变量缺失则失败；是否允许空值由消费方校验。
+预期只输出 `授权读取成功`。
+
+验证拒绝分支时，只在 `await read(...)` 的参数对象中将 `plugin, profile, field:` 改为 `plugin, profile: 'default', field:`。保留 `work` 配置和原授权表，重跑应因授权不匹配失败。
+
+**实际接入时**：`home` 默认当前用户主目录，`env` 默认进程环境；调用 `read` 时省略 `profile` 等同 `default`。
+
+`env` 也支持 `with: {name: DEMO_VARIABLE}`，返回该环境变量的字符串；双变量写法返回 `{accessKeyId, secretAccessKey}`，变量缺失则失败；是否允许空值由消费方校验。
 
 ## 为普通值接入提供方
 
-如果取值策略由装配端提供，可注册同名函数。下面的 `demo-retries.mjs` 优先使用已解析设置（包括显式的 `0`），缺值时才调用 `retryPolicy`。按前例传入隔离用户目录。脚本断言缺值时取得 `2`，同批两次读取只调用一次提供方。
+如果取值策略由装配端提供，可注册同名函数。下面的 `demo-retries.mjs` 优先使用已解析设置（包括显式的 `0`），缺值时才调用 `retryPolicy`。
+
+运行 `node demo-retries.mjs "<隔离用户目录的绝对路径>"`，成功时无输出。脚本断言缺值时取得 `2`，同批两次读取只调用一次提供方。
 
 ```js
 import assert from 'node:assert/strict';
@@ -83,17 +115,27 @@ assert.deepEqual(await Promise.all([retries(), retries()]), [2, 2]);
 assert.equal(calls, 1);
 ```
 
-受信装配方可注册同步或异步函数。上例的 `use: policy` 选择已注册的同名函数；`with` 对象作为第一个参数，第二个参数为可选 AbortSignal。实现校验参数，消费方校验结果。内置 `env` 不能被同名注册覆盖。取消、未授权、配置无效、实现缺失或抛错均失败，不回退；诊断不包含绑定内容或提供方错误。取消不能强制停止忽略 signal 的实现。
+### 选择取值函数与复用范围
+
+受信装配方可注册同步或异步函数。上例的 `use: policy` 选择已注册的同名函数；`with` 对象作为第一个参数，第二个参数为可选 AbortSignal。实现校验参数，消费方校验结果。
+
+内置 `env` 不能被同名注册覆盖。取消、未授权、配置无效、实现缺失或抛错均失败，不回退；诊断不包含绑定内容或提供方错误。取消不能强制停止忽略 signal 的实现。
 
 读取器本身不缓存值。上例的 `batch` 显式复用同一 Promise，包括失败结果。这是调用方的批次策略，与[设置请求的取值时机](requests.md#何时重新取值)相互独立。
 
 ## 绑定稍后调用的动作
 
-受信装配端可用 `bindSettingsCallback` 把设置字符串选择的提供方绑定为回调。它同步读取 `.providers.yaml`，核对插件、profile 和字段授权，返回动作名 `name` 和异步 `call(input, signal)`。`with.action` 填写公开动作名（如 `messenger.send`），不加 JR 调用表达式的 `$` 前缀。装配不加载全局项目或动作；修改绑定或授权后须重新装配才能采用新配置。
+受信装配端可用 `bindSettingsCallback` 把设置字符串选择的提供方绑定为回调。它同步读取 `.providers.yaml`，核对授权，返回动作名 `name` 和异步 `call(input, signal)`。
 
-实际调用在指定 `jrHome`（或 `env.JR_HOME`，默认用户目录下的 `.jr`）的全局项目中选择公开的本地动作。实参是 JSON 数据；如果在目标声明的槽位中加入动作表达式或回调占位，则拒绝调用，不能借此装配另一个全局动作。槽位之外的同名键仍是普通数据。
+- **绑定**：`use: action` 只用于回调，`with` 只填 `action`，值为不带 `$` 的公开动作名，如 `messenger.send`。普通值和凭据不能用动作绑定。
+- **加载**：调用时才从全局项目选择公开的本地动作。全局根须为本机绝对路径，依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。修改绑定或授权后须重新装配。
+- **传参**：只传 JSON 数据。目标槽位中出现动作表达式或回调占位时拒绝调用，避免借此装配其他全局动作。槽位之外的同名键仍是普通数据。
 
-以下是独立的合成回调示例。沿用临时工作目录中的 `index.mjs`，在隔离用户目录的 `.config/jr/settings/.providers.yaml` 中写入（若已跑过前例，合并到同一个 `providers` 映射）：
+### 在本地试跑回调
+
+本例用独立的本地动作。若隔离目录中已有其他示例的 `jr/jr.yaml`，请另用空目录，避免覆盖已有项目。
+
+沿用临时工作目录中的 `index.mjs`，在隔离用户目录的 `.config/jr/settings/.providers.yaml` 中写入（若已跑过前例，合并到同一个 `providers` 映射）：
 
 ```yaml
 providers:
@@ -104,7 +146,7 @@ providers:
       - {plugin: '@demo/worker', profile: default, field: via}
 ```
 
-在隔离用户目录建立 `jr/jr.yaml` 和同级的 `accept.mjs`：
+在同一隔离用户目录建立 `jr/jr.yaml` 和同级的 `accept.mjs`：
 
 ```yaml
 exports:
@@ -116,7 +158,9 @@ exports:
 export default message => message === "hello";
 ```
 
-将以下脚本与 `index.mjs` 放在一起，运行 `node demo-callback.mjs <隔离用户目录的绝对路径>`，预期输出 `accept true`：
+### 核对回调结果
+
+将以下脚本保存为 `index.mjs` 同目录的 `demo-callback.mjs`。运行 `node demo-callback.mjs "<隔离用户目录的绝对路径>"`，预期输出 `accept true`：
 
 ```js
 import { join } from 'node:path';
@@ -130,7 +174,9 @@ const callback = bindSettingsCallback(
 console.log(callback.name, await callback.call('hello'));
 ```
 
-`use: action` 只用于回调，`with` 只填写 `action`；普通或凭据提供方不能使用动作绑定。调用前分别检查调用方和目标的输入契约，返回前分别检查目标和调用方的返回契约。调用方可省略 `schema` 或 `resultSchema`，但实参和结果仍须是 JSON，且仍受目标契约约束。只授权可信动作：动作自己的实现和声明的组合不受绑定授权表沙箱限制。
+调用前分别检查调用方和目标的输入契约，返回前分别检查目标和调用方的返回契约。调用方可省略 `schema` 或 `resultSchema`，但实参和结果仍须是 JSON，且仍受目标契约约束。
+
+只授权可信动作：动作自己的实现和声明的组合不受绑定授权表沙箱限制。
 
 ### 处理回调错误
 

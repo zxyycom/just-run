@@ -23,11 +23,17 @@ buildRuntime:
 `module` 和 `start` 都指向本地 JS/TS 文件，相对路径以清单所在目录为准。只指定 `module` 时可将整项简写为路径。
 
 - `module` 指定[运行时](../../plugins/build/standalone.ts)，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。构建插件将运行时打包进制品，供后续构建使用。
-- 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand, options)`，自行处理参数和输出。`await defaultCommand(args)` 接收字符串数组，返回含 `stdout`、`stderr` 和 `exitCode` 的结果。多个入口共用制品且包含默认入口时，可从 `defaultCommand.defaultCli` 读取默认入口名。
-- `options` 是可选的 JSON 对象，只有指定 `start` 才能填写。填写时作为第二个参数传给启动函数，省略时只传 `defaultCommand`。上例的 [JR 启动模块](../../plugins/build/start.ts)按 `environment` 选择最近项目（`nearest`）或全局环境（`global`），并把选择传给管理命令。
+- 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand, options)`，自行处理参数和输出。
+
+  `await defaultCommand(args)` 接收字符串数组，返回含 `stdout`、`stderr` 和 `exitCode` 的结果。多个入口共用制品且包含默认入口时，可从 `defaultCommand.defaultCli` 读取默认入口名。
+- `options` 是可选的 JSON 对象，只有指定 `start` 才能填写。填写时作为第二个参数传给启动函数，省略时只传 `defaultCommand`。
+
+  上例的 [JR 启动模块](../../plugins/build/start.ts)按 `environment` 选择最近项目（`nearest`）或全局环境（`global`），并把选择传给管理命令。
 - `file` 是可选的输出文件名，须以 `.mjs` 结尾且不含目录。JR 在 `defs.runtime.file` 中声明一次，[构建请求](../../requests/build.yaml)直接沿用。[从作者目录安装](../installation/releases.md#从作者目录安装)使用内置构建插件，也只打包一次。
 
-定制分派时，`runCommand(name, spec, args, invoke)` 通过 `invoke(target, input, cli)` 交付[调用上下文](../../plugins/cli/README.md#读取调用上下文)。本地函数和命名动作由 `runAction(action, input, registry, limits, cli)` 执行，固定组合由 `runFixed` 执行。
+定制分派时，`runCommand(name, spec, args, invoke)` 通过 `invoke(target, input, cli)` 交付[调用上下文](../../plugins/cli/inputs.md#读取调用上下文)。
+
+本地函数和命名动作由 `runAction(action, input, registry, limits, cli)` 执行，固定组合由 `runFixed` 执行。
 
 用独立的 JR 构建其他项目仍需 Bun 和目标项目的源码依赖。
 
@@ -37,12 +43,20 @@ buildRuntime:
 
 多个命令树导出指向同一文件时，展开后的命令树、调用目标的绑定、运行时 `module` 和启动模块 `start` 都必须相同，只有启动参数 `options` 可以不同。显式指定同名文件也要满足这些条件。
 
-共享文件启动时按 `JR_INVOKED_AS` 选择本文件对应的公开命令名，传入该命令的启动参数。未设置时使用清单的 `defaultCli`。显式指定的名称不属于本组，或未指定名称且本组没有可用的 `defaultCli`，都拒绝启动。文件名不参与选择。只包含一个命令树入口的制品仍可改名后直接运行，无需设置 `defaultCli`。
+共享文件启动时按 `JR_INVOKED_AS` 选择本文件对应的公开命令名，传入该命令的启动参数。未设置时使用清单的 `defaultCli`。显式指定的名称不属于本组，或未指定名称且本组没有可用的 `defaultCli`，都拒绝启动。
+
+文件名不参与选择。只包含一个命令树入口的制品仍可改名后直接运行，无需设置 `defaultCli`。
 
 ## 随命令交付子进程入口
 
-由声明命令的项目用 `buildWorkers` 指定子进程入口。例如，JR 源码的 `plugins/just-run/service/jr.yaml` 声明了 `buildWorkers: {service: ./child.ts}`。调用方只需挂载所需的命令树；把 `batch` 挂载为 `jobs` 后，独立的 `jobs submit --start --config service.yaml …` 也能启动服务。
+由声明命令的项目用 `buildWorkers` 指定子进程入口。例如，JR 源码的 `plugins/just-run/service/jr.yaml` 声明了 `buildWorkers: {service: ./child.ts}`。
+
+调用方只需挂载所需的命令树；把 `batch` 挂载为 `jobs` 后，独立的 `jobs submit --start --config service.yaml …` 也能启动服务。
 
 构建插件按命令树中每个调用目标的声明项目收集入口。同名入口须指向同一文件。子进程通过 IPC 启动同一制品时，用 `--jr-worker <入口名>` 选择模块，后接该模块需要的参数。普通调用仍进入公开命令树。
 
-JR 的单文件 `just-run.min.mjs` 可直接运行 `serve`、`service`、`batch` 和 `execution`。要在项目中引用服务动作，从完整发行版一起复制 `plugins/just-run/service/` 下的 `jr.yaml` 和 `actions.mjs`。这份清单只导出[提交与查询](../hosting/batches.md#用动作提交和查询)和[执行控制与续查](../hosting/executions.md#程序入口)动作，不能用于挂载命令树；再次打包可能被[静态加载检查](resources.md#模块与资源定位)拒绝。
+JR 的单文件 `just-run.min.mjs` 可直接运行 `serve`、`service`、`batch` 和 `execution`。
+
+要在项目中引用服务动作，从完整发行版一起复制 `plugins/just-run/service/` 下的 `jr.yaml` 和 `actions.mjs`。
+
+这份清单只导出[提交与查询](../hosting/batch-actions.md)和[执行控制与续查](../hosting/executions.md#程序入口)动作，不能用于挂载命令树；再次打包可能被[静态加载检查](resources.md#模块与资源定位)拒绝。

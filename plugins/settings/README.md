@@ -1,34 +1,58 @@
 # JR Settings：管理插件设置
 
-用完整 JR 随附的 `global-jr` 查哪些插件声明了设置。只提供动作的插件也能管理设置：
+**使用已有插件**：先[找到可填字段](#找到插件和可填字段)，再[生成配置模板](#从模板开始)或[查实际值和来源](#修改与查询)。需要多个插件共用同一设置时，见[共用一个值](#共用一个值)。
 
-- 当前项目：在含 `jr.yaml` 的目录运行 `global-jr settings list --project .`。
-- 全局环境：运行 `global-jr settings list`，后续命令也省略 `--project .`。
+**第一次试用**：没有插件时，先[创建本地示例](development.md#声明插件设置)，看到 `list` 结果后回到本页。
 
-每行是一个提供方，列出稳定标识 `id`、版本 `version`、声明来源 `source` 和可用别名 `names`。可以用标识、依赖别名或命令挂载名定位。多个入口引用同一声明只列一次。不同来源占用同一标识时，先在项目中消除冲突，再修改共用这份存储的设置。
+**开发插件**：见[声明字段和接入 Node](development.md)。声明不会自动把值传给业务入口。
 
-下文的 `image` 是[合成示例](#声明插件设置)，请换成查到的名字。只使用受信声明。**普通值会公开显示，不要填写密钥。** 凭据字段只接受全局或用户层的具名引用，如 `credentials: {from: work-r2}`。管理命令只检查和返回引用；需要实际值时，由执行端调用[受信设置提供方](providers.md)并核对授权。
+## 找到插件和可填字段
 
-## 共用一个值
-
-例如，项目里有 Image Kit 和 Video Kit，分别挂为 `image` 和 `video`。先查看允许共用的字段，再设置两者共用的 Python。下例用实际解释器路径替换示例路径，假定没有其他覆盖：
+先[准备全局命令](../../docs/installation/start.md#运行-jr)。在含 `jr.yaml` 的项目根目录运行第一条，把后两条中的 `image` 换成查到的标识或别名：
 
 ```sh
-global-jr settings schema --shared --project .
-global-jr settings set --shared python /opt/media/bin/python --scope user --project .
-global-jr settings set image python /opt/image/bin/python --scope user --project .
+global-jr settings list --project .
+global-jr settings schema image --project . --scope user
 global-jr settings explain image --project .
-global-jr settings explain video --project .
-global-jr settings unset image python --scope user --project .
 ```
 
-撤销前，图片命令用自己的路径（`user`），视频命令用共用路径（`shared:user`）。撤销后，两者都用共用路径。只有显式声明共用的字段才参与，图片质量仍归图片插件。
+`list` 返回 JSON 数组，每个提供方列一次。按 `id` 或 `names` 中的依赖别名、命令挂载名选插件，核对 `version` 和 `source`。同一标识有多个来源时，先消除冲突。只提供动作的插件也能声明设置；返回 `[]` 表示当前范围没找到声明。
 
-用 `--shared` 代替插件名管理各层根目录下的 `.shared.yaml`，不带 `--profile`。`init` 同时生成 `.shared.schema.json`。管理范围取自所选项目或全局环境中的插件声明；同名共用字段的约束或允许来源不兼容时，先核对各方声明。保留其他环境的字段，用对应环境管理它们。`get --shared` 只看共用文件；核对某个插件最终用什么，请对其标识或别名运行 `explain`。
+`schema` 列出指定层允许填写的字段和范围，`explain` 给出合并后的值和来源。**`--project` 选插件声明，`--scope` 选配置文件层**。
+
+查全局环境时省略 `--project .`，查当前目录能填哪些字段时用 `--scope directory`。见[设置层和覆盖顺序](#选择设置层和命名配置)。
+
+只使用受信声明。**普通值会公开显示，不要填写密钥。**
+
+凭据字段只接受全局或用户层的具名引用，如 `credentials: {from: work-r2}`。管理命令只检查和返回引用；需要实际值时，由执行端调用[受信设置提供方](providers.md)并核对授权。
+
+## 先试一次目录覆盖
+
+以下步骤使用[示例项目](development.md#声明插件设置)的隔离环境，在 `image-demo/` 中运行。已有目录设置时先备份该层文件；`unset` 删除该层的字段，**不能找回被 `set` 覆盖的旧值**。
+
+```sh
+global-jr settings schema image --project . --scope directory
+```
+
+在 `properties.quality` 确认类型为 `integer`、范围是 1–100，再运行：
+
+```sh
+global-jr settings explain image --project .
+global-jr settings set image quality 75 --project . --scope directory
+global-jr settings explain image --project .
+global-jr settings unset image quality --project . --scope directory
+global-jr settings explain image --project .
+```
+
+在全新的示例环境中，三次 `explain` 的 `values.quality` 和 `sources.quality` 应依次是 `80 / default`、`75 / directory`、`80 / default`。
+
+临时把 `75` 改成 `101` 会因超出上限而失败，原值不变。
+
+只改一个字段可直接用 `set`。想在编辑器中填写多个字段，见[从模板开始](#从模板开始)；要排查“写入成功但没生效”，先[核对设置层](#选择设置层和命名配置)。
 
 ## 从模板开始
 
-先看用户层能填什么，再为该层创建文件：
+要跨项目使用同一个值，先看用户层能填什么，再创建文件。请先撤销试跑时的目录覆盖，以便直接看到用户层的效果：
 
 ```sh
 global-jr settings schema image --project . --scope user
@@ -44,11 +68,15 @@ global-jr settings init image --project . --scope user
 quality: 90
 ```
 
+保存后运行：
+
 ```sh
 global-jr settings check image --project . --scope user
 global-jr settings check image --project .
 global-jr settings explain image --project .
 ```
+
+示例两次检查都应返回 `ok: true`，最终 `values.quality` 为 `90`，`sources.quality` 为 `user`。
 
 `check` 带 `--scope` 只检查本层，省略时检查合并结果。例如，若插件要求最终有格式，单层只填质量可以通过，合并后仍缺格式则失败。
 
@@ -56,23 +84,37 @@ global-jr settings explain image --project .
 
 ## 修改与查询
 
+想核对正在使用的配置，在项目根目录运行：
+
 ```sh
-global-jr settings set image quality 75 --project . --scope directory
 global-jr settings get image --project .
 global-jr settings explain image --project .
 ```
 
-`get` 返回公开生效值，示例的 `quality` 为 75。`explain` 同时返回 `values` 和最终来源 `sources`，此时 `sources.quality` 为 `directory`。成功结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出状态非零。
+`get` 只返回公开的生效值，`explain` 还会显示来源。若按模板设置了 90，却仍看到 `75 / directory`，说明目录覆盖还在，按下文撤销。
 
-管理命令预检[设置请求](requests.md)，不执行动作。仍有待取请求时，`explain` 的 `requests` 列出候选，`values` 和 `sources` 是暂定结果；`check` 正常退出并返回 `ok: false` 和 `requests`；`get` 以非零状态退出，请改用受信调用方读取。
+成功结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出状态非零。
+
+### 结果不完整时
+
+管理命令只预检[设置请求](requests.md)，不执行取值动作。若 `explain` 列出 `requests`，`values` 和 `sources` 只是暂定结果：
+
+- 不带 `--scope` 的 `check` 正常退出，但返回 `ok: false` 和 `requests`。指定层时只报告本层待取请求。脚本须检查 `ok`，不能只看退出码。
+- `get` 以非零状态退出。核对请求来源后，使用受信插件的异步 `resolve()` 取值。
+
+### 写入和撤销
 
 - `set` 修改一个顶层字段。字符串直接传，数字、布尔值、对象和数组按 JSON 传。值以 `-` 开头时，把选项移到前面，在值前加 `--`。
 - `edit` 用进程的 `VISUAL` 或 `EDITOR` 打开副本。指定单个可执行文件，不带参数，等保存后再退出。取消时不保存。编辑器退出失败、本层校验失败或原文件已被他人改动时，不覆盖原文件。
-- `global-jr settings unset image quality --project . --scope directory` 撤销目录覆盖，示例恢复到用户层的 90。字段不存在时返回 `changed: false`。允许的 `null` 是值，不是删除。自动修改不能保留其他内容时，用 `edit` 手动处理。
+- `unset` 撤销字段，字段不存在时返回 `changed: false`。允许的 `null` 是值，不是删除。自动修改不能保留其他内容时，用 `edit` 手动处理。
+
+例如，执行 `global-jr settings unset image quality --project . --scope directory` 后用 `explain` 核对。若按模板设置过 90，应恢复为 `90 / user`。
 
 ### 选择设置层和命名配置
 
-`--project` 选择从哪个项目查找插件声明，`--scope` 选择要写入或检查的文件层。文件按稳定标识 `settings.id` 分开，改挂命令不换设置。每层默认读 `<根>/<id>/settings.yaml`，使用普通目录和 UTF-8 YAML 文件，路径不能经过符号链接。
+例如，在 `app/` 中给 `set` 指定 `--project ../image-demo --scope directory`，JR 读取 `image-demo` 的声明，把值写进 `app/.jr-settings/`。
+
+文件按稳定标识 `settings.id` 分开，改挂命令不换设置。每层默认读 `<根>/<id>/settings.yaml`，使用普通目录和 UTF-8 YAML 文件，路径不能经过符号链接。
 
 | 文件层（从低到高） | 根目录 | 何时使用 |
 | --- | --- | --- |
@@ -84,104 +126,36 @@ global-jr settings explain image --project .
 
 普通字段按声明允许的来源依次覆盖：**插件默认值 → 共用三层 → 插件专属三层 → 映射的环境变量 → 本次显式参数**。两组三层都按上表顺序。对象递归合并，数组和标量整体替换。设置正文中的 `$ref`、`$merge` 只作数据。
 
-需要独立配置时，在目标层用 `init` 加 `--profile work`，后续读写也加同一选项。专属层改读 `<根>/<id>/profiles/work.yaml`，不继承 `settings.yaml`。也可单独提供 [`profiles/work.jr/` 请求](requests.md)。共用值仍参与合并，但不能代替命名配置。允许的各层都找不到该配置或选中文件无效时会报错。
+需要独立配置时，在目标层用 `init` 加 `--profile work`，后续读写也加同一选项。专属层改读 `<根>/<id>/profiles/work.yaml`，不继承 `settings.yaml`。也可单独提供 [`profiles/work.jr/` 请求](requests.md)。
 
-## 声明插件设置
+共用值仍参与合并，但不能代替命名配置。允许的各层都找不到该配置或选中文件无效时会报错。
 
-插件作者在提供方的 [`jr.yaml`](../../docs/projects/manifest.md#公开入口与依赖) 顶层声明一次 `settings`。管理命令读取公开声明，不调用业务模块。业务入口需要默认设置时[显式读取](#从-node-调用)，声明本身不向动作或命令注入参数。
+## 共用一个值
 
-试跑时使用独立的用户目录和 `JR_HOME`。在空目录 `image-demo/` 创建三个文件。先写 `jr.yaml`：
+例如，项目里有 Image Kit 和 Video Kit，分别挂为 `image` 和 `video`。先查看允许共用的字段，再设置两者共用的 Python。
 
-```yaml
-name: image-demo
-version: 1.0.0
-settings: ./options.json#/settings
-exports:
-  cli:
-    image: {call: ./image.mjs}
-```
+这一步会影响其他读取同一共用文件的插件。
 
-清单和 Node 共用 `options.json`：
-
-```json
-{
-  "settings": {
-    "id": "@demo/image",
-    "fields": {
-      "python": {"type": "string", "shared": true},
-      "quality": {"type": "integer", "default": 80, "minimum": 1, "maximum": 100, "description": "图片质量"},
-      "format": "webp",
-      "autoRotate": true
-    },
-    "sources": {"python": ["global", "user", "env"]},
-    "env": {"python": "DEMO_PYTHON"}
-  }
-}
-```
-
-`image.mjs` 只需一个示例入口：
-
-```js
-export default function image() { return "ok"; }
-```
-
-在 `image-demo/` 运行 `global-jr settings list --project .`，应看到 `image`、`@demo/image`、`1.0.0`。在此目录[从模板开始](#从模板开始)。改挂整个命令时沿用提供方的声明；只把它嵌入另一个命令的子树时，根命令仍用自身项目的声明。
-
-### 选择字段声明
-
-- `id` 使用稳定包名或 `@作用域/包名`。清单省略时，从提供方项目的 `package.json` 取 `name`；直接调用 Node 时传入含 `id` 的声明。[打包](../../docs/distribution/package.md)时带上清单和引用文件，版本可写 `version: ./package.json#/version`。
-- `fields` 和 `schema` 二选一。`fields` 中的字符串、数字、布尔值同时表示类型和默认值；数字按 `number` 处理。要限定整数或描述数组、对象，用字段 Schema。
-- 字段默认自用。按上例在顶层字段标 `shared: true`，或在完整 `schema` 旁声明 `"shared": ["python"]`。各插件保留自己的默认值。共用与环境变量映射彼此独立，均受 `sources` 限制。凭据字段只能自用。
-- 完整的 `schema` 可内联或引用项目内的 JSON/YAML。根对象用 `properties` 明列字段，禁止额外字段。字段可用 `$ref` 引用本地 `#/$defs/…` 或 `#/definitions/…` 的非递归定义。只取顶层字段的 `default`。可合并对象的必填项和跨字段条件留到合并后检查，数组元素须一次填全。
-- 在 `settings` 下用 `sources` 按顶层字段限制来源，如 `{"quality":["user","directory","explicit"]}`。可选三种文件层、`env` 和 `explicit`。用 `env` 映射允许环境来源的普通字段，如 `{"format":"DEMO_FORMAT"}`。不要映射凭据变量。硬限制和授权仍由业务方检查。
-- 凭据字段用 `fields` 简写 `{"credentials":{"secret":true}}`，或在 `schema` 旁声明 `"secrets":["credentials"]`，字段须兼容只含非空字符串 `from` 的对象。禁止为凭据字段声明默认值或示例，顶层示例也不能包含它。
-
-### 在另一个项目改挂命令
-
-在 `image-demo/` 的相邻空目录创建 `jr.yaml`：
-
-```yaml
-plugins:
-  kit: ../image-demo/jr.yaml
-exports:
-  cli:
-    picture: kit#cli/image
-```
-
-在新目录运行：
+请在隔离环境中用实际解释器路径替换示例路径，确认没有原值或环境变量覆盖再试：
 
 ```sh
-global-jr settings list --project .
-global-jr settings get picture --project .
-global-jr settings explain picture --project .
+global-jr settings schema --shared --project .
+global-jr settings set --shared python /opt/media/bin/python --scope user --project .
+global-jr settings set image python /opt/image/bin/python --scope user --project .
+global-jr settings explain image --project .
+global-jr settings explain video --project .
+global-jr settings unset image python --scope user --project .
+global-jr settings explain image --project .
 ```
 
-挂载名换成了 `picture`，标识和版本不变。若前面在用户层设了 90，这里仍是 90、来源 `user`，即使原目录保留着 75。
+撤销前，`image` 的 `sources.python` 是 `user`，`video` 的是 `shared:user`。撤销后，两者都显示 `shared:user`。
 
-## 从 Node 调用
+试完可用 `global-jr settings unset --shared python --scope user --project .` 清除本例新增的共用值。
 
-沿用上面的 `options.json`。用 `global-jr check` 返回的 `readme` 找到完整发行版根目录。在 `image-demo/` 按用途选择一种方式接入 `@just-run/settings`：
+只有显式声明共用的字段才参与，图片质量仍归图片插件。
 
-- **按锁恢复或交付应用**：在具名项目的 `package.json` 中将 `dependencies` 下的 `@just-run/settings` 设为随版 `packages/settings/package.json` 的精确版本。首次安装运行 `global-jr install --project .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
-- **仅在本机试用**：把路径换成完整发行版中的实际目录，运行 `pnpm add file:/path/to/jr/packages/settings`，让 pnpm 同时安装运行依赖。这个来源依赖本机 JR 目录，不能用于离线应用打包。
+用 `--shared` 代替插件名管理各层根目录下的 `.shared.yaml`，不带 `--profile`。`init` 同时生成 `.shared.schema.json`。
 
-将以下代码存为 `read.mjs`。运行只需要 Node 和项目依赖，无需 CLI。
+管理范围取自所选项目或全局环境中的插件声明；同名共用字段的约束或允许来源不兼容时，先核对各方声明。请保留其他环境的字段，用对应环境管理它们。
 
-```js
-import { createSettings } from "@just-run/settings";
-import options from "./options.json" with { type: "json" };
-
-const settings = createSettings(options.settings);
-const { values, sources } = await settings.resolve();
-console.log(values.quality, sources.quality);
-```
-
-在 `image-demo/` 运行 `node read.mjs`，用同目录的 `global-jr settings explain @demo/image --project .` 对照值和来源。嵌套对象的子字段来源用 JSON Pointer 表示，如 `sources["/output/width"]`。
-
-分发插件也用精确版本，通过完整 JR [接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时由安装命令准备来源。只想复制单文件时，取 JR 目录中的 `plugins/settings/index.mjs`，将导入名换成 `"./index.mjs"`。
-
-`createSettings` 接收声明对象，外置 Schema 须先读成对象。第二个参数可指定 `cwd`、`home`、`jrHome`、`env` 和 `profile`；静态文件只涉及允许目录层的字段时，相对 `JR_HOME` 按 `cwd` 解析。
-
-`resolve()` 读取全部字段，`resolve("quality")` 或 `resolve(["quality", "format"])` 只返回所选字段的值和来源。显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。需要[运行 JR 计算默认值](requests.md)时用异步入口；`resolveSync` 在遇到待取请求时会报错。要让设置选择稍后调用的动作，见[绑定回调](providers.md#绑定稍后调用的动作)。
-
-业务插件只需传自己的声明。编写共用设置管理工具时，同一模块的 `createSharedSettings([options.settings], context)` 接收声明数组，返回相同的管理接口，如 `await shared.unset("user", "python")`。这里的 `context` 不含 `profile`。
+`get --shared` 只看共用文件；核对某个插件最终用什么，请对其标识或别名运行 `explain`。

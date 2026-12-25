@@ -3,6 +3,7 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { parseDocument, stringify } from "yaml";
+import runtime from "../packages/runtime/package.json" with { type: "json" };
 import { compile } from "../plugins/build/compile.ts";
 import { build } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
@@ -12,23 +13,27 @@ import { object } from "../src/model.ts";
 import { settingsPackage } from "./pack-settings.ts";
 import { toolActions } from "./tool-actions.ts";
 
+const cliGuides = ["README.md", "inputs.md"];
+
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
-  "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
-  "plugins/settings/README.md", "plugins/settings/providers.md", "plugins/settings/requests.md",
+  "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md",
+  ...cliGuides.map(file => "plugins/cli/" + file),
+  "plugins/settings/README.md", "plugins/settings/development.md",
+  "plugins/settings/providers.md", "plugins/settings/requests.md",
   "docs/installation/start.md", "docs/installation/directory.md", "docs/installation/commands.md",
   "docs/installation/dependencies.md", "docs/installation/releases.md",
   "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",
   "docs/execution/overview.md", "docs/execution/requests.md", "docs/execution/inputs.md", "docs/execution/scheduling.md",
   "docs/plugins/binding.md", "docs/plugins/contracts.md", "docs/plugins/runtime.md", "docs/plugins/usage.md",
-  "docs/plugins/native-processes.md",
+  "docs/plugins/native-processes.md", "docs/plugins/query.md",
   "docs/distribution/build.md", "docs/distribution/resources.md", "docs/distribution/standalone.md",
   "docs/distribution/composition.md", "docs/distribution/package.md", "docs/distribution/versions.md",
-  "docs/hosting/batches.md", "docs/hosting/executions.md", "docs/hosting/files.md", "docs/hosting/limits.md",
-  "docs/hosting/management.md",
+  "docs/hosting/batches.md", "docs/hosting/batch-actions.md", "docs/hosting/executions.md",
+  "docs/hosting/files.md", "docs/hosting/limits.md", "docs/hosting/management.md",
   "docs/hosting/queue.md", "docs/hosting/events.md", "docs/hosting/recovery.md",
   "docs/service/instances.md", "docs/service/attachments.md", "docs/service/clients.md",
-  "packages/runtime/README.md",
+  ...runtime.files.filter(file => file.endsWith(".md")).map(file => "packages/runtime/" + file),
   "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
 ];
 
@@ -137,5 +142,5 @@ export async function prepare({ version }: { version: string }) {
 }
 
 export function cli() {
-  return documents("plugins/cli", ["README.md"], {}, Object.fromEntries(notes.map(file => [file, file])));
+  return documents("plugins/cli", cliGuides, {}, Object.fromEntries(notes.map(file => [file, file])));
 }

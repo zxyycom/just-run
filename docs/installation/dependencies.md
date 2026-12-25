@@ -24,14 +24,11 @@ global-jr install --project .
 
 ## 直接使用源码和包
 
-`add` 不代装作者的开发依赖。有依赖时先在受信的作者目录运行 `global-jr install --project .`。再用 `global-jr add .` 接入全局环境，或在使用方运行 `global-jr add ../tool --project .`。保留原目录，修改实现后重新调用即可。
+先用随版示例试一次，不需要 pnpm 或全局接入：
 
-**指定本地子目录**：写 `./tool`。裸名 `tool` 会按包名交给 pnpm，可能访问包源。
+在空工作目录并排准备 `command-tree/` 和 `app/`。前者复制[笔记项目](../../examples/command-tree/jr.yaml)整个目录，后者只放一个 `jr.yaml`，内容为 `plugins: {}`。
 
-- 工具目录只有 `jr.yaml`、没有 `package.json` 时，直接[引用本地清单](../projects/create.md#本地项目)，无需 pnpm。
-- Node 目录、包名和本地 `.tgz` 或 `.tar.gz` 由 pnpm 管理。接入压缩包还需系统 tar。包根有 `jr.yaml` 时，`add` 在使用方建立 [`package` 绑定](../projects/create.md#包依赖与默认动作)，沿用已声明的别名，否则取包名末段（如 `@team/stamp` 取 `stamp`）。没有 JR 清单的普通库只添加为 Node 依赖。
-
-例：在空白使用方（`jr.yaml` 只写 `plugins: {}`）旁放一份[笔记项目](../../examples/command-tree/jr.yaml)副本 `command-tree/`。在使用方运行：
+进入 `app/`，逐条运行：
 
 ```sh
 global-jr add ../command-tree --project .
@@ -39,17 +36,30 @@ global-jr project info notebook --project .
 jr notebook.notes count "Quick start"
 ```
 
-`notebook` 是依赖别名，`notes` 是命令名，结果为 `11`。这里没有声明 `exports`，所以按别名公开。已有 `exports` 的项目可[自行挂载并改名](../projects/commands.md#组合已有命令)。只想试装候选包，也用独立的使用方目录，见[源码与包对照](../../examples/plugin-package.md#从源码联调到插件包)。
+`add` 返回的 `tools[0].alias` 应为 `notebook`，取自笔记清单的 `name`，不是目录名。`project info` 的 `directory` 指向 `command-tree/`，`entries` 中有命令 `notes`。最后一条输出 `11`。
+
+这里的**使用方**没有声明 `exports`，所以用 `别名.命令名` 调用。已有 `exports` 的使用方可以[自行挂载并改名](../projects/commands.md#组合已有命令)。试装候选包也可用独立的使用方，见[源码与包对照](../../examples/plugin-package.md#从源码联调到插件包)。
+
+换成自己的工具时，先看作者目录。`add` 不代装作者的开发依赖，有依赖时先在受信的作者目录运行 `global-jr install --project .`。
+
+在使用方运行 `global-jr add ../tool --project .`；若要全局接入，可在作者目录运行 `global-jr add .`。
+
+指定本地子目录写 `./tool`。裸名 `tool` 会按包名交给 pnpm，可能访问包源。
+
+- 工具目录只有 `jr.yaml`、没有 `package.json` 时，直接[引用本地清单](../projects/create.md#本地项目)，无需 pnpm。保留原目录，修改实现后重新调用即可。
+- Node 目录、包名和本地 `.tgz` 或 `.tar.gz` 由 pnpm 管理。接入压缩包还需系统 tar。包根有 `jr.yaml` 时，`add` 在使用方建立 [`package` 绑定](../projects/create.md#包依赖与默认动作)，沿用已声明的别名，否则取包名末段（如 `@team/stamp` 取 `stamp`）。没有 JR 清单的普通库只添加为 Node 依赖。
 
 ## pnpm 与工作区
 
-完整 JR 随附可独立安装的 Node 包，例如 [Settings](../../plugins/settings/README.md#从-node-调用)。首次安装具名项目或接入本地插件包时，如果它直接声明了随版包的精确版本，JR 会为匹配的版本准备 `.jr-bundled/<摘要>.tgz`，并在 `pnpm-workspace.yaml` 中将来源映射限定到声明依赖的包。已有来源或已锁定版本优先。
+完整 JR 随附可独立安装的 Node 包，例如 [Settings](../../plugins/settings/development.md#从-node-调用)。首次安装具名项目或接入本地插件包时，如果它直接声明了随版包的精确版本，JR 会为匹配的版本准备 `.jr-bundled/<摘要>.tgz`，并在 `pnpm-workspace.yaml` 中将来源映射限定到声明依赖的包。已有来源或已锁定版本优先。
 
 换机恢复时保留这些文件、原本地插件包和 `pnpm-lock.yaml`，其他依赖照常由 pnpm 取得。单独复制 JR 命令入口不含随版包。
 
 在 PATH 中提供 **pnpm 11.9.0**。Windows 下 JR 直接找 `pnpm.exe` 或 PATH 目录里的 `node_modules/pnpm/bin/pnpm.mjs`，不通过 `.ps1` 或 `.cmd`。JR 不自动安装或切换管理器。
 
-工作区用 `pnpm-workspace.yaml` 声明成员，使用根目录的共享锁和默认隔离式 `node_modules`。例如在根目录运行 `global-jr install --project ./apps/a` 只恢复成员 A，不给相邻成员补装依赖；共享锁和存储可能变化。遇到管理器声明、成员范围、锁文件或目录重定向冲突，先核对报错中的路径，不要删锁重试。
+工作区在 `pnpm-workspace.yaml` 声明成员，使用根目录的共享锁和默认隔离式 `node_modules`。在根目录运行 `global-jr install --project ./apps/a` 只恢复成员 A，但可能改变共享锁和存储。
+
+遇到管理器声明、成员范围、锁文件或目录重定向冲突，先核对报错中的路径，保留锁文件。
 
 JR 调用 pnpm 时禁用生命周期脚本和自定义 pnpmfile 钩子。包名可能访问配置的包源，先核对私有包来源；`--source` 只选择 JR 发行源。预览会加载模块，构建也可能执行作者代码，只操作受信项目。
 

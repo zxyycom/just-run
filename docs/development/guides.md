@@ -10,16 +10,26 @@
 
 | 读者要做什么 | 完整说明放在哪里 |
 | --- | --- |
-| 选工具、安装或运行 | [根 README](../../README.md) 引导选用；[安装说明](../installation/start.md)和[插件查询](../../plugins/README.md)从已有入口出发 |
+| 选工具、安装或运行 | [根 README](../../README.md) 引导选用；[安装说明](../installation/start.md)和[插件查询](../plugins/query.md)从已有入口出发 |
 | 开发自己的项目 | [清单](../projects/create.md)、[请求语法](../execution/requests.md)、[动作契约](../plugins/binding.md)和[构建发布](../distribution/build.md)维护通用规则；插件自己的用法随项目维护 |
 | 在程序里调用 | [Node 包](../../packages/runtime/README.md)提供独立的 JS/TS 用法，包内链接只指向随包文件；[Python/Rust 客户端](../service/clients.md)说明受信连接、协议与续查 |
 | 部署和维护服务 | [实例](../service/instances.md)管连接与身份，[接入](../service/attachments.md)管授权与订阅；[触发](../hosting/events.md)和[恢复](../hosting/recovery.md)各有专页 |
 | 托管和控制任务 | [批次](../hosting/batches.md)管提交与回执，[执行](../hosting/executions.md)管多选和操作号续查，[队列](../hosting/queue.md)管改序与激活 |
 | 修改 JR 本身 | [开发指南](guide.md)负责源码、自构建和复跑；长期取舍从[计划与决策](../document-navigation.md#计划与决策)进入 |
 
+## 审阅长度与阅读路径
+
+运行 `bun run docs` 查看全仓概况。要逐处检查，可指定文件，例如 `bun run docs README.md plugins/README.md`。[审阅脚本](../../scripts/docs.ts)只给提示，不限制篇幅：
+
+- 整页字符、行数和相邻标题间的行数包括示例。不同任务挤在一起时，按用途拆页并把入链指向新位置；需要连着运行的步骤尽量留在一起。
+- 正文行和段落按可见字符估算。保留链接文字和行内代码，略过链接地址、页首元数据、标题、表格和围栏代码。软换行仍算同一段。优先删重复说明，再把不同条件或操作分开。
+- 脚本从根 README、AGENTS 和随版 Skill 沿正文的相对行内链接估算可达性。审阅独立插件时，另从插件自己的入口走到目标步骤，并在实际交付目录复查。
+
 ## 准备随版资料
 
-新增随版资料时，更新[资源准备动作](../../scripts/resources.ts)中的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。`examples` 是声明中的使用样例；样例引用的文件要单独随 `resources` 交付，按[实际制品](../../plugins/README.md#查询交付的命令和来源)的 `resourceRoot` 复核。
+新增随版资料时，更新[资源准备动作](../../scripts/resources.ts)的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。Runtime 的文档在[包清单](../../packages/runtime/package.json)的 `files` 中逐个列出，JR 和独立包共用。
+
+`examples` 是声明中的使用样例；引用的文件要单独随 `resources` 交付，按[实际制品](../plugins/query.md#查询交付的命令和来源)的 `resourceRoot` 复核。
 
 开发指南、测试、性能测量和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
@@ -35,8 +45,9 @@
 
 在 JR 根目录按[构建与首装演练](build.md)准备完整输出。以 `dist` 为例，运行 [`node tests/distribution/bootstrap.integration.ts dist`](../../tests/distribution/bootstrap.integration.ts)。按[离线交付要求](../records/decisions/261217-deliver-offline-usage-docs.md)，在源码目录外只用安装结果复核：
 
-1. 从 `global-jr check` 的 `readme` 打开清单规范和笔记示例。安装版 README 应直接链接 `docs/projects/create.md` 和 `examples/command-tree/jr.yaml`，清单说明也能直接到达笔记清单。
-2. 在安装副本的 `examples/command-tree` 中运行下列命令。前两条帮助分别提供参数对象和可复制的命令行；后两条应输出 `QUICK START` 和结果为 `11` 的回执。
+1. 改动首装步骤时，另用[本地候选](releasing.md#本机复验候选)的离线包，从项目外的新目录按 [README](../../README.md#第一次运行) 试装。隔离 `HOME` 和 `JR_HOME`，先只用 Node 跑通随附请求，再按安装版说明[准备两个命令](../installation/start.md#临时使用两个命令)。
+2. 打开 `global-jr check` 返回的 `readme`，沿本地链接找到清单规范和笔记示例。确认只用安装目录里的资料就能取得示例所需的清单、请求和实现。
+3. 把笔记示例复制到工作目录，在副本的 `examples/command-tree` 中运行下列命令。前两条帮助分别提供参数对象和可复制的命令行；后两条应输出 `QUICK START` 和结果为 `11` 的回执。
 
 ```sh
 jr notes title format --help

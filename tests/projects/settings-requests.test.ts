@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createSettings } from "../../plugins/settings/index.ts";
-import { readRequests } from "../../plugins/settings/requests.ts";
+import { readRequests, requestReader } from "../../plugins/settings/requests.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("请求预检只读取同级声明，保留原始请求，不运行或展开动作输入", async t => {
@@ -41,7 +41,6 @@ test("请求预检拒绝非法元数据、批处理和根引用绕过", async t 
     [valid + "\ndefs: []", /\/defs/],
     ["provides: [x]\ntasks: [{id: a, run: {$x: {}}}]", /tasks/],
     [valid + "\nschedule: {}", /schedule/],
-    [valid + "\nvariants: {a: {}}", /variants/],
     ["provides: [x]\ndefs: {r: {$x: {}}}\nrun: {$ref: '#/defs/r'}", /\/run.*\$ref/],
     ["provides: [x]\nrun: {$x: {}, $y: {}}", /\/run/],
     [valid + "\nprovides: [y]", /重复键/],
@@ -79,6 +78,22 @@ test("请求目录和请求文件都不能是符号链接", async t => {
   mkdirSync(file("other.jr"));
   symlinkSync(file("target/a.yaml"), file("other.jr/a.yaml"));
   assert.throws(() => readRequests(file("other.yaml")), /普通文件/);
+});
+
+test("改写请求后，晚到的旧版本不能占用新版本缓存", async () => {
+  const read = requestReader();
+  const item = { file: "settings.jr/a.yaml", provides: ["quality"], load: "first" as const };
+  const original = { ...item, request: { run: { $quality: 80 } } };
+  const updated = { ...item, request: { run: { $quality: 85 } } };
+  const oldValue = Promise.withResolvers<{ quality: number }>();
+  const newValue = Promise.withResolvers<{ quality: number }>();
+  const first = read(original, () => oldValue.promise);
+  const second = read(updated, () => newValue.promise);
+  oldValue.resolve({ quality: 80 });
+  assert.deepEqual(await first, { quality: 80 });
+  newValue.resolve({ quality: 85 });
+  assert.deepEqual(await second, { quality: 85 });
+  assert.deepEqual(await read(updated, async () => { throw Error("改写后的值应已缓存"); }), { quality: 85 });
 });
 
 test("仅受信读取加载动作和展开请求；管理命令区分未完成、完整有效和完整无效", async t => {

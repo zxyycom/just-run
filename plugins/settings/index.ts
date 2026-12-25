@@ -30,9 +30,10 @@ function paths(id: string, { cwd = process.cwd(), home = homedir(), jrHome, env 
   if (profile !== undefined && (typeof profile !== "string" || !/^[\w-]{1,64}$/.test(profile) || isDeviceName(profile))) {
     throw Error("profile 需要有效配置名，只允许 1–64 位字母、数字、下划线或连字符");
   }
-  const globalHome = jrHome ?? env.JR_HOME;
+  const globalHome = jrHome ?? (env.JR_HOME || undefined);
+  const root = globalHome ?? join(home, ".jr");
   const roots = {
-    global: absolute(cwd, globalHome ?? join(home, ".jr"), "settings"),
+    global: absolute(cwd, root, "settings"),
     user: absolute(cwd, home, ".config/jr/settings"),
     directory: absolute(cwd, ".jr-settings"),
   };
@@ -50,7 +51,7 @@ function paths(id: string, { cwd = process.cwd(), home = homedir(), jrHome, env 
     const base = shared ? join(roots[scope], ".shared") : join(roots[scope], id, name);
     return { file: base + ".yaml", schemaFile: base + ".schema.json" };
   }
-  return location;
+  return { home, root, location };
 }
 
 // 删除只在能完整保留其他节点和注释时进行；复杂 YAML 留给编辑器处理。
@@ -167,9 +168,8 @@ export function createSharedSettings(declarations: readonly unknown[], context: 
 function settings(declaration: unknown, context: Context, shared: boolean) {
   const contract = compileSettings(declaration);
   const { id } = contract;
-  const { profile, env = process.env, home = homedir(), jrHome = env.JR_HOME } = context;
-  const root = jrHome ?? join(home, ".jr");
-  const location = paths(id, { ...context, env, home, jrHome }, contract.requiresAbsoluteRoot);
+  const { profile, env = process.env } = context;
+  const { home, root, location } = paths(id, context, contract.requiresAbsoluteRoot);
 
   function project(values: Values, permits: (name: string) => boolean) {
     return Object.fromEntries(Object.entries(values).filter(([name]) => permits(name)));
@@ -208,8 +208,8 @@ function settings(declaration: unknown, context: Context, shared: boolean) {
   }
 
   function argumentsFor(input?: Input, explicit?: Values) {
-    const selected = typeof input === "string" ? [input] : Array.isArray(input) ? input : undefined;
-    if (!selected) return { explicit: input as Values | undefined };
+    if (typeof input !== "string" && !Array.isArray(input)) return { explicit: input };
+    const selected = typeof input === "string" ? [input] : input;
     const chosen = new Set(selected);
     if ([...chosen].some(name => !fields.has(name))) throw Error("settings：选择了未知字段");
     if (chosen.size !== selected.length) throw Error("settings：字段选择重复");

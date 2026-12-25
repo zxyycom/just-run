@@ -8,17 +8,25 @@ import { read, yamlFiles } from "./files.ts";
 export type SettingRequest = { file: string; provides: string[]; load: "first" | "each"; request: Record<string, Json> };
 
 export function requestReader() {
-  const completed = new Map<string, { item: SettingRequest; values: Values }>();
+  const versions = new Map<string, { item: SettingRequest; values?: Values }>();
   return async (item: SettingRequest, produce: () => Promise<Values>) => {
     const { file, load } = item;
-    const prior = completed.get(file);
-    if (load === "first" && prior && isDeepStrictEqual(item.provides, prior.item.provides)
-      && isDeepStrictEqual(item.request, prior.item.request)) return prior.values;
+    if (load === "each") {
+      versions.delete(file);
+      return produce();
+    }
 
-    if (prior) completed.delete(file);
-    // 并发读取各自计算并返回，只有最先成功的普通值供后续读取复用。
+    let version = versions.get(file);
+    if (!version || !isDeepStrictEqual(item.provides, version.item.provides)
+      || !isDeepStrictEqual(item.request, version.item.request)) {
+      version = { item };
+      versions.set(file, version);
+    }
+    if (version.values !== undefined) return version.values;
+    // 同版本并发各自计算并返回，仅复用该版本最先成功的值。
+    // 文件改写后，旧计算只能写入已脱离映射的旧版本。
     const values = await produce();
-    if (load === "first" && !completed.has(file)) completed.set(file, { item, values });
+    version.values ??= values;
     return values;
   };
 }

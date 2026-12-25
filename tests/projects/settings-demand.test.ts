@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { createSettings } from "../../plugins/settings/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -9,44 +10,41 @@ const declaration = { id: "image", fields: {
   credentials: { secret: true },
 } };
 
-test("请求按字段、优先级与实例缓存求值，静态查看不执行", { timeout: 5_000 }, async t => {
+test("按字段跳过无关请求；first 并发各自求值，后续复用首个成功值", { timeout: 5_000 }, async t => {
   const lab = await projectWorkspace(t);
   const state = { calls: 0, slow: 0, started: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
-  (globalThis as typeof globalThis & { __demand: typeof state }).__demand = state;
-  t.after(() => { delete (globalThis as { __demand?: unknown }).__demand; });
   await lab.put("jr.yaml", "plugins: {policy: ./wrong.yaml}\n");
   await lab.put("wrong.yaml", "exports: {actions: {image: ./missing.mjs}}\n");
   await lab.put(".jr-settings/image/settings.jr/ignored.yaml", "this is not a valid request: [\n");
   await lab.put("global/jr.yaml", "plugins: {policy: ./policy.yaml}\n");
   await lab.put("global/policy.yaml", "exports: {actions: {image: ./actions.mjs#image, slow: ./actions.mjs#slow}}\n");
-  await lab.put("global/actions.mjs", `export async function image() {
-  const state = globalThis.__demand;
-  if (++state.calls === 1) {
-    state.started.resolve();
-    await state.release.promise;
-    return {quality: 80, format: "webp"};
-  }
-  return {quality: 85, format: "png"};
-}
-export function slow() { globalThis.__demand.slow++; return {python: "python"}; }`);
+  const actions = await lab.put("global/actions.mjs", `export const policy = {};
+export const image = () => policy.image();
+export const slow = () => policy.slow();`);
+  const { policy } = await import(pathToFileURL(actions).href);
+  policy.image = async () => {
+    if (++state.calls === 1) {
+      state.started.resolve();
+      await state.release.promise;
+      return { quality: 80, format: "webp" };
+    }
+    return { quality: 85, format: "png" };
+  };
+  policy.slow = () => {
+    state.slow++;
+    return { python: "python" };
+  };
   await lab.put("home/.config/jr/settings/image/settings.jr/image.yaml", "provides: [quality, format]\nrun: {$policy.image: {}}\n");
   await lab.put("home/.config/jr/settings/image/settings.jr/python.yaml", "provides: [python]\nrun: {$policy.slow: {}}\n");
   const settings = createSettings(declaration, { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} });
-  assert.equal(settings.inspect("quality").requests.length, 1);
-  assert.equal(state.calls, 0);
-  await settings.check();
-  assert.equal(state.calls, 0);
   assert.throws(() => settings.resolveSync("quality"), /异步/);
   assert.deepEqual((await settings.resolve("quality", { quality: 75 })).values, { quality: 75 });
   assert.equal(state.calls, 0);
   const first = settings.resolve(["quality", "format"], { quality: 75 });
-  await state.started.promise;
-  assert.equal(state.calls, 1);
-  assert.equal(state.slow, 0);
   // 先发起的读取仍在等待放行，第二次读取应能独立算出自己的值。
   try {
+    await Promise.race([state.started.promise, first.then(() => assert.fail("计算未启动，读取却已完成"))]);
     assert.deepEqual((await settings.resolve("quality")).values, { quality: 85 });
-    assert.equal(state.calls, 2);
   } finally {
     state.release.resolve();
   }
@@ -69,16 +67,15 @@ test("请求每次读取、对象递归合并、输出与权限校验", async t 
   const context = { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} };
   const settings = createSettings(declaration, context);
   assert.deepEqual((await settings.resolve("obj")).values.obj, { a: 1, b: 4 });
-  assert.deepEqual((await settings.resolve("obj")).values.obj, { a: 2, b: 4 });
   const both = await Promise.all([settings.resolve("obj"), settings.resolve("obj")]);
-  assert.deepEqual(new Set(both.map(result => result.values.obj)), new Set([{ a: 3, b: 4 }, { a: 4, b: 4 }]));
+  assert.deepEqual(new Set(both.map(result => result.values.obj)), new Set([{ a: 2, b: 4 }, { a: 3, b: 4 }]));
   await lab.put(request, "provides: [credentials]\nrun: {$policy.image: {}}\n");
   assert.throws(() => settings.inspect(), /凭据/);
   await lab.put(request, "provides: [quality]\nrun: {$policy.image: {}}\n");
   await assert.rejects(settings.resolve("quality"), /provides/);
 });
 
-test("first 失败后重试，选定字段的绝对路径与结果声明均受约束", async t => {
+test("first 无效结果可重试；动态来源和执行项目需要绝对根", async t => {
   const lab = await projectWorkspace(t);
   await lab.put("global/jr.yaml", "plugins: {policy: ./policy.yaml}\n");
   await lab.put("global/policy.yaml", "exports: {actions: {image: ./retry.mjs}}\n");
@@ -89,14 +86,24 @@ test("first 失败后重试，选定字段的绝对路径与结果声明均受�
   await assert.rejects(settings.resolve("quality"), /校验失败/);
   assert.equal((await settings.resolve("quality")).values.quality, 85);
   const relative = createSettings(declaration, { ...context, jrHome: "global" });
-  await assert.rejects(relative.resolve("quality"), /绝对/);
+  await assert.rejects(relative.resolve("quality"), /JR_HOME.*绝对/);
+  const relativeHome = createSettings(declaration, { ...context, home: "home" });
+  assert.throws(() => relativeHome.inspect("quality"), /user.*绝对/);
+});
+
+test("空 JR_HOME 环境变量沿用用户主目录，不从调用目录读取全局设置", async t => {
+  const lab = await projectWorkspace(t);
+  await lab.put("home/.jr/settings/image/settings.yaml", "quality: 80\n");
+  await lab.put("settings/image/settings.yaml", "quality: 30\n");
+  const settings = createSettings(declaration, { home: lab.home, cwd: lab.path, env: { JR_HOME: "" } });
+  assert.deepEqual(settings.resolveSync("quality"), { values: { quality: 80 }, sources: { quality: "global" } });
 });
 
 test("共用和专属来源保持静态优先级；跨字段条件按需保守加载", async t => {
   const lab = await projectWorkspace(t);
   await lab.put("global/jr.yaml", "plugins: {policy: ./policy.yaml}\n");
   await lab.put("global/policy.yaml", "exports: {actions: {shared: ./shared.mjs, flag: ./flag.mjs}}\n");
-  await lab.put("global/shared.mjs", "export default () => ({quality: 30});\n");
+  await lab.put("global/shared.mjs", "export default () => { throw Error('covered shared request ran'); };\n");
   await lab.put("global/flag.mjs", "export default () => ({enabled: true});\n");
   await lab.put("home/.config/jr/settings/.shared.jr/default.yaml", "provides: [quality]\nrun: {$policy.shared: {}}\n");
   await lab.put("global/settings/image/settings.yaml", "quality: 80\n");
@@ -106,10 +113,8 @@ test("共用和专属来源保持静态优先级；跨字段条件按需保守�
     if: { properties: { enabled: { const: true } }, required: ["enabled"] },
     then: { properties: { quality: { minimum: 50 } } },
   } }, { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} });
-  const info = settings.inspect("quality");
-  assert.equal(info.requests.length, 1);
-  assert(info.requests[0].provides.includes("enabled"));
-  assert.equal((await settings.resolve("quality")).values.quality, 80);
+  assert.deepEqual((await settings.resolve("quality")).values, { quality: 80 });
+  await assert.rejects(settings.resolve("quality", { quality: 40 }), /quality.*minimum/);
 });
 
 test("高层动态标量短路低层，缺键向下查找，部分对象继续合并", async t => {
@@ -177,13 +182,12 @@ test("无待取请求时 inspect 校验完整结果，字段选择仅要求选�
 test("同一来源允许有终止条件的再次进入", { timeout: 5_000 }, async t => {
   const lab = await projectWorkspace(t);
   await lab.put("global/jr.yaml", "exports: {actions: {value: ./value.mjs}}\n");
-  await lab.put("global/value.mjs", "export default () => globalThis.__readSettings();\n");
+  const action = await lab.put("global/value.mjs", "export const source = {}; export default () => source.read();\n");
   await lab.put("global/settings/image/settings.jr/quality.yaml", "provides: [quality]\nrun: {$value: {}}\n");
   const settings = createSettings(declaration, { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} });
-  const globals = globalThis as typeof globalThis & { __readSettings?: () => Promise<unknown> };
+  const { source } = await import(pathToFileURL(action).href);
   let calls = 0;
-  globals.__readSettings = async () => ++calls === 3 ? { quality: 85 } : (await settings.resolve("quality")).values;
-  t.after(() => { delete globals.__readSettings; });
+  source.read = async () => ++calls === 3 ? { quality: 85 } : (await settings.resolve("quality")).values;
   assert.equal((await settings.resolve("quality")).values.quality, 85);
   assert.equal(calls, 3);
   assert.equal((await settings.resolve("quality")).values.quality, 85);

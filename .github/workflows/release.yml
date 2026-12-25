@@ -49,19 +49,25 @@ jobs:
             exit 1
           fi
           bun run setup:dev
-          bun run gate --all
       - name: Build and verify candidate
         id: candidate
         run: |
           set -euo pipefail
-          version=$(bun run release --check-version | jq -er '.version | select(type == "string" and test("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))')
+          version=$(bun run release --check-version | jq -er '.version | select(type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+          args=()
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            [[ "$GITHUB_REF_NAME" == "v$version" ]]
-            test -s "docs/releases/$version.md"
-            bun run release "$RUNNER_TEMP/candidate" "$GITHUB_REF_NAME"
-          else
-            bun run release "$RUNNER_TEMP/candidate"
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Expected a tag matching the project version v$version."
+              exit 1
+            fi
+            if [[ ! -s "docs/releases/$version.md" ]]; then
+              echo "::error::Missing release notes in docs/releases/$version.md."
+              exit 1
+            fi
+            args+=("$GITHUB_REF_NAME")
           fi
+          bun run gate --all
+          bun run release "$RUNNER_TEMP/candidate" "${args[@]}"
           cd "$RUNNER_TEMP/candidate"
           files=("just-run-$version.zip" just-run.install.mjs just-run.min.mjs)
           shopt -s dotglob nullglob
@@ -119,12 +125,14 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
-          cd "$RUNNER_TEMP"
-          cp candidate/just-run.install.mjs .
+          mkdir "$RUNNER_TEMP/standalone"
+          cd "$RUNNER_TEMP/standalone"
+          cp "$RUNNER_TEMP/candidate/just-run.install.mjs" .
           node --no-global-search-paths just-run.install.mjs --dir "$RUNNER_TEMP/installed"
           cd "$RUNNER_TEMP/installed"
           node -e 'require("node:assert/strict").equal(require("./manifest.json").identity.version, process.env.VERSION)'
           node --no-global-search-paths just-run.min.mjs check
+          node --no-global-search-paths just-run.min.mjs settings --help | grep -F 'global-jr settings'
           echo "artifact-id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
 
   publish:

@@ -77,11 +77,12 @@ export const recursive = () => depth.read();
       tsc, "--ignoreConfig", "--noEmit", "--strict", "--module", "NodeNext", "--target", "ES2024", ...args,
     ], { cwd, env, timeout: 15_000, stdio: "inherit" });
   }
-  // 先不借用作者的 Node 类型；noResolve 下 schema 也应保留字段类型。
+  // 只提供包声明的运行依赖，不借用作者的 Node 类型。
   await writeFile(join(cwd, "standalone.mts"), [
     'import { createSettings } from "@just-run/settings";',
     'const schema = createSettings({ id: "fixture", fields: { quality: 80 } }).schema("user");',
-    '// @ts-expect-error type 是字符串，不能退化为 any。',
+    'const kind: string = schema.type;',
+    '// @ts-expect-error type 不能退化为 any。',
     'schema.type.toFixed();',
   ].join("\n"));
   check("standalone.mts");

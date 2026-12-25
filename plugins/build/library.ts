@@ -10,7 +10,7 @@ import { readDocument } from "@just-run/project/config";
 import { packageName } from "@just-run/project/package-name";
 import { exactVersion } from "@just-run/project/release";
 import { checkLoads, compile } from "./compile.ts";
-import { selectModules } from "./module-entries.ts";
+import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
 
 export interface LibraryOptions {
   project: string;
@@ -65,7 +65,8 @@ async function inlineTypes(compiler: string, config: string, outputs: Map<string
       if (!file || file.text !== declarations.get(source)) throw new Error(source + "：编译器未读取生成的声明");
       const out = outputs.get(source)!;
       let text = file.text;
-      for (const node of file.imports.toReversed()) {
+      // import() 类型与静态导入、再导出的收集顺序不一定是源码顺序。
+      for (const node of file.imports.toSorted((a, b) => b.pos - a.pos)) {
         if (!isStringLiteral(node) || packages[packageId(node.text)] !== "inline") continue;
         const target = project.checker.getSymbolAtLocation(node)?.declarations[0]?.resolve()?.getSourceFile();
         const path = target && resolve(target.fileName);
@@ -109,11 +110,10 @@ async function declarations(project: string, stage: string, sources: string[], {
   const shown: unknown = base ? JSON.parse(await run(base, "--showConfig")) : {};
   const options = object(shown) && object(shown.compilerOptions) ? shown.compilerOptions : {};
   const rootDir = typeof options.rootDir === "string" ? resolve(dir, options.rootDir) : project;
-  const files = new Set(sources);
+  const inline = Object.values(packages).includes("inline");
+  const configured = object(shown) && isStringArray(shown.files) ? shown.files.map(file => resolve(dir, file)) : [];
   // noResolve 项目自行列出声明依赖，其他项目只从所选入口展开。
-  if (options.noResolve && object(shown) && isStringArray(shown.files)) {
-    for (const file of shown.files) files.add(resolve(dir, file));
-  }
+  const files = new Set(options.noResolve ? [...sources, ...configured] : sources);
   // 临时配置不在项目目录中，恢复作者目录向上可见的类型包。
   const typeRoots: string[] = [];
   for (let path = dir;; path = dirname(path)) {
@@ -122,7 +122,7 @@ async function declarations(project: string, stage: string, sources: string[], {
   }
   const config = join(stage, "tsconfig.json");
   const types = join(stage, "package", "types");
-  await writeFile(config, JSON.stringify({
+  const settings = {
     extends: base, files: [...files], include: [],
     compilerOptions: {
       ...(base ? {} : { module: "NodeNext", target: "ES2024" }),
@@ -131,7 +131,8 @@ async function declarations(project: string, stage: string, sources: string[], {
       outDir: types, declarationDir: types, incremental: true, tsBuildInfoFile: join(stage, "types.tsbuildinfo"),
       stripInternal: true, rewriteRelativeImportExtensions: true,
     },
-  }));
+  };
+  await writeFile(config, JSON.stringify(settings));
   // noCheck 下 tsc 可能按 ../ 写出根外源码的声明；先检查含纯类型导入的完整输入。
   const outputs = new Map<string, string>();
   for (const path of (await run(config, "--listFilesOnly")).split(/\r?\n/)) {
@@ -141,8 +142,14 @@ async function declarations(project: string, stage: string, sources: string[], {
     if (!local) throw new Error(path + "：声明源码超出 tsconfig rootDir " + rootDir);
     outputs.set(source, join(types, local.replace(/\.(m?ts)$/, ".d.$1")));
   }
+  // 包名解析到的源码默认只参与类型解析。把作者选中且入口实际引用的源码列为声明入口，
+  // 让 tsc 同时生成链接包的声明，不把 tsconfig 中其他入口一并交付。
+  if (inline && !options.noResolve) {
+    for (const file of configured) if (outputs.has(file)) files.add(file);
+    if (files.size !== settings.files.length) await writeFile(config, JSON.stringify({ ...settings, files: [...files] }));
+  }
   await run(config);
-  if (Object.values(packages).includes("inline")) await inlineTypes(tsc, config, outputs, packages);
+  if (inline) await inlineTypes(tsc, config, outputs, packages);
   const paths = new Map<string, string>();
   for (const source of sources) {
     const file = outputs.get(source);
@@ -244,10 +251,7 @@ export async function buildLibrary(options: LibraryOptions) {
   delete delivered.module;
   delete delivered.typings;
   delete delivered.typesVersions;
-  for (const group of ["dependencies", "peerDependencies", "optionalDependencies"]) {
-    const table = delivered[group];
-    if (object(table)) delivered[group] = Object.fromEntries(Object.entries(table).filter(([id]) => policy.packages[id] !== "inline"));
-  }
+  removeInlinedDependencies(delivered, id => policy.packages[id] === "inline");
   await writeFile(join(root, "package.json"), JSON.stringify(delivered, null, 2) + "\n", { flag: "wx" });
   for (const file of await readdir(root)) {
     await cp(join(root, file), join(out, file), { recursive: true, force: false, errorOnExist: true });

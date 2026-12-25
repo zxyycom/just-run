@@ -28,7 +28,7 @@ import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
 import { checkDevMounts, excludedBinding, type BindingChoices } from "./composition.ts";
 import { stageResources } from "./resources.ts";
-import { selectModules } from "./module-entries.ts";
+import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
 import { stageModules } from "./package-modules.ts";
 import { withVersion } from "./version.ts";
 
@@ -592,7 +592,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
   for (const id of packages) await resolvePackage(manifest, id, tables);
   if (externals !== undefined) await unlink(stagedModules);
   if (inlined.size || packageChanged) {
-    for (const id of inlined) for (const group of dependencies) delete group[id];
+    if (inlined.size) removeInlinedDependencies(packed, id => inlined.has(id));
     await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
     changed = true;
   }

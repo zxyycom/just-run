@@ -79,8 +79,12 @@ await writeFile(join(project, "package.json"), JSON.stringify({ ...manifest, exp
 await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["."] } }), /入口/);
 const unused = join(project, "node_modules/unused");
 await mkdir(unused);
-await writeFile(join(unused, "package.json"), '{"name":"unused","version":"1.0.0","main":"index.js"}');
+await writeFile(join(unused, "package.json"), JSON.stringify({
+  name: "unused", version: "1.0.0", exports: { ".": "./index.js", "./input": "./input.mts", "./unit": "./unit.ts" },
+}));
 await writeFile(join(unused, "index.js"), "module.exports = 7;");
+await writeFile(join(unused, "input.mts"), 'export type Input = { unit: import("unused/unit").Unit };');
+await writeFile(join(unused, "unit.ts"), 'export type Unit = "unused/unit";');
 await writeFile(join(project, "package.json"), JSON.stringify({ ...manifest, dependencies: { unused: "1.0.0" } }));
 await assert.rejects(artifact({
   target: "pack", project, out: failed, entries: { modules: ["."] }, packages: { unused: "inline" },
@@ -88,7 +92,9 @@ await assert.rejects(artifact({
 await assert.rejects(readFile(failed), { code: "ENOENT" });
 await mkdir(join(project, "src"));
 await writeFile(join(project, "package.json"), JSON.stringify({
-  ...manifest, exports: { ".": "./src/count.mts" }, dependencies: { unused: "1.0.0" },
+  ...manifest, exports: { ".": "./src/count.mts" }, dependencies: { unused: "1.0.0" }, devDependencies: { typescript: "*" },
+  peerDependencies: { unused: "^1.0.0", host: "^2" },
+  peerDependenciesMeta: { unused: { optional: true }, host: { optional: true } },
 }));
 await writeFile(join(project, "tsconfig.json"), '{"compilerOptions":{"module":"NodeNext","rootDir":"src"},"include":["src"]}');
 const entry = join(project, "src/count.mts");
@@ -102,6 +108,15 @@ await writeFile(entry, 'import value from "unused"; export const count = () => N
 const external = await artifact({ ...library, out: at("external.tgz") });
 assert.equal(external.target, "pack");
 assert.deepEqual(external.dependencies, { unused: "external" });
+await writeFile(join(project, "tsconfig.json"), JSON.stringify({
+  compilerOptions: { module: "NodeNext", rootDir: "." }, include: ["src", "node_modules/unused"],
+}));
+await writeFile(entry, [
+  'import value from "unused";',
+  'export type Input = import("unused/input").Input;',
+  'export type { Unit } from "unused/unit";',
+  'export const count = (input: Input) => Number(value);',
+].join("\n"));
 const bundled = await artifact({
   ...library, version: "1.0.1", out: at("inline.tgz"), packages: { unused: "inline" },
 });
@@ -121,6 +136,11 @@ for (const name of ["standalone", "only", "bundled"]) {
   await assert.rejects(readFile(join(app, "node_modules", name, "jr.yaml")), { code: "ENOENT" });
 }
 const installed = JSON.parse(await readFile(join(app, "node_modules", "standalone", "package.json"), "utf8"));
+const inline = JSON.parse(await readFile(join(app, "node_modules", "bundled", "package.json"), "utf8"));
+assert(!Object.hasOwn(inline, "devDependencies"));
+assert(!Object.hasOwn(inline.dependencies ?? {}, "unused"));
+assert.deepEqual(inline.peerDependencies, { host: "^2" });
+assert.deepEqual(inline.peerDependenciesMeta, { host: { optional: true } });
 assert.equal(installed.main, installed.exports["."].import);
 assert.equal(installed.types, installed.exports["."].types);
 for (const name of ["only", "actions"]) {
@@ -128,8 +148,11 @@ for (const name of ["only", "actions"]) {
   for (const field of ["main", "module", "types", "typings", "typesVersions"]) assert(!Object.hasOwn(pkg, field), field);
 }
 await writeFile(join(app, "check.mts"), [
-  'import { count as inline } from "bundled";',
-  'if (inline() !== 7) throw new Error();',
+  'import { count as inline, type Unit } from "bundled";',
+  'const unitName: Unit = "unused/unit";',
+  'if (inline({unit:unitName}) !== 7) throw new Error();',
+  '// @ts-expect-error 内联包的纯类型子路径仍须约束入参。',
+  'if (false) inline({unit:"wrong"});',
   'import { unit } from "only/unit";',
   'const label: "characters" = unit;',
   'import data from "standalone/data" with {type:"json"};',

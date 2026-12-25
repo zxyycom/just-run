@@ -1,5 +1,13 @@
 import { object, type Json } from "@just-run/contracts";
 
+// 库目录和 pnpm 归档都可能同时声明同名的运行依赖和 peer。只替换交付副本的表。
+export function removeInlinedDependencies(pkg: Record<string, unknown>, isInline: (id: string) => boolean) {
+  for (const group of ["dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta"]) {
+    const table = pkg[group];
+    if (object(table)) pkg[group] = Object.fromEntries(Object.entries(table).filter(([id]) => !isInline(id)));
+  }
+}
+
 // Node 的根入口也可直接写成字符串或条件对象。只选择子路径，不代替 Node 判断加载条件。
 export function moduleTable(pkg: Record<string, Json>): Record<string, Json> {
   const value = pkg.exports;

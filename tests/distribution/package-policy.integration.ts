@@ -210,7 +210,7 @@ for (const installed of [false, true]) {
   await rename(staged, provider);
   const manifest = parse(await readFile(join(provider, "jr.yaml"), "utf8"));
   assert.equal(manifest.commands, undefined);
-  assert.equal(manifest.devPlugins, undefined);
+  assert.equal(manifest.plugins.builder, undefined);
   assert.deepEqual(manifest.plugins.refresh, { package: "fixture-refresh", optional: true });
   await writeJson(join(consumer, "package.json"), { dependencies: { "fixture-callback": "1.0.0" } });
   await writeJson(join(consumer, "jr.yaml"), { plugins: { provider: { package: "fixture-callback" } },
@@ -263,7 +263,7 @@ const mounted = await unpackPlugin(mountFile, at("unpacked-mount"));
 await rename(mount, at("retired-mount"));
 const childDoc = parse(await readFile(join(mounted, "lib", "jr.yaml"), "utf8"));
 assert.equal(childDoc.commands, undefined);
-assert.equal(childDoc.devPlugins, undefined);
+assert.equal(childDoc.plugins?.dev, undefined);
 assert.ok(childDoc.exports.actions.bad);
 for (const [command, expected] of [["action", "ok"], ["snippet", "snippet"], ["converted", "converted"]]) {
   const result = invoke(mounted, "tool", command);

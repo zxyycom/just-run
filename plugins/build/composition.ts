@@ -456,7 +456,9 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     return run;
   }
 
-  const use = `import {runAction, runFixed, runCommand, writeTerminal} from ${quote(runtimeModule)};`;
+  const use = entry.tree
+    ? `import {runAction, runFixed, runCommand, writeTerminal} from ${quote(runtimeModule)};`
+    : `import {runFixed, execute, writeTerminal} from ${quote(runtimeModule)};`;
   const capacity = (owner: ProjectDefinition) => `const limits = ${owner.limits ? literal(owner.limits) : "undefined"};`;
 
   async function command({ name, targets }: TreeEntry) {
@@ -557,8 +559,10 @@ ${dispatch}`);
       requireLocal(await localBinding(project, name, project.actions[name], "exports.actions", project, ""), name);
     }
     const run = await fixed(await scopeFor(project), entry.source, entry.readOnly);
-    const print = entry.terminal ? "writeTerminal(result)" : "console.log(JSON.stringify(result))";
-    const end = entry.composition === "cli" ? "const result = await run(process.argv.slice(2)); " + print : "export default run;";
+    const output = entry.terminal ? "terminal" : "json";
+    const end = entry.composition === "cli"
+      ? `writeTerminal(await execute("${output}", () => run(process.argv.slice(2))));`
+      : "export default run;";
     await writeFile(main, [use, capacity(project), ...imports, "const run = " + run + ";", end].join("\n"));
   }
 

@@ -86,7 +86,9 @@ assert.equal(release.defaultAction, undefined);
 assert(!object(release.plugins) || !Object.hasOwn(release.plugins, "extra"));
 const call = (dir: string, ...args: string[]) => execFileSync(process.execPath, [join(dir, "check.mjs"), ...args], { encoding: "utf8", stdio: "pipe" }).trim();
 assert.equal(call(mini), '"local"');
-assert.throws(() => call(mini, "refresh"), /extra.*未安装/);
+assert.throws(() => call(mini, "refresh"), {
+  status: 1, stdout: "", stderr: /^[^\n]*extra.*未安装\n$/,
+});
 const originalManifest = await readFile(join(optional, "jr.yaml"), "utf8");
 await writeFile(join(dep, "jr.yaml"), `name: extra
 version: 1.0.0

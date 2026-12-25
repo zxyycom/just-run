@@ -3,6 +3,7 @@ import { compose, type Binding, type Context, type Json, type Quotas, type Task 
 import { launcher } from "../cli/invocation.ts";
 import { runCommand as dispatch } from "../cli/tree.ts";
 
+export { execute } from "../cli/command.ts";
 export { runAction } from "../cli/target.ts";
 export { writeTerminal } from "../cli/output.ts";
 

@@ -70,7 +70,7 @@ test("共享循环按阶段追踪到实际导入者，越界后不把外部包�
   assert.deepEqual(new Set(result.outside), new Set(["runtime", "build", "dev"].map(phase => ({ from: lib, target, phase }))));
   assert.deepEqual(result.undeclared, [{ from: lib, package: "tester", phase: "runtime" }]);
   assert.deepEqual(new Set(result.unknown), new Set([
-    { file: lib, reason: "无法确定动态加载或读取源码" },
+    { file: lib, reason: "无法确定动态 import 的目标" },
     { file: lib, reason: "无法核对包导出：@scope/pkg/sub" },
     { file: lib, reason: "无法核对目标包导出：" + target },
   ]));
@@ -230,6 +230,28 @@ test("Node 精确导出作为 runtime 入口，去重并提示无法确认的入
   const conditional = await check("--imports");
   assert.deepEqual(conditional.undeclared, [{ from: main, package: "missing", phase: "runtime" }]);
   assert.deepEqual(conditional.unknown, [{ file: file("tool/package.json"), reason: "无法确定项目包导出入口" }]);
+});
+
+test("工具解析按引用阶段核对声明和子路径，同文件的动态加载仍待核实", async t => {
+  const { put, check } = await fixture(t);
+  await put("tool/jr.yaml", { resources: { call: "./prepare.ts#prepare" } });
+  await put("tool/package.json", { devDependencies: { toolchain: "*" } });
+  await put("tool/node_modules/toolchain/package.json", { exports: { "./api": "./api.js" } });
+  const main = await put("tool/prepare.ts", `
+    import { createRequire } from "node:module";
+    const require = createRequire(import.meta.url);
+    const path = require.resolve("toolchain/private", { paths: [project, import.meta.dirname] });
+    createRequire(import.meta.url).resolve("@scope/missing/package.json", { paths: [import.meta.dirname, project] });
+    require(path);
+    import(target);
+  `);
+  const result = await check("--imports");
+  assert.deepEqual(result.undeclared, [{ from: main, package: "@scope/missing", phase: "build" }]);
+  assert.deepEqual(result.unexported, [{ from: main, spec: "toolchain/private", phase: "build" }]);
+  assert.deepEqual(new Set(result.unknown), new Set([
+    { file: main, reason: "无法确定动态 require 的目标" },
+    { file: main, reason: "无法确定动态 import 的目标" },
+  ]));
 });
 
 test("没有 JR 动作时仍追踪 Node 实现，声明文件不产生运行依赖，无效路径不阻断其他入口", async t => {

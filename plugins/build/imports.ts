@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { isStringArray, object, plainObject } from "@just-run/contracts";
-import { checkLoads } from "./compile.ts";
+import { loadEvidence } from "./load-evidence.ts";
 
 const run = promisify(execFile);
 const local = (spec: string) => isAbsolute(spec) || /^\.{1,2}(?:[/\\]|$)/.test(spec);
@@ -42,7 +42,7 @@ async function build(root: string, entries: string[], temp: string) {
   } catch { /* 无法读取有效报告，交给调用方标记未知。 */ }
 }
 
-// 只消费 Bun 的构建报告；不加载输入，也不返回诊断中的源码。
+// 用 Bun 追踪导入图，再从语法树补查加载。两步都不执行输入或返回诊断中的源码。
 export async function imports(input: unknown) {
   if (!plainObject(input) || typeof input.root !== "string" || !isAbsolute(input.root)
     || !isStringArray(input.files) || input.files.some(file => !isAbsolute(file))) {
@@ -61,10 +61,16 @@ export async function imports(input: unknown) {
     const key = JSON.stringify(edge);
     if (!seen.has(key)) { seen.add(key); edges.push(edge); }
   }
+  function external(from: string, spec: string) {
+    if (isBuiltin(spec)) return;
+    // 可选的相对加载和 file: URL 也可能被外置，不能把它们当成包名。
+    if (local(spec) || /^[a-z][a-z0-9+.-]*:/i.test(spec)) addUnknown(from, "无法解析导入目标");
+    else addEdge({ from, spec });
+  }
   if (!files.length) return { imports: edges, unknown };
 
   await using temp = await mkdtempDisposable(resolve(tmpdir(), "jr-imports-"));
-  const checked = new Set<string>();
+  const sources = new Set<string>();
   async function collect(entries: string[]): Promise<void> {
     const inputs = await build(root, entries, temp.path);
     if (inputs === null) {
@@ -84,24 +90,22 @@ export async function imports(input: unknown) {
       const path = relative(root, from);
       if (path === ".." || path.startsWith(".." + sep) || isAbsolute(path)) continue;
       if (!plainObject(value) || !Array.isArray(value.imports)) { addUnknown(from, "无效的构建报告"); continue; }
-      if (!checked.has(from)) {
-        checked.add(from);
-        try { await checkLoads(from, false, "review"); } catch { addUnknown(from, "无法确定动态加载或读取源码"); }
-      }
+      sources.add(from);
       for (const item of value.imports) {
         if (!plainObject(item) || typeof item.path !== "string") { addUnknown(from, "无效的构建导入报告"); continue; }
         // Bun 为 CommonJS 包装注入的内部边不是源码导入。
         if (!item.external && item.path === "bun:wrap" && item.original === undefined) continue;
         const spec = typeof item.original === "string" ? item.original : item.path;
         if (!item.external) addEdge({ from, spec, to: resolve(root, item.path) });
-        else if (isBuiltin(spec)) continue;
-        // 可选的相对加载和 file: URL 也可能被外置，不能把它们当成包名。
-        else if (local(spec) || /^[a-z][a-z0-9+.-]*:/i.test(spec)) addUnknown(from, "无法解析导入目标");
-        else addEdge({ from, spec });
+        else external(from, spec);
       }
     }
   }
   await writeFile(join(temp.path, "bunfig.toml"), "");
   await collect(files);
+  await loadEvidence(sources, temp.path, file => ({
+    external: spec => external(file, spec),
+    unknown: reason => addUnknown(file, reason),
+  }));
   return { imports: edges, unknown };
 }

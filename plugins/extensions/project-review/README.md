@@ -23,7 +23,9 @@ run:
 
 ## 补查实现
 
-**只对受信源码启用。** 这一步需要本机可用的 Bun。将构建插件绑定为 `builder`，
+**只对受信源码启用。** 需要本机 Bun。补查加载表达式还需要构建插件能加载 TypeScript 7 及本平台的编译器。
+随版动作从其所在目录向上查找 TypeScript，不按受查项目的路径加载编译器。
+将构建插件绑定为 `builder`，
 在上面请求的 `references` 同级增加：
 
 ```yaml
@@ -49,10 +51,22 @@ run:
 - `unexported`：已声明的包或自身引用使用了未公开的根入口或子路径。导出表取自引用方自身或其 `node_modules` 中的包清单。
 - `unknown`：按 `file` 和 `reason` 补查。例如项目内引用缺失、无法确定包名、
   缺少包清单、动态加载或构建分析失败。无法核实不等于已经越界或漏声明。
+  同一文件可以有多种原因，同类原因只列一次。
 
 除 `unknown` 外，`phase` 区分普通绑定与公开入口（`runtime`）、构建入口与资源（`build`）、
 作者命令和开发绑定（`dev`）。阶段沿导入传播，同一模块可能服务多个阶段。
 开发绑定默认不交付，仍可正常调用。
+
+### 固定解析和动态加载
+
+从 `node:module` 具名导入 `createRequire` 后，审阅会核对
+`createRequire(import.meta.url).resolve("tool/api")` 中的包和子路径。
+把同一加载器保存到 `const` 再调用也可以。包名固定不代表运行时的搜索目录和所选版本已确定。
+
+例如 `const path = loader.resolve("tool/api"); loader(path);` 会核对 `tool/api`，
+同时在 `unknown` 保留动态加载。审阅不会执行解析器来推断 `path`。
+
+### 如何核对包声明
 
 JR 清单中的包绑定查项目根的 `package.json`。JS/TS 导入从发起文件向上找最近的 `package.json`，查到受审项目根为止。
 例如子包导入 `dep` 时，子包须自行声明；父包和子包各自的声明只对本包生效。

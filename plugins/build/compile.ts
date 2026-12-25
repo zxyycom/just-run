@@ -8,8 +8,8 @@ import { readDocument } from "@just-run/project/config";
 import { isStringArray, object } from "@just-run/contracts";
 
 // Bun 的依赖表不包含变量 import/require。只检查源文件中的加载表达式，不执行作者代码。
-// 仅审阅时把宿主 URL 也计为未知；制品检查仍由 moved 判断资源定位是否改变。
-export async function checkLoads(file: string, moved: boolean, mode: "build" | "review" | "library" = "build") {
+// 制品检查允许宿主明确传入加载路径；依赖审阅另行收集静态证据。
+export async function checkLoads(file: string, moved: boolean, mode: "build" | "library" = "build") {
   if (!/\.[cm]?[jt]s$/i.test(file) && !(mode !== "build" && /\.[jt]sx$/i.test(file))) return;
   const code = await readFile(file, "utf8");
   // 普通入口和只有静态导入的模块不需要加载 TypeScript。注释和转义交给词法器判定。
@@ -93,7 +93,7 @@ export async function checkLoads(file: string, moved: boolean, mode: "build" | "
       const end = scanner.scan();
       return end === K.CloseParenToken || end === K.CommaToken;
     }
-    if (mode === "review" || !dynamicImport || arg !== K.Identifier) return false;
+    if (!dynamicImport || arg !== K.Identifier) return false;
     const name = scanner.getTokenValue();
     return (scopes.some(scope => scope.has(name)) || fileCall(name))
       && scanner.scan() === K.DotToken && scanner.scan() === K.Identifier && scanner.getTokenValue() === "href"

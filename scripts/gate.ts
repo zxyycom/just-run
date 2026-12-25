@@ -29,7 +29,7 @@ const domains = {
   ],
   projects: [
     ...projectInputs, ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
-    "plugins/settings/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/imports.ts",
+    "plugins/settings/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/{imports,load-evidence}.ts",
     "requests/{docs,boundaries,measure-startup}.yaml", "benchmarks/{jr.yaml,isolated-start.yaml,cli-startup.ts}",
     "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],

@@ -22,9 +22,18 @@ export function developmentPlugins(names: string[] = []) {
     throw new Error(file + "：需要不重复的插件目录名数组");
   }
   const plugins = join(root, "plugins");
-  const available = new Set(readdirSync(plugins, { withFileTypes: true })
-    .filter(dir => dir.isDirectory() && existsSync(join(plugins, dir.name, "package.json")))
-    .map(dir => dir.name));
+  const available = new Set<string>();
+  const ignored = new Set(["node_modules", "bower_components", "jspm_packages", ".local", "dist"]);
+  function discover(directory: string, prefix = "") {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".") || ignored.has(entry.name)) continue;
+      const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const path = join(directory, entry.name);
+      if (existsSync(join(path, "package.json"))) available.add(name);
+      else if (!existsSync(join(path, "jr.yaml"))) discover(path, name);
+    }
+  }
+  discover(plugins);
   const requested = [...new Set(names)];
   const selected = new Set([...defaults, ...requested]);
   for (const name of selected) {

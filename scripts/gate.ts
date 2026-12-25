@@ -74,14 +74,9 @@ function skippedPluginNotice(excluded: string[]) {
     execute: defineContextCallback("check.execute", {
       contextNeeds: ["project"],
       callback: (_, { project: { changes } }) => {
-        const changed = new Set<string>();
-        if (changes?.ok) {
-          for (const { path } of changes.files) {
-            if (path.startsWith("plugins/")) changed.add(path.split("/")[1]);
-          }
-        }
         const messages = changes?.ok
-          ? excluded.filter(name => changed.has(name)).map(name =>
+          ? excluded.filter(name => changes.files.some(({ path }) =>
+            path === `plugins/${name}` || path.startsWith(`plugins/${name}/`))).map(name =>
             `清单外插件 ${name} 有改动，尚未验证；补验：bun run gate --plugin ${name}`)
           : [`无法比较 Git 变更；未检查的清单外插件：${excluded.join("、")}。按需使用 bun run gate --plugin <名称> 补验。`];
         return { status: "passed", data: {}, messages: messages.map(message => ({

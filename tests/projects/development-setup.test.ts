@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -37,7 +37,7 @@ function fixture(t: TestContext) {
   }
   function plugin(name: string, manifest: object, lock = true) {
     const dir = join(root, "plugins", name);
-    mkdirSync(dir);
+    mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
     if (lock) writeFileSync(join(dir, "pnpm-lock.yaml"), `${name} lock\n`);
   }
@@ -117,4 +117,31 @@ test("导入无副作用，受信调用方可单独准备插件", (t) => {
   const prepared = lab.execute("caller.ts", ["yes"]);
   assert.equal(prepared.status, 0, prepared.stderr);
   assert.deepEqual(lab.calls(), [{ cwd: join(lab.root, "plugins/beta"), args: install }]);
+});
+
+test("分组插件使用完整名称，项目内、依赖目录和链接不参与发现", (t) => {
+  const lab = fixture(t);
+  for (const path of ["build", "group/first", "group/build", "group/build/hidden", "group/node_modules/hidden", "alpha/example"]) {
+    const dir = join(lab.root, "plugins", path);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({}));
+  }
+  mkdirSync(join(lab.root, "plugins/yaml/example"), { recursive: true });
+  writeFileSync(join(lab.root, "plugins/yaml/jr.yaml"), "name: yaml\n");
+  writeFileSync(join(lab.root, "plugins/yaml/example/package.json"), "{}");
+  writeFileSync(join(lab.root, "plugins/group/first/pnpm-lock.yaml"), "lock\n");
+  symlinkSync(join(lab.root, "plugins/group/build"), join(lab.root, "plugins/group/link"), "junction");
+  writeFileSync(join(lab.root, "scripts/dev-plugins.json"), JSON.stringify(["build", "group/first"]));
+  const defaults = lab.run(["default"]);
+  assert.equal(defaults.status, 0, defaults.stderr);
+  assert.deepEqual(lab.calls().map(call => call.cwd), [lab.root, join(lab.root, "plugins/group/first")]);
+  writeFileSync(join(lab.root, "plugins/group/build/pnpm-lock.yaml"), "lock\n");
+  const selected = lab.run(["plugin", "group/build"]);
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.deepEqual(lab.calls().slice(2), [{ cwd: join(lab.root, "plugins/group/build"), args: install }]);
+  for (const name of ["group/./build", "group/../alpha", "group/link", "group/build/hidden", "group/node_modules/hidden", "alpha/example", "yaml/example"]) {
+    const result = lab.run(["plugin", name]);
+    assert.equal(result.status, 1, name);
+    assert.match(result.stderr, /找不到独立插件/);
+  }
 });

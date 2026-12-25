@@ -47,20 +47,21 @@ test("无 Git 基准时运行主线；点名后插件的类型错误和失败测
   }
   await put("tests/integrations/fixture.test.ts", 'import { writeFileSync } from "node:fs"; writeFileSync("integrations-ran", "");');
   await put("plugins/default/tests/special.test.mjs", 'throw new Error("专项测试不能进入主线");');
-  await put("plugins/extra/index.ts", 'const count: number = "wrong";');
-  await put("plugins/extra/web/check.test.mjs", 'throw new Error("选中才报错");');
+  await put("plugins/group/extra/package.json", {});
+  await put("plugins/group/extra/index.ts", 'const count: number = "wrong";');
+  await put("plugins/group/extra/web/check.test.mjs", 'throw new Error("选中才报错");');
   const git = spawnSync("git", ["init", "--quiet", "--template="], { cwd, encoding: "utf8" });
   assert.equal(git.status, 0, git.stderr || git.error?.message);
 
   const main = run("gate");
   assert.equal(main.status, 0, main.output);
   assert.ok(existsSync(file("integrations-ran")), main.output);
-  assert.match(main.output, /无法比较 Git 变更.*清单外插件：extra/);
+  assert.match(main.output, /无法比较 Git 变更.*清单外插件：extra、group\/extra/);
 
-  const selected = run("gate", "--plugin", "extra");
+  const selected = run("gate", "--plugin", "group/extra");
   assert.equal(selected.status, 1, selected.output);
   assert.match(selected.output, /typecheck .*failed/);
-  assert.match(selected.output, /plugin:extra .*failed/);
+  assert.match(selected.output, /plugin:group\/extra .*failed/);
 });
 
 test("点名检查直接依赖和必需 peer，允许缺少可选包", async t => {

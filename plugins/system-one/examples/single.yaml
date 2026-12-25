@@ -1,4 +1,5 @@
-# system-one examples/single.yaml 离线检查；system-one run examples/single.yaml 才经默认通道发送，可能计费。
+# 从本文件所在目录运行 system-one single.yaml，返回 mode: check，无需通道。
+# 仅在配置受信 via、确认材料和费用后，才用 system-one run single.yaml 发送。
 format: vercel
 model: google/gemini-decision-2
 input: 包裹于周二送达。外包装完好，里面的物品已完全损坏。

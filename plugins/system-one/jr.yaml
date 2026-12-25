@@ -34,7 +34,7 @@ exports:
     system-one:
       description: 查询决策模型与题型，检查或执行单次多模态请求
       help: |
-        {cli} <file> 离线检查题目和材料声明。check-media 还会读取附件。run 才发送，可能计费。
+        {cli} <file> 离线检查题目和材料声明。check-media 还会读取附件。run 发送单次文件，可能计费。
         单次 run 使用受信设置中的 via；account 由选定通道解释。
         models --refresh 调用受信设置中的 refresh，并把动作结果置于 refresh 字段。
         在请求内用 strict: true 限制已登记型号，details: true 查看逐题计划或执行统计。

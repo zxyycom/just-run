@@ -32,7 +32,9 @@ bun run setup:plugin system-one
 bun run gate --plugin system-one
 ```
 
-`setup:plugin` 先执行插件声明的 `setup:dev` 开发脚本（如有），再按插件自己的锁安装。声明了包依赖的插件须提供锁。例如，System One 的准备脚本需要 tar，并为[源码工作区](../../plugins/system-one/pnpm-workspace.yaml)准备 review 示例直接依赖的 Magpie 制品和可选统计使用的 Metrics；消费方仍按发布包声明的版本解析依赖。
+插件声明了包依赖时须提供锁。`setup:plugin` 先运行插件的 `setup:dev` 脚本（如有），再按该锁安装。
+
+System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它为[源码工作区](../../plugins/system-one/pnpm-workspace.yaml)准备两项本地依赖：review 示例直接使用 Magpie，统计功能可选用 Metrics。消费项目按发布包声明的版本解析依赖。
 
 `gate --plugin` 在主线检查之外追加该插件的类型检查及目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。`gate --plugin` 和 `check --plugin` 都会在缺少必需依赖（包括必需的 peer 依赖）时返回非零，不会隐式安装；先运行 `setup:plugin` 再复跑。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)核对常规测试未覆盖的交付边界。
 

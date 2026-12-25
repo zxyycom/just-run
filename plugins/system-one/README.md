@@ -102,9 +102,18 @@ system-one check-media request.yaml
 
 ## 选择默认通道
 
-单次命令的 `run` 需要 `via`，`models --refresh` 单独需要 `refresh`。两者分别授权，不使用的功能可以不配。项目中的 JR 动作仍由[请求显式传入通道](#在-jr-项目中复用)。
+单次命令的 `run` 读取 `via`，`models --refresh` 读取 `refresh`。分别配置要用的功能；离线查询和检查不需要这两个绑定。JR 请求则[显式传入发送通道](#在-jr-项目中复用)。
 
-先在受信的全局 JR 项目接入所选动作。例如用 Magpie 时，运行 `global-jr add ./magpie.tgz`，确认全局项目中别名为 `magpie`。把下面的条目加入用户文件 `~/.config/jr/settings/.providers.yaml` 的 `providers`：
+以 Magpie 为例，准备完整 JR、pnpm 11.9.0、tar 和 Magpie 插件包。即使用的是独立 System One 命令，也要将动作接入 System One 进程使用的全局 JR 项目（绝对路径 `JR_HOME`，默认 `~/.jr`）：
+
+```powershell
+global-jr add ./magpie.tgz
+global-jr project info magpie
+```
+
+确认全局项目公开 `magpie.native` 和 `magpie.refresh`。如果安装时用了其他依赖别名，相应修改下面的动作名。只在消费项目安装 Magpie 时，单次命令找不到这些全局动作。
+
+将需要的授权条目合并到用户文件 `~/.config/jr/settings/.providers.yaml` 的 `providers` 映射：
 
 ```yaml
 providers:
@@ -125,17 +134,20 @@ via: send
 refresh: update
 ```
 
-也可让设置请求返回绑定名。发送动作接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。刷新动作接收 `{}`，结果放在 `models --refresh` 输出的 `refresh` 字段中。命令只调用选中的动作。
+也可让受信的设置请求返回绑定名。取值可能执行本地动作，发送与刷新则各自在需要时才调用获准的回调。
+
+- **发送**：动作名会写入结果的 `via`，名称本身不能含空白或 `$`。动作接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。
+- **刷新**：动作接收 `{}`，结果放在 `models --refresh` 输出的 `refresh` 字段中。
 
 ## 发送与读取答案
 
-`format` 选择协议；`provider` 指定供应商，默认与协议同名。采用上例的 Magpie 时，`system-one models --refresh` 刷新本机账户路由，不调用模型。若供应商有多个启用账户，用 `jr-magpie accounts <供应商>` 查询可用的非空别名，填入 `account`。
+`format` 选择协议；`provider` 指定供应商，默认与协议同名。采用上例的 Magpie 时，先用 `global-jr jr-magpie status` 确认本机服务正在运行。`system-one models --refresh` 刷新账户路由，不调用模型。发送前确认供应商有可路由账户，且支持所选协议和型号。若有多个启用账户，用 `global-jr jr-magpie accounts <供应商>` 查询非空别名，填入 `account`。
 
-**确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令会读取附件、发送材料，可能计费。发送后即使报错，重试前也应先核对通道记录。
+**确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令先校验题目和附件，再读取默认通道并发送。发送后即使报错或取消也可能计费，重试前应先核对通道记录。
 
 - 按 `answers.<题目 ID>` 取答案，先区分 `type: refusal` 和正常结果。用 `system-one result choice` 查单题结构，或查[完整结果契约](resources/schemas/result.schema.json)。
 - `usage` 中缺失的用量或费用为 `null`。`elapsedMs` 不含 CLI 启动和统计写入时间。
-- `details: true` 增加分阶段耗时和紧凑 JSON 的 UTF-8 字节数。`transportMs` 包含整个发送回调；字节数包含附件编码，不能直接换算成线路流量。
+- `details: true` 增加分阶段耗时和紧凑 JSON 的 UTF-8 字节数。`prepareMs` 包含默认通道装配时间，`transportMs` 包含整个发送回调。字节数包含附件编码，不能直接换算成线路流量。
 
 ## 可选统计
 
@@ -151,7 +163,7 @@ refresh: update
 
 ## 在 JR 项目中复用
 
-准备 pnpm 11.9.0 和 tar，把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。通道由使用它的项目自行接入。不用 SQLite 记录时，可在消费项目的 `pnpm-workspace.yaml` 中省略可选包：
+准备 pnpm 11.9.0 和 tar，把 `system-one.tgz` 放在有 `jr.yaml` 和 `package.json` 的消费项目根目录。消费项目自行绑定发送动作，无需为此配置单次命令的 `via` 或 `refresh`。不用 SQLite 记录时，可在消费项目的 `pnpm-workspace.yaml` 中省略可选包：
 
 ```yaml
 ignoredOptionalDependencies:
@@ -164,18 +176,20 @@ ignoredOptionalDependencies:
 - `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，此时结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
 - `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。生成的 JR 示例中，需将 `$send` 替换为项目绑定的发送动作。接入自定义通道时，动作接收[已编码请求](resources/schemas/transport.schema.json)，负责账户选择、认证和发送，返回含 `answers` 的原始响应或抛错。
 
-只用合成通道时，插件包内有 [offline 项目](examples/offline/jr.yaml)可试跑：隔离 JR 设置，设置 `SYSTEM_ONE_METRICS_DISABLED=1`，在项目目录执行 `global-jr run request.yaml`，应得到 `answers.arrived` 的布尔题答案。该项目引用插件包根的 `jr.yaml`，不能以独立命令目录代替。
+完整插件包和源码的 `examples/system-one-composition.md` 演示了如何挂载命令、执行合成发送并观察统计。
+
+只想试跑一次固定回答时，使用完整插件包或已准备依赖的源码。[offline 项目](examples/offline/jr.yaml)引用插件根目录的 `jr.yaml`。先隔离 JR 设置并设置 `SYSTEM_ONE_METRICS_DISABLED=1`，再到项目目录执行 `global-jr run request.yaml`，应得到 `answers.arrived` 的布尔题答案。
 
 ### 预览 Magpie 批次
 
-[模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)都使用 `$magpie.native`。在消费项目中直接接入 Magpie（例如 `global-jr add ./magpie.tgz --project .`），确认 `plugins.magpie` 绑定的是 `{package: "@just-run/magpie"}`，再从该项目根目录运行：
+[模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)都使用 `$magpie.native`。在消费项目中直接接入 Magpie（例如 `global-jr add ./magpie.tgz --project .`），确认项目的 `plugins` 使用 `system-one` 和 `magpie` 两个别名（包绑定分别为 `{package: "@just-run/system-one"}` 和 `{package: "@just-run/magpie"}`）。若采用其他别名，复制示例后修改其中的 `$system-one` 和 `$magpie.native`。使用包安装的默认别名时，从消费项目根目录运行：
 
 ```powershell
 $so = (global-jr project info system-one --project . | ConvertFrom-Json).directory
 global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
 ```
 
-预览输出两组输入，含材料，不执行动作。改用 `run` 会发送材料，可能计费。
+预览输出两组输入，含材料，只需能加载项目和动作声明，无需启动 Magpie。改用 `run` 前，确认本机 Magpie 正在运行、账户可路由且支持所选型号；执行会发送材料，可能计费。
 
 ## 受信本机设置
 

@@ -4,7 +4,7 @@
 
 ## 挂载命令并检查题目
 
-准备 Node.js 24.18+、JR、pnpm 11.9.0 和 tar。用独立的 `JR_HOME` 和用户配置目录，在新的消费项目根目录放入 `system-one.tgz` 和 `package.json`（如 `{"name":"consume","private":true}`）。先写 `jr.yaml`：
+准备 Node.js 24.18+、JR、pnpm 11.9.0 和 tar。将 `JR_HOME`、`HOME`（Windows 用 `USERPROFILE`）指向独立的绝对路径，在新的消费项目根目录放入 `system-one.tgz` 和 `package.json`（如 `{"name":"consume","private":true}`）。先写 `jr.yaml`：
 
 ```yaml
 name: consume
@@ -16,7 +16,14 @@ exports:
         judge: system-one#cli/system-one
 ```
 
-按[消费项目配置](../README.md#在-jr-项目中复用)省略 Metrics，再在项目根执行 `global-jr add ./system-one.tgz --project .`。JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
+在消费项目根写好 `pnpm-workspace.yaml`，省略可选的 Metrics 包：
+
+```yaml
+ignoredOptionalDependencies:
+  - "@just-run/metrics"
+```
+
+执行 `global-jr add ./system-one.tgz --project .`，JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
 
 将下面的请求保存为 `check.yaml`，运行 `global-jr run check.yaml`。结果应有 `mode: check`，不含 `via`：
 
@@ -34,7 +41,7 @@ run:
 
 ## 换用自己的发送和统计动作
 
-把 [transport.mjs](offline/transport.mjs) 和 [request.yaml](offline/request.yaml) 复制到消费项目根目录，在 `plugins` 中加入 `offline: ./transport.mjs`。先设 `SYSTEM_ONE_METRICS_DISABLED=1`，再运行 `global-jr run request.yaml`。`via: {$offline: {}}` 使用固定回答，预期为 `answers.arrived: {type: boolean, probability: 1}`。
+把 [transport.mjs](offline/transport.mjs) 和 [request.yaml](offline/request.yaml) 复制到消费项目根目录，在消费项目 `jr.yaml` 的 `plugins` 中加入 `offline: ./transport.mjs`，保留已有的 `system-one` 绑定。先设 `SYSTEM_ONE_METRICS_DISABLED=1`，再运行 `global-jr run request.yaml`。`via: {$offline: {}}` 使用固定回答，预期为 `answers.arrived: {type: boolean, probability: 1}`。
 
 要观察这次尝试，在 `plugins` 中绑定 `observe: ./observe.mjs`，并在 `request.yaml` 的 `via` 旁加 `onAttempt: {$observe: {}}`。例如让 `observe.mjs` 只在诊断流输出通道和状态：
 
@@ -53,7 +60,7 @@ export default function observe({ via, outcome }) {
 
 ## 从源码打包和试跑完整示例
 
-插件作者另需 Bun。源码中的 review 示例直接绑定 Magpie，System One 只在选择 SQLite 统计时需要 Metrics。
+插件作者另需 Bun。本节在 JR 源码仓中操作。review 示例直接绑定 Magpie；下列步骤只查询目录、检查、执行合成通道和预览，不需要启动 Magpie。
 
 1. 从 JR 仓库根目录运行 `bun run setup:dev`，再运行 `bun run setup:plugin system-one`，准备锁定的依赖和本地开发制品。
 2. 在 `plugins/system-one` 用 `global-jr pack ../system-one.tgz` 交付插件包，或用 `global-jr build` 生成独立命令。

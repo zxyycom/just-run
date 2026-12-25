@@ -6,6 +6,9 @@
 
 包版本取自 `package.json`；要让 JR 也报告同一版本，在 `jr.yaml` 写 `version: ./package.json#/version`。
 
+同时支持 Node 导入时，在同一目录的 `package.json` 中用 `exports` 公开模块，`jr.yaml` 中的 `exports` 则公开 JR 动作和命令。
+两者可共用实现。把制品装到仓库外的空项目，分别试用 JR 入口和 Node 导入；提供类型时，再编译一份 TypeScript 调用示例。
+
 ## 检查包内文件与依赖
 
 - pnpm 先按 `files` 和忽略规则选文件。包含 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。生成或重排资料用 [`resources`](resources.md#随项目交付资源)。有 `publishConfig.directory` 时，进入实际交付项目打包。

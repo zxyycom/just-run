@@ -27,7 +27,9 @@
 
 ## 准备随版资料
 
-新增随版资料时，更新[资源准备动作](../../scripts/resources.ts)的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。Runtime 的文档在[包清单](../../plugins/runtime/package.json)的 `files` 中逐个列出，JR 和独立包共用。
+新增随版资料时，更新[资源准备动作](../../scripts/resources.ts)的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。
+Runtime 的文档由[包清单](../../plugins/runtime/package.json)的 `files` 选定，JR 和独立包共用。
+完整 JR 把源码中的 `plugins/runtime/` 资料放到 `packages/runtime/`，同时转换指向它们的链接。改动后从安装目录复查示例和链接。
 
 `examples` 是声明中的使用样例；引用的文件要单独随 `resources` 交付，按[实际制品](../plugins/query.md#查询交付的命令和来源)的 `resourceRoot` 复核。
 

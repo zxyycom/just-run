@@ -79,7 +79,10 @@
       "261224-separate-link-ttl-from-object-expiry": "sha256:a41abcf88f1390a0fedf777a82648175fc6b8c7b8c283739ec403ba940ac9436",
       "261224-share-settings-by-field": "sha256:beea16b5d5dd5ddd47cda1de2ea40b19cd34304aca380dfaab6faa6d3789540d",
       "261224-unify-plugin-settings": "sha256:9bd2fb61ed827832567ff6a246c56ff578f69a140eff1e257e24810e612d2487",
-      "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7"
+      "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7",
+      "261225-authorize-default-callbacks-by-consumer": "sha256:e32208befd6ec59f8bc2780db1259f8689a49b7558dc1334852ae7cbbc900d1b",
+      "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
+      "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1388,6 +1391,53 @@
         "deployment",
         "installation",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261225-authorize-default-callbacks-by-consumer": {
+      "name": "authorize-default-callbacks-by-consumer",
+      "sourcePath": "261225-authorize-default-callbacks-by-consumer.md",
+      "title": "按消费方授权设置选中的默认回调",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T02:35:08Z",
+      "purpose": "让用户替换插件的默认动作，同时保留受信入口对调用权限的控制",
+      "background": "直接写死后端限制复用，把设置值直接当全局动作名又会让数据来源决定执行权限",
+      "decision": "设置只选择具名绑定，受信入口按插件、配置和字段核对授权，实际调用时才加载和执行全局动作",
+      "tags": [
+        "callbacks",
+        "settings"
+      ],
+      "relations": []
+    },
+    "261225-produce-settings-with-global-jr-requests": {
+      "name": "produce-settings-with-global-jr-requests",
+      "sourcePath": "261225-produce-settings-with-global-jr-requests.md",
+      "title": "在全局 JR 项目中运行请求以生成设置对象",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T01:37:14Z",
+      "purpose": "让用户用已有的 JR 动作生成默认参数，业务插件只需声明和使用设置",
+      "background": "同一动作名在不同项目中可以指向不同实现，另设执行环境或表达式语法会让设置与已有依赖脱节",
+      "decision": "用受信全局项目解析生成设置的 JR 请求，按取值用途限制请求参数，由 Settings 接收一个设置对象",
+      "tags": [
+        "composition",
+        "settings"
+      ],
+      "relations": []
+    },
+    "261225-select-settings-by-demand": {
+      "name": "select-settings-by-demand",
+      "sourcePath": "261225-select-settings-by-demand.md",
+      "title": "按需读取设置并区分首次取值与逐次取值",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T02:08:06Z",
+      "purpose": "让调用方用同一入口选择所需设置，只等待影响这些字段的计算",
+      "background": "整份解析会让无关字段等待慢动作，稳定偏好与实时状态又需要不同的读取频率",
+      "decision": "统一单字段和多字段读取，默认首次用到时取值，可指定每次用到时重新取值",
+      "tags": [
+        "settings"
       ],
       "relations": []
     }

@@ -4,11 +4,27 @@
 
 ## 选择安装来源
 
-- 有 JR 发行清单：从对应完整构建取 `install.mjs`，运行 `node install.mjs --source ./feed/jr.yaml --dir ./tools/jr`。也能指定 HTTPS 清单。先用 `node ./tools/jr/just-run.min.mjs --help` 检查；是否[启用全局命令](commands.md)另行决定。
-- 有与目标兼容的单文件交付包：运行 `node ./app.install.mjs --dir ./app`。若已有独立安装器，也可用 `node install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。用本地包安装不需要联网、pnpm、源项目或全局 JR。
-- 应用允许现场覆盖时，首次安装可加 `--port 7311 --data scratch`。安装只准备文件，不启动服务或接入项目。
+**只装 JR**：首次安装优先用本地 `just-run.install.mjs`，按[运行 JR](start.md#运行-jr)安装并检查。只有 `just-run.min.mjs` 时可直接运行，它不是安装器。
 
-单装 JR 的入口在安装根。应用的 JR 位于 `jr/`，业务清单、资源和 Node 依赖位于 `project/`。`defaults/` 是随包默认值，`settings/` 和数据目录归现场管理。可从任意工作目录运行应用根的 `start.mjs`。
+有完整 JR 发行源时，保留清单与制品的相对位置。以解压到 `./feed/` 的发行 ZIP 为例，用版本目录里的 `install.mjs` 从顶层清单安装。把 `<版本>` 换成实际目录名：
+
+```sh
+node "./feed/<版本>/install.mjs" --source ./feed/jr.yaml --dir ./tools/jr
+cd ./tools/jr
+node ./just-run.min.mjs check
+```
+
+`--source` 也接受受信的 HTTPS 清单。核对 `ok` 为 `true`、`entry` 位于安装根、`readme` 指向本版 README。接着可[临时使用两个命令](start.md#临时使用两个命令)，无需全局绑定。
+
+**安装应用**：在交付包所在目录运行以下命令。安装只准备文件，不启动服务或接入项目。应用允许现场覆盖时，首次安装可加 `--port 7311 --data scratch`。
+
+```sh
+node ./app.install.mjs --dir ./app
+```
+
+若另有独立安装器 `./install.mjs`，也可用 `node ./install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。使用本地交付包无需联网、pnpm、源项目或全局 JR。
+
+应用的 JR 位于 `jr/`，业务清单、资源和 Node 依赖位于 `project/`。`defaults/` 是随包默认值，`settings/` 和数据目录归现场管理。从任意工作目录都可以按路径调用应用根的 [`start.mjs`](#启动接入和调整)。
 
 安装根的 `manifest.json` 记录产品身份、平台要求、最低 Node 版本和受管文件。核对 `files` 下的相对路径与 `hash`；可识别的组件另列 `component.name` 和 `component.version`。应用启动前会复查文件。归档保留包内权限，发行清单安装按目标机的文件创建权限写入。
 
@@ -50,7 +66,7 @@
 
 打包和解包都会在内存中处理整个归档，准备空间时要计入未压缩内容和编码副本。Python、FFmpeg 等由使用方按功能另行准备，不随离线包安装。
 
-以下示例在打包机的工作目录运行：完整 JR 构建在 `./dist`，项目在 `./my-project`。在项目根目录创建服务默认配置 `./my-project/service.yaml`：
+以下示例在打包机的工作目录运行：完整 JR 构建在 `./dist`，项目在 `./my-project`。在工作目录下创建 `./my-project/service.yaml`，作为项目的服务默认配置：
 
 ```yaml
 listen: 127.0.0.1:7310
@@ -112,6 +128,9 @@ node ./app/start.mjs jr service health --config /path/to/app/data/.jr-instance/s
 node ./next.install.mjs --dir ./app --upgrade
 ```
 
-也可给安装器的 `--source` 或 `--from` 命令加 `--upgrade`。安装器按 `manifest.json` 核对旧版归属，替换受管文件并移除退役文件，保留用户文件、现场设置和数据。已存状态时保持 `state` 文件名不变；数据迁移按[恢复约定](../hosting/recovery.md#升级和回退)另行处理。遇到身份不符、文件冲突、校验错误或新版不接受旧覆盖时，先处理诊断，不要删清单重装。重新启动和接入换版由管理员确认。
+用 `--source` 或 `--from` 安装时也可加 `--upgrade`。安装器按 `manifest.json` 核对归属，替换受管文件、移除退役文件，保留用户文件、现场设置和数据。
+
+- 已存状态时保持 `state` 文件名不变。数据迁移按[恢复约定](../hosting/recovery.md#升级和回退)另行处理，重启和接入换版由管理员确认。
+- 身份不符、文件冲突、校验失败或新版不接受旧覆盖时，保留清单，按诊断处理。
 
 若切换期间意外中断，保留相邻的 `<安装根>.jr-upgrade/`。确认进程均已停止并备份现状后，核对原路径及其中的 `previous/`；仅在原路径缺失且已确认旧版完整时将 `previous/` 恢复到原路径。不要用残留的暂存目录覆盖现有安装。

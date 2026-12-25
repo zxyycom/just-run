@@ -4,26 +4,39 @@
 
 ## 构建并安装 jr
 
-如果旧版曾一次创建两个链接，先按[成对链接升级](#从旧版成对链接升级)操作。只有源码时，先[构建 JR 并生成发行清单](../development/guide.md#独立构建-just-run)。已有 `just-run.min.mjs` 和受信的 JR 发行清单时，在单文件所在目录新开 PowerShell 会话。下面假设清单位于 `./feed/jr.yaml`，将启用该版本并分别创建两个命令链接。逐条执行，失败时先解决报错：
+首次启用按下面三步操作。已有全局绑定时，先用 `global-jr project list` 核对别名和版本。
 
-```powershell
-$env:JR_INVOKED_AS = 'global-jr'
-node ./just-run.min.mjs use ./feed/jr.yaml
-node ./just-run.min.mjs link jr
-node ./just-run.min.mjs link global-jr
-node ./just-run.min.mjs setup
-$env:JR_INVOKED_AS = $null
+若旧版 `link jr` 一次创建了两个链接，按[成对链接升级](#从旧版成对链接升级)操作。其他发行绑定见[持久切换](releases.md#持久切换)。
+
+1. **准备发行源**。解压已核验的 `just-run-<版本>.zip` 到 `./feed`，保留并排的 `jr.yaml` 和版本目录供恢复或更新。也可[自行构建](../development/guide.md#独立构建-just-run)。安装目录的 `manifest.json` 不能代替发行清单。
+2. **准备入口**。在 `feed/` 上一级[定义会话函数](start.md#临时使用两个命令)，把入口路径改成 `feed/<版本>/just-run.min.mjs`，替换实际版本号。也可用已安装的同版入口。运行 `global-jr check` 核对路径。
+3. **启用并核对**。在 `feed/` 上一级执行以下命令。`use` 会修改全局声明和锁。
+
+```sh
+global-jr use ./feed/jr.yaml
+global-jr project info just-run
 ```
 
-`setup` 仅预览，按[路径配置](#选择路径配置)决定是否加入 PATH。若需应用，可在清除会话设置前执行 `node ./just-run.min.mjs setup --apply`。用新终端执行 `global-jr check` 和 `jr --help` 确认。撤销链接见[管理独立命令](#管理独立命令)。
+确认版本符合预期并列出 `jr`、`global-jr` 两个入口后，为需要的命令分别创建链接，再预览 PATH 设置：
+
+```sh
+global-jr link jr
+global-jr link global-jr
+global-jr setup
+```
+
+最后一条 `setup` 仅预览。要持久修改 PATH，先[核对配置](#选择路径配置)，再执行 `global-jr setup --apply`。
+
+打开**没有会话函数的新终端**，保持相同的 `JR_HOME`。只验证已链接的命令：在项目外运行 `jr check`，或在任意目录运行 `global-jr check`。`entry` 应指向 `project info` 返回目录内的入口。
 
 ## 管理独立命令
 
-全局启用提供 `notes` 的项目后就能用 [`global-jr notes`](start.md#调用全局工具)。要直接输入 `notes`，还需创建链接并让终端能找到它。源码或 pnpm 包的链接指向 JR 的启动入口；请保留该入口及其依赖。用随版动作创建此类链接时，启动入口来自动作提供方的安装版。
+全局启用工具后，可用 [`global-jr notes`](start.md#调用全局工具) 调用 `notes`。要直接输入 `notes`，按以下步骤设置：
 
 1. 全局接入后按命令名运行 `global-jr link notes`。返回的 `file` 是 `JR_HOME/bin` 中的启动文件。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
-2. 若命令目录还不在 PATH，先用 `global-jr setup` 预览，核对 `bin`、配置目标和 `status`。确认后运行 `global-jr setup --apply`，再打开读取了新环境的终端，用 `notes --help` 验证。
-3. 要撤销路径设置，保持相同的 `JR_HOME` 和配置目标，运行 `global-jr setup --remove`。它只移除匹配的受管设置，保留其他配置和命令链接。`--apply` 和 `--remove` 互斥。
+2. 若命令目录还不在 PATH，按[路径配置](#选择路径配置)预览、应用。打开新终端，用 `notes --help` 验证。
+
+源码或 pnpm 包的链接依赖 JR 启动入口，请保留入口及其依赖。通过随版动作创建链接时，入口来自动作提供方的安装版。
 
 全局定向接入或更新会保留无关链接。命令由另一项目接手时，JR 撤销原链接；为新命令运行 `link`。
 
@@ -33,23 +46,35 @@ $env:JR_INVOKED_AS = $null
 
 ## 选择路径配置
 
-`global-jr setup` 默认只读预览，先检查 `bin` 与持久设置是否冲突。`--apply` 在需要时创建 `bin` 目录并持久化用户配置；重复应用不会重复添加。动作 `setup` 同样默认预览，以 `profile` 选择配置文件，以 `apply: true` 或 `remove: true` 应用或撤销，成功返回配置结果，失败抛异常。区分三项结果：
+先运行 `global-jr setup`，核对命令目录 `bin`、配置目标和 `status`。命令链接和 PATH 分开管理：
 
-- `link` 创建启动文件；`setup` 的 `status` 描述持久设置，如 `added`（本次添加）或 `present`（已存在）。
-- `link`、`unlink` 和 `setup` 的 `inPath` 只检查本次 JR 进程继承的 PATH 是否包含 `bin`。它不证明配置已持久化、链接存在或命令没有被遮蔽。
-- Windows 上修改用户 PATH 不会更新已启动的终端。若已添加但 `inPath` 仍为 `false`，从已刷新环境的桌面重新启动终端程序，不只是在原窗口新开标签页。用 `Get-Command notes` 核对实际命中的是链接，再试 `notes --help`。
+- `link` 创建启动文件。`setup --apply` 按需创建 `bin` 并持久配置 PATH，`added` 表示本次添加，`present` 表示已存在。
+- 在相同的 `JR_HOME` 下对原配置目标执行 `global-jr setup --remove`，只撤销受管设置，保留链接和其他配置。`--apply` 和 `--remove` 互斥。
+- 请求中的 `setup` 动作也默认预览，用 `profile` 选文件，传 `apply: true` 或 `remove: true` 应用或撤销。成功返回配置结果，失败抛异常。
 
-按平台选择持久设置的位置：
+**POSIX shell** 默认写入 `~/.profile` 的受管区块。若终端读取其他文件，每次都用 `--profile` 指定同一个文件。例如：
 
-- **Windows**：默认更新当前用户的 PATH，用 `JR_MANAGED_BIN` 标记由 `jr` 添加的目录。原本就有的路径不由 `jr` 接管。
-- **POSIX shell**：默认写入 `~/.profile` 的受管区块。若 shell 读取其他启动文件，用 `--profile <文件>` 指定，例如先执行 `global-jr setup --profile ~/.zprofile`，确认后执行 `global-jr setup --profile ~/.zprofile --apply`，撤销时用 `global-jr setup --profile ~/.zprofile --remove`。在 Windows 显式指定 `--profile` 也会选择 shell 文件。
+| 操作 | 命令 |
+| --- | --- |
+| 只读预览 | `global-jr setup --profile ~/.zprofile` |
+| 确认后应用 | `global-jr setup --profile ~/.zprofile --apply` |
+| 需要撤销时 | `global-jr setup --profile ~/.zprofile --remove` |
+
+**Windows** 默认更新用户 PATH，用 `JR_MANAGED_BIN` 标记 JR 新增的目录，保留原有路径。显式指定 `--profile` 则改用 shell 文件。
+
+`link`、`unlink` 和 `setup` 的 `inPath` 只表示当前进程的 PATH 是否包含 `bin`。持久设置生效后仍须检查实际命中的命令。Windows 上从已刷新环境的桌面重启终端程序，再用 `Get-Command notes` 核对。
 
 临时设置 `JR_HOME` 只会改变命令目录等数据路径，**不会隔离用户 PATH 或默认启动文件**。验证 `setup` 时显式选用临时 `profile` 文件；仅试用命令可用[临时会话函数](start.md#临时使用两个命令)。
 
 ## 从旧版成对链接升级
 
-旧版的 `link jr` 会同时创建 `jr` 和 `global-jr`。如果用过这种方式，先备好新版 `just-run.min.mjs` 和发行清单。保持原来的 `JR_HOME`，在没有同名函数的 PowerShell 会话中按以下顺序升级：
+先备份 `JR_HOME`，备好已核验的新版 `just-run.min.mjs` 和发行清单。保持原来的 `JR_HOME`，在没有同名函数的 PowerShell 会话中按以下顺序升级：
 
 1. **升级前**，用旧版 `global-jr unlink jr` 一次撤销两个受管链接。若撤销失败，或 `JR_HOME/bin` 中仍有同名文件，先停下核对文件来源，不要覆盖或删除冲突文件。
-2. 在新版文件所在目录设 `$env:JR_INVOKED_AS = 'global-jr'`。原发行地址已提供符合版本约束的新版时，运行 `node ./just-run.min.mjs update just-run`。要更换发行地址，先确认旧绑定名和新清单，再依次执行 `node ./just-run.min.mjs remove just-run` 和 `node ./just-run.min.mjs use ./feed/jr.yaml`。这里的 `just-run` 是全局清单中的依赖名。
-3. 确认已切换到导出两个入口的版本，按需分别执行 `node ./just-run.min.mjs link jr` 和 `node ./just-run.min.mjs link global-jr`。清除会话设置（`$env:JR_INVOKED_AS = $null`）后用对应命令的 `--help` 验证。以后 `unlink` 只撤销指定的链接。
+2. 进入新版文件所在目录，设 `$env:JR_INVOKED_AS = 'global-jr'`。按来源选择一种方式，`just-run` 换成全局清单中的实际依赖名：
+   - 按名称绑定且原约束不含目标版：确认可以固定版本后，运行 `node ./just-run.min.mjs use just-run@0.3.0`（以 0.3.0 为例）。
+   - 原发行源按现有声明会选中目标版：运行 `node ./just-run.min.mjs update just-run`。
+   - 需要换源：先核对新清单路径，再依次执行 `node ./just-run.min.mjs remove just-run` 和 `node ./just-run.min.mjs use ./feed/jr.yaml`。
+3. 用 `node ./just-run.min.mjs project info just-run` 核对版本和两个入口。换源后用新别名。
+4. 按需执行 `node ./just-run.min.mjs link jr` 和 `node ./just-run.min.mjs link global-jr`。
+5. 关闭临时会话，在新终端用已链接的命令运行 `check` 核对入口路径。只有 `jr` 时在项目外检查。以后 `unlink` 只撤销指定链接。

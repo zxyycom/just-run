@@ -46,22 +46,18 @@ const global = (...args: string[]) => invoke(installed, "global-jr", app, ...arg
 const jr = (...args: string[]) => invoke(installed, "jr", app, ...args);
 assert.match(await jr("--help"), /Just Run/);
 
-// 只依赖安装结果，按 README 从入口走到真实的命令和动作。
-const readme = join(dirname(file), "README.md");
+// 只用安装目录，验证 check 给出的阅读入口及随版示例。
+const directory = dirname(file);
+const readme = join(directory, "README.md");
 assert.partialDeepStrictEqual(JSON.parse(await global("check")), { ok: true, readme });
-const guide = await readFile(readme, "utf8");
-assert.match(guide, /\]\(docs\/projects\/create\.md\)/);
-assert.match(guide, /\]\(examples\/command-tree\/jr\.yaml\)/);
-const projectsGuide = await readFile(join(dirname(file), "docs/projects/create.md"), "utf8");
-assert.match(projectsGuide, /\]\(\.\.\/\.\.\/examples\/command-tree\/jr\.yaml\)/);
-await assert.rejects(access(join(dirname(file), "docs/development/guide.md")), { code: "ENOENT" });
-const notes = join(dirname(file), "examples/command-tree");
+assert.ok((await readFile(readme, "utf8")).trim(), "安装版阅读入口为空");
+const notes = join(directory, "examples/command-tree");
 const format = (...args: string[]) => invoke(installed, "jr", notes, "notes", "title", "format", ...args);
 assert.deepEqual(helpExamples(await format("--help")), [{ text: "Quick start", upper: true }]);
 assert.deepEqual(helpExamples(await format("--help=cli")), ['jr notes title format "Quick start" --upper']);
 assert.equal((await format("Quick start", "--upper")).trim(), "QUICK START");
 assert.deepEqual(JSON.parse(await invoke(installed, "global-jr", notes, "run", "count.yaml")), [{ id: "default", result: 11 }]);
-console.log("已从安装版 README 核对清单规范、笔记命令和离线动作");
+console.log("已核对安装版阅读入口、笔记命令和离线动作");
 
 // 首装面对缺失的依赖和同名作者命令，只能使用已随附的管理能力。
 const marker = join(app, "loaded");

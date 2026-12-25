@@ -1,6 +1,12 @@
 # 使用 JR 发行版
 
-以下示例用 `global-jr` 管理全局环境，带 `--project .` 的命令管理当前目录的[使用方项目](start.md#安装项目)。包依赖由 [pnpm](dependencies.md#pnpm-与工作区) 选版，不能用 `use`、`--source` 或 `--version` 管理。
+本页管理工具的发行依赖。要安装 JR 本身，先看[运行 JR](start.md#运行-jr)。要接入 Node 包，用 [`add` 和 pnpm](dependencies.md#直接使用源码和包)。
+
+- 项目已声明发行依赖：用 [`install --project .`](dependencies.md#恢复已有依赖)恢复声明的版本。
+- 要新增依赖：用 `use` [按名称选源](#按名称安装)或[直接指定发行清单](#指定发行清单)，无需先预取。
+- 先备齐文件、暂不改项目：用[带发行目标的 `install`](#预取发行版)。已有锁时可[临时试用](#临时试用)另一版。
+
+下文 `global-jr` 默认管理全局环境，带 `--project .` 时管理当前目录的[使用方项目](start.md#安装项目)。
 
 ## 预取发行版
 
@@ -12,15 +18,24 @@
 | 已声明的发行依赖别名和候选版本 | `global-jr install marker@2.0.0 --project .` |
 | 发行清单文件 | `global-jr install ./feed/jr.yaml --project .` |
 
-这些命令会准备指定的 JR 发行版和运行依赖，返回 `name`、`version` 和本机清单路径 `projects`，保留使用方声明、锁和命令链接。安装发行清单不执行目标项目的安装脚本。先核对别名来源：[包别名](dependencies.md#恢复已有依赖)可能切换实际版本；[作者目录](#从作者目录安装)会触发构建和发布。
+这些命令会准备指定的 JR 发行版和运行依赖，返回 `name`、`version` 和本机清单路径 `projects`，保留使用方声明、锁和命令链接。安装发行清单不执行目标项目的安装脚本。
+
+**先核对目标**：[包别名](dependencies.md#恢复已有依赖)可能切换实际版本；[作者目录](#从作者目录安装)会触发构建和发布。
 
 ## 按名称安装
 
-用 `global-jr project list --source local` 查看[项目源](#默认目录与自定义源)。无需先预取，缺件时 `use` 会下载。首次 `global-jr use stamp` 按源顺序查找，优先复用该源已下载的匹配版本；若选中 `1.2.0`，默认写入 `^1.2.0`。`global-jr use stamp@1.2.0 --source local` 则指定来源并固定精确版本。
+用 `global-jr project list --source local` 查看[项目源](#默认目录与自定义源)。无需先预取，缺件时 `use` 会下载。
+
+首次 `global-jr use stamp` 按源顺序查找，优先复用该源已下载的匹配版本；若选中 `1.2.0`，默认写入 `^1.2.0`。`global-jr use stamp@1.2.0 --source local` 则指定来源并固定精确版本。
 
 ## 指定发行清单
 
-用 `global-jr use ./feed/jr.yaml` 启用[发行清单](../distribution/build.md#构建与发布)。也可以在使用方的 `plugins` 下写 `marker: ../feed/jr.yaml`，再执行 `global-jr install --project .`。本地源码清单可直接按路径引用。
+假设工作目录下有 `feed/` 和 `app/`，前者是[发布得到的完整发行源](../distribution/build.md#构建与发布)，后者的 `jr.yaml` 只写 `plugins: {}`。选一种方式启用：
+
+- **用命令**：在工作目录运行 `global-jr use ./feed/jr.yaml --project ./app`。清单参数相对工作目录，JR 按发行项目名建立绑定。省略 `--project ./app` 会启用到全局环境。
+- **自己指定别名**：将 `app/jr.yaml` 改成 `plugins: {marker: ../feed/jr.yaml}`。这里的路径相对使用方清单。在 `app/` 运行 `global-jr install --project .`。
+
+在 `app/` 运行 `global-jr project list --project .` 核对别名和版本。请保留原发行源供恢复和更新。若指向的是[本地源码清单](dependencies.md#直接使用源码和包)，则直接引用原目录。
 
 ## 在本地项目中按名称声明依赖
 
@@ -60,14 +75,22 @@ global-jr run request.yaml
 
 ### 持久切换
 
-- 按名称声明的依赖：`global-jr use marker --project .` 优先保留匹配的锁；`global-jr use marker@2.0.0 --project .` 切换并固定精确版本。按路径引用时，直接指定对应版本的发行清单。
-- `global-jr update marker --project .` 从锁定源选择满足约束的最高版本并切换。省略别名会更新全部依赖，含 pnpm 包。要允许越过约束，加 `--latest`；越界时 JR 将精确版本改为新版，将范围改为以新版起算的 `^` 范围。
+- 按名称声明的依赖：`global-jr use marker --project .` 优先保留匹配的锁；`global-jr use marker@2.0.0 --project .` 切换并固定精确版本。
+- `global-jr update marker --project .` 更新指定依赖。路径依赖重读原清单；按名称声明的依赖从锁定源选取约束内的最高版本。
+
+`update` 省略别名会更新全部依赖，含 pnpm 包。要允许越过约束，加 `--latest`；越界时 JR 将精确版本改为新版，将范围改为以新版起算的 `^` 范围。
 
 用 `global-jr project info marker --project .` 核对来源与版本。更新失败时应保留原锁，按[失败处理](dependencies.md#移除依赖与处理失败)复查。托管服务按原接入方式[另行切换绑定](start.md#托管动作换版)。
 
+**更换发行源**：同名绑定指向不同来源时，`use` 会拒绝切换。先核对新来源，确认可[移除旧绑定](dependencies.md#移除依赖与处理失败)后，再[启用新清单](#指定发行清单)。
+
+全局移除也会撤销该依赖的受管链接。若更换的是 JR 本身，先[准备会话函数](start.md#临时使用两个命令)，用它移除旧绑定、启用新版，再按需[重新创建链接](commands.md#管理独立命令)。
+
 ## 按锁恢复
 
-锁记录来源、精确版本、平台、导出、依赖和制品摘要。首次选版优先取当前平台（如 `win32-x64`），其次取发行方提供的 `default`。目录源记录源名和源内相对路径。换机时用匹配目标平台的锁，配置同名源，备齐锁定制品后，在使用方执行 [`global-jr install --project . --frozen-lockfile`](dependencies.md#恢复已有依赖)。
+锁记录来源、精确版本、平台、导出、依赖和制品摘要。首次选版优先当前平台（如 `win32-x64`），其次是发行方提供的 `default`。目录源记录源名和源内相对路径。
+
+换机时用匹配目标平台的锁，配置同名源，备齐锁定制品后，在使用方执行 [`global-jr install --project . --frozen-lockfile`](dependencies.md#恢复已有依赖)。
 
 ## 制品内容仓
 
@@ -100,8 +123,15 @@ plugins:
 
 ## 从作者目录安装
 
-想固定一份发行版时，在受信的作者目录中运行 `global-jr install .` 或 `global-jr use .`。两者都用 Bun 构建并在本机发布，`install .` 将版本保存在 `JR_HOME/authors/` 并准备本机缓存，不改使用方的声明和锁；`use .` 还会全局启用。日常联调用 [`global-jr add .`](dependencies.md#直接使用源码和包)；恢复当前项目依赖用 `global-jr install --project .`。
+在受信作者目录固定发行版时，将 `JR_HOME` 放在目录外。清单须声明 `name`、精确的 `version`、`description` 和公开入口。制品内容变化时先提高版本号。
 
-清单需声明 `name`、精确的 `version`、`description` 和公开入口。制品内容变化时提高版本号再执行。要跟随源码变化，直接[引用本地清单](../projects/create.md#本地项目)。
+| 目的 | 命令与效果 |
+| --- | --- |
+| 构建并在本机发布 | `global-jr install .` 用 Bun 构建，保存到 `JR_HOME/authors/` 并准备缓存，保留使用方声明和锁 |
+| 发布并全局启用 | `global-jr use .` 在上述操作后启用 |
+| 联调时跟随源码 | [`global-jr add .`](dependencies.md#直接使用源码和包) |
+| 恢复当前项目依赖 | `global-jr install --project .` |
 
-将 `JR_HOME` 放在作者目录外。目录安装使用内置构建和发布插件，遵循清单中的 [`buildRuntime.<命令>.file`](../distribution/standalone.md#输出文件与入口选择)，跳过自定义 `commands.build` 和 `commands.publish`，仍会运行声明的[资源准备动作](../distribution/resources.md#随项目交付资源)。从 JR 作者目录安装可得到共享的 `just-run.min.mjs` 和本版资料。需要自定义 `commands.build` 或 `commands.publish` 时，先[自行构建与发布](../distribution/build.md#构建与发布)，再[启用发行清单](#指定发行清单)。
+前两种使用内置构建和发布插件，遵循 [`buildRuntime.<命令>.file`](../distribution/standalone.md#输出文件与入口选择)，会运行[资源准备动作](../distribution/resources.md#随项目交付资源)。例如从 JR 源码目录安装会得到共享的 `just-run.min.mjs` 和本版资料。
+
+这两种方式跳过自定义 `commands.build` 和 `commands.publish`。需要它们时先[自行构建与发布](../distribution/build.md#构建与发布)，再[启用发行清单](#指定发行清单)。

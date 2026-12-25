@@ -81,6 +81,7 @@
       "261224-unify-plugin-settings": "sha256:9bd2fb61ed827832567ff6a246c56ff578f69a140eff1e257e24810e612d2487",
       "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7",
       "261225-authorize-default-callbacks-by-consumer": "sha256:e32208befd6ec59f8bc2780db1259f8689a49b7558dc1334852ae7cbbc900d1b",
+      "261225-bound-action-nesting": "sha256:d6c9ba278cb5e1625aafdb7e6db994ae1c9a8ca1dc27c657c30e9522e94983db",
       "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
       "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789"
     },
@@ -1406,6 +1407,22 @@
       "decision": "设置只选择具名绑定，受信入口按插件、配置和字段核对授权，实际调用时才加载和执行全局动作",
       "tags": [
         "callbacks",
+        "settings"
+      ],
+      "relations": []
+    },
+    "261225-bound-action-nesting": {
+      "name": "bound-action-nesting",
+      "sourcePath": "261225-bound-action-nesting.md",
+      "title": "按调用链深度限制动作嵌套",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-25T03:05:58Z",
+      "purpose": "允许有终止条件的递归，避免动作在同一执行环境中无限嵌套",
+      "background": "动作或设置来源重复出现并不能说明调用无法终止，按名称禁用递归会误拒绝正常组合",
+      "decision": "运行时按当前异步调用链限制动作深度，同一环境的入口延续计数，普通函数可自行使用独立保护器",
+      "tags": [
+        "runtime",
         "settings"
       ],
       "relations": []

@@ -182,13 +182,15 @@ export function settingsSchema(settings: Fields) {
       throw new Error("settings.shared：共用字段必须存在且不能是凭据");
     }
   }
-  const full = { ...root, type: "object", additionalProperties: false };
+  const full: Fields = { ...root, type: "object", additionalProperties: false };
   const properties = fileProperties(full, root.properties, secrets);
   // 简写已展开为引用；完整声明的额外约束与引用形状同时生效，不改写原 Schema 内的指针。
   for (const name of new Set(names)) properties[name] = { ...reference, allOf: [properties[name]] };
   const layer = { type: "object", properties, additionalProperties: false };
   const fieldsToProject = root.properties;
-  return { layer, secrets, shared,
+  const coupled = ["if", "then", "else", "not", "allOf", "anyOf", "oneOf", "dependencies", "minProperties", "maxProperties",
+    "enum", "const"].some(key => root[key] !== undefined);
+  return { layer, secrets, shared, coupled,
     projected: () => fileProperties(full, Object.fromEntries([...shared].map(name => [name, fieldsToProject[name]])), new Set(), false),
     check: compile(layer), complete: compile(full, layer) };
 }
@@ -202,9 +204,13 @@ function compile(schema: Fields, layer = schema) {
     // 编译器原始异常可能包含声明片段。
     throw new Error("settings.schema：Schema 无效或包含不支持的约束");
   }
-  return (values: Fields, source: string, sources?: Record<string, string>) => {
+  return (values: Fields, source: string, sources?: Record<string, string>, selected?: ReadonlySet<string>) => {
     if (check(values)) return;
-    const error = check.errors![0];
+    // 独立字段直接复用完整契约，只忽略未选顶层字段的 required 错误。
+    const errors = check.errors!;
+    const error = selected ? errors.find(error => error.keyword !== "required" || error.instancePath
+      || selected.has(error.params.missingProperty)) : errors[0];
+    if (!error) return;
     // 动态键名也可能携带用户数据，只展示声明中可确认的路径段。
     const parts = pointerParts(error.instancePath);
     if (error.keyword === "required") parts.push(error.params.missingProperty);

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { asJson, digest } from "../../src/bindings.ts";
-import { child, isStringArray, object, type Json } from "../../src/model.ts";
+import { child, isStringArray, object, pointerParts, type Json } from "../../src/model.ts";
 import { packageName } from "../../src/package-name.ts";
 import { settingsSchema } from "./schema.ts";
 
@@ -10,6 +10,11 @@ const allSources = [...scopes, "env", "explicit"];
 export type Scope = typeof scopes[number];
 export type Values = Record<string, Json>;
 type Origins = Record<string, string>;
+type Layer = { source: string; values: Values };
+
+export function layerSource(scope: Scope, shared: boolean) {
+  return shared ? "shared:" + scope : scope;
+}
 
 function record(input: unknown, at: string): Values {
   let value;
@@ -54,8 +59,9 @@ function policies(settings: Values, properties: Values, secrets: Set<string>) {
 }
 
 // values 及每次写入均为本次调用的副本。数组整体替换；对象另记子路径，避免把未覆盖的键归到新来源。
-function overlay(values: Values, incoming: Values, sources: Origins, source: string, path = "") {
+function overlay(values: Values, incoming: Values, sources: Origins, source: string, path = "", selected?: ReadonlySet<string>) {
   for (const [key, value] of Object.entries(incoming)) {
+    if (selected && !selected.has(key)) continue;
     const pointer = child(path, key);
     const prior = Object.hasOwn(values, key) ? values[key] : undefined;
     sources[path ? pointer : key] = source;
@@ -64,7 +70,10 @@ function overlay(values: Values, incoming: Values, sources: Origins, source: str
       const nested = object(prior) ? prior : {};
       overlay(nested, value, sources, source, pointer);
       next = nested;
-    } else if (object(prior)) forget(prior, sources, pointer);
+    } else {
+      if (object(prior)) forget(prior, sources, pointer);
+      if (Array.isArray(value)) next = structuredClone(value);
+    }
     // 与 JSON.parse 一样把 __proto__ 当作普通数据键。
     Object.defineProperty(values, key, { value: next, enumerable: true, writable: true, configurable: true });
   }
@@ -84,7 +93,7 @@ export function compileSettings(declaration: unknown) {
     throw new Error("settings：未知声明项");
   }
   const id = packageName(settings.id, "settings.id");
-  const { layer, secrets, shared, projected, check, complete } = settingsSchema(settings);
+  const { layer, secrets, shared, projected, check, complete, coupled } = settingsSchema(settings);
   const { properties } = layer;
   const fields = Object.entries(properties);
   const { allowed, variables } = policies(settings, properties, secrets);
@@ -158,45 +167,61 @@ export function compileSettings(declaration: unknown) {
     return { check, permits: (name: string) => allowed(name, scope) === true };
   }
 
-  function resolve(layers: Partial<Record<Scope, Values>>, env: Record<string, string | undefined> = {}, explicit: Values = {},
+  function prepare(layers: Partial<Record<Scope, Values>>, env: Record<string, string | undefined> = {}, explicit: Values = {},
     sharedLayers: Partial<Record<Scope, Values>> = {}) {
     for (const scope of [...Object.keys(layers), ...Object.keys(sharedLayers)]) checkScope(scope);
-    const values: Values = {};
-    const sources: Origins = {};
-    function apply(source: Scope | "explicit", input: unknown) {
-      const layer = validate(source, record(input, source));
-      overlay(values, layer, sources, source);
-    }
-    overlay(values, structuredClone(defaults), sources, "default");
+    const stack: Layer[] = [{ source: "default", values: defaults }];
     for (const scope of scopes) {
-      if (!Object.hasOwn(sharedLayers, scope) || sharedLayers[scope] === undefined) continue;
-      const source = "shared:" + scope;
-      const input = record(sharedLayers[scope], source);
-      const filtered = Object.fromEntries(Object.entries(input).filter(([name]) => shared.has(name) && allowed(name, scope)));
-      validate(scope, filtered, source);
-      overlay(values, filtered, sources, source);
+      const source = layerSource(scope, true);
+      let values: Values = {};
+      if (Object.hasOwn(sharedLayers, scope) && sharedLayers[scope] !== undefined) {
+        const input = record(sharedLayers[scope], source);
+        const filtered = Object.fromEntries(Object.entries(input).filter(([name]) => shared.has(name) && allowed(name, scope)));
+        values = validate(scope, filtered, source);
+      }
+      stack.push({ source, values });
     }
     for (const scope of scopes) {
-      if (!Object.hasOwn(layers, scope) || layers[scope] === undefined) continue;
-      apply(scope, layers[scope]);
+      const values = Object.hasOwn(layers, scope) && layers[scope] !== undefined ? validate(scope, record(layers[scope], scope)) : {};
+      stack.push({ source: scope, values });
     }
+    const environment: Values = {};
     for (const [field, variable] of variables) {
       if (!Object.hasOwn(env, variable)) continue;
       const text = env[variable];
       if (text === undefined) continue;
       try {
-        overlay(values, { [field]: parseValue(field, text) }, sources, "env");
+        environment[field] = parseValue(field, text);
       } catch {
         throw new Error("env/" + field + "：环境变量值不符合声明");
       }
     }
-    apply("explicit", explicit);
-    complete(values, "settings", sources);
-    return { values, sources };
+    stack.push({ source: "env", values: environment }, { source: "explicit", values: validate("explicit", record(explicit, "explicit")) });
+    return stack;
   }
 
-  return { id, isShared: (name: string) => shared.has(name), fileSchema, hasFields, requiresAbsoluteRoot,
-    checkLayer, fileLayer, parseValue, resolve,
+  function finish(stack: readonly Layer[], selected?: ReadonlySet<string>, incomplete = false) {
+    const values: Values = {};
+    const sources: Origins = {};
+    const independent = coupled ? undefined : selected;
+    for (const layer of stack) overlay(values, layer.values, sources, layer.source, "", independent);
+    if (!incomplete) complete(values, "settings", sources, independent);
+    return selected && coupled ? {
+      values: Object.fromEntries(Object.entries(values).filter(([name]) => selected.has(name))),
+      sources: Object.fromEntries(Object.entries(sources).filter(([name]) => selected.has(name.startsWith("/") ? pointerParts(name)[0] : name))),
+    } : { values, sources };
+  }
+
+  function resolve(...args: Parameters<typeof prepare>) {
+    return finish(prepare(...args));
+  }
+
+  return { id, fields: fields.map(([name]) => name), coupled,
+    isSecret: (name: string) => secrets.has(name),
+    permits: (name: string, scope: Scope) => allowed(name, scope) === true,
+    validateDynamic: validate,
+    isShared: (name: string) => shared.has(name), fileSchema, hasFields, requiresAbsoluteRoot,
+    checkLayer, fileLayer, parseValue, prepare, finish, resolve,
     // 内部合成声明所需的完整字段投影和权限。
     sharedFields: projected,
     sharedSources: (field: string) => allSources.filter(source => allowed(field, source)) };

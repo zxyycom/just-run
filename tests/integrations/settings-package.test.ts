@@ -40,6 +40,11 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
   await writeFile(join(config, "settings.yaml"), "quality: 67\n");
 
   const env = { HOME: home, USERPROFILE: home, JR_HOME: join(lab.path, "jr"), SystemRoot: process.env.SystemRoot };
+  await mkdir(env.JR_HOME);
+  await writeFile(join(env.JR_HOME, "jr.yaml"), "exports: {actions: {defaults: ./policy.mjs}}\n");
+  await writeFile(join(env.JR_HOME, "policy.mjs"), 'export default () => ({format: "webp"});');
+  await mkdir(join(config, "settings.jr"));
+  await writeFile(join(config, "settings.jr/format.yaml"), "provides: [format]\nrun: {$defaults: {}}\n");
   const consumer = "settings-consumer.mts";
   const entry = "settings-command.mts";
   for (const file of [consumer, entry]) await copyFile(join(import.meta.dirname, file), join(cwd, file));
@@ -58,5 +63,5 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
   await build({ file: project, args: [out] });
   await rename(cwd, join(lab.path, "retired-author"));
   const result = execFileSync(process.execPath, ["read.mjs"], { cwd: out, env, encoding: "utf8", timeout: 15_000 });
-  assert.deepEqual(JSON.parse(result), { quality: 67, source: "user" });
+  assert.deepEqual(JSON.parse(result), { quality: 67, source: "user", format: "webp" });
 });

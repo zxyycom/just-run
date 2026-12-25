@@ -15,7 +15,7 @@ import { toolActions } from "./tool-actions.ts";
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
   "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/cli/README.md",
-  "plugins/settings/README.md", "plugins/settings/providers.md",
+  "plugins/settings/README.md", "plugins/settings/providers.md", "plugins/settings/requests.md",
   "docs/installation/start.md", "docs/installation/directory.md", "docs/installation/commands.md",
   "docs/installation/dependencies.md", "docs/installation/releases.md",
   "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",

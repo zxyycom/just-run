@@ -1,7 +1,7 @@
 import { createSettings } from "@just-run/settings";
 
-export default function readSettings() {
-  const settings = createSettings({ id: "fixture", fields: { quality: { type: "integer", default: 81 } } });
-  const { values, sources } = settings.resolveSync();
-  return { quality: values.quality, source: sources.quality };
+export default async function readSettings() {
+  const settings = createSettings({ id: "fixture", fields: { quality: 81, format: "png" } });
+  const { values, sources } = await settings.resolve(["quality", "format"]);
+  return { quality: values.quality, source: sources.quality, format: values.format };
 }

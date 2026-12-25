@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync,
+import { closeSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync,
   type Stats } from "node:fs";
 import { dirname, join, parse, sep } from "node:path";
 
@@ -26,14 +26,23 @@ function inspect(file: string) {
   return info;
 }
 
-export function read(file: string) {
-  if (!inspect(file)) return;
+export function read(file: string, maxBytes?: number) {
+  const info = inspect(file);
+  if (!info) return;
+  if (maxBytes !== undefined && info.size > maxBytes) throw Error(file + "：文件超过大小限制");
   const bytes = readFileSync(file);
+  if (maxBytes !== undefined && bytes.length > maxBytes) throw Error(file + "：文件超过大小限制");
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw Error(file + "：设置必须是 UTF-8 文本");
   }
+}
+
+// 与读取设置一样逐级拒绝目录链接；只收集同级 YAML 文件。
+export function yamlFiles(dir: string) {
+  if (!directory(join(dir, "_"))) return [];
+  return readdirSync(dir).filter(name => name.endsWith(".yaml")).sort().map(name => join(dir, name));
 }
 
 function discardCreated(file: string, created: Stats) {

@@ -64,6 +64,8 @@ global-jr settings explain image --project .
 
 `get` 返回公开生效值，示例的 `quality` 为 75。`explain` 同时返回 `values` 和最终来源 `sources`，此时 `sources.quality` 为 `directory`。成功结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出状态非零。
 
+有[待执行的设置请求](requests.md)时，管理命令只预检。`explain` 另列 `requests`，此时静态值和来源只是预览；`check` 返回 `ok: false` 和待取清单，`get` 提示改用受信调用方读取。
+
 - `set` 修改一个顶层字段。字符串直接传，数字、布尔值、对象和数组按 JSON 传。值以 `-` 开头时，把选项移到前面，在值前加 `--`。
 - `edit` 用进程的 `VISUAL` 或 `EDITOR` 打开副本。指定单个可执行文件，不带参数，等保存后再退出。取消时不保存。编辑器退出失败、本层校验失败或原文件已被他人改动时，不覆盖原文件。
 - `global-jr settings unset image quality --project . --scope directory` 撤销目录覆盖，示例恢复到用户层的 90。字段不存在时返回 `changed: false`。允许的 `null` 是值，不是删除。自动修改不能保留其他内容时，用 `edit` 手动处理。
@@ -82,7 +84,7 @@ global-jr settings explain image --project .
 
 普通字段按声明允许的来源依次覆盖：**插件默认值 → 共用三层 → 插件专属三层 → 映射的环境变量 → 本次显式参数**。两组三层都按上表顺序。对象递归合并，数组和标量整体替换。设置正文中的 `$ref`、`$merge` 只作数据。
 
-需要独立配置时，在目标层用 `init` 加 `--profile work`，后续读写也加同一选项。专属层改读 `<根>/<id>/profiles/work.yaml`，不继承 `settings.yaml`。共用值仍参与合并，但不能代替命名文件。允许的各层都找不到该配置或选中文件无效时会报错。
+需要独立配置时，在目标层用 `init` 加 `--profile work`，后续读写也加同一选项。专属层改读 `<根>/<id>/profiles/work.yaml`，不继承 `settings.yaml`。也可单独提供 [`profiles/work.jr/` 请求](requests.md)。共用值仍参与合并，但不能代替命名配置。允许的各层都找不到该配置或选中文件无效时会报错。
 
 ## 声明插件设置
 
@@ -178,6 +180,8 @@ console.log(values.quality, sources.quality);
 
 分发插件也用精确版本，通过完整 JR [接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时由安装命令准备来源。只想复制单文件时，取 JR 目录中的 `plugins/settings/index.mjs`，将导入名换成 `"./index.mjs"`。
 
-`createSettings` 接收声明对象，外置 Schema 须先读成对象。第二个参数可指定 `cwd`、`home`、`jrHome`、`env` 和 `profile`；文件只涉及允许目录层的字段时，相对 `JR_HOME` 按 `cwd` 解析。`await settings.resolve({ quality: 95 })` 只覆盖本次调用。同步入口用 `settings.resolveSync()`。
+`createSettings` 接收声明对象，外置 Schema 须先读成对象。第二个参数可指定 `cwd`、`home`、`jrHome`、`env` 和 `profile`；静态文件只涉及允许目录层的字段时，相对 `JR_HOME` 按 `cwd` 解析。
+
+`resolve()` 读取全部字段，`resolve("quality")` 或 `resolve(["quality", "format"])` 只返回所选字段的值和来源。显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。需要[运行 JR 计算默认值](requests.md)时用异步入口；`resolveSync` 在遇到待取请求时会报错。
 
 业务插件只需传自己的声明。编写共用设置管理工具时，同一模块的 `createSharedSettings([options.settings], context)` 接收声明数组，返回相同的管理接口，如 `await shared.unset("user", "python")`。这里的 `context` 不含 `profile`。

@@ -28,7 +28,11 @@ export const list = command<Project>(({ project }) => listSettings(project));
 export const init = terminal<Layer>(input => withSettings(input, settings => settings.init(input.scope)));
 export const schema = terminal<Query>(input => withSettings(input, settings => settings.schema(input.scope ?? "user")));
 export const edit = terminal<Layer>(input => withSettings(input, settings => settings.edit(input.scope)));
-export const get = terminal<Target>(input => withSettings(input, async settings => (await settings.resolve()).values));
+export const get = terminal<Target>(input => withSettings(input, settings => {
+  const { values, requests } = settings.inspect();
+  if (requests.length) throw Error("存在待取设置请求；请运行 settings explain 查看来源，再由受信调用方读取设置");
+  return values;
+}));
 export const set = terminal<Layer & { nameOrField: string; fieldOrValue: string; value?: string }>(async input => {
   const { nameOrField, fieldOrValue, value, shared, scope } = input;
   if (shared) {
@@ -47,5 +51,8 @@ export const unset = terminal<Layer & { nameOrField: string; field?: string }>(a
   if (!field) return usage("需要插件名和字段");
   return withSettings({ ...input, name: nameOrField }, settings => settings.unset(scope, field));
 });
-export const explain = terminal<Target>(input => withSettings(input, settings => settings.resolve()));
+export const explain = terminal<Target>(input => withSettings(input, settings => {
+  const { values, sources, requests } = settings.inspect();
+  return requests.length ? { values, sources, requests } : { values, sources };
+}));
 export const check = terminal<Query>(input => withSettings(input, settings => settings.check(input.scope)));

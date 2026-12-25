@@ -5,9 +5,10 @@ import { isMap, isNode, isScalar, parseDocument } from "yaml";
 import { object, type Json } from "../../src/model.ts";
 import { isDeviceName } from "../../src/package-name.ts";
 import parseYaml from "../yaml.ts";
-import { compileSettings, sharedDeclaration, scopes, type Scope, type Values } from "./contract.ts";
+import { compileSettings, layerSource, sharedDeclaration, scopes, type Scope, type Values } from "./contract.ts";
 import { editDraft } from "./editor.ts";
 import { initialize, read, save } from "./files.ts";
+import { readRequests, requestReader, type SettingRequest } from "./requests.ts";
 export { createProviderReader, type SettingsProviders } from "./providers.ts";
 
 type Context = {
@@ -18,12 +19,17 @@ type Context = {
   profile?: string;
 };
 
+function fixedRoot(path: string) {
+  // Windows 上只有根分隔符的路径仍取决于调用目录所在盘符。
+  return isAbsolute(path) && (process.platform !== "win32" || parse(path).root.length > 1);
+}
+
 function paths(id: string, { cwd = process.cwd(), home = homedir(), jrHome, env = process.env, profile }: Context,
   requiresAbsoluteRoot: (scope: Scope, shared: boolean) => boolean) {
   if (profile !== undefined && (typeof profile !== "string" || !/^[\w-]{1,64}$/.test(profile) || isDeviceName(profile))) {
     throw Error("profile 需要有效配置名，只允许 1–64 位字母、数字、下划线或连字符");
   }
-  const globalHome = jrHome ?? (env.JR_HOME || undefined);
+  const globalHome = jrHome ?? env.JR_HOME;
   const roots = {
     global: absolute(cwd, globalHome ?? join(home, ".jr"), "settings"),
     user: absolute(cwd, home, ".config/jr/settings"),
@@ -34,9 +40,7 @@ function paths(id: string, { cwd = process.cwd(), home = homedir(), jrHome, env 
   function location(scope: Scope, shared: boolean) {
     if (scope !== "directory") {
       const anchor = scope === "global" ? globalHome ?? home : home;
-      // 检查原始根；Windows 上只有根分隔符的路径仍取决于调用目录所在盘符。
-      const fixed = isAbsolute(anchor) && (process.platform !== "win32" || parse(anchor).root.length > 1);
-      if (!fixed && requiresAbsoluteRoot(scope, shared)) {
+      if (!fixedRoot(anchor) && requiresAbsoluteRoot(scope, shared)) {
         const setting = scope === "global" && globalHome !== undefined ? "JR_HOME" : "用户主目录";
         throw Error(scope + "：该层含不允许目录来源的字段，" + setting + "须使用绝对路径");
       }
@@ -162,43 +166,138 @@ export function createSharedSettings(declarations: readonly unknown[], context: 
 function settings(declaration: unknown, context: Context, shared: boolean) {
   const contract = compileSettings(declaration);
   const { id } = contract;
-  const { profile, env = process.env } = context;
-  const location = paths(id, context, contract.requiresAbsoluteRoot);
+  const { profile, env = process.env, home = homedir(), jrHome = env.JR_HOME } = context;
+  const root = jrHome ?? join(home, ".jr");
+  const location = paths(id, { ...context, env, home, jrHome }, contract.requiresAbsoluteRoot);
 
   function project(values: Values, permits: (name: string) => boolean) {
     return Object.fromEntries(Object.entries(values).filter(([name]) => permits(name)));
   }
 
-  function selected(scope: Scope) {
+  function selected(scope: Scope, checking = false) {
     const { check, permits } = contract.fileLayer(scope);
     const { file } = location(scope, shared);
     const original = read(file);
-    if (!shared && profile !== undefined && original === undefined) throw Error(file + "：未找到指定的 profile，请先 init");
-    return { file, check, permits, original, text: original ?? "",
+    const requests = checking ? requestsAt(file, scope, shared) : [];
+    if (!shared && profile !== undefined && original === undefined && !requests.length) {
+      throw Error(file + "：未找到指定的 profile，请先 init");
+    }
+    return { file, check, permits, original, text: original ?? "", requests,
       managed: (values: Values) => shared ? project(values, permits) : values };
   }
 
-  function resolveSync(explicit?: Values) {
-    const layers: Partial<Record<Scope, Values>> = {};
-    const sharedLayers: Partial<Record<Scope, Values>> = {};
-    if (!shared) for (const scope of scopes) {
-      if (!contract.hasFields(scope)) continue;
-      const { file } = location(scope, false);
-      const text = read(file);
-      if (text !== undefined) layers[scope] = parseLayer(file, text);
-    }
-    if (!shared && profile !== undefined && !Object.keys(layers).length) throw Error("未找到指定的 profile，请先 init");
-    for (const scope of scopes) {
-      if (!contract.hasFields(scope, true)) continue;
-      const { file } = location(scope, true);
-      const text = read(file);
-      if (text !== undefined) sharedLayers[scope] = parseLayer(file, text);
-    }
-    return contract.resolve(layers, env, explicit, sharedLayers);
+  type Input = string | string[] | Values;
+  type Request = SettingRequest & { scope: Scope; common: boolean; consumes: string[] };
+  const fields = new Set(contract.fields);
+  const load = requestReader();
+
+  function requestsAt(file: string, scope: Scope, common: boolean): Request[] {
+    if (scope === "directory") return [];
+    return readRequests(file).flatMap(item => {
+      // 共用文件可服务多个插件，延续静态共用层的字段和来源过滤。
+      const consumes = common ? item.provides.filter(name => contract.isShared(name) && contract.permits(name, scope))
+        : item.provides;
+      if (!consumes.length) return [];
+      if (consumes.some(name => !contract.permits(name, scope) || contract.isSecret(name))) {
+        throw Error(item.file + "：提供了未知、未授权或凭据字段");
+      }
+      if (!fixedRoot(scope === "global" ? root : home)) throw Error(scope + "：动态设置来源需要绝对路径");
+      return [{ ...item, scope, common, consumes }];
+    });
   }
 
-  async function resolve(explicit?: Values) {
-    return resolveSync(explicit);
+  function argumentsFor(input?: Input, explicit?: Values) {
+    const selected = typeof input === "string" ? [input] : Array.isArray(input) ? input : undefined;
+    if (!selected) return { explicit: input as Values | undefined };
+    const chosen = new Set(selected);
+    if ([...chosen].some(name => !fields.has(name))) throw Error("settings：选择了未知字段");
+    if (chosen.size !== selected.length) throw Error("settings：字段选择重复");
+    return { selected: chosen, explicit };
+  }
+
+  function plan(input?: Input, explicitArg?: Values) {
+    const { selected, explicit } = argumentsFor(input, explicitArg);
+    const layers: Partial<Record<Scope, Values>> = {};
+    const sharedLayers: Partial<Record<Scope, Values>> = {};
+    const requests = new Map<string, Request[]>();
+    let hasProfile = false;
+    function take(scope: Scope, common: boolean) {
+      if (!contract.hasFields(scope, common)) return;
+      const { file } = location(scope, common);
+      const text = read(file);
+      if (text !== undefined) (common ? sharedLayers : layers)[scope] = parseLayer(file, text);
+      const found = requestsAt(file, scope, common);
+      if (found.length) requests.set(layerSource(scope, common), found);
+      if (!common && (text !== undefined || found.length)) hasProfile = true;
+    }
+    if (!shared) for (const scope of scopes) take(scope, false);
+    if (!shared && profile !== undefined && !hasProfile) throw Error("未找到指定的 profile，请先 init");
+    for (const scope of scopes) take(scope, true);
+    const stack = contract.prepare(layers, env, explicit, sharedLayers);
+    const pending = new Map<string, Request[]>();
+    if (requests.size) {
+      const wanted = new Set(selected && !contract.coupled ? selected : fields);
+      for (const { source, values } of stack.toReversed()) {
+        // 非对象整体替换；对象仍可能从更低一层补字段。
+        for (const [name, value] of Object.entries(values)) if (!object(value)) wanted.delete(name);
+        const needed = requests.get(source)?.flatMap(item => {
+          const consumes = item.consumes.filter(name => wanted.has(name));
+          return consumes.length ? [{ ...item, consumes }] : [];
+        });
+        if (needed?.length) pending.set(source, needed);
+      }
+    }
+    return { stack, selected, pending };
+  }
+
+  function describe({ file, provides, load }: Request) {
+    return { file, provides, load };
+  }
+
+  function inspect(input?: Input, explicit?: Values) {
+    const { stack, selected, pending } = plan(input, explicit);
+    return { ...contract.finish(stack, selected, pending.size > 0), requests: [...pending.values()].flat().map(describe) };
+  }
+
+  function resolveSync(input?: Input, explicit?: Values) {
+    const { stack, selected, pending } = plan(input, explicit);
+    if (pending.size) throw Error("settings：所选字段需要动态取值，请使用异步 resolve()");
+    return contract.finish(stack, selected);
+  }
+
+  function readRequest(item: Request) {
+    return load(item, async () => {
+      const { runSettingsRequest } = await import("./global.ts");
+      const output = await runSettingsRequest(item.request, root);
+      const provided = new Set(item.provides);
+      if (!object(output) || Object.keys(output).some(name => !provided.has(name))) {
+        throw Error(item.file + "：请求结果必须是只含 provides 字段的对象");
+      }
+      contract.validateDynamic(item.scope, item.common
+        ? project(output, name => contract.isShared(name) && contract.permits(name, item.scope)) : output, item.file);
+      return output;
+    });
+  }
+
+  async function resolve(input?: Input, explicit?: Values) {
+    const { stack, selected, pending } = plan(input, explicit);
+    if (!pending.size) return contract.finish(stack, selected);
+    if (!fixedRoot(root)) throw Error("JR_HOME：动态设置需要绝对的全局项目根");
+    const dynamic = new Map<string, typeof stack>();
+    const covered = new Set<string>();
+    for (const [source, items] of pending) {
+      // 同层请求不可能重复输出字段。低层只在高层没有给出完整替换值时才执行。
+      const loaded = await Promise.all(items.filter(item => item.consumes.some(name => !covered.has(name))).map(async item => {
+        const raw = await readRequest(item);
+        const consumes = new Set(item.consumes);
+        return { source: item.file, values: project(raw, name => consumes.has(name) && !covered.has(name)) };
+      }));
+      for (const { values } of loaded) {
+        for (const [name, value] of Object.entries(values)) if (!object(value)) covered.add(name);
+      }
+      dynamic.set(source, loaded);
+    }
+    return contract.finish(stack.flatMap(layer => [...(dynamic.get(layer.source) ?? []), layer]), selected);
   }
 
   return {
@@ -248,16 +347,20 @@ function settings(declaration: unknown, context: Context, shared: boolean) {
     },
     async check(scope?: Scope) {
       if (scope === undefined) {
-        await resolve();
+        const inspected = inspect();
+        if (inspected.requests.length) return { ok: false, requests: inspected.requests };
         return { ok: true };
       }
-      const { file, check, text } = selected(scope);
+      const { file, check, text, requests } = selected(scope, true);
       const values = parseLayer(file, text);
       // 单层检查报告本声明字段放错层；未发现插件的字段仍不由当前声明校验。
       check(file, shared ? project(values, contract.isShared) : values);
+      const pending = requests.filter(item => item.consumes.some(name => !Object.hasOwn(values, name) || object(values[name])));
+      if (pending.length) return { ok: false, scope, file, requests: pending.map(describe) };
       return { ok: true, scope, file };
     },
     resolve,
     resolveSync,
+    inspect,
   };
 }

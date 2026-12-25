@@ -16,11 +16,15 @@ export async function settingsPackage(version: string) {
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-settings-package-"));
   const main = join(stage.path, "index.mjs");
   const types = join(stage.path, "types");
-  await compile(root, join(root, entry), main, entry, "package");
+  await compile(root, join(root, entry), main, entry, "package", Object.keys(manifest.dependencies));
+  // 仅为接口所引用的类型生成声明。按需载入的项目执行器及调度内核是包内实现。
   await promisify(execFile)(process.execPath, [
-    tsc, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--noCheck",
+    tsc, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--noCheck", "--noResolve",
     "--module", "NodeNext", "--target", "ES2024", "--allowImportingTsExtensions",
     "--rootDir", root, "--outDir", types, entry,
+    "plugins/settings/contract.ts", "plugins/settings/schema.ts", "plugins/settings/providers.ts",
+    "plugins/settings/requests.ts",
+    "src/model.ts", "src/package-name.ts",
   ], { cwd: root, windowsHide: true });
 
   const published = {

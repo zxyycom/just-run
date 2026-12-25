@@ -3,7 +3,7 @@ import { isAbsolute, posix, resolve, sep } from "node:path";
 
 export type Limits = { characters: number; lines: number; section: number; line: number; paragraph: number };
 
-// 只估算本仓常用的行内写法。保留链接文字和行内代码，省去地址和排版标记。
+// 估算行内可见字符。保留链接文字和行内代码，省去地址和排版标记。
 function proseLength(text: string) {
   // 先去掉地址，跳过代码里的链接示例；再处理链接文字中的排版。
   const labels = text.replace(/((`+).*?\2)|!?\[([^\]]*)\]\([^)]+\)/g, "$1$3");
@@ -23,7 +23,7 @@ function measure(limit: number) {
   };
 }
 
-// 结构提示只跟随本仓正文的相对行内链接；完整链接语法和锚点由门禁判定。
+// 只跟随正文的相对行内链接；断链和锚点校验由调用方另行处理。
 function collectLinks(line: string, directory: string, links: Set<string>) {
   const prose = line.replace(/(`+).*?\1/g, "");
   for (const [, path] of prose.matchAll(/(?<!!)\[[^\]]*\]\(([^\s?#)]+)/g)) {

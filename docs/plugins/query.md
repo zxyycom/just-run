@@ -144,6 +144,6 @@ global-jr plugin info notes --path "title format"
 
 ## 在请求中查询指定项目描述
 
-将 [Declarations](../../plugins/declarations/jr.yaml) 作为依赖绑定后，调用 `$别名.describe`，输入 `{file: 清单绝对路径}`。结果包括项目身份、默认入口和 `entries` 公开入口摘要。需要详情时调用 `$别名.entry`，输入同一 `file`、公开入口 `name`，可选 `kind` 和命令子路径 `path`（字符串数组）。`documentation.status` 为 `available` 时，`entry` 是实际可读的绝对路径；`unavailable` 表示默认入口不存在或不可读，`unknown` 表示该来源没有足够信息确认。源码的默认入口是清单同目录的 `README.md`；打包或构建时，静态资源映射决定它在交付目录中的位置。未提供该资源时为 `unavailable`；生成式资源在构建后没有可确认的来源映射，以及旧制品没有映射记录时为 `unknown`。管理动作的 `project info` 对已安装依赖复用同一描述，先按别名选择实际来源和版本。发行源的远程摘要没有本机阅读入口，状态为 `unknown`。
+已有目标清单的绝对路径时，绑定 [Declarations](../../plugins/declarations/README.md)，用 `describe` 查项目、`entry` 查某个入口、`documentation` 批量定位说明。只有依赖别名时，`project info` 会先选定实际来源和版本，再返回同一项目的描述。
 
-独立命令查询返回的 `documentation` 以制品携带的入口映射为准；旧制品未携带映射时为 `unknown`，不会把资源列表中的任意 Markdown 猜成入口。查询不运行被查项目的业务模块、设置或资源生成器。
+`documentation.status` 为 `available` 时，打开 `documentation.entry`。独立命令只认制品内记录的入口映射。远程摘要没有本机阅读入口，状态为 `unknown`。

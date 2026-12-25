@@ -10,7 +10,7 @@
 global-jr install --project .
 ```
 
-开发绑定写在 `plugins` 中并标记 `dev: true`；它只影响默认交付，不影响安装、锁定、调用或导出。`dev: false` 和省略标记按普通绑定处理。顶层 `devPlugins` 不再受支持，请迁移到 `plugins` 并检查 `exports`，避免隐式公开不希望暴露的入口。
+开发用途在[绑定](../projects/manifest.md#运行依赖与作者命令)上标记。安装和按锁恢复同样处理这些依赖。
 
 无目标的 `install` 无需先解析项目命令树。它复用与声明匹配的锁，必要时补锁。有 `package.json` 就会调用 [pnpm](#pnpm-与工作区)，即使没有 `package` 绑定。查询和执行命令不会隐式安装。
 

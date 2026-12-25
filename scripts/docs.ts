@@ -1,7 +1,8 @@
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
+import { isStringArray, object, type Context, type Json } from "../packages/runtime/core/model.ts";
 import type { ReviewResult } from "../plugins/document-review/review.ts";
 import type { Documentation } from "../plugins/declarations/documentation.ts";
-import { join, relative, resolve, sep } from "node:path";
-import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
 
 // 使用磁盘上的工作树，沿用 Vibe Check 对 dist、node_modules、vendor 等目录的排除。
 const markdown = "*.{[mM][dD],[mM][aA][rR][kK][dD][oO][wW][nN]}";
@@ -43,12 +44,14 @@ function reportLength(group: string, pages: ReviewResult["pages"], log: (line: s
   }
 }
 
-type Context = { get(value: unknown): Promise<unknown>; call(callback: unknown, input: unknown): Promise<unknown> };
-
 // 这些选择是 JR 仓库的维护策略，不属于通用审阅动作。
-export async function run(input: { project: unknown; review: unknown; describe: unknown }, ctx: Context) {
-  const command = await ctx.get(input.project) as { file: string; args: string[] };
-  const projectRoot = resolve(command.file, "..");
+export async function run(input: Json, ctx: Context) {
+  if (!object(input)) throw new Error("文档审阅需要项目和回调");
+  const command = await ctx.get(input.project);
+  if (!object(command) || typeof command.file !== "string" || !isAbsolute(command.file) || !isStringArray(command.args)) {
+    throw new Error("文档审阅需要清单绝对路径和作者命令参数");
+  }
+  const projectRoot = dirname(command.file);
   const args = command.args;
   const projectIndex = args.indexOf("--project");
   if (projectIndex >= 0 && (args.length !== 2 || projectIndex !== 0)) throw new Error("用法：docs [文件...] 或 docs --project <项目目录或 jr.yaml>");
@@ -74,8 +77,8 @@ export async function run(input: { project: unknown; review: unknown; describe: 
     return logLines.join("\n") + "\n";
   }
   const manifest = selectedProject && (selectedProject.endsWith(".yaml") ? selectedProject : join(selectedProject, "jr.yaml"));
-  const scope = manifest ? resolve(manifest, "..") : projectRoot;
-  const prefix = manifest ? display(scope) : "";
+  const prefix = manifest ? display(dirname(manifest)) : "";
+  if (prefix === ".." || prefix.startsWith("../") || isAbsolute(prefix)) throw new Error("项目不在仓库审阅范围：" + manifest);
   const pages = files.filter(file => !managed.test(file) && (!prefix || file.startsWith(prefix + "/")))
     .map(file => join(projectRoot, file));
   const manifests = manifest ? [manifest] : [
@@ -84,6 +87,7 @@ export async function run(input: { project: unknown; review: unknown; describe: 
       .map(file => join(projectRoot, file)),
   ];
   const docs = await ctx.call(input.describe, { files: manifests }) as Documentation[];
+  if (!Array.isArray(docs) || docs.length !== manifests.length) throw new Error("项目清单与阅读入口数量不一致");
   const roots = manifest ? [] : entries.map(file => join(projectRoot, file));
   for (const doc of docs) {
     if (doc.status === "available") roots.push(doc.entry);

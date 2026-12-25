@@ -57,10 +57,12 @@ assert.equal(managerManifest.version, installedManifest.version);
 const sharedFile = join(installRoot, "plugins/tool-actions.mjs");
 console.log("随版共享动作模块字节数：", (await readFile(sharedFile)).length, "；JR 入口字节数：", (await readFile(cli)).length);
 await rename(feed, join(base, "offline-feed"));
-// 此后不再执行构建目录中的文件。两个提供方只来自本次安装。
+// 此后命令和动作均来自安装目录。
+const declarations = join(installRoot, "plugins/declarations/jr.yaml");
 await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: {
   make: join(installRoot, "plugins/build/jr.yaml"),
   manage: join(installRoot, "plugins/just-run/project/jr.yaml"),
+  query: declarations,
 }, exports: { actions: { pipeline: { module: "./pipeline.mjs", callbacks: { "/build": {}, "/add": {}, "/list": {} } } } } }));
 await writeFile(join(tool, "pipeline.mjs"), `import { appendFile } from "node:fs/promises";
 export default async (input, ctx) => {
@@ -99,6 +101,15 @@ async function action(name: string, input: unknown, entry = cli) {
   assert(Array.isArray(rows) && rows.length === 1 && object(rows[0]));
   return rows[0].result;
 }
+const self = await action("query.describe", { file: declarations });
+assert.partialDeepStrictEqual(self, { name: "declarations", version: installedManifest.version,
+  documentation: { status: "available", entry: join(dirname(declarations), "README.md") } });
+assert(object(self) && object(self.documentation) && typeof self.documentation.entry === "string");
+await access(self.documentation.entry);
+assert.deepEqual(await action("query.documentation", { files: [declarations, join(author, "jr.yaml")] }),
+  [self.documentation, { status: "unavailable" }]);
+assert.partialDeepStrictEqual(await action("query.entry", { file: declarations, name: "describe" }),
+  { name: "describe", kind: "action", readOnly: true });
 const info = await action("manage.pluginInfo", { project: tool, alias: "make", name: "build", kind: "action" });
 assert.partialDeepStrictEqual(info, {
   alias: "make", kind: "action", name: "make.build", project: "jr-builder", version: installedManifest.version,

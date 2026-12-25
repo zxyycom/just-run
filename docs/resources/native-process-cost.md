@@ -1,17 +1,19 @@
 # 媒体插件进程复用：复验方法和成本样本
 
 [选择进程寿命](../plugins/native-processes.md)后，先按[媒体输入与进程寿命](../testing/integrations.md#媒体输入与进程寿命)验证排队、失联和借用保活。
-要比较启动次数与开销，在 JR 源码根目录运行 `bun run just-run measure-native-process`，默认测 3 次。
+要比较启动次数与开销，按[源码准备](../development/guide.md#从本仓运行)恢复依赖，再准备外部工具。
 
-请求使用[开发探针](../../plugins/extensions/development-probes/README.md#直接使用源码函数)创建独立工作区。运行前准备：
+- 在 `PATH` 提供 FFmpeg、ffprobe 和 Python。Windows 使用 `python` 和 PowerShell，其他平台使用 `python3` 和 `ps`。
+- 按[各插件说明](../../plugins/README.md#可选项目)在上述解释器中备齐四个插件所需的库。要使用虚拟环境，把它的可执行文件目录放在 `PATH` 最前面。
 
-- 在 `PATH` 提供 FFmpeg、ffprobe、Python 和采样用的 `ps`。Windows 使用 `python` 和 PowerShell，其他平台使用 `python3` 和 `ps`。
-- 按[各插件说明](../../plugins/README.md#可选项目)在默认解释器中备齐四个插件所需的库。子进程不读取 JR 用户设置，也不继承 `*_KIT_PYTHON` 和 `PYTHONPATH`。
+在 JR 源码根目录运行 `bun run just-run measure-native-process`，[默认请求](../../requests/measure-native-process.yaml)每种模式测 3 次，报告在 `stdout`。
+[开发探针](../../plugins/extensions/development-probes/README.md#在独立子进程中运行测量)为场景创建独立工作区，子进程不继承 JR 用户设置、`*_KIT_PYTHON` 或 `PYTHONPATH`。
 
-要改变次数，把 `run: {$nativeBench.media: {count: 5}}` 保存为根目录的请求文件，用 `bun run just-run run <请求文件>` 执行。
-`count` 为不小于 2 的整数；从动作结果的 `stdout` 读取报告。
+要改变次数，把 `run: {$nativeBench.media: {count: 5}}` 通过标准输入交给 `bun run just-run run -`，从首项的 `result.stdout` 读报告。
+`count` 为不小于 2 的安全整数。整组共用 180 秒时限，增加次数前先核对默认样本的总用时。
 
-脚本用合成的 0.3 秒音视频、两像素 PPM 和 2×2 热图，分别通过 Runtime 查轨、交替取帧、交替取色和绘图。先对照业务值、成品字节与进程启动次数，再读首调、后续中位数和总耗时。额外样本在插件边界核对错误消息、标准错误及退出码，不计入耗时。
+脚本用合成的 0.3 秒音视频、两像素 PPM 和 2×2 热图，分别通过 Runtime 查轨、交替取帧、交替取色和绘图。
+先对照业务值、成品字节与进程启动次数，再读首调、后续中位数和总耗时。额外样本在插件边界核对错误消息、标准错误及退出码，不计入耗时。
 
 ## 工作量
 
@@ -38,4 +40,6 @@ Windows、Node 24.20.0、Python 3.12（绘图用 3.13 虚拟环境）的一轮 N
 | image.measure | 1100 / 4210 → 1125 / 4289 | 610 → 548 | 594 → 3.48 | 2962 → 561 | 21.3 |
 | plot | 1090 / 2240 → 1115 / 2319 | 5280 → 3357 | 3022 → 179 | 18174 → 4101 | 78.0 |
 
-观察到四组直接启动均为 5 → 1。小图频繁取色的收益最明确。批量绘图需要为库和图形对象留出内存；这组短样本不能证明长期内存稳定。音视频仍需外部工具，长片和并发吞吐未在这组数据中验证。单次先跑，系统缓存、字体缓存和并行负载会影响时延；这些读数用于选择路线，不设机器耗时门槛。
+观察到四组直接启动均为 5 → 1。小图频繁取色的收益最明确。批量绘图需要为库和图形对象留出内存；这组短样本不能证明长期内存稳定。
+音视频仍需外部工具，长片和并发吞吐未在这组数据中验证。
+单次先跑，系统缓存、字体缓存和并行负载会影响时延；这些读数用于选择路线，不设机器耗时门槛。

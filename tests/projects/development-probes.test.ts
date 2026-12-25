@@ -1,15 +1,67 @@
 import assert from "node:assert/strict";
 import { cp, rename, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { object, type Json } from "../../plugins/contracts/model.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { measureRuns, withWorkspace } from "../../plugins/extensions/development-probes/index.ts";
+import { runScenario } from "../../plugins/extensions/development-probes/process.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { buildAuthor } from "../../plugins/build/author.ts";
 import { loadProject } from "../../plugins/project/loader.ts";
+import { listen } from "../support/loopback.ts";
 import { projectWorkspace } from "../support/workspace.ts";
+
+test("场景只带入指定参数和隔离环境，返回输出时工作区已回收", async t => {
+  const { put } = await projectWorkspace(t);
+  const file = await put("sample.mjs", `
+    import { homedir, tmpdir } from "node:os";
+    import { realpathSync } from "node:fs";
+    import { dirname } from "node:path";
+    import assert from "node:assert/strict";
+    const cwd = process.cwd();
+    for (const path of [homedir(), tmpdir(), process.env.JR_HOME]) assert.equal(realpathSync(dirname(path)), realpathSync(cwd));
+    assert.equal(process.env.JR_INVOKED_AS, undefined);
+    console.log(JSON.stringify([cwd, process.argv.slice(2)]));
+    console.error("diagnostic");
+  `);
+  const previous = process.env.JR_INVOKED_AS;
+  process.env.JR_INVOKED_AS = "parent";
+  t.after(() => {
+    if (previous === undefined) delete process.env.JR_INVOKED_AS;
+    else process.env.JR_INVOKED_AS = previous;
+  });
+  const args = ["--input", "独立 参数"];
+  const { stdout, stderr } = await runScenario(file, args);
+  const [cwd, received] = JSON.parse(stdout);
+  assert.deepEqual(received, args);
+  assert.match(stderr, /diagnostic/);
+  await assert.rejects(stat(cwd), { code: "ENOENT" });
+});
+
+test("取消运行中的场景，清理工作区后再传递取消原因", { timeout: 10_000 }, async t => {
+  const { put } = await projectWorkspace(t);
+  const controller = new AbortController();
+  const reason = new Error("stop scenario");
+  // 子进程主动报告工作目录，避免按固定延时猜测启动时刻。
+  let directory = "";
+  await using server = createServer(socket => {
+    socket.setEncoding("utf8");
+    socket.on("data", chunk => { directory += chunk; });
+    socket.on("end", () => controller.abort(reason));
+  });
+  const address = await listen(server);
+  const file = await put("waiting.mjs", `
+    import { connect } from "node:net";
+    connect(Number(process.argv[2]), "127.0.0.1").end(process.cwd());
+    setTimeout(() => process.exit(1), 15_000);
+  `);
+  await assert.rejects(runScenario(file, [address.split(":")[1]], controller.signal), error => error === reason);
+  assert(isAbsolute(directory));
+  await assert.rejects(stat(directory), { code: "ENOENT" });
+});
 
 test("独立构建的 probes 交给另一个 JR 项目调用", async t => {
   const { file, put } = await projectWorkspace(t);

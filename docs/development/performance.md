@@ -2,41 +2,42 @@
 
 [文档导航](../document-navigation.md) · [复跑入口](guide.md#维护与复跑) · [性能分析与优化](../../.agents/skills/performance-optimization/SKILL.md)
 
-按[源码准备](guide.md#从本仓运行)恢复依赖，在仓库根目录运行：
-
-```sh
-bun run just-run measure-runtime
-bun run just-run measure-execution
-bun run just-run measure-service
-```
-
-每个场景在隔离子进程中运行。按任务 `id` 读取 `result.stdout`，子进程失败时请求也失败。
-只测系统采样时，把 `run: {$serviceBench.monitor: {}}` 保存为根目录的请求文件，用 `bun run just-run run <请求文件>` 执行。
-按[项目决策](../records/decisions/261219-analyze-cost-before-tuning.md)先对齐结果、次序和副作用，再比较工作量。
-
-运行库交接使用仓库的视频示例。服务测量需要 System Monitor 源码，在本机回环地址启动临时服务。
-媒体测量另见[原生进程测量准备](../resources/native-process-cost.md)。
-
+按[源码准备](guide.md#从本仓运行)恢复依赖，在仓库根目录选择命令。
 根清单用 `dev: true` 绑定测量项目，默认发行版不含这些入口。
-启动测量使用 JR 回调；其余四个领域通过各自的 pnpm 工作区恢复测量子包，复用[探针的 Node 入口](../../plugins/extensions/development-probes/README.md#直接使用源码函数)。
+启动测量使用 JR 回调；其余场景从各领域的 pnpm 工作区加载[子进程探针](../../plugins/extensions/development-probes/README.md#在独立子进程中运行测量)。
+
+| 想测什么 | 命令 | 从哪里读结果 |
+| --- | --- | --- |
+| [启动自检](../../requests/measure-startup.yaml) | `bun run just-run measure-startup` | 毫秒摘要 |
+| [运行库入口与交接](../../requests/measure-runtime.yaml) | `bun run just-run measure-runtime` | 按任务 `id` 找 `entrypoints` 和 `handoff`，读 `result.stdout` |
+| [额度争用](../../requests/measure-execution.yaml) | `bun run just-run measure-execution` | `stdout` |
+| [保存与系统采样](../../requests/measure-service.yaml) | `bun run just-run measure-service` | 按任务 `id` 找 `persistence` 和 `monitor`，读 `result.stdout` |
+| [媒体进程复用](../resources/native-process-cost.md) | `bun run just-run measure-native-process` | `stdout`；需另备媒体工具 |
+
+按[项目决策](../records/decisions/261219-analyze-cost-before-tuning.md)先对齐结果、次序和副作用，再比较工作量。
+各场景用独立临时工作区启动子进程，非零退出会使请求失败。交接测量的服务诊断另见与 `stdout` 同级的 `stderr`。
+
+只测系统采样时，把 `run: {$serviceBench.monitor: {}}` 通过标准输入交给 `bun run just-run run -`，读首项的 `result.stdout`。
+
+采样用 System Monitor 源码、临时宿主和父子进程通信。两组都应在同一批内重连并读到更新的样本，只有 `watch` 组产生进度报告。
 
 ## 入口与重复调用
 
-- `bun run measure:startup` 在三个独立临时目录中各启动一次源码入口，核对 `global-jr check` 成功。
-  [测量请求](../../requests/measure-startup.yaml)用[开发探针](../../plugins/extensions/development-probes/README.md)计时，包含回调、工作区准备、进程启动和清理。单位为毫秒。
-
-- [运行库入口测量](../../requests/measure-runtime.yaml)中的 `runtimeBench.entrypoints` 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。
+- **启动**：在三个独立临时目录中各启动一次源码入口，核对 `global-jr check` 成功。
+  [开发探针](../../plugins/extensions/development-probes/README.md)计入回调、工作区准备、进程启动和清理。
+- **运行库入口**：`runtimeBench.entrypoints` 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。
   - 读 `environments`、`declarations`、`reads`、`schedulers` 和 `connections`，分别定位环境创建、清单展开、文档读取、调度器创建和连接。
   - 调用次数只说明工作量，行为另用[定向加载](../testing/runtime.md#项目与常驻应用)核对。
-- [`node tests/service/embed-runtime.integration.ts --cost`](../../tests/service/embed-runtime.integration.ts) 在[包外消费](../testing/runtime.md#打包和消费-node-库)基础上测导入、准备、首调和重复调用。注意 `firstMs` 用毫秒，`stableUs` 用微秒；区分稳态堆、RSS 和关闭后的堆。需 pnpm 11.9.0 和 Bun。
+- **包外对照**：[`node tests/service/embed-runtime.integration.ts --cost`](../../tests/service/embed-runtime.integration.ts) 在[包外消费](../testing/runtime.md#打包和消费-node-库)基础上测导入、准备、首调和重复调用。需 pnpm 11.9.0 和 Bun。
+  注意 `firstMs` 用毫秒，`stableUs` 用微秒；区分稳态堆、RSS 和关闭后的堆。
 
 ## 准入与保存成本
 
-- **争用**：[执行测量请求](../../requests/measure-execution.yaml)中的 `executionBench.contention` 对照 64 和 256 项的重试与排队。[日常测试](../../tests/scheduling/quota-usage.test.ts)只用 32 个排队项检查登记、顺序和候选检查量。
+- **争用**：`executionBench.contention` 对照 64 和 256 项的重试与排队。[日常测试](../../tests/scheduling/quota-usage.test.ts)只用 32 个排队项检查登记、顺序和候选检查量。
   - 先核对获配顺序、`grants` 与最终占用，再读 `attempts`、`checksIncludingInitial`。
   - `checksIncludingInitial` 包含初次派发；[内核队列样本](../../vendor/scheduler-core/workflows/README.md#组合与等待)的 `checks` 从初次取票后起算，两者不能直接相减。
-- **保存**：[服务测量请求](../../requests/measure-service.yaml)中的 `serviceBench.persistence` 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。
-  - 稳态比较 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时取中位数，`reopenMs` 是单次重开。
+- **保存**：`serviceBench.persistence` 对同一串保存输入比较 64 行与 512 行历史。先核对重开后的内容。
+  - 对比 16 次更新的 `fullBytes` 与 `deltaBytes`，含初始和关闭快照的总量看 `fullTotal` 与 `deltaTotal`。编码和保存耗时跳过前 3 次更新后取中位数，`reopenMs` 是单次重开。
   - 减少写入不等于省去宿主构造和比较完整快照的成本，实际外发与恢复另见[宿主验收](../testing/scheduling.md#验证保存和恢复)。
 
 ### 用小输入区分重复工作
@@ -45,7 +46,8 @@ bun run just-run measure-service
 
 若任务已经清理或等待者已经退出，按[生命周期对照](../records/investigations/261223-check-scheduling-lifetimes.md)分别检查重开前的落盘状态、清理实际访问的回执和在途工作仍持有的回调。只看重开后的任务数，会漏掉恢复时才清除的旧池和没有出现在任务表中的引用。
 
-[同池对照](../../plugins/execution/benchmarks/contention.ts)先占满唯一一份 GPU，等所有动作都尝试后再归还。两组都应每人获配一次，最终占用归零。立即尝试组用 `attempts − grants` 计等待后的重试次数；排队组用 `attempts` 计登记次数。内核的候选检查另看 `checksIncludingInitial`。
+[同池对照](../../plugins/execution/benchmarks/contention.ts)先占满唯一一份 GPU，等所有动作都尝试后再归还。两组都应每人获配一次，最终占用归零。
+立即尝试组用 `attempts − grants` 计等待后的重试次数；排队组用 `attempts` 计登记次数。内核的候选检查另看 `checksIncludingInitial`。
 
 ```sh
 node --input-type=module -e 'import { contention } from "./plugins/execution/benchmarks/contention.ts";
@@ -54,8 +56,11 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 
 以下对照需要另行计数，插桩位置见[历史样本](#复核历史样本)：
 
-- **互等登记**：每组用独立的 CPU、GPU 池。A 持 GPU 等 CPU，B 反向，C 能自行归还第二份 GPU。把无关的磁盘票改为常驻，B 仍能登记；改为让 C 常驻，B 才因互等被拒。单独计[登记判断](../../vendor/scheduler-core/src/queue.ts)访问的持有者数和复制的池数，`admissionChecks` 不含这段工作。
-- **重试通知**：取 n 个池，每池余量 n。n 份待接回的申请都要每池 1 份。首个动作尝试每池增 1，其余 n − 1 人在同一修订各试一池。分开计候选检查、[生成依据](../../vendor/scheduler-core/docs/resources/state.md#等待立即调整的重试机会)时读取的净增池项、JR 登记和最后一人退出时拆除的成员。另对照无关池降额，区分内核超限检查、JR 匹配的键和实际唤醒次数。
+- **互等登记**：每组用独立的 CPU、GPU 池。A 持 GPU 等 CPU，B 反向，C 能自行归还第二份 GPU。把无关的磁盘票改为常驻，B 仍能登记；改为让 C 常驻，B 才因互等被拒。
+  单独计[登记判断](../../vendor/scheduler-core/src/queue.ts)访问的持有者数和复制的池数，`admissionChecks` 不含这段工作。
+- **重试通知**：取 n 个池，每池余量 n。n 份待接回的申请都要每池 1 份。首个动作尝试每池增 1，其余 n − 1 人在同一修订各试一池。
+  分开计候选检查、[生成依据](../../vendor/scheduler-core/docs/resources/state.md#等待立即调整的重试机会)时读取的净增池项、JR 登记和最后一人退出时拆除的成员。
+  另对照无关池降额，区分内核超限检查、JR 匹配的键和实际唤醒次数。
 - **增量恢复**：交替暂停和恢复同一空闲池，固定终态，只改变增量条数。分别计[每条增量](../../plugins/service/state/snapshot.ts)读取的旧行引用和[重建内核](../../vendor/scheduler-core/src/state.ts)的次数。重开后按原票归还，核对补位顺序与候选检查。
 
 ### 何时重查调度策略
@@ -73,7 +78,8 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 
 **共享许可**：A、B 共用以 W 开头的按需工作链。反复暂停、恢复 A，对照 B 始终放行与始终暂停。分别计[许可传播](../../vendor/scheduler-core/docs/resources/relations.md#保存恢复与成本)求值的位置数和实际读取的边数。另加 B → X，在 X → W 和 W → X 间反复换向，单独计改图和恢复时维护层号的成本。
 
-**内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。
+**内核现有样本**：在内核目录运行 [`node workflows/bulk.ts`](../../vendor/scheduler-core/workflows/README.md#组合与等待)。给 32 个目标各增加一个观察对象，每项原有 64 个。
+比较整列替换和差异编辑的输入引用数 `refs`、增量字节 `bytes`。两种写法都只提交一次；这些读数不衡量复制、验环或修复队序的耗时。
 
 **另做宿主成本对照时**，参照[执行控制测试](../../tests/scheduling/host-executions.test.ts)准备两个相同的隔离环境，暂停资源池并等全部任务入队。
 
@@ -106,9 +112,11 @@ git show ba64bf7:changes/reduce-scheduling-rework/resources/measurements.md
 
 ## 测量交接与绑定成本
 
-在仓库根执行 `node plugins/launcher/main.ts run requests/measure-runtime.yaml`，其中 `runtimeBench.handoff` 测量交接。同一个[宽度判断函数](../../examples/video-size/tools/check.mjs)分别调用本地函数、原生命令和临时回环服务。每条路径各执行 3 次，核对提供方收到的字符串数组、等于下限、低于下限和无效宽度的结果。无需视频文件或 `ffprobe`。
+`measure-runtime` 中的 `runtimeBench.handoff` 用同一个[宽度判断函数](../../examples/video-size/tools/check.mjs)分别调用本地函数、原生命令和临时回环服务。
+每条路径各执行 3 次，核对提供方收到的字符串数组，以及等于下限、低于下限和无效宽度时的结果。无需视频文件或 `ffprobe`。
 
-自建请求 `run: {$runtimeBench.handoff: {cost: true}}` 并用 `node plugins/launcher/main.ts run <请求文件>` 运行，追加以下对照。保存运行环境和输出，按各组的预热、样本数、P50、P95 和范围比较；吞吐按计时段串行换算。
+要追加以下对照，把 `run: {$runtimeBench.handoff: {cost: true}}` 通过标准输入交给 `bun run just-run run -`。
+保存运行环境和输出，按各组的预热、样本数、P50、P95 和范围比较；吞吐按计时段串行换算。
 
 | 对照 | 如何读数 |
 | --- | --- |

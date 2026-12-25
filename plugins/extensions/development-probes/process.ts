@@ -9,13 +9,16 @@ export async function runScenario(file: string, args: string[] = [], signal?: Ab
   if (!isAbsolute(file)) throw new Error("file：需要场景入口的绝对路径");
   return withWorkspace(async ({ directory, env }) => {
     signal?.throwIfAborted();
-    const child = promisify(execFile)(process.execPath, ["--", file, ...args], {
+    const result = promisify(execFile)(process.execPath, ["--", file, ...args], {
       cwd: directory, windowsHide: true, killSignal: "SIGKILL", timeout: 180_000, maxBuffer: 8 * 1024 * 1024,
       env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env },
     });
     // 不让取消早于子进程退出完成，否则工作区可能在子进程仍写入时被回收。
-    using abort = signal && addAbortListener(signal, () => { child.child.kill("SIGKILL"); });
-    const { stdout, stderr } = await child;
-    return { stdout, stderr };
+    using abort = signal && addAbortListener(signal, () => { result.child.kill("SIGKILL"); });
+    try {
+      return await result;
+    } finally {
+      signal?.throwIfAborted();
+    }
   });
 }

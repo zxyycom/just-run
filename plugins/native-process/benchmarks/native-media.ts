@@ -1,4 +1,4 @@
-// node plugins/native-process/benchmarks/native-media.ts [次数]；用同一合成样本核对输出后再读耗时。
+// bun run just-run measure-native-process；通过测量动作隔离用户设置，用同一合成样本核对输出后再读耗时。
 import assert from "node:assert/strict";
 import { ChildProcess, execFileSync } from "node:child_process";
 import { channel } from "node:diagnostics_channel";

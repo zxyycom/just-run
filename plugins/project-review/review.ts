@@ -50,25 +50,100 @@ async function location(path: string) {
   }
 }
 
-// 只核对本项目的包声明，不借用上级工作区的安装结果。
-async function packageScope(root: string) {
-  const file = join(root, "package.json");
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// 只接受普通路径段。条件、模式、URL 转义和路径归一化都不在精确比较的范围内。
+function exactPath(path: string) {
+  return path.startsWith("./") && path.slice(2).split("/").every(part =>
+    /^[\w.~@+-]+$/.test(part) && part !== "." && part !== ".." && part.toLowerCase() !== "node_modules");
+}
+
+function exactExports(value: unknown) {
+  const entries = typeof value === "string" ? { ".": value } : value;
+  if (!record(entries)) return;
+  const paths = new Map<string, string>();
+  for (const [key, target] of Object.entries(entries)) {
+    if (key !== "." && !exactPath(key)) return;
+    if (typeof target !== "string" || !exactPath(target)) return;
+    paths.set(key, target);
+  }
+  return paths;
+}
+
+async function readPackage(dir: string) {
+  const file = join(dir, "package.json");
   const text = await readFile(file, "utf8").catch(missing);
   if (text === undefined) return;
   let manifest: unknown;
   try { manifest = JSON.parse(text); }
   catch { throw new Error(file + "：无法解析包清单 JSON"); }
-  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error(file + "：需要包清单对象");
+  if (!record(manifest)) throw new Error(file + "：需要包清单对象");
+  const paths = exactExports(manifest.exports);
+  let files: Promise<Set<string>> | undefined;
+  return {
+    manifest, paths,
+    publicFiles() {
+      if (paths) return files ??= resolveTargets(dir, paths);
+    },
+  };
+}
+
+// 相对导入比较实际文件，避免把经目录链接公开的文件误判为内部实现。
+async function resolveTargets(dir: string, paths: Map<string, string>) {
+  const files = new Set<string>();
+  for (const path of new Set(paths.values())) {
+    const actual = await realpath(join(dir, path)).catch(missing);
+    if (actual) files.add(actual);
+  }
+  return files;
+}
+
+// 同一轮审阅复用清单和缺失结果。外部清单不可用时不能越过它借用上级包的导出。
+function packageReader(root: string) {
+  const cache = new Map<string, ReturnType<typeof readPackage>>();
+  function read(dir: string) {
+    let result = cache.get(dir);
+    if (!result) {
+      result = readPackage(dir);
+      cache.set(dir, result);
+    }
+    return result;
+  }
+  async function externalFiles(target: string) {
+    for (let dir = dirname(target); !inside(dir, root); dir = dirname(dir)) {
+      const pkg = await read(dir);
+      if (pkg) return pkg.publicFiles();
+      if (dirname(dir) === dir) break;
+    }
+  }
+  return { read, externalFiles };
+}
+
+// 只核对本项目的包声明，不借用上级工作区的安装结果。
+async function packageScope(root: string, packages: ReturnType<typeof packageReader>) {
+  const own = await packages.read(root);
+  if (!own) return;
+  const { manifest } = own;
+  const file = join(root, "package.json");
   const runtime = new Set<string>();
   const dev = new Set<string>();
   for (const key of ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"]) {
-    const group: unknown = Reflect.get(manifest, key);
+    const group = manifest[key];
     if (group === undefined) continue;
-    if (!group || typeof group !== "object" || Array.isArray(group)) throw new Error(file + "：" + key + " 需要对象");
+    if (!record(group)) throw new Error(file + "：" + key + " 需要对象");
     for (const name of Object.keys(group)) (key === "devDependencies" ? dev : runtime).add(name);
   }
-  return (name: string, phase: Phase) => ("name" in manifest && manifest.name === name && "exports" in manifest)
-    || runtime.has(name) || (phase !== "runtime" && dev.has(name));
+  const self = "exports" in manifest ? manifest.name : undefined;
+  return {
+    declares: (name: string, phase: Phase) => self === name || runtime.has(name) || (phase !== "runtime" && dev.has(name)),
+    async exportsFor(name: string) {
+      if (name === self) return own.paths;
+      const dep = await packages.read(join(root, "node_modules", name)).catch(() => undefined);
+      return dep?.paths;
+    },
+  };
 }
 
 export async function review(input: { project: unknown; references: unknown; imports?: unknown }, ctx: Context) {
@@ -78,25 +153,37 @@ export async function review(input: { project: unknown; references: unknown; imp
   const outside: { from: string; target: string; phase: Phase }[] = [];
   const undeclared: { from: string; package: string; phase: Phase }[] = [];
   const unknown: Analysis["unknown"] = [];
+  const internal: { from: string; target: string; phase: Phase }[] = [];
+  const unexported: { from: string; spec: string; phase: Phase }[] = [];
   const entries = new Set<string>();
   const byPhase = { runtime: new Set<string>(), build: new Set<string>(), dev: new Set<string>() };
+  const packages = packageReader(root);
   const unverified = new Set<string>();
-  let scope: ReturnType<typeof packageScope> | undefined;
-  async function checkPackage(from: string, spec: string, phase: Phase) {
-    // 未解析到文件不等于 npm 包。别名、URL 和其他协议没有可靠的包名。
-    const name = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*(?=\/|$)/.exec(spec)?.[0];
-    const declares = name && await (scope ??= packageScope(root));
-    if (declares) {
-      if (!declares(name, phase)) undeclared.push({ from, package: name, phase });
-      return;
-    }
-    // 不确定项没有阶段，共享模块不应按到达它的阶段重复提示。
-    const key = JSON.stringify([from, name]);
+  function unverifiedImport(file: string, reason: string) {
+    const key = JSON.stringify([file, reason]);
     if (unverified.has(key)) return;
     unverified.add(key);
-    const reason = name ? "项目缺少 package.json，无法核对：" + name : "无法从导入说明符确定包名";
-    unknown.push({ file: from, reason });
+    unknown.push({ file, reason });
   }
+
+  let scope: ReturnType<typeof packageScope> | undefined;
+  async function checkPackage(from: string, spec: string, phase: Phase, checkExports = false) {
+    // 未解析到文件不等于 npm 包。别名、URL 和其他协议没有可靠的包名。
+    const name = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*(?=\/|$)/.exec(spec)?.[0];
+    if (!name) return unverifiedImport(from, "无法从导入说明符确定包名");
+    const project = await (scope ??= packageScope(root, packages));
+    if (!project) return unverifiedImport(from, "项目缺少 package.json，无法核对：" + name);
+    if (!project.declares(name, phase)) {
+      undeclared.push({ from, package: name, phase });
+      return;
+    }
+    if (!checkExports || spec === name) return;
+    const key = "." + spec.slice(name.length);
+    const paths = exactPath(key) ? await project.exportsFor(name) : undefined;
+    if (!paths) unverifiedImport(from, "无法核对包导出：" + spec);
+    else if (!paths.has(key)) unexported.push({ from, spec, phase });
+  }
+
   for (const { field, path, kind, phase } of references) {
     if (kind === "package") {
       await checkPackage(field, path, phase);
@@ -123,13 +210,20 @@ export async function review(input: { project: unknown; references: unknown; imp
       const queue = byPhase[phase];
       for (const from of queue) {
         for (const edge of graph.get(from) ?? []) {
-          if (edge.to === undefined) await checkPackage(from, edge.spec, phase);
+          if (edge.to === undefined) await checkPackage(from, edge.spec, phase, true);
           else if (!isAbsolute(edge.to)) throw new Error(from + "：导入目标需要绝对路径");
           else if (inside(root, edge.to)) queue.add(edge.to);
-          else outside.push({ from, target: edge.to, phase });
+          else {
+            outside.push({ from, target: edge.to, phase });
+            if (/^\.{1,2}[/\\]/.test(edge.spec)) {
+              const files = await packages.externalFiles(edge.to).catch(() => undefined);
+              if (!files) unverifiedImport(from, "无法核对目标包导出：" + edge.to);
+              else if (!files.has(edge.to)) internal.push({ from, target: edge.to, phase });
+            }
+          }
         }
       }
     }
   }
-  return { file, analyzed: analyze, outside, undeclared, unknown };
+  return { file, analyzed: analyze, outside, undeclared, internal, unexported, unknown };
 }

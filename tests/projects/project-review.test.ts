@@ -14,8 +14,11 @@ async function fixture(t: TestContext) {
     const result = await authorCommand(entry, "boundaries", [file("tool"), ...args]);
     assert(result && typeof result === "object" && "outside" in result && Array.isArray(result.outside)
       && "undeclared" in result && Array.isArray(result.undeclared)
+      && "internal" in result && Array.isArray(result.internal)
+      && "unexported" in result && Array.isArray(result.unexported)
       && "unknown" in result && Array.isArray(result.unknown));
-    return { ...result, outside: result.outside, undeclared: result.undeclared, unknown: result.unknown };
+    return { ...result, outside: result.outside, undeclared: result.undeclared,
+      internal: result.internal, unexported: result.unexported, unknown: result.unknown };
   }
   return { file, put, manifest, check };
 }
@@ -66,7 +69,12 @@ test("共享循环按阶段追踪到实际导入者，越界后不把外部包�
   assert.partialDeepStrictEqual(result, { analyzed: true });
   assert.deepEqual(new Set(result.outside), new Set(["runtime", "build", "dev"].map(phase => ({ from: lib, target, phase }))));
   assert.deepEqual(result.undeclared, [{ from: lib, package: "tester", phase: "runtime" }]);
-  assert.deepEqual(result.unknown.map(item => item.file), [lib]);
+  assert.deepEqual(new Set(result.unknown), new Set([
+    { file: lib, reason: "无法确定动态加载或读取源码" },
+    { file: lib, reason: "无法核对包导出：@scope/pkg/sub" },
+    { file: lib, reason: "无法核对目标包导出：" + target },
+  ]));
+  assert.equal(result.unknown.length, 3);
 });
 
 test("包内别名不是 npm 包名", async t => {
@@ -132,9 +140,62 @@ test("请求直接指定清单必须用绝对路径，传入导入回调即启�
   const main = await put("tool/main.ts", 'import "absent/sub";');
   await put("tool/package.json", {});
   await run(manifest);
-  assert.deepEqual(await authorCommand(project, "boundaries", []), { file: manifest, analyzed: false, outside: [], undeclared: [], unknown: [] });
+  assert.deepEqual(await authorCommand(project, "boundaries", []), { file: manifest, analyzed: false, outside: [], undeclared: [], internal: [], unexported: [], unknown: [] });
   await run(manifest, { "$builder.imports": {} });
   assert.partialDeepStrictEqual(await authorCommand(project, "boundaries", []), {
     file: manifest, analyzed: true, undeclared: [{ from: main, package: "absent", phase: "runtime" }],
   });
+});
+
+test("相对导入按目标文件核对公开别名，证据不足仍保留目录外记录", async t => {
+  const { put, check, file } = await fixture(t);
+  await put("tool/jr.yaml", { plugins: { local: "./main.ts" } });
+  const main = await put("tool/main.ts", `
+    import "../other/src/public.js";
+    import "../other/private.js";
+    import "../other/nested/private.js";
+  `);
+  await put("other/package.json", { exports: { "./api": "./alias/public.js" } });
+  const publicFile = await put("other/src/public.js", "");
+  await symlink(file("other/src"), file("other/alias"), "junction");
+  const privateFile = await put("other/private.js", "");
+  await put("other/nested/package.json", { exports: { import: "./private.js" } });
+  const nested = await put("other/nested/private.js", "");
+  const result = await check("--imports");
+  assert.deepEqual(new Set(result.outside.map(item => item.target)), new Set([publicFile, privateFile, nested]));
+  assert.deepEqual(result.internal, [{ from: main, target: privateFile, phase: "runtime" }]);
+  assert.deepEqual(result.unknown, [{ file: main, reason: "无法核对目标包导出：" + nested }]);
+});
+
+test("已声明的包与自身引用按导出键而非文件名核对，复杂映射和非普通子路径待核实", async t => {
+  const { put, check } = await fixture(t);
+  await put("tool/jr.yaml", { plugins: { local: "./main.ts" } });
+  await put("tool/package.json", {
+    name: "tool", exports: "./main.ts",
+    dependencies: { "@scope/dep": "*", complex: "*", legacy: "*", broken: "*", invalid: "*" },
+  });
+  await put("tool/node_modules/@scope/dep/package.json", { exports: { "./api": "./public.js" } });
+  await put("tool/node_modules/complex/package.json", { exports: { "./*": "./src/*.js" } });
+  await put("tool/node_modules/legacy/package.json", { main: "./index.js" });
+  await put("tool/node_modules/broken/package.json", "{");
+  await put("tool/node_modules/invalid/package.json", { exports: { ".": "./../outside.js" } });
+  const main = await put("tool/main.ts", `
+    import "tool/private";
+    import "@scope/dep/api";
+    import "@scope/dep/public.js";
+    import "@scope/dep/src/../api";
+    import "complex/anything";
+    import "legacy/sub";
+    import "broken/sub";
+    import "invalid/sub";
+  `);
+  const result = await check("--imports");
+  assert.deepEqual(result.undeclared, []);
+  assert.deepEqual(new Set(result.unexported), new Set(["tool/private", "@scope/dep/public.js"].map(spec => ({
+    from: main, spec, phase: "runtime",
+  }))));
+  const uncertain = ["@scope/dep/src/../api", "complex/anything", "legacy/sub", "broken/sub", "invalid/sub"];
+  assert.deepEqual(new Set(result.unknown), new Set(uncertain.map(spec => ({
+    file: main, reason: "无法核对包导出：" + spec,
+  }))));
 });

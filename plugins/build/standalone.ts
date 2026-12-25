@@ -1,5 +1,5 @@
-import { executeBatch } from "../execution/index.ts";
-import { compose, type Binding, type Context, type Json, type Quotas, type Task } from "../contracts/model.ts";
+import { executeBatch } from "@just-run/execution";
+import { compose, type Binding, type Context, type Json, type Quotas, type Task } from "@just-run/contracts";
 import { launcher } from "../cli/invocation.ts";
 import { runCommand as dispatch } from "../cli/tree.ts";
 

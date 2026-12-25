@@ -5,23 +5,23 @@ import { isDeepStrictEqual } from "node:util";
 import { projectCommands, type CommandImports, type CommandTree } from "../cli/mounts.ts";
 import { runCommand } from "../cli/tree.ts";
 import type { SettingsSource } from "../declarations/settings.ts";
-import { commandFragment } from "../dsl/index.ts";
-import { nested, OptionalPackageMissing, preflight, preflightWithWarnings } from "../contracts/bindings.ts";
+import { commandFragment } from "@just-run/dsl";
+import { nested, OptionalPackageMissing, preflight, preflightWithWarnings } from "@just-run/contracts/bindings";
 import { selectCommands } from "./command-selection.ts";
 import { bindingOptions, entryInfo, loadModule, moduleParts, readDocument } from "./config.ts";
 import { deployment } from "./deployment.ts";
-import { executeAction, executeBatch, type DeclaredBinding } from "../execution/index.ts";
+import { executeAction, executeBatch, type DeclaredBinding } from "@just-run/execution";
 import { findProjectSource, type ResolvedProject } from "./source.ts";
 import { checkRuntime, type Pins } from "../install/release.ts";
-import { sameLocation } from "../paths/location.ts";
+import { sameLocation } from "@just-run/paths/location";
 import { isPackageRef, type ProjectRef } from "./references.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import {
   checkName, text, compose, object, type Binding, type Context, type Json, type Load,
   type MissingOptionalPackage, type Quotas,
-} from "../contracts/model.ts";
-import { rejectRelations } from "../execution/policy.ts";
-import { expandRequest, prepareRequest } from "../dsl/request.ts";
+} from "@just-run/contracts";
+import { rejectRelations } from "@just-run/execution/policy";
+import { expandRequest, prepareRequest } from "@just-run/dsl/request";
 import { commandTarget, runAction } from "../cli/target.ts";
 import { terminalMode } from "../cli/output.ts";
 
@@ -701,7 +701,7 @@ async function openProject(
     } else if (mode === "load") {
       const local = { ...settings, declaration: JSON.stringify([identity, group, name]) };
       if (!module) {
-        const { nativePlugin } = await import("../native-process/binding.ts");
+        const { nativePlugin } = await import("@just-run/native-process/binding");
         binding = { ...local, plugin: nativePlugin(file, spec) };
       } else if (/\.ya?ml$/i.test(module)) {
         const request = resolve(base, module);

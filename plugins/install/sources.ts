@@ -1,11 +1,11 @@
-import { absent } from "../paths/index.ts";
+import { absent } from "@just-run/paths";
 import { lstat, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, win32 } from "node:path";
 import { document, release, releaseMetadata, selectedManifest, type Pin } from "./release.ts";
-import { address } from "../paths/location.ts";
+import { address } from "@just-run/paths/location";
 import { projectName, type NamedProject } from "../project/references.ts";
-import { object, text } from "../contracts/model.ts";
+import { object, text } from "@just-run/contracts";
 
 export function home() {
   return resolve(process.env.JR_HOME || join(homedir(), ".jr"));

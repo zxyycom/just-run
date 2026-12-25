@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { addAbortListener } from "node:events";
 import { join } from "node:path";
-import type { Context, Json, Quotas } from "../contracts/model.ts";
+import type { Context, Json, Quotas } from "@just-run/contracts";
 
 type Send = (packet: unknown, signal?: AbortSignal, selectPython?: () => string) => Promise<unknown>;
 type Run = (input: Json, ctx?: Pick<Context, "signal"> & Partial<Pick<Context, "call">>) => Promise<unknown>;

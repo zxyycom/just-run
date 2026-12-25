@@ -5,5 +5,10 @@
   "exports": {
     ".": "./inputs.ts",
     "./stdin": "./source.ts"
+  },
+  "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/dsl": "link:../dsl",
+    "@just-run/paths": "link:../paths"
   }
 }

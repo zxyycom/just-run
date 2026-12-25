@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, rename, rm, type FileHandle } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
-import { fingerprint } from "../../../paths/fingerprint.ts";
+import { fingerprint } from "@just-run/paths/fingerprint";
 
 function normalize(digest: string): string {
   if (typeof digest !== "string" || !/^[0-9a-f]{64}$/i.test(digest)) {

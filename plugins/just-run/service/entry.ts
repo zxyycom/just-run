@@ -1,4 +1,4 @@
-import { checkName, text, isStringArray, object, type Json } from "../../contracts/model.ts";
+import { checkName, text, isStringArray, object, type Json } from "@just-run/contracts";
 
 type ServiceEntry = { actions: string[]; triggers: string[] };
 

@@ -1,10 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { checkDirectory, regularFile } from "../paths/index.ts";
-import { fileSha256 } from "../paths/fingerprint.ts";
-import { checkArtifactPaths, exactVersion } from "../install/release.ts";
-import { readProjectDefinition } from "../project/manifest.ts";
-import { text, isStringArray, plainObject } from "../contracts/model.ts";
+import { checkDirectory, regularFile } from "@just-run/paths";
+import { fileSha256 } from "@just-run/paths/fingerprint";
+import { checkArtifactPaths, exactVersion } from "@just-run/install/release";
+import { readProjectDefinition } from "@just-run/project";
+import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { publishArtifacts } from "./index.ts";
 import { withVersion } from "./version.ts";
 

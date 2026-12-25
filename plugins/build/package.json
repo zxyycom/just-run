@@ -1,0 +1,25 @@
+{
+  "name": "@just-run/build",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./compile": "./compile.ts",
+    "./composition": "./composition.ts",
+    "./author": "./author.ts",
+    "./package": "./package.ts"
+  },
+  "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/delivery": "link:../delivery",
+    "@just-run/dsl": "link:../dsl",
+    "@just-run/execution": "link:../execution",
+    "@just-run/install": "link:../install",
+    "@just-run/paths": "link:../paths",
+    "@just-run/pnpm": "link:../pnpm",
+    "@just-run/project": "link:../project",
+    "@just-run/service": "link:../just-run/service",
+    "typescript": "7.0.2",
+    "yaml": "2.8.2"
+  }
+}

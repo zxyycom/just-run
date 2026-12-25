@@ -1,4 +1,4 @@
-import { faultReasons, object, type FaultReason, type Faults } from "../../contracts/model.ts";
+import { faultReasons, object, type FaultReason, type Faults } from "@just-run/contracts";
 
 type Entry = { name: string; reason: FaultReason; count: number; stopped: boolean };
 export type FaultState = { threshold: number | false; entries: Map<string, Entry> };

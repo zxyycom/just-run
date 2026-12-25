@@ -1,8 +1,8 @@
 import { createExpansion, merge } from "./expansion.ts";
 import parseYaml from "./yaml.ts";
-import { asJson, nested, slotsOf } from "../contracts/bindings.ts";
-import { child, object, type Binding, type Json, type Schedule, type Task } from "../contracts/model.ts";
-import { readRelations, validateRelations, readSchedule } from "../execution/policy.ts";
+import { asJson, nested, slotsOf } from "@just-run/contracts/bindings";
+import { child, object, type Binding, type Json, type Schedule, type Task } from "@just-run/contracts";
+import { readRelations, validateRelations, readSchedule } from "@just-run/execution/policy";
 
 // 解析请求和回执共同遵守的 JSON 键约束；大小和业务结构由各自的入口校验。
 export function parseJson(text: string): Json {

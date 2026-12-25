@@ -1,10 +1,10 @@
 import { unlink } from "node:fs/promises";
-import { readText, replace } from "../paths/text.ts";
+import { readText, replace } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { isPackageRef, type ProjectRef } from "../project/references.ts";
 import { readProjectDefinition } from "../project/manifest.ts";
-import { object } from "../contracts/model.ts";
-import { parseRequest } from "../dsl/request.ts";
+import { object } from "@just-run/contracts";
+import { parseRequest } from "@just-run/dsl/request";
 
 function sameReference(a?: ProjectRef, b?: ProjectRef) {
   if (!a || !b || typeof a === "string" || typeof b === "string") return a === b;

@@ -2,10 +2,10 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../contracts/model.ts";
+import { object } from "@just-run/contracts";
 import { prepareBundled } from "./bundled.ts";
 import { pnpmProject, pnpmVersion, withPnpmState } from "./state.ts";
-import { lockStore } from "../paths/file-lock.ts";
+import { lockStore } from "@just-run/paths/lock";
 
 export { pnpmVersion };
 export { bundledDigest, readPackedManifest } from "./bundled.ts";

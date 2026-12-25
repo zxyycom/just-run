@@ -8,6 +8,12 @@
     "./install": "./install.ts"
   },
   "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/dsl": "link:../dsl",
+    "@just-run/install": "link:../install",
+    "@just-run/paths": "link:../paths",
+    "@just-run/pnpm": "link:../pnpm",
+    "@just-run/project": "link:../project",
     "semver": "7.8.6",
     "yaml": "2.8.2"
   }

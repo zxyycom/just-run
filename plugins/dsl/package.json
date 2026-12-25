@@ -9,6 +9,8 @@
     "./data": "./data.ts"
   },
   "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/execution": "link:../execution",
     "yaml": "2.8.2"
   }
 }

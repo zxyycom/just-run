@@ -1,16 +1,16 @@
 import { hash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { checkDirectory, regularFile } from "../paths/index.ts";
-import { directory } from "../install/cache.ts";
-import { selectProject } from "../project/source.ts";
-import { checkArtifactPaths, locked, type Pin } from "../install/release.ts";
-import { isPackageRef } from "../project/references.ts";
-import { projectState } from "../install/state.ts";
-import { readText } from "../paths/text.ts";
-import type { Json } from "../contracts/model.ts";
-import { parseRequest } from "../dsl/request.ts";
-import type { ProjectDefinition } from "../project/manifest.ts";
+import { checkDirectory, regularFile } from "@just-run/paths";
+import { directory } from "@just-run/install/cache";
+import { selectProject } from "@just-run/project/resolve";
+import { checkArtifactPaths, locked, type Pin } from "@just-run/install/release";
+import { isPackageRef } from "@just-run/project/references";
+import { projectState } from "@just-run/install/state";
+import { readText } from "@just-run/paths/text";
+import type { Json } from "@just-run/contracts";
+import { parseRequest } from "@just-run/dsl/request";
+import type { ProjectDefinition } from "@just-run/project";
 
 // 沿用 JR 选版和只读制品校验。交付的是已锁定的实现，不携带发行源地址或整份作者缓存。
 async function snapshot(pin: Pin, dest: string) {

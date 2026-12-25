@@ -1,5 +1,5 @@
 import { authorBundle, authorCommand } from "./author.ts";
-import { requireProject } from "../project/manifest.ts";
+import { requireProject } from "@just-run/project";
 import { command } from "../just-run/terminal.ts";
 
 // 作者请求的 $input 是 { file, args }，目录按声明顺序传入。

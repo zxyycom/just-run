@@ -1,8 +1,8 @@
 import { dirname, join } from "node:path";
 import { executeArtifact, parseArtifact } from "./artifact.ts";
 import { publish } from "./index.ts";
-import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { runAuthorRequest } from "../project/loader.ts";
+import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { runAuthorRequest } from "@just-run/project/load";
 
 function declaredRequest({ commands, file }: ProjectDefinition, command: string) {
   if (!Object.hasOwn(commands, command)) return;

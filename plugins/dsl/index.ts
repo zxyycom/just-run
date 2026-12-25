@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, join, sep } from "node:path";
-import { isInlineCommand } from "../contracts/commands.ts";
-import { object, type Json } from "../contracts/model.ts";
+import { isInlineCommand } from "@just-run/contracts/commands";
+import { object, type Json } from "@just-run/contracts";
 import { dataFiles } from "./data.ts";
 import { createExpansion } from "./expansion.ts";
 

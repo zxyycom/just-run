@@ -1,6 +1,6 @@
-import { plainObject } from "../../../contracts/model.ts";
+import { plainObject } from "@just-run/contracts";
 import { readSelection } from "./control.ts";
-import type { QueueReference } from "../../../execution/host.ts";
+import type { QueueReference } from "@just-run/execution/host";
 
 export const queueVersion = 2;
 type PauseScope = { batchId: string; submissionId: string; items: string[] };

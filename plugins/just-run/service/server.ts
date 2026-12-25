@@ -11,8 +11,8 @@ import { queueVersion } from "./host/queue.ts";
 import { idleGuard, openHost, readHostConfig } from "./host/host.ts";
 import { idleTimeout } from "./instances.ts";
 import type { TriggerClock } from "../../../vendor/scheduler-core/src/triggers.ts";
-import { object, type Json } from "../../contracts/model.ts";
-import { maxDocumentBytes, parseRequest } from "../../dsl/request.ts";
+import { object, type Json } from "@just-run/contracts";
+import { maxDocumentBytes, parseRequest } from "@just-run/dsl/request";
 
 function fail(statusCode: number, message: string): never {
   throw Object.assign(new Error(message), { statusCode });

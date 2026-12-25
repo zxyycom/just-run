@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readData } from "../dsl/data.ts";
-import { expandManifest } from "../dsl/index.ts";
-import { schema } from "../contracts/schema.ts";
-import { asJson, checkPlugin, readBindingOptions } from "../contracts/bindings.ts";
-import { checkName, object, readQuotas, text, type Binding, type Json, type Quotas, type Registry } from "../contracts/model.ts";
-import { parseRequest } from "../dsl/request.ts";
+import { readData } from "@just-run/dsl/data";
+import { expandManifest } from "@just-run/dsl";
+import { schema } from "@just-run/contracts/schema";
+import { asJson, checkPlugin, readBindingOptions } from "@just-run/contracts/bindings";
+import { checkName, object, readQuotas, text, type Binding, type Json, type Quotas, type Registry } from "@just-run/contracts";
+import { parseRequest } from "@just-run/dsl/request";
 
 export { expandManifest };
 

@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@just-run/contracts':
+        specifier: link:../contracts
+        version: link:../contracts
+      '@just-run/execution':
+        specifier: link:../execution
+        version: link:../execution
       yaml:
         specifier: 2.8.2
         version: 2.8.2

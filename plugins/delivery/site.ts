@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { isDeviceName } from "../paths/index.ts";
+import { isDeviceName } from "@just-run/paths";
 import { parse } from "yaml";
-import { isStringArray, object, readQuotas } from "../contracts/model.ts";
+import { isStringArray, object, readQuotas } from "@just-run/contracts";
 
 type Overrides = { port?: number; data?: string };
 export type SiteOptions = { port?: string; data?: string };

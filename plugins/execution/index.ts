@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { preflightWithWarnings } from "../contracts/bindings.ts";
+import { preflightWithWarnings } from "@just-run/contracts/bindings";
 import {
   type ActionSource, type CliContext, type Json, type Load, type Quotas,
   type Registry, type Schedule, type Task, type TaskRelations, type UnverifiedCallback,
-} from "../contracts/model.ts";
+} from "@just-run/contracts";
 import { createRuntime } from "./runtime.ts";
 
 export { createRuntime, InvalidActionResult, UnconfirmedCall, type Call, type DeclaredBinding } from "./runtime.ts";

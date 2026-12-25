@@ -5,12 +5,12 @@ import { copyFile, lstat, mkdir, mkdtempDisposable, readFile, realpath, rmdir, s
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { absent, checkDirectory, regularFile } from "../paths/index.ts";
+import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
 import { readDescription } from "../declarations/artifact.ts";
-import { readText, replace } from "../paths/text.ts";
-import { object } from "../contracts/model.ts";
+import { readText, replace } from "@just-run/paths/text";
+import { object } from "@just-run/contracts";
 import { packageName } from "../project/package-name.ts";
 import type { pnpmProject } from "./state.ts";
 

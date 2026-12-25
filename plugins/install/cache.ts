@@ -1,16 +1,16 @@
 import { hash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { absent, checkDirectory, regularFile } from "../paths/index.ts";
+import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
-import { checkSchemas, digest } from "../contracts/bindings.ts";
+import { checkSchemas, digest } from "@just-run/contracts/bindings";
 import { bindingOptions } from "../project/config.ts";
 import { exactVersion, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
-import { address, sameLocation } from "../paths/location.ts";
+import { address, sameLocation } from "@just-run/paths/location";
 import { isPackageRef, type ProjectRef } from "../project/references.ts";
 import { home, lockedLocation } from "./sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { readText, replace } from "../paths/text.ts";
+import { readText, replace } from "@just-run/paths/text";
 
 export { home, materializeArtifact };
 export { sourceProjects } from "./sources.ts";

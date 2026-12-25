@@ -1,8 +1,8 @@
 import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { absent, regularFile } from "../paths/index.ts";
+import { absent, regularFile } from "@just-run/paths";
 import { readDocument } from "../project/config.ts";
-import { text, object } from "../contracts/model.ts";
+import { text, object } from "@just-run/contracts";
 import { packageName } from "../project/package-name.ts";
 
 export async function packageDependencies(directory: string): Promise<Map<string, string>> {

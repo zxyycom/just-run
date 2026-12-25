@@ -2,9 +2,9 @@ import { hash, randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { absent, checkDirectory, regularFile } from "../paths/index.ts";
+import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { download, type Pin } from "./release.ts";
-import { address } from "../paths/location.ts";
+import { address } from "@just-run/paths/location";
 import { home } from "./sources.ts";
 
 function readonly(info: BigIntStats) {

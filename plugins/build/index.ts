@@ -3,23 +3,23 @@ import { appendFile, copyFile, mkdir, mkdtemp, mkdtempDisposable, readFile, real
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
-import { checkDirectory, regularFile, relativeWithin } from "../paths/index.ts";
+import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
-import { checkSchemas, digest } from "../contracts/bindings.ts";
-import { fileSha256 } from "../paths/fingerprint.ts";
-import { bindingOptions, entryInfo, moduleParts, readDocument, readManifest } from "../project/config.ts";
+import { checkSchemas, digest } from "@just-run/contracts/bindings";
+import { fileSha256 } from "@just-run/paths/fingerprint";
+import { bindingOptions, entryInfo, moduleParts, readDocument, readManifest } from "@just-run/project/config";
 import {
   checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
   readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
-} from "../install/release.ts";
-import { address } from "../paths/location.ts";
-import { dependencies, isPackageRef } from "../project/references.ts";
+} from "@just-run/install/release";
+import { address } from "@just-run/paths/location";
+import { dependencies, isPackageRef } from "@just-run/project/references";
 import type { BindingSource } from "../declarations/artifact.ts";
-import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { serviceEntries } from "../just-run/service/entry.ts";
-import { checkName, isStringArray, object, type Context, type Json } from "../contracts/model.ts";
-import { resolvePackage } from "../pnpm/package-project.ts";
-import { listProject } from "../project/loader.ts";
+import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { serviceEntries } from "@just-run/service/entry";
+import { checkName, isStringArray, object, type Context, type Json } from "@just-run/contracts";
+import { resolvePackage } from "@just-run/pnpm/resolve";
+import { listProject } from "@just-run/project/load";
 import { terminalMode } from "../cli/output.ts";
 import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
 import { checkLoads, compile } from "./compile.ts";

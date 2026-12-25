@@ -1,5 +1,5 @@
 import { definition, validateEdges, type Definition } from "../../../vendor/scheduler-core/src/model.ts";
-import { child, isStringArray, plainObject, type Schedule, type TaskRelations } from "../../contracts/model.ts";
+import { child, isStringArray, plainObject, type Schedule, type TaskRelations } from "@just-run/contracts";
 
 export type Relations = NonNullable<Schedule["relations"]>;
 const path = "/schedule/relations";

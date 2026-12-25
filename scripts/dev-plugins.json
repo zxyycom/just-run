@@ -1,5 +1,6 @@
 [
   "audio-kit",
+  "build",
   "contracts",
   "delivery",
   "dsl",
@@ -7,6 +8,7 @@
   "image-kit",
   "inputs",
   "install",
+  "just-run/service",
   "metrics",
   "native-process",
   "object-store",

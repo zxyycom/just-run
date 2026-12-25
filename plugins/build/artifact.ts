@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { exactVersion } from "../install/release.ts";
-import { packageName } from "../project/package-name.ts";
-import { text, isStringArray, plainObject } from "../contracts/model.ts";
-import type { BundleOptions } from "../delivery/bundle.ts";
+import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { exactVersion } from "@just-run/install/release";
+import { packageName } from "@just-run/project/package-name";
+import { text, isStringArray, plainObject } from "@just-run/contracts";
+import type { BundleOptions } from "@just-run/delivery";
 import { build } from "./index.ts";
 import type { PackOptions } from "./package.ts";
 import { withVersion } from "./version.ts";
@@ -86,7 +86,7 @@ export async function artifact(input: unknown) {
 
 export async function executeArtifact(request: ArtifactRequest, supplied?: ProjectDefinition) {
   if (request.target === "bundle") {
-    const { bundle } = await import("../delivery/bundle.ts");
+    const { bundle } = await import("@just-run/delivery");
     const { out, jr, project, config, bindings } = request;
     const result = await bundle(out, { jr, project, config, bindings });
     return { target: "bundle" as const, path: result.file, ...result };

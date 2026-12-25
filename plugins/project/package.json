@@ -13,6 +13,11 @@
     "./open": "./project-entry.ts"
   },
   "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/dsl": "link:../dsl",
+    "@just-run/execution": "link:../execution",
+    "@just-run/native-process": "link:../native-process",
+    "@just-run/paths": "link:../paths",
     "semver": "7.8.6"
   }
 }

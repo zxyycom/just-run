@@ -11,14 +11,14 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import receiptSchema from "./receipt.schema.json" with { type: "json" };
-import { validator } from "../../contracts/schema.ts";
-import { fingerprint } from "../../paths/fingerprint.ts";
-import { readDocument } from "../../project/config.ts";
+import { validator } from "@just-run/contracts/schema";
+import { fingerprint } from "@just-run/paths/fingerprint";
+import { readDocument } from "@just-run/project/config";
 import { executionControl, isExecutionOp, readControl, readSelection, validId, type ExecutionControl } from "./host/control.ts";
 import { queueVersion, readHold } from "./host/queue.ts";
-import type { Resolvers } from "../../inputs/inputs.ts";
-import { object, type CallStatus, type Json } from "../../contracts/model.ts";
-import { parseJson, parseRequest, requestRoot } from "../../dsl/request.ts";
+import type { Resolvers } from "@just-run/inputs";
+import { object, type CallStatus, type Json } from "@just-run/contracts";
+import { parseJson, parseRequest, requestRoot } from "@just-run/dsl/request";
 
 export function endpoint(address: string, listen = false): URL {
   const invalid = () => new Error("请指定回环地址和端口，远程连接必须使用 HTTPS");
@@ -348,7 +348,7 @@ export async function openClient(
       ? token === tokenFrom(auth?.adminTokenEnv) || (!local && token === tokenFrom(auth?.tokenEnv))
       : !auth || local !== undefined;
     if (!authorized) throw new Error("启动授权不匹配，请核对本机实例凭据或管理员 --token-env");
-    const { lockStore } = await import("../../paths/file-lock.ts");
+    const { lockStore } = await import("@just-run/paths/lock");
     const until = performance.now() + 30_000;
     const lock = resolve(config) + ".start";
     for (;;) {
@@ -474,7 +474,7 @@ export async function openClient(
       if (inputBase !== undefined || mayUseLocalInputs(value)) {
         const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" }, signal });
         const slots = await json(response);
-        const { prepareInputs, InvalidSlots } = await import("../../inputs/inputs.ts");
+        const { prepareInputs, InvalidSlots } = await import("@just-run/inputs");
         const signals = [options.signal, signal, resolvers?.signal].filter((s): s is AbortSignal => s !== undefined);
         const stop = signals.length ? AbortSignal.any(signals) : undefined;
         // send 已监听连接级取消。只在本次调用有独立取消范围时隔离上传，否则保留并发去重。

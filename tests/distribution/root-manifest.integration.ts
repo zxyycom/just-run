@@ -1,9 +1,9 @@
 // node tests/distribution/root-manifest.integration.ts：在临时副本中改动来源项目，核对源码和同一制品的两个入口。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtempDisposable, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { object } from "../../plugins/contracts/model.ts";
 import { helpExamples } from "../support/help.ts";
@@ -31,6 +31,20 @@ for (const path of [
   });
 }
 await symlink(join(root, "node_modules"), join(project, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+// 同仓包必须指向可移走的源码副本；沿用作者目录的链接会让构建借用原实现。
+for (const entry of await readdir(join(project, "plugins"), { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile() || entry.name !== "package.json") continue;
+  const dir = entry.parentPath;
+  const manifest: unknown = JSON.parse(await readFile(join(dir, entry.name), "utf8"));
+  assert(object(manifest));
+  if (!object(manifest.dependencies)) continue;
+  for (const [id, ref] of Object.entries(manifest.dependencies)) {
+    if (typeof ref !== "string" || !ref.startsWith("link:")) continue;
+    const link = join(dir, "node_modules", id);
+    await mkdir(dirname(link), { recursive: true });
+    await symlink(resolve(dir, ref.slice(5)), link, "junction");
+  }
+}
 
 function command(entry: string, name?: string) {
   return (cwd: string, ...args: string[]) => execFileSync(process.execPath, [entry, ...args], {

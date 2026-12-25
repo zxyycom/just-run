@@ -1,5 +1,5 @@
-import { isDeviceName } from "../paths/index.ts";
-import { text } from "../contracts/model.ts";
+import { isDeviceName } from "@just-run/paths";
+import { text } from "@just-run/contracts";
 
 export function packageName(raw: unknown, at: string): string {
   const value = text(raw, at);

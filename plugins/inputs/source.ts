@@ -2,7 +2,7 @@ import { mkdtempDisposable, open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addAbortSignal, type Readable } from "node:stream";
-import { fingerprint } from "../paths/fingerprint.ts";
+import { fingerprint } from "@just-run/paths/fingerprint";
 
 // 只由调用端提供流。先登记整批用途，再打开；即使读到 EOF 也不能转给下一位。
 export type Stdin = { open: () => Readable; owner?: string };

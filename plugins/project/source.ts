@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
-import { absent } from "../paths/index.ts";
+import { absent } from "@just-run/paths";
 import { document, exactVersion, type Pin } from "../install/release.ts";
-import { address } from "../paths/location.ts";
+import { address } from "@just-run/paths/location";
 import { isPackageRef, type NamedProject, type ProjectRef } from "./references.ts";
 import { readProjectDefinition } from "./manifest.ts";
 import { findPackageProject, resolvePackageProject } from "../pnpm/package-project.ts";

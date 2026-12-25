@@ -3,14 +3,14 @@ import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, writeFile } fr
 import { devNull } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { absent, checkDirectory, relativeWithin } from "../paths/index.ts";
+import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
 import { parse, stringify } from "yaml";
-import { readDocument } from "../project/config.ts";
-import { exactVersion } from "../install/release.ts";
-import { object } from "../contracts/model.ts";
-import { packageName } from "../project/package-name.ts";
-import { resolvePackage, type PackageTables } from "../pnpm/package-project.ts";
-import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "../pnpm/pnpm.ts";
+import { readDocument } from "@just-run/project/config";
+import { exactVersion } from "@just-run/install/release";
+import { object } from "@just-run/contracts";
+import { packageName } from "@just-run/project/package-name";
+import { resolvePackage, type PackageTables } from "@just-run/pnpm/resolve";
+import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "@just-run/pnpm";
 import { deliveryPath } from "./archive.ts";
 
 const productionGroups = ["dependencies", "optionalDependencies"] as const;

@@ -1,7 +1,7 @@
 import { commandReference } from "../cli/mounts.ts";
-import { commandPath, isInlineCommand } from "../contracts/commands.ts";
+import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
 import type { ProjectDefinition } from "./manifest.ts";
-import { object, type Json } from "../contracts/model.ts";
+import { object, type Json } from "@just-run/contracts";
 
 type Mount = { names?: Set<string>; pointers: Set<string> };
 

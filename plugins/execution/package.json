@@ -8,5 +8,8 @@
     "./host": "./host.ts",
     "./depth": "./depth.ts",
     "./local": "./local.ts"
+  },
+  "dependencies": {
+    "@just-run/contracts": "link:../contracts"
   }
 }

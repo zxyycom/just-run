@@ -5,10 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 import { advanceSequence } from "../../../events/index.ts";
 import { openAttachments } from "../state/attachments.ts";
 import { TriggerDriver, type TriggerClock, type TriggerObservation, type TriggerRecord } from "../../../../vendor/scheduler-core/src/triggers.ts";
-import { asJson, digest, nested, preflight, slotsOf } from "../../../contracts/bindings.ts";
+import { asJson, digest, nested, preflight, slotsOf } from "@just-run/contracts/bindings";
 import { isCatalogState, openCatalog, type CatalogState, type Versions } from "../state/catalog.ts";
-import { readDocument } from "../../../project/config.ts";
-import { readFaultState, type FaultState, checkAdmissionVersion, createScheduler } from "../../../execution/host.ts";
+import { readDocument } from "@just-run/project/config";
+import { readFaultState, type FaultState, checkAdmissionVersion, createScheduler } from "@just-run/execution/host";
 import {
   readControl, readControlRecords, readSelection, validId, type ControlRecord, type ExecutionControl, type RerunRecord,
 } from "./control.ts";
@@ -19,10 +19,10 @@ import { createHostTriggers, type TriggerHost } from "./triggers.ts";
 import {
   isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type Json, type Quotas,
   type Registry, type ResourcePolicy, type Schedule, type Task, type TaskRelations, readQuotas,
-} from "../../../contracts/model.ts";
-import { predecessors, readRelations, validateRelations, type Relations, compileResourceDemand } from "../../../execution/policy.ts";
-import { expandRequest } from "../../../dsl/request.ts";
-import { createRuntime, UnconfirmedCall, type Call } from "../../../execution/index.ts";
+} from "@just-run/contracts";
+import { predecessors, readRelations, validateRelations, type Relations, compileResourceDemand } from "@just-run/execution/policy";
+import { expandRequest } from "@just-run/dsl/request";
+import { createRuntime, UnconfirmedCall, type Call } from "@just-run/execution";
 import { openStore, prepareSnapshot } from "../state/store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 

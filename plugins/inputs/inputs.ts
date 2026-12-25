@@ -1,11 +1,11 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { inputPaths, nested } from "../contracts/bindings.ts";
-import { fingerprint } from "../paths/fingerprint.ts";
+import { inputPaths, nested } from "@just-run/contracts/bindings";
+import { fingerprint } from "@just-run/paths/fingerprint";
 import { claimStdin, withStdinFile, type Stdin } from "./source.ts";
-import { child, object, type Json } from "../contracts/model.ts";
-import { expandRequest, maxDocumentBytes } from "../dsl/request.ts";
+import { child, object, type Json } from "@just-run/contracts";
+import { expandRequest, maxDocumentBytes } from "@just-run/dsl/request";
 
 type Resolver = (id: string) => string | Promise<string>;
 export type Resolvers = { eagle?: Resolver; library?: Resolver; stdin?: Stdin; signal?: AbortSignal };

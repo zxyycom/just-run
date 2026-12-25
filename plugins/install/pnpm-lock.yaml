@@ -8,6 +8,15 @@ importers:
 
   .:
     dependencies:
+      '@just-run/contracts':
+        specifier: link:../contracts
+        version: link:../contracts
+      '@just-run/dsl':
+        specifier: link:../dsl
+        version: link:../dsl
+      '@just-run/paths':
+        specifier: link:../paths
+        version: link:../paths
       semver:
         specifier: 7.8.6
         version: 7.8.6

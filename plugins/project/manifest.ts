@@ -1,9 +1,9 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { absent } from "../paths/index.ts";
+import { absent } from "@just-run/paths";
 import { readDocument, readManifest } from "./config.ts";
 import { defaultActionName, dependencies } from "./references.ts";
-import { object, readQuotas, text, type Json } from "../contracts/model.ts";
+import { object, readQuotas, text, type Json } from "@just-run/contracts";
 
 export async function findProject(start = process.cwd()): Promise<string | undefined> {
   for (let dir = resolve(start); ; dir = dirname(dir)) {

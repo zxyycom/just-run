@@ -1,4 +1,4 @@
-import { child, object, jsonPointer, type Json } from "../contracts/model.ts";
+import { child, object, jsonPointer, type Json } from "@just-run/contracts";
 
 type Part = {
   source: string;

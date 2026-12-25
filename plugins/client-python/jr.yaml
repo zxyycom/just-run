@@ -1,0 +1,22 @@
+name: jr-client-python
+version: 0.1.0
+description: 定位 JR 服务的 python 客户端包
+resources:
+  - ./README.md
+  - ./pyproject.toml
+  - ./jr_client/__init__.py
+  - ./jr_client/py.typed
+exports:
+  actions:
+    locate:
+      module: ./index.mjs#locate
+      description: 返回原生包目录和清单绝对路径
+      readOnly: true
+      schema: {type: object, additionalProperties: false}
+      resultSchema:
+        type: object
+        additionalProperties: false
+        required: [directory, manifest]
+        properties:
+          directory: {type: string}
+          manifest: {type: string}

@@ -34,6 +34,8 @@ async function build(cwd: string, cmd: string, ...args: string[]) {
   return result.stdout;
 }
 
+const client = (language: string) => distribution === source ? join(source, "plugins/client-" + language) : join(distribution, "clients", language);
+
 const docs = (await readFile(join(distribution, "docs/service/clients.md"), "utf8")).replaceAll("\r\n", "\n");
 function snippet(language: string) {
   const code = docs.split("```" + language + "\n")[1]?.split("\n```")[0];
@@ -45,10 +47,10 @@ await mkdir(file("rs/src/bin"), { recursive: true });
 await mkdir(file("py/clients/python/jr_client"), { recursive: true });
 await mkdir(file("rs/clients/rust/src"), { recursive: true });
 for (const path of ["pyproject.toml", "jr_client/__init__.py", "jr_client/py.typed"]) {
-  await copyFile(join(distribution, "clients/python", path), file("py/clients/python/" + path));
+  await copyFile(join(client("python"), path), file("py/clients/python/" + path));
 }
 for (const path of ["Cargo.toml", "Cargo.lock", "src/lib.rs"]) {
-  await copyFile(join(distribution, "clients/rust", path), file("rs/clients/rust/" + path));
+  await copyFile(join(client("rust"), path), file("rs/clients/rust/" + path));
 }
 await writeFile(file("py/demo.py"), snippet("python"));
 await writeFile(file("rs/Cargo.toml"), snippet("toml"));
@@ -56,12 +58,12 @@ await writeFile(file("rs/src/main.rs"), snippet("rust"));
 await copyFile(join(import.meta.dirname, "clients/consume.py"), file("py/consume.py"));
 await copyFile(join(import.meta.dirname, "clients/consume.rs"), file("rs/src/bin/consume.rs"));
 await mkdir(file("rs/clients/rust/tests"));
-await copyFile(join(source, "clients/rust/tests/input.rs"), file("rs/clients/rust/tests/input.rs"));
+await copyFile(join(source, "plugins/client-rust/tests/input.rs"), file("rs/clients/rust/tests/input.rs"));
 
 await build("py", python, "-m", "pip", "wheel", "--no-build-isolation", "--no-deps", "-w", "wheels", "./clients/python");
 await build("py", python, "-m", "venv", "--without-pip", "env");
 await build("py", python, "-m", "pip", "--python", venv, "install", "--find-links", "wheels", "jr-client");
-await build("py", venv, "-I", "-B", "-m", "unittest", "discover", "-s", join(source, "clients/python/tests"));
+await build("py", venv, "-I", "-B", "-m", "unittest", "discover", "-s", join(source, "plugins/client-python/tests"));
 await build("rs/clients/rust", "cargo", "test", "--frozen");
 // 用库锁初始化示例，避免离线解析时重新选择已撤回的版本。
 await copyFile(file("rs/clients/rust/Cargo.lock"), file("rs/Cargo.lock"));

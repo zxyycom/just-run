@@ -50,6 +50,8 @@ function sourceRevision() {
 // 源码布局与安装契约独立。清单、动作模块和资料链接都使用同一份目录映射。
 const destinations: Record<string, string> = {
   "plugins/runtime": "packages/runtime",
+  "plugins/client-python": "clients/python",
+  "plugins/client-rust": "clients/rust",
   "plugins/service": "plugins/just-run/service",
   "plugins/manager": "plugins/just-run/project",
 };
@@ -156,7 +158,8 @@ export async function prepare({ version }: { version: string }) {
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
     "install.mjs": await standalone("plugins/delivery/install.ts"),
     "app-start.mjs": await standalone("plugins/delivery/start.ts"),
-    ...await bundledActions("clients", version),
+    ...await bundledActions("plugins/client-python", version),
+    ...await bundledActions("plugins/client-rust", version),
     ...await bundledActions("plugins/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),
     ...await toolActions(version, installed),

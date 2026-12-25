@@ -37,7 +37,7 @@ Runtime 的文档由[包清单](../../plugins/runtime/package.json)的 `files` �
 开发指南、测试、性能测量和决策留在源码仓库；构建时将指向这些文件的相对链接改为同一提交的联网链接，取不到 Git 修订号时标出源码路径。
 
 资源准备单独构建[服务动作](../distribution/standalone.md#随命令交付子进程入口)、[events](../../plugins/events/jr.yaml) 和 [time](../../plugins/time/jr.yaml)。
-[语言客户端](../../clients/README.md)自己声明包文件，根项目随定位动作一起交付。
+[Python](../../plugins/client-python/README.md) 和 [Rust](../../plugins/client-rust/README.md) 客户端各自声明包文件，根项目随定位动作一起交付。
 
 只复制交付目录里的项目和示例，按[跨项目续查](../../examples/README.md#两个项目共用一次提交)、[执行号查询](../testing/service.md#用制品复跑)和[监测示例](../service/attachments.md#接入监测项目试跑余额提醒)核对。
 

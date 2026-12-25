@@ -28,7 +28,7 @@ CLI 发行版带说明和示例；给 JS/TS 应用提供 ESM 库时，准备 pnp
 
 ## 跨语言续查
 
-准备 Python 3.11+（Windows 用 `python`，其他平台用 `python3`）、支持 `--python` 的 pip、venv 和已安装的[构建依赖](../../clients/python/pyproject.toml)，另备支持 2024 edition 的 Rust、Cargo 和离线依赖缓存。
+准备 Python 3.11+（Windows 用 `python`，其他平台用 `python3`）、支持 `--python` 的 pip、venv 和已安装的[构建依赖](../../plugins/client-python/pyproject.toml)，另备支持 2024 edition 的 Rust、Cargo 和离线依赖缓存。
 
 - [`node tests/service/clients.integration.ts`](../../tests/service/clients.integration.ts) 默认使用仓库的[客户端说明](../service/clients.md)与客户端文件。脚本提取首个 `python`、`toml` 和 `rust` 代码块，在临时目录离线装包、编译并用回环服务互查原单。维护示例时保留这三个代码块的可执行性。
 - [`node tests/service/clients.integration.ts dist`](../../tests/service/clients.integration.ts) 改用**完整构建目录**中的说明、客户端文件与计数示例。测试驱动及本地测试仍来自仓库；验证已安装的服务动作另跑[服务交付](service.md#用制品复跑)。

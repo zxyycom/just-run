@@ -1,0 +1,22 @@
+name: jr-client-rust
+version: 0.1.0
+description: 定位 JR 服务的 rust 客户端包
+resources:
+  - ./README.md
+  - ./Cargo.toml
+  - ./Cargo.lock
+  - ./src/lib.rs
+exports:
+  actions:
+    locate:
+      module: ./index.mjs#locate
+      description: 返回原生包目录和清单绝对路径
+      readOnly: true
+      schema: {type: object, additionalProperties: false}
+      resultSchema:
+        type: object
+        additionalProperties: false
+        required: [directory, manifest]
+        properties:
+          directory: {type: string}
+          manifest: {type: string}

@@ -23,7 +23,7 @@ await mkdir(app);
 for (const path of [
   "package.json", "tsconfig.json", "requests", "plugins", "vendor/scheduler-core/src",
   "scripts",
-  "README.md", "skills/just-run", "docs", "examples", "clients",
+  "README.md", "skills/just-run", "docs", "examples",
 ]) {
   await cp(join(root, path), join(project, path), {
     recursive: true, filter: source => source !== join(root, "plugins/extensions")

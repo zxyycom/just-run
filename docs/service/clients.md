@@ -1,8 +1,11 @@
 # 用 Python 或 Rust 调用 JR
 
-从 JR 完整发行版取 [Python 包](../../clients/python/pyproject.toml)或 [Rust crate](../../clients/rust/Cargo.toml)，连接已运行的受信本机服务。两个客户端每次只提交一个动作，也能按原号互查结果。调用端无需 Node、JR 命令或项目清单。
+从 JR 完整发行版取 [Python 包](../../plugins/client-python/pyproject.toml)或 [Rust crate](../../plugins/client-rust/Cargo.toml)，连接已运行的受信本机服务。
+两个客户端每次只提交一个动作，也能按原号互查结果。调用端无需 Node、JR 命令或项目清单。
 
-如果由 JR 项目按语言选包，见[客户端项目的 `$sdk.locate` 用法](../../clients/README.md)。
+完整发行版的包目录是 `clients/python` 和 `clients/rust`。
+若由 JR 项目定位包，用别名 `sdk` 绑定 [Python 插件](../../plugins/client-python/README.md)或 [Rust 插件](../../plugins/client-rust/README.md)，调用 `$sdk.locate: {}`。
+返回的 `directory` 和 `manifest` 分别是原生包目录和包清单的绝对路径。
 
 客户端 `0.1.0` 使用 JR HTTP **协议 1**。带令牌时还要求匿名探活的 401 响应提供[实例身份头](#http-与-json-契约v1-单动作)；仅凭服务软件版本或协议号不能确认兼容。
 

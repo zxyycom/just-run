@@ -35,7 +35,7 @@ bun run boundaries plugins/build --imports
 | --- | --- |
 | 根清单、`requests/` | 组合命令和作者请求。开发用工具用普通绑定加 `dev: true` 选用 |
 | `plugins/` | 有清单的项目与实现模块并存。`just-run/` 组织启动适配和本地执行、管理、服务三个项目 |
-| `clients/` | [语言包插件](../../../clients/README.md)负责定位和交付 Python、Rust 包；原生调用仍使用各自的语言接口 |
+| `clients/` | 语言包插件负责定位和交付 Python、Rust 包；原生调用仍使用各自的语言接口 |
 | `benchmarks/` | [启动测量](../../../benchmarks/jr.yaml)是项目。通用隔离和计时由[开发探针](../../../plugins/extensions/development-probes/README.md)提供，其他场景仍有独立脚本 |
 | `packages/` | Runtime、Metrics 提供 Node 库。调查时 Settings 的包入口转导[插件实现](../../../plugins/settings/index.ts) |
 | `scripts/` | 准备开发环境、选测、组织随版资源与发行。仓库的选择策略留在调用方，通用操作可逐项交还提供方 |

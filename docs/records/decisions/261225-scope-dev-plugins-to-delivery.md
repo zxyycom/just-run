@@ -2,7 +2,7 @@
 title: 开发插件只改变默认交付选择
 id: 261225-scope-dev-plugins-to-delivery
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-25T06:26:20Z
 purpose: 同一工具在项目内按普通插件安装和调用，交付时由构建者决定是否带上
 background: 把开发依赖限于作者命令，会让同一工具换个声明位置就失去普通调用和发行源恢复能力

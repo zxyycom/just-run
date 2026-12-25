@@ -2,7 +2,7 @@
 title: 让 JR 的实现随能力归属，移除根级 src
 id: 261225-own-jr-implementation-by-capability
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-25T06:26:20Z
 purpose: 使用者能从插件或运行时的公开入口复用能力，维护者能在同一处找到负责的实现
 background: 根清单已经组合命令，但安装、执行和托管等实现仍混在根级源码目录，跨组件依赖难以辨认

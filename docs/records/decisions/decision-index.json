@@ -85,6 +85,7 @@
       "261225-build-ordinary-node-libraries": "sha256:76f8f1ad21ef6a1e364c4d7b28dc6c6c2162cefd8348a7544d336f9bf14cb533",
       "261225-colocate-jr-and-node-entries": "sha256:92c4da33ba351098f2b869154a1e73b93264ddcb43a2acb95bfd7cfa830e4d05",
       "261225-derive-installation-targets-from-artifacts": "sha256:63d34eea8cb7da16bcddbd1b58c2e5738390a61b95dff5643d0d48ab13db18d0",
+      "261225-locate-plugin-inputs-by-convention": "sha256:791a8200ed1d01ffb3d3a0fc68483ca908753815297eea86d69c4e4e0ce2bf85",
       "261225-own-jr-implementation-by-capability": "sha256:7aed33bd95c68e99cdf90e8e627f146c89b77ebc55d451c6f218de3f947f5295",
       "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
       "261225-publish-jr-from-a-cloud-workflow": "sha256:22f87a297ff3a690c5f7db8660f02b3576bfec94564a4a7ca82ce7aa35b41ca6",
@@ -1484,6 +1485,23 @@
         "deployment",
         "installation",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261225-locate-plugin-inputs-by-convention": {
+      "name": "locate-plugin-inputs-by-convention",
+      "sourcePath": "261225-locate-plugin-inputs-by-convention.md",
+      "title": "由组合方按约定从 jr.yaml 选取插件输入",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-25T16:27:47Z",
+      "purpose": "让作者集中声明多个插件的输入，其他调用方也能直接提供相同数据",
+      "background": "清单里的字段位置会影响展开和发现，多个插件共用文件时需要区分位置约定与业务语义",
+      "decision": "项目约定字段位置，消费插件解释数据，组合方选择来源；直接调用按入口契约提供参数",
+      "tags": [
+        "architecture",
+        "plugins",
+        "project-manifest"
       ],
       "relations": []
     },

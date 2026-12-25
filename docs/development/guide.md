@@ -93,12 +93,15 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 ## 维护根清单
 
-其他项目会直接仿写 JR 的 YAML。修改清单、构建请求或示例时，按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)在普通项目中试用。比如，声明新命令可参考[笔记项目](../../examples/command-tree/jr.yaml)；需要把原始参数交给下游时，再参考根入口的[参数转发](../../plugins/cli/inputs.md#转交原始参数)。
-
-从[根清单](../../jr.yaml)区分两类入口：
+修改[根清单](../../jr.yaml)时，先按[现行字段](../projects/manifest.md)找到对应入口。维护命令时区分两类：
 
 - **公开命令**：`exports.cli` 中的 `jr` 和 `global-jr` 共用 `$/defs/cli`。沿 `commands.$merge` 找到声明子命令的插件，在那里改签名、帮助和绑定。
 - **作者命令**：顶层 `commands` 选择[构建](../../requests/build.yaml)、[发行源](../../requests/publish.yaml)、[文档审阅](../../requests/docs.yaml)和[启动测量](../../requests/measure-startup.yaml)等请求。它们与普通请求共用 `plugins`，仅开发时需要的绑定按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记。
+
+新增约定时，说明字段路径、由谁读取和省略时的行为，核对与已有字段的冲突。
+按[清单演进方向](../records/decisions/261225-locate-plugin-inputs-by-convention.md)，字段位置由项目统一约定，业务格式和校验交给使用数据的插件。
+
+按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)在普通项目中试用。声明命令可参考[笔记项目](../../examples/command-tree/jr.yaml)；要转交原始参数，再参考根入口的[参数转发](../../plugins/cli/inputs.md#转交原始参数)。
 
 以本地执行为例，在仓库根用 `bun run just-run run --help` 看参数，用 `bun run just-run project inspect plugins/local/jr.yaml` 查[展开的声明](../projects/create.md#读取展开后的清单)。
 

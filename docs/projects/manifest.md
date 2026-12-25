@@ -1,6 +1,9 @@
 # 项目清单字段
 
-按用途查 [`jr.yaml`](create.md#项目清单)。字段路径从顶层开始；`exports.cli` 表示 `exports` 下的 `cli`。先看[路径与可见性](create.md#路径与可见性)，再用 [`project inspect`](create.md#读取展开后的清单) 核对展开结果。
+按用途查 [`jr.yaml`](create.md#项目清单) 的字段。例如，`exports.actions` 公开动作，`exports.cli` 提供命令树或脚本。两者可以单独使用。
+
+字段路径从顶层开始。先看[路径与可见性](create.md#路径与可见性)，再用 [`project inspect`](create.md#读取展开后的清单) 核对展开结果。
+`inspect` 也会显示自定义数据。要确认哪些命令和动作已公开，请[查公开入口](create.md#查公开入口)。
 
 ## 公开入口与依赖
 
@@ -16,6 +19,7 @@
 - **`examples`**：用数组提供[调用样本](#编写入口示例)。项目、命令和动作可以各写一份。
 - **`defs`**：存放[可复用的片段](#复用声明)。使用方也可按路径[挂载源码命令](commands.md#组合已有命令)。
 - **`limits`**：额度名 → 共享上限。动作声明初始占用 `uses`，请求可再限制[本批额度](../execution/requests.md#调度)。
+- **`settings`**：需要[管理用户偏好](../../plugins/settings/development.md#什么时候需要-settings)时，用 [`fields` 或 `schema` 声明字段](../../plugins/settings/development.md#选择字段声明)。使用设置的入口负责[读取生效值](../../plugins/settings/development.md#从-node-调用)。
 
 ### 运行依赖与作者命令
 
@@ -31,8 +35,6 @@ plugins:
 ```
 
 标记不改变安装、锁定、调用或公开范围。省略 `exports` 时开发绑定也按别名公开；只想给本项目使用时，显式列出对外入口。允许缺包需另行声明 `optional`。
-
-**插件设置**：在清单顶层的 `settings` 下用 [`fields` 或 `schema` 声明字段](../../plugins/settings/development.md#选择字段声明)。入口要使用这些值，须在业务代码中[主动读取](../../plugins/settings/development.md#从-node-调用)。
 
 ### 可选包依赖
 
@@ -90,15 +92,19 @@ JR 在声明方的 `node_modules` 中查找包；pnpm 虚拟仓中也可用同�
 
 ## 编写入口示例
 
-在项目或入口声明里写 `description`、`help` 和 `examples`。脚本和动作的路径简写可换成带 `module` 的对象。未写 `description` 时沿用项目说明。直接绑定函数也能调用；JR 不会从函数推断调用样本。用[入口查询](create.md#查公开入口)检查实际展示。
+在入口声明里写 `description`、`help` 和 `examples`。脚本和动作的路径简写可换成带 `module` 的对象。
+省略 `description` 时沿用项目说明。调用样本由作者提供，用[入口查询](create.md#查公开入口)检查实际展示。
 
 - **动作**：数组里的每一项直接作为动作输入。要传一次数组，写 `examples: [[1, 2]]`。即使输入含 `input`、`expected`，它们仍是业务字段。验收条件和预期另存，不包装或改写样本。
 - **命令树**：按[当前节点的参数规则](../../plugins/cli/README.md#给命令写帮助和示例)写对象，纯分组可写指路文本。子命令单独查询，不把父级示例当成子命令的输入。
 - **脚本**：可约定 `examples: [{args: [profiles]}]` 表示传给脚本的参数数组。脚本自行解析，JR 只展示。
 
-**兼容旧声明**：详情优先列 `examples`；动作只有 `example` 时，将它整体作为一项，数组也不拆开。根入口两字段都缺省才回退到项目，项目也没写则省略。`examples: []` 明确没有样本。
+### 示例的展示顺序
 
-兼容字段 `example` 优先取显式单数，否则取复数首项。动作文本的 `{name}` 只在这个兼容字段替换。命令的文本和参数对象见[命令示例](../../plugins/cli/README.md#给命令写帮助和示例)。
+详情优先列 `examples`，`examples: []` 明确没有样本。动作只写 `example` 时，整个值算一项，数组也不拆开。
+根入口两个字段都省略时才沿用项目样本；项目也没写则省略。
+
+详情中的单数 `example` 优先取显式单数，否则取复数首项。动作文本的 `{name}` 只在单数中替换。命令的文本和参数对象见[命令示例](../../plugins/cli/README.md#给命令写帮助和示例)。
 
 ## 复用声明
 
@@ -115,10 +121,17 @@ JR 在声明方的 `node_modules` 中查找包；pnpm 虚拟仓中也可用同�
 
 例如 `./parts/action.yaml#/send` 中的 `./send.mjs` 指向 `parts/send.mjs`，`$/defs/text` 取同一份 `action.yaml` 的定义。
 
-清单的声明位置可以写 `$/` 开头的文档内路径，例如 `plugins`、`exports.actions`、`exports.cli`、`buildRuntime`、`buildWorkers` 的表项、命令树中的 `commands`、`options` 表项和 `call`。在[笔记清单](../../examples/command-tree/jr.yaml)中：
+在清单的声明位置可以写 `$/` 开头的文档内路径。例如：
+
+- 绑定和导出：`plugins`、`exports.actions`、`exports.cli` 的表项。
+- 命令树：`commands`、`options` 的表项和 `call` 的值。
+- 构建：`buildRuntime`、`buildWorkers` 的表项。
+
+对照[笔记清单](../../examples/command-tree/jr.yaml)区分引用和调用：
 
 - `title: $/defs/titles` 等价于 `title: {$ref: '#/defs/titles'}`，展开后得到一组子命令。
-- `count <text>` 的 `call: $count` 选择动作 `count`。该命令与动作都通过 `$merge` 引入 `$/defs/countSamples`，共用两份输入。即使 `defs` 里有同名的 `count`，`$/defs/count` 取的是片段，`$count` 仍指向动作。
+- `count <text>` 和动作 `count` 都用 `$merge` 引入 `$/defs/countSamples`，共用两份输入样本。
+- `call: $count` 选择动作 `count`。若在 `defs` 里新增同名片段，`$/defs/count` 引用该片段，`$count` 仍指向动作。
 
 要复用分组并改写摘要，把 `title: $/defs/titles` 换成下面的表项。合并后保留 `titles.commands`：
 

@@ -23,7 +23,7 @@ const guides = [
   "docs/plugins/binding.md", "docs/plugins/contracts.md", "docs/plugins/runtime.md", "docs/plugins/usage.md",
   "docs/plugins/native-processes.md",
   "docs/distribution/build.md", "docs/distribution/resources.md", "docs/distribution/standalone.md",
-  "docs/distribution/composition.md", "docs/distribution/package.md",
+  "docs/distribution/composition.md", "docs/distribution/package.md", "docs/distribution/versions.md",
   "docs/hosting/batches.md", "docs/hosting/executions.md", "docs/hosting/files.md", "docs/hosting/limits.md",
   "docs/hosting/management.md",
   "docs/hosting/queue.md", "docs/hosting/events.md", "docs/hosting/recovery.md",

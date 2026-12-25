@@ -216,7 +216,7 @@ plugins:
 | 联调源码、安装插件包 | `global-jr add ../tool --project .` 或 `global-jr add ../tool.tgz --project .`。本地路径写明 `./` 或 `../`，裸名可能访问包源。作者依赖在作者目录恢复。 |
 | 启用 JR 发行版 | `global-jr use ./feed/jr.yaml --project .`。只有 JR 发行目标的 `install <目标>` 表示只下载，包别名可能换版。 |
 
-在作者项目查 `commands`。交付可组合的命令树和动作选 `global-jr pack`，独立命令选 `global-jr build`，用发行源选版再执行 `global-jr publish`。资源和限制见本版 README。
+在作者项目查 `commands`。交付可组合的命令树和动作选 `global-jr pack`，独立命令选 `global-jr build`，用本地发行源选版再执行 `global-jr publish`。离线安装包用 `global-jr bundle`。在请求中可组合随版构建插件的 `version`、`build`、`publish`、`checksums`，参数和写入范围见本版 `docs/distribution/build.md`。
 
 交付前在独立使用方仅凭公开入口核对结果或回执。承诺可替换的步骤，只换实现再试一次。交接用 `global-jr skill` 获取同版原文。
 

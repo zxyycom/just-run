@@ -4,7 +4,7 @@
 
 | 使用方要做什么 | 作者执行 | 交给使用方 |
 | --- | --- | --- |
-| 在同平台离线安装整个应用 | [`global-jr bundle`](../installation/directory.md#制作应用包) | 单个自带安装入口的压缩包，目标机预装兼容 Node |
+| 在兼容的目标机离线安装 | [`global-jr bundle`](../installation/directory.md#制作应用包) | 单个自带安装入口的压缩包，目标机预装兼容 Node |
 | 改名挂载命令树、组合动作 | [`global-jr pack`](package.md#交付可组合的插件包) | 插件包 `.tgz`，用 `global-jr add` 接入，依赖由 pnpm 解析 |
 | 直接用 Node 运行独立命令 | [`global-jr build`](#分发命令树) | mini 包：入口 `.mjs` 和所需资源，无需安装 JR |
 | 按 JR 发行源下载、启用和选版 | [`global-jr build` 后执行 `global-jr publish`](#构建与发布) | 发行清单及制品，保留公开动作、可逐层查询的独立命令、服务入口与规则，不提供可再挂载的树 |
@@ -61,7 +61,7 @@ global-jr plugin info notebook.notes --project ../app --path "title format"
 
 ## 在请求中选择构建目标
 
-将[随版构建插件](../../plugins/README.md#组合随版工具动作)绑定为 `builder`。动作 `builder.build` 直接使用默认构建实现，不分派目标项目的作者命令；发布发行清单仍用 [`global-jr publish`](#构建与发布)。
+将[随版构建插件](../../plugins/README.md#组合随版工具动作)绑定为 `builder`。可先用 [`builder.version`](versions.md) 核对项目版本，构建后用 [`builder.publish` 或 `builder.checksums`](#准备本地发行源和附件) 交付结果。动作直接使用默认实现，不分派目标项目的同名作者命令。
 
 例如准备 Bun，把[笔记示例](../../examples/command-tree/jr.yaml)复制到工具项目下的 `./notebook`。在工具项目中保存以下请求为 `build-notes.yaml`，执行 `global-jr run build-notes.yaml`：
 
@@ -80,9 +80,36 @@ run:
 | `target` | 必填 | 可选与作用 |
 | --- | --- | --- |
 | `build`（默认） | `project` | `out` 为目录；`entries` 选入口，[`bindings`](composition.md#选择可选回调的交付方式) 按 JR 别名控制交付；`packages` 按直接 Node 包名指定 `inline`，要求制品实际编入该包的模块 |
-| `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external` |
+| `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；`dependencies` 指定已声明运行依赖的精确版本 |
 | `bundle` | `out` 文件、`jr` 完整构建目录 | 打包应用时另填 `project`；可用相对项目根的 `config` 和 [`bindings`](../installation/directory.md#准备生产依赖) 指定服务配置和核对依赖 |
 
 `entries` 按 `cli` 和 `actions` 的公开名选择；传入后只导出点名的入口，省略整个字段则用全部入口。
 
+试版时，`build` 和 `pack` 可传精确的 `version`，例如 `1.1.0-rc.1`。它只对本次制品和资源生成生效，不回写源码。制包时若同时指定 `dependencies`，先确保[实际安装的依赖](package.md)与指定版本一致。`bundle` 按已有制品和项目锁打包。
+
 成功返回 `target` 和 `path`（独立构建目录或打包文件），供下一步直接使用。独立构建还返回相对目录的 `files`、`resources`，以及实际交付的 `entries`、`bindings` 和 `packages`。失败抛异常。
+
+## 准备本地发行源和附件
+
+接着上面的笔记项目，完成构建后，在工具项目中保存并运行另一份请求：
+
+```yaml
+run:
+  $builder.publish:
+    project: ./notebook
+    dir: ./notes-dist
+    feed: ./notes-feed
+```
+
+`dir` 和 `feed` 相对调用目录，省略时分别使用作者项目下的 `dist/` 和 `feed/`。若构建时传了临时版本，在这里传相同的 `version`。动作按[本地发布规则](#构建与发布)核对记录和文件，返回 `name`、`version` 和 `manifest`。同一发行源内不能重发同版。
+
+如果只想分发独立命令，可单独生成校验清单：
+
+```yaml
+run:
+  $builder.checksums:
+    dir: ./notes-dist
+    files: [notes.mjs]
+```
+
+在 `dir` 内新建 `SHA256SUMS.txt`，返回清单路径 `path` 和摘要映射 `digests`。只处理点名的同目录普通制品文件，按文件名排序，不覆盖已有清单。交付前用同一组参数加 `verify: true`，核对清单是否仍与所选附件完全一致。校验成功后即可交给项目自己的发布流程。

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
 import { authorCommand } from "../../src/build.ts";
 import { publish } from "../../plugins/build/index.ts";
+import { publishFeed } from "../../plugins/build/release.ts";
 import { readDocument } from "../../src/config.ts";
 import { object } from "../../src/model.ts";
 import { loadProject, runComposition, listProject } from "../../src/project.ts";
@@ -226,8 +227,11 @@ assert.throws(() => parseArtifact({ target: "bundle", out: "", jr: "/tmp/jr" }),
 assert.throws(() => parseArtifact({ target: "bundle", out: "/tmp/a", jr: "/tmp/jr", config: "site.json" }), /config 需要 project/);
 const custom = join(tmp.path, "custom");
 await mkdir(custom);
-await writeFile(join(custom, "jr.yaml"), `devPlugins: {echo: ./echo.mjs}
-commands: {build: ./custom.yaml}
+await writeFile(join(custom, "jr.yaml"), `name: author
+description: 作者命令和临时发行
+version: 1.0.0
+devPlugins: {echo: ./echo.mjs}
+commands: {build: ./custom.yaml, publish: ./custom.yaml}
 exports: {cli: {one: ./one.mjs}}
 `);
 await writeFile(join(custom, "echo.mjs"), 'export default x => x;\n');
@@ -237,11 +241,19 @@ const customResult = await authorCommand(join(custom, "jr.yaml"), "build", ["--f
 assert.deepEqual(customResult, { file: join(custom, "jr.yaml"), args: ["--flag", "extra"] });
 const direct = await artifact({ project: custom, out: join(tmp.path, "direct") });
 assert.equal(direct.target, "build");
+const trial = { project: custom, dir: join(tmp.path, "trial"), feed: join(tmp.path, "trial-feed") };
+const version = "2.0.0-rc.1";
+await artifact({ project: custom, out: trial.dir, version });
+await assert.rejects(publishFeed(trial), /构建记录不匹配/);
+const released = await publishFeed({ ...trial, version });
+assert.partialDeepStrictEqual(await readDocument(released.manifest), { name: "author", version });
+await assert.rejects(publishFeed({ ...trial, version }), /版本已存在/);
+assert.partialDeepStrictEqual(await readDocument(join(custom, "jr.yaml")), { version: "1.0.0" });
 console.log("artifact-build author dispatch: ok");
 
 const builderManifest = join(import.meta.dirname, "../../plugins/build/jr.yaml");
 const exposed = await listProject(builderManifest, undefined, undefined, "action");
-assert.deepEqual(exposed.map(entry => entry.name), ["build"]);
+assert.deepEqual(exposed.map(entry => entry.name).sort(), ["build", "checksums", "publish", "version"]);
 const host = join(tmp.path, "host");
 await mkdir(host);
 await writeFile(join(host, "jr.yaml"), JSON.stringify({ plugins: { builder: builderManifest } }));

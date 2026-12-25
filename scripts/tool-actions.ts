@@ -13,7 +13,7 @@ import { object } from "../src/model.ts";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {
-  "plugins/build": ["build"],
+  "plugins/build": ["build", "version", "publish", "checksums"],
   "plugins/just-run/project": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
     "projectList", "projectInfo", "inspect", "pluginList", "pluginInfo"],
 };

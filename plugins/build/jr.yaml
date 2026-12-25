@@ -33,3 +33,12 @@ exports:
       call: $publishCommand
   actions:
     build: ./artifact.ts#artifact
+    version:
+      module: ./version.ts#version
+      description: 核对、预览或显式写入项目联动版本
+    publish:
+      module: ./release.ts#publishFeed
+      description: 验证构建记录和制品并写入本地发行源
+    checksums:
+      module: ./release.ts#checksums
+      description: 为指定附件生成或核对 SHA256SUMS.txt

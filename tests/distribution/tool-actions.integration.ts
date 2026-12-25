@@ -76,7 +76,7 @@ await writeFile(join(author, "package.json"), JSON.stringify({
   files: ["jr.yaml", "action.mjs", "command.mjs", "tree.mjs", "helper.mjs"],
 }));
 await writeFile(join(author, "jr.yaml"), JSON.stringify({
-  name: "sample", version: "1.0.0",
+  name: "sample", version: "1.0.0", description: "测试独立命令和动作",
   exports: {
     actions: { hello: "./action.mjs" },
     cli: {
@@ -152,6 +152,15 @@ assert.throws(() => invoke(cli, consumer, "run", "unbound.json"), { status: 1, s
 const standalone = join(base, "standalone");
 const compiled = await action("make.build", { target: "build", project: author, out: standalone });
 assert(object(compiled) && compiled.target === "build" && compiled.path === standalone);
+const localFeed = join(base, "sample-feed");
+const version = await action("make.version", { project: author, sameVersion: ["package.json"] });
+assert.partialDeepStrictEqual(version, { version: "1.0.0" });
+const published = await action("make.publish", { project: author, dir: standalone, feed: localFeed });
+assert.partialDeepStrictEqual(published, { name: "sample", version: "1.0.0", manifest: join(localFeed, "jr.yaml") });
+const attachments = { dir: join(localFeed, "1.0.0"), files: ["tree.mjs"] };
+await action("make.checksums", attachments);
+await action("make.checksums", { ...attachments, verify: true });
+assert.equal(invoke(join(attachments.dir, "tree.mjs"), base, "read", "feed").trim(), "tree:feed");
 // 单文件入口能构建，不代表随版动作也能加载离线打包器。用返回的路径直接安装。
 const offline = join(base, "offline.install.mjs");
 const bundled = await action("make.build", { target: "bundle", jr: dist, out: offline });

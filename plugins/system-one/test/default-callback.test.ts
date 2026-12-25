@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { loadProject } from "../../../src/project.ts";
 import { expand } from "../../../src/request.ts";
 import { createRuntime } from "../../../src/runtime.ts";
 import { commands } from "./cli.ts";
+import { runFile } from "../file-command.ts";
 import { callbackWorkspace, offline, provider, recorded } from "./offline.ts";
 
 const manifest = join(import.meta.dirname, "../jr.yaml");
@@ -28,11 +30,15 @@ test("受信默认通道可替换，刷新独立，查询和显式 JR 通道不�
     export async function failure(input) { await record("failure", input); throw new Error("synthetic-failure"); }
   `);
   const actions = ["first", "second", "refresh", "bad", "badAnswer", "failure", "select"];
-  await writeActions(Object.fromEntries(actions.map(name => [name, { module: `./backend.mjs#${name}` }])));
+  await writeActions({
+    ...Object.fromEntries(actions.map(name => [name, { module: `./backend.mjs#${name}` }])),
+    "bad$name": "./backend.mjs#first",
+  });
   await writeProviders({
     a: provider("first", "via"), b: provider("second", "via"),
     bad: provider("bad", "via"), badAnswer: provider("badAnswer", "via"),
     failure: provider("failure", "via"), reload: provider("refresh", "refresh"),
+    invalidName: provider("bad$name", "via"),
   });
   const select = (via: string) => writeValues({ via, refresh: "reload" });
   const calls = () => recorded<{ name: string; input: unknown }>(log);
@@ -50,6 +56,10 @@ test("受信默认通道可替换，刷新独立，查询和显式 JR 通道不�
   assert.partialDeepStrictEqual(await query("run", file), { via: "$first", answers });
   await select("b");
   assert.partialDeepStrictEqual(await query("run", file), { via: "$second", answers });
+  await select("invalidName");
+  const invalidName = await invoke("run", file);
+  assert.equal(invalidName.exitCode, 1);
+  assert.match(invalidName.stderr, /via.*动作名/);
   // 结构契约失败先于题目解码；两类失败和动作异常都不重试。
   for (const [name, diagnostic] of [
     ["bad", /不符合调用方返回契约/], ["badAnswer", /答案/], ["failure", /回调目标执行失败/],
@@ -75,6 +85,11 @@ test("受信默认通道可替换，刷新独立，查询和显式 JR 通道不�
   await writeValues({ refresh: "reload" });
   await query("check-media", file);
   await query("models", "--refresh");
+  const missing = join(dir, "missing-media.json");
+  await writeFile(missing, JSON.stringify({ ...sample, input: [{ file: "missing.png" }] }));
+  const preflight = await invoke("run", missing);
+  assert.equal(preflight.exitCode, 1);
+  assert.match(preflight.stderr, /附件|素材/);
   assert.deepEqual(await names(), ["first", "second", "bad", "badAnswer", "failure", "refresh", "refresh"]);
   assert.partialDeepStrictEqual(await query("run", file), { via: "$first", answers });
 
@@ -90,6 +105,38 @@ test("受信默认通道可替换，刷新独立，查询和显式 JR 通道不�
   const denied = await invoke("run", file);
   assert.equal(denied.exitCode, 1);
   assert.match(denied.stderr, /绑定|授权/);
+});
+
+test("取消已进入发送的单次 run：目标收到信号，取消不重发", { timeout: 5_000 }, async t => {
+  const { dir, root, writeActions, writeProviders, writeValues } = await callbackWorkspace(t);
+  const latch = join(root, "latch.mjs");
+  await writeFile(latch, `
+    export const started = Promise.withResolvers();
+    export const stopped = Promise.withResolvers();
+    export let calls = 0;
+    export default async function send(_, { signal }) {
+      calls++;
+      started.resolve();
+      if (!signal.aborted) await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+      stopped.resolve(signal.aborted);
+      return { answers: ${JSON.stringify(answers)} };
+    }
+  `);
+  await writeActions({ send: "./latch.mjs" });
+  await writeProviders({ local: provider("send", "via") });
+  await writeValues({ via: "local" });
+  const file = join(dir, "cancel.json");
+  await writeFile(file, JSON.stringify({
+    format: "vercel", model: "google/gemini-decision-2", input: "test", questions: { arrived: { boolean: "arrived?" } },
+  }));
+  const target = await import(pathToFileURL(latch).href);
+  const controller = new AbortController();
+  const result = runFile({ file }, { cli: { cwd: dir, async *stdin() {} }, signal: controller.signal });
+  await Promise.race([target.started.promise, result.then(() => assert.fail("发送目标没有等待取消"))]);
+  controller.abort();
+  await assert.rejects(result, { name: "AbortError" });
+  assert.equal(await target.stopped.promise, true);
+  assert.equal(target.calls, 1);
 });
 
 test("未设置默认动作时离线入口可用；发送与刷新各自指出缺少的设置", async t => {

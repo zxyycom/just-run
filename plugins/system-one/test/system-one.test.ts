@@ -112,6 +112,17 @@ test("同一原分支持等级、线性与概率加权三种标尺；零用量�
   assert.deepEqual(result.usage, { inputTokens: 11, outputTokens: 0, costUsd: 0 });
 });
 
+test("费用取自对应协议，负费用及溢出的十进制金额在解码时失败", async () => {
+  const metadata = { usage: { cost: 7 }, providerMetadata: { gateway: { cost: "0.25" } } };
+  const openrouter = { ...vercel, format: "openrouter", model: drex };
+  const boolean = { arrived: { type: "boolean", probability: 1 } };
+  const noul = { arrived: { type: "noul", noul: 1 } };
+  assert.equal((await decide(vercel, boolean, metadata)).usage.costUsd, 0.25);
+  assert.equal((await decide(openrouter, noul, metadata)).usage.costUsd, 7);
+  await assert.rejects(decide(openrouter, noul, { usage: { cost: -1 } }), /决策响应格式错误/);
+  await assert.rejects(decide(vercel, boolean, { providerMetadata: { gateway: { cost: "1e999" } } }), /决策响应格式错误/);
+});
+
 test("消费方修改一次评分的等级，不影响下一次的默认标尺", async () => {
   const score = () => decide(examples.score, { damage: { type: "score", score: 1 } });
   const first = (await score()).answers.damage;

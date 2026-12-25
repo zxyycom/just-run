@@ -113,24 +113,17 @@ async function reportAttempt(observe: Observer, attempt: () => Attempt) {
   }
 }
 
-type Channel = { via: string; send: (wire: DecisionRequest) => Promise<unknown> };
+type Send = (wire: DecisionRequest) => Promise<unknown>;
+type Channel = { via: string; send: Send };
 
-export default function decide(
-  request: unknown,
-  send: Channel["send"],
-  signal?: AbortSignal,
-  observe?: Observer,
-) {
-  return decideWithChannel(request, via => {
-    if (!via) throw new Error("System One：执行时必须指定 via 发送动作");
-    return { via, send };
-  }, signal, observe);
+function explicitChannel(via: Plan["via"], send: Send): Channel {
+  if (!via) throw new Error("System One：执行时必须指定 via 发送动作");
+  return { via, send };
 }
 
-// 先校验业务请求，再装配发送通道；单次入口不用往数据里注入 JR 动作。
-export async function decideWithChannel(
+export default async function decide(
   request: unknown,
-  channel: (via?: string) => Channel | Promise<Channel>,
+  transport: Send | { resolveChannel(): Promise<Channel> },
   signal?: AbortSignal,
   observe?: Observer,
 ) {
@@ -138,24 +131,33 @@ export async function decideWithChannel(
   const start = performance.now();
   checkActive(signal);
   const plan = prepare(request);
-  const { via, send } = await channel(plan.via);
-  checkActive(signal);
+  const channel = typeof transport === "function" ? explicitChannel(plan.via, transport) : transport;
   const prepared = performance.now();
   const { wire } = await encode(plan, signal);
   const requestBytes = plan.input.details ? jsonBytes(wire.body) : undefined;
   checkActive(signal);
   const encoded = performance.now();
+  // 默认通道的设置请求也可能执行动作，须等业务与附件检查全部通过。
+  const { via, send } = "resolveChannel" in channel ? await channel.resolveChannel() : channel;
+  checkActive(signal);
+  const sending = performance.now();
   let stage: Attempt["stage"] = "transport";
   let usage: Attempt["usage"];
   let responseBytes: number | undefined;
   let outcome: Attempt["outcome"] = "failed";
-  const timing: Timing = { prepareMs: prepared - start, encodeMs: encoded - prepared, transportMs: 0, decodeMs: null };
+  const timing: Timing = {
+    prepareMs: prepared - start + (sending - encoded),
+    encodeMs: encoded - prepared,
+    transportMs: 0,
+    decodeMs: null,
+  };
   let receivedAt: number | undefined;
   try {
     const raw = await send(wire);
+    checkActive(signal);
     receivedAt = performance.now();
     stage = "decode";
-    timing.transportMs = receivedAt - encoded;
+    timing.transportMs = receivedAt - sending;
     if (plan.input.details) responseBytes = jsonBytes(raw);
     const { answers: rawAnswers, ...reply } = readReply(plan.format, raw);
     usage = reply.usage;
@@ -175,7 +177,7 @@ export async function decideWithChannel(
   } finally {
     if (stage !== "done") {
       const end = performance.now();
-      if (receivedAt === undefined) timing.transportMs = end - encoded;
+      if (receivedAt === undefined) timing.transportMs = end - sending;
       else timing.decodeMs = end - receivedAt;
       if (signal?.aborted) outcome = "cancelled";
     }

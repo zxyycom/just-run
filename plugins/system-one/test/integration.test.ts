@@ -179,22 +179,26 @@ test("按调用目录读文件；标准输入按字节限长，拒绝重复键�
 });
 
 test("单次文件不能注入动作、通道、执行开关或 JR 批次", async t => {
-  const { dir } = await offline(t);
+  const { dir, requests } = await defaultChannel(t, { answers });
   const { invoke } = await commands(manifest, "system-one");
   const file = join(dir, "invalid.json");
   const sample = singleExample({ kind: "boolean" });
   const invalid = [
-    { via }, { onAttempt: { $offline: {} } }, { input: { $read: {} } },
-    { mode: "check-media" }, { mode: "run" }, { tasks: [] },
-  ];
-  for (const extra of invalid) {
+    [{ via }, /via/],
+    [{ onAttempt: { $offline: {} } }, /onAttempt/],
+    [{ input: { $read: {} } }, /input/],
+    [{ mode: "run" }, /未声明的字段/],
+    [{ tasks: [] }, /global-jr preview/],
+  ] as const;
+  for (const [extra, diagnostic] of invalid) {
     await writeFile(file, JSON.stringify({ ...sample, ...extra }));
     for (const args of [[file], ["run", file]]) {
       const result = await invoke(...args);
       assert.equal(result.exitCode, 1);
-      assert.match(result.stderr, /System One|via|global-jr preview/);
+      assert.match(result.stderr, diagnostic);
     }
   }
+  assert.deepEqual(await requests(), []);
 });
 
 test("JR check 和 check-media 省略 via 时不返回通道；显式回调只校验绑定，不调用", async t => {
@@ -377,7 +381,7 @@ test("筛选拼写错误先于刷新报错；有效的空交集返回空列表",
 test("JR 与单次命令原样转交通道自己的别名，协议仍由 format 决定", async t => {
   const response = { answers: { arrived: { type: "noul", noul: 1 } } };
   const { dir, requests } = await defaultChannel(t, response);
-  const { query } = await commands(manifest, "system-one");
+  const { query, invoke } = await commands(manifest, "system-one");
   const request = {
     ...singleExample({ kind: "boolean" }), format: "openrouter", model: "nace-ai/drex-max-v2",
     provider: "custom", account: "demo",
@@ -392,14 +396,19 @@ test("JR 与单次命令原样转交通道自己的别名，协议仍由 format 
   assert.deepEqual(await requests(), []);
   const file = join(dir, "custom.json");
   await writeFile(file, JSON.stringify(request));
-  const checked = await query(file);
-  assert.ok(new Ajv().compile(await query("schema"))(request));
-  assert.equal(checked.mode, "check");
-  assert.deepEqual(await requests(), []);
+  const validate = new Ajv().compile(await query("schema"));
+  assert.ok(validate(request));
   assert.partialDeepStrictEqual(await query("run", file), { via: "$send", answers });
   const wires = await requests();
   assert.deepEqual(wires, [send.mock.calls[0].arguments[0]]);
   assert.partialDeepStrictEqual(wires[0], {
     provider: "custom", account: "demo", path: "api/v1/decisions", headers: {}, body: { model: request.model },
   });
+  const invalid = { ...request, account: "not an alias" };
+  assert.equal(validate(invalid), false);
+  await writeFile(file, JSON.stringify(invalid));
+  const rejected = await invoke("run", file);
+  assert.equal(rejected.exitCode, 1);
+  assert.match(rejected.stderr, /account/);
+  assert.deepEqual(await requests(), wires);
 });

@@ -221,3 +221,16 @@ test("发送前取消不记录；发送失败时保留通道错误并记录取�
     stage: "transport", outcome: "cancelled", timing: { decodeMs: null },
   });
 });
+
+test("通道在取消后返回答案，不报告成功或重复发送", async t => {
+  const controller = new AbortController();
+  const send = t.mock.fn(async () => {
+    controller.abort();
+    return { answers: { arrived: { type: "boolean", probability: 1 } } };
+  });
+  const observe = t.mock.fn(async (_attempt: Attempt) => {});
+  await assert.rejects(decide(examples.boolean, send, controller.signal, observe), { name: "AbortError" });
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(observe.mock.callCount(), 1);
+  assert.partialDeepStrictEqual(observe.mock.calls[0].arguments[0], { stage: "transport", outcome: "cancelled" });
+});

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { defaultCallback } from "./settings.ts";
 import { observer } from "./metrics.ts";
-import { decideWithChannel, inspect, inspectMedia } from "./src/action.ts";
+import decide, { inspect, inspectMedia } from "./src/action.ts";
 import { questionSchema } from "./src/discovery.ts";
 import { match } from "./src/match.ts";
 import { checkSchema } from "./src/request.ts";
@@ -92,8 +92,10 @@ export async function checkMediaFile(input: FileInput, ctx: Command) {
 
 export async function runFile(input: FileInput, ctx: Command) {
   const request = await single(input, ctx);
-  return decideWithChannel(request, async () => {
-    const callback = await defaultCallback("via", ctx.signal);
-    return { via: "$" + callback.name, send: wire => callback.call(wire, ctx.signal) };
+  return decide(request, {
+    async resolveChannel() {
+      const callback = await defaultCallback("via", ctx.signal);
+      return { via: "$" + callback.name, send: wire => callback.call(wire, ctx.signal) };
+    },
   }, ctx.signal, observer());
 }

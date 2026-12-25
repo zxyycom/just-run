@@ -22,7 +22,9 @@
 
 以下用[管理员令牌](../service/instances.md#区分访问身份) `JR_ADMIN`。按实际地址和依赖名替换示例值。未设 `auth` 的本机示例去掉 `--token-env JR_ADMIN`；示例中的 `count` 不报告故障。
 
-1. 运行 `global-jr service manage --connect 127.0.0.1:7310 --token-env JR_ADMIN inspect`。查看 `faults` 数组，例如 `[{"name":"site-a","reason":"unknown","count":3,"stopped":true}]`。只有 `stopped: true` 才能恢复；仍在计数或没有记录时，恢复请求返回 409。
+1. 执行 `global-jr service manage --connect 127.0.0.1:7310 --token-env JR_ADMIN inspect`。查 `faults`，如 `[{"name":"site-a","reason":"unknown","count":3,"stopped":true}]`。
+
+   只有 `stopped: true` 才能恢复；仍在计数或没有记录时，恢复请求返回 409。
 
 2. 核实故障已排除、允许等待项继续外发后，按返回的 `name` 提交恢复请求。服务确认清零状态已保存后才放行。
 
@@ -38,7 +40,9 @@
 
 将状态放在支持同目录硬链接和原子改名的本地文件系统上。首次保存用硬链接独占发布，遇到同名文件会停止，避免覆盖其他写入方的内容。
 
-**状态主文件与增量目录成组保存、成组恢复**。例如 `state: jobs.json` 对应 `jobs.json` 和 `jobs.json.journal/`。主文件为 `format: 2` 时只是检查点，必须有配套的增量文件，即使还没有新增记录。服务只恢复已提交的连续部分，不采纳未提交尾部。定期合并检查点，正常关闭时写回完整快照（`format: 1`）。不要改名、拼接增量文件或用诊断日志补单。
+**状态主文件与增量目录成组保存、成组恢复**。例如 `state: jobs.json` 对应 `jobs.json` 和 `jobs.json.journal/`。主文件为 `format: 2` 时只是检查点，必须有配套的增量文件，即使还没有新增记录。服务只恢复已提交的连续部分，不采纳未提交尾部。
+
+定期合并检查点，正常关闭时写回完整快照（`format: 1`）。不要改名、拼接增量文件或用诊断日志补单。
 
 **备份时**，先关闭原写入方，再一起保存配置、认证文件、状态主文件及其增量目录（如有）、状态文件同级的 `blobs/` 和下表所列原件，包括旧任务仍引用的修订。保持原有访问限制。两种绑定可以并存：
 

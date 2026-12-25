@@ -49,12 +49,17 @@
 
 ## 区分两条恢复路径
 
-- [配置绑定](../hosting/management.md#切换新提交的绑定)：[`node --test tests/hosting/project-host.test.ts`](../../tests/hosting/project-host.test.ts) 自建两版测试动作。更新锁后，`job` 仍使用 `1.0.0`；管理员按 `catalog.next` 注册后，新提交切到 `2.0.0`。重启时旧件缺失或摘要不符，旧版显示 `available: false`，中断项为 `unconfirmed`。补齐原件再重启，核对批次 `old` 中的动作只启动一次、按 `job-1` 接续一次。
+- [配置绑定](../hosting/management.md#切换新提交的绑定)：[`node --test tests/hosting/project-host.test.ts`](../../tests/hosting/project-host.test.ts) 自建两版测试动作。
+  - 更新锁后，`job` 仍使用 `1.0.0`；管理员按 `catalog.next` 注册后，新提交切到 `2.0.0`。
+  - 重启时旧件缺失或摘要不符，旧版显示 `available: false`，中断项为 `unconfirmed`。
+  - 补齐原件再重启，核对批次 `old` 中的动作只启动一次、按 `job-1` 接续一次。
 - [动态接入](../hosting/recovery.md#保存和恢复)：[`node --test tests/hosting/attachment-archive.test.ts`](../../tests/hosting/attachment-archive.test.ts) 移开安装目录后仍能用受信归档接续。反向核对：归档缺件或同路径变更时，即使安装目录可用，也不能加载替代实现。
 
 ## 用制品复跑
 
-已有默认构建时，单独验证 CLI 可运行 `node tests/service/service.integration.ts dist/just-run.min.mjs`。要复跑第二轮，按[保留第二轮制品](../development/build.md#保留第二轮制品)准备 `$cli` 和 `$second`。`tests/distribution/build.integration.ts` 退出时会清理临时产物。
+已有默认构建时，单独验证 CLI 可运行 `node tests/service/service.integration.ts dist/just-run.min.mjs`。
+
+要复跑第二轮，按[保留第二轮制品](../development/build.md#保留第二轮制品)准备 `$cli` 和 `$second`。`tests/distribution/build.integration.ts` 退出时会清理临时产物。
 
 在同一 PowerShell 会话的 JR 根目录逐条选用。下列脚本接收 **CLI 文件**，前两条检查[本地与跨进程准入](scheduling.md#选择准入场景)。最后一条另需离线 pnpm 11.9.0、Bun 和 tar。
 

@@ -16,9 +16,10 @@
 
 **自行试跑**：两个示例都需要接收字符串、返回长度的 `count`。固定提交号只用于新测试服务；实际调用前[另选并保存提交号](#跨进程继续)。
 
-1. 按[本机示例](../hosting/batches.md#本机示例)准备文件。在 `.local/service.yaml` 顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`，给服务进程注入两个不同的一次性值，再运行 `global-jr serve .local/service.yaml`。
-2. 在同一目录的另一终端注入相同的 `JR_USER`，用 `global-jr service health --config .local/service.yaml --token-env JR_USER` 核对 `instance` 与启动回执一致、`admin: false`。按上述三项给调用端配置地址、进程身份和普通令牌。
-3. 试完并核对原单后，管理员在服务工作目录执行 `global-jr service shutdown --config .local/service.yaml --token-env JR_ADMIN`。
+1. 按[本机示例](../hosting/batches.md#本机示例)准备文件，先不启动。在 `.local/service.yaml` 顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`。
+2. 给服务进程注入两个不同的一次性值，再运行 `global-jr serve .local/service.yaml`。仅在 `started: true` 时继续。
+3. 在同一目录的另一终端注入相同的 `JR_USER`，用 `global-jr service health --config .local/service.yaml --token-env JR_USER` 核对 `instance` 与启动回执一致、`admin: false`。按上述三项给调用端配置地址、进程身份和普通令牌。
+4. 试完并核对原单后，管理员在服务工作目录用已注入 `JR_ADMIN` 的终端执行 `global-jr service shutdown --config .local/service.yaml --token-env JR_ADMIN`。
 
 若已有明确允许匿名直连的单机服务，两个示例的令牌参数都改传 `None`。客户端不会读取本机管理密钥。
 
@@ -31,7 +32,12 @@ python -m venv .venv
 ./.venv/Scripts/python -m pip install ./clients/python
 ```
 
-构建依赖固定为 `setuptools==82.0.1`，运行时仅用标准库。离线时，在已备好该构建依赖的环境里先执行 `python -m pip wheel --no-index --no-build-isolation --no-deps -w wheels ./clients/python`，再用虚拟环境的 pip 执行 `install --no-index --find-links wheels jr-client`。
+构建依赖固定为 `setuptools==82.0.1`，运行时仅用标准库。
+
+离线安装分两步：
+
+1. 在备好构建依赖的环境中执行 `python -m pip wheel --no-index --no-build-isolation --no-deps -w wheels ./clients/python`。
+2. 用虚拟环境的 pip 执行 `install --no-index --find-links wheels jr-client`。
 
 保存为 `demo.py`，运行 `./.venv/Scripts/python demo.py`。先核对计数为 `5`，再提交第二项，输出 `python-quit`。
 
@@ -87,7 +93,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 服务重启会换进程身份。先让管理员核实[原状态与绑定](../hosting/recovery.md#保存和恢复)，再显式指定核准的新身份查询原号。
 
-**确认是同一次执行**：提交号清理后可复用。跨进程或分次查询时，交接并比对回执的 `task_id`（任务）和 `execution_id`（这次执行）。未声明执行控制能力的服务可省略这对字段，此时两者均为 `None`。要[按执行控制或重跑](../hosting/executions.md)，用 JR 命令。
+**确认是同一次执行**：提交号清理后可复用。跨进程或分次查询时，交接并比对回执的 `task_id`（任务）和 `execution_id`（这次执行）。未声明执行控制能力的服务可省略这对字段，此时两者均为 `None`。
+
+要[按执行控制或重跑](../hosting/executions.md)，用 JR 命令。
 
 | 方法 | 承诺 |
 | --- | --- |
@@ -119,14 +127,30 @@ Python 捕获 `jr_client.Error` 查看 `kind`，Rust 构造错误为 `Kind`，�
 
 ## HTTP 与 JSON 契约（v1 单动作）
 
-1. 每次 PUT 或 GET 作业前，先匿名 `GET /health`。配置令牌时，只有收到 401、有效 JSON 错误和**唯一且与预期一致**的 `X-Just-Run-Instance` 响应头，才在**同一条直连 HTTP/1.1 连接**上带 `Authorization: Bearer <令牌>` 再次探活。实例不符报 `identity`，缺头或重复报 `protocol`；均不发令牌。旧服务若不返回此头，请升级服务。客户端不跟随跳转，不重连重发。
-2. 探活成功为 200，例：`{"service":"just-run","version":1,"instance":"864f60a0-f860-486a-930b-5bb4c32741ca","admin":false}`。核对服务名、版本、期望实例和布尔权限标志后，才沿用该连接和身份请求作业。请求头 `X-Just-Run-Instance` 填预期实例号，服务在处理作业前核对，不符返回 412。
-3. 普通提交用 `PUT /jobs/{id}`，`Content-Type: application/json`，正文如 `{"run":{"$count":"hello"}}`。按[提交号和重放规则](../hosting/batches.md#提交新批次)查重。同号换内容或用普通提交重放待激活批次，服务返回 409。查询用 `GET /jobs/{id}`，不带正文。
-4. 正常响应为 200。必须是原号、单个 `default` 项、批与项同一已知状态；`done` 必须有 `result`。例如 `{"id":"sample","status":"done","items":[{"id":"default","taskId":"t1","executionId":"e1","status":"done","result":5}]}`。探活声明 `executionControl: 1` 时，项中必须有有效的 `taskId` 和 `executionId`；否则可同时省略。只给一个或格式错误均报 `protocol`。用 [JR 命令查原回执](../hosting/batches.md#根据回执继续)可看接管身份、进度和等待原因。
+1. 每次 PUT 或 GET 作业前，先匿名 `GET /health`。配置令牌时，只有收到 401、有效 JSON 错误和**唯一且与预期一致**的 `X-Just-Run-Instance` 响应头，才在**同一条直连 HTTP/1.1 连接**上带 `Authorization: Bearer <令牌>` 再次探活。
+
+   实例不符报 `identity`，缺头或重复报 `protocol`；均不发令牌。旧服务若不返回此头，请升级服务。客户端不跟随跳转，不重连重发。
+2. 探活成功为 200，例：`{"service":"just-run","version":1,"instance":"864f60a0-f860-486a-930b-5bb4c32741ca","admin":false}`。
+
+   核对服务名、版本、期望实例和布尔权限标志后，才沿用该连接和身份请求作业。请求头 `X-Just-Run-Instance` 填预期实例号，服务在处理作业前核对，不符返回 412。
+3. 普通提交用 `PUT /jobs/{id}`，`Content-Type: application/json`，正文如 `{"run":{"$count":"hello"}}`。按[提交号和重放规则](../hosting/batches.md#提交新批次)查重。同号换内容或用普通提交重放待激活批次，服务返回 409。
+
+   查询用 `GET /jobs/{id}`，不带正文。
+4. 正常响应为 200。必须是原号、单个 `default` 项、批与项同一已知状态；`done` 必须有 `result`。例如：
+
+   ```json
+   {"id":"sample","status":"done","items":[{"id":"default","taskId":"t1","executionId":"e1","status":"done","result":5}]}
+   ```
+
+   探活声明 `executionControl: 1` 时，项中必须有有效的 `taskId` 和 `executionId`；否则可同时省略。只给一个或格式错误均报 `protocol`。用 [JR 命令查原回执](../hosting/batches.md#根据回执继续)可看接管身份、进度和等待原因。
 5. 错误为非成功状态码和 `{"error":"说明"}`。400/413/415 表示输入、大小或媒体类型错误，401/403 表示授权失败，404 表示查无记录，409 表示冲突，412 表示实例不符，5xx 表示服务错误。不要靠说明文字分类。
 
-所有响应（含错误）必须含 `X-Just-Run: 1` 和 `Content-Type: application/json`（允许 charset）。正文按 `Content-Length` 读取，或使用无扩展、无尾字段的 `Transfer-Encoding: chunked`。每块数据后必须有 CRLF，最后以 `0\r\n\r\n` 结束；即使 JSON 已完整，分隔符错误或缺末尾空行也按协议错误处理。
+所有响应（含错误）必须含 `X-Just-Run: 1` 和 `Content-Type: application/json`（允许 charset）。正文按 `Content-Length` 读取，或使用无扩展、无尾字段的 `Transfer-Encoding: chunked`。
 
-仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；[引用与合并](../execution/requests.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。两个客户端都按完整 JSON 正文检查嵌套深度（根为 0，最多 100）。数字必须有限且绝对值不超过 `9007199254740991`，浮点按双精度处理；精确大整数或金额请与动作约定用字符串。
+每块数据后必须有 CRLF，最后以 `0\r\n\r\n` 结束；即使 JSON 已完整，分隔符错误或缺末尾空行也按协议错误处理。
+
+仅发送 UTF-8 JSON，字符串键唯一，不带文件上传或连接配置；[引用与合并](../execution/requests.md#引用与合并)仍由服务解释。请求上限 1 MiB，两包接收最多 16 MiB 的未压缩响应。两个客户端都按完整 JSON 正文检查嵌套深度（根为 0，最多 100）。
+
+数字必须有限且绝对值不超过 `9007199254740991`，浮点按双精度处理；精确大整数或金额请与动作约定用字符串。
 
 Rust 输入是 `&Value`。构造动态浮点值时先用 `jr_client::number(x)?`，直接把 NaN 或无穷交给 `json!` 会在调用前变成 null。启用同版 `serde_json` 的 `arbitrary_precision` 时，小数仍为 `Value::Number`，数值范围不变。

@@ -22,7 +22,9 @@ global-jr service fetch --config .local/service.yaml $digest ./copy.png
 
 终端使用的 Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
 
-准备[托管附件](../execution/inputs.md#托管附件)中的 `jobs/request.yaml` 和有权上传的 `jobs/media/a.png`。按[本机示例](batches.md#本机示例)准备全新测试实例。首次启动前，在 `.local/show.mjs` 写 `export default ({src}) => src;`，在 `.local/service.yaml` 的 `init.plugins` 下增加 `show: {module: ./show.mjs, slots: [/src]}`。
+准备[托管附件](../execution/inputs.md#托管附件)中的 `jobs/request.yaml` 和有权上传的 `jobs/media/a.png`。按[本机示例](batches.md#本机示例)为全新测试实例准备文件，先不启动。
+
+在 `.local/show.mjs` 写 `export default ({src}) => src;`，在 `.local/service.yaml` 的 `init.plugins` 下增加 `show: {module: ./show.mjs, slots: [/src]}`。再按本机示例启动服务并核对进程身份。
 
 1. 核对服务、用途和整批展开后每个 `$file` 的来源。本例读取 `jobs/media/a.png`。基准目录不限制访问，尤其要核对绝对路径、`..` 和标准输入的实际内容。同一次提交中只有一处可读标准输入：请求用 `-` 时不能再从 stdin 读附件；用 `{$file: '-'}` 读附件时请求须来自文件。
 
@@ -38,10 +40,14 @@ global-jr service fetch --config .local/service.yaml $digest ./copy.png
 
 ## 在多个任务中复用内容
 
-确认目标服务已保存该文件、动作接受文件引用后，把已有的 `{sha256, size}` 放在请求的 `defs.source`，各任务在对应输入处写 `{$ref: "#/defs/source"}`。这样只[传递引用值](../execution/requests.md#引用与合并)，不读本地文件，也不补件。若 `defs.source` 存的是 `$file`，仍需授权读取本地文件。同批中指向同一路径的 `$file` 可复用摘要，不同路径的相同内容也只补一次。
+确认目标服务已保存该文件、动作接受文件引用后，把已有的 `{sha256, size}` 放在 `defs.source`，各任务写 `{$ref: "#/defs/source"}`。只[传递引用值](../execution/requests.md#引用与合并)，不读本地文件，也不补件。
+
+若 `defs.source` 存的是 `$file`，仍需授权读取本地文件。同批中指向同一路径的 `$file` 可复用摘要，不同路径的相同内容也只补一次。
 
 ## 从源码客户端补传
 
 用 `client.submit(id, request, inputBase, { stdin })` 传入调用方的 `stdin` 对象（如 `{ open: () => process.stdin }`）。读请求与补件须共用同一个对象。省略时不会自行读取宿主的标准输入。
 
-`$library`、`$eagle` 另需[源码客户端](../../src/client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。此签名只适用于源码客户端；随版 `request` 动作和 [Node 包的 `submit`](../../packages/runtime/README.md#中断与关闭) 都不提供本地补传。
+`$library`、`$eagle` 另需[源码客户端](../../src/client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。
+
+此签名只适用于源码客户端；随版 `request` 动作和 [Node 包的 `submit`](../../packages/runtime/README.md#中断与关闭) 都不提供本地补传。

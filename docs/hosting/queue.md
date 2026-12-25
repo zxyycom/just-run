@@ -17,9 +17,13 @@
 `reorder` 可在同一批内移动申请，也可以跨批移动。`activate` 中的 `move` 遵循相同规则。
 
 1. **查队列**。从同一次 `inspect` 取 `queue.revision` 和 `queue.entries`。按 `ref.batchId`、`ref.submissionId` 和 `ref.id` 核对[批次回执](batches.md#根据回执继续)的提交号、接管身份和项名。
-2. **写移动步骤**。`move` 是非空数组。每步用 `target` 指定申请，另选 `before` 或 `after` 指定锚点，把申请紧挨着放在锚点之前或之后。两处都复制条目的完整 `ref` 对象。按数组顺序移动，每个目标只能选一次，其余申请相对顺序不变。最终顺序中，仍在队的初次申请须排在其前置项之后。
+2. **写移动步骤**。`move` 是非空数组。每步用 `target` 指定申请，另选 `before` 或 `after` 指定锚点，把申请紧挨着放在锚点之前或之后。两处都复制条目的完整 `ref` 对象。按数组顺序移动，每个目标只能选一次，其余申请相对顺序不变。
+
+   最终顺序中，仍在队的初次申请须排在其前置项之后。
 3. **选定移动范围**。默认要求目标和锚点的来源执行仍在等待。若只要申请仍在队就可移动，在 `move` 同级传 `"queueVersion": 2`。例如，共享申请的首个等待者已退出，移动时须用此选项并保留原 `ref`。
-4. **提交**。将 `revision`、`move` 和选用的 `queueVersion` 保存为 `move.json`，执行 `global-jr service manage --config .local/service.yaml reorder --file move.json`，在返回的管理视图中核对新顺序。若要同时放行 B，把这些字段交给下节的 `activate` 一次提交。
+4. **提交**。将 `revision`、`move` 和选用的 `queueVersion` 保存为 `move.json`。
+   - 只改序：执行 `global-jr service manage --config .local/service.yaml reorder --file move.json`，在返回的管理视图中核对新顺序。
+   - 同时放行 B：把这些字段交给下节的 `activate` 一次提交。
 
 | `queue.entries` 中的条目 | 如何选目标和锚点 |
 | --- | --- |
@@ -33,7 +37,9 @@
 
 1. 查 B 的[原回执](batches.md#待激活)，核对 `submissionId` 与提交时一致、`activation.status` 仍为 `held`。将 `{"batchId":"B","submissionId":"替换为原回执中的值"}` 保存为 `intent.json`。
 2. 只放行时就用这两个字段。若要同时[改序](#调整申请顺序)或[暂停旧项](#插队激活)，按[操作表](#调整队列和激活批次)补齐字段，`revision` 取本次 `inspect` 的 `queue.revision`。保留完整文件，便于[核对或重放](#处理拒绝或回包丢失)。
-3. 执行 `global-jr service manage --config .local/service.yaml activate --file intent.json`。服务核实原绑定仍可用且获准启动，校验并保存整份请求后才派发。返回 **B 的回执**：核对 `id`、`submissionId` 和 `activation.status: "active"`。其他暂停和额度限制仍生效。
+3. 执行 `global-jr service manage --config .local/service.yaml activate --file intent.json`。服务核实原绑定仍可用且获准启动，校验并保存整份请求后才派发。
+
+   返回 **B 的回执**：核对 `id`、`submissionId` 和 `activation.status: "active"`。其他暂停和额度限制仍生效。
 
 组合激活返回的 `activation.queueRevision` 记录激活生效时的修订。下次新操作要重新查队列。
 
@@ -88,7 +94,8 @@
 
 ## 试跑改序和等待
 
-本例把 B 移到 A 前面，但只让 A 的 `second` 等 B 结算。为了在计数结束前看到队列，示例会临时暂停整个 CPU 池。只在自己启动的空白[本机计数服务](batches.md#本机示例)上试跑，准备好 `examples/batch.yaml`，确认 A、B 未用过并[核对管理能力](management.md#检查目标服务)。将 `{"name":"cpu"}` 保存为 `cpu.json`。
+本例把 B 移到 A 前面，但只让 A 的 `second` 等 B 结算。为了在计数结束前看到队列，示例会临时暂停整个 CPU 池。
+只在自己启动的空白[本机计数服务](batches.md#本机示例)上试跑，准备好 `examples/batch.yaml`，确认 A、B 未用过并[核对管理能力](management.md#检查目标服务)。将 `{"name":"cpu"}` 保存为 `cpu.json`。
 
 ```powershell
 global-jr service manage --config .local/service.yaml pause-limit --file cpu.json
@@ -97,7 +104,11 @@ global-jr batch submit --config .local/service.yaml --held --id B count hello
 global-jr service manage --config .local/service.yaml inspect
 ```
 
-保存两份提交回执。确认 `queue.entries` 依次是 A 的 `first`、`second` 和 B 的 `default`。把下例的 `3` 换成实际 `queue.revision`，按回执替换两批的 `submissionId`；`target` 和 `before` 的值分别复制 B 的 `default`、A 的 `first` 的完整 `ref` 对象，保存为 `intent.json`：
+保存两份提交回执。确认 `queue.entries` 依次是 A 的 `first`、`second` 和 B 的 `default`。
+
+### 插队并确认等待解除
+
+把下例的 `3` 换成实际 `queue.revision`，按回执替换两批的 `submissionId`；`target` 和 `before` 的值分别复制 B 的 `default`、A 的 `first` 的完整 `ref` 对象，保存为 `intent.json`：
 
 ```json
 {
@@ -124,4 +135,6 @@ global-jr batch wait --config .local/service.yaml B
 global-jr batch wait --config .local/service.yaml A
 ```
 
-两批都应完成。若 `wait` 先返回了暂停，稍后按原号再查。确认 B 的 `activation.pause.status` 为 `released`，A 的 `second` 不再带 B，结果为 6。试完用 `global-jr service shutdown --config .local/service.yaml` 关停自己的示例服务。
+两批都应完成。若 `wait` 先返回了暂停，稍后按原号再查。确认 B 的 `activation.pause.status` 为 `released`，A 的 `second` 不再带 B，结果为 6。
+
+若要继续试其他操作，保持服务运行。全部试完后按[本机示例](batches.md#本机示例)核对进程身份并关停自己的服务。

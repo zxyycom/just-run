@@ -24,7 +24,9 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 | `queue.revision`、`queue.entries` | 按本次修订和申请的尝试顺序[调整队列或激活批次](queue.md) |
 | `faults` | 按依赖核对停发状态。排除故障后用 [`restore-fault`](recovery.md#管理员恢复) 恢复 |
 
-管理操作可用 [`service manage` 传入对象](../service/instances.md#管理输入和受限上报)，也可用 `POST /manage/<操作>` 发送同一对象（`Content-Type: application/json`）。[源码客户端](../../src/client.ts)和[进程内宿主](../../src/host.ts)分别调用 `client.manage(操作, 对象)` 和 `host.manage(操作, 对象)`。`inspect` 传 `{}`，CLI 可省略。
+管理操作可用 [`service manage` 传入对象](../service/instances.md#管理输入和受限上报)，也可用 `POST /manage/<操作>` 发送同一对象（`Content-Type: application/json`）。
+
+[源码客户端](../../src/client.ts)和[进程内宿主](../../src/host.ts)分别调用 `client.manage(操作, 对象)` 和 `host.manage(操作, 对象)`。`inspect` 传 `{}`，CLI 可省略。
 
 ## 激活项目动作
 
@@ -56,7 +58,9 @@ init:
 | [JR 发行项目](../installation/releases.md#安装与选版) | 首次初始化默认按使用方 `jr.lock` 选版。运行中用 `catalog` 注册时写明已安装的精确 `version` |
 | [直接模块](batches.md#本机示例) | 不经过项目别名。用 `catalog` 注册时须给模块指定 `version`，修改入口或绑定描述要换版本 |
 
-托管源码或直接包时，使用项目内的 JS/TS 模块或 YAML 组合。导入路径用字面量，运行时读取的交付文件列入 [`resources` 路径数组](../distribution/resources.md#随项目交付资源)，例如[采集程序](../../examples/service/rank/jr.yaml)。映射或生成的资源先在作者端打包。激活时固定所选实现、组合请求、依赖和声明资源，不冻结外部实时业务数据。动作的 `uses` 还须对应服务共享额度。
+托管源码或直接包时，使用项目内的 JS/TS 模块或 YAML 组合。导入路径用字面量，运行时读取的交付文件列入 [`resources` 路径数组](../distribution/resources.md#随项目交付资源)，例如[采集程序](../../examples/service/rank/jr.yaml)。映射或生成的资源先在作者端打包。
+
+激活时固定所选实现、组合请求、依赖和声明资源，不冻结外部实时业务数据。动作的 `uses` 还须对应服务共享额度。
 
 ## 切换新提交的绑定
 
@@ -87,7 +91,9 @@ catalog:
   next: {project: ./jr.yaml, alias: rank, action: choose}
 ```
 
-运行 `global-jr serve service.yaml`，确认 `started: true`。另一终端在同目录执行 `global-jr run request.yaml`，核对 `sample-1` 的结果为 `A`。保留原件，在副本的 `rank/actions.mjs` 中将 `choose` 的返回语句改为 `return "test";`。管理员在第二个终端执行：
+运行 `global-jr serve service.yaml`，确认 `started: true`。另一终端在同目录执行 `global-jr run request.yaml`，核对 `sample-1` 的结果为 `A`。
+
+保留原件，在副本的 `rank/actions.mjs` 中将 `choose` 的返回语句改为 `return "test";`。管理员在第二个终端执行：
 
 ```powershell
 @{name='choose'; alias='next'} | ConvertTo-Json | global-jr service manage --config service.yaml register --file -
@@ -96,7 +102,11 @@ global-jr service manage --config service.yaml inspect
 
 这里的 `alias: next` 指 `catalog.next`，不是项目别名。候选加载失败时保留原绑定；成功后查 `plugins` 中 `choose` 的 `active` 和 `available`。同一模块的其他动作不变。
 
-将 `request.yaml` 另存为 `next.yaml`，只把 `id` 改成 `sample-2`。运行 `global-jr run next.yaml`，首项 `result.items[0].result` 应为 `test`。用 `global-jr batch status --config service.yaml sample-1` 查原号，`items[0].result` 仍为 `A`。最后用 `global-jr service shutdown --config service.yaml` 关闭自己启动的示例服务。
+将 `request.yaml` 另存为 `next.yaml`，只把 `id` 改成 `sample-2`。运行 `global-jr run next.yaml`，首项 `result.items[0].result` 应为 `test`。
+
+用 `global-jr batch status --config service.yaml sample-1` 查原号，`items[0].result` 仍为 `A`。
+
+最后用 `global-jr service shutdown --config service.yaml` 关闭自己启动的示例服务。
 
 ## 清理记录和关停服务
 

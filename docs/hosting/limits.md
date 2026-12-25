@@ -23,7 +23,9 @@
 
 ### 撤销一次动态等待
 
-对 `pending` 或 `paused` 的[动态申请](../plugins/usage.md#排队与撤销)，把 `request.requestId` 作为 `cancel-usage` 的 `id`，不要填批次号或项名。操作只撤销等待，不停止动作、不强制归还。返回的 `{id, status}` 中，`cancelled` 表示已撤销，`granted` 表示已获配，`exceeded` 表示已超限，`missing` 表示查不到此申请。再按原提交号查业务结果。
+对 `pending` 或 `paused` 的[动态申请](../plugins/usage.md#排队与撤销)，把 `request.requestId` 作为 `cancel-usage` 的 `id`，不要填批次号或项名。操作只撤销等待，不停止动作、不强制归还。
+
+返回的 `{id, status}` 中，`cancelled` 表示已撤销，`granted` 表示已获配，`exceeded` 表示已超限，`missing` 表示查不到此申请。再按原提交号查业务结果。
 
 例如，要撤销的 `requestId` 为 `render-17`：
 
@@ -64,7 +66,9 @@
    {"op":"acquire","id":"encode-001","owner":"video","uses":{"cpu":1}}
    ```
 
-2. **核对**：执行 `global-jr service manage --config .local/service.yaml lease --file lease.json`。核对回包的 `id`、`owner` 和 `status`。后续操作用同一命令换文件，正文只传 `op`、`id`、`owner`，例如 `{"op":"query","id":"encode-001","owner":"video"}`。
+2. **核对**：执行 `global-jr service manage --config .local/service.yaml lease --file lease.json`。核对回包的 `id`、`owner` 和 `status`。
+
+   后续操作用同一命令换文件，正文只传 `op`、`id`、`owner`，例如 `{"op":"query","id":"encode-001","owner":"video"}`。
 3. **按状态处理**：只有 `granted` 才可开工。业务结束（含失败）后，确认执行方及其子进程实际用完资源，再用 `{"op":"release","id":"encode-001","owner":"video"}` 归还。
 
 | `status` | 下一步 |
@@ -75,4 +79,6 @@
 | `exceeded` | 需求超限。首次申请即超限不登记；排队后因降额超限则保留终态 |
 | `missing` | 原号无记录，核对实例和标识，不能据此认定已获配或已归还 |
 
-已登记的申请同号同内容返回原状态，换占用者或更改需求报 409。断线或进程退出不会自动归还；排队和未归还的占用都阻止[空闲退出](../service/instances.md#显式开启空闲退出)。申请随实例状态保存，重启后核实新进程身份再查原号。管理员确认执行方及其子进程都已释放资源后可代为归还。
+已登记的申请同号同内容返回原状态，换占用者或更改需求报 409。
+
+断线或进程退出不会自动归还；排队和未归还的占用都阻止[空闲退出](../service/instances.md#显式开启空闲退出)。申请随实例状态保存，重启后核实新进程身份再查原号。管理员确认执行方及其子进程都已释放资源后可代为归还。

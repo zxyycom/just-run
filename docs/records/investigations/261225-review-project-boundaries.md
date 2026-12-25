@@ -1,11 +1,11 @@
 # 哪些 JR 项目仍依赖仓库目录？
 
-2026-12-25 · Linux x64，Node 26.8.2、Bun 1.4.4。以 `50ca515` 为基线，复查本轮调整后的工作树。
+2026-12-25 · Linux x64，Node 26.8.2、Bun 1.4.4。初查以 `50ca515` 为基线，复查见[插件归位后的结果](#插件归位后的结果)。
 
 **源码独立和制品独立是两件事。** 只复制 [CLI](../../../plugins/cli/README.md) 就能构建了。
 服务、构建和设置仍会从相邻目录取源码。验证随版动作可用，不能据此承诺这些源码目录可以单独复制。
 
-## 按清单复查
+## 初查方法与结果
 
 在 JR 根目录，用 `git ls-files '*jr.yaml'` 枚举本仓清单。对每份清单分别运行两次[审阅请求](../../../requests/boundaries.yaml)。
 例如：
@@ -29,7 +29,7 @@ bun run boundaries plugins/build --imports
 - 2 项动态加载来自[项目配置](../../../plugins/project/config.ts)和[声明加载](../../../plugins/declarations/index.ts)。
   另 6 项涉及 `yaml` 或 `typescript`：构建、服务和设置源码目录没有自己的包清单，不能用根包代替它们下结论。
 
-## 核对目录职责
+## 初查时的目录职责
 
 | 位置 | 实际用途与处理 |
 | --- | --- |
@@ -43,10 +43,25 @@ bun run boundaries plugins/build --imports
 | `docs/`、`changes/`、`.agents/`、`.github/` | 维护知识、临时计划、工程技能与云端工作流 |
 | `skills/`、`vendor/` | 随版使用说明和独立维护的调度子模块。生成物与本机依赖不计入本仓项目 |
 
+## 插件归位后的结果
+
+在 `b7bbd6d` 对 50 份清单逐一运行带 `--imports` 的审阅。除 JR 声明外，此次还追踪
+[精确的 Node 导出](../../../plugins/project-review/README.md#如何核对导出)。导入按发起文件所属的包核对。
+初查和复查的入口集合不同，不能把总数之差当作修复量。
+
+| 记录 | 数量 | 解读 |
+| --- | ---: | --- |
+| 目录外引用 | 181 | 其中服务 12、构建 10、Settings 32。已声明的包导入与直接引用相邻源码分开核对 |
+| 未声明的包、未导出的包路径、内部文件引用 | 各 0 | 限于有明确证据的导入 |
+| 待核实 | 63 | 56 条缺少目标导出证据、3 条动态加载、2 条条件导出、2 条缺少生成的入口文件 |
+
+Runtime、Settings 和 Metrics 的包清单与实现在各自的插件目录维护。
+三者的 JS 和 TypeScript 接口已用仓库外的消费项目验证。其他源码模块的 `link:` 依赖仍需同仓布局。
+
 ## 需要继续区分的边界
 
-1. **共享实现**：`plugins/` 下的 `project`、`dsl`、`inputs`、`schema`、`yaml.ts`、`native-process`、
-   `install`、`pnpm`、`delivery` 没有独立清单。优先复查多方直接使用的项目加载和交付逻辑，先确定公开入口，再决定是否单独交付。
+1. **共享实现**：[分层后的基础能力](../../development/guide.md#按职责定位实现)有各自的入口。
+   CLI、Declarations 和启动适配仍有被直接导入的源码，下一步需确认哪些属于公开契约。调度内核按独立子模块核对。
 2. **未声明的开发入口**：[System One 准备脚本](../../../plugins/system-one/setup.ts)依赖根脚本和其他插件实现。
    只从它的清单出发看不到这条路径。[启动测量](../../../benchmarks/cli-startup.ts)按位置找 JR 源码，也是有意依赖仓库的场景。
 3. **交付验证**：对照[安装版工具](../../../tests/distribution/tool-actions.integration.ts)和[独立 CLI](../../../tests/distribution/cli-plugin.integration.ts)。

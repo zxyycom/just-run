@@ -20,12 +20,13 @@ const plugins = resolve(import.meta.dirname, "../..");
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-system-one-consumer-"));
 const root = await realpath(temp.path);
 const home = join(root, "home"), scratch = join(root, "tmp");
+const globalProject = join(home, "jr");
 await mkdir(home);
 await mkdir(scratch);
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
   HOME: home, USERPROFILE: home, APPDATA: join(home, "roaming"), LOCALAPPDATA: join(home, "local"),
-  JR_HOME: join(home, "jr"), JR_INVOKED_AS: "global-jr", PNPM_HOME: join(home, "pnpm"),
+  JR_HOME: globalProject, JR_INVOKED_AS: "global-jr", PNPM_HOME: join(home, "pnpm"),
   XDG_CONFIG_HOME: join(home, "config"), XDG_CACHE_HOME: join(home, "cache"), XDG_DATA_HOME: join(home, "data"),
   TMPDIR: scratch, TMP: scratch, TEMP: scratch,
   NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, COREPACK_ENABLE_NETWORK: "0",
@@ -120,14 +121,13 @@ assert(schema.properties && typeof schema.properties === "object" && Object.hasO
 assert(Object.hasOwn(schema.properties, "account"));
 
 // 动态选择默认回调。安装后才准备全局项目，确保运行时不会借用作者目录。
-const global = join(home, "jr");
 const settings = join(home, ".config/jr/settings");
 const requests = join(settings, "@just-run/system-one/settings.jr");
-await mkdir(global, { recursive: true });
+await mkdir(globalProject, { recursive: true });
 await mkdir(requests, { recursive: true });
-await copyFile(join(project, "transport.mjs"), join(global, "transport.mjs"));
-await writeFile(join(global, "jr.yaml"), "exports: {actions: {select: ./select.mjs, send: ./transport.mjs}}\n");
-await writeFile(join(global, "select.mjs"), 'export default () => ({via: "offline"});');
+await copyFile(join(project, "transport.mjs"), join(globalProject, "transport.mjs"));
+await writeFile(join(globalProject, "jr.yaml"), "exports: {actions: {select: ./select.mjs, send: ./transport.mjs}}\n");
+await writeFile(join(globalProject, "select.mjs"), 'export default () => ({via: "offline"});');
 await writeFile(join(requests, "via.yaml"), "provides: [via]\nrun: {$select: {}}\n");
 await writeFile(join(settings, ".providers.yaml"), JSON.stringify({ providers: {
   offline: { use: "action", with: { action: "send" },

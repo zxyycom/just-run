@@ -17,7 +17,7 @@ export async function settingsPackage(version: string) {
   const main = join(stage.path, "index.mjs");
   const types = join(stage.path, "types");
   await compile(root, join(root, entry), main, entry, "package", Object.keys(manifest.dependencies));
-  // 仅为接口所引用的类型生成声明。按需载入的项目执行器及调度内核是包内实现。
+  // 显式列出公共接口和推断返回类型所需的源码，避免把动态加载的执行器及调度内核带入声明。
   await promisify(execFile)(process.execPath, [
     tsc, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--noCheck", "--noResolve",
     "--module", "NodeNext", "--target", "ES2024", "--allowImportingTsExtensions",

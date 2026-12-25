@@ -10,6 +10,8 @@ const guard = createDepthGuard();
 const guardedNumber: number = guard(() => 5);
 const guardedPromise: Promise<string> = guard(() => Promise.resolve("ok"));
 if (guardedNumber !== 5 || await guardedPromise !== "ok") throw new Error("深度保护器未保留返回值");
+// @ts-expect-error 同步返回值保留类型，不能退化为 any。
+if (false) guard(() => 5).toUpperCase();
 
 async function consume(jr: Runtime) {
   const result = await jr.call("count", "hello", { signal: AbortSignal.timeout(6000) });

@@ -51,7 +51,8 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
 `);
   await writeFile(join(env.JR_HOME, "policy.mjs"), `export default () => ({format: "webp"});
 export const double = n => n * 2;
-export const recursive = () => globalThis.__settingsDepth();
+export const depth = {};
+export const recursive = () => depth.read();
 `);
   await writeFile(join(dirname(config), ".providers.yaml"), `providers:
   calculate:

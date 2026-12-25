@@ -33,6 +33,8 @@ plugins:
       /verify: {}
   declarations: {module: ./plugins/declarations/jr.yaml, dev: true}
   documentReview: {module: ./plugins/document-review/jr.yaml, dev: true}
+  probes: {module: ./plugins/development-probes/jr.yaml, dev: true}
+  benchmark: {module: ./benchmarks/jr.yaml, dev: true}
   docsRunner:
     module: ./scripts/docs.ts#run
     dev: true
@@ -42,6 +44,7 @@ plugins:
       /review: {}
 
 commands:
+  measure-startup: ./requests/measure-startup.yaml
   docs: ./requests/docs.yaml
   build: ./requests/build.yaml
   publish: ./requests/publish.yaml

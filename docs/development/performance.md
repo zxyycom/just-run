@@ -6,6 +6,9 @@
 
 ## 入口与重复调用
 
+- `bun run measure:startup` 在三个独立临时目录中各启动一次源码入口，核对 `global-jr check` 成功。
+  [测量请求](../../requests/measure-startup.yaml)用[开发探针](../../plugins/development-probes/README.md)计时，包含回调、工作区准备、进程启动和清理。单位为毫秒。
+
 - [`node benchmarks/entrypoints-cost.ts`](../../benchmarks/entrypoints-cost.ts) 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。
   - 读 `environments`、`declarations`、`reads`、`schedulers` 和 `connections`，分别定位环境创建、清单展开、文档读取、调度器创建和连接。
   - 调用次数只说明工作量，行为另用[定向加载](../testing/runtime.md#项目与常驻应用)核对。

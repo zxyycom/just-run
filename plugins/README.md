@@ -55,6 +55,7 @@ plugins:
 还没接入时，按手册准备环境并[接入项目](../docs/installation/start.md#安装项目)，再查实际挂载名和依赖别名。安装版中的源码手册链接需要联网。
 
 - [文档审阅](document-review/README.md)（动作 `review`）：按指定的阅读入口与文件范围提示不可达页面、长行和长段落。
+- [开发探针](development-probes/README.md)（动作 `workspace`、`measure`）：在临时工作区调用动作，测量一组回调的耗时。
 - [System Monitor](system-monitor/README.md)（`systemSnapshot`、`systemSeries`、`systemWatch`、`systemRecord`）：查看 CPU、内存和 GPU，连续记录性能。
 - [Mihomo](mihomo/README.md)（`mihomoSummary`）：读取 Windows Verge 服务模式的连接摘要。
 - [Magpie](magpie/README.md)（命令 `jr-magpie`、动作 `native`）：查询本机网关账户、转发已编码请求。

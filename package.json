@@ -15,6 +15,7 @@
     "check": "node scripts/check.ts",
     "gate": "node scripts/gate.ts",
     "docs": "node scripts/docs.ts",
+    "measure:startup": "node plugins/just-run/cli.ts measure-startup",
     "change": "node .agents/skills/change-plan/scripts/change-plan.ts",
     "decision": "./.agents/skills/decision-records/bin/decision-records --decisions-dir docs/records/decisions",
     "setup:change": "pnpm --dir .agents/skills/change-plan install --ignore-workspace --prod --frozen-lockfile --ignore-scripts --config.node-linker=isolated",

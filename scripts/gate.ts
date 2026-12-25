@@ -29,7 +29,8 @@ const domains = {
   ],
   projects: [
     ...projectInputs, ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
-    "plugins/{settings,document-review}/**", "requests/docs.yaml",
+    "plugins/{settings,document-review,development-probes}/**",
+    "requests/{docs,measure-startup}.yaml", "benchmarks/{jr.yaml,isolated-start.yaml,cli-startup.ts}",
     "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],
   hosting: [

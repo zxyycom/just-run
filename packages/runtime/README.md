@@ -70,6 +70,24 @@ const jr = await connectService({ instance: "default" });
 
 连接成功后，`jr.target` 是配置名或服务地址，`jr.instance` 是服务进程身份。客户端每次操作都核对进程身份；旧版 v1 服务没有实例头时，在同一连接核对探活正文。
 
+## 限制嵌套深度
+
+Runtime 允许同一动作递归调用。根动作是第 1 层，最多 64 层。并发子调用各自从父层继续计数。同一 JavaScript 环境中，切换 Runtime 实例或加载另一份打包副本也会延续当前调用链；跨进程调用重新计数。
+
+直接调用普通函数时，可以从包根入口导入 `createDepthGuard`，给自己的递归设置独立上限。把保护器建在递归函数外面：
+
+```js
+import { createDepthGuard } from "@just-run/runtime";
+
+const guard = createDepthGuard(32);
+function sum(tree) {
+  return guard(() => typeof tree === "number" ? tree : sum(tree.left) + sum(tree.right));
+}
+console.log(sum({ left: 2, right: 3 })); // 5
+```
+
+`createDepthGuard(maxDepth = 64)` 接受正安全整数。每个保护器只统计经过它的嵌套调用，不修改 Runtime 的上限。`guard(work)` 原样返回同步结果或 Promise；超限时在执行 `work` 前同步抛出 `RangeError`。
+
 ## 中断与关闭
 
 **本地调用**：输入、加载或执行出错时，检查错误的 `action`、`stage`（`input`、`load`、`execute`）、`status` 和原始原因 `cause`。区分 `failed`、`cancelled` 和 `unconfirmed`。例如保存接续信息后抛普通异常或取消未获确认，需按 `unconfirmed` 查上游。错误可能含业务数据，对外报告前先脱敏。

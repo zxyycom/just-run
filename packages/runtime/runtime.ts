@@ -7,6 +7,7 @@ import { createScheduler } from "../../src/scheduler.ts";
 import { localRuntime } from "./local.ts";
 
 export type { Context, Json, Quotas };
+export { createDepthGuard } from "../../src/depth.ts";
 export { createEvents } from "../../plugins/events/index.ts";
 export { scheduleTime } from "../../plugins/time/index.ts";
 export type { TriggerClock, TriggerRecord } from "../../vendor/scheduler-core/src/triggers.ts";

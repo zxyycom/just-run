@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { rename, writeFile } from "node:fs/promises";
-import { createRuntime } from "@just-run/runtime/runtime";
+import { createDepthGuard, createRuntime } from "@just-run/runtime/runtime";
 import { openProject } from "@just-run/runtime/project";
 
 assert.throws(() => import.meta.resolve("yaml"), { code: "ERR_MODULE_NOT_FOUND" });
 assert.throws(() => import.meta.resolve("@just-run/runtime/src/runtime.ts"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
+
+const guard = createDepthGuard(8);
+assert.equal(guard(() => 5), 5);
+const result = Promise.resolve("ok");
+assert.equal(guard(() => result), result);
 
 let writes = 0;
 let shared = 0;

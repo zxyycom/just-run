@@ -1,10 +1,15 @@
-import { createEvents, createResources, createRuntime, scheduleTime, type Runtime, type TriggerRecord } from "@just-run/runtime";
+import { createDepthGuard, createEvents, createResources, createRuntime, scheduleTime, type Runtime, type TriggerRecord } from "@just-run/runtime";
 import { createLifecycle } from "@just-run/runtime/lifecycle";
 import { openProject } from "@just-run/runtime/project";
 import { connectService, ServiceError } from "@just-run/runtime/service";
 import { createHandoff } from "@just-run/runtime/handoff";
 import { dataPlugins } from "@just-run/runtime/data";
 import settings from "./address.json" with { type: "json" };
+
+const guard = createDepthGuard();
+const guardedNumber: number = guard(() => 5);
+const guardedPromise: Promise<string> = guard(() => Promise.resolve("ok"));
+if (guardedNumber !== 5 || await guardedPromise !== "ok") throw new Error("深度保护器未保留返回值");
 
 async function consume(jr: Runtime) {
   const result = await jr.call("count", "hello", { signal: AbortSignal.timeout(6000) });

@@ -1,6 +1,8 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { asJson, digest, nested, OptionalPackageMissing, preflight, slotResults, validate } from "./bindings.ts";
+import { withActionDepth } from "./depth.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {
   compose, isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type CliContext, type Context, type Dispatch,
@@ -451,7 +453,12 @@ export function createRuntime(
     const submitted = environment(base[0], bindings, schedule, load);
     preflight(tasks, submitted.frozen);
 
-    async function evaluate(
+    // 在求键前进入一次；求键、调度与实际执行属于同一层，槽位和组合子项各自再进入。
+    function evaluate(...args: Parameters<typeof evaluateAction>) {
+      return withActionDepth(() => evaluateAction(...args));
+    }
+
+    async function evaluateAction(
       request: ReturnType<typeof submitted.reserve>, parent: AbortSignal, ancestors: Call[], caller: typeof submitted,
       command?: CliContext,
     ): Promise<Json> {
@@ -683,11 +690,13 @@ export function createRuntime(
             const identity = structuredClone(record.progress);
             cancelling = save().then(() => cancel(identity, ctx)).then(() => true, () => false);
           }
+          // abort 监听器在发出信号的一方运行；取消钩子仍属于当前动作层。
+          const onAbort = plugin.cancel ? AsyncLocalStorage.bind(stop) : stop;
           try {
             // 获配到进入动作之间可能已由 cancelQueued 结算，不能再走运行中取消。
             if (signal.aborted && record.state.status !== "cancelled") stop();
             signal.throwIfAborted();
-            signal.addEventListener("abort", stop, { once: true });
+            signal.addEventListener("abort", onAbort, { once: true });
             record.state = { status: "running" };
             if (checkpoint) await save();
             signal.throwIfAborted();
@@ -718,7 +727,7 @@ export function createRuntime(
             } else if (!signal.aborted && !failure && (record.progress === undefined || confirmed)) finish(record, "failed");
             throw error;
           } finally {
-            signal.removeEventListener("abort", stop);
+            signal.removeEventListener("abort", onAbort);
             execution.lease = undefined;
             // 主函数退出且外部取消（如需）成功后才能结算；否则保持待核对。
             if (cancelling && await cancelling && !unsettledChild) finish(record, "cancelled");

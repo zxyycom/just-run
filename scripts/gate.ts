@@ -9,7 +9,7 @@ import { developmentPlugins, root as projectRoot } from "./dev-plugins.ts";
 
 // 按测试实际覆盖的行为选领域，单纯经由同一入口导入不表示要跑所有领域。
 const runtimeInputs = [
-  "src/{bindings,config,model,request,resource-policy,runtime}.ts",
+  "src/{bindings,config,depth,model,request,resource-policy,runtime}.ts",
   "plugins/{dsl,schema}/**", "plugins/yaml.ts",
 ];
 const projectInputs = [

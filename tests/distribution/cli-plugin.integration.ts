@@ -1,9 +1,11 @@
 // node tests/distribution/cli-plugin.integration.ts；从已安装的插件构建命令，在工具目录外对照运行。
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtempDisposable, rename, writeFile } from "node:fs/promises";
+import { cp, copyFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { object } from "../../packages/runtime/core/model.ts";
+import { helpExamples } from "../support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr cli-"));
 const root = join(import.meta.dirname, "../..");
@@ -31,7 +33,8 @@ function global(cwd: string, entry: string, ...args: string[]) {
 
 await mkdir(app);
 const dist = join(temp.path, "dist");
-const plugin = join(root, "plugins/cli");
+const plugin = join(temp.path, "cli-source");
+await cp(join(root, "plugins/cli"), plugin, { recursive: true });
 const feed = join(home, "sources/local/cli");
 global(plugin, src, "build", dist);
 global(plugin, src, "publish", dist, feed);
@@ -70,6 +73,25 @@ await writeFile(join(app, "command.yaml"), `run:
     action: {$greet: {}}
 `);
 global(app, src, "install", "--project", ".");
+const info: unknown = JSON.parse(global(app, src, "project", "info", "flags", "--project", "."));
+assert(object(info) && typeof info.directory === "string" && object(info.documentation));
+const { status, entry } = info.documentation;
+assert.equal(status, "available", "使用方应能通过 JR 找到 CLI 说明");
+assert(typeof entry === "string" && (await readFile(entry, "utf8")).trim());
+
+const example = join(temp.path, "example");
+await cp(join(info.directory, "examples/command-tree"), example, { recursive: true });
+function notes(...args: string[]) {
+  const result = run(example, src, ["notes", ...args], "jr");
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+assert.equal(notes("title", "format", "Quick start", "--upper"), "QUICK START\n");
+assert.equal(notes("count", "  Notes  "), "5\n");
+const commands = helpExamples(notes("title", "format", "--help=cli"));
+assert(commands.includes('jr notes title format "Quick start" --upper'), "笔记帮助应给出可直接复制的命令");
+
 function verify(runGreet: (...args: string[]) => ReturnType<typeof run>) {
   assert.deepEqual(runGreet("A B", "--loud", "--times", "2"), { status: 0, stdout: "A B!\nA B!\n", stderr: "" });
   assert.deepEqual(runGreet("--", "-x"), { status: 0, stdout: "-x.\n", stderr: "" });

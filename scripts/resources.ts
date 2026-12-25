@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
-import { parseDocument, stringify } from "yaml";
+import { stringify } from "yaml";
 import runtime from "../packages/runtime/package.json" with { type: "json" };
 import { compile } from "../plugins/build/compile.ts";
 import { build } from "../plugins/build/index.ts";
@@ -13,12 +13,9 @@ import { object } from "../packages/runtime/core/model.ts";
 import { settingsPackage } from "./pack-settings.ts";
 import { toolActions } from "./tool-actions.ts";
 
-const cliGuides = ["README.md", "inputs.md"];
-
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
   "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/declarations/README.md",
-  ...cliGuides.map(file => "plugins/cli/" + file),
   "plugins/settings/README.md", "plugins/settings/development.md",
   "plugins/settings/providers.md", "plugins/settings/requests.md",
   "docs/installation/start.md", "docs/installation/directory.md", "docs/installation/commands.md",
@@ -51,23 +48,18 @@ function sourceRevision() {
   }
 }
 
-async function documents(prefix: string, pages: string[], resources: ResourceMap, copies: Record<string, string> = {}) {
+async function documents(resources: ResourceMap) {
   const revision = sourceRevision();
-  const paths = new Map([...pages, ...Object.keys(resources)].map(file => [posix.join(prefix, file), file]));
-  for (const [file, source] of Object.entries(copies)) {
-    paths.set(source, file);
-    resources[file] = { content: await readFile(join(repository, source), "utf8") };
-  }
-  for (const page of pages) {
-    const text = await readFile(join(repository, prefix, page), "utf8");
+  const paths = new Set([...guides, ...Object.keys(resources)]);
+  for (const page of guides) {
+    const text = await readFile(join(repository, page), "utf8");
     const dir = posix.dirname(page);
     // 只处理本仓正文里的相对行内链接。锚点、网址和代码块保持原文。
     const content = text.replace(/^```[^]*?^```|\]\(([^)\s#]+)(#[^)]*)?\)/gm,
       (link: string, path?: string, anchor = "") => {
         if (!path || path.startsWith("/") || /^\w+:/.test(path)) return link;
-        const target = posix.join(prefix, dir, path);
-        const local = paths.get(target);
-        if (local) return "](" + posix.relative(dir, local) + anchor + ")";
+        const target = posix.join(dir, path);
+        if (paths.has(target)) return link;
         if (!revision) return "]（源码：" + target + anchor + "）";
         const kind = posix.extname(target) ? "blob" : "tree";
         return "（联网）](https://github.com/zxyycom/just-run/" + kind + "/" + revision + "/" + target + anchor + ")";
@@ -114,33 +106,25 @@ export async function prepare({ version }: { version: string }) {
     "packages/runtime/examples/count.mjs", "packages/runtime/examples/count.ts",
     "packages/runtime/examples/lifecycle.mjs", "packages/runtime/examples/table.ts", "packages/runtime/examples/dashboard.mjs",
     "examples/monitor/jr.yaml", "examples/monitor/account.mjs", "examples/monitor/observe.yaml",
-    "plugins/cli/command.ts", ...notes, ...serviceExample,
+    "plugins/cli/jr.yaml", "plugins/cli/command.ts", "plugins/cli/README.md", "plugins/cli/inputs.md",
+    "plugins/cli/examples/command-tree", ...notes, ...serviceExample,
     "examples/video-size/tools/jr.yaml", "examples/video-size/tools/check.mjs",
     "examples/video-size/editor/jr.yaml", "examples/video-size/editor/check.yaml",
     "examples/local.yaml", "examples/shots.yaml", "examples/managed.yaml", "examples/batch.yaml",
     "examples/plugins/count.mjs", "examples/plugins/counts.mjs", "examples/plugins/eagle.mjs",
     "examples/plugins/upload.mjs", "examples/plugins/video.mjs",
   ];
-  // 随示例提供的 CLI 动作可以单独复制使用，去掉只在本仓构建说明时使用的动作。
-  const manifest = "plugins/cli/jr.yaml";
-  const cli = parseDocument(await readFile(join(repository, manifest), "utf8"));
-  cli.delete("resources");
-  return documents("", guides, {
+  return documents({
     ...Object.fromEntries(files.map(file => [file, "./" + file])),
     "plugins/settings/index.mjs": await standalone("plugins/settings/index.ts"),
     ...await settingsPackage(version),
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
     "install.mjs": await standalone("plugins/delivery/install.ts"),
     "app-start.mjs": await standalone("plugins/delivery/start.ts"),
-    [manifest]: { content: cli.toString() },
     ...await bundledActions("plugins/just-run/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),
     ...await toolActions(version),
     ...await bundledActions("plugins/events", version),
     ...await bundledActions("plugins/time", version),
   });
-}
-
-export function cli() {
-  return documents("plugins/cli", cliGuides, {}, Object.fromEntries(notes.map(file => [file, file])));
 }

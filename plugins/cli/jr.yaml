@@ -1,7 +1,7 @@
 name: cli
 version: 0.1.0
 description: 把命令行参数交给普通动作，返回终端输出和退出码
-resources: {call: ../../scripts/resources.ts#cli}
+resources: [README.md, inputs.md, examples/command-tree/]
 exports:
   actions:
     command:

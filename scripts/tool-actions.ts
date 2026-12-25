@@ -13,8 +13,8 @@ import { object } from "../packages/runtime/core/model.ts";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {
-  "plugins/declarations": ["describe", "entry", "documentation"],
-  "plugins/build": ["build", "version", "publish", "checksums"],
+  "plugins/declarations": ["describe", "entry", "documentation", "references"],
+  "plugins/build": ["build", "version", "publish", "checksums", "imports"],
   "plugins/just-run/project": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
     "projectList", "projectInfo", "inspect", "pluginList", "pluginInfo"],
 };

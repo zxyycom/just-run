@@ -110,6 +110,12 @@ for (const [language, name, entry] of [["python", "pyproject.toml", "jr_client/_
   await access(join(directory, entry));
 }
 const self = await action("query.describe", { file: declarations });
+const references = await action("query.references", { file: join(author, "jr.yaml") });
+assert.partialDeepStrictEqual(references, [{ field: "/exports/actions/hello", path: join(author, "action.mjs") }]);
+const tree = join(author, "tree.mjs");
+assert.partialDeepStrictEqual(await action("make.imports", { root: author, files: [tree] }), {
+  imports: [{ from: tree, spec: "./helper.mjs", to: join(author, "helper.mjs") }], unknown: [],
+});
 assert.partialDeepStrictEqual(self, { name: "declarations", version: installedManifest.version,
   documentation: { status: "available", entry: join(dirname(declarations), "README.md") } });
 assert(object(self) && object(self.documentation) && typeof self.documentation.entry === "string");

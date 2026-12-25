@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { symlink } from "node:fs/promises";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { authorCommand } from "../../plugins/build/author.ts";
+import { projectWorkspace } from "../support/workspace.ts";
+
+const entry = join(import.meta.dirname, "../../jr.yaml");
+
+async function fixture(t: TestContext) {
+  const { file, put } = await projectWorkspace(t);
+  const manifest = await put("tool/jr.yaml", {});
+  async function check(...args: string[]) {
+    const result = await authorCommand(entry, "boundaries", [file("tool"), ...args]);
+    assert(result && typeof result === "object" && "outside" in result && Array.isArray(result.outside)
+      && "undeclared" in result && Array.isArray(result.undeclared)
+      && "unknown" in result && Array.isArray(result.unknown));
+    return { ...result, outside: result.outside, undeclared: result.undeclared, unknown: result.unknown };
+  }
+  return { file, put, manifest, check };
+}
+
+test("只查声明也核对直接包；缺失的内部文件待核实，普通示例不是引用", async t => {
+  const { check, file, put, manifest } = await fixture(t);
+  await put("tool/jr.yaml", {
+    plugins: { local: "../other/jr.yaml", extra: { package: "tester", dev: true }, remote: { package: "absent" } },
+    resources: { call: "../prepare.mjs#prepare" },
+    exports: { actions: { run: { module: "./main.ts", example: "../not-an-entry" } } },
+  });
+  await put("tool/package.json", { devDependencies: { tester: "*" } });
+  const result = await check();
+  assert.partialDeepStrictEqual(result, { file: manifest, analyzed: false });
+  assert.deepEqual(new Set(result.outside), new Set([
+    { from: "/plugins/local", target: file("other/jr.yaml"), phase: "runtime" },
+    { from: "/resources/call", target: file("prepare.mjs"), phase: "build" },
+  ]));
+  assert.deepEqual(result.undeclared, [{ from: "/plugins/remote/package", package: "absent", phase: "runtime" }]);
+  assert.deepEqual(result.unknown.map(item => item.file), [file("tool/main.ts")]);
+});
+
+test("共享循环按阶段追踪到实际导入者，越界后不把外部包算给本项目", async t => {
+  const { file, put, check } = await fixture(t);
+  await put("tool/jr.yaml", {
+    plugins: { extra: { module: "./helper.ts", dev: true } },
+    resources: { call: "./helper.ts#prepare" },
+    exports: { actions: { run: { module: "./main.ts" } } },
+  });
+  await put("tool/package.json", { dependencies: { "@scope/pkg": "*" }, devDependencies: { tester: "*" } });
+  await put("tool/main.ts", 'import "./lib.ts"; throw new Error("审阅不应执行目标");');
+  await put("tool/helper.ts", 'import "./lib.ts";');
+  const lib = await put("tool/lib.ts", `
+    import "./helper.ts";
+    import "./link/external.mjs";
+    import "@scope/pkg/sub";
+    import "tester";
+    import(process.argv[2]);
+  `);
+  const target = await put("tool-shared/external.mjs", 'import "unrelated";');
+  await symlink(file("tool-shared"), file("tool/link"), "junction");
+  const declarations = await check();
+  assert.partialDeepStrictEqual(declarations, { analyzed: false });
+  assert.deepEqual(declarations.outside, []);
+  assert.deepEqual(declarations.undeclared, []);
+  assert.deepEqual(declarations.unknown, []);
+  const result = await check("--imports");
+  assert.partialDeepStrictEqual(result, { analyzed: true });
+  assert.deepEqual(new Set(result.outside), new Set(["runtime", "build", "dev"].map(phase => ({ from: lib, target, phase }))));
+  assert.deepEqual(result.undeclared, [{ from: lib, package: "tester", phase: "runtime" }]);
+  assert.deepEqual(result.unknown.map(item => item.file), [lib]);
+});
+
+test("包内别名不是 npm 包名", async t => {
+  const { check, put } = await fixture(t);
+  await put("tool/jr.yaml", { exports: { actions: { run: { module: "./main.ts" } } } });
+  const main = await put("tool/main.ts", 'import "#alias"; import "#other";');
+  await put("tool/package.json", {});
+  const result = await check("--imports");
+  assert.deepEqual(result.undeclared, []);
+  assert.deepEqual(result.unknown.map(item => item.file), [main]);
+});
+
+test("无包清单不能认定漏声明，错误清单指出出错文件，合法的可选依赖计入声明", async t => {
+  const { put, check } = await fixture(t);
+  await put("tool/jr.yaml", { plugins: { local: { package: "@scope/pkg" } } });
+  const result = await check();
+  assert.deepEqual(result.undeclared, []);
+  assert.deepEqual(result.unknown.map(item => item.file), ["/plugins/local/package"]);
+  await put("tool/package.json", "{");
+  await assert.rejects(check(), /package\.json/);
+  await put("tool/package.json", { optionalDependencies: { "@scope/pkg": "*" } });
+  const optional = await check();
+  assert.deepEqual(optional.undeclared, []);
+  assert.deepEqual(optional.unknown, []);
+});
+
+test("目录链接越界时，即使末端缺失也要提示；同前缀目录不是子目录", async t => {
+  const { file, put, check } = await fixture(t);
+  await put("tool-shared/page.md", "# sample");
+  await symlink(file("tool-shared"), file("tool/help"), "junction");
+  await put("tool/jr.yaml", { resources: ["./help/page.md", "./help/missing.md"] });
+  const result = await check();
+  assert.deepEqual(new Set(result.outside.map(item => item.target)), new Set([
+    file("tool-shared/page.md"), file("tool-shared/missing.md"),
+  ]));
+});
+
+test("作者参数不接受空目标、额外路径或未知选项", async t => {
+  const { check } = await fixture(t);
+  await assert.rejects(check("another"), /用法/);
+  await assert.rejects(check("--typo"), /--typo/);
+  await assert.rejects(authorCommand(entry, "boundaries", [""]), /用法/);
+});
+
+test("请求直接指定清单必须用绝对路径，传入导入回调即启用；作者命令缺少回调时不能强行启用", async t => {
+  const { put, manifest } = await fixture(t);
+  const project = await put("audit/jr.yaml", {
+    plugins: {
+      audit: { module: join(import.meta.dirname, "../../plugins/project-review/jr.yaml"), dev: true },
+      query: { module: join(import.meta.dirname, "../../plugins/declarations/jr.yaml"), dev: true },
+      builder: { module: join(import.meta.dirname, "../../plugins/build/jr.yaml"), dev: true },
+    },
+    commands: { boundaries: "./check.yaml" },
+  });
+  const run = (project: unknown, imports?: unknown) => put("audit/check.yaml", {
+    run: { "$audit.review": { project, references: { "$query.references": {} }, imports } },
+  });
+  await run({ $input: {} });
+  await assert.rejects(authorCommand(project, "boundaries", ["--imports"]), /--imports/);
+  await run("jr.yaml");
+  await assert.rejects(authorCommand(project, "boundaries", []), /绝对路径/);
+  await put("tool/jr.yaml", { plugins: { local: "./main.ts" } });
+  const main = await put("tool/main.ts", 'import "absent/sub";');
+  await put("tool/package.json", {});
+  await run(manifest);
+  assert.deepEqual(await authorCommand(project, "boundaries", []), { file: manifest, analyzed: false, outside: [], undeclared: [], unknown: [] });
+  await run(manifest, { "$builder.imports": {} });
+  assert.partialDeepStrictEqual(await authorCommand(project, "boundaries", []), {
+    file: manifest, analyzed: true, undeclared: [{ from: main, package: "absent", phase: "runtime" }],
+  });
+});

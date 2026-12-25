@@ -1,0 +1,5 @@
+run:
+  $projectReview.review:
+    project: {$input: {}}
+    references: {$declarations.references: {}}
+    imports: {$builder.imports: {}}

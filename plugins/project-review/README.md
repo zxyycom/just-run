@@ -1,0 +1,65 @@
+# 审阅项目依赖
+
+准备单独交付项目时，用只读动作 `review` 查目录外引用、未声明的包和需要人工核实的依赖。
+它不会修改目标项目，也不根据提示阻止构建。
+
+在使用方的 `jr.yaml` 中绑定本插件和 Declarations，路径换成本机位置：
+
+```yaml
+plugins:
+  audit: {module: ./tools/project-review/jr.yaml, dev: true}
+  query: {module: ./tools/declarations/jr.yaml, dev: true}
+```
+
+保存以下请求为 `review.yaml`，将 `project` 换成待查清单的绝对路径。
+在使用方目录执行 `global-jr run review.yaml`。这个请求只核对展开后的声明，不分析导入。
+
+```yaml
+run:
+  $audit.review:
+    project: /work/tool/jr.yaml
+    references: {$query.references: {}}
+```
+
+## 补查实现
+
+**只对受信源码启用。** 这一步需要本机可用的 Bun。将构建插件绑定为 `builder`，
+在上面请求的 `references` 同级增加：
+
+```yaml
+    imports: {$builder.imports: {}}
+```
+
+`references` 接收 `{file}`。`imports` 接收 `{root, files}`，入口是项目内声明的 JS/TS 模块。
+这一步不执行入口模块或资源生成器，也不安装依赖。
+
+**`root` 限定报告来源，Bun 仍可能读取目录外源码。** 报告保留从项目内指向外部的导入，不把外部文件发出的导入算给本项目。
+
+## 读报告
+
+`file` 是所查清单。`analyzed` 表示是否选择了导入分析；没有适用入口或分析失败时也可能为真。
+
+- `outside`：`from` 是展开后的清单字段或发出导入的文件，`target` 是目录外路径。
+  声明路径越界或链接指向目录外都会提示。即使末端文件缺失，已知目录也能表明越界。
+- `undeclared`：`from` 指出引用位置，`package` 是当前用途缺少声明的包名。按包名核对子路径；有 `exports` 的包引用自身不算外部依赖。
+- `unknown`：按 `file` 和 `reason` 补查。例如项目内引用缺失、无法确定包名、
+  缺少包清单、动态加载或构建分析失败。无法核实不等于已经越界或漏声明。
+
+前两项的 `phase` 区分普通绑定与公开入口（`runtime`）、构建入口与资源（`build`）、
+作者命令和开发绑定（`dev`）。阶段沿导入传播，同一模块可能服务多个阶段。
+开发绑定默认不交付，仍可正常调用。
+
+包检查只读项目目录的 `package.json`，不检查安装结果。运行用途接受 `dependencies`、
+`optionalDependencies` 和 `peerDependencies`，构建和开发也接受 `devDependencies`。
+
+报告为空也不能证明项目独立可用。文件读取、外部程序和运行时生成的路径仍要在移走作者源码后用实际制品复跑。
+
+## 接到作者命令
+
+在 `commands` 中将 `boundaries` 指向这份请求，把 `project` 换成 `{$input: {}}`。
+此时 JR 传入 `{file, args}`。默认查当前清单，也可传一个项目目录或清单路径。
+
+作者命令同时需要 `imports` 回调和 `--imports` 参数才查导入。例如在 JR 源码仓库执行：
+
+- `bun run boundaries plugins/cli` 只查声明。
+- `bun run boundaries plugins/cli --imports` 再查导入。

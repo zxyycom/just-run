@@ -56,6 +56,7 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 | 运行主线全部常规测试与静态检查 | `bun run gate --all` |
 | 查看可选领域和参数 | `bun run gate --help` |
 | 只检查 TypeScript | `bun run check` |
+| 审阅项目的目录外引用 | `bun run boundaries plugins/cli`；受信源码加 `--imports` 补查传递导入 |
 | 定位长页、长行、长段落和入口未覆盖的文档 | `bun run docs` |
 
 `--scope` 和 `--all` 二选一。制品、服务启停、外部工具和性能测量按需[单独运行](../testing/strategy.md#按任务选择流程)。[文档结构提示](guides.md#审阅长度与阅读路径)供人工判断。
@@ -94,12 +95,18 @@ System One 的[准备脚本](../../plugins/system-one/setup.ts)需要 tar。它�
 1. 从[根清单](../../jr.yaml)的 `exports.cli` 找命令。`jr` 和 `global-jr` 共用 `$/defs/cli`。
    `check`、`skill` 直接绑定；其他签名、帮助和动作由合并进来的项目维护。
 2. 用 `bun run just-run run --help` 核对本地执行签名，再用 `bun run just-run project inspect plugins/just-run/local/jr.yaml` 查看[展开的声明](../projects/create.md#读取展开后的清单)。
-3. 顶层 `commands` 选择[构建](../../requests/build.yaml)、[发行源](../../requests/publish.yaml)、[发行附件](../../requests/release.yaml)或[文档审阅](../../requests/docs.yaml)请求。它们和普通请求共用 `plugins`，按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记默认排除的绑定。
+3. 顶层 `commands` 选择[构建](../../requests/build.yaml)、[发行源](../../requests/publish.yaml)和[发行附件](../../requests/release.yaml)请求。
+   [文档审阅](../../requests/docs.yaml)、[依赖审阅](../../requests/boundaries.yaml)和[启动测量](../../requests/measure-startup.yaml)也由作者请求组合。
+   它们和普通请求共用 `plugins`，按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记默认排除的绑定。
 
 ### 按职责定位实现
 
+审阅一项能力时，从它自己的清单开始，按[报告字段](../../plugins/project-review/README.md#读报告)区分依赖发生的阶段。
+目录外引用是线索，独立交付仍须在隔离目录中复跑。
+
 - [源码启动](../../plugins/just-run/cli.ts)根据 `buildRuntime` 选入口。[项目管理](../../plugins/just-run/project/jr.yaml)组合查询、[安装](../../plugins/install/install.ts)和命令部署。
-- [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)。[Declarations](../../plugins/declarations/README.md)只描述公开入口，[Settings](../../plugins/settings/README.md)负责取值。
+- [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)。
+  [Declarations](../../plugins/declarations/README.md)描述项目、公开入口和清单引用，[Settings](../../plugins/settings/README.md)负责取值。
 - [本地执行](../../plugins/just-run/local/jr.yaml)与[托管服务](../../plugins/just-run/service/jr.yaml)使用 [Runtime](../../packages/runtime/README.md)。[调度适配](../../packages/runtime/scheduling/scheduler.ts)调用独立内核。
 - [构建项目](../../plugins/build/jr.yaml)处理作者命令和交付选择。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
 

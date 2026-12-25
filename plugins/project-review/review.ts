@@ -146,6 +146,16 @@ async function packageScope(root: string, packages: ReturnType<typeof packageRea
   };
 }
 
+async function exportFile(path: string) {
+  try {
+    const target = await realpath(path);
+    if ((await stat(target)).isFile()) return target;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error
+      && (error.code === "ENOENT" || error.code === "ENOTDIR" || error.code === "ELOOP"))) throw error;
+  }
+}
+
 export async function review(input: { project: unknown; references: unknown; imports?: unknown }, ctx: Context) {
   const { file, analyze } = await selection(await ctx.get(input.project), input.imports !== undefined);
   const root = await realpath(dirname(file));
@@ -209,12 +219,12 @@ export async function review(input: { project: unknown; references: unknown; imp
       const manifest = join(root, "package.json");
       if (!own.paths) unverifiedImport(manifest, "无法确定项目包导出入口");
       else for (const path of new Set(own.paths.values())) {
-        if (!/\.[cm]?[jt]sx?$/i.test(path)) continue;
-        const { target, exists } = await location(join(root, path));
-        if (!inside(root, target)) {
-          unverifiedImport(manifest, "包导出入口指向项目外：" + path);
-        } else if (!exists || !(await stat(target)).isFile()) {
+        if (!/\.[cm]?[jt]sx?$/i.test(path) || /\.d\.[cm]?ts$/i.test(path)) continue;
+        const target = await exportFile(join(root, path));
+        if (!target) {
           unverifiedImport(manifest, "包导出入口不存在或不是文件：" + path);
+        } else if (!inside(root, target)) {
+          unverifiedImport(manifest, "包导出入口指向项目外：" + path);
         } else {
           entries.add(target);
           byPhase.runtime.add(target);

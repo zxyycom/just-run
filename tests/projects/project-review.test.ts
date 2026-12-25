@@ -231,3 +231,15 @@ test("Node 精确导出作为 runtime 入口，去重并提示无法确认的入
   assert.deepEqual(conditional.undeclared, [{ from: main, package: "missing", phase: "runtime" }]);
   assert.deepEqual(conditional.unknown, [{ file: file("tool/package.json"), reason: "无法确定项目包导出入口" }]);
 });
+
+test("没有 JR 动作时仍追踪 Node 实现，声明文件不产生运行依赖，无效路径不阻断其他入口", async t => {
+  const { put, file, check } = await fixture(t);
+  const main = await put("tool/index.ts", 'import "missing";');
+  await put("tool/index.d.ts", 'import "types-only";');
+  await put("tool/package.json", {
+    exports: { ".": "./index.ts", "./types": "./index.d.ts", "./bad": "./index.ts/bad.ts" },
+  });
+  const result = await check("--imports");
+  assert.deepEqual(result.undeclared, [{ from: main, package: "missing", phase: "runtime" }]);
+  assert.deepEqual(result.unknown.map(item => item.file), [file("tool/package.json")]);
+});

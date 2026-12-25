@@ -53,7 +53,7 @@ await assert.rejects(artifact({ target: "pack", project, out: at("bad.tgz") }), 
 await artifact({ target: "pack", project, out: at("selected.tgz"), bindings: { tool: "include" } });
 const delivered = await unpack("selected.tgz");
 assert.deepEqual({ ...delivered.plugins }, { tool: { module: "./tool.mjs" }, normal: { module: "./plain.mjs" } });
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 const runPacked = (cwd: string) => execFileSync(process.execPath, [cli, "run", "run.yaml"], {
   cwd, env: { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: at("home") }, encoding: "utf8",
 });

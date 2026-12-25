@@ -20,10 +20,10 @@ bun run just-run run --help
 ```
 
 `setup:dev` 按锁恢复根包和[默认开发清单](../../scripts/dev-plugins.json)中的插件。
-清单按主线构建、测试和基准的需要选择项目，使用相对 `plugins/` 的完整目录名，如 `build`、`just-run/service`。
+清单按主线构建、测试和基准的需要选择项目，使用相对 `plugins/` 的完整目录名，如 `build`、`service`。
 用户安装的内容由[交付选择](../distribution/package.md#选择入口和内联库)决定。
 
-确认 `just-run --help` 列出 JR 命令，`run --help` 显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./plugins/just-run/cli.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
+确认 `just-run --help` 列出 JR 命令，`run --help` 显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./jr.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
 
 ## 维护独立插件
 
@@ -96,7 +96,7 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 1. 从[根清单](../../jr.yaml)的 `exports.cli` 找命令。`jr` 和 `global-jr` 共用 `$/defs/cli`。
    `check`、`skill` 直接绑定；其他签名、帮助和动作由合并进来的项目维护。
-2. 用 `bun run just-run run --help` 核对本地执行签名，再用 `bun run just-run project inspect plugins/just-run/local/jr.yaml` 查看[展开的声明](../projects/create.md#读取展开后的清单)。
+2. 用 `bun run just-run run --help` 核对本地执行签名，再用 `bun run just-run project inspect plugins/local/jr.yaml` 查看[展开的声明](../projects/create.md#读取展开后的清单)。
 3. 顶层 `commands` 选择[构建](../../requests/build.yaml)、[发行源](../../requests/publish.yaml)和[发行附件](../../requests/release.yaml)请求。
    [文档审阅](../../requests/docs.yaml)、[依赖审阅](../../requests/boundaries.yaml)和[启动测量](../../requests/measure-startup.yaml)也由作者请求组合。
    它们和普通请求共用 `plugins`，按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记默认排除的绑定。
@@ -107,14 +107,18 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 目录外引用是线索，独立交付仍须在隔离目录中复跑。
 
 - [动作契约](../../plugins/contracts/package.json)定义数据、绑定、命令签名和校验。[DSL](../../plugins/dsl/package.json)解析和展开请求。
-- [本地执行](../../plugins/just-run/local/jr.yaml)、[托管服务](../../plugins/just-run/service/jr.yaml)和 [Runtime](../../plugins/runtime/README.md)共用[执行层](../../plugins/execution/index.ts)。
+- [本地执行](../../plugins/local/jr.yaml)、[托管服务](../../plugins/service/jr.yaml)和 [Runtime](../../plugins/runtime/README.md)共用[执行层](../../plugins/execution/index.ts)。
   [调度适配](../../plugins/execution/scheduling/scheduler.ts)调用独立内核。
-- [源码启动](../../plugins/just-run/cli.ts)根据 `buildRuntime` 选入口。[项目管理](../../plugins/just-run/project/jr.yaml)组合查询、[安装](../../plugins/install/install.ts)和命令部署。
+- 根目录的 [JR 应用](../../jr.yaml)直接组合插件，提供 [check 和 skill](../../jr-actions.ts)。
+  [源码入口](../../jr.ts)交给 [Launcher](../../plugins/launcher/source.ts) 读取 `buildRuntime`，与独立制品共用[环境选择](../../plugins/launcher/start.ts)。
+- [管理插件](../../plugins/manager/jr.yaml)选择[目标项目](../../plugins/manager/target.ts)，负责[命令分派](../../plugins/manager/dispatch.ts)、查询、[安装](../../plugins/install/install.ts)和命令部署。
+  CLI 处理[终端结果](../../plugins/cli/terminal.ts)，输入插件负责[读取请求](../../plugins/inputs/invocation.ts)。
+- [扩展插件](../../plugins/README.md)的源码集中在 `plugins/extensions/`。项目声明决定交付范围，[资源映射](../../scripts/resources.ts)决定安装路径。
 - [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)。
   [Declarations](../../plugins/declarations/README.md)描述项目、公开入口和清单引用，[Settings](../../plugins/settings/README.md)负责取值。
 - [构建项目](../../plugins/build/jr.yaml)处理作者命令和交付选择。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
 
-同仓源码包用 `package.json` 的 `exports` 指定可导入的入口。例如[服务](../../plugins/just-run/service/package.json)用 `link:` 声明对[路径检查](../../plugins/paths/package.json)的依赖，从 `@just-run/paths` 导入。
+同仓源码包用 `package.json` 的 `exports` 指定可导入的入口。例如[服务](../../plugins/service/package.json)用 `link:` 声明对[路径检查](../../plugins/paths/package.json)的依赖，从 `@just-run/paths` 导入。
 这类链接用于本仓开发。独立交付时，按[插件包规则](../distribution/package.md)核对消费方实际能加载的文件和依赖。
 
 ## 独立构建 Just Run

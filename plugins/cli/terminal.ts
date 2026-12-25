@@ -1,6 +1,5 @@
-import { success, type Terminal } from "../cli/command.ts";
-import { object } from "../contracts/model.ts";
-import { NativeExit } from "../native-process/binding.ts";
+import { record, success, type Terminal } from "./command.ts";
+import { NativeExit } from "@just-run/native-process/binding";
 
 // 通用 CLI 会把抛出的异常转为退出码 1。先在 Just Run 边界保留原生诊断。
 export function failed(error: unknown): Terminal {
@@ -13,7 +12,7 @@ export function failed(error: unknown): Terminal {
 export function terminal<T extends object>(work: (input: T) => Promise<Terminal>) {
   return async (input: T): Promise<Terminal> => {
     try {
-      if (!object(input)) throw new Error("命令需要参数对象");
+      if (!record(input)) throw new Error("命令需要参数对象");
       return await work(input);
     } catch (error) {
       return failed(error);

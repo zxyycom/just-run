@@ -8,6 +8,7 @@
     "./install": "./install.ts"
   },
   "dependencies": {
+    "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
     "@just-run/install": "link:../install",

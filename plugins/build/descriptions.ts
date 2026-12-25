@@ -1,8 +1,8 @@
 import type { DeliveryDocumentation } from "@just-run/install/release";
 import type { ProjectDefinition } from "@just-run/project";
-import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "../declarations/artifact.ts";
+import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "@just-run/declarations/artifact";
 import { object } from "@just-run/contracts";
-import { commandOrigin, type Declaration } from "../cli/tree.ts";
+import { commandOrigin, type Declaration } from "@just-run/cli/tree";
 import type { TreeEntry } from "./composition.ts";
 
 // 白名单投影；不复制模块、调用短键、启动参数和选项里的扩展配置。示例对象是原样的公开输入。

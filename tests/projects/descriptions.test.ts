@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { artifactDocumentation, describe } from "../../plugins/declarations/project.ts";
-import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { locked, releaseMetadata } from "../../plugins/install/release.ts";
 import { directory } from "../../plugins/install/cache.ts";
 import { listProject, loadProject } from "../../plugins/project/loader.ts";

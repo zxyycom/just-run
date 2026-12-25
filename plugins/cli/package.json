@@ -1,0 +1,20 @@
+{
+  "name": "@just-run/cli",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./command.ts",
+    "./terminal": "./terminal.ts",
+    "./output": "./output.ts",
+    "./invocation": "./invocation.ts",
+    "./mounts": "./mounts.ts",
+    "./tree": "./tree.ts",
+    "./target": "./target.ts"
+  },
+  "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/execution": "link:../execution",
+    "@just-run/inputs": "link:../inputs",
+    "@just-run/native-process": "link:../native-process"
+  }
+}

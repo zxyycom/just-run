@@ -8,7 +8,7 @@
 
 ## 思路怎么变了
 
-在 JR `ea71c9a`，[项目管理](../../../plugins/just-run/project/index.ts)把[终端包装](../../../plugins/just-run/terminal.ts)也作为动作导出。CLI 能正确显示结果和退出码，但父动作得到的是终端对象。为核对两种入口的差异，在 Linux x86_64、Node 26.8.2 下隔离用户目录与 `JR_HOME`，从另一个项目用 `global-jr run` 调用当时的实现：
+在 JR `ea71c9a`，[项目管理](../../../plugins/manager/index.ts)把[终端包装](../../../plugins/cli/terminal.ts)也作为动作导出。CLI 能正确显示结果和退出码，但父动作得到的是终端对象。为核对两种入口的差异，在 Linux x86_64、Node 26.8.2 下隔离用户目录与 `JR_HOME`，从另一个项目用 `global-jr run` 调用当时的实现：
 
 | 输入 | 实际结果 |
 | --- | --- |

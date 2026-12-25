@@ -42,7 +42,7 @@ async function compare(args: string[], code: number, sample?: string) {
   assert(object(expected));
   const request = join(cwd, sample ?? "query.json");
   if (!sample) await writeFile(request, JSON.stringify({ run: { $records: args } }));
-  const jr = run(process.execPath, [join(root, "plugins/just-run/cli.ts"), "run", request]);
+  const jr = run(process.execPath, [join(root, "jr.ts"), "run", request]);
   assert.equal(jr.status, code, jr.stderr);
   if (code === 0) {
     assert.equal(jr.stderr, direct.stderr);

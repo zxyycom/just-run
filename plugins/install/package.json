@@ -9,6 +9,7 @@
     "./state": "./state.ts"
   },
   "dependencies": {
+    "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
     "@just-run/paths": "link:../paths",

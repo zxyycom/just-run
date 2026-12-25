@@ -1,4 +1,4 @@
-import { commandReference } from "../cli/mounts.ts";
+import { commandReference } from "@just-run/cli/mounts";
 import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
 import type { ProjectDefinition } from "./manifest.ts";
 import { object, type Json } from "@just-run/contracts";

@@ -1,6 +1,8 @@
 [
   "build",
+  "cli",
   "contracts",
+  "declarations",
   "delivery",
   "dsl",
   "execution",
@@ -14,11 +16,14 @@
   "extensions/video-kit",
   "inputs",
   "install",
-  "just-run/service",
+  "launcher",
+  "local",
+  "manager",
   "native-process",
   "paths",
   "pnpm",
   "project",
   "runtime",
+  "service",
   "settings"
 ]

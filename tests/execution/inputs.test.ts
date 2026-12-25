@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
-import { createBlobs } from "../../plugins/just-run/service/state/blobs.ts";
+import { createBlobs } from "../../plugins/service/state/blobs.ts";
 import { prepareInputs } from "../../plugins/inputs/inputs.ts";
 
 const bytes = Buffer.concat([Buffer.alloc(160_000, 52), Buffer.from("end")]);

@@ -6,7 +6,8 @@
     ".": "./index.ts",
     "./request": "./request.ts",
     "./yaml": "./yaml.ts",
-    "./data": "./data.ts"
+    "./data": "./data.ts",
+    "./document": "./document.ts"
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts",

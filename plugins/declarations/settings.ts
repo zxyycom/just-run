@@ -1,16 +1,11 @@
 import { dirname } from "node:path";
-import { digest } from "../contracts/bindings.ts";
-import { object, type Json } from "../contracts/model.ts";
-import { packageName } from "../project/package-name.ts";
-import { readData } from "../dsl/data.ts";
-import { validateSettingsDeclaration } from "../settings/index.ts";
+import { digest } from "@just-run/contracts/bindings";
+import { object, type Json, type SettingsSource } from "@just-run/contracts";
+import { packageName } from "@just-run/project/package-name";
+import { readData } from "@just-run/dsl/data";
+import { validateSettingsDeclaration } from "@just-run/settings";
 
-// 只传声明及其定位依据，不把项目的私有动作或依赖表带到公开描述。
-export type SettingsSource = { version: string; value: Json } & (
-  { file: string; provider?: never }
-  // 制品的来源键只作比较，不是文件地址。
-  | { file?: never; provider?: string }
-);
+export type { SettingsSource };
 
 export function settingsProviderKey(canonicalManifest: string) {
   return digest(canonicalManifest);

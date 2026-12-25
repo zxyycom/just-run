@@ -1,13 +1,14 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { globalManifest } from "../../install/cache.ts";
+import { globalManifest } from "@just-run/install/cache";
 import { queryEntries } from "./discovery.ts";
-import { invokeDependency, invokeProject, projectFile, projectLauncher } from "../environment.ts";
-import { manageProject } from "../../install/install.ts";
-import { inspectProject } from "../../project/manifest.ts";
-import { text, isStringArray, plainObject } from "../../contracts/model.ts";
+import { invokeDependency, invokeProject } from "./dispatch.ts";
+import { projectFile, projectLauncher } from "./target.ts";
+import { manageProject } from "@just-run/install";
+import { inspectProject } from "@just-run/project";
+import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { setup as setupPath } from "./setup.ts";
-import { command, terminal } from "../terminal.ts";
+import { command, terminal } from "@just-run/cli/terminal";
 
 function fields(input: unknown, operation: string, allowed: readonly string[]) {
   if (!plainObject(input)) throw new Error(operation + "：需要参数对象");
@@ -29,7 +30,7 @@ function managementHost() {
   if (typeof configured === "string") return { launcherEntry: configured, resources: dirname(configured) };
   return {
     launcherEntry: import.meta.url.endsWith(".ts")
-      ? fileURLToPath(new URL("../cli.ts", import.meta.url)) : process.argv[1],
+      ? fileURLToPath(new URL("../../jr.ts", import.meta.url)) : process.argv[1],
   };
 }
 

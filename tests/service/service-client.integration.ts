@@ -5,12 +5,12 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { connect } from "../../plugins/just-run/service/client.ts";
+import { connect } from "../../plugins/service/client.ts";
 import { object, type Json } from "../../plugins/contracts/model.ts";
 import { loadProject } from "../../plugins/project/loader.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
-import { serve } from "../../plugins/just-run/service/server.ts";
+import { serve } from "../../plugins/service/server.ts";
 import { listen, loopback } from "../support/loopback.ts";
 
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-service-client-"));
@@ -20,7 +20,7 @@ process.env.JR_HOME = file("home");
 async function consumer(name: string) {
   await mkdir(file(name));
   const manifest = file(name + "/jr.yaml");
-  const svc = resolve(import.meta.dirname, "../../plugins/just-run/service/jr.yaml");
+  const svc = resolve(import.meta.dirname, "../../plugins/service/jr.yaml");
   await writeFile(manifest, JSON.stringify({ plugins: { svc } }));
   const { registry } = await loadProject(manifest);
   return async (action: string, input: Json, signal?: AbortSignal) => {

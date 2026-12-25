@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import type { TriggerRecord, TriggerRule } from "../../../../vendor/scheduler-core/src/triggers.ts";
+import type { TriggerRecord, TriggerRule } from "../../../vendor/scheduler-core/src/triggers.ts";
 import { asJson, digest } from "@just-run/contracts/bindings";
 import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { object, type Json, type Quotas } from "@just-run/contracts";

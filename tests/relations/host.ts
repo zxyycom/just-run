@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { openHost, readHostConfig, type idleGuard } from "../../plugins/just-run/service/host/host.ts";
+import { openHost, readHostConfig, type idleGuard } from "../../plugins/service/host/host.ts";
 import type { Json } from "../../plugins/contracts/model.ts";
 import { releaseAll, reset } from "../support/trace.ts";
 import { projectWorkspace } from "../support/workspace.ts";

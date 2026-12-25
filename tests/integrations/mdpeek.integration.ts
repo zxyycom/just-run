@@ -18,7 +18,7 @@ const manifest = await readDocument(join(release, "jr.yaml"));
 assert(object(manifest) && manifest.name === "mdpeek" && typeof manifest.version === "string");
 const { version } = manifest;
 const root = resolve(import.meta.dirname, "../..");
-const cli = join(root, "plugins/just-run/cli.ts");
+const cli = join(root, "jr.ts");
 const example = join(root, "examples/mdpeek/reader");
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr mdpeek-"));
 const app = join(tmp.path, "app");

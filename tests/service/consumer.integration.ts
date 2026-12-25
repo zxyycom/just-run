@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { connectService } from "../../plugins/runtime/service.ts";
-import { configureInstance, connectInstance } from "../../plugins/just-run/service/instances.ts";
+import { configureInstance, connectInstance } from "../../plugins/service/instances.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { serve } from "../../plugins/just-run/service/server.ts";
+import { serve } from "../../plugins/service/server.ts";
 import { loopback } from "../support/loopback.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-consumer-"));

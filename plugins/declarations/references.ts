@@ -1,11 +1,11 @@
 import { dirname, isAbsolute, resolve } from "node:path";
-import { child, object, plainObject, pointerParts } from "../contracts/model.ts";
-import { manifestReferences } from "../dsl/index.ts";
-import { moduleParts, readDocument } from "../project/config.ts";
-import { isPackageRef, projectRef } from "../project/references.ts";
-import { commandPath, isInlineCommand } from "../contracts/commands.ts";
-import { commandReference } from "../cli/mounts.ts";
-import { commandTarget } from "../cli/target.ts";
+import { child, object, plainObject, pointerParts } from "@just-run/contracts";
+import { manifestReferences } from "@just-run/dsl";
+import { moduleParts, readDocument } from "@just-run/project/config";
+import { isPackageRef, projectRef } from "@just-run/project/references";
+import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
+import { commandReference } from "@just-run/cli/mounts";
+import { commandTarget } from "@just-run/cli/target";
 
 type Phase = "runtime" | "build" | "dev";
 type Kind = "module" | "project" | "resource" | "data" | "package";

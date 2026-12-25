@@ -1,0 +1,24 @@
+{
+  "name": "@just-run/declarations",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./project.ts",
+    "./generate": "./index.ts",
+    "./references": "./references.ts",
+    "./describe": "./describe.ts",
+    "./documentation": "./documentation.ts",
+    "./artifact": "./artifact.ts",
+    "./settings": "./settings.ts",
+    "./examples": "./examples.ts"
+  },
+  "dependencies": {
+    "@just-run/cli": "link:../cli",
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/dsl": "link:../dsl",
+    "@just-run/install": "link:../install",
+    "@just-run/project": "link:../project",
+    "@just-run/settings": "link:../settings",
+    "typescript": "7.0.2"
+  }
+}

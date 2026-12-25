@@ -1,9 +1,9 @@
-import { loadConfig } from "../../project/config.ts";
-import { executeBatch } from "../../execution/index.ts";
-import { openExecution } from "../../project/project-entry.ts";
-import { expandRequest } from "../../dsl/request.ts";
-import { readInvocation } from "../file-input.ts";
-import { command } from "../terminal.ts";
+import { loadConfig } from "@just-run/project/config";
+import { executeBatch } from "@just-run/execution";
+import { openExecution } from "@just-run/project/open";
+import { expandRequest } from "@just-run/dsl/request";
+import { readInvocation } from "@just-run/inputs/invocation";
+import { command } from "@just-run/cli/terminal";
 
 type LocalInput = {
   target: string; input?: string; config?: string; version?: string;

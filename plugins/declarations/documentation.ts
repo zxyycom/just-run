@@ -1,9 +1,9 @@
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { locked, readDeliveryDocumentation } from "../install/release.ts";
-import type { ProjectDefinition } from "../project/manifest.ts";
-import { isStringArray, object } from "../contracts/model.ts";
+import { locked, readDeliveryDocumentation } from "@just-run/install/release";
+import type { ProjectDefinition } from "@just-run/project";
+import { isStringArray, object } from "@just-run/contracts";
 
 export type Documentation = { status: "available"; entry: string } | { status: "unavailable" | "unknown" };
 

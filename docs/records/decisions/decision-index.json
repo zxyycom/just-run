@@ -84,7 +84,7 @@
       "261225-bound-action-nesting": "sha256:41808e11762a4c076662fbe2edfae451c44e14f08d19f914594dbc5f26fe61ce",
       "261225-colocate-jr-and-node-entries": "sha256:92c4da33ba351098f2b869154a1e73b93264ddcb43a2acb95bfd7cfa830e4d05",
       "261225-derive-installation-targets-from-artifacts": "sha256:63d34eea8cb7da16bcddbd1b58c2e5738390a61b95dff5643d0d48ab13db18d0",
-      "261225-own-jr-implementation-by-capability": "sha256:f82917a3f52ceec5122cc697096205256d6297ab110c55d596e53c125a273970",
+      "261225-own-jr-implementation-by-capability": "sha256:7aed33bd95c68e99cdf90e8e627f146c89b77ebc55d451c6f218de3f947f5295",
       "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
       "261225-publish-jr-from-a-cloud-workflow": "sha256:22f87a297ff3a690c5f7db8660f02b3576bfec94564a4a7ca82ce7aa35b41ca6",
       "261225-resolve-linked-versions-for-release": "sha256:0767994e202bff203b5e1d0f56a873b3a703bb23f6fb08b3ae035211df01cc57",

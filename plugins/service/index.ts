@@ -8,8 +8,8 @@ import { readControl, readSelection } from "./host/control.ts";
 import { configureInstance, connectInstance } from "./instances.ts";
 import { checkName, object } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/request";
-import { readCommandInput, readInvocation } from "../file-input.ts";
-import { command } from "../terminal.ts";
+import { readCommandInput, readInvocation } from "@just-run/inputs/invocation";
+import { command } from "@just-run/cli/terminal";
 
 type Target = Connection & { instance?: string; connectOnly?: boolean };
 

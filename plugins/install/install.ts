@@ -21,7 +21,7 @@ import { withPnpm } from "../pnpm/pnpm.ts";
 import { candidateCommands, listProject } from "../project/loader.ts";
 import { findProjectSource, selectProject } from "../project/source.ts";
 import { inCurrentPath } from "./command-path.ts";
-import { commandTarget } from "../cli/target.ts";
+import { commandTarget } from "@just-run/cli/target";
 import {
   cachedRevisions, checkRevision, compatible, declaredPins, directory, downloaded, globalManifest, identity, localize,
   localized, managementCommand, matches, materialize, relativePin,

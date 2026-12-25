@@ -1,6 +1,5 @@
-import { moduleParts } from "../project/config.ts";
-import { executeAction } from "../execution/index.ts";
-import { checkName, type CliContext, type Json, type Quotas, type Registry } from "../contracts/model.ts";
+import { executeAction } from "@just-run/execution";
+import { checkName, moduleParts, type CliContext, type Json, type Quotas, type Registry } from "@just-run/contracts";
 
 export function commandTarget(target: string, at: string) {
   if (target.startsWith("$")) {

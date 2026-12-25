@@ -46,7 +46,7 @@ try {
 在同一 Node 进程里，由装配方为每次借用登记 [`borrow` 保活](../service/instances.md#显式开启空闲退出)。下面沿用上例的 `app` 创建方式，替换其后的使用与关闭部分。`config` 指向已设置 `autoStart: true` 和 `idleTimeoutMs` 的本机配置。
 
 ```js
-import { serve } from "./plugins/just-run/service/server.ts";
+import { serve } from "./plugins/service/server.ts";
 
 const service = await serve(config, { onDemand: true });
 const stopped = service.closed.then(() => app.close());

@@ -15,19 +15,20 @@ const repository = resolve(import.meta.dirname, "..");
 const providers = {
   "plugins/declarations": ["describe", "entry", "documentation", "references"],
   "plugins/build": ["build", "version", "publish", "checksums", "imports"],
-  "plugins/just-run/project": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
+  "plugins/manager": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
     "projectList", "projectInfo", "inspect", "pluginList", "pluginInfo"],
 };
 const shared = "plugins/tool-actions.mjs";
 
 // 按普通动作构建的规则展开契约，再把各提供方的函数编入同一模块。它们共享体积较大的
 // TypeScript 扫描器和构建实现；只输出动作，不把命令树和作者资源一起交付。
-export async function toolActions(version: string): Promise<ResourceMap> {
+export async function toolActions(version: string, installed: (dir: string) => string): Promise<ResourceMap> {
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-tool-actions-"));
   const resources: ResourceMap = {};
   const exports: string[] = [];
   let sequence = 0;
   for (const [dir, names] of Object.entries(providers)) {
+    const destination = installed(dir);
     const project = await readProjectDefinition(join(repository, dir, "jr.yaml"));
     // 没有单独描述或示例的动作仍沿用提供方的公开说明。
     const { description, example, examples } = entryInfo({}, project.doc, project.file);
@@ -49,10 +50,10 @@ export async function toolActions(version: string): Promise<ResourceMap> {
       const { path, member } = moduleParts(spec, at);
       const alias = "action" + sequence++;
       exports.push(`export { ${member ?? "default"} as ${alias} } from ${JSON.stringify(resolve(dirname(project.file), path))};`);
-      const module = posix.relative(dir, shared) + "#" + alias;
+      const module = posix.relative(destination, shared) + "#" + alias;
       actions[name] = object(options) ? { ...options, module } : module;
     }
-    resources[dir + "/jr.yaml"] = { content: stringify({
+    resources[destination + "/jr.yaml"] = { content: stringify({
       name: project.name, version, description: description || undefined, example, examples, exports: { actions },
     }) };
   }

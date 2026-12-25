@@ -7,13 +7,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { connect } from "../../plugins/just-run/service/client.ts";
+import { connect } from "../../plugins/service/client.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { listen } from "../support/loopback.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr composition-"));
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: join(temp.path, "home"),
   HOME: temp.path, USERPROFILE: temp.path, TEMP: temp.path, TMP: temp.path, TMPDIR: temp.path,
@@ -203,7 +203,7 @@ console.log("转导命令和动作：原始作用域、签名、外置输入和�
   await using project = await mkdtempDisposable(join(temp.path, "queue-"));
   await writeFile(join(project.path, "jr.yaml"), JSON.stringify({
     name: "queue", version: "1.0.0",
-    plugins: { remote: join(import.meta.dirname, "../../plugins/just-run/service/jr.yaml") },
+    plugins: { remote: join(import.meta.dirname, "../../plugins/service/jr.yaml") },
     exports: { cli: { jobs: "remote#cli/batch" } },
   }));
   invoke(project.path, "global-jr", cli, "build");

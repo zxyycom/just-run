@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { createBlobs } from "../../plugins/just-run/service/state/blobs.ts";
+import { createBlobs } from "../../plugins/service/state/blobs.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { check, prepare } from "../../plugins/extensions/object-store/actions.ts";
 import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";

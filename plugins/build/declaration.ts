@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { object } from "@just-run/contracts";
-import declarations from "../declarations/index.ts";
+import declarations from "@just-run/declarations/generate";
 
 export function declarationOptions(base: string, spec: Record<string, unknown>, at: string) {
   const { declaration, ...options } = spec;

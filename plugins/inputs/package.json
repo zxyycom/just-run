@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./inputs.ts",
-    "./stdin": "./source.ts"
+    "./stdin": "./source.ts",
+    "./invocation": "./invocation.ts"
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts",

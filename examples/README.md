@@ -147,7 +147,7 @@ global-jr run --config examples/managed.yaml examples/batch.yaml
 从完整发行版复制两个目录，保留相对路径。源码试跑也要使用构建后的客户端。
 
 - [`examples/service/`](service/jr.yaml)：服务配置、排序项目和查询项目 `reader/`。
-- [`plugins/just-run/service/`](../plugins/just-run/service/jr.yaml)：客户端清单和构建出的模块。两个项目都用别名 `svc` 引用它。
+- [`plugins/just-run/service/`](../plugins/service/jr.yaml)：客户端清单和构建出的模块。两个项目都用别名 `svc` 引用它。
 
 在两个终端进入副本的 `examples/service/`。核对 [`service.yaml`](service/service.yaml) 的 `listen` 指向空闲回环端口。示例未设认证，仅限受信单用户环境。
 

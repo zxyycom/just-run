@@ -49,7 +49,7 @@ global-jr execution status --config .local/service.yaml pause-1
 
 ## 程序入口
 
-下表的 `id` 是操作号，HTTP 正文用 JSON。方法属于[源码客户端](../../plugins/just-run/service/client.ts)和[进程内宿主](../../plugins/just-run/service/host/host.ts)。随版动作沿用[服务项目别名 `svc` 和连接参数](batch-actions.md)。
+下表的 `id` 是操作号，HTTP 正文用 JSON。方法属于[源码客户端](../../plugins/service/client.ts)和[进程内宿主](../../plugins/service/host/host.ts)。随版动作沿用[服务项目别名 `svc` 和连接参数](batch-actions.md)。
 
 | 用途 | HTTP | 方法 | 随版动作和输入 |
 | --- | --- | --- | --- |

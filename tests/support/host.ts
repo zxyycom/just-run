@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { openHost } from "../../plugins/just-run/service/host/host.ts";
+import { openHost } from "../../plugins/service/host/host.ts";
 import { projectWorkspace } from "./workspace.ts";
 
 export type Host = Awaited<ReturnType<typeof openHost>>;

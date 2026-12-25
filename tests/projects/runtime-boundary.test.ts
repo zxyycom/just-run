@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { openProject } from "../../plugins/runtime/project.ts";
-import { invokeProject } from "../../plugins/just-run/environment.ts";
+import { invokeProject } from "../../plugins/manager/dispatch.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("无 exports 的中间项目可单独挂载片段，也能从同一依赖同时转导别的命令", async t => {

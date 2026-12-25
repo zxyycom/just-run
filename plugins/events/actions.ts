@@ -1,4 +1,4 @@
-import { openClient } from "../just-run/service/client.ts";
+import { openClient } from "../service/client.ts";
 import type { Context, Json } from "../contracts/model.ts";
 
 type Destination = { connect?: string; config?: string; tokenEnv?: string };

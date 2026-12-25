@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { TriggerDriver, Triggers, type TriggerClock, type TriggerKey, type TriggerObservation,
-  type TriggerRecord, type TriggerSnapshot } from "../../../../vendor/scheduler-core/src/triggers.ts";
+  type TriggerRecord, type TriggerSnapshot } from "../../../vendor/scheduler-core/src/triggers.ts";
 import type { Versions } from "../state/catalog.ts";
 import { isStringArray, object, type Json, type Quotas } from "@just-run/contracts";
 import { conditions, isStoredRule, type Rule } from "./trigger-rules.ts";
-import { eventIndex } from "../../../events/index.ts";
-import { nextTime } from "../../../time/index.ts";
+import { eventIndex } from "../../events/index.ts";
+import { nextTime } from "../../time/index.ts";
 
 // 已由内核判定发生、尚未登记为批次的工作。等待期间不重新选择实现或读取观测值。
 type Due = { record: TriggerRecord; versions: Versions; value?: number };

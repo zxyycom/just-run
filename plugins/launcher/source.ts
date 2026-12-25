@@ -1,0 +1,33 @@
+import { pathToFileURL } from "node:url";
+import { commandRuntime } from "@just-run/project/config";
+import { launcher } from "@just-run/cli/invocation";
+import { failed } from "@just-run/cli/terminal";
+import { readProjectDefinition } from "@just-run/project";
+import { object } from "@just-run/contracts";
+import { commandTree, runStructuredCommand } from "@just-run/project/load";
+import { writeTerminal } from "@just-run/cli/output";
+
+// 源码入口按导出名读取同一份启动参数。共用制品在启动时按同一名字选择参数。
+export async function startSource(manifest: string) {
+  try {
+    const project = await readProjectDefinition(manifest);
+    const name = process.env.JR_INVOKED_AS || project.defaultCli;
+    const runtimes = project.doc.buildRuntime;
+    if (!name || !object(runtimes) || !Object.hasOwn(runtimes, name)) {
+      throw new Error(project.file + "：找不到启动声明 buildRuntime." + (name ?? "<defaultCli>"));
+    }
+    const runtime = commandRuntime(project.file, name, runtimes[name]);
+    const run = async (args: string[]) => runStructuredCommand(await commandTree(project, name), args, { invocation: launcher() });
+    if (runtime.start) {
+      const { start } = await import(pathToFileURL(runtime.start).href);
+      if (typeof start !== "function") throw new Error(runtime.start + "：缺少 start 函数");
+      const command = Object.assign(run, { defaultCli: project.defaultCli });
+      if (runtime.options) await start(command, runtime.options);
+      else await start(command);
+    } else {
+      writeTerminal(await run(process.argv.slice(2)));
+    }
+  } catch (error) {
+    writeTerminal(failed(error));
+  }
+}

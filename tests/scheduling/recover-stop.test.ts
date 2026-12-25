@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { cpSync, readFileSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
-import { openHost, readHostConfig } from "../../plugins/just-run/service/host/host.ts";
+import { openHost, readHostConfig } from "../../plugins/service/host/host.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { openStore } from "../../plugins/just-run/service/state/store.ts";
+import { openStore } from "../../plugins/service/state/store.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 import { inspect, inspectUntil, until } from "./support/host.ts";
 

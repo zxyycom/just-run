@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
-import { commandPath, isInlineCommand } from "../contracts/commands.ts";
-import { claimStdin, type Stdin } from "../inputs/source.ts";
-import { isStringArray, type CliContext, type Json } from "../contracts/model.ts";
+import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
+import { claimStdin, type Stdin } from "@just-run/inputs/stdin";
+import { isStringArray, type CliContext, type Json } from "@just-run/contracts";
 import {
   commandLine, execute, failure, option, optionHelp, record, success, validate,
   type Input, type Option, type Output, type Parameters, type Terminal,

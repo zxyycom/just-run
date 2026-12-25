@@ -28,7 +28,7 @@ await test("同一份取色请求：CLI 的 - 相对调用目录，文件相对�
   for (const [path, rgba] of [
     ["-", [255, 0, 0, 255]], ["jobs/job.yaml", [0, 0, 255, 255]], ["jobs/job.json", [0, 255, 0, 255]],
   ] as const) {
-    const result = spawnSync(process.execPath, [join(root, "plugins/just-run/cli.ts"), "inspect", "measure", path], {
+    const result = spawnSync(process.execPath, [join(root, "jr.ts"), "inspect", "measure", path], {
       cwd, input: path === "-" ? doc : "", encoding: "utf8", windowsHide: true, timeout: 15_000,
       env: {
         PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, IMAGE_KIT_PYTHON: process.env.IMAGE_KIT_PYTHON,

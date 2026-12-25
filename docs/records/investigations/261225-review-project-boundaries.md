@@ -25,7 +25,7 @@ bun run boundaries plugins/build --imports
 
 - 12 条声明引用来自示例联调和仓库测量。例如[媒体项目](../../../examples/media/jr.yaml)直接选用五个同仓插件。
 - 补查的 296 条来自服务 141、构建 76、设置 33、项目管理 23、Declarations 15、本地执行 6、事件和时间各 1。
-  例如[事件动作](../../../plugins/events/actions.ts)直接导入[服务客户端](../../../plugins/just-run/service/client.ts)。
+  例如[事件动作](../../../plugins/events/actions.ts)直接导入[服务客户端](../../../plugins/service/client.ts)。
 - 2 项动态加载来自[项目配置](../../../plugins/project/config.ts)和[声明加载](../../../plugins/declarations/index.ts)。
   另 6 项涉及 `yaml` 或 `typescript`：构建、服务和设置源码目录没有自己的包清单，不能用根包代替它们下结论。
 

@@ -11,7 +11,7 @@ import { publishFeed } from "../../plugins/build/release.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { loadProject, runComposition, listProject } from "../../plugins/project/loader.ts";
-import { serviceEntries } from "../../plugins/just-run/service/entry.ts";
+import { serviceEntries } from "../../plugins/service/entry.ts";
 
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr-artifact-build-"));
 const project = join(tmp.path, "project");

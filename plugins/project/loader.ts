@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { projectCommands, type CommandImports, type CommandTree } from "../cli/mounts.ts";
-import { runCommand } from "../cli/tree.ts";
-import type { SettingsSource } from "../declarations/settings.ts";
+import { projectCommands, type CommandImports, type CommandTree } from "@just-run/cli/mounts";
+import { runCommand } from "@just-run/cli/tree";
 import { commandFragment } from "@just-run/dsl";
 import { nested, OptionalPackageMissing, preflight, preflightWithWarnings } from "@just-run/contracts/bindings";
 import { selectCommands } from "./command-selection.ts";
@@ -18,12 +17,12 @@ import { isPackageRef, type ProjectRef } from "./references.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
 import {
   checkName, text, compose, object, type Binding, type Context, type Json, type Load,
-  type MissingOptionalPackage, type Quotas,
+  type MissingOptionalPackage, type Quotas, type SettingsSource,
 } from "@just-run/contracts";
 import { rejectRelations } from "@just-run/execution/policy";
 import { expandRequest, prepareRequest } from "@just-run/dsl/request";
-import { commandTarget, runAction } from "../cli/target.ts";
-import { terminalMode } from "../cli/output.ts";
+import { commandTarget, runAction } from "@just-run/cli/target";
+import { terminalMode } from "@just-run/cli/output";
 
 type CompositionSource = string | { file: string; request: ReturnType<typeof expandRequest>; load?: Load; limits?: Quotas };
 

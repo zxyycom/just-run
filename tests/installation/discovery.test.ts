@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { test } from "node:test";
-import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { locked, releaseMetadata } from "../../plugins/install/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";

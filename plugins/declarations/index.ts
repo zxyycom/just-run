@@ -2,7 +2,7 @@
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import type { Type } from "typescript/unstable/sync";
-import { child, object, type Json } from "../contracts/model.ts";
+import { child, object, type Json } from "@just-run/contracts";
 
 type Schema = Record<string, Json>;
 

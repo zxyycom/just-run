@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { copyFile, cp, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openHost, readHostConfig } from "../../plugins/just-run/service/host/host.ts";
+import { openHost, readHostConfig } from "../../plugins/service/host/host.ts";
 import type { Host } from "../support/host.ts";
 
 // 每个进程同时只搭一个现场：宿主和合成动作共用进程环境。

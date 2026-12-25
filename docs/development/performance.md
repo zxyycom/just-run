@@ -40,7 +40,7 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 
 - **互等登记**：每组用独立的 CPU、GPU 池。A 持 GPU 等 CPU，B 反向，C 能自行归还第二份 GPU。把无关的磁盘票改为常驻，B 仍能登记；改为让 C 常驻，B 才因互等被拒。单独计[登记判断](../../vendor/scheduler-core/src/queue.ts)访问的持有者数和复制的池数，`admissionChecks` 不含这段工作。
 - **重试通知**：取 n 个池，每池余量 n。n 份待接回的申请都要每池 1 份。首个动作尝试每池增 1，其余 n − 1 人在同一修订各试一池。分开计候选检查、[生成依据](../../vendor/scheduler-core/docs/resources/state.md#等待立即调整的重试机会)时读取的净增池项、JR 登记和最后一人退出时拆除的成员。另对照无关池降额，区分内核超限检查、JR 匹配的键和实际唤醒次数。
-- **增量恢复**：交替暂停和恢复同一空闲池，固定终态，只改变增量条数。分别计[每条增量](../../plugins/just-run/service/state/snapshot.ts)读取的旧行引用和[重建内核](../../vendor/scheduler-core/src/state.ts)的次数。重开后按原票归还，核对补位顺序与候选检查。
+- **增量恢复**：交替暂停和恢复同一空闲池，固定终态，只改变增量条数。分别计[每条增量](../../plugins/service/state/snapshot.ts)读取的旧行引用和[重建内核](../../vendor/scheduler-core/src/state.ts)的次数。重开后按原票归还，核对补位顺序与候选检查。
 
 ### 何时重查调度策略
 
@@ -104,7 +104,7 @@ git show ba64bf7:changes/reduce-scheduling-rework/resources/measurements.md
 
 ### 绑定表与派发
 
-分开核对[目录](../../plugins/just-run/service/state/catalog.ts)、[派发](../../plugins/just-run/service/host/host.ts)与[调用](../../plugins/execution/runtime.ts)。同一修订有 `A` 个可见绑定、`B` 批普通提交时，快照的绑定表和批次引用共 `O(A + B)` 项。切版或授权范围不同要另计各份修订；完整快照仍保存批次、调用和结果。
+分开核对[目录](../../plugins/service/state/catalog.ts)、[派发](../../plugins/service/host/host.ts)与[调用](../../plugins/execution/runtime.ts)。同一修订有 `A` 个可见绑定、`B` 批普通提交时，快照的绑定表和批次引用共 `O(A + B)` 项。切版或授权范围不同要另计各份修订；完整快照仍保存批次、调用和结果。
 
 普通托管派发时，无槽根动作只需自身；声明槽位或回调的根动作保留原可见范围，供替换实参解析新目标。固定表可共享，每项按实际取用的不同绑定数 `K` 隔离插件接收者，复制 `O(K)` 项。另计槽位遍历和实参校验。
 

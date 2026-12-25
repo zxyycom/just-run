@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cp, copyFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { object } from "../../plugins/contracts/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr cli-"));
 const root = join(import.meta.dirname, "../..");
-const src = join(root, "plugins/just-run/cli.ts");
+const src = join(root, "jr.ts");
 const home = join(temp.path, "home");
 const app = join(temp.path, "tools");
 const standalone = join(temp.path, "greet.mjs");
@@ -34,7 +34,9 @@ function global(cwd: string, entry: string, ...args: string[]) {
 await mkdir(app);
 const dist = join(temp.path, "dist");
 const plugin = join(temp.path, "cli-source");
-await cp(join(root, "plugins/cli"), plugin, { recursive: true });
+await cp(join(root, "plugins/cli"), plugin, {
+  recursive: true, filter: source => basename(source) !== "node_modules",
+});
 const feed = join(home, "sources/local/cli");
 global(plugin, src, "build", dist);
 global(plugin, src, "publish", dist, feed);

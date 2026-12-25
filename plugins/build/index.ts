@@ -7,24 +7,24 @@ import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
 import { checkSchemas, digest } from "@just-run/contracts/bindings";
 import { fileSha256 } from "@just-run/paths/fingerprint";
-import { bindingOptions, entryInfo, moduleParts, readDocument, readManifest } from "@just-run/project/config";
+import { bindingOptions, commandRuntime, entryInfo, moduleParts, readDocument, readManifest } from "@just-run/project/config";
 import {
   checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
   readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
 } from "@just-run/install/release";
 import { address } from "@just-run/paths/location";
 import { dependencies, isPackageRef } from "@just-run/project/references";
-import type { BindingSource } from "../declarations/artifact.ts";
+import type { BindingSource } from "@just-run/declarations/artifact";
 import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { serviceEntries } from "@just-run/service/entry";
 import { checkName, isStringArray, object, type Context, type Json } from "@just-run/contracts";
 import { resolvePackage } from "@just-run/pnpm/resolve";
 import { listProject } from "@just-run/project/load";
-import { terminalMode } from "../cli/output.ts";
-import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "../declarations/settings.ts";
+import { terminalMode } from "@just-run/cli/output";
+import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";
 import { checkLoads, compile } from "./compile.ts";
 import {
-  buildBindings, checkDevMounts, commandRuntime, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
+  buildBindings, checkDevMounts, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
 import { declarationOptions } from "./declaration.ts";
 import { descriptionBlock } from "./descriptions.ts";

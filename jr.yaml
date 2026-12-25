@@ -5,10 +5,10 @@ description: 预览和执行可复用的请求，管理项目命令与动作
 resources: {call: ./scripts/resources.ts#prepare}
 
 plugins:
-  package: ./plugins/just-run/project/jr.yaml
+  package: ./plugins/manager/jr.yaml
   builder: ./plugins/build/jr.yaml
-  local: ./plugins/just-run/local/jr.yaml
-  service: ./plugins/just-run/service/jr.yaml
+  local: ./plugins/local/jr.yaml
+  service: ./plugins/service/jr.yaml
   settings: ./plugins/settings/jr.yaml
 
   # 自构建动作与其他绑定一起使用，默认不随 JR 交付。
@@ -69,7 +69,7 @@ defs:
   runtime:
     file: just-run.min.mjs
     module: ./plugins/build/standalone.ts
-    start: ./plugins/build/start.ts
+    start: ./plugins/launcher/start.ts
   cli:
     description: Just Run · 管理项目、运行请求和连接调度器
     output: terminal
@@ -95,10 +95,10 @@ defs:
         - service#cli
         - settings#cli
         - check:
-            call: ./plugins/just-run/check.ts
+            call: ./jr-actions.ts#check
             description: 检查 Node.js 版本，显示当前入口文件和随版 README 的路径
             help: 在项目中用 global-jr check 检查 JR 自身的运行环境。
         - skill:
-            call: ./plugins/just-run/skill.ts
+            call: ./jr-actions.ts#skill
             description: 输出随本版 JR 分发的 Just Run 入门 Skill（Markdown）
             help: 在项目中用 global-jr skill 获取全文。可直接交给助手阅读，或保存为 just-run/SKILL.md。

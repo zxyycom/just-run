@@ -10,7 +10,7 @@ import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-pack-policy-"));
 const at = (...parts: string[]) => join(lab.path, ...parts);
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 function invokeAs(entry: "jr" | "global-jr", cwd: string, ...args: string[]) {
   const run = spawnSync(process.execPath, [cli, ...args], {
     cwd, encoding: "utf8", timeout: 30_000, env: { ...process.env, JR_INVOKED_AS: entry },

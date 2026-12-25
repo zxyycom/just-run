@@ -3,8 +3,8 @@ import { once, type EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { createHostTriggers, type TriggerHost } from "../../plugins/just-run/service/host/triggers.ts";
-import { triggerRule } from "../../plugins/just-run/service/host/trigger-rules.ts";
+import { createHostTriggers, type TriggerHost } from "../../plugins/service/host/triggers.ts";
+import { triggerRule } from "../../plugins/service/host/trigger-rules.ts";
 import { hostFixture, type Host } from "../support/host.ts";
 import { attach } from "./attachment.ts";
 

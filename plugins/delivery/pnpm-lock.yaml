@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@just-run/cli':
+        specifier: link:../cli
+        version: link:../cli
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts

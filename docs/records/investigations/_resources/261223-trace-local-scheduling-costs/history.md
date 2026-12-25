@@ -26,7 +26,7 @@ node docs/records/investigations/_resources/261223-trace-local-scheduling-costs/
 
 ## 每批只留一项，清理后为何还有批内池？
 
-逐批运行一项，登记再撤销一次调额，结算后按[宿主清理顺序](../../../../../plugins/just-run/service/host/host.ts)调用 `runtime.cleanup` 和 `scheduler.disposeBatch`。每轮结束只取一次完整调度快照。下表为 16 轮；最后两列只计从末轮快照重建 JR 调度器时，`queuedUsages()` 列出的申请和 `State.usage()` 复制的池，含 1 个共享池。
+逐批运行一项，登记再撤销一次调额，结算后按[宿主清理顺序](../../../../../plugins/service/host/host.ts)调用 `runtime.cleanup` 和 `scheduler.disposeBatch`。每轮结束只取一次完整调度快照。下表为 16 轮；最后两列只计从末轮快照重建 JR 调度器时，`queuedUsages()` 列出的申请和 `State.usage()` 复制的池，含 1 个共享池。
 
 | 对照 | 末轮批内池数 | 16 份快照累计批内池条目 | 重建列出申请 | 重建复制池 |
 | --- | ---: | ---: | ---: | ---: |

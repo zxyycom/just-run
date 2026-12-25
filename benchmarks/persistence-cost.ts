@@ -5,7 +5,7 @@ import { cp, mkdtempDisposable, readFile, readdir, stat } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { object } from "../plugins/contracts/model.ts";
-import { openStore, prepareSnapshot } from "../plugins/just-run/service/state/store.ts";
+import { openStore, prepareSnapshot } from "../plugins/service/state/store.ts";
 
 const updates = 16;
 const warm = 3;

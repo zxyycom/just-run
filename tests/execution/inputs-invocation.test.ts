@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { runCommand } from "../../plugins/cli/tree.ts";
-import { readCommandInput, readInvocation } from "../../plugins/just-run/file-input.ts";
+import { readCommandInput, readInvocation } from "../../plugins/inputs/invocation.ts";
 import { prepareInputs } from "../../plugins/inputs/inputs.ts";
 import { object, type CliContext, type Json } from "../../plugins/contracts/model.ts";
 import { runAction } from "../../plugins/cli/target.ts";

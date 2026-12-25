@@ -9,7 +9,7 @@ import { join } from "node:path";
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr author-"));
 const home = join(temp.path, "home");
 const author = join(temp.path, "stamp");
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 const link = join(home, "bin", process.platform === "win32" ? "stamp.cmd" : "stamp");
 const lock = () => readFile(join(home, "jr.lock"), "utf8");
 const env = {

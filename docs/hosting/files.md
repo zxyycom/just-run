@@ -48,6 +48,6 @@ global-jr service fetch --config .local/service.yaml $digest ./copy.png
 
 用 `client.submit(id, request, inputBase, { stdin })` 传入调用方的 `stdin` 对象（如 `{ open: () => process.stdin }`）。读请求与补件须共用同一个对象。省略时不会自行读取宿主的标准输入。
 
-`$library`、`$eagle` 另需[源码客户端](../../plugins/just-run/service/client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。
+`$library`、`$eagle` 另需[源码客户端](../../plugins/service/client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。
 
 此签名只适用于源码客户端；随版 `request` 动作和 [Node 包的 `submit`](../../plugins/runtime/README.md#中断与关闭) 都不提供本地补传。

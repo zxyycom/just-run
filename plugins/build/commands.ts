@@ -1,6 +1,6 @@
 import { authorBundle, authorCommand } from "./author.ts";
 import { requireProject } from "@just-run/project";
-import { command } from "../just-run/terminal.ts";
+import { command } from "@just-run/cli/terminal";
 
 // 作者请求的 $input 是 { file, args }，目录按声明顺序传入。
 export const packCommand = command<{ out?: string }>(async ({ out }) =>

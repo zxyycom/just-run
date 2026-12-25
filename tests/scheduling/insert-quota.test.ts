@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { openHost } from "../../plugins/just-run/service/host/host.ts";
+import { openHost } from "../../plugins/service/host/host.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 import { inspect, inspectUntil, until } from "./support/host.ts";
 import { events, finish, reset } from "./support/insert-quota/trace.ts";

@@ -10,7 +10,7 @@ import { helpExamples } from "../support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr structured-"));
 const root = join(import.meta.dirname, "../..");
-const src = join(root, "plugins/just-run/cli.ts");
+const src = join(root, "jr.ts");
 const standalone = join(temp.path, "tools.mjs");
 const payload = { profile: "inside", $ref: "#/literal" };
 const env = {

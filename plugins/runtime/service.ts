@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { asJson } from "../contracts/bindings.ts";
-import { checkId, endpoint, jobPending, openClient } from "../just-run/service/client.ts";
-import { connectInstance } from "../just-run/service/instances.ts";
+import { checkId, endpoint, jobPending, openClient } from "../service/client.ts";
+import { connectInstance } from "../service/instances.ts";
 import { checkName, object, type CallStatus, type Json } from "../contracts/model.ts";
 import type { Runtime } from "./runtime.ts";
 
 // 单文件兼作受信实例的启动入口，不能把启动模块写进使用方的声明依赖。
-await import("../just-run/service/child.ts");
+await import("../service/child.ts");
 
 type Target = { connect: string; tokenEnv?: string } | { instance: string };
 type Options = { id?: string; signal?: AbortSignal };

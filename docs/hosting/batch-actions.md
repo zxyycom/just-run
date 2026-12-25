@@ -1,6 +1,6 @@
 # 用动作提交和查询
 
-在其他 JR 项目里用 [`request` 和 `query`](../../plugins/just-run/service/jr.yaml) 直接取得回执对象。`request` 只做普通提交，`query` 也能查[待激活批次](batches.md#待激活)。
+在其他 JR 项目里用 [`request` 和 `query`](../../plugins/service/jr.yaml) 直接取得回执对象。`request` 只做普通提交，`query` 也能查[待激活批次](batches.md#待激活)。
 
 `global-jr batch` 对应的命令动作返回 `{stdout, stderr, exitCode}`。Python、Rust 用[语言客户端](../service/clients.md)；Node 可用[程序接口](../../plugins/runtime/README.md)。
 

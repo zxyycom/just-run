@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { lstat, mkdir, open, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { absent, checkDirectory } from "../../paths/index.ts";
-import { inCurrentPath, home } from "../../install/cache.ts";
+import { absent, checkDirectory } from "@just-run/paths";
+import { inCurrentPath, home } from "@just-run/install/cache";
 
 // 在同一进程中读取和修改用户路径。工作目录和本机路径都作为数据传入。
 // 保留注册表中的 %变量% 原文；只撤销本工具添加、且仍然匹配的那一项。

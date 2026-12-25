@@ -1,0 +1,16 @@
+{
+  "name": "@just-run/launcher",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./start.ts",
+    "./source": "./source.ts"
+  },
+  "dependencies": {
+    "@just-run/cli": "link:../cli",
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/install": "link:../install",
+    "@just-run/manager": "link:../manager",
+    "@just-run/project": "link:../project"
+  }
+}

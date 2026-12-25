@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
-import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { isStringArray, object } from "../contracts/model.ts";
-import { listProject } from "../project/loader.ts";
+import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { isStringArray, object } from "@just-run/contracts";
+import { listProject } from "@just-run/project/load";
 import { describe as describeEntry, projectDetails, summary } from "./describe.ts";
 import { sourceDocumentation } from "./documentation.ts";
 export { artifactDocumentation, sourceDocumentation } from "./documentation.ts";

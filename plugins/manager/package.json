@@ -1,0 +1,21 @@
+{
+  "name": "@just-run/manager",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./target": "./target.ts",
+    "./dispatch": "./dispatch.ts",
+    "./discovery": "./discovery.ts",
+    "./setup": "./setup.ts"
+  },
+  "dependencies": {
+    "@just-run/build": "link:../build",
+    "@just-run/cli": "link:../cli",
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/declarations": "link:../declarations",
+    "@just-run/install": "link:../install",
+    "@just-run/paths": "link:../paths",
+    "@just-run/project": "link:../project"
+  }
+}

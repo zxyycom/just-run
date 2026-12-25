@@ -11,7 +11,7 @@ import { helpExamples } from "../support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr environments-"));
 const root = resolve(import.meta.dirname, "../..");
-const src = join(root, "plugins/just-run/cli.ts");
+const src = join(root, "jr.ts");
 const dist = join(lab.path, "dist");
 const feed = join(lab.path, "feed");
 const app = join(lab.path, "app");
@@ -191,7 +191,7 @@ assert.equal(await readFile(join(home, "jr.yaml"), "utf8"), manifest);
 console.log("指定依赖执行重名命令、参数透传和拒绝回退通过");
 
 await writeFile(join(home, "jr.yaml"), JSON.stringify({
-  plugins: { dev: "./author/jr.yaml", pkg: join(root, "plugins/just-run/project/jr.yaml") },
+  plugins: { dev: "./author/jr.yaml", pkg: join(root, "plugins/manager/jr.yaml") },
   exports: { cli: { greeting: "dev#cli/hello", plugin: "pkg#cli/plugin" } },
 }));
 for (const entry of [sourceGlobal, global]) {

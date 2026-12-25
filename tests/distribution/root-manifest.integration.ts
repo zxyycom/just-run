@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 import { object } from "../../plugins/contracts/model.ts";
+import { relativeWithin } from "../../plugins/paths/index.ts";
 import { helpExamples } from "../support/help.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -19,15 +20,13 @@ const env = {
 await mkdir(project);
 await mkdir(app);
 for (const path of [
-  "plugins/inputs", "plugins/install", "plugins/pnpm", "plugins/project",
-  "plugins/native-process", "plugins/extensions/document-review", "scripts/docs.ts", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
-  "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts", "README.md", "plugins/README.md", "docs", "examples",
-  "plugins/events", "plugins/time", "plugins/settings", "plugins/delivery",
-  "clients", "plugins/runtime", "plugins/paths",
-  "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/contracts", "plugins/execution",
+  "jr.ts", "jr-actions.ts", "markdown.d.ts", "package.json", "requests", "plugins", "vendor/scheduler-core/src",
+  "scripts/docs.ts", "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts",
+  "README.md", "skills/just-run/SKILL.md", "docs", "examples", "clients",
 ]) {
   await cp(join(root, path), join(project, path), {
-    recursive: true, filter: source => !["target", "node_modules", ".local", "dist", "__pycache__"].includes(basename(source)),
+    recursive: true, filter: source => source !== join(root, "plugins/extensions")
+      && !["target", "node_modules", ".local", "dist", "__pycache__"].includes(basename(source)),
   });
 }
 await symlink(join(root, "node_modules"), join(project, "node_modules"), process.platform === "win32" ? "junction" : "dir");
@@ -65,8 +64,10 @@ for (const mapping of [manager.exports.cli, manager.buildRuntime]) {
 }
 manager.defaultCli = "notebook";
 await writeFile(join(project, "jr.yaml"), stringify(manager));
-const local = join(project, "plugins/just-run/local");
-const manifest = join(local, "jr.yaml");
+assert(object(manager.plugins) && typeof manager.plugins.local === "string");
+const manifest = resolve(project, manager.plugins.local);
+assert(relativeWithin(project, manifest), "只能修改临时副本里的本地执行清单");
+const local = dirname(manifest);
 const doc: unknown = parse(await readFile(manifest, "utf8"));
 assert(object(doc) && object(doc.exports) && object(doc.exports.cli));
 const commands = doc.exports.cli;
@@ -87,7 +88,7 @@ await writeFile(join(app, "jr.yaml"), "exports: {cli: {run: {module: ./own.mjs, 
 await writeFile(join(app, "own.mjs"), 'console.log("local command");');
 await writeFile(join(app, "echo.mjs"), "export default text => text;");
 await writeFile(join(app, "config.yaml"), "plugins: {configured: ./echo.mjs}");
-const src = join(project, "plugins/just-run/cli.ts");
+const src = join(project, "jr.ts");
 const out = join(lab.path, "dist");
 const globalSource = command(src, "global-jr");
 const skill = await readFile(join(project, "skills/just-run/SKILL.md"), "utf8");
@@ -139,8 +140,10 @@ assert.throws(() => globalSource(app, "check"), { status: 1, stdout: "", stderr:
 assert.partialDeepStrictEqual(JSON.parse(command(renamed, "global-jr")(app, "check")), { ok: true, required: engines.node });
 
 // 静态检查不加载业务代码。
-const entry = join(local, "index.ts");
-await writeFile(entry, await readFile(entry, "utf8") + '\nthrow new Error("检查清单不应初始化 local");\n');
+assert(object(doc.exports.actions));
+doc.exports.actions.preview = "./trap.mjs";
+await writeFile(join(local, "trap.mjs"), 'throw new Error("检查清单不应初始化 local");');
+await writeFile(manifest, stringify(doc));
 const expanded: unknown = JSON.parse(globalSource(local, "project", "inspect", manifest));
 assert(object(expanded) && !("defs" in expanded));
 assert.partialDeepStrictEqual(expanded, {

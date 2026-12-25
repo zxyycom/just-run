@@ -12,7 +12,7 @@ import { object } from "../../plugins/contracts/model.ts";
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr descriptions-"));
 const root = await realpath(lab.path);
 const at = (file: string) => join(root, file);
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: at("home"), HOME: root, USERPROFILE: root,
   TMPDIR: root, TEMP: root, TMP: root, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),

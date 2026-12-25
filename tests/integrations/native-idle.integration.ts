@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLifecycle } from "../../plugins/runtime/lifecycle.ts";
 import { pythonBinding, type PythonAction } from "../../plugins/native-process/index.ts";
-import { connect } from "../../plugins/just-run/service/client.ts";
-import { serve } from "../../plugins/just-run/service/server.ts";
+import { connect } from "../../plugins/service/client.ts";
+import { serve } from "../../plugins/service/server.ts";
 import { loopback } from "../support/loopback.ts";
 
 let now = 0;

@@ -15,7 +15,7 @@ await using sandbox = await mkdtempDisposable(join(tmpdir(), "jr declaration rel
 const app = join(sandbox.path, "consumer");
 const author = join(sandbox.path, "author");
 const sub = join(author, "sub");
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 const env = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_INVOKED_AS: "global-jr", JR_HOME: join(sandbox.path, "home"),
   HOME: sandbox.path, USERPROFILE: sandbox.path, TEMP: sandbox.path, TMP: sandbox.path, TMPDIR: sandbox.path,

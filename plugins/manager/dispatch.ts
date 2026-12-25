@@ -1,68 +1,13 @@
 import { spawn } from "node:child_process";
-import { realpath, stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { absent } from "../paths/index.ts";
-import { execute, isHelp, success, type Terminal } from "../cli/command.ts";
-import { commandInvocation, invocation as active, launcher, quoteArg } from "../cli/invocation.ts";
-import { json } from "./terminal.ts";
-import { authorCommand } from "../build/author.ts";
-import { dependencyCommands, discover } from "./project/discovery.ts";
-import { globalDefinition, home } from "../install/cache.ts";
-import { sameLocation } from "../paths/location.ts";
-import { findProject, hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
-import { commandTree, runProjectRequest, runStructuredCommand, type Entry } from "../project/loader.ts";
-
-// 从全局入口查看本地项目时，示例使用管理器声明的默认入口。
-export function projectLauncher() {
-  return active.getStore()?.projectLauncher ?? launcher();
-}
-
-// 管理器的 undefined 表示全局。显式目录只找该目录，不沿父目录误改其他项目。
-export async function projectFile(directory?: unknown, allowNodeProject = false): Promise<string | undefined> {
-  let file: string | undefined;
-  if (directory === undefined) {
-    const selected = active.getStore();
-    if (selected && "file" in selected) return selected.file;
-    file = await findProject();
-    if (!file) return;
-  } else {
-    if (typeof directory !== "string" || !directory.trim()) throw new Error("--project 需要项目目录");
-    file = resolve(directory, "jr.yaml");
-    const manifest = await stat(file).catch(absent);
-    const target = !manifest && allowNodeProject
-      ? await stat(resolve(directory, "package.json")).catch(absent)
-      : manifest;
-    if (!target?.isFile()) throw new Error("--project 找不到清单：" + file);
-  }
-  const root = await realpath(dirname(file));
-  const globalRoot = home();
-  const realGlobalRoot = await realpath(globalRoot).catch(absent);
-  // 显式项目目标不能通过目录别名落到全局；本地引用也从真实目录起算。
-  if (sameLocation(dirname(file), globalRoot) || (realGlobalRoot && sameLocation(root, realGlobalRoot))) {
-    if (directory !== undefined) throw new Error("--project 不能指向全局环境");
-    return;
-  }
-  return join(root, "jr.yaml");
-}
-
-// 仅缺省全局环境使用随发行版提供的命令。接入的依赖不取代管理器；
-// 恢复前也不应该为分派 install 而先去加载尚未安装的依赖。
-export async function runEnvironment(
-  args: string[], environment: "nearest" | "global", defaultCommand: (args: string[]) => Promise<Terminal>,
-  defaultCli?: string,
-): Promise<Terminal> {
-  const file = environment === "global" ? undefined : await projectFile();
-  const projectLauncher = environment === "global" && defaultCli ? quoteArg(defaultCli) : undefined;
-  return active.run({ file, projectLauncher }, async () => {
-    const project = file ? await readProjectDefinition(file) : await globalDefinition();
-    if (!project || (!file && !hasOwnCommands(project))) return defaultCommand(args);
-    if (project.defaultCli) {
-      const root = await commandTree(project, project.defaultCli);
-      return runStructuredCommand(root, args, { invocation: launcher() });
-    }
-    return invokeProject(args, project);
-  });
-}
+import { execute, isHelp, success, type Terminal } from "@just-run/cli";
+import { commandInvocation, invocation as active, launcher, quoteArg } from "@just-run/cli/invocation";
+import { json } from "@just-run/cli/terminal";
+import { dependencyCommands, discover } from "./discovery.ts";
+import { globalDefinition } from "@just-run/install/cache";
+import { sameLocation } from "@just-run/paths/location";
+import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { runProjectRequest, runStructuredCommand, type Entry } from "@just-run/project/load";
+import { projectFile } from "./target.ts";
 
 // 发行版根树的 argv 动作也走这里，不再进入根树本身。
 export async function invokeProject(argv: string[], source?: ProjectDefinition | string): Promise<Terminal> {
@@ -87,6 +32,7 @@ export async function invokeProject(argv: string[], source?: ProjectDefinition |
   }
 
   if (project && !selection && Object.hasOwn(project.commands, command)) {
+    const { authorCommand } = await import("@just-run/build/author");
     return json(await authorCommand(project.file, command, args));
   }
   throw new Error((project ? project.file + "：" : "") + "找不到公开命令：" + command);

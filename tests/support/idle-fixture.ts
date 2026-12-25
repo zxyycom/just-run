@@ -9,7 +9,7 @@ export async function installHost(root: string, artifact?: string) {
   if (process.env.JR_HOME !== resolve(root, "home")) throw new Error("只允许向测试目录下的 home 安装");
   const feed = join(root, "test-feed");
   await mkdir(feed);
-  const worker = new URL("../../plugins/just-run/service/child.ts", import.meta.url).href;
+  const worker = new URL("../../plugins/service/child.ts", import.meta.url).href;
   const data = artifact ? await readFile(artifact) : Buffer.from([
     'import { appendFileSync } from "node:fs";',
     'appendFileSync("launches", "1");',

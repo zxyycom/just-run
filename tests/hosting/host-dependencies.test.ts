@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { hostedFiles } from "../../plugins/just-run/service/state/files.ts";
+import { hostedFiles } from "../../plugins/service/state/files.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 

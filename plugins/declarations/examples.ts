@@ -1,13 +1,13 @@
 import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { moduleParts } from "../project/config.ts";
-import { checkSchemas, preflight, validate } from "../contracts/bindings.ts";
-import type { ProjectDefinition } from "../project/manifest.ts";
-import { object, type Binding, type Json } from "../contracts/model.ts";
-import { listProject, projectLoader, selectAction } from "../project/loader.ts";
-import { commandTarget, runAction } from "../cli/target.ts";
-import { checkCommandExamples } from "../cli/tree.ts";
+import { moduleParts } from "@just-run/project/config";
+import { checkSchemas, preflight, validate } from "@just-run/contracts/bindings";
+import type { ProjectDefinition } from "@just-run/project";
+import { object, type Binding, type Json } from "@just-run/contracts";
+import { listProject, projectLoader, selectAction } from "@just-run/project/load";
+import { commandTarget, runAction } from "@just-run/cli/target";
+import { checkCommandExamples } from "@just-run/cli/tree";
 import { samples } from "./describe.ts";
 
 async function checkFile(path: string, at: string) {

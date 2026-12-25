@@ -48,9 +48,14 @@ function sourceRevision() {
   }
 }
 
-// 源码按插件组织；安装版继续在 packages 下交付运行库的资料。
+// 源码布局与安装契约独立。清单、动作模块和资料链接都使用同一份目录映射。
+const destinations: Record<string, string> = {
+  "plugins/runtime": "packages/runtime",
+  "plugins/service": "plugins/just-run/service",
+  "plugins/manager": "plugins/just-run/project",
+};
 function installed(path: string) {
-  return path.replace(/^plugins\/runtime\//, "packages/runtime/");
+  return path.replace(/^plugins\/[^/]+/, dir => destinations[dir] ?? dir);
 }
 
 async function documents(resources: ResourceMap) {
@@ -65,8 +70,9 @@ async function documents(resources: ResourceMap) {
       (link: string, path?: string, anchor = "") => {
         if (!path || path.startsWith("/") || /^\w+:/.test(path)) return link;
         const target = posix.join(dir, path);
-        if (paths.has(installed(target))) {
-          const local = posix.relative(posix.dirname(destination), installed(target));
+        const resource = installed(target);
+        if (paths.has(resource)) {
+          const local = posix.relative(posix.dirname(destination), resource);
           return "](" + local + anchor + ")";
         }
         if (!revision) return "]（源码：" + target + anchor + "）";
@@ -80,12 +86,13 @@ async function documents(resources: ResourceMap) {
 
 const notes = ["examples/command-tree/jr.yaml", "examples/command-tree/text.mjs", "examples/command-tree/count.yaml"];
 const serviceExample = [
-  "jr.yaml", "service.yaml", "request.yaml", "policy.mjs",
-  "rank/jr.yaml", "rank/actions.mjs", "rank/sample.mjs", "reader/jr.yaml", "reader/query.yaml",
+  "service.yaml", "request.yaml", "policy.mjs",
+  "rank/jr.yaml", "rank/actions.mjs", "rank/sample.mjs", "reader/query.yaml",
 ].map(file => "examples/service/" + file);
 
 // 用普通动作构建收齐依赖、内联 Schema 并改写模块路径；客户端不交付服务命令和启动器。
 async function bundledActions(dir: string, version: string, names?: string[]) {
+  const destination = installed(dir);
   const project = await readProjectDefinition(join(repository, dir, "jr.yaml"));
   const actions = names ? Object.fromEntries(names.map(key => [key, project.actions[key]])) : project.actions;
   const definition = { ...project, cli: {}, actions };
@@ -94,14 +101,14 @@ async function bundledActions(dir: string, version: string, names?: string[]) {
   const report = await readDocument(join(out.path, "build.json"));
   if (!object(report) || !object(report.exports)) throw new Error(project.file + "：客户端构建记录缺少 exports");
   const resources: ResourceMap = {
-    [dir + "/jr.yaml"]: { content: stringify({
+    [destination + "/jr.yaml"]: { content: stringify({
       name: project.name, version, exports: report.exports, resources: assets.length ? assets : undefined,
     }) },
   };
   // 随版动作和客户端源码都是文本；遇到二进制资源时不能按 UTF-8 有损转换。
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   for (const file of [...files, ...assets]) {
-    resources[dir + "/" + file] = { content: text.decode(await readFile(join(out.path, file))) };
+    resources[destination + "/" + file] = { content: text.decode(await readFile(join(out.path, file))) };
   }
   return resources;
 }
@@ -112,6 +119,21 @@ async function standalone(entry: string) {
   const target = join(stage.path, "index.mjs");
   await compile(repository, join(repository, entry), target, entry);
   return { content: await readFile(target, "utf8") };
+}
+
+async function serviceManifests(): Promise<ResourceMap> {
+  const resources: ResourceMap = {};
+  for (const file of ["examples/service/jr.yaml", "examples/service/reader/jr.yaml"]) {
+    const manifest = await readDocument(join(repository, file));
+    if (!object(manifest) || !object(manifest.plugins) || typeof manifest.plugins.svc !== "string") {
+      throw new Error(file + "：缺少服务项目引用 plugins.svc");
+    }
+    const target = posix.join(posix.dirname(file), manifest.plugins.svc);
+    const destination = installed(file);
+    manifest.plugins.svc = posix.relative(posix.dirname(destination), installed(target));
+    resources[destination] = { content: stringify(manifest) };
+  }
+  return resources;
 }
 
 export async function prepare({ version }: { version: string }) {
@@ -129,15 +151,16 @@ export async function prepare({ version }: { version: string }) {
   ];
   return documents({
     ...Object.fromEntries(files.map(file => [installed(file), "./" + file])),
+    ...await serviceManifests(),
     "plugins/settings/index.mjs": await standalone(settingsEntry),
     ...await settingsPackage(version),
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
     "install.mjs": await standalone("plugins/delivery/install.ts"),
     "app-start.mjs": await standalone("plugins/delivery/start.ts"),
     ...await bundledActions("clients", version),
-    ...await bundledActions("plugins/just-run/service", version,
+    ...await bundledActions("plugins/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),
-    ...await toolActions(version),
+    ...await toolActions(version, installed),
     ...await bundledActions("plugins/events", version),
     ...await bundledActions("plugins/time", version),
   });

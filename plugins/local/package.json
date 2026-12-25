@@ -1,0 +1,15 @@
+{
+  "name": "@just-run/local",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@just-run/cli": "link:../cli",
+    "@just-run/dsl": "link:../dsl",
+    "@just-run/execution": "link:../execution",
+    "@just-run/inputs": "link:../inputs",
+    "@just-run/project": "link:../project"
+  }
+}

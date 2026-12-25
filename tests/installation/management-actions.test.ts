@@ -4,10 +4,10 @@ import { mkdir, readFile, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { findProjectSource } from "../../plugins/project/source.ts";
-import { add, install, link, pluginInfo, pluginList, projectInfo, projectList, remove, setup, unlink, update } from "../../plugins/just-run/project/index.ts";
+import { add, install, link, pluginInfo, pluginList, projectInfo, projectList, remove, setup, unlink, update } from "../../plugins/manager/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 const windows = process.platform === "win32";
 const launcher = (home: string, name: string) => join(home, "bin", name + (windows ? ".cmd" : ""));
 
@@ -127,7 +127,7 @@ test("另一项目 run 中组合 ctx.call 与 ctx.get，失败阻断后续副作
   const lock = await put("a/jr.lock", { plugins: {} });
   await put("tool/jr.yaml", { name: "sample", exports: { actions: { echo: "./echo.mjs" } } });
   await put("tool/echo.mjs", "export default input => input;");
-  await put("caller/jr.yaml", { plugins: { manager: join(import.meta.dirname, "../../plugins/just-run/project/jr.yaml") },
+  await put("caller/jr.yaml", { plugins: { manager: join(import.meta.dirname, "../../plugins/manager/jr.yaml") },
     exports: { actions: { parent: { module: "./parent.mjs", callbacks: { "/add": {}, "/info": {}, "/entry": {} }, slots: ["/list", "/normal"] },
       normal: "./normal.mjs", failure: { module: "./failure.mjs", slots: ["/step"] } } } });
   await put("caller/normal.mjs", "export default () => ({exitCode: 1});");

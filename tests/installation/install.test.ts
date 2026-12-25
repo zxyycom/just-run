@@ -6,7 +6,7 @@ import { mkdir, readFile, rename, symlink, unlink, writeFile } from "node:fs/pro
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { discover, queryEntries } from "../../plugins/just-run/project/discovery.ts";
+import { discover, queryEntries } from "../../plugins/manager/discovery.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
 import { loadProject } from "../../plugins/project/loader.ts";

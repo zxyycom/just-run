@@ -1,19 +1,19 @@
 import { realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { regularFile } from "../../paths/index.ts";
-import { launcher, quoteArg } from "../../cli/invocation.ts";
-import { describe, projectDetails, publishedEntries, summary } from "../../declarations/describe.ts";
-import { artifactDocumentation, describeProject } from "../../declarations/project.ts";
-import { globalDefinition, sourceProjects } from "../../install/cache.ts";
-import { publicAction, readDescription, selectedTarget } from "../../declarations/artifact.ts";
-import type { Pin } from "../../install/release.ts";
-import { sameLocation } from "../../paths/location.ts";
-import { isPackageRef, projectName } from "../../project/references.ts";
-import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../../project/manifest.ts";
-import { isStringArray } from "../../contracts/model.ts";
-import { findProjectSource, selectProject, type ResolvedProject } from "../../project/source.ts";
-import { listProject, selectAction, type Entry as ProjectEntry } from "../../project/loader.ts";
-import { commandTarget } from "../../cli/target.ts";
+import { regularFile } from "@just-run/paths";
+import { launcher, quoteArg } from "@just-run/cli/invocation";
+import { describe, projectDetails, publishedEntries, summary } from "@just-run/declarations/describe";
+import { artifactDocumentation, describeProject } from "@just-run/declarations";
+import { globalDefinition, sourceProjects } from "@just-run/install/cache";
+import { publicAction, readDescription, selectedTarget } from "@just-run/declarations/artifact";
+import type { Pin } from "@just-run/install/release";
+import { sameLocation } from "@just-run/paths/location";
+import { isPackageRef, projectName } from "@just-run/project/references";
+import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { isStringArray } from "@just-run/contracts";
+import { findProjectSource, selectProject, type ResolvedProject } from "@just-run/project/resolve";
+import { listProject, selectAction, type Entry as ProjectEntry } from "@just-run/project/load";
+import { commandTarget } from "@just-run/cli/target";
 
 export async function dependencyCommands(project: ProjectDefinition, alias: string, target?: string) {
   if (!Object.hasOwn(project.refs, alias)) throw new Error(project.file + "：找不到项目依赖：" + alias);

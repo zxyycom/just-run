@@ -8,13 +8,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { localRuntime } from "../plugins/execution/local.ts";
 import { connectService } from "../plugins/runtime/service.ts";
-import { json } from "../plugins/just-run/terminal.ts";
-import { connect, jobPending } from "../plugins/just-run/service/client.ts";
+import { json } from "../plugins/cli/terminal.ts";
+import { connect, jobPending } from "../plugins/service/client.ts";
 import { loadBinding } from "../plugins/project/config.ts";
 import { object } from "../plugins/contracts/model.ts";
 import { nativePlugin } from "../plugins/native-process/binding.ts";
 import { loadProject } from "../plugins/project/loader.ts";
-import { serve } from "../plugins/just-run/service/server.ts";
+import { serve } from "../plugins/service/server.ts";
 import { measure, timing } from "./support/handoff-measure.ts";
 import { loopback } from "../tests/support/loopback.ts";
 

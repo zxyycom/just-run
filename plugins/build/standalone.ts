@@ -1,11 +1,11 @@
 import { executeBatch } from "@just-run/execution";
 import { compose, type Binding, type Context, type Json, type Quotas, type Task } from "@just-run/contracts";
-import { launcher } from "../cli/invocation.ts";
-import { runCommand as dispatch } from "../cli/tree.ts";
+import { launcher } from "@just-run/cli/invocation";
+import { runCommand as dispatch } from "@just-run/cli/tree";
 
-export { execute } from "../cli/command.ts";
-export { runAction } from "../cli/target.ts";
-export { writeTerminal } from "../cli/output.ts";
+export { execute } from "@just-run/cli";
+export { runAction } from "@just-run/cli/target";
+export { writeTerminal } from "@just-run/cli/output";
 
 export function runCommand(
   name: string, spec: unknown, args: string[], invoke: Parameters<typeof dispatch>[3],

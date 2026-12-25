@@ -13,7 +13,7 @@ await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-"));
 const home = process.env.JR_HOME = join(lab.path, "home");
 const app = join(lab.path, "app");
 await mkdir(app);
-const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "../../jr.ts");
 function run(command: string, ...args: string[]) {
   return promisify(execFile)(process.execPath, [cli, ...args], {
     cwd: command === "jr" ? app : lab.path, windowsHide: true, timeout: 15000,

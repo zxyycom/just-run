@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
 import { readDocument } from "@just-run/project/config";
 import { listProject, selectAction } from "@just-run/project/load";
-import { commandTarget } from "../cli/target.ts";
+import { commandTarget } from "@just-run/cli/target";
 import { prepareRequest } from "@just-run/dsl/request";
 import { checkDevMounts, excludedBinding } from "../build/composition.ts";
 import { readDescription } from "../declarations/artifact.ts";

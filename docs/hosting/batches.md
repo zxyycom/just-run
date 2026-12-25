@@ -80,7 +80,7 @@ global-jr batch status --config .local/service.yaml B
 | 入口 | 提交 | 查询 |
 | --- | --- | --- |
 | HTTP | `PUT /jobs/{id}/held` | `GET /jobs/{id}` |
-| [源码客户端](../../plugins/just-run/service/client.ts) | `client.submitHeld(id, request, inputBase?, resolvers?, signal?)` | `client.query(id)` |
+| [源码客户端](../../plugins/service/client.ts) | `client.submitHeld(id, request, inputBase?, resolvers?, signal?)` | `client.query(id)` |
 | 进程内 | `host.submitHeld(id, request)` | `host.query(id)` |
 
 ## 根据回执继续
@@ -101,7 +101,7 @@ global-jr batch status --config .local/service.yaml B
 - `wait <提交号>` 等到批次状态不再是 `queued` 或 `running`。
 - `list [offset] [limit]` 默认从第 0 项起列出最多 50 批，`limit` 为 1 至 100。
 
-用[源码客户端](../../plugins/just-run/service/client.ts)接续时，已有回执就传 `client.wait(receipt)`，从第一次查询起核对已知的接管、任务和执行身份。只传 `client.wait(id)` 时，从查询结果取得核对依据。
+用[源码客户端](../../plugins/service/client.ts)接续时，已有回执就传 `client.wait(receipt)`，从第一次查询起核对已知的接管、任务和执行身份。只传 `client.wait(id)` 时，从查询结果取得核对依据。
 
 **结束等待不等于全部结算**。逐项检查 `items`：只有 `done`、`failed`、`cancelled` 是终态。`error` 是定位用的摘要。
 

@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { mock, test } from "node:test";
 import { object } from "../../plugins/contracts/model.ts";
-import { complete } from "../../plugins/just-run/service/state/snapshot.ts";
+import { complete } from "../../plugins/service/state/snapshot.ts";
 import { lockStore } from "../../plugins/paths/file-lock.ts";
-import { openStore, prepareSnapshot } from "../../plugins/just-run/service/state/store.ts";
+import { openStore, prepareSnapshot } from "../../plugins/service/state/store.ts";
 
 const temporary = () => mkdtempDisposable(join(tmpdir(), "jr-store-"));
 const json = async (file: string): Promise<unknown> => JSON.parse(await readFile(file, "utf8"));

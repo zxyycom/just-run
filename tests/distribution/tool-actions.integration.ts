@@ -48,8 +48,10 @@ await assertNoLinks();
 assert.equal(await readFile(profile, "utf8"), profileText);
 const installRoot = dirname(installed.projects[0]);
 const cli = join(installRoot, "just-run.min.mjs");
-const builderManifest = await readDocument(join(installRoot, "plugins/build/jr.yaml"));
-const managerManifest = await readDocument(join(installRoot, "plugins/just-run/project/jr.yaml"));
+const builderFile = join(installRoot, "plugins/build/jr.yaml");
+const managerFile = join(installRoot, "plugins/just-run/project/jr.yaml");
+const builderManifest = await readDocument(builderFile);
+const managerManifest = await readDocument(managerFile);
 const installedManifest = await readDocument(installed.projects[0]);
 assert(object(builderManifest) && object(managerManifest) && object(installedManifest));
 assert.equal(builderManifest.version, installedManifest.version);
@@ -60,8 +62,8 @@ await rename(feed, join(base, "offline-feed"));
 // 此后命令和动作均来自安装目录。
 const declarations = join(installRoot, "plugins/declarations/jr.yaml");
 await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: {
-  make: join(installRoot, "plugins/build/jr.yaml"),
-  manage: join(installRoot, "plugins/just-run/project/jr.yaml"),
+  make: builderFile,
+  manage: managerFile,
   query: declarations,
   sdk: join(installRoot, "clients/jr.yaml"),
 }, exports: { actions: { pipeline: { module: "./pipeline.mjs", callbacks: { "/build": {}, "/add": {}, "/list": {} } } } } }));
@@ -132,9 +134,9 @@ assert(object(info) && typeof info.description === "string" && info.description.
 const cliInfo: unknown = JSON.parse(invoke(cli, tool, "plugin", "info", "build", "--alias", "make", "--kind", "action", "--project", "."));
 assert.deepEqual(cliInfo, info);
 const provider = await action("manage.projectInfo", { project: tool, name: "make" });
-assert(object(provider) && provider.directory === join(installRoot, "plugins/build"));
+assert(object(provider) && provider.directory === dirname(builderFile));
 const manager = await action("manage.projectInfo", { project: tool, name: "manage" });
-assert(object(manager) && manager.directory === join(installRoot, "plugins/just-run/project"));
+assert(object(manager) && manager.directory === dirname(managerFile));
 assert(typeof manager.description === "string" && manager.description.trim());
 const archive = join(base, "sample.tgz");
 const log = join(base, "calls");
@@ -216,7 +218,7 @@ const launched = execFileSync(windows ? process.env.ComSpec! : linked, windows ?
 assert.equal(launched.trim(), "linked-ok");
 // 解除由另一个显式绑定的工具项目发起，而非已移走的请求项目。
 await mkdir(tool);
-await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: { manage: join(installRoot, "plugins/just-run/project/jr.yaml") } }));
+await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: { manage: managerFile } }));
 await action("manage.unlink", { target: "sample-command" });
 await assert.rejects(access(linked), { code: "ENOENT" });
 await rename(author, join(base, "offline-author"));

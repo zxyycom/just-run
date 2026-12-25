@@ -93,7 +93,7 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
 
   const request = await put("outside/lookup.yaml", "run: {$dict.query: apple}\n");
   const result = execFileSync(process.execPath, [
-    join(import.meta.dirname, "../../plugins/just-run/cli.ts"), "run", "--project", file("installed/project"), request,
+    join(import.meta.dirname, "../../jr.ts"), "run", "--project", file("installed/project"), request,
   ], {
     cwd: file("outside"), env: { ...process.env, JR_INVOKED_AS: "global-jr", PATH: "" }, encoding: "utf8", stdio: "pipe",
   });

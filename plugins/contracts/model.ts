@@ -5,6 +5,14 @@ export interface Contract {
 }
 
 export type Json = null | boolean | number | string | Json[] | { [name: string]: Json };
+
+// 只传声明及其定位依据，不把项目的私有动作或依赖表带到公开描述。
+export type SettingsSource = { version: string; value: Json } & (
+  { file: string; provider?: never }
+  // 制品的来源键只作比较，不是文件地址。
+  | { file?: never; provider?: string }
+);
+
 export type Quotas = Record<string, number>;
 export type TaskRelations = { dependsOn?: string[]; observes?: string[] };
 export interface ResourcePolicy {
@@ -245,4 +253,12 @@ export interface LocalRuntime extends Runtime {
     inspect(): { name: string; reason: FaultReason; count: number; stopped: boolean }[];
     restore(name: string): Promise<void>;
   };
+}
+
+export function moduleParts(module: string, location: string) {
+  const [path, member, extra] = module.split("#");
+  if (!path.trim() || member?.trim() === "" || extra !== undefined) {
+    throw new Error(location + "：需要 模块路径 或 模块路径#导出名");
+  }
+  return { path, member };
 }

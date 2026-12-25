@@ -13,18 +13,18 @@ const runtimeInputs = [
   "plugins/{dsl,paths}/**",
 ];
 const projectInputs = [
-  ...runtimeInputs, "plugins/project/**", "plugins/just-run/environment.ts",
-  "plugins/runtime/**", "plugins/cli/**",
+  ...runtimeInputs, "plugins/project/**", "plugins/manager/**",
+  "plugins/runtime/**", "plugins/cli/**", "plugins/inputs/invocation.ts",
 ];
 const installInputs = [
-  "plugins/{install,pnpm,declarations}/**", "plugins/just-run/*.ts", "plugins/just-run/project/**", "jr.yaml",
+  "plugins/{install,pnpm,declarations}/**", "plugins/{local,manager}/**", "jr.ts", "jr-actions.ts", "markdown.d.ts", "jr.yaml",
 ];
 const hostInputs = [
-  ...runtimeInputs, "plugins/just-run/service/**", "plugins/{events,time}/**",
+  ...runtimeInputs, "plugins/service/**", "plugins/{events,time}/**",
 ];
 const domains = {
   execution: [
-    ...projectInputs, "plugins/{inputs,events,time}/**", "plugins/just-run/local/**", "plugins/just-run/service/state/blobs.ts",
+    ...projectInputs, "plugins/{inputs,events,time}/**", "plugins/local/**", "plugins/service/state/blobs.ts",
     "examples/{local,shots}.yaml", "examples/plugins/**",
   ],
   projects: [
@@ -39,7 +39,7 @@ const domains = {
   ],
   relations: [...hostInputs, "tests/support/{trace,workspace}.ts"],
   scheduling: [...hostInputs, "plugins/project/**", "tests/support/{host,workspace}.ts"],
-  service: [...projectInputs, "plugins/install/release.ts", "plugins/just-run/service/**", "plugins/{events,time}/**"],
+  service: [...projectInputs, "plugins/install/release.ts", "plugins/service/**", "plugins/{events,time}/**"],
   installation: [
     ...projectInputs, ...installInputs, "plugins/build/jr.yaml",
     "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/workspace.ts",
@@ -52,7 +52,7 @@ const domains = {
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",
     "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
-    "plugins/build/{compile,composition,start}.ts", "scripts/pack-settings.ts", "plugins/extensions/metrics/**",
+    "plugins/build/{compile,composition}.ts", "scripts/pack-settings.ts", "plugins/extensions/metrics/**",
   ],
 };
 
@@ -155,6 +155,7 @@ async function main() {
   const shared = [
     "scripts/gate.ts", "scripts/check.ts", "scripts/dev-plugins.ts", "scripts/dev-plugins.json", "package.json", "pnpm-lock.yaml", "tsconfig.json",
     "vendor/scheduler-core", "vendor/scheduler-core/**",
+    "jr.ts", "jr-actions.ts", "markdown.d.ts", "plugins/launcher/**",
   ];
   const regions: Record<string, ProjectChangeFlagRegion> = {};
   for (const [name, inputs] of Object.entries(domains)) {

@@ -29,7 +29,7 @@ relations: []
 
 - 复跑 [组合](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/composition.ts)、[跨批调度](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/scheduled.ts)和[原生命令](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/native.ts)工作流。原生命令使用 decision-records 0.2.8，核对直接调用与 JR 调用的 JSON、诊断和退出码。三项均通过。
 - 在同一进程中用 [请求展开](../../../plugins/dsl/request.ts)、[运行时](../../../plugins/execution/runtime.ts)和[调度适配](../../../plugins/execution/scheduling/scheduler.ts)做下述对照。直接操作 [State](../../../vendor/scheduler-core/docs/resources/state.md) 复核每次提交的增量和结算后的占用。
-- 同日补验：在临时使用方项目中给服务命令换名，比较[本地加载](../../../plugins/project/loader.ts)与[宿主注册](../../../plugins/just-run/service/state/catalog.ts)对同一组动作来源的处理。包依赖使用临时构造的直接依赖目录，未访问包源。
+- 同日补验：在临时使用方项目中给服务命令换名，比较[本地加载](../../../plugins/project/loader.ts)与[宿主注册](../../../plugins/service/state/catalog.ts)对同一组动作来源的处理。包依赖使用临时构造的直接依赖目录，未访问包源。
 
 ## 调查结果与边界
 
@@ -37,7 +37,7 @@ relations: []
 
 ### 项目托管的接入限制
 
-[根清单](../../../jr.yaml)通过 `service#cli` 挂载普通项目 [`jr-service`](../../../plugins/just-run/service/jr.yaml)。它导出三组命令和 14 个动作，并声明后台进程入口。临时项目把三组命令分别改挂成 `desk start`、`desk queue` 和 `desk admin`，查看启动、提交和健康检查的帮助，三处都显示了新的调用路径。这验证了命令组合，不等于服务能托管任意项目。
+[根清单](../../../jr.yaml)通过 `service#cli` 挂载普通项目 [`jr-service`](../../../plugins/service/jr.yaml)。它导出三组命令和 14 个动作，并声明后台进程入口。临时项目把三组命令分别改挂成 `desk start`、`desk queue` 和 `desk admin`，查看启动、提交和健康检查的帮助，三处都显示了新的调用路径。这验证了命令组合，不等于服务能托管任意项目。
 
 给使用方声明名为 `lib` 的依赖，公开一个原样返回输入的 `sample` 动作。分别用 `loadProject` 查找 `lib.sample`，再用 `openCatalog` 通过同一清单、别名和动作名注册：
 
@@ -65,7 +65,7 @@ run: {$choose: {from: {$candidates: []}, by: {$stable: {}}}}
 
 同一运行时保留调用记录，按轮次查重。三个不同批次依次传入轮次 `1、1、2`，采样动作每执行一次便返回递增计数，实际结果为 `1、1、2`。同轮可以共享，新轮需要让采样动作的查重键体现数据时效；仅更换批次号不足以刷新结果。
 
-现有 [`schedule`](../../../plugins/contracts/model.ts) 描述额度和优先级。[宿主](../../../plugins/just-run/service/host/host.ts)中的定时器用于保存进度。两者都没有为应用生成周期请求。固定周期和策略计算的下次时刻都可归入时间触发：策略动作决定下一次何时检查或是否停止，调度器只需处理到期。
+现有 [`schedule`](../../../plugins/contracts/model.ts) 描述额度和优先级。[宿主](../../../plugins/service/host/host.ts)中的定时器用于保存进度。两者都没有为应用生成周期请求。固定周期和策略计算的下次时刻都可归入时间触发：策略动作决定下一次何时检查或是否停止，调度器只需处理到期。
 
 ### 连续调额时如何捕获短暂低水位
 

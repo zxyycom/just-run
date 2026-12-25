@@ -1,5 +1,5 @@
 import { failure } from "../cli/command.ts";
-import { command, json, terminal } from "../just-run/terminal.ts";
+import { command, json, terminal } from "../cli/terminal.ts";
 import type { Scope } from "./contract.ts";
 import { findSettings, listSettings, sharedSettingsDeclarations } from "./discovery.ts";
 import { createSettings, createSharedSettings } from "./index.ts";

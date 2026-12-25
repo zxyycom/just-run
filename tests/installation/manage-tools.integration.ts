@@ -12,7 +12,7 @@ import { helpExamples } from "../support/help.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr tools-"));
 const at = (path: string) => join(lab.path, path);
-const cli = join(import.meta.dirname, "../../plugins/just-run/cli.ts");
+const cli = join(import.meta.dirname, "../../jr.ts");
 const windows = process.platform === "win32";
 const bin = at("home/bin");
 const link = (name: string) => join(bin, name + (windows ? ".cmd" : ""));

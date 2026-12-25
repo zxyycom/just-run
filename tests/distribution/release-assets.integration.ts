@@ -100,9 +100,17 @@ for (const path of ["README.md", "install.mjs", "packages/settings/index.mjs", "
   assert(Object.hasOwn(artifacts, path), "发行源缺少 " + path);
 }
 assert.partialDeepStrictEqual(await readDocument(join(release, "packages/settings/package.json")), { name: "@just-run/settings", version });
+const service = "plugins/just-run/service";
 for (const [path, name] of [["plugins/events", "jr-events"], ["plugins/time", "jr-time"], ["plugins/build", "jr-builder"],
-  ["plugins/just-run/project", "jr-package"], ["plugins/just-run/service", "jr-service"]]) {
+  ["plugins/just-run/project", "jr-package"], [service, "jr-service"]]) {
   assert.partialDeepStrictEqual(await readDocument(join(release, path, "jr.yaml")), { name, version }, path + " 版本或身份不符");
+}
+
+// 两个示例脱离仓库后都应绑定发行版中的服务客户端。
+for (const path of ["examples/service/jr.yaml", "examples/service/reader/jr.yaml"]) {
+  const example = await readDocument(join(release, path));
+  assert(object(example) && object(example.plugins) && typeof example.plugins.svc === "string");
+  assert.equal(resolve(release, path, "..", example.plugins.svc), join(release, service, "jr.yaml"));
 }
 
 async function checkInstallation(dir: string) {

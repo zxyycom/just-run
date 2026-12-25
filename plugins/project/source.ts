@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
-import { address, document, exactVersion, isPackageRef, type NamedProject, type Pin, type ProjectRef } from "../install/release.ts";
-import { absent } from "../install/sources.ts";
+import { absent } from "../paths/index.ts";
+import { address, document, exactVersion, type Pin } from "../install/release.ts";
+import { isPackageRef, type NamedProject, type ProjectRef } from "./references.ts";
 import { readProjectDefinition } from "./manifest.ts";
 import { findPackageProject, resolvePackageProject } from "../pnpm/package-project.ts";
 import { cachedVersion, compatible, identity, localized, managementCommand, matches, materialize, readLock } from "../install/cache.ts";

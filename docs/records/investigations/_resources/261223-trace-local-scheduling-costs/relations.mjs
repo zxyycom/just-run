@@ -12,8 +12,8 @@ instrument({ "vendor/scheduler-core/src/relations.ts": [
     }`],
   ["if (removed.has(id)) continue;", "if (removed.has(id)) continue; globalThis.probe.structural++;"],
 ] }, counts);
-const { createRuntime } = await import("../../../../../packages/runtime/core/runtime.ts");
-const { createScheduler } = await import("../../../../../packages/runtime/scheduling/scheduler.ts");
+const { createRuntime } = await import("../../../../../plugins/runtime/core/runtime.ts");
+const { createScheduler } = await import("../../../../../plugins/runtime/scheduling/scheduler.ts");
 const { Relations } = await import("../../../../../vendor/scheduler-core/src/relations.ts");
 
 // B 总是最先引用共享工作；只改变它在位置创建顺序中的名次。

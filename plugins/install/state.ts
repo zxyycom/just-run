@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { absent, regularFile } from "../paths/index.ts";
 import { isMap, isScalar, parseDocument } from "yaml";
-import { regularFile } from "./artifact-store.ts";
-import { isPackageRef, type ProjectRef } from "./release.ts";
-import { absent } from "./sources.ts";
+import { isPackageRef, type ProjectRef } from "../project/references.ts";
 import { readProjectDefinition } from "../project/manifest.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../runtime/core/model.ts";
 import { parseRequest } from "../dsl/request.ts";
 
 export async function readText(file: string) {

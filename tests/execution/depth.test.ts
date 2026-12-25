@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createDepthGuard, createRuntime, type Json } from "../../packages/runtime/runtime.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { createDepthGuard, createRuntime, type Json } from "../../plugins/runtime/runtime.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 
 test("独立保护器按异步分支计层，越界前拒绝，异常后还原", async () => {
   for (const limit of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {

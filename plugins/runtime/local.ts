@@ -3,7 +3,7 @@ import { asJson, checkName } from "./core/bindings.ts";
 import type { ActionSource, Dispatch, Json, Load } from "./core/model.ts";
 import { createRuntime, UnconfirmedCall } from "./core/runtime.ts";
 import { createScheduler } from "./scheduling/scheduler.ts";
-import type { LocalRuntime } from "./runtime.ts";
+import type { LocalRuntime } from "./core/model.ts";
 
 type Source = ActionSource & { scheduler?: Dispatch };
 

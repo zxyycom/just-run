@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import { globalPins } from "../../plugins/install/cache.ts";
 import { manageProject } from "../../plugins/install/install.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { loadProject } from "../../plugins/project/loader.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 

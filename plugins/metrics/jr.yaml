@@ -1,0 +1,3 @@
+name: metrics
+version: ./package.json#/version
+description: 为 Node 应用提供本机统计短连接

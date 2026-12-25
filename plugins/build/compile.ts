@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { SyntaxKind } from "typescript/unstable/ast";
 import { readDocument } from "../project/config.ts";
-import { isStringArray, object } from "../../packages/runtime/core/model.ts";
+import { isStringArray, object } from "../runtime/core/model.ts";
 
 // Bun 的依赖表不包含变量 import/require。只检查源文件中的加载表达式，不执行作者代码。
 // 仅审阅时把宿主 URL 也计为未知；制品检查仍由 moved 判断资源定位是否改变。

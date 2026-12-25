@@ -6,18 +6,19 @@ import { projectCommands, type CommandImports, type CommandTree } from "../cli/m
 import { runCommand } from "../cli/tree.ts";
 import type { SettingsSource } from "../declarations/settings.ts";
 import { commandFragment } from "../dsl/index.ts";
-import { nested, OptionalPackageMissing, preflight, preflightWithWarnings } from "../../packages/runtime/core/bindings.ts";
+import { nested, OptionalPackageMissing, preflight, preflightWithWarnings } from "../runtime/core/bindings.ts";
 import { selectCommands } from "./command-selection.ts";
 import { bindingOptions, checkName, entryInfo, loadModule, moduleParts, readDocument, text } from "./config.ts";
 import { deployment } from "./deployment.ts";
-import { executeAction, executeBatch } from "../../packages/runtime/core/entrypoints.ts";
+import { executeAction, executeBatch } from "../runtime/core/entrypoints.ts";
 import { findProjectSource, type ResolvedProject } from "./source.ts";
-import { checkRuntime, isPackageRef, sameLocation, type Pins, type ProjectRef } from "../install/release.ts";
+import { checkRuntime, sameLocation, type Pins } from "../install/release.ts";
+import { isPackageRef, type ProjectRef } from "./references.ts";
 import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
-import { compose, object, type Binding, type Context, type Json, type Load, type MissingOptionalPackage, type Quotas } from "../../packages/runtime/core/model.ts";
-import { rejectRelations } from "../../packages/runtime/scheduling/relations.ts";
+import { compose, object, type Binding, type Context, type Json, type Load, type MissingOptionalPackage, type Quotas } from "../runtime/core/model.ts";
+import { rejectRelations } from "../runtime/scheduling/relations.ts";
 import { expandRequest, prepareRequest } from "../dsl/request.ts";
-import type { DeclaredBinding } from "../../packages/runtime/core/runtime.ts";
+import type { DeclaredBinding } from "../runtime/core/runtime.ts";
 import { commandTarget, runAction } from "../cli/target.ts";
 import { terminalMode } from "../cli/output.ts";
 

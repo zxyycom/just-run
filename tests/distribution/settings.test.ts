@@ -10,7 +10,7 @@ import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts"
 import { findSettings, listSettings } from "../../plugins/settings/discovery.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
-import type { Json } from "../../packages/runtime/core/model.ts";
+import type { Json } from "../../plugins/runtime/core/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("直接构建和改挂构建都拒绝凭据默认值或示例，不输出制品、不回显原文", async t => {

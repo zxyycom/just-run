@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { EventEmitter, getEventListeners } from "node:events";
 import { test } from "node:test";
-import { createLifecycle } from "../../packages/runtime/lifecycle.ts";
-import { createRuntime, type Action, type Runtime } from "../../packages/runtime/runtime.ts";
+import { createLifecycle } from "../../plugins/runtime/lifecycle.ts";
+import { createRuntime, type Action, type Runtime } from "../../plugins/runtime/runtime.ts";
 
 test("纯事件源只启动一次；取消等待和关闭一个视图均不影响另一视图", async () => {
   const started = Promise.withResolvers<void>(), ready = Promise.withResolvers<void>();

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { openProject } from "../../packages/runtime/project.ts";
+import { openProject } from "../../plugins/runtime/project.ts";
 import { build, publish } from "../../plugins/build/index.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";

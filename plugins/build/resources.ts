@@ -1,13 +1,12 @@
 import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
-import { checkDirectory, regularFile, relativeWithin } from "../install/artifact-store.ts";
+import { absent, checkDirectory, regularFile, relativeWithin } from "../paths/index.ts";
 import { loadModule, readDocument, text } from "../project/config.ts";
 import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "../install/release.ts";
-import { absent } from "../install/sources.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
-import { object } from "../../packages/runtime/core/model.ts";
-import { createRuntime } from "../../packages/runtime/core/runtime.ts";
+import { object } from "../runtime/core/model.ts";
+import { createRuntime } from "../runtime/core/runtime.ts";
 
 export type ResourceMap = Record<string, string | { content: string }>;
 

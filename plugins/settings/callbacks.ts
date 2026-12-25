@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { asJson, checkName } from "../../packages/runtime/core/bindings.ts";
-import type { Json } from "../../packages/runtime/core/model.ts";
+import { asJson, checkName } from "../runtime/core/bindings.ts";
+import type { Json } from "../runtime/core/model.ts";
 import { schema, validator } from "../schema/index.ts";
 import { localProviderRoot, selectProvider, withProviderCancellation, type ProviderSelection } from "./providers.ts";
 

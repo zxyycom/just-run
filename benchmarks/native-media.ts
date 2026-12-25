@@ -7,10 +7,10 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createLifecycle } from "../packages/runtime/lifecycle.ts";
-import { createRuntime, type Json } from "../packages/runtime/runtime.ts";
+import { createLifecycle } from "../plugins/runtime/lifecycle.ts";
+import { createRuntime, type Json } from "../plugins/runtime/runtime.ts";
 import { pythonBinding, type PythonAction } from "../plugins/native-process/index.ts";
-import { object } from "../packages/runtime/core/model.ts";
+import { object } from "../plugins/runtime/core/model.ts";
 
 const n = Number(process.argv[2] ?? 3);
 assert(process.argv.length <= 3 && Number.isSafeInteger(n) && n >= 2, "用法：node benchmarks/native-media.ts [次数]，次数为不小于 2 的整数");

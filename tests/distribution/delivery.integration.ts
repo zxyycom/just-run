@@ -7,7 +7,7 @@ import { copyFile, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { loopback } from "../support/loopback.ts";
 
 await using dir = await mkdtempDisposable(join(tmpdir(), "jr-delivery-"));

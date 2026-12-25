@@ -22,7 +22,7 @@
 
 ## 打包和消费 Node 库
 
-CLI 发行版带说明和示例；给 JS/TS 应用提供 ESM 库时，准备 pnpm 11.9.0 和 Bun，单独运行 `bun run pack:runtime <新输出目录>`。把生成的 `just-run-runtime-<版本>.tgz` 交给使用方，其中含类型、示例和[调用说明](../../packages/runtime/README.md)。
+CLI 发行版带说明和示例；给 JS/TS 应用提供 ESM 库时，准备 pnpm 11.9.0 和 Bun，单独运行 `bun run pack:runtime <新输出目录>`。把生成的 `just-run-runtime-<版本>.tgz` 交给使用方，其中含类型、示例和[调用说明](../../plugins/runtime/README.md)。
 
 运行 [`node tests/service/embed-runtime.integration.ts`](../../tests/service/embed-runtime.integration.ts) 会自行打包，在全新消费目录离线安装，运行随包示例和严格类型检查。核对三种环境、合成应用、取消、关闭和丢回执后续查。它验证本次源码打出的包；需要比较首次和重复调用时，见[性能读数](../development/performance.md#入口与重复调用)。
 

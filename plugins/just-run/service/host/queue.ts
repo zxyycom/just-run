@@ -1,6 +1,6 @@
-import { plainObject } from "../../../../packages/runtime/core/model.ts";
+import { plainObject } from "../../../runtime/core/model.ts";
 import { readSelection } from "./control.ts";
-import type { QueueReference } from "../../../../packages/runtime/scheduling/scheduler.ts";
+import type { QueueReference } from "../../../runtime/scheduling/scheduler.ts";
 
 export const queueVersion = 2;
 type PauseScope = { batchId: string; submissionId: string; items: string[] };

@@ -3,11 +3,10 @@ import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtempDisposable, readdir, rename } from "node:fs/promises";
 import { dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { checkDirectory } from "../plugins/install/artifact-store.ts";
+import { absent, checkDirectory } from "../plugins/paths/index.ts";
 import { authorCommand } from "../plugins/build/author.ts";
 import { exactVersion } from "../plugins/install/release.ts";
-import { absent } from "../plugins/install/sources.ts";
-import { isStringArray, object, type Context, type Json } from "../packages/runtime/core/model.ts";
+import { isStringArray, object, type Context, type Json } from "../plugins/runtime/core/model.ts";
 
 const usage = "用法：bun run release <新输出目录> [vX.Y.Z] | --check-version | --set-version <X.Y.Z>";
 

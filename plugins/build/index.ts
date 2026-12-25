@@ -3,19 +3,20 @@ import { appendFile, copyFile, mkdir, mkdtemp, mkdtempDisposable, readFile, real
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
+import { checkDirectory, regularFile, relativeWithin } from "../paths/index.ts";
 import { stringify } from "yaml";
-import { checkDirectory, regularFile, relativeWithin } from "../install/artifact-store.ts";
-import { checkSchemas, digest } from "../../packages/runtime/core/bindings.ts";
-import { fileSha256 } from "../../packages/runtime/io/fingerprint.ts";
+import { checkSchemas, digest } from "../runtime/core/bindings.ts";
+import { fileSha256 } from "../runtime/io/fingerprint.ts";
 import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../project/config.ts";
 import {
-  address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, isPackageRef,
-  readDeliveryDocumentation, readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
+  address, checkArtifactPaths, checkRuntime, commandName, document,
+  exactVersion, readDeliveryDocumentation, readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
 } from "../install/release.ts";
+import { dependencies, isPackageRef } from "../project/references.ts";
 import type { BindingSource } from "../declarations/artifact.ts";
 import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
 import { serviceEntries } from "../just-run/service/entry.ts";
-import { isStringArray, object, type Context, type Json } from "../../packages/runtime/core/model.ts";
+import { isStringArray, object, type Context, type Json } from "../runtime/core/model.ts";
 import { resolvePackage } from "../pnpm/package-project.ts";
 import { listProject } from "../project/loader.ts";
 import { terminalMode } from "../cli/output.ts";

@@ -4,7 +4,7 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openProject } from "../packages/runtime/project.ts";
+import { openProject } from "../plugins/runtime/project.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-cost-"));
 process.env.JR_HOME = join(lab.path, "home");
@@ -34,8 +34,8 @@ try {
           managed, calls, environments: count("plugins/project/loader.ts", "projectExecution"),
           declarations: count("plugins/dsl/index.ts", "expandManifest"),
           reads: count("plugins/project/config.ts", "readDocument"),
-          schedulers: count("packages/runtime/scheduling/scheduler.ts", "createScheduler"),
-          connections: count("packages/runtime/service.ts", "connectService"),
+          schedulers: count("plugins/runtime/scheduling/scheduler.ts", "createScheduler"),
+          connections: count("plugins/runtime/service.ts", "connectService"),
         }));
       }
     } finally {

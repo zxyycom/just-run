@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { createRuntime } from "../../packages/runtime/core/runtime.ts";
-import { createScheduler } from "../../packages/runtime/scheduling/scheduler.ts";
+import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
+import { createScheduler } from "../../plugins/runtime/scheduling/scheduler.ts";
 
 // 所有任务先遇到同一份在途占用，等每项都已尝试才放行。
 export async function contention(count: number, queued: boolean) {

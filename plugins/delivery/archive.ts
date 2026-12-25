@@ -2,8 +2,8 @@ import { hash } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, readdir, readlink, realpath, symlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
-import { object } from "../../packages/runtime/core/model.ts";
-import { isDeviceName } from "../pnpm/package-name.ts";
+import { isDeviceName } from "../paths/index.ts";
+import { object } from "../runtime/core/model.ts";
 import { deliveryTarget, portableFile, readTarget, type Target } from "./targets.ts";
 
 export type Identity = { kind: "jr" | "app"; name: string; version: string };

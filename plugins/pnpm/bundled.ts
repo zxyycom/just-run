@@ -5,14 +5,13 @@ import { copyFile, lstat, mkdir, mkdtempDisposable, readFile, realpath, rmdir, s
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { absent, checkDirectory, regularFile } from "../paths/index.ts";
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
-import { checkDirectory, regularFile } from "../install/artifact-store.ts";
 import { readDescription } from "../declarations/artifact.ts";
-import { absent } from "../install/sources.ts";
 import { readText, replace } from "../install/state.ts";
-import { object } from "../../packages/runtime/core/model.ts";
-import { packageName } from "./package-name.ts";
+import { object } from "../runtime/core/model.ts";
+import { packageName } from "../project/package-name.ts";
 import type { pnpmProject } from "./state.ts";
 
 type Bundle = { name: string; version: string; directory: string };

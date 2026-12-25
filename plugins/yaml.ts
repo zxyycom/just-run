@@ -1,6 +1,6 @@
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { asJson } from "../packages/runtime/core/bindings.ts";
-import type { Json } from "../packages/runtime/core/model.ts";
+import { asJson } from "./runtime/core/bindings.ts";
+import type { Json } from "./runtime/core/model.ts";
 
 export default function parseYaml(text: Json): Json {
   if (typeof text !== "string") throw new Error("YAML 需要文本输入");

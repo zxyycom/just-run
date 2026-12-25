@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Json } from "../../packages/runtime/core/model.ts";
+import type { Json } from "../../plugins/runtime/core/model.ts";
 import { hold, signal, starts, waitFor } from "../support/trace.ts";
 import { fanout, prepareHost, receipt, statuses, tasks, type Host } from "./host.ts";
 

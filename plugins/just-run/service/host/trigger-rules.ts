@@ -1,9 +1,9 @@
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { TriggerRecord, TriggerRule } from "../../../../vendor/scheduler-core/src/triggers.ts";
-import { asJson, digest } from "../../../../packages/runtime/core/bindings.ts";
+import { asJson, digest } from "../../../runtime/core/bindings.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../../project/manifest.ts";
-import { object, type Json, type Quotas } from "../../../../packages/runtime/core/model.ts";
+import { object, type Json, type Quotas } from "../../../runtime/core/model.ts";
 
 type When =
   | { kind: "time"; at: number; everyMs?: number; policy: boolean }

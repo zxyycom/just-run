@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { describe } from "../../plugins/declarations/project.ts";
 import { artifact } from "../../plugins/build/artifact.ts";
 import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("实际构建与本地发行安装保留重映射阅读入口，不执行所查命令", async t => {

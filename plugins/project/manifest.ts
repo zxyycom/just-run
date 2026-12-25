@@ -1,8 +1,8 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { readDocument, readManifest, text } from "./config.ts";
-import { defaultActionName, dependencies } from "../install/release.ts";
-import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { defaultActionName, dependencies } from "./references.ts";
+import { object, type Json } from "../runtime/core/model.ts";
 import { readQuotas } from "../dsl/request.ts";
 
 export async function findProject(start = process.cwd()): Promise<string | undefined> {

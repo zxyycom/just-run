@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { compose, object, type Binding, type Json, type Plugin, type Task } from "../../packages/runtime/core/model.ts";
-import { createRuntime } from "../../packages/runtime/core/runtime.ts";
-import { createScheduler } from "../../packages/runtime/scheduling/scheduler.ts";
+import { compose, object, type Binding, type Json, type Plugin, type Task } from "../../plugins/runtime/core/model.ts";
+import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
+import { createScheduler } from "../../plugins/runtime/scheduling/scheduler.ts";
 
 function task(id: string, action: string, input: Json = id): Task {
   return { id, action, input, sources: {} };

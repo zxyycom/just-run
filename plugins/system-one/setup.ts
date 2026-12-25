@@ -2,10 +2,9 @@ import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { absent, checkDirectory } from "../paths/index.ts";
 import { root } from "../../scripts/dev-plugins.ts";
 import { preparePlugin } from "../../scripts/setup-development.ts";
-import { checkDirectory } from "../install/artifact-store.ts";
-import { absent } from "../install/sources.ts";
 import { readProjectDefinition } from "../project/manifest.ts";
 import { packPlugin } from "../build/package.ts";
 
@@ -26,7 +25,7 @@ async function inventory(dir: string) {
 
 // Metrics 从 dist 导出；只有 review 示例项目直接依赖 Magpie 的 JR 制品。
 await preparePlugin("magpie");
-execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "packages/metrics/tsconfig.json"],
+execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "plugins/metrics/tsconfig.json"],
   { cwd: root, stdio: "inherit", windowsHide: true });
 
 const magpie = join(root, "plugins/magpie");

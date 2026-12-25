@@ -12,5 +12,6 @@
     "noEmit": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["packages/runtime/core/*.ts", "packages/runtime/io/*.ts", "packages/runtime/scheduling/*.ts", "plugins/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", "benchmarks/**/*.ts"]
+  "exclude": ["plugins/runtime/consumer"],
+  "include": ["plugins/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", "benchmarks/**/*.ts"]
 }

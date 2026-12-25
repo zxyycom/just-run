@@ -13,7 +13,7 @@
 | 项目如何公开入口、命令怎样解析参数 | [清单](projects/create.md) · [命令树](projects/commands.md) · [CLI 签名](../plugins/cli/README.md#签名与选项) · [文件和原始参数](../plugins/cli/inputs.md) | [从清单到调用](testing/projects.md#从清单到调用) |
 | 请求如何选择、组合和执行动作 | [执行路径](execution/overview.md) · [请求语法](execution/requests.md) · [动作绑定](plugins/binding.md) | [公开声明和示例](testing/projects.md#核对公开声明和示例) |
 | 插件如何取得设置和凭据 | [配置](../plugins/settings/README.md) · [字段声明与 Node 调用](../plugins/settings/development.md) · [按需取值](../plugins/settings/requests.md) · [授权](../plugins/settings/providers.md) | [插件设置](testing/projects.md#核对插件设置) |
-| 如何嵌入应用或连接服务 | [Node 运行库](../packages/runtime/README.md) · [实例](../packages/runtime/lifecycle.md) · [数据](../packages/runtime/data.md) · [Python 和 Rust 客户端](service/clients.md) | [Node 包](testing/runtime.md) · [服务客户端](testing/service.md#cli-与客户端) |
+| 如何嵌入应用或连接服务 | [Node 运行库](../plugins/runtime/README.md) · [实例](../plugins/runtime/lifecycle.md) · [数据](../plugins/runtime/data.md) · [Python 和 Rust 客户端](service/clients.md) | [Node 包](testing/runtime.md) · [服务客户端](testing/service.md#cli-与客户端) |
 | 可选插件需要哪些依赖 | [插件目录](../plugins/README.md#可选项目) · [按需准备开发环境](development/guide.md#维护独立插件) | [外部工具和可选项目](testing/integrations.md) |
 
 ### 安装与交付

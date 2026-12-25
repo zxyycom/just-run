@@ -2,13 +2,13 @@ import { hash } from "node:crypto";
 import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { digest } from "../../../../packages/runtime/core/bindings.ts";
+import { digest } from "../../../runtime/core/bindings.ts";
 import { checkName, loadBinding } from "../../../project/config.ts";
 import { isDigest } from "./archive.ts";
 import { prepareProject } from "./project.ts";
 import { selectProject } from "../../../project/source.ts";
 import { readProjectDefinition } from "../../../project/manifest.ts";
-import { object, type Binding, type Quotas, type Registry } from "../../../../packages/runtime/core/model.ts";
+import { object, type Binding, type Quotas, type Registry } from "../../../runtime/core/model.ts";
 import { readQuotas } from "../../../dsl/request.ts";
 
 export { digest };

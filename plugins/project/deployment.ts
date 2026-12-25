@@ -1,9 +1,9 @@
 import { addAbortListener } from "node:events";
-import type { Service } from "../../packages/runtime/service.ts";
-import { asJson, checkName, preflight, validate } from "../../packages/runtime/core/bindings.ts";
+import type { Service } from "../runtime/service.ts";
+import { asJson, checkName, preflight, validate } from "../runtime/core/bindings.ts";
 import { text } from "./config.ts";
 import type { ProjectDefinition } from "./manifest.ts";
-import { object, type Binding, type Json, type Load } from "../../packages/runtime/core/model.ts";
+import { object, type Binding, type Json, type Load } from "../runtime/core/model.ts";
 
 type Route = { action: string; instance: string; version?: string };
 type SubmitOptions = { id?: string; signal?: AbortSignal };
@@ -41,7 +41,7 @@ export function deployment(owner: ProjectDefinition) {
     if (closing) throw new Error(at + "：环境已关闭");
     let pending = connections.get(instance);
     if (!pending) {
-      pending = import("../../packages/runtime/service.ts").then(({ connectService }) => {
+      pending = import("../runtime/service.ts").then(({ connectService }) => {
         if (closing) throw new Error("环境已关闭");
         return connectService({ instance });
       }).catch((cause: unknown) => {

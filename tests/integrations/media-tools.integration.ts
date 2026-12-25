@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
-import { openProject } from "../../packages/runtime/project.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { openProject } from "../../plugins/runtime/project.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "media tools-"));
 process.env.JR_HOME = join(lab.path, "home");

@@ -1,10 +1,10 @@
 import { hash, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { checkDirectory, regularFile } from "../../../install/artifact-store.ts";
+import { checkDirectory, regularFile } from "../../../paths/index.ts";
 import { activateProject, type ActionPlan, type prepareProject } from "./project.ts";
-import { object } from "../../../../packages/runtime/core/model.ts";
-import { packageName } from "../../../pnpm/package-name.ts";
+import { object } from "../../../runtime/core/model.ts";
+import { packageName } from "../../../project/package-name.ts";
 
 type Archive = Awaited<ReturnType<typeof prepareProject>>["archive"];
 

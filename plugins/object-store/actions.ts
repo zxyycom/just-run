@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 import { resolve as resolvePath } from "node:path";
-import type { CliContext, Context, Json } from "../../packages/runtime/core/model.ts";
+import type { CliContext, Context, Json } from "../runtime/core/model.ts";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
 import { environmentFiles, environmentStore, localStore, type Source } from "./local.ts";
 import { checkBatch } from "./originals.ts";

@@ -11,7 +11,7 @@ import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
 import { loadProject } from "../../plugins/project/loader.ts";
 import { expand } from "../../plugins/dsl/request.ts";
-import { createRuntime } from "../../packages/runtime/core/runtime.ts";
+import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const windows = process.platform === "win32";

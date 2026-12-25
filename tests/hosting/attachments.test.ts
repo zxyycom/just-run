@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, rename } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { object, type Json } from "../../plugins/runtime/core/model.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 import { attach, preview } from "./attachment.ts";
 

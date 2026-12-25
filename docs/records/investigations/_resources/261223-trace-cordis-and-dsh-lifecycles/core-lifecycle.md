@@ -40,7 +40,7 @@ rc.16 还实测了实验性 [`setInject`](https://github.com/cordiverse/cordis/b
 
 前四项涉及 [DSH 的 P2 补丁](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/vendor/cordis/src/fiber.ts#L446-L586)。DSH 先登记清理责任再执行初始化，[子插件也先归入父级再通知观察者](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/vendor/cordis/src/fiber.ts#L292-L347)。rc.16 让同步初始化有机会交出清理函数，再[共享清理结果](https://github.com/cordiverse/cordis/blob/9aba57ae1d6d648926535838a08f19ab2a0e3cd7/packages/core/src/fiber.ts#L1001-L1076)。最后两项对应 [U4 从上游回移的修复](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/vendor/README.md#upstream)。
 
-**跨插件的依赖顺序与同一插件内的清理顺序不同**。三版都按视图、汇总、数据源的顺序停止。卡住视图清理，另外两层都未开始。同一插件内分开登记两个异步 `effect`，三版均为 `开始2 → 开始1 → 结束2 → 结束1`。[JR 使用期实例](../../../../../packages/runtime/lifecycle.ts)的两个创建期 `defer` 则为 `stop → 开始2 → 结束2 → 开始1 → 结束1`。
+**跨插件的依赖顺序与同一插件内的清理顺序不同**。三版都按视图、汇总、数据源的顺序停止。卡住视图清理，另外两层都未开始。同一插件内分开登记两个异步 `effect`，三版均为 `开始2 → 开始1 → 结束2 → 结束1`。[JR 使用期实例](../../../../../plugins/runtime/lifecycle.ts)的两个创建期 `defer` 则为 `stop → 开始2 → 结束2 → 开始1 → 结束1`。
 
 ### 复现异步退订与卸载交错
 

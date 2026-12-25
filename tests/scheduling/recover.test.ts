@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { asJson } from "../../packages/runtime/core/bindings.ts";
-import { compose, object, type Admission, type Binding, type Json, type Task } from "../../packages/runtime/core/model.ts";
-import { createRuntime } from "../../packages/runtime/core/runtime.ts";
-import { createScheduler } from "../../packages/runtime/scheduling/scheduler.ts";
+import { asJson } from "../../plugins/runtime/core/bindings.ts";
+import { compose, object, type Admission, type Binding, type Json, type Task } from "../../plugins/runtime/core/model.ts";
+import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
+import { createScheduler } from "../../plugins/runtime/scheduling/scheduler.ts";
 
 function job(id: string): Task {
   return { id, input: id, action: "work", sources: {} };

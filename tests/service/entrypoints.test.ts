@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { openProject } from "../../packages/runtime/project.ts";
+import { openProject } from "../../plugins/runtime/project.ts";
 
 async function nestedProject(t: TestContext) {
   const dir = await mkdtempDisposable(join(tmpdir(), "jr-nested-"));

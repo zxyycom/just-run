@@ -12,7 +12,7 @@ import { connect, openClient } from "../../plugins/just-run/service/client.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { selectProject } from "../../plugins/project/source.ts";
 import { configureInstance, connectInstance } from "../../plugins/just-run/service/instances.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { serve } from "../../plugins/just-run/service/server.ts";
 import { installHost } from "../support/idle-fixture.ts";
 import { listen, loopback } from "../support/loopback.ts";

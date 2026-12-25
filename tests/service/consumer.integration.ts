@@ -5,9 +5,9 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { connectService } from "../../packages/runtime/service.ts";
+import { connectService } from "../../plugins/runtime/service.ts";
 import { configureInstance, connectInstance } from "../../plugins/just-run/service/instances.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { serve } from "../../plugins/just-run/service/server.ts";
 import { loopback } from "../support/loopback.ts";
 

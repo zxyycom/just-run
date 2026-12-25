@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import { createLifecycle } from "../../packages/runtime/lifecycle.ts";
-import { createResources } from "../../packages/runtime/runtime.ts";
+import { createLifecycle } from "../../plugins/runtime/lifecycle.ts";
+import { createResources } from "../../plugins/runtime/runtime.ts";
 import { pythonBinding, type PythonAction } from "../../plugins/native-process/index.ts";
 
 const dir = new URL("../../plugins/native-process/", import.meta.url);

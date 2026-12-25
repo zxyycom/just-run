@@ -1,5 +1,5 @@
-import { executeBatch } from "../../packages/runtime/core/entrypoints.ts";
-import { compose, type Binding, type Context, type Json, type Quotas, type Task } from "../../packages/runtime/core/model.ts";
+import { executeBatch } from "../runtime/core/entrypoints.ts";
+import { compose, type Binding, type Context, type Json, type Quotas, type Task } from "../runtime/core/model.ts";
 import { launcher } from "../cli/invocation.ts";
 import { runCommand as dispatch } from "../cli/tree.ts";
 

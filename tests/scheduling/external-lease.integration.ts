@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { connect } from "../../plugins/just-run/service/client.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { serve } from "../../plugins/just-run/service/server.ts";
 import { listen as listenOnLoopback, loopback } from "../support/loopback.ts";
 

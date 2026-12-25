@@ -1,11 +1,11 @@
 import { constants } from "node:fs";
 import { cp, lstat, mkdtemp, readdir, readlink, realpath, rename, rm, stat, symlink, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, matchesGlob, relative } from "node:path";
+import { absent } from "../paths/index.ts";
 import { satisfies } from "semver";
 import { parse, parseAllDocuments } from "yaml";
-import { absent } from "../install/sources.ts";
 import { readText, replace } from "../install/state.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../runtime/core/model.ts";
 
 export const pnpmVersion = "11.9.0";
 

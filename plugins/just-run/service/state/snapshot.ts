@@ -1,5 +1,5 @@
 import { createHash, hash, type Hash } from "node:crypto";
-import { object } from "../../../../packages/runtime/core/model.ts";
+import { object } from "../../../runtime/core/model.ts";
 
 type Prefix = { plans: readonly unknown[]; end: number; digest: Hash };
 export type Snapshot = {

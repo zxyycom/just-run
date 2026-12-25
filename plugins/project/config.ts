@@ -4,11 +4,11 @@ import { pathToFileURL } from "node:url";
 import { readData } from "../dsl/data.ts";
 import { expandManifest } from "../dsl/index.ts";
 import { schema } from "../schema/index.ts";
-import { asJson, checkName, checkPlugin, readBindingOptions } from "../../packages/runtime/core/bindings.ts";
-import { object, readQuotas, type Binding, type Json, type Quotas, type Registry } from "../../packages/runtime/core/model.ts";
+import { asJson, checkName, checkPlugin, readBindingOptions } from "../runtime/core/bindings.ts";
+import { object, readQuotas, type Binding, type Json, type Quotas, type Registry } from "../runtime/core/model.ts";
 import { parseRequest } from "../dsl/request.ts";
 
-export { checkName, inputPaths } from "../../packages/runtime/core/bindings.ts";
+export { checkName, inputPaths } from "../runtime/core/bindings.ts";
 
 export async function readDocument(path: string): Promise<Json> {
   const ext = extname(path).toLowerCase();

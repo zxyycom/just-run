@@ -5,7 +5,7 @@ import { cp, mkdir, mkdtempDisposable, readFile, rename, symlink, writeFile } fr
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -23,7 +23,7 @@ for (const path of [
   "plugins/native-process", "plugins/document-review", "scripts/docs.ts", "requests", "package.json", "vendor/scheduler-core/src", "skills/just-run/SKILL.md",
   "scripts/resources.ts", "scripts/tool-actions.ts", "scripts/pack-settings.ts", "scripts/release.ts", "README.md", "plugins/README.md", "docs", "examples",
   "plugins/events", "plugins/time", "plugins/settings", "plugins/delivery",
-  "clients", "packages/runtime", "packages/settings/package.json",
+  "clients", "plugins/runtime", "plugins/paths",
   "plugins/just-run", "plugins/build", "plugins/declarations", "plugins/dsl", "plugins/cli", "plugins/schema", "plugins/yaml.ts",
 ]) {
   await cp(join(root, path), join(project, path), {

@@ -12,7 +12,7 @@
 | --- | --- |
 | 选工具、安装或运行 | [根 README](../../README.md) 引导选用；[安装说明](../installation/start.md)和[插件查询](../plugins/query.md)从已有入口出发 |
 | 开发自己的项目 | [清单](../projects/create.md)、[请求语法](../execution/requests.md)、[动作契约](../plugins/binding.md)和[构建发布](../distribution/build.md)维护通用规则；插件自己的用法随项目维护 |
-| 在程序里调用 | [Node 包](../../packages/runtime/README.md)提供独立的 JS/TS 用法，包内链接只指向随包文件；[Python/Rust 客户端](../service/clients.md)说明受信连接、协议与续查 |
+| 在程序里调用 | [Node 包](../../plugins/runtime/README.md)提供独立的 JS/TS 用法，包内链接只指向随包文件；[Python/Rust 客户端](../service/clients.md)说明受信连接、协议与续查 |
 | 部署和维护服务 | [实例](../service/instances.md)管连接与身份，[接入](../service/attachments.md)管授权与订阅；[触发](../hosting/events.md)和[恢复](../hosting/recovery.md)各有专页 |
 | 托管和控制任务 | [批次](../hosting/batches.md)管提交与回执，[执行](../hosting/executions.md)管多选和操作号续查，[队列](../hosting/queue.md)管改序与激活 |
 | 修改 JR 本身 | [开发指南](guide.md)负责源码、自构建和复跑；长期取舍从[计划与决策](../document-navigation.md#计划与决策)进入 |
@@ -27,7 +27,7 @@
 
 ## 准备随版资料
 
-新增随版资料时，更新[资源准备动作](../../scripts/resources.ts)的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。Runtime 的文档在[包清单](../../packages/runtime/package.json)的 `files` 中逐个列出，JR 和独立包共用。
+新增随版资料时，更新[资源准备动作](../../scripts/resources.ts)的页面清单和示例依赖。JR 复用根 README，可选项目各自交付说明。Runtime 的文档在[包清单](../../plugins/runtime/package.json)的 `files` 中逐个列出，JR 和独立包共用。
 
 `examples` 是声明中的使用样例；引用的文件要单独随 `resources` 交付，按[实际制品](../plugins/query.md#查询交付的命令和来源)的 `resourceRoot` 复核。
 

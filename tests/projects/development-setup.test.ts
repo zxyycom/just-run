@@ -9,8 +9,8 @@ import { pathToFileURL } from "node:url";
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "jr-setup-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const dir of ["scripts", "plugins", "bin", "packages/runtime/core"]) mkdirSync(join(root, dir), { recursive: true });
-  copyFileSync(new URL("../../packages/runtime/core/model.ts", import.meta.url), join(root, "packages/runtime/core/model.ts"));
+  for (const dir of ["scripts", "plugins", "bin", "plugins/runtime/core"]) mkdirSync(join(root, dir), { recursive: true });
+  copyFileSync(new URL("../../plugins/runtime/core/model.ts", import.meta.url), join(root, "plugins/runtime/core/model.ts"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   writeFileSync(join(root, "pnpm-lock.yaml"), "root lock\n");
   for (const script of ["setup-development.ts", "dev-plugins.ts"]) {

@@ -1,7 +1,4 @@
-// 包名和设置标识都会作为路径使用。各平台读写同一份声明时要接受相同的名称。
-export function isDeviceName(name: string) {
-  return /^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]) *(?:\.|$)/i.test(name);
-}
+import { isDeviceName } from "../paths/index.ts";
 
 export function packageName(value: unknown, at: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(at + "：需要非空字符串");

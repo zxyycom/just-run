@@ -7,7 +7,7 @@ run:
     bundle: {$builder.build: {}}
     checksums: {$builder.checksums: {}}
     verify: {$builder.checksums: {}}
-    sameVersion: [packages/settings/package.json]
+    sameVersion: [plugins/settings/package.json]
     dependencies:
       "@just-run/settings":
         - plugins/audio-kit/package.json

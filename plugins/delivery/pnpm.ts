@@ -3,13 +3,12 @@ import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, writeFile } fr
 import { devNull } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { absent, checkDirectory, relativeWithin } from "../paths/index.ts";
 import { parse, stringify } from "yaml";
-import { checkDirectory, relativeWithin } from "../install/artifact-store.ts";
 import { readDocument } from "../project/config.ts";
 import { exactVersion } from "../install/release.ts";
-import { absent } from "../install/sources.ts";
-import { object } from "../../packages/runtime/core/model.ts";
-import { packageName } from "../pnpm/package-name.ts";
+import { object } from "../runtime/core/model.ts";
+import { packageName } from "../project/package-name.ts";
 import { resolvePackage, type PackageTables } from "../pnpm/package-project.ts";
 import { pnpm } from "../pnpm/pnpm.ts";
 import { bundledDigest, readPackedManifest } from "../pnpm/bundled.ts";

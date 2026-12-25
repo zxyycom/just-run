@@ -28,7 +28,7 @@ relations: []
 2026-12-18，在 Windows、Node.js 24.20.0 上检查 JR `74795ee` 及其固定的 scheduler-core `93acd32`。案例只保留软件类型与需求，以下数据和动作均为本地合成样本。
 
 - 复跑 [组合](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/composition.ts)、[跨批调度](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/scheduled.ts)和[原生命令](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/native.ts)工作流。原生命令使用 decision-records 0.2.8，核对直接调用与 JR 调用的 JSON、诊断和退出码。三项均通过。
-- 在同一进程中用 [请求展开](../../../plugins/dsl/request.ts)、[运行时](../../../packages/runtime/core/runtime.ts)和[调度适配](../../../packages/runtime/scheduling/scheduler.ts)做下述对照。直接操作 [State](../../../vendor/scheduler-core/docs/resources/state.md) 复核每次提交的增量和结算后的占用。
+- 在同一进程中用 [请求展开](../../../plugins/dsl/request.ts)、[运行时](../../../plugins/runtime/core/runtime.ts)和[调度适配](../../../plugins/runtime/scheduling/scheduler.ts)做下述对照。直接操作 [State](../../../vendor/scheduler-core/docs/resources/state.md) 复核每次提交的增量和结算后的占用。
 - 同日补验：在临时使用方项目中给服务命令换名，比较[本地加载](../../../plugins/project/loader.ts)与[宿主注册](../../../plugins/just-run/service/state/catalog.ts)对同一组动作来源的处理。包依赖使用临时构造的直接依赖目录，未访问包源。
 
 ## 调查结果与边界
@@ -65,7 +65,7 @@ run: {$choose: {from: {$candidates: []}, by: {$stable: {}}}}
 
 同一运行时保留调用记录，按轮次查重。三个不同批次依次传入轮次 `1、1、2`，采样动作每执行一次便返回递增计数，实际结果为 `1、1、2`。同轮可以共享，新轮需要让采样动作的查重键体现数据时效；仅更换批次号不足以刷新结果。
 
-现有 [`schedule`](../../../packages/runtime/core/model.ts) 描述额度和优先级。[宿主](../../../plugins/just-run/service/host/host.ts)中的定时器用于保存进度。两者都没有为应用生成周期请求。固定周期和策略计算的下次时刻都可归入时间触发：策略动作决定下一次何时检查或是否停止，调度器只需处理到期。
+现有 [`schedule`](../../../plugins/runtime/core/model.ts) 描述额度和优先级。[宿主](../../../plugins/just-run/service/host/host.ts)中的定时器用于保存进度。两者都没有为应用生成周期请求。固定周期和策略计算的下次时刻都可归入时间触发：策略动作决定下一次何时检查或是否停止，调度器只需处理到期。
 
 ### 连续调额时如何捕获短暂低水位
 

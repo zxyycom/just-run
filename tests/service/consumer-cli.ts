@@ -1,6 +1,6 @@
 // 独立应用只用 @just-run/runtime/project 的公开接口；本仓直接引用同名源码入口。
 import { readFile } from "node:fs/promises";
-import { openProject } from "../../packages/runtime/project.ts";
+import { openProject } from "../../plugins/runtime/project.ts";
 
 const [project, file] = process.argv.slice(2);
 if (project === "--help") {

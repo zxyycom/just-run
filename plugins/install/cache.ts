@@ -1,11 +1,13 @@
 import { hash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { ArtifactChecks, checkDirectory, materializeArtifact, regularFile } from "./artifact-store.ts";
-import { checkSchemas, digest } from "../../packages/runtime/core/bindings.ts";
+import { absent, checkDirectory, regularFile } from "../paths/index.ts";
+import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
+import { checkSchemas, digest } from "../runtime/core/bindings.ts";
 import { bindingOptions } from "../project/config.ts";
-import { address, exactVersion, isPackageRef, locked, manifestLocation, matchingVersions, sameLocation, satisfies, type Pin, type Pins, type ProjectRef } from "./release.ts";
-import { absent, home, lockedLocation } from "./sources.ts";
+import { address, exactVersion, locked, manifestLocation, matchingVersions, sameLocation, satisfies, type Pin, type Pins } from "./release.ts";
+import { isPackageRef, type ProjectRef } from "../project/references.ts";
+import { home, lockedLocation } from "./sources.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
 import { readText, replace } from "./state.ts";
 
@@ -57,12 +59,12 @@ export function checkRevision(before: Pin | undefined, next: Pin) {
 // 冻结任务可能只剩来源和版本。旧缓存若有多种内容，不能按目录顺序任选一份。
 export async function cachedRevisions(source: string, version: string) {
   const base = join(cacheRoot(source), version);
-  await checkDirectory(base);
+  await checkDirectory(base, home());
   const found: Pin[] = [];
   for (const name of await readdir(base).catch(absent) ?? []) {
     if (!/^[a-f0-9]{64}$/.test(name)) continue;
     const file = join(base, name, "jr.lock");
-    await checkDirectory(dirname(file));
+    await checkDirectory(dirname(file), home());
     if (!await regularFile(file)) continue;
     const saved = locked(await readFile(file, "utf8"), file);
     if (!("source" in saved) || directory(saved) !== dirname(file)) continue;
@@ -90,7 +92,7 @@ export function relativePin(pin: Pin, source: string): Pin {
 export async function downloaded(source: string, project: string, range = "*") {
   const key = namedKey(source, project);
   const root = cacheRoot(key);
-  await checkDirectory(root);
+  await checkDirectory(root, home());
   const versions = exactVersion(range) ? [range] : (await readdir(root).catch(absent) ?? []).filter(exactVersion);
   // 下载中断可能留下版本目录；只有最后写入的缓存锁才能证明该版本已下载。
   for (const version of matchingVersions(versions, range)) {
@@ -118,7 +120,7 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
     sources[alias] = child.source;
   }
   try {
-    await checkDirectory(dir);
+    await checkDirectory(dir, home());
     for (const [path, spec] of Object.entries(artifacts)) {
       await materializeArtifact(join(dir, path), spec, manifestLocation(pin), install, checks);
     }
@@ -150,7 +152,7 @@ export function globalManifest() {
 
 export async function globalDefinition() {
   const file = globalManifest();
-  await checkDirectory(home());
+  await checkDirectory(home(), home());
   if (await regularFile(file)) return readProjectDefinition(file);
 }
 

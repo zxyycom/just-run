@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import manifest from "../../packages/settings/package.json" with { type: "json" };
+import manifest from "../../plugins/settings/package.json" with { type: "json" };
 import { build } from "../../plugins/build/index.ts";
 import { settingsPackage } from "../../scripts/pack-settings.ts";
 

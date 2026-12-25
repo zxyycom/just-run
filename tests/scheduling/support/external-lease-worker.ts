@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { connect } from "../../../plugins/just-run/service/client.ts";
-import { object } from "../../../packages/runtime/core/model.ts";
+import { object } from "../../../plugins/runtime/core/model.ts";
 
 const [config, id, input] = process.argv.slice(2);
 assert(config && id && input);

@@ -1,0 +1,26 @@
+{
+  "name": "@just-run/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.18"
+  },
+  "exports": {
+    ".": "./runtime.ts",
+    "./runtime": "./runtime.ts",
+    "./lifecycle": "./lifecycle.ts",
+    "./data": "./data.ts",
+    "./handoff": "./handoff.ts",
+    "./project": "./project.ts",
+    "./service": "./service.ts"
+  },
+  "files": [
+    "*.mjs",
+    "types",
+    "examples",
+    "README.md",
+    "lifecycle.md",
+    "data.md"
+  ]
+}

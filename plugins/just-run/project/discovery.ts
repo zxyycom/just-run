@@ -1,16 +1,17 @@
 import { realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { regularFile } from "../../paths/index.ts";
 import { launcher, quoteArg } from "../../cli/invocation.ts";
 import { describe, projectDetails, publishedEntries, summary } from "../../declarations/describe.ts";
 import { artifactDocumentation, describeProject } from "../../declarations/project.ts";
 import { globalDefinition } from "../../install/cache.ts";
-import { regularFile } from "../../install/artifact-store.ts";
 import { publicAction, readDescription, selectedTarget } from "../../declarations/artifact.ts";
 import { findProjectSource, selectProject, type ResolvedProject } from "../../project/source.ts";
-import { isPackageRef, projectName, sameLocation, type Pin } from "../../install/release.ts";
+import { sameLocation, type Pin } from "../../install/release.ts";
+import { isPackageRef, projectName } from "../../project/references.ts";
 import { sourceProjects } from "../../install/sources.ts";
 import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../../project/manifest.ts";
-import { isStringArray } from "../../../packages/runtime/core/model.ts";
+import { isStringArray } from "../../runtime/core/model.ts";
 import { listProject, selectAction, type Entry as ProjectEntry } from "../../project/loader.ts";
 import { commandTarget } from "../../cli/target.ts";
 

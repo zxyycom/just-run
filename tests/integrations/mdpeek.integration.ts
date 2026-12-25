@@ -8,7 +8,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { checkProjectExamples } from "../../plugins/declarations/examples.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { readDocument } from "../../plugins/project/config.ts";
-import { isStringArray, object } from "../../packages/runtime/core/model.ts";
+import { isStringArray, object } from "../../plugins/runtime/core/model.ts";
 
 if (process.argv.length !== 4 || !process.argv[2] || !process.argv[3]) {
   throw new Error("请传入 mdpeek 发行目录和同版插件包 .tgz");

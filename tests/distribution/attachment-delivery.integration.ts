@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { openHost } from "../../plugins/just-run/service/host/host.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-project-delivery-"));
 const at = (path: string) => join(lab.path, path);

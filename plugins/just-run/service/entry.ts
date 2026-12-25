@@ -1,5 +1,5 @@
 import { checkName, text } from "../../project/config.ts";
-import { isStringArray, object, type Json } from "../../../packages/runtime/core/model.ts";
+import { isStringArray, object, type Json } from "../../runtime/core/model.ts";
 
 type ServiceEntry = { actions: string[]; triggers: string[] };
 

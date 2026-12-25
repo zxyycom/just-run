@@ -1,11 +1,11 @@
 import { join } from "node:path";
-import { localRuntime } from "../../packages/runtime/local.ts";
-import { nested } from "../../packages/runtime/core/bindings.ts";
-import { executeBatch } from "../../packages/runtime/core/entrypoints.ts";
+import { localRuntime } from "../runtime/local.ts";
+import { nested } from "../runtime/core/bindings.ts";
+import { executeBatch } from "../runtime/core/entrypoints.ts";
 import { readProjectDefinition } from "../project/manifest.ts";
-import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { object, type Json } from "../runtime/core/model.ts";
 import { loadProjectRequest, projectLoader } from "../project/loader.ts";
-import { InvalidActionResult } from "../../packages/runtime/core/runtime.ts";
+import { InvalidActionResult } from "../runtime/core/runtime.ts";
 import { validator } from "../schema/index.ts";
 import { settingsActionError } from "./callbacks.ts";
 

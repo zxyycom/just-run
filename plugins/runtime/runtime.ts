@@ -1,28 +1,18 @@
 import { schema } from "../../plugins/schema/index.ts";
 import { asJson, checkName, checkPlugin, checkSchemas, readBindingOptions } from "./core/bindings.ts";
 import {
-  object, type Binding, type Context, type Dispatch, type FaultReason, type Json, type Plugin, type Quotas,
+  object, type Binding, type Context, type Dispatch, type Json, type Plugin, type Quotas,
 } from "./core/model.ts";
 import { createScheduler } from "./scheduling/scheduler.ts";
 import { localRuntime } from "./local.ts";
+import type { LocalRuntime } from "./core/model.ts";
+export type { LocalRuntime, Runtime } from "./core/model.ts";
 
 export type { Context, Json, Quotas };
 export { createDepthGuard } from "./core/depth.ts";
 export { createEvents } from "../../plugins/events/index.ts";
 export { scheduleTime } from "../../plugins/time/index.ts";
 export type { TriggerClock, TriggerRecord } from "../../vendor/scheduler-core/src/triggers.ts";
-
-export interface Runtime {
-  call(name: string, input: Json, options?: { signal?: AbortSignal }): Promise<Json>;
-  close(): Promise<void>;
-}
-
-export interface LocalRuntime extends Runtime {
-  faults: {
-    inspect(): { name: string; reason: FaultReason; count: number; stopped: boolean }[];
-    restore(name: string): Promise<void>;
-  };
-}
 
 export interface Action extends Pick<Binding, "schema" | "resultSchema" | "readOnly" | "uses" | "slots" | "callbacks">,
   Omit<Plugin, "default"> {

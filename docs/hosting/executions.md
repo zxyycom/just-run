@@ -57,4 +57,4 @@ global-jr execution status --config .local/service.yaml pause-1
 | 控制 | `PUT /controls/{id}`，正文 `{op, executionIds}` | `controlExecutions({id, op, executionIds})` | `$svc.controlExecutions`，传 `id`、`op`、`executionIds` |
 | 续查控制 | `GET /controls/{id}` | `queryControl(id)` | `$svc.queryControl`，传 `id` |
 
-[Node 包](../../packages/runtime/README.md#中断与关闭)和 [Python、Rust 客户端](../service/clients.md#跨进程继续)可从作业回执读取执行号。要控制这些执行，用上面的命令或接口。
+[Node 包](../../plugins/runtime/README.md#中断与关闭)和 [Python、Rust 客户端](../service/clients.md#跨进程继续)可从作业回执读取执行号。要控制这些执行，用上面的命令或接口。

@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import * as v from "valibot";
 import { loadProject } from "../../project/loader.ts";
 import { expand } from "../../dsl/request.ts";
-import { createRuntime } from "../../../packages/runtime/core/runtime.ts";
+import { createRuntime } from "../../runtime/core/runtime.ts";
 import { accounts, providers } from "../src/accounts.ts";
 import native, { accountSchema, refresh } from "../src/native.ts";
 import { commands } from "./cli.ts";

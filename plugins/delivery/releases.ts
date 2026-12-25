@@ -1,12 +1,13 @@
 import { hash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { checkDirectory, regularFile } from "../install/artifact-store.ts";
+import { checkDirectory, regularFile } from "../paths/index.ts";
 import { directory } from "../install/cache.ts";
 import { selectProject } from "../project/source.ts";
-import { checkArtifactPaths, isPackageRef, locked, type Pin } from "../install/release.ts";
+import { checkArtifactPaths, locked, type Pin } from "../install/release.ts";
+import { isPackageRef } from "../project/references.ts";
 import { projectState, readText } from "../install/state.ts";
-import type { Json } from "../../packages/runtime/core/model.ts";
+import type { Json } from "../runtime/core/model.ts";
 import { parseRequest } from "../dsl/request.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
 

@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { lstat, mkdir, open, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { checkDirectory } from "../../install/artifact-store.ts";
+import { absent, checkDirectory } from "../../paths/index.ts";
 import { inCurrentPath } from "../../install/command-path.ts";
-import { absent, home } from "../../install/sources.ts";
+import { home } from "../../install/sources.ts";
 
 // 在同一进程中读取和修改用户路径。工作目录和本机路径都作为数据传入。
 // 保留注册表中的 %变量% 原文；只撤销本工具添加、且仍然匹配的那一项。
@@ -72,7 +72,7 @@ function updateWindows(bin: string, mode: Mode) {
 }
 
 async function ensureBin(bin: string) {
-  await checkDirectory(bin);
+  await checkDirectory(bin, home());
   await mkdir(bin, { recursive: true });
 }
 
@@ -146,7 +146,7 @@ export async function setup(input: { apply?: unknown; remove?: unknown; profile?
   const profile = input.profile !== undefined ? resolve(input.profile)
     : process.platform === "win32" ? undefined : join(homedir(), ".profile");
   if (profile !== undefined && relative(profile, bin) === "") throw new Error(profile + "：配置文件与命令目录相同");
-  if (mode !== "remove") await checkDirectory(bin);
+  if (mode !== "remove") await checkDirectory(bin, home());
   if (profile === undefined && mode === "apply") {
     updateWindows(bin, "preview");
     await ensureBin(bin);

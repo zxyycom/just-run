@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compileResourcePolicy, readSchedule } from "../../packages/runtime/scheduling/resource-policy.ts";
+import { compileResourcePolicy, readSchedule } from "../../plugins/runtime/scheduling/resource-policy.ts";
 
 // 核对批内额度与需求使用同一池、不同批不串账，不限定批号的编码。
 function localKey(limits: Record<string, number>, name: string) {

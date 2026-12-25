@@ -3,13 +3,13 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { stringify } from "yaml";
-import runtime from "../packages/runtime/package.json" with { type: "json" };
+import runtime from "../plugins/runtime/package.json" with { type: "json" };
 import { compile } from "../plugins/build/compile.ts";
 import { build } from "../plugins/build/index.ts";
 import type { ResourceMap } from "../plugins/build/resources.ts";
 import { readDocument } from "../plugins/project/config.ts";
 import { readProjectDefinition } from "../plugins/project/manifest.ts";
-import { object } from "../packages/runtime/core/model.ts";
+import { object } from "../plugins/runtime/core/model.ts";
 import { settingsPackage } from "./pack-settings.ts";
 import { toolActions } from "./tool-actions.ts";
 
@@ -30,7 +30,7 @@ const guides = [
   "docs/hosting/files.md", "docs/hosting/limits.md", "docs/hosting/management.md",
   "docs/hosting/queue.md", "docs/hosting/events.md", "docs/hosting/recovery.md",
   "docs/service/instances.md", "docs/service/attachments.md", "docs/service/clients.md",
-  ...runtime.files.filter(file => file.endsWith(".md")).map(file => "packages/runtime/" + file),
+  ...runtime.files.filter(file => file.endsWith(".md")).map(file => "plugins/runtime/" + file),
   "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
 ];
 
@@ -48,23 +48,32 @@ function sourceRevision() {
   }
 }
 
+// 源码按插件组织；安装版继续在 packages 下交付运行库的资料。
+function installed(path: string) {
+  return path.replace(/^plugins\/runtime\//, "packages/runtime/");
+}
+
 async function documents(resources: ResourceMap) {
   const revision = sourceRevision();
-  const paths = new Set([...guides, ...Object.keys(resources)]);
+  const paths = new Set([...guides.map(installed), ...Object.keys(resources)]);
   for (const page of guides) {
     const text = await readFile(join(repository, page), "utf8");
     const dir = posix.dirname(page);
+    const destination = installed(page);
     // 只处理本仓正文里的相对行内链接。锚点、网址和代码块保持原文。
     const content = text.replace(/^```[^]*?^```|\]\(([^)\s#]+)(#[^)]*)?\)/gm,
       (link: string, path?: string, anchor = "") => {
         if (!path || path.startsWith("/") || /^\w+:/.test(path)) return link;
         const target = posix.join(dir, path);
-        if (paths.has(target)) return link;
+        if (paths.has(installed(target))) {
+          const local = posix.relative(posix.dirname(destination), installed(target));
+          return "](" + local + anchor + ")";
+        }
         if (!revision) return "]（源码：" + target + anchor + "）";
         const kind = posix.extname(target) ? "blob" : "tree";
         return "（联网）](https://github.com/zxyycom/just-run/" + kind + "/" + revision + "/" + target + anchor + ")";
       });
-    resources[page] = { content };
+    resources[destination] = { content };
   }
   return resources;
 }
@@ -107,8 +116,8 @@ async function standalone(entry: string) {
 
 export async function prepare({ version }: { version: string }) {
   const files = [
-    "packages/runtime/examples/count.mjs", "packages/runtime/examples/count.ts",
-    "packages/runtime/examples/lifecycle.mjs", "packages/runtime/examples/table.ts", "packages/runtime/examples/dashboard.mjs",
+    "plugins/runtime/examples/count.mjs", "plugins/runtime/examples/count.ts",
+    "plugins/runtime/examples/lifecycle.mjs", "plugins/runtime/examples/table.ts", "plugins/runtime/examples/dashboard.mjs",
     "examples/monitor/jr.yaml", "examples/monitor/account.mjs", "examples/monitor/observe.yaml",
     "plugins/cli/jr.yaml", "plugins/cli/command.ts", "plugins/cli/README.md", "plugins/cli/inputs.md",
     "plugins/cli/examples/command-tree", ...notes, ...serviceExample,
@@ -119,7 +128,7 @@ export async function prepare({ version }: { version: string }) {
     "examples/plugins/upload.mjs", "examples/plugins/video.mjs",
   ];
   return documents({
-    ...Object.fromEntries(files.map(file => [file, "./" + file])),
+    ...Object.fromEntries(files.map(file => [installed(file), "./" + file])),
     "plugins/settings/index.mjs": await standalone("plugins/settings/index.ts"),
     ...await settingsPackage(version),
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },

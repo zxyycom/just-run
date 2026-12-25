@@ -7,11 +7,11 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { deliveryPath } from "../../plugins/delivery/archive.ts";
 import { verifyInstallation } from "../../plugins/delivery/managed.ts";
-import { fileSha256 } from "../../packages/runtime/io/fingerprint.ts";
+import { fileSha256 } from "../../plugins/runtime/io/fingerprint.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
 import { exactVersion, releaseMetadata } from "../../plugins/install/release.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 
 const [directory, version, ...extra] = process.argv.slice(2);
 assert(directory?.trim() && exactVersion(version) && extra.length === 0,

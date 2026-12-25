@@ -7,7 +7,7 @@ import {
 import { checkName } from "../../project/config.ts";
 import { readControl, readSelection } from "./host/control.ts";
 import { configureInstance, connectInstance } from "./instances.ts";
-import { object } from "../../../packages/runtime/core/model.ts";
+import { object } from "../../runtime/core/model.ts";
 import { parseRequest } from "../../dsl/request.ts";
 import { readCommandInput, readInvocation } from "../file-input.ts";
 import { command } from "../terminal.ts";

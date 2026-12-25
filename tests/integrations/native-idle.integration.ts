@@ -4,7 +4,7 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { createLifecycle } from "../../packages/runtime/lifecycle.ts";
+import { createLifecycle } from "../../plugins/runtime/lifecycle.ts";
 import { pythonBinding, type PythonAction } from "../../plugins/native-process/index.ts";
 import { connect } from "../../plugins/just-run/service/client.ts";
 import { serve } from "../../plugins/just-run/service/server.ts";

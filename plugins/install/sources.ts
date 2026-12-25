@@ -1,16 +1,14 @@
+import { absent } from "../paths/index.ts";
 import { lstat, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, win32 } from "node:path";
 import { text } from "../project/config.ts";
-import { address, document, projectName, release, releaseMetadata, selectedManifest, type NamedProject, type Pin } from "./release.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { address, document, release, releaseMetadata, selectedManifest, type Pin } from "./release.ts";
+import { projectName, type NamedProject } from "../project/references.ts";
+import { object } from "../runtime/core/model.ts";
 
 export function home() {
   return resolve(process.env.JR_HOME || join(homedir(), ".jr"));
-}
-
-export function absent(error: unknown) {
-  if (!object(error) || error.code !== "ENOENT") throw error;
 }
 
 type Source = { name: string; path: string } | { name: string; url: string };

@@ -3,8 +3,8 @@ import { test, type TestContext } from "node:test";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { loadProject, loadProjectRequest } from "../../plugins/project/loader.ts";
 import { expand } from "../../plugins/dsl/request.ts";
-import { createRuntime } from "../../packages/runtime/core/runtime.ts";
-import { createScheduler } from "../../packages/runtime/scheduling/scheduler.ts";
+import { createRuntime } from "../../plugins/runtime/core/runtime.ts";
+import { createScheduler } from "../../plugins/runtime/scheduling/scheduler.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function project(t: TestContext) {

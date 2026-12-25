@@ -5,10 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 import { advanceSequence } from "../../../events/index.ts";
 import { openAttachments } from "../state/attachments.ts";
 import { TriggerDriver, type TriggerClock, type TriggerObservation, type TriggerRecord } from "../../../../vendor/scheduler-core/src/triggers.ts";
-import { asJson, digest, nested, preflight, slotsOf } from "../../../../packages/runtime/core/bindings.ts";
+import { asJson, digest, nested, preflight, slotsOf } from "../../../runtime/core/bindings.ts";
 import { isCatalogState, openCatalog, type CatalogState, type Versions } from "../state/catalog.ts";
 import { readDocument } from "../../../project/config.ts";
-import { readFaultState, type FaultState } from "../../../../packages/runtime/scheduling/faults.ts";
+import { readFaultState, type FaultState } from "../../../runtime/scheduling/faults.ts";
 import {
   readControl, readControlRecords, readSelection, validId, type ControlRecord, type ExecutionControl, type RerunRecord,
 } from "./control.ts";
@@ -19,12 +19,12 @@ import { createHostTriggers, type TriggerHost } from "./triggers.ts";
 import {
   isStringArray, isUnsettledCall, object, type Binding, type CallStatus, type Json, type Quotas, type Registry, type ResourcePolicy,
   type Schedule, type Task, type TaskRelations,
-} from "../../../../packages/runtime/core/model.ts";
-import { predecessors, readRelations, validateRelations, type Relations } from "../../../../packages/runtime/scheduling/relations.ts";
+} from "../../../runtime/core/model.ts";
+import { predecessors, readRelations, validateRelations, type Relations } from "../../../runtime/scheduling/relations.ts";
 import { expandRequest, readQuotas } from "../../../dsl/request.ts";
-import { compileResourceDemand } from "../../../../packages/runtime/scheduling/resource-policy.ts";
-import { createRuntime, UnconfirmedCall, type Call } from "../../../../packages/runtime/core/runtime.ts";
-import { checkAdmissionVersion, createScheduler } from "../../../../packages/runtime/scheduling/scheduler.ts";
+import { compileResourceDemand } from "../../../runtime/scheduling/resource-policy.ts";
+import { createRuntime, UnconfirmedCall, type Call } from "../../../runtime/core/runtime.ts";
+import { checkAdmissionVersion, createScheduler } from "../../../runtime/scheduling/scheduler.ts";
 import { openStore, prepareSnapshot } from "../state/store.ts";
 import { readRules, requestFor, triggerRule, type Rule } from "./trigger-rules.ts";
 

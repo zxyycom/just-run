@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isStringArray, object } from "../../packages/runtime/core/model.ts";
+import { isStringArray, object } from "../../plugins/runtime/core/model.ts";
 import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr packages-"));

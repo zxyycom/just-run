@@ -1,9 +1,13 @@
 [
   "audio-kit",
   "image-kit",
+  "metrics",
   "object-store",
+  "paths",
   "pick-board",
   "plot-kit",
+  "runtime",
+  "settings",
   "system-monitor",
   "video-kit"
 ]

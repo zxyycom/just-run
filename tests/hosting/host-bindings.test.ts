@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, rename, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
-import type { Json } from "../../packages/runtime/core/model.ts";
+import type { Json } from "../../plugins/runtime/core/model.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 
 const version = "1.0.0";

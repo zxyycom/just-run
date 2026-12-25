@@ -12,12 +12,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import receiptSchema from "./receipt.schema.json" with { type: "json" };
 import { validator } from "../../schema/index.ts";
-import { fingerprint } from "../../../packages/runtime/io/fingerprint.ts";
+import { fingerprint } from "../../runtime/io/fingerprint.ts";
 import { readDocument } from "../../project/config.ts";
 import { executionControl, isExecutionOp, readControl, readSelection, validId, type ExecutionControl } from "./host/control.ts";
 import { queueVersion, readHold } from "./host/queue.ts";
 import type { Resolvers } from "../../inputs/inputs.ts";
-import { object, type CallStatus, type Json } from "../../../packages/runtime/core/model.ts";
+import { object, type CallStatus, type Json } from "../../runtime/core/model.ts";
 import { parseJson, parseRequest, requestRoot } from "../../dsl/request.ts";
 
 export function endpoint(address: string, listen = false): URL {
@@ -348,7 +348,7 @@ export async function openClient(
       ? token === tokenFrom(auth?.adminTokenEnv) || (!local && token === tokenFrom(auth?.tokenEnv))
       : !auth || local !== undefined;
     if (!authorized) throw new Error("启动授权不匹配，请核对本机实例凭据或管理员 --token-env");
-    const { lockStore } = await import("../../../packages/runtime/io/file-lock.ts");
+    const { lockStore } = await import("../../runtime/io/file-lock.ts");
     const until = performance.now() + 30_000;
     const lock = resolve(config) + ".start";
     for (;;) {

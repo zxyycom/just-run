@@ -1,4 +1,4 @@
-import { child, object, pointerParts, type Json } from "../../packages/runtime/core/model.ts";
+import { child, object, pointerParts, type Json } from "../runtime/core/model.ts";
 
 type Part = {
   source: string;

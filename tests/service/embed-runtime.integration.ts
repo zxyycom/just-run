@@ -9,10 +9,10 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import manifest from "../../packages/runtime/package.json" with { type: "json" };
+import manifest from "../../plugins/runtime/package.json" with { type: "json" };
 import { packRuntime } from "../../scripts/pack-runtime.ts";
 import { configureInstance, connectInstance } from "../../plugins/just-run/service/instances.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { withPnpm } from "../../plugins/pnpm/pnpm.ts";
 import { installHost } from "../support/idle-fixture.ts";
 import { checkedOutput } from "./child-output.ts";
@@ -33,7 +33,7 @@ process.env = {
 };
 const tarball = await packRuntime(root);
 const app = at("app");
-await cp(join(import.meta.dirname, "../../packages/runtime/consumer"), app, { recursive: true });
+await cp(join(import.meta.dirname, "../../plugins/runtime/consumer"), app, { recursive: true });
 const put = (name: string, value: unknown) => writeFile(join(app, name), typeof value === "string" ? value : JSON.stringify(value));
 await put("package.json", {
   name: "consumer", private: true, type: "module", dependencies: { [manifest.name]: "file:../" + basename(tarball) },

@@ -1,35 +1,10 @@
 import { hash, randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { link, lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { absent, checkDirectory, regularFile } from "../paths/index.ts";
 import { address, download, type Pin } from "./release.ts";
-import { absent, home } from "./sources.ts";
-
-// 根目录本身返回空串；跨盘或越界返回 undefined。
-export function relativeWithin(root: string, file: string) {
-  const path = relative(root, file);
-  if (!isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep)) return path;
-}
-
-// 从调用者指定的根逐层检查，缓存、制品仓和 bin 默认从 JR_HOME 开始。
-export async function checkDirectory(dir: string, root = home()) {
-  const path = relativeWithin(root, dir);
-  if (path === undefined) throw new Error(dir + "：超出目录 " + root);
-  let current = root;
-  for (const part of path ? ["", ...path.split(sep)] : [""]) {
-    current = join(current, part);
-    const info = await lstat(current).catch(absent);
-    if (!info) break;
-    if (!info.isDirectory()) throw new Error(current + "：需要普通目录");
-  }
-}
-
-export async function regularFile(file: string) {
-  const info = await lstat(file, { bigint: true }).catch(absent);
-  if (!info) return;
-  if (!info.isFile()) throw new Error(file + "：需要普通文件");
-  return info;
-}
+import { home } from "./sources.ts";
 
 function readonly(info: BigIntStats) {
   return (info.mode & 0o222n) === 0n;
@@ -94,7 +69,7 @@ export async function materializeArtifact(
     if (checks.matches(data, sha256)) return data;
   }
 
-  await checkDirectory(dirname(target));
+  await checkDirectory(dirname(target), home());
   const current = await regularFile(target);
   if (!install) {
     if (!current) throw new Error(target + " 缺失");
@@ -104,7 +79,7 @@ export async function materializeArtifact(
 
   const origin = address(source, url);
   const store = join(home(), "artifacts", "sha256");
-  await checkDirectory(store);
+  await checkDirectory(store, home());
   const file = join(store, sha256);
   const saved = await regularFile(file);
   const shared = saved && current && saved.dev === current.dev && saved.ino === current.ino;

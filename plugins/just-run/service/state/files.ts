@@ -3,12 +3,11 @@ import { lstat, mkdir, readFile, readdir, realpath, symlink, writeFile } from "n
 import { isBuiltin, stripTypeScriptTypes } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { checkDirectory, regularFile, relativeWithin } from "../../../install/artifact-store.ts";
+import { absent, checkDirectory, regularFile, relativeWithin } from "../../../paths/index.ts";
 import { readDocument } from "../../../project/config.ts";
-import { absent } from "../../../install/sources.ts";
 import type { ProjectDefinition } from "../../../project/manifest.ts";
-import { isStringArray, object } from "../../../../packages/runtime/core/model.ts";
-import { packageName } from "../../../pnpm/package-name.ts";
+import { isStringArray, object } from "../../../runtime/core/model.ts";
+import { packageName } from "../../../project/package-name.ts";
 import { resolvePackage } from "../../../pnpm/package-project.ts";
 
 // 入口不能靠 URL 查询参数隔离：子模块仍复用原路径，延迟读取的文件也会跟着变化。

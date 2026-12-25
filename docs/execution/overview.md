@@ -62,7 +62,7 @@ global-jr run --project examples/command-tree examples/command-tree/count.yaml
 ## 选择运行方式
 
 - **在终端取结果**：直绑动作的命令、YAML 组合和 `global-jr run` 默认[在本地调度](requests.md#调度)。命令沿用原输出格式，`run` 返回逐项结果。也可以[将原命令绑定到实例](#将原命令绑定到实例)。
-- **在 Node 应用里连续调用**：用 [`createRuntime` 装配函数或 `openProject` 打开清单](../../packages/runtime/README.md)。`await jr.call(name, input)` 直接取业务值，结束后 `await jr.close()`。
+- **在 Node 应用里连续调用**：用 [`createRuntime` 装配函数或 `openProject` 打开清单](../../plugins/runtime/README.md)。`await jr.call(name, input)` 直接取业务值，结束后 `await jr.close()`。
 - **交给服务，稍后查结果**：终端用 [`global-jr batch submit`](../hosting/batches.md#本机示例) 取回执，`batch wait` 等待原提交。项目用 [`request` 动作](../hosting/batch-actions.md)，需要等结果时传 `wait: true`。程序可用 [JS/TS](../plugins/runtime.md#在创建环境时选执行方) 或 [Python/Rust](../service/clients.md) 客户端的 `call` 等待业务值。
 
 例如在[排序示例](../../examples/README.md#两个项目共用一次提交)的提交目录 `examples/service/` 运行 `global-jr run request.yaml`，本地执行 `$svc.request`，服务执行内层的 `$choose`。本地预览能检查外层输入，服务是否开放了 `choose` 需另查。
@@ -106,7 +106,7 @@ global-jr batch status --instance default order-1
 
 `--id` 须配合 `--submit`。后者只接受一个已绑定动作的 `run`（可用字符串简写），不接受 `variants`、`tasks` 或 `schedule`。跨进程只传 JSON 值，不能转交本地槽位调用或回调。组合中的托管调用各自提交；要保留调用关系就整体部署组合，要统一调度和回执用 [`batch submit`](../hosting/batches.md#本机示例)。
 
-独立程序中已编译的固定组合不重读项目部署。独立应用要按清单选择执行方，用 [`openProject`](../../packages/runtime/README.md#选择执行环境)。
+独立程序中已编译的固定组合不重读项目部署。独立应用要按清单选择执行方，用 [`openProject`](../../plugins/runtime/README.md#选择执行环境)。
 
 ### 重复调用会复用什么
 

@@ -37,7 +37,7 @@ bun run boundaries plugins/build --imports
 | `plugins/` | 有清单的项目与实现模块并存。`just-run/` 组织启动适配和本地执行、管理、服务三个项目 |
 | `clients/` | [语言包插件](../../../clients/README.md)负责定位和交付 Python、Rust 包；原生调用仍使用各自的语言接口 |
 | `benchmarks/` | [启动测量](../../../benchmarks/jr.yaml)是项目。通用隔离和计时由[开发探针](../../../plugins/development-probes/README.md)提供，其他场景仍有独立脚本 |
-| `packages/` | Runtime、Metrics 提供 Node 库。Settings 的[开发入口](../../../packages/settings/index.ts)转导插件，包与动作共用实现 |
+| `packages/` | Runtime、Metrics 提供 Node 库。调查时 Settings 的包入口转导[插件实现](../../../plugins/settings/index.ts) |
 | `scripts/` | 准备开发环境、选测、组织随版资源与发行。仓库的选择策略留在调用方，通用操作可逐项交还提供方 |
 | `examples/`、`tests/` | 使用方示例、回归与隔离消费。跨项目联调本身就是需要验证的行为 |
 | `docs/`、`changes/`、`.agents/`、`.github/` | 维护知识、临时计划、工程技能与云端工作流 |

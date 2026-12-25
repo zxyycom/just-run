@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { test } from "node:test";
 import { queryEntries } from "../../plugins/just-run/project/discovery.ts";
 import { locked, releaseMetadata } from "../../plugins/install/release.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 // 观察与 CLI 相同的 JSON 边界，避免把省略的可选字段当成已返回的数据。

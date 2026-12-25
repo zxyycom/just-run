@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import manifest from "../packages/settings/package.json" with { type: "json" };
+import manifest from "../plugins/settings/package.json" with { type: "json" };
 import { compile } from "../plugins/build/compile.ts";
 
 const root = resolve(import.meta.dirname, "..");
@@ -24,7 +24,7 @@ export async function settingsPackage(version: string) {
     "--rootDir", root, "--outDir", types, entry,
     "plugins/settings/contract.ts", "plugins/settings/schema.ts", "plugins/settings/providers.ts",
     "plugins/settings/callbacks.ts", "plugins/settings/requests.ts",
-    "packages/runtime/core/model.ts", "plugins/pnpm/package-name.ts",
+    "plugins/runtime/core/model.ts", "plugins/project/package-name.ts",
   ], { cwd: root, windowsHide: true });
 
   const published = {

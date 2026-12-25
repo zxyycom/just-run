@@ -4,7 +4,7 @@ import { commandRuntime } from "../build/composition.ts";
 import { launcher } from "../cli/invocation.ts";
 import { failed } from "./terminal.ts";
 import { readProjectDefinition } from "../project/manifest.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../runtime/core/model.ts";
 import { commandTree, runStructuredCommand } from "../project/loader.ts";
 import { writeTerminal } from "../cli/output.ts";
 

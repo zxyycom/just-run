@@ -26,7 +26,7 @@
 
 ## 订阅和上报
 
-管理员用 `actions` 限定订阅可调用的已启用动作，包括嵌套动作和回调。`when` 按[触发条件](#选择触发条件)填写。订阅随服务状态恢复；只需进程内回调时用 [`createEvents`](../../packages/runtime/README.md#本地事件和计时)。
+管理员用 `actions` 限定订阅可调用的已启用动作，包括嵌套动作和回调。`when` 按[触发条件](#选择触发条件)填写。订阅随服务状态恢复；只需进程内回调时用 [`createEvents`](../../plugins/runtime/README.md#本地事件和计时)。
 
 例如，在[监测项目](../service/attachments.md#接入监测项目试跑余额提醒)已接入的独立测试实例上，让 `check` 响应 `refreshed` 事件。保存为 `signal.yaml`：
 

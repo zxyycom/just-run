@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { connect } from "../../plugins/just-run/service/client.ts";
-import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { object, type Json } from "../../plugins/runtime/core/model.ts";
 import { serve } from "../../plugins/just-run/service/server.ts";
 import { checkedOutput } from "./child-output.ts";
 import cases from "./clients/protocol.json" with { type: "json" };

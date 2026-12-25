@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readProjectDefinition } from "../../project/manifest.ts";
-import { object } from "../../../packages/runtime/core/model.ts";
+import { object } from "../../runtime/core/model.ts";
 import { commandTree, runStructuredCommand } from "../../project/loader.ts";
 
 export async function commands(file: string, name: string, ...mount: string[]) {

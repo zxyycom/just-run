@@ -1,6 +1,6 @@
 import { checkName, moduleParts } from "../project/config.ts";
-import { executeAction } from "../../packages/runtime/core/entrypoints.ts";
-import type { CliContext, Json, Quotas, Registry } from "../../packages/runtime/core/model.ts";
+import { executeAction } from "../runtime/core/entrypoints.ts";
+import type { CliContext, Json, Quotas, Registry } from "../runtime/core/model.ts";
 
 export function commandTarget(target: string, at: string) {
   if (target.startsWith("$")) {

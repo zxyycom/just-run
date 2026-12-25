@@ -9,12 +9,12 @@ import { developmentPlugins, root as projectRoot } from "./dev-plugins.ts";
 
 // 按测试实际覆盖的行为选领域，单纯经由同一入口导入不表示要跑所有领域。
 const runtimeInputs = [
-  "packages/runtime/{core,io,scheduling}/**", "plugins/project/config.ts",
-  "plugins/{dsl,schema}/**", "plugins/yaml.ts",
+  "plugins/runtime/{core,io,scheduling}/**", "plugins/project/config.ts",
+  "plugins/{dsl,schema,paths}/**", "plugins/yaml.ts",
 ];
 const projectInputs = [
   ...runtimeInputs, "plugins/project/**", "plugins/just-run/environment.ts",
-  "packages/runtime/**", "plugins/cli/**",
+  "plugins/runtime/**", "plugins/cli/**",
 ];
 const installInputs = [
   "plugins/{install,pnpm,declarations}/**", "plugins/just-run/*.ts", "plugins/just-run/project/**", "jr.yaml",
@@ -47,12 +47,12 @@ const domains = {
   distribution: [
     ...projectInputs, ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
     "plugins/{settings,delivery}/**", "scripts/{resources,tool-actions,pack-settings}.ts",
-    "clients/**", "packages/settings/**", "tests/support/workspace.ts",
+    "clients/**", "tests/support/workspace.ts",
   ],
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",
     "plugins/{image-kit,video-kit,audio-kit,plot-kit,pick-board,native-process,object-store,settings}/**",
-    "plugins/build/{compile,composition,start}.ts", "scripts/pack-settings.ts", "packages/{metrics,settings}/**",
+    "plugins/build/{compile,composition,start}.ts", "scripts/pack-settings.ts", "plugins/metrics/**",
   ],
 };
 

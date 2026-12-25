@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRuntime } from "../../packages/runtime/runtime.ts";
+import { createRuntime } from "../../plugins/runtime/runtime.ts";
 
 test("同键并发读取合并，成功结果可复用，换轮次重新采样", async () => {
   const release = Promise.withResolvers<void>();

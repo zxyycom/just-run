@@ -1,10 +1,9 @@
 import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { regularFile } from "../install/artifact-store.ts";
+import { absent, regularFile } from "../paths/index.ts";
 import { readDocument, text } from "../project/config.ts";
-import { absent } from "../install/sources.ts";
-import { object } from "../../packages/runtime/core/model.ts";
-import { packageName } from "./package-name.ts";
+import { object } from "../runtime/core/model.ts";
+import { packageName } from "../project/package-name.ts";
 
 export async function packageDependencies(directory: string): Promise<Map<string, string>> {
   const file = join(directory, "package.json");

@@ -5,15 +5,15 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@just-run/settings': link:../../packages/settings
+  '@just-run/settings': link:../settings
 
 importers:
 
   .:
     dependencies:
       '@just-run/settings':
-        specifier: link:../../packages/settings
-        version: link:../../packages/settings
+        specifier: link:../settings
+        version: link:../settings
       ajv:
         specifier: 8.20.0
         version: 8.20.0

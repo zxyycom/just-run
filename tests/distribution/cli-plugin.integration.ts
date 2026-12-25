@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { cp, copyFile, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { helpExamples } from "../support/help.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr cli-"));

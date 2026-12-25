@@ -13,7 +13,7 @@
 | [Mihomo](../../plugins/mihomo/README.md) | `bun run gate --plugin mihomo` 检查只读摘要、观测与测量边界；另用 [`node plugins/mihomo/test/mihomo.integration.ts`](../../plugins/mihomo/test/mihomo.integration.ts) 验证同包的 JR 入口及 Node 导入和类型，需 Bun、pnpm 11.9.0 和 tar。 |
 | [Magpie](../../plugins/magpie/README.md) | `bun run gate --plugin magpie` 检查发现、账户选择、缓存命中后目标变动和不重放。 |
 | [System One](../../plugins/system-one/README.md) | `bun run gate --plugin system-one` 检查预检、替换通道与统计故障。制品用下述消费联验复跑，或按[离线组合示例](../../plugins/system-one/examples/system-one-composition.md)手动接入。 |
-| [Metrics](../../packages/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` 验证缺库、锁冲突和事务清理。 |
+| [Metrics](../../plugins/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` 验证缺库、锁冲突和事务清理。 |
 
 验证[可选包交付](../installation/directory.md#准备生产依赖)时，准备 pnpm 11.9.0 和 tar，再运行 [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts)。此脚本使用本地合成包对照必需和可选依赖，无需完整 JR 构建。
 

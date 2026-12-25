@@ -8,10 +8,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { openProject } from "../../packages/runtime/project.ts";
-import { connectService } from "../../packages/runtime/service.ts";
+import { openProject } from "../../plugins/runtime/project.ts";
+import { connectService } from "../../plugins/runtime/service.ts";
 import { configureInstance } from "../../plugins/just-run/service/instances.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { serve } from "../../plugins/just-run/service/server.ts";
 import { loopback } from "../support/loopback.ts";
 

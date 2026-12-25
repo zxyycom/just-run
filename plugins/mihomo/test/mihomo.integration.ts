@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { object } from "../../../packages/runtime/core/model.ts";
+import { object } from "../../runtime/core/model.ts";
 
 // 作者端只提供 tgz。消费方使用独立的 JR_HOME、pnpm 存储和无外部依赖的模拟管道。
 await using lab = await mkdtempDisposable(join(tmpdir(), "mihomo-"));

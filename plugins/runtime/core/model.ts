@@ -199,3 +199,15 @@ export function readQuotas(value: unknown, path: string, kind: "limits" | "uses"
     return [name, amount];
   }));
 }
+
+export interface Runtime {
+  call(name: string, input: Json, options?: { signal?: AbortSignal }): Promise<Json>;
+  close(): Promise<void>;
+}
+
+export interface LocalRuntime extends Runtime {
+  faults: {
+    inspect(): { name: string; reason: FaultReason; count: number; stopped: boolean }[];
+    restore(name: string): Promise<void>;
+  };
+}

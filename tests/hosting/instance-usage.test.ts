@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createLifecycle } from "../../packages/runtime/lifecycle.ts";
-import { createResources, createRuntime } from "../../packages/runtime/runtime.ts";
+import { createLifecycle } from "../../plugins/runtime/lifecycle.ts";
+import { createResources, createRuntime } from "../../plugins/runtime/runtime.ts";
 
 const view = { holder: "view" };
 const bounded = { timeout: 3000 };

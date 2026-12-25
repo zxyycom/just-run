@@ -4,7 +4,7 @@
 
 ## Context
 
-[服务入口](../../plugins/just-run/service/server.ts)区分普通和管理权限，[宿主](../../plugins/just-run/service/host/host.ts)按提交号找批次，[运行时](../../packages/runtime/core/runtime.ts)可按显式键共享调用，[文件存储](../../plugins/just-run/service/state/blobs.ts)按内容摘要定位文件。这些标识各有用途，单独一个都不能证明访问权。
+[服务入口](../../plugins/just-run/service/server.ts)区分普通和管理权限，[宿主](../../plugins/just-run/service/host/host.ts)按提交号找批次，[运行时](../../plugins/runtime/core/runtime.ts)可按显式键共享调用，[文件存储](../../plugins/just-run/service/state/blobs.ts)按内容摘要定位文件。这些标识各有用途，单独一个都不能证明访问权。
 
 ## Goals / Non-Goals
 

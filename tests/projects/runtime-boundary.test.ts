@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
-import { openProject } from "../../packages/runtime/project.ts";
+import { openProject } from "../../plugins/runtime/project.ts";
 import { invokeProject } from "../../plugins/just-run/environment.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 

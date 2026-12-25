@@ -5,7 +5,7 @@ import { mkdir, mkdtempDisposable, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 
 const text = { type: "string" };
 const callbacks = { "/upload": { schema: text, resultSchema: text } };

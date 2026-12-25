@@ -2,10 +2,10 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../runtime/core/model.ts";
 import { prepareBundled } from "./bundled.ts";
 import { pnpmProject, pnpmVersion, withPnpmState } from "./state.ts";
-import { lockStore } from "../../packages/runtime/io/file-lock.ts";
+import { lockStore } from "../runtime/io/file-lock.ts";
 
 type Operation = {
   directory: string;

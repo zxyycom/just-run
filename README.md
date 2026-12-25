@@ -91,8 +91,8 @@ run: {$book.count: {text: "Quick start"}}
 
 ## 在程序中使用
 
-- **调用本地动作**：[Node 运行库](packages/runtime/README.md)可以直接绑定函数，也可以[打开已有项目](packages/runtime/README.md#打开项目)。本地执行无需全局 JR。
-- **连接已有服务**：按应用语言选择 [Node](packages/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](docs/service/clients.md)。
+- **调用本地动作**：[Node 运行库](plugins/runtime/README.md)可以直接绑定函数，也可以[打开已有项目](plugins/runtime/README.md#打开项目)。本地执行无需全局 JR。
+- **连接已有服务**：按应用语言选择 [Node](plugins/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](docs/service/clients.md)。
 
 ## 在后台运行
 

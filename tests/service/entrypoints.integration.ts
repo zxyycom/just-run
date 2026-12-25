@@ -6,7 +6,7 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { openProject } from "../../packages/runtime/project.ts";
+import { openProject } from "../../plugins/runtime/project.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-"));

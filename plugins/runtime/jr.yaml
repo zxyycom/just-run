@@ -1,0 +1,3 @@
+name: runtime
+version: ./package.json#/version
+description: 提供按需导入的 Node 运行时及项目、服务适配入口

@@ -9,7 +9,7 @@
     "build": "bun scripts/build.ts",
     "release": "node scripts/release.ts",
     "pack:runtime": "node scripts/pack-runtime.ts",
-    "pack:metrics": "tsc -p packages/metrics/tsconfig.json && pnpm --dir packages/metrics pack --pack-destination dist",
+    "pack:metrics": "tsc -p plugins/metrics/tsconfig.json && pnpm --dir plugins/metrics pack --pack-destination dist",
     "setup:dev": "node scripts/setup-development.ts default",
     "setup:plugin": "node scripts/setup-development.ts plugin",
     "check": "node scripts/check.ts",
@@ -28,7 +28,7 @@
     "yaml": "2.8.2"
   },
   "devDependencies": {
-    "@just-run/settings": "link:packages/settings",
+    "@just-run/settings": "link:plugins/settings",
     "@types/node": "24.13.2",
     "@types/semver": "7.8.0",
     "@zxyycom/vibe-check": "0.0.5",

@@ -12,12 +12,12 @@ instrument({
       'for (const requestId of names(deferred, "deferred")) { globalThis.probe.validated++;'],
     ["delivery.deferred.push(requestId);", "globalThis.probe.protected++; delivery.deferred.push(requestId);"],
   ],
-  "packages/runtime/scheduling/scheduler.ts": [
+  "plugins/runtime/scheduling/scheduler.ts": [
     ["for (const [id, deadline] of deadlines) {", "for (const [id, deadline] of deadlines) { globalThis.probe.deadlines++;"],
   ],
 }, counts);
-const { createRuntime } = await import("../../../../../packages/runtime/core/runtime.ts");
-const { createScheduler } = await import("../../../../../packages/runtime/scheduling/scheduler.ts");
+const { createRuntime } = await import("../../../../../plugins/runtime/core/runtime.ts");
+const { createScheduler } = await import("../../../../../plugins/runtime/scheduling/scheduler.ts");
 const { State } = await import("../../../../../vendor/scheduler-core/src/state.ts");
 const job = (action, id) => ({ id, action, input: id, sources: {} });
 const jobs = (action, n) => Array.from({ length: n }, (_, i) => job(action, action + i));

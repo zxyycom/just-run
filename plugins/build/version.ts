@@ -2,13 +2,12 @@ import { isUtf8 } from "node:buffer";
 import { open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
 import { randomUUID } from "node:crypto";
+import { absent, checkDirectory, regularFile, relativeWithin } from "../paths/index.ts";
 import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
-import { relativeWithin, checkDirectory, regularFile } from "../install/artifact-store.ts";
 import { exactVersion } from "../install/release.ts";
-import { absent } from "../install/sources.ts";
 import type { ProjectDefinition } from "../project/manifest.ts";
-import { isStringArray, plainObject } from "../../packages/runtime/core/model.ts";
-import { packageName } from "../pnpm/package-name.ts";
+import { isStringArray, plainObject } from "../runtime/core/model.ts";
+import { packageName } from "../project/package-name.ts";
 import { maxDocumentBytes, parseRequest } from "../dsl/request.ts";
 
 export function withVersion(definition: ProjectDefinition, version: string): ProjectDefinition {

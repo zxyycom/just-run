@@ -22,7 +22,7 @@
       "261217-separate-generation-from-providers": "sha256:5479350db3806f618adc43eab3fbb1b9d5ef1d4f4952cd2196fd7d80c4fb2438",
       "261217-treat-jr-yaml-as-a-project-example": "sha256:4949ad71c85291877717c4e6532c94ab7dfd2c469ae824f3d3ef2657782522ee",
       "261218-choose-data-handoff-by-capability": "sha256:835567f8c1a8844cf465db3450cc8d6d8416338f30718e9fbc905a7fba3db602",
-      "261218-compose-resources-in-scheduler-core": "sha256:15716b7187b580f50a4e76d1f93a91140af09f42eb7cb316da13b59ce2cbcbd5",
+      "261218-compose-resources-in-scheduler-core": "sha256:8fe2d68e5f67d2d2b3e75b33301eab815268d176f3a6ee8e972e97103aa41935",
       "261218-delegate-node-dependencies-to-pnpm": "sha256:593c34fd35fcfef9763b9595252461f45e259642c3665c6295da9a7b97e7abcd",
       "261218-design-for-the-next-consumer": "sha256:94a36e2ffad2b828985986881b874c19216c7220ce9bcf4528e3c4fa937475e4",
       "261218-manage-instance-lifetimes-by-environment": "sha256:9270a7e8128f31c315c45f79e5891366f896ac373f79a2100c9ab61e392a120d",
@@ -81,7 +81,8 @@
       "261224-unify-plugin-settings": "sha256:9bd2fb61ed827832567ff6a246c56ff578f69a140eff1e257e24810e612d2487",
       "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7",
       "261225-authorize-default-callbacks-by-consumer": "sha256:e32208befd6ec59f8bc2780db1259f8689a49b7558dc1334852ae7cbbc900d1b",
-      "261225-bound-action-nesting": "sha256:d6c9ba278cb5e1625aafdb7e6db994ae1c9a8ca1dc27c657c30e9522e94983db",
+      "261225-bound-action-nesting": "sha256:41808e11762a4c076662fbe2edfae451c44e14f08d19f914594dbc5f26fe61ce",
+      "261225-colocate-jr-and-node-entries": "sha256:025c3b979844f39903971cc9d6843c1c971b8021b140ba831928600b09f0c16f",
       "261225-derive-installation-targets-from-artifacts": "sha256:63d34eea8cb7da16bcddbd1b58c2e5738390a61b95dff5643d0d48ab13db18d0",
       "261225-own-jr-implementation-by-capability": "sha256:f82917a3f52ceec5122cc697096205256d6297ab110c55d596e53c125a273970",
       "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
@@ -1431,6 +1432,23 @@
       "tags": [
         "runtime",
         "settings"
+      ],
+      "relations": []
+    },
+    "261225-colocate-jr-and-node-entries": {
+      "name": "colocate-jr-and-node-entries",
+      "sourcePath": "261225-colocate-jr-and-node-entries.md",
+      "title": "在同一插件项目维护 JR 与 Node 入口",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-25T09:29:38Z",
+      "purpose": "让调用方按需选用动作或模块，让作者只维护一份实现和项目版本",
+      "background": "JR 已支持插件包，但部分官方能力的包清单和实现分属两处，跨项目导入还依赖仓库布局",
+      "decision": "按能力统一源码项目，按需同目录维护两份清单，跨项目通过公开动作或模块复用",
+      "tags": [
+        "architecture",
+        "node",
+        "plugins"
       ],
       "relations": []
     },

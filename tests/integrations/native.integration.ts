@@ -5,7 +5,7 @@ import { cp, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { readDocument } from "../../plugins/project/config.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 
 if (!process.argv[2]) throw new Error("请传入 decision-records 0.2.8 可执行文件");
 const program = resolve(process.argv[2]);

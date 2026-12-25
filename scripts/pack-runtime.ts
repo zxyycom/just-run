@@ -1,15 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
-import { copyFile, cp, mkdir, mkdtempDisposable } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import manifest from "../packages/runtime/package.json" with { type: "json" };
+import manifest from "../plugins/runtime/package.json" with { type: "json" };
 import { compile } from "../plugins/build/compile.ts";
 import { runPnpm } from "../plugins/pnpm/pnpm.ts";
 
 const root = resolve(import.meta.dirname, "..");
-const source = join(root, "packages/runtime");
+const source = join(root, "plugins/runtime");
 const tsc = join(dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "bin/tsc");
 function typescript(...args: string[]) {
   execFileSync(process.execPath, [tsc, "-p", join(source, "tsconfig.json"), ...args],
@@ -23,7 +23,11 @@ export async function packRuntime(directory: string) {
   typescript();
   typescript("--noEmit", "false", "--declaration", "--emitDeclarationOnly",
     "--noCheck", "--noResolve", "--stripInternal", "--outDir", join(stage, "types"));
-  for (const [entry, target] of Object.entries(manifest.exports)) {
+  const exports = Object.fromEntries(Object.entries(manifest.exports).map(([entry, source]) => {
+    const name = source.slice(2, -3);
+    return [entry, { types: `./types/plugins/runtime/${name}.d.ts`, import: `./${name}.mjs` }];
+  }));
+  for (const [entry, target] of Object.entries(exports)) {
     if (entry === ".") continue; // 根入口是 ./runtime 的别名。
     const main = join(source, entry + ".ts");
     const report = await compile(root, main, join(stage, target.import), main);
@@ -33,7 +37,8 @@ export async function packRuntime(directory: string) {
     }
   }
   const guides = manifest.files.filter(file => file.endsWith(".md"));
-  for (const file of ["package.json", "examples", ...guides]) {
+  await writeFile(join(stage, "package.json"), JSON.stringify({ ...manifest, exports }, null, 2) + "\n");
+  for (const file of ["examples", ...guides]) {
     await cp(join(source, file), join(stage, file), { recursive: true });
   }
   const archive = join(lab.path, "library.tgz");

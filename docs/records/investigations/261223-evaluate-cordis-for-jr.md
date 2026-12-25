@@ -33,13 +33,13 @@ DeepSeek Harness（DSH）把 Agent 循环、工具和模型分别装成插件。
 
 ### 更换服务时谁重接
 
-让消费者用 `inject: ["feed"]` 声明依赖。起初缺少 `feed`，再依次挂上、撤下 A 和 B，每次操作后发一次事件。两版都只收到 A、B 各一次，空窗期没有误收。相比之下，JR 的 [`createLifecycle`](../../../packages/runtime/lifecycle.ts) 会在装配时报告 `未绑定依赖：view -> feed`，便于及早发现固定依赖的配置错误。
+让消费者用 `inject: ["feed"]` 声明依赖。起初缺少 `feed`，再依次挂上、撤下 A 和 B，每次操作后发一次事件。两版都只收到 A、B 各一次，空窗期没有误收。相比之下，JR 的 [`createLifecycle`](../../../plugins/runtime/lifecycle.ts) 会在装配时报告 `未绑定依赖：view -> feed`，便于及早发现固定依赖的配置错误。
 
 也可以只让部分功能跟着服务启停。按 [DSH 设置插件的用法](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/settings/settings/README.md#use-this-package)，在父插件中用 `ctx.inject(["settings"], ...)` 注册子插件。DSH 版核心实验中先后接入并撤下两个设置服务。子插件启动和清理各两次，父插件只启动一次，五次业务事件全部收到。
 
 ### 卸载后旧调用何时完成
 
-让 DSH 版监听器调用同一 [JR 本地运行时](../../../packages/runtime/runtime.ts) 的 `count` 动作。A 发来 `hello` 后暂停动作，撤下 A，空窗期发送 `gap`，挂上 B 后发送 `abc`。两组都没有执行 `gap`。
+让 DSH 版监听器调用同一 [JR 本地运行时](../../../plugins/runtime/runtime.ts) 的 `count` 动作。A 发来 `hello` 后暂停动作，撤下 A，空窗期发送 `gap`，挂上 B 后发送 `abc`。两组都没有执行 `gap`。
 
 | 清理策略与放行时点 | 观察到的顺序 |
 | --- | --- |

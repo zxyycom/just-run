@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, join, sep } from "node:path";
 import { isInlineCommand } from "../cli/tree.ts";
-import { object, type Json } from "../../packages/runtime/core/model.ts";
+import { object, type Json } from "../runtime/core/model.ts";
 import { dataFiles } from "./data.ts";
 import { createExpansion } from "./expansion.ts";
 

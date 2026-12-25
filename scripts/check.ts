@@ -33,6 +33,7 @@ function main(): number {
     extends: join(root, "tsconfig.json"),
     compilerOptions: { typeRoots: [join(root, "node_modules/@types")] },
     exclude: [
+      join(root, "plugins/runtime/consumer"),
       ...["node_modules", "bower_components", "jspm_packages", ".local", "dist"].map(name => join(root, "**", name)),
       ...excluded.map(name => join(root, "plugins", name)),
     ],

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { absent } from "../paths/index.ts";
 import { execute, isHelp, success, type Terminal } from "../cli/command.ts";
 import { commandInvocation, invocation as active, launcher, quoteArg } from "../cli/invocation.ts";
 import { json } from "./terminal.ts";
@@ -8,7 +9,7 @@ import { authorCommand } from "../build/author.ts";
 import { dependencyCommands, discover } from "./project/discovery.ts";
 import { globalDefinition } from "../install/cache.ts";
 import { sameLocation } from "../install/release.ts";
-import { absent, home } from "../install/sources.ts";
+import { home } from "../install/sources.ts";
 import { findProject, hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
 import { commandTree, runProjectRequest, runStructuredCommand, type Entry } from "../project/loader.ts";
 

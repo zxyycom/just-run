@@ -1,11 +1,11 @@
 import { createExpansion, merge } from "./expansion.ts";
 import parseYaml from "../yaml.ts";
-import { asJson, nested, slotsOf } from "../../packages/runtime/core/bindings.ts";
-import { child, object, type Binding, type Json, type Schedule, type Task } from "../../packages/runtime/core/model.ts";
-import { readRelations, validateRelations } from "../../packages/runtime/scheduling/relations.ts";
-import { readSchedule } from "../../packages/runtime/scheduling/resource-policy.ts";
+import { asJson, nested, slotsOf } from "../runtime/core/bindings.ts";
+import { child, object, type Binding, type Json, type Schedule, type Task } from "../runtime/core/model.ts";
+import { readRelations, validateRelations } from "../runtime/scheduling/relations.ts";
+import { readSchedule } from "../runtime/scheduling/resource-policy.ts";
 
-export { readQuotas } from "../../packages/runtime/core/model.ts";
+export { readQuotas } from "../runtime/core/model.ts";
 
 // 解析请求和回执共同遵守的 JSON 键约束；大小和业务结构由各自的入口校验。
 export function parseJson(text: string): Json {

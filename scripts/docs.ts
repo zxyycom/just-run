@@ -1,11 +1,11 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
-import { isStringArray, object, type Context, type Json } from "../packages/runtime/core/model.ts";
+import { isStringArray, object, type Context, type Json } from "../plugins/runtime/core/model.ts";
 import type { ReviewResult } from "../plugins/document-review/review.ts";
 import type { Documentation } from "../plugins/declarations/documentation.ts";
 
 // build 可以是源码项目名；入口发现和页面检查都只排除生成物、外部依赖和本地状态。
-const projectTrees = "{benchmarks,clients,examples,packages,plugins}";
+const projectTrees = "{benchmarks,clients,examples,plugins}";
 const excluded = "!**/{.git,.local,node_modules,dist,target,vendor}/**";
 const markdown = "*.{[mM][dD],[mM][aA][rR][kK][dD][oO][wW][nN]}";
 export const documentationLinks = markdownLinkValidation({

@@ -7,9 +7,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { asJson } from "../../packages/runtime/core/bindings.ts";
+import { asJson } from "../../plugins/runtime/core/bindings.ts";
 import { connect, openClient } from "../../plugins/just-run/service/client.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../../plugins/runtime/core/model.ts";
 import { checkedOutput } from "./child-output.ts";
 import { listen as listenOnLoopback } from "../support/loopback.ts";
 

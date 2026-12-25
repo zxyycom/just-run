@@ -1,18 +1,17 @@
 import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { ArtifactChecks, checkDirectory, materializeArtifact, regularFile } from "./artifact-store.ts";
-import { checkSchemas, digest } from "../../packages/runtime/core/bindings.ts";
+import { absent, checkDirectory, regularFile } from "../paths/index.ts";
+import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
+import { checkSchemas, digest } from "../runtime/core/bindings.ts";
 import { checkName, moduleParts } from "../project/config.ts";
-import {
-  address, checkRuntime, commandName, document, exactVersion, isPackageRef, isProjectSource, locked, projectName,
-  manifestLocation, release, sameLocation, type NamedProject, type Pin, type Pins, type ProjectRef,
-} from "./release.ts";
-import { absent, home, namedRelease } from "./sources.ts";
+import { address, checkRuntime, commandName, document, exactVersion, locked, manifestLocation, release, sameLocation, type Pin, type Pins } from "./release.ts";
+import { isPackageRef, isProjectSource, projectName, type NamedProject, type ProjectRef } from "../project/references.ts";
+import { home, namedRelease } from "./sources.ts";
 import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
 import { projectState, readText, saveState } from "./state.ts";
 import { planPackage } from "../pnpm/install.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { object } from "../runtime/core/model.ts";
 import { withPnpm } from "../pnpm/pnpm.ts";
 import { candidateCommands, listProject } from "../project/loader.ts";
 import { inCurrentPath } from "./command-path.ts";
@@ -45,7 +44,7 @@ const windows = process.platform === "win32";
 
 async function launcher(name: string, target: Target) {
   const bin = join(home(), "bin");
-  await checkDirectory(bin);
+  await checkDirectory(bin, home());
   const file = join(bin, commandName(name) + (windows ? ".cmd" : ""));
   if ("entry" in target) {
     // 源码和包每次都由固定的 JR 入口重新分派，既不依赖 PATH 中的 global-jr，也不递归调用短命令。
@@ -155,7 +154,7 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
     || pin && (pin.sourceName || pin.name !== name || address(consumer, pin.source) !== prior)) {
     throw new Error(name + "：已绑定其他来源，请更换别名或先移除原绑定");
   }
-  await checkDirectory(base);
+  await checkDirectory(base, home());
   await mkdir(root, { recursive: true });
   await using temp = await mkdtempDisposable(join(root, ".install-"));
   // 暂存与最终清单到 root 层数相同，发布生成的相对依赖地址在移动后仍有效。
@@ -175,7 +174,7 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
   const source = join(dest, "jr.yaml");
   const staged = await directRelease(manifest);
   const next = { ...staged, source };
-  await checkDirectory(dest);
+  await checkDirectory(dest, home());
   if (await lstat(dest).catch(absent)) {
     await regularFile(source);
     const saved = await directRelease(source);
@@ -426,7 +425,7 @@ async function restore(
 async function previousCommands(file: string, pins: Pins, refs: Record<string, ProjectRef>) {
   const entries: Commands = new Map();
   const bin = join(home(), "bin");
-  await checkDirectory(bin);
+  await checkDirectory(bin, home());
   if (!await lstat(bin).catch(absent)) return entries;
   // 目录可能已失效，包升级也可能已删除命令。按原别名和完整启动器正文认领，绝不凭文件名删除。
   for (const item of await readdir(bin, { withFileTypes: true })) {
@@ -490,7 +489,7 @@ export async function manageProject(
   if ((command === "link" || command === "unlink") && projectFile !== undefined) {
     throw new Error(command + " 只作用于全局环境");
   }
-  await checkDirectory(home());
+  await checkDirectory(home(), home());
   if (command === "link" || command === "unlink") return manageLink(command, target, launcherEntry);
 
   const file = projectFile === undefined ? globalManifest() : resolve(projectFile);

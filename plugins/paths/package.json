@@ -1,0 +1,6 @@
+{
+  "name": "@just-run/paths",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts"
+}

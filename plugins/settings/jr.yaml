@@ -1,4 +1,5 @@
 name: jr-settings
+version: ./package.json#/version
 description: 按插件管理分层设置
 
 exports:

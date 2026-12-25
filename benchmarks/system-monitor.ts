@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { openHost } from "../plugins/just-run/service/host/host.ts";
-import { object, type Json } from "../packages/runtime/core/model.ts";
+import { object, type Json } from "../plugins/runtime/core/model.ts";
 import * as memory from "./support/monitor-memory.ts";
 
 const reads = 2;

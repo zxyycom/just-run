@@ -1,15 +1,17 @@
 // node tests/distribution/release-assets.integration.ts <附件目录> <精确版本>
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { hash } from "node:crypto";
 import { access, copyFile, mkdir, mkdtempDisposable, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { deliveryPath } from "../../plugins/delivery/archive.ts";
+import { verifyInstallation } from "../../plugins/delivery/managed.ts";
+import { fileSha256 } from "../../src/blobs.ts";
 import { readDocument } from "../../src/config.ts";
 import { readDescription } from "../../src/descriptions.ts";
 import { exactVersion, releaseMetadata } from "../../src/install-release.ts";
+import { object } from "../../src/model.ts";
 
 const [directory, version, ...extra] = process.argv.slice(2);
 assert(directory?.trim() && exactVersion(version) && extra.length === 0,
@@ -17,19 +19,20 @@ assert(directory?.trim() && exactVersion(version) && extra.length === 0,
 const assets = resolve(directory);
 const cli = "just-run.min.mjs";
 const zip = join(assets, `just-run-${version}.zip`);
-const standalone = join(assets, cli);
 const run = promisify(execFile);
-const digest = async (file: string) => hash("sha256", await readFile(file));
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-release-assets-"));
 const feed = join(lab.path, "feed");
 const installed = join(lab.path, "installed");
 const offline = join(lab.path, "offline");
-const env = { PATH: "", HOME: lab.path, USERPROFILE: lab.path, TMPDIR: lab.path, TMP: lab.path, TEMP: lab.path,
-  JR_HOME: join(lab.path, "home"), JR_INVOKED_AS: "global-jr" };
 
 async function node(entry: string, ...args: string[]) {
+  // 每次从空目录、空用户环境启动，不能借用上一次安装留下的绑定或缓存。
+  await using work = await mkdtempDisposable(join(lab.path, "run-"));
+  const cwd = work.path;
+  const env = { PATH: "", SystemRoot: process.env.SystemRoot, HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TMP: cwd, TEMP: cwd,
+    JR_HOME: join(cwd, "home"), JR_INVOKED_AS: "global-jr" };
   return (await run(process.execPath, ["--no-global-search-paths", entry, ...args], {
-    cwd: lab.path, env, timeout: 60_000, maxBuffer: 8 * 1024 * 1024,
+    cwd, env, timeout: 60_000, maxBuffer: 8 * 1024 * 1024,
   })).stdout;
 }
 
@@ -49,14 +52,18 @@ async function checkFeed() {
   const unzip = (args: string[]) => run("unzip", args, {
     cwd: lab.path, env: { PATH: process.env.PATH }, timeout: 60_000, maxBuffer: 8 * 1024 * 1024,
   });
-  const listing = (await unzip(["-Z", "-1", zip])).stdout.trimEnd().split("\n");
+  const listing = (await unzip(["-Z", "-1", zip])).stdout.replace(/\r?\n$/, "").split(/\r?\n/);
+  const seen = new Set<string>();
   for (const name of listing) {
     assert(name === "jr.yaml" || name.startsWith(version + "/") && deliveryPath(name.replace(/\/$/, "")), "ZIP 路径不符：" + name);
+    assert(!seen.has(name), "ZIP 重复条目：" + name);
+    seen.add(name);
   }
   await mkdir(feed);
   await unzip(["-q", zip, "-d", feed]);
   const index = await readDocument(source);
-  assert.partialDeepStrictEqual(index, { versions: { [version]: "./" + version + "/jr.yaml" } });
+  assert(object(index));
+  assert.deepEqual(index.versions, { [version]: "./" + version + "/jr.yaml" }, "发行索引必须只指向本批版本");
   const file = join(release, "jr.yaml");
   const { pin } = releaseMetadata(await readDocument(file), file);
   const { artifacts } = pin;
@@ -68,16 +75,23 @@ async function checkFeed() {
   assert.deepEqual(listing.filter(path => !path.endsWith("/")).sort(),
     ["jr.yaml", version + "/jr.yaml", ...files.map(path => version + "/" + path)].sort(), "ZIP 与发行清单的文件集合不符");
   for (const path of files) {
-    const sha256 = await digest(join(release, path));
+    const sha256 = await fileSha256(join(release, path));
     assert.deepEqual(artifacts[path], { url: "./" + path, sha256 }, path + "：版本清单地址或摘要不符");
     assert.deepEqual(root.artifacts[path], { url: "./" + version + "/" + path, sha256 }, path + "：顶层清单地址或摘要不符");
   }
   return { artifacts, files };
 }
 
+// 先试单文件和离线包，此时既未展开 ZIP，也没有可复用的发行源安装。
+const singleEntry = await isolated(cli, "single");
+assert.partialDeepStrictEqual(await readDescription(singleEntry, "global-jr", []), { project: "just-run", version });
+assert.match(await node(singleEntry, "--help"), /Just Run/);
+assert.match(await node(singleEntry, "skill"), /^name: just-run$/m);
+const singleArchive = await isolated("just-run.install.mjs", "package-only");
+await node(singleArchive, "--dir", offline);
+
 const { artifacts, files } = await checkFeed();
-assert.equal(await digest(standalone), artifacts[cli].sha256, "独立入口与发行源不一致");
-assert.partialDeepStrictEqual(await readDescription(standalone, "global-jr", []), { project: "just-run", version });
+assert.equal(await fileSha256(singleEntry), artifacts[cli].sha256, "独立入口与发行源不一致");
 
 // 两种安装必须交付同一批受管文件。另查必备资源，防止两者同步漏交。
 for (const path of ["README.md", "install.mjs", "packages/settings/index.mjs", "plugins/settings/index.mjs",
@@ -91,28 +105,29 @@ for (const [path, name] of [["plugins/events", "jr-events"], ["plugins/time", "j
 }
 
 async function checkInstallation(dir: string) {
-  const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
-  assert.deepEqual(manifest.identity, { kind: "jr", name: "just-run", version }, dir + " 安装身份不符");
-  assert.equal(manifest.platform, "any", dir + "：JR 候选须可跨平台安装");
-  assert.deepEqual(Object.keys(manifest.files).filter(path => manifest.files[path].type !== "directory").sort(), files,
-    dir + "：受管文件集合与发行源不符");
-  for (const path of files) {
+  const manifest = await readDocument(join(dir, "manifest.json"));
+  assert(object(manifest) && object(manifest.identity) && object(manifest.files), dir + " 安装清单格式不符");
+  const { identity, files: managed } = manifest;
+  assert.deepEqual(identity, { kind: "jr", name: "just-run", version }, dir + " 安装身份不符");
+  assert.partialDeepStrictEqual(manifest, { format: 2, platform: "any" }, dir + "：JR 候选须可跨平台安装");
+  const paths: string[] = [];
+  for (const [path, item] of Object.entries(managed)) {
+    assert(object(item), dir + "：受管条目无效 " + path);
+    if (item.type === "directory") continue;
+    paths.push(path);
+    assert(Object.hasOwn(artifacts, path), dir + "：发行源未声明 " + path);
     const expected = artifacts[path].sha256;
-    assert.equal(manifest.files[path].hash, expected, dir + "：" + path + " 受管摘要不符");
-    assert.equal(await digest(join(dir, path)), expected, dir + "：" + path + " 与发行源不一致");
+    assert.partialDeepStrictEqual(item, { type: "file", hash: expected }, dir + "：" + path + " 受管摘要不符");
+    assert.equal(await fileSha256(join(dir, path)), expected, dir + "：" + path + " 与发行源不一致");
   }
-  assert.match(await node(join(dir, cli), "settings", "--help"), /settings/);
-  return manifest;
+  assert.deepEqual(paths.sort(), files, dir + "：受管文件集合与发行源不符");
+  assert.match(await node(join(dir, cli), "settings", "--help"), /global-jr settings\b/);
+  return { ...manifest, identity, files: managed };
 }
 
-const singleEntry = await isolated(cli, "single");
-assert.match(await node(singleEntry, "--help"), /Just Run/);
-assert.match(await node(singleEntry, "skill"), /Just Run/);
 const installer = join(release, "install.mjs");
 await node(installer, "--source", source, "--dir", installed);
 const old = await checkInstallation(installed);
-const singleArchive = await isolated("just-run.install.mjs", "package-only");
-await node(singleArchive, "--dir", offline);
 await checkInstallation(offline);
 const probe = join(lab.path, "probe");
 await mkdir(probe);
@@ -127,9 +142,10 @@ const retired = join(installed, "retired.txt");
 const user = join(installed, "user.txt");
 old.identity.version = "0.0.0-synthetic";
 await writeFile(entry, "// synthetic old entry\n" + await readFile(entry, "utf8"));
-old.files[cli].hash = await digest(entry);
+assert(object(old.files[cli]));
+old.files[cli].hash = await fileSha256(entry);
 await writeFile(retired, "old managed file");
-old.files["retired.txt"] = { type: "file", hash: await digest(retired), mode: (await stat(retired)).mode & 0o777 };
+old.files["retired.txt"] = { type: "file", hash: await fileSha256(retired), mode: (await stat(retired)).mode & 0o777 };
 const before = JSON.stringify(old);
 await writeFile(manifestFile, before);
 await writeFile(user, "preserve user data");
@@ -138,8 +154,7 @@ await writeFile(join(release, cli), "damaged candidate");
 await assert.rejects(node(installer, "--source", source, "--dir", installed, "--upgrade"),
   { stderr: /just-run\.min\.mjs.*SHA-256.*摘要不符/ });
 assert.equal(await readFile(manifestFile, "utf8"), before);
-assert.equal(await digest(entry), old.files[cli].hash);
-assert.equal(await readFile(retired, "utf8"), "old managed file");
+assert.deepEqual(await verifyInstallation(installed), old.identity, "升级失败后旧版受管内容不完整");
 assert.equal(await readFile(user, "utf8"), "preserve user data");
 assert.match(await node(entry, "--help"), /Just Run/);
 

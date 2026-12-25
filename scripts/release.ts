@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtempDisposable, readdir, rename } from "node:fs/promises";
-import { dirname, join, parse, resolve } from "node:path";
+import { dirname, isAbsolute, join, parse, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { checkDirectory } from "../src/artifact-store.ts";
 import { authorCommand } from "../src/build.ts";
 import { exactVersion } from "../src/install-release.ts";
@@ -25,7 +26,9 @@ async function requireNewDirectory(path: string) {
 export async function prepareRelease(input: Json, ctx: Context) {
   if (!object(input)) throw new Error(usage);
   const source = await ctx.get(input.project);
-  if (!object(source) || typeof source.file !== "string" || !isStringArray(source.args)) throw new Error(usage);
+  if (!object(source) || typeof source.file !== "string" || !isAbsolute(source.file) || !isStringArray(source.args)) {
+    throw new Error("release：需要作者请求的项目清单绝对路径和参数数组");
+  }
   const project = dirname(source.file);
   const { args } = source;
   const [target, tag] = args;
@@ -34,7 +37,9 @@ export async function prepareRelease(input: Json, ctx: Context) {
     return ctx.call(input.version, { ...selection, version: releaseVersion(tag), write: true });
   }
   const check = target === "--check-version" && args.length === 1;
-  if (!check && (!target?.trim() || target.startsWith("-") || args.length > 2)) throw new Error(usage);
+  if (!check && (!target?.trim() || target.startsWith("-") || target.includes("\0") || args.length > 2)) {
+    throw new Error(usage);
+  }
   const result = await ctx.call(input.version, selection);
   if (!object(result)) throw new Error("builder.version：缺少项目版本");
   const version = releaseVersion(result.version);
@@ -63,16 +68,26 @@ async function candidate(input: Record<string, Json>, ctx: Context, project: str
   const installer = "just-run.install.mjs";
   await ctx.call(input.bundle, { target: "bundle", jr: dir, out: join(assets, installer) });
   await copyFile(join(dir, cli), join(assets, cli), constants.COPYFILE_EXCL);
+  // 只传查找工具和创建临时目录所需的环境，不继承用户的压缩选项和 Node 预加载。
+  const { PATH, SystemRoot, TMPDIR, TEMP, TMP } = process.env;
+  const env = { PATH, SystemRoot, TMPDIR, TEMP, TMP };
   execFileSync("zip", ["-qr", join(assets, zip), "jr.yaml", version], {
-    cwd: feed, stdio: ["ignore", 2, 2], env: { ...process.env, ZIPOPT: "" },
+    cwd: feed, env, stdio: ["ignore", 2, 2], timeout: 60_000,
   });
   const batch = { dir: assets, files: [zip, cli, installer] };
-  await ctx.call(input.checksums, batch);
+  const original = await ctx.call(input.checksums, batch);
+  const digests = object(original) && original.digests;
+  if (!object(digests) || batch.files.some(file => typeof digests[file] !== "string")) {
+    throw new Error("builder.checksums：缺少附件摘要");
+  }
   execFileSync(process.execPath, ["tests/distribution/release-assets.integration.ts", assets, version], {
-    cwd: project, stdio: ["ignore", 2, 2],
+    cwd: project, env, stdio: ["ignore", 2, 2],
   });
-  // 按验收前的清单复核原件，不能把验收期间的变动重新计入摘要。
-  await ctx.call(input.verify, { ...batch, verify: true });
+  // 复核磁盘清单之外，还要与验收前的摘要比对，防止附件和清单一起被换掉。
+  const verified = await ctx.call(input.verify, { ...batch, verify: true });
+  if (!object(verified) || !isDeepStrictEqual(verified.digests, digests)) {
+    throw new Error("发行附件摘要与验收前不符");
+  }
   const files = [...batch.files, "SHA256SUMS.txt"];
   const extra = (await readdir(assets)).filter(name => !files.includes(name));
   if (extra.length) throw new Error("发行目录包含未验收的附件：" + extra.join("、"));

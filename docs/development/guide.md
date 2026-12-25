@@ -15,19 +15,21 @@ cd just-run
 
 ```sh
 bun run setup:dev
+bun run just-run check
 bun run just-run --help
-bun run just-run run --help
 ```
 
-`setup:dev` 按锁恢复根包和[默认开发清单](../../scripts/dev-plugins.json)中的插件。
-清单按主线构建、测试和基准的需要选择项目，使用相对 `plugins/` 的完整目录名，如 `build`、`service`。
-用户安装的内容由[交付选择](../distribution/package.md#选择入口和内联库)决定。
+`setup:dev` 按锁恢复根包和[默认开发清单](../../scripts/dev-plugins.json)中的插件。清单服务于主线构建、测试和基准；用户安装的内容由[交付选择](../distribution/package.md#选择入口和内联库)决定。
 
-确认 `just-run --help` 列出 JR 命令，`run --help` 显示本地执行的参数。要用源码提供 `jr` 和 `global-jr`，按[临时使用两个命令](../installation/start.md#临时使用两个命令)设置会话函数，入口选 `./plugins/launcher/main.ts`。再按[笔记教程](../../README.md#试用笔记工具)试用命令和动作。
+`check` 应返回 `ok: true`，`entry` 指向本仓的[源码入口](../../plugins/launcher/main.ts)；`--help` 应列出 JR 命令。
+
+要换目录试源码，在仓库根按[临时使用两个命令](../installation/start.md#临时使用两个命令)定义会话函数，把第一行的 `just-run.min.mjs` 换成 `plugins/launcher/main.ts`。
+
+进入 `examples/command-tree/`，用 `jr notes --help` 看项目命令，用 `global-jr check` 核对入口仍指向本仓。
 
 ## 维护独立插件
 
-在主线环境上按 `plugins/` 下的目录名追加插件。先阅读受信源码中的开发脚本，例如：
+对[默认清单](../../scripts/dev-plugins.json)外的插件，在主线环境上按相对 `plugins/` 的目录名追加。先阅读受信源码中的开发脚本，例如：
 
 ```sh
 bun run setup:plugin extensions/system-one
@@ -38,9 +40,9 @@ bun run gate --plugin extensions/system-one
 
 System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要 tar。它为[源码工作区](../../plugins/extensions/system-one/pnpm-workspace.yaml)准备两项本地依赖：review 示例直接使用 Magpie，统计功能可选用 Metrics。消费项目按发布包声明的版本解析依赖。
 
-`gate --plugin` 在主线检查之外追加该插件的类型检查及目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。
+`gate --plugin` 在主线检查之外追加该插件的类型检查和目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。
 
-`gate --plugin` 和 `check --plugin` 都会在缺少必需依赖（包括必需的 peer 依赖）时返回非零，不会隐式安装；先运行 `setup:plugin` 再复跑。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)核对常规测试未覆盖的交付边界。
+`gate --plugin` 和 `check --plugin` 缺少必需依赖（含必需的 peer 依赖）时会失败，不会隐式安装。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)补验交付边界。
 
 ## 跨仓协作
 
@@ -48,7 +50,8 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 ## 选择检查
 
-日常运行 `bun run gate`。[门禁](../../scripts/gate.ts)总会检查 TypeScript、Markdown 本地链接和标题锚点，再按最近一次提交（`HEAD~1...HEAD`）、已暂存和未暂存的改动、未忽略的新文件选测。Git 无法提供可靠差异时，运行全部常规测试。
+日常用 `bun run gate` 检查类型、Markdown 本地链接和锚点。
+[门禁](../../scripts/gate.ts)按上次提交（`HEAD~1...HEAD`）、已暂存和未暂存的改动及未忽略的新文件选测。Git 差异不可靠时运行全部常规测试。
 
 核对输出中的 `passed` 和 `not selected`。选中的检查失败或不可用时，门禁返回非零。任务跨多个提交或还要检查其他调用方时，按[改动范围](#维护与复跑)补验：
 
@@ -92,14 +95,12 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 其他项目会直接仿写 JR 的 YAML。修改清单、构建请求或示例时，按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)在普通项目中试用。比如，声明新命令可参考[笔记项目](../../examples/command-tree/jr.yaml)；需要把原始参数交给下游时，再参考根入口的[参数转发](../../plugins/cli/inputs.md#转交原始参数)。
 
-[package.json](../../package.json) 管理 Node 依赖和开发脚本。修改 `jr` 命令时按以下步骤核对：
+从[根清单](../../jr.yaml)区分两类入口：
 
-1. 从[根清单](../../jr.yaml)的 `exports.cli` 找命令。`jr` 和 `global-jr` 共用 `$/defs/cli`。
-   `check`、`skill` 直接绑定；其他签名、帮助和动作由合并进来的项目维护。
-2. 用 `bun run just-run run --help` 核对本地执行签名，再用 `bun run just-run project inspect plugins/local/jr.yaml` 查看[展开的声明](../projects/create.md#读取展开后的清单)。
-3. 顶层 `commands` 选择[构建](../../requests/build.yaml)、[发行源](../../requests/publish.yaml)和[发行附件](../../requests/release.yaml)请求。
-   [文档审阅](../../requests/docs.yaml)、[依赖审阅](../../requests/boundaries.yaml)和[启动测量](../../requests/measure-startup.yaml)也由作者请求组合。
-   它们和普通请求共用 `plugins`，按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记默认排除的绑定。
+- **公开命令**：`exports.cli` 中的 `jr` 和 `global-jr` 共用 `$/defs/cli`。沿 `commands.$merge` 找到声明子命令的插件，在那里改签名、帮助和绑定。
+- **作者命令**：顶层 `commands` 选择[构建](../../requests/build.yaml)、[发行源](../../requests/publish.yaml)、[文档审阅](../../requests/docs.yaml)和[启动测量](../../requests/measure-startup.yaml)等请求。它们与普通请求共用 `plugins`，仅开发时需要的绑定按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记。
+
+以本地执行为例，在仓库根用 `bun run just-run run --help` 看参数，用 `bun run just-run project inspect plugins/local/jr.yaml` 查[展开的声明](../projects/create.md#读取展开后的清单)。
 
 ### 按职责定位实现
 
@@ -109,8 +110,8 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 - [动作契约](../../plugins/contracts/package.json)定义数据、绑定、命令签名和校验。[DSL](../../plugins/dsl/package.json)解析和展开请求。
 - [本地执行](../../plugins/local/jr.yaml)、[托管服务](../../plugins/service/jr.yaml)和 [Runtime](../../plugins/runtime/README.md)共用[执行层](../../plugins/execution/index.ts)。
   [调度适配](../../plugins/execution/scheduling/scheduler.ts)调用独立内核。
-- [JR 根清单](../../jr.yaml)组合各插件的命令。Launcher 提供 [check](../../plugins/launcher/check.ts)，[使用说明插件](../../skills/just-run/jr.yaml)提供 `skill`。
-  [源码入口](../../plugins/launcher/main.ts)交给 [Launcher](../../plugins/launcher/source.ts) 读取 `buildRuntime`，与独立制品共用[环境选择](../../plugins/launcher/start.ts)。
+- [源码启动器](../../plugins/launcher/source.ts)从宿主清单读取[启动参数](../distribution/standalone.md#运行时与启动参数)，与独立制品共用[环境选择](../../plugins/launcher/start.ts)。
+  Launcher 提供 [check](../../plugins/launcher/check.ts)，[使用说明插件](../../skills/just-run/jr.yaml)提供 `skill`。
 - [管理插件](../../plugins/manager/jr.yaml)选择[目标项目](../../plugins/manager/target.ts)，负责[命令分派](../../plugins/manager/dispatch.ts)和查询。
   [安装插件](../../plugins/install/install.ts)维护依赖与命令部署；安装作者目录时，管理插件提供[构建与本地发行](../../plugins/build/author.ts)。
   直接调用 `manageProject` 的宿主按需传入 `buildAuthor`、随版资源目录 `resources` 或[命令链接的启动入口](../installation/commands.md#管理独立命令)。
@@ -131,15 +132,15 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 要生成可直接试装的 ZIP 和离线包，见[本机复验候选](releasing.md#本机复验候选)。只需构建目录或本地发行源时，用下面的命令。
 
-按[源码运行说明](#从本仓运行)准备依赖，用 `bun run build` 构建到默认的 `dist/`。要保留现有输出，改用新目录：
+按[源码运行说明](#从本仓运行)准备依赖，用 `bun run build` 构建到默认的 `dist/`。要保留现有输出，改用新目录。第二步只在需要本地发行源时运行：
 
 ```sh
 bun run build ./jr-out
 bun run just-run publish ./jr-out ./jr-feed
 ```
 
-- 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独运行 JR 并读取内嵌 Skill。源码和独立文件都默认启动 `jr`；用 `JR_INVOKED_AS=global-jr` 选择全局入口。Windows 示例见[验证两个命令链接](build.md#验证两个命令链接)。
-- 需要完整发行版时，保留整个输出目录供第二步生成本地发行源。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。
+- 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独[运行 JR](../installation/start.md#运行-jr)并读取内嵌 Skill。Windows 示例见[验证两个命令链接](build.md#验证两个命令链接)。
+- 需要完整发行版时，保留整个输出目录。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。
 - [可选项目](../../plugins/README.md#可选项目)按各自说明接入。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)单独打包。
 
 ## 核对工作量与性能

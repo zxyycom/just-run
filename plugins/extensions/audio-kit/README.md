@@ -7,26 +7,30 @@
 | 两声是否分开，哪段频带变了？ | 起音间隔和 `levels[].bandPower` 的分带功率 | 短静音查 `silenceMs`；频带变化用 `spectrum` 取时频矩阵画声谱，再回听 |
 | 撞击声早了还是晚了？ | [单点用 `contactTime`，多点用 `contactTimes`](#jr-请求与对点) | 画共轴波形，回看原片或用 Video Kit 原速合封短片 |
 
-准备 JR、Python 3 和 ffprobe。回听、测量另需 FFmpeg（建议 7+），测量用 NumPy。Windows 默认 `python`，其他平台 `python3`。
+准备 Python 3 和 ffprobe。回听、测量另需 FFmpeg（建议 7+），测量用 NumPy。直接调用动作读取 YAML 文件另需 PyYAML。
 
-用 `global-jr settings set @just-run/audio-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/audio-kit` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+解释器依次取 `AUDIO_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他平台为 `python3`）。设置文件只读全局层和用户层。
 
-解释器依次取 `AUDIO_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
+当前项目已接入插件时，可在项目根写用户设置。将路径换成解释器绝对路径；全局接入时去掉 `--project .`，跨插件共用时把 `@just-run/audio-kit` 换成 `--shared`。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
+```sh
+global-jr settings set @just-run/audio-kit python "/opt/python/bin/python3" --scope user --project .
+```
 
 ## 命令
 
-在插件目录运行。PowerShell 示例用本地 `shot.mp4`，先查轨，再按需回听或测量：
+- **JR 源码**：按仓库 `docs/development/guide.md`「从本仓运行」准备依赖和两个命令，进入本插件目录。
+- **独立命令**：准备 Node.js，进入输出目录并保留 `audio.py`。把下文的 `jr audio` 换成 `node ./audio.mjs`。仍需上述 Python 和媒体工具。
+
+在当前目录准备本地 `shot.mp4`。用 PowerShell 查轨、回听或测量：
 
 ```powershell
 '{"file":"shot.mp4"}' | jr audio tracks -
 '{"file":"shot.mp4","track":0,"channel":0,"start":1.5,"end":2.5}' | jr audio clip -
 '{"file":"shot.mp4","channel":0,"loudness":true,"contactTimes":[1,2],"toleranceMs":100}' | jr audio measure -
-jr audio measure measure.yaml
 ```
 
-`measure.yaml` 示例：
+也可将以下内容保存为 `measure.yaml`，执行 `jr audio measure measure.yaml`：
 
 ```yaml
 file: shot.mp4
@@ -46,8 +50,12 @@ bands: [[100, 500], [500, 2000]]
 
 ## 选择、计量与回听
 
-- `tracks` 只需 `file`，列出编码、声道数、布局、采样率和 `trackStart`（相对原片零点的秒数，流未声明时为 `null`）。用 `track` 选一条音轨（从 0 起，默认 0），区别于全局 `streamIndex`。`channel` 也从 0 起；不传则分别测量全部声道，或保留全声道回听。
-- `start` 默认 0，`end` 默认到音轨结束，按原片秒数截取 `[start,end)`。原片零点见 `origin`（容器起点，能匹配时用流起始 PTS 补足精度）。保留音轨偏移，不补造静音。`requested` 为请求窗，`start/end` 是实际样点范围。时刻按解码 PCM 的 PTS 定位，时戳断裂超过时间基容差会报错。
+- `tracks` 只需 `file`，列出编码、声道数、布局、采样率和 `trackStart`（相对原片零点的秒数，流未声明时为 `null`）。
+  用 `track` 选一条音轨（从 0 起，默认 0），区别于全局 `streamIndex`。
+  `channel` 也从 0 起；不传则分别测量全部声道，或保留全声道回听。
+- `start` 默认 0，`end` 默认到音轨结束，按原片秒数截取 `[start,end)`。原片零点见 `origin`（容器起点，能匹配时用流起始 PTS 补足精度）。
+- 回执的 `requested` 是请求窗，`start/end` 是实际样点范围。保留音轨偏移，不补造静音。
+  时刻按解码 PCM 的 PTS 定位，时戳断裂超过时间基容差会报错。
 - `clip` 返回原采样率 16 位 PCM WAV 的 `file`；回听时间加 `start` 即原片秒数。`measure` 用浮点 PCM 计量，不从回听副本计算。
 - `channels` 每项保留原声道编号。`peak`、`rms` 是满刻度归一化样本峰值和均方根，`peakDbFS`、`rmsDbFS` 是对应 dBFS（零值为 `null`，不是 0 dBFS）。不代表 LUFS、真峰值或听感。
 - `levels` 分窗给 `time`、`end`（原片秒）与上述指标，窗长 `windowMs` 默认 40，步长 `hopMs` 默认 20。末尾不完整窗只算电平。`analysis` 记录按采样率折算的实际窗长、步长及静音时长（样点）。
@@ -60,7 +68,8 @@ bands: [[100, 500], [500, 2000]]
 
 `loudness: true` 按声道复用实际测量窗内的浮点样点，不含检测起音的窗前样点。在 `channels` 中按原声道编号 `channel` 找结果，数组下标只表示返回顺序。
 
-- `channels[i].loudness` 下的 `integratedLufs` 和 `truePeakDbTP` 分别取 FFmpeg `loudnorm` 的输入综合响度（LUFS）和输入真峰值（dBTP）。每个选中声道单独按单声道测量，不代表节目混合响度。静音、时长不足等造成的非有限读数为 `null`；滤镜不可用会报错。
+- `channels[i].loudness` 下的 `integratedLufs` 和 `truePeakDbTP` 分别取 FFmpeg `loudnorm` 的输入综合响度（LUFS）和输入真峰值（dBTP）。
+  每个选中声道单独按单声道测量，不代表节目混合响度。静音、时长不足等造成的非有限读数为 `null`；滤镜不可用会报错。
 - `channels[i].clipping` 记录各声道接近或超过满刻度的情况：
   - `sampleCount` 统计绝对值至少达到 `threshold`（32767/32768，含 16 位 PCM 正满刻度）的样点。`ratio` 为它们占该声道窗内样点的比例。
   - `firstTime` 为首次达到的原片秒数（无则为 `null`）。`overCount` 只数绝对值严格大于 1 的样点。
@@ -81,17 +90,20 @@ bands: [[100, 500], [500, 2000]]
 
 ## JR 请求与对点
 
-单点读 `sync`，多点读 `syncs` 或 `syncsFile`。顶层结果对应首个返回声道，逐声道判断时读 `channels[i]` 下的同名字段。使用方可在 `jr.yaml` 绑定 `plugins: {audio: ../audio-kit/jr.yaml}`。
+单点读 `sync`，多点读 `syncs` 或 `syncsFile`。顶层结果对应首个返回声道，逐声道判断时读 `channels[i]` 下的同名字段。
+使用方可在 `jr.yaml` 绑定 `plugins: {audio: ../audio-kit/jr.yaml}`。
 
 ### 已知一个触点
 
-在[测量请求](#命令)中填 `contactTime`（原片秒数）。`channels[i].sync` 取该声道测量窗内距触点最近的起音。`deltaMs = (onsetTime − contactTime) × 1000`，正值表示声晚。触点 2.000 s、声音 2.080 s 即 +80 ms。
+在[测量请求](#命令)中填 `contactTime`（原片秒数）。`channels[i].sync` 取该声道测量窗内距触点最近的起音。
+`deltaMs = (onsetTime − contactTime) × 1000`，正值表示声晚。触点 2.000 s、声音 2.080 s 即 +80 ms。
 
 无触点时列首个起音。缺触点、缺起音或源片没有音轨时列 `sync.missing`，时差留 `null`。无音轨时 `channels` 为空；有轨但选错轨号或采样窗为空则报错。
 
 ### 核对多个触点
 
-改传 `contactTimes`（1–256 个原片秒数，与 `contactTime`、`contact` 互斥）。`toleranceMs` 只用于多触点，默认 100，即比较前后各 100 ms，包含边界；0 只取同时起音。请把触点前后的搜索范围包含在测量窗内，窗外声音不参与。
+改传 `contactTimes`（1–256 个原片秒数，与 `contactTime`、`contact` 互斥）。
+`toleranceMs` 只用于多触点，默认 100，即比较前后各 100 ms，包含边界；0 只取同时起音。请把触点前后的搜索范围包含在测量窗内，窗外声音不参与。
 
 在已绑定 `audio` 的 Node 运行时，按返回形式取完整结果：
 
@@ -116,7 +128,8 @@ for (const row of rows) console.log(row.contactTime, row.status, row.candidates)
 
 `contact` 接收同一源片的取帧结果对象，读取 `source` 和唯一一项 `images[0].time`。有 `receiptFile` 时先读 JSON；核对邻帧需另取一批。
 
-下例另行绑定 `video`，在 JR 请求中现场取帧。存为 `sync.yaml`，用 `global-jr preview sync.yaml` 预检，`global-jr run sync.yaml` 执行，读首项 `result.sync`。触点由调用者选定，以实际呈现时点而非请求秒数计算。
+下例另行绑定 `video`，在 JR 请求中现场取帧。
+存为 `sync.yaml`，用 `global-jr preview sync.yaml` 预检，`global-jr run sync.yaml` 执行，读首项 `result.sync`。触点由调用者选定，以实际呈现时点而非请求秒数计算。
 
 ```yaml
 run:
@@ -133,7 +146,8 @@ run:
 
 已有 `spectrumFile` 可直接作为 Plot Kit 的 `data` 重绘。
 
-需要同时测量和绘图时绑定 `audio` 和 `plot`，用下例从 `result.data` 复用测量结果。绘图 `status` 为 `saved` 时读 `image`；为 `partial` 时读 `error` 和 `data`，例如无音轨时 `data.channels` 为空。
+需要同时测量和绘图时绑定 `audio` 和 `plot`，用下例从 `result.data` 复用测量结果。
+绘图 `status` 为 `saved` 时读 `image`；为 `partial` 时读 `error` 和 `data`，例如无音轨时 `data.channels` 为空。
 
 ```yaml
 run:
@@ -146,7 +160,12 @@ run:
 
 ## 单独交付与验证
 
-在插件源码目录执行 `node --test tests/*.test.mjs`。JR 源码版 `node ../../../plugins/launcher/main.ts audio --help` 等同 `jr audio --help`，仅执行管理命令时设 `JR_INVOKED_AS=global-jr`。
+在 JR 仓库的插件源码目录用 `node --test tests/audio.test.mjs` 验证。交付时准备 Bun，选择新的输出路径：
 
-- `global-jr pack ../audio-kit.tgz`：生成插件包；使用方执行 `global-jr add ../audio-kit.tgz --project .`。
-- `global-jr build ../audio-mini`：保留输出目录中的 `audio.py`，直接运行 `node ../audio-mini/audio.mjs measure measure.yaml`。两种交付均需上述本机依赖。
+- **给其他项目组合**：另备 pnpm 11.9.0 和 tar。执行 `global-jr pack ../audio-kit.tgz`，将包放在使用方项目旁。
+  使用方在项目根运行 `global-jr add ../audio-kit.tgz --project .`。
+- **直接用 Node 运行**：执行 `global-jr build ../audio-mini`，用上面的 `measure.yaml` 试跑：
+
+  ```sh
+  node ../audio-mini/audio.mjs measure measure.yaml
+  ```

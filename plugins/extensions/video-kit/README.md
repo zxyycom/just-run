@@ -6,17 +6,22 @@
 | 停住的是哪一侧、是否折返？ | 缩短时间窗，逐帧或用 `neighbors` 补前后帧 | 位移方向与幅值分开读；可用 Plot Kit 画分区曲线或向量 |
 | 声音早了还是晚了？ | 找到触点帧的 `time`，用 Audio Kit 比对起音 | 用 `clip` 合封原速短片核对，不能从稀疏抽样推断连续动作 |
 
-准备 JR、Python 3、FFmpeg 与 ffprobe（建议 FFmpeg 7+，在 PATH）。Windows 默认 `python`，其他平台 `python3`。
+准备 Python 3、FFmpeg 与 ffprobe（建议 FFmpeg 7+，在 PATH）。直接调用动作读取 YAML 文件另需 PyYAML。
 
-用 `global-jr settings set @just-run/video-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/video-kit` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+解释器依次取 `VIDEO_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他平台为 `python3`）。设置文件只读全局层和用户层。
 
-解释器依次取 `VIDEO_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
+当前项目已接入插件时，可在项目根写用户设置。将路径换成解释器绝对路径；全局接入时去掉 `--project .`，跨插件共用时把 `@just-run/video-kit` 换成 `--shared`。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
+```sh
+global-jr settings set @just-run/video-kit python "/opt/python/bin/python3" --scope user --project .
+```
 
 ## 命令
 
-在本项目目录中运行；先准备本地短片 `shot.mp4`。PowerShell 示例：
+- **JR 源码**：按仓库 `docs/development/guide.md`「从本仓运行」准备依赖和两个命令，进入本插件目录。
+- **独立命令**：准备 Node.js，进入输出目录并保留 `video.py`。把下文的 `jr video` 换成 `node ./video.mjs`。仍需上述 Python 和媒体工具。
+
+在当前目录准备本地短片 `shot.mp4`。PowerShell 示例：
 
 ```powershell
 jr video --help
@@ -70,10 +75,12 @@ outDir: frames-a
 | `indices: [12, 15]` | 按从 0 开始的显示序号选帧，不与时窗、`times` 混用 |
 | `neighbors: 1` | 每个命中前后各补一帧，可超出请求时窗，在片头片尾截断。单次最多 256 个请求点，含邻帧最多 256 张，过长请分段 |
 
-时间戳缺失或非严格递增时取帧失败。成功后 `receiptFile` 指向输出目录的 `receipt.json`，保存取帧结果及选帧参数 `request`。保留此文件和原帧，可按 `source`、`streamIndex`、`origin` 和 `timeBase` 回查源片。
+时间戳缺失或非严格递增时取帧失败。成功后 `receiptFile` 指向输出目录的 `receipt.json`，保存取帧结果及选帧参数 `request`。
+保留此文件和原帧，可按 `source`、`streamIndex`、`origin` 和 `timeBase` 回查源片。
 
 - **查请求命中**：`mappings` 按请求顺序列 `{requested,index,id,time}`，不含补出的邻帧。`requested` 是请求秒数，按序号或逐帧时直接记该帧时间。`time` 才是实际呈现起点。
-- **算相邻帧对**：`images` 按呈现顺序列 `{file,id,time}`，含邻帧。`id` 如 `v0-f25` 对应源片显示序号 25。多次命中同一帧只写一张图，不同帧即使像素相同也分开保留。`intervals[i]` 是 `images[i]` 到下一张的实际秒差。
+- **算相邻帧对**：`images` 按呈现顺序列 `{file,id,time}`，含邻帧。`id` 如 `v0-f25` 对应源片显示序号 25。
+  多次命中同一帧只写一张图，不同帧即使像素相同也分开保留。`intervals[i]` 是 `images[i]` 到下一张的实际秒差。
 
 ### 凭回执补帧
 
@@ -102,7 +109,8 @@ if (events.length) {
 
 ## 原速回看
 
-`clip` 必填 `end`，`start` 默认 0。按 `[start,end)` 转为 MKV（FFV1 视频、16 位 PCM 音频）。默认带第一条音轨（如有）；`audioTrack` 从 0 选轨，`null` 只保留视频。两轨使用相同偏移，保留延迟。
+`clip` 必填 `end`，`start` 默认 0。按 `[start,end)` 转为 MKV（FFV1 视频、16 位 PCM 音频）。
+默认带第一条音轨（如有）；`audioTrack` 从 0 选轨，`null` 只保留视频。两轨使用相同偏移，保留延迟。
 
 查 `firstVideoTime`、`firstAudioTime`（无音频为 `null`）和 `sourceAtZero`：从短片开头播放的秒数加 `sourceAtZero` 即对应原片秒数，受 MKV 毫秒时间基限制。
 
@@ -130,7 +138,12 @@ console.log(flow.upstreamReceiptFile);
 
 ## 单独交付与验证
 
-在插件源码目录执行 `node --test tests/*.test.mjs`。使用 JR 源码入口时，`node ../../../plugins/launcher/main.ts video --help` 对应 `jr video --help`；仅运行管理命令时设 `JR_INVOKED_AS=global-jr`。
+在 JR 仓库的插件源码目录用 `node --test tests/video.test.mjs` 验证。交付时准备 Bun，选择新的输出路径：
 
-- `global-jr pack ../video-kit.tgz`：生成可组合插件包，使用方在自己的项目执行 `global-jr add ../video-kit.tgz --project .`。
-- `global-jr build ../video-mini`：保留输出目录中配套的 `video.py`，直接运行 `node ../video-mini/video.mjs frames frames.yaml`。两种交付均需上述本机媒体工具。
+- **给其他项目组合**：另备 pnpm 11.9.0 和 tar。执行 `global-jr pack ../video-kit.tgz`，将包放在使用方项目旁。
+  使用方在项目根运行 `global-jr add ../video-kit.tgz --project .`。
+- **直接用 Node 运行**：执行 `global-jr build ../video-mini`，用上面的 `frames.yaml` 试跑：
+
+  ```sh
+  node ../video-mini/video.mjs frames frames.yaml
+  ```

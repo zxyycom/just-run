@@ -14,12 +14,16 @@ JR 用 `jr.yaml` 把函数、程序或请求公开为工具。**命令**面向�
 
 ## 选对项目和入口
 
-先确认目录和清单可信。已装命令时运行 `global-jr check`，核对 `ok: true` 和入口路径 `entry`。本文使用发行版默认命令，若全局环境已定制，先查 `global-jr --help`。
+先确认目录和清单可信。用 `global-jr check` 核对 `ok: true` 和入口路径 `entry`。下文用发行版默认命令，定制过全局环境时先查 `global-jr --help`。
 
-- `jr` 从工作目录向上找最近的 `jr.yaml`，找不到项目才用全局环境。项目指定了 `defaultCli` 就直接写子命令，否则先写导出的命令名。缺命令时不会改查全局。
-- `global-jr` 始终选全局命令。**命令来自全局，不等于动作来自全局**：`global-jr preview` 和 `global-jr run` 默认仍从最近项目找动作。
+- `jr` 从工作目录向上找最近的 `jr.yaml`。项目有 `defaultCli` 时直接写子命令，否则先写导出的命令名。找不到项目才用全局环境，项目缺命令不回退。
+- `global-jr` 选全局命令。**操作目标取决于命令**：`preview` 和 `run` 默认用最近项目的动作；管理依赖时省略 `--project .` 会改全局环境。
 
-只有 `just-run.min.mjs` 时，准备 Node.js 24.18+。在文件所在目录新开临时会话，用绝对路径固定入口，切换项目后仍可调用。在 Bash 中执行：
+`global-jr skill` 输出本版原文。若 `check` 返回 `readme`，下文随版路径从该文件所在目录查。临时命令的完整设置见 `docs/installation/start.md`。
+
+### 只有单文件时
+
+准备 Node.js 24.18+，在受信的 `just-run.min.mjs` 所在目录新开临时会话。用绝对路径固定入口，切换项目后仍可调用。Bash：
 
 ```bash
 jrEntry="$PWD/just-run.min.mjs"
@@ -28,15 +32,17 @@ global-jr() { JR_INVOKED_AS=global-jr node "$jrEntry" "$@"; }
 global-jr check
 ```
 
-在 PowerShell 临时会话中，先用 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path` 固定入口。
+PowerShell 在临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path`，以下用 `node $jrEntry` 代替命令名。
 
-下文两个命令都改用 `node $jrEntry`，其余参数照写。代替 `global-jr` 前设 `$env:JR_INVOKED_AS = 'global-jr'`，先试 `node $jrEntry check`。代替 `jr` 前改设为 `'jr'`。
+先设 `$env:JR_INVOKED_AS = 'global-jr'`，试 `node $jrEntry check`。每次切换入口，把变量改为对应的 `'jr'` 或 `'global-jr'`。
 
-`global-jr skill` 输出本版原文。若 `check` 返回 `readme`，下文随版路径从该文件所在目录查。只有单文件时，基础示例可直接照做；其他命令逐级加 `--help`，需要示例目录、客户端或部署规范时取同版完整发行版。
+单文件可以[从零试跑](#写一个临时插件)。其他命令逐级加 `--help`；示例目录、客户端和部署规范需取同版完整发行版。
 
 ### 查动作和命令来源
 
-在项目根运行 `global-jr plugin list --project .`，子目录中把 `.` 换成项目根。查全局则去掉 `--project .`。只读展开的清单用 `global-jr project inspect`。
+在项目根用 `global-jr project inspect ./jr.yaml` 读展开的清单，用 `global-jr plugin list --project .` 列入口。
+
+子目录中把 `.` 换成项目根。`plugin` 和 `project` 的 `list`、`info` 省略 `--project .` 查全局。
 
 全局管理命令优先。工具与管理命令重名时，先用 `global-jr project list` 核对别名，再用 `global-jr project run <依赖别名> <命令名> [参数...]`。
 
@@ -49,7 +55,7 @@ global-jr check
 | 依赖 | `global-jr project list --project .` 查别名，再用 `global-jr plugin info route --alias lib --project .` 查原名 | 调用写 `$lib.route`，嵌套调用同一依赖也加前缀 |
 | 独立命令树 | `global-jr plugin info notes --artifact ./out/notes.mjs --path "title format"` | 用原名查，按 `resourceRoot` 找资源。Node 启动共享制品时按 `location.invokedAs` 设 `JR_INVOKED_AS` |
 
-确认可信后，用 `jr notes title format --help` 看参数，`--help=cli` 看示例。查询范围和字段见随版 `docs/plugins/query.md`。
+确认可信后，用 `jr notes title format --help` 看参数，`jr notes title format --help=cli` 看命令行示例。查询范围和字段见随版 `docs/plugins/query.md`。
 
 缺工具时查随版 `plugins/README.md`。用 `global-jr settings list --project .` 查设置标识，按 `plugins/settings/README.md` 核对来源和作用域。
 
@@ -67,11 +73,10 @@ global-jr check
 
 **请求文件不决定动作来源**。在 A 中运行 `global-jr run ../B/count.yaml` 用 A 的动作；要用 B 的动作，写 `global-jr run --project ../B ../B/count.yaml`。
 
-请求路径相对工作目录，模块路径相对声明文件。
+请求路径相对工作目录，模块路径相对声明文件。选项放在文件名或动作名前。
 
-选项放在文件名或动作名前。`--project 目录` 只查该目录，`--global` 选 `JR_HOME/jr.yaml`，`--config local.yaml` 直接绑定模块；三者最多选一项。
-
-`--version 别名@版本` 临时切换已安装的发行依赖。直接配置不用项目部署、`--version` 或 `--submit`。
+- `--project 目录` 只查该目录的 `jr.yaml`，`--global` 查 `JR_HOME/jr.yaml`，`--config local.yaml` 直接绑定模块。三者最多选一项。
+- `--version 别名@版本` 临时切换已安装的发行依赖。直接配置不用项目部署、`--version` 或 `--submit`。
 
 ## 写一个临时插件
 
@@ -211,11 +216,14 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 ## 缺少依赖或需要交付时
 
-先核对来源、联网、写入和执行授权。依赖管理在使用方根目录加 `--project .`，否则管理全局环境；用 `global-jr project list --project .` 核对别名。
+先核对来源、联网、写入和执行授权。在使用方根目录执行：
 
-已有声明用 `global-jr install --project .` 恢复；联调用 `global-jr add ../tools --project .`。路径写明 `./` 或 `../`，裸名可能访问包源。
+- 恢复现有声明用 `global-jr install --project .`。**`global-jr install .` 会构建并在本机发布当前作者项目**。
+- 接入本地工具用 `global-jr add ../tools --project .`，再用 `global-jr project list --project .` 核对别名。路径写明 `./` 或 `../`，裸名可能访问包源。
 
 锁校验、工具依赖及发行源接入见随版 `docs/installation/dependencies.md` 和 `docs/installation/start.md`。
+
+### 从作者项目交付
 
 交付前在受信作者项目核对 `jr.yaml` 的 `commands`、输出目录和写入许可；构建可能执行代码。
 
@@ -227,7 +235,7 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 Node.js 24.18+ ESM 项目可另装配套 `@just-run/runtime`。受信清单用 `@just-run/runtime/project` 的 `openProject("./jr.yaml")`；用后关闭实例。
 
-应用内调用和实例管理见随版 `packages/runtime/README.md`、`packages/runtime/lifecycle.md`；源码中对应目录为 `plugins/runtime/`。
+应用内调用和实例管理见完整发行版 `packages/runtime/README.md`、`packages/runtime/lifecycle.md`。
 
 用 `@just-run/runtime/service` 的 `connectService` 连接；具名实例可能按配置启动。保存目标和唯一 `id`，用 `call` 等结果或 `submit` 取回执；中断后在原服务 `query(id)` 查原号。
 
@@ -237,14 +245,16 @@ Python、Rust 客户端及身份、令牌要求见 `docs/service/clients.md`。
 
 通常本地运行即可；需要关窗续查或共享调度时才考虑服务。先确认服务受信且操作获授权；同一服务的用户可能查询和控制彼此的批次。已绑定的动作若服务不可用，先停下核对原因，勿退回本地重跑。
 
-- 单个已绑定的 `run`：用 `global-jr run --submit --id order-1 count.yaml` 取回执，不能带 `variants`、`tasks` 或 `schedule`。
-- 整批：用 `global-jr batch submit`，请求须使用服务开放的动作名。
+- **单个已绑定服务的动作**：用 `global-jr run --submit --id order-1 order.yaml` 取回执。请求只含单个 `run`，不能带 `variants`、`tasks` 或 `schedule`。上面的临时插件只有本地实现。
+- **整批**：用 `global-jr batch submit --instance studio --connect-only --id order-1 jobs.yaml` 提交请求文件，须使用服务开放的动作名。
+
+把 `studio`、`order-1` 和文件名换成获准的实例、未用过的提交号和实际请求文件。
 
 跨进程传 JSON 值；嵌套调用或回调须整体部署组合。接管后退出客户端不会取消任务。选择目标与部署见随版 `docs/execution/overview.md`。
 
 ### 按原号查结果
 
-提交新工作前核对目标、权限和输入，保存目标及未用过的提交号。附件须核对展开路径和用途，获准才加 `--inputs`；令牌只发给受信目标。已有提交号时直接查原服务，不另投。
+提交前保存目标、提交号和输入。附件须核对展开路径和用途，获准才加 `--inputs`；令牌只发给受信目标。提交中断时直接查原服务。
 
 以下将 `studio` 和 `order-1` 换成原配置名和提交号，每次携带原连接及凭据选项：
 
@@ -271,22 +281,12 @@ schedule:
 
 预览可核对 `dependsOn`；执行须由提供相同动作的服务整批接管。`observes` 改为等待确认结束，详见随版 `docs/execution/scheduling.md`。
 
-### 暂停、停止或重跑
+### 控制和维护服务
 
-先获授权并核对原单和副作用。整批停止也会阻止尚未启动的清理项，查到 `cancelled` 才确认取消。重跑可能再次外发。
+先核对授权、原单和副作用，缺少同版规范时先取完整资料。整批停止会阻止尚未启动的清理项，查到 `cancelled` 才确认取消。重跑可能再次外发。
 
-跨批控制须保存操作号，回包丢失时按原号查。见随版 `docs/hosting/batches.md` 和 `docs/hosting/executions.md`。
-
-## 协调资源
-
-共享池和动作占用见随版 `docs/hosting/limits.md`、`docs/plugins/usage.md`。外部工作受理不明时保存身份和意图，按原号核对；缓存不能代替持久回执。
-
-## 管理实例与额度
-
-部署、换版、改序和恢复先核对目标、授权和回退办法；只查现有实例时加 `--connect-only`。身份不符、认证失败或超时时停止，不另起服务。缺少同版规范时先取完整资料。
-
-实例见 `docs/service/instances.md`，管理见 `docs/hosting/management.md`，升级或回退见 `docs/hosting/recovery.md`。
-
-## 接入项目与订阅事件
-
-接入会加载实现并可能立即触发规则。先核对服务、来源、请求正文和授权，按随版 `docs/service/attachments.md` 预览并批准；订阅与上报见 `docs/hosting/events.md`。
+- **跨批控制**：保存操作号，回包丢失时按原号查。见 `docs/hosting/batches.md` 和 `docs/hosting/executions.md`。
+- **共享资源**：按 `docs/hosting/limits.md` 和 `docs/plugins/usage.md` 核对资源池和动作占用。外部受理不明时保存身份和意图，按原号核对；缓存不能代替持久回执。
+- **实例管理**：只查现有实例时加 `--connect-only`。身份不符、认证失败或超时时停止，不另起服务。部署、换版、改序和恢复先核对目标与回退办法。
+  见 `docs/service/instances.md`、`docs/hosting/management.md` 和 `docs/hosting/recovery.md`。
+- **项目与事件**：接入会加载实现并可能立即触发规则。先核对服务、来源、请求正文和授权。按 `docs/service/attachments.md` 预览并批准，订阅与上报见 `docs/hosting/events.md`。

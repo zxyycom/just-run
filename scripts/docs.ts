@@ -4,15 +4,19 @@ import { isStringArray, object, type Context, type Json } from "../packages/runt
 import type { ReviewResult } from "../plugins/document-review/review.ts";
 import type { Documentation } from "../plugins/declarations/documentation.ts";
 
-// 使用磁盘上的工作树，沿用 Vibe Check 对 dist、node_modules、vendor 等目录的排除。
+// build 可以是源码项目名；入口发现和页面检查都只排除生成物、外部依赖和本地状态。
+const projectTrees = "{benchmarks,clients,examples,packages,plugins}";
+const excluded = "!**/{.git,.local,node_modules,dist,target,vendor}/**";
 const markdown = "*.{[mM][dD],[mM][aA][rR][kK][dD][oO][wW][nN]}";
 export const documentationLinks = markdownLinkValidation({
   files: {
+    useDefaultExcludes: false,
     patterns: [
       markdown,
-      "{docs,clients,examples,packages,plugins,skills/just-run,changes}/**/" + markdown,
+      projectTrees + "/**/" + markdown,
+      "{docs,skills/just-run,changes}/**/" + markdown,
       ".agents/skills/performance-optimization/**/" + markdown,
-      "!**/.local/**",
+      excluded,
     ],
   },
   findingPolicy: "blocking",
@@ -81,11 +85,9 @@ export async function run(input: Json, ctx: Context) {
   if (prefix === ".." || prefix.startsWith("../") || isAbsolute(prefix)) throw new Error("项目不在仓库审阅范围：" + manifest);
   const pages = files.filter(file => !managed.test(file) && (!prefix || file.startsWith(prefix + "/")))
     .map(file => join(projectRoot, file));
-  const manifests = manifest ? [manifest] : [
-    command.file,
-    ...collectProjectFiles({ projectRoot, selection: { patterns: ["plugins/**/jr.yaml", "!**/.local/**"] } })
-      .map(file => join(projectRoot, file)),
-  ];
+  const manifests = manifest ? [manifest] : collectProjectFiles({
+    projectRoot, selection: { patterns: ["jr.yaml", projectTrees + "/**/jr.yaml", excluded], useDefaultExcludes: false },
+  }).map(file => join(projectRoot, file));
   const docs = await ctx.call(input.describe, { files: manifests }) as Documentation[];
   if (!Array.isArray(docs) || docs.length !== manifests.length) throw new Error("项目清单与阅读入口数量不一致");
   const roots = manifest ? [] : entries.map(file => join(projectRoot, file));

@@ -99,6 +99,27 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
   assert.deepEqual(JSON.parse(result), [{ id: "default", result: "苹果" }]);
 });
 
+test("开发发行绑定按选择快照，不改写源锁", async t => {
+  const { app, file, put } = await fixture(t);
+  const root = JSON.parse(await readFile(app, "utf8"));
+  root.plugins.dict = { module: root.plugins.dict, dev: true };
+  await writeFile(app, JSON.stringify(root));
+  const lock = await readFile(file("app/jr.lock"), "utf8");
+  const source = "export default () => 0;\n";
+  const entry = { sha256: hash("sha256", source) };
+  await put("jr/build.json", { files: { "just-run.min.mjs": entry }, resources: { "install.mjs": entry, "app-start.mjs": entry } });
+  for (const name of ["just-run.min.mjs", "install.mjs", "app-start.mjs"]) await put("jr/" + name, source);
+  await mkdir(file("excluded"));
+  await collectBundle(file("excluded"), { project: file("app"), jr: file("jr") });
+  assert.equal((await readProjectDefinition(file("excluded/project/jr.yaml"))).plugins.dict, undefined);
+  await assert.rejects(readFile(file("excluded/project/.jr-releases/" + hash("sha256", "dict") + "/jr.yaml")), { code: "ENOENT" });
+  await mkdir(file("included"));
+  await collectBundle(file("included"), { project: file("app"), jr: file("jr"), bindings: { dict: "include" } });
+  const included = await readProjectDefinition(file("included/project/jr.yaml"));
+  assert.match(String(included.refs.dict), /^\.\/\.jr-releases\//);
+  assert.equal(await readFile(file("app/jr.lock"), "utf8"), lock);
+});
+
 test("根锁条目与 package 或其他发行来源冲突时拒绝交付", async t => {
   const { app, file } = await fixture(t);
   for (const [dict, reason] of [

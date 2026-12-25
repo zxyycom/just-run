@@ -2,6 +2,7 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { devNull } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
 import { checkDirectory, relativeWithin } from "../../src/artifact-store.ts";
 import { readDocument } from "../../src/config.ts";
@@ -47,7 +48,7 @@ function omitsOptional(pkg: Record<string, unknown>, group: string, name: string
 
 // tgz 必须来自明确登记的源。写入的是核对过摘要的同一份字节，而不是再复制一次源路径。
 async function copyLockedTarballs(project: string, target: string, entries: Map<string, Tarball>,
-  packages: Record<string, unknown>) {
+  packages: Record<string, unknown>, missingAllowed: ReadonlySet<string> = new Set()) {
   const copied = new Map<string, { integrity: string; name: unknown; version: unknown }>();
   for (const [id, pin] of Object.entries(packages)) {
     if (!object(pin) || !object(pin.resolution) || pin.resolution.type !== undefined || typeof pin.resolution.integrity !== "string") {
@@ -70,6 +71,7 @@ async function copyLockedTarballs(project: string, target: string, entries: Map<
     let data = copied.get(path);
     if (!data) {
       const source = join(project, path);
+      if (missingAllowed.has(id) && !await lstat(source).catch(absent)) continue;
       await sourceFile(project, source);
       const bytes = await readFile(source);
       const integrity = "sha512-" + hash("sha512", bytes, "base64");
@@ -133,7 +135,74 @@ function tarballPath(project: string, spec: string, at: string) {
   return path;
 }
 
-export async function prepareNode(project: string, target: string) {
+type DevSelection = { omit: ReadonlySet<string>; include: ReadonlySet<string>; work: string };
+
+export async function prepareNode(project: string, target: string, selection?: DevSelection) {
+  if (!selection || !selection.omit.size && !selection.include.size) return prepareNodeFiles(project, target);
+  const scratch = join(selection.work, "node-delivery");
+  await mkdir(scratch);
+  // 先用既有规则校验源锁、来源和本地包；只对独占副本调用 pnpm。
+  const prepared = await prepareNodeFiles(project, scratch, selection.omit);
+  const pkg = prepared.pkg;
+  const before: unknown = parse(await readFile(join(scratch, "pnpm-lock.yaml"), "utf8"));
+  const dev = pkg.devDependencies;
+  if (!object(dev)) return prepareNodeFiles(scratch, target);
+  let changed = false;
+  for (const name of selection.omit) {
+    if (Object.hasOwn(dev, name)) { delete dev[name]; changed = true; }
+  }
+  for (const name of selection.include) {
+    if (!Object.hasOwn(dev, name)) continue;
+    if (!productionGroups.some(group => object(pkg[group]) && Object.hasOwn(pkg[group], name))) {
+      if (pkg.dependencies === undefined) pkg.dependencies = {};
+      if (!object(pkg.dependencies)) throw new Error("package.json dependencies：需要对象");
+      pkg.dependencies[name] = dev[name];
+    }
+    delete dev[name];
+    changed = true;
+  }
+  if (changed) {
+    await writeFile(join(scratch, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of Object.keys(env)) if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
+    delete env.NODE_PATH;
+    delete env.NODE_OPTIONS;
+    Object.assign(env, {
+      NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, XDG_CONFIG_HOME: selection.work,
+      pnpm_config_store_dir: process.env.pnpm_config_store_dir ?? process.env.PNPM_CONFIG_STORE_DIR,
+      pnpm_config_offline: "true",
+    });
+    const run = await pnpm(scratch, env, selection.work);
+    await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile", ...(prepared.workspace ? [] : ["--ignore-workspace"])]);
+    const after: unknown = parse(await readFile(join(scratch, "pnpm-lock.yaml"), "utf8"));
+    if (!object(before) || !object(after) || !object(before.importers) || !object(after.importers)
+      || !object(before.importers["."]) || !object(after.importers["."])) throw new Error("pnpm-lock.yaml：交付锁无效");
+    const oldImporter = before.importers["."], newImporter = after.importers["."];
+    for (const group of dependencyGroups) {
+      const oldGroup = object(oldImporter[group]) ? oldImporter[group] : {};
+      const newGroup = object(newImporter[group]) ? newImporter[group] : {};
+      for (const [name, pin] of Object.entries(oldGroup)) {
+        if (group === "devDependencies" && (selection.omit.has(name) || selection.include.has(name))) continue;
+        if (!isDeepStrictEqual(pin, newGroup[name])) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
+      }
+      for (const [name, pin] of Object.entries(newGroup)) {
+        const previous = group === "dependencies" && selection.include.has(name) && !Object.hasOwn(oldGroup, name)
+          && object(oldImporter.devDependencies) ? oldImporter.devDependencies[name] : oldGroup[name];
+        if (!isDeepStrictEqual(pin, previous)) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
+      }
+    }
+    for (const section of ["packages", "snapshots"]) {
+      const oldTable = before[section] ?? {}, newTable = after[section] ?? {};
+      if (!object(oldTable) || !object(newTable)) throw new Error("pnpm-lock.yaml " + section + "：需要对象");
+      for (const [id, pin] of Object.entries(newTable)) {
+        if (!isDeepStrictEqual(pin, oldTable[id])) throw new Error("pnpm-lock.yaml " + id + "：离线交付不能改变锁定依赖");
+      }
+    }
+  }
+  return prepareNodeFiles(scratch, target);
+}
+
+async function prepareNodeFiles(project: string, target: string, omittedDev: ReadonlySet<string> = new Set()) {
   const file = join(project, "package.json"), lockFile = join(project, "pnpm-lock.yaml");
   await sourceFile(project, file);
   await sourceFile(project, lockFile);
@@ -150,6 +219,7 @@ export async function prepareNode(project: string, target: string) {
   if (!object(packages)) throw new Error("pnpm-lock.yaml packages：需要对象");
   const importer = lock.importers["."];
   const entries = new Map<string, Tarball>();
+  const missingAllowed = new Set<string>();
 
   // 只允许随版覆盖和按精确包名省略可选依赖。
   const workspaceFile = join(project, "pnpm-workspace.yaml");
@@ -234,6 +304,10 @@ export async function prepareNode(project: string, target: string) {
         throw new Error(at + "：本地 tarball 声明、位置与锁不符");
       }
       entries.set(name + "@" + spec, { name, spec });
+      if (key === "devDependencies" && omittedDev.has(name)
+        && !productionGroups.some(group => object(pkg[group]) && Object.hasOwn(pkg[group], name))) {
+        missingAllowed.add(name + "@" + spec);
+      }
       if (relativeSpec) {
         // 锁的 package 与 snapshot 仍指向原相对位置，只同步改写 importer 的请求。
         item.specifier = relativeSpec;
@@ -242,7 +316,7 @@ export async function prepareNode(project: string, target: string) {
     }
   }
   checkLockReferences(lock, importer, packages, entries, ignored);
-  const tarballs = await copyLockedTarballs(project, target, entries, packages);
+  const tarballs = await copyLockedTarballs(project, target, entries, packages, missingAllowed);
   await writeFile(join(target, "package.json"), packageRewritten ? JSON.stringify(pkg, null, 2) + "\n" : rawPackage, { flag: "wx" });
   await writeFile(join(target, "pnpm-lock.yaml"), lockRewritten ? stringify(lock) : rawLock, { flag: "wx" });
   return { pkg, workspace: workspaceConfig !== undefined, tarballs, ignored };

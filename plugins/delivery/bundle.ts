@@ -8,7 +8,7 @@ import { readDocument } from "../../src/config.ts";
 import { readDescription } from "../../src/descriptions.ts";
 import { exactVersion, isPackageRef, readDeliveryPortable } from "../../src/install-release.ts";
 import { absent } from "../../src/install-sources.ts";
-import { readDeliveryDefinition, readProjectDefinition } from "../../src/manifest.ts";
+import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readProjectDefinition } from "../../src/manifest.ts";
 import { object } from "../../src/model.ts";
 import { findPackageProject, resolvePackage, resolvePackageProject } from "../../src/package-project.ts";
 import { checkLoads, compile } from "../build/compile.ts";
@@ -151,6 +151,18 @@ async function prepareBundle(stage: string, options: BundleOptions) {
   const rootFile = join(project, "jr.yaml");
   await plainFile(project, rootFile);
   const rootDef = await readProjectDefinition(rootFile);
+  for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
+    if (choice !== "include" && choice !== "omit") throw new Error("bindings." + alias + "：需要 include 或 omit");
+    if (!Object.hasOwn(rootDef.plugins, alias)) throw new Error("bindings." + alias + "：不是根项目的绑定");
+    const ref = rootDef.refs[alias];
+    if (!isDevBinding(rootDef.plugins[alias]) && (!ref || !isPackageRef(ref))) {
+      throw new Error("bindings." + alias + "：只能选择开发绑定或根项目的包引用");
+    }
+    if (choice === "omit" && !isDevBinding(rootDef.plugins[alias]) && ref && isPackageRef(ref) && !ref.optional) {
+      throw new Error("bindings." + alias + "：必需引用不能省略 " + ref.package);
+    }
+  }
+  const rootDelivery = deliveryDefinition(rootDef, options.bindings);
   let appPortable = readDeliveryPortable(rootDef.doc.deliveryPortable, rootFile) === true;
   if (!exactVersion(rootDef.version)) throw new Error(rootDef.file + "：应用需要精确版本");
   const manifests = new Set<string>();
@@ -162,6 +174,8 @@ async function prepareBundle(stage: string, options: BundleOptions) {
   const packageRefs = new Map<string, ProjectPackage[]>();
   const work = await mkdtemp(join(tmpdir(), "jr-bundle-analysis-"));
   const packageDirs = new Set<string>();
+  const omittedDevPackages = new Set<string>();
+  const includedDevPackages = new Set<string>();
   function projectPath(file: string, path: string) {
     if (isAbsolute(path) || /[\\:]/.test(path)) throw new Error(path + "：需要项目内相对路径");
     return local(project, portable(relative(project, resolve(dirname(file), path))));
@@ -186,7 +200,14 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     if (manifests.has(file)) return;
     manifests.add(file);
     await add(file);
-    const def = file === rootDef.file ? rootDef : await readProjectDefinition(file);
+    const source = file === rootDef.file ? rootDef : await readProjectDefinition(file);
+    const def = file === rootDef.file ? rootDelivery : deliveryDefinition(source);
+    for (const [alias, ref] of Object.entries(source.refs)) {
+      if (isPackageRef(ref) && isDevBinding(source.plugins[alias])) {
+        if (Object.hasOwn(def.plugins, alias)) includedDevPackages.add(ref.package);
+        else omittedDevPackages.add(ref.package);
+      }
+    }
     // 子项目清单可以改名或通过 $merge 声明限制，不能只按归档中的文件名判断。
     if (file !== rootDef.file && readDeliveryPortable(def.doc.deliveryPortable, file) === false) appPortable = false;
     if (file !== rootDef.file && ("artifacts" in def.doc || "versions" in def.doc)) {
@@ -243,7 +264,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     }
   }
   try {
-    const releases = await projectReleases(project, target);
+    const releases = await projectReleases(project, target, rootDelivery);
     await manifest(rootDef.file, releases?.aliases);
     if (releases) {
       files.delete(rootDef.file);
@@ -282,14 +303,12 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     const config = options.config;
     if (config !== undefined) await add(local(project, config));
     const pkg = join(project, "package.json");
-    const node = await lstat(pkg).catch(absent) ? await prepareNode(project, target) : undefined;
-    const rootRefs = new Map(packageRefs.get(join(target, "jr.yaml"))?.map(ref => [ref.alias, ref]));
-    for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
-      if (choice !== "include" && choice !== "omit") throw new Error("bindings." + alias + "：需要 include 或 omit");
-      const ref = rootRefs.get(alias);
-      if (!ref) throw new Error("bindings." + alias + "：不是根项目的包引用");
-      if (choice === "omit" && !ref.optional) throw new Error("bindings." + alias + "：必需引用不能省略 " + ref.name);
-    }
+    // 共享的直接包或源码导入仍由运行路径需要，不能按一个被排除的别名删掉。
+    for (const refs of packageRefs.values()) for (const ref of refs) omittedDevPackages.delete(ref.name);
+    for (const name of external) omittedDevPackages.delete(name);
+    for (const name of includedDevPackages) omittedDevPackages.delete(name);
+    const node = await lstat(pkg).catch(absent)
+      ? await prepareNode(project, target, { omit: omittedDevPackages, include: includedDevPackages, work }) : undefined;
     if (node) {
       files.delete(pkg);
       files.delete(join(project, "pnpm-lock.yaml"));
@@ -304,7 +323,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
       const delivered = join(target, name);
       let manifest;
       try {
-        manifest = await readDeliveryDefinition(delivered);
+        manifest = await readDeliveryDefinition(delivered, file === rootDef.file ? options.bindings : undefined);
       } catch (cause) {
         throw new Error(name + "：无法展开交付清单，请核对引用的数据文件并将需要分发的文件列入 resources", { cause });
       }

@@ -27,12 +27,14 @@ const env: NodeJS.ProcessEnv = {
 };
 Object.assign(process.env, env);
 
-async function pack(path: string, name: string, { child, ...deps }: {
-  child?: "required" | "optional";
+async function pack(path: string, name: string, { child, action, ...deps }: {
+  child?: "required" | "optional"; action?: boolean;
   dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>;
 } = {}) {
   await writeFile(join(payload, "package.json"), JSON.stringify({ name, version: "1.0.0", ...deps }));
-  await writeFile(join(payload, "jr.yaml"), stringify({ name, plugins: child ? { local: "./nested.yaml" } : {} }));
+  await writeFile(join(payload, "jr.yaml"), stringify({ name, plugins: child ? { local: "./nested.yaml" } : {},
+    ...(action ? { exports: { actions: { value: "./index.mjs" } } } : {}) }));
+  if (action) await writeFile(join(payload, "index.mjs"), "export default () => " + JSON.stringify(name) + ";\n");
   if (child) {
     const ref = child === "optional" ? { package: transitive, optional: true } : { package: transitive };
     await writeFile(join(payload, "nested.yaml"), stringify({ name: "nested", plugins: { child: ref } }));
@@ -40,6 +42,7 @@ async function pack(path: string, name: string, { child, ...deps }: {
   const tar = process.platform === "win32" ? join(process.env.SystemRoot!, "System32", "tar.exe") : "/usr/bin/tar";
   const files = ["package/package.json", "package/jr.yaml"];
   if (child) files.push("package/nested.yaml");
+  if (action) files.push("package/index.mjs");
   execFileSync(tar, ["-czf", path, "-C", at("payload"), ...files], { cwd: root, env });
 }
 const needed = "@fixture/needed", transitive = "@fixture/transitive-drop", direct = "fixture-direct-drop";
@@ -125,6 +128,65 @@ await assert.rejects(bundle(invalid, { project: dev, jr, bindings: { dev: "omit"
 await assert.rejects(lstat(invalid), { code: "ENOENT" });
 assert.equal(await readFile(join(dev, "pnpm-lock.yaml"), "utf8"), devLock);
 
+// 开发绑定只改变 JR 交付选择，普通生产包和同包的普通绑定仍保留。
+const choice = at("choice"), stageDefault = at("choice-default"), stageIncluded = at("choice-included"), stageShared = at("choice-shared");
+await mkdir(choice);
+await pack(join(choice, "dev.tgz"), "fixture-choice-dev", { action: true });
+await pack(join(choice, "prod.tgz"), "fixture-choice-prod", { action: true });
+const choicePackage = JSON.stringify({ name: "choice-app", version: "1.0.0",
+  devDependencies: { "fixture-choice-dev": "file:./dev.tgz" },
+  dependencies: { "fixture-choice-prod": "file:./prod.tgz" } });
+const choiceManifest = stringify({ name: "choice-app", version: "1.0.0", plugins: {
+  dev: { package: "fixture-choice-dev", dev: true },
+  prodDev: { package: "fixture-choice-prod", dev: true },
+} });
+await writeFile(join(choice, "package.json"), choicePackage);
+await writeFile(join(choice, "jr.yaml"), choiceManifest);
+await (await pnpm(choice, env, root))(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile"]);
+const choiceLock = await readFile(join(choice, "pnpm-lock.yaml"), "utf8");
+const choiceDefault = at("choice-default.mjs"), choiceIncluded = at("choice-included.mjs");
+await bundle(choiceDefault, { project: choice, jr });
+await bundle(choiceIncluded, { project: choice, jr, bindings: { dev: "include" } });
+await Promise.all([stageDefault, stageIncluded, stageShared].map(dir => mkdir(dir)));
+await extractArchive(choiceDefault, stageDefault);
+await extractArchive(choiceIncluded, stageIncluded);
+const defaultProject = join(stageDefault, "project"), includedProject = join(stageIncluded, "project");
+assert.deepEqual(parse(await readFile(join(defaultProject, "jr.yaml"), "utf8")).plugins, {});
+await assert.rejects(lstat(join(defaultProject, "node_modules/fixture-choice-dev")), { code: "ENOENT" });
+await assert.rejects(lstat(join(defaultProject, "dev.tgz")), { code: "ENOENT" });
+assert.equal(JSON.parse(await readFile(join(defaultProject, "node_modules/fixture-choice-prod/package.json"), "utf8")).name, "fixture-choice-prod");
+const includedManifest = parse(await readFile(join(includedProject, "jr.yaml"), "utf8"));
+assert.deepEqual(includedManifest.plugins.dev, { package: "fixture-choice-dev" });
+assert.equal(JSON.parse(await readFile(join(includedProject, "node_modules/fixture-choice-dev/package.json"), "utf8")).name, "fixture-choice-dev");
+assert.equal(JSON.parse(await readFile(join(includedProject, "package.json"), "utf8")).dependencies["fixture-choice-dev"], "file:./dev.tgz");
+const originalImporter = parse(choiceLock).importers["."];
+const includedImporter = parse(await readFile(join(includedProject, "pnpm-lock.yaml"), "utf8")).importers["."];
+const defaultImporter = parse(await readFile(join(defaultProject, "pnpm-lock.yaml"), "utf8")).importers["."];
+assert.deepEqual(includedImporter.dependencies["fixture-choice-dev"], originalImporter.devDependencies["fixture-choice-dev"]);
+assert.equal(defaultImporter.devDependencies?.["fixture-choice-dev"], undefined);
+assert.deepEqual(defaultImporter.dependencies["fixture-choice-prod"], originalImporter.dependencies["fixture-choice-prod"]);
+assert.equal(await readFile(join(choice, "package.json"), "utf8"), choicePackage);
+assert.equal(await readFile(join(choice, "pnpm-lock.yaml"), "utf8"), choiceLock);
+await rename(join(choice, "dev.tgz"), join(choice, "retired.tgz"));
+await bundle(at("choice-missing-omitted.mjs"), { project: choice, jr });
+await assert.rejects(bundle(at("choice-missing-included.mjs"), { project: choice, jr, bindings: { dev: "include" } }));
+await assert.rejects(lstat(at("choice-missing-included.mjs")), { code: "ENOENT" });
+await rename(join(choice, "retired.tgz"), join(choice, "dev.tgz"));
+await writeFile(join(choice, "jr.yaml"), stringify({ name: "choice-app", version: "1.0.0", plugins: {
+  prodDev: { package: "fixture-choice-prod", dev: true }, normal: { package: "fixture-choice-prod" },
+} }));
+await bundle(at("choice-shared.mjs"), { project: choice, jr });
+await extractArchive(at("choice-shared.mjs"), stageShared);
+assert.equal(JSON.parse(await readFile(join(stageShared, "project/node_modules/fixture-choice-prod/package.json"), "utf8")).name, "fixture-choice-prod");
+assert.equal(parse(await readFile(join(stageShared, "project/jr.yaml"), "utf8")).plugins.prodDev, undefined);
+assert.equal(await readFile(join(choice, "pnpm-lock.yaml"), "utf8"), choiceLock);
+await rename(choice, at("choice-retired"));
+for (const [cwd, name] of [[defaultProject, "fixture-choice-prod"], [includedProject, "fixture-choice-dev"]] as const) {
+  const result = execFileSync(process.execPath, ["--input-type=module", "-e",
+    "import value from './node_modules/" + name + "/index.mjs'; console.log(value());"], { cwd, env, encoding: "utf8" });
+  assert.equal(result.trim(), name);
+}
+
 await rename(app, at("retired"));
 await extractArchive(archive, receiver);
 const restored = join(receiver, "project");
@@ -139,4 +201,4 @@ assert.equal(await realpath(join(receiver, optional.dependencies.parent.source))
 const modules = dirname(parent);
 assert.equal(JSON.parse(await readFile(join(modules, needed, "package.json"), "utf8")).name, needed);
 await assert.rejects(lstat(join(modules, transitive)), { code: "ENOENT" });
-console.log("离线交付保留已锁定的必需包和未忽略的可选包，省略消费项目点名的可选包。");
+console.log("离线交付核对必需包、可选包与开发绑定；保留生产包和源锁，选入的开发包可在隔离目录运行。");

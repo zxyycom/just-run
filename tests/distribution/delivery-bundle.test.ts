@@ -49,21 +49,57 @@ test("只收声明的项目文件和校验过的 JR，保留版本及无服务�
 test("应用与子项目去掉作者字段，保留合并得到的运行命令树", async () => {
   const f = await fixture();
   try {
-    const authorOnly = { commands: { build: "./build.yaml" }, devPlugins: { compile: "./tools.mjs" } };
+    const authorOnly = { commands: { build: "./build.yaml" }, plugins: { compile: { module: "./tools.mjs", dev: true } } };
     const cli = { greet: { commands: { hello: "./hello.mjs" } } };
     await mkdir(join(f.project, "child"));
     await writeFile(join(f.project, "child/jr.yaml"), JSON.stringify({ $merge: [authorOnly, { exports: { cli } }] }));
     await writeFile(join(f.project, "child/hello.mjs"), "export default () => 42;");
     const file = join(f.project, "jr.yaml");
     const app = { name: "sample", version: "1.2.3", plugins: { tool: "./child/jr.yaml" } };
-    const original = JSON.stringify({ ...app, ...authorOnly });
+    const original = JSON.stringify({ ...app, commands: authorOnly.commands, plugins: { ...app.plugins, ...authorOnly.plugins } });
     await writeFile(file, original);
     await collectBundle(f.stage, f);
     assert.equal(await readFile(file, "utf8"), original);
     assert.deepEqual(parse(await readFile(join(f.stage, "project/jr.yaml"), "utf8")), app);
     const delivered = await readProjectDefinition(join(f.stage, "project/child/jr.yaml"));
-    assert.deepEqual(delivered.doc, { exports: { cli } });
+    assert.deepEqual(delivered.doc, { plugins: {}, exports: { cli } });
     assert.equal(await readFile(join(f.stage, "project/child/hello.mjs"), "utf8"), "export default () => 42;");
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("按根别名选入开发绑定，子项目独立默认排除且不复制未使用实现", async () => {
+  const f = await fixture();
+  try {
+    await mkdir(join(f.project, "child"));
+    const file = join(f.project, "jr.yaml");
+    const original = JSON.stringify({ name: "sample", version: "1.2.3", plugins: {
+      tool: { module: "./tool.mjs", dev: true }, child: "./child/jr.yaml",
+    } });
+    await writeFile(file, original);
+    await writeFile(join(f.project, "tool.mjs"), "export default () => 42;\n");
+    await writeFile(join(f.project, "child/jr.yaml"), JSON.stringify({ plugins: {
+      hidden: { module: "./hidden.mjs", dev: true },
+    } }));
+    await writeFile(join(f.project, "child/hidden.mjs"), "export default () => 99;\n");
+    await collectBundle(f.stage, f);
+    const root = await readProjectDefinition(join(f.stage, "project/jr.yaml"));
+    const child = await readProjectDefinition(join(f.stage, "project/child/jr.yaml"));
+    assert.equal(root.plugins.tool, undefined);
+    assert.equal(child.plugins.hidden, undefined);
+    await assert.rejects(readFile(join(f.stage, "project/tool.mjs")), { code: "ENOENT" });
+    await assert.rejects(readFile(join(f.stage, "project/child/hidden.mjs")), { code: "ENOENT" });
+    assert.equal(await readFile(file, "utf8"), original);
+
+    const selected = join(f.root, "selected");
+    await mkdir(selected);
+    await collectBundle(selected, { ...f, bindings: { tool: "include" } });
+    const chosen = await readProjectDefinition(join(selected, "project/jr.yaml"));
+    assert.deepEqual(chosen.plugins.tool, { module: "./tool.mjs" });
+    assert.equal(await readFile(join(selected, "project/tool.mjs"), "utf8"), "export default () => 42;\n");
+    await assert.rejects(readFile(join(selected, "project/child/hidden.mjs")), { code: "ENOENT" });
+    const invalid = join(f.root, "invalid");
+    await mkdir(invalid);
+    await assert.rejects(collectBundle(invalid, { ...f, bindings: { missing: "include" } }), /bindings\.missing/);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 

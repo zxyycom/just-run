@@ -7,6 +7,7 @@ import { checkArtifactPaths, isPackageRef, locked, type Pin } from "../../src/in
 import { projectState, readText } from "../../src/install-state.ts";
 import type { Json } from "../../src/model.ts";
 import { parseRequest } from "../../src/request.ts";
+import type { ProjectDefinition } from "../../src/manifest.ts";
 
 // 沿用 JR 选版和只读制品校验。交付的是已锁定的实现，不携带发行源地址或整份作者缓存。
 async function snapshot(pin: Pin, dest: string) {
@@ -52,7 +53,7 @@ function retainsSource(value: Json, sources: ReadonlySet<string>): boolean {
   return value !== null && typeof value === "object" && Object.values(value).some(v => retainsSource(v, sources));
 }
 
-export async function projectReleases(project: string, target: string) {
+export async function projectReleases(project: string, target: string, delivery?: ProjectDefinition) {
   const lock = join(project, "jr.lock");
   const originalLock = await readText(lock);
   if (originalLock === undefined) return;
@@ -69,6 +70,10 @@ export async function projectReleases(project: string, target: string) {
   for (const alias of aliases) {
     const ref = state.refs[alias];
     if (!ref || isPackageRef(ref)) throw new Error(lock + "：未声明或冲突的发行依赖 " + alias);
+    if (delivery && !Object.hasOwn(delivery.plugins, alias)) {
+      state.change(alias);
+      continue;
+    }
     const { pin } = await selectProject(file, alias, ref);
     if (!pin) throw new Error(lock + "：缺少 " + alias + " 的锁定版本");
     const path = ".jr-releases/" + hash("sha256", alias);
@@ -87,5 +92,5 @@ export async function projectReleases(project: string, target: string) {
   if (await readText(lock) !== originalLock || await readText(file) !== original) {
     throw new Error(file + "：打包期间根清单或锁已变化，请重试");
   }
-  return { aliases: new Set(aliases), manifest: next };
+  return { aliases: new Set(aliases.filter(alias => !delivery || Object.hasOwn(delivery.plugins, alias))), manifest: next };
 }

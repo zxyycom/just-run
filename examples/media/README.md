@@ -26,5 +26,5 @@ global-jr run motion.yaml
 ## 读回与重试
 
 - **绘图**：`saved` 读 `image`、`receiptFile`；`partial` 用 `error` 和上游 `data` [重绘](../../plugins/plot-kit/README.md#读回与重绘)。只取数据时，把 `source` 下的动作直接放在 `run` 下。
-- **盲选**：评选进度看 `status`，拼版看 [`board.status`](../../plugins/pick-board/README.md#拼版结果与重试)。示例保留旧候选的来源编号，旧评语留在旧批次。
+- **盲选**：评选进度看 `status`，拼版看 [`board.status`](../../plugins/pick-board/examples/boards.md#拼版结果与重试)。示例保留旧候选的来源编号，旧评语留在旧批次。
 - **批注**：部分缺图时仍拼其余局部。若无图可拼，单独把 `$pick.read` 动作放在 `run` 下，按[批注与缺图](../../plugins/pick-board/README.md#图片批注与缺图)区分缺原件和未命中。

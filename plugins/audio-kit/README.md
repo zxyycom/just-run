@@ -51,21 +51,31 @@ bands: [[100, 500], [500, 2000]]
 - `clip` 返回原采样率 16 位 PCM WAV 的 `file`；回听时间加 `start` 即原片秒数。`measure` 用浮点 PCM 计量，不从回听副本计算。
 - `channels` 每项保留原声道编号。`peak`、`rms` 是满刻度归一化样本峰值和均方根，`peakDbFS`、`rmsDbFS` 是对应 dBFS（零值为 `null`，不是 0 dBFS）。不代表 LUFS、真峰值或听感。
 - `levels` 分窗给 `time`、`end`（原片秒）与上述指标，窗长 `windowMs` 默认 40，步长 `hopMs` 默认 20。末尾不完整窗只算电平。`analysis` 记录按采样率折算的实际窗长、步长及静音时长（样点）。
-- `silences` 记录绝对样值连续低于 `thresholdDb`（默认 −50 dBFS）至少 `silenceMs`（默认 10 ms）的窗内区间。`onsets` 是首个达阈值或满足静音时长后重新达阈值的样点，`sample` 相对实际窗首，`time` 为原片秒，`interval` 为与上一起音的秒差。会提前读取静音时长以排除窗首的持续声。短于静音间隔的两声可能被合并；混音中阈值候选不等于已确认的声源。
+- `silences` 记录绝对样值连续低于 `thresholdDb`（默认 −50 dBFS）至少 `silenceMs`（默认 10 ms）的窗内区间。
+- `onsets` 是首个达阈值或满足静音时长后重新达阈值的样点，`sample` 相对实际窗首，`time` 为原片秒，`interval` 为与上一起音的秒差。
+
+为排除窗首持续声，会提前读取静音时长。短于静音间隔的两声可能被合并；混音中阈值候选不等于已确认的声源。
 
 ### 可选响度、真峰值和削波信号
 
 `loudness: true` 按声道复用实际测量窗内的浮点样点，不含检测起音的窗前样点。在 `channels` 中按原声道编号 `channel` 找结果，数组下标只表示返回顺序。
 
 - `channels[i].loudness` 下的 `integratedLufs` 和 `truePeakDbTP` 分别取 FFmpeg `loudnorm` 的输入综合响度（LUFS）和输入真峰值（dBTP）。每个选中声道单独按单声道测量，不代表节目混合响度。静音、时长不足等造成的非有限读数为 `null`；滤镜不可用会报错。
-- `channels[i].clipping` 中，`sampleCount` 为绝对值至少达到 `threshold`（32767/32768，含 16 位 PCM 正满刻度）的样点数，`ratio` 为占该声道窗内样点的比例，`firstTime` 为首次达到的原片秒数（无则为 `null`）。`overCount` 只数绝对值严格大于 1 的样点。近满刻度、样点越界和真峰值越界是不同信号，不能单凭计数断言削波失真。
+- `channels[i].clipping` 记录各声道接近或超过满刻度的情况：
+  - `sampleCount` 统计绝对值至少达到 `threshold`（32767/32768，含 16 位 PCM 正满刻度）的样点。`ratio` 为它们占该声道窗内样点的比例。
+  - `firstTime` 为首次达到的原片秒数（无则为 `null`）。`overCount` 只数绝对值严格大于 1 的样点。
+  - 近满刻度、样点越界和真峰值越界是不同信号，不能单凭计数断言削波失真。
 
 ## 明细与复用
 
-每个 `channels[i]` 的 `levels`、`silences`、`onsets` 各有条数和完整 JSON 路径（如 `levelsCount`、`levelsFile`）；各自不超过 32 条时另附同名数组。波形和频谱按需生成，始终按路径取。
+每个 `channels[i]` 的 `levels`、`silences`、`onsets` 各有条数和完整 JSON 路径（如 `levelsCount`、`levelsFile`）；各自不超过 32 条时另附同名数组。
+
+波形和频谱按需生成，始终按路径取。
 
 - `waveform: true` → `waveformFile`，记录数组 `[{time,value},…]`（原片秒、归一化样值）。
-- `spectrum: true` → `spectrumFile`，JSON 对象中的 `x` 是完整窗起点（s），`y` 是频率（Hz）。`xStep` 为实际步长（秒），`yStep` 为频点间距（Hz），供单列或单行绘图确定跨度。`values[频率行][时间列]` 是周期 Hann 窗单边幅值（FS，除以窗和，非直流与非奈奎斯特分量乘二）。单位见 `xUnit`、`yUnit` 和 `unit`。
+- `spectrum: true` → `spectrumFile`，JSON 中的 `x` 是完整窗起点（s），`y` 是频率（Hz）。
+  - `xStep` 为实际步长（秒），`yStep` 为频点间距（Hz），供单列或单行绘图确定跨度。
+  - `values[频率行][时间列]` 是周期 Hann 窗单边幅值（FS，除以窗和，非直流与非奈奎斯特分量乘二）。单位见 `xUnit`、`yUnit` 和 `unit`。
 - `bands` 给出多个 `[低频,高频)`（Hz），完整窗的 `levels[].bandPower` 按相同顺序给各带单边均方功率（FS²，按窗平方和归一化）。每带需含 FFT 频点，上界至多为采样率的一半。测频带或频谱至少要一个完整窗。
 - 每声道至多 250000 个分析步、1000000 个波形样点、2000000 个频谱格（按步数乘频点数估算）。长录音先选窗；只查电平或起音时不用开波形或频谱。
 
@@ -75,7 +85,9 @@ bands: [[100, 500], [500, 2000]]
 
 ### 已知一个触点
 
-在[测量请求](#命令)中填 `contactTime`（原片秒数）。`channels[i].sync` 取该声道测量窗内距触点最近的起音。`deltaMs = (onsetTime − contactTime) × 1000`，正值表示声晚。触点 2.000 s、声音 2.080 s 即 +80 ms。无触点时列首个起音；缺触点、缺起音或源片没有音轨时列 `sync.missing`，时差留 `null`。无音轨时 `channels` 为空；有轨但选错轨号或采样窗为空则报错。
+在[测量请求](#命令)中填 `contactTime`（原片秒数）。`channels[i].sync` 取该声道测量窗内距触点最近的起音。`deltaMs = (onsetTime − contactTime) × 1000`，正值表示声晚。触点 2.000 s、声音 2.080 s 即 +80 ms。
+
+无触点时列首个起音。缺触点、缺起音或源片没有音轨时列 `sync.missing`，时差留 `null`。无音轨时 `channels` 为空；有轨但选错轨号或采样窗为空则报错。
 
 ### 核对多个触点
 
@@ -102,7 +114,9 @@ for (const row of rows) console.log(row.contactTime, row.status, row.candidates)
 
 ### 以命中帧对点
 
-`contact` 接收同一源片的取帧结果对象，读取 `source` 和唯一一项 `images[0].time`。持有 `receiptFile` 时先读 JSON；要核对邻帧另取一批。下例另行绑定 `video`，在 JR 请求中现场取帧。存为 `sync.yaml`，用 `global-jr preview sync.yaml` 预检，`global-jr run sync.yaml` 执行，读首项 `result.sync`。触点由调用者选定，以实际呈现时点而非请求秒数计算。
+`contact` 接收同一源片的取帧结果对象，读取 `source` 和唯一一项 `images[0].time`。有 `receiptFile` 时先读 JSON；核对邻帧需另取一批。
+
+下例另行绑定 `video`，在 JR 请求中现场取帧。存为 `sync.yaml`，用 `global-jr preview sync.yaml` 预检，`global-jr run sync.yaml` 执行，读首项 `result.sync`。触点由调用者选定，以实际呈现时点而非请求秒数计算。
 
 ```yaml
 run:
@@ -117,7 +131,9 @@ run:
 
 ### 复用频谱
 
-已有 `spectrumFile` 时，把路径直接作为 Plot Kit 的 `data` 重绘。需要同时测量和绘图时绑定 `audio` 和 `plot`，用下例从 `result.data` 复用测量结果。绘图 `status` 为 `saved` 时读 `image`；为 `partial` 时读 `error` 和 `data`，例如无音轨时 `data.channels` 为空。
+已有 `spectrumFile` 可直接作为 Plot Kit 的 `data` 重绘。
+
+需要同时测量和绘图时绑定 `audio` 和 `plot`，用下例从 `result.data` 复用测量结果。绘图 `status` 为 `saved` 时读 `image`；为 `partial` 时读 `error` 和 `data`，例如无音轨时 `data.channels` 为空。
 
 ```yaml
 run:

@@ -20,7 +20,9 @@
 
 从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。
 
-将以下内容保存为 `chart.yaml`，在插件目录运行 `jr plot render chart.yaml`。命令读取一份不超过 1 MiB 的 UTF-8 YAML/JSON 对象，直接传 `data` 或 `panels`。文件内的路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可用 `baseDir` 从该位置另选目录。
+将以下内容保存为 `chart.yaml`，在插件目录运行 `jr plot render chart.yaml`。命令读取一份不超过 1 MiB 的 UTF-8 YAML/JSON 对象，直接传 `data` 或 `panels`。
+
+文件内的路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可用 `baseDir` 从该位置另选目录。
 
 ```yaml
 kind: line
@@ -77,16 +79,21 @@ panels:
 
 - 每项必填 `data`，可分别写 `title`、`kind`、`select`、`x`、`y`、`value`、`series` 等。顶层 `title` 是总标题，`width`、`height` 是整图尺寸。面板只读已有数据；透明叠层 `layer` 用单图。
 - x 轴始终共享，y 轴默认共享。共享范围按全部面板自动确定，或在顶层用 `x.domain`、`y.domain` 指定；`shareY: false` 时每项可单独给 `y.domain`。事件线按相同 x 坐标画在每个面板。请先统一时间原点和单位，绘图不重采样、不换算单位。分类柱图只与柱图比较。
-- 所有热图与频谱共用顶层 `cmap` 和取值范围，即使 `shareY: false` 也一样。`legend: true` 时显示一根色标。默认按全组有效值取范围；跨次比较可显式固定 `range`。共用轴与色标时，矩阵的 `xUnit`、`yUnit`、`unit` 与面板、顶层声明必须一致。显式单位可以补缺，已有单位冲突会报错。秒与毫秒先换算；光流幅值与频谱能量分别出图。
+- 所有热图与频谱共用顶层 `cmap` 和取值范围，即使 `shareY: false` 也一样。`legend: true` 时显示一根色标。默认按全组有效值取范围；跨次比较可显式固定 `range`。
+- 共用轴与色标时，矩阵的 `xUnit`、`yUnit`、`unit` 与面板、顶层声明必须一致。显式单位可以补缺，已有单位冲突会报错。秒与毫秒先换算；光流幅值与频谱能量分别出图。
 - 结果顶层给共享的 `x`、共享时的 `y`、有热图时的 `range`；`panels` 按输入顺序列出 `kind`、实际 `x`、`y` 和适用的 `range`。回执保存各面板的取数依据。
 
 ## 从计算结果绘图
 
 **分区热图**：已有带时点的 `image.flow` 结果时，传 `kind: heatmap` 和 `select: series`，`data` 放完整结果对象。每个时间、分区组合只收一条记录；缺格留空，重复坐标先分组或汇总。至少需要一个有效读数。换成速度用 `value: speed` 并相应改单位。
 
-**矩阵坐标**：`x`、`y` 数组给格心，各轴须严格递增或严格递减，多格按相邻坐标中点分界。只有一列或一行时，矩阵对象可分别给正数 `xStep`、`yStep` 指定该轴单格跨度，缺省为 1。声谱直接传 Audio Kit 的 `spectrumFile` 路径，保留原片秒数、频率和步长。
+**矩阵坐标**：`x`、`y` 数组给格心，各轴须严格递增或严格递减，多格按相邻坐标中点分界。只有一列或一行时，矩阵对象可分别给正数 `xStep`、`yStep` 指定该轴单格跨度，缺省为 1。
 
-**向量叠层**：在使用方绑定 `image` 和 `plot` 后，将下例存为 `flow.yaml`，执行 `global-jr run flow.yaml`，读首项 `result`。两张源图均为 640 × 360，左上为原点。`layer: true` 需要两轴范围，纵轴反向以对齐原图。图像动作每隔 8 px 取样；绘图动作再每 2 条取一条，箭头长度放大 3 倍，缺测向量跳过。
+声谱可直接传 Audio Kit 的 `spectrumFile`，保留原片秒数、频率和步长。
+
+**向量叠层**：在使用方绑定 `image` 和 `plot` 后，将下例存为 `flow.yaml`，执行 `global-jr run flow.yaml`，读首项 `result`。两张源图均为 640 × 360，左上为原点。`layer: true` 需要两轴范围，纵轴反向以对齐原图。
+
+图像动作每隔 8 px 取样；绘图动作再每 2 条取一条，箭头长度放大 3 倍，缺测向量跳过。
 
 ```yaml
 run:
@@ -103,7 +110,9 @@ run:
     scale: 3
 ```
 
-`source` 是 JR 动作槽位，只调用一次。业务文件用 `data` 或 `panels` 传已有数据。`select` 按点分隔字段和从 0 起的数组下标。沿途遇到文件路径就读入，再继续取值：`pairs.0.vectors` 允许 `pairs` 和 `vectors` 各自为 JSON 路径，`channels.0.spectrumFile` 可直接读取频谱。文件内相对路径以该文件所在目录为准。
+`source` 是 JR 动作槽位，只调用一次。业务文件用 `data` 或 `panels` 传已有数据。`select` 按点分隔字段和从 0 起的数组下标。
+
+沿途遇到文件路径就读入，再继续取值：`pairs.0.vectors` 允许 `pairs` 和 `vectors` 各自为 JSON 路径，`channels.0.spectrumFile` 可直接读取频谱。文件内相对路径以该文件所在目录为准。
 
 ## 读回与重绘
 

@@ -40,7 +40,9 @@ outDir: frames-a
 
 ## 初筛切镜、异常帧和静止区间
 
-`scan` 只需 `file`，可用原片秒数 `start`、`end` 限定 `[start,end)`，默认从 0 到片尾。把候选的 `index`（从 0 起的原片显示序号）放入 `frames` 的 `indices` 数组，配合 `neighbors` 看前后帧。`time` 是相对容器起点的实际呈现秒数。
+`scan` 只需 `file`，可用原片秒数 `start`、`end` 限定 `[start,end)`，默认从 0 到片尾。
+
+把候选的 `index`（从 0 起的原片显示序号）放入 `frames` 的 `indices` 数组，配合 `neighbors` 看前后帧。`time` 是相对容器起点的实际呈现秒数。
 
 读 `frameCount`、`candidatesCount`；至多 32 条时直接读 `candidates`，更多时读 `candidatesFile` 指向的 JSON 数组。按 `kind` 区分：
 
@@ -50,7 +52,9 @@ outDir: frames-a
 | `anomaly` | 孤立的连续两次大帧差，`beforeDiff` 和 `afterDiff` 都达到 `sceneThreshold`；定位中间帧，不再把这两次跳变另算切镜 |
 | `still` | 相邻帧平均绝对差不超过 `stillThreshold`（默认 0.1）且持续至少 `stillSeconds`（默认 0.5）。`index/time` 到 `endIndex/end` 都是已观察帧，`duration` 为两端时差，不推算末帧时长 |
 
-阈值须满足 `0 ≤ stillThreshold < sceneThreshold ≤ 100`，`stillSeconds` 大于 0。FFmpeg 从片头解码计数，用 160 × 90 彩色缩略帧做 `scdet`，按流时间基换算整数 PTS。只比较窗内相邻帧，首对以本对帧差计分。要检查窗首切镜，请把 `start` 提前至少一帧。
+阈值须满足 `0 ≤ stillThreshold < sceneThreshold ≤ 100`，`stillSeconds` 大于 0。FFmpeg 从片头解码计数，用 160 × 90 彩色缩略帧做 `scdet`，按流时间基换算整数 PTS。
+
+只比较窗内相邻帧，首对以本对帧差计分。检查窗首切镜时，将 `start` 提前至少一帧。
 
 分数是筛查线索。快速运动或连续切镜也可能触发异常，微小局部动作可能被缩图掩盖。确认卡顿还需原速回看。
 
@@ -92,22 +96,30 @@ if (events.length) {
 }
 ```
 
-复用仍须顺序读取源片核对 SHA-256，缺图时 FFmpeg 从头解码到所需位置。已有 PNG 通过校验后直接引用原路径，缺失或改动的图只在新目录补取；全命中不运行 FFmpeg。请保留前序目录和时间轴，只使用可信的本地回执。源片路径或内容变化、时间轴丢失或不一致、回执缺少校验信息时，省略 `receiptFile` 重新取帧。
+复用仍须顺序读取源片核对 SHA-256，缺图时 FFmpeg 从头解码到所需位置。
+
+已有 PNG 通过校验后直接引用原路径，缺失或改动的图只在新目录补取；全命中不运行 FFmpeg。保留前序目录和时间轴，只用可信的本地回执。源片路径或内容变化、时间轴丢失或不一致、回执缺少校验信息时，省略 `receiptFile` 重新取帧。
 
 ## 原速回看
 
-`clip` 必填 `end`，`start` 默认 0。按 `[start,end)` 转为 MKV（FFV1 视频、16 位 PCM 音频）。默认带第一条音轨（如有）；`audioTrack` 从 0 选轨，`null` 只保留视频。两轨使用相同偏移，保留延迟。查 `firstVideoTime`、`firstAudioTime`（无音频为 `null`）和 `sourceAtZero`：从短片开头播放的秒数加 `sourceAtZero` 即对应原片秒数，受 MKV 毫秒时间基限制。
+`clip` 必填 `end`，`start` 默认 0。按 `[start,end)` 转为 MKV（FFV1 视频、16 位 PCM 音频）。默认带第一条音轨（如有）；`audioTrack` 从 0 选轨，`null` 只保留视频。两轨使用相同偏移，保留延迟。
+
+查 `firstVideoTime`、`firstAudioTime`（无音频为 `null`）和 `sourceAtZero`：从短片开头播放的秒数加 `sourceAtZero` 即对应原片秒数，受 MKV 毫秒时间基限制。
 
 ## JR 请求与程序调用
 
-在使用方 `jr.yaml` 声明 `plugins: {video: ../video-kit/jr.yaml}`，省略 `exports` 时可用 `jr video.video frames frames.yaml` 调命令。或将下例存为 `take.yaml`，执行 `global-jr run take.yaml` 后读首项 `result.images`：
+在使用方 `jr.yaml` 声明 `plugins: {video: ../video-kit/jr.yaml}`。省略 `exports` 时可用 `jr video.video frames frames.yaml` 调命令。
+
+也可将下例存为 `take.yaml`，执行 `global-jr run take.yaml` 后读首项 `result.images`：
 
 ```yaml
 run:
   $video.frames: {file: shot.mp4, indices: [25, 26, 27, 28]}
 ```
 
-要算光流，在 Node 运行时再绑定 `image`。要把单个触点交给 Audio Kit，绑定 `audio` 后给 `audio.measure` 传同一 `file` 和 `contact: take`，此时 `take.images` 必须恰有一张。下面是多帧光流示例：
+要算光流，在 Node 运行时再绑定 `image`。
+
+要把单个触点交给 Audio Kit，绑定 `audio` 后给 `audio.measure` 传同一 `file` 和 `contact: take`，此时 `take.images` 必须恰有一张。下面是多帧光流示例：
 
 ```js
 const take = await jr.call("video.frames", {file: "shot.mp4", start: 1, end: 1.16});

@@ -110,9 +110,8 @@ test("仅受信读取加载动作和展开请求；管理命令区分未完成�
 writeFileSync(${JSON.stringify(loaded)}, "");
 export default ({image, business}) => ({ quality: image.width + image.height + business.tasks[0] });
 `);
-  const entry = sourceLauncher;
   function cli(command: string, ...args: string[]) {
-    const result = spawnSync(process.execPath, [entry, "settings", command, "fixture", "--project", file("provider"), ...args], {
+    const result = spawnSync(process.execPath, [sourceLauncher, "settings", command, "fixture", "--project", file("provider"), ...args], {
       cwd: file("."), encoding: "utf8", timeout: 15_000, windowsHide: true,
       env: { JR_INVOKED_AS: "global-jr", JR_HOME: home, HOME: file("user"), USERPROFILE: file("user"), SystemRoot: process.env.SystemRoot },
     });

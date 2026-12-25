@@ -72,8 +72,7 @@ test("文档审阅插件可从隔离发行源安装并由另一个项目调用",
   await rename(file("author"), file("source-unavailable"));
   await put("app/jr.yaml", { plugins: { review: "../feed/jr.yaml" } });
   const env = { ...process.env, JR_HOME: home, JR_INVOKED_AS: "global-jr", HOME: file("home"), USERPROFILE: file("home") };
-  const cli = sourceLauncher;
-  const jr = (...args: string[]) => execFileSync(process.execPath, [cli, ...args], { cwd: file("app"), env, encoding: "utf8", timeout: 45_000 });
+  const jr = (...args: string[]) => execFileSync(process.execPath, [sourceLauncher, ...args], { cwd: file("app"), env, encoding: "utf8", timeout: 45_000 });
   jr("install", "--project", ".");
   await put("app/README.md", "# 文档\n");
   await put("app/lost.md", "不可达\n");

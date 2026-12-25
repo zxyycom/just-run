@@ -42,8 +42,7 @@ async function workspace(t: TestContext) {
     return output(status, result.exitCode, result.stdout, result.stderr);
   }
   function cli(status: number, args: string[], editor?: string) {
-    const entry = sourceLauncher;
-    const result = spawnSync(process.execPath, [entry, "settings", ...args], {
+    const result = spawnSync(process.execPath, [sourceLauncher, "settings", ...args], {
       cwd: dir.path, encoding: "utf8", timeout: 15_000, windowsHide: true,
       env: {
         JR_INVOKED_AS: "global-jr", JR_HOME: dir.home, HOME: user, USERPROFILE: user,

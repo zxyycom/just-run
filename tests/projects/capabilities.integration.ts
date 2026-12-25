@@ -57,8 +57,7 @@ if (!selected.size) {
     XDG_CACHE_HOME: at("cache"), XDG_CONFIG_HOME: at("config"), XDG_DATA_HOME: at("data"), PNPM_HOME: at("pnpm"),
     pnpm_config_offline: "true", pnpm_config_store_dir: at("store"),
   };
-  const cli = sourceLauncher;
-  const run = (cwd: string, name: string, args: string[], entry = cli) => execFileSync(process.execPath, [entry, ...args], {
+  const run = (cwd: string, name: string, args: string[], entry = sourceLauncher) => execFileSync(process.execPath, [entry, ...args], {
     cwd, env: { ...env, JR_INVOKED_AS: name }, encoding: "utf8", windowsHide: true, stdio: "pipe", timeout: 45_000,
   });
   const first = { action: "count", index: 0, expected: 11 };

@@ -7,7 +7,9 @@ import { command } from "@just-run/cli/terminal";
 export const check = command(async () => {
   const host = invocation.getStore();
   const required = host?.launcherOptions?.node;
-  if (typeof required !== "string") throw new Error("启动声明缺少 options.node 版本要求");
+  if (typeof required !== "string" || !required.trim() || !semver.validRange(required)) {
+    throw new Error("启动声明 options.node 需要有效的 Node.js 版本范围");
+  }
   const node = process.versions.node;
   if (!semver.satisfies(node, required)) throw new Error("当前 Node.js 版本 " + node + "，JR 要求 " + required);
   const entry = resolve(host?.launcherEntry ?? process.argv[1]);

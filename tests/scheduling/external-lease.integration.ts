@@ -47,8 +47,7 @@ function status(id: string, result: unknown) {
   return result.status;
 }
 async function compete(id: string) {
-  const cli = sourceLauncher;
-  const { stdout } = await run([cli, "service", "manage", "--config", config, "lease", JSON.stringify(acquire(id))]);
+  const { stdout } = await run([sourceLauncher, "service", "manage", "--config", config, "lease", JSON.stringify(acquire(id))]);
   return status(id, JSON.parse(stdout));
 }
 

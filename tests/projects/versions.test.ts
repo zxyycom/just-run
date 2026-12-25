@@ -132,8 +132,7 @@ test("临时选版校验同址项目身份，允许原项目不同版本且不�
     }));
   }
   function show(version: string) {
-    const cli = sourceLauncher;
-    const result = spawnSync(process.execPath, [cli, "--version", "a@" + version, "a.show"], {
+    const result = spawnSync(process.execPath, [sourceLauncher, "--version", "a@" + version, "a.show"], {
       cwd: dirname(app), encoding: "utf8", windowsHide: true, timeout: 15_000,
       env: { JR_HOME: home, JR_INVOKED_AS: "jr", HOME: lab.path, USERPROFILE: lab.path, SystemRoot: process.env.SystemRoot },
     });

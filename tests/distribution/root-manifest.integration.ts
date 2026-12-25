@@ -21,8 +21,7 @@ const env = {
 await mkdir(project);
 await mkdir(app);
 for (const path of [
-  "package.json", "tsconfig.json", "requests", "plugins", "vendor/scheduler-core/src",
-  "scripts",
+  "package.json", "tsconfig.json", "requests", "plugins", "scripts", "vendor/scheduler-core/src",
   "README.md", "skills/just-run", "docs", "examples",
 ]) {
   await cp(join(root, path), join(project, path), {
@@ -114,14 +113,15 @@ await writeFile(join(customHome, "global.mjs"), 'console.log("global command");'
 for (const file of [src, renamed]) {
   const nearest = command(file);
   const global = command(file, "global-jr");
-  const environment = JSON.parse(global(app, "check"));
+  const environment: unknown = JSON.parse(global(app, "check"));
+  assert(object(environment));
   assert.equal(environment.readme, file === src ? join(project, "README.md") : undefined);
   assert.partialDeepStrictEqual(environment, {
     ok: true, node: process.versions.node, required: engines.node, entry: file,
   });
   assert.equal(command(file, "global-jr", customHome)(app, "run"), "global command");
   assert.equal(command(file, undefined, customHome)(app, "run"), "local command");
-  assert.throws(() => nearest(app, "check"), { status: 1, stderr: /check/ });
+  assert.throws(() => nearest(app, "check"), { status: 1, stdout: "", stderr: /check/ });
   assert.equal(global(app, "skill"), skill.trim());
   assert.match(global(app, "--help"), /Just Run/);
   // 管理动作沿用启动时选择的全局环境，显式指定目录才查询当前项目。
@@ -151,8 +151,10 @@ for (const file of [src, renamed]) {
 }
 
 // 验证失败路径无需安装旧版 Node。改动只在临时源码副本内，独立文件沿用构建时的要求。
-await writeFile(join(project, "package.json"), JSON.stringify({ ...pkg, engines: { node: "<1" } }));
-assert.throws(() => globalSource(app, "check"), { status: 1, stdout: "", stderr: /<1/ });
+for (const [node, stderr] of [["<1", /<1/], ["  ", /options\.node/]] as const) {
+  await writeFile(join(project, "package.json"), JSON.stringify({ ...pkg, engines: { node } }));
+  assert.throws(() => globalSource(app, "check"), { status: 1, stdout: "", stderr });
+}
 assert.partialDeepStrictEqual(JSON.parse(command(renamed, "global-jr")(app, "check")), { ok: true, required: engines.node });
 
 // 静态检查不加载业务代码。

@@ -5,11 +5,15 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { checkDirectory, relativeWithin } from "../install/artifact-store.ts";
 import { readDocument } from "../project/config.ts";
+import { listProject, selectAction } from "../project/loader.ts";
+import { commandTarget } from "../cli/target.ts";
+import { prepareRequest } from "../dsl/request.ts";
+import { checkDevMounts, excludedBinding } from "../build/composition.ts";
 import { readDescription } from "../declarations/artifact.ts";
 import { exactVersion, isPackageRef, readDeliveryPortable } from "../install/release.ts";
 import { absent } from "../install/sources.ts";
-import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readProjectDefinition } from "../project/manifest.ts";
-import { object } from "../../packages/runtime/core/model.ts";
+import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "../project/manifest.ts";
+import { object, type Binding } from "../../packages/runtime/core/model.ts";
 import { findPackageProject, resolvePackage, resolvePackageProject } from "../pnpm/package-project.ts";
 import { checkLoads, compile } from "../build/compile.ts";
 import { readSettingsDeclaration } from "../declarations/settings.ts";
@@ -129,6 +133,49 @@ async function checkProjectPackages({ stage, refs, installed, choices }: {
   return dependencies;
 }
 
+// 只检查声明式运行入口，不执行作者模块。按交付副本解析命令和组合的槽位，
+// 避免缺席的作者依赖参与选源，也不把普通输入里的 $ 键当成调用。
+async function checkDevEntries(root: string, project: ProjectDefinition, omitted: string[]) {
+  function required(name: string, at: string) {
+    if (Object.hasOwn(project.actions, name) || Object.hasOwn(project.plugins, name)) return;
+    const alias = omitted.find(key => name === key || name.startsWith(key + "."));
+    if (alias) throw excludedBinding(at + " $" + name, alias);
+  }
+  if (project.defaultAction) required(project.defaultAction, project.file + " defaultAction");
+  const requests = new Set<string>();
+  const commands = Object.keys(project.cli).length ? await listProject(project, undefined, undefined, "cli") : [];
+  for (const entry of commands) {
+    if (entry.kind !== "cli" || entry.manifest !== project.file) continue;
+    if (!entry.targets && /\.ya?ml$/i.test(entry.entry)) requests.add(entry.entry);
+    for (const binding of entry.targets?.values() ?? []) {
+      if (binding.manifest !== project.file) continue;
+      const at = project.file + " exports.cli." + entry.name;
+      const target = commandTarget(binding.target, at);
+      if (target.kind === "action") required(target.action, at);
+      if (target.kind === "request") requests.add(resolve(dirname(project.file), target.path));
+    }
+  }
+  for (const [name, value] of [...Object.entries(project.actions), ...Object.entries(project.plugins)]) {
+    if (Object.hasOwn(project.refs, name)) continue;
+    const module = object(value) ? value.module : value;
+    if (typeof module === "string" && /\.ya?ml$/i.test(module)) requests.add(resolve(dirname(project.file), module));
+  }
+  for (const file of requests) {
+    if (!relativeWithin(root, file)) throw new Error(file + "：组合请求需要项目内文件");
+    await plainFile(root, file);
+    const expand = prepareRequest(await readDocument(file), { deferUnknown: true });
+    const settings = new Map<string, Pick<Binding, "slots" | "callbacks" | "opaque">>([["input", {}]]);
+    for (;;) {
+      const { pending } = expand(settings);
+      if (!pending) break;
+      for (const name of pending) {
+        required(name, file);
+        settings.set(name, (await selectAction(project, name)).settings);
+      }
+    }
+  }
+}
+
 /** 收集到调用方持有的空 stage；失败时调用方负责移除 stage。 */
 async function prepareBundle(stage: string, options: BundleOptions) {
   let dependencies: DeliveredPackages = {};
@@ -166,6 +213,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
   let appPortable = readDeliveryPortable(rootDef.doc.deliveryPortable, rootFile) === true;
   if (!exactVersion(rootDef.version)) throw new Error(rootDef.file + "：应用需要精确版本");
   const manifests = new Set<string>();
+  const exclusions = new Map<string, string[]>();
   const resourceDirs = new Set<string>();
   const files = new Set<string>();
   const declaredFiles = new Set<string>();
@@ -202,6 +250,11 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     await add(file);
     const source = file === rootDef.file ? rootDef : await readProjectDefinition(file);
     const def = file === rootDef.file ? rootDelivery : deliveryDefinition(source);
+    const omitted = Object.keys(source.plugins).filter(alias => !Object.hasOwn(def.plugins, alias));
+    if (omitted.length) {
+      checkDevMounts(source, file === rootDef.file ? options.bindings : undefined);
+      exclusions.set(join(target, relative(project, file)), omitted);
+    }
     for (const [alias, ref] of Object.entries(source.refs)) {
       if (isPackageRef(ref) && isDevBinding(source.plugins[alias])) {
         if (Object.hasOwn(def.plugins, alias)) includedDevPackages.add(ref.package);
@@ -304,8 +357,10 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     if (config !== undefined) await add(local(project, config));
     const pkg = join(project, "package.json");
     // 共享的直接包或源码导入仍由运行路径需要，不能按一个被排除的别名删掉。
-    for (const refs of packageRefs.values()) for (const ref of refs) omittedDevPackages.delete(ref.name);
-    for (const name of external) omittedDevPackages.delete(name);
+    for (const refs of packageRefs.values()) for (const ref of refs) {
+      if (omittedDevPackages.has(ref.name)) includedDevPackages.add(ref.name);
+    }
+    for (const name of external) if (omittedDevPackages.has(name)) includedDevPackages.add(name);
     for (const name of includedDevPackages) omittedDevPackages.delete(name);
     const node = await lstat(pkg).catch(absent)
       ? await prepareNode(project, target, { omit: omittedDevPackages, include: includedDevPackages, work }) : undefined;
@@ -334,6 +389,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
       for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, installed.tables);
       dependencies = await checkProjectPackages({ stage, refs: packageRefs, installed, choices: options.bindings });
     }
+    for (const [file, aliases] of exclusions) await checkDevEntries(target, await readProjectDefinition(file), aliases);
     await copy(jr, join(jr, "app-start.mjs"), join(stage, "start.mjs"));
     await mkdir(join(stage, "defaults"), { recursive: true });
     await writeFile(join(stage, "defaults", "deployment.json"), JSON.stringify(config === undefined ? {} : { config }) + "\n", { flag: "wx" });

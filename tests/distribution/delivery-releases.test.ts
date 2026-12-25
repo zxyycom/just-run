@@ -118,6 +118,10 @@ test("开发发行绑定按选择快照，不改写源锁", async t => {
   await collectBundle(file("included"), { project: file("app"), jr: file("jr"), bindings: { dict: "include" } });
   const included = await readProjectDefinition(file("included/project/jr.yaml"));
   assert.match(String(included.refs.dict), /^\.\/\.jr-releases\//);
+  root.exports = { cli: { lookup: "dict#cli/lookup" } };
+  await writeFile(app, JSON.stringify(root));
+  await mkdir(file("required"));
+  await assert.rejects(collectBundle(file("required"), { project: file("app"), jr: file("jr") }), /exports\.cli.*bindings\.dict.*include/);
   assert.equal(await readFile(file("app/jr.lock"), "utf8"), lock);
 });
 

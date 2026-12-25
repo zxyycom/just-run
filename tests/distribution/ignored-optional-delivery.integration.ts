@@ -173,15 +173,22 @@ await assert.rejects(bundle(at("choice-missing-included.mjs"), { project: choice
 await assert.rejects(lstat(at("choice-missing-included.mjs")), { code: "ENOENT" });
 await rename(join(choice, "retired.tgz"), join(choice, "dev.tgz"));
 await writeFile(join(choice, "jr.yaml"), stringify({ name: "choice-app", version: "1.0.0", plugins: {
+  dev: { package: "fixture-choice-dev", dev: true }, shared: { package: "fixture-choice-dev" },
   prodDev: { package: "fixture-choice-prod", dev: true }, normal: { package: "fixture-choice-prod" },
 } }));
 await bundle(at("choice-shared.mjs"), { project: choice, jr });
 await extractArchive(at("choice-shared.mjs"), stageShared);
 assert.equal(JSON.parse(await readFile(join(stageShared, "project/node_modules/fixture-choice-prod/package.json"), "utf8")).name, "fixture-choice-prod");
-assert.equal(parse(await readFile(join(stageShared, "project/jr.yaml"), "utf8")).plugins.prodDev, undefined);
+assert.deepEqual(parse(await readFile(join(stageShared, "project/jr.yaml"), "utf8")).plugins, {
+  shared: { package: "fixture-choice-dev" }, normal: { package: "fixture-choice-prod" },
+});
+const sharedImporter = parse(await readFile(join(stageShared, "project/pnpm-lock.yaml"), "utf8")).importers["."];
+assert.deepEqual(sharedImporter.dependencies["fixture-choice-dev"], originalImporter.devDependencies["fixture-choice-dev"]);
+assert.equal(await readFile(join(choice, "package.json"), "utf8"), choicePackage);
 assert.equal(await readFile(join(choice, "pnpm-lock.yaml"), "utf8"), choiceLock);
 await rename(choice, at("choice-retired"));
-for (const [cwd, name] of [[defaultProject, "fixture-choice-prod"], [includedProject, "fixture-choice-dev"]] as const) {
+for (const [cwd, name] of [[defaultProject, "fixture-choice-prod"], [includedProject, "fixture-choice-dev"],
+  [join(stageShared, "project"), "fixture-choice-dev"]] as const) {
   const result = execFileSync(process.execPath, ["--input-type=module", "-e",
     "import value from './node_modules/" + name + "/index.mjs'; console.log(value());"], { cwd, env, encoding: "utf8" });
   assert.equal(result.trim(), name);

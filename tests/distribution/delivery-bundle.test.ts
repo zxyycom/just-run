@@ -103,6 +103,26 @@ test("按根别名选入开发绑定，子项目独立默认排除且不复制�
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
+test("交付入口不能继续调用被排除的开发绑定，显式选入时保留调用", async () => {
+  const f = await fixture();
+  try {
+    const plugins = { tool: { module: "./tool.mjs", dev: true } };
+    const file = join(f.project, "jr.yaml");
+    await writeFile(join(f.project, "tool.mjs"), source);
+    await writeFile(join(f.project, "run.yaml"), "run: {$tool: {}}\n");
+    for (const entry of [
+      { defaultAction: "tool" },
+      { exports: { cli: { run: { call: "$tool", help: "工具" } } } },
+      { exports: { actions: { run: "./run.yaml" } } },
+    ]) {
+      await writeFile(file, stringify({ name: "sample", version: "1.2.3", plugins, resources: ["run.yaml"], ...entry }));
+      await assert.rejects(bundle(join(f.root, "invalid.mjs"), f), /bindings\.tool.*include/);
+    }
+    await collectBundle(f.stage, { ...f, bindings: { tool: "include" } });
+    assert.equal(await readFile(join(f.stage, "project/run.yaml"), "utf8"), "run: {$tool: {}}\n");
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
 test("随插件清单收集独立的设置 Schema", async () => {
   const f = await fixture();
   try {

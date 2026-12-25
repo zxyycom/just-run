@@ -7,15 +7,18 @@ import { read } from "./files.ts";
 
 // 实现由受信装配端提供；配置只选择名字和传入数据，不加载代码。
 export type SettingsProviders = Record<string, (options: unknown, signal?: AbortSignal) => unknown | Promise<unknown>>;
-type Selection = { plugin: string; profile?: string; field: string; from: string };
+export type ProviderSelection = { plugin: string; profile?: string; field: string; from: string };
 type Permission = { plugin: string; profile: string; field: string };
-type Binding = { use: string; with: Record<string, unknown>; allow: Permission[] };
+
+const providerFile = ".config/jr/settings/.providers.yaml";
+
+function name(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim();
+}
 
 function permission(entry: unknown): entry is Permission {
   return object(entry) && Object.keys(entry).length === 3
-    && typeof entry.plugin === "string" && !!entry.plugin.trim()
-    && typeof entry.profile === "string" && !!entry.profile.trim()
-    && typeof entry.field === "string" && !!entry.field.trim();
+    && name(entry.plugin) && name(entry.profile) && name(entry.field);
 }
 
 function envValue(options: unknown, env: NodeJS.ProcessEnv) {
@@ -34,30 +37,69 @@ function envValue(options: unknown, env: NodeJS.ProcessEnv) {
   throw Error();
 }
 
+// 两种消费方式共享受信文件与精确授权，但不能互相执行对方的绑定。
+export function selectProvider({ plugin, profile = "default", field, from }: ProviderSelection, home: string) {
+  if (![plugin, profile, field, from].every(name)) throw new Error("提供方选择需要插件、配置、字段和绑定名");
+  if (typeof home !== "string" || !isAbsolute(home) || process.platform === "win32" && !/^[a-z]:[\\/]/i.test(home)) {
+    throw new Error("提供方绑定需要本机绝对路径的用户目录");
+  }
+  let text;
+  try {
+    text = read(join(home, providerFile));
+  } catch {
+    throw new Error("无法读取 .providers.yaml，请检查权限、文件类型和 UTF-8 编码");
+  }
+  if (text === undefined) throw new Error("缺少受信提供方配置 .providers.yaml");
+  let data;
+  try {
+    data = parseYaml(text);
+  } catch {
+    throw new Error(".providers.yaml 语法无效");
+  }
+  if (!object(data) || !object(data.providers)) throw new Error(".providers.yaml 需要 providers 对象");
+  if (!Object.hasOwn(data.providers, from)) throw new Error(".providers.yaml 中没有所选绑定");
+  const candidate = data.providers[from];
+  if (!object(candidate) || !name(candidate.use) || !object(candidate.with)
+    || !Array.isArray(candidate.allow) || !candidate.allow.every(permission)) {
+    throw new Error("提供方绑定格式无效，请检查 use、with 和 allow");
+  }
+  if (!candidate.allow.some(entry => entry.plugin === plugin && entry.profile === profile && entry.field === field)) {
+    throw new Error("提供方绑定未授权此插件、配置或字段");
+  }
+  return { use: candidate.use, with: candidate.with };
+}
+
+// 停止等待不等于强制停止实现。竞争只交付成功或取消之一，后台仍由实现持有并收尾。
+export async function withProviderCancellation<T>(
+  signal: AbortSignal | undefined, cancelled: () => Error, start: () => Promise<T> | T,
+): Promise<T> {
+  if (!signal) return start();
+  if (signal.aborted) throw cancelled();
+  const work = Promise.resolve().then(() => {
+    if (signal.aborted) throw cancelled();
+    return start();
+  });
+  let subscription: Disposable | undefined;
+  try {
+    const result = await Promise.race([work, new Promise<never>((_, reject) => {
+      subscription = addAbortListener(signal, () => reject(cancelled()));
+    })]);
+    if (signal.aborted) throw cancelled();
+    return result;
+  } catch (error) {
+    throw signal.aborted ? cancelled() : error;
+  } finally {
+    subscription?.[Symbol.dispose]();
+  }
+}
+
 export function createProviderReader(context: { home?: string; env?: NodeJS.ProcessEnv; providers?: SettingsProviders } = {}) {
   const { home = homedir(), env = process.env, providers = {} } = context;
-  return async (selection: Selection, signal?: AbortSignal): Promise<unknown> => {
-    if (signal?.aborted) throw new Error("提供方取值已取消");
-    if (!isAbsolute(home) || process.platform === "win32" && !/^[a-z]:[\\/]/i.test(home)) {
-      throw new Error("提供方绑定需要本机绝对路径的用户目录");
-    }
-    let binding: Binding;
-    try {
-      const text = read(join(home, ".config/jr/settings/.providers.yaml"));
-      if (text === undefined) throw Error();
-      const data = parseYaml(text);
-      if (!object(data) || !object(data.providers) || !Object.hasOwn(data.providers, selection.from)) throw Error();
-      const candidate = data.providers[selection.from];
-      if (!object(candidate) || typeof candidate.use !== "string" || !candidate.use.trim() || !object(candidate.with)
-        || !Array.isArray(candidate.allow) || !candidate.allow.every(permission)) throw Error();
-      binding = { use: candidate.use, with: candidate.with, allow: candidate.allow };
-    } catch {
-      throw new Error("提供方绑定读取或格式无效");
-    }
-    if (!binding.allow.some(entry => entry.plugin === selection.plugin
-      && entry.profile === (selection.profile ?? "default") && entry.field === selection.field)) {
-      throw new Error("提供方绑定未授权此插件、配置或字段");
-    }
+  const cancelled = () => new Error("提供方取值已取消");
+  return async (selection: ProviderSelection, signal?: AbortSignal): Promise<unknown> => {
+    if (signal?.aborted) throw cancelled();
+    const binding = selectProvider(selection, home);
+    if (binding.use === "action") throw new Error("动作绑定不能作为取值提供方");
     const use = binding.use;
     let provider: SettingsProviders[string] | undefined;
     try {
@@ -66,22 +108,12 @@ export function createProviderReader(context: { home?: string; env?: NodeJS.Proc
       throw new Error("提供方实现未启用");
     }
     if (typeof provider !== "function") throw new Error("提供方实现未启用");
-    if (signal?.aborted) throw new Error("提供方取值已取消");
-    let subscription: Disposable | undefined;
-    try {
-      const work = Promise.resolve().then(() => {
-        if (signal?.aborted) throw Error();
-        return provider(binding.with, signal);
-      });
-      const result = signal ? await Promise.race([work, new Promise<never>((_, reject) => {
-        subscription = addAbortListener(signal, () => reject(new Error()));
-      })]) : await work;
-      if (signal?.aborted) throw Error();
-      return result;
-    } catch {
-      throw new Error(signal?.aborted ? "提供方取值已取消" : "提供方取值失败，请检查实现及参数");
-    } finally {
-      subscription?.[Symbol.dispose]();
-    }
+    return withProviderCancellation(signal, cancelled, async () => {
+      try {
+        return await provider(binding.with, signal);
+      } catch {
+        throw new Error("提供方取值失败，请检查实现及参数");
+      }
+    });
   };
 }

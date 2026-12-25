@@ -13,6 +13,9 @@ class ConfirmedFailure extends Error {
   callId = "";
 }
 
+// 调用方可区分动作执行失败和回包契约失败，无需包装插件或再次校验其输出。
+export class InvalidActionResult extends Error {}
+
 // 只有未结算的调用向外传播待核对状态，不能把确认失败的子项也当作可接续。
 export class UnconfirmedCall extends Error {
   // 仅当根动作还在求键时记录中断的槽位；不能把普通业务或共享键命中当成未外发。
@@ -693,8 +696,13 @@ export function createRuntime(
               : await plugin.default(ctx.input, ctx);
             signal.throwIfAborted();
             healthy();
-            const result = asJson(output, location + " 结果");
-            validate(binding, "resultSchema", result, location);
+            let result;
+            try {
+              result = asJson(output, location + " 结果");
+              validate(binding, "resultSchema", result, location);
+            } catch (cause) {
+              throw new InvalidActionResult(cause instanceof Error ? cause.message : location + "：结果无效", { cause });
+            }
             checkedResult = binding.resultSchema;
             record.state = { status: "done", result };
             delete record.origin;

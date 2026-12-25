@@ -23,7 +23,7 @@ export async function settingsPackage(version: string) {
     "--module", "NodeNext", "--target", "ES2024", "--allowImportingTsExtensions",
     "--rootDir", root, "--outDir", types, entry,
     "plugins/settings/contract.ts", "plugins/settings/schema.ts", "plugins/settings/providers.ts",
-    "plugins/settings/requests.ts",
+    "plugins/settings/callbacks.ts", "plugins/settings/requests.ts",
     "src/model.ts", "src/package-name.ts",
   ], { cwd: root, windowsHide: true });
 

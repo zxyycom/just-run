@@ -23,7 +23,9 @@
 
 - **来源与冲突**：根项目和只导出动作的直接依赖也能查到；同一声明的多个挂载只列一次。按稳定 ID 和挂载名分别点查。不同来源共用 ID 时，按别名写入也应失败且不创建配置。
 - **声明与解析**：单层合法但合并结果缺必填项时，完整检查应失败。凭据只接受引用，拒绝明文且不回显输入。查询不运行插件、不取凭据，也不打开无关 Schema。
-- **独立 Node 包**：另跑 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts)，用隔离的调用方按包名加载随版实现并检查类型。核对包版本、依赖及实际读取的用户值。再从这个包构建独立命令，移开作者目录后核对同一用户值。
+- **按需生成**：用[请求测试](../../tests/projects/settings-requests.test.ts)与[取值测试](../../tests/projects/settings-demand.test.ts)核对待取清单、调用次数和最终值。管理命令不执行请求。高层完整覆盖时跳过低层，部分对象仍合并。让第一次读取暂停，验证第二次能独立返回，再核对后续读取是否按声明复用结果。
+- **默认回调**：[授权与调用测试](../../tests/projects/settings-callbacks.test.ts)分别观察装配和执行。验证身份不匹配时零调用、实参和返回契约、取消与诊断。
+- **独立 Node 包**：另跑 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts)，用隔离的调用方按包名加载随版实现并检查类型。核对包版本、依赖、用户静态值和全局请求结果。再从这个包构建独立命令，移开作者目录后核对同一组值。
 
 复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/README.md#声明插件设置)创建合成插件：
 

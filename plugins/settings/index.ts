@@ -9,6 +9,7 @@ import { compileSettings, layerSource, sharedDeclaration, scopes, type Scope, ty
 import { editDraft } from "./editor.ts";
 import { initialize, read, save } from "./files.ts";
 import { readRequests, requestReader, type SettingRequest } from "./requests.ts";
+export { bindSettingsCallback } from "./callbacks.ts";
 export { createProviderReader, type SettingsProviders } from "./providers.ts";
 
 type Context = {

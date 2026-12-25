@@ -182,6 +182,6 @@ console.log(values.quality, sources.quality);
 
 `createSettings` 接收声明对象，外置 Schema 须先读成对象。第二个参数可指定 `cwd`、`home`、`jrHome`、`env` 和 `profile`；静态文件只涉及允许目录层的字段时，相对 `JR_HOME` 按 `cwd` 解析。
 
-`resolve()` 读取全部字段，`resolve("quality")` 或 `resolve(["quality", "format"])` 只返回所选字段的值和来源。显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。需要[运行 JR 计算默认值](requests.md)时用异步入口；`resolveSync` 在遇到待取请求时会报错。
+`resolve()` 读取全部字段，`resolve("quality")` 或 `resolve(["quality", "format"])` 只返回所选字段的值和来源。显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。需要[运行 JR 计算默认值](requests.md)时用异步入口；`resolveSync` 在遇到待取请求时会报错。要让设置选择稍后调用的动作，见[绑定回调](providers.md#绑定稍后调用的动作)。
 
 业务插件只需传自己的声明。编写共用设置管理工具时，同一模块的 `createSharedSettings([options.settings], context)` 接收声明数组，返回相同的管理接口，如 `await shared.unset("user", "python")`。这里的 `context` 不含 `profile`。

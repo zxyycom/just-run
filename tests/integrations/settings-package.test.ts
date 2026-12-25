@@ -41,8 +41,14 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
 
   const env = { HOME: home, USERPROFILE: home, JR_HOME: join(lab.path, "jr"), SystemRoot: process.env.SystemRoot };
   await mkdir(env.JR_HOME);
-  await writeFile(join(env.JR_HOME, "jr.yaml"), "exports: {actions: {defaults: ./policy.mjs}}\n");
-  await writeFile(join(env.JR_HOME, "policy.mjs"), 'export default () => ({format: "webp"});');
+  await writeFile(join(env.JR_HOME, "jr.yaml"), "exports: {actions: {defaults: ./policy.mjs, double: ./policy.mjs#double}}\n");
+  await writeFile(join(env.JR_HOME, "policy.mjs"), 'export default () => ({format: "webp"}); export const double = n => n * 2;');
+  await writeFile(join(dirname(config), ".providers.yaml"), `providers:
+  calculate:
+    use: action
+    with: {action: double}
+    allow: [{plugin: fixture, profile: default, field: transform}]
+`);
   await mkdir(join(config, "settings.jr"));
   await writeFile(join(config, "settings.jr/format.yaml"), "provides: [format]\nrun: {$defaults: {}}\n");
   const consumer = "settings-consumer.mts";

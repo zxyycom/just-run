@@ -23,8 +23,11 @@ registerHooks({
 });
 
 assert.ok(import.meta.resolve("@just-run/settings").startsWith(root.href));
-const { createProviderReader } = await import("@just-run/settings");
+const { createProviderReader, bindSettingsCallback } = await import("@just-run/settings");
 const providers: SettingsProviders = {};
 createProviderReader({ providers });
 const { default: readSettings } = await import("./settings-command.mts");
 assert.deepEqual(await readSettings(), { quality: 67, source: "user", format: "webp" });
+const callback = bindSettingsCallback({ plugin: "fixture", field: "transform", from: "calculate" });
+assert.equal(callback.name, "double");
+assert.equal(await callback.call(21), 42);

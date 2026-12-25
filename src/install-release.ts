@@ -45,6 +45,12 @@ export interface Pin {
 const platform = process.platform + "-" + process.arch;
 export const runtimeVersion = "0.1.0";
 
+// 构建记录保留未声明和显式 false 的区别；只有 true 能让交付方考虑跨平台安装。
+export function readDeliveryPortable(value: unknown, file?: string) {
+  if (value === undefined || typeof value === "boolean") return value;
+  throw new Error((file ? file + "：" : "") + "deliveryPortable 需要布尔值");
+}
+
 export function checkRuntime(value: unknown, file: string) {
   if (value !== undefined && value !== runtimeVersion) {
     const required = typeof value === "string" ? "，要求 " + value : "";
@@ -408,11 +414,12 @@ export async function release(parent: string, source: string, chain: string[] = 
 export function releaseMetadata(raw: Json, file: string, source = file) {
   try {
     const doc = fields(expandManifest(raw), "清单");
+    const deliveryPortable = readDeliveryPortable(doc.deliveryPortable) === true;
     const variants = fields(doc.artifacts, "artifacts");
     const chosen = Object.hasOwn(variants, platform) ? platform : "default";
     if (!Object.hasOwn(variants, chosen)) throw new Error("没有匹配平台 " + platform + " 或 default 的制品");
     const pin = pinData(doc, source, Object.create(null), chosen, variants[chosen]);
-    return { pin, refs: dependencies(doc, file) };
+    return { pin, refs: dependencies(doc, file), deliveryPortable };
   } catch (cause) {
     throw new Error(file + "：" + (cause instanceof Error ? cause.message : "发行描述无效"), { cause });
   }

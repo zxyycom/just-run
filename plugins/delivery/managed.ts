@@ -1,10 +1,11 @@
-import { createHash } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
+import { hash } from "node:crypto";
+import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { readDocument } from "../../src/config.ts";
+import { fileSha256 } from "../../src/blobs.ts";
 import { readDescription } from "../../src/descriptions.ts";
 import { object } from "../../src/model.ts";
+import { maxDocumentBytes, parseRequest } from "../../src/request.ts";
 import {
   deliveryLink, deliveryPath, deliveryPathKey, inside, resolveDeliveryLink, type Identity,
 } from "./archive.ts";
@@ -18,29 +19,34 @@ type Entry = { type: "file"; hash: string; mode: number; component?: Component }
   | { type: "link"; target: string } | { type: "directory"; retained?: true };
 type Manifest = Target & { identity: InstallationIdentity; files: Record<string, Entry> };
 
-async function hashFile(file: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  return hash.digest("hex");
-}
-
 function runtimePackage(rel: string) {
   return rel === "project/package.json" || /^(?:jr\/)?packages\/[^/]+\/package\.json$/.test(rel)
-    || /\/node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/.test(rel);
+    || /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/@.][^/]*\/package\.json$/.test(rel);
 }
 
-// 版本随对应文件及其摘要列出，供管理员核对；升级仍只依据安装身份和受管文件清单。
-async function component(file: string, rel: string): Promise<Component | undefined> {
+// 解析的必须是计算摘要的同一份内容。版本供管理员核对，不参与升级身份判断。
+async function inspectFile(file: string, rel: string, size: number, expected?: string) {
+  const pkg = runtimePackage(rel);
+  const plugin = rel.startsWith("project/") && !rel.includes("/node_modules/") && rel.endsWith("/jr.yaml");
+  if (pkg || plugin) {
+    if (size > maxDocumentBytes) throw new Error(rel + "：清单超过 1 MiB");
+    const bytes = await readFile(file);
+    const digest = hash("sha256", bytes);
+    if (expected !== undefined && digest !== expected) throw new Error(`受管文件已改变: ${rel}`);
+    let doc;
+    try { doc = parseRequest(bytes.toString("utf8"), pkg ? "json" : "yaml"); }
+    catch (cause) { throw new Error(rel + "：无法解析清单", { cause }); }
+    if (pkg) checkPackageTarget(doc, rel);
+    const component = object(doc) && typeof doc.name === "string" && typeof doc.version === "string"
+      ? { name: doc.name, version: doc.version } : undefined;
+    return { hash: digest, component };
+  }
+  const digest = await fileSha256(file);
   if (rel === "jr/just-run.min.mjs") {
     const entry = await readDescription(file, "global-jr", []);
-    if (entry) return { name: entry.project, version: entry.version };
+    if (entry) return { hash: digest, component: { name: entry.project, version: entry.version } };
   }
-  const plugin = rel.startsWith("project/") && !rel.includes("/node_modules/") && rel.endsWith("/jr.yaml");
-  if (!runtimePackage(rel) && !plugin) return;
-  const doc = await readDocument(file);
-  if (object(doc) && typeof doc.name === "string" && typeof doc.version === "string") {
-    return { name: doc.name, version: doc.version };
-  }
+  return { hash: digest };
 }
 
 function checkIdentity(value: unknown): asserts value is InstallationIdentity {
@@ -75,7 +81,7 @@ async function inspect(root: string, allowSite: boolean): Promise<Record<string,
         await walk(absolute, rel);
       } else if (info.isFile()) {
         entries[rel] = {
-          type: "file", hash: await hashFile(absolute), mode: info.mode & 0o777, component: await component(absolute, rel),
+          type: "file", mode: info.mode & 0o777, ...await inspectFile(absolute, rel, info.size),
         };
       } else if (info.isSymbolicLink()) {
         const target = await readlink(absolute);
@@ -124,7 +130,7 @@ async function readManifest(directory: string): Promise<Manifest> {
   return { ...target, identity: value.identity, files };
 }
 
-async function checkManaged(directory: string, files: Record<string, Entry>, purpose: "run" | "replace"): Promise<void> {
+async function checkManaged(directory: string, files: Record<string, Entry>, purpose: "run" | "integrity"): Promise<void> {
   const rootReal = await realpath(directory);
   // 父目录总比子路径短，先核对父目录不会把符号链接当成目录遍历。
   const entries = Object.entries(files).sort(([a], [b]) => a.length - b.length);
@@ -138,11 +144,13 @@ async function checkManaged(directory: string, files: Record<string, Entry>, pur
       if (!info.isSymbolicLink() || await readlink(file) !== expected.target) throw new Error(`受管链接已改变: ${name}`);
       const target = await resolveDeliveryLink(rootReal, name);
       if (!Object.hasOwn(files, target)) throw new Error(`受管链接指向非受管路径: ${name}`);
-    } else if (!info.isFile() || (info.mode & 0o777) !== expected.mode || await hashFile(file) !== expected.hash) {
+    } else if (!info.isFile() || (info.mode & 0o777) !== expected.mode) {
       throw new Error(`受管文件已改变: ${name}`);
     } else if (purpose === "run" && runtimePackage(name)) {
-      // 切换 Node 后仍允许替换不再兼容的旧版，但启动和切入新版之前必须满足其运行要求。
-      checkPackageTarget(await readDocument(file), name);
+      // 启动时复核当前 Node；替换旧版和复核已检查过的候选副本只核对完整性。
+      await inspectFile(file, name, info.size, expected.hash);
+    } else if (await fileSha256(file) !== expected.hash) {
+      throw new Error(`受管文件已改变: ${name}`);
     }
   }
 }
@@ -244,7 +252,7 @@ export async function installTree(stage: string, directory: string, identity: In
       if (upgrade) {
         old = await readManifest(directory);
         if (old.identity.kind !== identity.kind || old.identity.name !== identity.name) throw new Error("升级目标身份不匹配");
-        await checkManaged(directory, old.files, "replace");
+        await checkManaged(directory, old.files, "integrity");
       } else if ((await readdir(directory)).length !== 0) throw new Error("首装目标目录必须为空");
     } else if (upgrade) throw new Error("升级目标不存在");
     if (site && identity.kind === "app") await prepareSite(stage, directory, upgrade, site);
@@ -264,8 +272,8 @@ export async function installTree(stage: string, directory: string, identity: In
     await cp(stage, next, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
     const manifest: Manifest = { ...target, identity, files };
     await writeFile(path.join(next, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
-    await checkManaged(next, files, "run");
-    if (old) await checkManaged(directory, old.files, "replace");
+    await checkManaged(next, files, "integrity");
+    if (old) await checkManaged(directory, old.files, "integrity");
     else if (present && (await readdir(directory)).length !== 0) throw new Error("首装目标目录必须为空");
     if (present) { await rename(directory, previous); state = "previous-moved"; }
     try { await rename(next, directory); } catch (cause) {

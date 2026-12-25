@@ -9,7 +9,8 @@ import { checkSchemas, digest } from "../../src/bindings.ts";
 import { fileSha256 } from "../../src/blobs.ts";
 import { bindingOptions, checkName, entryInfo, moduleParts, readDocument, readManifest } from "../../src/config.ts";
 import {
-  address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, isPackageRef, resolveRelease,
+  address, checkArtifactPaths, checkRuntime, commandName, dependencies, document, exactVersion, isPackageRef,
+  readDeliveryPortable, resolveRelease,
 } from "../../src/install-release.ts";
 import type { BindingSource } from "../../src/descriptions.ts";
 import { readProjectDefinition, type ProjectDefinition } from "../../src/manifest.ts";
@@ -142,9 +143,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   const definition = await projectDefinition(project);
   const { file, doc, limits, defaultCli } = definition;
   if (!doc.exports) throw new Error(file + "：构建需要 exports");
-  if (doc.deliveryPortable !== undefined && typeof doc.deliveryPortable !== "boolean") {
-    throw new Error(file + " deliveryPortable：需要布尔值");
-  }
+  const deliveryPortable = readDeliveryPortable(doc.deliveryPortable, file);
   checkRuntime(doc.runtime, file);
   const base = dirname(file);
   const dir = args[0] ? resolve(args[0]) : join(base, "dist");
@@ -443,7 +442,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       ...Array.from(omittedBindings, alias => [alias, "omit"])]);
     const packageResults = Object.fromEntries(Array.from(inlinePackages, name => [name, "inline"]));
     const report = { manifest: digest(doc), settings, exports: exported, files, resources, embedded: [...embedded],
-      deliveryPortable: doc.deliveryPortable,
+      deliveryPortable,
       ...(omittedBindings.size ? { omittedBindings: [...omittedBindings] } : {}),
       ...(unusedOptionalBindings.length ? { unusedOptionalBindings } : {}),
       ...(inlinePackages.size ? { packages: packageResults } : {}), ...(selected ? { selectedEntries: true } : {}) };

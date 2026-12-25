@@ -44,14 +44,14 @@ function parse(args: string[]): Options | undefined {
 async function online(source: string, stage: string) {
   const location = address(join(process.cwd(), "_"), source);
   const selected = await selectedManifest(location);
-  const { pin, refs } = releaseMetadata(selected.doc, selected.file);
+  const { pin, refs, deliveryPortable } = releaseMetadata(selected.doc, selected.file);
   if (pin.name !== "just-run") throw new Error("发行身份不是 just-run：" + pin.name);
   if (Object.keys(refs).length) throw new Error("JR 发行清单包含未内联依赖，不能作为独立安装");
   if (!Object.hasOwn(pin.artifacts, "just-run.min.mjs")) throw new Error("JR 发行缺少 just-run.min.mjs");
   for (const name of Object.keys(pin.artifacts)) {
     if (!deliveryPath(name)) throw new Error("发行制品路径无效：" + name);
   }
-  let portable = pin.platform === "default" && selected.doc.deliveryPortable === true;
+  let portable = pin.platform === "default" && deliveryPortable;
   for (const [path, spec] of Object.entries(pin.artifacts)) {
     const data = await download(address(selected.file, spec.url));
     if (hash("sha256", data) !== spec.sha256) throw new Error(path + "：SHA-256 摘要不符");

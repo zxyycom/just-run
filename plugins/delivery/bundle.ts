@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { checkDirectory, relativeWithin } from "../../src/artifact-store.ts";
 import { readDocument } from "../../src/config.ts";
 import { readDescription } from "../../src/descriptions.ts";
-import { exactVersion, isPackageRef } from "../../src/install-release.ts";
+import { exactVersion, isPackageRef, readDeliveryPortable } from "../../src/install-release.ts";
 import { absent } from "../../src/install-sources.ts";
 import { readDeliveryDefinition, readProjectDefinition } from "../../src/manifest.ts";
 import { object } from "../../src/model.ts";
@@ -52,7 +52,7 @@ async function collectJR(source: string, target: string, includeBuildRecord = tr
   const raw = await readFile(file, "utf8");
   const report: unknown = JSON.parse(raw);
   if (!object(report) || !object(report.files) || !object(report.resources)) throw new Error(root + "：需要完整的 build.json 文件和资源清单");
-  if (report.deliveryPortable !== undefined && typeof report.deliveryPortable !== "boolean") throw new Error(file + "：deliveryPortable 需要布尔值");
+  const portable = readDeliveryPortable(report.deliveryPortable, file);
   const { files, resources } = report;
   if (!Object.hasOwn(files, "just-run.min.mjs")) throw new Error(root + "：build.json 缺少 JR 主入口摘要");
   for (const name of ["install.mjs", "app-start.mjs"]) {
@@ -72,7 +72,7 @@ async function collectJR(source: string, target: string, includeBuildRecord = tr
     await writeFile(dest, bytes, { flag: "wx", mode: includeBuildRecord ? info.mode & 0o777 : 0o644 });
   }
   if (includeBuildRecord) await writeFile(join(target, "build.json"), raw, { flag: "wx" });
-  return report.deliveryPortable === true;
+  return portable === true;
 }
 
 type ProjectPackage = { alias: string; name: string; optional: boolean };
@@ -151,7 +151,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
   const rootFile = join(project, "jr.yaml");
   await plainFile(project, rootFile);
   const rootDef = await readProjectDefinition(rootFile);
-  if (rootDef.doc.deliveryPortable !== undefined && typeof rootDef.doc.deliveryPortable !== "boolean") throw new Error("deliveryPortable：需要布尔值");
+  let appPortable = readDeliveryPortable(rootDef.doc.deliveryPortable, rootFile) === true;
   if (!exactVersion(rootDef.version)) throw new Error(rootDef.file + "：应用需要精确版本");
   const manifests = new Set<string>();
   const resourceDirs = new Set<string>();
@@ -187,6 +187,8 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     manifests.add(file);
     await add(file);
     const def = file === rootDef.file ? rootDef : await readProjectDefinition(file);
+    // 子项目清单可以改名或通过 $merge 声明限制，不能只按归档中的文件名判断。
+    if (file !== rootDef.file && readDeliveryPortable(def.doc.deliveryPortable, file) === false) appPortable = false;
     if (file !== rootDef.file && ("artifacts" in def.doc || "versions" in def.doc)) {
       throw new Error(file + "：发行清单需要根项目的 JR 发行锁条目，不能作为本地源码收集");
     }
@@ -318,8 +320,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     await writeFile(join(stage, "defaults", "deployment.json"), JSON.stringify(config === undefined ? {} : { config }) + "\n", { flag: "wx" });
     const { validateSite } = await import("./site.ts");
     await validateSite(stage);
-    const portable = jrPortable && rootDef.doc.deliveryPortable === true;
-    return { portable, kind: "app" as const, name: rootDef.name, version: rootDef.version, dependencies };
+    return { portable: jrPortable && appPortable, kind: "app" as const, name: rootDef.name, version: rootDef.version, dependencies };
   } finally { await rm(work, { recursive: true, force: true }); }
 }
 

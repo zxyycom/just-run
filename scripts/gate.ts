@@ -42,8 +42,8 @@ const domains = {
   scheduling: [...hostInputs, "src/{manifest,project*}.ts", "tests/support/{host,workspace}.ts"],
   service: [...projectInputs, "src/{client,install-release,server,service-entry}.ts", "plugins/{events,time}/**"],
   installation: [
-    ...projectInputs, ...installInputs, "src/setup.ts", "plugins/build/jr.yaml", "plugins/declarations/**",
-    "plugins/delivery/{archive,install,managed,site}.ts",
+    ...projectInputs, ...installInputs, "src/{blobs,setup}.ts", "plugins/build/jr.yaml", "plugins/declarations/**",
+    "plugins/delivery/{archive,install,managed,site,targets}.ts",
     "tests/support/workspace.ts",
   ],
   distribution: [

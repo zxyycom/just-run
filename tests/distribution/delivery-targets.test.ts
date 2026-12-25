@@ -7,26 +7,36 @@ import { test } from "node:test";
 import { extractDelivery, writeArchive } from "../../plugins/delivery/archive.ts";
 import { main } from "../../plugins/delivery/install.ts";
 import { verifyInstallation } from "../../plugins/delivery/managed.ts";
-import { portableFile } from "../../plugins/delivery/targets.ts";
+import { checkPackageTarget, portableFile } from "../../plugins/delivery/targets.ts";
 
 const platform = process.platform + "-" + process.arch;
 const jr = { kind: "jr" as const, name: "just-run", version: "1.0.0" };
 test("运行依赖的限制优先于作者声明，普通脚本和随版资料不限制 JR", () => {
-  for (const path of ["just-run.min.mjs", "plugins/tool.mjs", "clients/python/jr_client/py.typed"]) {
+  for (const path of ["just-run.min.mjs", "clients/python/jr_client/py.typed"]) {
     assert.equal(portableFile(path, Buffer.from("")), true, path);
   }
+  assert.equal(portableFile("project/script.mjs", Buffer.from([0xff, 0x41])), false);
+  assert.equal(portableFile("project/package.json", Buffer.from('{"engines":{"node":">=24"}}')), true);
   for (const [path, data] of [
     ["jr/packages/native.node", "native"],
     ["project/tool.mjs", "\x00\x01"],
-    ["project/node_modules/tool/package.json", '{"os":["linux"]}'],
+    ["project/node_modules/tool/package.json", JSON.stringify({ os: [process.platform] })],
+    ["project/package.json", '{"os":["other"],"os":[]}'],
     ["project/metadata/package.json", "not a manifest"],
-    ["clients/worker.mjs", "\x7fELF"],
     ["project/docs/helper.cjs", "MZ"],
     ["project/node_modules/tool/package.json", '{"libc":["musl"]}'],
     ["project/pnpm-lock.yaml", "packages:\n  example@1.0.0:\n    cpu: [x64]\n"],
     ["project/.jr-releases/a/.dependencies/b/release.json", '{"platform":"linux-x64"}'],
     ["project/sub/jr.yaml", "deliveryPortable: false"],
   ]) assert.equal(portableFile(path, Buffer.from(data)), false, path);
+});
+
+test("包要求接受当前机和纯排除名单，显式排除和无效声明不能被忽略", () => {
+  const path = "project/package.json";
+  checkPackageTarget({ os: ["!other"], cpu: process.arch }, path);
+  assert.throws(() => checkPackageTarget({ os: [process.platform, "!" + process.platform] }, path), /os 与当前平台/);
+  assert.throws(() => checkPackageTarget({ engines: ">=24" }, path), /engines/);
+  assert.throws(() => checkPackageTarget({ cpu: [false] }, path), /cpu/);
 });
 
 test("链接布局使已声明的 JR 归档保留制作机限制", async () => {
@@ -65,6 +75,10 @@ test("通用包安装及升级保留要求，旧清单仍严格校验平台", as
     assert.equal(old.platform, platform);
     await main(["--from", archive, "--dir", dest, "--upgrade"]);
     assert.equal(JSON.parse(await readFile(path, "utf8")).platform, "any");
+    manifest.format = 3;
+    await writeFile(path, JSON.stringify(manifest));
+    await assert.rejects(verifyInstallation(dest), /格式/);
+    manifest.format = 2;
     manifest.platform = platform;
     await writeFile(path, JSON.stringify(manifest));
     await assert.rejects(verifyInstallation(dest), /平台/);
@@ -112,13 +126,14 @@ test("目标机只接受符合实际运行包要求的候选，启动也要核�
     const args = await archive(key, restriction);
     await assert.rejects(main([...args, "--upgrade"]), error);
     assert.equal(await readFile(file, "utf8"), before);
-    await verifyInstallation(dest);
   }
+  await verifyInstallation(dest);
   // 模拟在另一个 Node 版本下安装的完整旧包，保持文件和记录摘要一致。
   const older = JSON.stringify({ ...valid, engines: { node: "<22" } });
   const manifest = JSON.parse(before);
   manifest.files[pkg].hash = hash("sha256", older);
   await writeFile(join(dest, pkg), older);
+  await assert.rejects(verifyInstallation(dest), /受管文件已改变/);
   await writeFile(file, JSON.stringify(manifest));
   await assert.rejects(verifyInstallation(dest), /engines\.node/);
   await main([...original, "--upgrade"]);
@@ -132,10 +147,19 @@ test("在线发行声明与平台选版同时决定安装要求", async () => {
     await writeFile(join(root, "just-run.min.mjs"), entry);
     const artifact = { "just-run.min.mjs": { url: "./just-run.min.mjs", sha256: hash("sha256", entry) } };
     const doc = { name: "just-run", version: "1.0.0", deliveryPortable: true, exports: { cli: { jr: "./just-run.min.mjs" } }, artifacts: { default: artifact } };
-    await writeFile(feed, JSON.stringify(doc));
+    await writeFile(feed, JSON.stringify({ ...doc, deliveryPortable: "true" }));
+    await assert.rejects(main(["--source", feed, "--dir", join(root, "invalid")]), /deliveryPortable/);
+    await writeFile(feed, JSON.stringify({ $merge: [doc] }));
     const portable = join(root, "portable");
     await main(["--source", feed, "--dir", portable]);
     assert.equal(JSON.parse(await readFile(join(portable, "manifest.json"), "utf8")).platform, "any");
+    const pkg = "node_modules/@example/lib/package.json";
+    const bytes = JSON.stringify({ engines: { node: "<22" } });
+    await writeFile(join(root, "lib.json"), bytes);
+    const lib = { url: "./lib.json", sha256: hash("sha256", bytes) };
+    await writeFile(feed, JSON.stringify({ ...doc, artifacts: { default: { ...artifact, [pkg]: lib } } }));
+    await assert.rejects(main(["--source", feed, "--dir", portable, "--upgrade"]), /engines\.node/);
+    await verifyInstallation(portable);
     await writeFile(join(root, "helper.node"), "native");
     const native = { url: "./helper.node", sha256: hash("sha256", "native") };
     await writeFile(feed, JSON.stringify({ ...doc, artifacts: { default: { ...artifact, "helper.node": native } } }));

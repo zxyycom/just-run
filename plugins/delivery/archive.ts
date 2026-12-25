@@ -56,6 +56,8 @@ function checkRequired(identity: Identity, entries: Map<string, Entry>) {
 export async function writeArchive(installer: string, tree: string, output: string, identity: Identity, portable = false): Promise<void> {
   if (!validIdentity(identity)) throw new Error("归档身份无效");
   const root = await realpath(tree);
+  const entryFile = resolve(installer);
+  let installerText: string | undefined;
   const entries = new Map<string, Entry>();
   async function visit(dir: string, prefix: string) {
     for (const name of (await readdir(dir)).sort()) {
@@ -67,6 +69,7 @@ export async function writeArchive(installer: string, tree: string, output: stri
       if (info.isDirectory()) { entries.set(key, { path, type: "dir", mode }); await visit(file, path); }
       else if (info.isFile()) {
         const bytes = await readFile(file);
+        if (file === entryFile) installerText = bytes.toString("utf8");
         portable &&= portableFile(path, bytes);
         entries.set(key, { path, type: "file", mode, data: bytes.toString("base64"), sha256: digest(bytes) });
       } else if (info.isSymbolicLink()) {
@@ -82,7 +85,7 @@ export async function writeArchive(installer: string, tree: string, output: stri
   checkRequired(identity, entries);
   const payload: Payload = { ...deliveryTarget(portable), identity, entries: [...entries.values()] };
   const compressed = gzipSync(Buffer.from(JSON.stringify(payload)));
-  const prefix = await readFile(installer, "utf8");
+  const prefix = installerText ?? await readFile(installer, "utf8");
   if (prefix.includes(marker)) throw new Error("安装入口已包含归档");
   await writeFile(output, prefix + marker + digest(compressed) + "\n" + compressed.toString("base64") + "\n*/\n", { flag: "wx" });
 }

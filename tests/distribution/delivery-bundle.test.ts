@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { parse, stringify } from "yaml";
 import { bundle, collectBundle } from "../../plugins/delivery/bundle.ts";
 import { extractArchive, extractDelivery } from "../../plugins/delivery/archive.ts";
+import { main } from "../../plugins/delivery/install.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { prepareNode } from "../../plugins/delivery/pnpm.ts";
 import { marker } from "../../src/descriptions.ts";
@@ -350,7 +351,9 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
     assert.deepEqual(await bundle(out, { jr: f.jr }), { file: out, kind: "jr", name: "just-run", version: "0.2.0", dependencies: {} });
     const restored = join(f.root, "restored");
     await mkdir(restored);
-    assert.deepEqual(await extractArchive(out, restored), { kind: "jr", name: "just-run", version: "0.2.0" });
+    const local = await extractDelivery(out, restored);
+    assert.deepEqual(local.identity, { kind: "jr", name: "just-run", version: "0.2.0" });
+    assert.equal(local.target.platform, process.platform + "-" + process.arch);
     assert.equal(await readFile(join(restored, "just-run.min.mjs"), "utf8"), entry);
     if (process.platform !== "win32") {
       assert.equal((await stat(join(restored, "just-run.min.mjs"))).mode & 0o777, 0o644 & ~process.umask());
@@ -361,10 +364,20 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
     const reportFile = join(f.jr, "build.json");
     const report = JSON.parse(await readFile(reportFile, "utf8"));
     await writeFile(reportFile, JSON.stringify({ ...report, deliveryPortable: true }));
-    const portable = join(f.root, "portable-jr.mjs"), portableStage = join(f.root, "portable-jr-stage");
+    const portable = join(f.root, "portable-jr.mjs"), offline = join(f.root, "offline"), online = join(f.root, "online");
     await bundle(portable, { jr: f.jr });
-    await mkdir(portableStage);
-    assert.equal((await extractDelivery(portable, portableStage)).target.platform, "any");
+    await main(["--from", portable, "--dir", offline]);
+    const files = { ...report.files, ...report.resources };
+    const artifacts = Object.fromEntries(Object.keys(files).map(file => [file, { ...files[file], url: "./" + file }]));
+    const feed = join(f.jr, "jr.yaml");
+    await writeFile(feed, JSON.stringify({
+      name: "just-run", version: identity.version, deliveryPortable: true,
+      exports: { cli: { jr: "./just-run.min.mjs" } }, artifacts: { default: artifacts },
+    }));
+    await main(["--source", feed, "--dir", online]);
+    const installed = JSON.parse(await readFile(join(offline, "manifest.json"), "utf8"));
+    assert.equal(installed.platform, "any");
+    assert.deepEqual(JSON.parse(await readFile(join(online, "manifest.json"), "utf8")), installed);
     await assert.rejects(bundle(join(f.root, "invalid.mjs"), { jr: f.jr, config: "service.yaml" }), /--config 需要 --project/);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
@@ -373,7 +386,9 @@ test("应用可移植声明贯穿打包，但原生制品优先", async () => {
   const f = await fixture();
   try {
     const manifest = join(f.project, "jr.yaml");
-    await writeFile(manifest, (await readFile(manifest, "utf8")) + "deliveryPortable: true\n");
+    const project = await readFile(manifest, "utf8");
+    const declared = project + "deliveryPortable: true\n";
+    await writeFile(manifest, declared);
     async function platform(label: string) {
       const out = join(f.root, label + ".mjs"), stage = join(f.root, label);
       await bundle(out, f);
@@ -385,11 +400,17 @@ test("应用可移植声明贯穿打包，但原生制品优先", async () => {
     const build = JSON.parse(await readFile(report, "utf8"));
     assert.equal(await platform("undeclared-jr"), local);
     await writeFile(report, JSON.stringify({ ...build, deliveryPortable: true }));
+    await writeFile(manifest, project);
+    assert.equal(await platform("undeclared-app"), local);
+    await writeFile(manifest, declared);
     assert.equal(await platform("portable"), "any");
+    await writeFile(manifest, declared + "plugins: {tool: ./tool.yaml}\n");
+    await writeFile(join(f.project, "tool.yaml"), "$merge: [{deliveryPortable: false}]\n");
+    assert.equal(await platform("restricted-plugin"), local);
     await writeFile(join(f.project, "native.node"), "native");
-    await writeFile(manifest, (await readFile(manifest, "utf8")).replace("./words.json", "./words.json, ./native.node"));
+    await writeFile(manifest, declared.replace("./words.json", "./words.json, ./native.node"));
     assert.equal(await platform("restricted"), local);
-    await writeFile(manifest, (await readFile(manifest, "utf8")).replace(", ./native.node", ""));
+    await writeFile(manifest, declared);
     const native = "clients/worker.mjs";
     await mkdir(join(f.jr, "clients"));
     const bytes = Buffer.from("\x7fELF");

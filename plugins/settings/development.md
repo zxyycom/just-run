@@ -1,18 +1,29 @@
 # 开发插件设置
 
-面向插件作者：声明字段、接入 Node，再按需改挂命令。使用已有插件管理设置，见[使用指南](README.md)。
+让管理命令[发现设置](#声明插件设置)，或在业务入口[读取生效值](#从-node-调用)。配置已有插件见[使用指南](README.md)。
+
+## 什么时候需要 Settings
+
+当用户需要保存、查看或撤销偏好时，接入 Settings。以图片质量为例，先确定调用方省略 `quality` 时应该用哪个值：
+
+- **始终用 80**：在函数参数中写 `quality = 80`，或由调用方传入固定值。
+- **按这批图片的约定处理**：批处理入口从指定文件或上一步的结果取值，作为普通参数传入。
+- **沿用用户偏好**：由提供这项用法的入口读取 Settings，把生效值交给图片处理函数。命令和 Node 入口可以共用同一份设置声明。
+
+前两种用法只需普通参数。若动作本身需要校验输入，使用[动作契约](../../docs/plugins/contracts.md#动作字段)。
 
 ## 声明插件设置
 
-插件作者在提供方的 [`jr.yaml`](../../docs/projects/manifest.md#公开入口与依赖) 顶层声明一次 `settings`。管理命令读取公开声明，不调用业务模块。业务入口需要默认设置时[显式读取](#从-node-调用)，声明本身不向动作或命令注入参数。
+管理命令从提供方的 [`jr.yaml`](../../docs/projects/manifest.md#公开入口与依赖) 顶层发现 `settings`，无需加载业务模块。
+Node 入口把同一份声明对象传给 `createSettings`，按需读取生效值。
 
-下面的 `image` 是演示插件，不是 Image Kit。先准备两个空目录：一个用于存放项目，一个用作临时用户目录。
+下面用演示插件 `image` 走一遍。先隔离试用环境：
 
-将本次终端的用户主目录（Linux/macOS 的 `HOME`，Windows 的 `USERPROFILE`）指向临时用户目录，`JR_HOME` 指向其中单独的 `jr/`，都用绝对路径。
+1. 准备两个空目录，分别用作项目目录和临时用户目录。
+2. 仅在本次终端把 `HOME`（Windows 用 `USERPROFILE`）指向临时用户目录，把 `JR_HOME` 指向其中的 `jr/`。都用绝对路径。
+3. 确认 `global-jr check` 仍可运行。在项目目录下创建 `image-demo/`，放入以下三个文件。
 
-若使用已安装的命令，先确认在这个环境里仍可运行 `global-jr check`。
-
-在空项目目录下创建 `image-demo/`，放入三个文件。先写 `jr.yaml`：
+`jr.yaml` 引用字段声明并提供演示命令：
 
 ```yaml
 name: image-demo
@@ -23,7 +34,7 @@ exports:
     image: {call: ./image.mjs}
 ```
 
-清单和 Node 共用 `options.json`：
+`options.json` 供清单和 Node 共用：
 
 ```json
 {
@@ -41,19 +52,18 @@ exports:
 }
 ```
 
-### 确认设置可以被发现
-
-`image.mjs` 只需一个示例入口：
+`image.mjs` 先返回固定结果：
 
 ```js
 export default function image() { return "ok"; }
 ```
 
+### 确认设置可以被发现
+
 在 `image-demo/` 运行 `global-jr settings list --project .`，应看到 `names` 含 `image`、`id` 为 `@demo/image`、版本为 `1.0.0`。
+此时 `jr image` 仍只返回 `ok`：发现声明不会自动把值传给命令。
 
-接着回到使用指南[试一次目录覆盖](README.md#先试一次目录覆盖)，无需先完成本页后续步骤。
-
-此时 `jr image` 仍只返回 `ok`：它没有读取任何设置。要在业务代码里看见生效值，继续[从 Node 调用](#从-node-调用)。
+管理设置可直接[试一次目录覆盖](README.md#先试一次目录覆盖)。要让命令使用设置，继续[从 Node 调用](#从-node-调用)。
 
 ### 选择字段声明
 
@@ -65,7 +75,8 @@ export default function image() { return "ok"; }
 - 字段可用 `$ref` 引用本地 `#/$defs/…` 或 `#/definitions/…` 的非递归定义。只取顶层字段的 `default`。可合并对象的必填项和跨字段条件留到合并后检查，数组元素须一次填全。
 - 在 `settings` 下用 `sources` 按顶层字段限制来源，如 `{"quality":["user","directory","explicit"]}`。可选三种文件层、`env` 和 `explicit`。
 - 用 `env` 映射允许环境来源的普通字段，如 `{"format":"DEMO_FORMAT"}`。不要映射凭据变量。硬限制和授权仍由业务方检查。
-- 凭据字段用 `fields` 简写 `{"credentials":{"secret":true}}`，或在 `schema` 旁声明 `"secrets":["credentials"]`，字段须兼容只含非空字符串 `from` 的对象。禁止为凭据字段声明默认值或示例，顶层示例也不能包含它。
+- 凭据字段用 `fields` 简写 `{"credentials":{"secret":true}}`，或在 `schema` 旁声明 `"secrets":["credentials"]`。
+  字段须兼容只含非空字符串 `from` 的对象。禁止为凭据字段声明默认值或示例，顶层示例也不能包含它。
 
 ### 在另一个项目改挂命令
 
@@ -93,9 +104,9 @@ global-jr settings explain picture --project .
 
 ## 从 Node 调用
 
-沿用[示例项目](#声明插件设置)的 `options.json`。完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。
+直接调用时，`createSettings` 接收含 `id` 的声明对象，无需加载 `jr.yaml`。下面沿用[示例项目](#声明插件设置)的 `options.json`。
 
-将发行版的 `plugins/settings/index.mjs` 复制到 `image-demo/` 并保留文件名，无需安装依赖。
+完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。将其中的 `plugins/settings/index.mjs` 复制到 `image-demo/`，保留文件名即可。
 
 将以下代码存为 `read.mjs`：
 
@@ -150,10 +161,12 @@ export default async function image() {
 
 `resolve()` 读取全部字段，`resolve("quality")` 或 `resolve(["quality", "format"])` 只返回所选字段的值和来源。
 
-显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。字段须允许 `explicit` 来源；上例的 `python` 只允许全局层、用户层和环境变量，显式传入会报错。
+显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。
+字段须允许 `explicit` 来源。上例的 `python` 只允许全局层、用户层和环境变量，显式传入会报错。
 
 需要[运行 JR 计算默认值](requests.md)时用异步入口；`resolveSync` 在遇到待取请求时会报错。
 
 要让设置选择稍后调用的动作，见[绑定回调](providers.md#绑定稍后调用的动作)。
 
-管理共用设置时，改用同一模块的 `createSharedSettings([options.settings], context)`。它接收声明数组，`context` 不含 `profile`。管理接口相同，如 `await shared.unset("user", "python")`。
+管理共用设置时，用同一模块的 `createSharedSettings([options.settings], context)` 创建 `shared`。
+它接收声明数组，`context` 不含 `profile`。管理接口相同，如 `await shared.unset("user", "python")`。

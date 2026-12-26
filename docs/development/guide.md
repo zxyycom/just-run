@@ -53,11 +53,11 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 | 选用的入口 | 何时还要准备什么 |
 | --- | --- |
-| DSL 的 `/document`、`/tasks` 与 `/request` | 文本和单个 run 的结构检查不用执行器；完整请求用 Execution 的策略校验，普通执行不需要内核 |
+| DSL 的 `/document`、`/tasks` 与 `/request` | 前两者无需 Execution。导入 `/request` 就要能解析 `@just-run/execution/policy`，即使请求没有 `schedule`。校验策略不需要调度内核 |
 | CLI 的 `/tree`、`/target` 与 `/terminal` | 命令树直接调用函数和处理终端结果只需 CLI。`/target` 解析目标需 Contracts，执行动作再加 Execution，选原生进程绑定时还需 Native Process |
 | Contracts 和 [Schema](../../plugins/schema/package.json) | JSON、槽位、普通声明展开和锁解析无需 Ajv。校验契约用 `@just-run/schema`，预检请求用它的 `/preflight` |
-| [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | 查动作需 DSL、Contracts 和 Schema。执行本地模块再加 Execution；跨清单选源用 Declarations，加载原生进程或远端服务另按绑定准备 |
-| [Manager](../../plugins/manager/README.md#选择入口) | 查询和分派独立脚本用生产依赖；结构化命令、请求、安装、作者命令和设置管理所需的 peer 由默认 Launcher 提供 |
+| [Actions](../../plugins/actions/README.md) 的 `/bind`、`/read` 与主入口 | `/bind` 只用 Contracts；`/read` 查声明还需 DSL 和 Schema。主入口用 Execution 调用本地 JS/TS 模块。跨清单、原生进程或远端服务要换用相应的[组合入口](composition.md#从使用方式找到实现) |
+| [Manager](../../plugins/manager/README.md#选择入口) | 查询和分派独立脚本用生产依赖，按链接目标准备 Declarations 和 CLI 的 peer。结构化命令、请求、安装、作者命令和设置管理所需的 peer 由默认 Launcher 提供 |
 | Declarations | `/discovery` 需 CLI，校验设置声明需 Settings，生成类型相关契约需 TypeScript。只读动作可用 [`/manifest` 的 `readActions`](../../plugins/declarations/manifest.ts)，省去这三项 |
 | [Settings 源码包](../../plugins/settings/package.json) | `/schema` 校验声明，`/layers` 合并配置。主入口实际执行[取值请求](../../plugins/settings/requests.md)或授权回调时，还需 `@just-run/local` 和 `@just-run/execution` |
 | Runtime 的 [`/data` 与 `/handoff`](../../plugins/runtime/data.md) | 内存数据读写、传值与借用只需必装依赖。订阅变化或用内存提供方增量交接时，还需 `@just-run/events` |

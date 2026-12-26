@@ -23,19 +23,20 @@ flowchart LR
 
 ## 直接依赖基线
 
-每行列出一组直接依赖。默认只引入表内的能力。提出新依赖时，先用移除前后的对照说明哪个入口的什么结果会改变。
+每个入口默认只引入表内列出的能力。通用值和槽位契约不逐行列出，源码包的[依赖和链接](guide.md#单独消费源码入口)另查。提出新依赖时，先用移除前后的对照说明哪个入口的什么结果会改变。
 
 | 使用入口 | 使用哪些能力 |
 | --- | --- |
 | 基础 CLI、Schema、文档读写、路径、原生进程、事件、时间、统计 | 各自独立，不预设相互依赖 |
-| DSL | 文档读写 |
+| DSL 展开清单 | 文档读写 |
+| DSL 解析请求 | 文本用 `/document`，展开无调度的任务用 `/tasks`。完整请求入口 `/request` 还使用 Execution 的策略校验 |
 | Settings 的 `/schema` | 用 Schema 和路径规则校验声明 |
 | Settings 的 `/layers` | 声明校验、文档读写和路径解析；可用调用方传入的函数取默认值 |
 | Settings 默认入口 | 分层解析、取值请求和回调授权；实际取值或调用已授权回调时按需执行全局清单中的本地动作 |
 | 动作声明读取 | 文档读写、DSL、Schema |
-| 绑定、执行 | 各自使用 Schema |
-| 请求解析、批次执行 | 前者使用 DSL，后者使用执行 |
-| 由声明运行本地请求 | 动作声明读取、绑定、请求解析、批次执行 |
+| 绑定已导入的模块 | [`bindModule`](../../plugins/actions/bind.ts) 用 Contracts 核对模块导出，绑定选项由调用方提供 |
+| 执行动作、批次 | 执行动作用 Schema 校验输入和结果；批次使用请求预检和动作执行 |
+| 由声明运行本地请求 | 动作声明读取、绑定、请求解析、策略校验、请求预检和批次执行 |
 | 本地 Runtime | 执行、批次执行 |
 | 调度器、受调度的执行 | 调度器使用调度内核；调度执行组合调度器与执行 |
 | 触发规则、托管执行 | 规则使用事件与时间；托管使用调度执行、规则、状态存储与恢复 |
@@ -64,6 +65,7 @@ flowchart LR
 ### 哪些选择会增加依赖
 
 - [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。选择两个包的 `/triggers` 时，还要调度内核的触发规则，处理[错过多轮的巡检](../hosting/events.md#选择触发条件)等情形。
+- Runtime 的[内存数据交接](../../plugins/runtime/data.md#选择交接方式)可以直接传值或借用。订阅变化或增量交接时，内存提供方才需要事件流。
 - 按地址连接的客户端使用回执契约和请求槽位区分普通数据与本地输入。按实例名连接还需本机实例管理，命令上传附件还需准备输入。托管端冻结动作时，要一并保存[延迟读取的资源](../../tests/hosting/host-bindings.test.ts)供原单恢复。
 - 读锁不需要动作校验器。安装入口要在缓存锁落盘前校验外置契约，因此由[安装方](../../plugins/install/install.ts)提供校验步骤。构建制品时也不能只复制必装依赖，须按选用的入口[恢复本地可选链接](../../tests/distribution/root-manifest.integration.ts)。
 - 构建时，检查组合请求需要展开槽位并校验调度策略。执行[作者请求](../distribution/build.md)或[资源生成动作](../distribution/resources.md)才需要本地动作执行器。
@@ -101,7 +103,7 @@ flowchart LR
 
 ### 更新源码导入和参数
 
-源码入口不保留旧别名。使用已交付的命令或 Node Runtime 时，另见[旧脚本对照](../plugins/query.md#迁移旧脚本)。
+以下源码入口不保留旧别名。使用已交付的命令或 Node Runtime 时，另见[旧脚本对照](../plugins/query.md#迁移旧脚本)。
 
 - **管理依赖**：`manageProject` 改用 [`manageDependencies`](../../plugins/install/install.ts)。第三个参数 `location` 可直接传使用方清单路径；使用选项对象时，把 `projectFile` 改为 `consumerManifest`。
   - 本地示例：`manageDependencies("install", {}, { consumerManifest: "./app/jr.yaml" })`。

@@ -108,4 +108,5 @@ jr docs peek count "Quick start"
 
 - `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。从源码切到[插件包](../distribution/package.md#交付可组合的插件包)时保留这个挂载点。脚本或制品路径可以直接运行，但没有可挂载的树。
 - `book#/defs/titles` 按指针取依赖源码清单中的命令片段，不要求它单独导出。发行清单不提供源码定义，插件包转换时也可能已展开 `defs`。跨包复用请挂载公开命令树。
+  用 `#/defs/` 时，别名避免以 `.json`、`.yaml` 或 `.yml` 结尾，否则会按[数据文件引用](manifest.md#复用声明)读取。
 - 引入整组命令时，在 `commands` 下写 `$merge: [book#cli, other#cli]`，两个别名都要在 `plugins` 声明。命令冲突会报错，可改为逐项挂载并重命名。例如要在同一棵树中保留两个同名子命令，可将它们分别放在 `peek` 和 `otherDocs` 两个分组下。

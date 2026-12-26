@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
-import { createEventStream } from "@just-run/events";
+import dataEvents from "./data-events.cts";
 import { schema, validate, validator } from "@just-run/schema";
 import { asJson } from "@just-run/contracts/json";
 import { object } from "@just-run/contracts";
@@ -118,7 +118,7 @@ export function createMemoryData({
 }: { schema?: Action["schema"]; onError?: (error: unknown) => void } = {}) {
   const contract = { schema: schema(asJson(rule, "data.schema"), "data.schema") };
   validator(contract.schema, "data.schema");
-  const events = createEventStream();
+  let events: ReturnType<typeof dataEvents.createEventStream> | undefined;
   const scopes = new Map<Leases, () => void>();
   let closed = false;
   let current: Snapshot | undefined;
@@ -130,6 +130,7 @@ export function createMemoryData({
     // 准备阶段可能已取消。替换 current 是提交点，此后的取消不回滚已发布的修订。
     signal.throwIfAborted();
     current = next;
+    if (!events) return;
     change = next ? identity(next) : null;
     if (change && patch) change.patch = patch;
     void events.emit("data", "current", ++sequence).catch(onError);
@@ -250,6 +251,7 @@ export function createMemoryData({
       subscribe(listener: (notice: Change) => void | Promise<void>) {
         checkOpen();
         if (!operations.includes("read")) throw new Error("订阅数据变化需要 read 能力");
+        events ??= dataEvents.createEventStream();
         const stop = events.listen("event", "data", "current", () => listener(structuredClone(change)));
         subscriptions.add(stop);
         return () => {
@@ -266,7 +268,7 @@ export function createMemoryData({
     close() {
       closed = true;
       for (const close of scopes.values()) close();
-      events.close();
+      events?.close();
       current = undefined;
       change = null;
     },

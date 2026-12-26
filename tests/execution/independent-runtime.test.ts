@@ -101,6 +101,28 @@ test("只给普通执行提供绑定和 Schema；同表未选的资源动作不�
   `);
 });
 
+test("内存数据读写和传值交接不需要事件包；订阅变化时才需要", async t => {
+  const run = await consumer(t, ["contracts", "schema", "execution", "runtime"]);
+  run(`
+    import { createRuntime } from "@just-run/runtime/local";
+    import { createMemoryData } from "@just-run/runtime/data";
+    import { createHandoff } from "@just-run/runtime/handoff";
+    const store = createMemoryData();
+    const writer = createRuntime({ plugins: store.bind(["create"]).plugins });
+    const reader = store.bind(["read"]);
+    const channel = createHandoff({ ...reader, scope: "app", offer: ["value"] }, { scope: "app", accept: ["value"] });
+    try {
+      await writer.call("create", { value: { count: 5 } });
+      assert.equal(await channel.use(data => data.get("count")), 5);
+      assert.throws(() => reader.subscribe(assert.fail), /@just-run\\/events/);
+    } finally {
+      await channel.close();
+      await writer.close();
+      store.close();
+    }
+  `);
+});
+
 test("普通事件独立投递，不重放旧序号", async t => {
   const run = await consumer(t, ["events"]);
   run(`

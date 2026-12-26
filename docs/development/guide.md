@@ -60,6 +60,7 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 | [Manager](../../plugins/manager/README.md#选择入口) | 查询和分派独立脚本用生产依赖；结构化命令、请求、安装、作者命令和设置管理所需的 peer 由默认 Launcher 提供 |
 | Declarations | `/discovery` 需 CLI，校验设置声明需 Settings，生成类型相关契约需 TypeScript。只读动作可用 [`/manifest` 的 `readActions`](../../plugins/declarations/manifest.ts)，省去这三项 |
 | [Settings 源码包](../../plugins/settings/package.json) | `/schema` 校验声明，`/layers` 合并配置。主入口实际执行[取值请求](../../plugins/settings/requests.md)或授权回调时，还需 `@just-run/local` 和 `@just-run/execution` |
+| Runtime 的 [`/data` 与 `/handoff`](../../plugins/runtime/data.md) | 内存数据读写、传值与借用只需必装依赖。订阅变化或用内存提供方增量交接时，还需 `@just-run/events` |
 | 按地址连接 | 只需传输和回执时用 [Remote](../../plugins/service/remote/package.json) 的 `openRemote`；需要应用调用接口用 [Runtime 的 /remote](../../plugins/runtime/README.md#连接服务)。按实例名连接用 `/service` |
 | 本地附件 | 上传前由 Inputs 展开槽位；有 `schedule` 时须先加载调度策略，校验通过后才能上传 |
 | Events 的服务动作 | 向服务上报、订阅需要 Service 客户端，本地索引不需要它 |

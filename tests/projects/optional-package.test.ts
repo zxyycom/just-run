@@ -144,7 +144,7 @@ exports:
   const stage = file("stage");
   await mkdir(stage);
   await assert.rejects(prepareHostedAction(stage, {
-    owner: consumer, alias: "tool", action: "models", source: "../provider/jr.yaml",
+    consumer, alias: "tool", action: "models", source: "../provider/jr.yaml",
     provider: await readAll(provider),
   }, {}), /extra.*@fixture\/extra.*未安装/);
   await put("provider/node_modules/@fixture/extra/package.json", { name: "@fixture/extra", version: "1.0.0" });

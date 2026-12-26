@@ -5,16 +5,12 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { digest } from "@just-run/contracts/json";
 import type { AttachedPin, openCatalog } from "./catalog.ts";
-import { moduleParts } from "@just-run/contracts";
 import { archiveId, isDigest, publishFile, restoreArchive, saveArchive } from "./archive.ts";
-import { frozenSource, prepareHostedAction } from "./hosted-action.ts";
+import { frozenSource, prepareHostedAction, selectHostedDependency } from "./hosted-action.ts";
 import { manifestInput } from "../manifest-input.ts";
-import { selectDependency } from "@just-run/sources/resolve";
 import { checkRuntime } from "@just-run/sources/release";
-import { type DependencyRef } from "@just-run/sources/references";
-import { readDependencies } from "@just-run/sources/dependencies";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
-import { checkName, text, isStringArray, object, type Binding, type Quotas } from "@just-run/contracts";
+import { checkName, text, isStringArray, moduleParts, object, type Binding, type Quotas } from "@just-run/contracts";
 import { serviceEntries } from "@just-run/declarations/services";
 import { isStoredRule, triggerRule, type Rule } from "../host/trigger-rules.ts";
 
@@ -62,10 +58,7 @@ function frozenManifest({ doc, plugins, refs }: FullManifest) {
 async function providerOf(manifest: string, alias?: string) {
   // 开发授权摘要覆盖提供方整份清单。使用方只提供别名与锁，不参与该摘要。
   if (!alias) return { provider: await readAll(manifest), source: manifest, kind: "source" };
-  const owner = await readDependencies(manifest);
-  const ref: DependencyRef | undefined = Object.hasOwn(owner.refs, alias) ? owner.refs[alias] : undefined;
-  if (!ref) throw new Error("未声明项目依赖 " + alias);
-  const { file, pin, doc, packageVersion } = await selectDependency(manifest, alias, ref);
+  const { source, selected: { file, pin, doc, packageVersion } } = await selectHostedDependency(manifest, alias);
   const provider = await readAll(file, doc);
   if (pin) {
     // 发行清单把入口和资源都列为制品。按声明排除入口，随包的脚本也可以是运行时资源。
@@ -78,7 +71,7 @@ async function providerOf(manifest: string, alias?: string) {
     }
     provider.doc.resources = [...resources];
   }
-  return { provider, source: ref, packageVersion, kind: pin ? "release" : typeof ref === "string" ? "source" : "package" };
+  return { provider, source, packageVersion, kind: pin ? "release" : typeof source === "string" ? "source" : "package" };
 }
 
 async function prepare(host: string, copies: Map<string, Copy>, input: Target, limits: Quotas) {
@@ -102,7 +95,7 @@ async function prepare(host: string, copies: Map<string, Copy>, input: Target, l
     const copy = await mkdtempDisposable(join(tmpdir(), "jr-attach-"));
     copies.set(action, copy);
     prepared.set(action, await prepareHostedAction(copy.path, {
-      owner: input.alias ? manifest : host, alias: input.alias ?? name, action, source, provider, packageVersion, attachment: name,
+      consumer: input.alias ? manifest : host, alias: input.alias ?? name, action, source, provider, packageVersion, attachment: name,
     }, limits));
   }
   const access = [...prepared.values()].map(item => item.development());

@@ -3,17 +3,26 @@ import { digest } from "@just-run/contracts/json";
 import { checkSchemas } from "@just-run/schema";
 import { preflight } from "@just-run/schema/preflight";
 import { loadModule } from "@just-run/local/modules";
-import { moduleParts } from "@just-run/contracts";
 import { hostedFiles } from "./files.ts";
 import type { DependencyRef } from "@just-run/sources/references";
+import { readDependencies } from "@just-run/sources/dependencies";
+import { selectDependency } from "@just-run/sources/resolve";
 import { readActions, type ActionSource } from "@just-run/declarations/manifest";
-import { compose, type Binding, type Json, type Quotas } from "@just-run/contracts";
+import { compose, moduleParts, type Binding, type Json, type Quotas } from "@just-run/contracts";
 import { runComposition } from "@just-run/local/requests";
 import { selectAction } from "@just-run/declarations/resolution";
 import { rejectRelations, compileResourceDemand } from "@just-run/execution/policy";
 import { type expandRequest, prepareRequest } from "@just-run/dsl/request";
 
 type Selected = Awaited<ReturnType<typeof selectAction>>;
+
+// 静态绑定和动态接入都只按使用方声明选源。授权看声明，发行绑定还要核对实际选中的源。
+export async function selectHostedDependency(consumerManifest: string, alias: string, version?: string) {
+  const { refs } = await readDependencies(consumerManifest);
+  if (!Object.hasOwn(refs, alias)) throw new Error(consumerManifest + "：未声明依赖 " + alias);
+  const source = refs[alias];
+  return { source, selected: await selectDependency(consumerManifest, alias, source, version) };
+}
 
 // 托管要冻结模块读取的资源；根动作和组合里的跨清单动作都需要这份声明。
 export function readHostedActions(file: string, raw?: Json) {
@@ -48,13 +57,13 @@ export function frozenSource(source: DependencyRef) {
 }
 
 type HostedActionTarget = {
-  owner: string; alias: string; action: string; source: DependencyRef;
+  consumer: string; alias: string; action: string; source: DependencyRef;
   provider: ActionSource; packageVersion?: string; attachment?: string;
 };
 
 // 选定一次声明和请求。第二阶段只从已核对的副本加载，不再对作者目录做选源或读文件。
 export async function prepareHostedAction(stage: string, target: HostedActionTarget, limits: Quotas) {
-  const { owner: consumer, alias, action, source, provider, packageVersion } = target;
+  const { consumer, alias, action, source, provider, packageVersion } = target;
   const files = hostedFiles(stage);
   const declarations: unknown[] = [];
   const root = await selectAction(provider, action, { consumer, read: readHostedActions });

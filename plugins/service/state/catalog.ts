@@ -5,11 +5,9 @@ import { dirname, join, resolve } from "node:path";
 import { digest } from "@just-run/contracts/json";
 import { loadBinding } from "@just-run/local/modules";
 import { isDigest } from "./archive.ts";
-import { frozenSource, prepareHostedAction, readHostedActions } from "./hosted-action.ts";
+import { frozenSource, prepareHostedAction, readHostedActions, selectHostedDependency } from "./hosted-action.ts";
 import { hasManifest, manifestInput } from "../manifest-input.ts";
-import { selectDependency } from "@just-run/sources/resolve";
-import { readDependencies } from "@just-run/sources/dependencies";
-import { checkName, object, type Binding, type Quotas, type Registry, readQuotas } from "@just-run/contracts";
+import { checkName, object, text, type Binding, type Quotas, type Registry, readQuotas } from "@just-run/contracts";
 
 export { digest };
 
@@ -60,25 +58,28 @@ function declaredVersion(spec: unknown) {
 }
 
 // manifest 指使用方清单。只解析受信别名下点名的公开动作，不求值整棵依赖树。
-async function manifestAction(host: string, spec: Record<string, unknown>, frozen?: string) {
-  const { manifest, alias, action, version = frozen } = spec;
-  if (typeof manifest !== "string" || !manifest.trim() || typeof alias !== "string" || !alias.trim()
-    || typeof action !== "string" || !action.trim() || (version !== undefined && (typeof version !== "string" || !version.trim()))
-    || Object.keys(spec).some(key => !["manifest", "alias", "action", "version"].includes(key))) {
-    throw new Error("受信动作需要 manifest、alias、action 和可选的 version");
+async function manifestAction(host: string, name: string, input: unknown, frozen?: string) {
+  const at = host + " 动作 " + name;
+  const spec = manifestInput(input, at);
+  for (const key of Object.keys(spec)) {
+    if (!["manifest", "alias", "action", "version"].includes(key)) throw new Error(at + "：不支持字段 " + key);
   }
-  const owner = resolve(dirname(host), manifest);
-  const { refs } = await readDependencies(owner);
-  const source = Object.hasOwn(refs, alias) ? refs[alias] : undefined;
-  if (!source) throw new Error(owner + "：未声明项目依赖 " + alias);
-  const { file, pin, origin, doc, packageVersion } = await selectDependency(owner, alias, source, version);
-  if (!pin) return { owner, alias, action, source, provider: await readHostedActions(file, doc), packageVersion };
+  const consumer = resolve(dirname(host), text(spec.manifest, at + ".manifest"));
+  const alias = text(spec.alias, at + ".alias");
+  const action = text(spec.action, at + ".action");
+  const version = spec.version === undefined ? frozen : text(spec.version, at + ".version");
+  const { source, selected } = await selectHostedDependency(consumer, alias, version);
+  const { file, pin, origin, doc, packageVersion } = selected;
+  if (!pin) return {
+    kind: "hosted" as const, consumer, alias, action, source,
+    provider: await readHostedActions(file, doc), packageVersion,
+  };
   const actions = pin.exports.actions;
   if (!actions || !Object.hasOwn(actions, action)) throw new Error(alias + "." + action + "：公开动作不匹配");
   const entry = actions[action];
   const { description, example, examples, help, ...binding } = object(entry) ? entry : { module: entry };
   return {
-    file, entry: { ...binding, version: pin.version },
+    kind: "release" as const, file, entry: { ...binding, version: pin.version },
     origin: [frozenSource(origin), pin.name, action, binding.module],
   };
 }
@@ -132,9 +133,9 @@ export async function openCatalog(
     const { expected, register, check } = options;
     checkName(name, path + " plugins");
     const target = hasManifest(spec)
-      ? await manifestAction(path, manifestInput(spec, path + " 动作 " + name), expected?.project ? undefined : expected?.version)
-      : { file: path, entry: spec, provider: undefined };
-    if (target.provider) {
+      ? await manifestAction(path, name, spec, expected?.project ? undefined : expected?.version)
+      : { kind: "module" as const, file: path, entry: spec };
+    if (target.kind === "hosted") {
       if (expected && !expected.project) throw new Error(name + "：需要原发行项目");
       const copy = await mkdtempDisposable(join(tmpdir(), "jr-hosted-"));
       try {
@@ -164,7 +165,7 @@ export async function openCatalog(
       const version = options.version;
       const content = hash("sha256", await readFile(file));
       // 保持原有模块的快照兼容；项目还要冻结来源与公开入口。
-      fingerprint = digest("origin" in target ? [content, options, target.origin] : [content, options]);
+      fingerprint = digest(target.kind === "release" ? [content, options, target.origin] : [content, options]);
       const prior = expected ?? versions.get(identity(name, version));
       if (prior && (prior.project || version !== prior.version || fingerprint !== prior.digest)) {
         throw new Error(name + "@" + version + "：受信模块或描述摘要不符，需要独立版本");

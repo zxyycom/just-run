@@ -167,7 +167,8 @@ test("旧配置的组合在子动作断线后拒绝重跑，仅凭 manifest 候�
   const { catalog } = state.data;
   assert.equal(catalog.versions[0].project, true);
   assert.equal(catalog.active.lost, "project:" + catalog.versions[0].digest);
-  await put("host.json", { ...config, catalog: { recovered: action("lost") } });
+  // 冲突的旧候选仍要拒绝，但不能阻断后续有效候选恢复原单。
+  await put("host.json", { ...config, catalog: { both, recovered: action("lost") } });
   host = await open();
   await done(host, "lost", "ticket-18");
   assert.equal(await log(), "发18查18");

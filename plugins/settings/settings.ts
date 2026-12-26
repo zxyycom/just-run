@@ -305,6 +305,14 @@ export function settings(declaration: unknown, context: SettingsContext, { share
         if (items.length) pending.set(source, items);
       }
     }
+    if (pending.size || missing.length) {
+      // 只计入本次可采纳的输出。文件请求可能省略字段，取值后仍须校验完整结果。
+      const possible = new Set(missing.map(([name]) => name));
+      for (const items of pending.values()) {
+        for (const item of items) for (const name of item.consumes) possible.add(name);
+      }
+      contract.checkRequired(stack, selected, possible);
+    }
     return { stack, selected, pending, missing };
   }
 

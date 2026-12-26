@@ -103,13 +103,15 @@ export function compileSettings(declaration: unknown) {
     throw new Error("settings：未知声明项");
   }
   const id = settingsId(settings.id);
-  const { layer, secrets, shared, projected, check, complete, coupled } = settingsSchema(settings);
+  const { layer, secrets, shared, projected, check, complete, coupled, required } = settingsSchema(settings);
   const { properties } = layer;
   const fields = Object.entries(properties);
   const { allowed, variables } = policies(settings, properties, secrets);
   const defaults: Values = {};
+  const nonObjects = new Set<string>();
   for (const [name, rule] of fields) {
     if (object(rule) && rule.default !== undefined) defaults[name] = rule.default;
+    if (object(rule) && !allowsObject(rule)) nonObjects.add(name);
   }
   check(defaults, "default");
 
@@ -210,6 +212,15 @@ export function compileSettings(declaration: unknown) {
     return stack;
   }
 
+  function checkRequired(stack: readonly Layer[], selected: ReadonlySet<string> | undefined, pending: ReadonlySet<string>) {
+    for (const name of required) {
+      if (!coupled && selected && !selected.has(name)) continue;
+      if (pending.has(name) || stack.some(layer => Object.hasOwn(layer.values, name))) continue;
+      const at = Object.hasOwn(properties, name) ? child("settings", name) : "settings";
+      throw new Error(at + "：设置校验失败（required）");
+    }
+  }
+
   function finish(stack: readonly Layer[], selected?: ReadonlySet<string>, incomplete = false) {
     const values: Values = {};
     const sources: Origins = {};
@@ -229,10 +240,10 @@ export function compileSettings(declaration: unknown) {
   return { id, fields: fields.map(([name]) => name), coupled,
     isSecret: (name: string) => secrets.has(name),
     permits: (name: string, scope: Scope) => allowed(name, scope) === true,
-    excludesObject: (name: string) => object(properties[name]) && !allowsObject(properties[name]),
+    excludesObject: (name: string) => nonObjects.has(name),
     validate,
     isShared: (name: string) => shared.has(name), fileSchema, hasFields, requiresAbsoluteRoot,
-    checkScope, checkLayer, update, defaultValues, parseValue, prepare, finish, resolve,
+    checkScope, checkLayer, update, defaultValues, parseValue, prepare, checkRequired, finish, resolve,
     // 内部合成声明所需的完整字段投影和权限。
     sharedFields: projected,
     sharedSources: (field: string) => allSources.filter(source => allowed(field, source)) };

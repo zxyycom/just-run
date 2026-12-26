@@ -30,11 +30,22 @@ function expand(fields: Fields, secrets: Set<string>, shared: Set<string>): Fiel
   }));
 }
 
-export function allowsObject(rule: Json) {
-  if (!object(rule)) return rule === true;
+function allowsObjectType(rule: Fields) {
   if (rule.const !== undefined && !object(rule.const)) return false;
   if (Array.isArray(rule.enum) && !rule.enum.some(object)) return false;
   return rule.type === undefined || rule.type === "object" || Array.isArray(rule.type) && rule.type.includes("object");
+}
+
+// 只在已展开本地引用的投影上递归。交集有一支排除对象即可，联合则须每一支都排除。
+export function allowsObject(rule: Json): boolean {
+  if (!object(rule)) return rule === true;
+  if (!allowsObjectType(rule)) return false;
+  // false 禁止任何值，不能单凭这个分支获得取值权限。
+  if (Array.isArray(rule.allOf) && rule.allOf.some(branch => object(branch) && !allowsObject(branch))) return false;
+  for (const choices of [rule.anyOf, rule.oneOf]) {
+    if (Array.isArray(choices) && choices.some(object) && !choices.some(allowsObject)) return false;
+  }
+  return true;
 }
 
 // 对象补齐后条件可能反转；非对象则不能靠别层补齐，仍按原条件判断。
@@ -86,7 +97,7 @@ function fileProperties(root: Fields, properties: Fields, secrets: Set<string>, 
     }
 
     // 组合分支仍在检查同一个值。只放宽可合并对象的完整性，数组子项和凭据引用必须一次给全。
-    const mergeable = partial && allowsObject(rule);
+    const mergeable = partial && allowsObjectType(rule);
     const result = { ...rule };
     delete result.$defs;
     delete result.definitions;
@@ -189,7 +200,15 @@ export function settingsSchema(settings: Fields) {
   const fieldsToProject = root.properties;
   const coupled = ["if", "then", "else", "not", "allOf", "anyOf", "oneOf", "dependencies", "minProperties", "maxProperties",
     "enum", "const"].some(key => root[key] !== undefined);
-  return { layer, secrets, shared, coupled,
+  // 不猜测条件和联合会选中哪一支；根和 allOf 上的 required 无论如何都要满足。
+  const required = new Set<string>();
+  function collectRequired(rule: Json) {
+    if (!object(rule)) return;
+    if (isStringArray(rule.required)) for (const name of rule.required) required.add(name);
+    if (Array.isArray(rule.allOf)) rule.allOf.forEach(collectRequired);
+  }
+  collectRequired(root);
+  return { layer, secrets, shared, coupled, required,
     projected: () => fileProperties(full, Object.fromEntries([...shared].map(name => [name, fieldsToProject[name]])), new Set(), false),
     check: compile(layer), complete: compile(full, layer) };
 }

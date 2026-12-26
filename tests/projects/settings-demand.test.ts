@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { createSettings } from "../../plugins/settings/index.ts";
+import { createSettings as createLayers } from "../../plugins/settings/layers.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const declaration = { id: "image", fields: {
@@ -211,6 +213,54 @@ test("纯请求 profile 可读取，共用请求隔离同名私有字段，缓�
   await lab.put(file, "provides: [obj]\nrun: {$policy.value: {obj: {a: 6}}}\n");
   env.JR_HOME = lab.file("other");
   assert.deepEqual((await settings.resolve()).values, { obj: { a: 6 }, format: "webp" });
+});
+
+test("无来源的必填项在加载动作前报错；独立选择和能补齐的请求不受影响", async t => {
+  const { file, home, path, put } = await projectWorkspace(t);
+  const context = { home, cwd: path, jrHome: file("global"), env: {} };
+  const settings = createSettings({ id: "image", secrets: ["credentials"], shared: ["format"], schema: {
+    properties: { quality: { type: "integer" }, format: { type: "string" }, credentials: { type: "object" } },
+    required: ["quality", "format", "credentials"],
+  } }, context);
+  const loaded = file("loaded");
+  await put("global/jr.yaml", "exports: {actions: {pick: ./pick.mjs, policy: ./pick.mjs#policy}}");
+  await put("global/pick.mjs", `import { writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(loaded)}, "");
+    export default () => 85;
+    export const policy = value => value;`);
+  const base = "home/.config/jr/settings/image/settings";
+  await put(base + ".yaml", "quality: {$pick: {}}");
+  // 共用请求给别的插件提供的同名字段，不是本插件的凭据来源。
+  const policy = "home/.config/jr/settings/.shared.jr/policy.yaml";
+  await put(policy, "provides: [format, credentials]\nrun: {$policy: {format: webp}}");
+  await assert.rejects(settings.resolve(), /credentials.*required/);
+  assert(!existsSync(loaded));
+  assert.throws(() => settings.inspect(), /credentials.*required/);
+  await assert.rejects(settings.check(), /credentials.*required/);
+  assert.equal((await settings.check("user")).ok, false);
+  assert.deepEqual((await settings.resolve("quality")).values, { quality: 85 });
+  assert(existsSync(loaded));
+  await settings.set("user", "credentials", '{"from":"fixture"}');
+  assert.deepEqual((await settings.resolve()).values, { quality: 85, format: "webp", credentials: { from: "fixture" } });
+  await put(policy, "provides: [format]\nrun: {$policy: {}}");
+  await assert.rejects(settings.resolve(), /format.*required/);
+});
+
+test("普通函数可补必填值；缺少其他必填项时不调用，跨字段约束仍检查整份设置", async t => {
+  const { home, path } = await projectWorkspace(t);
+  const context = { home, cwd: path, env: {} };
+  const schema = { properties: { quality: { type: "integer" }, format: { type: "string" } }, required: ["quality", "format"] };
+  let calls = 0;
+  const defaults = { quality: () => ++calls };
+  const settings = createLayers({ id: "image", schema }, context, defaults);
+  const coupled = createLayers({ id: "image", schema: {
+    properties: schema.properties, allOf: [{ required: ["format"] }],
+  } }, context, defaults);
+  await assert.rejects(settings.resolve(), /format.*required/);
+  await assert.rejects(coupled.resolve("quality"), /format.*required/);
+  assert.equal(calls, 0);
+  assert.deepEqual((await settings.resolve("quality")).values, { quality: 1 });
+  assert.deepEqual((await coupled.resolve("quality", { format: "png" })).values, { quality: 2 });
 });
 
 test("无待取请求时 inspect 校验完整结果，字段选择仅要求选定的独立字段", async t => {

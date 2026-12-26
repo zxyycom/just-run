@@ -112,8 +112,10 @@ global-jr settings explain picture --in .
 | 只合并普通值，可[传入取值函数](#不用-jr-动作取值) | `@just-run/settings/layers` |
 | 只用 `validateSettingsDeclaration` 校验声明，不读取用户配置 | `@just-run/settings/schema` |
 
-[Image Kit](../extensions/image-kit/actions.mjs) 使用主入口异步读取设置，只有拼版未指定 `output.quality` 时才读取质量。
+[Image Kit](../extensions/image-kit/actions.mjs) 使用主入口异步读取设置。拼版请求和选中的预设都没有指定 `output.quality` 时，才需要质量设置。
 [对象存储](../extensions/object-store/defaults.ts) 还要核对来源，不能把动作生成的限额和静态凭据引用拼成一个目标。
+
+### 用独立文件读取设置
 
 完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。试用主入口可把独立文件 `plugins/settings/index.mjs` 复制到 `image-demo/`。使用子入口请[按包安装](#改用-node-包交付)。
 
@@ -155,7 +157,10 @@ export default async function image() {
 2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
 3. 将导入名从 `"./index.mjs"` 改为 `"@just-run/settings"`。
 
-**从旧包迁移**：原来导入 `@just-run/settings-requests` 的代码改从 `@just-run/settings` 导入，更新依赖和锁，既有 `.jr/` 请求和授权表无需改写。原来使用主入口且只想合并普通值的代码改用 `@just-run/settings/layers`。需要动作的代码用主入口并等待 `resolve()`，不能用 `resolveSync()` 跳过取值。
+**从旧包迁移**：
+
+- 原来导入 `@just-run/settings-requests` 的代码改从 `@just-run/settings` 导入，更新依赖和锁。既有 `.jr/` 请求和授权表无需改写。
+- 原来使用主入口且只想合并普通值的代码改用 `@just-run/settings/layers`。需要动作的代码用主入口并等待 `resolve()`，不能用 `resolveSync()` 跳过取值。
 
 随版包依赖 `ajv` 和 `yaml`，不能只复制包目录里的 `index.mjs`。
 
@@ -197,8 +202,8 @@ const settings = createSettings({
   fields: { quality: { type: "integer", maximum: 100 } },
 }, {}, { quality: async () => 85 });
 
-console.log((await settings.resolve("quality", { quality: 0 })).values); // 0，不调用函数
-console.log((await settings.resolve("quality")).values); // 85，来源为 default
+console.log((await settings.resolve("quality", { quality: 0 })).values.quality); // 0，不调用函数
+console.log((await settings.resolve("quality")).values.quality); // 85，来源为 default
 ```
 
 只有所需字段完全缺值时才调用，包括声明中也没有 `default`。每次需要时重新调用，结果仍须通过声明校验。不能为凭据字段注册函数。

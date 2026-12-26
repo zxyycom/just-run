@@ -66,6 +66,40 @@ test("受信文件的 Schema 和写入预检识别单动作，不启动动作或
   assert.equal((await settings.resolve("format", { format: "png" })).values.format, "png");
 });
 
+test("组合约束能排除对象才按需取值，可能接受对象的分支仍按数据读取", async t => {
+  const { file, home, path, put } = await projectWorkspace(t);
+  const context = { home, cwd: path, jrHome: file("global"), env: {} };
+  const declaration = { id: "image", schema: {
+    $defs: { number: { type: "integer" } },
+    properties: {
+      quality: { allOf: [{ maximum: 100 }, { type: "integer" }] },
+      format: { anyOf: [{ enum: ["webp", "png"] }, { type: "null" }] },
+      scale: { oneOf: [{ allOf: [{ $ref: "#/$defs/number" }] }, { anyOf: [{ const: "auto" }, { const: null }] }] },
+      options: { allOf: [{ type: "object" }, { minProperties: 1 }] },
+      mixed: { anyOf: [{ type: "integer" }, { type: "object" }] },
+      unknown: { oneOf: [{ type: "string" }, { minimum: 1 }] },
+      disabled: { allOf: [false] },
+    },
+  } };
+  const settings = createSettings(declaration, context);
+  const expressions = { quality: { $pick: 85 }, format: { $pick: "png" }, scale: { $pick: 2 } };
+  const data = { options: { $absent: {} }, mixed: { $absent: {} }, unknown: { $absent: {} } };
+  const valid = validator(settings.schema("user"), "user", { warnings: false })!;
+  assert(valid({ ...expressions, ...data }));
+  assert(!valid({ disabled: expressions.quality }));
+  assert(!valid({ quality: 101 }));
+  const directory = validator(settings.schema("directory"), "directory", { warnings: false })!;
+  for (const [name, value] of Object.entries(expressions)) assert(!directory({ [name]: value }));
+  await put("home/.config/jr/settings/image/settings.yaml", { ...expressions, ...data });
+  assert.deepEqual(settings.resolveSync(Object.keys(data)).values, data);
+  assert.deepEqual(settings.inspect("quality").requests.map(item => item.provides), [["quality"]]);
+  await put("global/jr.yaml", "exports: {actions: {pick: ./pick.mjs}}");
+  await put("global/pick.mjs", "export default value => value;");
+  assert.deepEqual((await settings.resolve()).values, { quality: 85, format: "png", scale: 2, ...data });
+  await settings.set("user", "quality", '{"$pick":101}');
+  await assert.rejects(settings.resolve("quality"), /quality.*maximum/);
+});
+
 test("目录、环境、显式输入、凭据和越权字段不能启动动作；相对根不能提供动态值", async t => {
   const { file, home, path, put } = await projectWorkspace(t);
   const context = { home, cwd: path, jrHome: file("global"), env: {} };

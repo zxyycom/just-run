@@ -5,6 +5,7 @@ import { hash } from "node:crypto";
 import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { readDocument } from "../../plugins/project/config.ts";
 import { release } from "../../plugins/project/release.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
@@ -73,14 +74,14 @@ const globalJr = invokedAs("global-jr");
     assert.deepEqual(JSON.parse(globalJr(notesProject, cli, "run", ...args)), [{ id: "default", result: 5 }]);
     return cli;
   }
-  // 第一轮直接执行作者请求，第二轮只用上一轮改名后的全局入口。
+  // 第一轮由 Node 运行根构建脚本，第二轮只用上一轮改名后的全局入口。
   run(temp, join(root, "scripts/build.ts"), first);
   const builder = await verifyBuild(first);
   globalJr(root, builder, "build", second);
   const cli = await verifyBuild(second);
   assert.match(run(alone, cli, "--help"), /Just Run/);
 
-  // 根项目的自定义 build 可以从源码加载 pack。用另一个项目验证单文件自带的构建能力。
+  // JR 自举仍有根项目源码。换用普通笔记项目，验证单文件自带的构建运行时。
   const notes = join(temp, "notes");
   globalJr(notesProject, cli, "build", notes);
   assert.equal(run(alone, join(notes, "notes.mjs"), "count", "hello").trim(), "5");
@@ -126,7 +127,7 @@ export default async ({ options }, ctx) => {
   assert.equal(run(alone, join(tool, "dist/tool.mjs")).trim(), "42");
 
   // 携带构建运行时不接管启动。只有显式声明的命令才调用指定模块的 start。
-  const runtime = join(root, "plugins/build/standalone.ts");
+  const runtime = fileURLToPath(import.meta.resolve("@just-run/build/standalone"));
   await writeFile(join(tool, "runtime.mjs"), "export * from " + JSON.stringify(runtime) + ";");
   await writeFile(join(modules, "launch.mjs"),
     'export async function start(run, ...args) { console.log(JSON.stringify([(await run([])).stdout.trim(), ...args])); }');
@@ -155,10 +156,11 @@ export default async ({ options }, ctx) => {
   await writeFile(join(tool, "who.mjs"), "export default (_, ctx) => ctx.action;");
   const who = { call: "./who.mjs" };
   const shared = { ...launch, file: "shared.mjs" };
+  const builderModule = fileURLToPath(import.meta.resolve("@just-run/build"));
   const pair = {
     name: "pair", version: "1.0.0", description: "同一命令的两种启动方式",
     commands: { build: "./build.yaml" },
-    plugins: { pack: { module: join(root, "plugins/build/index.ts") + "#pack", slots: ["/project"], dev: true } },
+    plugins: { pack: { module: builderModule + "#pack", slots: ["/project"], dev: true } },
     exports: { cli: { plain: who, fancy: who } },
     defaultCli: "fancy",
     buildRuntime: { plain: shared, fancy: { ...shared, options } },

@@ -56,7 +56,7 @@
 
 | 命令 | 观察点 |
 | --- | --- |
-| [`node tests/distribution/root-manifest.integration.ts`](../../tests/distribution/root-manifest.integration.ts) | 在临时副本改绑定和选项名，对照源码与独立制品；移走副本并搬移发行目录后，调用随版工具 |
+| [`node tests/distribution/root-manifest.integration.ts`](../../tests/distribution/root-manifest.integration.ts) | 在临时副本重排插件实现、更新公开导出，改绑命令与选项。对照源码与制品构建另一项目，再移走源码、搬移发行目录并调用随版工具 |
 | [`node tests/projects/structured-cli.integration.ts`](../../tests/projects/structured-cli.integration.ts) | 对照源码挂载和单文件命令的目录、别名、文件与管道输入 |
 | [`node tests/distribution/declarations.integration.ts`](../../tests/distribution/declarations.integration.ts) | 安装后离线调用，核对声明和回调校验 |
 | [`node tests/distribution/cli-plugin.integration.ts`](../../tests/distribution/cli-plugin.integration.ts) | 调用组合中的 CLI 动作 |

@@ -29,6 +29,30 @@ for (const path of [
       && !["target", "node_modules", ".local", "dist", "__pycache__"].includes(basename(source)),
   });
 }
+// 提供方重排实现，只更新包导出。根清单和资源脚本若绕开声明，旧路径已不可用。
+for (const [plugin, keys] of Object.entries({
+  build: ["./standalone"], launcher: ["."], delivery: ["./install", "./start"],
+})) {
+  const dir = join(project, "plugins", plugin);
+  const file = join(dir, "package.json");
+  const pkg: unknown = JSON.parse(await readFile(file, "utf8"));
+  assert(object(pkg) && object(pkg.exports));
+  for (const key of keys) {
+    const entry = pkg.exports[key];
+    assert(typeof entry === "string", file + " 缺少导出 " + key);
+    const from = resolve(dir, entry);
+    assert(relativeWithin(dir, from), "只能移动副本内的插件入口");
+    const moved = "./moved-" + basename(entry);
+    await rename(from, resolve(dir, moved));
+    pkg.exports[key] = moved;
+  }
+  await writeFile(file, JSON.stringify(pkg));
+}
+// CLI 内部仍可使用原模块。随版动作要按 JR 声明交付另一个实现。
+const cli = join(project, "plugins/cli");
+await writeFile(join(cli, "jr.yaml"), "exports: {actions: {command: ./flags.mjs#parse}}");
+await writeFile(join(cli, "flags.mjs"), "export const parse = flag => ({ flag });");
+
 // 同仓包必须指向可移走的源码副本；仅第三方依赖复用作者的安装结果。
 const manifests = [project];
 for (const entry of await readdir(join(project, "plugins"), { recursive: true, withFileTypes: true })) {
@@ -90,15 +114,17 @@ localOptions.settings = { ...localOptions.config, field: "config" };
 delete localOptions.config;
 doc.defs.local.exclusive = ["settings", "version"];
 await writeFile(manifest, stringify(doc));
-await writeFile(join(app, "jr.yaml"), "exports: {cli: {run: {module: ./own.mjs, example: '{cli} hello'}}}");
-await writeFile(join(app, "own.mjs"), 'console.log("local command");');
-await writeFile(join(app, "echo.mjs"), "export default text => text;");
+// 用命令树而非可原样复制的脚本，让源码、单文件和随版构建动作都必须提供运行时。
+await writeFile(join(app, "jr.yaml"), "exports: {cli: {run: {call: ./echo.mjs, argv: true, example: '{cli} hello'}}}");
+await writeFile(join(app, "echo.mjs"), "export default input => input;");
 await writeFile(join(app, "config.yaml"), "plugins: {configured: ./echo.mjs}");
 const src = join(project, relative(root, sourceLauncher));
 const out = join(lab.path, "dist");
 const globalSource = command(src, "global-jr");
 const skill = await readFile(join(project, "skills/just-run/SKILL.md"), "utf8");
-globalSource(project, "build", out);
+// 在同一个消费项目里，根脚本固定构建 JR，global-jr build 则构建当前项目。
+const build = command(join(project, "scripts/build.ts"));
+assert.partialDeepStrictEqual(JSON.parse(build(app, out)), { path: out, directory: out });
 // 即使改成全局入口的名字，未指定 JR_INVOKED_AS 时仍用清单的 defaultCli。
 const renamed = join(lab.path, "global-jr.mjs");
 await rename(join(out, "just-run.min.mjs"), renamed);
@@ -120,8 +146,11 @@ for (const file of [src, renamed]) {
     ok: true, node: process.versions.node, required: engines.node, entry: file,
   });
   assert.equal(command(file, "global-jr", customHome)(app, "run"), "global command");
-  assert.equal(command(file, undefined, customHome)(app, "run"), "local command");
+  assert.deepEqual(JSON.parse(command(file, undefined, customHome)(app, "run", "hello")), { args: ["hello"] });
   assert.throws(() => nearest(app, "check"), { status: 1, stdout: "", stderr: /check/ });
+  const output = join(lab.path, file === src ? "from-source" : "from-artifact");
+  global(app, "build", output);
+  assert.deepEqual(JSON.parse(command(join(output, "run.mjs"))(lab.path, "hello")), { args: ["hello"] });
   assert.equal(global(app, "skill"), skill.trim());
   assert.match(global(app, "--help"), /Just Run/);
   // 管理动作沿用启动时选择的全局环境，显式指定目录才查询当前项目。
@@ -171,16 +200,20 @@ assert.partialDeepStrictEqual(expanded, {
 await rename(project, join(lab.path, "offline-source"));
 const moved = join(lab.path, "moved");
 await rename(out, moved);
+assert.match(command(join(moved, "install.mjs"))(app, "--help"), /--from/);
+assert.throws(() => command(join(moved, "app-start.mjs"))(app, "unknown"), { status: 1, stderr: /start\.mjs.*settings/ });
 const tools = join(lab.path, "tools");
 await mkdir(tools);
 await writeFile(join(tools, "jr.yaml"), stringify({ plugins: {
   make: join(moved, "plugins/build/jr.yaml"), manage: join(moved, "plugins/just-run/project/jr.yaml"),
+  flags: join(moved, "plugins/cli/jr.yaml"),
 } }));
 const global = command(renamed, "global-jr");
+assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "flags.command", "--help")), [{ result: { flag: "--help" } }]);
 await writeFile(join(tools, "make.json"), JSON.stringify({ run: { "$make.build": { project: app, out: join(app, "dist") } } }));
 assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "make.json")), [{ result: { path: join(app, "dist") } }]);
-assert.equal(command(join(app, "dist/run.mjs"))(app), "local command");
+assert.deepEqual(JSON.parse(command(join(app, "dist/run.mjs"))(tools, "hello")), { args: ["hello"] });
 await writeFile(join(tools, "inspect.json"), JSON.stringify({ run: { "$manage.inspect": { project: app } } }));
 assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "inspect.json")),
-  [{ result: { exports: { cli: { run: { module: "./own.mjs" } } } } }]);
-console.log("源码与独立制品的管理范围、绑定和选项一致；静态检查和移走源码后的随版工具通过");
+  [{ result: { exports: { cli: { run: { call: "./echo.mjs" } } } } }]);
+console.log("重排插件入口后，根脚本自举、源码与制品的环境选择和构建、移走源码后的随版工具通过");

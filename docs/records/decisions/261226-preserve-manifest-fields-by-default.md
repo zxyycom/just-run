@@ -2,7 +2,7 @@
 title: 交付清单默认保留字段，只按明确规则删除或映射
 id: 261226-preserve-manifest-fields-by-default
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-26T16:34:45Z
 purpose: 插件新增声明时，无需先让构建、发行和安装工具逐个认识新字段
 background: 按已知字段重建清单会丢掉插件扩展数据，即使制包时保留，读取发行清单或锁时也可能丢失

@@ -29,7 +29,8 @@ import { terminalMode } from "@just-run/cli/output";
 import type { SettingsSource } from "@just-run/declarations/settings";
 import { checkLoads, compile } from "./compile.ts";
 import {
-  buildBindings, checkDevMounts, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
+  buildBindings, checkDevMounts, localCommands, writeComposition,
+  type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
 import { actionMetadata } from "./declaration.ts";
 import { descriptionBlock } from "./descriptions.ts";
@@ -237,10 +238,12 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
   const commands = new Map<string, TreeEntry>();
   const modules: Record<string, unknown> = Object.create(null);
   if (Object.keys(definition.cli).length) {
-    checkDevMounts(definition, bindings, selected ? new Set(selected.cli ?? []) : undefined);
+    const names = selected ? new Set(selected.cli ?? []) : undefined;
+    checkDevMounts(definition, bindings, names);
     const discovered = selected
       ? (await Promise.all((selected.cli ?? []).map(name => listEntries(definition, undefined, name, "cli")))).flat()
       : await listEntries(definition, undefined, undefined, "cli");
+    const local = localCommands(definition, names);
     for (const item of discovered) {
       if (item.kind !== "cli") continue;
       if (item.tree) {
@@ -249,7 +252,7 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
           ...item, settings: declaration && { declaration, provider: await settingsProvider(item.settings) },
         });
       }
-      modules[item.name] = definition.cli[item.name] ?? item.entry;
+      modules[item.name] = local.get(item.name)?.value ?? item.entry;
     }
   }
   const runtimes = doc.buildRuntime;

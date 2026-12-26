@@ -344,7 +344,9 @@ assert.partialDeepStrictEqual(await readDescription(join(treeOut, "b.mjs"), "b",
 console.log("artifact-build selected defaults and bindings: ok");
 const packProject = join(tmp.path, "pack-project");
 await mkdir(packProject);
-await writeFile(join(packProject, "package.json"), JSON.stringify({ name: "fixture-builder", version: "1.0.0", type: "module", files: ["jr.yaml", "actions.mjs", "run.ts"] }));
+await writeFile(join(packProject, "package.json"), JSON.stringify({
+  name: "fixture-builder", version: "1.0.0", type: "module", files: ["jr.yaml", "actions.mjs", "run.ts", "lib.yaml"],
+}));
 await writeFile(join(packProject, "jr.yaml"), `name: fixture-builder
 version: 1.0.0
 exports:
@@ -370,3 +372,25 @@ assert.match(packedCli.run.module, /\.mjs$/);
 assert.equal(packedCli.run.extra, "./run.ts");
 assert.deepEqual(packedCli.tree, { commands: { go: "$one" }, extra: "./run.ts" });
 console.log("artifact-build pack dispatch: ok");
+
+// 顶层整组挂载与本地声明共用一张表。选一个挂载名不能把其余命令重新公开。
+await writeFile(join(packProject, "lib.yaml"), `exports:
+  cli: {pick: {call: ./actions.mjs#one}, hidden: {call: ./actions.mjs#two}}
+`);
+const script = { description: "local", extra: { commands: [null, 6] } };
+await writeFile(join(packProject, "jr.yaml"), JSON.stringify({
+  plugins: { lib: "./lib.yaml" },
+  exports: { cli: { $merge: ["lib#cli", { run: { module: "./run.ts", ...script } }] } },
+}));
+const merged = await artifact({ directory: packProject, out: join(tmp.path, "merged"), entries: { cli: ["run", "pick"] } });
+const mergedReport = await readDocument(join(merged.path, "build.json"));
+assert(object(mergedReport) && object(mergedReport.exports) && object(mergedReport.exports.cli));
+assert.deepEqual(mergedReport.exports.cli.run, { module: "run.mjs", ...script });
+const picked = await artifact({ directory: packProject, target: "pack", out: join(tmp.path, "picked.tgz"), entries: { cli: ["pick"] } });
+assert.equal(picked.target, "pack");
+assert.deepEqual(picked.entries.cli, ["pick"]);
+const moved = join(tmp.path, "picked");
+await mkdir(moved);
+execFileSync("tar", ["-xzf", picked.path, "-C", moved]);
+await rename(packProject, join(tmp.path, "author-away"));
+assert.deepEqual((await listEntries(join(moved, "package", "jr.yaml"))).map(entry => entry.name), ["pick"]);

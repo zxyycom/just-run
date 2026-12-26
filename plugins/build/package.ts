@@ -27,9 +27,10 @@ import { selectAction } from "@just-run/declarations/resolution";
 import { resourceFragment } from "@just-run/dsl";
 import { commandTarget } from "@just-run/cli/mounts";
 import { isInlineCommand } from "@just-run/cli/syntax";
+import { commandOrigin } from "@just-run/cli/tree";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
-import { checkDevMounts, excludedBinding, type BindingChoices } from "./composition.ts";
+import { checkDevMounts, excludedBinding, localCommands, type BindingChoices } from "./composition.ts";
 import { stageResources } from "./resources.ts";
 import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
 import { stageModules } from "./package-modules.ts";
@@ -284,8 +285,11 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
 
   // 点名发现命令，并按请求展开器实际识别的动作、槽位和回调闭包保留声明。
   // JS 在运行时构造的动作名不在静态请求中，不能据此推测其他声明会被调用。
-  async function selectedBindings(authorManifest: FullManifest, cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
-    const keep = new Set(imports);
+  async function selectedBindings(authorManifest: FullManifest, cliNames: Set<string>, actionNames: Set<string>) {
+    const keep = new Set<string>();
+    const local = localCommands(authorManifest, cliNames);
+    const cli: Record<string, Json> = Object.create(null);
+    for (const { signature, value } of local.values()) cli[signature] = value;
     const visited = new Set<string>();
     const requests = new Set<string>();
     async function request(path: string) {
@@ -316,6 +320,12 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       if (!entries.length) throw new Error("entries.cli：未知入口 " + name);
       for (const entry of entries) {
         if (entry.kind !== "cli") continue;
+        // 根表的整组转导只写实际命中的名字。改名、签名和树内挂载仍用原声明。
+        if (!local.has(name)) {
+          const alias = entry.tree?.[commandOrigin]?.alias;
+          if (!alias) throw new Error("entries.cli：无法定位挂载来源 " + name);
+          cli[name] = alias + "#cli/" + name;
+        }
         if (!entry.tree) {
           const path = relative(base, entry.entry);
           if (/\.ya?ml$/i.test(path)) await request(path);
@@ -329,7 +339,8 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
         }
       }
     }
-    return keep;
+    for (const alias of selectCommands({ ...authorManifest, cli }).imports.keys()) keep.add(alias);
+    return { cli, keep };
   }
 
   let changed = packageChanged;
@@ -461,11 +472,10 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       const actionNames = entryNames("actions", options.entries.actions ?? []);
       for (const name of actionNames) if (!Object.hasOwn(actions, name)) throw new Error("entries.actions：未知入口 " + name);
       checkDevMounts(original, choices, cliNames);
-      const selected = selectCommands(definition, cliNames);
       // 发现时按作者目录定位依赖，但不能让未选入的开发绑定参与解析。
-      const keep = await selectedBindings({ ...definition, file: author }, cliNames, actionNames, selected.imports.keys());
+      const { cli, keep } = await selectedBindings({ ...definition, file: author }, cliNames, actionNames);
       for (const [alias, choice] of Object.entries(options.bindings ?? {})) if (choice === "include") keep.add(alias);
-      definition.cli = doc.exports.cli = selected.cli;
+      definition.cli = doc.exports.cli = cli;
       for (const name of Object.keys(actions)) if (!actionNames.has(name)) {
         if (keep.has(name)) {
           if (Object.hasOwn(plugins, name)) throw new Error("entries.actions：内部动作名称冲突 " + name);

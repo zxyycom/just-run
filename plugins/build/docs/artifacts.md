@@ -34,7 +34,7 @@ node dist/notes.mjs count "Quick start"
 
 ## 构建与发布
 
-要让使用方按 JR 版本安装，在作者清单中填写 `name`、精确的 `version`、`description` 和公开入口。除已嵌入的 JR 绑定和未交付的本地可选包绑定外，项目依赖须指向可安装的发行清单。
+要让使用方按 JR 版本安装，在作者清单中填写 `name`、精确的 `version`、`description` 和公开入口。随版交付的外部项目依赖须指向可安装的发行清单。
 
 先[检查哪些清单数据会交付](#哪些清单数据会交付)和[资源与加载方式](resources.md)，准备 Bun，再按顺序执行：
 
@@ -70,7 +70,8 @@ global-jr exec --in ../app --from notebook -- notes title format "Quick start" -
 - `build.json` 的 `manifest` 是源清单摘要。核对 `exports` 中的模块路径和内联契约；构建回执的 `entries` 不列自定义数据。命令树、启动选项和 `defaultCli` 编入独立模块；要重新挂载树，改用[插件包](package.md)。
 - 两份发行清单都移除顶层 `commands`、`buildRuntime`、`buildWorkers`、`deployment` 和 `defaultCli`。例如 `catalog.commands` 仍在。
   设置和文档按构建结果写入，`resources` 指定的实际文件列入 `artifacts`。
-- 已内联或未选入的绑定不再下发。保留的依赖去掉 `dev`，地址按各自清单目录换算；对象绑定只改地址字段 `module`，保留其他数据。只有索引写 `versions`。
+- 发行清单排除已内联的绑定、开发绑定和未交付的本地可选包绑定。只选部分入口不会移除未内联的必选项目依赖，即使所选入口没有调用它。
+- 保留的依赖去掉 `dev`，地址按各自清单目录换算；对象绑定只改地址字段 `module`，保留其他数据。只有索引写 `versions`。
 
 ### 交付服务入口
 

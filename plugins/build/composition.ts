@@ -14,6 +14,7 @@ import { isPackageRef } from "@just-run/sources/references";
 import { isDevBinding, readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { checkName, object, type Binding, type Json, type Task } from "@just-run/contracts";
 import { commandTarget, type CommandTree } from "@just-run/cli/mounts";
+import { commandPath } from "@just-run/cli/syntax";
 import { callCommand } from "@just-run/cli/context";
 
 export type EntryKind = "cli" | "actions";
@@ -37,6 +38,21 @@ function localBinding(
 
 type Locals = ReadonlyMap<string, Local>;
 export type BindingChoices = Record<string, "include" | "omit">;
+
+// 整组挂载会让 DSL 保留 $merge。按公开名定位显式签名和原值，重名仍由发现层判断。
+export function localCommands({ cli, file }: FullManifest, names?: Set<string>) {
+  const local = new Map<string, { signature: string; value: Json }>();
+  function collect(table: Json) {
+    if (!object(table)) return;
+    if (Array.isArray(table.$merge)) return table.$merge.forEach(collect);
+    for (const signature of Object.keys(table)) {
+      const [name] = commandPath(signature, file + " exports.cli").words;
+      if (!names || names.has(name)) local.set(name, { signature, value: table[signature] });
+    }
+  }
+  if (names?.size !== 0) collect(cli);
+  return local;
+}
 
 export function excludedBinding(at: string, alias: string) {
   return new Error(at + "：开发绑定 " + alias + " 默认不交付，请设置 bindings." + alias + ": include");

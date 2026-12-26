@@ -8,8 +8,8 @@ import { test, type TestContext } from "node:test";
 import { collectBundle } from "../../plugins/delivery/bundle.ts";
 import { projectReleases } from "../../plugins/delivery/releases.ts";
 import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/project/source.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { selectProject } from "../../plugins/sources/source.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -64,12 +64,12 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
   await rename(home, file("old-cache"));
   await rename(file("stage"), file("installed"));
 
-  const project = await readProjectDefinition(file("installed/project/jr.yaml"));
+  const project = await readAll(file("installed/project/jr.yaml"));
   assert.equal(project.description, "读者");
   assert.equal(project.refs.local, "./local/jr.yaml");
   assert.match(String(project.refs.dict), /^\.\/\.jr-releases\/.+\/jr\.yaml$/);
   const selected = await selectProject(project.file, "dict", project.refs.dict);
-  const provider = await readProjectDefinition(selected.file);
+  const provider = await readAll(selected.file);
   assert.equal(provider.version, "1.2.3");
   assert.equal(provider.defaultAction, "query");
   assert.equal(provider.doc.defaultService, "reading");
@@ -85,7 +85,7 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
   });
   assert.match(String(provider.refs.engine), /^\.\/\.dependencies\/.+\/jr\.yaml$/);
   const engine = await selectProject(provider.file, "engine", provider.refs.engine);
-  assert.equal((await readProjectDefinition(engine.file)).version, "2.0.0");
+  assert.equal((await readAll(engine.file)).version, "2.0.0");
   for (const manifest of [project, provider, { file: engine.file }]) {
     const bytes = await readFile(manifest.file, "utf8");
     for (const origin of [file("feed"), "origin/", "../child/jr.yaml", home]) assert.ok(!bytes.includes(origin), origin);
@@ -94,7 +94,7 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
 
   const request = await put("outside/lookup.yaml", "run: {$dict.query: apple}\n");
   const result = execFileSync(process.execPath, [
-    sourceLauncher, "run", "--project", file("installed/project"), request,
+    sourceLauncher, "run", "--in", file("installed/project"), request,
   ], {
     cwd: file("outside"), env: { ...process.env, JR_INVOKED_AS: "global-jr", PATH: "" }, encoding: "utf8", stdio: "pipe",
   });
@@ -113,11 +113,11 @@ test("开发发行绑定按选择快照，不改写源锁", async t => {
   for (const name of ["just-run.min.mjs", "install.mjs", "app-start.mjs"]) await put("jr/" + name, source);
   await mkdir(file("excluded"));
   await collectBundle(file("excluded"), { project: file("app"), jr: file("jr") });
-  assert.equal((await readProjectDefinition(file("excluded/project/jr.yaml"))).plugins.dict, undefined);
+  assert.equal((await readAll(file("excluded/project/jr.yaml"))).plugins.dict, undefined);
   await assert.rejects(readFile(file("excluded/project/.jr-releases/" + hash("sha256", "dict") + "/jr.yaml")), { code: "ENOENT" });
   await mkdir(file("included"));
   await collectBundle(file("included"), { project: file("app"), jr: file("jr"), bindings: { dict: "include" } });
-  const included = await readProjectDefinition(file("included/project/jr.yaml"));
+  const included = await readAll(file("included/project/jr.yaml"));
   assert.match(String(included.refs.dict), /^\.\/\.jr-releases\//);
   root.exports = { cli: { lookup: "dict#cli/lookup" } };
   await writeFile(app, JSON.stringify(root));
@@ -145,9 +145,9 @@ test("根声明改写后仍保留原发行地址的，须显式改为直接声�
 
 test("不接受缺失的缓存锁，也不从原发行源或内容仓补齐制品", async t => {
   const { app, file } = await fixture(t);
-  const root = await readProjectDefinition(app);
+  const root = await readAll(app);
   const { file: installed } = await selectProject(app, "dict", root.refs.dict);
-  const provider = await readProjectDefinition(installed);
+  const provider = await readAll(installed);
   const child = await selectProject(installed, "engine", provider.refs.engine);
   const childArtifact = join(dirname(child.file), "engine.mjs");
   await unlink(childArtifact);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import * as v from "valibot";
-import { loadProject } from "../../../project/loader.ts";
+import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import { accounts, providers } from "../src/accounts.ts";
@@ -92,7 +92,7 @@ test("Node 转发只消费请求对象自己的账户选择", async t => {
 test("JR native 原样透传 $ref 和 $merge，按选定账户发送 JSON，返回原始结果", async t => {
   const { calls, posts } = await gateway(t, [active], success);
   const body = { field: { $ref: "#/definitions/value" }, data: { $merge: [{ a: 1 }, { b: 2 }] } };
-  const { registry } = await loadProject(manifest);
+  const { registry } = await loadActions(manifest);
   const tasks = expand({ run: { $native: { ...request, body } } }, registry);
   const [row] = await createRuntime(registry).run(tasks, "opaque");
   assert.deepEqual(row.result, response);

@@ -5,10 +5,11 @@ import { existsSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { executeBatch } from "../../plugins/execution/index.ts";
-import { listProject, loadProject, loadProjectRequest, runComposition } from "../../plugins/project/loader.ts";
-import { queryEntries } from "../../plugins/manager/discovery.ts";
+import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { loadActions, prepareLocalRequest, runComposition } from "../../plugins/local/requests.ts";
+import { queryDependencies, queryEntries } from "../../plugins/manager/discovery.ts";
 import { invokeDependency } from "../../plugins/manager/dispatch.ts";
-import { inspectProject, readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { inspectManifest, readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function cli(invoked: "jr" | "global-jr", dir: string, ...args: string[]): Promise<unknown> {
@@ -71,15 +72,15 @@ exports:
   cli: {notes: $/defs/count}
   actions: {count: ../author/impl.mjs}
 `);
-  assert.deepEqual(await cli("global-jr", cwd, "project", "inspect"), { plugins: { marker: "../author/jr.yaml" } });
-  assert.deepEqual(await inspectProject(pending), {
+  assert.deepEqual(await cli("global-jr", cwd, "inspect"), { plugins: { marker: "../author/jr.yaml" } });
+  assert.deepEqual(await inspectManifest(pending), {
     name: "inspect-me", plugins: { book: { project: "notebook" }, pack: { module: "./missing.mjs", dev: true } },
     commands: { build: "./build.yaml" },
     exports: { cli: { notes: { commands: { "count <text>": "$count" } } }, actions: { count: "../author/impl.mjs" } },
   });
   assert(!existsSync(file("author/loaded")), "检查声明不能导入目标模块");
 
-  const mark = await cli("global-jr", cwd, "plugin", "info", "--project", "..", "--alias", "marker", "mark");
+  const mark = await cli("global-jr", cwd, "show", "--in", "..", "--from", "marker", "mark");
   assert.partialDeepStrictEqual(mark, {
     name: "marker.mark", project: "stamp", version: "1.0.0", description: "标记输入", example: "run: {$mark: hello}",
   });
@@ -101,34 +102,34 @@ test("编辑器能直接使用笔记工具，书目项目只能经编辑器调�
   await put("wrong.mjs", "export default () => 99;");
   const plugins = { book: "../notebook/jr.yaml", count: "../wrong.mjs" };
   const catalog = await put("catalog/jr.yaml", { plugins: { editor: "../editor/jr.yaml", count: "../wrong.mjs" } });
-  const caller = await readProjectDefinition(catalog);
+  const caller = await readAll(catalog);
   const text = "  Notes  ";
   const run = (dir: string, alias: string, name: string) =>
-    invokeDependency(alias, name, ["count", text], { project: file(dir) });
+    invokeDependency(alias, name, ["count", text], { in: file(dir) });
   const counted = { exitCode: 0, stdout: "5\n", stderr: "" };
-  const lookup = (name: string) => queryEntries("plugin", { alias: "editor", name, kind: "cli" }, catalog);
+  const lookup = (name: string) => queryEntries({ from: "editor", name, kind: "cli" }, catalog);
   for (const exports of [undefined, {}, { cli: { length: "book#cli/notes" } }]) {
     const editor = await put("editor/jr.yaml", { plugins, exports });
-    const request = await loadProjectRequest(await readProjectDefinition(editor), { run: { "$book.count": { text } } });
+    const request = await prepareLocalRequest(await readAll(editor), { run: { "$book.count": { text } } });
     assert.deepEqual(await executeBatch(request), [{ id: "default", result: 5 }]);
     assert.deepEqual(await run("editor", "book", "notes"), counted);
-    assert.partialDeepStrictEqual(await queryEntries("plugin", { alias: "book", name: "count" }, editor),
+    assert.partialDeepStrictEqual(await queryEntries({ from: "book", name: "count" }, editor),
       { name: "book.count", kind: "action" });
-    assert.partialDeepStrictEqual(await queryEntries("plugin", { alias: "book", name: "notes", launcher: "jr" }, editor),
+    assert.partialDeepStrictEqual(await queryEntries({ from: "book", name: "notes", launcher: "jr" }, editor),
       { name: "notes", invocation: "jr notes", directory: file("notebook") });
 
     const mounted = exports && "cli" in exports;
     const entries = mounted ? [{ name: "length", kind: "cli", project: "editor", version: "local", description: "" }] : [];
-    assert.deepEqual(await queryEntries("plugin", {}, editor), entries);
-    const provider = await queryEntries("project", { name: "editor" }, catalog);
+    assert.deepEqual(await queryEntries({}, editor), entries);
+    const provider = await queryDependencies({ alias: "editor" }, catalog);
     assert(provider && "entries" in provider);
     assert.deepEqual(provider.entries, entries);
-    await assert.rejects(queryEntries("plugin", { name: "book.count" }, editor), /找不到公开入口.*book\.count/);
-    await assert.rejects(queryEntries("plugin", { alias: "editor", name: "book.count", kind: "action" }, catalog),
+    await assert.rejects(queryEntries({ name: "book.count" }, editor), /找不到公开入口.*book\.count/);
+    await assert.rejects(queryEntries({ from: "editor", name: "book.count", kind: "action" }, catalog),
       /未公开动作.*book\.count/);
     await assert.rejects(lookup("book.notes"), /找不到公开入口.*book\.notes/);
     await assert.rejects(run("catalog", "editor", "book.notes"), /找不到公开命令.*book\.notes/);
-    await assert.rejects(loadProjectRequest(caller, { run: { "$editor.book.count": { text } } }),
+    await assert.rejects(prepareLocalRequest(caller, { run: { "$editor.book.count": { text } } }),
       /editor\.book\.count.*未绑定实例/);
     if (mounted) {
       assert.partialDeepStrictEqual(await lookup("length"), { name: "length", declaration: { project: "notebook", name: "notes" } });
@@ -142,9 +143,9 @@ test("编辑器能直接使用笔记工具，书目项目只能经编辑器调�
 
 test("开发标记不改变本项目的调用或跨项目的显式导出", async (t) => {
   const { file, author, consumer } = await authorProject(t);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   assert(!registry.has("marker.trace") && !registry.has("marker.buildOnly"));
-  assert((await loadProject(author)).registry.has("buildOnly"));
+  assert((await loadActions(author)).registry.has("buildOnly"));
   assert.deepEqual(await cli("global-jr", file("author"), "run", "buildOnly", "audit"),
     [{ id: "default", result: { v: 1, value: "audit" } }]);
   assert.deepEqual(await cli("jr", file("author"), "audit"), { v: 1, value: "audit" });
@@ -155,18 +156,18 @@ test("省略导出时开发绑定只在本地可用，旧分组和非布尔标�
   const owner = await put("owner/jr.yaml", { plugins: { review: { module: "./review.mjs", dev: true } } });
   const consumer = await put("app/jr.yaml", { plugins: { docs: "../owner/jr.yaml" } });
   await put("owner/review.mjs", "export default () => 'reviewed';");
-  assert((await loadProject(owner)).registry.has("review"));
-  assert.deepEqual(await listProject(owner), []);
-  assert(!(await loadProject(consumer)).registry.has("docs.review"));
+  assert((await loadActions(owner)).registry.has("review"));
+  assert.deepEqual(await listEntries(owner), []);
+  assert(!(await loadActions(consumer)).registry.has("docs.review"));
   await put("owner/jr.yaml", { plugins: { review: { module: "./review.mjs", dev: "false" } } });
-  await assert.rejects(inspectProject(owner), /plugins\.review\.dev/);
+  await assert.rejects(inspectManifest(owner), /plugins\.review\.dev/);
   await put("owner/jr.yaml", { devPlugins: { review: "./review.mjs" } });
-  await assert.rejects(inspectProject(owner), /devPlugins.*plugins.*dev: true.*exports/);
+  await assert.rejects(inspectManifest(owner), /devPlugins.*plugins.*dev: true.*exports/);
 });
 
 test("并发组合嵌套调用后仍取回各自的 $input，不向外泄露临时绑定", async (t) => {
   const { put, consumer } = await authorProject(t);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const pair = await put("app/pair.yaml", `tasks:
   - {id: a, run: {$marker.outer: left}}
   - {id: b, run: {$marker.outer: right}}`);
@@ -191,11 +192,11 @@ test("按别名查动作、逐层挂载命令时，结构化示例仍是业务�
   const app = await put("app/jr.yaml", {
     plugins: { books: "../library/jr.yaml" }, exports: { cli: { browse: "books#cli/read" } },
   });
-  assert.partialDeepStrictEqual(await queryEntries("plugin", { alias: "notes", name: "probe" }, library),
+  assert.partialDeepStrictEqual(await queryEntries({ from: "notes", name: "probe" }, library),
     { name: "notes.probe", example: action, examples: [action] });
-  assert.partialDeepStrictEqual(await queryEntries("plugin", { name: "browse" }, app),
+  assert.partialDeepStrictEqual(await queryEntries({ name: "browse" }, app),
     { name: "browse", declaration: { name: "show" }, example: command, examples: [command] });
-  await assert.rejects(queryEntries("plugin", { alias: "books", name: "notes.probe" }, app), /找不到公开入口.*notes\.probe/);
+  await assert.rejects(queryEntries({ from: "books", name: "notes.probe" }, app), /找不到公开入口.*notes\.probe/);
 });
 
 test("同一模块的具名导出分别执行，缺失成员定位到文件和函数", async (t) => {
@@ -206,12 +207,12 @@ test("同一模块的具名导出分别执行，缺失成员定位到文件和�
   const math = await put("app/sub/math.yaml", `tasks:
   - {id: sum, run: {$calc.add: {a: 7, b: 2}}}
   - {id: diff, run: {$calc.subtract: {a: 7, b: 2}}}`);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   assert.deepEqual(await runComposition(math, null, registry), [
     { id: "sum", result: 9 }, { id: "diff", result: 5 },
   ]);
   await put("math/jr.yaml", "exports: {actions: {subtract: ./math.mjs#missing}}");
-  await assert.rejects(loadProject(consumer), /math\.mjs.*missing/);
+  await assert.rejects(loadActions(consumer), /math\.mjs.*missing/);
 });
 
 test("不同来路能共用同一依赖，真正成环、重复键和展开后同名都应拒绝", async (t) => {
@@ -223,7 +224,7 @@ test("不同来路能共用同一依赖，真正成环、重复键和展开后�
     await put(side + "/mark.yaml", { run: { "$member.mark": value } });
   }
   const suite = await put("suite/jr.yaml", "plugins: {left: ../left/jr.yaml, right: ../right/jr.yaml}");
-  const shared = await loadProject(suite);
+  const shared = await loadActions(suite);
   const run = await put("suite/both.yaml", `tasks:
   - {id: l, run: {$left.mark: {}}}
   - {id: r, run: {$right.mark: {}}}`);
@@ -231,9 +232,9 @@ test("不同来路能共用同一依赖，真正成环、重复键和展开后�
     { id: "l", result: { v: 1, value: 1 } }, { id: "r", result: { v: 1, value: 2 } },
   ]);
   await put("left/jr.yaml", "plugins: {back: ../suite/jr.yaml}");
-  await assert.rejects(loadProject(suite), /循环.*suite[/\\]jr\.yaml.*left[/\\]jr\.yaml.*suite[/\\]jr\.yaml/);
+  await assert.rejects(loadActions(suite), /循环.*suite[/\\]jr\.yaml.*left[/\\]jr\.yaml.*suite[/\\]jr\.yaml/);
   await put("app/jr.yaml", "plugins: {one: a, one: b}");
-  await assert.rejects(listProject(consumer), /jr\.yaml.*重复键/);
+  await assert.rejects(listEntries(consumer), /jr\.yaml.*重复键/);
   await put("app/jr.yaml", "plugins: {one: ../author/jr.yaml, one.mark: ../author/impl.mjs}");
-  await assert.rejects(loadProject(consumer), /jr\.yaml.*冲突.*one\.mark/);
+  await assert.rejects(loadActions(consumer), /jr\.yaml.*冲突.*one\.mark/);
 });

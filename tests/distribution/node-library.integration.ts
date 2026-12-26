@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { artifact } from "../../plugins/build/artifact.ts";
 import { withPnpm } from "../../plugins/pnpm/pnpm.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr node library-"));
 const at = (name: string) => join(lab.path, name);
@@ -168,7 +168,7 @@ await withPnpm({ operation: "install", directory: app }, async () => {});
 for (const name of ["standalone", "only", "bundled"]) {
   await assert.rejects(readFile(join(app, "node_modules", name, "jr.yaml")), { code: "ENOENT" });
 }
-const full = await readProjectDefinition(join(app, "node_modules/full/jr.yaml"));
+const full = await readAll(join(app, "node_modules/full/jr.yaml"));
 assert.deepEqual(Object.keys(full.actions).sort(), ["count", "hidden"]);
 assert.equal(await readFile(join(app, "node_modules/bundled/README.md"), "utf8"), "Count 1.0.1");
 for (const name of ["full", "only"]) {

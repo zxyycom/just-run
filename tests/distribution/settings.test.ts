@@ -10,7 +10,7 @@ import { invocation } from "../../plugins/cli/invocation.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { findSettings, listSettings } from "../../plugins/manager/settings-discovery.ts";
 import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/project/source.ts";
+import { selectProject } from "../../plugins/sources/source.ts";
 import type { Json } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -170,7 +170,7 @@ test("两个内容相同但来源不同的内联声明保留冲突，发行后�
   await assert.rejects(findSettings(settings.id, directory), /不唯一/);
   const cli = spawnSync(process.execPath, [
     sourceLauncher, "settings", "set", "first",
-    "value", "changed", "--project", directory, "--scope", "directory",
+    "value", "changed", "--in", directory, "--scope", "directory",
   ], {
     cwd: file("app"), encoding: "utf8", timeout: 15_000, windowsHide: true,
     env: { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: home, HOME: file("user"), USERPROFILE: file("user") },
@@ -203,12 +203,12 @@ test("自建命令和仍使用外置 Schema 的来源清单只登记同一设置
   await assert.rejects(findSettings("one", file("other")), /同一 settings.id/);
 });
 
-test("从 Settings 清单构建管理命令，脱离源码仍能发现仅动作插件", async t => {
+test("从管理清单构建设置命令，脱离源码仍能发现仅动作插件", async t => {
   const { file, put } = await projectWorkspace(t);
   const settings = { id: "action-only", fields: { quality: 80 } };
   await put("app/jr.yaml", { plugins: { kit: "../kit/jr.yaml" } });
   await put("kit/jr.yaml", { settings, exports: { actions: { scale: "./never.mjs" } } });
-  await build({ file: join(import.meta.dirname, "../../plugins/settings/jr.yaml"), args: [file("out")] });
+  await build({ file: join(import.meta.dirname, "../../plugins/manager/settings.yaml"), args: [file("out")] });
   // 只允许读取测试现场，防止制品悄悄依赖作者源码或相邻 Manager 目录。
   const result = spawnSync(process.execPath, ["--permission", "--allow-fs-read=" + file(""), file("out/settings.mjs"), "list"], {
     cwd: file("app"), encoding: "utf8", timeout: 15_000, windowsHide: true,

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { inspect } from "node:util";
-import { loadProject } from "../../../project/loader.ts";
+import { loadActions } from "../../../local/requests.ts";
 import { executeBatch } from "../../../execution/index.ts";
 import { expandRequest } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
@@ -29,7 +29,7 @@ const aborted = { name: "AbortError", message: "Aborted" };
 
 test("JR 预览和非法输入零读取；结果、进度与失败回执不带原文", async t => {
   const io = lab(t);
-  const { registry } = await loadProject(join(import.meta.dirname, "../jr.yaml"));
+  const { registry } = await loadActions(join(import.meta.dirname, "../jr.yaml"));
   assert.deepEqual([...registry.keys()], ["mihomoSummary"]);
   assert.equal(registry.get("mihomoSummary")?.readOnly, true);
   const request = expandRequest({ run: { $mihomoSummary: {} } }, registry);

@@ -10,10 +10,10 @@ import { localRuntime } from "@just-run/execution/local";
 import { connectService } from "../service.ts";
 import { json } from "@just-run/cli/terminal";
 import { connect, jobPending } from "@just-run/service/client";
-import { loadBinding } from "@just-run/project/config";
+import { loadBinding } from "@just-run/local/modules";
 import { object } from "@just-run/contracts";
 import { nativePlugin } from "@just-run/native-process/binding";
-import { loadProject } from "@just-run/project/load";
+import { loadActions } from "@just-run/local/requests";
 import { serve } from "@just-run/service/server";
 import { measure, timing } from "./support/handoff-measure.ts";
 import { loopback } from "@just-run/development-probes/loopback";
@@ -41,7 +41,7 @@ try {
   await using connection = { [Symbol.asyncDispose]: remote.close };
   assert.equal(remote.instance, server.instance);
   const tools = join(import.meta.dirname, "../../../examples/video-size/tools/jr.yaml");
-  const { registry } = await loadProject(tools, { target: "check" });
+  const { registry } = await loadActions(tools, { target: "check" });
   registry.set("local", await loadBinding(config, "local", probe));
   registry.set("external", { version: "1", plugin: nativePlugin(config, {
     native: process.execPath, args: [probe, "native"],

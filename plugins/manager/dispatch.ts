@@ -4,22 +4,26 @@ import { execute, isHelp, success, type Terminal } from "@just-run/cli";
 import { commandInvocation, invocation as active, launcher, quoteArg } from "@just-run/cli/invocation";
 import { json } from "@just-run/cli/terminal";
 import { dependencyCommands, discover } from "./discovery.ts";
-import { globalDefinition } from "@just-run/project/cache";
+import { expandFields } from "@just-run/dsl";
+import { readDocument } from "@just-run/dsl/document";
 import { sameLocation } from "@just-run/paths/location";
-import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
-import { runProjectRequest, runStructuredCommand, type Entry } from "@just-run/project/load";
-import { checkRuntime } from "@just-run/project/release";
+import { readCommands, readGlobal, type CommandSource } from "@just-run/declarations/manifest";
+import { runRequest } from "@just-run/local/requests";
+import { runStructuredCommand } from "@just-run/local/command";
+import { type Entry } from "@just-run/declarations/discovery";
+import { checkRuntime } from "@just-run/sources/release";
+import { dependencies } from "@just-run/sources/references";
 import { checkAliasVersion, projectFile } from "./target.ts";
 
 // 发行版根树的 argv 动作也走这里，不再进入根树本身。
-export async function invokeProject(argv: string[], source?: ProjectDefinition | string): Promise<Terminal> {
+export async function invokeProject(argv: string[], source?: CommandSource | string): Promise<Terminal> {
   let [command, ...args] = argv;
   let selection: string | undefined;
   if (command === "--version") {
     [selection, command, ...args] = args;
     if (!selection || !command) throw new Error("--version 需要版本和项目命令");
   }
-  const project = typeof source === "string" ? await readProjectDefinition(source) : source;
+  const project = typeof source === "string" ? await readCommands(source) : source;
   const listing = project && !selection && (!command || isHelp(command));
   const entries = await discover(project, selection, listing ? undefined : command);
   const commands = entries.filter(entry => entry.kind === "cli");
@@ -41,27 +45,32 @@ export async function invokeProject(argv: string[], source?: ProjectDefinition |
   throw new Error((project ? project.file + "：" : "") + "找不到公开命令：" + command);
 }
 
-// 指定依赖时只查该项目的公开命令，不走根命令树或作者命令。
+async function commandOwner(file: string) {
+  const doc = expandFields(await readDocument(file), file, ["runtime", "plugins", "devPlugins"]);
+  checkRuntime(doc.runtime, file);
+  return { file, refs: dependencies(doc, file, true) };
+}
+
+// 指定依赖时只查提供方的公开命令，不要求使用方挂载它或拥有有效命令树。
 export async function invokeDependency(
-  alias: string, command: string, args: string[], { project: directory, version }: { project?: string; version?: string } = {},
+  alias: string, command: string, args: string[], { in: directory, version }: { in?: string; version?: string } = {},
 ): Promise<Terminal> {
   checkAliasVersion(directory, version);
   const file = await projectFile(directory);
-  const project = file ? await readProjectDefinition(file) : await globalDefinition();
+  const project = file ? await commandOwner(file) : await readGlobal(commandOwner);
   if (!project) throw new Error("找不到项目依赖：" + alias);
-  if (directory !== undefined) checkRuntime(project.doc.runtime, project.file);
   const commands = await dependencyCommands(project, alias, command, version);
   const cli = commands.find(entry => entry.name === command);
   if (!cli) throw new Error(alias + "：找不到公开命令：" + command);
   let root = active.getStore()?.command ?? launcher();
   if (directory !== undefined) {
-    root += (directory.startsWith("-") ? " --project=" : " --project ") + quoteArg(directory);
+    root += (directory.startsWith("-") ? " --in=" : " --in ") + quoteArg(directory);
     if (version) root += " --version " + quoteArg(version);
   }
-  if (alias.startsWith("-")) root += " --";
-  // 受管短命令借用 project run 分派，帮助和示例仍应使用用户输入的命令名。
+  root += (alias.startsWith("-") ? " --from=" : " --from ") + quoteArg(alias);
+  // 受管短命令借用 exec 分派，帮助和示例仍应使用用户输入的命令名。
   const invocation = directory === undefined && process.env.JR_CLI === command
-    ? quoteArg(command) : [root, quoteArg(alias), quoteArg(command)].join(" ");
+    ? quoteArg(command) : root + " -- " + quoteArg(command);
   // 选版只用于定位直接依赖。使用方目录是命令输入，不切换管理命令的选源。
   return executeEntry(cli, args, invocation, { projectDir: file && dirname(file) });
 }
@@ -75,7 +84,7 @@ async function executeEntry(
     return projectDir ? active.run({ ...active.getStore(), projectDir }, run) : run();
   }
   if (/\.ya?ml$/i.test(cli.entry)) {
-    const result = await runProjectRequest(cli.entry, cli.manifest, args, version);
+    const result = await runRequest(cli.entry, cli.manifest, args, version);
     return cli.terminal ? execute("terminal", async () => result) : json(result);
   }
   const child = spawn(process.execPath, [cli.entry, ...args], {

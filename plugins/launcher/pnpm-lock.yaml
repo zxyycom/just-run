@@ -14,12 +14,18 @@ importers:
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
+      '@just-run/declarations':
+        specifier: link:../declarations
+        version: link:../declarations
+      '@just-run/local':
+        specifier: link:../local
+        version: link:../local
       '@just-run/manager':
         specifier: link:../manager
         version: link:../manager
-      '@just-run/project':
-        specifier: link:../project
-        version: link:../project
+      '@just-run/sources':
+        specifier: link:../sources
+        version: link:../sources
       semver:
         specifier: 7.8.6
         version: 7.8.6

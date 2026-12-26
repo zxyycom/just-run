@@ -9,8 +9,10 @@
   "dependencies": {
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
+    "@just-run/declarations": "link:../declarations",
+    "@just-run/local": "link:../local",
     "@just-run/manager": "link:../manager",
-    "@just-run/project": "link:../project",
+    "@just-run/sources": "link:../sources",
     "semver": "7.8.6"
   }
 }

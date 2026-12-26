@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { access, readFile, rename } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { openProject } from "../../plugins/runtime/project.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
 import { build, publish } from "../../plugins/build/index.ts";
 import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/project/source.ts";
+import { selectProject } from "../../plugins/sources/source.ts";
 import { clientPackages } from "../support/client-packages.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -17,7 +17,7 @@ for (const { language, manifest, files } of clientPackages) {
     const client = resolve(import.meta.dirname, "../../plugins/client-" + language);
     const project = join(client, "jr.yaml");
     const sourceApp = await put("source/jr.yaml", { plugins: { sdk: project } });
-    const sourceConsumer = await openProject(sourceApp);
+    const sourceConsumer = await openActions(sourceApp);
     cleanup.defer(() => sourceConsumer.close());
     assert.deepEqual(await sourceConsumer.call("sdk.locate", {}), { directory: client, manifest: join(client, manifest) });
 
@@ -28,7 +28,7 @@ for (const { language, manifest, files } of clientPackages) {
     await manageProject("install", {}, app);
     await rename(file("feed"), file("offline"));
     const installed = dirname((await selectProject(app, "sdk", source)).file);
-    const consumer = await openProject(app);
+    const consumer = await openActions(app);
     cleanup.defer(() => consumer.close());
     assert.deepEqual(await consumer.call("sdk.locate", {}), { directory: installed, manifest: join(installed, manifest) });
     for (const name of [manifest, ...files]) {

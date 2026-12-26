@@ -12,19 +12,7 @@
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
     "@just-run/paths": "link:../paths",
-    "@just-run/project": "link:../project",
     "ajv": "8.20.0",
     "yaml": "2.8.2"
-  },
-  "peerDependencies": {
-    "@just-run/execution": "*"
-  },
-  "peerDependenciesMeta": {
-    "@just-run/execution": {
-      "optional": true
-    }
-  },
-  "devDependencies": {
-    "@just-run/execution": "link:../execution"
   }
 }

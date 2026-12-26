@@ -10,7 +10,7 @@ import { runScenario } from "../../plugins/extensions/development-probes/process
 import { expand } from "../../plugins/dsl/request.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { buildAuthor } from "../../plugins/build/author.ts";
-import { loadProject } from "../../plugins/project/loader.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { listen } from "../support/loopback.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -77,7 +77,7 @@ test("独立构建的 probes 交给另一个 JR 项目调用", async t => {
   assert("projects" in installed);
   await rename(source, file("offline"));
   const app = await put("app/jr.yaml", { plugins: { probes: installed.projects[0] } });
-  const { registry } = await loadProject(app);
+  const { registry } = await loadActions(app);
 
   async function call(action: string, input: Json, callback: (value: Json) => unknown) {
     const bindings = new Map(registry);

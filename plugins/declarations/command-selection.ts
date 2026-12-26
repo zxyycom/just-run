@@ -1,13 +1,13 @@
 import { commandReference } from "@just-run/cli/mounts";
-import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
-import type { ProjectDefinition } from "./manifest.ts";
+import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
+import type { CommandSource } from "./manifest.ts";
 import { object, type Json } from "@just-run/contracts";
 
 type Mount = { names?: Set<string>; pointers: Set<string> };
 
 // 只裁剪导出表，选中的树仍完整交给命令插件解释（包括别名、参数冲突和逐级帮助）。
 export function selectCommands(
-  { cli, file }: ProjectDefinition, names?: Set<string>, fragments?: Map<string, Json>,
+  { cli, file }: CommandSource, names?: Set<string>, fragments?: Map<string, Json>,
 ) {
   const imports = new Map<string, Mount>();
   function need(alias: string): Mount {

@@ -4,17 +4,18 @@ import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm,
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
-import { readDocument } from "@just-run/project/config";
-import { listProject, selectAction } from "@just-run/project/discovery";
-import { commandTarget } from "@just-run/cli/target";
+import { readDocument } from "@just-run/dsl/document";
+import { listEntries } from "@just-run/declarations/discovery";
+import { selectAction } from "@just-run/declarations/resolution";
+import { commandTarget } from "@just-run/cli/mounts";
 import { prepareRequest } from "@just-run/dsl/request";
 import { checkDevMounts, excludedBinding } from "@just-run/build/composition";
 import { readDescription } from "@just-run/declarations/artifact";
-import { exactVersion, readDeliveryPortable } from "@just-run/project/release";
-import { isPackageRef } from "@just-run/project/references";
-import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { exactVersion, readDeliveryPortable } from "@just-run/sources/release";
+import { isPackageRef } from "@just-run/sources/references";
+import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { object, type Binding } from "@just-run/contracts";
-import { findPackageProject, resolvePackage, resolvePackageProject } from "@just-run/project/packages";
+import { findPackageProject, resolvePackage, resolvePackageProject } from "@just-run/sources/packages";
 import { checkLoads, compile } from "@just-run/build/compile";
 import { readSettingsDeclaration } from "@just-run/declarations/settings";
 import { deliveryPath } from "./archive.ts";
@@ -98,7 +99,7 @@ async function checkProjectPackages({ stage, refs, installed, choices }: {
     if (relativeWithin(packageRoot, actual) === undefined) throw new Error(file + "：包内项目引用越界");
     if (checked.has(actual)) return;
     checked.add(actual);
-    const child = await readProjectDefinition(actual);
+    const child = await readAll(actual);
     for (const [alias, ref] of Object.entries(child.refs)) {
       if (isPackageRef(ref)) {
         await checkRef(actual, { alias, name: ref.package, optional: ref.optional === true });
@@ -135,7 +136,7 @@ async function checkProjectPackages({ stage, refs, installed, choices }: {
 
 // 只检查声明式运行入口，不执行作者模块。按交付副本解析命令和组合的槽位，
 // 避免缺席的作者依赖参与选源，也不把普通输入里的 $ 键当成调用。
-async function checkDevEntries(root: string, project: ProjectDefinition, omitted: string[]) {
+async function checkDevEntries(root: string, project: FullManifest, omitted: string[]) {
   function required(name: string, at: string) {
     if (Object.hasOwn(project.actions, name) || Object.hasOwn(project.plugins, name)) return;
     const alias = omitted.find(key => name === key || name.startsWith(key + "."));
@@ -143,7 +144,7 @@ async function checkDevEntries(root: string, project: ProjectDefinition, omitted
   }
   if (project.defaultAction) required(project.defaultAction, project.file + " defaultAction");
   const requests = new Set<string>();
-  const commands = Object.keys(project.cli).length ? await listProject(project, undefined, undefined, "cli") : [];
+  const commands = Object.keys(project.cli).length ? await listEntries(project, undefined, undefined, "cli") : [];
   for (const entry of commands) {
     if (entry.kind !== "cli" || entry.manifest !== project.file) continue;
     if (!entry.targets && /\.ya?ml$/i.test(entry.entry)) requests.add(entry.entry);
@@ -180,8 +181,8 @@ async function checkDevEntries(root: string, project: ProjectDefinition, omitted
 async function prepareBundle(stage: string, options: BundleOptions) {
   let dependencies: DeliveredPackages = {};
   if (options.project === undefined) {
-    if (options.config !== undefined) throw new Error("--config 需要 --project");
-    if (options.bindings && Object.keys(options.bindings).length) throw new Error("bindings 需要 --project");
+    if (options.config !== undefined) throw new Error("--config 需要 --in");
+    if (options.bindings && Object.keys(options.bindings).length) throw new Error("bindings 需要 --in");
     const portable = await collectJR(options.jr, stage, false);
     const description = await readDescription(join(stage, "just-run.min.mjs"), "global-jr", []);
     if (!description || description.project !== "just-run" || !exactVersion(description.version)) {
@@ -197,7 +198,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
   const jrPortable = await collectJR(options.jr, jr);
   const rootFile = join(project, "jr.yaml");
   await plainFile(project, rootFile);
-  const rootDef = await readProjectDefinition(rootFile);
+  const rootDef = await readAll(rootFile);
   for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
     if (choice !== "include" && choice !== "omit") throw new Error("bindings." + alias + "：需要 include 或 omit");
     if (!Object.hasOwn(rootDef.plugins, alias)) throw new Error("bindings." + alias + "：不是根项目的绑定");
@@ -248,7 +249,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     if (manifests.has(file)) return;
     manifests.add(file);
     await add(file);
-    const source = file === rootDef.file ? rootDef : await readProjectDefinition(file);
+    const source = file === rootDef.file ? rootDef : await readAll(file);
     const def = file === rootDef.file ? rootDelivery : deliveryDefinition(source);
     const omitted = Object.keys(source.plugins).filter(alias => !Object.hasOwn(def.plugins, alias));
     if (omitted.length) {
@@ -389,7 +390,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
       for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, installed.tables);
       dependencies = await checkProjectPackages({ stage, refs: packageRefs, installed, choices: options.bindings });
     }
-    for (const [file, aliases] of exclusions) await checkDevEntries(target, await readProjectDefinition(file), aliases);
+    for (const [file, aliases] of exclusions) await checkDevEntries(target, await readAll(file), aliases);
     await copy(jr, join(jr, "app-start.mjs"), join(stage, "start.mjs"));
     await mkdir(join(stage, "defaults"), { recursive: true });
     await writeFile(join(stage, "defaults", "deployment.json"), JSON.stringify(config === undefined ? {} : { config }) + "\n", { flag: "wx" });

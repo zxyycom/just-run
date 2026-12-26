@@ -44,9 +44,9 @@ run("provider", "build", "../dist");
 run("provider", "publish", "../dist", "../feed");
 await put("consumer/package.json", { name: "consumer", private: true });
 await put("consumer/jr.yaml", { plugins: {} });
-run("consumer", "add", "../meter.tgz", "--project", ".");
+run("consumer", "add", "../meter.tgz", "--in", ".");
 await put("installed/jr.yaml", { plugins: { meter: "../feed/jr.yaml" } });
-run("installed", "install", "--project", ".");
+run("installed", "install", "--in", ".");
 await rename(at("provider"), at("offline"));
 for (const source of ["consumer", "installed"]) {
   await put(source + ".yaml", { state: source + ".json", log: "access.log" });

@@ -1,21 +1,21 @@
-import { openExecution } from "@just-run/project/open";
+import { openExecution } from "@just-run/local/open";
 import { plainObject } from "@just-run/contracts";
 import { localRuntime } from "@just-run/execution/local";
 import type { LocalRuntime } from "./runtime.ts";
 import type { Service } from "./service.ts";
 
-export interface ProjectRuntime extends LocalRuntime {
+export interface ActionRuntime extends LocalRuntime {
   call: Service["call"];
   submit: Service["submit"];
 }
 
-export async function openProject(
-  source: string | { project: string; global?: never } | { global: true; project?: never },
+export async function openActions(
+  source: string | { in: string; global?: never } | { global: true; in?: never },
   options: { version?: string } = {},
-): Promise<ProjectRuntime> {
+): Promise<ActionRuntime> {
   if (typeof source !== "string" && (!plainObject(source)
     || (source.global !== undefined && source.global !== true)
-    || (source.project === undefined && source.global !== true))) {
+    || (source.in === undefined && source.global !== true))) {
     throw new Error("需要清单文件、项目目录或显式 global: true");
   }
   let env: Awaited<ReturnType<typeof openExecution>> | undefined = await openExecution(source, options.version);

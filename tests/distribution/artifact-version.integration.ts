@@ -4,12 +4,12 @@ import { mkdir, mkdtempDisposable, readFile, symlink, unlink, writeFile } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
+import { artifact, parseArtifact } from "@just-run/distribution";
 import { packPlugin } from "../../plugins/build/package.ts";
 import { withVersion } from "../../plugins/build/version.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { digest } from "../../plugins/contracts/bindings.ts";
 
@@ -22,7 +22,7 @@ async function unpack(archive: string, name: string) {
   const root = join(directory, "package");
   const pkg = await readDocument(join(root, "package.json"));
   assert(object(pkg));
-  const definition = await readProjectDefinition(join(root, "jr.yaml"));
+  const definition = await readAll(join(root, "jr.yaml"));
   const resource = await readFile(join(root, "version.txt"), "utf8");
   return { root, pkg, definition, resource };
 }
@@ -39,7 +39,7 @@ await writeFile(join(project, "package.json"), manifest);
 await writeFile(join(project, "jr.yaml"), jr);
 await writeFile(join(project, "index.mjs"), 'import answer from "fixture-settings"; export default answer;\n');
 await writeFile(join(project, "resources.mjs"), 'export default ({version}) => ({"version.txt": {content: version}});\n');
-const original = await readProjectDefinition(join(project, "jr.yaml"));
+const original = await readAll(join(project, "jr.yaml"));
 const overridden = withVersion(original, "3.2.1");
 assert.equal(overridden.settings?.version, "3.2.1");
 assert.equal(original.settings?.version, "1.0.0");
@@ -56,7 +56,7 @@ const description = await readDescription(join(out, "check.mjs"), "check", []);
 assert(description);
 assert.equal(description.version, "3.2.1");
 assert.equal(description.binding?.version, "3.2.1");
-assert.equal((await readProjectDefinition(join(project, "jr.yaml"))).version, "1.0.0");
+assert.equal((await readAll(join(project, "jr.yaml"))).version, "1.0.0");
 const packed = await artifact({ target: "pack", project, out: join(temp.path, "packages"), version: "3.2.1", dependencies: { "fixture-settings": "2.3.4" } });
 assert(packed.target === "pack");
 assert.equal(packed.version, "3.2.1");
@@ -82,7 +82,7 @@ assert.throws(() => parseArtifact({ target: "pack", project, dependencies: new M
 // 直接声明的 JR 版本不会因 package.json 变化而自动更新。制包入口还负责把同一目标交给资源动作。
 const direct = jr.replace("./package.json#/version", "0.4.0");
 await writeFile(join(project, "jr.yaml"), direct);
-const author = await readProjectDefinition(join(project, "jr.yaml"));
+const author = await readAll(join(project, "jr.yaml"));
 const trial = await packPlugin(author, [join(temp.path, "trial.tgz")], {
   version: "4.0.0-rc.1", dependencies: { "fixture-settings": "2.3.4" }, packages: { "fixture-settings": "inline" },
 });

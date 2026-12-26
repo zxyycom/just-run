@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createSettings } from "@just-run/settings";
+import { createSettings } from "@just-run/settings-requests";
 import declaration from "../options.json" with { type: "json" };
 import { magpiePaths } from "../src/settings.ts";
 import { workspace } from "./offline.ts";
@@ -40,6 +40,23 @@ test("路径设置仅采纳受信层和原环境变量，Node 与声明使用同
   process.env.JR_MAGPIE_CACHE_DIR = join(dir, "environment-cache");
   assert.deepEqual(await magpiePaths(), { gateway: join(dir, "environment.json"), cacheDir: join(dir, "environment-cache") });
   assert.deepEqual((await settings.resolve()).sources, { gateway: "env", cacheDir: "env" });
+});
+
+test("环境变量给足路径时跳过全局动作，缺少缓存路径时才按请求取值", async t => {
+  const { dir, home } = await workspace(t);
+  const requests = join(home, ".config/jr/settings/@just-run/magpie/settings.jr");
+  await mkdir(requests, { recursive: true });
+  await writeFile(join(requests, "cache.yaml"), "provides: [cacheDir]\nrun: {$paths: {}}\n");
+  // 此时全局项目不存在，尝试执行请求就会失败。
+  assert.deepEqual(await magpiePaths(), { gateway: join(dir, "gateway.json"), cacheDir: dir });
+
+  const jrHome = join(dir, "jr-home");
+  await mkdir(jrHome);
+  await writeFile(join(jrHome, "jr.yaml"), "exports: {actions: {paths: ./paths.mjs}}\n");
+  const cacheDir = join(dir, "policy-cache");
+  await writeFile(join(jrHome, "paths.mjs"), `export default () => (${JSON.stringify({ cacheDir })});`);
+  delete process.env.JR_MAGPIE_CACHE_DIR;
+  assert.deepEqual(await magpiePaths(), { gateway: join(dir, "gateway.json"), cacheDir });
 });
 
 test("路径设置拒绝相对路径与 Windows 非本机绝对路径", async t => {

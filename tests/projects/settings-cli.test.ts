@@ -7,8 +7,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createSettings } from "../../plugins/settings/index.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { commandTree, runStructuredCommand } from "../../plugins/project/loader.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
+import { commandTree } from "../../plugins/declarations/discovery.ts";
+import { runStructuredCommand } from "../../plugins/local/command.ts";
 import { helpExamples } from "../support/help.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -35,7 +36,7 @@ async function workspace(t: TestContext) {
   assert.equal(homedir(), user);
 
   // 参数矩阵复用根命令树；真实进程另验启动、跨进程读回、编辑器环境及失败输出。
-  const project = await readProjectDefinition(join(import.meta.dirname, "../../jr.yaml"));
+  const project = await readAll(join(import.meta.dirname, "../../jr.yaml"));
   const tree = await commandTree(project, "global-jr");
   async function run(status: number, ...args: string[]) {
     const result = await runStructuredCommand(tree, ["settings", ...args]);
@@ -90,7 +91,7 @@ test("settings 按项目查声明，分别检查单层与合并结果，CLI 和 
     name: "images", version: "1.2.3", settings,
     exports: { cli: { image: { call: "./unused.mjs" } } },
   });
-  const project = ["--project", "provider"];
+  const project = ["--in", "provider"];
   const json = async (...args: string[]): Promise<unknown> => JSON.parse(await run(0, ...project, ...args));
   assert.deepEqual(await json("list"), [{ names: ["image"], id: "@fixture/image", version: "1.2.3", source: file("provider/jr.yaml") }]);
   const schema = await json("schema", "image");
@@ -140,7 +141,7 @@ test("仅动作插件可管理共用值与专属覆盖，参数错误不回显",
     settings,
     exports: { actions: { run: "./unused.mjs" } },
   });
-  const project = ["--project", "provider"];
+  const project = ["--in", "provider"];
   const json = async (...args: string[]) => JSON.parse(await run(0, ...project, ...args));
   const shared = file("user/.config/jr/settings/.shared.yaml");
   assert.deepEqual(await json("init", "--shared", "--scope", "user"),
@@ -187,7 +188,7 @@ test("管理拒绝歧义标识和挂载名，不覆盖已有设置或创建新�
   await put("c/jr.yaml", { settings: { id: "other", fields: { value: "c" } } });
   await put("app/jr.yaml", { plugins: { a: "../a/jr.yaml", b: "../b/jr.yaml" } });
   const target = await put("user/.config/jr/settings/same/settings.yaml", "value: original\n");
-  const set = (name: string) => run(1, "--project", "app", "set", name, "value", "changed", "--scope", "user");
+  const set = (name: string) => run(1, "--in", "app", "set", name, "value", "changed", "--scope", "user");
   assert.match(await set("same"), /不唯一/);
   assert.match(await set("a"), /同一 settings.id/);
   assert.equal(readFileSync(target, "utf8"), "value: original\n");
@@ -199,30 +200,27 @@ test("管理拒绝歧义标识和挂载名，不覆盖已有设置或创建新�
   assert(!existsSync(file("user/.config/jr/settings/other")));
 });
 
-test("Manager 与 Settings 的公开命令树均可改挂、查看帮助并管理设置", async t => {
+test("设置管理命令可以独立改挂、查看帮助并管理设置", async t => {
   const { put, file } = await workspace(t);
   const provider = await put("provider/jr.yaml", {
     settings: { id: "mount-fixture", fields: { quality: 80 } },
     exports: { actions: { scale: "./never.mjs" } },
   });
-  const manifests = ["../../plugins/manager/settings.yaml", "../../plugins/settings/jr.yaml"];
-  for (const [index, manifest] of manifests.entries()) {
-    const app = await put(`app-${index}/jr.yaml`, {
-      plugins: { source: join(import.meta.dirname, manifest) },
-      exports: { cli: { config: "source#cli/settings" } },
-    });
-    const tree = await commandTree(await readProjectDefinition(app), "config");
-    const run = async (...args: string[]) => {
-      const result = await runStructuredCommand(tree, args);
-      return output(0, result.exitCode, result.stdout, result.stderr);
-    };
-    const help = await run("--help");
-    assert.match(help, /\blist\b/);
-    assert.match(help, /\bset\b/);
-    const project = ["--project", file("provider")];
-    const rows = JSON.parse(await run("list", ...project));
-    assert.deepEqual(rows, [{ id: "mount-fixture", version: "local", source: provider, names: [] }]);
-    await run("set", "mount-fixture", "quality", String(81 + index), "--scope", "directory", ...project);
-    assert.deepEqual(JSON.parse(await run("get", "mount-fixture", ...project)), { quality: 81 + index });
-  }
+  const app = await put("app/jr.yaml", {
+    plugins: { source: join(import.meta.dirname, "../../plugins/manager/settings.yaml") },
+    exports: { cli: { config: "source#cli/settings" } },
+  });
+  const tree = await commandTree(await readAll(app), "config");
+  const run = async (...args: string[]) => {
+    const result = await runStructuredCommand(tree, args);
+    return output(0, result.exitCode, result.stdout, result.stderr);
+  };
+  const help = await run("--help");
+  assert.match(help, /\blist\b/);
+  assert.match(help, /\bset\b/);
+  const project = ["--in", file("provider")];
+  const rows = JSON.parse(await run("list", ...project));
+  assert.deepEqual(rows, [{ id: "mount-fixture", version: "local", source: provider, names: [] }]);
+  await run("set", "mount-fixture", "quality", String(81), "--scope", "directory", ...project);
+  assert.deepEqual(JSON.parse(await run("get", "mount-fixture", ...project)), { quality: 81 });
 });

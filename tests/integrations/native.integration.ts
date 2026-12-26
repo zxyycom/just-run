@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { cp, mkdtempDisposable, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 if (!process.argv[2]) throw new Error("请传入 decision-records 0.2.8 可执行文件");

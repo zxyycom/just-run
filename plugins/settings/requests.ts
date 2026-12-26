@@ -2,11 +2,11 @@ import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { object, type Json } from "@just-run/contracts";
 import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
-import { checkSingleRun } from "@just-run/dsl/tasks";
 import type { Values } from "./contract.ts";
 import { read, yamlFiles } from "./files.ts";
 
 export type SettingRequest = { file: string; provides: string[]; load: "first" | "each"; request: Record<string, Json> };
+export type RunSettingsRequest = (request: SettingRequest["request"], jrHome: string) => Promise<Json>;
 
 export function requestReader() {
   const versions = new Map<string, { item: SettingRequest; values?: Values }>();
@@ -32,7 +32,20 @@ export function requestReader() {
   };
 }
 
-// 此阶段只检查声明与请求的外层，不加载绑定、不执行动作，也不解释业务输入。
+// 设置来源只接受指定单个动作的文件。实参、引用和槽位由取值入口按实际绑定解释。
+function checkEnvelope(request: Record<string, Json>) {
+  for (const key of Object.keys(request)) {
+    if (key !== "run" && key !== "defs") throw Error("顶层字段 " + key + " 不允许；只接受单个 run 和可选 defs");
+  }
+  if (request.defs !== undefined && !object(request.defs)) throw Error("/defs：需要对象");
+  const keys = object(request.run) ? Object.keys(request.run) : [];
+  const [op] = keys;
+  if (keys.length !== 1 || !op.startsWith("$") || op === "$" || op.slice(1).trim() !== op.slice(1)
+    || op === "$ref" || op === "$merge") {
+    throw Error("/run：必须指定单个 $实例名，不能使用保留名 $ref 或 $merge");
+  }
+}
+
 export function readRequests(file: string): SettingRequest[] {
   if (!isAbsolute(file) || !file.endsWith(".yaml")) throw Error(file + "：设置路径需要绝对 YAML 路径");
   const dir = file.slice(0, -".yaml".length) + ".jr";
@@ -53,7 +66,7 @@ export function readRequests(file: string): SettingRequest[] {
         if (prior) throw Error("provides 字段 " + name + " 与 " + prior + " 重复");
         owners.set(name, path);
       }
-      checkSingleRun(request);
+      checkEnvelope(request);
       return { file: path, provides, load, request };
     } catch (error) {
       throw Error(path + "：" + (error instanceof Error ? error.message : "请求无效"));

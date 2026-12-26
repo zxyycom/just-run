@@ -1,12 +1,11 @@
 import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { regularFile } from "@just-run/paths";
-import { globalDefinition } from "@just-run/project/cache";
 import { commandDescription } from "./discovery.ts";
 import { projectFile } from "./target.ts";
-import { hasOwnCommands, readProjectDefinition } from "@just-run/project";
+import { hasOwnCommands, readCommands, readGlobal } from "@just-run/declarations/manifest";
 import type { Json } from "@just-run/contracts";
-import { listProjectSettings, type Entry } from "@just-run/project/discovery";
+import { listDeclaredSettings, type Entry } from "@just-run/declarations/discovery";
 import { commandOrigin } from "@just-run/cli/tree";
 import { identifySettings, inlineSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";
 
@@ -16,7 +15,7 @@ type Provider = { id: string; source: SettingsSource; location: string; names: S
 // 以选中的提供方位置和版本区分声明；同一来源的多个公开入口只登记一次。
 async function providers(project?: string) {
   const file = await projectFile(project).catch(() => {
-    throw new Error("无法定位命令环境，请检查 --project 目录及 jr.yaml");
+    throw new Error("无法定位命令环境，请检查 --in 目录及 jr.yaml");
   });
   const found = new Map<string, Provider>();
   const paths = new Map<string, Promise<string>>();
@@ -73,11 +72,11 @@ async function providers(project?: string) {
     if (name) provider.names.add(name);
   }
 
-  const owner = await (file ? readProjectDefinition(file) : globalDefinition()).catch(() => {
+  const owner = await (file ? readCommands(file) : readGlobal(readCommands)).catch(() => {
     throw new Error("无法读取命令环境，请检查项目清单");
   });
   if (!owner) return [];
-  const { declarations, commands, releases } = await listProjectSettings(owner, {
+  const { declarations, commands, releases } = await listDeclaredSettings(owner, {
     globalCommands: !file && !hasOwnCommands(owner),
   }).catch(() => {
     throw new Error("无法发现设置提供方，请检查项目清单、公开入口及依赖安装状态");

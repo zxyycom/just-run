@@ -125,7 +125,7 @@ test("请求直接指定清单必须用绝对路径，传入导入回调即启�
     plugins: {
       audit: { module: join(import.meta.dirname, "../../plugins/extensions/project-review/jr.yaml"), dev: true },
       query: { module: join(import.meta.dirname, "../../plugins/declarations/jr.yaml"), dev: true },
-      builder: { module: join(import.meta.dirname, "../../plugins/build/jr.yaml"), dev: true },
+      builder: { module: join(import.meta.dirname, "../../plugins/distribution/jr.yaml"), dev: true },
     },
     commands: { boundaries: "./check.yaml" },
   });

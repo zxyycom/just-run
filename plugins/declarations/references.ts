@@ -1,9 +1,10 @@
 import { dirname, isAbsolute, resolve } from "node:path";
 import { child, object, plainObject, pointerParts } from "@just-run/contracts";
 import { manifestReferences } from "@just-run/dsl";
-import { moduleParts, readDocument } from "@just-run/project/config";
-import { isPackageRef, projectRef } from "@just-run/project/references";
-import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
+import { moduleParts } from "@just-run/contracts";
+import { readDocument } from "@just-run/dsl/document";
+import { isPackageRef, projectRef } from "@just-run/sources/references";
+import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
 import { commandReference, commandTarget } from "@just-run/cli/mounts";
 
 type Phase = "runtime" | "build" | "dev";

@@ -32,9 +32,9 @@ importers:
       '@just-run/pnpm':
         specifier: link:../pnpm
         version: link:../pnpm
-      '@just-run/project':
-        specifier: link:../project
-        version: link:../project
+      '@just-run/sources':
+        specifier: link:../sources
+        version: link:../sources
       semver:
         specifier: 7.8.6
         version: 7.8.6

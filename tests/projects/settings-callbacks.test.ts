@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { bindSettingsCallback, createProviderReader, createSettings } from "@just-run/settings";
+import { bindSettingsCallback, createProviderReader, createSettings } from "../../plugins/settings-requests/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const selection = { plugin: "@demo/worker", field: "via", from: "route" };

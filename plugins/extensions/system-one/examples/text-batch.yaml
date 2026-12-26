@@ -1,4 +1,4 @@
-# 在已绑定 system-one 和 magpie 的消费项目中预览三个任务：global-jr preview --project . <本文件路径>。
+# 在已绑定 system-one 和 magpie 的消费项目中预览三个任务：global-jr preview --in . <本文件路径>。
 # 执行这三个任务会经本机 Magpie 发送材料，可能计费。
 defs:
   transactions: Alice and Bob are customers. Carol is not a customer. Alice paid USD 42. Bob paid USD 16.

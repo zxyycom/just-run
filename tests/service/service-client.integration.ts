@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connect } from "../../plugins/service/client.ts";
 import { object, type Json } from "../../plugins/contracts/model.ts";
-import { loadProject } from "../../plugins/project/loader.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { serve } from "../../plugins/service/server.ts";
@@ -22,7 +22,7 @@ async function consumer(name: string) {
   const manifest = file(name + "/jr.yaml");
   const svc = resolve(import.meta.dirname, "../../plugins/service/jr.yaml");
   await writeFile(manifest, JSON.stringify({ plugins: { svc } }));
-  const { registry } = await loadProject(manifest);
+  const { registry } = await loadActions(manifest);
   return async (action: string, input: Json, signal?: AbortSignal) => {
     const tasks = expand({ defs: { base: { text: "outer" } }, run: { ["$svc." + action]: input } }, registry);
     const timeout = AbortSignal.timeout(8000);

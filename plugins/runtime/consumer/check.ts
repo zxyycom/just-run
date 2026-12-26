@@ -1,6 +1,6 @@
 import { createDepthGuard, createEvents, createResources, createRuntime, scheduleTime, type Runtime, type TriggerRecord } from "@just-run/runtime";
 import { createLifecycle } from "@just-run/runtime/lifecycle";
-import { openProject } from "@just-run/runtime/project";
+import { openActions } from "@just-run/runtime/actions";
 import { connectService, ServiceError } from "@just-run/runtime/service";
 import { createHandoff } from "@just-run/runtime/handoff";
 import { dataPlugins } from "@just-run/runtime/data";
@@ -45,7 +45,7 @@ const direct = createRuntime({ resources, plugins: {
 if (false) createRuntime({ resources, limits: {}, plugins: { count: () => 0 } });
 // @ts-expect-error 动作入参必须是 JSON 值。
 if (false) await direct.call("count", () => 5);
-const project = await openProject("./jr.yaml");
+const project = await openActions("./jr.yaml");
 const named = await connectService({ instance: "desk" });
 const remote = await connectService({ connect: settings.connect, tokenEnv: "JR_TEST_TOKEN" });
 try {

@@ -3,13 +3,47 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./requests": "./requests.ts",
+    "./modules": "./modules.ts",
+    "./deployment": "./deployment.ts",
+    "./open": "./open.ts",
+    "./command": "./command.ts",
+    "./examples": "./examples.ts"
   },
   "dependencies": {
-    "@just-run/cli": "link:../cli",
+    "@just-run/actions": "link:../actions",
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/declarations": "link:../declarations",
     "@just-run/dsl": "link:../dsl",
     "@just-run/execution": "link:../execution",
+    "@just-run/paths": "link:../paths",
+    "@just-run/sources": "link:../sources"
+  },
+  "peerDependencies": {
+    "@just-run/cli": "*",
+    "@just-run/inputs": "*",
+    "@just-run/native-process": "*",
+    "@just-run/runtime": "*"
+  },
+  "peerDependenciesMeta": {
+    "@just-run/cli": {
+      "optional": true
+    },
+    "@just-run/inputs": {
+      "optional": true
+    },
+    "@just-run/native-process": {
+      "optional": true
+    },
+    "@just-run/runtime": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@just-run/cli": "link:../cli",
     "@just-run/inputs": "link:../inputs",
-    "@just-run/project": "link:../project"
+    "@just-run/native-process": "link:../native-process",
+    "@just-run/runtime": "link:../runtime"
   }
 }

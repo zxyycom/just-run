@@ -27,7 +27,7 @@ function run(dir: string, file: string, args: string[], as = "") {
 }
 const jr = (dir: string, ...args: string[]) => run(dir, cli, args, "global-jr");
 function info(name: string, ...args: string[]) {
-  const result: unknown = JSON.parse(jr("outside", "plugin", "info", name, ...args));
+  const result: unknown = JSON.parse(jr("outside", "show", name, ...args));
   assert(object(result), name);
   return result;
 }
@@ -61,9 +61,9 @@ async function build(version: string) {
   jr("author", "publish", "dist", "../feed");
 }
 
-const author = ["--project", at("author")];
-const pkg = ["--project", at("pack")];
-const app = ["--project", at("consumer")];
+const author = ["--in", at("author")];
+const pkg = ["--in", at("pack")];
+const app = ["--in", at("consumer")];
 const deep = ["--path", "s file"];
 async function verifyLeaf(name: string, version: string, options: string[]) {
   const leaf = info(name, ...options, ...deep);
@@ -92,15 +92,15 @@ await verifyLeaf("guide", "1.0.0", author);
 jr("author", "pack", "../guide.tgz");
 await put("pack/package.json", { name: "reader", private: true });
 await put("pack/jr.yaml", { plugins: { lib: { package: "guide" } } });
-jr("pack", "add", "../guide.tgz", "--project", ".");
+jr("pack", "add", "../guide.tgz", "--in", ".");
 await put("consumer/jr.yaml", { plugins: { lib: "../feed/jr.yaml" } });
-jr("consumer", "install", "--project", ".");
+jr("consumer", "install", "--in", ".");
 jr("outside", "use", "../feed/jr.yaml");
 await rename(at("author/dist"), at("moved tool"));
 await rename(at("moved tool/guide.mjs"), at("moved tool/renamed.mjs"));
 await put("moved tool/build.json", { version: "stale" });
 await rename(at("author"), at("retired"));
-await verifyLeaf("guide", "1.0.0", [...pkg, "--alias", "lib"]);
+await verifyLeaf("guide", "1.0.0", [...pkg, "--from", "lib"]);
 const file = at("moved tool/renamed.mjs");
 const direct = ["--artifact", file];
 // 根层只展示可选分支；沿别名查询后才出现叶子的参数、示例和绑定。
@@ -116,22 +116,22 @@ assert.equal(standalone.entry, file);
 const deliveredDoc = top.documentation;
 assert.deepEqual(deliveredDoc, { status: "available", entry: at("moved tool/docs/start.md") });
 assert.equal(await readFile(at("moved tool/docs/start.md"), "utf8"), "# Guide 1.0.0\n");
-const installed: unknown = JSON.parse(jr("outside", "project", "info", "lib", ...app));
+const installed: unknown = JSON.parse(jr("outside", "deps", "lib", ...app));
 assert(object(installed) && typeof installed.directory === "string");
 const installedEntry = join(installed.directory, "docs/start.md");
 assert.deepEqual(installed.documentation, { status: "available", entry: installedEntry });
 assert.equal(await readFile(installedEntry, "utf8"), "# Guide 1.0.0\n");
 const installedDirect = await describe({ file: join(installed.directory, "jr.yaml") });
 assert.deepEqual(installedDirect.documentation, installed.documentation);
-const packed: unknown = JSON.parse(jr("outside", "project", "info", "lib", ...pkg));
+const packed: unknown = JSON.parse(jr("outside", "deps", "lib", ...pkg));
 assert(object(packed) && typeof packed.directory === "string");
 assert.deepEqual(packed.documentation, { status: "available", entry: join(packed.directory, "docs/start.md") });
 assert.equal(await readFile(join(packed.directory, "docs/start.md"), "utf8"), "# Guide 1.0.0\n");
 assert.match(standalone.invocation, /renamed\.mjs.* s file$/);
 assert.notEqual(first.entry, file);
 assert.equal(first.environment, "embedded");
-assert.partialDeepStrictEqual(info("guide", ...app, "--alias", "lib", "--path", "text write"), { options: { upper: { description: "大写" } } });
-assert.deepEqual(info("print", "--alias", "guide", "--kind", "action").examples, [{ text: "1.0.0" }]);
+assert.partialDeepStrictEqual(info("guide", ...app, "--from", "lib", "--path", "text write"), { options: { upper: { description: "大写" } } });
+assert.deepEqual(info("print", "--from", "guide", "--kind", "action").examples, [{ text: "1.0.0" }]);
 assert.throws(() => info("guide", "--path", "s gone"), { status: 1, stderr: /找不到子命令.*gone/ });
 assert.throws(() => info("absent", "--kind", "action"), { status: 1, stderr: /未安装.*动作/ });
 assert(!existsSync(at("home/executed")));
@@ -143,12 +143,12 @@ assert(existsSync(at("home/executed")));
 
 await rename(at("retired"), at("author"));
 await build("2.0.0");
-jr("consumer", "update", "--project", ".");
+jr("consumer", "update", "--in", ".");
 const locked = await readFile(at("consumer/jr.lock"), "utf8");
-const next = await verifyLeaf("guide", "2.0.0", [...app, "--alias", "lib"]);
+const next = await verifyLeaf("guide", "2.0.0", [...app, "--from", "lib"]);
 assert.notEqual(next.entry, first.entry);
 assert.throws(() => info("lib.guide", ...app, "--version", "lib@1.0.0", ...deep), { status: 1, stderr: /找不到公开入口.*lib\.guide/ });
-assert.partialDeepStrictEqual(info("guide", ...app, "--alias", "lib", "--version", "1.0.0", ...deep), {
+assert.partialDeepStrictEqual(info("guide", ...app, "--from", "lib", "--version", "1.0.0", ...deep), {
   version: "1.0.0", location: { entry: first.entry },
 });
 assert.equal(await readFile(at("consumer/jr.lock"), "utf8"), locked);
@@ -163,7 +163,7 @@ assert.throws(() => info("other", ...app), { status: 1, stderr: /不是结构化
 await put("legacy/jr.yaml", { name: "old", version: "0.1.0", exports: { cli: { guide: "./guide.mjs" } } });
 await put("legacy/guide.mjs", 'console.log("legacy");');
 assert.equal(run("legacy", cli, ["guide"], "jr"), "legacy");
-assert.throws(() => info("guide", "--project", at("legacy"), ...deep), { status: 1, stderr: /old@0\.1\.0.*未提供结构化.*--help/ });
+assert.throws(() => info("guide", "--in", at("legacy"), ...deep), { status: 1, stderr: /old@0\.1\.0.*未提供结构化.*--help/ });
 // 使用同一文件时要按导出名恢复来源。启动键不能由文件名推断。
 await put("legacy/jr.yaml", {
   name: "dual", defaultCli: "first", exports: { cli: { first: { call: "./fn.mjs" }, second: { call: "./fn.mjs" } } },

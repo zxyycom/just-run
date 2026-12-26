@@ -1,9 +1,11 @@
 [
+  "actions",
   "build",
   "cli",
   "contracts",
   "declarations",
   "delivery",
+  "distribution",
   "dsl",
   "events",
   "execution",
@@ -24,9 +26,10 @@
   "native-process",
   "paths",
   "pnpm",
-  "project",
   "runtime",
   "service",
   "settings",
+  "settings-requests",
+  "sources",
   "time"
 ]

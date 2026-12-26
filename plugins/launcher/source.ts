@@ -1,20 +1,22 @@
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
-import { commandRuntime } from "@just-run/project/config";
+import { commandRuntime } from "@just-run/declarations/command-runtime";
 import { launcher } from "@just-run/cli/invocation";
 import { failed } from "@just-run/cli/terminal";
-import { findProject, readProjectDefinition } from "@just-run/project";
+import { findManifest } from "@just-run/sources/dependencies";
+import { readCommands } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts";
-import { commandTree, runStructuredCommand } from "@just-run/project/load";
+import { commandTree } from "@just-run/declarations/discovery";
+import { runStructuredCommand } from "@just-run/local/command";
 import { writeTerminal } from "@just-run/cli/output";
 
 // 源码入口按导出名读取同一份启动参数。共用制品在启动时按同一名字选择参数。
 export async function startSource(manifest?: string) {
   try {
     // 启动器所在的外层项目提供宿主；调用目录只用于选择要运行的项目。
-    manifest ??= await findProject(dirname(import.meta.dirname));
+    manifest ??= await findManifest(dirname(import.meta.dirname));
     if (!manifest) throw new Error("启动器外层缺少宿主项目 jr.yaml");
-    const project = await readProjectDefinition(manifest);
+    const project = await readCommands(manifest, undefined, ["buildRuntime"]);
     const name = process.env.JR_INVOKED_AS || project.defaultCli;
     const runtimes = project.doc.buildRuntime;
     if (!name || !object(runtimes) || !Object.hasOwn(runtimes, name)) {

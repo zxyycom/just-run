@@ -4,15 +4,16 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtempDisposable, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
+import { artifact, parseArtifact } from "../../plugins/distribution/artifact.ts";
 import { authorCommand } from "../../plugins/build/author.ts";
 import { publish } from "../../plugins/build/index.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { loadProject, runComposition, listProject } from "../../plugins/project/loader.ts";
-import { serviceEntries } from "../../plugins/service/entry.ts";
+import { loadActions, runComposition } from "../../plugins/local/requests.ts";
+import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { serviceEntries } from "../../plugins/declarations/services.ts";
 
 await using tmp = await mkdtempDisposable(join(tmpdir(), "jr-artifact-build-"));
 const project = join(tmp.path, "project");
@@ -270,8 +271,8 @@ await assert.rejects(publishFeed({ ...trial, version }), /版本已存在/);
 assert.partialDeepStrictEqual(await readDocument(join(custom, "jr.yaml")), { version: "1.0.0" });
 console.log("artifact-build author dispatch: ok");
 
-const builderManifest = join(import.meta.dirname, "../../plugins/build/jr.yaml");
-const exposed = await listProject(builderManifest, undefined, undefined, "action");
+const builderManifest = join(import.meta.dirname, "../../plugins/distribution/jr.yaml");
+const exposed = await listEntries(builderManifest, undefined, undefined, "action");
 for (const name of ["build", "checksums", "publish", "version"]) {
   assert(exposed.some(entry => entry.name === name), "公开动作查询缺少 " + name);
 }
@@ -280,7 +281,7 @@ await mkdir(host);
 await writeFile(join(host, "jr.yaml"), JSON.stringify({ plugins: { builder: builderManifest } }));
 const request = join(host, "request.yaml");
 await writeFile(request, JSON.stringify({ run: { "$builder.build": { project: custom, out: join(tmp.path, "action") } } }));
-const { registry } = await loadProject(join(host, "jr.yaml"));
+const { registry } = await loadActions(join(host, "jr.yaml"));
 const actionResult = await runComposition(request, {}, registry);
 assert(object(actionResult));
 assert.equal(actionResult.target, "build");
@@ -295,7 +296,7 @@ export default async ({build, options}, ctx) => {
 await writeFile(join(host, "jr.yaml"), JSON.stringify({ plugins: {
   builder: builderManifest, sequence: { module: "./sequence.mjs", callbacks: { "/build": {} } },
 } }));
-const { registry: chain } = await loadProject(join(host, "jr.yaml"));
+const { registry: chain } = await loadActions(join(host, "jr.yaml"));
 const options = { project: optional, out: join(tmp.path, "chain"), entries: { actions: ["answer"] } };
 const sequence = (options: object) => writeFile(request, JSON.stringify({ run: { $sequence: { build: { "$builder.build": {} }, options } } }));
 await sequence({ ...options, bindings: { extra: "include" } });

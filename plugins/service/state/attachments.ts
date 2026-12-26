@@ -5,15 +5,16 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { digest } from "@just-run/contracts/bindings";
 import type { AttachedPin, openCatalog } from "./catalog.ts";
-import { moduleParts } from "@just-run/project/config";
+import { moduleParts } from "@just-run/contracts";
 import { archiveId, isDigest, publishFile, restoreArchive, saveArchive } from "./archive.ts";
 import { prepareProject } from "./project.ts";
-import { selectProject } from "@just-run/project/resolve";
-import { checkRuntime } from "@just-run/project/release";
-import { type ProjectRef } from "@just-run/project/references";
-import { readProjectDefinition } from "@just-run/project";
+import { selectProject } from "@just-run/sources/resolve";
+import { checkRuntime } from "@just-run/sources/release";
+import { type ProjectRef } from "@just-run/sources/references";
+import { readDependencies } from "@just-run/sources/dependencies";
+import { readAll } from "@just-run/declarations/manifest";
 import { checkName, text, isStringArray, object, type Binding, type Quotas } from "@just-run/contracts";
-import { serviceEntries } from "../entry.ts";
+import { serviceEntries } from "@just-run/declarations/services";
 import { isStoredRule, triggerRule, type Rule } from "../host/trigger-rules.ts";
 
 type Catalog = Awaited<ReturnType<typeof openCatalog>>;
@@ -38,12 +39,13 @@ function parseTarget(raw: unknown): Target {
 }
 
 async function providerOf(project: string, alias?: string) {
-  const owner = await readProjectDefinition(project);
-  if (!alias) return { provider: owner, source: project, kind: "source" };
+  // 开发授权摘要覆盖提供方整份清单。使用方只提供别名与锁，不参与该摘要。
+  if (!alias) return { provider: await readAll(project), source: project, kind: "source" };
+  const owner = await readDependencies(project);
   const ref: ProjectRef | undefined = Object.hasOwn(owner.refs, alias) ? owner.refs[alias] : undefined;
   if (!ref) throw new Error("未声明项目依赖 " + alias);
   const { file, pin, doc, packageVersion } = await selectProject(project, alias, ref);
-  const provider = await readProjectDefinition(file, doc);
+  const provider = await readAll(file, doc);
   if (pin) {
     // 发行清单把入口和资源都列为制品。按声明排除入口，随包的脚本也可以是运行时资源。
     const resources = new Set(Object.keys(pin.artifacts));

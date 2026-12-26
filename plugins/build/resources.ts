@@ -2,16 +2,17 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
-import { loadModule, readDocument } from "@just-run/project/config";
-import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "@just-run/project/release";
-import type { ProjectDefinition } from "@just-run/project";
+import { loadModule } from "@just-run/local/modules";
+import { readDocument } from "@just-run/dsl/document";
+import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "@just-run/sources/release";
+import type { FullManifest } from "@just-run/declarations/manifest";
 import { text, object } from "@just-run/contracts";
 import { createRuntime } from "@just-run/execution";
 
 export type ResourceMap = Record<string, string | { content: string }>;
 
 // 只有显式构建会加载受信的准备动作。模块可以跨项目复用，返回的文件仍须位于声明项目内。
-async function collect({ file, doc, version }: ProjectDefinition, dir: string, archiveDir?: string) {
+async function collect({ file, doc, version }: FullManifest, dir: string, archiveDir?: string) {
   const root = dirname(file);
   const at = file + " resources";
   const resources: [string, ResourceMap[string]][] = [];
@@ -77,7 +78,7 @@ async function collect({ file, doc, version }: ProjectDefinition, dir: string, a
 }
 
 // 暂存区和 Bun 的中间文件分开，构建记录只保留可交付的路径与摘要。
-export async function stageResources(project: ProjectDefinition, dir: string, stage: string, reserved: string[], archiveDir?: string) {
+export async function stageResources(project: FullManifest, dir: string, stage: string, reserved: string[], archiveDir?: string) {
   const resources = await collect(project, dir, archiveDir);
   checkArtifactPaths([...reserved, ...resources.map(([name]) => name)]);
   const report: Record<string, { sha256: string }> = Object.create(null);

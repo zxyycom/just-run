@@ -5,8 +5,8 @@ import { createSettings, createSharedSettings } from "@just-run/settings";
 
 type Scope = Parameters<ReturnType<typeof createSettings>["init"]>[0];
 
-type Project = { project?: string };
-type Target = Project & { name?: string; profile?: string; shared?: boolean };
+type Environment = { in?: string };
+type Target = Environment & { name?: string; profile?: string; shared?: boolean };
 type Layer = Target & { scope: Scope };
 type Query = Target & { scope?: Scope };
 
@@ -14,18 +14,18 @@ function usage(message: string) {
   return failure(new Error(message), 2);
 }
 
-async function withSettings({ name, project, profile, shared }: Target,
+async function withSettings({ name, in: directory, profile, shared }: Target,
   run: (settings: ReturnType<typeof createSettings>) => unknown) {
   if (shared) {
     if (profile !== undefined) return usage("--shared 不能与 --profile 同时使用");
     if (name !== undefined) return usage("--shared 代替插件名，不能同时指定插件名");
-    return json(await run(createSharedSettings(await sharedSettingsDeclarations(project))));
+    return json(await run(createSharedSettings(await sharedSettingsDeclarations(directory))));
   }
   if (!name) return usage("请指定插件名，或使用 --shared");
-  return json(await run(createSettings(await findSettings(name, project), { profile })));
+  return json(await run(createSettings(await findSettings(name, directory), { profile })));
 }
 
-export const list = command<Project>(({ project }) => listSettings(project));
+export const list = command<Environment>(input => listSettings(input.in));
 export const init = terminal<Layer>(input => withSettings(input, settings => settings.init(input.scope)));
 export const schema = terminal<Query>(input => withSettings(input, settings => settings.schema(input.scope ?? "user")));
 export const edit = terminal<Layer>(input => withSettings(input, settings => settings.edit(input.scope)));

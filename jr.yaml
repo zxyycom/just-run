@@ -8,10 +8,10 @@ plugins:
   launcher: ./plugins/launcher/jr.yaml
   guide: ./skills/just-run/jr.yaml
   package: ./plugins/manager/jr.yaml
-  builder: ./plugins/build/jr.yaml
+  builder: ./plugins/distribution/jr.yaml
   local: ./plugins/local/jr.yaml
   service: ./plugins/service/jr.yaml
-  settings: ./plugins/settings/jr.yaml
+  settings: ./plugins/manager/settings.yaml
 
   # 正式发行和仓库维护用的绑定默认不随 JR 交付。
   prepareRelease:
@@ -71,7 +71,7 @@ defs:
     module: ./plugins/build/package.json#/exports/.~1standalone
     start: ./plugins/launcher/package.json#/exports/.
   cli:
-    description: Just Run · 管理项目、运行请求和连接调度器
+    description: Just Run · 管理依赖、运行请求和连接调度器
     output: terminal
     call: $package.invoke
     argv: true
@@ -82,10 +82,10 @@ defs:
       用 add 接入源码目录或插件包，pack 交付可组合的包，build 生成独立入口。
       JR 发行源用 use 启用。需要直接输入工具名时，再用 global-jr link 部署短命令。
       常驻实例从 {cli} service --help 开始。用 {cli} check 定位随版说明、skill 查看入门示例。
-      下列子命令优先。要运行同名工具，用 {cli} project run <依赖别名> <命令> [参数...]。
+      下列子命令优先。要运行同名工具，用 {cli} exec --from <依赖别名> -- <命令> [参数...]。
     examples:
-      - {args: [project, inspect]}
-      - {args: [plugin, list]}
+      - {args: [inspect]}
+      - {args: [show]}
       - {args: [batch, submit, --help]}
     commands:
       $merge:

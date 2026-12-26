@@ -1,17 +1,15 @@
 import { join } from "node:path";
-import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
-import { exactVersion } from "@just-run/project/release";
-import { packageName } from "@just-run/project/package-name";
+import { readAll, type FullManifest } from "@just-run/declarations/manifest";
+import { exactVersion } from "@just-run/sources/release";
+import { packageName } from "@just-run/sources/package-name";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
-import type { BundleOptions } from "@just-run/delivery";
 import { build } from "./index.ts";
 import type { PackOptions } from "./package.ts";
 import { withVersion } from "./version.ts";
 
 export type ArtifactRequest =
   | (Omit<PackOptions, "dependencies" | "tsconfig"> & { target: "build"; project: string; out?: string })
-  | (PackOptions & { target: "pack"; project: string; out?: string })
-  | (BundleOptions & { target: "bundle"; out: string });
+  | (PackOptions & { target: "pack"; project: string; out?: string });
 
 function selectedEntries(value: unknown): PackOptions["entries"] {
   if (value === undefined) return;
@@ -37,20 +35,25 @@ function choices<const T extends string>(value: unknown, key: string, valid: rea
   return selected;
 }
 
+export function bindingChoices(value: unknown) {
+  return choices(value, "bindings", ["include", "omit"]);
+}
+
 // CLI 和动作共用边界校验；动作不会分派作者命令。
 export function parseArtifact(input: unknown): ArtifactRequest {
   if (!plainObject(input)) throw new Error("builder.build：需要构建参数对象");
-  const allowed = ["target", "project", "out", "jr", "config", "entries", "bindings", "packages", "version", "dependencies", "tsconfig"];
-  for (const key of Object.keys(input)) if (!allowed.includes(key)) throw new Error("builder.build：不支持参数 " + key);
   const { target = "build" } = input;
-  if (target !== "build" && target !== "pack" && target !== "bundle") throw new Error("target：需要 build、pack 或 bundle");
+  if (target !== "build" && target !== "pack") throw new Error("target：需要 build 或 pack");
+  const allowed = ["target", "project", "out", "entries", "bindings", "packages", "version", "dependencies", "tsconfig"];
+  for (const key of Object.keys(input)) if (!allowed.includes(key)) throw new Error("builder.build：不支持参数 " + key);
   const path = (key: string) => input[key] === undefined ? undefined : text(input[key], key);
-  const project = path("project"), out = path("out"), jr = path("jr"), config = path("config");
+  const project = path("project"), out = path("out");
+  if (!project) throw new Error("project：需要项目目录");
   const entries = selectedEntries(input.entries);
   if (target !== "pack" && (entries?.modules !== undefined || input.tsconfig !== undefined)) {
     throw new Error("entries.modules 和 tsconfig 仅适用于 pack");
   }
-  const bindings = choices(input.bindings, "bindings", ["include", "omit"]);
+  const bindings = bindingChoices(input.bindings);
   const packages = choices(input.packages, "packages", ["inline", "external"]);
   const version = input.version;
   if (version !== undefined && !exactVersion(version)) throw new Error("version：需要精确版本");
@@ -65,16 +68,6 @@ export function parseArtifact(input: unknown): ArtifactRequest {
     }
     dependencies = selected;
   }
-  if (target === "bundle") {
-    if (version !== undefined || dependencies !== undefined) throw new Error("bundle 不支持 version 或 dependencies");
-    if (!out || !jr) throw new Error("bundle 需要 out 和 jr");
-    if (config && !project) throw new Error("config 需要 project");
-    if (!project && bindings && Object.keys(bindings).length) throw new Error("bindings 需要 project");
-    if (entries !== undefined || packages !== undefined) throw new Error("bundle 不支持 entries 或 packages");
-    return { target, out, jr, project, config, bindings };
-  }
-  if (!project) throw new Error("project：需要项目目录");
-  if (jr !== undefined || config !== undefined) throw new Error("jr、config 仅适用于 bundle");
   if (target === "pack") {
     return { target, project, out, entries, bindings, packages, version, dependencies, tsconfig: path("tsconfig") };
   }
@@ -87,13 +80,7 @@ export async function artifact(input: unknown) {
   return executeArtifact(parseArtifact(input));
 }
 
-export async function executeArtifact(request: ArtifactRequest, supplied?: ProjectDefinition) {
-  if (request.target === "bundle") {
-    const { bundle } = await import("@just-run/delivery");
-    const { out, jr, project, config, bindings } = request;
-    const result = await bundle(out, { jr, project, config, bindings });
-    return { target: "bundle" as const, path: result.file, ...result };
-  }
+export async function executeArtifact(request: ArtifactRequest, supplied?: FullManifest) {
   const { project, out, entries, bindings, packages, version } = request;
   const args = out === undefined ? [] : [out];
   if (request.target === "pack") {
@@ -103,7 +90,7 @@ export async function executeArtifact(request: ArtifactRequest, supplied?: Proje
     });
     return { target: "pack" as const, path: result.file, ...result };
   }
-  const original = supplied ?? await readProjectDefinition(join(project, "jr.yaml"));
+  const original = supplied ?? await readAll(join(project, "jr.yaml"));
   const definition = version === undefined ? original : withVersion(original, version);
   const result = await build({ definition, args }, { entries, bindings, packages });
   return { target: "build" as const, path: result.directory, ...result };

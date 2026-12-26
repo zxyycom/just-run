@@ -6,9 +6,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { isStringArray, object, type Json } from "@just-run/contracts";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
-import { readDocument } from "@just-run/project/config";
-import { packageName } from "@just-run/project/package-name";
-import { exactVersion } from "@just-run/project/release";
+import { readDocument } from "@just-run/dsl/document";
+import { packageName } from "@just-run/sources/package-name";
+import { exactVersion } from "@just-run/sources/release";
 import { checkLoads, compile } from "./compile.ts";
 import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
 

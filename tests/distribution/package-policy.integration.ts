@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { packPlugin, type PackOptions } from "../../plugins/build/package.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-pack-policy-"));
 const at = (...parts: string[]) => join(lab.path, ...parts);
@@ -28,7 +28,7 @@ async function runFirst(cwd: string, expected: string) {
 }
 const writeJson = (file: string, value: unknown) => writeFile(file, JSON.stringify(value));
 async function pack(project: string, file: string, options?: PackOptions) {
-  return packPlugin(await readProjectDefinition(join(project, "jr.yaml")), [file], options);
+  return packPlugin(await readAll(join(project, "jr.yaml")), [file], options);
 }
 async function unpackPlugin(file: string, dest: string) {
   await mkdir(dest, { recursive: true });
@@ -68,14 +68,14 @@ const root = await unpackPlugin(artifact, at("unpack"));
 const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(pkg.dependencies["inline-lib"], undefined);
 assert.equal(pkg.dependencies["external-lib"], "1.0.0");
-const definition = await readProjectDefinition(join(root, "jr.yaml"));
+const definition = await readAll(join(root, "jr.yaml"));
 assert.deepEqual(Object.keys(definition.actions), ["first"]);
 assert.deepEqual(Object.keys(definition.cli), []);
 const cliArchive = at("cli.tgz");
 const onlyCli = await pack(author, cliArchive, { entries: { cli: ["tool"] } });
 assert.deepEqual(onlyCli.entries, { cli: ["tool"], actions: [] });
 const cliRoot = await unpackPlugin(cliArchive, at("cli-unpack"));
-const cliDefinition = await readProjectDefinition(join(cliRoot, "jr.yaml"));
+const cliDefinition = await readAll(join(cliRoot, "jr.yaml"));
 assert.deepEqual(Object.keys(cliDefinition.actions), []);
 await writeLibrary(join(installed, "undeclared-lib"), "undeclared-lib", "wrong");
 await writeFile(join(author, "act.js"), 'import a from "inline-lib"; import b from "undeclared-lib"; export const first = () => a + b; export const second = () => "second";');
@@ -134,7 +134,7 @@ await writeFile(join(optional, "act.js"), 'export const first = () => "ok";');
 const optionalFile = at("optional.tgz");
 await pack(optional, optionalFile);
 const optionalRoot = await unpackPlugin(optionalFile, at("optional-unpack"));
-const optionalManifest = await readProjectDefinition(join(optionalRoot, "jr.yaml"));
+const optionalManifest = await readAll(join(optionalRoot, "jr.yaml"));
 assert.deepEqual(optionalManifest.refs.extra, { package: "fixture-missing", optional: true });
 await writeFile(join(optional, "jr.yaml"), JSON.stringify({ ...optionalDoc, plugins: { extra: { package: "fixture-missing" } } }));
 await rejectsWithoutPackage(optional, at("required.tgz"), /fixture-missing.*未安装/);

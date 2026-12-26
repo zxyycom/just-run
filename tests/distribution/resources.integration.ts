@@ -6,10 +6,10 @@ import { mkdir, mkdtempDisposable, readFile, rename, symlink, unlink, writeFile 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { authorCommand, buildAuthor } from "../../plugins/build/author.ts";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/project/source.ts";
-import { release } from "../../plugins/project/release.ts";
+import { selectProject } from "../../plugins/sources/source.ts";
+import { release } from "../../plugins/sources/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr resources-"));

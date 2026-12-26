@@ -154,14 +154,14 @@ for (const file of [src, renamed]) {
   assert.equal(global(app, "skill"), skill.trim());
   assert.match(global(app, "--help"), /Just Run/);
   // 管理动作沿用启动时选择的全局环境，显式指定目录才查询当前项目。
-  assert.deepEqual(JSON.parse(global(app, "plugin", "list")), []);
-  const entries: unknown = JSON.parse(global(app, "plugin", "list", "--project", "."));
+  assert.deepEqual(JSON.parse(global(app, "show")), []);
+  const entries: unknown = JSON.parse(global(app, "show", "--in", "."));
   assert(Array.isArray(entries) && entries.length === 1);
   assert.partialDeepStrictEqual(entries[0], { name: "run", kind: "cli" });
-  const info: unknown = JSON.parse(global(app, "plugin", "info", "run", "--project", "."));
+  const info: unknown = JSON.parse(global(app, "show", "run", "--in", "."));
   assert.partialDeepStrictEqual(info, { example: "notebook run hello" });
-  assert.doesNotMatch(global(app, "project", "inspect", "--help"), /--source/);
-  assert.throws(() => global(app, "project", "--source", "local", "inspect"), { status: 2, stderr: /--source/ });
+  assert.doesNotMatch(global(app, "inspect", "--help"), /--source/);
+  assert.throws(() => global(app, "inspect", "--source", "local"), { status: 2, stderr: /--source/ });
   const preview: unknown = JSON.parse(global(app, "run", "--settings", "config.yaml", "configured", "--help"));
   assert(Array.isArray(preview) && preview.length === 1 && object(preview[0]));
   assert.partialDeepStrictEqual(preview[0], { action: "configured", input: "--help" });
@@ -191,7 +191,7 @@ assert(object(doc.exports.actions));
 doc.exports.actions.preview = "./trap.mjs";
 await writeFile(join(local, "trap.mjs"), 'throw new Error("检查清单不应初始化 local");');
 await writeFile(manifest, stringify(doc));
-const expanded: unknown = JSON.parse(globalSource(local, "project", "inspect", manifest));
+const expanded: unknown = JSON.parse(globalSource(local, "inspect", manifest));
 assert(object(expanded) && !("defs" in expanded));
 assert.partialDeepStrictEqual(expanded, {
   exports: { cli: { [execute]: { call: "$preview" }, [preview]: { call: "$preview" } } },
@@ -213,7 +213,7 @@ assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "flags.command
 await writeFile(join(tools, "make.json"), JSON.stringify({ run: { "$make.build": { project: app, out: join(app, "dist") } } }));
 assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "make.json")), [{ result: { path: join(app, "dist") } }]);
 assert.deepEqual(JSON.parse(command(join(app, "dist/run.mjs"))(tools, "hello")), { args: ["hello"] });
-await writeFile(join(tools, "inspect.json"), JSON.stringify({ run: { "$manage.inspect": { project: app } } }));
+await writeFile(join(tools, "inspect.json"), JSON.stringify({ run: { "$manage.inspect": { in: app } } }));
 assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "inspect.json")),
   [{ result: { exports: { cli: { run: { call: "./echo.mjs" } } } } }]);
 console.log("重排插件入口后，根脚本自举、源码与制品的环境选择和构建、移走源码后的随版工具通过");

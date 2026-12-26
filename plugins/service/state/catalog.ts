@@ -3,11 +3,12 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { digest } from "@just-run/contracts/bindings";
-import { loadBinding } from "@just-run/project/config";
+import { loadBinding } from "@just-run/local/modules";
 import { isDigest } from "./archive.ts";
 import { prepareProject } from "./project.ts";
-import { selectProject } from "@just-run/project/resolve";
-import { readProjectDefinition } from "@just-run/project";
+import { selectProject } from "@just-run/sources/resolve";
+import { readDependencies } from "@just-run/sources/dependencies";
+import { readActions } from "@just-run/declarations/manifest";
 import { checkName, object, type Binding, type Quotas, type Registry, readQuotas } from "@just-run/contracts";
 
 export { digest };
@@ -66,11 +67,11 @@ async function projectAction(host: string, spec: Record<string, unknown>, frozen
     throw new Error("受信项目需要 project、alias、action 和可选的 version");
   }
   const owner = resolve(dirname(host), project);
-  const { refs } = await readProjectDefinition(owner);
+  const { refs } = await readDependencies(owner);
   const source = Object.hasOwn(refs, alias) ? refs[alias] : undefined;
   if (!source) throw new Error(owner + "：未声明项目依赖 " + alias);
   const { file, pin, origin, doc, packageVersion } = await selectProject(owner, alias, source, version);
-  if (!pin) return { owner, alias, action, source, provider: await readProjectDefinition(file, doc), packageVersion };
+  if (!pin) return { owner, alias, action, source, provider: await readActions(file, doc), packageVersion };
   const actions = pin.exports.actions;
   if (!actions || !Object.hasOwn(actions, action)) throw new Error(alias + "." + action + "：公开动作不匹配");
   const entry = actions[action];

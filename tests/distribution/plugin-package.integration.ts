@@ -62,7 +62,7 @@ await put("stamp/act.ts", [
   '}',
   'export const guide = () => readFileSync(new URL("./guide.txt", import.meta.url), "utf8");',
 ].join("\n"));
-global("stamp", "install", "--project", ".");
+global("stamp", "install", "--in", ".");
 await put("app/package.json", { name: "review", version: "1.0.0", private: true });
 await put("app/offline.mjs", 'export const a = s => "a:" + s; export const b = s => "b:" + s; export const invalid = () => 42;');
 const consumer = (lib: unknown) => put("app/jr.yaml", {
@@ -101,7 +101,7 @@ assert.throws(() => global("stamp", "pack", "../broken.tgz"), { status: 1, stder
 assert(!existsSync(at("broken.tgz")));
 await rename(at("stamp"), at("retired"));
 await consumer({ package: "stamp" });
-global("app", "add", "../stamp.tgz", "--project", ".");
+global("app", "add", "../stamp.tgz", "--in", ".");
 verify();
 assert.equal(node("app", [cli, "review", "check", "guide"]), "1.0.0");
 assert(!existsSync(at("app/node_modules/stamp/prepare.mjs")));
@@ -114,7 +114,7 @@ await rename(at("app"), at("retired-app"));
 await mkdir(at("next"));
 await put("next/package.json", { private: true });
 await put("next/jr.yaml", "plugins: {suite: {package: review}}\nexports: {cli: {inspect: suite#cli/review}}");
-global("next", "add", "../review.tgz", "--project", ".");
+global("next", "add", "../review.tgz", "--in", ".");
 assert.equal(node("next", [cli, "inspect", "send"]), "a:HELLO");
 assert.equal(node("next", [cli, "inspect", "check", "guide"]), "1.0.0");
 assert.equal(node("alone", ["review.mjs", "send"]), "a:HELLO");

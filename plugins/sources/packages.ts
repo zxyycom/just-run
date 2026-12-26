@@ -27,11 +27,11 @@ export async function packageDependencies(directory: string): Promise<Map<string
 export type PackageTables = Map<string, ReadonlyMap<string, string>>;
 
 function brokenLink(path: string) {
-  return new Error(path + "：依赖链接已失效，请检查源码目录并运行 global-jr install --project .");
+  return new Error(path + "：依赖链接已失效，请检查源码目录并运行 global-jr install --in .");
 }
 
 function packageNotInstalled(projectFile: string, name: string) {
-  return new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --project .");
+  return new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --in .");
 }
 
 // 不走包的 main 或 exports：纯清单包可以没有 JS 入口，也不必导出 package.json。

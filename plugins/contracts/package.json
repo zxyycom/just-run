@@ -5,7 +5,6 @@
   "exports": {
     ".": "./model.ts",
     "./bindings": "./bindings.ts",
-    "./commands": "./commands.ts",
     "./schema": "./schema.ts"
   },
   "dependencies": {

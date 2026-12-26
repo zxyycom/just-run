@@ -1,13 +1,13 @@
 import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
-import { globalManifest } from "@just-run/project/cache";
-import { queryEntries } from "./discovery.ts";
+import { globalManifest } from "@just-run/sources/cache";
+import { queryDependencies, queryEntries } from "./discovery.ts";
 import { invokeDependency, invokeProject } from "./dispatch.ts";
 import { checkAliasVersion, projectFile } from "./target.ts";
 import { invocation } from "@just-run/cli/invocation";
 import { readDescription } from "@just-run/declarations/artifact";
 import { manageProject } from "@just-run/install";
-import { inspectProject } from "@just-run/project";
+import { inspectManifest } from "@just-run/declarations/manifest";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { setup as setupPath } from "./setup.ts";
 import { command, terminal } from "@just-run/cli/terminal";
@@ -20,10 +20,10 @@ function fields(input: unknown, operation: string, allowed: readonly string[]) {
   return input;
 }
 
-function targetFile({ project, global }: { project?: unknown; global?: unknown }, allowNode = false) {
-  if (project !== undefined && global !== undefined) throw new Error("project 和 global 互斥");
+function targetFile(directory: unknown, global: unknown, allowNode = false) {
+  if (directory !== undefined && global !== undefined) throw new Error("in 和 global 互斥");
   if (global !== undefined && global !== true) throw new Error("global 必须为 true");
-  return global === true ? undefined : projectFile(project, allowNode);
+  return global === true ? undefined : projectFile(directory, allowNode);
 }
 
 // 固定制品不携带作者构建器；随版动作使用同版启动器与资源。
@@ -57,17 +57,17 @@ type ManagementOperation = keyof typeof managementFields;
 
 function management(operation: ManagementOperation, defaultTarget: "explicit" | "command" = "explicit") {
   const linkOnly = operation === "link" || operation === "unlink";
-  const allowed = [...(linkOnly ? ["global"] : ["project", "global"]), ...managementFields[operation]];
+  const allowed = [...(linkOnly ? ["global"] : ["in", "global"]), ...managementFields[operation]];
   return async (input: unknown) => {
-    const { project, global, target, source, latest, frozenLockfile } = fields(input, operation, allowed);
+    const { in: directory, global, target, source, latest, frozenLockfile } = fields(input, operation, allowed);
     if (linkOnly) {
       if (global !== undefined && global !== true) throw new Error(operation + " 只作用于全局环境");
       return manageProject(operation, { target }, await managementHost(operation));
     }
-    if (defaultTarget === "explicit" && project === undefined && global === undefined) {
-      throw new Error("写入需要指定 project 或 global: true");
+    if (defaultTarget === "explicit" && directory === undefined && global === undefined) {
+      throw new Error("写入需要指定 in 或 global: true");
     }
-    const file = await targetFile({ project, global }, operation !== "use");
+    const file = await targetFile(directory, global, operation !== "use");
     return manageProject(operation, { target, source, latest, frozenLockfile }, { ...await managementHost(operation), projectFile: file });
   };
 }
@@ -99,48 +99,46 @@ function omitUndefinedFields(value: unknown): unknown {
   return Object.fromEntries(entries);
 }
 
-function queryAction(kind: "project" | "plugin", mode: "List" | "Info") {
-  const operation = kind + mode;
-  const info = mode === "Info";
-  const allowed = ["project", "global", "source", ...(info ? ["name"] : []),
-    ...(kind === "plugin" ? ["version", ...(info ? ["kind", "path", "alias", "artifact"] : [])] : [])];
-  return async (input: unknown) => {
-    const { project, global, ...query } = fields(input, operation, allowed);
-    const name = info ? text(query.name, operation + " name") : undefined;
-    const source = optionalText(query.source, "source");
-    const artifact = optionalText(query.artifact, "artifact");
-    if ((source !== undefined || artifact !== undefined) && (project !== undefined || global !== undefined)) {
-      throw new Error((source !== undefined ? "source" : "artifact") + " 不能和 project 或 global 并用");
-    }
-    if (query.alias !== undefined) checkAliasVersion(project, query.version);
-    const file = source === undefined && artifact === undefined ? await targetFile({ project, global }) : undefined;
-    return omitUndefinedFields(await queryEntries(kind, {
-      name, source, artifact, version: optionalText(query.version, "version"),
-      kind: optionalText(query.kind, "kind"), path: optionalText(query.path, "path"), alias: optionalText(query.alias, "alias"),
-    }, file));
-  };
+// 发行源和独立制品自带查询范围，不能同时指定本地或全局环境。
+function queryFile({ in: directory, global, source, artifact }: Record<string, unknown>) {
+  if (source === undefined && artifact === undefined) return targetFile(directory, global);
+  if (directory !== undefined || global !== undefined) {
+    throw new Error((source !== undefined ? "source" : "artifact") + " 不能和 in 或 global 并用");
+  }
 }
 
-export const projectList = queryAction("project", "List");
-export const projectInfo = queryAction("project", "Info");
-export const pluginList = queryAction("plugin", "List");
-export const pluginInfo = queryAction("plugin", "Info");
-export const projectRun = terminal<{ project?: string; version?: string; alias: string; command: string; args: string[] }>(async input => {
-  const { project, version, alias, command, args } = fields(input, "projectRun", ["project", "version", "alias", "command", "args"]);
-  if (typeof alias !== "string" || typeof command !== "string" || !isStringArray(args)) {
-    throw new Error("需要项目别名、命令名和字符串参数数组 args");
-  }
-  return invokeDependency(alias, command, args, {
-    project: optionalText(project, "--project"), version: optionalText(version, "--version"),
+export async function deps(input: unknown) {
+  const query = fields(input, "deps", ["in", "global", "source", "alias"]);
+  return omitUndefinedFields(await queryDependencies({
+    alias: optionalText(query.alias, "alias"), source: optionalText(query.source, "source"),
+  }, await queryFile(query)));
+}
+
+export async function show(input: unknown) {
+  const query = fields(input, "show", ["in", "global", "name", "source", "from", "version", "kind", "path", "artifact"]);
+  if (query.from !== undefined) checkAliasVersion(query.in, query.version);
+  return omitUndefinedFields(await queryEntries({
+    name: optionalText(query.name, "name"), from: optionalText(query.from, "from"),
+    source: optionalText(query.source, "source"), version: optionalText(query.version, "version"),
+    kind: optionalText(query.kind, "kind"), path: optionalText(query.path, "path"),
+    artifact: optionalText(query.artifact, "artifact"),
+  }, await queryFile(query)));
+}
+
+export const exec = terminal<{ in?: string; version?: string; from: string; command: string; args: string[] }>(async input => {
+  const { in: directory, version, from, command, args } = fields(input, "exec", ["in", "version", "from", "command", "args"]);
+  if (!isStringArray(args)) throw new Error("exec 需要字符串参数数组 args");
+  return invokeDependency(text(from, "from"), text(command, "command"), args, {
+    in: optionalText(directory, "--in"), version: optionalText(version, "--version"),
   });
 });
 
-export const inspect = async (input: unknown) => {
-  const { file, project, global } = fields(input, "inspect", ["file", "project", "global"]);
-  if (file !== undefined && (project !== undefined || global !== undefined)) throw new Error("清单文件与 project 或 global 不能同时指定");
-  if (project === undefined && global === undefined) return inspectProject(optionalText(file, "file"));
-  return inspectProject(await targetFile({ project, global }) ?? globalManifest());
-};
+export async function inspect(input: unknown) {
+  const { file, in: directory, global } = fields(input, "inspect", ["file", "in", "global"]);
+  if (directory === undefined && global === undefined) return inspectManifest(optionalText(file, "file"));
+  if (file !== undefined) throw new Error("清单文件与 in 或 global 不能同时指定");
+  return inspectManifest(await targetFile(directory, global) ?? globalManifest());
+}
 
 // CLI 沿用已选中的命令环境，并将同一业务结果适配为终端协议。
 function cliManagement(operation: ManagementOperation) {
@@ -154,10 +152,8 @@ export const cliRemove = cliManagement("remove");
 export const cliLink = command(link);
 export const cliUnlink = command(unlink);
 export const cliSetup = command(setup);
-export const cliProjectList = command(projectList);
-export const cliProjectInfo = command(projectInfo);
-export const cliPluginList = command(pluginList);
-export const cliPluginInfo = command(pluginInfo);
+export const cliDeps = command(deps);
+export const cliShow = command(show);
 export const cliInspect = command(inspect);
 
 export const invoke = terminal<{ args: string[] }>(async ({ args }) => {

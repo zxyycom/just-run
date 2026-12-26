@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { createSettings } from "@just-run/settings";
+import { createSettings } from "@just-run/settings-requests";
 import options from "../options.json" with { type: "json" };
 
 function isLocalAbsolute(path: unknown): path is string {

@@ -2,8 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { fileSha256 } from "@just-run/paths/fingerprint";
-import { checkArtifactPaths, exactVersion } from "@just-run/project/release";
-import { readProjectDefinition } from "@just-run/project";
+import { checkArtifactPaths, exactVersion } from "@just-run/sources/release";
+import { readAll } from "@just-run/declarations/manifest";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { publishArtifacts } from "./index.ts";
 import { withVersion } from "./version.ts";
@@ -18,7 +18,7 @@ export async function publishFeed(input: unknown) {
   const dir = input.dir === undefined ? undefined : text(input.dir, "dir");
   const feed = input.feed === undefined ? undefined : text(input.feed, "feed");
   if (input.version !== undefined && !exactVersion(input.version)) throw new Error("version：需要精确版本");
-  const source = await readProjectDefinition(join(project, "jr.yaml"));
+  const source = await readAll(join(project, "jr.yaml"));
   const definition = input.version === undefined ? source : withVersion(source, input.version);
   return publishArtifacts(definition, { dir, feed });
 }

@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFile, rename } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { join } from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { projectWorkspace } from "../support/workspace.ts";
+
+test("独立构建和 Node 库不需要离线交付、组合命令或服务端", async t => {
+  const { file, put } = await projectWorkspace(t);
+  // 延迟导入能避开加载检查，却不能解除安装时的依赖环。
+  const manifest = JSON.parse(await readFile(new URL("../../plugins/build/package.json", import.meta.url), "utf8"));
+  const forbidden = ["delivery", "distribution", "service"];
+  for (const name of forbidden) {
+    for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+      assert(!Object.hasOwn(manifest[field] ?? {}, "@just-run/" + name), field + " 不应包含 " + name);
+    }
+  }
+  const paths = forbidden.map(name => new URL("../../plugins/" + name + "/", import.meta.url).href);
+  const hooks = registerHooks({
+    load(url, context, next) {
+      if (paths.some(prefix => url.startsWith(prefix))) assert.fail("普通构建加载了 " + url);
+      return next(url, context);
+    },
+  });
+  t.after(() => hooks.deregister());
+
+  const project = file("source");
+  await put("source/package.json", { name: "letter-count", version: "1.0.0", type: "module", exports: "./count.ts" });
+  await put("source/count.ts", "export const count = (s: string) => [...s].length;");
+  const { buildLibrary } = await import("@just-run/build/library");
+  const library = await buildLibrary({ project, out: file("library") });
+
+  await put("source/jr.yaml", { exports: { cli: { count: "./cli.ts" } } });
+  await put("source/cli.ts", 'import { count } from "./count.ts"; console.log(count(process.argv[2]));');
+  const { artifact } = await import("@just-run/build/artifact");
+  const built = await artifact({ project, out: file("bin") });
+  assert.equal(built.target, "build");
+  await assert.rejects(artifact({ target: "bundle", jr: built.path, out: file("offline.mjs") }), /target/);
+
+  await rename(project, file("retired"));
+  const { count } = await import(pathToFileURL(join(file("library"), library.exports["."].import)).href);
+  assert.equal(count("a🌲"), 2);
+  assert.equal(execFileSync(process.execPath, [join(built.path, "count.mjs"), "a🌲"], { encoding: "utf8" }).trim(), "2");
+});

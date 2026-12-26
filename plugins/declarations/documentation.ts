@@ -1,8 +1,9 @@
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { locked, readDeliveryDocumentation } from "@just-run/project/release";
-import type { ProjectDefinition } from "@just-run/project";
+import { dirname, isAbsolute, join } from "node:path";
+import { locked, readDeliveryDocumentation } from "@just-run/sources/release";
+import { readDocument } from "@just-run/dsl/document";
+import { expandFields } from "@just-run/dsl";
 import { isStringArray, object } from "@just-run/contracts";
 
 export type Documentation = { status: "available"; entry: string } | { status: "unavailable" | "unknown" };
@@ -18,7 +19,7 @@ async function readable(file: string) {
   }
 }
 
-export async function sourceDocumentation(project: ProjectDefinition): Promise<Documentation> {
+export async function sourceDocumentation(project: { file: string; doc: { documentation?: unknown; resources?: unknown } }): Promise<Documentation> {
   const root = dirname(project.file);
   if (project.doc.documentation !== undefined) {
     if (isStringArray(project.doc.resources)) {
@@ -46,4 +47,16 @@ export async function artifactDocumentation(root: string, value: unknown, resour
   if (description.status !== "mapped") return description;
   const entry = join(root, description.entry);
   return await readable(entry) ? { status: "available", entry } : { status: "unavailable" };
+}
+
+// 审阅多个项目时只定位文档，不展开每份清单的公开命令树。
+export async function documentation(input: unknown) {
+  if (!object(input) || !isStringArray(input.files) || !input.files.every(isAbsolute)
+    || Object.keys(input).some(key => key !== "files")) {
+    throw new Error("documentation 需要 files（项目清单绝对路径数组）");
+  }
+  return Promise.all(input.files.map(async file => {
+    const doc = expandFields(await readDocument(file), file, ["documentation", "resources"]);
+    return sourceDocumentation({ file, doc });
+  }));
 }

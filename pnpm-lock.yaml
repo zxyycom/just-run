@@ -18,6 +18,9 @@ importers:
         specifier: 2.8.2
         version: 2.8.2
     devDependencies:
+      '@just-run/actions':
+        specifier: link:plugins/actions
+        version: link:plugins/actions
       '@just-run/build':
         specifier: link:plugins/build
         version: link:plugins/build
@@ -27,15 +30,21 @@ importers:
       '@just-run/declarations':
         specifier: link:plugins/declarations
         version: link:plugins/declarations
+      '@just-run/distribution':
+        specifier: link:plugins/distribution
+        version: link:plugins/distribution
+      '@just-run/dsl':
+        specifier: link:plugins/dsl
+        version: link:plugins/dsl
       '@just-run/paths':
         specifier: link:plugins/paths
         version: link:plugins/paths
-      '@just-run/project':
-        specifier: link:plugins/project
-        version: link:plugins/project
       '@just-run/settings':
         specifier: link:plugins/settings
         version: link:plugins/settings
+      '@just-run/sources':
+        specifier: link:plugins/sources
+        version: link:plugins/sources
       '@types/node':
         specifier: 24.13.2
         version: 24.13.2

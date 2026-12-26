@@ -7,8 +7,8 @@
     "@just-run/contracts": "link:../../contracts",
     "@just-run/development-probes": "link:../../extensions/development-probes",
     "@just-run/execution": "link:../../execution",
+    "@just-run/local": "link:../../local",
     "@just-run/native-process": "link:../../native-process",
-    "@just-run/project": "link:../../project",
     "@just-run/service": "link:../../service"
   }
 }

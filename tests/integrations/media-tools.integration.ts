@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
-import { openProject } from "../../plugins/runtime/project.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "media tools-"));
@@ -31,7 +31,7 @@ function bounds(value: unknown): number[] {
   return value;
 }
 
-const jr = await openProject(at("jr.yaml"));
+const jr = await openActions(at("jr.yaml"));
 try {
   const flow = await jr.call("image.flow", {
     images: { "$video.frames": { file, indices: [1, 2, 3, 4], outDir: at("frames") } },

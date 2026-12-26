@@ -47,12 +47,12 @@ for (const n of [1, 2]) {
   });
   jr("author", "build");
   jr("author", "publish", "dist", "../reg/suite");
-  jr("app", n === 1 ? "install" : "update", "--project", ".");
+  jr("app", n === 1 ? "install" : "update", "--in", ".");
   assert.partialDeepStrictEqual(JSON.parse(await lock()), {
     plugins: { tools: { version, runtime: "0.1.0", plugins: { inner: { runtime: "0.1.0" } } } },
   });
 }
-const info = jr("app", "plugin", "info", "--project", ".", "echo", "--alias", "tools");
+const info = jr("app", "show", "--in", ".", "echo", "--from", "tools");
 assert(object(info));
 assert.deepEqual(info.schema, input);
 assert.deepEqual(info.resultSchema, input);
@@ -99,7 +99,7 @@ for (const [change, reason] of [
   await writeFile(file, JSON.stringify(candidate));
   const version = "version" in change ? change.version : valid.version;
   await put(manifest, { ...valid, versions: { [version]: path } });
-  assert.throws(() => jr("app", "update", "--project", "."), { status: 1, stdout: "", stderr: reason });
+  assert.throws(() => jr("app", "update", "--in", "."), { status: 1, stdout: "", stderr: reason });
   assert.equal(await lock(), saved);
 }
 assert.deepEqual(jr("app", "run", "tools.echo", "hello"), [{ id: "default", result: "hello" }]);

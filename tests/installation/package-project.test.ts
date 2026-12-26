@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, realpath, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
-import { projectRef } from "../../plugins/project/references.ts";
-import { resolvePackage, resolvePackageProject } from "../../plugins/project/packages.ts";
-import { listProject, loadProject, runStructuredCommand } from "../../plugins/project/loader.ts";
+import { projectRef } from "../../plugins/sources/references.ts";
+import { resolvePackage, resolvePackageProject } from "../../plugins/sources/packages.ts";
+import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
+import { runStructuredCommand } from "../../plugins/local/command.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
@@ -39,9 +41,9 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
   await install();
   assert.equal((await resolvePackageProject(suite, name)).file, await realpath(provider));
   await put("suite/package.json", { dependencies: { other: "1" } });
-  await assert.rejects(queryEntries("plugin", { alias: "lib", name: "route" }, suite), /package\.json.*直接依赖.*@lab\/stamp/);
+  await assert.rejects(queryEntries({ from: "lib", name: "route" }, suite), /package\.json.*直接依赖.*@lab\/stamp/);
   await put("suite/package.json", { peerDependencies: { [name]: "1" } });
-  await assert.rejects(loadProject(suite, { target: "lib.route", version: "lib@1.0.0" }), /pnpm.*--version/);
+  await assert.rejects(loadActions(suite, { target: "lib.route", version: "lib@1.0.0" }), /pnpm.*--version/);
 });
 
 test("包绑定拒绝路径、无效包名和 JR 选版，也不能写入发行依赖", () => {
@@ -62,7 +64,7 @@ test("源码与包挂载都能按别名选择默认和具名动作，不加载�
     await put("suite/jr.yaml", { plugins: { lib: ref }, exports: { cli: {
       review: { commands: { "check <text>": "$lib", "named <text>": "$lib.route" } },
     } } });
-    const [review] = await listProject(app);
+    const [review] = await listEntries(app);
     assert(review.kind === "cli" && review.tree);
     assert.deepEqual(await runStructuredCommand(review, ["check", "ok"]), { stdout: "stamp:ok", stderr: "", exitCode: 0 });
     assert.deepEqual(await runStructuredCommand(review, ["named", "file.json"]), { stdout: "stamp:file.json", stderr: "", exitCode: 0 });
@@ -73,10 +75,10 @@ test("默认动作不能与本地动作重名，也不能指向未导出的绑�
   const { put, suite, provider, install } = await packages(t);
   await install();
   await put("suite/jr.yaml", "plugins: {lib: {package: '@lab/stamp'}}\nexports: {actions: {lib: ./other.mjs}}");
-  await assert.rejects(listProject(suite), /冲突.*lib/);
+  await assert.rejects(listEntries(suite), /冲突.*lib/);
   for (const exports of [undefined, {}, { actions: {} }]) {
     await put(pkg + "/jr.yaml", { defaultAction: "hidden", plugins: { hidden: "./act.mjs" }, exports });
-    await assert.rejects(listProject(provider), /defaultAction.*hidden.*公开动作/);
+    await assert.rejects(listEntries(provider), /defaultAction.*hidden.*公开动作/);
   }
 });
 
@@ -108,13 +110,13 @@ exports: {actions: {route: ./route.yaml}}
   });
   await put("suite/default.yaml", "run: {$lib: {}}");
   await put("suite/named.yaml", "run: {$lib.route: {}}");
-  const local = (await loadProject(suite)).registry;
+  const local = (await loadActions(suite)).registry;
   assert(local.has("lib") && local.has("lib.route"));
   assert(!local.has("lib.private.count"));
   const app = await put("app/jr.yaml", "plugins: {left: ../suite/jr.yaml, right: ../suite/jr.yaml}");
-  const { registry } = await loadProject(app);
+  const { registry } = await loadActions(app);
   assert(!registry.has("left.lib") && !registry.has("left.lib.route") && !registry.has("left.lib.private.count"));
-  assert(!(await loadProject(provider)).registry.has("private"), "没有 defaultAction 时不能自动选择唯一动作");
+  assert(!(await loadActions(provider)).registry.has("private"), "没有 defaultAction 时不能自动选择唯一动作");
   const tasks = ["left", "left.route", "left.named", "right"].map(id => ({ id, run: { ["$" + id]: {} } }));
   const [a, b, c, d] = await createRuntime(registry).run(expand({ tasks }, registry), "alias");
   assert.equal(a.result, b.result);

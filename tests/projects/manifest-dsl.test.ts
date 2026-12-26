@@ -2,11 +2,72 @@ import assert from "node:assert/strict";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { join } from "node:path";
-import { commandFragment } from "../../plugins/dsl/index.ts";
-import { bindingOptions, expandManifest, readDocument, readManifest } from "../../plugins/project/config.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { expand } from "../../plugins/dsl/request.ts";
+import { bindingOptions } from "@just-run/actions/read";
+import type { Json } from "@just-run/contracts";
+import { readAll, readManifest } from "@just-run/declarations/manifest";
+import { commandFragment, expandFields, expandManifest, manifestReferences } from "@just-run/dsl";
+import { readDocument } from "@just-run/dsl/document";
+import { expand } from "@just-run/dsl/request";
 import { projectWorkspace } from "../support/workspace.ts";
+
+test("在根和 exports 的合并、跨文件引用中只展开点名的分支", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const path = file("jr.yaml");
+  await put("parts/entries.yaml", `defs:
+  impl: {module: ./run.mjs#count, schema: ./types.json#/input}
+  api:
+    actions: {count: $/defs/impl}
+    cli: {notes: ./missing.yaml#/commands}
+exports:
+  $merge:
+    - $/defs/api
+    - actions: {count: {callbacks: {/report: {resultSchema: ./report.yaml}}}}
+plugins: {other: ../other/jr.yaml}
+version: $/missing
+`);
+  const schema = { $ref: "#/$defs/item", $defs: { item: { default: "$/missing" } } };
+  await put("parts/types.json", { input: schema });
+  const doc: Json = {
+    defs: { name: "notes", unused: { $ref: "#/missing" } },
+    $merge: [
+      { $ref: "./parts/entries.yaml" },
+      { name: "$/defs/name", exports: { actions: { count: { description: "计数" } } } },
+    ],
+  };
+  const actions = { count: {
+    module: "./parts/run.mjs#count", schema, description: "计数",
+    callbacks: { "/report": { resultSchema: "./parts/report.yaml" } },
+  } };
+  assert.deepEqual(expandFields(doc, path, ["name", "plugins", "limits"], ["actions"]), {
+    name: "notes", plugins: { other: "./other/jr.yaml" }, exports: { actions },
+  });
+  assert.deepEqual(expandFields(doc, path, ["name"]), { name: "notes" });
+  assert.deepEqual(expandFields({ $ref: "./missing.yaml" }, path, []), {});
+  assert.throws(() => expandFields(doc, path, [], ["cli"]), /cli.*missing\.yaml/);
+  assert.throws(() => expandFields(doc, path, ["version"]), /version.*不存在/);
+  assert.throws(() => expandManifest(doc, path), /cli.*missing\.yaml/);
+});
+
+test("点查可从未选字段取值，坏定义只在用到或完整检查时拒绝", () => {
+  const doc = {
+    defs: { unused: "$/missing" },
+    templates: { source: "./local.mjs#run" },
+    exports: { actions: { run: "$/templates/source" }, cli: { run: "$run" } },
+  };
+  assert.deepEqual(expandFields(doc, "jr.yaml", [], ["actions", "cli"]), {
+    exports: { actions: { run: "./local.mjs#run" }, cli: { run: "$run" } },
+  });
+  assert.throws(() => expandManifest(doc), /\/defs\/unused.*不存在/);
+  assert.throws(() => manifestReferences(doc, "jr.yaml"), /\/defs\/unused.*不存在/);
+  doc.exports.actions.run = "$/defs/unused";
+  assert.deepEqual(expandFields(doc, "jr.yaml", [], ["cli"]), { exports: { cli: { run: "$run" } } });
+  assert.throws(() => expandFields(doc, "jr.yaml", [], ["actions"]), /\/defs\/unused.*不存在/);
+
+  const badTable = { defs: ["./local.mjs"], name: "notes", plugins: { run: "$/defs/0" } };
+  assert.deepEqual(expandFields(badTable, "jr.yaml", ["name"]), { name: "notes" });
+  assert.throws(() => expandFields(badTable, "jr.yaml", ["plugins"]), /\/defs.*对象/);
+  assert.throws(() => expandManifest(badTable), /\/defs.*对象/);
+});
 
 test("额度名碰巧叫 help 或 default 时仍展开额度引用", () => {
   const quota = { $ref: "#/defs/amount" };
@@ -129,7 +190,7 @@ cycle: ../jr.yaml#/version
     exports: { actions: { read: action }, cli: { demo: command } },
   });
   assert.deepEqual(commandFragment(external, "#/defs/command", file), command);
-  assert.deepEqual((await bindingOptions(action, dir.path, "read")).callbacks?.["/send"].resultSchema, { type: "number" });
+  assert.deepEqual(bindingOptions(action, dir.path, "read").callbacks?.["/send"].resultSchema, { type: "number" });
   assert.deepEqual(await readManifest(file, { description: "版本 ./package.json#/version" }), {
     description: "版本 ./package.json#/version",
   });
@@ -140,7 +201,7 @@ cycle: ../jr.yaml#/version
   await assert.rejects(readManifest(file, { version: "https://fixture.invalid/pkg.json#/version" }), /项目内/);
   await symlink(sub, join(dir.path, "link"), process.platform === "win32" ? "junction" : "dir");
   await assert.rejects(readManifest(file, { version: "./link/data.yml#/version" }), /链接/);
-  await assert.rejects(bindingOptions({ schema: "../input.json" }, dir.path, "read"), /read.schema.*超出项目/);
+  assert.throws(() => bindingOptions({ schema: "../input.json" }, dir.path, "read"), /read.schema.*超出项目/);
   assert.throws(() => expand({ run: { $a: { $ref: "./package.json#/version" } } }, new Map()), /文档内/);
 });
 
@@ -155,17 +216,22 @@ test("简写与 JSON Pointer 允许引用 defs 以外的路径，循环和无效
   });
   const cycle = { defs: { a: { command: "$/defs/b" }, b: { $ref: "#/defs/a" } }, exports: { cli: { tool: "$/defs/a" } } };
   assert.throws(() => expandManifest(cycle), /\/defs\/b.*循环.*#\/defs\/a/);
-  await assert.rejects(readProjectDefinition("jr.yaml", cycle), /jr\.yaml.*\/defs\/b.*循环/);
+  await assert.rejects(readAll("jr.yaml", cycle), /jr\.yaml.*\/defs\/b.*循环/);
   assert.throws(() => expandManifest({ defs: { unused: { $ref: "other.yaml" } } }), /\/defs\/unused.*文档内/);
   assert.throws(() => expandManifest({ defs: { unused: "$/defs/missing" } }), /\/defs\/unused.*不存在/);
 });
 
-test("重复引用按全部展开量拒绝超限清单", () => {
-  const repeated = Array<string>(101).fill("$/defs/large");
-  assert.throws(() => expandManifest({
+test("只为选中分支计量，多字段共用同一份展开预算", () => {
+  const action = { $merge: Array<string>(50).fill("$/defs/large") };
+  const doc = {
     defs: { large: { help: "x".repeat(180_000) } },
-    exports: { cli: { tool: { $merge: repeated } } },
-  }), /展开超限/);
+    plugins: { local: action },
+    exports: { cli: { tool: action } },
+  };
+  assert.deepEqual(expandFields(doc, "jr.yaml", ["plugins"]), { plugins: { local: doc.defs.large } });
+  assert.deepEqual(expandFields(doc, "jr.yaml", [], ["cli"]), { exports: { cli: { tool: doc.defs.large } } });
+  assert.throws(() => expandFields(doc, "jr.yaml", ["plugins"], ["cli"]), /展开超限/);
+  assert.throws(() => expandManifest(doc), /展开超限/);
 });
 
 test("本地命令与挂载表的横向增补保留合并顺序，选版前不展开挂载", () => {

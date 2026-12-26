@@ -3,7 +3,7 @@
   "compilerOptions": { "rootDir": "../..", "noResolve": true, "typeRoots": ["../../node_modules/@types"] },
   "files": [
     "index.ts", "contract.ts", "schema.ts", "providers.ts", "callbacks.ts", "requests.ts",
-    "../contracts/model.ts", "../project/package-name.ts"
+    "../contracts/model.ts"
   ],
   "include": []
 }

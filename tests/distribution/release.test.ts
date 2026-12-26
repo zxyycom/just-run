@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { checkArtifactPaths, resolveRelease } from "../../plugins/project/release.ts";
+import { checkArtifactPaths, resolveRelease } from "../../plugins/sources/release.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const inner = {

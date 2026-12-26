@@ -6,14 +6,14 @@ const start = performance.now();
 const { createRuntime } = await import("@just-run/runtime");
 const runtimeMs = performance.now() - start;
 const projectStart = performance.now();
-const { openProject } = await import("@just-run/runtime/project");
+const { openActions } = await import("@just-run/runtime/actions");
 console.log({ runtimeImportMs: runtimeMs, projectImportMs: performance.now() - projectStart });
 const count = value => value.length;
 const checked = { default: count, readOnly: true, schema: { type: "string" }, resultSchema: { type: "integer" } };
 for (const kind of ["bare", "plain", "schema", "nested", "project"]) {
   global.gc();
   const first = performance.now();
-  const jr = kind === "bare" ? null : kind === "project" ? await openProject("./jr.yaml") : createRuntime({
+  const jr = kind === "bare" ? null : kind === "project" ? await openActions("./jr.yaml") : createRuntime({
     plugins: {
       count: kind === "plain" ? count : checked,
       route: { slots: ["/from"], default: ({ from }, ctx) => ctx.get(from) },

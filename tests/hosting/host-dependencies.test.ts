@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { hostedFiles } from "../../plugins/service/state/files.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function provider(t: TestContext) {
   const workspace = await projectWorkspace(t);
-  const owner = await readProjectDefinition(workspace.file("provider/jr.yaml"), {});
+  const owner = await readAll(workspace.file("provider/jr.yaml"), {});
   const put = (name: string, data: unknown) => workspace.put("provider/" + name, data);
   let next = 0;
   async function stage() {

@@ -25,6 +25,7 @@ await mkdir(join(cwd, "dist"));
 await copyFile(join(dist, "just-run.min.mjs"), entry);
 await mkdir(hosted);
 await copyFile(new URL("../support/host-job.mjs", import.meta.url), join(hosted, "job.mjs"));
+await writeFile(join(hosted, "next.mjs"), 'export default value => "v2:" + value;');
 await writeFile(join(hosted, "request.yaml"), "run: {$job: {src: {$file: ./input.txt}}}");
 const input = Buffer.from("synthetic delivery input");
 const src = { sha256: hash("sha256", input), size: input.length };
@@ -35,9 +36,10 @@ const config = join(hosted, "service.json");
 await writeFile(config, JSON.stringify({
   listen, state: "state.json", log: "service.log", auth: { adminTokenEnv: "JR_DELIVERY_ADMIN" },
   init: { plugins: { job: {
-    module: "./job.mjs", slots: ["/src"],
+    module: "./job.mjs", version: "1.0.0", slots: ["/src"],
     schema: { type: "object", required: ["src"], properties: { src: { type: "object" } } },
   } } },
+  catalog: { next: { module: "./next.mjs", version: "2.0.0" } },
 }));
 
 async function cli(group: "service" | "batch", command: string, ...args: string[]) {
@@ -87,18 +89,25 @@ await serve(async child => {
   assert(typeof receipt.submissionId === "string" && receipt.submissionId.length > 0);
   submissionId = receipt.submissionId;
   assert.equal((await cli("batch", "status", "trial")).status, "running");
+  // 旧单已外发。重启时当前绑定没有 resume，只有冻结的第一版能续查原单。
+  await cli("service", "manage", "register", JSON.stringify({ name: "job", alias: "next" }));
 });
 assert.equal(await calls(), "start;");
-console.log("独立 CLI、外置 JS、输入授权和 Schema 通过；保存原单后关闭。");
+console.log("独立 CLI、外置 JS、输入授权和 Schema 通过；保存原单、切版后关闭。");
 
 await serve(async () => {
   const receipt = await cli("batch", "wait", "trial");
   assert.partialDeepStrictEqual(receipt, { id: "trial", submissionId, status: "done" });
   assert(Array.isArray(receipt.items) && receipt.items.length === 1 && object(receipt.items[0]));
   assert.equal(receipt.items[0].status, "done");
+  assert.equal(receipt.items[0].version, "1.0.0");
   assert.deepEqual(receipt.items[0].result, { id: "job-1", input: { src } });
+  await cli("batch", "submit", "--id", "fresh", "job", "hello");
+  assert.partialDeepStrictEqual(await cli("batch", "wait", "fresh"), {
+    id: "fresh", status: "done", items: [{ version: "2.0.0", result: "v2:hello" }],
+  });
   assert.partialDeepStrictEqual(await cli("service", "fetch", src.sha256, "output.txt"), src);
   assert.deepEqual(await readFile(join(cwd, "output.txt")), input);
 });
 assert.equal(await calls(), "start;resume:job-1;");
-console.log("重启后只接续 job-1，不重复执行；CLI fetch 取回原附件，摘要、大小和内容一致。");
+console.log("重启后第一版只接续 job-1，新单使用第二版；CLI fetch 取回原附件，摘要、大小和内容一致。");

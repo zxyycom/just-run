@@ -1,0 +1,23 @@
+{
+  "name": "@just-run/sources",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./references": "./references.ts",
+    "./packages": "./packages.ts",
+    "./package-name": "./package-name.ts",
+    "./release": "./release.ts",
+    "./cache": "./cache.ts",
+    "./sources": "./sources.ts",
+    "./artifact-store": "./artifact-store.ts",
+    "./resolve": "./source.ts",
+    "./metadata": "./metadata.ts",
+    "./dependencies": "./dependencies.ts"
+  },
+  "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/dsl": "link:../dsl",
+    "@just-run/paths": "link:../paths",
+    "semver": "7.8.6"
+  }
+}

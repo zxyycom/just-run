@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { asJson, digest } from "@just-run/contracts/bindings";
-import { child, isStringArray, object, pointerParts, type Json } from "@just-run/contracts";
-import { packageName } from "@just-run/project/package-name";
+import { child, isStringArray, object, pointerParts, text, type Json } from "@just-run/contracts";
+import { isDeviceName } from "@just-run/paths";
 import { settingsSchema } from "./schema.ts";
 
 const trusted = ["global", "user"] as const;
@@ -11,6 +11,16 @@ export type Scope = typeof scopes[number];
 export type Values = Record<string, Json>;
 type Origins = Record<string, string>;
 type Layer = { source: string; values: Values };
+
+// 标识直接构成文件路径，作用域之外不能再分层。
+function settingsId(raw: unknown) {
+  const id = text(raw, "settings.id");
+  if (id.length > 214 || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(id)
+    || id.split("/").some(part => part.endsWith(".") || isDeviceName(part))) {
+    throw Error("settings.id：需要包名或 @作用域/包名，不能包含路径或版本");
+  }
+  return id;
+}
 
 export function layerSource(scope: Scope, shared: boolean) {
   return shared ? "shared:" + scope : scope;
@@ -92,7 +102,7 @@ export function compileSettings(declaration: unknown) {
   if (Object.keys(settings).some(key => !["id", "fields", "schema", "env", "sources", "secrets", "shared"].includes(key))) {
     throw new Error("settings：未知声明项");
   }
-  const id = packageName(settings.id, "settings.id");
+  const id = settingsId(settings.id);
   const { layer, secrets, shared, projected, check, complete, coupled } = settingsSchema(settings);
   const { properties } = layer;
   const fields = Object.entries(properties);

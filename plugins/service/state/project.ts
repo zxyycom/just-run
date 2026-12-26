@@ -1,11 +1,13 @@
 import { dirname, relative, resolve } from "node:path";
 import { checkSchemas, digest, preflight } from "@just-run/contracts/bindings";
-import { loadModule, moduleParts } from "@just-run/project/config";
+import { loadModule } from "@just-run/local/modules";
+import { moduleParts } from "@just-run/contracts";
 import { hostedFiles } from "./files.ts";
-import type { ProjectRef } from "@just-run/project/references";
-import type { ProjectDefinition } from "@just-run/project";
+import type { ProjectRef } from "@just-run/sources/references";
+import type { ActionSource } from "@just-run/declarations/manifest";
 import { compose, type Binding, type Quotas } from "@just-run/contracts";
-import { runComposition, selectAction } from "@just-run/project/load";
+import { runComposition } from "@just-run/local/requests";
+import { selectAction } from "@just-run/declarations/resolution";
 import { rejectRelations, compileResourceDemand } from "@just-run/execution/policy";
 import { type expandRequest, prepareRequest } from "@just-run/dsl/request";
 
@@ -33,7 +35,7 @@ export async function activateProject(stage: string, plan: ActionPlan, revision:
 // 选定一次声明和请求。第二阶段只从已核对的副本加载，不再对作者目录做选源或读文件。
 type ProjectTarget = {
   owner: string; alias: string; action: string; source: ProjectRef;
-  provider: ProjectDefinition; packageVersion?: string; attachment?: string;
+  provider: ActionSource; packageVersion?: string; attachment?: string;
 };
 
 export async function prepareProject(stage: string, target: ProjectTarget, limits: Quotas) {

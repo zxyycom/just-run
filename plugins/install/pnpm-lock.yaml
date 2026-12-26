@@ -8,12 +8,18 @@ importers:
 
   .:
     dependencies:
+      '@just-run/actions':
+        specifier: link:../actions
+        version: link:../actions
       '@just-run/cli':
         specifier: link:../cli
         version: link:../cli
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
+      '@just-run/declarations':
+        specifier: link:../declarations
+        version: link:../declarations
       '@just-run/dsl':
         specifier: link:../dsl
         version: link:../dsl
@@ -23,9 +29,9 @@ importers:
       '@just-run/pnpm':
         specifier: link:../pnpm
         version: link:../pnpm
-      '@just-run/project':
-        specifier: link:../project
-        version: link:../project
+      '@just-run/sources':
+        specifier: link:../sources
+        version: link:../sources
       yaml:
         specifier: 2.8.2
         version: 2.8.2

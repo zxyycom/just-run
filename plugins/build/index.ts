@@ -8,19 +8,23 @@ import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
 import { digest } from "@just-run/contracts/bindings";
 import { fileSha256 } from "@just-run/paths/fingerprint";
-import { commandRuntime, entryInfo, moduleParts, readDocument, readManifest } from "@just-run/project/config";
+import { commandRuntime } from "@just-run/declarations/command-runtime";
+import { entryInfo } from "@just-run/sources/metadata";
+import { moduleParts } from "@just-run/contracts";
+import { readDocument } from "@just-run/dsl/document";
+import { readManifest } from "@just-run/declarations/manifest";
 import {
   checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
   readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
-} from "@just-run/project/release";
+} from "@just-run/sources/release";
 import { address } from "@just-run/paths/location";
-import { dependencies, isPackageRef } from "@just-run/project/references";
+import { dependencies, isPackageRef } from "@just-run/sources/references";
 import type { BindingSource } from "@just-run/declarations/artifact";
-import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
-import { serviceEntries } from "@just-run/service/entry";
+import { isDevBinding, readAll, type FullManifest } from "@just-run/declarations/manifest";
+import { serviceEntries } from "@just-run/declarations/services";
 import { checkName, isStringArray, object, type Context, type Json } from "@just-run/contracts";
-import { resolvePackage } from "@just-run/project/packages";
-import { listProject } from "@just-run/project/discovery";
+import { resolvePackage } from "@just-run/sources/packages";
+import { listEntries } from "@just-run/declarations/discovery";
 import { terminalMode } from "@just-run/cli/output";
 import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";
 import { checkLoads, compile } from "./compile.ts";
@@ -34,11 +38,11 @@ import { stageResources } from "./resources.ts";
 export { actionMetadata };
 export type { ResourceMap } from "./resources.ts";
 
-type Project = ({ file: string } | { definition: ProjectDefinition }) & { args: string[] };
+type Project = ({ file: string } | { definition: FullManifest }) & { args: string[] };
 type Entry = CompositionEntry & { members: string[] };
 
 function projectDefinition(project: Project) {
-  return "definition" in project ? project.definition : readProjectDefinition(project.file);
+  return "definition" in project ? project.definition : readAll(project.file);
 }
 
 async function invocation(input: Json, ctx: Context) {
@@ -241,8 +245,8 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   if (Object.keys(definition.cli).length) {
     checkDevMounts(definition, bindings, selected ? new Set(selected.cli ?? []) : undefined);
     const discovered = selected
-      ? (await Promise.all((selected.cli ?? []).map(name => listProject(definition, undefined, name, "cli")))).flat()
-      : await listProject(definition, undefined, undefined, "cli");
+      ? (await Promise.all((selected.cli ?? []).map(name => listEntries(definition, undefined, name, "cli")))).flat()
+      : await listEntries(definition, undefined, undefined, "cli");
     for (const item of discovered) {
       if (item.kind !== "cli") continue;
       if (item.tree) {
@@ -412,7 +416,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     }
     // 用相同的真实路径核对输入和输出，避免目录别名绕过源码及资源保护。
     const roots = new Set<string>();
-    const owners = new Map<string, ProjectDefinition>();
+    const owners = new Map<string, FullManifest>();
     for (const provider of providers.values()) {
       const root = await realpath(dirname(provider.file));
       protect(root, outputRoot);
@@ -497,7 +501,7 @@ export async function publish(project: Project) {
 }
 
 // 命令和动作只解析各自的输入；输出位置和发行规则由制品发布方统一决定。
-export async function publishArtifacts(definition: ProjectDefinition, paths: { dir?: string; feed?: string }) {
+export async function publishArtifacts(definition: FullManifest, paths: { dir?: string; feed?: string }) {
   const { file, doc, plugins, refs: authorRefs } = definition;
   const base = dirname(file);
   const dir = paths.dir === undefined ? join(base, "dist") : resolve(paths.dir);

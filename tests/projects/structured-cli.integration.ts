@@ -119,12 +119,12 @@ export default async function inspect({manifest, profile}, {cli}) {
   await put("consumer/jr.yaml", "plugins: {pack: ../jr.yaml}");
   const consumer = join(project.path, "consumer");
   const fromPack = (cwd: string, entry: string, ...args: string[]) =>
-    global(cwd, entry, "project", "run", "--project", ".", "pack", ...args);
+    global(cwd, entry, "exec", "--in", ".", "--from", "pack", "--", ...args);
   const sourceHelp = fromPack(consumer, src, "tools", "--help");
   assert(!existsSync(join(consumer, "loaded")), "源码挂载显示帮助不应加载业务模块");
-  assert.match(sourceHelp, /^用法：global-jr project run --project \. pack tools /);
+  assert.match(sourceHelp, /^用法：global-jr exec --in \. --from pack -- tools /);
   assert.match(sourceHelp, /操作说明：tools\n第二段/);
-  assert.deepEqual(helpExamples(sourceHelp), ["global-jr project run --project . pack tools models list abc", { file: "{name} {cli}", run: true }]);
+  assert.deepEqual(helpExamples(sourceHelp), ["global-jr exec --in . --from pack -- tools models list abc", { file: "{name} {cli}", run: true }]);
   assert.equal(run(project.path, src, "quick", "x", "--run").trim(), "dep:x:true");
   const out = join(temp.path, "jr");
   run(root, src, "build", out);
@@ -134,9 +134,9 @@ export default async function inspect({manifest, profile}, {cli}) {
   const installed = join(project.path, "installed");
   await mkdir(installed);
   await put("installed/jr.yaml", "plugins: {pack: ../feed/jr.yaml}");
-  global(installed, jr, "install", "--project", ".");
+  global(installed, jr, "install", "--in", ".");
   assert.equal(fromPack(installed, jr, "tools", "--help"), sourceHelp);
-  const info = (name: string): unknown => JSON.parse(global(installed, jr, "plugin", "info", name, "--alias", "pack", "--project", "."));
+  const info = (name: string): unknown => JSON.parse(global(installed, jr, "show", name, "--from", "pack", "--in", "."));
   function example(name: string) {
     const entry = info(name);
     assert(object(entry) && entry.kind === "cli" && entry.name === name && entry.alias === "pack");
@@ -161,7 +161,7 @@ export default async function inspect({manifest, profile}, {cli}) {
   await put("choice.txt", "CWD");
   for (const [entry, app] of [[src, "consumer"], [jr, "installed"]]) {
     await put(app + "/choice.txt", "APP");
-    const result = global(project.path, entry, "project", "run", "--project", app, "pack", "tools", "choice", standalone);
+    const result = global(project.path, entry, "exec", "--in", app, "--from", "pack", "--", "tools", "choice", standalone);
     assert.deepEqual(JSON.parse(result), { cwd: project.path, text: "APP", nextProject: null });
   }
   // 数据路径相对调用目录，而非命令清单或组合请求所在目录。

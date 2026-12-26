@@ -1,4 +1,4 @@
-# 在已绑定 system-one 和 magpie 的消费项目中预览：global-jr preview --project . <本文件路径>，不读附件。
+# 在已绑定 system-one 和 magpie 的消费项目中预览：global-jr preview --in . <本文件路径>，不读附件。
 # run 会发送材料并可能计费。文件相对于显式设置的 SYSTEM_ONE_MEDIA_ROOT。
 tasks:
   - id: clip

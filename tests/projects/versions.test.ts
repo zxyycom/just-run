@@ -7,11 +7,11 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
-import { globalPins } from "../../plugins/project/cache.ts";
+import { globalPins } from "../../plugins/sources/cache.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { listProject } from "../../plugins/project/discovery.ts";
-import { loadProject } from "../../plugins/project/loader.ts";
+import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const read = (path: string) => readFile(path, "utf8");
@@ -23,7 +23,7 @@ function plugins(document: unknown) {
 }
 
 async function active(file: string, alias: string) {
-  const { registry } = await loadProject(file);
+  const { registry } = await loadActions(file);
   return registry.get(alias + ".mark")?.version;
 }
 
@@ -127,11 +127,11 @@ test("完整列表校验显式选版，不枚举私有依赖或扩大点名范�
     plugins: { book: "../book.yaml", unused: "../missing.yaml" },
     exports: { cli: { who: { call: "$book.count" } } },
   });
-  assert.deepEqual((await listProject(app, "book@1.0.0")).map(item => item.name), ["who"]);
-  await assert.rejects(listProject(app, "book@9.0.0"), /book@9\.0\.0.*未安装/);
-  await assert.rejects(listProject(app, "book@^1.0.0"), /book.*需要精确版本/);
-  await assert.rejects(listProject(app, "unused@1.0.0"), /unused.*找不到本地清单/);
-  assert.deepEqual((await listProject(app, "unused@1.0.0", "who", "cli")).map(item => item.name), ["who"]);
+  assert.deepEqual((await listEntries(app, "book@1.0.0")).map(item => item.name), ["who"]);
+  await assert.rejects(listEntries(app, "book@9.0.0"), /book@9\.0\.0.*未安装/);
+  await assert.rejects(listEntries(app, "book@^1.0.0"), /book.*需要精确版本/);
+  await assert.rejects(listEntries(app, "unused@1.0.0"), /unused.*找不到本地清单/);
+  assert.deepEqual((await listEntries(app, "unused@1.0.0", "who", "cli")).map(item => item.name), ["who"]);
 });
 
 test("临时选版校验同址项目身份，允许原项目不同版本且不改锁", async (t) => {
@@ -147,7 +147,7 @@ test("临时选版校验同址项目身份，允许原项目不同版本且不�
     }));
   }
   function show(version: string) {
-    const args = ["project", "run", "--project", ".", "--version", version, "a", "show"];
+    const args = ["exec", "--in", ".", "--version", version, "--from", "a", "--", "show"];
     const result = spawnSync(process.execPath, [sourceLauncher, ...args], {
       cwd: dirname(app), encoding: "utf8", windowsHide: true, timeout: 15_000,
       env: { JR_HOME: home, JR_INVOKED_AS: "global-jr", HOME: lab.path, USERPROFILE: lab.path, SystemRoot: process.env.SystemRoot },

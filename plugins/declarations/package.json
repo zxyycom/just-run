@@ -10,19 +10,30 @@
     "./documentation": "./documentation.ts",
     "./artifact": "./artifact.ts",
     "./settings": "./settings.ts",
-    "./examples": "./examples.ts"
+    "./examples": "./examples.ts",
+    "./manifest": "./manifest.ts",
+    "./resolution": "./resolution.ts",
+    "./commands": "./command-selection.ts",
+    "./command-runtime": "./command-runtime.ts",
+    "./discovery": "./discovery.ts",
+    "./details": "./details.ts",
+    "./services": "./services.ts"
   },
   "dependencies": {
-    "@just-run/cli": "link:../cli",
+    "@just-run/actions": "link:../actions",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
-    "@just-run/project": "link:../project"
+    "@just-run/sources": "link:../sources"
   },
   "peerDependencies": {
+    "@just-run/cli": "*",
     "@just-run/settings": "*",
     "typescript": "7.0.2"
   },
   "peerDependenciesMeta": {
+    "@just-run/cli": {
+      "optional": true
+    },
     "@just-run/settings": {
       "optional": true
     },
@@ -31,6 +42,7 @@
     }
   },
   "devDependencies": {
+    "@just-run/cli": "link:../cli",
     "@just-run/settings": "link:../settings",
     "typescript": "7.0.2"
   }

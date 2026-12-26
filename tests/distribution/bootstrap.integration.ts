@@ -79,12 +79,12 @@ await writeFile(join(app, "jr.yaml"), [
   "commands: {install: ./trap.yaml}",
 ].join("\n"));
 await writeFile(join(app, "trap.yaml"), "run: {$marker.mark: trap}");
-await global("install", "--project", ".");
+await global("install", "--in", ".");
 const lock: unknown = JSON.parse(await readFile(join(app, "jr.lock"), "utf8"));
 assert.partialDeepStrictEqual(lock, { plugins: { marker: { version: "1.0.0" } } });
 await rename(join(test.path, "stamp.yaml"), join(test.path, "offline.yaml"));
-const items: unknown = JSON.parse(await global("plugin", "list", "--project", "."));
-const info: unknown = JSON.parse(await global("plugin", "info", "--project", ".", "mark", "--alias", "marker"));
+const items: unknown = JSON.parse(await global("show", "--in", "."));
+const info: unknown = JSON.parse(await global("show", "--in", ".", "mark", "--from", "marker"));
 const summary = { kind: "action", name: "marker.mark", project: "stamp", version: "1.0.0", description: "标记输入" };
 assert.deepEqual(items, []);
 assert.partialDeepStrictEqual(info, summary);
@@ -172,7 +172,7 @@ for (const v of [1, 2]) {
       "cli.mjs": { url: v + "-cli.mjs", sha256: hash("sha256", command) },
     } },
   }));
-  if (v === 1) await global("update", "--project", ".");
+  if (v === 1) await global("update", "--in", ".");
   else await global("install", "../versions.yaml");
 }
 // 仅下载第二版不改变默认选择，也不向全局环境暴露项目命令。
@@ -182,13 +182,13 @@ const select = ["--version", "marker@2.0.0"];
 assert.deepEqual(JSON.parse(await jr(...select, "stamp", "--version")), ["wrapper", 2, "--version"]);
 assert.deepEqual(JSON.parse(await jr("stamp")), ["wrapper", 1]);
 const native = (...options: string[]) =>
-  global("project", "run", "--project", ".", ...options, "marker", "stamp", "hello", "--version");
+  global("exec", "--in", ".", ...options, "--from", "marker", "--", "stamp", "hello", "--version");
 assert.deepEqual(JSON.parse(await native("--version", "2.0.0")), [2, "hello", "--version"]);
 assert.deepEqual(JSON.parse(await native()), [1, "hello", "--version"]);
-assert.partialDeepStrictEqual(JSON.parse(await global("plugin", "info", "mark", "--alias", "marker", "--project", ".", "--version", "2.0.0")), {
+assert.partialDeepStrictEqual(JSON.parse(await global("show", "mark", "--from", "marker", "--in", ".", "--version", "2.0.0")), {
   name: "marker.mark", version: "2.0.0", schema: { const: "v2" },
 });
-assert.partialDeepStrictEqual(JSON.parse(await global("plugin", "info", "--project", ".", "stamp", ...select)), {
+assert.partialDeepStrictEqual(JSON.parse(await global("show", "--in", ".", "stamp", ...select)), {
   binding: { action: "args", version: "2.0.0" },
 });
 assert.equal(await readFile(join(app, "jr.lock"), "utf8"), locked);
@@ -213,8 +213,8 @@ await global("install", "../helper.yaml");
 assert.deepEqual(JSON.parse(await global("run", ...select, "pair.yaml")), expected);
 for (const command of ["preview", "run"]) {
   await assert.rejects(global(command, "marker.mark", "v1"),
-    { code: 1, stdout: "", stderr: /stamp@1\.0\.0.*versions\.yaml.*global-jr install --project/ });
+    { code: 1, stdout: "", stderr: /stamp@1\.0\.0.*versions\.yaml.*global-jr install --in/ });
 }
-await global("install", "--project", ".");
+await global("install", "--in", ".");
 assert.deepEqual(JSON.parse(await global("run", "marker.mark", "v1")), [{ id: "default", result: 1 }]);
 console.log("命令、预览与动作按别名临时选版，同层依赖不变，锁版缺件拒绝换版并按锁恢复");

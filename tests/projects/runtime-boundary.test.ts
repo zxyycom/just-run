@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
-import { openProject } from "../../plugins/runtime/project.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
 import { invokeProject } from "../../plugins/manager/dispatch.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -42,7 +42,7 @@ test("不同入口抛出同一错误对象时，首次加载都不能自动重�
       import { reason } from "./shared.mjs";
       appendFileSync(new URL("attempts", import.meta.url), "${name}");
       throw reason;`);
-    const project = await openProject(manifest);
+    const project = await openActions(manifest);
     try {
       await assert.rejects(project.call("read", null), { stage: "load", status: "failed" });
     } finally {

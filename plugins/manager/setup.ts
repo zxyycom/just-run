@@ -3,7 +3,7 @@ import { lstat, mkdir, open, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { absent, checkDirectory } from "@just-run/paths";
-import { home } from "@just-run/project/cache";
+import { home } from "@just-run/sources/cache";
 import { inCurrentPath } from "@just-run/install/command-path";
 
 // 在同一进程中读取和修改用户路径。工作目录和本机路径都作为数据传入。

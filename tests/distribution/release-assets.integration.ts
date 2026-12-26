@@ -8,9 +8,9 @@ import { promisify } from "node:util";
 import { deliveryPath } from "../../plugins/delivery/archive.ts";
 import { verifyInstallation } from "../../plugins/delivery/managed.ts";
 import { fileSha256 } from "../../plugins/paths/fingerprint.ts";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
-import { exactVersion, releaseMetadata } from "../../plugins/project/release.ts";
+import { exactVersion, releaseMetadata } from "../../plugins/sources/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 const [directory, version, ...extra] = process.argv.slice(2);
@@ -141,7 +141,7 @@ await checkInstallation(offline);
 const probe = join(lab.path, "probe");
 await mkdir(probe);
 await writeFile(join(probe, "jr.yaml"), JSON.stringify({ plugins: { events: join(offline, "plugins/events/jr.yaml") } }));
-assert.partialDeepStrictEqual(JSON.parse(await node(join(offline, cli), "plugin", "info", "--project", probe, "subscribe", "--alias", "events")),
+assert.partialDeepStrictEqual(JSON.parse(await node(join(offline, cli), "show", "--in", probe, "subscribe", "--from", "events")),
   { project: "jr-events", version, name: "events.subscribe" });
 
 // 旧入口与候选内容不同，不能只更新版本清单就通过升级验收。

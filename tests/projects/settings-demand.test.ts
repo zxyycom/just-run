@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { createSettings } from "../../plugins/settings/index.ts";
+import { createSettings } from "../../plugins/settings-requests/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const declaration = { id: "image", fields: {

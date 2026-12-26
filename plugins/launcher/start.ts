@@ -1,7 +1,7 @@
 import { invocation as active, launcher, quoteArg, type LauncherInfo } from "@just-run/cli/invocation";
-import { globalDefinition } from "@just-run/project/cache";
-import { hasOwnCommands, readProjectDefinition } from "@just-run/project";
-import { commandTree, runStructuredCommand } from "@just-run/project/load";
+import { hasOwnCommands, readCommands, readGlobal } from "@just-run/declarations/manifest";
+import { commandTree } from "@just-run/declarations/discovery";
+import { runStructuredCommand } from "@just-run/local/command";
 import { projectFile } from "@just-run/manager/target";
 import { writeTerminal } from "@just-run/cli/output";
 import type { Terminal } from "@just-run/cli";
@@ -32,7 +32,7 @@ export async function runEnvironment(
   const { defaultCli } = defaultCommand;
   const projectLauncher = environment === "global" && defaultCli ? quoteArg(defaultCli) : undefined;
   return active.run({ ...host, file, projectLauncher }, async () => {
-    const project = file ? await readProjectDefinition(file) : await globalDefinition();
+    const project = file ? await readCommands(file) : await readGlobal(readCommands);
     if (!project || (!file && !hasOwnCommands(project))) return defaultCommand(args);
     if (project.defaultCli) {
       const root = await commandTree(project, project.defaultCli);

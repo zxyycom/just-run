@@ -5,8 +5,8 @@ import { test } from "node:test";
 import { invocation } from "../../plugins/cli/invocation.ts";
 import { descriptionBlock } from "../../plugins/build/descriptions.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { commandTree } from "../../plugins/project/loader.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
+import { commandTree } from "../../plugins/declarations/discovery.ts";
 import { findSettings, listSettings, sharedSettingsDeclarations } from "../../plugins/manager/settings-discovery.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -105,7 +105,7 @@ test("全局入口不猜本地同名命令；项目点查不打开无关 Schema�
     await assert.rejects(findSettings("image", file("app")), /挂载名/);
     for (const [lookup, reason] of [
       [() => findSettings("broken", file("app")), /settings\.schema/],
-      [() => findSettings("image", file("PRIVATE_MARKER")), /--project/],
+      [() => findSettings("image", file("PRIVATE_MARKER")), /--in/],
     ] as const) {
       await assert.rejects(lookup(), error => {
         assert(error instanceof Error);
@@ -268,7 +268,7 @@ test("无来源键的旧制品仍能查询其内联声明，不执行制品", as
   const settings = { id: "artifact-original", fields: { quality: 80 } };
   await put("provider/jr.yaml", { name: "provider", version: "1", settings,
     exports: { cli: { image: { call: "./never.mjs" } } } });
-  const author = await readProjectDefinition(await put("author/jr.yaml", {
+  const author = await readAll(await put("author/jr.yaml", {
     name: "author", version: "2", plugins: { provider: "../provider/jr.yaml" },
     exports: { cli: { draw: "provider#cli/image" } },
   }));

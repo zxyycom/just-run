@@ -6,8 +6,8 @@ import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readDocument } from "../../plugins/project/config.ts";
-import { release } from "../../plugins/project/release.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
+import { release } from "../../plugins/sources/release.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -104,7 +104,7 @@ export default async ({ options }, ctx) => {
   return args;
 };`);
   for (const [command, ...args] of [["build", "standalone"], ["pack", "plugin.tgz"],
-    ["bundle", "app.mjs", "--jr", first, "--project", custom, "--config", "site.yaml"]]) {
+    ["bundle", "app.mjs", "--jr", first, "--in", custom, "--config", "site.yaml"]]) {
     const cwd = command === "bundle" ? alone : custom;
     assert.deepEqual(JSON.parse(globalJr(cwd, cli, command, ...args)), args);
   }

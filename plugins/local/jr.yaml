@@ -30,11 +30,11 @@ defs:
     options:
       config: {type: string, description: 指定受信配置，省略时使用最近的 jr.yaml}
       version: $/defs/version
-      project: {type: string, description: 仅从指定目录的 jr.yaml 解析动作}
+      in: {type: string, description: 仅从指定目录的 jr.yaml 解析动作}
       global: {type: boolean, description: 明确选择 JR_HOME/jr.yaml 中的动作}
-    exclusive: [config, project, global]
+    exclusive: [config, in, global]
     help: |
       target 是请求文件；提供 input 时，target 是本地动作名，input 按字面字符串传入。
       选项放在 target 前。预检也会加载模块，请仅使用受信配置。
-      在 JR 仓库根运行 global-jr run --project examples/command-tree examples/command-tree/count.yaml
+      在 JR 仓库根运行 global-jr run --in examples/command-tree examples/command-tree/count.yaml
       请求文件相对工作目录。默认只找最近项目，不因动作缺失改用全局。

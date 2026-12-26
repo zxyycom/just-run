@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@just-run/actions':
+        specifier: link:../actions
+        version: link:../actions
       '@just-run/cli':
         specifier: link:../cli
         version: link:../cli
@@ -17,27 +20,24 @@ importers:
       '@just-run/declarations':
         specifier: link:../declarations
         version: link:../declarations
-      '@just-run/delivery':
-        specifier: link:../delivery
-        version: link:../delivery
       '@just-run/dsl':
         specifier: link:../dsl
         version: link:../dsl
       '@just-run/execution':
         specifier: link:../execution
         version: link:../execution
+      '@just-run/local':
+        specifier: link:../local
+        version: link:../local
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths
       '@just-run/pnpm':
         specifier: link:../pnpm
         version: link:../pnpm
-      '@just-run/project':
-        specifier: link:../project
-        version: link:../project
-      '@just-run/service':
-        specifier: link:../service
-        version: link:../service
+      '@just-run/sources':
+        specifier: link:../sources
+        version: link:../sources
       typescript:
         specifier: 7.0.2
         version: 7.0.2

@@ -14,7 +14,7 @@ import { createLifecycle } from "../../../runtime/lifecycle.ts";
 import { createRuntime } from "../../../runtime/runtime.ts";
 import { series } from "../actions.ts";
 import { monitorBinding } from "../live.ts";
-import { openProject } from "../../../runtime/project.ts";
+import { openActions } from "../../../runtime/actions.ts";
 import { openHost } from "../../../service/host/host.ts";
 import { cpuBusy, parseGpu } from "../probes.ts";
 import { chunkWriter, withStore } from "../store.ts";
@@ -42,7 +42,7 @@ test("使用方用只读槽位接短序列，换来源后能重放，超长请�
     machine: resolve(import.meta.dirname, "../jr.yaml"),
     summarize: { module: resolve(import.meta.dirname, "fixtures/summary.mjs"), readOnly: true, slots: ["/source"] },
   } }));
-  const jr = await openProject(project);
+  const jr = await openActions(project);
   try {
     const summarize = source => jr.call("summarize", { source });
     const measured = await summarize({ "$machine.systemSeries": { durationSeconds: 1, gpu: false } });

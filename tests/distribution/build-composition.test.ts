@@ -4,11 +4,11 @@ import { test, type TestContext } from "node:test";
 import { buildBindings, writeComposition } from "../../plugins/build/composition.ts";
 import { build } from "../../plugins/build/index.ts";
 import { publicAction } from "../../plugins/declarations/artifact.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function prepareRequest(manifest: string, file: (name: string) => string) {
-  const project = await readProjectDefinition(manifest);
+  const project = await readAll(manifest);
   return writeComposition({
     entry: { source: file("go.yaml"), composition: "cli", readOnly: false },
     project, selection: await buildBindings(project, {}), embedded: new Set(), providers: new Map(),
@@ -19,7 +19,7 @@ async function prepareRequest(manifest: string, file: (name: string) => string) 
 test("私有动作和同名兄弟绑定都不能补齐依赖未导出的默认动作", async t => {
   const { put } = await projectWorkspace(t);
   const app = await put("app.yaml", "plugins: {lib.run: ./sibling.mjs, lib: ./empty.yaml}");
-  const owner = await readProjectDefinition(app);
+  const owner = await readAll(app);
   for (const exports of [undefined, {}]) {
     await put("empty.yaml", { defaultAction: "run", plugins: { run: "./private.mjs" }, exports });
     const bindings = await buildBindings(owner, {});
@@ -31,7 +31,7 @@ test("不同别名各自选取声明，点名不穿透空项目也不跳过直�
   const { put } = await projectWorkspace(t);
   const app = await put("aliases.yaml", `plugins: {left: ./lib.yaml, right: ./lib.yaml, right.go: ./local.mjs, self: ./aliases.yaml}
 exports: {actions: {go: ./go.mjs}}`);
-  const owner = await readProjectDefinition(app);
+  const owner = await readAll(app);
   const bindings = await buildBindings(owner, {});
   const lookup = (name: string) => bindings.resolve(owner, name, app);
   await put("lib.yaml", "plugins: {go: ./go.mjs, back: ./aliases.yaml}");
@@ -49,7 +49,7 @@ test("省略与空导出都保留本地绑定，但不提供构建入口、制�
   const app = await put("app.yaml", "plugins: {editor: ./editor.yaml}\nexports: {cli: {go: ./go.yaml}}");
   for (const exports of [undefined, {}]) {
     const editor = await put("editor.yaml", { plugins: { book: "./book.yaml", local: "./work.mjs" }, exports });
-    const project = await readProjectDefinition(editor);
+    const project = await readAll(editor);
     const bindings = await buildBindings(project, {});
     assert.equal((await bindings.resolve(project, "local", editor))?.name, "local");
     assert.equal(publicAction(project, "local").action, undefined);

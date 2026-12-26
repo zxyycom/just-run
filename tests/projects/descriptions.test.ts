@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { artifactDocumentation, describe } from "../../plugins/declarations/project.ts";
-import { queryEntries } from "../../plugins/manager/discovery.ts";
-import { locked, releaseMetadata } from "../../plugins/project/release.ts";
-import { directory } from "../../plugins/project/cache.ts";
-import { listProject, loadProject } from "../../plugins/project/loader.ts";
+import { queryDependencies } from "../../plugins/manager/discovery.ts";
+import { locked, releaseMetadata } from "../../plugins/sources/release.ts";
+import { directory } from "../../plugins/sources/cache.ts";
+import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -23,13 +24,13 @@ test("声明动作与不同挂载的管理查询共享选中项目描述，不�
   assert.deepEqual(direct.documentation, { status: "available", entry: file("lib/README.md") });
   assert.deepEqual(direct.entries.map((e: { name: string }) => e.name), ["read"]);
   for (const name of ["one", "two"]) {
-    const result = await queryEntries("project", { name }, owner);
+    const result = await queryDependencies({ alias: name }, owner);
     assert.partialDeepStrictEqual(result, { documentation: direct.documentation, entries: direct.entries });
   }
   await assert.rejects(describe({ file: "jr.yaml" }), /绝对路径/);
-  const own = await listProject(join(process.cwd(), "plugins/declarations/jr.yaml"));
+  const own = await listEntries(join(process.cwd(), "plugins/declarations/jr.yaml"));
   assert(own.some(entry => entry.name === "describe" && entry.kind === "action"));
-  const registry = (await loadProject(join(process.cwd(), "plugins/declarations/jr.yaml"))).registry;
+  const registry = (await loadActions(join(process.cwd(), "plugins/declarations/jr.yaml"))).registry;
   const action = await runAction("describe", { file: target }, registry);
   assert.deepEqual(action, direct);
   assert.deepEqual(await runAction("documentation", { files: [owner, target] }, registry), [

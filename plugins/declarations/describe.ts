@@ -1,10 +1,11 @@
 import { commandInvocation } from "@just-run/cli/invocation";
 import { commandText, describeCommand, type Declaration } from "@just-run/cli/tree";
-import { entryInfo } from "@just-run/project/config";
-import type { Pin } from "@just-run/project/release";
-import type { ProjectDefinition } from "@just-run/project";
-import type { Json } from "@just-run/contracts";
-import type { Entry as ProjectEntry } from "@just-run/project/discovery";
+import { entryInfo } from "@just-run/sources/metadata";
+import type { Pin } from "@just-run/sources/release";
+import type { FullManifest } from "./manifest.ts";
+import { describeAction, identity, samples, summary } from "./details.ts";
+export { samples, summary };
+import type { Entry as ProjectEntry } from "./discovery.ts";
 
 // 源中只有发行清单；不读取制品，不把外置 Schema 当成本地路径。
 export function publishedEntries(pin: Pin) {
@@ -24,20 +25,7 @@ export function publishedEntries(pin: Pin) {
 
 type Entry = ProjectEntry | ReturnType<typeof publishedEntries>[number];
 
-export function summary(item: Entry) {
-  const { kind, name, project, version, description } = item;
-  return { kind, name, project, version, description, ...("source" in item ? { source: item.source } : {}) };
-}
-
-// 兼容字段只用于查询，不能把合成的首项反写到新清单。
-export function samples({ example, examples }: { example?: Json; examples?: Json[] }) {
-  return {
-    example: example === undefined ? examples?.[0] : example,
-    examples: examples ?? (example === undefined ? undefined : [example]),
-  };
-}
-
-export function projectDetails(item: ProjectDefinition | Pin) {
+export function projectDetails(item: FullManifest | Pin) {
   const { defaultAction } = item;
   const local = "doc" in item;
   const { example, examples, runtime, defaultService } = local ? item.doc : item;
@@ -51,20 +39,10 @@ export function projectDetails(item: ProjectDefinition | Pin) {
 export function describe(item: Entry, context: {
   root: string; defaultCli?: string; version?: string; path?: string[]; descriptionTree?: Declaration;
 }) {
-  const { name, project, version, help, defaultAction } = item;
+  if (item.kind === "action") return describeAction(item);
+  const { name, project, version, help } = item;
   const { example, examples } = samples(item);
-  const declaration = { project, version, name: "declaredName" in item ? item.declaredName ?? name : name };
-  const base = {
-    ...summary(item), declaration, defaultAction, defaultCli: "defaultCli" in item ? item.defaultCli : undefined,
-  };
-  if (item.kind === "action") {
-    const contract = "spec" in item ? item.spec : item;
-    const { schema, resultSchema, callbacks, slots, opaque, readOnly, uses } = contract;
-    return {
-      ...base, help, examples, example: typeof example === "string" ? example.replaceAll("{name}", () => name) : example,
-      schema, resultSchema, callbacks, slots, opaque, readOnly, uses,
-    };
-  }
+  const base = identity(item);
   const invocation = name === context.defaultCli ? context.root : commandInvocation(context.root, name, context.version);
   const expand = (value: unknown) => typeof value === "string" ? commandText(value, name, invocation) : value;
   const path = context.path ?? [];
@@ -72,7 +50,7 @@ export function describe(item: Entry, context: {
   if (tree) {
     const node = describeCommand(tree, name, invocation, path);
     return {
-      ...base, ...node, declaration: node.declaration ?? declaration,
+      ...base, ...node, declaration: node.declaration ?? base.declaration,
       description: node.description || (path.length ? "" : item.description),
       ...(!path.length && !node.examples ? { example: expand(example), examples: examples?.map(expand) } : {}),
     };

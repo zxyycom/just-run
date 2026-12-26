@@ -8,12 +8,14 @@
     "./command-path": "./command-path.ts"
   },
   "dependencies": {
+    "@just-run/actions": "link:../actions",
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
+    "@just-run/declarations": "link:../declarations",
     "@just-run/dsl": "link:../dsl",
     "@just-run/paths": "link:../paths",
     "@just-run/pnpm": "link:../pnpm",
-    "@just-run/project": "link:../project",
+    "@just-run/sources": "link:../sources",
     "yaml": "2.8.2"
   }
 }

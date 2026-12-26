@@ -3,7 +3,7 @@ import { absent } from "@just-run/paths";
 import { document, exactVersion, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
 import { isPackageRef, type NamedProject, type ProjectRef } from "./references.ts";
-import { readProjectDefinition } from "./manifest.ts";
+import { expandFields } from "@just-run/dsl";
 import { findPackageProject, resolvePackageProject } from "./packages.ts";
 import { cachedVersion, compatible, identity, localized, managementCommand, matches, materialize, readLock } from "./cache.ts";
 
@@ -32,7 +32,7 @@ export async function findProjectSource(projectFile: string, alias: string, ref:
     const local = await document(location).catch(absent);
     if (!local) throw new Error(alias + "：找不到本地清单 " + location + "，请检查目录或恢复原文件");
     if (!("artifacts" in local) && !("versions" in local)
-      && (!version || (await readProjectDefinition(location, local)).version === version)) {
+      && (!version || (expandFields(local, location, ["version"]).version ?? "local") === version)) {
       return { file: location, doc: local };
     }
   }

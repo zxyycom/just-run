@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createSettings } from "@just-run/settings";
-import { readProjectDefinition } from "../../../project/manifest.ts";
+import { readAll } from "../../../declarations/manifest.ts";
 import { readSettingsDeclaration } from "../../../declarations/settings.ts";
 import declaration from "../settings.json" with { type: "json" };
 import { location, observer } from "../metrics.ts";
@@ -16,7 +16,7 @@ import { offline } from "./offline.ts";
 test("清单发现和 Node 调用使用同一份设置声明", async () => {
   const file = join(import.meta.dirname, "../jr.yaml");
   assert.partialDeepStrictEqual(parseYaml(await readFile(file, "utf8")), { settings: "./settings.json#" });
-  const project = await readProjectDefinition(file);
+  const project = await readAll(file);
   assert.ok(project.settings);
   assert.deepEqual(readSettingsDeclaration(project.settings), declaration);
 });

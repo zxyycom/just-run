@@ -287,7 +287,7 @@ await test("完整构建入口定位随版清单并通过 file: 接入本地压�
   const path = at(directory + "/plugin.tgz");
   if (process.platform === "win32") await writeFile(path, await readFile(at("plugin.tgz")));
   else await symlink(at("plugin.tgz"), path);
-  const result = execFileSync(process.execPath, [join(dist, "just-run.min.mjs"), "add", "file:plugin.tgz", "--project", "."], {
+  const result = execFileSync(process.execPath, [join(dist, "just-run.min.mjs"), "add", "file:plugin.tgz", "--in", "."], {
     cwd: at(directory), env: { ...process.env, JR_INVOKED_AS: "global-jr" }, encoding: "utf8", timeout: 45_000,
   });
   assert.partialDeepStrictEqual(JSON.parse(result), {

@@ -4,11 +4,11 @@ import { isBuiltin, stripTypeScriptTypes } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
-import { readDocument } from "@just-run/project/config";
-import type { ProjectDefinition } from "@just-run/project";
+import { readDocument } from "@just-run/dsl/document";
+import type { ActionSource } from "@just-run/declarations/manifest";
 import { isStringArray, object } from "@just-run/contracts";
-import { packageName } from "@just-run/project/package-name";
-import { resolvePackage } from "@just-run/project/packages";
+import { packageName } from "@just-run/sources/package-name";
+import { resolvePackage } from "@just-run/sources/packages";
 
 // 入口不能靠 URL 查询参数隔离：子模块仍复用原路径，延迟读取的文件也会跟着变化。
 // 只复制当前动作的导入及声明资源，不能把同目录的宿主状态、其他动作或开发文件算进来。
@@ -219,7 +219,7 @@ export function hostedFiles(stage: string) {
   }
 
   return {
-    async stage(owner: ProjectDefinition, path: string) {
+    async stage(owner: ActionSource, path: string) {
       if (isAbsolute(path)) throw new Error(owner.file + "：模块需要项目内相对路径");
       const root = await realpath(dirname(owner.file));
       await packageFile(root, root);
@@ -230,7 +230,7 @@ export function hostedFiles(stage: string) {
       }
       return module(root, resolve(root, path));
     },
-    async request(owner: ProjectDefinition, path: string) {
+    async request(owner: ActionSource, path: string) {
       if (isAbsolute(path)) throw new Error(owner.file + "：组合需要项目内相对路径");
       const root = await realpath(dirname(owner.file));
       return readDocument(await copy(root, resolve(root, path)));

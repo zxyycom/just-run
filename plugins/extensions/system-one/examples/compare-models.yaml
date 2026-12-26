@@ -1,4 +1,4 @@
-# 在已绑定 system-one 和 magpie 的消费项目中预览两组输入：global-jr preview --project . <本文件路径>。
+# 在已绑定 system-one 和 magpie 的消费项目中预览两组输入：global-jr preview --in . <本文件路径>。
 # 执行时每个模型各发送一次请求，可能计费。
 run:
   $system-one:

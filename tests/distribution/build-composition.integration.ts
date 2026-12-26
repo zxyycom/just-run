@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { connect } from "../../plugins/service/client.ts";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { listen } from "../support/loopback.ts";
 

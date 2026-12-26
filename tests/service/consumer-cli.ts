@@ -1,6 +1,6 @@
-// 独立应用只用 @just-run/runtime/project 的公开接口；本仓直接引用同名源码入口。
+// 独立应用只用 @just-run/runtime/actions 的公开接口；本仓直接引用同名源码入口。
 import { readFile } from "node:fs/promises";
-import { openProject } from "../../plugins/runtime/project.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
 
 const [project, file] = process.argv.slice(2);
 if (project === "--help") {
@@ -11,7 +11,7 @@ if (project === "--help") {
     || !("text" in input) || typeof input.text !== "string"
     || !("units" in input) || typeof input.units !== "number") throw new Error("需要 id、text 和 units");
   const { id, text, units } = input;
-  const jr = await openProject({ project });
+  const jr = await openActions({ in: project });
   const stop = new AbortController();
   // 测试父进程通过 IPC 等价地通知本命令停止等待，避免平台间信号差异。
   process.once("message", message => { if (message === "cancel") stop.abort(); });

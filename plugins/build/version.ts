@@ -4,13 +4,13 @@ import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:p
 import { randomUUID } from "node:crypto";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
-import { exactVersion } from "@just-run/project/release";
-import type { ProjectDefinition } from "@just-run/project";
+import { exactVersion } from "@just-run/sources/release";
+import type { FullManifest } from "@just-run/declarations/manifest";
 import { isStringArray, plainObject } from "@just-run/contracts";
-import { packageName } from "@just-run/project/package-name";
+import { packageName } from "@just-run/sources/package-name";
 import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
 
-export function withVersion(definition: ProjectDefinition, version: string): ProjectDefinition {
+export function withVersion(definition: FullManifest, version: string): FullManifest {
   exact(version, "version");
   return {
     ...definition, version,

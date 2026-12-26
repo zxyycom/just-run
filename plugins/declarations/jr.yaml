@@ -35,7 +35,7 @@ exports:
         required: [file]
         additionalProperties: false
     documentation:
-      module: ./project.ts#documentation
+      module: ./documentation.ts#documentation
       description: 按清单输入顺序查询各项目的阅读入口
       readOnly: true
       schema:

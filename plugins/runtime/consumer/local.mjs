@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { rename, writeFile } from "node:fs/promises";
 import * as runtime from "@just-run/runtime";
 import { createDepthGuard, createRuntime } from "@just-run/runtime/runtime";
-import { openProject } from "@just-run/runtime/project";
+import { openActions } from "@just-run/runtime/actions";
 
 assert.equal(await import("@just-run/runtime/runtime"), runtime);
 assert.throws(() => import.meta.resolve("yaml"), { code: "ERR_MODULE_NOT_FOUND" });
@@ -136,7 +136,7 @@ for (const confirmed of [true, false]) {
 
 // 两份声明拼成相同名称、版本与显式键。默认入口和具名组合则确实调用同一目标。
 for (const innerFirst of [true, false]) {
-  const scoped = await openProject("./jr.yaml");
+  const scoped = await openActions("./jr.yaml");
   try {
     if (!innerFirst) assert.equal(await scoped.call("keys.hidden", null), "outer");
     const inner = await scoped.call("keys.route", null);
@@ -149,7 +149,7 @@ for (const innerFirst of [true, false]) {
 }
 
 // 同版换路径，已打开环境保持原绑定。回调替换参数中的 $count 在调用前没有出现。
-const before = await openProject("./jr.yaml");
+const before = await openActions("./jr.yaml");
 assert.equal(await before.call("lib", "hello"), 5);
 assert.equal(await before.call("lib.size", "hello"), 5);
 await assert.rejects(before.call("unrelated", "hello"), { stage: "load", message: /missing.mjs/ });
@@ -157,7 +157,7 @@ assert.equal(await before.call("route", { via: { $read: {} } }), 5);
 assert.equal(await before.call("lib.combo", null), 6, "组合内回调应补绑 lib 自己的 count");
 await rename("jr.yaml", "first.yaml");
 await writeFile("jr.yaml", "version: 1.0.0\nexports: {actions: {count: ./next.mjs}}");
-const after = await openProject("./jr.yaml");
+const after = await openActions("./jr.yaml");
 assert.equal(await after.call("count", "hello"), 6);
 assert.equal(await before.call("count", "hello"), 5);
 await before.close();

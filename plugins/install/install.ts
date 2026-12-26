@@ -2,33 +2,39 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
-import { ArtifactChecks, materializeArtifact } from "@just-run/project/artifact-store";
+import { ArtifactChecks, materializeArtifact } from "@just-run/sources/artifact-store";
 import { checkSchemas, digest } from "@just-run/contracts/bindings";
-import { moduleParts } from "@just-run/project/config";
+import { bindingOptions } from "@just-run/actions/read";
+import { moduleParts } from "@just-run/contracts";
 import {
   checkRuntime, commandName, document, exactVersion, locked, manifestLocation, release, type Pin,
   type Pins,
-} from "@just-run/project/release";
+} from "@just-run/sources/release";
 import { address, sameLocation } from "@just-run/paths/location";
-import { isPackageRef, isProjectSource, projectName, type NamedProject, type ProjectRef } from "@just-run/project/references";
-import { home, namedRelease } from "@just-run/project/sources";
-import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { isPackageRef, isProjectSource, projectName, type NamedProject, type ProjectRef } from "@just-run/sources/references";
+import { home, namedRelease } from "@just-run/sources/sources";
+import { hasOwnCommands, readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { projectState, saveState } from "./state.ts";
 import { readText } from "@just-run/paths/text";
 import { planPackage } from "./package.ts";
 import { checkName, object } from "@just-run/contracts";
 import { withPnpm } from "@just-run/pnpm";
-import { candidateCommands, listProject } from "@just-run/project/discovery";
-import { findProjectSource, selectProject } from "@just-run/project/resolve";
+import { candidateCommands, listEntries } from "@just-run/declarations/discovery";
+import { findProjectSource, selectProject } from "@just-run/sources/resolve";
 import { inCurrentPath } from "./command-path.ts";
-import { commandTarget } from "@just-run/cli/target";
-import {
-  cachedRevisions, checkRevision, compatible, declaredPins, directory, downloaded, globalManifest, identity, localize,
-  localized, managementCommand, matches, materialize, relativePin,
-} from "@just-run/project/cache";
+import { commandTarget } from "@just-run/cli/mounts";
+import { cachedRevisions, checkRevision, compatible, declaredPins, directory, downloaded, globalManifest, identity, localize, localized, managementCommand, matches, materialize, relativePin } from "@just-run/sources/cache";
 
 type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string | undefined };
 type Commands = Map<string, Target>;
+
+async function validateRelease(pin: Pin, dir: string) {
+  for (const [name, spec] of Object.entries(pin.exports.actions ?? {})) {
+    if (typeof spec === "string") continue;
+    const at = "exports.actions." + name;
+    checkSchemas(await bindingOptions(spec, dir, at, pin.limits), at);
+  }
+}
 
 function commands(pins: Pins): Commands {
   const entries: Commands = new Map();
@@ -59,15 +65,17 @@ async function launcher(name: string, target: Target) {
       throw new Error(name + "：无法安全链接，请检查 JR 入口路径和项目别名 " + alias);
     }
     const id = Buffer.from(JSON.stringify({ entry, alias, source: target.source })).toString("base64url");
-    const args = ' project run "' + alias + '" "' + name + '"';
+    const args = ' exec --from "' + alias + '" -- "' + name + '"';
     const setup = windows
       ? '@rem jr:' + id + '\r\n@setlocal DisableDelayedExpansion\r\n@set "JR_HOME=%~dp0.."\r\n@set "JR_INVOKED_AS=global-jr"\r\n'
       : '#!/bin/sh\n# jr:' + id + '\nexport JR_HOME="$(dirname "$0")/.."\nexport JR_INVOKED_AS=global-jr\n';
     const display = windows ? '@set "JR_CLI=' + name + '"\r\n' : "export JR_CLI=" + name + "\n";
-    const invoke = windows
+    const invoke = (args: string) => windows
       ? '@node "' + entry.replaceAll("%", "%%") + '"' + args + ' %*\r\n'
       : "exec node '" + entry.replaceAll("'", "'\\''") + "'" + args + ' "$@"\n';
-    return { file, body: setup + display + invoke, legacy: setup + invoke };
+    // 旧受管短命令可由 unlink 回收；不给旧参数增加一条运行路径。
+    const previous = invoke(' project run "' + alias + '" "' + name + '"');
+    return { file, body: setup + display + invoke(args), legacy: [setup + previous, setup + display + previous, setup + invoke(args)] };
   }
   const path = relative(bin, target.module);
   const body = windows
@@ -81,7 +89,7 @@ async function managedLink(name: string, target: Target) {
   if (!(await lstat(file).catch(absent))?.isFile()) return;
   // 旧版源码链接没有 JR_CLI。只认领完整匹配的正文，撤销失败也恢复原版本。
   const current = await readFile(file, "utf8");
-  if (current === body || current === legacy) return { file, body: current };
+  if (current === body || legacy?.includes(current)) return { file, body: current };
 }
 
 async function changeLinks(
@@ -145,7 +153,7 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
   if (author === await realpath(home()).catch(absent)) throw new Error("请把 JR_HOME 设在作者目录之外，避免覆盖项目锁");
   const file = join(author, "jr.yaml");
   if (!(await lstat(file).catch(absent))?.isFile()) throw new Error(dir + "：作者目录需要普通文件 jr.yaml");
-  const { doc, name } = await readProjectDefinition(file);
+  const { doc, name } = await readAll(file);
   if ("artifacts" in doc) throw new Error(file + "：请用 global-jr install <发行清单文件> 直接安装");
   projectName(name, file + " name");
   checkName(name, "plugins." + name);
@@ -202,7 +210,7 @@ type Operation = "install" | "add" | "use" | "update" | "remove" | "link" | "unl
 type Input = { target?: string; source?: string; latest?: boolean; frozenLockfile?: boolean };
 
 // 只按声明解析公开动作。发行依赖取待提交的锁；目录和包取实际的公开表（含多层转导）。
-async function checkAction(project: ProjectDefinition, action: string, pins?: Pins) {
+async function checkAction(project: FullManifest, action: string, pins?: Pins) {
   if (Object.hasOwn(project.actions, action)
     || Object.hasOwn(project.plugins, action) && !Object.hasOwn(project.refs, action)) return;
   for (const [alias, ref] of Object.entries(project.refs)) {
@@ -214,15 +222,15 @@ async function checkAction(project: ProjectDefinition, action: string, pins?: Pi
       if (key && Object.hasOwn(pin.exports.actions ?? {}, key)) return;
     } else {
       const source = await selectProject(project.file, alias, ref);
-      const dependency = await readProjectDefinition(source.file, source.doc);
+      const dependency = await readAll(source.file, source.doc);
       const key = member ?? dependency.defaultAction;
-      if (key && (await listProject(dependency)).some(item => item.kind === "action" && item.name === key)) return;
+      if (key && (await listEntries(dependency)).some(item => item.kind === "action" && item.name === key)) return;
     }
   }
   throw new Error(project.file + "：候选依赖未绑定动作 $" + action + "，请核对公开动作和 defaultAction");
 }
 
-async function checkConsumer(project: ProjectDefinition, pins: Pins, removed: string[], actions?: Set<string>) {
+async function checkConsumer(project: FullManifest, pins: Pins, removed: string[], actions?: Set<string>) {
   const required = new Set<string>();
   if (project.defaultAction) required.add(project.defaultAction);
   const entries = Object.keys(project.cli).length ? await candidateCommands(project, pins) : [];
@@ -240,8 +248,8 @@ async function checkConsumer(project: ProjectDefinition, pins: Pins, removed: st
 }
 
 // 安装只检查声明和入口文件，不 import 业务模块，也不执行作者的脚本。
-async function checkEntries(project: ProjectDefinition) {
-  const entries = await listProject(project);
+async function checkEntries(project: FullManifest) {
+  const entries = await listEntries(project);
   if (project.defaultCli && !entries.some(item => item.kind === "cli" && item.tree && item.name === project.defaultCli)) {
     throw new Error(project.file + " defaultCli：需要已导出的命令树 " + project.defaultCli);
   }
@@ -265,13 +273,13 @@ async function checkEntries(project: ProjectDefinition) {
   }
   for (const path of paths) {
     if (!await regularFile(path)) {
-      throw new Error(project.file + "：入口文件缺失 " + path + "，请检查作者目录并在其中运行 global-jr install --project .");
+      throw new Error(project.file + "：入口文件缺失 " + path + "，请检查作者目录并在其中运行 global-jr install --in .");
     }
   }
   return entries;
 }
 
-async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Commands, launcherEntry?: string) {
+async function liveEntries(project: FullManifest, pins: Pins, global?: Commands, launcherEntry?: string) {
   const tools = [];
   // 加载时私有动作和公开动作共用一张表；换版新增的默认动作也会占用别名本身。
   const actions = new Set(Object.keys(project.actions));
@@ -291,7 +299,7 @@ async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Comm
     if (!isPackageRef(ref) && (typeof ref !== "string" || !isAbsolute(address(project.file, ref)))) continue;
     const source = await findProjectSource(project.file, alias, ref);
     if (!source) continue;
-    const dependency = await readProjectDefinition(source.file, source.doc);
+    const dependency = await readAll(source.file, source.doc);
     const entries = await checkEntries(dependency);
     const names = entries.filter(item => item.kind === "cli").map(item => item.name);
     if (global) {
@@ -311,7 +319,7 @@ async function liveEntries(project: ProjectDefinition, pins: Pins, global?: Comm
 async function manageLink(command: "link" | "unlink", target?: string, launcherEntry?: string) {
   const manifest = globalManifest();
   if (!target || !await regularFile(manifest)) throw new Error(command + " 需要本机公开命令名");
-  const project = await readProjectDefinition(manifest);
+  const project = await readAll(manifest);
   const pins = await declaredPins(project);
   const before = command === "unlink" ? await previousCommands(project.file, pins, project.refs) : commands(pins);
   if (command === "link") await liveEntries(project, pins, before, launcherEntry);
@@ -559,7 +567,7 @@ export async function manageProject(
       checkDependencies ??= lockedDependencies(file, old);
       await checkDependencies(resolved);
     }
-    projects.push(await materialize(resolved, { install: true }, checks));
+    projects.push(await materialize(resolved, { validate: validateRelease }, checks));
     plugins[alias] = pin;
     const previousVersion = current?.version;
     releases.push({

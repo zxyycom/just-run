@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { TriggerRecord, TriggerRule } from "@just-run/execution/triggers";
 import { asJson, digest } from "@just-run/contracts/bindings";
-import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { object, type Json, type Quotas } from "@just-run/contracts";
 
 type When =
@@ -111,13 +111,13 @@ export async function readRules(file: string, selections: unknown, limits: Quota
   if (selections === undefined) return rules;
   if (!object(selections)) throw new Error(file + " triggers：需要具名规则表");
   const base = await realpath(dirname(file));
-  const projects = new Map<string, ProjectDefinition>();
+  const projects = new Map<string, FullManifest>();
   for (const [id, spec] of Object.entries(selections)) {
     const at = file + " triggers." + name(id, "triggers");
     fields(spec, at, "project", "rule", "actions", "source");
     const project = await realpath(resolve(base, name(spec.project, at + ".project")));
     const selected = name(spec.rule, at + ".rule");
-    const definition = projects.get(project) ?? await readProjectDefinition(project);
+    const definition = projects.get(project) ?? await readAll(project);
     projects.set(project, definition);
     const exports = definition.doc.exports;
     const table = object(exports) && exports.triggers;

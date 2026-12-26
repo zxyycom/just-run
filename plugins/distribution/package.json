@@ -1,0 +1,16 @@
+{
+  "name": "@just-run/distribution",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./artifact.ts"
+  },
+  "dependencies": {
+    "@just-run/build": "link:../build",
+    "@just-run/cli": "link:../cli",
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/declarations": "link:../declarations",
+    "@just-run/delivery": "link:../delivery",
+    "@just-run/local": "link:../local"
+  }
+}

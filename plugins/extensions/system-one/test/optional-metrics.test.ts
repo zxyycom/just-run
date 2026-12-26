@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadProject } from "../../../project/loader.ts";
+import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import { commands } from "./cli.ts";
@@ -27,7 +27,7 @@ test("未安装 Metrics 仍能检查和发送；按需写库失败只提示，�
   assert.equal((await query("metrics")).enabled, true);
   assert.equal(loads, 0);
 
-  const { registry } = await loadProject(join(root, "examples/offline/jr.yaml"));
+  const { registry } = await loadActions(join(root, "examples/offline/jr.yaml"));
   const send = t.mock.fn(() => ({ answers: { arrived: { type: "boolean", probability: 1 } } }));
   registry.set("send", { version: "local", plugin: { default: send } });
   const input = { ...await query("examples", "boolean"), via: { $send: {} } };

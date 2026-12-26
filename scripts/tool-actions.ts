@@ -5,20 +5,21 @@ import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { compile } from "@just-run/build/compile";
 import { actionMetadata, builderRuntime, type ResourceMap } from "@just-run/build";
-import { entryInfo, moduleParts } from "@just-run/project/config";
-import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
+import { entryInfo } from "@just-run/sources/metadata";
+import { moduleParts } from "@just-run/contracts";
+import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {
   "plugins/declarations": ["describe", "entry", "documentation", "references"],
-  "plugins/build": ["build", "version", "publish", "checksums", "imports"],
+  "plugins/distribution": ["build", "version", "publish", "checksums", "imports"],
   "plugins/manager": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
-    "projectList", "projectInfo", "inspect", "pluginList", "pluginInfo"],
+    "deps", "show", "inspect"],
 };
 const shared = "plugins/tool-actions.mjs";
 
-export function actionModule(project: ProjectDefinition, name: string) {
+export function actionModule(project: FullManifest, name: string) {
   const source = project.actions[name];
   const spec = object(source) ? source.module : source;
   const at = project.file + " exports.actions." + name;
@@ -35,7 +36,7 @@ export async function toolActions(version: string, installed: (dir: string) => s
   let sequence = 0;
   for (const [dir, names] of Object.entries(providers)) {
     const destination = installed(dir);
-    const project = await readProjectDefinition(join(repository, dir, "jr.yaml"));
+    const project = await readAll(join(repository, dir, "jr.yaml"));
     // 没有单独描述或示例的动作仍沿用提供方的公开说明。
     const { description, example, examples } = entryInfo({}, project.doc, project.file);
     const actions: Record<string, unknown> = {};

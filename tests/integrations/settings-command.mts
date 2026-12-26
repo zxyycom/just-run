@@ -1,4 +1,4 @@
-import { createSettings } from "@just-run/settings";
+import { createSettings } from "@just-run/settings-requests";
 
 export default async function readSettings() {
   const settings = createSettings({ id: "fixture", fields: { quality: 81, format: "png" } });

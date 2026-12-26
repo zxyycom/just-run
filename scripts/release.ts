@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { absent, checkDirectory } from "@just-run/paths";
 import { authorCommand } from "@just-run/build/author";
-import { exactVersion } from "@just-run/project/release";
+import { exactVersion } from "@just-run/sources/release";
 import { isStringArray, object, type Context, type Json } from "@just-run/contracts";
 
 const usage = "用法：bun run release <新输出目录> [vX.Y.Z] | --check-version | --set-version <X.Y.Z>";

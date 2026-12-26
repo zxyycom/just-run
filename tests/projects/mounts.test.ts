@@ -4,8 +4,9 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { join } from "node:path";
 import { commandTargets } from "../../plugins/cli/tree.ts";
-import { inspectProject } from "../../plugins/project/manifest.ts";
-import { listProject, runStructuredCommand } from "../../plugins/project/loader.ts";
+import { inspectManifest } from "../../plugins/declarations/manifest.ts";
+import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { runStructuredCommand } from "../../plugins/local/command.ts";
 import { helpExamples } from "../support/help.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -71,7 +72,7 @@ exports:
 `);
   await put("tools/local.mjs", 'export default ({ target }) => "tools:" + target;');
 
-  const [entry] = await listProject(file);
+  const [entry] = await listEntries(file);
   assert(entry.kind === "cli" && entry.tree);
   const run = (...args: string[]) => output(entry, args);
   return { dir, put, file, entry, run };
@@ -80,7 +81,7 @@ exports:
 test("静态查看保留跨项目挂载，不要求依赖和模块已经存在", async (t) => {
   const { put } = await projectWorkspace(t);
   const file = await put("jr.yaml", root);
-  assert.deepEqual(await inspectProject(file), root);
+  assert.deepEqual(await inspectManifest(file), root);
 });
 
 test("整组和改名挂载用实际路径显示帮助与别名示例，不加载业务模块", async (t) => {
@@ -99,7 +100,7 @@ test("整组和改名挂载用实际路径显示帮助与别名示例，不加�
   const reader = await put("reader.yaml", {
     plugins: { lib: "./pkg/jr.yaml" }, exports: { cli: { browse: "lib#cli/book" } },
   });
-  const [book] = await listProject(reader);
+  const [book] = await listEntries(reader);
   assert(book?.kind === "cli" && book.tree);
   assert.equal(book.name, "browse");
   const bookHelp = await output(book, ["--help"], "jr browse");
@@ -142,7 +143,7 @@ test("本地增补命令仍能调用合并前的挂载和私有动作", async (t
   await put("jr.yaml", { ...root, exports: { cli: { kit: {
     $merge: [{ commands: { $merge: ["pkg#cli", "tools#cli"] } }, { commands: { extra: "pkg#cli/book" } }],
   } } } });
-  const [kit] = await listProject(file);
+  const [kit] = await listEntries(file);
   assert(kit.kind === "cli" && kit.tree);
   assert.equal(await output(kit, ["install"]), "pkg:all");
   assert.equal(await output(kit, ["extra", "count", "abc"]), "3\n");
@@ -152,7 +153,7 @@ test("拒绝冲突、缺失引用与循环挂载，单独改名的合法引用�
   const { file, put } = await mounted(t);
   async function reject(commands: unknown, reason: RegExp) {
     await put("jr.yaml", { ...root, exports: { cli: { jr: { commands } } } });
-    await assert.rejects(listProject(file), reason);
+    await assert.rejects(listEntries(file), reason);
   }
   await reject({ $merge: ["pkg#cli", { install: "$other" }] }, /冲突.*install/);
   await reject({ absent: "pkg#cli/missing" }, /找不到命令.*pkg#cli\/missing/);
@@ -160,7 +161,7 @@ test("拒绝冲突、缺失引用与循环挂载，单独改名的合法引用�
   await reject({ $merge: ["unknown#cli"] }, /未声明项目依赖.*unknown/);
   await reject({ invalid: { call: "" } }, /call 需要调用目标/);
   await put("jr.yaml", { ...root, exports: { cli: { alias: "pkg#cli/install" } } });
-  const [direct] = await listProject(file);
+  const [direct] = await listEntries(file);
   assert(direct.kind === "cli" && direct.tree);
   assert.match(await output(direct, ["--help"]), /试用 alias file/);
   await put("pkg/jr.yaml", "plugins: {back: ../jr.yaml}\nexports: {cli: {loop: {commands: {go: back#cli/jr}}}}");
@@ -185,7 +186,7 @@ exports:
         heading: book#/defs/titles
 `);
   async function verifyTitles(manifest: string, name: string, paths: string[][]) {
-    const cli = (await listProject(manifest)).find(item => item.kind === "cli" && item.name === name);
+    const cli = (await listEntries(manifest)).find(item => item.kind === "cli" && item.name === name);
     assert(cli?.kind === "cli" && cli.tree);
     const invocation = "jr " + name;
     for (const path of paths) {

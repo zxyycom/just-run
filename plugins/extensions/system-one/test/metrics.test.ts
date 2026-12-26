@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { expand } from "../../../dsl/request.ts";
 import type { Json } from "../../../contracts/model.ts";
-import { loadProject } from "../../../project/loader.ts";
+import { loadActions } from "../../../local/requests.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import decide, { type Attempt } from "../src/action.ts";
 import { examples, singleExample } from "../src/discovery.ts";
@@ -39,7 +39,7 @@ test("查询、预检和显式停记都不创建数据库", async t => {
   assert.equal(existsSync(database), false);
   process.env.SYSTEM_ONE_METRICS_DISABLED = "1";
   assert.equal((await query("metrics")).enabled, false);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $offline: {} } } } }, registry);
   await createRuntime(registry).run(task, "disabled");
   assert.equal(existsSync(database), false);
@@ -52,7 +52,7 @@ test("相对统计路径不启用本机写库，不阻断发送或显式观察",
   const { query } = await commands(manifest, "system-one");
   assert.deepEqual(await query("metrics"), { database, table: "system_one_requests", enabled: false });
 
-  const { registry } = await loadProject(manifest);
+  const { registry } = await loadActions(manifest);
   const answers = { arrived: { type: "boolean", probability: 1 } };
   const send = t.mock.fn(() => ({ answers }));
   const observe = t.mock.fn(() => null);
@@ -85,7 +85,7 @@ test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区
     questions: { "sensitive-id": { boolean: "sensitive-question" } },
   }));
   const result = await query("run", file);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   registry.set("deny", { version: "local", plugin: { default: () => ({ answers: { arrived: { type: "refusal" } } }) } });
   const task = expand({ run: { "$system-one": { ...examples.boolean, via: { $deny: {} } } } }, registry);
   await createRuntime(registry).run(task, "refusal");
@@ -105,7 +105,7 @@ test("CLI 与 JR 动作共用一张统计表，不覆盖其他表；零费用区
 
 test("JR 显式观察替代本机写库；预检和停记均不触发，统计故障不改成功或失败", async t => {
   const { dir } = await offline(t);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const attempts: Json[] = [];
   const warn = t.mock.method(console, "error", () => {});
   const send = t.mock.fn((): object => { throw new Error("channel-failed"); });
@@ -150,7 +150,7 @@ test("区分通道与解码失败；统计库不能写时不改变模型结果�
   const { dir } = await offline(t);
   const database = join(dir, "metrics.sqlite");
   createSharedDatabase(database);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const answers = { arrived: { type: "boolean", probability: 1 } };
   const send = t.mock.fn((): object => ({ answers }));
   send.mock.mockImplementationOnce(() => { throw new Error("sensitive-error"); });

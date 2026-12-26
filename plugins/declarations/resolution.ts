@@ -1,15 +1,16 @@
 import { realpath } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { checkName, object, text, type MissingOptionalPackage } from "@just-run/contracts";
+import { resolve } from "node:path";
+import { type MissingOptionalPackage, type Json } from "@just-run/contracts";
 import { OptionalPackageMissing } from "@just-run/contracts/bindings";
-import { bindingOptions, entryInfo } from "./config.ts";
-import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
-import { isPackageRef, type ProjectRef } from "./references.ts";
-import { checkRuntime } from "./release.ts";
-import { findProjectSource } from "./source.ts";
+import { parseAction } from "@just-run/actions/read";
+import { entryInfo } from "@just-run/sources/metadata";
+import { readActions, type ActionSource, type CommandSource } from "./manifest.ts";
+import { isPackageRef, type ProjectRef } from "@just-run/sources/references";
+import { checkRuntime } from "@just-run/sources/release";
+import { findProjectSource } from "@just-run/sources/resolve";
 
 export type Options = { version?: string; target?: string };
-export type ProjectSource = string | ProjectDefinition;
+export type ActionInput = string | ActionSource;
 
 // 一轮查找只共享已完成的子图。另一条路径的祖先可能藏在子图内部，
 // 命中时先排除这种交集；有交集则沿原路径重走，保留实际判环位置和诊断。
@@ -46,16 +47,27 @@ export function once<T>(cache: Map<string, Promise<T>>, name: string, load: () =
   return pending;
 }
 
-async function readDependency(file: string, name: string, ref: ProjectRef, version?: string) {
-  const source = await findProjectSource(file, name, ref, version);
-  if (!source) return undefined;
-  return { source, definition: await readProjectDefinition(source.file, source.doc) };
+type Source = ActionSource | CommandSource;
+type Reader<T extends Source> = (file: string, raw?: Json) => Promise<T>;
+
+type Selections = Map<string, ReturnType<typeof findProjectSource>>;
+
+async function readDependency<T extends Source>(read: Reader<T>, selected: ReturnType<typeof findProjectSource>) {
+  const source = await selected;
+  if (source) return { source, definition: await read(source.file, source.doc) };
 }
 
-export type Scope = { dependencies: Map<string, ReturnType<typeof readDependency>> };
+// 每轮查询由调用方选择读取范围，递归时沿用同一读取器；只在本轮合并选源。
+export type Scope<T extends Source = ActionSource> = {
+  read: Reader<T>; selections?: Selections; dependencies: Map<string, ReturnType<typeof readDependency<T>>>;
+};
 
-export function scopedDependency(scope: Scope, file: string, alias: string, ref: ProjectRef, version?: string) {
-  return once(scope.dependencies, JSON.stringify([file, alias, version]), () => readDependency(file, alias, ref, version));
+export function scopedDependency<T extends Source>(scope: Scope<T>, file: string, alias: string, ref: ProjectRef, version?: string) {
+  const key = JSON.stringify([file, alias, version]);
+  return once(scope.dependencies, key, () => {
+    const select = () => findProjectSource(file, alias, ref, version);
+    return readDependency(scope.read, scope.selections ? once(scope.selections, key, select) : select());
+  });
 }
 
 function selectVersion(projects: string[], file: string, selection: string) {
@@ -69,15 +81,15 @@ function selectVersion(projects: string[], file: string, selection: string) {
 }
 
 // 每次跨项目都要按来路判环，显式选版则只作用于当前层。
-export async function openProject(
-  source: ProjectSource, parents: string[], walk: Traversal, scope: Scope, version?: string,
+export async function openScope<T extends Source>(
+  source: string | T, parents: string[], walk: Traversal, scope: Scope<T>, version?: string,
 ) {
   const file = typeof source === "string" ? resolve(source) : source.file;
   const identity = await realpath(file);
   walk.files?.add(identity);
   const chain = [...parents, identity];
   if (parents.includes(identity)) throw new Error("项目循环依赖：" + chain.join(" -> "));
-  const definition = typeof source === "string" ? await readProjectDefinition(file) : source;
+  const definition = typeof source === "string" ? await scope.read(file) : source;
   checkRuntime(definition.doc.runtime, file);
   const { refs } = definition;
   const selection = version === undefined ? undefined : selectVersion(Object.keys(refs), file, version);
@@ -98,7 +110,7 @@ export async function openProject(
   return { definition, identity, parents, chain, version, versionAlias: selection?.alias, dependency, missing, walk, scope };
 }
 
-export type Project = Awaited<ReturnType<typeof openProject>>;
+export type Opened<T extends Source = ActionSource> = Awaited<ReturnType<typeof openScope<T>>>;
 
 // 名字本身也可以含点。检查每个实际声明的候选，不能只取最长前缀。
 export function* candidates(table: object, name: string) {
@@ -109,19 +121,10 @@ export function* candidates(table: object, name: string) {
   if (Object.hasOwn(table, name)) yield name;
 }
 
-export async function actionDeclaration(project: Project, name: string, group: "plugins" | "exports.actions") {
+export async function actionDeclaration(project: Opened, name: string, group: "plugins" | "exports.actions") {
   const { definition: owner } = project;
-  const { file, doc, limits, version } = owner;
-  const at = file + " " + group + "." + name;
-  if (group !== "plugins") checkName(name, at);
-  const value = (group === "plugins" ? owner.plugins : owner.actions)[name];
-  const spec = typeof value === "string" ? { module: value } : value;
-  if (!object(spec)) throw new Error(at + "：需要模块或入口声明");
-  const info = entryInfo(spec, doc, at);
-  if (spec.hosted !== undefined && typeof spec.hosted !== "boolean") throw new Error(at + ".hosted：需要布尔值");
-  if ("native" in spec && "module" in spec) throw new Error(at + "：native 与 module 不能并用");
-  const module = "native" in spec ? undefined : text(spec.module, at + ".module");
-  const settings = await bindingOptions(spec, dirname(file), at, limits, version);
+  const { spec, module, options: settings, at } = parseAction(owner, name, group);
+  const info = entryInfo(spec, owner.doc, at);
   return { project, name, at, group, spec, module, settings, info };
 }
 
@@ -129,10 +132,10 @@ export async function actionDeclaration(project: Project, name: string, group: "
 // 不是从提供方继续查找私有绑定的路径。先判重，再读取所选契约，最后才可能导入实现。
 type Candidate =
   | { local: true }
-  | { provider: ProjectDefinition; name: string; asDefault: boolean }
+  | { provider: ActionSource; name: string; asDefault: boolean }
   | { unavailable: MissingOptionalPackage; error: OptionalPackageMissing };
 
-async function privateAction(project: Project, target: string) {
+async function privateAction(project: Opened, target: string) {
   const { definition: owner } = project;
   let match: Candidate | undefined;
   for (const alias of candidates(owner.plugins, target)) {
@@ -158,20 +161,47 @@ async function privateAction(project: Project, target: string) {
   return match;
 }
 
-export async function publicAction(project: Project, name: string) {
+export async function publicAction(project: Opened, name: string) {
   if (await privateAction(project, name)) throw new Error(project.definition.file + "：最终名称冲突 " + name);
   return actionDeclaration(project, name, "exports.actions");
 }
 
 export type Action = Awaited<ReturnType<typeof actionDeclaration>>;
-export type Match = (Action & { asDefault?: boolean }) | ReturnType<Project["missing"]>;
+export type Match = (Action & { asDefault?: boolean }) | ReturnType<Opened["missing"]>;
 
-export async function findAction(project: Project, name: string, publicOnly = false): Promise<Match | undefined> {
+export async function findAction(project: Opened, name: string, publicOnly = false): Promise<Match | undefined> {
   if (Object.hasOwn(project.definition.actions, name)) return publicAction(project, name);
   if (publicOnly) return;
   const match = await privateAction(project, name);
   if (!match || "unavailable" in match) return match;
   if ("local" in match) return actionDeclaration(project, name, "plugins");
-  const child = await openProject(match.provider, project.chain, project.walk, project.scope);
+  const child = await openScope(match.provider, project.chain, project.walk, project.scope);
   return { ...await publicAction(child, match.name), asDefault: match.asDefault };
+}
+
+export async function selectAction(
+  owner: ActionSource, target: string, { consumer, version }: { consumer?: string; version?: string } = {},
+) {
+  const parents = consumer ? [await realpath(consumer)] : [];
+  const project = await openScope(owner, parents, {}, { read: readActions, dependencies: new Map() }, version);
+  const selected = await findAction(project, target, !!consumer);
+  if (!selected) throw new Error(owner.file + "：未找到" + (consumer ? "公开" : "") + "动作 " + target);
+  if ("unavailable" in selected) throw selected.error;
+  const { name, at, module, settings } = selected;
+  return { owner: selected.project.definition, name, at, module, settings };
+}
+
+// 公开动作保留作用域和冲突检查；不读取命令树或导入实现。
+export async function actionEntries(source: ActionInput, version?: string, target?: string, selections?: Selections) {
+  const scope: Scope = { read: readActions, selections, dependencies: new Map() };
+  const opened = await openScope(source, [], {}, scope, version);
+  if (target === undefined && opened.versionAlias) await opened.dependency(opened.versionAlias);
+  const { actions, name: project, defaultAction } = opened.definition;
+  const entries = [];
+  const names = target === undefined ? Object.keys(actions) : Object.hasOwn(actions, target) ? [target] : [];
+  for (const name of names) {
+    const { info, settings } = await publicAction(opened, name);
+    entries.push({ name, declaredName: name, project, defaultAction, ...info, ...settings, kind: "action" as const });
+  }
+  return entries;
 }

@@ -8,19 +8,22 @@ importers:
 
   .:
     dependencies:
-      '@just-run/cli':
-        specifier: link:../cli
-        version: link:../cli
+      '@just-run/actions':
+        specifier: link:../actions
+        version: link:../actions
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
       '@just-run/dsl':
         specifier: link:../dsl
         version: link:../dsl
-      '@just-run/project':
-        specifier: link:../project
-        version: link:../project
+      '@just-run/sources':
+        specifier: link:../sources
+        version: link:../sources
     devDependencies:
+      '@just-run/cli':
+        specifier: link:../cli
+        version: link:../cli
       '@just-run/settings':
         specifier: link:../settings
         version: link:../settings

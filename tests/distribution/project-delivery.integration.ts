@@ -118,7 +118,7 @@ await writeFile(join(author, "pnpm-lock.yaml"), lockText);
 
 async function pack(out: string) {
   await exec(process.execPath, [join(dist, "just-run.min.mjs"), "bundle", out, "--jr", dist,
-    "--project", author, "--config", "service.yaml"], { cwd: base, env: packEnv, timeout: 90000 });
+    "--in", author, "--config", "service.yaml"], { cwd: base, env: packEnv, timeout: 90000 });
 }
 
 type Receiver = Awaited<ReturnType<typeof receiver>>;
@@ -204,7 +204,7 @@ const removedArchive = join(removedSource, "used.mjs");
 await rename(archive, removedArchive);
 await rename(installA, a.root);
 async function checkProject(site: Receiver, version: string) {
-  const [{ result }] = JSON.parse(await start(site, "jr", "run", "--project", ".", probe));
+  const [{ result }] = JSON.parse(await start(site, "jr", "run", "--in", ".", probe));
   assert.equal(result.implementation, version);
   assert.equal(result.digest, wordDigest);
   assert(result.yaml.startsWith(pathToFileURL(join(site.root, "project/node_modules") + "/").href), result.yaml);

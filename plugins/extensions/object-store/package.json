@@ -9,7 +9,7 @@
     "aws4fetch": "1.0.20",
     "magic-bytes.js": "1.14.2",
     "yaml": "2.8.2",
-    "@just-run/settings": "0.3.0"
+    "@just-run/settings-requests": "0.3.0"
   },
   "files": [
     "jr.yaml",

@@ -6,10 +6,10 @@ import { mkdir, readFile, rename, symlink, unlink, writeFile } from "node:fs/pro
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { discover, queryEntries } from "../../plugins/manager/discovery.ts";
+import { discover, queryDependencies } from "../../plugins/manager/discovery.ts";
 import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/project/source.ts";
-import { loadProject } from "../../plugins/project/loader.ts";
+import { selectProject } from "../../plugins/sources/source.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { sourceLauncher } from "../support/launcher.ts";
@@ -58,7 +58,7 @@ async function releaseFeed(t: TestContext) {
 }
 
 async function check(file: string, expected: number, alias = "marker.") {
-  const { registry } = await loadProject(file);
+  const { registry } = await loadActions(file);
   for (const key of ["mark", "version"]) assert.equal(registry.get(alias + key)?.version, expected + ".0.0", key);
   const tasks = expand({ tasks: [
     { id: "named", run: { ["$" + alias + "mark"]: "hello" } },
@@ -101,7 +101,7 @@ test("两项目独立选版；旧版缺件不得改用新版，发行清单离�
   const a = await consumer("A", source);
   const b = await consumer("B", source);
   await publish(1);
-  await assert.rejects(selectProject(a, "marker", source), /global-jr install --project/);
+  await assert.rejects(selectProject(a, "marker", source), /global-jr install --in/);
   await assert.rejects(manageProject("install", { source: "local" }, a), /--source/);
   for (const file of [a, b]) await manageProject("install", {}, file);
   await check(b, 1);
@@ -118,9 +118,9 @@ test("两项目独立选版；旧版缺件不得改用新版，发行清单离�
   await manageProject("use", { target: manifest });
   assert(!existsSync(launcher("stamp")));
   assert.equal(await readFile(lock, "utf8"), before);
-  await assert.rejects(selectProject(a, "marker", source, "3.0.0"), /global-jr install marker@3\.0\.0 --project/);
+  await assert.rejects(selectProject(a, "marker", source, "3.0.0"), /global-jr install marker@3\.0\.0 --in/);
   await unlink(join(dirname(first), "mark.mjs"));
-  await assert.rejects(selectProject(a, "marker", source), /1\.0\.0.*feed.*global-jr install --project/);
+  await assert.rejects(selectProject(a, "marker", source), /1\.0\.0.*feed.*global-jr install --in/);
   await unlink(manifest);
   await unlink(join(dirname(manifest), "1.0.0", "mark.mjs"));
   await manageProject("install", {}, a);
@@ -146,9 +146,9 @@ test("按别名临时选版时脚本和动作来自同一发行版，本地公�
     return JSON.parse(stdout);
   }
   const version = ["--version", "2.0.0"];
-  assert.deepEqual(await run("global-jr", "project", "run", "--project", ".", ...version, "marker", "stamp", "two words"),
+  assert.deepEqual(await run("global-jr", "exec", "--in", ".", ...version, "--from", "marker", "--", "stamp", "two words"),
     [2, "two words"]);
-  const info = (...args: string[]) => run("global-jr", "plugin", "info", "mark", "--alias", "marker", "--project", ".", ...args);
+  const info = (...args: string[]) => run("global-jr", "show", "mark", "--from", "marker", "--in", ".", ...args);
   assert.partialDeepStrictEqual(await info(...version), {
     name: "marker.mark", kind: "action", project: "stamp", version: "2.0.0", schema: action.schema,
   });
@@ -194,7 +194,7 @@ test("启动器保留带空格参数，只跟随所属项目更新；解除链�
   await linked(3);
   await manageProject("unlink", { target: "stamp" });
   assert(!existsSync(link));
-  const projects = await queryEntries("project", {});
+  const projects = await queryDependencies({});
   assert(Array.isArray(projects));
   assert.deepEqual(new Set(projects.map(({ name, version, description }) => [name, version, description])), new Set([
     ["stamp", "3.0.0", "标记版本"], ["other", "2.0.0", "相同内容的独立项目"],
@@ -273,5 +273,5 @@ test("HTTPS 更新：优先当前平台，中断、平台不匹配或摘要错�
   const { file: selected } = await selectProject(remote, "marker", url);
   await check(remote, 2);
   await check(selected, 1, "inner.");
-  assert(!(await loadProject(remote)).registry.has("marker.inner.mark"));
+  assert(!(await loadActions(remote)).registry.has("marker.inner.mark"));
 });

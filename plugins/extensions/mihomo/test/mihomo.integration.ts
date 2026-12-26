@@ -35,14 +35,14 @@ await writeFile(at("app/package.json"), '{"private":true,"name":"threshold","ver
 await writeFile(at("app/jr.yaml"), "plugins: {monitor: {package: '@just-run/mihomo'}}");
 await writeFile(at("app/summary.yaml"), "run: {$monitor.mihomoSummary: {}}");
 await writeFile(at("app/invalid.yaml"), "run: {$monitor.mihomoSummary: {address: FixtureInput}}");
-node(app, [cli, "add", archive, "--project", "."]);
+node(app, [cli, "add", archive, "--in", "."]);
 for (const file of ["mihomo-fixture.ts", "mihomo-offline.mjs"]) {
   await copyFile(join(import.meta.dirname, file), at(file));
 }
 function invoke(mode: string, ...args: string[]): unknown {
   return JSON.parse(node(app, ["--import", "../mihomo-offline.mjs", cli, ...args], mode));
 }
-const info = invoke("none", "plugin", "info", "mihomoSummary", "--kind", "action", "--alias", "monitor", "--project", ".");
+const info = invoke("none", "show", "mihomoSummary", "--kind", "action", "--from", "monitor", "--in", ".");
 assert(object(info));
 assert.partialDeepStrictEqual(info, {
   kind: "action", name: "monitor.mihomoSummary", alias: "monitor", readOnly: true, version: pkg.version,

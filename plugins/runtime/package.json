@@ -9,10 +9,11 @@
   "exports": {
     ".": "./runtime.ts",
     "./runtime": "./runtime.ts",
+    "./local": "./local.ts",
     "./lifecycle": "./lifecycle.ts",
     "./data": "./data.ts",
     "./handoff": "./handoff.ts",
-    "./project": "./project.ts",
+    "./actions": "./actions.ts",
     "./service": "./service.ts"
   },
   "files": [
@@ -25,9 +26,11 @@
   ],
   "dependencies": {
     "@just-run/contracts": "link:../contracts",
+    "@just-run/execution": "link:../execution"
+  },
+  "optionalDependencies": {
     "@just-run/events": "link:../events",
-    "@just-run/execution": "link:../execution",
-    "@just-run/project": "link:../project",
+    "@just-run/local": "link:../local",
     "@just-run/service": "link:../service",
     "@just-run/time": "link:../time"
   }

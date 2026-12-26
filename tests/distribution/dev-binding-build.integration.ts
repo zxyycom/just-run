@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifact } from "../../plugins/build/artifact.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
-import { readDocument } from "../../plugins/project/config.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-dev-build-"));
@@ -19,7 +19,7 @@ async function unpack(file: string) {
   const folder = at(file + "-unpacked");
   await mkdir(folder);
   execFileSync("tar", ["-xzf", at(file), "-C", folder]);
-  return readProjectDefinition(join(folder, "package", "jr.yaml"));
+  return readAll(join(folder, "package", "jr.yaml"));
 }
 await mkdir(project);
 const manifest = `name: dev-fixture

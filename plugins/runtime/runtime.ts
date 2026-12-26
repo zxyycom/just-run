@@ -1,24 +1,15 @@
-import { schema } from "@just-run/contracts/schema";
-import { asJson, checkPlugin, checkSchemas, readBindingOptions } from "@just-run/contracts/bindings";
-import {
-  checkName, object, type Binding, type Context, type Dispatch, type Json, type LocalRuntime,
-  type Plugin, type Quotas,
-} from "@just-run/contracts";
-import { createScheduler } from "@just-run/execution/host";
-import { localRuntime } from "@just-run/execution/local";
-export type { LocalRuntime, Runtime } from "@just-run/contracts";
+import type { Dispatch, LocalRuntime, Quotas } from "@just-run/contracts";
+import { createLocalScheduler, localRuntime } from "@just-run/execution/local";
+import { bindPlugins, type Actions } from "./bindings.ts";
+import optional from "./optional.cts";
 
-export type { Context, Json, Quotas };
-export { createDepthGuard } from "@just-run/execution/depth";
-export { createEvents } from "@just-run/events";
-export { scheduleTime } from "@just-run/time";
-export type { TriggerClock, TriggerRecord } from "@just-run/execution/triggers";
+export { createDepthGuard, type Action, type Context, type Json, type LocalRuntime, type Quotas, type Runtime } from "./local.ts";
+export type { TriggerClock, TriggerRecord } from "@just-run/time/triggers";
 
-export interface Action extends Pick<Binding, "schema" | "resultSchema" | "readOnly" | "uses" | "slots" | "callbacks">,
-  Omit<Plugin, "default"> {
-  version?: string;
-  default(input: Json, context: Context): unknown;
-}
+export const createEvents: typeof import("@just-run/events/triggers").createEvents =
+  (...args) => optional.events().createEvents(...args);
+export const scheduleTime: typeof import("@just-run/time/triggers").scheduleTime =
+  (...args) => optional.time().scheduleTime(...args);
 
 /** 同一对象才竞争额度；关闭一个使用方不关闭资源池。 */
 export interface Resources {
@@ -28,50 +19,25 @@ export interface Resources {
   /** @internal 只用初始表核对声明的名字，准入时以调度器当前容量为准。 */
   readonly initialLimits: Readonly<Quotas>;
   /** @internal 同包各入口独立打包，直接传递能力，不按类或模块身份查表。 */
-  readonly scheduler: Dispatch & Pick<ReturnType<typeof createScheduler>, "hold">;
+  readonly scheduler: Dispatch & Pick<ReturnType<typeof createLocalScheduler>, "hold">;
 }
 
 export function createResources(limits: Quotas): Resources {
-  const scheduler = createScheduler(limits);
+  const scheduler = createLocalScheduler(limits);
   const { usage, available, setLimit } = scheduler;
   return Object.freeze({ scheduler, initialLimits: Object.freeze(available()), usage, available, setLimit });
 }
 
-type Options = { plugins: Record<string, Action | Action["default"]> } & (
+type Options = { plugins: Actions } & (
   | { limits?: Quotas; resources?: never }
   | { resources: Resources; limits?: never }
 );
 
-function binding(name: string, entry: Action | Action["default"], limits?: Quotas): Binding {
-  const at = "plugins." + name;
-  checkName(name, at);
-  if (typeof entry === "function") return { version: "local", plugin: { default: entry } };
-  checkPlugin(entry, at);
-  const { default: run, key, resume, cancel, ...options } = entry;
-  for (const field of Object.keys(options)) {
-    if (!["version", "schema", "resultSchema", "readOnly", "uses", "slots", "callbacks"].includes(field)) {
-      throw new Error(at + "：不支持字段 " + field);
-    }
-  }
-  const settings = readBindingOptions(options, {
-    at, limits,
-    readSchema(value, location) {
-      return value === undefined ? undefined : schema(asJson(value, location), location);
-    },
-  });
-  checkSchemas(settings, at);
-  return { ...settings, plugin: { default: run, key, resume, cancel } };
-}
-
 export function createRuntime({ plugins, limits, resources }: Options): LocalRuntime {
-  const names = object(plugins) ? Object.keys(plugins) : [];
-  if (!names.length) throw new Error("plugins 需要至少一个具名动作");
   if (resources !== undefined && limits !== undefined) throw new Error("resources 和 limits 不能同时指定");
   if (resources !== undefined && typeof resources?.scheduler?.execute !== "function") {
     throw new TypeError("resources 需要 createResources 返回的对象");
   }
-  const declared = resources?.initialLimits ?? limits;
-  const registry = new Map<string, Binding>();
-  for (const name of names) registry.set(name, binding(name, plugins[name], declared));
+  const registry = bindPlugins(plugins, resources?.initialLimits ?? limits);
   return localRuntime({ registry, limits, scheduler: resources?.scheduler });
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { loadProject, loadProjectRequest } from "../../plugins/project/loader.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
+import { loadActions, prepareLocalRequest } from "../../plugins/local/requests.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";
@@ -28,7 +28,7 @@ export const write = () => ++writes;
   await put("simple.yaml", "run: {$work: {}}");
   await put("limited.yaml", "schedule: {limits: {slots: 1}}\nrun: {$work: {}}");
   await put("wrapped.yaml", "run: {$write: {}}");
-  return loadProject(manifest);
+  return loadActions(manifest);
 }
 
 test("组合内的 uses 由父调度器分配，沿用批内上限", async t => {
@@ -80,7 +80,7 @@ export const other = () => 42;`);
 test("不同组合位置和直接调用共享同一实例的显式键，别名之间隔离", async t => {
   const put = await keyedProject(t);
   const app = await put("app.yaml", "plugins: {left: ./lib.yaml, right: ./lib.yaml}");
-  const { registry } = await loadProject(app);
+  const { registry } = await loadActions(app);
   const tasks = expand({ tasks: [
     { id: "a", run: { "$left.via": {} } },
     { id: "b", run: { "$left.via": {} } },
@@ -97,8 +97,8 @@ test("定向加载同一请求时保留声明处、默认别名和具名调用�
   const put = await keyedProject(t);
   const app = await put("aliases.yaml", "plugins: {left: ./lib.yaml, right: ./lib.yaml, other: ./other.yaml}");
   await put("other.yaml", "plugins: {count: ./key.mjs#other}\nexports: {actions: {via: ./via.yaml}}");
-  const owner = await readProjectDefinition(app);
-  const { registry, request } = await loadProjectRequest(owner, { tasks: [
+  const owner = await readAll(app);
+  const { registry, request } = await prepareLocalRequest(owner, { tasks: [
     { id: "default", run: { $left: {} } },
     { id: "member", run: { "$left.count": "same" } },
     { id: "alias", run: { "$right.via": {} } },

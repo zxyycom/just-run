@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { loadProject } from "../../plugins/project/loader.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
 import { validator } from "../../plugins/contracts/schema.ts";
 import { references } from "../../plugins/declarations/references.ts";
@@ -161,7 +161,7 @@ buildRuntime: {main: ../runtime.ts}
 
 test("公开 references 只读且校验输入与返回值，无需加载目标项目", async () => {
   const file = join(process.cwd(), "plugins/declarations/jr.yaml");
-  const { registry } = await loadProject(file);
+  const { registry } = await loadActions(file);
   const action = registry.get("references");
   assert.equal(action?.readOnly, true);
   const result = await runAction("references", { file }, registry);

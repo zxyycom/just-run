@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { scheduleTime } from "../../plugins/time/index.ts";
 import { connect } from "../../plugins/service/client.ts";
 import { object, type Json } from "../../plugins/contracts/model.ts";
-import { loadProject } from "../../plugins/project/loader.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { serve } from "../../plugins/service/server.ts";
@@ -39,7 +39,7 @@ await writeFile(file("jr.yaml"), JSON.stringify({ plugins: {
   events: join(plugins, "events/jr.yaml"), time: join(plugins, "time/jr.yaml"),
   sample: { module: "./identity.mjs", readOnly: true },
 } }));
-const { registry } = await loadProject(file("jr.yaml"));
+const { registry } = await loadActions(file("jr.yaml"));
 const runtime = createRuntime(registry);
 const invoke = async (action: string, input: Json) =>
   (await runtime.run(expand({ run: { ["$" + action]: input } }, registry), randomUUID(), AbortSignal.timeout(5000)))[0].result;

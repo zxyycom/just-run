@@ -17,7 +17,7 @@
     "@just-run/install": "link:../install",
     "@just-run/paths": "link:../paths",
     "@just-run/pnpm": "link:../pnpm",
-    "@just-run/project": "link:../project",
+    "@just-run/sources": "link:../sources",
     "semver": "7.8.6",
     "yaml": "2.8.2"
   }

@@ -27,8 +27,19 @@ test("随版 Settings 包可由 Node 和 TypeScript 消费，也可构建独立�
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, content);
   }
+  const dynamic = await settingsPackage("1.2.3", "settings-requests");
+  const metadata = JSON.parse(dynamic["packages/settings-requests/package.json"].content);
+  assert.equal(metadata.name, "@just-run/settings-requests");
+  assert.deepEqual(metadata.dependencies, { ajv, yaml });
+  const dynamicDir = join(modules, metadata.name);
+  for (const [name, { content }] of Object.entries(dynamic)) {
+    assert.ok(name.startsWith("packages/settings-requests/"));
+    const file = join(dynamicDir, name.slice("packages/settings-requests/".length));
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, content);
+  }
   // 第二份独立制品模拟同一进程中不同打包产物的运行时。
-  await cp(packageDir, join(modules, "@just-run/settings-copy"), { recursive: true });
+  await cp(dynamicDir, join(modules, "@just-run/settings-copy"), { recursive: true });
   // 复用已安装的运行依赖，直接消费和下游构建使用同一份生成的包。
   const dependencies = Object.keys(published.dependencies);
   for (const name of dependencies) {

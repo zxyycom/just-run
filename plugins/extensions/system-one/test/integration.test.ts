@@ -7,7 +7,7 @@ import { Ajv } from "ajv";
 import * as v from "valibot";
 import { preflight } from "../../../contracts/bindings.ts";
 import { object, type Json } from "../../../contracts/model.ts";
-import { loadProject } from "../../../project/loader.ts";
+import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import decide, { inspect } from "../src/action.ts";
@@ -84,7 +84,7 @@ test("预检后同名同长度换件：CLI 和 JR 在转发整份请求前按摘
   const checked = await query("check-media", file);
   assert.equal(checked.attachmentBytes, 16);
   assert.ok(!JSON.stringify(checked).includes(sha256));
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const tasks = expand({ run: { "$system-one": { ...request, via } } }, registry);
   await writeFile(source, "%PDF-1.6");
   for (const mode of ["check-media", "run"]) {
@@ -121,7 +121,7 @@ test("附件检查与执行共用编码；仅显式发送，统计按 UTF-8 JSON
   assert.partialDeepStrictEqual(check, {
     attachmentBytes: 8, questionPlan: { arrived: { method: "native", upstreamQuestions: 1 } },
   });
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const task = expand({ run: { "$system-one.check-media": { ...request, via } } }, registry);
   const [row] = await createRuntime(registry).run(task, "media");
   assert.deepEqual(row.result, { ...check, via: "$offline" });
@@ -204,7 +204,7 @@ test("单次文件不能注入动作、通道、执行开关或 JR 批次", asyn
 test("JR check 和 check-media 省略 via 时不返回通道；显式回调只校验绑定，不调用", async t => {
   const { dir } = await offline(t);
   await writeFile(join(dir, "note.pdf"), "%PDF-1.7");
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const callback = t.mock.fn(() => ({ answers }));
   registry.set("probe", { version: "local", plugin: { default: callback } });
   const runtime = createRuntime(registry);
@@ -228,7 +228,7 @@ test("JR check 和 check-media 省略 via 时不返回通道；显式回调只�
 
 test("JR 执行预检要求显式绑定 via，可选 onAttempt；两个回调都须用空对象占位", async t => {
   await offline(t);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const check = (extra: object) => {
     const data = { ...singleExample({ kind: "boolean" }), ...extra };
     preflight(expand({ run: { "$system-one": data } }, registry), registry);
@@ -251,7 +251,7 @@ test("消费项目挂载命令树，查询与动作一致，组合经 $input 读
   assert.equal(help.exitCode, 0, help.stderr);
   assert.match(help.stdout, /jr review judge models/);
   assert.equal((await query(join(root, "examples/single.yaml"))).mode, "check");
-  const { registry } = await loadProject(review);
+  const { registry } = await loadActions(review);
   const tasks = expand({ tasks: [
     { id: "model", run: { "$system-one.models": { model } } },
     { id: "schema", run: { "$system-one.schema": { kind: "choice" } } },
@@ -267,7 +267,7 @@ test("消费项目挂载命令树，查询与动作一致，组合经 $input 读
 
 test("JR 预检不求值；只读槽只能提供非空白文字，检查不读取显式附件或调用发送动作", async t => {
   await offline(t);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const read = t.mock.fn((value: Json) => value);
   const send = t.mock.fn(() => ({ answers }));
   registry.set("read", { version: "local", readOnly: true, plugin: { default: read } });
@@ -291,7 +291,7 @@ test("JR 预检不求值；只读槽只能提供非空白文字，检查不读�
 test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，不外发路径或认证", async t => {
   const { dir } = await offline(t);
   await writeFile(join(dir, "local.png"), "\x89PNG\r\n\x1a\n", "latin1");
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   registry.set("read", { version: "local", readOnly: true, plugin: { default: value => value } });
   function channel(name: string) {
     const calls: Json[] = [];
@@ -325,7 +325,7 @@ test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，�
 
 test("JR 通道拒绝与回调返回缺少 answers 均原路失败，不重试或切换通道", async t => {
   await offline(t);
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const send = t.mock.fn(() => ({ unexpected: true }));
   send.mock.mockImplementationOnce(() => { throw new Error("通道拒绝"); });
   registry.set("send", { version: "local", plugin: { default: send } });
@@ -354,7 +354,7 @@ test("match 从单次文件和 JR 只读动作复用预检的逐题计划，不�
   assert.partialDeepStrictEqual(result, { matches: [{
     model, current: true, native: false, conversions: { hit: { method: "choice" } }, questionPlan: checked.questionPlan,
   }] });
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const project = (extra: Record<string, Json>) =>
     expand({ run: { "$system-one.match": { ...request, ...extra } } }, registry);
   const tasks = project({ filter: { native: false } });
@@ -386,7 +386,7 @@ test("JR 与单次命令原样转交通道自己的别名，协议仍由 format 
     ...singleExample({ kind: "boolean" }), format: "openrouter", model: "nace-ai/drex-max-v2",
     provider: "custom", account: "demo",
   };
-  const { registry } = await loadProject(consumer);
+  const { registry } = await loadActions(consumer);
   const send = t.mock.fn((_wire: Json) => response);
   registry.set("direct", { version: "local", plugin: { default: send } });
   const tasks = expand({ run: { "$system-one": { ...request, via: { $direct: {} } } } }, registry);

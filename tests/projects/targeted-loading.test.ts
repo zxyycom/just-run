@@ -7,9 +7,11 @@ import { preview, run } from "../../plugins/local/index.ts";
 import { validator } from "../../plugins/contracts/schema.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { invokeProject } from "../../plugins/manager/dispatch.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { listProject, loadProject, loadProjectRequest, projectLoader, selectAction } from "../../plugins/project/loader.ts";
+import { listEntries } from "../../plugins/declarations/discovery.ts";
+import { loadActions, prepareLocalRequest, createLoader } from "../../plugins/local/requests.ts";
+import { selectAction } from "../../plugins/declarations/resolution.ts";
 import { runAction } from "../../plugins/cli/target.ts";
 import { helpExamples } from "../support/help.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -42,7 +44,7 @@ test("帮助、详情与执行只走选中的命令；完整枚举仍检查缺�
   const help = await invoke("lookup", "--help");
   assert.match(help, /lookup <id>/);
   assert.deepEqual(helpExamples(help), [{ id: "A" }]);
-  assert.partialDeepStrictEqual(await queryEntries("plugin", { name: "lookup" }, root),
+  assert.partialDeepStrictEqual(await queryEntries({ name: "lookup" }, root),
     { help: "按编号读取", examples: [{ id: "A" }] });
   assert.match(await invoke("tools", "inspect", "module", "--help"), /inspect module <id>/);
   assert(!existsSync(path("lib/loaded")));
@@ -51,7 +53,7 @@ test("帮助、详情与执行只走选中的命令；完整枚举仍检查缺�
   assert.equal(await invoke("part", "get", "B"), "lib:B");
   assert.equal(await invoke("tools", "inspect", "module", "C"), "lib:C");
   await assert.rejects(invokeProject(["unknown"], root), /找不到公开命令.*unknown/);
-  await assert.rejects(listProject(root), /missing\.yaml/);
+  await assert.rejects(listEntries(root), /missing\.yaml/);
 });
 
 test("最终名称判重包含本地私有动作和带前缀的依赖命令", async t => {
@@ -61,14 +63,14 @@ test("最终名称判重包含本地私有动作和带前缀的依赖命令", as
     exports: { actions: { count: "./public.mjs" }, cli: { "kit.read": { call: "./own.mjs" } } },
   });
   await put("commands.yaml", { exports: { cli: { read: { call: "./read.mjs" } } } });
-  await assert.rejects(queryEntries("plugin", { name: "count", kind: "action" }, file), /名称冲突.*count/);
+  await assert.rejects(queryEntries({ name: "count", kind: "action" }, file), /名称冲突.*count/);
   await assert.rejects(invokeProject(["kit.read", "--help"], file), /名称冲突.*kit\.read/);
 });
 
 test("重叠别名分别匹配剩余名称与默认动作，两个命中仍冲突", async t => {
   const { put } = await projectWorkspace(t);
   const file = await put("overlap/app.yaml", { plugins: { a: "./lib.yaml", "a.a": "./lib.yaml" } });
-  const owner = await readProjectDefinition(file);
+  const owner = await readAll(file);
   await put("overlap/run.mjs", "export default () => 42;");
   const lib = (actions: Record<string, string>) => put("overlap/lib.yaml", {
     defaultAction: "run", exports: { actions },
@@ -76,10 +78,10 @@ test("重叠别名分别匹配剩余名称与默认动作，两个命中仍冲�
   await lib({ run: "./run.mjs" });
   const target = "a.a";
   assert.equal((await selectAction(owner, target)).name, "run");
-  assert.equal(await runAction(target, null, (await loadProject(owner, { target })).registry), 42);
+  assert.equal(await runAction(target, null, (await loadActions(owner, { target })).registry), 42);
   await lib({ run: "./run.mjs", a: "./run.mjs" });
   await assert.rejects(selectAction(owner, target), /名称冲突 a\.a/);
-  await assert.rejects(loadProject(owner, { target }), /名称冲突 a\.a/);
+  await assert.rejects(loadActions(owner, { target }), /名称冲突 a\.a/);
 });
 
 test("短别名沿用旧声明的未命中不能遮住长别名新读到的同名动作", async t => {
@@ -90,7 +92,7 @@ test("短别名沿用旧声明的未命中不能遮住长别名新读到的同�
   await put("revision/other.yaml", { exports: { actions: { "b.new": "./run.mjs" } } });
   await put("revision/run.mjs", "export default () => 42;");
   await put("revision/lib.yaml", { exports: { actions: { old: "./run.mjs" } } });
-  const load = projectLoader(await readProjectDefinition(file));
+  const load = createLoader(await readAll(file));
   assert((await load("a.b.old", null)).has("a.b.old"));
   // a.b 在旧声明里找不到 new；a.b.new 首次选源时，默认动作 new 已与 a 的 b.new 冲突。
   await put("revision/lib.yaml", { defaultAction: "new", exports: { actions: { old: "./run.mjs", new: "./run.mjs" } } });
@@ -106,10 +108,10 @@ test("点名未公开的多层路径不沿私有别名判环，选中实际经�
   await put("miss/leaf.yaml", { plugins: { back: "./via.yaml" }, exports: { actions: { visit: "./visit.yaml" } } });
   await put("miss/visit.yaml", "run: {$back.check: null}");
   const target = "a.v.l.back.missing";
-  await assert.rejects(selectAction(await readProjectDefinition(file), target), /未找到动作 a\.v\.l\.back\.missing/);
-  assert(!(await loadProject(file, { target })).registry.has(target));
+  await assert.rejects(selectAction(await readAll(file), target), /未找到动作 a\.v\.l\.back\.missing/);
+  assert(!(await loadActions(file, { target })).registry.has(target));
   const cycle = /项目循环依赖.*via\.yaml.*leaf\.yaml.*via\.yaml/;
-  await assert.rejects(loadProject(file, { target: "a.v.check" }), cycle);
+  await assert.rejects(loadActions(file, { target: "a.v.check" }), cycle);
 });
 
 test("跨项目组合不能通过另一份请求绕过祖先项目检查", async t => {
@@ -121,7 +123,7 @@ test("跨项目组合不能通过另一份请求绕过祖先项目检查", async
   await put("outer.yaml", "run: {$child.wrap: null}");
   await put("inner.yaml", "run: {$back.leaf: null}");
   await put("leaf.mjs", "export default () => 42");
-  const load = projectLoader(await readProjectDefinition(file));
+  const load = createLoader(await readAll(file));
   await assert.rejects(load("route", null), /项目循环依赖.*parent\.yaml.*child\.yaml.*parent\.yaml/);
 });
 
@@ -135,7 +137,7 @@ test("已从直达路径查过的命令，换一条路径仍检查子树里的�
   await put("diamond/via.yaml", {
     plugins: { lib: "./lib.yaml" }, exports: { cli: { leaf: { call: "./leaf.mjs" }, forward: "lib#cli/read" } },
   });
-  await assert.rejects(listProject(file, undefined, "show", "cli"), /项目循环依赖.*via\.yaml.*lib\.yaml.*via\.yaml/);
+  await assert.rejects(listEntries(file, undefined, "show", "cli"), /项目循环依赖.*via\.yaml.*lib\.yaml.*via\.yaml/);
 });
 
 test("同一组合经两条路径进入，静态声明和回调补绑各按实际祖先判环", async t => {
@@ -160,8 +162,8 @@ test("同一组合经两条路径进入，静态声明和回调补绑各按实�
   await put("routes/inner.yaml", "run: {$send: {to: {$read: {}}}}");
   await put("routes/send.mjs", "export default ({to}, ctx) => ctx.call(to, {x: {'$via.leaf': null}});");
   await put("routes/read.mjs", "export default ({x}, ctx) => ctx.call(x);");
-  const owner = await readProjectDefinition(file);
-  const both = (name: string) => loadProjectRequest(owner, {
+  const owner = await readAll(file);
+  const both = (name: string) => prepareLocalRequest(owner, {
     tasks: ["lib", "via"].map(id => ({ id, run: { ["$" + id + "." + name]: null } })),
   });
   const cycle = /项目循环依赖.*via\.yaml.*lib\.yaml.*via\.yaml/;
@@ -177,15 +179,15 @@ test("按变体合并后的槽位加载动作，未使用的循环定义仍须�
     wrap: { module: "./wrap.mjs", slots: ["/x"] }, extra: "./wrap.mjs",
   } });
   await put("wrap.mjs", "export default ({x}) => x");
-  const owner = await readProjectDefinition(file);
+  const owner = await readAll(file);
   const raw = {
     run: { $wrap: { x: { $absent: 1 } } },
     variants: { plain: { x: "ok" }, nested: { x: { $extra: {} } } },
   };
-  const { request, registry } = await loadProjectRequest(owner, raw);
+  const { request, registry } = await prepareLocalRequest(owner, raw);
   assert.deepEqual(request.tasks.find(item => item.id === "plain")?.input, { x: "ok" });
   assert(registry.has("extra"), "变体新增的槽位目标也须绑定");
-  await assert.rejects(loadProjectRequest(owner, { ...raw, defs: { bad: { $ref: "#/defs/bad" } } }), /循环引用.*defs\/bad/);
+  await assert.rejects(prepareLocalRequest(owner, { ...raw, defs: { bad: { $ref: "#/defs/bad" } } }), /循环引用.*defs\/bad/);
 });
 
 test("本地默认动作与提供方按种类点查不读取同名命令的挂载", async t => {
@@ -195,13 +197,13 @@ test("本地默认动作与提供方按种类点查不读取同名命令的挂�
     plugins: { absent: "./missing.yaml" }, defaultAction: "count",
     exports: { actions: { count: "./unloaded.mjs" }, cli: { count: "absent#cli/show" } },
   });
-  assert.equal((await selectAction(await readProjectDefinition(file), "kit")).name, "count");
-  await assert.rejects(queryEntries("plugin", { name: "kit" }, file), /找不到公开入口.*kit/);
-  const query = { alias: "kit", name: "count" };
-  assert.partialDeepStrictEqual(await queryEntries("plugin", { ...query, kind: "action" }, file), {
+  assert.equal((await selectAction(await readAll(file), "kit")).name, "count");
+  await assert.rejects(queryEntries({ name: "kit" }, file), /找不到公开入口.*kit/);
+  const query = { from: "kit", name: "count" };
+  assert.partialDeepStrictEqual(await queryEntries({ ...query, kind: "action" }, file), {
     kind: "action", name: "kit.count", declaration: { name: "count" },
   });
-  await assert.rejects(queryEntries("plugin", query, file), /missing\.yaml/);
+  await assert.rejects(queryEntries(query, file), /missing\.yaml/);
 });
 
 test("直接依赖的公开命令和默认动作不能充当使用方未公开的默认入口", async t => {
@@ -212,7 +214,7 @@ test("直接依赖的公开命令和默认动作不能充当使用方未公开�
   const plugins = { kit: "./kit.yaml" };
   for (const exports of [undefined, {}]) {
     const file = await put("reader.yaml", { plugins, exports, defaultAction: "kit" });
-    await assert.rejects(listProject(file), /defaultAction.*kit.*公开动作/);
+    await assert.rejects(listEntries(file), /defaultAction.*kit.*公开动作/);
     await put("reader.yaml", { plugins, exports, defaultCli: "kit.notes" });
     await assert.rejects(invokeProject(["--help"], file), /defaultCli.*命令树/);
   }
@@ -224,8 +226,8 @@ test("defaultCli 指向不存在的命令或脚本时全量列表报错，点查
   const cli = { notes: { commands: { count: "./count.mjs" } }, script: "./count.mjs" };
   for (const defaultCli of ["missing", "script"]) {
     const file = await put("jr.yaml", { defaultCli, exports: { cli } });
-    await assert.rejects(listProject(file), new RegExp("defaultCli.*" + defaultCli + ".*命令树"));
-    const [notes] = await listProject(file, undefined, "notes", "cli");
+    await assert.rejects(listEntries(file), new RegExp("defaultCli.*" + defaultCli + ".*命令树"));
+    const [notes] = await listEntries(file, undefined, "notes", "cli");
     assert(notes?.kind === "cli" && notes.name === "notes" && notes.tree);
   }
 });
@@ -250,7 +252,7 @@ test("合并首次加载，不缓存无键结果；稳定调用保留契约而�
   await put("book/ping.mjs", `import { appendFileSync } from "node:fs";
     const log = value => appendFileSync(new URL("events", import.meta.url), value);
     log("I"); export default value => { log("C"); return value.length; };`);
-  const load = projectLoader(await readProjectDefinition(file));
+  const load = createLoader(await readAll(file));
   const [left, right] = await Promise.all([load("book", "a"), load("book", "a")]);
   assert.equal(left.get("book"), right.get("book"), "并发首调应复用绑定而不只复用 Node 模块");
   assert.deepEqual(await Promise.all([runAction("book", "a", left), runAction("book", "a", right)]), [1, 1]);
@@ -259,7 +261,7 @@ test("合并首次加载，不缓存无键结果；稳定调用保留契约而�
   assert.equal(await call("next"), 4);
   await assert.rejects(call(42), /schema/);
   assert.equal(await readFile(path("book/events"), "utf8"), "ICCC");
-  const second = projectLoader(await readProjectDefinition(file));
+  const second = createLoader(await readAll(file));
   await assert.rejects(second("book", "a"), /找不到本地清单/);
 });
 
@@ -271,13 +273,13 @@ test("同一环境首次求值失败后可修复重试，组合用声明处的�
   });
   await put("request.yaml", "run: {$inner: hello}");
   await put("inner.mjs", "throw new Error('not ready');");
-  const load = projectLoader(await readProjectDefinition(file));
+  const load = createLoader(await readAll(file));
   const call = async () => runAction("route", null, await load("route", null));
   await assert.rejects(call(), /无法加载插件.*inner/);
   await put("inner.mjs", "export default text => text.toUpperCase()");
   assert.equal(await call(), "HELLO");
   const app = await put("private.yaml", { plugins: { lib: "./flow.yaml" } });
-  assert(!(await projectLoader(await readProjectDefinition(app))("lib.inner", null)).has("lib.inner"));
+  assert(!(await createLoader(await readAll(app))("lib.inner", null)).has("lib.inner"));
 });
 
 test("相对导入的依赖求值失败，修复后同一环境和新环境都能加载", async t => {
@@ -287,13 +289,13 @@ test("相对导入的依赖求值失败，修复后同一环境和新环境都�
   await put("retry/part.mjs", `import { appendFileSync } from "node:fs";
     appendFileSync(new URL("attempts", import.meta.url), "I");
     throw new Error("not ready"); export default 0;`);
-  const load = projectLoader(await readProjectDefinition(file));
+  const load = createLoader(await readAll(file));
   await assert.rejects(load("read", null), /无法加载插件.*entry/);
   assert.equal(await readFile(path("retry/attempts"), "utf8"), "I", "首次求值失败不能自动重放初始化");
-  const reopened = projectLoader(await readProjectDefinition(file));
+  const reopened = createLoader(await readAll(file));
   await assert.rejects(reopened("read", null), /无法加载插件.*entry/);
   await put("retry/part.mjs", "export default 42;");
-  for (const open of [load, reopened, projectLoader(await readProjectDefinition(file))]) {
+  for (const open of [load, reopened, createLoader(await readAll(file))]) {
     assert.equal(await runAction("read", null, await open("read", null)), 42);
   }
 });

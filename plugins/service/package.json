@@ -6,19 +6,20 @@
     ".": "./index.ts",
     "./client": "./client.ts",
     "./instances": "./instances.ts",
-    "./entry": "./entry.ts",
     "./worker": "./child.ts",
     "./server": "./server.ts"
   },
   "dependencies": {
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
+    "@just-run/declarations": "link:../declarations",
     "@just-run/dsl": "link:../dsl",
     "@just-run/events": "link:../events",
     "@just-run/execution": "link:../execution",
     "@just-run/inputs": "link:../inputs",
+    "@just-run/local": "link:../local",
     "@just-run/paths": "link:../paths",
-    "@just-run/project": "link:../project",
+    "@just-run/sources": "link:../sources",
     "@just-run/time": "link:../time",
     "typescript": "7.0.2"
   }

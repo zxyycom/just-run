@@ -19,7 +19,7 @@ export async function runFixed(
   const snapshot = structuredClone(value);
   registry.set("input", { version: "local", readOnly: true, plugin: { default: () => snapshot } });
   const run = ctx?.[compose];
-  if (ctx && !run && limits) throw new Error("固定组合无法继承父级额度，请改用 openProject()");
+  if (ctx && !run && limits) throw new Error("固定组合无法继承父级额度，请改用 openActions()");
   const [row] = run ? await run([task], registry, undefined, prefix)
     : await executeBatch({ registry, limits, request: { tasks: [task] } });
   return row.result;

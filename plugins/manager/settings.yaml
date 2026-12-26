@@ -11,11 +11,11 @@ exports:
         <name> 可用稳定标识、依赖别名或命令挂载名。只导出动作的插件也可管理；不同来源共用标识时须先消除冲突。
         写入时用 --scope 指定 global（JR 全局）、user（系统用户）或 directory（当前调用目录）。
         --shared 代替插件名，管理当前命令环境声明允许共用的字段；不能与 --profile 并用。
-        --project 只选择查询插件的项目，不改变设置目录。
+        --in 只选择查询插件的目录，不改变设置读写位置。
         用 {cli} explain 查看待取请求；管理命令不执行取值请求或读取凭据。
         成功时结果以 JSON 写到标准输出；失败时诊断写到标准错误，退出码非零。
       options:
-        project: {type: string, description: 指定含 jr.yaml 的项目目录，省略时沿用当前命令环境}
+        in: {type: string, description: 指定含 jr.yaml 的目录，省略时沿用当前命令环境}
         profile: {type: string, description: 只使用指定名称的配置，不回退到默认 settings.yaml}
         shared: {type: boolean, description: 管理共用字段，不指定插件名或 --profile}
       commands:

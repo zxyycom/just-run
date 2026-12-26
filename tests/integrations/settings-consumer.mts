@@ -3,16 +3,16 @@ import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { SettingsProviders } from "@just-run/settings";
+import type { SettingsProviders } from "@just-run/settings-requests";
 
 // 在首次导入前跟踪包内引用，防止绝对路径回到仍存在的作者目录。
-const roots = ["@just-run/settings", "@just-run/settings-copy"].map(name => {
+const roots = ["@just-run/settings-requests", "@just-run/settings-copy"].map(name => {
   const root = new URL("./node_modules/" + name + "/", import.meta.url);
   assert.ok(import.meta.resolve(name).startsWith(root.href));
   return root;
 });
 const manifest = JSON.parse(await readFile(new URL("package.json", roots[0]), "utf8"));
-const dependencies = Object.keys(manifest.dependencies);
+const dependencies = Object.keys(manifest.dependencies ?? {});
 const policy = pathToFileURL(join(process.env.JR_HOME!, "policy.mjs")).href;
 registerHooks({
   resolve(specifier, context, next) {
@@ -27,7 +27,7 @@ registerHooks({
   },
 });
 
-const { createProviderReader, bindSettingsCallback, createSettings, validateSettingsDeclaration } = await import("@just-run/settings");
+const { createProviderReader, bindSettingsCallback, createSettings, validateSettingsDeclaration } = await import("@just-run/settings-requests");
 const quality = (value: unknown) => ({ id: "fixture", fields: { quality: { type: "integer", default: value } } });
 validateSettingsDeclaration(quality(80));
 assert.throws(() => validateSettingsDeclaration(quality("80")), /default\/quality/);

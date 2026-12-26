@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@just-run/cli':
-        specifier: link:../cli
-        version: link:../cli
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
@@ -23,16 +20,6 @@ importers:
       semver:
         specifier: 7.8.6
         version: 7.8.6
-    devDependencies:
-      '@just-run/execution':
-        specifier: link:../execution
-        version: link:../execution
-      '@just-run/native-process':
-        specifier: link:../native-process
-        version: link:../native-process
-      '@just-run/runtime':
-        specifier: link:../runtime
-        version: link:../runtime
 
 packages:
 

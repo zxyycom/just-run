@@ -7,8 +7,8 @@ import { copyFile, cp, mkdir, mkdtempDisposable, readFile, rename, writeFile } f
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { checkProjectExamples } from "../../plugins/declarations/examples.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
 
 if (process.argv.length !== 4 || !process.argv[2] || !process.argv[3]) {
@@ -63,8 +63,8 @@ const appManifest = await readDocument(join(app, "jr.yaml"));
 assert(object(appManifest) && object(appManifest.plugins));
 appManifest.plugins.docs = { package: "mdpeek" };
 await writeFile(join(app, "jr.yaml"), JSON.stringify(appManifest));
-jr(app, "add", "../plugin.tgz", "--project", ".");
-jr(reader, "install", "--project", ".");
+jr(app, "add", "../plugin.tgz", "--in", ".");
+jr(reader, "install", "--in", ".");
 assert(existsSync(join(reader, "jr.lock")));
 jr(outside, "use", "mdpeek", "--source", "local");
 await rename(feed, join(tmp.path, "offline"));
@@ -104,7 +104,7 @@ const query = { file: "a.md", depth: 1 };
 const reading = { text: text.stdout, diagnostics: text.stderr };
 const tasks = [];
 for (const [name, expected] of [["read", reading], ["probe", layers]] as const) {
-  const info = jr(app, "plugin", "info", name, "--alias", "docs", "--kind", "action", "--project", ".");
+  const info = jr(app, "show", name, "--from", "docs", "--kind", "action", "--in", ".");
   assert(object(info) && info.readOnly === true && info.version === version);
   assert.deepEqual(info.slots, ["/source"]);
   assert.deepEqual(info.example, { source: query });
@@ -121,7 +121,7 @@ const right = { title: "关联页", query: { file: "b.md", depth: 0 }, limit: 2 
 const a = { title: "入口", result: { query, links: 1, reached: true }, limit: 0, fits: false };
 const b = { title: "关联页", result: { query: right.query, links: 0, reached: true }, limit: 2, fits: true };
 for (const cwd of [reader, app]) {
-  const checked = await checkProjectExamples(await readProjectDefinition(join(cwd, "jr.yaml")));
+  const checked = await checkProjectExamples(await readAll(join(cwd, "jr.yaml")));
   assert(checked > 0, cwd + "：使用项目缺少公开入口");
   assert.deepEqual(jr(cwd, "run", "sample.yaml"), [
     { id: "direct", result: reading }, { id: "upstream", result: reading }, { id: "probe", result: layers },
@@ -152,14 +152,14 @@ const windows = process.platform === "win32";
 const bin = join(home, "bin");
 const link = join(bin, windows ? "mdpeek.cmd" : "mdpeek");
 assert(!existsSync(link));
-const entries = jr(outside, "plugin", "list");
+const entries = jr(outside, "show");
 assert(Array.isArray(entries) && entries.length === 1);
 const [tool] = entries;
 assert(object(tool) && typeof tool.description === "string" && typeof tool.name === "string");
 assert(!("example" in tool));
 assert(tool.description.trim().length > 0);
 assert.deepEqual([tool.kind, tool.name, tool.project, tool.version], ["cli", "mdpeek", "mdpeek", version]);
-const info = jr(outside, "plugin", "info", tool.name);
+const info = jr(outside, "show", tool.name);
 assert(object(info) && info.name === tool.name && object(info.example) && isStringArray(info.example.args));
 assert.deepEqual(mdpeek(...info.example.args), probe);
 

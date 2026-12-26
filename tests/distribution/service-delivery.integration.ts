@@ -48,7 +48,7 @@ for (const dir of ["plugins/just-run/service", "examples/service"]) {
 await rename(env.JR_HOME, join(root, "retired"));
 
 for (const name of ["request", "query"]) {
-  const info = await invoke(entry, reader, "plugin", "info", name, "--alias", "svc", "--project", ".");
+  const info = await invoke(entry, reader, "show", name, "--from", "svc", "--in", ".");
   assert.partialDeepStrictEqual(info, {
     name: "svc." + name,
     schema: { type: "object", required: name === "request" ? ["id", "request"] : ["id"] },

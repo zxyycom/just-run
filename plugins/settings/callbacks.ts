@@ -28,14 +28,10 @@ class CallbackError extends Error {
 }
 
 type ActionErrorCode = "configuration" | "nested-input" | "target-input" | "target-result" | "target-failed" | "unconfirmed";
-const actionCodes = new WeakMap<object, ActionErrorCode>();
-
-// 只认本适配层标记的错误，不读取目标异常附带的 code 或其他属性。
-export function settingsActionError(code: ActionErrorCode): Error {
-  const error = new CallbackError(code);
-  actionCodes.set(error, code);
-  return error;
-}
+// 只有受信调用端报告阶段，动作的返回值和异常都不能直接充当错误码。
+export type CallSettingsAction = (
+  action: string, input: Json, jrHome: string, signal?: AbortSignal,
+) => Promise<{ ok: true; value: Json } | { ok: false; code: ActionErrorCode }>;
 
 function compile(input: unknown, output: unknown) {
   const schemaFor = (value: unknown, at: string) => validator(schema(value, at), at, { warnings: false });
@@ -59,7 +55,9 @@ function check(value: Json, validate: ReturnType<typeof validator>, code: "calle
 export function bindSettingsCallback(
   selection: ProviderSelection,
   context: { home?: string; jrHome?: string; env?: ProviderEnv; schema?: unknown; resultSchema?: unknown } = {},
+  callAction: CallSettingsAction,
 ): { name: string; call(input: unknown, signal?: AbortSignal): Promise<unknown> } {
+  if (typeof callAction !== "function") throw Error("绑定全局动作请用 @just-run/settings-requests 或传入 callAction");
   const { home = homedir(), env = process.env } = context;
   const binding = selectProvider(selection, home);
   if (binding.use !== "action") throw new Error("回调需要 use: action 的提供方绑定");
@@ -92,22 +90,15 @@ export function bindSettingsCallback(
         }
         check(value, contract.input, "caller-input");
         if (signal?.aborted) throw cancelled();
-        let actions;
-        try {
-          actions = await import("./global.ts");
-        } catch {
-          throw new CallbackError("configuration");
-        }
-        if (signal?.aborted) throw cancelled();
         let result;
         try {
-          result = await actions.callSettingsAction(action, value, jrHome, signal);
-        } catch (error) {
-          const code = error !== null && typeof error === "object" ? actionCodes.get(error) : undefined;
-          throw new CallbackError(code ?? "target-failed");
+          result = await callAction(action, value, jrHome, signal);
+        } catch {
+          throw new CallbackError("target-failed");
         }
         if (signal?.aborted) throw cancelled();
-        return check(result, contract.output, "caller-result");
+        if (!result.ok) throw new CallbackError(result.code);
+        return check(result.value, contract.output, "caller-result");
       });
     },
   };

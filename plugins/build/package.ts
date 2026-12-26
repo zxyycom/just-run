@@ -7,23 +7,26 @@ import { promisify } from "node:util";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
 import { asJson, checkSchemas, nested } from "@just-run/contracts/bindings";
-import { bindingOptions, moduleParts, readDocument } from "@just-run/project/config";
-import { checkRuntime, exactVersion } from "@just-run/project/release";
-import { isPackageRef, type ProjectRef } from "@just-run/project/references";
-import { isDevBinding, readDeliveryDefinition, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
-import { serviceEntries } from "@just-run/service/entry";
+import { bindingOptions } from "@just-run/actions/read";
+import { moduleParts } from "@just-run/contracts";
+import { readDocument } from "@just-run/dsl/document";
+import { checkRuntime, exactVersion } from "@just-run/sources/release";
+import { isPackageRef, type ProjectRef } from "@just-run/sources/references";
+import { isDevBinding, readDeliveryDefinition, readAll, type FullManifest } from "@just-run/declarations/manifest";
+import { serviceEntries } from "@just-run/declarations/services";
 import { text, isStringArray, object, plainObject, type Binding, type Json } from "@just-run/contracts";
-import { packageName } from "@just-run/project/package-name";
-import { resolvePackage, type PackageTables } from "@just-run/project/packages";
+import { packageName } from "@just-run/sources/package-name";
+import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
 import { runPnpm } from "@just-run/pnpm";
-import { selectCommands } from "@just-run/project/commands";
-import { findProjectSource } from "@just-run/project/resolve";
-import { listProject, selectAction } from "@just-run/project/discovery";
+import { selectCommands } from "@just-run/declarations/commands";
+import { findProjectSource } from "@just-run/sources/resolve";
+import { listEntries } from "@just-run/declarations/discovery";
+import { selectAction } from "@just-run/declarations/resolution";
 import { rejectRelations } from "@just-run/execution/policy";
 import { resourceFragment } from "@just-run/dsl";
 import { prepareRequest } from "@just-run/dsl/request";
 import { commandTarget } from "@just-run/cli/mounts";
-import { isInlineCommand } from "@just-run/contracts/commands";
+import { isInlineCommand } from "@just-run/cli/syntax";
 import { readSettingsDeclaration } from "@just-run/declarations/settings";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
@@ -65,7 +68,7 @@ export type PackOptions = {
   bindings?: BindingChoices;
 };
 
-async function selectedProject(source: ProjectDefinition | string, options: PackOptions) {
+async function selectedProject(source: FullManifest | string, options: PackOptions) {
   const { entries, version } = options;
   if (entries && !entries.cli?.length && !entries.actions?.length) {
     if (!entries.modules?.length) throw new Error("entries：请至少选择一个公开入口");
@@ -73,7 +76,7 @@ async function selectedProject(source: ProjectDefinition | string, options: Pack
   }
   const file = typeof source === "string" ? resolve(source, "jr.yaml") : source.file;
   const definition = typeof source !== "string" ? source
-    : await regularFile(file) ? await readProjectDefinition(file) : undefined;
+    : await regularFile(file) ? await readAll(file) : undefined;
   if (!definition) {
     if (entries?.cli?.length || entries?.actions?.length) throw new Error(file + "：所选 JR 入口需要项目清单");
     return;
@@ -85,15 +88,15 @@ async function selectedProject(source: ProjectDefinition | string, options: Pack
 }
 
 // 只选模块时，作者清单仍可声明随包资源。不要为此解析未选的绑定、动作或命令。
-async function moduleResources(source: ProjectDefinition | string, version?: string) {
+async function moduleResources(source: FullManifest | string, version?: string) {
   if (typeof source !== "string") return version === undefined ? source : withVersion(source, version);
   const file = resolve(source, "jr.yaml");
   if (!await regularFile(file)) return;
   const fields = resourceFragment(await readDocument(file), file, version);
-  if (fields.resources !== undefined) return readProjectDefinition(file, fields);
+  if (fields.resources !== undefined) return readAll(file, fields);
 }
 
-export async function packPlugin(source: ProjectDefinition | string, args: string[], options: PackOptions = {}) {
+export async function packPlugin(source: FullManifest | string, args: string[], options: PackOptions = {}) {
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
   const trial = options.version;
   const base = typeof source === "string" ? resolve(source) : dirname(source.file);
@@ -200,7 +203,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
 
   const authorFile = (file: string) => relativeWithin(root, file) === undefined ? file : join(base, relative(root, file));
   const packageSources = new Map<string, ReturnType<typeof findProjectSource>>();
-  function packageSource(owner: ProjectDefinition, alias: string, ref: ProjectRef) {
+  function packageSource(owner: FullManifest, alias: string, ref: ProjectRef) {
     const file = authorFile(owner.file);
     const key = JSON.stringify([file, alias]);
     let found = packageSources.get(key);
@@ -210,7 +213,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
 
   const excluded = new Map<string, string[]>();
   type RequestBinding = Pick<Binding, "slots" | "callbacks" | "opaque" | "unavailable">;
-  async function requestBinding(owner: ProjectDefinition, name: string, at: string) {
+  async function requestBinding(owner: FullManifest, name: string, at: string) {
     const aliases = Object.keys(owner.refs).filter(alias => name === alias || name.startsWith(alias + "."));
     if (!aliases.length && !Object.hasOwn(owner.actions, name) && !Object.hasOwn(owner.plugins, name)) {
       const skipped = excluded.get(authorFile(owner.file))?.find(alias => name === alias || name.startsWith(alias + "."));
@@ -246,7 +249,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
   }
 
   // 裁剪和交付校验都按运行时识别的槽位区分调用与回调。缺席仅允许出现在回调占位。
-  async function inspectRequest(file: string, owner: ProjectDefinition, retain?: (binding: Awaited<ReturnType<typeof requestBinding>>) => Promise<void>) {
+  async function inspectRequest(file: string, owner: FullManifest, retain?: (binding: Awaited<ReturnType<typeof requestBinding>>) => Promise<void>) {
     const bindings = new Map<string, RequestBinding>([["input", {}]]);
     const expand = prepareRequest(await readDocument(file), { deferUnknown: true });
     const at = relative(root, file);
@@ -274,7 +277,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
 
   // 点名发现命令，并按请求展开器实际识别的动作、槽位和回调闭包保留声明。
   // JS 在运行时构造的动作名不在静态请求中，不能据此推测其他声明会被调用。
-  async function selectedBindings(project: ProjectDefinition, cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
+  async function selectedBindings(project: FullManifest, cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
     const keep = new Set(imports);
     const visited = new Set<string>();
     const requests = new Set<string>();
@@ -302,7 +305,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
     }
     for (const name of actionNames) await action(name);
     for (const name of cliNames) {
-      const entries = await listProject(project, undefined, name, "cli");
+      const entries = await listEntries(project, undefined, name, "cli");
       if (!entries.length) throw new Error("entries.cli：未知入口 " + name);
       for (const entry of entries) {
         if (entry.kind !== "cli") continue;
@@ -401,7 +404,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
     return result;
   }
 
-  async function prepareResources(owner: ProjectDefinition, folder: string) {
+  async function prepareResources(owner: FullManifest, folder: string) {
     await using work = await mkdtempDisposable(join(stage, "prepare-"));
     const resources = await stageResources(owner, folder, work.path, ["package.json", "node_modules"], dir);
     const paths = Object.keys(resources.report);
@@ -432,7 +435,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
     seen.add(file);
     const primary = file === join(root, "jr.yaml");
     const author = authorFile(file);
-    const original = primary && project ? project : await readProjectDefinition(author);
+    const original = primary && project ? project : await readAll(author);
     const choices = primary ? options.bindings : undefined;
     const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file, choices);
     const skipped = Object.keys(original.plugins).filter(alias => isDevBinding(original.plugins[alias]) && choices?.[alias] !== "include");
@@ -548,7 +551,7 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
         else table[key] = await module(text(spec, author + " " + key), true);
       }
     }
-    const entries = await listProject(definition);
+    const entries = await listEntries(definition);
     // 包内子项目可以只提供显式挂载的源码片段，目标仍按其私有绑定检查。
     if (primary && !entries.length) throw new Error(author + "：没有可交付的公开入口");
     if (primary) for (const entry of entries) {

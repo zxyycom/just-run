@@ -1,17 +1,19 @@
-import { realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { projectCommands, type CommandImports, type CommandTree } from "@just-run/cli/mounts";
 import { terminalMode } from "@just-run/cli/output";
 import { checkName, text, type Binding, type Json, type SettingsSource } from "@just-run/contracts";
 import { commandFragment } from "@just-run/dsl";
 import { selectCommands } from "./command-selection.ts";
-import { entryInfo } from "./config.ts";
-import type { ProjectDefinition } from "./manifest.ts";
-import type { Pins } from "./release.ts";
+import { entryInfo } from "@just-run/sources/metadata";
+import { readAll, readCommands, type CommandSource, type FullManifest } from "./manifest.ts";
+import type { Pins } from "@just-run/sources/release";
 import {
-  candidates, findAction, openProject, publicAction, reuse, scopedDependency,
-  type Completed, type Project, type ProjectSource, type Scope, type Traversal,
+  actionEntries, candidates, openScope, reuse, scopedDependency,
+  type Completed, type Opened, type Scope as ResolutionScope, type Traversal,
 } from "./resolution.ts";
+
+type Scope = ResolutionScope<CommandSource>;
+type Commands = Opened<CommandSource>;
 
 export type Entry = {
   name: string;
@@ -35,45 +37,47 @@ type Listing = { entries: Command[]; expand: ReturnType<typeof projectCommands>[
 type Walk = Traversal & { listings: Map<string, Completed<Listing>> };
 type Query = { names?: Set<string>; fragments?: Map<string, Json> };
 
-export async function listProject(file: ProjectSource, version?: string, target?: string, kind?: Entry["kind"]): Promise<Entry[]> {
+function complete(source: CommandSource): source is FullManifest {
+  return "actions" in source;
+}
+
+export async function listEntries(
+  file: string | FullManifest | CommandSource, version?: string, target?: string, kind?: Entry["kind"],
+): Promise<Entry[]> {
+  if (kind === "action") {
+    if (typeof file !== "string" && !("actions" in file)) throw new Error(file.file + "：未读取动作");
+    return actionEntries(file, version, target);
+  }
+  const source: CommandSource | FullManifest = typeof file === "string" ? await (kind === "cli" ? readCommands(file) : readAll(file)) : file;
   const walk: Walk = { listings: new Map() };
-  const project = await openProject(file, [], walk, { dependencies: new Map() }, version);
-  // 完整列表即使没有挂载也要核验显式选版；与挂载和判重共用本层选源，点名仍按需解析。
+  // 完整查询的动作和命令共用一次来源选择，但各自只解释需要的声明。
+  const scope: Scope = { read: readCommands, dependencies: new Map(), selections: kind ? undefined : new Map() };
+  const project = await openScope<CommandSource>(source, [], walk, scope, version);
   if (target === undefined && project.versionAlias) await project.dependency(project.versionAlias);
-  const { actions, name: projectName, defaultAction, defaultCli } = project.definition;
   const entries: Entry[] = [];
-  if (kind !== "cli") {
-    const keys = target === undefined ? Object.keys(actions) : Object.hasOwn(actions, target) ? [target] : [];
-    for (const name of keys) {
-      const { info, settings } = await publicAction(project, name);
-      entries.push({
-        name, declaredName: name, project: projectName, defaultAction, defaultCli,
-        ...info, ...settings, kind: "action",
-      });
-    }
+  if (!kind && complete(source)) {
+    const actions = await actionEntries(source, version, target, scope.selections);
+    for (const item of actions) entries.push({ ...item, defaultCli: source.defaultCli });
   }
-  if (kind !== "action") {
-    const names = target === undefined ? undefined : new Set([target]);
-    const commands = await declarations(project, { names }, walk);
-    for (const entry of commands.entries) entries.push(entry);
-  }
-  return entries;
+  const names = target === undefined ? undefined : new Set([target]);
+  const commands = await declarations(project, { names }, walk);
+  return entries.concat(commands.entries);
 }
 
 // 同一清单的点名、整组挂载和内部片段可能各自需要不同的依赖。
-function listing(source: ProjectDefinition, parents: string[], query: Query, scope: Scope, walk: Walk): Promise<Listing> {
+function listing(source: CommandSource, parents: string[], query: Query, scope: Scope, walk: Walk): Promise<Listing> {
   const { names, fragments } = query;
   const key = JSON.stringify([source.file, names && [...names], fragments && [...fragments.keys()]]);
   return reuse(walk, walk.listings, key, parents, async next => {
-    const project = await openProject(source, parents, next, scope);
+    const project = await openScope(source, parents, next, scope);
     return declarations(project, query, next);
   });
 }
 
-async function declarations(project: Project, { names, fragments }: Query, walk: Walk): Promise<Listing> {
+async function declarations(project: Commands, { names, fragments }: Query, walk: Walk): Promise<Listing> {
   const { definition, chain, scope } = project;
-  const { file, doc, name: projectName, version, defaultAction, defaultCli } = definition;
-  const origin = { project: projectName, version, defaultAction, defaultCli };
+  const { file, doc, name: projectName, version, defaultCli } = definition;
+  const origin = { project: projectName, version, defaultCli, defaultAction: "defaultAction" in definition && typeof definition.defaultAction === "string" ? definition.defaultAction : undefined };
   const entries: Command[] = [];
   const selected = selectCommands(definition, names, fragments);
   const imports = await commandImports(project, selected.imports, walk);
@@ -110,7 +114,7 @@ async function declarations(project: Project, { names, fragments }: Query, walk:
 }
 
 async function commandImports(
-  project: Project, mounts: ReturnType<typeof selectCommands>["imports"], walk: Walk, pins?: Pins,
+  project: Commands, mounts: ReturnType<typeof selectCommands>["imports"], walk: Walk, pins?: Pins,
 ) {
   const imports: CommandImports = new Map();
   for (const [alias, mount] of mounts) {
@@ -145,12 +149,12 @@ async function commandImports(
 }
 
 // 设置发现需要直接依赖和经公开入口转导的提供方；整个查询共用一轮选版。
-export async function listProjectSettings(owner: ProjectDefinition, { globalCommands }: { globalCommands: boolean }) {
-  const scope: Scope = { dependencies: new Map() };
+export async function listDeclaredSettings(owner: CommandSource, { globalCommands }: { globalCommands: boolean }) {
+  const scope: Scope = { read: readCommands, dependencies: new Map() };
   const walk: Walk = { listings: new Map() };
   const declarations: { source: SettingsSource; alias?: string }[] = [];
   if (owner.settings) declarations.push({ source: owner.settings });
-  const roots: ProjectDefinition[] = globalCommands ? [] : [owner];
+  const roots: CommandSource[] = globalCommands ? [] : [owner];
   for (const [alias, ref] of Object.entries(owner.refs)) {
     const dependency = await scopedDependency(scope, owner.file, alias, ref);
     if (!dependency) continue;
@@ -169,34 +173,22 @@ export async function listProjectSettings(owner: ProjectDefinition, { globalComm
 }
 
 // 依赖变更提交前，以候选发行入口而非磁盘旧锁检查挂载。
-export async function candidateCommands(owner: ProjectDefinition, pins: Pins) {
+export async function candidateCommands(owner: CommandSource, pins: Pins) {
   const walk: Walk = { listings: new Map() };
-  const project = await openProject(owner, [], walk, { dependencies: new Map() });
+  const project = await openScope(owner, [], walk, { read: readCommands, dependencies: new Map() });
   const imports = await commandImports(project, selectCommands(owner).imports, walk, pins);
   return projectCommands(owner, imports).declarations();
 }
 
-export async function commandTree(project: ProjectDefinition, name: string) {
-  return requireTree(project, await listProject(project, undefined, name, "cli"), name);
+export async function commandTree(project: CommandSource, name: string) {
+  return requireTree(project, await listEntries(project, undefined, name, "cli"), name);
 }
 
-function requireTree(project: ProjectDefinition, entries: Entry[], name: string) {
+function requireTree(project: CommandSource, entries: Entry[], name: string) {
   const command = entries.find(entry => entry.kind === "cli" && entry.name === name);
   if (command?.kind !== "cli" || !command.tree) {
     const at = project.defaultCli === name ? " defaultCli" : " exports.cli";
     throw new Error(project.file + at + "：" + name + " 需要是已导出的命令树");
   }
   return command;
-}
-
-export async function selectAction(
-  owner: ProjectDefinition, target: string, { consumer, version }: { consumer?: string; version?: string } = {},
-) {
-  const parents = consumer ? [await realpath(consumer)] : [];
-  const project = await openProject(owner, parents, {}, { dependencies: new Map() }, version);
-  const selected = await findAction(project, target, !!consumer);
-  if (!selected) throw new Error(owner.file + "：未找到" + (consumer ? "公开" : "") + "动作 " + target);
-  if ("unavailable" in selected) throw selected.error;
-  const { name, at, module, settings } = selected;
-  return { owner: selected.project.definition, name, at, module, settings };
 }

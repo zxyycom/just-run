@@ -12,7 +12,7 @@ import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts"
 import { prepareNode } from "../../plugins/delivery/pnpm.ts";
 import { marker } from "../../plugins/declarations/artifact.ts";
 import { manageProject } from "../../plugins/install/install.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const source = "export default () => 'ok';\n";
@@ -61,7 +61,7 @@ test("应用与子项目去掉作者字段，保留合并得到的运行命令�
     await collectBundle(f.stage, f);
     assert.equal(await readFile(file, "utf8"), original);
     assert.deepEqual(parse(await readFile(join(f.stage, "project/jr.yaml"), "utf8")), app);
-    const delivered = await readProjectDefinition(join(f.stage, "project/child/jr.yaml"));
+    const delivered = await readAll(join(f.stage, "project/child/jr.yaml"));
     assert.deepEqual(delivered.doc, { plugins: {}, exports: { cli } });
     assert.equal(await readFile(join(f.stage, "project/child/hello.mjs"), "utf8"), "export default () => 42;");
   } finally { await rm(f.root, { recursive: true, force: true }); }
@@ -82,8 +82,8 @@ test("按根别名选入开发绑定，子项目独立默认排除且不复制�
     } }));
     await writeFile(join(f.project, "child/hidden.mjs"), "export default () => 99;\n");
     await collectBundle(f.stage, f);
-    const root = await readProjectDefinition(join(f.stage, "project/jr.yaml"));
-    const child = await readProjectDefinition(join(f.stage, "project/child/jr.yaml"));
+    const root = await readAll(join(f.stage, "project/jr.yaml"));
+    const child = await readAll(join(f.stage, "project/child/jr.yaml"));
     assert.equal(root.plugins.tool, undefined);
     assert.equal(child.plugins.hidden, undefined);
     await assert.rejects(readFile(join(f.stage, "project/tool.mjs")), { code: "ENOENT" });
@@ -93,7 +93,7 @@ test("按根别名选入开发绑定，子项目独立默认排除且不复制�
     const selected = join(f.root, "selected");
     await mkdir(selected);
     await collectBundle(selected, { ...f, bindings: { tool: "include" } });
-    const chosen = await readProjectDefinition(join(selected, "project/jr.yaml"));
+    const chosen = await readAll(join(selected, "project/jr.yaml"));
     assert.deepEqual(chosen.plugins.tool, { module: "./tool.mjs" });
     assert.equal(await readFile(join(selected, "project/tool.mjs"), "utf8"), "export default () => 42;\n");
     await assert.rejects(readFile(join(selected, "project/child/hidden.mjs")), { code: "ENOENT" });
@@ -134,9 +134,9 @@ test("随插件清单收集独立的设置 Schema", async () => {
     await writeFile(join(f.project, "tool", "options.json"), JSON.stringify({
       type: "object", properties: { path: { type: "string" } },
     }));
-    const source = await readProjectDefinition(join(f.project, "tool", "jr.yaml"));
+    const source = await readAll(join(f.project, "tool", "jr.yaml"));
     await collectBundle(f.stage, f);
-    const installed = await readProjectDefinition(join(f.stage, "project", "tool", "jr.yaml"));
+    const installed = await readAll(join(f.stage, "project", "tool", "jr.yaml"));
     assert.deepEqual(readSettingsDeclaration(installed.settings!), readSettingsDeclaration(source.settings!));
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
@@ -160,7 +160,7 @@ test("清单投影不能借用作者目录：缺少数据文件时停止，列�
     await bundle(out, f);
     await rename(f.project, join(f.root, "retired"));
     await extractArchive(out, f.stage);
-    const installed = await readProjectDefinition(join(f.stage, "project/tool/jr.yaml"));
+    const installed = await readAll(join(f.stage, "project/tool/jr.yaml"));
     assert.deepEqual(installed.settings?.value, settings);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
@@ -436,7 +436,7 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
     const installed = JSON.parse(await readFile(join(offline, "manifest.json"), "utf8"));
     assert.equal(installed.platform, "any");
     assert.deepEqual(JSON.parse(await readFile(join(online, "manifest.json"), "utf8")), installed);
-    await assert.rejects(bundle(join(f.root, "invalid.mjs"), { jr: f.jr, config: "service.yaml" }), /--config 需要 --project/);
+    await assert.rejects(bundle(join(f.root, "invalid.mjs"), { jr: f.jr, config: "service.yaml" }), /--config 需要 --in/);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 

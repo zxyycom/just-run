@@ -29,14 +29,14 @@ test("实际构建与本地发行安装保留重映射阅读入口，不执行�
   }
   jr("author", "build");
   jr("author", "publish", "dist", "../feed");
-  jr("consumer", "install", "--project", ".");
+  jr("consumer", "install", "--in", ".");
   await rename(file("author/dist"), file("moved"));
   await rename(file("author"), file("retired"));
   const artifact = file("moved/read.mjs");
-  const independent: unknown = JSON.parse(jr("consumer", "plugin", "info", "read", "--artifact", artifact));
+  const independent: unknown = JSON.parse(jr("consumer", "show", "read", "--artifact", artifact));
   assert(object(independent));
   assert.deepEqual(independent.documentation, { status: "available", entry: file("moved/docs/start.md") });
-  const installed: unknown = JSON.parse(jr("consumer", "project", "info", "lib", "--project", "."));
+  const installed: unknown = JSON.parse(jr("consumer", "deps", "lib", "--in", "."));
   assert(object(installed) && typeof installed.directory === "string");
   const expected = join(installed.directory, "docs/start.md");
   assert.deepEqual(installed.documentation, { status: "available", entry: expected });
@@ -57,7 +57,7 @@ test("资源数组随构建定位 README；动态生成器仅在构建执行，�
   await put("array/README.md", "# Array\n");
   await put("array/run.mjs", 'throw new Error("业务模块被加载"); export default () => null;');
   await artifact({ project: file("array"), out: file("array-dist") });
-  const arrayResult = await queryEntries("plugin", { name: "read", artifact: file("array-dist/read.mjs") });
+  const arrayResult = await queryEntries({ name: "read", artifact: file("array-dist/read.mjs") });
   assert.partialDeepStrictEqual(arrayResult, { documentation: { status: "available", entry: file("array-dist/README.md") } });
   await put("dynamic/jr.yaml", { name: "dynamic", resources: { call: "./generate.mjs" }, exports: { cli: { read: { call: "./run.mjs" } } } });
   await put("dynamic/README.md", "# Source\n");
@@ -68,7 +68,7 @@ test("资源数组随构建定位 README；动态生成器仅在构建执行，�
   assert.equal(await readFile(file("dynamic/calls"), "utf8"), "x");
   assert.partialDeepStrictEqual(await describe({ file: file("dynamic/jr.yaml") }),
     { documentation: { status: "available", entry: file("dynamic/README.md") } });
-  const generated = await queryEntries("plugin", { name: "read", artifact: file("dynamic-dist/read.mjs") });
+  const generated = await queryEntries({ name: "read", artifact: file("dynamic-dist/read.mjs") });
   assert.partialDeepStrictEqual(generated, { documentation: { status: "unknown" } });
   assert.equal(await readFile(file("dynamic/calls"), "utf8"), "x");
   await put("dynamic-mapped/jr.yaml", { name: "dynamic-mapped", resources: { call: "./generate.mjs" }, exports: { cli: { read: { call: "./run.mjs" } } } });
@@ -77,7 +77,7 @@ test("资源数组随构建定位 README；动态生成器仅在构建执行，�
   await put("dynamic-mapped/generate.mjs", `import { appendFileSync } from "node:fs"; import { join } from "node:path";
     export default ({root}) => { appendFileSync(join(root, "calls"), "y"); return {"docs/start.md": "./README.md"}; };`);
   await artifact({ project: file("dynamic-mapped"), out: file("mapped-dynamic-dist") });
-  const mapped = await queryEntries("plugin", { name: "read", artifact: file("mapped-dynamic-dist/read.mjs") });
+  const mapped = await queryEntries({ name: "read", artifact: file("mapped-dynamic-dist/read.mjs") });
   assert.partialDeepStrictEqual(mapped, { documentation: { status: "available", entry: file("mapped-dynamic-dist/docs/start.md") } });
   assert.equal(await readFile(file("dynamic-mapped/calls"), "utf8"), "y");
 });

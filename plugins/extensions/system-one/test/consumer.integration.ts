@@ -55,7 +55,7 @@ async function consumer(name: string, ignoredOptionalDependencies: string[] = []
     await writeFile(join(app, "pnpm-workspace.yaml"), JSON.stringify({ ignoredOptionalDependencies }));
   }
   node(join(plugins, name), cli, "pack", join(app, archive));
-  node(app, cli, "add", "./" + archive, "--project", ".");
+  node(app, cli, "add", "./" + archive, "--in", ".");
   return app;
 }
 
@@ -86,11 +86,11 @@ exports:
         judge: system-one#cli/system-one
 `);
 const bundle = join(root, "consumer.install.mjs"), installed = join(root, "installed");
-node(app, cli, "bundle", bundle, "--jr", jr, "--project", ".");
+node(app, cli, "bundle", bundle, "--jr", jr, "--in", ".");
 await rename(app, join(root, "retired"));
 node(root, bundle, "--dir", installed);
 
-const rows: unknown = JSON.parse(node(installed, "start.mjs", "jr", "run", "--project", ".", "request.yaml"));
+const rows: unknown = JSON.parse(node(installed, "start.mjs", "jr", "run", "--in", ".", "request.yaml"));
 assert(Array.isArray(rows) && rows.length === 1, "应返回一条合成答案");
 assert.partialDeepStrictEqual(rows[0], {
   result: { via: "$offline", answers: { arrived: { type: "boolean", probability: 1 } } },

@@ -20,15 +20,21 @@ importers:
       '@just-run/declarations':
         specifier: link:../declarations
         version: link:../declarations
+      '@just-run/dsl':
+        specifier: link:../dsl
+        version: link:../dsl
       '@just-run/install':
         specifier: link:../install
         version: link:../install
+      '@just-run/local':
+        specifier: link:../local
+        version: link:../local
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths
-      '@just-run/project':
-        specifier: link:../project
-        version: link:../project
       '@just-run/settings':
         specifier: link:../settings
         version: link:../settings
+      '@just-run/sources':
+        specifier: link:../sources
+        version: link:../sources

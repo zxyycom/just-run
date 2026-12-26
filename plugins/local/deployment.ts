@@ -1,14 +1,14 @@
 import { addAbortListener } from "node:events";
 import type { Service } from "@just-run/runtime/service";
 import { asJson, preflight, validate } from "@just-run/contracts/bindings";
-import type { ProjectDefinition } from "./manifest.ts";
+import type { ActionSource } from "@just-run/declarations/manifest";
 import { checkName, object, text, type Binding, type Json, type Load } from "@just-run/contracts";
 
 type Route = { action: string; instance: string; version?: string };
 type SubmitOptions = { id?: string; signal?: AbortSignal };
 
 // 只从所选动作环境读取部署。按项目、按实例共用一次连接；预览与查声明均不触网。
-export function deployment(owner: ProjectDefinition) {
+export function deployment(owner: ActionSource) {
   const table = owner.doc.deployment;
   const at = owner.file + " deployment";
   if (table !== undefined && !object(table)) throw new Error(at + "：需要按动作名绑定的对象");

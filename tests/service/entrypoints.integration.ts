@@ -7,7 +7,7 @@ import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { openProject } from "../../plugins/runtime/project.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-"));
@@ -47,11 +47,11 @@ for (const cpu of [1, 2]) {
       cli: { sample: { commands: { "echo <text>": { call: "$copy" }, fixed: { call: "./fixed.yaml" } } } },
     },
   }));
-  const runtime = await openProject(file);
+  const runtime = await openActions(file);
   try {
     const direct = ["jr", "sample", "echo", "direct"] as const;
     const fixed = ["jr", "sample", "fixed"] as const;
-    const batch = ["global-jr", "run", "--project", "app", "copy", "batch"] as const;
+    const batch = ["global-jr", "run", "--in", "app", "copy", "batch"] as const;
     if (cpu === 1) {
       assert.equal(await output(...direct), "direct");
       assert.equal(await output(...fixed), "yaml");
@@ -90,8 +90,8 @@ await writeFile(file, "plugins: {stamp: '1.0.0'}");
 await manageProject("install", {}, file);
 await manageProject("use", { target: "stamp@2.0.0" });
 await writeFile(join(lab.path, "check.yaml"), "run: {$stamp.mark: null}");
-const local = await openProject({ project: app });
-const global = await openProject({ global: true }).catch(async (error: unknown) => {
+const local = await openActions({ in: app });
+const global = await openActions({ global: true }).catch(async (error: unknown) => {
   await local.close();
   throw error;
 });
@@ -102,11 +102,11 @@ try {
   await local.close();
   await assert.rejects(local.call("stamp.mark", null), /已关闭/);
   assert.equal(await global.call("stamp.mark", null), "2.0.0");
-  for (const [options, result] of [[["--project", "app"], "1.0.0"], [["--global"], "2.0.0"]] as const) {
+  for (const [options, result] of [[["--in", "app"], "1.0.0"], [["--global"], "2.0.0"]] as const) {
     assert.deepEqual(JSON.parse(await output("global-jr", "run", ...options, "check.yaml")), [{ id: "default", result }]);
   }
   await assert.rejects(run("global-jr", "run", "check.yaml"), { code: 1, stderr: /找不到 jr.yaml/, stdout: "" });
-  await assert.rejects(run("global-jr", "run", "--project", "absent", "check.yaml"),
+  await assert.rejects(run("global-jr", "run", "--in", "absent", "check.yaml"),
     { code: 1, stderr: /absent.*jr.yaml/, stdout: "" });
   console.log("跨目录选源、两份锁、交错调用与独立关闭通过");
 } finally {

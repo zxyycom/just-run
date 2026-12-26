@@ -58,8 +58,8 @@ for (const name of ["right", "other/right"]) {
   await writeFile(join(dir, "jr.yaml"), "exports: {cli: {who: ./which.mjs}}");
   await writeFile(join(dir, "which.mjs"), "console.log(" + JSON.stringify(name) + ")");
 }
-global(app, "add", "../right", "--project", "../alias");
-assert.equal(global(member, "project", "run", "--project", ".", "right", "who"), "right");
+global(app, "add", "../right", "--in", "../alias");
+assert.equal(global(member, "exec", "--in", ".", "--from", "right", "--", "who"), "right");
 
 // 普通 Node 库不产生 JR 入口，仍然能从同一个显式目录移除。
 const bare = join(lab.path, "bare");
@@ -68,10 +68,10 @@ await mkdir(bare);
 await mkdir(plain);
 await writeFile(join(bare, "package.json"), '{"private":true}');
 await writeFile(join(plain, "package.json"), '{"name":"plain","version":"1.0.0"}');
-global(app, "add", "../plain", "--project", "../bare");
+global(app, "add", "../plain", "--in", "../bare");
 assert(existsSync(join(bare, "node_modules/plain/package.json")));
 assert(!existsSync(join(bare, "jr.yaml")), "普通库不能把 Node 项目变成 JR 项目");
-global(app, "remove", "plain", "--project", "../bare");
+global(app, "remove", "plain", "--in", "../bare");
 assert(!existsSync(join(bare, "node_modules/plain/package.json")));
 const remaining: unknown = JSON.parse(await readFile(join(bare, "package.json"), "utf8"));
 assert(object(remaining) && remaining.private === true);
@@ -85,14 +85,14 @@ const bin = (name: string) => join(home, "bin", name + (windows ? ".cmd" : ""));
 const consumer = join(lab.path, "consumer");
 await mkdir(consumer);
 await writeFile(join(consumer, "jr.yaml"), "plugins: {tools: ../feed/jr.yaml}");
-global(consumer, "install", "--project", ".");
-const tools = (...args: string[]) => global(consumer, "project", "run", "--project", ".", "tools", "global-jr", ...args);
+global(consumer, "install", "--in", ".");
+const tools = (...args: string[]) => global(consumer, "exec", "--in", ".", "--from", "tools", "--", "global-jr", ...args);
 const examples = helpExamples(tools("--help"));
 const rendered = helpExamples(tools("--help=cli"));
-const inspect = rendered.indexOf("global-jr project run --project . tools global-jr project inspect");
-assert(inspect >= 0, "缺少已安装别名下的 project inspect 示例");
-assert.deepEqual(examples[inspect], { args: ["project", "inspect"] });
-assert.deepEqual(JSON.parse(tools("plugin", "list")), []);
+const inspect = rendered.indexOf("global-jr exec --in . --from tools -- global-jr inspect");
+assert(inspect >= 0, "缺少已安装别名下的 inspect 示例");
+assert.deepEqual(examples[inspect], { args: ["inspect"] });
+assert.deepEqual(JSON.parse(tools("show")), []);
 
 const script = 'console.log("enabled")';
 await writeFile(join(lab.path, "sample.mjs"), script);
@@ -106,16 +106,16 @@ await writeFile(join(home, "author/jr.yaml"), "exports: {cli: {hello: {commands:
 await writeFile(join(home, "author/hello.mjs"), 'export default () => "from source";');
 await writeFile(join(home, "jr.yaml"), "plugins: {dev: ./author/jr.yaml}");
 assert.equal(sourceGlobal(app, "hello", "say"), "from source");
-manage("install", "--project", ".");
+manage("install", "--in", ".");
 // 查询源和查看本地项目是两种范围，传入二者时不能静默忽略项目。
-assert.throws(() => manage("plugin", "list", "--project", ".", "--source", "local"),
+assert.throws(() => manage("show", "--in", ".", "--source", "local"),
   { status: 2, stderr: /互斥/ });
 const lock = await readFile(join(app, "jr.lock"), "utf8");
 assert.partialDeepStrictEqual(JSON.parse(lock), { plugins: { tool: { version: "1.0.0" } } });
-assert.equal(global(sub, "project", "run", "--project", "..", "tool", "sample"), "enabled");
+assert.equal(global(sub, "exec", "--in", "..", "--from", "tool", "--", "sample"), "enabled");
 assert.throws(() => jr(sub, "tool.sample"), { status: 1, stdout: "", stderr: /找不到公开命令.*tool\.sample/ });
 assert.throws(() => jr(sub, "build"), { status: 1, stderr: /找不到公开命令.*build/ });
-assert.throws(() => global(sub, "install", "--project", "."), { status: 1, stderr: /--project.*jr\.yaml/ });
+assert.throws(() => global(sub, "install", "--in", "."), { status: 1, stderr: /--in.*jr\.yaml/ });
 assert.equal(await readFile(join(app, "jr.lock"), "utf8"), lock);
 manage("use", "../sample.yaml");
 assert.equal(manage("hello", "say"), "from source");
@@ -125,9 +125,9 @@ function names(output: string) {
   return rows.map(item => item.name).sort();
 }
 for (const entry of [sourceGlobal, global]) {
-  assert.deepEqual(names(entry(app, "plugin", "list")), ["hello", "sample"]);
-  assert.deepEqual(names(entry(app, "plugin", "list", "--project", ".")), []);
-  assert.partialDeepStrictEqual(JSON.parse(entry(app, "plugin", "info", "sample", "--alias", "tool", "--project", ".")),
+  assert.deepEqual(names(entry(app, "show")), ["hello", "sample"]);
+  assert.deepEqual(names(entry(app, "show", "--in", ".")), []);
+  assert.partialDeepStrictEqual(JSON.parse(entry(app, "show", "sample", "--from", "tool", "--in", ".")),
     { alias: "tool", kind: "cli", name: "sample", version: "1.0.0", invocation: "jr sample" });
 }
 assert.equal(jr(lab.path, "sample"), "enabled");
@@ -138,8 +138,8 @@ for (const entry of [sourceGlobal, global]) {
   if (entry === global) entry(app, "use", "../sample.yaml");
   entry(app, "link", "sample");
   assert(existsSync(launcher));
-  assert.throws(() => entry(home, "remove", "sample", "--project", "."),
-    { status: 1, stderr: /--project.*全局环境/ });
+  assert.throws(() => entry(home, "remove", "sample", "--in", "."),
+    { status: 1, stderr: /--in.*全局环境/ });
   assert(existsSync(launcher), "误目标被拒绝后必须保留链接：" + launcher);
   entry(home, "remove", "sample");
   assert(!existsSync(launcher), "全局移除后仍残留启动器：" + launcher);
@@ -163,7 +163,7 @@ manage("link", "global-jr");
 await writeFile(join(app, "jr.yaml"), "plugins: {tool: ../sample.yaml}\nexports: {cli: {here: ./here.mjs}}\n");
 await writeFile(join(app, "here.mjs"), "console.log('local')");
 assert.equal(linked("jr", "here"), "local");
-assert.equal(linked("global-jr", "project", "run", "--project", "..", "tool", "sample"), "enabled");
+assert.equal(linked("global-jr", "exec", "--in", "..", "--from", "tool", "--", "sample"), "enabled");
 manage("unlink", "jr");
 assert(!existsSync(bin("jr")));
 assert.equal(linked("global-jr", "hello", "say"), "from source");
@@ -182,11 +182,11 @@ await writeFile(join(home, "tools/remove.mjs"), "export default ({args}) => args
 await writeFile(join(home, "jr.yaml"), "plugins: {dev: ./tools/jr.yaml}");
 const manifest = await readFile(join(home, "jr.yaml"), "utf8");
 for (const entry of [sourceGlobal, global]) {
-  const runTool = (...args: string[]) => entry(app, "project", "run", ...args);
+  const runTool = (from: string, ...args: string[]) => entry(app, "exec", "--from", from, "--", ...args);
   assert.match(entry(app, "remove", "--help"), /移除依赖/);
-  assert.doesNotMatch(runTool("--help"), /--source/);
-  assert.deepEqual(helpExamples(runTool("dev", "remove", "--help")), ["global-jr project run dev remove file"]);
-  assert.throws(() => entry(app, "project", "--source", "local", "run", "dev", "remove"), { status: 2, stderr: /--source/ });
+  assert.doesNotMatch(entry(app, "exec", "--help"), /--source/);
+  assert.deepEqual(helpExamples(runTool("dev", "remove", "--help")), ["global-jr exec --from dev -- remove file"]);
+  assert.throws(() => entry(app, "exec", "--source", "local", "--from", "dev", "--", "remove"), { status: 2, stderr: /--source/ });
   const args = ["dev", "--help", "--", "-1"];
   assert.deepEqual(JSON.parse(runTool("dev", "remove", ...args)), args);
   assert.deepEqual(JSON.parse(runTool("dev", "remove")), []);
@@ -199,13 +199,13 @@ console.log("指定依赖执行重名命令、参数透传和拒绝回退通过"
 
 await writeFile(join(home, "jr.yaml"), JSON.stringify({
   plugins: { dev: "./author/jr.yaml", pkg: join(root, "plugins/manager/jr.yaml") },
-  exports: { cli: { greeting: "dev#cli/hello", plugin: "pkg#cli/plugin" } },
+  exports: { cli: { greeting: "dev#cli/hello", show: "pkg#cli/show" } },
 }));
 for (const entry of [sourceGlobal, global]) {
   assert.equal(entry(app, "greeting", "say"), "from source");
   assert.throws(() => entry(app, "hello", "say"), { status: 1, stderr: /找不到公开命令.*hello/ });
-  assert.deepEqual(names(entry(app, "plugin", "list")), ["greeting", "plugin"]);
-  assert.partialDeepStrictEqual(JSON.parse(entry(app, "plugin", "info", "greeting")), { name: "greeting" });
+  assert.deepEqual(names(entry(app, "show")), ["greeting", "show"]);
+  assert.partialDeepStrictEqual(JSON.parse(entry(app, "show", "greeting")), { name: "greeting" });
 }
 console.log("自定义全局清单按挂载名执行和查询，未挂载的命令不可见");
 

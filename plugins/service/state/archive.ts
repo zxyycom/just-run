@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { activateProject, type ActionPlan, type prepareProject } from "./project.ts";
 import { object } from "@just-run/contracts";
-import { packageName } from "@just-run/project/package-name";
+import { packageName } from "@just-run/sources/package-name";
 
 type Archive = Awaited<ReturnType<typeof prepareProject>>["archive"];
 

@@ -7,8 +7,9 @@ import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { dependencyCommands, discover } from "../../plugins/manager/discovery.ts";
 import { runEnvironment } from "../../plugins/launcher/start.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
-import { commandTree, runStructuredCommand } from "../../plugins/project/loader.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
+import { commandTree } from "../../plugins/declarations/discovery.ts";
+import { runStructuredCommand } from "../../plugins/local/command.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const first = { name: "team", path: "feeds/one" };
@@ -58,7 +59,7 @@ async function fixture(t: TestContext) {
   t.after(() => requests());
 
   // 参数和作用域走真实管理命令树；只在核对实际选中的制品时启动子进程。
-  const project = await readProjectDefinition(join(import.meta.dirname, "../../jr.yaml"));
+  const project = await readAll(join(import.meta.dirname, "../../jr.yaml"));
   const tree = await commandTree(project, "global-jr");
   async function manage(args: string[], error?: RegExp) {
     const result = await runEnvironment(args, "global", argv => runStructuredCommand(tree, argv));
@@ -71,7 +72,7 @@ async function fixture(t: TestContext) {
   }
   async function run(name: string, app?: { file: string; alias: string }) {
     const commands = app
-      ? await dependencyCommands(await readProjectDefinition(app.file), app.alias, name)
+      ? await dependencyCommands(await readAll(app.file), app.alias, name)
       : await discover(undefined, undefined, name);
     const command = commands.find(entry => entry.name === name);
     assert(command?.kind === "cli", name);
@@ -142,7 +143,7 @@ test("项目锁按别名保留逻辑源，空缓存异地补件，更新失败�
   await publish(second.path, 9);
   const app = "plugins: {marker: {project: stamp}, alt: {project: stamp, source: backup}}";
   await put("before/jr.yaml", app);
-  await manage(["install", "--project", file("before")]);
+  await manage(["install", "--in", file("before")]);
   const saved = await read("before/jr.lock");
   assert(!saved.includes(basename(path)), "项目锁含本机临时路径");
 
@@ -155,11 +156,11 @@ test("项目锁按别名保留逻辑源，空缓存异地补件，更新失败�
   await publish(second.path, 9);
   await publish(moved.path, 1);
   await publish(moved.path, 2);
-  await manage(["install", "--project", file("after")]);
+  await manage(["install", "--in", file("after")]);
   const marker = { file: next, alias: "marker" };
   assert.equal(await run("stamp", marker), "1");
   await publish(second.path, 10);
-  const update = ["update", "--project", file("after"), "marker"];
+  const update = ["update", "--in", file("after"), "marker"];
   await manage(update);
   assert.equal(await run("stamp", marker), "2");
   assert.equal(await run("stamp", { file: next, alias: "alt" }), "9");
@@ -269,18 +270,18 @@ plugins:
   marker: {project: stamp, version: ^1.0.0, source: team, dev: true}
   stamp: $/defs/tool
 `);
-  await manage(["install", "--project", file("dev-app")]);
+  await manage(["install", "--in", file("dev-app")]);
   const marker = { file: app, alias: "marker" };
   assert.equal(await run("stamp", marker), "1");
   await publish(first.path, 2);
-  await manage(["update", "--latest", "--project", file("dev-app")]);
-  const { plugins } = await readProjectDefinition(app);
+  await manage(["update", "--latest", "--in", file("dev-app")]);
+  const { plugins } = await readAll(app);
   assert.deepEqual(plugins.marker, { project: "stamp", version: "^2.0.0", source: "team", dev: true });
   assert.deepEqual(plugins.stamp, { project: "stamp", version: "^2.0.0", dev: true });
   const lock = await read("dev-app/jr.lock");
   assert(!lock.includes('"dev"'));
-  await manage(["remove", "stamp", "--project", file("dev-app")]);
-  assert.deepEqual((await readProjectDefinition(app)).plugins, { marker: plugins.marker });
+  await manage(["remove", "stamp", "--in", file("dev-app")]);
+  assert.deepEqual((await readAll(app)).plugins, { marker: plugins.marker });
   assert.equal(await run("stamp", marker), "2");
 });
 
@@ -336,7 +337,7 @@ test("本地源码依赖与直装路径、HTTPS 清单共存，均不经过源�
   const app = await put("app/jr.yaml", "plugins: {live: ../author/jr.yaml}");
   await put("author/jr.yaml", "exports: {cli: {show: ./show.mjs}}");
   await put("author/show.mjs", "console.log('source');");
-  await manage(["install", "--project", file("app")]);
+  await manage(["install", "--in", file("app")]);
   assert.equal(await run("show", { file: app, alias: "live" }), "source");
   const { code, doc } = edition(5, "direct");
   const direct = await put("direct/jr.yaml", doc);

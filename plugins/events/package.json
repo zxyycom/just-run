@@ -3,11 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.ts"
-  },
-  "dependencies": {
-    "@just-run/execution": "link:../execution",
-    "@just-run/contracts": "link:../contracts"
+    ".": "./events.ts",
+    "./triggers": "./index.ts"
   },
   "peerDependencies": {
     "@just-run/service": "*"
@@ -18,6 +15,7 @@
     }
   },
   "devDependencies": {
+    "@just-run/contracts": "link:../contracts",
     "@just-run/service": "link:../service"
   }
 }

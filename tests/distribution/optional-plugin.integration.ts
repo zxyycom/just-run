@@ -57,7 +57,7 @@ function checkPreview(dir: string, installed: boolean) {
   assert.deepEqual(models.unverifiedCallbacks, installed ? undefined : [{ action: "extra.refresh", alias: "extra", package: extra }]);
 }
 await put("author/pnpm-workspace.yaml", workspace);
-run("author", "install", "--project", ".");
+run("author", "install", "--in", ".");
 run("author", "pack", "../catalog.tgz");
 await rename(at("author"), at("retired"));
 
@@ -67,10 +67,10 @@ for (const [dir, installed] of [["full", true], ["local", false]] as const) {
   await put(dir + "/package.json", { name: dir, private: true, dependencies: { catalog: "file:../catalog.tgz", ...own } });
   await put(dir + "/pnpm-workspace.yaml", { ...workspace, ignoredOptionalDependencies: installed ? [] : [extra] });
   await put(dir + "/jr.yaml", { plugins: { lib: { package: "catalog" } }, exports: { cli: { judge: "lib#cli/tool" } } });
-  run(dir, "install", "--project", ".");
+  run(dir, "install", "--in", ".");
   if (!installed) assert.equal(JSON.parse(await readFile(at(dir, "node_modules", extra, "package.json"), "utf8")).name, extra);
-  assert.partialDeepStrictEqual(JSON.parse(run(dir, "plugin", "list", "--project", ".")), [{ name: "judge" }]);
-  assert.partialDeepStrictEqual(JSON.parse(run(dir, "settings", "list", "--project", ".")), [{ id: "catalog" }]);
+  assert.partialDeepStrictEqual(JSON.parse(run(dir, "show", "--in", ".")), [{ name: "judge" }]);
+  assert.partialDeepStrictEqual(JSON.parse(run(dir, "settings", "list", "--in", ".")), [{ id: "catalog" }]);
   await put(dir + "/calls", "");
   checkPreview(dir, installed);
   assert.equal(run(dir, "judge", "check"), "pong");

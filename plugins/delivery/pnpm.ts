@@ -5,11 +5,11 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
 import { parse, stringify } from "yaml";
-import { readDocument } from "@just-run/project/config";
-import { exactVersion } from "@just-run/project/release";
+import { readDocument } from "@just-run/dsl/document";
+import { exactVersion } from "@just-run/sources/release";
 import { object } from "@just-run/contracts";
-import { packageName } from "@just-run/project/package-name";
-import { resolvePackage, type PackageTables } from "@just-run/project/packages";
+import { packageName } from "@just-run/sources/package-name";
+import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
 import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "@just-run/pnpm";
 import { deliveryPath } from "./archive.ts";
 

@@ -1,8 +1,8 @@
 import { unlink } from "node:fs/promises";
 import { readText, replace } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
-import { isPackageRef, type ProjectRef } from "@just-run/project/references";
-import { readProjectDefinition } from "@just-run/project";
+import { isPackageRef, type ProjectRef } from "@just-run/sources/references";
+import { readAll } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/document";
 
@@ -15,7 +15,7 @@ function sameReference(a?: ProjectRef, b?: ProjectRef) {
 export async function projectState(file: string, original?: string) {
   // 读取仍经项目统一校验；只在需要改变声明时编辑未展开的 YAML 节点。
   const raw = original ?? "plugins: {}\n";
-  const definition = (text: string) => readProjectDefinition(file, parseRequest(text, "yaml"));
+  const definition = (text: string) => readAll(file, parseRequest(text, "yaml"));
   const current = await definition(raw);
   const { doc, refs, plugins } = current;
   const changes = new Map<string, ProjectRef | undefined>();

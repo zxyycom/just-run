@@ -8,18 +8,37 @@ importers:
 
   .:
     dependencies:
-      '@just-run/cli':
-        specifier: link:../cli
-        version: link:../cli
+      '@just-run/actions':
+        specifier: link:../actions
+        version: link:../actions
+      '@just-run/contracts':
+        specifier: link:../contracts
+        version: link:../contracts
+      '@just-run/declarations':
+        specifier: link:../declarations
+        version: link:../declarations
       '@just-run/dsl':
         specifier: link:../dsl
         version: link:../dsl
       '@just-run/execution':
         specifier: link:../execution
         version: link:../execution
+      '@just-run/paths':
+        specifier: link:../paths
+        version: link:../paths
+      '@just-run/sources':
+        specifier: link:../sources
+        version: link:../sources
+    devDependencies:
+      '@just-run/cli':
+        specifier: link:../cli
+        version: link:../cli
       '@just-run/inputs':
         specifier: link:../inputs
         version: link:../inputs
-      '@just-run/project':
-        specifier: link:../project
-        version: link:../project
+      '@just-run/native-process':
+        specifier: link:../native-process
+        version: link:../native-process
+      '@just-run/runtime':
+        specifier: link:../runtime
+        version: link:../runtime

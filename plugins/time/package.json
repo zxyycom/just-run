@@ -3,9 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.ts"
-  },
-  "dependencies": {
-    "@just-run/execution": "link:../execution"
+    ".": "./time.ts",
+    "./triggers": "./index.ts"
   }
 }

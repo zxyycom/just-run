@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { openProject } from "../../plugins/runtime/project.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
 import { connectService } from "../../plugins/runtime/service.ts";
 import { configureInstance } from "../../plugins/service/instances.ts";
 import { object } from "../../plugins/contracts/model.ts";
@@ -66,7 +66,7 @@ async function start(name: string) {
 }
 
 const [one, two] = dirs;
-const project = await openProject({ project: one });
+const project = await openActions({ in: one });
 try {
   assert.equal(await project.call("local", null), "local");
   await assert.rejects(project.call("copy", null), /default.*未授权实例/);

@@ -1,6 +1,6 @@
 // Node.js 24.18+，需 @just-run/runtime 和以 system-one 为依赖别名的受信项目。
 // 将本文件放在直接安装了 @just-run/runtime 的消费项目中，运行 node runtime.mjs jr.yaml。
-import { openProject } from "@just-run/runtime/project";
+import { openActions } from "@just-run/runtime/actions";
 
 // 将连续到达的文字作为一个可迭代对象传入。只检查请求，不取模型答案。
 export async function* checkDeliveries(manifest, texts) {
@@ -10,7 +10,7 @@ export async function* checkDeliveries(manifest, texts) {
     questions: { arrived: { boolean: "包裹已送达吗？" } },
   };
 
-  const jr = await openProject(manifest);
+  const jr = await openActions(manifest);
   try {
     for await (const input of texts) {
       if (typeof input !== "string") throw new TypeError("每份材料须为文字，不能传入 JR 动作");

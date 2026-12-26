@@ -5,8 +5,8 @@ import { copyFile, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/project/source.ts";
-import { loadProject } from "../../plugins/project/loader.ts";
+import { selectProject } from "../../plugins/sources/source.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 
@@ -92,7 +92,7 @@ test("更新项目锁不替换托管绑定；首次激活先校验新安装件�
     { name: "job", version: "1.0.0", active: true, available: true },
   ]);
   await manageProject("install", {}, project);
-  const { registry } = await loadProject(project);
+  const { registry } = await loadActions(project);
   assert.equal(await runAction("worker.run", "local", registry), 5);
   assert.equal(await calls(current), "local;");
   await activate();

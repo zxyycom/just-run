@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { loadProject } from "../../../project/loader.ts";
+import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import { commands } from "./cli.ts";
@@ -95,7 +95,7 @@ test("受信默认通道可替换，刷新独立，查询和显式 JR 通道不�
 
   // 授权文件不含任何绑定，显式动作仍走请求自己的通道。
   await writeProviders({});
-  const { registry } = await loadProject(manifest);
+  const { registry } = await loadActions(manifest);
   const send = t.mock.fn(() => ({ answers }));
   registry.set("send", { version: "local", plugin: { default: send } });
   const [row] = await createRuntime(registry).run(expand({ run: { "$system-one": { ...sample, via: { $send: {} } } } }, registry), "explicit");

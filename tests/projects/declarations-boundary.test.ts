@@ -12,6 +12,7 @@ test("查询声明不加载执行层、内核或业务模块；坏命令签名�
   const forbidden = ["../../plugins/execution/", "../../plugins/runtime/", "../../vendor/scheduler-core/"]
     .map(path => new URL(path, import.meta.url).href);
   forbidden.push(pathToFileURL(business).href);
+  forbidden.push(new URL("../../plugins/cli/", import.meta.url).href);
   const blocked: string[] = [];
   const hooks = registerHooks({
     load(url, context, next) {
@@ -23,7 +24,13 @@ test("查询声明不加载执行层、内核或业务模块；坏命令签名�
     },
   });
   t.after(() => hooks.deregister());
-  const { describe, entry, documentation } = await import("@just-run/declarations");
+  forbidden.push(new URL("../../plugins/actions/", import.meta.url).href);
+  const { documentation } = await import("@just-run/declarations/documentation");
+  const docs = [{ status: "available", entry: readme }];
+  const invalid = await put("jr.yaml", { exports: { actions: "$/defs/lost" } });
+  assert.deepEqual(await documentation({ files: [invalid] }), docs);
+  forbidden.pop();
+  const { describe, entry } = await import("@just-run/declarations");
   const manifest = (signature: string) => put("jr.yaml", { name: "notebook", exports: {
     actions: { count: "./text.mjs#count" }, cli: { notes: { commands: { [signature]: "$count" } } },
   } });
@@ -32,10 +39,24 @@ test("查询声明不加载执行层、内核或业务模块；坏命令签名�
   const action = () => entry({ file, name: "count", kind: "action" });
   const count = await action();
   assert.partialDeepStrictEqual(count, { kind: "action", name: "count", project: "notebook" });
+  assert.deepEqual(await documentation({ files: [file] }), docs);
+  await put("jr.yaml", { name: "notebook", exports: { actions: { count: "./text.mjs#count" }, cli: "$/defs/lost" } });
+  assert.deepEqual(await action(), count);
+  assert.deepEqual(await documentation({ files: [file] }), docs);
+  forbidden.pop();
+  await assert.rejects(describe({ file }), /lost/);
+  await put("jr.yaml", { defaultAction: "absent" });
+  assert.deepEqual(await documentation({ files: [file] }), docs);
+  await assert.rejects(describe({ file }), /defaultAction/);
+  await put("jr.yaml", { name: "notebook", deployment: "$/defs/notDeployed", buildRuntime: "$/defs/notBuilt",
+    exports: { actions: { count: "./text.mjs#count" }, cli: { notes: { commands: { "count <text>": "$count" } } } },
+  });
+  assert.deepEqual(await action(), count);
+  assert.partialDeepStrictEqual(await command(), { invocation: "jr notes count" });
+  await assert.rejects(describe({ file }), /notDeployed|notBuilt/);
+  await manifest("count <text>");
   assert.partialDeepStrictEqual(await describe({ file }), { entries: [{ kind: "action", name: "count" }] });
   assert.partialDeepStrictEqual(await command(), { invocation: "jr notes count" });
-  const docs = await documentation({ files: [file] });
-  assert.deepEqual(docs, [{ status: "available", entry: readme }]);
 
   await manifest("count <text");
   await assert.rejects(command(), /无效参数.*<text/);

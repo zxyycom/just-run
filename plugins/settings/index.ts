@@ -8,11 +8,12 @@ import parseYaml from "@just-run/dsl/yaml";
 import { compileSettings, layerSource, sharedDeclaration, scopes, type Scope, type Values } from "./contract.ts";
 import { editDraft } from "./editor.ts";
 import { initialize, read, save } from "./files.ts";
-import { readRequests, requestReader, type SettingRequest } from "./requests.ts";
-export { bindSettingsCallback } from "./callbacks.ts";
+import { readRequests, requestReader, type RunSettingsRequest, type SettingRequest } from "./requests.ts";
+export type { RunSettingsRequest };
+export { bindSettingsCallback, type CallSettingsAction } from "./callbacks.ts";
 export { createProviderReader, type SettingsProviders } from "./providers.ts";
 
-type Context = {
+export type SettingsContext = {
   cwd?: string;
   home?: string;
   jrHome?: string;
@@ -25,7 +26,7 @@ function fixedRoot(path: string) {
   return isAbsolute(path) && (process.platform !== "win32" || parse(path).root.length > 1);
 }
 
-function paths(id: string, { cwd = process.cwd(), home = homedir(), jrHome, env = process.env, profile }: Context,
+function paths(id: string, { cwd = process.cwd(), home = homedir(), jrHome, env = process.env, profile }: SettingsContext,
   requiresAbsoluteRoot: (scope: Scope, shared: boolean) => boolean) {
   if (profile !== undefined && (typeof profile !== "string" || !/^[\w-]{1,64}$/.test(profile) || isDeviceName(profile))) {
     throw Error("profile 需要有效配置名，只允许 1–64 位字母、数字、下划线或连字符");
@@ -161,16 +162,16 @@ export function validateSettingsDeclaration(declaration: unknown): void {
   compileSettings(declaration);
 }
 
-export function createSettings(declaration: unknown, context: Context = {}) {
-  return settings(declaration, context, false);
+export function createSettings(declaration: unknown, context: SettingsContext = {}, runRequest?: RunSettingsRequest) {
+  return settings(declaration, context, false, runRequest);
 }
 
-export function createSharedSettings(declarations: readonly unknown[], context: Context = {}) {
+export function createSharedSettings(declarations: readonly unknown[], context: SettingsContext = {}, runRequest?: RunSettingsRequest) {
   if (context.profile !== undefined) throw Error("共用设置不能指定 profile");
-  return settings(sharedDeclaration(declarations), context, true);
+  return settings(sharedDeclaration(declarations), context, true, runRequest);
 }
 
-function settings(declaration: unknown, context: Context, shared: boolean) {
+function settings(declaration: unknown, context: SettingsContext, shared: boolean, runRequest?: RunSettingsRequest) {
   const contract = compileSettings(declaration);
   const { id } = contract;
   const { profile, env = process.env } = context;
@@ -273,8 +274,8 @@ function settings(declaration: unknown, context: Context, shared: boolean) {
 
   function readRequest(item: Request) {
     return load(item, async () => {
-      const { runSettingsRequest } = await import("./global.ts");
-      const output = await runSettingsRequest(item.request, root);
+      if (!runRequest) throw Error(item.file + "：所选字段需要动态取值，请用 @just-run/settings-requests 或传入 runRequest");
+      const output = await runRequest(item.request, root);
       const provided = new Set(item.provides);
       if (!object(output) || Object.keys(output).some(name => !provided.has(name))) {
         throw Error(item.file + "：请求结果必须是只含 provides 字段的对象");

@@ -1,14 +1,16 @@
 import { join, resolve } from "node:path";
 import { object } from "@just-run/contracts";
-import { readDocument } from "@just-run/project/config";
+import { readDocument } from "@just-run/dsl/document";
 import { artifact } from "@just-run/build/artifact";
 
 // 本仓作者选择把本地链接编入交付库；普通版本依赖仍由消费方安装。
 export async function libraryOptions(project: string) {
   const packages: Record<string, "inline"> = {};
   const manifest = await readDocument(join(project, "package.json"));
-  if (object(manifest) && object(manifest.dependencies)) {
-    for (const [name, spec] of Object.entries(manifest.dependencies)) {
+  if (!object(manifest)) throw new Error("需要有效的 package.json：" + project);
+  for (const deps of [manifest.dependencies, manifest.optionalDependencies]) {
+    if (!object(deps)) continue;
+    for (const [name, spec] of Object.entries(deps)) {
       if (typeof spec === "string" && spec.startsWith("link:")) packages[name] = "inline";
     }
   }

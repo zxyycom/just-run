@@ -2,11 +2,10 @@ import { join } from "node:path";
 import { localRuntime } from "@just-run/execution/local";
 import { nested } from "@just-run/contracts/bindings";
 import { executeBatch, InvalidActionResult } from "@just-run/execution";
-import { readProjectDefinition } from "@just-run/project";
 import { object, type Json } from "@just-run/contracts";
-import { loadProjectRequest, projectLoader } from "@just-run/project/load";
+import { readRoutes, createLoader, prepareLocalRequest } from "@just-run/local/requests";
 import { validator } from "@just-run/contracts/schema";
-import { settingsActionError } from "./callbacks.ts";
+import type { CallSettingsAction, RunSettingsRequest } from "@just-run/settings";
 
 // 来源固定在受信入口选定的全局项目，不能按请求所在目录重新发现。
 function requireLocal(routes: Json | undefined, names: Iterable<string>) {
@@ -17,60 +16,60 @@ function requireLocal(routes: Json | undefined, names: Iterable<string>) {
   }
 }
 
-export async function runSettingsRequest(request: Record<string, Json>, jrHome: string) {
-  const project = await readProjectDefinition(join(jrHome, "jr.yaml"));
-  const batch = await loadProjectRequest(project, request);
-  requireLocal(project.doc.deployment, batch.registry.keys());
+export const runSettingsRequest: RunSettingsRequest = async (request, jrHome) => {
+  const source = await readRoutes(join(jrHome, "jr.yaml"));
+  const batch = await prepareLocalRequest(source, request);
+  requireLocal(source.doc.deployment, batch.registry.keys());
   if (batch.request.kind !== "run" || batch.request.schedule) throw Error("生成设置需要单个 run");
   const [row] = await executeBatch(batch);
   return row.result;
-}
+};
 
-export async function callSettingsAction(action: string, input: Json, jrHome: string, signal?: AbortSignal) {
+export const callSettingsAction: CallSettingsAction = async (action, input, jrHome, signal) => {
   signal?.throwIfAborted();
-  let project, registry, target, checkInput;
+  let source, registry, target, checkInput;
   try {
-    project = await readProjectDefinition(join(jrHome, "jr.yaml"));
+    source = await readRoutes(join(jrHome, "jr.yaml"));
     signal?.throwIfAborted();
-    requireLocal(project.doc.deployment, [action]);
+    requireLocal(source.doc.deployment, [action]);
     // 不把实参传给装配器。只装配已获授权的目标，不能带入实参选出的动作。
-    registry = await projectLoader(project)(action, null);
+    registry = await createLoader(source)(action, null);
     target = registry.get(action);
     if (!target || target.unavailable) throw Error();
     checkInput = validator(target.schema, "回调目标输入", { warnings: false });
     validator(target.resultSchema, "回调目标返回", { warnings: false });
   } catch {
-    throw settingsActionError("configuration");
+    return { ok: false, code: "configuration" };
   }
   signal?.throwIfAborted();
   try {
     if (nested(target, input).size) throw Error();
   } catch {
     // 格式错误的调用表达式也拒绝；解析错误可能含实参路径。
-    throw settingsActionError("nested-input");
+    return { ok: false, code: "nested-input" };
   }
   // Runtime 预检与动作异常目前共用 execute 阶段；先判定实参不匹配以保留错误码。
   try {
     if (checkInput && !checkInput(input)) throw Error();
   } catch {
-    throw settingsActionError("target-input");
+    return { ok: false, code: "target-input" };
   }
 
   let runtime;
   try {
-    runtime = localRuntime({ registry, limits: project.limits });
+    runtime = localRuntime({ registry, limits: source.limits });
   } catch {
-    throw settingsActionError("configuration");
+    return { ok: false, code: "configuration" };
   }
   try {
-    return await runtime.call(action, input, { signal });
+    return { ok: true, value: await runtime.call(action, input, { signal }) };
   } catch (error) {
     if (object(error)) {
-      if (error.status === "unconfirmed") throw settingsActionError("unconfirmed");
-      if (error.cause instanceof InvalidActionResult) throw settingsActionError("target-result");
+      if (error.status === "unconfirmed") return { ok: false, code: "unconfirmed" };
+      if (error.cause instanceof InvalidActionResult) return { ok: false, code: "target-result" };
     }
-    throw settingsActionError("target-failed");
+    return { ok: false, code: "target-failed" };
   } finally {
     await runtime.close();
   }
-}
+};

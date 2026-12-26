@@ -30,9 +30,9 @@ await put("outer.yaml", "run: {$inner: {}}");
 await put("lib.yaml", "exports: {actions: {copy: ./copy.mjs}}");
 // 构建规则矩阵走插件入口，涉及源码与制品一致性时再过 CLI。
 for (const [manifest, reason] of [
-  ["plugins: {copy: {module: ./copy.mjs, hosted: true}}\nexports: {cli: {sample: {call: $copy}}}", /hosted.*openProject/],
-  ["plugins: {lib: ./lib.yaml}\ndeployment: {lib.copy: {action: remote}}\nexports: {cli: {sample: {call: $lib.copy}}}", /deployment\.lib\.copy.*openProject/],
-  ["plugins: {copy: ./copy.mjs}\nexports: {actions: {inner: {module: ./child.yaml, hosted: true}}}", /hosted.*openProject/],
+  ["plugins: {copy: {module: ./copy.mjs, hosted: true}}\nexports: {cli: {sample: {call: $copy}}}", /hosted.*openActions/],
+  ["plugins: {lib: ./lib.yaml}\ndeployment: {lib.copy: {action: remote}}\nexports: {cli: {sample: {call: $lib.copy}}}", /deployment\.lib\.copy.*openActions/],
+  ["plugins: {copy: ./copy.mjs}\nexports: {actions: {inner: {module: ./child.yaml, hosted: true}}}", /hosted.*openActions/],
 ] as const) {
   await put("jr.yaml", manifest);
   await assert.rejects(build({ file: join(root, "jr.yaml"), args: [] }), reason);
@@ -45,7 +45,7 @@ exports: {actions: {inner: ./child.yaml}}`);
 await put("jr.yaml", `plugins: {inner: ./provider.yaml}
 exports: {cli: {sample: ./outer.yaml}}`);
 const buildCli = () => run(root, "global-jr", cli, "build");
-assert.throws(buildCli, { status: 1, stderr: /deployment\.copy.*openProject/ });
+assert.throws(buildCli, { status: 1, stderr: /deployment\.copy.*openActions/ });
 console.log("直绑强制托管、依赖别名和嵌套部署均在构建时拒绝");
 
 // 同一调用在源码与制品中都不能绕过提供方的重名；未点名的动作不应读取其 Schema。

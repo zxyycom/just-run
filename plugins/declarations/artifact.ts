@@ -1,11 +1,11 @@
 import { open } from "node:fs/promises";
-import { commandPath } from "@just-run/contracts/commands";
+import { commandPath } from "@just-run/cli/syntax";
 import { commandOrigin, type Declaration } from "@just-run/cli/tree";
 import type { SettingsSource } from "./settings.ts";
 import { asJson } from "@just-run/contracts/bindings";
-import { exampleFields } from "@just-run/project/config";
-import { checkArtifactPaths } from "@just-run/project/release";
-import type { ProjectDefinition } from "@just-run/project";
+import { exampleFields } from "@just-run/sources/metadata";
+import { checkArtifactPaths } from "@just-run/sources/release";
+import type { FullManifest } from "./manifest.ts";
 import { text, isStringArray, object } from "@just-run/contracts";
 import { maxDocumentBytes } from "@just-run/dsl/document";
 
@@ -16,7 +16,7 @@ export type BindingSource = {
   action?: string;
 };
 
-export function publicAction(owner: Pick<ProjectDefinition, "name" | "version"> & { actions: object }, name: string): BindingSource {
+export function publicAction(owner: Pick<FullManifest, "name" | "version"> & { actions: object }, name: string): BindingSource {
   return {
     kind: "action", project: owner.name, version: owner.version,
     action: Object.hasOwn(owner.actions, name) ? name : undefined,

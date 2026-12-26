@@ -1,8 +1,8 @@
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { executeArtifact, parseArtifact } from "./artifact.ts";
 import { build, publish } from "./index.ts";
-import { readProjectDefinition, type ProjectDefinition } from "@just-run/project";
-import { runAuthorRequest } from "@just-run/project/load";
+import { readAll } from "@just-run/declarations/manifest";
+import { runAuthorRequest } from "@just-run/local/requests";
 
 // 安装作者目录只使用内置构建和本地发行；不分派项目的同名请求。
 export async function buildAuthor(file: string, dist: string, feed: string) {
@@ -10,31 +10,15 @@ export async function buildAuthor(file: string, dist: string, feed: string) {
   return publish({ file, args: [directory, feed] });
 }
 
-function declaredRequest({ commands, file }: ProjectDefinition, command: string) {
+export function declaredRequest({ commands, file }: { commands: Record<string, unknown>; file: string }, command: string) {
   if (!Object.hasOwn(commands, command)) return;
   const request = commands[command];
   if (typeof request !== "string" || !request.trim()) throw new Error(file + "：commands." + command + " 需要请求文件");
   return request;
 }
 
-// bundle 的作者由 --project 指定；纯 JR 包不分派当前目录的作者命令。
-export async function authorBundle(input: { out: string; jr: string; project?: string; config?: string }) {
-  const preset = parseArtifact({ ...input, target: "bundle" });
-  if (preset.target === "bundle" && preset.project) {
-    const { project, out, jr, config } = preset;
-    const definition = await readProjectDefinition(join(project, "jr.yaml"));
-    const request = declaredRequest(definition, "bundle");
-    if (request) {
-      const args = [out, "--jr", jr, "--project", project];
-      if (config !== undefined) args.push("--config", config);
-      return runAuthorRequest(definition, request, args);
-    }
-  }
-  return executeArtifact(preset);
-}
-
 export async function authorCommand(path: string, command: string, args: string[]): Promise<unknown> {
-  const definition = await readProjectDefinition(path);
+  const definition = await readAll(path);
   const { file } = definition;
   const request = declaredRequest(definition, command);
   if (request) return runAuthorRequest(definition, request, args);

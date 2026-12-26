@@ -6,7 +6,7 @@ import { access, copyFile, mkdir, mkdtempDisposable, readdir, readFile, rename, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { object } from "../../plugins/contracts/model.ts";
-import { readDocument } from "../../plugins/project/config.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { clientPackages } from "../support/client-packages.ts";
 
 if (!process.argv[2]) throw new Error("请指定独占的完整构建目录");
@@ -74,9 +74,9 @@ export default async (input, ctx) => {
   await appendFile(input.log, "build; ");
   const built = await ctx.call(input.build, { target: "pack", project: input.author, out: input.archive });
   await appendFile(input.log, "add; ");
-  const added = await ctx.call(input.add, { project: input.consumer, target: built.path });
+  const added = await ctx.call(input.add, { in: input.consumer, target: built.path });
   await appendFile(input.log, "list; ");
-  const entries = await ctx.call(input.list, { project: input.consumer });
+  const entries = await ctx.call(input.list, { in: input.consumer });
   return { built, added, entries };
 };`);
 await writeFile(join(author, "package.json"), JSON.stringify({
@@ -127,21 +127,21 @@ assert.deepEqual(await action("query.documentation", { files: [declarations, joi
   [self.documentation, { status: "unavailable" }]);
 assert.partialDeepStrictEqual(await action("query.entry", { file: declarations, name: "describe" }),
   { name: "describe", kind: "action", readOnly: true });
-const info = await action("manage.pluginInfo", { project: tool, alias: "make", name: "build", kind: "action" });
+const info = await action("manage.show", { in: tool, from: "make", name: "build", kind: "action" });
 assert.partialDeepStrictEqual(info, {
   alias: "make", kind: "action", name: "make.build", project: "jr-builder", version: installedManifest.version,
 });
 assert(object(info) && typeof info.description === "string" && info.description.trim());
-const cliInfo: unknown = JSON.parse(invoke(cli, tool, "plugin", "info", "build", "--alias", "make", "--kind", "action", "--project", "."));
+const cliInfo: unknown = JSON.parse(invoke(cli, tool, "show", "build", "--from", "make", "--kind", "action", "--in", "."));
 assert.deepEqual(cliInfo, info);
-const provider = await action("manage.projectInfo", { project: tool, name: "make" });
+const provider = await action("manage.deps", { in: tool, alias: "make" });
 assert(object(provider) && provider.directory === dirname(builderFile));
-const manager = await action("manage.projectInfo", { project: tool, name: "manage" });
+const manager = await action("manage.deps", { in: tool, alias: "manage" });
 assert(object(manager) && manager.directory === dirname(managerFile));
 assert(typeof manager.description === "string" && manager.description.trim());
 const archive = join(base, "sample.tgz");
 const log = join(base, "calls");
-const callbacks = { build: { "$make.build": {} }, add: { "$manage.add": {} }, list: { "$manage.pluginList": {} } };
+const callbacks = { build: { "$make.build": {} }, add: { "$manage.add": {} }, list: { "$manage.show": {} } };
 const pipelineInput = { ...callbacks, author, consumer, archive, log };
 await writeFile(log, "");
 const result = await action("pipeline", pipelineInput);
@@ -149,7 +149,7 @@ assert(object(result) && object(result.built) && result.built.target === "pack" 
 assert.partialDeepStrictEqual(result.added, { file: join(consumer, "jr.yaml") });
 assert(Array.isArray(result.entries) && result.entries.length === 1);
 assert.partialDeepStrictEqual(result.entries, [{ name: "inspect", kind: "cli" }]);
-assert.partialDeepStrictEqual(await action("manage.pluginInfo", { project: consumer, alias: "jr-sample-action", name: "hello" }),
+assert.partialDeepStrictEqual(await action("manage.show", { in: consumer, from: "jr-sample-action", name: "hello" }),
   { name: "jr-sample-action.hello", kind: "action" });
 assert.equal(await readFile(log, "utf8"), "build; add; list; ");
 const failed = join(tool, "failed.json");
@@ -166,10 +166,10 @@ assert.throws(() => invoke(cli, author, "pack", archive), { status: 1, stdout: "
 // 第二份包确实已生成。同一个包、同一个不存在的使用方由两条入口拒绝。
 const missingConsumer = join(base, "missing-consumer");
 const otherArchive = join(base, "other.tgz");
-const addError = /--project 找不到清单：[^\r\n]*missing-consumer[\\/]jr\.yaml/;
+const addError = /--in 找不到清单：[^\r\n]*missing-consumer[\\/]jr\.yaml/;
 await failure({ ...pipelineInput, consumer: missingConsumer, archive: otherArchive }, addError, "build; add; ");
 await access(otherArchive);
-assert.throws(() => invoke(cli, tool, "add", otherArchive, "--project", missingConsumer),
+assert.throws(() => invoke(cli, tool, "add", otherArchive, "--in", missingConsumer),
   { status: 1, stdout: "", stderr: addError });
 // 即使全局有同名实现，未绑定的消费项目也不能借用。
 const decoy = join(base, "make");
@@ -177,7 +177,7 @@ await mkdir(decoy);
 await writeFile(join(decoy, "jr.yaml"), JSON.stringify({ name: "make", exports: { actions: { build: "./wrong.mjs" } } }));
 await writeFile(join(decoy, "wrong.mjs"), 'export default () => "wrong-global";\n');
 await action("manage.add", { global: true, target: decoy });
-const globalEntry = await action("manage.pluginInfo", { global: true, alias: "make", name: "build", kind: "action" });
+const globalEntry = await action("manage.show", { global: true, from: "make", name: "build", kind: "action" });
 assert(object(globalEntry) && globalEntry.kind === "action");
 await writeFile(join(consumer, "unbound.json"), JSON.stringify({ run: { "$make.build": { project: author } } }));
 assert.throws(() => invoke(cli, consumer, "run", "unbound.json"), { status: 1, stderr: /make\.build/ });

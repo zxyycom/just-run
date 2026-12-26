@@ -7,8 +7,9 @@ import { appendFile, copyFile, glob, mkdir, mkdtempDisposable, readFile, rename,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { checkProjectExamples, verifyActionExample } from "../../plugins/declarations/examples.ts";
-import { readProjectDefinition } from "../../plugins/project/manifest.ts";
+import { verifyActionExample } from "../../plugins/local/examples.ts";
+import { checkProjectExamples } from "../../plugins/declarations/examples.ts";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { developmentPlugins } from "../../scripts/dev-plugins.ts";
 import { helpExamples } from "../support/help.ts";
@@ -38,7 +39,7 @@ if (!selected.size) {
     cwd: root, exclude: ["**/node_modules/**", "**/dist/**", "**/.local/**", "**/feed/**", "examples/mdpeek/reader/jr.yaml",
       ...excluded.map(name => `plugins/${name}/**`)],
   })) {
-    const project = await readProjectDefinition(join(root, file));
+    const project = await readAll(join(root, file));
     entries += await checkProjectExamples(project, supplied.get(file));
     pending.delete(file);
     projects++;
@@ -50,7 +51,7 @@ if (!selected.size) {
   const author = at("author");
   await mkdir(author);
   for (const file of ["jr.yaml", "text.mjs", "count.yaml"]) await copyFile(join(root, "examples/command-tree", file), join(author, file));
-  const notebook = await readProjectDefinition(join(author, "jr.yaml"));
+  const notebook = await readAll(join(author, "jr.yaml"));
   const env = {
     PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, JR_HOME: home, HOME: lab.path, USERPROFILE: lab.path,
     TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),
@@ -81,12 +82,12 @@ if (!selected.size) {
       appendFileSync(new URL("calls", import.meta.url), "I");
       export default data => { appendFileSync(new URL("calls", import.meta.url), "C"); return data; };`);
     await writeFile(at("calls"), "");
-    const probe = await readProjectDefinition(at("probe.yaml"));
+    const probe = await readAll(at("probe.yaml"));
     await checkProjectExamples(probe);
     assert.equal(await readFile(at("calls"), "utf8"), "", "只读检查不能导入或执行示例模块");
     await verifyActionExample(probe, { action: "count", index: 1, expected: sample });
     assert.equal(await readFile(at("calls"), "utf8"), "IC");
-    const broken = await readProjectDefinition(notebook.file);
+    const broken = await readAll(notebook.file);
     broken.actions.count = { module: "./text.mjs#count", examples: [{ text: 1 }],
       schema: { type: "object", properties: { text: { type: "string" } } } };
     await assert.rejects(checkProjectExamples(broken), /count.examples\[0\].*text.*schema/);
@@ -116,7 +117,7 @@ if (!selected.size) {
     await writeFile(join(app, "package.json"), '{"name":"reader","private":true}');
     const samples = [{ text: "Quick start" }, { text: "  Notes  " }];
     function info(cwd: string, name: string, ...args: string[]) {
-      const entry: unknown = JSON.parse(run(cwd, "global-jr", ["plugin", "info", name, "--project", ".", ...args]));
+      const entry: unknown = JSON.parse(run(cwd, "global-jr", ["show", name, "--in", ".", ...args]));
       assert(object(entry));
       return entry;
     }
@@ -135,22 +136,22 @@ if (!selected.size) {
     const consumer = (book: unknown, exported?: unknown) => writeFile(join(app, "jr.yaml"), JSON.stringify({
       plugins: { book }, exports: exported,
     }));
-    function from(cwd: string, ...command: string[]) {
-      return JSON.parse(run(cwd, "global-jr", ["project", "run", "--project", ".", ...command, "count", samples[1].text]));
+    function from(cwd: string, alias: string, ...command: string[]) {
+      return JSON.parse(run(cwd, "global-jr", ["exec", "--in", ".", "--from", alias, "--", ...command, "count", samples[1].text]));
     }
     async function checkConsumer(book: unknown) {
-      const project: unknown = JSON.parse(run(app, "global-jr", ["project", "info", "book", "--project", "."]));
+      const project: unknown = JSON.parse(run(app, "global-jr", ["deps", "book", "--in", "."]));
       assert(object(project) && object(project.documentation) && typeof project.documentation.entry === "string");
       assert.equal(await readFile(project.documentation.entry, "utf8"), "笔记工具");
       assert.equal(from(app, "book", "notes"), 5);
-      assert.deepEqual(JSON.parse(run(app, "global-jr", ["plugin", "list", "--project", "."])), []);
-      assert.throws(() => info(catalog, "book.notes", "--alias", "editor"), { status: 1, stdout: "", stderr: /book\.notes/ });
+      assert.deepEqual(JSON.parse(run(app, "global-jr", ["show", "--in", "."])), []);
+      assert.throws(() => info(catalog, "book.notes", "--from", "editor"), { status: 1, stdout: "", stderr: /book\.notes/ });
       await consumer(book, { cli: { docs: { commands: { peek: "book#cli/notes" } } } });
       check(app, "docs", ["peek", "count"]);
-      assert.deepEqual(info(catalog, "docs", "--alias", "editor", "--path", "peek count").examples, samples);
+      assert.deepEqual(info(catalog, "docs", "--from", "editor", "--path", "peek count").examples, samples);
       assert.equal(from(catalog, "editor", "docs", "peek"), 5);
       assert.throws(() => from(catalog, "editor", "book.notes"), { status: 1, stdout: "", stderr: /book\.notes/ });
-      assert.throws(() => info(catalog, "book.count", "--alias", "editor"), { status: 1, stdout: "", stderr: /book\.count/ });
+      assert.throws(() => info(catalog, "book.count", "--from", "editor"), { status: 1, stdout: "", stderr: /book\.count/ });
     }
     const source = "../author/jr.yaml";
     await consumer(source);
@@ -160,14 +161,14 @@ if (!selected.size) {
     await rename(author, at("retired"));
     const installed = { package: "notebook" };
     await consumer(installed);
-    run(app, "global-jr", ["add", "../notebook.tgz", "--project", "."]);
+    run(app, "global-jr", ["add", "../notebook.tgz", "--in", "."]);
     await checkConsumer(installed);
-    const count = info(app, "count", "--alias", "book");
+    const count = info(app, "count", "--from", "book");
     assert.equal(count.name, "book.count");
     assert.equal(count.defaultAction, "count");
     assert.deepEqual(count.examples, samples);
     if (selected.has("transform")) {
-      const route = info(app, "transform", "--alias", "book");
+      const route = info(app, "transform", "--from", "book");
       assert.equal(route.name, "book.transform");
       assert.deepEqual(route.callbacks, { "/via": { schema: { type: "string" }, resultSchema: { type: "string" } } });
       const text = " Quick start ";

@@ -4,7 +4,7 @@ import { isBuiltin } from "node:module";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { SyntaxKind } from "typescript/unstable/ast";
-import { readDocument } from "@just-run/project/config";
+import { readDocument } from "@just-run/dsl/document";
 import { isStringArray, object } from "@just-run/contracts";
 
 // Bun 的依赖表不包含变量 import/require。只检查源文件中的加载表达式，不执行作者代码。

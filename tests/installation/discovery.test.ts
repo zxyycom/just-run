@@ -2,18 +2,25 @@ import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { test } from "node:test";
-import { queryEntries } from "../../plugins/manager/discovery.ts";
-import { locked, releaseMetadata } from "../../plugins/project/release.ts";
+import { queryDependencies, queryEntries } from "../../plugins/manager/discovery.ts";
+import { locked, releaseMetadata } from "../../plugins/sources/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 // 观察与 CLI 相同的 JSON 边界，避免把省略的可选字段当成已返回的数据。
-async function query(kind: "project" | "plugin", options: Parameters<typeof queryEntries>[1], file?: string): Promise<unknown> {
-  return JSON.parse(JSON.stringify(await queryEntries(kind, { launcher: "jr", ...options }, file)));
+async function json(result: Promise<unknown>): Promise<unknown> {
+  return JSON.parse(JSON.stringify(await result));
 }
 
-async function detail(...args: Parameters<typeof query>) {
-  const value = await query(...args);
+function query(options: Parameters<typeof queryEntries>[0], file?: string) {
+  return json(queryEntries({ launcher: "jr", ...options }, file));
+}
+
+function deps(...args: Parameters<typeof queryDependencies>) {
+  return json(queryDependencies(...args));
+}
+
+function detail(value: unknown) {
   assert(object(value));
   return value;
 }
@@ -37,11 +44,11 @@ test("本地同名动作和结构化命令都可发现，列表精简，详情�
       } } },
     },
   });
-  const list = rows(await query("plugin", {}, file));
+  const list = rows(await query({}, file));
   const common = { name: "lookup", project: "app", version: "local", description: "查阅" };
   assert.equal(list.length, 2);
   assert.deepEqual(new Set(list), new Set([{ ...common, kind: "action" }, { ...common, kind: "cli" }]));
-  const details = rows(await query("plugin", { name: "lookup" }, file));
+  const details = rows(await query({ name: "lookup" }, file));
   assert.equal(details.length, 2);
   assert.partialDeepStrictEqual(details.find(item => item.kind === "action"), {
     ...common, schema, help: "按键查询", example: "run: {$lookup: {key: a}}", examples: [action.example],
@@ -50,13 +57,13 @@ test("本地同名动作和结构化命令都可发现，列表精简，详情�
     ...common, help: "入口 lookup，使用 jr lookup get 查询", commands: [{ name: "get" }],
   });
   assert.doesNotMatch(JSON.stringify(details), /internal\.mjs|hidden|manifest|targets/);
-  assert.equal((await detail("plugin", { name: "lookup", kind: "action" }, file)).kind, "action");
-  const child = await detail("plugin", { name: "lookup", path: "g" }, file);
+  assert.equal(detail(await query({ name: "lookup", kind: "action" }, file)).kind, "action");
+  const child = detail(await query({ name: "lookup", path: "g" }, file));
   assert.equal(child.invocation, "jr lookup g");
   assert(object(child.declaration));
   assert.deepEqual(child.declaration.path, ["get"]);
-  await assert.rejects(query("plugin", { name: "lookup", path: "absent" }, file), /lookup.*找不到子命令.*absent/);
-  await assert.rejects(query("plugin", { name: "lookup", kind: "action", path: "g" }, file), /--path.*cli/);
+  await assert.rejects(query({ name: "lookup", path: "absent" }, file), /lookup.*找不到子命令.*absent/);
+  await assert.rejects(query({ name: "lookup", kind: "action", path: "g" }, file), /--path.*cli/);
 });
 
 test("命令详情用最终名称补全相对示例，保留完整示例和显式 example", async t => {
@@ -70,10 +77,10 @@ test("命令详情用最终名称补全相对示例，保留完整示例和显�
     read: { examples: ["read A"], "<id>": "./read.mjs" },
     save: { example: "{cli} A", examples: ["B"], "<id>": "./save.mjs" },
   } } });
-  assert.equal((await detail("plugin", { name: "browse" }, file)).example, "jr browse get A");
-  assert.equal((await detail("plugin", { name: "all" }, file)).example, "jr all A");
-  assert.equal((await detail("plugin", { name: "view" }, file)).example, "jr view A");
-  const save = await detail("plugin", { name: "write" }, file);
+  assert.equal(detail(await query({ name: "browse" }, file)).example, "jr browse get A");
+  assert.equal(detail(await query({ name: "all" }, file)).example, "jr all A");
+  assert.equal(detail(await query({ name: "view" }, file)).example, "jr view A");
+  const save = detail(await query({ name: "write" }, file));
   assert.equal(save.example, "jr write A");
   assert.deepEqual(save.examples, ["jr write B"]);
 });
@@ -97,11 +104,11 @@ test("入口详情保留结构化输入，挂载只改写文本示例", async t 
       },
     },
   });
-  const info = (name: string, source = file) => detail("plugin", { name }, source);
+  const info = async (name: string, source = file) => detail(await query({ name }, source));
   assert.partialDeepStrictEqual(await info("lookup", tools), {
     kind: "action", name: "lookup", project: "tools", version: "local", description: "", example: actionInput, examples: [actionInput],
   });
-  const viaAlias = await detail("plugin", { alias: "book", name: "lookup" }, file);
+  const viaAlias = detail(await query({ from: "book", name: "lookup" }, file));
   assert.equal(viaAlias.name, "book.lookup");
   assert.deepEqual(viaAlias.examples, [actionInput]);
   assert(!("schema" in viaAlias || "resultSchema" in viaAlias));
@@ -123,7 +130,7 @@ test("单数数组仍是一例；复数、显式空和项目回退分明，不�
     fallback: "./a.mjs",
   };
   const file = await put("fields/jr.yaml", { examples: [[0]], exports: { actions } });
-  const info = (name: string) => detail("plugin", { name }, file);
+  const info = async (name: string) => detail(await query({ name }, file));
   const many = await info("many");
   assert.deepEqual(many.example, ["legacy"]);
   assert.deepEqual(many.examples, [input, null, 0, false]);
@@ -144,15 +151,15 @@ test("项目清单按别名查源码依赖，显示真实目录且不加载模�
   const source = await put("lib/jr.yaml", {
     name: "notes", version: "1.0.0", defaultAction: "count", examples: [false], exports: { actions: { count: "./missing.mjs" } },
   });
-  const row = await detail("project", { name: "book" }, file);
+  const row = detail(await deps({ alias: "book" }, file));
   assert.partialDeepStrictEqual(row, {
     alias: "book", source, directory: dirname(source), name: "notes", version: "1.0.0",
     defaultAction: "count", examples: [false], entries: [{ kind: "action", name: "count" }],
   });
   assert(!("packageVersion" in row));
   assert.equal(rows(row.entries).length, 1);
-  await assert.rejects(query("plugin", { name: "book", kind: "action" }, file), /未公开动作.*book/);
-  const call = await detail("plugin", { alias: "book", name: "count", kind: "action" }, file);
+  await assert.rejects(query({ name: "book", kind: "action" }, file), /未公开动作.*book/);
+  const call = detail(await query({ from: "book", name: "count", kind: "action" }, file));
   assert.partialDeepStrictEqual(call, { name: "book.count", defaultAction: "count", declaration: { name: "count" } });
   assert.deepEqual(call.examples, [false]);
 });
@@ -168,10 +175,10 @@ test("全局清单分别改名两个同名命令，只按挂载名发现，不�
     plugins: { a: "./left.yaml", b: "./right.yaml" },
     exports: { cli: { one: "a#cli/show", two: "b#cli/show" } },
   });
-  const list = rows(await query("plugin", {}));
+  const list = rows(await query({}));
   assert.deepEqual(list.map(item => item.name).sort(), ["one", "two"]);
-  assert.equal((await detail("plugin", { name: "two" })).description, "right");
-  await assert.rejects(query("plugin", { name: "hidden" }), /找不到公开入口.*hidden/);
+  assert.equal(detail(await query({ name: "two" })).description, "right");
+  await assert.rejects(query({ name: "hidden" }), /找不到公开入口.*hidden/);
 });
 
 // 故意不提供依赖、模块或外置 Schema，发现只需要入口所在的发行清单。
@@ -218,18 +225,18 @@ test("指定目录源查询项目和入口，展开清单声明，不安装、�
   await put("home/sources/local/store/jr.yaml", release);
   const source = "local";
   const project = { name: "store", source, version: "2.0.0", description: "归档" };
-  assert.deepEqual(await query("project", { source }), [project]);
-  const info = await detail("project", { name: "store", source });
+  assert.deepEqual(await deps({ source }), [project]);
+  const info = detail(await deps({ alias: "store", source }));
   assert.deepEqual(rows(info.entries).map(item => item.name).sort(), ["lookup", "save"]);
-  const lookup = await detail("plugin", { name: "lookup", source });
+  const lookup = detail(await query({ name: "lookup", source }));
   assert.partialDeepStrictEqual(lookup, {
     project: "store", source: "local", schema, resultSchema: "./out.json", example: "run: {$lookup: {key: a}}",
   });
   assert(!("module" in lookup) && !("spec" in lookup));
-  assert.deepEqual((await detail("plugin", { name: "save", source })).example, release.example);
-  await assert.rejects(query("project", { name: "store", source: "official" }), /store.*official/);
-  await assert.rejects(query("project", { name: "..", source }), /名称无效/);
-  await assert.rejects(query("plugin", { version: "2.0.0" }), /--version.*--project/);
+  assert.deepEqual(detail(await query({ name: "save", source })).example, release.example);
+  await assert.rejects(deps({ alias: "store", source: "official" }), /store.*official/);
+  await assert.rejects(deps({ alias: "..", source }), /名称无效/);
+  await assert.rejects(query({ version: "2.0.0" }), /--version.*--in/);
   assert.deepEqual(await readdir(home), ["sources"]);
 });
 
@@ -249,15 +256,15 @@ test("HTTPS 按项目定向查询；同名入口跨项目完整返回，只读�
     throw new Error("越界请求：" + url);
   });
   const source = "team";
-  const info = await detail("project", { name: "store", source });
+  const info = detail(await deps({ alias: "store", source }));
   assert.equal(info.source, "team");
   assert.deepEqual(requests, new Set(["GET " + index, "GET " + first]));
   requests.clear();
-  const list = rows(await query("plugin", { source }));
+  const list = rows(await query({ source }));
   assert.deepEqual(list.map(item => [item.project, item.name]).sort(),
     [["other", "lookup"], ["store", "lookup"], ["store", "save"]]);
   for (const item of list) assert(!("schema" in item || "example" in item || "examples" in item || "help" in item));
-  const details = rows(await query("plugin", { name: "lookup", source }));
+  const details = rows(await query({ name: "lookup", source }));
   assert.deepEqual(details.map(item => item.project).sort(), ["other", "store"]);
   assert.deepEqual(requests, new Set(["GET " + index, "GET " + first, "GET " + second]));
   assert.deepEqual(await readdir(home), ["sources.yaml"]);

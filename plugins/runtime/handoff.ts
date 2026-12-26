@@ -2,7 +2,7 @@ import { schema, validate, validator } from "@just-run/contracts/schema";
 import { asJson } from "@just-run/contracts/bindings";
 import { object } from "@just-run/contracts";
 import { checkBorrowPair, readScalar, type createMemoryData } from "./data.ts";
-import { createRuntime, type Action, type Json } from "./runtime.ts";
+import { createRuntime, type Action, type Json } from "./local.ts";
 
 type Binding = ReturnType<ReturnType<typeof createMemoryData>["bind"]>;
 type View = ReturnType<Binding["view"]>;

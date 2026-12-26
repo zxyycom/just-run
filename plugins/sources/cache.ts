@@ -3,13 +3,12 @@ import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
-import { checkSchemas, digest } from "@just-run/contracts/bindings";
-import { bindingOptions } from "./config.ts";
+import { digest } from "@just-run/contracts/bindings";
 import { exactVersion, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
 import { address, sameLocation } from "@just-run/paths/location";
 import { isPackageRef, type ProjectRef } from "./references.ts";
 import { home, lockedLocation } from "./sources.ts";
-import { readProjectDefinition, type ProjectDefinition } from "./manifest.ts";
+import { readDependencies } from "./dependencies.ts";
 import { readText, replace } from "@just-run/paths/text";
 
 export { home, materializeArtifact };
@@ -106,14 +105,14 @@ export async function downloaded(source: string, project: string, range = "*") {
 }
 
 export function managementCommand(file: string, command: string) {
-  const project = sameLocation(resolve(file), globalManifest()) ? "" : " --project <项目目录>";
+  const project = sameLocation(resolve(file), globalManifest()) ? "" : " --in <目录>";
   return "global-jr " + command + project;
 }
 
-type Materialization = { install: true } | { repair: string };
+type Materialization = { validate(pin: Pin, dir: string): Promise<void> } | { repair: string };
 
 export async function materialize(pin: Pin, mode: Materialization, checks = new ArtifactChecks()): Promise<string> {
-  const install = "install" in mode;
+  const install = "validate" in mode;
   if (install) checkRevision(await cachedVersion(identity(pin), pin.version), pin);
   const dir = directory(pin);
   const file = join(dir, "jr.yaml");
@@ -128,13 +127,7 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
     for (const [path, spec] of Object.entries(artifacts)) {
       await materializeArtifact(join(dir, path), spec, manifestLocation(pin), install, checks);
     }
-    if (install) {
-      for (const [name, spec] of Object.entries(pin.exports.actions ?? {})) {
-        if (typeof spec === "string") continue;
-        const at = "exports.actions." + name;
-        checkSchemas(await bindingOptions(spec, dir, at, pin.limits), at);
-      }
-    }
+    if (install) await mode.validate(pin, dir);
     // 入口只含公开声明，内部依赖继续用所属项目的锁。最后写锁，供显式选版定位。
     for (const [path, value] of [[file, { ...manifest, plugins: sources }], [join(dir, "jr.lock"), pin]] as const) {
       const expected = JSON.stringify(value);
@@ -154,18 +147,18 @@ export function globalManifest() {
   return join(home(), "jr.yaml");
 }
 
-export async function globalDefinition() {
+export async function globalFile() {
   const file = globalManifest();
   await checkDirectory(home(), home());
-  if (await regularFile(file)) return readProjectDefinition(file);
+  if (await regularFile(file)) return file;
 }
 
 export async function globalPins(): Promise<Pins> {
-  const project = await globalDefinition();
-  return project ? declaredPins(project) : Object.create(null);
+  const file = await globalFile();
+  return file ? declaredPins(await readDependencies(file)) : Object.create(null);
 }
 
-export async function declaredPins({ file, refs }: ProjectDefinition) {
+export async function declaredPins({ file, refs }: { file: string; refs: Record<string, ProjectRef> }) {
   const pins = await readLock(join(dirname(file), "jr.lock"));
   const declared: Pins = Object.create(null);
   for (const [name, ref] of Object.entries(refs)) {

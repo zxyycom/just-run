@@ -7,8 +7,8 @@ import delivery from "../plugins/delivery/package.json" with { type: "json" };
 import runtime from "../plugins/runtime/package.json" with { type: "json" };
 import { compile } from "@just-run/build/compile";
 import { build, type ResourceMap } from "@just-run/build";
-import { readDocument } from "@just-run/project/config";
-import { readProjectDefinition } from "@just-run/project";
+import { readDocument } from "@just-run/dsl/document";
+import { readAll } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts";
 import { settingsEntry, settingsPackage } from "./pack-settings.ts";
 import { actionModule, toolActions } from "./tool-actions.ts";
@@ -54,6 +54,7 @@ const destinations: Record<string, string> = {
   "plugins/client-python": "clients/python",
   "plugins/client-rust": "clients/rust",
   "plugins/service": "plugins/just-run/service",
+  "plugins/distribution": "plugins/build",
   "plugins/manager": "plugins/just-run/project",
 };
 function installed(path: string) {
@@ -95,7 +96,7 @@ const serviceExample = [
 // 用普通动作构建收齐依赖、内联 Schema 并改写模块路径；客户端不交付服务命令和启动器。
 async function bundledActions(dir: string, version: string, names?: string[]) {
   const destination = installed(dir);
-  const project = await readProjectDefinition(join(repository, dir, "jr.yaml"));
+  const project = await readAll(join(repository, dir, "jr.yaml"));
   const actions = names ? Object.fromEntries(names.map(key => [key, project.actions[key]])) : project.actions;
   const definition = { ...project, cli: {}, actions };
   await using out = await mkdtempDisposable(join(tmpdir(), "jr-client-"));
@@ -140,7 +141,7 @@ async function serviceManifests(): Promise<ResourceMap> {
 
 export async function prepare({ version }: { version: string }) {
   // 随版 CLI 可按原清单直接复制使用，保留公开动作的相对路径。
-  const cli = await readProjectDefinition(join(repository, "plugins/cli/jr.yaml"));
+  const cli = await readAll(join(repository, "plugins/cli/jr.yaml"));
   const command = actionModule(cli, "command");
   const files = [
     "plugins/runtime/examples/count.mjs", "plugins/runtime/examples/count.ts",
@@ -159,7 +160,8 @@ export async function prepare({ version }: { version: string }) {
     ...await serviceManifests(),
     "plugins/settings/index.mjs": await standalone(settingsEntry),
     ...await settingsPackage(version),
-    "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
+    ...await settingsPackage(version, "settings-requests"),
+    "packages/bundled.json": { content: JSON.stringify(["settings", "settings-requests"]) + "\n" },
     // 只把脚本路径交给构建器，不在准备资源时执行安装或启动代码。
     "install.mjs": await standalone(posix.join("plugins/delivery", delivery.exports["./install"])),
     "app-start.mjs": await standalone(posix.join("plugins/delivery", delivery.exports["./start"])),

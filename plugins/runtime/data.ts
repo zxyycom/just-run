@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
-import { createEvents } from "@just-run/events";
+import { createEventStream } from "@just-run/events";
 import { schema, validate, validator } from "@just-run/contracts/schema";
 import { asJson } from "@just-run/contracts/bindings";
 import { object } from "@just-run/contracts";
-import type { Action, Context, Json } from "./runtime.ts";
+import type { Action, Context, Json } from "./local.ts";
 
 export type DataOperation = "describe" | "read" | "create" | "write" | "update" | "acquire" | "release" | "dispose";
 type Fields = Record<string, Json>;
@@ -118,8 +118,8 @@ export function createMemoryData({
 }: { schema?: Action["schema"]; onError?: (error: unknown) => void } = {}) {
   const contract = { schema: schema(asJson(rule, "data.schema"), "data.schema") };
   validator(contract.schema, "data.schema");
-  const events = createEvents(onError);
-  const scopes = new Set<Leases>();
+  const events = createEventStream();
+  const scopes = new Map<Leases, () => void>();
   let closed = false;
   let current: Snapshot | undefined;
   let change: Change = null;
@@ -147,7 +147,7 @@ export function createMemoryData({
   function bind<K extends DataOperation>(required: readonly K[]) {
     if (closed) throw new Error("数据提供方已关闭");
     const leases: Leases = new Map();
-    const subscriptions = new Set<string>();
+    const subscriptions = new Set<() => void>();
 
     function checkOpen() {
       if (!scopes.has(leases)) throw new Error("数据绑定已关闭");
@@ -204,7 +204,7 @@ export function createMemoryData({
         const revisions = new Set<Snapshot>();
         if (current) revisions.add(current);
         let held = 0;
-        for (const scope of scopes) {
+        for (const scope of scopes.keys()) {
           held += scope.size;
           for (const { snapshot } of scope.values()) revisions.add(snapshot);
         }
@@ -238,26 +238,26 @@ export function createMemoryData({
       },
     }, required);
     const operations = Object.keys(plugins);
-    scopes.add(leases);
+    function close() {
+      scopes.delete(leases);
+      releaseAll(leases);
+      for (const stop of subscriptions) stop();
+      subscriptions.clear();
+    }
+    scopes.set(leases, close);
     return {
       plugins, view,
       subscribe(listener: (notice: Change) => void | Promise<void>) {
         checkOpen();
         if (!operations.includes("read")) throw new Error("订阅数据变化需要 read 能力");
-        const id = events.subscribe(randomUUID(), { source: "data", object: "current" },
-          () => listener(structuredClone(change)));
-        subscriptions.add(id);
+        const stop = events.listen("event", "data", "current", () => listener(structuredClone(change)));
+        subscriptions.add(stop);
         return () => {
-          subscriptions.delete(id);
-          events.unsubscribe(id);
+          subscriptions.delete(stop);
+          stop();
         };
       },
-      close() {
-        scopes.delete(leases);
-        releaseAll(leases);
-        for (const id of subscriptions) events.unsubscribe(id);
-        subscriptions.clear();
-      },
+      close,
     };
   }
 
@@ -265,9 +265,8 @@ export function createMemoryData({
     bind,
     close() {
       closed = true;
+      for (const close of scopes.values()) close();
       events.close();
-      for (const leases of scopes) releaseAll(leases);
-      scopes.clear();
       current = undefined;
       change = null;
     },

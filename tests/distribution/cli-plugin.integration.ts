@@ -74,8 +74,8 @@ await writeFile(join(app, "command.yaml"), `run:
     exclusive: [loud, quiet]
     action: {$greet: {}}
 `);
-global(app, src, "install", "--project", ".");
-const info: unknown = JSON.parse(global(app, src, "project", "info", "flags", "--project", "."));
+global(app, src, "install", "--in", ".");
+const info: unknown = JSON.parse(global(app, src, "deps", "flags", "--in", "."));
 assert(object(info) && typeof info.directory === "string" && object(info.documentation));
 const { status, entry } = info.documentation;
 assert.equal(status, "available", "使用方应能通过 JR 找到 CLI 说明");

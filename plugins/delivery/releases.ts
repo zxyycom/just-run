@@ -2,15 +2,15 @@ import { hash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
-import { directory } from "@just-run/project/cache";
-import { selectProject } from "@just-run/project/resolve";
-import { checkArtifactPaths, locked, type Pin } from "@just-run/project/release";
-import { isPackageRef } from "@just-run/project/references";
+import { directory } from "@just-run/sources/cache";
+import { selectProject } from "@just-run/sources/resolve";
+import { checkArtifactPaths, locked, type Pin } from "@just-run/sources/release";
+import { isPackageRef } from "@just-run/sources/references";
 import { projectState } from "@just-run/install/state";
 import { readText } from "@just-run/paths/text";
 import type { Json } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/document";
-import type { ProjectDefinition } from "@just-run/project";
+import type { FullManifest } from "@just-run/declarations/manifest";
 
 // 沿用 JR 选版和只读制品校验。交付的是已锁定的实现，不携带发行源地址或整份作者缓存。
 async function snapshot(pin: Pin, dest: string) {
@@ -56,7 +56,7 @@ function retainsSource(value: Json, sources: ReadonlySet<string>): boolean {
   return value !== null && typeof value === "object" && Object.values(value).some(v => retainsSource(v, sources));
 }
 
-export async function projectReleases(project: string, target: string, delivery?: ProjectDefinition) {
+export async function projectReleases(project: string, target: string, delivery?: FullManifest) {
   const lock = join(project, "jr.lock");
   const originalLock = await readText(lock);
   if (originalLock === undefined) return;

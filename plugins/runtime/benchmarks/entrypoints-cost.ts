@@ -4,7 +4,7 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openProject } from "../project.ts";
+import { openActions } from "../actions.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-cost-"));
 process.env.JR_HOME = join(lab.path, "home");
@@ -20,7 +20,7 @@ try {
       limits: managed ? { cpu: 1 } : undefined,
       plugins: { echo: { module: "./echo.mjs", uses: managed ? { cpu: 1 } : undefined } },
     }));
-    const jr = await openProject(file);
+    const jr = await openActions(file);
     try {
       for (const calls of [1, 100]) {
         for (let i = 0; i < calls; i++) assert.equal(await jr.call("echo", i), i);
@@ -31,7 +31,7 @@ try {
           return source?.functions.find(fn => fn.functionName === name)?.ranges[0].count ?? 0;
         }
         console.log(JSON.stringify({
-          managed, calls, environments: count("plugins/project/loader.ts", "projectExecution"),
+          managed, calls, environments: count("plugins/local/requests.ts", "openActions"),
           declarations: count("plugins/dsl/index.ts", "expandManifest"),
           reads: count("plugins/dsl/document.ts", "readDocument"),
           schedulers: count("plugins/execution/scheduling/scheduler.ts", "createScheduler"),

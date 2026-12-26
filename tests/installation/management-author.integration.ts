@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { object } from "../../plugins/contracts/model.ts";
-import { moduleParts, readDocument } from "../../plugins/project/config.ts";
+import { moduleParts } from "../../plugins/contracts/model.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 
 if (!process.argv[2]) throw new Error("请指定独占的完整构建目录");
 const dist = resolve(process.argv[2]);

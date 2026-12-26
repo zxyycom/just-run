@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { openProject } from "../../plugins/runtime/project.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
 
 async function nestedProject(t: TestContext) {
   const dir = await mkdtempDisposable(join(tmpdir(), "jr-nested-"));
   const file = (name: string) => join(dir.path, name);
   t.mock.property(process, "env", { JR_HOME: file("home") });
-  let project: Awaited<ReturnType<typeof openProject>> | undefined;
+  let project: Awaited<ReturnType<typeof openActions>> | undefined;
   t.after(async () => {
     try { await project?.close(); } finally { await dir.remove(); }
   });
@@ -39,7 +39,7 @@ exports:
     available: ./nested.mjs#available
 `);
   const probe = await import(pathToFileURL(file("nested.mjs")).href);
-  project = await openProject(file("jr.yaml"));
+  project = await openActions(file("jr.yaml"));
   return { project, probe };
 }
 

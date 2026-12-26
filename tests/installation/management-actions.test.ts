@@ -5,8 +5,8 @@ import { mkdir, readFile, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { manageProject } from "../../plugins/install/install.ts";
-import { findProjectSource } from "../../plugins/project/source.ts";
-import { add, install, link, pluginInfo, pluginList, projectInfo, projectList, remove, setup, unlink, update } from "../../plugins/manager/index.ts";
+import { findProjectSource } from "../../plugins/sources/source.ts";
+import { add, deps, inspect, install, link, remove, setup, show, unlink, update } from "../../plugins/manager/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const windows = process.platform === "win32";
@@ -28,22 +28,22 @@ test("管理动作选择明确目标、返回可查询数据并保留全局隔�
   await put("tool/hello.mjs", 'console.log("hello");');
   const target = file("tool"), project = file("a");
   const before = await readFile(manifest);
-  await assert.rejects(add({ target }), /指定 project/);
-  await assert.rejects(add({ target, project, global: true }), /互斥/);
+  await assert.rejects(add({ target }), /指定 in/);
+  await assert.rejects(add({ target, in: project, global: true }), /互斥/);
   await assert.rejects(add({ target, global: false }), /global.*true/);
-  await assert.rejects(update({ project, targt: "sample" }), /targt/);
-  await assert.rejects(install({ project, frozenLockfile: true, target: "sample" }), /frozen-lockfile/);
+  await assert.rejects(update({ in: project, targt: "sample" }), /targt/);
+  await assert.rejects(install({ in: project, frozenLockfile: true, target: "sample" }), /frozen-lockfile/);
   assert.deepEqual(await readFile(manifest), before);
   await assert.rejects(stat(home), { code: "ENOENT" });
-  const result = await add({ target: "file:" + target, project });
+  const result = await add({ target: "file:" + target, in: project });
   assert.partialDeepStrictEqual(result, { file: manifest, tools: [{ alias: "sample" }] });
-  assert.deepEqual(await projectList({ global: true }), []);
+  assert.deepEqual(await deps({ global: true }), []);
   await add({ target, global: true });
   await symlink(home, file("home-alias"), windows ? "junction" : "dir");
-  await assert.rejects(remove({ target: "sample", project: file("home-alias") }), /全局环境/);
-  await remove({ target: "sample", project });
-  assert.deepEqual(await projectList({ project }), []);
-  assert.partialDeepStrictEqual(await projectList({ global: true }), [{ alias: "sample" }]);
+  await assert.rejects(remove({ target: "sample", in: file("home-alias") }), /全局环境/);
+  await remove({ target: "sample", in: project });
+  assert.deepEqual(await deps({ in: project }), []);
+  assert.partialDeepStrictEqual(await deps({ global: true }), [{ alias: "sample" }]);
 });
 
 test("全局接入、创建链接与撤销分别生效", async t => {
@@ -52,9 +52,8 @@ test("全局接入、创建链接与撤销分别生效", async t => {
   await put("tool/hello.mjs", 'console.log("hello");');
   await add({ target: file("tool"), global: true });
   const path = launcher(home, "hello");
-  for (const input of [{ target: "hello", project: file("tool") }, { target: "hello", global: false }]) {
-    await assert.rejects(link(input), /project|全局环境/);
-  }
+  await assert.rejects(link({ target: "hello", in: file("tool") }), /不支持字段 in/);
+  await assert.rejects(link({ target: "hello", global: false }), /全局环境/);
   await assert.rejects(stat(path), { code: "ENOENT" });
   await assert.rejects(link({ target: "hello" }), /JR 启动入口/);
   await assert.rejects(manageProject("link", { target: "hello" }), /JR 启动入口/);
@@ -67,13 +66,13 @@ test("全局接入、创建链接与撤销分别生效", async t => {
   assert.equal(invoked.stdout.trim(), "hello");
   await unlink({ target: "hello" });
   await assert.rejects(stat(path), { code: "ENOENT" });
-  assert.partialDeepStrictEqual(await projectList({ global: true }), [{ alias: "sample" }]);
+  assert.partialDeepStrictEqual(await deps({ global: true }), [{ alias: "sample" }]);
 });
 
 test("设置动作拒绝项目目标及拼错的配置文件字段", async t => {
   const { file, home } = await projectWorkspace(t);
   const profile = file("profile");
-  await assert.rejects(setup({ apply: true, profile, project: file("tool") }), /不支持字段 project/);
+  await assert.rejects(setup({ apply: true, profile, in: file("tool") }), /不支持字段 in/);
   await assert.rejects(setup({ apply: true, profile, profle: file("other") }), /不支持字段 profle/);
   await assert.rejects(stat(home), { code: "ENOENT" });
   await assert.rejects(stat(profile), { code: "ENOENT" });
@@ -89,7 +88,7 @@ test("接手命令名只撤销该旧链接；更新原依赖才撤销剩余旧�
   assert((await stat(launcher(home, "hello"))).isFile());
   await put("caller/jr.yaml", { plugins: { manager: join(import.meta.dirname, "../../plugins/manager/jr.yaml") } });
   const request = await put("link.json", { run: { "$manager.link": { target: "goodbye" } } });
-  const composed = globalCli(home, "run", "--project", file("caller"), request);
+  const composed = globalCli(home, "run", "--in", file("caller"), request);
   assert.equal(composed.status, 0, composed.stderr);
   const untouched = launcher(home, "goodbye");
   const before = await readFile(untouched);
@@ -97,14 +96,14 @@ test("接手命令名只撤销该旧链接；更新原依赖才撤销剩余旧�
   await put("new/jr.yaml", { name: "new-tool", exports: { cli: { hello: "./hello.mjs" } } });
   await put("new/hello.mjs", 'console.log("replacement");');
   await add({ target: file("new"), global: true });
-  assert.partialDeepStrictEqual(await pluginList({ global: true }), [{ name: "hello", project: "new-tool" }]);
+  assert.partialDeepStrictEqual(await show({ global: true }), [{ name: "hello", project: "new-tool" }]);
   await assert.rejects(stat(launcher(home, "hello")), { code: "ENOENT" });
   assert.deepEqual(await readFile(untouched), before);
   await update({ target: "old-tool", global: true });
   await assert.rejects(stat(untouched), { code: "ENOENT" });
 });
 
-test("自定义全局命令能直接调用，但不创建依赖 project run 分派的链接", async t => {
+test("自定义全局命令能直接调用，但不创建依赖 exec 分派的链接", async t => {
   const { path, home, put } = await projectWorkspace(t);
   const tool = await put("tool/jr.yaml", { exports: { cli: { hello: { commands: { say: "./hello.mjs" } } } } });
   await put("tool/hello.mjs", 'export default () => "hello";');
@@ -120,14 +119,19 @@ test("查询区分列表和详情，项目同名时用实际别名选中", async
   const { file, put } = await projectWorkspace(t);
   await put("a/jr.yaml", { name: "sample" });
   await put("b/jr.yaml", { name: "sample" });
-  await put("app/jr.yaml", { plugins: { first: "../a/jr.yaml", second: "../b/jr.yaml" } });
+  const plugins = { first: "../a/jr.yaml", second: "../b/jr.yaml" };
+  const manifest = await put("app/jr.yaml", { plugins });
   const project = file("app");
-  await assert.rejects(projectInfo({ project }), /name/);
-  await assert.rejects(pluginInfo({ project }), /name/);
-  await assert.rejects(pluginList({ source: "local", version: "1.0.0" }), /互斥/);
-  await assert.rejects(projectList({ project, name: "sample" }), /不支持字段 name/);
-  await assert.rejects(projectInfo({ project, name: "sample" }), /别名.*first.*second/);
-  assert.partialDeepStrictEqual(await projectInfo({ project, name: "second" }), { alias: "second", directory: file("b") });
+  assert.partialDeepStrictEqual(await inspect({ in: project }), { plugins });
+  await assert.rejects(inspect({ in: project, file: manifest }), /清单文件.*in.*不能同时指定/);
+  assert.partialDeepStrictEqual(await deps({ in: project }), [{ alias: "first" }, { alias: "second" }]);
+  assert.deepEqual(await show({ in: project }), []);
+  await assert.rejects(deps({ in: project, alias: "" }), /alias.*非空/);
+  await assert.rejects(show({ in: project, name: "" }), /name.*非空/);
+  await assert.rejects(show({ source: "local", version: "1.0.0" }), /互斥/);
+  await assert.rejects(deps({ in: project, name: "sample" }), /不支持字段 name/);
+  await assert.rejects(deps({ in: project, alias: "sample" }), /别名.*first.*second/);
+  assert.partialDeepStrictEqual(await deps({ in: project, alias: "second" }), { alias: "second", directory: file("b") });
 });
 
 test("另一项目 run 中组合 ctx.call 与 ctx.get，失败阻断后续副作用", async t => {
@@ -141,10 +145,10 @@ test("另一项目 run 中组合 ctx.call 与 ctx.get，失败阻断后续副作
       normal: "./normal.mjs", failure: { module: "./failure.mjs", slots: ["/step"] } } } });
   await put("caller/normal.mjs", "export default () => ({exitCode: 1});");
   await put("caller/parent.mjs", `export default async (input, ctx) => {
-    const added = await ctx.call(input.add, {project: input.project, target: input.target});
+    const added = await ctx.call(input.add, {in: input.project, target: input.target});
     const alias = added.tools[0].alias;
-    const info = await ctx.call(input.info, {project: input.project, name: alias});
-    const entry = await ctx.call(input.entry, {project: input.project, alias, name: 'echo', kind: 'action'});
+    const info = await ctx.call(input.info, {in: input.project, alias});
+    const entry = await ctx.call(input.entry, {in: input.project, from: alias, name: 'echo', kind: 'action'});
     const list = await ctx.get(input.list);
     const normal = await ctx.call(input.normal);
     return {alias, info, entry, list, normal};
@@ -156,10 +160,10 @@ test("另一项目 run 中组合 ctx.call 与 ctx.get，失败阻断后续副作
   };`);
   const project = file("a");
   await put("request.json", { run: { $parent: {
-    project, target: "../tool", add: { "$manager.add": {} }, info: { "$manager.projectInfo": {} },
-    entry: { "$manager.pluginInfo": {} }, list: { "$manager.projectList": { project } }, normal: { $normal: {} },
+    project, target: "../tool", add: { "$manager.add": {} }, info: { "$manager.deps": {} },
+    entry: { "$manager.show": {} }, list: { "$manager.deps": { in: project } }, normal: { $normal: {} },
   } } });
-  const run = (request: string) => globalCli(file("caller"), "run", "--project", file("caller"), file(request));
+  const run = (request: string) => globalCli(file("caller"), "run", "--in", file("caller"), file(request));
   const ok = run("request.json");
   assert.equal(ok.status, 0, ok.stderr);
   assert.partialDeepStrictEqual(JSON.parse(ok.stdout), [{ id: "default", result: {
@@ -169,7 +173,7 @@ test("另一项目 run 中组合 ctx.call 与 ctx.get，失败阻断后续副作
 
   const marker = file("marker");
   const before = await Promise.all([readFile(manifest), readFile(lock)]);
-  await put("failure.json", { run: { $failure: { marker, step: { "$manager.update": { project, target: "missing" } } } } });
+  await put("failure.json", { run: { $failure: { marker, step: { "$manager.update": { in: project, target: "missing" } } } } });
   const failed = run("failure.json");
   assert.equal(failed.status, 1, failed.stderr);
   assert.equal(failed.stdout, "");
@@ -183,19 +187,19 @@ test("缺席可选包从列表跳过，按别名查询仍失败；损坏链接�
   const project = file("app");
   await put("app/package.json", { name: "consumer", optionalDependencies: { absent: "1.0.0" } });
   await put("app/jr.yaml", { plugins: { maybe: { package: "absent", optional: true } } });
-  assert.deepEqual(await projectList({ project }), []);
-  await assert.rejects(projectInfo({ project, name: "maybe" }), /未安装/);
-  await assert.rejects(pluginInfo({ project, alias: "maybe", name: "x" }), /未安装/);
+  assert.deepEqual(await deps({ in: project }), []);
+  await assert.rejects(deps({ in: project, alias: "maybe" }), /未安装/);
+  await assert.rejects(show({ in: project, from: "maybe", name: "x" }), /未安装/);
   await assert.rejects(findProjectSource(file("app/jr.yaml"), "maybe", { package: "absent", optional: true }, "1.0.0"), /--version/);
   await put("home/package.json", { optionalDependencies: { absent: "1.0.0" } });
   await put("home/jr.yaml", { plugins: { maybe: { package: "absent", optional: true } } });
   await put("tool/jr.yaml", { name: "sample", exports: { cli: { hello: "./hello.mjs" } } });
   await put("tool/hello.mjs", 'console.log("hello");');
   await add({ target: file("tool"), global: true });
-  assert.deepEqual(await pluginList({ global: true }), [
+  assert.deepEqual(await show({ global: true }), [
     { name: "hello", kind: "cli", project: "sample", version: "local", description: "" },
   ]);
   await mkdir(file("app/node_modules"), { recursive: true });
   await symlink(file("missing"), file("app/node_modules/absent"), process.platform === "win32" ? "junction" : "dir");
-  await assert.rejects(projectList({ project }), /链接已失效/);
+  await assert.rejects(deps({ in: project }), /链接已失效/);
 });

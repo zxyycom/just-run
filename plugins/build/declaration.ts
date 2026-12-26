@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { bindingOptions } from "@just-run/project/config";
+import { bindingOptions } from "@just-run/actions/read";
 import { checkSchemas } from "@just-run/contracts/bindings";
 import { object, type Quotas } from "@just-run/contracts";
 import declarations from "@just-run/declarations/generate";

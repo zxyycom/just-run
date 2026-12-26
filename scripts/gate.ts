@@ -9,11 +9,11 @@ import { developmentPlugins, root as projectRoot } from "./dev-plugins.ts";
 
 // 按测试实际覆盖的行为选领域，单纯经由同一入口导入不表示要跑所有领域。
 const runtimeInputs = [
-  "plugins/{contracts,execution}/**", "plugins/project/config.ts",
+  "plugins/{contracts,execution}/**", "plugins/{actions,local}/**",
   "plugins/{dsl,paths}/**",
 ];
 const projectInputs = [
-  ...runtimeInputs, "plugins/project/**", "plugins/manager/**",
+  ...runtimeInputs, "plugins/{declarations,sources}/**", "plugins/manager/**",
   "plugins/runtime/**", "plugins/cli/**", "plugins/inputs/invocation.ts",
 ];
 const installInputs = [
@@ -29,7 +29,7 @@ const domains = {
   ],
   projects: [
     ...projectInputs, ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
-    "plugins/settings/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/{imports,load-evidence}.ts",
+    "plugins/{settings,settings-requests}/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/{imports,load-evidence}.ts",
     "requests/{docs,boundaries,measure-*}.yaml", "plugins/*/benchmarks/**",
     "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],
@@ -38,20 +38,20 @@ const domains = {
     "tests/support/{host,trace,workspace}.ts", "tests/support/{host-job,service}.mjs",
   ],
   relations: [...hostInputs, "tests/support/{trace,workspace}.ts"],
-  scheduling: [...hostInputs, "plugins/project/**", "tests/support/{host,workspace}.ts"],
+  scheduling: [...hostInputs, "plugins/{declarations,sources}/**", "tests/support/{host,workspace}.ts"],
   service: [...projectInputs, "plugins/service/**", "plugins/{events,time}/**"],
   installation: [
-    ...projectInputs, ...installInputs, "plugins/build/jr.yaml",
+    ...projectInputs, ...installInputs, "plugins/{build,distribution}/jr.yaml",
     "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/workspace.ts",
   ],
   distribution: [
     ...projectInputs, ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
-    "plugins/{settings,delivery}/**", "scripts/{resources,tool-actions,pack-library,pack-settings}.ts",
+    "plugins/{settings,settings-requests,delivery,distribution}/**", "scripts/{resources,tool-actions,pack-library,pack-settings}.ts",
     "plugins/client-{python,rust}/**", "tests/support/{client-packages,workspace}.ts",
   ],
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",
-    "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
+    "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings,settings-requests}/**",
     "plugins/build/{compile,composition,library,module-entries}.ts", "scripts/pack-{library,settings}.ts", "plugins/extensions/metrics/**",
   ],
 };

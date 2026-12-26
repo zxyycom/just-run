@@ -7,7 +7,7 @@ import { openAttachments } from "../state/attachments.ts";
 import { TriggerDriver, type TriggerClock, type TriggerObservation, type TriggerRecord } from "@just-run/execution/triggers";
 import { asJson, digest, nested, preflight, slotsOf } from "@just-run/contracts/bindings";
 import { isCatalogState, openCatalog, type CatalogState, type Versions } from "../state/catalog.ts";
-import { readDocument } from "@just-run/project/config";
+import { readDocument } from "@just-run/dsl/document";
 import { readFaultState, type FaultState, checkAdmissionVersion, createScheduler } from "@just-run/execution/host";
 import {
   readControl, readControlRecords, readSelection, validId, type ControlRecord, type ExecutionControl, type RerunRecord,

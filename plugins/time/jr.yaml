@@ -3,7 +3,7 @@ description: 计算下一次巡检的绝对毫秒时刻
 exports:
   actions:
     after:
-      module: ./index.ts#after
+      module: ./time.ts#after
       readOnly: true
       schema:
         type: object

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, realpath, rename } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { digest } from "../../plugins/contracts/json.ts";
 import { object, type Json } from "../../plugins/contracts/model.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 import { attach, preview } from "./attachment.ts";
@@ -98,6 +99,64 @@ test("接入目标只接受一种路径字段；旧授权重启后沿用同一�
   await assert.rejects(preview(host, { ...legacy, project: "other.yaml" }), /接入名称/);
   await assert.rejects(host.submit("denied", { run: { $notify: {} } }), /未绑定/);
   await assert.rejects(observe(host, 1, 18), /未启用/);
+});
+
+test("源码清单的具名绑定改写为 release 后沿用历史开发授权，重启后仍可重载实现", async t => {
+  const { file, put, open, close } = await account(t);
+  const target = { ...dev, entry: "manual" };
+  const options = { source: "team", version: "^1.0.0", dev: true };
+  const original = { ...definition, plugins: { agent: { project: "worker", ...options }, helper: "^1.0.0" } };
+  await put("jr.yaml", original);
+  const revision = await attach(await open(), target);
+  await close();
+
+  // 从旧格式独立核对 scope，不能只比较同一版本程序产生的两次预览。
+  const stored: unknown = JSON.parse(await readFile(file("jobs.json.grants/" + revision + ".json"), "utf8"));
+  assert(object(stored));
+  const manifest = await realpath(file("jr.yaml"));
+  const selected = { name: "account", project: manifest, entry: "manual", dev: true };
+  const declarations = [[manifest, "account", "1.0.0", "inspect", "./probe.mjs", { version: "1.0.0" }]];
+  const access = [{ watch: [await realpath(file("probe.mjs"))], fixed: {}, links: {}, declarations }];
+  assert.equal(stored.scope, digest([selected, manifest, original, manifest, undefined, access]));
+
+  const host = await open();
+  await put("jr.yaml", { ...original, plugins: { ...original.plugins, agent: { release: "worker", ...options } } });
+  assert.equal((await preview(host, target)).revision, revision);
+  await put("probe.mjs", probe("reloaded"));
+  await until(async () => {
+    const info = await host.manage("inspect", {});
+    assert("attachments" in info);
+    assert.ifError(info.attachments[0].error);
+    return info.attachments[0].revision !== revision;
+  });
+  await host.submit("updated", inspect);
+  await result(host, "updated", "reloaded");
+});
+
+test("具名绑定只兼容发行名的键，别名、来源、版本、dev 和普通数据仍参与接入核验", async t => {
+  const { put, open, calls } = await account(t);
+  const host = await open();
+  const agent = { release: "worker", source: "team", version: "^1.0.0", dev: true };
+  const local = { module: "./probe.mjs", example: { project: "worker" } };
+  const doc = { ...definition, plugins: { agent, local }, example: { plugins: { agent: { project: "worker" } } } };
+  await put("jr.yaml", doc);
+  const normal = await preview(host, { manifest: dev.manifest });
+  await assert.rejects(host.manage("attach", { ...dev, revision: normal.revision }), /接入修订已变/);
+  const { revision } = await preview(host, dev);
+  const confirm = () => host.manage("attach", { ...dev, revision });
+  for (const change of [{ release: "other" }, { source: "other" }, { version: "^2.0.0" }, { dev: false }]) {
+    await put("jr.yaml", { ...doc, plugins: { agent: { ...agent, ...change }, local } });
+    await assert.rejects(confirm(), /接入修订已变/);
+  }
+  await put("jr.yaml", { ...doc, plugins: { renamed: agent, local } });
+  await assert.rejects(confirm(), /接入修订已变/);
+  await put("jr.yaml", { ...doc, plugins: { agent, local: { ...local, example: { release: "worker" } } } });
+  await assert.rejects(confirm(), /接入修订已变/);
+  await put("jr.yaml", { ...doc, example: { plugins: { agent: { release: "worker" } } } });
+  await assert.rejects(confirm(), /接入修订已变/);
+  await put("jr.yaml", { ...doc, plugins: { agent: { ...agent, project: "worker" }, local } });
+  await assert.rejects(confirm(), /release.*project/);
+  assert.equal(await calls(), "");
 });
 
 test("手动入口不授权规则；改用开发接入后只自动重载实现，新增授权须重新确认", async t => {

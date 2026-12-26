@@ -13,7 +13,7 @@ import { selectDependency } from "@just-run/sources/resolve";
 import { checkRuntime } from "@just-run/sources/release";
 import { type DependencyRef } from "@just-run/sources/references";
 import { readDependencies } from "@just-run/sources/dependencies";
-import { readAll } from "@just-run/declarations/manifest";
+import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { checkName, text, isStringArray, object, type Binding, type Quotas } from "@just-run/contracts";
 import { serviceEntries } from "@just-run/declarations/services";
 import { isStoredRule, triggerRule, type Rule } from "../host/trigger-rules.ts";
@@ -43,6 +43,20 @@ function parseTarget(input: unknown): Target {
 // 开发重载的 scope 和 .grants 文件的修订都覆盖完整目标；只在持久化边界保留原键。
 function storedTarget({ name, manifest, alias, entry, dev }: Selection) {
   return { name, project: manifest, alias, entry, dev };
+}
+
+// refs 只用来辨认已校验的具名依赖。摘要保留原声明（含 dev 和版本简写），不遍历示例等普通数据。
+function frozenManifest({ doc, plugins, refs }: FullManifest) {
+  let bindings: typeof plugins | undefined;
+  for (const [alias, ref] of Object.entries(refs)) {
+    if (typeof ref === "string" || !("release" in ref)) continue;
+    const spec = plugins[alias];
+    if (!object(spec) || !Object.hasOwn(spec, "release")) continue;
+    const { release, ...rest } = spec;
+    bindings ??= { ...plugins };
+    bindings[alias] = { project: release, ...rest };
+  }
+  return bindings ? { ...doc, plugins: bindings } : doc;
 }
 
 async function providerOf(manifest: string, alias?: string) {
@@ -93,7 +107,7 @@ async function prepare(host: string, copies: Map<string, Copy>, input: Target, l
   }
   const access = [...prepared.values()].map(item => item.development());
   const frozen = storedTarget(target);
-  const scope = digest([frozen, provider.file, provider.doc, frozenSource(source), packageVersion, access]);
+  const scope = digest([frozen, provider.file, frozenManifest(provider), frozenSource(source), packageVersion, access]);
   const watch = target.dev ? [...new Set([manifest, provider.file, ...access.flatMap(item => item.watch)])] : [];
   const revisions = Object.fromEntries([...prepared].map(([action, item]) => [action, item.fingerprint]));
   const archives = Object.fromEntries([...prepared].map(([action, item]) => [action, archiveId(item.archive)]));

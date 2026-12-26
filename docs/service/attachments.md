@@ -102,7 +102,7 @@ if ($id -and $id -ne $previousId) { global-jr batch wait $id }
 
 **换包或切版**：沿用同一 `manifest`、`alias` 和接入名重新预览、确认。接入名已指向其他清单或别名时服务拒绝替换。新提交采用新绑定，在途任务和已登记待办沿用原绑定。
 
-**源码重载**：`dev: true` 信任选定源码的实现变动。变更依赖、资源范围、清单或规则时重新授权。自动重载失败保留旧绑定，查看 `attachments[].error`。
+**源码重载**：`dev: true` 信任选定源码的实现变动。变更依赖、资源范围、清单或规则时重新授权。仅[迁移具名发行依赖的键名](../hosting/recovery.md#迁移服务清单路径)而不改变绑定时，可沿用原授权。自动重载失败保留旧绑定，查看 `attachments[].error`。
 
 备份时连同状态文件保留整个授权目录，包括动作归档（如 `jobs.json.grants/objects/`）。动态接入与配置绑定依赖的原件不同，见[保存和恢复](../hosting/recovery.md#保存和恢复)。
 

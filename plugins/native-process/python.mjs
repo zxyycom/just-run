@@ -1,5 +1,6 @@
 // 独立插件随包携带。源：plugins/native-process/python.mjs。
 import { execFile } from "node:child_process";
+import { addAbortListener } from "node:events";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
@@ -96,7 +97,7 @@ function once({ args, maxBuffer, failure }, python, packet, signal) {
 // 只替换进程传输，槽位和部分结果仍走同一动作。
 export function pythonAction({
   kit, entry, action, op, wrap = run => run, prepareDocument = data => data,
-  settings: readSettings, pythonEnv = kit.toUpperCase() + "_KIT_PYTHON", preparePacket = packet => packet,
+  settings: readSettings, pythonEnv = kit.toUpperCase() + "_KIT_PYTHON", packetFields = () => [],
 }) {
   const label = kit + (action ? " " + action + "：" : op ? " " + op + ": " : ": ");
   const script = fileURLToPath(entry);
@@ -108,22 +109,37 @@ export function pythonAction({
       exitCode: typeof code === "number" ? code : undefined, stderr,
     });
   }
-  function executable(settings) {
-    const python = readSettings ? settings().python : process.env[pythonEnv];
-    return python || (process.platform === "win32" ? "python" : "python3");
-  }
   function command(worker) {
     const args = ["-B", "-X", "utf8", ...(worker ? [worker] : []), script, ...(action ? [action] : [])];
-    // 装配可先取固定启动参数，不必读取本机 Settings。
-    return { get python() { return executable(readSettings); }, args, label, maxBuffer: (op ? 16 : 4) * 1024 * 1024, failure };
+    return { args, label, maxBuffer: (op ? 16 : 4) * 1024 * 1024, failure };
   }
-  function bind(send) {
+  async function resolveSettings(fields, signal) {
+    const pending = readSettings(fields);
+    if (!signal) return pending;
+    // 取值动作可能仍在执行；取消本次交付不必等它结束。
+    const cancelled = Promise.withResolvers();
+    using cancel = addAbortListener(signal, () => cancelled.reject(signal.reason));
+    return await Promise.race([pending, cancelled.promise]);
+  }
+  function bind(send, needsPython = () => true) {
     const run = async (input, ctx) => {
-      ctx?.signal?.throwIfAborted();
-      // 一次交付的业务偏好和默认解释器共用同一次解析。
-      let values;
-      const settings = () => values ??= readSettings?.() ?? {};
-      return send(preparePacket({ op, input }, settings), ctx?.signal, () => executable(settings));
+      const signal = ctx?.signal;
+      signal?.throwIfAborted();
+      const fields = packetFields(input);
+      // 一次交付只读一次；已指定或已固定解释器的会话只需业务字段。
+      let snapshot;
+      const settings = () => snapshot ??= resolveSettings(needsPython() ? ["python", ...fields] : fields, signal);
+      const selectPython = async () => {
+        const python = readSettings ? (await settings()).python : process.env[pythonEnv];
+        return python || (process.platform === "win32" ? "python" : "python3");
+      };
+      const packet = { op, input };
+      if (fields.length) {
+        const values = await settings();
+        signal?.throwIfAborted();
+        for (const field of fields) packet[field] = values[field];
+      }
+      return send(packet, signal, selectPython);
     };
     const invoke = wrap(run);
     return async (input, ctx) => {
@@ -139,6 +155,6 @@ export function pythonAction({
       return invoke(input, ctx);
     };
   }
-  return Object.assign(bind((packet, signal, selectPython) => once(command(), selectPython(), packet, signal)),
+  return Object.assign(bind(async (packet, signal, selectPython) => once(command(), await selectPython(), packet, signal)),
     { command, bindPython: bind });
 }

@@ -4,12 +4,12 @@ import { pythonAction } from "./python.mjs";
 
 const entry = new URL("./main.py", import.meta.url);
 const declaration = options.settings;
-const settings = () => createSettings(declaration).resolveSync().values;
+const settings = async fields => (await createSettings(declaration).resolve(fields)).values;
 
 function tool(op) {
   return pythonAction({
     kit: "image", entry, op, settings, pythonEnv: declaration.env.python,
-    preparePacket: (packet, readSettings) => op === "board" ? { ...packet, quality: readSettings().quality } : packet,
+    packetFields: input => op === "board" && input.output?.quality === undefined ? ["quality"] : [],
     wrap: run => async (input, ctx) => {
       // 仅解析 JR 声明的 /images 槽位。文件内的业务数据不执行动作。
       const slot = input.images;

@@ -4,7 +4,7 @@ import { pythonAction } from "./python.mjs";
 
 const entry = new URL("./audio.py", import.meta.url);
 const declaration = options.settings;
-const settings = () => createSettings(declaration).resolveSync().values;
+const settings = async fields => (await createSettings(declaration).resolve(fields)).values;
 const tool = (action, wrap) => pythonAction({ kit: "audio", entry, action, wrap, settings, pythonEnv: declaration.env.python });
 
 export const clip = tool("clip");

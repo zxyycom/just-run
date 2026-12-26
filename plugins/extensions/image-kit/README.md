@@ -12,15 +12,17 @@
 | 避免再次有损压缩 | `board` + `lossless` | PNG；仍可能缩放或合成背景。取原件像素用 `revisit` |
 | 取色、标注、差分、近重复或运动 | [计算动作](measurements.md) | 从原件取数或另存成品；按任务查对应动作 |
 
-准备 JR、Python 3.12 和 Pillow（WebP 输出需相应编码支持）。光流和 `sharpness` 另需 NumPy、OpenCV。Windows 默认调用 `python`，其余平台 `python3`。
+准备 JR 和 Python 3.12。`locate` 只查回执，无需原图或 Pillow。
+拼版、复看和计算需要 Pillow（WebP 输出需编码支持），光流和 `sharpness` 另需 NumPy、OpenCV。
 
-用 `global-jr settings set @just-run/image-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/image-kit` 换成 `--shared` 可与其他媒体插件共用。
+用 `global-jr settings set @just-run/image-kit python <解释器绝对路径> --scope user` 指定解释器。
+将 `@just-run/image-kit` 换成 `--shared` 可与其他媒体插件共用。仅当前项目接入时加 `--in .`。
 
-只在当前项目接入时，给设置命令加 `--in .`。
+解释器依次取 `IMAGE_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他系统为 `python3`）。
+解释器设置文件只读受信的全局层和用户层。可写 `python: {$findPython: {}}`，由全局项目导出的 `findPython` 按需返回路径。
 
-解释器依次取 `IMAGE_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
-
-用 `global-jr settings set @just-run/image-kit quality 90 --scope user` 修改拼版默认质量。先用内置默认，再依次应用设置、预设、请求的 `output.quality`；输出硬上限仍只收紧。
+用 `global-jr settings set @just-run/image-kit quality 90 --scope user` 修改拼版默认质量。
+仅 `board` 读取，直接传 `output.quality` 时跳过。质量依次取内置默认、设置、预设、请求，后者优先；硬上限只收紧。
 
 从源码运行、构建或打包前，在本插件目录执行 `global-jr install --in . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
 

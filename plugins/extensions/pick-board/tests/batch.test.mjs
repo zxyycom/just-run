@@ -147,7 +147,7 @@ test("盲题只发公开内容，拼板与批注保留原号，换图只提醒�
   await save(url, 0, [{ ...entry, annotations: [point, rect], mark: "primary" }]);
   assert.deepEqual(read({ mapFile, view: "images", mark: "primary" }), { images: [pair[0]], warnings: [] });
   assert.deepEqual(read({ mapFile, tag: "框" }).groups[0].items[0].annotations, [point, rect]);
-  const regions = read({ mapFile, view: "regions" });
+  const regions = await read({ mapFile, view: "regions" });
   assert.deepEqual(regions, { images: [
     { id: entry.item + "-A1", file: pair[0].file, point: [7, 3] },
     { id: entry.item + "-A2", file: pair[0].file, crop: [4, 1, 8, 4] },
@@ -200,16 +200,16 @@ test("按命中原图报告告警；点注贴边平移、超长截短，私有�
   assert.deepEqual(originals.warnings, all);
   assert.deepEqual(originals.images.map(i => i.id), ["M01-2", "M01-3"]);
   const query = { mapFile, view: "regions", tag: "取样" };
-  assert.deepEqual(read({ ...query, pointSize: 3 }), {
+  assert.deepEqual(await read({ ...query, pointSize: 3 }), {
     images: [
       { file: files[1], id: "M01-2-A2", point: [7, 3], crop: [5, 1, 8, 4] },
       { file: files[1], id: "M01-2-A4", point: [4, 2], crop: [3, 1, 6, 4] },
       { file: files[1], id: "M01-2-A5", crop: [2, 0, 6, 2] },
     ], warnings: [missing, changed],
   });
-  assert.deepEqual(read({ ...query, pointSize: 6 }).images[1].crop, [1, 0, 7, 4]);
+  assert.deepEqual((await read({ ...query, pointSize: 6 })).images[1].crop, [1, 0, 7, 4]);
   renameSync(files[1], files[1] + ".moved");
-  assert.deepEqual(read({ ...query, pointSize: 192 }), {
+  assert.deepEqual(await read({ ...query, pointSize: 192 }), {
     images: [], warnings: [missing, { ...missing, image: 1 }],
   });
   assert.deepEqual(read({ mapFile, ids: ["M01"] }).groups[0].items[0].annotations, annotations);

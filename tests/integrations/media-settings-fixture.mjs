@@ -7,9 +7,12 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { Writable } from "node:stream";
 import { tracks } from "../../plugins/extensions/audio-kit/actions.mjs";
-import { board, measure } from "../../plugins/extensions/image-kit/actions.mjs";
+import { board, locate, measure, revisit } from "../../plugins/extensions/image-kit/actions.mjs";
 import { pythonBinding } from "../../plugins/native-process/index.ts";
+import { pythonAction } from "../../plugins/native-process/python.mjs";
 import { create, open, read } from "../../plugins/extensions/pick-board/actions.mjs";
+import { feedback } from "../../plugins/extensions/pick-board/model.mjs";
+import { update } from "../../plugins/extensions/pick-board/store.mjs";
 import plot from "../../plugins/extensions/plot-kit/plot.mjs";
 import { frames } from "../../plugins/extensions/video-kit/actions.mjs";
 
@@ -60,6 +63,27 @@ async function sharedPython() {
   assert.equal(await interpreter(frames), process.platform === "win32" ? "python" : "python3");
 }
 
+async function requestedSettings() {
+  inspectPythonLaunch();
+  put("work/jr.yaml", "exports: {actions: {findPython: ./missing.mjs}}\n");
+  put("jr/jr.yaml", "exports: {actions: {findPython: ./policy.mjs#python, quality: ./policy.mjs#quality}}\n");
+  put("jr/policy.mjs", `let n = 60;
+export const python = async () => "/global/python";
+export const quality = () => ({ quality: ++n });
+`);
+  put("home/.config/jr/settings/.shared.yaml", "python: {$findPython: {}}\n");
+  put("jr/settings/@just-run/image-kit/settings.jr/quality.yaml", "provides: [quality]\nload: each\nrun: {$quality: {}}\n");
+  for (const action of [tracks, frames, plot, measure, locate, revisit]) {
+    assert.equal((await action({})).python, "/global/python");
+  }
+  const input = { images: ["synthetic.png"] };
+  const explicit = { ...input, output: { quality: 90 } };
+  assert.deepEqual((await board(explicit)).packet, { op: "board", input: explicit });
+  // 若非拼版动作或显式质量触发了请求，首个默认值就不再是 61。
+  assert.deepEqual(await board(input), { python: "/global/python", packet: { op: "board", input, quality: 61 } });
+  assert.equal((await board(input)).packet.quality, 62);
+}
+
 async function boardSnapshot() {
   inspectPythonLaunch();
   const file = put("home/.config/jr/settings/@just-run/image-kit/settings.yaml", "python: /first/python\nquality: 67\n");
@@ -104,9 +128,48 @@ async function reusedPython() {
       fs.writeFileSync(file, JSON.stringify({ python: join(work, name) }));
       await assert.rejects(session.action(input), notSent);
     }
-    assert.deepEqual(starts, [missing, join(work, "first"), join(work, "second")]);
+    fs.writeFileSync(file, "python: 42\n");
+    await assert.rejects(defaults.action(input), notSent);
+    assert.deepEqual(starts, [missing, join(work, "first"), join(work, "second"), join(work, "first")]);
   } finally {
     await Promise.all([defaults.close(), another.close(), explicit.close()]);
+  }
+}
+
+async function cancelledSelection() {
+  const gate = Promise.withResolvers();
+  const entry = new URL("./unused.py", import.meta.url);
+  let reads = 0;
+  const tool = pythonAction({
+    kit: "test", entry,
+    settings: async () => ++reads === 1 ? gate.promise : { python: join(work, "chosen") },
+  });
+  const waitingForQuality = pythonAction({
+    kit: "test", entry, packetFields: () => ["quality"], settings: () => gate.promise,
+  });
+  const starts = [];
+  child.spawn = python => { starts.push(python); throw Error("不启动真实进程"); };
+  syncBuiltinESMExports();
+  const session = pythonBinding(tool, { version: "test" }).create();
+  const stop = new AbortController();
+  const notSent = { delivery: "not-sent" };
+  try {
+    const standalone = assert.rejects(waitingForQuality({}, { signal: stop.signal }), { name: "AbortError" });
+    const cancelled = assert.rejects(session.action({}, { signal: stop.signal }), { name: "AbortError" });
+    const queued = assert.rejects(session.action({}), notSent);
+    assert.equal(reads, 1);
+    assert.equal(session.busy, true);
+    stop.abort();
+    await Promise.all([standalone, cancelled, queued]);
+    gate.resolve({ python: join(work, "stale") });
+    await new Promise(resolve => setImmediate(resolve));
+    await assert.rejects(session.action({}), notSent);
+    assert.equal(reads, 2);
+    assert.deepEqual(starts, [join(work, "chosen"), join(work, "chosen")]);
+  } finally {
+    stop.abort();
+    gate.resolve({});
+    await session.close();
   }
 }
 
@@ -151,11 +214,26 @@ async function pickBoard() {
   assert.equal(opened.url, env + "/b/" + id + "/");
   fs.writeFileSync(config, "python: [\n");
   assert.equal(read({ mapFile }).batchId, opened.batchId);
-  assert.deepEqual(read({ mapFile, view: "regions" }).images, []);
+  assert.deepEqual((await read({ mapFile, view: "regions" })).images, []);
   assert.deepEqual(starts, ["42812"]);
   assert.deepEqual(calls, [env + "/health", env + "/register"]);
+
+  delete process.env.PICK_BOARD_PORT;
+  put("jr/jr.yaml", "exports: {actions: {pickPort: ./policy.mjs#port, findPython: ./policy.mjs#python}}\n");
+  put("jr/policy.mjs", "export const port = () => 42815; export const python = () => '/pick/python';\n");
+  fs.writeFileSync(config, "port: {$pickPort: {}}\npython: {$unused: {}}\n");
+  const file = put("work/example.png", "fixture");
+  const batch = await create({ items: [{ file }] });
+  assert.equal(batch.url, "http://127.0.0.1:42815/b/" + id + "/");
+  const point = { id: "p", type: "point", image: 0, x: 0, y: 0, note: "点注" };
+  await update(batch.mapFile, batch, "user", (state, version) =>
+    feedback(state, version, [{ group: "G01", item: "M01", annotations: [point] }]));
+  fs.writeFileSync(config, "port: {$unused: {}}\npython: {$findPython: {}}\n");
+  child.execFileSync = python => JSON.stringify([{ python }]);
+  syncBuiltinESMExports();
+  assert.deepEqual((await read({ mapFile: batch.mapFile, view: "regions" })).images, [{ python: "/pick/python" }]);
 }
 
-const scenarios = { sharedPython, boardSnapshot, reusedPython, pickBoard };
+const scenarios = { sharedPython, requestedSettings, boardSnapshot, reusedPython, cancelledSelection, pickBoard };
 assert.ok(Object.hasOwn(scenarios, scenario), "未知媒体设置测试场景");
 await scenarios[scenario]();

@@ -8,7 +8,8 @@
 
 准备 Python 3、FFmpeg 与 ffprobe（建议 FFmpeg 7+，在 PATH）。直接调用动作读取 YAML 文件另需 PyYAML。
 
-解释器依次取 `VIDEO_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他平台为 `python3`）。设置文件只读全局层和用户层。
+解释器依次取 `VIDEO_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他平台为 `python3`）。
+解释器设置文件只读受信的全局层和用户层。可写 `python: {$findPython: {}}`，由全局项目导出的 `findPython` 按需返回路径。
 
 当前项目已接入插件时，可在项目根写用户设置。将路径换成解释器绝对路径；全局接入时去掉 `--in .`，跨插件共用时把 `@just-run/video-kit` 换成 `--shared`。
 

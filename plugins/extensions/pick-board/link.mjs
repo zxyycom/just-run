@@ -26,18 +26,22 @@ async function probe(origin) {
   check(result.ok && (await result.json()).service === "pick-board/1", "端口由其他程序占用");
 }
 
-export async function link({ mapFile, doc }) {
+export async function link({ mapFile, doc }, signal) {
   let origin;
   try {
-    const { port } = createSettings(options.settings).resolveSync().values;
+    signal?.throwIfAborted();
+    const { values: { port } } = await createSettings(options.settings).resolve("port");
+    signal?.throwIfAborted();
     origin = "http://127.0.0.1:" + port;
     try {
       await probe(origin);
     } catch (error) {
       if (error.cause?.code !== "ECONNREFUSED") throw error;
+      signal?.throwIfAborted();
       await start(port);
       await probe(origin);
     }
+    signal?.throwIfAborted();
     const response = await fetch(origin + "/register", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
       headers: { "Content-Type": "application/json", "X-Pick-Board": "1" },
@@ -47,6 +51,7 @@ export async function link({ mapFile, doc }) {
     check(response.ok && /^[\w-]{22}$/.test(result.id), result.error || "注册失败");
     return { url: origin + "/b/" + result.id + "/", serverPid: result.pid };
   } catch (error) {
+    signal?.throwIfAborted();
     throw new Error("无法连接 Pick Board" + (origin ? " " + origin : "") + "：" + error.message + "；保留映射，可用 open 重试：" + mapFile);
   }
 }

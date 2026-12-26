@@ -6,7 +6,7 @@ const declaration = options.settings;
 
 export default pythonAction({
   kit: "plot", entry: new URL("./plot.py", import.meta.url),
-  settings: () => createSettings(declaration).resolveSync().values, pythonEnv: declaration.env.python,
+  settings: async fields => (await createSettings(declaration).resolve(fields)).values, pythonEnv: declaration.env.python,
   prepareDocument,
   wrap: render => async ({ source, ...options }, ctx) => {
     if (source === undefined) return render(options, ctx);

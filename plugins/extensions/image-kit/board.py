@@ -8,8 +8,6 @@ from pathlib import Path
 import re
 import tempfile
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
-
 from layout import Panel, fits, paginate, project_box, resize_page, split_page
 
 
@@ -148,6 +146,8 @@ def directory_files(directory):
 
 
 def expand(images, base, options):
+    from PIL import Image
+
     if not isinstance(images, list) or not images:
         raise ValueError("images 需要非空图片列表或含图片的目录")
     result, groups = {}, set()
@@ -185,6 +185,8 @@ def expand(images, base, options):
 
 
 def label_font():
+    from PIL import ImageFont
+
     for name in ("msyh.ttc", "NotoSansCJK-Regular.ttc", "DejaVuSans.ttf", "Arial.ttf"):
         try:
             return ImageFont.truetype(name, 16)
@@ -226,6 +228,8 @@ def panel_for(source, options, font):
 
 
 def original(source):
+    from PIL import Image, ImageOps
+
     with Image.open(source["file"]) as im:
         image = ImageOps.exif_transpose(im)
     if tuple(source["size"]) != image.size:
@@ -252,6 +256,8 @@ def outline_box(draw, box, color, width):
 
 
 def render(page, sources, font):
+    from PIL import Image, ImageDraw
+
     if Image.MAX_IMAGE_PIXELS and page["pixels"] > Image.MAX_IMAGE_PIXELS:
         raise ValueError(f"画布超过 Pillow 安全像素数 {Image.MAX_IMAGE_PIXELS}，请调小尺寸或分页")
     canvas = Image.new("RGB", (page["width"], page["height"]), "#242424")
@@ -456,6 +462,8 @@ def locate(request, base):
 
 
 def revisit(request, selected):
+    from PIL import Image, ImageOps
+
     if not selected["images"]:
         raise ValueError("未命中原图，未建目录")
     folder = new_dir(request)

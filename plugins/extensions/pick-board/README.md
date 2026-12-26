@@ -110,11 +110,14 @@ $ref | ConvertTo-Json | jr pick open -
 
 用 `global-jr settings set @just-run/pick-board python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/pick-board` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--in .`。
 
-解释器依次取 `PICK_BOARD_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他系统为 `python3`）。设置文件只读全局层和用户层。
+只有 `read` 的 `regions` 视图命中可转换的图片批注时才选择解释器。直接从 Node 调用时，用 `await read({ mapFile, view: "regions" })` 取得结果。
+
+解释器依次取 `PICK_BOARD_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他系统为 `python3`）。
+解释器设置文件只读受信的全局层和用户层。可写 `python: {$findPython: {}}`，由全局项目导出的 `findPython` 按需返回路径。
 
 ## 本机服务与恢复
 
-- `create` 和 `open` 复用本机服务；未运行时在 `127.0.0.1` 启动，默认端口 `41789`。
+- 只有 `create` 和 `open` 读取 `port`，复用本机服务；未运行时在 `127.0.0.1` 启动，默认端口 `41789`。
 - 端口可用 `global-jr settings set @just-run/pick-board port 41890 --scope user` 修改，或用 `PICK_BOARD_PORT` 临时覆盖。须为 1024–65535 的整数；配置文件只读全局层和用户层。
 - 服务在内存中用随机链接 ID 定位映射路径与批次。重启后，旧链接失效，用 `open` 取新链接。停服会影响所有批次，先确认已保存并核对 `serverPid`。
 - 仅处理受信的本机请求和映射。制板者先排查画面里的来源标识，保管本机链接、原件、映射和私有回执。**盲评模型只接收匿名成品、公开盲号和评审要求**。

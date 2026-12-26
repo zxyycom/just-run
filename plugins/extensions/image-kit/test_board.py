@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 import random
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -13,6 +15,20 @@ from board import options_for
 
 
 class BoardTest(unittest.TestCase):
+    def test_locate_with_standard_library_only(self):
+        source = dict(id="M02", file="missing.png", size=[200, 100], crop=[20, 10, 100, 50])
+        item = dict(id=source["id"], crop=source["crop"], rect=[5, 8, 45, 28], role="detail")
+        receipt = self.root / "receipt.json"
+        receipt.write_text(json.dumps(dict(op="board", images=[source], pages=[dict(items=[item])])), encoding="utf-8")
+        packet = dict(op="locate", input=dict(receiptFile=str(receipt), point=[9, 11]))
+        # 忽略 PYTHONPATH 和 site-packages，原件也不在场。
+        result = subprocess.run([sys.executable, "-BES", "-X", "utf8", Path(__file__).with_name("main.py")],
+                                input=json.dumps(packet), capture_output=True, encoding="utf-8", cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        located = json.loads(result.stdout)
+        self.assertEqual(located["hits"][0]["point"], [28, 16])
+        self.assertEqual(located["images"], [dict(id="M02", file="missing.png", crop=source["crop"])])
+
     def test_quality_preference_precedes_presets_and_explicit_output(self):
         def quality(request, preference=None):
             return options_for(request, preference)[1]["output"]["quality"]

@@ -9,7 +9,8 @@
 
 准备 Python 3 和 ffprobe。回听、测量另需 FFmpeg（建议 7+），测量用 NumPy。直接调用动作读取 YAML 文件另需 PyYAML。
 
-解释器依次取 `AUDIO_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他平台为 `python3`）。设置文件只读全局层和用户层。
+解释器依次取 `AUDIO_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他平台为 `python3`）。
+解释器设置文件只读受信的全局层和用户层。可写 `python: {$findPython: {}}`，由全局项目导出的 `findPython` 按需返回路径。
 
 当前项目已接入插件时，可在项目根写用户设置。将路径换成解释器绝对路径；全局接入时去掉 `--in .`，跨插件共用时把 `@just-run/audio-kit` 换成 `--shared`。
 

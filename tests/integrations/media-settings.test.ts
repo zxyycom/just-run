@@ -20,8 +20,10 @@ function run(scenario: string) {
 }
 
 test("媒体动作共用 Python，专属覆盖与撤销、环境变量和目录隔离", () => run("sharedPython"));
+test("媒体用受信全局动作选择 Python，仅缺省质量的拼版执行质量请求", () => run("requestedSettings"));
 test("拼版单次传输的解释器与质量用同一份设置", () => run("boardSnapshot"));
 test("复用会话装配不读 Settings，显式解释器跳过默认解析", () => run("reusedPython"));
+test("复用会话撤销选解释器的队首后继续交付，迟到结果不能覆盖已选路径", () => run("cancelledSelection"));
 
 test("四个随包 Python 适配器与源一致", () => {
   const canonical = readFileSync(join(root, "plugins/native-process/python.mjs"));
@@ -30,4 +32,4 @@ test("四个随包 Python 适配器与源一致", () => {
   }
 });
 
-test("Pick Board 以配置端口启动与重开；只读不解析损坏的设置", () => run("pickBoard"));
+test("Pick Board 启动和批注转换分别取端口和解释器，普通读回不读设置", () => run("pickBoard"));

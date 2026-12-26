@@ -167,9 +167,12 @@ function originals(groups) {
   return images.filter(image => image.status !== "missing").map(({ status, ...image }) => image);
 }
 
-function projectRegions(selected, pointSize) {
+async function projectRegions(selected, pointSize, signal) {
   if (!selected.length) return [];
-  const python = createSettings(options.settings).resolveSync().values.python || (process.platform === "win32" ? "python" : "python3");
+  signal?.throwIfAborted();
+  const { values } = await createSettings(options.settings).resolve("python");
+  signal?.throwIfAborted();
+  const python = values.python || (process.platform === "win32" ? "python" : "python3");
   let output;
   try {
     output = execFileSync(python, ["-B", "-X", "utf8", fileURLToPath(new URL("./regions.py", import.meta.url))], {
@@ -213,17 +216,17 @@ export async function create(input, ctx) {
   addGroups(initial, "groups" in spec ? spec.groups : [spec], base, previousItems);
   if (spec.from && spec.title === undefined) initial.title = initial.groups.G01.title || initial.title;
   const batch = createMap(initial, base, outDir);
-  const connection = await link(batch);
+  const connection = await link(batch, ctx?.signal);
   const result = inspect(batch, callback ? {} : undefined);
   const board = callback ? await render(result, { callback, ctx, base, options }) :
     { status: "skipped", reason: "未指定拼板回调，网页可独立评选" };
   return { ...result.info, ...connection, board };
 }
 
-export async function open(input) {
+export async function open(input, ctx) {
   const { mapFile, data } = existing(request(input));
   const batch = load(mapFile, data);
-  return { ...inspect(batch).info, ...await link(batch) };
+  return { ...inspect(batch).info, ...await link(batch, ctx?.signal) };
 }
 
 export async function append(input) {
@@ -239,7 +242,7 @@ export async function complete(input) {
   return inspect(batch).info;
 }
 
-export function read(input) {
+export function read(input, ctx) {
   const { mapFile, data } = existing(request(input), ["view", "pointSize", ...filters]);
   const batch = load(mapFile, data);
   const filtered = filters.some(key => key in data);
@@ -251,7 +254,9 @@ export function read(input) {
   }
   const { info, groups, regions } = inspect(batch, data);
   if (view === "images") return { images: originals(groups), warnings: info.warnings };
-  if (view === "regions") return { images: projectRegions(regions, data.pointSize), warnings: info.warnings };
+  if (view === "regions") {
+    return projectRegions(regions, data.pointSize, ctx?.signal).then(images => ({ images, warnings: info.warnings }));
+  }
   const { title, note } = batch.state;
   if (view === "merged") return { ...info, title, note, groups };
   return {

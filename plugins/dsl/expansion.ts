@@ -1,14 +1,33 @@
 import { child, object, jsonPointer, type Json } from "@just-run/contracts";
 
+export type Fields = { has(key: string): boolean };
+type Read = (fields: Fields) => Part;
+
 type Part = {
   source: string;
   value: null | boolean | number | string | Part[] | Map<string, Part>;
   atomic?: boolean;
   deferred?: boolean;
-  declarations?: (() => Part)[];
+  declarations?: Read[];
   byName?: boolean;
   via?: { file: string; levels: number }[];
 };
+
+function readField(part: Part, fields: Fields): Part {
+  const reads = part.declarations;
+  if (!reads) return part;
+  const result = reads.length === 1 ? reads[0](fields) : reads.map(read => read(fields)).reduce(merge);
+  if (part.via) (result.via ??= []).push(...part.via);
+  return result;
+}
+
+// 未用定义和被替换的分支不会进入 collect，仍要检查延后解释的字段，但不收集引用。
+function checkDiscarded(part: Part) {
+  if (part.byName || part.atomic) return;
+  const { value } = part;
+  if (Array.isArray(value)) value.forEach(checkDiscarded);
+  if (value instanceof Map) for (const item of value.values()) checkDiscarded(readField(item, value));
+}
 
 // 语法要求延后合并时，外层再合并也要保留各部分及顺序。
 function pending(source: string, parts: Part[]): Part {
@@ -26,17 +45,20 @@ function distributeReferences(part: Part) {
 // 每次引用都独立展开，可以直接合入左侧；被替换的值和它的来源一起丢弃。
 export function merge(left: Part, right: Part): Part {
   if (left.declarations && right.declarations) {
-    // 右侧先按自身分组完成合并，不能把 a + (b + c) 改成 (a + b) + c。
-    const reads = right.declarations;
-    left.declarations.push(reads.length === 1 ? reads[0] : () => reads.map(read => read()).reduce(merge));
-    return left;
+    // 各自的来源随值参与合并。保留右侧的分组，不能把 a + (b + c) 改成 (a + b) + c。
+    const reads: Read[] = left.via ? [fields => readField(left, fields)] : left.declarations;
+    reads.push(fields => readField(right, fields));
+    return { source: left.source, value: null, declarations: reads };
   }
   if (left.deferred && Array.isArray(left.value)) {
     left.value.push(right);
     return left;
   }
   if (left.deferred || right.deferred) return pending(left.source, [left, right]);
-  if (left.atomic || right.atomic || !(left.value instanceof Map && right.value instanceof Map)) return right;
+  if (left.atomic || right.atomic || !(left.value instanceof Map && right.value instanceof Map)) {
+    checkDiscarded(left);
+    return right;
+  }
   if (left.via) distributeReferences(left);
   if (right.via) distributeReferences(right);
   for (const [key, part] of right.value) {
@@ -54,7 +76,9 @@ export type Selection = ReadonlyMap<string, Selection | undefined> | { byName: S
 type Syntax<Site> = {
   label: string;
   // 引用沿用使用处的语法。返回 undefined 表示整棵子树是原样数据，仍须计入预算。
-  descend(site: Site, key: string | number): Site | undefined;
+  descend(site: Site, key: string | number, fields?: Fields): Site | undefined;
+  // 子项的语法取决于同级字段时，等各分支的键合并后再解释值。
+  needsSiblings?(site: Site): boolean;
   string?(value: string, site: Site, from: string): string | { ref: string };
   load?(file: string, from: string): Document;
   references?: Map<string, Set<string>>;
@@ -123,7 +147,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       value = item;
     }
     if (site !== undefined && syntax.opaque?.(site)) site = undefined;
-    const next = (key: string | number) => site === undefined ? undefined : syntax.descend(site, key);
+    const next = (key: string | number, fields?: Fields) => site === undefined ? undefined : syntax.descend(site, key, fields);
     if (Array.isArray(value)) {
       return { source, value: value.map((item, i) => read(item, child(source, i), next(i), undefined, depth + 1, doc, resolving)) };
     }
@@ -143,19 +167,21 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     }
 
     const byName = selection !== undefined && "byName" in selection;
+    const delayed = byName || (site !== undefined && syntax.needsSiblings?.(site));
     const selected = byName ? undefined : selection;
     // 取值时外层引用已返回，同一张表的入口共用其引用链快照。
-    const parents = byName && resolving.size ? new Set(resolving) : resolving;
+    const parents = delayed && resolving.size ? new Set(resolving) : resolving;
     const keys = selected ? [...selected.keys()].filter(key => Object.hasOwn(value, key)) : Object.keys(value);
     const atomic = site === undefined ? undefined : syntax.atomicChild?.(site, keys, source);
     const parts = new Map<string, Part>();
     for (const key of keys) {
       const path = child(source, key);
-      if (byName) {
-        // 保留所有名字以便判重、找默认入口。值等选中后再展开，引用仍相对原文。
+      if (delayed) {
+        // 先保留键名；取值时才知道选中的入口或合并后的同级字段。引用仍相对原文。
         nameCharacters -= path.length;
         if (--names < 0 || nameCharacters < 0) throw new Error(source + "：" + syntax.label + "展开超限");
-        const load = () => read(value[key], path, atomic ?? next(key), selection.byName, depth + 1, doc, parents);
+        const choice = byName ? selection.byName : selected?.get(key);
+        const load: Read = fields => read(value[key], path, atomic ?? next(key, fields), choice, depth + 1, doc, parents);
         parts.set(key, { source: path, value: null, declarations: [load] });
       } else {
         parts.set(key, read(value[key], path, atomic ?? next(key), selected?.get(key), depth + 1, doc, resolving));
@@ -183,7 +209,8 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     }
     if (value instanceof Map) {
       if (!part.byName) {
-        return Object.fromEntries(Array.from(value, ([key, item]) => [key, collect(item, sources, child(at, key))]));
+        return Object.fromEntries(Array.from(value, ([key, item]) =>
+          [key, collect(readField(item, value), sources, child(at, key))]));
       }
       const result: Record<string, Json> = {};
       for (const [key, item] of value) {
@@ -192,10 +219,9 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
           Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true });
           return value;
         };
-        const reads = item.declarations!;
         Object.defineProperty(result, key, {
           enumerable: true, configurable: true,
-          get: () => declare(collect(reads.map(read => read()).reduce(merge), sources, path)),
+          get: () => declare(collect(readField(item, value), sources, path)),
         });
       }
       return result;
@@ -211,7 +237,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     for (const [name, value] of Object.entries(defs)) {
       if (!(syntax.string && typeof value === "string") && (value === null || typeof value !== "object")) continue;
       const source = child("/defs", name);
-      if (!used.has(source)) read(value, source, site);
+      if (!used.has(source)) checkDiscarded(read(value, source, site));
     }
   }
   return { read, collect, checkDefinitions };

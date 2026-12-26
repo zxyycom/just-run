@@ -15,6 +15,6 @@
 
 ## Verification
 
-- [ ] 2.1 用[隔离目录](../../docs/testing/strategy.md#隔离与证据)对照源码、全量与部分构建、两份发行清单、首装、空缓存按锁恢复、插件包和离线副本。移开源码后核对扩展值、路径和可调用范围。
+- [ ] 2.1 用[隔离目录](../../docs/testing/strategy.md#隔离与证据)对照源码、全量与部分构建、两份发行清单、首装、空缓存按锁恢复、插件包和离线副本。核对合并表中的本地脚本说明和整组挂载，移开源码后核对扩展值、路径和可调用范围。
 - [x] 2.2 在[旧锁](../../tests/projects/descriptions.test.ts)和[安装](../../tests/installation/install.test.ts)用例中补验基线缓存、同名字段、嵌套依赖、同版差异、越界和损坏制品。
 - [ ] 2.3 运行 `bun run gate --scope distribution --scope installation --scope projects`，记录各目标的实际覆盖。

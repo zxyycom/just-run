@@ -81,3 +81,8 @@ JS
 
 例如，在动作的 `uses` 下写 `help: {$ref: "#/defs/amount"}` 会引用额度，放在自定义的 `extra` 下则保留这个对象。
 顶层、动作和绑定中的附加数据、示例和 Schema 内部都不按 JR 引用展开。请求里的 `$/defs/base` 也只是文本。
+
+在 `exports.cli` 中，`extra: $/defs/base` 是否展开取决于合并后的命令节点：
+
+- 与脚本入口的 `module` 或命令树的 `call`、`commands` 同级时，`extra` 是附加数据，保留原文。
+- 命令组没有 `call` 和 `commands` 时，`extra` 是[内联子命令](../cli/README.md#路径与别名)，展开引用。

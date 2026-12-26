@@ -18,7 +18,9 @@
 
 ### Resulting Impacts
 
-核对插件包和离线快照的独立转换规则，以及使用方首次安装、递归依赖和空缓存恢复。随版工具由 `preserve-bundled-plugin-fields` 处理。
+核对插件包和离线快照的独立转换规则，以及使用方首次安装、递归依赖和空缓存恢复。
+从源码展开到制品回填，命令目标旁的扩展值不得当作引用或脚本路径。合并本地命令和整组挂载时，仍按合并后的公开名选择入口。
+复验 `preserve-bundled-plugin-fields` 交付的设置能在源目录移开后读取。
 
 ## Success Criteria
 

@@ -155,7 +155,7 @@ plugins: {unused: {package: unused, optional: true}}
 resources: [./README.md]
 exports:
   custom: {actions: [extra], commands: [null, false]}
-  cli: {tool: {module: ./tool.mjs, extra: {commands: [nested]}}}
+  cli: {tool: {module: ./tool.mjs, extra: {commands: [nested], raw: {$ref: "#/description"}}}}
   actions: {answer: ./actions.mjs#answer, extra: ./actions.mjs#extra}
   services:
     one: {actions: [answer], triggers: [needed]}
@@ -180,7 +180,9 @@ for (const file of [join(partialFeed, "jr.yaml"), join(partialFeed, "1.0.0", "jr
   assert.deepEqual([...serviceEntries(doc, file)], [["one", { actions: ["answer"], triggers: ["needed"] }]]);
   assert.deepEqual(Object.keys(doc.exports.triggers), ["needed"]);
   assert.deepEqual(doc.exports.custom, { actions: ["extra"], commands: [null, false] });
-  assert.deepEqual(doc.exports.cli, { tool: { module: "tool.mjs", extra: { commands: ["nested"] } } });
+  assert.deepEqual(doc.exports.cli, { tool: {
+    module: "tool.mjs", extra: { commands: ["nested"], raw: { $ref: "#/description" } },
+  } });
   assert.equal(doc.defaultAction, undefined);
   assert.equal(doc.defaultService, undefined);
   assert(!object(doc.plugins) || !Object.hasOwn(doc.plugins, "unused"));

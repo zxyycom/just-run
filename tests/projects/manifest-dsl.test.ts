@@ -128,6 +128,29 @@ test("依赖和入口摘要在取属性前选择字段，仍核对绑定键名�
   await assert.rejects(readDependencies(path, { plugins: { book: conflict } }), /package 只允许/);
 });
 
+test("显式命令旁的扩展值不展开，同名内联命令和原生参数仍可引用", async t => {
+  const { file, put } = await projectWorkspace(t);
+  await put("parts/script.yaml", { module: "./task.ts" });
+  const extra = { raw: { $ref: "#/defs/msg" }, nested: { $merge: ["$/defs/msg"] }, file: "./missing.yaml#/data" };
+  const defs = { msg: "changed", target: "$run", args: ["--fast"], mode: "terminal" };
+  const cli = {
+    tool: { module: "./task.ts", output: { $ref: "#/defs/mode" }, extra },
+    merged: { $merge: [{ extra }, "./parts/script.yaml#"] },
+    program: { native: "tool", args: "$/defs/args", extra },
+    group: { commands: { go: { call: "$/defs/target", extra } }, extra },
+    inline: { extra: "$/defs/target", child: { module: "$/defs/target", native: "$/defs/target" } },
+  };
+  const { value, files } = manifestReferences({ defs, exports: { cli } }, file("jr.yaml"));
+  assert.deepEqual(files, new Map([["/exports/cli/merged", new Set([join("parts", "script.yaml")])]]));
+  assert.deepEqual(value, { exports: { cli: {
+    tool: { module: "./task.ts", output: "terminal", extra },
+    merged: { module: "./parts/task.ts", extra },
+    program: { native: "tool", args: ["--fast"], extra },
+    group: { commands: { go: { call: "$run", extra } }, extra },
+    inline: { extra: "$run", child: { module: "$run", native: "$run" } },
+  } } });
+});
+
 test("命令与动作引用按声明位置展开，帮助、示例和 Schema 内容不被当作命令或引用", async (t) => {
   const dir = await projectWorkspace(t);
   const file = dir.file("jr.yaml");
@@ -292,6 +315,9 @@ test("简写与 JSON Pointer 允许引用 defs 以外的路径，循环和无效
   await assert.rejects(readAll("jr.yaml", cycle), /jr\.yaml.*\/defs\/b.*循环/);
   assert.throws(() => expandManifest({ defs: { unused: { $ref: "other.yaml" } } }), /\/defs\/unused.*文档内/);
   assert.throws(() => expandManifest({ defs: { unused: "$/defs/missing" } }), /\/defs\/unused.*不存在/);
+  const bad = { commands: { go: { call: "$/missing" } } };
+  assert.throws(() => expandManifest({ defs: { unused: bad } }), /\/commands\/go\/call.*不存在/);
+  assert.throws(() => expandManifest({ exports: { cli: { tool: { $merge: [bad, "$run"] } } } }), /\/commands\/go\/call.*不存在/);
 });
 
 test("点查沿用外部片段的路径、合并分组和引用判环，不访问其余同级声明", async t => {

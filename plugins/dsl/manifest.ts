@@ -1,7 +1,7 @@
 import { dirname, isAbsolute, join, sep } from "node:path";
 import type { Json } from "@just-run/contracts";
 import { dataFiles } from "./data.ts";
-import { createExpansion } from "./expansion.ts";
+import { createExpansion, type Fields } from "./expansion.ts";
 
 type ManifestSite = "root" | "exports" | "entries" | "declaration" | "cli" | "cliEntry" | "commands" | "command" | "value"
   | "metadata" | "schema" | "callbacks" | "contract" | "path" | "types" | "settings" | "actions" | "action" | "plugins" | "plugin";
@@ -11,7 +11,7 @@ function isCommandTable(site: ManifestSite) {
 }
 
 // 具名表先按名字取声明，再解释字段。名为 help 或 schema 的命令仍然可以复用。
-function manifestChild(site: ManifestSite, key: string | number): ManifestSite | undefined {
+function manifestChild(site: ManifestSite, key: string | number, fields?: Fields): ManifestSite | undefined {
   if (typeof key === "number") return "value";
   switch (site) {
     case "root":
@@ -54,14 +54,19 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
       return "value";
     case "cliEntry":
     case "command":
-      // 显式元数据按数据展开；其余键是内联子命令，不能把同名的 schema、start 等误作声明字段。
+      if (site === "cliEntry" && (fields?.has("module") || fields?.has("native"))) {
+        if (key === "module") return "path";
+        if (key === "native" || key === "output") return "value";
+        if (key === "args" && fields.has("native")) return "declaration";
+        return;
+      }
       if (["help", "examples", "example", "description"].includes(key)) return;
       if (["aliases", "alias", "exclusive", "output", "argv", "stopAtPositional"].includes(key)) return "value";
-      if (site === "cliEntry" && key === "native") return "value";
-      if (site === "cliEntry" && key === "module") return "path";
       if (key === "options") return "entries";
       if (key === "commands") return "commands";
-      return key === "call" ? "declaration" : "command";
+      if (key === "call") return "declaration";
+      // 只有省略 commands 且没有默认调用的组，才把其余键当作内联命令名。
+      return fields?.has("commands") || fields?.has("call") ? undefined : "command";
     case "plugin":
     case "action":
     case "declaration":
@@ -115,6 +120,7 @@ export function manifestExpansion(doc: Record<string, Json>, file?: string, refe
   return createExpansion<ManifestSite>(doc, {
     label: "清单",
     descend: manifestChild,
+    needsSiblings: site => site === "cliEntry" || site === "command",
     deferMerge: isCommandTable,
     string: manifestString,
     references,

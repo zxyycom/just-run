@@ -59,12 +59,17 @@ run:
 `modules` 填 `package.json` 的导出名，如 `.` 或 `./client`；只要 JR 动作则写 `entries: {actions: [count]}`。
 入口裁剪控制公开名称；实际随包文件仍需核对 `files` 和忽略规则。
 
-只选模块时，包根不交付 `jr.yaml`，不检查未选的 JR 依赖。根清单声明的[资源](resources.md#随项目交付资源)仍随包交付，包括准备动作生成的文件。
-`package.json` 中的运行依赖仍按[依赖选择](#选择入口和内联库)处理。
+如果 `jr.yaml` 只声明[随包资源](resources.md#随项目交付资源)，请像上例一样显式选 `entries.modules`。默认打包会检查这份清单的公开入口，没有 JR 动作或命令就会失败。
 
-构建器为 TypeScript 入口生成声明，并从交付清单移除 `devDependencies`。默认外置所有依赖，生成声明时按 `node_modules` 中的链接路径解析类型，适合引用并排开发的源码包。
+只选模块时，包根不交付 `jr.yaml`，不检查未选的 JR 依赖。根清单声明的资源仍随包交付，包括准备动作生成的文件。`package.json` 中的运行依赖仍按[依赖选择](#选择入口和内联库)处理。
 
-需要指定编译配置时，传项目内的相对路径，如 `tsconfig: ./tsconfig.build.json`。此时由该配置决定是否保留链接路径（`preserveSymlinks`）。内联源码的要求见[选择入口和内联库](#选择入口和内联库)。
+### 生成 TypeScript 模块声明
+
+选中直接指向 `.ts` 或 `.mts` 的 Node 模块入口时，构建器生成声明，并从交付清单移除 `devDependencies`。
+只有这时才可在 `entries` 旁指定 `tsconfig`，仅选择 TypeScript 实现的 JR 动作不适用。
+
+默认外置所有依赖。未传 `tsconfig` 时，按 `node_modules` 中的链接路径解析类型；[内联任一依赖](#选择入口和内联库)时改用真实路径。
+传入项目内的相对路径（如 `tsconfig: ./tsconfig.build.json`）时，由该配置决定是否保留链接路径（`preserveSymlinks`）。
 
 编译器读入的本地声明文件（如 `.d.ts`）须同时位于项目和 `rootDir` 内，才会按相对 `rootDir` 的路径复制到 `types/`。`node_modules` 中的声明不复制。
 如果资源映射或 pnpm 已在同一路径放入声明，两份文件的内容必须完全一致。
@@ -87,8 +92,7 @@ run:
   生成或重排资料用 [`resources`](resources.md#随项目交付资源)。
 - **依赖**：JR 项目引用用包内相对清单路径或 `{package: 包名}`。
   将所选入口和子项目用到的运行库与插件包列入 `dependencies` 或 `optionalDependencies`，打包前安装。外置包由消费方安装。
-- **入口**：`pack` 在临时副本中检查[模块与资源定位](resources.md#模块与资源定位)和导出，保留命令树。
-  需要转换时，在入口同目录生成 `.mjs` 并更新绑定。
+- **入口**：`pack` 在临时副本中检查[模块与资源定位](resources.md#模块与资源定位)和导出。转换 JR 绑定时，在入口同目录生成 `.mjs` 并更新绑定，保留命令树。TypeScript 库的模块输出位置可能改变。
 - **开发内容**：根和子项目的交付清单移除 `commands` 和未选入的 `dev: true` 绑定。作者请求及资料是否随包由 pnpm 文件规则和资源声明决定。
 
 ## 让消费方选择是否安装回调插件

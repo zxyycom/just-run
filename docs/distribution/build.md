@@ -102,7 +102,8 @@ run:
 | `pack` | `directory` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，`bindings` 选入开发绑定，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；[`dependencies`](package.md#临时指定版本与跟随依赖) 按直接运行依赖名指定精确版本 |
 | `bundle` | `out` 文件、`jr` 完整构建目录 | 打包应用时另填 `directory`；可用相对项目根的 `config` 和 [`bindings`](../installation/directory.md#准备生产依赖) 指定服务配置和核对依赖 |
 
-`build` 和 `pack` 用 `entries.cli`、`entries.actions` 按公开名选择入口，省略 `entries` 则选全部。`pack` 还接受 [`entries.modules` 子路径和与 `entries` 同级的 `tsconfig`](package.md#给同一实现增加-jr-动作)。
+`build` 和 `pack` 用 `entries.cli`、`entries.actions` 按公开名选择入口，省略 `entries` 则选全部。
+`pack` 还可用 [`entries.modules` 选 Node 子路径](package.md#给同一实现增加-jr-动作)。选中 TypeScript 模块时可指定 [`tsconfig`](package.md#生成-typescript-模块声明)。
 
 试构建时，`build` 和 `pack` 可传精确的 `version`，例如 `1.1.0-rc.1`，只覆盖本次根项目的制品和资源生成版本，不回写源码。`bundle` 使用已有制品和项目锁。
 

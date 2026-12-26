@@ -52,7 +52,8 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 
 ## 接入插件包
 
-在 JR 项目中使用现成的 `object-store.tgz`，准备 JR、pnpm 11.9.0 和 tar。将包放在使用方项目的上一级目录，在使用方的 `jr.yaml` 中把依赖命名为 `store`，把命令挂载为 `storage`：
+准备含根 `jr.yaml` 的完整插件包、JR、pnpm 11.9.0 和 tar。
+将 `object-store.tgz` 放在使用方项目的上一级目录，在使用方的 `jr.yaml` 中把依赖命名为 `store`，把命令挂载为 `storage`：
 
 ```yaml
 plugins:
@@ -107,7 +108,8 @@ run:
 
 ## 从源码打包
 
-另备 Bun，在仓库的插件源码目录运行 `global-jr install --in . --frozen-lockfile`，再用 `global-jr pack ../object-store.tgz` 生成新包。
+准备 Bun，在 JR 仓库根运行 `bun run setup:dev`，同时恢复插件和它链接的 Settings 等源码包的依赖。
+进入 `plugins/extensions/object-store`，运行 `global-jr pack ../object-store.tgz` 生成新包。
 
 完整插件包同时提供 JR 命令、动作和两个 Node 入口。单选包不含根 `jr.yaml`，仍会生成两个客户端文件。
 只公开全参数客户端时，在 `target: pack` 的构建请求中指定 `entries: {modules: ["./access.mjs"]}`；只公开默认客户端则改选 `./defaults.mjs`。

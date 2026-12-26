@@ -32,17 +32,29 @@ run:
 
 源码链接和插件包使用同一导入路径。只需共享探针时，在 `target: pack` 的构建请求中指定 `entries: {modules: ["./live"]}`，包根不含 `jr.yaml`。
 
-将 `monitorBinding()` 交给 `createLifecycle`，各使用方分别取得同一绑定，把 `lease.value.action` 绑定为只读动作：
+下例由应用另行提供 `@just-run/runtime`。把 `monitorBinding()` 交给 `createLifecycle`，各使用方按自己的名字申请和释放租约：
 
 ```ts
 import { createLifecycle } from "@just-run/runtime/lifecycle";
 import { monitorBinding } from "@just-run/system-monitor/live";
 
-const app = createLifecycle({ machine: monitorBinding() });
+const app = createLifecycle({ machine: monitorBinding({ gpu: false }) });
+async function readHost(holder: string) {
+  const lease = await app.acquire("machine", { holder });
+  try {
+    return lease.value.action({}, { signal: AbortSignal.timeout(1000) }).host;
+  } finally {
+    await lease.release();
+  }
+}
+
+try {
+  console.log(await readHost("left"), await readHost("right"));
+} finally {
+  await app.close();
+}
 ```
 
-读取时复用 GPU 进程；CPU 首次读取建立基线，间隔达到 200 ms 后按需更新。各使用方独立释放租约。
+CPU 首次读取建立基线，间隔达到 200 ms 后按需更新。改用 `monitorBinding()` 还可复用 GPU 进程。接入动作时，将 `lease.value.action` 绑定为只读动作，使用完再释放租约。
 
-默认环境级实例保留到 `app.close()`，按使用期装配的实例在最后一个持有者释放时停止。
-
-共享范围限于同一装配实例。独立的托管读者通过[查询原单](README.md#复用一次采集)查看最近值。
+同一 `app` 默认共享实例，保留到 `app.close()`。在绑定上指定 `scope: "use"` 时，各次 `acquire` 独立创建实例。独立的托管读者通过[查询原单](README.md#复用一次采集)查看最近值。

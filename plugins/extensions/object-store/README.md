@@ -43,7 +43,8 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 插件需单独接入，运行需要 Node.js 24.18+。按手里的文件选择入口：
 
-- **插件包**：准备 JR、pnpm 11.9.0 和 tar。用 `global-jr add ./object-store.tgz` 全局接入，或[只在项目中挂载](integration.md#接入插件包)。
+- **完整插件包**：准备 JR、pnpm 11.9.0 和 tar。用 `global-jr add ./object-store.tgz` 全局接入，或[只在项目中挂载](integration.md#接入插件包)。
+- **单选 Node 模块包**：按公开的子路径导入[全参数客户端](integration.md#在受信-node-进程内出链)或[默认客户端](integration.md#默认-node-入口)，无需挂载命令。
 - **JR 源码**：准备 JR 和 Bun，在已恢复依赖的仓库根目录用 `global-jr use ./plugins/extensions/object-store` 构建并全局启用。
 - **独立构建目录**：保留目录布局，直接用 `node ./object.mjs` 代替 `global-jr object`。
 
@@ -80,13 +81,16 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 不带 `--env` 的 CLI 和[默认 Node 入口](integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。
 
-先用挂载名初始化用户层，在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--in .`；改挂后用新名字代替 `object`。
+已接入 JR 时，用挂载名初始化用户层，在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--in .`；改挂后用新名字代替 `object`。
 
 ```sh
 global-jr settings init object --scope user
 ```
 
-要用独立配置，初始化、检查和调用时都加 `--profile work`。命名配置不继承未命名配置。省略时使用未命名配置，`default` 是其保留授权名。
+使用独立命令或默认 Node 客户端时，可直接创建用户层文件 `~/.config/jr/settings/@just-run/object-store/settings.yaml`。
+命名配置 `work` 改用同目录下的 `profiles/work.yaml`。
+
+使用命名配置时，初始化、检查和调用命令都加 `--profile work`。命名配置不继承未命名配置。省略时使用未命名配置，`default` 是其保留授权名。
 
 **对象存储要求来源一致**：把所有显式字段（含路径、限额、时长和凭据引用）直接填在同一份全局或用户配置里。目录层不参与。
 
@@ -119,12 +123,16 @@ providers:
 
 ### 核对配置
 
+全局接入后运行：
+
 ```sh
 global-jr settings explain object
 global-jr object check files.yaml
 ```
 
-先核对字段和来源，再用自己的原件清单离线检查路径与版本。两条命令都不取钥，不能证明远端授权有效。`put`、`prepare` 和 `resolve` 在全批命中本地确认时也不取钥；出链须签名，取回须实际读取远端。
+只在项目中挂载为 `storage` 时，改用 `global-jr settings explain storage --in .` 和 `jr storage check files.yaml`。独立命令用 `node ./object.mjs check files.yaml`。
+
+先核对字段和来源，再用自己的原件清单离线检查路径与版本。上述检查不取钥，不能证明远端授权有效。`put`、`prepare` 和 `resolve` 在全批命中本地确认时也不取钥；出链须签名，取回须实际读取远端。
 
 ### 显式使用执行环境
 

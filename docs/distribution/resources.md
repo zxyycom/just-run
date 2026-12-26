@@ -2,7 +2,7 @@
 
 要让用户从[安装目录](../installation/start.md#查阅本机文档)离线阅读，把 `README.md` 放在包根目录，并按相对路径带上文档、示例清单、请求和模块。在 `jr.yaml` 顶层声明 `resources`：
 
-- [插件包 `pack`](package.md) 将资源补入压缩包。与 pnpm 已收录文件同路径时，内容必须一致。映射和生成动作只在作者端处理。
+- [插件包 `pack`](package.md) 在作者端处理映射和生成动作，将资源补入压缩包。与 pnpm 已收录文件同路径时，内容必须一致。纯 Node 库用清单准备资源时，[显式选择模块入口](package.md#给同一实现增加-jr-动作)。
 - [独立构建 `build`](build.md#构建与发布) 将项目和实际用到的提供方资源写入输出目录，`build.json` 的 `resources` 记录路径和 SHA-256。`publish` 保留目录结构和摘要。
 
 交付 mini 包时，按原布局把运行所需资源与 `.mjs` 一起复制到空目录，断网用 Node 试跑；缺少依赖时先修复构建，不要求用户安装作者环境。
@@ -44,7 +44,11 @@ export function prepare({ version }: { version: string }) {
 
 宿主可以用 `node:url` 的 `pathToFileURL(file).href` 加载调用方提供的文件。这种文件是运行时输入，不是要打进 mini 的运行库。
 
-合并模块可能改变 `import.meta` 的位置。`pack` 转换时，只在入口同目录的模块使用 `import.meta`；默认 mini 构建时，只在项目或实际提供方根目录的模块使用它。把资源定位代码放在符合条件的入口，按输出布局声明 `resources`，或在构建前内联数据。见[读取 guide.txt 的示例](../../examples/plugin-package.md#从源码联调到插件包)。
+合并模块可能改变资源的相对位置。按输出布局声明 `resources`，再选择读取方式：
+
+- **转换 JR 绑定**：`pack` 时只在入口同目录的模块使用 `import.meta`。见[读取 guide.txt 的示例](../../examples/plugin-package.md#从源码联调到插件包)。
+- **编译 TypeScript Node 库**：入口本身也可能移动。构建器拒绝用 `import.meta.url` 定位资源，可在构建前内联数据。
+- **默认 mini 构建**：只在项目或实际提供方根目录的模块使用 `import.meta`。
 
 ## 核对公开资源
 

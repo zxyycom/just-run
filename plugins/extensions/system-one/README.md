@@ -24,7 +24,7 @@ system-one models google/gemini-decision-2
 system-one benchmarks
 ```
 
-- `models` 查[本地适配目录](resources/models.json)。协议、模态或题型拼错时提示可选值；合法筛选没有匹配时返回 `models: []`。筛选字段见[筛选契约](resources/schemas/models.schema.json)。
+- `models` 查[本地适配目录](resources/models.json)。协议、模态或题型拼错时提示可选值。合法[筛选](resources/schemas/models.schema.json)无匹配时，列表返回 `models: []`，指定型号则报错。
 - `--context` 要求网关窗口至少容纳指定 token 数，未知窗口不匹配。列表与型号详情都只返回满足条件的网关。
 - `--native` 查原生实现；`--question choice` 查单选，`multiChoice` 查多选。搭配 `locate` 时，`--input` 指定位目标。能判断图片内容的模型未必能框选。
 - 内置目录标识已适配的协议和能力，不提供供应商报价、窗口或评测数据，也不保证账户能用该型号。型号详情的 `gateways` 列出各协议的本机参数，`aaDecisionIndex` 给出可选的评测综合分。
@@ -58,7 +58,8 @@ system-one benchmarks
 | 只看全题原生或需要转换的路线 | `filter.native: true` 或 `false`；省略时两类都列出 |
 | 核对展开方式 | `details: true` 返回逐题计划和排除原因；没有匹配时默认给出原因 |
 
-用 `system-one schema match` 查完整契约。匹配只看本地目录和材料声明，不读附件、不验证账户。选定路线后去掉 `filter`，填好 `model` 和 `format` 再检查。
+用 `system-one schema match` 查完整契约。匹配不读附件、不发送材料，也不验证账户。即使未限定窗口，读取[本机快照设置](settings.md#受信本机设置)时也可能执行取值动作。
+选定路线后去掉 `filter`，填好 `model` 和 `format` 再检查。
 
 ## 检查单次输入
 
@@ -139,11 +140,11 @@ console.log(result.mode, result.questions[0]); // check arrived
 
 ## 可选统计
 
-默认不记录。请求进入发送阶段后，每次尝试结束至多通知一个目标，按以下顺序选择：
+默认不记录。请求进入发送阶段后，每次尝试结束至多通知一个目标，按[生效设置](settings.md#受信本机设置)和请求依次选择：
 
-1. `SYSTEM_ONE_METRICS_DISABLED=1` 暂停所有统计。
+1. `metricsDisabled` 为字符串 `1` 时暂停所有统计，包括显式回调。可用 `SYSTEM_ONE_METRICS_DISABLED=1` 临时停记。
 2. JR 项目可在 `via` 旁指定 `onAttempt: {$observe: {}}`。动作接收[脱敏统计](resources/schemas/attempt.schema.json)，返回值不参与判题。
-3. 未指定动作时，将 `SYSTEM_ONE_METRICS_DB` 设为受信的本机绝对路径即可启用 SQLite 记录。写入时加载 `@just-run/metrics`，向 [system_one_requests](resources/sql/system-one-requests.sql) 追加一行。
+3. 未指定动作时，用 `metricsDb` 指定受信的本机绝对路径，启用 SQLite 记录。写入时加载 `@just-run/metrics`，向 [system_one_requests](resources/sql/system-one-requests.sql) 追加一行。
 
 `system-one metrics` 只显示本机配置，不检测依赖或打开数据库。查询和预检都不触发统计。观察动作失败、缺少可选包或写库失败只提示，不改判题结果、不换目标、不补发。
 
@@ -159,7 +160,8 @@ console.log(result.mode, result.questions[0]); // check arrived
 
 - 在本项目运行命令用 `global-jr exec --in . --from system-one -- system-one models`。要给下游提供这棵命令树，再用 `system-one#cli/system-one` 挂载。
 - `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
-- `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
+- `$system-one.check` 和 `$system-one.check-media` 省略 `via` 时，结果不含该字段；传入 `via: {$probe: {}}` 时，结果含 `via: "$probe"`。
+  对 `via` 和 `onAttempt` 只校验绑定，不调用。
 - `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。生成的 JR 示例需将 `$send` 替换为项目绑定的发送动作。
 
 自定义发送动作接收[已编码请求](resources/schemas/transport.schema.json)，负责账户选择、认证和发送，返回含 `answers` 的原始响应或抛错。

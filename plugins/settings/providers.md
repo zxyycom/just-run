@@ -108,7 +108,7 @@ console.log(retries);
 
 从 [`@just-run/settings`](development.md#从-node-调用) 导入 `bindSettingsCallback`。它同步读取 `.providers.yaml`，核对授权，返回动作名 `name` 和异步 `call(input, signal)`。
 
-- **绑定**：`use: action` 只用于回调，不能提供普通值或凭据。`with` 只填 `action`，值为全局项目可调用的本地动作名，不带 `$`。
+- **绑定**：`use: action` 只用于回调，不能提供普通值或凭据。`with` 只填 `action`，值为全局项目可调用的本地动作名，不加调用前缀 `$`。
   例如 `messenger.send` 选直接依赖 `messenger` 公开的 `send`，无需全局项目再次导出。
 - **加载**：调用时才从全局项目选择动作。全局根须为本机绝对路径，依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。修改绑定或授权后须重新装配。
 - **本地限制**：目标或其组合内的动作命中声明处的 `deployment` 时，`call` 以 `configuration` 失败，不改用同名本地模块。无关动作的部署不影响调用。

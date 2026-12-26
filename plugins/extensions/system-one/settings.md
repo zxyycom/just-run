@@ -8,8 +8,8 @@
 
 | 命令 | 何时读取 | 动作契约 |
 | --- | --- | --- |
-| `run` | 题目和附件检查通过后读 `via` | 接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。结果的 `via` 记录动作名，不能含空白或 `$` |
-| `models --refresh` | 显式要求刷新时读 `refresh` | 接收 `{}`，结果放在输出的 `refresh` 字段 |
+| `run` | 题目和附件检查通过后读 `via` | 接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。发送动作名不能含空白或 `$` |
+| `models --refresh` | 本地型号查询成功后读 `refresh` | 接收 `{}`，结果放在输出的 `refresh` 字段 |
 
 ### 授权 Magpie 动作
 
@@ -42,6 +42,8 @@ providers:
 via: send
 refresh: update
 ```
+
+这里 `send` 是绑定名，授权表里的 `magpie.native` 是动作名，`run` 成功结果中的 `via` 是 `$magpie.native`。
 
 也可用受信的全局动作选择绑定。例如全局项目的 `chooseChannel` 动作返回字符串 `send` 时，把上面的 `via: send` 换成 `via: {$chooseChannel: {}}`。返回值是授权表里的绑定名，不能直接指定发送动作。
 

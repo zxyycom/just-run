@@ -41,6 +41,7 @@
 | 验收目标 | 命令与运行条件 |
 | --- | --- |
 | 输入来源 | [`node tests/integrations/media-stdin.integration.ts`](../../tests/integrations/media-stdin.integration.ts) 用 Image Kit 的本机依赖对照 CLI 路径和文档路径 |
+| 拼版质量 | [`node --test tests/integrations/media-settings.integration.ts`](../../tests/integrations/media-settings.integration.ts) 用 Python、Pillow 和 PyYAML 核对大文件、预设和默认取值次数，对照单次与复用进程的回执 |
 | 排队与失联 | [`node tests/integrations/native-processes.integration.ts`](../../tests/integrations/native-processes.integration.ts) 查排队、撤销和失联，需 Python 标准库 |
 | 空闲退出 | [`node tests/integrations/native-idle.integration.ts`](../../tests/integrations/native-idle.integration.ts) 查借用保活、归还后闲退和 Python 进程退出，需 Python 标准库和回环端口 |
 | 取帧、图像计算、音频测量与重绘 | [`node tests/integrations/media-tools.integration.ts`](../../tests/integrations/media-tools.integration.ts) 在临时项目用合成片段验证时点、分区和数据重用。按[各插件说明](../../plugins/README.md#可选项目)准备 Python、FFmpeg、Pillow、NumPy、OpenCV 和 Matplotlib；绘图可单独指定 `PLOT_KIT_PYTHON` |

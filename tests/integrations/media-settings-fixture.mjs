@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { Writable } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 import { tracks } from "../../plugins/extensions/audio-kit/actions.mjs";
 import { board, locate, measure, revisit } from "../../plugins/extensions/image-kit/actions.mjs";
 import { pythonBinding } from "../../plugins/native-process/index.ts";
@@ -79,9 +79,19 @@ export const quality = () => ({ quality: ++n });
   const input = { images: ["synthetic.png"] };
   const explicit = { ...input, output: { quality: 90 } };
   assert.deepEqual((await board(explicit)).packet, { op: "board", input: explicit });
+  const presets = { print: { output: { quality: 77 } } };
+  for (const preset of ["codex", "print", ["print", "review"]]) {
+    assert.equal((await board({ ...input, presets, preset })).packet.quality, undefined);
+  }
+  put("work/jobs/board.yaml", "images: {$unused: {}}\npreset: codex\n");
+  const { packet } = await board({ request: "jobs/board.yaml" }, {
+    cli: { cwd: work }, call: () => assert.fail("请求文件不能触发槽位"),
+  });
+  assert.equal(packet.quality, undefined);
+  assert.equal(packet.input.preset, "codex");
   // 若非拼版动作或显式质量触发了请求，首个默认值就不再是 61。
   assert.deepEqual(await board(input), { python: "/global/python", packet: { op: "board", input, quality: 61 } });
-  assert.equal((await board(input)).packet.quality, 62);
+  assert.equal((await board({ ...input, preset: "review", presets })).packet.quality, 62);
 }
 
 async function boardSnapshot() {
@@ -173,6 +183,63 @@ async function cancelledSelection() {
   }
 }
 
+async function queuedSettings() {
+  // 只替换进程，逐帧回显启动路径和本次质量。
+  child.spawn = python => {
+    const worker = new EventEmitter();
+    worker.stdout = new PassThrough();
+    worker.stderr = new PassThrough();
+    worker.stdin = new Writable({
+      write(data, _, done) {
+        const [id, packet] = JSON.parse(data);
+        queueMicrotask(() => worker.stdout.write(JSON.stringify([id, 0, "", [python, packet.quality]]) + "\n"));
+        done();
+      },
+      final(done) { queueMicrotask(() => worker.emit("close", 0)); done(); },
+    });
+    queueMicrotask(() => worker.stdout.write('["ready",42]\n'));
+    return worker;
+  };
+  syncBuiltinESMExports();
+  for (const mode of ["explicit", "default", "retry"]) {
+    const first = Promise.withResolvers();
+    const reads = [];
+    const tool = pythonAction({
+      kit: "test", entry: new URL("./unused.py", import.meta.url),
+      packetFields: input => input.explicit ? [] : ["quality"],
+      settings: async fields => {
+        reads.push(fields);
+        if (reads.length === 1) return first.promise;
+        if (fields.includes("python")) return { python: "retry" };
+        return { quality: 72 };
+      },
+    });
+    const session = pythonBinding(tool, { version: "test" }).create();
+    const head = session.action({ explicit: mode === "explicit" });
+    const next = session.action({});
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      const initial = mode === "explicit" ? ["python"] : ["python", "quality"];
+      assert.deepEqual(reads, [initial, ["quality"]]);
+      if (mode === "retry") {
+        first.reject(Error("首次取值失败"));
+        await assert.rejects(head, /首次取值失败/);
+        assert.deepEqual(await next, ["retry", 72]);
+        assert.deepEqual(reads, [initial, ["quality"], ["python"]]);
+      } else {
+        first.resolve({ python: "chosen", quality: 71 });
+        assert.deepEqual(await head, ["chosen", mode === "explicit" ? null : 71]);
+        assert.deepEqual(await next, ["chosen", 72]);
+        assert.deepEqual(reads, [initial, ["quality"]]);
+      }
+    } finally {
+      first.resolve({ python: "cleanup" });
+      await Promise.allSettled([head, next]);
+      await session.close();
+    }
+  }
+}
+
 async function pickBoard() {
   const config = put("home/.config/jr/settings/@just-run/pick-board/settings.yaml", "port: 42812\n");
   put("work/.jr-settings/@just-run/pick-board/settings.yaml", "port: 42813\n");
@@ -234,6 +301,6 @@ async function pickBoard() {
   assert.deepEqual((await read({ mapFile: batch.mapFile, view: "regions" })).images, [{ python: "/pick/python" }]);
 }
 
-const scenarios = { sharedPython, requestedSettings, boardSnapshot, reusedPython, cancelledSelection, pickBoard };
+const scenarios = { sharedPython, requestedSettings, boardSnapshot, reusedPython, cancelledSelection, queuedSettings, pickBoard };
 assert.ok(Object.hasOwn(scenarios, scenario), "未知媒体设置测试场景");
 await scenarios[scenario]();

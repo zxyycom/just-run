@@ -11,11 +11,20 @@ import warnings
 
 
 def reply(line):
-    number, packet = json.loads(line)
+    number, packet, *mode = json.loads(line)
+    protocol = sys.stdout
+
+    def supplement():
+        print(json.dumps([number, "fields"]), file=protocol, flush=True)
+        key, values = json.loads(sys.stdin.readline())
+        if number != key:
+            raise ValueError("补充字段请求号不匹配")
+        return values
+
     diagnostics = io.StringIO(newline=os.linesep)
     with redirect_stdout(diagnostics), redirect_stderr(diagnostics), warnings.catch_warnings():
         try:
-            value = execute(packet)
+            value = execute(packet, supplement) if mode == ["deferred"] else execute(packet)
             return json.dumps([number, 0, diagnostics.getvalue(), value], ensure_ascii=False, allow_nan=False)
         except SystemExit as exc:
             code = exc.code if isinstance(exc.code, int) else 1

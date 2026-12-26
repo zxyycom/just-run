@@ -4,14 +4,17 @@ import { join } from "node:path";
 import type { Context, Json, Quotas } from "@just-run/contracts";
 
 type SelectPython = () => string | Promise<string>;
-type Send = (packet: unknown, signal: AbortSignal | undefined, selectPython: SelectPython) => Promise<unknown>;
+type Prepare = (includePython: boolean) => Promise<void>;
+type Supplement = () => Promise<unknown>;
+type Send = (packet: unknown, signal: AbortSignal | undefined, selectPython: SelectPython,
+  extra?: { prepare?: Prepare; supplement?: Supplement }) => Promise<unknown>;
 type Run = (input: Json, ctx?: Pick<Context, "signal"> & Partial<Pick<Context, "call">>) => Promise<unknown>;
 export interface PythonAction {
   command(worker?: string): {
     args: string[]; label: string; maxBuffer: number;
     failure(code: number, stderr: string): Error;
   };
-  bindPython(send: Send, needsPython?: () => boolean): Run;
+  bindPython(send: Send, queued?: boolean): Run;
 }
 type Options = { version: string; python?: string; cwd?: string; uses?: Quotas };
 type Session = {
@@ -19,8 +22,8 @@ type Session = {
   action: Run; close(): Promise<void>;
 };
 type Pending = {
-  id: number; frame: Buffer; resolve(value: unknown): void; reject(reason: unknown): void;
-  cancel?: Disposable; selectPython?: SelectPython;
+  id: number; frame?: Buffer; resolve(value: unknown): void; reject(reason: unknown): void;
+  cancel?: Disposable; selectPython?: SelectPython; supplement?: Supplement;
 };
 type Worker = {
   child: ChildProcessWithoutNullStreams; pid?: number; retiring: boolean; fault?: string;
@@ -61,7 +64,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
 
   function finish(item: Pending) {
     item.cancel?.[Symbol.dispose]();
-    bytes -= item.frame.length;
+    bytes -= item.frame?.length ?? 0;
     if (selecting === item) selecting = undefined;
     if (item === current) current = undefined;
     else waiting.delete(item);
@@ -83,6 +86,26 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
     if ((current || fault) && w.pid === w.child.pid && w.pid !== undefined) w.child.kill("SIGKILL");
   }
 
+  async function supply(w: Worker, item: Pending, read: Supplement) {
+    item.supplement = undefined;
+    try {
+      const values = await read();
+      if (current !== item || w.retiring) return;
+      const frame = Buffer.from(JSON.stringify([item.id, values]) + "\n");
+      bytes -= item.frame!.length;
+      item.frame = frame;
+      bytes += frame.length;
+      if (bytes > maxBuffer) throw lost(true, "Python 请求缓冲已满");
+      w.child.stdin.write(frame);
+    } catch (error) {
+      if (current !== item || w.retiring) return;
+      // 进程还在等本项的补充数据，不能把下一项交给它。
+      retire(w);
+      finish(item);
+      item.reject(error);
+    }
+  }
+
   function receive(w: Worker, line: string) {
     const result: unknown = JSON.parse(line);
     if (!w.pid) {
@@ -91,6 +114,11 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
       w.pid = result[1];
     } else {
       const item = current;
+      if (item?.supplement && Array.isArray(result) && result.length === 2
+        && result[0] === item.id && result[1] === "fields") {
+        void supply(w, item, item.supplement);
+        return;
+      }
       if (!item || !Array.isArray(result) || result.length !== 4 || result[0] !== item.id
         || !Number.isInteger(result[1]) || typeof result[2] !== "string") {
         throw new Error("响应与请求不匹配");
@@ -171,6 +199,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
       return;
     }
     const next = waiting.values().next().value!;
+    if (!next.frame) return;
     if (python === undefined) {
       void choose(next);
       return;
@@ -185,26 +214,44 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
     worker.child.stdin.write(next.frame);
   }
 
-  const send: Send = async (packet, signal, selectPython) => {
-    signal?.throwIfAborted();
-    const id = ++sequence;
-    const frame = Buffer.from(JSON.stringify([id, packet]) + "\n");
-    if (bytes + frame.length > maxBuffer) throw lost(false, "Python 请求缓冲已满");
-    return new Promise((resolve, reject) => {
-      const item: Pending = { id, frame, resolve, reject, selectPython: python === undefined ? selectPython : undefined };
-      waiting.add(item);
+  // 先占队位再异步取业务字段，不能让准备得快的后项抢走解释器选择权。
+  async function prepareFrame(item: Pending, packet: unknown, prepare?: Prepare) {
+    try {
+      if (prepare) {
+        await prepare(python === undefined && waiting.size === 1);
+        if (!waiting.has(item)) return;
+      }
+      const frame = Buffer.from(JSON.stringify(item.supplement ? [item.id, packet, "deferred"] : [item.id, packet]) + "\n");
+      if (bytes + frame.length > maxBuffer) throw lost(false, "Python 请求缓冲已满");
+      item.frame = frame;
       bytes += frame.length;
+    } catch (error) {
+      if (!waiting.has(item)) return;
+      finish(item);
+      item.reject(error);
+    }
+    pump();
+  }
+
+  const send: Send = async (packet, signal, selectPython, extra) => {
+    signal?.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const item: Pending = {
+        id: ++sequence, resolve, reject, selectPython: python === undefined ? selectPython : undefined,
+        supplement: extra?.supplement,
+      };
+      waiting.add(item);
       if (signal) item.cancel = addAbortListener(signal, () => {
         if (item === current) retire(worker!);
         finish(item);
         reject(signal.reason);
         pump();
       });
-      pump();
+      void prepareFrame(item, packet, extra?.prepare);
     });
   };
 
-  const run = tool.bindPython(send, () => python === undefined);
+  const run = tool.bindPython(send, true);
   async function action(input: Json, ctx?: Parameters<Run>[1]) {
     // 借用覆盖槽位取数、排队和执行；关闭后不再受理。
     ctx?.signal?.throwIfAborted();

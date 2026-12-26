@@ -74,15 +74,16 @@ async function readRequest(request, { cli, signal }) {
   }
 }
 
-function once({ args, maxBuffer, failure }, python, packet, signal) {
+function once({ args, maxBuffer, failure }, python, packet, signal, supplement) {
   const body = JSON.stringify(packet);
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = execFile(python, args, { windowsHide: true, signal, maxBuffer }, (err, stdout, stderr) => {
+    const argv = supplement ? [...args, "--deferred"] : args;
+    const child = execFile(python, argv, { windowsHide: true, signal, maxBuffer }, (err, stdout, stderr) => {
       if (signal?.aborted) return reject(signal.reason);
       if (err) return reject(failure(err.code, stderr, err));
       try {
-        resolve(JSON.parse(stdout));
+        resolve(JSON.parse(supplement && stdout.startsWith("?") ? stdout.slice(1) : stdout));
       } catch {
         reject(failure(0, stderr));
       }
@@ -90,19 +91,30 @@ function once({ args, maxBuffer, failure }, python, packet, signal) {
     child.stdin.on("error", err => {
       if (err.code !== "EPIPE") reject(failure(err.code, "", err));
     });
-    child.stdin.end(body);
+    if (!supplement) return child.stdin.end(body);
+    // 只有声明延迟字段的调用允许进程在返回 JSON 前用一个 ? 请求补充。
+    child.stdout.once("data", async chunk => {
+      if (!chunk.toString().startsWith("?")) return;
+      try {
+        child.stdin.end(JSON.stringify(await supplement()) + "\n");
+      } catch (error) {
+        child.stdin.end();
+        reject(error);
+      }
+    });
+    child.stdin.write(body + "\n");
   });
 }
 
 // 只替换进程传输，槽位和部分结果仍走同一动作。
 export function pythonAction({
   kit, entry, action, op, wrap = run => run, prepareDocument = data => data,
-  settings: readSettings, pythonEnv = kit.toUpperCase() + "_KIT_PYTHON", packetFields = () => [],
+  settings, openSettings, pythonEnv = kit.toUpperCase() + "_KIT_PYTHON", packetFields = () => [],
 }) {
   const label = kit + (action ? " " + action + "：" : op ? " " + op + ": " : ": ");
   const script = fileURLToPath(entry);
   function failure(code, stderr, cause) {
-    const reason = code === "ENOENT" ? "找不到 Python 解释器，请核对 " + (readSettings ? "python 设置或 " : "") + pythonEnv
+    const reason = code === "ENOENT" ? "找不到 Python 解释器，请核对 " + (settings || openSettings ? "python 设置或 " : "") + pythonEnv
       : code === 0 ? (op ? "Python 未返回合法 JSON" : "Python 未返回有效 JSON")
       : stderr.trim() || cause?.message || "Python 退出码 " + code;
     return Object.assign(new Error(label + reason, { cause }), {
@@ -113,31 +125,40 @@ export function pythonAction({
     const args = ["-B", "-X", "utf8", ...(worker ? [worker] : []), script, ...(action ? [action] : [])];
     return { args, label, maxBuffer: (op ? 16 : 4) * 1024 * 1024, failure };
   }
-  async function resolveSettings(fields, signal) {
-    const pending = readSettings(fields);
-    if (!signal) return pending;
-    // 取值动作可能仍在执行；取消本次交付不必等它结束。
-    const cancelled = Promise.withResolvers();
-    using cancel = addAbortListener(signal, () => cancelled.reject(signal.reason));
-    return await Promise.race([pending, cancelled.promise]);
-  }
-  function bind(send, needsPython = () => true) {
-    const run = async (input, ctx) => {
+  function bind(send, queued = false) {
+    const run = async (input, ctx, deferredFields) => {
       const signal = ctx?.signal;
       signal?.throwIfAborted();
-      const fields = packetFields(input);
-      // 一次交付只读一次；已指定或已固定解释器的会话只需业务字段。
+      const readSettings = openSettings ? openSettings() : settings;
+      async function resolveSettings(fields) {
+        signal?.throwIfAborted();
+        const pending = readSettings(fields);
+        if (!signal) return pending;
+        // 取值动作可能仍在执行；取消本次交付不必等它结束。
+        const cancelled = Promise.withResolvers();
+        using cancel = addAbortListener(signal, () => cancelled.reject(signal.reason));
+        return await Promise.race([pending, cancelled.promise]);
+      }
+      // 队首可在读取业务字段时一并选择解释器。候补项接手时只补读 python。
       let snapshot;
-      const settings = () => snapshot ??= resolveSettings(needsPython() ? ["python", ...fields] : fields, signal);
       const selectPython = async () => {
-        const python = readSettings ? (await settings()).python : process.env[pythonEnv];
+        const python = readSettings ? (snapshot ?? await resolveSettings(["python"])).python : process.env[pythonEnv];
         return python || (process.platform === "win32" ? "python" : "python3");
       };
       const packet = { op, input };
-      if (fields.length) {
-        const values = await settings();
+      if (deferredFields) {
+        return send(packet, signal, selectPython, { supplement: () => resolveSettings(deferredFields) });
+      }
+      const fields = packetFields(input);
+      async function prepare(includePython) {
+        const values = await resolveSettings(includePython ? ["python", ...fields] : fields);
         signal?.throwIfAborted();
+        if (includePython) snapshot = values;
         for (const field of fields) packet[field] = values[field];
+      }
+      if (fields.length) {
+        if (queued) return send(packet, signal, selectPython, { prepare });
+        await prepare(true);
       }
       return send(packet, signal, selectPython);
     };
@@ -155,6 +176,7 @@ export function pythonAction({
       return invoke(input, ctx);
     };
   }
-  return Object.assign(bind(async (packet, signal, selectPython) => once(command(), await selectPython(), packet, signal)),
+  return Object.assign(bind(async (packet, signal, selectPython, extra) =>
+    once(command(), await selectPython(), packet, signal, extra?.supplement)),
     { command, bindPython: bind });
 }

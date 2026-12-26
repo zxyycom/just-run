@@ -23,6 +23,7 @@ test("媒体动作共用 Python，专属覆盖与撤销、环境变量和目录�
 test("媒体用受信全局动作选择 Python，仅缺省质量的拼版执行质量请求", () => run("requestedSettings"));
 test("拼版单次传输的解释器与质量用同一份设置", () => run("boardSnapshot"));
 test("复用会话装配不读 Settings，显式解释器跳过默认解析", () => run("reusedPython"));
+test("复用会话只有队首选 Python，后续独立取质量，队首失败再补选", () => run("queuedSettings"));
 test("复用会话撤销选解释器的队首后继续交付，迟到结果不能覆盖已选路径", () => run("cancelledSelection"));
 
 test("四个随包 Python 适配器与源一致", () => {

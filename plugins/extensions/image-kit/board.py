@@ -91,6 +91,10 @@ def options_for(request, quality=None):
             label.update(patch["label"])
         if "output" in patch:
             merge_output(output, patch["output"])
+    # 文件只展开一次；仅当预设和请求均未覆盖设置层时才向宿主取值。
+    if callable(output["quality"]):
+        value = output["quality"]()
+        output["quality"] = defaults["output"]["quality"] if value is None else value
     options.update(output=output, label=label)
     for k in ("columns", "per_page", "tile"):
         integer(options.get(k, 1), k)

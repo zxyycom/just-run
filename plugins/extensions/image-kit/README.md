@@ -22,9 +22,10 @@
 解释器设置文件只读受信的全局层和用户层。可写 `python: {$findPython: {}}`，由全局项目导出的 `findPython` 按需返回路径。
 
 用 `global-jr settings set @just-run/image-kit quality 90 --scope user` 修改拼版默认质量。
-仅 `board` 读取，直接传 `output.quality` 时跳过。质量依次取内置默认、设置、预设、请求，后者优先；硬上限只收紧。
+仅 `board` 在请求（含文件）和所选预设都未指定 `output.quality` 时读取。
+质量依次取内置默认、设置、预设（如 `codex` 或自定义预设）、请求，后者优先；硬上限只收紧。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --in . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --in . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。
 
 ## 第一次拼版
 
@@ -35,9 +36,15 @@ jr image overview media
 '{"images":"media"}' | jr image board -
 ```
 
-带 `<request>` 的命令读取一份不超过 1 MiB 的 UTF-8 YAML/JSON 对象。业务参数写在顶层，`request` 只用于指定输入来源。文件内的路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可用 `baseDir` 从该位置另选目录。
+带 `<request>` 的命令由 Node 读取一份不超过 1 MiB 的 UTF-8 YAML 1.2 或 JSON 对象，无需 PyYAML。业务参数写在顶层，`request` 只用于指定输入来源。
+文件内路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可在文档内用 `baseDir` 从该位置另选目录。
 
-JR 动作可传 `{request: board.yaml}` 或直接传对象；后者的路径按 `baseDir` 或当前目录解析。输出只用新目录，省略 `outDir` 时在路径基准下新建唯一目录。
+JR 动作直接传业务对象时，路径按 `baseDir` 或工作目录解析。传 `{baseDir: jobs, request: board.yaml}` 时，Python 从 `jobs` 查找文件。
+文件内路径相对实际请求文件所在目录，文件内不设 `baseDir`。
+
+动作文件不受命令的 1 MiB 限制；先按 JSON 解析，非 JSON 的 YAML 需要 PyYAML。`-` 仅用于命令。
+
+输出只用新目录，省略 `outDir` 时在路径基准下新建唯一目录。
 
 ## 排列图片与局部对照
 

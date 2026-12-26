@@ -123,14 +123,25 @@ def run(request, quality=None):
     return result
 
 
-def execute(packet):
+def execute(packet, supplement=None):
     try:
         packet = packet.copy()
         quality = packet.pop("quality", None)
+        if supplement is not None:
+            quality = lambda: supplement().get("quality")
         return run(prepare(**packet), quality)
     except Exception as exc:
         sys.exit(f"{type(exc).__name__}: {exc}")
 
 
+def read_fields():
+    print("?", end="", flush=True)
+    return json.loads(sys.stdin.readline())
+
+
 if __name__ == "__main__":
-    print(json.dumps(execute(json.load(sys.stdin)), ensure_ascii=False, allow_nan=False))
+    if sys.argv[1:] == ["--deferred"]:
+        result = execute(json.loads(sys.stdin.readline()), read_fields)
+    else:
+        result = execute(json.load(sys.stdin))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False))

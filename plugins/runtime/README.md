@@ -146,7 +146,7 @@ console.log(sum({ left: 2, right: 3 })); // 5
 
 要暂停或重跑，用 JR 命令 `global-jr execution`。重跑保留任务号，另给执行号。
 
-从 `@just-run/runtime/service` 导入 `ServiceError`。核对错误的 `target`、`instance`、`id` 和已知的 `action`，再看 `stage` 和 `status`：
+从与 `connectService` 相同的入口导入 `ServiceError`：按地址连接用 `@just-run/runtime/remote`，按实例连接用 `@just-run/runtime/service`。核对错误的 `target`、`instance`、`id` 和已知的 `action`，再看 `stage` 和 `status`：
 
 - `submit` 阶段的 `rejected` 表示未发出作业或收到明确拒绝；`unknown` 表示受理不明。`wait` 阶段的 `interrupted` 只表示等待中断。连回原服务查原号；服务重启后先核实状态目录和新进程身份，避免换号重发。
 - `result` 阶段的 `failed`、`cancelled` 是已结算结果；`paused` 需要恢复，`unconfirmed` 需要核对原调用。`cause` 可含服务返回的诊断，不保证是远端插件的原始异常。

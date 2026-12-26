@@ -6,6 +6,23 @@ import { build } from "../../plugins/build/index.ts";
 import { sourceLauncher } from "../support/launcher.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
+test("没有默认命令的清单也能在缺少执行器时分派普通模块", async t => {
+  const { file, home, put, path } = await projectWorkspace(t);
+  await put("jr.yaml", { exports: { cli: { greet: { call: "./greet.mjs" } } } });
+  await put("greet.mjs", 'export default () => "hello";');
+  await put("guard.mjs", `import { registerHooks } from "node:module";
+registerHooks({ resolve(spec, context, next) {
+  if (spec === "@just-run/execution" || spec.startsWith("@just-run/execution/")) throw Error(spec);
+  return next(spec, context);
+} });`);
+  const result = spawnSync(process.execPath, ["--import", "./guard.mjs", sourceLauncher, "greet"], {
+    cwd: path, encoding: "utf8", timeout: 15_000, windowsHide: true,
+    env: { HOME: file("user"), USERPROFILE: file("user"), SystemRoot: process.env.SystemRoot, JR_HOME: home, JR_INVOKED_AS: "jr" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "hello");
+});
+
 for (const standalone of [false, true]) {
   test((standalone ? "单文件" : "源码") + "命令只调用选中的函数；接到 $count 才求键和校验", async t => {
     const { file, put, home } = await projectWorkspace(t);

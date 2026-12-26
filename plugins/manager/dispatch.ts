@@ -8,7 +8,6 @@ import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { sameLocation } from "@just-run/paths/location";
 import { readCommands, readGlobal, type CommandSource } from "@just-run/declarations/manifest";
-import { runRequest } from "@just-run/local/requests";
 import { runStructuredCommand } from "@just-run/local/command";
 import { type Entry } from "@just-run/declarations/discovery";
 import { checkRuntime } from "@just-run/sources/release";
@@ -84,6 +83,7 @@ async function executeEntry(
     return projectDir ? active.run({ ...active.getStore(), projectDir }, run) : run();
   }
   if (/\.ya?ml$/i.test(cli.entry)) {
+    const { runRequest } = await import("@just-run/local/requests");
     const result = await runRequest(cli.entry, cli.manifest, args, version);
     return cli.terminal ? execute("terminal", async () => result) : json(result);
   }

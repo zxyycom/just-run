@@ -1,48 +1,13 @@
-import { hash } from "node:crypto";
 import { checksExpression, validate, validator } from "./schema.ts";
-import { child, isStringArray, object, plainObject, pointerParts, readQuotas, text,
+import { checkSlot, inputPaths, nested, type Expression } from "./slots.ts";
+import { child, object, plainObject, pointerParts, readQuotas, text,
   type Binding, type Contract, type Json, type MissingOptionalPackage, type Plugin, type Quotas, type Task,
   type UnverifiedCallback,
 } from "./model.ts";
 
+export { asJson, digest } from "./json.ts";
+export { checkSlot, inputPaths, nested, slotsOf } from "./slots.ts";
 export { checkSchemas, validate } from "./schema.ts";
-
-// 拷贝请求、插件结果与快照，拒绝 JSON 序列化会悄悄丢失的值。
-export function asJson(value: unknown, location: string): Json {
-  let remaining = 100_000;
-  function copy(item: unknown, path: string, depth: number): Json {
-    if (--remaining < 0 || depth > 100) throw new Error(path + "：结构过大、过深或存在循环");
-    if (item === null || typeof item === "string" || typeof item === "boolean") return item;
-    if (typeof item === "number" && Number.isFinite(item)) return item;
-    if (Array.isArray(item)) {
-      if (item.length > remaining) throw new Error(path + "：数组过大");
-      return Array.from(item, (entry, index) => copy(entry, child(path, index), depth + 1));
-    }
-    if (plainObject(item)) {
-      return Object.fromEntries(Object.entries(item).map(([name, entry]) =>
-        [name, copy(entry, child(path, name), depth + 1)]));
-    }
-    throw new Error(path + "：需要可保存的 JSON 值");
-  }
-  return copy(value, location, 0);
-}
-
-// 请求、查重键和冻结绑定按同一规则计算摘要：忽略对象成员次序，保留数组次序。
-export function digest(value: unknown): string {
-  const canonical = JSON.stringify(value, (_, item: unknown) => object(item)
-    ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]]))
-    : item);
-  return hash("sha256", canonical);
-}
-
-export function slotsOf(binding: Pick<Binding, "slots" | "callbacks"> | undefined): readonly string[] {
-  const slots = binding?.slots ?? [];
-  return binding?.callbacks ? [...new Set([...slots, ...Object.keys(binding.callbacks)])] : slots;
-}
-
-export function checkSlot(pointer: string, at: string) {
-  if (!pointer.startsWith("/") || /~(?![01])/.test(pointer)) throw new Error(at + "：无效的调用槽：" + pointer);
-}
 
 export function checkPlugin(value: unknown, location: string): asserts value is Plugin {
   if (!object(value) || typeof value.default !== "function") {
@@ -53,12 +18,6 @@ export function checkPlugin(value: unknown, location: string): asserts value is 
       throw new Error(location + "：插件的 " + name + " 必须是函数");
     }
   }
-}
-
-export function inputPaths(value: unknown, at: string) {
-  if (!isStringArray(value)) throw new Error(at + "：需要 JSON Pointer 字符串数组");
-  for (const path of value) checkSlot(path, at);
-  return value.slice();
 }
 
 // 清单可解析外置 Schema，代码装配只能接收内联值。其余绑定规则及回调契约相同。
@@ -97,47 +56,6 @@ export function readBindingOptions(spec: Record<string, unknown>, {
     callbacks[pointer] = contract(value, location);
   }
   return { ...options, callbacks };
-}
-
-type Expression = { path: string; action: string; input: Json; callback?: Contract };
-
-// 仅在声明的槽内识别调用。把表达式对象留给插件，真正访问时再由宿主求值。
-export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Json): Map<Json, Expression> {
-  const calls = new Map<Json, Expression>();
-  function visit(value: Json, path: string, parts: string[], offset: number, callback?: Contract): void {
-    if (offset === parts.length) {
-      const keys = object(value) ? Object.keys(value) : [];
-      const op = keys.find(name => name.startsWith("$"));
-      if (!op && !callback) return;
-      if (!object(value) || !op || keys.length !== 1 || op === "$" || op === "$ref" || op === "$merge") {
-        throw new Error(path + "：调用必须是单键 $实例名 对象");
-      }
-      const input = value[op];
-      if (callback && (!object(input) || Object.keys(input).length)) {
-        throw new Error(path + "：回调必须使用空对象 {} 占位");
-      }
-      if (calls.get(value)?.callback) {
-        if (callback) throw new Error(path + "：匹配了多个回调声明");
-        return;
-      }
-      calls.set(value, { path, action: op.slice(1), input, callback });
-      return;
-    }
-    const part = parts[offset];
-    if (Array.isArray(value)) {
-      if (part === "*") value.forEach((v, i) => visit(v, child(path, i), parts, offset + 1, callback));
-      else if (/^(0|[1-9]\d*)$/.test(part) && Object.hasOwn(value, part)) {
-        visit(value[Number(part)], child(path, part), parts, offset + 1, callback);
-      }
-    } else if (typeof value === "object" && value !== null && Object.hasOwn(value, part)) {
-      visit(value[part], child(path, part), parts, offset + 1, callback);
-    }
-  }
-  for (const slot of slotsOf(binding)) {
-    checkSlot(slot, "slots");
-    visit(input, "", pointerParts(slot), 0, binding.callbacks?.[slot]);
-  }
-  return calls;
 }
 
 function pendingSlots(binding: Contract, calls: Map<Json, Expression>) {

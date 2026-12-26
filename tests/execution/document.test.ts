@@ -3,14 +3,14 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("读文档无需清单策略，展开声明无需 CLI、绑定、Schema 校验或执行层", async t => {
+test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑定、Schema 校验或执行层", async t => {
   const dir = await projectWorkspace(t);
   const file = await dir.put("jr.yaml", "exports: {actions: {count: ./parts/action.yml#/count}, cli: $/missing}");
   await dir.put("parts/action.yml", "count: {module: ./text.mjs#count, schema: ./contracts.json#/input}");
   const schema = { $ref: "#/$defs/text", $defs: { text: { type: "string" } } };
   await dir.put("parts/contracts.json", { input: schema });
 
-  const plugins = ["cli/", "project/", "execution/", "contracts/bindings.ts", "contracts/schema.ts"];
+  const plugins = ["cli/", "actions/", "execution/", "contracts/bindings.ts", "contracts/schema.ts"];
   const excluded = plugins.map(path => new URL("../../plugins/" + path, import.meta.url).href);
   excluded.push(new URL("../../vendor/scheduler-core/", import.meta.url).href);
   const policy = ["contracts/", "dsl/index.ts", "dsl/manifest.ts", "dsl/expansion.ts"]
@@ -19,7 +19,8 @@ test("读文档无需清单策略，展开声明无需 CLI、绑定、Schema 校
   let reading = true;
   const hooks = registerHooks({
     load(url, context, next) {
-      if (excluded.some(prefix => url.startsWith(prefix)) || (reading && policy.some(prefix => url.startsWith(prefix)))) {
+      if (url.includes("/node_modules/ajv/") || excluded.some(prefix => url.startsWith(prefix))
+        || (reading && policy.some(prefix => url.startsWith(prefix)))) {
         blocked.push(url);
         throw new Error("不应加载 " + url);
       }
@@ -35,6 +36,28 @@ test("读文档无需清单策略，展开声明无需 CLI、绑定、Schema 校
     exports: { actions: { count: { module: "./parts/text.mjs#count", schema } } },
   });
   assert.throws(() => expandManifest(raw, file), /\/exports\/cli.*不存在/);
+
+  const { expandUnscheduled } = await import("@just-run/dsl/tasks");
+  const slots = new Map([
+    ["render", { slots: ["/items/*"], callbacks: { "/done": {} } }],
+    ["read", { opaque: ["/raw"] }],
+  ]);
+  const input = { items: [{ $read: { raw: { $ref: "#/missing" } } }], done: { $save: {} } };
+  const { tasks } = expandUnscheduled({ run: { $render: input } }, slots);
+  assert.deepEqual(tasks[0].input, input);
+  assert.throws(() => expandUnscheduled({ run: { $render: { done: { $save: {}, extra: 1 } } } }, slots), /done.*单键/);
+  assert.throws(() => expandUnscheduled({ run: { $render: { n: NaN } } }, slots), /\/n.*JSON/);
+
+  const { documentation } = await import("@just-run/declarations/documentation");
+  const entry = await dir.put("README.md", "# Example");
+  assert.deepEqual(await documentation({ files: [file] }), [{ status: "available", entry }]);
+  const { readLock } = await import("@just-run/sources/cache");
+  const lock = dir.file("jr.lock");
+  assert.deepEqual(Object.keys(await readLock(lock)), []);
+  await dir.put("jr.lock", { plugins: {} });
+  assert.deepEqual(Object.keys(await readLock(lock)), []);
+  await dir.put("jr.lock", { plugins: [] });
+  await assert.rejects(readLock(lock), /jr\.lock.*plugins.*需要对象/);
   assert.deepEqual(blocked, []);
 });
 

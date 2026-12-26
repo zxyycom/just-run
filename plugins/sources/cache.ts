@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
-import { digest } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/json";
 import { exactVersion, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
 import { address, sameLocation } from "@just-run/paths/location";
 import { isPackageRef, type ProjectRef } from "./references.ts";

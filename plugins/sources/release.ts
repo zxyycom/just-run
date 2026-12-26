@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { address } from "@just-run/paths/location";
 import { isDeviceName } from "@just-run/paths";
 import semver from "semver";
-import { asJson } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
 import { entryInfo, exampleFields } from "./metadata.ts";
 import { expandManifest } from "@just-run/dsl";
 import { moduleParts, checkName, text, object, readQuotas, type Json, type Quotas } from "@just-run/contracts";

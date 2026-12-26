@@ -1,5 +1,5 @@
 import { child, object, type Json } from "@just-run/contracts";
-import { inputPaths, nested } from "@just-run/contracts/bindings";
+import { inputPaths, nested } from "@just-run/contracts/slots";
 import { expandUnscheduled } from "@just-run/dsl/tasks";
 import { createChannel, endpoint, jobRequests, tokenFrom } from "./channel.ts";
 

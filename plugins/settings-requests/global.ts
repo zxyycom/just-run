@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { localRuntime } from "@just-run/execution/local";
-import { nested } from "@just-run/contracts/bindings";
+import { nested } from "@just-run/contracts/slots";
 import { executeBatch, InvalidActionResult } from "@just-run/execution";
 import { object, type Json } from "@just-run/contracts";
 import { readRoutes, createLoader, prepareLocalRequest } from "@just-run/local/requests";

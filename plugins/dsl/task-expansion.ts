@@ -1,5 +1,5 @@
 import { createExpansion, merge } from "./expansion.ts";
-import { nested, slotsOf } from "@just-run/contracts/bindings";
+import { nested, slotsOf } from "@just-run/contracts/slots";
 import { child, object, type Binding, type Json, type Task } from "@just-run/contracts";
 
 export function fields(value: Record<string, Json>, allowed: string[], path: string): void {

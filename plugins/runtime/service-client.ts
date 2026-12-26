@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { asJson } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
 import { checkId, jobPending, type openRemote } from "@just-run/service/remote";
 import { checkName, object, type CallStatus, type Json, type Runtime } from "@just-run/contracts";
 

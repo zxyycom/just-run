@@ -224,7 +224,7 @@ test("简写与 JSON Pointer 允许引用 defs 以外的路径，循环和无效
 test("点查沿用外部片段的路径、合并分组和引用判环，不访问其余同级声明", async t => {
   const { file, put } = await projectWorkspace(t);
   await put("parts/spec.yaml", { read: { module: "./read.mjs" } });
-  const doc = {
+  const doc: Json = {
     defs: { cycle: "$/defs/cycle" },
     exports: { actions: { $merge: [
       { read: { description: "first" }, bad: "$/defs/cycle" },
@@ -235,8 +235,9 @@ test("点查沿用外部片段的路径、合并分组和引用判环，不访�
   const actions = (fields.exports as { actions: Record<string, Json> }).actions;
   assert.deepEqual(Object.keys(actions), ["read", "bad"]);
   assert.throws(() => actions.bad, /循环引用/);
-  assert.deepEqual(actions.read, { description: "first", module: "./parts/read.mjs" });
-  assert.strictEqual(actions.read, actions.read);
+  const first = actions.read;
+  assert.deepEqual(first, { description: "first", module: "./parts/read.mjs" });
+  assert.strictEqual(actions.read, first);
   assert.throws(() => expandManifest(doc, file("jr.yaml")), /循环引用/);
 });
 

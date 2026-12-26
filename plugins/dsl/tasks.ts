@@ -1,5 +1,5 @@
 import { object } from "@just-run/contracts";
-import { asJson } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
 import { expandTasks, fields, type Slots } from "./task-expansion.ts";
 
 function requestObject(request: unknown) {

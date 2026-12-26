@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { asJson, digest } from "@just-run/contracts/bindings";
+import { asJson, digest } from "@just-run/contracts/json";
 import { child, isStringArray, object, pointerParts, text, type Json } from "@just-run/contracts";
 import { isDeviceName } from "@just-run/paths";
 import { settingsSchema } from "./schema.ts";

@@ -1,4 +1,4 @@
-import { asJson } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
 import { text } from "@just-run/contracts";
 
 // 保留原字段供发行清单和锁使用；旧单数即使本身是数组，也只是一个输入。

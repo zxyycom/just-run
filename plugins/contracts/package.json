@@ -5,7 +5,9 @@
   "exports": {
     ".": "./model.ts",
     "./bindings": "./bindings.ts",
-    "./schema": "./schema.ts"
+    "./json": "./json.ts",
+    "./schema": "./schema.ts",
+    "./slots": "./slots.ts"
   },
   "dependencies": {
     "ajv": "8.20.0"

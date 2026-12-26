@@ -53,10 +53,10 @@ flowchart LR
 | 给函数加命令 | [CLI 命令树](../../plugins/cli/examples/command-tree/standalone.md)；清单也可直接指定模块 | [直接调用](../../tests/projects/module-command.test.ts)不运行同模块的动作钩子，改用 `$count` 才检查动作契约 |
 | 读、调本地动作 | [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | [逐项补齐依赖](../../tests/projects/actions-independent.test.ts)，只读时连业务模块也可移走 |
 | 跨清单查找与调用 | [选源](../../plugins/sources/source.ts)、[按用途读取](../../plugins/declarations/manifest.ts)、[组合请求](../../plugins/local/requests.ts) | [只查动作](../../tests/projects/dependency-command.test.ts)不展开无关的命令引用；完整查看、构建和授权仍核对各自所需的全部声明 |
-| 查询依赖、入口和说明 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [只查](../../tests/installation/manager-independent.test.ts)时移开安装器与执行器；[定位文档](../../tests/execution/document.test.ts)时移开校验器 |
+| 查询和分派命令 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [移开安装器和本地执行端](../../tests/installation/manager-independent.test.ts)后仍可查询、运行独立脚本；[定位文档](../../tests/execution/document.test.ts)时可移开校验器 |
 | 给应用选执行环境 | [Runtime](../../plugins/runtime/README.md) 的 `/local`、`/actions`、`/remote` 与 `/service` | [本地函数](../../tests/execution/independent-runtime.test.ts)不装内核；[按地址调用](../../tests/service/remote-client.test.ts)不启动实例 |
 | 读取设置 | [选择入口](../../plugins/settings/development.md#从-node-调用)与[执行取值请求](../../plugins/settings/requests.md) | [只合并配置](../../tests/projects/settings-boundary.test.ts)不用加载动作；[随版包](../../tests/integrations/settings-package.test.ts)可直接执行取值请求 |
-| 交付 | [制品目标选择](../../plugins/distribution/artifact.ts) | [独立构建](../../tests/distribution/independent-build.test.ts)不需要离线交付或服务端 |
+| 交付 | [制品目标选择](../../plugins/distribution/artifact.ts) | [构建普通脚本和静态资源](../../tests/distribution/independent-build.test.ts)不加载动作执行器、离线交付或服务端 |
 
 按[入口分别验证调用、交付和维护](../records/decisions/261226-verify-independence-per-entry.md)。一个包可以同时提供[默认组合和单项能力](../records/decisions/261226-resolve-settings-actions-at-default-entry.md)。源码运行、构建和类型检查要分别核对依赖；消费制品时还要看实际内联和随包交付的内容。
 
@@ -65,6 +65,7 @@ flowchart LR
 - [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。选择两个包的 `/triggers` 时，还要调度内核的触发规则，处理[错过多轮的巡检](../hosting/events.md#选择触发条件)等情形。
 - 按地址连接的客户端使用回执契约和请求槽位区分普通数据与本地输入。按实例名连接还需本机实例管理，命令上传附件还需准备输入。托管端冻结动作时，要一并保存[延迟读取的资源](../../tests/hosting/host-bindings.test.ts)供原单恢复。
 - 读锁不需要动作校验器。安装入口要在缓存锁落盘前校验外置契约，因此由[安装方](../../plugins/install/install.ts)提供校验步骤。构建制品时也不能只复制必装依赖，须按选用的入口[恢复本地可选链接](../../tests/distribution/root-manifest.integration.ts)。
+- 构建时，检查组合请求需要展开槽位并校验调度策略。执行[作者请求](../distribution/build.md)或[资源生成动作](../distribution/resources.md)才需要本地动作执行器。
 
 默认 JR 如何选用这些入口，见[根清单和实现分工](guide.md#维护根清单)。业务项目也可自行组合，例如[判题工具](../../plugins/extensions/system-one/examples/system-one-composition.md)用回调选择发送和统计实现。
 

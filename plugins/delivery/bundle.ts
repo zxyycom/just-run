@@ -9,7 +9,6 @@ import { listEntries } from "@just-run/declarations/discovery";
 import { entryFiles } from "@just-run/declarations/references";
 import { selectAction } from "@just-run/declarations/resolution";
 import { commandTarget } from "@just-run/cli/mounts";
-import { prepareRequest } from "@just-run/dsl/request";
 import { checkDevMounts, excludedBinding } from "@just-run/build/composition";
 import { optionalDirectory } from "@just-run/build/inputs";
 import { readDescription } from "@just-run/declarations/artifact";
@@ -162,6 +161,8 @@ async function checkDevEntries(root: string, definition: FullManifest, omitted: 
     const module = object(value) ? value.module : value;
     if (typeof module === "string" && /\.ya?ml$/i.test(module)) requests.add(resolve(dirname(definition.file), module));
   }
+  if (!requests.size) return;
+  const { prepareRequest } = await import("@just-run/dsl/request");
   for (const file of requests) {
     if (!relativeWithin(root, file)) throw new Error(file + "：组合请求需要项目内文件");
     await plainFile(root, file);

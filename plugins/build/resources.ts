@@ -2,12 +2,10 @@ import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
-import { loadModule } from "@just-run/local/modules";
 import { readDocument } from "@just-run/dsl/document";
 import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "@just-run/sources/release";
 import type { FullManifest } from "@just-run/declarations/manifest";
 import { text, object } from "@just-run/contracts";
-import { createRuntime } from "@just-run/execution";
 
 export type ResourceMap = Record<string, string | { content: string }>;
 
@@ -60,6 +58,8 @@ async function collect({ file, doc, version }: FullManifest, dir: string, archiv
     if (!await regularFile(path)) throw new Error(at + "：映射文件不存在 " + path);
     mapping = await readDocument(path);
   } else if (object(spec) && typeof spec.call === "string" && Object.keys(spec).length === 1) {
+    const { loadModule } = await import("@just-run/local/modules");
+    const { createRuntime } = await import("@just-run/execution");
     const action = "resources";
     const binding = await loadModule(spec.call, root, at + ".call", { version });
     const runtime = createRuntime(new Map([[action, binding]]));

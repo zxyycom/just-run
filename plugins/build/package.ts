@@ -24,9 +24,7 @@ import { selectCommands } from "@just-run/declarations/commands";
 import { findDependencySource } from "@just-run/sources/resolve";
 import { listEntries } from "@just-run/declarations/discovery";
 import { selectAction } from "@just-run/declarations/resolution";
-import { rejectRelations } from "@just-run/execution/policy";
 import { resourceFragment } from "@just-run/dsl";
-import { prepareRequest } from "@just-run/dsl/request";
 import { commandTarget } from "@just-run/cli/mounts";
 import { isInlineCommand } from "@just-run/cli/syntax";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
@@ -251,6 +249,8 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
 
   // 裁剪和交付校验都按运行时识别的槽位区分调用与回调。缺席仅允许出现在回调占位。
   async function inspectRequest(file: string, owner: FullManifest, retain?: (binding: Awaited<ReturnType<typeof requestBinding>>) => Promise<void>) {
+    const { prepareRequest } = await import("@just-run/dsl/request");
+    const { rejectRelations } = await import("@just-run/execution/policy");
     const bindings = new Map<string, RequestBinding>([["input", {}]]);
     const expand = prepareRequest(await readDocument(file), { deferUnknown: true });
     const at = relative(root, file);

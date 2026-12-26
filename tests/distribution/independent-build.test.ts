@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("独立构建和 Node 库不需要离线交付、组合命令、设置或服务端", async t => {
+test("构建普通脚本、静态资源和 Node 库不加载动作执行器或离线交付", async t => {
   const { file, put } = await projectWorkspace(t);
   // 延迟导入能避开加载检查，却不能解除安装时的依赖环。
   const manifest = JSON.parse(await readFile(new URL("../../plugins/build/package.json", import.meta.url), "utf8"));
@@ -17,7 +17,8 @@ test("独立构建和 Node 库不需要离线交付、组合命令、设置或�
       assert(!Object.hasOwn(manifest[field] ?? {}, "@just-run/" + name), field + " 不应包含 " + name);
     }
   }
-  const paths = forbidden.map(name => new URL("../../plugins/" + name + "/", import.meta.url).href);
+  // 同一个包也能处理作者请求和动态资源；仅选静态资源时不应加载它们的执行端。
+  const paths = [...forbidden, "local", "execution"].map(name => new URL("../../plugins/" + name + "/", import.meta.url).href);
   const hooks = registerHooks({
     load(url, context, next) {
       if (paths.some(prefix => url.startsWith(prefix))) assert.fail("普通构建加载了 " + url);
@@ -34,15 +35,19 @@ test("独立构建和 Node 库不需要离线交付、组合命令、设置或�
   await assert.rejects(buildLibrary({ directory: project, project, out: file("library") }), /directory.*project/);
   const library = await buildLibrary({ directory: project, out: file("library") });
 
-  await put("source/jr.yaml", { exports: { cli: { count: "./cli.ts" } } });
+  const manifestFile = await put("source/jr.yaml", { resources: ["words.txt"], exports: { cli: { count: "./cli.ts" } } });
+  await put("source/words.txt", "a🌲");
   await put("source/cli.ts", 'import { count } from "./count.ts"; console.log(count(process.argv[2]));');
   const { artifact } = await import("@just-run/build/artifact");
   const built = await artifact({ directory: project, out: file("bin") });
   assert.equal(built.target, "build");
   await assert.rejects(artifact({ target: "bundle", jr: built.path, out: file("offline.mjs") }), /target/);
+  const { authorCommand } = await import("@just-run/build/author");
+  await authorCommand(manifestFile, "build", [file("default")]);
 
   await rename(project, file("retired"));
   const { count } = await import(pathToFileURL(join(file("library"), library.exports["."].import)).href);
   assert.equal(count("a🌲"), 2);
+  assert.equal(await readFile(file("default/words.txt"), "utf8"), "a🌲");
   assert.equal(execFileSync(process.execPath, [join(built.path, "count.mjs"), "a🌲"], { encoding: "utf8" }).trim(), "2");
 });

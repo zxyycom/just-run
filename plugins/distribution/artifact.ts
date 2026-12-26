@@ -3,7 +3,7 @@ import {
 } from "@just-run/build/artifact";
 import { optionalDirectory } from "@just-run/build/inputs";
 import { plainObject, text } from "@just-run/contracts";
-import { bundle, type BundleOptions } from "@just-run/delivery";
+import type { BundleOptions } from "@just-run/delivery";
 
 type BundleRequest = BundleOptions & { target: "bundle"; out: string };
 export type ArtifactRequest = BuildRequest | BundleRequest;
@@ -34,6 +34,7 @@ export function parseArtifact(input: unknown): ArtifactRequest {
 }
 
 export async function bundleArtifact({ target, out, ...options }: BundleRequest) {
+  const { bundle } = await import("@just-run/delivery");
   const result = await bundle(out, options);
   return { target, path: result.file, ...result };
 }

@@ -4,7 +4,6 @@ import { build, publish } from "./index.ts";
 import { object } from "@just-run/contracts";
 import { readActions, readAll } from "@just-run/declarations/manifest";
 import { readDocument } from "@just-run/dsl/document";
-import { runAuthorRequest } from "@just-run/local/requests";
 
 // 安装作者目录只使用内置构建和本地发行；不分派项目的同名请求。
 export async function buildAuthor(file: string, dist: string, feed: string) {
@@ -26,7 +25,10 @@ export async function authorCommand(path: string, command: string, args: string[
   const raw = await readDocument(file);
   const actions = await readActions(file, raw, ["commands"]);
   const request = declaredRequest({ file, commands: actions.doc.commands }, command);
-  if (request) return runAuthorRequest(actions, request, args);
+  if (request) {
+    const { runAuthorRequest } = await import("@just-run/local/requests");
+    return runAuthorRequest(actions, request, args);
+  }
 
   // 作者请求不依赖公开命令树；内置构建与发布仍对同一份清单做完整检查。
   if (command === "build" || command === "pack") {

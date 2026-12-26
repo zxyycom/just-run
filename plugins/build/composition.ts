@@ -13,7 +13,6 @@ import { checkRuntime } from "@just-run/sources/release";
 import { isPackageRef } from "@just-run/sources/references";
 import { isDevBinding, readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { checkName, object, type Binding, type Json, type Task } from "@just-run/contracts";
-import { prepareRequest } from "@just-run/dsl/request";
 import { commandTarget, type CommandTree } from "@just-run/cli/mounts";
 import { callCommand } from "@just-run/cli/context";
 
@@ -326,6 +325,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, d
     if (!object(request) || "tasks" in request || "variants" in request || "schedule" in request) {
       throw new Error(source + "：固定组合仅支持不带调度的单根 run 请求");
     }
+    const { prepareRequest } = await import("@just-run/dsl/request");
     const prepare = prepareRequest(request, { deferUnknown: true });
     const locals = new Map<string, Local>();
     const slots = new Map<string, Pick<Binding, "slots" | "callbacks" | "opaque">>([["input", {}]]);

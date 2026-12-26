@@ -5,7 +5,7 @@
 ## 选择入口
 
 - **完整发行版**：按[安装目录中的绑定路径](../README.md#组合随版工具动作)引用管理动作。可调用 `deps`、`show`、`inspect`、五个依赖写动作以及 `link`、`unlink`、`setup`。随版动作清单不提供命令树或 `exec` 动作。
-- **源码**：[jr.yaml](jr.yaml) 还声明命令树和分派动作。要挂载设置管理命令，单独选择 [settings.yaml](settings.yaml) 的 `settings`。它的 `--in` 只选设置声明，写入层由 `--scope` 指定。
+- **源码**：`plugins/manager/jr.yaml` 还声明命令树和分派动作。要挂载设置管理命令，单独选择 [settings.yaml](settings.yaml) 的 `settings`。它的 `--in` 只选设置声明，写入层由 `--scope` 指定。
 
 查询本地或全局环境时，建议显式传 `in` 或 `global: true`。
 用 `deps({in: ".", alias: "book"})` 查依赖，用 `show({in: ".", from: "book", name: "count", kind: "action"})` 查它公开的动作。

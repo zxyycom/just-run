@@ -1,6 +1,6 @@
 # 查询 JS/TS 模块导入
 
-[构建插件](../../plugins/build/jr.yaml)的 `imports` 动作从指定入口收集直接和传递导入。
+[随版构建插件](../../plugins/distribution/README.md)的 `imports` 动作从指定入口收集直接和传递导入。
 只对受信源码启用。需要本机 Bun 生成导入图。补查加载表达式还需要构建插件所在环境的 TypeScript 7 和对应平台编译器。
 缺少编译器时，报告保留 Bun 找到的导入，对需要补查的文件标记未知。
 

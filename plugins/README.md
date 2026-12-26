@@ -7,6 +7,7 @@
 - **直接用**：[内置能力](#内置能力)中的清单语法和管理命令无需另装插件。
 - **在请求里调用**：完整发行版带有[工具和客户端动作](#组合随版工具动作)，先在使用方的 `plugins` 中绑定。
 - **按需接入**：[可选项目](#可选项目)单独交付，按各自说明准备环境。
+- **从 Node 导入源码**：按[调用入口](../docs/development/guide.md#单独消费源码入口)选择依赖，或[按职责](../docs/development/guide.md#按职责定位实现)找到各包的 README。
 
 ## 内置能力
 
@@ -39,9 +40,9 @@ plugins:
 
 在工具项目根目录按别名[核对来源](../docs/plugins/query.md#读取查询结果)。例如，绑定了 `builder` 时，用 `global-jr deps builder --in .` 查 `directory` 和 `entries`。
 
-用 `global-jr show build --from builder --kind action --in .` 查构建动作的契约。确认所需动作后，在请求中[生成制品](../docs/distribution/build.md#在请求中选择构建目标)或[接入并查询依赖](../docs/installation/start.md#在请求中组合管理动作)。
+用 `global-jr show build --from builder --kind action --in .` 查[构建动作](distribution/README.md)的契约。确认所需动作后，在请求中[生成制品](../docs/distribution/build.md#在请求中选择构建目标)或[接入并查询依赖](../docs/installation/start.md#在请求中组合管理动作)。
 
-`manage` 提供 `deps`、`show` 和 `inspect` 等动作。写入依赖时必须显式指定 `in` 或 `global: true`。运行依赖的命令请用 `global-jr exec`。源码中的调用方式见[管理入口](manager/README.md)。
+[管理入口](manager/README.md) `manage` 提供 `deps`、`show` 和 `inspect` 等动作。写入依赖时必须显式指定 `in` 或 `global: true`。运行依赖的命令请用 `global-jr exec`。
 
 其他随版项目也按上面的路径写法绑定。以下路径相对于安装根：
 
@@ -49,8 +50,8 @@ plugins:
 - **核对源码依赖**：用 Declarations 的 `references` 列出声明引用；受信源码可再用构建插件的 [`imports`](../docs/distribution/imports.md) 查询模块导入。
 - **定位语言包**：绑定 `clients/python/jr.yaml` 或 `clients/rust/jr.yaml`，以 `{}` 调用 `locate`。见[客户端指南](../docs/service/clients.md)。
 - **解析原始命令行参数**：将 `plugins/cli/jr.yaml` 绑定为 `cli`，在 YAML 请求里用 [`$cli.command`](cli/inputs.md#在组合请求中解析参数)。只声明命令树时直接用 `exports.cli`。
-- **提交和查询托管请求**：绑定 `plugins/just-run/service/jr.yaml`，调用 [`request` 或 `query`](../docs/hosting/batch-actions.md)。[离线试跑](../examples/README.md#两个项目共用一次提交)。
-- **事件和计时**：按需绑定 `plugins/events/jr.yaml`、`plugins/time/jr.yaml`，见[订阅和上报](../docs/service/attachments.md#订阅和上报)。仅在进程内使用时，见[Node 库](runtime/README.md#本地事件和计时)。
+- **提交和查询托管请求**：绑定[服务客户端](service/README.md) `plugins/just-run/service/jr.yaml`，调用 [`request` 或 `query`](../docs/hosting/batch-actions.md)。[离线试跑](../examples/README.md#两个项目共用一次提交)。
+- **上报事件或计算下次巡检时刻**：绑定[事件动作](events/README.md#向已有服务上报) `plugins/events/jr.yaml` 或[时间动作](time/README.md) `plugins/time/jr.yaml`。仅在进程内使用时，见[Node 库](runtime/README.md#本地事件和计时)。
 
 ## 可选项目
 

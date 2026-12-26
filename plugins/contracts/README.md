@@ -1,0 +1,28 @@
+# 区分普通数据和嵌套调用
+
+要在预览里列出动作输入中的嵌套调用，先看动作声明了哪些[槽位](../../docs/plugins/contracts.md#动作字段)。同样的 `{ $read: "note" }`，放在普通槽位里表示调用，放在槽位外就是数据。
+
+其他项目用 `link:` 将 `@just-run/contracts` 指向[同版源码](../../docs/development/guide.md#单独消费源码入口)的 `plugins/contracts`。在该目录可用 Node.js 24.18+ 直接试，无需 Ajv：
+
+```sh
+node --input-type=module <<'JS'
+import { asJson } from "@just-run/contracts/json";
+import { nested } from "@just-run/contracts/slots";
+
+const input = asJson({
+  title: { $read: "note" },
+  metadata: { $read: "note" },
+}, "input");
+const calls = nested({ slots: ["/title"] }, input);
+console.log(calls.size, calls.get(input.title)?.action); // 1 read
+console.log(calls.has(input.metadata));                 // false
+JS
+```
+
+`asJson` 复制可保存的 JSON 值，不解释动作名。把 `title` 改成 `undefined` 会在 `input/title` 报错。同一入口的 `digest(value)` 计算 JSON 摘要，忽略对象键的顺序，保留数组顺序。
+
+`nested` 返回以输入中的表达式对象为键的 `Map`，不执行动作。改用 `title: "笔记"` 直接传值，`calls.size` 就是 0。
+
+[回调](../../docs/plugins/binding.md#回调参数)由 `callbacks` 声明，用 `{ $read: {} }` 占位，调用时才传实参。
+
+从包根可导入 `Json`、`Task` 等 TypeScript 类型。检查模块的默认导出和钩子用 `@just-run/contracts/bindings` 的 `checkPlugin`；校验输入或结果用 [Schema](../schema/README.md)。

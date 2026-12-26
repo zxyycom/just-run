@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { moduleParts, compose, type Binding, type Context, type Json, type Load, type Quotas } from "@just-run/contracts";
+import { moduleParts, compose, object, type Binding, type Context, type Json, type Load, type Quotas } from "@just-run/contracts";
 import { nested } from "@just-run/contracts/slots";
 import { preflight, preflightWithWarnings } from "@just-run/schema/preflight";
 import { expandRequest, prepareRequest } from "@just-run/dsl/request";
@@ -53,10 +53,11 @@ type Traversal = DiscoveryTraversal & { plans?: Map<string, Completed<Plan>> };
 type Scope = DiscoveryScope & {
   retries: Map<string, string>;
   services?: ReturnType<typeof deployment>;
+  localOnly?: true;
 };
 
-export function readRoutes(file: string) {
-  return readActions(file, undefined, ["deployment"]);
+export function readRoutes(file: string, raw?: Json) {
+  return readActions(file, raw, ["deployment"]);
 }
 
 function newScope(): Scope {
@@ -70,6 +71,16 @@ const seenFailures = new WeakMap<Error, Set<string>>();
 // 每个打开的环境持有自己的进行中及已完成绑定。请求、实参和执行结果不进表。
 export function createLoader(definition: ActionSource, { version }: { version?: string } = {}) {
   return actionLoader(definition, version).load;
+}
+
+// 只允许本地执行的入口不能忽略部署并改用同名模块。组合换用声明处的清单时仍沿用这项约束。
+export async function openLocalActions(file: string) {
+  const owner = await readRoutes(file);
+  const actions = actionLoader(owner, undefined, { ...newScope(), read: readRoutes, localOnly: true });
+  return {
+    load: actions.load, limits: owner.limits,
+    request: (raw: Json) => resolveRequest(owner, raw, actions, {}),
+  };
 }
 
 // 每次打开只持有一份依赖表和一组部署连接。命令、请求与嵌入入口都从这里取得绑定。
@@ -109,6 +120,11 @@ function actionLoader(
     const ready = prepared?.get(name);
     if (ready) return ready;
     return once(bindings, name, async () => {
+      if (scope.localOnly && definition.doc.deployment !== undefined) {
+        const routes = definition.doc.deployment;
+        if (!object(routes)) throw new Error(definition.file + " deployment：需要按动作名绑定的对象");
+        if (Object.hasOwn(routes, name)) throw new Error(definition.file + "：仅支持本地动作：" + name);
+      }
       const services = scope.services;
       const target = services?.owner === definition ? services.route(name) : undefined;
       const opened = await openScope(definition, trail?.parents ?? [], walk, scope, version);

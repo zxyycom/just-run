@@ -2,25 +2,16 @@ import { join } from "node:path";
 import { localRuntime } from "@just-run/execution/local";
 import { nested } from "@just-run/contracts/slots";
 import { executeBatch, InvalidActionResult } from "@just-run/execution";
-import { object, type Json } from "@just-run/contracts";
-import { readRoutes, createLoader, prepareLocalRequest } from "@just-run/local/requests";
+import { object } from "@just-run/contracts";
+import { openLocalActions } from "@just-run/local/requests";
 import { validator } from "@just-run/schema";
 import type { CallSettingsAction } from "./callbacks.ts";
 import type { RunSettingsRequest } from "./requests.ts";
 
-// 来源固定在受信入口选定的全局项目，不能按请求所在目录重新发现。
-function requireLocal(routes: Json | undefined, names: Iterable<string>) {
-  if (routes === undefined) return;
-  if (!object(routes)) throw Error("全局项目的 deployment 需要动作映射");
-  for (const name of names) {
-    if (Object.hasOwn(routes, name)) throw Error("设置取值仅支持本地动作：" + name);
-  }
-}
-
+// 来源固定在受信入口选定的全局清单，不能按请求所在目录重新发现。
 export const runSettingsRequest: RunSettingsRequest = async (request, jrHome) => {
-  const source = await readRoutes(join(jrHome, "jr.yaml"));
-  const batch = await prepareLocalRequest(source, request);
-  requireLocal(source.doc.deployment, batch.registry.keys());
+  const source = await openLocalActions(join(jrHome, "jr.yaml"));
+  const batch = await source.request(request);
   if (batch.request.kind !== "run" || batch.request.schedule) throw Error("生成设置需要单个 run");
   const [row] = await executeBatch(batch);
   return row.result;
@@ -30,11 +21,10 @@ export const callSettingsAction: CallSettingsAction = async (action, input, jrHo
   signal?.throwIfAborted();
   let source, registry, target, checkInput;
   try {
-    source = await readRoutes(join(jrHome, "jr.yaml"));
+    source = await openLocalActions(join(jrHome, "jr.yaml"));
     signal?.throwIfAborted();
-    requireLocal(source.doc.deployment, [action]);
     // 不把实参传给装配器。只装配已获授权的目标，不能带入实参选出的动作。
-    registry = await createLoader(source)(action, null);
+    registry = await source.load(action, null);
     target = registry.get(action);
     if (!target || target.unavailable) throw Error();
     checkInput = validator(target.schema, "回调目标输入", { warnings: false });

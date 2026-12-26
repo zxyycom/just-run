@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, symlink } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { basename, dirname, join } from "node:path";
@@ -142,4 +143,34 @@ test("全局入口只在实际需要时装配；取值和已授权回调都只�
   await settings.set("user", "quality", '{"$double":40}');
   await assert.rejects(settings.resolve("quality"), /仅支持本地动作/);
   await assert.rejects(callback.call(21), { code: "configuration" });
+});
+
+test("取值和授权回调都不能把组合内部的部署动作当成本地实现", async t => {
+  const { createSettings, bindSettingsCallback } = await import("../../plugins/settings/index.ts");
+  const { file, home, path, put } = await projectWorkspace(t);
+  const context = { home, cwd: path, jrHome: file("global"), env: {} };
+  const actions = { policy: "./policy.yaml", double: "./double.mjs" };
+  const loaded = file("loaded");
+  for (const root of ["global", "provider"]) {
+    const name = root === "global" ? "policy" : "lib.policy";
+    if (root === "provider") await put("global/jr.yaml", { plugins: { lib: "../provider/jr.yaml" } });
+    await put(root + "/policy.yaml", "run: {$double: 21}");
+    await put(root + "/double.mjs", `import { writeFileSync } from "node:fs";
+      writeFileSync(${JSON.stringify(loaded + root)}, "");
+      export default value => value * 2;`);
+    await put("home/.config/jr/settings/fixture/settings.yaml", { quality: { ["$" + name]: null } });
+    await put("home/.config/jr/settings/.providers.yaml", { providers: { route: {
+      use: "action", with: { action: name }, allow: [{ plugin: "fixture", profile: "default", field: "via" }],
+    } } });
+    const settings = createSettings({ id: "fixture", fields: { quality: 80 } }, context);
+    const callback = bindSettingsCallback({ plugin: "fixture", field: "via", from: "route" }, context);
+    await put(root + "/jr.yaml", { exports: { actions }, deployment: { double: { action: "remote" } } });
+    await assert.rejects(settings.resolve("quality"), /仅支持本地动作/);
+    await assert.rejects(callback.call(null), { code: "configuration" });
+    assert(!existsSync(loaded + root));
+
+    await put(root + "/jr.yaml", { exports: { actions }, deployment: { unrelated: { action: "remote" } } });
+    assert.equal((await settings.resolve("quality")).values.quality, 42);
+    assert.equal(await callback.call(null), 42);
+  }
 });

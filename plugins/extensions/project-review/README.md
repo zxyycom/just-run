@@ -21,6 +21,9 @@ run:
     references: {$query.references: {}}
 ```
 
+`references` 接收 `{file}`。本地依赖清单的引用用 `kind: manifest` 表示。
+`review` 也将旧版 Declarations 返回的 `kind: project` 按清单引用处理。
+
 ## 补查实现
 
 **只对受信源码启用。** 需要本机 Bun。补查加载表达式还需要构建插件能加载 TypeScript 7 及本平台的编译器。
@@ -32,7 +35,7 @@ run:
     imports: {$builder.imports: {}}
 ```
 
-`references` 接收 `{file}`。`imports` 接收 `{root, files}`，每个 JS/TS 入口只分析一次：
+`imports` 接收 `{root, files}`，每个 JS/TS 入口只分析一次：
 
 - JR 声明的项目内模块按声明用途追踪。
 - 本项目 `package.json` 精确导出的实现按 `runtime` 追踪，类型声明（如 `.d.ts`）留给消费方编译验证。

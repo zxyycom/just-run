@@ -5,11 +5,12 @@ import { parseArgs } from "node:util";
 type Invocation = string | { file: string; args: string[] };
 type Phase = "runtime" | "build" | "dev";
 type Reference = { field: string; path: string; kind: "manifest" | "module" | "resource" | "data" | "package"; phase: Phase };
+type LegacyReference = Omit<Reference, "kind"> & { kind: "project" };
 type Edge = { from: string; spec: string; to?: string };
 type Analysis = { imports: Edge[]; unknown: { file: string; reason: string }[] };
 type Context = {
   get(slot: unknown): Promise<Invocation>;
-  call(target: unknown, input: { file: string }): Promise<Reference[]>;
+  call(target: unknown, input: { file: string }): Promise<(Reference | LegacyReference)[]>;
   call(target: unknown, input: { root: string; files: string[] }): Promise<Analysis>;
 };
 
@@ -217,7 +218,8 @@ export async function review(input: { invocation?: unknown; project?: unknown; r
     else if (!paths.has(key)) unexported.push({ from, spec, phase });
   }
 
-  for (const reference of references) {
+  for (const item of references) {
+    const reference: Reference = item.kind === "project" ? { ...item, kind: "manifest" } : item;
     const { field, path, kind, phase } = reference;
     if (kind === "package") {
       await checkPackage(reference, phase);

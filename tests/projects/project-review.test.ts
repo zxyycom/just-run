@@ -3,6 +3,8 @@ import { symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { authorCommand } from "../../plugins/build/author.ts";
+import { runAction } from "../../plugins/cli/target.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const entry = join(import.meta.dirname, "../../jr.yaml");
@@ -39,6 +41,21 @@ test("只查声明也核对直接包；缺失的内部文件待核实，普通�
   ]));
   assert.deepEqual(result.undeclared, [{ from: "/plugins/remote/package", package: "absent", phase: "runtime" }]);
   assert.deepEqual(result.unknown.map(item => item.file), [file("tool/main.ts")]);
+});
+
+test("清单引用兼容旧回调的 project，与 manifest 同样报告越界，其他未知种类仍被拒绝", async t => {
+  const { file, manifest } = await fixture(t);
+  const { registry } = await loadActions(join(import.meta.dirname, "../../plugins/extensions/project-review/jr.yaml"));
+  const target = file("other/jr.yaml");
+  function check(kind: string) {
+    const ref = { field: "/plugins/local", path: target, kind, phase: "runtime" };
+    registry.set("references", { version: "local", readOnly: true, plugin: { default: () => [ref] } });
+    return runAction("review", { invocation: manifest, references: { $references: {} } }, registry);
+  }
+  const current = await check("manifest");
+  assert.partialDeepStrictEqual(current, { outside: [{ from: "/plugins/local", target, phase: "runtime" }] });
+  assert.deepEqual(await check("project"), current);
+  await assert.rejects(check("native"), /回调返回\/0\/kind.*resultSchema/);
 });
 
 test("共享循环按阶段追踪到实际导入者，越界后不把外部包算给本项目", async t => {

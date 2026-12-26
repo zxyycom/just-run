@@ -37,7 +37,7 @@ exports:
               properties:
                 field: {type: string}
                 path: {type: string}
-                kind: {enum: [manifest, module, resource, data, package]}
+                kind: {enum: [manifest, project, module, resource, data, package]}
                 phase: {enum: [runtime, build, dev]}
         /imports:
           resultSchema:

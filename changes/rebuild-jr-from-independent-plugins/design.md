@@ -98,7 +98,7 @@ Runtime、CLI、Settings 和 DSL 都是普通插件。按每条调用路径判�
 
 #### 构建与按源安装的交接
 
-阶段计划 `verify-source-delivery`。验收区分制包和接收：
+完成态：`98e9452`，计划 `verify-source-delivery`。验收区分制包和接收：
 
 - [受管更新](../../docs/installation/releases.md)：按选定源和各版清单定位。相同路径写法不同不换锁；升级父项目时清空缓存，也不能同版替换锁定的子件。
 - [单独的库](../../docs/distribution/package.md)：保留声明的资源和本地类型，不需要随包交付 JR 绑定。点查版本与资源沿用 DSL 语法，目标路径相同的声明按字节核对。
@@ -107,7 +107,7 @@ Runtime、CLI、Settings 和 DSL 都是普通插件。按每条调用路径判�
 
 #### 由普通项目组合 JR
 
-- 用公开的 `@just-run/build/author` 从 Node 启动。若默认构建和本地发行已满足需求，直接使用它们，保留 `release` 的版本联动、打包和摘要核对。验证显式的作者请求仍优先。
+- 用公开的 `@just-run/build/author` 从 Node 启动。默认构建和本地发行已满足需求，删除仅作转发的两条作者请求，保留 `release` 的版本联动、打包和摘要核对。有显式的作者请求时仍优先执行它。
 - 清单以声明来源为准。可通过已支持的 JSON 指针取包的公开路径，例如 `./plugins/launcher/package.json#/exports/.`，相对路径仍从提供方定位。构建脚本也从提供方取得入口。
 - 在临时副本内改变实现文件位置，保留提供方的公开导出。重命名根命令并给另一个消费项目挂载，核对环境选择、构建和服务不依赖旧位置或名称。
 - System One 的 review 示例使用本地 Magpie 制品。仓库准备工作按源码工具链执行，插件生产依赖由使用方按包声明恢复。
@@ -134,4 +134,4 @@ Runtime、CLI、Settings 和 DSL 都是普通插件。按每条调用路径判�
 
 ## Open Questions
 
-无待决的产品问题。离线环境与现场的差别按实际验收范围记录，不能用本机候选证明真实部署或跨平台行为。
+无待决的产品问题。[总验收](resources/verification.md)记录独立检出、第二轮制品、扩展与现场边界。长期依据见[入口独立性调查](../../docs/records/investigations/261226-verify-plugin-independence.md)和[按入口判断的决策](../../docs/records/decisions/261226-verify-independence-per-entry.md)。

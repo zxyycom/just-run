@@ -4,17 +4,20 @@
 
 ## 选择源码入口
 
-已知清单路径 `file`，按需要的结果选择同版源码入口：
+已知清单路径 `file`，按需要的结果选择 `@just-run/declarations` 的子路径：
 
-- 只读动作声明，用 `@just-run/declarations/manifest` 的 `readActions(file)`，不需要命令插件。
-- 只列本层公开入口，用 `@just-run/declarations/discovery` 的 `entrySummaries(file, raw?, kind?, version?)`。
-- 需要完整入口时，用 `/discovery` 的 `listEntries(file)`。它会解析动作契约，不能用来跳过缺失的契约文件。
+| 目的 | 子路径 | 函数 |
+| --- | --- | --- |
+| 只读动作声明，无需命令插件 | `/manifest` | `readActions(file)` |
+| 列本层公开入口，按公开名判重、解析命令挂载 | `/discovery` | `entrySummaries(file, raw?, kind?, version?, find?)` |
+| 取得完整入口，包括动作契约 | `/discovery` | `listEntries(file)` |
 
-`entrySummaries` 返回清单路径 `file`、项目版本 `projectVersion` 和[入口摘要](../manager/docs/query.md#读取查询结果)数组 `entries`。
-它按公开名判重并解析所选命令的挂载，只取动作的说明和版本，不读动作契约。
+`entrySummaries` 返回清单路径 `file`、项目版本 `projectVersion` 和摘要数组 `entries`。每项含 `kind`、`name`、`provider`、`version` 和 `description`。
+动作的版本和说明各自优先取动作声明，省略时沿用项目值。列摘要不解析动作契约。
 
 - 已有解析后、未展开的清单对象时传 `raw`。要限制入口种类，传 `kind` 为 `action` 或 `cli`。
 - `version` 用于给本层的直接依赖[临时选版](../manager/docs/query.md#选择查询范围)。已选好提供方时，传它的清单路径和原文即可，不把选版传给下一层。
+- 同一次查询还要浏览本层的直接依赖时，可传入同一份清单的 [`find = browseSource(file)`](../sources/README.md#只浏览入口或查一个详情)，复用本轮读取的锁。
 
 确保 Declarations 自己能解析所需的可选依赖。`/discovery` 和列出公开入口的 `describe` 需要 `@just-run/cli`。
 校验设置声明需要 `@just-run/settings/schema`，从类型声明生成契约需要 TypeScript。
@@ -44,9 +47,10 @@ run:
 
 只想定位 README 时，给 `documentation` 传清单绝对路径数组 `files`。结果按输入顺序排列，不展开命令树，不执行业务模块、设置请求或资源生成器。
 
-- 源码项目和包默认查清单同目录的 `README.md`。独立制品按交付时记录的资源映射定位。
-- 已安装的发行版按清单绝对路径核对同目录的发行锁，不要求查询进程使用相同的 `JR_HOME`。旧版缺少映射时，即使目录里有 README 也返回 `unknown`。
-  已映射的资料须是缓存内的普通文件，且摘要与发行锁一致。核对失败或清单读取失败时，整个请求报错。
+- 源码项目和包默认查清单同目录的 `README.md`。包有文档映射时按映射查，独立制品也按交付时的映射定位。
+- 已安装的发行版按清单绝对路径核对同目录的发行锁，查询进程可使用不同的 `JR_HOME`。旧版缺少映射时，即使目录里有 README 也返回 `unknown`。
+
+已安装发行版映射的资料须是缓存内的普通文件，且摘要与发行锁一致。核对失败或清单读取失败时，整个请求报错。
 
 | `status` | 使用方式 |
 | --- | --- |

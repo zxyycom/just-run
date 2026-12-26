@@ -1,33 +1,39 @@
 # 按需求找工具
 
-不知道入口名时，用 `search` 查公开动作和根命令。**命中表示声明符合条件**。搜索不加载候选模块、不读取动作 Schema，也不执行示例。确认参数时再[点查详情](#逐项查契约示例和同版说明)。
+不知道入口名时，用 `search` 按关键词或[能力条件](#声明和查询同一组条件)查公开动作和根命令。**命中表示声明符合条件**。搜索不加载候选模块、不读取动作 Schema，也不执行示例。确认参数时再[点查详情](#逐项查契约示例和同版说明)。
 
 ## 试一次搜索
 
-使用[默认的全局命令](../../launcher/README.md#确认用的是哪一份-jr)，进入本插件的 [examples 目录](../examples/jr.yaml)。示例用 `../jr.yaml` 绑定同版 Manager，保留目录关系即可。
+进入[示例清单](../examples/jr.yaml)所在的 `examples/` 目录。它把上一级的 Manager 绑定为 `manage`，给 `show` 动作标注了 `examples: true`，表示能查询示例。
+
+用[默认的全局命令](../../launcher/README.md#确认用的是哪一份-jr)分别按关键词和标签找动作：
 
 ```sh
-global-jr search show --in .
+global-jr search show --in . --kind action
 global-jr search --in . --kind action --match '{"examples":true}'
-global-jr run search.yaml
 ```
 
-第一条按名称或说明找入口。第二条和[请求](../examples/search.yaml)都应只命中 `alias: manage`、`name: show`，请求的候选数组在首项回执的 `result`。
-这里的 `examples: true` 是使用方给“能查询示例”取的标签，不是检查每个动作是否写过示例。
+两次都只命中 `alias: manage`、`name: show`。第二次的 `groups` 显示 `detail` 组满足条件。这里匹配的是标签，不是检查动作有没有写过示例。
+
+- **查用法**：`global-jr show show --from manage --kind action --in .` 返回 `name: manage.show` 和 `readOnly: true`。
+- **在请求里搜索**：运行 `global-jr run search.yaml`。[请求](../examples/search.yaml)调用 `$manage.search`，首项回执的 `result` 与第二次搜索的候选数组相同。
 
 ### 限定范围
 
-- 默认查本层和每个直接依赖的公开入口。即使使用方没有导出，也能查到依赖。用 `--from studio` 只查一个直接别名，按提供方公开名查，不沿私有绑定往下搜。
-- `--in .` 查当前目录的项目。省略时沿用[命令环境](query.md#选择查询范围)，例如 `global-jr search` 查全局。动作和 Node 可传 `global: true`，与 `in` 互斥。
-- `--kind action` 或 `--kind cli` 只查一类。位置参数 `text` 按公开名或说明的子串筛选，区分大小写；再按 `match` 判断声明。
-- 临时选版用 `--in . --from studio --version 2.0.0`，三者缺一不可。按[已有锁和缓存](query.md#选择查询范围)选精确版本，不改锁。
-- 缺席的可选包列表跳过，点名报错。选源、挂载或声明读取失败不会当成零命中。
+- `--in .` 选当前目录的项目。省略时沿用[命令环境](query.md#选择查询范围)，例如 `global-jr search` 查全局。动作和 Node 可传 `global: true`，与 `in` 互斥。
+- 默认查本层和每个直接依赖的公开入口，即使本层没有导出。`--from manage` 只查这个别名下的提供方。私有绑定和间接依赖不单独列出。
+- `--kind action` 或 `--kind cli` 只查一类。位置参数 `text` 按公开名或说明的子串筛选，区分大小写。再按 `match` 判断声明。
+- 临时选版用 `--in . --from studio --version 2.0.0`。`--version` 须与前两项并用，按[已有锁和缓存](../../install/docs/releases.md#临时试用)选精确版本。
+
+列表跳过缺席的可选包，点名时则报错。选源、挂载或声明读取失败会报错，而不是返回空数组。
 
 ## 声明和查询同一组条件
 
-提供方在自己的 `jr.yaml` 里按公开名标注用途。例如已有动作 `draw`，在两种分辨率下能接收的图片数不同：
+在空目录中并排新建 `studio/` 和 `app/`。在 `studio/jr.yaml` 按公开动作名声明两组用法。这里只试搜索，无需创建 `draw.mjs`：
 
 ```yaml
+exports:
+  actions: {draw: ./draw.mjs}
 capabilities:
   actions:
     draw:
@@ -35,35 +41,41 @@ capabilities:
       small: {resolution: 2k, images: {max: 14}}
 ```
 
-根命令用 `capabilities.cli`，写根命令名，不写参数签名。只给已经公开的入口匹配声明；给私有或未交付的名字加数据不会新增入口。
+给根命令标注时用 `capabilities.cli`，键为根命令名，不带参数签名。只有已公开的入口能成为候选。
 
-在使用方目录查 12 张、4K。CLI 的 `--match` 用 JSON；动作和 Node 函数直接接收对象。请求示例假设已[绑定 Manager 为 manage](../README.md#在请求中查询依赖)：
-
-```sh
-global-jr search --in . --match '{"images":12,"resolution":"4k"}' --status all
-```
+在 `app/jr.yaml` 给同一个项目取两个别名，便于后面[只调整其中一个](#只改一个别名)：
 
 ```yaml
-run:
-  $manage.search:
-    in: .
-    match: [{images: 12}, {resolution: 4k}]
-    status: all
+plugins:
+  studio: ../studio/jr.yaml
+  original: ../studio/jr.yaml
 ```
 
-数组表示累加条件，重复的字段也要逐项满足。上例 `large` 超出张数，`small` 分辨率不符，不能跨组拼成命中。换序不改变判断。
+进入 `app/`，查 `studio` 能否同时满足 12 张图和 4K。用 `--status all` 查看没命中的原因：
 
-| `status` 参数 | 返回什么 |
+```sh
+global-jr search --in . --from studio --match '{"images":12,"resolution":"4k"}' --status all
+```
+
+`draw` 的 `status` 为 `miss`。查看 `groups[].conditions`：`large` 超出张数上限，`small` 分辨率不符。**所有条件必须在同一组满足**。
+
+CLI 的 `--match` 用 JSON，动作和 Node 函数直接接收对象或对象数组。上例也可写成 `match: [{images: 12}, {resolution: 4k}]`。数组累加条件，重复的字段也逐项判断，顺序不影响结果。
+
+### 读懂匹配结果
+
+条件值可以是字符串、有限数字、布尔值或 `null`。声明用同类型、同值的标量，或用 `{max: 6}` 表示不大于 6 的数字。字符串 `"6"` 不满足这个上限。缺字段与声明 `null` 不同。
+
+| `status` 参数 | 在已选范围和关键词内返回什么 |
 | --- | --- |
-| `match`（默认） | 至少一组满足全部条件。没有条件时，不需要能力声明也可按关键词命中 |
-| `unknown` | 没有命中组，但还有无冲突且缺信息的组；有条件而无声明也属未知 |
-| `all` | 以上两类及 `miss`（所有组都有明确冲突） |
+| `match`（默认） | 至少一组满足全部条件。没有条件时，无能力声明也命中 |
+| `unknown` | 没有命中组，但至少一组缺信息且无冲突；有条件而无声明也属未知 |
+| `all` | 以上两类和 `miss`（每一组都有明确冲突） |
 
-条件值是字符串、有限数字、布尔值或 `null`。声明的标量按类型和值比较，`{max: 6}` 只匹配不大于 6 的数字，不匹配字符串 `"6"`。缺字段不同于声明了 `null`。
+每组的 `conditions` 列出字段、请求值、已声明的值和判断。`sources` 按合并顺序列出对应的清单路径和字段指针；直接传表时只列输入指针。
 
 ## 只改一个别名
 
-在使用方的 `jr.yaml` 里，用 `capabilities.from.<别名>` 补充或覆盖提供方的声明：
+在 `app/jr.yaml` 末尾加上 `capabilities.from.studio`，把 `studio` 在 4K 下的上限改为 4 张：
 
 ```yaml
 capabilities:
@@ -74,9 +86,19 @@ capabilities:
           large: {images: {max: 4}}
 ```
 
-先取提供方，再递归合并使用方的对象，数组和标量整体替换。这里保留 `large.resolution` 和 `small`，不影响绑定同一项目的其他别名。删除这段覆盖即可恢复跟随提供方。
+在 `app/` 查两个别名：
 
-如需移除提供方的一组声明，指定 `from`，直接传该别名的**完整生效表**，替代以上两层；只保留 `small` 后，查 4K 不再命中：
+```sh
+global-jr search --in . --match '[{"images":5},{"resolution":"4k"}]'
+```
+
+只命中 `original`。使用方的对象递归合并到提供方声明上，同名标量以使用方为准。`studio` 保留 `large.resolution` 和整组 `small`，因此只查 5 张、不限分辨率时两个别名都命中。
+
+### 为一次查询替换整张表
+
+要暂时去掉一组，指定 `from` 并用 `capabilities` 传该别名的**完整能力表**。表中可写 `actions` 和 `cli`，本次搜索用它替代提供方和使用方两层配置。
+
+在 `app/jr.yaml` 的 `plugins` 下[另加 `manage` 绑定](../README.md#在请求中查询依赖)。把下例保存为 `app/search.yaml`：
 
 ```yaml
 run:
@@ -84,17 +106,23 @@ run:
     in: .
     from: studio
     match: {resolution: 4k}
+    status: all
     capabilities:
       actions:
         draw:
           small: {resolution: 2k, images: {max: 14}}
 ```
 
-CLI 用 `--capabilities` 传同一个 JSON 对象。请求可用[引用与合并](../../dsl/docs/requests.md#引用与合并)组织对象，`null` 仍是值，不是删除标记。
+在 `app/` 运行 `global-jr run search.yaml`。只保留 `small` 后，查 4K 得 `miss`。
+若传 `capabilities: {}`，`draw` 仍可见，但因缺少声明得到 `unknown`。`null` 是条件值，不能用来删除组。
+
+CLI 用 `--capabilities` 传对应的 JSON 对象。请求可用[引用与合并](../../dsl/docs/requests.md#引用与合并)组织对象。
 
 ## 逐项查契约、示例和同版说明
 
-每项保留[入口摘要](query.md#读取查询结果)。`alias` 只在直接依赖上出现。`groups` 列出各组状态和每项条件的请求值、已声明值与判断；`sources` 按合并顺序列出清单路径和字段指针，直接传表时只有输入指针。
+按[入口摘要](query.md#读取查询结果)用 `global-jr show <name> --kind <kind>` 点查，沿用搜索的目录和临时版本。只有直接依赖的候选带 `alias`，查它时加 `--from <alias>`。
+
+查当前绑定的说明可用 `global-jr deps manage --in .`。临时选版时，按候选的 `file` 查[本版说明](../../declarations/README.md#阅读入口)，以免读到锁定版。
 
 在[已准备依赖](../README.md#准备源码依赖)的 Manager 源码目录，用 Node 分别读每个候选的全部示例，再批量查说明：
 
@@ -114,6 +142,5 @@ console.log(await documentation({ files: rows.map(row => row.file) }));
 
 - 将 `row.show` 原样交给 `show` 或 `$manage.show`。它保留环境、别名、原公开名、种类和临时选版。
   `expected` 核对清单、提供方、项目版本 `projectVersion` 和入口版本 `version`（动作可自定）；选择变化时报错，重新搜索后再查。
-- `file` 指向选中版本的清单，不冻结源码内容。按返回顺序核对[文档状态](../../declarations/README.md#阅读入口)：
-  `available` 打开 `entry`，`unavailable` 表示没有可读说明，`unknown` 表示信息不足。清单读取失败会报错。
+- `documentation` 按输入顺序返回结果。`status` 为 `available` 时打开 `entry`。清单路径和版本相同也不保证源码内容未变。
 - 即使声明支持 6 张，契约也可能只允许 4 张。对受信项目[预览或提交](../../local/README.md#核对预览和运行结果)时仍按实际输入校验。

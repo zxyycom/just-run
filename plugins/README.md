@@ -71,7 +71,7 @@ plugins:
 在使用方根目录运行 `global-jr deps manage --in .`，核对 `directory` 指向安装根下的 `plugins/just-run/project`。
 接着可[查询依赖](manager/README.md#在请求中查询依赖)。获准写入时，先[指定目标](manager/README.md#指定写入目标)，再[组合接入和查询](../docs/composition/tools.md#在请求中组合管理动作)。
 
-绑定其他随版动作时，把下表路径接到安装根下。`plugins/build/jr.yaml` 在安装版提供 `jr-builder`，在源码中则是 [`jr-build`](distribution/README.md#仅限源码开发)。
+绑定其他随版动作时，把下表路径接到安装根下，先[核对本版动作和示例](../docs/composition/tools.md#核对-jr-随版动作)。`plugins/build/jr.yaml` 在安装版提供 `jr-builder`，在源码中则是 [`jr-build`](distribution/README.md#仅限源码开发)。
 
 | 要在请求中做什么 | 相对安装根的清单路径 | 调用示例与约束 |
 | --- | --- | --- |

@@ -60,23 +60,26 @@ plugins:
   book: ../command-tree/jr.yaml
 ```
 
-`book` 是编辑器给笔记工具起的别名。进入 `editor/`，假设只知道想统计字符数，先找动作，再按别名查用法、运行原命令：
+进入 `editor/`，按“字符数”找动作，再用结果里的 `alias: book` 和 `name: count` 查输入示例：
 
 ```sh
 global-jr search 字符数 --kind action --in .
 global-jr show count --from book --kind action --in .
-global-jr exec --in . --from book -- notes count "  Notes  "
 ```
 
-`search` 从说明找到 `alias: book`、`name: count`。`show` 返回动作名 `book.count`，`exec` 输出 `5`。要直接使用动作，把下面一行保存为 `editor/` 下的 `length.yaml`：
+`book` 是编辑器给笔记工具起的别名。`show` 返回动作名 `book.count`。用 `examples` 中的第二组输入，把下面一行保存为 `length.yaml`：
 
 ```yaml
 run: {$book.count: {text: "  Notes  "}}
 ```
 
-`global-jr run length.yaml` 返回 `[{"id":"default","result":5}]`。**只在编辑器里用，到这里就够了。**
+`global-jr run length.yaml` 返回 `[{"id":"default","result":5}]`。
 
-在 `editor/` 执行 `global-jr inspect` 能看到 `plugins.book`。但 `global-jr show --in .` 返回 `[]`：编辑器使用了笔记工具，还没有向外公开入口。
+要改用笔记工具的原命令，运行 `global-jr exec --in . --from book -- notes count "  Notes  "`，也得到 `5`。
+
+### 让其他项目使用编辑器的命令
+
+在 `editor/` 执行 `global-jr inspect` 能看到 `plugins.book`。`global-jr show --in .` 返回 `[]`：编辑器可以使用笔记工具，还没有向外公开入口。只在编辑器里用就不必再改清单。
 
 要让其他项目也能通过编辑器使用笔记命令，在 `editor/jr.yaml` 末尾另加：
 
@@ -95,6 +98,8 @@ exports:
 已有脚本使用 `project` 或 `plugin` 子命令时，先看[命令和配置迁移](docs/releases/upgrade.md)。
 
 - **找工具**：从[插件目录](plugins/README.md)按用途查找，或在已接入的工具里[按关键词和条件搜索](plugins/manager/docs/search.md)。用 `jr --help` 看当前命令，`global-jr deps` 查全局依赖。
+- **查本版说明**：若 `global-jr check` 返回 `readme`，打开它查看本版 JR 的说明。
+  在使用方根目录执行 `global-jr deps book --in .`，把 `book` 换成依赖别名。[`documentation.status`](plugins/manager/docs/query.md#读取查询结果) 为 `available` 时，打开 `documentation.entry`。
 - **全局使用**：`global-jr add ../tool` 添加受信的本地工具。用 `global-jr <命令名>` 调用。与管理命令重名时，[按依赖别名调用](docs/composition/tools.md#调用全局工具)。
 - **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --in .`，再[按别名调用](plugins/install/docs/dependencies.md#直接使用源码和包)。其他来源见[接入工具](docs/composition/tools.md#接入工具)。
 - **设置默认值**：在使用方根目录用 `global-jr settings list --in .` 查设置标识，再按[插件设置](plugins/settings/README.md)查可填字段、生成模板和核对取值来源。

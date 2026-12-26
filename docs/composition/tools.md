@@ -27,6 +27,19 @@
 
 可直接把输出交给助手。要让客户端持续发现它，按客户端约定将原文（含开头的元数据）保存为技能目录下的 `just-run/SKILL.md`。升级 JR 后重新取出并核对差异，客户端副本不会自动更新。
 
+### 核对 JR 随版动作
+
+从[随版工具动作](../../plugins/README.md#组合随版工具动作)找到清单路径。在完整安装根目录先看列表，再查动作的契约和[示例](manifest.md#示例的展示顺序)：
+
+```sh
+global-jr show --in plugins/time --kind action
+global-jr show after --in plugins/time --kind action
+```
+
+两次都应看到 `after` 沿用 Time 的项目说明“计算下一次巡检的绝对毫秒时刻”。详情还给出 `{at: 1000, delay: 5000}`，可[在请求中试算](../../plugins/time/README.md#在请求中试算)。
+
+随版动作可能共用模块。请直接绑定安装目录中的清单，保留相对布局。提供方声明了设置时，在使用方目录用 [`global-jr settings get <依赖别名> --in .`](../../plugins/settings/README.md#修改与查询) 核对生效值。
+
 ## 选择操作范围
 
 用 `jr --help` 和 `global-jr --help` 对照[项目命令和全局命令](../../plugins/launcher/README.md#确认用的是哪一份-jr)。**操作对象由具体命令决定**。在笔记项目里，`global-jr run count.yaml` 用笔记动作，`global-jr install` 管理全局依赖。

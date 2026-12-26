@@ -31,16 +31,16 @@ PowerShell 临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path`�
 
 | 要确认什么 | 命令 | 观察结果 |
 | --- | --- | --- |
-| 不知道入口名 | `global-jr search 字符数 --in .` | 按公开名或说明找本层和直接依赖的候选，按 `alias`、`kind`、`name` 逐个点查 |
+| 不知道入口名 | `global-jr search count --in .` | 按公开名或说明找本层和直接依赖的候选。结果有 `alias` 时，给下方的 `show` 加 `--from <别名>` |
 | 本层公开了什么 | `global-jr show --in .` | 按 `kind`、`name` 和 `provider` 选入口 |
 | 动作怎样调用 | `global-jr show count --kind action --in .` | 按实际声明看 `schema`、`examples`、`slots`、`callbacks` 和 `resultSchema` |
-| 直接依赖提供什么 | `global-jr deps --in .` | 按 `alias` 用 `global-jr show --from <别名> --in .` 查原入口 |
+| 直接依赖提供什么 | `global-jr deps --in .` | 用 `global-jr deps <别名> --in .` 查入口；`documentation.status` 为 `available` 时打开 `documentation.entry` |
 | 私有绑定与部署 | `global-jr inspect --in .` | 看展开后的 `plugins` 和 `deployment` |
 
 `--in .` 选当前目录的清单。用 `global-jr` 时，`deps`、`search`、`show`、`exec` 默认查全局；`inspect`（未给文件）、`preview` 和 `run` 默认找最近的项目。
 
-提供方声明了能力时，可用 `global-jr search --in . --match '{"images":6}'` 查明确支持的入口，加 `--status unknown` 单查缺少信息的入口。
-命中依据是能力声明。提交前用 `show` 核对参数和各个示例。
+若 `images` 表示图片数，`global-jr search --in . --match '{"images":6}'` 查声明支持 6 张图的入口。加 `--status unknown` 单查信息不足、尚不能排除的入口。
+搜索不校验动作实参。按 `name` 和 `kind` 用 `show` 逐项核对契约和示例。
 
 结构化命令用 `--help` 查参数，`--help=cli` 看命令行示例。脚本自行处理帮助参数，先确认来源和执行授权。
 全局管理命令优先，重名时用 `global-jr exec --from <别名> -- <根命令名> [参数...]`。

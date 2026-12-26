@@ -65,13 +65,21 @@ global-jr exec --in ../app --from notebook -- notes title format "Quick start" -
 
 ### 哪些清单数据会交付？
 
-发行清单默认保留展开后的顶层字段、自定义导出组和所选入口的附加数据。**发布前移出凭据和私有配置**。即使只选一个入口，`exports.catalog` 这类自定义组也会完整保留；里面的同名动作不变成入口，普通路径字符串不会让文件随包。
+**构建前移出凭据和私有配置**。发行清单默认保留展开后的顶层字段、自定义导出组和所选入口的附加数据。只选一个动作时，`exports.catalog` 这样的自定义组也会完整保留。
 
-- `build.json` 的 `manifest` 是源清单摘要。核对 `exports` 中的模块路径和内联契约；构建回执的 `entries` 不列自定义数据。命令树、启动选项和 `defaultCli` 编入独立模块；要重新挂载树，改用[插件包](package.md)。
-- 两份发行清单都移除顶层 `commands`、`buildRuntime`、`buildWorkers`、`deployment` 和 `defaultCli`。例如 `catalog.commands` 仍在。
-  设置和文档按构建结果写入，`resources` 指定的实际文件列入 `artifacts`。
-- 发行清单排除已内联的绑定、开发绑定和未交付的本地可选包绑定。只选部分入口不会移除未内联的必选项目依赖，即使所选入口没有调用它。
-- 保留的依赖去掉 `dev`，地址按各自清单目录换算；对象绑定只改地址字段 `module`，保留其他数据。只有索引写 `versions`。
+按默认输出路径核对：
+
+| 看哪里 | 核对什么 |
+| --- | --- |
+| `dist/build.json` | `manifest` 是源清单摘要。`exports` 含制品模块路径、内联契约和自定义组；构建回执的 `entries` 只列交付入口 |
+| `feed/<版本>/jr.yaml` 和 `feed/jr.yaml` | 两份清单都沿用构建后的 `exports`、`settings` 和 `documentation`。实际资源文件列入 `artifacts`，只有后者含 `versions` 索引 |
+| [安装后的清单](../../install/docs/releases.md#按锁恢复) | 附加数据仍在原位置。例如 `exports.catalog.commands` 保留原值，不会新增命令或收集其中的路径 |
+
+两份发行清单都移除顶层 `commands`、`buildRuntime`、`buildWorkers`、`deployment` 和 `defaultCli`。命令树和启动选项已编入独立模块。需要重新挂载树时，改用[插件包](package.md)。
+
+`plugins` 只保留仍需安装的发行依赖。已内联的绑定、开发绑定和未交付的本地可选包绑定不再列出。只选部分入口时，即使入口没用到某个未内联的必选项目依赖，也要为它提供发行清单。
+
+相对地址按各自清单所在目录换算。对象绑定去掉 `dev`，更新 `module`，其余数据保留。
 
 ### 交付服务入口
 

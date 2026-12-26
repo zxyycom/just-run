@@ -75,7 +75,7 @@ plugins:
 
 对已锁定的 JR 发行依赖，`--version` 可从同一来源选取已下载的精确版本。它只影响本次查询或调用，不改声明和锁，也不传给子项目。不能用它替 pnpm 包选版。
 
-- **已点名直接依赖**：[`show --from`](../../manager/docs/query.md#选择查询范围) 和 [`exec`](../../manager/docs/query.md#调用直接依赖的命令) 必须显式指定 `--in`，版本只写 `--version 2.0.0`，放在 `exec` 的分隔符 `--` 前。
+- **已点名直接依赖**：[`search --from`](../../manager/docs/search.md#限定范围)、[`show --from`](../../manager/docs/query.md#选择查询范围) 和 [`exec`](../../manager/docs/query.md#调用直接依赖的命令) 必须显式指定 `--in`，版本只写 `--version 2.0.0`，放在 `exec` 的分隔符 `--` 前。
 - **从本项目选入口或运行请求**：不带 `--from` 的 `show`、`preview` 和 `run` 用 `--version marker@2.0.0`。只有一个项目依赖时可省略别名和 `@`。选版不会把依赖加入本项目的公开列表。
 
 以[两个版本示例](../../../examples/project-versions.md#试用并切换项目版本)的 `app/` 为例。确认 `global-jr deps marker --in .` 仍显示第一版，原源已有第二版。用 PowerShell 会话函数时，把分隔符 `--` 写成 `'--'`。
@@ -123,9 +123,10 @@ global-jr run request.yaml
 2. 备齐锁定制品。使用 `versions` 索引时，制品和子依赖的相对地址以各自的版本清单为准。缺件先检查锁定源中的对应路径，JR 不会改查后备源。
 3. 在使用方执行 [`global-jr install --in . --frozen-lockfile`](dependencies.md#恢复已有依赖)。核对 `global-jr deps --in .` 中的实际版本和来源。
 
-要核对[作者随版交付的数据](../../build/docs/artifacts.md#哪些清单数据会交付)，查看安装结果 `manifests` 指向的 `jr.yaml`。首装和按锁恢复都会逐层还原顶层字段、自定义导出组及入口和依赖绑定的附加数据。使用方自己的绑定配置留在使用方，不写进提供方清单。查询摘要不列出所有字段。
+首装和按锁恢复都会逐层还原[作者随版交付的数据](../../build/docs/artifacts.md#哪些清单数据会交付)。要核对顶层字段、自定义导出组或入口和绑定的附加数据，打开[安装结果](dependencies.md#核对安装结果)中 `manifests` 指向的 `jr.yaml`，不要只看入口摘要。
+使用方自己的[绑定配置](dependencies.md#清单里的哪些内容会改)留在使用方清单。
 
-父项目升级时，JR 仍按原锁核对来自同一位置、版本和平台的子项目。改绑别名、改变依赖层级或清空本机缓存都不能用来替换同版内容。即使只改附加数据也要给对应项目升版。已有旧锁见[兼容说明](../../../docs/releases/upgrade.md#沿用旧版发行锁)。
+父项目升级时，JR 仍按原锁核对来自同一位置、版本和平台的子项目。改绑别名、改变依赖层级或清空本机缓存都不能替换同版内容。即使只改附加数据也要给对应项目升版。已有旧锁见[兼容说明](../../../docs/releases/upgrade.md#沿用旧版发行锁)。
 
 ## 制品内容仓
 

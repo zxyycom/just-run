@@ -89,17 +89,16 @@ global-jr exec --in . --from notebook -- notes count "Quick start"
 
 ### 清单里的哪些内容会改？
 
-依赖引用没变时，JR 不重写 `jr.yaml`。例如，使用方已声明 `studio` 的本地发行清单：
+依赖引用没变时，JR 不重写 `jr.yaml`。需要更新同一来源的引用时，只调整选源字段。例如，发行名为 `studio`，使用方已按[清单地址](releases.md#指定发行清单)声明依赖：
 
 ```yaml
 plugins:
   studio: {module: ./studio/jr.yaml, dev: true, extra: {images: 6}}
 ```
 
-在使用方目录首次运行 `global-jr use ./studio/jr.yaml --in .` 时，`module` 可能改写为 `studio/jr.yaml`。
-`dev`、`extra` 和无关注释会保留。
+尚未写锁时，在使用方目录运行 `global-jr use ./studio/jr.yaml --in .`，`module` 会改写为 `studio/jr.yaml`。核对 `dev`、`extra` 和无关注释仍在。再次启用同一清单，沿用原声明和锁。
 
-`extra` 是路径绑定上的使用方数据，不能照搬到[具名发行绑定](releases.md#在本地项目中按名称声明依赖)或 `package` 绑定。具名选版只调整需要变化的 `source`、`version`；包版本仍由 pnpm 管理。
+`extra` 是路径绑定上的使用方数据。[具名发行绑定](releases.md#在本地项目中按名称声明依赖)和 `package` 绑定只接受各自约定的字段。具名选版只调整需要变化的 `source`、`version`；包版本由 pnpm 管理。
 
 若改动会影响其他别名或无法保留配置，按报错中的 `plugins.<别名>` 检查引用和合并来源。要单独修改一个绑定，先把它直接写在 `plugins` 下，并解除其他声明对待改字段的引用，再重试。
 

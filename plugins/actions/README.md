@@ -68,8 +68,7 @@ console.log(await callAction(file, "transform", { text, via: { $bracket: {} } })
 
 ## 按项目约定传入预设
 
-例如，为笔记动作 `transform` 保存一组参数。甲项目在 `exports.actions.transform` 的 `module` 旁加一行
-`preset: {text: Notes, via: {$upper: {}}}`；乙项目把同一组参数放在清单顶层的 `titlePreset`。
+在[笔记清单](../../examples/command-tree/jr.yaml)副本的 `exports.actions.transform` 下，与 `module` 同级添加 `preset: {text: Notes, via: {$upper: {}}}`。先按预设调用，再换一组参数：
 
 ```js
 import { actionFields, findAction } from "@just-run/actions/read";
@@ -77,12 +76,14 @@ import { callAction } from "@just-run/actions";
 
 const file = "./jr.yaml";
 const { declarations, fields } = await actionFields(file, undefined, ["titlePreset"]);
-const input = findAction(declarations, "transform").spec.preset; // 乙项目改用 fields.titlePreset
+const input = findAction(declarations, "transform").spec.preset;
 console.log(await callAction(file, "transform", input)); // NOTES
 console.log(await callAction(file, "transform", { text: "JR", via: { $bracket: {} } })); // (JR)
 ```
 
-预设只在调用方显式传入时才是实参。把其中的 `text` 改成数字，传入预设的调用会被输入契约拒绝；单独运行最后一行仍得到 `(JR)`。
+预设只在调用方显式传入时才是实参。把其中的 `text` 改成数字，第一条调用会被输入契约拒绝；跳过它，第二条仍得到 `(JR)`。
+
+如果项目把这组参数放在清单顶层的 `titlePreset`，只需把取值行换成 `const input = fields.titlePreset;`。
 
 ## 接到其他组合入口
 

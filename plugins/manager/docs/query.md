@@ -80,7 +80,7 @@ global-jr exec --in . --from book -- notes count "  Notes  "
 
 `--in DIR` 只选该目录的 `jr.yaml`，不向上找，也不切换工作目录。相对路径从调用位置算起，不能用 `--in` 指向全局目录。
 
-省略 `--in` 时，`deps`、`show` 和 `exec` 沿用[当前命令环境](../../launcher/README.md#确认用的是哪一份-jr)。`global-jr` 选全局，哪怕当前目录有清单；若项目自己提供这些命令，用 `jr` 调用时选本地。[`inspect` 按文件查找](#读取展开后的清单)。
+省略 `--in` 时，`deps`、`show`、[`search`](search.md#限定范围) 和 `exec` 沿用[当前命令环境](../../launcher/README.md#确认用的是哪一份-jr)。`global-jr` 选全局，哪怕当前目录有清单；若项目自己提供这些命令，用 `jr` 调用时选本地。[`inspect` 按文件查找](#读取展开后的清单)。
 
 默认的 `global-jr show` 列出全局工具的公开命令，自定义全局命令树时以该清单为准。
 查全局工具的动作，先用 `global-jr deps` 找别名，再用 `global-jr show --from <别名> --kind action`。
@@ -98,12 +98,14 @@ global-jr exec --in . --from book -- notes count "  Notes  "
 
 ### 为什么能列出入口，却查不到详情？
 
-查本层、全局环境和直接依赖时，`show` 列出的是可见声明。选源、版本、挂载或名称冲突会让列表失败；按锁查询还会核对缓存锁和安装清单。
+`show` 列出本层、全局环境或直接依赖的可见入口时，要确定来源、版本和挂载名并检查重名。按锁查询还会核对缓存锁和安装清单。
 
-列表不读取动作契约。比如 `book` 的 `count` 单独引用的 Schema 文件缺失，仍能列出 `count`、查其他动作，或用 `--kind cli` 查同名命令。
-用 `global-jr show count --from book --kind action --in .` 才会报告该文件的问题。若同一文件也提供入口名或说明，列出入口时就需要它。
+假设 `book` 的 `count` 动作引用了一份外置 Schema，只有这份契约文件缺失：
 
-点查已安装版本只核对所查详情用到的制品，如动作的外置契约或命令的 `.mjs`。查询成功不代表整版可运行；安装和实际调用仍会检查所需制品。
+- `global-jr show --from book --in .` 仍列出 `count`。列表不解析动作契约，但若缺失的文件还提供入口名或说明，列表也会失败。
+- `global-jr show count --from book --kind action --in .` 报告缺失文件。仍可查其他动作；若有同名命令，用 `--kind cli` 单查。
+
+点查已安装版本只核对详情所需的制品，如动作的外置契约或命令的 `.mjs`。安装和调用另行检查实际制品。
 
 ### 查询发行源
 
@@ -150,10 +152,9 @@ global-jr show notes --artifact "./moved tool/renamed.mjs" --path "title format"
 - `source` 为源码清单路径、发行源名或清单地址。包依赖显示 `pnpm:包名`，实际包版本看 `packageVersion`，可与 JR 清单的 `version` 不同。
 - `entries` 列命令和动作。笔记工具返回 `defaultAction: count`，所以请求中 `$book` 等同于 `$book.count`。
 - `defaultCli` 和 `defaultService` 分别表示默认命令树和服务入口。要确认服务实际启用了什么，查[目标实例的绑定](../../service/docs/operations/management.md#检查目标服务)。
-- `documentation.status` 为 `available` 时打开 `documentation.entry` 读取本版说明。点查已安装的发行版才核对[映射的资料](../../declarations/README.md#阅读入口)，列表不读资料。查发行源时没有本机路径，状态为 `unknown`。
+- 用 `deps <别名>` 查[本版说明](../../declarations/README.md#阅读入口)。`documentation.status` 为 `available` 时打开 `documentation.entry`。列表不读资料，查发行源时状态为 `unknown`。
 
-**入口**：`show` 返回摘要数组，含 `kind`、`name`、`provider`、`version`、`description`，查源时另有 `source`。
-查本层和依赖时，动作优先显示自己的版本和说明，未声明的各自沿用项目值。
+**入口**：`show` 返回[入口摘要](../../declarations/README.md#选择源码入口)数组，含 `kind`、`name`、`provider`、`version`、`description`。查发行源时另有 `source`，版本取发行项目的版本。
 
 `show <名称>` 匹配一项返回对象，多项返回数组，找不到时报错。同名命令和动作用 `--kind` 区分，跨项目同名再核对 `provider`。
 

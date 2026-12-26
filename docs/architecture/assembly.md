@@ -67,8 +67,15 @@ bun run just-run inspect plugins/local/jr.yaml
 
 根清单用 [`resources.call`](../../plugins/build/docs/resources.md) 调用[资源准备脚本](../../scripts/resources.ts)。这一步会执行作者代码。随版内容由构建选择，不按 `plugins/extensions/` 目录或开发依赖清单推断。
 
-- **动作和模块**：[工具动作脚本](../../scripts/tool-actions.ts)按提供方的公开动作取模块和契约。安装版 `plugins/build/jr.yaml` 来自源码 `plugins/distribution`，只交付选中的动作；命令仍由根树提供。其他路径见[随版工具动作](../../plugins/README.md#组合随版工具动作)。
+- **共享模块**：[工具动作脚本](../../scripts/tool-actions.ts)把声明查询、构建与管理动作编入 `plugins/tool-actions.mjs`。安装版 `plugins/build/jr.yaml` 来自源码 `plugins/distribution`。
+  JR 统一准备这些工具的资料，不运行它们的资源生成器。
+- **独立目录**：Python 和 Rust 客户端、Events、Time 和服务客户端各自交付模块和资源。服务清单只选请求、查询和执行控制动作。
 - **安装和启动脚本**：从 [Delivery 的公开导出](../../plugins/delivery/package.json)取 `./install` 和 `./start` 的路径，分别编译为 `install.mjs` 和 `app-start.mjs`，不在构建进程中导入执行。
 - **说明和示例**：按[随版资料映射](../development/documentation.md#准备随版资料)核对本地链接及示例依赖。
+
+共享模块和独立目录的动作清单都由 `actionManifest` 生成。项目版本取本次 JR 构建版本，保留提供方和所选动作的说明、示例及扩展字段。[在安装目录核对列表和详情](../composition/tools.md#核对-jr-随版动作)。
+
+- 只公开选中的动作，原默认动作未入选时移除 `defaultAction`。命令由 JR 根树提供，动作清单移除源码绑定、作者命令、构建配置和本机部署。
+- 声明了[插件设置](../../plugins/settings/docs/development.md#选择字段声明)时，内联外置 Schema；省略 `settings.id` 时写入提供方的包名。
 
 按实际[调用入口](dependencies.md#直接依赖基线)审阅依赖。[仓库请求](../../requests/boundaries.yaml)组合声明引用和模块导入，按[报告字段](../../plugins/extensions/project-review/README.md#读报告)区分运行、构建和开发引用。目录外引用是线索，独立交付仍须在[隔离目录](../testing/strategy.md#隔离与证据)中复跑。

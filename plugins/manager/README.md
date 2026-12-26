@@ -20,7 +20,7 @@ Manager 按命令环境或直接依赖别名查找入口、分派命令。已经
 run: {$manage.deps: {in: ., alias: manage}}
 ```
 
-首项回执的 `result.directory` 应指向管理清单所在目录，`result.entries` 中应有 `deps`、`search`、`show` 和 `inspect`。这四个动作可在只读槽位用 `ctx.get` 查询，失败时抛错。
+首项回执的 `result.directory` 应指向管理清单所在目录。下表的查询动作都应出现在 `result.entries` 中，可在只读槽位用 `ctx.get` 查询，失败时抛错。
 
 若还绑定了[笔记工具](docs/query.md#试一次命令和动作) `book`，可换用以下输入。同名 Node 函数接收相同的对象，直接返回[查询结果](docs/query.md#读取查询结果)。
 
@@ -57,7 +57,7 @@ run: {$manage.deps: {in: ., alias: manage}}
 
 ## 准备源码依赖
 
-用 Node.js 24.18+ [单独消费源码](../../docs/development/setup.md#单独消费源码入口)时，按各包的锁恢复同版依赖。四个查询函数只需生产依赖。
+用 Node.js 24.18+ [单独消费源码](../../docs/development/setup.md#单独消费源码入口)时，按各包的锁恢复同版依赖。查询函数只需 Manager 的生产依赖。
 手动链接时，确保 `@just-run/declarations` 能解析 `@just-run/cli`，后者能解析 `@just-run/contracts`。
 
 在 Manager 源码目录运行以下 ES 模块，无需安装全局 JR：

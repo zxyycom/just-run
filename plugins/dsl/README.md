@@ -55,32 +55,40 @@ JS
 
 ## 读取清单里的声明
 
-只需文件里的原值时，用 `@just-run/dsl/document` 的 `readDocument(file)` 读取 `jr.yaml` 后直接取值。要按 [JR 的声明位置](../../docs/composition/manifest.md#复用声明)展开引用，从 `@just-run/dsl` 选择读取范围：
+用 `@just-run/dsl/document` 的 `readDocument(file)` 取得 `jr.yaml` 的原值 `doc`。需要展开引用时，从 `@just-run/dsl` 按读取范围选函数：
 
-- `expandFields(doc, file, ["name"], ["actions"])` 展开项目名和所有公开动作。
-- `entryFields` 先列入口名，再按需取值。以[笔记清单](../../examples/command-tree/jr.yaml)为例，只选说明和版本，不读动作契约：
+| 需要什么 | 调用示例 |
+| --- | --- |
+| 先列名字，再按名取入口 | `entryFields(doc, file, [], ["actions"])` |
+| 项目名和所有公开动作 | `expandFields(doc, file, ["name"], ["actions"])` |
+| 整份清单，包括检查未使用的定义 | `expandManifest(doc, file)` |
+| 展开结果 `value` 和引用文件 `files`（按展开后的 JSON Pointer 分组） | `manifestReferences(doc, file)` |
 
-  ```js
-  import { entryFields } from "@just-run/dsl";
-  import { readDocument } from "@just-run/dsl/document";
+例如，只查[笔记动作](../../examples/command-tree/jr.yaml)的说明和版本，不读动作契约。给 `entryFields` 传第五个参数，限定每个入口要取的字段：
 
-  const file = "../../examples/command-tree/jr.yaml";
-  const doc = await readDocument(file);
-  const fields = entryFields(doc, file, ["description", "version"], ["actions"],
-    { actions: ["description", "version"] });
-  const actions = fields.exports?.actions ?? {};
-  console.log(Object.keys(actions)); // 只枚举名字
-  console.log(actions.count);        // { description: '返回去除首尾空白后的字符数' }
-  ```
+```js
+import { entryFields } from "@just-run/dsl";
+import { readDocument } from "@just-run/dsl/document";
 
-  对象只返回所选字段，模块路径简写仍是字符串。`count` 没有自己的版本，调用方可取 `fields.version`。省略最后一个参数则按名取完整入口。
-  顶层选了 `plugins` 时可传 `{ plugins: "byName" }`，保留绑定的所有键名，访问字段时才展开它的值。
-- `expandManifest(doc, file)` 展开整份清单，也检查未使用的定义。`manifestReferences(doc, file)` 还返回生效的数据引用文件，按展开后的 JSON Pointer 分组。
+const file = "../../examples/command-tree/jr.yaml";
+const doc = await readDocument(file);
+const fields = entryFields(doc, file, ["description", "version"], ["actions"],
+  { actions: ["description", "version"] });
+const actions = fields.exports?.actions ?? {};
+console.log(Object.keys(actions)); // count、transform、upper、bracket
+console.log(actions.count);        // { description: '返回去除首尾空白后的字符数' }
+```
 
-`file` 是清单来源路径。字段选择沿用同一份文件缓存和展开预算，穿过引用及 `$merge` 的各个分支；相对路径按声明所在的文件定位。
+枚举名字不展开各项的值。访问 `actions.count` 才从合并后的声明中取字段。`count` 没有自己的版本，调用方可取 `fields.version`。模块路径简写仍是字符串。
 
-例如，在动作的 `uses` 下写 `help: {$ref: "#/defs/amount"}` 会引用额度，放在自定义的 `extra` 下则保留这个对象。
-顶层、动作和绑定中的附加数据、示例和 Schema 内部都不按 JR 引用展开。请求里的 `$/defs/base` 也只是文本。
+要按需读绑定，用 `entryFields(doc, file, ["plugins"], [], { plugins: "byName" })`。可先枚举绑定中的键，访问具体字段时才展开它的值。
+
+### 哪些值会展开？
+
+同一次读取的字段共用文件缓存和展开预算。选择范围穿过引用和 `$merge`，相对路径按声明所在文件定位。
+
+JR 按[声明位置](../../docs/composition/manifest.md#复用声明)解释引用。动作的 `uses` 下写 `help: {$ref: "#/defs/amount"}` 会引用额度；同一行放在自定义的 `extra` 下则保留原对象。
+清单顶层、动作和绑定中的附加数据、示例和 Schema 内部都保留原值。请求里的 `$/defs/base` 也只是文本。
 
 在 `exports.cli` 中，`extra: $/defs/base` 是否展开取决于合并后的命令节点：
 

@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { buildBindings, writeComposition } from "../../plugins/build/composition.ts";
+import { descriptionBlock } from "../../plugins/build/descriptions.ts";
 import { build } from "../../plugins/build/index.ts";
+import { object } from "../../plugins/contracts/model.ts";
 import { publicAction } from "../../plugins/declarations/artifact.ts";
+import { commandTree } from "../../plugins/declarations/discovery.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -15,6 +18,34 @@ async function prepareRequest(manifest: string, file: (name: string) => string) 
     main: file("go.js"), runtimeModule: join(import.meta.dirname, "../../plugins/build/standalone.ts"),
   });
 }
+
+test("新尾标分别写入转导方、命令声明方和动作提供方，不依赖旧拼写读回", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const manifest = await put("jr.yaml", {
+    name: "editor", version: "1.0.0", plugins: { lib: "./book.yaml" }, exports: { cli: { peek: "lib#cli/read" } },
+  });
+  await put("book.yaml", {
+    name: "book", version: "2.0.0", plugins: { impl: "./text.yaml" }, exports: { cli: { read: { call: "$impl.count" } } },
+  });
+  await put("text.yaml", { name: "text", version: "3.0.0", exports: { actions: { count: "./count.mjs" } } });
+  await put("count.mjs", "export default () => 1;");
+  const definition = await readAll(manifest);
+  const { name, tree, targets } = await commandTree(definition, "peek");
+  const command = { name, tree, targets };
+  const { bindings } = await writeComposition({
+    entry: { source: manifest, tree: command, readOnly: false },
+    definition, selection: await buildBindings(definition, {}), embedded: new Set(), providers: new Map(),
+    main: file("peek.js"), runtimeModule: join(import.meta.dirname, "../../plugins/build/standalone.ts"),
+  });
+  const block = descriptionBlock(definition, command, new Map([[name, command]]), [], bindings);
+  const [line] = block.toString().trim().split("\n");
+  const header: unknown = JSON.parse(line.slice(2));
+  assert(object(header) && object(header.entries));
+  assert.partialDeepStrictEqual(header, { provider: "editor", version: "1.0.0" });
+  assert(!Object.hasOwn(header, "project"));
+  assert.deepEqual(header.entries.peek, { provider: "book", version: "2.0.0", alias: "lib", name: "read" });
+  assert.deepEqual(header.binding, { kind: "action", provider: "text", version: "3.0.0", action: "count" });
+});
 
 test("私有动作和同名兄弟绑定都不能补齐依赖未导出的默认动作", async t => {
   const { put } = await projectWorkspace(t);

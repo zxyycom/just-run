@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build as buildShared } from "../../plugins/build/index.ts";
 import { describe } from "../../plugins/declarations/inspect.ts";
-import { object } from "../../plugins/contracts/model.ts";
+import { isStringArray, object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr descriptions-"));
 const root = await realpath(lab.path);
@@ -78,7 +78,10 @@ async function verifyLeaf(name: string, version: string, options: string[]) {
   assert.equal(leaf.help, "用 " + leaf.invocation + " 显示 " + version);
   assert.doesNotMatch(JSON.stringify(leaf), /private\.mjs|print\.mjs|hidden/);
   if (leaf.resources === undefined) assert.equal(options[1], at("author"));
-  else assert.deepEqual([...leaf.resources as string[]].sort(), ["docs/start.md", "sample.json"]);
+  else {
+    assert(isStringArray(leaf.resources));
+    assert.deepEqual(leaf.resources.toSorted(), ["docs/start.md", "sample.json"]);
+  }
   assert.deepEqual(leaf.example, sample);
   assert.deepEqual(JSON.parse(await readFile(join(leaf.resourceRoot, sample.path), "utf8")), { text: version });
   return {

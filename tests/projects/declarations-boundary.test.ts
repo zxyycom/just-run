@@ -35,6 +35,7 @@ test("查询声明不加载执行层、内核或业务模块；坏命令签名�
     actions: { count: "./text.mjs#count" }, cli: { notes: { commands: { [signature]: "$count" } } },
   } });
   const file = await manifest("count <text>");
+  await assert.rejects(entry({ file, name: "notes", path: Array(1) }), /entry 需要.*path/);
   const command = () => entry({ file, name: "notes", path: ["count"] });
   const action = () => entry({ file, name: "count", kind: "action" });
   const count = await action();

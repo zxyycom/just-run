@@ -14,11 +14,10 @@ import { readDescription } from "../../plugins/declarations/artifact.ts";
 
 test("旧制品独立恢复转导方、声明方和动作提供方，混合身份拒绝选择", async t => {
   const { put } = await projectWorkspace(t);
-  const version = "1.0.0";
   const legacy = {
-    project: "editor", version, resources: [], children: [],
-    entries: { peek: { project: "book", version, name: "read" } },
-    binding: { kind: "action", action: "read", project: "text", version },
+    project: "editor", version: "1.0.0", resources: [], children: [],
+    entries: { peek: { project: "book", version: "2.0.0", name: "read" } },
+    binding: { kind: "action", action: "read", project: "text", version: "3.0.0" },
   };
   async function fixture(name: string, header: unknown) {
     const line = "//" + JSON.stringify(header) + "\n";
@@ -26,11 +25,20 @@ test("旧制品独立恢复转导方、声明方和动作提供方，混合身�
     return put(name, line + "//JR-DESCRIPTION:1:" + size + size + "\n");
   }
   const data = await readDescription(await fixture("legacy.mjs", legacy), "peek", []);
-  assert.equal(data?.provider, "editor");
-  assert.equal(data?.tree[commandOrigin]?.provider, "book");
-  assert.equal(data?.binding?.provider, "text");
-  const mixed = await fixture("mixed.mjs", { ...legacy, provider: "other" });
-  await assert.rejects(readDescription(mixed, "peek", []), /公开描述损坏/);
+  assert(data);
+  assert.partialDeepStrictEqual(data, { provider: "editor", version: "1.0.0" });
+  const origin = data.tree[commandOrigin];
+  assert.partialDeepStrictEqual(origin, { provider: "book", version: "2.0.0", name: "read" });
+  assert.deepEqual(data.binding, { kind: "action", action: "read", provider: "text", version: "3.0.0" });
+  assert(!Object.hasOwn(data, "project") && origin && !Object.hasOwn(origin, "project"));
+  for (const mixed of [
+    { ...legacy, provider: "editor" },
+    { ...legacy, entries: { peek: { ...legacy.entries.peek, provider: "book" } } },
+    { ...legacy, binding: { ...legacy.binding, provider: "text" } },
+  ]) {
+    const file = await fixture("mixed.mjs", mixed);
+    await assert.rejects(readDescription(file, "peek", []), /公开描述损坏/);
+  }
 });
 
 test("声明动作与不同挂载的管理查询共享选中项目描述，不加载业务或生成器", async t => {
@@ -45,7 +53,7 @@ test("声明动作与不同挂载的管理查询共享选中项目描述，不�
   const owner = await put("jr.yaml", { plugins: { one: "./lib/jr.yaml", two: "./lib/jr.yaml" } });
   const direct = await describe({ file: target });
   assert.deepEqual(direct.documentation, { status: "available", entry: file("lib/README.md") });
-  assert.deepEqual(direct.entries.map((e: { name: string }) => e.name), ["read"]);
+  assert.deepEqual(direct.entries.map(e => e.name), ["read"]);
   for (const name of ["one", "two"]) {
     const result = await queryDependencies({ alias: name }, owner);
     assert.partialDeepStrictEqual(result, { documentation: direct.documentation, entries: direct.entries });

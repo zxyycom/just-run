@@ -9,6 +9,7 @@
     "./invocation": "./invocation.ts",
     "./mounts": "./mounts.ts",
     "./tree": "./tree.ts",
+    "./context": "./context.ts",
     "./target": "./target.ts",
     "./syntax": "./syntax.ts"
   },

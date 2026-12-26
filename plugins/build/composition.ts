@@ -14,6 +14,7 @@ import { isDevBinding, readAll, type FullManifest } from "@just-run/declarations
 import { checkName, object, type Binding, type Json, type Task } from "@just-run/contracts";
 import { prepareRequest } from "@just-run/dsl/request";
 import { commandTarget, type CommandTree } from "@just-run/cli/mounts";
+import { callCommand } from "@just-run/cli/context";
 
 export type EntryKind = "cli" | "actions";
 type Candidate = {
@@ -355,12 +356,13 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   }
 
   const use = entry.tree
-    ? `import {runAction, runFixed, runCommand, writeTerminal} from ${quote(runtimeModule)};`
+    ? `import {runAction, runFixed} from ${quote(runtimeModule)};`
     : `import {runFixed, execute, writeTerminal} from ${quote(runtimeModule)};`;
   const capacity = (owner: FullManifest) => `const limits = ${owner.limits ? literal(owner.limits) : "undefined"};`;
 
   async function command({ name, targets }: TreeEntry) {
     const handlers: string[] = [];
+    let hasModule = false;
     const workers = new Map<string, string>();
     const environments = new Map<string, FullManifest>();
     for (const [key, { target, manifest, version, alias }] of targets) {
@@ -380,17 +382,21 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       if (ref.kind !== "action") {
         bindings.set(key, { kind: ref.kind, project: provider.name, version });
       }
+      const branch = main + "." + handlers.length + ".js";
+      if (ref.kind === "module") {
+        const file = resolve(dirname(manifest), ref.path);
+        const load = await writeBranch(branch, `export { ${quote(ref.member)} as default } from ${quote(file)};`);
+        const label = quote(basename(file) + "#" + ref.member);
+        hasModule = true;
+        handlers.push(`[${quote(key)}, async (input, cli) => callCommand((await ${load}).default, displayName, input, cli, ${label})]`);
+        continue;
+      }
       let run: string;
       let args: string;
       if (ref.kind === "request") {
         // 固定组合的第二个参数是父动作上下文，不接收命令上下文。
         run = await fixed(provider, resolve(dirname(manifest), ref.path), false);
         args = "input";
-      } else if (ref.kind === "module") {
-        const handler = modulePlugin(resolve(dirname(manifest), ref.path), ref.member);
-        const binding = `{version:${quote(version)}, plugin:${handler}}`;
-        run = `(input, cli, action) => runAction(action, input, new Map([[action, ${binding}]]), undefined, cli)`;
-        args = "input, cli, displayName";
       } else {
         const local = await selection.resolve(provider, ref.action, manifest + " exports.cli." + name);
         if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
@@ -401,16 +407,15 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
         run = `(input, cli) => runAction(${quote(ref.action)}, input, new Map([${binding}]), limits, cli)`;
         args = "input, cli";
       }
-      const branch = main + "." + handlers.length + ".js";
       const load = await writeBranch(branch, [use, capacity(provider), ...imports.splice(0), "export default " + run + ";"].join("\n"));
       functions.clear(); // 下个延迟加载的分支有自己的导入和函数声明。
       handlers.push(`[${quote(key)}, async (input, cli) => (await ${load}).default(${args})]`);
     }
-    return { handlers, workers };
+    return { handlers, workers, hasModule };
   }
 
   if (entry.tree) {
-    const { handlers, workers } = await command(entry.tree);
+    const { handlers, workers, hasModule } = await command(entry.tree);
     const { name, tree: spec, runtime, launches, defaultCli } = entry.tree;
     const selected = launches ? defaultCli : name;
     const setup: string[] = [];
@@ -441,7 +446,8 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
   if (!worker) throw new Error("未知子进程入口");
   await worker();
 } else { ${launch} }` : launch;
-    await writeFile(main, `${use}
+    await writeFile(main, `import {runCommand, writeTerminal} from ${quote(runtimeModule)};
+${hasModule ? "const callCommand = " + callCommand + ";" : ""}
 const entry = process.env.JR_INVOKED_AS || ${quote(selected)};
 const displayName = process.env.JR_DISPLAY_NAME || entry;
 const project = process.env.JR_CLI_PROJECT;

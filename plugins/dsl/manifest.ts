@@ -3,8 +3,12 @@ import type { Json } from "@just-run/contracts";
 import { dataFiles } from "./data.ts";
 import { createExpansion } from "./expansion.ts";
 
-type ManifestSite = "root" | "exports" | "entries" | "declaration" | "commands" | "command" | "value"
+type ManifestSite = "root" | "exports" | "entries" | "declaration" | "cli" | "cliEntry" | "commands" | "command" | "value"
   | "metadata" | "schema" | "callbacks" | "contract" | "path" | "types" | "settings";
+
+function isCommandTable(site: ManifestSite) {
+  return site === "cli" || site === "commands";
+}
 
 // 具名表先按名字取声明，再解释字段。名为 help 或 schema 的命令仍然可以复用。
 function manifestChild(site: ManifestSite, key: string | number): ManifestSite | undefined {
@@ -22,7 +26,7 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
       return key === "schema" ? "schema" : undefined;
     case "exports":
       if (key === "actions") return "entries";
-      if (key === "cli") return "commands";
+      if (key === "cli") return "cli";
       return;
     case "entries":
       return "declaration";
@@ -36,15 +40,20 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
     case "metadata":
     case "path":
       return;
+    case "cli":
+      // 只有单个根命令名可以声明脚本。子命令中 module、native 都可以是命令名。
+      return /\s/.test(key.trim()) ? "command" : "cliEntry";
     case "commands":
       return "command";
     case "value":
       return "value";
+    case "cliEntry":
     case "command":
       // 显式元数据按数据展开；其余键是内联子命令，不能把同名的 schema、start 等误作声明字段。
       if (["help", "examples", "example", "description"].includes(key)) return;
-      if (["aliases", "alias", "exclusive", "output", "argv", "stopAtPositional", "native"].includes(key)) return "value";
-      if (key === "module") return "path";
+      if (["aliases", "alias", "exclusive", "output", "argv", "stopAtPositional"].includes(key)) return "value";
+      if (site === "cliEntry" && key === "native") return "value";
+      if (site === "cliEntry" && key === "module") return "path";
       if (key === "options") return "entries";
       if (key === "commands") return "commands";
       return key === "call" ? "declaration" : "command";
@@ -65,19 +74,22 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
 function manifestString(value: string, site: ManifestSite, from: string) {
   if (site !== "root" && site !== "value" && value.startsWith("$/")) return { ref: "#" + value.slice(1) };
   // 只认整值，不在说明文字中替换引用。相邻项目、模块导出和别名#cli 仍各归原入口。
+  const command = site === "cliEntry" || site === "command";
   const hash = value.indexOf("#");
   if (hash > 0 && !/\s/.test(value.slice(hash))) {
     const path = value.slice(0, hash);
     const data = /\.(json|ya?ml)$/i.test(path);
     // 命令别名也可以带文件扩展名。非指针片段留给挂载入口，不读同名文件。
-    if (data && (site === "command" || site === "commands") && value[hash + 1] && value[hash + 1] !== "/") return value;
+    if (data && (command || isCommandTable(site)) && value[hash + 1] && value[hash + 1] !== "/") return value;
     if ((/^\.\.?[\\/]/.test(path) || !/\s/.test(path))
       && (data || (value[hash + 1] === "/" && /[\\/:]/.test(path)))) return { ref: value };
   }
+  // 排除数据指针后，挂载的别名和目标名即使带扩展名也不是片段旁的文件。
+  if (command && hash > 0 && (value.startsWith("#cli/", hash) || value.startsWith("#/defs/", hash))) return value;
   if ((site === "callbacks" || site === "contract") && /\.(json|ya?ml)$/i.test(value)) return { ref: value };
   // 片段中的路径由声明它的文件定位，交给已有加载器时统一相对项目清单。
   if (from && !value.startsWith("$") && !isAbsolute(value) && !/^\w+:/.test(value)
-    && (site === "path" || site === "schema" || ((site === "command" || site === "declaration")
+    && (site === "path" || site === "schema" || ((command || site === "declaration")
       && /\.(?:[cm]?[jt]s|ya?ml)(?:#[^#]+)?$/i.test(value)))) {
     const path = join(dirname(from), value).split(sep).join("/");
     return path.startsWith("../") ? path : "./" + path;
@@ -89,7 +101,7 @@ export function manifestExpansion(doc: Record<string, Json>, file?: string, refe
   return createExpansion<ManifestSite>(doc, {
     label: "清单",
     descend: manifestChild,
-    deferMerge: site => site === "commands",
+    deferMerge: isCommandTable,
     string: manifestString,
     references,
     load: file ? dataFiles(file, doc) : undefined,

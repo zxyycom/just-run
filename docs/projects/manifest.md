@@ -121,6 +121,8 @@ JR 在声明方的 `node_modules` 中查找包；pnpm 虚拟仓中也可用同�
 
 例如 `./parts/action.yaml#/send` 中的 `./send.mjs` 指向 `parts/send.mjs`，`$/defs/text` 取同一份 `action.yaml` 的定义。
 
+外置命令片段中的模块也相对片段文件定位，省略 `commands` 时规则相同。[挂载引用](commands.md#组合已有命令)如 `book#cli/view.ts` 仍按别名和命令名查找。
+
 在清单的声明位置可以写 `$/` 开头的文档内路径。例如：
 
 - 绑定和导出：`plugins`、`exports.actions`、`exports.cli` 的表项。

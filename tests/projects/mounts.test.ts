@@ -138,6 +138,23 @@ test("命令定位到声明项目，复用私有动作、组合或原始转发�
   }
 });
 
+test("外置分组的 module 和 native 子命令无论是否写 commands 都调用片段旁的模块", async t => {
+  const { put } = await projectWorkspace(t);
+  await put("read.mjs", 'export default () => "root"; export const show = () => "root:show";');
+  await put("parts/read.mjs", 'export default () => "parts"; export const show = () => "parts:show";');
+  const group = { module: { call: "./read.mjs#show" }, native: "./read.mjs" };
+  await put("parts/menu.yaml", { compact: group, explicit: { commands: group } });
+  const file = await put("jr.yaml", { exports: { cli: { tools: { commands: {
+    compact: "./parts/menu.yaml#/compact", explicit: "./parts/menu.yaml#/explicit",
+  } } } } });
+  const [tools] = await listEntries(file, undefined, "tools", "cli");
+  assert(tools.kind === "cli" && tools.tree);
+  for (const name of ["explicit", "compact"]) {
+    assert.deepEqual([await output(tools, [name, "module"]), await output(tools, [name, "native"])],
+      ["parts:show", "parts"], name);
+  }
+});
+
 test("本地增补命令仍能调用合并前的挂载和私有动作", async (t) => {
   const { file, put } = await mounted(t);
   await put("jr.yaml", { ...root, exports: { cli: { kit: {

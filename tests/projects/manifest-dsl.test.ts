@@ -205,6 +205,27 @@ cycle: ../jr.yaml#/version
   assert.throws(() => expand({ run: { $a: { $ref: "./package.json#/version" } } }, new Map()), /文档内/);
 });
 
+test("外置命令表只换算脚本和模块路径，不改写带扩展名的挂载", async t => {
+  const { put } = await projectWorkspace(t);
+  await put("parts/menu.yaml", `defs:
+  menu:
+    script: {module: ./start}
+    view: book#cli/view.ts
+    heading: book#/defs/title.mjs
+    tools:
+      commands:
+        show: kit.mjs#cli/show
+        local: ./read.mjs#cli
+`);
+  const file = await put("jr.yaml", { exports: { cli: "./parts/menu.yaml#/defs/menu" } });
+  assert.deepEqual(await readManifest(file), { exports: { cli: {
+    script: { module: "./parts/start" },
+    view: "book#cli/view.ts",
+    heading: "book#/defs/title.mjs",
+    tools: { commands: { show: "kit.mjs#cli/show", local: "./parts/read.mjs#cli" } },
+  } } });
+});
+
 test("简写与 JSON Pointer 允许引用 defs 以外的路径，循环和无效的未用引用仍拒绝", async () => {
   assert.deepEqual(expandManifest({
     defs: { alias: "$/exports/actions/show" },

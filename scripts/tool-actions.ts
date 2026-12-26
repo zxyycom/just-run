@@ -6,8 +6,9 @@ import { stringify } from "yaml";
 import { compile } from "@just-run/build/compile";
 import { actionMetadata, builderRuntime, type ResourceMap } from "@just-run/build";
 import { entryInfo } from "@just-run/sources/metadata";
-import { moduleParts, object } from "@just-run/contracts";
+import { moduleParts, object, type Json } from "@just-run/contracts";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
+import { readSettingsDeclaration } from "@just-run/declarations/settings";
 
 const repository = resolve(import.meta.dirname, "..");
 const providers = {
@@ -27,10 +28,12 @@ export function actionModule(project: FullManifest, name: string) {
 }
 
 // 两种随版清单只交付选中的动作。依赖已编入模块，其他导出组是数据，不参与入口选择。
-export function actionManifest(project: FullManifest, version: string, actions: Record<string, unknown>, resources?: string[]) {
+export function actionManifest(project: FullManifest, version: string, actions: Record<string, unknown>,
+  { resources, settings }: { resources?: string[]; settings?: Json } = {}) {
   const { commands, buildRuntime, buildWorkers, plugins, deployment, defaultCli, defaultService, exports, ...doc } = project.doc;
   const { cli, services, triggers, ...groups } = object(exports) ? exports : {};
   if (project.defaultAction && !Object.hasOwn(actions, project.defaultAction)) delete doc.defaultAction;
+  if (project.settings) doc.settings = settings ?? readSettingsDeclaration(project.settings);
   return { content: stringify({
     ...doc, name: project.name, version, exports: { ...groups, actions }, resources: resources?.length ? resources : undefined,
   }) };

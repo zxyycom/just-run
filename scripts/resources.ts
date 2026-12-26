@@ -120,7 +120,9 @@ async function bundledActions(dir: string, version: string, names?: string[]) {
     throw new Error(project.file + "：随版构建记录缺少 exports.actions");
   }
   const resources: ResourceMap = {
-    [destination + "/jr.yaml"]: actionManifest(project, version, report.exports.actions, assets),
+    [destination + "/jr.yaml"]: actionManifest(project, version, report.exports.actions, {
+      resources: assets, settings: report.settings,
+    }),
   };
   // 随版动作和客户端源码都是文本；遇到二进制资源时不能按 UTF-8 有损转换。
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { rename } from "node:fs/promises";
 import { test } from "node:test";
 import { readAll } from "@just-run/declarations/manifest";
 import { parseRequest } from "@just-run/dsl/document";
 import { show } from "../../plugins/manager/index.ts";
+import { findSettings } from "../../plugins/manager/settings-discovery.ts";
 import { actionManifest } from "../../scripts/tool-actions.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -31,6 +33,24 @@ test("随版清单只替换交付位置，保留嵌套数据和仍可用的默�
   assert.partialDeepStrictEqual(await show({ in: file("dist"), kind: "action", name: "read" }), {
     description: "提供方说明", examples,
   });
-  const selected = actionManifest(source, "2.0.0", { write: "write.mjs" }, ["guide.md"]);
+  const selected = actionManifest(source, "2.0.0", { write: "write.mjs" }, { resources: ["guide.md"] });
   assert.partialDeepStrictEqual(parseRequest(selected.content, "yaml"), { defaultAction: "write", resources: ["guide.md"] });
+});
+
+test("随版设置固定包名和外置 Schema，已有构建记录时不重读源码", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const id = "@fixture/kit";
+  const schema = { type: "object", properties: { quality: { type: "integer", default: 83 } } };
+  await put("src/package.json", { name: id });
+  await put("src/options.json", schema);
+  const source = await readAll(await put("src/jr.yaml", {
+    name: "sample", settings: { schema: "./options.json" }, exports: { actions: { read: "./read.ts" } },
+  }));
+  const shared = actionManifest(source, "2.0.0", { read: "../shared.mjs#read" });
+  await rename(file("src"), file("offline"));
+  const built = actionManifest(source, "2.0.0", { read: "read.mjs" }, { settings: { id, schema } });
+  for (const [dir, manifest] of Object.entries({ shared, built })) {
+    await put(dir + "/jr.yaml", manifest.content);
+    assert.deepEqual(await findSettings(id, file(dir)), { id, schema });
+  }
 });

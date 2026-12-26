@@ -78,6 +78,9 @@ global-jr show after --in plugins/time --kind action
 说明和[示例](../../../docs/composition/manifest.md#示例的展示顺序)各自优先用动作声明；扩展数据不增加公开入口。
 版本取本次 JR 构建版本，不带作者命令、构建配置、源码绑定或本机部署。只保留仍在交付范围内的默认动作。
 
+提供方声明了[插件设置](../../settings/docs/development.md#选择字段声明)时，随版清单会内联外置 Schema，并在省略 `settings.id` 时写入提供方的包名。
+在使用方项目运行 `global-jr settings get <依赖别名> --in .`，可核对生效值。
+
 - Python 和 Rust 客户端、Events、Time 和服务客户端动作使用各自目录中的模块和随包资源。服务清单只交付请求、查询和执行控制动作。
 - 声明查询、构建与管理动作共用 `plugins/tool-actions.mjs`。JR 统一准备资料，不运行这些工具的资源生成器。
   请[直接绑定安装目录中的清单](../../distribution/README.md#核对动作来源和项目版本)，不要只复制清单。

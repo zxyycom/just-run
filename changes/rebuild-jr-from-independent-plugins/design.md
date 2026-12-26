@@ -25,7 +25,7 @@
 外层可以集中声明内部插件和公开入口，内部插件也能在别处使用。[普通函数](../../docs/records/decisions/261217-bind-functions-as-actions.md)可以直接参与组合。需要单独维护一组声明时再设清单。
 
 **绑定**是给实现取一个供当前组合使用的名字。**公开**决定别人通过提供方能发现哪些入口。
-[现行规则](../../docs/projects/create.md#路径与可见性)在省略 `exports` 时按别名公开绑定；重构后[只公开显式导出的入口](../../docs/records/decisions/261226-expose-only-declared-entries.md)。
+按[现行规则](../../docs/projects/create.md#路径与可见性)，省略 `exports` 与空导出一致，[只公开显式导出的入口](../../docs/records/decisions/261226-expose-only-declared-entries.md)。
 当前组合可以按直接依赖别名查询和调用提供方的公开命令与动作，下一层不会自动取得同样的绑定。
 
 公开范围与访问权限分开。使用者可以自行绑定有权访问的模块或直接用 Node 导入，所用源码路径变化由使用者跟进。
@@ -76,6 +76,8 @@ Runtime、CLI、Settings 和 DSL 都是普通插件。按每条调用路径判�
 
 #### 声明与发现的交接
 
+完成态：`e1dba6a`，计划 `separate-declaration-discovery`。从该提交的计划目录读取迁移与验证记录。
+
 - **读取**：`@just-run/dsl` 展开清单，`@just-run/dsl/document` 解析文本。
   [声明查询](../../plugins/declarations/README.md)用 `@just-run/project/discovery` 列表和点查。坏签名不妨碍文档定位或按种类查动作。
 - **使用**：[编辑器](../../docs/projects/create.md#本地项目)内直接用 `$book.count`。
@@ -83,7 +85,14 @@ Runtime、CLI、Settings 和 DSL 都是普通插件。按每条调用路径判�
   调命令用 `global-jr project run --project . book notes count "  Notes  "`。
 - **公开**：第三方不能沿私有绑定继续查找。显式挂载后按新名调用，目标仍在声明处解析。
 - **验证**：在无内核和执行实现的七包副本查到 `count`。独立的声明查询制品同样可用。源码和插件包三层调用、两轮 JR 构建普通笔记命令均通过。对照[原始基线](resources/baseline.md)，55 个项目共减少 90 项隐式入口，没有移除显式入口。
-- **下一步**：在“插件组合与独立调用”中，沿[同一函数的三条路径](resources/composition-cases.md#同一函数三条路径)逐个验证直接函数、独立 CLI 和 JR 动作。读取独立不代表其余执行、完整安装升级或所有插件都已独立；这些仍按上表分别验收。
+
+#### 插件组合与独立调用的交接
+
+- [笔记计数](../../plugins/cli/examples/command-tree/standalone.md)：直接导入、命令树调用、JR 动作都能将 `"  Notes  "` 计为 5。只有 JR 动作按 Schema 拒绝空文本。五包生产副本和从中构建的单文件都不需要 JR Runtime。
+- [替换实现](../../examples/plugin-callbacks.md#复用上传器的分片函数)：两种回调分别得到 `NOTES` 和 `(Notes)`。上传均返回 `offline://fr/am/e`；自行绑定分片函数不改变提供方的公开列表。
+- [参数来源](../../plugins/settings/README.md#共用一个值)：固定与批次直接传值，设置才合并多层偏好。改坏命令签名不影响[独立审阅](../../plugins/extensions/document-review/README.md#从项目清单取得阅读入口)。
+
+- [源码依赖](../../docs/development/guide.md#单独消费源码入口)：普通设置预检、版本读取、服务端点与无调度附件不需要内核。随版 Settings 库仍提供动态请求执行。交付阶段再核对整包、选库、升级和源码专用测量的前提。
 
 #### 四类检查
 

@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { isStringArray, object, text, type Context, type Json } from "@just-run/contracts";
 
 type DirectoryInput = { directory?: unknown; project?: unknown };
@@ -16,12 +17,14 @@ export function requireDirectory(input: DirectoryInput) {
   return directory;
 }
 
-export async function readInvocation(input: Record<string, Json>, ctx: Context) {
+export async function readInvocation(input: Record<string, Json>, ctx: Pick<Context, "action" | "get">) {
   const legacy = Object.hasOwn(input, "project");
   if (legacy && Object.hasOwn(input, "invocation")) throw new Error(ctx.action + "：invocation 与 project 不能同时指定");
-  const value = await ctx.get(legacy ? input.project : input.invocation);
-  if (!object(value) || typeof value.file !== "string" || !isStringArray(value.args)) {
-    throw new Error(ctx.action + "：invocation 需要清单路径和参数数组");
+  const slot = legacy ? input.project : input.invocation;
+  if (slot === undefined) throw new Error(ctx.action + "：需要 invocation 槽位");
+  const value = await ctx.get(slot);
+  if (!object(value) || typeof value.file !== "string" || !isAbsolute(value.file) || !isStringArray(value.args)) {
+    throw new Error(ctx.action + "：invocation 需要清单绝对路径和参数数组");
   }
   return { file: value.file, args: value.args };
 }

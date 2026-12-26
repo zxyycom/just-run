@@ -22,8 +22,6 @@ export interface LibraryOptions {
   tsconfig?: string;
 }
 
-type LibraryInput = LibraryOptions | (Omit<LibraryOptions, "directory"> & { project: string });
-
 async function libraryFile(sourceDir: string, path: string, at: string) {
   const file = resolve(sourceDir, path);
   const local = relativeWithin(sourceDir, file);
@@ -226,7 +224,7 @@ async function bundle(sourceDir: string, source: string, target: string,
 }
 
 // 编译源码入口；pnpm 的选文件、静态文件和最终归档由调用方负责。
-export async function buildLibrary(options: LibraryInput) {
+export async function buildLibrary(options: LibraryOptions) {
   const directory = requireDirectory(options);
   if (!isAbsolute(directory) || !isAbsolute(options.out)) throw new Error("library：directory 和 out 必须是绝对路径");
   const sourceDir = await realpath(directory), out = resolve(options.out);

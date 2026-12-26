@@ -14,6 +14,7 @@ function selectManifest(doc: Json, file: string, byName = false) {
   return (fields: readonly string[], exports: readonly string[] = []) => {
     const selection = new Map<string, Selection | undefined>(fields.map(key => [key, undefined]));
     selection.delete("defs");
+    if (byName && selection.has("commands")) selection.set("commands", "byName");
     if (exports.length || selection.has("exports")) {
       selection.set("exports", new Map<string, Selection | undefined>(exports.map(key => [key, byName ? "byName" : undefined])));
     }

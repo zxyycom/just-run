@@ -30,6 +30,7 @@ test("独立构建和 Node 库不需要离线交付、组合命令、设置或�
   await put("source/package.json", { name: "letter-count", version: "1.0.0", type: "module", exports: "./count.ts" });
   await put("source/count.ts", "export const count = (s: string) => [...s].length;");
   const { buildLibrary } = await import("@just-run/build/library");
+  // @ts-expect-error 新代码只接受 directory；来自 JS 的双键输入也必须拒绝。
   await assert.rejects(buildLibrary({ directory: project, project, out: file("library") }), /directory.*project/);
   const library = await buildLibrary({ directory: project, out: file("library") });
 

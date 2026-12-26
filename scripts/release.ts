@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, mkdtempDisposable, readdir, rename } from "node:fs/promises";
-import { dirname, isAbsolute, join, parse, resolve } from "node:path";
+import { dirname, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { absent, checkDirectory } from "@just-run/paths";
 import { authorCommand } from "@just-run/build/author";
@@ -26,7 +26,6 @@ async function requireNewDirectory(path: string) {
 export async function prepareRelease(input: Json, ctx: Context) {
   if (!object(input)) throw new Error(usage);
   const { file, args } = await readInvocation(input, ctx);
-  if (!isAbsolute(file)) throw new Error("release：需要作者请求的项目清单绝对路径");
   const directory = dirname(file);
   const [target, tag] = args;
   const selection = { directory, sameVersion: input.sameVersion, dependencies: input.dependencies };

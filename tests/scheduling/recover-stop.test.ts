@@ -35,7 +35,7 @@ async function interrupted(t: TestContext, { binding, submission, mode }: Scenar
   let submissionId;
   try {
     if (attached) {
-      const target = { project: "./jr.yaml" };
+      const target = { manifest: "./jr.yaml" };
       const result = await source.manage("preview-attach", target);
       assert("preview" in result && object(result.preview) && typeof result.preview.revision === "string");
       await source.manage("attach", { ...target, revision: result.preview.revision });

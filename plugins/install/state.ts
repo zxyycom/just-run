@@ -9,7 +9,7 @@ import { parseRequest } from "@just-run/dsl/document";
 function sameReference(a?: ProjectRef, b?: ProjectRef) {
   if (!a || !b || typeof a === "string" || typeof b === "string") return a === b;
   if (isPackageRef(a) || isPackageRef(b)) return isPackageRef(a) && isPackageRef(b) && a.package === b.package;
-  return a.project === b.project && a.source === b.source && a.version === b.version;
+  return a.release === b.release && a.source === b.source && a.version === b.version;
 }
 
 export async function projectState(file: string, original?: string) {
@@ -28,7 +28,7 @@ export async function projectState(file: string, original?: string) {
   }
 
   async function render() {
-    if (!changes.size) return { next: original, project: current };
+    if (!changes.size) return { next: original, definition: current };
     const yaml = parseDocument(raw);
     if (!yaml.has("plugins")) yaml.set("plugins", yaml.createNode({}));
     const table = yaml.get("plugins");
@@ -40,13 +40,13 @@ export async function projectState(file: string, original?: string) {
         throw new Error(file + " plugins." + alias + "：请直接编辑合并来源");
       }
       if (!spec) table.delete(alias);
-      else if (isMap(previous) && typeof spec !== "string" && !isPackageRef(spec) && previous.has("project")) {
+      else if (isMap(previous) && typeof spec !== "string" && !isPackageRef(spec) && (previous.has("release") || previous.has("project"))) {
         const ref = refs[alias];
         if (typeof ref === "string" || isPackageRef(ref)) throw new Error(file + " plugins." + alias + "：请直接编辑声明来源");
         if (spec.source !== ref.source && spec.source) previous.set("source", spec.source);
         if (spec.version !== ref.version && spec.version) previous.set("version", spec.version);
       } else if (isScalar(previous) && typeof binding === "string" && typeof spec !== "string" && !isPackageRef(spec)
-        && spec.project === alias && !spec.source && spec.version) {
+        && spec.release === alias && !spec.source && spec.version) {
         // 保留范围简写的引号和行内注释。
         previous.value = spec.version;
       } else {
@@ -75,7 +75,7 @@ export async function projectState(file: string, original?: string) {
         throw new Error(file + " plugins." + alias + "：改动影响其他依赖，请直接编辑声明来源");
       }
     }
-    return { next, project: updated };
+    return { next, definition: updated };
   }
   return { doc, refs, plugins, change, render };
 }

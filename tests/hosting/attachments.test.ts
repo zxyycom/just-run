@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, rename } from "node:fs/promises";
+import { readFile, realpath, rename } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { object, type Json } from "../../plugins/contracts/model.ts";
@@ -10,7 +10,7 @@ const rules = {
   low: { objects: ["account"], when: { source: "balance", below: 20, reset: 30 },
     request: { run: { $notify: { amount: "$trigger.value", note: "private-sample" } } } },
 };
-const project = {
+const definition = {
   name: "account", defaultService: "monitor", version: "1.0.0",
   exports: {
     services: { manual: { actions: ["inspect"] }, monitor: { actions: ["inspect", "notify"], triggers: ["low"] } },
@@ -19,13 +19,13 @@ const project = {
 };
 const log = 'import {appendFileSync} from "node:fs"; const record = x => appendFileSync(process.env.JR_HOME + "/calls", x);';
 const probe = (label: string) => log + 'record("load");export default ()=>' + JSON.stringify(label);
-const dev = { project: "./jr.yaml", dev: true };
+const dev = { manifest: "./jr.yaml", dev: true };
 const inspect = { run: { $inspect: {} } };
 
 async function account(t: TestContext) {
   const { file, put, open, close } = await hostFixture(t);
   await put("host.json", { state: "jobs.json", log: "access.log", init: { plugins: {} } });
-  await put("jr.yaml", project);
+  await put("jr.yaml", definition);
   await put("home/calls", "");
   await put("probe.mjs", probe("A"));
   await put("notify.mjs", log + 'export default x=>{record("notify:"+x.amount);return x}');
@@ -57,8 +57,8 @@ test("预览核对默认入口和规则授权；源码变更后旧修订不能�
   const { put, open, calls } = await account(t);
   const host = await open();
   const invalid = { ...rules.low, request: { run: { $cleanup: {} } } };
-  await put("ungranted.yaml", { ...project, exports: { ...project.exports, triggers: { low: invalid } } });
-  await assert.rejects(preview(host, { project: "./ungranted.yaml" }), /triggers\.low.*\$cleanup/);
+  await put("ungranted.yaml", { ...definition, exports: { ...definition.exports, triggers: { low: invalid } } });
+  await assert.rejects(preview(host, { manifest: "./ungranted.yaml" }), /triggers\.low.*\$cleanup/);
   const stale = await preview(host, dev);
   assert.equal(stale.entry, "monitor");
   assert.deepEqual(stale.actions, ["inspect", "notify"]);
@@ -69,10 +69,41 @@ test("预览核对默认入口和规则授权；源码变更后旧修订不能�
   assert.equal(await calls(), "");
 });
 
+test("接入目标只接受一种路径字段；旧授权重启后沿用同一修订，不扩大授权", async t => {
+  const { file, put, open, close, calls } = await account(t);
+  let host = await open();
+  const legacy = { project: "./jr.yaml", entry: "manual", dev: true };
+  const current = { ...dev, entry: "manual" };
+  const manifest = await realpath(file("jr.yaml"));
+  const plan = await host.manage("preview-attach", legacy);
+  assert("preview" in plan && object(plan.preview) && typeof plan.preview.revision === "string");
+  const { revision } = plan.preview;
+  assert.equal(plan.preview.manifest, manifest);
+  assert(!("project" in plan.preview));
+  const both = { ...legacy, ...current };
+  await assert.rejects(preview(host, both), /manifest.*project/);
+  await assert.rejects(host.manage("attach", { ...both, revision }), /manifest.*project/);
+  await assert.rejects(host.manage("attach", { ...dev, revision }), /修订/);
+  assert.equal(await calls(), "");
+  const approved = await host.manage("attach", { ...legacy, revision });
+  assert("preview" in approved && object(approved.preview) && !("project" in approved.preview));
+  assert.equal(approved.preview.manifest, manifest);
+  await close();
+  const stored: unknown = JSON.parse(await readFile(file("jobs.json.grants/" + revision + ".json"), "utf8"));
+  assert(object(stored));
+  assert.deepEqual(stored.target, { name: "account", project: manifest, entry: "manual", dev: true });
+  host = await open();
+  assert.equal((await preview(host, current)).revision, revision);
+  await put("other.yaml", definition);
+  await assert.rejects(preview(host, { ...legacy, project: "other.yaml" }), /接入名称/);
+  await assert.rejects(host.submit("denied", { run: { $notify: {} } }), /未绑定/);
+  await assert.rejects(observe(host, 1, 18), /未启用/);
+});
+
 test("手动入口不授权规则；改用开发接入后只自动重载实现，新增授权须重新确认", async t => {
   const { put, open, calls } = await account(t);
   const host = await open();
-  await attach(host, { project: "./jr.yaml", entry: "manual" });
+  await attach(host, { manifest: "./jr.yaml", entry: "manual" });
   await assert.rejects(host.submit("hidden", { run: { $cleanup: {} } }), /未绑定/);
   await assert.rejects(observe(host, 1, 18), /未启用/);
   await host.submit("A", inspect);
@@ -89,8 +120,8 @@ test("手动入口不授权规则；改用开发接入后只自动重载实现�
   await host.submit("B", inspect);
   await result(host, "B", "B");
   await result(host, "A", "A");
-  await put("jr.yaml", { ...project, exports: { ...project.exports, services: {
-    ...project.exports.services, monitor: { actions: ["inspect", "notify", "cleanup"], triggers: ["low"] },
+  await put("jr.yaml", { ...definition, exports: { ...definition.exports, services: {
+    ...definition.exports.services, monitor: { actions: ["inspect", "notify", "cleanup"], triggers: ["low"] },
   } } });
   await until(async () => {
     const info = await host.manage("inspect", {});
@@ -105,7 +136,7 @@ test("手动入口不授权规则；改用开发接入后只自动重载实现�
 test("切换实现并重启不重复提醒；日志轮转后沿用轮次，不写业务值", async t => {
   const { file, put, open, close, calls } = await account(t);
   let host = await open();
-  const input = { project: "./jr.yaml" };
+  const input = { manifest: "./jr.yaml" };
   await attach(host, input);
   async function notification(sequence: number, amount: number) {
     const state = await observe(host, sequence, amount);
@@ -160,7 +191,7 @@ test("同名接入冲突；退出只撤销自身动作和规则，旧结果可�
   await put("second/jr.yaml", { name: "other", defaultService: "manual",
     exports: { services: { manual: { actions: ["echo"] } }, actions: { echo: "./echo.mjs" } } });
   await put("second/echo.mjs", "export default value=>value");
-  await attach(host, { project: "second/jr.yaml" });
+  await attach(host, { manifest: "second/jr.yaml" });
   await assert.rejects(attach(host, { ...dev, name: "third" }), /冲突/);
   host = await open();
   await host.manage("detach", { name: "account" });

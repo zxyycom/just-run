@@ -32,8 +32,8 @@ export function localize(source: string, pin: Pin): Pin {
 }
 
 // 索引允许不同版本指向不同清单。显式选版和托管恢复按源名和项目名查旧版。
-function namedKey(source: string, project: string) {
-  return JSON.stringify([source, project]);
+function namedKey(source: string, release: string) {
+  return JSON.stringify([source, release]);
 }
 
 export function identity(pin: Pin) {
@@ -92,21 +92,21 @@ export function relativePin(pin: Pin, source: string): Pin {
   return { ...pin, source, plugins };
 }
 
-export async function downloaded(source: string, project: string, range = "*") {
-  const key = namedKey(source, project);
+export async function downloaded(source: string, release: string, range = "*") {
+  const key = namedKey(source, release);
   const root = cacheRoot(key);
   await checkDirectory(root, home());
   const versions = exactVersion(range) ? [range] : (await readdir(root).catch(absent) ?? []).filter(exactVersion);
   // 下载中断可能留下版本目录；只有最后写入的缓存锁才能证明该版本已下载。
   for (const version of matchingVersions(versions, range)) {
     const pin = await cachedVersion(key, version);
-    if (pin) return isAbsolute(pin.source) ? relativePin(pin, project + "/jr.yaml") : pin;
+    if (pin) return isAbsolute(pin.source) ? relativePin(pin, release + "/jr.yaml") : pin;
   }
 }
 
 export function managementCommand(file: string, command: string) {
-  const project = sameLocation(resolve(file), globalManifest()) ? "" : " --in <目录>";
-  return "global-jr " + command + project;
+  const target = sameLocation(resolve(file), globalManifest()) ? "" : " --in <目录>";
+  return "global-jr " + command + target;
 }
 
 type Materialization = { validate(pin: Pin, dir: string): Promise<void> } | { repair: string };
@@ -171,7 +171,7 @@ export async function declaredPins({ file, refs }: { file: string; refs: Record<
 export function matches(pin: Pin, ref: ProjectRef, file: string) {
   if (isPackageRef(ref)) return false;
   if (typeof ref !== "string") {
-    return !!pin.sourceName && pin.name === ref.project && (!ref.source || ref.source === pin.sourceName);
+    return !!pin.sourceName && pin.name === ref.release && (!ref.source || ref.source === pin.sourceName);
   }
   if (pin.sourceName) return false;
   return pin.source === ref || sameLocation(address(file, pin.source), address(file, ref));

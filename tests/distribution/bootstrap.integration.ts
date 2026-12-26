@@ -33,8 +33,8 @@ async function invoke(entry: string, as: "jr" | "global-jr", cwd: string, ...arg
 
 await invoke(cli, "global-jr", root, "publish", dist, feed);
 const install: unknown = JSON.parse(await invoke(cli, "global-jr", app, "install", join(feed, "jr.yaml")));
-assert(object(install) && Array.isArray(install.projects));
-const [file] = install.projects;
+assert(object(install) && Array.isArray(install.manifests));
+const [file] = install.manifests;
 assert(typeof file === "string");
 await rename(feed, join(test.path, "offline-feed"));
 const launcher = { module: "just-run.min.mjs" };

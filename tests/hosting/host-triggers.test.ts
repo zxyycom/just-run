@@ -9,7 +9,8 @@ import { hostFixture, type Host } from "../support/host.ts";
 import { attach } from "./attachment.ts";
 
 const minute = 60_000;
-const grant = (rule: string, actions = ["sample"], source?: string) => ({ project: "./jr.yaml", rule, actions, source });
+const grant = (rule: string, actions = ["sample"], source?: string) => ({ manifest: "./jr.yaml", rule, actions, source });
+const legacyGrant = ({ rule, actions, source }: ReturnType<typeof grant>) => ({ project: "jr.yaml", rule, actions, source });
 const admin = (host: Host, action: string, name: string) => host.manage(action + "-trigger", { name });
 
 async function fixture(t: TestContext, yaml: string) {
@@ -67,7 +68,7 @@ async function fixture(t: TestContext, yaml: string) {
       worker: { module: "./actions.mjs#worker", uses: { cpu: 1 } },
     },
   };
-  async function open(triggers?: Record<string, ReturnType<typeof grant>>, catalog?: object) {
+  async function open(triggers?: Record<string, ReturnType<typeof grant | typeof legacyGrant>>, catalog?: object) {
     if (triggers) await writeFile(file("config.json"), JSON.stringify({ state: "state.json", log: "events.log", init, triggers, catalog }));
     return start("config.json", clock);
   }
@@ -110,9 +111,12 @@ test("白名单限制根和嵌套动作、来源与对象；手动请求不解�
       request: {run: {$sample: hidden}}
   `);
   await assert.rejects(f.open({ x: grant("nested", ["worker"], "changed") }), /未绑定实例/);
-  await assert.rejects(f.open({ x: grant("nested", ["sample"], "changed") }), /未绑定实例/);
+  await assert.rejects(f.open({ x: legacyGrant(grant("nested", ["sample"], "changed")) }), /未绑定实例/);
+  await assert.rejects(f.open({ x: legacyGrant(grant("nested", ["sample", "worker"], "other")) }), /来源未授权/);
   await assert.rejects(f.open({ x: grant("nested", ["sample", "worker"], "other") }), /来源未授权/);
   await assert.rejects(f.open({ x: grant("exhausted", ["worker"], "cpu") }), /不能占用被监测额度/);
+  await assert.rejects(f.open({ x: { ...grant("nested", ["sample", "worker"], "changed"), project: "./jr.yaml" } }),
+    /triggers\.x.*manifest.*project/);
   const host = await f.open({ x: grant("nested", ["sample", "worker"], "changed") });
   await assert.rejects(host.manage("event", { source: "changed", object: "B", sequence: 1 }), { statusCode: 404 });
   await assert.rejects(admin(host, "enable", "hidden"), { statusCode: 404 });
@@ -374,23 +378,25 @@ test("候选占用受监测额度时拒绝注册，原绑定继续运行并可�
   assert.deepEqual(await f.calls(), ["alert"]);
 });
 
-test("等价路径切换不能重放清理过的单次和事件，也不能绕过暂停、停用", async t => {
+test("从 project 迁到等价 manifest 路径不重放清理过的单次和事件，也不绕过暂停、停用", async t => {
   const f = await fixture(t, immediate + `
     once: {objects: [A], when: {at: 0}, request: {run: {$sample: once}}}
     later: {objects: [A], when: {at: 100}, request: {run: {$sample: later}}}
   `);
   const grants = { once: grant("once"), ...change, paused: grant("later"), off: grant("later") };
-  let host = await f.open(grants);
+  let host = await f.open(Object.fromEntries(Object.entries(grants).map(([name, spec]) => [name, legacyGrant(spec)])));
   await host.manage("event", event);
   for (const row of await wait(host, 2)) await host.control(row.id, "cleanup");
   await admin(host, "pause", "paused");
   await admin(host, "disable", "off");
   await f.close();
   f.tick(100);
-  host = await f.open(Object.fromEntries(Object.entries(grants).map(([name, spec]) => [name, { ...spec, project: "jr.yaml" }])));
+  host = await f.open(grants);
   const info = await host.manage("inspect", {});
   assert("triggers" in info);
-  assert.deepEqual(info.triggers.map(row => row.name).sort(), Object.keys(grants).sort());
+  assert.deepEqual(Object.fromEntries(info.triggers.map(r => [r.name, [r.enabled, r.paused]])), {
+    once: [true, false], update: [true, false], paused: [true, true], off: [false, true],
+  });
   await host.manage("event", event);
   assert.equal((await host.list(0, 10)).total, 0);
   assert.deepEqual((await f.calls()).sort(), [1, "once"]);
@@ -486,7 +492,7 @@ test("替换巡检规则只排空旧轮次已登记的待办", async t => {
         triggers: { poll: { objects: ["A"], when: { at, every }, request: { run: { $scan: "$trigger.round" } } } },
       },
     }));
-    await attach(host, { project: f.file("jr.yaml") });
+    await attach(host, { manifest: f.file("jr.yaml") });
   }
   await replace(100, 10);
   const started = once(process, "jr-scan-start", { signal: AbortSignal.timeout(5000) });

@@ -4,6 +4,7 @@ import type { TriggerRecord, TriggerRule } from "@just-run/execution/triggers";
 import { asJson, digest } from "@just-run/contracts/json";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { object, type Json, type Quotas } from "@just-run/contracts";
+import { manifestInput } from "../manifest-input.ts";
 
 type When =
   | { kind: "time"; at: number; everyMs?: number; policy: boolean }
@@ -111,21 +112,22 @@ export async function readRules(file: string, selections: unknown, limits: Quota
   if (selections === undefined) return rules;
   if (!object(selections)) throw new Error(file + " triggers：需要具名规则表");
   const base = await realpath(dirname(file));
-  const projects = new Map<string, FullManifest>();
-  for (const [id, spec] of Object.entries(selections)) {
+  const manifests = new Map<string, FullManifest>();
+  for (const [id, raw] of Object.entries(selections)) {
     const at = file + " triggers." + name(id, "triggers");
-    fields(spec, at, "project", "rule", "actions", "source");
-    const project = await realpath(resolve(base, name(spec.project, at + ".project")));
+    const spec = manifestInput(raw, at);
+    fields(spec, at, "manifest", "rule", "actions", "source");
+    const manifest = await realpath(resolve(base, name(spec.manifest, at + ".manifest")));
     const selected = name(spec.rule, at + ".rule");
-    const definition = projects.get(project) ?? await readAll(project);
-    projects.set(project, definition);
+    const definition = manifests.get(manifest) ?? await readAll(manifest);
+    manifests.set(manifest, definition);
     const exports = definition.doc.exports;
     const table = object(exports) && exports.triggers;
-    const location = project + " exports.triggers." + selected;
+    const location = manifest + " exports.triggers." + selected;
     if (!object(table) || !Object.hasOwn(table, selected)) throw new Error(location + "：规则不存在");
     const entry = table[selected];
     // 相同清单的相对、绝对及别名路径共用进度；随整个部署目录迁移仍保留相对身份。
-    const path = relative(base, project).split(sep).join("/");
+    const path = relative(base, manifest).split(sep).join("/");
     const reference = isAbsolute(path) || path.startsWith("../") ? path : "./" + path;
     const rule = triggerRule(id, entry, spec.actions, limits, reference, { source: spec.source, selected });
     rules.set(rule.key, rule);

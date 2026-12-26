@@ -60,7 +60,7 @@ function checkPrefixes({ file, plugins }: ActionDeclarations, name: string) {
     if (!Object.hasOwn(plugins, alias)) continue;
     const spec = plugins[alias];
     const at = file + " plugins." + alias;
-    const external = object(spec) && ("package" in spec || "project" in spec || "source" in spec);
+    const external = object(spec) && ("package" in spec || "release" in spec || "project" in spec || "source" in spec);
     if (!external && object(spec) && "native" in spec && !("module" in spec)) continue;
     const module = object(spec) ? spec.module : spec;
     if (!external && typeof module === "string" && isLocalModule(moduleParts(module, at).path)) continue;

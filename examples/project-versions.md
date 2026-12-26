@@ -73,7 +73,7 @@ global-jr stamp hello
 
 ```yaml
 plugins:
-  marker: {project: stamp, source: local}
+  marker: {release: stamp, source: local}
 ```
 
 ```powershell

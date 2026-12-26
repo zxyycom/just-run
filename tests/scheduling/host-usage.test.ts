@@ -22,7 +22,7 @@ async function scenario(t: TestContext) {
       plugins: {
         render: { module: "./job.mjs", uses: { cpu: 1 } },
         other: { module: "./job.mjs#other", uses: { memory: 1 } },
-        composite: { project: "./jr.yaml", alias: "lib", action: "composite" },
+        composite: { manifest: "./jr.yaml", alias: "lib", action: "composite" },
       },
     },
   });

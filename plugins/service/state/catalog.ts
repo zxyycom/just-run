@@ -5,7 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { digest } from "@just-run/contracts/json";
 import { loadBinding } from "@just-run/local/modules";
 import { isDigest } from "./archive.ts";
-import { prepareProject, readHostedActions } from "./project.ts";
+import { frozenSource, prepareHostedAction, readHostedActions } from "./hosted-action.ts";
+import { hasManifest, manifestInput } from "../manifest-input.ts";
 import { selectProject } from "@just-run/sources/resolve";
 import { readDependencies } from "@just-run/sources/dependencies";
 import { checkName, object, type Binding, type Quotas, type Registry, readQuotas } from "@just-run/contracts";
@@ -14,6 +15,7 @@ export { digest };
 
 // 不保存模块路径或代码。恢复只从当前受信文件找候选，并在 import 前验证。
 type Version = { name: string; version: string; digest: string };
+// project: true 和 project: 前缀属于快照、批次与待办共用的冻结协议，不是清单路径。
 export type AttachedPin = Version & { project: true; grant: string; attachment: string };
 type Pin = AttachedPin | Version & { project?: true; grant?: undefined; attachment?: undefined };
 export type Versions = Readonly<Record<string, string>>;
@@ -52,20 +54,20 @@ function identity(name: string, version: string) {
   return JSON.stringify([name, version]);
 }
 
-// 未指定版本的项目按原绑定选版，普通模块则固定为 local。
+// 未指定版本的清单绑定按原绑定选版，普通模块则固定为 local。
 function declaredVersion(spec: unknown) {
-  return object(spec) ? spec.version ?? ("project" in spec ? undefined : "local") : "local";
+  return object(spec) ? spec.version ?? (hasManifest(spec) ? undefined : "local") : "local";
 }
 
-// project 指使用方清单。只解析受信别名下点名的公开动作，不求值整棵项目树。
-async function projectAction(host: string, spec: Record<string, unknown>, frozen?: string) {
-  const { project, alias, action, version = frozen } = spec;
-  if (typeof project !== "string" || !project.trim() || typeof alias !== "string" || !alias.trim()
+// manifest 指使用方清单。只解析受信别名下点名的公开动作，不求值整棵依赖树。
+async function manifestAction(host: string, spec: Record<string, unknown>, frozen?: string) {
+  const { manifest, alias, action, version = frozen } = spec;
+  if (typeof manifest !== "string" || !manifest.trim() || typeof alias !== "string" || !alias.trim()
     || typeof action !== "string" || !action.trim() || (version !== undefined && (typeof version !== "string" || !version.trim()))
-    || Object.keys(spec).some(key => !["project", "alias", "action", "version"].includes(key))) {
-    throw new Error("受信项目需要 project、alias、action 和可选的 version");
+    || Object.keys(spec).some(key => !["manifest", "alias", "action", "version"].includes(key))) {
+    throw new Error("受信动作需要 manifest、alias、action 和可选的 version");
   }
-  const owner = resolve(dirname(host), project);
+  const owner = resolve(dirname(host), manifest);
   const { refs } = await readDependencies(owner);
   const source = Object.hasOwn(refs, alias) ? refs[alias] : undefined;
   if (!source) throw new Error(owner + "：未声明项目依赖 " + alias);
@@ -77,7 +79,7 @@ async function projectAction(host: string, spec: Record<string, unknown>, frozen
   const { description, example, examples, help, ...binding } = object(entry) ? entry : { module: entry };
   return {
     file, entry: { ...binding, version: pin.version },
-    origin: [origin, pin.name, action, binding.module],
+    origin: [frozenSource(origin), pin.name, action, binding.module],
   };
 }
 
@@ -129,22 +131,22 @@ export async function openCatalog(
   async function load(name: string, spec: unknown, options: { expected?: Pin; register?: boolean; check?: Check } = {}) {
     const { expected, register, check } = options;
     checkName(name, path + " plugins");
-    const target = object(spec) && "project" in spec
-      ? await projectAction(path, spec, expected?.project ? undefined : expected?.version)
+    const target = hasManifest(spec)
+      ? await manifestAction(path, manifestInput(spec, path + " 动作 " + name), expected?.project ? undefined : expected?.version)
       : { file: path, entry: spec, provider: undefined };
     if (target.provider) {
       if (expected && !expected.project) throw new Error(name + "：需要原发行项目");
       const copy = await mkdtempDisposable(join(tmpdir(), "jr-hosted-"));
       try {
-        const project = await prepareProject(copy.path, target, limits);
-        const pin: Pin = { name, version: project.version, digest: project.fingerprint, project: true };
+        const prepared = await prepareHostedAction(copy.path, target, limits);
+        const pin: Pin = { name, version: prepared.version, digest: prepared.fingerprint, project: true };
         const key = identity(name, token(pin));
         const prior = expected ?? versions.get(key);
         if (prior && (!prior.project || prior.digest !== pin.digest || prior.version !== pin.version)) {
           throw new Error(name + "：项目来源或实现摘要不符");
         }
         const known = loaded.get(key);
-        const binding = known ?? await project.activate();
+        const binding = known ?? await prepared.activate();
         check?.(binding);
         if (known) return { pin, known: true };
         loaded.set(key, binding);
@@ -208,7 +210,7 @@ export async function openCatalog(
       for (const pin of versions.values()) {
         if (pin.grant) continue;
         for (const spec of candidates(pin)) {
-          if (spec === undefined || pin.project && !(object(spec) && "project" in spec)) continue;
+          if (spec === undefined || pin.project && !hasManifest(spec)) continue;
           try {
             await load(pin.name, spec, { expected: pin });
             break;

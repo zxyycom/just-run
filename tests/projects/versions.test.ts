@@ -99,14 +99,14 @@ test("按范围选最高稳定版，use 与冻结恢复沿用原锁，显式 lat
 test("精确切换保留别名来源，失败不改声明或锁，移除不影响其他项目", async (t) => {
   const { publish, consumer } = await localFeed(t);
   const a = await consumer("A", '  stamp: "^1.0.0" # pinned');
-  const b = await consumer("B", "  marker: { project: stamp, source: local, version: '~1.2.0' }");
+  const b = await consumer("B", "  marker: { release: stamp, source: local, version: '~1.2.0' }");
   await publish("1.2.3");
   await publish("1.10.0");
   await manageProject("install", {}, a);
   await manageProject("install", {}, b);
   await manageProject("use", { target: "marker@1.10.0" }, b);
   assert.equal(await active(b, "marker"), "1.10.0");
-  assert.deepEqual(plugins(parse(await read(b))).marker, { project: "stamp", source: "local", version: "1.10.0" });
+  assert.deepEqual(plugins(parse(await read(b))).marker, { release: "stamp", source: "local", version: "1.10.0" });
   await publish("3.0.0", true);
   const snapshot = () => Promise.all([read(b), read(lock(b))]);
   const saved = await snapshot();

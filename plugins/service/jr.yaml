@@ -130,7 +130,7 @@ exports:
               options:
                 file: {type: string, description: 用 YAML 或 JSON 文件代替内联 JSON 对象，- 读标准输入}
               help: |
-                inspect 查现状。preview-attach 只连已启动实例。传 project（绝对或相对服务配置的 jr.yaml 路径），
+                inspect 查现状。preview-attach 只连已启动实例。传 manifest（绝对或相对服务配置的 jr.yaml 路径），
                 可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
                 换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
                 pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。

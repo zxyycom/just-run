@@ -2,11 +2,11 @@ import { hash, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
-import { activateProject, type ActionPlan, type prepareProject } from "./project.ts";
+import { activateHostedAction, type ActionPlan, type prepareHostedAction } from "./hosted-action.ts";
 import { object } from "@just-run/contracts";
 import { packageName } from "@just-run/sources/package-name";
 
-type Archive = Awaited<ReturnType<typeof prepareProject>>["archive"];
+type Archive = Awaited<ReturnType<typeof prepareHostedAction>>["archive"];
 
 export function isDigest(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -106,5 +106,5 @@ export async function restoreArchive(grants: string, stage: string, id: string, 
     await symlink(join(stage, edge.target), dest, "junction");
   }
   if (!validPlan(archive.plan, files) || archive.plan.settings.version !== version) throw new Error("接入动作描述无效");
-  return activateProject(stage, archive.plan, revision);
+  return activateHostedAction(stage, archive.plan, revision);
 }

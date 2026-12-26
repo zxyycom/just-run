@@ -91,11 +91,11 @@ export function commandName(name: string) {
 }
 
 // 项目内要给清单和锁预留位置。独立附件只用文件名，清单本身也可以是附件。
-export function checkArtifactPaths(paths: string[], scope: "project" | "attachments" = "project") {
+export function checkArtifactPaths(paths: string[], scope: "release" | "attachments" = "release") {
   const files = new Set<string>();
   for (const path of paths) {
     if (scope === "attachments" && path.includes("/")) throw new Error("附件必须位于同一目录：" + path);
-    const reserved = scope === "project" && /^jr\.(yaml|lock)(\/|$)/i.test(path);
+    const reserved = scope === "release" && /^jr\.(yaml|lock)(\/|$)/i.test(path);
     if (reserved || path.split("/").some(part =>
       !/^[\p{L}\p{N}_.@+ -]+$/u.test(part) || part.trim() !== part || part.endsWith(".")
       || isDeviceName(part))) {

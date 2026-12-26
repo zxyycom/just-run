@@ -3,9 +3,9 @@ import { packageName } from "./package-name.ts";
 import { isDeviceName } from "@just-run/paths";
 import { checkName, object, text } from "@just-run/contracts";
 
-export type NamedProject = { project: string; source?: string; version?: string };
+export type ReleaseRef = { release: string; source?: string; version?: string };
 type PackageRef = { package: string; optional?: true };
-export type ProjectRef = string | NamedProject | PackageRef;
+export type ProjectRef = string | ReleaseRef | PackageRef;
 
 export function isPackageRef(ref: ProjectRef): ref is PackageRef {
   return typeof ref !== "string" && "package" in ref;
@@ -37,7 +37,7 @@ function constraint(value: unknown, at: string) {
 export function projectRef(spec: unknown, at: string, local: boolean, alias?: string): ProjectRef | undefined {
   if (typeof spec === "string" && !isProjectSource(spec) && semver.validRange(spec)) {
     if (!local) throw new Error(at + "：发行依赖需要清单地址");
-    return { project: projectName(alias, at), version: constraint(spec, at) };
+    return { release: projectName(alias, at), version: constraint(spec, at) };
   }
   if (object(spec)) {
     if ("dev" in spec && typeof spec.dev !== "boolean") throw new Error(at + ".dev：需要布尔值");
@@ -54,13 +54,14 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
       return ref;
     }
     if ("optional" in spec) throw new Error(at + ".optional：只能与 package 一起指定");
-    if ("project" in spec) {
+    if ("release" in spec || "project" in spec) {
+      if ("release" in spec && "project" in spec) throw new Error(at + "：release 与 project 不能同时指定");
       if (!local) throw new Error(at + "：按名称引用项目仅用于本地使用方，发行依赖需要清单地址");
-      if (Object.keys(spec).some(key => !["project", "source", "version", "dev"].includes(key))) {
-        throw new Error(at + "：按名称引用只允许 project 和可选的 version、source、dev");
+      const key = "release" in spec ? "release" : "project";
+      if (Object.keys(spec).some(name => ![key, "source", "version", "dev"].includes(name))) {
+        throw new Error(at + "：按名称引用只允许 release 和可选的 version、source、dev");
       }
-      const project = projectName(spec.project, at + ".project");
-      const ref: NamedProject = { project };
+      const ref: ReleaseRef = { release: projectName(spec[key], at + "." + key) };
       if ("source" in spec) ref.source = projectName(spec.source, at + ".source");
       if ("version" in spec) ref.version = constraint(spec.version, at + ".version");
       return ref;
@@ -69,7 +70,7 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
       if ("module" in spec) throw new Error(at + "：native 与 module 不能并用");
       return;
     }
-    if ("source" in spec) throw new Error(at + "：source 只能与 project 一起指定");
+    if ("source" in spec) throw new Error(at + "：source 只能与 release 一起指定");
     spec = spec.module;
     at += ".module";
   }

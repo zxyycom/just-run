@@ -246,7 +246,7 @@ test("托管记录与快照共存，拒绝第二个写者，停止后封存尾�
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-monitor-host-"));
   const root = join(lab.path, "metrics");
   const config = join(lab.path, "service.json");
-  const project = resolve(import.meta.dirname, "../jr.yaml");
+  const manifest = resolve(import.meta.dirname, "../jr.yaml");
   for (const [name, value] of Object.entries({ JR_HOME: lab.path, JR_SYSTEM_MONITOR_ROOT: root })) {
     const previous = process.env[name];
     process.env[name] = value;
@@ -267,9 +267,9 @@ test("托管记录与快照共存，拒绝第二个写者，停止后封存尾�
     }
   }
   try {
-    const { preview } = await host.manage("preview-attach", { project });
+    const { preview } = await host.manage("preview-attach", { manifest });
     assert.deepEqual(preview.actions.map(a => a.name ?? a), ["systemSnapshot"]);
-    const target = { project, entry: "monitor" };
+    const target = { manifest, entry: "monitor" };
     const plan = await host.manage("preview-attach", target);
     await host.manage("attach", { ...target, revision: plan.preview.revision });
     const request = { run: { $systemRecord: { durationSeconds: 30, gpu: false, live: true, hostIntervalMs: 1000 } } };

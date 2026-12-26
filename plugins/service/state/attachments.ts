@@ -7,7 +7,8 @@ import { digest } from "@just-run/contracts/json";
 import type { AttachedPin, openCatalog } from "./catalog.ts";
 import { moduleParts } from "@just-run/contracts";
 import { archiveId, isDigest, publishFile, restoreArchive, saveArchive } from "./archive.ts";
-import { prepareProject } from "./project.ts";
+import { frozenSource, prepareHostedAction } from "./hosted-action.ts";
+import { manifestInput } from "../manifest-input.ts";
 import { selectProject } from "@just-run/sources/resolve";
 import { checkRuntime } from "@just-run/sources/release";
 import { type ProjectRef } from "@just-run/sources/references";
@@ -18,9 +19,9 @@ import { serviceEntries } from "@just-run/declarations/services";
 import { isStoredRule, triggerRule, type Rule } from "../host/trigger-rules.ts";
 
 type Catalog = Awaited<ReturnType<typeof openCatalog>>;
-type Target = { project: string; alias?: string; name?: string; entry?: string; dev?: boolean };
+type Target = { manifest: string; alias?: string; name?: string; entry?: string; dev?: boolean };
 type Copy = Awaited<ReturnType<typeof mkdtempDisposable>>;
-type Selection = { name: string; entry: string; project: string; alias?: string; dev: boolean };
+type Selection = { name: string; entry: string; manifest: string; alias?: string; dev: boolean };
 type Grant = {
   target: Selection;
   scope: string;
@@ -31,20 +32,26 @@ type Grant = {
   archives: Record<string, string>;
 };
 
-function parseTarget(raw: unknown): Target {
-  if (!object(raw) || Object.keys(raw).some(k => !["name", "project", "alias", "entry", "dev"].includes(k))
-    || raw.dev !== undefined && typeof raw.dev !== "boolean") throw new Error("接入需要 project 和可选的 name、alias、entry、dev");
+function parseTarget(input: unknown): Target {
+  const raw = manifestInput(input, "接入目标");
+  if (Object.keys(raw).some(k => !["name", "manifest", "alias", "entry", "dev"].includes(k))
+    || raw.dev !== undefined && typeof raw.dev !== "boolean") throw new Error("接入需要 manifest 和可选的 name、alias、entry、dev");
   const field = (key: string) => raw[key] === undefined ? undefined : text(raw[key], key);
-  return { project: text(raw.project, "project"), name: field("name"), alias: field("alias"), entry: field("entry"), dev: raw.dev };
+  return { manifest: text(raw.manifest, "manifest"), name: field("name"), alias: field("alias"), entry: field("entry"), dev: raw.dev };
 }
 
-async function providerOf(project: string, alias?: string) {
+// 开发重载的 scope 和 .grants 文件的修订都覆盖完整目标；只在持久化边界保留原键。
+function storedTarget({ name, manifest, alias, entry, dev }: Selection) {
+  return { name, project: manifest, alias, entry, dev };
+}
+
+async function providerOf(manifest: string, alias?: string) {
   // 开发授权摘要覆盖提供方整份清单。使用方只提供别名与锁，不参与该摘要。
-  if (!alias) return { provider: await readAll(project), source: project, kind: "source" };
-  const owner = await readDependencies(project);
+  if (!alias) return { provider: await readAll(manifest), source: manifest, kind: "source" };
+  const owner = await readDependencies(manifest);
   const ref: ProjectRef | undefined = Object.hasOwn(owner.refs, alias) ? owner.refs[alias] : undefined;
   if (!ref) throw new Error("未声明项目依赖 " + alias);
-  const { file, pin, doc, packageVersion } = await selectProject(project, alias, ref);
+  const { file, pin, doc, packageVersion } = await selectProject(manifest, alias, ref);
   const provider = await readAll(file, doc);
   if (pin) {
     // 发行清单把入口和资源都列为制品。按声明排除入口，随包的脚本也可以是运行时资源。
@@ -61,36 +68,37 @@ async function providerOf(project: string, alias?: string) {
 }
 
 async function prepare(host: string, copies: Map<string, Copy>, input: Target, limits: Quotas) {
-  const project = await realpath(resolve(dirname(host), input.project));
-  const { provider, source, kind, packageVersion } = await providerOf(project, input.alias);
+  const manifest = await realpath(resolve(dirname(host), input.manifest));
+  const { provider, source, kind, packageVersion } = await providerOf(manifest, input.alias);
   checkRuntime(provider.doc.runtime, provider.file);
   const entries = serviceEntries(provider.doc, provider.file);
   const name = input.name ?? input.alias ?? provider.name;
   const entry = input.entry ?? provider.doc.defaultService;
   const selection = typeof entry === "string" && entries.get(entry);
   if (!selection || typeof entry !== "string") throw new Error("请用 entry 选择服务入口：" + [...entries.keys()].join("、"));
-  const target = { name, project, alias: input.alias, entry, dev: input.dev === true };
+  const target = { name, manifest, alias: input.alias, entry, dev: input.dev === true };
   checkName(name, "name");
   if (target.dev && kind !== "source") throw new Error("仅本地源码项目可开启开发重载");
   const { actions, triggers } = selection;
   const exports = provider.doc.exports;
   const table = object(exports) && exports.triggers;
   const rules = triggers.map(id => triggerRule(id, object(table) && table[id], actions, limits, name));
-  const prepared = new Map<string, Awaited<ReturnType<typeof prepareProject>>>();
+  const prepared = new Map<string, Awaited<ReturnType<typeof prepareHostedAction>>>();
   for (const action of actions) {
     const copy = await mkdtempDisposable(join(tmpdir(), "jr-attach-"));
     copies.set(action, copy);
-    prepared.set(action, await prepareProject(copy.path, {
-      owner: input.alias ? project : host, alias: input.alias ?? name, action, source, provider, packageVersion, attachment: name,
+    prepared.set(action, await prepareHostedAction(copy.path, {
+      owner: input.alias ? manifest : host, alias: input.alias ?? name, action, source, provider, packageVersion, attachment: name,
     }, limits));
   }
   const access = [...prepared.values()].map(item => item.development());
-  const scope = digest([target, provider.file, provider.doc, source, packageVersion, access]);
-  const watch = target.dev ? [...new Set([target.project, provider.file, ...access.flatMap(item => item.watch)])] : [];
+  const frozen = storedTarget(target);
+  const scope = digest([frozen, provider.file, provider.doc, frozenSource(source), packageVersion, access]);
+  const watch = target.dev ? [...new Set([manifest, provider.file, ...access.flatMap(item => item.watch)])] : [];
   const revisions = Object.fromEntries([...prepared].map(([action, item]) => [action, item.fingerprint]));
   const archives = Object.fromEntries([...prepared].map(([action, item]) => [action, archiveId(item.archive)]));
-  const grant = { target, scope, actions, rules, watch, revisions, archives };
-  return { grant, prepared, kind, version: packageVersion ?? provider.version };
+  const stored = { target: frozen, scope, actions, rules, watch, revisions, archives };
+  return { grant: { ...stored, target }, stored, prepared, kind, version: packageVersion ?? provider.version };
 }
 
 function actionDigests(value: unknown, actions: string[]): value is Record<string, string> {
@@ -106,9 +114,9 @@ async function readGrant(dir: string, id: string): Promise<Grant> {
   if (!await regularFile(path)) throw new Error("缺少原接入授权 " + id);
   const value: unknown = JSON.parse(await readFile(path, "utf8"));
   if (!object(value) || digest(value) !== id) throw new Error("接入授权摘要不符");
-  const { name, entry, project, alias, dev } = parseTarget(value.target);
+  const { name, entry, manifest, alias, dev } = parseTarget(value.target);
   const { scope, actions, watch, rules, revisions, archives } = value;
-  if (!name || !entry || !isAbsolute(project) || dev === undefined || !isDigest(scope)
+  if (!name || !entry || !isAbsolute(manifest) || dev === undefined || !isDigest(scope)
     || !isStringArray(watch) || watch.some(path => !isAbsolute(path) || path.includes("\0")) || (!dev && watch.length)
     || !isStringArray(actions) || !actions.length || new Set(actions).size !== actions.length
     || !actionDigests(revisions, actions) || !actionDigests(archives, actions)
@@ -119,10 +127,10 @@ async function readGrant(dir: string, id: string): Promise<Grant> {
   checkName(name, "name");
   checkName(entry, "entry");
   for (const action of actions) checkName(action, "actions");
-  return { target: { name, entry, project, alias, dev }, scope, actions, watch, rules, revisions, archives };
+  return { target: { name, entry, manifest, alias, dev }, scope, actions, watch, rules, revisions, archives };
 }
 
-async function approve(dir: string, grant: Grant) {
+async function approve(dir: string, grant: Awaited<ReturnType<typeof prepare>>["stored"]) {
   const id = digest(grant);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await checkDirectory(dir, dir);
@@ -240,19 +248,19 @@ export async function openAttachments(host: string, state: string, catalog: Cata
       const dispose = async () => { await Promise.all([...copies.values()].map(copy => copy.remove())); };
       try {
         const candidate = await prepare(host, copies, request, catalog.limits);
-        const { grant, kind, version, prepared } = candidate;
+        const { grant, stored, kind, version, prepared } = candidate;
         const { actions, rules, target } = grant;
         const current = active.get(target.name);
         if ([...missing.values()].some(item => item.name === target.name)) throw new Error("请先补回原接入授权");
-        if (current && (current.target.project !== target.project || current.target.alias !== target.alias)) {
-          throw new Error("接入名称已被其他项目使用：" + target.name);
+        if (current && (current.target.manifest !== target.manifest || current.target.alias !== target.alias)) {
+          throw new Error("接入名称已被其他清单或别名使用：" + target.name);
         }
         for (const action of actions) {
           if (catalog.active.has(action) && (!current || !Object.hasOwn(current.revisions, action))) {
             throw new Error("动作名称冲突：" + action);
           }
         }
-        const revision = digest(grant);
+        const revision = digest(stored);
         const contracts = new Map([...prepared].map(([name, action]) => [name, action.settings]));
         const preview = {
           ...target, version, kind, revision, previous: current?.revision, actions,
@@ -275,7 +283,7 @@ export async function openAttachments(host: string, state: string, catalog: Cata
               const known = catalog.cached(name, item.fingerprint);
               bindings.set(name, known ?? await item.activate());
             }
-            await approve(dir, grant);
+            await approve(dir, stored);
             return function commit() {
               for (const action of current?.actions ?? []) catalog.active.delete(action);
               for (const [name, binding] of bindings) {

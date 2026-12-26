@@ -46,10 +46,12 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 ```yaml
 init:
   plugins:
-    choose: {project: ./jr.yaml, alias: rank, action: choose}
+    choose: {manifest: ./jr.yaml, alias: rank, action: choose}
 ```
 
-`project` 相对服务配置指向**使用方清单**，`alias` 是其中的依赖别名，`action` 是提供方的公开动作名。组合请求里的依赖由声明组合的项目解析，不自动对客户端开放。客户端从请求中选择的槽位动作和回调须另行启用，如示例中的 `candidates`、`stable` 和 `fast`。
+`manifest` 相对服务配置指向**使用方清单**，`alias` 是其中的依赖别名，`action` 是提供方的公开动作名。旧配置的 `project` 仍可读，换写时按[迁移服务清单路径](recovery.md#迁移服务清单路径)核对。
+
+组合请求里的依赖由声明组合的项目解析，不自动对客户端开放。客户端从请求中选择的槽位动作和回调须另行启用，如示例中的 `candidates`、`stable` 和 `fast`。
 
 | 动作来源 | 如何选定实现 |
 | --- | --- |
@@ -70,7 +72,7 @@ init:
 
 ```yaml
 catalog:
-  next: {project: ./jr.yaml, alias: marker, action: mark, version: '2.0.0'}
+  next: {manifest: ./jr.yaml, alias: marker, action: mark, version: '2.0.0'}
 ```
 
 确认 `service.yaml` 指向目标服务，已保留旧单所需的制品，再执行：
@@ -88,7 +90,7 @@ global-jr service manage --config service.yaml inspect
 
 ```yaml
 catalog:
-  next: {project: ./jr.yaml, alias: rank, action: choose}
+  next: {manifest: ./jr.yaml, alias: rank, action: choose}
 ```
 
 运行 `global-jr serve service.yaml`，确认 `started: true`。另一终端在同目录执行 `global-jr run request.yaml`，核对 `sample-1` 的结果为 `A`。

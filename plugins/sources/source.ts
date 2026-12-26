@@ -2,14 +2,14 @@ import { dirname, join } from "node:path";
 import { absent } from "@just-run/paths";
 import { document, exactVersion, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
-import { isPackageRef, type NamedProject, type ProjectRef } from "./references.ts";
+import { isPackageRef, type ReleaseRef, type ProjectRef } from "./references.ts";
 import { expandFields } from "@just-run/dsl";
 import { findPackageProject, resolvePackageProject } from "./packages.ts";
 import { cachedVersion, compatible, identity, localized, managementCommand, matches, materialize, readLock } from "./cache.ts";
 
 export type ResolvedProject =
   | { file: string; doc: Awaited<ReturnType<typeof document>>; packageVersion?: string; pin?: never; origin?: never }
-  | { file: string; pin: Pin; origin: string | NamedProject; doc?: never; packageVersion?: never };
+  | { file: string; pin: Pin; origin: string | ReleaseRef; doc?: never; packageVersion?: never };
 
 // 普通调用和托管共用选版。托管摘要还需包含实际选中的逻辑源，即使声明省略了 source。
 export async function findProjectSource(projectFile: string, alias: string, ref: ProjectRef, version?: string): Promise<ResolvedProject | undefined> {
@@ -47,10 +47,10 @@ export async function findProjectSource(projectFile: string, alias: string, ref:
     if (chosen.name !== pin.name) {
       throw new Error(alias + "@" + chosen.version + "：发行项目名不符，锁定 " + pin.name + "，实际 " + chosen.name);
     }
-    const origin = typeof ref === "string" ? ref : { project: chosen.name, source: chosen.sourceName };
+    const origin = typeof ref === "string" ? ref : { release: chosen.name, source: chosen.sourceName };
     return { file: await materialize(chosen, { repair }), pin: chosen, origin };
   }
-  const label = typeof ref === "string" ? location : ref.project;
+  const label = typeof ref === "string" ? location : ref.release;
   throw new Error(alias + (version ? "@" + version : "") + " (" + label + ") 未安装；请运行 " + repair);
 }
 

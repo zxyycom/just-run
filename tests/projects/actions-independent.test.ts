@@ -155,6 +155,7 @@ test("不能为同名、跨来源、托管、授权或调度目标加载本地�
   }
   await reject({ plugins: { count: module } }, "count", /冲突 count/);
   await reject({ plugins: { book: { package: "book" } } }, "book.count", /解析依赖/);
+  await reject({ plugins: { book: { release: "book", module } } }, "book.count", /解析依赖/);
   await reject({ deployment: { count: { action: "remote" } } }, "route", /deployment.count/);
   await reject({}, "hosted", /托管/);
   await reject({}, "guarded", /permissions/);

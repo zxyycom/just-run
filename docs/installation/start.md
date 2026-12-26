@@ -82,7 +82,7 @@ jr --help
 
 - **完整安装或源码**：从 README 打开[项目清单](../projects/create.md)、[请求语法](../execution/requests.md)和[示例](../../examples/README.md)。标有“联网”的链接指向源码仓库。改写或构建示例前，连同依赖复制到自己的工作目录，保留相对路径。
 - **只有单文件**：通常没有 `readme`。笔记项目等随附示例需要[完整安装](../../README.md#第一次运行)。
-- **查工具自带资料**：用 `global-jr deps <别名>` 查 `directory`，项目依赖加 `--in .`。仅预取时按 `install` 返回的 `projects` 找清单。到清单旁查 README 和示例。
+- **查工具自带资料**：用 `global-jr deps <别名>` 查 `directory`，项目依赖加 `--in .`。仅预取时按 `install` 返回的 `manifests` 找清单。到清单旁查 README 和示例。
 
 ## 获取随版 Skill
 
@@ -157,10 +157,10 @@ global-jr deps --in .
 
 返回字段按操作提供，并非每次都有全部字段：
 
-- `file`、`lock` 是使用方清单和 JR 锁路径。`projects` 是本次准备的发行版清单路径数组，纯源码操作可为 `[]`。
+- `file`、`lock` 是使用方清单和 JR 锁路径。`manifests`（原 `projects`）是本次准备的发行版清单路径数组，纯源码操作可为 `[]`。
 - `tools` 中每项给出 `alias`、`source`、`version`、`commands`、`actions`。接入源码后从这里取别名。普通 Node 库没有 JR 入口，只看 `packages`。
 - `releases` 报告 JR 发行依赖的 `alias` 和 `source`，`packages` 按包名 `name` 报告。版本看 `previousVersion` 和 `version`，新增可无前者，移除可无后者。
-- 用 `$manage.install` 传 `{in: ., target: stamp, source: local}` [预取发行版](releases.md#预取发行版)时，返回 `name`、`version`、`projects`，不建立绑定。按包别名安装和从作者目录构建另有副作用。
+- 用 `$manage.install` 传 `{in: ., target: stamp, source: local}` [预取发行版](releases.md#预取发行版)时，返回 `name`、`version`、`manifests`，不建立绑定。按包别名安装和从作者目录构建另有副作用。
 
 [短命令和 PATH](commands.md#管理独立命令)另用 `link`、`unlink`、`setup` 管理，不接受 `in`。
 

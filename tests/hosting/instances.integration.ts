@@ -3,7 +3,7 @@ import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
-import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -159,15 +159,16 @@ try {
     await foreground.close();
   }
 
-  // 在使用方目录读取文件；项目路径是给服务的绝对路径。确认预览后原样从 stdin 接入。
-  const project = join(a, "jr.yaml");
-  await writeFile(project, "name: alpha\ndefaultService: manual\nexports:\n  actions: {count: ./count.mjs}\n  services: {manual: {actions: [count]}}\n");
+  // 在使用方目录读取文件；清单路径是给服务的绝对路径。确认预览后原样从 stdin 接入。
+  const manifest = join(a, "jr.yaml");
+  await writeFile(manifest, "name: alpha\ndefaultService: manual\nexports:\n  actions: {count: ./count.mjs}\n  services: {manual: {actions: [count]}}\n");
   await writeFile(join(a, "count.mjs"), "export default text => text.length;");
-  await writeFile(join(b, "target.yaml"), "project: " + JSON.stringify(project));
+  await writeFile(join(b, "target.yaml"), "manifest: " + JSON.stringify(manifest));
   const preview = await cli(b, ["manage", "preview-attach", "--file", "target.yaml"]);
   assert.deepEqual(preview.plugins, []);
   assert(object(preview.preview) && typeof preview.preview.revision === "string" && preview.preview.revision);
-  await cli(b, ["manage", "attach", "--file", "-"], JSON.stringify({ project, revision: preview.preview.revision }));
+  assert.equal(preview.preview.manifest, await realpath(manifest));
+  await cli(b, ["manage", "attach", "--file", "-"], JSON.stringify({ manifest, revision: preview.preview.revision }));
   const signal = AbortSignal.abort();
   const request = { run: { $count: "hello" } };
   await assert.rejects(owner.submit("cancelled", request, undefined, undefined, signal), { name: "AbortError" });
@@ -246,7 +247,7 @@ await writeFile(legacy, JSON.stringify({ listen: address, state: "old.json", all
 const allowed = await serve(legacy);
 try {
   const client = await connect({ config: legacy });
-  const plan = await client.manage("preview-attach", { project: join(a, "jr.yaml") });
+  const plan = await client.manage("preview-attach", { manifest: join(a, "jr.yaml") });
   assert(object(plan) && object(plan.preview));
   assert.deepEqual(plan.preview.actions, ["count"]);
   assert.deepEqual(plan.plugins, []);

@@ -9,9 +9,9 @@ export function exampleFields(spec: { example?: unknown; examples?: unknown }, a
   return { example, examples: spec.examples.map((value, i) => asJson(value, at + ".examples[" + i + "]")) };
 }
 
-export function entryInfo(spec: Record<string, unknown>, project: Record<string, unknown>, at: string) {
-  const description = spec.description ?? project.description;
-  const fields = spec.example === undefined && spec.examples === undefined ? project : spec;
+export function entryInfo(spec: Record<string, unknown>, manifest: Record<string, unknown>, at: string) {
+  const description = spec.description ?? manifest.description;
+  const fields = spec.example === undefined && spec.examples === undefined ? manifest : spec;
   return {
     description: description === undefined ? "" : text(description, at + ".description"),
     ...exampleFields(fields, at),

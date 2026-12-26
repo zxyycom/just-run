@@ -49,7 +49,7 @@ async function fixture(t: TestContext) {
     if (url === index) return Response.json({ plugins: { stamp: "r7/jr.yaml", absolute: manifest } });
     if (url === manifest) return Response.json(doc);
     if (url === artifact) return new Response(code);
-    if (url === blocked) return Response.json({ ...doc, plugins: { child: { project: "helper", source: "team" } } });
+    if (url === blocked) return Response.json({ ...doc, plugins: { child: { release: "helper", source: "team" } } });
     throw new Error("未声明的请求：" + url);
   });
   function requests(...urls: string[]) {
@@ -83,6 +83,25 @@ async function fixture(t: TestContext) {
   return { file, read, put, publish, configure, requests, manage, run, launcher, home, path };
 }
 
+test("旧发行名只在读取时归一化，新旧键冲突不能改锁", async t => {
+  const { configure, file, manage, publish, put, read } = await fixture(t);
+  await configure(first);
+  await publish(first.path, 1);
+  const install = ["install", "--in", file("app")];
+  const legacy = "plugins: {marker: {project: stamp}} # keep\n";
+  const manifest = await put("app/jr.yaml", legacy);
+  await manage(install);
+  const saved = await read("app/jr.lock");
+  assert.equal(await read("app/jr.yaml"), legacy);
+  assert.deepEqual((await readAll(manifest)).refs.marker, { release: "stamp" });
+  await put("app/jr.yaml", legacy.replace("project:", "release:"));
+  await manage([...install, "--frozen-lockfile"]);
+  assert.equal(await read("app/jr.lock"), saved);
+  await put("app/jr.yaml", "plugins: {marker: {project: stamp, release: stamp}}");
+  await manage(install, /release.*project.*同时/);
+  assert.equal(await read("app/jr.lock"), saved);
+});
+
 test("默认源中 local 优先于 official，下载不切换版本，显式启用后才切换", async t => {
   const { file, manage, run, publish, launcher } = await fixture(t);
   await publish("sources/local", 1);
@@ -90,6 +109,7 @@ test("默认源中 local 优先于 official，下载不切换版本，显式启�
   await manage(["install", "stamp"]);
   assert(!existsSync(file("home/jr.lock")));
   await manage(["use", "stamp"]);
+  assert.deepEqual((await readAll(file("home/jr.yaml"))).doc.plugins, { stamp: { release: "stamp", version: "^1.0.0" } });
   await manage(["link", "stamp"]);
   assert(existsSync(launcher));
   assert.equal(await run("stamp"), "1");
@@ -141,7 +161,7 @@ test("项目锁按别名保留逻辑源，空缓存异地补件，更新失败�
   await configure(first, second);
   await publish(first.path, 1);
   await publish(second.path, 9);
-  const app = "plugins: {marker: {project: stamp}, alt: {project: stamp, source: backup}}";
+  const app = "plugins: {marker: {release: stamp}, alt: {release: stamp, source: backup}}";
   await put("before/jr.yaml", app);
   await manage(["install", "--in", file("before")]);
   const saved = await read("before/jr.lock");
@@ -265,9 +285,9 @@ test("具名开发绑定更新版本时保留 dev，锁仍是纯来源", async t
   const { file, put, read, manage, run, publish, configure } = await fixture(t);
   await configure(first);
   await publish(first.path, 1);
-  const app = await put("dev-app/jr.yaml", `defs: {tool: {project: stamp, version: ^1.0.0, dev: true}}
+  const app = await put("dev-app/jr.yaml", `defs: {tool: {release: stamp, version: ^1.0.0, dev: true}}
 plugins:
-  marker: {project: stamp, version: ^1.0.0, source: team, dev: true}
+  marker: {release: stamp, version: ^1.0.0, source: team, dev: true}
   stamp: $/defs/tool
 `);
   await manage(["install", "--in", file("dev-app")]);
@@ -276,8 +296,8 @@ plugins:
   await publish(first.path, 2);
   await manage(["update", "--latest", "--in", file("dev-app")]);
   const { plugins } = await readAll(app);
-  assert.deepEqual(plugins.marker, { project: "stamp", version: "^2.0.0", source: "team", dev: true });
-  assert.deepEqual(plugins.stamp, { project: "stamp", version: "^2.0.0", dev: true });
+  assert.deepEqual(plugins.marker, { release: "stamp", version: "^2.0.0", source: "team", dev: true });
+  assert.deepEqual(plugins.stamp, { release: "stamp", version: "^2.0.0", dev: true });
   const lock = await read("dev-app/jr.lock");
   assert(!lock.includes('"dev"'));
   await manage(["remove", "stamp", "--in", file("dev-app")]);

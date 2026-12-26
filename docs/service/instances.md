@@ -90,9 +90,9 @@ global-jr service health --instance lab --connect-only
 
 `service manage <动作>` 不带参数时传空对象。任选内联 JSON 对象、`--file 参数.yaml`、`--file 参数.json` 或 `--file -`（标准输入）。文件相对调用目录读取；内容按原值发送，不在客户端执行或展开。用 Windows 启动器时优先传文件，避免内联双引号被重新解释。
 
-例如，将 `project: D:/lab/alpha/jr.yaml` 保存为 `target.yaml`，把路径换成服务可读的受信清单。
+例如，将 `manifest: D:/lab/alpha/jr.yaml` 保存为 `target.yaml`，把路径换成服务可读的受信清单。
 
-用 `global-jr service manage preview-attach --file target.yaml` [预览并核对接入范围](attachments.md#选择实现与换版)。文件名相对调用目录，文件里的 `project` 相对服务配置目录。
+用 `global-jr service manage preview-attach --file target.yaml` [预览并核对接入范围](attachments.md#选择实现与换版)。文件名相对调用目录，文件里的 `manifest` 相对服务配置目录。
 
 为[监测示例](attachments.md#接入监测项目试跑余额提醒)单独授权上报时，部署方在首次启动前或停机后将 `reporters` 合并到原 `auth`，保留已有身份。下例沿用新建实例的本机认证。
 

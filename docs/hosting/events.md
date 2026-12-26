@@ -104,16 +104,18 @@ exports:
 
 把计数服务配置另存为 `.local/monitor.yaml`，改用空闲回环端口、新状态文件和独立日志（如 `state: monitor.json`、`log: monitor.log`）。仅在受信的单用户环境使用此无认证配置。
 
-保留 `init`，在顶层增加以下授权。`project` 相对服务配置直接指向**定义规则的清单**，`actions` 只列允许该规则使用的服务端动作名，包括请求中的嵌套动作和回调：
+保留 `init`，在顶层增加以下授权。`manifest` 相对服务配置直接指向**定义规则的清单**，`actions` 只列允许该规则使用的服务端动作名，包括请求中的嵌套动作和回调：
 
 ```yaml
 triggers:
   warn:
-    project: ../monitor/jr.yaml
+    manifest: ../monitor/jr.yaml
     rule: low
     source: balance
     actions: [count]
 ```
+
+已有授权只把 `project` [改为 `manifest`](recovery.md#迁移服务清单路径)时，原规则的进度、暂停和停用状态不变。
 
 运行 `global-jr serve .local/monitor.yaml`，确认 `started: true` 后，在另一终端以管理员权限报告一次余额：
 

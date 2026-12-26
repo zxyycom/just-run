@@ -44,8 +44,8 @@ await write("resources.yaml", mapping);
 // 列表里的 YAML 原样交付。目录安装走内置构建，仍应保留相对路径。
 await declare(["./README.md", "./docs/", "./resources.yaml"]);
 const installed = await manageProject("install", { target: root }, { buildAuthor });
-assert("projects" in installed);
-const folder = dirname(installed.projects[0]);
+assert("manifests" in installed);
+const folder = dirname(installed.manifests[0]);
 assert.equal(await read(folder, "README.md"), guide);
 assert.partialDeepStrictEqual(await readDocument(join(folder, "jr.yaml")), {
   documentation: { status: "mapped", entry: "README.md" },
@@ -132,8 +132,8 @@ assert.deepEqual(await documentation(), { status: "unknown" });
 await unlink(join(root, "prepared"));
 process.env.JR_HOME = at("author-home");
 const author = await manageProject("install", { target: root }, { buildAuthor });
-assert("projects" in author);
-assert.equal(await read(dirname(author.projects[0]), "README.md"), project.version);
+assert("manifests" in author);
+assert.equal(await read(dirname(author.manifests[0]), "README.md"), project.version);
 process.env.JR_HOME = at("offline-home");
 await rename(module, at("retired.mts"));
 await rename(join(root, "icon.bin"), at("retired.bin"));

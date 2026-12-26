@@ -64,7 +64,7 @@ test("从子目录选择最近项目；查看声明不导入模块，受信预�
 
   // 只读检查可以在安装依赖、编写模块之前使用；引用和动作即使同名也有不同含义。
   const pending = await put("source/jr.yaml", `name: inspect-me
-plugins: {book: {project: notebook}, pack: {module: ./missing.mjs, dev: true}}
+plugins: {book: {release: notebook}, pack: {module: ./missing.mjs, dev: true}}
 commands: {build: ./build.yaml}
 defs:
   count: {commands: {"count <text>": $count}}
@@ -74,7 +74,7 @@ exports:
 `);
   assert.deepEqual(await cli("global-jr", cwd, "inspect"), { plugins: { marker: "../author/jr.yaml" } });
   assert.deepEqual(await inspectManifest(pending), {
-    name: "inspect-me", plugins: { book: { project: "notebook" }, pack: { module: "./missing.mjs", dev: true } },
+    name: "inspect-me", plugins: { book: { release: "notebook" }, pack: { module: "./missing.mjs", dev: true } },
     commands: { build: "./build.yaml" },
     exports: { cli: { notes: { commands: { "count <text>": "$count" } } }, actions: { count: "../author/impl.mjs" } },
   });

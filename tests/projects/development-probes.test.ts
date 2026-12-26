@@ -74,9 +74,9 @@ test("独立构建的 probes 交给另一个 JR 项目调用", async t => {
   await assert.rejects(stat(file("home/jr.yaml")), { code: "ENOENT" });
   await assert.rejects(stat(file("home/jr.lock")), { code: "ENOENT" });
   const installed = await manageProject("install", { target: source }, { buildAuthor });
-  assert("projects" in installed);
+  assert("manifests" in installed);
   await rename(source, file("offline"));
-  const app = await put("app/jr.yaml", { plugins: { probes: installed.projects[0] } });
+  const app = await put("app/jr.yaml", { plugins: { probes: installed.manifests[0] } });
   const { registry } = await loadActions(app);
 
   async function call(action: string, input: Json, callback: (value: Json) => unknown) {

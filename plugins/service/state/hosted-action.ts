@@ -27,12 +27,12 @@ export type ActionPlan = { settings: Selected["settings"] } & (
   | { file: string; request: ReturnType<typeof expandRequest>; children: [string, ActionPlan][] }
 );
 
-export async function activateProject(stage: string, plan: ActionPlan, revision: string): Promise<Binding> {
+export async function activateHostedAction(stage: string, plan: ActionPlan, revision: string): Promise<Binding> {
   if ("path" in plan) {
     return loadModule({ path: plan.path, member: plan.member ?? "default" }, stage, plan.at, { ...plan.settings, revision });
   }
   const registry = new Map<string, Binding>();
-  for (const [key, child] of plan.children) registry.set(key, await activateProject(stage, child, revision));
+  for (const [key, child] of plan.children) registry.set(key, await activateHostedAction(stage, child, revision));
   const { file, request } = plan;
   return {
     ...plan.settings, revision, [compose]: true,
@@ -40,13 +40,20 @@ export async function activateProject(stage: string, plan: ActionPlan, revision:
   };
 }
 
-// 选定一次声明和请求。第二阶段只从已核对的副本加载，不再对作者目录做选源或读文件。
-type ProjectTarget = {
+// 具名发行来源在原单、动作归档和接入授权的摘要中一直用 project 表示发行名。
+export function frozenSource(source: ProjectRef) {
+  if (typeof source === "string" || !("release" in source)) return source;
+  const { release, ...rest } = source;
+  return { project: release, ...rest };
+}
+
+type HostedActionTarget = {
   owner: string; alias: string; action: string; source: ProjectRef;
   provider: ActionSource; packageVersion?: string; attachment?: string;
 };
 
-export async function prepareProject(stage: string, target: ProjectTarget, limits: Quotas) {
+// 选定一次声明和请求。第二阶段只从已核对的副本加载，不再对作者目录做选源或读文件。
+export async function prepareHostedAction(stage: string, target: HostedActionTarget, limits: Quotas) {
   const { owner: consumer, alias, action, source, provider, packageVersion } = target;
   const files = hostedFiles(stage);
   const declarations: unknown[] = [];
@@ -109,10 +116,10 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
 
   const plan = await prepare(root, []);
   // 同一使用方的同一别名也可能用于静态 catalog；动态接入不能改写它的 pin 和重跑权限。
-  const original = digest([consumer, alias, action, source, provider.file, provider.name, provider.version,
+  const original = digest([consumer, alias, action, frozenSource(source), provider.file, provider.name, provider.version,
     packageVersion, declarations, files.identity()]);
   const fingerprint = target.attachment === undefined ? original : digest(["attachment", target.attachment, original]);
-  return { activate: () => activateProject(stage, plan, fingerprint),
+  return { activate: () => activateHostedAction(stage, plan, fingerprint),
     archive: { format: 1, revision: fingerprint, plan, ...files.layout() },
     fingerprint, version: root.settings.version, settings: root.settings,
     development: () => ({ ...files.development(dirname(provider.file)), declarations }) };

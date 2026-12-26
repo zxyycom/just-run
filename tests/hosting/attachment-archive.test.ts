@@ -7,7 +7,7 @@ import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 import { attach } from "./attachment.ts";
 
 const record = 'import {appendFileSync} from "node:fs"; const log = s => appendFileSync(process.env.JR_HOME + "/calls", s);';
-const target = { project: "consumer/jr.yaml", alias: "meter" };
+const target = { manifest: "consumer/jr.yaml", alias: "meter" };
 const pkg = "consumer/node_modules/meter/";
 const old = 'export default "A";';
 const job = { run: { $job: {} } };
@@ -155,7 +155,7 @@ test("原批、待办和新提交各自恢复原绑定，回调只可用该轮�
       export const bridge = ({from}, ctx) => ctx.call(from);
       export const stamp = at => "${version}" + at;
     `);
-    await attach(host, { project: "source/jr.yaml" });
+    await attach(host, { manifest: "source/jr.yaml" });
     now = 110;
   }
   const info = await host.manage("inspect", {});

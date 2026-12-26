@@ -22,7 +22,7 @@ plugins:
   local: ./other/jr.yaml
   devtool: {module: ./tool.ts#run, dev: true}
   pkg: {package: '@scope/tool'}
-  named: {project: remote}
+  named: {release: remote}
 exports:
   actions:
     action: ./fragment.yaml#/action
@@ -131,7 +131,7 @@ test("程序路径按 native 绑定解释，命令名、挂载和普通数据不
   const { dir, file } = await fixture(t);
   await writeFile(file, `plugins:
   tool: {native: ../bin/tool, dev: true, args: [../arg.ts]}
-  named: {project: demo, source: official}
+  named: {release: demo, source: official}
   cli: {module: https://example.org/jr.yaml}
 exports:
   actions:

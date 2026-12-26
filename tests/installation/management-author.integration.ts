@@ -32,7 +32,7 @@ try {
     const { path, member } = moduleParts(entry, name);
     const provider = await import(pathToFileURL(resolve(dirname(manifest), path)).href);
     const result = await provider[member ?? "default"]({ global: true, target: author });
-    assert.equal(result.projects.length, 1);
+    assert.equal(result.manifests.length, 1);
   }
   const output = execFileSync(process.execPath, [join(dist, "just-run.min.mjs"), "probe"], {
     cwd: lab.path, encoding: "utf8", timeout: 45_000,

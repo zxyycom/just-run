@@ -2,9 +2,9 @@ import { absent } from "@just-run/paths";
 import { lstat, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, win32 } from "node:path";
-import { document, release, releaseMetadata, selectedManifest, type Pin } from "./release.ts";
+import { document, release as readRelease, releaseMetadata, selectedManifest, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
-import { projectName, type NamedProject } from "./references.ts";
+import { projectName, type ReleaseRef } from "./references.ts";
 import { object, text } from "@just-run/contracts";
 
 export function home() {
@@ -47,25 +47,25 @@ async function sources(only?: string): Promise<Source[]> {
 // 安装和查询共用索引解析。指定项目时只解析该项，不访问旁支清单。
 async function manifests(source: Source, only?: string) {
   if (only !== undefined) projectName(only, source.name + " 项目名");
-  const files: { project: string; file: string }[] = [];
+  const files: { release: string; file: string }[] = [];
   if ("path" in source) {
     const names = only !== undefined ? [only] : (await readdir(source.path, { withFileTypes: true }).catch(absent) ?? [])
       .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
-    for (const project of names) {
-      const file = join(source.path, project, "jr.yaml");
-      if (await lstat(file).catch(absent)) files.push({ project: projectName(project, file), file });
+    for (const release of names) {
+      const file = join(source.path, release, "jr.yaml");
+      if (await lstat(file).catch(absent)) files.push({ release: projectName(release, file), file });
     }
     return files;
   }
   const { plugins } = await document(source.url);
   if (!object(plugins)) throw new Error(source.name + "：索引需要 plugins 对象");
-  for (const project of only !== undefined ? [only] : Object.keys(plugins)) {
-    if (!Object.hasOwn(plugins, project)) continue;
-    const ref = text(plugins[project], source.name + " plugins." + project);
+  for (const release of only !== undefined ? [only] : Object.keys(plugins)) {
+    if (!Object.hasOwn(plugins, release)) continue;
+    const ref = text(plugins[release], source.name + " plugins." + release);
     if (ref.trim() !== ref || /^[/?#]|^[a-z][\w+.-]*:|[\\\x00-\x1f]/i.test(ref)) {
       throw new Error(source.name + "：索引需要相对发行清单路径");
     }
-    files.push({ project: projectName(project, source.name + " plugins"), file: address(source.url, ref) });
+    files.push({ release: projectName(release, source.name + " plugins"), file: address(source.url, ref) });
   }
   return files;
 }
@@ -82,10 +82,10 @@ function portable(pin: Pin) {
   }
 }
 
-function fromSource(entry: Source, project: string, file: string, pin: Pin) {
-  if (pin.name !== project) throw new Error(file + "：发行项目名不符 " + project);
+function fromSource(entry: Source, release: string, file: string, pin: Pin) {
+  if (pin.name !== release) throw new Error(file + "：发行项目名不符 " + release);
   if ("path" in entry) {
-    pin.source = project + "/jr.yaml";
+    pin.source = release + "/jr.yaml";
     portable(pin);
   }
   pin.sourceName = entry.name;
@@ -95,32 +95,32 @@ function fromSource(entry: Source, project: string, file: string, pin: Pin) {
 export async function sourceProjects(name: string, only?: string) {
   const [entry] = await sources(name);
   const pins: Pin[] = [];
-  for (const { project, file } of await manifests(entry, only)) {
+  for (const { release, file } of await manifests(entry, only)) {
     const { doc, file: selected, manifest } = await selectedManifest(file);
     const { pin } = releaseMetadata(doc, selected, file);
     if (manifest) pin.manifest = manifest;
-    pins.push(fromSource(entry, project, file, pin));
+    pins.push(fromSource(entry, release, file, pin));
   }
   return pins;
 }
 
 export async function namedRelease(
-  { project, source, version }: NamedProject,
-  cached?: (source: string, project: string, version?: string) => Promise<Pin | undefined>,
+  { release, source, version }: ReleaseRef,
+  cached?: (source: string, release: string, version?: string) => Promise<Pin | undefined>,
 ) {
   const list = await sources(source);
   for (const entry of list) {
-    const saved = await cached?.(entry.name, project, version);
+    const saved = await cached?.(entry.name, release, version);
     if (saved) return saved;
-    const [match] = await manifests(entry, project);
+    const [match] = await manifests(entry, release);
     if (!match) continue;
     const { file } = match;
-    const pin = await release(file, file, [], version);
+    const pin = await readRelease(file, file, [], version);
     if (!pin) throw new Error(file + "：需要带 artifacts 的发行描述");
-    return fromSource(entry, project, file, pin);
+    return fromSource(entry, release, file, pin);
   }
   const checked = list.map(entry => "path" in entry ? entry.name + " (" + entry.path + ")" : entry.name);
-  throw new Error(project + "：未找到发行清单，请检查源 " + checked.join("、") + " 和 sources.yaml");
+  throw new Error(release + "：未找到发行清单，请检查源 " + checked.join("、") + " 和 sources.yaml");
 }
 
 // 只在按锁展开目录源时读取配置；HTTPS 锁已保存清单地址，不重查索引。

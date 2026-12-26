@@ -36,8 +36,8 @@ run(src, "jr", root, "build", dist);
 run(src, "global-jr", root, "publish", dist, feed);
 const release = join(feed, "jr.yaml");
 const install: unknown = JSON.parse(run(src, "jr", lab.path, "install", release));
-assert(object(install) && Array.isArray(install.projects));
-const [file] = install.projects;
+assert(object(install) && Array.isArray(install.manifests));
+const [file] = install.manifests;
 assert(typeof file === "string");
 const entry = { module: "just-run.min.mjs" };
 assert.partialDeepStrictEqual(JSON.parse(await readFile(file, "utf8")), {

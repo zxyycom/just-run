@@ -18,7 +18,7 @@
 | 已声明的发行依赖别名和候选版本 | `global-jr install marker@2.0.0 --in .` |
 | 发行清单文件 | `global-jr install ./feed/jr.yaml --in .` |
 
-这些命令会准备指定的 JR 发行版和运行依赖，返回 `name`、`version` 和本机清单路径 `projects`，保留使用方声明、锁和命令链接。安装发行清单不执行目标项目的安装脚本。
+这些命令会准备指定的 JR 发行版和运行依赖，返回 `name`、`version` 和本机清单路径 `manifests`，保留使用方声明、锁和命令链接。安装发行清单不执行目标项目的安装脚本。
 
 **先核对目标**：[包别名](dependencies.md#恢复已有依赖)可能切换实际版本；[作者目录](#从作者目录安装)会触发构建和发布。
 
@@ -41,10 +41,12 @@
 
 ```yaml
 plugins:
-  marker: {project: stamp, version: ^1.2.0, source: local}
+  marker: {release: stamp, version: ^1.2.0, source: local}
 ```
 
-开发用途可写成 `marker: {project: stamp, version: ^1.2.0, source: local, dev: true}`；它仍按相同规则安装、写锁、更新和恢复，只在默认交付时排除。
+`release` 是发行名，`marker` 是本地别名。旧声明的 `project: stamp` 仍可读，安装不会为改名而重写清单。手工迁移时只替换键名，不要同时保留两个键；原锁可以继续使用。
+
+开发用途可写成 `marker: {release: stamp, version: ^1.2.0, source: local, dev: true}`；它仍按相同规则安装、写锁、更新和恢复，只在默认交付时排除。
 
 在使用方目录运行 `global-jr install --in .`。若 `stamp` 公开了 `mark` 动作，就能在请求中写 `run: {$marker.mark: hello}`。依赖同名且按默认源顺序查找时，可以用 `stamp: ^1.2.0`。详见[发布两个版本](../../examples/project-versions.md)。
 

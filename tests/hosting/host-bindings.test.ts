@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, rename, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
-import type { Json } from "../../plugins/contracts/model.ts";
+import { object, type Json } from "../../plugins/contracts/model.ts";
+import { isCatalogState } from "../../plugins/service/state/catalog.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
 
 const version = "1.0.0";
-const action = (action: string, alias = "lib") => ({ project: "./jr.yaml", alias, action });
+const action = (action: string, alias = "lib") => ({ manifest: "./jr.yaml", alias, action });
 const record = 'import { appendFileSync } from "node:fs"; const log = s => appendFileSync(process.env.JR_HOME + "/events", s);';
 const sample = action("sample");
 const chain = action("chain");
@@ -142,12 +143,31 @@ test("旧依赖缺件或被替换时不借用同名新绑定；同目录其他�
   assert.equal(await log(), "发AA查17");
 });
 
-test("子动作受理后断线，组合拒绝重跑，重启按原票接续", async t => {
-  const { open, log } = await provider(t);
+test("旧配置的组合在子动作断线后拒绝重跑，仅凭 manifest 候选仍能按原票接续", async t => {
+  const { file, put, open, close, log } = await provider(t);
+  const legacy = { project: "./jr.yaml", alias: "lib", action: "lost" };
+  const both = { ...legacy, manifest: legacy.project };
+  const config = { state: "state.json", log: "events.log" };
+  const limits = { gpu: 2 };
+  await put("host.json", { ...config, init: { limits, plugins: { lost: both } } });
+  await assert.rejects(open(), /manifest.*project/);
+  const original = { ...config, init: { limits, plugins: { lost: legacy } },
+    catalog: { both, private: { ...legacy, action: "hidden" } } };
+  await put("host.json", original);
   let host = await open();
+  for (const alias of ["both", "private"]) await assert.rejects(activate(host, "lost", alias), { statusCode: 409 });
   await host.submit("lost", { run: { $lost: {} } });
   assert.equal((await waitForReceipt(host, "lost")).status, "unconfirmed");
   await assert.rejects(host.control("lost", "rerun"), { statusCode: 409 });
+  await close();
+  assert.deepEqual(JSON.parse(await readFile(file("host.json"), "utf8")), original);
+  // 不能只拿同版代码替新单试跑：旧快照使用 project 标记和摘要前缀引用原组合。
+  const state: unknown = JSON.parse(await readFile(file("state.json"), "utf8"));
+  assert(object(state) && object(state.data) && isCatalogState(state.data.catalog));
+  const { catalog } = state.data;
+  assert.equal(catalog.versions[0].project, true);
+  assert.equal(catalog.active.lost, "project:" + catalog.versions[0].digest);
+  await put("host.json", { ...config, catalog: { recovered: action("lost") } });
   host = await open();
   await done(host, "lost", "ticket-18");
   assert.equal(await log(), "发18查18");

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { listSettings, findSettings } from "../../plugins/manager/settings-discovery.ts";
 import { executeBatch } from "../../plugins/execution/index.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
-import { prepareProject } from "../../plugins/service/state/project.ts";
+import { prepareHostedAction } from "../../plugins/service/state/hosted-action.ts";
 import { projectRef } from "../../plugins/sources/references.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import type { Binding } from "../../plugins/contracts/model.ts";
@@ -143,7 +143,7 @@ exports:
   } finally { await env.close(); }
   const stage = file("stage");
   await mkdir(stage);
-  await assert.rejects(prepareProject(stage, {
+  await assert.rejects(prepareHostedAction(stage, {
     owner: consumer, alias: "tool", action: "models", source: "../provider/jr.yaml",
     provider: await readAll(provider),
   }, {}), /extra.*@fixture\/extra.*未安装/);

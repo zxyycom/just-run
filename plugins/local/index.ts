@@ -1,6 +1,5 @@
 import { loadConfig } from "./modules.ts";
 import { executeBatch } from "@just-run/execution";
-import { openExecution } from "./open.ts";
 import { expandRequest } from "@just-run/dsl/request";
 import { readInvocation } from "@just-run/inputs/invocation";
 import { command } from "@just-run/cli/terminal";
@@ -23,6 +22,7 @@ async function execute({ target, input, config, version, in: directory, global, 
     const batch = { ...bindings, request: expandRequest(raw, bindings.registry) };
     return executeBatch(batch, preview);
   }
+  const { openExecution } = await import("./open.ts");
   const env = await openExecution({ in: directory, global }, version);
   try {
     if (submit) return await env.submitRequest(raw, id);

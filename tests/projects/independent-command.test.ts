@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, symlink } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import { basename, join, resolve } from "node:path";
 import { test } from "node:test";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -40,4 +41,42 @@ test("只带 CLI 就能接普通函数；同一个命令改接动作后才需要
   assert.equal(run(0, "count", "  Notes  "), "5");
   assert.match(run(1, "count", ""), /schema/);
   assert.match(run(2, "count"), /text/);
+});
+
+test("解析目标和绑定模块不加载执行器或 DSL；用 --config 执行不加载清单和选源", async t => {
+  const { path, put } = await projectWorkspace(t);
+  const entry = "./text.mjs#count";
+  await put("text.mjs", "export const count = s => s.trim().length;");
+  const config = await put("config.yaml", { plugins: { count: entry } });
+  await put("jr.yaml", { exports: { actions: { count: entry } } });
+  const plugins = new URL("../../plugins/", import.meta.url).href;
+  const loaded = new Set<string>();
+  const hooks = registerHooks({ load(url, context, next) {
+    if (url.startsWith(plugins)) loaded.add(url.slice(plugins.length).split("/")[0]);
+    return next(url, context);
+  } });
+  t.after(() => hooks.deregister());
+
+  const { commandTarget, runAction } = await import("../../plugins/cli/target.ts");
+  const target = commandTarget(entry, "count");
+  assert.equal(target.kind, "module");
+  const { loadModule } = await import("../../plugins/local/modules.ts");
+  const binding = await loadModule(target, path, "count", { version: "1" });
+  assert(!loaded.has("execution"));
+  assert(!loaded.has("dsl"));
+
+  const input = "  Notes  ";
+  assert.equal(await runAction("count", input, new Map([["count", binding]])), 5);
+  assert(loaded.has("execution"));
+  const { run } = await import("../../plugins/local/index.ts");
+  async function count(source: { config: string } | { in: string }) {
+    const result = await run({ ...source, target: "count", input });
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), [{ id: "default", result: 5 }]);
+  }
+  await count({ config });
+  assert(loaded.has("dsl"));
+  assert(!loaded.has("declarations") && !loaded.has("sources"));
+  await count({ in: path });
+  assert(loaded.has("declarations") && loaded.has("sources"));
 });

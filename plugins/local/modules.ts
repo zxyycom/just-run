@@ -2,8 +2,6 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bindModule } from "@just-run/actions/bind";
 import { moduleParts, checkName, object, readQuotas, type Binding, type Quotas, type Registry } from "@just-run/contracts";
-import { readDocument } from "@just-run/dsl/document";
-import { bindingOptions } from "@just-run/actions/read";
 
 function checkFields(value: unknown, location: string, names: string[]): asserts value is Record<string, unknown> {
   if (!object(value)) throw new Error(location + "：需要对象");
@@ -75,7 +73,8 @@ export async function loadBinding(
   checkFields(spec, location, ["module", "version", "readOnly", "slots", "opaque", "schema", "resultSchema", "uses", "callbacks"]);
   if (typeof spec.module !== "string" || !spec.module.trim()) throw new Error(location + ".module：需要模块路径");
   const base = dirname(resolve(path));
-  const options = await bindingOptions(spec, base, location, limits);
+  const { bindingOptions } = await import("@just-run/actions/read");
+  const options = bindingOptions(spec, base, location, limits);
   return loadModule(spec.module, base, location, options, verify, name);
 }
 
@@ -83,7 +82,11 @@ export async function loadConfig(
   path: string, document?: unknown,
   verify?: Verify,
 ): Promise<{ registry: Registry; limits?: Quotas }> {
-  const config = document === undefined ? await readDocument(path) : document;
+  let config = document;
+  if (config === undefined) {
+    const { readDocument } = await import("@just-run/dsl/document");
+    config = await readDocument(path);
+  }
   checkFields(config, path, ["plugins", "limits"]);
   const limits = "limits" in config ? readQuotas(config.limits, path + " limits", "limits") : undefined;
   if (!object(config.plugins) || !Object.keys(config.plugins).length) {

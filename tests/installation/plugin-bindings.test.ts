@@ -50,6 +50,9 @@ test("路径与版本简写保留引号和注释，具名发行转快照时只�
   assert.equal((await state.render()).next, original);
   state.change("path", "feed.yaml");
   state.change("stamp", { release: "stamp", version: "^2.0.0" });
+  state.change("old", { release: "stamp", source: "local", version: "^2.0.0" });
+  assert.deepEqual((await state.render()).definition.plugins.old,
+    { project: "stamp", source: "local", version: "^2.0.0", dev: false });
   state.change("old", "./snapshot/jr.yaml");
   const { next, definition } = await state.render();
   assert(next?.includes('path: "feed.yaml" # 路径'));

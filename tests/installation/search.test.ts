@@ -88,9 +88,15 @@ test("同版双别名只覆盖一个上限；补充保留上游变化，直接�
   assert.deepEqual(direct.groups, limited.groups);
   assert.deepEqual(direct.sources, ["/capabilities/actions/draw"]);
   await provider("8k");
-  const updated = { ...selected, match: { resolution: "8k", images: 4 }, status: "match" };
-  assert.equal((await search(updated)).length, 1);
-  assert.deepEqual(await search({ ...updated, capabilities: { actions: { draw: extra } } }), []);
+  const updated = { ...selected, match: { resolution: "8k", images: 4 } };
+  assert.equal((await search({ ...updated, status: "match" })).length, 1);
+  const preview = { ...updated, capabilities: { actions: { draw: extra } } };
+  assert.deepEqual(await search({ ...preview, status: "match" }), []);
+  const [replaced] = await search(preview);
+  assert.equal(replaced.status, "miss");
+  assert.deepEqual(replaced.groups.map(group => group.name), ["preview"]);
+  const [empty] = await search({ ...updated, capabilities: {} });
+  assert.deepEqual([empty.name, empty.status, empty.groups, empty.sources], ["draw", "unknown", [], []]);
   await assert.rejects(search({ ...query, capabilities: effective }), /capabilities.*from/);
   await assert.rejects(search({ ...selected, capabilities: { actions: { draw: { large: false } } } }), /actions\/draw\/large/);
 });
@@ -100,19 +106,24 @@ test("搜索和旧候选点查不取契约；当前详情读取契约，实际�
   const input = { type: "object", properties: { images: { type: "integer", maximum: 4 } } };
   const contract = await put("studio/input.json", input);
   const invalid = await put("studio/invalid.yaml", "[");
-  const studio = await put("studio/jr.yaml", {
+  const previous = { ...draw, version: "old" };
+  const studio = await put("studio/jr.yaml", { exports: { actions: { draw: previous, missing: previous, invalid: previous } } });
+  await put("app/jr.yaml", { plugins: { studio } });
+  const query = { in: file("app"), match: { images: 6 } };
+  const stale = await search({ in: query.in });
+  await put("studio/jr.yaml", {
     capabilities: { actions: { draw: { large }, missing: { large }, invalid: { large } } },
     exports: { actions: {
       draw: { module: "./draw.mjs", schema: "./input.json" },
       missing: { ...draw, schema: "./missing.json" }, invalid: { ...draw, schema: "./invalid.yaml#/input" },
     } },
   });
-  await put("app/jr.yaml", { plugins: { studio } });
-  const query = { in: file("app"), match: { images: 6 } };
-  const inline = { ...draw, get schema(): never { throw new Error("读取了内联 Schema"); } };
+  let inlineReads = 0;
+  const inline = { ...draw, get schema() { inlineReads++; return input; } };
   const doc = { exports: { actions: { draw: inline } }, capabilities: { actions: { draw: { large } } } };
   const local = await searchEntries(query, { doc, file: studio, global: false });
   assert.deepEqual(local.map(item => item.name), ["draw"]);
+  assert.equal(inlineReads, 0);
 
   const sync = t.mock.method(fs, "readFileSync");
   const asyncRead = t.mock.method(files, "readFile");
@@ -120,13 +131,12 @@ test("搜索和旧候选点查不取契约；当前详情读取契约，实际�
   try {
     const result = await search(query);
     assert.deepEqual(result.map(item => item.name), ["draw", "missing", "invalid"]);
+    assert.deepEqual(stale.map(item => item.name), result.map(item => item.name));
     const reads = () => [...sync.mock.calls, ...asyncRead.mock.calls].map(call => call.arguments[0]);
     assert(reads().includes(studio));
-    for (const { show: point } of result) {
-      const expected = { ...point.expected, version: "old" };
-      await assert.rejects(show({ ...point, expected }), /old.*(local|brush-v3).*重新搜索/);
-    }
-    assert(!reads().includes(contract) && !reads().includes(invalid));
+    for (const row of stale) await assert.rejects(show(row.show), /old.*(local|brush-v3).*重新搜索/);
+    const opened = reads();
+    for (const path of [contract, invalid, file("studio/missing.json")]) assert(!opened.includes(path), path);
     assert.partialDeepStrictEqual(await show(result[0].show), { schema: input });
     assert(reads().includes(contract));
   } finally {

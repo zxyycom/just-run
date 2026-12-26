@@ -120,7 +120,9 @@ test("递归安装与空缓存恢复保留发行声明，用户同名键不参�
     const nested = await selectDependency(file, "inner", inner);
     assert.equal(nested.pin?.platform, "default");
     assert.equal(nested.pin?.source, inner);
-    assert.partialDeepStrictEqual(JSON.parse(await readFile(nested.file, "utf8")), { ...extra, exports: child.exports });
+    const installed = JSON.parse(await readFile(nested.file, "utf8"));
+    for (const [key, value] of Object.entries(extra)) assert.deepEqual(installed[key], value, key);
+    assert.deepEqual(installed.exports, child.exports);
     await check(file, 1, "inner.");
   }
   await verify();

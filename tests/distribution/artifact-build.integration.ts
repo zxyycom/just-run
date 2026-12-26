@@ -176,7 +176,8 @@ assert.equal(await readFile(join(partialBuild.path, "README.md"), "utf8"), "deli
 await publish({ file: join(partial, "jr.yaml"), args: [partialOut, partialFeed] });
 for (const file of [join(partialFeed, "jr.yaml"), join(partialFeed, "1.0.0", "jr.yaml")]) {
   const doc = await readDocument(file);
-  assert(object(doc) && object(doc.exports) && object(doc.exports.triggers));
+  assert(object(doc) && object(doc.exports) && object(doc.exports.actions) && object(doc.exports.triggers));
+  assert.deepEqual(Object.keys(doc.exports.actions), ["answer"]);
   assert.deepEqual([...serviceEntries(doc, file)], [["one", { actions: ["answer"], triggers: ["needed"] }]]);
   assert.deepEqual(Object.keys(doc.exports.triggers), ["needed"]);
   assert.deepEqual(doc.exports.custom, { actions: ["extra"], commands: [null, false] });
@@ -347,16 +348,23 @@ await mkdir(packProject);
 await writeFile(join(packProject, "package.json"), JSON.stringify({
   name: "fixture-builder", version: "1.0.0", type: "module", files: ["jr.yaml", "actions.mjs", "run.ts", "lib.yaml"],
 }));
+await writeFile(join(packProject, "lib.yaml"), `exports:
+  cli: {pick: {call: ./actions.mjs#one}, hidden: {call: ./actions.mjs#two}}
+`);
 await writeFile(join(packProject, "jr.yaml"), `name: fixture-builder
 version: 1.0.0
+plugins: {run.ts: ./lib.yaml}
 exports:
-  cli: {run: {module: ./run.ts, extra: ./run.ts}, tree: {commands: {go: $one}, extra: ./run.ts}}
+  cli:
+    run: {module: ./run.ts, extra: ./run.ts}
+    tree: {commands: {go: $one}, extra: ./run.ts}
+    box: {commands: "run.ts#cli", call: ./run.ts#cli}
   actions: {one: ./actions.mjs#one, two: ./actions.mjs#two}
 `);
-await writeFile(join(packProject, "run.ts"), 'console.log("ok");');
+await writeFile(join(packProject, "run.ts"), "export const cli = () => 33;");
 await writeFile(join(packProject, "actions.mjs"), 'export const one = () => 1; export const two = () => 2;\n');
 const archive = join(tmp.path, "fixture.tgz");
-const packed = await artifact({ target: "pack", directory: packProject, out: archive, entries: { actions: ["one"], cli: ["run", "tree"] } });
+const packed = await artifact({ target: "pack", directory: packProject, out: archive, entries: { actions: ["one"], cli: ["run", "tree", "box"] } });
 assert.equal(packed.target, "pack");
 assert.equal(packed.path, archive);
 assert.deepEqual(packed.entries.actions, ["one"]);
@@ -371,12 +379,13 @@ assert(object(packedCli) && object(packedCli.run) && typeof packedCli.run.module
 assert.match(packedCli.run.module, /\.mjs$/);
 assert.equal(packedCli.run.extra, "./run.ts");
 assert.deepEqual(packedCli.tree, { commands: { go: "$one" }, extra: "./run.ts" });
+// 挂载别名和本地调用按路径归一后相同，只有调用应指向编译产物。
+assert(object(packedCli.box) && typeof packedCli.box.call === "string");
+assert.equal(packedCli.box.commands, "run.ts#cli");
+assert.match(packedCli.box.call, /\.mjs#cli$/);
 console.log("artifact-build pack dispatch: ok");
 
 // 顶层整组挂载与本地声明共用一张表。选一个挂载名不能把其余命令重新公开。
-await writeFile(join(packProject, "lib.yaml"), `exports:
-  cli: {pick: {call: ./actions.mjs#one}, hidden: {call: ./actions.mjs#two}}
-`);
 const script = { description: "local", extra: { commands: [null, 6] } };
 await writeFile(join(packProject, "jr.yaml"), JSON.stringify({
   plugins: { lib: "./lib.yaml" },

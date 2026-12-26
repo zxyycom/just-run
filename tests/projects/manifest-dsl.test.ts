@@ -74,7 +74,7 @@ test("点查可从未选字段取值，坏定义只在用到或完整检查时�
 
 test("顶层、动作和绑定保留相同的插件数据，仍按声明位置展开额度、槽位并追踪文件", async t => {
   const { file, put } = await projectWorkspace(t);
-  await put("parts/base.json", { run: { module: "./run.mjs", slots: ["/text"] } });
+  await put("parts/base.json", { run: { module: "./run.mjs", slots: { $ref: "#/inputs" } }, inputs: ["/text"] });
   const quota = { $ref: "#/defs/amount" };
   const extra = { item: quota, patch: { $merge: [quota] }, text: "$/defs/amount", file: "./unused.yaml#/data" };
   const spec = { $merge: ["./parts/base.json#/run", { extra, options: quota, uses: { help: quota, default: quota } }] };
@@ -320,24 +320,29 @@ test("简写与 JSON Pointer 允许引用 defs 以外的路径，循环和无效
   assert.throws(() => expandManifest({ exports: { cli: { tool: { $merge: [bad, "$run"] } } } }), /\/commands\/go\/call.*不存在/);
 });
 
-test("点查沿用外部片段的路径、合并分组和引用判环，不访问其余同级声明", async t => {
+test("同轮点查复用外部片段，保留路径、合并分组和引用判环", async t => {
   const { file, put } = await projectWorkspace(t);
-  await put("parts/spec.yaml", { read: { module: "./read.mjs" } });
+  const spec = { read: { module: "./read.mjs" }, write: "./write.mjs" };
+  await put("parts/spec.yaml", spec);
   const doc: Json = {
     defs: { table: { read: { description: "first" }, bad: "$/defs/table", outside: { module: "../out.json#/impl" } } },
     exports: { actions: { $merge: [
       "$/defs/table",
-      { $merge: [{ read: "old.mjs" }, { read: "parts/spec.yaml#/read" }] },
+      { $merge: [{ read: "old.mjs" }, { read: "parts/spec.yaml#/read", write: "parts/spec.yaml#/write" }] },
     ] } },
   };
-  const fields = entryFields(doc, file("jr.yaml"), [], ["actions"], { actions: ["description", "module"] });
-  const actions = (fields.exports as { actions: Record<string, Json> }).actions;
-  assert.deepEqual(Object.keys(actions), ["read", "bad", "outside"]);
+  function select() {
+    const fields = entryFields(doc, file("jr.yaml"), [], ["actions"], { actions: ["description", "module"] });
+    return (fields.exports as { actions: Record<string, Json> }).actions;
+  }
+  const actions = select();
+  assert.deepEqual(Object.keys(actions), ["read", "bad", "outside", "write"]);
   assert.throws(() => actions.bad, /循环引用/);
   assert.throws(() => actions.outside, /超出项目/);
-  const first = actions.read;
-  assert.deepEqual(first, { description: "first", module: "./parts/read.mjs" });
-  assert.strictEqual(actions.read, first);
+  assert.deepEqual(actions.read, { description: "first", module: "./parts/read.mjs" });
+  await put("parts/spec.yaml", { ...spec, write: "./new.mjs" });
+  assert.equal(actions.write, "./parts/write.mjs");
+  assert.equal(select().write, "./parts/new.mjs");
   assert.throws(() => expandManifest(doc, file("jr.yaml")), /循环引用/);
 });
 
@@ -353,7 +358,8 @@ test("只为选中分支计量，多字段共用同一份展开预算", () => {
   assert.throws(() => expandFields(doc, "jr.yaml", ["plugins"], ["cli"]), /展开超限/);
   const fields = entryFields(doc, "jr.yaml", [], ["actions"], { actions: ["help"] });
   const actions = (fields.exports as { actions: Record<string, Json> }).actions;
-  assert.deepEqual(actions.first, doc.defs.large);
+  // 重读同一入口不重复扣预算，另一个入口仍须计量。
+  assert.deepEqual([actions.first, actions.first], [doc.defs.large, doc.defs.large]);
   assert.throws(() => actions.second, /展开超限/);
   assert.throws(() => expandManifest(doc), /展开超限/);
 });

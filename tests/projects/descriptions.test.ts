@@ -110,10 +110,15 @@ test("锁内附加声明不能补写未选入口、重定向依赖或绕过制�
   const child = { source: "./child.yaml", name: "child", version: "1.0.0", platform: "default", plugins: {},
     exports: { cli: { read: "read.mjs" } }, artifacts: { "read.mjs": { url: "./read.mjs", sha256: "a".repeat(64) } } };
   const pin = { ...child, source: "./root.yaml", name: "root", plugins: { child } };
+  const read = (manifestFields: object) => locked(JSON.stringify({ ...pin, manifestFields }), "jr.lock");
+  // 同样的合法路径放在自定义数据里应保留，不能用它补写公开入口或覆盖依赖地址。
+  const actions = { hidden: "read.mjs" }, ref = { module: "./other.yaml" };
+  const data = { exports: { custom: { actions } }, plugins: { child: { config: ref } } };
+  assert.partialDeepStrictEqual(read(data), { manifestFields: data });
   for (const manifestFields of [
-    { exports: { actions: { hidden: "../outside.mjs" } } }, { defaultService: "missing" }, { artifacts: {} },
-    { plugins: { child: { module: "../other.yaml" } } }, { plugins: { missing: {} } }, { plugins: { child: null } },
+    { exports: { actions } }, { defaultService: "missing" }, { artifacts: child.artifacts },
+    { plugins: { child: ref } }, { plugins: { missing: {} } }, { plugins: { child: null } },
   ]) {
-    assert.throws(() => locked(JSON.stringify({ ...pin, manifestFields }), "bad.lock"), /manifestFields/);
+    assert.throws(() => read(manifestFields), /manifestFields/);
   }
 });

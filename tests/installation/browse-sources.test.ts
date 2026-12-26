@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { directory } from "@just-run/sources/cache";
 import { findDependencySource, selectDependency } from "@just-run/sources/resolve";
 import { manageDependencies } from "../../plugins/install/install.ts";
+import { search, show } from "../../plugins/manager/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const ref = { release: "reader", source: "local", version: "^1.0.0" };
@@ -64,6 +65,10 @@ test("临时浏览只选同源已下载版，不继承给调用，也不在同�
   const selected = await browse(version);
   assert.equal(selected.file, installed.file);
   assert.equal(selected.pin?.version, version);
+  const [row] = await search({ in: dirname(app), from: "book", version });
+  assert.equal(row.file, installed.file);
+  assert.equal(row.projectVersion, version);
+  assert.partialDeepStrictEqual(await show(row.show), { name: "book.read", version });
   await assert.rejects(selectDependency(app, "book", ref, version), /read\.mjs.*缺失/);
   assert.equal((await browse()).pin?.version, "1.0.0");
   assert.equal(await readFile(file("jr.lock"), "utf8"), lock);

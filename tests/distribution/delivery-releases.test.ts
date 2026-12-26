@@ -92,9 +92,11 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
     assert(!Object.hasOwn(provider.doc, key), key);
   }
   const engine = await selectDependency(provider.file, "engine", provider.refs.engine);
-  assert.partialDeepStrictEqual((await readAll(engine.file)).doc, {
-    version: "2.0.0", source: "author", platform: null, manifestFields: extension, exports: { custom: extension },
-  });
+  const { doc } = await readAll(engine.file);
+  assert.partialDeepStrictEqual(doc, { version: "2.0.0", source: "author", platform: null });
+  assert.deepEqual(doc.manifestFields, extension);
+  assert(object(doc.exports));
+  assert.deepEqual(doc.exports.custom, extension);
   for (const manifest of [project, provider, { file: engine.file }]) {
     const bytes = await readFile(manifest.file, "utf8");
     for (const origin of [file("feed"), "origin/", "../child/jr.yaml", home]) assert.ok(!bytes.includes(origin), origin);

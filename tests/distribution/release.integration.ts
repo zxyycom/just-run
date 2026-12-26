@@ -86,6 +86,7 @@ async function checkSnapshot(version: string, schema: unknown) {
   const echo = snapshot.exports.actions.echo;
   assert(object(echo));
   assert.deepEqual(echo.schema, schema);
+  assert.deepEqual(echo.resultSchema, schema);
   assert.deepEqual(echo.extra, extra);
   assert(!Object.hasOwn(snapshot, "versions"));
   checkRelease(snapshot, file);
@@ -97,6 +98,7 @@ async function checkSnapshot(version: string, schema: unknown) {
 }
 await checkSnapshot("1.0.0", true);
 const { path, file, snapshot, echo } = await checkSnapshot("2.0.0", input);
+assert.deepEqual(valid.exports, snapshot.exports);
 const changed = "export default () => 'changed';";
 await writeFile(at("reg/suite/changed.mjs"), changed);
 const replacement = { url: "../changed.mjs", sha256: hash("sha256", changed) };

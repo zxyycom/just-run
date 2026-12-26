@@ -160,7 +160,7 @@ const examples = join(dirname(managerFile), "examples");
 const found: unknown = JSON.parse(invoke(cli, examples, "search", "--in", ".", "--kind", "action", "--match", '{"examples":true}'));
 assert(Array.isArray(found) && found.length === 1);
 assert.partialDeepStrictEqual(found[0], { alias: "manage", name: "show", status: "match", file: managerFile });
-assert.partialDeepStrictEqual(JSON.parse(invoke(cli, examples, "run", "search.yaml")), [{ result: found }]);
+assert.deepEqual(JSON.parse(invoke(cli, examples, "run", "search.yaml")), [{ id: "default", result: found }]);
 assert.partialDeepStrictEqual(await action("manage.show", found[0].show), { name: "manage.show", readOnly: true });
 await access(join(dirname(managerFile), "docs/search.md"));
 const archive = join(base, "sample.tgz");

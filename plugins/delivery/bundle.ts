@@ -17,7 +17,6 @@ import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readAll, type
 import { object, type Binding } from "@just-run/contracts";
 import { findPackageProject, resolvePackage, resolvePackageProject } from "@just-run/sources/packages";
 import { checkLoads, compile } from "@just-run/build/compile";
-import { readSettingsDeclaration } from "@just-run/declarations/settings";
 import { deliveryPath } from "./archive.ts";
 import { installNode, prepareNode } from "./pnpm.ts";
 import { projectReleases } from "./releases.ts";
@@ -274,6 +273,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
         await plainFile(project, schema);
         await add(schema);
       }
+      const { readSettingsDeclaration } = await import("@just-run/declarations/settings");
       readSettingsDeclaration(def.settings);
       if (object(value) && value.id === undefined) await add(join(dirname(file), "package.json"));
     }

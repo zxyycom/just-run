@@ -27,7 +27,6 @@ import { resourceFragment } from "@just-run/dsl";
 import { prepareRequest } from "@just-run/dsl/request";
 import { commandTarget } from "@just-run/cli/mounts";
 import { isInlineCommand } from "@just-run/cli/syntax";
-import { readSettingsDeclaration } from "@just-run/declarations/settings";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
 import { checkDevMounts, excludedBinding, type BindingChoices } from "./composition.ts";
@@ -507,7 +506,10 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       rewrite = true;
     }
     // 必须从 pnpm 选出的副本读取，避免只在作者目录中存在的 Schema 随包丢失。
-    if (definition.settings) readSettingsDeclaration(definition.settings);
+    if (definition.settings) {
+      const { readSettingsDeclaration } = await import("@just-run/declarations/settings");
+      readSettingsDeclaration(definition.settings);
+    }
     for (const table of [plugins, actions]) {
       for (const [key, value] of Object.entries(table)) {
         if (table === plugins && refs[key]) continue;

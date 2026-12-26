@@ -26,7 +26,7 @@ import { checkName, isStringArray, object, type Context, type Json } from "@just
 import { resolvePackage } from "@just-run/sources/packages";
 import { listEntries } from "@just-run/declarations/discovery";
 import { terminalMode } from "@just-run/cli/output";
-import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";
+import type { SettingsSource } from "@just-run/declarations/settings";
 import { checkLoads, compile } from "./compile.ts";
 import {
   buildBindings, checkDevMounts, writeComposition, type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
@@ -218,16 +218,17 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
 
   // 同一份提供方清单可能挂载多次。本轮构建只读、校验一次，不按可能重名的包或命令合并。
   const declarations = new Map<SettingsSource, Record<string, Json>>();
-  function settingsFor(source?: SettingsSource) {
+  async function settingsFor(source?: SettingsSource) {
     if (!source) return;
     const prior = declarations.get(source);
     if (prior) return prior;
+    const { readSettingsDeclaration } = await import("@just-run/declarations/settings");
     const declaration = readSettingsDeclaration(source);
     declarations.set(source, declaration);
     return declaration;
   }
 
-  const settings = settingsFor(definition.settings);
+  const settings = await settingsFor(definition.settings);
   // 用真实声明位置区分同名、同版甚至内容相同的提供方。只下发不透明摘要，
   // 归属不取决于命令名、挂载别名或独立制品的输出位置。
   const settingsProviders = new Map<string, string>();
@@ -235,6 +236,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     if (!source?.file) return;
     const prior = settingsProviders.get(source.file);
     if (prior) return prior;
+    const { settingsProviderKey } = await import("@just-run/declarations/settings");
     const key = settingsProviderKey(await realpath(source.file));
     settingsProviders.set(source.file, key);
     return key;
@@ -250,7 +252,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     for (const item of discovered) {
       if (item.kind !== "cli") continue;
       if (item.tree) {
-        const declaration = settingsFor(item.settings);
+        const declaration = await settingsFor(item.settings);
         commands.set(item.name, {
           ...item, settings: declaration && { declaration, provider: await settingsProvider(item.settings) },
         });
@@ -529,7 +531,7 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
   }
   const documentation = readDeliveryDocumentation(report.documentation, Object.keys(report.resources ?? {}), record);
   const settings = report.settings === undefined ? undefined
-    : readSettingsDeclaration({ version, value: report.settings });
+    : (await import("@just-run/declarations/settings")).readSettingsDeclaration({ version, value: report.settings });
   const manifest = join(feed, "jr.yaml");
   // 固定组合已包含这些函数，安装时不再要求使用方取得作者的源码或本机源。
   const { embedded } = report;

@@ -7,11 +7,11 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("独立构建和 Node 库不需要离线交付、组合命令或服务端", async t => {
+test("独立构建和 Node 库不需要离线交付、组合命令、设置或服务端", async t => {
   const { file, put } = await projectWorkspace(t);
   // 延迟导入能避开加载检查，却不能解除安装时的依赖环。
   const manifest = JSON.parse(await readFile(new URL("../../plugins/build/package.json", import.meta.url), "utf8"));
-  const forbidden = ["delivery", "distribution", "service"];
+  const forbidden = ["delivery", "distribution", "service", "settings"];
   for (const name of forbidden) {
     for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
       assert(!Object.hasOwn(manifest[field] ?? {}, "@just-run/" + name), field + " 不应包含 " + name);

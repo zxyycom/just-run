@@ -4,11 +4,9 @@
 
 ## Context
 
-JR 0.2.0 的 `plugin list` 已[迁移到 `show`](../../docs/plugins/query.md#迁移旧脚本)。以 `1282222` 的[查询范围](../../docs/plugins/query.md#选择查询范围)为准：
+筛选沿用 `show` 的[查询范围与入口种类](../../docs/plugins/query.md#选择查询范围)和[临时选版条件](../../docs/installation/releases.md#临时试用)。例如，查本地项目的直接依赖时，`--from` 选提供方，`--kind action` 限定为动作。
 
-- `global-jr show` 查全局，`--in .` 查当前目录清单公开的入口。`--from <别名>` 改查直接依赖的原公开名，无需使用方转导。`--kind cli` 或 `--kind action` 已能限定种类。
-- 已锁定的发行依赖可[临时试用](../../docs/installation/releases.md#临时试用)同源已下载的版本，不改锁。与 `--from` 并用时须指定 `--in`，`--version` 只填精确版本；不带 `--from` 时可用 `--version 别名@版本`。
-- `--source` 改查单个发行源，不与 `--in`、`--from` 或 `--version` 并用。HTTPS 源会联网读取索引和发行清单。
+用 `--source` 查询 HTTPS 发行源时，生成摘要需要联网读取索引和发行清单。
 
 ## Goals / Non-Goals
 

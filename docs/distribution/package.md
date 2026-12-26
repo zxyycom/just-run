@@ -10,7 +10,7 @@
 
 ## 交付 Node 库
 
-例如在空目录中写入 `package.json`：
+例如在新建的 `text-count/` 目录中写入 `package.json`：
 
 ```json
 {
@@ -45,7 +45,7 @@ exports:
     count: ./count.ts#count
 ```
 
-再次打包到新路径，默认同时公开模块和动作。要只交付模块，在[构建请求](build.md#在请求中选择构建目标)里选择子路径：
+再次打包到新路径，默认同时公开模块和动作。要只交付模块，在 `text-count/` 的父目录准备绑定了 `builder` 的工具项目，从该目录运行以下[构建请求](build.md#在请求中选择构建目标)：
 
 ```yaml
 run:
@@ -72,9 +72,11 @@ run:
 
 ### 在 Node 中调用构建插件
 
-- 交付压缩包：从 `@just-run/build/artifact` 导入 `artifact`，传入与构建动作相同的参数。
-- 只生成模块目录：从 `@just-run/build/library` 导入 `buildLibrary`，用绝对路径指定源码目录 `directory` 和空的输出目录 `out`。
-  它编译直接指向 TypeScript 源码的入口，`entries` 填子路径数组。调用方负责静态资源和归档。
+使用构建插件源码时，按需要的输出选择入口：
+
+- **压缩包**：从 `@just-run/build/artifact` 导入 `artifact`，传入上例 `$builder.build` 下的参数。显式指定 `target: "pack"`，用 `entries.modules` 选子路径。
+- **模块目录**：从 `@just-run/build/library` 导入 `buildLibrary`，用绝对路径指定源码目录 `directory` 和空的输出目录 `out`。这里 `entries` 直接填子路径数组，如 `["."]`。
+  所选入口须直接指向 `.ts` 或 `.mts` 源码。调用方负责静态资源和归档。
 
 ## 检查包内文件与依赖
 

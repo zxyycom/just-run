@@ -34,14 +34,16 @@
 
 ## 媒体输入与进程寿命
 
-用 [媒体设置测试](../../tests/integrations/media-settings.test.ts)对照解释器共用、单独覆盖和撤销。打包后按[共用示例](../../plugins/settings/README.md#共用一个值)核对两个挂载名；再设 Image Kit 的 `quality`，对未指定质量的拼版检查输出回执，区分“设置可见”和“业务已使用”。
+用[媒体设置测试](../../tests/integrations/media-settings.test.ts)对照解释器共用、单独覆盖和撤销。复用会话时，分别核对队首选择解释器和各次拼版按需读取质量的次数。
+
+打包后按[共用示例](../../plugins/settings/README.md#共用一个值)核对两个挂载名。再设 Image Kit 的 `quality`，给未指定质量的拼版检查回执中的 `effective.output.quality`，确认业务实际用了设置值。
 
 [进程内测试](../../tests/integrations/media-stdin.test.ts)核对字节限额和嵌入动作是否误读宿主 stdin。运行实际工具时按下表选择。
 
 | 验收目标 | 命令与运行条件 |
 | --- | --- |
 | 输入来源 | [`node tests/integrations/media-stdin.integration.ts`](../../tests/integrations/media-stdin.integration.ts) 用 Image Kit 的本机依赖对照 CLI 路径和文档路径 |
-| 拼版质量 | [`node --test tests/integrations/media-settings.integration.ts`](../../tests/integrations/media-settings.integration.ts) 用 Python、Pillow 和 PyYAML 核对大文件、预设和默认取值次数，对照单次与复用进程的回执 |
+| 拼版质量 | [`node --test tests/integrations/media-settings.integration.ts`](../../tests/integrations/media-settings.integration.ts) 需 Python、Pillow 和 PyYAML。对照大文件显式值 88 与外层预设 77；文件内同名预设替换后缺值时，用计数动作核对单次调用和复用会话的取值次数 |
 | 排队与失联 | [`node tests/integrations/native-processes.integration.ts`](../../tests/integrations/native-processes.integration.ts) 查排队、撤销和失联，需 Python 标准库 |
 | 空闲退出 | [`node tests/integrations/native-idle.integration.ts`](../../tests/integrations/native-idle.integration.ts) 查借用保活、归还后闲退和 Python 进程退出，需 Python 标准库和回环端口 |
 | 取帧、图像计算、音频测量与重绘 | [`node tests/integrations/media-tools.integration.ts`](../../tests/integrations/media-tools.integration.ts) 在临时项目用合成片段验证时点、分区和数据重用。按[各插件说明](../../plugins/README.md#可选项目)准备 Python、FFmpeg、Pillow、NumPy、OpenCV 和 Matplotlib；绘图可单独指定 `PLOT_KIT_PYTHON` |

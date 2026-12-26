@@ -11,7 +11,8 @@
 | 找到了哪个依赖或入口？ | [最近清单、作用域和冲突](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [依赖与公开入口查询](../../tests/installation/discovery.test.ts) |
 | 只在本项目使用依赖时如何点名？ | [本地与全局、临时选版、帮助和参数转交](../../tests/projects/dependency-command.test.ts) · [书目工具的三层对照](../../examples/README.md#书目工具直接调用) |
 | 只选一种调用方式要装什么？ | [独立命令和同一函数的两种校验](../../tests/projects/independent-command.test.ts) · [只查动作和按需执行](../../tests/projects/actions-independent.test.ts) · [只按地址连接](../../tests/service/remote-client.test.ts) |
-| 查声明要加载什么？ | [不加载执行层和业务模块、坏命令签名不阻断无关查询](../../tests/projects/declarations-boundary.test.ts) |
+| 查声明要加载什么？ | [声明查询与执行隔离](../../tests/projects/declarations-boundary.test.ts) · [本地清单引用和业务数据的区别](../../tests/projects/declaration-references.test.ts) · [旧制品分别恢复公开入口、原声明和绑定来源](../../tests/projects/descriptions.test.ts) |
+| 分派作者请求时检查哪些声明？ | [按名分派只展开选中的作者命令，内置构建和发布仍检查完整清单；目录与调用槽位分别检查旧键冲突](../../tests/distribution/author.test.ts) |
 | 回调依赖未安装时还能用哪些入口？ | [声明方选源、改挂、预览和实际取用](../../tests/projects/optional-package.test.ts) |
 | 命令收到哪些参数？ | [声明诊断、帮助、分派与转发](../../tests/projects/command-tree.test.ts) |
 | 文件和附件来自哪里？ | [同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理](../../tests/execution/inputs-invocation.test.ts) · [摘要去重、损坏补件与中断清理](../../tests/execution/inputs.test.ts) |
@@ -26,18 +27,25 @@
 
 - **来源与冲突**：根项目和只导出动作的直接依赖也能查到；同一声明的多个挂载只列一次。按稳定 ID 和挂载名分别点查。不同来源共用 ID 时，按别名写入也应失败且不创建配置。
 - **声明与解析**：单层合法但合并结果缺必填项时，完整检查应失败。凭据只接受引用，拒绝明文且不回显输入。查询不运行插件、不取凭据，也不打开无关 Schema。
-- **按需生成**：[命令预检](../../tests/projects/settings-cli.test.ts)在没有全局绑定时也能列出待取字段，拒绝把同一表达式写进目录层。[文件请求](../../tests/projects/settings-requests.test.ts)对照待取、有效、无效三种结果和模块加载记录。[按需读取](../../tests/projects/settings-demand.test.ts)用实际调用次数与最终值区分整值覆盖、对象合并和关联字段校验。
-- **并发与复用**：暂停第一次计算，第二次应能独立返回。再读时，`first` 复用同一版本最先成功的值，`each` 重新执行。改写请求后，旧计算仍返回给原调用方。
+- **内联取值**：[命令预检](../../tests/projects/settings-cli.test.ts)在没有全局绑定时也能列出用户层整数的待取请求；同一写法在目录层应被拒绝。[允许对象的字段](../../tests/projects/settings-files.test.ts)仍按数据校验，不执行其中的动作。
+- **按需生成**：[文件请求](../../tests/projects/settings-requests.test.ts)对照待取、有效、无效三种结果和模块加载记录。[按需读取](../../tests/projects/settings-demand.test.ts)核对调用次数、最终值和来源：内联质量优先，同层文件仍可补齐格式。另验对象合并和关联字段校验。
+- **执行环境**：[隔离源码入口](../../tests/projects/settings-boundary.test.ts)后，声明校验和分层取值可独立完成。主入口需要动作却缺执行端时应报错；组合内部命中部署动作时也须拒绝，工作目录的同名动作不能接管。
+- **并发与复用**：暂停第一次计算，第二次应能独立返回。同一设置实例再读时，`first` 复用同一版本最先成功的值，`each` 重新执行。改写请求后，旧计算仍返回给原调用方。
 - **授权与执行**：[提供方](../../tests/projects/settings-providers.test.ts)和[默认回调](../../tests/projects/settings-callbacks.test.ts)分别核对未授权时零调用、取消和诊断脱敏。回调还要区分目标加载、实参校验、动作执行和结果校验。
 
-另跑 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts) 验证随版 Node 包：
+#### 验证随版设置包
+
+准备 Bun，运行 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts)：
 
 1. 从隔离目录导入 `@just-run/settings`、`/layers` 和 `/schema`，检查版本、依赖和 TypeScript 声明。让同一制品的两份独立副本交替运行设置请求，第 65 层应在进入动作前被拒绝。
-2. 从包构建独立命令，移开作者目录后，对照命令与 Node 直接读取的用户值、来源和全局请求结果。
+2. 从包构建独立命令，移开作者目录后，与 Node 直接读取的结果对照：用户层质量为 `67`，文件请求返回格式 `webp`，内联动作返回宽度 `64`。
+
+#### 在完整发行版中复验
 
 复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/development.md#声明插件设置)创建合成插件：
 
-1. 用随版 JR [初始化用户层](../../plugins/settings/README.md#从模板开始)。本地 Schema 应与同层 `schema` 输出等价，质量仍为默认值 80。另在支持 YAML Schema 的编辑器中断网打开 YAML，核对质量说明、90 合法、101 越界。直接校验 JSON Schema 不能证明编辑器给出了提示。
+1. 用随版 JR [初始化用户层](../../plugins/settings/README.md#从模板开始)。本地 Schema 应与同层 `schema` 输出等价，质量仍为默认值 80。
+   另在支持 YAML Schema 的编辑器中断网打开 YAML，核对质量说明、90 合法、101 越界。直接校验 JSON Schema 不能证明编辑器给出了提示。
 2. 用户层设 90，当前目录设 75。用随版 [Node 入口](../../plugins/settings/development.md#从-node-调用)与 CLI 的 `explain` 对照，应同为 75、来源 `directory`。
 3. 在[第二个项目改挂命令](../../plugins/settings/development.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../distribution/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
 4. 用 [`--shared`](../../plugins/settings/README.md#共用一个值) 为用户层设置 Python，另为 `picture` 单独覆盖。CLI 和独立 Node 应先读到 `user`，执行 `unset picture python` 后恢复 `shared:user`。共用 Schema 里不能出现 `quality`。

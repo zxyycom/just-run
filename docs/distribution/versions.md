@@ -14,9 +14,16 @@
 
 ## 选择文件和字段
 
-- `directory` 必填，指向普通目录，相对路径按调用进程的工作目录解析。旧写法见[迁移旧请求](build.md#迁移旧请求)。根 `jr.yaml` 的版本始终入选。目标 `version` 须为精确 SemVer。
-- `sameVersion` 列出其他同版组件的 `package.json` 或 `jr.yaml` 路径。根项目和同版组件的 `version` 须为精确版本。若 `jr.yaml` 写的是 `version: ./package.json#/version`，则读写同目录的包版本，保留引用；直接写版本号时只选中清单字段。
-- `dependencies` 将包名映射到声明该依赖的 `package.json` 路径数组。每个文件中该包在 `dependencies`、`devDependencies`、`peerDependencies` 和 `optionalDependencies` 下的声明都入选。写回时范围（如 `^1.2.3`）也会换成精确版本。
+`directory` 必填，指向普通目录，相对路径按调用进程的工作目录解析。根 `jr.yaml` 的版本始终入选。旧请求见[迁移说明](build.md#迁移旧请求)。
+
+| 输入 | 选中哪些字段 |
+| --- | --- |
+| `sameVersion` | 列出其他同版组件的 `package.json` 或 `jr.yaml` 路径，选中各组件的 `version` |
+| `dependencies` | 将包名映射到 `package.json` 路径数组，选中该包在各文件的 `dependencies`、`devDependencies`、`peerDependencies` 和 `optionalDependencies` 下的所有声明 |
+
+根项目、同版组件和目标 `version` 均须用精确 SemVer。写回依赖时，版本范围（如 `^1.2.3`）也会换成精确版本。
+
+`jr.yaml` 写 `version: ./package.json#/version` 时，动作读写同目录的包版本并保留引用；直接写版本号时只选中清单字段。
 
 两组文件路径均相对 `directory`，用 `/` 分隔，只选普通文件，不能含 `..`、空路径段或符号链接。每份清单须为 UTF-8，写回前后均不得超过 1 MiB。版本、引用和依赖值用非空单行字符串；YAML 不支持锚点、别名和显式标签。
 

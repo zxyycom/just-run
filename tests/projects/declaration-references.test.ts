@@ -52,7 +52,7 @@ settings:
 `);
   const got = await references({ file });
   assert.deepEqual(got.map(x => [x.field, x.path, x.kind, x.phase]).sort(), [
-    ["/plugins/local", join(dir, "other/jr.yaml"), "project", "runtime"],
+    ["/plugins/local", join(dir, "other/jr.yaml"), "manifest", "runtime"],
     ["/plugins/devtool/module", join(dir, "tool.ts"), "module", "dev"],
     ["/plugins/pkg/package", "@scope/tool", "package", "runtime"],
     ["/exports/actions/action", join(dir, "fragment.yaml"), "data", "runtime"],

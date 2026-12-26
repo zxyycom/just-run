@@ -119,11 +119,11 @@ await writeFile(module, [
   '  return { "README.md": { content: version }, "docs/icon.bin": join(root, "icon.bin") };',
   '}',
 ].join("\n"));
-await write("build.yaml", "run: {$pack: {project: {$input: {}}}}");
+await write("build.yaml", "run: {$pack: {invocation: {$input: {}}}}");
 const resources = { call: "../../prepare.mts#prepare" };
 await write("jr.yaml", JSON.stringify({
   ...project, resources, commands: { build: "./build.yaml" },
-  plugins: { pack: { module: join(import.meta.dirname, "../../plugins/build/index.ts") + "#pack", slots: ["/project"], dev: true } },
+  plugins: { pack: { module: join(import.meta.dirname, "../../plugins/build/index.ts") + "#pack", slots: ["/invocation"], dev: true } },
 }));
 await build();
 assert.equal(await read(root, "prepared"), project.version);

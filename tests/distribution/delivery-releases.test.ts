@@ -57,7 +57,7 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
   const author = await readFile(app);
   await rename(file("feed"), file("hidden"));
   await mkdir(file("stage"));
-  await collectBundle(file("stage"), { project: file("app"), jr: file("jr") });
+  await collectBundle(file("stage"), { directory: file("app"), jr: file("jr") });
   assert.deepEqual(await readFile(file("app/jr.lock")), lock);
   assert.deepEqual(await readFile(app), author);
   await rename(file("app"), file("old-author"));
@@ -112,17 +112,17 @@ test("开发发行绑定按选择快照，不改写源锁", async t => {
   await put("jr/build.json", { files: { "just-run.min.mjs": entry }, resources: { "install.mjs": entry, "app-start.mjs": entry } });
   for (const name of ["just-run.min.mjs", "install.mjs", "app-start.mjs"]) await put("jr/" + name, source);
   await mkdir(file("excluded"));
-  await collectBundle(file("excluded"), { project: file("app"), jr: file("jr") });
+  await collectBundle(file("excluded"), { directory: file("app"), jr: file("jr") });
   assert.equal((await readAll(file("excluded/project/jr.yaml"))).plugins.dict, undefined);
   await assert.rejects(readFile(file("excluded/project/.jr-releases/" + hash("sha256", "dict") + "/jr.yaml")), { code: "ENOENT" });
   await mkdir(file("included"));
-  await collectBundle(file("included"), { project: file("app"), jr: file("jr"), bindings: { dict: "include" } });
+  await collectBundle(file("included"), { directory: file("app"), jr: file("jr"), bindings: { dict: "include" } });
   const included = await readAll(file("included/project/jr.yaml"));
   assert.match(String(included.refs.dict), /^\.\/\.jr-releases\//);
   root.exports = { cli: { lookup: "dict#cli/lookup" } };
   await writeFile(app, JSON.stringify(root));
   await mkdir(file("required"));
-  await assert.rejects(collectBundle(file("required"), { project: file("app"), jr: file("jr") }), /exports\.cli.*bindings\.dict.*include/);
+  await assert.rejects(collectBundle(file("required"), { directory: file("app"), jr: file("jr") }), /exports\.cli.*bindings\.dict.*include/);
   assert.equal(await readFile(file("app/jr.lock"), "utf8"), lock);
 });
 

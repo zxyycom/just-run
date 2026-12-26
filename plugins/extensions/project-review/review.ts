@@ -2,23 +2,23 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
-type Project = string | { file: string; args: string[] };
+type Invocation = string | { file: string; args: string[] };
 type Phase = "runtime" | "build" | "dev";
-type Reference = { field: string; path: string; kind: "project" | "module" | "resource" | "data" | "package"; phase: Phase };
+type Reference = { field: string; path: string; kind: "manifest" | "module" | "resource" | "data" | "package"; phase: Phase };
 type Edge = { from: string; spec: string; to?: string };
 type Analysis = { imports: Edge[]; unknown: { file: string; reason: string }[] };
 type Context = {
-  get(slot: unknown): Promise<Project>;
+  get(slot: unknown): Promise<Invocation>;
   call(target: unknown, input: { file: string }): Promise<Reference[]>;
   call(target: unknown, input: { root: string; files: string[] }): Promise<Analysis>;
 };
 
-async function selection(project: Project, hasImports: boolean) {
-  const manifest = typeof project === "string" ? project : project.file;
-  if (!isAbsolute(manifest)) throw new Error("project 需要项目清单绝对路径");
-  if (typeof project === "string") return { file: manifest, analyze: hasImports };
+async function selection(invocation: Invocation, hasImports: boolean) {
+  const manifest = typeof invocation === "string" ? invocation : invocation.file;
+  if (!isAbsolute(manifest)) throw new Error("invocation 需要项目清单绝对路径");
+  if (typeof invocation === "string") return { file: manifest, analyze: hasImports };
   const { values, positionals } = parseArgs({
-    args: project.args, options: { imports: { type: "boolean" } }, allowPositionals: true,
+    args: invocation.args, options: { imports: { type: "boolean" } }, allowPositionals: true,
   });
   const [target] = positionals;
   if (positionals.length > 1 || target === "") throw new Error("用法：boundaries [项目目录或清单] [--imports]");
@@ -156,8 +156,11 @@ async function exportFile(path: string) {
   }
 }
 
-export async function review(input: { project: unknown; references: unknown; imports?: unknown }, ctx: Context) {
-  const { file, analyze } = await selection(await ctx.get(input.project), input.imports !== undefined);
+export async function review(input: { invocation?: unknown; project?: unknown; references: unknown; imports?: unknown }, ctx: Context) {
+  const legacy = Object.hasOwn(input, "project");
+  if (legacy && Object.hasOwn(input, "invocation")) throw new Error("invocation 与 project 不能同时指定");
+  const invocation = await ctx.get(legacy ? input.project : input.invocation);
+  const { file, analyze } = await selection(invocation, input.imports !== undefined);
   const root = await realpath(dirname(file));
   const references = await ctx.call(input.references, { file: join(root, basename(file)) });
   const outside: { from: string; target: string; phase: Phase }[] = [];

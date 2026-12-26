@@ -10,16 +10,19 @@ import { readDocument } from "@just-run/dsl/document";
 import { packageName } from "@just-run/sources/package-name";
 import { exactVersion } from "@just-run/sources/release";
 import { checkLoads, compile } from "./compile.ts";
+import { requireDirectory } from "./inputs.ts";
 import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
 
 export interface LibraryOptions {
-  project: string;
+  directory: string;
   out: string;
   entries?: string[];
   version?: string;
   packages?: Record<string, "inline" | "external">;
   tsconfig?: string;
 }
+
+type LibraryInput = LibraryOptions | (Omit<LibraryOptions, "directory"> & { project: string });
 
 async function projectFile(project: string, path: string, at: string) {
   const file = resolve(project, path);
@@ -84,7 +87,7 @@ async function inlineTypes(compiler: string, config: string, outputs: Map<string
   }
 }
 
-async function declarations(project: string, stage: string, sources: string[], { tsconfig, packages = {} }: LibraryOptions) {
+async function declarations(project: string, stage: string, sources: string[], { tsconfig, packages = {} }: Pick<LibraryOptions, "tsconfig" | "packages">) {
   const base = tsconfig === undefined ? undefined : await projectFile(project, tsconfig, "tsconfig");
   const dir = base ? dirname(base) : project;
   // 源码使用构建插件的工具；单文件制品可使用作者项目安装的 TypeScript。
@@ -223,9 +226,10 @@ async function bundle(project: string, source: string, target: string,
 }
 
 // 编译源码入口；pnpm 的选文件、静态文件和最终归档由调用方负责。
-export async function buildLibrary(options: LibraryOptions) {
-  if (!isAbsolute(options.project) || !isAbsolute(options.out)) throw new Error("library：project 和 out 必须是绝对路径");
-  const project = await realpath(options.project), out = resolve(options.out);
+export async function buildLibrary(options: LibraryInput) {
+  const directory = requireDirectory(options);
+  if (!isAbsolute(directory) || !isAbsolute(options.out)) throw new Error("library：directory 和 out 必须是绝对路径");
+  const project = await realpath(directory), out = resolve(options.out);
   const manifest = await readDocument(join(project, "package.json"));
   if (!object(manifest)) throw new Error("package.json：需要包清单对象");
   const name = packageName(manifest.name, "package.json name");

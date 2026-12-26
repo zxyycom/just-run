@@ -5,6 +5,7 @@
   "exports": {
     ".": "./index.ts",
     "./artifact": "./artifact.ts",
+    "./inputs": "./inputs.ts",
     "./imports": "./imports.ts",
     "./version": "./version.ts",
     "./release": "./release.ts",

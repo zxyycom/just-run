@@ -4,12 +4,13 @@ import { exactVersion } from "@just-run/sources/release";
 import { packageName } from "@just-run/sources/package-name";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { build } from "./index.ts";
+import { requireDirectory } from "./inputs.ts";
 import type { PackOptions } from "./package.ts";
 import { withVersion } from "./version.ts";
 
 export type ArtifactRequest =
-  | (Omit<PackOptions, "dependencies" | "tsconfig"> & { target: "build"; project: string; out?: string })
-  | (PackOptions & { target: "pack"; project: string; out?: string });
+  | (Omit<PackOptions, "dependencies" | "tsconfig"> & { target: "build"; directory: string; out?: string })
+  | (PackOptions & { target: "pack"; directory: string; out?: string });
 
 function selectedEntries(value: unknown): PackOptions["entries"] {
   if (value === undefined) return;
@@ -44,11 +45,10 @@ export function parseArtifact(input: unknown): ArtifactRequest {
   if (!plainObject(input)) throw new Error("builder.build：需要构建参数对象");
   const { target = "build" } = input;
   if (target !== "build" && target !== "pack") throw new Error("target：需要 build 或 pack");
-  const allowed = ["target", "project", "out", "entries", "bindings", "packages", "version", "dependencies", "tsconfig"];
+  const allowed = ["target", "directory", "project", "out", "entries", "bindings", "packages", "version", "dependencies", "tsconfig"];
   for (const key of Object.keys(input)) if (!allowed.includes(key)) throw new Error("builder.build：不支持参数 " + key);
   const path = (key: string) => input[key] === undefined ? undefined : text(input[key], key);
-  const project = path("project"), out = path("out");
-  if (!project) throw new Error("project：需要项目目录");
+  const directory = requireDirectory(input), out = path("out");
   const entries = selectedEntries(input.entries);
   if (target !== "pack" && (entries?.modules !== undefined || input.tsconfig !== undefined)) {
     throw new Error("entries.modules 和 tsconfig 仅适用于 pack");
@@ -69,11 +69,11 @@ export function parseArtifact(input: unknown): ArtifactRequest {
     dependencies = selected;
   }
   if (target === "pack") {
-    return { target, project, out, entries, bindings, packages, version, dependencies, tsconfig: path("tsconfig") };
+    return { target, directory, out, entries, bindings, packages, version, dependencies, tsconfig: path("tsconfig") };
   }
   if (dependencies !== undefined) throw new Error("build 不支持 dependencies");
   if (packages && Object.values(packages).some(value => value === "external")) throw new Error("build 必须自足，不能 external");
-  return { target, project, out, entries, bindings, packages, version };
+  return { target, directory, out, entries, bindings, packages, version };
 }
 
 export async function artifact(input: unknown) {
@@ -81,16 +81,16 @@ export async function artifact(input: unknown) {
 }
 
 export async function executeArtifact(request: ArtifactRequest, supplied?: FullManifest) {
-  const { project, out, entries, bindings, packages, version } = request;
+  const { directory, out, entries, bindings, packages, version } = request;
   const args = out === undefined ? [] : [out];
   if (request.target === "pack") {
     const { packPlugin } = await import("./package.ts");
-    const result = await packPlugin(supplied ?? project, args, {
+    const result = await packPlugin(supplied ?? directory, args, {
       packages, entries, bindings, version, dependencies: request.dependencies, tsconfig: request.tsconfig,
     });
     return { target: "pack" as const, path: result.file, ...result };
   }
-  const original = supplied ?? await readAll(join(project, "jr.yaml"));
+  const original = supplied ?? await readAll(join(directory, "jr.yaml"));
   const definition = version === undefined ? original : withVersion(original, version);
   const result = await build({ definition, args }, { entries, bindings, packages });
   return { target: "build" as const, path: result.directory, ...result };

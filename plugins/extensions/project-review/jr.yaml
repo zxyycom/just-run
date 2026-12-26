@@ -8,13 +8,14 @@ exports:
       module: ./review.ts#review
       description: 接收清单绝对路径或作者命令输入，按需核对受信源码导入
       readOnly: true
-      slots: [/project]
+      slots: [/invocation, /project]
       schema:
         type: object
         additionalProperties: false
-        required: [project, references]
+        required: [references]
+        oneOf: [{required: [invocation]}, {required: [project]}]
         properties:
-          project:
+          invocation:
             oneOf:
               - {type: string, minLength: 1}
               - type: object
@@ -23,6 +24,7 @@ exports:
                 properties:
                   file: {type: string, minLength: 1}
                   args: {type: array, items: {type: string}}
+          project: {$ref: '#/properties/invocation'}
           references: {type: object}
           imports: {type: object}
       callbacks:
@@ -35,7 +37,7 @@ exports:
               properties:
                 field: {type: string}
                 path: {type: string}
-                kind: {enum: [project, module, resource, data, package]}
+                kind: {enum: [manifest, module, resource, data, package]}
                 phase: {enum: [runtime, build, dev]}
         /imports:
           resultSchema:

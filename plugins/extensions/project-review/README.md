@@ -11,13 +11,13 @@ plugins:
   query: {module: ./tools/declarations/jr.yaml, dev: true}
 ```
 
-保存以下请求为 `review.yaml`，将 `project` 换成待查清单的绝对路径。
+保存以下请求为 `review.yaml`，将 `invocation` 的值换成待查清单的绝对路径。
 在使用方目录执行 `global-jr run review.yaml`。这个请求只核对展开后的声明，不分析导入。
 
 ```yaml
 run:
   $audit.review:
-    project: /work/tool/jr.yaml
+    invocation: /work/tool/jr.yaml
     references: {$query.references: {}}
 ```
 
@@ -89,8 +89,9 @@ JR 清单中的包绑定查项目根的 `package.json`。JS/TS 导入从发起�
 
 ## 接到作者命令
 
-在 `commands` 中将 `boundaries` 指向这份请求，把 `project` 换成 `{$input: {}}`。
+在 `commands` 中将 `boundaries` 指向这份请求，把清单路径改为 `invocation: {$input: {}}`。
 此时 JR 传入 `{file, args}`。默认查当前清单，也可传一个项目目录或清单路径。
+旧请求的 `project` 槽位仍可读取，不会自动改写。它和 `invocation` 不能同时指定。
 
 作者命令同时需要 `imports` 回调和 `--imports` 参数才查导入。例如在 JR 源码仓库执行：
 

@@ -14,11 +14,11 @@
 
 ## 选择文件和字段
 
-- `project` 必填，指向普通目录，相对路径按调用进程的工作目录解析。根 `jr.yaml` 的版本始终入选。目标 `version` 须为精确 SemVer。
+- `directory` 必填，指向普通目录，相对路径按调用进程的工作目录解析。旧写法见[迁移旧请求](build.md#迁移旧请求)。根 `jr.yaml` 的版本始终入选。目标 `version` 须为精确 SemVer。
 - `sameVersion` 列出其他同版组件的 `package.json` 或 `jr.yaml` 路径。根项目和同版组件的 `version` 须为精确版本。若 `jr.yaml` 写的是 `version: ./package.json#/version`，则读写同目录的包版本，保留引用；直接写版本号时只选中清单字段。
 - `dependencies` 将包名映射到声明该依赖的 `package.json` 路径数组。每个文件中该包在 `dependencies`、`devDependencies`、`peerDependencies` 和 `optionalDependencies` 下的声明都入选。写回时范围（如 `^1.2.3`）也会换成精确版本。
 
-两组文件路径均相对 `project`，用 `/` 分隔，只选普通文件，不能含 `..`、空路径段或符号链接。每份清单须为 UTF-8，写回前后均不得超过 1 MiB。版本、引用和依赖值用非空单行字符串；YAML 不支持锚点、别名和显式标签。
+两组文件路径均相对 `directory`，用 `/` 分隔，只选普通文件，不能含 `..`、空路径段或符号链接。每份清单须为 UTF-8，写回前后均不得超过 1 MiB。版本、引用和依赖值用非空单行字符串；YAML 不支持锚点、别名和显式标签。
 
 **写回前**，在受信的独占工作区备份原件。动作只改选中的字段，保留其余文本。预查或暂存失败时原件不变；替换中途失败时尝试回滚，回滚失败会报错并保留备份。中断、并发写入或清理失败后，先核对各文件再重试。锁文件更新、提交和发布由作者另行处理。
 
@@ -37,7 +37,7 @@
 ```yaml
 run:
   $builder.version:
-    project: ./demo
+    directory: ./demo
     sameVersion: [lib/package.json]
     dependencies:
       demo-lib: [plugin/package.json]
@@ -45,6 +45,6 @@ run:
 
 回执的 `result.version` 应为 `1.2.3`。若插件声明的是 `^1.2.3`，即使允许安装 `1.2.3`，核对也会报版本漂移。
 
-1. 在 `project` 同级加 `version: 1.3.0` 再运行。结果变为 `1.3.0`，三个文件保持原样。
+1. 在 `directory` 同级加 `version: 1.3.0` 再运行。结果变为 `1.3.0`，三个文件保持原样。
 2. 仅在获准改版后，保留目标版本并加 `write: true`。运行后核对根版本、库版本和插件的 `dependencies.demo-lib` 均为 `1.3.0`，插件自身仍是 `0.4.0`。
 3. 去掉 `version` 和 `write` 后重跑原请求，确认核对通过。

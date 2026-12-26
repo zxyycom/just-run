@@ -67,8 +67,8 @@ test("文档审阅插件可从隔离发行源安装并由另一个项目调用",
   const source = join(import.meta.dirname, "../../plugins/extensions/document-review");
   await cp(source, file("author"), { recursive: true });
   await mkdir(file("app"));
-  await artifact({ project: file("author"), out: file("built") });
-  await publishFeed({ project: file("author"), dir: file("built"), feed: file("feed") });
+  await artifact({ directory: file("author"), out: file("built") });
+  await publishFeed({ directory: file("author"), dir: file("built"), feed: file("feed") });
   await rename(file("author"), file("source-unavailable"));
   await put("app/jr.yaml", { plugins: { review: "../feed/jr.yaml" } });
   const env = { ...process.env, JR_HOME: home, JR_INVOKED_AS: "global-jr", HOME: file("home"), USERPROFILE: file("home") };

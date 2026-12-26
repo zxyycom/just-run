@@ -8,7 +8,7 @@ import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
 import { commandReference, commandTarget } from "@just-run/cli/mounts";
 
 type Phase = "runtime" | "build" | "dev";
-type Kind = "module" | "project" | "resource" | "data" | "package";
+type Kind = "module" | "manifest" | "resource" | "data" | "package";
 type Reference = { field: string; path: string; phase: Phase; kind: Kind };
 
 // 字段使用展开后的 JSON Pointer，便于调用方定位实际生效的声明。
@@ -65,7 +65,7 @@ export async function references(input: unknown): Promise<Reference[]> {
     const ref = projectRef(spec, at, true, name);
     if (!ref) action(spec, at);
     else if (typeof ref === "string") {
-      if (!/^https?:/i.test(ref)) add(object(spec) ? child(at, "module") : at, ref, "project");
+      if (!/^https?:/i.test(ref)) add(object(spec) ? child(at, "module") : at, ref, "manifest");
     } else if (isPackageRef(ref)) add(child(at, "package"), ref.package, "package");
   }
   function commandCall(target: string, at: string) {

@@ -151,19 +151,19 @@ async function query(site: Receiver, port: number, data: string, count: number) 
     ]);
     assert.equal(message, "ready", stderr);
     assert.equal(JSON.parse(await readFile(config, "utf8")).listen, "127.0.0.1:" + port);
-    const project = join(site.root, "project/jr.yaml");
+    const manifest = join(site.root, "project/jr.yaml");
     if (count === 1) {
       const unauthorised = await fetch(`http://127.0.0.1:${port}/manage/preview-attach`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ project }), signal: AbortSignal.timeout(5000),
+        body: JSON.stringify({ manifest }), signal: AbortSignal.timeout(5000),
       });
       assert.equal(unauthorised.status, 401);
       await unauthorised.arrayBuffer();
-      const { preview, attachments } = await command("service", "manage", "preview-attach", JSON.stringify({ project }));
+      const { preview, attachments } = await command("service", "manage", "preview-attach", JSON.stringify({ manifest }));
       assert.deepEqual(attachments, []);
       assert.equal(preview.version, "1.0.0");
       assert.deepEqual(preview.actions, ["translate"]);
-      await command("service", "manage", "attach", JSON.stringify({ project, revision: preview.revision }));
+      await command("service", "manage", "attach", JSON.stringify({ manifest, revision: preview.revision }));
     } else {
       const { items } = await command("batch", "wait", "apple-1");
       assert.equal(items[0].version, "1.0.0");

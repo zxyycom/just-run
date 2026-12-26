@@ -8,7 +8,7 @@ import { buildLibrary } from "./library.ts";
 import type { PackOptions } from "./package.ts";
 
 type Staging = {
-  project: string;
+  directory: string;
   root: string;
   stage: string;
   selected: Record<string, Json>;
@@ -19,7 +19,7 @@ type Staging = {
 };
 
 // pnpm 选择原始文件。只追加从源码入口生成的模块与类型，保留 pnpm 改写的依赖和试版号。
-export async function stageModules({ project, root, stage, selected, packed, options, included, inline }: Staging) {
+export async function stageModules({ directory, root, stage, selected, packed, options, included, inline }: Staging) {
   function checkPath(target: string) {
     if (!target.startsWith("./") || target.includes("\\")
       || /(?:^|\/)(?:\.\.?|node_modules)(?:\/|$)/i.test(target.slice(2))) {
@@ -61,7 +61,7 @@ export async function stageModules({ project, root, stage, selected, packed, opt
   let built;
   if (sources.length) {
     const out = join(stage, "library");
-    built = await buildLibrary({ project, out, entries: sources, packages: options.packages, tsconfig: options.tsconfig });
+    built = await buildLibrary({ directory, out, entries: sources, packages: options.packages, tsconfig: options.tsconfig });
     // 归档沿用 pnpm 清单，不会复制 buildLibrary 输出的清单。
     delete packed.devDependencies;
     for (const key of sources) selected[key] = built.exports[key];

@@ -75,32 +75,32 @@ await writeFile(join(project, "jr.yaml"), [
 ].join("\n"));
 node(project, cli, "pack", at("full.tgz"));
 const mixed = await artifact({
-  target: "pack", project, out: at("both.tgz"), entries: { modules: ["."], actions: ["count"] },
+  target: "pack", directory: project, out: at("both.tgz"), entries: { modules: ["."], actions: ["count"] },
 });
 assert.equal(mixed.target, "pack");
 assert.deepEqual(mixed.entries.modules, ["."]);
-await artifact({ target: "pack", project, out: at("only.tgz"), entries: { modules: ["./unit"] } });
+await artifact({ target: "pack", directory: project, out: at("only.tgz"), entries: { modules: ["./unit"] } });
 const failed = at("missing.tgz");
-await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["./missing"] } }), /missing/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: failed, entries: { modules: ["./missing"] } }), /missing/);
 await assert.rejects(readFile(failed), { code: "ENOENT" });
-const actions = await artifact({ target: "pack", project, out: at("actions.tgz"), entries: { actions: ["count"] } });
+const actions = await artifact({ target: "pack", directory: project, out: at("actions.tgz"), entries: { actions: ["count"] } });
 assert.equal(actions.target, "pack");
 assert.deepEqual(actions.entries, { cli: [], actions: ["count"] });
-await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: [] } }), /入口/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: failed, entries: { modules: [] } }), /入口/);
 // 同一声明由资源和编译输入同时提供时须逐字相同，不能覆盖任一方。
 await writeFile(join(project, "jr.yaml"), "resources: ./conflict.json");
 await writeFile(join(project, "conflict.json"), JSON.stringify({ "types/unit.d.mts": { content: 'export declare const unit: "bytes";' } }));
-await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["."] } }), /unit\.d\.mts.*冲突/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: failed, entries: { modules: ["."] } }), /unit\.d\.mts.*冲突/);
 await assert.rejects(readFile(failed), { code: "ENOENT" });
 await rename(join(project, "jr.yaml"), join(project, "conflict.yaml"));
 await writeFile(join(project, "package.json"), JSON.stringify({ ...manifest, exports: { ".": null } }));
-await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["."] } }), /入口/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: failed, entries: { modules: ["."] } }), /入口/);
 await writeFile(join(project, "package.json"), JSON.stringify({
   ...manifest, exports: { ".": { types: "./missing.d.ts", import: "./unit.mjs" } },
 }));
-await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["."] } }), /missing.d.ts/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: failed, entries: { modules: ["."] } }), /missing.d.ts/);
 await writeFile(join(project, "package.json"), JSON.stringify({ ...manifest, exports: { ".": "./unit.d.mts" } }));
-await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["."] } }), /入口/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: failed, entries: { modules: ["."] } }), /入口/);
 const unused = join(project, "node_modules/unused");
 await mkdir(unused);
 await writeFile(join(unused, "package.json"), JSON.stringify({
@@ -111,7 +111,7 @@ await writeFile(join(unused, "input.mts"), 'export type Input = { unit: import("
 await writeFile(join(unused, "unit.ts"), 'export type Unit = "unused/unit";');
 await writeFile(join(project, "package.json"), JSON.stringify({ ...manifest, dependencies: { unused: "1.0.0" } }));
 await assert.rejects(artifact({
-  target: "pack", project, out: failed, entries: { modules: ["."] }, packages: { unused: "inline" },
+  target: "pack", directory: project, out: failed, entries: { modules: ["."] }, packages: { unused: "inline" },
 }), /unused.*inline/);
 await assert.rejects(readFile(failed), { code: "ENOENT" });
 await mkdir(join(project, "src"));
@@ -122,7 +122,7 @@ await writeFile(join(project, "package.json"), JSON.stringify({
 }));
 await writeFile(join(project, "tsconfig.json"), '{"compilerOptions":{"module":"NodeNext","rootDir":"src"},"include":["src"]}');
 const entry = join(project, "src/count.mts");
-const library = { target: "pack", project, entries: { modules: ["."] }, tsconfig: "./tsconfig.json" };
+const library = { target: "pack", directory: project, entries: { modules: ["."] }, tsconfig: "./tsconfig.json" };
 await writeFile(entry, 'export const data = new URL("./data.json", import.meta.url);');
 await assert.rejects(artifact({ ...library, out: failed }), /import\.meta/);
 await writeFile(entry, 'import value from "../node_modules/unused/index.js"; export const count = () => Number(value);');

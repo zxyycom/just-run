@@ -1,6 +1,7 @@
 import {
   bindingChoices, executeArtifact, parseArtifact as parseBuild, type ArtifactRequest as BuildRequest,
 } from "@just-run/build/artifact";
+import { optionalDirectory } from "@just-run/build/inputs";
 import { plainObject, text } from "@just-run/contracts";
 import { bundle, type BundleOptions } from "@just-run/delivery";
 
@@ -9,18 +10,18 @@ export type ArtifactRequest = BuildRequest | BundleRequest;
 
 export function parseBundle(input: Record<string, unknown>): BundleRequest {
   for (const key of Object.keys(input)) {
-    if (!["target", "out", "jr", "project", "config", "bindings"].includes(key)) {
+    if (!["target", "out", "jr", "directory", "project", "config", "bindings"].includes(key)) {
       throw new Error("bundle 不支持参数 " + key);
     }
   }
   if (input.out === undefined || input.jr === undefined) throw new Error("bundle 需要 out 和 jr");
   const out = text(input.out, "out"), jr = text(input.jr, "jr");
-  const project = input.project === undefined ? undefined : text(input.project, "project");
+  const directory = optionalDirectory(input);
   const config = input.config === undefined ? undefined : text(input.config, "config");
   const bindings = bindingChoices(input.bindings);
-  if (config && !project) throw new Error("config 需要 project");
-  if (!project && bindings && Object.keys(bindings).length) throw new Error("bindings 需要 project");
-  return { target: "bundle", out, jr, project, config, bindings };
+  if (config && !directory) throw new Error("config 需要 directory");
+  if (!directory && bindings && Object.keys(bindings).length) throw new Error("bindings 需要 directory");
+  return { target: "bundle", out, jr, directory, config, bindings };
 }
 
 export function parseArtifact(input: unknown): ArtifactRequest {

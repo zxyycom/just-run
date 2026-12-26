@@ -111,7 +111,7 @@ export default async ({ options }, ctx) => {
   const caller = join(temp, "caller");
   await mkdir(caller);
   await writeFile(join(caller, "jr.yaml"), JSON.stringify({ plugins: { make: join(first, "plugins/build/jr.yaml") } }));
-  await writeFile(join(caller, "request.json"), JSON.stringify({ run: { "$make.build": { project: custom, out: join(custom, "dist") } } }));
+  await writeFile(join(caller, "request.json"), JSON.stringify({ run: { "$make.build": { directory: custom, out: join(custom, "dist") } } }));
   globalJr(caller, cli, "run", "request.json");
   assert.equal(run(alone, join(custom, "dist/hello.mjs")).trim(), "hello");
   assert.equal(await readFile(calls, "utf8"), "standalone;plugin.tgz;app.mjs;");
@@ -160,14 +160,14 @@ export default async ({ options }, ctx) => {
   const pair = {
     name: "pair", version: "1.0.0", description: "同一命令的两种启动方式",
     commands: { build: "./build.yaml" },
-    plugins: { pack: { module: builderModule + "#pack", slots: ["/project"], dev: true } },
+    plugins: { pack: { module: builderModule + "#pack", slots: ["/invocation"], dev: true } },
     exports: { cli: { plain: who, fancy: who } },
     defaultCli: "fancy",
     buildRuntime: { plain: shared, fancy: { ...shared, options } },
   };
   await writeFile(join(tool, "jr.yaml"), JSON.stringify(pair));
   await writeFile(join(tool, "build.yaml"), JSON.stringify({
-    run: { $pack: { project: { $input: {} }, cli: { plain: "both.mjs", fancy: "both.mjs" } } },
+    run: { $pack: { invocation: { $input: {} }, cli: { plain: "both.mjs", fancy: "both.mjs" } } },
   }));
   const packed = join(temp, "packed");
   globalJr(tool, cli, "build", packed);

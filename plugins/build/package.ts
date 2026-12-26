@@ -606,7 +606,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     }
   }
   const library = await stageModules({
-    project: base, root, stage, selected, options, included, packed,
+    directory: base, root, stage, selected, options, included, packed,
     inline: externals && (async source => (await prepareModule(source)).path),
   });
   if (library || options.entries) packageChanged = true;

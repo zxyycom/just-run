@@ -87,13 +87,13 @@ const parentPin = incomplete.getIn(["importers", ".", "dependencies", "fixture-p
 assert.equal(typeof parentPin, "string");
 assert.ok(incomplete.deleteIn(["snapshots", "fixture-parent@" + parentPin, "dependencies", needed]));
 await writeFile(lockFile, incomplete.toString());
-await assert.rejects(bundle(invalid, { project: app, jr }), /直接依赖 @fixture\/needed 未安装/);
+await assert.rejects(bundle(invalid, { directory: app, jr }), /直接依赖 @fixture\/needed 未安装/);
 await assert.rejects(lstat(invalid), { code: "ENOENT" });
 await writeFile(lockFile, lock);
 
 // 只在 pnpm 允许省略，JR 仍要求该绑定可用。
 await writeFile(join(app, "jr.yaml"), project + "plugins: {missing: {package: " + direct + "}}\n");
-await assert.rejects(bundle(invalid, { project: app, jr }), /直接依赖 fixture-direct-drop 未安装/);
+await assert.rejects(bundle(invalid, { directory: app, jr }), /直接依赖 fixture-direct-drop 未安装/);
 await assert.rejects(lstat(invalid), { code: "ENOENT" });
 
 // 同一个锁允许明确声明为可选的缺席引用；显式选择不得暗中改锁。
@@ -102,17 +102,17 @@ const plugins = {
   parent: { package: "fixture-parent", optional: true },
 };
 await writeFile(join(app, "jr.yaml"), project + stringify({ plugins }));
-const optional = await bundle(archive, { project: app, jr, bindings: { missing: "omit", parent: "include" } });
+const optional = await bundle(archive, { directory: app, jr, bindings: { missing: "omit", parent: "include" } });
 assert.deepEqual(optional.dependencies.missing, { package: direct, disposition: "omit" });
 assert.equal(optional.dependencies.parent.disposition, "include");
-const defaultChoice = await bundle(at("default.install.mjs"), { project: app, jr });
+const defaultChoice = await bundle(at("default.install.mjs"), { directory: app, jr });
 assert.deepEqual(defaultChoice.dependencies, optional.dependencies);
-await assert.rejects(bundle(invalid, { project: app, jr, bindings: { missing: "include" } }), /missing.*include/);
-await assert.rejects(bundle(invalid, { project: app, jr, bindings: { parent: "omit" } }), /parent.*omit/);
+await assert.rejects(bundle(invalid, { directory: app, jr, bindings: { missing: "include" } }), /missing.*include/);
+await assert.rejects(bundle(invalid, { directory: app, jr, bindings: { parent: "omit" } }), /parent.*omit/);
 await assert.rejects(lstat(invalid), { code: "ENOENT" });
 assert.equal(await readFile(lockFile, "utf8"), lock);
 await writeFile(join(app, "jr.yaml"), project + "plugins: {bad: {package: fixture-broken}}\n");
-await assert.rejects(bundle(invalid, { project: app, jr }), /直接依赖 @fixture\/transitive-drop 未安装/);
+await assert.rejects(bundle(invalid, { directory: app, jr }), /直接依赖 @fixture\/transitive-drop 未安装/);
 await assert.rejects(lstat(invalid), { code: "ENOENT" });
 
 // 同一名字出现在忽略名单中，不代表仅开发依赖属于可省略的生产边。
@@ -124,7 +124,7 @@ await writeFile(join(dev, "pnpm-workspace.yaml"), stringify({ ignoredOptionalDep
 await writeFile(join(dev, "jr.yaml"), project + "plugins: {dev: {package: fixture-dev, optional: true}}\n");
 await (await pnpm(dev, env, root))(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile"]);
 const devLock = await readFile(join(dev, "pnpm-lock.yaml"), "utf8");
-await assert.rejects(bundle(invalid, { project: dev, jr, bindings: { dev: "omit" } }), /plugins\.dev.*optionalDependencies/);
+await assert.rejects(bundle(invalid, { directory: dev, jr, bindings: { dev: "omit" } }), /plugins\.dev.*optionalDependencies/);
 await assert.rejects(lstat(invalid), { code: "ENOENT" });
 assert.equal(await readFile(join(dev, "pnpm-lock.yaml"), "utf8"), devLock);
 
@@ -145,8 +145,8 @@ await writeFile(join(choice, "jr.yaml"), choiceManifest);
 await (await pnpm(choice, env, root))(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile"]);
 const choiceLock = await readFile(join(choice, "pnpm-lock.yaml"), "utf8");
 const choiceDefault = at("choice-default.mjs"), choiceIncluded = at("choice-included.mjs");
-await bundle(choiceDefault, { project: choice, jr });
-await bundle(choiceIncluded, { project: choice, jr, bindings: { dev: "include" } });
+await bundle(choiceDefault, { directory: choice, jr });
+await bundle(choiceIncluded, { directory: choice, jr, bindings: { dev: "include" } });
 await Promise.all([stageDefault, stageIncluded, stageShared].map(dir => mkdir(dir)));
 await extractArchive(choiceDefault, stageDefault);
 await extractArchive(choiceIncluded, stageIncluded);
@@ -168,15 +168,15 @@ assert.deepEqual(defaultImporter.dependencies["fixture-choice-prod"], originalIm
 assert.equal(await readFile(join(choice, "package.json"), "utf8"), choicePackage);
 assert.equal(await readFile(join(choice, "pnpm-lock.yaml"), "utf8"), choiceLock);
 await rename(join(choice, "dev.tgz"), join(choice, "retired.tgz"));
-await bundle(at("choice-missing-omitted.mjs"), { project: choice, jr });
-await assert.rejects(bundle(at("choice-missing-included.mjs"), { project: choice, jr, bindings: { dev: "include" } }));
+await bundle(at("choice-missing-omitted.mjs"), { directory: choice, jr });
+await assert.rejects(bundle(at("choice-missing-included.mjs"), { directory: choice, jr, bindings: { dev: "include" } }));
 await assert.rejects(lstat(at("choice-missing-included.mjs")), { code: "ENOENT" });
 await rename(join(choice, "retired.tgz"), join(choice, "dev.tgz"));
 await writeFile(join(choice, "jr.yaml"), stringify({ name: "choice-app", version: "1.0.0", plugins: {
   dev: { package: "fixture-choice-dev", dev: true }, shared: { package: "fixture-choice-dev" },
   prodDev: { package: "fixture-choice-prod", dev: true }, normal: { package: "fixture-choice-prod" },
 } }));
-await bundle(at("choice-shared.mjs"), { project: choice, jr });
+await bundle(at("choice-shared.mjs"), { directory: choice, jr });
 await extractArchive(at("choice-shared.mjs"), stageShared);
 assert.equal(JSON.parse(await readFile(join(stageShared, "project/node_modules/fixture-choice-prod/package.json"), "utf8")).name, "fixture-choice-prod");
 assert.deepEqual(parse(await readFile(join(stageShared, "project/jr.yaml"), "utf8")).plugins, {

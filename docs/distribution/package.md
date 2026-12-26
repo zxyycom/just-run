@@ -51,7 +51,7 @@ exports:
 run:
   $builder.build:
     target: pack
-    project: ./text-count
+    directory: ./text-count
     out: ./library.tgz
     entries: {modules: ["."]}
 ```
@@ -73,7 +73,7 @@ run:
 ### 在 Node 中调用构建插件
 
 - 交付压缩包：从 `@just-run/build/artifact` 导入 `artifact`，传入与构建动作相同的参数。
-- 只生成模块目录：从 `@just-run/build/library` 导入 `buildLibrary`，用绝对路径指定 `project` 和空的 `out`。
+- 只生成模块目录：从 `@just-run/build/library` 导入 `buildLibrary`，用绝对路径指定源码目录 `directory` 和空的输出目录 `out`。
   它编译直接指向 TypeScript 源码的入口，`entries` 填子路径数组。调用方负责静态资源和归档。
 
 ## 检查包内文件与依赖
@@ -134,7 +134,7 @@ run:
 run:
   $builder.build:
     target: pack
-    project: ./plugin
+    directory: ./plugin
     out: ./notebook.tgz
     dependencies: {demo-lib: "1.3.0"}
 ```

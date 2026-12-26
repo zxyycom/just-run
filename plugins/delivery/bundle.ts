@@ -10,6 +10,7 @@ import { selectAction } from "@just-run/declarations/resolution";
 import { commandTarget } from "@just-run/cli/mounts";
 import { prepareRequest } from "@just-run/dsl/request";
 import { checkDevMounts, excludedBinding } from "@just-run/build/composition";
+import { optionalDirectory } from "@just-run/build/inputs";
 import { readDescription } from "@just-run/declarations/artifact";
 import { exactVersion, readDeliveryPortable } from "@just-run/sources/release";
 import { isPackageRef } from "@just-run/sources/references";
@@ -21,7 +22,8 @@ import { deliveryPath } from "./archive.ts";
 import { installNode, prepareNode } from "./pnpm.ts";
 import { projectReleases } from "./releases.ts";
 
-export type BundleOptions = { jr: string; project?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
+export type BundleOptions = { jr: string; directory?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
+type BundleInput = BundleOptions & { project?: string };
 
 const portable = (path: string) => path.split(sep).join("/");
 
@@ -177,9 +179,10 @@ async function checkDevEntries(root: string, project: FullManifest, omitted: str
 }
 
 /** 收集到调用方持有的空 stage；失败时调用方负责移除 stage。 */
-async function prepareBundle(stage: string, options: BundleOptions) {
+async function prepareBundle(stage: string, options: BundleInput) {
   let dependencies: DeliveredPackages = {};
-  if (options.project === undefined) {
+  const directory = optionalDirectory(options);
+  if (directory === undefined) {
     if (options.config !== undefined) throw new Error("--config 需要 --in");
     if (options.bindings && Object.keys(options.bindings).length) throw new Error("bindings 需要 --in");
     const portable = await collectJR(options.jr, stage, false);
@@ -189,7 +192,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     }
     return { portable, kind: "jr" as const, name: "just-run", version: description.version, dependencies };
   }
-  const project = await realpath(options.project);
+  const project = await realpath(directory);
   const target = join(stage, "project");
   const jr = join(stage, "jr");
   await mkdir(target, { recursive: true });
@@ -400,12 +403,12 @@ async function prepareBundle(stage: string, options: BundleOptions) {
   } finally { await rm(work, { recursive: true, force: true }); }
 }
 
-export async function collectBundle(stage: string, options: BundleOptions) {
+export async function collectBundle(stage: string, options: BundleInput) {
   const { portable, ...result } = await prepareBundle(stage, options);
   return result;
 }
 
-export async function bundle(output: string, options: BundleOptions) {
+export async function bundle(output: string, options: BundleInput) {
   const out = resolve(output);
   const temp = await mkdtemp(join(tmpdir(), "jr-bundle-"));
   try {

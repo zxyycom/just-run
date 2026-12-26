@@ -17,7 +17,7 @@ plugins:
   prepareRelease:
     dev: true
     module: ./scripts/release.ts#prepareRelease
-    slots: [/project]
+    slots: [/invocation, /project]
     callbacks:
       /version: {}
       /build: {}
@@ -37,7 +37,7 @@ plugins:
   docsRunner:
     module: ./scripts/docs.ts#run
     dev: true
-    slots: [/project]
+    slots: [/invocation, /project]
     callbacks:
       /describe: {}
       /review: {}

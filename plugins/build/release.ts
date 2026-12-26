@@ -6,19 +6,20 @@ import { checkArtifactPaths, exactVersion } from "@just-run/sources/release";
 import { readAll } from "@just-run/declarations/manifest";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { publishArtifacts } from "./index.ts";
+import { requireDirectory } from "./inputs.ts";
 import { withVersion } from "./version.ts";
 
 // 直接消费调用方选定的构建结果，不再分派项目同名的作者请求。
 export async function publishFeed(input: unknown) {
   if (!plainObject(input)) throw new Error("builder.publish：需要本地发行参数");
   for (const key of Object.keys(input)) {
-    if (!["project", "dir", "feed", "version"].includes(key)) throw new Error("builder.publish：不支持参数 " + key);
+    if (!["directory", "project", "dir", "feed", "version"].includes(key)) throw new Error("builder.publish：不支持参数 " + key);
   }
-  const project = resolve(text(input.project, "project"));
+  const directory = resolve(requireDirectory(input));
   const dir = input.dir === undefined ? undefined : text(input.dir, "dir");
   const feed = input.feed === undefined ? undefined : text(input.feed, "feed");
   if (input.version !== undefined && !exactVersion(input.version)) throw new Error("version：需要精确版本");
-  const source = await readAll(join(project, "jr.yaml"));
+  const source = await readAll(join(directory, "jr.yaml"));
   const definition = input.version === undefined ? source : withVersion(source, input.version);
   return publishArtifacts(definition, { dir, feed });
 }

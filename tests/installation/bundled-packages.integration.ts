@@ -100,7 +100,7 @@ await test("归档内的直接 tgz、随版覆盖及命令链接可搬移", { sk
   const entry = { sha256: hash("sha256", source) };
   for (const name of names) await put("delivery-jr/" + name, source);
   await put("delivery-jr/build.json", { files: { [names[0]]: entry }, resources: { [names[1]]: entry, [names[2]]: entry } });
-  const options = { project: at(dir), jr: at("delivery-jr") };
+  const options = { directory: at(dir), jr: at("delivery-jr") };
   const archive = at("app.install.mjs");
   await packBundle(archive, options);
   assert.equal(await read(dir + "/package.json"), originalPackage);

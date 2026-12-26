@@ -85,7 +85,7 @@ assert.partialDeepStrictEqual(lock, { plugins: { marker: { version: "1.0.0" } } 
 await rename(join(test.path, "stamp.yaml"), join(test.path, "offline.yaml"));
 const items: unknown = JSON.parse(await global("show", "--in", "."));
 const info: unknown = JSON.parse(await global("show", "--in", ".", "mark", "--from", "marker"));
-const summary = { kind: "action", name: "marker.mark", project: "stamp", version: "1.0.0", description: "标记输入" };
+const summary = { kind: "action", name: "marker.mark", provider: "stamp", version: "1.0.0", description: "标记输入" };
 assert.deepEqual(items, []);
 assert.partialDeepStrictEqual(info, summary);
 assert(object(info) && !("example" in info), "不能为未提供示例的动作猜测输入");

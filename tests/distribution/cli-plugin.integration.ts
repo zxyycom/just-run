@@ -44,7 +44,7 @@ await writeFile(join(app, "jr.yaml"), `name: greeter
 version: 1.0.0
 description: 问候
 plugins:
-  flags: {project: cli}
+  flags: {release: cli}
 exports:
   actions:
     greet:

@@ -48,7 +48,7 @@ assert.equal(original.version, "1.0.0");
 assert.equal(original.doc.version, "1.0.0");
 assert.throws(() => withVersion(original, "latest"), /version.*精确.*版本/);
 const out = join(temp.path, "build");
-await artifact({ project, out, version: "3.2.1" });
+await artifact({ directory: project, out, version: "3.2.1" });
 const report = JSON.parse(await readFile(join(out, "build.json"), "utf8"));
 assert.equal(report.manifest, digest({ ...original.doc, version: "3.2.1" }));
 assert.equal(await readFile(join(out, "version.txt"), "utf8"), "3.2.1");
@@ -57,7 +57,7 @@ assert(description);
 assert.equal(description.version, "3.2.1");
 assert.equal(description.binding?.version, "3.2.1");
 assert.equal((await readAll(join(project, "jr.yaml"))).version, "1.0.0");
-const packed = await artifact({ target: "pack", project, out: join(temp.path, "packages"), version: "3.2.1", dependencies: { "fixture-settings": "2.3.4" } });
+const packed = await artifact({ target: "pack", directory: project, out: join(temp.path, "packages"), version: "3.2.1", dependencies: { "fixture-settings": "2.3.4" } });
 assert(packed.target === "pack");
 assert.equal(packed.version, "3.2.1");
 assert.match(packed.path, /fixture-version-3\.2\.1\.tgz$/);
@@ -70,14 +70,14 @@ assert.equal(delivered.resource, "3.2.1");
 assert.equal(await readFile(join(project, "package.json"), "utf8"), manifest);
 assert.equal(await readFile(join(project, "jr.yaml"), "utf8"), jr);
 const bad = join(temp.path, "bad.tgz");
-await assert.rejects(artifact({ target: "pack", project, out: bad, dependencies: { "fixture-settings": "2.3.4+other" } }), /安装版本.*不一致/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: bad, dependencies: { "fixture-settings": "2.3.4+other" } }), /安装版本.*不一致/);
 await assert.rejects(readFile(bad), { code: "ENOENT" });
-await assert.rejects(artifact({ target: "pack", project, out: join(temp.path, "missing.tgz"), dependencies: { missing: "1.0.0" } }), /声明运行依赖/);
-assert.throws(() => parseArtifact({ project, version: "^1.0.0" }), /精确版本/);
-assert.throws(() => parseArtifact({ project, dependencies: {} }), /build 不支持/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: join(temp.path, "missing.tgz"), dependencies: { missing: "1.0.0" } }), /声明运行依赖/);
+assert.throws(() => parseArtifact({ directory: project, version: "^1.0.0" }), /精确版本/);
+assert.throws(() => parseArtifact({ directory: project, dependencies: {} }), /build 不支持/);
 assert.throws(() => parseArtifact({ target: "bundle", jr: "x", out: "y", version: "1.0.0" }), /bundle 不支持/);
-assert.throws(() => parseArtifact({ target: "pack", project, dependencies: { x: "latest" } }), /精确版本/);
-assert.throws(() => parseArtifact({ target: "pack", project, dependencies: new Map() }), /dependencies/);
+assert.throws(() => parseArtifact({ target: "pack", directory: project, dependencies: { x: "latest" } }), /精确版本/);
+assert.throws(() => parseArtifact({ target: "pack", directory: project, dependencies: new Map() }), /dependencies/);
 
 // 直接声明的 JR 版本不会因 package.json 变化而自动更新。制包入口还负责把同一目标交给资源动作。
 const direct = jr.replace("./package.json#/version", "0.4.0");
@@ -101,7 +101,7 @@ assert.equal(action.default(), 42);
 const optional = manifest.replace('"dependencies":', '"optionalDependencies":');
 await writeFile(join(project, "package.json"), optional);
 const follow = await artifact({
-  target: "pack", project, out: join(temp.path, "follow.tgz"), dependencies: { "fixture-settings": "2.3.4" },
+  target: "pack", directory: project, out: join(temp.path, "follow.tgz"), dependencies: { "fixture-settings": "2.3.4" },
 });
 const independent = await unpack(follow.path, "follow");
 assert(object(independent.pkg.optionalDependencies));
@@ -113,5 +113,5 @@ assert.equal(await readFile(join(project, "package.json"), "utf8"), optional);
 assert.equal(await readFile(join(project, "jr.yaml"), "utf8"), direct);
 
 await unlink(join(project, "node_modules", "fixture-settings"));
-await assert.rejects(artifact({ target: "pack", project, out: bad, dependencies: { "fixture-settings": "2.3.4" } }), /fixture-settings.*未安装/);
+await assert.rejects(artifact({ target: "pack", directory: project, out: bad, dependencies: { "fixture-settings": "2.3.4" } }), /fixture-settings.*未安装/);
 await assert.rejects(readFile(bad), { code: "ENOENT" });

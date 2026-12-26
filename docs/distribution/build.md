@@ -15,6 +15,8 @@
 - 终端的 `pack`、`build`、`publish` 优先执行当前项目的同名[作者请求](../plugins/binding.md#项目入口)；`bundle --in <目录>` 查指定项目的 `commands.bundle`。声明了作者请求时，由该请求决定输出位置和格式。
 - 使用默认实现时，按本页示例运行终端命令；要在请求中直接生成制品并取得路径，用下文的[构建动作](#在请求中选择构建目标)。
 
+作者请求从 `{$input: {}}` 取得 `{file, args}`（清单绝对路径和命令参数数组）。分派作者请求不展开无关的 `exports.cli` 引用；内置构建和发布仍检查完整清单。
+
 ## 分发命令树
 
 默认 `build` 需要 Bun，按项目显式声明的 `exports` 构建。将[笔记项目](../../examples/command-tree/jr.yaml)的 `command-tree/` 目录复制到空工作目录，进入副本，在新的输出目录中构建并试跑：
@@ -80,20 +82,20 @@ global-jr exec --in ../app --from notebook -- notes title format "Quick start" -
 ```yaml
 run:
   $builder.build:
-    project: ./notebook
+    directory: ./notebook
     out: ./notes-dist
     entries: {cli: [notes]}
 ```
 
 回执的 `result.path` 指向 `notes-dist/`。运行 `node ./notes-dist/notes.mjs count "Quick start"`，应输出 `11`。要从同一项目构建多种配置，可用 [`variants`](../execution/requests.md#同一动作的多组输入)分别指定输出位置和选择项。
 
-`project` 是目标项目目录；`project`、`out` 和 `jr` 的相对路径按运行请求时的工作目录解析。各目标接受以下参数：
+`directory` 是源码目录；`directory`、`out` 和 `jr` 的相对路径按运行请求时的工作目录解析。各目标接受以下参数：
 
 | `target` | 必填 | 可选与作用 |
 | --- | --- | --- |
-| `build`（默认） | `project` | `out` 为目录；`entries` 选入口，[`bindings`](composition.md#选择可选回调的交付方式) 按 JR 别名控制交付；`packages` 按直接 Node 包名指定 `inline`，要求制品实际编入该包的模块 |
-| `pack` | `project` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，`bindings` 选入开发绑定，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；[`dependencies`](package.md#临时指定版本与跟随依赖) 按直接运行依赖名指定精确版本 |
-| `bundle` | `out` 文件、`jr` 完整构建目录 | 打包应用时另填 `project`；可用相对项目根的 `config` 和 [`bindings`](../installation/directory.md#准备生产依赖) 指定服务配置和核对依赖 |
+| `build`（默认） | `directory` | `out` 为目录；`entries` 选入口，[`bindings`](composition.md#选择可选回调的交付方式) 按 JR 别名控制交付；`packages` 按直接 Node 包名指定 `inline`，要求制品实际编入该包的模块 |
+| `pack` | `directory` | `out` 为目录或新 `.tgz` 文件；`entries` 选入口，`bindings` 选入开发绑定，[`packages`](package.md#选择入口和内联库) 按 Node 包名指定 `inline` 或 `external`；[`dependencies`](package.md#临时指定版本与跟随依赖) 按直接运行依赖名指定精确版本 |
+| `bundle` | `out` 文件、`jr` 完整构建目录 | 打包应用时另填 `directory`；可用相对项目根的 `config` 和 [`bindings`](../installation/directory.md#准备生产依赖) 指定服务配置和核对依赖 |
 
 `entries` 按 `cli` 和 `actions` 的公开名选择；`pack` 还接受 [`modules` 子路径和 `tsconfig`](package.md#交付-node-库)。
 传入 `entries` 后只公开点名的入口，省略整个字段则用全部入口。
@@ -101,6 +103,14 @@ run:
 试构建时，`build` 和 `pack` 可传精确的 `version`，例如 `1.1.0-rc.1`，只覆盖本次根项目的制品和资源生成版本，不回写源码。`bundle` 使用已有制品和项目锁。
 
 成功返回 `target` 和 `path`（独立构建目录或打包文件），供下一步直接使用。独立构建还返回相对目录的 `files`、`resources`，以及实际交付的 `entries`、`bindings` 和 `packages`。失败抛异常。
+
+### 迁移旧请求
+
+- `builder.build`、`builder.publish` 和 `builder.version` 的旧参数 `project` 表示源码目录，改用 `directory`。发布时 `dir` 仍指已生成的制品目录。
+- 直接绑定构建插件的 `pack` 或 `release` 函数时，旧槽位 `project: {$input: {}}` 传的是整次调用。
+  改用 `invocation: {$input: {}}`，并将绑定的 `slots` 同步改为 `[/invocation]`。
+
+旧写法仍可读取，不会自动改写请求。同一输入不能同时提供新旧字段，即使值相同。
 
 ## 准备本地发行源和附件
 
@@ -113,7 +123,7 @@ run:
 ```yaml
 run:
   $builder.publish:
-    project: ./notebook
+    directory: ./notebook
     dir: ./notes-dist
     feed: ./notes-feed
 ```

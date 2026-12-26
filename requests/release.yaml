@@ -1,6 +1,6 @@
 run:
   $prepareRelease:
-    project: {$input: {}}
+    invocation: {$input: {}}
     version: {$builder.version: {}}
     build: {$builder.build: {}}
     publish: {$builder.publish: {}}

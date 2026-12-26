@@ -30,12 +30,13 @@ test("独立构建和 Node 库不需要离线交付、组合命令、设置或�
   await put("source/package.json", { name: "letter-count", version: "1.0.0", type: "module", exports: "./count.ts" });
   await put("source/count.ts", "export const count = (s: string) => [...s].length;");
   const { buildLibrary } = await import("@just-run/build/library");
-  const library = await buildLibrary({ project, out: file("library") });
+  await assert.rejects(buildLibrary({ directory: project, project, out: file("library") }), /directory.*project/);
+  const library = await buildLibrary({ directory: project, out: file("library") });
 
   await put("source/jr.yaml", { exports: { cli: { count: "./cli.ts" } } });
   await put("source/cli.ts", 'import { count } from "./count.ts"; console.log(count(process.argv[2]));');
   const { artifact } = await import("@just-run/build/artifact");
-  const built = await artifact({ project, out: file("bin") });
+  const built = await artifact({ directory: project, out: file("bin") });
   assert.equal(built.target, "build");
   await assert.rejects(artifact({ target: "bundle", jr: built.path, out: file("offline.mjs") }), /target/);
 

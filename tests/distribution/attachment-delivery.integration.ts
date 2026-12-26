@@ -52,7 +52,7 @@ for (const source of ["consumer", "installed"]) {
   await put(source + ".yaml", { state: source + ".json", log: "access.log" });
   const host = await openHost(at(source + ".yaml"));
   try {
-    const input = { project: source + "/jr.yaml", alias: "meter" };
+    const input = { manifest: source + "/jr.yaml", alias: "meter" };
     const result = await host.manage("preview-attach", input);
     assert("preview" in result && object(result.preview) && typeof result.preview.revision === "string");
     assert.equal(result.preview.kind, source === "consumer" ? "package" : "release");

@@ -34,7 +34,7 @@
 
 ## 只移除 CLI 导入就够了吗？
 
-在另一空目录放同一份笔记清单和可读的 README，使用原仓的 [Declarations](../../../plugins/declarations/project.ts)。
+在另一空目录放同一份笔记清单和可读的 README，使用原仓的 [Declarations](../../../plugins/declarations/inspect.ts)。
 每次从原始声明开始，分别调用 `documentation({files: [file]})` 和 `entry({file, name: "count", kind: "action"})`：
 
 | 单独改动 | 文档定位与动作点查 |

@@ -9,6 +9,7 @@ import type { FullManifest } from "@just-run/declarations/manifest";
 import { isStringArray, plainObject } from "@just-run/contracts";
 import { packageName } from "@just-run/sources/package-name";
 import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
+import { requireDirectory } from "./inputs.ts";
 
 export function withVersion(definition: FullManifest, version: string): FullManifest {
   exact(version, "version");
@@ -54,11 +55,11 @@ function field(file: File, map: YAMLMap, key: string, label: string) {
 
 export async function version(input: unknown) {
   if (!plainObject(input)) throw new Error("version：需要参数对象");
-  const allowed = ["project", "version", "sameVersion", "dependencies", "write"];
+  const allowed = ["directory", "project", "version", "sameVersion", "dependencies", "write"];
   for (const key of Object.keys(input)) {
     if (!allowed.includes(key)) throw new Error(`version：不支持参数 ${key}`);
   }
-  if (typeof input.project !== "string" || !input.project.trim()) throw new Error("project：需要项目目录");
+  const directory = resolve(requireDirectory(input));
   const write = input.write;
   if (write !== undefined && typeof write !== "boolean") throw new Error("write：需要布尔值");
   const target = input.version === undefined ? undefined : exact(input.version, "version");
@@ -69,9 +70,8 @@ export async function version(input: unknown) {
     packageName(name, "dependencies");
     return [name, strings(paths, `dependencies.${name}`)] as const;
   });
-  const project = resolve(input.project);
-  await checkDirectory(project, project);
-  const root = await realpath(project);
+  await checkDirectory(directory, directory);
+  const root = await realpath(directory);
   const files = new Map<string, File>();
   async function load(path: string, kind?: "package") {
     if (isAbsolute(path) || win32.isAbsolute(path) || path.includes(":") || path.includes("\\")

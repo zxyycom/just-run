@@ -129,8 +129,8 @@ test("请求直接指定清单必须用绝对路径，传入导入回调即启�
     },
     commands: { boundaries: "./check.yaml" },
   });
-  const run = (project: unknown, imports?: unknown) => put("audit/check.yaml", {
-    run: { "$audit.review": { project, references: { "$query.references": {} }, imports } },
+  const run = (invocation: unknown, imports?: unknown) => put("audit/check.yaml", {
+    run: { "$audit.review": { invocation, references: { "$query.references": {} }, imports } },
   });
   await run({ $input: {} });
   await assert.rejects(authorCommand(project, "boundaries", ["--imports"]), /--imports/);
@@ -145,6 +145,11 @@ test("请求直接指定清单必须用绝对路径，传入导入回调即启�
   assert.partialDeepStrictEqual(await authorCommand(project, "boundaries", []), {
     file: manifest, analyzed: true, undeclared: [{ from: main, package: "absent", phase: "runtime" }],
   });
+  const legacy = { project: { $input: {} }, references: { "$query.references": {} } };
+  await put("audit/check.yaml", { run: { "$audit.review": legacy } });
+  assert.partialDeepStrictEqual(await authorCommand(project, "boundaries", [manifest]), { file: manifest, analyzed: false });
+  await put("audit/check.yaml", { run: { "$audit.review": { ...legacy, invocation: manifest } } });
+  await assert.rejects(authorCommand(project, "boundaries", [manifest]), /oneOf|invocation.*project/);
 });
 
 test("相对导入按目标文件核对公开别名，证据不足仍保留目录外记录", async t => {

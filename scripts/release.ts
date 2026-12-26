@@ -5,8 +5,9 @@ import { dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { absent, checkDirectory } from "@just-run/paths";
 import { authorCommand } from "@just-run/build/author";
+import { readInvocation } from "@just-run/build/inputs";
 import { exactVersion } from "@just-run/sources/release";
-import { isStringArray, object, type Context, type Json } from "@just-run/contracts";
+import { object, type Context, type Json } from "@just-run/contracts";
 
 const usage = "用法：bun run release <新输出目录> [vX.Y.Z] | --check-version | --set-version <X.Y.Z>";
 
@@ -24,14 +25,11 @@ async function requireNewDirectory(path: string) {
 // 仓库决定随版内容和验收方式。版本、构建与发行动作由请求绑定，上传留给工作流。
 export async function prepareRelease(input: Json, ctx: Context) {
   if (!object(input)) throw new Error(usage);
-  const source = await ctx.get(input.project);
-  if (!object(source) || typeof source.file !== "string" || !isAbsolute(source.file) || !isStringArray(source.args)) {
-    throw new Error("release：需要作者请求的项目清单绝对路径和参数数组");
-  }
-  const project = dirname(source.file);
-  const { args } = source;
+  const { file, args } = await readInvocation(input, ctx);
+  if (!isAbsolute(file)) throw new Error("release：需要作者请求的项目清单绝对路径");
+  const directory = dirname(file);
   const [target, tag] = args;
-  const selection = { project, sameVersion: input.sameVersion, dependencies: input.dependencies };
+  const selection = { directory, sameVersion: input.sameVersion, dependencies: input.dependencies };
   if (target === "--set-version" && args.length === 2) {
     return ctx.call(input.version, { ...selection, version: releaseVersion(tag), write: true });
   }
@@ -44,11 +42,11 @@ export async function prepareRelease(input: Json, ctx: Context) {
   const version = releaseVersion(result.version);
   if (check) return result;
   if (tag !== undefined && tag !== "v" + version) throw new Error(`标签 ${tag} 与项目版本不符，期望 v${version}`);
-  return candidate(input, ctx, project, version, resolve(target));
+  return candidate(input, ctx, directory, version, resolve(target));
 }
 
 // 所有中间产物归暂存目录所有。验收和复核都成功后，才将附件目录整体移交。
-async function candidate(input: Record<string, Json>, ctx: Context, project: string, version: string, out: string) {
+async function candidate(input: Record<string, Json>, ctx: Context, directory: string, version: string, out: string) {
   await requireNewDirectory(out);
   const parent = dirname(out);
   await mkdir(parent, { recursive: true });
@@ -57,8 +55,8 @@ async function candidate(input: Record<string, Json>, ctx: Context, project: str
   const feed = join(stage.path, "feed");
   const assets = join(stage.path, "assets");
   await mkdir(assets);
-  await ctx.call(input.build, { project, out: dir });
-  const published = await ctx.call(input.publish, { project, dir, feed });
+  await ctx.call(input.build, { directory, out: dir });
+  const published = await ctx.call(input.publish, { directory, dir, feed });
   if (!object(published) || published.name !== "just-run" || published.version !== version) {
     throw new Error(`builder.publish：发行源与项目不符，期望 just-run@${version}`);
   }
@@ -80,7 +78,7 @@ async function candidate(input: Record<string, Json>, ctx: Context, project: str
     throw new Error("builder.checksums：缺少附件摘要");
   }
   execFileSync(process.execPath, ["tests/distribution/release-assets.integration.ts", assets, version], {
-    cwd: project, env, stdio: ["ignore", 2, 2],
+    cwd: directory, env, stdio: ["ignore", 2, 2],
   });
   // 复核磁盘清单之外，还要与验收前的摘要比对，防止附件和清单一起被换掉。
   const verified = await ctx.call(input.verify, { ...batch, verify: true });

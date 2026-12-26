@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
-import { isStringArray, object, type Context, type Json } from "@just-run/contracts";
+import { object, type Context, type Json } from "@just-run/contracts";
 import type { ReviewResult } from "../plugins/extensions/document-review/review.ts";
 import type { Documentation } from "@just-run/declarations/documentation";
 
@@ -51,12 +51,10 @@ function reportLength(group: string, pages: ReviewResult["pages"], log: (line: s
 // 这些选择是 JR 仓库的维护策略，不属于通用审阅动作。
 export async function run(input: Json, ctx: Context) {
   if (!object(input)) throw new Error("文档审阅需要项目和回调");
-  const command = await ctx.get(input.project);
-  if (!object(command) || typeof command.file !== "string" || !isAbsolute(command.file) || !isStringArray(command.args)) {
-    throw new Error("文档审阅需要清单绝对路径和作者命令参数");
-  }
-  const projectRoot = dirname(command.file);
-  const args = command.args;
+  const { readInvocation } = await import("@just-run/build/inputs");
+  const { file, args } = await readInvocation(input, ctx);
+  if (!isAbsolute(file)) throw new Error("文档审阅需要清单绝对路径");
+  const projectRoot = dirname(file);
   const projectIndex = args.indexOf("--project");
   if (projectIndex >= 0 && (args.length !== 2 || projectIndex !== 0)) throw new Error("用法：docs [文件...] 或 docs --project <项目目录或 jr.yaml>");
   const selectedProject = projectIndex >= 0 ? resolve(args[1]) : undefined;

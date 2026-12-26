@@ -72,7 +72,7 @@ await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: {
 await writeFile(join(tool, "pipeline.mjs"), `import { appendFile } from "node:fs/promises";
 export default async (input, ctx) => {
   await appendFile(input.log, "build; ");
-  const built = await ctx.call(input.build, { target: "pack", project: input.author, out: input.archive });
+  const built = await ctx.call(input.build, { target: "pack", directory: input.author, out: input.archive });
   await appendFile(input.log, "add; ");
   const added = await ctx.call(input.add, { in: input.consumer, target: built.path });
   await appendFile(input.log, "list; ");
@@ -129,7 +129,7 @@ assert.partialDeepStrictEqual(await action("query.entry", { file: declarations, 
   { name: "describe", kind: "action", readOnly: true });
 const info = await action("manage.show", { in: tool, from: "make", name: "build", kind: "action" });
 assert.partialDeepStrictEqual(info, {
-  alias: "make", kind: "action", name: "make.build", project: "jr-builder", version: installedManifest.version,
+  alias: "make", kind: "action", name: "make.build", provider: "jr-builder", version: installedManifest.version,
 });
 assert(object(info) && typeof info.description === "string" && info.description.trim());
 const cliInfo: unknown = JSON.parse(invoke(cli, tool, "show", "build", "--from", "make", "--kind", "action", "--in", "."));
@@ -179,15 +179,15 @@ await writeFile(join(decoy, "wrong.mjs"), 'export default () => "wrong-global";\
 await action("manage.add", { global: true, target: decoy });
 const globalEntry = await action("manage.show", { global: true, from: "make", name: "build", kind: "action" });
 assert(object(globalEntry) && globalEntry.kind === "action");
-await writeFile(join(consumer, "unbound.json"), JSON.stringify({ run: { "$make.build": { project: author } } }));
+await writeFile(join(consumer, "unbound.json"), JSON.stringify({ run: { "$make.build": { directory: author } } }));
 assert.throws(() => invoke(cli, consumer, "run", "unbound.json"), { status: 1, stderr: /make\.build/ });
 const standalone = join(base, "standalone");
-const compiled = await action("make.build", { target: "build", project: author, out: standalone });
+const compiled = await action("make.build", { target: "build", directory: author, out: standalone });
 assert(object(compiled) && compiled.target === "build" && compiled.path === standalone);
 const localFeed = join(base, "sample-feed");
-const version = await action("make.version", { project: author, sameVersion: ["package.json"] });
+const version = await action("make.version", { directory: author, sameVersion: ["package.json"] });
 assert.partialDeepStrictEqual(version, { version: "1.0.0" });
-const published = await action("make.publish", { project: author, dir: standalone, feed: localFeed });
+const published = await action("make.publish", { directory: author, dir: standalone, feed: localFeed });
 assert.partialDeepStrictEqual(published, { name: "sample", version: "1.0.0", manifest: join(localFeed, "jr.yaml") });
 const attachments = { dir: localFeed, files: ["jr.yaml"] };
 const sha256 = hash("sha256", await readFile(join(localFeed, "jr.yaml")));

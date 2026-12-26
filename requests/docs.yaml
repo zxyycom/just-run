@@ -1,5 +1,5 @@
 run:
   $docsRunner:
-    project: {$input: {}}
+    invocation: {$input: {}}
     review: {$documentReview.review: {}}
     describe: {$declarations.documentation: {}}

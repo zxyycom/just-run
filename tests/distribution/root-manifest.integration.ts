@@ -211,7 +211,7 @@ await writeFile(join(tools, "jr.yaml"), stringify({ plugins: {
 } }));
 const global = command(renamed, "global-jr");
 assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "flags.command", "--help")), [{ result: { flag: "--help" } }]);
-await writeFile(join(tools, "make.json"), JSON.stringify({ run: { "$make.build": { project: app, out: join(app, "dist") } } }));
+await writeFile(join(tools, "make.json"), JSON.stringify({ run: { "$make.build": { directory: app, out: join(app, "dist") } } }));
 assert.partialDeepStrictEqual(JSON.parse(global(tools, "execute", "make.json")), [{ result: { path: join(app, "dist") } }]);
 assert.deepEqual(JSON.parse(command(join(app, "dist/run.mjs"))(tools, "hello")), { args: ["hello"] });
 await writeFile(join(tools, "inspect.json"), JSON.stringify({ run: { "$manage.inspect": { in: app } } }));

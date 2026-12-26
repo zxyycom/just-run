@@ -1,5 +1,5 @@
 run:
   $projectReview.review:
-    project: {$input: {}}
+    invocation: {$input: {}}
     references: {$declarations.references: {}}
     imports: {$builder.imports: {}}

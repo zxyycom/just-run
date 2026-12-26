@@ -34,39 +34,31 @@ import {
 import { actionMetadata } from "./declaration.ts";
 import { descriptionBlock } from "./descriptions.ts";
 import { stageResources } from "./resources.ts";
+import { readInvocation } from "./inputs.ts";
 
 export { actionMetadata };
 export type { ResourceMap } from "./resources.ts";
 
-type Project = ({ file: string } | { definition: FullManifest }) & { args: string[] };
+type Invocation = ({ file: string } | { definition: FullManifest }) & { args: string[] };
 type Entry = CompositionEntry & { members: string[] };
 
-function projectDefinition(project: Project) {
-  return "definition" in project ? project.definition : readAll(project.file);
-}
-
-async function invocation(input: Json, ctx: Context) {
-  if (!object(input)) throw new Error(ctx.action + "：需要 project 槽位");
-  const project = await ctx.get(input.project);
-  if (!object(project) || typeof project.file !== "string" || !isStringArray(project.args)) {
-    throw new Error(ctx.action + "：需要项目路径与参数数组");
-  }
-  return { project: { file: project.file, args: project.args }, options: input };
+function projectDefinition(invocation: Invocation) {
+  return "definition" in invocation ? invocation.definition : readAll(invocation.file);
 }
 
 export async function pack(input: Json, ctx: Context) {
-  const { project, options } = await invocation(input, ctx);
-  for (const key of Object.keys(options)) {
-    if (key !== "project" && key !== "cli") throw new Error(ctx.action + "：不支持构建参数 " + key);
+  if (!object(input)) throw new Error(ctx.action + "：需要 invocation 槽位");
+  for (const key of Object.keys(input)) {
+    if (key !== "invocation" && key !== "project" && key !== "cli") throw new Error(ctx.action + "：不支持构建参数 " + key);
   }
-  const { cli = {} } = options;
+  const { cli = {} } = input;
   if (!object(cli)) throw new Error(ctx.action + "：cli 需要命令名到制品文件名的映射");
-  return build(project, { cli });
+  return build(await readInvocation(input, ctx), { cli });
 }
 
 export async function release(input: Json, ctx: Context) {
-  const { project } = await invocation(input, ctx);
-  return publish(project);
+  if (!object(input)) throw new Error(ctx.action + "：需要 invocation 槽位");
+  return publish(await readInvocation(input, ctx));
 }
 
 // 项目内的输出从项目根开始检查，避免中间的目录链接把写入重定向到项目外。
@@ -144,13 +136,13 @@ async function bundle(base: string, item: Entry, target: string, main: string, r
   return { record, modules, omitted: authorFiles(out.omitted) };
 }
 
-export async function build(project: Project, { cli = {}, entries: selected, bindings = {}, packages = {} }: {
+export async function build(invocation: Invocation, { cli = {}, entries: selected, bindings = {}, packages = {} }: {
   cli?: Record<string, unknown>; entries?: { cli?: string[]; actions?: string[] };
   bindings?: BindingChoices; packages?: Record<string, "inline" | "external">;
 } = {}) {
-  const { args } = project;
+  const { args } = invocation;
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
-  const definition = await projectDefinition(project);
+  const definition = await projectDefinition(invocation);
   const { file, doc, limits, defaultCli } = definition;
   const deliveryPortable = readDeliveryPortable(doc.deliveryPortable, file);
   checkRuntime(doc.runtime, file);
@@ -494,12 +486,12 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   }
 }
 
-export async function publish(project: Project) {
-  const { args } = project;
+export async function publish(invocation: Invocation) {
+  const { args } = invocation;
   if (args.length > 2 || args.some(arg => !arg || arg.startsWith("-"))) {
     throw new Error("用法：publish [制品目录] [发行目录]");
   }
-  return publishArtifacts(await projectDefinition(project), { dir: args[0], feed: args[1] });
+  return publishArtifacts(await projectDefinition(invocation), { dir: args[0], feed: args[1] });
 }
 
 // 命令和动作只解析各自的输入；输出位置和发行规则由制品发布方统一决定。

@@ -25,7 +25,8 @@
 ### Resulting Impacts
 
 将轻量选源传入 [`scopedDependency`](../../plugins/declarations/resolution.ts)，让挂载、判重和直接查询走同一路径。
-浏览结果只证明声明可见。安装、打包、实际执行和需要契约的详情继续核对原有依赖。
+[浏览结果只证明声明可见](../../docs/records/decisions/261226-separate-entry-browsing-from-artifact-checks.md)。
+同一锁定项目内，甲的契约文件缺失不应阻断乙的详情。点查核对所用文件，安装、打包和实际执行继续核对原有依赖。
 
 [安装检查](../../plugins/install/install.ts)、[制包](../../plugins/build/package.ts)和[示例读取](../../plugins/declarations/examples.ts)仍可请求完整条目，避免全局改写 `listEntries` 的返回含义。
 

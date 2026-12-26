@@ -102,6 +102,7 @@
       "261226-resolve-settings-actions-at-default-entry": "sha256:62e78b08d6f571cbf51303bd066fd93d54fa36e5fb5e58a626cfbcfe8562bb7b",
       "261226-search-declarations-without-schemas": "sha256:78f7f2562d5a0b900c6057f1dcbcdae400c3f39a966dc0eb271149349f81d98f",
       "261226-search-effective-capabilities": "sha256:86d9db77e473d25b99e4b9020034ae201751f7ca674f5c889e382c0b11fb7377",
+      "261226-separate-entry-browsing-from-artifact-checks": "sha256:cdce451d52d11523c3718c676baecce1691de4631ee05e8d2d442ba68c71858c",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1785,6 +1786,23 @@
         "actions",
         "discovery",
         "plugins"
+      ],
+      "relations": []
+    },
+    "261226-separate-entry-browsing-from-artifact-checks": {
+      "name": "separate-entry-browsing-from-artifact-checks",
+      "sourcePath": "261226-separate-entry-browsing-from-artifact-checks.md",
+      "title": "区分浏览公开入口、查详情和验证制品",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-26T17:49:26Z",
+      "purpose": "让使用方先看到可见入口，再按所需详情读取契约",
+      "background": "把完整校验放在枚举之前会重复读取契约，一个文件缺失还会挡住同版的其他入口",
+      "decision": "浏览保留选源与公开范围的检查，点查按目标读取契约，安装和调用仍校验实际制品",
+      "tags": [
+        "discovery",
+        "plugins",
+        "project-delivery"
       ],
       "relations": []
     },

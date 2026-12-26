@@ -57,7 +57,7 @@
 
 以下材料记录当时的问题、证据和取舍。核对当前行为时，回到[对应领域](#按改动找入口)。
 
-- **项目独立性**：[目录外依赖与仓库目录职责](records/investigations/261225-review-project-boundaries.md)。
+- **插件组合**：[谁给函数加上命令或动作](records/issue-drafts/261226-compose-without-project-model.md) · [目录外依赖与仓库目录职责](records/investigations/261225-review-project-boundaries.md)。
 - **设置与插件**：[共享设置和对象存储](records/issue-drafts/261224-plugin-settings.md) · [默认值与回调](records/issue-drafts/261225-settings-requests.md) · [可选插件](records/issue-drafts/261224-optional-plugin-bindings.md)。
 - **构建和管理**：[版本与发行](records/issue-drafts/261225-prepare-project-releases.md) · [管理动作与失败传播](records/issue-drafts/261224-compose-management-actions.md)。
 - **调度与托管**：[任务控制](records/issue-drafts/261223-hosted-task-control.md) · [调度变更的影响](records/issue-drafts/261223-scheduling-impacts.md) · [调度中心选型](records/investigations/261213-simplify-generate-service.md) · [常驻应用与触发实验](records/investigations/261218-embed-runtime-and-triggers.md)。

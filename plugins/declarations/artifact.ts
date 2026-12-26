@@ -2,7 +2,7 @@ import { open } from "node:fs/promises";
 import { commandPath } from "@just-run/cli/syntax";
 import { commandOrigin, type Declaration } from "@just-run/cli/tree";
 import type { SettingsSource } from "./settings.ts";
-import { asJson } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
 import { exampleFields } from "@just-run/sources/metadata";
 import { checkArtifactPaths } from "@just-run/sources/release";
 import type { FullManifest } from "./manifest.ts";

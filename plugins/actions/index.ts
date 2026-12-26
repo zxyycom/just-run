@@ -1,7 +1,8 @@
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { moduleParts, object, type Binding, type Json, type Load } from "@just-run/contracts";
-import { asJson, nested } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
+import { nested } from "@just-run/contracts/slots";
 import { executeAction } from "@just-run/execution";
 import { bindModule } from "./bind.ts";
 import { actionFields, isLocalModule, selectAction, type ActionDeclarations } from "./declarations.ts";

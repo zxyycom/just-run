@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { TriggerRecord, TriggerRule } from "@just-run/execution/triggers";
-import { asJson, digest } from "@just-run/contracts/bindings";
+import { asJson, digest } from "@just-run/contracts/json";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { object, type Json, type Quotas } from "@just-run/contracts";
 

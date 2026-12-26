@@ -23,6 +23,7 @@
     "@just-run/actions": "link:../actions",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
+    "@just-run/schema": "link:../schema",
     "@just-run/sources": "link:../sources"
   },
   "peerDependencies": {

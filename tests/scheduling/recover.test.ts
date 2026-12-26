@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { asJson } from "../../plugins/contracts/bindings.ts";
+import { asJson } from "../../plugins/contracts/json.ts";
 import { compose, object, type Admission, type Binding, type Json, type Task } from "../../plugins/contracts/model.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { createScheduler } from "../../plugins/execution/scheduling/scheduler.ts";

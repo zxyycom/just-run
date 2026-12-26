@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { moduleParts, compose, type Binding, type Context, type Json, type Load, type Quotas } from "@just-run/contracts";
-import { nested, preflight, preflightWithWarnings } from "@just-run/contracts/bindings";
+import { nested } from "@just-run/contracts/slots";
+import { preflight, preflightWithWarnings } from "@just-run/schema/preflight";
 import { expandRequest, prepareRequest } from "@just-run/dsl/request";
 import { executeBatch, type DeclaredBinding } from "@just-run/execution";
 import { rejectRelations } from "@just-run/execution/policy";

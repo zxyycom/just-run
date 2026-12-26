@@ -27,7 +27,8 @@
   ],
   "dependencies": {
     "@just-run/contracts": "link:../contracts",
-    "@just-run/execution": "link:../execution"
+    "@just-run/execution": "link:../execution",
+    "@just-run/schema": "link:../schema"
   },
   "optionalDependencies": {
     "@just-run/events": "link:../events",

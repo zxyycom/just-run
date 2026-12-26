@@ -1,6 +1,7 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { checkSchemas, nested } from "@just-run/contracts/bindings";
+import { nested } from "@just-run/contracts/slots";
+import { checkSchemas } from "@just-run/schema";
 import { bindingOptions } from "@just-run/actions/read";
 import { localModule, type CommandRuntime } from "@just-run/declarations/command-runtime";
 import { moduleParts } from "@just-run/contracts";

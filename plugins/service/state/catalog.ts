@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { digest } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/json";
 import { loadBinding } from "@just-run/local/modules";
 import { isDigest } from "./archive.ts";
 import { prepareProject, readHostedActions } from "./project.ts";

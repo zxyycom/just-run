@@ -8,7 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import receiptSchema from "@just-run/remote/receipt.schema.json" with { type: "json" };
-import { validator } from "@just-run/contracts/schema";
+import { validator } from "@just-run/schema";
 import { fingerprint } from "@just-run/paths/fingerprint";
 import { readDocument } from "@just-run/dsl/document";
 import { isExecutionOp, readControl, readSelection, type ExecutionControl } from "./host/control.ts";

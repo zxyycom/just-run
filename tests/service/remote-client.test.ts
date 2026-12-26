@@ -32,7 +32,7 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
       assert.equal(pkg.peerDependenciesMeta?.[id]?.optional, true, name + " 要求安装 " + id);
     }
     for (const [id, ref] of Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
-      assert(["@just-run/contracts", "@just-run/dsl", "ajv", "yaml"].includes(id), name + " 多出生产依赖 " + id);
+      assert(["@just-run/contracts", "@just-run/schema", "@just-run/dsl", "ajv", "yaml"].includes(id), name + " 多出生产依赖 " + id);
       assert(typeof ref === "string");
       if (id.startsWith("@just-run/")) assert(ref.startsWith("link:"));
       const dependency = ref.startsWith("link:") ? await restore(resolve(source, ref.slice(5)), id)

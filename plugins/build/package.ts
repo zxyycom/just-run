@@ -6,7 +6,9 @@ import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "no
 import { promisify } from "node:util";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
-import { asJson, checkSchemas, nested } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
+import { nested } from "@just-run/contracts/slots";
+import { checkSchemas } from "@just-run/schema";
 import { bindingOptions } from "@just-run/actions/read";
 import { moduleParts } from "@just-run/contracts";
 import { readDocument } from "@just-run/dsl/document";

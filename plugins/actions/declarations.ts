@@ -1,7 +1,7 @@
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { checkName, moduleParts, object, readQuotas, text, type Json, type Quotas } from "@just-run/contracts";
 import { readBindingOptions } from "@just-run/contracts/bindings";
-import { checkSchemas, schema } from "@just-run/contracts/schema";
+import { checkSchemas, schema } from "@just-run/schema";
 import { entryFields } from "@just-run/dsl";
 import { readData } from "@just-run/dsl/data";
 import { readDocument } from "@just-run/dsl/document";

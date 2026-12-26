@@ -14,3 +14,6 @@ importers:
       '@just-run/dsl':
         specifier: link:../../dsl
         version: link:../../dsl
+      '@just-run/schema':
+        specifier: link:../../schema
+        version: link:../../schema

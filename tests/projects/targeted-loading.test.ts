@@ -4,7 +4,7 @@ import { readFile, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { preview, run } from "../../plugins/local/index.ts";
-import { validator } from "../../plugins/contracts/schema.ts";
+import { validator } from "../../plugins/schema/schema.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { invokeProject } from "../../plugins/manager/dispatch.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";

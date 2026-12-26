@@ -5,7 +5,7 @@ import type { Socket } from "node:net";
 import { buffer as readBuffer } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import receiptSchema from "./receipt.schema.json" with { type: "json" };
-import { validator } from "@just-run/contracts/schema";
+import { validator } from "@just-run/schema";
 import { parseJson, parseRequest } from "@just-run/dsl/document";
 import { requestRoot } from "@just-run/dsl/tasks";
 import { executionControl, queueVersion, validId } from "./protocol.ts";

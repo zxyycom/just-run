@@ -10,7 +10,7 @@ test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑�
   const schema = { $ref: "#/$defs/text", $defs: { text: { type: "string" } } };
   await dir.put("parts/contracts.json", { input: schema });
 
-  const plugins = ["cli/", "actions/", "execution/", "contracts/bindings.ts", "contracts/schema.ts"];
+  const plugins = ["cli/", "actions/", "execution/", "contracts/bindings.ts", "schema/"];
   const excluded = plugins.map(path => new URL("../../plugins/" + path, import.meta.url).href);
   excluded.push(new URL("../../vendor/scheduler-core/", import.meta.url).href);
   const policy = ["contracts/", "dsl/index.ts", "dsl/manifest.ts", "dsl/expansion.ts"]

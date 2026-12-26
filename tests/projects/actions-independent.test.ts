@@ -28,7 +28,7 @@ async function copyPackage(source: string, destination: string) {
   const { dependencies } = JSON.parse(await readFile(file, "utf8"));
   for (const [name, spec] of Object.entries(dependencies ?? {})) {
     if (name.startsWith("@just-run/")) {
-      assert.ok(name === "@just-run/contracts" || name === "@just-run/dsl", "非必要运行依赖：" + name);
+      assert.ok(["@just-run/contracts", "@just-run/dsl", "@just-run/schema"].includes(name), "非必要运行依赖：" + name);
       assert.equal(spec, "link:../" + basename(name));
       await link(destination, name, resolve(destination, "..", basename(name)));
     } else {
@@ -41,7 +41,7 @@ async function copyPackage(source: string, destination: string) {
 test("仓库外按包查笔记动作；补上执行器和原函数即可调用，不需要 CLI、Project、Runtime 或内核", async t => {
   const { file, put, home } = await projectWorkspace(t);
   const add = (name: string) => copyPackage(join(root, "plugins", name), file(name));
-  for (const name of ["contracts", "dsl", "actions"]) await add(name);
+  for (const name of ["contracts", "schema", "dsl", "actions"]) await add(name);
   await put("reader/package.json", { private: true, type: "module" });
   await link(file("reader"), "@just-run/actions", file("actions"));
   const notebook = join(root, "examples/command-tree");

@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
-import { digest } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/json";
 import { fileSha256 } from "@just-run/paths/fingerprint";
 import { commandRuntime } from "@just-run/declarations/command-runtime";
 import { entryInfo } from "@just-run/sources/metadata";

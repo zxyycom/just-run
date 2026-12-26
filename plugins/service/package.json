@@ -21,6 +21,7 @@
     "@just-run/local": "link:../local",
     "@just-run/paths": "link:../paths",
     "@just-run/remote": "link:./remote",
+    "@just-run/schema": "link:../schema",
     "@just-run/sources": "link:../sources",
     "@just-run/time": "link:../time",
     "typescript": "7.0.2"

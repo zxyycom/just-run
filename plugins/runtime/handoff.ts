@@ -1,5 +1,5 @@
-import { schema, validate, validator } from "@just-run/contracts/schema";
-import { asJson } from "@just-run/contracts/bindings";
+import { schema, validate, validator } from "@just-run/schema";
+import { asJson } from "@just-run/contracts/json";
 import { object } from "@just-run/contracts";
 import { checkBorrowPair, readScalar, type createMemoryData } from "./data.ts";
 import { createRuntime, type Action, type Json } from "./local.ts";

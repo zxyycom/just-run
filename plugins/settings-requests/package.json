@@ -12,6 +12,7 @@
     "@just-run/contracts": "link:../contracts",
     "@just-run/execution": "link:../execution",
     "@just-run/local": "link:../local",
+    "@just-run/schema": "link:../schema",
     "@just-run/settings": "link:../settings",
     "ajv": "8.20.0",
     "yaml": "2.8.2"

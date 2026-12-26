@@ -1,5 +1,6 @@
-import { schema } from "@just-run/contracts/schema";
-import { asJson, checkPlugin, checkSchemas, readBindingOptions } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
+import { checkPlugin, readBindingOptions } from "@just-run/contracts/bindings";
+import { checkSchemas, schema } from "@just-run/schema";
 import {
   checkName, object, type Binding, type Context, type Json, type Plugin, type Quotas,
 } from "@just-run/contracts";

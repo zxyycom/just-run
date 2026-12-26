@@ -9,7 +9,7 @@
 
 | 需要什么 | 目录与命令 |
 | --- | --- |
-| 只查声明 | 在 `contracts`、`dsl`、`actions` 各运行 `pnpm install --prod --frozen-lockfile --ignore-workspace --ignore-scripts` |
+| 只查声明 | 复制 `contracts`（无依赖）；在 `schema`、`dsl`、`actions` 各运行 `pnpm install --prod --frozen-lockfile --ignore-workspace --ignore-scripts` |
 | 还要执行 | 另在 `execution` 运行同一生产安装命令；在 `actions` 运行上述命令时去掉 `--prod`，让它能解析可选的 `@just-run/execution` |
 
 在相邻的 `app/` 中新建 `package.json`：

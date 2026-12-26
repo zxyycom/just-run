@@ -3,7 +3,8 @@ import { lstat, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, u
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "@just-run/sources/artifact-store";
-import { checkSchemas, digest } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/json";
+import { checkSchemas } from "@just-run/schema";
 import { bindingOptions } from "@just-run/actions/read";
 import { moduleParts } from "@just-run/contracts";
 import {

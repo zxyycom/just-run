@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { validate } from "@just-run/contracts/bindings";
+import { validate } from "@just-run/schema";
 import type { Json } from "@just-run/contracts";
 import { actionEntries } from "@just-run/declarations/resolution";
 import type { ActionSource } from "@just-run/declarations/manifest";

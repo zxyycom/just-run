@@ -1,5 +1,5 @@
 import { addAbortListener } from "node:events";
-import { asJson } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
 import { checkName, type Dispatch, type Json, type Load, type LocalRuntime, type Registry } from "@just-run/contracts";
 import { createRuntime, UnconfirmedCall } from "./runtime.ts";
 

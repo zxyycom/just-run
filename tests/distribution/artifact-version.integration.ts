@@ -11,7 +11,7 @@ import { readDescription } from "../../plugins/declarations/artifact.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { readDocument } from "../../plugins/dsl/document.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { digest } from "../../plugins/contracts/bindings.ts";
+import { digest } from "../../plugins/contracts/json.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-version-test-"));
 

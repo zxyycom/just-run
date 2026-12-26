@@ -13,10 +13,11 @@ async function consumer(t: TestContext, packages: string[]) {
   await mkdir(file("node_modules/@just-run"), { recursive: true });
   const plugins = join(import.meta.dirname, "../../plugins");
   const provided = new Set(packages.map(name => "@just-run/" + name));
-  // 只借用已安装的第三方 Schema 实现。JR 链接全部留在副本内，不提供 vendor。
-  if (packages.includes("contracts")) {
-    provided.add("ajv");
-    await symlink(await realpath(join(plugins, "contracts/node_modules/ajv")), file("node_modules/ajv"), "junction");
+  // 仅复用明确选用的第三方依赖。JR 链接全部留在副本内，不提供 vendor。
+  for (const [owner, id] of [["schema", "ajv"], ["dsl", "yaml"], ["sources", "semver"]]) {
+    if (!packages.includes(owner)) continue;
+    provided.add(id);
+    await symlink(await realpath(join(plugins, owner, "node_modules", id)), file("node_modules/" + id), "junction");
   }
   for (const name of packages) {
     const target = file("plugins/" + name);
@@ -25,8 +26,13 @@ async function consumer(t: TestContext, packages: string[]) {
       filter: item => !["node_modules", "benchmarks", "consumer", "examples"].includes(basename(item)),
     });
     const manifest = JSON.parse(await readFile(join(target, "package.json"), "utf8"));
-    for (const id of Object.keys(manifest.dependencies ?? {})) {
+    // Runtime 的本地入口显式省略其他执行环境；其余包按默认安装检查可选依赖。
+    const optional = name === "runtime" ? {} : manifest.optionalDependencies;
+    for (const id of Object.keys({ ...manifest.dependencies, ...optional })) {
       assert(provided.has(id), name + " 多出运行依赖 " + id);
+    }
+    for (const id of Object.keys(manifest.peerDependencies ?? {})) {
+      assert(provided.has(id) || manifest.peerDependenciesMeta?.[id]?.optional, name + " 要求安装 " + id);
     }
     await symlink(target, file("node_modules/@just-run/" + name), "junction");
   }
@@ -37,8 +43,25 @@ async function consumer(t: TestContext, packages: string[]) {
   });
 }
 
+test("库外只恢复 DSL 与来源解析，不安装 Schema、Ajv 或执行器", async t => {
+  const run = await consumer(t, ["contracts", "dsl", "paths", "sources"]);
+  run(`
+    import { writeFile } from "node:fs/promises";
+    import { readLock } from "@just-run/sources/cache";
+    import { expandUnscheduled } from "@just-run/dsl/tasks";
+    import { parseRequest } from "@just-run/dsl/document";
+    const { tasks } = expandUnscheduled(parseRequest("run: {$count: {text: Hi}}", "yaml"), new Map());
+    assert.equal(tasks[0].action, "count");
+    assert.deepEqual(tasks[0].input, { text: "Hi" });
+    await writeFile("jr.lock", '{"plugins":{}}');
+    assert.deepEqual(Object.keys(await readLock("jr.lock")), []);
+    await writeFile("jr.lock", '{"plugins":[]}');
+    await assert.rejects(readLock("jr.lock"), /plugins.*需要对象/);
+  `);
+});
+
 test("只给普通执行提供绑定和 Schema；同表未选的资源动作不强制装入调度器", async t => {
-  const run = await consumer(t, ["contracts", "execution", "runtime"]);
+  const run = await consumer(t, ["contracts", "schema", "execution", "runtime"]);
   run(`
     import { executeAction, executeBatch } from "@just-run/execution";
     import { readSchedule } from "@just-run/execution/policy";

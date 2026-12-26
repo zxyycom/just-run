@@ -35,6 +35,9 @@ importers:
       '@just-run/pnpm':
         specifier: link:../pnpm
         version: link:../pnpm
+      '@just-run/schema':
+        specifier: link:../schema
+        version: link:../schema
       '@just-run/sources':
         specifier: link:../sources
         version: link:../sources

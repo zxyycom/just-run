@@ -27,6 +27,7 @@
   "paths",
   "pnpm",
   "runtime",
+  "schema",
   "service",
   "settings",
   "settings-requests",

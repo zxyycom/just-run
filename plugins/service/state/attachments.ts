@@ -3,7 +3,7 @@ import { mkdir, mkdtempDisposable, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
-import { digest } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/json";
 import type { AttachedPin, openCatalog } from "./catalog.ts";
 import { moduleParts } from "@just-run/contracts";
 import { archiveId, isDigest, publishFile, restoreArchive, saveArchive } from "./archive.ts";

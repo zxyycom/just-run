@@ -11,6 +11,9 @@ importers:
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
+      '@just-run/schema':
+        specifier: link:../schema
+        version: link:../schema
 
   benchmarks:
     dependencies:

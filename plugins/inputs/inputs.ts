@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { inputPaths, nested } from "@just-run/contracts/bindings";
+import { inputPaths, nested } from "@just-run/contracts/slots";
 import { fingerprint } from "@just-run/paths/fingerprint";
 import { claimStdin, withStdinFile, type Stdin } from "./source.ts";
 import { child, object, type Json } from "@just-run/contracts";

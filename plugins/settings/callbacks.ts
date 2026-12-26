@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { asJson } from "@just-run/contracts/json";
 import { checkName, type Json } from "@just-run/contracts";
-import { schema, validator } from "@just-run/contracts/schema";
+import { schema, validator } from "@just-run/schema";
 import { localProviderRoot, selectProvider, withProviderCancellation, type ProviderEnv, type ProviderSelection } from "./providers.ts";
 
 const diagnostics = {

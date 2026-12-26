@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import { digest } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/json";
 import { object, type Json, type SettingsSource } from "@just-run/contracts";
 import { packageName } from "@just-run/sources/package-name";
 import { readData } from "@just-run/dsl/data";

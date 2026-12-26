@@ -17,6 +17,9 @@ importers:
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths
+      '@just-run/schema':
+        specifier: link:../schema
+        version: link:../schema
       ajv:
         specifier: 8.20.0
         version: 8.20.0

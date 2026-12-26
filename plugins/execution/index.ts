@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { nested, preflightWithWarnings } from "@just-run/contracts/bindings";
+import { nested } from "@just-run/contracts/slots";
+import { preflightWithWarnings } from "@just-run/schema/preflight";
 import {
   type ActionSource, type CliContext, type Json, type Load, type Quotas,
   type Registry, type Schedule, type Task, type TaskRelations, type UnverifiedCallback,

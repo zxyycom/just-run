@@ -1,6 +1,8 @@
 import { addAbortListener } from "node:events";
 import type { Service } from "@just-run/runtime/service";
-import { asJson, preflight, validate } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
+import { validate } from "@just-run/schema";
+import { preflight } from "@just-run/schema/preflight";
 import type { ActionSource } from "@just-run/declarations/manifest";
 import { checkName, object, text, type Binding, type Json, type Load } from "@just-run/contracts";
 

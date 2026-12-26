@@ -18,6 +18,7 @@
     "@just-run/dsl": "link:../dsl",
     "@just-run/execution": "link:../execution",
     "@just-run/paths": "link:../paths",
+    "@just-run/schema": "link:../schema",
     "@just-run/sources": "link:../sources"
   },
   "peerDependencies": {

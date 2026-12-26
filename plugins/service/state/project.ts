@@ -1,5 +1,7 @@
 import { dirname, relative, resolve } from "node:path";
-import { checkSchemas, digest, preflight } from "@just-run/contracts/bindings";
+import { digest } from "@just-run/contracts/json";
+import { checkSchemas } from "@just-run/schema";
+import { preflight } from "@just-run/schema/preflight";
 import { loadModule } from "@just-run/local/modules";
 import { moduleParts } from "@just-run/contracts";
 import { hostedFiles } from "./files.ts";

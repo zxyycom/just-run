@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@just-run/contracts": "link:../../contracts",
-    "@just-run/dsl": "link:../../dsl"
+    "@just-run/dsl": "link:../../dsl",
+    "@just-run/schema": "link:../../schema"
   }
 }

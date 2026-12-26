@@ -4,7 +4,7 @@ import { nested } from "@just-run/contracts/slots";
 import { executeBatch, InvalidActionResult } from "@just-run/execution";
 import { object, type Json } from "@just-run/contracts";
 import { readRoutes, createLoader, prepareLocalRequest } from "@just-run/local/requests";
-import { validator } from "@just-run/contracts/schema";
+import { validator } from "@just-run/schema";
 import type { CallSettingsAction, RunSettingsRequest } from "@just-run/settings";
 
 // 来源固定在受信入口选定的全局项目，不能按请求所在目录重新发现。

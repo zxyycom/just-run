@@ -1,0 +1,13 @@
+{
+  "name": "@just-run/schema",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./schema.ts",
+    "./preflight": "./preflight.ts"
+  },
+  "dependencies": {
+    "@just-run/contracts": "link:../contracts",
+    "ajv": "8.20.0"
+  }
+}

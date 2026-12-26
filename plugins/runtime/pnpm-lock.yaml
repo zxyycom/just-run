@@ -14,6 +14,9 @@ importers:
       '@just-run/execution':
         specifier: link:../execution
         version: link:../execution
+      '@just-run/schema':
+        specifier: link:../schema
+        version: link:../schema
     optionalDependencies:
       '@just-run/events':
         specifier: link:../events

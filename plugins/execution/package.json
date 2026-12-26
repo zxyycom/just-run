@@ -12,6 +12,7 @@
     "./triggers": "./triggers.ts"
   },
   "dependencies": {
-    "@just-run/contracts": "link:../contracts"
+    "@just-run/contracts": "link:../contracts",
+    "@just-run/schema": "link:../schema"
   }
 }

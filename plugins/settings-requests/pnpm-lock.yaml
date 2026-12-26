@@ -17,6 +17,9 @@ importers:
       '@just-run/local':
         specifier: link:../local
         version: link:../local
+      '@just-run/schema':
+        specifier: link:../schema
+        version: link:../schema
       '@just-run/settings':
         specifier: link:../settings
         version: link:../settings

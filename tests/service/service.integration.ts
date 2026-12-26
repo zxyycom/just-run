@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { asJson } from "../../plugins/contracts/bindings.ts";
+import { asJson } from "../../plugins/contracts/json.ts";
 import { connect, openClient } from "../../plugins/service/client.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { checkedOutput } from "./child-output.ts";

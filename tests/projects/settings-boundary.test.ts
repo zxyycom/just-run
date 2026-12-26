@@ -21,7 +21,7 @@ test("仅带 Schema、文档和路径即可从包名导入、读写、预检；�
       await symlink(source, target, "junction");
       continue;
     }
-    assert.ok(["@just-run/settings", "@just-run/contracts", "@just-run/dsl", "@just-run/paths"].includes(name), name);
+    assert.ok(["@just-run/settings", "@just-run/contracts", "@just-run/schema", "@just-run/dsl", "@just-run/paths"].includes(name), name);
     const source = join(import.meta.dirname, "../../plugins", basename(name));
     const copy = file("source-" + basename(name));
     await cp(source, copy, {

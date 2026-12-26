@@ -1,7 +1,8 @@
 import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { moduleParts } from "@just-run/contracts";
-import { checkSchemas, preflight } from "@just-run/contracts/bindings";
+import { checkSchemas } from "@just-run/schema";
+import { preflight } from "@just-run/schema/preflight";
 import type { FullManifest } from "./manifest.ts";
 import { object, type Binding, type Json } from "@just-run/contracts";
 import { listEntries } from "./discovery.ts";

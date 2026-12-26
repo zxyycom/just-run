@@ -1,5 +1,5 @@
 import { resolve, dirname } from "node:path";
-import { asJson } from "@just-run/contracts/bindings";
+import { asJson } from "@just-run/contracts/json";
 import { object, type Json } from "@just-run/contracts";
 
 export type CommandRuntime = { module: string; file?: string; start?: string; options?: Record<string, unknown> };

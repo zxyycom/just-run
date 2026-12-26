@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import declarations from "../../plugins/declarations/index.ts";
-import { preflight } from "../../plugins/contracts/bindings.ts";
+import { preflight } from "../../plugins/schema/preflight.ts";
 import { object, type Binding, type Json } from "../../plugins/contracts/model.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";

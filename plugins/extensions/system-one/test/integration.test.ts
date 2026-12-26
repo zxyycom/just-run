@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Ajv } from "ajv";
 import * as v from "valibot";
-import { preflight } from "../../../contracts/bindings.ts";
+import { preflight } from "../../../schema/preflight.ts";
 import { object, type Json } from "../../../contracts/model.ts";
 import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";

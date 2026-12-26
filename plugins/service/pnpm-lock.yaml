@@ -38,6 +38,9 @@ importers:
       '@just-run/remote':
         specifier: link:./remote
         version: link:remote
+      '@just-run/schema':
+        specifier: link:../schema
+        version: link:../schema
       '@just-run/sources':
         specifier: link:../sources
         version: link:../sources
@@ -71,6 +74,9 @@ importers:
       '@just-run/dsl':
         specifier: link:../../dsl
         version: link:../../dsl
+      '@just-run/schema':
+        specifier: link:../../schema
+        version: link:../../schema
 
 packages:
 

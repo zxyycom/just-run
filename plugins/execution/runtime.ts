@@ -1,7 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { asJson, digest, nested, OptionalPackageMissing, preflight, slotResults, validate } from "@just-run/contracts/bindings";
+import { asJson, digest } from "@just-run/contracts/json";
+import { nested } from "@just-run/contracts/slots";
+import { OptionalPackageMissing } from "@just-run/contracts/bindings";
+import { validate } from "@just-run/schema";
+import { preflight, slotResults } from "@just-run/schema/preflight";
 import { withActionDepth } from "./depth.ts";
 import { createFaults, type FaultChange, type FaultState } from "./faults.ts";
 import {

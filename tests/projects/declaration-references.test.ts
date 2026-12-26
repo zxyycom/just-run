@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
-import { validator } from "../../plugins/contracts/schema.ts";
+import { validator } from "../../plugins/schema/schema.ts";
 import { references } from "../../plugins/declarations/references.ts";
 
 async function fixture(t: TestContext) {

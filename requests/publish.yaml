@@ -1,3 +1,0 @@
-run:
-  $release:
-    project: {$input: {}}

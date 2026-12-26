@@ -86,7 +86,7 @@ JR 在声明方的 `node_modules` 中查找包；pnpm 虚拟仓中也可用同�
 
 以 Just Run 自身为例：`exports.cli.jr` 和 `exports.cli.global-jr` 公开同一棵命令树，通过 `defs.runtime.file` [共用一个输出文件](../distribution/standalone.md#输出文件与入口选择)。`defaultCli: jr` 选默认入口。
 
-作者在源码根目录执行 `global-jr build` 用的则是 `commands.build` 指向的[构建请求](../distribution/build.md#构建与发布)。
+在 Just Run 源码根目录执行 `global-jr build`，使用构建插件的[默认构建](../distribution/build.md#构建与发布)。若目标项目声明了 `commands.build`，则优先执行该作者请求。
 
 要随包交付示例文件，把所需的请求、配置和模块列入 `resources`。写在 `examples` 里的只是调用数据。
 

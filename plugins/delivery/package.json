@@ -5,7 +5,8 @@
   "exports": {
     ".": "./bundle.ts",
     "./verify": "./managed.ts",
-    "./install": "./install.ts"
+    "./install": "./install.ts",
+    "./start": "./start.ts"
   },
   "dependencies": {
     "@just-run/build": "link:../build",

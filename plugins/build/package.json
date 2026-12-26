@@ -8,6 +8,7 @@
     "./library": "./library.ts",
     "./compile": "./compile.ts",
     "./composition": "./composition.ts",
+    "./standalone": "./standalone.ts",
     "./author": "./author.ts",
     "./package": "./package.ts"
   },

@@ -4,7 +4,9 @@
 
 ## 运行时与启动参数
 
-在顶层 `buildRuntime` 下用已导出的命令树名称作键。`module` 和 `start` 指向本地 JS/TS 文件，路径相对清单目录。只指定 `module` 时可将整项简写为路径。
+在顶层 `buildRuntime` 下用已导出的命令树名称作键。只指定 `module` 时可将整项简写为路径。
+
+`module` 和 `start` 指向本地 JS/TS 文件。直接写相对路径时从清单目录定位；[引用其他文件的值](../projects/manifest.md#复用声明)时从提供该路径的文件所在目录定位。
 
 - `module` 指定运行时，导出 `runCommand`、`runAction`、`runFixed` 和 `writeTerminal`。
 - 省略 `start` 时，制品直接把命令行参数交给命令树并输出终端结果。指定后，启动模块须具名导出 `start(defaultCommand, options)`，自行处理参数和输出。
@@ -30,7 +32,19 @@
 
 ### 示例：JR 如何共用一个文件
 
-[JR 根清单](../../jr.yaml)把同一棵 `$/defs/cli` 导出为 `jr` 和 `global-jr`。两者都引用 `$/defs/runtime`，共用 `just-run.min.mjs`、[运行时](../../plugins/build/standalone.ts)和[启动模块](../../plugins/launcher/start.ts)。只有 `options.environment` 不同：
+[JR 根清单](../../jr.yaml)把同一棵 `$/defs/cli` 导出为 `jr` 和 `global-jr`。两者都引用 `$/defs/runtime`，从插件的包清单读取公开入口：
+
+```yaml
+defs:
+  runtime:
+    file: just-run.min.mjs
+    module: ./plugins/build/package.json#/exports/.~1standalone
+    start: ./plugins/launcher/package.json#/exports/.
+```
+
+指针里的 `~1` 表示键名中的 `/`。`module` 取[构建插件](../../plugins/build/package.json)的 `./standalone`，`start` 取[启动插件](../../plugins/launcher/package.json)的 `.`。提供方移动实现时只需更新自己的导出。
+
+两个入口只有 `options.environment` 不同：
 
 | 入口 | 传给启动模块的 `environment` | 命令来源 |
 | --- | --- | --- |
@@ -41,7 +55,7 @@
 
 在 JR 源码根运行 `global-jr project inspect ./jr.yaml`，对照展开后的 `buildRuntime` 核对两组参数。
 
-JR 在[构建请求](../../requests/build.yaml)和[从作者目录安装](../installation/releases.md#从作者目录安装)时都只打包一次。用独立的 JR 构建其他项目仍需 Bun 和目标项目的源码依赖。
+[默认构建](build.md#构建与发布)和[从作者目录安装](../installation/releases.md#从作者目录安装)都会把这两个入口打包为一个文件。用独立的 JR 构建其他项目仍需 Bun 和目标项目的源码依赖。
 
 ## 随命令交付子进程入口
 

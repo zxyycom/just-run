@@ -3,6 +3,7 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { stringify } from "yaml";
+import delivery from "../plugins/delivery/package.json" with { type: "json" };
 import runtime from "../plugins/runtime/package.json" with { type: "json" };
 import { compile } from "@just-run/build/compile";
 import { build, type ResourceMap } from "@just-run/build";
@@ -10,7 +11,7 @@ import { readDocument } from "@just-run/project/config";
 import { readProjectDefinition } from "@just-run/project";
 import { object } from "@just-run/contracts";
 import { settingsEntry, settingsPackage } from "./pack-settings.ts";
-import { toolActions } from "./tool-actions.ts";
+import { actionModule, toolActions } from "./tool-actions.ts";
 
 // 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
 const guides = [
@@ -138,11 +139,14 @@ async function serviceManifests(): Promise<ResourceMap> {
 }
 
 export async function prepare({ version }: { version: string }) {
+  // 随版 CLI 可按原清单直接复制使用，保留公开动作的相对路径。
+  const cli = await readProjectDefinition(join(repository, "plugins/cli/jr.yaml"));
+  const command = actionModule(cli, "command");
   const files = [
     "plugins/runtime/examples/count.mjs", "plugins/runtime/examples/count.ts",
     "plugins/runtime/examples/lifecycle.mjs", "plugins/runtime/examples/table.ts", "plugins/runtime/examples/dashboard.mjs",
     "examples/monitor/jr.yaml", "examples/monitor/account.mjs", "examples/monitor/observe.yaml",
-    "plugins/cli/jr.yaml", "plugins/cli/command.ts", "plugins/cli/README.md", "plugins/cli/inputs.md",
+    "plugins/cli/jr.yaml", posix.join("plugins/cli", command.path), "plugins/cli/README.md", "plugins/cli/inputs.md",
     "plugins/cli/examples/command-tree", ...notes, ...serviceExample,
     "examples/video-size/tools/jr.yaml", "examples/video-size/tools/check.mjs",
     "examples/video-size/editor/jr.yaml", "examples/video-size/editor/check.yaml",
@@ -156,8 +160,9 @@ export async function prepare({ version }: { version: string }) {
     "plugins/settings/index.mjs": await standalone(settingsEntry),
     ...await settingsPackage(version),
     "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
-    "install.mjs": await standalone("plugins/delivery/install.ts"),
-    "app-start.mjs": await standalone("plugins/delivery/start.ts"),
+    // 只把脚本路径交给构建器，不在准备资源时执行安装或启动代码。
+    "install.mjs": await standalone(posix.join("plugins/delivery", delivery.exports["./install"])),
+    "app-start.mjs": await standalone(posix.join("plugins/delivery", delivery.exports["./start"])),
     ...await bundledActions("plugins/client-python", version),
     ...await bundledActions("plugins/client-rust", version),
     ...await bundledActions("plugins/service", version,

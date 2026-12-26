@@ -13,15 +13,7 @@ plugins:
   service: ./plugins/service/jr.yaml
   settings: ./plugins/settings/jr.yaml
 
-  # 自构建动作与其他绑定一起使用，默认不随 JR 交付。
-  pack:
-    dev: true
-    module: ./plugins/build/index.ts#pack
-    slots: [/project]
-  release:
-    dev: true
-    module: ./plugins/build/index.ts#release
-    slots: [/project]
+  # 正式发行和仓库维护用的绑定默认不随 JR 交付。
   prepareRelease:
     dev: true
     module: ./scripts/release.ts#prepareRelease
@@ -58,8 +50,6 @@ commands:
   measure-service: ./requests/measure-service.yaml
   measure-native-process: ./requests/measure-native-process.yaml
   docs: ./requests/docs.yaml
-  build: ./requests/build.yaml
-  publish: ./requests/publish.yaml
   release: ./requests/release.yaml
 
 defaultCli: jr
@@ -78,8 +68,8 @@ buildRuntime:
 defs:
   runtime:
     file: just-run.min.mjs
-    module: ./plugins/build/standalone.ts
-    start: ./plugins/launcher/start.ts
+    module: ./plugins/build/package.json#/exports/.~1standalone
+    start: ./plugins/launcher/package.json#/exports/.
   cli:
     description: Just Run · 管理项目、运行请求和连接调度器
     output: terminal

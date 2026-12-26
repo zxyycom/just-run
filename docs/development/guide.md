@@ -116,7 +116,9 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 修改[根清单](../../jr.yaml)时，先按[现行字段](../projects/manifest.md)找到对应入口。维护命令时区分两类：
 
 - **公开命令**：`exports.cli` 中的 `jr` 和 `global-jr` 共用 `$/defs/cli`。沿 `commands.$merge` 找到声明子命令的插件，在那里改签名、帮助和绑定。
-- **作者命令**：顶层 `commands` 选择[构建](../../requests/build.yaml)、[发行源](../../requests/publish.yaml)、[文档审阅](../../requests/docs.yaml)和[启动测量](../../requests/measure-startup.yaml)等请求。它们与普通请求共用 `plugins`，仅开发时需要的绑定按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记。
+  例如 `builder#cli` 挂载[构建插件](../../plugins/build/jr.yaml)的 `build`、`publish` 等命令。JR 自身使用[默认构建和本地发行](../distribution/build.md#构建与发布)，无需同名作者请求。
+- **作者命令**：顶层 `commands` 选择[正式发行](../../requests/release.yaml)、[文档审阅](../../requests/docs.yaml)和[启动测量](../../requests/measure-startup.yaml)等请求。它们与普通请求共用 `plugins`，仅开发时需要的绑定按[开发用途](../projects/manifest.md#运行依赖与作者命令)标记。
+  `release` 通过回调组合版本联动、构建、本地发行、离线打包和摘要核对。验收流程见[复验候选](releasing.md#本机复验候选)。
 
 新增约定时，说明字段路径、由谁读取和省略时的行为，核对与已有字段的冲突。
 按[清单演进方向](../records/decisions/261225-locate-plugin-inputs-by-convention.md)，字段位置由项目统一约定，业务格式和校验交给使用数据的插件。
@@ -133,7 +135,7 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 - [动作契约](../../plugins/contracts/package.json)定义数据、绑定、命令签名和校验。[DSL](../../plugins/dsl/package.json) 的 `@just-run/dsl/document` 读普通数据，不依赖执行层。`@just-run/dsl/request` 还要校验调度约束，需提供执行层。
 - [本地执行](../../plugins/local/jr.yaml)、[托管服务](../../plugins/service/jr.yaml)和 [Runtime](../../plugins/runtime/README.md)共用[执行层](../../plugins/execution/index.ts)。
   [调度适配](../../plugins/execution/scheduling/scheduler.ts)调用独立内核。
-- [源码启动器](../../plugins/launcher/source.ts)从宿主清单读取[启动参数](../distribution/standalone.md#运行时与启动参数)，与独立制品共用[环境选择](../../plugins/launcher/start.ts)。
+- [源码启动器](../../plugins/launcher/source.ts)从宿主清单读取[启动参数](../distribution/standalone.md#运行时与启动参数)，与独立制品共用 [Launcher](../../plugins/launcher/package.json) 公开的 `start` 函数。
   Launcher 提供 [check](../../plugins/launcher/check.ts)，[使用说明插件](../../skills/just-run/jr.yaml)提供 `skill`。
 - [管理插件](../../plugins/manager/jr.yaml)选择[目标项目](../../plugins/manager/target.ts)，负责[命令分派](../../plugins/manager/dispatch.ts)和查询。
   [安装插件](../../plugins/install/install.ts)维护依赖与命令部署；安装作者目录时，管理插件提供[构建与本地发行](../../plugins/build/author.ts)。
@@ -151,11 +153,14 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 这类链接用于本仓开发。独立交付时，按[插件包规则](../distribution/package.md)核对消费方实际能加载的文件和依赖。
 
 [仓库脚本](../../scripts/)负责准备依赖、选择测试和组装本仓资源与发行物。
-[构建引导](../../scripts/build.ts)在 Node 中把根清单交给[作者命令](../../plugins/build/author.ts)，从其他目录调用时也构建 JR 本身。
+[资源脚本](../../scripts/resources.ts)按插件的公开动作定位随版模块。[Delivery](../../plugins/delivery/package.json) 的 `./install` 和 `./start` 是给构建器的脚本入口，只取路径，不在构建进程中导入执行。
 
 ## 独立构建 Just Run
 
 要生成可直接试装的 ZIP 和离线包，见[本机复验候选](releasing.md#本机复验候选)。只需构建目录或本地发行源时，用下面的命令。
+
+[构建脚本](../../scripts/build.ts)用 Node 调用 [`@just-run/build/author`](../../plugins/build/author.ts) 的 `authorCommand`，固定传入 JR 根清单。
+从其他目录运行它仍构建 JR。`global-jr build` 则查找当前目录最近的项目。两者都优先执行目标项目显式声明的 `commands.build`。
 
 按[源码运行说明](#从本仓运行)准备依赖，用 `bun run build` 构建到默认的 `dist/`。要保留现有输出，改用新目录。第二步只在需要本地发行源时运行：
 
@@ -164,6 +169,7 @@ bun run build ./jr-out
 bun run just-run publish ./jr-out ./jr-feed
 ```
 
+- 核对第一步返回的 `path` 与 `directory` 都指向输出目录，`entries.cli` 的两个命令[共用一个文件](../distribution/standalone.md#示例jr-如何共用一个文件)。第二步返回发行源的 `name`、`version` 和 `manifest`。
 - 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独[运行 JR](../installation/start.md#运行-jr)并读取内嵌 Skill。Windows 示例见[验证两个命令链接](build.md#验证两个命令链接)。
 - 需要完整发行版时，保留整个输出目录。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。
 - [可选项目](../../plugins/README.md#可选项目)按各自说明接入。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)单独打包。

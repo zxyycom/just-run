@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
 import { appendFile, copyFile, mkdir, mkdtemp, mkdtempDisposable, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
@@ -98,7 +99,7 @@ async function runtimeModule(stage: string) {
   if ("jrRuntime" in meta && typeof meta.jrRuntime === "string") {
     await writeFile(target, inflateSync(Buffer.from(meta.jrRuntime, "base64")));
   } else {
-    const file = join(import.meta.dirname, "standalone.ts");
+    const file = fileURLToPath(import.meta.resolve("@just-run/build/standalone"));
     await compile(import.meta.dirname, file, target, file);
   }
   return target;

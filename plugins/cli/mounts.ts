@@ -1,7 +1,7 @@
 import { isStringArray, type SettingsSource } from "@just-run/contracts";
 import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";
-import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
+import { commandPath, isInlineCommand } from "./syntax.ts";
 import { commandOrigin, commandTargets, exampleTemplate, type Declaration as Spec } from "./tree.ts";
 export { commandTarget } from "./command-target.ts";
 

@@ -1,0 +1,68 @@
+# 从 Node 查询和调用本地动作
+
+已有 `jr.yaml` 时，用 `@just-run/actions/read` 查公开动作。要按契约执行受信的本地 JS/TS 模块，再用 `@just-run/actions`。
+两种用法都不需要 CLI、Project、Runtime 或调度内核。
+
+## 在仓库外准备源码包
+
+用 Node.js 24.18+。从同版源码的 `plugins/` 复制以下目录，保留并排布局、包清单和锁文件，不复制 `node_modules`。在各目录内分别运行命令；`link:` 只建链接，不替相邻包恢复依赖。
+
+| 需要什么 | 目录与命令 |
+| --- | --- |
+| 只查声明 | 在 `contracts`、`dsl`、`actions` 各运行 `pnpm install --prod --frozen-lockfile --ignore-workspace --ignore-scripts` |
+| 还要执行 | 另在 `execution` 运行同一生产安装命令；在 `actions` 运行上述命令时去掉 `--prod`，让它能解析可选的 `@just-run/execution` |
+
+在相邻的 `app/` 中新建 `package.json`：
+
+```json
+{"private":true,"dependencies":{"@just-run/actions":"link:../actions"}}
+```
+
+在 `app/` 运行 `pnpm install --ignore-workspace --ignore-scripts`。以下代码用 `.mjs` 文件在该目录运行。
+
+## 只查声明
+
+把 `examples/command-tree/jr.yaml` 放到 `app/`。此时不需要 `text.mjs`。
+
+```js
+import { readActions, findAction } from "@just-run/actions/read";
+
+const declarations = await readActions("./jr.yaml");
+console.log(Object.keys(declarations.actions)); // count、transform、upper、bracket
+const count = findAction(declarations, "count");
+console.log(count.module, count.schema.properties.text.minLength); // ./text.mjs#count 1
+```
+
+`readActions(file, raw?)` 选取 `name`、`version`、`plugins`、`limits` 和 `exports.actions`，展开这些字段的引用与合并。
+传原始文档 `raw` 时，仍按 `file` 定位相对路径。不会展开无关命令或验证默认动作。
+
+`findAction` 只查本层显式公开的名字。未公开返回 `undefined`，冲突或契约无效则报错。返回值含 `name`、`module`、展开的声明 `spec` 和校验过的绑定选项。查到契约不表示模块存在或获准本地执行。
+
+## 调用受信模块
+
+再把同一示例的 `text.mjs` 放到清单旁。调用参数是动作名（不带 `$`）和 JSON 值，返回业务结果。
+
+```js
+import { callAction } from "@just-run/actions";
+
+const file = "./jr.yaml";
+const text = "  Notes  ";
+console.log(await callAction(file, "count", { text })); // 5
+console.log(await callAction(file, "transform", { text, via: { $upper: {} } })); // NOTES
+console.log(await callAction(file, "transform", { text, via: { $bracket: {} } })); // (Notes)
+```
+
+直接给示例函数 `count` 传 `{text: ""}` 得到 `0`；通过动作调用会在 `#/text` 被拒绝。回调用空对象占位，`ctx.call` 传入实际值后再检查双方契约。
+
+每次调用按指定清单重新读取声明。可用本层公开动作和 `plugins` 中的本地模块；只导入选中的动作及输入中声明的槽位、回调目标。模块顶层代码会执行，不能把不受信任的名字当作授权。
+
+需要跨来源选版、YAML 组合、原生进程、托管部署、额外授权或调度时，请选择具备相应能力的入口。已路由的动作、`hosted: true`、`limits` 或 `uses` 不会降级为无约束的本地调用。
+
+## 接到其他组合入口
+
+- `@just-run/actions/read` 的 `actionFields(file, raw?, extra?)` 返回 `{declarations, fields}`。用 `extra` 指定需要一起展开的顶层字段。
+- 由调用方选好来源、确认可见性并判重后，`parseAction(declarations, name, group)` 解析 `"plugins"` 或 `"exports.actions"` 中的一项，
+  返回 `{name, at, module, spec, options}`。
+- 只需绑定选项时用 `bindingOptions(spec, base, at, limits?, fallback?)`，`base` 为清单所在目录。它和 `parseAction` 都不编译 Schema。
+- 已自行核实并导入模块时，用 `@just-run/actions/bind` 的 `bindModule(namespace, {path, member}, at, options)` 取得绑定。
+  省略 `member` 使用默认导出及模块钩子；具名函数不继承其他导出的钩子。

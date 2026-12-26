@@ -8,7 +8,7 @@ type Part = {
   via?: { file: string; levels: number }[];
 };
 
-// 依赖选版前保留命令表各部分及顺序。外层再合并分组时也不能吞掉挂载。
+// 语法要求延后合并时，外层再合并也要保留各部分及顺序。
 function pending(source: string, parts: Part[]): Part {
   return { source, value: parts, deferred: true };
 }
@@ -40,6 +40,9 @@ export function merge(left: Part, right: Part): Part {
 
 type Document = { root: Json; file: string };
 
+// 每层只取表中列出的键。键对应 undefined 时，按使用位置展开完整字段。
+export type Selection = ReadonlyMap<string, Selection | undefined>;
+
 type Syntax<Site> = {
   label: string;
   // 引用沿用使用处的语法。返回 undefined 表示整棵子树是原样数据，仍须计入预算。
@@ -48,15 +51,14 @@ type Syntax<Site> = {
   load?(file: string, from: string): Document;
   references?: Map<string, Set<string>>;
   opaque?(site: Site): boolean;
-  call?(site: Site, keys: string[], source: string): Site | undefined;
+  // 返回子项使用的语法，同时让整个对象在合并时被整体替换。
+  atomicChild?(site: Site, keys: string[], source: string): Site | undefined;
   deferMerge?(site: Site): boolean;
 };
 
 export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax<Site>) {
-  const { defs = {} } = root;
-  if (!object(defs)) throw new Error("/defs：需要对象");
   const first = { root, file: "" };
-  // 只记已用的定义。片段查询不调用 checkUnused，无需逐次遍历整张定义表。
+  // 只记已用的定义。片段查询无需逐次遍历整张定义表。
   const used = new Set<string>();
 
   // 每份文档共享预算，包括重复引用、被覆盖的分支和模板的每次实例化。
@@ -65,7 +67,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
   const resolving = new Set<string>();
 
   // 字段选择跟随同一层的引用与合并；进入字段值后恢复该位置的完整语法。
-  function read(value: Json, source: string, site: Site | undefined, field?: string, depth = 0, doc: Document = first): Part {
+  function read(value: Json, source: string, site: Site | undefined, selection?: Selection, depth = 0, doc: Document = first): Part {
     if (source.startsWith("/defs/") && !source.includes("/", 6)) used.add(source);
     characters -= source.length + (typeof value === "string" ? value.length : 0);
     if (site !== undefined && object(value) && typeof value.$ref === "string") characters -= value.$ref.length;
@@ -86,11 +88,12 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       const key = next.file + "#" + target.source;
       if (resolving.has(key)) throw new Error(source + "：循环引用 " + key);
       resolving.add(key);
-      // 引用 defs 中的一部分时，不能再把其外层当作一份未使用的动作声明解读。
-      if (syntax.string && !next.file && target.source.startsWith("/defs/")) {
-        used.add(target.source.split("/", 3).join("/"));
+      if (!next.file && (target.source === "/defs" || target.source.startsWith("/defs/"))) {
+        checkDefinitions();
+        // 引用定义中的一部分时，不再以另一种语法解读外层声明。
+        if (syntax.string) used.add(target.source.split("/", 3).join("/"));
       }
-      const part = read(target.value, next.file ? key : target.source, site, field, depth + 1, next);
+      const part = read(target.value, next.file ? key : target.source, site, selection, depth + 1, next);
       if (syntax.references && next.file && next.file !== doc.file) {
         (part.via ??= []).push({ file: next.file, levels: 0 });
       }
@@ -113,24 +116,23 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       return { source, value, deferred };
     }
 
-    const keys = Object.keys(value);
     if (site !== undefined && ("$ref" in value || "$merge" in value)) {
-      if (keys.length !== 1) throw new Error(source + "：$ref、$merge 不允许同级字段");
+      if (Object.keys(value).length !== 1) throw new Error(source + "：$ref、$merge 不允许同级字段");
       if ("$ref" in value) return follow(value.$ref);
       const items = value.$merge;
       if (!Array.isArray(items) || !items.length) throw new Error(source + "/$merge：必须是非空数组");
-      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, field, depth + 1, doc));
+      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, selection, depth + 1, doc));
       if (parts.some(part => part.deferred)) return pending(source, parts);
       return parts.reduce(merge);
     }
 
-    const call = site === undefined ? undefined : syntax.call?.(site, keys, source);
+    const keys = selection ? [...selection.keys()].filter(key => Object.hasOwn(value, key)) : Object.keys(value);
+    const atomic = site === undefined ? undefined : syntax.atomicChild?.(site, keys, source);
     const parts = new Map<string, Part>();
     for (const key of keys) {
-      if (field !== undefined && key !== field) continue;
-      parts.set(key, read(value[key], child(source, key), call ?? next(key), undefined, depth + 1, doc));
+      parts.set(key, read(value[key], child(source, key), atomic ?? next(key), selection?.get(key), depth + 1, doc));
     }
-    return { source, value: parts, atomic: site === undefined || call !== undefined };
+    return { source, value: parts, atomic: site === undefined || atomic !== undefined };
   }
 
   function collect(part: Part, sources?: Record<string, string>, at = ""): Json {
@@ -156,12 +158,16 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     return value;
   }
 
-  const checkUnused = (site: Site) => {
+  // 点查只在引用到定义时检查表结构；完整检查还按指定语法展开未用定义。
+  function checkDefinitions(site?: Site) {
+    const { defs = {} } = root;
+    if (!object(defs)) throw new Error("/defs：需要对象");
+    if (site === undefined) return;
     for (const [name, value] of Object.entries(defs)) {
       if (!(syntax.string && typeof value === "string") && (value === null || typeof value !== "object")) continue;
       const source = child("/defs", name);
       if (!used.has(source)) read(value, source, site);
     }
-  };
-  return { read, collect, checkUnused };
+  }
+  return { read, collect, checkDefinitions };
 }

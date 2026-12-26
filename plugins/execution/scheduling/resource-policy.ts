@@ -1,4 +1,4 @@
-import { compileResources } from "../../../vendor/scheduler-core/src/resources.ts";
+import models from "./models.cts";
 import { child, plainObject, readQuotas, type Quotas, type ResourcePolicy } from "@just-run/contracts";
 
 function resourceName(value: unknown, path: string) {
@@ -57,7 +57,7 @@ export function compileResourceDemand(pools: Quotas, schedule: ResourcePolicy) {
   }
   const referenced: Quotas = Object.create(null);
   for (const key of names) if (Object.hasOwn(pools, key)) referenced[key] = pools[key];
-  const expand = compileResources(referenced, resources, map);
+  const expand = models.resourceModel().compileResources(referenced, resources, map);
   for (const key of Object.keys(map)) {
     // 正整数线性换算：一份目标至少占一份原池，就同时保留了它的所有下游约束。
     if (!Object.hasOwn(expand({ [key]: 1 }), key)) {

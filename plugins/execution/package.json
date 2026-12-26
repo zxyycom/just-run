@@ -8,6 +8,7 @@
     "./host": "./host.ts",
     "./depth": "./depth.ts",
     "./local": "./local.ts",
+    "./session": "./session.ts",
     "./triggers": "./triggers.ts"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
-import { definition, validateEdges, type Definition } from "../../../vendor/scheduler-core/src/model.ts";
+import type { Definition } from "../../../vendor/scheduler-core/src/model.ts";
+import models from "./models.cts";
 import { child, isStringArray, plainObject, type Schedule, type TaskRelations } from "@just-run/contracts";
 
 export type Relations = NonNullable<Schedule["relations"]>;
@@ -31,6 +32,7 @@ export function readRelations(value: unknown): Relations {
 
 export function validateRelations(ids: ReadonlySet<string>, relations: Relations): void {
   // 复用展开时的项名集合，查环只需收录声明的等待方和它们引用的前置。
+  const { definition, validateEdges } = models.relationModel();
   const graph = new Map<string, Definition>();
   for (const [id, relation] of Object.entries(relations)) {
     const at = child(path, id);
@@ -51,11 +53,5 @@ export function validateRelations(ids: ReadonlySet<string>, relations: Relations
   } catch (cause) {
     if (!(cause instanceof RangeError)) throw cause;
     throw new Error(path + "：前置关系存在循环：" + cause.message, { cause });
-  }
-}
-
-export function rejectRelations(schedule: Schedule | undefined, at: string): void {
-  if (schedule?.relations !== undefined) {
-    throw new Error(at + " 不支持 " + path + "，请在托管批次顶层使用 batch submit");
   }
 }

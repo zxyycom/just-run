@@ -44,7 +44,7 @@ export function expandTasks(root: Record<string, Json>, registry: Slots, deferUn
     byAction.set(action, result);
     return result;
   }
-  const { read, collect, checkUnused } = createExpansion<Site[]>(root, {
+  const { read, collect, checkDefinitions } = createExpansion<Site[]>(root, {
     label: "请求",
     descend(parents, key) {
       if (!parents.length) return parents;
@@ -61,7 +61,7 @@ export function expandTasks(root: Record<string, Json>, registry: Slots, deferUn
       return next;
     },
     opaque: sites => sites.some(site => site.opaque),
-    call(sites, keys, source) {
+    atomicChild(sites, keys, source) {
       const op = sites.some(site => site.call) && keys.find(key => key.startsWith("$"));
       if (!op) return;
       if (keys.length !== 1 || op === "$") throw new Error(source + "：调用必须是单键 $实例名 对象");
@@ -134,8 +134,11 @@ export function expandTasks(root: Record<string, Json>, registry: Slots, deferUn
       }
     }
     for (const task of tasks) visit(task.action, task.input);
-    if (pending.size) return { kind, tasks, ids, pending: [...pending] };
+    if (pending.size) {
+      checkDefinitions();
+      return { kind, tasks, ids, pending: [...pending] };
+    }
   }
-  checkUnused([]);
+  checkDefinitions([]);
   return { kind, tasks, ids };
 }

@@ -6,22 +6,17 @@
 
 ## 从源码准备命令
 
-作者另需 pnpm 11.9.0 和 Bun。`@just-run/cli/tree` 是源码包的公开导出，不在 `cli.command` 动作的构建产物中。
+准备 Node.js 24.18+。只有构建单文件时才用 Bun。源码包的公开导出 `@just-run/cli/tree` 不在 `cli.command` 动作的制品中。
 
-在仓库外新建空目录 `author/`。从同版源码的 `plugins/` 复制 `cli`、`contracts`、`inputs`、`dsl`、`paths` 五个目录，保留并排布局和锁文件，不复制 `node_modules`。
-
-在 `author/` 中执行以下命令。包间的 `link:` 只建立链接，所以逐包恢复生产依赖；`paths` 没有依赖。
+在仓库外新建空目录 `author/`，只复制 `plugins/cli` 到 `author/cli`，不复制 `node_modules`。在 `author/` 中执行：
 
 ```sh
-for pkg in contracts dsl inputs cli; do
-  pnpm --dir "$pkg" install --prod --frozen-lockfile --ignore-workspace --ignore-scripts
-done
-mkdir app
+mkdir -p app/node_modules/@just-run
+ln -s ../../../cli app/node_modules/@just-run/cli
 cp cli/examples/command-tree/notes.mjs cli/examples/command-tree/text.mjs app/
 cd app
-printf '%s\n' '{"private":true,"dependencies":{"@just-run/cli":"link:../cli"}}' > package.json
-pnpm --dir . install --prod --ignore-workspace --ignore-scripts
-node notes.mjs count "  Notes  "
+printf '%s\n' '{"private":true,"type":"module"}' > package.json
+node --no-global-search-paths notes.mjs count "  Notes  "
 ```
 
 应输出 `5`。`writeTerminal` 将结果中的标准输出、标准错误和退出码交给进程。

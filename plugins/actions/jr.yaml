@@ -1,0 +1,2 @@
+name: jr-actions
+description: 查询公开动作，按声明调用本地 JS/TS 函数

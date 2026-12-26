@@ -1,6 +1,6 @@
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { asJson } from "@just-run/contracts/bindings";
 import type { Json } from "@just-run/contracts";
+import { documentValue } from "./document-value.ts";
 
 export default function parseYaml(text: Json): Json {
   if (typeof text !== "string") throw new Error("YAML 需要文本输入");
@@ -25,5 +25,5 @@ export default function parseYaml(text: Json): Json {
       }
     },
   });
-  return asJson(doc.toJS({ maxAliasCount: 0 }), "请求");
+  return documentValue(doc.toJS({ maxAliasCount: 0 }));
 }

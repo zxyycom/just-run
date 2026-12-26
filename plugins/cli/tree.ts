@@ -1,12 +1,23 @@
 import { dirname, resolve } from "node:path";
-import { commandPath, isInlineCommand } from "@just-run/contracts/commands";
-import { claimStdin, type Stdin } from "@just-run/inputs/stdin";
-import { isStringArray, type CliContext, type Json } from "@just-run/contracts";
+import { commandPath, isInlineCommand } from "./syntax.ts";
 import {
   commandLine, execute, failure, option, optionHelp, record, success, validate,
   type Input, type Option, type Output, type Parameters, type Terminal,
 } from "./command.ts";
 import { invocation, quoteArg } from "./invocation.ts";
+
+// 普通函数收到命令参数和本次调用上下文，不需要动作或执行器的类型。
+type Stdin = { open(): AsyncIterable<Uint8Array | string>; owner?: string };
+export type CommandContext = {
+  cwd: string; command: string; projectDir?: string;
+  stdin(): AsyncIterable<Uint8Array | string>;
+};
+
+function isStringArray(value: unknown): value is string[] {
+  if (!Array.isArray(value)) return false;
+  for (const item of value) if (typeof item !== "string") return false;
+  return true;
+}
 
 // 来源只在发现时使用，不向独立命令的 JSON 声明写入项目元数据。
 export const commandOrigin = Symbol("commandOrigin");
@@ -284,7 +295,7 @@ export function commandTargets(spec: unknown, at?: string): string[] {
 }
 
 export function checkCommandExamples(spec: Declaration, at: string) {
-  const inputs = new Map<string, { input: Json; at: string }[]>();
+  const inputs = new Map<string, { input: Input; at: string }[]>();
   function collect(node: Node, location: string) {
     const action = node.action;
     if (action) {
@@ -410,7 +421,7 @@ function locate(name: string, node: Node, args: string[]) {
 }
 
 export async function runCommand(
-  name: string, spec: unknown, args: string[], invoke: (target: string, input: Json, context: CliContext) => Promise<unknown>,
+  name: string, spec: unknown, args: string[], invoke: (target: string, input: Input, context: CommandContext) => Promise<unknown>,
   invocationName = name,
   { cwd = process.cwd(), stdin = { open: () => process.stdin } }: { cwd?: string; stdin?: Stdin } = {},
 ): Promise<Terminal> {
@@ -429,9 +440,13 @@ export async function runCommand(
     if (!action || !input) return show();
     const { projectDir: consumer, ...active } = invocation.getStore() ?? {};
     const projectDir = consumer ?? (active.file && dirname(active.file));
-    const context: CliContext = {
+    const context: CommandContext = {
       cwd: resolve(cwd), command: path, ...(projectDir && { projectDir }),
-      stdin: () => claimStdin(stdin, path).open(),
+      stdin() {
+        if (stdin.owner !== undefined) throw new Error(path + " 与 " + stdin.owner + " 重复使用标准输入");
+        stdin.owner = path;
+        return stdin.open();
+      },
     };
     return invocation.run({ ...active, command: path }, () =>
       execute(node.scope.output, () => invoke(action.target, input, context)));

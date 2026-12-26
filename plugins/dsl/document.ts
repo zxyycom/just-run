@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import type { Json } from "@just-run/contracts";
-import { asJson } from "@just-run/contracts/bindings";
+import { documentValue } from "./document-value.ts";
 import parseYaml from "./yaml.ts";
 
 // 清单、请求和回执共用 JSON 键约束；大小和业务结构由各自的入口校验。
@@ -39,7 +39,7 @@ export const maxDocumentBytes = 1024 * 1024;
 export function parseRequest(text: string, format: "yaml" | "json"): Json {
   if (Buffer.byteLength(text) > maxDocumentBytes) throw new Error("请求文本超过 1 MiB");
   try {
-    return format === "json" ? asJson(parseJson(text), "请求") : parseYaml(text);
+    return format === "json" ? documentValue(parseJson(text)) : parseYaml(text);
   } catch (error) {
     if (error instanceof RangeError) throw new Error("请求结构过深或过大");
     throw error;

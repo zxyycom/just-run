@@ -14,6 +14,42 @@ const manifest = join(import.meta.dirname, "../jr.yaml");
 const answers = { arrived: { type: "boolean", probability: 1 } };
 const refreshResult = { routes: [{ id: "fixture", ready: 2 }] };
 
+test("型号查询与刷新分步取值：first 只在本次命令复用，each 重新选绑定", async t => {
+  const { root, systemOne, writeProviders, writeActions } = await callbackWorkspace(t);
+  delete process.env.SYSTEM_ONE_MODELS_SNAPSHOT;
+  const requests = join(systemOne, "settings.jr");
+  await mkdir(requests);
+  const configure = (load: string) => writeFile(join(requests, "catalog.yaml"), JSON.stringify({
+    load, provides: ["modelsSnapshot", "refresh"], run: { $select: {} },
+  }));
+  const file = join(root, "backend.mjs");
+  await writeFile(file, `
+    export let calls = 0;
+    export function select() {
+      return {
+        modelsSnapshot: ${JSON.stringify(join(import.meta.dirname, "../examples/model-snapshot.json"))},
+        refresh: ++calls % 2 ? "a" : "b",
+      };
+    }
+    export function first() { return "first"; }
+    export function second() { return "second"; }
+  `);
+  await writeActions({ select: "./backend.mjs#select", first: "./backend.mjs#first", second: "./backend.mjs#second" });
+  await writeProviders({ a: provider("first", "refresh"), b: provider("second", "refresh") });
+  const backend = await import(pathToFileURL(file).href);
+  const { query } = await commands(manifest, "system-one");
+  const detail = () => query("models", "baseten/bison-1", "--refresh");
+  await configure("first");
+  assert.partialDeepStrictEqual(await detail(), { gateways: { vercel: { contextTokens: 37 } }, refresh: "first" });
+  assert.equal(backend.calls, 1);
+  const list = await query("models", "--context", "38", "--refresh");
+  assert.partialDeepStrictEqual(list, { models: [{ model: "baseten/bison-1", formats: ["openrouter"] }], refresh: "second" });
+  assert.equal(backend.calls, 2);
+  await configure("each");
+  assert.equal((await detail()).refresh, "second");
+  assert.equal(backend.calls, 4);
+});
+
 test("内联取值只选择绑定名：校验通过后才选通道，刷新不借用发送授权", async t => {
   const { dir, root, writeValues, writeProviders, writeActions } = await callbackWorkspace(t);
   const log = join(root, "calls.jsonl");

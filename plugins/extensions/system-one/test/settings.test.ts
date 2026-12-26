@@ -7,10 +7,11 @@ import { readAll } from "../../../declarations/manifest.ts";
 import { readSettingsDeclaration } from "../../../declarations/settings.ts";
 import benchmark from "../examples/benchmark.json" with { type: "json" };
 import declaration from "../settings.json" with { type: "json" };
+import { systemOneSettings } from "../settings.ts";
 import { location, observer } from "../metrics.ts";
 import { benchmarks } from "../src/benchmarks.ts";
 import { models } from "../src/models.ts";
-import decide, { inspectMedia } from "../src/action.ts";
+import decide, { inspectMedia, type Observer } from "../src/action.ts";
 import { examples } from "../src/discovery.ts";
 import parseYaml from "../../../dsl/yaml.ts";
 import { commands } from "./cli.ts";
@@ -125,6 +126,7 @@ test("受信字段按用途执行：普通查看、拒绝和显式覆盖不调�
   await writeFile(file, JSON.stringify({ ...sample, input: [{ file: "item.png" }] }));
   await query("schema");
   await query("models", "--format", "vercel");
+  assert.deepEqual((await query("models", "--question", "multiChoice", "--native", "--context", "1")).models, []);
   assert.match((await invoke("models", "google/gemini-decision-2", "--format", "openrouter")).stderr, /筛选条件/);
   await query(file);
   await query("check-media", join(import.meta.dirname, "../examples/single.yaml"));
@@ -133,20 +135,23 @@ test("受信字段按用途执行：普通查看、拒绝和显式覆盖不调�
 
   await writeFile(join(dir, "item.png"), Buffer.from("89504e470d0a1a0a", "hex"));
   assert.equal((await query("check-media", file)).attachmentBytes, 8);
-  assert.partialDeepStrictEqual(await query("models", "--context", "38"), {
-    models: [{ model: "baseten/bison-1", formats: ["openrouter"] }],
+  assert.partialDeepStrictEqual(await query("models", "--question", "multiChoice", "--context", "1"), {
+    models: [{ model: "baseten/bison-1", formats: ["vercel", "openrouter"] }],
   });
   await query("benchmarks");
   assert.deepEqual(await calls(), ["mediaRoot", "modelsSnapshot", "aaSnapshot"]);
 
   const custom = t.mock.fn(async () => {});
   const send = async () => ({ answers: { arrived: { type: "boolean", probability: 1 } } });
-  const run = (observe = observer()) => decide(examples.boolean, send, undefined, observe);
+  const run = (onAttempt?: Observer) => {
+    const settings = systemOneSettings();
+    return decide(examples.boolean, send, undefined, observer(settings, onAttempt), settings);
+  };
   await run();
-  await run(observer(custom));
+  await run(custom);
   assert.equal(custom.mock.callCount(), 0);
   process.env.SYSTEM_ONE_METRICS_DISABLED = "0";
-  await run(observer(custom));
+  await run(custom);
   assert.equal(custom.mock.callCount(), 1);
   assert.deepEqual(await calls(), ["mediaRoot", "modelsSnapshot", "aaSnapshot", "metricsDisabled", "metricsDisabled"]);
   assert.deepEqual(await location(), { database: paths.metricsDb, table: "system_one_requests", enabled: true });

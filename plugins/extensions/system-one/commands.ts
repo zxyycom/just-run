@@ -1,10 +1,10 @@
 import { Ajv } from "ajv";
-import { defaultCallback } from "./settings.ts";
+import { defaultCallback, systemOneSettings } from "./settings.ts";
 import { observer } from "./metrics.ts";
 import modelQuery from "./resources/schemas/models.schema.json" with { type: "json" };
 import decide, { inspectMedia, type Attempt, type DecisionRequest } from "./src/action.ts";
 import { inspect } from "./src/inspect.ts";
-import { models } from "./src/models.ts";
+import { queryModels } from "./src/models.ts";
 
 // 仅使用 JR 公开的动作上下文。槽位与回调必须原样交回宿主。
 type Context = {
@@ -13,7 +13,7 @@ type Context = {
   signal: AbortSignal;
 };
 
-type Catalog = Parameters<typeof models>[0] & { refresh?: boolean };
+type Catalog = Parameters<typeof queryModels>[0] & { refresh?: boolean };
 const ajv = new Ajv({ ownProperties: true });
 const validateQuery = ajv.compile<Catalog>({
   ...modelQuery,
@@ -29,9 +29,10 @@ export async function listModels(args: unknown, { signal }: Pick<Context, "signa
     throw new Error("System One：模型查询参数无效，请核对 models --help");
   }
   const { refresh, ...query } = args;
-  const catalog = await models(query);
+  const settings = systemOneSettings();
+  const catalog = await queryModels(query, settings);
   if (!refresh) return catalog;
-  const callback = await defaultCallback("refresh", signal);
+  const callback = await defaultCallback(settings, "refresh", signal);
   return { ...catalog, refresh: await callback.call({}, signal) };
 }
 
@@ -61,6 +62,7 @@ export async function checkMedia(request: Invocation, ctx: Context) {
 export async function run(request: Invocation & { via: object }, ctx: Context) {
   const resolved = await resolveInput(request, ctx);
   const { via, onAttempt } = request;
-  const observe = observer(onAttempt && (attempt => ctx.call(onAttempt, attempt)));
-  return decide(resolved, wire => ctx.call(via, wire), ctx.signal, observe);
+  const settings = systemOneSettings();
+  const observe = observer(settings, onAttempt && (attempt => ctx.call(onAttempt, attempt)));
+  return decide(resolved, wire => ctx.call(via, wire), ctx.signal, observe, settings);
 }

@@ -1,4 +1,4 @@
-import { systemOneSettings } from "../settings.ts";
+import type { SystemOneSettings } from "../settings.ts";
 import { hash } from "node:crypto";
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -23,8 +23,8 @@ export function checkActive(signal?: AbortSignal) {
   if (signal?.aborted) throw new DOMException("System One：请求已取消", "AbortError");
 }
 
-async function mediaRoot(signal?: AbortSignal) {
-  const { mediaRoot: directory } = await systemOneSettings().read("mediaRoot");
+async function mediaRoot(settings: SystemOneSettings, signal?: AbortSignal) {
+  const { mediaRoot: directory } = await settings.read("mediaRoot");
   checkActive(signal);
   if (!directory || !isAbsolute(directory)) throw new Error("请将 mediaRoot 设置或 SYSTEM_ONE_MEDIA_ROOT 设为素材目录的绝对路径");
   try {
@@ -72,7 +72,9 @@ async function readAttachment(root: string, file: string, remaining: number, sig
   }
 }
 
-export async function encodeInput(parts: ReturnType<typeof materials>, protocol: Protocol, signal?: AbortSignal) {
+export async function encodeInput(
+  parts: ReturnType<typeof materials>, protocol: Protocol, settings: SystemOneSettings, signal?: AbortSignal,
+) {
   const state = [];
   let root: string | undefined;
   let remaining = sizeLimit;
@@ -82,7 +84,7 @@ export async function encodeInput(parts: ReturnType<typeof materials>, protocol:
       state.push(protocol.text(part));
       continue;
     }
-    root ??= await mediaRoot(signal);
+    root ??= await mediaRoot(settings, signal);
     const bytes = await readAttachment(root, part.file, remaining, signal);
     if (!bytes) throw new Error("需要大小稳定的普通文件，单次附件总量上限 64 MiB");
     remaining -= bytes.length;

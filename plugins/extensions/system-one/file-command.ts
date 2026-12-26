@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { defaultCallback } from "./settings.ts";
+import { defaultCallback, systemOneSettings } from "./settings.ts";
 import { observer } from "./metrics.ts";
 import decide, { inspectMedia } from "./src/action.ts";
 import { inspect } from "./src/inspect.ts";
@@ -93,10 +93,11 @@ export async function checkMediaFile(input: FileInput, ctx: Command) {
 
 export async function runFile(input: FileInput, ctx: Command) {
   const request = await single(input, ctx);
+  const settings = systemOneSettings();
   return decide(request, {
     async resolveChannel() {
-      const callback = await defaultCallback("via", ctx.signal);
+      const callback = await defaultCallback(settings, "via", ctx.signal);
       return { via: "$" + callback.name, send: wire => callback.call(wire, ctx.signal) };
     },
-  }, ctx.signal, observer());
+  }, ctx.signal, observer(settings), settings);
 }

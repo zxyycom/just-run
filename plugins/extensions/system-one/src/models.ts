@@ -66,26 +66,34 @@ export async function* matchingRoutes(query: Pick<Query, "format" | "context">) 
   }
 }
 
-async function listModels(query: Query) {
-  const parameters = query.context === undefined ? undefined : await loadParameters();
-  return [...catalog].flatMap(([model, profile]) => {
-    const formats = matchingFormats(profile, query)
-      .filter(key => fits(query.context, parameters?.[model]?.gateways[key]?.contextTokens));
+async function listModels(query: Query, settings: SystemOneSettings) {
+  const candidates = [...catalog].flatMap(([model, profile]) => {
+    const formats = matchingFormats(profile, query);
     return formats.length ? [{ model, formats, purpose: data.families[profile.family].purpose }] : [];
+  });
+  if (!candidates.length || query.context === undefined) return candidates;
+  const parameters = await loadParameters(settings);
+  return candidates.flatMap(candidate => {
+    const local = parameters?.[candidate.model]?.gateways;
+    const formats = candidate.formats.filter(key => fits(query.context, local?.[key]?.contextTokens));
+    return formats.length ? [{ ...candidate, formats }] : [];
   });
 }
 
-export async function models(query: Query) {
+export function models(query: Query) {
+  return queryModels(query, systemOneSettings());
+}
+
+export async function queryModels(query: Query, settings: SystemOneSettings) {
   const { model } = query;
   const scope = "本地适配目录；不查询账号权限、余额或实时在线状态。";
   if (model === undefined) {
-    return { scope, models: await listModels(query) };
+    return { scope, models: await listModels(query, settings) };
   }
 
   const profile = catalog.get(model);
   if (!profile) throw new Error("本地目录未收录该型号；用 system-one models 查看已登记的路线");
   const candidates = matchingFormats(profile, query);
-  const settings = systemOneSettings();
   const local = candidates.length ? (await loadParameters(settings))?.[model]?.gateways : undefined;
   const formats = candidates.filter(key => fits(query.context, local?.[key]?.contextTokens));
   if (!formats.length) {

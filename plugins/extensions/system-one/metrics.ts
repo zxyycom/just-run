@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { systemOneSettings } from "./settings.ts";
+import { systemOneSettings, type SystemOneSettings } from "./settings.ts";
 import type { Observer } from "./src/action.ts";
 
 // 与 Metrics 的本机路径约束一致，但查询与选择观察目标时不打开数据库。
@@ -27,9 +27,8 @@ function statements() {
 let sql: ReturnType<typeof statements> | undefined;
 
 // 只有实际尝试发送后才选统计目标。停记优先，显式回调与本机记录不互为重试路径。
-export function observer(custom?: Observer): Observer {
+export function observer(settings: SystemOneSettings, custom?: Observer): Observer {
   return async attempt => {
-    const settings = systemOneSettings();
     if ((await settings.read("metricsDisabled")).metricsDisabled === "1") return;
     if (custom) return custom(attempt);
     const database = (await settings.read("metricsDb")).metricsDb?.trim() || null;

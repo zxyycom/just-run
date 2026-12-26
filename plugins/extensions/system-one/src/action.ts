@@ -1,3 +1,4 @@
+import { systemOneSettings, type SystemOneSettings } from "../settings.ts";
 import { checkActive, encodeInput } from "./media.ts";
 import { identity, jsonBytes, prepare, summary, type Plan } from "./plan.ts";
 import { readReply } from "./protocols.ts";
@@ -11,9 +12,9 @@ export type DecisionRequest = {
   body: Record<string, unknown>;
 };
 
-async function encode(plan: Plan, signal?: AbortSignal) {
+async function encode(plan: Plan, settings: SystemOneSettings, signal?: AbortSignal) {
   const { protocol, input, provider } = plan;
-  const { state, attachmentBytes } = await encodeInput(plan.parts, protocol, signal);
+  const { state, attachmentBytes } = await encodeInput(plan.parts, protocol, settings, signal);
   const wire: DecisionRequest = {
     provider,
     ...(input.account && { account: input.account }),
@@ -28,7 +29,7 @@ async function encode(plan: Plan, signal?: AbortSignal) {
 export async function inspectMedia(request: unknown, signal?: AbortSignal) {
   checkActive(signal);
   const plan = prepare(request);
-  const { wire, attachmentBytes } = await encode(plan, signal);
+  const { wire, attachmentBytes } = await encode(plan, systemOneSettings(), signal);
   checkActive(signal);
   return { ...summary(plan), attachmentBytes, requestBytes: jsonBytes(wire.body) };
 }
@@ -83,6 +84,7 @@ export default async function decide(
   transport: Send | { resolveChannel(): Promise<Channel> },
   signal?: AbortSignal,
   observe?: Observer,
+  settings = systemOneSettings(),
 ) {
   const startedAt = new Date().toISOString();
   const start = performance.now();
@@ -90,7 +92,7 @@ export default async function decide(
   const plan = prepare(request);
   const channel = typeof transport === "function" ? explicitChannel(plan.via, transport) : transport;
   const prepared = performance.now();
-  const { wire } = await encode(plan, signal);
+  const { wire } = await encode(plan, settings, signal);
   const requestBytes = plan.input.details ? jsonBytes(wire.body) : undefined;
   checkActive(signal);
   const encoded = performance.now();

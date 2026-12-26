@@ -10,9 +10,10 @@ const resultVia = new RegExp(decisionResult.properties.via.pattern);
 
 // 同一次操作分步选字段，复用同一份 first 请求已成功取得的值。
 export function systemOneSettings() {
-  const settings = createSettings(declaration);
+  let settings: ReturnType<typeof createSettings> | undefined;
   return {
     async read<T extends Field>(...fields: T[]) {
+      settings ??= createSettings(declaration);
       const { values } = await settings.resolve(fields);
       return values as Partial<Record<T, string>>;
     },
@@ -21,9 +22,9 @@ export function systemOneSettings() {
 
 export type SystemOneSettings = ReturnType<typeof systemOneSettings>;
 
-export async function defaultCallback(field: "via" | "refresh", signal: AbortSignal) {
+export async function defaultCallback(settings: SystemOneSettings, field: "via" | "refresh", signal: AbortSignal) {
   signal.throwIfAborted();
-  const values = await systemOneSettings().read(field);
+  const values = await settings.read(field);
   signal.throwIfAborted();
   const from = values[field];
   if (typeof from !== "string") throw new Error("System One：请在受信设置中配置 " + field + " 绑定");

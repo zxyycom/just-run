@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { expand } from "../../../dsl/request.ts";
 import type { Json } from "../../../contracts/model.ts";
 import { loadActions } from "../../../local/requests.ts";
@@ -12,7 +13,7 @@ import { createRuntime } from "../../../execution/runtime.ts";
 import decide, { type Attempt } from "../src/action.ts";
 import { examples, singleExample } from "../src/discovery.ts";
 import { commands } from "./cli.ts";
-import { defaultChannel, offline } from "./offline.ts";
+import { callbackWorkspace, defaultChannel, offline, provider } from "./offline.ts";
 
 const root = join(import.meta.dirname, "..");
 const manifest = join(root, "jr.yaml");
@@ -29,6 +30,49 @@ function rows(file: string) {
   using db = new DatabaseSync(file, { readOnly: true });
   return db.prepare(readAttempts).all();
 }
+
+test("每次发送的附件、默认通道和统计共用 first 结果，显式 JR 通道也复用附件阶段的设置", async t => {
+  const { dir, root, systemOne, writeProviders, writeActions } = await callbackWorkspace(t);
+  delete process.env.SYSTEM_ONE_MEDIA_ROOT;
+  delete process.env.SYSTEM_ONE_METRICS_DISABLED;
+  delete process.env.SYSTEM_ONE_METRICS_DB;
+  const requests = join(systemOne, "settings.jr");
+  await mkdir(requests);
+  await writeFile(join(requests, "local.yaml"), JSON.stringify({
+    provides: ["mediaRoot", "via", "metricsDisabled", "metricsDb"], run: { $local: {} },
+  }));
+  const file = join(root, "backend.mjs");
+  await writeFile(file, `
+    import { join } from "node:path";
+    export let calls = 0;
+    export function local() {
+      const mediaRoot = ${JSON.stringify(dir)};
+      return { mediaRoot, via: "transport", metricsDisabled: "0", metricsDb: join(mediaRoot, ++calls + ".sqlite") };
+    }
+    export function send() { return { answers: { arrived: { type: "boolean", probability: 1 } } }; }
+  `);
+  await writeActions({ local: "./backend.mjs#local", send: "./backend.mjs#send" });
+  await writeProviders({ transport: provider("send", "via") });
+  const backend = await import(pathToFileURL(file).href);
+  const input = { ...singleExample({ kind: "boolean" }), input: [{ file: "item.png" }] };
+  await writeFile(join(dir, "item.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  const request = join(dir, "input.json");
+  await writeFile(request, JSON.stringify(input));
+  const { query } = await commands(manifest, "system-one");
+  const first = join(dir, "1.sqlite");
+  createSharedDatabase(first);
+  assert.equal((await query("run", request)).via, "$send");
+  assert.equal(backend.calls, 1);
+  assert.deepEqual(rows(first).map(row => row.via), ["$send"]);
+
+  const second = join(dir, "2.sqlite");
+  createSharedDatabase(second);
+  const { registry } = await loadActions(consumer);
+  const task = expand({ run: { "$system-one": { ...input, via: { $offline: {} } } } }, registry);
+  await createRuntime(registry).run(task, "explicit");
+  assert.equal(backend.calls, 2);
+  assert.deepEqual(rows(second).map(row => row.via), ["$offline"]);
+});
 
 test("查询、预检和显式停记都不创建数据库", async t => {
   const { dir } = await offline(t);

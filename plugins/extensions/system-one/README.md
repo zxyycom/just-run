@@ -39,7 +39,7 @@ system-one benchmarks
 运行 `system-one models baseten/bison-1 --context 38`，应只剩 `openrouter`，输入价为 `null`。不加筛选时，两条路线都显示，`vercel` 的显式零价保留。
 
 - `contextTokens` 是正整数；`inputUsdPerMillionTokens` 是每百万输入 token 的美元价，须为非负有限数。字段省略或填 `null` 均表示未知。快照不能增加型号、协议或改变题型能力。
-- 型号详情、带窗口筛选的列表及 `match` 读取参数文件。路径、JSON 或参数无效时会报错。普通列表、请求检查和发送不依赖此文件。
+- `models` 先按本地能力和协议筛选。有候选时，型号详情和带 `--context` 的列表才读取参数快照；没有候选时，即使指定窗口也不读取。`match` 会读取参数快照以显示窗口。读取时路径、JSON 或参数无效会报错。
 - 评测另用 `SYSTEM_ONE_AA_SNAPSHOT` 指定受信 AA 快照的绝对路径，见[合成样本](examples/benchmark.json)。未配置时，`benchmarks` 列表为空，`aaDecisionIndex` 为 `null`。
 
 两类快照都不会自动下载。自己的快照放在项目和分发包之外。
@@ -158,7 +158,7 @@ refresh: update
 
 也可用受信的全局动作选择绑定。例如全局项目的 `chooseChannel` 动作返回字符串 `send` 时，把上面的 `via: send` 换成 `via: {$chooseChannel: {}}`。返回值是授权表里的绑定名，不能直接指定发送动作。
 
-普通检查和模型列表不执行这两个字段的取值动作。`run` 在题目和附件检查通过后才选通道；只有显式 `models --refresh` 才选刷新动作。两者分别核对授权后调用。
+普通检查和模型列表不需要这两个绑定。`run` 在题目和附件检查通过后才选通道；只有显式 `models --refresh` 才选刷新动作。两者分别核对授权后调用。
 
 - **发送**：动作名会写入结果的 `via`，名称本身不能含空白或 `$`。动作接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。
 - **刷新**：动作接收 `{}`，结果放在 `models --refresh` 输出的 `refresh` 字段中。
@@ -221,7 +221,11 @@ refresh: update
 
 下列字段可以直接填字符串，也可以像[选择默认通道](#选择默认通道)那样写单个动作。只用受信的全局项目和设置文件：命中字段时会执行本地代码。同层字段优先于 `settings.jr/*.yaml` 中的整份请求；后者仍可一次提供多个字段。
 
-例如 `mediaRoot` 只在读取附件时取值，普通 `models` 列表不读取快照。统计停记或已指定 `onAttempt` 时，不为发送读取 `metricsDb`；显式查询 `metrics` 仍会读取统计库路径。
+每次命令或 JR 动作按阶段读取所需字段。默认的 `load: first` 只在本次操作内复用同一份请求首次成功的结果；`load: each` 则在每次需要该请求时重新执行。
+
+例如，`models baseten/bison-1 --refresh` 先读 `modelsSnapshot` 再选 `refresh`。两者由同一份 `first` 请求提供时，只取值一次。
+
+`run` 只在读取附件时需要 `mediaRoot`，尝试发送后才选择统计目标。停记或已指定 `onAttempt` 时，不为发送读取 `metricsDb`；显式查询 `metrics` 仍会读取统计库路径。
 
 | 字段 | 环境变量 | 用途 |
 | --- | --- | --- |

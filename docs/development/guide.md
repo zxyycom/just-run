@@ -55,11 +55,20 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 | --- | --- |
 | DSL 的 `/document`、`/tasks` 与 `/request` | 文本和单个 run 的结构检查不用执行器；完整请求用 Execution 的策略校验，普通执行不需要内核 |
 | CLI 的 `/tree`、`/target` 与 `/terminal` | 直接回调只需要 CLI；执行动作需要 Execution，调用原生程序时需要 Native Process |
-| [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | 查询只用动作声明、DSL 和契约。执行本地模块再加 Execution；跨清单选源用 Declarations，加载原生进程或远端服务另按绑定准备 |
+| Contracts 和 [Schema](../../plugins/schema/package.json) | JSON、槽位、普通声明展开和锁解析无需 Ajv。校验契约用 `@just-run/schema`，预检请求用它的 `/preflight` |
+| [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | 查动作需 DSL、Contracts 和 Schema。执行本地模块再加 Execution；跨清单选源用 Declarations，加载原生进程或远端服务另按绑定准备 |
+| [Manager](../../plugins/manager/README.md) | 查询无需安装器、执行器、构建器和设置库。默认 Launcher 为管理操作提供这几项依赖 |
 | Declarations 的设置和类型生成入口 | 分别需要 Settings 和 TypeScript；查普通动作不需要这两项 |
 | Settings 的普通取值与[请求取值](../../plugins/settings/requests.md) | 基础包可直接合并和校验设置；需要调用动作取值时由 `@just-run/settings-requests` 选择执行环境 |
-| Service 客户端与 Inputs | 直接连接已有服务用 [Runtime 的 /remote](../../plugins/runtime/README.md#连接服务)。准备本地附件还会展开槽位，有 `schedule` 时须先加载调度策略，校验通过后才能上传 |
+| 按地址连接 | 只需传输和回执时用 [Remote](../../plugins/service/remote/package.json) 的 `openRemote`；需要应用调用接口用 [Runtime 的 /remote](../../plugins/runtime/README.md#连接服务)。按实例名连接用 `/service` |
+| 本地附件 | 上传前由 Inputs 展开槽位；有 `schedule` 时须先加载调度策略，校验通过后才能上传 |
 | Events 的服务动作 | 向服务上报、订阅需要 Service 客户端，本地索引不需要它 |
+
+旧源码中的 `@just-run/contracts/schema` 改为 `@just-run/schema`。原先从 `contracts/bindings` 一并取用的函数按调用分开：
+`asJson` 和 `digest` 在 `@just-run/contracts/json`，`nested` 在 `@just-run/contracts/slots`，`preflight` 和 `slotResults` 在 `@just-run/schema/preflight`。
+
+例如，只按地址连接时，保留 `plugins/{contracts,dsl,schema}` 和 `plugins/service/remote` 的相对布局。`contracts` 没有安装依赖，其余三个目录各自运行
+`pnpm install --ignore-workspace --prod --frozen-lockfile --ignore-scripts`。最后把 `@just-run/remote` 链到使用方。独立锁用于只取客户端，Service 的工作区锁用于连服务端一起恢复。
 
 在 JR 源码检出中用 `bun run setup:dev` 恢复上述开发链接。只在各包运行 `pnpm install --prod` 会省略用于提供这些 peer 的开发依赖，不能据此启动完整 JR。
 消费[交付库和插件包](../distribution/package.md)时以交付清单为准，不要把源码目录的链接带到目标机。隔离复验的目录布局、输入和结果见[入口独立性调查](../records/investigations/261226-verify-plugin-independence.md)。

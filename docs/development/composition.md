@@ -55,8 +55,19 @@ flowchart LR
 
 这些对照针对**选中的入口**。完整源码包可以包含其他入口的可选依赖，随版制品也可以内联多项能力。构建、类型检查和运行时的前提要分别核对。
 
-源码里的“项目”指一起维护的文件和约定。比如，构建时可以一次读取整份清单；查一个动作时不应先造出同样的对象。
-[查询结果](../plugins/query.md#读取查询结果)中的 `project` 标记入口来源，[随版管理动作](../../plugins/README.md#组合随版工具动作)路径中的 `project` 是已有安装目录名。它们都不要求调用方创建 Project 对象。
+### 为什么还有 `project`
+
+没有统一的 Project 对象，但仍有对外字段使用这个名字。它们的值不能互换：
+
+| 出现位置 | 具体含义 |
+| --- | --- |
+| [按名安装](../installation/releases.md#在本地项目中按名称声明依赖)中的 `{project: stamp, version: ^1.2.0}` | 发行源里的名称；本地可以另起别名 |
+| [服务接入](../service/attachments.md#选择实现与换版)和[触发授权](../hosting/events.md#用计数服务试跑余额提醒)中的 `project: ../app/jr.yaml` | 供服务定位声明的清单路径；接入时也用于核对能否替换已有绑定 |
+| [制品目标](../../plugins/build/artifact.ts)中的 `project: ./plugin` | 要构建或制包的目录 |
+| [作者请求](../../plugins/build/index.ts)中的 `project` 槽位 | 解析为清单文件 `file` 和命令参数 `args` |
+| [查询结果](../plugins/query.md#读取查询结果)和[制品说明](../../plugins/build/descriptions.ts)中的 `project` | 入口来源名称，和版本一起标识提供方 |
+
+[随版管理动作](../../plugins/README.md#组合随版工具动作)路径中的 `project` 是已有安装目录名。构建器、pnpm 和审阅工具各有局部输入类型，不是命令或动作都必须传入的模型。
 
 ### 哪些选择会增加依赖
 

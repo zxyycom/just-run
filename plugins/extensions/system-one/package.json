@@ -14,5 +14,5 @@
     "@just-run/metrics": "0.1.0",
     "@just-run/settings": "0.3.0"
   },
-  "files": ["jr.yaml", "settings.json", "settings.ts", "resources.yaml", "examples", "src", "commands.ts", "file-command.ts", "metrics.ts", "resources", "README.md"]
+  "files": ["jr.yaml", "settings.json", "settings.ts", "resources.yaml", "examples", "src", "commands.ts", "file-command.ts", "metrics.ts", "resources", "README.md", "settings.md"]
 }

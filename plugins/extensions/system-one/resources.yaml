@@ -1,4 +1,5 @@
 README.md: ./README.md
+settings.md: ./settings.md
 resources: ./resources
 examples/benchmark.json: ./examples/benchmark.json
 examples/model-snapshot.json: ./examples/model-snapshot.json

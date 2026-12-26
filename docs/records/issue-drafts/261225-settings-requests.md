@@ -18,8 +18,10 @@
 
 ## 结论与去向
 
-Change `compose-settings-by-entry` 由 [Settings 默认入口组合全局动作](../decisions/261226-resolve-settings-actions-at-default-entry.md)。例如受信用户层的整数字段可写 `quality: {$double: 42}`，显式传入质量时不调用。只合并普通值或自行提供函数用 `/layers`。
+Change `compose-settings-by-entry` 落实了[由 Settings 默认入口组合全局动作](../decisions/261226-resolve-settings-actions-at-default-entry.md)的选择。普通值合并和自定义取值函数由 `/layers` 提供。
+
+例如受信用户层的整数字段可写 `quality: {$double: 42}`。显式传入质量时，不调用这个动作。
 
 文件请求用 `provides` 列出可能生成的字段，复用消费插件的声明。这样在动作加载前就能排除无关请求，也不用根据返回类型猜测重取频率。字段选择和 `first`、`each` 的例子见[用 JR 请求生成默认值](../../../plugins/settings/requests.md)。
 
-需要稍后接收业务输入的动作走[按消费方授权的默认回调](../decisions/261225-authorize-default-callbacks-by-consumer.md)。以 [System One](../../../plugins/extensions/system-one/README.md#选择默认通道) 为例，设置可以选发送通道，但读取设置本身不发送材料。
+需要稍后接收业务输入的动作走[按消费方授权的默认回调](../decisions/261225-authorize-default-callbacks-by-consumer.md)。以 [System One](../../../plugins/extensions/system-one/settings.md#选择默认通道) 为例，设置可以选发送通道，但读取设置本身不发送材料。

@@ -81,7 +81,7 @@ global-jr preview --in . (Join-Path $so examples/compare-models.yaml)
 
 只有请求数据时，直接[导入 inspect](../README.md#在-node-中离线检查)。需要按项目绑定调用 `system-one.check` 时，在消费项目中安装 `@just-run/runtime`。
 
-将 [runtime.mjs](runtime.mjs) 放在该项目根目录，运行 `node runtime.mjs jr.yaml`。示例只打开一次受信项目，连续调用两次 `system-one.check`，每行输出一份检查结果，最后关闭项目。
+将 [runtime.mjs](runtime.mjs) 放在该项目根目录，运行 `node runtime.mjs jr.yaml`。示例打开一次受信清单，连续调用两次 `system-one.check`，每行输出一份结果，最后关闭运行环境。
 
 ## 从源码打包和试跑完整示例
 

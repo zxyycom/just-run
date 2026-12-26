@@ -8,7 +8,7 @@ system-one examples locate | system-one -
 
 返回 `mode: check` 即可确认命令能处理单次输入。下文用 `system-one` 表示已链接的短命令；使用其他入口时按手里的制品替换：
 
-- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。实际发送前先[选择默认通道](#选择默认通道)。
+- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。实际发送前先[选择默认通道](settings.md#选择默认通道)。
 - **已全局接入的包**：用 `global-jr system-one`；需要短命令时另执行 `global-jr link system-one`。
 - **项目内复用**：用插件包[挂载命令树或组合动作](#在-jr-项目中复用)，按用法选择可选依赖。
 - **Node 离线检查**：直接[导入 inspect](#在-node-中离线检查)，不需要 JR 或 Settings。
@@ -39,7 +39,7 @@ system-one benchmarks
 运行 `system-one models baseten/bison-1 --context 38`，应只剩 `openrouter`，输入价为 `null`。不加筛选时，两条路线都显示，`vercel` 的显式零价保留。
 
 - `contextTokens` 是正整数；`inputUsdPerMillionTokens` 是每百万输入 token 的美元价，须为非负有限数。字段省略或填 `null` 均表示未知。快照不能增加型号、协议或改变题型能力。
-- `models` 先按本地能力和协议筛选。有候选时，型号详情和带 `--context` 的列表才读取参数快照；没有候选时，即使指定窗口也不读取。`match` 会读取参数快照以显示窗口。读取时路径、JSON 或参数无效会报错。
+- `models` 先按本地能力和协议筛选。有候选时，型号详情和带 `--context` 的列表才读取参数快照。`match` 读取快照以显示窗口。读取时路径、JSON 或参数无效会报错。
 - 评测另用 `SYSTEM_ONE_AA_SNAPSHOT` 指定受信 AA 快照的绝对路径，见[合成样本](examples/benchmark.json)。未配置时，`benchmarks` 列表为空，`aaDecisionIndex` 为 `null`。
 
 两类快照都不会自动下载。自己的快照放在项目和分发包之外。
@@ -86,15 +86,15 @@ system-one check-media request.yaml
 
 ### 在 Node 中离线检查
 
-只用检查函数时，在消费项目中安装由 `global-jr pack` 生成的插件包，独立命令不提供这个模块。不需要 `jr.yaml`、设置文件或发送通道。
+使用 `global-jr pack` 生成的插件包，独立命令不含此模块。
 
-例如在 `pnpm-workspace.yaml` 中省略两个可选包：
+只用 `inspect` 时，在新目录放入 `system-one.tgz`、`package.json`（如 `{"private":true}`）和以下 `pnpm-workspace.yaml`：
 
 ```yaml
 ignoredOptionalDependencies: ["@just-run/settings", "@just-run/metrics"]
 ```
 
-执行 `pnpm add ./system-one.tgz`。将以下内容保存为 `check.mjs`，运行 `node check.mjs`：
+确认当前目录有自己的 `package.json`，用 pnpm 11.9.0 执行 `pnpm add ./system-one.tgz`。保存以下内容为 `check.mjs`，运行 `node check.mjs`：
 
 ```js
 import { inspect } from "@just-run/system-one/inspect";
@@ -108,7 +108,7 @@ const result = inspect({
 console.log(result.mode, result.questions[0]); // check arrived
 ```
 
-`inspect` 同步检查已解析的请求对象，不解析文件或执行动作。无效输入会抛错。附件只检查声明，返回 `requestBytes: null`；要核对文件内容用 `check-media`。
+`inspect` 同步检查请求对象，无效输入会抛错。含附件时只检查声明，返回 `requestBytes: null`；要核对文件内容用 `check-media`。
 
 ### 检查附件与固定版本
 
@@ -120,54 +120,16 @@ console.log(result.mode, result.questions[0]); // check arrived
 
 普通检查和 `match` 只校验摘要格式。`check-media` 和 `run` 分别核对读到的原始字节；任一附件不符，整份请求在发送前停止。
 
-## 选择默认通道
-
-单次命令的 `run` 读取 `via`，`models --refresh` 读取 `refresh`。分别配置要用的功能；离线查询和检查不需要这两个绑定。JR 请求则[显式传入发送通道](#在-jr-项目中复用)。
-
-以 Magpie 为例，准备完整 JR、pnpm 11.9.0、tar 和 Magpie 插件包。即使用独立 System One 命令，也要将动作接入其进程使用的全局 JR 项目（绝对路径 `JR_HOME`，默认 `~/.jr`）：
-
-```powershell
-global-jr add ./magpie.tgz
-global-jr deps magpie
-```
-
-确认全局项目绑定了 `magpie`，返回的 `entries` 中有它公开的动作 `native` 和 `refresh`。全局项目无需再导出这两个动作。
-
-如果安装时用了其他别名，相应修改下面的动作名。只在消费项目安装 Magpie 时，单次命令找不到这些全局动作。
-
-将需要的授权条目合并到用户文件 `~/.config/jr/settings/.providers.yaml` 的 `providers` 映射：
-
-```yaml
-providers:
-  send:
-    use: action
-    with: {action: magpie.native}
-    allow: [{plugin: '@just-run/system-one', profile: default, field: via}]
-  update:
-    use: action
-    with: {action: magpie.refresh}
-    allow: [{plugin: '@just-run/system-one', profile: default, field: refresh}]
-```
-
-在 `~/.config/jr/settings/@just-run/system-one/settings.yaml` 中选择绑定名：
-
-```yaml
-via: send
-refresh: update
-```
-
-也可用受信的全局动作选择绑定。例如全局项目的 `chooseChannel` 动作返回字符串 `send` 时，把上面的 `via: send` 换成 `via: {$chooseChannel: {}}`。返回值是授权表里的绑定名，不能直接指定发送动作。
-
-普通检查和模型列表不需要这两个绑定。`run` 在题目和附件检查通过后才选通道；只有显式 `models --refresh` 才选刷新动作。两者分别核对授权后调用。
-
-- **发送**：动作名会写入结果的 `via`，名称本身不能含空白或 `$`。动作接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。
-- **刷新**：动作接收 `{}`，结果放在 `models --refresh` 输出的 `refresh` 字段中。
-
 ## 发送与读取答案
 
-`format` 选择协议；`provider` 指定供应商，默认与协议同名。采用上例的 Magpie 时，先用 `global-jr jr-magpie status` 确认本机服务正在运行。`system-one models --refresh` 调用本机 Magpie 刷新账户路由，不调用模型。
+单次命令先[授权并选择通道](settings.md#选择默认通道)。发送用 `via`，刷新用 `refresh`。素材、快照和统计路径见[受信本机设置](settings.md#受信本机设置)。
 
-发送前确认供应商有可路由账户，且支持所选协议和型号。若有多个启用账户，用 `global-jr jr-magpie accounts <供应商>` 查询非空别名，填入 `account`。
+`format` 选择协议；`provider` 指定供应商，默认与协议同名。发送前确认供应商有可路由账户，且支持所选协议和型号。
+
+采用 [Magpie 绑定](settings.md#授权-magpie-动作)时：
+
+1. 用 `global-jr jr-magpie status` 确认本机服务正在运行。需要刷新账户路由时执行 `system-one models --refresh`，该绑定不调用模型。
+2. 若有多个启用账户，用 `global-jr jr-magpie accounts <供应商>` 查询非空别名，填入 `account`。
 
 **确认材料、通道和费用后**，执行 `system-one run request.yaml` 或 `system-one run -`。命令先校验题目和附件，再读取默认通道并发送。发送后即使报错或取消也可能计费，重试前应先核对通道记录。
 
@@ -214,32 +176,3 @@ refresh: update
 ### 预览 Magpie 批次
 
 [模型对比](examples/compare-models.yaml)、[文本批次](examples/text-batch.yaml)和[媒体批次](examples/media.yaml)使用 `$magpie.native`。完整插件包或源码的组合示例包含预览步骤。预览含材料但不发送；改用 `run` 会发送材料，可能计费。
-
-## 受信本机设置
-
-命令和 JR 动作读取同一份 Settings 声明。环境变量（含空值）覆盖用户层，用户层覆盖全局层。素材、快照和统计路径由受信宿主选定，项目目录层无权覆盖。
-
-下列字段可以直接填字符串，也可以像[选择默认通道](#选择默认通道)那样写单个动作。只用受信的全局项目和设置文件：命中字段时会执行本地代码。同层字段优先于 `settings.jr/*.yaml` 中的整份请求；后者仍可一次提供多个字段。
-
-每次命令或 JR 动作按阶段读取所需字段。默认的 `load: first` 只在本次操作内复用同一份请求首次成功的结果；`load: each` 则在每次需要该请求时重新执行。
-
-例如，`models baseten/bison-1 --refresh` 先读 `modelsSnapshot` 再选 `refresh`。两者由同一份 `first` 请求提供时，只取值一次。
-
-`run` 只在读取附件时需要 `mediaRoot`，尝试发送后才选择统计目标。停记或已指定 `onAttempt` 时，不为发送读取 `metricsDb`；显式查询 `metrics` 仍会读取统计库路径。
-
-| 字段 | 环境变量 | 用途 |
-| --- | --- | --- |
-| `via` | — | [默认发送通道](#选择默认通道)的绑定名 |
-| `refresh` | — | 刷新动作的绑定名 |
-| `mediaRoot` | `SYSTEM_ONE_MEDIA_ROOT` | 素材目录绝对路径 |
-| `modelsSnapshot` | `SYSTEM_ONE_MODELS_SNAPSHOT` | 模型参数快照绝对路径 |
-| `aaSnapshot` | `SYSTEM_ONE_AA_SNAPSHOT` | AA 快照绝对路径 |
-| `metricsDb` | `SYSTEM_ONE_METRICS_DB` | SQLite 统计库绝对路径 |
-| `metricsDisabled` | `SYSTEM_ONE_METRICS_DISABLED` | 字符串 `1` 暂停统计，其他值不暂停 |
-
-例如，在已接入 System One 的项目根设置素材目录，再核对来源：
-
-```powershell
-global-jr settings set system-one mediaRoot /absolute/media --scope user --in .
-global-jr settings explain system-one --in .
-```

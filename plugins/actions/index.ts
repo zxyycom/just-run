@@ -7,10 +7,8 @@ import { executeAction } from "@just-run/execution";
 import { bindModule } from "./bind.ts";
 import { actionFields, isLocalModule, selectAction, type ActionDeclarations } from "./declarations.ts";
 
-const localFields = new Set([
-  "module", "version", "readOnly", "slots", "opaque", "schema", "resultSchema", "callbacks", "uses",
-  "hosted", "dev", "description", "help", "example", "examples", "declaration",
-]);
+const unsupported = ["runtime", "auth", "authorization", "permissions", "schedule", "scheduler"];
+const unsupportedAction = [...unsupported, "deployment", "limits"];
 
 function localAction(source: ActionDeclarations, name: string, deployment?: Record<string, Json>) {
   if (deployment && Object.hasOwn(deployment, name)) {
@@ -19,10 +17,16 @@ function localAction(source: ActionDeclarations, name: string, deployment?: Reco
   const action = selectAction(source, name, false);
   if (!action) throw new Error(source.file + " $" + name + "：未绑定实例");
   const { module, at, spec, options } = action;
-  if (spec.hosted) throw new Error(at + "：hosted 动作要求托管，不能在本地执行");
+  if (spec.hosted) throw new Error(at + ".hosted：动作要求托管，不能在本地执行");
   if (options.uses !== undefined) throw new Error(at + ".uses：需要调度器");
-  for (const key of Object.keys(spec)) {
-    if (!localFields.has(key)) throw new Error(at + "：本地动作入口不支持字段 " + key);
+  for (const key of unsupportedAction) {
+    if (key in spec) throw new Error(at + "." + key + "：本地动作入口不支持此约束");
+  }
+  // plugins 同时声明依赖；选源字段与本地模块混写时不能跳过依赖解析。
+  if (Object.hasOwn(source.plugins, name)) {
+    for (const key of ["package", "release", "project", "source", "optional"]) {
+      if (key in spec) throw new Error(at + "." + key + "：不能与本地模块并用");
+    }
   }
   if (!module) throw new Error(at + "：需要本地 JS/TS 模块");
   const entry = moduleParts(module, at);
@@ -61,11 +65,10 @@ function localLoader(source: ActionDeclarations, deployment?: Record<string, Jso
 }
 
 export async function callAction(path: string, name: string, input: Json): Promise<Json> {
-  const unsupported = ["runtime", "auth", "authorization", "permissions", "schedule", "scheduler"];
   const { declarations, fields } = await actionFields(path, undefined, ["deployment", ...unsupported]);
   const { file, limits } = declarations;
   for (const key of unsupported) {
-    if (key in fields) throw new Error(file + "：本地动作入口不支持 " + key);
+    if (key in fields) throw new Error(file + " " + key + "：本地动作入口不支持此约束");
   }
   if (limits !== undefined) throw new Error(file + " limits：需要调度器");
   const { deployment } = fields;

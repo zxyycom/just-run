@@ -148,7 +148,7 @@ test("不能为同名、跨来源、托管、授权或调度目标加载本地�
   const module = "./side.mjs";
   await put("side.mjs", observedModule);
   const actions = { count: module, "book.count": module, hosted: { module, hosted: true },
-    guarded: { module, permissions: ["write"] }, route: { module, callbacks: { "/via": {} } } };
+    guarded: { module, hints: {}, permissions: ["write"] }, route: { module, callbacks: { "/via": {} } } };
   async function reject(extra: object, name: string, expected: RegExp) {
     const path = await put("jr.yaml", { $merge: [{ exports: { actions } }, extra] });
     await assert.rejects(callAction(path, name, { via: { $count: {} } }), expected);
@@ -156,12 +156,16 @@ test("不能为同名、跨来源、托管、授权或调度目标加载本地�
   await reject({ plugins: { count: module } }, "count", /冲突 count/);
   await reject({ plugins: { book: { package: "book" } } }, "book.count", /解析依赖/);
   await reject({ plugins: { book: { release: "book", module } } }, "book.count", /解析依赖/);
-  await reject({ deployment: { count: { action: "remote" } } }, "route", /deployment.count/);
+  await reject({ plugins: { book: { release: "book", module } } }, "book", /plugins\.book\.release/);
+  await reject({ deployment: { count: { action: "remote" } } }, "route", /deployment\.count/);
   await reject({}, "hosted", /托管/);
-  await reject({}, "guarded", /permissions/);
+  await reject({}, "guarded", /exports\.actions\.guarded\.permissions/);
+  await reject({ exports: { actions: { count: { module, scheduler: false } } } }, "route", /exports\.actions\.count\.scheduler/);
   await reject({ auth: {} }, "count", /auth/);
   await reject({ limits: { cpu: 1 } }, "count", /limits.*调度器/);
   await reject({ exports: { actions: { count: { module, uses: {} } } } }, "count", /uses.*调度器/);
   await reject({ schedule: {} }, "count", /schedule/);
   await assert.rejects(readFile(file("loaded")), { code: "ENOENT" });
+  assert.equal(await callAction(await put("jr.yaml", { exports: { actions } }), "count", null), 1);
+  assert.equal(await readFile(file("loaded"), "utf8"), "yes");
 });

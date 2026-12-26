@@ -59,11 +59,34 @@ console.log(await callAction(file, "transform", { text, via: { $bracket: {} } })
 
 每次调用按指定清单重新读取声明。可用本层公开动作和 `plugins` 中的本地模块；只导入选中的动作及输入中声明的槽位、回调目标。模块顶层代码会执行，不能把不受信任的名字当作授权。
 
-跨来源选版、YAML 组合或原生进程可用 [Local 运行请求](../local/README.md)。托管、额外授权或调度需[选择相应的执行环境](../../docs/composition/invocation.md#选择运行方式)。已路由的动作、`hosted: true`、`limits` 或 `uses` 不会降级为无约束的本地调用。
+跨来源选版、YAML 组合或原生进程可用 [Local 运行请求](../local/README.md)。需要托管、授权或调度时，[选择相应的执行环境](../../docs/composition/invocation.md#选择运行方式)。
+
+`callAction` 在加载目标模块前检查执行限制，嵌套动作也一样：
+
+- 清单顶层或所选动作声明了 `runtime`、`auth`、`authorization`、`permissions`、`schedule`、`scheduler` 或 `limits` 时拒绝调用。
+- 顶层 `deployment` 命中目标，或动作自身写了 `deployment`、`hosted: true` 或 `uses` 时，不能改由这个入口执行。
+
+## 按项目约定传入预设
+
+例如，为笔记动作 `transform` 保存一组参数。甲项目在 `exports.actions.transform` 的 `module` 旁加一行
+`preset: {text: Notes, via: {$upper: {}}}`；乙项目把同一组参数放在清单顶层的 `titlePreset`。
+
+```js
+import { actionFields, findAction } from "@just-run/actions/read";
+import { callAction } from "@just-run/actions";
+
+const file = "./jr.yaml";
+const { declarations, fields } = await actionFields(file, undefined, ["titlePreset"]);
+const input = findAction(declarations, "transform").spec.preset; // 乙项目改用 fields.titlePreset
+console.log(await callAction(file, "transform", input)); // NOTES
+console.log(await callAction(file, "transform", { text: "JR", via: { $bracket: {} } })); // (JR)
+```
+
+预设只在调用方显式传入时才是实参。把其中的 `text` 改成数字，传入预设的调用会被输入契约拒绝；单独运行最后一行仍得到 `(JR)`。
 
 ## 接到其他组合入口
 
-- `@just-run/actions/read` 的 `actionFields(file, raw?, extra?)` 返回 `{declarations, fields}`。用 `extra` 指定需要一起展开的顶层字段。
+- `@just-run/actions/read` 的 `actionFields(file, raw?, extra?)` 返回 `{declarations, fields}`。用 `extra` 指定需要一起读取的顶层字段。
 - 由调用方选好来源、确认可见性并判重后，`parseAction(declarations, name, group)` 解析 `"plugins"` 或 `"exports.actions"` 中的一项，
   返回 `{name, at, module, spec, options}`。
 - 只需绑定选项时用 `bindingOptions(spec, base, at, limits?, fallback?)`，`base` 为清单所在目录。它和 `parseAction` 都不编译 Schema。

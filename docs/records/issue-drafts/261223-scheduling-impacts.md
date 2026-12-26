@@ -24,6 +24,6 @@
 
 - **互等登记**：内核沿短缺池找能影响新申请的持有者。独立组可以跳过，共用紧缺池时仍可能查遍所有组。[等量转交给常驻票](../../../vendor/scheduler-core/docs/resources/state.md#诊断停滞)虽不改总用量，却可能堵住原本能自行归还的出口。
 - **共享许可**：只改暂停来源时，内核[按最终许可传播](../../../vendor/scheduler-core/docs/decisions/261223-propagate-final-permissions.md)。B 仍支持按需工作 W，暂停 A 就查到 W 为止；最后一路许可消失，才继续查 W 的下游。JR 为实际变动的工作固定[控制顺序](../../testing/scheduling.md#验证保存和恢复)，使重启前后同样的操作得到相同快照。
-- **重试通知**：仅因竞争被拒时，内核给出[本次拒绝的依据](../../../vendor/scheduler-core/docs/decisions/261223-explain-usage-retries.md)，JR 匹配变化并通知一次。GPU 余量 2，第一张票要 1 份，已能挡住增 2；第二张再要 1 份，才挡住增 1。撤掉第二张的申请后，[增 1 的动作应收到重试通知](../../testing/scheduling.md#选择准入场景)。实际获配仍看[再次尝试或排队的结果](../../plugins/usage.md#占用失败与接续)。
+- **重试通知**：仅因竞争被拒时，内核给出[本次拒绝的依据](../../../vendor/scheduler-core/docs/decisions/261223-explain-usage-retries.md)，JR 匹配变化并通知一次。GPU 余量 2，第一张票要 1 份，已能挡住增 2；第二张再要 1 份，才挡住增 1。撤掉第二张的申请后，[增 1 的动作应收到重试通知](../../testing/scheduling.md#选择准入场景)。实际获配仍看[再次尝试或排队的结果](../../../plugins/execution/context.md#占用失败与接续)。
 
 重议时，按[历史样本](../../development/performance.md#复核历史样本)对照局部访问节省与索引维护、改边和监听清理成本。改变同池通知范围或互等归因前，先看[边界样本](../../development/performance.md#何时重查调度策略)。[保存与恢复](../decisions/261219-checkpoint-host-state-with-deltas.md)单独评估。

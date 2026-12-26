@@ -24,11 +24,9 @@ try {
 }
 ```
 
-只调用本地函数时，可从 `@just-run/runtime/local` 导入。这个入口只接受 `createRuntime({ plugins })`，支持输入和结果校验、回调与取消。
+只调用本地函数时，可从 `@just-run/runtime/local` 导入。这个入口只接受 `createRuntime({ plugins })`，支持[输入和结果校验](examples/count.ts)、回调与取消。
 
-要启用校验，按 [count.ts](examples/count.ts) 把函数换成带 `default`、`schema` 和 `resultSchema` 的动作对象。
-
-根入口等同于 `@just-run/runtime/runtime`，还提供资源调度和[本地事件与计时](#本地事件和计时)。用 `uses` 声明占用时，从根入口导入 `createRuntime`，传本环境的 `limits` 或[共用的 `resources`](lifecycle.md#同时限制实例和动作)，二选一。
+根入口等同于 `@just-run/runtime/runtime`，还提供资源调度和[本地事件与计时](#本地事件和计时)。要让一个动作调用另一个动作并限制用量，见[用代码装配回调和额度](assembly.md#纯代码装配与释放)。
 
 ### 试跑随包示例
 
@@ -36,10 +34,10 @@ try {
 
 | 要验证什么 | 独立示例 | 预期输出 |
 | --- | --- | --- |
-| 函数绑定和契约校验 | [`node count.mjs`](examples/count.mjs) 或 [`node count.ts`](examples/count.ts) | `5` |
-| [共享实例](lifecycle.md#管理插件实例)、[与动作共用额度](lifecycle.md#同时限制实例和动作)并按依赖顺序关闭 | [`node lifecycle.mjs`](examples/lifecycle.mjs) | `5` |
-| [生产方退出后借用同一张表](data.md#读写与借用数据) | [`node table.ts`](examples/table.ts) | `8` |
-| [重启采集器、统计固定修订、刷新模拟界面](data.md#选择交接方式) | [`node dashboard.mjs`](examples/dashboard.mjs) | `ok` |
+| 绑定计数函数，TS 版还校验输入和结果 | [`node count.mjs`](examples/count.mjs) 或 [`node count.ts`](examples/count.ts) | `5` |
+| 缓存和动作共用额度，按依赖顺序关闭 | [`node lifecycle.mjs`](examples/lifecycle.mjs) | `5` |
+| 生产方退出后借用同一张表 | [`node table.ts`](examples/table.ts) | `8` |
+| 重启采集器、统计固定修订、刷新模拟界面 | [`node dashboard.mjs`](examples/dashboard.mjs) | `ok` |
 
 ## 选择执行环境
 
@@ -160,15 +158,15 @@ console.log(sum({ left: 2, right: 3 })); // 5
 
 ## 管理插件实例
 
-连接、事件源需要按依赖顺序启停时，用 [`createLifecycle`](lifecycle.md) 声明所有者和依赖。默认在同一环境内按绑定共享实例，首次申请时启动。每次申请都要独立创建的实例用 `scope: "use"`。
+多个使用方需要同一连接或事件源时，用 [`createLifecycle` 选择共享范围和关闭顺序](lifecycle.md)。只想按键复用调用结果，见[管理共享状态](assembly.md#管理共享状态)。
 
 ### 同时限制实例和动作
 
-常驻实例和动作争用同一资源时，把同一个[资源池](lifecycle.md#同时限制实例和动作)传给实例环境和动作环境。实例申报长期占用，动作只申报本次调用的增量。
+动作声明 `uses` 时，从根入口导入 `createRuntime`。只限制本环境的调用就传 `limits`；要把常驻实例的用量也计入上限，改传[共用的 `resources`](lifecycle.md#同时限制实例和动作)。两者不能同时传。
 
 ## 跨动作共享数据
 
-普通调用直接传值。同一进程中需要读写共享对象时，按消费方[授权和借用](data.md)。若采集和显示的更新频率不同，按一致性要求[选择快照或增量读取](data.md#选择交接方式)。
+普通调用直接传值。同一 JS 环境中需要读写共享对象时，按消费方[授权和借用](data.md)。若采集和显示的更新频率不同，按一致性要求[选择快照或增量读取](data.md#选择交接方式)。
 
 ## 本地事件和计时
 

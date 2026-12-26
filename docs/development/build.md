@@ -1,6 +1,6 @@
 # 构建与首装演练
 
-[文档导航](../document-navigation.md) · [源码准备](guide.md#从本仓运行) · [离线说明验收](guides.md#核对安装结果)
+[文档导航](../document-navigation.md) · [源码准备](setup.md#从本仓运行) · [离线说明验收](documentation.md#核对安装结果)
 
 从 JR 根目录运行。`bun run gate --scope distribution` 核对[组合绑定与循环](../../tests/distribution/build-composition.test.ts)、[声明与回调](../../tests/distribution/declarations.test.ts)、[发行索引与制品路径](../../tests/distribution/release.test.ts)。实际构建需要 PATH 中的 Bun，按下表选择场景；要验收指定制品或命令链接，再保留输出目录。
 
@@ -18,6 +18,25 @@
 | JR 发行候选 | 按[本机复验候选](releasing.md#本机复验候选)生成并[验收附件](../../tests/distribution/release-assets.integration.ts)，核对从 ZIP 和离线包安装、模拟受管升级和失败后保留旧版 |
 | 离线交付应用 | 按[目录安装专项](../testing/projects.md#从安装到查询)准备 pnpm 缓存，用同一份完整构建验证两处安装、现场覆盖和升级 |
 
+## 独立构建 Just Run
+
+要生成可直接试装的 ZIP 和离线包，见[本机复验候选](releasing.md#本机复验候选)。只需构建目录或本地发行源时，用下面的命令。
+
+[构建脚本](../../scripts/build.ts)用 Node 调用 [`@just-run/build/author`](../../plugins/build/author.ts) 的 `authorCommand`，固定传入 JR 根清单。
+从其他目录运行它仍构建 JR。`global-jr build` 则查找当前目录最近的项目。两者都优先执行目标项目显式声明的 `commands.build`。
+
+按[源码运行说明](setup.md#从本仓运行)准备依赖，用 `bun run build` 构建到默认的 `dist/`。要保留现有输出，改用新目录。第二步只在需要本地发行源时运行：
+
+```sh
+bun run build ./jr-out
+bun run just-run publish ./jr-out ./jr-feed
+```
+
+- 核对第一步返回的 `path` 与 `directory` 都指向输出目录，`entries.cli` 的两个命令[共用一个文件](../../plugins/build/standalone.md#示例jr-如何共用一个文件)。第二步返回发行源的 `name`、`version` 和 `manifest`。
+- 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独[运行 JR](../installation/start.md#运行-jr)并读取内嵌 Skill。Windows 示例见[验证两个命令链接](#验证两个命令链接)。
+- 需要完整发行版时，保留整个输出目录。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。
+- [可选项目](../../plugins/README.md#可选项目)按各自说明接入。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)单独打包。
+
 ## 准备临时制品
 
 在 JR 根目录新开 PowerShell 7.4+ 会话，确保没有同名函数或别名遮住后续链接。下列演练共用这个会话，只在临时 `JR_HOME` 安装。遇到错误先停止，确认失败步骤后再继续。
@@ -33,7 +52,9 @@ $entry = Join-Path $lab out/just-run.min.mjs
 node $entry check
 ```
 
-从 `check` 的 `readme` 打开笔记示例和清单说明，核对它们都在 `$lab/out` 中。若只移出单文件，把 `$entry` 改为移出后的文件路径，仍可用 `node $entry skill` 读内嵌原文，`check` 不再给出随版 README 路径。
+从 `check` 的 `readme` 打开笔记示例和清单说明，核对它们都在 `$lab/out` 中。
+
+若只移出单文件，把 `$entry` 改为移出后的文件路径，仍可用 `node $entry skill` 读内嵌原文，`check` 不再给出随版 README 路径。
 
 ## 验证两个命令链接
 
@@ -68,9 +89,12 @@ try {
 } finally { Pop-Location }
 ```
 
-先看 `Get-Command` 的两个路径是否都来自临时 `JR_HOME` 下的 `bin`。后两条命令应分别输出 `11` 和笔记项目的入口列表。创建链接时还没修改会话 PATH，`inPath: false` 并不表示创建失败。这只验证当前会话，不能证明[持久 PATH 与新终端继承](../installation/commands.md#选择路径配置)。
+先看 `Get-Command` 的两个路径是否都来自临时 `JR_HOME` 下的 `bin`。后两条命令应分别输出 `11` 和笔记项目的入口列表。
 
-只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。
+创建链接时还没修改会话 PATH，`inPath: false` 并不表示创建失败。这只验证当前会话，不能证明[持久 PATH 与新终端继承](../../plugins/install/commands.md#选择路径配置)。
+
+只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。
+要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。
 
 ## 保留第二轮制品
 

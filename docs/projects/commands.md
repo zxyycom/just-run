@@ -18,7 +18,7 @@ global-jr exec --in . --from book -- notes count "  Notes  "
 
 省略 `--in` 时，`global-jr exec` 选择[全局环境](../installation/start.md#调用全局工具)。指定的项目、别名或命令找不到时直接报错，不改查同名全局工具。
 
-要[试用另一版发行依赖](../installation/releases.md#临时试用)，在 `--from` 前加 `--in . --version 2.0.0`，版本不带别名前缀。
+要[试用另一版发行依赖](../../plugins/install/releases.md#临时试用)，在 `--from` 前加 `--in . --version 2.0.0`，版本不带别名前缀。
 
 ## 已有命令
 
@@ -40,7 +40,7 @@ jr greet hello
 
 ### YAML 命令的终端输出
 
-要把[组合请求](../plugins/binding.md#项目入口)当成命令，可在上例的 `exports.cli` 下、与 `greet` 同级加一行 `report: ./command.yaml`。在同一目录新建 `command.yaml`：
+要把[组合请求](../../plugins/actions/binding.md#项目入口)当成命令，可在上例的 `exports.cli` 下、与 `greet` 同级加一行 `report: ./command.yaml`。在同一目录新建 `command.yaml`：
 
 ```yaml
 run: {$input: {}}
@@ -106,7 +106,7 @@ jr docs peek count "Quick start"
 
 **选哪种引用？**
 
-- `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。从源码切到[插件包](../distribution/package.md#交付可组合的插件包)时保留这个挂载点。脚本或制品路径可以直接运行，但没有可挂载的树。
+- `book#cli/notes` 取 `exports.cli` 中名为 `notes` 的完整命令树，保留签名、选项和所有子命令。从源码切到[插件包](../../plugins/build/package.md#交付可组合的插件包)时保留这个挂载点。脚本或制品路径可以直接运行，但没有可挂载的树。
 - `book#/defs/titles` 按指针取依赖源码清单中的命令片段，不要求它单独导出。发行清单不提供源码定义，插件包转换时也可能已展开 `defs`。跨包复用请挂载公开命令树。
   用 `#/defs/` 时，别名避免以 `.json`、`.yaml` 或 `.yml` 结尾，否则会按[数据文件引用](manifest.md#复用声明)读取。
 - 引入整组命令时，在 `commands` 下写 `$merge: [book#cli, other#cli]`，两个别名都要在 `plugins` 声明。命令冲突会报错，可改为逐项挂载并重命名。例如要在同一棵树中保留两个同名子命令，可将它们分别放在 `peek` 和 `otherDocs` 两个分组下。

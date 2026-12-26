@@ -4,7 +4,7 @@
 
 ## 本机复验候选
 
-在隔离工作副本按[源码准备](guide.md#从本仓运行)对齐目标提交及递归子模块、恢复依赖。另备 `zip`、`unzip`、`tar` 和 `sha256sum`。从仓库根目录逐条执行，失败即停：
+在隔离工作副本按[源码准备](setup.md#从本仓运行)对齐目标提交及递归子模块、恢复依赖。另备 `zip`、`unzip`、`tar` 和 `sha256sum`。从仓库根目录逐条执行，失败即停：
 
 ```sh
 bun run release --check-version
@@ -25,8 +25,8 @@ bun run release ./candidate
 
 ## 准备正式提交
 
-1. 需要改版时，仅在获准的独占工作副本运行 `bun run release --set-version X.Y.Z`（换成目标版本）。按[发行请求](../../requests/release.yaml)核对根版本、同版 Settings 和各插件的 Settings 依赖。插件自身[单独定版](../distribution/versions.md)。
-2. 核准的提交须包含定版结果和非空的 `docs/releases/<版本>.md`。从干净检出[复验候选](#本机复验候选)，确认[随版说明](guides.md#准备随版资料)中的同版源码链接可访问。
+1. 需要改版时，仅在获准的独占工作副本运行 `bun run release --set-version X.Y.Z`（换成目标版本）。按[发行请求](../../requests/release.yaml)核对根版本、同版 Settings 和各插件的 Settings 依赖。插件自身[单独定版](../../plugins/build/versions.md)。
+2. 核准的提交须包含定版结果和非空的 `docs/releases/<版本>.md`，例如 [0.3.0 发行说明](../releases/0.3.0.md)。从干净检出[复验候选](#本机复验候选)，确认[随版说明](documentation.md#准备随版资料)中的同版源码链接可访问。
 
 ## 云端预演和发行
 

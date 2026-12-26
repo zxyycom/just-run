@@ -18,7 +18,7 @@
 
 ### Resulting Impacts
 
-Windows 维护可信来源、允许的验证动作和开发版目录。现有全局安装、服务状态、消费仓库的源码与锁文件保持原样。跨环境交接未提交改动另见[快照草案](../verify-uncommitted-snapshots/proposal.md)。[Issue 与 PR 协作](../../docs/development/guide.md#跨仓协作)、工作区迁移和正式发布不属于同步流程。
+Windows 维护可信来源、允许的验证动作和开发版目录。现有全局安装、服务状态、消费仓库的源码与锁文件保持原样。跨环境交接未提交改动另见[快照草案](../verify-uncommitted-snapshots/proposal.md)。[Issue 与 PR 协作](../../docs/development/setup.md#跨仓协作)、工作区迁移和正式发布不属于同步流程。
 
 ## Success Criteria
 
@@ -29,4 +29,4 @@ Windows 维护可信来源、允许的验证动作和开发版目录。现有全
 
 ## Affected Owners
 
-JR 维护[构建和验证入口](../../docs/development/guide.md)与[事件订阅](../../docs/service/attachments.md#订阅和上报)。Windows 侧验证项目维护来源、取件、版本选择和回执；WSL 工作区维护连接与运行权限；消费项目维护各自的验收动作。具体交接见[设计](design.md)。
+JR 维护[构建和验证入口](../../docs/development/setup.md)与[事件订阅](../../plugins/service/attachments.md#订阅和上报)。Windows 侧验证项目维护来源、取件、版本选择和回执；WSL 工作区维护连接与运行权限；消费项目维护各自的验收动作。具体交接见[设计](design.md)。

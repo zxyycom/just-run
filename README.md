@@ -92,9 +92,9 @@ exports:
 
 ## 使用已有工具
 
-- **找工具**：从[插件目录](plugins/README.md)按用途查找。用 `jr --help` 看当前命令，`global-jr deps` 查全局依赖，`global-jr show` 查全局[公开入口](docs/plugins/query.md)。
+- **找工具**：从[插件目录](plugins/README.md)按用途查找。用 `jr --help` 看当前命令，`global-jr deps` 查全局依赖，`global-jr show` 查全局[公开入口](plugins/manager/query.md)。
 - **全局使用**：`global-jr add ../tool` 添加受信的本地工具。用 `global-jr <命令名>` 调用。与管理命令重名时，[按依赖别名调用](docs/installation/start.md#调用全局工具)。
-- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --in .`，再[按别名调用](docs/installation/dependencies.md#直接使用源码和包)。其他来源见[安装与更新](docs/installation/start.md#安装项目)。
+- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --in .`，再[按别名调用](plugins/install/dependencies.md#直接使用源码和包)。其他来源见[安装与更新](docs/installation/start.md#安装项目)。
 - **设置默认值**：在使用方根目录用 `global-jr settings list --in .` 查设置标识，再按[插件设置](plugins/settings/README.md)查可填字段、生成模板和核对取值来源。
 - **交给助手**：运行 `global-jr skill`，取得与本版匹配的 [Just Run Skill](skills/just-run/SKILL.md)。
 
@@ -102,21 +102,21 @@ exports:
 
 | 想做什么 | 下一步 |
 | --- | --- |
-| 给函数或程序加一个入口 | [写项目清单](docs/projects/create.md) · [绑定动作](docs/plugins/binding.md) · [声明命令](docs/projects/commands.md) |
-| 组合已有动作 | [编写请求](docs/execution/requests.md) · [让调用方选择实现](docs/plugins/binding.md#回调参数) · [按场景试用](examples/README.md) |
-| 交付给别人 | [插件包](docs/distribution/package.md) · [独立命令](docs/distribution/build.md) · [离线安装包](docs/installation/directory.md) |
+| 给函数或程序加一个入口 | [写项目清单](docs/projects/create.md) · [绑定动作](plugins/actions/binding.md) · [声明命令](docs/projects/commands.md) |
+| 组合已有动作 | [编写请求](plugins/dsl/requests.md) · [让调用方选择实现](plugins/actions/binding.md#回调参数) · [按场景试用](examples/README.md) |
+| 交付给别人 | [插件包](plugins/build/package.md) · [独立命令](plugins/build/artifacts.md) · [离线安装包](plugins/delivery/directory.md) |
 
 ## 在程序中使用
 
 - **调用本地动作**：[Node 运行库](plugins/runtime/README.md)可以直接绑定函数，也可以[按声明调用动作](plugins/runtime/README.md#按声明调用动作)。本地执行无需全局 JR。
-- **连接已有服务**：按应用语言选择 [Node](plugins/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](docs/service/clients.md)。
+- **连接已有服务**：按应用语言选择 [Node](plugins/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](plugins/service/clients.md)。
 
 ## 在后台运行
 
-已有服务时，先[核对连接](docs/hosting/batches.md#准备与连接)，再[提交任务并按回执查结果](docs/hosting/batches.md#提交新批次)。想在本机试跑，按[计数示例](docs/hosting/batches.md#本机示例)启动临时服务。跨批次暂停、停止或重跑，见[按执行查询和控制](docs/hosting/executions.md)。
+已有服务时，先[核对连接](plugins/service/hosting/batches.md#准备与连接)，再[提交任务并按回执查结果](plugins/service/hosting/batches.md#提交新批次)。想在本机试跑，按[计数示例](plugins/service/hosting/batches.md#本机示例)启动临时服务。跨批次暂停、停止或重跑，见[按执行查询和控制](plugins/service/hosting/executions.md)。
 
-自己部署时，先[启动实例](docs/service/instances.md#第一次启动)，再[接入项目](docs/service/attachments.md)。按需设置[事件触发](docs/hosting/events.md)、[共享额度](docs/hosting/limits.md)和[队列顺序](docs/hosting/queue.md)。运维见[检查服务](docs/hosting/management.md)和[备份与恢复](docs/hosting/recovery.md)。
+自己部署时，先[启动实例](plugins/service/instances.md#第一次启动)，再[接入项目](plugins/service/attachments.md)。按需设置[事件触发](plugins/service/hosting/events.md)、[共享额度](plugins/service/hosting/limits.md)和[队列顺序](plugins/service/hosting/queue.md)。运维见[检查服务](plugins/service/hosting/management.md)和[备份与恢复](plugins/service/hosting/recovery.md)。
 
 ## 维护 JR
 
-[设计思路](docs/development/philosophy.md) · [开发与验证](docs/development/guide.md) · [提交 Issue 或 PR](docs/development/contributing.md) · [维护文档导航](docs/document-navigation.md)
+[设计思路](docs/development/philosophy.md) · [源码环境](docs/development/setup.md) · [测试验证](docs/testing/strategy.md) · [提交 Issue 或 PR](docs/development/contributing.md) · [文档导航](docs/document-navigation.md)

@@ -14,7 +14,7 @@ $env:JR_HOME = Join-Path $trial home
 $env:JR_INVOKED_AS = 'jr'
 ```
 
-以下两种入口**选一个**。要验证当前工作树，先[准备源码环境](guide.md#从本仓运行)，再构建到本次专用目录。改过 JR 后从头重跑，用新目录区分每次输出。
+以下两种入口**选一个**。要验证当前工作树，先[准备源码环境](setup.md#从本仓运行)，再构建到本次专用目录。改过 JR 后从头重跑，用新目录区分每次输出。
 
 ```powershell
 bun run build "$trial/out"

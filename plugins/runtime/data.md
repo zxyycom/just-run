@@ -1,12 +1,18 @@
 # 读写与借用数据
 
-先[安装 Node 包](README.md#调用本地函数)。从包根导入 `createRuntime`，从 `@just-run/runtime/data` 导入 `createMemoryData`，按消费方授权：
+在 [table.ts](examples/table.ts) 中，[实例环境](lifecycle.md#申请与释放实例)持有数据提供方。采集器退出时只关闭自己的动作环境和绑定，统计方仍能借用同一张表。
+
+直接使用同版源码时，`/data` 和 `/handoff` 的内存读写、传值和借用只需必装依赖。订阅内存数据变化或用它做增量交接时，Runtime 还要能导入 `@just-run/events`。
+
+## 按消费方授权
+
+先[安装 Node 包](README.md#调用本地函数)。从包根导入 `createRuntime`，从 `@just-run/runtime/data` 导入 `createMemoryData`。
 
 1. 用 `const store = createMemoryData()` 管理一个 JSON 值。可传 `{ schema, onError }` 校验内容、处理通知错误。
 2. 为每个消费方单独绑定所需操作。例如用 `const binding = store.bind(["read"])` 创建只读绑定。
 3. 用 `const jr = createRuntime({ plugins: binding.plugins })` 提供动作，所有者保留能再次授权的 `store`。
 
-下表的 `version` 只含 `{ object, revision }`，`ref` 另有标识本次借用的 `lease`。按 [table.ts](examples/table.ts) 用 `jr.call(动作名, 输入)` 调用：
+用 `jr.call(动作名, 输入)` 调用已绑定的操作。下表的 `version` 只含 `{ object, revision }`，`ref` 另有标识本次借用的 `lease`。
 
 | 动作 | 输入 | 内存提供方的成功结果 |
 | --- | --- | --- |
@@ -19,9 +25,15 @@
 | `acquire` | `{}` 或 `version` | 返回当前版本的 `ref`。指定版本须与当前一致，否则抛错 |
 | `release` | 完整 `ref` | 在原绑定释放成功返回 `true`；重复或跨绑定释放返回 `false` |
 
-**并发写入**：`write`、`update`、`dispose` 在提交时核对版本。没有当前对象时抛错；版本不匹配时返回 `{ status: "conflict", current }`。先确认对象，再按业务需要重读、重算。限流不能替代版本检查。校验失败不发布；发布后取消等待不会撤销写入。
+## 更新与释放数据
 
-**借用与释放**：成对绑定 `acquire`、`release`。用 `binding.view(ref).get("rows", 0)` 连续读标量，写入或销毁后仍读原修订。用 `finally` 释放每份借用。释放、关闭绑定或关闭提供方都会使相应视图失效。内存引用不能跨绑定或重启使用。
+**并发写入**：`write`、`update`、`dispose` 在提交时核对版本。没有当前对象时抛错；版本不匹配时返回 `{ status: "conflict", current }`。先确认对象，再按业务需要重读、重算。
+
+限流不能替代版本检查。校验失败不发布；发布后取消等待不会撤销写入。
+
+**借用与释放**：成对绑定 `acquire`、`release`。同一 JS 环境中，用 `binding.view(ref).get("rows", 0)` 连续读标量，写入或销毁后仍读原修订。
+
+每份借用都要单独取得，在 `finally` 中释放，不要用[共享键](assembly.md#管理共享状态)合并。释放、关闭绑定或关闭提供方都会使相应视图失效。内存引用不能跨绑定或重启使用。
 
 **订阅与关闭**：有 `read` 权限时，`binding.subscribe(listener)` 返回退订函数。通知为版本对（`update` 另带 `patch`），销毁时为 `null`；缺报时以重新读取的快照为准。
 

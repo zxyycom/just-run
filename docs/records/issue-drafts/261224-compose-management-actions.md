@@ -20,6 +20,6 @@
 
 构建和项目管理动作直接返回业务结果，调用失败抛错；[CLI](../../../plugins/cli/README.md#调用目标与输出)负责显示和退出状态。原样转发命令仍可返回终端结果。[组合测试](../../../tests/installation/management-actions.test.ts)从调用方区分两种情况：正常返回 `{exitCode: 1}` 可以继续，管理动作抛错则停止。
 
-保留常用命令作为预设，参数和返回值以各自的公开契约为准。[公开动作](../decisions/261217-describe-projects-through-manifests.md)让脚本能复用管理功能，不代替写入授权。全局启用、[链接和路径设置](../../installation/commands.md#管理独立命令)分别选择，路径默认预览。
+保留常用命令作为预设，参数和返回值以各自的公开契约为准。[公开动作](../decisions/261217-describe-projects-through-manifests.md)让脚本能复用管理功能，不代替写入授权。全局启用、[链接和路径设置](../../../plugins/install/commands.md#管理独立命令)分别选择，路径默认预览。
 
-[安装版联验](../../../tests/distribution/tool-actions.integration.ts)把[构建](../../distribution/build.md#在请求中选择构建目标)返回的制品路径交给[接入与查询](../../installation/start.md#在请求中组合管理动作)，分别核对制包失败时没有接入、接入失败时没有查询。
+[安装版联验](../../../tests/distribution/tool-actions.integration.ts)把[构建](../../../plugins/build/artifacts.md#在请求中选择构建目标)返回的制品路径交给[接入与查询](../../installation/start.md#在请求中组合管理动作)，分别核对制包失败时没有接入、接入失败时没有查询。

@@ -1,7 +1,19 @@
 # 查询项目声明
 
-在使用方的 `plugins` 中绑定本目录的 `jr.yaml`，例如取名 `query`。
-动作以目标清单的绝对路径为输入。只有依赖别名或要切换版本时，先用[项目查询](../../docs/plugins/query.md)选定来源。
+已知 `jr.yaml` 的绝对路径时，用本插件查[清单](../../docs/projects/manifest.md)中的公开入口、文档和引用。只有依赖别名或要切换版本时，先用[项目查询](../manager/query.md)选定来源。
+
+## 选择源码入口
+
+只读动作时，用 `@just-run/declarations/manifest` 的 `readActions(file)`。在同版源码中按下列用途补齐可选依赖，确保 Declarations 自己能解析它们：
+
+- `describe` 列出公开入口时会加载 `/discovery`，需要 `@just-run/cli`。
+- 校验设置声明需要 `@just-run/settings/schema`。从类型声明生成契约需要 TypeScript。
+
+使用完整发行版的[随版动作](../README.md#组合随版工具动作)时，直接按交付目录绑定即可。
+
+## 从项目概况查到一次调用的输入
+
+在使用方的 `plugins` 中把本目录的 `jr.yaml` 绑定为 `query`。把下例的 `file` 换成目标清单的绝对路径，保存为 `describe.yaml`，在使用方目录运行 `global-jr run describe.yaml`：
 
 ```yaml
 run:
@@ -9,16 +21,16 @@ run:
     file: /work/reader/jr.yaml
 ```
 
-- **声明引用**：调用 [`references`](#引用查询的范围) 查看清单实际使用了哪些本地文件或包。
-- **项目概况**：`describe` 返回项目身份、默认入口、公开入口摘要 `entries` 和阅读入口 `documentation`。
-- **入口详情**：`entry` 接收 `file` 和公开名称 `name`。用 `kind: action` 或 `kind: cli` 区分同名入口；命令子路径 `path` 用字符串数组。多个匹配项返回数组。
-- **批量定位文档**：`documentation` 接收清单路径数组 `files`，按输入顺序返回阅读入口，不展开命令树。缺少说明不影响其他项目；读取清单失败则请求失败。
+1. 从首项的 `result` 读取项目身份、默认入口、公开入口摘要 `entries` 和[阅读入口](#阅读入口) `documentation`。要查用到哪些本地文件或包，改调 [`references`](#引用查询的范围)。
+2. 从 `entries` 选一个 `name`，把 `$query.describe` 换成 `$query.entry`，在 `file` 旁加上 `name`。
+   用 `kind: action` 或 `kind: cli` 区分同名入口；多个匹配项返回数组。查[命令树](../../docs/projects/commands.md#组合已有命令)的子命令时，另传字符串数组 `path`。
+3. 再次运行，检查返回的[调用样本](../../docs/projects/manifest.md#编写入口示例)和[动作字段](../actions/contracts.md#动作字段)。例如查本插件自己的清单，指定 `name: describe` 和 `kind: action`，会看到 `readOnly: true`，输入要求提供 `file`。
 
 `entries` 和 `entry` 只看目标项目显式公开的命令和动作。只有 `plugins` 的项目返回空列表；要查依赖的入口，传提供方的清单路径和原公开名。
 
-若只想定位 README，用 `documentation`。命令签名写错会影响命令查询，不妨碍读取同一项目的文档入口。
-
 ## 阅读入口
+
+只想定位 README 时，给 `documentation` 传清单绝对路径数组 `files`。结果按输入顺序排列，不展开命令树，命令签名写错也不妨碍定位。缺少说明不影响其他项目；读取清单失败则请求失败。
 
 源码项目以清单同目录的 `README.md` 为入口。构建和打包按实际资源来源记录它在交付目录中的位置。查询只读声明和已交付的资料，不执行业务模块、设置请求或资源生成器。
 

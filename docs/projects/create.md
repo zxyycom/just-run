@@ -38,14 +38,14 @@ global-jr run count.yaml
 jr notes count "  Notes  "
 ```
 
-预览首项的 `input.text` 仍是 `"  Notes  "`。运行请求得到 `[{"id":"default","result":5}]`，命令直接打印 `5`。两次都由函数去掉空白。要限制输入或结果类型，给函数加上[动作声明](../plugins/binding.md#模块与声明)。
+预览首项的 `input.text` 仍是 `"  Notes  "`。运行请求得到 `[{"id":"default","result":5}]`，命令直接打印 `5`。两次都由函数去掉空白。要限制输入或结果类型，给函数加上[动作声明](../../plugins/actions/binding.md#模块与声明)。
 
 只需动作时可以省去 `cli`。只需命令时可以把 `call` 改成 `./text.mjs#count`，直接调用函数，省去 `actions`。已有脚本想保留自己的参数时，见[配置项目命令](commands.md)。其他字段按用途查[清单字段](manifest.md)。
 
 ### 路径与可见性
 
 `jr` 默认从工作目录向上找最近的 `jr.yaml`。模块、请求、Schema 和本地依赖的相对路径以声明它们的文件为准。命令行给出的请求文件名相对工作目录，`preview` 和 `run` 指定 [`--in`](../execution/overview.md#从目录找到入口) 只改变动作来源。
-清单使用 [YAML 文件格式](../execution/requests.md#文件格式)。
+清单使用 [YAML 文件格式](../../plugins/dsl/requests.md#文件格式)。
 
 在 `plugins` 下，`.yaml` 或 `.yml` 路径指向依赖项目的清单；在 `exports.cli` 或 `exports.actions` 下，它指向要执行的组合请求。
 
@@ -76,7 +76,7 @@ global-jr inspect examples/command-tree/jr.yaml
 
 ## 查公开入口
 
-进入[完整笔记项目](../../examples/command-tree/jr.yaml)的副本 `examples/command-tree/`。先用 `show` 找名称，再按[种类、依赖别名或命令路径](../plugins/query.md#读取查询结果)查详情。查询只读声明，不执行示例。
+进入[完整笔记项目](../../examples/command-tree/jr.yaml)的副本 `examples/command-tree/`。先用 `show` 找名称，再按[种类、依赖别名或命令路径](../../plugins/manager/query.md#读取查询结果)查详情。查询只读声明，不执行示例。
 
 ```sh
 global-jr show --in .
@@ -110,7 +110,7 @@ global-jr preview title.yaml
 global-jr run title.yaml
 ```
 
-预览首项的 `input.via` 是 `{"$upper":{}}`。空对象是[回调占位](../plugins/binding.md#回调参数)；运行时 `transform` 把去掉首尾空白的字符串交给 `upper`，得到 `"QUICK START"`。只把 `$upper` 换成 `$bracket`，再预览并运行，结果变为 `"(Quick start)"`。
+预览首项的 `input.via` 是 `{"$upper":{}}`。空对象是[回调占位](../../plugins/actions/binding.md#回调参数)；运行时 `transform` 把去掉首尾空白的字符串交给 `upper`，得到 `"QUICK START"`。只把 `$upper` 换成 `$bracket`，再预览并运行，结果变为 `"(Quick start)"`。
 
 ## 本地项目
 
@@ -154,7 +154,7 @@ run: {$book.transform: {text: " Quick start ", via: {$book.bracket: {}}}}
 
 ## 包依赖与默认动作
 
-在 `plugins` 下绑定使用方的[直接包依赖](../installation/dependencies.md#直接使用源码和包)，例如 `lib: {package: stamp}` 或 `lib: {package: '@team/stamp'}`。版本约束放在使用方的 `package.json`。
+在 `plugins` 下绑定使用方的[直接包依赖](../../plugins/install/dependencies.md#直接使用源码和包)，例如 `lib: {package: stamp}` 或 `lib: {package: '@team/stamp'}`。版本约束放在使用方的 `package.json`。
 
 JR 读取包根的 `jr.yaml`，不经 Node 的 `main` 或 `exports`。例如提供方公开了 `echo`：
 
@@ -167,7 +167,7 @@ JR 读取包根的 `jr.yaml`，不经 Node 的 `main` 或 `exports`。例如提�
 
 只想临时试模块时，给本地 `preview` 或 `run` 传 `--config`，用指定配置替代项目查找。本地配置只含非空的 `plugins` 模块映射和可选的 `limits`。
 
-此时不能同时用 `--in`、`--global`、`--version` 或 `--submit`。`batch submit --config` 指定的是[服务配置](../hosting/batches.md#准备与连接)。
+此时不能同时用 `--in`、`--global`、`--version` 或 `--submit`。`batch submit --config` 指定的是[服务配置](../../plugins/service/hosting/batches.md#准备与连接)。
 
 回到含 `examples/` 的[工作目录](../../examples/README.md)，按原布局准备 [`examples/local.yaml`](../../examples/local.yaml) 和 `examples/plugins/`，确认模块受信后试跑：
 

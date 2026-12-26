@@ -1,8 +1,8 @@
 # 安装与更新
 
-首次使用先[运行 JR](#运行-jr)，无需改 PATH。要在新终端直接使用两个命令，见[全局启用与命令链接](commands.md#构建并安装-jr)。
+首次使用先[运行 JR](#运行-jr)，无需改 PATH。要在新终端直接使用两个命令，见[全局启用与命令链接](../../plugins/install/commands.md#构建并安装-jr)。要将 JR 或应用装到指定目录，见[目录安装与升级](../../plugins/delivery/directory.md)。
 
-已有 JR 时，按[安装项目](#安装项目)恢复依赖或接入工具。要部署应用或升级已有安装目录，见[目录安装与升级](directory.md)。
+已有 JR 时，先[选择操作范围](#选择操作范围)，再[安装项目](#安装项目)或[在请求中接入并查询工具](#在请求中组合管理动作)。
 
 ## 运行 jr
 
@@ -10,7 +10,7 @@
 
 - **安装包**：按 [README 首装步骤](../../README.md#第一次运行)核验附件、安装并试跑。留在安装目录，按下节[定义会话函数](#临时使用两个命令)。
 - **只有 `just-run.min.mjs`**：准备 Node.js 24.18+，用受信来源的同版 `SHA256SUMS.txt` 核对 SHA-256。在项目外的新目录放入文件，按下节定义函数，再按 `global-jr skill` 的示例试跑。
-- **源码仓库**：按[开发指南](../development/guide.md#从本仓运行)准备依赖和源码入口。
+- **源码仓库**：按[源码准备](../development/setup.md#从本仓运行)准备依赖和源码入口。
 - **已有命令链接**：两个入口都可用时，直接[检查运行环境](#检查运行环境)。只有 `global-jr` 时用 `global-jr check`；只有 `jr` 时在项目外用 `jr check`。到 `entry` 所在目录定义缺少的函数。
 
 同一文件可启动两个入口。直接用 Node 运行时，`JR_INVOKED_AS` 未设置则默认选 `jr`：
@@ -22,7 +22,7 @@
 
 ### 临时使用两个命令
 
-在含 `just-run.min.mjs` 的目录按终端选一段粘贴。源码入口按[开发指南](../development/guide.md#从本仓运行)替换第一行的文件名。若已有同名函数或别名，另开干净会话。函数记住入口的绝对路径，切换项目后仍以新目录为工作目录。关闭会话即撤销。
+在含 `just-run.min.mjs` 的目录按终端选一段粘贴。源码入口按[源码准备](../development/setup.md#从本仓运行)替换第一行的文件名。若已有同名函数或别名，另开干净会话。函数记住入口的绝对路径，切换项目后仍以新目录为工作目录。关闭会话即撤销。
 
 **Bash**：
 
@@ -69,7 +69,7 @@ jr --help
 
 | 要做什么 | 指定目录 | 省略目录时 |
 | --- | --- | --- |
-| [查直接依赖和公开入口](../plugins/query.md) | `deps --in .`、`show --in .` | 查全局环境 |
+| [查直接依赖和公开入口](../../plugins/manager/query.md) | `deps --in .`、`show --in .` | 查全局环境 |
 | [运行依赖的命令](../projects/commands.md#调用直接依赖的命令) | `exec --in . --from book -- notes count Hello` | 从全局直接依赖中找 `book` |
 | [看展开的清单](../projects/create.md#读取展开后的清单) | `inspect --in .`，也可改传文件名 | 未传文件时从工作目录向上找最近的 `jr.yaml` |
 | [执行或预览请求](../execution/overview.md#从目录找到入口) | `run --in . count.yaml`，预览换成 `preview` | 用最近清单的动作；查全局动作要显式加 `--global` |
@@ -80,9 +80,9 @@ jr --help
 
 入口配有 README 和 Skill 文件时，`global-jr check` 的 `readme` 给出本机 [README](../../README.md) 的绝对路径。
 
-- **完整安装或源码**：从 README 打开[项目清单](../projects/create.md)、[请求语法](../execution/requests.md)和[示例](../../examples/README.md)。标有“联网”的链接指向源码仓库。改写或构建示例前，连同依赖复制到自己的工作目录，保留相对路径。
+- **完整安装或源码**：从 README 打开[项目清单](../projects/create.md)、[请求语法](../../plugins/dsl/requests.md)和[示例](../../examples/README.md)。标有“联网”的链接指向源码仓库。改写或构建示例前，连同依赖复制到自己的工作目录，保留相对路径。
 - **只有单文件**：通常没有 `readme`。笔记项目等随附示例需要[完整安装](../../README.md#第一次运行)。
-- **查工具自带资料**：用 `global-jr deps <别名>` 查 `directory`，项目依赖加 `--in .`。仅预取时按 `install` 返回的 `manifests` 找清单。到清单旁查 README 和示例。
+- **查工具自带资料**：用 `global-jr deps <别名>` 查[阅读入口](../../plugins/manager/query.md#读取查询结果)，项目依赖加 `--in .`。仅预取时按 `install` 返回的 `manifests` 找清单。
 
 ## 获取随版 Skill
 
@@ -92,32 +92,21 @@ jr --help
 
 ## 安装项目
 
-先决定把工具装给谁。以下命令都用 `global-jr`，即使在项目内也要明确指定项目：
+在[使用方](../../plugins/install/dependencies.md#选择使用方)根目录按目的选一条。`--in .` 指定当前项目，省略它就管理全局环境。
 
-- **当前项目**：在根目录加 `--in .`，JR 不向上查找。命令参数中的相对路径从工作目录解析。新建纯 JR 项目时，在空目录的 `jr.yaml` 写 `plugins: {}`。
-- **全局环境**：省略 `--in`，管理 `JR_HOME` 下的项目。切换全局 JR 版本前，为该目录下的[具名实例](../service/instances.md)逐一[核对状态兼容性](../hosting/recovery.md#升级和回退)。
+- **已有声明**：用 [`global-jr install --in .` 恢复依赖](../../plugins/install/dependencies.md#恢复已有依赖)。注意 `global-jr install .` 会[构建并在本机发布](../../plugins/install/releases.md#从作者目录安装)。
+- **本地源码或包**：用 [`global-jr add ../tool --in .` 接入工具](../../plugins/install/dependencies.md#直接使用源码和包)。有 `package.json` 的目录和包由 pnpm 管理。
+- **JR 发行版**：[按名称](../../plugins/install/releases.md#按名称安装)用 `global-jr use stamp --source local --in .`，或[按清单](../../plugins/install/releases.md#指定发行清单)用 `global-jr use ./feed/jr.yaml --in .`。只下载不启用，改用[预取](../../plugins/install/releases.md#预取发行版)。
 
-项目只有 `package.json` 时可直接用 `add`、`install`、`update`、`remove`；`use`、`deps`、`show` 和 `exec` 按目录查找时需要 `jr.yaml`。
-
-**恢复已有项目**：在项目根运行 [`global-jr install --in .`](dependencies.md#恢复已有依赖)。要保持锁不变，加 `--frozen-lockfile`。注意 `global-jr install .` 把当前目录当作[作者目录](releases.md#从作者目录安装)，会执行构建和本机发布。
-
-**添加工具**：在使用方项目根按来源选一条。
-
-- [本地源码](dependencies.md#直接使用源码和包)：`global-jr add ../tool --in .`。纯 JR 项目直接引用原目录；有 `package.json` 的目录交给 pnpm。
-- [插件包](../distribution/package.md#交付可组合的插件包)或 Node 包：`global-jr add ./tool.tgz --in .` 或 `global-jr add stamp@1.2.0 --in .`。pnpm 更新包声明和锁；包有 JR 清单时同时接入工具。
-- [JR 发行版](releases.md#按名称安装)：`global-jr use stamp --source local --in .` 或 `global-jr use ./feed/jr.yaml --in .`。写入声明和锁，自动补齐制品。只下载见[预取](releases.md#预取发行版)。
-
-**核对结果**：有 `file` 时检查它是否指向使用方清单。按[返回字段](#在请求中组合管理动作)区分源码、包和发行版。接入 JR 工具后，再查实际绑定：
+接入 JR 工具后，[核对安装结果](../../plugins/install/dependencies.md#核对安装结果)，再查实际绑定：
 
 ```sh
 global-jr deps --in .
 ```
 
-若列表中的别名为 `stamp`，用 `global-jr deps stamp --in .` 核对[实际目录和入口](../plugins/query.md#读取查询结果)。全局接入时，两次查询都去掉 `--in .`。要直接输入工具名，再[部署短命令](commands.md#管理独立命令)。
+用查到的别名[运行依赖的命令](../projects/commands.md#调用直接依赖的命令)或[调用原动作](../../plugins/manager/query.md#查找并调用原动作)，都不需要把依赖公开给下游。全局接入时去掉 `--in .`，可按需[部署短命令](../../plugins/install/commands.md#管理独立命令)。
 
-**在本项目使用**：用 `global-jr exec --in . --from <别名> -- <命令名> [参数...]` [运行直接依赖的命令](../projects/commands.md#调用直接依赖的命令)。请求中写 `$别名.动作名`。这两种用法都不需要把依赖公开给下游。
-
-**更新或移除**：按别名[更新一个依赖](releases.md#安装与选版)用 `global-jr update stamp --in .`，省略别名会更新全部依赖（含 pnpm 包）。[移除依赖](dependencies.md#移除依赖与处理失败)用 `global-jr remove stamp --in .`。
+**更新或移除**：按别名[更新一个依赖](../../plugins/install/releases.md#持久切换)用 `global-jr update stamp --in .`，省略别名会更新全部依赖（含 pnpm 包）。[移除依赖](../../plugins/install/dependencies.md#移除依赖与处理失败)前先核对仍在引用它的命令和请求。
 
 ## 调用全局工具
 
@@ -129,56 +118,32 @@ global-jr deps --in .
 
 ## 托管动作换版
 
-本机安装、更新或临时选版不切换已部署的绑定。按[管理说明](../hosting/management.md#检查目标服务)核对授权和目标实例。
+本机安装、更新或临时选版不切换已部署的绑定。按[管理说明](../../plugins/service/hosting/management.md#检查目标服务)核对授权和目标实例。
 只查已运行的实例用 `global-jr service manage --instance studio inspect --connect-only`，将 `studio` 换成实际配置名，按结果选择换版方式：
 
-- **`plugins` 配置绑定**：通过 `init.plugins` 或 `catalog` 指定的动作，由管理员用 [`register` 切换新提交的绑定](../hosting/management.md#切换新提交的绑定)。
-- **`attachments` 动态接入**：沿用原清单、依赖别名和接入名，[重新预览并核准修订](../service/attachments.md#选择实现与换版)，再用 `attach` 启用。已授权 `dev: true` 的源码重载范围见[接入说明](../service/attachments.md#预览并启用)。
+- **`plugins` 配置绑定**：通过 `init.plugins` 或 `catalog` 指定的动作，由管理员用 [`register` 切换新提交的绑定](../../plugins/service/hosting/management.md#切换新提交的绑定)。
+- **`attachments` 动态接入**：沿用原清单、依赖别名和接入名，[重新预览并核准修订](../../plugins/service/attachments.md#选择实现与换版)，再用 `attach` 启用。已授权 `dev: true` 的源码重载范围见[接入说明](../../plugins/service/attachments.md#预览并启用)。
 
-切换后再查实际绑定和修订。在途任务和已登记待办沿用原绑定，保留[恢复所需的旧版文件](../hosting/recovery.md#保存和恢复)。
+切换后再查实际绑定和修订。在途任务和已登记待办沿用原绑定，保留[恢复所需的旧版文件](../../plugins/service/hosting/recovery.md#保存和恢复)。
 
 ## 在请求中组合管理动作
 
-将[随版管理动作](../../plugins/README.md#组合随版工具动作)绑定为 `manage`。以下示例的 `.` 指运行请求时的工作目录。动作直接返回业务值，`global-jr run` 把它放在对应项的 `result` 中。参数不合法或操作失败时抛错。
+以下示例让一个工具项目给另一个项目接入[笔记源码](../../examples/command-tree/jr.yaml)，再按实际别名查询。先在工具项目的 `jr.yaml` 中将[随版管理动作](../../plugins/README.md#组合随版工具动作)绑定为 `manage`。
 
 ### 指定写入目标
 
-`install`、`add`、`use`、`update`、`remove` 必须显式指定目标：`in: <使用方目录>` 或 `global: true`，二选一。
+在工具项目旁准备两个目录，相对路径从运行请求的工作目录解析：
 
-不能用 `global: false` 代替目录，也不能让 `in` 指向全局目录。未获全局写入授权时不要传 `global: true`。
+- `in: ../app` 是要写入的使用方。在空的 `../app` 中新建 `jr.yaml`，写入 `plugins: {}`。
+- `target: ../notebook` 是要接入的工具。将整个笔记示例目录复制为 `../notebook`。
 
-| 动作 | 本地输入示例 | 效果 |
-| --- | --- | --- |
-| `$manage.install` | `{in: ., frozenLockfile: true}` | 按已有锁恢复；`frozenLockfile` 只用于不带 `target` 的恢复 |
-| `$manage.install` | `{in: ., target: stamp, source: local}` | [预取发行版](releases.md#预取发行版)，返回 `name`、`version`、`manifests`。包别名和作者目录的效果不同 |
-| `$manage.add` | `{in: ., target: ../notebook}` | 接入受信目录或包 |
-| `$manage.use` | `{in: ., target: stamp, source: local}` | 启用发行依赖并写锁 |
-| `$manage.update` | `{in: ., target: stamp}` | 按约束更新；`latest: true` 允许越界，省略 `target` 更新全部 |
-| `$manage.remove` | `{in: ., target: stamp}` | 移除绑定，不删除原作者目录 |
-
-返回字段按操作提供，并非每次都有全部字段：
-
-- `file`、`lock` 是使用方清单和 JR 锁路径。`manifests` 是本次准备的发行版清单路径数组，纯源码操作可为 `[]`。
-- `tools` 中每项给出 `alias`、`source`、`version`、`commands`、`actions`。接入源码后从这里取别名。普通 Node 库没有 JR 入口，只看 `packages`。
-- `releases` 报告 JR 发行依赖的 `alias` 和 `source`，`packages` 按包名 `name` 报告。版本看 `previousVersion` 和 `version`，新增可无前者，移除可无后者。
-
-[短命令和 PATH](commands.md#管理独立命令)另用 `link`、`unlink`、`setup` 管理，不接受 `in`。
+[依赖写动作](../../plugins/manager/README.md#指定写入目标)不能省略使用方。全局写入须另获授权，用 `global: true` 替代 `in`。
 
 ### 读取声明
 
-查询时显式沿用写入目标。以下动作可放入只读槽位，用 `ctx.get` 取结果：
-
-| 动作 | 输入示例 | 返回值 |
-| --- | --- | --- |
-| `$manage.deps` | `{in: ., alias: book}` | 直接依赖的来源、版本、目录和入口；省略 `alias` 返回列表 |
-| `$manage.show` | `{in: ., from: book, name: count, kind: action}` | 这里是 `book.count` 的契约；省略 `name` 返回摘要列表，省略 `from` 查本层公开入口 |
-| `$manage.inspect` | `{in: .}` 或 `{file: ../app/jr.yaml}` | 展开后的清单；`file` 不能与 `in` 或 `global` 并用 |
-
-`deps` 和 `show` 可用 `source` 改查发行源，`show` 可用 `artifact` 查独立命令；这两种来源都不能和 `in`、`global` 并用。HTTPS 源会联网。`path`、`version` 及同名多项结果见[查询规则](../plugins/query.md#选择查询范围)。
+从 `add` 的[返回结果](../../plugins/install/dependencies.md#核对安装结果)取 `tools[0].alias`，交给 [`deps` 的 `alias`](../../plugins/manager/README.md#在请求中查询依赖)。两步用同一个 `in`，否则查到的可能是另一个项目。若改用 `use` 启用发行版，从 `releases` 取别名，`manifests` 给出本机清单路径。
 
 ### 接入后按别名查询
-
-下例接入[笔记源码](../../examples/command-tree/jr.yaml)后按别名查询。把整个示例复制到工具项目旁的 `../notebook`，在空的 `../app` 中新建 `jr.yaml`，写入 `plugins: {}`。
 
 在工具项目的 `plugins` 下保留 `manage`，按同级缩进加入：
 
@@ -210,4 +175,4 @@ run:
     lookup: {$manage.deps: {}}
 ```
 
-要在流程中先制包，按[回调参数](../plugins/binding.md#回调参数)调用[构建动作](../distribution/build.md#在请求中选择构建目标)，把返回的 `path` 传给 `add` 的 `target`。
+要在流程中先制包，按[回调参数](../../plugins/actions/binding.md#回调参数)调用[构建动作](../../plugins/build/artifacts.md#在请求中选择构建目标)，把返回的 `path` 传给 `add` 的 `target`。

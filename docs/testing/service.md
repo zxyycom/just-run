@@ -1,6 +1,6 @@
 # 验证托管服务
 
-[文档导航](../document-navigation.md) · [复跑入口](../development/guide.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
+[文档导航](../document-navigation.md) · [复跑入口](strategy.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
 
 从 JR 根目录运行，使用独占临时目录。先用[进程内测试](#选择源码检查)定位宿主行为。验证 CLI、实例或跨进程通信时准备回环端口；验收构建结果时[传入制品](#用制品复跑)。
 
@@ -22,10 +22,10 @@
 运行 [`node tests/service/service.integration.ts`](../../tests/service/service.integration.ts) 对照 CLI 和服务回执：
 
 - **连接与提交**：端口冲突、只连接、并发按需启动、同号冲突、暂停恢复与切版。
-- [按执行号控制](../hosting/executions.md)：多选暂停后单项恢复，按原操作号能查到两项当前状态；缺少 `executionControl: 1` 时不发控制请求。
-- [改序和激活](../hosting/queue.md)：对照 `--held` 和 `submitHeld`，核对 `queueVersion: 2`、普通用户改序或激活报 403、重用旧修订报 409。重启后 `resume` 不放行，按原身份激活并重放只执行一次。
+- [按执行号控制](../../plugins/service/hosting/executions.md)：多选暂停后单项恢复，按原操作号能查到两项当前状态；缺少 `executionControl: 1` 时不发控制请求。
+- [改序和激活](../../plugins/service/hosting/queue.md)：对照 `--held` 和 `submitHeld`，核对 `queueVersion: 2`、普通用户改序或激活报 403、重用旧修订报 409。重启后 `resume` 不放行，按原身份激活并重放只执行一次。
 
-激活时还要改序和暂停旧项，按[两批计数示例](../hosting/queue.md#试跑改序和等待)手动核对两批回执和队列。进程内占用、重启与回接见[插队场景](scheduling.md#验证插队与回接)。
+激活时还要改序和暂停旧项，按[两批计数示例](../../plugins/service/hosting/queue.md#试跑改序和等待)手动核对两批回执和队列。进程内占用、重启与回接见[插队场景](scheduling.md#验证插队与回接)。
 
 运行 [`node tests/service/service-client.integration.ts`](../../tests/service/service-client.integration.ts) 从两个使用方查原单，区分中止等待、取消与受理不明。其他语言见[客户端验证](runtime.md#跨语言续查)。
 
@@ -49,11 +49,11 @@
 
 ## 区分两条恢复路径
 
-- [配置绑定](../hosting/management.md#切换新提交的绑定)：[`node --test tests/hosting/project-host.test.ts`](../../tests/hosting/project-host.test.ts) 自建两版测试动作。
+- [配置绑定](../../plugins/service/hosting/management.md#切换新提交的绑定)：[`node --test tests/hosting/project-host.test.ts`](../../tests/hosting/project-host.test.ts) 自建两版测试动作。
   - 更新锁后，`job` 仍使用 `1.0.0`；管理员按 `catalog.next` 注册后，新提交切到 `2.0.0`。
   - 重启时旧件缺失或摘要不符，旧版显示 `available: false`，中断项为 `unconfirmed`。
   - 补齐原件再重启，核对批次 `old` 中的动作只启动一次、按 `job-1` 接续一次。
-- [动态接入](../hosting/recovery.md#保存和恢复)：[`node --test tests/hosting/attachment-archive.test.ts`](../../tests/hosting/attachment-archive.test.ts) 移开安装目录后仍能用受信归档接续。反向核对：归档缺件或同路径变更时，即使安装目录可用，也不能加载替代实现。
+- [动态接入](../../plugins/service/hosting/recovery.md#保存和恢复)：[`node --test tests/hosting/attachment-archive.test.ts`](../../tests/hosting/attachment-archive.test.ts) 移开安装目录后仍能用受信归档接续。反向核对：归档缺件或同路径变更时，即使安装目录可用，也不能加载替代实现。
 
 ## 用制品复跑
 
@@ -82,5 +82,5 @@ node tests/distribution/delivery.integration.ts $second
 node tests/distribution/service-delivery.integration.ts $second
 ```
 
-- [托管交付](../../tests/distribution/delivery.integration.ts)用构建目录里的 `just-run.min.mjs` 启动回环服务，核对附件授权和补传、中断后按原单接续而不重发、[按摘要取件](../hosting/files.md#按摘要取件)的内容与原件一致。
+- [托管交付](../../tests/distribution/delivery.integration.ts)用构建目录里的 `just-run.min.mjs` 启动回环服务，核对附件授权和补传、中断后按原单接续而不重发、[按摘要取件](../../plugins/service/hosting/files.md#按摘要取件)的内容与原件一致。
 - [安装版服务动作](../../tests/distribution/service-delivery.integration.ts)会在临时目录发布和安装。核对仅凭安装副本即可预览请求，切换回调后仍能跨项目续查原单，并用 `$svc.queryExecutions` 查到原任务和结果。三次提交分两轮、每轮只采集一次。

@@ -2,7 +2,7 @@
 title: 由定义行为的一方维护正文，按任务导航和交付
 id: 261226-document-behavior-with-its-owner
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-26T13:43:26Z
 purpose: 让同一契约在一个地方维护，读者从仓库或独立插件出发都能找到对应版本的说明
 background: 插件可以独立提供组合行为，按技术分层在仓库另写一套手册会分散维护责任

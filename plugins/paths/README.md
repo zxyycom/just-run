@@ -2,7 +2,7 @@
 
 要记录输出目录下的文件名，用 `relativeWithin(root, file)` 取相对路径。它能区分 `out` 的子路径和名字同样以 `out` 开头的相邻目录。
 
-`@just-run/paths` 只用 Node.js 内置模块。其他项目用 `link:` 将包名指向[同版源码](../../docs/development/guide.md#单独消费源码入口)的 `plugins/paths`。用 Node.js 24.18+ 在该目录试算，无需创建文件：
+`@just-run/paths` 只用 Node.js 内置模块。其他项目用 `link:` 将包名指向[同版源码](../../docs/development/setup.md#单独消费源码入口)的 `plugins/paths`。用 Node.js 24.18+ 在该目录试算，无需创建文件：
 
 ```sh
 node --input-type=module <<'JS'

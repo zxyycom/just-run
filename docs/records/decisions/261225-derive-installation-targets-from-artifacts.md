@@ -26,4 +26,4 @@ relations: []
 
 - 采用: 由打包方根据所交付的入口、运行依赖和文件布局确定目标要求。保留兼容的 Node.js 要求；系统、架构和原生模块接口等限制由实际内容决定。纯 JR 和应用遵循相同规则。
 - 作者可补充可移植性声明。已知冲突优先于声明；仍无法确认可移植性时，只面向已确认的目标交付。[按功能另备的工具](261224-install-from-sources-or-one-archive.md)不限制整个安装包。
-- 归档、[目录安装](../../installation/directory.md)和[原地升级](261224-upgrade-managed-installations-in-place.md)沿用同一组要求，不能解包时允许跨平台，升级时又要求与制作机一致。跨平台验收用同一份制品在所声明的目标环境安装和运行。
+- 归档、[目录安装](../../../plugins/delivery/directory.md)和[原地升级](261224-upgrade-managed-installations-in-place.md)沿用同一组要求，不能解包时允许跨平台，升级时又要求与制作机一致。跨平台验收用同一份制品在所声明的目标环境安装和运行。

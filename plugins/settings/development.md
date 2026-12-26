@@ -10,7 +10,7 @@
 - **按这批图片的约定处理**：批处理入口从指定文件或上一步的结果取值，作为普通参数传入。
 - **沿用用户偏好**：由提供这项用法的入口读取 Settings，把生效值交给图片处理函数。命令和 Node 入口可以共用同一份设置声明。
 
-前两种用法只需普通参数。若动作本身需要校验输入，使用[动作契约](../../docs/plugins/contracts.md#动作字段)。
+前两种用法只需普通参数。若动作本身需要校验输入，使用[动作契约](../actions/contracts.md#动作字段)。
 
 ## 声明插件设置
 
@@ -67,7 +67,7 @@ export default function image() { return "ok"; }
 ### 选择字段声明
 
 - `id` 使用稳定包名或 `@作用域/包名`。清单省略时，从提供方项目的 `package.json` 取 `name`；直接调用 Node 时传入含 `id` 的声明。
-- [打包](../../docs/distribution/package.md)时带上清单和引用文件，版本可写 `version: ./package.json#/version`。
+- [打包](../build/package.md)时带上清单和引用文件，版本可写 `version: ./package.json#/version`。
 - `fields` 和 `schema` 二选一。`fields` 中的字符串、数字、布尔值同时表示类型和默认值；数字按 `number` 处理。要限定整数或描述数组、对象，用字段 Schema。
 - 字段默认自用。按上例在顶层字段标 `shared: true`，或在完整 `schema` 旁声明 `"shared": ["python"]`。各插件保留自己的默认值。共用与环境变量映射彼此独立，均受 `sources` 限制。凭据字段只能自用。
 - 完整的 `schema` 可内联或引用项目内的 JSON/YAML。根对象用 `properties` 明列字段，禁止额外字段。
@@ -135,12 +135,12 @@ export default async function image() {
 ### 改用 Node 包交付
 
 1. 在项目的 `package.json` 中填写 `name`，将 `@just-run/settings` 写进 `dependencies`。使用完整发行版中 `packages/settings/package.json` 标明的精确版本。
-2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
+2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../install/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
 3. 将导入名从 `"./index.mjs"` 改为 `"@just-run/settings"`。
 
-随版包还依赖 `ajv` 和 `yaml`，请按包安装。分发插件也用精确版本，由完整 JR 在[接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时准备来源。
+随版包还依赖 `ajv` 和 `yaml`，请按包安装。分发插件也用精确版本，由完整 JR 在[接入本地插件包](../install/dependencies.md#直接使用源码和包)时准备来源。
 
-若直接[消费源码](../../docs/development/guide.md#单独消费源码入口)，执行全局动作需要 Settings 的可选依赖 `@just-run/local` 和 `@just-run/execution`。还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
+若直接[消费源码](../../docs/development/setup.md#单独消费源码入口)，执行全局动作需要 Settings 的可选依赖 `@just-run/local` 和 `@just-run/execution`。还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
 
 ### 按字段读取与覆盖
 

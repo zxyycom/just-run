@@ -29,4 +29,4 @@
 
 ## Affected Owners
 
-[文档导航](../../docs/document-navigation.md)负责分流，[开发指南](../../docs/development/guide.md)维护命令和前置条件，[Decision Records](../../docs/document-navigation.md#计划与决策)管理长期取舍。[用户入口](../../README.md)和[随版 Skill](../../skills/just-run/SKILL.md)负责消费方操作。
+[文档导航](../../docs/document-navigation.md)负责分流，[开发指南](../../docs/development/setup.md)维护命令和前置条件，[Decision Records](../../docs/document-navigation.md#计划与决策)管理长期取舍。[用户入口](../../README.md)和[随版 Skill](../../skills/just-run/SKILL.md)负责消费方操作。

@@ -39,7 +39,7 @@ run: {$generate: {image: frame, upload: {$store: {}}}}
 
 2. `global-jr run request.yaml` 返回 `[{"id":"default","result":"offline://frame"}]`。这次 `store` 收到的实参是 `"frame"`。
 
-试着在请求副本中把 `image` 换成数字。这里的 `generate` 没有声明输入 Schema，所以预览仍通过；运行时数字不满足 `/upload` 的字符串约定，在调用 `store` 前失败。见[回调校验时机](../docs/plugins/binding.md#回调参数)。
+试着在请求副本中把 `image` 换成数字。这里的 `generate` 没有声明输入 Schema，所以预览仍通过；运行时数字不满足 `/upload` 的字符串约定，在调用 `store` 前失败。见[回调校验时机](../plugins/actions/binding.md#回调参数)。
 
 ## 换一个存储动作
 
@@ -86,11 +86,11 @@ exports:
 
 3. 在 `consumer/` 执行 `global-jr install --in .`，用 `global-jr show generate --from media --in .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
 
-再用请求副本试一次数字 `image`。这次生成的输入 Schema 已要求 `image` 为字符串，**预览就会失败**，无需执行回调。见[从声明生成帮助和校验规则](../docs/plugins/contracts.md#从声明生成帮助和校验规则)。
+再用请求副本试一次数字 `image`。这次生成的输入 Schema 已要求 `image` 为字符串，**预览就会失败**，无需执行回调。见[从声明生成帮助和校验规则](../plugins/actions/contracts.md#从声明生成帮助和校验规则)。
 
 ## 给数组中的每项指定回调
 
-要上传两张图，给每张图一个[独立的回调位置](../docs/plugins/binding.md#回调参数)，这样两次调用可以传不同实参。
+要上传两张图，给每张图一个[独立的回调位置](../plugins/actions/binding.md#回调参数)，这样两次调用可以传不同实参。
 
 [`video-a`](local.yaml) 把 `/media/*/from` 声明为普通槽位，把 `/media/*/via` 声明为回调。[处理函数](plugins/video.mjs)逐项用 `await ctx.get(item.from)` 取素材，再用 `await ctx.call(item.via, source)` 上传。省略某项的 `via` 就直接使用该项素材。
 
@@ -142,7 +142,7 @@ exports:
     upload: ./upload.yaml
 ```
 
-`storage/upload.yaml` 用 [`$input`](../docs/plugins/binding.md#项目入口) 取得调用方传来的素材名，指定 `split` 作为 `send` 的回调：
+`storage/upload.yaml` 用 [`$input`](../plugins/actions/binding.md#项目入口) 取得调用方传来的素材名，指定 `split` 作为 `send` 的回调：
 
 ```yaml
 run: {$send: {image: {$input: {}}, via: {$split: {}}}}

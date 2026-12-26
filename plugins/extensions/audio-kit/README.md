@@ -20,7 +20,7 @@ global-jr settings set @just-run/audio-kit python "/opt/python/bin/python3" --sc
 
 ## 命令
 
-- **JR 源码**：按仓库 `docs/development/guide.md`「从本仓运行」准备依赖和两个命令，进入本插件目录。
+- **JR 源码**：按仓库 `docs/development/setup.md`「从本仓运行」准备依赖和两个命令，进入本插件目录。
 - **独立命令**：准备 Node.js，进入输出目录并保留 `audio.py`。把下文的 `jr audio` 换成 `node ./audio.mjs`。仍需上述 Python 和媒体工具。
 
 在当前目录准备本地 `shot.mp4`。用 PowerShell 查轨、回听或测量：

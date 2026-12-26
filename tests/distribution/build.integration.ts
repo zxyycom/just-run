@@ -58,7 +58,15 @@ const globalJr = invokedAs("global-jr");
     await copyFile(join(out, file), cli);
     const isolated: unknown = JSON.parse(run(alone, cli, "check"));
     assert(object(isolated) && isolated.ok === true && !("readme" in isolated));
-    assert.equal(run(alone, cli, "skill"), await readFile(join(root, "skills/just-run/SKILL.md"), "utf8"));
+    const skill = run(alone, cli, "skill");
+    assert.equal(skill, await readFile(join(root, "skills/just-run/SKILL.md"), "utf8"));
+    // Skill 内的随版路径是行内代码，移动源码正文时不会随 Markdown 链接重写。
+    const manuals = new Set(Array.from(skill.matchAll(/`((?:docs|packages|plugins)\/[^\s`]+\.md)`/g), match => match[1]));
+    assert(manuals.size, "Skill 缺少随版文档入口");
+    for (const manual of manuals) {
+      assert(Object.hasOwn(report.resources, manual), "随版资源未登记：" + manual);
+      assert((await readFile(join(out, manual), "utf8")).trim(), "随版说明为空：" + manual);
+    }
     // 用户可单独带走 Node 入口，不应要求 JR 清单、CLI 或作者的 node_modules。
     await copyFile(join(out, "plugins/settings/index.mjs"), join(alone, "settings.mjs"));
     const read = 'import { createSettings } from "./settings.mjs"; ' +

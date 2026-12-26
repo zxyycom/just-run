@@ -99,7 +99,7 @@ global-jr run send.yaml
 
 ## 保留别名，换成插件包
 
-准备 [pnpm 11.9.0、Bun 和 tar](../docs/distribution/package.md#交付可组合的插件包)。下面保留 `lib`，所以挂载和请求都不用改。
+准备 [pnpm 11.9.0、Bun 和 tar](../plugins/build/package.md#交付可组合的插件包)。下面保留 `lib`，所以挂载和请求都不用改。
 
 1. 在 `stamp/` 运行 `global-jr pack ../stamp.tgz`。
 2. 给 `app/` 增加 `package.json`（内容为 `{"private":true}`），把 `app/jr.yaml` 中的 `lib` 一行换成 `lib: {package: stamp}`。在 `app/` 执行 `global-jr add ../stamp.tgz --in .`。
@@ -114,4 +114,4 @@ global-jr run send.yaml
 node review.mjs check guide
 ```
 
-应输出 `v2`。这里交付的是 `review` 命令树，不含使用方单独运行的 `send.yaml`；需要把回调也打进去时，见[固定组合](../docs/distribution/composition.md#在固定组合中传入回调)。
+应输出 `v2`。这里交付的是 `review` 命令树，不含使用方单独运行的 `send.yaml`；需要把回调也打进去时，见[固定组合](../plugins/build/composition.md#在固定组合中传入回调)。

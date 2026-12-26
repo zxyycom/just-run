@@ -1,10 +1,16 @@
 # 按地址连接已有服务
 
-Node 应用已知服务地址、只需提交或续查普通请求时，用 `@just-run/remote`。需要按实例名选择或启动服务时，用[本机实例管理](../../../docs/service/instances.md)。
+从 Node 源码按地址提交普通请求、读取整批回执，用 `@just-run/remote`。它不读取实例配置，也不启动服务。要在应用中用 `call` 取业务值或按实例名连接，用 [Runtime](../../runtime/README.md#连接服务)。
 
 ## 离线核对提交号和等待条件
 
-在[准备好的源码环境](../../../docs/development/guide.md#从本仓运行)进入 `plugins/service/remote/`，运行：
+在[准备好的源码环境](../../../docs/development/setup.md#从本仓运行)进入 `plugins/service/remote/`。如果只需要地址客户端，也可以单独准备同版源码：
+
+1. 保留 `plugins/{contracts,dsl,schema}` 和 `plugins/service/remote` 的相对布局。
+2. 在 `dsl`、`schema`、`remote` 各自运行 `pnpm install --ignore-workspace --prod --frozen-lockfile --ignore-scripts`。`contracts` 无需安装依赖。
+3. 在应用中将 `@just-run/remote` 链到 `remote`。
+
+在 `remote` 目录运行：
 
 ```sh
 node --input-type=module <<'JS'
@@ -15,11 +21,11 @@ console.log(jobPending("queued"), jobPending("paused"));
 JS
 ```
 
-输出 `true false`。`checkId` 遇到无效提交号会抛错。`jobPending` 只对 `queued` 和 `running` 返回真，暂停也会结束等待。判断任务是否成功要看[各项回执](../../../docs/hosting/batches.md#根据回执继续)。
+输出 `true false`。`checkId` 遇到无效提交号会抛错。`jobPending` 只对 `queued` 和 `running` 返回真，暂停也会结束等待。判断任务是否成功要看[各项回执](../hosting/batches.md#根据回执继续)。
 
 ## 查询已有批次
 
-在应用中[链接同版源码包和依赖](../../../docs/development/guide.md#单独消费源码入口)。`openRemote` 调用时就会探活：先确认地址可信，远程地址使用 HTTPS。`tokenEnv` 填环境变量名，`signal` 用于取消。
+在应用中[链接同版源码包和依赖](../../../docs/development/setup.md#单独消费源码入口)。`openRemote` 调用时就会探活，先确认地址可信。跨机须用 HTTPS，连接 HTTPS 必须用 `tokenEnv` 指定令牌环境变量名。`signal` 可中断客户端等待，不会取消服务上的工作。
 
 ```js
 import { openRemote } from "@just-run/remote";
@@ -31,4 +37,6 @@ export async function follow(connect, id, tokenEnv, signal) {
 }
 ```
 
-新请求用 `client.submit(id, request)`，传普通请求对象。要授权读取本地文件，用[批次命令](../../../docs/hosting/files.md#授权本机附件)。跨语言对接见[服务协议](../../../docs/service/client-protocol.md)。
+新请求用 `client.submit(id, request)`，传普通请求对象。提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../hosting/batches.md#根据回执继续)。
+
+要授权读取本地文件，用[批次命令](../hosting/files.md#授权本机附件)。要从 JR 请求中提交或控制执行，用 [Service 客户端动作](../README.md#先预览一次查询)。

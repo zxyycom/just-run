@@ -4,7 +4,7 @@
 
 ## Context
 
-[托管服务](../../docs/hosting/batches.md)支持按摘要取件，清理批次与处理外置文件分开。[插件](../../docs/plugins/binding.md)可用 `ctx.save` 保存接续信息并用 `resume` 恢复；[运行时](../../plugins/execution/runtime.ts)对缺少接续依据的在途调用保留待核对状态。进程退出后，回执中的临时路径或内存编号未必仍能打开。
+[托管服务](../../plugins/service/hosting/batches.md)支持按摘要取件，清理批次与处理外置文件分开。[插件](../../plugins/actions/binding.md)可用 `ctx.save` 保存接续信息并用 `resume` 恢复；[运行时](../../plugins/execution/runtime.ts)对缺少接续依据的在途调用保留待核对状态。进程退出后，回执中的临时路径或内存编号未必仍能打开。
 
 [数据提供方约定](../../docs/records/decisions/261218-use-capability-based-data-providers.md)区分释放引用、销毁数据和关闭实例。这里关注重启后能否再次取得同一份内容，独立于同机读者如何共享内存。
 
@@ -24,7 +24,7 @@
 
 ### Resulting Impacts
 
-按[原单和文件摘要取件](../../docs/hosting/files.md#按摘要取件)，复用[恢复用例](../../tests/scheduling/recover.test.ts)的中断场景。分别检查生产者退出、服务重启、回执丢失和重复清理。普通传值与短期借用保持原语义。若试验发现插件无法观察下游是否还在用文件，再评估需要由宿主提供的最小信息。
+按[原单和文件摘要取件](../../plugins/service/hosting/files.md#按摘要取件)，复用[恢复用例](../../tests/scheduling/recover.test.ts)的中断场景。分别检查生产者退出、服务重启、回执丢失和重复清理。普通传值与短期借用保持原语义。若试验发现插件无法观察下游是否还在用文件，再评估需要由宿主提供的最小信息。
 
 ## Risks / Trade-offs
 

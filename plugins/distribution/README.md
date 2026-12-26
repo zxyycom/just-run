@@ -1,10 +1,30 @@
 # 构建、制包与离线交付
 
-在终端用 `global-jr`，要把结果交给下一步则在请求里调用动作。完整安装目录的 `plugins/build/jr.yaml` 只提供动作，命令由 JR 主入口提供。
+在终端用 `global-jr`，要把制品路径交给下一步则在请求里调用动作。完整安装目录的 `plugins/build/jr.yaml` 只提供动作，命令由 JR 主入口提供。
+
+## 选择交付方式
+
+还在改代码时，可以先[引用源码目录联调](../install/dependencies.md#直接使用源码和包)。下表列出内置行为，动作使用[工具项目中的别名 `builder`](#核对动作来源和项目版本)。
+
+| 接收方要做什么 | 作者在终端执行 | 请求中的动作 |
+| --- | --- | --- |
+| 用 Node 直接运行[独立命令](../build/artifacts.md#分发命令树)，无需安装 JR | `global-jr build [out]`，需 Bun | `$builder.build`，默认目标为 `build` |
+| 通过[插件包](../build/package.md)重新挂载命令树、组合动作，或在 Node 中[导入库](../build/package.md#交付-node-库) | `global-jr pack [out]`，需 pnpm、tar，编译时需 Bun | `$builder.build`，设 `target: pack` |
+| 从 [JR 发行源](../build/artifacts.md#构建与发布)选版，使用公开动作、独立命令或服务入口 | `build` 后执行 `global-jr publish [dir] [feed]` | [`$builder.publish`](../build/artifacts.md#写入本地发行源)，用 `dir` 指定制品目录 |
+| 在兼容的目标机[离线安装 JR 或已锁定的应用](../delivery/directory.md#制作应用包) | `global-jr bundle <out> --jr <jr> [--in <目录>] [--config <config>]` | `$builder.build`，设 `target: bundle`，传入 `out` 和 `jr` |
+
+只处理受信项目。`build`、`pack`、`publish` 优先执行当前项目的[同名作者请求](../build/artifacts.md#作者请求与内置实现)。动作直接用内置实现。[`$builder.build`](../build/artifacts.md#在请求中选择构建目标) 返回的 `path` 指向制品目录或打包文件。
+
+### 用已有制品制作离线包
+
+`bundle` 只在指定 `--in` 时查该目录的 `commands.bundle`。`--jr` 或动作的 `jr` 必须指向含 `build.json` 的完整 JR 构建目录，不能用安装目录。`out` 指定输出文件。
+
+- 只打包 JR 时，省略 `--in` 和 `--config`，动作也省略 `directory`、`config` 和 `bindings`。
+- 打包应用时，用 `--in` 或动作的 `directory` 指定应用根目录。`config` 相对该目录。按项目锁[准备生产依赖](../delivery/directory.md#准备生产依赖)，动作可用 `bindings` 核对交付选择。
 
 ## 核对动作来源和项目版本
 
-准备 Node.js 24.18+，在安装根[定义会话命令](../../docs/installation/start.md#临时使用两个命令)。运行 `global-jr check`，用返回的 `readme` 所在目录替换下方的 `/安装根`。
+准备 Node.js 24.18+，在完整安装根[定义会话命令](../../docs/installation/start.md#临时使用两个命令)。运行 `global-jr check`，用返回的 `readme` 所在目录替换下方的 `/安装根`。
 
 在安装目录外新建一个空目录，进入该目录，写入 `jr.yaml`。直接引用安装版清单，让它能找到同版的 `plugins/tool-actions.mjs`：
 
@@ -27,28 +47,13 @@ global-jr show build --from builder --kind action --in .
 global-jr run version.yaml
 ```
 
-第一条应显示 `name: builder.build`、`provider: jr-builder`。第二条回执首项的 `result.version` 应为 `1.2.3`。要同时核对多个组件，见[版本联动](../../docs/distribution/versions.md)。
+第一条应显示 `name: builder.build`、`provider: jr-builder`。第二条回执首项的 `result.version` 应为 `1.2.3`。要同时核对多个组件，见[版本联动](../build/versions.md)。
 
-## 选择交付方式
-
-只构建受信项目。`build`、`pack`、`publish` 命令优先执行当前项目的同名作者请求，`bundle` 只在指定 `--in` 时查该项目的请求。下表列出默认行为，动作直接使用内置实现。
-
-| 要交付什么 | 命令 | 请求中的动作 |
-| --- | --- | --- |
-| [独立命令和资源](../../docs/distribution/build.md#分发命令树)（需 Bun） | `global-jr build [out]` | `$builder.build`，默认目标为 `build` |
-| [可组合的插件包或 Node 库](../../docs/distribution/package.md)（需 pnpm、tar，编译时需 Bun） | `global-jr pack [out]` | `$builder.build`，设 `target: pack` |
-| [本地发行源](../../docs/distribution/build.md#写入本地发行源) | 构建后运行 `global-jr publish [dir] [feed]` | `$builder.publish`，用 `dir` 指定制品目录 |
-| [JR 或已锁定应用的离线安装包](../../docs/installation/directory.md#制作应用包) | `global-jr bundle <out> --jr <jr> [--in <目录>] [--config <config>]` | `$builder.build`，设 `target: bundle`，传入 `out` 和 `jr` |
-
-构建和发布动作中用 `directory` 指定源码目录。只打包 JR 时，省略 `--in` 和 `--config`，动作也省略 `directory` 和 `config`。
-
-**制作离线包需要含 `build.json` 的完整 JR 构建目录**，不能把安装目录传给 `--jr` 或动作的 `jr`。
-
-[`$builder.build` 的返回值](../../docs/distribution/build.md#在请求中选择构建目标)中，`path` 指向独立构建目录或打包文件。构建前可用 [`$builder.imports`](../../docs/distribution/imports.md) 查模块导入，交付前用 [`$builder.checksums`](../../docs/distribution/build.md#生成和复核附件摘要) 生成或核对摘要。
+构建前可用 [`$builder.imports`](../build/imports.md) 查模块导入，交付前用 [`$builder.checksums`](../build/artifacts.md#生成和复核附件摘要) 生成或核对附件摘要。
 
 ## 仅限源码开发
 
-安装版动作来自源码 `plugins/distribution/jr.yaml`。这份源码清单还提供命令树。源码 `plugins/build/jr.yaml` 中的 `build` 动作只支持 `build` 和 `pack`。
+源码 `plugins/distribution/jr.yaml` 组合上述命令和动作。源码 `plugins/build/jr.yaml`（`jr-build`）的唯一动作 `build` 只支持 `build` 和 `pack`。
 
 Node 调用方链接同版源码包 `@just-run/distribution` 并恢复各包依赖。从包根导入 `artifact` 或 `parseArtifact`：
 

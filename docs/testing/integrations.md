@@ -1,12 +1,12 @@
 # 验证外部工具与可选项目
 
-[文档导航](../document-navigation.md) · [复跑入口](../development/guide.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
+[文档导航](../document-navigation.md) · [复跑入口](strategy.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
 
 在 JR 根目录用 `bun run gate --scope integrations` 补验媒体输入和对象存储的隔离测试。验证实际工具时，按下列场景准备受信的程序和合成输入。
 
 ## 独立插件与统计库
 
-按[开发指南](../development/guide.md#维护独立插件)点名准备插件。以下检查使用合成数据，不能代替真实服务验收。
+按[源码准备](../development/setup.md#维护独立插件)点名准备插件。以下检查使用合成数据，不能代替真实服务验收。
 
 | 对象 | 验证入口与观察点 |
 | --- | --- |
@@ -15,17 +15,17 @@
 | [System One](../../plugins/extensions/system-one/README.md) | `bun run gate --plugin extensions/system-one` 检查预检、替换通道与统计故障。制品用下述消费联验复跑，或按[离线组合示例](../../plugins/extensions/system-one/examples/system-one-composition.md)手动接入。 |
 | [Metrics](../../plugins/extensions/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` 验证缺库、锁冲突和事务清理。 |
 
-验证[可选包交付](../installation/directory.md#准备生产依赖)时，准备 pnpm 11.9.0 和 tar，再运行 [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts)。此脚本使用本地合成包对照必需和可选依赖，无需完整 JR 构建。
+验证[可选包交付](../../plugins/delivery/directory.md#准备生产依赖)时，准备 pnpm 11.9.0 和 tar，再运行 [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts)。此脚本使用本地合成包对照必需和可选依赖，无需完整 JR 构建。
 
 ### 单独交付 Node 入口
 
-准备 Magpie、[完整 JR 构建](../development/guide.md#独立构建-just-run)和下节的离线缓存。运行 [`node tests/integrations/extension-modules.integration.ts <JR 构建目录>`](../../tests/integrations/extension-modules.integration.ts)。
+准备 Magpie、[完整 JR 构建](../development/build.md#独立构建-just-run)和下节的离线缓存。运行 [`node tests/integrations/extension-modules.integration.ts <JR 构建目录>`](../../tests/integrations/extension-modules.integration.ts)。
 
 Magpie 原生请求、System Monitor 探针绑定和 Object Store 的两个客户端各自打成一个包。确认每个包只公开所选模块、能在 Node 中导入，且包根没有 `jr.yaml`。测试不调用外部服务。
 
 ### 离线安装 System One 消费项目
 
-先按[开发指南](../development/guide.md#维护独立插件)准备 System One 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。确保 PATH 中有 Bun、pnpm 11.9.0 和 tar，分别用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向预热的存储和元数据缓存副本。
+先按[源码准备](../development/setup.md#维护独立插件)准备 System One 和[完整 JR 构建](../development/build.md#独立构建-just-run)。确保 PATH 中有 Bun、pnpm 11.9.0 和 tar，分别用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向预热的存储和元数据缓存副本。
 
 运行 [`node plugins/extensions/system-one/test/consumer.integration.ts <JR 构建目录>`](../../plugins/extensions/system-one/test/consumer.integration.ts)，分开核对：
 
@@ -54,7 +54,7 @@ Magpie 原生请求、System Monitor 探针绑定和 Object Store 的两个客�
 | 空闲退出 | [`node tests/integrations/native-idle.integration.ts`](../../tests/integrations/native-idle.integration.ts) 查借用保活、归还后闲退和 Python 进程退出，需 Python 标准库和回环端口 |
 | 取帧、图像计算、音频测量与重绘 | [`node tests/integrations/media-tools.integration.ts`](../../tests/integrations/media-tools.integration.ts) 在临时项目用合成片段验证时点、分区和数据重用。按[各插件说明](../../plugins/README.md#可选项目)准备 Python、FFmpeg、Pillow、NumPy、OpenCV 和 Matplotlib；绘图可单独指定 `PLOT_KIT_PYTHON` |
 
-用同一组合成媒体对照进程复用时，见[四类媒体复验与成本](../resources/native-process-cost.md)。
+用同一组合成媒体对照进程复用时，见[四类媒体复验与成本](native-process-cost.md)。
 
 ## 私有 R2 对象存储
 
@@ -76,5 +76,5 @@ Magpie 原生请求、System Monitor 探针绑定和 Object Store 的两个客�
   - 核验后替换原件 B，应仍只 PUT 两次且复查、出链保持原顺序；用收到的 PUT 字节服务 GET，取回的 B 应匹配原摘要。
   - 每 5 ms 采样（含同进程模拟接收端），大批次相对小批次的 RSS 峰值差和外部内存峰值差分别小于 128 MiB。
   - 只统计上传快照的逻辑大小，在首个 HEAD 到达时补采样；大批次快照峰值不超过 200 MiB，准备结束后快照目录须为空。
-- **JR 实际补件**：在隔离实例按[附件示例](../hosting/files.md#授权本机附件)提交合成内容。按[动作示例](../../plugins/extensions/object-store/integration.md#传递原件和引用)绑定内容目录，把 `defs.source` 换成回执中的 `{sha256, size}`。`$store.check` 应返回 `files: 2`、`distinct: 1`，`bytes` 等于附件大小。
-- **独立插件包**：在临时源码副本[打包](../../plugins/extensions/object-store/integration.md#从源码打包)，[移开临时作者目录](../distribution/package.md#打包与验收)。在独立使用方从 PATH 排除 Bun，按[接入示例](../../plugins/extensions/object-store/integration.md#接入插件包)安装、改名挂载并核对离线结果。用模拟确认和测试凭据调用 [Node 客户端](../../plugins/extensions/object-store/integration.md#在受信-node-进程内出链)，验证包内 `access.mjs` 能读取 `index/*.sql`，只核对链接的目标、有效期和签名字段。
+- **JR 实际补件**：在隔离实例按[附件示例](../../plugins/service/hosting/files.md#授权本机附件)提交合成内容。按[动作示例](../../plugins/extensions/object-store/integration.md#传递原件和引用)绑定内容目录，把 `defs.source` 换成回执中的 `{sha256, size}`。`$store.check` 应返回 `files: 2`、`distinct: 1`，`bytes` 等于附件大小。
+- **独立插件包**：在临时源码副本[打包](../../plugins/extensions/object-store/integration.md#从源码打包)，[移开临时作者目录](../../plugins/build/package.md#打包与验收)。在独立使用方从 PATH 排除 Bun，按[接入示例](../../plugins/extensions/object-store/integration.md#接入插件包)安装、改名挂载并核对离线结果。用模拟确认和测试凭据调用 [Node 客户端](../../plugins/extensions/object-store/integration.md#在受信-node-进程内出链)，验证包内 `access.mjs` 能读取 `index/*.sql`，只核对链接的目标、有效期和签名字段。

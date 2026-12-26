@@ -2,6 +2,13 @@
 
 要在没有 JR 或 Runtime 的环境中解析参数并直接调用函数，见[制作独立笔记命令](examples/command-tree/standalone.md)。
 
+## 在 Node 中选源码入口
+
+从同版 `@just-run/cli` 源码包按需导入：
+
+- `/tree` 用命令树调用函数，`/terminal` 处理终端结果。这两个入口可以单独使用。
+- `/target` 的 `commandTarget` 解析调用目标，需要 CLI 能导入 `@just-run/contracts`。调用 `runAction` 执行动作时才加载 `@just-run/execution`。
+
 ## 用清单声明命令行
 
 在 `jr.yaml` 的 `exports.cli` 下写命令签名和调用目标，`jr` 就能解析参数、生成帮助并调用函数。签名可以直接调用模块函数。只有需要动作契约时才把命令接到动作。

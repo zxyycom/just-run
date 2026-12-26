@@ -1,14 +1,14 @@
 # 展开请求和清单
 
-想在执行前核对每项调用谁、输入从哪里来，用 DSL 展开[请求](../../docs/execution/requests.md)。只读文本可以停在解析这一步；展开任务也不会执行动作。
+写请求时，按[请求语法](requests.md)选择单次调用、多组输入或逐项指定动作。在 Node 中，先解析文本，再按需展开任务，核对每项调用谁、输入从哪里来。这两步都不执行动作。
 
-例子在 `plugins/dsl` 用 Node.js 24.18+ 运行。其他项目用 `link:` 将 `@just-run/dsl` 指向这个[同版源码目录](../../docs/development/guide.md#单独消费源码入口)。
+例子在 `plugins/dsl` 用 Node.js 24.18+ 运行。其他项目用 `link:` 将 `@just-run/dsl` 指向这个[同版源码目录](../../docs/development/setup.md#单独消费源码入口)。
 
 在 `dsl` 按锁恢复生产依赖（`yaml` 和指向相邻 `contracts` 的链接），就能解析文本、展开无调度任务或[读取清单](#读取清单里的声明)。
 
 ## 核对变体覆盖了哪个值
 
-`/document` 的 `parseRequest` 按[文件格式](../../docs/execution/requests.md#文件格式)把 YAML 或 JSON 文本转成值，尚未检查任务结构。把值交给 `/tasks` 的 `expandUnscheduled` 展开无调度请求。这两个入口都不需要 Execution。
+`/document` 的 `parseRequest` 按[文件格式](requests.md#文件格式)把 YAML 或 JSON 文本转成值，尚未检查任务结构。把值交给 `/tasks` 的 `expandUnscheduled` 展开无调度请求。这两个入口都不需要 Execution。
 
 ```sh
 node --input-type=module <<'JS'
@@ -27,11 +27,13 @@ console.log(second.sources["/b"]);            // /variants/larger/b
 JS
 ```
 
-这里的 `sum` 没有[槽位、回调或不透明字段](../../docs/plugins/contracts.md#动作字段)，所以传空表。若有 `slots`、`callbacks` 或 `opaque`，按不带 `$` 的动作名提供这些声明。它们会影响[引用与合并](../../docs/execution/requests.md#引用与合并)。
+对照[变体的覆盖规则](requests.md#同一动作的多组输入)：`larger` 的 `b` 来自变体，`a` 仍来自模板。
+
+这里的 `sum` 没有[槽位、回调或不透明字段](../actions/contracts.md#动作字段)，所以传空表。若有 `slots`、`callbacks` 或 `opaque`，按不带 `$` 的动作名提供这些声明。它们会影响[引用与合并](requests.md#引用与合并)。
 
 ## 保留调度要求
 
-出现 `schedule` 时，`expandUnscheduled` 会拒绝请求。改用 `/request` 的 `expandRequest`，同时取得任务和[调度要求](../../docs/execution/requests.md#调度)。
+出现 `schedule` 时，`expandUnscheduled` 会拒绝请求。改用 `/request` 的 `expandRequest`，同时取得任务和[调度要求](requests.md#调度)。
 
 虽然 `@just-run/execution` 标为可选 peer，但导入 `/request` 时 DSL 包就要能解析 `@just-run/execution/policy`，即使请求没有 `schedule`。
 
@@ -47,7 +49,9 @@ console.log(tasks[0].id, schedule.limits.cpu); // default 1
 JS
 ```
 
-只检查这里的额度字段无需调度内核。若还写了 [`schedule.relations`](../../docs/execution/scheduling.md#同批前置关系)，展开时要用同版 `vendor/scheduler-core` 的关系模型检查循环。
+只检查这里的额度字段无需调度内核。若还写了 [`schedule.relations`](../execution/scheduling.md#同批前置关系)，展开时要用同版 `vendor/scheduler-core` 的关系模型检查循环。
+
+展开不检查动作能否执行。有绑定表时，把 `tasks` 和 `schedule` 一起交给 [Execution 预检](../execution/README.md#预检和执行一批任务)。
 
 ## 读取清单里的声明
 

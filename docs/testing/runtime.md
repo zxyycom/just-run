@@ -1,12 +1,12 @@
 # 验证程序接口和接入
 
-[文档导航](../document-navigation.md) · [复跑入口](../development/guide.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
+[文档导航](../document-navigation.md) · [复跑入口](strategy.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
 
 从 JR 根目录运行。先确定使用方拿到的是源码项目、Node 库还是跨语言客户端。涉及服务端启停、授权或归档，另看[验证托管服务](service.md)。
 
 ## 项目与常驻应用
 
-常规测试按[领域补验](../development/guide.md#选择检查)，也可单独运行，例如 `node --test tests/execution/handoff.test.ts`。
+常规测试按[领域补验](strategy.md#选择检查)，也可单独运行，例如 `node --test tests/execution/handoff.test.ts`。
 
 | 核对目标 | 常规测试 |
 | --- | --- |
@@ -22,7 +22,7 @@
 
 ## 打包和消费 Node 库
 
-先按[源码准备](../development/guide.md#从本仓运行)恢复依赖。按验证目标选择：
+先按[源码准备](../development/setup.md#从本仓运行)恢复依赖。按验证目标选择：
 
 - **普通 Node 库**：[`node tests/distribution/node-library.integration.ts`](../../tests/distribution/node-library.integration.ts) 对照纯模块包与混合项目，核对公开入口和严格类型消费。
 - **Runtime**：[`node tests/service/embed-runtime.integration.ts`](../../tests/service/embed-runtime.integration.ts) 自行打包，在仓库外离线安装并执行随包示例。
@@ -41,5 +41,5 @@
 跨语言调用需要 Python 3.11+（Windows 用 `python`，其他平台用 `python3`）、支持 `--python` 的 pip、venv 和已安装的[构建依赖](../../plugins/client-python/pyproject.toml)。
 另备支持 2024 edition 的 Rust、Cargo 和离线依赖缓存。
 
-脚本从[客户端指南](../service/clients.md)取两种语言的提交示例和应用清单，在临时目录离线装包、编译并用回环服务互查原单。
+脚本从[客户端指南](../../plugins/service/clients.md)取两种语言的提交示例和应用清单，在临时目录离线装包、编译并用回环服务互查原单。
 要验证已安装的服务动作，另跑[服务交付](service.md#用制品复跑)。

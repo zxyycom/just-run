@@ -1,8 +1,15 @@
 # 管理插件实例
 
-先[安装 Node 包](README.md#调用本地函数)，从 `@just-run/runtime/lifecycle` 导入 `createLifecycle`。用 `const app = createLifecycle(bindings)` 管理连接、事件源或动作环境。
+普通函数可以[直接装配为动作](assembly.md#纯代码装配与释放)。连接、事件源或动作环境需要独立启停时，先[安装 Node 包](README.md#调用本地函数)，从 `@just-run/runtime/lifecycle` 导入 `createLifecycle`。只发事件的实例也可以单独使用。
 
-装配只检查声明，首次使用才启动。普通函数可以直接交给 `createRuntime`；只发事件的实例也可以独立存在。完整示例见 [lifecycle.mjs](examples/lifecycle.mjs)。
+用 `const app = createLifecycle(bindings)` 装配实例。装配只检查声明，首次申请才启动。先按使用方选择共享范围：
+
+- 默认 `scope: "environment"` 在同一环境按绑定共享。并发首次申请共用一次启动，首次交付后保留至环境关闭。环境级实例只能依赖环境级实例。
+- `scope: "use"` 只在一次申请的依赖图内复用。不同配置或版本用不同绑定或环境。
+
+## 申请与释放实例
+
+[lifecycle.mjs](examples/lifecycle.mjs) 中的 `jr` 依赖缓存。使用方归还 `jr` 后，环境仍保留两者。关闭环境时先关 `jr`，再清缓存。
 
 1. **确定所有者**：每个绑定用 `create(ctx)` 和可选的 `stop(value)` 管理自建实例，或用 `borrow: existing` 和可选的 `disconnect(value)` 借用外部对象，只断开本方连接。
 2. **声明依赖**：`dependsOn` 列出依赖名。启动时用 `ctx.get(name)` 取已就绪的依赖，响应 `ctx.signal`。每取得一份资源就用 `ctx.defer(cleanup)` 登记逆序清理。启动失败会清理本次无人再用的资源，下次 `acquire` 可重试。
@@ -11,8 +18,6 @@
 5. **核对与关闭环境**：`app.inspect()` 列出所有权、实例状态和持有者。`await app.close()` 拒绝新申请，先结束使用，再按依赖逆序关闭实例。
 
    重复关闭沿用同一次清理。钩子失败查 `binding`、`instance`、`stage` 和 `cause`；多项失败查 `AggregateError.errors`。
-
-默认 `scope: "environment"` 在同一环境按绑定共享，并发首次申请共用一次启动，首次交付后保留至环境关闭。`scope: "use"` 只在一次申请的依赖图内复用。环境级实例只能依赖环境级实例；不同配置或版本用不同绑定或环境。
 
 ## 同时限制实例和动作
 

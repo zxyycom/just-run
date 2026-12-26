@@ -1,10 +1,14 @@
 # 为指定项目管理依赖
 
-要恢复依赖、接入源码或包、启用发行版，先分清**写给谁**和**改哪个依赖**。只想查现状，在使用方根目录运行 [`global-jr deps --in .`](../../docs/plugins/query.md#读取查询结果)，按别名核对来源和版本。
+先选[使用方](dependencies.md#选择使用方)，再决定要改哪个依赖。只想查现状，在使用方根目录运行 [`global-jr deps --in .`](../manager/query.md#读取查询结果)，按别名核对来源和版本。
+
+- **已有项目缺依赖**：[按声明和锁恢复](dependencies.md#恢复已有依赖)。冻结锁仍可下载和写入模块。
+- **新增工具**：跟随本地修改或交给 pnpm 管理，用 [`add` 接入源码或包](dependencies.md#直接使用源码和包)。要从 JR 发行源选版，用 [`install` 预取或 `use` 启用](releases.md)。
+- **全局启用后直接输入命令名**：[部署命令链接](commands.md#管理独立命令)。命令链接和 PATH 需分别授权。
 
 ## 先在内存里试改声明
 
-将 `@just-run/install` 链接到[同版源码](../../docs/development/guide.md#单独消费源码入口)，按各包的锁准备依赖。在 `plugins/install/` 用 Node.js 24.18+ 运行：
+将 `@just-run/install` 链接到[同版源码](../../docs/development/setup.md#单独消费源码入口)，按各包的锁准备依赖。在 `plugins/install/` 用 Node.js 24.18+ 运行：
 
 ```sh
 node --input-type=module <<'JS'
@@ -21,10 +25,10 @@ JS
 
 ## 获得写入授权后选入口
 
-先确认使用方、依赖来源、允许改动的声明、锁和缓存。涉及包时还要确认 [pnpm 工作区](../pnpm/README.md)的写入范围。全局环境和[命令链接](../../docs/installation/commands.md#从请求或-node-宿主管理链接)需单独授权。
+先确认使用方、依赖来源、允许改动的声明、锁和缓存。涉及包时还要确认 [pnpm 工作区](../pnpm/README.md)的写入范围。
 
-- **终端**：[默认管理命令](../../docs/installation/start.md#安装项目)用 `--in` 指定使用方目录。`global-jr` 省略它就管理全局环境。
-- **JR 请求**：绑定[管理动作](../../docs/installation/start.md#指定写入目标)。`install`、`add`、`use`、`update`、`remove` 必须给出 `in` 目录或 `global: true`，二选一。
+- **终端**：`global-jr` 用 `--in` 指定使用方目录，省略它就管理全局环境。
+- **JR 请求**：给[依赖管理动作](../manager/README.md#指定写入目标)显式传入 `in` 或 `global: true`，没有默认写入目标。
 - **Node**：`@just-run/install` 导出 `manageDependencies(command, args, location)`。
   `location` 传使用方清单路径或含 `consumerManifest` 的选项对象。**省略清单会操作全局环境**。
 
@@ -32,10 +36,8 @@ JS
 
 ## 按目标核对效果
 
-`args.target` 选依赖，不选使用方。省略它时，`install` 恢复已有依赖，`update` 更新全部依赖。冻结锁的恢复仍可下载和写入模块。
+`args.target` 选依赖，不选使用方。省略它时，`install` 恢复已有依赖，`update` [更新全部依赖](releases.md#持久切换)。`install` 指定包别名时可能直接换版。
 
-`install` 指定 JR 发行名时只[预取](../../docs/installation/releases.md#预取发行版)，返回的 `manifests` 列出备好的清单，启用另用 `use`。指定包别名时则可能直接换版。
+若目标是[作者目录](releases.md#从作者目录安装)，`install` 和 `use` 会执行构建和本机发布。先确认代码可信且获准执行；直接从 Node 调用时还须提供 `location.buildAuthor`。
 
-若目标是[作者目录](../../docs/installation/releases.md#从作者目录安装)，`install` 和 `use` 会执行构建和本机发布。先确认代码可信且获准执行；直接从 Node 调用时还须提供 `location.buildAuthor`。
-
-用 `add` 接入源码或包后，核对结果中的 `file` 和 `tools` 里的别名。普通 Node 库看 `packages`，不要求有 JR 入口。
+按来源[核对返回结果](dependencies.md#核对安装结果)。要用 Node 创建或撤销命令链接，另看 [`launcherEntry` 的用法](commands.md#从请求或-node-宿主管理链接)。

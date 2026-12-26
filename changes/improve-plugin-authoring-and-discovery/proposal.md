@@ -4,7 +4,7 @@
 
 ## Why
 
-看到 `$system-one.check` 时，调用者已能按[直接依赖别名和原动作名](../../docs/plugins/query.md#查找并调用原动作)查到契约，但要先辨认两者。作者给动作配命令时，还要分别维护部分相同的字段说明。
+看到 `$system-one.check` 时，调用者已能按[直接依赖别名和原动作名](../../plugins/manager/query.md#查找并调用原动作)查到契约，但要先辨认两者。作者给动作配命令时，还要分别维护部分相同的字段说明。
 
 System One 已能[替换发送通道](../../plugins/extensions/system-one/examples/system-one-composition.md#换用自己的发送和统计动作)。预览时只有回调占位，调用时才检查生成的实参。使用者希望不发起调用也能发现不匹配，并在换通道或换版时核对实际入口、执行位置和剩余风险。
 

@@ -23,7 +23,7 @@ flowchart LR
 
 ## 直接依赖基线
 
-每个入口默认只引入表内列出的能力。通用值和槽位契约不逐行列出，源码包的[依赖和链接](guide.md#单独消费源码入口)另查。提出新依赖时，先用移除前后的对照说明哪个入口的什么结果会改变。
+每个入口默认只引入表内列出的能力。通用值和槽位契约不逐行列出，源码包的[依赖和链接](setup.md#单独消费源码入口)另查。提出新依赖时，先用移除前后的对照说明哪个入口的什么结果会改变。
 
 | 使用入口 | 使用哪些能力 |
 | --- | --- |
@@ -64,13 +64,13 @@ flowchart LR
 
 ### 哪些选择会增加依赖
 
-- [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。选择两个包的 `/triggers` 时，还要调度内核的触发规则，处理[错过多轮的巡检](../hosting/events.md#选择触发条件)等情形。
+- [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。选择两个包的 `/triggers` 时，还要调度内核的触发规则，处理[错过多轮的巡检](../../plugins/service/hosting/events.md#选择触发条件)等情形。
 - Runtime 的[内存数据交接](../../plugins/runtime/data.md#选择交接方式)可以直接传值或借用。订阅变化或增量交接时，内存提供方才需要事件流。
 - 按地址连接的客户端使用回执契约和请求槽位区分普通数据与本地输入。按实例名连接还需本机实例管理，命令上传附件还需准备输入。托管端冻结动作时，要一并保存[延迟读取的资源](../../tests/hosting/host-bindings.test.ts)供原单恢复。
 - 读锁不需要动作校验器。安装入口要在缓存锁落盘前校验外置契约，因此由[安装方](../../plugins/install/install.ts)提供校验步骤。构建制品时也不能只复制必装依赖，须按选用的入口[恢复本地可选链接](../../tests/distribution/root-manifest.integration.ts)。
-- 构建时，检查组合请求需要展开槽位并校验调度策略。执行[作者请求](../distribution/build.md)或[资源生成动作](../distribution/resources.md)才需要本地动作执行器。
+- 构建时，检查组合请求需要展开槽位并校验调度策略。执行[作者请求](../../plugins/build/artifacts.md)或[资源生成动作](../../plugins/build/resources.md)才需要本地动作执行器。
 
-默认 JR 如何选用这些入口，见[根清单和实现分工](guide.md#维护根清单)。业务项目也可自行组合，例如[判题工具](../../plugins/extensions/system-one/examples/system-one-composition.md)用回调选择发送和统计实现。
+默认 JR 如何选用这些入口，见[根清单和实现分工](root-manifest.md#维护根清单)。业务项目也可自行组合，例如[判题工具](../../plugins/extensions/system-one/examples/system-one-composition.md)用回调选择发送和统计实现。
 
 ## 迁移已有配置和调用方
 
@@ -80,10 +80,10 @@ flowchart LR
 
 | 旧键所在位置 | 新写法与含义 |
 | --- | --- |
-| [本地具名依赖](../installation/releases.md#在本地项目中按名称声明依赖) | `marker: {release: stamp, version: ^1.2.0}`；`stamp` 是发行名，`marker` 是本地别名 |
-| [服务动作绑定](../hosting/management.md#在服务配置中选动作)、[接入目标](../service/attachments.md#选择实现与换版)、[触发授权](../hosting/events.md#用计数服务试跑余额提醒) | `manifest: ../app/jr.yaml` 指向相应清单，已有授权和进度按[服务恢复说明](../hosting/recovery.md#迁移服务清单路径)核对 |
-| [构建目标](../../plugins/build/artifact.ts)、应用打包、发布、版本联动和 [`buildLibrary`](../distribution/package.md#在-node-中调用构建插件) | `directory: ./plugin` 选源码目录。`buildLibrary` 要求绝对路径；发布时 `dir` 另指制品目录 |
-| [构建插件的作者调用槽位](../../plugins/build/inputs.ts) | `invocation: {$input: {}}` 取得清单绝对路径 `file` 和命令参数数组 `args`；同步[调整槽位声明](../distribution/build.md#迁移旧请求) |
+| [本地具名依赖](../../plugins/install/releases.md#在本地项目中按名称声明依赖) | `marker: {release: stamp, version: ^1.2.0}`；`stamp` 是发行名，`marker` 是本地别名 |
+| [服务动作绑定](../../plugins/service/hosting/management.md#在服务配置中选动作)、[接入目标](../../plugins/service/attachments.md#选择实现与换版)、[触发授权](../../plugins/service/hosting/events.md#用计数服务试跑余额提醒) | `manifest: ../app/jr.yaml` 指向相应清单，已有授权和进度按[服务恢复说明](../../plugins/service/hosting/recovery.md#迁移服务清单路径)核对 |
+| [构建目标](../../plugins/build/artifact.ts)、应用打包、发布、版本联动和 [`buildLibrary`](../../plugins/build/package.md#在-node-中调用构建插件) | `directory: ./plugin` 选源码目录。`buildLibrary` 要求绝对路径；发布时 `dir` 另指制品目录 |
+| [构建插件的作者调用槽位](../../plugins/build/inputs.ts) | `invocation: {$input: {}}` 取得清单绝对路径 `file` 和命令参数数组 `args`；同步[调整槽位声明](../../plugins/build/artifacts.md#迁移旧请求) |
 
 旧[制品说明](../../plugins/build/descriptions.ts)中的 `project` 由[读取端](../../plugins/declarations/artifact.ts)逐处转为 `provider`。公开入口、原声明和绑定各自取值；同一处混用两个键会报错。
 
@@ -96,14 +96,14 @@ flowchart LR
 | 读取位置 | 原字段或值 | 现在读取 |
 | --- | --- | --- |
 | [安装结果](../installation/start.md#指定写入目标) | `projects` | `manifests`，本机准备好的发行版清单路径数组 |
-| [接入预览](../service/attachments.md#预览并启用) | `preview.project` | `preview.manifest`，服务解析出的清单绝对路径 |
+| [接入预览](../../plugins/service/attachments.md#预览并启用) | `preview.project` | `preview.manifest`，服务解析出的清单绝对路径 |
 | [引用分析](../../plugins/declarations/README.md#引用查询的范围) | `kind: project` | `kind: manifest`，本地依赖清单引用 |
-| [查询结果](../plugins/query.md#读取查询结果) | 各层的 `project` | `provider`、`declaration.provider` 和存在绑定时的 `binding.provider`，分别配合同层 `version` |
+| [查询结果](../../plugins/manager/query.md#读取查询结果) | 各层的 `project` | `provider`、`declaration.provider` 和存在绑定时的 `binding.provider`，分别配合同层 `version` |
 | [命令上下文](../../plugins/cli/inputs.md#读取调用上下文) | `cli.projectDir` | `cli.consumerDir`，可选的使用方目录；当前工作目录仍看 `cli.cwd` |
 
 ### 更新源码导入和参数
 
-以下源码入口不保留旧别名。使用已交付的命令或 Node Runtime 时，另见[旧脚本对照](../plugins/query.md#迁移旧脚本)。
+以下源码入口不保留旧别名。使用已交付的命令或 Node Runtime 时，另见[旧脚本对照](../../plugins/manager/query.md#迁移旧脚本)。
 
 - **管理依赖**：`manageProject` 改用 [`manageDependencies`](../../plugins/install/install.ts)。第三个参数 `location` 可直接传使用方清单路径；使用选项对象时，把 `projectFile` 改为 `consumerManifest`。
   - 本地示例：`manageDependencies("install", {}, { consumerManifest: "./app/jr.yaml" })`。

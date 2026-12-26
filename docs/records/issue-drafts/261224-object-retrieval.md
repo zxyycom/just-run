@@ -4,7 +4,7 @@
 
 ## 起因
 
-使用者希望取回文件像上传一样方便。上传方可能保留了回执，也可能只记得文件名；接收方往往只有一条分享链接。这里讨论 [Object Store](../../../plugins/extensions/object-store/README.md)，不是从 JR 服务端按摘要[下载托管附件](../../hosting/files.md#按摘要取件)。
+使用者希望取回文件像上传一样方便。上传方可能保留了回执，也可能只记得文件名；接收方往往只有一条分享链接。这里讨论 [Object Store](../../../plugins/extensions/object-store/README.md)，不是从 JR 服务端按摘要[下载托管附件](../../../plugins/service/hosting/files.md#按摘要取件)。
 
 ## 思路怎么变了
 

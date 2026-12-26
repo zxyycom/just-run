@@ -1,8 +1,8 @@
 # 区分普通数据和嵌套调用
 
-要在预览里列出动作输入中的嵌套调用，先看动作声明了哪些[槽位](../../docs/plugins/contracts.md#动作字段)。同样的 `{ $read: "note" }`，放在普通槽位里表示调用，放在槽位外就是数据。
+要在预览里列出动作输入中的嵌套调用，先看动作声明了哪些[槽位](../actions/contracts.md#动作字段)。同样的 `{ $read: "note" }`，放在普通槽位里表示调用，放在槽位外就是数据。
 
-其他项目用 `link:` 将 `@just-run/contracts` 指向[同版源码](../../docs/development/guide.md#单独消费源码入口)的 `plugins/contracts`。在该目录可用 Node.js 24.18+ 直接试，无需 Ajv：
+其他项目用 `link:` 将 `@just-run/contracts` 指向[同版源码](../../docs/development/setup.md#单独消费源码入口)的 `plugins/contracts`。在该目录可用 Node.js 24.18+ 直接试，无需 Ajv：
 
 ```sh
 node --input-type=module <<'JS'
@@ -23,6 +23,6 @@ JS
 
 `nested` 返回以输入中的表达式对象为键的 `Map`，不执行动作。改用 `title: "笔记"` 直接传值，`calls.size` 就是 0。
 
-[回调](../../docs/plugins/binding.md#回调参数)由 `callbacks` 声明，用 `{ $read: {} }` 占位，调用时才传实参。
+[回调](../actions/binding.md#回调参数)由 `callbacks` 声明，用 `{ $read: {} }` 占位，调用时才传实参。
 
 从包根可导入 `Json`、`Task` 等 TypeScript 类型。检查模块的默认导出和钩子用 `@just-run/contracts/bindings` 的 `checkPlugin`；校验输入或结果用 [Schema](../schema/README.md)。

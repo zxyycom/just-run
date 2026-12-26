@@ -4,7 +4,7 @@
 
 ## 安装前核对本地包
 
-将 `@just-run/pnpm` 链接到[同版源码](../../docs/development/guide.md#单独消费源码入口)，准备好各包依赖和系统 tar。在 `plugins/pnpm/` 用 Node.js 24.18+ 运行，把路径换成已有的受信 `.tgz`：
+将 `@just-run/pnpm` 链接到[同版源码](../../docs/development/setup.md#单独消费源码入口)，准备好各包依赖和系统 tar。在 `plugins/pnpm/` 用 Node.js 24.18+ 运行，把路径换成已有的受信 `.tgz`：
 
 ```sh
 node --input-type=module - /path/to/stamp.tgz <<'JS'
@@ -19,13 +19,13 @@ JS
 
 ## 什么时候会写入
 
-实际操作前，在 PATH 中提供 pnpm 11.9.0。确认包来源和联网权限，并取得目标目录及[工作区共享锁和模块目录](../../docs/installation/dependencies.md#pnpm-与工作区)的写入授权。JR 调用 pnpm 时禁用安装脚本和自定义 pnpmfile 钩子。
+实际操作前，在 PATH 中提供 pnpm 11.9.0。确认包来源和联网权限，并取得目标目录及[工作区共享锁和模块目录](../install/dependencies.md#pnpm-与工作区)的写入授权。JR 调用 pnpm 时禁用安装脚本和自定义 pnpmfile 钩子。
 
 从包根导入 `withPnpm`，按 `withPnpm(input, apply, resources?)` 传参：
 
 - `input` 用 `directory` 选使用方目录，`operation` 选 `install`、`add`、`update` 或 `remove`。添加和移除要给 `target`。
   只有无目标的 `install` 可设 `frozenLockfile: true`，仍可能写入模块。
-- pnpm 成功后才调用异步函数 `apply()`，其返回值就是调用结果。若检查失败，在回调中抛错，`withPnpm` 会[尝试恢复声明、锁和模块](../../docs/installation/dependencies.md#移除依赖与处理失败)。回调自行写出的其他文件由调用方负责。
+- pnpm 成功后才调用异步函数 `apply()`，其返回值就是调用结果。若检查失败，在回调中抛错，`withPnpm` 会[尝试恢复声明、锁和模块](../install/dependencies.md#移除依赖与处理失败)。回调自行写出的其他文件由调用方负责。
 - 非冻结的 `install` 和 `add` 可用 `resources` 指向含 `packages/bundled.json` 的完整 JR 资源目录。随版包只匹配精确版本，优先保留已锁定的包和用户指定的来源。
 
 只需制包时用 `runPnpm(directory, args)`。`args` 数组必须依次为 `pack`、`--out` 和获准写入的输出文件绝对路径。

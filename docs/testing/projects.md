@@ -1,8 +1,8 @@
 # 验证项目、命令与安装
 
-[文档导航](../document-navigation.md) · [复跑入口](../development/guide.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
+[文档导航](../document-navigation.md) · [复跑入口](strategy.md#维护与复跑) · [隔离与证据](strategy.md#隔离与证据)
 
-从 JR 根目录运行。常规测试可按[领域补验](../development/guide.md#选择检查)，也可单独运行，例如 `node --test tests/projects/command-tree.test.ts`。要核对打包、安装或真实工具的行为，再选对应的专项命令。
+从 JR 根目录运行。常规测试可按[领域补验](strategy.md#选择检查)，也可单独运行，例如 `node --test tests/projects/command-tree.test.ts`。要核对打包、安装或真实工具的行为，再选对应的专项命令。
 
 ## 从清单到调用
 
@@ -47,14 +47,14 @@
 1. 用随版 JR [初始化用户层](../../plugins/settings/README.md#从模板开始)。本地 Schema 应与同层 `schema` 输出等价，质量仍为默认值 80。
    另在支持 YAML Schema 的编辑器中断网打开 YAML，核对质量说明、90 合法、101 越界。直接校验 JSON Schema 不能证明编辑器给出了提示。
 2. 用户层设 90，当前目录设 75。用随版 [Node 入口](../../plugins/settings/development.md#从-node-调用)与 CLI 的 `explain` 对照，应同为 75、来源 `directory`。
-3. 在[第二个项目改挂命令](../../plugins/settings/development.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../distribution/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
+3. 在[第二个项目改挂命令](../../plugins/settings/development.md#在另一个项目改挂命令)，应读到 90、来源 `user`。再按[插件包验收](../../plugins/build/package.md#打包与验收)改用包依赖，移走临时作者目录后，核对标识、版本、值和来源不变。
 4. 用 [`--shared`](../../plugins/settings/README.md#共用一个值) 为用户层设置 Python，再为 `picture` 单独覆盖。共用 Schema 不含 `quality`。
 
    CLI 和独立 Node 应先读到 `user`，执行 `global-jr settings unset picture python --scope user --in .` 后恢复 `shared:user`。
 
 ### 核对公开声明和示例
 
-运行 [`node tests/projects/capabilities.integration.ts`](../../tests/projects/capabilities.integration.ts) 检查主线公开声明及示例形状，不执行示例。要同时检查[按需准备的插件](../development/guide.md#维护独立插件)，追加 `--plugin <目录名>`，可重复。[mdpeek](integrations.md#原生命令对照)依赖外部制品，由安装后的专项验证检查。
+运行 [`node tests/projects/capabilities.integration.ts`](../../tests/projects/capabilities.integration.ts) 检查主线公开声明及示例形状，不执行示例。要同时检查[按需准备的插件](../development/setup.md#维护独立插件)，追加 `--plugin <目录名>`，可重复。[mdpeek](integrations.md#原生命令对照)依赖外部制品，由安装后的专项验证检查。
 
 要执行示例，另起一次命令，在脚本名后选择以下参数：
 
@@ -71,7 +71,7 @@
 | [`node tests/projects/structured-cli.integration.ts`](../../tests/projects/structured-cli.integration.ts) | 对照源码挂载和单文件命令的目录、别名、文件与管道输入 |
 | [`node tests/distribution/declarations.integration.ts`](../../tests/distribution/declarations.integration.ts) | 安装后离线调用，核对声明和回调校验 |
 | [`node tests/distribution/cli-plugin.integration.ts`](../../tests/distribution/cli-plugin.integration.ts) | 调用组合中的 CLI 动作 |
-| [`node tests/distribution/build-composition.integration.ts`](../../tests/distribution/build-composition.integration.ts) | 核对[固定组合](../distribution/composition.md)的回调、转导、依赖裁剪和交付 |
+| [`node tests/distribution/build-composition.integration.ts`](../../tests/distribution/build-composition.integration.ts) | 核对[固定组合](../../plugins/build/composition.md)的回调、转导、依赖裁剪和交付 |
 | [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) | 按入口构建，验证精简版不携带刷新实现、同源引用冲突和发布内容。制包场景还需 pnpm 11.9.0 和 tar |
 | [`node tests/distribution/fixed-admission.integration.ts`](../../tests/distribution/fixed-admission.integration.ts) | 核对准入、嵌套及超限时业务未执行。可追加 CLI 文件路径 |
 
@@ -83,7 +83,7 @@
 - **使用安装结果**：[组合管理动作、查询与失败中止](../../tests/installation/management-actions.test.ts) · [临时 shell 配置与路径设置](../../tests/installation/setup.test.ts) · [直接包依赖与默认动作](../../tests/installation/package-project.test.ts)
 - **目录安装**：[打包](../../tests/distribution/delivery-bundle.test.ts) · [发行依赖搬移](../../tests/distribution/delivery-releases.test.ts) · [归档还原](../../tests/installation/delivery-archive.test.ts) · [现场配置](../../tests/installation/delivery-site.test.ts) · [升级和回滚](../../tests/installation/managed-delivery.test.ts)
 
-以下涉及包管理的专项用[离线 pnpm 11.9.0](../installation/dependencies.md#pnpm-与工作区)、本地包和隔离存储。Windows 上确认 JR 能找到 `pnpm.exe` 或 PATH 目录下的 `node_modules/pnpm/bin/pnpm.mjs`。
+以下涉及包管理的专项用[离线 pnpm 11.9.0](../../plugins/install/dependencies.md#pnpm-与工作区)、本地包和隔离存储。Windows 上确认 JR 能找到 `pnpm.exe` 或 PATH 目录下的 `node_modules/pnpm/bin/pnpm.mjs`。
 
 | 命令 | 工具 | 观察点 |
 | --- | --- | --- |

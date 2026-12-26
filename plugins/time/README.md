@@ -1,6 +1,6 @@
 # 计算下次巡检时刻
 
-`after` 把本轮时刻 `at` 加上间隔 `delay`，返回 `{nextAt}`。时刻是 Unix 毫秒数，间隔为正整数毫秒。传 `delay: null` 得到 `{nextAt: null}`，表示[停检当前对象](../../docs/hosting/events.md#选择触发条件)。
+`after` 把本轮时刻 `at` 加上间隔 `delay`，返回 `{nextAt}`。时刻是 Unix 毫秒数，间隔为正整数毫秒。传 `delay: null` 得到 `{nextAt: null}`，表示[停检当前对象](../service/hosting/events.md#选择触发条件)。
 
 ## 在请求中试算
 

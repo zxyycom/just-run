@@ -111,7 +111,7 @@ global-jr exec --in . --from editor -- length count "  Notes  "
 
 ## 批量统计标题
 
-进入完整的 `examples/command-tree/` 副本。将下面的内容保存为 `titles.yaml`。它沿用 [`count.yaml`](command-tree/count.yaml) 的调用，给 [`$count` 动作](command-tree/jr.yaml)加上[两组输入](../docs/execution/requests.md#同一动作的多组输入)。这里直接调用动作，不经过命令行解析。
+进入完整的 `examples/command-tree/` 副本。将下面的内容保存为 `titles.yaml`。它沿用 [`count.yaml`](command-tree/count.yaml) 的调用，给 [`$count` 动作](command-tree/jr.yaml)加上[两组输入](../plugins/dsl/requests.md#同一动作的多组输入)。这里直接调用动作，不经过命令行解析。
 
 ```yaml
 run: {$count: {text: "Quick start"}}
@@ -157,9 +157,9 @@ global-jr preview --config examples/managed.yaml examples/batch.yaml
 global-jr run --config examples/managed.yaml examples/batch.yaml
 ```
 
-运行时两项不能同时占用这份额度。按 `id` 核对 `first` 得到 `5`、`second` 得到 `6`。结果数组的顺序不能证明执行顺序。要验证[额度检查](../docs/execution/requests.md#调度)，把请求中的 `cpu: 1` 改成 `cpu: 0` 再预览，首项所需的一份已超过本批上限。改回 `1` 后可继续运行。
+运行时两项不能同时占用这份额度。按 `id` 核对 `first` 得到 `5`、`second` 得到 `6`。结果数组的顺序不能证明执行顺序。要验证[额度检查](../plugins/dsl/requests.md#调度)，把请求中的 `cpu: 1` 改成 `cpu: 0` 再预览，首项所需的一份已超过本批上限。改回 `1` 后可继续运行。
 
-要让不同批次共享额度，见[嵌入运行时](../docs/plugins/binding.md#嵌入运行时)或[托管调度器](../docs/hosting/batches.md)。
+要让不同批次共享额度，见[嵌入运行时](../plugins/actions/binding.md#嵌入运行时)或[托管调度器](../plugins/service/hosting/batches.md)。
 
 ## 用已有程序检查视频尺寸
 
@@ -169,7 +169,7 @@ global-jr run --config examples/managed.yaml examples/batch.yaml
 2. 实际运行需要 PATH 中的 `ffprobe`。在 `check.yaml` 里把 `clip.mp4` 换成有权读取的视频路径，路径相对 `editor/`。用 `global-jr run check.yaml` 查看 `result`。
 3. 只把 `minWidth` 改为 `960` 再运行。若视频宽度为 1280，两次的 `width` 都是 `1280`，`meetsMinimum` 从 `false` 变为 `true`。
 
-这里的[原生命令](../docs/plugins/binding.md#原生命令)接受一组程序参数，适用于受信请求。若要让外部用户选择文件，用适配函数限定参数并校验路径。
+这里的[原生命令](../plugins/actions/binding.md#原生命令)接受一组程序参数，适用于受信请求。若要让外部用户选择文件，用适配函数限定参数并校验路径。
 
 ## 两个项目共用一次提交
 
@@ -211,7 +211,7 @@ cd ..
 
 新的提交号表示新工作；[采集动作](service/rank/actions.mjs)用 `round` 作查重键，所以换策略不必重新采集。进入 `reader/` 重跑 `global-jr run query.yaml`，原号 `sample-1` 的结果仍是 `A`。
 
-回到 `examples/service/`，用 `global-jr service shutdown --config service.yaml` 关闭自己启动的实例。下次从头试验用新副本。接入自己的项目见[用动作提交和查询](../docs/hosting/batch-actions.md)。
+回到 `examples/service/`，用 `global-jr service shutdown --config service.yaml` 关闭自己启动的实例。下次从头试验用新副本。接入自己的项目见[用动作提交和查询](../plugins/service/hosting/batch-actions.md)。
 
 ## 组合、交付和接入工具
 
@@ -220,7 +220,7 @@ cd ..
 | 让使用方改名挂载、切换依赖来源 | [直接引用作者清单](plugin-package.md#直接引用作者清单) → [换成插件包](plugin-package.md#保留别名换成插件包)（pnpm、Bun、tar） → [只交付独立命令](plugin-package.md#只交付独立命令) |
 | 在运行时传入回调实参 | [手写回调与声明生成](plugin-callbacks.md)，从类型声明构建需要 Bun 和 TypeScript |
 | 对比源码引用、本机安装与项目锁 | [发布同一工具的两个版本](project-versions.md)，需要 PowerShell 7.4+ 和 Bun |
-| 试跑余额提醒 | 按[接入说明](../docs/service/attachments.md#接入监测项目试跑余额提醒)准备自己的空实例和[监测清单](monitor/jr.yaml)，用模拟余额触发提醒 |
+| 试跑余额提醒 | 按[接入说明](../plugins/service/attachments.md#接入监测项目试跑余额提醒)准备自己的空实例和[监测清单](monitor/jr.yaml)，用模拟余额触发提醒 |
 
 下列示例只在**源码仓库**中提供，完整发行版不含这些目录：
 

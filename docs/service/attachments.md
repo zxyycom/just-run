@@ -38,7 +38,7 @@ $plan.preview | ConvertTo-Json -Depth 8
 - `watch`：`actions` 只有 `check` 和 `notify`。`rules` 只有 `low`，对象为 `demo`，来源为 `balance`，低于 20 触发，恢复到 30 后重置。
 - `manual`：只有 `check`，`rules` 为空。
 
-预览中的 `rules` 不含请求正文。选择 `watch` 时，打开 `monitor/jr.yaml` 核对 `exports.triggers.low.request` 调用的是 `$notify`，再读 `monitor/account.mjs` 确认它只返回文字，不对外发送通知。
+预览中的 `rules` 不含请求正文。选择 `watch` 时，另查 `monitor/jr.yaml` 的 `exports.triggers.low.request` 是否调用 `$notify`。再读 `monitor/account.mjs`，确认只返回文字，不对外发送通知。
 
 ### 核准并启用
 
@@ -81,28 +81,31 @@ if ($id -and $id -ne $previousId) { global-jr batch wait $id }
 
 先在服务所在机器上恢复依赖并[选版](../installation/releases.md#安装与选版)。以下命令用默认实例。
 
-将下表的选择保存为 `target.yaml`。例如使用方目录与服务配置目录相邻时，写 `{manifest: ../app/jr.yaml, alias: meter, entry: watch}`。
+将接入目标保存为 `target.yaml`。`manifest` 的相对路径从**服务配置所在目录**解析。按服务如何找到提供方选一种写法：
+
+- 直接接入源码：`{manifest: ../monitor/jr.yaml, entry: watch}`，填提供方清单。
+- 通过使用方接入：`{manifest: ../app/jr.yaml, alias: meter, entry: watch}`，填使用方清单和其中的依赖别名。`meter` 可指向源码、已安装包或已锁定的发行依赖。
+
+其余字段对两种写法都适用：
 
 | 输入 | 含义 |
 | --- | --- |
-| `manifest` | 服务可读的清单。相对路径按服务配置所在目录解释。直接接入源码时填提供方的清单 |
-| `alias` | 通过使用方接入时，`manifest` 填使用方清单，`alias` 选其中的源码、已安装包或已锁定发行依赖 |
 | `entry` | 从 `exports.services` 选择一项。省略时采用 `defaultService`；没有默认入口时按提示选择 |
 | `name` | 接入名，默认取 `alias`，未填别名时取项目名。用于查看和移除；服务中的动作和规则名仍按声明命名，冲突时拒绝 |
 | `dev` | 只对受信的本地源码显式设为 `true`。监听已选源码，实现变化自动检查并重载，不覆盖新增授权 |
 
-旧目标可继续单独使用 `project`，不能与 `manifest` 并写。两种输入都从 `preview.manifest` 核对路径。已有授权和原单见[迁移服务清单路径](../hosting/recovery.md#迁移服务清单路径)。
-
 ### 预览并启用
 
-1. 用 `global-jr service manage preview-attach --file target.yaml` 连接已启动的实例。服务只按声明检查规则引用的动作和额度，不执行模块。
-2. 在 `preview` 中核对来源 `kind`、`version`、入口、动作、规则、初始占用 `uses` 和将移除的动作 `removed`。业务代码和资源清单由部署方核实，实际输入在触发时校验。
+服务按声明检查规则引用的动作和额度，预览不执行模块。部署方核实业务代码和资源清单，实际输入在触发时校验。
+
+1. 用 `global-jr service manage preview-attach --file target.yaml` 连接已启动的实例。核对 `preview.manifest` 中的清单绝对路径和选用的别名（如有）。
+2. 在 `preview` 中核对来源 `kind`、`version`、入口、动作、规则、初始占用 `uses` 和将移除的动作 `removed`。
 3. 管理员批准后，将原输入另存为 `approved.yaml`，增加字段 `revision`，值取 `preview.revision`。
 4. 执行 `global-jr service manage attach --file approved.yaml` 启用。此时会加载实现，可能立即触发到期规则。随后用 `global-jr service manage inspect` 核对 `attachments` 和 `plugins`。
 
 **换包或切版**：沿用同一 `manifest`、`alias` 和接入名重新预览、确认。接入名已指向其他清单或别名时服务拒绝替换。新提交采用新绑定，在途任务和已登记待办沿用原绑定。
 
-**源码重载**：`dev: true` 信任选定源码的实现变动。变更依赖、资源范围、清单或规则时重新授权。仅[迁移具名发行依赖的键名](../hosting/recovery.md#迁移服务清单路径)而不改变绑定时，可沿用原授权。自动重载失败保留旧绑定，查看 `attachments[].error`。
+**源码重载**：`dev: true` 信任选定源码的实现变动。依赖、资源范围、清单或规则变化时重新授权；仅更换旧字段名的例外见[迁移服务清单路径](../hosting/recovery.md#迁移服务清单路径)。自动重载失败保留旧绑定，查看 `attachments[].error`。
 
 备份时连同状态文件保留整个授权目录，包括动作归档（如 `jobs.json.grants/objects/`）。动态接入与配置绑定依赖的原件不同，见[保存和恢复](../hosting/recovery.md#保存和恢复)。
 

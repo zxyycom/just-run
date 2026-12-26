@@ -49,7 +49,7 @@ init:
     choose: {manifest: ./jr.yaml, alias: rank, action: choose}
 ```
 
-`manifest` 相对服务配置指向**使用方清单**，`alias` 是其中的依赖别名，`action` 是提供方的公开动作名。旧配置的 `project` 仍可读，换写时按[迁移服务清单路径](recovery.md#迁移服务清单路径)核对。
+`init.plugins` 和 `catalog` 中的 `manifest` 都相对服务配置目录指向**使用方清单**。`alias` 是其中的依赖别名，`action` 是提供方的公开动作名。旧配置见[迁移服务清单路径](recovery.md#迁移服务清单路径)。
 
 组合请求里的依赖由声明组合的项目解析，不自动对客户端开放。客户端从请求中选择的槽位动作和回调须另行启用，如示例中的 `candidates`、`stable` 和 `fast`。
 
@@ -68,21 +68,23 @@ init:
 
 `register` 的 `name` 是服务动作名，`alias` 是 `catalog` 中的候选名。若需新增候选，先按[保存和恢复](recovery.md#保存和恢复)安排停机，再修改配置并重启。修改 `init.plugins` 不会覆盖已有状态。
 
-例如，[双版本示例](../../examples/project-versions.md#只更新本机命令)的使用方把 `stamp` 发行项目取名为 `marker`。假设服务已将它的 `mark` 动作开放为 `stamp`，要切换到已安装的 `2.0.0`，在服务配置中准备以下候选（按实际版本和使用方路径替换）：
+例如，[双版本示例](../../examples/project-versions.md#只更新本机命令)在 `app/jr.yaml` 中把发行版 `stamp` 绑定为 `marker`。假设服务配置也在 `app/`，已将其 `mark` 动作开放为 `stamp`。要切换到已安装的 `2.0.0`，在服务配置中准备以下候选：
 
 ```yaml
 catalog:
   next: {manifest: ./jr.yaml, alias: marker, action: mark, version: '2.0.0'}
 ```
 
-确认 `service.yaml` 指向目标服务，已保留旧单所需的制品，再执行：
+这里 `catalog.next.alias` 选依赖 `marker`，下面 `register` 的 `alias` 选候选 `next`。在 `app/` 确认 `service.yaml` 指向目标服务，已保留旧单所需的制品，再执行：
 
 ```powershell
 @{name='stamp'; alias='next'} | ConvertTo-Json | global-jr service manage --config service.yaml register --file -
 global-jr service manage --config service.yaml inspect
 ```
 
-在 `plugins` 中核对 `stamp` 的版本、`active` 和 `available`。候选加载失败时保留原绑定。只需停用该配置动作时，给 `unload` 传 `{"name":"stamp"}`，无需指定候选。动态接入的动作由原接入管理，服务拒绝用 `register` 或 `unload` 改动。
+在 `plugins` 中核对 `stamp` 的版本、`active` 和 `available`。候选加载失败时保留原绑定。
+
+只需停用该配置动作时，给 `unload` 传 `{"name":"stamp"}`。动态接入的动作由原接入管理，服务拒绝用 `register` 或 `unload` 改动。
 
 ### 试跑同版重载
 
@@ -102,7 +104,7 @@ catalog:
 global-jr service manage --config service.yaml inspect
 ```
 
-这里的 `alias: next` 指 `catalog.next`，不是项目别名。候选加载失败时保留原绑定；成功后查 `plugins` 中 `choose` 的 `active` 和 `available`。同一模块的其他动作不变。
+成功后查 `plugins` 中 `choose` 的 `active` 和 `available`。同一模块的其他动作不变。
 
 将 `request.yaml` 另存为 `next.yaml`，只把 `id` 改成 `sample-2`。运行 `global-jr run next.yaml`，首项 `result.items[0].result` 应为 `test`。
 

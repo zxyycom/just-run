@@ -8,7 +8,9 @@
 
 ## 选择触发条件
 
-每条规则指定非空且不重复的 `objects`、一个 `when` 和一个普通请求对象 `request`。时间用 Unix 毫秒，间隔用毫秒。表中第二列的 `source` 只指服务配置顶层 `triggers` 中的授权字段。观测、余量和事件规则须单列匹配的来源，时间规则不填。项目入口与动态订阅直接在 `when` 中指定条件。
+每条规则指定非空且不重复的 `objects`、一个 `when` 和一个普通请求对象 `request`。时间用 Unix 毫秒，间隔用毫秒。
+
+项目入口与动态订阅直接在 `when` 中指定条件。只有[服务配置顶层的 `triggers` 授权](#用计数服务试跑余额提醒)才按表中第二列另填 `source`：观测、余量和事件规则须匹配来源，时间规则不填。
 
 | `when` | 配置式授权的 `source` 与触发行为 |
 | --- | --- |
@@ -90,7 +92,9 @@ run:
 
 ## 用计数服务试跑余额提醒
 
-这条规则由部署方写在服务配置里，无需接入 `monitor`。单独准备[本机计数示例](batches.md#本机示例)的工作目录、计数模块和配置。不要覆盖随版 `examples/monitor` 或已接入的 `monitor/`。在新目录 `monitor/` 中创建 `jr.yaml`，令 `low` 监测 `account`，触发时调用 `$count`：
+部署方在清单中定义规则，在服务配置中授权，无需动态接入。升级已有授权见[迁移服务清单路径](recovery.md#迁移服务清单路径)。
+
+在独立工作目录准备[本机计数示例](batches.md#本机示例)的计数模块和配置。另建 `monitor/jr.yaml`，保留随版和已接入的监测项目原件。以下规则 `low` 监测 `account`，触发时调用 `$count`：
 
 ```yaml
 exports:
@@ -104,7 +108,7 @@ exports:
 
 把计数服务配置另存为 `.local/monitor.yaml`，改用空闲回环端口、新状态文件和独立日志（如 `state: monitor.json`、`log: monitor.log`）。仅在受信的单用户环境使用此无认证配置。
 
-保留 `init`，在顶层增加以下授权。`manifest` 相对服务配置直接指向**定义规则的清单**，`actions` 只列允许该规则使用的服务端动作名，包括请求中的嵌套动作和回调：
+保留 `init`，在顶层以 `warn` 授权清单中的 `low`。`manifest` 相对服务配置目录直接指向**定义规则的清单**。`actions` 只列允许该规则使用的服务端动作名，包括请求中的嵌套动作和回调：
 
 ```yaml
 triggers:
@@ -115,7 +119,7 @@ triggers:
     actions: [count]
 ```
 
-已有授权只把 `project` [改为 `manifest`](recovery.md#迁移服务清单路径)时，原规则的进度、暂停和停用状态不变。
+### 上报并核对计数结果
 
 运行 `global-jr serve .local/monitor.yaml`，确认 `started: true` 后，在另一终端以管理员权限报告一次余额：
 
@@ -124,7 +128,9 @@ triggers:
 global-jr service manage --config .local/monitor.yaml inspect
 ```
 
-在 `triggers` 中找到 `name: warn`、`object: account`，将本次新增的 `lastId` 代入 `global-jr batch wait --config .local/monitor.yaml <提交号>`。首项应为 `done`，结果为 `7`（`account` 的长度）。重复报告同一序号不会产生新批次。
+在 `triggers` 中找到 `name: warn`、`object: account`，将本次新增的 `lastId` 代入 `global-jr batch wait --config .local/monitor.yaml <提交号>`。
+
+首项应为 `done`，结果为 `7`（`account` 的长度）。重复报告同一序号不会产生新批次。
 
 试完用 `global-jr service shutdown --config .local/monitor.yaml` 关闭自己的实例。
 

@@ -9,7 +9,7 @@ import { isPackageRef } from "@just-run/project/references";
 import { projectState } from "@just-run/install/state";
 import { readText } from "@just-run/paths/text";
 import type { Json } from "@just-run/contracts";
-import { parseRequest } from "@just-run/dsl/request";
+import { parseRequest } from "@just-run/dsl/document";
 import type { ProjectDefinition } from "@just-run/project";
 
 // 沿用 JR 选版和只读制品校验。交付的是已锁定的实现，不携带发行源地址或整份作者缓存。

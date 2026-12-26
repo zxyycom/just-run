@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { absent, regularFile } from "@just-run/paths";
-import { readDocument } from "@just-run/dsl/document";
+import { parseRequest, readDocument } from "@just-run/dsl/document";
 import type { Pins } from "@just-run/project/release";
 import { address, sameLocation } from "@just-run/paths/location";
 import { isPackageRef, projectName } from "@just-run/project/references";
@@ -13,7 +13,6 @@ import { checkName, object } from "@just-run/contracts";
 import { packageName } from "@just-run/project/package-name";
 import { packageDependencies } from "@just-run/project/packages";
 import type { withPnpm } from "@just-run/pnpm";
-import { parseRequest } from "@just-run/dsl/request";
 
 type State = Awaited<ReturnType<typeof projectState>>;
 type Pnpm = Parameters<typeof withPnpm>[0];

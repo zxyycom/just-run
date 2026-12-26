@@ -6,7 +6,7 @@ import { asJson } from "@just-run/contracts/bindings";
 import { entryInfo, exampleFields, expandManifest, moduleParts } from "./config.ts";
 import { checkName, text, object, readQuotas, type Json, type Quotas } from "@just-run/contracts";
 import { defaultActionName, dependencies, projectName } from "./references.ts";
-import { parseRequest } from "@just-run/dsl/request";
+import { parseRequest } from "@just-run/dsl/document";
 
 type ModuleEntry = string | { module: string; [key: string]: unknown };
 type Artifact = { url: string; sha256: string };

@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { expand } from "../../plugins/dsl/request.ts";
+import { expand, expandRequest, parseRequest } from "../../plugins/dsl/request.ts";
+
+test("读文本不解释调度字段，展开请求时保留额度和前置关系并拒绝无效值", () => {
+  const tasks = ["read", "write"].map(id => ({ id, run: { $job: {} } }));
+  const limits = { cpu: 1 };
+  const relations = { write: { dependsOn: ["read"] } };
+  const read = (schedule: unknown) => parseRequest(JSON.stringify({ tasks, schedule }), "json");
+  const registry = new Map();
+  assert.deepEqual(expandRequest(read({ limits, relations }), registry).schedule, { limits, relations });
+
+  const negative = read({ limits: { cpu: -1 }, relations });
+  const cycle = read({ limits, relations: { ...relations, read: { observes: ["write"] } } });
+  assert.throws(() => expandRequest(negative, registry), /\/schedule\/limits\/cpu/);
+  assert.throws(() => expandRequest(cycle, registry), /\/schedule\/relations.*循环/);
+});
 
 test("变体独立覆盖引用的模板，显式写入相同的值也改变来源", () => {
   const base = { id: "business", options: { keep: true, duration: 5, label: "old", pages: [1, 2] } };

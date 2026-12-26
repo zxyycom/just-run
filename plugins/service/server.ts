@@ -12,7 +12,7 @@ import { idleGuard, openHost, readHostConfig } from "./host/host.ts";
 import { idleTimeout } from "./instances.ts";
 import type { TriggerClock } from "@just-run/execution/triggers";
 import { object, type Json } from "@just-run/contracts";
-import { maxDocumentBytes, parseRequest } from "@just-run/dsl/request";
+import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
 
 function fail(statusCode: number, message: string): never {
   throw Object.assign(new Error(message), { statusCode });

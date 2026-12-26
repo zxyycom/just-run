@@ -7,7 +7,7 @@ import {
 import { readControl, readSelection } from "./host/control.ts";
 import { configureInstance, connectInstance } from "./instances.ts";
 import { checkName, object } from "@just-run/contracts";
-import { parseRequest } from "@just-run/dsl/request";
+import { parseRequest } from "@just-run/dsl/document";
 import { readCommandInput, readInvocation } from "@just-run/inputs/invocation";
 import { command } from "@just-run/cli/terminal";
 

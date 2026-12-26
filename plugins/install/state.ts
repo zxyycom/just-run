@@ -4,7 +4,7 @@ import { isMap, isScalar, parseDocument } from "yaml";
 import { isPackageRef, type ProjectRef } from "@just-run/project/references";
 import { readProjectDefinition } from "@just-run/project";
 import { object } from "@just-run/contracts";
-import { parseRequest } from "@just-run/dsl/request";
+import { parseRequest } from "@just-run/dsl/document";
 
 function sameReference(a?: ProjectRef, b?: ProjectRef) {
   if (!a || !b || typeof a === "string" || typeof b === "string") return a === b;

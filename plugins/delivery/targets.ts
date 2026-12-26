@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { satisfies } from "semver";
 import { isStringArray, object } from "@just-run/contracts";
-import { parseRequest } from "@just-run/dsl/request";
+import { parseRequest } from "@just-run/dsl/document";
 
 const platform = process.platform + "-" + process.arch;
 const node = "24.18.0";

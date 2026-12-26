@@ -1,50 +1,10 @@
 import { createExpansion, merge } from "./expansion.ts";
-import parseYaml from "./yaml.ts";
 import { asJson, nested, slotsOf } from "@just-run/contracts/bindings";
 import { child, object, type Binding, type Json, type Schedule, type Task } from "@just-run/contracts";
 import { readRelations, validateRelations, readSchedule } from "@just-run/execution/policy";
 
-// 解析请求和回执共同遵守的 JSON 键约束；大小和业务结构由各自的入口校验。
-export function parseJson(text: string): Json {
-  let value: Json;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    throw new Error("请求不是有效的 JSON");
-  }
-
-  // 语法已由 JSON.parse 确认。顺序跳过字符串，避开长回执上重复正则分组的栈开销。
-  const stack: Set<string>[] = [];
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "{") stack.push(new Set());
-    else if (text[i] === "}") stack.pop();
-    else if (text[i] === '"') {
-      const start = i;
-      while (text[++i] !== '"') if (text[i] === "\\") i++;
-      const end = i + 1;
-      while (text.charCodeAt(i + 1) <= 32) i++;
-      if (text[i + 1] !== ":") continue;
-      // 按解码后的名字判重，例如 id 与 \u0069d。
-      const keys = stack[stack.length - 1];
-      const key: string = JSON.parse(text.slice(start, end));
-      if (keys.has(key)) throw new Error("JSON 位置 " + start + "：重复键");
-      keys.add(key);
-    }
-  }
-  return value;
-}
-
-export const maxDocumentBytes = 1024 * 1024;
-
-export function parseRequest(text: string, format: "yaml" | "json"): Json {
-  if (Buffer.byteLength(text) > maxDocumentBytes) throw new Error("请求文本超过 1 MiB");
-  try {
-    return format === "json" ? asJson(parseJson(text), "请求") : parseYaml(text);
-  } catch (error) {
-    if (error instanceof RangeError) throw new Error("请求结构过深或过大");
-    throw error;
-  }
-}
+// 只读文本时直接使用 /document；本入口还需要执行层提供调度策略。
+export { maxDocumentBytes, parseJson, parseRequest } from "./document.ts";
 
 function fields(value: Record<string, Json>, allowed: string[], path: string): void {
   for (const key of Object.keys(value)) {

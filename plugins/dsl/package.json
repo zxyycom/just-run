@@ -11,7 +11,17 @@
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts",
-    "@just-run/execution": "link:../execution",
     "yaml": "2.8.2"
+  },
+  "peerDependencies": {
+    "@just-run/execution": "*"
+  },
+  "peerDependenciesMeta": {
+    "@just-run/execution": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@just-run/execution": "link:../execution"
   }
 }

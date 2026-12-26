@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileSha256 } from "@just-run/paths/fingerprint";
 import { readDescription } from "@just-run/declarations/artifact";
 import { object } from "@just-run/contracts";
-import { maxDocumentBytes, parseRequest } from "@just-run/dsl/request";
+import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
 import {
   deliveryLink, deliveryPath, deliveryPathKey, inside, resolveDeliveryLink, type Identity,
 } from "./archive.ts";

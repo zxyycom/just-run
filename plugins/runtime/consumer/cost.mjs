@@ -5,15 +5,15 @@ import { performance } from "node:perf_hooks";
 const start = performance.now();
 const { createRuntime } = await import("@just-run/runtime");
 const runtimeMs = performance.now() - start;
-const projectStart = performance.now();
+const actionsStart = performance.now();
 const { openActions } = await import("@just-run/runtime/actions");
-console.log({ runtimeImportMs: runtimeMs, projectImportMs: performance.now() - projectStart });
+console.log({ runtimeImportMs: runtimeMs, actionsImportMs: performance.now() - actionsStart });
 const count = value => value.length;
 const checked = { default: count, readOnly: true, schema: { type: "string" }, resultSchema: { type: "integer" } };
-for (const kind of ["bare", "plain", "schema", "nested", "project"]) {
+for (const kind of ["bare", "plain", "schema", "nested", "declared"]) {
   global.gc();
   const first = performance.now();
-  const jr = kind === "bare" ? null : kind === "project" ? await openActions("./jr.yaml") : createRuntime({
+  const jr = kind === "bare" ? null : kind === "declared" ? await openActions("./jr.yaml") : createRuntime({
     plugins: {
       count: kind === "plain" ? count : checked,
       route: { slots: ["/from"], default: ({ from }, ctx) => ctx.get(from) },

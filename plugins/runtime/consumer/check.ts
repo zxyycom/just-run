@@ -45,11 +45,11 @@ const direct = createRuntime({ resources, plugins: {
 if (false) createRuntime({ resources, limits: {}, plugins: { count: () => 0 } });
 // @ts-expect-error 动作入参必须是 JSON 值。
 if (false) await direct.call("count", () => 5);
-const project = await openActions("./jr.yaml");
+const declared = await openActions("./jr.yaml");
 const named = await connectService({ instance: "desk" });
 const remote = await connectService({ connect: settings.connect, tokenEnv: "JR_TEST_TOKEN" });
 try {
-  for (const jr of [direct, project, remote, named]) await consume(jr);
+  for (const jr of [direct, declared, remote, named]) await consume(jr);
   const bad = await remote.call("count", 42, { signal: AbortSignal.timeout(6000) }).catch((error: unknown) => error);
   if (!(bad instanceof ServiceError) || bad.statusCode !== 400 || bad.status !== "rejected") {
     throw new Error("服务输入校验失败未向调用方报告");
@@ -57,7 +57,7 @@ try {
   await cache.release();
   if (resources.usage().memory !== 2) throw new Error("空闲时只应保留实例占用");
 } finally {
-  await Promise.all([direct.close(), project.close(), remote.close(), named.close()]);
+  await Promise.all([direct.close(), declared.close(), remote.close(), named.close()]);
   await app.close();
 }
 if (resources.usage().memory !== 0) throw new Error("关闭后仍有占用");

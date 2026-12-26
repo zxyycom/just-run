@@ -24,8 +24,9 @@
 组合的单位是插件。“内部”描述一个插件在某次组合中的用途，“项目”只指共同维护一组约定的范围。
 外层可以集中声明内部插件和公开入口，内部插件也能在别处使用。[普通函数](../../docs/records/decisions/261217-bind-functions-as-actions.md)可以直接参与组合。需要单独维护一组声明时再设清单。
 
-**绑定**是给实现取一个供当前组合使用的名字。**公开**决定别人通过提供方默认能发现哪些入口。
-[现行规则](../../docs/projects/create.md#路径与可见性)在省略 `exports` 时按别名公开绑定；重构后只发现提供方声明公开的入口。
+**绑定**是给实现取一个供当前组合使用的名字。**公开**决定别人通过提供方能发现哪些入口。
+[现行规则](../../docs/projects/create.md#路径与可见性)在省略 `exports` 时按别名公开绑定；重构后[只公开显式导出的入口](../../docs/records/decisions/261226-expose-only-declared-entries.md)。
+当前组合可以按直接依赖别名查询和调用提供方的公开命令与动作，下一层不会自动取得同样的绑定。
 
 公开范围与访问权限分开。使用者可以自行绑定有权访问的模块或直接用 Node 导入，所用源码路径变化由使用者跟进。
 
@@ -59,20 +60,34 @@ Runtime、CLI、Settings 和 DSL 都是普通插件。按每条调用路径判�
 按[选定来源](../../docs/records/decisions/261224-install-from-sources-or-one-archive.md)的声明和适用的锁恢复安装，Node 依赖交给 [pnpm](../../docs/records/decisions/261218-delegate-node-dependencies-to-pnpm.md)。
 调用某个入口不意味着源会单独提供它。
 
-#### 建议拆分的 Change
+#### 推进顺序
+
+[基线](resources/baseline.md)记录起始修订、隔离方法和旧版结果。先一次拆开待验插件，按实际缺项分批恢复。
+第一项实施计划名为 `separate-declaration-discovery`。后续每项在前一阶段交接时再定任务，避免预设全部新接口。
 
 | 主题 | 可单独验收的结果 |
 | --- | --- |
-| 声明与发现 | 外层能使用内部绑定；使用者显式接入同一实现时，提供方的公开列表保持不变 |
+| 声明与发现 | 普通展开和声明查询不依赖执行环境；当前组合能调用直接依赖，公开列表只含显式导出 |
 | 插件组合与独立调用 | 直接导包、独立 CLI 和 JR 动作按各自前提运行；固定参数与用户偏好分开验证 |
 | 构建与按源安装 | 对照源声明核对制品和依赖，在隔离目录复验安装、升级与调用 |
 | JR 默认组合与自举 | 复现本地与托管执行、管理和构建等默认行为；首轮 JR 能再次构建自身 |
 
 优先从插件的公开入口自举。首轮确有启动条件缺口时，才由最小引导脚本补齐并记录原因。两轮共用构建规则。
 
+#### 声明与发现的交接
+
+- **读取**：`@just-run/dsl` 展开清单，`@just-run/dsl/document` 解析文本。
+  [声明查询](../../plugins/declarations/README.md)用 `@just-run/project/discovery` 列表和点查。坏签名不妨碍文档定位或按种类查动作。
+- **使用**：[编辑器](../../docs/projects/create.md#本地项目)内直接用 `$book.count`。
+  查动作用 `global-jr plugin info count --alias book --project .`；
+  调命令用 `global-jr project run --project . book notes count "  Notes  "`。
+- **公开**：第三方不能沿私有绑定继续查找。显式挂载后按新名调用，目标仍在声明处解析。
+- **验证**：在无内核和执行实现的七包副本查到 `count`。独立的声明查询制品同样可用。源码和插件包三层调用、两轮 JR 构建普通笔记命令均通过。对照[原始基线](resources/baseline.md)，55 个项目共减少 90 项隐式入口，没有移除显式入口。
+- **下一步**：在“插件组合与独立调用”中，沿[同一函数的三条路径](resources/composition-cases.md#同一函数三条路径)逐个验证直接函数、独立 CLI 和 JR 动作。读取独立不代表其余执行、完整安装升级或所有插件都已独立；这些仍按上表分别验收。
+
 #### 四类检查
 
-先在独立工作区一次隔离全部待验插件，排除仓库根依赖、相邻源码路径和全局 JR 的隐式补充，再按声明恢复。
+每阶段均用[三层独立性](../../docs/records/decisions/261226-verify-independence-per-entry.md)核对所选入口，尽早试用真实制品，不以延迟导入替代交付验收。
 按[测试策略](../../docs/testing/strategy.md)核对以下证据，具体对照见[验收场景](resources/composition-cases.md)。
 
 | 检查 | 需要的证据 |
@@ -87,7 +102,8 @@ Runtime、CLI、Settings 和 DSL 都是普通插件。按每条调用路径判�
 - 全量隔离可能使同一缺项引起多处失败。按最小操作和缺失的提供方归类，先恢复共同前提。
 - 本地链接可能仍指向原仓库。核对解析后的真实路径，试验使用独立目录与状态副本，便于回退。
 - 接口变化会使旧命令失效。用相同的业务输入、结果及失败条件对照新旧用法，保留原实现供复核。
+- 安装切换遵守[受管文件边界](../../docs/records/decisions/261224-upgrade-managed-installations-in-place.md)。[原单](../../docs/records/decisions/261216-freeze-hosted-bindings-per-submission.md)沿用提交时的绑定，不用新实现重投。状态不兼容时保留旧件，由原版排空，新版另建状态目录。
 
 ## Open Questions
 
-暂无待决的产品问题。接手人制定实施计划时核对起始提交与独立工作区。
+无待决的产品问题。基线只证明已列出的操作；扩展实调用、安装升级与跨平台验证留在相应阶段。

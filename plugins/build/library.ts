@@ -126,7 +126,8 @@ async function declarations(sourceDir: string, stage: string, sources: string[],
   const settings = {
     extends: base, files: [...files], include: [],
     compilerOptions: {
-      ...(base ? {} : { module: "NodeNext", target: "ES2024" }),
+      // 默认外置依赖。按 node_modules 下的包路径解析类型，不把链接的兄弟包当作作者的根外源码。
+      ...(base ? {} : { module: "NodeNext", target: "ES2024", preserveSymlinks: !inline }),
       typeRoots: options.typeRoots === undefined ? typeRoots : undefined,
       rootDir, declaration: true, emitDeclarationOnly: true, noEmit: false, noEmitOnError: true, noCheck: true,
       outDir: types, declarationDir: types, incremental: true, tsBuildInfoFile: join(stage, "types.tsbuildinfo"),

@@ -62,8 +62,9 @@ run:
 只选模块时，包根不交付 `jr.yaml`，不检查未选的 JR 依赖。根清单声明的[资源](resources.md#随项目交付资源)仍随包交付，包括准备动作生成的文件。
 `package.json` 中的运行依赖仍按[依赖选择](#选择入口和内联库)处理。
 
-需要指定编译配置时，传项目内的相对路径，如 `tsconfig: ./tsconfig.build.json`。
-构建器为 TypeScript 入口生成声明，并从交付清单移除 `devDependencies`。
+构建器为 TypeScript 入口生成声明，并从交付清单移除 `devDependencies`。默认外置所有依赖，生成声明时按 `node_modules` 中的链接路径解析类型，适合引用并排开发的源码包。
+
+需要指定编译配置时，传项目内的相对路径，如 `tsconfig: ./tsconfig.build.json`。此时由该配置决定是否保留链接路径（`preserveSymlinks`）。内联源码的要求见[选择入口和内联库](#选择入口和内联库)。
 
 编译器读入的本地声明文件（如 `.d.ts`）须同时位于项目和 `rootDir` 内，才会按相对 `rootDir` 的路径复制到 `types/`。`node_modules` 中的声明不复制。
 如果资源映射或 pnpm 已在同一路径放入声明，两份文件的内容必须完全一致。

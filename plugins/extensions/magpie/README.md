@@ -10,7 +10,7 @@
 | 插件包 | 准备 pnpm 11.9.0 和 tar，在消费项目中运行 `global-jr add ./magpie.tgz --in .`，以 `magpie` 为别名 | `global-jr exec --in . --from magpie -- jr-magpie`，向下游公开命令树时挂载 `magpie#cli/jr-magpie` |
 | 作者目录 | 在 JR 仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin extensions/magpie` | 进入 `plugins/extensions/magpie`，用 `jr` |
 
-在作者目录用 Bun、pnpm 11.9.0 和 tar 运行 `global-jr pack ../magpie.tgz` 制包，或用 `global-jr build` 生成独立命令。
+在作者目录用 Bun、pnpm 11.9.0 和 tar 运行 `global-jr build` 生成独立命令。要同时交付 Node 模块和类型，另备 TypeScript 7，运行 `global-jr pack ../magpie.tgz`。
 
 ## 查询路由和选择账户
 
@@ -54,7 +54,8 @@ run:
 
 ## 从 Node 调用
 
-安装用 `global-jr pack` 生成的插件包，从 `@just-run/magpie/native` 导入。源码目录和独立命令制品不提供这个包入口。
+从 `@just-run/magpie/native` 导入。源码链接指向 `src/native.ts`，插件包提供编译后的模块和类型。
+只交付这个模块时，在 `target: pack` 的构建请求中选 `entries: {modules: ["./native"]}`，无需选择 JR 动作。
 
 ```js
 import native from "@just-run/magpie/native";
@@ -66,7 +67,7 @@ export function send(request, signal) {
 
 只有获得发送授权后才调用 `send`。发送沿用 JR 动作的输入、选账户和失败语义。
 
-- 离线校验别名用同模块的 `accountSchema`（只检查格式）；完整契约从 `@just-run/magpie/resources/native.schema.json` 读取。
+- 离线校验别名用同模块的 `accountSchema`（只检查格式）。要从包中读取完整契约，使用完整插件包，或在 `modules` 中另选 `./resources/native.schema.json`。
 - 用户要求刷新时调用同模块的 `await refresh({}, { signal })`，查询本机网关并更新缓存，不发送模型请求。
 
 ## 本机设置、发现与发送

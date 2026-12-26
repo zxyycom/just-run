@@ -6,10 +6,7 @@
     "node": ">=24.18"
   },
   "exports": {
-    "./native": {
-      "types": "./src/native.ts",
-      "import": "./src/native.ts.mjs"
-    },
+    "./native": "./src/native.ts",
     "./resources/native.schema.json": "./resources/native.schema.json"
   },
   "dependencies": {

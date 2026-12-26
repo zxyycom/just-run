@@ -424,6 +424,35 @@ async function restore(
   return pin;
 }
 
+// 父项目换版可以改变依赖层级和别名。按各版清单展开原锁，以实际来源而非绑定名核对子件。
+function lockedDependencies(file: string, old: Pins) {
+  // 目录源按本次选择延迟展开，不能要求已经换掉的其他源仍有本机配置。
+  const scope = (pin: Pin) => pin.sourceName && !pin.source.startsWith("https:") ? pin.sourceName : undefined;
+  const roots = Map.groupBy(Object.values(old), scope);
+  const revisions = new Map<string, Pin>();
+  const key = (pin: Pin) => JSON.stringify([identity(pin), pin.version, pin.platform]);
+  function index(pin: Pin) {
+    const id = key(pin);
+    const prior = revisions.get(id);
+    if (prior) return checkRevision(prior, pin);
+    revisions.set(id, pin);
+    for (const child of Object.values(pin.plugins)) index(child);
+  }
+  function check(pin: Pin) {
+    const prior = revisions.get(key(pin));
+    // 同版摘要已经覆盖整棵子树，只有当前节点换版或换源才要继续向下找。
+    if (prior) return checkRevision(prior, pin);
+    for (const child of Object.values(pin.plugins)) check(child);
+  }
+  return async (pin: Pin) => {
+    for (const name of [undefined, scope(pin)]) {
+      for (const root of roots.get(name) ?? []) index(await localized(file, root));
+      roots.delete(name);
+    }
+    if (revisions.size) check(pin);
+  };
+}
+
 // 迁移目录源后，旧启动器仍指向原缓存。只能接管与原锁和启动器正文同时匹配的链接。
 async function previousCommands(file: string, pins: Pins, refs: Record<string, ProjectRef>) {
   const entries: Commands = new Map();
@@ -513,12 +542,26 @@ export async function manageProject(
   const projects: string[] = [];
   const checks = new ArtifactChecks();
   const releases: { alias: string; source: string; previousVersion?: string; version?: string }[] = [];
+  let checkDependencies: ReturnType<typeof lockedDependencies> | undefined;
 
   async function prepare(alias: string, pin: Pin) {
-    if (Object.hasOwn(old, alias)) checkRevision(old[alias], pin);
-    projects.push(await materialize(await localized(file, pin), { install: true }, checks));
+    const current = Object.hasOwn(old, alias) ? old[alias] : undefined;
+    let resolved = await localized(file, pin);
+    if (current && current !== pin && current.version === pin.version && identity(current) === identity(pin)) {
+      // 预取缓存还原的相对依赖可能少了 ./。同一目录源按实际清单位置比较，未换版就沿用原锁。
+      if (isAbsolute(resolved.source) && current.source === pin.source) {
+        const prior = localize(resolved.source, current);
+        checkRevision(prior, resolved);
+        pin = current;
+        resolved = prior;
+      } else checkRevision(current, pin);
+    } else if (current !== pin) {
+      checkDependencies ??= lockedDependencies(file, old);
+      await checkDependencies(resolved);
+    }
+    projects.push(await materialize(resolved, { install: true }, checks));
     plugins[alias] = pin;
-    const previousVersion = old[alias]?.version;
+    const previousVersion = current?.version;
     releases.push({
       alias, source: pin.sourceName ?? pin.source, version: pin.version,
       ...(previousVersion === undefined ? {} : { previousVersion }),

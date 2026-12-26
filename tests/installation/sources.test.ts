@@ -171,6 +171,95 @@ test("项目锁按别名保留逻辑源，空缓存异地补件，更新失败�
   assert.equal(await run("stamp", marker), "2");
 });
 
+test("预取再启用的目录源可原版更新，传递依赖换址或缺件时保留原锁和入口", async t => {
+  const { file, put, read, manage, run, publish, configure } = await fixture(t);
+  const suite = first.path + "/suite", backup = second.path + "/suite";
+  async function publishSuite(dir: string, n: number, stamp = "./stamp/jr.yaml") {
+    const { doc, code } = edition(n, "suite");
+    await put("home/" + dir + "/jr.yaml", { ...doc, plugins: { stamp } });
+    await put("home/" + dir + "/" + doc.version + "/main.mjs", code);
+  }
+  await configure(first, second);
+  await publishSuite(suite, 1);
+  await publish(suite, 3);
+  await manage(["install", "suite", "--source", first.name]);
+  await manage(["use", "suite", "--source", first.name]);
+  const state = () => Promise.all([read("home/jr.yaml"), read("home/jr.lock")]);
+  const before = await state();
+  assert.partialDeepStrictEqual(JSON.parse(before[1]), {
+    plugins: { suite: { sourceName: first.name, version: "1.0.0", plugins: { stamp: { version: "3.0.0" } } } },
+  });
+  await manage(["update", "suite"]);
+  assert.deepEqual(await state(), before);
+
+  // 同样的子项目换了实际来源，不能因已缓存相同内容而接受。
+  await publish(first.path, 3);
+  await publishSuite(suite, 1, "../stamp/jr.yaml");
+  await manage(["update", "suite"], /同版发行内容摘要不符/);
+  for (const dir of [suite, backup]) {
+    await publishSuite(dir, 2);
+    await publish(dir, 4);
+  }
+  await rename(file("home/" + suite + "/stamp/4.0.0/main.mjs"), file("withheld.mjs"));
+  await manage(["update", "suite", "--latest"], /stamp@4\.0\.0.*ENOENT.*main\.mjs/);
+  assert.deepEqual(await state(), before);
+  await rename(file("home/feeds"), file("offline"));
+  assert.equal(await run("suite"), "1");
+});
+
+test("父项目换版后仍按原锁核对传递依赖，改别名、加层和清空缓存都不能同版换件", async t => {
+  const { file, put, read, manage, run, configure } = await fixture(t);
+  let feed = first;
+  async function publish(dir: string, version: string, n: number, plugins: Record<string, string> = {}) {
+    const name = basename(dir);
+    const base = "home/" + feed.path + "/" + dir + "/";
+    const { code, doc } = edition(n, name);
+    const entry = { url: "./main.mjs", sha256: hash("sha256", code) };
+    await put(base + "jr.yaml", { name, versions: { [version]: "./" + version + "/jr.yaml" } });
+    await put(base + version + "/jr.yaml", { ...doc, version, plugins, artifacts: { default: { "main.mjs": entry } } });
+    await put(base + version + "/main.mjs", code);
+  }
+  const stamp = "../../stamp/jr.yaml";
+  await configure(feed);
+  await publish("stamp", "3.0.0", 3);
+  await publish("suite", "1.0.0", 1, { marker: stamp });
+  await manage(["install", "suite", "--source", first.name]);
+  await manage(["use", "suite", "--source", first.name]);
+  const before = await read("home/jr.lock");
+  const update = ["update", "suite"];
+  const conflict = /stamp@3\.0\.0.*同版发行内容摘要不符/;
+  await publish("suite", "1.1.0", 2, { marker: stamp });
+  await publish("stamp", "3.0.0", 9);
+  await manage(update, conflict);
+  await rename(file("home/cache"), file("previous-cache"));
+  await manage(update, conflict);
+  feed = { ...first, path: "feeds/moved" };
+  await rename(file("home/" + first.path), file("home/" + feed.path));
+  await configure(feed);
+  await publish("bridge", "2.0.0", 4, { renamed: stamp });
+  await publish("suite", "1.1.0", 2, { helper: "../../bridge/jr.yaml" });
+  await manage(update, conflict);
+  assert.equal(await read("home/jr.lock"), before);
+  await manage(["install", "--frozen-lockfile"]);
+  assert.equal(await run("suite"), "1");
+
+  // 原址保留旧内容；同名同版的另一份发行源可以有不同制品。
+  await publish("stamp", "3.0.0", 3);
+  await publish("other/stamp", "3.0.0", 9);
+  await publish("bridge", "2.0.0", 4, { renamed: stamp, other: "../../other/stamp/jr.yaml" });
+  await manage(update);
+  assert.equal(await run("suite"), "2");
+  const updated = await read("home/jr.lock");
+  await rename(file("home/cache"), file("next-cache"));
+  await publish("suite", "1.2.0", 5, { direct: stamp });
+  await publish("stamp", "3.0.0", 9);
+  await manage(update, conflict);
+  assert.equal(await read("home/jr.lock"), updated);
+  await publish("stamp", "3.1.0", 9);
+  await manage(update);
+  assert.equal(await run("suite"), "5");
+});
+
 test("具名开发绑定更新版本时保留 dev，锁仍是纯来源", async t => {
   const { file, put, read, manage, run, publish, configure } = await fixture(t);
   await configure(first);

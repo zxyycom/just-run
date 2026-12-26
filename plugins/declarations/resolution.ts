@@ -197,12 +197,12 @@ export async function actionEntries(source: ActionInput, version?: string, targe
   const scope: Scope = { read: readActions, selections, dependencies: new Map() };
   const opened = await openScope(source, [], {}, scope, version);
   if (target === undefined && opened.versionAlias) await opened.dependency(opened.versionAlias);
-  const { actions, name: project, defaultAction } = opened.definition;
+  const { actions, name: provider, defaultAction } = opened.definition;
   const entries = [];
   const names = target === undefined ? Object.keys(actions) : Object.hasOwn(actions, target) ? [target] : [];
   for (const name of names) {
     const { info, settings } = await publicAction(opened, name);
-    entries.push({ name, declaredName: name, project, defaultAction, ...info, ...settings, kind: "action" as const });
+    entries.push({ name, declaredName: name, provider, defaultAction, ...info, ...settings, kind: "action" as const });
   }
   return entries;
 }

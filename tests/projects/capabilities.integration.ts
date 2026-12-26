@@ -125,7 +125,7 @@ if (!selected.size) {
     function check(cwd: string, name: string, path: string[]) {
       const command = [name, ...path];
       const entry = info(cwd, name, "--path", path.join(" "));
-      assert.partialDeepStrictEqual(entry.declaration, { name: "notes", project: "notebook", path: ["count"] });
+      assert.partialDeepStrictEqual(entry.declaration, { name: "notes", provider: "notebook", path: ["count"] });
       assert.deepEqual(entry.examples, samples);
       assert.deepEqual(helpExamples(run(cwd, "jr", [...command, "--help"])), samples);
       assert.deepEqual(helpExamples(run(cwd, "jr", [...command, "--help=cli"])), samples.map(({ text }) =>

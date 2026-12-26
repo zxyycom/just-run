@@ -158,7 +158,7 @@ const [tool] = entries;
 assert(object(tool) && typeof tool.description === "string" && typeof tool.name === "string");
 assert(!("example" in tool));
 assert(tool.description.trim().length > 0);
-assert.deepEqual([tool.kind, tool.name, tool.project, tool.version], ["cli", "mdpeek", "mdpeek", version]);
+assert.deepEqual([tool.kind, tool.name, tool.provider, tool.version], ["cli", "mdpeek", "mdpeek", version]);
 const info = jr(outside, "show", tool.name);
 assert(object(info) && info.name === tool.name && object(info.example) && isStringArray(info.example.args));
 assert.deepEqual(mdpeek(...info.example.args), probe);

@@ -152,14 +152,14 @@ async function sourceDetails(item: Cli, context: Context, file?: string) {
   const metadata = expandFields(await readDocument(environment), environment, ["name", "version", "resources"]);
   if (!ref) return location(metadata.resources);
   const { name, version } = sourceIdentity(environment, metadata);
-  return { ...location(metadata.resources), binding: { kind: ref.kind, project: name, version } };
+  return { ...location(metadata.resources), binding: { kind: ref.kind, provider: name, version } };
 }
 
 export async function commandDescription(file: string, name: string, path: string[], item?: Cli) {
   const data = await readDescription(file, name, path);
-  if (item && data && (item.project !== data.project || item.version !== data.version)) {
-    throw new Error(file + "：制品 " + data.project + "@" + data.version + " 与所选 "
-      + item.project + "@" + item.version + " 不一致，请重新安装");
+  if (item && data && (item.provider !== data.provider || item.version !== data.version)) {
+    throw new Error(file + "：制品 " + data.provider + "@" + data.version + " 与所选 "
+      + item.provider + "@" + item.version + " 不一致，请重新安装");
   }
   return data;
 }
@@ -170,9 +170,9 @@ async function artifactDetails(file: string, name: string, path: string[], selec
     if (selected) return;
     throw new Error(file + "：" + name + " 未提供结构化命令树，版本未知；请用 node " + quoteArg(file) + " --help 或重新构建");
   }
-  const { project, version, tree, defaultAction, defaultCli, binding, resources, example, examples, documentation } = data;
+  const { provider, version, tree, defaultAction, defaultCli, binding, resources, example, examples, documentation } = data;
   const item: Cli = selected?.item ?? {
-    name, project, version, kind: "cli", entry: file, manifest: file, description: "", defaultAction, defaultCli, example, examples,
+    name, provider, version, kind: "cli", entry: file, manifest: file, description: "", defaultAction, defaultCli, example, examples,
   };
   const context = selected?.context ?? { root: "node " + quoteArg(file), defaultCli: name, path };
   const detail = describe(item, { ...context, descriptionTree: tree });

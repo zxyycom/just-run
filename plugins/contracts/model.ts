@@ -118,7 +118,7 @@ export type ActionSource = { limits?: Quotas } & (
 export interface CliContext {
   readonly command: string;
   readonly cwd: string;
-  readonly projectDir?: string;
+  readonly consumerDir?: string;
   readonly commandDir?: string;
   stdin(): AsyncIterable<Uint8Array | string>;
 }

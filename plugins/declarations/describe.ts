@@ -9,7 +9,7 @@ import type { Entry as ProjectEntry } from "./discovery.ts";
 
 // 源中只有发行清单；不读取制品，不把外置 Schema 当成本地路径。
 export function publishedEntries(pin: Pin) {
-  const { name: project, version, defaultAction, description, example, examples } = pin;
+  const { name: provider, version, defaultAction, description, example, examples } = pin;
   const source = pin.sourceName ?? pin.source;
   const entries = [];
   for (const group of ["actions", "cli"] as const) {
@@ -17,7 +17,7 @@ export function publishedEntries(pin: Pin) {
     for (const [name, value] of Object.entries(pin.exports[group] ?? {})) {
       const spec: Record<string, unknown> = typeof value === "string" ? {} : value;
       const info = entryInfo(spec, { description, example, examples }, "exports." + group + "." + name);
-      entries.push({ name, kind, project, version, defaultAction, source, ...info, spec } as const);
+      entries.push({ name, kind, provider, version, defaultAction, source, ...info, spec } as const);
     }
   }
   return entries;
@@ -40,7 +40,7 @@ export function describe(item: Entry, context: {
   root: string; defaultCli?: string; version?: string; path?: string[]; descriptionTree?: Declaration;
 }) {
   if (item.kind === "action") return describeAction(item);
-  const { name, project, version, help } = item;
+  const { name, provider, version, help } = item;
   const { example, examples } = samples(item);
   const base = identity(item);
   const invocation = name === context.defaultCli ? context.root : commandInvocation(context.root, name, context.version);
@@ -55,7 +55,7 @@ export function describe(item: Entry, context: {
       ...(!path.length && !node.examples ? { example: expand(example), examples: examples?.map(expand) } : {}),
     };
   }
-  if (path.length) throw new Error(project + "@" + version + " " + name + "：未提供结构化命令树，不能查询 "
+  if (path.length) throw new Error(provider + "@" + version + " " + name + "：未提供结构化命令树，不能查询 "
     + path.join(" ") + "；请用 " + invocation + " --help，或安装带公开描述的版本");
   return { ...base, invocation, help: expand(help), example: expand(example), examples: examples?.map(expand) };
 }

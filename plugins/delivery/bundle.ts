@@ -184,7 +184,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     if (options.bindings && Object.keys(options.bindings).length) throw new Error("bindings 需要 --in");
     const portable = await collectJR(options.jr, stage, false);
     const description = await readDescription(join(stage, "just-run.min.mjs"), "global-jr", []);
-    if (!description || description.project !== "just-run" || !exactVersion(description.version)) {
+    if (!description || description.provider !== "just-run" || !exactVersion(description.version)) {
       throw new Error("JR 主入口缺少 just-run 精确版本描述，请使用完整构建");
     }
     return { portable, kind: "jr" as const, name: "just-run", version: description.version, dependencies };

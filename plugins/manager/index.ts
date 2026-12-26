@@ -31,7 +31,7 @@ async function managementHost(operation: ManagementOperation) {
   let resources = typeof configured === "string" ? dirname(configured) : undefined;
   if (!resources && launcherEntry && (operation === "install" || operation === "add")) {
     const description = await readDescription(launcherEntry, "global-jr", []);
-    if (description?.project === "just-run" && description.resources.includes("packages/bundled.json")) {
+    if (description?.provider === "just-run" && description.resources.includes("packages/bundled.json")) {
       resources = dirname(await realpath(launcherEntry));
     }
   }

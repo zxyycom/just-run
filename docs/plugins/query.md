@@ -140,7 +140,7 @@ global-jr show notes --path "title format"
 
 ## 读取查询结果
 
-`show` 不带名称时返回入口摘要数组。按 `kind`（`cli` 或 `action`）、`name`、`project` 和 `version` 定位入口，`description` 说明用途。查源时还有 `source`。
+`show` 不带名称时返回入口摘要数组。按 `kind`（`cli` 或 `action`）、`name`、`provider` 和 `version` 定位入口，`description` 说明用途。查源时还有 `source`。
 
 `deps` 不带别名时返回依赖摘要数组。`deps <别名>` 返回单个对象，其中 `entries` 列出提供方的命令和动作。
 按声明读取 `defaultCli`、`defaultAction` 和 `defaultService`，分别表示默认命令树、动作和服务入口。
@@ -153,12 +153,12 @@ global-jr show notes --path "title format"
 
 | 要看什么 | 读取什么 |
 | --- | --- |
-| 实际名称与来源 | `name` 是查询范围内的入口名。`declaration` 给出原项目、版本、声明名和规范路径；命令挂载还会标明别名、原路径 |
+| 实际名称与来源 | `name` 是查询范围内的入口名。`provider` 是当前公开入口的提供方；`declaration.provider` 是原声明方，另有版本、声明名和规范路径；命令挂载还会标明别名、原路径 |
 | 结构化命令 | `invocation` 给出当前入口的调用方式；`path`、`aliases` 和 `commands` 列出路径、别名和直接子命令。参数看 `mode`、`syntax`、`positional`、`options`、`exclusive`；文件和管道的用法看 `help` 与 `examples` |
 | 动作 | `schema`、`resultSchema`、`callbacks`、`slots`、`opaque`、`readOnly`、`uses`。没有声明的约束不猜测。按[笔记示例](../projects/create.md#从查询结果替换回调)替换一步 |
 | 试用输入 | `help` 与该节点的 [`examples`](../projects/create.md#查公开入口) |
-| 调用目标 | `binding` 标明模块、请求或命名动作，只公开可对外引用的动作名。`location.environment` 是绑定清单路径或构建时已固定的 `embedded` |
-| 实际制品 | `location.entry`、`project` 和 `version` 确认 JR 选中的入口，PATH 中同名工具的优先级由终端决定。共享制品返回 `location.invokedAs` 时，直接用 Node 启动前将 `JR_INVOKED_AS` 设为该值 |
+| 调用目标 | `binding.provider` 是实际绑定的提供方，`binding.kind` 标明模块、请求或命名动作，只公开可对外引用的动作名。`location.environment` 是绑定清单路径或构建时已固定的 `embedded` |
+| 实际制品 | `location.entry`、`provider` 和 `version` 确认 JR 选中的入口，PATH 中同名工具的优先级由终端决定。共享制品返回 `location.invokedAs` 时，直接用 Node 启动前将 `JR_INVOKED_AS` 设为该值 |
 | 随包资源 | 把 `resources` 的相对路径接到 `resourceRoot` 下再传给命令。生成式资源的完整清单以[打包或构建结果](../distribution/resources.md#核对公开资源)为准 |
 
 在[笔记项目](../../examples/command-tree/jr.yaml)中，用 `global-jr show count --kind action --in .` 查动作的输入约束，用 `jr notes count --help` 查命令参数。

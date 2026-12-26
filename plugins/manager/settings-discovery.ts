@@ -30,7 +30,7 @@ async function providers(project?: string) {
     try {
       const { entry } = item;
       const name = item.exportName ?? item.name;
-      const key = JSON.stringify([entry, name, item.project, item.version]);
+      const key = JSON.stringify([entry, name, item.provider, item.version]);
       if (!descriptions.has(key)) {
         descriptions.set(key, await regularFile(entry) ? await commandDescription(entry, name, [], item) : undefined);
       }

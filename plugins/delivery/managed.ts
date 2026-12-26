@@ -44,7 +44,7 @@ async function inspectFile(file: string, rel: string, size: number, expected?: s
   const digest = await fileSha256(file);
   if (rel === "jr/just-run.min.mjs") {
     const entry = await readDescription(file, "global-jr", []);
-    if (entry) return { hash: digest, component: { name: entry.project, version: entry.version } };
+    if (entry) return { hash: digest, component: { name: entry.provider, version: entry.version } };
   }
   return { hash: digest };
 }

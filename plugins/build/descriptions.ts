@@ -34,7 +34,7 @@ export function descriptionBlock(
   }));
   const { example, examples } = project.doc;
   const fallback = entry.tree.example === undefined && entry.tree.examples === undefined ? { example, examples } : {};
-  const header = { entries, project: project.name, version: project.version, resources, documentation, ...fallback,
+  const header = { entries, provider: project.name, version: project.version, resources, documentation, ...fallback,
     defaultCli: project.defaultCli, defaultAction: project.defaultAction };
   function write(node: ReturnType<typeof layers>, root = false): { offset: number; size: number } {
     const { group, action, syntax } = node;

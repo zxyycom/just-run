@@ -46,8 +46,8 @@ export function key({ text }) {
 export default ({ text }) => text.trim().length;
 export async function read(input, ctx) {
   ctx.signal.throwIfAborted();
-  const { command, commandDir, projectDir, cwd, stdin } = ctx.cli;
-  return { input, same: ctx.input === input, action: ctx.action, command, commandDir, projectDir, cwd,
+  const { command, commandDir, consumerDir, cwd, stdin } = ctx.cli;
+  return { input, same: ctx.input === input, action: ctx.action, command, commandDir, consumerDir, cwd,
     body: await text(stdin()), callbacks: "call" in ctx || "get" in ctx };
 }`);
     if (standalone) {
@@ -71,7 +71,7 @@ export async function read(input, ctx) {
     assert.equal(run(0, "direct", ""), "0\n");
     assert.deepEqual(JSON.parse(run(0, "read", "-")), {
       input: { text: "-" }, same: true, action: "notes", command: name + " read", cwd,
-      ...(!standalone && { commandDir: cwd, projectDir: cwd }), body: "from stdin", callbacks: false,
+      ...(!standalone && { commandDir: cwd, consumerDir: cwd }), body: "from stdin", callbacks: false,
     });
     assert.equal(run(0, "checked", "  yes  "), "3\n");
     assert.match(run(1, "checked", "stop"), /key called/);

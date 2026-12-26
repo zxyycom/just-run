@@ -71,16 +71,16 @@ export async function invokeDependency(
   const invocation = directory === undefined && process.env.JR_CLI === command
     ? quoteArg(command) : root + " -- " + quoteArg(command);
   // 选版只用于定位直接依赖。使用方目录是命令输入，不切换管理命令的选源。
-  return executeEntry(cli, args, invocation, { projectDir: file && dirname(file) });
+  return executeEntry(cli, args, invocation, { consumerDir: file && dirname(file) });
 }
 
 async function executeEntry(
   cli: Extract<Entry, { kind: "cli" }>, args: string[], invocation: string,
-  { version, projectDir }: { version?: string; projectDir?: string },
+  { version, consumerDir }: { version?: string; consumerDir?: string },
 ): Promise<Terminal> {
   if (cli.tree) {
     const run = () => runStructuredCommand(cli, args, { invocation, version });
-    return projectDir ? active.run({ ...active.getStore(), projectDir }, run) : run();
+    return consumerDir ? active.run({ ...active.getStore(), consumerDir }, run) : run();
   }
   if (/\.ya?ml$/i.test(cli.entry)) {
     const { runRequest } = await import("@just-run/local/requests");
@@ -93,7 +93,7 @@ async function executeEntry(
     env: {
       ...process.env, JR_INVOKED_AS: cli.exportName ?? cli.name, JR_DISPLAY_NAME: cli.name, JR_CLI: invocation,
       // 普通脚本也走这条分支；不能让它另起的 JR 命令继承本次目录。
-      JR_CLI_PROJECT: projectDir && process.pid + ":" + projectDir,
+      JR_CLI_PROJECT: consumerDir && process.pid + ":" + consumerDir,
     },
   });
   const exitCode = await new Promise<number>((accept, reject) => {

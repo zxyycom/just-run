@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { artifactDocumentation, describe } from "../../plugins/declarations/project.ts";
+import { artifactDocumentation, describe } from "../../plugins/declarations/inspect.ts";
 import { queryDependencies } from "../../plugins/manager/discovery.ts";
 import { locked, releaseMetadata } from "../../plugins/sources/release.ts";
 import { directory } from "../../plugins/sources/cache.ts";
@@ -9,6 +9,29 @@ import { listEntries } from "../../plugins/declarations/discovery.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
 import { projectWorkspace } from "../support/workspace.ts";
+import { commandOrigin } from "../../plugins/cli/tree.ts";
+import { readDescription } from "../../plugins/declarations/artifact.ts";
+
+test("旧制品独立恢复转导方、声明方和动作提供方，混合身份拒绝选择", async t => {
+  const { put } = await projectWorkspace(t);
+  const version = "1.0.0";
+  const legacy = {
+    project: "editor", version, resources: [], children: [],
+    entries: { peek: { project: "book", version, name: "read" } },
+    binding: { kind: "action", action: "read", project: "text", version },
+  };
+  async function fixture(name: string, header: unknown) {
+    const line = "//" + JSON.stringify(header) + "\n";
+    const size = String(Buffer.byteLength(line)).padStart(12, "0");
+    return put(name, line + "//JR-DESCRIPTION:1:" + size + size + "\n");
+  }
+  const data = await readDescription(await fixture("legacy.mjs", legacy), "peek", []);
+  assert.equal(data?.provider, "editor");
+  assert.equal(data?.tree[commandOrigin]?.provider, "book");
+  assert.equal(data?.binding?.provider, "text");
+  const mixed = await fixture("mixed.mjs", { ...legacy, provider: "other" });
+  await assert.rejects(readDescription(mixed, "peek", []), /公开描述损坏/);
+});
 
 test("声明动作与不同挂载的管理查询共享选中项目描述，不加载业务或生成器", async t => {
   const { put, file } = await projectWorkspace(t);
@@ -37,7 +60,7 @@ test("声明动作与不同挂载的管理查询共享选中项目描述，不�
     { status: "unavailable" }, direct.documentation,
   ]);
   const detail = await runAction("entry", { file: target, name: "read", kind: "action" }, registry);
-  assert.partialDeepStrictEqual(detail, { name: "read", project: "library", readOnly: true });
+  assert.partialDeepStrictEqual(detail, { name: "read", provider: "library", readOnly: true });
 });
 
 test("制品按资源清单定位入口，区分未知、缺件和无效映射", async t => {

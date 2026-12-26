@@ -11,14 +11,14 @@ import { maxDocumentBytes } from "@just-run/dsl/document";
 
 export type BindingSource = {
   kind: "action" | "module" | "request";
-  project: string;
+  provider: string;
   version: string;
   action?: string;
 };
 
 export function publicAction(owner: Pick<FullManifest, "name" | "version"> & { actions: object }, name: string): BindingSource {
   return {
-    kind: "action", project: owner.name, version: owner.version,
+    kind: "action", provider: owner.name, version: owner.version,
     action: Object.hasOwn(owner.actions, name) ? name : undefined,
   };
 }
@@ -87,19 +87,25 @@ export function checkLayerSize(size: number, file: string) {
   if (size > 8 * maxDocumentBytes) throw new Error(file + "：单层公开描述超过 8 MiB");
 }
 
+// 旧版尾标中的发布方、声明方与实际绑定分别保存，不能从根记录推断后两者。
+function providerName(value: Record<string, unknown>, at: string) {
+  if (Object.hasOwn(value, "provider") && Object.hasOwn(value, "project")) throw new Error(at);
+  return text(Object.hasOwn(value, "provider") ? value.provider : value.project, at);
+}
+
 function origin(value: unknown, at: string) {
   if (!object(value)) throw new Error(at);
-  const { project, version, name, alias } = value;
-  return { project: text(project, at), version: text(version, at), name: text(name, at),
+  const { version, name, alias } = value;
+  return { provider: providerName(value, at), version: text(version, at), name: text(name, at),
     alias: alias === undefined ? undefined : text(alias, at) };
 }
 
 function bindingSource(value: unknown, at: string): BindingSource | undefined {
   if (value === undefined) return;
   if (!object(value)) throw new Error(at);
-  const { kind, project, version, action } = value;
+  const { kind, version, action } = value;
   if (kind !== "module" && kind !== "request" && kind !== "action") throw new Error(at);
-  return { kind, project: text(project, at), version: text(version, at),
+  return { kind, provider: providerName(value, at), version: text(version, at),
     action: action === undefined ? undefined : text(action, at) };
 }
 
@@ -167,7 +173,7 @@ export async function readDescription(file: string, name: string, path: string[]
     }
     settings = { version: declaration.version, value: asJson(entry.settings, invalid), provider };
   }
-  const project = text(root.project, invalid);
+  const provider = providerName(root, invalid);
   const version = text(root.version, invalid);
   let binding: BindingSource | undefined;
 
@@ -201,7 +207,7 @@ export async function readDescription(file: string, name: string, path: string[]
   }
   const tree = await expand(root, 0);
   const invokedAs = Object.keys(entries).length > 1 && root.defaultCli !== name ? name : undefined;
-  return { tree, project, version, resources, documentation: root.documentation, binding, invokedAs, settings, ...exampleFields(root, invalid), bytes, records, total: stat.size - start,
+  return { tree, provider, version, resources, documentation: root.documentation, binding, invokedAs, settings, ...exampleFields(root, invalid), bytes, records, total: stat.size - start,
     defaultCli: root.defaultCli === undefined ? undefined : text(root.defaultCli, invalid),
     defaultAction: root.defaultAction === undefined ? undefined : text(root.defaultAction, invalid) };
 }

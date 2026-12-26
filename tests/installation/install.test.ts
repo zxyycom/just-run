@@ -150,7 +150,7 @@ test("按别名临时选版时脚本和动作来自同一发行版，本地公�
     [2, "two words"]);
   const info = (...args: string[]) => run("global-jr", "show", "mark", "--from", "marker", "--in", ".", ...args);
   assert.partialDeepStrictEqual(await info(...version), {
-    name: "marker.mark", kind: "action", project: "stamp", version: "2.0.0", schema: action.schema,
+    name: "marker.mark", kind: "action", provider: "stamp", version: "2.0.0", schema: action.schema,
   });
   assert.partialDeepStrictEqual(await info(), { name: "marker.mark", version: "1.0.0" });
 

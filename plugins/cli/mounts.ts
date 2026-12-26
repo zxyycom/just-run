@@ -24,7 +24,7 @@ export function commandReference(value: unknown) {
 
 // 只有命令表和子命令值解释挂载；call、选项、帮助与普通数据不参与查找。
 export function projectCommands(
-  { file: manifest, name: project, version, cli, doc, settings: localSettings }: {
+  { file: manifest, name: provider, version, cli, doc, settings: localSettings }: {
     file: string; name: string; version: string; cli: Spec; doc: Spec; settings?: SettingsSource;
   },
   imports: CommandImports,
@@ -136,7 +136,7 @@ export function projectCommands(
       example: template(tree.example),
     };
     // 同一棵树可以多个名字共用一个文件，来源不参与制品内容比较。
-    Object.defineProperty(spec, commandOrigin, { value: tree[commandOrigin] ?? { project, name, version }, enumerable: false });
+    Object.defineProperty(spec, commandOrigin, { value: tree[commandOrigin] ?? { provider, name, version }, enumerable: false });
     return { name, spec, targets, settings };
   }
 

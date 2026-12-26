@@ -45,7 +45,7 @@ test("本地同名动作和结构化命令都可发现，列表精简，详情�
     },
   });
   const list = rows(await query({}, file));
-  const common = { name: "lookup", project: "app", version: "local", description: "查阅" };
+  const common = { name: "lookup", provider: "app", version: "local", description: "查阅" };
   assert.equal(list.length, 2);
   assert.deepEqual(new Set(list), new Set([{ ...common, kind: "action" }, { ...common, kind: "cli" }]));
   const details = rows(await query({ name: "lookup" }, file));
@@ -106,7 +106,7 @@ test("入口详情保留结构化输入，挂载只改写文本示例", async t 
   });
   const info = async (name: string, source = file) => detail(await query({ name }, source));
   assert.partialDeepStrictEqual(await info("lookup", tools), {
-    kind: "action", name: "lookup", project: "tools", version: "local", description: "", example: actionInput, examples: [actionInput],
+    kind: "action", name: "lookup", provider: "tools", version: "local", description: "", example: actionInput, examples: [actionInput],
   });
   const viaAlias = detail(await query({ from: "book", name: "lookup" }, file));
   assert.equal(viaAlias.name, "book.lookup");
@@ -230,7 +230,7 @@ test("指定目录源查询项目和入口，展开清单声明，不安装、�
   assert.deepEqual(rows(info.entries).map(item => item.name).sort(), ["lookup", "save"]);
   const lookup = detail(await query({ name: "lookup", source }));
   assert.partialDeepStrictEqual(lookup, {
-    project: "store", source: "local", schema, resultSchema: "./out.json", example: "run: {$lookup: {key: a}}",
+    provider: "store", source: "local", schema, resultSchema: "./out.json", example: "run: {$lookup: {key: a}}",
   });
   assert(!("module" in lookup) && !("spec" in lookup));
   assert.deepEqual(detail(await query({ name: "save", source })).example, release.example);
@@ -261,11 +261,11 @@ test("HTTPS 按项目定向查询；同名入口跨项目完整返回，只读�
   assert.deepEqual(requests, new Set(["GET " + index, "GET " + first]));
   requests.clear();
   const list = rows(await query({ source }));
-  assert.deepEqual(list.map(item => [item.project, item.name]).sort(),
+  assert.deepEqual(list.map(item => [item.provider, item.name]).sort(),
     [["other", "lookup"], ["store", "lookup"], ["store", "save"]]);
   for (const item of list) assert(!("schema" in item || "example" in item || "examples" in item || "help" in item));
   const details = rows(await query({ name: "lookup", source }));
-  assert.deepEqual(details.map(item => item.project).sort(), ["other", "store"]);
+  assert.deepEqual(details.map(item => item.provider).sort(), ["other", "store"]);
   assert.deepEqual(requests, new Set(["GET " + index, "GET " + first, "GET " + second]));
   assert.deepEqual(await readdir(home), ["sources.yaml"]);
 });

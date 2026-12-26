@@ -38,7 +38,7 @@ test("查询声明不加载执行层、内核或业务模块；坏命令签名�
   const command = () => entry({ file, name: "notes", path: ["count"] });
   const action = () => entry({ file, name: "count", kind: "action" });
   const count = await action();
-  assert.partialDeepStrictEqual(count, { kind: "action", name: "count", project: "notebook" });
+  assert.partialDeepStrictEqual(count, { kind: "action", name: "count", provider: "notebook" });
   assert.deepEqual(await documentation({ files: [file] }), docs);
   await put("jr.yaml", { name: "notebook", exports: { actions: { count: "./text.mjs#count" }, cli: "$/defs/lost" } });
   assert.deepEqual(await action(), count);

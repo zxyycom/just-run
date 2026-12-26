@@ -84,7 +84,7 @@ async function checkFeed() {
 
 // 先试单文件和离线包，此时既未展开 ZIP，也没有可复用的发行源安装。
 const singleEntry = await isolated(cli, "single");
-assert.partialDeepStrictEqual(await readDescription(singleEntry, "global-jr", []), { project: "just-run", version });
+assert.partialDeepStrictEqual(await readDescription(singleEntry, "global-jr", []), { provider: "just-run", version });
 assert.match(await node(singleEntry, "--help"), /Just Run/);
 assert.match(await node(singleEntry, "skill"), /^name: just-run$/m);
 const singleArchive = await isolated("just-run.install.mjs", "package-only");
@@ -144,7 +144,7 @@ const probe = join(lab.path, "probe");
 await mkdir(probe);
 await writeFile(join(probe, "jr.yaml"), JSON.stringify({ plugins: { events: join(offline, "plugins/events/jr.yaml") } }));
 assert.partialDeepStrictEqual(JSON.parse(await node(join(offline, cli), "show", "--in", probe, "subscribe", "--from", "events")),
-  { project: "jr-events", version, name: "events.subscribe" });
+  { provider: "jr-events", version, name: "events.subscribe" });
 
 // 旧入口与候选内容不同，不能只更新版本清单就通过升级验收。
 const manifestFile = join(installed, "manifest.json");

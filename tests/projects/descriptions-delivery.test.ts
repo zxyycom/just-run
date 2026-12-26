@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { describe } from "../../plugins/declarations/project.ts";
+import { describe } from "../../plugins/declarations/inspect.ts";
 import { artifact } from "../../plugins/build/artifact.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { object } from "../../plugins/contracts/model.ts";
@@ -91,7 +91,7 @@ test("独立构建的 Declarations 可在空目录运行查询动作", async t =
   const program = `const m = await import(process.argv[1]); const v = await m.describe({file: process.argv[2]}); console.log(JSON.stringify(v));`;
   const { pathToFileURL } = await import("node:url");
   const output = execFileSync(process.execPath, ["--input-type=module", "-e", program,
-    pathToFileURL(file("declarations-dist/project.mjs")).href, manifest], {
+    pathToFileURL(file("declarations-dist/inspect.mjs")).href, manifest], {
     cwd: file("target"), env: { PATH: process.env.PATH, HOME: file("empty-home"), JR_HOME: file("empty-home") },
     encoding: "utf8", timeout: 45_000,
   });

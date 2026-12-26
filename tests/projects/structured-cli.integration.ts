@@ -103,13 +103,13 @@ export function list(input: { model: string }) { return input; }`);
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { json } from "node:stream/consumers";
-export function where(_, {cli: {cwd, projectDir = null, commandDir = null, command}}) {
-  return {cwd, projectDir, commandDir, command};
+export function where(_, {cli: {cwd, consumerDir = null, commandDir = null, command}}) {
+  return {cwd, consumerDir, commandDir, command};
 }
 export async function choice({entry}, {cli}) {
-  const text = await readFile(resolve(cli.projectDir ?? cli.cwd, "choice.txt"), "utf8");
+  const text = await readFile(resolve(cli.consumerDir ?? cli.cwd, "choice.txt"), "utf8");
   const next = JSON.parse(execFileSync(process.execPath, [entry, "where"], {encoding: "utf8"}));
-  return {cwd: cli.cwd, text, nextProject: next.projectDir};
+  return {cwd: cli.cwd, text, nextProject: next.consumerDir};
 }
 export default async function inspect({manifest, profile}, {cli}) {
   const doc = manifest === "-" ? await json(cli.stdin()) : JSON.parse(await readFile(resolve(cli.cwd, manifest), "utf8"));
@@ -170,7 +170,7 @@ export default async function inspect({manifest, profile}, {cli}) {
   await mkdir(cwd);
   await put("consumer/sub/data.json", JSON.stringify(payload));
   assert.deepEqual(JSON.parse(execute("jr", cwd, src, "review", "at")), {
-    cwd, projectDir: join(project.path, "consumer"), commandDir: project.path, command: "jr review at",
+    cwd, consumerDir: join(project.path, "consumer"), commandDir: project.path, command: "jr review at",
   });
   assert.match(run(project.path, src, "tools", "read", "--help"), /标准输入/);
   assert.deepEqual(JSON.parse(run(cwd, src, "review", "read", "data.json", "--profile", "work")),
@@ -192,7 +192,7 @@ exports: {cli: {wrapped: $process}, actions: {${actions}}}`);
 }
 verify(temp.path, "node tools.mjs", undefined, standalone);
 assert.deepEqual(JSON.parse(run(temp.path, standalone, "where")),
-  { cwd: temp.path, command: "node tools.mjs where", projectDir: null, commandDir: null });
+  { cwd: temp.path, command: "node tools.mjs where", consumerDir: null, commandDir: null });
 const piped = spawnSync(process.execPath, [standalone, "read", "-", "--profile", "work"], {
   cwd: temp.path, env, windowsHide: true, encoding: "utf8", input: JSON.stringify(payload), timeout: 45_000,
 });

@@ -82,7 +82,7 @@ exports:
 
   const mark = await cli("global-jr", cwd, "show", "--in", "..", "--from", "marker", "mark");
   assert.partialDeepStrictEqual(mark, {
-    name: "marker.mark", project: "stamp", version: "1.0.0", description: "标记输入", example: "run: {$mark: hello}",
+    name: "marker.mark", provider: "stamp", version: "1.0.0", description: "标记输入", example: "run: {$mark: hello}",
   });
   const loaded = file("author/loaded");
   assert(!existsSync(loaded), "发现不应加载模块");
@@ -119,7 +119,7 @@ test("编辑器能直接使用笔记工具，书目项目只能经编辑器调�
       { name: "notes", invocation: "jr notes", directory: file("notebook") });
 
     const mounted = exports && "cli" in exports;
-    const entries = mounted ? [{ name: "length", kind: "cli", project: "editor", version: "local", description: "" }] : [];
+    const entries = mounted ? [{ name: "length", kind: "cli", provider: "editor", version: "local", description: "" }] : [];
     assert.deepEqual(await queryEntries({}, editor), entries);
     const provider = await queryDependencies({ alias: "editor" }, catalog);
     assert(provider && "entries" in provider);
@@ -132,7 +132,7 @@ test("编辑器能直接使用笔记工具，书目项目只能经编辑器调�
     await assert.rejects(prepareLocalRequest(caller, { run: { "$editor.book.count": { text } } }),
       /editor\.book\.count.*未绑定实例/);
     if (mounted) {
-      assert.partialDeepStrictEqual(await lookup("length"), { name: "length", declaration: { project: "notebook", name: "notes" } });
+      assert.partialDeepStrictEqual(await lookup("length"), { name: "length", declaration: { provider: "notebook", name: "notes" } });
       assert.deepEqual(await run("catalog", "editor", "length"), counted);
     } else {
       await assert.rejects(lookup("length"), /找不到公开入口.*length/);

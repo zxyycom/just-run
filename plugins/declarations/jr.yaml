@@ -22,10 +22,10 @@ exports:
           properties:
             field: {type: string}
             path: {type: string}
-            kind: {enum: [module, project, resource, data, package]}
+            kind: {enum: [module, manifest, resource, data, package]}
             phase: {enum: [dev, runtime, build]}
     describe:
-      module: ./project.ts#describe
+      module: ./inspect.ts#describe
       description: 只读查询指定清单的项目描述、公开入口和文档
       readOnly: true
       schema:
@@ -45,7 +45,7 @@ exports:
         required: [files]
         additionalProperties: false
     entry:
-      module: ./project.ts#entry
+      module: ./inspect.ts#entry
       description: 只读查询指定公开入口的详情
       readOnly: true
       schema:

@@ -381,7 +381,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
         environments.set(manifest, provider);
       }
       if (ref.kind !== "action") {
-        bindings.set(key, { kind: ref.kind, project: provider.name, version });
+        bindings.set(key, { kind: ref.kind, provider: provider.name, version });
       }
       const branch = main + "." + handlers.length + ".js";
       if (ref.kind === "module") {
@@ -451,13 +451,14 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
 ${hasModule ? "const callCommand = " + callCommand + ";" : ""}
 const entry = process.env.JR_INVOKED_AS || ${quote(selected)};
 const displayName = process.env.JR_DISPLAY_NAME || entry;
-const project = process.env.JR_CLI_PROJECT;
+// 保留与已安装启动器约定的进程间变量。
+const forwarded = process.env.JR_CLI_PROJECT;
 delete process.env.JR_CLI_PROJECT;
 const parent = process.ppid + ":";
-const projectDir = project?.startsWith(parent) && project.slice(parent.length);
+const consumerDir = forwarded?.startsWith(parent) && forwarded.slice(parent.length);
 const handlers = new Map([${handlers.join(",")}]);
 function invoke(target, input, cli) {
-  return handlers.get(target)(input, projectDir ? {...cli, projectDir} : cli);
+  return handlers.get(target)(input, consumerDir ? {...cli, consumerDir} : cli);
 }
 ${dispatch}`);
   } else {

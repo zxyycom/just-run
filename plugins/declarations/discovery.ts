@@ -18,7 +18,7 @@ type Commands = Opened<CommandSource>;
 export type Entry = {
   name: string;
   version: string;
-  project: string;
+  provider: string;
   description: string;
   example?: Json;
   examples?: Json[];
@@ -81,7 +81,7 @@ function listing(source: CommandSource, parents: string[], query: Query, scope: 
 async function declarations(project: Commands, { names, fragments }: Query, walk: Walk): Promise<Listing> {
   const { definition, chain, scope } = project;
   const { file, doc, name: projectName, version, defaultCli } = definition;
-  const origin = { project: projectName, version, defaultCli, defaultAction: "defaultAction" in definition && typeof definition.defaultAction === "string" ? definition.defaultAction : undefined };
+  const origin = { provider: projectName, version, defaultCli, defaultAction: "defaultAction" in definition && typeof definition.defaultAction === "string" ? definition.defaultAction : undefined };
   const entries: Command[] = [];
   const selected = selectCommands(definition, names, fragments);
   const imports = await commandImports(project, selected.imports, walk);

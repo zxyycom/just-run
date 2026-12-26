@@ -96,7 +96,7 @@ test("接手命令名只撤销该旧链接；更新原依赖才撤销剩余旧�
   await put("new/jr.yaml", { name: "new-tool", exports: { cli: { hello: "./hello.mjs" } } });
   await put("new/hello.mjs", 'console.log("replacement");');
   await add({ target: file("new"), global: true });
-  assert.partialDeepStrictEqual(await show({ global: true }), [{ name: "hello", project: "new-tool" }]);
+  assert.partialDeepStrictEqual(await show({ global: true }), [{ name: "hello", provider: "new-tool" }]);
   await assert.rejects(stat(launcher(home, "hello")), { code: "ENOENT" });
   assert.deepEqual(await readFile(untouched), before);
   await update({ target: "old-tool", global: true });
@@ -197,7 +197,7 @@ test("缺席可选包从列表跳过，按别名查询仍失败；损坏链接�
   await put("tool/hello.mjs", 'console.log("hello");');
   await add({ target: file("tool"), global: true });
   assert.deepEqual(await show({ global: true }), [
-    { name: "hello", kind: "cli", project: "sample", version: "local", description: "" },
+    { name: "hello", kind: "cli", provider: "sample", version: "local", description: "" },
   ]);
   await mkdir(file("app/node_modules"), { recursive: true });
   await symlink(file("missing"), file("app/node_modules/absent"), process.platform === "win32" ? "junction" : "dir");

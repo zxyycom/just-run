@@ -7,7 +7,7 @@ import { mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build as buildShared } from "../../plugins/build/index.ts";
-import { describe } from "../../plugins/declarations/project.ts";
+import { describe } from "../../plugins/declarations/inspect.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr descriptions-"));
@@ -69,8 +69,8 @@ async function verifyLeaf(name: string, version: string, options: string[]) {
   const leaf = info(name, ...options, ...deep);
   assert.partialDeepStrictEqual(leaf, {
     version, mode: "parameters", examples: [sample], positional: [{ field: "path", required: true }],
-    declaration: { project: "guide", version, name: "guide", path: ["show", "file"] },
-    binding: { kind: "action", action: "print", project: "guide", version },
+    declaration: { provider: "guide", version, name: "guide", path: ["show", "file"] },
+    binding: { kind: "action", action: "print", provider: "guide", version },
   });
   assert(!("inputFields" in leaf || "inputBase" in leaf));
   assert(typeof leaf.invocation === "string" && typeof leaf.resourceRoot === "string");

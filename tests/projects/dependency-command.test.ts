@@ -147,13 +147,13 @@ test("默认命令也按公开名调用，保留首个位置参数后的原文�
   await put("tool/jr.yaml", {
     defaultCli: "relay", exports: { cli: { relay: { argv: true, call: "./relay.mjs", output: "terminal" } } },
   });
-  await put("tool/relay.mjs", `export default ({args}, {cli: {cwd, projectDir, commandDir, command}}) => ({
-    stdout: JSON.stringify({args, cwd, projectDir, commandDir, command}), stderr: "diagnostic", exitCode: 23,
+  await put("tool/relay.mjs", `export default ({args}, {cli: {cwd, consumerDir, commandDir, command}}) => ({
+    stdout: JSON.stringify({args, cwd, consumerDir, commandDir, command}), stderr: "diagnostic", exitCode: 23,
   });`);
   const args = ["--in", "other", "--from", "untouched", "--version", "raw", "--help", "--", "", "  Notes  ", "-1", "--source"];
   assert.throws(() => globalCli(path, "exec", "--in", "my app", "--from", "book", "--", "relay", ...args), {
     status: 23, stderr: "diagnostic", stdout: JSON.stringify({
-      args, cwd: path, projectDir: file("my app"), commandDir: file("tool"),
+      args, cwd: path, consumerDir: file("my app"), commandDir: file("tool"),
       command: 'global-jr exec --in "my app" --from book -- relay',
     }),
   });

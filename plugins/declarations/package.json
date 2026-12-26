@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./project.ts",
+    ".": "./inspect.ts",
     "./generate": "./index.ts",
     "./references": "./references.ts",
     "./describe": "./describe.ts",

@@ -5,8 +5,8 @@ import type { publishedEntries } from "./describe.ts";
 type Entry = LocalEntry | ReturnType<typeof publishedEntries>[number];
 
 export function summary(item: Entry) {
-  const { kind, name, project, version, description } = item;
-  return { kind, name, project, version, description, ...("source" in item ? { source: item.source } : {}) };
+  const { kind, name, provider, version, description } = item;
+  return { kind, name, provider, version, description, ...("source" in item ? { source: item.source } : {}) };
 }
 
 // 兼容字段只用于查询，不能把合成的首项反写到新清单。
@@ -18,8 +18,8 @@ export function samples({ example, examples }: { example?: Json; examples?: Json
 }
 
 export function identity(item: Entry) {
-  const { name, project, version, defaultAction } = item;
-  const declaration = { project, version, name: "declaredName" in item ? item.declaredName ?? name : name };
+  const { name, provider, version, defaultAction } = item;
+  const declaration = { provider, version, name: "declaredName" in item ? item.declaredName ?? name : name };
   return {
     ...summary(item), declaration, defaultAction, defaultCli: "defaultCli" in item ? item.defaultCli : undefined,
   };

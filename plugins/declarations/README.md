@@ -4,10 +4,20 @@
 
 ## 选择源码入口
 
-只读动作时，用 `@just-run/declarations/manifest` 的 `readActions(file)`。在同版源码中按下列用途补齐可选依赖，确保 Declarations 自己能解析它们：
+已知清单路径 `file`，按需要的结果选择同版源码入口：
 
-- `describe` 列出公开入口时会加载 `/discovery`，需要 `@just-run/cli`。
-- 校验设置声明需要 `@just-run/settings/schema`。从类型声明生成契约需要 TypeScript。
+- 只读动作声明，用 `@just-run/declarations/manifest` 的 `readActions(file)`，不需要命令插件。
+- 只列本层公开入口，用 `@just-run/declarations/discovery` 的 `entrySummaries(file, raw?, kind?, version?)`。
+- 需要完整入口时，用 `/discovery` 的 `listEntries(file)`。它会解析动作契约，不能用来跳过缺失的契约文件。
+
+`entrySummaries` 返回清单路径 `file`、项目版本 `projectVersion` 和[入口摘要](../manager/docs/query.md#读取查询结果)数组 `entries`。
+它按公开名判重并解析所选命令的挂载，只取动作的说明和版本，不读动作契约。
+
+- 已有解析后、未展开的清单对象时传 `raw`。要限制入口种类，传 `kind` 为 `action` 或 `cli`。
+- `version` 用于给本层的直接依赖[临时选版](../manager/docs/query.md#选择查询范围)。已选好提供方时，传它的清单路径和原文即可，不把选版传给下一层。
+
+确保 Declarations 自己能解析所需的可选依赖。`/discovery` 和列出公开入口的 `describe` 需要 `@just-run/cli`。
+校验设置声明需要 `@just-run/settings/schema`，从类型声明生成契约需要 TypeScript。
 
 使用完整发行版的[随版动作](../README.md#组合随版工具动作)时，直接按交付目录绑定即可。
 
@@ -27,6 +37,8 @@ run:
 3. 再次运行，检查返回的[调用样本](../../docs/composition/manifest.md#编写入口示例)和[动作字段](../actions/docs/contracts.md#动作字段)。例如查本插件自己的清单，指定 `name: describe` 和 `kind: action`，会看到 `readOnly: true`，输入要求提供 `file`。
 
 `entries` 和 `entry` 只看目标项目显式公开的命令和动作。只有 `plugins` 的项目返回空列表；要查依赖的入口，传提供方的清单路径和原公开名。
+
+`describe` 先展开整份清单，未用定义的引用错误也会报告。`entry` 只查选中的入口，查动作时才解析它的契约。只想浏览而不展开整份清单，用 [Manager 的 `show`](../manager/docs/query.md#选择查询范围) 或上面的 `entrySummaries`。
 
 ## 阅读入口
 

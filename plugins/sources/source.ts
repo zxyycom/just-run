@@ -1,10 +1,11 @@
 import { dirname, join } from "node:path";
 import { absent } from "@just-run/paths";
-import { document, exactVersion, type Pin } from "./release.ts";
+import { contractFiles, document, exactVersion, manifestLocation, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
 import { isPackageRef, type ReleaseRef, type DependencyRef } from "./references.ts";
 import { expandFields } from "@just-run/dsl";
 import { findPackageManifest, resolvePackageManifest } from "./packages.ts";
+import { materializeArtifact } from "./artifact-store.ts";
 import { cachedVersion, compatible, identity, localized, managementCommand, matches, materialize, readLock } from "./cache.ts";
 
 export type ResolvedDependency =
@@ -12,8 +13,10 @@ export type ResolvedDependency =
   | { file: string; pin: Pin; origin: string | ReleaseRef; doc?: never; packageVersion?: never };
 
 // 普通调用和托管共用选版。托管摘要还需包含实际选中的逻辑源，即使声明省略了 source。
-export async function findDependencySource(consumerManifest: string, alias: string, ref: DependencyRef, version?: string): Promise<ResolvedDependency | undefined> {
-  const pins = await readLock(join(dirname(consumerManifest), "jr.lock"));
+export async function findDependencySource(
+  consumerManifest: string, alias: string, ref: DependencyRef, version?: string, mode?: "browse",
+): Promise<ResolvedDependency | undefined> {
+  const pins = await readLock(join(dirname(consumerManifest), "jr.lock"), mode);
   const pin = Object.hasOwn(pins, alias) ? pins[alias] : undefined;
   if (isPackageRef(ref)) {
     if (pin) throw new Error(alias + "：package 与 jr.lock 的发行来源冲突，请先移除旧绑定或更换别名");
@@ -41,22 +44,34 @@ export async function findDependencySource(consumerManifest: string, alias: stri
   const alternate = pin && version !== undefined && pin.version !== version;
   const repair = managementCommand(consumerManifest, alternate ? "install " + alias + "@" + version : "install");
   const chosen = pin && (alternate
-    ? await cachedVersion(pin.sourceName ? identity(pin) : address(consumerManifest, pin.source), version)
+    ? await cachedVersion(pin.sourceName ? identity(pin) : address(consumerManifest, pin.source), version, mode)
     : await localized(consumerManifest, pin));
   if (chosen) {
     if (chosen.name !== pin.name) {
       throw new Error(alias + "@" + chosen.version + "：发行项目名不符，锁定 " + pin.name + "，实际 " + chosen.name);
     }
     const origin = typeof ref === "string" ? ref : { release: chosen.name, source: chosen.sourceName };
-    return { file: await materialize(chosen, { repair }), pin: chosen, origin };
+    return { file: await materialize(chosen, { repair, mode }), pin: chosen, origin };
   }
   const label = typeof ref === "string" ? location : ref.release;
   throw new Error(alias + (version ? "@" + version : "") + " (" + label + ") 未安装；请运行 " + repair);
 }
 
 // 显式选择缺席的可选包仍是错误；列表使用 findDependencySource 自行跳过。
-export async function selectDependency(consumerManifest: string, alias: string, ref: DependencyRef, version?: string) {
-  const selected = await findDependencySource(consumerManifest, alias, ref, version);
+export async function selectDependency(consumerManifest: string, alias: string, ref: DependencyRef, version?: string, mode?: "browse") {
+  const selected = await findDependencySource(consumerManifest, alias, ref, version, mode);
   if (!selected) throw new Error(alias + "：可选依赖 " + (isPackageRef(ref) ? ref.package : "") + " 未安装");
   return selected;
+}
+
+// 详情只读动作的外置契约或命令的内嵌描述。名称是否可见仍由声明方判断。
+export async function verifyDependencyEntry({ file, pin }: ResolvedDependency, kind: "action" | "cli", name: string) {
+  if (!pin) return;
+  const spec = (kind === "action" ? pin.exports.actions : pin.exports.cli)?.[name];
+  if (spec === undefined) return;
+  const paths = kind === "action" ? contractFiles(name, spec, pin.artifacts)
+    : [typeof spec === "string" ? spec : spec.module];
+  for (const path of paths) {
+    await materializeArtifact(join(dirname(file), path), pin.artifacts[path], manifestLocation(pin), false);
+  }
 }

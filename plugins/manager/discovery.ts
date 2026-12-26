@@ -10,13 +10,16 @@ import { publicAction, readDescription, selectedTarget } from "@just-run/declara
 import type { Pin } from "@just-run/sources/release";
 import { sameLocation } from "@just-run/paths/location";
 import { isPackageRef, registryName } from "@just-run/sources/references";
-import { hasOwnCommands, readActions, readAll, readCommands, readEntries, readGlobal, type ActionSource, type CommandSource } from "@just-run/declarations/manifest";
+import {
+  entryReader, hasOwnCommands, readActions, readCommands, readGlobal, readOverview,
+  type ActionSource, type CommandSource,
+} from "@just-run/declarations/manifest";
 import { isStringArray, text } from "@just-run/contracts";
 import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
-import { findDependencySource, selectDependency, type ResolvedDependency } from "@just-run/sources/resolve";
-import { listEntries, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
-import { actionEntries, selectAction } from "@just-run/declarations/resolution";
+import { findDependencySource, selectDependency, verifyDependencyEntry, type ResolvedDependency } from "@just-run/sources/resolve";
+import { entrySummaries, listEntries, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
+import { locateAction } from "@just-run/declarations/resolution";
 import { commandTarget } from "@just-run/cli/mounts";
 import { checkAliasVersion, localLauncher } from "./target.ts";
 
@@ -27,40 +30,36 @@ export async function dependencyCommands(
   return sourceCommands(await selectDependency(definition.file, alias, definition.refs[alias], version), target);
 }
 
-async function sourceCommands(source: ResolvedDependency, target?: string) {
+async function sourceCommands(source: ResolvedDependency, target?: string, mode?: "browse") {
   const dependency = await readCommands(source.file, source.doc);
-  return (await listEntries(dependency, undefined, target, "cli")).filter(entry => entry.kind === "cli");
-}
-
-function entryReader(kind?: DiscoveredEntry["kind"], name?: string) {
-  return kind === "action" ? readActions : kind === "cli" ? readCommands : name === undefined ? readAll : readEntries;
+  return (await listEntries(dependency, undefined, target, "cli", mode)).filter(entry => entry.kind === "cli");
 }
 
 // 同一次发现同时决定可见入口和默认命令，避免详情与实际分派使用不同的根。
-export async function discoverEntries(file?: CommandSource | ActionSource | string, version?: string, target?: string, kind?: DiscoveredEntry["kind"]) {
-  const read = entryReader(kind, target);
+export async function discoverEntries(
+  file?: CommandSource | ActionSource | string, version?: string, target?: string, kind?: DiscoveredEntry["kind"], mode?: "browse",
+) {
+  const read = entryReader(kind, target, mode);
   const definition = typeof file === "string" ? await read(file) : file ?? await readGlobal<CommandSource | ActionSource>(read);
-  if (definition && kind === "action") {
-    if (!("actions" in definition)) throw new Error(definition.file + "：未读取动作");
-    const entries: DiscoveredEntry[] = await actionEntries(definition, version, target);
-    return { entries };
-  }
-  if (definition && !("cli" in definition)) throw new Error(definition.file + "：未读取命令");
-  if (definition && (file || hasOwnCommands(definition))) {
-    return { entries: await listEntries(definition, version, target, kind), defaultCli: definition.defaultCli };
+  if (definition && (file || kind === "action" || "cli" in definition && hasOwnCommands(definition))) {
+    const entries = await listEntries(definition, version, target, kind, mode);
+    return { entries, defaultCli: "cli" in definition ? definition.defaultCli : undefined };
   }
   if (version !== undefined) throw new Error("--version 需要项目依赖，请在项目目录中调用 jr，查询入口可指定 --in <目录>");
   if (!definition) return { entries: [] };
   // 全局工具使用公开命令名。按声明选取源码或锁定的制品，不能只枚举锁里的发行项。
   const commands = new Map<string, DiscoveredEntry>();
+  let provider: ResolvedDependency | undefined;
   for (const [alias, ref] of Object.entries(definition.refs)) {
-    const selected = await findDependencySource(definition.file, alias, ref);
+    const selected = await findDependencySource(definition.file, alias, ref, undefined, mode);
     if (!selected) continue;
-    for (const entry of await sourceCommands(selected, target)) {
+    for (const entry of await sourceCommands(selected, target, mode)) {
       if (commands.has(entry.name)) throw new Error(definition.file + "：全局命令重名 " + entry.name);
       commands.set(entry.name, entry);
+      if (target !== undefined) provider = selected;
     }
   }
+  if (mode && provider && target !== undefined) await verifyDependencyEntry(provider, "cli", target);
   return { entries: [...commands.values()] };
 }
 
@@ -93,7 +92,9 @@ async function installedDependencies(file?: string, name?: string) {
     const byAlias = name !== undefined && Object.hasOwn(owner.refs, name);
     for (const [alias, ref] of Object.entries(owner.refs)) {
       if (byAlias && name !== alias) continue;
-      const selected = name === alias ? await selectDependency(owner.file, alias, ref) : await findDependencySource(owner.file, alias, ref);
+      const selected = name === alias
+        ? await selectDependency(owner.file, alias, ref, undefined, "browse")
+        : await findDependencySource(owner.file, alias, ref, undefined, "browse");
       if (!selected) continue;
       const directory = dirname(selected.file);
       if (selected.pin) {
@@ -120,7 +121,7 @@ async function installedDependencies(file?: string, name?: string) {
       };
       if (name !== undefined) {
         matches.push({ alias, detail: async () =>
-          ({ ...row, directory, ...await describeManifest(await readAll(selected.file, selected.doc)) }) });
+          ({ ...row, directory, ...await describeManifest(await readOverview(selected.file, selected.doc)) }) });
       } else rows.push(row);
     }
   }
@@ -144,9 +145,9 @@ async function sourceDetails(item: Cli, context: Context, file?: string) {
     resourceRoot: dirname(environment), resources: isStringArray(resources) ? resources : undefined,
   });
   if (ref?.kind === "action") {
-    const owner = await readActions(environment, undefined, ["resources"]);
+    const owner = await readActions(environment, undefined, ["resources"], []);
     const version = file && sameLocation(environment, file) ? context.version : undefined;
-    const selected = await selectAction(owner, ref.action, { version });
+    const selected = await locateAction(owner, ref.action, version);
     return { ...location(owner.doc.resources), binding: publicAction(selected.owner, selected.name) };
   }
   const metadata = expandFields(await readDocument(environment), environment, ["name", "version", "resources"]);
@@ -232,14 +233,19 @@ export async function queryEntries(query: Query, file?: string) {
     checkAliasVersion(file, version);
     const owner = file ? await readDependencies(file) : await readGlobal(readDependencies);
     if (!owner || !Object.hasOwn(owner.refs, alias)) throw new Error("--from 找不到项目依赖：" + alias);
-    const selected = await selectDependency(owner.file, alias, owner.refs[alias], version);
-    definition = await entryReader(kindFilter, name)(selected.file, selected.doc);
+    const selected = await selectDependency(owner.file, alias, owner.refs[alias], version, "browse");
+    if (name === undefined) return (await entrySummaries(selected.file, selected.doc, kindFilter)).entries;
+    definition = await entryReader(kindFilter, name, "browse")(selected.file, selected.doc);
+    if (kindFilter !== "cli") await verifyDependencyEntry(selected, "action", name);
+    if (kindFilter !== "action") await verifyDependencyEntry(selected, "cli", name);
     // 只有默认全局环境按原名分派工具。其他环境按提供方目录展示，不推断使用方的挂载名。
     if (kindFilter !== "action") inConsumerDirectory ||= hasOwnCommands(await readCommands(owner.file));
+  } else if (file && name === undefined) {
+    return (await entrySummaries(file, undefined, kindFilter, version)).entries;
   }
   const { entries, defaultCli } = source
     ? { entries: (await sourceReleases(source)).flatMap(publishedEntries), defaultCli: undefined }
-    : await discoverEntries(definition ?? file, definition ? undefined : version, name, kindFilter);
+    : await discoverEntries(definition ?? file, definition ? undefined : version, name, kindFilter, "browse");
   if (name === undefined) return entries.filter(item => !kindFilter || item.kind === kindFilter).map(summary);
   const root = entry ?? (inConsumerDirectory ? localLauncher() : launcher());
   const matches = await Promise.all(entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(async item => {

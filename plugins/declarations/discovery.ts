@@ -5,7 +5,8 @@ import { checkName, text, type Binding, type Json, type SettingsSource } from "@
 import { commandFragment } from "@just-run/dsl";
 import { selectCommands } from "./command-selection.ts";
 import { entryInfo } from "@just-run/sources/metadata";
-import { readAll, readCommands, readEntries, readSettingsCommands, type CommandSource, type FullManifest } from "./manifest.ts";
+import { entryReader, readCommands, readSettingsCommands, type ActionSource, type CommandSource, type FullManifest } from "./manifest.ts";
+import { summary } from "./details.ts";
 import type { Pins } from "@just-run/sources/release";
 import {
   actionEntries, candidates, openScope, reuse, scopedDependency,
@@ -41,26 +42,34 @@ function complete(source: CommandSource): source is FullManifest {
   return "actions" in source;
 }
 
+// 已选来源的本层公开名；项目版本与动作自有版本分别保留。范围组合由使用方决定。
+export async function entrySummaries(file: string, raw?: Json, kind?: Entry["kind"], version?: string) {
+  const source = await entryReader(kind, undefined, "browse")(file, raw);
+  const entries = await listEntries(source, version, undefined, kind, "browse");
+  return { file: source.file, projectVersion: source.version, entries: entries.map(summary) };
+}
+
 export async function listEntries(
-  file: string | FullManifest | CommandSource, version?: string, target?: string, kind?: Entry["kind"],
+  file: string | ActionSource | CommandSource, version?: string, target?: string, kind?: Entry["kind"], mode?: "browse",
 ): Promise<Entry[]> {
+  const source = typeof file === "string" ? await entryReader(kind, target, mode)(file) : file;
   if (kind === "action") {
-    if (typeof file !== "string" && !("actions" in file)) throw new Error(file.file + "：未读取动作");
-    return actionEntries(file, version, target);
+    if (!("actions" in source)) throw new Error(source.file + "：未读取动作");
+    return actionEntries(source, version, target, undefined, mode);
   }
-  const read = kind === "cli" ? readCommands : target === undefined ? readAll : readEntries;
-  const source = typeof file === "string" ? await read(file) : file;
+  if (!("cli" in source)) throw new Error(source.file + "：未读取命令");
   const walk: Walk = { listings: new Map() };
   // 完整查询的动作和命令共用一次来源选择，但各自只解释需要的声明。
   const scope: Scope = {
-    read: complete(source) && (kind === "cli" || target === undefined) ? readSettingsCommands : readCommands,
+    read: !mode && complete(source) && (kind === "cli" || target === undefined) ? readSettingsCommands : readCommands,
+    mode,
     dependencies: new Map(), selections: kind ? undefined : new Map(),
   };
   const opened = await openScope<CommandSource>(source, [], walk, scope, version);
   if (target === undefined && opened.versionAlias) await opened.dependency(opened.versionAlias);
   const entries: Entry[] = [];
   if (!kind && complete(source)) {
-    const actions = await actionEntries(source, version, target, scope.selections);
+    const actions = await actionEntries(source, version, target, scope.selections, mode);
     for (const item of actions) entries.push({ ...item, defaultCli: source.defaultCli });
   }
   const names = target === undefined ? undefined : new Set([target]);

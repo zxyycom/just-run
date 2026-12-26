@@ -132,7 +132,25 @@ export function readDeliveryDocumentation(value: unknown, artifacts: string[], a
   return { status: "mapped", entry: value.entry };
 }
 
-function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, chosen: string, files: unknown): Pin {
+// 发行时核对所有契约引用；浏览时只在点查动作后核对这一项。
+export function contractFiles(key: string, spec: ModuleEntry, artifacts: Pin["artifacts"]) {
+  const files = new Set<string>();
+  if (typeof spec === "string") return files;
+  const callbacks = spec.callbacks === undefined ? {} : fields(spec.callbacks, key + ".callbacks");
+  for (const contract of [spec, ...Object.values(callbacks)]) {
+    const item = fields(contract, "exports.actions." + key);
+    for (const field of ["schema", "resultSchema"]) {
+      const path = item[field];
+      if (typeof path !== "string") continue;
+      const file = path.replace(/^\.\//, "");
+      if (!Object.hasOwn(artifacts, file)) throw new Error("exports.actions." + key + "." + field + " 缺少制品：" + path);
+      files.add(file);
+    }
+  }
+  return files;
+}
+
+function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, chosen: string, files: unknown, mode?: "browse"): Pin {
   const name = text(doc.name, "name");
   const version = text(doc.version, "version");
   const runtime = checkRuntime(doc.runtime, source);
@@ -155,6 +173,11 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     checkName(key, at);
     if (!object(spec)) return text(spec, at);
     if ("native" in spec) throw new Error(at + "：发行入口需要模块，不能指定 native");
+    if (mode === "browse" && kind === "actions") {
+      // 只核对入口路径，保留锁内原值用于核对缓存身份，不展开或复制契约。
+      text(spec.module, at + ".module");
+      return spec as ModuleEntry;
+    }
     entryInfo(spec, doc, at);
     return { ...spec, module: text(spec.module, at + ".module") };
   }
@@ -172,17 +195,7 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     const { path } = moduleParts(ref.replace(/^\.\//, ""), "exports.actions." + key);
     if (!path.endsWith(".mjs") || !Object.hasOwn(artifacts, path)) throw new Error("动作制品无效：" + ref);
     actions[key] = spec;
-    if (typeof spec === "string") continue;
-    const callbacks = spec.callbacks === undefined ? {} : fields(spec.callbacks, key + ".callbacks");
-    for (const contract of [spec, ...Object.values(callbacks)]) {
-      const item = fields(contract, "exports.actions." + key);
-      for (const field of ["schema", "resultSchema"]) {
-        const path = item[field];
-        if (typeof path === "string" && !Object.hasOwn(artifacts, path.replace(/^\.\//, ""))) {
-          throw new Error("exports.actions." + key + "." + field + " 缺少制品：" + path);
-        }
-      }
-    }
+    if (mode !== "browse") contractFiles(key, spec, artifacts);
   }
   const exports: Pin["exports"] = { actions, cli };
   for (const kind of ["services", "triggers"] as const) {
@@ -275,13 +288,13 @@ export function installedManifest(pin: Pin, sources: Record<string, string>) {
   return { ...definition, ...data, exports, plugins: dependencies };
 }
 
-function readPin(raw: unknown): Pin {
+function readPin(raw: unknown, mode?: "browse"): Pin {
   const data = fields(raw, "锁定项目");
   const source = text(data.source, "source");
   if (data.platform !== platform && data.platform !== "default") {
     throw new Error(source + "：锁定平台与 " + platform + " 不匹配，请使用当前平台的依赖锁");
   }
-  const pin = pinData(data, source, readPins(data.plugins), data.platform, data.artifacts);
+  const pin = pinData(data, source, readPins(data.plugins, mode), data.platform, data.artifacts, mode);
   if (data.manifestFields !== undefined) {
     const extra = fields(asJson(data.manifestFields, "manifestFields"), "manifestFields");
     readDeliveryPortable(extra.deliveryPortable, "manifestFields");
@@ -295,19 +308,19 @@ function readPin(raw: unknown): Pin {
   return pin;
 }
 
-function readPins(raw: unknown): Pins {
+function readPins(raw: unknown, mode?: "browse"): Pins {
   const pins: Pins = Object.create(null);
   for (const [alias, item] of Object.entries(fields(raw, "plugins"))) {
     checkName(alias, "plugins." + alias);
-    pins[alias] = readPin(item);
+    pins[alias] = readPin(item, mode);
   }
   return pins;
 }
 
-export function locked(text: string, file: string): Pin | { plugins: Pins } {
+export function locked(text: string, file: string, mode?: "browse"): Pin | { plugins: Pins } {
   try {
     const root = fields(JSON.parse(text), "锁");
-    return "source" in root ? readPin(root) : { plugins: readPins(root.plugins) };
+    return "source" in root ? readPin(root, mode) : { plugins: readPins(root.plugins, mode) };
   } catch (cause) {
     throw new Error(file + "：" + (cause instanceof Error ? cause.message : "锁无效"), { cause });
   }

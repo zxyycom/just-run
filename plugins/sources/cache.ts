@@ -14,9 +14,9 @@ import { readText, replace } from "@just-run/paths/text";
 export { home, materializeArtifact };
 export { sourceReleases } from "./sources.ts";
 
-export async function readLock(file: string): Promise<Pins> {
+export async function readLock(file: string, mode?: "browse"): Promise<Pins> {
   const data = await readText(file);
-  return data === undefined ? Object.create(null) : locked(data, file).plugins;
+  return data === undefined ? Object.create(null) : locked(data, file, mode).plugins;
 }
 
 // source 是本机实际清单位置。目录源迁移时，按原父子目录的相对关系展开本机锁。
@@ -60,7 +60,7 @@ export function checkRevision(before: Pin | undefined, next: Pin) {
 }
 
 // 冻结任务可能只剩来源和版本。旧缓存若有多种内容，不能按目录顺序任选一份。
-export async function cachedRevisions(source: string, version: string) {
+export async function cachedRevisions(source: string, version: string, mode?: "browse") {
   const base = join(cacheRoot(source), version);
   await checkDirectory(base, home());
   const found: Pin[] = [];
@@ -69,7 +69,7 @@ export async function cachedRevisions(source: string, version: string) {
     const file = join(base, name, "jr.lock");
     await checkDirectory(dirname(file), home());
     if (!await regularFile(file)) continue;
-    const saved = locked(await readFile(file, "utf8"), file);
+    const saved = locked(await readFile(file, "utf8"), file, mode);
     if (!("source" in saved) || directory(saved) !== dirname(file)) continue;
     checkRevision(found[0], saved);
     found.push(saved);
@@ -77,8 +77,8 @@ export async function cachedRevisions(source: string, version: string) {
   return found;
 }
 
-export async function cachedVersion(source: string, version: string) {
-  return (await cachedRevisions(source, version)).at(0);
+export async function cachedVersion(source: string, version: string, mode?: "browse") {
+  return (await cachedRevisions(source, version, mode)).at(0);
 }
 
 // 缓存锁含本机绝对地址。写回项目时把目录源的子依赖还原为相对路径。
@@ -109,23 +109,27 @@ export function managementCommand(file: string, command: string) {
   return "global-jr " + command + target;
 }
 
-type Materialization = { validate(pin: Pin, dir: string): Promise<void> } | { repair: string };
+type Materialization = { validate(pin: Pin, dir: string): Promise<void> } | { repair: string; mode?: "browse" };
 
 export async function materialize(pin: Pin, mode: Materialization, checks = new ArtifactChecks()): Promise<string> {
   const install = "validate" in mode;
+  const browse = !install && mode.mode === "browse";
   if (install) checkRevision(await cachedVersion(identity(pin), pin.version), pin);
   const dir = directory(pin);
   const file = join(dir, "jr.yaml");
   const { source, artifacts, plugins } = pin;
   const sources: Record<string, string> = Object.create(null);
   for (const [alias, child] of Object.entries(plugins)) {
-    await materialize(child, mode, checks);
+    // 浏览只核对选中项目的锁和清单。走到子项目时再按它的锁选源。
+    if (!browse) await materialize(child, mode, checks);
     sources[alias] = child.source;
   }
   try {
     await checkDirectory(dir, home());
-    for (const [path, spec] of Object.entries(artifacts)) {
-      await materializeArtifact(join(dir, path), spec, manifestLocation(pin), install, checks);
+    if (!browse) {
+      for (const [path, spec] of Object.entries(artifacts)) {
+        await materializeArtifact(join(dir, path), spec, manifestLocation(pin), install, checks);
+      }
     }
     if (install) await mode.validate(pin, dir);
     // 入口只含公开声明，内部依赖继续用所属项目的锁。最后写锁，供显式选版定位。

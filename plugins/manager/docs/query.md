@@ -96,6 +96,15 @@ global-jr exec --in . --from book -- notes count "  Notes  "
 - `show --from` 和 `exec` 临时选版时，必须显式传 `--in`，版本只写精确值，如 `--in . --version 2.0.0`。放在 `exec` 的根命令名前。
 - `show` 不带 `--from`：写 `--version 别名@精确版本`，只有一个直接依赖时可省略 `别名@`。
 
+### 为什么能列出入口，却查不到详情？
+
+查本层、全局环境和直接依赖时，`show` 列出的是可见声明。选源、版本、挂载或名称冲突会让列表失败；按锁查询还会核对缓存锁和安装清单。
+
+列表不读取动作契约。比如 `book` 的 `count` 单独引用的 Schema 文件缺失，仍能列出 `count`、查其他动作，或用 `--kind cli` 查同名命令。
+用 `global-jr show count --from book --kind action --in .` 才会报告该文件的问题。若同一文件也提供入口名或说明，列出入口时就需要它。
+
+点查已安装版本只核对所查详情用到的制品，如动作的外置契约或命令的 `.mjs`。查询成功不代表整版可运行；安装和实际调用仍会检查所需制品。
+
 ### 查询发行源
 
 用 `--source` 指定[已配置的源](../../install/docs/releases.md#默认目录与自定义源)，不能与 `--in`、`--from` 或 `--version` 并用。HTTPS 源会联网读取索引和清单。
@@ -144,6 +153,7 @@ global-jr show notes --artifact "./moved tool/renamed.mjs" --path "title format"
 - `documentation.status` 为 `available` 时打开 `documentation.entry` 读取本版说明。独立制品按[阅读入口映射](../../declarations/README.md#阅读入口)定位；查发行源时没有本机路径，状态为 `unknown`。
 
 **入口**：`show` 返回摘要数组，含 `kind`、`name`、`provider`、`version`、`description`，查源时另有 `source`。
+查本层和依赖时，动作优先显示自己的版本和说明，未声明的各自沿用项目值。
 
 `show <名称>` 匹配一项返回对象，多项返回数组，找不到时报错。同名命令和动作用 `--kind` 区分，跨项目同名再核对 `provider`。
 

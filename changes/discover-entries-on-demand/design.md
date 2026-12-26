@@ -16,7 +16,7 @@
 ### Intended Change
 
 1. **Sources 选版本**。从 [`findDependencySource`](../../plugins/sources/source.ts) 分出只读选源路径。摘要核对来源、版本、缓存锁与安装清单的一致性，保留路径边界与同版冲突检查。
-   解析锁文件后只取选源字段，避开 `locked` 的契约属性访问与 `materialize` 的完整制品读取。
+   解析锁文件后只解释选源字段，绕过逐动作的契约检查和 `materialize` 的制品读取。沿用原有缓存身份和逐字节核对：整份锁和安装清单参与序列化。
 2. **Declarations 定位入口**。保留 `openScope`、`privateAction` 的冲突判断，以及命令签名、挂载和别名解析。
    在 `publicAction` 调用 `actionDeclaration` 之前分出定位结果，保留声明来源、提供方、项目版本、种类与公开名。混合列表共用本次选源。
 3. **Manager 请求摘要**。用 `scope-manifest-expansion` 的子字段选择，在展开前只取动作的 `description` 和 `version` 及项目回退值。
@@ -28,7 +28,7 @@
 [浏览结果只证明声明可见](../../docs/records/decisions/261226-separate-entry-browsing-from-artifact-checks.md)。
 同一锁定项目内，甲的契约文件缺失不应阻断乙的详情。点查核对所用文件，安装、打包和实际执行继续核对原有依赖。
 
-[安装检查](../../plugins/install/install.ts)、[制包](../../plugins/build/package.ts)和[示例读取](../../plugins/declarations/examples.ts)仍可请求完整条目，避免全局改写 `listEntries` 的返回含义。
+[安装检查](../../plugins/install/install.ts)、[制包](../../plugins/build/package.ts)和[示例验证](../../plugins/local/examples.ts)仍请求完整条目。区分只含定位信息的摘要和可验证返回值的动作，保留默认 `listEntries` 和 `actionEntries` 的调用契约。
 
 ## Risks / Trade-offs
 

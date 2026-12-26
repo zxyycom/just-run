@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { hash } from "node:crypto";
+import { rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { entrySummaries, listEntries } from "@just-run/declarations/discovery";
+import { selectDependency } from "@just-run/sources/resolve";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { queryDependencies, queryEntries } from "../../plugins/manager/discovery.ts";
+import { projectWorkspace } from "../support/workspace.ts";
+
+test("公开摘要按原声明定位，只取动作的说明和版本，保留同名命令", async t => {
+  const { put } = await projectWorkspace(t);
+  const file = await put("studio/jr.yaml", {});
+  const contract = {
+    module: "./draw.mjs",
+    get schema(): never { throw new Error("取了内联契约"); },
+    get callbacks(): never { throw new Error("取了回调"); },
+  };
+  const doc = {
+    name: "studio", version: "1.2.3", description: "画室", plugins: { hidden: contract },
+    defs: { base: contract },
+    exports: {
+      actions: { draw: { $merge: ["$/defs/base", { version: "3.0.0", description: "画图" }] }, other: "./other.mjs" },
+      cli: { draw: { call: "$draw" } },
+    },
+  };
+  const base = { provider: "studio", version: "1.2.3", description: "画室" };
+  const actions = [
+    { ...base, kind: "action", name: "draw", version: "3.0.0", description: "画图" },
+    { ...base, kind: "action", name: "other" },
+  ];
+  const cli = [{ ...base, kind: "cli", name: "draw" }];
+  assert.deepEqual(await entrySummaries(file, doc), { file, projectVersion: "1.2.3", entries: [...actions, ...cli] });
+  assert.deepEqual((await entrySummaries(file, doc, "action")).entries, actions);
+  assert.deepEqual((await entrySummaries(file, doc, "cli")).entries, cli);
+});
+
+test("挂载只定位绑定；契约片段缺失不挡其他详情，但不放过名称冲突或错误挂载", async t => {
+  const { put } = await projectWorkspace(t);
+  await put("studio/jr.yaml", {
+    name: "studio", version: "1.2.3", plugins: { hidden: { module: "./draw.mjs", schema: "./private.yaml#/input" } },
+    exports: {
+      actions: { draw: { module: "./draw.mjs", schema: "./types.yaml#/input" }, other: "./draw.mjs" },
+      cli: { draw: { call: "$draw", description: "画图" } },
+    },
+  });
+  const plugins = { a: "./studio/jr.yaml" };
+  const file = await put("jr.yaml", { name: "app", plugins, exports: { cli: { peek: "a#cli/draw" } } });
+  assert.deepEqual(await queryEntries({}, file),
+    [{ kind: "cli", name: "peek", provider: "app", version: "local", description: "画图" }]);
+  assert.partialDeepStrictEqual(await queryEntries({ name: "peek" }, file),
+    { binding: { kind: "action", provider: "studio", action: "draw", version: "1.2.3" } });
+  assert.partialDeepStrictEqual(await queryDependencies({ alias: "a" }, file),
+    { entries: [{ name: "draw", kind: "action" }, { name: "other" }, { name: "draw", kind: "cli" }] });
+  const query = { from: "a", kind: "action" };
+  assert.partialDeepStrictEqual(await queryEntries(query, file), [{ name: "draw" }, { name: "other" }]);
+  assert.partialDeepStrictEqual(await queryEntries({ ...query, name: "other" }, file), { name: "a.other" });
+  await assert.rejects(queryEntries({ ...query, name: "draw" }, file), /types\.yaml/);
+  await put("jr.yaml", { plugins, exports: { actions: { "a.draw": "./local.mjs" } } });
+  await assert.rejects(queryEntries({}, file), /名称冲突 a\.draw/);
+  await put("jr.yaml", { plugins, exports: { cli: { peek: "a#cli/missing" } } });
+  await assert.rejects(queryEntries({}, file), /找不到命令 a#cli\/missing/);
+});
+
+test("按锁浏览和点查隔离同版其他制品；选中失真的外置契约或脚本仍拒绝", async t => {
+  const { put } = await projectWorkspace(t);
+  const files = { "tool.mjs": 'throw new Error("不要加载实现");', "out.json": '{"type":"number"}' };
+  const artifacts: Record<string, { url: string; sha256: string }> = {};
+  for (const [path, data] of Object.entries(files)) {
+    await put("feed/" + path, data);
+    artifacts[path] = { url: "./" + path, sha256: hash("sha256", data) };
+  }
+  const version = "1.0.0";
+  const draw = { module: "tool.mjs", callbacks: { "/done": { resultSchema: "./out.json" } } };
+  const release = await put("feed/jr.yaml", { name: "studio", version, artifacts: { default: artifacts },
+    exports: { actions: { draw, other: "tool.mjs" }, cli: { draw: "tool.mjs" } } });
+  const from = "a", ref = "./feed/jr.yaml";
+  const file = await put("jr.yaml", { plugins: { [from]: ref } });
+  await manageDependencies("install", {}, file);
+  await manageDependencies("use", { target: release });
+  const installed = (await selectDependency(file, from, ref)).file;
+  const dir = dirname(installed);
+  const output = join(dir, "out.json");
+  await rename(output, output + ".missing");
+  const base = { provider: "studio", version, description: "" };
+  const script = { ...base, name: "draw", kind: "cli" };
+  const entries = [{ ...base, name: "draw", kind: "action" }, { ...base, name: "other", kind: "action" }, script];
+  assert.deepEqual(await queryEntries({ from }, file), entries);
+  assert.deepEqual(await queryEntries({ from, version }, file), entries);
+  await assert.rejects(queryEntries({ from, version: "2.0.0" }, file), /未安装/);
+  assert.partialDeepStrictEqual(await queryEntries({ from, name: "other" }, file), { name: "a.other", version });
+  const action = { from, name: "draw", kind: "action" };
+  await assert.rejects(queryEntries(action, file), /out\.json/);
+  await assert.rejects(listEntries(installed), /out\.json/);
+  await writeFile(output, '{"type":"string"}', { flag: "wx" });
+  await assert.rejects(queryEntries(action, file), /out\.json.*摘要不符/);
+  const cli = { ...action, kind: "cli" };
+  assert.partialDeepStrictEqual(await queryEntries(cli, file), { name: "draw", kind: "cli" });
+  await rename(join(dir, "tool.mjs"), join(dir, "lost.mjs"));
+  await assert.rejects(queryEntries(cli, file), /tool\.mjs/);
+  assert.deepEqual(await queryEntries({ from }, file), entries);
+  assert.deepEqual(await queryEntries({}), [script]);
+  await assert.rejects(queryEntries({ name: "draw" }), /tool\.mjs/);
+});

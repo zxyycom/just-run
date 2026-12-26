@@ -49,14 +49,26 @@ function commandFields(file: string, doc: Record<string, Json>, version: string)
 
 const shared = ["name", "version", "description", "runtime", "plugins", "devPlugins"];
 const examples = ["example", "examples"];
+const summaryFields = ["description", "version"];
 
 export async function readActions(path: string, raw?: Json, extra: readonly string[] = [], keys?: readonly string[]) {
-  const { declarations, fields: doc } = await selectActionFields(path, raw,
-    ["description", "runtime", "devPlugins", "defaultAction", ...(keys ? [] : examples), ...extra], keys);
+  const fields = ["runtime", "devPlugins", "defaultAction", ...extra];
+  if (!keys || keys.includes("description")) fields.push("description");
+  if (!keys) fields.push(...examples);
+  const { declarations, fields: doc } = await selectActionFields(path, raw, fields, keys);
   const { file, actions } = declarations;
   const refs = dependencies(doc, file, true);
   const defaultAction = defaultActionName(doc.defaultAction, file + " defaultAction", actions);
   return { ...declarations, doc, refs, defaultAction };
+}
+
+// 判重和定位命令的动作绑定只需要表中的名字和默认名。
+export function readActionNames(file: string, raw?: Json) {
+  return readActions(file, raw, [], []);
+}
+
+export function readActionSummaries(file: string, raw?: Json) {
+  return readActions(file, raw, [], summaryFields);
 }
 
 export async function readCommands(path: string, raw?: Json, extra: readonly string[] = []) {
@@ -72,14 +84,29 @@ export function readSettingsCommands(file: string, raw?: Json) {
 }
 
 // 不指定种类的点查要保留同名动作和命令；不校验与公开入口无关的定义。
-export async function readEntries(path: string, raw?: Json, actions?: readonly string[]) {
+export async function readEntries(path: string, raw?: Json, actions?: readonly string[], extra: readonly string[] = []) {
   const file = resolve(path);
-  const fields = [...shared, "defaultAction", "defaultCli", "commands"];
+  const fields = [...shared, "defaultAction", "defaultCli", "commands", ...extra];
   if (!actions) fields.push(...examples);
   if (!actions || actions.includes("uses")) fields.push("limits");
   const doc = entryFields(raw === undefined ? await readDocument(file) : raw, file,
     fields, ["actions", "cli"], { actions, plugins: "byName" });
   return allFields(file, doc);
+}
+
+// 先选读取范围再展开：浏览列表只取摘要，点名保留所选项的完整声明。
+export function entryReader(kind?: "action" | "cli", target?: string, mode?: "browse") {
+  if (kind === "cli") return readCommands;
+  const listing = mode && target === undefined;
+  if (kind === "action") return listing ? readActionSummaries : readActions;
+  if (!mode && target === undefined) return readAll;
+  return listing ? (file: string, raw?: Json) => readEntries(file, raw, summaryFields) : readEntries;
+}
+
+export async function readOverview(file: string, raw?: Json) {
+  const source = await readEntries(file, raw, summaryFields, [...examples, "defaultService", "documentation", "resources"]);
+  exampleFields(source.doc, source.file);
+  return source;
 }
 
 export type ActionSource = Awaited<ReturnType<typeof readActions>>;

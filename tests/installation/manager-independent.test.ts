@@ -55,7 +55,8 @@ async function consumer(t: TestContext, entry: "manager" | "launcher") {
     env: { HOME: file("user"), USERPROFILE: file("user"), JR_HOME: home, TMPDIR: path, SystemRoot: process.env.SystemRoot },
   });
   await put("app/book.yaml", { name: "notes", exports: {
-    cli: { "count <word>": { call: "./count.mjs" }, repeat: "./repeat.mjs" }, actions: { size: "./count.mjs" },
+    cli: { "count <word>": { call: "./count.mjs" }, repeat: "./repeat.mjs" },
+    actions: { size: "./count.mjs", broken: { module: "./count.mjs", schema: "./missing.json" } },
   } });
   return { copies, put, run };
 }
@@ -67,11 +68,15 @@ test("manager 生产闭包可查询和分派独立脚本；结构化命令和写
   }
   assert(!copies.has("typescript"));
   await put("app/jr.yaml", { plugins: { book: "./book.yaml" } });
+  await put("app/count.mjs", 'throw new Error("查询不应加载实现");');
   await put("app/repeat.mjs", "process.exitCode = process.argv[2] === 'two words' ? 23 : 1;");
   run(`
     import { deps, exec, inspect, remove, show } from "@just-run/manager";
     assert.equal((await deps({ in: ".", alias: "book" })).name, "notes");
     assert.deepEqual((await inspect({ in: "." })).plugins, { book: "./book.yaml" });
+    const book = { in: ".", from: "book" };
+    assert.deepEqual((await show(book)).map(item => item.name), ["size", "broken", "count", "repeat"]);
+    await assert.rejects(show({ ...book, name: "broken" }), /missing.json/);
     const info = await show({ in: ".", from: "book", name: "count" });
     assert.equal(info.kind, "cli");
     assert.equal(info.name, "count");

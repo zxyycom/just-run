@@ -12,7 +12,7 @@ export async function describeManifest(manifest: FullManifest) {
   return {
     name: manifest.name, version: manifest.version, description: manifest.description,
     ...manifestDetails(manifest), documentation: await sourceDocumentation(manifest),
-    entries: (await listEntries(manifest)).map(summary),
+    entries: (await listEntries(manifest, undefined, undefined, undefined, "browse")).map(summary),
   };
 }
 
@@ -36,7 +36,7 @@ export async function entry(input: unknown): Promise<Json> {
   const { file, name, path } = input;
   if (input.kind === "action") {
     if (path !== undefined) throw new Error("path 只适用于命令");
-    const [action] = await actionEntries(file, undefined, name);
+    const [action] = await actionEntries(file, undefined, name, undefined, "browse");
     if (!action) throw new Error(name + "：找不到公开入口");
     return JSON.parse(JSON.stringify(describeAction(action)));
   }
@@ -44,7 +44,7 @@ export async function entry(input: unknown): Promise<Json> {
   const manifest = await (kind === "cli" ? readCommands(file) : readEntries(file));
   const { listEntries } = await import("./discovery.ts");
   const { describe: describeEntry } = await import("./describe.ts");
-  const matches = (await listEntries(manifest, undefined, name, kind)).filter(item => item.name === name && (!kind || item.kind === kind));
+  const matches = await listEntries(manifest, undefined, name, kind, "browse");
   if (!matches.length) throw new Error(name + "：找不到公开入口");
   const result = matches.map(item => describeEntry(item, { root: "jr", defaultCli: manifest.defaultCli, path }));
   return JSON.parse(JSON.stringify(result.length === 1 ? result[0] : result));

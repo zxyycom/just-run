@@ -1,12 +1,12 @@
 import { dirname, join } from "node:path";
 import { absent } from "@just-run/paths";
-import { contractFiles, document, exactVersion, manifestLocation, type Pin, type Pins } from "./release.ts";
+import { contractFiles, document, exactVersion, type Pin, type Pins } from "./release.ts";
 import { address } from "@just-run/paths/location";
 import { isPackageRef, type ReleaseRef, type DependencyRef } from "./references.ts";
 import { expandFields } from "@just-run/dsl";
 import { findPackageManifest, resolvePackageManifest } from "./packages.ts";
-import { materializeArtifact } from "./artifact-store.ts";
-import { cachedVersion, compatible, identity, localized, managementCommand, matches, materialize, readLock } from "./cache.ts";
+import { verifyArtifact } from "./artifact-store.ts";
+import { cachedVersion, compatible, home, identity, localized, managementCommand, matches, materialize, readLock } from "./cache.ts";
 
 export type ResolvedDependency =
   | { file: string; doc: Awaited<ReturnType<typeof document>>; packageVersion?: string; pin?: never; origin?: never }
@@ -20,15 +20,13 @@ export async function findDependencySource(
   return resolveDependency(consumerManifest, pins, alias, ref, version, mode);
 }
 
-// 一轮浏览只读一次使用方的锁，仍按声明顺序逐个核对来源和缓存。
-export async function* browseDependencies(consumerManifest: string, refs: Record<string, DependencyRef>) {
-  const aliases = Object.keys(refs);
-  if (!aliases.length) return;
-  const pins = await readLock(join(dirname(consumerManifest), "jr.lock"), "browse");
-  for (const alias of aliases) {
-    const source = await resolveDependency(consumerManifest, pins, alias, refs[alias], undefined, "browse");
-    if (source) yield { alias, source };
-  }
+// 一轮浏览只有实际用到依赖时才读一次使用方的锁。每个别名仍单独核对来源和缓存。
+export function browseSource(consumerManifest: string) {
+  let pins: Promise<Pins> | undefined;
+  return async (alias: string, ref: DependencyRef, version?: string) => {
+    pins ??= readLock(join(dirname(consumerManifest), "jr.lock"), "browse");
+    return resolveDependency(consumerManifest, await pins, alias, ref, version, "browse");
+  };
 }
 
 async function resolveDependency(
@@ -89,6 +87,6 @@ export async function verifyDependencyEntry({ file, pin }: ResolvedDependency, k
   const paths = kind === "action" ? contractFiles(name, spec, pin.artifacts)
     : [typeof spec === "string" ? spec : spec.module];
   for (const path of paths) {
-    await materializeArtifact(join(dirname(file), path), pin.artifacts[path], manifestLocation(pin), false);
+    await verifyArtifact(join(dirname(file), path), pin.artifacts[path].sha256, home());
   }
 }

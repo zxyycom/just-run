@@ -64,8 +64,17 @@ export async function documentation(input: unknown) {
     || Object.keys(input).some(key => key !== "files")) {
     throw new Error("documentation 需要 files（项目清单绝对路径数组）");
   }
-  return Promise.all(input.files.map(async file => {
+  async function lookup(file: string) {
     const doc = expandFields(await readDocument(file), file, ["documentation", "resources"]);
     return sourceDocumentation({ file, doc });
+  }
+  // 多个候选可以指向同一版清单。本次只核对一次，仍按输入顺序分别返回结果。
+  const pending = new Map<string, Promise<Documentation>>();
+  return Promise.all(input.files.map(async file => {
+    const previous = pending.get(file);
+    if (previous) return { ...await previous };
+    const result = lookup(file);
+    pending.set(file, result);
+    return result;
   }));
 }

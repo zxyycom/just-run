@@ -8,6 +8,7 @@ import { entryInfo } from "@just-run/sources/metadata";
 import { entryReader, readCommands, readSettingsCommands, type ActionSource, type CommandSource, type FullManifest } from "./manifest.ts";
 import { summary } from "./details.ts";
 import type { Pins } from "@just-run/sources/release";
+import { browseSource } from "@just-run/sources/resolve";
 import {
   actionEntries, candidates, openScope, reuse, scopedDependency,
   type Completed, type Opened, type Scope as ResolutionScope, type Traversal,
@@ -43,16 +44,19 @@ function complete(source: CommandSource): source is FullManifest {
 }
 
 // 已选来源的本层公开名；项目版本与动作自有版本分别保留。范围组合由使用方决定。
-export async function entrySummaries(file: string, raw?: Json, kind?: Entry["kind"], version?: string) {
+export async function entrySummaries(
+  file: string, raw?: Json, kind?: Entry["kind"], version?: string, find?: ReturnType<typeof browseSource>,
+) {
   const source = await entryReader(kind, undefined, "browse")(file, raw);
-  const entries = await listEntries(source, version, undefined, kind, "browse");
+  const entries = await listEntries(source, version, undefined, kind, find ? { file: source.file, find } : "browse");
   return { file: source.file, projectVersion: source.version, entries: entries.map(summary) };
 }
 
 export async function listEntries(
-  file: string | ActionSource | CommandSource, version?: string, target?: string, kind?: Entry["kind"], mode?: "browse",
+  file: string | ActionSource | CommandSource, version?: string, target?: string, kind?: Entry["kind"], mode?: Scope["mode"],
 ): Promise<Entry[]> {
-  const source = typeof file === "string" ? await entryReader(kind, target, mode)(file) : file;
+  const source = typeof file === "string" ? await entryReader(kind, target, mode && "browse")(file) : file;
+  if (mode === "browse") mode = { file: source.file, find: browseSource(source.file) };
   if (kind === "action") {
     if (!("actions" in source)) throw new Error(source.file + "：未读取动作");
     return actionEntries(source, version, target, undefined, mode);

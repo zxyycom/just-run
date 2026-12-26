@@ -18,7 +18,7 @@ import {
 import { isStringArray, object, text, type Json } from "@just-run/contracts";
 import { entryFields, expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
-import { findDependencySource, selectDependency, verifyDependencyEntry, type ResolvedDependency } from "@just-run/sources/resolve";
+import { browseSource, findDependencySource, selectDependency, verifyDependencyEntry, type ResolvedDependency } from "@just-run/sources/resolve";
 import { entrySummaries, listEntries, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
 import { locateAction } from "@just-run/declarations/resolution";
 import { commandTarget } from "@just-run/cli/mounts";
@@ -50,9 +50,10 @@ export async function discoverEntries(
   if (!definition) return { entries: [] };
   // 全局工具使用公开命令名。按声明选取源码或锁定的制品，不能只枚举锁里的发行项。
   const commands = new Map<string, DiscoveredEntry>();
+  const find = mode ? browseSource(definition.file) : findDependencySource.bind(null, definition.file);
   let provider: ResolvedDependency | undefined;
   for (const [alias, ref] of Object.entries(definition.refs)) {
-    const selected = await findDependencySource(definition.file, alias, ref, undefined, mode);
+    const selected = await find(alias, ref);
     if (!selected) continue;
     for (const entry of await sourceCommands(selected, target, mode)) {
       if (commands.has(entry.name)) throw new Error(definition.file + "：全局命令重名 " + entry.name);
@@ -106,12 +107,13 @@ async function installedDependencies(file?: string, name?: string) {
   const rows = [];
   const matches = [];
   if (owner) {
-    const byAlias = name !== undefined && Object.hasOwn(owner.refs, name);
-    for (const [alias, ref] of Object.entries(owner.refs)) {
-      if (byAlias && name !== alias) continue;
+    const aliases = name !== undefined && Object.hasOwn(owner.refs, name) ? [name] : Object.keys(owner.refs);
+    const find = browseSource(owner.file);
+    for (const alias of aliases) {
+      const ref = owner.refs[alias];
       const selected = name === alias
         ? await selectDependency(owner.file, alias, ref, undefined, "browse")
-        : await findDependencySource(owner.file, alias, ref, undefined, "browse");
+        : await find(alias, ref);
       if (!selected) continue;
       const directory = dirname(selected.file);
       if (selected.pin) {

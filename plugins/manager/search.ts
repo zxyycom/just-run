@@ -4,7 +4,7 @@ import { entrySummaries } from "@just-run/declarations/discovery";
 import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { readDependencies } from "@just-run/sources/dependencies";
-import { browseDependencies, selectDependency, type ResolvedDependency } from "@just-run/sources/resolve";
+import { browseSource, selectDependency, type ResolvedDependency } from "@just-run/sources/resolve";
 import { capabilityMatcher, mergeCapabilities } from "./matching.ts";
 
 type Query = {
@@ -34,9 +34,9 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
   const direct = query.capabilities === undefined ? undefined : { value: query.capabilities, path: "/capabilities" };
   const local = direct ?? capabilities(owner);
 
-  async function collect(source: Source | ResolvedDependency, alias?: string) {
+  async function collect(source: Source | ResolvedDependency, alias?: string, find?: ReturnType<typeof browseSource>) {
     if (source.doc === undefined) source = { file: source.file, doc: await readDocument(source.file) };
-    const { file, projectVersion, entries } = await entrySummaries(source.file, source.doc, kind);
+    const { file, projectVersion, entries } = await entrySummaries(source.file, source.doc, kind, undefined, find);
     const layers = alias && !direct ? [capabilities(source), field(field(local, "from"), alias)] : [local];
     const results = [];
     for (const entry of entries) {
@@ -62,8 +62,17 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
   }
 
   if (from) return collect(await selectDependency(owner.file, from, refs[from], version, "browse"), from);
-  const results = await collect(owner);
-  for await (const { alias, source } of browseDependencies(owner.file, refs)) {
+  // 本层挂载或判重已选过的直接别名，不再换一份锁或提供方清单。
+  const find = browseSource(owner.file);
+  const selected = new Map<string, ReturnType<typeof find>>();
+  const results = await collect(owner, undefined, (alias, ref, version) => {
+    const source = find(alias, ref, version);
+    selected.set(alias, source);
+    return source;
+  });
+  for (const alias of Object.keys(refs)) {
+    const source = await (selected.get(alias) ?? find(alias, refs[alias]));
+    if (!source) continue;
     for (const row of await collect(source, alias)) results.push(row);
   }
   return results;

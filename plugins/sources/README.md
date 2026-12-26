@@ -1,6 +1,6 @@
 # 从使用方的别名找到依赖清单
 
-程序拿到依赖别名后，可以从声明它的清单出发，找到提供方的 `jr.yaml`。只想知道用了哪一版、有哪些入口，在使用方根目录用 [`global-jr deps --in .`](../manager/docs/query.md#选择查询范围) 即可。
+程序拿到依赖别名后，可以从声明它的清单出发，找到提供方的 `jr.yaml`。在终端查各依赖的版本用 `global-jr deps --in .`，查某个依赖的入口用 [`global-jr deps <别名> --in .`](../manager/docs/query.md#读取查询结果)。
 
 ## 从相对路径找到实际文件
 
@@ -27,38 +27,41 @@ JS
 
 **JR 发行依赖**按使用方的 `jr.lock` 核对来源、版本和本机缓存，缺件需另行[恢复依赖](../install/docs/dependencies.md#恢复已有依赖)。`selectDependency` 的第四个参数可[临时指定同源已下载的精确版本](../install/docs/releases.md#临时试用)，不改锁。结果中的 `pin.version` 是选中的版本。
 
-读取作者声明用返回的 `file`，不要把 `pin` 当作清单。`pin.source` 和 `pin.platform` 表示锁定来源和所选制品平台。
-作者的同名字段、自定义导出组和依赖绑定附加数据另存于可省略的 `pin.manifestFields`，还原时回到原位置，不得重复指定已校验的入口或依赖地址。
+读作者声明用 `file` 指向的安装清单。锁中的 `pin.source` 和 `pin.platform` 表示锁定来源和所选制品平台。
+作者的同名字段、自定义导出组和依赖绑定的附加数据存入可选的 `pin.manifestFields`，[安装时还原](../install/docs/releases.md#按锁恢复)。附加数据不能重复指定已校验的入口或依赖地址。
 
 **`package` 绑定**从声明方的直接包依赖找 `jr.yaml`，由 pnpm 选版，第四个参数留空或传 `undefined`。
 
-列举依赖时可换用 `/resolve` 的 `findDependencySource`。已声明的可选包缺席时，它返回 `undefined`，点名用 `selectDependency` 则报错。断链时两者都报错。
+可选包缺席时，`selectDependency` 报错；允许缺席时用相同参数调用 `/resolve` 的 `findDependencySource`，得到 `undefined`。断链时两者都报错。
 
 ## 只浏览入口或查一个详情
 
-浏览一个别名时，给 `selectDependency` 或 `findDependencySource` 的第五个参数传 `"browse"`。要列出全部直接依赖，沿用上例的 `file` 和 `refs`：
+仍在 `plugins/sources/` 运行。先用 `browseSource(file)` 按别名列出直接依赖，再单独为 `video` 的 `check` 动作核对文件：
 
-```js
-import { browseDependencies } from "@just-run/sources/resolve";
+```sh
+node --input-type=module <<'JS'
+import { readDependencies } from "@just-run/sources/dependencies";
+import { browseSource, selectDependency, verifyDependencyEntry } from "@just-run/sources/resolve";
 
-for await (const { alias, source } of browseDependencies(file, refs)) {
-  console.log(alias, source.file);
+const { file, refs } = await readDependencies("../../examples/video-size/editor/jr.yaml");
+const find = browseSource(file);
+for (const alias of Object.keys(refs)) {
+  const source = await find(alias, refs[alias]);
+  if (source) console.log(alias, source.file);
 }
-```
-
-每次枚举按声明顺序选源，跳过缺席的可选包，使用方的锁最多读一次。再次枚举会看到新的锁定版本。
-
-浏览仍按原规则选版。核对缓存身份时会序列化整份锁和安装清单，包括其中的内联数据；不会解析动作契约或打开模块、外置契约等制品文件。
-
-列出[公开入口](../declarations/README.md)用返回的 `file` 和 `doc`。点查时，在读取详情前用提供方的原名核对目标文件：
-
-```js
-import { selectDependency, verifyDependencyEntry } from "@just-run/sources/resolve";
 
 const selected = await selectDependency(file, "video", refs.video, undefined, "browse");
 await verifyDependencyEntry(selected, "action", "check");
+JS
 ```
 
-这里沿用上例的 `file` 和 `refs`。源码和包没有发行锁，契约由声明读取器解析。换成已安装的发行依赖时，`"action"` 只核对选中动作及其回调的外置输入、结果契约文件；`"cli"` 核对命令脚本。入口是否公开仍由声明读取器判断。
+循环应输出 `video` 和上例的清单绝对路径。缺席的可选包返回 `undefined`，本例跳过。
+同一次查询中复用 `find`，首次选源时才读使用方的锁。下次查询重新调用 `browseSource(file)`。
 
-浏览成功不代表制品完整。构建或调用前重新选源，省略第五个参数，按默认方式核对全部发行制品和子依赖。
+- **列入口**：将 `source.file` 和 `source.doc` 传给 [`entrySummaries`](../declarations/README.md#选择源码入口)。源码和包返回 `doc`；发行版返回 `pin`，由读取器按 `file` 读安装清单。
+- **查详情**：单查一个别名时，给 `selectDependency` 或 `findDependencySource` 的第五个参数传 `"browse"`。
+  用提供方的原名调用 `verifyDependencyEntry`，再由[声明读取器](../declarations/README.md#从项目概况查到一次调用的输入)判断是否公开并解析详情。
+
+`verifyDependencyEntry` 只核对已安装的发行版文件。`"action"` 核对该动作及其回调的外置输入和结果契约，`"cli"` 核对命令脚本。本例为源码，直接返回。
+
+浏览发行依赖仍核对选中版本的缓存锁和安装清单，包括内联数据，但不解析动作契约或打开模块和外置契约。构建或调用前重新选源，省略第五个参数，按默认方式核对全部发行制品和子依赖。

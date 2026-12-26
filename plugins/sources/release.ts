@@ -168,29 +168,28 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     artifacts[path] = { url, sha256 };
   }
   const exported = fields(doc.exports, "exports");
-  function entry(key: string, spec: unknown, kind: "actions" | "cli"): ModuleEntry {
+  function checkEntry(key: string, spec: unknown, kind: "actions" | "cli"): asserts spec is ModuleEntry {
     const at = "exports." + kind + "." + key;
     checkName(key, at);
-    if (!object(spec)) return text(spec, at);
-    if ("native" in spec) throw new Error(at + "：发行入口需要模块，不能指定 native");
-    if (mode === "browse" && kind === "actions") {
-      // 只核对入口路径，保留锁内原值用于核对缓存身份，不展开或复制契约。
-      text(spec.module, at + ".module");
-      return spec as ModuleEntry;
+    if (!object(spec)) {
+      text(spec, at);
+      return;
     }
-    entryInfo(spec, doc, at);
-    return { ...spec, module: text(spec.module, at + ".module") };
+    if ("native" in spec) throw new Error(at + "：发行入口需要模块，不能指定 native");
+    // 浏览动作只核对入口路径，保留锁内原值用于核对缓存身份，不展开或复制契约。
+    if (mode !== "browse" || kind === "cli") entryInfo(spec, doc, at);
+    text(spec.module, at + ".module");
   }
   const cli: Record<string, ModuleEntry> = Object.create(null);
-  for (const [key, value] of Object.entries(fields(exported.cli ?? {}, "exports.cli"))) {
-    const spec = entry(key, value, "cli");
+  for (const [key, spec] of Object.entries(fields(exported.cli ?? {}, "exports.cli"))) {
+    checkEntry(key, spec, "cli");
     const path = (typeof spec === "string" ? spec : spec.module).replace(/^\.\//, "");
     if (!path.endsWith(".mjs") || !Object.hasOwn(artifacts, path)) throw new Error("命令制品缺失：" + path);
     cli[commandName(key)] = typeof spec === "string" ? path : { ...spec, module: path };
   }
   const actions: Record<string, ModuleEntry> = Object.create(null);
-  for (const [key, value] of Object.entries(fields(exported.actions ?? {}, "exports.actions"))) {
-    const spec = entry(key, value, "actions");
+  for (const [key, spec] of Object.entries(fields(exported.actions ?? {}, "exports.actions"))) {
+    checkEntry(key, spec, "actions");
     const ref = typeof spec === "string" ? spec : spec.module;
     const { path } = moduleParts(ref.replace(/^\.\//, ""), "exports.actions." + key);
     if (!path.endsWith(".mjs") || !Object.hasOwn(artifacts, path)) throw new Error("动作制品无效：" + ref);
@@ -280,9 +279,10 @@ export function installedManifest(pin: Pin, sources: Record<string, string>) {
   const { source, sourceName, manifest, artifacts, platform, plugins, manifestFields, ...definition } = pin;
   if (!manifestFields) return { ...definition, plugins: sources };
   const { exports: groups, plugins: bindings, ...data } = manifestFields;
-  const exports = { ...definition.exports, ...object(groups) ? groups : {} };
+  const exports = object(groups) ? { ...definition.exports, ...groups } : definition.exports;
+  if (!object(bindings)) return { ...definition, ...data, exports, plugins: sources };
   const dependencies = Object.fromEntries(Object.entries(sources).map(([alias, module]) => {
-    const spec = object(bindings) ? bindings[alias] : undefined;
+    const spec = bindings[alias];
     return [alias, object(spec) ? { ...spec, module } : module];
   }));
   return { ...definition, ...data, exports, plugins: dependencies };

@@ -61,10 +61,13 @@ async function publish(file: string, old: BigIntStats | undefined, data: Buffer 
   }
 }
 
-export async function verifyArtifact(target: string, sha256: string, root: string, checks = new ArtifactChecks()) {
+export async function verifyArtifact(target: string, sha256: string, root: string, checks?: ArtifactChecks) {
   await checkDirectory(dirname(target), root);
   if (!await regularFile(target)) throw new Error(target + " 缺失");
-  if (!checks.matches(await readFile(target), sha256)) throw new Error(target + " 摘要不符");
+  const data = await readFile(target);
+  // 单文件点查没有下一项需要比对，不为摘要缓存复制文件。
+  const matches = checks ? checks.matches(data, sha256) : hash("sha256", data) === sha256;
+  if (!matches) throw new Error(target + " 摘要不符");
 }
 
 export async function materializeArtifact(

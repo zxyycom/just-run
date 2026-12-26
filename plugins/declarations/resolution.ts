@@ -8,7 +8,7 @@ import type { Entry } from "./discovery.ts";
 import { readActionNames, readActions, readActionSummaries, type ActionSource, type CommandSource } from "./manifest.ts";
 import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
 import { checkRuntime } from "@just-run/sources/release";
-import { findDependencySource } from "@just-run/sources/resolve";
+import { type browseSource, findDependencySource } from "@just-run/sources/resolve";
 
 export type Options = { version?: string; target?: string };
 export type ActionInput = string | ActionSource;
@@ -52,6 +52,7 @@ type Source = ActionSource | CommandSource;
 type Reader<T extends Source> = (file: string, raw?: Json) => Promise<T>;
 
 type Selections = Map<string, ReturnType<typeof findDependencySource>>;
+type Browse = { file: string; find: ReturnType<typeof browseSource> };
 
 async function readDependency<T extends Source>(read: Reader<T>, selected: ReturnType<typeof findDependencySource>) {
   const source = await selected;
@@ -60,13 +61,16 @@ async function readDependency<T extends Source>(read: Reader<T>, selected: Retur
 
 // 每轮查询由调用方选择读取范围，递归时沿用同一读取器；只在本轮合并选源。
 export type Scope<T extends Source = ActionSource> = {
-  read: Reader<T>; mode?: "browse"; selections?: Selections; dependencies: Map<string, ReturnType<typeof readDependency<T>>>;
+  read: Reader<T>; mode?: "browse" | Browse; selections?: Selections; dependencies: Map<string, ReturnType<typeof readDependency<T>>>;
 };
 
 export function scopedDependency<T extends Source>(scope: Scope<T>, file: string, alias: string, ref: DependencyRef, version?: string) {
   const key = JSON.stringify([file, alias, version]);
   return once(scope.dependencies, key, () => {
-    const select = () => findDependencySource(file, alias, ref, version, scope.mode);
+    const { mode } = scope;
+    const select = () => typeof mode === "object" && file === mode.file
+      ? mode.find(alias, ref, version)
+      : findDependencySource(file, alias, ref, version, mode && "browse");
     return readDependency(scope.read, scope.selections ? once(scope.selections, key, select) : select());
   });
 }
@@ -229,7 +233,7 @@ async function actionSummary(opened: Opened, name: string) {
 }
 
 // 公开动作保留作用域和冲突检查；不读取命令树或导入实现。
-export async function actionEntries(source: ActionInput, version?: string, target?: string, selections?: Selections, mode?: "browse") {
+export async function actionEntries(source: ActionInput, version?: string, target?: string, selections?: Selections, mode?: Scope["mode"]) {
   const scope: Scope = { read: mode ? readActionNames : readActions, mode, selections, dependencies: new Map() };
   const listing = mode && target === undefined;
   if (mode && typeof source === "string") source = await (listing ? readActionSummaries : readActions)(source);

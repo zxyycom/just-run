@@ -23,5 +23,5 @@ System One 单次命令需要一个发送通道，也可单独刷新账户。读
 
 ## 决策
 
-- 采用: [普通设置或设置请求](261225-produce-settings-with-global-jr-requests.md)只返回绑定名。由受信入口确定插件标识、命名配置和字段，按[用户授权表](../../../plugins/settings/providers.md#绑定稍后调用的动作)核对该组合能否使用绑定。选择和授权是两件事。
+- 采用: [普通设置或设置请求](261226-resolve-settings-actions-at-default-entry.md)只返回绑定名。由受信入口确定插件标识、命名配置和字段，按[用户授权表](../../../plugins/settings/providers.md#绑定稍后调用的动作)核对该组合能否使用绑定。选择和授权是两件事。
 - 动作绑定与凭据提供方分开。装配时只确定授权和目标；实际调用时再加载全局项目的本地动作并[核对双方契约](261216-validate-callbacks-at-use.md)。调用失败交给业务入口处理，不自动改用另一个目标。

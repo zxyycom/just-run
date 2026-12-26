@@ -32,5 +32,5 @@ relations: []
 - [按入口组合](261217-compose-just-run-as-a-project.md)。读取偏好的命令行和 Node 入口共用一份声明和解析逻辑，主动取值后传给业务函数。
   函数默认参数、直接传值和读取一份批次参数都可独立于 Settings。
 - Settings 也管理自身允许用户配置的取值方式。扩展提供方由受信方接入，普通设置只引用获准的绑定，不执行文件中的代码。
-  用动作计算默认值时遵循[设置请求的信任边界](261225-produce-settings-with-global-jr-requests.md)。
+  用动作计算默认值时遵循[设置请求的信任边界](261226-resolve-settings-actions-at-default-entry.md)。
 - [硬限制](261219-resolve-media-presets-before-rendering.md)由业务插件裁定。[凭据](261222-keep-r2-access-at-delivery.md)由受信执行端按需取得；管理命令只查看引用。

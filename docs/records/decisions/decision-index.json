@@ -78,24 +78,26 @@
       "261224-separate-jr-and-project-dependencies": "sha256:236890c3551441e8cd84328d7b69f446aabf88fcf634f33a6300f19ab12f1fe4",
       "261224-separate-link-ttl-from-object-expiry": "sha256:a41abcf88f1390a0fedf777a82648175fc6b8c7b8c283739ec403ba940ac9436",
       "261224-share-settings-by-field": "sha256:01581e7c0a881b33acf5e00819b817803226c204e74df3eb1c2a912d826e2e25",
-      "261224-unify-plugin-settings": "sha256:f958edd34eb91b1bf8662e848dbfaf8a11462af8fedf19404274c46b1e93aced",
+      "261224-unify-plugin-settings": "sha256:e000a0b7eb008171d6eebedf854fafd83214285719fad9f13a31b5a3b26903ae",
       "261224-upgrade-managed-installations-in-place": "sha256:ae88424f34741553debc8545b059cc3668716997e0ea5bd34b245f8be66463f7",
-      "261225-authorize-default-callbacks-by-consumer": "sha256:e32208befd6ec59f8bc2780db1259f8689a49b7558dc1334852ae7cbbc900d1b",
-      "261225-bound-action-nesting": "sha256:41808e11762a4c076662fbe2edfae451c44e14f08d19f914594dbc5f26fe61ce",
+      "261225-authorize-default-callbacks-by-consumer": "sha256:b7b01832a04cd7ae969fab1dbb6acd5a39ec52090a62187fb49e1cee1e377462",
+      "261225-bound-action-nesting": "sha256:59c367db6635558a59279fe61aeb289c6ebe917eb2869dbafe5a232bfe8dff95",
       "261225-build-ordinary-node-libraries": "sha256:76f8f1ad21ef6a1e364c4d7b28dc6c6c2162cefd8348a7544d336f9bf14cb533",
       "261225-colocate-jr-and-node-entries": "sha256:92c4da33ba351098f2b869154a1e73b93264ddcb43a2acb95bfd7cfa830e4d05",
       "261225-derive-installation-targets-from-artifacts": "sha256:63d34eea8cb7da16bcddbd1b58c2e5738390a61b95dff5643d0d48ab13db18d0",
       "261225-locate-plugin-inputs-by-convention": "sha256:791a8200ed1d01ffb3d3a0fc68483ca908753815297eea86d69c4e4e0ce2bf85",
       "261225-own-jr-implementation-by-capability": "sha256:7aed33bd95c68e99cdf90e8e627f146c89b77ebc55d451c6f218de3f947f5295",
-      "261225-produce-settings-with-global-jr-requests": "sha256:8c1d8eaf7e964ad9392b95d31c3dbd30f05676253bfb61b21b6f930c285871ae",
+      "261225-produce-settings-with-global-jr-requests": "sha256:1b93d6b93b872933dfce2ef47d53fe2057117f858ac77d3582cb31886707823c",
       "261225-publish-jr-from-a-cloud-workflow": "sha256:22f87a297ff3a690c5f7db8660f02b3576bfec94564a4a7ca82ce7aa35b41ca6",
       "261225-resolve-linked-versions-for-release": "sha256:0767994e202bff203b5e1d0f56a873b3a703bb23f6fb08b3ae035211df01cc57",
       "261225-reuse-versioning-and-release-actions": "sha256:974a17d68805e38b554095298267fe4f56efc9361bc9b08c0214846e5ce2463a",
       "261225-review-boundaries-by-evidence": "sha256:22f44139b6a135c278e3bfe43112d9023c06022012bd99c09aa4b70d77050f9b",
       "261225-scope-dev-plugins-to-delivery": "sha256:0db92ab354f643382d11a6cf3cb144f0a905b847d3206878c78e4c999238548b",
-      "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789",
+      "261225-select-settings-by-demand": "sha256:c2e558162da432ddac91cb48710a70202b7ac4937228349a59677c6499c02b65",
       "261226-compose-capabilities-without-a-project-model": "sha256:898263179a3562659aad1936e4fd143b292ad2fc1885d3b0b61e3d6d689c427e",
       "261226-expose-only-declared-entries": "sha256:4e86ad0630a9a3c000169cc4dc60fe1a63551aa8c7e752bfa9e9f464c0d456fc",
+      "261226-name-inputs-by-role": "sha256:255ebeffef99ecee3ead03ea970721c249a64a637edf66950df24b0c09fd6233",
+      "261226-resolve-settings-actions-at-default-entry": "sha256:62e78b08d6f571cbf51303bd066fd93d54fa36e5fb5e58a626cfbcfe8562bb7b",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1527,9 +1529,9 @@
     },
     "261225-produce-settings-with-global-jr-requests": {
       "name": "produce-settings-with-global-jr-requests",
-      "sourcePath": "261225-produce-settings-with-global-jr-requests.md",
+      "sourcePath": "archive/261225-produce-settings-with-global-jr-requests.md",
       "title": "在全局 JR 项目中运行请求以生成设置对象",
-      "status": "active",
+      "status": "archived",
       "alignment": "aligned",
       "createdAt": "2026-12-25T01:37:14Z",
       "purpose": "让用户用已有的 JR 动作生成默认参数，业务插件只需声明和使用设置",
@@ -1670,6 +1672,44 @@
         "project-manifest"
       ],
       "relations": []
+    },
+    "261226-name-inputs-by-role": {
+      "name": "name-inputs-by-role",
+      "sourcePath": "261226-name-inputs-by-role.md",
+      "title": "按输入用途命名，不从 Project 派生共同身份",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-26T09:43:43Z",
+      "purpose": "让调用方能从字段辨认发行名、路径、调用参数和入口来源",
+      "background": "相同的 project 拼写用于互不相容的值，容易误接参数或改变已保存的任务身份",
+      "decision": "分别命名输入和提供方；在旧数据读取处兼容，保留历史绑定与摘要",
+      "tags": [
+        "architecture",
+        "compatibility"
+      ],
+      "relations": []
+    },
+    "261226-resolve-settings-actions-at-default-entry": {
+      "name": "resolve-settings-actions-at-default-entry",
+      "sourcePath": "261226-resolve-settings-actions-at-default-entry.md",
+      "title": "由设置的默认入口组合全局动作取值",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-26T09:46:01Z",
+      "purpose": "让用户在受信配置中直接计算单项默认值，也能单独使用分层解析和声明校验",
+      "background": "整份请求能生成多个字段，但计算一个标量也要另建文件；任意解释对象会把旧数据当成调用",
+      "decision": "默认入口支持受信字段的单动作表达式和多字段请求；分层与校验不负责执行 JR",
+      "tags": [
+        "composition",
+        "settings"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261225-produce-settings-with-global-jr-requests",
+          "summary": "保留全局绑定和文件请求，补充受信字段内联取值"
+        }
+      ]
     },
     "261226-verify-independence-per-entry": {
       "name": "verify-independence-per-entry",

@@ -26,7 +26,8 @@ flowchart LR
 | --- | --- |
 | 基础 CLI、Schema、文档读写、路径、原生进程、事件、时间、统计 | 各自独立，不预设相互依赖 |
 | DSL | 文档读写 |
-| Settings | Schema、文档读写、路径 |
+| Settings 的 `/schema`、`/layers` | 前者校验声明，后者再用文档读写和路径解析分层值；均不执行 JR |
+| Settings 默认入口 | 分层解析；取值时按需使用本地请求，绑定回调时核对消费方授权 |
 | 动作声明读取 | 文档读写、DSL、Schema |
 | 绑定、执行 | 各自使用 Schema |
 | 请求解析、批次执行 | 前者使用 DSL，后者使用执行 |
@@ -50,24 +51,29 @@ flowchart LR
 | 跨清单查找与调用 | [选源](../../plugins/sources/source.ts)、[按名读取](../../plugins/declarations/manifest.ts)、[组合请求](../../plugins/local/requests.ts) | [点查](../../tests/projects/dependency-command.test.ts)不展开兄弟入口；完整查看、构建和授权仍核对各自所需的全部声明 |
 | 查询依赖、入口和说明 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [只查](../../tests/installation/manager-independent.test.ts)时移开安装器与执行器；[定位文档](../../tests/execution/document.test.ts)时移开校验器 |
 | 给应用选执行环境 | [Runtime](../../plugins/runtime/README.md) 的 `/local`、`/actions`、`/remote` 与 `/service` | [本地函数](../../tests/execution/independent-runtime.test.ts)不装内核；[按地址调用](../../tests/service/remote-client.test.ts)不启动实例 |
-| 读取设置 | [静态读写](../../plugins/settings/README.md)与[执行取值请求](../../plugins/settings/requests.md) | [只合并配置](../../tests/projects/settings-boundary.test.ts)不用加载动作 |
+| 读取设置 | [选择入口](../../plugins/settings/development.md#从-node-调用)与[执行取值请求](../../plugins/settings/requests.md) | [只合并配置](../../tests/projects/settings-boundary.test.ts)不用加载动作；[随版包](../../tests/integrations/settings-package.test.ts)可直接执行取值请求 |
 | 交付 | [制品目标选择](../../plugins/distribution/artifact.ts) | [独立构建](../../tests/distribution/independent-build.test.ts)不需要离线交付或服务端 |
 
 这些对照针对**选中的入口**。完整源码包可以包含其他入口的可选依赖，随版制品也可以内联多项能力。构建、类型检查和运行时的前提要分别核对。
 
 ### 为什么还有 `project`
 
-没有统一的 Project 对象，但仍有对外字段使用这个名字。它们的值不能互换：
+旧配置中的 `project` 不是同一种输入。迁移时[按使用处改名](../records/decisions/261226-name-inputs-by-role.md)，不要全局替换。旧配置和制品仍能读取，不能在同一位置同时写新旧键。
 
-| 出现位置 | 具体含义 |
+| 使用处 | 新写法 |
 | --- | --- |
-| [按名安装](../installation/releases.md#在本地项目中按名称声明依赖)中的 `{project: stamp, version: ^1.2.0}` | 发行源里的名称；本地可以另起别名 |
-| [服务接入](../service/attachments.md#选择实现与换版)和[触发授权](../hosting/events.md#用计数服务试跑余额提醒)中的 `project: ../app/jr.yaml` | 供服务定位声明的清单路径；接入时也用于核对能否替换已有绑定 |
-| [制品目标](../../plugins/build/artifact.ts)中的 `project: ./plugin` | 要构建或制包的目录 |
-| [作者请求](../../plugins/build/index.ts)中的 `project` 槽位 | 解析为清单文件 `file` 和命令参数 `args` |
-| [查询结果](../plugins/query.md#读取查询结果)和[制品说明](../../plugins/build/descriptions.ts)中的 `project` | 入口来源名称，和版本一起标识提供方 |
+| [按名安装](../installation/releases.md#在本地项目中按名称声明依赖) | `{release: stamp, version: ^1.2.0}` 选择发行名；本地别名不变 |
+| [安装结果](../installation/start.md) | 从 `manifests` 而非 `projects` 读取本机准备好的清单路径数组 |
+| [引用分析](../../plugins/declarations/README.md) | 依赖清单的引用种类为 `manifest` |
+| [服务接入](../service/attachments.md#选择实现与换版)和[触发授权](../hosting/events.md#用计数服务试跑余额提醒) | `manifest: ../app/jr.yaml` 指向声明文件 |
+| [制品目标](../../plugins/build/artifact.ts) | `directory: ./plugin` 选择构建或制包目录 |
+| [作者请求](../../plugins/build/inputs.ts) | `invocation: {$input: {}}` 取得清单文件 `file` 和命令参数 `args` |
+| [查询结果](../plugins/query.md#读取查询结果)和[制品说明](../../plugins/build/descriptions.ts) | `provider` 和版本标识提供方。转导时，公开入口、原声明和最终绑定的提供方可以不同 |
+| [命令上下文](../../plugins/cli/inputs.md) | 读取 `cli.consumerDir` 而非 `cli.projectDir`；它可以不同于当前工作目录 |
 
-[随版管理动作](../../plugins/README.md#组合随版工具动作)路径中的 `project` 是已有安装目录名。构建器、pnpm 和审阅工具各有局部输入类型，不是命令或动作都必须传入的模型。
+[随版管理动作](../../plugins/README.md#组合随版工具动作)路径中的 `project` 是已有安装目录名。启动器传参、存量授权摘要和在途任务的冻结键也保留原协议。它们不是新输入的别名。
+
+直接调用源码的宿主需要同步改用 [`manageDependencies`](../../plugins/install/install.ts) 和 `consumerManifest` 选项。判断依赖类型用 [`dependencyRef`](../../plugins/sources/references.ts)，选定来源用 [`selectDependency`](../../plugins/sources/source.ts)。这些源码入口不保留旧别名。
 
 ### 哪些选择会增加依赖
 
@@ -81,4 +87,4 @@ flowchart LR
 启动入口定位路径，命令入口使用 CLI，查询入口读取声明或来源。按需接入安装更新、构建、制包、离线交付、发行、服务端、客户端和设置。
 
 业务入口同理。例如判题工具可选择 System One 和设置，按回调提供发送和统计实现。普通过程需要调用外部进程时才接入原生进程。
-功能选项带来的依赖归选择它的入口，不要求所有使用方一起安装。图外需要先给出移除对照，再决定是否修改边界。
+功能选项带来的依赖归选择它的入口。一个包可以同时提供[默认组合和单项能力](../records/decisions/261226-resolve-settings-actions-at-default-entry.md)，不强求安装时拆开。图外需要先给出移除对照，再决定是否修改边界。

@@ -30,6 +30,10 @@ JR 默认组合可以从同一份清单取值。这不要求函数认识清单�
 已采用[按使用入口组合](../decisions/261226-compose-capabilities-without-a-project-model.md)，以[目标依赖图](../../development/composition.md)约束实现。
 由 Change `compose-jr-by-use` 承接。旧实现用于对照业务结果，不作为新实现的底座。下文保留当时的验收场景，命令拼写已跟随实现更新。
 
+后续核对发现，取消统一模型后，发行名、构建目录和授权目标仍叫 `project`。名称相同容易让调用方以为可以互传。
+Change `name-jr-inputs-by-purpose` [按使用处区分这些值](../decisions/261226-name-inputs-by-role.md)。旧单的身份和授权范围不因拼写变化而改变。
+而 [Settings 的例子](261225-settings-requests.md)说明了一种相反的误解：入口各自独立，不意味着每种组合都要另发一个包。
+
 ### 先让两个调用方不依赖彼此
 
 1. 在空目录中，用正式的 Node 入口从[笔记清单](../../../examples/command-tree/jr.yaml)查找和执行 `count`。不提供 Project、CLI、管理工具、服务或调度内核。不允许靠测试脚本预装全部实现。

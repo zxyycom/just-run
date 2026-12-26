@@ -94,7 +94,7 @@
       "261225-review-boundaries-by-evidence": "sha256:22f44139b6a135c278e3bfe43112d9023c06022012bd99c09aa4b70d77050f9b",
       "261225-scope-dev-plugins-to-delivery": "sha256:0db92ab354f643382d11a6cf3cb144f0a905b847d3206878c78e4c999238548b",
       "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789",
-      "261226-compose-capabilities-without-a-project-model": "sha256:37189de02a296540493656786c4f60f2c7d86e1c59bd94cd148676107f6691b1",
+      "261226-compose-capabilities-without-a-project-model": "sha256:898263179a3562659aad1936e4fd143b292ad2fc1885d3b0b61e3d6d689c427e",
       "261226-expose-only-declared-entries": "sha256:4e86ad0630a9a3c000169cc4dc60fe1a63551aa8c7e752bfa9e9f464c0d456fc",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
     },
@@ -1643,7 +1643,7 @@
       "sourcePath": "261226-compose-capabilities-without-a-project-model.md",
       "title": "由使用入口组合能力，不要求先建立项目模型",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-26T05:43:40Z",
       "purpose": "普通实现不必预知将来会接入的命令、动作、设置或执行环境",
       "background": "统一定义使无关命令的错误阻断动作查询，普通执行还会要求调度内核",

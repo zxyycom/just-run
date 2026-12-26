@@ -2,7 +2,7 @@
 title: 由使用入口组合能力，不要求先建立项目模型
 id: 261226-compose-capabilities-without-a-project-model
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-26T05:43:40Z
 purpose: 普通实现不必预知将来会接入的命令、动作、设置或执行环境
 background: 统一定义使无关命令的错误阻断动作查询，普通执行还会要求调度内核

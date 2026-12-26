@@ -235,7 +235,7 @@ exports:
           tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
           wait: {type: boolean}
           request: {type: object}
-      resultSchema: ./receipt.schema.json#
+      resultSchema: ./remote/receipt.schema.json#
     query:
       module: ./actions.ts#query
       description: 查询原提交，wait 为 true 时等待至离开排队或运行状态
@@ -251,7 +251,7 @@ exports:
           connect: {type: string, minLength: 1}
           tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
           wait: {type: boolean}
-      resultSchema: ./receipt.schema.json#
+      resultSchema: ./remote/receipt.schema.json#
     serve: ./index.ts#serve
     submit: ./index.ts#submit
     status: ./index.ts#status

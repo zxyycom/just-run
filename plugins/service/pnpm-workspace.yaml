@@ -1,1 +1,1 @@
-packages: [benchmarks]
+packages: [benchmarks, remote]

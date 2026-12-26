@@ -7,19 +7,19 @@ import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
-import receiptSchema from "./receipt.schema.json" with { type: "json" };
+import receiptSchema from "@just-run/remote/receipt.schema.json" with { type: "json" };
 import { validator } from "@just-run/contracts/schema";
 import { fingerprint } from "@just-run/paths/fingerprint";
 import { readDocument } from "@just-run/dsl/document";
 import { isExecutionOp, readControl, readSelection, type ExecutionControl } from "./host/control.ts";
 import { readHold } from "./host/queue.ts";
-import { queueVersion } from "./protocol.ts";
-import { acceptanceError, checkId, createChannel, endpoint, jobRequests, jsonInit, tokenFrom } from "./channel.ts";
+import { queueVersion } from "@just-run/remote/protocol";
+import { acceptanceError, checkId, createChannel, endpoint, jobRequests, jsonInit, tokenFrom } from "@just-run/remote/channel";
 import type { Resolvers } from "@just-run/inputs";
 import { object, type Json } from "@just-run/contracts";
 
-export { validId } from "./protocol.ts";
-export { checkId, endpoint, jobError, jobPending, tokenFrom } from "./channel.ts";
+export { validId } from "@just-run/remote/protocol";
+export { checkId, endpoint, jobError, jobPending, tokenFrom } from "@just-run/remote/channel";
 export type { ExecutionControl };
 
 // 本机密钥不发到端口。先向监听者索要本次挑战的证明，再发仅此进程有效的管理凭据。

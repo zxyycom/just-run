@@ -1,5 +1,5 @@
 import { plainObject } from "@just-run/contracts";
-import { queueVersion } from "../protocol.ts";
+import { queueVersion } from "@just-run/remote/protocol";
 import { readSelection } from "./control.ts";
 import type { QueueReference } from "@just-run/execution/host";
 

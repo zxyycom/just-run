@@ -35,6 +35,9 @@ importers:
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths
+      '@just-run/remote':
+        specifier: link:./remote
+        version: link:remote
       '@just-run/sources':
         specifier: link:../sources
         version: link:../sources
@@ -59,6 +62,15 @@ importers:
       '@just-run/system-monitor':
         specifier: link:../../extensions/system-monitor
         version: link:../../extensions/system-monitor
+
+  remote:
+    dependencies:
+      '@just-run/contracts':
+        specifier: link:../../contracts
+        version: link:../../contracts
+      '@just-run/dsl':
+        specifier: link:../../dsl
+        version: link:../../dsl
 
 packages:
 

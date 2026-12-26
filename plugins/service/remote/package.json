@@ -1,0 +1,15 @@
+{
+  "name": "@just-run/remote",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./remote.ts",
+    "./channel": "./channel.ts",
+    "./protocol": "./protocol.ts",
+    "./receipt.schema.json": "./receipt.schema.json"
+  },
+  "dependencies": {
+    "@just-run/contracts": "link:../../contracts",
+    "@just-run/dsl": "link:../../dsl"
+  }
+}

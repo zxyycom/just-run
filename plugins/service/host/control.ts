@@ -1,7 +1,7 @@
 import { plainObject } from "@just-run/contracts";
-import { validId } from "../protocol.ts";
+import { validId } from "@just-run/remote/protocol";
 
-export { executionControl, validId } from "../protocol.ts";
+export { executionControl, validId } from "@just-run/remote/protocol";
 
 type Selection = { id: string; executionIds: string[] };
 type DirectControl = Selection & { op: "pause" | "resume" | "stop" };

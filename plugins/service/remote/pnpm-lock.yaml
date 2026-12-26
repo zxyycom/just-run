@@ -1,0 +1,16 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@just-run/contracts':
+        specifier: link:../../contracts
+        version: link:../../contracts
+      '@just-run/dsl':
+        specifier: link:../../dsl
+        version: link:../../dsl

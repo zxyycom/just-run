@@ -1,5 +1,5 @@
 import { object } from "@just-run/contracts";
-import { openRemote } from "@just-run/service/remote";
+import { openRemote } from "@just-run/remote";
 import { serviceClient, type Service } from "./service-client.ts";
 
 export { ServiceError, type Service, type Receipt } from "./service-client.ts";

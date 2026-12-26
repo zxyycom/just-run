@@ -21,6 +21,9 @@ importers:
       '@just-run/local':
         specifier: link:../local
         version: link:../local
+      '@just-run/remote':
+        specifier: link:../service/remote
+        version: link:../service/remote
       '@just-run/service':
         specifier: link:../service
         version: link:../service

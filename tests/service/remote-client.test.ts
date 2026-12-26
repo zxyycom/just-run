@@ -1,33 +1,48 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdir, realpath, symlink } from "node:fs/promises";
+import { cp, mkdir, readFile, realpath, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { listen } from "../support/loopback.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("移走服务端、实例启动与执行层后仍能按地址提交、等结果和查原单", async t => {
+test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不需要 Service", async t => {
   const { path, home, file, put } = await projectWorkspace(t);
-  await put("package.json", { private: true, type: "module" });
+  await put("app/package.json", { private: true, type: "module" });
   const plugins = join(import.meta.dirname, "../../plugins");
-  await mkdir(file("node_modules/@just-run"), { recursive: true });
-  for (const [name, dependency] of [["contracts", "ajv"], ["dsl", "yaml"]]) {
-    const source = await realpath(join(plugins, name, "node_modules", dependency));
-    await symlink(source, file("node_modules/" + dependency), "junction");
+  async function link(dir: string, id: string, source: string) {
+    const dest = join(dir, "node_modules", id);
+    await mkdir(dirname(dest), { recursive: true });
+    await symlink(source, dest, "junction");
   }
-  // 只借用第三方包。JR 链接全部指向副本，不提供 vendor、实例配置或附件实现。
-  for (const name of ["contracts", "dsl", "runtime", "service"]) {
-    const target = file("plugins/" + name);
-    await cp(join(plugins, name), target, {
-      recursive: true,
-      filter: item => !["node_modules", "benchmarks", "consumer", "examples", "host", "state",
-        "instances.ts", "client.ts", "server.ts", "child.ts"].includes(basename(item)),
-    });
-    await symlink(target, file("node_modules/@just-run/" + name), "junction");
+  // 从 Remote 出发遍历生产清单，不复制父包。每个 JR 包只解析自己声明的依赖。
+  const copies = new Map<string, string>();
+  async function restore(source: string, name: string): Promise<string> {
+    const pkg = JSON.parse(await readFile(join(source, "package.json"), "utf8"));
+    assert.equal(pkg.name, name);
+    const prior = copies.get(name);
+    if (prior) return prior;
+    const target = file("packages/" + basename(name));
+    copies.set(name, target);
+    await cp(source, target, { recursive: true, filter: item => basename(item) !== "node_modules" });
+    for (const id of Object.keys(pkg.peerDependencies ?? {})) {
+      assert.equal(pkg.peerDependenciesMeta?.[id]?.optional, true, name + " 要求安装 " + id);
+    }
+    for (const [id, ref] of Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
+      assert(["@just-run/contracts", "@just-run/dsl", "ajv", "yaml"].includes(id), name + " 多出生产依赖 " + id);
+      assert(typeof ref === "string");
+      if (id.startsWith("@just-run/")) assert(ref.startsWith("link:"));
+      const dependency = ref.startsWith("link:") ? await restore(resolve(source, ref.slice(5)), id)
+        : await realpath(join(source, "node_modules", id));
+      await link(target, id, dependency);
+    }
+    return target;
   }
+  const remote = await restore(join(plugins, "service/remote"), "@just-run/remote");
+  await link(file("app"), "@just-run/remote", remote);
 
   const submitted: unknown[] = [];
   await using server = createServer(async (req, res) => {
@@ -45,20 +60,49 @@ test("移走服务端、实例启动与执行层后仍能按地址提交、等�
     }
     const executionId = id === "changed" && !put ? "other" : "original";
     const status = put ? "queued" : "done";
+    const result = !put && id !== "missing" ? 5 : undefined;
     res.end(JSON.stringify({
       id, submissionId: "accepted-" + id, status,
-      items: [{ id: "default", action: "count", taskId: "task", executionId, status, ...(!put && { result: 5 }) }],
+      items: [{ id: "default", action: "count", taskId: "task", executionId, status, result }],
     }));
   });
   const address = await listen(server);
-  const source = await put("consumer.mjs", `
-    import assert from "node:assert/strict";
-    import { openRemote } from "@just-run/service/remote";
+  async function run(name: string, code: string) {
+    const source = await put("app/" + name + ".mjs",
+      'import assert from "node:assert/strict";\nconst connect = process.argv[2];\n' + code);
+    await promisify(execFile)(process.execPath, ["--no-global-search-paths", source, address], {
+      cwd: path, env: { HOME: home, USERPROFILE: home, JR_HOME: file("jr"), SystemRoot: process.env.SystemRoot },
+      windowsHide: true, timeout: 15_000,
+    });
+  }
+  await run("direct", `
+    import { openRemote } from "@just-run/remote";
+    await assert.rejects(openRemote({ connect, start: true }), /connect/);
+    const raw = await openRemote({ connect });
+    const queued = await raw.submit("data", {
+      run: { $count: { literal: { $file: "data" } } }, schedule: { limits: { cpu: 1 } },
+    });
+    assert.equal(queued.status, "queued");
+    assert.equal((await raw.wait(queued)).items[0].result, 5);
+    await assert.rejects(raw.query("missing"), /回执不完整/);
+  `);
+
+  // 第二个调用方只装配 Runtime 的地址入口；不提供 Service 或本地执行实现。
+  const runtime = file("packages/runtime");
+  await cp(join(plugins, "runtime"), runtime, {
+    recursive: true, filter: item => !["node_modules", "benchmarks", "consumer", "examples"].includes(basename(item)),
+  });
+  const pkg = JSON.parse(await readFile(join(runtime, "package.json"), "utf8"));
+  for (const id of ["@just-run/contracts", "@just-run/remote"]) {
+    const ref = pkg.dependencies?.[id] ?? pkg.optionalDependencies?.[id];
+    assert(typeof ref === "string" && ref.startsWith("link:"), "Runtime 未声明 " + id);
+    await link(runtime, id, await restore(resolve(plugins, "runtime", ref.slice(5)), id));
+  }
+  await link(file("app"), "@just-run/runtime", runtime);
+  await run("runtime", `
     import { connectService, ServiceError } from "@just-run/runtime/remote";
     import { connectService as combined } from "@just-run/runtime/service";
-    const connect = process.argv[2];
     await assert.rejects(connectService({ instance: "desk" }), /connect/);
-    await assert.rejects(openRemote({ connect, start: true }), /connect/);
     const client = await connectService({ connect });
     const other = await combined(connect);
     try {
@@ -73,19 +117,13 @@ test("移走服务端、实例启动与执行层后仍能按地址提交、等�
       assert.equal(receipt.items[0].executionId, "original");
       await assert.rejects(client.submit("count", { from: { $file: "private" } }, { id: "denied" }),
         { stage: "submit", status: "rejected", message: /授权/ });
-      const raw = await openRemote({ connect });
-      await raw.submit("data", { run: { $count: { literal: { $file: "data" } } }, schedule: { limits: { cpu: 1 } } });
     } finally {
       await Promise.all([client.close(), other.close()]);
     }
   `);
-  await promisify(execFile)(process.execPath, ["--no-global-search-paths", source, address], {
-    cwd: path, env: { HOME: home, USERPROFILE: home, JR_HOME: file("jr"), SystemRoot: process.env.SystemRoot },
-    windowsHide: true, timeout: 15_000,
-  });
   const job = { run: { $count: "hello" } };
   assert.deepEqual(submitted, [
-    ["ok", job], ["changed", job], ["lost", job],
     ["data", { run: { $count: { literal: { $file: "data" } } }, schedule: { limits: { cpu: 1 } } }],
+    ["ok", job], ["changed", job], ["lost", job],
   ]);
 });

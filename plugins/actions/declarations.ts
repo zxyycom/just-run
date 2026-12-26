@@ -2,7 +2,7 @@ import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { checkName, moduleParts, object, readQuotas, text, type Json, type Quotas } from "@just-run/contracts";
 import { readBindingOptions } from "@just-run/contracts/bindings";
 import { checkSchemas, schema } from "@just-run/contracts/schema";
-import { expandFields } from "@just-run/dsl";
+import { entryFields } from "@just-run/dsl";
 import { readData } from "@just-run/dsl/data";
 import { readDocument } from "@just-run/dsl/document";
 
@@ -16,7 +16,7 @@ function table(value: Json | undefined, at: string): Record<string, Json> {
 export async function actionFields(path: string, raw?: Json, extra: readonly string[] = []) {
   const file = resolve(path);
   const doc = raw === undefined ? await readDocument(file) : raw;
-  const fields = expandFields(doc, file, ["name", "version", "plugins", "limits", ...extra], ["actions"]);
+  const fields = entryFields(doc, file, ["name", "version", "plugins", "limits", ...extra], ["actions"]);
   const exports = table(fields.exports, file + " exports");
   const declarations = {
     file,

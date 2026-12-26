@@ -5,7 +5,7 @@ import { checkName, text, type Binding, type Json, type SettingsSource } from "@
 import { commandFragment } from "@just-run/dsl";
 import { selectCommands } from "./command-selection.ts";
 import { entryInfo } from "@just-run/sources/metadata";
-import { readAll, readCommands, type CommandSource, type FullManifest } from "./manifest.ts";
+import { readAll, readCommands, readEntries, readSettingsCommands, type CommandSource, type FullManifest } from "./manifest.ts";
 import type { Pins } from "@just-run/sources/release";
 import {
   actionEntries, candidates, openScope, reuse, scopedDependency,
@@ -48,10 +48,14 @@ export async function listEntries(
     if (typeof file !== "string" && !("actions" in file)) throw new Error(file.file + "：未读取动作");
     return actionEntries(file, version, target);
   }
-  const source: CommandSource | FullManifest = typeof file === "string" ? await (kind === "cli" ? readCommands(file) : readAll(file)) : file;
+  const read = kind === "cli" ? readCommands : target === undefined ? readAll : readEntries;
+  const source = typeof file === "string" ? await read(file) : file;
   const walk: Walk = { listings: new Map() };
   // 完整查询的动作和命令共用一次来源选择，但各自只解释需要的声明。
-  const scope: Scope = { read: readCommands, dependencies: new Map(), selections: kind ? undefined : new Map() };
+  const scope: Scope = {
+    read: complete(source) && (kind === "cli" || target === undefined) ? readSettingsCommands : readCommands,
+    dependencies: new Map(), selections: kind ? undefined : new Map(),
+  };
   const project = await openScope<CommandSource>(source, [], walk, scope, version);
   if (target === undefined && project.versionAlias) await project.dependency(project.versionAlias);
   const entries: Entry[] = [];
@@ -150,7 +154,7 @@ async function commandImports(
 
 // 设置发现需要直接依赖和经公开入口转导的提供方；整个查询共用一轮选版。
 export async function listDeclaredSettings(owner: CommandSource, { globalCommands }: { globalCommands: boolean }) {
-  const scope: Scope = { read: readCommands, dependencies: new Map() };
+  const scope: Scope = { read: readSettingsCommands, dependencies: new Map() };
   const walk: Walk = { listings: new Map() };
   const declarations: { source: SettingsSource; alias?: string }[] = [];
   if (owner.settings) declarations.push({ source: owner.settings });

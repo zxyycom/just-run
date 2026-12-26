@@ -1,7 +1,7 @@
 import { basename, dirname, resolve } from "node:path";
 import { actionFields as selectActionFields } from "@just-run/actions/read";
 import { readDocument } from "@just-run/dsl/document";
-import { expandFields, expandManifest } from "@just-run/dsl";
+import { entryFields, expandManifest } from "@just-run/dsl";
 import { defaultActionName, dependencies } from "@just-run/sources/references";
 import { globalFile } from "@just-run/sources/cache";
 import { requireManifest } from "@just-run/sources/dependencies";
@@ -60,10 +60,21 @@ export async function readActions(path: string, raw?: Json, extra: readonly stri
 
 export async function readCommands(path: string, raw?: Json, extra: readonly string[] = []) {
   const file = resolve(path);
-  const doc = expandFields(raw === undefined ? await readDocument(file) : raw, file,
-    [...shared, "commands", "defaultCli", "settings", ...extra], ["cli"]);
+  const doc = entryFields(raw === undefined ? await readDocument(file) : raw, file,
+    [...shared, "commands", "defaultCli", ...extra], ["cli"]);
   const base = origin(file, doc);
   return { ...base, ...commandFields(file, doc, base.version) };
+}
+
+export function readSettingsCommands(file: string, raw?: Json) {
+  return readCommands(file, raw, ["settings"]);
+}
+
+// 不指定种类的点查要保留同名动作和命令；不校验与公开入口无关的定义。
+export async function readEntries(path: string, raw?: Json) {
+  const file = resolve(path);
+  const fields = [...shared, "limits", "defaultAction", "defaultCli", "commands"];
+  return allFields(file, entryFields(raw === undefined ? await readDocument(file) : raw, file, fields, ["actions", "cli"]));
 }
 
 export type ActionSource = Awaited<ReturnType<typeof readActions>>;

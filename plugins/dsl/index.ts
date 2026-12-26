@@ -7,7 +7,7 @@ function manifestBody({ defs, ...body }: Record<string, Json>) {
   return body;
 }
 
-function selectManifest(doc: Json, file: string) {
+function selectManifest(doc: Json, file: string, byName = false) {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   const manifest = "$ref" in doc || "$merge" in doc ? manifestBody(doc) : doc;
   const { read, collect } = manifestExpansion(doc, file);
@@ -15,7 +15,7 @@ function selectManifest(doc: Json, file: string) {
     const selection = new Map<string, Selection | undefined>(fields.map(key => [key, undefined]));
     selection.delete("defs");
     if (exports.length || selection.has("exports")) {
-      selection.set("exports", new Map(exports.map(key => [key, undefined])));
+      selection.set("exports", new Map<string, Selection | undefined>(exports.map(key => [key, byName ? "byName" : undefined])));
     }
     if (!selection.size) return {};
     const result = collect(read(manifest, "", "root", selection));
@@ -33,6 +33,11 @@ export function expandFields(
   doc: Json, file: string, fields: readonly string[], exports?: readonly string[],
 ): Record<string, Json> {
   return selectManifest(doc, file)(fields, exports);
+}
+
+// 只为按名分派使用。枚举键不读取入口值；取值时沿用同一份文档缓存、合并顺序与展开预算。
+export function entryFields(doc: Json, file: string, fields: readonly string[], groups: readonly string[]) {
+  return selectManifest(doc, file, true)(fields, groups);
 }
 
 export function resourceFragment(doc: Json, file: string, version?: string) {

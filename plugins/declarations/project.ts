@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { object } from "@just-run/contracts";
-import { readAll, readCommands, type FullManifest } from "./manifest.ts";
+import { readAll, readCommands, readEntries, type FullManifest } from "./manifest.ts";
 import { actionEntries } from "./resolution.ts";
 import { describeAction } from "./details.ts";
 import { sourceDocumentation } from "./documentation.ts";
@@ -40,7 +40,7 @@ export async function entry(input: unknown) {
     return JSON.parse(JSON.stringify(describeAction(action)));
   }
   const kind = input.path === undefined ? input.kind : "cli";
-  const project = await (kind === "cli" ? readCommands(input.file) : readAll(input.file));
+  const project = await (kind === "cli" ? readCommands(input.file) : readEntries(input.file));
   const { listEntries } = await import("./discovery.ts");
   const { describe: describeEntry } = await import("./describe.ts");
   const matches = (await listEntries(project, undefined, input.name, kind)).filter(item => item.name === input.name && (!kind || item.kind === kind));

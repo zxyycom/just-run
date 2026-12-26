@@ -108,7 +108,10 @@ test("动作只展开自己的字段；按名读外置契约，按声明片段�
   await put("parts/read.mjs", 'export default s => s === "bad" ? s : s.length;');
   assert.equal(await callAction(manifest, "read", "test"), 4);
   await assert.rejects(callAction(manifest, "read", "bad"), /resultSchema/);
-  await assert.rejects(readActions(file("bad.yaml"), { exports: { actions: { read: "$/defs/missing" } } }), /引用不存在/);
+  const mixed = await readActions(file("bad.yaml"), { exports: { actions: { read: "$/defs/missing", ok: "./ok.mjs" } } });
+  assert.deepEqual(Object.keys(mixed.actions), ["read", "ok"]);
+  assert.equal(findAction(mixed, "ok")?.module, "./ok.mjs");
+  assert.throws(() => findAction(mixed, "read"), /引用不存在/);
 });
 
 test("ctx.call 在拿到实参后沿目标槽位补绑；只加载选中的模块，保留回调和只读校验", async t => {

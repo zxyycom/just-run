@@ -5,6 +5,8 @@ type Part = {
   value: null | boolean | number | string | Part[] | Map<string, Part>;
   atomic?: boolean;
   deferred?: boolean;
+  declarations?: (() => Part)[];
+  byName?: boolean;
   via?: { file: string; levels: number }[];
 };
 
@@ -23,6 +25,12 @@ function distributeReferences(part: Part) {
 
 // 每次引用都独立展开，可以直接合入左侧；被替换的值和它的来源一起丢弃。
 export function merge(left: Part, right: Part): Part {
+  if (left.declarations && right.declarations) {
+    // 右侧先按自身分组完成合并，不能把 a + (b + c) 改成 (a + b) + c。
+    const reads = right.declarations;
+    left.declarations.push(reads.length === 1 ? reads[0] : () => reads.map(read => read()).reduce(merge));
+    return left;
+  }
   if (left.deferred && Array.isArray(left.value)) {
     left.value.push(right);
     return left;
@@ -41,7 +49,7 @@ export function merge(left: Part, right: Part): Part {
 type Document = { root: Json; file: string };
 
 // 每层只取表中列出的键。键对应 undefined 时，按使用位置展开完整字段。
-export type Selection = ReadonlyMap<string, Selection | undefined>;
+export type Selection = ReadonlyMap<string, Selection | undefined> | "byName";
 
 type Syntax<Site> = {
   label: string;
@@ -63,7 +71,9 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
 
   // 每份文档共享预算，包括重复引用、被覆盖的分支和模板的每次实例化。
   let nodes = 100_000;
+  let names = nodes;
   let characters = 16 * 1024 * 1024;
+  let nameCharacters = characters;
   const resolving = new Set<string>();
 
   // 字段选择跟随同一层的引用与合并；进入字段值后恢复该位置的完整语法。
@@ -87,18 +97,21 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       const target = jsonPointer(next.root, ref, source + (next.file ? " → " + next.file : ""));
       const key = next.file + "#" + target.source;
       if (resolving.has(key)) throw new Error(source + "：循环引用 " + key);
-      resolving.add(key);
       if (!next.file && (target.source === "/defs" || target.source.startsWith("/defs/"))) {
         checkDefinitions();
         // 引用定义中的一部分时，不再以另一种语法解读外层声明。
         if (syntax.string) used.add(target.source.split("/", 3).join("/"));
       }
-      const part = read(target.value, next.file ? key : target.source, site, selection, depth + 1, next);
-      if (syntax.references && next.file && next.file !== doc.file) {
-        (part.via ??= []).push({ file: next.file, levels: 0 });
+      resolving.add(key);
+      try {
+        const part = read(target.value, next.file ? key : target.source, site, selection, depth + 1, next);
+        if (syntax.references && next.file && next.file !== doc.file) {
+          (part.via ??= []).push({ file: next.file, levels: 0 });
+        }
+        return part;
+      } finally {
+        resolving.delete(key);
       }
-      resolving.delete(key);
-      return part;
     }
 
     if (site !== undefined && syntax.string && typeof value === "string") {
@@ -126,13 +139,24 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       return parts.reduce(merge);
     }
 
-    const keys = selection ? [...selection.keys()].filter(key => Object.hasOwn(value, key)) : Object.keys(value);
+    const selected = selection === "byName" ? undefined : selection;
+    const keys = selected ? [...selected.keys()].filter(key => Object.hasOwn(value, key)) : Object.keys(value);
     const atomic = site === undefined ? undefined : syntax.atomicChild?.(site, keys, source);
     const parts = new Map<string, Part>();
     for (const key of keys) {
-      parts.set(key, read(value[key], child(source, key), atomic ?? next(key), selection?.get(key), depth + 1, doc));
+      const path = child(source, key);
+      const item = value[key];
+      if (selection === "byName") {
+        // 保留所有名字以便判重、找默认入口。值等选中后再展开，引用仍相对原文。
+        nameCharacters -= path.length;
+        if (--names < 0 || nameCharacters < 0) throw new Error(source + "：" + syntax.label + "展开超限");
+        const load = () => read(item, path, atomic ?? next(key), undefined, depth + 1, doc);
+        parts.set(key, { source: path, value: null, declarations: [load] });
+      } else {
+        parts.set(key, read(item, path, atomic ?? next(key), selected?.get(key), depth + 1, doc));
+      }
     }
-    return { source, value: parts, atomic: site === undefined || atomic !== undefined };
+    return { source, value: parts, byName: selection === "byName", atomic: site === undefined || atomic !== undefined };
   }
 
   function collect(part: Part, sources?: Record<string, string>, at = ""): Json {
@@ -153,7 +177,23 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       return part.deferred ? { $merge: items } : items;
     }
     if (value instanceof Map) {
-      return Object.fromEntries(Array.from(value, ([key, item]) => [key, collect(item, sources, child(at, key))]));
+      if (!part.byName) {
+        return Object.fromEntries(Array.from(value, ([key, item]) => [key, collect(item, sources, child(at, key))]));
+      }
+      const result: Record<string, Json> = {};
+      for (const [key, item] of value) {
+        const path = child(at, key);
+        const declare = (value: Json) => {
+          Object.defineProperty(result, key, { value, enumerable: true, configurable: true, writable: true });
+          return value;
+        };
+        const reads = item.declarations!;
+        Object.defineProperty(result, key, {
+          enumerable: true, configurable: true,
+          get: () => declare(collect(reads.map(read => read()).reduce(merge), sources, path)),
+        });
+      }
+      return result;
     }
     return value;
   }

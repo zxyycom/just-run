@@ -42,9 +42,10 @@ export function selectCommands(
     } else if (object(value)) {
       if (Array.isArray(value.$merge)) return { $merge: value.$merge.map(part => table(part, top)) };
       const entries: [string, Json][] = [];
-      for (const [key, child] of Object.entries(value)) {
+      for (const key of Object.keys(value)) {
         const path = top ? commandPath(key, file + " exports.cli") : undefined;
         if (path && names && !names.has(path.words[0])) continue;
+        const child = value[key];
         entries.push([key, child]);
         // 只有独立的顶层入口能声明脚本；子树中的 module、native 可以是命令名。
         if (path?.words.length === 1 && !path.syntax && object(child) && ("module" in child || "native" in child)) continue;

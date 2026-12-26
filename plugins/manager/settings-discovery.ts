@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { regularFile } from "@just-run/paths";
 import { commandDescription } from "./discovery.ts";
 import { projectFile } from "./target.ts";
-import { hasOwnCommands, readCommands, readGlobal } from "@just-run/declarations/manifest";
+import { hasOwnCommands, readSettingsCommands, readGlobal } from "@just-run/declarations/manifest";
 import type { Json } from "@just-run/contracts";
 import { listDeclaredSettings, type Entry } from "@just-run/declarations/discovery";
 import { commandOrigin } from "@just-run/cli/tree";
@@ -72,7 +72,7 @@ async function providers(project?: string) {
     if (name) provider.names.add(name);
   }
 
-  const owner = await (file ? readCommands(file) : readGlobal(readCommands)).catch(() => {
+  const owner = await (file ? readSettingsCommands(file) : readGlobal(readSettingsCommands)).catch(() => {
     throw new Error("无法读取命令环境，请检查项目清单");
   });
   if (!owner) return [];

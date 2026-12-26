@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { bindingOptions } from "@just-run/actions/read";
 import type { Json } from "@just-run/contracts";
 import { readAll, readManifest } from "@just-run/declarations/manifest";
-import { commandFragment, expandFields, expandManifest, manifestReferences } from "@just-run/dsl";
+import { commandFragment, entryFields, expandFields, expandManifest, manifestReferences } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { expand } from "@just-run/dsl/request";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -219,6 +219,25 @@ test("简写与 JSON Pointer 允许引用 defs 以外的路径，循环和无效
   await assert.rejects(readAll("jr.yaml", cycle), /jr\.yaml.*\/defs\/b.*循环/);
   assert.throws(() => expandManifest({ defs: { unused: { $ref: "other.yaml" } } }), /\/defs\/unused.*文档内/);
   assert.throws(() => expandManifest({ defs: { unused: "$/defs/missing" } }), /\/defs\/unused.*不存在/);
+});
+
+test("点查沿用外部片段的路径、合并分组和引用判环，不访问其余同级声明", async t => {
+  const { file, put } = await projectWorkspace(t);
+  await put("parts/spec.yaml", { read: { module: "./read.mjs" } });
+  const doc = {
+    defs: { cycle: "$/defs/cycle" },
+    exports: { actions: { $merge: [
+      { read: { description: "first" }, bad: "$/defs/cycle" },
+      { $merge: [{ read: "old.mjs" }, { read: "parts/spec.yaml#/read" }] },
+    ] } },
+  };
+  const fields = entryFields(doc, file("jr.yaml"), [], ["actions"]);
+  const actions = (fields.exports as { actions: Record<string, Json> }).actions;
+  assert.deepEqual(Object.keys(actions), ["read", "bad"]);
+  assert.throws(() => actions.bad, /循环引用/);
+  assert.deepEqual(actions.read, { description: "first", module: "./parts/read.mjs" });
+  assert.strictEqual(actions.read, actions.read);
+  assert.throws(() => expandManifest(doc, file("jr.yaml")), /循环引用/);
 });
 
 test("只为选中分支计量，多字段共用同一份展开预算", () => {

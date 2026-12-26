@@ -39,6 +39,26 @@ function globalCli(cwd: string, ...args: string[]) {
   });
 }
 
+test("只展开点名的声明；坏设置、兄弟引用与未用定义不接管查询和分派", async t => {
+  const { cli, put } = await manager(t);
+  await put("home/jr.yaml", { settings: "$/defs/noSettings" });
+  await put("jr.yaml", { plugins: { book: "./author/jr.yaml" } });
+  await put("author/count.mjs", "export default ({text}) => text.length;");
+  await put("author/jr.yaml", {
+    defs: { unused: "$/defs/unknown" },
+    exports: {
+      cli: { "notes <text>": { call: "$count" }, broken: "$/defs/noCommand" },
+      actions: { count: "./count.mjs", broken: "$/defs/noAction" },
+    },
+  });
+  const from = ["--in", ".", "--from", "book"];
+  assert.partialDeepStrictEqual(JSON.parse(await cli(0, "show", "count", ...from)), { kind: "action", name: "book.count" });
+  assert.equal(await cli(0, "exec", ...from, "--", "notes", "Yet"), "3\n");
+  assert.match(await cli(1, "show", "broken", "--kind", "action", ...from), /noAction/);
+  assert.match(await cli(1, "exec", ...from, "--", "broken"), /noCommand/);
+  assert.match(await cli(1, "inspect", "--in", "author"), /noCommand|noAction/);
+});
+
 test("exec 按直接别名选择项目；不指定项目仍用全局，指定错误不回退", async t => {
   const { cli, put } = await manager(t);
   await put("home/jr.yaml", { plugins: { book: "../global/jr.yaml" } });

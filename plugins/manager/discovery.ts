@@ -10,7 +10,7 @@ import { publicAction, readDescription, selectedTarget } from "@just-run/declara
 import type { Pin } from "@just-run/sources/release";
 import { sameLocation } from "@just-run/paths/location";
 import { isPackageRef, projectName } from "@just-run/sources/references";
-import { hasOwnCommands, readActions, readAll, readCommands, readGlobal, type ActionSource, type CommandSource } from "@just-run/declarations/manifest";
+import { hasOwnCommands, readActions, readAll, readCommands, readEntries, readGlobal, type ActionSource, type CommandSource } from "@just-run/declarations/manifest";
 import { isStringArray, text } from "@just-run/contracts";
 import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
@@ -32,13 +32,13 @@ async function sourceCommands(source: ResolvedProject, target?: string) {
   return (await listEntries(dependency, undefined, target, "cli")).filter(entry => entry.kind === "cli");
 }
 
-function entryReader(kind?: ProjectEntry["kind"]) {
-  return kind === "action" ? readActions : kind === "cli" ? readCommands : readAll;
+function entryReader(kind?: ProjectEntry["kind"], name?: string) {
+  return kind === "action" ? readActions : kind === "cli" ? readCommands : name === undefined ? readAll : readEntries;
 }
 
 // 同一次发现同时决定可见入口和默认命令，避免详情与实际分派使用不同的根。
 export async function discoverEntries(file?: CommandSource | ActionSource | string, version?: string, target?: string, kind?: ProjectEntry["kind"]) {
-  const read = entryReader(kind);
+  const read = entryReader(kind, target);
   const project = typeof file === "string" ? await read(file) : file ?? await readGlobal<CommandSource | ActionSource>(read);
   if (project && kind === "action") {
     if (!("actions" in project)) throw new Error(project.file + "：未读取动作");
@@ -233,7 +233,7 @@ export async function queryEntries(query: Query, file?: string) {
     const owner = file ? await readDependencies(file) : await readGlobal(readDependencies);
     if (!owner || !Object.hasOwn(owner.refs, alias)) throw new Error("--from 找不到项目依赖：" + alias);
     const selected = await selectProject(owner.file, alias, owner.refs[alias], version);
-    project = await entryReader(kindFilter)(selected.file, selected.doc);
+    project = await entryReader(kindFilter, name)(selected.file, selected.doc);
     // 只有默认全局环境按原名分派工具。其他环境按提供方目录展示，不推断使用方的挂载名。
     if (kindFilter !== "action") inProjectDirectory ||= hasOwnCommands(await readCommands(owner.file));
   }

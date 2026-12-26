@@ -4,8 +4,10 @@
 
 受信调用方用插件的 `settings.id`、配置名 `profile` 和字段名 `field` 匹配 `allow` 中的同一条记录。用插件标识而非命令挂载名；身份不能由业务请求自报。
 
-- 需要凭据或普通值时，用 `@just-run/settings` 的 `createProviderReader` 调用内置或已注册的提供方。
-- 要把业务数据交给选定的全局动作时，用同一包的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
+- 需要凭据或普通值时，用 `@just-run/settings` 或 `@just-run/settings/layers` 的 `createProviderReader` 调用内置或已注册的提供方。
+- 要把业务数据交给选定的全局动作时，用主入口的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
+
+只想用全局动作[计算普通默认值](requests.md)时，直接在受信设置里写请求。授权表管的是哪个消费方能取用哪个绑定。
 
 从用户主目录的 `.config/jr/settings/.providers.yaml` 读取授权表。`home` 须为本机绝对路径；只注册可信实现，授权表不会隔离其代码。
 
@@ -76,44 +78,22 @@ console.log('授权读取成功');
 
 ## 为普通值接入提供方
 
-如果取值策略由装配端提供，可注册同名函数。下面的 `demo-retries.mjs` 优先使用已解析设置（包括显式的 `0`），缺值时才调用 `retryPolicy`。
-
-运行 `node demo-retries.mjs "<隔离用户目录的绝对路径>"`，成功时无输出。脚本断言缺值时取得 `2`，同批两次读取只调用一次提供方。
+沿用上面的授权表，注册与 `use: policy` 同名的函数。将下面的脚本保存为 `demo-retries.mjs`，运行 `node demo-retries.mjs "<隔离用户目录的绝对路径>"`，应输出 `2`。
 
 ```js
-import assert from 'node:assert/strict';
-import { join } from 'node:path';
-import { createProviderReader, createSettings } from './index.mjs';
+import { createProviderReader } from './index.mjs';
 const home = process.argv[2];
 if (!home) throw Error('请传入隔离用户目录');
-const plugin = '@demo/worker';
-const settings = createSettings({
-  id: plugin, fields: { retries: { type: 'integer', minimum: 0, maximum: 3 } },
-}, { home, jrHome: join(home, 'jr'), cwd: home, env: {} });
 const valid = value => Number.isInteger(value) && value >= 0 && value <= 3;
-let calls = 0;
 const read = createProviderReader({ home, providers: {
   policy(options) {
-    calls++;
     if (!valid(options.retries)) throw Error('重试策略参数无效');
     return options.retries;
   },
 } });
-function batch(explicit) {
-  let value;
-  return () => value ??= (async () => {
-    const { values } = await settings.resolve(explicit);
-    if (values.retries !== undefined) return values.retries;
-    const retries = await read({ plugin, field: 'retries', from: 'retryPolicy' });
-    if (!valid(retries)) throw Error('取值策略须返回 0–3 的整数');
-    return retries;
-  })();
-}
-assert.equal(await batch({ retries: 0 })(), 0);
-assert.equal(calls, 0);
-const retries = batch({});
-assert.deepEqual(await Promise.all([retries(), retries()]), [2, 2]);
-assert.equal(calls, 1);
+const retries = await read({ plugin: '@demo/worker', field: 'retries', from: 'retryPolicy' });
+if (!valid(retries)) throw Error('取值策略须返回 0–3 的整数');
+console.log(retries);
 ```
 
 ### 选择取值函数与复用范围
@@ -122,7 +102,7 @@ assert.equal(calls, 1);
 
 内置 `env` 不能被同名注册覆盖。取消、未授权、配置无效、实现缺失或抛错均失败，不回退；诊断不包含绑定内容或提供方错误。取消不能强制停止忽略 signal 的实现。
 
-读取器本身不缓存值。上例的 `batch` 显式复用同一 Promise，包括失败结果。这是调用方的批次策略，与[设置请求的取值时机](requests.md#何时重新取值)相互独立。
+读取器每次调用提供方。何时读取、是否在一批操作中复用结果由调用方决定，与[设置请求的取值时机](requests.md#何时重新取值)相互独立。例如只在 `values.retries === undefined` 时读取，保留显式的 `0`。
 
 ## 绑定稍后调用的动作
 
@@ -131,7 +111,7 @@ assert.equal(calls, 1);
 - **绑定**：`use: action` 只用于回调，不能提供普通值或凭据。`with` 只填 `action`，值为全局项目可调用的本地动作名，不带 `$`。
   例如 `messenger.send` 选直接依赖 `messenger` 公开的 `send`，无需全局项目再次导出。
 - **加载**：调用时才从全局项目选择动作。全局根须为本机绝对路径，依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。修改绑定或授权后须重新装配。
-- **本地限制**：目标或其组合内的动作命中声明处的 `deployment` 时，拒绝装配，不改用同名本地模块。无关动作的部署不影响调用。
+- **本地限制**：目标或其组合内的动作命中声明处的 `deployment` 时，`call` 以 `configuration` 失败，不改用同名本地模块。无关动作的部署不影响调用。
 - **传参**：只传 JSON 数据。目标槽位中出现动作表达式或回调占位时拒绝调用，避免借此装配其他全局动作。槽位之外的同名键仍是普通数据。
 
 ### 在本地试跑回调

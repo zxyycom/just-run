@@ -24,7 +24,9 @@ try {
 }
 ```
 
-只调用本地函数时，可把导入路径换成 `@just-run/runtime/local`。这个入口只接受 `createRuntime({ plugins })`，支持输入和结果校验、回调与取消，不包含调度器、触发规则或服务。按 [count.ts](examples/count.ts) 把函数换成带 `default`、`schema` 和 `resultSchema` 的动作对象即可启用校验。
+只调用本地函数时，可从 `@just-run/runtime/local` 导入。这个入口只接受 `createRuntime({ plugins })`，支持输入和结果校验、回调与取消。
+
+要启用校验，按 [count.ts](examples/count.ts) 把函数换成带 `default`、`schema` 和 `resultSchema` 的动作对象。
 
 根入口等同于 `@just-run/runtime/runtime`，还提供资源调度和[本地事件与计时](#本地事件和计时)。用 `uses` 声明占用时，从根入口导入 `createRuntime`，传本环境的 `limits` 或[共用的 `resources`](lifecycle.md#同时限制实例和动作)，二选一。
 

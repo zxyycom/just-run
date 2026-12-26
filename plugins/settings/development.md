@@ -1,6 +1,6 @@
 # 开发插件设置
 
-让管理命令[发现设置](#声明插件设置)，或在业务入口[读取生效值](#从-node-调用)。配置已有插件见[使用指南](README.md)。
+在清单中[声明字段](#声明插件设置)，让管理命令能发现设置。在需要用户偏好的入口[读取生效值](#从-node-调用)，再交给业务函数。配置已有插件见[使用指南](README.md)。
 
 ## 什么时候需要 Settings
 
@@ -14,14 +14,13 @@
 
 ## 声明插件设置
 
-管理命令从提供方的 [`jr.yaml`](../../docs/projects/manifest.md#公开入口与依赖) 顶层发现 `settings`，无需加载业务模块。
-Node 入口把同一份声明对象传给 `createSettings`，按需读取生效值。
-
-下面用演示插件 `image` 走一遍。先隔离试用环境：
+管理命令读取提供方 [`jr.yaml`](../../docs/projects/manifest.md#公开入口与依赖) 顶层的 `settings`，无需加载业务模块。试用时先隔离环境：
 
 1. 准备两个空目录，分别用作项目目录和临时用户目录。
 2. 仅在本次终端把 `HOME`（Windows 用 `USERPROFILE`）指向临时用户目录，把 `JR_HOME` 指向其中的 `jr/`。都用绝对路径。
 3. 确认 `global-jr check` 仍可运行。在项目目录下创建 `image-demo/`，放入以下三个文件。
+
+### 让清单和命令共用声明
 
 `jr.yaml` 引用字段声明并提供演示命令：
 
@@ -104,39 +103,19 @@ global-jr settings explain picture --in .
 
 ## 从 Node 调用
 
-`createSettings` 接收含 `id` 的声明对象。创建时不打开全局清单；所选字段需要[动作取值](requests.md)时，`await settings.resolve()` 才会加载并执行全局项目中的本地动作。请只用受信的设置目录和全局项目。
+按调用方需要选择入口。只有主入口会在解析所需字段时执行[取值动作](requests.md)，请只用受信的设置目录和全局项目。
 
 | 需要的结果 | 从同一个 Node 包导入 |
 | --- | --- |
-| 读写和预检设置，按需执行内联动作、文件请求或[授权回调](providers.md#绑定稍后调用的动作) | `@just-run/settings` |
+| 读写和预检设置，按需执行内联动作和文件请求，或单独[绑定回调](providers.md#绑定稍后调用的动作) | `@just-run/settings` |
 | 只合并普通值，可[传入取值函数](#不用-jr-动作取值) | `@just-run/settings/layers` |
 | 只用 `validateSettingsDeclaration` 校验声明，不读取用户配置 | `@just-run/settings/schema` |
-
-[Image Kit](../extensions/image-kit/actions.mjs) 使用主入口异步读取设置。拼版请求和选中的预设都没有指定 `output.quality` 时，才需要质量设置。
-[对象存储](../extensions/object-store/defaults.ts) 还要核对来源，不能把动作生成的限额和静态凭据引用拼成一个目标。
 
 ### 用独立文件读取设置
 
 完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。试用主入口可把独立文件 `plugins/settings/index.mjs` 复制到 `image-demo/`。使用子入口请[按包安装](#改用-node-包交付)。
 
-沿用[示例项目](#声明插件设置)的 `options.json`，将以下代码存为 `read.mjs`：
-
-```js
-import { createSettings } from "./index.mjs";
-import options from "./options.json" with { type: "json" };
-
-const settings = createSettings(options.settings);
-const { values, sources } = await settings.resolve();
-console.log(values.quality, sources.quality);
-```
-
-在 `image-demo/` 运行 `node read.mjs`，用同目录的 `global-jr settings explain @demo/image --in .` 对照值和来源。
-
-嵌套对象的子字段来源用 JSON Pointer 表示，如 `sources["/output/width"]`。
-
-若只跑了目录覆盖并已撤销，预期输出 `80 default`；按模板填了 90 则输出 `90 user`。
-
-要让 `jr image` 真正使用 `quality`，将 `image.mjs` 改为：
+沿用[示例项目](#声明插件设置)的 `options.json`，用以下内容替换 `image.mjs`：
 
 ```js
 import { createSettings } from "./index.mjs";
@@ -144,12 +123,14 @@ import options from "./options.json" with { type: "json" };
 
 const settings = createSettings(options.settings);
 export default async function image() {
-  const { values } = await settings.resolve("quality");
-  return String(values.quality);
+  const { values, sources } = await settings.resolve("quality");
+  return `${values.quality} ${sources.quality}`;
 }
 ```
 
-此时 `jr image` 应输出与 `node read.mjs` 第一项相同的数字。
+在 `image-demo/` 运行 `jr image`，对照 `global-jr settings explain @demo/image --in .` 的值和来源。
+
+只试过目录覆盖并已撤销时应输出 `80 default`；按模板填了 90 则输出 `90 user`。
 
 ### 改用 Node 包交付
 
@@ -157,14 +138,7 @@ export default async function image() {
 2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
 3. 将导入名从 `"./index.mjs"` 改为 `"@just-run/settings"`。
 
-**从旧包迁移**：
-
-- 原来导入 `@just-run/settings-requests` 的代码改从 `@just-run/settings` 导入，更新依赖和锁。既有 `.jr/` 请求和授权表无需改写。
-- 原来使用主入口且只想合并普通值的代码改用 `@just-run/settings/layers`。需要动作的代码用主入口并等待 `resolve()`，不能用 `resolveSync()` 跳过取值。
-
-随版包依赖 `ajv` 和 `yaml`，不能只复制包目录里的 `index.mjs`。
-
-分发插件也用精确版本，通过完整 JR [接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时由安装命令准备来源。
+随版包还依赖 `ajv` 和 `yaml`，请按包安装。分发插件也用精确版本，由完整 JR 在[接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时准备来源。
 
 若直接[消费源码](../../docs/development/guide.md#单独消费源码入口)，执行全局动作需要 Settings 的可选依赖 `@just-run/local` 和 `@just-run/execution`。还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
 
@@ -172,18 +146,17 @@ export default async function image() {
 
 只检查声明时，从 `@just-run/settings/schema` 导入并调用 `validateSettingsDeclaration(declaration)`。先将外置 Schema 读成对象。声明无效时抛错。
 
-`createSettings` 接收同样的声明对象。第二个参数指定读取环境：`cwd` 选目录层，`home` 选用户主目录，`profile` 选[命名配置](README.md#选择设置层和命名配置)。
+`createSettings` 接收含 `id` 的声明对象。第二个参数指定读取环境：`cwd` 选目录层，`home` 选用户主目录，`profile` 选[命名配置](README.md#选择设置层和命名配置)。
 
 `env` 默认取进程环境。全局根依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。相对路径按 `cwd` 解析；[受限字段](README.md#选择设置层和命名配置)和[设置请求](requests.md#放置和执行规则)有绝对路径要求。
 
 `resolve()` 读取全部字段，`resolve("quality")` 或 `resolve(["quality", "format"])` 只返回所选字段的值和来源。
+嵌套对象的子字段来源用 JSON Pointer 表示，如 `sources["/output/width"]`。
 
 显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。
 字段须允许 `explicit` 来源。上例的 `python` 只允许全局层、用户层和环境变量，显式传入会报错。
 
 有待取请求时，`inspect()` 列出来源，`resolveSync()` 报错。主入口的 `resolve()` 只执行可能影响结果的请求。缺少执行端或取值失败时不会改用低层值。
-
-要让设置选择稍后调用的动作，见[绑定回调](providers.md#绑定稍后调用的动作)。
 
 管理共用设置时，用同一模块的 `createSharedSettings([options.settings], context)` 创建 `shared`。
 它接收声明数组，`context` 不含 `profile`。管理接口相同，如 `await shared.unset("user", "python")`。
@@ -208,3 +181,8 @@ console.log((await settings.resolve("quality")).values.quality); // 85，来源�
 
 只有所需字段完全缺值时才调用，包括声明中也没有 `default`。每次需要时重新调用，结果仍须通过声明校验。不能为凭据字段注册函数。
 `inspect()` 和不指定层的 `check()` 在 `defaults` 中列出待取字段名，不调用函数。此时 `check()` 返回 `ok: false`，`resolveSync()` 报错。
+
+## 升级已有调用方
+
+- 原来导入 `@just-run/settings-requests` 的代码改从 `@just-run/settings` 导入，更新依赖和锁。既有 `.jr/` 请求和授权表无需改写。
+- 原来用主入口只合并普通值的代码改用 `@just-run/settings/layers`。需要动作时用主入口并等待 `resolve()`。

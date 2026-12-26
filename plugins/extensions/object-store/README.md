@@ -78,7 +78,9 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 ## 选择存储配置
 
-不带 `--env` 的 CLI 和[默认 Node 入口](integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。先用挂载名初始化用户层，再在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--in .`；改挂后用新名字代替 `object`。
+不带 `--env` 的 CLI 和[默认 Node 入口](integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。
+
+先用挂载名初始化用户层，在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--in .`；改挂后用新名字代替 `object`。
 
 ```sh
 global-jr settings init object --scope user
@@ -86,7 +88,9 @@ global-jr settings init object --scope user
 
 要用独立配置，初始化、检查和调用时都加 `--profile work`。命名配置不继承未命名配置。省略时使用未命名配置，`default` 是其保留授权名。
 
-把所有显式字段（包括路径、限额、时长和凭据引用）直接填在同一个 `global` 或 `user` 层；目录层不参与。内联动作或 `settings.jr` 请求可能执行本地代码，但其结果不能与静态凭据引用拼成一个存储目标。
+**对象存储要求来源一致**：把所有显式字段（含路径、限额、时长和凭据引用）直接填在同一份全局或用户配置里。目录层不参与。
+
+只用受信的配置。内联动作或 `settings.jr/` 请求可能在来源检查前执行本地代码，但其结果不能与静态凭据引用拼成一个存储目标。
 
 例如在受信用户层填写（账户、路径均为示例）：
 

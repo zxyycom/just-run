@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, symlink } from "node:fs/promises";
+import { copyFile, cp, mkdir, symlink } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -8,18 +8,18 @@ import { fileURLToPath } from "node:url";
 import manifest from "../../plugins/settings/package.json" with { type: "json" };
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("仅带 Schema、文档和路径即可从包名导入、读写、预检；缺少执行端不能退回默认值", async t => {
+test("按包名独立校验声明、读取分层和自定义默认值；主入口没有执行端时不能退回默认值", async t => {
   const { file, home, path, put } = await projectWorkspace(t);
   const jrHome = file("global");
   const modules = file("node_modules");
   await mkdir(join(modules, "@just-run"), { recursive: true });
-  // 只复制基础包的生产依赖，不借用作者仓库、上层 node_modules 或相邻目录布局。
-  for (const name of [manifest.name, ...Object.keys(manifest.dependencies)]) {
+  // 逐项补齐依赖，不借用作者仓库、上层 node_modules 或相邻目录布局。
+  async function install(name: string) {
     const target = join(modules, name);
     if (name === "ajv" || name === "yaml") {
       const source = dirname(fileURLToPath(import.meta.resolve(name + "/package.json")));
       await symlink(source, target, "junction");
-      continue;
+      return;
     }
     assert.ok(["@just-run/settings", "@just-run/contracts", "@just-run/schema", "@just-run/dsl", "@just-run/paths"].includes(name), name);
     const source = join(import.meta.dirname, "../../plugins", basename(name));
@@ -27,38 +27,78 @@ test("仅带 Schema、文档和路径即可从包名导入、读写、预检；�
     await cp(source, copy, {
       recursive: true,
       filter: item => item === source || basename(item) === "package.json" || item.endsWith(".ts")
-        && (name !== "@just-run/dsl" || ["yaml.ts", "document.ts", "document-value.ts"].includes(basename(item))),
+        && (name !== "@just-run/dsl" || ["yaml.ts", "document-value.ts"].includes(basename(item)))
+        && (name !== manifest.name || basename(item) !== "editor.ts"),
     });
     await symlink(copy, target, "junction");
   }
-  await put("global/settings/@demo/image/settings.jr/policy.yaml", {
-    provides: ["quality"], defs: { input: { n: 84 } }, run: { $defaults: { $ref: "#/defs/input" } },
-  });
-  const script = await put("consumer.mjs", `
-    import assert from "node:assert/strict";
-    import { createSettings, createSharedSettings, validateSettingsDeclaration } from "@just-run/settings";
-    const declaration = { id: "@demo/image", fields: { quality: 80, format: { type: "string", shared: true } } };
+  async function consume(body: string) {
+    const script = await put("consumer.mjs", `
+      import assert from "node:assert/strict";
+      const declaration = { id: "@demo/image", fields: {
+        quality: { type: "integer", maximum: 100 }, format: { type: "string", shared: true }, token: { secret: true },
+      } };
+      ${body}
+    `);
+    const result = spawnSync(process.execPath, [script], {
+      cwd: path, encoding: "utf8", timeout: 15_000, windowsHide: true,
+      env: { HOME: home, USERPROFILE: home, JR_HOME: jrHome, SystemRoot: process.env.SystemRoot },
+    });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, result.stderr);
+  }
+  for (const name of [manifest.name, ...Object.keys(manifest.dependencies)]) {
+    if (name !== "yaml" && name !== "@just-run/dsl") await install(name);
+  }
+  await consume(`
+    import { validateSettingsDeclaration } from "@just-run/settings/schema";
+    validateSettingsDeclaration(declaration);
     for (const id of ["../escape", "@demo/CON.txt", "trailing.", "a".repeat(215)]) {
       assert.throws(() => validateSettingsDeclaration({ ...declaration, id }), /settings.id/);
     }
-    const settings = createSettings(declaration);
+  `);
+
+  await install("yaml");
+  await install("@just-run/dsl");
+  await put("global/settings/@demo/image/settings.jr/policy.yaml", {
+    provides: ["quality"], defs: { input: { n: 84 } }, run: { $defaults: { $ref: "#/defs/input" } },
+  });
+  await consume(`
+    import { createSettings, createSharedSettings } from "@just-run/settings/layers";
+    let calls = 0;
+    const settings = createSettings(declaration, {}, {
+      quality: async () => ++calls === 1 ? 101 : 85,
+      format: () => "avif",
+    });
+    assert.throws(() => createSettings(declaration, {}, { token: () => "no" }), /凭据/);
+    assert.throws(() => createSettings(declaration, {}, { unknown: () => 1 }), /声明/);
     await createSharedSettings([declaration]).set("user", "format", "png");
     await settings.set("user", "format", "webp");
     assert.deepEqual(settings.resolveSync("format"), { values: { format: "webp" }, sources: { format: "user" } });
     await settings.unset("user", "format");
     assert.deepEqual(await settings.resolve("format"), { values: { format: "png" }, sources: { format: "shared:user" } });
-    assert.equal(settings.inspect("quality").requests.length, 1);
-    assert.equal((await settings.check()).ok, false);
+    assert.deepEqual(settings.inspect("quality").defaults, ["quality"]);
+    assert.deepEqual(await settings.check(), { ok: false, defaults: ["quality"] });
     assert.throws(() => settings.resolveSync("quality"), /异步/);
-    assert.deepEqual((await settings.resolve("quality", { quality: 75 })).values, { quality: 75 });
-    await assert.rejects(settings.resolve("quality"), /需要动态取值/);
+    assert.deepEqual((await settings.resolve("quality", { quality: 0 })).values, { quality: 0 });
+    assert.equal(calls, 0);
+    await assert.rejects(settings.resolve("quality"), /quality.*maximum/);
+    assert.deepEqual(await settings.resolve("quality"), { values: { quality: 85 }, sources: { quality: "default" } });
+    assert.equal(calls, 2);
+    await createSharedSettings([declaration]).unset("user", "format");
+    assert.equal((await settings.resolve("format")).values.format, "avif");
+    assert.equal(calls, 2);
+    await assert.rejects(settings.set("user", "quality", '{"$defaults":{}}'), /quality/);
   `);
-  const result = spawnSync(process.execPath, [script], {
-    cwd: path, encoding: "utf8", timeout: 15_000, windowsHide: true,
-    env: { HOME: home, USERPROFILE: home, JR_HOME: jrHome, SystemRoot: process.env.SystemRoot },
-  });
-  if (result.error) throw result.error;
-  assert.equal(result.status, 0, result.stderr);
+
+  await copyFile(join(import.meta.dirname, "../../plugins/dsl/document.ts"), file("source-dsl/document.ts"));
+  await consume(`
+    import { createSettings } from "@just-run/settings";
+    const settings = createSettings({ ...declaration, fields: { quality: 80 } });
+    assert.equal(settings.inspect("quality").requests.length, 1);
+    assert.deepEqual((await settings.resolve("quality", { quality: 75 })).values, { quality: 75 });
+    await assert.rejects(settings.resolve("quality"), /@just-run\\/(execution|local)/);
+  `);
 });
 
 test("全局入口只在实际需要时装配；取值和已授权回调都只认全局本地动作", async t => {
@@ -82,16 +122,24 @@ test("全局入口只在实际需要时装配；取值和已授权回调都只�
     return next(specifier, context);
   } });
   t.after(() => hooks.deregister());
-  const { createSettings, bindSettingsCallback } = await import("../../plugins/settings-requests/index.ts");
+  const { createSettings, bindSettingsCallback } = await import("../../plugins/settings/index.ts");
   const settings = createSettings(declaration, context);
   assert.equal(settings.inspect().requests.length, 1);
   assert.deepEqual((await settings.resolve({ quality: 75 })).values, { quality: 75 });
+  const inline = await settings.set("user", "quality", '{"$double":39}');
+  assert.deepEqual(settings.inspect().requests, [{ file: inline.file, provides: ["quality"], load: "first" }]);
+  assert.equal((await settings.check()).ok, false);
+  assert.deepEqual((await settings.resolve("quality", { quality: 70 })).values, { quality: 70 });
   assert.throws(() => bindSettingsCallback({ ...selection, field: "other" }, context), /未授权/);
   const callback = bindSettingsCallback(selection, context);
   assert.deepEqual(loaded, []);
+  assert.equal((await settings.resolve("quality")).values.quality, 78);
+  await settings.unset("user", "quality");
   assert.deepEqual(await settings.resolve(), { values: { quality: 85 }, sources: { quality: request } });
   assert.equal(await callback.call(21), 42);
   await put("global/jr.yaml", { exports: { actions }, deployment: { defaults: { action: "remote" }, double: { action: "remote" } } });
   await assert.rejects(settings.resolve(), /仅支持本地动作/);
+  await settings.set("user", "quality", '{"$double":40}');
+  await assert.rejects(settings.resolve("quality"), /仅支持本地动作/);
   await assert.rejects(callback.call(21), { code: "configuration" });
 });

@@ -134,6 +134,20 @@ test("settings 按项目查声明，分别检查单层与合并结果，CLI 和 
   assert.deepEqual(await json("check", "image"), { ok: true });
 });
 
+test("设置命令只预检内联动作，不需要全局绑定，目录层不能写入同一表达式", async t => {
+  const { put, file, run } = await workspace(t);
+  const settings = { id: "fixture", fields: { quality: { type: "integer" } } };
+  await put("provider/jr.yaml", { settings, exports: { actions: { run: "./unused.mjs" } } });
+  const args = ["--in", "provider"];
+  const write = ["set", "fixture", "quality", '{"$missing":32}', "--scope"];
+  await run(0, ...args, ...write, "user");
+  const requests = [{ file: file("user/.config/jr/settings/fixture/settings.yaml"), provides: ["quality"], load: "first" }];
+  assert.deepEqual(JSON.parse(await run(0, ...args, "check", "fixture")), { ok: false, requests });
+  assert.deepEqual(JSON.parse(await run(0, ...args, "explain", "fixture")), { values: {}, sources: {}, requests });
+  assert.match(await run(1, ...args, ...write, "directory"), /quality/);
+  assert(!existsSync(file(".jr-settings/fixture/settings.yaml")));
+});
+
 test("仅动作插件可管理共用值与专属覆盖，参数错误不回显", async t => {
   const { put, file, run, cli } = await workspace(t);
   const settings = { id: "fixture", fields: { python: { type: "string", shared: true }, private: "local" } };
@@ -146,7 +160,9 @@ test("仅动作插件可管理共用值与专属覆盖，参数错误不回显",
   const shared = file("user/.config/jr/settings/.shared.yaml");
   assert.deepEqual(await json("init", "--shared", "--scope", "user"),
     { file: shared, schemaFile: file("user/.config/jr/settings/.shared.schema.json") });
-  assert.deepEqual((await json("schema", "--shared")).properties, { python: { type: "string" } });
+  const { properties } = await json("schema", "--shared");
+  assert.deepEqual(Object.keys(properties), ["python"]);
+  assert.deepEqual(properties.python.anyOf.map((schema: { type: string }) => schema.type), ["string", "object"]);
   assert.deepEqual(await json("check", "--shared", "--scope", "user"), { ok: true, scope: "user", file: shared });
   assert.deepEqual(JSON.parse(cli(0, ["set", "--shared", "python", "/opt/python", "--scope", "user", ...project])), { file: shared });
   assert.deepEqual(await json("check", "--shared"), { ok: true });

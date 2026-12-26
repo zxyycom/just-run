@@ -104,6 +104,7 @@ assert(manifest && typeof manifest === "object" && "optionalDependencies" in man
 const declared = manifest.optionalDependencies;
 assert(declared && typeof declared === "object");
 assert(Object.hasOwn(declared, "@just-run/metrics"));
+assert(Object.hasOwn(declared, "@just-run/settings"));
 assert(!Object.hasOwn(declared, "@just-run/magpie"));
 for (const name of [...omitted, "@just-run/magpie"]) {
   // 同时检查项目顶层和 pnpm 实际包旁的传递依赖，不能只检查直接依赖。
@@ -120,6 +121,23 @@ assert(schema && typeof schema === "object" && "properties" in schema);
 assert(schema.properties && typeof schema.properties === "object" && Object.hasOwn(schema.properties, "input"));
 assert(Object.hasOwn(schema.properties, "account"));
 
+// 从消费目录按公开子路径加载制品。检查时即使不能导入 Settings，也能得到和命令一致的结果。
+const sample = join(root, "single.json");
+await writeFile(sample, JSON.stringify({ format: "vercel", model: "nace-ai/drex-max-v2",
+  input: "包裹已签收。", questions: { arrived: { boolean: "包裹已送达吗？" } } }));
+const checked: unknown = JSON.parse(node(project, "--input-type=module", "--eval", `
+  import { readFileSync } from "node:fs";
+  import { registerHooks } from "node:module";
+  registerHooks({ resolve(name, ctx, next) {
+    if (name.startsWith("@just-run/") && name !== "@just-run/system-one/inspect") throw Error(name);
+    return next(name, ctx);
+  } });
+  const { inspect } = await import("@just-run/system-one/inspect");
+  console.log(JSON.stringify(inspect(JSON.parse(readFileSync(process.argv[1], "utf8")))));
+`, sample));
+assert.partialDeepStrictEqual(checked, { mode: "check", questions: ["arrived"] });
+assert.deepEqual(checked, JSON.parse(node(project, cliInProject, "review", "judge", sample)));
+
 // 动态选择默认回调。安装后才准备全局项目，确保运行时不会借用作者目录。
 const settings = join(home, ".config/jr/settings");
 const requests = join(settings, "@just-run/system-one/settings.jr");
@@ -133,9 +151,6 @@ await writeFile(join(settings, ".providers.yaml"), JSON.stringify({ providers: {
   offline: { use: "action", with: { action: "send" },
     allow: [{ plugin: "@just-run/system-one", profile: "default", field: "via" }] },
 } }));
-const sample = join(root, "single.json");
-await writeFile(sample, JSON.stringify({ format: "vercel", model: "nace-ai/drex-max-v2",
-  input: "包裹已签收。", questions: { arrived: { boolean: "包裹已送达吗？" } } }));
 const sent: unknown = JSON.parse(node(project, cliInProject, "review", "judge", "run", sample));
 assert.partialDeepStrictEqual(sent, { via: "$send", answers: { arrived: { type: "boolean", probability: 1 } } });
 console.log("System One：离线安装后未装 Magpie 和 Metrics，显式通道与全局设置选择的合成通道均能处理判断题。");

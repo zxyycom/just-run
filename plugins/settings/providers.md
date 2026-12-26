@@ -5,7 +5,7 @@
 受信调用方用插件的 `settings.id`、配置名 `profile` 和字段名 `field` 匹配 `allow` 中的同一条记录。用插件标识而非命令挂载名；身份不能由业务请求自报。
 
 - 需要凭据或普通值时，用 `@just-run/settings` 的 `createProviderReader` 调用内置或已注册的提供方。
-- 要把业务数据交给选定的全局动作时，用 `@just-run/settings-requests` 的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
+- 要把业务数据交给选定的全局动作时，用同一包的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
 
 从用户主目录的 `.config/jr/settings/.providers.yaml` 读取授权表。`home` 须为本机绝对路径；只注册可信实现，授权表不会隔离其代码。
 
@@ -126,7 +126,7 @@ assert.equal(calls, 1);
 
 ## 绑定稍后调用的动作
 
-从 [`@just-run/settings-requests`](development.md#从-node-调用) 导入 `bindSettingsCallback`。它同步读取 `.providers.yaml`，核对授权，返回动作名 `name` 和异步 `call(input, signal)`。
+从 [`@just-run/settings`](development.md#从-node-调用) 导入 `bindSettingsCallback`。它同步读取 `.providers.yaml`，核对授权，返回动作名 `name` 和异步 `call(input, signal)`。
 
 - **绑定**：`use: action` 只用于回调，不能提供普通值或凭据。`with` 只填 `action`，值为全局项目可调用的本地动作名，不带 `$`。
   例如 `messenger.send` 选直接依赖 `messenger` 公开的 `send`，无需全局项目再次导出。
@@ -137,7 +137,7 @@ assert.equal(calls, 1);
 
 本例用独立的本地动作。若隔离目录中已有其他示例的 `jr/jr.yaml`，请另用空目录，避免覆盖已有项目。
 
-在已[安装 `@just-run/settings-requests`](development.md#改用-node-包交付) 的临时项目中运行脚本。
+在已[安装 `@just-run/settings`](development.md#改用-node-包交付) 的临时项目中运行脚本。
 在隔离用户目录的 `.config/jr/settings/.providers.yaml` 中写入（若已跑过前例，合并到同一个 `providers` 映射）：
 
 ```yaml
@@ -167,7 +167,7 @@ export default message => message === "hello";
 
 ```js
 import { join } from 'node:path';
-import { bindSettingsCallback } from '@just-run/settings-requests';
+import { bindSettingsCallback } from '@just-run/settings';
 const home = process.argv[2];
 if (!home) throw Error('请传入隔离用户目录');
 const callback = bindSettingsCallback(

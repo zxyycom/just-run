@@ -2,7 +2,8 @@ import { Ajv } from "ajv";
 import { defaultCallback } from "./settings.ts";
 import { observer } from "./metrics.ts";
 import modelQuery from "./resources/schemas/models.schema.json" with { type: "json" };
-import decide, { inspect, inspectMedia, type Attempt, type DecisionRequest } from "./src/action.ts";
+import decide, { inspectMedia, type Attempt, type DecisionRequest } from "./src/action.ts";
+import { inspect } from "./src/inspect.ts";
 import { models } from "./src/models.ts";
 
 // 仅使用 JR 公开的动作上下文。槽位与回调必须原样交回宿主。
@@ -28,7 +29,7 @@ export async function listModels(args: unknown, { signal }: Pick<Context, "signa
     throw new Error("System One：模型查询参数无效，请核对 models --help");
   }
   const { refresh, ...query } = args;
-  const catalog = models(query);
+  const catalog = await models(query);
   if (!refresh) return catalog;
   const callback = await defaultCallback("refresh", signal);
   return { ...catalog, refresh: await callback.call({}, signal) };

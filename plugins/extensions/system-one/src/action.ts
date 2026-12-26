@@ -1,7 +1,7 @@
-import { checkActive, encodeInput, materials } from "./media.ts";
-import { protocols, readReply } from "./protocols.ts";
-import { prepareQuestions, prepareTask } from "./questions.ts";
-import { kindOf, readRequest } from "./request.ts";
+import { checkActive, encodeInput } from "./media.ts";
+import { identity, jsonBytes, prepare, summary, type Plan } from "./plan.ts";
+import { readReply } from "./protocols.ts";
+import { kindOf } from "./request.ts";
 
 export type DecisionRequest = {
   provider: string;
@@ -10,49 +10,6 @@ export type DecisionRequest = {
   headers: Record<string, string>;
   body: Record<string, unknown>;
 };
-
-export function prepare(request: unknown) {
-  const input = readRequest(request);
-  const via = input.via && Object.keys(input.via)[0];
-  const task = prepareTask(input);
-  const protocol = protocols[input.format];
-  const plan = prepareQuestions(input, task, protocol.predicate);
-  const parts = plan.materialInput === input.input ? task.parts : materials({ input: plan.materialInput });
-  return { input, via, protocol, format: input.format, provider: input.provider ?? input.format, parts, media: task.media, ...plan };
-}
-
-type Plan = ReturnType<typeof prepare>;
-
-function jsonBytes(value: unknown) {
-  return Buffer.byteLength(JSON.stringify(value));
-}
-
-function identity({ input, format, provider }: Plan) {
-  return { format, provider, model: input.model };
-}
-
-function summary(plan: Plan) {
-  return {
-    mode: "check",
-    ...identity(plan),
-    ...(plan.via && { via: plan.via }),
-    media: plan.media,
-    questions: Object.keys(plan.input.questions),
-    upstreamQuestions: Object.keys(plan.questions).length,
-    capability: plan.capability,
-    candidates: plan.candidates,
-    ...(plan.questionPlan && { questionPlan: plan.questionPlan }),
-  };
-}
-
-export function inspect(request: unknown) {
-  const plan = prepare(request);
-  const { parts, protocol } = plan;
-  const requestBytes = parts.every(part => typeof part === "string")
-    ? jsonBytes(protocol.body(plan, parts.map(protocol.text)))
-    : null;
-  return { ...summary(plan), requestBytes };
-}
 
 async function encode(plan: Plan, signal?: AbortSignal) {
   const { protocol, input, provider } = plan;

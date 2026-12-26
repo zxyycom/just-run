@@ -4,14 +4,14 @@ import { isAbsolute } from "node:path";
 import { systemOneSettings } from "./settings.ts";
 import type { Observer } from "./src/action.ts";
 
-// 与 Metrics 的本机路径约束一致，但查询与选择观察目标时不访问文件系统。
+// 与 Metrics 的本机路径约束一致，但查询与选择观察目标时不打开数据库。
 function validDatabase(file: string | null): file is string {
   return file !== null && !file.includes("\0")
     && (process.platform === "win32" ? /^[a-z]:[\\/]/i.test(file) : isAbsolute(file));
 }
 
-export function location() {
-  const { metricsDb, metricsDisabled } = systemOneSettings().read("metricsDb", "metricsDisabled");
+export async function location() {
+  const { metricsDb, metricsDisabled } = await systemOneSettings().read("metricsDb", "metricsDisabled");
   const database = metricsDb?.trim() || null;
   return { database, table: "system_one_requests", enabled: metricsDisabled !== "1" && validDatabase(database) };
 }
@@ -26,14 +26,14 @@ function statements() {
 
 let sql: ReturnType<typeof statements> | undefined;
 
-// 停记优先。项目的显式回调替代本机记录，两个目标不会互为重试路径。
-export function observer(custom?: Observer): Observer | undefined {
-  const settings = systemOneSettings();
-  if (settings.read("metricsDisabled").metricsDisabled === "1") return;
-  if (custom) return custom;
-  const database = settings.read("metricsDb").metricsDb?.trim() || null;
-  if (!validDatabase(database)) return;
+// 只有实际尝试发送后才选统计目标。停记优先，显式回调与本机记录不互为重试路径。
+export function observer(custom?: Observer): Observer {
   return async attempt => {
+    const settings = systemOneSettings();
+    if ((await settings.read("metricsDisabled")).metricsDisabled === "1") return;
+    if (custom) return custom(attempt);
+    const database = (await settings.read("metricsDb")).metricsDb?.trim() || null;
+    if (!validDatabase(database)) return;
     const { writeMetrics } = await import("@just-run/metrics");
     writeMetrics({ file: database, timeoutMs: 200 }, db => {
       sql ??= statements();

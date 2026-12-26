@@ -14,6 +14,33 @@ const manifest = join(import.meta.dirname, "../jr.yaml");
 const answers = { arrived: { type: "boolean", probability: 1 } };
 const refreshResult = { routes: [{ id: "fixture", ready: 2 }] };
 
+test("内联取值只选择绑定名：校验通过后才选通道，刷新不借用发送授权", async t => {
+  const { dir, root, writeValues, writeProviders, writeActions } = await callbackWorkspace(t);
+  const log = join(root, "calls.jsonl");
+  await writeFile(join(root, "backend.mjs"), `
+    import { appendFile } from "node:fs/promises";
+    const record = name => appendFile(new URL("./calls.jsonl", import.meta.url), JSON.stringify(name) + "\\n");
+    export async function choose({field}) { await record(field); return "transport"; }
+    export async function send() { await record("send"); return { answers: ${JSON.stringify(answers)} }; }
+  `);
+  await writeActions({ choose: "./backend.mjs#choose", send: "./backend.mjs#send" });
+  await writeValues({ via: { $choose: { field: "via" } }, refresh: { $choose: { field: "refresh" } } });
+  await writeProviders({ transport: provider("send", "via") });
+  const { query, invoke } = await commands(manifest, "system-one");
+  const file = join(dir, "input.json");
+  const sample = await query("examples", "boolean");
+  await writeFile(file, JSON.stringify({ ...sample, input: [{ file: "missing.png" }] }));
+  await query(file);
+  await query("models");
+  assert.match((await invoke("run", file)).stderr, /附件/);
+  assert.deepEqual(await recorded(log), []);
+  assert.match((await invoke("models", "--refresh")).stderr, /未授权/);
+  assert.deepEqual(await recorded(log), ["refresh"]);
+  await writeFile(file, JSON.stringify(sample));
+  assert.partialDeepStrictEqual(await query("run", file), { via: "$send", answers });
+  assert.deepEqual(await recorded(log), ["refresh", "via", "send"]);
+});
+
 test("受信默认通道可替换，刷新独立，查询和显式 JR 通道不执行默认动作", async t => {
   const { dir, root, systemOne, writeValues, writeProviders, writeActions } = await callbackWorkspace(t);
   const log = join(dir, "calls.jsonl");

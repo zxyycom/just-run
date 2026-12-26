@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import options from "./options.json" with { type: "json" };
-import { createSettings, createProviderReader, type SettingsProviders } from "@just-run/settings-requests";
+import { createSettings, createProviderReader, type SettingsProviders } from "@just-run/settings";
 import { objectStoreClient } from "./local.ts";
 import { storagePolicy } from "./policy.ts";
 import { StorageError, type Credentials } from "./r2.ts";

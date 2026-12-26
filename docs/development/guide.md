@@ -59,7 +59,7 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 | [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | 查动作需 DSL、Contracts 和 Schema。执行本地模块再加 Execution；跨清单选源用 Declarations，加载原生进程或远端服务另按绑定准备 |
 | [Manager](../../plugins/manager/README.md) | 查询无需安装器、执行器、构建器和设置库。默认 Launcher 为管理操作提供这几项依赖 |
 | Declarations 的设置和类型生成入口 | 分别需要 Settings 和 TypeScript；查普通动作不需要这两项 |
-| Settings 的普通取值与[请求取值](../../plugins/settings/requests.md) | 基础包可直接合并和校验设置；需要调用动作取值时由 `@just-run/settings-requests` 选择执行环境 |
+| Settings 的普通取值与[请求取值](../../plugins/settings/requests.md) | `@just-run/settings` 默认组合受信的本地动作；只合并配置用 `/layers`，只检查声明用 `/schema` |
 | 按地址连接 | 只需传输和回执时用 [Remote](../../plugins/service/remote/package.json) 的 `openRemote`；需要应用调用接口用 [Runtime 的 /remote](../../plugins/runtime/README.md#连接服务)。按实例名连接用 `/service` |
 | 本地附件 | 上传前由 Inputs 展开槽位；有 `schedule` 时须先加载调度策略，校验通过后才能上传 |
 | Events 的服务动作 | 向服务上报、订阅需要 Service 客户端，本地索引不需要它 |

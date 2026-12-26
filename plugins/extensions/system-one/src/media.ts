@@ -1,38 +1,11 @@
 import { systemOneSettings } from "../settings.ts";
 import { hash } from "node:crypto";
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
-import { extname, isAbsolute, normalize, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
+import { checkRelative, type materials } from "./materials.ts";
 import type { Protocol } from "./protocols.ts";
-import type { Request } from "./questions.ts";
 
-const types = new Map([
-  [".png", "image/png"],
-  [".jpg", "image/jpeg"],
-  [".jpeg", "image/jpeg"],
-  [".wav", "audio/wav"],
-  [".mp4", "video/mp4"],
-  [".pdf", "application/pdf"],
-]);
 const sizeLimit = 64 * 1024 * 1024;
-
-function checkRelative(name: string) {
-  if (!name || isAbsolute(name) || name === ".." || name.startsWith(".." + sep)) {
-    throw new Error("附件越出素材目录");
-  }
-}
-
-export function materials(request: Pick<Request, "input">) {
-  const parts = typeof request.input === "string" ? [request.input] : request.input;
-  return parts.map(part => {
-    if (typeof part === "string") return part;
-    const { file } = part;
-    if (isAbsolute(file) || file.includes(":") || file.includes("\0")) throw new Error("附件必须使用相对路径");
-    checkRelative(normalize(file));
-    const mediaType = types.get(extname(file).toLowerCase());
-    if (!mediaType) throw new Error("附件格式应为 PNG、JPEG、WAV、MP4 或 PDF");
-    return { ...part, mediaType };
-  });
-}
 
 function matches(bytes: Buffer, type: string) {
   const tag = (offset: number, value: string) => bytes.toString("latin1", offset, offset + value.length) === value;
@@ -50,8 +23,9 @@ export function checkActive(signal?: AbortSignal) {
   if (signal?.aborted) throw new DOMException("System One：请求已取消", "AbortError");
 }
 
-async function mediaRoot() {
-  const { mediaRoot: directory } = systemOneSettings().read("mediaRoot");
+async function mediaRoot(signal?: AbortSignal) {
+  const { mediaRoot: directory } = await systemOneSettings().read("mediaRoot");
+  checkActive(signal);
   if (!directory || !isAbsolute(directory)) throw new Error("请将 mediaRoot 设置或 SYSTEM_ONE_MEDIA_ROOT 设为素材目录的绝对路径");
   try {
     return await realpath(directory);
@@ -108,7 +82,7 @@ export async function encodeInput(parts: ReturnType<typeof materials>, protocol:
       state.push(protocol.text(part));
       continue;
     }
-    root ??= await mediaRoot();
+    root ??= await mediaRoot(signal);
     const bytes = await readAttachment(root, part.file, remaining, signal);
     if (!bytes) throw new Error("需要大小稳定的普通文件，单次附件总量上限 64 MiB");
     remaining -= bytes.length;

@@ -1,28 +1,29 @@
-import { createSettings } from "@just-run/settings";
+import { bindSettingsCallback, createSettings } from "@just-run/settings";
 import declaration from "./settings.json" with { type: "json" };
 import decisionResult from "./resources/schemas/result.schema.json" with { type: "json" };
 import transportInput from "./resources/schemas/transport.schema.json" with { type: "json" };
 import transportResult from "./resources/schemas/transport-result.schema.json" with { type: "json" };
 
 type Field = keyof typeof declaration.fields;
-type StaticField = Exclude<Field, "via" | "refresh">;
+type HostField = keyof typeof declaration.env;
 const resultVia = new RegExp(decisionResult.properties.via.pattern);
 
-// 同一次业务操作可以分步选取静态字段，复用声明的编译结果。
+// 同一次操作分步选字段，复用同一份 first 请求已成功取得的值。
 export function systemOneSettings() {
   const settings = createSettings(declaration);
   return {
-    read<T extends StaticField>(...fields: T[]) {
-      return settings.resolveSync(fields).values as Partial<Record<T, string>>;
+    async read<T extends Field>(...fields: T[]) {
+      const { values } = await settings.resolve(fields);
+      return values as Partial<Record<T, string>>;
     },
   };
 }
 
+export type SystemOneSettings = ReturnType<typeof systemOneSettings>;
+
 export async function defaultCallback(field: "via" | "refresh", signal: AbortSignal) {
   signal.throwIfAborted();
-  const { bindSettingsCallback, createSettings: withRequests } = await import("@just-run/settings-requests");
-  signal.throwIfAborted();
-  const { values } = await withRequests(declaration).resolve(field);
+  const values = await systemOneSettings().read(field);
   signal.throwIfAborted();
   const from = values[field];
   if (typeof from !== "string") throw new Error("System One：请在受信设置中配置 " + field + " 绑定");
@@ -36,6 +37,6 @@ export async function defaultCallback(field: "via" | "refresh", signal: AbortSig
   return callback;
 }
 
-export function settingLabel(field: StaticField) {
+export function settingLabel(field: HostField) {
   return field + " 或 " + declaration.env[field];
 }

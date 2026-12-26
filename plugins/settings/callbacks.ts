@@ -57,7 +57,7 @@ export function bindSettingsCallback(
   context: { home?: string; jrHome?: string; env?: ProviderEnv; schema?: unknown; resultSchema?: unknown } = {},
   callAction: CallSettingsAction,
 ): { name: string; call(input: unknown, signal?: AbortSignal): Promise<unknown> } {
-  if (typeof callAction !== "function") throw Error("绑定全局动作请用 @just-run/settings-requests 或传入 callAction");
+  if (typeof callAction !== "function") throw Error("回调需要有效的动作调用函数");
   const { home = homedir(), env = process.env } = context;
   const binding = selectProvider(selection, home);
   if (binding.use !== "action") throw new Error("回调需要 use: action 的提供方绑定");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { createSettings } from "../../plugins/settings-requests/index.ts";
+import { createSettings } from "../../plugins/settings/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const declaration = { id: "image", fields: {
@@ -9,6 +9,58 @@ const declaration = { id: "image", fields: {
   python: { type: "string" }, obj: { type: "object", properties: { a: { type: "integer" }, b: { type: "integer" } } },
   credentials: { secret: true },
 } };
+
+test("内联动作按字段取值和复用；同层多字段请求仍可补齐其他字段", async t => {
+  const { file, home, path, put } = await projectWorkspace(t);
+  await put("jr.yaml", "exports: {actions: {findPython: ./wrong.mjs}}");
+  await put("global/jr.yaml", { exports: { actions: {
+    double: "./actions.mjs#double", findPython: "./actions.mjs#findPython", legacy: "./actions.mjs#legacy",
+  } } });
+  const actions = await put("global/actions.mjs", `
+    export const calls = [];
+    export const double = n => { calls.push(n); return n * 2; };
+    export const findPython = () => { calls.push("python"); return "/bin/python"; };
+    export const legacy = () => { calls.push("legacy"); return { quality: 55, format: "webp" }; };
+  `);
+  const { calls } = await import(pathToFileURL(actions).href);
+  const base = "home/.config/jr/settings/image/settings";
+  const user = await put(base + ".yaml", "python: {$findPython: {}}\nquality: {$double: 42}\n");
+  const old = await put(base + ".jr/policy.yaml", "provides: [quality, format]\nload: each\nrun: {$legacy: {}}");
+  await put("global/settings/image/settings.yaml", "quality: {$missing: {}}");
+  const settings = createSettings(declaration, { home, cwd: path, jrHome: file("global"), env: {} });
+  assert.deepEqual(settings.inspect("quality").requests, [{ file: user, provides: ["quality"], load: "first" }]);
+  assert.equal((await settings.check("user")).ok, false);
+  assert.deepEqual((await settings.resolve("quality", { quality: 0 })).values, { quality: 0 });
+  assert.equal((await settings.resolve(undefined, { quality: 0, python: "py", format: "png" })).values.python, "py");
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await settings.resolve("python"), { values: { python: "/bin/python" }, sources: { python: user } });
+  assert.deepEqual(calls, ["python"]);
+  assert.deepEqual((await settings.resolve("quality")).values, { quality: 84 });
+  assert.deepEqual(calls, ["python", 42]);
+  assert.deepEqual(await settings.resolve(["quality", "format"]), {
+    values: { quality: 84, format: "webp" }, sources: { quality: user, format: old },
+  });
+  await settings.set("user", "quality", '{"$double":40}');
+  assert.deepEqual((await settings.resolve(["quality", "python"])).values, { quality: 80, python: "/bin/python" });
+  assert.deepEqual(calls, ["python", 42, "legacy", 40]);
+});
+
+test("全局共用内联字段遵守来源、命名配置、结果校验和失败重试", async t => {
+  const { file, home, path, put } = await projectWorkspace(t);
+  const context = { home, cwd: path, jrHome: file("global"), profile: "work", env: {} };
+  const shared = await put("global/settings/.shared.yaml", "quality: {$policy: {}}\npython: {$ignored: {}}");
+  await put("home/.config/jr/settings/image/profiles/work.yaml", "{}");
+  await put("global/jr.yaml", "exports: {actions: {policy: ./policy.mjs}}");
+  await put("global/policy.mjs", "let n = 0; export default () => [{quality: 85}, 101, 88][n++];");
+  const settings = createSettings({ id: "image", fields: {
+    quality: { type: "integer", maximum: 100, shared: true, default: 80 }, python: "py",
+  } }, context);
+  assert.deepEqual(settings.inspect("quality").requests, [{ file: shared, provides: ["quality"], load: "first" }]);
+  await assert.rejects(settings.resolve(), /quality.*type/);
+  await assert.rejects(settings.resolve(), /quality.*maximum/);
+  assert.deepEqual(await settings.resolve("quality"), { values: { quality: 88 }, sources: { quality: shared } });
+  assert.deepEqual((await settings.resolve()).values, { quality: 88, python: "py" });
+});
 
 test("按字段跳过无关请求；first 并发各自求值，后续复用首个成功值", { timeout: 5_000 }, async t => {
   const lab = await projectWorkspace(t);

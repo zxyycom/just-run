@@ -1,4 +1,5 @@
 import { readSnapshot } from "./snapshot.ts";
+import type { SystemOneSettings } from "../settings.ts";
 import { finiteNumber, jsonObject } from "./schema.ts";
 import * as v from "valibot";
 import catalog from "../resources/models.json" with { type: "json" };
@@ -26,8 +27,8 @@ const snapshot = v.object({
 });
 
 // 只在查询单个型号或评测时读取宿主选择的快照。匹配、检查和发送与评测无关。
-function loadSnapshot() {
-  const data = readSnapshot("aaSnapshot", "AA 快照", snapshot);
+async function loadSnapshot(settings?: SystemOneSettings) {
+  const data = await readSnapshot("aaSnapshot", "AA 快照", snapshot, settings);
   if (!data) return;
   const { snapshots, tasks, metrics, ...overview } = data;
   const rows = snapshots.flatMap(({ models, asOf, report, ...source }) =>
@@ -40,8 +41,8 @@ function loadSnapshot() {
   return { overview, tasks, metrics, rows };
 }
 
-export function aaDecisionIndex(model: string) {
-  const data = loadSnapshot();
+export async function aaDecisionIndex(model: string, settings: SystemOneSettings) {
+  const data = await loadSnapshot(settings);
   if (!data) return null;
   const row = data.rows.find(item => item.summary.model === model);
   if (!row) return null;
@@ -49,10 +50,10 @@ export function aaDecisionIndex(model: string) {
   return { score: Number(score.toFixed(2)), asOf, version: data.overview.version, report };
 }
 
-export function benchmarks({ benchmark, model }: { benchmark?: string; model?: string } = {}) {
+export async function benchmarks({ benchmark, model }: { benchmark?: string; model?: string } = {}) {
   if (!benchmark && model) throw new Error("请先指定评测体系；用 system-one benchmarks aa 查看可选型号");
   if (benchmark && benchmark !== "aa") throw new Error("未收录该评测体系；用 system-one benchmarks 查看可选体系");
-  const data = loadSnapshot();
+  const data = await loadSnapshot();
   if (!data) {
     if (!benchmark) return { benchmarks: [] };
     throw new Error("请用 aaSnapshot 设置或 SYSTEM_ONE_AA_SNAPSHOT 指定本机 AA 快照");

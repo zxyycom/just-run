@@ -104,18 +104,18 @@ global-jr settings explain picture --in .
 
 ## 从 Node 调用
 
-直接调用时，`createSettings` 接收含 `id` 的声明对象，无需加载 `jr.yaml`。按入口需要选择：
+`createSettings` 接收含 `id` 的声明对象。创建时不打开全局清单；所选字段需要[动作取值](requests.md)时，`await settings.resolve()` 才会加载并执行全局项目中的本地动作。请只用受信的设置目录和全局项目。
 
-| 需要的结果 | Node 包 | 完整发行版中的包目录 |
-| --- | --- | --- |
-| 读写、检查、合并设置，或用[提供方](providers.md)取值 | `@just-run/settings` | `packages/settings/` |
-| 还要[运行设置请求](requests.md)或[调用全局动作](providers.md#绑定稍后调用的动作) | `@just-run/settings-requests` | `packages/settings-requests/` |
+| 需要的结果 | 从同一个 Node 包导入 |
+| --- | --- |
+| 读写和预检设置，按需执行内联动作、文件请求或[授权回调](providers.md#绑定稍后调用的动作) | `@just-run/settings` |
+| 只合并普通值，可[传入取值函数](#不用-jr-动作取值) | `@just-run/settings/layers` |
+| 只用 `validateSettingsDeclaration` 校验声明，不读取用户配置 | `@just-run/settings/schema` |
 
-两种入口共用字段、来源和授权规则，按是否需要执行全局动作分包。
-[Image Kit](../extensions/image-kit/actions.mjs) 用基础包同步读取拼版质量，不需要安装 CLI 或执行器。
-[对象存储](../extensions/object-store/defaults.ts) 用动态包异步解析目标配置，允许全局请求提供默认值。
+[Image Kit](../extensions/image-kit/actions.mjs) 使用主入口异步读取设置，只有拼版未指定 `output.quality` 时才读取质量。
+[对象存储](../extensions/object-store/defaults.ts) 还要核对来源，不能把动作生成的限额和静态凭据引用拼成一个目标。
 
-完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。基础入口另有独立文件，试用时将 `plugins/settings/index.mjs` 复制到 `image-demo/` 即可。动态入口请[按包安装](#改用-node-包交付)。
+完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。试用主入口可把独立文件 `plugins/settings/index.mjs` 复制到 `image-demo/`。使用子入口请[按包安装](#改用-node-包交付)。
 
 沿用[示例项目](#声明插件设置)的 `options.json`，将以下代码存为 `read.mjs`：
 
@@ -151,20 +151,21 @@ export default async function image() {
 
 ### 改用 Node 包交付
 
-1. 在项目的 `package.json` 中填写 `name`，将所选包写进 `dependencies`。使用上表对应包目录的 `package.json` 标明的精确版本。
+1. 在项目的 `package.json` 中填写 `name`，将 `@just-run/settings` 写进 `dependencies`。使用完整发行版中 `packages/settings/package.json` 标明的精确版本。
 2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
-3. 将导入名从 `"./index.mjs"` 改为所选包名。动态包已内含同版本的设置实现，无需另装基础包。
+3. 将导入名从 `"./index.mjs"` 改为 `"@just-run/settings"`。
 
-两个随版包都要安装各自声明的 `ajv` 和 `yaml`，不能只复制包目录里的 `index.mjs`。
+**从旧包迁移**：原来导入 `@just-run/settings-requests` 的代码改从 `@just-run/settings` 导入，更新依赖和锁，既有 `.jr/` 请求和授权表无需改写。原来使用主入口且只想合并普通值的代码改用 `@just-run/settings/layers`。需要动作的代码用主入口并等待 `resolve()`，不能用 `resolveSync()` 跳过取值。
+
+随版包依赖 `ajv` 和 `yaml`，不能只复制包目录里的 `index.mjs`。
 
 分发插件也用精确版本，通过完整 JR [接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时由安装命令准备来源。
 
-若直接[消费源码](../../docs/development/guide.md#单独消费源码入口)，动态取值还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
-只在 `settings-requests` 下链接执行器不能满足这个 peer 依赖。
+若直接[消费源码](../../docs/development/guide.md#单独消费源码入口)，执行全局动作需要 Settings 的可选依赖 `@just-run/local` 和 `@just-run/execution`。还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
 
 ### 按字段读取与覆盖
 
-只检查声明时，调用 `validateSettingsDeclaration(declaration)`。先将外置 Schema 读成对象。声明无效时抛错，校验过程不读取用户配置。
+只检查声明时，从 `@just-run/settings/schema` 导入并调用 `validateSettingsDeclaration(declaration)`。先将外置 Schema 读成对象。声明无效时抛错。
 
 `createSettings` 接收同样的声明对象。第二个参数指定读取环境：`cwd` 选目录层，`home` 选用户主目录，`profile` 选[命名配置](README.md#选择设置层和命名配置)。
 
@@ -175,11 +176,30 @@ export default async function image() {
 显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。
 字段须允许 `explicit` 来源。上例的 `python` 只允许全局层、用户层和环境变量，显式传入会报错。
 
-有待取请求时，`inspect()` 列出来源，`resolveSync()` 报错。要[运行 JR 计算默认值](requests.md)，从 `@just-run/settings-requests` 导入 `createSettings` 再调用 `resolve()`。
-
-基础包未接入执行端时，`resolve()` 遇到待取请求也会报错，不会改用低层值。若所选字段无需请求（例如已被显式参数覆盖），两种入口都能直接返回结果。
+有待取请求时，`inspect()` 列出来源，`resolveSync()` 报错。主入口的 `resolve()` 只执行可能影响结果的请求。缺少执行端或取值失败时不会改用低层值。
 
 要让设置选择稍后调用的动作，见[绑定回调](providers.md#绑定稍后调用的动作)。
 
 管理共用设置时，用同一模块的 `createSharedSettings([options.settings], context)` 创建 `shared`。
 它接收声明数组，`context` 不含 `profile`。管理接口相同，如 `await shared.unset("user", "python")`。
+
+### 不用 JR 动作取值
+
+`/layers` 不读取 `.jr/`，也不识别内联动作。文件中的对象只按普通字段校验，例如字符串字段里的 `{$findPython: {}}` 会报类型错误。
+
+可把普通函数按字段名作为第三个参数传入。函数不接收其他字段，返回该字段的值或 Promise。例如在隔离的空设置目录中运行：
+
+```js
+import { createSettings } from "@just-run/settings/layers";
+
+const settings = createSettings({
+  id: "@demo/image",
+  fields: { quality: { type: "integer", maximum: 100 } },
+}, {}, { quality: async () => 85 });
+
+console.log((await settings.resolve("quality", { quality: 0 })).values); // 0，不调用函数
+console.log((await settings.resolve("quality")).values); // 85，来源为 default
+```
+
+只有所需字段完全缺值时才调用，包括声明中也没有 `default`。每次需要时重新调用，结果仍须通过声明校验。不能为凭据字段注册函数。
+`inspect()` 和不指定层的 `check()` 在 `defaults` 中列出待取字段名，不调用函数。此时 `check()` 返回 `ok: false`，`resolveSync()` 报错。

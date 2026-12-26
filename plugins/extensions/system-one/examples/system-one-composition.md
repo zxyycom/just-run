@@ -79,11 +79,13 @@ global-jr preview --in . (Join-Path $so examples/compare-models.yaml)
 
 ## 同一进程连续检查
 
-在消费项目中直接安装 `@just-run/runtime`，将 [runtime.mjs](runtime.mjs) 放在该项目根目录，运行 `node runtime.mjs jr.yaml`。示例只打开一次受信项目，连续调用两次 `system-one.check`，每行输出一份检查结果，最后关闭项目。
+只有请求数据时，直接[导入 inspect](../README.md#在-node-中离线检查)。需要按项目绑定调用 `system-one.check` 时，在消费项目中安装 `@just-run/runtime`。
+
+将 [runtime.mjs](runtime.mjs) 放在该项目根目录，运行 `node runtime.mjs jr.yaml`。示例只打开一次受信项目，连续调用两次 `system-one.check`，每行输出一份检查结果，最后关闭项目。
 
 ## 从源码打包和试跑完整示例
 
-本节在受信的 JR 源码仓中操作，另需 Bun。review 示例直接绑定 Magpie，但下面的步骤无需启动它。安装 System One 插件包不需要仓库开发工具或 Magpie。
+在受信的 JR 源码仓中操作，另需 Bun。制包时用 TypeScript 7 为 `/inspect` 生成类型声明。review 示例绑定了 Magpie，但无需启动它。安装插件包不需要仓库开发工具或 Magpie。
 
 1. 在仓库根目录运行 `bun run setup:dev` 恢复开发工具，再运行 `bun run setup:plugin extensions/system-one`。
 

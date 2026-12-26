@@ -26,13 +26,13 @@
 
 - **来源与冲突**：根项目和只导出动作的直接依赖也能查到；同一声明的多个挂载只列一次。按稳定 ID 和挂载名分别点查。不同来源共用 ID 时，按别名写入也应失败且不创建配置。
 - **声明与解析**：单层合法但合并结果缺必填项时，完整检查应失败。凭据只接受引用，拒绝明文且不回显输入。查询不运行插件、不取凭据，也不打开无关 Schema。
-- **按需生成**：[请求预检](../../tests/projects/settings-requests.test.ts)对照管理命令的待取、有效、无效三种结果和模块加载记录。[按需读取](../../tests/projects/settings-demand.test.ts)用实际调用次数与最终值区分整值覆盖、对象合并和关联字段校验。
+- **按需生成**：[命令预检](../../tests/projects/settings-cli.test.ts)在没有全局绑定时也能列出待取字段，拒绝把同一表达式写进目录层。[文件请求](../../tests/projects/settings-requests.test.ts)对照待取、有效、无效三种结果和模块加载记录。[按需读取](../../tests/projects/settings-demand.test.ts)用实际调用次数与最终值区分整值覆盖、对象合并和关联字段校验。
 - **并发与复用**：暂停第一次计算，第二次应能独立返回。再读时，`first` 复用同一版本最先成功的值，`each` 重新执行。改写请求后，旧计算仍返回给原调用方。
 - **授权与执行**：[提供方](../../tests/projects/settings-providers.test.ts)和[默认回调](../../tests/projects/settings-callbacks.test.ts)分别核对未授权时零调用、取消和诊断脱敏。回调还要区分目标加载、实参校验、动作执行和结果校验。
 
 另跑 [`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts) 验证随版 Node 包：
 
-1. 从隔离目录按包名导入，检查版本、依赖和 TypeScript 声明。让两份独立的包交替运行设置请求，第 65 层应在进入动作前被拒绝。
+1. 从隔离目录导入 `@just-run/settings`、`/layers` 和 `/schema`，检查版本、依赖和 TypeScript 声明。让同一制品的两份独立副本交替运行设置请求，第 65 层应在进入动作前被拒绝。
 2. 从包构建独立命令，移开作者目录后，对照命令与 Node 直接读取的用户值、来源和全局请求结果。
 
 复验完整制品时，用隔离的用户目录、`JR_HOME` 和工作目录，在源码目录外按[示例](../../plugins/settings/development.md#声明插件设置)创建合成插件：

@@ -30,7 +30,7 @@ function expand(fields: Fields, secrets: Set<string>, shared: Set<string>): Fiel
   }));
 }
 
-function allowsObject(rule: Json) {
+export function allowsObject(rule: Json) {
   if (!object(rule)) return rule === true;
   if (rule.const !== undefined && !object(rule.const)) return false;
   if (Array.isArray(rule.enum) && !rule.enum.some(object)) return false;

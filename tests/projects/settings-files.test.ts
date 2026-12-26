@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { validator } from "../../plugins/schema/schema.ts";
 import { createSettings, createSharedSettings } from "../../plugins/settings/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -23,6 +24,81 @@ function safeError(reason: RegExp) {
     return true;
   };
 }
+
+test("受信文件的 Schema 和写入预检识别单动作，不启动动作或改变普通对象含义", async t => {
+  const { file, home, path, put } = await projectWorkspace(t);
+  const declaration = { ...image, fields: {
+    ...image.fields, options: { type: "object" }, automatic: {}, mixed: { type: ["string", "object"] },
+    choice: { anyOf: [{ type: "string" }, { type: "object" }] }, nested: { type: "array" },
+    closed: { type: "object", additionalProperties: false },
+  } };
+  const settings = createSettings(declaration, { home, cwd: path, jrHome: file("global"), env: {} });
+  const expression = { $pick: {} };
+  const data = { options: expression, mixed: expression, automatic: expression, choice: expression, nested: [expression] };
+  const schema = settings.schema("user");
+  const valid = validator(schema, "file", { warnings: false })!;
+  assert(valid({ quality: expression, format: expression, ...data }));
+  assert(valid({ quality: 100 }));
+  assert(!valid({ quality: 101 }));
+  assert(!valid({ credentials: expression }));
+  assert(!validator(settings.schema("directory"), "directory", { warnings: false })!({ quality: expression }));
+  const { file: yaml, schemaFile } = await settings.init("user");
+  assert.deepEqual(JSON.parse(await readFile(schemaFile, "utf8")), schema);
+  assert.match(await readFile(yaml, "utf8"), /图片质量.*100/);
+  await writeFile(yaml, JSON.stringify(data));
+  await assert.rejects(settings.set("user", "closed", JSON.stringify(expression)), /closed/);
+  await put(".jr-settings/@fixture/image/settings.yaml", { options: { child: expression } });
+  assert.deepEqual((await settings.resolve()).values,
+    { ...data, quality: 80, options: { ...expression, child: expression } });
+  for (const quality of [{ $pick: {}, other: 1 }, { $ref: "#" }, { $merge: [] }, { $$bad: {} }, { $: {} }]) {
+    assert(!valid({ quality }));
+    await assert.rejects(settings.set("user", "quality", JSON.stringify(quality)), /quality/);
+  }
+  await assert.rejects(settings.set("user", "quality", '{"$pick":1,"$pick":2}'), /quality/);
+  await settings.set("user", "format", JSON.stringify(expression));
+  await settings.set("user", "quality", JSON.stringify(expression));
+  await settings.unset("user", "quality");
+  const requests = [{ file: yaml, provides: ["format"], load: "first" }];
+  assert.deepEqual(await settings.check("user"), { ok: false, scope: "user", file: yaml, requests });
+  assert.deepEqual(await settings.check(), { ok: false, requests });
+  assert.throws(settings.resolveSync, /异步/);
+  assert.equal(settings.inspect().values.format, undefined);
+  assert.equal((await settings.resolve("format", { format: "png" })).values.format, "png");
+});
+
+test("目录、环境、显式输入、凭据和越权字段不能启动动作；相对根不能提供动态值", async t => {
+  const { file, home, path, put } = await projectWorkspace(t);
+  const context = { home, cwd: path, jrHome: file("global"), env: {} };
+  const input = { quality: { $pick: {} } };
+  const declaration = {
+    id: "image", fields: { quality: 80, private: 1 }, sources: { private: ["global", "directory"] }, env: { quality: "Q" },
+  };
+  const settings = createSettings(declaration, context);
+  await put("global/jr.yaml", "exports: {actions: {pick: ./pick.mjs}}");
+  const loaded = file("loaded");
+  await put("global/pick.mjs", `import { writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(loaded)}, "");
+    export default () => 1;`);
+  await assert.rejects(settings.resolve("quality", input), /explicit.*quality/);
+  await assert.rejects(createSettings(declaration, { ...context, env: { Q: JSON.stringify(input.quality) } }).resolve(), /env.*quality/);
+  const directory = await put(".jr-settings/image/settings.yaml", input);
+  await assert.rejects(settings.resolve(), /directory.*quality/);
+  await writeFile(directory, "{}");
+  const user = await put("home/.config/jr/settings/image/settings.yaml", { ...input, private: input.quality });
+  await assert.rejects(settings.resolve(), /private.*不允许/);
+  await writeFile(user, JSON.stringify({ ...input, credentials: input.quality }));
+  await assert.rejects(createSettings({ ...image, id: "image" }, context).resolve(), /credentials/);
+  await writeFile(user, JSON.stringify(input));
+  assert.throws(() => createSettings(declaration, { ...context, home: "home" }).inspect(), /user.*绝对/);
+  await assert.rejects(createSettings(declaration, { ...context, jrHome: "global" }).resolve(), /JR_HOME.*绝对/);
+  await settings.set("directory", "quality", "72");
+  assert.deepEqual(settings.resolveSync(), { values: { quality: 72, private: 1 }, sources: { quality: "directory", private: "default" } });
+  assert.equal((await settings.resolve()).values.quality, 72);
+  await assert.rejects(readFile(loaded), { code: "ENOENT" });
+  await settings.unset("directory", "quality");
+  assert.equal((await settings.resolve()).values.quality, 1);
+  assert.equal(await readFile(loaded, "utf8"), "");
+});
 
 test("只读不落盘；初始化仅提示本层字段，编辑器副本不参与运行时校验", async t => {
   const { file } = await projectWorkspace(t);
@@ -241,12 +317,12 @@ test("模拟编辑器：取消、失败、校验失败、冲突均不覆盖；�
   });
   process.env.VISUAL = "editor --flag";
   await assert.rejects(settings.edit("directory"), /VISUAL/);
-  async function edit(body: string) {
+  async function edit(body: string, scope: "directory" | "user" = "directory") {
     const script = await put("fake editor.mjs", "#!/usr/bin/env node\nimport {writeFileSync as write} from 'node:fs';\n" +
       "const draft = process.argv[2];\n" + body);
     await chmod(script, 0o700);
     process.env.VISUAL = script;
-    return settings.edit("directory");
+    return settings.edit(scope);
   }
   assert.equal((await edit("")).changed, false);
   assert.equal(await readFile(file, "utf8"), original);
@@ -264,6 +340,10 @@ test("模拟编辑器：取消、失败、校验失败、冲突均不覆盖；�
   assert.equal((await edit("write(draft, 'quality: 82\\n')")).changed, true);
   assert.equal(settings.resolveSync().values.quality, 82);
   assert.deepEqual(await readdir(dirname(file)), ["settings.yaml"]);
+  assert.equal((await edit("write(draft, 'quality: {$pick: {}}')", "user")).changed, true);
+  assert.equal((await settings.check("user")).ok, false);
+  await assert.rejects(edit("write(draft, 'quality: {$pick: {}, extra: 1}')", "user"), /quality/);
+  assert.equal((await settings.check("user")).ok, false);
 });
 
 test("编辑共用文件可修改已声明字段，但不能增删改其他插件的字段", { skip: process.platform === "win32" }, async t => {

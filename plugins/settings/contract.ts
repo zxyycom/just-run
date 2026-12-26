@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { asJson, digest } from "@just-run/contracts/json";
 import { child, isStringArray, object, pointerParts, text, type Json } from "@just-run/contracts";
 import { isDeviceName } from "@just-run/paths";
-import { settingsSchema } from "./schema.ts";
+import { allowsObject, settingsSchema } from "./schema.ts";
 
 const trusted = ["global", "user"] as const;
 export const scopes = Object.freeze([...trusted, "directory"] as const);
@@ -165,16 +165,16 @@ export function compileSettings(declaration: unknown) {
     validate(scope, record(input, scope));
   }
 
-  // 先选层再访问路径。YAML 入口已经检查 JSON 数据；set 只需对改后的整层做一次校验。
-  function fileLayer(scope: Scope) {
-    checkScope(scope);
-    function check(file: string, values: Values, change?: { field: string; text: string }) {
-      const at = file + "：" + scope;
-      if (!change) return validate(scope, values, at);
-      const { field, text } = change;
-      return validate(scope, record({ ...values, [field]: decode(field, text) }, at), at);
-    }
-    return { check, permits: (name: string) => allowed(name, scope) === true };
+  function update(scope: Scope, values: Values, field: string, text: string, at: string, expression?: Json) {
+    const value = expression ?? decode(field, text);
+    if (!allowed(field, scope)) throw new Error(child(at, field) + "：不允许从此来源设置");
+    return record({ ...values, [field]: value }, at);
+  }
+
+  function defaultValues(input: unknown) {
+    const values = record(input, "default");
+    check(values, "default");
+    return values;
   }
 
   function prepare(layers: Partial<Record<Scope, Values>>, env: Record<string, string | undefined> = {}, explicit: Values = {},
@@ -229,9 +229,10 @@ export function compileSettings(declaration: unknown) {
   return { id, fields: fields.map(([name]) => name), coupled,
     isSecret: (name: string) => secrets.has(name),
     permits: (name: string, scope: Scope) => allowed(name, scope) === true,
-    validateDynamic: validate,
+    excludesObject: (name: string) => object(properties[name]) && !allowsObject(properties[name]),
+    validate,
     isShared: (name: string) => shared.has(name), fileSchema, hasFields, requiresAbsoluteRoot,
-    checkLayer, fileLayer, parseValue, prepare, finish, resolve,
+    checkScope, checkLayer, update, defaultValues, parseValue, prepare, finish, resolve,
     // 内部合成声明所需的完整字段投影和权限。
     sharedFields: projected,
     sharedSources: (field: string) => allSources.filter(source => allowed(field, source)) };

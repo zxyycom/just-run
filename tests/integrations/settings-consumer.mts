@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { SettingsProviders } from "@just-run/settings-requests";
+import type { SettingsProviders } from "@just-run/settings";
 
 // 在首次导入前跟踪包内引用，防止绝对路径回到仍存在的作者目录。
-const roots = ["@just-run/settings-requests", "@just-run/settings-copy"].map(name => {
+const roots = ["@just-run/settings", "@just-run/settings-copy"].map(name => {
   const root = new URL("./node_modules/" + name + "/", import.meta.url);
   assert.ok(import.meta.resolve(name).startsWith(root.href));
   return root;
@@ -27,14 +27,17 @@ registerHooks({
   },
 });
 
-const { createProviderReader, bindSettingsCallback, createSettings, validateSettingsDeclaration } = await import("@just-run/settings-requests");
+const { validateSettingsDeclaration } = await import("@just-run/settings/schema");
+const layers = await import("@just-run/settings/layers");
+assert.deepEqual(layers.createSettings({ id: "static", fields: { quality: 75 } }).resolveSync().values, { quality: 75 });
+const { createProviderReader, bindSettingsCallback, createSettings } = await import("@just-run/settings");
 const quality = (value: unknown) => ({ id: "fixture", fields: { quality: { type: "integer", default: value } } });
 validateSettingsDeclaration(quality(80));
 assert.throws(() => validateSettingsDeclaration(quality("80")), /default\/quality/);
 const providers: SettingsProviders = {};
 createProviderReader({ providers });
 const { default: readSettings } = await import("./settings-command.mts");
-assert.deepEqual(await readSettings(), { quality: 67, source: "user", format: "webp" });
+assert.deepEqual(await readSettings(), { quality: 67, source: "user", format: "webp", width: 64 });
 const callback = bindSettingsCallback({ plugin: "fixture", field: "transform", from: "calculate" });
 assert.equal(callback.name, "double");
 assert.equal(await callback.call(21), 42);

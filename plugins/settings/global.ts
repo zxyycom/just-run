@@ -5,7 +5,8 @@ import { executeBatch, InvalidActionResult } from "@just-run/execution";
 import { object, type Json } from "@just-run/contracts";
 import { readRoutes, createLoader, prepareLocalRequest } from "@just-run/local/requests";
 import { validator } from "@just-run/schema";
-import type { CallSettingsAction, RunSettingsRequest } from "@just-run/settings";
+import type { CallSettingsAction } from "./callbacks.ts";
+import type { RunSettingsRequest } from "./requests.ts";
 
 // 来源固定在受信入口选定的全局项目，不能按请求所在目录重新发现。
 function requireLocal(routes: Json | undefined, names: Iterable<string>) {

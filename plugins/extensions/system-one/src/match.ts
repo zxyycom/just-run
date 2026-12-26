@@ -23,13 +23,13 @@ function candidate(request: ReturnType<typeof readMatch>, route: Route, task: Re
   };
 }
 
-export function match(data: unknown) {
+export async function match(data: unknown) {
   const request = readMatch(data);
   const task = prepareTask(request);
   const { format, context, native } = request.filter ?? {};
   const matches: ReturnType<typeof candidate>[] = [];
   const excluded: (Route & { reason: string })[] = [];
-  for (const route of matchingRoutes({ format, context })) {
+  for await (const route of matchingRoutes({ format, context })) {
     try {
       const row = candidate(request, route, task);
       if (native === undefined || row.native === native) matches.push(row);

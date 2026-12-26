@@ -84,7 +84,9 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 global-jr settings init object --scope user
 ```
 
-要用独立配置，初始化、检查和调用时都加 `--profile work`。命名配置不继承未命名配置。省略时使用未命名配置，`default` 是其保留授权名。把所有显式字段（包括路径、限额、时长和凭据引用）填在同一个 `global` 或 `user` 层；目录层不参与，缺失或无效的配置会报错。
+要用独立配置，初始化、检查和调用时都加 `--profile work`。命名配置不继承未命名配置。省略时使用未命名配置，`default` 是其保留授权名。
+
+把所有显式字段（包括路径、限额、时长和凭据引用）直接填在同一个 `global` 或 `user` 层；目录层不参与。内联动作或 `settings.jr` 请求可能执行本地代码，但其结果不能与静态凭据引用拼成一个存储目标。
 
 例如在受信用户层填写（账户、路径均为示例）：
 

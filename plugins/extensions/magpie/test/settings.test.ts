@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createSettings } from "@just-run/settings-requests";
+import { createSettings } from "@just-run/settings";
 import declaration from "../options.json" with { type: "json" };
+import { models, status } from "../src/gateway.ts";
 import { magpiePaths } from "../src/settings.ts";
-import { workspace } from "./offline.ts";
+import { gateway, workspace } from "./offline.ts";
 
 test("路径设置仅采纳受信层和原环境变量，Node 与声明使用同一解析", async t => {
   const { dir, home } = await workspace(t);
@@ -57,6 +58,30 @@ test("环境变量给足路径时跳过全局动作，缺少缓存路径时才�
   await writeFile(join(jrHome, "paths.mjs"), `export default () => (${JSON.stringify({ cacheDir })});`);
   delete process.env.JR_MAGPIE_CACHE_DIR;
   assert.deepEqual(await magpiePaths(), { gateway: join(dir, "gateway.json"), cacheDir });
+});
+
+test("查询服务和模型不执行缓存目录的内联动作，读取路由配置时才需要它", async t => {
+  const { dir } = await gateway(t, [], () => { throw Error("不应发送"); });
+  const root = join(dir, "jr-home");
+  const settings = join(root, "settings/@just-run/magpie");
+  await mkdir(settings, { recursive: true });
+  const log = join(root, "calls");
+  await writeFile(log, "");
+  await writeFile(join(root, "jr.yaml"), "exports: {actions: {cache: ./cache.mjs}}\n");
+  await writeFile(join(root, "cache.mjs"), `
+    import { appendFile } from "node:fs/promises";
+    export default async () => {
+      await appendFile(new URL("./calls", import.meta.url), "cache");
+      return ${JSON.stringify(dir)};
+    };
+  `);
+  await writeFile(join(settings, "settings.yaml"), "cacheDir: {$cache: {}}\n");
+  delete process.env.JR_MAGPIE_CACHE_DIR;
+  assert.equal((await status()).name, "magpie");
+  assert.equal((await models()).models[0].id, "sample/model");
+  assert.equal(await readFile(log, "utf8"), "");
+  assert.equal((await magpiePaths()).cacheDir, dir);
+  assert.equal(await readFile(log, "utf8"), "cache");
 });
 
 test("路径设置拒绝相对路径与 Windows 非本机绝对路径", async t => {

@@ -6,7 +6,9 @@
     "node": ">=24.18"
   },
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./layers": "./layers.ts",
+    "./schema": "./declaration.ts"
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts",
@@ -15,5 +17,9 @@
     "@just-run/schema": "link:../schema",
     "ajv": "8.20.0",
     "yaml": "2.8.2"
+  },
+  "optionalDependencies": {
+    "@just-run/execution": "link:../execution",
+    "@just-run/local": "link:../local"
   }
 }

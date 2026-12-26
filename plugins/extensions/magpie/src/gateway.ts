@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { magpiePaths } from "./settings.ts";
+import { gatewayPath } from "./settings.ts";
 import * as v from "valibot";
 
 const listener = v.object({
@@ -34,7 +34,7 @@ export function checkActive(signal: AbortSignal, stage: string) {
 
 export async function readGateway(signal: AbortSignal): Promise<Gateway> {
   checkActive(signal, "读取实例");
-  const { gateway: file } = await magpiePaths();
+  const file = await gatewayPath();
   checkActive(signal, "读取实例");
   let raw: unknown;
   try {

@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import { refusal } from "./answers.ts";
-import type { Family } from "./models.ts";
+import type { Family } from "./capabilities.ts";
 import { RouteMismatch } from "./request.ts";
 import { finiteNumber, probability } from "./schema.ts";
 

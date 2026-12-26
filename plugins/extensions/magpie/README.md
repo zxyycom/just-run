@@ -74,6 +74,8 @@ JR 动作和 Node 入口使用同一份 Settings 声明。两个路径从受信�
 
 全局接入插件后，用 `global-jr settings init magpie --scope user` 创建设置模板，再用 `global-jr settings explain magpie` 核对有效值及来源；只在项目内接入时，两条命令都加 `--in .`。
 
+受信设置可用全局动作按需取值。例如 `cacheDir: {$cachePath: {}}` 要求动作返回绝对路径。已设缓存环境变量或只查 `status`、`models` 时，不调用该动作。
+
 - `gateway` / `JR_MAGPIE_GATEWAY`：默认读取 `~/.config/magpie/gateway.json` 中的端口和实例标识。连接地址固定为 `127.0.0.1`。
 - `cacheDir` / `JR_MAGPIE_CACHE_DIR`：默认使用 `~/.cache/jr-magpie`。指定当前用户目录下的私有子目录；隔离测试可用系统临时目录下的专属子目录。`magpie.json` 含路由标识，仅供本机使用。
 

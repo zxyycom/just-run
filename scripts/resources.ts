@@ -160,8 +160,7 @@ export async function prepare({ version }: { version: string }) {
     ...await serviceManifests(),
     "plugins/settings/index.mjs": await standalone(settingsEntry),
     ...await settingsPackage(version),
-    ...await settingsPackage(version, "settings-requests"),
-    "packages/bundled.json": { content: JSON.stringify(["settings", "settings-requests"]) + "\n" },
+    "packages/bundled.json": { content: JSON.stringify(["settings"]) + "\n" },
     // 只把脚本路径交给构建器，不在准备资源时执行安装或启动代码。
     "install.mjs": await standalone(posix.join("plugins/delivery", delivery.exports["./install"])),
     "app-start.mjs": await standalone(posix.join("plugins/delivery", delivery.exports["./start"])),

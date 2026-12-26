@@ -1,2 +1,2 @@
 overrides:
-  "@just-run/settings-requests": link:../../settings-requests
+  "@just-run/settings": link:../../settings

@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Ajv } from "ajv";
 import * as v from "valibot";
-import execute, { inspect, prepare, type DecisionRequest } from "../src/action.ts";
+import { inspect } from "@just-run/system-one/inspect";
+import execute, { type DecisionRequest } from "../src/action.ts";
+import { prepare } from "../src/plan.ts";
 import { example, examples, questionSchema, resultSchema } from "../src/discovery.ts";
 import { workspace } from "./offline.ts";
 

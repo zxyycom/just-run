@@ -2,13 +2,31 @@
 
 值已确定时直接[填写普通设置](README.md#从模板开始)。
 
-要让策略动作按需生成字段，在全局层或用户层放置一份请求，由插件从 [`@just-run/settings-requests`](development.md#从-node-调用) 导入 `createSettings`。结果在该文件层参与合并，可能覆盖声明的默认值，也可能被更高层的值替换。
+要按需计算默认值，插件从 [`@just-run/settings`](development.md#从-node-调用) 导入 `createSettings`，用 `await settings.resolve(字段名)` 取值。用户在全局层或用户层选择一种写法：
+
+- 计算单个字段，在[字段内填写动作](#为单个字段填写动作)，动作直接返回该字段的值。
+- 一次生成多个字段、返回对象字段或每次都要重新取值，用[单独的请求文件](#放置和执行规则)，动作返回一份设置对象。
 
 **只使用受信的设置目录和全局项目**：`resolve()` 可能执行本机代码。请求直接使用全局项目的动作，不经过[提供方授权表](providers.md)。管理命令只做[预检](README.md#结果不完整时)，不能验证动作是否能运行。
 
+## 为单个字段填写动作
+
+例如，插件把 `python` 声明为字符串，把 `quality` 声明为整数。全局项目公开了返回解释器路径的 `findPython` 和把输入翻倍的 `double` 时，可在用户层 `settings.yaml` 写：
+
+```yaml
+python: {$findPython: {}}
+quality: {$double: 42}
+```
+
+读取 `quality` 时只调用 `double`，结果须为整数 `84`，不能是 `{quality: 84}`。本次已显式指定质量时不调用它。读取 `python` 才查解释器。两者各自按 [`first`](#何时重新取值) 复用。
+
+- 只识别顶层字段值中恰有一个 `$动作名` 键的对象。字段须允许该来源，不能是凭据，且字段声明须明确排除普通对象，例如指定了 `type: string` 或只列出标量的 `enum`。文件 Schema 中的 `anyOf` 会列出普通值和单动作两种写法。
+- 若字段允许对象或未明确排除对象，`{$double: 42}` 仍按数据校验，不会因校验失败改为执行。嵌套数据、数组元素、目录层、环境变量和显式参数都不会启动动作。`$ref`、`$merge` 不能用作动作名。
+- 内联字段优先于同层 `.jr/` 文件对该字段的输出。内联动作失败或结果不合声明时报错，不回退。同层文件仍可为其他字段执行。
+
 ## 让图片插件按需读取策略
 
-在已[安装 `@just-run/settings-requests`](development.md#改用-node-包交付) 的临时项目中运行脚本。另建一个空目录作为脚本的 `home`，下面的清单、动作和请求路径都相对于这个隔离用户目录，按需创建父目录。
+在已[安装 `@just-run/settings`](development.md#改用-node-包交付) 的临时项目中运行脚本。另建一个空目录作为脚本的 `home`，下面的清单、动作和请求路径都相对于这个隔离用户目录，按需创建父目录。
 
 脚本显式选择 `<home>/jr/` 为全局项目，不修改当前用户的全局清单。
 
@@ -18,6 +36,7 @@
 exports:
   actions:
     defaults: ./policy.mjs
+    double: ./policy.mjs#double
 ```
 
 在隔离用户目录的 `jr/policy.mjs` 中写入：
@@ -27,6 +46,7 @@ export default () => {
   console.log("policy called");
   return { quality: 85, format: "webp" };
 };
+export const double = n => n * 2;
 ```
 
 在隔离用户目录创建 `.config/jr/settings/@demo/image/settings.jr/policy.yaml`：
@@ -43,7 +63,7 @@ run:
 
 ```js
 import { join } from "node:path";
-import { createSettings } from "@just-run/settings-requests";
+import { createSettings } from "@just-run/settings";
 
 const home = process.argv[2];
 if (!home) throw Error("请传入隔离用户目录");
@@ -62,26 +82,22 @@ console.log(JSON.stringify(await settings.resolve("quality"))); // 85，sources.
 
 第一次 `resolve` 只要质量，显式参数已经给足。第二次 `resolve` 执行一次动作，返回本次显式指定的质量 75 和动作给出的格式 `webp`。第三次读取复用动作的原始结果，因此质量是 85。
 
-`inspect` 只列出可能影响结果的请求，即使已有可复用的结果也会列出。
+`inspect` 只列出可能影响结果的请求，即使已有可复用的结果也会列出。每项包含 `file`、`provides` 和 `load`。实际取值后，动作提供的字段在 `sources` 中标出文件路径：内联时是设置文件，单独请求时是请求文件。
 
 解析失败时检查脚本指定的 `jrHome/jr.yaml`，确认导出了 `defaults`。当前工作目录下同名动作不能替代它。
 
 ## 放置和执行规则
 
-把[设置文件路径](README.md#选择设置层和命名配置)末尾的 `.yaml` 换成 `.jr/`，每份请求保存为目录下的一个 `.yaml` 文件。例如默认配置用 `settings.jr/`，命名配置用 `profiles/work.jr/`，共用字段用 `.shared.jr/`。
+两种写法都只在受信全局项目的 `<JR_HOME>/jr.yaml` 中解析动作，只允许本地单次调用。读取全局层请求时全局根须为绝对路径，读取用户层请求时用户主目录须为绝对路径。即使请求放在用户层，执行时也需要绝对路径的全局项目根。
 
-目录层只支持静态设置。每个请求文件须为普通 UTF-8 文件，最大 1 MiB。
-
-读取全局层请求时全局根须为绝对路径，读取用户层请求时用户主目录须为绝对路径。即使请求放在用户层，执行时也需要绝对路径的全局项目根。
+内联动作直接写在[设置文件](README.md#选择设置层和命名配置)里。要单独写请求，把设置路径末尾的 `.yaml` 换成 `.jr/`，例如默认配置用 `settings.jr/`，命名配置用 `profiles/work.jr/`，共用字段用 `.shared.jr/`。每份请求保存为该目录下的普通 UTF-8 `.yaml` 文件，最大 1 MiB：
 
 - **声明输出**：`provides` 必填，列出可能返回的顶层字段。同目录内每个字段只能由一份请求声明。字段类型和来源限制沿用插件声明。**不能生成凭据字段**，即使只想返回 `from` 引用也应[填写静态引用](README.md#找到插件和可填字段)。
-- **执行请求**：写一个 [`run`](../../docs/execution/requests.md#单次调用)，可附 `defs`。动作由受信入口指定的 `<JR_HOME>/jr.yaml` 解析，只能使用本地动作。
+- **执行请求**：写一个 [`run`](../../docs/execution/requests.md#单次调用)，可附 `defs`。
 - **检查结果**：根动作返回对象，可省略字段，不能返回未声明的字段。结果可以包含回调绑定名；[凭据与回调](providers.md)由受信端另行取用。
 - **合并结果**：同层普通文件优先于请求，缺省字段由低优先级来源补齐。高层已经替换整个值时跳过低层计算，对象仍要合并子字段。跨字段约束可能需要额外读取关联字段。
 
-本例若在隔离用户目录创建 `.config/jr/settings/@demo/image/settings.yaml` 并填入 `quality: 90`，最后一次读取会得到 `90`；第二次仍会为 `format` 执行动作。
-
-可在填值后重跑脚本验证，此时 `inspect("quality").requests` 也会变成 `[]`。要恢复初始输出，移走刚创建的 `settings.yaml` 并重跑。
+在上例的隔离用户目录创建 `.config/jr/settings/@demo/image/settings.yaml`，写入 `quality: {$double: 42}` 并重跑脚本。此时 `inspect("quality")` 只列出 `settings.yaml`。第二次仍为 `format` 执行文件请求；最后一次读取质量时执行 `double`，得到 `84`。若改填 `quality: 90`，则没有待取的质量请求，最后得到 `90`。
 
 ## 何时重新取值
 

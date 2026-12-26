@@ -11,6 +11,7 @@ system-one examples locate | system-one -
 - **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。实际发送前先[选择默认通道](#选择默认通道)。
 - **已全局接入的包**：用 `global-jr system-one`；需要短命令时另执行 `global-jr link system-one`。
 - **项目内复用**：用插件包[挂载命令树或组合动作](#在-jr-项目中复用)，按用法选择可选依赖。
+- **Node 离线检查**：直接[导入 inspect](#在-node-中离线检查)，不需要 JR 或 Settings。
 
 ## 选模型和协议
 
@@ -83,6 +84,32 @@ system-one check-media request.yaml
 - `strict: true`：检查和发送都要求已登记的型号与协议组合。
 - `details: true`：按题目 ID 返回 `questionPlan`，显示原生、候选单选或逐项判断的展开方式。候选定位的 `none` 计入候选数，逐项判断时只作排除条件。
 
+### 在 Node 中离线检查
+
+只用检查函数时，在消费项目中安装由 `global-jr pack` 生成的插件包，独立命令不提供这个模块。不需要 `jr.yaml`、设置文件或发送通道。
+
+例如在 `pnpm-workspace.yaml` 中省略两个可选包：
+
+```yaml
+ignoredOptionalDependencies: ["@just-run/settings", "@just-run/metrics"]
+```
+
+执行 `pnpm add ./system-one.tgz`。将以下内容保存为 `check.mjs`，运行 `node check.mjs`：
+
+```js
+import { inspect } from "@just-run/system-one/inspect";
+
+const result = inspect({
+  format: "vercel",
+  model: "google/gemini-decision-2",
+  input: "包裹已签收。",
+  questions: { arrived: { boolean: "包裹已送达吗？" } },
+});
+console.log(result.mode, result.questions[0]); // check arrived
+```
+
+`inspect` 同步检查已解析的请求对象，不解析文件或执行动作。无效输入会抛错。附件只检查声明，返回 `requestBytes: null`；要核对文件内容用 `check-media`。
+
 ### 检查附件与固定版本
 
 在 `input` 数组中写 `{file: parcel.png}`，将 `SYSTEM_ONE_MEDIA_ROOT` 设为素材目录的绝对路径。含附件时普通检查的 `requestBytes` 为 `null`。
@@ -129,7 +156,9 @@ via: send
 refresh: update
 ```
 
-也可让受信的设置请求返回绑定名。取值可能执行本地动作，发送与刷新则各自在需要时才调用获准的回调。
+也可用受信的全局动作选择绑定。例如全局项目的 `chooseChannel` 动作返回字符串 `send` 时，把上面的 `via: send` 换成 `via: {$chooseChannel: {}}`。返回值是授权表里的绑定名，不能直接指定发送动作。
+
+普通检查和模型列表不执行这两个字段的取值动作。`run` 在题目和附件检查通过后才选通道；只有显式 `models --refresh` 才选刷新动作。两者分别核对授权后调用。
 
 - **发送**：动作名会写入结果的 `via`，名称本身不能含空白或 `$`。动作接收[已编码请求](resources/schemas/transport.schema.json)，返回[含 answers 的响应](resources/schemas/transport-result.schema.json)。
 - **刷新**：动作接收 `{}`，结果放在 `models --refresh` 输出的 `refresh` 字段中。
@@ -162,7 +191,9 @@ refresh: update
 
 准备 pnpm 11.9.0 和 tar，在有 `jr.yaml` 和 `package.json` 的消费项目根目录运行 `global-jr add ./system-one.tgz --in .`。
 
-自行绑定发送动作，无需配置单次命令的 `via` 或 `refresh`。不用 SQLite 时，可在 `pnpm-workspace.yaml` 的 `ignoredOptionalDependencies` 中列入 `@just-run/metrics`。以 `system-one` 为依赖别名：
+保留随 JR 提供的 `@just-run/settings`。不用 SQLite 时，可在 `pnpm-workspace.yaml` 的 `ignoredOptionalDependencies` 中列入 `@just-run/metrics`。
+
+自行绑定发送动作，无需配置单次命令的 `via` 或 `refresh`。以 `system-one` 为依赖别名：
 
 - 在本项目运行命令用 `global-jr exec --in . --from system-one -- system-one models`。要给下游提供这棵命令树，再用 `system-one#cli/system-one` 挂载。
 - `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
@@ -187,6 +218,10 @@ refresh: update
 ## 受信本机设置
 
 命令和 JR 动作读取同一份 Settings 声明。环境变量（含空值）覆盖用户层，用户层覆盖全局层。素材、快照和统计路径由受信宿主选定，项目目录层无权覆盖。
+
+下列字段可以直接填字符串，也可以像[选择默认通道](#选择默认通道)那样写单个动作。只用受信的全局项目和设置文件：命中字段时会执行本地代码。同层字段优先于 `settings.jr/*.yaml` 中的整份请求；后者仍可一次提供多个字段。
+
+例如 `mediaRoot` 只在读取附件时取值，普通 `models` 列表不读取快照。统计停记或已指定 `onAttempt` 时，不为发送读取 `metricsDb`；显式查询 `metrics` 仍会读取统计库路径。
 
 | 字段 | 环境变量 | 用途 |
 | --- | --- | --- |

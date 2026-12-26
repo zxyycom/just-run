@@ -99,9 +99,10 @@ for (const path of ["README.md", "install.mjs", "packages/settings/index.mjs", "
   "plugins/events/actions.mjs", "plugins/time/time.mjs", "plugins/tool-actions.mjs"]) {
   assert(Object.hasOwn(artifacts, path), "发行源缺少 " + path);
 }
-for (const name of ["settings", "settings-requests"]) {
-  assert.partialDeepStrictEqual(await readDocument(join(release, "packages", name, "package.json")), { name: "@just-run/" + name, version });
-}
+assert.deepEqual(await readDocument(join(release, "packages/bundled.json")), ["settings"]);
+assert.partialDeepStrictEqual(await readDocument(join(release, "packages/settings/package.json")), {
+  name: "@just-run/settings", version,
+});
 const service = "plugins/just-run/service";
 for (const [path, name] of [["plugins/events", "jr-events"], ["plugins/time", "jr-time"], ["plugins/build", "jr-builder"],
   ["plugins/just-run/project", "jr-package"], [service, "jr-service"]]) {

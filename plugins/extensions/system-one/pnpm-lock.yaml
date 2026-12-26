@@ -6,7 +6,6 @@ settings:
 
 overrides:
   '@just-run/settings': link:../../settings
-  '@just-run/settings-requests': link:../../settings-requests
   '@just-run/magpie@0.1.2': link:../magpie/.local/system-one
   '@just-run/metrics@0.1.0': link:../metrics
 
@@ -14,12 +13,6 @@ importers:
 
   .:
     dependencies:
-      '@just-run/settings':
-        specifier: link:../../settings
-        version: link:../../settings
-      '@just-run/settings-requests':
-        specifier: link:../../settings-requests
-        version: link:../../settings-requests
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -33,6 +26,9 @@ importers:
       '@just-run/metrics':
         specifier: link:../metrics
         version: link:../metrics
+      '@just-run/settings':
+        specifier: link:../../settings
+        version: link:../../settings
 
   examples/review:
     dependencies:

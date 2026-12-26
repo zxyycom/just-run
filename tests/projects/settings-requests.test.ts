@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-import { createSettings } from "../../plugins/settings-requests/index.ts";
+import { createSettings } from "../../plugins/settings/index.ts";
 import { readRequests, requestReader } from "../../plugins/settings/requests.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 

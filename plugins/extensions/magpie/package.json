@@ -15,7 +15,7 @@
   "dependencies": {
     "ajv": "8.20.0",
     "valibot": "1.5.0",
-    "@just-run/settings-requests": "0.3.0"
+    "@just-run/settings": "0.3.0"
   },
   "files": [
     "jr.yaml",

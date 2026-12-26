@@ -8,8 +8,8 @@ import {
   type TextSpan,
   type TimeSpan,
 } from "./answers.ts";
-import { materials } from "./media.ts";
-import { validateCapabilities, type Family } from "./models.ts";
+import { materials } from "./materials.ts";
+import { validateCapabilities, type Family } from "./capabilities.ts";
 import { checkSchema, RouteMismatch } from "./request.ts";
 import { prepareValue, validateValue, type ValueQuestion } from "./values.ts";
 

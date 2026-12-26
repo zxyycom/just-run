@@ -29,7 +29,7 @@ const domains = {
   ],
   projects: [
     ...projectInputs, ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
-    "plugins/{settings,settings-requests}/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/{imports,load-evidence}.ts",
+    "plugins/settings/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/{imports,load-evidence}.ts",
     "requests/{docs,boundaries,measure-*}.yaml", "plugins/*/benchmarks/**",
     "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],
@@ -46,12 +46,12 @@ const domains = {
   ],
   distribution: [
     ...projectInputs, ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
-    "plugins/{settings,settings-requests,delivery,distribution}/**", "scripts/{resources,tool-actions,pack-library,pack-settings}.ts",
+    "plugins/{settings,delivery,distribution}/**", "scripts/{resources,tool-actions,pack-library,pack-settings}.ts",
     "plugins/client-{python,rust}/**", "tests/support/{client-packages,workspace}.ts",
   ],
   integrations: [
     ...projectInputs, ...installInputs, "plugins/inputs/**",
-    "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings,settings-requests}/**",
+    "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
     "plugins/build/{compile,composition,library,module-entries}.ts", "scripts/pack-{library,settings}.ts", "plugins/extensions/metrics/**",
   ],
 };

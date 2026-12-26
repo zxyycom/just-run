@@ -1,4 +1,8 @@
-# 用清单声明命令行
+# 用命令树解析参数
+
+要在没有 JR 或 Runtime 的环境中解析参数并直接调用函数，见[制作独立笔记命令](examples/command-tree/standalone.md)。
+
+## 用清单声明命令行
 
 在 `jr.yaml` 的 `exports.cli` 下写命令签名和调用目标，`jr` 就能解析参数、生成帮助并调用函数。这是内置能力，无需引入 `cli` 项目。
 

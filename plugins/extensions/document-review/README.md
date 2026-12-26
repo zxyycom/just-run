@@ -14,6 +14,20 @@ run:
     limits: {characters: 8000, lines: 200, section: 40, line: 120, paragraph: 160}
 ```
 
+## 从项目清单取得阅读入口
+
+已知入口时，直接传入上例的 `entries` 即可。若要按待审项目的 `jr.yaml` 定位入口，可在另一个项目中把 Declarations 绑定为 `query`，先单独查询：
+
+```yaml
+run:
+  $query.documentation:
+    files: [/work/manual/jr.yaml]
+```
+
+从返回数组中取 `status: available` 的 `entry` 组成 `review` 的 `entries`。注意两次调用的 `files` 不同：查询传清单路径，审阅传要检查的 Markdown 路径。
+
+只定位文档不必查询 `exports.cli`。命令签名写错时，CLI 会报错，仍可单独查询入口并审阅文档。若清单本身无法解析，入口查询也会失败。
+
 ## 读取结果
 
 `unreachable` 列出从任一入口都无法到达的文件绝对路径。两页互相引用，但都没有从入口接入时，两页都会列出。

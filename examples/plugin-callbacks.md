@@ -51,6 +51,8 @@ run: {$generate: {image: frame, upload: {$archive: {}}}}
 
 运行 `global-jr run archive.yaml`，`result` 变为 `"archive://frames/frame"`。同一份 `generate.mjs` 可以处理两条请求，使用方通过 `upload` 选择存储方式。
 
+上传动作也可以由另一个项目提供。要单独试用它内部的一个步骤，见[复用上传器的分片函数](#复用上传器的分片函数)。
+
 ## 从声明构建发行版
 
 构建需要 Bun 和提供 `typescript/unstable/sync` 的 TypeScript（本例使用 7.0.2）。使用独立版 JR 时，在作者项目中准备该开发依赖。使用方运行已生成的契约时无需 TypeScript。
@@ -110,3 +112,62 @@ run:
 2. 用原请求运行 `global-jr run --config examples/local.yaml pair.yaml`。`/media/0/via` 和 `/media/1/via` 分别收到 `start` 和 `end`。
 
    返回的 `result.media` 中两个 `value` 依次为 `offline://image-host-a/start` 和 `offline://image-host-a/end`。
+
+## 复用上传器的分片函数
+
+在空目录里按[手写回调](#手写回调)准备 `consumer/`，旁边新建 `storage/`。用素材名模拟分片，每片最多两个字符，不发送文件。
+
+`storage/parts.mjs`：
+
+```js
+export const split = name => name.match(/.{1,2}/gu) ?? [];
+
+export async function send({image, via}, ctx) {
+  const parts = await ctx.call(via, await ctx.get(image));
+  return "offline://" + parts.join("/");
+}
+```
+
+`storage/jr.yaml` 只公开 `upload`，把 `split` 和 `send` 留给内部组合使用：
+
+```yaml
+plugins:
+  split: ./parts.mjs#split
+  send:
+    module: ./parts.mjs#send
+    slots: [/image]
+    callbacks: {/via: {}}
+exports:
+  actions:
+    upload: ./upload.yaml
+```
+
+`storage/upload.yaml` 用 [`$input`](../docs/plugins/binding.md#项目入口) 取得调用方传来的素材名，指定 `split` 作为 `send` 的回调：
+
+```yaml
+run: {$send: {image: {$input: {}}, via: {$split: {}}}}
+```
+
+### 从使用方对照三种调用
+
+在 `consumer/jr.yaml` 的 `plugins` 下加上 `storage: ../storage/jr.yaml`，把下面的请求保存为 `consumer/parts.yaml`：
+
+```yaml
+run: {$generate: {image: frame, upload: {$storage.upload: {}}}}
+```
+
+以下命令都在 `consumer/` 运行。每一步都跑这三条命令，比较提供方的 `entries`、上传地址和分片结果：
+
+```sh
+global-jr project info storage --project .
+global-jr run parts.yaml
+global-jr run storage.split frame
+```
+
+1. **只用上传动作**。列表只有 `upload`。上传得到 `offline://fr/am/e`，但直接调用 `storage.split` 报未绑定。
+2. **自行绑定源码**。在 `consumer/jr.yaml` 的 `plugins` 下加上 `localSplit: ../storage/parts.mjs#split`。
+   另跑 `global-jr run localSplit frame`，`result` 是 `["fr","am","e"]`。上面三条命令的结果都不变。
+3. **通过提供方调用**。在 `storage/jr.yaml` 中把 `split` 一行从 `plugins` 移到 `exports.actions`，与 `upload` 对齐。
+   列表现在有 `upload` 和 `split`。上传地址不变，`storage.split` 返回和 `localSplit` 相同的分片。
+
+自行绑定需要能读取受信源码，路径变动时要自己跟进。[公开入口](../docs/projects/create.md#路径与可见性)让使用方不必知道模块路径；发行包不一定包含原来的源码文件。

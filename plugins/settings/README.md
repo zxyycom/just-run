@@ -4,7 +4,7 @@
 
 **第一次试用**：没有插件时，先[创建本地示例](development.md#声明插件设置)，看到 `list` 结果后回到本页。
 
-**开发插件**：见[声明字段和接入 Node](development.md)。声明不会自动把值传给业务入口。
+**开发插件**：固定值和批次文件里的值可直接传给处理函数，[无需 Settings](development.md#什么时候需要-settings)。要沿用用户偏好，入口须按声明[读取设置](development.md#从-node-调用)再传值。
 
 ## 找到插件和可填字段
 
@@ -136,9 +136,9 @@ global-jr settings explain image --project .
 
 例如，项目里有 Image Kit 和 Video Kit，分别挂为 `image` 和 `video`。先查看允许共用的字段，再设置两者共用的 Python。
 
-这一步会影响其他读取同一共用文件的插件。
+**本例从隔离的空设置开始**：按[示例项目](development.md#声明插件设置)隔离用户主目录和 `JR_HOME`，确保全局、用户和当前目录三层设置均为空，且未设置 `IMAGE_KIT_PYTHON` 和 `VIDEO_KIT_PYTHON`。
 
-请在隔离环境中用实际解释器路径替换示例路径，确认没有原值或环境变量覆盖再试：
+共用值会影响读取同一文件的其他插件。请把示例路径换成实际解释器路径：
 
 ```sh
 global-jr settings schema --shared --project .
@@ -150,9 +150,12 @@ global-jr settings unset image python --scope user --project .
 global-jr settings explain image --project .
 ```
 
-撤销前，`image` 的 `sources.python` 是 `user`，`video` 的是 `shared:user`。撤销后，两者都显示 `shared:user`。
+对照 `values.python` 和 `sources.python`：撤销前，`image` 用专属路径（`user`），`video` 用共用路径（`shared:user`）。撤销后，`image` 也回到共用路径（`shared:user`）。
 
 试完可用 `global-jr settings unset --shared python --scope user --project .` 清除本例新增的共用值。
+本例从空设置开始，此时 `explain` 不再列出 `python`，两个媒体插件各自选择平台默认解释器。
+
+`unset` 只撤销指定层的字段。若撤销后还剩全局共用值且没有其他覆盖，`explain` 会列出该值，来源为 `shared:global`。
 
 只有显式声明共用的字段才参与，图片质量仍归图片插件。
 

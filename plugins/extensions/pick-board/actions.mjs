@@ -1,6 +1,6 @@
 import { createSettings } from "@just-run/settings";
 import options from "./options.json" with { type: "json" };
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,8 +29,10 @@ function request(input) {
 
 // 回调表达式保留 JR 传入的对象身份；普通数据文件不可指定调用目标。
 async function withBoard({ board, options: supplied, ...input }, ctx) {
+  ctx?.signal?.throwIfAborted();
   if ("request" in input && typeof input.request !== "string") {
     const value = ctx?.get ? await ctx.get(input.request) : input.request;
+    ctx?.signal?.throwIfAborted();
     input.request = typeof value === "string" ? value : value?.request;
   }
   const { data: raw, base } = request(input);
@@ -168,21 +170,26 @@ function originals(groups) {
 }
 
 async function projectRegions(selected, pointSize, signal) {
-  if (!selected.length) return [];
   signal?.throwIfAborted();
+  if (!selected.length) return [];
   const { values } = await createSettings(options.settings).resolve("python");
   signal?.throwIfAborted();
   const python = values.python || (process.platform === "win32" ? "python" : "python3");
-  let output;
-  try {
-    output = execFileSync(python, ["-B", "-X", "utf8", fileURLToPath(new URL("./regions.py", import.meta.url))], {
-      input: JSON.stringify({ regions: selected, pointSize }), encoding: "utf8", stdio: "pipe",
-      windowsHide: true, maxBuffer: 16 * 1024 * 1024,
+  const args = ["-B", "-X", "utf8", fileURLToPath(new URL("./regions.py", import.meta.url))];
+  const body = JSON.stringify({ regions: selected, pointSize });
+  const output = await new Promise((resolve, reject) => {
+    const child = execFile(python, args, { signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (signal?.aborted) return reject(signal.reason);
+      if (!error) return resolve(stdout);
+      const reason = error.code === 3 ? stderr.trim().split("\n").at(-1) : error.code ?? error.signal;
+      reject(new Error("批注转原图坐标失败，请核对 Python、Pillow 与原图：" + reason));
     });
-  } catch (error) {
-    const reason = error.status === 3 ? error.stderr.trim().split("\n").at(-1) : error.code ?? "退出码 " + error.status;
-    throw new Error("批注转原图坐标失败，请核对 Python、Pillow 与原图：" + reason);
-  }
+    child.stdin.on("error", error => {
+      if (error.code !== "EPIPE") reject(error);
+    });
+    child.stdin.end(body);
+  });
+  signal?.throwIfAborted();
   let result;
   try {
     result = JSON.parse(output);
@@ -190,6 +197,19 @@ async function projectRegions(selected, pointSize, signal) {
     throw new Error("批注坐标转换未返回合法 JSON");
   }
   check(Array.isArray(result) && result.length === selected.length, "批注坐标转换返回的条数不符");
+  const pixels = (value, count) => Array.isArray(value) && value.length === count
+    && value.every(n => Number.isSafeInteger(n) && n >= 0);
+  for (const [i, { id, file, annotation }] of selected.entries()) {
+    const image = result[i];
+    check(image?.id === id && image.file === file, "批注坐标转换返回的原图不符：" + id);
+    if (annotation.type === "point") {
+      check(pixels(image.point, 2), "批注坐标转换返回的点无效：" + id);
+    }
+    if (annotation.type === "rect" || pointSize !== undefined) {
+      const { crop } = image;
+      check(pixels(crop, 4) && crop[0] < crop[2] && crop[1] < crop[3], "批注坐标转换返回的裁框无效：" + id);
+    }
+  }
   return result;
 }
 
@@ -204,12 +224,14 @@ async function render({ info, groups }, { callback, ctx, base, outDir: output, o
   try {
     return await ctx.call(callback, input);
   } catch (error) {
+    ctx?.signal?.throwIfAborted();
     throw new Error("拼板回调失败：" + error.message + "；保留映射，可用 board 重试：" + info.mapFile);
   }
 }
 
 export async function create(input, ctx) {
   const { data, base, callback, options } = await withBoard(input, ctx);
+  ctx?.signal?.throwIfAborted();
   const { outDir, ...spec } = data;
   if ("groups" in spec) fields(spec, ["title", "groups"], "创建");
   const initial = { title: text(spec.title ?? "评选", "title"), note: "", completedVersion: null, groups: {} };
@@ -217,6 +239,7 @@ export async function create(input, ctx) {
   if (spec.from && spec.title === undefined) initial.title = initial.groups.G01.title || initial.title;
   const batch = createMap(initial, base, outDir);
   const connection = await link(batch, ctx?.signal);
+  ctx?.signal?.throwIfAborted();
   const result = inspect(batch, callback ? {} : undefined);
   const board = callback ? await render(result, { callback, ctx, base, options }) :
     { status: "skipped", reason: "未指定拼板回调，网页可独立评选" };
@@ -269,6 +292,7 @@ export function read(input, ctx) {
 
 export async function board(input, ctx) {
   const { mapFile, data, base, callback, options } = existing(await withBoard(input, ctx), ["outDir", ...filters]);
+  ctx?.signal?.throwIfAborted();
   const result = inspect(load(mapFile, data), data);
   const board = await render(result, { callback, ctx, base, outDir: data.outDir, options });
   return { ...result.info, board };

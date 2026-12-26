@@ -21,8 +21,14 @@ async function start(port) {
   }
 }
 
-async function probe(origin) {
-  const result = await fetch(origin + "/health", { redirect: "error", signal: AbortSignal.timeout(3000) });
+function deadline(signal, ms) {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function probe(origin, signal) {
+  const result = await fetch(origin + "/health", { redirect: "error", signal: deadline(signal, 3000) });
+  if (!result.ok) await result.body?.cancel();
   check(result.ok && (await result.json()).service === "pick-board/1", "端口由其他程序占用");
 }
 
@@ -34,21 +40,24 @@ export async function link({ mapFile, doc }, signal) {
     signal?.throwIfAborted();
     origin = "http://127.0.0.1:" + port;
     try {
-      await probe(origin);
+      await probe(origin, signal);
     } catch (error) {
       if (error.cause?.code !== "ECONNREFUSED") throw error;
       signal?.throwIfAborted();
       await start(port);
-      await probe(origin);
+      signal?.throwIfAborted();
+      await probe(origin, signal);
     }
     signal?.throwIfAborted();
     const response = await fetch(origin + "/register", {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      method: "POST", redirect: "error", signal: deadline(signal, 5000),
       headers: { "Content-Type": "application/json", "X-Pick-Board": "1" },
       body: JSON.stringify({ mapFile, batchId: doc.batchId }),
     });
     const result = await response.json();
-    check(response.ok && /^[\w-]{22}$/.test(result.id), result.error || "注册失败");
+    signal?.throwIfAborted();
+    check(response.ok && typeof result?.id === "string" && /^[\w-]{22}$/.test(result.id)
+      && Number.isSafeInteger(result.pid) && result.pid > 0, result?.error || "注册失败");
     return { url: origin + "/b/" + result.id + "/", serverPid: result.pid };
   } catch (error) {
     signal?.throwIfAborted();

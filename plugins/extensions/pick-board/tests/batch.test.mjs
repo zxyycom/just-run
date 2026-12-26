@@ -8,7 +8,9 @@ import { serve } from "../server.mjs";
 import { displayQuery, imagesChanged } from "../web/viewer.js";
 
 const root = mkdtempSync(join(tmpdir(), "pick-board-"));
-const previous = process.env.PICK_BOARD_PORT;
+const isolated = { HOME: root, USERPROFILE: root, JR_HOME: join(root, "jr"),
+  PICK_BOARD_PORT: undefined, PICK_BOARD_PYTHON: undefined };
+const previous = {};
 let server;
 
 async function listen() {
@@ -21,12 +23,24 @@ async function close() {
   await new Promise(resolve => server.close(resolve));
 }
 
-test.before(listen);
+test.before(async () => {
+  for (const [key, value] of Object.entries(isolated)) {
+    previous[key] = process.env[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await listen();
+});
 test.after(async () => {
-  if (server?.listening) await close();
-  if (previous === undefined) delete process.env.PICK_BOARD_PORT;
-  else process.env.PICK_BOARD_PORT = previous;
-  rmSync(root, { recursive: true, force: true });
+  try {
+    if (server?.listening) await close();
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 async function get(url, path = "state") {

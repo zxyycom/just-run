@@ -64,7 +64,8 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
   let characters = 16 * 1024 * 1024;
   const resolving = new Set<string>();
 
-  function read(value: Json, source: string, site: Site | undefined, depth = 0, doc: Document = first): Part {
+  // 字段选择跟随同一层的引用与合并；进入字段值后恢复该位置的完整语法。
+  function read(value: Json, source: string, site: Site | undefined, field?: string, depth = 0, doc: Document = first): Part {
     if (source.startsWith("/defs/") && !source.includes("/", 6)) used.add(source);
     characters -= source.length + (typeof value === "string" ? value.length : 0);
     if (site !== undefined && object(value) && typeof value.$ref === "string") characters -= value.$ref.length;
@@ -89,7 +90,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       if (syntax.string && !next.file && target.source.startsWith("/defs/")) {
         used.add(target.source.split("/", 3).join("/"));
       }
-      const part = read(target.value, next.file ? key : target.source, site, depth + 1, next);
+      const part = read(target.value, next.file ? key : target.source, site, field, depth + 1, next);
       if (syntax.references && next.file && next.file !== doc.file) {
         (part.via ??= []).push({ file: next.file, levels: 0 });
       }
@@ -105,7 +106,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     if (site !== undefined && syntax.opaque?.(site)) site = undefined;
     const next = (key: string | number) => site === undefined ? undefined : syntax.descend(site, key);
     if (Array.isArray(value)) {
-      return { source, value: value.map((item, i) => read(item, child(source, i), next(i), depth + 1, doc)) };
+      return { source, value: value.map((item, i) => read(item, child(source, i), next(i), undefined, depth + 1, doc)) };
     }
     if (!object(value)) {
       const deferred = typeof value === "string" && site !== undefined && syntax.deferMerge?.(site);
@@ -118,7 +119,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       if ("$ref" in value) return follow(value.$ref);
       const items = value.$merge;
       if (!Array.isArray(items) || !items.length) throw new Error(source + "/$merge：必须是非空数组");
-      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, depth + 1, doc));
+      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, field, depth + 1, doc));
       if (parts.some(part => part.deferred)) return pending(source, parts);
       return parts.reduce(merge);
     }
@@ -126,7 +127,8 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     const call = site === undefined ? undefined : syntax.call?.(site, keys, source);
     const parts = new Map<string, Part>();
     for (const key of keys) {
-      parts.set(key, read(value[key], child(source, key), call ?? next(key), depth + 1, doc));
+      if (field !== undefined && key !== field) continue;
+      parts.set(key, read(value[key], child(source, key), call ?? next(key), undefined, depth + 1, doc));
     }
     return { source, value: parts, atomic: site === undefined || call !== undefined };
   }

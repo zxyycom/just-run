@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { artifact } from "../../plugins/build/artifact.ts";
 import { withPnpm } from "../../plugins/pnpm/pnpm.ts";
+import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr node library-"));
 const at = (name: string) => join(lab.path, name);
@@ -40,7 +41,8 @@ const manifest = {
   files: ["unit.mjs", "unit.d.mts", "data.json", "jr.yaml", "count.ts", "input.ts"],
 };
 await writeFile(join(project, "package.json"), JSON.stringify(manifest));
-await writeFile(join(project, "input.ts"), "export type Input = { text: string };");
+// unit.d.mts 在包根已存在；从生成的声明出发，仍须能按相对路径解析它。
+await writeFile(join(project, "input.ts"), 'export type Input = { text: string; unit?: typeof import("./unit.mjs").unit };');
 await writeFile(join(project, "count.ts"), [
   'import type { Input } from "./input.ts";',
   "export function count({ text }: Input) { return [...text].length; }",
@@ -50,12 +52,28 @@ await writeFile(join(project, "unit.d.mts"), 'export declare const unit: "charac
 await writeFile(join(project, "data.json"), '{"value":42}');
 node(project, cli, "pack", at("node.tgz"));
 
+await writeFile(join(project, "unit.mjs"), [
+  'import {readFileSync} from "node:fs";',
+  'export const unit = readFileSync(new URL("./unit.txt", import.meta.url), "utf8");',
+].join("\n"));
+await writeFile(join(project, "prepare.mjs"), [
+  'export default ({version}) => ({',
+  '  "README.md": {content: "Count " + version}, "unit.txt": {content: "characters"},',
+  '  "types/unit.d.mts": "./unit.d.mts",',
+  '});',
+].join("\n"));
 await writeFile(join(project, "jr.yaml"), [
+  "version: ./package.json#/version",
+  "resources: {call: ./prepare.mjs}",
   "defaultService: hidden",
   "exports:",
-  "  actions: {count: ./count.ts#count, hidden: ./count.ts#count}",
+  "  actions: {count: ./count.ts#count, hidden: {module: ./count.ts#count, schema: $/defs/pair}}",
   "  services: {hidden: {actions: [hidden]}}",
+  // 只交付模块时，不能把 Schema 内的 $ref 当作清单引用。
+  "defs:",
+  "  pair: {type: object, properties: {a: {$ref: '#/$defs/number'}}, $defs: {number: {type: number}}}",
 ].join("\n"));
+node(project, cli, "pack", at("full.tgz"));
 const mixed = await artifact({
   target: "pack", project, out: at("both.tgz"), entries: { modules: ["."], actions: ["count"] },
 });
@@ -69,6 +87,12 @@ const actions = await artifact({ target: "pack", project, out: at("actions.tgz")
 assert.equal(actions.target, "pack");
 assert.deepEqual(actions.entries, { cli: [], actions: ["count"] });
 await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: [] } }), /入口/);
+// 同一声明由资源和编译输入同时提供时须逐字相同，不能覆盖任一方。
+await writeFile(join(project, "jr.yaml"), "resources: ./conflict.json");
+await writeFile(join(project, "conflict.json"), JSON.stringify({ "types/unit.d.mts": { content: 'export declare const unit: "bytes";' } }));
+await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["."] } }), /unit\.d\.mts.*冲突/);
+await assert.rejects(readFile(failed), { code: "ENOENT" });
+await rename(join(project, "jr.yaml"), join(project, "conflict.yaml"));
 await writeFile(join(project, "package.json"), JSON.stringify({ ...manifest, exports: { ".": null } }));
 await assert.rejects(artifact({ target: "pack", project, out: failed, entries: { modules: ["."] } }), /入口/);
 await writeFile(join(project, "package.json"), JSON.stringify({
@@ -117,6 +141,15 @@ await writeFile(entry, [
   'export type { Unit } from "unused/unit";',
   'export const count = (input: Input) => Number(value);',
 ].join("\n"));
+// 只选模块时仍给资源生成器传试版号，不展开无关动作，也不查找未交付的 JR 依赖。
+await writeFile(join(project, "jr.yaml"), [
+  "defs: {assets: {resources: {call: ./prepare.mjs}}}",
+  "$merge:",
+  "  - {$ref: '#/defs/assets'}",
+  "  - version: ./absent.json#/version",
+  "    plugins: {other: {package: absent}}",
+  "    exports: {actions: {other: ./missing.yaml#/action}}",
+].join("\n"));
 const bundled = await artifact({
   ...library, version: "1.0.1", out: at("inline.tgz"), packages: { unused: "inline" },
 });
@@ -127,13 +160,19 @@ await rename(project, at("retired"));
 await writeFile(join(app, "package.json"), JSON.stringify({
   name: "consumer", private: true, type: "module",
   dependencies: {
-    standalone: "file:../node.tgz", "text-count": "file:../both.tgz", only: "file:../only.tgz",
+    standalone: "file:../node.tgz", full: "file:../full.tgz", "text-count": "file:../both.tgz", only: "file:../only.tgz",
     actions: "file:../actions.tgz", bundled: "file:../inline.tgz",
   },
 }));
 await withPnpm({ operation: "install", directory: app }, async () => {});
 for (const name of ["standalone", "only", "bundled"]) {
   await assert.rejects(readFile(join(app, "node_modules", name, "jr.yaml")), { code: "ENOENT" });
+}
+const full = await readProjectDefinition(join(app, "node_modules/full/jr.yaml"));
+assert.deepEqual(Object.keys(full.actions).sort(), ["count", "hidden"]);
+assert.equal(await readFile(join(app, "node_modules/bundled/README.md"), "utf8"), "Count 1.0.1");
+for (const name of ["full", "only"]) {
+  assert.equal(await readFile(join(app, "node_modules", name, "README.md"), "utf8"), "Count 1.0.0");
 }
 const installed = JSON.parse(await readFile(join(app, "node_modules", "standalone", "package.json"), "utf8"));
 const inline = JSON.parse(await readFile(join(app, "node_modules", "bundled", "package.json"), "utf8"));
@@ -153,10 +192,16 @@ await writeFile(join(app, "check.mts"), [
   'if (inline({unit:unitName}) !== 7) throw new Error();',
   '// @ts-expect-error 内联包的纯类型子路径仍须约束入参。',
   'if (false) inline({unit:"wrong"});',
+  'import { unit as fullUnit } from "full/unit";',
   'import { unit } from "only/unit";',
   'const label: "characters" = unit;',
+  'if (fullUnit !== label) throw new Error();',
   'import data from "standalone/data" with {type:"json"};',
   'if (data.value !== 42) throw new Error();',
+  'import { count as full } from "full";',
+  'if (full({text:"abc", unit}) !== 3) throw new Error();',
+  '// @ts-expect-error 配套的声明约束可选单位。',
+  'if (false) full({text:"abc", unit:"bytes"});',
   'import { count } from "standalone";',
   'import { count as second } from "text-count";',
   'const result: number = count({text:"abc"}) + second({text:"abc"});',
@@ -174,4 +219,4 @@ for (const key of ["standalone/raw/count.ts", "only", "text-count/unit", "action
 await writeFile(join(app, "jr.yaml"), "plugins: {counter: {package: text-count}}\n");
 await writeFile(join(app, "request.yaml"), "run: {$counter.count: {text: abcd}}\n");
 assert.equal(JSON.parse(node(app, cli, "run", "request.yaml"))[0].result, 4);
-console.log("纯 Node、模块裁剪、混合动作与严格类型消费通过。");
+console.log("纯 Node、整包与选库的资源、混合动作与严格类型消费通过。");

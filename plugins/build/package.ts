@@ -20,6 +20,7 @@ import { selectCommands } from "@just-run/project/commands";
 import { findProjectSource } from "@just-run/project/resolve";
 import { listProject, selectAction } from "@just-run/project/discovery";
 import { rejectRelations } from "@just-run/execution/policy";
+import { resourceFragment } from "@just-run/dsl";
 import { prepareRequest } from "@just-run/dsl/request";
 import { commandTarget } from "@just-run/cli/mounts";
 import { isInlineCommand } from "@just-run/contracts/commands";
@@ -81,6 +82,15 @@ async function selectedProject(source: ProjectDefinition | string, options: Pack
   if (!entries && !Object.keys(definition.actions).length && !Object.keys(definition.cli).length
     && !definition.doc.resources && !definition.settings) return;
   return version === undefined ? definition : withVersion(definition, version);
+}
+
+// 只选模块时，作者清单仍可声明随包资源。不要为此解析未选的绑定、动作或命令。
+async function moduleResources(source: ProjectDefinition | string, version?: string) {
+  if (typeof source !== "string") return version === undefined ? source : withVersion(source, version);
+  const file = resolve(source, "jr.yaml");
+  if (!await regularFile(file)) return;
+  const fields = resourceFragment(await readDocument(file), file, version);
+  if (fields.resources !== undefined) return readProjectDefinition(file, fields);
 }
 
 export async function packPlugin(source: ProjectDefinition | string, args: string[], options: PackOptions = {}) {
@@ -391,6 +401,24 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
     return result;
   }
 
+  async function prepareResources(owner: ProjectDefinition, folder: string) {
+    await using work = await mkdtempDisposable(join(stage, "prepare-"));
+    const resources = await stageResources(owner, folder, work.path, ["package.json", "node_modules"], dir);
+    const paths = Object.keys(resources.report);
+    for (const key of paths) {
+      const path = join(folder, key);
+      const data = await readFile(join(work.path, "resources", key));
+      if (await regularFile(path)) {
+        if (!(await readFile(path)).equals(data)) throw new Error(key + "：生成资源与包内文件冲突");
+      } else {
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, data, { flag: "wx" });
+        changed = true;
+      }
+    }
+    return { paths, documentation: resources.documentation };
+  }
+
   const seen = new Set<string>();
   const commandChecks = new Map<string, (target: string, mounted: boolean) => Promise<string>>();
   function entryNames(kind: "cli" | "actions", value: unknown) {
@@ -469,23 +497,9 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
       else throw new Error(author + " plugins." + alias + "：插件包需要包内清单或 package 依赖");
     }
     if (doc.resources !== undefined) {
-      const owner = { ...definition, file: author };
-      const work = join(stage, "prepare-" + seen.size);
-      const resources = await stageResources(owner, folder, work, ["package.json", "node_modules"], dir);
-      const paths = Object.keys(resources.report);
-      for (const key of paths) {
-        const path = join(folder, key);
-        const data = await readFile(join(work, "resources", key));
-        if (await regularFile(path)) {
-          if (!(await readFile(path)).equals(data)) throw new Error(key + "：生成资源与包内文件冲突");
-        } else {
-          await mkdir(dirname(path), { recursive: true });
-          await writeFile(path, data, { flag: "wx" });
-          changed = true;
-        }
-      }
       // 交付副本只列实际文件。即使 pnpm 自动收录 README，也不能把它误认为声明的映射。
-      doc.resources = paths;
+      const resources = await prepareResources({ ...definition, file: author }, folder);
+      doc.resources = resources.paths;
       doc.documentation = resources.documentation;
       rewrite = true;
     }
@@ -574,9 +588,15 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
     }
   }
   if (project) await prepare(await included(root, "jr.yaml"));
-  else if (await regularFile(join(root, "jr.yaml"))) {
-    await unlink(join(root, "jr.yaml"));
-    changed = true;
+  else {
+    if (options.entries?.modules?.length) {
+      const owner = await moduleResources(source, trial);
+      if (owner?.doc.resources !== undefined) await prepareResources(owner, root);
+    }
+    if (await regularFile(join(root, "jr.yaml"))) {
+      await unlink(join(root, "jr.yaml"));
+      changed = true;
+    }
   }
   const library = await stageModules({
     project: base, root, stage, selected, options, included, packed,

@@ -135,10 +135,17 @@ async function declarations(project: string, stage: string, sources: string[], {
   await writeFile(config, JSON.stringify(settings));
   // noCheck 下 tsc 可能按 ../ 写出根外源码的声明；先检查含纯类型导入的完整输入。
   const outputs = new Map<string, string>();
+  const originals = new Map<string, string>();
   for (const path of (await run(config, "--listFilesOnly")).split(/\r?\n/)) {
-    if (!path || /\.d\.[cm]?ts$/i.test(path)) continue;
+    if (!path) continue;
     const source = resolve(project, path);
     const local = relativeWithin(rootDir, source);
+    // tsc 会引用而不重发已有声明。按源码相对位置补齐本项目的输入，不复制编译器或依赖的声明。
+    if (/\.d\.[cm]?ts$/i.test(path)) {
+      const file = relativeWithin(project, source);
+      if (local && file && !file.split(sep).includes("node_modules")) originals.set(file, join(types, local));
+      continue;
+    }
     if (!local) throw new Error(path + "：声明源码超出 tsconfig rootDir " + rootDir);
     outputs.set(source, join(types, local.replace(/\.(m?ts)$/, ".d.$1")));
   }
@@ -149,6 +156,11 @@ async function declarations(project: string, stage: string, sources: string[], {
     if (files.size !== settings.files.length) await writeFile(config, JSON.stringify({ ...settings, files: [...files] }));
   }
   await run(config);
+  for (const [file, target] of originals) {
+    const source = await projectFile(project, file, "library 声明");
+    await cp(source, target, { force: false, errorOnExist: true });
+    outputs.set(source, target);
+  }
   if (inline) await inlineTypes(tsc, config, outputs, packages);
   const paths = new Map<string, string>();
   for (const source of sources) {

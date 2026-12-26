@@ -27,7 +27,7 @@
 - 直接指向 `.ts` 或 `.mts` 的模块入口生成 ESM 和类型声明。
 - 已能在 Node 加载的 JS 入口及配套文件由 pnpm 选入包中。
 
-在另一个空目录执行 `pnpm add ../count.tgz`，再运行：
+在另一个空目录写入 `package.json`（如 `{"name":"consumer","private":true}`）。执行 `pnpm add ../count.tgz`，再运行：
 
 ```sh
 node --input-type=module -e "import {count} from 'text-count'; console.log(count({text:'abc'}))"
@@ -59,9 +59,16 @@ run:
 `modules` 填 `package.json` 的导出名，如 `.` 或 `./client`；只要 JR 动作则写 `entries: {actions: [count]}`。
 入口裁剪控制公开名称；实际随包文件仍需核对 `files` 和忽略规则。
 
+只选模块时，包根不交付 `jr.yaml`，不检查未选的 JR 依赖。根清单声明的[资源](resources.md#随项目交付资源)仍随包交付，包括准备动作生成的文件。
+`package.json` 中的运行依赖仍按[依赖选择](#选择入口和内联库)处理。
+
 需要指定编译配置时，传项目内的相对路径，如 `tsconfig: ./tsconfig.build.json`。
 构建器为 TypeScript 入口生成声明，并从交付清单移除 `devDependencies`。
-声明生成与类型检查是两步，交付前在独立消费项目中用 `tsc --noEmit` 核对公开类型。
+
+编译器读入的本地声明文件（如 `.d.ts`）须同时位于项目和 `rootDir` 内，才会按相对 `rootDir` 的路径复制到 `types/`。`node_modules` 中的声明不复制。
+如果资源映射或 pnpm 已在同一路径放入声明，两份文件的内容必须完全一致。
+
+声明生成与类型检查是两步。移开作者目录，在独立消费项目中导入所选模块、读取配套资源，再用 `tsc --noEmit` 核对公开类型。
 
 ### 在 Node 中调用构建插件
 

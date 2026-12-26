@@ -1,8 +1,8 @@
 import { constants } from "node:fs";
-import { copyFile, mkdir, readdir } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { object, type Json } from "@just-run/contracts";
-import { checkDirectory } from "@just-run/paths";
+import { checkDirectory, regularFile } from "@just-run/paths";
 import { moduleTable } from "./module-entries.ts";
 import { buildLibrary } from "./library.ts";
 import type { PackOptions } from "./package.ts";
@@ -77,6 +77,11 @@ export async function stageModules({ project, root, stage, selected, packed, opt
       if (path === "package.json") continue;
       const target = join(root, path);
       await checkDirectory(dirname(target), root);
+      // 资源映射或 pnpm 可能已带上同一份声明；以最终交付的字节为准。
+      if (path.startsWith("types" + sep) && /\.d\.[cm]?ts$/i.test(path) && await regularFile(target)) {
+        if (!(await readFile(target)).equals(await readFile(source))) throw new Error(path + "：库声明与包内文件冲突");
+        continue;
+      }
       await mkdir(dirname(target), { recursive: true });
       await copyFile(source, target, constants.COPYFILE_EXCL);
     }

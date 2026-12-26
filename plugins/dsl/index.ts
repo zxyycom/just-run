@@ -94,6 +94,25 @@ function manifestExpansion(doc: Record<string, Json>, file?: string, references?
   });
 }
 
+// 资源片段与完整清单共用根引用、合并和文件定位；不按动作检查未使用的 defs。
+export function resourceFragment(doc: Json, file: string, version?: string) {
+  if (!object(doc)) throw new Error("项目清单顶层必须是对象");
+  const { defs, ...manifest } = doc;
+  const { read, collect } = manifestExpansion(doc, file);
+  function selected(field: string) {
+    const result = collect(read(manifest, "", "root", field));
+    if (!object(result)) throw new Error("项目清单顶层必须是对象");
+    return result;
+  }
+  const fragment = selected("resources");
+  // 只有准备动作使用版本。两次点查共用同一份输入缓存和展开预算。
+  if (object(fragment.resources)) {
+    if (version !== undefined) fragment.version = version;
+    else Object.assign(fragment, selected("version"));
+  }
+  return fragment;
+}
+
 export function commandFragment(doc: Json, pointer: string, file?: string) {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   if (!pointer.startsWith("#/defs/")) throw new Error("内部命令需要 #/defs/ 指针");

@@ -37,12 +37,12 @@ test("缺测、实测零、异常输出和 CPU 计时重置分别处理", () => 
 
 test("使用方用只读槽位接短序列，换来源后能重放，超长请求在执行前失败", { timeout: 6000 }, async () => {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-monitor-consumer-"));
-  const project = join(lab.path, "jr.yaml");
-  await writeFile(project, JSON.stringify({ plugins: {
+  const manifest = join(lab.path, "jr.yaml");
+  await writeFile(manifest, JSON.stringify({ plugins: {
     machine: resolve(import.meta.dirname, "../jr.yaml"),
     summarize: { module: resolve(import.meta.dirname, "fixtures/summary.mjs"), readOnly: true, slots: ["/source"] },
   } }));
-  const jr = await openActions(project);
+  const jr = await openActions(manifest);
   try {
     const summarize = source => jr.call("summarize", { source });
     const measured = await summarize({ "$machine.systemSeries": { durationSeconds: 1, gpu: false } });
@@ -170,7 +170,9 @@ test("突发设备数据后仍能定位故障，丢行计数与实际输出相�
   assert.equal(report.health.quality, "partial");
   assert.equal(report.health.lastGpuFault, "invalid");
   assert.ok(report.dropped > 0 && report.gpu.length > 0 && report.gpu.length <= 256);
-  assert.ok(report.health.peakQueued <= 256);
+  assert.equal(report.gpuSamples, report.gpu.length);
+  // 这一批之间没有消费机会，峰值至少覆盖最终交付的设备行。
+  assert.ok(report.health.peakQueued >= report.gpu.length && report.health.peakQueued <= 256);
   assert.equal(report.gpu.length + report.dropped, 270);
   assert.equal(report.health.droppedStates, 0);
   assert.ok(report.state.some(row => row.gpuStatus === "invalid"));
@@ -247,14 +249,9 @@ test("托管记录与快照共存，拒绝第二个写者，停止后封存尾�
   const root = join(lab.path, "metrics");
   const config = join(lab.path, "service.json");
   const manifest = resolve(import.meta.dirname, "../jr.yaml");
-  for (const [name, value] of Object.entries({ JR_HOME: lab.path, JR_SYSTEM_MONITOR_ROOT: root })) {
-    const previous = process.env[name];
-    process.env[name] = value;
-    t.after(() => {
-      if (previous === undefined) delete process.env[name];
-      else process.env[name] = previous;
-    });
-  }
+  t.mock.property(process, "env", {
+    JR_HOME: lab.path, JR_SYSTEM_MONITOR_ROOT: root, TMPDIR: lab.path, TEMP: lab.path, TMP: lab.path,
+  });
   await writeFile(config, JSON.stringify({ state: "jobs.json", log: "host.log", init: { plugins: {} } }));
   const host = await openHost(config);
   async function until(id, done) {
@@ -286,6 +283,7 @@ test("托管记录与快照共存，拒绝第二个写者，停止后封存尾�
     const snap = await until("read", item => item.status === "done");
     assert.equal(snap.result.gpu.status, "disabled");
     await host.submit("busy", request);
+    // 托管失败只公开动作名；在存储入口独立确认占用原因。
     await until("busy", item => item.status === "failed");
     await assert.rejects(withStore(async () => assert.fail("第二个写者不应获取目录")), /已占用/);
     assert.equal((await host.query("watch")).items[0].status, "running");

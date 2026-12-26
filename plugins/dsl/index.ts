@@ -13,7 +13,9 @@ function manifestBody(doc: Record<string, Json>) {
 type EntrySelection = { actions?: readonly string[]; plugins?: readonly string[] | "byName" };
 
 function pick(keys: readonly string[]) {
-  return new Map<string, Selection | undefined>(keys.map(key => [key, undefined]));
+  const selection = new Map<string, Selection | undefined>();
+  for (const key of keys) selection.set(key, undefined);
+  return selection;
 }
 
 function named(keys?: readonly string[] | "byName"): Selection {
@@ -30,8 +32,8 @@ function selectManifest(doc: Json, file: string, entries?: EntrySelection) {
     if (entries && selection.has("commands")) selection.set("commands", named());
     if (entries && selection.has("plugins")) selection.set("plugins", named(entries.plugins));
     if (exports.length || selection.has("exports")) {
-      const groups = pick(exports);
-      if (entries) for (const key of exports) groups.set(key, named(key === "actions" ? entries.actions : undefined));
+      const groups = new Map<string, Selection | undefined>();
+      for (const key of exports) groups.set(key, entries && named(key === "actions" ? entries.actions : undefined));
       selection.set("exports", groups);
     }
     if (!selection.size) return {};

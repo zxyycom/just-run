@@ -19,6 +19,7 @@
 ### Resulting Impacts
 
 同步解析、可见性、构建制品、文档示例、CLI、测试及旧格式读取；不改已安装路径、外部工具契约、冻结键和旧件。
+核对直接接入源码时的开发授权摘要，以及旧版引用结果交给新版审阅动作的情况。
 
 ## Success Criteria
 
@@ -26,4 +27,4 @@
 
 ## Affected Owners
 
-plugins/sources、install、build、distribution、delivery、service、declarations、manager、cli、相关脚本、示例和指南。
+plugins/sources、install、build、distribution、delivery、service、declarations、manager、cli、runtime、extensions/project-review、相关脚本、示例和指南。

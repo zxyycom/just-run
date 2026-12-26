@@ -19,6 +19,7 @@
 ### Resulting Impacts
 
 同步声明发现、CLI 预检、业务异步读取、随版制品、开发清单、锁、既有用法与文档。保持普通对象语义、授权、既有请求文件和独立命令行为。
+本地装配按命中的动作检查组合内部部署；消费者按操作复用取值结果，考虑预设、文件参数和筛选无结果的情况。单次及复用的 Python 进程读取拼版文件后，可向当前调用补取缺省字段。
 
 ## Success Criteria
 
@@ -26,4 +27,4 @@
 
 ## Affected Owners
 
-plugins/settings、declarations、manager、build、native-process、extensions、scripts、requests、tests 与使用指南。
+plugins/settings、local、declarations、manager、build、native-process、extensions、scripts、requests、tests 与使用指南。

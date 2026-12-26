@@ -199,9 +199,8 @@ try {
     const { pin } = await selectProject(project, "local", "./release.yaml");
     assert.equal(pin?.version, version, "项目锁必须选中指定的调用方版本");
     return async () => {
-      const { stdout, stderr } = await run(process.execPath, [entry, "local.global-jr", "service", "health"], {
-        cwd, env: { ...env, JR_INVOKED_AS: "jr" }, timeout: 30_000, windowsHide: true,
-      });
+      const args = [entry, "project", "run", "--project", ".", "local", "global-jr", "service", "health"];
+      const { stdout, stderr } = await run(process.execPath, args, { cwd, env, timeout: 30_000, windowsHide: true });
       assert(stderr.split(/\r?\n/).includes("caller@" + version), "调用方版本不符：" + version);
       const current = output(stdout);
       assert(typeof current.instance === "string" && current.instance);

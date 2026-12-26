@@ -116,7 +116,7 @@ if (events.length) {
 
 ## JR 请求与程序调用
 
-在使用方 `jr.yaml` 声明 `plugins: {video: ../video-kit/jr.yaml}`。省略 `exports` 时可用 `jr video.video frames frames.yaml` 调命令。
+在使用方 `jr.yaml` 声明 `plugins: {video: ../video-kit/jr.yaml}`。在使用方根目录运行 `global-jr project run --project . video video frames frames.yaml`。两个 `video` 分别是依赖别名和公开命令名，无需重新导出。
 
 也可将下例存为 `take.yaml`，执行 `global-jr run take.yaml` 后读首项 `result.images`：
 

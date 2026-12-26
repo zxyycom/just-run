@@ -96,11 +96,14 @@ test("整组和改名挂载用实际路径显示帮助与别名示例，不加�
   assert.match(show, /jr group renamed show file/);
   const alias = await run("group", "renamed", "s", "--help");
   assert.deepEqual(helpExamples(alias), ["jr group renamed show file", "jr group renamed s second"]);
-  await put("reader.yaml", "plugins: {lib: ./pkg/jr.yaml}");
-  const book = (await listProject(join(dir.path, "reader.yaml"))).find(item => item.name === "lib.book");
+  const reader = await put("reader.yaml", {
+    plugins: { lib: "./pkg/jr.yaml" }, exports: { cli: { browse: "lib#cli/book" } },
+  });
+  const [book] = await listProject(reader);
   assert(book?.kind === "cli" && book.tree);
-  const bookHelp = await output(book, ["--help"], "jr lib.book");
-  assert.deepEqual(helpExamples(bookHelp), ["jr lib.book count abc", "jr lib.book show file"]);
+  assert.equal(book.name, "browse");
+  const bookHelp = await output(book, ["--help"], "jr browse");
+  assert.deepEqual(helpExamples(bookHelp), ["jr browse count abc", "jr browse show file"]);
   assert(!existsSync(join(dir.path, "pkg/loaded")));
 });
 

@@ -98,7 +98,7 @@ await writeFile(join(author, "tree.mjs"), 'export default async ({value}) => (aw
 await writeFile(join(author, "command.mjs"), 'console.log("linked-ok");\n');
 await writeFile(join(author, "action.mjs"), 'export default value => "installed:" + value;\n');
 await writeFile(join(consumer, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0", private: true }));
-await writeFile(join(consumer, "jr.yaml"), "{}\n");
+await writeFile(join(consumer, "jr.yaml"), "exports: {cli: {inspect: jr-sample-action#cli/tree}}\n");
 async function action(name: string, input: unknown, entry = cli) {
   const request = join(tool, "request.json");
   await writeFile(request, JSON.stringify({ run: { ["$" + name]: input } }));
@@ -147,7 +147,10 @@ await writeFile(log, "");
 const result = await action("pipeline", pipelineInput);
 assert(object(result) && object(result.built) && result.built.target === "pack" && result.built.path === archive);
 assert.partialDeepStrictEqual(result.added, { file: join(consumer, "jr.yaml") });
-assert(Array.isArray(result.entries) && result.entries.some(row => object(row) && row.name === "jr-sample-action.hello"));
+assert(Array.isArray(result.entries) && result.entries.length === 1);
+assert.partialDeepStrictEqual(result.entries, [{ name: "inspect", kind: "cli" }]);
+assert.partialDeepStrictEqual(await action("manage.pluginInfo", { project: consumer, alias: "jr-sample-action", name: "hello" }),
+  { name: "jr-sample-action.hello", kind: "action" });
 assert.equal(await readFile(log, "utf8"), "build; add; list; ");
 const failed = join(tool, "failed.json");
 async function failure(input: typeof pipelineInput, stderr: RegExp, calls: string) {

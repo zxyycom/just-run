@@ -96,10 +96,10 @@ export function dependencies(doc: Record<string, unknown>, file: string, local =
   return sources;
 }
 
-export function defaultActionName(value: unknown, at: string, actions?: Record<string, unknown>) {
+export function defaultActionName(value: unknown, at: string, actions: Record<string, unknown>) {
   if (value === undefined) return;
   const name = text(value, at);
   checkName(name, at);
-  if (actions && !Object.hasOwn(actions, name)) throw new Error(at + "：" + name + " 不是 exports.actions 中的公开动作");
+  if (!Object.hasOwn(actions, name)) throw new Error(at + "：" + name + " 不是 exports.actions 中的公开动作");
   return name;
 }

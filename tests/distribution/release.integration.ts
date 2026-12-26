@@ -52,7 +52,7 @@ for (const n of [1, 2]) {
     plugins: { tools: { version, runtime: "0.1.0", plugins: { inner: { runtime: "0.1.0" } } } },
   });
 }
-const info = jr("app", "plugin", "info", "--project", ".", "tools.echo");
+const info = jr("app", "plugin", "info", "--project", ".", "echo", "--alias", "tools");
 assert(object(info));
 assert.deepEqual(info.schema, input);
 assert.deepEqual(info.resultSchema, input);

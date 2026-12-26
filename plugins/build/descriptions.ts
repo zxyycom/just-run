@@ -20,7 +20,8 @@ function fields(spec?: Declaration) {
 
 // 按子在前、父在后写独立注释行。UTF-8 字节定位，不让用户文本中的 JS 换行符结束注释。
 export function descriptionBlock(
-  project: ProjectDefinition, entry: TreeEntry, commands: Map<string, TreeEntry>, resources: string[],
+  project: Pick<ProjectDefinition, "name" | "version" | "doc" | "defaultCli" | "defaultAction">,
+  entry: TreeEntry, commands: Map<string, TreeEntry>, resources: string[],
   bindings: Map<string, BindingSource>, documentation?: DeliveryDocumentation,
 ) {
   const lines: Buffer[] = [];

@@ -100,7 +100,7 @@ await rename(at("author/dist"), at("moved tool"));
 await rename(at("moved tool/guide.mjs"), at("moved tool/renamed.mjs"));
 await put("moved tool/build.json", { version: "stale" });
 await rename(at("author"), at("retired"));
-await verifyLeaf("lib.guide", "1.0.0", pkg);
+await verifyLeaf("guide", "1.0.0", [...pkg, "--alias", "lib"]);
 const file = at("moved tool/renamed.mjs");
 const direct = ["--artifact", file];
 // 根层只展示可选分支；沿别名查询后才出现叶子的参数、示例和绑定。
@@ -130,7 +130,7 @@ assert.equal(await readFile(join(packed.directory, "docs/start.md"), "utf8"), "#
 assert.match(standalone.invocation, /renamed\.mjs.* s file$/);
 assert.notEqual(first.entry, file);
 assert.equal(first.environment, "embedded");
-assert.partialDeepStrictEqual(info("lib.guide", ...app, "--path", "text write"), { options: { upper: { description: "大写" } } });
+assert.partialDeepStrictEqual(info("guide", ...app, "--alias", "lib", "--path", "text write"), { options: { upper: { description: "大写" } } });
 assert.deepEqual(info("print", "--alias", "guide", "--kind", "action").examples, [{ text: "1.0.0" }]);
 assert.throws(() => info("guide", "--path", "s gone"), { status: 1, stderr: /找不到子命令.*gone/ });
 assert.throws(() => info("absent", "--kind", "action"), { status: 1, stderr: /未安装.*动作/ });
@@ -144,9 +144,14 @@ assert(existsSync(at("home/executed")));
 await rename(at("retired"), at("author"));
 await build("2.0.0");
 jr("consumer", "update", "--project", ".");
-const next = await verifyLeaf("lib.guide", "2.0.0", app);
+const locked = await readFile(at("consumer/jr.lock"), "utf8");
+const next = await verifyLeaf("guide", "2.0.0", [...app, "--alias", "lib"]);
 assert.notEqual(next.entry, first.entry);
-assert.partialDeepStrictEqual(info("lib.guide", ...app, "--version", "lib@1.0.0", ...deep), { location: { entry: first.entry } });
+assert.throws(() => info("lib.guide", ...app, "--version", "lib@1.0.0", ...deep), { status: 1, stderr: /找不到公开入口.*lib\.guide/ });
+assert.partialDeepStrictEqual(info("guide", ...app, "--alias", "lib", "--version", "1.0.0", ...deep), {
+  version: "1.0.0", location: { entry: first.entry },
+});
+assert.equal(await readFile(at("consumer/jr.lock"), "utf8"), locked);
 assert.equal(info("guide", ...deep).version, "1.0.0");
 // 使用方未公开依赖动作；命令自身的绑定仍须按调用时选版，不借用默认锁或全局同名工具。
 await put("consumer/jr.yaml", { plugins: { lib: "../feed/jr.yaml" }, exports: { cli: { "read <text>": "$lib.print" } } });

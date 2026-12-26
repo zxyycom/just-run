@@ -1,6 +1,22 @@
 # 配置项目命令
 
-在[项目清单](create.md#项目清单)的 `exports.cli` 下选择入口。想保留脚本自己的参数和退出码，用[已有命令](#已有命令)；想让 JR 解析参数、生成帮助，用[命令树](../../plugins/cli/README.md)。已有公开命令树时，可以直接[换名挂载](#组合已有命令)。
+只想运行依赖的命令，直接[按别名调用](#调用直接依赖的命令)。要给本项目提供命令，在[项目清单](create.md#项目清单)的 `exports.cli` 声明[已有脚本](#已有命令)、[命令树](../../plugins/cli/README.md)或[挂载点](#组合已有命令)。
+
+## 调用直接依赖的命令
+
+在[使用方项目](create.md#本地项目)根目录执行。先用 `global-jr project list --project .` 查依赖别名，再按别名查它的公开命令：
+
+```sh
+global-jr project info book --project .
+global-jr project run --project . book notes count --help=cli
+global-jr project run --project . book notes count "  Notes  "
+```
+
+把 `--project <使用方目录>` 放在别名前。即使提供方指定了 `defaultCli`，也要在别名后写公开的根命令名。后续参数原样转交，包含 `--help`；工作目录不变，保留目标命令的输出和退出码。上例输出 `5`。
+
+省略 `--project` 时，`global-jr project run` 选择[全局环境](../installation/start.md#调用全局工具)。指定的项目、别名或命令找不到时直接报错，不改查同名全局工具。
+
+要[试用另一版发行依赖](../installation/releases.md#临时试用)，在别名前加 `--project . --version 2.0.0`，版本不带别名前缀。
 
 ## 已有命令
 
@@ -53,7 +69,11 @@ exports:
 
 ## 组合已有命令
 
-如果只需一条自己的计数命令，用 `call: $book.count`。要沿用笔记项目的参数、帮助和子命令，挂载它的命令树。
+若要向下游提供命令，按需要选择 `exports.cli` 的写法：
+
+- **只提供计数**：`title-length <text>: $book.count` 自定签名，把参数对象交给动作。调用写 `jr title-length "Quick start"`。
+- **保留整棵树**：`length: book#cli/notes` 沿用笔记项目的参数、帮助和子命令。调用写 `jr length count "Quick start"`。下游只需知道[编辑器公开的名字](../../examples/README.md#再给书目工具提供命令)。
+- **组合到同一分组下**：如下例，把两处入口挂到 `docs` 下。
 
 沿用[本地项目](create.md#本地项目)的布局：`examples/command-tree/` 是完整的笔记项目，`examples/app/` 是使用方。在 `app/jr.yaml` 写入以下内容。已有 `plugins` 时只补 `exports`，不要重复写键：
 

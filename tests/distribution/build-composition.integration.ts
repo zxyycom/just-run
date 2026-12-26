@@ -160,7 +160,8 @@ function verify(cwd: string, invocation: string, as: string, ...entry: string[])
   await using project = await mkdtempDisposable(join(temp.path, "mounted-"));
   const put = (name: string, text: string) => writeFile(join(project.path, name), text);
   for (const dir of ["left", "right", "relay"]) await mkdir(join(project.path, dir));
-  await put("left/jr.yaml", `plugins:
+  await put("left/jr.yaml", `defaultAction: fixed
+plugins:
   work: {module: ./impl.mjs, schema: ./input.json, resultSchema: {type: string}}
 exports:
   cli: {"read <text>": $work, unused: {call: ./unused.mjs}}
@@ -169,7 +170,12 @@ exports:
   await put("left/impl.mjs", 'export default ({text}) => text === "bad" ? 0 : "left:" + text;');
   await put("left/input.json", '{"type":"object","properties":{"text":{"minLength":2,"type":"string"}}}');
   await put("left/fixed.yaml", "run: {$work: {text: fixed}}");
-  await put("relay/jr.yaml", "plugins: {origin: ../left/jr.yaml}");
+  await put("relay/jr.yaml", `plugins: {origin: ../left/jr.yaml}
+exports:
+  cli: {read: origin#cli/read}
+  actions: {forward: ./forward.yaml}
+`);
+  await put("relay/forward.yaml", "run: {$origin: {}}");
   await put("right/jr.yaml", 'plugins: {work: ./impl.mjs}\nexports: {cli: {"right <text>": $work}}');
   await put("right/impl.mjs", 'export default ({text}) => "right:" + text;');
   await put("jr.yaml", `name: mounted
@@ -181,7 +187,7 @@ exports:
     tool:
       commands:
         # 只运行第二个固定分支 direct，它不能依赖 first 分支的局部声明。
-        $merge: [r#cli, {via: relay#cli/origin.read, first: $relay.origin.fixed, direct: $relay.origin.fixed}]
+        $merge: [r#cli, {via: relay#cli/read, first: $relay.forward, direct: $relay.forward}]
 `);
   verify(project.path, "jr tool", "jr", cli, "tool");
   invoke(project.path, "global-jr", cli, "build");

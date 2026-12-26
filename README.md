@@ -58,26 +58,42 @@ global-jr run count.yaml
 ```yaml
 plugins:
   book: ../command-tree/jr.yaml
-exports:
-  cli:
-    title-length <text>: $book.count
 ```
 
-`book` 是编辑器给笔记项目起的别名。`$book.count` 选中它公开的动作。进入 `editor/` 后运行 `jr title-length "Quick start"`，同样得到 `11`。
+`book` 是编辑器给笔记项目起的别名。进入 `editor/`，按别名查动作、运行笔记命令：
 
-要把结果交给程序处理，可以直接调用动作。保留刚才的清单，在 `editor/` 中把下面的请求保存为 `length.yaml`，运行 `global-jr run length.yaml`：
+```sh
+global-jr plugin info count --alias book --project .
+global-jr project run --project . book notes count "  Notes  "
+```
+
+查询返回动作名 `book.count`，命令输出 `5`。要直接使用动作，把下面一行保存为 `editor/` 下的 `length.yaml`：
 
 ```yaml
-run: {$book.count: {text: "Quick start"}}
+run: {$book.count: {text: "  Notes  "}}
 ```
 
-返回 `[{"id":"default","result":11}]`。这个请求只依赖 `book`，不经过 `title-length` 命令。接下来可以[批量统计标题](examples/README.md#批量统计标题)，或[让另一个工具复用编辑器写的函数](examples/README.md#把新写的一步留给别人)。
+`global-jr run length.yaml` 返回 `[{"id":"default","result":5}]`。**只在编辑器里用，到这里就够了。**
+
+因为没写 `exports`，用 `global-jr plugin list --project .` 查编辑器的公开入口，结果仍是 `[]`。
+
+要让其他项目也能通过编辑器使用笔记命令，在 `editor/jr.yaml` 末尾另加：
+
+```yaml
+exports:
+  cli:
+    length: book#cli/notes
+```
+
+现在可以在 `editor/` 运行 `jr length count "  Notes  "`，仍输出 `5`。编辑器把[整棵命令树](docs/projects/commands.md#组合已有命令)公开为 `length`，没有公开计数动作。
+
+接下来试试[从书目工具调用编辑器](examples/README.md#把新写的一步留给别人)或[批量统计标题](examples/README.md#批量统计标题)。
 
 ## 使用已有工具
 
 - **找工具**：从[插件目录](plugins/README.md)按用途查找。用 `jr --help` 查看当前环境的命令，用 `global-jr plugin list` 查看全局环境已有的工具。
 - **全局使用**：`global-jr add ../tool` 添加受信的本地工具。用 `global-jr <命令名>` 调用。与管理命令重名时，[按依赖别名调用](docs/installation/start.md#调用全局工具)。
-- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --project .`。其他来源见[安装与更新](docs/installation/start.md#安装项目)。
+- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --project .`，再[按别名调用](docs/installation/dependencies.md#直接使用源码和包)。其他来源见[安装与更新](docs/installation/start.md#安装项目)。
 - **设置默认值**：按[插件设置](plugins/settings/README.md)查可填字段、生成模板和核对取值来源。
 - **交给助手**：运行 `global-jr skill`，取得与本版匹配的 [Just Run Skill](skills/just-run/SKILL.md)。
 

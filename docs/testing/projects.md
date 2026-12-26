@@ -9,11 +9,13 @@
 | 要查什么 | 常规测试 |
 | --- | --- |
 | 找到了哪个项目或动作？ | [最近清单、作用域和冲突](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [项目与插件查询](../../tests/installation/discovery.test.ts) |
+| 只在本项目使用依赖时如何点名？ | [本地与全局、临时选版、帮助和参数转交](../../tests/projects/dependency-command.test.ts) · [书目工具的三层对照](../../examples/README.md#书目工具直接调用) |
+| 查声明要加载什么？ | [不加载执行层和业务模块、坏命令签名不阻断无关查询](../../tests/projects/declarations-boundary.test.ts) |
 | 回调依赖未安装时还能用哪些入口？ | [声明方选源、改挂、预览和实际取用](../../tests/projects/optional-package.test.ts) |
 | 命令收到哪些参数？ | [声明诊断、帮助、分派与转发](../../tests/projects/command-tree.test.ts) |
 | 文件和附件来自哪里？ | [同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理](../../tests/execution/inputs-invocation.test.ts) · [摘要去重、损坏补件与中断清理](../../tests/execution/inputs.test.ts) |
 | 声明和回调在哪一步校验？ | [跨文件声明](../../tests/projects/manifest-dsl.test.ts) · [原生 `$ref`、槽位与回调](../../tests/execution/schema-inputs.test.ts) · [声明生成和双方校验](../../tests/distribution/declarations.test.ts) |
-| 请求怎样展开和执行？ | [合并规则和输入来源](../../tests/execution/requests.test.ts) · [预览、只读限制和恢复后的实际调用](../../tests/execution/local.test.ts) · [组合运行](../../tests/projects/composition.test.ts) |
+| 请求怎样展开和执行？ | [不加载执行层读取文档](../../tests/execution/document.test.ts) · [合并规则和输入来源](../../tests/execution/requests.test.ts) · [预览、只读限制和恢复后的实际调用](../../tests/execution/local.test.ts) · [组合运行](../../tests/projects/composition.test.ts) |
 
 定向加载和重复调用见[程序接口](runtime.md#项目与常驻应用)，进程内等待、取消和共池见[资源调度](scheduling.md#选择准入场景)。
 
@@ -46,7 +48,7 @@
 要执行示例，另起一次命令，在脚本名后选择以下参数：
 
 - `count transform`：核对预览、示例错误位置和回调替换。
-- `package`：把插件包移出作者目录，对照改名挂载和独立命令。需 pnpm 11.9.0、Bun 和 tar。
+- `package`：先用源码核对直接依赖调用和下游挂载，再打包并移开作者目录，用插件包复验并检查独立命令。需 pnpm 11.9.0、Bun 和 tar。
 
 ### 对照源码与制品
 

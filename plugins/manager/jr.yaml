@@ -108,10 +108,20 @@ exports:
           description: 查看项目信息、公开入口与实际来源
         run <alias> <command> [args...]:
           call: $projectRun
-          options: {source: null}
+          options:
+            source: null
+            project: $/defs/project
+            version: {type: string, description: 与 --project 并用，只填直接依赖的精确版本}
           stopAtPositional: true
-          description: 按依赖别名运行公开命令，避开同名管理命令
-          help: alias 是当前环境 plugins 下的依赖名。command 后的参数原样交给目标，包括 --help。
+          description: 按直接依赖别名运行提供方的公开命令，无需重新导出
+          help: |
+            在 alias 前用 --project 指定使用方目录。省略时沿用当前命令环境，global-jr 默认查全局。
+            临时选用同源已下载版本时，--version 也放在 alias 前，不加别名前缀，不改锁。
+            alias 取自使用方的 plugins，command 填提供方的公开命令名。后续参数原样转交，包括 --help。
+            下例分别假定当前项目将笔记工具绑定为 book、将标记工具绑定为 marker。
+          examples:
+            - {project: ., alias: book, command: notes, args: [count, "  Notes  "]}
+            - {project: ., version: 2.0.0, alias: marker, command: stamp, args: [hello]}
         inspect [file]:
           call: $cliInspect
           options: {source: null, project: $/defs/project}
@@ -123,7 +133,7 @@ exports:
       options:
         project: $/defs/project
         source: $/defs/source
-        version: {type: string, description: 按别名@版本临时选版，只有一个依赖时可省略别名}
+        version: {type: string, description: 按别名@版本临时选版；只有一个依赖时可省略别名，指定 --alias 时只填版本}
       exclusive: [source, version]
       commands:
         list: {call: $cliPluginList, exclusive: [project, source], description: 列出可用入口}
@@ -135,17 +145,20 @@ exports:
             kind: {type: string, description: cli 或 action；省略时返回所有同名入口}
             path: {type: string, description: 根命令下的子命令路径，多级用空格分隔}
             artifact: {type: string, description: 直接读取独立命令树 .mjs，不执行制品；名称填原导出名}
-            alias: {type: string, description: 直接查询依赖的公开名，不与 --source、--version 并用}
+            alias: {type: string, description: 按直接依赖的公开名查询，不与 --source 并用}
           help: |
             用 plugin list 查实际名称。按挂载名查询时，--path 只填根命令之后的词。
             用 project list 查直接依赖别名；--alias 后按提供方的公开名查，不需要使用方重新导出。
+            --alias 与 --version 并用时必须指定 --project，版本只填该直接依赖的精确版本，不改锁。
+            命令详情返回 directory 时，调用示例适用于该提供方目录，不表示使用方已挂载命令。
             examples 每项是一次输入；动作的 callbacks 按 JSON Pointer 标出可换步骤及输入、返回约束。
             查独立制品用 --artifact <文件>，不与 --project、--alias、--version、--source 并用。
             location.entry 指出实际入口，resourceRoot 是随包资源根。查询不加载业务模块，不执行示例。
           examples:
-            - {name: notes, kind: cli, path: title format, project: .}
-            - {name: transform, kind: action, project: .}
+            - {name: notes, alias: book, kind: cli, path: title format, project: .}
+            - {name: transform, alias: book, kind: action, project: .}
             - {name: count, alias: book, project: .}
+            - {name: mark, alias: marker, project: ., version: 2.0.0}
 
   actions:
     invoke: ./index.ts#invoke

@@ -110,10 +110,12 @@ test("交付入口不能继续调用被排除的开发绑定，显式选入时�
     const file = join(f.project, "jr.yaml");
     await writeFile(join(f.project, "tool.mjs"), source);
     await writeFile(join(f.project, "run.yaml"), "run: {$tool: {}}\n");
+    await writeFile(file, stringify({ name: "sample", version: "1.2.3", plugins, defaultAction: "tool" }));
+    await assert.rejects(bundle(join(f.root, "invalid.mjs"), { ...f, bindings: { tool: "include" } }),
+      /defaultAction.*tool.*公开动作/);
     for (const entry of [
-      { defaultAction: "tool" },
       { exports: { cli: { run: { call: "$tool", help: "工具" } } } },
-      { exports: { actions: { run: "./run.yaml" } } },
+      { defaultAction: "run", exports: { actions: { run: "./run.yaml" } } },
     ]) {
       await writeFile(file, stringify({ name: "sample", version: "1.2.3", plugins, resources: ["run.yaml"], ...entry }));
       await assert.rejects(bundle(join(f.root, "invalid.mjs"), f), /bindings\.tool.*include/);

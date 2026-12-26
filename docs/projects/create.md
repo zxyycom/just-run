@@ -48,9 +48,13 @@ jr notes count "  Notes  "
 
 在 `plugins` 下，`.yaml` 或 `.yml` 路径指向依赖项目的清单；在 `exports.cli` 或 `exports.actions` 下，它指向要执行的组合请求。
 
-`exports` 决定对外提供什么，不授予服务访问权。省略它时，`plugins` 绑定的动作和引入的公开入口会按别名向外提供。多层引用逐层加前缀，例如 `$left.member.mark`。
+`plugins` 给本项目绑定模块或直接依赖。`exports` 决定其他项目能通过本项目用什么。**省略 `exports` 与写 `exports: {}` 相同**：本项目能[按别名查询和调用依赖](#本地项目)，但不转导它的命令或动作。
 
-一旦声明 `exports`（即使只写了 `triggers`），`global-jr plugin list --project .` 只列出显式导出的命令和动作。本项目仍可使用 `plugins` 绑定的动作或[挂载依赖的命令](commands.md#组合已有命令)。
+`global-jr plugin list --project .` 只列出本项目在 `exports.cli` 和 `exports.actions` 中公开的入口。默认命令和默认动作也只能选本层公开的入口。
+
+每一层都要自己选择公开范围。[挂载命令树](commands.md#组合已有命令)不会一并公开它使用的动作。
+
+公开是复用约定，不是访问控制。有源码的使用方仍可自行引用模块或[源码片段](commands.md#组合已有命令)，但要承担路径变化的风险。服务访问另需授权。
 
 入口名和别名不能为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。命令和动作可以同名，同一作用域内同类入口的最终名称不能冲突。
 
@@ -113,20 +117,24 @@ plugins:
   book: ../command-tree/jr.yaml
 ```
 
-进入 `examples/app/`，查依赖的动作，再试它提供的命令：
+进入 `examples/app/`，对照本项目的公开列表和直接依赖的入口：
 
 ```sh
+global-jr plugin list --project .
 global-jr plugin info count --alias book --project .
-jr book.notes count "Quick start"
+global-jr project run --project . book notes count --help=cli
+global-jr project run --project . book notes count "  Notes  "
 ```
 
-查询返回 `name: book.count`，命令输出 `11`。将下面的请求保存为 `app/` 下的 `count.yaml`，执行 `global-jr run count.yaml`，应得到 `[{"id":"default","result":11}]`：
+列表是 `[]`，点名查询却能找到 `name: book.count`。帮助给出从 `app/` 调用的命令行，最后一条输出 `5`。这里的 `book` 和 `notes` 是两个参数，分别选直接依赖和它公开的根命令，不会生成 `jr book.notes`。
+
+将下面的请求保存为 `app/` 下的 `count.yaml`，执行 `global-jr run count.yaml`，应得到 `[{"id":"default","result":5}]`：
 
 ```yaml
-run: {$book.count: {text: "Quick start"}}
+run: {$book.count: {text: "  Notes  "}}
 ```
 
-提供方指定了 `defaultAction: count`，把 `$book.count` 换成 `$book` 结果不变。这里省略了 `exports`，所以依赖的命令和动作都按别名公开。要用自己的命令名，可[挂载笔记命令树](commands.md#组合已有命令)。
+提供方指定了 `defaultAction: count`，把 `$book.count` 换成 `$book` 结果不变。其他项目只绑定 `app` 时，不能沿这条绑定访问 `book`。要向它们提供命令，再[选择公开的范围和名称](commands.md#组合已有命令)。
 
 **复用带回调的示例**。在 `app/` 执行 `global-jr plugin info transform --alias book --kind action --project .`。
 

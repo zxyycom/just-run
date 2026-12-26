@@ -42,7 +42,7 @@ await writeFile(join(app, "jr.yaml"), "plugins: {media: ../author/feed/jr.yaml, 
 await writeFile(join(app, "store.mjs"), 'export default input => "stored:" + input;');
 await invoke(app, "install", "--project", ".");
 await rename(author, join(sandbox.path, "offline"));
-const info = await invoke(app, "plugin", "info", "media.send", "--project", ".");
+const info = await invoke(app, "plugin", "info", "send", "--alias", "media", "--project", ".");
 assert(object(info) && typeof info.help === "string");
 assert.deepEqual(info.callbacks, callbacks);
 assert.match(info.help, /upload.*source: string.*Promise<string>/);

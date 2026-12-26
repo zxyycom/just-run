@@ -11,6 +11,11 @@ export function projectLauncher() {
   return active.getStore()?.projectLauncher ?? launcher();
 }
 
+// 点名依赖时，临时版本只能相对显式指定的本地项目及其锁解析。
+export function checkAliasVersion(project: unknown, version: unknown) {
+  if (version !== undefined && project === undefined) throw new Error("按别名使用 --version 需要显式指定 --project <目录>");
+}
+
 // 管理器的 undefined 表示全局。显式目录只找该目录，不沿父目录误改其他项目。
 export async function projectFile(directory?: unknown, allowNodeProject = false): Promise<string | undefined> {
   let file: string | undefined;

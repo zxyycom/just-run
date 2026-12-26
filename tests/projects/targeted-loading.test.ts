@@ -85,27 +85,31 @@ test("重叠别名分别匹配剩余名称与默认动作，两个命中仍冲�
 test("短别名沿用旧声明的未命中不能遮住长别名新读到的同名动作", async t => {
   const { put } = await projectWorkspace(t);
   const file = await put("revision/app.yaml", { plugins: {
-    warm: "./via.yaml", a: "./via.yaml", "a.b": "./lib.yaml", "a.b.new": "./run.mjs",
+    a: "./other.yaml", "a.b": "./lib.yaml", "a.b.new": "./lib.yaml",
   } });
-  await put("revision/via.yaml", { plugins: { b: "./lib.yaml" } });
+  await put("revision/other.yaml", { exports: { actions: { "b.new": "./run.mjs" } } });
   await put("revision/run.mjs", "export default () => 42;");
-  await put("revision/lib.yaml", { plugins: { old: "./run.mjs" } });
+  await put("revision/lib.yaml", { exports: { actions: { old: "./run.mjs" } } });
   const load = projectLoader(await readProjectDefinition(file));
-  assert((await load("warm.b.old", null)).has("warm.b.old"));
-  await put("revision/lib.yaml", { plugins: { old: "./run.mjs", new: "./run.mjs" } });
+  assert((await load("a.b.old", null)).has("a.b.old"));
+  // a.b 在旧声明里找不到 new；a.b.new 首次选源时，默认动作 new 已与 a 的 b.new 冲突。
+  await put("revision/lib.yaml", { defaultAction: "new", exports: { actions: { old: "./run.mjs", new: "./run.mjs" } } });
   await assert.rejects(load("a.b.new", null), /名称冲突 a\.b\.new/);
 });
 
-test("复用未命中前检查子图是否经过新来路的祖先", async t => {
+test("点名未公开的多层路径不沿私有别名判环，选中实际经过该环的组合才拒绝", async t => {
   const { put } = await projectWorkspace(t);
   const file = await put("miss/app.yaml", { plugins: { a: "./lib.yaml", "a.v": "./via.yaml" } });
   await put("miss/lib.yaml", { plugins: { "v.l": "./leaf.yaml" } });
-  await put("miss/via.yaml", { plugins: { l: "./leaf.yaml" } });
-  await put("miss/leaf.yaml", { plugins: { back: "./via.yaml" } });
+  await put("miss/via.yaml", { plugins: { l: "./leaf.yaml" }, exports: { actions: { check: "./check.yaml" } } });
+  await put("miss/check.yaml", "run: {$l.visit: null}");
+  await put("miss/leaf.yaml", { plugins: { back: "./via.yaml" }, exports: { actions: { visit: "./visit.yaml" } } });
+  await put("miss/visit.yaml", "run: {$back.check: null}");
   const target = "a.v.l.back.missing";
+  await assert.rejects(selectAction(await readProjectDefinition(file), target), /未找到动作 a\.v\.l\.back\.missing/);
+  assert(!(await loadProject(file, { target })).registry.has(target));
   const cycle = /项目循环依赖.*via\.yaml.*leaf\.yaml.*via\.yaml/;
-  await assert.rejects(selectAction(await readProjectDefinition(file), target), cycle);
-  await assert.rejects(loadProject(file, { target }), cycle);
+  await assert.rejects(loadProject(file, { target: "a.v.check" }), cycle);
 });
 
 test("跨项目组合不能通过另一份请求绕过祖先项目检查", async t => {
@@ -137,7 +141,12 @@ test("已从直达路径查过的命令，换一条路径仍检查子树里的�
 test("同一组合经两条路径进入，静态声明和回调补绑各按实际祖先判环", async t => {
   const { put } = await projectWorkspace(t);
   const file = await put("routes/app.yaml", { plugins: { lib: "./lib.yaml", via: "./via.yaml" } });
-  await put("routes/via.yaml", { plugins: { lib: "./lib.yaml", leaf: "./leaf.mjs" } });
+  await put("routes/via.yaml", {
+    plugins: { lib: "./lib.yaml" },
+    exports: { actions: { leaf: "./leaf.mjs", direct: "./via-direct.yaml", outer: "./via-outer.yaml" } },
+  });
+  await put("routes/via-direct.yaml", "run: {$lib.direct: null}");
+  await put("routes/via-outer.yaml", "run: {$lib.outer: null}");
   await put("routes/lib.yaml", {
     plugins: {
       via: "./via.yaml", send: { module: "./send.mjs", callbacks: { "/to": {} } },
@@ -153,13 +162,13 @@ test("同一组合经两条路径进入，静态声明和回调补绑各按实�
   await put("routes/read.mjs", "export default ({x}, ctx) => ctx.call(x);");
   const owner = await readProjectDefinition(file);
   const both = (name: string) => loadProjectRequest(owner, {
-    tasks: ["lib", "via.lib"].map(id => ({ id, run: { ["$" + id + "." + name]: null } })),
+    tasks: ["lib", "via"].map(id => ({ id, run: { ["$" + id + "." + name]: null } })),
   });
   const cycle = /项目循环依赖.*via\.yaml.*lib\.yaml.*via\.yaml/;
   await assert.rejects(both("direct"), cycle);
   const { registry } = await both("outer");
   assert.equal(await runAction("lib.outer", null, registry), 42);
-  await assert.rejects(runAction("via.lib.outer", null, registry), cycle);
+  await assert.rejects(runAction("via.outer", null, registry), cycle);
 });
 
 test("按变体合并后的槽位加载动作，未使用的循环定义仍须拒绝", async t => {
@@ -179,17 +188,46 @@ test("按变体合并后的槽位加载动作，未使用的循环定义仍须�
   await assert.rejects(loadProjectRequest(owner, { ...raw, defs: { bad: { $ref: "#/defs/bad" } } }), /循环引用.*defs\/bad/);
 });
 
-test("查询依赖别名只匹配默认动作，不读取同名命令的挂载", async t => {
+test("本地默认动作与提供方按种类点查不读取同名命令的挂载", async t => {
   const { put } = await projectWorkspace(t);
   const file = await put("alias.yaml", { plugins: { kit: "./alias-kit.yaml" } });
   await put("alias-kit.yaml", {
     plugins: { absent: "./missing.yaml" }, defaultAction: "count",
     exports: { actions: { count: "./unloaded.mjs" }, cli: { count: "absent#cli/show" } },
   });
-  assert.partialDeepStrictEqual(await queryEntries("plugin", { name: "kit" }, file), {
-    kind: "action", name: "kit", declaration: { name: "count" },
+  assert.equal((await selectAction(await readProjectDefinition(file), "kit")).name, "count");
+  await assert.rejects(queryEntries("plugin", { name: "kit" }, file), /找不到公开入口.*kit/);
+  const query = { alias: "kit", name: "count" };
+  assert.partialDeepStrictEqual(await queryEntries("plugin", { ...query, kind: "action" }, file), {
+    kind: "action", name: "kit.count", declaration: { name: "count" },
   });
-  await assert.rejects(queryEntries("plugin", { name: "kit.count" }, file), /missing\.yaml/);
+  await assert.rejects(queryEntries("plugin", query, file), /missing\.yaml/);
+});
+
+test("直接依赖的公开命令和默认动作不能充当使用方未公开的默认入口", async t => {
+  const { put } = await projectWorkspace(t);
+  await put("kit.yaml", {
+    defaultAction: "count", exports: { actions: { count: "./count.mjs" }, cli: { notes: { call: "$count" } } },
+  });
+  const plugins = { kit: "./kit.yaml" };
+  for (const exports of [undefined, {}]) {
+    const file = await put("reader.yaml", { plugins, exports, defaultAction: "kit" });
+    await assert.rejects(listProject(file), /defaultAction.*kit.*公开动作/);
+    await put("reader.yaml", { plugins, exports, defaultCli: "kit.notes" });
+    await assert.rejects(invokeProject(["--help"], file), /defaultCli.*命令树/);
+  }
+});
+
+test("defaultCli 指向不存在的命令或脚本时全量列表报错，点查其他命令树仍成功", async t => {
+  const { put } = await projectWorkspace(t);
+  await put("count.mjs", "export default () => 5;");
+  const cli = { notes: { commands: { count: "./count.mjs" } }, script: "./count.mjs" };
+  for (const defaultCli of ["missing", "script"]) {
+    const file = await put("jr.yaml", { defaultCli, exports: { cli } });
+    await assert.rejects(listProject(file), new RegExp("defaultCli.*" + defaultCli + ".*命令树"));
+    const [notes] = await listProject(file, undefined, "notes", "cli");
+    assert(notes?.kind === "cli" && notes.name === "notes" && notes.tree);
+  }
 });
 
 test("整组转导与显式同名、挂载环路不能被定向查找掩盖", async t => {

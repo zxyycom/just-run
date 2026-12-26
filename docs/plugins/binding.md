@@ -12,7 +12,7 @@
 
 ## 模块与声明
 
-在 `exports.actions` 下公开动作，或在 `plugins` 下绑定模块供项目使用。省略 `exports` 时，`plugins` 中绑定的动作也会[按别名公开](../projects/create.md#路径与可见性)。
+在 `exports.actions` 下声明供其他项目调用的动作。只给本项目用的模块放在 `plugins` 下；即使省略 `exports`，这些绑定也[不对外公开](../projects/create.md#路径与可见性)。
 
 - `count: ./plugins/count.mjs` 使用[默认导出](../../examples/plugins/count.mjs)。需要 [`key`](#嵌套调用与复用)、[`resume` 或 `cancel`](usage.md#子调用和外部工作) 时，在同一模块中额外导出这些函数。
 - `sum: ./math.mjs#add` 只取具名函数 `add`，不带入模块里的其他钩子。`#` 紧跟路径。一个模块可以按不同名字绑定多个函数。
@@ -98,7 +98,9 @@ callbacks:
 - **调用**：将原表达式和实参一起传给 `await ctx.call(input.upload, input.image)`。先检查回调的 `schema`，再按目标动作的声明检查实参。实参中新增的嵌套调用按目标的槽位识别，在本次调用所属的项目或托管授权范围内解析。
 - **返回**：先检查目标的 `resultSchema`，再检查回调的返回约定。复用同键结果时仍按本次调用方的约定检查。
 
-当提供方[声明的可选包](../projects/manifest.md#公开入口与依赖)确实未安装时，只有 `callbacks` 位置可以延后缺包诊断。预检仍检查表达式、空占位和调用方的约束，`preview` 用 `unverifiedCallbacks` 标明未验证的目标动作、依赖别名和包名。经多层公开别名引用时也按原提供方判断。已安装的目标、普通槽位和直接调用仍按通常规则检查。
+当提供方[声明的可选包](../projects/manifest.md#公开入口与依赖)确实未安装时，只有 `callbacks` 位置可以延后缺包诊断。预检仍检查表达式、空占位和调用方的约束，`preview` 用 `unverifiedCallbacks` 标明未验证的目标动作、依赖别名和包名。
+
+组合内部的可选回调按声明它的项目判断，调用组合不会让下游取得它的私有绑定。已安装的目标、普通槽位和直接调用仍按通常规则检查。
 
 本地运行可走不使用该回调的分支。调用回调（`ctx.call`）或检查其权限（`ctx.checkPermission`）时会报告缺包。托管接入要求能固定所需的绑定身份。
 

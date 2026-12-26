@@ -43,7 +43,9 @@ global-jr plugin info count --alias book --kind action --project .
 run: {$book.count: {text: "Quick start"}}
 ```
 
-这里的 `peek` 只给命令树改名。使用方的 [`exports`](../projects/create.md#路径与可见性) 只公开了 `peek`，因此去掉 `--alias book` 就查不到 `count`。使用方自己的请求仍能调用 `$book.count`。另见[编辑器引用](../../README.md#在另一个项目里复用)。
+`peek` 只给命令树改名。使用方没有公开 `count`，去掉 `--alias book` 就查不到它。
+
+若像[编辑器示例](../../README.md#在另一个项目里复用)一样只保留 `plugins`，`global-jr plugin list --project .` 返回 `[]`，但按别名查询和调用 `$book.count` 都不变。
 
 ## 选择查询范围
 
@@ -55,12 +57,13 @@ global-jr project list --project .
 ```
 
 - **查使用方公开的命令或动作**：`global-jr plugin info <入口名> --project .`。
-- **查直接依赖**：`global-jr project info <别名> --project .`。即使没有重新导出，也能[按依赖别名查动作](#区分提供方和使用方)。
+- **查直接依赖**：`global-jr project info <别名> --project .` 看它的 `entries`。无需重新导出，就能[按依赖别名查命令或动作](#区分提供方和使用方)。
 - **查全局环境**：以上命令省略 `--project .`。不确定工具是否已启用时，先查 `global-jr project list`。
 
 **项目范围**：`--project .` 要求当前目录有 `jr.yaml`，不向上查找。在子目录用 `--project <项目根目录>`。最近项目本身提供 `plugin` 管理命令时，`jr plugin list` 默认查该项目。
 
-查同一来源已下载的另一版 JR 发行依赖时，在 `plugin list` 或 `plugin info` 上加 [`--version 别名@版本`](../installation/releases.md#临时试用)。
+[临时试用另一版发行依赖](../installation/releases.md#临时试用)时，在本项目的 `plugin list` 或 `plugin info` 上加 `--version 别名@版本`。
+若 `plugin info` 已用 `--alias` 选定依赖，须指定 `--project`，版本只填精确值。
 
 **全局范围**：默认全局环境的 `plugin list` 列出依赖提供的命令。若 `JR_HOME/jr.yaml` 自定义了命令，则按该清单的公开入口查询。
 
@@ -84,14 +87,16 @@ HTTPS 源会读取索引和发行清单，外置 Schema 保留引用。查源只
 
 ## 区分提供方和使用方
 
-`plugin info` 默认按当前范围的实际名称查。加 `--alias` 时只查指定的直接依赖，填提供方的原公开名。查询时 `--alias`、`--source`、`--version` 三者最多选一个。
+`plugin info` 默认按当前范围的公开名查。加 `--alias` 时只查指定的直接依赖，填提供方的原公开名。`--source` 不能与 `--alias` 或 `--version` 并用。
 
-使用方显式声明了 `exports` 时，按依赖别名查命令会显示提供方目录中的用法。比较[计数示例](#试一次命令和动作)的 `app/` 中两次查询：
+比较[计数示例](#试一次命令和动作)的 `app/` 中两次查询：
 
 - `global-jr plugin info peek --project .` 返回使用方的调用方式 `jr peek`。
 - `global-jr plugin info notes --alias book --kind cli --project .` 返回提供方目录 `directory` 和在该目录使用的 `jr notes`。
 
-要在使用方直接用 `jr notes`，就[按该名称挂载命令树](../projects/commands.md#组合已有命令)。若 `app/jr.yaml` 只写 `plugins`，依赖的公开入口[自动带上别名前缀](../projects/create.md#路径与可见性)，此时用 `jr book.notes count "Quick start"`。
+留在使用方目录时，运行 `global-jr project run --project . book notes count --help=cli`。帮助中的命令可在原地复制执行，无需挂载。
+
+要让使用方自己提供 `jr notes`，才[按该名称挂载命令树](../projects/commands.md#组合已有命令)。
 
 在[联调示例](../../examples/plugin-package.md#从源码联调到插件包)的 `app/` 中，用 `global-jr project info lib --project .` 查 `defaultAction`。它是 `route`，所以请求中的 `$lib` 等同于 `$lib.route`。
 

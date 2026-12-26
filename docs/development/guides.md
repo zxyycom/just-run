@@ -46,7 +46,8 @@
 把 [Just Run Skill](../../skills/just-run/SKILL.md) 当作可能单独拿到的使用说明。保留选入口、查已有工具和试跑小插件所需的步骤。详细规则写在[领域正文](#选择正文位置)，扩展阅读给出安装版路径。Skill 原文也会内嵌在单文件里，正文中的路径不会随链接改写。
 
 1. **试用**：只用本版 `global-jr skill` 的输出和可用命令，先查找并复用已有动作，再在空目录按示例补缺。核对命令、单次与批量请求、嵌套调用和回调替换的实际结果。
-2. **核对版本**：[源码命令](../../skills/just-run/index.mjs)读取插件内的原文；[独立文件](../installation/start.md#获取随版-skill)读取构建时内嵌的副本。用 [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts)（需 Bun）核对两轮构建后的输出与原文逐字一致。
+2. **跨项目复用**：在 [`app/`](../../skills/just-run/SKILL.md#跨项目复用) 按别名查动作、运行命令。对比挂载前后的公开列表、下游调用和帮助中的命令路径。
+3. **核对版本**：[源码命令](../../skills/just-run/index.mjs)读取插件内的原文；[独立文件](../installation/start.md#获取随版-skill)读取构建时内嵌的副本。用 [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts)（需 Bun）核对两轮构建后的输出与原文逐字一致。
 
 ## 核对安装结果
 

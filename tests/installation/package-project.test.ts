@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 import { projectRef } from "../../plugins/project/references.ts";
 import { resolvePackage, resolvePackageProject } from "../../plugins/project/packages.ts";
 import { listProject, loadProject, runStructuredCommand } from "../../plugins/project/loader.ts";
+import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -38,9 +39,9 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
   await install();
   assert.equal((await resolvePackageProject(suite, name)).file, await realpath(provider));
   await put("suite/package.json", { dependencies: { other: "1" } });
-  await assert.rejects(listProject(suite), /package\.json.*直接依赖.*@lab\/stamp/);
+  await assert.rejects(queryEntries("plugin", { alias: "lib", name: "route" }, suite), /package\.json.*直接依赖.*@lab\/stamp/);
   await put("suite/package.json", { peerDependencies: { [name]: "1" } });
-  await assert.rejects(listProject(suite, "lib@1.0.0"), /pnpm.*--version/);
+  await assert.rejects(loadProject(suite, { target: "lib.route", version: "lib@1.0.0" }), /pnpm.*--version/);
 });
 
 test("包绑定拒绝路径、无效包名和 JR 选版，也不能写入发行依赖", () => {
@@ -54,16 +55,13 @@ test("源码与包挂载都能按别名选择默认和具名动作，不加载�
   const { put, install } = await packages(t);
   await install();
   await put(pkg + "/act.mjs", 'export const route = ({text}) => "stamp:" + text;');
-  const app = await put("app/jr.yaml", `plugins: {suite: ../suite/jr.yaml}
-exports:
-  cli:
-    review:
-      commands:
-        check <text>: $suite.lib
-        named <text>: $suite.lib.route
-`);
+  const app = await put("app/jr.yaml", {
+    plugins: { suite: "../suite/jr.yaml" }, exports: { cli: { review: "suite#cli/review" } },
+  });
   for (const ref of ["../" + pkg + "/jr.yaml", { package: name }]) {
-    await put("suite/jr.yaml", { plugins: { lib: ref } });
+    await put("suite/jr.yaml", { plugins: { lib: ref }, exports: { cli: {
+      review: { commands: { "check <text>": "$lib", "named <text>": "$lib.route" } },
+    } } });
     const [review] = await listProject(app);
     assert(review.kind === "cli" && review.tree);
     assert.deepEqual(await runStructuredCommand(review, ["check", "ok"]), { stdout: "stamp:ok", stderr: "", exitCode: 0 });
@@ -76,8 +74,10 @@ test("默认动作不能与本地动作重名，也不能指向未导出的绑�
   await install();
   await put("suite/jr.yaml", "plugins: {lib: {package: '@lab/stamp'}}\nexports: {actions: {lib: ./other.mjs}}");
   await assert.rejects(listProject(suite), /冲突.*lib/);
-  await put(pkg + "/jr.yaml", "defaultAction: hidden\nplugins: {hidden: ./act.mjs}\nexports: {actions: {}}");
-  await assert.rejects(listProject(provider), /defaultAction.*hidden/);
+  for (const exports of [undefined, {}, { actions: {} }]) {
+    await put(pkg + "/jr.yaml", { defaultAction: "hidden", plugins: { hidden: "./act.mjs" }, exports });
+    await assert.rejects(listProject(provider), /defaultAction.*hidden.*公开动作/);
+  }
 });
 
 test("虚拟仓内按提供方查包，验证包名；普通 Node 包不能冒充 JR 项目", async t => {
@@ -91,7 +91,7 @@ test("虚拟仓内按提供方查包，验证包名；普通 Node 包不能冒�
 });
 
 test("嵌套默认组合使用私有运行表，同一挂载下别名共享，不同挂载独立计数", async t => {
-  const { put, provider, install } = await packages(t);
+  const { put, provider, suite, install } = await packages(t);
   await install();
   const counter = store + "/counter";
   await put(counter + "/package.json", { name: "counter" });
@@ -102,12 +102,20 @@ plugins: {private: {package: counter}}
 exports: {actions: {route: ./route.yaml}}
 `);
   await put(pkg + "/route.yaml", "run: {$private.count: same}");
-  await put("suite/jr.yaml", "defaultAction: lib\nplugins: {lib: {package: '@lab/stamp'}}");
+  await put("suite/jr.yaml", {
+    defaultAction: "route", plugins: { lib: { package: name } },
+    exports: { actions: { route: "./default.yaml", named: "./named.yaml" } },
+  });
+  await put("suite/default.yaml", "run: {$lib: {}}");
+  await put("suite/named.yaml", "run: {$lib.route: {}}");
+  const local = (await loadProject(suite)).registry;
+  assert(local.has("lib") && local.has("lib.route"));
+  assert(!local.has("lib.private.count"));
   const app = await put("app/jr.yaml", "plugins: {left: ../suite/jr.yaml, right: ../suite/jr.yaml}");
   const { registry } = await loadProject(app);
-  assert(!registry.has("left.lib.private.count"));
+  assert(!registry.has("left.lib") && !registry.has("left.lib.route") && !registry.has("left.lib.private.count"));
   assert(!(await loadProject(provider)).registry.has("private"), "没有 defaultAction 时不能自动选择唯一动作");
-  const tasks = ["left", "left.lib", "left.lib.route", "right"].map(id => ({ id, run: { ["$" + id]: {} } }));
+  const tasks = ["left", "left.route", "left.named", "right"].map(id => ({ id, run: { ["$" + id]: {} } }));
   const [a, b, c, d] = await createRuntime(registry).run(expand({ tasks }, registry), "alias");
   assert.equal(a.result, b.result);
   assert.equal(a.result, c.result);

@@ -47,11 +47,11 @@ console.log(JSON.stringify(mark(process.argv[2])));
 Set-Location "$lab/app"
 global-jr preview request.yaml
 global-jr run request.yaml
-jr marker.stamp hello
-global-jr plugin info marker.mark --project .
+global-jr project run --project . marker stamp hello
+global-jr plugin info mark --alias marker --project .
 ```
 
-预览显示 `marker.mark` 和 `hello`。动作的 `result` 与命令打印的内容都是 `{"v":1,"value":"hello"}`。`marker` 是使用方起的别名，换成 `left` 就用 `$left.mark` 和 `jr left.stamp`。
+预览显示 `marker.mark` 和 `hello`。动作的 `result` 与命令打印的内容都是 `{"v":1,"value":"hello"}`。`marker` 是使用方起的别名，`mark` 和 `stamp` 是提供方公开的动作和脚本。使用方不需要导出它们。
 
 ## 发布并安装第一版
 
@@ -79,11 +79,12 @@ plugins:
 ```powershell
 Set-Location "$lab/app"
 global-jr install --project .
-global-jr plugin info marker.mark --project .
+global-jr plugin info mark --alias marker --project .
+global-jr project run --project . marker stamp hello
 global-jr run request.yaml
 ```
 
-动作版本为 `1.0.0`，结果中的 `v` 为 `1`。
+动作版本为 `1.0.0`，命令和请求结果中的 `v` 都为 `1`。
 
 ## 只更新本机命令
 
@@ -96,23 +97,33 @@ global-jr publish dist $feed
 Set-Location "$lab/app"
 global-jr update stamp --latest
 global-jr stamp hello
+global-jr project run --project . marker stamp hello
 global-jr run request.yaml
 ```
 
-`global-jr stamp hello` 输出第二版。`global-jr run request.yaml` 仍按项目锁返回第一版。
+`global-jr stamp hello` 输出第二版。后两条都选 `app/` 的依赖，仍按项目锁返回第一版。
 
 ## 试用并切换项目版本
 
 保持在 `app/`。全局更新已将第二版下载到共用的制品存储，可在当前项目临时选用：
 
 ```powershell
-global-jr plugin list --project . --version marker@2.0.0
-global-jr plugin info marker.mark --project . --version marker@2.0.0
+global-jr plugin info mark --alias marker --project . --version 2.0.0
+global-jr project run --project . --version 2.0.0 marker stamp hello
 global-jr preview --version marker@2.0.0 request.yaml
 global-jr run --version marker@2.0.0 request.yaml
-jr --version marker@2.0.0 marker.stamp hello
 ```
 
-再运行 `global-jr run request.yaml`，结果仍为第一版。项目的 `marker` 没有限定版本范围，可直接用 `global-jr update marker --project .` 切换。
+前两条已用 `--alias marker` 或位置参数 `marker` 选好直接依赖，所以在 `--project .` 下只给精确版本。查询返回 `version: 2.0.0`，脚本输出 `{"v":2,"value":"hello"}`。
 
-更新项目锁后，用 `global-jr run request.yaml` 和 `jr marker.stamp hello` 核对动作和命令都返回第二版。详见[安装与选版](../docs/installation/releases.md#安装与选版)。
+预览和运行请求时，用 `marker@2.0.0` 指明切换哪个依赖。运行结果中的 `v` 为 `2`。只有使用方自己公开了命令，才用 [`jr --version marker@2.0.0 <本项目命令>`](../docs/installation/releases.md#临时试用)。这里的 `stamp` 是作者项目的脚本。
+
+临时选版不传给子项目，也不改锁。去掉 `--version`，确认命令和请求仍返回第一版。项目的 `marker` 没有限定版本范围，按以下步骤持久切换：
+
+```powershell
+global-jr update marker --project .
+global-jr project run --project . marker stamp hello
+global-jr run request.yaml
+```
+
+更新项目锁后，两次结果中的 `v` 都应为 `2`。详见[安装与选版](../docs/installation/releases.md#安装与选版)。

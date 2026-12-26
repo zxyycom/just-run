@@ -57,10 +57,13 @@ global-jr build dist
 global-jr publish dist feed
 global-jr use ./feed/jr.yaml --project ../app
 global-jr project info notebook --project ../app
-global-jr plugin info notebook.notes --project ../app --path "title format"
+global-jr plugin info notes --alias notebook --project ../app --path "title format"
+global-jr project run --project ../app notebook notes title format "Quick start" --upper
 ```
 
-核对使用方选中 `notebook@1.0.0`，并能读到 `format` 的 `upper` 选项。要验证版本切换，见[在本机发布两个版本](../../examples/project-versions.md)。若改用 [`install .` 或 `use .`](../installation/releases.md#从作者目录安装)，JR 会走内置构建和本机发布，跳过自定义构建与发布请求。
+核对使用方选中 `notebook@1.0.0`，能读到 `format` 的 `upper` 选项，命令输出 `QUICK START`。这里按依赖别名调用制品，`app` 本身没有导出命令。
+
+要验证版本切换，见[在本机发布两个版本](../../examples/project-versions.md)。若改用 [`install .` 或 `use .`](../installation/releases.md#从作者目录安装)，JR 会走内置构建和本机发布，跳过自定义构建与发布请求。
 
 ### 交付服务入口
 

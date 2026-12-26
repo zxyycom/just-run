@@ -82,10 +82,8 @@ function projectDefinition(file: string, doc: Record<string, Json>) {
   const exports = table(doc.exports, file + " exports");
   const cli = table(exports.cli, file + " exports.cli");
   const actions = table(exports.actions, file + " exports.actions");
-  // 省略 exports 时，插件转导的公开名要等实际绑定后才知道。
-  const defaultAction = defaultActionName(doc.defaultAction, file + " defaultAction", doc.exports === undefined ? undefined : actions);
+  const defaultAction = defaultActionName(doc.defaultAction, file + " defaultAction", actions);
   const defaultCli = doc.defaultCli === undefined ? undefined : text(doc.defaultCli, file + " defaultCli");
-  if (defaultCli && !Object.keys(cli).length) throw new Error(file + " defaultCli：需要在 exports.cli 中声明命令树");
   return {
     file, doc, name, version, description, limits, refs,
     settings: doc.settings === undefined ? undefined : { file, version, value: doc.settings },
@@ -104,5 +102,5 @@ export async function inspectProject(file?: string) {
 
 // 只有依赖的全局清单沿用发行版管理器；自定义清单的执行和查询都由其公开声明决定。
 export function hasOwnCommands(project: ProjectDefinition) {
-  return Object.keys(project.cli).length > 0 || Object.keys(project.commands).length > 0;
+  return project.defaultCli !== undefined || Object.keys(project.cli).length > 0 || Object.keys(project.commands).length > 0;
 }

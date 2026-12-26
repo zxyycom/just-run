@@ -4,7 +4,7 @@ import { entryInfo } from "@just-run/project/config";
 import type { Pin } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import type { Json } from "@just-run/contracts";
-import type { Entry as ProjectEntry } from "@just-run/project/load";
+import type { Entry as ProjectEntry } from "@just-run/project/discovery";
 
 // 源中只有发行清单；不读取制品，不把外置 Schema 当成本地路径。
 export function publishedEntries(pin: Pin) {

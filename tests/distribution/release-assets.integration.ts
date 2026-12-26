@@ -141,7 +141,7 @@ await checkInstallation(offline);
 const probe = join(lab.path, "probe");
 await mkdir(probe);
 await writeFile(join(probe, "jr.yaml"), JSON.stringify({ plugins: { events: join(offline, "plugins/events/jr.yaml") } }));
-assert.partialDeepStrictEqual(JSON.parse(await node(join(offline, cli), "plugin", "info", "--project", probe, "events.subscribe")),
+assert.partialDeepStrictEqual(JSON.parse(await node(join(offline, cli), "plugin", "info", "--project", probe, "subscribe", "--alias", "events")),
   { project: "jr-events", version, name: "events.subscribe" });
 
 // 旧入口与候选内容不同，不能只更新版本清单就通过升级验收。

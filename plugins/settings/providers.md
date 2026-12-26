@@ -127,8 +127,8 @@ assert.equal(calls, 1);
 
 受信装配端可用 `bindSettingsCallback` 把设置字符串选择的提供方绑定为回调。它同步读取 `.providers.yaml`，核对授权，返回动作名 `name` 和异步 `call(input, signal)`。
 
-- **绑定**：`use: action` 只用于回调，`with` 只填 `action`，值为不带 `$` 的公开动作名，如 `messenger.send`。普通值和凭据不能用动作绑定。
-- **加载**：调用时才从全局项目选择公开的本地动作。全局根须为本机绝对路径，依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。修改绑定或授权后须重新装配。
+- **绑定**：`use: action` 只用于回调，`with` 只填 `action`，值为全局项目可调用的本地动作名，不带 `$`。例如 `messenger.send` 选直接依赖 `messenger` 公开的 `send`，无需全局项目再次导出。普通值和凭据不能用动作绑定。
+- **加载**：调用时才从全局项目选择动作。全局根须为本机绝对路径，依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。修改绑定或授权后须重新装配。
 - **传参**：只传 JSON 数据。目标槽位中出现动作表达式或回调占位时拒绝调用，避免借此装配其他全局动作。槽位之外的同名键仍是普通数据。
 
 ### 在本地试跑回调
@@ -184,7 +184,7 @@ console.log(callback.name, await callback.call('hello'));
 
 | 调用错误码 | 应检查或采取的行动 |
 | --- | --- |
-| `configuration` | 检查全局 JR 项目、目标的公开本地绑定、依赖和声明。 |
+| `configuration` | 检查全局 JR 项目、目标的本地绑定、依赖和声明。 |
 | `nested-input` | 从实参槽位移除调用表达式，改传业务数据。 |
 | `caller-schema` | 修正装配时提供的 `schema` 或 `resultSchema`。 |
 | `caller-input` / `caller-result` | 核对调用方约定的实参或返回值。 |

@@ -82,7 +82,7 @@ exports:
 
 2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store` 和 `archive`。在 `request.yaml` 和 `archive.yaml` 中把 `$generate` 改成 `$media.generate`。
 
-3. 在 `consumer/` 执行 `global-jr install --project .`，用 `global-jr plugin info media.generate --project .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
+3. 在 `consumer/` 执行 `global-jr install --project .`，用 `global-jr plugin info generate --alias media --project .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
 
 再用请求副本试一次数字 `image`。这次生成的输入 Schema 已要求 `image` 为字符串，**预览就会失败**，无需执行回调。见[从声明生成帮助和校验规则](../docs/plugins/contracts.md#从声明生成帮助和校验规则)。
 

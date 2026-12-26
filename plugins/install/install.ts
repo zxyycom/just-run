@@ -18,7 +18,7 @@ import { readText } from "@just-run/paths/text";
 import { planPackage } from "./package.ts";
 import { checkName, object } from "@just-run/contracts";
 import { withPnpm } from "@just-run/pnpm";
-import { candidateCommands, listProject } from "@just-run/project/load";
+import { candidateCommands, listProject } from "@just-run/project/discovery";
 import { findProjectSource, selectProject } from "@just-run/project/resolve";
 import { inCurrentPath } from "./command-path.ts";
 import { commandTarget } from "@just-run/cli/target";

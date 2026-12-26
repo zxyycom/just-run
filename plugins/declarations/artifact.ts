@@ -7,7 +7,7 @@ import { exampleFields } from "@just-run/project/config";
 import { checkArtifactPaths } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import { text, isStringArray, object } from "@just-run/contracts";
-import { maxDocumentBytes } from "@just-run/dsl/request";
+import { maxDocumentBytes } from "@just-run/dsl/document";
 
 export type BindingSource = {
   kind: "action" | "module" | "request";
@@ -16,10 +16,10 @@ export type BindingSource = {
   action?: string;
 };
 
-export function publicAction(owner: ProjectDefinition, name: string): BindingSource {
+export function publicAction(owner: Pick<ProjectDefinition, "name" | "version"> & { actions: object }, name: string): BindingSource {
   return {
     kind: "action", project: owner.name, version: owner.version,
-    action: owner.doc.exports === undefined || Object.hasOwn(owner.actions, name) ? name : undefined,
+    action: Object.hasOwn(owner.actions, name) ? name : undefined,
   };
 }
 

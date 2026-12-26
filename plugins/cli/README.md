@@ -92,7 +92,14 @@ global-jr plugin info notes --project . --path count
 即可用 `jr length "Quick start"` 得到 `11`。
 查询和挂载时用根命令名 `length`。
 
-`alias` 和 `aliases` 只用于子命令。`book.notes` 中的 `book` 是依赖别名。要把依赖的完整命令树挂到自己的 `commands` 下，用 `book#cli/notes`。
+`alias` 和 `aliases` 只用于子命令。依赖别名在使用方的 `plugins` 声明。例如把笔记项目绑定为 `book`，在使用方根目录运行：
+
+```sh
+global-jr project run --project . book notes count --help=cli
+global-jr project run --project . book notes count "  Notes  "
+```
+
+帮助中的示例沿用这条调用路径，第二条输出 `5`。要让使用方也提供整棵树，才在 `exports.cli` 下写 `length: book#cli/notes`；挂载后的帮助写 `jr length count --help=cli`。
 
 下面是另一种写法：把笔记清单的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
 

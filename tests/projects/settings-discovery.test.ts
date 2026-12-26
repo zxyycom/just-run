@@ -149,7 +149,7 @@ test("省略 id 只从提供方正式 package.json 推导，并在声明中内�
   }
 });
 
-test("转导同一个无描述脚本时，各挂载仍查询自己的提供方声明", async t => {
+test("两个直接依赖指向同一个无描述脚本时，按各自别名查设置，不自动登记命令名", async t => {
   const { put, file } = await projectWorkspace(t);
   const python = { id: "python-kit", fields: { python: { type: "string", shared: true } } };
   const shell = { id: "shell-kit", fields: { shell: { type: "string", shared: true } } };
@@ -160,10 +160,19 @@ test("转导同一个无描述脚本时，各挂载仍查询自己的提供方�
   await put("app/jr.yaml", { plugins: { a: "../a/jr.yaml", b: "../b/jr.yaml" } });
   const project = file("app");
   assert.deepEqual(await listSettings(project), [
-    { names: ["a", "a.tool"], id: python.id, version: "local", source: file("a/jr.yaml") },
-    { names: ["b", "b.tool"], id: shell.id, version: "local", source: file("b/jr.yaml") },
+    { names: ["a"], id: python.id, version: "local", source: file("a/jr.yaml") },
+    { names: ["b"], id: shell.id, version: "local", source: file("b/jr.yaml") },
   ]);
   assert.deepEqual(await sharedSettingsDeclarations(project), [python, shell]);
+  await assert.rejects(findSettings("a.tool", project), /未发现该设置/);
+  // 全局工具仍枚举直接依赖的命令，不能按共同的脚本路径合并两个提供方。
+  await put("home/jr.yaml", { plugins: { a: "../a/jr.yaml", b: "../b/jr.yaml" } });
+  await invocation.run({ file: undefined }, async () => {
+    assert.deepEqual((await listSettings()).map(row => row.names), [["a", "tool"], ["b", "tool"]]);
+    assert.deepEqual(await findSettings("a"), python);
+    assert.deepEqual(await findSettings("b"), shell);
+    await assert.rejects(findSettings("tool"), /不唯一/);
+  });
 });
 
 test("根项目及仅动作依赖按声明发现，多个入口不重复且稳定标识可点查", async t => {
@@ -182,10 +191,14 @@ test("根项目及仅动作依赖按声明发现，多个入口不重复且稳�
   await put("kit/jr.yaml", { version: "2", settings: kit, exports: { actions: { scale: "./never.mjs" }, cli: {
     one: { call: "./never.mjs" }, two: { call: "./never.mjs" },
   } } });
+  assert.deepEqual((await listSettings(file("app")))[1].names, ["kit"]);
+  await assert.rejects(findSettings("kit.two", file("app")), /未发现该设置/);
+  await put("app/jr.yaml", { settings: app, plugins: { kit: "../kit/jr.yaml" },
+    exports: { cli: { first: "kit#cli/one", second: "kit#cli/two" } } });
   const rows = await listSettings(file("app"));
   assert.equal(rows.length, 2);
-  assert.deepEqual(rows[1].names, ["kit", "kit.one", "kit.two"]);
-  assert.deepEqual(await findSettings("kit.two", file("app")), kit);
+  assert.deepEqual(rows[1].names, ["kit", "first", "second"]);
+  assert.deepEqual(await findSettings("second", file("app")), kit);
 });
 
 test("不同来源同一标识不能按标识或设置别名选择", async t => {
@@ -198,7 +211,7 @@ test("不同来源同一标识不能按标识或设置别名选择", async t => 
   await assert.rejects(findSettings("a", file("app")), /同一 settings.id/);
 });
 
-test("全局环境发现直接依赖及经公开入口转导的仅动作插件", async t => {
+test("全局环境能发现仅动作直接依赖，但不穿透中间项目的私有绑定", async t => {
   const { put } = await projectWorkspace(t);
   const settings = { id: "global-action", fields: { python: { type: "string", shared: true } } };
   await put("home/jr.yaml", { plugins: { action: "../action/jr.yaml" } });
@@ -207,19 +220,22 @@ test("全局环境发现直接依赖及经公开入口转导的仅动作插件",
     assert.deepEqual((await listSettings()).map(row => [row.id, row.names]), [["global-action", ["action"]]]);
     assert.deepEqual(await findSettings("global-action"), settings);
     assert.deepEqual(await sharedSettingsDeclarations(), [settings]);
-    await put("bridge/jr.yaml", { plugins: { action: "../action/jr.yaml" } });
     await put("home/jr.yaml", { plugins: { bridge: "../bridge/jr.yaml" } });
-    assert.deepEqual(await findSettings("global-action"), settings);
-    assert.deepEqual((await listSettings()).map(row => row.id), [settings.id]);
+    for (const exports of [undefined, {}]) {
+      await put("bridge/jr.yaml", { plugins: { action: "../action/jr.yaml" }, exports });
+      assert.deepEqual(await listSettings(), []);
+      assert.deepEqual(await sharedSettingsDeclarations(), []);
+      await assert.rejects(findSettings(settings.id), /未发现该设置/);
+    }
   });
 });
 
-test("公开转导的传递动作带出设置提供方，不打开动作 Schema 或穿透私有依赖", async t => {
+test("跨层只由实际挂载的命令带出设置，不打开动作 Schema 或穿透私有依赖", async t => {
   const { put, file } = await projectWorkspace(t);
   const visible = { id: "transitive-kit", fields: { python: { type: "string", shared: true } } };
   await put("kit/jr.yaml", {
     settings: visible, defaultAction: "scale",
-    exports: { actions: {
+    exports: { cli: { resize: { call: "$scale" } }, actions: {
       scale: { module: "./never.mjs", schema: "./missing.json" },
       crop: "./never.mjs",
     } },
@@ -229,11 +245,19 @@ test("公开转导的传递动作带出设置提供方，不打开动作 Schema 
     settings: { id: "private-kit", schema: "./private.json" },
     exports: { actions: { hidden: "./never.mjs" } },
   });
-  await put("bridge/jr.yaml", { plugins: { kit: "../kit/jr.yaml" } });
-  await put("sealed/jr.yaml", { plugins: { kit: "../private/jr.yaml" }, exports: {} });
-  await put("app/jr.yaml", { plugins: { bridge: "../bridge/jr.yaml", mirror: "../bridge/jr.yaml", sealed: "../sealed/jr.yaml" } });
+  await put("bridge/jr.yaml", {
+    plugins: { kit: "../kit/jr.yaml", internal: "../private/jr.yaml" },
+    exports: { cli: { draw: "kit#cli/resize" } },
+  });
+  const plugins = { bridge: "../bridge/jr.yaml", mirror: "../bridge/jr.yaml" };
+  for (const exports of [undefined, {}]) {
+    await put("app/jr.yaml", { plugins, exports });
+    assert.deepEqual(await listSettings(file("app")), []);
+    await assert.rejects(findSettings(visible.id, file("app")), /未发现该设置/);
+  }
+  await put("app/jr.yaml", { plugins, exports: { cli: { one: "bridge#cli/draw", two: "mirror#cli/draw" } } });
   assert.deepEqual(await listSettings(file("app")), [
-    { id: visible.id, version: "local", source: file("kit/jr.yaml"), names: [] },
+    { id: visible.id, version: "local", source: file("kit/jr.yaml"), names: ["one", "two"] },
   ]);
   assert.deepEqual(await findSettings(visible.id, file("app")), visible);
   assert.deepEqual(await sharedSettingsDeclarations(file("app")), [visible]);

@@ -104,7 +104,9 @@ global-jr add ./magpie.tgz
 global-jr project info magpie
 ```
 
-确认全局项目公开 `magpie.native` 和 `magpie.refresh`。如果安装时用了其他依赖别名，相应修改下面的动作名。只在消费项目安装 Magpie 时，单次命令找不到这些全局动作。
+确认全局项目绑定了 `magpie`，返回的 `entries` 中有它公开的动作 `native` 和 `refresh`。全局项目无需再导出这两个动作。
+
+如果安装时用了其他别名，相应修改下面的动作名。只在消费项目安装 Magpie 时，单次命令找不到这些全局动作。
 
 将需要的授权条目合并到用户文件 `~/.config/jr/settings/.providers.yaml` 的 `providers` 映射：
 
@@ -162,7 +164,7 @@ refresh: update
 
 自行绑定发送动作，无需配置单次命令的 `via` 或 `refresh`。不用 SQLite 时，可在 `pnpm-workspace.yaml` 的 `ignoredOptionalDependencies` 中列入 `@just-run/metrics`。以 `system-one` 为依赖别名：
 
-- 用 `system-one#cli/system-one` 挂载命令树。
+- 在本项目运行命令用 `global-jr project run --project . system-one system-one models`。要给下游提供这棵命令树，再用 `system-one#cli/system-one` 挂载。
 - `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
 - `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
 - `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。生成的 JR 示例需将 `$send` 替换为项目绑定的发送动作。

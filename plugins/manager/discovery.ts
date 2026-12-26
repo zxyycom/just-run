@@ -12,12 +12,13 @@ import { isPackageRef, projectName } from "@just-run/project/references";
 import { hasOwnCommands, readProjectDefinition, type ProjectDefinition } from "@just-run/project";
 import { isStringArray } from "@just-run/contracts";
 import { findProjectSource, selectProject, type ResolvedProject } from "@just-run/project/resolve";
-import { listProject, selectAction, type Entry as ProjectEntry } from "@just-run/project/load";
-import { commandTarget } from "@just-run/cli/target";
+import { listProject, selectAction, type Entry as ProjectEntry } from "@just-run/project/discovery";
+import { commandTarget } from "@just-run/cli/mounts";
+import { checkAliasVersion, projectLauncher } from "./target.ts";
 
-export async function dependencyCommands(project: ProjectDefinition, alias: string, target?: string) {
+export async function dependencyCommands(project: ProjectDefinition, alias: string, target?: string, version?: string) {
   if (!Object.hasOwn(project.refs, alias)) throw new Error(project.file + "：找不到项目依赖：" + alias);
-  return sourceCommands(await selectProject(project.file, alias, project.refs[alias]), target);
+  return sourceCommands(await selectProject(project.file, alias, project.refs[alias], version), target);
 }
 
 async function sourceCommands(source: ResolvedProject, target?: string) {
@@ -189,27 +190,28 @@ export async function queryEntries(kind: "project" | "plugin", query: Query, fil
     return artifactDetails(target, name, path ?? []);
   }
   let project: ProjectDefinition | undefined;
-  let providerOnly = false;
+  let inProjectDirectory = file !== undefined;
   if (alias !== undefined) {
-    if (source || version) throw new Error("--alias 不能和 --source 或 --version 并用");
+    if (source) throw new Error("--alias 不能和 --source 并用");
+    checkAliasVersion(file, version);
     const owner = file ? await readProjectDefinition(file) : await globalDefinition();
     if (!owner || !Object.hasOwn(owner.refs, alias)) throw new Error("--alias 找不到项目依赖：" + alias);
-    const selected = await selectProject(owner.file, alias, owner.refs[alias]);
+    const selected = await selectProject(owner.file, alias, owner.refs[alias], version);
     project = await readProjectDefinition(selected.file, selected.doc);
-    providerOnly = owner.doc.exports !== undefined;
+    // 只有默认全局环境按原名分派工具。其他环境按提供方目录展示，不推断使用方的挂载名。
+    inProjectDirectory ||= hasOwnCommands(owner);
   }
   const { entries, defaultCli } = source
     ? { entries: (await sourceProjects(source)).flatMap(publishedEntries), defaultCli: undefined }
-    : await discoverEntries(project ?? file, version, name, kindFilter);
+    : await discoverEntries(project ?? file, project ? undefined : version, name, kindFilter);
   if (name === undefined) return entries.map(summary);
-  const root = entry ?? launcher();
+  const root = entry ?? (inProjectDirectory ? projectLauncher() : launcher());
   const matches = await Promise.all(entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(async item => {
     if (!alias || !project) return details(item, { root, defaultCli, version, path }, file);
-    // 显式 exports 下依赖的命令未必对外可见，按提供方目录展示，不臆造使用方的挂载名。
-    if (item.kind === "cli" && providerOnly) {
+    if (item.kind === "cli" && inProjectDirectory) {
       return { alias, directory: dirname(project.file), ...await details(item, { root, path, defaultCli }) };
     }
-    const qualified = item.kind === "cli" && !file ? item : { ...item, name: alias + "." + name };
+    const qualified = item.kind === "cli" ? item : { ...item, name: alias + "." + name };
     return { alias, ...await details(qualified, { root, path }) };
   }));
   if (!matches.length && kindFilter === "action" && !source) {

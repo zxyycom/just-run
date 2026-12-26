@@ -10,6 +10,7 @@ import { parse } from "yaml";
 import { globalPins } from "../../plugins/project/cache.ts";
 import { manageProject } from "../../plugins/install/install.ts";
 import { object } from "../../plugins/contracts/model.ts";
+import { listProject } from "../../plugins/project/discovery.ts";
 import { loadProject } from "../../plugins/project/loader.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -119,6 +120,20 @@ test("精确切换保留别名来源，失败不改声明或锁，移除不影�
   assert.equal(await active(a, "stamp"), "1.10.0");
 });
 
+test("完整列表校验显式选版，不枚举私有依赖或扩大点名范围", async t => {
+  const { put } = await projectWorkspace(t);
+  await put("book.yaml", { version: "1.0.0", exports: { actions: { count: "./count.mjs" } } });
+  const app = await put("app/jr.yaml", {
+    plugins: { book: "../book.yaml", unused: "../missing.yaml" },
+    exports: { cli: { who: { call: "$book.count" } } },
+  });
+  assert.deepEqual((await listProject(app, "book@1.0.0")).map(item => item.name), ["who"]);
+  await assert.rejects(listProject(app, "book@9.0.0"), /book@9\.0\.0.*未安装/);
+  await assert.rejects(listProject(app, "book@^1.0.0"), /book.*需要精确版本/);
+  await assert.rejects(listProject(app, "unused@1.0.0"), /unused.*找不到本地清单/);
+  assert.deepEqual((await listProject(app, "unused@1.0.0", "who", "cli")).map(item => item.name), ["who"]);
+});
+
 test("临时选版校验同址项目身份，允许原项目不同版本且不改锁", async (t) => {
   const { lab, home, consumer } = await localFeed(t);
   const app = await consumer("path-app", "  a: ../feed.yaml");
@@ -132,9 +147,10 @@ test("临时选版校验同址项目身份，允许原项目不同版本且不�
     }));
   }
   function show(version: string) {
-    const result = spawnSync(process.execPath, [sourceLauncher, "--version", "a@" + version, "a.show"], {
+    const args = ["project", "run", "--project", ".", "--version", version, "a", "show"];
+    const result = spawnSync(process.execPath, [sourceLauncher, ...args], {
       cwd: dirname(app), encoding: "utf8", windowsHide: true, timeout: 15_000,
-      env: { JR_HOME: home, JR_INVOKED_AS: "jr", HOME: lab.path, USERPROFILE: lab.path, SystemRoot: process.env.SystemRoot },
+      env: { JR_HOME: home, JR_INVOKED_AS: "global-jr", HOME: lab.path, USERPROFILE: lab.path, SystemRoot: process.env.SystemRoot },
     });
     if (result.error) throw result.error;
     return result;

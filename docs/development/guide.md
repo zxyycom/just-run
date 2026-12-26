@@ -110,7 +110,7 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 审阅一项能力时，从它自己的清单开始，按[报告字段](../../plugins/extensions/project-review/README.md#读报告)区分依赖发生的阶段。
 目录外引用是线索，独立交付仍须在隔离目录中复跑。
 
-- [动作契约](../../plugins/contracts/package.json)定义数据、绑定、命令签名和校验。[DSL](../../plugins/dsl/package.json)解析和展开请求。
+- [动作契约](../../plugins/contracts/package.json)定义数据、绑定、命令签名和校验。[DSL](../../plugins/dsl/package.json) 的 `@just-run/dsl/document` 读普通数据，不依赖执行层。`@just-run/dsl/request` 还要校验调度约束，需提供执行层。
 - [本地执行](../../plugins/local/jr.yaml)、[托管服务](../../plugins/service/jr.yaml)和 [Runtime](../../plugins/runtime/README.md)共用[执行层](../../plugins/execution/index.ts)。
   [调度适配](../../plugins/execution/scheduling/scheduler.ts)调用独立内核。
 - [源码启动器](../../plugins/launcher/source.ts)从宿主清单读取[启动参数](../distribution/standalone.md#运行时与启动参数)，与独立制品共用[环境选择](../../plugins/launcher/start.ts)。
@@ -120,8 +120,10 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
   直接调用 `manageProject` 的宿主按需传入 `buildAuthor`、随版资源目录 `resources` 或[命令链接的启动入口](../installation/commands.md#管理独立命令)。
   CLI 处理[终端结果](../../plugins/cli/terminal.ts)，输入插件负责[读取请求](../../plugins/inputs/invocation.ts)。
 - [扩展插件](../../plugins/README.md)的源码集中在 `plugins/extensions/`。项目声明决定交付范围，[资源映射](../../scripts/resources.ts)决定安装路径。
-- [项目加载](../../plugins/project/loader.ts)按声明[定位依赖](../../plugins/project/source.ts)，读取[发行契约](../../plugins/project/release.ts)和[本地锁与缓存](../../plugins/project/cache.ts)。
-  [Declarations](../../plugins/declarations/README.md)描述项目、公开入口和清单引用。
+- [Declarations](../../plugins/declarations/README.md) 描述项目、公开入口和清单引用。
+  只查入口用 [`@just-run/project/discovery`](../../plugins/project/discovery.ts)，不依赖执行层，也不导入目标业务模块。
+  [`@just-run/project/load`](../../plugins/project/loader.ts) 负责准备调用，需提供执行能力。
+  两条路径都按声明[定位依赖](../../plugins/project/source.ts)，读取[发行契约](../../plugins/project/release.ts)和[本地锁与缓存](../../plugins/project/cache.ts)。
   [管理命令](../../plugins/manager/settings.yaml)从项目发现设置，[Settings](../../plugins/settings/README.md)负责取值。
 - [构建项目](../../plugins/build/jr.yaml)处理作者命令和交付选择。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
 

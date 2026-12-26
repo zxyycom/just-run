@@ -40,7 +40,10 @@ PowerShell 在临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
 
 ### 查动作和命令来源
 
-在项目根用 `global-jr project inspect ./jr.yaml` 读展开的清单，用 `global-jr plugin list --project .` 列入口。
+在项目根用 `global-jr project inspect ./jr.yaml` 读展开的清单。
+
+- `global-jr plugin list --project .` 只列本项目公开的动作和命令。
+- `global-jr project list --project .` 查直接依赖的别名。即使公开列表为空，也能使用依赖。
 
 子目录中把 `.` 换成项目根。`plugin` 和 `project` 的 `list`、`info` 省略 `--project .` 查全局。
 
@@ -52,10 +55,14 @@ PowerShell 在临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
 | --- | --- | --- |
 | 动作 | `global-jr plugin info count --kind action --project .` | `schema`、`resultSchema`、`examples`、`slots`、`callbacks`、`readOnly` |
 | 子命令 | `global-jr plugin info notes --path "title format" --project .` | 子路径不含根名；查 `location.entry` 和 `invocation` |
-| 依赖 | `global-jr project list --project .` 查别名，再用 `global-jr plugin info route --alias lib --project .` 查原名 | 调用写 `$lib.route`，嵌套调用同一依赖也加前缀 |
+| 直接依赖的动作 | `global-jr plugin info count --alias book --project .` | 请求写 `$book.count`，嵌套调用同一依赖也加前缀 |
+| 直接依赖的命令 | `global-jr plugin info notes --alias book --project . --path count` | 返回 `directory` 时，`invocation` 是提供方目录里的用法 |
 | 独立命令树 | `global-jr plugin info notes --artifact ./out/notes.mjs --path "title format"` | 用原名查，按 `resourceRoot` 找资源。Node 启动共享制品时按 `location.invokedAs` 设 `JR_INVOKED_AS` |
 
-确认可信后，用 `jr notes title format --help` 看参数，`jr notes title format --help=cli` 看命令行示例。查询范围和字段见随版 `docs/plugins/query.md`。
+确认可信后，给结构化命令加 `--help` 看参数。有示例时，用 `--help=cli` 看可复制的命令。脚本自行处理帮助参数。查询范围和字段见随版 `docs/plugins/query.md`。
+
+只在本项目用笔记工具时，运行 `global-jr project run --project . book notes count "  Notes  "`。
+把 `--project` 放在别名前，命令名后原样转交参数。指定目标失败时先核对项目和别名，不改用同名全局工具。
 
 缺工具时查随版 `plugins/README.md`。用 `global-jr settings list --project .` 查设置标识，按 `plugins/settings/README.md` 核对来源和作用域。
 
@@ -76,7 +83,8 @@ PowerShell 在临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
 请求路径相对工作目录，模块路径相对声明文件。选项放在文件名或动作名前。
 
 - `--project 目录` 只查该目录的 `jr.yaml`，`--global` 查 `JR_HOME/jr.yaml`，`--config local.yaml` 直接绑定模块。三者最多选一项。
-- `--version 别名@版本` 临时切换已安装的发行依赖。直接配置不用项目部署、`--version` 或 `--submit`。
+- 请求和本项目公开的命令用 `--version 别名@精确版本` 临时切换同源已下载的发行依赖。选版不改锁，也不传给子项目。直接配置不用项目部署、`--version` 或 `--submit`。
+- `plugin info --alias` 和 `project run` 已点名直接依赖，临时选版用 `--project . --version 2.0.0`，不加别名前缀。`project run` 的选项都放在别名前。
 
 ## 写一个临时插件
 
@@ -201,12 +209,17 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 ## 跨项目复用
 
-在 `tools/` 旁新建 `app/`，在 `app/jr.yaml` 写 `plugins: {tools: ../tools/jr.yaml}`。进入 `app/`：
+完成[嵌套调用](#把动作组合起来)后，在 `tools/` 旁新建 `app/`，在 `app/jr.yaml` 写 `plugins: {tools: ../tools/jr.yaml}`。进入 `app/`：
 
 1. `global-jr project info tools --project .` 查来源，`global-jr plugin info count --alias tools --project .` 查提供方的动作。
-2. `jr tools.size " JR " --clean` 得到 `2`。把 `run: {$tools.count: {text: {$tools.trim: " JR "}}}` 存为 `check.yaml`，预览并运行，也应得 `2`。
+2. `global-jr project run --project . tools size " JR " --clean` 得到 `2`。
+3. 把 `run: {$tools.count: {text: {$tools.trim: " JR "}}}` 存为 `check.yaml`，预览并运行，也应得 `2`。
+4. `global-jr plugin list --project .` 返回 `[]`。省略 `exports` 和写 `exports: {}` 一样，绑定只给本项目用。
 
-这里省略了 `exports`，入口按别名公开。显式声明时可在 `exports.cli` 用 `size <text>: $tools.count` 自定命令。
+**要给下游提供命令时**，在 `app/jr.yaml` 末尾加一行 `exports: {cli: {length: tools#cli/size}}`。再查列表应只有 `length`，`jr length " JR " --clean` 仍得 `2`。
+
+下游若写 `plugins: {app: ../app/jr.yaml}`，在下游根目录执行 `global-jr project run --project . app length " JR " --clean`，结果也是 `2`。
+不能通过 `app` 调用 `$app.tools.count`。
 
 提供方指定 `defaultAction: count` 时可用 `$tools` 调用。清单和命令树见随版 `docs/projects/create.md`、`plugins/cli/README.md`。
 

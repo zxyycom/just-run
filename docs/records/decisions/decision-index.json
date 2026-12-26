@@ -93,7 +93,9 @@
       "261225-reuse-versioning-and-release-actions": "sha256:974a17d68805e38b554095298267fe4f56efc9361bc9b08c0214846e5ce2463a",
       "261225-review-boundaries-by-evidence": "sha256:22f44139b6a135c278e3bfe43112d9023c06022012bd99c09aa4b70d77050f9b",
       "261225-scope-dev-plugins-to-delivery": "sha256:0db92ab354f643382d11a6cf3cb144f0a905b847d3206878c78e4c999238548b",
-      "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789"
+      "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789",
+      "261226-expose-only-declared-entries": "sha256:4e86ad0630a9a3c000169cc4dc60fe1a63551aa8c7e752bfa9e9f464c0d456fc",
+      "261226-verify-independence-per-entry": "sha256:d30547bcb42fbb0a7a23b3fcadce072da3be99e0cc27baaebc8b2935b38a9396"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1632,6 +1634,40 @@
       "decision": "统一单字段和多字段读取，默认首次用到时取值，可指定每次用到时重新取值",
       "tags": [
         "settings"
+      ],
+      "relations": []
+    },
+    "261226-expose-only-declared-entries": {
+      "name": "expose-only-declared-entries",
+      "sourcePath": "261226-expose-only-declared-entries.md",
+      "title": "只公开显式导出的入口",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-26T02:11:16Z",
+      "purpose": "使用方能按别名调用依赖，不必为了自己使用而向下游转导",
+      "background": "省略 exports 时自动转导会让新增内部依赖改变对外契约",
+      "decision": "绑定供当前组合使用；只公开显式导出的入口，逐层决定转导",
+      "tags": [
+        "discovery",
+        "plugins",
+        "project-manifest"
+      ],
+      "relations": []
+    },
+    "261226-verify-independence-per-entry": {
+      "name": "verify-independence-per-entry",
+      "sourcePath": "261226-verify-independence-per-entry.md",
+      "title": "按入口分别验证调用、交付和维护所需的依赖",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-26T02:11:16Z",
+      "purpose": "让另一位作者只选所需能力，也能组合出默认的 JR",
+      "background": "同仓链接、合并打包和延迟加载会掩盖不同阶段的隐式前提",
+      "decision": "由需要结果的入口持有依赖，分别验证实际加载、交付制品和独立恢复",
+      "tags": [
+        "architecture",
+        "plugins",
+        "project-delivery"
       ],
       "relations": []
     }

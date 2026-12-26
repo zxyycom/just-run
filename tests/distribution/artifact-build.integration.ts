@@ -8,6 +8,7 @@ import { artifact, parseArtifact } from "../../plugins/build/artifact.ts";
 import { authorCommand } from "../../plugins/build/author.ts";
 import { publish } from "../../plugins/build/index.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
+import { readDescription } from "../../plugins/declarations/artifact.ts";
 import { readDocument } from "../../plugins/project/config.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { loadProject, runComposition, listProject } from "../../plugins/project/loader.ts";
@@ -307,8 +308,9 @@ console.log("artifact-build public action: ok");
 const trees = join(tmp.path, "trees");
 await mkdir(trees);
 await writeFile(join(trees, "jr.yaml"), `defaultCli: a
-plugins: {say: ./say.mjs}
+defaultAction: say
 exports:
+  actions: {say: ./say.mjs}
   cli:
     a: {commands: {say: $say}}
     b: {commands: {say: $say}}
@@ -317,7 +319,16 @@ await writeFile(join(trees, "say.mjs"), 'export default () => "selected";\n');
 const treeOut = join(tmp.path, "tree-out");
 await artifact({ project: trees, out: treeOut, entries: { cli: ["b"] } });
 assert.equal(execFileSync(process.execPath, [join(treeOut, "b.mjs"), "say"], { encoding: "utf8" }).trim(), 'selected');
-console.log("artifact-build selected defaultCli: ok");
+const trimmedTree = await readDescription(join(treeOut, "b.mjs"), "b", ["say"]);
+assert(trimmedTree && trimmedTree.binding?.kind === "action");
+assert.equal(trimmedTree.defaultCli, undefined);
+assert.equal(trimmedTree.defaultAction, undefined);
+assert.equal(trimmedTree.binding.action, undefined);
+await artifact({ project: trees, out: treeOut });
+assert.partialDeepStrictEqual(await readDescription(join(treeOut, "b.mjs"), "b", ["say"]), {
+  defaultCli: "a", defaultAction: "say", binding: { kind: "action", action: "say" },
+});
+console.log("artifact-build selected defaults and bindings: ok");
 const packProject = join(tmp.path, "pack-project");
 await mkdir(packProject);
 await writeFile(join(packProject, "package.json"), JSON.stringify({ name: "fixture-builder", version: "1.0.0", type: "module", files: ["jr.yaml", "actions.mjs"] }));

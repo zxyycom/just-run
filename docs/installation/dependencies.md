@@ -35,12 +35,12 @@ global-jr install --project .
 ```sh
 global-jr add ../command-tree --project .
 global-jr project info notebook --project .
-jr notebook.notes count "Quick start"
+global-jr project run --project . notebook notes count "Quick start"
 ```
 
 `add` 返回的 `tools[0].alias` 应为 `notebook`，取自笔记清单的 `name`，不是目录名。`project info` 的 `directory` 指向 `command-tree/`，`entries` 中有命令 `notes`。最后一条输出 `11`。
 
-这里的**使用方**没有声明 `exports`，所以用 `别名.命令名` 调用。已有 `exports` 的使用方可以[自行挂载并改名](../projects/commands.md#组合已有命令)。试装候选包也可用独立的使用方，见[源码与包对照](../../examples/plugin-package.md#从源码联调到插件包)。
+`add` 只建立绑定。无论使用方是否声明 `exports`，都能[按别名运行依赖命令](../projects/commands.md#调用直接依赖的命令)。要向下游提供命令，再[挂载并改名](../projects/commands.md#组合已有命令)。试装候选包见[源码与包对照](../../examples/plugin-package.md#从源码联调到插件包)。
 
 换成自己的工具时，先看作者目录。`add` 不代装作者的开发依赖，有依赖时先在受信的作者目录运行 `global-jr install --project .`。
 

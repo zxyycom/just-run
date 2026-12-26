@@ -239,10 +239,18 @@ for (const installed of [false, true]) {
 const mount = at("mount"), child = join(mount, "lib");
 await mkdir(child, { recursive: true });
 const mountPkg = { name: "fixture-mount", version: "1.0.0",
-  files: ["jr.yaml", "lib/jr.yaml", "lib/ok.mjs", "lib/bad.mjs", "lib/public.ts"] };
+  files: ["jr.yaml", "lib/jr.yaml", "lib/helper.yaml", "lib/ok.mjs", "lib/bad.mjs", "lib/public.ts"] };
 await writeJson(join(mount, "package.json"), mountPkg);
-await writeJson(join(mount, "jr.yaml"), { plugins: { lib: "./lib/jr.yaml" }, exports: { cli: {
-  tool: { commands: { action: "$lib.ok", snippet: "lib#/defs/snippet", converted: "lib#cli/public" } },
+const plugins = { lib: "./lib/jr.yaml", helper: "./lib/helper.yaml" };
+await writeJson(join(child, "helper.yaml"), {
+  plugins: { work: "./bad.mjs" }, defs: { internal: { call: "$work" } },
+});
+await writeJson(join(mount, "jr.yaml"), { plugins, exports: { cli: { tool: { call: "$helper.work" } } } });
+await rejectsWithoutPackage(mount, at("private-target.tgz"), /未找到.*动作 helper\.work/, requested);
+await writeJson(join(mount, "jr.yaml"), { plugins, exports: { cli: {
+  tool: { commands: {
+    action: "$lib.ok", snippet: "lib#/defs/snippet", converted: "lib#cli/public", internal: "helper#/defs/internal",
+  } },
 } } });
 await writeJson(join(child, "jr.yaml"), {
   commands: { author: "./dev.yaml" }, plugins: { dev: { module: "./dev.mjs", dev: true } },
@@ -265,7 +273,7 @@ const childDoc = parse(await readFile(join(mounted, "lib", "jr.yaml"), "utf8"));
 assert.equal(childDoc.commands, undefined);
 assert.equal(childDoc.plugins?.dev, undefined);
 assert.ok(childDoc.exports.actions.bad);
-for (const [command, expected] of [["action", "ok"], ["snippet", "snippet"], ["converted", "converted"]]) {
+for (const [command, expected] of [["action", "ok"], ["snippet", "snippet"], ["converted", "converted"], ["internal", "other"]]) {
   const result = invoke(mounted, "tool", command);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), expected);

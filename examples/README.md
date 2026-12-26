@@ -37,14 +37,12 @@ jr notes title --help
 export const bookTitle = text => "《" + text + "》";
 ```
 
-将以下内容保存为 `editor/jr.yaml`。如果已做过 README 的示例，先看原文件：保留了 `exports.cli` 就只加同级的 `actions`；只留了 `plugins` 就补上整段 `exports`。
+将以下内容保存为 `editor/jr.yaml`。如果已做过 README 的示例，保留 `plugins`，这一步只公开新动作。已加过 `exports.cli` 时，先将它换成下面的 `actions`，稍后再加回。
 
 ```yaml
 plugins:
   book: ../command-tree/jr.yaml
 exports:
-  cli:
-    title-length <text>: $book.count
   actions:
     bookTitle: ./title.mjs#bookTitle
 ```
@@ -55,15 +53,15 @@ exports:
 run: {$book.transform: {text: "  西游记  ", via: {$bookTitle: {}}}}
 ```
 
-进入 `editor/`，先核对回调，再运行请求和原来的命令：
+进入 `editor/`，先核对回调，再运行请求和笔记工具的命令：
 
 ```sh
 global-jr preview title.yaml
 global-jr run title.yaml
-jr title-length "Quick start"
+global-jr project run --project . book notes count "  Notes  "
 ```
 
-预览里外层动作是 `book.transform`，`input.via` 指向本项目的 `$bookTitle`。运行得到 `《西游记》`，书名号内没有多余空格。原来的计数命令仍输出 `11`。
+预览里外层动作是 `book.transform`，`input.via` 指向本项目的 `$bookTitle`。运行得到 `《西游记》`，书名号内没有多余空格。笔记命令输出 `5`，无需先导出。
 
 ### 书目工具直接调用
 
@@ -74,9 +72,42 @@ plugins:
   editor: ../editor/jr.yaml
 ```
 
-进入 `catalog/`，执行 `global-jr run editor.bookTitle 红楼梦`，结果为 `《红楼梦》`。
+进入 `catalog/`，分别查书目工具自己的入口和编辑器提供的入口，再调用新动作：
 
-用 `global-jr plugin list --project .` 查公开入口。列表有 `editor.bookTitle` 和 `editor.title-length`，没有编辑器内部使用的 `book.transform`。见[路径与可见性](../docs/projects/create.md#路径与可见性)。
+```sh
+global-jr plugin list --project .
+global-jr project info editor --project .
+global-jr plugin info bookTitle --alias editor --project .
+global-jr run editor.bookTitle 红楼梦
+```
+
+书目工具的公开列表是 `[]`。编辑器的 `entries` 只有动作 `bookTitle`，按别名查到 `editor.bookTitle`，运行得到 `《红楼梦》`。
+
+此时执行 `global-jr project run --project . editor length count "  Notes  "` 应报找不到公开命令。
+
+### 再给书目工具提供命令
+
+只改 `editor/jr.yaml`，在 `exports` 下与 `actions` 同级加入：
+
+```yaml
+  cli:
+    length: book#cli/notes
+```
+
+留在 `catalog/`，按编辑器的挂载名查子命令、读帮助并运行：
+
+```sh
+global-jr plugin info length --alias editor --project . --path count
+global-jr project run --project . editor length count --help=cli
+global-jr project run --project . editor length count "  Notes  "
+```
+
+编辑器新增一棵命令树 `length`。命令内部的 `$count` 仍在笔记项目解析，结果是 `5`。书目工具没有转导它，自己的公开列表仍是 `[]`。
+
+挂载前后，`book` 都是[编辑器的私有绑定](../docs/projects/create.md#路径与可见性)，书目工具不能直接使用：
+
+- 查询 `global-jr plugin info book.count --alias editor --project .` 或调用 `$editor.book.count` 都应失败。
+- 运行命令时也不能把 `length` 换成 `book.notes`。
 
 ## 批量统计标题
 
@@ -156,10 +187,11 @@ global-jr run --config examples/managed.yaml examples/batch.yaml
 在第二个终端运行以下命令。预览只核对本地的 `svc.request` 和输入。若提交中断，先到 `reader/` 执行 `global-jr run query.yaml` 查原号，不要换号重提。
 
 ```sh
-global-jr plugin info svc.request --project .
+global-jr plugin info request --alias svc --project .
 global-jr preview request.yaml
 global-jr run request.yaml
 cd reader
+global-jr plugin info query --alias svc --project .
 global-jr run query.yaml
 cd ..
 ```

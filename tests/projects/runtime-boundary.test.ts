@@ -5,25 +5,29 @@ import { openProject } from "../../plugins/runtime/project.ts";
 import { invokeProject } from "../../plugins/manager/dispatch.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("无 exports 的中间项目可单独挂载片段，也能从同一依赖同时转导别的命令", async t => {
-  const { file } = await projectWorkspace(t);
-  await writeFile(file("app.yaml"), `plugins: {lib: ./lib.yaml}
-exports:
-  cli:
-    one: lib#/defs/part
-    both: {commands: {first: lib#/defs/part, second: lib#cli/book.other}}
-`);
-  await writeFile(file("lib.yaml"), `plugins: {book: ./book.yaml, unused: ./missing.yaml}
-defs: {part: book#cli/show}
-`);
-  await writeFile(file("book.yaml"), `exports: {cli: {show: {call: ./book.mjs#show}, other: {call: ./book.mjs#other}}}`);
-  await writeFile(file("book.mjs"), 'export const show = () => "A", other = () => "B";');
+test("中间项目的源码片段可单独挂载，也能与同一依赖的显式转导并用", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const app = (name: string) => put("app.yaml", {
+    plugins: { lib: "./lib.yaml" },
+    exports: { cli: {
+      one: "lib#/defs/part",
+      both: { commands: { first: "lib#/defs/part", second: "lib#cli/" + name } },
+    } },
+  });
+  const lib = { plugins: { book: "./book.yaml", unused: "./missing.yaml" }, defs: { part: "book#cli/show" } };
+  await put("lib.yaml", lib);
+  await put("book.yaml", { exports: { cli: { show: { call: "./book.mjs#show" }, other: { call: "./book.mjs#other" } } } });
+  await put("book.mjs", 'export const show = () => "A", other = () => "B";');
   const run = async (...args: string[]) => {
     const result = await invokeProject(args, file("app.yaml"));
     assert.equal(result.exitCode, 0, result.stderr);
     return result.stdout;
   };
+  await app("book.other");
   assert.equal(await run("one"), "A");
+  await assert.rejects(invokeProject(["both", "second"], file("app.yaml")), /找不到命令.*lib#cli\/book\.other/);
+  await put("lib.yaml", { ...lib, exports: { cli: { forward: "book#cli/other" } } });
+  await app("forward");
   assert.equal(await run("both", "first"), "A");
   assert.equal(await run("both", "second"), "B");
 });

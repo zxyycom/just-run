@@ -105,35 +105,35 @@ test("真实构建与发行锁保留仅动作、脚本、自有命令及改挂�
   const actionFile = (await selectProject(app, "action", plugins.action)).file;
   const rows = await listSettings(file("app"));
   assert.deepEqual(new Set(rows.map(({ id, version, names }) => ({ id, version, names: new Set(names) }))), new Set([
-    { id: "tool", version: "3.0.0", names: new Set(["lib", "lib.tool", "lib.own"]) },
+    { id: "tool", version: "3.0.0", names: new Set(["lib"]) },
     { id: "action-kit", version: "2.0.0", names: new Set(["action"]) },
-    { id: "@fixture/image", version: "1.2.3", names: new Set(["lib.draw", "lib.repeat"]) },
   ]));
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 2);
   assert.equal(rows.find(row => row.id === settings.id)?.source, toolFile);
   assert.equal(rows.find(row => row.id === action.id)?.source, actionFile);
-  assert(["draw", "repeat"].some(name => join(dirname(toolFile), name + ".mjs") ===
-    rows.find(row => row.id === "@fixture/image")?.source));
   for (const name of ["draw", "repeat"]) {
     const data = await readFile(join(dirname(toolFile), name + ".mjs"), "utf8");
     assert(!data.includes(path) && !data.includes(JSON.stringify(path).slice(1, -1)), "制品不携带现场的绝对路径");
   }
-  for (const target of ["@fixture/image", "lib.draw", "lib.repeat"]) {
-    assert.deepEqual(await findSettings(target, file("app")), { id: "@fixture/image", schema });
+  for (const target of ["@fixture/image", "lib.draw", "lib.repeat", "lib.tool", "lib.own"]) {
+    await assert.rejects(findSettings(target, file("app")), /未发现该设置/);
   }
-  for (const target of ["tool", "lib.tool", "lib.own"]) {
+  for (const target of ["tool", "lib"]) {
     assert.deepEqual(await findSettings(target, file("app")), settings);
   }
   assert.deepEqual(await findSettings(action.id, file("app")), action);
-  assert.deepEqual((await listSettings(file("through"))).filter(row => row.id === action.id), [
-    { id: action.id, version: "2.0.0", source: actionFile, names: [] },
-  ]);
-  assert.deepEqual(await findSettings(action.id, file("through")), action);
+  assert.deepEqual(await listSettings(file("through")), []);
+  await assert.rejects(findSettings(action.id, file("through")), /未发现该设置/);
   await invocation.run({ file: undefined }, async () => {
-    assert.deepEqual((await listSettings()).map(({ id, names }) => [id, names]), [
+    const tools = await listSettings();
+    assert.deepEqual(tools.map(({ id, names }) => [id, names]), [
       ["tool", ["lib", "tool", "own"]], ["action-kit", ["action"]], ["@fixture/image", ["draw", "repeat"]],
     ]);
-    assert.deepEqual(await findSettings("draw"), { id: "@fixture/image", schema });
+    assert(["draw", "repeat"].some(name => join(dirname(toolFile), name + ".mjs") ===
+      tools.find(row => row.id === "@fixture/image")?.source));
+    for (const target of ["@fixture/image", "draw", "repeat"]) {
+      assert.deepEqual(await findSettings(target), { id: "@fixture/image", schema });
+    }
     assert.deepEqual(await findSettings("own"), settings);
     assert.deepEqual(await findSettings("action-kit"), action);
   });
@@ -163,13 +163,14 @@ test("两个内容相同但来源不同的内联声明保留冲突，发行后�
   const app = await put("app/jr.yaml", { plugins: { lib: "../release/jr.yaml" } });
   await manageProject("install", {}, app);
   for (const dir of ["left", "right", "author", "release"]) await rename(file(dir), file(dir + "-offline"));
-  const rows = await listSettings(file("app"));
-  assert.deepEqual(rows.map(({ id, names }) => [id, names]), [["same", ["lib.first"]], ["same", ["lib.second"]]]);
+  const directory = dirname((await selectProject(app, "lib", "../release/jr.yaml")).file);
+  const rows = await listSettings(directory);
+  assert.deepEqual(rows.map(({ id, names }) => [id, names]), [["same", ["first"]], ["same", ["second"]]]);
   assert.notEqual(rows[0].source, rows[1].source);
-  await assert.rejects(findSettings(settings.id, file("app")), /不唯一/);
+  await assert.rejects(findSettings(settings.id, directory), /不唯一/);
   const cli = spawnSync(process.execPath, [
-    sourceLauncher, "settings", "set", "lib.first",
-    "value", "changed", "--project", ".", "--scope", "directory",
+    sourceLauncher, "settings", "set", "first",
+    "value", "changed", "--project", directory, "--scope", "directory",
   ], {
     cwd: file("app"), encoding: "utf8", timeout: 15_000, windowsHide: true,
     env: { ...process.env, JR_INVOKED_AS: "global-jr", JR_HOME: home, HOME: file("user"), USERPROFILE: file("user") },

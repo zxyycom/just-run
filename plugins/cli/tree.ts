@@ -427,9 +427,10 @@ export async function runCommand(
       input = line.parse(node.scope, usage(path, node), action ? undefined : path);
     }
     if (!action || !input) return show();
-    const active = invocation.getStore();
+    const { projectDir: consumer, ...active } = invocation.getStore() ?? {};
+    const projectDir = consumer ?? (active.file && dirname(active.file));
     const context: CliContext = {
-      cwd: resolve(cwd), command: path, ...(active?.file && { projectDir: dirname(active.file) }),
+      cwd: resolve(cwd), command: path, ...(projectDir && { projectDir }),
       stdin: () => claimStdin(stdin, path).open(),
     };
     return invocation.run({ ...active, command: path }, () =>

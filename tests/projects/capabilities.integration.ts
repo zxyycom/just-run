@@ -3,7 +3,7 @@
 import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, glob, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, glob, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -106,7 +106,12 @@ if (!selected.size) {
   }
   if (selected.has("package")) {
     const app = at("app");
+    const catalog = at("catalog");
     await mkdir(app);
+    await mkdir(catalog);
+    await writeFile(join(catalog, "jr.yaml"), "plugins: {editor: ../app/jr.yaml}");
+    await writeFile(join(author, "README.md"), "笔记工具");
+    await appendFile(join(author, "jr.yaml"), "\nresources: [./README.md]\n");
     await writeFile(join(author, "package.json"), JSON.stringify({ name: "notebook", version: "1.0.0", files: ["jr.yaml", "text.mjs"] }));
     await writeFile(join(app, "package.json"), '{"name":"reader","private":true}');
     const samples = [{ text: "Quick start" }, { text: "  Notes  " }];
@@ -127,17 +132,36 @@ if (!selected.size) {
       assert.equal(JSON.parse(run(cwd, "jr", [...command, samples[first.index].text])), first.expected);
     }
     check(author, "notes", ["count"]);
-    const consumer = (book: unknown) => writeFile(join(app, "jr.yaml"), JSON.stringify({
-      plugins: { book }, exports: { cli: { docs: { commands: { peek: "book#cli/notes" } } } },
+    const consumer = (book: unknown, exported?: unknown) => writeFile(join(app, "jr.yaml"), JSON.stringify({
+      plugins: { book }, exports: exported,
     }));
-    await consumer("../author/jr.yaml");
-    check(app, "docs", ["peek", "count"]);
+    function from(cwd: string, ...command: string[]) {
+      return JSON.parse(run(cwd, "global-jr", ["project", "run", "--project", ".", ...command, "count", samples[1].text]));
+    }
+    async function checkConsumer(book: unknown) {
+      const project: unknown = JSON.parse(run(app, "global-jr", ["project", "info", "book", "--project", "."]));
+      assert(object(project) && object(project.documentation) && typeof project.documentation.entry === "string");
+      assert.equal(await readFile(project.documentation.entry, "utf8"), "笔记工具");
+      assert.equal(from(app, "book", "notes"), 5);
+      assert.deepEqual(JSON.parse(run(app, "global-jr", ["plugin", "list", "--project", "."])), []);
+      assert.throws(() => info(catalog, "book.notes", "--alias", "editor"), { status: 1, stdout: "", stderr: /book\.notes/ });
+      await consumer(book, { cli: { docs: { commands: { peek: "book#cli/notes" } } } });
+      check(app, "docs", ["peek", "count"]);
+      assert.deepEqual(info(catalog, "docs", "--alias", "editor", "--path", "peek count").examples, samples);
+      assert.equal(from(catalog, "editor", "docs", "peek"), 5);
+      assert.throws(() => from(catalog, "editor", "book.notes"), { status: 1, stdout: "", stderr: /book\.notes/ });
+      assert.throws(() => info(catalog, "book.count", "--alias", "editor"), { status: 1, stdout: "", stderr: /book\.count/ });
+    }
+    const source = "../author/jr.yaml";
+    await consumer(source);
+    await checkConsumer(source);
     run(author, "global-jr", ["pack", "../notebook.tgz"]);
     run(author, "global-jr", ["build", "../out"]);
     await rename(author, at("retired"));
-    await consumer({ package: "notebook" });
+    const installed = { package: "notebook" };
+    await consumer(installed);
     run(app, "global-jr", ["add", "../notebook.tgz", "--project", "."]);
-    check(app, "docs", ["peek", "count"]);
+    await checkConsumer(installed);
     const count = info(app, "count", "--alias", "book");
     assert.equal(count.name, "book.count");
     assert.equal(count.defaultAction, "count");
@@ -165,6 +189,6 @@ if (!selected.size) {
     }
     assert.deepEqual(helpExamples(run(lab.path, "notes", ["count", "--help"], entry)), samples);
     assert.equal(JSON.parse(run(lab.path, "notes", ["count", samples[first.index].text], entry)), first.expected);
-    console.log("package：原名、改名、脱离作者目录的本地插件包与独立命令帮助及计数一致");
+    console.log("package：源码与本地插件包的逐层挂载、文档、帮助和计数一致，独立命令可脱离作者目录");
   }
 }

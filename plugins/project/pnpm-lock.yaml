@@ -17,21 +17,22 @@ importers:
       '@just-run/dsl':
         specifier: link:../dsl
         version: link:../dsl
+      '@just-run/paths':
+        specifier: link:../paths
+        version: link:../paths
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
+    devDependencies:
       '@just-run/execution':
         specifier: link:../execution
         version: link:../execution
       '@just-run/native-process':
         specifier: link:../native-process
         version: link:../native-process
-      '@just-run/paths':
-        specifier: link:../paths
-        version: link:../paths
       '@just-run/runtime':
         specifier: link:../runtime
         version: link:../runtime
-      semver:
-        specifier: 7.8.6
-        version: 7.8.6
 
 packages:
 

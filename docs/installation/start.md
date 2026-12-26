@@ -102,6 +102,8 @@ global-jr project list --project .
 
 若列表中的别名为 `stamp`，用 `global-jr project info stamp --project .` 核对[实际目录和入口](../plugins/query.md#读取查询结果)。全局接入时，两次查询都去掉 `--project .`。要直接输入工具名，再[部署短命令](commands.md#管理独立命令)。
 
+**在本项目使用**：用 `global-jr project run --project . <别名> <命令名> [参数...]` [运行直接依赖的命令](../projects/commands.md#调用直接依赖的命令)。请求中写 `$别名.动作名`。这两种用法都不需要把依赖公开给下游。
+
 **更新或移除**：按别名[更新一个依赖](releases.md#安装与选版)用 `global-jr update stamp --project .`，省略别名会更新全部依赖（含 pnpm 包）。[移除依赖](dependencies.md#移除依赖与处理失败)用 `global-jr remove stamp --project .`。
 
 ## 调用全局工具

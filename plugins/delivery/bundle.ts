@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
 import { readDocument } from "@just-run/project/config";
-import { listProject, selectAction } from "@just-run/project/load";
+import { listProject, selectAction } from "@just-run/project/discovery";
 import { commandTarget } from "@just-run/cli/target";
 import { prepareRequest } from "@just-run/dsl/request";
 import { checkDevMounts, excludedBinding } from "@just-run/build/composition";

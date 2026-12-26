@@ -11,12 +11,13 @@ importers:
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
-      '@just-run/execution':
-        specifier: link:../execution
-        version: link:../execution
       '@just-run/inputs':
         specifier: link:../inputs
         version: link:../inputs
+    devDependencies:
+      '@just-run/execution':
+        specifier: link:../execution
+        version: link:../execution
       '@just-run/native-process':
         specifier: link:../native-process
         version: link:../native-process

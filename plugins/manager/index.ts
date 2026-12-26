@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { globalManifest } from "@just-run/project/cache";
 import { queryEntries } from "./discovery.ts";
 import { invokeDependency, invokeProject } from "./dispatch.ts";
-import { projectFile, projectLauncher } from "./target.ts";
+import { checkAliasVersion, projectFile } from "./target.ts";
 import { invocation } from "@just-run/cli/invocation";
 import { readDescription } from "@just-run/declarations/artifact";
 import { manageProject } from "@just-run/install";
@@ -112,11 +112,11 @@ function queryAction(kind: "project" | "plugin", mode: "List" | "Info") {
     if ((source !== undefined || artifact !== undefined) && (project !== undefined || global !== undefined)) {
       throw new Error((source !== undefined ? "source" : "artifact") + " 不能和 project 或 global 并用");
     }
+    if (query.alias !== undefined) checkAliasVersion(project, query.version);
     const file = source === undefined && artifact === undefined ? await targetFile({ project, global }) : undefined;
     return omitUndefinedFields(await queryEntries(kind, {
       name, source, artifact, version: optionalText(query.version, "version"),
       kind: optionalText(query.kind, "kind"), path: optionalText(query.path, "path"), alias: optionalText(query.alias, "alias"),
-      launcher: kind === "plugin" && info && file ? projectLauncher() : undefined,
     }, file));
   };
 }
@@ -125,11 +125,14 @@ export const projectList = queryAction("project", "List");
 export const projectInfo = queryAction("project", "Info");
 export const pluginList = queryAction("plugin", "List");
 export const pluginInfo = queryAction("plugin", "Info");
-export const projectRun = terminal<{ alias: string; command: string; args: string[] }>(async ({ alias, command, args }) => {
+export const projectRun = terminal<{ project?: string; version?: string; alias: string; command: string; args: string[] }>(async input => {
+  const { project, version, alias, command, args } = fields(input, "projectRun", ["project", "version", "alias", "command", "args"]);
   if (typeof alias !== "string" || typeof command !== "string" || !isStringArray(args)) {
     throw new Error("需要项目别名、命令名和字符串参数数组 args");
   }
-  return invokeDependency(alias, command, args);
+  return invokeDependency(alias, command, args, {
+    project: optionalText(project, "--project"), version: optionalText(version, "--version"),
+  });
 });
 
 export const inspect = async (input: unknown) => {

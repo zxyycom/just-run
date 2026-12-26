@@ -5,7 +5,8 @@
 需要 Node.js 24.18+；实际查询和转发还需要运行中的本机 Magpie。按手里的制品选择入口：
 
 - **独立命令**：在制品根目录用 `node jr-magpie.mjs` 代替下文的 `jr-magpie`，保留同级的 `magpie/` 说明和契约。
-- **插件包**：准备 pnpm 11.9.0 和 tar，在消费项目中运行 `global-jr add ./magpie.tgz --project .`，以实际包路径为准。用 `magpie#cli/jr-magpie` 挂载命令树，动作按依赖别名调用。
+- **插件包**：准备 pnpm 11.9.0 和 tar，在消费项目中运行 `global-jr add ./magpie.tgz --project .`，以实际包路径为准。
+  绑定为 `magpie` 时，用 `global-jr project run --project . magpie jr-magpie` 代替下文的 `jr-magpie`。要向下游提供命令树，再挂载 `magpie#cli/jr-magpie`。
 - **作者目录**：在 JR 仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin extensions/magpie`。进入 `plugins/extensions/magpie`，用 `jr` 代替 `jr-magpie`。
 
 在作者目录用 Bun、pnpm 11.9.0 和 tar 运行 `global-jr pack ../magpie.tgz` 制包，或用 `global-jr build` 生成独立命令。

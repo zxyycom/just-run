@@ -13,8 +13,22 @@
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts",
+    "@just-run/inputs": "link:../inputs"
+  },
+  "peerDependencies": {
+    "@just-run/execution": "*",
+    "@just-run/native-process": "*"
+  },
+  "peerDependenciesMeta": {
+    "@just-run/execution": {
+      "optional": true
+    },
+    "@just-run/native-process": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
     "@just-run/execution": "link:../execution",
-    "@just-run/inputs": "link:../inputs",
     "@just-run/native-process": "link:../native-process"
   }
 }

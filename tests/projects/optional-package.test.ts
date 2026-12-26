@@ -10,7 +10,9 @@ import { projectRef } from "../../plugins/project/references.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import type { Binding } from "../../plugins/contracts/model.ts";
 import { findPackageProject, resolvePackageProject } from "../../plugins/project/packages.ts";
-import { listProject, projectExecution, runAuthorRequest, runStructuredCommand } from "../../plugins/project/loader.ts";
+import {
+  listProject, loadProject, projectExecution, runAuthorRequest, runStructuredCommand, selectAction,
+} from "../../plugins/project/loader.ts";
 import { expandRequest } from "../../plugins/dsl/request.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -78,20 +80,26 @@ test("仅 package 本地引用接受 optional: true", () => {
   assert.throws(() => projectRef({ module: "./extra.mjs", optional: true }, "plugins.extra", true), /optional.*package/);
 });
 
-test("缺席的默认动作不阻断其他入口的发现，点名默认动作与拼错默认动作仍失败", async t => {
+test("缺席的可选包不阻断已公开的默认动作，不能把私有依赖或拼错的名字设为默认动作", async t => {
   const { put } = await projectWorkspace(t);
-  const manifest = { defaultAction: "extra.refresh", plugins: {
-    extra: { package: "@fixture/extra", optional: true }, check: "./check.mjs",
-  } };
+  const plugins = { extra: { package: "@fixture/extra", optional: true } };
+  const manifest = { defaultAction: "check", plugins, exports: { actions: { check: "./check.mjs" } } };
   const provider = await put("provider/jr.yaml", manifest);
   await put("provider/package.json", { optionalDependencies: { "@fixture/extra": "*" } });
   await put("provider/check.mjs", "export default () => 'pong';");
-  const consumer = await put("consumer/jr.yaml", { defaultAction: "lib", plugins: { lib: "../provider/jr.yaml" } });
-
-  assert.deepEqual((await listProject(consumer)).map(entry => entry.name), ["lib.check"]);
-  await assert.rejects(listProject(consumer, undefined, "lib", "action"), /extra.*@fixture\/extra.*未安装/);
+  const consumer = await put("consumer/jr.yaml", { plugins: { lib: "../provider/jr.yaml" } });
+  assert.deepEqual((await listProject(provider)).map(entry => entry.name), ["check"]);
+  await assert.rejects(queryEntries("plugin", { alias: "extra", name: "refresh" }, provider), /extra.*@fixture\/extra.*未安装/);
+  const env = projectExecution(await readProjectDefinition(consumer));
+  try {
+    assert.deepEqual(await executeBatch(await env.request({ run: { $lib: {} } })), [{ id: "default", result: "pong" }]);
+  } finally { await env.close(); }
+  for (const exports of [undefined, {}]) {
+    await put("provider/jr.yaml", { defaultAction: "extra.refresh", plugins, exports });
+    await assert.rejects(listProject(provider), /defaultAction.*extra\.refresh.*公开动作/);
+  }
   await put("provider/jr.yaml", { ...manifest, defaultAction: "typo" });
-  await assert.rejects(listProject(provider), /defaultAction.*typo.*不是公开动作/);
+  await assert.rejects(listProject(provider), /defaultAction.*typo.*不是.*公开动作/);
 });
 
 test("固定组合在预览中单独标记缺席回调，执行时只延后回调取用", async t => {
@@ -213,35 +221,48 @@ test("未安装别名不借用同名本地动作，必需包仍严格拒绝缺�
   await put("jr.yaml", `plugins: {extra: {package: '@fixture/extra', optional: true}}
 exports: {actions: {extra.refresh: ./wrong.mjs}}
 `);
-  const exported = projectExecution(await readProjectDefinition(file));
+  const owner = await readProjectDefinition(file);
+  const conflict = /最终名称冲突 extra\.refresh/;
+  await assert.rejects(loadProject(owner), conflict);
+  await assert.rejects(loadProject(owner, { target: "extra.refresh" }), conflict);
+  await assert.rejects(selectAction(owner, "extra.refresh"), conflict);
+  const exported = projectExecution(owner);
   try {
-    await assert.rejects(exported.request({ run: { "$extra.refresh": {} } }), /最终名称冲突/);
-    await assert.rejects(listProject(file, undefined, "extra.refresh", "action"), /最终名称冲突/);
+    await assert.rejects(exported.request({ run: { "$extra.refresh": {} } }), conflict);
+    await assert.rejects(listProject(file, undefined, "extra.refresh", "action"), conflict);
   } finally { await exported.close(); }
   await put("jr.yaml", `plugins: {extra: {package: '@fixture/extra'}}\n`);
-  await assert.rejects(listProject(file), /@fixture\/extra.*未安装/);
+  const required = projectExecution(await readProjectDefinition(file));
+  try {
+    await assert.rejects(required.request({ run: { "$extra.refresh": {} } }), /@fixture\/extra.*未安装/);
+  } finally { await required.close(); }
 });
 
-test("多层公开转导只为点名的缺席回调保留别名与包名，不转导私有依赖", async t => {
+test("私有可选依赖只在声明处延后回调取用，跨层组合保留缺包诊断而不转导绑定", async t => {
   const { put } = await projectWorkspace(t);
-  const leaf = { plugins: { extra: { package: "@fixture/extra", optional: true } } };
-  await put("leaf/jr.yaml", leaf);
+  const plugins = {
+    extra: { package: "@fixture/extra", optional: true },
+    core: { module: "./core.mjs", slots: ["/slot"], callbacks: { "/cb": {} } },
+  };
+  const leaf = await put("leaf/jr.yaml", { plugins, exports: { actions: { check: "./check.yaml" } } });
   await put("leaf/package.json", { optionalDependencies: { "@fixture/extra": "*" } });
-  await put("middle/jr.yaml", { plugins: { leaf: "../leaf/jr.yaml" } });
-  const top = await put("top/jr.yaml", {
-    plugins: { middle: "../middle/jr.yaml", core: { module: "./core.mjs", slots: ["/slot"], callbacks: { "/cb": {} } } },
+  await put("middle/jr.yaml", {
+    plugins: { leaf: "../leaf/jr.yaml" }, exports: { actions: { check: "./check.yaml" } },
   });
-  await put("top/core.mjs", `export default ({cb, refresh}, ctx) => refresh ? ctx.call(cb, {}) : 'local';`);
-  const action = "middle.leaf.extra.refresh";
+  await put("middle/check.yaml", "run: {$leaf.check: {}}");
+  const top = await put("top/jr.yaml", { plugins: { middle: "../middle/jr.yaml" } });
+  await put("leaf/core.mjs", "export default ({cb, refresh}, ctx) => refresh ? ctx.call(cb, {}) : 'local';");
+  const action = "extra.refresh";
   const expression = { ["$" + action]: {} };
   const ordinary = { run: { $core: { cb: expression } } };
-  assert.deepEqual((await listProject(top)).map(entry => entry.name), ["core"]);
-  const absent = projectExecution(await readProjectDefinition(top));
+  await put("leaf/check.yaml", ordinary);
+  const wrapped = { run: { "$middle.check": {} } };
+  const warning = [{ action, alias: "extra", package: "@fixture/extra" }];
+  assert.deepEqual(await listProject(top), []);
+  const absent = projectExecution(await readProjectDefinition(leaf));
   try {
     const batch = await absent.request(ordinary);
-    assert.deepEqual((await executeBatch(batch, true))[0].unverifiedCallbacks, [
-      { action, alias: "extra", package: "@fixture/extra" },
-    ]);
+    assert.deepEqual((await executeBatch(batch, true))[0].unverifiedCallbacks, warning);
     assert.deepEqual(await executeBatch(batch), [{ id: "default", result: "local" }]);
     const missing = /extra.*@fixture\/extra.*未安装/;
     await assert.rejects(executeBatch(await absent.request({ run: { $core: { cb: expression, refresh: true } } })), missing);
@@ -249,20 +270,28 @@ test("多层公开转导只为点名的缺席回调保留别名与包名，不�
     await assert.rejects(executeBatch(await absent.request({ run: { $core: { slot: expression } } })), missing);
   } finally { await absent.close(); }
 
-  await put("leaf/jr.yaml", { ...leaf, exports: {} });
   const hidden = projectExecution(await readProjectDefinition(top));
   try {
-    await assert.rejects(hidden.request(ordinary), /middle\.leaf\.extra\.refresh.*未绑定实例/);
+    const batch = await hidden.request(wrapped);
+    assert.deepEqual((await executeBatch(batch, true))[0].unverifiedCallbacks, warning);
+    assert.deepEqual(await executeBatch(batch), [{ id: "default", result: "local" }]);
+    await assert.rejects(hidden.request({ run: { "$middle.leaf.extra.refresh": {} } }), /middle\.leaf\.extra\.refresh.*未绑定实例/);
   } finally { await hidden.close(); }
 
-  await put("leaf/jr.yaml", leaf);
+  await put("leaf/check.yaml", { run: { $core: { cb: expression, refresh: true } } });
+  const refresh = projectExecution(await readProjectDefinition(top));
+  try {
+    await assert.rejects(executeBatch(await refresh.request(wrapped)), missingRefresh);
+  } finally { await refresh.close(); }
   await put("leaf/node_modules/@fixture/extra/package.json", { name: "@fixture/extra" });
   await put("leaf/node_modules/@fixture/extra/jr.yaml", { exports: { actions: { refresh: "./refresh.mjs" } } });
   await put("leaf/node_modules/@fixture/extra/refresh.mjs", "export default () => 'fresh';");
   const installed = projectExecution(await readProjectDefinition(top));
   try {
-    assert.equal((await executeBatch(await installed.request(ordinary), true))[0].unverifiedCallbacks, undefined);
-    assert.deepEqual(await executeBatch(await installed.request({ run: expression })), [{ id: "default", result: "fresh" }]);
+    const batch = await installed.request(wrapped);
+    assert.equal((await executeBatch(batch, true))[0].unverifiedCallbacks, undefined);
+    assert.deepEqual(await executeBatch(batch), [{ id: "default", result: "fresh" }]);
+    await assert.rejects(installed.request({ run: { "$middle.leaf.extra.refresh": {} } }), /middle\.leaf\.extra\.refresh.*未绑定实例/);
   } finally { await installed.close(); }
 });
 

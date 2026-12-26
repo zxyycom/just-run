@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { discover } from "../../plugins/manager/discovery.ts";
+import { dependencyCommands, discover } from "../../plugins/manager/discovery.ts";
 import { runEnvironment } from "../../plugins/launcher/start.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { commandTree, runStructuredCommand } from "../../plugins/project/loader.ts";
@@ -69,8 +69,11 @@ async function fixture(t: TestContext) {
       assert.match(result.stderr, error, context);
     }
   }
-  async function run(name: string, app?: string) {
-    const command = (await discover(app, undefined, name)).find(entry => entry.name === name);
+  async function run(name: string, app?: { file: string; alias: string }) {
+    const commands = app
+      ? await dependencyCommands(await readProjectDefinition(app.file), app.alias, name)
+      : await discover(undefined, undefined, name);
+    const command = commands.find(entry => entry.name === name);
     assert(command?.kind === "cli", name);
     return execFileSync(process.execPath, [command.entry], {
       cwd: path, encoding: "utf8", windowsHide: true, timeout: 10_000, env: { JR_HOME: home, SystemRoot: process.env.SystemRoot },
@@ -153,18 +156,19 @@ test("项目锁按别名保留逻辑源，空缓存异地补件，更新失败�
   await publish(moved.path, 1);
   await publish(moved.path, 2);
   await manage(["install", "--project", file("after")]);
-  assert.equal(await run("marker.stamp", next), "1");
+  const marker = { file: next, alias: "marker" };
+  assert.equal(await run("stamp", marker), "1");
   await publish(second.path, 10);
   const update = ["update", "--project", file("after"), "marker"];
   await manage(update);
-  assert.equal(await run("marker.stamp", next), "2");
-  assert.equal(await run("alt.stamp", next), "9");
+  assert.equal(await run("stamp", marker), "2");
+  assert.equal(await run("stamp", { file: next, alias: "alt" }), "9");
   const updated = await read("after/jr.lock");
   assert(!updated.includes(basename(path)), "更新后项目锁含本机临时路径");
   await publish(moved.path, 3, "digest");
   await manage(update, /main\.mjs.*摘要不符/);
   assert.equal(await read("after/jr.lock"), updated);
-  assert.equal(await run("marker.stamp", next), "2");
+  assert.equal(await run("stamp", marker), "2");
 });
 
 test("具名开发绑定更新版本时保留 dev，锁仍是纯来源", async t => {
@@ -177,7 +181,8 @@ plugins:
   stamp: $/defs/tool
 `);
   await manage(["install", "--project", file("dev-app")]);
-  assert.equal(await run("marker.stamp", app), "1");
+  const marker = { file: app, alias: "marker" };
+  assert.equal(await run("stamp", marker), "1");
   await publish(first.path, 2);
   await manage(["update", "--latest", "--project", file("dev-app")]);
   const { plugins } = await readProjectDefinition(app);
@@ -187,7 +192,7 @@ plugins:
   assert(!lock.includes('"dev"'));
   await manage(["remove", "stamp", "--project", file("dev-app")]);
   assert.deepEqual((await readProjectDefinition(app)).plugins, { marker: plugins.marker });
-  assert.equal(await run("marker.stamp", app), "2");
+  assert.equal(await run("stamp", marker), "2");
 });
 
 test("迁移目录源后保留受管链接的归属，同版换件仍须拒绝", async t => {
@@ -243,7 +248,7 @@ test("本地源码依赖与直装路径、HTTPS 清单共存，均不经过源�
   await put("author/jr.yaml", "exports: {cli: {show: ./show.mjs}}");
   await put("author/show.mjs", "console.log('source');");
   await manage(["install", "--project", file("app")]);
-  assert.equal(await run("live.show", app), "source");
+  assert.equal(await run("show", { file: app, alias: "live" }), "source");
   const { code, doc } = edition(5, "direct");
   const direct = await put("direct/jr.yaml", doc);
   await put("direct/5.0.0/main.mjs", code);

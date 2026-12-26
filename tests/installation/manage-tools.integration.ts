@@ -60,7 +60,7 @@ assert.partialDeepStrictEqual(JSON.parse(run(["link", "stamp"])), { inPath: true
 for (const value of [1, 2]) {
   await put("stamp/main.mjs", script(value));
   const expected = value + ":two words";
-  assert.equal(run(["stamp.stamp", "two words"], undefined, "jr"), expected);
+  assert.equal(run(["project", "run", "--project", ".", "stamp", "stamp", "two words"]), expected);
   assert.equal(run(["stamp", "two words"]), expected);
   assert.equal(short("stamp"), expected);
 }
@@ -126,10 +126,12 @@ const consumer = "plugins: {lib: {package: '@lab/tool', dev: true}} # keep\n";
 await put("app/jr.yaml", consumer);
 run(["add", "../one", "--project", "."]);
 assert.equal(await read("app/jr.yaml"), consumer);
-assert.equal(run(["lib.show", "x"], undefined, "jr"), "1:x");
+const show = () => run(["project", "run", "--project", ".", "lib", "show", "x"]);
+assert.equal(show(), "1:x");
 await put("app/jr.yaml", consumer + "exports: {cli: {talk: $lib.echo}}\n");
 run(["add", "../two", "--project", "."], /\$lib\.echo/);
 assert.equal(run(["talk"], undefined, "jr"), "OK");
+run(["--version", "lib@1.0.0", "talk"], /pnpm.*--version/, "jr");
 // 新版保留具名动作，但新增的默认入口会占用使用方已有的 lib 动作。
 await put("two/echo.mjs", 'export default () => "NEW";');
 await put("two/jr.yaml", { defaultAction: "echo", exports: { actions: { echo: "./echo.mjs" } } });
@@ -148,9 +150,9 @@ run(["project", "info", "lib", "--project", "."], /@lab\/tool.*未安装/);
 assert(!existsSync(at("app/node_modules")));
 run(["install", "--project", ".", "--frozen-lockfile"]);
 assert.equal(await read("app/pnpm-lock.yaml"), lock);
-assert.equal(run(["lib.show", "x"], undefined, "jr"), "1:x");
+assert.equal(show(), "1:x");
 assert(!existsSync(at("app/jr.lock")));
-run(["--version", "lib@1.0.0", "lib.show"], /--version/, "jr");
+run(["project", "run", "--project", ".", "--version", "1.0.0", "lib", "show"], /pnpm.*--version/);
 await put("empty/package.json", { private: true });
 run(["add", "../one", "--project", "../empty"]);
 const created: unknown = parse(await read("empty/jr.yaml"));
@@ -177,7 +179,7 @@ assert(object(upgraded) && !("plugins" in upgraded));
 assert.partialDeepStrictEqual(upgraded.packages, [{ name: "@lab/tool", previousVersion: "1.0.0", version: "2.0.0" }]);
 assert.partialDeepStrictEqual(upgraded.tools, [{ alias: "tool", commands: ["show"] }]);
 assert.equal(short("show"), "2:two words");
-assert.equal(run(["lib.show", "x"], undefined, "jr"), "1:x");
+assert.equal(show(), "1:x");
 run(["unlink", "show"]);
 assert(!existsSync(link("show")));
 run(["link", "show"]);

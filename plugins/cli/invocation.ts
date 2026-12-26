@@ -10,6 +10,7 @@ export type LauncherInfo = {
 
 type Invocation = LauncherInfo & {
   file?: string;
+  projectDir?: string; // 仅传给下一次匹配的命令，不作为环境清单。
   projectLauncher?: string;
   command?: string;
 };

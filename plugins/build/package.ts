@@ -18,10 +18,10 @@ import { resolvePackage, type PackageTables } from "@just-run/project/packages";
 import { runPnpm } from "@just-run/pnpm";
 import { selectCommands } from "@just-run/project/commands";
 import { findProjectSource } from "@just-run/project/resolve";
-import { listProject, selectAction } from "@just-run/project/load";
+import { listProject, selectAction } from "@just-run/project/discovery";
 import { rejectRelations } from "@just-run/execution/policy";
 import { prepareRequest } from "@just-run/dsl/request";
-import { commandTarget } from "@just-run/cli/target";
+import { commandTarget } from "@just-run/cli/mounts";
 import { isInlineCommand } from "@just-run/contracts/commands";
 import { readSettingsDeclaration } from "@just-run/declarations/settings";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
@@ -77,9 +77,8 @@ async function selectedProject(source: ProjectDefinition | string, options: Pack
     if (entries?.cli?.length || entries?.actions?.length) throw new Error(file + "：所选 JR 入口需要项目清单");
     return;
   }
-  // 只描述包身份的清单没有可挂载的动作或命令；显式选择 JR 入口仍由项目加载器校验。
+  // 只有私有绑定的清单也没有可挂载入口，不让它接管 Node 库的默认交付。
   if (!entries && !Object.keys(definition.actions).length && !Object.keys(definition.cli).length
-    && !Object.keys(definition.plugins).length && !definition.defaultAction
     && !definition.doc.resources && !definition.settings) return;
   return version === undefined ? definition : withVersion(definition, version);
 }
@@ -417,7 +416,9 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
     const { doc, refs, plugins, actions, limits } = definition;
     const services = serviceEntries(doc, file);
     if (primary && options.entries) {
-      if (!object(doc.exports)) throw new Error(author + "：选择入口需要显式 exports");
+      if (!object(doc.exports) || !Object.keys(actions).length && !Object.keys(definition.cli).length) {
+        throw new Error(author + "：没有可交付的公开入口");
+      }
       const cliNames = entryNames("cli", options.entries.cli ?? []);
       const actionNames = entryNames("actions", options.entries.actions ?? []);
       for (const name of actionNames) if (!Object.hasOwn(actions, name)) throw new Error("entries.actions：未知入口 " + name);
@@ -534,7 +535,8 @@ export async function packPlugin(source: ProjectDefinition | string, args: strin
       }
     }
     const entries = await listProject(definition);
-    if (!entries.length) throw new Error(author + "：没有可交付的公开入口");
+    // 包内子项目可以只提供显式挂载的源码片段，目标仍按其私有绑定检查。
+    if (primary && !entries.length) throw new Error(author + "：没有可交付的公开入口");
     if (primary) for (const entry of entries) {
       deliveredEntries[entry.kind === "cli" ? "cli" : "actions"].push(entry.name);
     }

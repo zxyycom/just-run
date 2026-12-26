@@ -16,7 +16,21 @@
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
-    "@just-run/project": "link:../project",
+    "@just-run/project": "link:../project"
+  },
+  "peerDependencies": {
+    "@just-run/settings": "*",
+    "typescript": "7.0.2"
+  },
+  "peerDependenciesMeta": {
+    "@just-run/settings": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
     "@just-run/settings": "link:../settings",
     "typescript": "7.0.2"
   }

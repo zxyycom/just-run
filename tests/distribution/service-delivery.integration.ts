@@ -47,13 +47,13 @@ for (const dir of ["plugins/just-run/service", "examples/service"]) {
 }
 await rename(env.JR_HOME, join(root, "retired"));
 
-for (const name of ["svc.request", "svc.query"]) {
-  const info = await invoke(entry, reader, "plugin", "info", name, "--project", ".");
+for (const name of ["request", "query"]) {
+  const info = await invoke(entry, reader, "plugin", "info", name, "--alias", "svc", "--project", ".");
   assert.partialDeepStrictEqual(info, {
-    name,
-    schema: { type: "object", required: name === "svc.request" ? ["id", "request"] : ["id"] },
+    name: "svc." + name,
+    schema: { type: "object", required: name === "request" ? ["id", "request"] : ["id"] },
     resultSchema: { type: "object", required: ["id", "status", "items"] },
-    ...(name === "svc.request" ? { opaque: ["/request"] } : { readOnly: true }),
+    ...(name === "request" ? { opaque: ["/request"] } : { readOnly: true }),
   });
 }
 const tasks = await invoke(entry, app, "preview", "request.yaml");

@@ -19,7 +19,7 @@ import { isDevBinding, readProjectDefinition, type ProjectDefinition } from "@ju
 import { serviceEntries } from "@just-run/service/entry";
 import { checkName, isStringArray, object, type Context, type Json } from "@just-run/contracts";
 import { resolvePackage } from "@just-run/project/packages";
-import { listProject } from "@just-run/project/load";
+import { listProject } from "@just-run/project/discovery";
 import { terminalMode } from "@just-run/cli/output";
 import { readSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";
 import { checkLoads, compile } from "./compile.ts";
@@ -147,7 +147,6 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
   const definition = await projectDefinition(project);
   const { file, doc, limits, defaultCli } = definition;
-  if (!doc.exports) throw new Error(file + "：构建需要 exports");
   const deliveryPortable = readDeliveryPortable(doc.deliveryPortable, file);
   checkRuntime(doc.runtime, file);
   const base = dirname(file);
@@ -255,6 +254,9 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     }
   }
   const runtimes = doc.buildRuntime;
+  if (defaultCli && (!selected || selected.cli?.includes(defaultCli)) && !commands.has(defaultCli)) {
+    throw new Error(file + " defaultCli：需要已导出的命令树 " + defaultCli);
+  }
   if (runtimes !== undefined) {
     if (!object(runtimes)) throw new Error(file + "：buildRuntime 需要命令名到运行时的映射");
     for (const key of selected ? selected.cli ?? [] : Object.keys(runtimes)) {
@@ -266,6 +268,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   }
   const exported: Record<string, Record<string, unknown>> = {};
   const serviceSpecs = serviceEntries(doc, file);
+  const selection = await buildBindings(definition, bindings);
   for (const kind of ["cli", "actions"] as const) {
     const available = kind === "cli" ? modules : definition.actions;
     const names = selected ? selected[kind] ?? [] : Object.keys(available);
@@ -280,6 +283,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       checkName(key, at);
       const tree = kind === "cli" ? commands.get(key) : undefined;
       if (kind === "cli") commandName(key);
+      else await selection.checkExport(key);
       const output = kind === "cli"
         ? filename(Object.hasOwn(cli, key) ? cli[key] : tree?.runtime?.file ?? key + ".mjs")
         : undefined;
@@ -314,6 +318,14 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
     }
   }
   if (!entries.size) throw new Error(file + "：无可构建的入口");
+  // 运行时仍需要完整声明；只有交付描述按本次选中的入口裁剪。
+  const published = {
+    name: definition.name, version: definition.version, doc,
+    actions: exported.actions ?? {},
+    defaultAction: definition.defaultAction && exported.actions && Object.hasOwn(exported.actions, definition.defaultAction)
+      ? definition.defaultAction : undefined,
+    defaultCli: defaultCli && commands.has(defaultCli) ? defaultCli : undefined,
+  };
   // 部分制品只继承闭合的服务和该组服务用到的规则。全量构建保留独立公开的规则。
   const services = new Set<string>();
   const rules = new Set<string>();
@@ -333,7 +345,6 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
   // 先核对所有入口和记录的目标，避免写完资源才发现入口被目录或链接占用。
   const topLevel = [...entries.keys(), "build.json"];
   for (const name of topLevel) await regularFile(join(dir, name));
-  const selection = await buildBindings(definition, bindings);
   const inline = new Map<string, string>();
   for (const [name, mode] of Object.entries(packages)) {
     if (mode !== "inline") throw new Error(file + "：独立制品不能外置依赖 " + name);
@@ -363,7 +374,8 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       if (entry.composition) {
         const module = entry.tree?.runtime?.module ?? (runtime ??= await runtimeModule(stage));
         main = target + ".js";
-        const result = await writeComposition({ entry, main, runtimeModule: module, embedded, project: definition, selection, providers });
+        const result = await writeComposition({ entry, main, runtimeModule: module, embedded,
+          project: definition, published, selection, providers });
         requests = result.requests;
         for (const alias of result.omitted) omittedBindings.add(alias);
         if (entry.tree) descriptions.set(name, result.bindings);
@@ -440,7 +452,7 @@ export async function build(project: Project, { cli = {}, entries: selected, bin
       const target = join(stage, name);
       const tree = entries.get(name)?.tree;
       const bindings = descriptions.get(name);
-      if (tree && bindings) await appendFile(target, descriptionBlock(definition, tree, commands, paths, bindings, documentation));
+      if (tree && bindings) await appendFile(target, descriptionBlock(published, tree, commands, paths, bindings, documentation));
       files[name] = { ...record, sha256: await fileSha256(target) };
     }
     const unusedOptionalBindings = Object.entries(definition.refs).filter(([key, ref]) =>

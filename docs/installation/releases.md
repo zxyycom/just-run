@@ -61,19 +61,25 @@ plugins:
 
 ### 临时试用
 
-对已锁定的 JR 发行依赖，`--version 别名@版本` 从同一来源选取已下载的精确版本，只影响本次查询或调用，不改声明和锁。仅有一个项目依赖时可省略别名和 `@`。子项目仍按自己的锁选版。
+对已锁定的 JR 发行依赖，`--version` 从同一来源选取已下载的精确版本。它只影响本次查询或调用，不改声明和锁，也不传给子项目；子项目仍按自己的锁选版。
+
+- **已点名直接依赖**：`plugin info --alias` 和 `project run` 临时选版时必须指定 `--project`，版本只写 `--version 2.0.0`。`project run` 的选项写在别名前；命令名后的参数交给目标命令。
+- **从本项目选入口或运行请求**：`plugin list`、不带 `--alias` 的 `plugin info`、`preview` 和 `run` 用 `--version marker@2.0.0`。只有一个项目依赖时可省略别名和 `@`。选版不会把依赖加入本项目的公开列表。
 
 在[两个版本示例](../../examples/project-versions.md#试用并切换项目版本)的 `app/` 中，先预取第二版，再对照默认结果：
 
 ```sh
 global-jr install marker@2.0.0 --project .
-global-jr plugin info marker.mark --project . --version marker@2.0.0
+global-jr plugin info mark --alias marker --project . --version 2.0.0
+global-jr project run --project . --version 2.0.0 marker stamp hello
 global-jr run --version marker@2.0.0 request.yaml
-jr --version marker@2.0.0 marker.stamp hello
+global-jr project run --project . marker stamp hello
 global-jr run request.yaml
 ```
 
-`run --version` 和 `jr --version` 都返回第二版的结果，最后一条仍按原锁执行。
+查询显示 `2.0.0`，带 `--version` 的命令和请求都返回第二版，最后两条仍按原锁执行。
+
+若使用方自己在 `exports.cli` 声明了调用 `$marker.mark` 的命令，也可用 `jr --version marker@2.0.0 <本项目命令> [参数...]`。上例的 `app` 没有公开命令，直接用 `project run` 调提供方的脚本。
 
 ### 持久切换
 

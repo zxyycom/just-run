@@ -61,19 +61,21 @@ test("本地同名动作和结构化命令都可发现，列表精简，详情�
 
 test("命令详情用最终名称补全相对示例，保留完整示例和显式 example", async t => {
   const { put } = await projectWorkspace(t);
-  const file = await put("consumer/jr.yaml", { plugins: { book: "./tools.yaml" } });
+  const file = await put("consumer/jr.yaml", { plugins: { book: "./tools.yaml" }, exports: { cli: {
+    browse: "book#cli/notes", all: "book#cli/list", view: "book#cli/read", write: "book#cli/save",
+  } } });
   await put("consumer/tools.yaml", { exports: { cli: {
     notes: { examples: ["get A", "get B"], "get <id>": "./read.mjs" },
     list: { examples: "{cli} A", "<id>": "./list.mjs" },
     read: { examples: ["read A"], "<id>": "./read.mjs" },
     save: { example: "{cli} A", examples: ["B"], "<id>": "./save.mjs" },
   } } });
-  assert.equal((await detail("plugin", { name: "book.notes" }, file)).example, "jr book.notes get A");
-  assert.equal((await detail("plugin", { name: "book.list" }, file)).example, "jr book.list A");
-  assert.equal((await detail("plugin", { name: "book.read" }, file)).example, "jr book.read A");
-  const save = await detail("plugin", { name: "book.save" }, file);
-  assert.equal(save.example, "jr book.save A");
-  assert.deepEqual(save.examples, ["jr book.save B"]);
+  assert.equal((await detail("plugin", { name: "browse" }, file)).example, "jr browse get A");
+  assert.equal((await detail("plugin", { name: "all" }, file)).example, "jr all A");
+  assert.equal((await detail("plugin", { name: "view" }, file)).example, "jr view A");
+  const save = await detail("plugin", { name: "write" }, file);
+  assert.equal(save.example, "jr write A");
+  assert.deepEqual(save.examples, ["jr write B"]);
 });
 
 test("入口详情保留结构化输入，挂载只改写文本示例", async t => {
@@ -149,8 +151,9 @@ test("项目清单按别名查源码依赖，显示真实目录且不加载模�
   });
   assert(!("packageVersion" in row));
   assert.equal(rows(row.entries).length, 1);
-  const call = await detail("plugin", { name: "book" }, file);
-  assert.partialDeepStrictEqual(call, { declaration: { name: "count" } });
+  await assert.rejects(query("plugin", { name: "book", kind: "action" }, file), /未公开动作.*book/);
+  const call = await detail("plugin", { alias: "book", name: "count", kind: "action" }, file);
+  assert.partialDeepStrictEqual(call, { name: "book.count", defaultAction: "count", declaration: { name: "count" } });
   assert.deepEqual(call.examples, [false]);
 });
 

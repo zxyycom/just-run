@@ -10,6 +10,7 @@
     "./package-name": "./package-name.ts",
     "./commands": "./command-selection.ts",
     "./resolve": "./source.ts",
+    "./discovery": "./discovery.ts",
     "./load": "./loader.ts",
     "./open": "./project-entry.ts",
     "./release": "./release.ts",
@@ -21,10 +22,28 @@
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/dsl": "link:../dsl",
+    "@just-run/paths": "link:../paths",
+    "semver": "7.8.6"
+  },
+  "peerDependencies": {
+    "@just-run/execution": "*",
+    "@just-run/native-process": "*",
+    "@just-run/runtime": "*"
+  },
+  "peerDependenciesMeta": {
+    "@just-run/execution": {
+      "optional": true
+    },
+    "@just-run/native-process": {
+      "optional": true
+    },
+    "@just-run/runtime": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
     "@just-run/execution": "link:../execution",
     "@just-run/native-process": "link:../native-process",
-    "@just-run/paths": "link:../paths",
-    "@just-run/runtime": "link:../runtime",
-    "semver": "7.8.6"
+    "@just-run/runtime": "link:../runtime"
   }
 }

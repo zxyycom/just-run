@@ -12,6 +12,7 @@ import { selectProject } from "../../plugins/project/source.ts";
 import { loadProject } from "../../plugins/project/loader.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
+import { sourceLauncher } from "../support/launcher.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const windows = process.platform === "win32";
@@ -126,6 +127,37 @@ test("两项目独立选版；旧版缺件不得改用新版，发行清单离�
   await check(a, 1);
   await check(b, 2);
   assert.equal(await readFile(lock, "utf8"), before);
+});
+
+test("按别名临时选版时脚本和动作来自同一发行版，本地公开命令仍支持 jr --version", async t => {
+  const { home, manifest, consumer, publish, put } = await releaseFeed(t);
+  const app = await consumer("app", source);
+  await publish(1);
+  await manageProject("install", {}, app);
+  const lock = join(dirname(app), "jr.lock");
+  const original = await readFile(lock, "utf8");
+  await publish(2);
+  await manageProject("install", { target: manifest }, app);
+  async function run(as: "jr" | "global-jr", ...args: string[]) {
+    const { stdout } = await promisify(execFile)(process.execPath, [sourceLauncher, ...args], {
+      cwd: dirname(app), timeout: 15_000, windowsHide: true,
+      env: { JR_INVOKED_AS: as, JR_HOME: home, HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot },
+    });
+    return JSON.parse(stdout);
+  }
+  const version = ["--version", "2.0.0"];
+  assert.deepEqual(await run("global-jr", "project", "run", "--project", ".", ...version, "marker", "stamp", "two words"),
+    [2, "two words"]);
+  const info = (...args: string[]) => run("global-jr", "plugin", "info", "mark", "--alias", "marker", "--project", ".", ...args);
+  assert.partialDeepStrictEqual(await info(...version), {
+    name: "marker.mark", kind: "action", project: "stamp", version: "2.0.0", schema: action.schema,
+  });
+  assert.partialDeepStrictEqual(await info(), { name: "marker.mark", version: "1.0.0" });
+
+  await put("app/jr.yaml", { plugins: { marker: source }, exports: { cli: { current: "$marker.version" } } });
+  assert.equal(await run("jr", "--version", "marker@2.0.0", "current"), 2);
+  assert.equal(await run("jr", "current"), 1);
+  assert.equal(await readFile(lock, "utf8"), original);
 });
 
 test("不经目录链接创建启动器，不覆盖或删除已有的非受管命令", async t => {

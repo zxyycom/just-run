@@ -16,7 +16,9 @@ global-jr settings schema image --project . --scope user
 global-jr settings explain image --project .
 ```
 
-`list` 返回 JSON 数组，每个提供方列一次。按 `id` 或 `names` 中的依赖别名、命令挂载名选插件，核对 `version` 和 `source`。同一标识有多个来源时，先消除冲突。只提供动作的插件也能声明设置；返回 `[]` 表示当前范围没找到声明。
+`list` 返回 JSON 数组，每个提供方列一次。按 `id` 或 `names` 中的依赖别名、命令挂载名选插件，核对 `version` 和 `source`。同一标识有多个来源时，先消除冲突。
+
+本项目和直接依赖都能声明设置，即使没有公开命令。设置查询不会沿别名遍历间接依赖的私有绑定；跨层提供设置时，注意[挂载为根命令还是子命令](development.md#在另一个项目改挂命令)。返回 `[]` 表示当前范围没找到声明。
 
 `schema` 列出指定层允许填写的字段和范围，`explain` 给出合并后的值和来源。**`--project` 选插件声明，`--scope` 选配置文件层**。
 

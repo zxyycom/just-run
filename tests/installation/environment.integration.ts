@@ -59,7 +59,7 @@ for (const name of ["right", "other/right"]) {
   await writeFile(join(dir, "which.mjs"), "console.log(" + JSON.stringify(name) + ")");
 }
 global(app, "add", "../right", "--project", "../alias");
-assert.equal(jr(member, "right.who"), "right");
+assert.equal(global(member, "project", "run", "--project", ".", "right", "who"), "right");
 
 // 普通 Node 库不产生 JR 入口，仍然能从同一个显式目录移除。
 const bare = join(lab.path, "bare");
@@ -81,17 +81,18 @@ const manage = (...args: string[]) => global(app, ...args);
 const windows = process.platform === "win32";
 const bin = (name: string) => join(home, "bin", name + (windows ? ".cmd" : ""));
 
-// 依赖前缀属于调用方。共用制品应选中原导出，帮助仍显示用户能直接调用的全名。
+// 共用制品应选中原导出，帮助仍显示用户能直接调用的全名。
 const consumer = join(lab.path, "consumer");
 await mkdir(consumer);
 await writeFile(join(consumer, "jr.yaml"), "plugins: {tools: ../feed/jr.yaml}");
 global(consumer, "install", "--project", ".");
-const examples = helpExamples(jr(consumer, "tools.global-jr", "--help"));
-const rendered = helpExamples(jr(consumer, "tools.global-jr", "--help=cli"));
-const inspect = rendered.indexOf("jr tools.global-jr project inspect");
+const tools = (...args: string[]) => global(consumer, "project", "run", "--project", ".", "tools", "global-jr", ...args);
+const examples = helpExamples(tools("--help"));
+const rendered = helpExamples(tools("--help=cli"));
+const inspect = rendered.indexOf("global-jr project run --project . tools global-jr project inspect");
 assert(inspect >= 0, "缺少已安装别名下的 project inspect 示例");
 assert.deepEqual(examples[inspect], { args: ["project", "inspect"] });
-assert.deepEqual(JSON.parse(jr(consumer, "tools.global-jr", "plugin", "list")), []);
+assert.deepEqual(JSON.parse(tools("plugin", "list")), []);
 
 const script = 'console.log("enabled")';
 await writeFile(join(lab.path, "sample.mjs"), script);
@@ -111,7 +112,8 @@ assert.throws(() => manage("plugin", "list", "--project", ".", "--source", "loca
   { status: 2, stderr: /互斥/ });
 const lock = await readFile(join(app, "jr.lock"), "utf8");
 assert.partialDeepStrictEqual(JSON.parse(lock), { plugins: { tool: { version: "1.0.0" } } });
-assert.equal(jr(sub, "tool.sample"), "enabled");
+assert.equal(global(sub, "project", "run", "--project", "..", "tool", "sample"), "enabled");
+assert.throws(() => jr(sub, "tool.sample"), { status: 1, stdout: "", stderr: /找不到公开命令.*tool\.sample/ });
 assert.throws(() => jr(sub, "build"), { status: 1, stderr: /找不到公开命令.*build/ });
 assert.throws(() => global(sub, "install", "--project", "."), { status: 1, stderr: /--project.*jr\.yaml/ });
 assert.equal(await readFile(join(app, "jr.lock"), "utf8"), lock);
@@ -124,7 +126,9 @@ function names(output: string) {
 }
 for (const entry of [sourceGlobal, global]) {
   assert.deepEqual(names(entry(app, "plugin", "list")), ["hello", "sample"]);
-  assert.deepEqual(names(entry(app, "plugin", "list", "--project", ".")), ["tool.sample"]);
+  assert.deepEqual(names(entry(app, "plugin", "list", "--project", ".")), []);
+  assert.partialDeepStrictEqual(JSON.parse(entry(app, "plugin", "info", "sample", "--alias", "tool", "--project", ".")),
+    { alias: "tool", kind: "cli", name: "sample", version: "1.0.0", invocation: "jr sample" });
 }
 assert.equal(jr(lab.path, "sample"), "enabled");
 assert.throws(() => jr(app, "sample"), { status: 1, stderr: /找不到公开命令.*sample/ });
@@ -156,7 +160,10 @@ manage("use", release);
 manage("link", "jr");
 assert(!existsSync(bin("global-jr")));
 manage("link", "global-jr");
-assert.equal(linked("jr", "tool.sample"), "enabled");
+await writeFile(join(app, "jr.yaml"), "plugins: {tool: ../sample.yaml}\nexports: {cli: {here: ./here.mjs}}\n");
+await writeFile(join(app, "here.mjs"), "console.log('local')");
+assert.equal(linked("jr", "here"), "local");
+assert.equal(linked("global-jr", "project", "run", "--project", "..", "tool", "sample"), "enabled");
 manage("unlink", "jr");
 assert(!existsSync(bin("jr")));
 assert.equal(linked("global-jr", "hello", "say"), "from source");

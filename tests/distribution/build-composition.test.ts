@@ -1,34 +1,65 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { compositionBindings, writeComposition } from "../../plugins/build/composition.ts";
+import { buildBindings, writeComposition } from "../../plugins/build/composition.ts";
+import { build } from "../../plugins/build/index.ts";
+import { publicAction } from "../../plugins/declarations/artifact.ts";
 import { readProjectDefinition } from "../../plugins/project/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("同名兄弟绑定不能补齐依赖项目缺失的默认动作", async t => {
+async function prepareRequest(manifest: string, file: (name: string) => string) {
+  const project = await readProjectDefinition(manifest);
+  return writeComposition({
+    entry: { source: file("go.yaml"), composition: "cli", readOnly: false },
+    project, selection: await buildBindings(project, {}), embedded: new Set(), providers: new Map(),
+    main: file("go.js"), runtimeModule: join(import.meta.dirname, "../../plugins/build/standalone.ts"),
+  });
+}
+
+test("私有动作和同名兄弟绑定都不能补齐依赖未导出的默认动作", async t => {
   const { put } = await projectWorkspace(t);
   const app = await put("app.yaml", "plugins: {lib.run: ./sibling.mjs, lib: ./empty.yaml}");
-  await put("empty.yaml", "defaultAction: run\nplugins: {}");
-  await assert.rejects(compositionBindings(await readProjectDefinition(app)), /缺少默认动作 run/);
+  const owner = await readProjectDefinition(app);
+  for (const exports of [undefined, {}]) {
+    await put("empty.yaml", { defaultAction: "run", plugins: { run: "./private.mjs" }, exports });
+    const bindings = await buildBindings(owner, {});
+    await assert.rejects(bindings.resolve(owner, "lib", app), /defaultAction.*run.*公开动作/);
+  }
 });
 
-test("第二个别名读取同一路径的新声明，不能复用旧的空绑定或跳过判环", async t => {
-  const { file, put } = await projectWorkspace(t);
-  const app = await put("aliases.yaml", "plugins: {left: ./lib.yaml, right: ./lib.yaml}");
-  const lib = file("lib.yaml");
+test("不同别名各自选取声明，点名不穿透空项目也不跳过直接循环或重名", async t => {
+  const { put } = await projectWorkspace(t);
+  const app = await put("aliases.yaml", `plugins: {left: ./lib.yaml, right: ./lib.yaml, right.go: ./local.mjs, self: ./aliases.yaml}
+exports: {actions: {go: ./go.mjs}}`);
   const owner = await readProjectDefinition(app);
-  // 在选取第二个别名时切换同一路径的声明，不依赖文件时间戳或并发时序。
-  function revised(next: string) {
-    writeFileSync(lib, "exports: {cli: {go: ./go.mjs}}");
-    return compositionBindings({ ...owner, refs: {
-      left: owner.refs.left,
-      get right() { writeFileSync(lib, next); return owner.refs.right; },
-    } });
+  const bindings = await buildBindings(owner, {});
+  const lookup = (name: string) => bindings.resolve(owner, name, app);
+  await put("lib.yaml", "plugins: {go: ./go.mjs, back: ./aliases.yaml}");
+  assert.equal(await lookup("left.go"), undefined);
+  await put("lib.yaml", "defaultAction: go\nexports: {actions: {go: ./go.mjs}}");
+  assert.equal((await lookup("right"))?.name, "go");
+  await assert.rejects(lookup("right.go"), /最终名称冲突.*right\.go/);
+  await assert.rejects(lookup("self.go"), /项目循环依赖/);
+});
+
+test("省略与空导出都保留本地绑定，但不提供构建入口、制品动作名或跨层调用", async t => {
+  const { put, file } = await projectWorkspace(t);
+  await put("count.mjs", "export default () => 5;");
+  await put("book.yaml", "exports: {actions: {count: ./count.mjs}}");
+  const app = await put("app.yaml", "plugins: {editor: ./editor.yaml}\nexports: {cli: {go: ./go.yaml}}");
+  for (const exports of [undefined, {}]) {
+    const editor = await put("editor.yaml", { plugins: { book: "./book.yaml", local: "./work.mjs" }, exports });
+    const project = await readProjectDefinition(editor);
+    const bindings = await buildBindings(project, {});
+    assert.equal((await bindings.resolve(project, "local", editor))?.name, "local");
+    assert.equal(publicAction(project, "local").action, undefined);
+    await assert.rejects(build({ definition: project, args: [] }), /无可构建的入口/);
+    await assert.rejects(build({ definition: project, args: [] }, { entries: { actions: ["local"] } }), /local.*入口不存在/);
+    await put("go.yaml", "run: {$book.count: {}}");
+    await prepareRequest(editor, file);
+    await put("go.yaml", "run: {$editor.book.count: {}}");
+    await assert.rejects(prepareRequest(app, file), /固定组合需要本地绑定 \$editor\.book\.count/);
   }
-  assert.deepEqual([...(await revised("plugins: {go: ./go.mjs}")).keys()], ["right.go"]);
-  await assert.rejects(revised("plugins: {back: ./aliases.yaml}"), /项目循环依赖/);
-  await assert.rejects(revised("defaultAction: missing"), /缺少默认动作 missing/);
 });
 
 // 两个分支会复用同一个请求文件：构造生成阶段的输入，无需编译或运行制品。
@@ -41,15 +72,7 @@ async function branches(t: TestContext) {
 `);
   await put("via.yaml", "run: {$inner: {}}");
   await put("inner.yaml", "run: {$count: marker}");
-  async function prepare() {
-    const project = await readProjectDefinition(manifest);
-    return writeComposition({
-      entry: { source: file("go.yaml"), composition: "cli", readOnly: false },
-      project, locals: await compositionBindings(project), embedded: new Set(), providers: new Map(),
-      main: file("go.js"), runtimeModule: join(import.meta.dirname, "../../plugins/build/standalone.ts"),
-    });
-  }
-  return { prepare, put };
+  return { prepare: () => prepareRequest(manifest, file), put };
 }
 
 test("同一文件先按可写组合展开，后续只读入口仍须拒绝写动作", async t => {

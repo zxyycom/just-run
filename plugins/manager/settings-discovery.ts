@@ -6,7 +6,7 @@ import { commandDescription } from "./discovery.ts";
 import { projectFile } from "./target.ts";
 import { hasOwnCommands, readProjectDefinition } from "@just-run/project";
 import type { Json } from "@just-run/contracts";
-import { listProjectSettings, type Entry } from "@just-run/project/load";
+import { listProjectSettings, type Entry } from "@just-run/project/discovery";
 import { commandOrigin } from "@just-run/cli/tree";
 import { identifySettings, inlineSettingsDeclaration, settingsProviderKey, type SettingsSource } from "@just-run/declarations/settings";
 

@@ -5,8 +5,8 @@ import { moduleParts } from "@just-run/project/config";
 import { checkSchemas, preflight, validate } from "@just-run/contracts/bindings";
 import type { ProjectDefinition } from "@just-run/project";
 import { object, type Binding, type Json } from "@just-run/contracts";
-import { listProject, projectLoader, selectAction } from "@just-run/project/load";
-import { commandTarget, runAction } from "@just-run/cli/target";
+import { listProject, selectAction } from "@just-run/project/discovery";
+import { commandTarget } from "@just-run/cli/mounts";
 import { checkCommandExamples } from "@just-run/cli/tree";
 import { samples } from "./describe.ts";
 
@@ -80,6 +80,8 @@ export async function verifyActionExample(
   if (input === undefined) throw new Error(at + "：找不到示例，序号从 0 开始");
   validate(entry, "resultSchema", expected, at + ".expected");
   try {
+    const { projectLoader } = await import("@just-run/project/load");
+    const { runAction } = await import("@just-run/cli/target");
     const registry = await projectLoader(project)(action, input);
     const result = await runAction(action, input, registry);
     if (!isDeepStrictEqual(result, expected)) throw new Error("expected 与实际结果不符");

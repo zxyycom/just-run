@@ -139,7 +139,9 @@ points: [[842, 490]]
 
 ## JR 组合、分发与验证
 
-在消费项目的 `jr.yaml` 以 `image` 为别名引用本插件清单；需要命令时挂载 `'image#cli/image'`。以下是 **JR 请求**，需另绑定有 `frames` 动作的 `video` 项目。
+在消费项目的 `jr.yaml` 以 `image` 为别名引用本插件清单。用 `global-jr project run --project . image image --help` 查看命令；要向下游提供命令树，再挂载 `image#cli/image`。
+
+以下是 **JR 请求**，需另绑定有 `frames` 动作的 `video` 项目。
 
 用 `global-jr preview request.yaml` 预检，`global-jr run request.yaml` 执行：
 

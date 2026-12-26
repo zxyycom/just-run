@@ -11,7 +11,7 @@
 ## 内置能力
 
 - **声明多级命令**：在 `exports.cli` 写[签名和选项](cli/README.md)，无需引入 `cli` 项目。
-- **复用命令和动作**：文档内用 [`$/defs/…`](../docs/projects/manifest.md#复用声明)，跨项目用 [`别名#cli/命令` 挂载命令树](../docs/projects/commands.md#组合已有命令)，`call: $count` 调用动作。
+- **复用命令和动作**：文档内用 [`$/defs/…`](../docs/projects/manifest.md#复用声明)。跨项目可[按别名运行命令](../docs/projects/commands.md#调用直接依赖的命令)或调用 `$别名.动作名`。要向下游提供命令，再用 [`别名#cli/命令` 挂载命令树](../docs/projects/commands.md#组合已有命令)。
 - **在组合请求里读输入**：用局部动作 [`$input`](../docs/plugins/binding.md#项目入口) 读取命令参数或调用者传入的值。
 - **读取 YAML 或 JSON**：按[文件格式](../docs/execution/requests.md#文件格式)解析文本。清单和请求中的[引用与合并](../docs/execution/requests.md#引用与合并)由 DSL 插件展开。
 - **根据 TypeScript 声明生成帮助和校验规则**：构建时读取动作的 [`declaration`](../docs/plugins/contracts.md#从声明生成帮助和校验规则)。
@@ -80,7 +80,7 @@ plugins:
 
 ## 选择查询范围
 
-在项目根目录运行 `global-jr plugin list --project .` 查当前项目。省略 `--project .` 则查全局环境。查其他版本时，[指定项目、发行源或已下载版本](../docs/plugins/query.md#选择查询范围)。
+在项目根目录运行 `global-jr plugin list --project .` 查本项目的公开入口，`global-jr project list --project .` 查直接依赖。省略 `--project .` 则查全局环境。查其他版本时，[指定项目、发行源或已下载版本](../docs/plugins/query.md#选择查询范围)。
 
 命令可能已改名。查原名时用[依赖别名](../docs/plugins/query.md#区分提供方和使用方)；只有独立命令树时用 [`plugin info --artifact`](../docs/plugins/query.md#查询交付的命令和来源)。
 

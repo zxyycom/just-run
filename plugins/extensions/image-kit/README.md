@@ -1,6 +1,6 @@
 # Image Kit
 
-要交付预览图，从[第一次拼版](#第一次拼版)开始，按[输出预算](#输出预算和复现)选预设，保留回执以便[定位原件](#按回执回到原件)。只需取数或标注时，直接用[计算动作](measurements.md)。
+交付预览图时，先试[拼版](#第一次拼版)，按[输出预算](#输出预算和复现)选预设，保留回执以便[定位原件](#按回执回到原件)。
 
 | 想做什么 | 命令或动作 | 输入与取舍 |
 | --- | --- | --- |
@@ -15,15 +15,7 @@
 准备 JR 和 Python 3.12。`locate` 只查回执，无需原图或 Pillow。
 拼版、复看和计算需要 Pillow（WebP 输出需编码支持），光流和 `sharpness` 另需 NumPy、OpenCV。
 
-用 `global-jr settings set @just-run/image-kit python <解释器绝对路径> --scope user` 指定解释器。
-将 `@just-run/image-kit` 换成 `--shared` 可与其他媒体插件共用。仅当前项目接入时加 `--in .`。
-
-解释器依次取 `IMAGE_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他系统为 `python3`）。
-解释器设置文件只读受信的全局层和用户层。可写 `python: {$findPython: {}}`，由全局项目导出的 `findPython` 按需返回路径。
-
-用 `global-jr settings set @just-run/image-kit quality 90 --scope user` 修改拼版默认质量。
-仅 `board` 在请求（含文件）和所选预设都未指定 `output.quality` 时读取。
-质量依次取内置默认、设置、预设（如 `codex` 或自定义预设）、请求，后者优先；硬上限只收紧。
+解释器依次取 `IMAGE_KIT_PYTHON`、专属设置、共用设置、平台默认（Windows 为 `python`，其他系统为 `python3`）。需要指定路径或拼版质量时见[本机设置](#本机设置)。
 
 从源码运行、构建或打包前，在本插件目录执行 `global-jr install --in . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。
 
@@ -36,15 +28,24 @@ jr image overview media
 '{"images":"media"}' | jr image board -
 ```
 
-带 `<request>` 的命令由 Node 读取一份不超过 1 MiB 的 UTF-8 YAML 1.2 或 JSON 对象，无需 PyYAML。业务参数写在顶层，`request` 只用于指定输入来源。
-文件内路径以请求文件目录为基准，管道输入 `-` 以当前目录为基准。可在文档内用 `baseDir` 从该位置另选目录。
+业务参数写在顶层，`request` 只指定输入来源：
 
-JR 动作直接传业务对象时，路径按 `baseDir` 或工作目录解析。传 `{baseDir: jobs, request: board.yaml}` 时，Python 从 `jobs` 查找文件。
-文件内路径相对实际请求文件所在目录，文件内不设 `baseDir`。
+| 入口 | 输入 | 相对路径基准 |
+| --- | --- | --- |
+| 命令 `<request>` | Node 读取最多 1 MiB 的 UTF-8 YAML 1.2 或 JSON 对象 | 文件所在目录；管道 `-` 用当前目录。文档内可用 `baseDir` 另选目录 |
+| JR 动作直接传参 | 业务对象 | `baseDir` 或工作目录 |
+| JR 动作传文件 | 如 `{baseDir: jobs, request: board.yaml}`，Python 从 `jobs` 读 JSON，非 JSON 的 YAML 需要 PyYAML | 实际文件所在目录；文件内不设 `baseDir` |
 
-动作文件不受命令的 1 MiB 限制；先按 JSON 解析，非 JSON 的 YAML 需要 PyYAML。`-` 仅用于命令。
+动作文件不受命令的 1 MiB 限制。`-` 仅用于命令。输出只用新目录，省略 `outDir` 时在路径基准下新建唯一目录。
 
-输出只用新目录，省略 `outDir` 时在路径基准下新建唯一目录。
+### 本机设置
+
+仅在当前项目接入时给下列命令加 `--in .`：
+
+- `global-jr settings set @just-run/image-kit python <解释器绝对路径> --scope user`。把包名换成 `--shared` 可与其他媒体插件共用。
+- `global-jr settings set @just-run/image-kit quality 90 --scope user`。只有 `board` 的请求和所选预设均未指定 `output.quality` 时才读取，包括动作传文件的情况。
+
+解释器只读受信的全局层和用户层。若全局项目公开了返回路径的 `findPython`，可写 `python: {$findPython: {}}` 按需选择。
 
 ## 排列图片与局部对照
 
@@ -70,7 +71,9 @@ JR 动作直接传业务对象时，路径按 `baseDir` 或工作目录解析。
 
 ## 输出、预算和复现
 
-内置预设见 [presets.json](presets.json)。`preset` 接受单名或有序列表。在默认值上从左到右应用预设，再应用显式参数。`label`、`output` 逐字段合并；硬上限 `output.max_*` 逐项取较小值，`output.sizes` 取交集。没有合规尺寸时报错。
+`preset` 接受单名或有序列表，见 [presets.json](presets.json)。在默认值上依次应用预设和显式参数。
+
+`label`、`output` 逐字段合并。硬上限 `output.max_*` 逐项取较小值，`output.sizes` 取交集。没有合规尺寸时报错。
 
 | 需要的预算 | 叠加预设 | 每页的实际约束 |
 | --- | --- | --- |
@@ -93,7 +96,7 @@ output: {max_bytes: 409600}
 
 对调 `preview` 和 `delivery` 后再运行，查看两份回执的 `effective.output`：起始质量从 85 变为 80，长边硬上限始终为 1200 px。实际编码结果见 `pages`。
 
-用 `presets` 定义内置名称以外的预设。JR 动作也可传 `{request: board.yaml, presets: {...}}`；文件内同名的自定义预设优先。需要同时约束输出时，把各预设名列在 `preset` 中，避免先用 JR 的 `$merge` 覆盖同名上限。
+用 `presets` 自定义非内置预设。JR 动作可传 `{request: board.yaml, presets: {...}}`，文件内同名定义优先。要同时约束输出，用 `preset` 列表；JR 的 `$merge` 会覆盖同名上限。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -148,11 +151,9 @@ points: [[842, 490]]
 
 ## JR 组合、分发与验证
 
-在消费项目的 `jr.yaml` 以 `image` 为别名引用本插件清单。用 `global-jr exec --in . --from image -- image --help` 查看命令；要向下游提供命令树，再挂载 `image#cli/image`。
+以 `image` 为别名引用本清单，用 `global-jr exec --in . --from image -- image --help` 查看命令。向下游公开时挂载 `image#cli/image`。
 
-以下是 **JR 请求**，需另绑定有 `frames` 动作的 `video` 项目。
-
-用 `global-jr preview request.yaml` 预检，`global-jr run request.yaml` 执行：
+另绑定提供 `frames` 的 `video`，用 `global-jr preview request.yaml` 预检，`global-jr run request.yaml` 执行：
 
 ```yaml
 run:

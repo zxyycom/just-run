@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { gatewayPath } from "./settings.ts";
+import { magpieSettings } from "./settings.ts";
 import * as v from "valibot";
 
 const listener = v.object({
@@ -17,7 +17,7 @@ const catalog = v.object({
 });
 
 export const refreshHint = "请检查本机 Magpie 后执行 jr-magpie refresh";
-export type Gateway = { port: number; instance: string };
+export type Gateway = Awaited<ReturnType<typeof readGateway>>;
 export type ActionContext = { signal?: AbortSignal };
 
 export function timedSignal(parent?: AbortSignal, milliseconds = 10_000) {
@@ -32,9 +32,9 @@ export function checkActive(signal: AbortSignal, stage: string) {
   }
 }
 
-export async function readGateway(signal: AbortSignal): Promise<Gateway> {
+export async function readGateway(signal: AbortSignal, settings = magpieSettings()) {
   checkActive(signal, "读取实例");
-  const file = await gatewayPath();
+  const file = await settings.gateway();
   checkActive(signal, "读取实例");
   let raw: unknown;
   try {
@@ -56,7 +56,7 @@ export async function readGateway(signal: AbortSignal): Promise<Gateway> {
     throw new Error("Magpie：gateway.json 的监听地址或端口无效；" + refreshHint);
   }
   const instance = createHash("sha256").update(JSON.stringify([port, pid, started])).digest("hex");
-  return { port, instance };
+  return { port, instance, file, settings };
 }
 
 type Query = "/api/hello" | "/v1/magpie/accounts" | "/v1/models";

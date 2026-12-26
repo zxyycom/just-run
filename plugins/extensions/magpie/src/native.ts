@@ -62,7 +62,7 @@ export default async function native(input: unknown, context?: ActionContext) {
   const pin = await selectAccountPin(target, { provider, account, signal });
   // 缓存或共享发现之后实例可能已替换；失败时绝不发送或重放。
   await verifyIdentity(target.port, signal);
-  const current = await readGateway(signal);
+  const current = await readGateway(signal, target.settings);
   if (current.instance !== target.instance) {
     throw new Error("Magpie：发送前本机实例已变化；" + refreshHint);
   }

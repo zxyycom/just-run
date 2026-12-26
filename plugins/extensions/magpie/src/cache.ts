@@ -4,8 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as v from "valibot";
 import schema from "../resources/native.schema.json" with { type: "json" };
-import { checkActive } from "./gateway.ts";
-import { magpiePaths } from "./settings.ts";
+import { checkActive, type Gateway } from "./gateway.ts";
 
 export const accountFields = {
   provider: v.pipe(v.string(), v.regex(new RegExp(schema.properties.provider.pattern))),
@@ -40,11 +39,10 @@ async function checkedDirectoryExists(path: string) {
   return stat !== undefined;
 }
 
-export async function resolveCacheFile() {
+export async function resolveCacheFile({ file: gateway, settings }: Gateway) {
   const home = homedir();
   const temporary = tmpdir();
-  const { gateway, cacheDir } = await magpiePaths();
-  const directory = resolve(cacheDir);
+  const directory = resolve(await settings.cacheDir());
   // 临时目录可以位于 home 内，反之亦然；两者本身都不是私有缓存目录。
   const roots = [temporary, home];
   const base = roots.find(root => within(root, directory));
@@ -109,16 +107,16 @@ async function replaceCache(file: string, contents: Snapshot, signal: AbortSigna
   }
 }
 
-export async function saveCache(file: string, contents: Snapshot, signal: AbortSignal) {
+export async function saveCache(file: string, target: Gateway, data: Route[], signal: AbortSignal) {
   checkActive(signal, "保存路由缓存");
   // 发现期间目录可能发生变化，写入前重新检查已有的路径段。
-  if (await resolveCacheFile() !== file) {
+  if (await resolveCacheFile(target) !== file) {
     throw new Error(invalidDirectory);
   }
   checkActive(signal, "保存路由缓存");
   try {
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    await replaceCache(file, contents, signal);
+    await replaceCache(file, { instance: target.instance, data }, signal);
   } catch {
     checkActive(signal, "保存路由缓存");
     throw new Error("Magpie：无法保存本机路由缓存，请检查 JR_MAGPIE_CACHE_DIR");

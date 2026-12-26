@@ -9,27 +9,23 @@ function isLocalAbsolute(path: unknown): path is string {
   return process.platform === "win32" ? /^(?:\\\\\?\\)?[a-z]:[\\/]/i.test(path) : isAbsolute(path);
 }
 
-async function paths(fields: ("gateway" | "cacheDir")[]) {
-  try {
-    return (await createSettings(options.settings).resolve(fields)).values;
-  } catch {
-    throw new Error("Magpie：无法读取 JR Settings，请检查受信设置和环境变量");
+// 一次查询或发送共用取值实例，是否重算路径由请求的 first / each 决定。
+export function magpieSettings() {
+  let settings: ReturnType<typeof createSettings> | undefined;
+  async function localPath(field: "gateway" | "cacheDir", ...fallback: string[]) {
+    let value;
+    try {
+      settings ??= createSettings(options.settings);
+      value = (await settings.resolve(field)).values[field];
+    } catch {
+      throw new Error("Magpie：无法读取 " + field + "，请检查受信设置、环境变量和全局取值动作");
+    }
+    const path = value ?? join(homedir(), ...fallback);
+    if (!isLocalAbsolute(path)) throw new Error("Magpie：" + field + " 必须是本机绝对路径");
+    return path;
   }
-}
-
-function localPath(value: unknown, ...fallback: string[]) {
-  const path = value ?? join(homedir(), ...fallback);
-  if (!isLocalAbsolute(path)) throw new Error("Magpie：gateway 和 cacheDir 必须是本机绝对路径");
-  return path;
-}
-
-const gateway = (value: unknown) => localPath(value, ".config", "magpie", "gateway.json");
-
-export async function gatewayPath() {
-  return gateway((await paths(["gateway"])).gateway);
-}
-
-export async function magpiePaths() {
-  const values = await paths(["gateway", "cacheDir"]);
-  return { gateway: gateway(values.gateway), cacheDir: localPath(values.cacheDir, ".cache", "jr-magpie") };
+  return {
+    gateway: () => localPath("gateway", ".config", "magpie", "gateway.json"),
+    cacheDir: () => localPath("cacheDir", ".cache", "jr-magpie"),
+  };
 }

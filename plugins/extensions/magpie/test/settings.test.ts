@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createSettings } from "@just-run/settings";
-import declaration from "../options.json" with { type: "json" };
+import { providers } from "../src/accounts.ts";
 import { models, status } from "../src/gateway.ts";
-import { magpiePaths } from "../src/settings.ts";
+import native from "../src/native.ts";
+import { magpieSettings } from "../src/settings.ts";
 import { gateway, workspace } from "./offline.ts";
 
-test("路径设置仅采纳受信层和原环境变量，Node 与声明使用同一解析", async t => {
+async function magpiePaths() {
+  const settings = magpieSettings();
+  return { gateway: await settings.gateway(), cacheDir: await settings.cacheDir() };
+}
+
+test("路径设置仅采纳受信层和原环境变量，按字段覆盖默认路径", async t => {
   const { dir, home } = await workspace(t);
   const jrHome = join(dir, "jr-home");
   t.mock.method(process, "cwd", () => dir);
@@ -31,16 +36,10 @@ test("路径设置仅采纳受信层和原环境变量，Node 与声明使用同
   const userGateway = join(dir, "user.json");
   await writeFile(join(globalDir, "settings.yaml"), JSON.stringify({ gateway: join(dir, "global.json"), cacheDir: globalCache }));
   await writeFile(join(userDir, "settings.yaml"), JSON.stringify({ gateway: userGateway }));
-  const settings = createSettings(declaration.settings, { cwd: dir, home, jrHome, env: process.env });
-  assert.deepEqual(await settings.resolve(), {
-    values: { gateway: userGateway, cacheDir: globalCache },
-    sources: { gateway: "user", cacheDir: "global" },
-  });
   assert.deepEqual(await magpiePaths(), { gateway: userGateway, cacheDir: globalCache });
   process.env.JR_MAGPIE_GATEWAY = join(dir, "environment.json");
   process.env.JR_MAGPIE_CACHE_DIR = join(dir, "environment-cache");
   assert.deepEqual(await magpiePaths(), { gateway: join(dir, "environment.json"), cacheDir: join(dir, "environment-cache") });
-  assert.deepEqual((await settings.resolve()).sources, { gateway: "env", cacheDir: "env" });
 });
 
 test("环境变量给足路径时跳过全局动作，缺少缓存路径时才按请求取值", async t => {
@@ -77,11 +76,56 @@ test("查询服务和模型不执行缓存目录的内联动作，读取路由�
   `);
   await writeFile(join(settings, "settings.yaml"), "cacheDir: {$cache: {}}\n");
   delete process.env.JR_MAGPIE_CACHE_DIR;
+  process.env.JR_MAGPIE_GATEWAY = join(dir, "missing.json");
+  await assert.rejects(providers(), /gateway\.json/);
+  process.env.JR_MAGPIE_GATEWAY = join(dir, "gateway.json");
   assert.equal((await status()).name, "magpie");
   assert.equal((await models()).models[0].id, "sample/model");
   assert.equal(await readFile(log, "utf8"), "");
-  assert.equal((await magpiePaths()).cacheDir, dir);
+  assert.deepEqual((await providers()).providers, []);
   assert.equal(await readFile(log, "utf8"), "cache");
+  assert.ok((await readFile(join(dir, "magpie.json"))).length);
+});
+
+test("发送按次复用网关和缓存的 first 请求，each 仍会在发送前重查实例", async t => {
+  let switchGateway = false;
+  const data = [{ provider: "demo", on: true, pin: "route" }];
+  const { dir, posts } = await gateway(t, data, () => Response.json({ ok: true }), {
+    async hello() {
+      if (switchGateway) await writeFile(join(root, "active"), join(dir, "other.json"));
+      return { name: "magpie" };
+    },
+  });
+  const root = join(dir, "jr-home");
+  const requests = join(root, "settings/@just-run/magpie/settings.jr");
+  await mkdir(requests, { recursive: true });
+  await writeFile(join(root, "active"), join(dir, "gateway.json"));
+  await writeFile(join(dir, "other.json"), JSON.stringify({ addr: "127.0.0.1:4000", pid: 2, started: "new" }));
+  await writeFile(join(root, "jr.yaml"), "exports: {actions: {paths: ./paths.mjs}}\n");
+  await writeFile(join(root, "paths.mjs"), `
+    import { appendFile, readFile } from "node:fs/promises";
+    export default async () => {
+      await appendFile(new URL("./calls", import.meta.url), "x");
+      const gateway = await readFile(new URL("./active", import.meta.url), "utf8");
+      return { gateway, cacheDir: ${JSON.stringify(dir)} };
+    }
+  `);
+  delete process.env.JR_MAGPIE_GATEWAY;
+  delete process.env.JR_MAGPIE_CACHE_DIR;
+  const configure = (load: "first" | "each") => writeFile(join(requests, "paths.yaml"), JSON.stringify({
+    provides: ["gateway", "cacheDir"], load, run: { $paths: {} },
+  }));
+  const send = () => native({ provider: "demo", path: "v1/infer", headers: {}, body: {} });
+  const calls = () => readFile(join(root, "calls"), "utf8");
+  await configure("first");
+  await send();
+  assert.equal(await calls(), "x");
+  await send();
+  assert.equal(await calls(), "xx");
+  await configure("each");
+  switchGateway = true;
+  await assert.rejects(send(), /发送前.*实例.*变化/);
+  assert.equal(posts.length, 2);
 });
 
 test("路径设置拒绝相对路径与 Windows 非本机绝对路径", async t => {

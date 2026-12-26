@@ -82,6 +82,8 @@ global-jr settings explain magpie
 
 受信设置可用全局动作按需取值。例如 `cacheDir: {$cachePath: {}}` 要求动作返回绝对路径。已设缓存环境变量或只查 `status`、`models` 时，不调用该动作。
 
+一次查询或发送共用一个 Settings 实例。`first` 在本次操作内复用同一请求首次成功的值；下一次操作重新取值。要在操作内每次读取路径时都重算，用 `load: each` 的请求文件。
+
 - `gateway` / `JR_MAGPIE_GATEWAY`：默认读取 `~/.config/magpie/gateway.json` 中的端口和实例标识。连接地址固定为 `127.0.0.1`。
 - `cacheDir` / `JR_MAGPIE_CACHE_DIR`：默认使用 `~/.cache/jr-magpie`。指定当前用户目录下的私有子目录；隔离测试可用系统临时目录下的专属子目录。`magpie.json` 含路由标识，仅供本机使用。
 

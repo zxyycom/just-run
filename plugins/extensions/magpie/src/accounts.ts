@@ -43,11 +43,11 @@ async function discover(target: Gateway, file: string, signal: AbortSignal) {
   await verifyIdentity(target.port, signal);
   const data = parseRoutes(await requestLocal(target.port, "/v1/magpie/accounts", signal));
   // 跨越两个请求后实例可能已经变化，不能保存旧路由或向旧端口发送正文。
-  const { instance } = await readGateway(signal);
-  if (instance !== target.instance) {
+  const current = await readGateway(signal, target.settings);
+  if (current.instance !== target.instance) {
     throw new Error("Magpie：发现期间本机实例已变化；" + refreshHint);
   }
-  await saveCache(file, { instance, data }, signal);
+  await saveCache(file, current, data, signal);
   return data;
 }
 
@@ -105,7 +105,7 @@ async function waitForRoutes({ lookup, result }: Pending, signal: AbortSignal) {
 }
 
 async function routes(target: Gateway, refresh: boolean, signal: AbortSignal) {
-  const file = await resolveCacheFile();
+  const file = await resolveCacheFile(target);
   checkActive(signal, "查询路由");
   const key = JSON.stringify([file, target.instance]);
   const pending = loading.get(key);

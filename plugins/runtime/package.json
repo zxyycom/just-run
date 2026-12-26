@@ -14,6 +14,7 @@
     "./data": "./data.ts",
     "./handoff": "./handoff.ts",
     "./actions": "./actions.ts",
+    "./remote": "./remote.ts",
     "./service": "./service.ts"
   },
   "files": [

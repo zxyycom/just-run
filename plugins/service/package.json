@@ -5,6 +5,7 @@
   "exports": {
     ".": "./index.ts",
     "./client": "./client.ts",
+    "./remote": "./remote.ts",
     "./instances": "./instances.ts",
     "./worker": "./child.ts",
     "./server": "./server.ts"

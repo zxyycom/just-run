@@ -1,8 +1,10 @@
 import { plainObject } from "@just-run/contracts";
+import { queueVersion } from "../protocol.ts";
 import { readSelection } from "./control.ts";
 import type { QueueReference } from "@just-run/execution/host";
 
-export const queueVersion = 2;
+export { queueVersion };
+
 type PauseScope = { batchId: string; submissionId: string; items: string[] };
 type HoldScope = { executionIds: string[]; until: string[] };
 export type WaitScope = PauseScope | HoldScope;
@@ -68,7 +70,7 @@ export function readQueueChange(input: Record<string, unknown>): QueueChange {
   const { revision, move } = input;
   const byRequest = "queueVersion" in input;
   if (byRequest && (input.queueVersion !== queueVersion || move === undefined)) {
-    throw new Error("queueVersion 只接受配合 move 的版本 2");
+    throw new Error("queueVersion 只接受配合 move 的版本 " + queueVersion);
   }
   if (!isRevision(revision)) throw new Error("revision 需要非负安全整数");
   if ("pause" in input && "hold" in input) throw new Error("pause 和 hold 只能指定一个");

@@ -1,6 +1,7 @@
 import { plainObject } from "@just-run/contracts";
+import { validId } from "../protocol.ts";
 
-export const executionControl = 1;
+export { executionControl, validId } from "../protocol.ts";
 
 type Selection = { id: string; executionIds: string[] };
 type DirectControl = Selection & { op: "pause" | "resume" | "stop" };
@@ -9,10 +10,6 @@ export type ExecutionControl = DirectControl | Rerun;
 // 只有受理后的重跑另有输出。保留输入和输出的顺序，源单清理后仍能续查新执行。
 export type RerunRecord = Rerun & { results: string[] };
 export type ControlRecord = DirectControl | RerunRecord;
-
-export function validId(id: unknown): id is string {
-  return typeof id === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$/.test(id);
-}
 
 export function isExecutionOp(op: unknown): op is ExecutionControl["op"] {
   return op === "pause" || op === "resume" || op === "stop" || op === "rerun";

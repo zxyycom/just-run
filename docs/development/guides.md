@@ -19,12 +19,17 @@
 
 ## 审阅长度与阅读路径
 
-运行 `bun run docs` 查看全仓概况。要逐处检查，可指定文件，例如 `bun run docs README.md plugins/README.md`。[审阅脚本](../../scripts/docs.ts)只给提示，不限制篇幅：
+运行 `bun run docs` 查看全仓概况。[审阅脚本](../../scripts/docs.ts)只给提示。先看是否缺少入口，再看已有页面能否从入口到达：
+
+- **插件阅读入口**：按 `plugins/` 下的 `jr.yaml` 或 `package.json` 找能力包，包括嵌套包。示例、基准和测试目录不单列。
+  两份清单并存时，只按 [Declarations 的阅读入口](../../plugins/declarations/README.md#阅读入口)统计一次；纯 Node 包使用包根 `README.md`。
+- **缺失与无法确认**：缺失时检查同目录的 `README.md` 是否存在且可读；无法确认时核对制品的文档映射。没有任何 Markdown 的插件也会列出。源码有入口，不代表制品已包含它。
+- **页面可达性**：[仓库请求](../../requests/docs.yaml)将可用入口与仓库和 Skill 入口一起交给[文档审阅插件](../../plugins/extensions/document-review/README.md)。用 `bun run docs --project plugins/schema` 单独检查一个包，只沿正文相对链接查找包内页面。
+
+维护插件时，从其 README 就能判断何时选用、要准备什么、怎样试一次并核对结果。调用方式按实际入口介绍，公共语法链接到领域文档。要逐页检查篇幅，可运行 `bun run docs README.md plugins/README.md`：
 
 - 整页字符、行数和相邻标题间的行数包括示例。不同任务挤在一起时，按用途拆页并把入链指向新位置；需要连着运行的步骤尽量留在一起。
 - 正文行和段落按可见字符估算。保留链接文字和行内代码，略过链接地址、页首元数据、标题、表格和围栏代码。软换行仍算同一段。优先删重复说明，再把不同条件或操作分开。
-- [仓库请求](../../requests/docs.yaml)从 [Declarations](../../plugins/declarations/README.md) 取得各项目的入口，与仓库和 Skill 入口一起交给[文档审阅插件](../../plugins/extensions/document-review/README.md)。
-  用 `bun run docs --project plugins/extensions/system-one` 只从该项目的入口沿正文相对链接检查项目内页面。
 
 ## 准备随版资料
 

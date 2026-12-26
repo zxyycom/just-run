@@ -57,6 +57,54 @@ test("合成文件区分项目入口和全仓入口，不把互链孤页当入�
   assert.deepEqual(review({ files: [...files, next], entries: [entry], limits }).unreachable, [a, b]);
 });
 
+test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 Node 从 README 起读", async t => {
+  const { join } = await import("node:path");
+  const { runRequest } = await import("../../plugins/local/requests.ts");
+  const { file, put } = await projectWorkspace(t);
+  const manifest = await put("jr.yaml", {});
+  const repo = join(import.meta.dirname, "../..");
+  async function docs(...args: string[]) {
+    const report = await runRequest(join(repo, "requests/docs.yaml"), join(repo, "jr.yaml"), { file: manifest, args });
+    assert(typeof report === "string");
+    return report;
+  }
+
+  await put("plugins/extensions/bare/jr.yaml", {});
+  await put("plugins/lib/package.json", { name: "lib" });
+  await put("plugins/legacy/jr.yaml", { resources: [], documentation: { status: "unknown" } });
+  await put("examples/demo/jr.yaml", {});
+  await put("plugins/lib/benchmarks/jr.yaml", {});
+  await put("plugins/lib/examples/demo/package.json", { name: "demo" });
+  const issues = (report: string) => report.split("\n")
+    .filter(line => line.includes("文档入口：")).map(line => line.trim()).sort();
+  const missing = "项目未提供可读文档入口：plugins/extensions/bare/jr.yaml";
+  const unknown = "无法确认项目文档入口：plugins/legacy/jr.yaml";
+  const empty = await docs();
+  assert.match(empty, /插件阅读入口：共 3 个，缺失 2 个，无法确认 1 个。/);
+  assert.deepEqual(issues(empty), [missing, unknown, "项目未提供可读文档入口：plugins/lib/package.json"].sort());
+
+  await put("plugins/dual/package.json", { name: "dual" });
+  await put("plugins/dual/jr.yaml", { resources: ["start.md"], documentation: { status: "mapped", entry: "start.md" } });
+  await put("plugins/dual/start.md", "# 起步");
+  await put("plugins/lib/README.md", "[专题](topic.md)");
+  const topic = await put("plugins/lib/topic.md", "专题");
+  await put("plugins/lib/lost.md", "孤页");
+  const all = await docs();
+  assert.match(all, /插件阅读入口：共 4 个，缺失 1 个，无法确认 1 个。/);
+  assert.deepEqual(issues(all), [missing, unknown].sort());
+  assert.match(all, /本次范围 4 页/);
+  const single = await docs("--project", file("plugins/lib"));
+  assert.deepEqual(issues(single), []);
+  assert.match(single, /本次范围 3 页/);
+  for (const report of [all, single]) {
+    assert.match(report, /未发现 1 页/);
+    assert.match(report, /^\s*plugins\/lib\/lost\.md$/m);
+  }
+  const detail = await docs(topic);
+  assert.match(detail, /plugins\/lib\/topic\.md\s+全页/);
+  assert.doesNotMatch(detail, /插件阅读入口|文档入口：/);
+});
+
 test("文档审阅插件可从隔离发行源安装并由另一个项目调用", { timeout: 120_000 }, async t => {
   const { cp, mkdir, rename } = await import("node:fs/promises");
   const { execFileSync } = await import("node:child_process");

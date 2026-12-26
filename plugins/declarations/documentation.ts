@@ -1,7 +1,9 @@
 import { constants } from "node:fs";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
-import { locked, readDeliveryDocumentation } from "@just-run/sources/release";
+import { verifyArtifact } from "@just-run/sources/artifact-store";
+import { cachedManifestPin } from "@just-run/sources/cache";
+import { readDeliveryDocumentation, type Pin } from "@just-run/sources/release";
 import { readDocument } from "@just-run/dsl/document";
 import { expandFields } from "@just-run/dsl";
 import { isStringArray, object } from "@just-run/contracts";
@@ -19,22 +21,29 @@ async function readable(file: string) {
   }
 }
 
-export async function sourceDocumentation(manifest: { file: string; doc: { documentation?: unknown; resources?: unknown } }): Promise<Documentation> {
-  const root = dirname(manifest.file);
-  if (manifest.doc.documentation !== undefined) {
-    if (isStringArray(manifest.doc.resources)) {
-      return artifactDocumentation(root, manifest.doc.documentation, manifest.doc.resources);
-    }
-    // 发行安装目录的清单不带 resources；同目录锁保留已校验的制品清单。
-    const lockFile = join(root, "jr.lock");
-    const pin = locked(await readFile(lockFile, "utf8"), lockFile);
-    if (!("artifacts" in pin)) throw new Error(manifest.file + "：文档描述与发行锁不一致");
-    const resources = Object.keys(pin.artifacts);
-    const declared = readDeliveryDocumentation(manifest.doc.documentation, resources, manifest.file + " documentation");
+export async function installedDocumentation(root: string, pin: Pin): Promise<Documentation> {
+  const description = pin.documentation;
+  if (!description) return { status: "unknown" };
+  if (description.status !== "mapped") return description;
+  const entry = join(root, description.entry);
+  await verifyArtifact(entry, pin.artifacts[description.entry].sha256, root);
+  return { status: "available", entry };
+}
+
+export async function sourceDocumentation({ file, doc }: { file: string; doc: { documentation?: unknown; resources?: unknown } }): Promise<Documentation> {
+  const root = dirname(file);
+  const pin = await cachedManifestPin(file);
+  if (pin) {
+    const declared = doc.documentation === undefined ? undefined
+      : readDeliveryDocumentation(doc.documentation, Object.keys(pin.artifacts), file + " documentation");
     if (JSON.stringify(pin.documentation) !== JSON.stringify(declared)) {
-      throw new Error(manifest.file + "：文档描述与发行锁不一致");
+      throw new Error(file + "：文档描述与发行锁不一致");
     }
-    return artifactDocumentation(root, declared, resources);
+    return installedDocumentation(root, pin);
+  }
+  if (doc.documentation !== undefined) {
+    if (!isStringArray(doc.resources)) throw new Error(file + "：文档描述与发行锁不一致");
+    return artifactDocumentation(root, doc.documentation, doc.resources);
   }
   const entry = join(root, "README.md");
   return await readable(entry) ? { status: "available", entry } : { status: "unavailable" };

@@ -150,7 +150,7 @@ global-jr show notes --artifact "./moved tool/renamed.mjs" --path "title format"
 - `source` 为源码清单路径、发行源名或清单地址。包依赖显示 `pnpm:包名`，实际包版本看 `packageVersion`，可与 JR 清单的 `version` 不同。
 - `entries` 列命令和动作。笔记工具返回 `defaultAction: count`，所以请求中 `$book` 等同于 `$book.count`。
 - `defaultCli` 和 `defaultService` 分别表示默认命令树和服务入口。要确认服务实际启用了什么，查[目标实例的绑定](../../service/docs/operations/management.md#检查目标服务)。
-- `documentation.status` 为 `available` 时打开 `documentation.entry` 读取本版说明。独立制品按[阅读入口映射](../../declarations/README.md#阅读入口)定位；查发行源时没有本机路径，状态为 `unknown`。
+- `documentation.status` 为 `available` 时打开 `documentation.entry` 读取本版说明。点查已安装的发行版才核对[映射的资料](../../declarations/README.md#阅读入口)，列表不读资料。查发行源时没有本机路径，状态为 `unknown`。
 
 **入口**：`show` 返回摘要数组，含 `kind`、`name`、`provider`、`version`、`description`，查源时另有 `source`。
 查本层和依赖时，动作优先显示自己的版本和说明，未声明的各自沿用项目值。

@@ -4,6 +4,7 @@ import { regularFile } from "@just-run/paths";
 import { launcher, quoteArg } from "@just-run/cli/invocation";
 import { describe, manifestDetails, publishedEntries, summary } from "@just-run/declarations/describe";
 import { artifactDocumentation, describeManifest } from "@just-run/declarations";
+import { installedDocumentation } from "@just-run/declarations/documentation";
 import { readDependencies } from "@just-run/sources/dependencies";
 import { sourceReleases } from "@just-run/sources/cache";
 import { publicAction, readDescription, selectedTarget } from "@just-run/declarations/artifact";
@@ -113,7 +114,7 @@ async function installedDependencies(file?: string, name?: string) {
         else if (name === alias || name === pin.name) {
           matches.push({ alias, detail: async () =>
             ({ alias, ...releaseSummary(pin), ...manifestDetails(pin), directory,
-              documentation: await artifactDocumentation(directory, "documentation" in pin ? pin.documentation : undefined, Object.keys(pin.artifacts)),
+              documentation: await installedDocumentation(directory, pin),
               entries: publishedEntries(pin).map(summary) }) });
         }
         continue;

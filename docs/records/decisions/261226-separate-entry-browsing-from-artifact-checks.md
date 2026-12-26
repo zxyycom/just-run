@@ -2,7 +2,7 @@
 title: 区分浏览公开入口、查详情和验证制品
 id: 261226-separate-entry-browsing-from-artifact-checks
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-26T17:49:26Z
 purpose: 让使用方先看到可见入口，再按所需详情读取契约
 background: 把完整校验放在枚举之前会重复读取契约，一个文件缺失还会挡住同版的其他入口

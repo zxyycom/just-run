@@ -61,10 +61,18 @@ async function publish(file: string, old: BigIntStats | undefined, data: Buffer 
   }
 }
 
+export async function verifyArtifact(target: string, sha256: string, root: string, checks = new ArtifactChecks()) {
+  await checkDirectory(dirname(target), root);
+  if (!await regularFile(target)) throw new Error(target + " 缺失");
+  if (!checks.matches(await readFile(target), sha256)) throw new Error(target + " 摘要不符");
+}
+
 export async function materializeArtifact(
   target: string, { sha256, url }: Pin["artifacts"][string], source: string, install: boolean,
   checks = new ArtifactChecks(),
 ) {
+  if (!install) return verifyArtifact(target, sha256, home(), checks);
+
   async function verified(file: string) {
     const data = await readFile(file);
     if (checks.matches(data, sha256)) return data;
@@ -72,12 +80,6 @@ export async function materializeArtifact(
 
   await checkDirectory(dirname(target), home());
   const current = await regularFile(target);
-  if (!install) {
-    if (!current) throw new Error(target + " 缺失");
-    if (!await verified(target)) throw new Error(target + " 摘要不符");
-    return;
-  }
-
   const origin = address(source, url);
   const store = join(home(), "artifacts", "sha256");
   await checkDirectory(store, home());

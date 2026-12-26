@@ -30,6 +30,9 @@
 
 [安装检查](../../plugins/install/install.ts)、[制包](../../plugins/build/package.ts)和[示例验证](../../plugins/local/examples.ts)仍请求完整条目。区分只含定位信息的摘要和可验证返回值的动作，保留默认 `listEntries` 和 `actionEntries` 的调用契约。
 
+使用轻量选源的 `deps <别名>` 和[批量文档定位](../../plugins/declarations/documentation.ts)必须对同一发行版给出一致结果。
+只在需要返回映射资料时核对该文件；旧发行版缺映射时不能用源码目录的 README 回退规则猜测。
+
 ## Risks / Trade-offs
 
 `schema: ./types.yaml#/input` 在绑定前就可能读文件，单改 `bindingOptions` 不够。

@@ -4,6 +4,7 @@ import { rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { entrySummaries, listEntries } from "@just-run/declarations/discovery";
+import { documentation } from "@just-run/declarations/documentation";
 import { selectDependency } from "@just-run/sources/resolve";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { queryDependencies, queryEntries } from "../../plugins/manager/discovery.ts";
@@ -102,4 +103,41 @@ test("按锁浏览和点查隔离同版其他制品；选中失真的外置契�
   assert.deepEqual(await queryEntries({ from }, file), entries);
   assert.deepEqual(await queryEntries({}), [script]);
   await assert.rejects(queryEntries({ name: "draw" }), /tool\.mjs/);
+});
+
+test("依赖详情与候选文档只核对映射资料，旧发行版不套用源码 README 回退", async t => {
+  const { put, home } = await projectWorkspace(t);
+  const plugins = { book: "./feed/book.yaml", old: "./feed/old.yaml" };
+  const app = await put("jr.yaml", { plugins });
+  const local = await put("README.md", "项目说明");
+  const files = { "read.mjs": "export default () => 1;", "README.md": "发行说明" };
+  const artifacts: Record<string, { url: string; sha256: string }> = {};
+  for (const [path, data] of Object.entries(files)) {
+    await put("feed/" + path, data);
+    artifacts[path] = { url: "./" + path, sha256: hash("sha256", data) };
+  }
+  const release = { version: "1.0.0", exports: { actions: { read: "read.mjs" } }, artifacts: { default: artifacts } };
+  await put("feed/book.yaml", { ...release, name: "book", documentation: { status: "mapped", entry: "README.md" } });
+  await put("feed/old.yaml", { ...release, name: "old" });
+  await manageDependencies("install", {}, app);
+  const { file } = await selectDependency(app, "book", plugins.book);
+  const old = await selectDependency(app, "old", plugins.old);
+  const entry = join(dirname(file), "README.md");
+  const module = join(dirname(file), "read.mjs");
+  await rename(module, module + ".missing");
+  const detail = () => queryDependencies({ alias: "book" }, app);
+  const mapped = { status: "available", entry };
+  assert.partialDeepStrictEqual(await detail(), { documentation: mapped });
+  // 候选可以交给另一个环境按绝对清单路径查询。
+  process.env.JR_HOME = join(home, "visitor");
+  assert.deepEqual(await documentation({ files: [file, old.file, app] }), [
+    mapped, { status: "unknown" }, { status: "available", entry: local },
+  ]);
+  process.env.JR_HOME = home;
+
+  await rename(entry, entry + ".original");
+  await writeFile(entry, "另一版说明", { flag: "wx" });
+  assert.partialDeepStrictEqual(await queryDependencies({}, app), [{ alias: "book" }, { alias: "old" }]);
+  await assert.rejects(detail(), /README\.md.*摘要不符/);
+  await assert.rejects(documentation({ files: [file] }), /README\.md.*摘要不符/);
 });

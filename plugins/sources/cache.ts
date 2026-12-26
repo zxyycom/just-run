@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { absent, checkDirectory, regularFile } from "@just-run/paths";
+import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
 import { digest } from "@just-run/contracts/json";
 import { exactVersion, installedManifest, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
@@ -40,13 +40,32 @@ export function identity(pin: Pin) {
   return pin.sourceName ? namedKey(pin.sourceName, pin.name) : pin.source;
 }
 
-function cacheRoot(source: string) {
+function cacheRoot(source: string, root = home()) {
   const key = hash("sha256", JSON.stringify([source, process.platform, process.arch])).slice(0, 32);
-  return join(home(), "cache", key);
+  return join(root, "cache", key);
 }
 
-export function directory(pin: Pin) {
-  return join(cacheRoot(identity(pin)), pin.version, hash("sha256", JSON.stringify(pin)));
+export function directory(pin: Pin, root = home()) {
+  return join(cacheRoot(identity(pin), root), pin.version, hash("sha256", JSON.stringify(pin)));
+}
+
+// 候选可能来自另一个 JR_HOME。只在 cache/<来源>/<版本>/<锁摘要> 反查本版锁。
+export async function cachedManifestPin(file: string) {
+  const dir = dirname(file);
+  const root = resolve(dir, "../../../..");
+  const parts = relativeWithin(join(root, "cache"), dir)?.split(sep);
+  if (parts?.length !== 3 || !/^[a-f0-9]{32}$/i.test(parts[0]) || !/^[a-f0-9]{64}$/i.test(parts[2])
+    || !sameLocation(file, join(dir, "jr.yaml"))) return;
+  await checkDirectory(dir, root);
+  if (!await regularFile(file)) throw new Error(file + " 缺失");
+  const lock = join(dir, "jr.lock");
+  const data = await readText(lock);
+  if (data === undefined) throw new Error(lock + " 缺失");
+  const pin = locked(data, lock, "browse");
+  if (!("source" in pin) || !sameLocation(dir, directory(pin, root)) || JSON.stringify(pin) !== data) {
+    throw new Error(lock + " 内容不符");
+  }
+  return pin;
 }
 
 export function checkRevision(before: Pin | undefined, next: Pin) {

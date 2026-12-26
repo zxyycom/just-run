@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@just-run/build':
+        specifier: link:../build
+        version: link:../build
       '@just-run/cli':
         specifier: link:../cli
         version: link:../cli
@@ -17,12 +20,18 @@ importers:
       '@just-run/declarations':
         specifier: link:../declarations
         version: link:../declarations
+      '@just-run/install':
+        specifier: link:../install
+        version: link:../install
       '@just-run/local':
         specifier: link:../local
         version: link:../local
       '@just-run/manager':
         specifier: link:../manager
         version: link:../manager
+      '@just-run/settings':
+        specifier: link:../settings
+        version: link:../settings
       '@just-run/sources':
         specifier: link:../sources
         version: link:../sources

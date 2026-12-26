@@ -7,11 +7,14 @@
     "./source": "./source.ts"
   },
   "dependencies": {
+    "@just-run/build": "link:../build",
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/declarations": "link:../declarations",
+    "@just-run/install": "link:../install",
     "@just-run/local": "link:../local",
     "@just-run/manager": "link:../manager",
+    "@just-run/settings": "link:../settings",
     "@just-run/sources": "link:../sources",
     "semver": "7.8.6"
   }

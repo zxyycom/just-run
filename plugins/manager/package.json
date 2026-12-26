@@ -10,15 +10,37 @@
     "./setup": "./setup.ts"
   },
   "dependencies": {
-    "@just-run/build": "link:../build",
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/declarations": "link:../declarations",
     "@just-run/dsl": "link:../dsl",
+    "@just-run/paths": "link:../paths",
+    "@just-run/sources": "link:../sources"
+  },
+  "peerDependencies": {
+    "@just-run/build": "*",
+    "@just-run/install": "*",
+    "@just-run/local": "*",
+    "@just-run/settings": "*"
+  },
+  "peerDependenciesMeta": {
+    "@just-run/build": {
+      "optional": true
+    },
+    "@just-run/install": {
+      "optional": true
+    },
+    "@just-run/local": {
+      "optional": true
+    },
+    "@just-run/settings": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@just-run/build": "link:../build",
     "@just-run/install": "link:../install",
     "@just-run/local": "link:../local",
-    "@just-run/paths": "link:../paths",
-    "@just-run/settings": "link:../settings",
-    "@just-run/sources": "link:../sources"
+    "@just-run/settings": "link:../settings"
   }
 }

@@ -1,5 +1,6 @@
 name: native-process-benchmarks
-description: 原生进程开发测量场景
+description: 测量媒体插件进程复用成本（仅限 JR 源码仓库，需媒体工具）
+resources: {call: ./actions.ts#rejectBuild}
 exports:
   actions:
     media:

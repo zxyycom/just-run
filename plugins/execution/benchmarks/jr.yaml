@@ -1,5 +1,6 @@
 name: execution-benchmarks
-description: 执行与调度开发测量场景
+description: 测量共享额度争用（仅限 JR 源码仓库）
+resources: {call: ./actions.ts#rejectBuild}
 exports:
   actions:
     contention:

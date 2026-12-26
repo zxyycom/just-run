@@ -1,10 +1,11 @@
 name: launcher-benchmarks
-description: 源码启动测量场景
+description: 测量 JR 启动成本（仅限 JR 源码仓库）
+resources: {call: ./cli-startup.ts#rejectBuild}
 plugins:
   probes: ../../extensions/development-probes/jr.yaml
   checkStart: ./cli-startup.ts
 exports:
   actions:
     isolatedStart:
-      description: 从独占临时工作区启动源码自检
+      description: 从独占临时工作区启动源码自检（仅限 JR 源码仓库）
       module: ./isolated-start.yaml

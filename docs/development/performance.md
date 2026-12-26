@@ -2,17 +2,19 @@
 
 [文档导航](../document-navigation.md) · [复跑入口](guide.md#维护与复跑) · [性能分析与优化](../../.agents/skills/performance-optimization/SKILL.md)
 
-按[源码准备](guide.md#从本仓运行)恢复依赖，在仓库根目录选择命令。
-根清单用 `dev: true` 绑定测量项目，默认发行版不含这些入口。
-启动测量使用 JR 回调；其余场景从各领域的 pnpm 工作区加载[子进程探针](../../plugins/extensions/development-probes/README.md#在独立子进程中运行测量)。
+下表五组测量只支持从 JR 源码调用。按[源码准备](guide.md#从本仓运行)检出配套的调度内核、恢复开发依赖，保留仓库相对布局。
+启动测量通过 JR 回调执行源码自检；其余测量从各领域的 pnpm 工作区加载[子进程探针](../../plugins/extensions/development-probes/README.md#在独立子进程中运行测量)。
 
-| 想测什么 | 命令 | 从哪里读结果 |
-| --- | --- | --- |
-| [启动自检](../../requests/measure-startup.yaml) | `bun run just-run measure-startup` | 毫秒摘要 |
-| [运行库入口与交接](../../requests/measure-runtime.yaml) | `bun run just-run measure-runtime` | 按任务 `id` 找 `entrypoints` 和 `handoff`，读 `result.stdout` |
-| [额度争用](../../requests/measure-execution.yaml) | `bun run just-run measure-execution` | `stdout` |
-| [保存与系统采样](../../requests/measure-service.yaml) | `bun run just-run measure-service` | 按任务 `id` 找 `persistence` 和 `monitor`，读 `result.stdout` |
-| [媒体进程复用](../resources/native-process-cost.md) | `bun run just-run measure-native-process` | `stdout`；需另备媒体工具 |
+| 想测什么 | 在仓库根目录运行 | 子进程读取的源码入口 | 从哪里读结果 |
+| --- | --- | --- | --- |
+| [启动自检](../../requests/measure-startup.yaml) | `bun run just-run measure-startup` | [launcher/main.ts](../../plugins/launcher/main.ts) | 毫秒摘要 |
+| [运行库入口与交接](../../requests/measure-runtime.yaml) | `bun run just-run measure-runtime` | [entrypoints-cost.ts](../../plugins/runtime/benchmarks/entrypoints-cost.ts)、[handoff-cost.ts](../../plugins/runtime/benchmarks/handoff-cost.ts) | 按任务 `id` 找 `entrypoints` 和 `handoff`，读 `result.stdout` |
+| [额度争用](../../requests/measure-execution.yaml) | `bun run just-run measure-execution` | [quota-contention.ts](../../plugins/execution/benchmarks/quota-contention.ts) | `stdout` |
+| [保存与系统采样](../../requests/measure-service.yaml) | `bun run just-run measure-service` | [persistence-cost.ts](../../plugins/service/benchmarks/persistence-cost.ts)、[system-monitor.ts](../../plugins/service/benchmarks/system-monitor.ts) | 按任务 `id` 找 `persistence` 和 `monitor`，读 `result.stdout` |
+| [媒体进程复用](../resources/native-process-cost.md) | `bun run just-run measure-native-process` | [native-media.ts](../../plugins/native-process/benchmarks/native-media.ts) | `stdout`；需另备媒体工具 |
+
+[根清单](../../jr.yaml)用 `dev: true` 默认排除测量项目。测量动作按相对路径启动上表的文件，场景还要加载同仓的被测实现。
+因此直接构建测量项目或把动作编入固定组合时，项目会在[准备资源](../distribution/resources.md)时拒绝交付，并提示对应的源码命令。
 
 按[项目决策](../records/decisions/261219-analyze-cost-before-tuning.md)先对齐结果、次序和副作用，再比较工作量。
 各场景用独立临时工作区启动子进程，非零退出会使请求失败。交接测量的服务诊断另见与 `stdout` 同级的 `stderr`。

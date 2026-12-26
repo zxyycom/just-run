@@ -1,5 +1,6 @@
 name: service-benchmarks
-description: 服务开发测量场景
+description: 测量服务保存与系统采样成本（仅限 JR 源码仓库）
+resources: {call: ./actions.ts#rejectBuild}
 exports:
   actions:
     persistence:

@@ -21,3 +21,7 @@ export default async function checkStart(
   }
   return true;
 }
+
+export function rejectBuild(): never {
+  throw new Error("启动测量依赖同仓的 launcher/main.ts，不能独立构建。请在 JR 仓库根目录运行 bun run just-run measure-startup");
+}

@@ -6,7 +6,7 @@ Manager 按命令环境或直接依赖别名查找入口、分派命令。已经
 
 | 在哪里用 | 从哪里开始 |
 | --- | --- |
-| 终端 | 用 `global-jr` [查依赖和入口](docs/query.md)、[按别名运行原命令](docs/query.md#调用直接依赖的命令)或[管理依赖](../install/README.md) |
+| 终端 | 用 `global-jr` [按需求找工具](docs/search.md)、[查依赖和入口](docs/query.md)、[按别名运行原命令](docs/query.md#调用直接依赖的命令)或[管理依赖](../install/README.md) |
 | JR 请求 | 绑定完整安装目录的管理清单，[查询依赖](#在请求中查询依赖)、[写入依赖或管理链接](#指定写入目标)。这份清单只交付管理动作，不含命令树、`exec` 或 `invoke` |
 | 同版源码 | [准备源码依赖](#准备源码依赖)后，从 Node 导入 `@just-run/manager`，或绑定源码包的 `jr.yaml` 复用命令树和[分派动作](#从源码调用依赖命令) |
 
@@ -20,19 +20,20 @@ Manager 按命令环境或直接依赖别名查找入口、分派命令。已经
 run: {$manage.deps: {in: ., alias: manage}}
 ```
 
-首项回执的 `result.directory` 应指向管理清单所在目录，`result.entries` 中应有 `deps`、`show` 和 `inspect`。这三个动作可在只读槽位用 `ctx.get` 查询，失败时抛错。
+首项回执的 `result.directory` 应指向管理清单所在目录，`result.entries` 中应有 `deps`、`search`、`show` 和 `inspect`。这四个动作可在只读槽位用 `ctx.get` 查询，失败时抛错。
 
 若还绑定了[笔记工具](docs/query.md#试一次命令和动作) `book`，可换用以下输入。同名 Node 函数接收相同的对象，直接返回[查询结果](docs/query.md#读取查询结果)。
 
 | 动作 | 输入示例 | 返回值 |
 | --- | --- | --- |
 | `$manage.deps` | `{in: ., alias: book}` | 直接依赖的来源、版本、目录和入口；省略 `alias` 返回列表 |
+| `$manage.search` | `{in: ., text: count}` | [按名称、说明或能力声明查找](docs/search.md)，默认查本层和直接依赖；每项的 `show` 可直接用于点查 |
 | `$manage.show` | `{in: ., from: book, name: count, kind: action}` | `book.count` 的契约；省略 `name` 返回列表，省略 `from` 查本层 |
 | `$manage.show` | `{in: ., from: book, name: notes, path: "title format"}` | 子命令的参数、示例和来源；`path` 是一个字符串 |
 | `$manage.inspect` | `{in: .}` 或 `{file: ../command-tree/jr.yaml}` | [展开后的清单](docs/query.md#读取展开后的清单)，含私有绑定和作者命令 |
 
-- **指定环境**：本地传 `in`，全局传 `global: true`，二选一。相对路径从工作目录算起。`from`、`kind`、`path`、`version` 沿用[命令的查询规则](docs/query.md#选择查询范围)。
-- **省略环境**：`deps` 和 `show` 沿用当前命令环境。独立 Node 进程没有命令环境时，向上找最近的清单，找不到才选全局。`inspect` 默认只找最近的清单。
+- **指定环境**：本地传 `in`，全局传 `global: true`，二选一。相对路径从工作目录算起。临时选版看 [search](docs/search.md#限定范围) 或 [show](docs/query.md#选择查询范围) 各自的参数。
+- **省略环境**：`deps`、`search` 和 `show` 沿用当前命令环境。独立 Node 进程没有命令环境时，向上找最近的清单，找不到才选全局。`inspect` 默认只找最近的清单。
 - **直接指定来源**：`deps` 或 `show` 用 `source` [查发行源](docs/query.md#查询发行源)（HTTPS 会联网），`show` 用 `artifact` [查制品](docs/query.md#查询交付的命令和来源)，`inspect` 用 `file` 读文件。此时不能再传 `in` 或 `global`。
 
 ## 指定写入目标
@@ -56,7 +57,7 @@ run: {$manage.deps: {in: ., alias: manage}}
 
 ## 准备源码依赖
 
-用 Node.js 24.18+ [单独消费源码](../../docs/development/setup.md#单独消费源码入口)时，按各包的锁恢复同版依赖。三个查询函数只需生产依赖。
+用 Node.js 24.18+ [单独消费源码](../../docs/development/setup.md#单独消费源码入口)时，按各包的锁恢复同版依赖。四个查询函数只需生产依赖。
 手动链接时，确保 `@just-run/declarations` 能解析 `@just-run/cli`，后者能解析 `@just-run/contracts`。
 
 在 Manager 源码目录运行以下 ES 模块，无需安装全局 JR：

@@ -15,7 +15,7 @@ const providers = {
   "plugins/declarations": ["describe", "entry", "documentation", "references"],
   "plugins/distribution": ["build", "version", "publish", "checksums", "imports"],
   "plugins/manager": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
-    "deps", "show", "inspect"],
+    "deps", "search", "show", "inspect"],
 };
 const shared = "plugins/tool-actions.mjs";
 

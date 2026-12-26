@@ -1,0 +1,5 @@
+run:
+  $manage.search:
+    in: .
+    kind: action
+    match: {examples: true}

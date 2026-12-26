@@ -155,6 +155,14 @@ assert(object(provider) && provider.directory === dirname(builderFile));
 const manager = await action("manage.deps", { in: tool, alias: "manage" });
 assert(object(manager) && manager.directory === dirname(managerFile));
 assert(typeof manager.description === "string" && manager.description.trim());
+// 只用安装版示例、动作与 CLI 查询。同一候选的点查仍须落在这份安装目录。
+const examples = join(dirname(managerFile), "examples");
+const found: unknown = JSON.parse(invoke(cli, examples, "search", "--in", ".", "--kind", "action", "--match", '{"examples":true}'));
+assert(Array.isArray(found) && found.length === 1);
+assert.partialDeepStrictEqual(found[0], { alias: "manage", name: "show", status: "match", file: managerFile });
+assert.partialDeepStrictEqual(JSON.parse(invoke(cli, examples, "run", "search.yaml")), [{ result: found }]);
+assert.partialDeepStrictEqual(await action("manage.show", found[0].show), { name: "manage.show", readOnly: true });
+await access(join(dirname(managerFile), "docs/search.md"));
 const archive = join(base, "sample.tgz");
 const log = join(base, "calls");
 const callbacks = { build: { "$make.build": {} }, add: { "$manage.add": {} }, list: { "$manage.show": {} } };

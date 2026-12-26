@@ -29,7 +29,7 @@ JR 主线用普通 [`run` 动作](../../../plugins/dsl/docs/requests.md#单次�
 搜索[按合并后的声明匹配](../decisions/261226-search-declarations-without-schemas.md)。同版工具绑定两次，只把第一个别名的上限从 6 改为 4，查 5 张应只命中第二个。
 搜索不读取候选动作的 Schema；查实际输入、示例与本版文档时，再按候选身份逐项查询。
 
-按以下问题查实施计划。名称供 [Change 查询](../README.md#查询计划与决策)使用，当前用法以[管理入口](../../../plugins/manager/README.md)为准。
+从[搜索示例](../../../plugins/manager/docs/search.md#试一次搜索)开始使用。下表保留实施时的 Change 名称，便于从 Git 历史追溯各项验收记录。
 
 | 要解决的问题 | Change |
 | --- | --- |

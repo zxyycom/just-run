@@ -1,13 +1,15 @@
 import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
-import { globalManifest } from "@just-run/sources/cache";
+import { globalFile, globalManifest } from "@just-run/sources/cache";
 import { queryDependencies, queryEntries } from "./discovery.ts";
+import { searchEntries } from "./search.ts";
 import { checkAliasVersion, consumerManifest } from "./target.ts";
 import { invocation } from "@just-run/cli/invocation";
 import { readDescription } from "@just-run/declarations/artifact";
 import { inspectManifest } from "@just-run/declarations/manifest";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
 import { command, terminal } from "@just-run/cli/terminal";
+import { parseRequest, readDocument } from "@just-run/dsl/document";
 
 function fields(input: unknown, operation: string, allowed: readonly string[]) {
   if (!plainObject(input)) throw new Error(operation + "：需要参数对象");
@@ -113,14 +115,42 @@ export async function deps(input: unknown) {
   }, await queryFile(query)));
 }
 
+export async function search(input: unknown) {
+  const query = fields(input, "search", ["in", "global", "from", "version", "kind", "text", "match", "status", "capabilities"]);
+  const { kind, match, status, capabilities } = query;
+  const from = optionalText(query.from, "from");
+  const version = optionalText(query.version, "version");
+  if (kind !== undefined && kind !== "action" && kind !== "cli") throw new Error("--kind 需要 cli 或 action");
+  if (version !== undefined && !from) throw new Error("search 临时选版需要 --in 和 --from");
+  checkAliasVersion(query.in, version);
+  if (capabilities !== undefined) {
+    if (!from) throw new Error("直接传 capabilities 需要指定 from");
+    fields(capabilities, "capabilities", ["actions", "cli"]);
+  }
+  const local = await targetFile(query.in, query.global);
+  const file = local ?? await globalFile();
+  return searchEntries({
+    from, version, kind, text: optionalText(query.text, "text"), match, status, capabilities,
+  }, file ? { file, doc: await readDocument(file), global: !local } : undefined);
+}
+
+function expectedEntry(value: unknown) {
+  if (value === undefined) return;
+  const expected = fields(value, "show.expected", ["file", "provider", "projectVersion", "version"]);
+  return {
+    file: text(expected.file, "expected.file"), provider: text(expected.provider, "expected.provider"),
+    projectVersion: text(expected.projectVersion, "expected.projectVersion"), version: text(expected.version, "expected.version"),
+  };
+}
+
 export async function show(input: unknown) {
-  const query = fields(input, "show", ["in", "global", "name", "source", "from", "version", "kind", "path", "artifact"]);
+  const query = fields(input, "show", ["in", "global", "name", "source", "from", "version", "kind", "path", "artifact", "expected"]);
   if (query.from !== undefined) checkAliasVersion(query.in, query.version);
   return omitUndefinedFields(await queryEntries({
     name: optionalText(query.name, "name"), from: optionalText(query.from, "from"),
     source: optionalText(query.source, "source"), version: optionalText(query.version, "version"),
     kind: optionalText(query.kind, "kind"), path: optionalText(query.path, "path"),
-    artifact: optionalText(query.artifact, "artifact"),
+    artifact: optionalText(query.artifact, "artifact"), expected: expectedEntry(query.expected),
   }, await queryFile(query)));
 }
 
@@ -155,6 +185,19 @@ export const cliSetup = command(setup);
 export const cliDeps = command(deps);
 export const cliShow = command(show);
 export const cliInspect = command(inspect);
+
+function searchOption(value: string | undefined, option: string) {
+  if (value === undefined) return;
+  try {
+    return parseRequest(value, "json");
+  } catch (cause) {
+    throw new Error(option + "：" + (cause instanceof Error ? cause.message : "需要 JSON"), { cause });
+  }
+}
+
+export const cliSearch = command<Record<string, string>>(input => search({
+  ...input, match: searchOption(input.match, "--match"), capabilities: searchOption(input.capabilities, "--capabilities"),
+}));
 
 export const invoke = terminal<{ args: string[] }>(async ({ args }) => {
   if (!isStringArray(args)) throw new Error("命令需要字符串参数数组 args");

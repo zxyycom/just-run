@@ -47,7 +47,8 @@ bun run just-run inspect plugins/local/jr.yaml
 
 默认根树先匹配挂载的子命令。命令名未匹配时，`argv: true` 将[剩余参数](../../plugins/cli/docs/inputs.md#转交原始参数)交给 `$package.invoke`。[管理插件](../../plugins/manager/jr.yaml)按当前命令环境[分派](../../plugins/manager/dispatch.ts)。要绕开同名子命令，用 `exec --from` [点名直接依赖](../../plugins/manager/docs/query.md#调用直接依赖的命令)。
 
-- **查询**：`package#cli` 的 `deps` 和 `show` 由 Manager [选择目标项目](../../plugins/manager/target.ts)。[列出入口](../../plugins/declarations/discovery.ts)只需声明，Declarations 通过 Actions [读取本地动作](../../plugins/actions/read.ts)，不加载业务实现。
+- **查询**：`package#cli` 的 `deps`、`show` 和 `search` 由 Manager [选择目标项目](../../plugins/manager/target.ts)。
+  [列出入口](../../plugins/declarations/discovery.ts)和[按需求搜索](../../plugins/manager/docs/search.md)只读声明；点查动作再由 Actions [读取契约](../../plugins/actions/read.ts)。
   跨清单查询和调用都由 Sources [定位依赖](../../plugins/sources/source.ts)，涉及发行版本时核对[发行契约](../../plugins/sources/release.ts)和[本地锁与缓存](../../plugins/sources/cache.ts)。
 - **安装**：Manager 把依赖变更和命令部署交给 [Install](../../plugins/install/install.ts)，包操作再交给 [pnpm](../../plugins/pnpm/pnpm.ts)。从受信作者目录安装时，Manager 还提供[内置构建与本地发行](../../plugins/build/author.ts)，不分派作者的同名请求。
 - **设置**：根清单另挂 [`settings#cli`](../../plugins/manager/settings.yaml)。Manager [发现设置声明](../../plugins/manager/settings-discovery.ts)，`--in` 选项目，`--scope` 选写入层。管理命令不执行取值请求，使用设置的入口调用 [Settings 取值](../../plugins/settings/docs/requests.md)。

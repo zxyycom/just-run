@@ -11,6 +11,7 @@ plugins:
   cliUnlink: ./index.ts#cliUnlink
   cliSetup: ./index.ts#cliSetup
   cliDeps: ./index.ts#cliDeps
+  cliSearch: ./index.ts#cliSearch
   cliShow: ./index.ts#cliShow
   cliInspect: ./index.ts#cliInspect
 
@@ -102,6 +103,24 @@ exports:
       examples:
         - {in: .}
         - {in: ., alias: book}
+    search [text]:
+      call: $cliSearch
+      output: terminal
+      description: 按公开名、说明和能力声明查找动作与根命令
+      options:
+        in: $/defs/directory
+        from: $/defs/from
+        kind: {type: string, description: action 或 cli，省略时查询两种入口}
+        match: {type: string, description: JSON 条件对象或对象数组，全部条件须在同一组满足}
+        status: {type: string, description: 默认 match，只看未知用 unknown，查看全部判断用 all}
+        version: {type: string, description: 与 --in 和 --from 并用，只填直接依赖的精确版本}
+        capabilities: {type: string, description: 用 JSON 对象替代 --from 指定别名的完整生效能力表}
+      help: |
+        默认查本层和直接依赖，指定 --from 只查该别名。text 按公开名或说明的子串筛选。
+        搜索不读取动作契约、不运行候选。用 show 查详情，按实际输入另行校验。
+      examples:
+        - {in: ., text: count}
+        - {in: ., match: '{"images":12,"resolution":"4k"}'}
     show:
       output: terminal
       description: 列出公开入口，指定名称查看命令或动作的契约、来源和示例
@@ -163,6 +182,12 @@ exports:
     unlink: ./index.ts#unlink
     setup: ./index.ts#setup
     deps: {module: ./index.ts#deps, readOnly: true}
+    search:
+      module: ./index.ts#search
+      readOnly: true
+      description: 按公开名、说明和能力声明查找动作与根命令
+      examples:
+        - {in: ., kind: action, text: show}
     show: {module: ./index.ts#show, readOnly: true}
     exec: ./index.ts#exec
     inspect: {module: ./index.ts#inspect, readOnly: true}

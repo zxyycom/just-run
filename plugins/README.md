@@ -41,6 +41,7 @@
 | 想做什么 | 用 JR | 单独复用 |
 | --- | --- | --- |
 | 选择项目或全局命令 | [准备两个命令](../docs/composition/tools.md#运行-jr)，[选择操作范围](../docs/composition/tools.md#选择操作范围) | [Launcher](launcher/README.md) 选择命令环境 |
+| 只有关键词或部分需求 | 用 [`search` 筛选本层和直接依赖](manager/docs/search.md)，再逐个查阅用法 | [Manager](manager/README.md) 按生效声明匹配 |
 | 已知依赖别名 | 用 [`show --from` 查原名](manager/docs/query.md#区分提供方和使用方)，再[运行命令](manager/docs/query.md#调用直接依赖的命令)或[调用动作](manager/docs/query.md#查找并调用原动作) | [Manager](manager/README.md) 查询和分派命令；只定位依赖清单用 [Sources](sources/README.md) |
 | 已知清单路径 | [查公开入口](../docs/composition/exports.md#查公开入口) · [用 `inspect` 看展开后的清单](manager/docs/query.md#读取展开后的清单) | [Declarations](declarations/README.md) 查入口、文档和引用 |
 | 恢复依赖或新增工具 | [按锁恢复](install/docs/dependencies.md#恢复已有依赖) · [接入工具](../docs/composition/tools.md#接入工具) · [部署短命令](install/docs/commands.md#管理独立命令) | [Install](install/README.md) 管理项目依赖与命令链接；只管理 Node 包用 [pnpm](pnpm/README.md) |

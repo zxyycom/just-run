@@ -36,6 +36,7 @@
 | 任务 | 指定当前项目 | 省略 `--in .` 时 |
 | --- | --- | --- |
 | [查依赖和入口](../../plugins/manager/docs/query.md) | `global-jr deps --in .`、`global-jr show --in .` | 查全局环境 |
+| [按需求找入口](../../plugins/manager/docs/search.md) | `global-jr search 字符数 --in .` | 查全局环境和它的直接依赖 |
 | [运行依赖命令](../../plugins/manager/docs/query.md#调用直接依赖的命令) | `global-jr exec --in . --from notebook -- notes count Hello` | 在全局依赖中找 `notebook` |
 | [恢复依赖](../../plugins/install/docs/dependencies.md#恢复已有依赖) | `global-jr install --in .` | 管理全局环境；`add`、`use`、`update`、`remove` 同理 |
 | [看展开的清单](../../plugins/manager/docs/query.md#读取展开后的清单) | `global-jr inspect --in .` | 未指定文件时找最近的 `jr.yaml` |

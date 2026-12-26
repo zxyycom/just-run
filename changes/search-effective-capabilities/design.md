@@ -74,7 +74,7 @@ run:
 3. 在范围、种类和关键词筛选后应用 `status`：默认 `match`，`unknown` 只看未知，`all` 包含三态。叠加时对原范围重算累计条件，保留各组依据。
 4. 返回数组。每项在[公开摘要](../../plugins/manager/docs/query.md#读取查询结果)上补充 `alias`（仅依赖）、`projectVersion`、`status`、`groups`（各组判断依据）、`sources`（配置来源）和 `show`（点查参数）。
 
-`show` 参数保留环境、别名、临时选版、原公开名和种类。另用 `file` 返回所选清单路径。调用方按需用 `show` 取契约和所有 `examples`，
+`show` 参数保留环境、别名、临时选版、原公开名和种类。`expected` 记录所选清单路径、提供方、项目版本和入口版本；点查发现差异时提示重新搜索。另用 `file` 返回所选清单路径。调用方按需用 `show` 取契约和所有 `examples`，
 用 [`documentation({files})`](../../plugins/declarations/README.md#阅读入口) 一次定位多份同版说明，区分不可用、未知与读取失败。
 
 ### Resulting Impacts

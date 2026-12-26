@@ -1,0 +1,9 @@
+plugins:
+  manage: ../jr.yaml
+
+capabilities:
+  from:
+    manage:
+      actions:
+        show:
+          detail: {contract: true, examples: true}

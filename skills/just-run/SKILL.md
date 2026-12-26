@@ -31,12 +31,16 @@ PowerShell 临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path`�
 
 | 要确认什么 | 命令 | 观察结果 |
 | --- | --- | --- |
+| 不知道入口名 | `global-jr search 字符数 --in .` | 按公开名或说明找本层和直接依赖的候选，按 `alias`、`kind`、`name` 逐个点查 |
 | 本层公开了什么 | `global-jr show --in .` | 按 `kind`、`name` 和 `provider` 选入口 |
 | 动作怎样调用 | `global-jr show count --kind action --in .` | 按实际声明看 `schema`、`examples`、`slots`、`callbacks` 和 `resultSchema` |
 | 直接依赖提供什么 | `global-jr deps --in .` | 按 `alias` 用 `global-jr show --from <别名> --in .` 查原入口 |
 | 私有绑定与部署 | `global-jr inspect --in .` | 看展开后的 `plugins` 和 `deployment` |
 
-`--in .` 只查当前目录。用 `global-jr` 时，`deps`、`show`、`exec` 默认查全局；`inspect`（未给文件）、`preview` 和 `run` 默认找最近的项目。
+`--in .` 选当前目录的清单。用 `global-jr` 时，`deps`、`search`、`show`、`exec` 默认查全局；`inspect`（未给文件）、`preview` 和 `run` 默认找最近的项目。
+
+提供方声明了能力时，可用 `global-jr search --in . --match '{"images":6}'` 查明确支持的入口，加 `--status unknown` 单查缺少信息的入口。
+命中依据是能力声明。提交前用 `show` 核对参数和各个示例。
 
 结构化命令用 `--help` 查参数，`--help=cli` 看命令行示例。脚本自行处理帮助参数，先确认来源和执行授权。
 全局管理命令优先，重名时用 `global-jr exec --from <别名> -- <根命令名> [参数...]`。
@@ -145,7 +149,7 @@ export async function title({ text, via }, ctx) {
 
 只需[最初的两个文件](#给函数加入口)。在 `tools/` 旁新建 `app/`，在 `app/jr.yaml` 写 `plugins: {tools: ../tools/jr.yaml}`。进入 `app/`：
 
-1. `global-jr deps tools --in .` 核对别名、目录和入口。`global-jr show --in .` 返回 `[]`：本项目可以用，尚未向下游公开。
+1. `global-jr search count --in .` 找到 `alias: tools` 的动作。`global-jr show --in .` 返回 `[]`：本项目可以用，尚未向下游公开。
 2. `global-jr show count --from tools --kind action --in .` 返回 `name: tools.count`。
 3. 将 `run: {$tools.count: {text: " JR ", clean: true}}` 存为 `check.yaml`，预览、运行得 `2`。同一依赖的嵌套动作和回调也加 `tools.` 前缀。
 4. `global-jr exec --in . --from tools -- size " JR " --clean` 输出 `2`。`--from` 填直接依赖别名，`--` 后写提供方的根命令名和参数。
@@ -185,7 +189,8 @@ export async function title({ text, via }, ctx) {
 
 | 要做什么 | 本版入口 |
 | --- | --- |
-| 查依赖、制品来源与设置 | `plugins/just-run/project/docs/query.md`、`plugins/settings/README.md` |
+| 筛选入口、查依赖和制品来源 | `plugins/just-run/project/docs/search.md`、`plugins/just-run/project/docs/query.md` |
+| 查设置 | `plugins/settings/README.md` |
 | 选输入来源、写请求、查同批前置关系 | `plugins/local/README.md`、`plugins/dsl/docs/requests.md`、`plugins/execution/docs/scheduling.md` |
 | 绑定动作、校验输入输出 | `plugins/actions/docs/binding.md`、`plugins/actions/docs/contracts.md` |
 | 公开入口、挂载命令 | `docs/composition/exports.md`、`docs/composition/commands.md` |

@@ -74,7 +74,17 @@ function releaseSummary({ name, version, description, source, sourceName }: Pin)
 type Query = {
   name?: string; source?: string; version?: string; launcher?: string;
   from?: string; kind?: string; path?: string; artifact?: string;
+  expected?: { file: string; provider: string; projectVersion: string; version: string };
 };
+
+// 入口可以另有版本。先核对本次选中的项目，再在取得目标入口时核对它自己的版本。
+function checkProject(expected: NonNullable<Query["expected"]>, selected?: CommandSource | ActionSource) {
+  if (selected && sameLocation(expected.file, selected.file)
+    && expected.provider === selected.name && expected.projectVersion === selected.version) return;
+  const current = selected ? selected.name + "@" + selected.version + " (" + selected.file + ")" : "清单缺失";
+  throw new Error("项目或版本已变化：搜索时为 " + expected.provider + "@" + expected.projectVersion
+    + " (" + expected.file + ")，当前为 " + current + "，请重新搜索");
+}
 
 function sourceIdentity(file: string, { name, version }: Record<string, unknown>) {
   return {
@@ -206,7 +216,7 @@ export async function queryDependencies({ alias, source }: { alias?: string; sou
 }
 
 export async function queryEntries(query: Query, file?: string) {
-  const { name, source, version, launcher: entry, from: alias } = query;
+  const { name, source, version, launcher: entry, from: alias, expected } = query;
   if (source !== undefined) registryName(source, "--source");
   if (source !== undefined && file !== undefined) throw new Error("--source 和 --in 互斥");
   if (source !== undefined && version !== undefined) throw new Error("--source 和 --version 互斥");
@@ -215,6 +225,9 @@ export async function queryEntries(query: Query, file?: string) {
   if (kindFilter !== undefined && kindFilter !== "cli" && kindFilter !== "action") throw new Error("--kind 需要 cli 或 action");
   if (path && kindFilter !== "cli") throw new Error("--path 只适用于 cli 命令");
   if (path && !name) throw new Error("--path 需要指定命令名");
+  if (expected && (!name || !kindFilter || source !== undefined || query.artifact !== undefined || version && !alias)) {
+    throw new Error("show.expected 只用于按名称和种类点查搜索结果");
+  }
   if (query.artifact !== undefined) {
     if (!name) throw new Error("--artifact 需要指定原导出命令名");
     if (file || alias !== undefined || version !== undefined || source !== undefined || kindFilter === "action") {
@@ -236,12 +249,17 @@ export async function queryEntries(query: Query, file?: string) {
     const selected = await selectDependency(owner.file, alias, owner.refs[alias], version, "browse");
     if (name === undefined) return (await entrySummaries(selected.file, selected.doc, kindFilter)).entries;
     definition = await entryReader(kindFilter, name, "browse")(selected.file, selected.doc);
+    if (expected) checkProject(expected, definition);
     if (kindFilter !== "cli") await verifyDependencyEntry(selected, "action", name);
     if (kindFilter !== "action") await verifyDependencyEntry(selected, "cli", name);
     // 只有默认全局环境按原名分派工具。其他环境按提供方目录展示，不推断使用方的挂载名。
     if (kindFilter !== "action") inConsumerDirectory ||= hasOwnCommands(await readCommands(owner.file));
   } else if (file && name === undefined) {
     return (await entrySummaries(file, undefined, kindFilter, version)).entries;
+  } else if (expected) {
+    const read = entryReader(kindFilter, name, "browse");
+    definition = file ? await read(file) : await readGlobal<CommandSource | ActionSource>(read);
+    checkProject(expected, definition);
   }
   const { entries, defaultCli } = source
     ? { entries: (await sourceReleases(source)).flatMap(publishedEntries), defaultCli: undefined }
@@ -249,6 +267,9 @@ export async function queryEntries(query: Query, file?: string) {
   if (name === undefined) return entries.filter(item => !kindFilter || item.kind === kindFilter).map(summary);
   const root = entry ?? (inConsumerDirectory ? localLauncher() : launcher());
   const matches = await Promise.all(entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(async item => {
+    if (expected && item.version !== expected.version) {
+      throw new Error(name + "：入口版本已变化，搜索时为 " + expected.version + "，当前为 " + item.version + "，请重新搜索");
+    }
     if (!alias || !definition) return details(item, { root, defaultCli, version, path }, file);
     if (item.kind === "cli" && inConsumerDirectory) {
       return { alias, directory: dirname(definition.file), ...await details(item, { root, path, defaultCli }) };

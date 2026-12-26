@@ -265,6 +265,9 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
       tree.runtime = commandRuntime(file, key, runtimes[key]);
     }
   }
+  // 只在有交付规则的组中选择入口。其余组可能是任意数据，不参与枚举和回执。
+  const { cli: sourceCli, actions: sourceActions, services: sourceServices, triggers: sourceTriggers, ...groups }
+    = object(doc.exports) ? doc.exports : {};
   const exported: Record<string, Record<string, unknown>> = {};
   const serviceSpecs = serviceEntries(doc, file);
   const selection = await buildBindings(definition, bindings);
@@ -288,7 +291,9 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
         : undefined;
       if (tree && output) {
         add(output, file, "cli", undefined, tree);
-        items[key] = { ...entryInfo(tree.tree, doc, at), module: output };
+        // 命令树和解析选项已编入模块，保留根入口的其余声明。
+        const { commands, call, options, exclusive, output: mode, argv, stopAtPositional, ...info } = tree.tree;
+        items[key] = { ...info, ...entryInfo(tree.tree, doc, at), module: output };
         continue;
       }
       if (typeof spec !== "string" || !spec) throw new Error(at + "：需要模块路径");
@@ -333,8 +338,8 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
     services.add(name);
     for (const rule of service.triggers) rules.add(rule);
   }
-  if (object(doc.exports)) for (const kind of ["services", "triggers"] as const) {
-    const group = doc.exports[kind];
+  for (const kind of ["services", "triggers"] as const) {
+    const group = kind === "services" ? sourceServices : sourceTriggers;
     if (group === undefined) continue;
     if (!object(group)) throw new Error(file + " exports." + kind + " 需要具名对象");
     const names = kind === "services" ? services : rules;
@@ -459,7 +464,7 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
     const bindingResults = Object.fromEntries([...Array.from(embedded, alias => [alias, "include"]),
       ...Array.from(omittedBindings, alias => [alias, "omit"])]);
     const packageResults = Object.fromEntries(Array.from(inlinePackages, name => [name, "inline"]));
-    const report = { manifest: digest(doc), settings, documentation, exports: exported, files, resources, embedded: [...embedded],
+    const report = { manifest: digest(doc), settings, documentation, exports: { ...groups, ...exported }, files, resources, embedded: [...embedded],
       deliveryPortable,
       ...(omittedBindings.size ? { omittedBindings: [...omittedBindings] } : {}),
       ...(unusedOptionalBindings.length ? { unusedOptionalBindings } : {}),
@@ -515,7 +520,7 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
   for (const [key] of modules) filename(key);
   const files = [...modules, ...Object.entries(report.resources ?? {})];
   checkArtifactPaths(["build.json", ...files.map(([key]) => key)]);
-  const { name, version, description, example, examples, runtime, limits, defaultAction, defaultService } = doc;
+  const { name, version, description, runtime, defaultAction, defaultService } = doc;
   checkRuntime(runtime, file);
   if (typeof name !== "string" || !name.trim() || typeof description !== "string" || !description.trim()
     || !exactVersion(version)) {
@@ -552,10 +557,13 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
     if (!Object.keys(refs).length) return;
     return Object.fromEntries(Object.entries(refs).map(([alias, ref]) => {
       const source = address(file, ref);
-      if (source.startsWith("https:")) return [alias, source];
-      const path = relative(base, source);
+      const path = source.startsWith("https:") ? source : relative(base, source);
       if (isAbsolute(path)) throw new Error(file + " plugins." + alias + "：无法生成相对发行地址");
-      return [alias, path.split(sep).join("/")];
+      const module = path.split(sep).join("/");
+      const spec = plugins[alias];
+      if (!object(spec)) return [alias, module];
+      const { dev, ...binding } = spec;
+      return [alias, { ...binding, module }];
     }));
   }
   const dest = join(feed, version);
@@ -597,8 +605,9 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
       local[key] = { url: "./" + key, sha256 };
     }
     // 版本清单和制品一起提交。两份清单各以其最终目录为相对地址的基准。
-    const release = { name, version, description, example, examples, runtime, limits, deliveryPortable: doc.deliveryPortable,
-      defaultAction: publishedDefaultAction, defaultService: publishedDefaultService,
+    // 根声明取自已核对摘要的清单；资源随 artifacts 交付，versions 只由索引生成。
+    const { commands, buildRuntime, buildWorkers, deployment, defaultCli, resources, versions: index, ...declaration } = doc;
+    const release = { ...declaration, defaultAction: publishedDefaultAction, defaultService: publishedDefaultService,
       settings, documentation, exports: report.exports };
     await writeFile(join(next, "jr.yaml"), stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },

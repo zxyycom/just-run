@@ -96,6 +96,44 @@ test("开发发行绑定与普通绑定同样安装、调用并在空缓存按�
   assert.equal(await readFile(join(dirname(development), "jr.lock"), "utf8"), devLock);
 });
 
+test("递归安装与空缓存恢复保留发行声明，用户同名键不参与选源或平台选择", async t => {
+  const { home, path, put, publish, manifest } = await releaseFeed(t);
+  const app = await put("app/jr.yaml", { plugins: { marker: { module: source, localOnly: true } } });
+  await publish(1);
+  const { doc } = edition(1);
+  const data = { commands: [false, null, 0, ""], path: "./absent.json" };
+  const extra = { source: { custom: 1 }, sourceName: null, platform: "author", manifest: [], manifestFields: data };
+  const child = { ...doc, ...extra, name: "inner", exports: { ...doc.exports, custom: { mark: data } } };
+  const inner = await put("feed/inner.yaml", child);
+  const parent = { ...doc, platform: null, plugins: { inner: { module: "./inner.yaml", config: data } } };
+  await put("feed/jr.yaml", parent);
+  await manageDependencies("install", {}, app);
+  const lock = join(dirname(app), "jr.lock");
+  const saved = await readFile(lock, "utf8");
+  assert(!saved.includes("localOnly"));
+  async function verify() {
+    const { file, pin } = await selectDependency(app, "marker", source);
+    assert.equal(pin?.source, manifest);
+    const root = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(root.platform, null);
+    assert.deepEqual(root.plugins, { inner: { module: inner, config: data } });
+    const nested = await selectDependency(file, "inner", inner);
+    assert.equal(nested.pin?.platform, "default");
+    assert.equal(nested.pin?.source, inner);
+    assert.partialDeepStrictEqual(JSON.parse(await readFile(nested.file, "utf8")), { ...extra, exports: child.exports });
+    await check(file, 1, "inner.");
+  }
+  await verify();
+  await rename(home, join(path, "old-home"));
+  await put("feed/inner.yaml", { ...child, manifestFields: { ...data, commands: [null, false, 0, ""] } });
+  await assert.rejects(manageDependencies("update", {}, app), /同版发行内容摘要不符/);
+  await unlink(inner);
+  await unlink(manifest);
+  await manageDependencies("install", { frozenLockfile: true }, app);
+  await verify();
+  assert.equal(await readFile(lock, "utf8"), saved);
+});
+
 test("两项目独立选版；旧版缺件不得改用新版，发行清单离线时仍按锁修复", async t => {
   const { home, manifest, launcher, consumer, publish } = await releaseFeed(t);
   const a = await consumer("A", source);

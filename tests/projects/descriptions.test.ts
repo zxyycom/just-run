@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { artifactDocumentation, describe } from "../../plugins/declarations/inspect.ts";
 import { queryDependencies } from "../../plugins/manager/discovery.ts";
@@ -89,12 +89,14 @@ test("文档元数据校验往返，不改变旧锁身份", () => {
   const data = { name: "reader", version: "1.0.0", exports: { cli: { read: "read.mjs" } },
     artifacts: { default: { "read.mjs": { url: "./read.mjs", sha256: "a".repeat(64) },
       "docs/start.md": { url: "./docs/start.md", sha256: "b".repeat(64) } } } };
-  const old = releaseMetadata(data, "/tmp/feed.yaml").pin;
-  const round = locked(JSON.stringify(old), "old lock");
+  // 旧版写出的锁和缓存末级目录。不能让新写入器和读取器一起改变键序而仍通过。
+  const old = { source: "/tmp/feed.yaml", name: "reader", version: "1.0.0",
+    exports: { actions: {}, cli: data.exports.cli }, platform: "default", artifacts: data.artifacts.default, plugins: {} };
+  const round = locked(JSON.stringify(Object.fromEntries(Object.entries(old).reverse())), "old lock");
   assert("source" in round);
-  assert.equal(Object.hasOwn(round, "documentation"), false);
   assert.equal(JSON.stringify(round), JSON.stringify(old));
-  assert.equal(directory(round), directory(old));
+  assert.equal(basename(directory(round)), "74fc4900e24654c7949d1ea56bb997c3f5c5b05234a12d08e2ec975533c0f82e");
+  assert.equal(directory(releaseMetadata(data, old.source).pin), directory(round));
   const updated = releaseMetadata({ ...data, documentation: { status: "mapped", entry: "docs/start.md" } }, "/tmp/feed.yaml").pin;
   const restored = locked(JSON.stringify(updated), "new lock");
   assert("source" in restored);
@@ -102,4 +104,16 @@ test("文档元数据校验往返，不改变旧锁身份", () => {
   assert.equal(JSON.stringify(restored), JSON.stringify(updated));
   assert.throws(() => releaseMetadata({ ...data, documentation: { status: "mapped", entry: "missing.md" } }, "/tmp/feed.yaml"), /不在资源清单/);
   assert.throws(() => releaseMetadata({ ...data, documentation: { status: "mapped", entry: "../README.md" } }, "/tmp/feed.yaml"), /制品路径无效/);
+});
+
+test("锁内附加声明不能补写未选入口、重定向依赖或绕过制品检查", () => {
+  const child = { source: "./child.yaml", name: "child", version: "1.0.0", platform: "default", plugins: {},
+    exports: { cli: { read: "read.mjs" } }, artifacts: { "read.mjs": { url: "./read.mjs", sha256: "a".repeat(64) } } };
+  const pin = { ...child, source: "./root.yaml", name: "root", plugins: { child } };
+  for (const manifestFields of [
+    { exports: { actions: { hidden: "../outside.mjs" } } }, { defaultService: "missing" }, { artifacts: {} },
+    { plugins: { child: { module: "../other.yaml" } } }, { plugins: { missing: {} } }, { plugins: { child: null } },
+  ]) {
+    assert.throws(() => locked(JSON.stringify({ ...pin, manifestFields }), "bad.lock"), /manifestFields/);
+  }
 });

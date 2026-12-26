@@ -150,10 +150,12 @@ await writeFile(join(partial, "jr.yaml"), `name: partial
 description: partial
 version: 1.0.0
 defaultService: all
+defaultAction: extra
 plugins: {unused: {package: unused, optional: true}}
 resources: [./README.md]
 exports:
-  cli: {tool: ./tool.mjs}
+  custom: {actions: [extra], commands: [null, false]}
+  cli: {tool: {module: ./tool.mjs, extra: {commands: [nested]}}}
   actions: {answer: ./actions.mjs#answer, extra: ./actions.mjs#extra}
   services:
     one: {actions: [answer], triggers: [needed]}
@@ -168,6 +170,7 @@ await writeFile(join(partial, "actions.mjs"), 'export const answer = () => 42; e
 await writeFile(join(partial, "README.md"), "delivered");
 const partialBuild = await artifact({ directory: partial, out: partialOut, entries: { cli: ["tool"], actions: ["answer"] } });
 assert.equal(partialBuild.target, "build");
+assert.deepEqual(partialBuild.entries, { cli: ["tool"], actions: ["answer"], services: ["one"], triggers: ["needed"] });
 assert.deepEqual(partialBuild.resources, ["README.md"]);
 assert.equal(await readFile(join(partialBuild.path, "README.md"), "utf8"), "delivered");
 await publish({ file: join(partial, "jr.yaml"), args: [partialOut, partialFeed] });
@@ -176,6 +179,9 @@ for (const file of [join(partialFeed, "jr.yaml"), join(partialFeed, "1.0.0", "jr
   assert(object(doc) && object(doc.exports) && object(doc.exports.triggers));
   assert.deepEqual([...serviceEntries(doc, file)], [["one", { actions: ["answer"], triggers: ["needed"] }]]);
   assert.deepEqual(Object.keys(doc.exports.triggers), ["needed"]);
+  assert.deepEqual(doc.exports.custom, { actions: ["extra"], commands: [null, false] });
+  assert.deepEqual(doc.exports.cli, { tool: { module: "tool.mjs", extra: { commands: ["nested"] } } });
+  assert.equal(doc.defaultAction, undefined);
   assert.equal(doc.defaultService, undefined);
   assert(!object(doc.plugins) || !Object.hasOwn(doc.plugins, "unused"));
 }
@@ -314,11 +320,15 @@ exports:
   actions: {say: ./say.mjs}
   cli:
     a: {commands: {say: $say}}
-    b: {commands: {say: $say}}
+    b: {commands: {say: $say}, extra: {commands: [data]}}
 `);
 await writeFile(join(trees, "say.mjs"), 'export default () => "selected";\n');
 const treeOut = join(tmp.path, "tree-out");
 await artifact({ directory: trees, out: treeOut, entries: { cli: ["b"] } });
+const treeReport = await readDocument(join(treeOut, "build.json"));
+assert(object(treeReport) && object(treeReport.exports) && object(treeReport.exports.cli));
+assert.partialDeepStrictEqual(treeReport.exports.cli.b, { module: "b.mjs", extra: { commands: ["data"] } });
+assert(object(treeReport.exports.cli.b) && !Object.hasOwn(treeReport.exports.cli.b, "commands"));
 assert.equal(execFileSync(process.execPath, [join(treeOut, "b.mjs"), "say"], { encoding: "utf8" }).trim(), 'selected');
 const trimmedTree = await readDescription(join(treeOut, "b.mjs"), "b", ["say"]);
 assert(trimmedTree && trimmedTree.binding?.kind === "action");
@@ -332,11 +342,17 @@ assert.partialDeepStrictEqual(await readDescription(join(treeOut, "b.mjs"), "b",
 console.log("artifact-build selected defaults and bindings: ok");
 const packProject = join(tmp.path, "pack-project");
 await mkdir(packProject);
-await writeFile(join(packProject, "package.json"), JSON.stringify({ name: "fixture-builder", version: "1.0.0", type: "module", files: ["jr.yaml", "actions.mjs"] }));
-await writeFile(join(packProject, "jr.yaml"), 'name: fixture-builder\nversion: 1.0.0\nexports: {actions: {one: ./actions.mjs#one, two: ./actions.mjs#two}}\n');
+await writeFile(join(packProject, "package.json"), JSON.stringify({ name: "fixture-builder", version: "1.0.0", type: "module", files: ["jr.yaml", "actions.mjs", "run.ts"] }));
+await writeFile(join(packProject, "jr.yaml"), `name: fixture-builder
+version: 1.0.0
+exports:
+  cli: {run: {module: ./run.ts, extra: ./run.ts}, tree: {commands: {go: $one}, extra: ./run.ts}}
+  actions: {one: ./actions.mjs#one, two: ./actions.mjs#two}
+`);
+await writeFile(join(packProject, "run.ts"), 'console.log("ok");');
 await writeFile(join(packProject, "actions.mjs"), 'export const one = () => 1; export const two = () => 2;\n');
 const archive = join(tmp.path, "fixture.tgz");
-const packed = await artifact({ target: "pack", directory: packProject, out: archive, entries: { actions: ["one"] } });
+const packed = await artifact({ target: "pack", directory: packProject, out: archive, entries: { actions: ["one"], cli: ["run", "tree"] } });
 assert.equal(packed.target, "pack");
 assert.equal(packed.path, archive);
 assert.deepEqual(packed.entries.actions, ["one"]);
@@ -346,4 +362,9 @@ execFileSync("tar", ["-xzf", archive, "-C", unpack]);
 const packedManifest = await readDocument(join(unpack, "package", "jr.yaml"));
 assert(object(packedManifest) && object(packedManifest.exports) && object(packedManifest.exports.actions));
 assert.deepEqual(Object.keys(packedManifest.exports.actions), ["one"]);
+const packedCli = packedManifest.exports.cli;
+assert(object(packedCli) && object(packedCli.run) && typeof packedCli.run.module === "string");
+assert.match(packedCli.run.module, /\.mjs$/);
+assert.equal(packedCli.run.extra, "./run.ts");
+assert.deepEqual(packedCli.tree, { commands: { go: "$one" }, extra: "./run.ts" });
 console.log("artifact-build pack dispatch: ok");

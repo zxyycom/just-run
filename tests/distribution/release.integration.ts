@@ -35,6 +35,7 @@ await put("reg/inner/jr.yaml", inner);
 
 await put("app/jr.yaml", { plugins: { tools: source } });
 const input = { type: "string", minLength: 2 };
+const extra = { commands: [null, "abc", false, 0], raw: { $ref: "#/defs/not-jr" }, file: "./absent.yaml#/data" };
 await put("author/input.json", input);
 await writeFile(at("author/echo.mjs"), code);
 for (const n of [1, 2]) {
@@ -42,8 +43,9 @@ for (const n of [1, 2]) {
   const schema = n === 1 ? true : "./input.json";
   await put("author/jr.yaml", {
     name: "suite", description: "回显", version, runtime: "0.1.0",
-    plugins: { inner: "../reg/inner/jr.yaml", dev: { module: "./missing.yaml", dev: true } },
-    exports: { actions: { echo: { module: "./echo.mjs", schema, resultSchema: schema } } },
+    capabilities: extra, deployment: { local: true }, buildRuntime: {}, buildWorkers: {}, commands: { local: "./local.yaml" },
+    plugins: { inner: { module: "../reg/inner/jr.yaml", dev: false, config: extra }, dev: { module: "./missing.yaml", dev: true } },
+    exports: { custom: { echo: extra }, nullable: null, actions: { echo: { module: "./echo.mjs", schema, resultSchema: schema, extra } } },
   });
   jr("author", "build");
   jr("author", "publish", "dist", "../reg/suite");
@@ -60,6 +62,17 @@ assert.throws(() => jr("app", "run", "tools.echo", "x"), { status: 1, stderr: /t
 const saved = await lock();
 const valid: unknown = parse(await readFile(at(manifest), "utf8"));
 assert(object(valid) && valid.version === "2.0.0" && object(valid.versions));
+function checkRelease(doc: Record<string, unknown>, file: string) {
+  assert.deepEqual(doc.capabilities, extra);
+  assert(object(doc.exports));
+  assert.deepEqual(doc.exports.custom, { echo: extra });
+  assert.equal(doc.exports.nullable, null);
+  assert(object(doc.plugins) && object(doc.plugins.inner) && typeof doc.plugins.inner.module === "string");
+  assert.deepEqual(doc.plugins, { inner: { module: doc.plugins.inner.module, config: extra } });
+  assert.equal(resolve(dirname(file), doc.plugins.inner.module), at("reg/inner/jr.yaml"));
+  for (const key of ["deployment", "buildRuntime", "buildWorkers", "commands"]) assert(!Object.hasOwn(doc, key), key);
+}
+checkRelease(valid, at(manifest));
 const versions = valid.versions;
 assert.deepEqual(Object.keys(versions).sort(), ["1.0.0", "2.0.0"]);
 async function checkSnapshot(version: string, schema: unknown) {
@@ -73,8 +86,9 @@ async function checkSnapshot(version: string, schema: unknown) {
   const echo = snapshot.exports.actions.echo;
   assert(object(echo));
   assert.deepEqual(echo.schema, schema);
-  assert(object(snapshot.plugins) && typeof snapshot.plugins.inner === "string");
-  assert.equal(resolve(dirname(file), snapshot.plugins.inner), at("reg/inner/jr.yaml"));
+  assert.deepEqual(echo.extra, extra);
+  assert(!Object.hasOwn(snapshot, "versions"));
+  checkRelease(snapshot, file);
   assert(object(snapshot.artifacts) && object(snapshot.artifacts.default));
   const artifact = snapshot.artifacts.default["echo.mjs"];
   assert(object(artifact) && typeof artifact.url === "string" && !isAbsolute(artifact.url));

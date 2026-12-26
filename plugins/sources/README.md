@@ -27,6 +27,9 @@ JS
 
 **JR 发行依赖**按使用方的 `jr.lock` 核对来源、版本和本机缓存，缺件需另行[恢复依赖](../install/docs/dependencies.md#恢复已有依赖)。`selectDependency` 的第四个参数可[临时指定同源已下载的精确版本](../install/docs/releases.md#临时试用)，不改锁。结果中的 `pin.version` 是选中的版本。
 
+读取作者声明用返回的 `file`，不要把 `pin` 当作清单。`pin.source` 和 `pin.platform` 表示锁定来源和所选制品平台。
+作者的同名字段、自定义导出组和依赖绑定附加数据另存于可省略的 `pin.manifestFields`，还原时回到原位置，不得重复指定已校验的入口或依赖地址。
+
 **`package` 绑定**从声明方的直接包依赖找 `jr.yaml`，由 pnpm 选版，不能传第四个参数。
 
 列举依赖时可换用 `/resolve` 的 `findDependencySource`。已声明的可选包缺席时，它返回 `undefined`，点名用 `selectDependency` 则报错。断链时两者都报错。

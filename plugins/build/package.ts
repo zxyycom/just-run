@@ -45,13 +45,19 @@ async function tar(cwd: string, args: string[]) {
 }
 
 // 只回填发现层已确认的本地调用目标。帮助、示例和选项即使写着同一路径也保持原义。
-function rewriteCommands(value: Json, paths: Map<string, string>, table = true): Json {
+function rewriteCommands(value: Json, paths: Map<string, string>, site: "cli" | "commands" | "command" = "cli"): Json {
   if (typeof value === "string") return paths.get(normalize(value)) ?? value;
-  if (Array.isArray(value)) return value.map(part => rewriteCommands(part, paths, table));
+  if (Array.isArray(value)) return value.map(part => rewriteCommands(part, paths, site));
   if (object(value)) {
+    const inline = value.commands === undefined && value.call === undefined;
     for (const [key, child] of Object.entries(value)) {
-      if (table || key === "commands" || key === "call" || key === "module" || isInlineCommand(key)) {
-        value[key] = rewriteCommands(child, paths, key === "commands" || key === "$merge");
+      // 只有独立根命令可声明脚本。显式 commands 或 call 旁的普通数据不是内联子命令。
+      if (site === "cli" && !/\s/.test(key.trim()) && object(child) && typeof child.module === "string") {
+        child.module = paths.get(normalize(child.module)) ?? child.module;
+      } else if (site !== "command") {
+        value[key] = rewriteCommands(child, paths, key === "$merge" ? site : "command");
+      } else if (key === "commands" || key === "call" || inline && isInlineCommand(key)) {
+        value[key] = rewriteCommands(child, paths, key === "commands" ? "commands" : "command");
       }
     }
   }

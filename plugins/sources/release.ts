@@ -37,6 +37,7 @@ export interface Pin {
   artifacts: Record<string, Artifact>;
   documentation?: DeliveryDocumentation;
   plugins: Pins;
+  manifestFields?: Record<string, Json>;
 }
 
 const platform = process.platform + "-" + process.arch;
@@ -60,7 +61,9 @@ export function exactVersion(version: unknown): version is string {
   return typeof version === "string" && /^[0-9]/.test(version) && version.trim() === version && !!semver.valid(version);
 }
 
-function fields<T>(value: T, field: string) {
+function fields(value: Json, field: string): Record<string, Json>;
+function fields(value: unknown, field: string): Record<string, unknown>;
+function fields(value: unknown, field: string) {
   if (!object(value)) throw new Error(field + " 需要对象");
   return value;
 }
@@ -222,6 +225,56 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
   return pin;
 }
 
+// 发行清单中已映射的值不能在锁的附加声明里再定义一次。只处理这三层，不进入插件数据。
+function keepManifestFields(pin: Pin, doc: Record<string, Json>, refs?: Record<string, string>) {
+  function mapped(data: Record<string, Json>, at: string, keys: string[]) {
+    for (const key of keys) {
+      if (!Object.hasOwn(data, key)) continue;
+      if (!refs) throw new Error(at + "." + key + "：不能重复指定已映射的字段");
+      delete data[key];
+    }
+  }
+  const { exports, plugins, ...extra } = doc;
+  mapped(extra, "manifestFields", [
+    "name", "version", "runtime", "limits", "description", "example", "examples", "defaultAction", "defaultService",
+    "settings", "documentation", "artifacts", "versions", "resources", "commands", "buildRuntime", "buildWorkers",
+    "deployment", "defaultCli", "devPlugins", "defs", "$ref", "$merge",
+  ]);
+  if (exports !== undefined) {
+    const groups = { ...fields(exports, "manifestFields.exports") };
+    mapped(groups, "manifestFields.exports", ["actions", "cli", "services", "triggers", "$ref", "$merge"]);
+    if (Object.keys(groups).length) extra.exports = groups;
+  }
+  if (plugins !== undefined) {
+    const bindings: Record<string, Json> = Object.create(null);
+    for (const [alias, spec] of Object.entries(fields(plugins, "manifestFields.plugins"))) {
+      const at = "manifestFields.plugins." + alias;
+      if (refs) {
+        if (!Object.hasOwn(refs, alias) || !object(spec)) continue;
+      } else if (!Object.hasOwn(pin.plugins, alias)) throw new Error(at + "：没有对应的锁定依赖");
+      const binding = { ...fields(spec, at) };
+      mapped(binding, at, ["module", "dev", "native", "package", "optional", "source", "release", "project", "$ref", "$merge"]);
+      // 空对象仍标记原声明为对象，而不是地址简写。
+      bindings[alias] = binding;
+    }
+    if (Object.keys(bindings).length) extra.plugins = bindings;
+  }
+  if (Object.keys(extra).length) pin.manifestFields = extra;
+}
+
+// 缓存与离线副本仅依赖地址不同。先移除锁内身份，再还原同名用户数据。
+export function installedManifest(pin: Pin, sources: Record<string, string>) {
+  const { source, sourceName, manifest, artifacts, platform, plugins, manifestFields, ...definition } = pin;
+  if (!manifestFields) return { ...definition, plugins: sources };
+  const { exports: groups, plugins: bindings, ...data } = manifestFields;
+  const exports = { ...definition.exports, ...object(groups) ? groups : {} };
+  const dependencies = Object.fromEntries(Object.entries(sources).map(([alias, module]) => {
+    const spec = object(bindings) ? bindings[alias] : undefined;
+    return [alias, object(spec) ? { ...spec, module } : module];
+  }));
+  return { ...definition, ...data, exports, plugins: dependencies };
+}
+
 function readPin(raw: unknown): Pin {
   const data = fields(raw, "锁定项目");
   const source = text(data.source, "source");
@@ -229,6 +282,11 @@ function readPin(raw: unknown): Pin {
     throw new Error(source + "：锁定平台与 " + platform + " 不匹配，请使用当前平台的依赖锁");
   }
   const pin = pinData(data, source, readPins(data.plugins), data.platform, data.artifacts);
+  if (data.manifestFields !== undefined) {
+    const extra = fields(asJson(data.manifestFields, "manifestFields"), "manifestFields");
+    readDeliveryPortable(extra.deliveryPortable, "manifestFields");
+    keepManifestFields(pin, extra);
+  }
   if ("manifest" in data) pin.manifest = versionPath(data.manifest, source);
   if ("sourceName" in data) {
     pin.sourceName = registryName(data.sourceName, "sourceName");
@@ -335,7 +393,9 @@ export function releaseMetadata(raw: Json, file: string, source = file) {
     const chosen = Object.hasOwn(variants, platform) ? platform : "default";
     if (!Object.hasOwn(variants, chosen)) throw new Error("没有匹配平台 " + platform + " 或 default 的制品");
     const pin = pinData(doc, source, Object.create(null), chosen, variants[chosen]);
-    return { pin, refs: dependencies(doc, file), deliveryPortable };
+    const refs = dependencies(doc, file);
+    keepManifestFields(pin, doc, refs);
+    return { pin, refs, deliveryPortable };
   } catch (cause) {
     throw new Error(file + "：" + (cause instanceof Error ? cause.message : "发行描述无效"), { cause });
   }

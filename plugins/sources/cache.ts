@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
 import { digest } from "@just-run/contracts/json";
-import { exactVersion, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
+import { exactVersion, installedManifest, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
 import { address, sameLocation } from "@just-run/paths/location";
 import { isPackageRef, type DependencyRef } from "./references.ts";
 import { home, lockedLocation } from "./sources.ts";
@@ -116,7 +116,7 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
   if (install) checkRevision(await cachedVersion(identity(pin), pin.version), pin);
   const dir = directory(pin);
   const file = join(dir, "jr.yaml");
-  const { source, sourceName, manifest: path, artifacts, platform, plugins, ...manifest } = pin;
+  const { source, artifacts, plugins } = pin;
   const sources: Record<string, string> = Object.create(null);
   for (const [alias, child] of Object.entries(plugins)) {
     await materialize(child, mode, checks);
@@ -129,7 +129,7 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
     }
     if (install) await mode.validate(pin, dir);
     // 入口只含公开声明，内部依赖继续用所属项目的锁。最后写锁，供显式选版定位。
-    for (const [path, value] of [[file, { ...manifest, plugins: sources }], [join(dir, "jr.lock"), pin]] as const) {
+    for (const [path, value] of [[file, installedManifest(pin, sources)], [join(dir, "jr.lock"), pin]] as const) {
       const expected = JSON.stringify(value);
       if (await regularFile(path) && await readFile(path, "utf8") === expected) continue;
       if (!install) throw new Error(path + " 缺失或内容不符");

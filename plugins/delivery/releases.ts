@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { directory } from "@just-run/sources/cache";
 import { selectDependency } from "@just-run/sources/resolve";
-import { checkArtifactPaths, locked, type Pin } from "@just-run/sources/release";
+import { checkArtifactPaths, installedManifest, locked, type Pin } from "@just-run/sources/release";
 import { isPackageRef } from "@just-run/sources/references";
 import { manifestState } from "@just-run/install/state";
 import { readText } from "@just-run/paths/text";
@@ -14,7 +14,7 @@ import type { FullManifest } from "@just-run/declarations/manifest";
 
 // 沿用 JR 选版和只读制品校验。交付的是已锁定的实现，不携带发行源地址或整份作者缓存。
 async function snapshot(pin: Pin, dest: string) {
-  const { source, sourceName, manifest, artifacts, platform, plugins, ...definition } = pin;
+  const { artifacts, platform, plugins } = pin;
   const root = directory(pin);
   const children = Object.entries(plugins).map(([alias, pin]) => ({
     alias, pin, path: ".dependencies/" + hash("sha256", alias),
@@ -36,17 +36,14 @@ async function snapshot(pin: Pin, dest: string) {
   }
   for (const child of children) await snapshot(child.pin, join(dest, child.path));
   const resources = new Set(Object.keys(files));
-  for (const entries of [definition.exports.actions, definition.exports.cli]) {
+  for (const entries of [pin.exports.actions, pin.exports.cli]) {
     for (const entry of Object.values(entries ?? {})) {
       const ref = typeof entry === "string" ? entry : entry.module;
       resources.delete(ref.split("#")[0].replace(/^\.\//, ""));
     }
   }
-  const doc = {
-    ...definition,
-    plugins: Object.fromEntries(children.map(child => [child.alias, "./" + child.path + "/jr.yaml"])),
-    resources: [...resources],
-  };
+  const sources = Object.fromEntries(children.map(child => [child.alias, "./" + child.path + "/jr.yaml"]));
+  const doc = { ...installedManifest(pin, sources), resources: [...resources] };
   await writeFile(join(dest, "jr.yaml"), JSON.stringify(doc) + "\n", { flag: "wx" });
   await writeFile(join(dest, "release.json"), JSON.stringify({ name: pin.name, version: pin.version, platform, files }) + "\n", { flag: "wx" });
 }

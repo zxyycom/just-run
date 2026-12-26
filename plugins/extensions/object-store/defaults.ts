@@ -10,6 +10,10 @@ export type ObjectStoreContext = {
   cwd?: string; home?: string; jrHome?: string; env?: NodeJS.ProcessEnv; providers?: SettingsProviders;
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export async function selectObjectStore(profile?: string, context: ObjectStoreContext = {}) {
   const { cwd = process.cwd(), home = homedir(), env = process.env, jrHome = env.JR_HOME || undefined, providers } = context;
   if (!localAbsolute(home)) throw Error("对象存储需要本机绝对路径的用户目录");
@@ -36,7 +40,9 @@ export async function selectObjectStore(profile?: string, context: ObjectStoreCo
   if (!localAbsolute(root)) throw Error("对象存储 root 需要本机绝对路径");
   if (blobs !== undefined && !localAbsolute(blobs)) throw Error("对象存储 blobs 需要本机绝对路径");
   const files = { OBJECT_STORE_ROOT: root, OBJECT_STORE_BLOBS: blobs };
-  const reference = values.credentials as { from: string };
+  const reference = values.credentials;
+  if (!isRecord(reference) || typeof reference.from !== "string") throw Error("对象存储需要 credentials.from 凭据引用");
+  const { from } = reference;
   const read = createProviderReader({ home, env, providers });
   const credentials = async (signal: AbortSignal): Promise<Credentials> => {
     const check = () => {
@@ -44,12 +50,12 @@ export async function selectObjectStore(profile?: string, context: ObjectStoreCo
     };
     check();
     let result: unknown;
-    try { result = await read({ plugin: options.settings.id, profile, field: "credentials", from: reference.from }, signal); }
+    try { result = await read({ plugin: options.settings.id, profile, field: "credentials", from }, signal); }
     catch { check(); throw new StorageError("无法取得对象存储凭据，请核对受信绑定与授权"); }
     check();
     try {
-      if (!result || typeof result !== "object" || Array.isArray(result)) throw Error();
-      const { accessKeyId, secretAccessKey } = result as Record<string, unknown>;
+      if (!isRecord(result)) throw Error();
+      const { accessKeyId, secretAccessKey } = result;
       if (typeof accessKeyId !== "string" || !accessKeyId.trim()
         || typeof secretAccessKey !== "string" || !secretAccessKey.trim()) throw Error();
       return { accessKeyId, secretAccessKey };

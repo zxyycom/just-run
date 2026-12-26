@@ -13,13 +13,11 @@ import { benchmarks } from "../src/benchmarks.ts";
 import { models } from "../src/models.ts";
 import decide, { inspectMedia, type Observer } from "../src/action.ts";
 import { examples } from "../src/discovery.ts";
-import parseYaml from "../../../dsl/yaml.ts";
 import { commands } from "./cli.ts";
 import { callbackWorkspace, offline, recorded } from "./offline.ts";
 
 test("清单发现和 Node 调用使用同一份设置声明", async () => {
   const file = join(import.meta.dirname, "../jr.yaml");
-  assert.partialDeepStrictEqual(parseYaml(await readFile(file, "utf8")), { settings: "./settings.json#" });
   const manifest = await readAll(file);
   assert.ok(manifest.settings);
   assert.deepEqual(readSettingsDeclaration(manifest.settings), declaration);
@@ -99,11 +97,15 @@ test("型号详情分步读取两种快照时复用同一份 .jr 请求，不启
   assert.equal(await readFile(join(root, "calls"), "utf8"), "paths");
 });
 
-test("受信字段按用途执行：普通查看、拒绝和显式覆盖不调用，停记和显式统计跳过数据库", async t => {
+test("按阶段取值：无候选不查窗口，窗口不足不查评测或刷新，停记和显式统计跳过数据库", async t => {
   const { dir, root, writeValues, writeActions } = await callbackWorkspace(t);
   for (const name of Object.values(declaration.env)) delete process.env[name];
   const log = join(root, "calls.jsonl");
-  const calls = () => recorded<string>(log);
+  const expected: string[] = [];
+  async function expectCalls(...added: string[]) {
+    expected.push(...added);
+    assert.deepEqual(await recorded(log), expected);
+  }
   await writeFile(join(root, "choose.mjs"), `
     import { appendFile } from "node:fs/promises";
     export default async ({ field, value }) => {
@@ -116,6 +118,7 @@ test("受信字段按用途执行：普通查看、拒绝和显式覆盖不调�
     mediaRoot: dir,
     modelsSnapshot: join(import.meta.dirname, "../examples/model-snapshot.json"),
     aaSnapshot: join(import.meta.dirname, "../examples/benchmark.json"),
+    refresh: "unused",
     metricsDisabled: "1",
     metricsDb: join(dir, "unused.sqlite"),
   };
@@ -127,19 +130,30 @@ test("受信字段按用途执行：普通查看、拒绝和显式覆盖不调�
   await query("schema");
   await query("models", "--format", "vercel");
   assert.deepEqual((await query("models", "--question", "multiChoice", "--native", "--context", "1")).models, []);
-  assert.match((await invoke("models", "google/gemini-decision-2", "--format", "openrouter")).stderr, /筛选条件/);
+  const wrongFormat = await invoke("models", "google/gemini-decision-2", "--format", "openrouter", "--refresh");
+  assert.equal(wrongFormat.exitCode, 1);
+  assert.match(wrongFormat.stderr, /筛选条件/);
   await query(file);
   await query("check-media", join(import.meta.dirname, "../examples/single.yaml"));
   assert.match((await invoke("run", join(import.meta.dirname, "../examples/single.yaml"))).stderr, /配置 via/);
-  assert.deepEqual(await calls(), []);
+  await expectCalls();
+
+  const tooSmall = await invoke("models", "baseten/bison-1", "--context", "74", "--refresh");
+  assert.equal(tooSmall.exitCode, 1);
+  assert.match(tooSmall.stderr, /筛选条件/);
+  await expectCalls("modelsSnapshot");
+  await query("match", file);
+  await expectCalls("modelsSnapshot");
 
   await writeFile(join(dir, "item.png"), Buffer.from("89504e470d0a1a0a", "hex"));
   assert.equal((await query("check-media", file)).attachmentBytes, 8);
+  await expectCalls("mediaRoot");
   assert.partialDeepStrictEqual(await query("models", "--question", "multiChoice", "--context", "1"), {
     models: [{ model: "baseten/bison-1", formats: ["vercel", "openrouter"] }],
   });
+  await expectCalls("modelsSnapshot");
   await query("benchmarks");
-  assert.deepEqual(await calls(), ["mediaRoot", "modelsSnapshot", "aaSnapshot"]);
+  await expectCalls("aaSnapshot");
 
   const custom = t.mock.fn(async () => {});
   const send = async () => ({ answers: { arrived: { type: "boolean", probability: 1 } } });
@@ -150,10 +164,11 @@ test("受信字段按用途执行：普通查看、拒绝和显式覆盖不调�
   await run();
   await run(custom);
   assert.equal(custom.mock.callCount(), 0);
+  await expectCalls("metricsDisabled", "metricsDisabled");
   process.env.SYSTEM_ONE_METRICS_DISABLED = "0";
   await run(custom);
   assert.equal(custom.mock.callCount(), 1);
-  assert.deepEqual(await calls(), ["mediaRoot", "modelsSnapshot", "aaSnapshot", "metricsDisabled", "metricsDisabled"]);
+  await expectCalls();
   assert.deepEqual(await location(), { database: paths.metricsDb, table: "system_one_requests", enabled: true });
-  assert.equal((await calls()).at(-1), "metricsDb");
+  await expectCalls("metricsDb");
 });

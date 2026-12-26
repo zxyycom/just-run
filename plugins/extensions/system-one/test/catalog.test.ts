@@ -202,10 +202,15 @@ test("即使窗口已排除全部路线，匹配也要区分空结果和无效�
   const result = await match({ ...request, questions: { done: { boolean: "已签收？" } } });
   assert.deepEqual(result.matches, []);
   assert.match(result.reason ?? "", /filter.context/);
+  // 无效题目须先于读取快照失败。
+  process.env.SYSTEM_ONE_MODELS_SNAPSHOT = "relative.json";
   const check = (question: object) => match({ ...request, questions: { q: question } });
   await assert.rejects(check({ score: "受损程度", range: [10, 0] }), /q.*递增/);
   await assert.rejects(check({ estimate: "总额", range: [1, 1] }), /q.*递增/);
   await assert.rejects(check({ locate: "签收", ranges: { start: [0, 1] } }), /q.*唯一目标/);
+  await assert.rejects(match({
+    ...request, input: [{ file: "clip.mp4" }], questions: { q: { locate: "签收" } },
+  }), /q.*ranges/);
 });
 
 test("显式粒度仅匹配候选定位，同份文字中两种粒度的题数与转换互不影响", async t => {

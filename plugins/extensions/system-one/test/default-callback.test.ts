@@ -77,6 +77,28 @@ test("内联取值只选择绑定名：校验通过后才选通道，刷新不�
   assert.deepEqual(await recorded(log), ["refresh", "via", "send"]);
 });
 
+test("取值动作失败时指出所选字段，不回显动作异常，不回退到低层发送绑定", async t => {
+  const { root, writeValues, writeProviders, writeActions } = await callbackWorkspace(t);
+  const global = join(root, "settings/@just-run/system-one");
+  await mkdir(global, { recursive: true });
+  await writeFile(join(global, "settings.yaml"), "via: fallback\n");
+  await writeValues({ via: { $choose: {} } });
+  await writeProviders({ fallback: provider("send", "via") });
+  await writeActions({ choose: "./backend.mjs#choose", send: "./backend.mjs#send" });
+  await writeFile(join(root, "backend.mjs"), `
+    import { appendFile } from "node:fs/promises";
+    const record = name => appendFile(new URL("./calls.jsonl", import.meta.url), JSON.stringify(name) + "\\n");
+    export async function choose() { await record("choose"); throw Error("private-selector-error"); }
+    export async function send() { await record("send"); return { answers: ${JSON.stringify(answers)} }; }
+  `);
+  const { invoke } = await commands(manifest, "system-one");
+  const result = await invoke("run", join(import.meta.dirname, "../examples/single.yaml"));
+  assert.equal(result.exitCode, 1);
+  assert.doesNotMatch(result.stderr, /private-selector-error/);
+  assert.match(result.stderr, /via/);
+  assert.deepEqual(await recorded(join(root, "calls.jsonl")), ["choose"]);
+});
+
 test("受信默认通道可替换，刷新独立，查询和显式 JR 通道不执行默认动作", async t => {
   const { dir, root, systemOne, writeValues, writeProviders, writeActions } = await callbackWorkspace(t);
   const log = join(dir, "calls.jsonl");

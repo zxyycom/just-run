@@ -36,17 +36,6 @@ function modality(mime: string) {
   return mime === "application/pdf" ? "pdf" : mime.split("/")[0];
 }
 
-type Locate = Extract<Request["questions"][string], { locate: string }>;
-
-function locateTarget(id: string, question: Locate, inputs: string[]) {
-  const timed = inputs.find(input => input === "audio" || input === "video");
-  if ("ranges" in question && !timed) throw new Error(id + "：时间定位需要唯一目标，请提供音频或视频");
-  if (!question.media && timed && !("ranges" in question)) {
-    throw new Error(id + "：音视频定位请提供候选秒区间 ranges");
-  }
-  return question.media ?? timed ?? inputs[0] ?? "text";
-}
-
 function selectRoute({ model, format, strict }: PlanningRequest, media: string[]) {
   const profile = catalog.get(model);
   const gateway = format === "vercel" ? "Vercel" : "OpenRouter";
@@ -80,7 +69,7 @@ function validateQuestion(
     throw new Error(id + "：未验证的型号未确认支持原生多选，仅允许单选");
   }
   if (!("locate" in question)) return;
-  const target = locateTarget(id, question, inputs);
+  const target = question.media ?? inputs.find(input => input === "audio" || input === "video") ?? inputs[0] ?? "text";
   if (!supports(group, target, "locate")) {
     throw new RouteMismatch(id + "：" + route + " 不支持 " + target + " 定位，请用 models --input " + target + " --question locate 筛选");
   }

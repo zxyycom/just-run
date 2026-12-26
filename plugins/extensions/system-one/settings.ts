@@ -14,7 +14,10 @@ export function systemOneSettings() {
   return {
     async read<T extends Field>(...fields: T[]) {
       settings ??= createSettings(declaration);
-      const { values } = await settings.resolve(fields);
+      const { values } = await settings.resolve(fields).catch(() => {
+        // 全局取值动作的异常可能包含私有配置，不能直接交给命令或动作调用方。
+        throw new Error("System One：无法读取设置 " + fields.join("、") + "，请检查受信设置、环境变量和全局取值动作");
+      });
       return values as Partial<Record<T, string>>;
     },
   };

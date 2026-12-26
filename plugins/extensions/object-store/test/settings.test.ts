@@ -25,20 +25,28 @@ test("静态限额优先；动作生成的限额不能与用户层凭据拼成�
       return 5;
     }
   `);
-  const data = {
+  const target = {
     account: "a".repeat(32), bucket: "fixture", prefix: "files", scope: "one",
-    index: join(home, "index.sqlite"), credentials: { from: "demo" },
+    index: join(home, "index.sqlite"),
   };
+  const data = { ...target, credentials: { from: "demo" } };
   const select = () => selectObjectStore(undefined, { home, cwd: home, jrHome, env: {} });
   const file = join(base, "settings.yaml");
+  const calls = () => readFile(join(jrHome, "calls"), "utf8");
   await writeFile(file, JSON.stringify({ ...data, maxFiles: 7 }));
   assert.equal((await select()).target.policy.maxFiles, 7);
+  await assert.rejects(calls(), { code: "ENOENT" });
   await writeFile(file, JSON.stringify(data));
   await assert.rejects(select(), /同一受信设置层/);
-  assert.equal(await readFile(join(jrHome, "calls"), "utf8"), "limit");
+  assert.equal(await calls(), "limit");
   await writeFile(file, JSON.stringify({ ...data, maxFiles: { $count: {} } }));
   await assert.rejects(select(), /同一受信设置层/);
-  await writeFile(file, JSON.stringify({ ...data, maxFiles: 7, credentials: { $count: {} } }));
+  assert.equal(await calls(), "limitcount");
+
+  // 缺少必填引用时，限额计算不能启动；凭据字段本身也不能按内联动作解释。
+  await writeFile(file, JSON.stringify(target));
   await assert.rejects(select(), /JR Settings/);
-  assert.equal(await readFile(join(jrHome, "calls"), "utf8"), "limitcount");
+  await writeFile(file, JSON.stringify({ ...target, maxFiles: 7, credentials: { $count: {} } }));
+  await assert.rejects(select(), /JR Settings/);
+  assert.equal(await calls(), "limitcount");
 });

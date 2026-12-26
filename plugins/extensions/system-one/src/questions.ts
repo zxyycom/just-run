@@ -302,6 +302,9 @@ function prepareSelection(id: string, question: Extract<Basic, Selection>, input
     const { instructions, criteria, target } = intervals(id, question, media);
     return (plan: Compilation) => choose(plan, id, question, instructions, criteria, target);
   }
+  if (!question.media && media.some(type => type.startsWith("audio/") || type.startsWith("video/"))) {
+    throw new Error(id + "：音视频定位请提供候选秒区间 ranges");
+  }
   return (plan: Compilation) => plan.nativeSpans
     ? compileNative(plan, id, question, input)
     : compileLocation(plan, id, question);

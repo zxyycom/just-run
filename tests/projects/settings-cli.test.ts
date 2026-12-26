@@ -7,6 +7,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createSettings } from "../../plugins/settings/index.ts";
+import { object } from "../../plugins/contracts/model.ts";
+import { validator } from "../../plugins/schema/schema.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { commandTree } from "../../plugins/declarations/discovery.ts";
 import { runStructuredCommand } from "../../plugins/local/command.ts";
@@ -156,13 +158,22 @@ test("仅动作插件可管理共用值与专属覆盖，参数错误不回显",
     exports: { actions: { run: "./unused.mjs" } },
   });
   const project = ["--in", "provider"];
-  const json = async (...args: string[]) => JSON.parse(await run(0, ...project, ...args));
+  async function json(...args: string[]) {
+    const result: unknown = JSON.parse(await run(0, ...project, ...args));
+    assert(object(result));
+    return result;
+  }
   const shared = file("user/.config/jr/settings/.shared.yaml");
   assert.deepEqual(await json("init", "--shared", "--scope", "user"),
     { file: shared, schemaFile: file("user/.config/jr/settings/.shared.schema.json") });
-  const { properties } = await json("schema", "--shared");
-  assert.deepEqual(Object.keys(properties), ["python"]);
-  assert.deepEqual(properties.python.anyOf.map((schema: { type: string }) => schema.type), ["string", "object"]);
+  const schema = await json("schema", "--shared");
+  assert(object(schema.properties));
+  assert.deepEqual(Object.keys(schema.properties), ["python"]);
+  const valid = validator(schema, "共用设置", { warnings: false });
+  assert(valid);
+  assert(valid({ python: "/opt/python" }));
+  assert(valid({ python: { $find: {} } }));
+  assert(!valid({ python: { $find: {}, extra: 1 } }));
   assert.deepEqual(await json("check", "--shared", "--scope", "user"), { ok: true, scope: "user", file: shared });
   assert.deepEqual(JSON.parse(cli(0, ["set", "--shared", "python", "/opt/python", "--scope", "user", ...project])), { file: shared });
   assert.deepEqual(await json("check", "--shared"), { ok: true });

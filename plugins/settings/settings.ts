@@ -5,7 +5,7 @@ import { isMap, isNode, isScalar, parseDocument } from "yaml";
 import { object, type Json } from "@just-run/contracts";
 import { isDeviceName } from "@just-run/paths";
 import parseYaml from "@just-run/dsl/yaml";
-import { compileSettings, layerSource, sharedDeclaration, scopes, type Scope, type Values } from "./contract.ts";
+import { compileSettings, layerSource, sharedDeclaration, scopes, type Layer, type Scope, type Values } from "./contract.ts";
 import { initialize, read, save } from "./files.ts";
 
 export type SettingsContext = {
@@ -20,7 +20,7 @@ export type SettingsDefaults = Record<string, () => unknown>;
 // 分层只关心候选来源和覆盖关系。表达式语法、发现额外文件和实际取值由入口选择。
 type ValueSource = {
   file: string; provides: string[]; load: "first" | "each";
-  read(root: string, validate: (output: Values) => void): Promise<Values>;
+  prepare(root: string, validate: (output: Values) => void): () => Promise<Values>;
 };
 
 type ValueSources = {
@@ -175,18 +175,60 @@ type Options = { shared?: boolean; sources?: ValueSources; defaults?: never } | 
   shared?: never; sources?: never; defaults?: SettingsDefaults;
 };
 
+type Request = ValueSource & { scope: Scope; common: boolean; consumes: string[]; inline?: string };
+
+function filterFields(values: Values, permits: (name: string) => boolean) {
+  return Object.fromEntries(Object.entries(values).filter(([name]) => permits(name)));
+}
+
+function needed(wanted: Set<string>, values: Values, requests: Request[] = []) {
+  // 非对象整体替换；内联字段必定给出完整值或失败，因此同层文件请求和低层都不再补它。
+  for (const [name, value] of Object.entries(values)) if (!object(value)) wanted.delete(name);
+  return requests.flatMap(item => {
+    const consumes = item.consumes.filter(name => wanted.has(name));
+    if (item.inline !== undefined) wanted.delete(item.inline);
+    return consumes.length ? [{ ...item, consumes }] : [];
+  });
+}
+
+async function resolveRequests(
+  root: string, contract: ReturnType<typeof compileSettings>, stack: Layer[], pending: Map<string, Request[]>,
+) {
+  if (!fixedRoot(root)) throw Error("JR_HOME：动态设置需要绝对的全局项目根");
+  function prepare(item: Request) {
+    const { scope, common, file, consumes } = item;
+    const read = item.prepare(root, output => {
+      const values = common ? filterFields(output, name => contract.isShared(name) && contract.permits(name, scope)) : output;
+      contract.validate(scope, values, file);
+    });
+    return { file, consumes, read };
+  }
+  // 在等待高层之前固定各候选的版本。迟到的旧读取不能重新登记低层的旧版本。
+  const groups = Array.from(pending, ([source, items]) => ({ source, items: items.map(prepare) }));
+  const dynamic = new Map<string, Layer[]>();
+  const covered = new Set<string>();
+  for (const { source, items } of groups) {
+    // 同层已按字段去重。低层只在高层没有给出完整替换值时才执行。
+    const loaded = await Promise.all(items.filter(item => item.consumes.some(name => !covered.has(name))).map(async item => {
+      const raw = await item.read();
+      const consumes = new Set(item.consumes);
+      return { source: item.file, values: filterFields(raw, name => consumes.has(name) && !covered.has(name)) };
+    }));
+    for (const { values } of loaded) {
+      for (const [name, value] of Object.entries(values)) if (!object(value)) covered.add(name);
+    }
+    dynamic.set(source, loaded);
+  }
+  return stack.flatMap(layer => [...(dynamic.get(layer.source) ?? []), layer]);
+}
+
 export function settings(declaration: unknown, context: SettingsContext, { shared = false, sources, defaults }: Options) {
   const contract = compileSettings(declaration);
   const { id } = contract;
   const { profile, env = process.env } = context;
   const { home, root, location } = paths(id, context, contract.requiresAbsoluteRoot);
 
-  function project(values: Values, permits: (name: string) => boolean) {
-    return Object.fromEntries(Object.entries(values).filter(([name]) => permits(name)));
-  }
-
   type Input = string | string[] | Values;
-  type Request = ValueSource & { scope: Scope; common: boolean; consumes: string[]; inline?: string };
   const fields = new Set(contract.fields);
   const getters = Object.entries(defaults ?? {});
   for (const [name, get] of getters) {
@@ -245,7 +287,7 @@ export function settings(declaration: unknown, context: SettingsContext, { share
       throw Error(file + "：未找到指定的 profile，请先 init");
     }
     function check(input: Values) {
-      const managed = shared ? project(input, checking ? contract.isShared : permits) : input;
+      const managed = shared ? filterFields(input, checking ? contract.isShared : permits) : input;
       const layer = split(file, scope, shared, managed, checking);
       if (!shared && profile !== undefined && original === undefined && !layer.requests.length) {
         throw Error(file + "：未找到指定的 profile，请先 init");
@@ -263,16 +305,6 @@ export function settings(declaration: unknown, context: SettingsContext, { share
     if ([...chosen].some(name => !fields.has(name))) throw Error("settings：选择了未知字段");
     if (chosen.size !== selected.length) throw Error("settings：字段选择重复");
     return { selected: chosen, explicit };
-  }
-
-  function needed(wanted: Set<string>, values: Values, requests: Request[] = []) {
-    // 非对象整体替换；内联字段必定给出完整值或失败，因此同层文件请求和低层都不再补它。
-    for (const [name, value] of Object.entries(values)) if (!object(value)) wanted.delete(name);
-    return requests.flatMap(item => {
-      const consumes = item.consumes.filter(name => wanted.has(name));
-      if (item.inline !== undefined) wanted.delete(item.inline);
-      return consumes.length ? [{ ...item, consumes }] : [];
-    });
   }
 
   function plan(input?: Input, explicitArg?: Values) {
@@ -335,36 +367,14 @@ export function settings(declaration: unknown, context: SettingsContext, { share
     return contract.finish(stack, selected);
   }
 
-  function readRequest(item: Request) {
-    return item.read(root, output => {
-      contract.validate(item.scope, item.common
-        ? project(output, name => contract.isShared(name) && contract.permits(name, item.scope)) : output, item.file);
-    });
-  }
-
   async function resolve(input?: Input, explicit?: Values) {
     const { stack, selected, pending, missing } = plan(input, explicit);
     if (missing.length) {
       const entries = await Promise.all(missing.map(async ([name, get]) => [name, await get()]));
       stack.unshift({ source: "default", values: contract.defaultValues(Object.fromEntries(entries)) });
     }
-    if (!pending.size) return contract.finish(stack, selected);
-    if (!fixedRoot(root)) throw Error("JR_HOME：动态设置需要绝对的全局项目根");
-    const dynamic = new Map<string, typeof stack>();
-    const covered = new Set<string>();
-    for (const [source, items] of pending) {
-      // 同层已按字段去重。低层只在高层没有给出完整替换值时才执行。
-      const loaded = await Promise.all(items.filter(item => item.consumes.some(name => !covered.has(name))).map(async item => {
-        const raw = await readRequest(item);
-        const consumes = new Set(item.consumes);
-        return { source: item.file, values: project(raw, name => consumes.has(name) && !covered.has(name)) };
-      }));
-      for (const { values } of loaded) {
-        for (const [name, value] of Object.entries(values)) if (!object(value)) covered.add(name);
-      }
-      dynamic.set(source, loaded);
-    }
-    return contract.finish(stack.flatMap(layer => [...(dynamic.get(layer.source) ?? []), layer]), selected);
+    const layers = pending.size ? await resolveRequests(root, contract, stack, pending) : stack;
+    return contract.finish(layers, selected);
   }
 
   return {
@@ -405,7 +415,7 @@ export function settings(declaration: unknown, context: SettingsContext, { share
       const after = parseLayer(file, next);
       if (shared) {
         // 当前未发现的插件字段、或当前层不归此声明管理的字段，可以留在草稿中，但不能增删改值。
-        const protectedFields = (values: Values) => project(values, name => !permits(name));
+        const protectedFields = (values: Values) => filterFields(values, name => !permits(name));
         if (!isDeepStrictEqual(protectedFields(parseLayer(file, text)), protectedFields(after))) {
           throw Error(file + "：不能增删改当前声明在此层不管理的字段");
         }

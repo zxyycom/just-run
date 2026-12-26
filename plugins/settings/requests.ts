@@ -8,15 +8,15 @@ import { read, yamlFiles } from "./files.ts";
 type SettingRequest = { file: string; provides: string[]; load: "first" | "each"; request: Values; field?: string };
 export type RunSettingsRequest = (request: SettingRequest["request"], jrHome: string) => Promise<Json>;
 
-export function requestReader() {
+function requestVersions() {
   const versions = new Map<string, { item: SettingRequest; values?: Values }>();
-  return async (item: SettingRequest, produce: () => Promise<Values>) => {
+  return (item: SettingRequest) => {
     const { file, load, field } = item;
     // 同一设置文件中的各内联字段独立变化、独立复用。
     const key = field === undefined ? file : file + "\0" + field;
     if (load === "each") {
       versions.delete(key);
-      return produce();
+      return;
     }
 
     let version = versions.get(key);
@@ -25,12 +25,7 @@ export function requestReader() {
       version = { item };
       versions.set(key, version);
     }
-    if (version.values !== undefined) return version.values;
-    // 同版本并发各自计算并返回，仅复用该版本最先成功的值。
-    // 文件改写后，旧计算只能写入已脱离映射的旧版本。
-    const values = await produce();
-    version.values ??= values;
-    return values;
+    return version;
   };
 }
 
@@ -53,13 +48,15 @@ function checkEnvelope(request: Record<string, Json>) {
 }
 
 export function settingsRequests(run: RunSettingsRequest) {
-  const load = requestReader();
+  const versionFor = requestVersions();
   function source(item: SettingRequest) {
     const { file, provides, field } = item;
     return {
       file, provides, load: item.load,
-      read(root: string, validate: (output: Values) => void) {
-        return load(item, async () => {
+      prepare(root: string, validate: (output: Values) => void) {
+        const version = versionFor(item);
+        return async () => {
+          if (version?.values) return version.values;
           const result = await run(item.request, root);
           const output = field === undefined ? result : { [field]: result };
           const declared = new Set(provides);
@@ -67,8 +64,10 @@ export function settingsRequests(run: RunSettingsRequest) {
             throw Error(file + "：请求结果必须是只含 provides 字段的对象");
           }
           validate(output);
+          // 同版本并发各自返回；只有最先成功的结果供后续读取复用。
+          if (version) version.values ??= output;
           return output;
-        });
+        };
       },
     };
   }

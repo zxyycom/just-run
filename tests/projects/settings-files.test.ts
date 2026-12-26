@@ -79,6 +79,7 @@ test("组合约束能排除对象才按需取值，可能接受对象的分支�
       mixed: { anyOf: [{ type: "integer" }, { type: "object" }] },
       unknown: { oneOf: [{ type: "string" }, { minimum: 1 }] },
       disabled: { allOf: [false] },
+      blocked: { allOf: [{ type: "integer" }, { anyOf: [false, false] }] },
     },
   } };
   const settings = createSettings(declaration, context);
@@ -87,6 +88,8 @@ test("组合约束能排除对象才按需取值，可能接受对象的分支�
   const valid = validator(settings.schema("user"), "user", { warnings: false })!;
   assert(valid({ ...expressions, ...data }));
   assert(!valid({ disabled: expressions.quality }));
+  assert(!valid({ blocked: expressions.quality }));
+  await assert.rejects(settings.set("user", "blocked", '{"$pick":85}'), /blocked/);
   assert(!valid({ quality: 101 }));
   const directory = validator(settings.schema("directory"), "directory", { warnings: false })!;
   for (const [name, value] of Object.entries(expressions)) assert(!directory({ [name]: value }));
@@ -98,6 +101,19 @@ test("组合约束能排除对象才按需取值，可能接受对象的分支�
   assert.deepEqual((await settings.resolve()).values, { quality: 85, format: "png", scale: 2, ...data });
   await settings.set("user", "quality", '{"$pick":101}');
   await assert.rejects(settings.resolve("quality"), /quality.*maximum/);
+});
+
+test("组合声明按字段类型解释 set 和环境文本，不把数字形状的字符串改成数字", async t => {
+  const { home, path } = await projectWorkspace(t);
+  const settings = createSettings({ id: "image", fields: {
+    code: { allOf: [{ type: "string" }, { minLength: 2 }] },
+    option: { anyOf: [{ enum: ["false", "0"] }, { const: null }] },
+    size: { allOf: [{ type: "integer" }, { type: "number" }] },
+  }, env: { option: "OPTION" } }, { home, cwd: path, env: { OPTION: "false" } });
+  await settings.set("user", "code", "42");
+  await settings.set("user", "size", "42");
+  assert.deepEqual(settings.resolveSync().values, { code: "42", option: "false", size: 42 });
+  assert.deepEqual(settings.inspect().requests, []);
 });
 
 test("目录、环境、显式输入、凭据和越权字段不能启动动作；相对根不能提供动态值", async t => {

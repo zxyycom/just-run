@@ -63,6 +63,8 @@ test("调用方 Schema、非 JSON 实参与全局项目配置错误可区分", a
   const invalid = bindSettingsCallback(selection, { ...context, resultSchema: { type: marker } });
   await assert.rejects(invalid.call(1), safe("caller-schema"));
   await assert.rejects(callback.call(1), safe("configuration"));
+  const external = bindSettingsCallback(selection, context, async () => ({ ok: true, value: NaN }));
+  await assert.rejects(external.call(1), safe("target-result"));
 });
 
 test("环境中的 JR_HOME 为空时回调使用用户目录下的全局项目", async t => {

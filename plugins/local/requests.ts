@@ -110,6 +110,13 @@ function childCalls(name: string, binding: LoadedBinding, input: Json) {
   return calls.values();
 }
 
+function requireLocal(owner: ActionSource, name: string) {
+  const routes = owner.doc.deployment;
+  if (routes === undefined) return;
+  if (!object(routes)) throw new Error(owner.file + " deployment：需要按动作名绑定的对象");
+  if (Object.hasOwn(routes, name)) throw new Error(owner.file + "：仅支持本地动作：" + name);
+}
+
 function actionLoader(
   definition: ActionSource, version?: string,
   scope = newScope(), { trail, prepared }: { trail?: Trail; prepared?: Map<string, LoadedBinding> } = {},
@@ -120,11 +127,7 @@ function actionLoader(
     const ready = prepared?.get(name);
     if (ready) return ready;
     return once(bindings, name, async () => {
-      if (scope.localOnly && definition.doc.deployment !== undefined) {
-        const routes = definition.doc.deployment;
-        if (!object(routes)) throw new Error(definition.file + " deployment：需要按动作名绑定的对象");
-        if (Object.hasOwn(routes, name)) throw new Error(definition.file + "：仅支持本地动作：" + name);
-      }
+      if (scope.localOnly) requireLocal(definition, name);
       const services = scope.services;
       const target = services?.owner === definition ? services.route(name) : undefined;
       const opened = await openScope(definition, trail?.parents ?? [], walk, scope, version);
@@ -133,6 +136,10 @@ function actionLoader(
         if (!selected) throw new Error(definition.file + " deployment." + name + "：找不到项目动作");
         if ("unavailable" in selected) throw selected.error;
         return services.bind(target, selected.settings, selected.at);
+      }
+      // 依赖别名（含默认动作）只在消费方有效，提供方按实际导出名声明部署。
+      if (scope.localOnly && selected && !("unavailable" in selected) && selected.opened.definition !== definition) {
+        requireLocal(selected.opened.definition, selected.name);
       }
       if (selected) return bindSelected(selected, scope, trail?.requests);
     });

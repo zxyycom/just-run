@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { asJson, digest } from "@just-run/contracts/json";
 import { child, isStringArray, object, pointerParts, text, type Json } from "@just-run/contracts";
 import { isDeviceName } from "@just-run/paths";
-import { allowsObject, settingsSchema } from "./schema.ts";
+import { settingsSchema } from "./schema.ts";
 
 const trusted = ["global", "user"] as const;
 export const scopes = Object.freeze([...trusted, "directory"] as const);
@@ -10,7 +10,7 @@ const allSources = [...scopes, "env", "explicit"];
 export type Scope = typeof scopes[number];
 export type Values = Record<string, Json>;
 type Origins = Record<string, string>;
-type Layer = { source: string; values: Values };
+export type Layer = { source: string; values: Values };
 
 // 标识直接构成文件路径，作用域之外不能再分层。
 function settingsId(raw: unknown) {
@@ -103,15 +103,13 @@ export function compileSettings(declaration: unknown) {
     throw new Error("settings：未知声明项");
   }
   const id = settingsId(settings.id);
-  const { layer, secrets, shared, projected, check, complete, coupled, required } = settingsSchema(settings);
+  const { layer, secrets, shared, projected, check, complete, coupled, required, types } = settingsSchema(settings);
   const { properties } = layer;
   const fields = Object.entries(properties);
   const { allowed, variables } = policies(settings, properties, secrets);
   const defaults: Values = {};
-  const nonObjects = new Set<string>();
   for (const [name, rule] of fields) {
     if (object(rule) && rule.default !== undefined) defaults[name] = rule.default;
-    if (object(rule) && !allowsObject(rule)) nonObjects.add(name);
   }
   check(defaults, "default");
 
@@ -126,13 +124,11 @@ export function compileSettings(declaration: unknown) {
   }
 
   function decode(field: string, text: string): unknown {
-    if (!Object.hasOwn(properties, field)) throw new Error("settings：未知字段");
-    const rule = properties[field];
+    const kinds = types.get(field);
+    if (!kinds) throw new Error("settings：未知字段");
     if (typeof text !== "string") throw new Error(child("settings", field) + "：需要文本输入");
-    const type = object(rule) ? rule.type : undefined;
-    if (type === "string" || object(rule) && isStringArray(rule.enum)) return text;
-    if (isStringArray(type) && type.includes("string") && type.every(t => t === "string" || t === "null")) {
-      return type.includes("null") && text.trim() === "null" ? null : text;
+    if (kinds.includes("string") && kinds.every(type => type === "string" || type === "null")) {
+      return kinds.includes("null") && text.trim() === "null" ? null : text;
     }
     try {
       return JSON.parse(text);
@@ -240,7 +236,10 @@ export function compileSettings(declaration: unknown) {
   return { id, fields: fields.map(([name]) => name), coupled,
     isSecret: (name: string) => secrets.has(name),
     permits: (name: string, scope: Scope) => allowed(name, scope) === true,
-    excludesObject: (name: string) => nonObjects.has(name),
+    excludesObject(name: string) {
+      const kinds = types.get(name);
+      return !!kinds?.length && !kinds.includes("object");
+    },
     validate,
     isShared: (name: string) => shared.has(name), fileSchema, hasFields, requiresAbsoluteRoot,
     checkScope, checkLayer, update, defaultValues, parseValue, prepare, checkRequired, finish, resolve,

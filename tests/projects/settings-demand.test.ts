@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { object } from "../../plugins/contracts/model.ts";
 import { createSettings } from "../../plugins/settings/index.ts";
 import { createSettings as createLayers } from "../../plugins/settings/layers.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -173,10 +174,6 @@ test("共用和专属来源保持静态优先级；跨字段条件按需保守�
 
 test("高层动态标量短路低层，缺键向下查找，部分对象继续合并", async t => {
   const lab = await projectWorkspace(t);
-  await lab.put("global/jr.yaml", "plugins: {policy: ./policy.yaml}\n");
-  await lab.put("global/policy.yaml", "exports: {actions: {value: ./value.mjs, fail: ./fail.mjs}}\n");
-  await lab.put("global/value.mjs", "export default value => value;\n");
-  await lab.put("global/fail.mjs", "export default () => { throw Error('covered request ran'); };\n");
   const global = "global/settings/image";
   const user = "home/.config/jr/settings";
   await lab.put(global + "/settings.jr/quality.yaml", "provides: [quality]\nrun: {$policy.fail: {}}\n");
@@ -185,9 +182,16 @@ test("高层动态标量短路低层，缺键向下查找，部分对象继续�
   const higher = await lab.put(user + "/image/settings.jr/result.yaml",
     "provides: [quality, format, obj]\nrun: {$policy.value: {quality: 85, obj: {a: 3}}}\n");
   await lab.put(user + "/.shared.jr/format.yaml", "provides: [format]\nrun: {$policy.fail: {}}\n");
+  const calls: string[] = [];
   const settings = createSettings({ ...declaration, shared: ["format"] },
-    { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} });
+    { home: lab.home, jrHome: lab.file("global"), cwd: lab.path, env: {} }, async ({ run }) => {
+      assert(object(run));
+      const [action] = Object.keys(run);
+      calls.push(action);
+      return run[action];
+    });
   const { values, sources } = await settings.resolve(["quality", "format", "obj"]);
+  assert.deepEqual(calls, ["$policy.value", "$policy.value", "$policy.value"]);
   assert.deepEqual(values, { quality: 85, format: "png", obj: { a: 3, b: 4 } });
   assert.equal(sources.quality, higher);
   assert.equal(sources["/obj/a"], higher);
@@ -254,7 +258,8 @@ test("普通函数可补必填值；缺少其他必填项时不调用，跨字�
   const defaults = { quality: () => ++calls };
   const settings = createLayers({ id: "image", schema }, context, defaults);
   const coupled = createLayers({ id: "image", schema: {
-    properties: schema.properties, allOf: [{ required: ["format"] }],
+    properties: schema.properties, allOf: [{ $ref: "#/$defs/selection" }],
+    $defs: { selection: { allOf: [{ required: ["format"] }] } },
   } }, context, defaults);
   await assert.rejects(settings.resolve(), /format.*required/);
   await assert.rejects(coupled.resolve("quality"), /format.*required/);

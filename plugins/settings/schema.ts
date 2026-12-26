@@ -30,22 +30,46 @@ function expand(fields: Fields, secrets: Set<string>, shared: Set<string>): Fiel
   }));
 }
 
-function allowsObjectType(rule: Fields) {
-  if (rule.const !== undefined && !object(rule.const)) return false;
-  if (Array.isArray(rule.enum) && !rule.enum.some(object)) return false;
-  return rule.type === undefined || rule.type === "object" || Array.isArray(rule.type) && rule.type.includes("object");
+const kinds = ["object", "array", "number", "boolean", "string", "null"] as const;
+type Kind = typeof kinds[number];
+
+function kind(value: Json) {
+  return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
 }
 
-// 只在已展开本地引用的投影上递归。交集有一支排除对象即可，联合则须每一支都排除。
-export function allowsObject(rule: Json): boolean {
-  if (!object(rule)) return rule === true;
-  if (!allowsObjectType(rule)) return false;
-  // false 禁止任何值，不能单凭这个分支获得取值权限。
-  if (Array.isArray(rule.allOf) && rule.allOf.some(branch => object(branch) && !allowsObject(branch))) return false;
-  for (const choices of [rule.anyOf, rule.oneOf]) {
-    if (Array.isArray(choices) && choices.some(object) && !choices.some(allowsObject)) return false;
+function declaredKinds(rule: Fields) {
+  let possible: readonly Kind[] = kinds;
+  if (rule.type !== undefined) {
+    const types = Array.isArray(rule.type) ? rule.type : [rule.type];
+    possible = possible.filter(type => types.includes(type) || type === "number" && types.includes("integer"));
   }
-  return true;
+  if (rule.const !== undefined) {
+    const type = kind(rule.const);
+    possible = possible.filter(item => item === type);
+  }
+  if (Array.isArray(rule.enum)) {
+    const types = new Set<string>();
+    for (const value of rule.enum) types.add(kind(value));
+    possible = possible.filter(type => types.has(type));
+  }
+  return possible;
+}
+
+// 只推断文本解析和内联消歧需要的 JSON 种类。引用已经展开，条件和具体值仍交给完整校验。
+function fieldKinds(rule: Json): readonly Kind[] {
+  if (!object(rule)) return rule === false ? [] : kinds;
+  let possible = declaredKinds(rule);
+  if (Array.isArray(rule.allOf)) for (const branch of rule.allOf) {
+    const types = fieldKinds(branch);
+    possible = possible.filter(type => types.includes(type));
+  }
+  for (const choices of [rule.anyOf, rule.oneOf]) {
+    if (!Array.isArray(choices)) continue;
+    const types = new Set<Kind>();
+    for (const branch of choices) for (const type of fieldKinds(branch)) types.add(type);
+    possible = possible.filter(type => types.has(type));
+  }
+  return possible;
 }
 
 // 对象补齐后条件可能反转；非对象则不能靠别层补齐，仍按原条件判断。
@@ -59,7 +83,8 @@ function relaxObject(rule: Fields, original: Fields, full: (branch: Json) => Jso
   const all = Array.isArray(rule.allOf) ? rule.allOf : [];
   if (Object.keys(scalar).length && rule.type !== "object") all.push({ anyOf: [{ type: "object" }, scalar] });
   // 只有部分对象可能靠补齐字段消除歧义。非对象用原分支，避免嵌套 oneOf 反复复制放宽后的投影。
-  if (Array.isArray(original.oneOf) && Array.isArray(rule.oneOf) && rule.oneOf.filter(allowsObject).length > 1) {
+  if (Array.isArray(original.oneOf) && Array.isArray(rule.oneOf)
+    && rule.oneOf.filter(branch => fieldKinds(branch).includes("object")).length > 1) {
     const partial = { anyOf: rule.oneOf };
     all.push(rule.type === "object" ? partial : {
       if: { type: "object" }, then: partial, else: { oneOf: original.oneOf.map(full) },
@@ -69,17 +94,17 @@ function relaxObject(rule: Fields, original: Fields, full: (branch: Json) => Jso
   if (all.length) rule.allOf = all;
 }
 
+function localReference(root: Fields, ref: Json) {
+  try {
+    return jsonPointer(root, ref, "settings.schema").value;
+  } catch {
+    throw new Error("settings.schema：本地 $ref 无效");
+  }
+}
+
 // 只展开文件实际可用的字段，不把未授权字段或整份定义表带进编辑器副本。
 function fileProperties(root: Fields, properties: Fields, secrets: Set<string>, partial = true) {
   let remaining = 100_000;
-  function localReference(ref: Json) {
-    try {
-      return jsonPointer(root, ref, "settings.schema").value;
-    } catch {
-      throw new Error("settings.schema：本地 $ref 无效");
-    }
-  }
-
   function project(rule: Json, partial: boolean, depth: number, secret?: string): Json {
     if (!object(rule)) return rule;
     if (--remaining < 0 || depth > 100) throw new Error("settings.schema：不支持递归或过大的引用展开");
@@ -92,12 +117,12 @@ function fileProperties(root: Fields, properties: Fields, secrets: Set<string>, 
         throw new Error("settings.schema：字段只支持指向本地定义的独立 $ref");
       }
       const { $ref, ...annotations } = rule;
-      const target = project(localReference($ref), partial, depth + 1, secret);
+      const target = project(localReference(root, $ref), partial, depth + 1, secret);
       return object(target) ? { ...target, ...annotations } : target;
     }
 
     // 组合分支仍在检查同一个值。只放宽可合并对象的完整性，数组子项和凭据引用必须一次给全。
-    const mergeable = partial && allowsObjectType(rule);
+    const mergeable = partial && declaredKinds(rule).includes("object");
     const result = { ...rule };
     delete result.$defs;
     delete result.definitions;
@@ -149,7 +174,7 @@ function fileProperties(root: Fields, properties: Fields, secrets: Set<string>, 
         if (!covered && rule.additionalProperties !== undefined) project(rule.additionalProperties, false, 0, name);
       }
     }
-    if (rule.$ref !== undefined) roots.add(localReference(rule.$ref));
+    if (rule.$ref !== undefined) roots.add(localReference(root, rule.$ref));
     for (const key of ["if", "then", "else", "not"]) {
       if (rule[key] !== undefined) roots.add(rule[key]);
     }
@@ -169,6 +194,19 @@ function fileProperties(root: Fields, properties: Fields, secrets: Set<string>, 
     fields[name] = project(field, partial && !secret, 0, secret ? name : undefined);
   }
   return fields;
+}
+
+// 只跟随仍然无条件约束根对象的分支，不进入子字段或猜测条件、联合的选择。
+function requiredFields(root: Fields) {
+  const required = new Set<string>();
+  const rules = new Set<Json>([root]);
+  for (const rule of rules) {
+    if (!object(rule)) continue;
+    if (isStringArray(rule.required)) for (const name of rule.required) required.add(name);
+    if (rule.$ref !== undefined) rules.add(localReference(root, rule.$ref));
+    if (Array.isArray(rule.allOf)) for (const branch of rule.allOf) rules.add(branch);
+  }
+  return required;
 }
 
 export function settingsSchema(settings: Fields) {
@@ -200,15 +238,8 @@ export function settingsSchema(settings: Fields) {
   const fieldsToProject = root.properties;
   const coupled = ["if", "then", "else", "not", "allOf", "anyOf", "oneOf", "dependencies", "minProperties", "maxProperties",
     "enum", "const"].some(key => root[key] !== undefined);
-  // 不猜测条件和联合会选中哪一支；根和 allOf 上的 required 无论如何都要满足。
-  const required = new Set<string>();
-  function collectRequired(rule: Json) {
-    if (!object(rule)) return;
-    if (isStringArray(rule.required)) for (const name of rule.required) required.add(name);
-    if (Array.isArray(rule.allOf)) rule.allOf.forEach(collectRequired);
-  }
-  collectRequired(root);
-  return { layer, secrets, shared, coupled, required,
+  const types = new Map(Object.entries(properties).map(([name, rule]) => [name, fieldKinds(rule)]));
+  return { layer, secrets, shared, coupled, required: requiredFields(full), types,
     projected: () => fileProperties(full, Object.fromEntries([...shared].map(name => [name, fieldsToProject[name]])), new Set(), false),
     check: compile(layer), complete: compile(full, layer) };
 }

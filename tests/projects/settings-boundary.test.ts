@@ -135,6 +135,7 @@ test("全局入口只在实际需要时装配；取值和已授权回调都只�
   const callback = bindSettingsCallback(selection, context);
   assert.deepEqual(loaded, []);
   assert.equal((await settings.resolve("quality")).values.quality, 78);
+  assert(loaded.length > 0, "首次动作取值应能观察到执行依赖加载");
   await settings.unset("user", "quality");
   assert.deepEqual(await settings.resolve(), { values: { quality: 85 }, sources: { quality: request } });
   assert.equal(await callback.call(21), 42);
@@ -173,4 +174,30 @@ test("取值和授权回调都不能把组合内部的部署动作当成本地�
     assert.equal((await settings.resolve("quality")).values.quality, 42);
     assert.equal(await callback.call(null), 42);
   }
+});
+
+test("依赖的具名动作和默认动作都须检查提供方声明的部署", async t => {
+  const { createSettings, bindSettingsCallback } = await import("../../plugins/settings/index.ts");
+  const { file, home, path, put } = await projectWorkspace(t);
+  const context = { home, cwd: path, jrHome: file("global"), env: {} };
+  await put("global/jr.yaml", { plugins: { lib: "../provider/jr.yaml" } });
+  const provider = { defaultAction: "pick", exports: { actions: { pick: "./pick.mjs" } } };
+  const loaded = file("loaded");
+  await put("provider/pick.mjs", `import { writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(loaded)}, "");
+    export default () => 42;`);
+  await put("provider/jr.yaml", { ...provider, deployment: { pick: { action: "remote" } } });
+  await put("home/.config/jr/settings/fixture/settings.yaml", "quality: {$lib.pick: null}");
+  await put("home/.config/jr/settings/.providers.yaml", { providers: { route: {
+    use: "action", with: { action: "lib" }, allow: [{ plugin: "fixture", profile: "default", field: "via" }],
+  } } });
+  const settings = createSettings({ id: "fixture", fields: { quality: 80 } }, context);
+  const callback = bindSettingsCallback({ plugin: "fixture", field: "via", from: "route" }, context);
+  await assert.rejects(settings.resolve(), /仅支持本地动作.*pick/);
+  await assert.rejects(callback.call(null), { code: "configuration" });
+  assert(!existsSync(loaded));
+  await put("provider/jr.yaml", provider);
+  assert.equal((await settings.resolve()).values.quality, 42);
+  assert.equal(await callback.call(null), 42);
+  assert(existsSync(loaded));
 });

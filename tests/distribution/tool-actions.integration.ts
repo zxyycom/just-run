@@ -123,8 +123,14 @@ assert.partialDeepStrictEqual(self, { name: "declarations", version: installedMa
   documentation: { status: "available", entry: join(dirname(declarations), "README.md") } });
 assert(object(self) && object(self.documentation) && typeof self.documentation.entry === "string");
 await access(self.documentation.entry);
-assert.deepEqual(await action("query.documentation", { files: [declarations, join(author, "jr.yaml")] }),
-  [self.documentation, { status: "unavailable" }]);
+const providers = [
+  declarations, builderFile, managerFile, join(installRoot, "plugins/just-run/service/jr.yaml"),
+  join(installRoot, "plugins/events/jr.yaml"), join(installRoot, "plugins/time/jr.yaml"),
+];
+assert.deepEqual(await action("query.documentation", { files: [...providers, join(author, "jr.yaml")] }), [
+  ...providers.map(file => ({ status: "available", entry: join(dirname(file), "README.md") })),
+  { status: "unavailable" },
+]);
 assert.partialDeepStrictEqual(await action("query.entry", { file: declarations, name: "describe" }),
   { name: "describe", kind: "action", readOnly: true });
 const info = await action("manage.show", { in: tool, from: "make", name: "build", kind: "action" });

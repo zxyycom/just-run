@@ -16,7 +16,7 @@
 | 临时版本 | [`node tests/distribution/artifact-version.integration.ts`](../../tests/distribution/artifact-version.integration.ts) 核对临时版本及插件包的精确依赖，需 pnpm 11.9.0 和 tar |
 | 本地发行 | [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) 核对试版发行源、作者请求分派与失败边界，需 pnpm 11.9.0 和 tar |
 | JR 发行候选 | 按[本机复验候选](releasing.md#本机复验候选)生成并[验收附件](../../tests/distribution/release-assets.integration.ts)，核对从 ZIP 和离线包安装、模拟受管升级和失败后保留旧版 |
-| 离线交付应用 | 按[目录安装专项](../testing/projects.md#从安装到查询)准备 pnpm 缓存，用同一份完整构建验证两处安装、现场覆盖和升级 |
+| 离线交付应用 | 按[目录安装专项](../testing/entrypoints.md#从安装到查询)准备 pnpm 缓存，用同一份完整构建验证两处安装、现场覆盖和升级 |
 
 ## 独立构建 Just Run
 
@@ -32,8 +32,8 @@ bun run build ./jr-out
 bun run just-run publish ./jr-out ./jr-feed
 ```
 
-- 核对第一步返回的 `path` 与 `directory` 都指向输出目录，`entries.cli` 的两个命令[共用一个文件](../../plugins/build/standalone.md#示例jr-如何共用一个文件)。第二步返回发行源的 `name`、`version` 和 `manifest`。
-- 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独[运行 JR](../installation/start.md#运行-jr)并读取内嵌 Skill。Windows 示例见[验证两个命令链接](#验证两个命令链接)。
+- 核对第一步返回的 `path` 与 `directory` 都指向输出目录，`entries.cli` 的两个命令[共用一个文件](../../plugins/build/docs/standalone.md#示例jr-如何共用一个文件)。第二步返回发行源的 `name`、`version` 和 `manifest`。
+- 只需独立命令时，第一步生成的 `just-run.min.mjs` 可单独[运行 JR](../composition/tools.md#运行-jr)并读取内嵌 Skill。Windows 示例见[验证两个命令链接](#验证两个命令链接)。
 - 需要完整发行版时，保留整个输出目录。用 `node tests/distribution/bootstrap.integration.ts ./jr-out` 对构建目录验收首装。
 - [可选项目](../../plugins/README.md#可选项目)按各自说明接入。供应用嵌入的 [Node 库](../testing/runtime.md#打包和消费-node-库)单独打包。
 
@@ -91,7 +91,7 @@ try {
 
 先看 `Get-Command` 的两个路径是否都来自临时 `JR_HOME` 下的 `bin`。后两条命令应分别输出 `11` 和笔记项目的入口列表。
 
-创建链接时还没修改会话 PATH，`inPath: false` 并不表示创建失败。这只验证当前会话，不能证明[持久 PATH 与新终端继承](../../plugins/install/commands.md#选择路径配置)。
+创建链接时还没修改会话 PATH，`inPath: false` 并不表示创建失败。这只验证当前会话，不能证明[持久 PATH 与新终端继承](../../plugins/install/docs/commands.md#选择路径配置)。
 
 只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。
 要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。

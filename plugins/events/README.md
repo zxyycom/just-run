@@ -1,19 +1,19 @@
 # 投递观测值和事件
 
-只在当前进程投递，用 [`createEventStream`](#在进程内监听)。要让服务在上报后执行任务，用下方的客户端动作投递，由[服务端规则](../service/hosting/events.md)决定何时提交新请求。
+只在当前进程投递，用 [`createEventStream`](#在进程内监听)。要让服务在上报后执行任务，用下方的客户端动作投递，由[服务端规则](../service/docs/operations/events.md)决定何时提交新请求。
 
 ## 向已有服务上报
 
 按[随版路径](../README.md#组合随版工具动作)将 `plugins/events/jr.yaml` 绑定为 `events`。运行 `global-jr show observe --from events --kind action --in .` 核对上报字段，查询本身不会上报。
 
-动作只连接已有服务，沿用 [Service 的连接和令牌参数](../service/hosting/batch-actions.md#客户端动作的输入和回执)。从源码调用这些动作时，Events 还需能导入 `@just-run/service/client`。
+动作只连接已有服务，沿用 [Service 的连接和令牌参数](../service/docs/requests/actions.md#客户端动作的输入和回执)。从源码调用这些动作时，Events 还需能导入 `@just-run/service/client`。
 
 - **上报方**：用 `observe` 发送数值，无数值时用 `emit`（对应终端的 `event`）。只上报获准的 `source` 和 `object`，按类型、来源和对象递增 `sequence`。
-- **管理员**：用 `subscribe` 注册[持久订阅](../service/hosting/events.md#订阅和上报)，用 `unsubscribe` 按名称取消。两者返回的 `id` 是订阅名，不是批次提交号。
+- **管理员**：用 `subscribe` 注册[持久订阅](../service/docs/operations/events.md#订阅和上报)，用 `unsubscribe` 按名称取消。两者返回的 `id` 是订阅名，不是批次提交号。
 
 ### 用只读动作采样上报
 
-沿用[监测项目](../service/attachments.md#接入监测项目试跑余额提醒)的工作目录。确认管理员已启用 `watch` 并[授权上报 `balance/demo`](../service/instances.md#为监测项目授权上报)。从完整发行版复制整个 [`plugins/events/`](jr.yaml)，保留相对路径。在 `monitor/` 旁的 `jr.yaml` 中配置：
+沿用[监测项目](../service/docs/operations/attachments.md#接入监测项目试跑余额提醒)的工作目录。确认管理员已启用 `watch` 并[授权上报 `balance/demo`](../service/docs/operations/instances.md#为监测项目授权上报)。从完整发行版复制整个 [`plugins/events/`](jr.yaml)，保留相对路径。在 `monitor/` 旁的 `jr.yaml` 中配置：
 
 ```yaml
 plugins:
@@ -36,7 +36,7 @@ run:
 
 在工作目录用 `global-jr preview report.yaml` 核对输入，确认后执行 `global-jr run report.yaml`。
 
-`accepted: true` 只表示服务处理了上报。由管理员[核对阈值复位和下一次提醒](../service/hosting/events.md#从请求上报)。
+`accepted: true` 只表示服务处理了上报。由管理员[核对阈值复位和下一次提醒](../service/docs/operations/events.md#从请求上报)。
 
 ## 在进程内监听
 

@@ -5,12 +5,7 @@
 ## 调用本地函数
 
 准备 Node.js 24.18+ 和 ESM 项目（`package.json` 含 `"type": "module"`）。完整 JR 安装目录带示例，库仍需另装。
-
-向提供方取得独立的 `@just-run/runtime` 包，放到项目根目录。按实际文件名安装，例如：
-
-```sh
-pnpm add ./just-run-runtime-0.1.0.tgz
-```
+将提供方交付的独立包放到项目根目录，按实际文件名安装，例如 `pnpm add ./just-run-runtime-0.1.0.tgz`。
 
 将下例保存为项目根目录的 `count.mjs`，运行 `node count.mjs`，应输出 `5`。
 
@@ -26,11 +21,11 @@ try {
 
 只调用本地函数时，可从 `@just-run/runtime/local` 导入。这个入口只接受 `createRuntime({ plugins })`，支持[输入和结果校验](examples/count.ts)、回调与取消。
 
-根入口等同于 `@just-run/runtime/runtime`，还提供资源调度和[本地事件与计时](#本地事件和计时)。要让一个动作调用另一个动作并限制用量，见[用代码装配回调和额度](assembly.md#纯代码装配与释放)。
+根入口等同于 `@just-run/runtime/runtime`，还提供资源调度和[本地事件与计时](#本地事件和计时)。要让一个动作调用另一个动作并限制用量，见[用代码装配回调和额度](docs/assembly.md#纯代码装配与释放)。
 
 ### 试跑随包示例
 
-从本页同级的 `examples/` 或 `node_modules/@just-run/runtime/examples/` 复制所选文件到项目根目录再运行。Node 不直接执行 `node_modules` 中的 TS 文件；类型检查用 NodeNext。
+从本页同级的 `examples/` 或 `node_modules/@just-run/runtime/examples/` 复制文件到项目根目录再运行。TS 示例不要直接在 `node_modules` 中运行；类型检查用 NodeNext。
 
 | 要验证什么 | 独立示例 | 预期输出 |
 | --- | --- | --- |
@@ -41,78 +36,84 @@ try {
 
 ## 选择执行环境
 
-三个环境都接受 `await jr.call(name, input, { signal })`，第三个参数可省略。动作名不带 `$`，输入和结果都是 JSON 值。业务函数可接收包根导出的 `Runtime` 类型。
+三种环境都用 `await jr.call(name, input, { signal })` 取业务值，第三个参数可省略。动作名不带 `$`，输入和结果都是 JSON 值。业务函数可接收包根导出的 `Runtime` 类型。
 
-已有函数用 [`createRuntime`](#调用本地函数)。若要改用清单中的动作或连接服务，保留上面 `count.mjs` 的 `try … finally`，只替换前两行。两种环境的 `count` 都要能接收字符串。
+| 手里有什么 | 如何创建 `jr` | 用哪个动作名 |
+| --- | --- | --- |
+| 应用内的函数 | [`createRuntime({ plugins })`](#调用本地函数) | `plugins` 中的键 |
+| 项目清单 | [`await openActions("./jr.yaml")`](#按声明调用动作) | 项目中的名字，如 `count` 或依赖的 `lib.count` |
+| 已开放动作的服务 | [`await connectService(target)`](#连接服务) | 服务端的动作名 |
+
+要改用清单或服务，在 [`count.mjs`](#调用本地函数) 中保留 `try … finally`，按下例替换前两行。这里假定 `count` 接收字符串；若实际动作接收对象，调用也要相应改为 `jr.call("count", { text: "hello" })`。
 
 ### 按声明调用动作
 
-在 `count.mjs` 同级放两个文件：
+在 `count.mjs` 同级准备两个文件，再替换 `count.mjs` 的前两行：
 
 - `jr.yaml`：`exports: {actions: {count: ./text.mjs}}`
 - `text.mjs`：`export default text => text.length;`
-
-将 `count.mjs` 的前两行改成：
 
 ```js
 import { openActions } from "@just-run/runtime/actions";
 const jr = await openActions("./jr.yaml");
 ```
 
-再次运行 `node count.mjs`，仍输出 `5`。换用已有项目时，先确认来源可信、恢复依赖并核对动作声明。例如 JR 笔记项目的 `count` 接收 `{text: "hello"}`，要相应修改 `jr.call` 的第二个参数。
+在应用根目录运行 `node count.mjs`，仍输出 `5`。换用已有项目时，先确认来源可信、恢复依赖并核对动作声明。`openActions` 要求显式指定来源：
 
-`openActions` 沿用项目依赖和锁，按需加载动作和槽位。要指定依赖版本，传第二个参数 `{ version: "lib@1.0.0" }`（`lib` 是依赖别名）。
+- **文件**：传清单路径。相对路径以进程工作目录为准，清单中的模块路径相对清单。
+- **目录**：把两个文件复制到 `tools/`，改用 `openActions({ in: "./tools" })`，等同于 `openActions("./tools/jr.yaml")`。不向上查找，结果仍是 `5`。
+- **全局**：`openActions({ global: true })` 选 `JR_HOME/jr.yaml`。`JR_HOME` 默认为 `~/.jr`。
 
-切版时新建环境并试调所需动作，再关闭旧环境。已装配的函数和已加载的绑定不会随源文件热更；Node 按模块 URL 缓存代码，换实现用新路径或新进程。
+缺少清单、动作或锁定制品时直接报错，不改查其他环境。要临时改用同一来源已下载的发行版，传第二个参数 `{ version: "lib@1.0.0" }`。`lib` 是直接依赖的别名，选版不修改项目的 `jr.lock`。
 
-**从项目外调用**：沿用上面的字符串计数示例。把 `jr.yaml` 和 `text.mjs` 复制到应用根目录下的 `tools/`，将 `count.mjs` 中打开清单的一行换成：
+### 重复调用会复用什么
 
-```js
-const jr = await openActions({ in: "./tools" }); // 等同于 openActions("./tools/jr.yaml")
-```
+连续调用同一项目时，只用 `openActions` 打开一次环境，最后再 `await jr.close()`。打开时读取根清单，首次用到动作时才沿依赖别名查找并绑定。
 
-在应用根目录运行 `node count.mjs`，结果仍为 `5`。相对路径以进程工作目录为准。
-
-字符串指定清单文件；`{ in: dir }` 选该目录的 `jr.yaml`，`{ global: true }` 选 `JR_HOME/jr.yaml`，分别对应 `run --in` 和 `run --global`。缺少清单、动作或锁定制品时直接报错。
+- **绑定**：并发首次调用同名动作只加载一次。后续调用复用绑定和已编译的契约，仍逐次检查输入、槽位、回调实参和权限。托管动作按实例复用连接。
+- **结果**：上例没有查重函数 `key`。即使连续两次调用 `jr.call("count", "hello")`，本地函数也会执行两次。要共享在途调用或成功结果，见[按键复用](docs/assembly.md#管理共享状态)。
+- **重试和换版**：入口模块首次加载失败，修复后可在同一环境重试。换项目、改清单或更新锁时，重新打开环境并试调所需动作，再关闭旧环境。Node 按模块 URL 缓存成功导入的代码；替换实现要换模块路径或用新进程。
 
 ### 在清单中指定服务
 
-本地动作使用项目的 `limits`。先核对实例授权和动作契约，再在清单增加顶层 `deployment: {count: {action: sharedCount}}`。
+本地动作的 `uses` 受项目 `limits` 约束。要交给服务执行和计量，先确认[本机实例](#连接服务) `default` 已开放接收字符串的 `stringLength`。
 
-原来的 `jr.call("count", "hello")` 会把字符串交给本机 `default` 实例开放的 `sharedCount`，由服务执行和计量。需要其他实例时，在 `action` 旁写 `instance: "studio"`。
+在清单顶层加 `deployment: {count: {action: stringLength}}`，重新打开环境。原来的 `jr.call("count", "hello")` 只读本地声明，调用服务上的 `stringLength`。
 
-部署项的 `version` 核对项目解析出的动作版本，服务端修订由部署方管理。要强制托管，在动作声明上加 `hosted: true`，缺绑定即报错。只传 JSON 值；需要本地槽位调用或回调的组合应整体部署。
+- 要换实例，在 `action` 旁写 `instance: studio`。部署项的 `version` 核对项目解析出的动作版本，服务端修订由部署方管理。
+- 实例或动作不可用时不回退到本地。要在缺绑定时也报错，把 `exports.actions.count` 改成 `{module: ./text.mjs, hosted: true}`。
+- 跨进程只传 JSON 值。需要本地槽位调用或回调的组合应整体部署。
 
-**接续托管调用**：只有已绑定的项目动作才支持指定 `id` 或 `submit`。
+只有显式绑定到服务的项目动作才支持指定 `id` 或调用 `submit`。先保存实例配置名和唯一提交号 `id`，再选一种：
+用 `await jr.call("count", "hello", { id })` 等业务值，或用 `await jr.submit("count", "hello", { id })` 取回执。
 
-1. 保存实际实例名和唯一提交号 `id`。
-2. 用 `await jr.call("count", "hello", { id })` 等业务值，或用 `await jr.submit("count", "hello", { id })` 取回执，二选一。
-
-同一次 `openActions` 按实例复用连接。中断后按下例用原实例名新建服务客户端，用该客户端的 `await jr.query(id)` [查原单](#中断与关闭)。`openActions` 返回的对象没有 `query` 方法。
+`openActions` 返回的对象没有 `query` 方法。等待中断后，用原实例名[连接服务](#连接服务)，在服务客户端上调用 `await jr.query(id)` [查原单](#中断与关闭)，不要再次提交。
 
 ### 连接服务
 
-已知服务上的动作名时，可绕过项目清单直接连接。要试跑 `count.mjs`，先确认服务已开放接收字符串的 `count`，再替换前两行。本机已授权的具名实例可按配置启动；显式地址只连接已有服务。按授权选择一种：
+已知服务端动作名时可以直接连接。试跑 `count.mjs` 前，确认服务开放了接收字符串的 `count`，再选一种方式替换前两行。
+
+**按实例名**：`default` 读取本机 `JR_HOME/instances/default/service.yaml`，需要本机管理密钥。若获准按需启动，`JR_HOME` 还须已启用 JR 发行版。
 
 ```js
 import { connectService } from "@just-run/runtime/service";
 const jr = await connectService({ instance: "default" });
 ```
 
-只按地址连接已有服务时，可直接用 `/remote`。它不接受实例名，也不需要实例启动模块、服务端或调度内核：
+**按地址**：只连接已有服务。`/remote` 不接受实例名，不需要安装实例启动模块、服务端或调度内核：
 
 ```js
 import { connectService } from "@just-run/runtime/remote";
 const jr = await connectService({ connect: "127.0.0.1:7310", tokenEnv: "JR_USER" });
 ```
 
-`instance: "default"` 指向本机 `JR_HOME/instances/default/service.yaml`，需要本机管理密钥。显式地址只选受信目标；非回环地址须用 HTTPS，所有 HTTPS 连接都要用 `tokenEnv` 指定令牌变量名。服务方法按值提交，不授权读取本地文件。
+只连接受信目标，上例从环境变量 `JR_USER` 读取令牌。非回环地址须用 HTTPS，所有 HTTPS 连接都要用 `tokenEnv` 指定令牌变量名。服务方法按值提交，不授权读取本地文件。
 
 连接成功后，`jr.target` 是配置名或服务地址，`jr.instance` 是服务进程身份。客户端每次操作都核对进程身份；旧版 v1 服务没有实例头时，在同一连接核对探活正文。
 
 ## 限制嵌套深度
 
-Runtime 按当前异步调用链计层，允许有终止条件的递归。根动作是第 1 层，最多 64 层。同级调用无论顺序执行还是并发执行，都从父层继续计数。切换同一 JavaScript 环境中的 Runtime 实例或打包副本会延续计数；跨进程调用重新计数。
+Runtime 按异步调用链计层，允许有终止条件的递归。根动作是第 1 层，最多 64 层。同级调用不论串行还是并发都从父层计数。同一 JS 环境内切换实例或打包副本仍延续计数；跨进程重新计数。
 
 直接调用普通函数时，可以从包根入口导入 `createDepthGuard`，给自己的递归设置独立上限。把保护器建在递归函数外面：
 
@@ -126,7 +127,7 @@ function sum(tree) {
 console.log(sum({ left: 2, right: 3 })); // 5
 ```
 
-`createDepthGuard(maxDepth = 64)` 接受正安全整数。每个保护器只统计经过它的嵌套调用，不修改 Runtime 的上限。`guard(work)` 原样返回同步结果或 Promise；超限时在执行 `work` 前同步抛出 `RangeError`。
+`createDepthGuard(maxDepth = 64)` 接受正安全整数。各保护器独立计层，不改 Runtime 上限。`guard(work)` 原样返回结果或 Promise；超限时在执行前同步抛出 `RangeError`。
 
 ## 中断与关闭
 
@@ -134,7 +135,7 @@ console.log(sum({ left: 2, right: 3 })); // 5
 
 例如保存接续信息后抛普通异常或取消未获确认，需按 `unconfirmed` 查上游。错误可能含业务数据，对外报告前先脱敏。
 
-**服务调用**：`call` 和 `submit` 都会提交，选一个即可。省略 `id` 时自动生成。需要跨进程接续时，发送前保存 `jr.target`、`jr.instance` 和自选的唯一提交号 `id`。
+**服务客户端**：`connectService` 返回的客户端用 `call` 或 `submit` 提交，二选一。省略 `id` 时自动生成。需要跨进程接续时，发送前保存 `jr.target`、`jr.instance` 和自选的唯一提交号 `id`。
 
 | 目的 | 服务方法 |
 | --- | --- |
@@ -142,11 +143,11 @@ console.log(sum({ left: 2, right: 3 })); // 5
 | 先取回执 | `await jr.submit(name, input, {id})`，记录回执的 `id` 和 `status` |
 | 查一次原单 | `await jr.query(id)` 查上述单项回执（项名 `default`）。仅在 `done` 时取 `items[0].result` |
 
-提交号清理后可复用。分次查询时，比对 `submit` 和 `query` 回执的 `submissionId`（接管）、`items[0].taskId`（任务）和 `items[0].executionId`（执行）。一次 `call` 轮询期间客户端会核对已知的这些标识；旧服务可能未提供。
+提交号清理后可复用。比对两次回执的 `submissionId`（接管）、`items[0].taskId`（任务）和 `items[0].executionId`（执行）。`call` 轮询时会核对已知标识，旧服务可能未提供。
 
-要暂停或重跑，用 JR 命令 `global-jr execution`。重跑保留任务号，另给执行号。
+暂停或重跑需另用 JR 命令 `global-jr execution`。重跑保留任务号，另给执行号。
 
-从与 `connectService` 相同的入口导入 `ServiceError`：按地址连接用 `@just-run/runtime/remote`，按实例连接用 `@just-run/runtime/service`。核对错误的 `target`、`instance`、`id` 和已知的 `action`，再看 `stage` 和 `status`：
+从与 `connectService` 相同的入口导入 `ServiceError`。核对错误的 `target`、`instance`、`id` 和已知的 `action`，再看 `stage` 和 `status`：
 
 - `submit` 阶段的 `rejected` 表示未发出作业或收到明确拒绝；`unknown` 表示受理不明。`wait` 阶段的 `interrupted` 只表示等待中断。连回原服务查原号；服务重启后先核实状态目录和新进程身份，避免换号重发。
 - `result` 阶段的 `failed`、`cancelled` 是已结算结果；`paused` 需要恢复，`unconfirmed` 需要核对原调用。`cause` 可含服务返回的诊断，不保证是远端插件的原始异常。
@@ -158,15 +159,15 @@ console.log(sum({ left: 2, right: 3 })); // 5
 
 ## 管理插件实例
 
-多个使用方需要同一连接或事件源时，用 [`createLifecycle` 选择共享范围和关闭顺序](lifecycle.md)。只想按键复用调用结果，见[管理共享状态](assembly.md#管理共享状态)。
+多个使用方需要同一连接或事件源时，用 [`createLifecycle` 选择共享范围和关闭顺序](docs/lifecycle.md)。只想按键复用调用结果，见[管理共享状态](docs/assembly.md#管理共享状态)。
 
 ### 同时限制实例和动作
 
-动作声明 `uses` 时，从根入口导入 `createRuntime`。只限制本环境的调用就传 `limits`；要把常驻实例的用量也计入上限，改传[共用的 `resources`](lifecycle.md#同时限制实例和动作)。两者不能同时传。
+动作声明 `uses` 时，从根入口导入 `createRuntime`。只限制本环境的调用就传 `limits`；要把常驻实例的用量也计入上限，改传[共用的 `resources`](docs/lifecycle.md#同时限制实例和动作)。两者不能同时传。
 
 ## 跨动作共享数据
 
-普通调用直接传值。同一 JS 环境中需要读写共享对象时，按消费方[授权和借用](data.md)。若采集和显示的更新频率不同，按一致性要求[选择快照或增量读取](data.md#选择交接方式)。
+普通调用直接传值。同一 JS 环境中需要读写共享对象时，按消费方[授权和借用](docs/data.md)。若采集和显示的更新频率不同，按一致性要求[选择快照或增量读取](docs/data.md#选择交接方式)。
 
 ## 本地事件和计时
 
@@ -186,7 +187,8 @@ try {
 }
 ```
 
-无数值事件改用 `{source: "refresh", object: "demo"}` 订阅，调用 `await events.emit("refresh", "demo", 1)`。`observe` 和 `emit` 的第三个参数是按上报类型、来源和对象递增的序号。
+无数值事件用 `{source: "refresh", object: "demo"}` 订阅，调用 `await events.emit("refresh", "demo", 1)`。
+`observe` 和 `emit` 的第三个参数是按上报类型、来源和对象递增的序号。
 
 定时回调用包根的 `scheduleTime`，提前取消用 `stop()`：
 

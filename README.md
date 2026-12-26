@@ -6,11 +6,11 @@
 
 在终端执行 `jr notes count "Quick start"` 会得到 `11`。编辑器也能直接调用 `count`，用返回的数字判断标题是否超长。
 
-[第一次运行](#第一次运行) · [使用已有工具](#使用已有工具) · [接入自己的项目](#接入自己的项目) · [在后台运行](#在后台运行) · [维护 JR](#维护-jr)
+[第一次运行](#第一次运行) · [使用已有工具](#使用已有工具) · [公开与组合入口](#公开与组合入口) · [在程序中使用](#在程序中使用) · [在后台运行](#在后台运行) · [维护 JR](#维护-jr)
 
 ## 第一次运行
 
-已经能用 `jr` 和 `global-jr`？运行 `global-jr check`，如果返回了 `readme`，可直接[试用笔记工具](#试用笔记工具)。只有单文件或源码时，先[选择启动方式](docs/installation/start.md#运行-jr)。
+已经能用 `jr` 和 `global-jr`？运行 `global-jr check`，如果返回了 `readme`，可直接[试用笔记工具](#试用笔记工具)。只有单文件或源码时，先[选择启动方式](docs/composition/tools.md#运行-jr)。
 
 首次安装需要 **Node.js 24.18 或更新版**。从[发行页](https://github.com/zxyycom/just-run/releases)下载 `just-run.install.mjs` 和同版 `SHA256SUMS.txt`，核对安装包的 SHA-256。
 
@@ -27,7 +27,7 @@ node ./just-run.min.mjs run --in ./examples/command-tree ./examples/command-tree
 
 ## 试用笔记工具
 
-后面的例子使用 `jr` 和 `global-jr`。如果按上面的步骤安装，留在 `tools/jr/`，按[临时使用两个命令](docs/installation/start.md#临时使用两个命令)设置当前终端即可。
+后面的例子使用 `jr` 和 `global-jr`。如果按上面的步骤安装，留在 `tools/jr/`，按[临时使用两个命令](plugins/launcher/README.md#临时使用两个命令)设置当前终端即可。
 
 从本版 README 所在目录把整个 [`examples/command-tree/`](examples/command-tree/jr.yaml) 复制到新的工作目录，保留 `examples/command-tree/` 这两层目录。接下来只改副本。从工作目录执行：
 
@@ -86,37 +86,39 @@ exports:
     length: book#cli/notes
 ```
 
-现在可以在 `editor/` 运行 `jr length count "  Notes  "`，仍输出 `5`。编辑器把[整棵命令树](docs/projects/commands.md#组合已有命令)公开为 `length`，没有公开计数动作。
+现在可以在 `editor/` 运行 `jr length count "  Notes  "`，仍输出 `5`。编辑器把[整棵命令树](docs/composition/commands.md#组合已有命令)公开为 `length`，没有公开计数动作。
 
 接下来试试[从书目工具调用编辑器](examples/README.md#把新写的一步留给别人)或[批量统计标题](examples/README.md#批量统计标题)。
 
 ## 使用已有工具
 
-- **找工具**：从[插件目录](plugins/README.md)按用途查找。用 `jr --help` 看当前命令，`global-jr deps` 查全局依赖，`global-jr show` 查全局[公开入口](plugins/manager/query.md)。
-- **全局使用**：`global-jr add ../tool` 添加受信的本地工具。用 `global-jr <命令名>` 调用。与管理命令重名时，[按依赖别名调用](docs/installation/start.md#调用全局工具)。
-- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --in .`，再[按别名调用](plugins/install/dependencies.md#直接使用源码和包)。其他来源见[安装与更新](docs/installation/start.md#安装项目)。
+已有脚本使用 `project` 或 `plugin` 子命令时，先看[命令和配置迁移](docs/releases/upgrade.md)。
+
+- **找工具**：从[插件目录](plugins/README.md)按用途查找。用 `jr --help` 看当前命令，`global-jr deps` 查全局依赖，`global-jr show` 查全局[公开入口](plugins/manager/docs/query.md)。
+- **全局使用**：`global-jr add ../tool` 添加受信的本地工具。用 `global-jr <命令名>` 调用。与管理命令重名时，[按依赖别名调用](docs/composition/tools.md#调用全局工具)。
+- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --in .`，再[按别名调用](plugins/install/docs/dependencies.md#直接使用源码和包)。其他来源见[接入工具](docs/composition/tools.md#接入工具)。
 - **设置默认值**：在使用方根目录用 `global-jr settings list --in .` 查设置标识，再按[插件设置](plugins/settings/README.md)查可填字段、生成模板和核对取值来源。
 - **交给助手**：运行 `global-jr skill`，取得与本版匹配的 [Just Run Skill](skills/just-run/SKILL.md)。
 
-## 接入自己的项目
+## 公开与组合入口
 
 | 想做什么 | 下一步 |
 | --- | --- |
-| 给函数或程序加一个入口 | [写项目清单](docs/projects/create.md) · [绑定动作](plugins/actions/binding.md) · [声明命令](docs/projects/commands.md) |
-| 组合已有动作 | [编写请求](plugins/dsl/requests.md) · [让调用方选择实现](plugins/actions/binding.md#回调参数) · [按场景试用](examples/README.md) |
-| 交付给别人 | [插件包](plugins/build/package.md) · [独立命令](plugins/build/artifacts.md) · [离线安装包](plugins/delivery/directory.md) |
+| 给函数或程序加一个入口 | [用 jr.yaml 公开入口](docs/composition/exports.md) · [绑定动作](plugins/actions/docs/binding.md) · [组合命令](docs/composition/commands.md) |
+| 组合已有动作 | [编写请求](plugins/dsl/docs/requests.md) · [让调用方选择实现](plugins/actions/docs/binding.md#回调参数) · [按场景试用](examples/README.md) |
+| 交付给别人 | [插件包](plugins/build/docs/package.md) · [独立命令](plugins/build/docs/artifacts.md) · [离线安装包](plugins/delivery/docs/directory.md) |
 
 ## 在程序中使用
 
 - **调用本地动作**：[Node 运行库](plugins/runtime/README.md)可以直接绑定函数，也可以[按声明调用动作](plugins/runtime/README.md#按声明调用动作)。本地执行无需全局 JR。
-- **连接已有服务**：按应用语言选择 [Node](plugins/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](plugins/service/clients.md)。
+- **连接已有服务**：按应用语言选择 [Node](plugins/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](plugins/service/docs/clients/python-rust.md)。
 
 ## 在后台运行
 
-已有服务时，先[核对连接](plugins/service/hosting/batches.md#准备与连接)，再[提交任务并按回执查结果](plugins/service/hosting/batches.md#提交新批次)。想在本机试跑，按[计数示例](plugins/service/hosting/batches.md#本机示例)启动临时服务。跨批次暂停、停止或重跑，见[按执行查询和控制](plugins/service/hosting/executions.md)。
+已有服务时，先[核对连接](plugins/service/docs/requests/batches.md#准备与连接)，再[提交任务并按回执查结果](plugins/service/docs/requests/batches.md#提交新批次)。想在本机试跑，按[计数示例](plugins/service/docs/requests/batches.md#本机示例)启动临时服务。跨批次暂停、停止或重跑，见[按执行查询和控制](plugins/service/docs/requests/executions.md)。
 
-自己部署时，先[启动实例](plugins/service/instances.md#第一次启动)，再[接入项目](plugins/service/attachments.md)。按需设置[事件触发](plugins/service/hosting/events.md)、[共享额度](plugins/service/hosting/limits.md)和[队列顺序](plugins/service/hosting/queue.md)。运维见[检查服务](plugins/service/hosting/management.md)和[备份与恢复](plugins/service/hosting/recovery.md)。
+自己部署时，先[启动实例](plugins/service/docs/operations/instances.md#第一次启动)，再[接入项目](plugins/service/docs/operations/attachments.md)。按需设置[事件触发](plugins/service/docs/operations/events.md)、[共享额度](plugins/service/docs/operations/limits.md)和[队列顺序](plugins/service/docs/operations/queue.md)。运维见[检查服务](plugins/service/docs/operations/management.md)和[备份与恢复](plugins/service/docs/operations/recovery.md)。
 
 ## 维护 JR
 
-[设计思路](docs/development/philosophy.md) · [源码环境](docs/development/setup.md) · [测试验证](docs/testing/strategy.md) · [提交 Issue 或 PR](docs/development/contributing.md) · [文档导航](docs/document-navigation.md)
+[设计思路](docs/architecture/principles.md) · [源码环境](docs/development/setup.md) · [测试验证](docs/testing/strategy.md) · [提交 Issue 或 PR](docs/development/contributing.md) · [文档导航](docs/document-navigation.md)

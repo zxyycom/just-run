@@ -21,7 +21,7 @@ relations: []
 
 ## 背景
 
-[插件包](../../../plugins/build/package.md)已经支持两种入口。例如 [Magpie](../../../plugins/extensions/magpie/jr.yaml) 既声明动作，
+[插件包](../../../plugins/build/docs/package.md)已经支持两种入口。例如 [Magpie](../../../plugins/extensions/magpie/jr.yaml) 既声明动作，
 也在同目录的 [Node 清单](../../../plugins/extensions/magpie/package.json)公开模块。
 
 [实现按能力归属](261225-own-jr-implementation-by-capability.md)明确了谁负责行为，但未规定源码项目和包清单如何组织。

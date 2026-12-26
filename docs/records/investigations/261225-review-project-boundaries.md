@@ -40,7 +40,7 @@ bun run boundaries plugins/build/jr.yaml --imports
 ### 静态报告之外的证据
 
 - **源码依赖**：[CLI](../../../plugins/cli/README.md) 的 `command` 动作可从单独的源码副本构建。
-  构建插件自身使用同仓链接；要在仓库外构建其他项目，用[独立制品](../../../plugins/build/standalone.md)。
+  构建插件自身使用同仓链接；要在仓库外构建其他项目，用[独立制品](../../../plugins/build/docs/standalone.md)。
 - **开发脚本**：调查时，[System One 准备脚本](../../../plugins/extensions/system-one/setup.ts)直接引用根脚本和其他插件实现，清单没有引用这条路径。
   [启动测量](../../../plugins/launcher/benchmarks/cli-startup.ts)通过子进程参数指定相邻源码，按[源码测量](../../development/performance.md)复跑。
 - **交付结果**：分别验证[安装版工具](../../../tests/distribution/tool-actions.integration.ts)、[独立 CLI](../../../tests/distribution/cli-plugin.integration.ts)

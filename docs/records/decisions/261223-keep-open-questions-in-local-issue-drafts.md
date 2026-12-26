@@ -24,5 +24,5 @@ relations: []
 
 ## 决策
 
-- 采用: 需要继续讨论的问题用[本地 Issue 草稿](../../development/knowledge-maintenance.md#本地-issue-草稿)保存关键转折和当前分歧。它不产生远端 Issue，也不代表实施授权。
+- 采用: 需要继续讨论的问题用[本地 Issue 草稿](../README.md#本地-issue-草稿)保存关键转折和当前分歧。它不产生远端 Issue，也不代表实施授权。
 - 调查报告保存可复核的认识。形成长期取舍时仍[及时记录决定](261222-maintain-decisions-when-choices-are-made.md)，不必等整个话题结束。讨论收束后，只有需要实施的结论才交给 Change；保留草稿解释讨论经过。

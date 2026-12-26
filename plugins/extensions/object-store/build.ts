@@ -16,7 +16,7 @@ export async function resources({ root }: { root: string }) {
     "defaults.mjs": await client(root, "./defaults.ts"),
     index: "./index",
     "README.md": "./README.md",
-    "integration.md": "./integration.md",
+    "docs/integration.md": "./docs/integration.md",
     "example.txt": { content: "hello" },
     "files.yaml": "./files.yaml",
   };

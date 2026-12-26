@@ -1,6 +1,6 @@
 # 用私有 Cloudflare R2 分享和取回文件
 
-立即分享用 `object share`。以后还要出链或[取回原件](#取回单件)，用 `object put` 或 `object prepare` 上传并保存[对象回执](#使用回执)。程序接入见 [Node 客户端](integration.md#在受信-node-进程内出链)和 [JR 动作](integration.md#传递原件和引用)。
+立即分享用 `object share`。以后还要出链或[取回原件](#取回单件)，用 `object put` 或 `object prepare` 上传并保存[对象回执](#使用回执)。程序接入见 [Node 客户端](docs/integration.md#在受信-node-进程内出链)和 [JR 动作](docs/integration.md#传递原件和引用)。
 
 ## 选择命令
 
@@ -43,8 +43,8 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 插件需单独接入，运行需要 Node.js 24.18+。按手里的文件选择入口：
 
-- **完整插件包**：准备 JR、pnpm 11.9.0 和 tar。用 `global-jr add ./object-store.tgz` 全局接入，或[只在项目中挂载](integration.md#接入插件包)。
-- **单选 Node 模块包**：按公开的子路径导入[全参数客户端](integration.md#在受信-node-进程内出链)或[默认客户端](integration.md#默认-node-入口)，无需挂载命令。
+- **完整插件包**：准备 JR、pnpm 11.9.0 和 tar。用 `global-jr add ./object-store.tgz` 全局接入，或[只在项目中挂载](docs/integration.md#接入插件包)。
+- **单选 Node 模块包**：按公开的子路径导入[全参数客户端](docs/integration.md#在受信-node-进程内出链)或[默认客户端](docs/integration.md#默认-node-入口)，无需挂载命令。
 - **JR 源码**：准备 JR 和 Bun，在已恢复依赖的仓库根目录用 `global-jr use ./plugins/extensions/object-store` 构建并全局启用。
 - **独立构建目录**：保留目录布局，直接用 `node ./object.mjs` 代替 `global-jr object`。
 
@@ -64,7 +64,7 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 - `{path}`：读取 `root`（环境模式为 `OBJECT_STORE_ROOT`）下相对路径的当前内容。
 - `{path, sha256}`：附上产出时的 SHA-256，防止重试时误传同名新文件。
-- `{sha256, size}`：[JR 附件引用](integration.md#传递原件和引用)。按小写摘要文件名从 `blobs`（环境模式为 `OBJECT_STORE_BLOBS`）取件，核对摘要和字节数。
+- `{sha256, size}`：[JR 附件引用](docs/integration.md#传递原件和引用)。按小写摘要文件名从 `blobs`（环境模式为 `OBJECT_STORE_BLOBS`）取件，核对摘要和字节数。
 
 每批至少一个非空普通文件。使用受信、无并发路径替换的目录。插件按[部署限额](#配置限额和链接时长)核对整批原件后才查确认记录或访问 R2，上传保留原始字节。按内容标记 PNG、JPEG、WebP、PDF、WAV、FLAC，其他类型用 `application/octet-stream`。
 
@@ -79,7 +79,7 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 ## 选择存储配置
 
-不带 `--env` 的 CLI 和[默认 Node 入口](integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。
+不带 `--env` 的 CLI 和[默认 Node 入口](docs/integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。
 
 已接入 JR 时，用挂载名初始化用户层，在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--in .`；改挂后用新名字代替 `object`。
 
@@ -119,7 +119,7 @@ providers:
       - {plugin: '@just-run/object-store', profile: default, field: credentials}
 ```
 
-使用 `--profile work` 时，授权条目的 `profile` 也要对应 `work`。`use: env` 仅指定凭据从绑定列出的环境变量取值，目标和策略仍来自 Settings。受信 Node 调用方还可以[注册自定义取值函数](integration.md#自定义凭据来源)。
+使用 `--profile work` 时，授权条目的 `profile` 也要对应 `work`。`use: env` 仅指定凭据从绑定列出的环境变量取值，目标和策略仍来自 Settings。受信 Node 调用方还可以[注册自定义取值函数](docs/integration.md#自定义凭据来源)。
 
 ### 核对配置
 
@@ -136,7 +136,7 @@ global-jr object check files.yaml
 
 ### 显式使用执行环境
 
-CLI 的 `--env` 与 `--profile` 互斥。`--env` 和 [JR 动作](integration.md#传递原件和引用)只读执行进程的 `OBJECT_STORE_` 变量。离线 `check` 只需绑定原件或附件目录，限额可沿用默认值。
+CLI 的 `--env` 与 `--profile` 互斥。`--env` 和 [JR 动作](docs/integration.md#传递原件和引用)只读执行进程的 `OBJECT_STORE_` 变量。离线 `check` 只需绑定原件或附件目录，限额可沿用默认值。
 
 联网或签名时从 `OBJECT_STORE_ACCESS_KEY_ID`、`OBJECT_STORE_SECRET_ACCESS_KEY` 成对取钥。密钥留在受信执行端，不写入设置、命令参数、JR 请求或日志。
 

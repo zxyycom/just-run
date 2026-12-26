@@ -27,7 +27,7 @@ JR 默认组合可以从同一份清单取值。这不要求函数认识清单�
 
 ## 结论与去向
 
-已采用[按使用入口组合](../decisions/261226-compose-capabilities-without-a-project-model.md)，以[目标依赖图](../../development/composition.md)约束实现。
+已采用[按使用入口组合](../decisions/261226-compose-capabilities-without-a-project-model.md)，以[目标依赖图](../../architecture/dependencies.md)约束实现。
 由 Change `compose-jr-by-use` 承接。旧实现用于对照业务结果，不作为新实现的底座。下文保留当时的验收场景，命令拼写已跟随实现更新。
 
 后续核对发现，取消统一模型后，发行名、构建目录和授权目标仍叫 `project`。名称相同容易让调用方以为可以互传。
@@ -46,7 +46,7 @@ Change `name-jr-inputs-by-purpose` [按使用处区分这些值](../decisions/26
 
 ### 把用户操作和内部调用一起迁走
 
-在[笔记工具示例](../../../plugins/manager/query.md#试一次命令和动作)中，编辑器私用 `book`，只公开改名后的 `peek`。命令按用户的问题划分：
+在[笔记工具示例](../../../plugins/manager/docs/query.md#试一次命令和动作)中，编辑器私用 `book`，只公开改名后的 `peek`。命令按用户的问题划分：
 
 | 想知道什么 | 命令示例 | 必须区分的结果 |
 | --- | --- | --- |

@@ -19,7 +19,7 @@
 用 `readProjectDefinition` 计顶层键，按 Project（当时的 `plugins/project/discovery.ts`）的 `listProject` 分种类列举并点查，160 次都返回对应入口。
 根项目的作者命令从 10 个减到 8 个，终端的 `build` 和 `publish` 仍由构建插件提供。
 
-另跑 [capabilities](../../testing/projects.md#核对公开声明和示例)，点名 Magpie、Mihomo、System One，共核对 55 个项目、156 个入口的示例形状。
+另跑 [capabilities](../../testing/entrypoints.md#核对公开声明和示例)，点名 Magpie、Mihomo、System One，共核对 55 个项目、156 个入口的示例形状。
 另 4 个是随版 Skill 和 mdpeek 使用方的入口。
 
 对照 `ed9736d`，这 55 个项目少列了 90 项隐式转导，来自 6 份省略 `exports` 的清单。没有删除显式入口。
@@ -42,18 +42,18 @@
 | --- | --- | --- |
 | 只读数据或查声明 | 展开引用并找到 `count`；错误签名不阻止查动作和文档；直接要求执行则缺包 | [声明](../../../plugins/declarations/README.md)、Project、CLI、Inputs、DSL、Contracts 和 Paths。七包只恢复生产依赖，无内核 |
 | 解析命令行 | 笔记计数 5，缺参退出 2，帮助不执行业务 | CLI、Contracts、Inputs、DSL 和 Paths 五包。[命令树](../../../plugins/cli/README.md)回调只调函数，不经 JR |
-| 在 JR 动作中换实现 | 同一输入计数 5，`transform` 分别大写和加括号。按别名只能查到提供方显式导出的入口 | [回调示例](../../../examples/plugin-callbacks.md)；[命令与安装](../../testing/projects.md)用源码和插件包对照 |
+| 在 JR 动作中换实现 | 同一输入计数 5，`transform` 分别大写和加括号。按别名只能查到提供方显式导出的入口 | [回调示例](../../../examples/plugin-callbacks.md)；[命令与安装](../../testing/entrypoints.md)用源码和插件包对照 |
 | 调用原生命令和子进程 | Decision 查询成功，非法选择器和错误参数分别退出 1、2；Python 借用期间保持进程，归还后闲退 | [原生进程](../../testing/integrations.md#原生命令对照)需要相应可执行文件，测试用本地 0.2.8 与 Python 标准库 |
 | 静态输入与用户偏好 | 固定值和批次输入相同。专属偏好覆盖共享值，撤销后回退。普通设置得到 80，执行请求得到 85 | [Settings](../../../plugins/settings/README.md) 仅执行动态请求时需要执行器。给 Node 用户的随版库已包含它 |
-| 提交动作与续查 | 纯客户端在无调度内核时仍可提交，5 字节的本地附件可上传。显式指定调度才需要策略检查 | [客户端](../../../plugins/service/clients.md)和 [Runtime](../../../plugins/runtime/README.md)。另用[回环服务](../../testing/service.md)验收受理、断线、取消和原单续查 |
+| 提交动作与续查 | 纯客户端在无调度内核时仍可提交，5 字节的本地附件可上传。显式指定调度才需要策略检查 | [客户端](../../../plugins/service/docs/clients/python-rust.md)和 [Runtime](../../../plugins/runtime/README.md)。另用[回环服务](../../testing/service.md)验收受理、断线、取消和原单续查 |
 
 ## 从选包到升级
 
 | 消费目标 | 观察 | 复验入口 |
 | --- | --- | --- |
-| 同一实现供应整包和单独的库 | 移走作者目录，读出生成资源，严格类型检查能找到手写声明。整包还可通过 JR 计数，选库不检查未选的动作 | [Node 库和混合包](../../../plugins/build/package.md)、[对照](../../../tests/distribution/node-library.integration.ts) |
-| 预取后启用，再从同一来源更新 | 同一路径的 `./` 差异不改锁。父项目换版、子件改绑别名或增减层级后仍以原锁核对。清缓存也不能同版换件 | [发行清单](../../../plugins/install/releases.md)、[双层索引](../../../tests/installation/sources.test.ts) |
-| 离线应用 | 接收端只需兼容的 Node 和安装包。源码与来源移开后仍能运行，升级保留用户数据与现场设置；损坏的包不能接管原入口 | [目录安装](../../../plugins/delivery/directory.md)、[独立消费](../../../tests/distribution/project-delivery.integration.ts) |
+| 同一实现供应整包和单独的库 | 移走作者目录，读出生成资源，严格类型检查能找到手写声明。整包还可通过 JR 计数，选库不检查未选的动作 | [Node 库和混合包](../../../plugins/build/docs/package.md)、[对照](../../../tests/distribution/node-library.integration.ts) |
+| 预取后启用，再从同一来源更新 | 同一路径的 `./` 差异不改锁。父项目换版、子件改绑别名或增减层级后仍以原锁核对。清缓存也不能同版换件 | [发行清单](../../../plugins/install/docs/releases.md)、[双层索引](../../../tests/installation/sources.test.ts) |
+| 离线应用 | 接收端只需兼容的 Node 和安装包。源码与来源移开后仍能运行，升级保留用户数据与现场设置；损坏的包不能接管原入口 | [目录安装](../../../plugins/delivery/docs/directory.md)、[独立消费](../../../tests/distribution/project-delivery.integration.ts) |
 | 不随默认环境准备的扩展 | Magpie 的 `/native` 可从包导入；Mihomo 的 Node 观测、测量、类型和 JR 摘要可用。System One 的两种合成通道都成功，安装中没有 Magpie 或 Metrics | [扩展联验](../../testing/integrations.md#独立插件与统计库)。System One 的 review 示例另需 Magpie，由仓库开发脚本通过公开构建动作准备 |
 
 ## 把插件组合回 JR

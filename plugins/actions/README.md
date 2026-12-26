@@ -1,6 +1,6 @@
 # 从 Node 查询和调用本地动作
 
-要让别人用请求调用你的函数，先在 `jr.yaml` 中[绑定动作并试跑](binding.md#模块与声明)。
+要让别人用请求调用你的函数，先在 `jr.yaml` 中[绑定动作并试跑](docs/binding.md#模块与声明)。
 
 已有清单时，用 `@just-run/actions/read` 查声明，再用 `@just-run/actions` 调用受信的本地 JS/TS 模块。两步都不需要 CLI、Runtime 或调度内核。
 
@@ -37,7 +37,7 @@ console.log(count.module, count.schema.properties.text.minLength); // ./text.mjs
 `readActions(file, raw?)` 选取 `name`、`version`、`plugins`、`limits` 和 `exports.actions`，展开这些字段的引用与合并。
 传原始文档 `raw` 时，仍按 `file` 定位相对路径。不会展开无关命令或验证默认动作。
 
-枚举名称不展开每个动作的值。`findAction` 只查本层显式公开的名字，选中后才展开该项并检查[动作契约](contracts.md#动作字段)。未公开返回 `undefined`，冲突或契约无效则报错。
+枚举名称不展开每个动作的值。`findAction` 只查本层显式公开的名字，选中后才展开该项并检查[动作契约](docs/contracts.md#动作字段)。未公开返回 `undefined`，冲突或契约无效则报错。
 
 返回值含 `name`、`module`、展开的声明 `spec` 和校验过的绑定选项。查到契约不表示模块存在或获准本地执行。
 
@@ -55,11 +55,11 @@ console.log(await callAction(file, "transform", { text, via: { $upper: {} } }));
 console.log(await callAction(file, "transform", { text, via: { $bracket: {} } })); // (Notes)
 ```
 
-直接给示例函数 `count` 传 `{text: ""}` 得到 `0`；通过动作调用会在 `#/text` 被拒绝。`via` 是[回调参数](binding.md#回调参数)，由 `transform` 提供实际输入。
+直接给示例函数 `count` 传 `{text: ""}` 得到 `0`；通过动作调用会在 `#/text` 被拒绝。`via` 是[回调参数](docs/binding.md#回调参数)，由 `transform` 提供实际输入。
 
 每次调用按指定清单重新读取声明。可用本层公开动作和 `plugins` 中的本地模块；只导入选中的动作及输入中声明的槽位、回调目标。模块顶层代码会执行，不能把不受信任的名字当作授权。
 
-跨来源选版、YAML 组合或原生进程可用 [Local 运行请求](../local/README.md)。托管、额外授权或调度需[选择相应的执行环境](../../docs/execution/overview.md#选择运行方式)。已路由的动作、`hosted: true`、`limits` 或 `uses` 不会降级为无约束的本地调用。
+跨来源选版、YAML 组合或原生进程可用 [Local 运行请求](../local/README.md)。托管、额外授权或调度需[选择相应的执行环境](../../docs/composition/invocation.md#选择运行方式)。已路由的动作、`hosted: true`、`limits` 或 `uses` 不会降级为无约束的本地调用。
 
 ## 接到其他组合入口
 

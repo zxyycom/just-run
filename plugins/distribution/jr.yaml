@@ -15,7 +15,7 @@ exports:
             --jr 指定完整 JR 构建目录。--in 指定应用目录。只打包 JR 时省略 --in 和 --config。
             用 resources 数组列出随包文件。按根项目锁恢复 JR 发行依赖；有 package.json 时准备独立 pnpm 锁和包来源。
             --config 指向项目内的服务默认配置文件。随包文件不得包含凭据或现场状态。
-            完整前提与命令示例见 docs/installation/directory.md 的「制作应用包」。
+            完整前提与命令示例见 plugins/delivery/docs/directory.md 的「制作应用包」。
           output: terminal
           call: $bundleCommand
   actions:

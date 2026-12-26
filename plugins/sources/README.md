@@ -1,6 +1,6 @@
 # 从使用方的别名找到依赖清单
 
-程序拿到依赖别名后，可以从声明它的清单出发，找到提供方的 `jr.yaml`。只想知道用了哪一版、有哪些入口，在使用方根目录用 [`global-jr deps --in .`](../manager/query.md#选择查询范围) 即可。
+程序拿到依赖别名后，可以从声明它的清单出发，找到提供方的 `jr.yaml`。只想知道用了哪一版、有哪些入口，在使用方根目录用 [`global-jr deps --in .`](../manager/docs/query.md#选择查询范围) 即可。
 
 ## 从相对路径找到实际文件
 
@@ -25,7 +25,7 @@ JS
 
 ## 已有锁或包时
 
-**JR 发行依赖**按使用方的 `jr.lock` 核对来源、版本和本机缓存，缺件需另行[恢复依赖](../install/dependencies.md#恢复已有依赖)。`selectDependency` 的第四个参数可[临时指定同源已下载的精确版本](../install/releases.md#临时试用)，不改锁。结果中的 `pin.version` 是选中的版本。
+**JR 发行依赖**按使用方的 `jr.lock` 核对来源、版本和本机缓存，缺件需另行[恢复依赖](../install/docs/dependencies.md#恢复已有依赖)。`selectDependency` 的第四个参数可[临时指定同源已下载的精确版本](../install/docs/releases.md#临时试用)，不改锁。结果中的 `pin.version` 是选中的版本。
 
 **`package` 绑定**从声明方的直接包依赖找 `jr.yaml`，由 pnpm 选版，不能传第四个参数。
 

@@ -1,6 +1,6 @@
 # 校验动作输入、结果和请求
 
-已有 JSON 值时，按[动作契约](../actions/contracts.md#动作字段)校验输入或结果。输入里还有待取值的嵌套调用时，改用[任务预检](#预检带槽位的任务)。
+已有 JSON 值时，按[动作契约](../actions/docs/contracts.md#动作字段)校验输入或结果。输入里还有待取值的嵌套调用时，改用[任务预检](#预检带槽位的任务)。
 
 在 `plugins/schema` 按锁恢复 Ajv 和指向相邻 `contracts` 的链接，用 Node.js 24.18+ 分别运行两例。其他项目用 `link:` 将 `@just-run/schema` 指向这个[同版源码目录](../../docs/development/setup.md#单独消费源码入口)。
 
@@ -46,6 +46,6 @@ console.log("预检通过");
 JS
 ```
 
-预检会检查 `read` 的绑定和输入，`"note"` 改成数字就会报错。预检不执行 `read`；运行时[取用槽位](../actions/binding.md#嵌套调用与复用)后才知道返回值能否作为 `print` 的字符串。
+预检会检查 `read` 的绑定和输入，`"note"` 改成数字就会报错。预检不执行 `read`；运行时[取用槽位](../actions/docs/binding.md#嵌套调用与复用)后才知道返回值能否作为 `print` 的字符串。
 
-若要列出因可选包缺席而[未验证的回调](../actions/binding.md#回调参数)，用同一入口的 `preflightWithWarnings([task], bindings)`，没有警告时返回 `undefined`。
+若要列出因可选包缺席而[未验证的回调](../actions/docs/binding.md#回调参数)，用同一入口的 `preflightWithWarnings([task], bindings)`，没有警告时返回 `undefined`。

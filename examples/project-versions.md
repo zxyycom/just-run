@@ -4,7 +4,7 @@
 
 ## 引用本地源码
 
-准备 PowerShell 7.4+、[JR](../docs/installation/start.md#运行-jr) 和 Bun。在新会话里用源码或 `just-run.min.mjs` 定义[临时会话函数](../docs/installation/start.md#临时使用两个命令)。下面用 `'--'` 把分隔符原样传给 `exec`。
+准备 PowerShell 7.4+、[JR](../docs/composition/tools.md#运行-jr) 和 Bun。在新会话里用源码或 `just-run.min.mjs` 定义[临时会话函数](../plugins/launcher/README.md#临时使用两个命令)。下面用 `'--'` 把分隔符原样传给 `exec`。
 
 所有步骤在同一会话中运行，`JR_HOME` 指向临时目录。关闭会话恢复原环境，示例文件保留。
 
@@ -59,7 +59,7 @@ global-jr show mark --from marker --in .
 
 ## 发布并安装第一版
 
-在作者目录[构建并发布到临时本机源](../plugins/build/artifacts.md#构建与发布)，然后下载并在临时 `JR_HOME` 中全局启用：
+在作者目录[构建并发布到临时本机源](../plugins/build/docs/artifacts.md#构建与发布)，然后下载并在临时 `JR_HOME` 中全局启用：
 
 ```powershell
 Set-Location "$lab/author"
@@ -73,7 +73,7 @@ global-jr use stamp
 global-jr stamp hello
 ```
 
-`install stamp` [预取发行版](../plugins/install/releases.md#预取发行版)，从 `manifests` 可查到本机清单。`use stamp` 复用制品，在全局清单中写入 `^1.0.0`，锁定 `1.0.0`。两次调用都输出 `{"v":1,"value":"hello"}`。
+`install stamp` [预取发行版](../plugins/install/docs/releases.md#预取发行版)，从 `manifests` 可查到本机清单。`use stamp` 复用制品，在全局清单中写入 `^1.0.0`，锁定 `1.0.0`。两次调用都输出 `{"v":1,"value":"hello"}`。
 
 将 `app/jr.yaml` 改成按发行名 `stamp` 引用，保留本地别名 `marker` 和原请求。这里省略 `version`，允许后面跨主版本更新项目锁：
 
@@ -122,7 +122,7 @@ global-jr run --version marker@2.0.0 request.yaml
 
 前两条用 `--in .` 和 `--from marker` 选好使用方和直接依赖，所以 `--version` 只填精确版本。查询返回 `version: 2.0.0`，脚本输出 `{"v":2,"value":"hello"}`。
 
-预览和运行请求时，用 `marker@2.0.0` 指明切换哪个依赖。运行结果中的 `v` 为 `2`。只有使用方自己公开了命令，才用 [`jr --version marker@2.0.0 <本项目命令>`](../plugins/install/releases.md#临时试用)。这里的 `stamp` 是作者项目的脚本。
+预览和运行请求时，用 `marker@2.0.0` 指明切换哪个依赖。运行结果中的 `v` 为 `2`。只有使用方自己公开了命令，才用 [`jr --version marker@2.0.0 <本项目命令>`](../plugins/install/docs/releases.md#临时试用)。这里的 `stamp` 是作者项目的脚本。
 
 临时选版不传给子项目，也不改锁。去掉 `--version`，确认命令和请求仍返回第一版。按以下步骤持久切换：
 
@@ -132,4 +132,4 @@ global-jr exec --in . --from marker '--' stamp hello
 global-jr run request.yaml
 ```
 
-更新项目锁后，两次结果中的 `v` 都应为 `2`。详见[安装与选版](../plugins/install/releases.md#安装与选版)。
+更新项目锁后，两次结果中的 `v` 都应为 `2`。详见[安装与选版](../plugins/install/docs/releases.md#安装与选版)。

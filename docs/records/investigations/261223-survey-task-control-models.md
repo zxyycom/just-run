@@ -16,7 +16,7 @@ relations: []
 
 三个镜头一起交，重跑第二个，再把这次重跑和另一单的一个镜头一起暂停。两项可能复用同一次上传，也可能受不同的额度限制。哪几项一起交、这次选了谁、谁还需要上传，答案可以完全不同。
 
-JR 已确定[重跑沿用任务身份、具体执行另行识别](../decisions/261223-identify-tasks-across-executions.md)，尚未落地。当前[插队等待](../../../plugins/service/hosting/queue.md#插队激活)仍以来源整批结算为解除条件。
+JR 已确定[重跑沿用任务身份、具体执行另行识别](../decisions/261223-identify-tasks-across-executions.md)，尚未落地。当前[插队等待](../../../plugins/service/docs/operations/queue.md#插队激活)仍以来源整批结算为解除条件。
 
 ## 调查目的
 

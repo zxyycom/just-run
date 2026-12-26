@@ -16,7 +16,7 @@ global-jr preview check.yaml
 
 实际执行时，`ffprobe` 须在 PATH 中。`clip.mp4` 作为最后一个参数原样传入，不经过 shell，相对调用目录定位。只向受信调用方开放这些参数。
 
-成功时动作返回解析后的 JSON。非零退出时，即使输出合法 JSON，动作仍然失败。参数拼接、路径和退出诊断见[原生命令](../actions/binding.md#原生命令)。
+成功时动作返回解析后的 JSON。非零退出时，即使输出合法 JSON，动作仍然失败。参数拼接、路径和退出诊断见[原生命令](../actions/docs/binding.md#原生命令)。
 
 ## 在 Node 中绑定程序
 
@@ -27,7 +27,7 @@ global-jr preview check.yaml
 
 ## 复用 Python 进程
 
-`pythonBinding` 接收支持[工作进程协议](python.md#传输与失败)的动作，不接受任意 Python 脚本。
+`pythonBinding` 接收支持[工作进程协议](docs/python.md#传输与失败)的动作，不接受任意 Python 脚本。
 
 用 Image Kit 的取色动作 `measure` 试建会话。准备好[同版源码与 Node 依赖](#在-node-中绑定程序)，包括 Image Kit，在 `plugins/native-process/` 运行：
 
@@ -47,4 +47,4 @@ JS
 
 会话在首次发送时才启动 Python。实际取色前按 [Image Kit 说明](../extensions/image-kit/README.md)准备 Python 和 Pillow，在 `try` 内用 `await session.action(input)` 传入取色参数。
 
-上例由创建者关闭会话。多个使用方要共享进程时，按[取色示例](python.md#用同一个动作比较)交给实例环境管理；进程失联时先[判断请求是否已发送](python.md#复用会话的错误与容量)。
+上例由创建者关闭会话。多个使用方要共享进程时，按[取色示例](docs/python.md#用同一个动作比较)交给实例环境管理；进程失联时先[判断请求是否已发送](docs/python.md#复用会话的错误与容量)。

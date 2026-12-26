@@ -2,7 +2,7 @@ name: image-kit
 version: ./package.json#/version
 settings: ./options.json#/settings
 description: 拼版、原件定位与复看、画质测量、标注、差分、近重复筛查和光流
-resources: [main.py, board.py, layout.py, presets.json, measurements.py, README.md, measurements.md, examples]
+resources: [main.py, board.py, layout.py, presets.json, measurements.py, README.md, docs/measurements.md, examples]
 
 exports:
   cli:
@@ -13,7 +13,7 @@ exports:
         控制长边和单页字节用 codex；按张计费、优先少出页用 antigravity。
         从板找原图用 locate，另存原像素用 revisit。取色或查画质用 measure；
         画标记和叠图用 annotate；同尺寸改动用 compare；整组查近重复用 duplicates；有序帧位移用 flow。
-        写文件只用新目录。详见 README.md 和 measurements.md。
+        写文件只用新目录。详见 README.md 和 docs/measurements.md。
       examples: ['{cli} board board.yaml', '{cli} locate -']
       commands:
         board <request>:
@@ -159,7 +159,7 @@ exports:
       module: ./actions.mjs#annotate
       slots: [/images]
       description: 标注或合成已有图层
-      help: 按原件像素给 marks，另存成品；图层和其他标注见 measurements.md。
+      help: 按原件像素给 marks，另存成品；图层和其他标注见 docs/measurements.md。
       examples: [{images: [a.png], marks: [{type: arrow, from: [10, 20], to: [30, 40]}]}]
       schema: $/defs/sources
       resultSchema: $/defs/items

@@ -10,7 +10,7 @@
 
 | 核对目标 | 常规测试 |
 | --- | --- |
-| 嵌套深度 | [独立保护器、求键、回调与外部取消](../../tests/execution/depth.test.ts) · [跨 Settings 包副本计层](projects.md#核对插件设置) |
+| 嵌套深度 | [独立保护器、求键、回调与外部取消](../../tests/execution/depth.test.ts) · [跨 Settings 包副本计层](entrypoints.md#核对插件设置) |
 | 定向查找与复用 | [重名、循环、并发首调和契约复用](../../tests/projects/targeted-loading.test.ts) · [跨项目转导与不同入口失败后的初始化次数](../../tests/projects/runtime-boundary.test.ts) |
 | 实例与数据 | [共享、依赖回滚与关闭](../../tests/hosting/lifecycle.test.ts) · [不同提供方、修订冲突和借用](../../tests/execution/data-access.test.ts) · [传值、增量与漏报恢复](../../tests/execution/handoff.test.ts) |
 | 服务调用方 | [同键读取](../../tests/service/consumer.test.ts) · [嵌套调用与取消](../../tests/service/entrypoints.test.ts) · [事件订阅与计时](../../tests/service/events.test.ts) |
@@ -41,5 +41,5 @@
 跨语言调用需要 Python 3.11+（Windows 用 `python`，其他平台用 `python3`）、支持 `--python` 的 pip、venv 和已安装的[构建依赖](../../plugins/client-python/pyproject.toml)。
 另备支持 2024 edition 的 Rust、Cargo 和离线依赖缓存。
 
-脚本从[客户端指南](../../plugins/service/clients.md)取两种语言的提交示例和应用清单，在临时目录离线装包、编译并用回环服务互查原单。
+脚本从[客户端指南](../../plugins/service/docs/clients/python-rust.md)取两种语言的提交示例和应用清单，在临时目录离线装包、编译并用回环服务互查原单。
 要验证已安装的服务动作，另跑[服务交付](service.md#用制品复跑)。

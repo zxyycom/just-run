@@ -35,7 +35,8 @@ async function build(cwd: string, cmd: string, ...args: string[]) {
   return result.stdout;
 }
 
-const docs = (await readFile(join(distribution, "docs/service/clients.md"), "utf8")).replaceAll("\r\n", "\n");
+const serviceDir = distribution === source ? "plugins/service" : "plugins/just-run/service";
+const docs = (await readFile(join(distribution, serviceDir, "docs/clients/python-rust.md"), "utf8")).replaceAll("\r\n", "\n");
 // 按跨进程示例使用的提交号和包名取代码，前面可以有其他同语言示例。
 function snippet(language: string, marker: string) {
   for (const [, tag, body] of docs.matchAll(/^```(\w+)[ \t]*\n([\s\S]*?)^```[ \t]*$/gm)) {

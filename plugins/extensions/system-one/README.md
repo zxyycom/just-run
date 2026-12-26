@@ -8,7 +8,7 @@ system-one examples locate | system-one -
 
 返回 `mode: check` 即可确认命令能处理单次输入。下文用 `system-one` 表示已链接的短命令；使用其他入口时按手里的制品替换：
 
-- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。实际发送前先[选择默认通道](settings.md#选择默认通道)。
+- **独立命令**：用 `node /path/to/system-one.mjs`，保留制品目录的相对布局。实际发送前先[选择默认通道](docs/settings.md#选择默认通道)。
 - **已全局接入的包**：用 `global-jr system-one`；需要短命令时另执行 `global-jr link system-one`。
 - **项目内复用**：用插件包[挂载命令树或组合动作](#在-jr-项目中复用)，按用法选择可选依赖。
 - **Node 离线检查**：直接[导入 inspect](#在-node-中离线检查)，不需要 JR 或 Settings。
@@ -58,7 +58,7 @@ system-one benchmarks
 | 只看全题原生或需要转换的路线 | `filter.native: true` 或 `false`；省略时两类都列出 |
 | 核对展开方式 | `details: true` 返回逐题计划和排除原因；没有匹配时默认给出原因 |
 
-用 `system-one schema match` 查完整契约。匹配不读附件、不发送材料，也不验证账户。即使未限定窗口，读取[本机快照设置](settings.md#受信本机设置)时也可能执行取值动作。
+用 `system-one schema match` 查完整契约。匹配不读附件、不发送材料，也不验证账户。即使未限定窗口，读取[本机快照设置](docs/settings.md#受信本机设置)时也可能执行取值动作。
 选定路线后去掉 `filter`，填好 `model` 和 `format` 再检查。
 
 ## 检查单次输入
@@ -123,11 +123,11 @@ console.log(result.mode, result.questions[0]); // check arrived
 
 ## 发送与读取答案
 
-单次命令先[授权并选择通道](settings.md#选择默认通道)。发送用 `via`，刷新用 `refresh`。素材、快照和统计路径见[受信本机设置](settings.md#受信本机设置)。
+单次命令先[授权并选择通道](docs/settings.md#选择默认通道)。发送用 `via`，刷新用 `refresh`。素材、快照和统计路径见[受信本机设置](docs/settings.md#受信本机设置)。
 
 `format` 选择协议；`provider` 指定供应商，默认与协议同名。发送前确认供应商有可路由账户，且支持所选协议和型号。
 
-采用 [Magpie 绑定](settings.md#授权-magpie-动作)时：
+采用 [Magpie 绑定](docs/settings.md#授权-magpie-动作)时：
 
 1. 用 `global-jr jr-magpie status` 确认本机服务正在运行。需要刷新账户路由时执行 `system-one models --refresh`，该绑定不调用模型。
 2. 若有多个启用账户，用 `global-jr jr-magpie accounts <供应商>` 查询非空别名，填入 `account`。
@@ -140,7 +140,7 @@ console.log(result.mode, result.questions[0]); // check arrived
 
 ## 可选统计
 
-默认不记录。请求进入发送阶段后，每次尝试结束至多通知一个目标，按[生效设置](settings.md#受信本机设置)和请求依次选择：
+默认不记录。请求进入发送阶段后，每次尝试结束至多通知一个目标，按[生效设置](docs/settings.md#受信本机设置)和请求依次选择：
 
 1. `metricsDisabled` 为字符串 `1` 时暂停所有统计，包括显式回调。可用 `SYSTEM_ONE_METRICS_DISABLED=1` 临时停记。
 2. JR 项目可在 `via` 旁指定 `onAttempt: {$observe: {}}`。动作接收[脱敏统计](resources/schemas/attempt.schema.json)，返回值不参与判题。

@@ -22,9 +22,9 @@
     "types",
     "examples",
     "README.md",
-    "assembly.md",
-    "lifecycle.md",
-    "data.md"
+    "docs/assembly.md",
+    "docs/lifecycle.md",
+    "docs/data.md"
   ],
   "dependencies": {
     "@just-run/contracts": "link:../contracts",

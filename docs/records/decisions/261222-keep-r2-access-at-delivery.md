@@ -25,5 +25,5 @@ relations: []
 ## 决策
 
 - 采用: 由执行方取得和保管凭据。受信 Node 调用方可直接传入，CLI 和 JR 动作从[执行环境](../../../plugins/extensions/object-store/README.md#选择存储配置)按需取用。插件只在联网或签名时需要凭据，不把密钥写入项目、回执或日志。
-- [JR 动作](../../../plugins/extensions/object-store/integration.md#传递原件和引用)只返回统计或对象回执。授权向 JR 服务传附件与授权向 R2 上传是两个决定。
-- 由[受信发送端](../../../plugins/extensions/object-store/integration.md#在受信-node-进程内出链)核准接收方，在交付时签发临时读链接。回执可用于复查对象，不能单独换取读取权限。
+- [JR 动作](../../../plugins/extensions/object-store/docs/integration.md#传递原件和引用)只返回统计或对象回执。授权向 JR 服务传附件与授权向 R2 上传是两个决定。
+- 由[受信发送端](../../../plugins/extensions/object-store/docs/integration.md#在受信-node-进程内出链)核准接收方，在交付时签发临时读链接。回执可用于复查对象，不能单独换取读取权限。

@@ -4,7 +4,7 @@
 
 ## Context
 
-[入口查询](../../docs/projects/create.md#查公开入口)已经区分列表摘要和详细契约。[本机实例](../../plugins/service/instances.md)的配置名与当前进程身份不同；[接入预览](../../plugins/service/attachments.md)说明将启用什么，[服务检查](../../plugins/service/hosting/management.md#管理服务)说明实际启用了什么。项目里有声明，不能据此推断服务正在运行。
+[入口查询](../../docs/composition/exports.md#查公开入口)已经区分列表摘要和详细契约。[本机实例](../../plugins/service/docs/operations/instances.md)的配置名与当前进程身份不同；[接入预览](../../plugins/service/docs/operations/attachments.md)说明将启用什么，[服务检查](../../plugins/service/docs/operations/management.md#管理服务)说明实际启用了什么。项目里有声明，不能据此推断服务正在运行。
 
 ## Goals / Non-Goals
 
@@ -35,7 +35,7 @@
 ### Resulting Impacts
 
 - **声明与渲染**：复用[公开示例契约](../../docs/records/decisions/261218-share-examples-through-public-descriptions.md)。列表一次取摘要，详情按需查询。按 Schema 渲染可识别的字段，保留未知字段和原始结构。示例只填值；查看声明、会加载模块的本地预览、实际执行是三个独立操作。
-- **管理接口**：先复用公开命令的结构化结果。现有 [Rust 客户端](../../plugins/service/clients.md)面向单动作提交和续查，不能假定已有完整管理接口。缺少的查询由对应插件补齐；桌面端不解析终端排版、不直接维护锁、快照或调度状态。
+- **管理接口**：先复用公开命令的结构化结果。现有 [Rust 客户端](../../plugins/service/docs/clients/python-rust.md)面向单动作提交和续查，不能假定已有完整管理接口。缺少的查询由对应插件补齐；桌面端不解析终端排版、不直接维护锁、快照或调度状态。
 - **目标与授权**：浏览实例只连接，不自动拉起。区分配置名、进程身份和接入修订；身份或修订变更后重新核对。写操作列出目标、影响与权限，受理不明时按原号查询。管理凭据交给受信入口处理。
 - **可观测性**：遵循[订阅与调度分工](../../docs/records/decisions/261218-separate-subscriptions-from-admission.md)。优先用触发记录的提交号关联批次。日志仅展示已授权的脱敏记录；缺少关联键时分开展示，不能把上次结果当成这次触发的结果。
 - **交付**：桌面工具作为可选客户端独立分发。用安装版和空白用户环境验收，核对旧版能力缺失时的提示、离线说明和关闭窗口后的服务状态。

@@ -1,6 +1,6 @@
 # 按场景运行示例
 
-先[准备 `jr` 和 `global-jr`](../docs/installation/start.md#运行-jr)。用 `global-jr check` 返回的 `readme` 定位本版资料根目录。把所选示例复制到空工作目录，保留 `examples/…` 的相对路径。每节从工作目录开始，只改副本。
+先[准备 `jr` 和 `global-jr`](../docs/composition/tools.md#运行-jr)。用 `global-jr check` 返回的 `readme` 定位本版资料根目录。把所选示例复制到空工作目录，保留 `examples/…` 的相对路径。每节从工作目录开始，只改副本。
 
 只有 `just-run.min.mjs` 时，可先试[手写回调](plugin-callbacks.md#手写回调)或[源码联调](plugin-package.md#直接引用作者清单)，这两页给出了完整文件内容。要用随附文件，取同版完整发行版。
 
@@ -19,13 +19,13 @@ global-jr inspect
 jr notes title --help
 ```
 
-两次 [`inspect`](../docs/projects/create.md#读取展开后的清单) 读到同一份[笔记清单](command-tree/jr.yaml)。对照 `exports.cli.notes.commands`：`title` 已从 `$/defs/titles` 展开成子树，帮助中可见 `format`；`count <text>` 的目标仍是 `$count`。
+两次 [`inspect`](../plugins/manager/docs/query.md#读取展开后的清单) 读到同一份[笔记清单](command-tree/jr.yaml)。对照 `exports.cli.notes.commands`：`title` 已从 `$/defs/titles` 展开成子树，帮助中可见 `format`；`count <text>` 的目标仍是 `$count`。
 
-这份清单没有 `defaultCli`，所以命令行中要写 `notes`。要让 `jr` 直接接受子命令，见[指定项目默认命令树](../docs/projects/commands.md#指定项目默认命令树)。
+这份清单没有 `defaultCli`，所以命令行中要写 `notes`。要让 `jr` 直接接受子命令，见[指定项目默认命令树](../docs/composition/commands.md#指定默认命令树)。
 
 ## 把新写的一步留给别人
 
-编辑器要去掉书名两端的空白，再加书名号。它可以复用[笔记项目](command-tree/jr.yaml)的 `transform`，只写一个加书名号的[字符串回调](../docs/projects/create.md#从查询结果替换回调)。书目工具已有整理好的书名，可以直接用这个新动作。
+编辑器要去掉书名两端的空白，再加书名号。它可以复用[笔记项目](command-tree/jr.yaml)的 `transform`，只写一个加书名号的[字符串回调](../docs/composition/exports.md#从查询结果替换回调)。书目工具已有整理好的书名，可以直接用这个新动作。
 
 进入工作目录的 `examples/`，在完整的 `command-tree/` 副本旁新建 `editor/` 和 `catalog/`。已做过 [README 的复用示例](../README.md#在另一个项目里复用)时，沿用原副本，只需新建 `catalog/`。
 
@@ -104,14 +104,14 @@ global-jr exec --in . --from editor -- length count "  Notes  "
 
 编辑器新增一棵命令树 `length`。命令内部的 `$count` 仍在笔记项目解析，结果是 `5`。书目工具没有转导它，自己的公开列表仍是 `[]`。
 
-挂载前后，`book` 都是[编辑器的私有绑定](../docs/projects/create.md#路径与可见性)，书目工具不能直接使用：
+挂载前后，`book` 都是[编辑器的私有绑定](../docs/composition/exports.md#路径与可见性)，书目工具不能直接使用：
 
 - 查询 `global-jr show book.count --from editor --in .` 或调用 `$editor.book.count` 都应失败。
 - 运行命令时也不能把 `length` 换成 `book.notes`。
 
 ## 批量统计标题
 
-进入完整的 `examples/command-tree/` 副本。将下面的内容保存为 `titles.yaml`。它沿用 [`count.yaml`](command-tree/count.yaml) 的调用，给 [`$count` 动作](command-tree/jr.yaml)加上[两组输入](../plugins/dsl/requests.md#同一动作的多组输入)。这里直接调用动作，不经过命令行解析。
+进入完整的 `examples/command-tree/` 副本。将下面的内容保存为 `titles.yaml`。它沿用 [`count.yaml`](command-tree/count.yaml) 的调用，给 [`$count` 动作](command-tree/jr.yaml)加上[两组输入](../plugins/dsl/docs/requests.md#同一动作的多组输入)。这里直接调用动作，不经过命令行解析。
 
 ```yaml
 run: {$count: {text: "Quick start"}}
@@ -157,9 +157,9 @@ global-jr preview --config examples/managed.yaml examples/batch.yaml
 global-jr run --config examples/managed.yaml examples/batch.yaml
 ```
 
-运行时两项不能同时占用这份额度。按 `id` 核对 `first` 得到 `5`、`second` 得到 `6`。结果数组的顺序不能证明执行顺序。要验证[额度检查](../plugins/dsl/requests.md#调度)，把请求中的 `cpu: 1` 改成 `cpu: 0` 再预览，首项所需的一份已超过本批上限。改回 `1` 后可继续运行。
+运行时两项不能同时占用这份额度。按 `id` 核对 `first` 得到 `5`、`second` 得到 `6`。结果数组的顺序不能证明执行顺序。要验证[额度检查](../plugins/dsl/docs/requests.md#调度)，把请求中的 `cpu: 1` 改成 `cpu: 0` 再预览，首项所需的一份已超过本批上限。改回 `1` 后可继续运行。
 
-要让不同批次共享额度，见[嵌入运行时](../plugins/actions/binding.md#嵌入运行时)或[托管调度器](../plugins/service/hosting/batches.md)。
+要让不同批次共享额度，见[嵌入运行时](../plugins/actions/docs/binding.md#嵌入运行时)或[托管调度器](../plugins/service/docs/requests/batches.md)。
 
 ## 用已有程序检查视频尺寸
 
@@ -169,7 +169,7 @@ global-jr run --config examples/managed.yaml examples/batch.yaml
 2. 实际运行需要 PATH 中的 `ffprobe`。在 `check.yaml` 里把 `clip.mp4` 换成有权读取的视频路径，路径相对 `editor/`。用 `global-jr run check.yaml` 查看 `result`。
 3. 只把 `minWidth` 改为 `960` 再运行。若视频宽度为 1280，两次的 `width` 都是 `1280`，`meetsMinimum` 从 `false` 变为 `true`。
 
-这里的[原生命令](../plugins/actions/binding.md#原生命令)接受一组程序参数，适用于受信请求。若要让外部用户选择文件，用适配函数限定参数并校验路径。
+这里的[原生命令](../plugins/actions/docs/binding.md#原生命令)接受一组程序参数，适用于受信请求。若要让外部用户选择文件，用适配函数限定参数并校验路径。
 
 ## 两个项目共用一次提交
 
@@ -211,7 +211,7 @@ cd ..
 
 新的提交号表示新工作；[采集动作](service/rank/actions.mjs)用 `round` 作查重键，所以换策略不必重新采集。进入 `reader/` 重跑 `global-jr run query.yaml`，原号 `sample-1` 的结果仍是 `A`。
 
-回到 `examples/service/`，用 `global-jr service shutdown --config service.yaml` 关闭自己启动的实例。下次从头试验用新副本。接入自己的项目见[用动作提交和查询](../plugins/service/hosting/batch-actions.md)。
+回到 `examples/service/`，用 `global-jr service shutdown --config service.yaml` 关闭自己启动的实例。下次从头试验用新副本。接入自己的项目见[用动作提交和查询](../plugins/service/docs/requests/actions.md)。
 
 ## 组合、交付和接入工具
 
@@ -220,7 +220,7 @@ cd ..
 | 让使用方改名挂载、切换依赖来源 | [直接引用作者清单](plugin-package.md#直接引用作者清单) → [换成插件包](plugin-package.md#保留别名换成插件包)（pnpm、Bun、tar） → [只交付独立命令](plugin-package.md#只交付独立命令) |
 | 在运行时传入回调实参 | [手写回调与声明生成](plugin-callbacks.md)，从类型声明构建需要 Bun 和 TypeScript |
 | 对比源码引用、本机安装与项目锁 | [发布同一工具的两个版本](project-versions.md)，需要 PowerShell 7.4+ 和 Bun |
-| 试跑余额提醒 | 按[接入说明](../plugins/service/attachments.md#接入监测项目试跑余额提醒)准备自己的空实例和[监测清单](monitor/jr.yaml)，用模拟余额触发提醒 |
+| 试跑余额提醒 | 按[接入说明](../plugins/service/docs/operations/attachments.md#接入监测项目试跑余额提醒)准备自己的空实例和[监测清单](monitor/jr.yaml)，用模拟余额触发提醒 |
 
 下列示例只在**源码仓库**中提供，完整发行版不含这些目录：
 

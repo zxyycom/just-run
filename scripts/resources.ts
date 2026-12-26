@@ -13,56 +13,37 @@ import { object } from "@just-run/contracts";
 import { settingsEntry, settingsPackage } from "./pack-settings.ts";
 import { actionModule, toolActions } from "./tool-actions.ts";
 
-// 同一份正文随插件维护；安装路径供命令帮助、Skill 和离线读者使用。
-const topics: Record<string, string> = {
-  "plugins/dsl/requests.md": "docs/execution/requests.md",
-  "plugins/inputs/request-files.md": "docs/execution/inputs.md",
-  "plugins/execution/scheduling.md": "docs/execution/scheduling.md",
-  "plugins/execution/context.md": "docs/plugins/usage.md",
-  "plugins/actions/binding.md": "docs/plugins/binding.md",
-  "plugins/actions/contracts.md": "docs/plugins/contracts.md",
-  "plugins/runtime/assembly.md": "docs/plugins/runtime.md",
-  "plugins/native-process/python.md": "docs/plugins/native-processes.md",
-  "plugins/manager/query.md": "docs/plugins/query.md",
-  "plugins/delivery/directory.md": "docs/installation/directory.md",
-  "plugins/install/commands.md": "docs/installation/commands.md",
-  "plugins/install/dependencies.md": "docs/installation/dependencies.md",
-  "plugins/install/releases.md": "docs/installation/releases.md",
-  "plugins/build/artifacts.md": "docs/distribution/build.md",
-  "plugins/build/resources.md": "docs/distribution/resources.md",
-  "plugins/build/standalone.md": "docs/distribution/standalone.md",
-  "plugins/build/package.md": "docs/distribution/package.md",
-  "plugins/build/composition.md": "docs/distribution/composition.md",
-  "plugins/build/versions.md": "docs/distribution/versions.md",
-  "plugins/build/imports.md": "docs/distribution/imports.md",
-  "plugins/service/hosting/batch-actions.md": "docs/hosting/batch-actions.md",
-  "plugins/service/hosting/batches.md": "docs/hosting/batches.md",
-  "plugins/service/hosting/events.md": "docs/hosting/events.md",
-  "plugins/service/hosting/executions.md": "docs/hosting/executions.md",
-  "plugins/service/hosting/files.md": "docs/hosting/files.md",
-  "plugins/service/hosting/limits.md": "docs/hosting/limits.md",
-  "plugins/service/hosting/management.md": "docs/hosting/management.md",
-  "plugins/service/hosting/queue.md": "docs/hosting/queue.md",
-  "plugins/service/hosting/recovery.md": "docs/hosting/recovery.md",
-  "plugins/service/attachments.md": "docs/service/attachments.md",
-  "plugins/service/client-protocol.md": "docs/service/client-protocol.md",
-  "plugins/service/clients.md": "docs/service/clients.md",
-  "plugins/service/instances.md": "docs/service/instances.md",
-};
-
-// 只选能在安装目录里使用的资料和示例。源码、测试和维护记录保留版本链接。
+// 按使用场景选择离线资料。插件专题与自己的入口一起交付，Runtime 同时用于独立 Node 包。
 const guides = new Set([
-  ...Object.keys(topics),
-  "README.md", "docs/development/philosophy.md", "skills/just-run/SKILL.md", "plugins/README.md", "plugins/declarations/README.md",
-  "plugins/distribution/README.md", "plugins/manager/README.md",
-  "plugins/native-process/README.md",
-  "plugins/service/README.md", "plugins/events/README.md", "plugins/time/README.md",
-  "plugins/settings/README.md", "plugins/settings/development.md",
-  "plugins/settings/providers.md", "plugins/settings/requests.md",
-  "docs/installation/start.md", "docs/execution/overview.md",
-  "docs/projects/create.md", "docs/projects/manifest.md", "docs/projects/commands.md",
-  ...runtime.files.filter(file => file.endsWith(".md")).map(file => "plugins/runtime/" + file),
+  "README.md", "skills/just-run/SKILL.md", "docs/architecture/principles.md", "docs/releases/upgrade.md",
+  "docs/composition/tools.md", "docs/composition/exports.md", "docs/composition/manifest.md",
+  "docs/composition/commands.md", "docs/composition/invocation.md",
   "examples/README.md", "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
+  "plugins/README.md", "plugins/launcher/README.md", "plugins/declarations/README.md",
+  "plugins/manager/README.md", "plugins/manager/docs/query.md",
+  "plugins/install/README.md", "plugins/install/docs/commands.md", "plugins/install/docs/dependencies.md",
+  "plugins/install/docs/releases.md",
+  "plugins/settings/README.md", "plugins/settings/docs/development.md",
+  "plugins/settings/docs/providers.md", "plugins/settings/docs/requests.md",
+  "plugins/actions/README.md", "plugins/actions/docs/binding.md", "plugins/actions/docs/contracts.md",
+  "plugins/native-process/README.md", "plugins/native-process/docs/python.md",
+  "plugins/inputs/README.md", "plugins/inputs/docs/request-files.md",
+  "plugins/dsl/README.md", "plugins/dsl/docs/requests.md", "plugins/local/README.md",
+  "plugins/execution/README.md", "plugins/execution/docs/context.md", "plugins/execution/docs/scheduling.md",
+  "plugins/events/README.md", "plugins/time/README.md",
+  ...runtime.files.filter(file => file.endsWith(".md")).map(file => "plugins/runtime/" + file),
+  "plugins/service/README.md", "plugins/service/docs/clients/python-rust.md", "plugins/service/docs/clients/protocol.md",
+  "plugins/service/docs/requests/actions.md", "plugins/service/docs/requests/batches.md",
+  "plugins/service/docs/requests/executions.md", "plugins/service/docs/requests/files.md",
+  "plugins/service/docs/operations/instances.md", "plugins/service/docs/operations/attachments.md",
+  "plugins/service/docs/operations/events.md", "plugins/service/docs/operations/management.md",
+  "plugins/service/docs/operations/limits.md", "plugins/service/docs/operations/queue.md",
+  "plugins/service/docs/operations/recovery.md",
+  // 随版构建动作由 Distribution 提供入口，具体用法由 Build 与 Delivery 维护。
+  "plugins/distribution/README.md", "plugins/build/docs/artifacts.md", "plugins/build/docs/composition.md",
+  "plugins/build/docs/imports.md", "plugins/build/docs/package.md", "plugins/build/docs/resources.md",
+  "plugins/build/docs/standalone.md", "plugins/build/docs/versions.md",
+  "plugins/delivery/README.md", "plugins/delivery/docs/directory.md",
 ]);
 
 const repository = resolve(import.meta.dirname, "..");
@@ -89,7 +70,7 @@ const destinations: Record<string, string> = {
   "plugins/manager": "plugins/just-run/project",
 };
 function installed(path: string) {
-  return topics[path] ?? path.replace(/^plugins\/[^/]+/, dir => destinations[dir] ?? dir);
+  return path.replace(/^plugins\/[^/]+/, dir => destinations[dir] ?? dir);
 }
 
 async function documents(resources: ResourceMap) {
@@ -179,7 +160,7 @@ export async function prepare({ version }: { version: string }) {
     "plugins/runtime/examples/count.mjs", "plugins/runtime/examples/count.ts",
     "plugins/runtime/examples/lifecycle.mjs", "plugins/runtime/examples/table.ts", "plugins/runtime/examples/dashboard.mjs",
     "examples/monitor/jr.yaml", "examples/monitor/account.mjs", "examples/monitor/observe.yaml",
-    "plugins/cli/jr.yaml", posix.join("plugins/cli", command.path), "plugins/cli/README.md", "plugins/cli/inputs.md",
+    "plugins/cli/jr.yaml", posix.join("plugins/cli", command.path), "plugins/cli/README.md", "plugins/cli/docs/inputs.md",
     "plugins/cli/examples/command-tree", ...notes, ...serviceExample,
     "examples/video-size/tools/jr.yaml", "examples/video-size/tools/check.mjs",
     "examples/video-size/editor/jr.yaml", "examples/video-size/editor/check.yaml",

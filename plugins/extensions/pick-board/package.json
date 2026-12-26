@@ -12,7 +12,7 @@
     "regions.py",
     "examples",
     "README.md",
-    "web-api.md"
+    "docs/web-api.md"
   ],
   "dependencies": {
     "@just-run/settings": "0.3.0",

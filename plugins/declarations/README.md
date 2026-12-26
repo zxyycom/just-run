@@ -1,6 +1,6 @@
 # 查询项目声明
 
-已知 `jr.yaml` 的绝对路径时，用本插件查[清单](../../docs/projects/manifest.md)中的公开入口、文档和引用。只有依赖别名或要切换版本时，先用[项目查询](../manager/query.md)选定来源。
+已知 `jr.yaml` 的绝对路径时，用本插件查[清单](../../docs/composition/manifest.md)中的公开入口、文档和引用。只有依赖别名或要切换版本时，先用[项目查询](../manager/docs/query.md)选定来源。
 
 ## 选择源码入口
 
@@ -23,8 +23,8 @@ run:
 
 1. 从首项的 `result` 读取项目身份、默认入口、公开入口摘要 `entries` 和[阅读入口](#阅读入口) `documentation`。要查用到哪些本地文件或包，改调 [`references`](#引用查询的范围)。
 2. 从 `entries` 选一个 `name`，把 `$query.describe` 换成 `$query.entry`，在 `file` 旁加上 `name`。
-   用 `kind: action` 或 `kind: cli` 区分同名入口；多个匹配项返回数组。查[命令树](../../docs/projects/commands.md#组合已有命令)的子命令时，另传字符串数组 `path`。
-3. 再次运行，检查返回的[调用样本](../../docs/projects/manifest.md#编写入口示例)和[动作字段](../actions/contracts.md#动作字段)。例如查本插件自己的清单，指定 `name: describe` 和 `kind: action`，会看到 `readOnly: true`，输入要求提供 `file`。
+   用 `kind: action` 或 `kind: cli` 区分同名入口；多个匹配项返回数组。查[命令树](../../docs/composition/commands.md#组合已有命令)的子命令时，另传字符串数组 `path`。
+3. 再次运行，检查返回的[调用样本](../../docs/composition/manifest.md#编写入口示例)和[动作字段](../actions/docs/contracts.md#动作字段)。例如查本插件自己的清单，指定 `name: describe` 和 `kind: action`，会看到 `readOnly: true`，输入要求提供 `file`。
 
 `entries` 和 `entry` 只看目标项目显式公开的命令和动作。只有 `plugins` 的项目返回空列表；要查依赖的入口，传提供方的清单路径和原公开名。
 

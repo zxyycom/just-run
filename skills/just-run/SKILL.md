@@ -19,7 +19,7 @@ description: 用 Just Run（jr）查找和调用命令或动作，预览和组�
 - `jr` 从工作目录向上找最近的 `jr.yaml`。项目有 `defaultCli` 时直接写子命令，否则先写导出的命令名。找不到项目才用全局环境，项目缺命令不回退。
 - `global-jr` 选全局命令。**操作目标取决于命令**：`preview` 和 `run` 默认用最近项目的动作；管理依赖时省略 `--in .` 会改全局环境。
 
-`global-jr skill` 输出本版原文。若 `check` 返回 `readme`，下文随版路径从该文件所在目录查。临时命令的完整设置见 `docs/installation/start.md`。
+`global-jr skill` 输出本版原文。若 `check` 返回 `readme`，下文随版路径从该文件所在目录查。临时命令的完整设置见 `plugins/launcher/README.md`。
 
 ### 只有单文件时
 
@@ -60,7 +60,7 @@ PowerShell 在临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
 | 直接依赖的命令 | `global-jr show notes --from book --in . --path count` | 返回 `directory` 时，`invocation` 是提供方目录里的用法 |
 | 独立命令树 | `global-jr show notes --artifact ./out/notes.mjs --path "title format"` | 用原名查，按 `resourceRoot` 找资源。Node 启动共享制品时按 `location.invokedAs` 设 `JR_INVOKED_AS` |
 
-确认可信后，给结构化命令加 `--help` 看参数。有示例时，用 `--help=cli` 看可复制的命令。脚本自行处理帮助参数。查询范围和字段见随版 `docs/plugins/query.md`。
+确认可信后，给结构化命令加 `--help` 看参数。有示例时，用 `--help=cli` 看可复制的命令。脚本自行处理帮助参数。查询范围和字段见随版 `plugins/just-run/project/docs/query.md`。
 
 只在本项目用笔记工具时，运行 `global-jr exec --in . --from book -- notes count "  Notes  "`。
 `--from` 必填，取直接依赖别名。`--` 后写公开的根命令名；后续参数原样转交。指定目标失败时核对目录和别名，不改用同名全局工具。
@@ -117,7 +117,7 @@ exports:
 ### 读取文件或管道
 
 - 普通命令把 `-` 当作字符串，由命令函数决定是否读文件或管道。`ctx.cli.cwd` 是调用目录，`ctx.cli.stdin()` 只能取一次。普通动作没有 `ctx.cli`。
-- `global-jr run -` 从标准输入读取请求文档。文件和管道示例见随版 `plugins/cli/inputs.md`。
+- `global-jr run -` 从标准输入读取请求文档。文件和管道示例见随版 `plugins/cli/docs/inputs.md`。
 
 ## 复用输入和批量调用
 
@@ -175,7 +175,7 @@ export async function count({ text, clean = false }, ctx) {
 
 `slots` 用相对输入的 JSON Pointer 定位，槽外的动作形对象仍是数据。`ctx.get` 可取直接值或只读动作的结果。预览检查绑定和输入；取用时才求键、调用并按声明检查实际值。确认无副作用才标 `readOnly: true`。
 
-要在预览时检查直接值的类型，给动作加输入 `schema`。结果约束如 `resultSchema: {type: integer}` 要等函数返回才能检查。见 `docs/plugins/contracts.md`。
+要在预览时检查直接值的类型，给动作加输入 `schema`。结果约束如 `resultSchema: {type: integer}` 要等函数返回才能检查。见 `plugins/actions/docs/contracts.md`。
 
 固定组合也可写成 YAML 动作：在 `exports.actions` 下加 `length: ./length.yaml`，在文件中写 `run: {$count: {text: {$input: {}}, clean: true}}`。
 
@@ -206,7 +206,7 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 2. 将 `run: {$route: {text: " JR ", via: {$a: {}}}}` 存为 `route.yaml`。
 3. `global-jr preview route.yaml` 检查目标和空对象占位。`global-jr run route.yaml` 应得到 `"a:JR"`。只把 `$a` 换成 `$b` 再试，应得到 `"b:JR"`。
 
-`ctx.call` 才传真实参数，实参和结果须满足双方契约。同一项中要传多份不同实参，给每份输入独立的回调位置，不在原位置换实参。完整规则见随版 `docs/plugins/binding.md`。
+`ctx.call` 才传真实参数，实参和结果须满足双方契约。同一项中要传多份不同实参，给每份输入独立的回调位置，不在原位置换实参。完整规则见随版 `plugins/actions/docs/binding.md`。
 
 ## 跨项目复用
 
@@ -222,11 +222,11 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 下游若写 `plugins: {app: ../app/jr.yaml}`，在下游根目录执行 `global-jr exec --in . --from app -- length " JR " --clean`，结果也是 `2`。
 不能通过 `app` 调用 `$app.tools.count`。
 
-提供方指定 `defaultAction: count` 时可用 `$tools` 调用。清单和命令树见随版 `docs/projects/create.md`、`plugins/cli/README.md`。
+提供方指定 `defaultAction: count` 时可用 `$tools` 调用。清单和命令树见随版 `docs/composition/exports.md`、`plugins/cli/README.md`。
 
 ## 接入已有程序
 
-按随版 `docs/projects/commands.md` 挂载脚本可保留原用法。本地 `native` 动作可执行程序并解析 JSON；先核对程序、参数和读取范围。不可信输入须经适配函数校验；托管或打包须用 JS/TS 适配。
+按随版 `docs/composition/commands.md` 挂载脚本可保留原用法。本地 `native` 动作可执行程序并解析 JSON；先核对程序、参数和读取范围。不可信输入须经适配函数校验；托管或打包须用 JS/TS 适配。
 
 ## 缺少依赖或需要交付时
 
@@ -240,7 +240,7 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 从 `add` 的 `tools` 或 `use` 的 `releases` 取实际别名，用 `deps` 的 `alias` 查依赖，用 `show` 的 `from` 和 `name` 查原入口。
 
-绑定和完整示例见随版 `docs/installation/start.md`，恢复和包依赖见 `docs/installation/dependencies.md`。
+绑定和完整示例见随版 `docs/composition/tools.md`，恢复和包依赖见 `plugins/install/docs/dependencies.md`。
 
 ### 从作者项目交付
 
@@ -248,17 +248,17 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 需要组合动作或重新挂载命令树时查 `global-jr pack --help`；独立运行查 `global-jr build --help`；离线安装查 `global-jr bundle --help`。
 
-按随版 `docs/distribution/build.md` 和 `docs/distribution/package.md` 核对依赖与制品，排除凭据、用户设置和任务状态，再在独立使用方复测入口与资源。
+按随版 `plugins/build/docs/artifacts.md` 和 `plugins/build/docs/package.md` 核对依赖与制品，排除凭据、用户设置和任务状态，再在独立使用方复测入口与资源。
 
 ## 从程序调用
 
 Node.js 24.18+ ESM 项目可另装配套 `@just-run/runtime`。受信清单用 `@just-run/runtime/actions` 的 `openActions("./jr.yaml")`；用后关闭实例。
 
-应用内调用和实例管理见完整发行版 `packages/runtime/README.md`、`packages/runtime/lifecycle.md`。
+应用内调用和实例管理见完整发行版 `packages/runtime/README.md`、`packages/runtime/docs/lifecycle.md`。
 
 用 `@just-run/runtime/service` 的 `connectService` 连接；具名实例可能按配置启动。保存目标和唯一 `id`，用 `call` 等结果或 `submit` 取回执；中断后在原服务 `query(id)` 查原号。
 
-Python、Rust 客户端及身份、令牌要求见 `docs/service/clients.md`。
+Python、Rust 客户端及身份、令牌要求见 `plugins/just-run/service/docs/clients/python-rust.md`。
 
 ## 选择执行和返回方式
 
@@ -269,7 +269,7 @@ Python、Rust 客户端及身份、令牌要求见 `docs/service/clients.md`。
 
 把 `studio`、`order-1` 和文件名换成获准的实例、未用过的提交号和实际请求文件。
 
-跨进程传 JSON 值；嵌套调用或回调须整体部署组合。接管后退出客户端不会取消任务。选择目标与部署见随版 `docs/execution/overview.md`。
+跨进程传 JSON 值；嵌套调用或回调须整体部署组合。接管后退出客户端不会取消任务。选择目标与部署见随版 `docs/composition/invocation.md`。
 
 ### 按原号查结果
 
@@ -286,7 +286,7 @@ global-jr batch status --instance studio --connect-only order-1
 
 `batch wait` 可等待，仍须逐项检查 `items[].status`：只有 `done` 取结果；`failed`、`cancelled` 也已结算。`paused` 查原因，`unconfirmed` 按原号核对外部受理。
 
-续查和恢复见同版 `docs/hosting/batches.md`、`docs/hosting/recovery.md`。
+续查和恢复见同版 `plugins/just-run/service/docs/requests/batches.md`、`plugins/just-run/service/docs/operations/recovery.md`。
 
 ### 同批前置关系
 
@@ -298,14 +298,14 @@ schedule:
     cleaned: {dependsOn: [raw]}
 ```
 
-预览可核对 `dependsOn`；执行须由提供相同动作的服务整批接管。`observes` 改为等待确认结束，详见随版 `docs/execution/scheduling.md`。
+预览可核对 `dependsOn`；执行须由提供相同动作的服务整批接管。`observes` 改为等待确认结束，详见随版 `plugins/execution/docs/scheduling.md`。
 
 ### 控制和维护服务
 
 先核对授权、原单和副作用，缺少同版规范时先取完整资料。整批停止会阻止尚未启动的清理项，查到 `cancelled` 才确认取消。重跑可能再次外发。
 
-- **跨批控制**：保存操作号，回包丢失时按原号查。见 `docs/hosting/batches.md` 和 `docs/hosting/executions.md`。
-- **共享资源**：按 `docs/hosting/limits.md` 和 `docs/plugins/usage.md` 核对资源池和动作占用。外部受理不明时保存身份和意图，按原号核对；缓存不能代替持久回执。
+- **跨批控制**：保存操作号，回包丢失时按原号查。见 `plugins/just-run/service/docs/requests/batches.md` 和 `plugins/just-run/service/docs/requests/executions.md`。
+- **共享资源**：按 `plugins/just-run/service/docs/operations/limits.md` 和 `plugins/execution/docs/context.md` 核对资源池和动作占用。外部受理不明时保存身份和意图，按原号核对；缓存不能代替持久回执。
 - **实例管理**：只查现有实例时加 `--connect-only`。身份不符、认证失败或超时时停止，不另起服务。部署、换版、改序和恢复先核对目标与回退办法。
-  见 `docs/service/instances.md`、`docs/hosting/management.md` 和 `docs/hosting/recovery.md`。
-- **项目与事件**：接入会加载实现并可能立即触发规则。先核对服务、来源、请求正文和授权。按 `docs/service/attachments.md` 预览并批准，订阅与上报见 `docs/hosting/events.md`。
+  见 `plugins/just-run/service/docs/operations/instances.md`、`plugins/just-run/service/docs/operations/management.md` 和 `plugins/just-run/service/docs/operations/recovery.md`。
+- **项目与事件**：接入会加载实现并可能立即触发规则。先核对服务、来源、请求正文和授权。按 `plugins/just-run/service/docs/operations/attachments.md` 预览并批准，订阅与上报见 `plugins/just-run/service/docs/operations/events.md`。

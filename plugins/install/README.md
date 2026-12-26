@@ -1,10 +1,29 @@
 # 为指定项目管理依赖
 
-先选[使用方](dependencies.md#选择使用方)，再决定要改哪个依赖。只想查现状，在使用方根目录运行 [`global-jr deps --in .`](../manager/query.md#读取查询结果)，按别名核对来源和版本。
+先确定**使用方**（哪个项目要用工具），再选**目标**（要处理哪个依赖）。查看现状无需安装，在使用方根目录用 [`global-jr deps --in .`](../manager/docs/query.md#读取查询结果) 查直接依赖。
 
-- **已有项目缺依赖**：[按声明和锁恢复](dependencies.md#恢复已有依赖)。冻结锁仍可下载和写入模块。
-- **新增工具**：跟随本地修改或交给 pnpm 管理，用 [`add` 接入源码或包](dependencies.md#直接使用源码和包)。要从 JR 发行源选版，用 [`install` 预取或 `use` 启用](releases.md)。
-- **全局启用后直接输入命令名**：[部署命令链接](commands.md#管理独立命令)。命令链接和 PATH 需分别授权。
+## 获得写入授权后选入口
+
+确认依赖来源、联网权限、允许改动的声明、锁、模块和缓存。涉及 pnpm 时还要核对[工作区共享范围](docs/dependencies.md#pnpm-与工作区)。
+
+- **终端**：下列示例使用默认的 [`global-jr`](../launcher/README.md#临时使用两个命令)。用 `--in` 指定[使用方目录](docs/dependencies.md#选择使用方)，省略它就管理全局环境。
+- **JR 请求**：按 Manager 的[写入规则](../manager/README.md#指定写入目标)显式传 `in` 或 `global: true`。要读取结果接着做下一步，见[组合管理动作](../../docs/composition/tools.md#在请求中组合管理动作)。
+- **Node**：从 `@just-run/install` 导入 [`manageDependencies`](#从-node-管理依赖)，传使用方清单路径。**省略清单会操作全局环境**。
+
+## 按目标核对效果
+
+| 想做什么 | 在使用方根目录运行 | 需要核对 |
+| --- | --- | --- |
+| [恢复已声明的依赖](docs/dependencies.md#恢复已有依赖) | `global-jr install --in .` | 需要保留原锁时加 `--frozen-lockfile`，仍可下载和写入模块 |
+| [接入目录或包](docs/dependencies.md#直接使用源码和包) | `global-jr add ../tool --in .` | 纯 JR 目录引用源码；有 `package.json` 的目录交给 pnpm |
+| [先备齐发行制品](docs/releases.md#预取发行版) | `global-jr install stamp --source local --in .` | 发行版只预取。换成包别名时不能带 `--source`，且可能换版 |
+| [启用发行版](docs/releases.md#指定发行清单) | `global-jr use ./feed/jr.yaml --in .` | 写入声明和锁；也可按发行名选源 |
+| [切换已绑定版本](docs/releases.md#持久切换) | `global-jr update stamp --in .` | 省略别名会更新全部依赖，含 pnpm 包 |
+| [移除绑定](docs/dependencies.md#移除依赖与处理失败) | `global-jr remove stamp --in .` | 先查仍在使用它的命令、请求和服务 |
+
+**不要用 `install .` 代替 `install --in .`**。`install` 和 `use` 把位置参数中的目录当作[待构建的作者项目](docs/releases.md#从作者目录安装)，会在本机发布。只对获准执行的受信源码这样做。
+
+按来源[核对安装结果](docs/dependencies.md#核对安装结果)。全局启用后要直接输入命令名，另行[部署命令链接](docs/commands.md)；创建链接和修改 PATH 分别授权。
 
 ## 先在内存里试改声明
 
@@ -23,21 +42,28 @@ JS
 
 输出的 YAML 里，`plugins.marker` 指向发行名 `stamp`，版本范围是 `^1.2.0`。`manifestState` 的第二个参数提供清单原文，示例无需创建文件。这只预览声明变更，不查发行源，也不安装依赖。
 
-## 获得写入授权后选入口
-
-先确认使用方、依赖来源、允许改动的声明、锁和缓存。涉及包时还要确认 [pnpm 工作区](../pnpm/README.md)的写入范围。
-
-- **终端**：`global-jr` 用 `--in` 指定使用方目录，省略它就管理全局环境。
-- **JR 请求**：给[依赖管理动作](../manager/README.md#指定写入目标)显式传入 `in` 或 `global: true`，没有默认写入目标。
-- **Node**：`@just-run/install` 导出 `manageDependencies(command, args, location)`。
-  `location` 传使用方清单路径或含 `consumerManifest` 的选项对象。**省略清单会操作全局环境**。
+## 从 Node 管理依赖
 
 手动链接主入口时，确保 Declarations 能解析 `@just-run/cli`，CLI 能解析 `@just-run/contracts`。
 
-## 按目标核对效果
+`manageDependencies(command, args, location)` 直接返回操作结果，失败抛错。`location` 是使用方清单路径或选项对象，不是目录。
 
-`args.target` 选依赖，不选使用方。省略它时，`install` 恢复已有依赖，`update` [更新全部依赖](releases.md#持久切换)。`install` 指定包别名时可能直接换版。
+例如，已获准在 `app/` 按锁恢复依赖时，从它的上一级调用：
 
-若目标是[作者目录](releases.md#从作者目录安装)，`install` 和 `use` 会执行构建和本机发布。先确认代码可信且获准执行；直接从 Node 调用时还须提供 `location.buildAuthor`。
+```js
+import { resolve } from "node:path";
+import { manageDependencies } from "@just-run/install";
 
-按来源[核对返回结果](dependencies.md#核对安装结果)。要用 Node 创建或撤销命令链接，另看 [`launcherEntry` 的用法](commands.md#从请求或-node-宿主管理链接)。
+const consumerManifest = resolve("app/jr.yaml");
+const result = await manageDependencies("install", { frozenLockfile: true }, { consumerManifest });
+console.log(result.manifests);
+```
+
+`command` 选上表中的操作名，`args.target` 是位置参数。无目标、无选项也要传 `{}`。
+`args` 的 `source`、`frozenLockfile`、`latest` 分别对应 `--source`、`--frozen-lockfile`、`--latest`。
+
+按需要在 `location` 中补充：
+
+- `resources`：含 `packages/bundled.json` 的完整 JR 资源目录，供 [pnpm 使用随版包](docs/dependencies.md#pnpm-与工作区)。
+- `buildAuthor`：从作者目录安装时必须提供的异步函数，接收作者清单路径、构建目录、发行目录，返回 `{ version, manifest }`。可用同版 `@just-run/build/author` 的 `buildAuthor`。
+- `launcherEntry`：为全局源码或包[创建命令链接](docs/commands.md#从请求或-node-宿主管理链接)时指定 JR 启动文件。`link` 和 `unlink` 不接受 `consumerManifest`。

@@ -6,7 +6,7 @@
 
 维护者希望项目 A 的上传命令和项目 B 的 Node 客户端共用存储配置。今天用系统钥匙串，明天换成自己的程序，只改一处，甚至不用 JR 或 Object Store 作者知道这个实现。
 
-已采用[统一设置](../decisions/261224-unify-plugin-settings.md)和[按字段共用](../decisions/261224-share-settings-by-field.md)。当前用法见 [JR Settings](../../../plugins/settings/README.md) 和[受信提供方](../../../plugins/settings/providers.md)。
+已采用[统一设置](../decisions/261224-unify-plugin-settings.md)和[按字段共用](../decisions/261224-share-settings-by-field.md)。当前用法见 [JR Settings](../../../plugins/settings/README.md) 和[受信提供方](../../../plugins/settings/docs/providers.md)。
 
 ## 思路怎么变了
 
@@ -23,15 +23,15 @@
 
 ### 谁可以提供凭据
 
-采用受信装配：用户在自己的绑定里选择实现、传入静态参数，限定消费插件、配置名和字段。业务设置只选绑定，例如 `work-r2`。安装普通插件或在当前目录放同名模块不能授予取值权限。维护者接受低频自定义场景需要额外接入步骤，前提是能实际使用。随版命令支持环境取值；自有程序可由[受信 Node 宿主注册](../../../plugins/extensions/object-store/integration.md#自定义凭据来源)。
+采用受信装配：用户在自己的绑定里选择实现、传入静态参数，限定消费插件、配置名和字段。业务设置只选绑定，例如 `work-r2`。安装普通插件或在当前目录放同名模块不能授予取值权限。维护者接受低频自定义场景需要额外接入步骤，前提是能实际使用。随版命令支持环境取值；自有程序可由[受信 Node 宿主注册](../../../plugins/extensions/object-store/docs/integration.md#自定义凭据来源)。
 
 ### 一种引用，两种交付方式
 
-早期离线对照中，[只读回调](../../../plugins/runtime/assembly.md#纯代码装配与释放)在显式质量 75 时没有调用，省略时调用一次得到 90，120 被拒。普通值可由回调返回并按业务约束校验。凭据不能作为普通动作结果交接，因此模拟签名器在受信进程中保留取钥函数，使用时才调用。
+早期离线对照中，[只读回调](../../../plugins/runtime/docs/assembly.md#纯代码装配与释放)在显式质量 75 时没有调用，省略时调用一次得到 90，120 被拒。普通值可由回调返回并按业务约束校验。凭据不能作为普通动作结果交接，因此模拟签名器在受信进程中保留取钥函数，使用时才调用。
 
 ### OSS 的调用层次
 
-默认 CLI 与[默认 Node 客户端](../../../plugins/extensions/object-store/integration.md#默认-node-入口)使用同一份 Settings。配置缺失或无效即报错，避免查询结果和实际上传目标不一致。显式 `--env` 和 JR 动作使用执行端环境；[全参数客户端](../../../plugins/extensions/object-store/access.ts)由调用方指定目标和策略。用法见[选择存储配置](../../../plugins/extensions/object-store/README.md#选择存储配置)。
+默认 CLI 与[默认 Node 客户端](../../../plugins/extensions/object-store/docs/integration.md#默认-node-入口)使用同一份 Settings。配置缺失或无效即报错，避免查询结果和实际上传目标不一致。显式 `--env` 和 JR 动作使用执行端环境；[全参数客户端](../../../plugins/extensions/object-store/access.ts)由调用方指定目标和策略。用法见[选择存储配置](../../../plugins/extensions/object-store/README.md#选择存储配置)。
 
 [批量入口](../../../plugins/extensions/object-store/actions.ts)在同批首次联网或签名时才取钥。全批命中确认时，准备或复查可以不取钥；出链和取回仍需凭据。当前凭据提供方接口交接密钥对，单独的签名服务不是该接口的实现。
 

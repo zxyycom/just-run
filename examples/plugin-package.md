@@ -2,7 +2,7 @@
 
 用同一个 `app/` 验证三件事：能把作者的命令改名挂载，能在请求中换掉发送动作，移开作者目录后仍能读到随包文件。只想试前两项，完成[源码联调](#直接引用作者清单)即可。
 
-先[准备 jr 和 global-jr](../docs/installation/start.md#运行-jr)。在现有项目和 pnpm 工作区之外的空目录里，新建相邻的 `stamp/`（提供方）和 `app/`（使用方）。下文路径以这个空目录为起点，命令在各步指定的目录运行。
+先[准备 jr 和 global-jr](../docs/composition/tools.md#运行-jr)。在现有项目和 pnpm 工作区之外的空目录里，新建相邻的 `stamp/`（提供方）和 `app/`（使用方）。下文路径以这个空目录为起点，命令在各步指定的目录运行。
 
 ## 直接引用作者清单
 
@@ -99,7 +99,7 @@ global-jr run send.yaml
 
 ## 保留别名，换成插件包
 
-准备 [pnpm 11.9.0、Bun 和 tar](../plugins/build/package.md#交付可组合的插件包)。下面保留 `lib`，所以挂载和请求都不用改。
+准备 [pnpm 11.9.0、Bun 和 tar](../plugins/build/docs/package.md#交付可组合的插件包)。下面保留 `lib`，所以挂载和请求都不用改。
 
 1. 在 `stamp/` 运行 `global-jr pack ../stamp.tgz`。
 2. 给 `app/` 增加 `package.json`（内容为 `{"private":true}`），把 `app/jr.yaml` 中的 `lib` 一行换成 `lib: {package: stamp}`。在 `app/` 执行 `global-jr add ../stamp.tgz --in .`。
@@ -114,4 +114,4 @@ global-jr run send.yaml
 node review.mjs check guide
 ```
 
-应输出 `v2`。这里交付的是 `review` 命令树，不含使用方单独运行的 `send.yaml`；需要把回调也打进去时，见[固定组合](../plugins/build/composition.md#在固定组合中传入回调)。
+应输出 `v2`。这里交付的是 `review` 命令树，不含使用方单独运行的 `send.yaml`；需要把回调也打进去时，见[固定组合](../plugins/build/docs/composition.md#在固定组合中传入回调)。

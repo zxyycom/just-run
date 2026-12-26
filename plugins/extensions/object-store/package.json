@@ -31,6 +31,6 @@
     "settings.ts",
     "r2.ts",
     "README.md",
-    "integration.md"
+    "docs/integration.md"
   ]
 }

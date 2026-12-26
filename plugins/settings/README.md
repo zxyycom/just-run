@@ -2,13 +2,13 @@
 
 **使用已有插件**：先[找到可填字段](#找到插件和可填字段)，再[生成配置模板](#从模板开始)或[查实际值和来源](#修改与查询)。需要多个插件共用同一设置时，见[共用一个值](#共用一个值)。
 
-**第一次试用**：没有插件时，先[创建本地示例](development.md#声明插件设置)，看到 `list` 结果后回到本页。
+**第一次试用**：没有插件时，先[创建本地示例](docs/development.md#声明插件设置)，看到 `list` 结果后回到本页。
 
-**开发插件**：固定值和批次文件里的值可直接传给处理函数，[无需 Settings](development.md#什么时候需要-settings)。要沿用用户偏好，入口须按声明[读取设置](development.md#从-node-调用)再传值。
+**开发插件**：固定值和批次文件里的值可直接传给处理函数，[无需 Settings](docs/development.md#什么时候需要-settings)。要沿用用户偏好，入口须按声明[读取设置](docs/development.md#从-node-调用)再传值。
 
 ## 找到插件和可填字段
 
-先[准备全局命令](../../docs/installation/start.md#运行-jr)。在含 `jr.yaml` 的项目根目录运行第一条，把后两条中的 `image` 换成查到的标识或别名：
+先[准备全局命令](../../docs/composition/tools.md#运行-jr)。在含 `jr.yaml` 的项目根目录运行第一条，把后两条中的 `image` 换成查到的标识或别名：
 
 ```sh
 global-jr settings list --in .
@@ -18,7 +18,7 @@ global-jr settings explain image --in .
 
 `list` 返回 JSON 数组，每个提供方列一次。按 `id` 或 `names` 中的依赖别名、命令挂载名选插件，核对 `version` 和 `source`。同一标识有多个来源时，先消除冲突。
 
-本项目和直接依赖都能声明设置，即使没有公开命令。设置查询不会沿别名遍历间接依赖的私有绑定；跨层提供设置时，注意[挂载为根命令还是子命令](development.md#在另一个项目改挂命令)。返回 `[]` 表示当前范围没找到声明。
+本项目和直接依赖都能声明设置，即使没有公开命令。设置查询不会沿别名遍历间接依赖的私有绑定；跨层提供设置时，注意[挂载为根命令还是子命令](docs/development.md#在另一个项目改挂命令)。返回 `[]` 表示当前范围没找到声明。
 
 `schema` 列出指定层允许填写的字段和范围，`explain` 给出合并后的值和来源。**`--in` 选插件声明，`--scope` 选配置文件层**。
 
@@ -26,11 +26,11 @@ global-jr settings explain image --in .
 
 只使用受信声明。**普通值会公开显示，不要填写密钥。**
 
-凭据字段只接受全局或用户层的具名引用，如 `credentials: {from: work-r2}`。管理命令只检查和返回引用；需要实际值时，由执行端调用[受信设置提供方](providers.md)并核对授权。
+凭据字段只接受全局或用户层的具名引用，如 `credentials: {from: work-r2}`。管理命令只检查和返回引用；需要实际值时，由执行端调用[受信设置提供方](docs/providers.md)并核对授权。
 
 ## 先试一次目录覆盖
 
-以下步骤使用[示例项目](development.md#声明插件设置)的隔离环境，在 `image-demo/` 中运行。已有目录设置时先备份该层文件；`unset` 删除该层的字段，**不能找回被 `set` 覆盖的旧值**。
+以下步骤使用[示例项目](docs/development.md#声明插件设置)的隔离环境，在 `image-demo/` 中运行。已有目录设置时先备份该层文件；`unset` 删除该层的字段，**不能找回被 `set` 覆盖的旧值**。
 
 ```sh
 global-jr settings schema image --in . --scope directory
@@ -99,16 +99,16 @@ global-jr settings explain image --in .
 
 ### 结果不完整时
 
-管理命令只预检[内联动作和文件请求](requests.md)，不执行取值动作。若 `explain` 列出 `requests`，`values` 和 `sources` 只是暂定结果：
+管理命令只预检[内联动作和文件请求](docs/requests.md)，不执行取值动作。若 `explain` 列出 `requests`，`values` 和 `sources` 只是暂定结果：
 
 - 不带 `--scope` 的 `check` 正常退出，但返回 `ok: false` 和 `requests`。指定层时只报告本层待取请求。脚本须检查 `ok`，不能只看退出码。
-- `get` 以非零状态退出。核对请求来源后，使用[已接入全局动作的入口](requests.md#核对显式参数和按需执行)调用 `resolve()` 取值。
+- `get` 以非零状态退出。核对请求来源后，使用[已接入全局动作的入口](docs/requests.md#核对显式参数和按需执行)调用 `resolve()` 取值。
 
 ### 写入和撤销
 
 - `set` 修改一个顶层字段。字符串字段直接传文本，可空字符串还可传 `null` 表示空值。其他字段优先按 JSON 解析。例如同时允许字符串和整数时，`42` 是整数，`'"42"'` 是字符串。
   值以 `-` 开头时，把选项移到前面，在值前加 `--`。
-- 在允许[内联动作](requests.md#为单个字段填写动作)的字段上，`set` 也接收单动作 JSON 对象，如 `'{"$findPython":{}}'`。要保存外观相同的字符串，用 `edit` 写带引号的 YAML 字符串。
+- 在允许[内联动作](docs/requests.md#为单个字段填写动作)的字段上，`set` 也接收单动作 JSON 对象，如 `'{"$findPython":{}}'`。要保存外观相同的字符串，用 `edit` 写带引号的 YAML 字符串。
 - `edit` 用进程的 `VISUAL` 或 `EDITOR` 打开副本。指定单个可执行文件，不带参数，等保存后再退出。取消时不保存。编辑器退出失败、本层校验失败或原文件已被他人改动时，不覆盖原文件。
 - `unset` 撤销字段，字段不存在时返回 `changed: false`。允许的 `null` 是值，不是删除。自动修改不能保留其他内容时，用 `edit` 手动处理。
 
@@ -130,10 +130,10 @@ global-jr settings explain image --in .
 
 普通字段按声明允许的来源依次覆盖：**插件默认值 → 共用三层 → 插件专属三层 → 映射的环境变量 → 本次显式参数**。两组三层都按上表顺序。对象递归合并，数组和标量整体替换。
 
-受信全局层和用户层可用[动作计算默认值](requests.md)。目录层、普通对象和嵌套数据不解释为动作；普通设置中的 `$ref`、`$merge` 不会展开。
+受信全局层和用户层可用[动作计算默认值](docs/requests.md)。目录层、普通对象和嵌套数据不解释为动作；普通设置中的 `$ref`、`$merge` 不会展开。
 
 需要独立配置时，在目标层用 `init` 加 `--profile work`，后续读写也加同一选项。
-专属层改读 `<根>/<id>/profiles/work.yaml`，不继承 `settings.yaml`。也可单独提供 [`profiles/work.jr/` 请求](requests.md)。
+专属层改读 `<根>/<id>/profiles/work.yaml`，不继承 `settings.yaml`。也可单独提供 [`profiles/work.jr/` 请求](docs/requests.md)。
 
 共用值仍参与合并，但不能代替命名配置。允许的各层都找不到该配置或选中文件无效时会报错。
 
@@ -141,7 +141,7 @@ global-jr settings explain image --in .
 
 例如，项目里有 Image Kit 和 Video Kit，分别挂为 `image` 和 `video`。先查看允许共用的字段，再设置两者共用的 Python。
 
-**本例从隔离的空设置开始**：按[示例项目](development.md#声明插件设置)隔离用户主目录和 `JR_HOME`，确保全局、用户和当前目录三层设置均为空，且未设置 `IMAGE_KIT_PYTHON` 和 `VIDEO_KIT_PYTHON`。
+**本例从隔离的空设置开始**：按[示例项目](docs/development.md#声明插件设置)隔离用户主目录和 `JR_HOME`，确保全局、用户和当前目录三层设置均为空，且未设置 `IMAGE_KIT_PYTHON` 和 `VIDEO_KIT_PYTHON`。
 
 共用值会影响读取同一文件的其他插件。请把示例路径换成实际解释器路径：
 

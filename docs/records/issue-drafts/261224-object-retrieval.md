@@ -4,7 +4,7 @@
 
 ## 起因
 
-使用者希望取回文件像上传一样方便。上传方可能保留了回执，也可能只记得文件名；接收方往往只有一条分享链接。这里讨论 [Object Store](../../../plugins/extensions/object-store/README.md)，不是从 JR 服务端按摘要[下载托管附件](../../../plugins/service/hosting/files.md#按摘要取件)。
+使用者希望取回文件像上传一样方便。上传方可能保留了回执，也可能只记得文件名；接收方往往只有一条分享链接。这里讨论 [Object Store](../../../plugins/extensions/object-store/README.md)，不是从 JR 服务端按摘要[下载托管附件](../../../plugins/service/docs/requests/files.md#按摘要取件)。
 
 ## 思路怎么变了
 
@@ -21,6 +21,6 @@
 
 ## 结论与去向
 
-`fetch-object-from-receipt` 采用**单件上传回执**：原件移走后，仍能按回执校验副本。[CLI](../../../plugins/extensions/object-store/README.md#取回单件)和[两种 Node 客户端](../../../plugins/extensions/object-store/integration.md#在受信-node-进程内出链)沿用同一[存储目标](../../../plugins/extensions/object-store/README.md#选择存储配置)，由[受信端](../decisions/261222-keep-r2-access-at-delivery.md)提供读权限。取回以本次读取为准，不依赖[分享链接的时长](261224-object-link-ttl.md)。
+`fetch-object-from-receipt` 采用**单件上传回执**：原件移走后，仍能按回执校验副本。[CLI](../../../plugins/extensions/object-store/README.md#取回单件)和[两种 Node 客户端](../../../plugins/extensions/object-store/docs/integration.md#在受信-node-进程内出链)沿用同一[存储目标](../../../plugins/extensions/object-store/README.md#选择存储配置)，由[受信端](../decisions/261222-keep-r2-access-at-delivery.md)提供读权限。取回以本次读取为准，不依赖[分享链接的时长](261224-object-link-ttl.md)。
 
 验收应对照副本的长度与摘要，并在下载途中创建目标，确认对方文件不被替换。用[对象存储联验](../../testing/integrations.md#私有-r2-对象存储)复核。回执不含原始文件名；整批恢复目录需要另存名称、版本与回执的对应关系。

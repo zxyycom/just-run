@@ -66,4 +66,4 @@ schema: {type: object, properties: {text: {type: string, minLength: 1}}}
 
 在副本目录执行 `jr notes count "  Notes  "` 仍输出 `5`，但 `jr notes count ""` 校验失败，退出码为 `1`。
 
-若把 JR 命令树的目标改为 `./text.mjs#count`，函数收到输入和[命令上下文](../../inputs.md#读取调用上下文)，可以读 `ctx.cli`。需要 `ctx.get`、`ctx.call` 或动作契约时，保留 `$count`。上面的独立脚本则只把输入传给函数。
+若把 JR 命令树的目标改为 `./text.mjs#count`，函数收到输入和[命令上下文](../../docs/inputs.md#读取调用上下文)，可以读 `ctx.cli`。需要 `ctx.get`、`ctx.call` 或动作契约时，保留 `$count`。上面的独立脚本则只把输入传给函数。

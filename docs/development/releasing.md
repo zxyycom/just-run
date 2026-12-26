@@ -25,7 +25,7 @@ bun run release ./candidate
 
 ## 准备正式提交
 
-1. 需要改版时，仅在获准的独占工作副本运行 `bun run release --set-version X.Y.Z`（换成目标版本）。按[发行请求](../../requests/release.yaml)核对根版本、同版 Settings 和各插件的 Settings 依赖。插件自身[单独定版](../../plugins/build/versions.md)。
+1. 需要改版时，仅在获准的独占工作副本运行 `bun run release --set-version X.Y.Z`（换成目标版本）。按[发行请求](../../requests/release.yaml)核对根版本、同版 Settings 和各插件的 Settings 依赖。插件自身[单独定版](../../plugins/build/docs/versions.md)。
 2. 核准的提交须包含定版结果和非空的 `docs/releases/<版本>.md`，例如 [0.3.0 发行说明](../releases/0.3.0.md)。从干净检出[复验候选](#本机复验候选)，确认[随版说明](documentation.md#准备随版资料)中的同版源码链接可访问。
 
 ## 云端预演和发行

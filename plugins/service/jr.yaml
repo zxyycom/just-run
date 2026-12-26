@@ -87,8 +87,8 @@ exports:
             先选空闲回环端口。configure 只在当前用户的 JR_HOME 保存本机认证和空实例配置。
             有 --auto-start 时首次 health 可拉起全局安装的宿主，否则先用 start。默认常驻。
             另加 --idle-timeout-ms 才允许按需启动的宿主安全闲退。health 不续期。
-            用 manage preview-attach 预览，确认后再 attach。步骤见随版 docs/service/attachments.md。
-            实例配置见 docs/service/instances.md，批次提交和查询见 docs/hosting/batches.md。
+            用 manage preview-attach 预览，确认后再 attach。步骤见随版 plugins/just-run/service/docs/operations/attachments.md。
+            实例配置见 plugins/just-run/service/docs/operations/instances.md，批次提交和查询见 plugins/just-run/service/docs/requests/batches.md。
           examples:
             - '{cli} configure --listen 127.0.0.1:7310 --auto-start'
             - '{cli} health'
@@ -138,10 +138,10 @@ exports:
                 将 queueVersion: 2 与 move 一起传，按仍在队的申请调整；省略版本仍要求来源执行有效。
                 activate 用 batchId、submissionId 放行待激活批次，可加 move 改序或 hold 指定等待。
                 hold.executionIds 列旧执行，hold.until 列本次激活中须等到结算的执行。旧 pause 仍等整批。
-                传 move、hold 或 pause 时，revision 取同次 inspect 的 queue.revision。见 docs/hosting/queue.md。
-                manage lease 仅协调外部额度，见 docs/hosting/limits.md。
+                传 move、hold 或 pause 时，revision 取同次 inspect 的 queue.revision。见 plugins/just-run/service/docs/operations/queue.md。
+                manage lease 仅协调外部额度，见 plugins/just-run/service/docs/operations/limits.md。
                 observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
-                用 --file 传文件或标准输入。预览和确认步骤见随版 docs/service/attachments.md。
+                用 --file 传文件或标准输入。预览和确认步骤见随版 plugins/just-run/service/docs/operations/attachments.md。
               examples:
                 - {action: preview-attach, file: preview.yaml}
                 - {action: attach, file: approved.json}

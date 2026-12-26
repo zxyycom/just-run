@@ -14,7 +14,7 @@
 在 `jr.yaml` 的 `exports.cli` 下写命令签名和调用目标，`jr` 就能解析参数、生成帮助并调用函数。签名可以直接调用模块函数。只有需要动作契约时才把命令接到动作。
 
 示例假定已能运行 `jr` 和 `global-jr`。要单独构建 `cli.command` 动作，准备好 Bun，在插件源码目录执行 `global-jr build`。
-`dist/` 包含 `command.mjs`、本页、[输入说明](inputs.md)和笔记项目。
+`dist/` 包含 `command.mjs`、本页、[输入说明](docs/inputs.md)和笔记项目。
 
 例如，在空目录放入随附的 [text.mjs](examples/command-tree/text.mjs)，同级新建 `jr.yaml`：
 
@@ -28,8 +28,8 @@ exports:
 用 `jr title --help` 查看用法。
 
 - **组织命令**：[路径与别名](#路径与别名) · [签名与选项](#签名与选项)
-- **对接函数**：[文件与标准输入](inputs.md#用文件或标准输入调用动作) · [调用上下文](inputs.md#读取调用上下文) · [调用目标与输出](#调用目标与输出)
-- **已有参数处理逻辑**：函数可[接收原始参数](inputs.md#转交原始参数)。已有 YAML 请求需要把参数数组转成对象时，用 [`cli.command` 动作](inputs.md#在组合请求中解析参数)。
+- **对接函数**：[文件与标准输入](docs/inputs.md#用文件或标准输入调用动作) · [调用上下文](docs/inputs.md#读取调用上下文) · [调用目标与输出](#调用目标与输出)
+- **已有参数处理逻辑**：函数可[接收原始参数](docs/inputs.md#转交原始参数)。已有 YAML 请求需要把参数数组转成对象时，用 [`cli.command` 动作](docs/inputs.md#在组合请求中解析参数)。
 
 ## 逐级查看帮助
 
@@ -73,7 +73,7 @@ jr notes title format "Quick start" --upper
 | 当前节点 | 示例写法 |
 | --- | --- |
 | [按签名解析](#签名与选项) | 按最终字段名和类型写对象。`--out-dir` 对应 `outDir`；有 `field` 时用指定的名字 |
-| [转交原始参数](inputs.md#转交原始参数) | `argv: true` 时对象只写 `args` 字符串数组，如 `examples: [{args: [inspect]}]` |
+| [转交原始参数](docs/inputs.md#转交原始参数) | `argv: true` 时对象只写 `args` 字符串数组，如 `examples: [{args: [inspect]}]` |
 | 只有子命令的分组 | 用文本指向一次具体调用，例如在 `notes` 下写 `examples: ['{cli} count hello']` |
 
 ### 从公开声明读取示例
@@ -173,16 +173,16 @@ catalog info x --source=local
 
 ## 用文件或标准输入调用动作
 
-命令函数决定文件格式、路径基准和 `-` 的含义，见[读取文件与管道](inputs.md#用文件或标准输入调用动作)。
+命令函数决定文件格式、路径基准和 `-` 的含义，见[读取文件与管道](docs/inputs.md#用文件或标准输入调用动作)。
 
 ## 读取调用上下文
 
-本地命令可通过 `ctx.cli` 读取工作目录和标准输入，见[调用上下文](inputs.md#读取调用上下文)。
+本地命令可通过 `ctx.cli` 读取工作目录和标准输入，见[调用上下文](docs/inputs.md#读取调用上下文)。
 
 ## 转交原始参数
 
-- 只保留首个位置参数后的输入：用 [`stopAtPositional: true`](inputs.md#从首个位置参数起保留原文)。
-- 由函数自行解析：用 [`argv: true`](inputs.md#转交原始参数) 接收尚未消费的参数。
+- 只保留首个位置参数后的输入：用 [`stopAtPositional: true`](docs/inputs.md#从首个位置参数起保留原文)。
+- 由函数自行解析：用 [`argv: true`](docs/inputs.md#转交原始参数) 接收尚未消费的参数。
 
 ## 调用目标与输出
 

@@ -1,41 +1,97 @@
 # 选择项目命令或全局命令
 
-`jr` 和 `global-jr` 共用一个启动器。它决定去哪里找命令，[操作对象](../../docs/installation/start.md#选择操作范围)由命令自己选择。只需运行一棵固定命令树时，直接用 Node 运行[独立命令](../build/artifacts.md#分发命令树)，无需接入启动器。
+启动器选择**到哪里找命令**。JR 的 `jr` 和 `global-jr` 共用这个启动器。只需运行一棵固定命令树时，直接用 Node 运行[独立命令](../build/docs/artifacts.md#分发命令树)即可。
 
 ## 确认用的是哪一份 JR
 
-准备 Node.js 24.18+，按[安装说明](../../docs/installation/start.md#临时使用两个命令)准备两个命令。使用[源码入口](../../docs/development/setup.md#从本仓运行)时，改用 `plugins/launcher/main.ts` 作为会话函数的入口。
+在项目中运行 `jr --help`，再用 `global-jr --help` 对照。两条命令即使来自同一个文件，也可能列出不同的入口：
 
-进入[笔记示例](../../examples/command-tree/jr.yaml)所在目录，比较：
+- `jr`（`nearest`）从工作目录向上找最近的 `jr.yaml`。找到项目就只查它的命令，即使没有匹配项也不回退。找不到项目才选全局环境。
+- `global-jr`（`global`）直接选全局环境。全局清单是 `JR_HOME/jr.yaml`，`JR_HOME` 默认是 `~/.jr`。自定义了全局命令时，以该清单为准。
 
-```sh
-jr notes count "Quick start"
-global-jr check
+例如在[笔记项目](../../examples/command-tree/jr.yaml)目录，`jr notes count "Quick start"` 输出 `11`，`jr check` 则找不到命令。用 `global-jr check` 检查 JR 本身。
+
+启动器不替命令选[操作对象](../../docs/composition/tools.md#选择操作范围)。仍在笔记目录运行 `global-jr run count.yaml`，全局提供 `run`，笔记项目提供动作，首项回执的 `result` 为 `11`。
+
+## 临时使用两个命令
+
+准备 Node.js 24.18+。在含已核验的 `just-run.min.mjs` 的目录，按终端选一段。用[源码入口](../../docs/development/setup.md#从本仓运行)时，在仓库根把第一行的文件名换成 `plugins/launcher/main.ts`。
+
+直接用 Node 运行该文件时，未设置 `JR_INVOKED_AS` 默认选 `jr`。以下函数记录入口的绝对路径，逐次指定调用名。切换目录后仍用同一文件，工作目录随终端变化。若有同名函数或别名，另开干净会话；关闭会话即撤销。
+
+**Bash**：
+
+```bash
+jrEntry="$PWD/just-run.min.mjs"
+jr() { JR_INVOKED_AS=jr node "$jrEntry" "$@"; }
+global-jr() { JR_INVOKED_AS=global-jr node "$jrEntry" "$@"; }
 ```
 
-- `jr` 从工作目录向上找最近的 `jr.yaml`。这里由笔记项目提供 `notes`，输出 `11`。只有找不到项目才用全局环境；在这里运行 `jr check` 会报找不到命令。
-- `global-jr` 直接选全局环境。默认的 [`check`](../../docs/installation/start.md#检查运行环境) 成功时返回 `ok: true`。核对 `entry` 指向源码入口还是 `just-run.min.mjs`。完整安装时 `readme` 指向随版说明，只有单文件时没有该字段。
+**PowerShell 7.4+**：
 
-要验证命令与动作来源的区别，运行 `global-jr run count.yaml`。全局提供 `run`，仍由[笔记项目提供动作](../../docs/execution/overview.md#从目录找到入口)，回执首项的 `result` 为 `11`。
+```powershell
+$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
+function jr {
+  $previous = $env:JR_INVOKED_AS
+  try {
+    $env:JR_INVOKED_AS = $MyInvocation.MyCommand.Name
+    if ($MyInvocation.ExpectingInput) { $input | node $jrEntry @args }
+    else { node $jrEntry @args }
+  } finally { $env:JR_INVOKED_AS = $previous }
+}
+${function:global-jr} = ${function:jr}
+```
+
+PowerShell 函数可转发[管道中的文本输入](../cli/docs/inputs.md#用文件或标准输入调用动作)；传字面量 `--` 时写成 `'--'`。
+
+## 检查运行环境
+
+在同一会话中执行：
+
+```sh
+global-jr check
+global-jr --help
+jr --help
+```
+
+检查默认的 `check` 返回的 JSON：
+
+- `ok: true` 表示当前 `node` 版本满足启动参数 `required`。版本不符时命令以非零状态退出，对照 `node -v` 和报错中的要求。自检不验证业务插件。
+- `entry` 是实际启动文件的绝对路径。只有 `jr` 时，在项目外用 `jr check` 找到它。需要另一入口时，按[会话函数](#临时使用两个命令)指定这个文件。
+- `readme` 仅在入口目录（源码模式为宿主清单目录）同时有 `README.md` 和 `skills/just-run/SKILL.md` 两个文件时返回。它指向本版 README，不能据此断定全部示例齐备。
+
+后两条帮助用于对照[命令环境](#确认用的是哪一份-jr)，在项目外可能相同。要在新终端也直接输入命令名，另行[启用并创建链接](../install/docs/commands.md#全局启用-jr)。
 
 ## 在 Node 中选择启动方式
 
-以下包名指[同版源码链接](../../docs/development/setup.md#单独消费源码入口)。恢复各包依赖后，用 `runEnvironment` 取得命令树的终端结果。例如在能解析该包的笔记项目副本中运行以下 ES 模块：
+将 `@just-run/launcher` 和它的 `link:` 依赖按[同版源码布局](../../docs/development/setup.md#单独消费源码入口)放置，分别按锁恢复。手动链接时，确认实际导入可选依赖的包能解析它们，尤其是 [Manager](../manager/README.md#准备源码依赖) 和 [Local](../local/README.md#在请求或-node-中复用)。
 
-```js
+在启动器源码包根用它的 [`jr.yaml`](jr.yaml) 试分派，无需全局安装：
+
+```sh
+node --input-type=module <<'JS'
 import { runEnvironment } from "@just-run/launcher";
 
 const fallback = async () => ({ stdout: "", stderr: "没有全局命令\n", exitCode: 1 });
-const result = await runEnvironment(["notes", "count", "Quick start"], "nearest", fallback);
-console.log(result.exitCode, result.stdout.trim()); // 0 11
+const result = await runEnvironment(["--help"], "nearest", fallback);
+console.log(result.exitCode, result.stdout.trim());
+JS
 ```
 
-`nearest` 对应 `jr`，`global` 对应 `global-jr`。选到全局环境后，若没有全局清单或清单未定义命令，才调用 `fallback(args)`。独立脚本直接继承标准流，输出不在返回值里。
+应输出 `0 launcher：check`。`runEnvironment(args, environment, fallback)` 返回终端结果。分派失败可能抛错，取得结果后仍要检查 `exitCode`。
+
+结构化命令的输出在 `stdout` 和 `stderr` 中。独立脚本直接继承标准流，输出不再收集进返回值。
+
+只有选到全局环境，且没有全局清单或其中没有自己的命令时，才调用 `fallback(args)`。只声明依赖不算自定义命令。清单指定 `defaultCli` 时运行该命令树，否则按公开命令和作者命令分派。
 
 ## 让源码和制品共用启动策略
 
 启动源码时，从 `@just-run/launcher/source` 导入 `startSource`。用 `await startSource(file)` 指定宿主清单路径；省略时从启动器包的上级目录向上查找。
 
-源码入口和[共用一个文件的命令](../build/standalone.md#输出文件与入口选择)按 `JR_INVOKED_AS` 选择 `buildRuntime` 中的启动参数，未指定时用 `defaultCli`。改文件名不会切换入口。
+源码入口和[共用一个文件的命令](../build/docs/standalone.md#输出文件与入口选择)按 `JR_INVOKED_AS` 选择 `buildRuntime` 中的启动参数，未指定时用 `defaultCli`。改文件名不会切换入口。
 
-按 [JR 的示例](../build/standalone.md#示例jr-如何共用一个文件)将 `start` 指向 `@just-run/launcher` 的根入口。启动器读取进程参数，按 `options.environment` 分派并写出终端结果。挂载 [`check`](jr.yaml) 时还需提供 `options.node` 版本范围。
+按 [JR 的示例](../build/docs/standalone.md#示例jr-如何共用一个文件)将 `start` 指向 `@just-run/launcher` 的根入口。
+`start(defaultCommand, options)` 读取进程参数，按 `options.environment`（`nearest` 或 `global`）分派并写出终端结果。
+
+挂载 [`check`](jr.yaml) 时还须在 `options.node` 提供有效的 Node.js 版本范围。
+直接调用 `runEnvironment` 时，第四个参数可传 `{ launcherEntry, sourceManifest, launcherOptions }`，供自检定位宿主并读取 `launcherOptions.node`。

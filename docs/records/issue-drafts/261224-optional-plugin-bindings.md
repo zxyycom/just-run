@@ -28,7 +28,7 @@
 
 ## 结论与去向
 
-- [运行时可选](../decisions/261224-defer-absent-optional-callbacks.md)：提供方[声明可选包](../../projects/manifest.md)，只有确实缺席的回调保留为未验证目标。普通查询不执行刷新；请求刷新才报告别名和包名。直接调用、损坏的安装和已安装却缺少动作仍严格检查。
-- [交付时选择](../decisions/261224-select-optional-bindings-at-build-time.md)：即使作者装好了刷新插件，也能在[构建请求](../../../plugins/build/artifacts.md#在请求中选择构建目标)中显式省略可选回调；默认独立命令必须带齐。插件包保留外部引用，消费项目决定是否安装；离线应用以消费项目的锁为准。
+- [运行时可选](../decisions/261224-defer-absent-optional-callbacks.md)：提供方[声明可选包](../../composition/manifest.md)，只有确实缺席的回调保留为未验证目标。普通查询不执行刷新；请求刷新才报告别名和包名。直接调用、损坏的安装和已安装却缺少动作仍严格检查。
+- [交付时选择](../decisions/261224-select-optional-bindings-at-build-time.md)：即使作者装好了刷新插件，也能在[构建请求](../../../plugins/build/docs/artifacts.md#在请求中选择构建目标)中显式省略可选回调；默认独立命令必须带齐。插件包保留外部引用，消费项目决定是否安装；离线应用以消费项目的锁为准。
 
 [同包双项目联验](../../../tests/distribution/optional-plugin.integration.ts)对照依赖安装和省略时的预览、设置发现及刷新次数；[独立构建联验](../../../tests/distribution/artifact-build.integration.ts)对照完整与精简制品。

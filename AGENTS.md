@@ -10,7 +10,7 @@
 
 维护文档、示例或 Agent 指令时用 [ai-ready-docs](.agents/skills/ai-ready-docs/SKILL.md) 审阅。根目录的 Markdown 只留 README 和 AGENTS，`docs/` 直属只留文档导航。
 
-插件自己的用法随插件维护。JR 自身的组合、共同约定、工程规范和记录放在 `docs/`。按[正文归属](docs/development/documentation.md#选择正文位置)从相应领域链接。
+先按[正文归属](docs/development/documentation.md#选择正文位置)确定谁定义行为，再从读者的任务入口链接。插件用法随插件维护；JR 自身的组合、共同约定、工程规范和记录放在 `docs/`。
 
 ## 实现原则
 
@@ -30,7 +30,7 @@
 ## 项目知识维护
 
 - 讨论、设计、评审或实施涉及长期取舍时，先用 [Decision Records](.agents/skills/decision-records/SKILL.md) 查阅相关决策和候选。决定形成或改变时，在任务范围内自主维护记录。
-- 交付前按[项目知识维护](docs/development/knowledge-maintenance.md)核对讨论结论和实际改动，补齐遗漏。实施 Change 时，在勾选相应任务前完成交接。
+- 交付前按[项目知识维护](docs/records/README.md)核对讨论结论和实际改动，补齐遗漏。实施 Change 时，在勾选相应任务前完成交接。
 
 ## 交付
 

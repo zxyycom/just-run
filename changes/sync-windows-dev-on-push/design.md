@@ -6,7 +6,7 @@
 
 [本机制品联调](../../docs/development/local-trial.md)可直接使用当前工作树。以下只设计远端已更新后的自动跟进，通知、取件与切版尚未接通。用户希望以 hook 通知替代固定周期查询，认可 Windows 主动取件并限定可执行动作。启用真实入口需另行授权。
 
-JR 已有[受限上报和本机服务](../../plugins/service/instances.md)、[事件去抖](../../plugins/service/attachments.md#订阅和上报)、[独立构建](../../docs/development/build.md#独立构建-just-run)与[临时入口](../../docs/installation/start.md#临时使用两个命令)。部署边界以 WSL 仓库的 `docs/decisions/define-rootless-dev-container-trust-boundary.md` 为准。
+JR 已有[受限上报和本机服务](../../plugins/service/docs/operations/instances.md)、[事件去抖](../../plugins/service/docs/operations/attachments.md#订阅和上报)、[独立构建](../../docs/development/build.md#独立构建-just-run)与[临时入口](../../plugins/launcher/README.md#临时使用两个命令)。部署边界以 WSL 仓库的 `docs/decisions/define-rootless-dev-container-trust-boundary.md` 为准。
 
 ## Goals / Non-Goals
 
@@ -20,7 +20,7 @@ JR 已有[受限上报和本机服务](../../plugins/service/instances.md)、[�
 2. **接收提示。** 暂选 Windows 主动建立受限的通知连接，容器只报告项目标识、分支、完整提交号与事件标识。优先验证能否由 Windows 本地接收器转为 JR 受限事件；上报序号由接收器管理，提交号只作版本标识。接收器可唤醒已授权按需启动的验证实例。无需常驻查询 GitHub，也不要求闲退实例自己接收唤醒信号。
 3. **按本机配置取件。** 先核对来源身份和字段，拒绝通知附带的远端、命令、路径或任意参数。按登记的仓库和分支合并提示，Windows 从固定来源获取分支头。只接纳可核实的前进更新；分支删除、历史改写或来源不匹配时保留现场。首次启用先确认可信基线。通知中的提交号不能指定待执行代码。
 4. **隔离验证。** 按实际提交准备专用检出，核对允许的子模块来源和固定修订，按锁文件恢复依赖。用受限测试身份和独立的 `JR_HOME` 执行预先批准的构建及消费项目验证。先用临时入口和绝对制品路径选版；遇到直接导入源码的项目，单独验证其接入方式。候选本身含可执行代码，未授权执行时只取件。
-5. **交付结果。** 每轮固定一个提交与制品。用同一验证编号关联取件、构建、各消费项目结果和实际运行版本。若用[同批关系](../../plugins/execution/scheduling.md#同批前置关系)编排，成功依赖控制先后，观察者在各项结束后汇总；结果按编号另取。验证通过且仍为最新目标时原子切换开发入口，保留上一个可用版本。通知已接收、已取件、验证通过、已切换分别可查。
+5. **交付结果。** 每轮固定一个提交与制品。用同一验证编号关联取件、构建、各消费项目结果和实际运行版本。若用[同批关系](../../plugins/execution/docs/scheduling.md#同批前置关系)编排，成功依赖控制先后，观察者在各项结束后汇总；结果按编号另取。验证通过且仍为最新目标时原子切换开发入口，保留上一个可用版本。通知已接收、已取件、验证通过、已切换分别可查。
 
 ### Resulting Impacts
 

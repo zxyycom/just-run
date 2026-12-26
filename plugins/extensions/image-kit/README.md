@@ -10,7 +10,7 @@
 | 比返修 | `board` + `detail` | 给原件裁框，目标缩放比例为 0.5；可配概览 |
 | 按号找图 | `board` + `contact-sheet` | 等格、每页上限 24 张；`locate` 从号或位置还原原件 |
 | 避免再次有损压缩 | `board` + `lossless` | PNG；仍可能缩放或合成背景。取原件像素用 `revisit` |
-| 取色、标注、差分、近重复或运动 | [计算动作](measurements.md) | 从原件取数或另存成品；按任务查对应动作 |
+| 取色、标注、差分、近重复或运动 | [计算动作](docs/measurements.md) | 从原件取数或另存成品；按任务查对应动作 |
 
 准备 JR 和 Python 3.12。`locate` 只查回执，无需原图或 Pillow。
 拼版、复看和计算需要 Pillow（WebP 输出需编码支持），光流和 `sharpness` 另需 NumPy、OpenCV。
@@ -140,7 +140,7 @@ output: {max_bytes: 409600}
 
 `hits` 记录命中位置，点选返回原图点和所在图的裁区；`images` 可直接交给计算动作。可指定原件 `crop` 替代命中裁区，或用 `full: true` 取整张。`revisit` 用相同输入从转正原件另存原像素 PNG 与来源回执。`revisit` 和下述 `selection` 未命中时均报错。
 
-`board` 和[计算动作](measurements.md#调用)可用 `selection` 替代 `images`。例如保存下列请求，执行 `jr image measure measure.yaml`：
+`board` 和[计算动作](docs/measurements.md#调用)可用 `selection` 替代 `images`。例如保存下列请求，执行 `jr image measure measure.yaml`：
 
 ```yaml
 selection: {receiptFile: hand/receipt.json, ids: [A1, B1]}

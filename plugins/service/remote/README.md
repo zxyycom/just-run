@@ -21,7 +21,7 @@ console.log(jobPending("queued"), jobPending("paused"));
 JS
 ```
 
-输出 `true false`。`checkId` 遇到无效提交号会抛错。`jobPending` 只对 `queued` 和 `running` 返回真，暂停也会结束等待。判断任务是否成功要看[各项回执](../hosting/batches.md#根据回执继续)。
+输出 `true false`。`checkId` 遇到无效提交号会抛错。`jobPending` 只对 `queued` 和 `running` 返回真，暂停也会结束等待。判断任务是否成功要看[各项回执](../docs/requests/batches.md#根据回执继续)。
 
 ## 查询已有批次
 
@@ -37,6 +37,6 @@ export async function follow(connect, id, tokenEnv, signal) {
 }
 ```
 
-新请求用 `client.submit(id, request)`，传普通请求对象。提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../hosting/batches.md#根据回执继续)。
+新请求用 `client.submit(id, request)`，传普通请求对象。提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../docs/requests/batches.md#根据回执继续)。
 
-要授权读取本地文件，用[批次命令](../hosting/files.md#授权本机附件)。要从 JR 请求中提交或控制执行，用 [Service 客户端动作](../README.md#先预览一次查询)。
+要授权读取本地文件，用[批次命令](../docs/requests/files.md#授权本机附件)。要从 JR 请求中提交或控制执行，用 [Service 客户端动作](../README.md#先预览一次查询)。

@@ -20,7 +20,7 @@
     "layout.py",
     "measurements.py",
     "README.md",
-    "measurements.md",
+    "docs/measurements.md",
     "examples"
   ]
 }

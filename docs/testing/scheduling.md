@@ -21,9 +21,9 @@
 | 混合队列补位 | [`node --test tests/scheduling/quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) 前项等 CPU 和 GPU，后项只等 GPU。扩 CPU 时后项继续等；扩 GPU 或降额使前项缺 CPU 时后项能补位 |
 | 等待撤销与重试 | [`quota-usage.test.ts`](../../tests/scheduling/quota-usage.test.ts) 查互等。GPU 余 2，两项各争 1，先撤一项再调 `wait()`：增 1 的动作收到通知，增 2 仍被拒 |
 | 管理入口 | [`node --test tests/scheduling/host-usage.test.ts`](../../tests/scheduling/host-usage.test.ts) 从管理入口查暂停、撤销和组合子批 |
-| [跨提交控制](../../plugins/service/hosting/executions.md) | [`node --test tests/scheduling/host-executions.test.ts`](../../tests/scheduling/host-executions.test.ts) 核对选错一项整组拒绝、前置和后继共同停止、重跑按选择顺序返回新执行，以及清理后按操作号续查和重放 |
-| [同批和跨批改序](../../plugins/service/hosting/queue.md#调整申请顺序) | [`node --test tests/scheduling/reorder.test.ts`](../../tests/scheduling/reorder.test.ts) 对照队列和实际启动记录。重启保留顺序、逐项暂停、动态申请号和截止时间；接回申请前，其他池可补位，同池后项不能抢走前项本轮可获配的份额 |
-| [待激活](../../plugins/service/hosting/batches.md#待激活)与[插队](../../plugins/service/hosting/queue.md#插队激活) | 命令、接管身份和权限见[服务入口](service.md#选择源码检查)；暂停范围、占用和回接见[插队场景](#验证插队与回接) |
+| [跨提交控制](../../plugins/service/docs/requests/executions.md) | [`node --test tests/scheduling/host-executions.test.ts`](../../tests/scheduling/host-executions.test.ts) 核对选错一项整组拒绝、前置和后继共同停止、重跑按选择顺序返回新执行，以及清理后按操作号续查和重放 |
+| [同批和跨批改序](../../plugins/service/docs/operations/queue.md#调整申请顺序) | [`node --test tests/scheduling/reorder.test.ts`](../../tests/scheduling/reorder.test.ts) 对照队列和实际启动记录。重启保留顺序、逐项暂停、动态申请号和截止时间；接回申请前，其他池可补位，同池后项不能抢走前项本轮可获配的份额 |
+| [待激活](../../plugins/service/docs/requests/batches.md#待激活)与[插队](../../plugins/service/docs/operations/queue.md#插队激活) | 命令、接管身份和权限见[服务入口](service.md#选择源码检查)；暂停范围、占用和回接见[插队场景](#验证插队与回接) |
 | 实例与动作共池 | [`node --test tests/hosting/instance-usage.test.ts`](../../tests/hosting/instance-usage.test.ts) 查共享、取消、关闭和未确认释放。另用[包外消费](runtime.md#打包和消费-node-库)验收公开类型和示例 |
 
 ### 实际入口与跨进程准入
@@ -36,7 +36,7 @@
 
 ## 验证插队与回接
 
-在进程内宿主对照[两批回执](../../plugins/service/hosting/batches.md#插队后核对回接)、实际启动记录与管理视图。按要排查的现象选择：
+在进程内宿主对照[两批回执](../../plugins/service/docs/requests/batches.md#插队后核对回接)、实际启动记录与管理视图。按要排查的现象选择：
 
 | 要验证的边界 | 命令与观察点 |
 | --- | --- |
@@ -45,11 +45,11 @@
 | 并发、重放与手动控制 | [`node --test tests/scheduling/reorder.test.ts`](../../tests/scheduling/reorder.test.ts) 查修订、旧批身份和暂停范围冲突；同一意向只改序一次，重开与回接不覆盖后续改序、手动暂停、停止或撤销 |
 | 根调用持有额度 | [`node --test tests/scheduling/host-usage.test.ts`](../../tests/scheduling/host-usage.test.ts) 让动作占 CPU 等显存，插队暂停报 409，普通改序仍可用原修订 |
 | 根票不占额度，子调用仍占用 | [`node --test tests/scheduling/insert-quota.test.ts`](../../tests/scheduling/insert-quota.test.ts) 对照子调用等 GPU 时是否归还 CPU：仍持有时报 409，两批回执与管理视图不变；归还后允许插队，核对自动回接、旧批完成及占用归零 |
-| [求键中断](../../plugins/service/hosting/recovery.md#中断后核对) | [`node --test tests/scheduling/insert-key-recovery.test.ts`](../../tests/scheduling/insert-key-recovery.test.ts) 对照原位接回和另一批先接回同键子调用。查父项执行次数和旧项回接，已受理而结果未明的父项不得重发 |
+| [求键中断](../../plugins/service/docs/operations/recovery.md#中断后核对) | [`node --test tests/scheduling/insert-key-recovery.test.ts`](../../tests/scheduling/insert-key-recovery.test.ts) 对照原位接回和另一批先接回同键子调用。查父项执行次数和旧项回接，已受理而结果未明的父项不得重发 |
 
 ## 验证同批关系
 
-按[同批前置关系](../../plugins/execution/scheduling.md#同批前置关系)核对进程内宿主。`bun run gate --scope relations` 覆盖下列场景及[插队激活](#验证插队与回接)中的接管身份检查。要验证 CLI 提交和续查，另选[服务入口](service.md#选择源码检查)。
+按[同批前置关系](../../plugins/execution/docs/scheduling.md#同批前置关系)核对进程内宿主。`bun run gate --scope relations` 覆盖下列场景及[插队激活](#验证插队与回接)中的接管身份检查。要验证 CLI 提交和续查，另选[服务入口](service.md#选择源码检查)。
 
 | 观察点 | 单独复跑 |
 | --- | --- |
@@ -64,22 +64,22 @@
 | --- | --- |
 | 同版重启后重新计时或重扣 | [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 核对重启不重置截止时间、丢失获配通知不重扣 |
 | 清理后仍有旧批的额度池 | [`node --test tests/hosting/persistence.test.ts`](../../tests/hosting/persistence.test.ts) 先查完整快照中的池数，再从关闭前复制的检查点和增量恢复，确认排队批次可继续、同号新批可换上限 |
-| 遗留池重复清理 | [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 核对[遗留池](../../plugins/service/hosting/recovery.md#升级和回退)只清一次，保留无任务但仍有策略的池 |
+| 遗留池重复清理 | [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 核对[遗留池](../../plugins/service/docs/operations/recovery.md#升级和回退)只清一次，保留无任务但仍有策略的池 |
 | 重启后整批控制结果不一致 | [`node --test tests/scheduling/recover.test.ts`](../../tests/scheduling/recover.test.ts) 撤回临时需求 B → A 后从快照重建。两实例都先整批暂停再解除，每步核对 A、B 的队序、状态和完整调度快照 |
 | 状态不一致或无法重开 | [`node --test tests/scheduling/store.test.ts`](../../tests/scheduling/store.test.ts) 查关系计划变更后的快照、增量头与恢复正文的准入版本，另验独占、缺段、损坏和换代中断 |
 | 复用回执时读到旧值 | [`node --test tests/scheduling/store.test.ts`](../../tests/scheduling/store.test.ts) 交换已结算项和同形可变项的位置，修改可变项后对照完整 JSON。用 [`node --test tests/hosting/host.test.ts`](../../tests/hosting/host.test.ts) 查同键借用者能看到进度，清理后同名新位置没有旧进度 |
 | 重启时丢失排位 | [`node --test tests/hosting/persistence.test.ts`](../../tests/hosting/persistence.test.ts) 对照完整快照和增量恢复的队序，放行后查实际执行顺序。分别移除待激活项的位置和排队原调用的登记，核对拒绝启动且原件未改 |
-| [停止意向已保存，取消未送达](../../plugins/service/hosting/recovery.md#保存停止意向后中断) | [`node --test tests/scheduling/recover-stop.test.ts`](../../tests/scheduling/recover-stop.test.ts) 对照配置绑定与动态接入、普通与插队提交。独占排队项不进插件，回执 `cancelled`、票 `stopped`；已运行项保持 `unconfirmed`，共享票按原调用结算。动态接入缺归档时，补回原件再重开才允许补撤 |
+| [停止意向已保存，取消未送达](../../plugins/service/docs/operations/recovery.md#保存停止意向后中断) | [`node --test tests/scheduling/recover-stop.test.ts`](../../tests/scheduling/recover-stop.test.ts) 对照配置绑定与动态接入、普通与插队提交。独占排队项不进插件，回执 `cancelled`、票 `stopped`；已运行项保持 `unconfirmed`，共享票按原调用结算。动态接入缺归档时，补回原件再重开才允许补撤 |
 | 上游已受理，重启又发单或续查旧进度 | [`node --test tests/hosting/resume.test.ts`](../../tests/hosting/resume.test.ts) 连续保存两页，核对最后一次进度、实际发单次数、原接管身份和结果。版本切换或归档缺件按[绑定来源](service.md#区分两条恢复路径)另验 |
 | 恢复后换票、已完成项重跑或重放又联系上游 | [`node --test tests/hosting/persistence.test.ts`](../../tests/hosting/persistence.test.ts) 对照完整快照与增量恢复的原票和调用，核对已完成项及按原号重放的回执与上游记录 |
 
-验证[升级边界](../../plugins/service/hosting/recovery.md#升级和回退)时，分别检查[拒绝旧调度快照和策略](../../tests/scheduling/recover.test.ts)、[拒绝启动后原件未改](../../tests/hosting/persistence.test.ts)、[摘要链有效时也能识别旧调度增量](../../tests/scheduling/store.test.ts)。另用隔离副本演练旧版排空、新目录启动和整套回退。
+验证[升级边界](../../plugins/service/docs/operations/recovery.md#升级和回退)时，分别检查[拒绝旧调度快照和策略](../../tests/scheduling/recover.test.ts)、[拒绝启动后原件未改](../../tests/hosting/persistence.test.ts)、[摘要链有效时也能识别旧调度增量](../../tests/scheduling/store.test.ts)。另用隔离副本演练旧版排空、新目录启动和整套回退。
 
 对照次数和写入量时见[准入与保存成本](../development/performance.md#准入与保存成本)。
 
 ### 换一个中断点
 
-想看[插件接续](../../plugins/execution/context.md#子调用和外部工作)拿到哪次保存的进度，在 JR 根目录调用[原单准备函数](../../tests/hosting/orders.ts)。下面在第 1 页保存成功后中断；改成 `[1, 2]` 就会在两次保存后中断。
+想看[插件接续](../../plugins/execution/docs/context.md#子调用和外部工作)拿到哪次保存的进度，在 JR 根目录调用[原单准备函数](../../tests/hosting/orders.ts)。下面在第 1 页保存成功后中断；改成 `[1, 2]` 就会在两次保存后中断。
 
 ```sh
 node --input-type=module -e '
@@ -101,7 +101,7 @@ const replay = await orders.reopen(host => host.submit(id, request));
 console.log(replay, await orders.history());
 ```
 
-每个进程一次只准备一个现场。函数临时切换 `JR_HOME`，等插件保存并暂停后，在宿主正常关闭前复制检查点和增量。`reopen` 从副本打开进程内宿主，回调结束就关闭；`await using` 在退出作用域时还原环境并删除临时目录。这里模拟的是中断时的磁盘状态，真实服务的备份按[保存和恢复](../../plugins/service/hosting/recovery.md#保存和恢复)操作。
+每个进程一次只准备一个现场。函数临时切换 `JR_HOME`，等插件保存并暂停后，在宿主正常关闭前复制检查点和增量。`reopen` 从副本打开进程内宿主，回调结束就关闭；`await using` 在退出作用域时还原环境并删除临时目录。这里模拟的是中断时的磁盘状态，真实服务的备份按[保存和恢复](../../plugins/service/docs/operations/recovery.md#保存和恢复)操作。
 
 ## 何时另验内核
 

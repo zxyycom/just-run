@@ -14,7 +14,7 @@
 | [媒体进程复用](../testing/native-process-cost.md) | `bun run just-run measure-native-process` | [native-media.ts](../../plugins/native-process/benchmarks/native-media.ts) | `stdout`；需另备媒体工具 |
 
 [根清单](../../jr.yaml)用 `dev: true` 默认排除测量项目。测量动作按相对路径启动上表的文件，场景还要加载同仓的被测实现。
-因此直接构建测量项目或把动作编入固定组合时，项目会在[准备资源](../../plugins/build/resources.md)时拒绝交付，并提示对应的源码命令。
+因此直接构建测量项目或把动作编入固定组合时，项目会在[准备资源](../../plugins/build/docs/resources.md)时拒绝交付，并提示对应的源码命令。
 
 按[项目决策](../records/decisions/261219-analyze-cost-before-tuning.md)先对齐结果、次序和副作用，再比较工作量。
 各场景用独立临时工作区启动子进程，非零退出会使请求失败。交接测量的服务诊断另见与 `stdout` 同级的 `stderr`。
@@ -76,7 +76,7 @@ for (const n of [1, 2, 4, 8, 16]) for (const queued of [false, true]) console.lo
 | 现象 | 区分原因的对照 | 什么结果值得改 |
 | --- | --- | --- |
 | 大额申请一直等 | 两张原票各占一份，GPU 已满。队首只缺两份 GPU。轮流归还再立即取回，或先让两人都归还 | 前者从未凑齐两份；后者若仍被越过，检查[队序](../../vendor/scheduler-core/docs/resources/state.md#动态排队)。承诺等待上限前，先比较预留会闲置多少额度 |
-| 一次归还引起多次重试 | 两人同时等一份 GPU，第一人收到通知后放弃，第二人仍要能取用 | 仅通知第一人可能再也没有下一次归还。目标固定时对照[排队](../../plugins/execution/context.md#占用失败与接续)，区分动作重试和内核重新检查 |
+| 一次归还引起多次重试 | 两人同时等一份 GPU，第一人收到通知后放弃，第二人仍要能取用 | 仅通知第一人可能再也没有下一次归还。目标固定时对照[排队](../../plugins/execution/docs/context.md#占用失败与接续)，区分动作重试和内核重新检查 |
 | 停滞组漏列小票 | 五张票分持 2、2、1、1、1 份 GPU，都等第六张的 CPU；第六张要 4 份 GPU。全部登记后把 GPU 容量从 14 降到 7 | [同步判据](../../vendor/scheduler-core/docs/decisions/261223-reject-proven-wait-cycles.md)在此例能找到 2+2，却漏掉 2+1+1。需要穷举替代组合时，单独评估按需诊断成本 |
 | 长期运行后恢复变慢 | 分别增加未确认占用和连续增量。核对[确认释放](../../tests/hosting/instance-usage.test.ts)后仍存活的监听、差异比较取行、重放取行和索引重建 | 旧票还在不代表监听泄漏；只有行重放超出预算且是主因时才改区间读取 |
 

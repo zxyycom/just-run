@@ -1,4 +1,4 @@
-"""在转正原件上取数、标注或合成。请求与结果见 measurements.md。"""
+"""在转正原件上取数、标注或合成。请求与结果见 docs/measurements.md。"""
 
 import json
 import math

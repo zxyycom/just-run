@@ -9,4 +9,4 @@
 
 `global-jr run` 返回数组，首项的 `result` 是 Decision 的完整 JSON。查看其中的 `result.source.kind`（`published-index`）和唯一的合成记录 `261201-color-mode`。
 
-请保留索引原样：指纹刻意与正文不同，集成测试用 `show` 核对 `result.warnings`。非零退出的处理见[原生命令](../../plugins/actions/binding.md#原生命令)。
+请保留索引原样：指纹刻意与正文不同，集成测试用 `show` 核对 `result.warnings`。非零退出的处理见[原生命令](../../plugins/actions/docs/binding.md#原生命令)。

@@ -41,7 +41,7 @@ relations:
 | 需求 | 谁响应变化 | B 暂时不可用时 |
 | --- | --- | --- |
 | A 的动作执行时才需要 B | A 在使用 B 时检查结果 | 本次调用按业务契约报错或降级，下次执行重新判断 |
-| B 发生变化时要执行一次 A 的动作 | JR [事件订阅](../../../plugins/service/hosting/events.md#选择触发条件)匹配观测，按规则触发工作 | 是否触发由上报与规则决定，执行时仍要处理 B 可能不可用的情况 |
+| B 发生变化时要执行一次 A 的动作 | JR [事件订阅](../../../plugins/service/docs/operations/events.md#选择触发条件)匹配观测，按规则触发工作 | 是否触发由上报与规则决定，执行时仍要处理 B 可能不可用的情况 |
 | B 撤销时就要拆掉 A 的注册，B 回来后重建 | Cordis 跟踪声明了 `inject` 的插件 | 对正常运行的消费者执行清理，依赖重新满足后挂载；也可只让子插件跟随 |
 
 三种行为可以组合。JR 的[固定实例依赖](../../../plugins/runtime/README.md#管理插件实例)在装配时就检查缺项和环；动作执行时才暴露的通常是外部能力是否可用。Cordis 也允许按需查询。它跟踪本地服务注册，外部故障要由提供方感知并反映出来。单看插件运行多久，无法判断是否需要动态装卸。
@@ -53,7 +53,7 @@ relations:
 | 动作注册与加载 | 查找当前已注册的服务 | [普通函数绑定](../../../plugins/runtime/runtime.ts)、[请求预检与回调](../../../plugins/schema/preflight.ts)、按需加载和离线帮助。两份目录还要同步名称与版本 |
 | 实例生命周期 | 按依赖启停，撤销插件注册 | [首次申请才启动、共享范围、持有者和借用关系](../../../plugins/runtime/README.md#管理插件实例)，以及[逐实例确认释放和归还额度](../decisions/261219-account-for-instance-usage-separately.md) |
 | 在途调用 | rc.16 的 `fiber.task` 可等待显式登记的任务 | [本地环境关闭](../../../plugins/execution/local.ts)还需撤销本方排队、等待已开始的动作并排空执行引擎 |
-| 配置与换版 | DSH 配套包可组合配置、更新部分字段 | [授权、修订切换和失败保留旧绑定](../../../plugins/service/attachments.md#选择实现与换版)，以及[按原绑定续查旧单](../decisions/261216-freeze-hosted-bindings-per-submission.md) |
+| 配置与换版 | DSH 配套包可组合配置、更新部分字段 | [授权、修订切换和失败保留旧绑定](../../../plugins/service/docs/operations/attachments.md#选择实现与换版)，以及[按原绑定续查旧单](../decisions/261216-freeze-hosted-bindings-per-submission.md) |
 
 最接近可替换的是实例管理。关键差异在于[清理失败的实际结果](261223-evaluate-cordis-for-jr.md#如何判断就绪和释放)：首轮测试的 DSH 4.2.1 和上游 rc.16 都能在清理抛错时正常结束卸载，而 JR 仍要保留未确认释放的额度。即使让 Cordis 驱动启停，JR 也得另行记录和核实每个实例的释放结果。
 

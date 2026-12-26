@@ -25,4 +25,4 @@ relations: []
 ## 决策
 
 - 采用: Agent 在讨论、评审和实施中自主记录已形成的长期取舍，交付前再对照讨论和实际改动反查。这样既能保留选择当时的理由，也能发现实施中改变的决定。
-- JR 的[项目知识维护](../../development/knowledge-maintenance.md)规定何时记录、内容放在哪里。[Decision Records](../../../.agents/skills/decision-records/SKILL.md) 负责判断标准和维护操作。
+- JR 的[项目知识维护](../README.md)规定何时记录、内容放在哪里。[Decision Records](../../../.agents/skills/decision-records/SKILL.md) 负责判断标准和维护操作。

@@ -34,7 +34,11 @@ async function snapshot(pin: Pin, dest: string) {
     await writeFile(output, bytes, { flag: "wx" });
     files[name] = spec.sha256;
   }
-  for (const child of children) await snapshot(child.pin, join(dest, child.path));
+  const sources: Record<string, string> = Object.create(null);
+  for (const child of children) {
+    await snapshot(child.pin, join(dest, child.path));
+    sources[child.alias] = "./" + child.path + "/jr.yaml";
+  }
   const resources = new Set(Object.keys(files));
   for (const entries of [pin.exports.actions, pin.exports.cli]) {
     for (const entry of Object.values(entries ?? {})) {
@@ -42,7 +46,6 @@ async function snapshot(pin: Pin, dest: string) {
       resources.delete(ref.split("#")[0].replace(/^\.\//, ""));
     }
   }
-  const sources = Object.fromEntries(children.map(child => [child.alias, "./" + child.path + "/jr.yaml"]));
   const doc = { ...installedManifest(pin, sources), resources: [...resources] };
   await writeFile(join(dest, "jr.yaml"), JSON.stringify(doc) + "\n", { flag: "wx" });
   await writeFile(join(dest, "release.json"), JSON.stringify({ name: pin.name, version: pin.version, platform, files }) + "\n", { flag: "wx" });
@@ -59,15 +62,16 @@ export async function stageReleases(sourceDir: string, target: string, delivery?
   if (originalLock === undefined) return;
   const saved = locked(originalLock, lock);
   if ("source" in saved) throw new Error(lock + "：请选择使用方项目而非发行制品目录");
-  const aliases = Object.keys(saved.plugins);
-  if (!aliases.length) return;
+  const lockedAliases = Object.keys(saved.plugins);
+  if (!lockedAliases.length) return;
   const file = join(sourceDir, "jr.yaml");
   const original = await readText(file);
   if (original === undefined) throw new Error(file + "：缺少根项目清单");
   const state = await manifestState(file, original);
   const selected: { pin: Pin; path: string }[] = [];
+  const aliases = new Set<string>();
   const sources = new Set<string>();
-  for (const alias of aliases) {
+  for (const alias of lockedAliases) {
     const ref = state.refs[alias];
     if (!ref || isPackageRef(ref)) throw new Error(lock + "：未声明或冲突的发行依赖 " + alias);
     if (delivery && !Object.hasOwn(delivery.plugins, alias)) {
@@ -78,6 +82,7 @@ export async function stageReleases(sourceDir: string, target: string, delivery?
     if (!pin) throw new Error(lock + "：缺少 " + alias + " 的锁定版本");
     const path = ".jr-releases/" + hash("sha256", alias);
     selected.push({ pin, path });
+    aliases.add(alias);
     sources.add(pin.source);
     if (typeof ref === "string") sources.add(ref);
     state.change(alias, "./" + path + "/jr.yaml");
@@ -85,12 +90,12 @@ export async function stageReleases(sourceDir: string, target: string, delivery?
   const { next } = await state.render();
   if (!next) throw new Error(file + "：无法生成部署清单");
   // 保留普通 defs 等声明，但不能把改写后的别名不再使用的发行地址一起交付。
-  if (retainsSource(parseRequest(next, "yaml"), sources)) {
+  if (sources.size && retainsSource(parseRequest(next, "yaml"), sources)) {
     throw new Error(file + "：部署清单仍保留发行来源；请在 plugins 中直接声明发行依赖并移除残留引用");
   }
   for (const { pin, path } of selected) await snapshot(pin, join(target, path));
   if (await readText(lock) !== originalLock || await readText(file) !== original) {
     throw new Error(file + "：打包期间根清单或锁已变化，请重试");
   }
-  return { aliases: new Set(aliases.filter(alias => !delivery || Object.hasOwn(delivery.plugins, alias))), manifest: next };
+  return { aliases, manifest: next };
 }

@@ -236,14 +236,14 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
   }
   // 发现层统一解释顶层签名、集合和跨项目挂载，不执行作者模块。
   const commands = new Map<string, TreeEntry>();
-  const modules: Record<string, unknown> = Object.create(null);
-  if (Object.keys(definition.cli).length) {
-    const names = selected ? new Set(selected.cli ?? []) : undefined;
-    checkDevMounts(definition, bindings, names);
+  const modules: Record<string, Json> = Object.create(null);
+  const cliNames = selected && new Set(selected.cli);
+  if (cliNames?.size !== 0 && Object.keys(definition.cli).length) {
+    checkDevMounts(definition, bindings, cliNames);
     const discovered = selected
       ? (await Promise.all((selected.cli ?? []).map(name => listEntries(definition, undefined, name, "cli")))).flat()
       : await listEntries(definition, undefined, undefined, "cli");
-    const local = localCommands(definition, names);
+    let local: ReturnType<typeof localCommands> | undefined;
     for (const item of discovered) {
       if (item.kind !== "cli") continue;
       if (item.tree) {
@@ -251,17 +251,23 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
         commands.set(item.name, {
           ...item, settings: declaration && { declaration, provider: await settingsProvider(item.settings) },
         });
+        modules[item.name] = item.entry;
+      } else if (Object.hasOwn(definition.cli, item.name)) {
+        modules[item.name] = definition.cli[item.name];
+      } else {
+        // 只有脚本的原声明不能按公开名直取时，才为合并表或带空白的签名建索引。
+        local ??= localCommands(definition, cliNames);
+        modules[item.name] = local.get(item.name)?.value ?? item.entry;
       }
-      modules[item.name] = local.get(item.name)?.value ?? item.entry;
     }
   }
   const runtimes = doc.buildRuntime;
-  if (defaultCli && (!selected || selected.cli?.includes(defaultCli)) && !commands.has(defaultCli)) {
+  if (defaultCli && (!cliNames || cliNames.has(defaultCli)) && !commands.has(defaultCli)) {
     throw new Error(file + " defaultCli：需要已导出的命令树 " + defaultCli);
   }
   if (runtimes !== undefined) {
     if (!object(runtimes)) throw new Error(file + "：buildRuntime 需要命令名到运行时的映射");
-    for (const key of selected ? selected.cli ?? [] : Object.keys(runtimes)) {
+    for (const key of cliNames ?? Object.keys(runtimes)) {
       if (!Object.hasOwn(runtimes, key)) continue;
       const tree = commands.get(key);
       if (!tree) throw new Error(file + " buildRuntime." + key + "：需要已导出的命令树");
@@ -283,8 +289,6 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
     for (const key of names) {
       const at = file + " exports." + kind + "." + key;
       if (!Object.hasOwn(available, key)) throw new Error(at + "：入口不存在");
-      const value = available[key];
-      const spec = object(value) ? value.module : value;
       checkName(key, at);
       const tree = kind === "cli" ? commands.get(key) : undefined;
       if (kind === "cli") commandName(key);
@@ -299,8 +303,10 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
         items[key] = { ...info, ...entryInfo(tree.tree, doc, at), module: output };
         continue;
       }
+      const value = available[key];
+      const spec = object(value) ? value.module : value;
       if (typeof spec !== "string" || !spec) throw new Error(at + "：需要模块路径");
-      if (object(value)) {
+      if (kind === "actions" && object(value)) {
         if ("native" in value) throw new Error(at + "：发行入口不能指定 native");
         entryInfo(value, doc, at);
       }
@@ -550,15 +556,15 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
   }
   if (report.selectedEntries !== undefined && report.selectedEntries !== true) throw new Error(dir + " build.json：selectedEntries 无效，请重新构建");
   const imports = Object.entries(plugins).filter(([key, spec]) => !exclude.has(key) && !isDevBinding(spec));
-  const refs = dependencies({ plugins: Object.fromEntries(imports) }, file);
+  const refs = Object.entries(dependencies({ plugins: Object.fromEntries(imports) }, file));
   const publishedDefaultAction = report.selectedEntries && typeof defaultAction === "string"
     && (!object(report.exports.actions) || !Object.hasOwn(report.exports.actions, defaultAction)) ? undefined : defaultAction;
   const publishedDefaultService = report.selectedEntries && typeof defaultService === "string"
     && (!object(report.exports.services) || !Object.hasOwn(report.exports.services, defaultService)) ? undefined : defaultService;
   serviceEntries({ exports: report.exports, ...(publishedDefaultService === undefined ? {} : { defaultService: publishedDefaultService }) }, record);
   function relativePlugins(base: string) {
-    if (!Object.keys(refs).length) return;
-    return Object.fromEntries(Object.entries(refs).map(([alias, ref]) => {
+    if (!refs.length) return;
+    return Object.fromEntries(refs.map(([alias, ref]) => {
       const source = address(file, ref);
       const path = source.startsWith("https:") ? source : relative(base, source);
       if (isAbsolute(path)) throw new Error(file + " plugins." + alias + "：无法生成相对发行地址");
@@ -566,7 +572,8 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
       const spec = plugins[alias];
       if (!object(spec)) return [alias, module];
       const { dev, ...binding } = spec;
-      return [alias, { ...binding, module }];
+      binding.module = module;
+      return [alias, binding];
     }));
   }
   const dest = join(feed, version);

@@ -88,7 +88,8 @@ export async function manifestState(file: string, original?: string) {
       }
       table.set(alias, node);
     }
-    const next = yaml.toString({ lineWidth: 0 }).replaceAll("\n", raw.includes("\r\n") ? "\r\n" : "\n");
+    const text = yaml.toString({ lineWidth: 0 });
+    const next = raw.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text;
     let updated;
     try {
       updated = await definition(next);
@@ -105,10 +106,11 @@ export async function manifestState(file: string, original?: string) {
       }
     }
     // 引用也可能只改变另一绑定的配置，单看选源结果无法发现。
-    for (const alias of new Set([...Object.keys(plugins), ...Object.keys(updated.plugins)])) {
-      if (!changes.has(alias) && !isDeepStrictEqual(plugins[alias], updated.plugins[alias])) {
-        throw new Error(file + " plugins." + alias + "：改动影响其他依赖，请直接编辑声明来源");
-      }
+    const affected = Object.keys(plugins).find(alias =>
+      !changes.has(alias) && !isDeepStrictEqual(plugins[alias], updated.plugins[alias]))
+      ?? Object.keys(updated.plugins).find(alias => !Object.hasOwn(plugins, alias) && !changes.has(alias));
+    if (affected !== undefined) {
+      throw new Error(file + " plugins." + affected + "：改动影响其他依赖，请直接编辑声明来源");
     }
     return { next, definition: updated };
   }

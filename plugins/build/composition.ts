@@ -60,7 +60,8 @@ export function excludedBinding(at: string, alias: string) {
 
 // 挂载发现会先按锁选源。先检查所选命令是否还需要已排除的绑定，避免把默认排除误报为缺包。
 export function checkDevMounts(definition: FullManifest, choices?: BindingChoices, names?: Set<string>) {
-  if (!Object.keys(definition.cli).length || !Object.keys(definition.refs).some(alias =>
+  if (names ? !names.size : !Object.keys(definition.cli).length) return;
+  if (!Object.keys(definition.refs).some(alias =>
     isDevBinding(definition.plugins[alias]) && choices?.[alias] !== "include")) return;
   for (const alias of selectCommands(definition, names).imports.keys()) {
     if (isDevBinding(definition.plugins[alias]) && choices?.[alias] !== "include") {

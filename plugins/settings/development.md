@@ -111,11 +111,13 @@ global-jr settings explain picture --in .
 | 读写、检查、合并设置，或用[提供方](providers.md)取值 | `@just-run/settings` | `packages/settings/` |
 | 还要[运行设置请求](requests.md)或[调用全局动作](providers.md#绑定稍后调用的动作) | `@just-run/settings-requests` | `packages/settings-requests/` |
 
-两种入口使用同一套字段、来源和授权规则。基础包不加载命令或执行器。以下示例沿用[示例项目](#声明插件设置)的 `options.json`。
+两种入口共用字段、来源和授权规则，按是否需要执行全局动作分包。
+[Image Kit](../extensions/image-kit/actions.mjs) 用基础包同步读取拼版质量，不需要安装 CLI 或执行器。
+[对象存储](../extensions/object-store/defaults.ts) 用动态包异步解析目标配置，允许全局请求提供默认值。
 
 完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。基础入口另有独立文件，试用时将 `plugins/settings/index.mjs` 复制到 `image-demo/` 即可。动态入口请[按包安装](#改用-node-包交付)。
 
-将以下代码存为 `read.mjs`：
+沿用[示例项目](#声明插件设置)的 `options.json`，将以下代码存为 `read.mjs`：
 
 ```js
 import { createSettings } from "./index.mjs";
@@ -151,9 +153,14 @@ export default async function image() {
 
 1. 在项目的 `package.json` 中填写 `name`，将所选包写进 `dependencies`。使用上表对应包目录的 `package.json` 标明的精确版本。
 2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
-3. 将导入名从 `"./index.mjs"` 改为所选包名。动态包已内含同版本的设置实现，无需另装基础包；两种包都需要安装运行依赖，不能只复制包目录里的 `index.mjs`。
+3. 将导入名从 `"./index.mjs"` 改为所选包名。动态包已内含同版本的设置实现，无需另装基础包。
+
+两个随版包都要安装各自声明的 `ajv` 和 `yaml`，不能只复制包目录里的 `index.mjs`。
 
 分发插件也用精确版本，通过完整 JR [接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时由安装命令准备来源。
+
+若直接[消费源码](../../docs/development/guide.md#单独消费源码入口)，动态取值还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
+只在 `settings-requests` 下链接执行器不能满足这个 peer 依赖。
 
 ### 按字段读取与覆盖
 

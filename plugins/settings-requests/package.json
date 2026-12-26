@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@just-run/contracts": "link:../contracts",
-    "@just-run/declarations": "link:../declarations",
     "@just-run/execution": "link:../execution",
     "@just-run/local": "link:../local",
     "@just-run/settings": "link:../settings",

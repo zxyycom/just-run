@@ -11,9 +11,6 @@ importers:
       '@just-run/contracts':
         specifier: link:../contracts
         version: link:../contracts
-      '@just-run/declarations':
-        specifier: link:../declarations
-        version: link:../declarations
       '@just-run/execution':
         specifier: link:../execution
         version: link:../execution

@@ -13,10 +13,12 @@ function table(value: Json | undefined, at: string): Record<string, Json> {
 }
 
 // 调用还要核对部署等约束。和声明一起选取，避免为同一次调用读到两版清单或片段。
-export async function actionFields(path: string, raw?: Json, extra: readonly string[] = []) {
+export async function actionFields(path: string, raw?: Json, extra: readonly string[] = [], actions?: readonly string[]) {
   const file = resolve(path);
   const doc = raw === undefined ? await readDocument(file) : raw;
-  const fields = entryFields(doc, file, ["name", "version", "plugins", "limits", ...extra], ["actions"]);
+  const keys = ["name", "version", "plugins", ...extra];
+  if (!actions || actions.includes("uses")) keys.push("limits");
+  const fields = entryFields(doc, file, keys, ["actions"], { actions, plugins: "byName" });
   const exports = table(fields.exports, file + " exports");
   const declarations = {
     file,

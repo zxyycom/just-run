@@ -55,9 +55,29 @@ JS
 
 ## 读取清单里的声明
 
-从 `@just-run/dsl/document` 导入 `readDocument`，用 `const doc = await readDocument(file)` 读取 `jr.yaml`。再从 `@just-run/dsl` 选择：
+只需文件里的原值时，用 `@just-run/dsl/document` 的 `readDocument(file)` 读取 `jr.yaml` 后直接取值。要按 [JR 的声明位置](../../docs/composition/manifest.md#复用声明)展开引用，从 `@just-run/dsl` 选择读取范围：
 
-- `expandFields(doc, file, ["name"], ["actions"])` 只取名称和公开动作。
-- `expandManifest(doc, file)` 展开整份清单，连未使用的定义也会检查。
+- `expandFields(doc, file, ["name"], ["actions"])` 展开项目名和所有公开动作。
+- `entryFields` 先列入口名，再按需取值。以[笔记清单](../../examples/command-tree/jr.yaml)为例，只选说明和版本，不读动作契约：
 
-`file` 是清单来源路径，用来定位[跨文件引用](../../docs/composition/manifest.md#复用声明)。清单可用 `$/defs/base` 复用声明，请求里的同样字符串只是文本。
+  ```js
+  import { entryFields } from "@just-run/dsl";
+  import { readDocument } from "@just-run/dsl/document";
+
+  const file = "../../examples/command-tree/jr.yaml";
+  const doc = await readDocument(file);
+  const fields = entryFields(doc, file, ["description", "version"], ["actions"],
+    { actions: ["description", "version"] });
+  const actions = fields.exports?.actions ?? {};
+  console.log(Object.keys(actions)); // 只枚举名字
+  console.log(actions.count);        // { description: '返回去除首尾空白后的字符数' }
+  ```
+
+  对象只返回所选字段，模块路径简写仍是字符串。`count` 没有自己的版本，调用方可取 `fields.version`。省略最后一个参数则按名取完整入口。
+  顶层选了 `plugins` 时可传 `{ plugins: "byName" }`，保留绑定的所有键名，访问字段时才展开它的值。
+- `expandManifest(doc, file)` 展开整份清单，也检查未使用的定义。`manifestReferences(doc, file)` 还返回生效的数据引用文件，按展开后的 JSON Pointer 分组。
+
+`file` 是清单来源路径。字段选择沿用同一份文件缓存和展开预算，穿过引用及 `$merge` 的各个分支；相对路径按声明所在的文件定位。
+
+例如，在动作的 `uses` 下写 `help: {$ref: "#/defs/amount"}` 会引用额度，放在自定义的 `extra` 下则保留这个对象。
+顶层、动作和绑定中的附加数据、示例和 Schema 内部都不按 JR 引用展开。请求里的 `$/defs/base` 也只是文本。

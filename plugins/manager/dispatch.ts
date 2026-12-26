@@ -4,7 +4,7 @@ import { execute, isHelp, success, type Terminal } from "@just-run/cli";
 import { commandInvocation, invocation as active, launcher, quoteArg } from "@just-run/cli/invocation";
 import { json } from "@just-run/cli/terminal";
 import { dependencyCommands, discover } from "./discovery.ts";
-import { expandFields } from "@just-run/dsl";
+import { entryFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { sameLocation } from "@just-run/paths/location";
 import { readCommands, readGlobal, type CommandSource } from "@just-run/declarations/manifest";
@@ -44,7 +44,7 @@ export async function invokeCommand(argv: string[], source?: CommandSource | str
 }
 
 async function commandOwner(file: string) {
-  const doc = expandFields(await readDocument(file), file, ["runtime", "plugins", "devPlugins"]);
+  const doc = entryFields(await readDocument(file), file, ["runtime", "plugins", "devPlugins"], [], { plugins: "byName" });
   checkRuntime(doc.runtime, file);
   return { file, refs: dependencies(doc, file, true) };
 }

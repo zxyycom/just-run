@@ -88,7 +88,10 @@ test("manager 生产闭包可查询和分派独立脚本；结构化命令和写
 test("launcher 生产闭包为 manager 提供分派、作者命令、设置和安装管理", async t => {
   const { copies, put, run } = await consumer(t, "launcher");
   await put("app/jr.yaml", {
-    plugins: { book: "./book.yaml", config: join(copies.get("@just-run/manager")!, "settings.yaml") },
+    plugins: {
+      book: "./book.yaml", config: join(copies.get("@just-run/manager")!, "settings.yaml"),
+      unused: { module: "./other.mjs", schema: "./missing.yaml#/input" },
+    },
     exports: { cli: { total: "book#cli/count" } }, commands: { audit: "./audit.yaml" },
   });
   await put("app/audit.yaml", "run: {$book.size: {word: notes}}");

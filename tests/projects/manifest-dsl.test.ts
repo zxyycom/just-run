@@ -4,10 +4,11 @@ import { test } from "node:test";
 import { join } from "node:path";
 import { bindingOptions } from "@just-run/actions/read";
 import type { Json } from "@just-run/contracts";
-import { readAll, readManifest } from "@just-run/declarations/manifest";
+import { deliveryDefinition, readActions, readAll, readCommands, readEntries, readManifest } from "@just-run/declarations/manifest";
 import { commandFragment, entryFields, expandFields, expandManifest, manifestReferences } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { expand } from "@just-run/dsl/request";
+import { readDependencies } from "@just-run/sources/dependencies";
 import { projectWorkspace } from "../support/workspace.ts";
 
 test("在根和 exports 的合并、跨文件引用中只展开点名的分支", async t => {
@@ -42,6 +43,8 @@ version: $/missing
     name: "notes", plugins: { other: "./other/jr.yaml" }, exports: { actions },
   });
   assert.deepEqual(expandFields(doc, path, ["name"]), { name: "notes" });
+  const merged = { get defs(): never { throw new Error("未引用定义"); }, $merge: [{ name: "notes" }] };
+  assert.deepEqual(expandFields(merged, path, ["name"]), { name: "notes" });
   assert.deepEqual(expandFields({ $ref: "./missing.yaml" }, path, []), {});
   assert.throws(() => expandFields(doc, path, [], ["cli"]), /cli.*missing\.yaml/);
   assert.throws(() => expandFields(doc, path, ["version"]), /version.*不存在/);
@@ -69,11 +72,60 @@ test("点查可从未选字段取值，坏定义只在用到或完整检查时�
   assert.throws(() => expandManifest(badTable), /\/defs.*对象/);
 });
 
-test("额度名碰巧叫 help 或 default 时仍展开额度引用", () => {
+test("顶层、动作和绑定保留相同的插件数据，仍按声明位置展开额度、槽位并追踪文件", async t => {
+  const { file, put } = await projectWorkspace(t);
+  await put("parts/base.json", { run: { module: "./run.mjs", slots: ["/text"] } });
   const quota = { $ref: "#/defs/amount" };
-  assert.deepEqual(expandManifest({
-    defs: { amount: 2 }, limits: { help: quota }, plugins: { read: { module: "./read.mjs", uses: { default: quota } } },
-  }), { limits: { help: 2 }, plugins: { read: { module: "./read.mjs", uses: { default: 2 } } } });
+  const extra = { item: quota, patch: { $merge: [quota] }, text: "$/defs/amount", file: "./unused.yaml#/data" };
+  const spec = { $merge: ["./parts/base.json#/run", { extra, options: quota, uses: { help: quota, default: quota } }] };
+  const doc = {
+    defs: { amount: 2 }, extra, limits: { help: quota, default: quota },
+    plugins: { local: spec }, exports: { actions: { run: spec } },
+  };
+  const uses = { help: 2, default: 2 };
+  const action = { module: "./parts/run.mjs", slots: ["/text"], extra, options: quota, uses };
+  const expected = { extra, limits: uses, plugins: { local: action }, exports: { actions: { run: action } } };
+  const path = file("jr.yaml");
+  const delivered = deliveryDefinition(await readAll(path, doc));
+  assert.deepEqual(delivered.plugins.local, action);
+  assert.deepEqual(delivered.actions.run, action);
+  assert.deepEqual(delivered.doc.extra, extra);
+  const data = new Set([join("parts", "base.json")]);
+  assert.deepEqual(manifestReferences(doc, path), {
+    value: expected, files: new Map([["/plugins/local", data], ["/exports/actions/run", data]]),
+  });
+});
+
+test("依赖和入口摘要在取属性前选择字段，仍核对绑定键名和合并后的来源", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const path = file("jr.yaml");
+  await put("parts/base.yaml", { module: "./book/jr.yaml", version: "./version.json#/value", schema: "./lost.yaml#/input" });
+  await put("parts/version.json", { value: "2.3.4" });
+  const inline = {
+    description: "读取",
+    get schema(): never { throw new Error("不应读取契约"); },
+  };
+  const doc = {
+    defs: { base: "./parts/base.yaml#", bad: "$/missing" },
+    plugins: { book: { $merge: ["$/defs/base", inline] } },
+    exports: { actions: {
+      get unused(): never { throw new Error("不应读取其他动作"); },
+      run: { $merge: ["$/defs/base", inline] },
+    } },
+  };
+  const keys = ["description", "version"];
+  for (const source of [await readDependencies(path, doc), await readCommands(path, doc)]) {
+    assert.equal(source.refs.book, "./parts/book/jr.yaml");
+  }
+  for (const source of [await readActions(path, doc, [], keys), await readEntries(path, doc, keys)]) {
+    assert.equal(source.refs.book, "./parts/book/jr.yaml");
+    assert.deepEqual(Object.keys(source.actions), ["unused", "run"]);
+    assert.deepEqual(source.actions.run, { description: "读取", version: "2.3.4" });
+  }
+  const details = await readActions(path, doc);
+  assert.throws(() => details.actions.run, /lost\.yaml/);
+  const conflict = { $merge: [{ package: "book" }, inline] };
+  await assert.rejects(readDependencies(path, { plugins: { book: conflict } }), /package 只允许/);
 });
 
 test("命令与动作引用按声明位置展开，帮助、示例和 Schema 内容不被当作命令或引用", async (t) => {
@@ -246,16 +298,17 @@ test("点查沿用外部片段的路径、合并分组和引用判环，不访�
   const { file, put } = await projectWorkspace(t);
   await put("parts/spec.yaml", { read: { module: "./read.mjs" } });
   const doc: Json = {
-    defs: { cycle: "$/defs/cycle" },
+    defs: { table: { read: { description: "first" }, bad: "$/defs/table", outside: { module: "../out.json#/impl" } } },
     exports: { actions: { $merge: [
-      { read: { description: "first" }, bad: "$/defs/cycle" },
+      "$/defs/table",
       { $merge: [{ read: "old.mjs" }, { read: "parts/spec.yaml#/read" }] },
     ] } },
   };
-  const fields = entryFields(doc, file("jr.yaml"), [], ["actions"]);
+  const fields = entryFields(doc, file("jr.yaml"), [], ["actions"], { actions: ["description", "module"] });
   const actions = (fields.exports as { actions: Record<string, Json> }).actions;
-  assert.deepEqual(Object.keys(actions), ["read", "bad"]);
+  assert.deepEqual(Object.keys(actions), ["read", "bad", "outside"]);
   assert.throws(() => actions.bad, /循环引用/);
+  assert.throws(() => actions.outside, /超出项目/);
   const first = actions.read;
   assert.deepEqual(first, { description: "first", module: "./parts/read.mjs" });
   assert.strictEqual(actions.read, first);
@@ -267,11 +320,15 @@ test("只为选中分支计量，多字段共用同一份展开预算", () => {
   const doc = {
     defs: { large: { help: "x".repeat(180_000) } },
     plugins: { local: action },
-    exports: { cli: { tool: action } },
+    exports: { cli: { tool: action }, actions: { first: action, second: action } },
   };
   assert.deepEqual(expandFields(doc, "jr.yaml", ["plugins"]), { plugins: { local: doc.defs.large } });
   assert.deepEqual(expandFields(doc, "jr.yaml", [], ["cli"]), { exports: { cli: { tool: doc.defs.large } } });
   assert.throws(() => expandFields(doc, "jr.yaml", ["plugins"], ["cli"]), /展开超限/);
+  const fields = entryFields(doc, "jr.yaml", [], ["actions"], { actions: ["help"] });
+  const actions = (fields.exports as { actions: Record<string, Json> }).actions;
+  assert.deepEqual(actions.first, doc.defs.large);
+  assert.throws(() => actions.second, /展开超限/);
   assert.throws(() => expandManifest(doc), /展开超限/);
 });
 

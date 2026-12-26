@@ -4,7 +4,7 @@ import { dataFiles } from "./data.ts";
 import { createExpansion } from "./expansion.ts";
 
 type ManifestSite = "root" | "exports" | "entries" | "declaration" | "cli" | "cliEntry" | "commands" | "command" | "value"
-  | "metadata" | "schema" | "callbacks" | "contract" | "path" | "types" | "settings";
+  | "metadata" | "schema" | "callbacks" | "contract" | "path" | "types" | "settings" | "actions" | "action" | "plugins" | "plugin";
 
 function isCommandTable(site: ManifestSite) {
   return site === "cli" || site === "commands";
@@ -17,7 +17,8 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
     case "root":
       if (key === "exports") return "exports";
       if (key === "settings") return "settings";
-      if (["plugins", "commands", "buildRuntime", "buildWorkers"].includes(key)) return "entries";
+      if (key === "plugins") return "plugins";
+      if (["commands", "buildRuntime", "buildWorkers"].includes(key)) return "entries";
       if (["name", "version", "description", "runtime", "defaultCli", "defaultAction"].includes(key)) return "metadata";
       if (key === "limits") return "value";
       return;
@@ -25,9 +26,13 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
       // fields 里的 Schema、默认值与来源都是数据，不解释其中的 $ref 或 $merge。
       return key === "schema" ? "schema" : undefined;
     case "exports":
-      if (key === "actions") return "entries";
+      if (key === "actions") return "actions";
       if (key === "cli") return "cli";
       return;
+    case "actions":
+      return "action";
+    case "plugins":
+      return "plugin";
     case "entries":
       return "declaration";
     case "callbacks":
@@ -57,15 +62,24 @@ function manifestChild(site: ManifestSite, key: string | number): ManifestSite |
       if (key === "options") return "entries";
       if (key === "commands") return "commands";
       return key === "call" ? "declaration" : "command";
+    case "plugin":
+    case "action":
     case "declaration":
       break;
   }
-  if (key === "commands") return "commands";
-  if (key === "options") return "entries";
   if (key === "callbacks") return "callbacks";
   if (key === "schema" || key === "resultSchema") return "schema";
   if (key === "declaration") return "types";
-  if (key === "module" || key === "start") return "path";
+  if (key === "module") return "path";
+  if (site !== "declaration") {
+    // 只解释约定的绑定字段。uses 下的键是额度名，不是另一层动作字段。
+    if (site === "plugin" && ["package", "optional", "release", "project", "source", "dev"].includes(key)) return "value";
+    if (["version", "readOnly", "hosted", "slots", "opaque", "uses", "native", "args"].includes(key)) return "value";
+    return;
+  }
+  if (key === "commands") return "commands";
+  if (key === "options") return "entries";
+  if (key === "start") return "path";
   if (key === "call") return "declaration";
   if (["help", "example", "examples", "description", "default"].includes(key)) return;
   return "value";
@@ -89,7 +103,7 @@ function manifestString(value: string, site: ManifestSite, from: string) {
   if ((site === "callbacks" || site === "contract") && /\.(json|ya?ml)$/i.test(value)) return { ref: value };
   // 片段中的路径由声明它的文件定位，交给已有加载器时统一相对项目清单。
   if (from && !value.startsWith("$") && !isAbsolute(value) && !/^\w+:/.test(value)
-    && (site === "path" || site === "schema" || ((command || site === "declaration")
+    && (site === "path" || site === "schema" || ((command || site === "declaration" || site === "plugin" || site === "action")
       && /\.(?:[cm]?[jt]s|ya?ml)(?:#[^#]+)?$/i.test(value)))) {
     const path = join(dirname(from), value).split(sep).join("/");
     return path.startsWith("../") ? path : "./" + path;

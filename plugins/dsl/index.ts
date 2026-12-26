@@ -3,20 +3,36 @@ import type { Selection } from "./expansion.ts";
 import { manifestExpansion } from "./manifest.ts";
 
 // defs 属于引用原文，不是根 $ref 或 $merge 的同级声明。
-function manifestBody({ defs, ...body }: Record<string, Json>) {
-  return body;
+function manifestBody(doc: Record<string, Json>) {
+  if (!Object.hasOwn(doc, "defs")) return doc;
+  const body = Object.getOwnPropertyDescriptors(doc);
+  delete body.defs;
+  return Object.defineProperties({}, body);
 }
 
-function selectManifest(doc: Json, file: string, byName = false) {
+type EntrySelection = { actions?: readonly string[]; plugins?: readonly string[] | "byName" };
+
+function pick(keys: readonly string[]) {
+  return new Map<string, Selection | undefined>(keys.map(key => [key, undefined]));
+}
+
+function named(keys?: readonly string[] | "byName"): Selection {
+  return { byName: keys === "byName" ? { byName: undefined } : keys && pick(keys) };
+}
+
+function selectManifest(doc: Json, file: string, entries?: EntrySelection) {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   const manifest = "$ref" in doc || "$merge" in doc ? manifestBody(doc) : doc;
   const { read, collect } = manifestExpansion(doc, file);
   return (fields: readonly string[], exports: readonly string[] = []) => {
-    const selection = new Map<string, Selection | undefined>(fields.map(key => [key, undefined]));
+    const selection = pick(fields);
     selection.delete("defs");
-    if (byName && selection.has("commands")) selection.set("commands", "byName");
+    if (entries && selection.has("commands")) selection.set("commands", named());
+    if (entries && selection.has("plugins")) selection.set("plugins", named(entries.plugins));
     if (exports.length || selection.has("exports")) {
-      selection.set("exports", new Map<string, Selection | undefined>(exports.map(key => [key, byName ? "byName" : undefined])));
+      const groups = pick(exports);
+      if (entries) for (const key of exports) groups.set(key, named(key === "actions" ? entries.actions : undefined));
+      selection.set("exports", groups);
     }
     if (!selection.size) return {};
     const result = collect(read(manifest, "", "root", selection));
@@ -36,9 +52,11 @@ export function expandFields(
   return selectManifest(doc, file)(fields, exports);
 }
 
-// 只为按名分派使用。枚举键不读取入口值；取值时沿用同一份文档缓存、合并顺序与展开预算。
-export function entryFields(doc: Json, file: string, fields: readonly string[], groups: readonly string[]) {
-  return selectManifest(doc, file, true)(fields, groups);
+// 枚举键不读取入口值。plugins 用 byName 时还可按键检查绑定格式，取到哪个字段才展开哪个。
+export function entryFields(
+  doc: Json, file: string, fields: readonly string[], groups: readonly string[], entries: EntrySelection = {},
+) {
+  return selectManifest(doc, file, entries)(fields, groups);
 }
 
 export function resourceFragment(doc: Json, file: string, version?: string) {

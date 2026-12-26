@@ -48,8 +48,8 @@ export function merge(left: Part, right: Part): Part {
 
 type Document = { root: Json; file: string };
 
-// 每层只取表中列出的键。键对应 undefined 时，按使用位置展开完整字段。
-export type Selection = ReadonlyMap<string, Selection | undefined> | "byName";
+// Map 只取指定键；byName 延迟到取值时再套用子选择。undefined 按使用位置展开完整字段。
+export type Selection = ReadonlyMap<string, Selection | undefined> | { byName: Selection | undefined };
 
 type Syntax<Site> = {
   label: string;
@@ -74,10 +74,13 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
   let names = nodes;
   let characters = 16 * 1024 * 1024;
   let nameCharacters = characters;
-  const resolving = new Set<string>();
+  const rootRefs = new Set<string>();
 
   // 字段选择跟随同一层的引用与合并；进入字段值后恢复该位置的完整语法。
-  function read(value: Json, source: string, site: Site | undefined, selection?: Selection, depth = 0, doc: Document = first): Part {
+  function read(
+    value: Json, source: string, site: Site | undefined, selection?: Selection,
+    depth = 0, doc: Document = first, resolving = rootRefs,
+  ): Part {
     if (source.startsWith("/defs/") && !source.includes("/", 6)) used.add(source);
     characters -= source.length + (typeof value === "string" ? value.length : 0);
     if (site !== undefined && object(value) && typeof value.$ref === "string") characters -= value.$ref.length;
@@ -104,7 +107,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       }
       resolving.add(key);
       try {
-        const part = read(target.value, next.file ? key : target.source, site, selection, depth + 1, next);
+        const part = read(target.value, next.file ? key : target.source, site, selection, depth + 1, next, resolving);
         if (syntax.references && next.file && next.file !== doc.file) {
           (part.via ??= []).push({ file: next.file, levels: 0 });
         }
@@ -122,7 +125,7 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
     if (site !== undefined && syntax.opaque?.(site)) site = undefined;
     const next = (key: string | number) => site === undefined ? undefined : syntax.descend(site, key);
     if (Array.isArray(value)) {
-      return { source, value: value.map((item, i) => read(item, child(source, i), next(i), undefined, depth + 1, doc)) };
+      return { source, value: value.map((item, i) => read(item, child(source, i), next(i), undefined, depth + 1, doc, resolving)) };
     }
     if (!object(value)) {
       const deferred = typeof value === "string" && site !== undefined && syntax.deferMerge?.(site);
@@ -134,29 +137,31 @@ export function createExpansion<Site>(root: Record<string, Json>, syntax: Syntax
       if ("$ref" in value) return follow(value.$ref);
       const items = value.$merge;
       if (!Array.isArray(items) || !items.length) throw new Error(source + "/$merge：必须是非空数组");
-      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, selection, depth + 1, doc));
+      const parts = items.map((item, i) => read(item, source + "/$merge/" + i, site, selection, depth + 1, doc, resolving));
       if (parts.some(part => part.deferred)) return pending(source, parts);
       return parts.reduce(merge);
     }
 
-    const selected = selection === "byName" ? undefined : selection;
+    const byName = selection !== undefined && "byName" in selection;
+    const selected = byName ? undefined : selection;
+    // 取值时外层引用已返回，同一张表的入口共用其引用链快照。
+    const parents = byName && resolving.size ? new Set(resolving) : resolving;
     const keys = selected ? [...selected.keys()].filter(key => Object.hasOwn(value, key)) : Object.keys(value);
     const atomic = site === undefined ? undefined : syntax.atomicChild?.(site, keys, source);
     const parts = new Map<string, Part>();
     for (const key of keys) {
       const path = child(source, key);
-      const item = value[key];
-      if (selection === "byName") {
+      if (byName) {
         // 保留所有名字以便判重、找默认入口。值等选中后再展开，引用仍相对原文。
         nameCharacters -= path.length;
         if (--names < 0 || nameCharacters < 0) throw new Error(source + "：" + syntax.label + "展开超限");
-        const load = () => read(item, path, atomic ?? next(key), undefined, depth + 1, doc);
+        const load = () => read(value[key], path, atomic ?? next(key), selection.byName, depth + 1, doc, parents);
         parts.set(key, { source: path, value: null, declarations: [load] });
       } else {
-        parts.set(key, read(item, path, atomic ?? next(key), selected?.get(key), depth + 1, doc));
+        parts.set(key, read(value[key], path, atomic ?? next(key), selected?.get(key), depth + 1, doc, resolving));
       }
     }
-    return { source, value: parts, byName: selection === "byName", atomic: site === undefined || atomic !== undefined };
+    return { source, value: parts, byName, atomic: site === undefined || atomic !== undefined };
   }
 
   function collect(part: Part, sources?: Record<string, string>, at = ""): Json {

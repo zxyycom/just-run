@@ -47,11 +47,12 @@ function commandFields(file: string, doc: Record<string, Json>, version: string)
   return { settings, cli, defaultCli, commands: table(doc.commands, file + " commands") };
 }
 
-const shared = ["name", "version", "description", "runtime", "plugins", "devPlugins", "example", "examples"];
+const shared = ["name", "version", "description", "runtime", "plugins", "devPlugins"];
+const examples = ["example", "examples"];
 
-export async function readActions(path: string, raw?: Json, extra: readonly string[] = []) {
+export async function readActions(path: string, raw?: Json, extra: readonly string[] = [], keys?: readonly string[]) {
   const { declarations, fields: doc } = await selectActionFields(path, raw,
-    ["description", "runtime", "devPlugins", "example", "examples", "defaultAction", ...extra]);
+    ["description", "runtime", "devPlugins", "defaultAction", ...(keys ? [] : examples), ...extra], keys);
   const { file, actions } = declarations;
   const refs = dependencies(doc, file, true);
   const defaultAction = defaultActionName(doc.defaultAction, file + " defaultAction", actions);
@@ -61,7 +62,7 @@ export async function readActions(path: string, raw?: Json, extra: readonly stri
 export async function readCommands(path: string, raw?: Json, extra: readonly string[] = []) {
   const file = resolve(path);
   const doc = entryFields(raw === undefined ? await readDocument(file) : raw, file,
-    [...shared, "commands", "defaultCli", ...extra], ["cli"]);
+    [...shared, ...examples, "commands", "defaultCli", ...extra], ["cli"], { plugins: "byName" });
   const base = origin(file, doc);
   return { ...base, ...commandFields(file, doc, base.version) };
 }
@@ -71,10 +72,14 @@ export function readSettingsCommands(file: string, raw?: Json) {
 }
 
 // 不指定种类的点查要保留同名动作和命令；不校验与公开入口无关的定义。
-export async function readEntries(path: string, raw?: Json) {
+export async function readEntries(path: string, raw?: Json, actions?: readonly string[]) {
   const file = resolve(path);
-  const fields = [...shared, "limits", "defaultAction", "defaultCli", "commands"];
-  return allFields(file, entryFields(raw === undefined ? await readDocument(file) : raw, file, fields, ["actions", "cli"]));
+  const fields = [...shared, "defaultAction", "defaultCli", "commands"];
+  if (!actions) fields.push(...examples);
+  if (!actions || actions.includes("uses")) fields.push("limits");
+  const doc = entryFields(raw === undefined ? await readDocument(file) : raw, file,
+    fields, ["actions", "cli"], { actions, plugins: "byName" });
+  return allFields(file, doc);
 }
 
 export type ActionSource = Awaited<ReturnType<typeof readActions>>;

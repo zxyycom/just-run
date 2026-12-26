@@ -29,7 +29,7 @@
       "261218-preserve-composition-in-plugin-packages": "sha256:f44a86aff88e50fd6e1377bfe4a08c615b0d751a3d7c6a79f1570610b938ebf5",
       "261218-preserve-shared-structure": "sha256:6381e49215c02078be399eb40b72bca5f1a95a7af19ecff2c715aaa061150697",
       "261218-resolve-only-required-bindings": "sha256:e6b212f0ef2b5f7813b542c2bcaf5ffe4a0cf4df86094f9a987902ac7b6fed70",
-      "261218-respect-data-boundaries-in-manifests": "sha256:11126fff0f55535ef85a90b21a2a07e2cf0fae1a1b03a17671991e58137835ae",
+      "261218-respect-data-boundaries-in-manifests": "sha256:09ab05d809f1af580db1006641caaed4e3fd42f22e7a000ed539cdd26f8e6e50",
       "261218-select-execution-by-environment": "sha256:8ff064ef86bff2aab2de8bb44826cce3aea5988feb61c1f67832859b668d2cef",
       "261218-separate-submission-from-input-transfer": "sha256:fcf48f996c47d568c3b4acd7de56cafb9f89182a072715df1984b50024719fef",
       "261218-separate-subscriptions-from-admission": "sha256:17ba6a72f16b801817fd11e9aad6b61b0e9ca24345fd9af1bd2dd852704a9c1a",

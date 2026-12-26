@@ -27,6 +27,7 @@
 ### Resulting Impacts
 
 命令树使用自己的递归语法，内联子命令和同名参数继续生效。保留跨文件来源、缓存、判环和共享预算。
+Manager 的 `exec --from` 在读取使用方的运行版本和依赖时，按键取绑定值，避免同时打开未使用动作的契约文件。
 `discover-entries-on-demand` 选择摘要字段，本计划提供选择机制；构建和随版路径用它验证交付前的原值。
 
 ## Risks / Trade-offs

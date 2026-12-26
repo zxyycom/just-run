@@ -2,8 +2,11 @@ import { execFile } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { isStringArray, type Plugin } from "@just-run/contracts";
 
+const nativeExit = Symbol.for("just-run.native-exit");
+
 // 原生程序可以在非零退出时仍返回结构化诊断。退出策略由调用入口决定。
 export class NativeExit extends Error {
+  readonly [nativeExit] = true;
   readonly exitCode: number;
   readonly output?: unknown;
 

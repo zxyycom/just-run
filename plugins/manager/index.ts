@@ -2,14 +2,11 @@ import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
 import { globalManifest } from "@just-run/sources/cache";
 import { queryDependencies, queryEntries } from "./discovery.ts";
-import { invokeDependency, invokeProject } from "./dispatch.ts";
 import { checkAliasVersion, projectFile } from "./target.ts";
 import { invocation } from "@just-run/cli/invocation";
 import { readDescription } from "@just-run/declarations/artifact";
-import { manageProject } from "@just-run/install";
 import { inspectManifest } from "@just-run/declarations/manifest";
 import { text, isStringArray, plainObject } from "@just-run/contracts";
-import { setup as setupPath } from "./setup.ts";
 import { command, terminal } from "@just-run/cli/terminal";
 
 function fields(input: unknown, operation: string, allowed: readonly string[]) {
@@ -60,6 +57,7 @@ function management(operation: ManagementOperation, defaultTarget: "explicit" | 
   const allowed = [...(linkOnly ? ["global"] : ["in", "global"]), ...managementFields[operation]];
   return async (input: unknown) => {
     const { in: directory, global, target, source, latest, frozenLockfile } = fields(input, operation, allowed);
+    const { manageProject } = await import("@just-run/install");
     if (linkOnly) {
       if (global !== undefined && global !== true) throw new Error(operation + " 只作用于全局环境");
       return manageProject(operation, { target }, await managementHost(operation));
@@ -81,6 +79,7 @@ export const link = management("link");
 export const unlink = management("unlink");
 export const setup = async (input: unknown) => {
   const { apply, remove, profile } = fields(input, "setup", ["apply", "remove", "profile"]);
+  const { setup: setupPath } = await import("./setup.ts");
   return setupPath({ apply, remove, profile });
 };
 
@@ -128,6 +127,7 @@ export async function show(input: unknown) {
 export const exec = terminal<{ in?: string; version?: string; from: string; command: string; args: string[] }>(async input => {
   const { in: directory, version, from, command, args } = fields(input, "exec", ["in", "version", "from", "command", "args"]);
   if (!isStringArray(args)) throw new Error("exec 需要字符串参数数组 args");
+  const { invokeDependency } = await import("./dispatch.ts");
   return invokeDependency(text(from, "from"), text(command, "command"), args, {
     in: optionalText(directory, "--in"), version: optionalText(version, "--version"),
   });
@@ -158,5 +158,6 @@ export const cliInspect = command(inspect);
 
 export const invoke = terminal<{ args: string[] }>(async ({ args }) => {
   if (!isStringArray(args)) throw new Error("命令需要字符串参数数组 args");
+  const { invokeProject } = await import("./dispatch.ts");
   return invokeProject(args, await projectFile());
 });

@@ -1,12 +1,19 @@
 import { record, success, type Terminal } from "./command.ts";
-import { NativeExit } from "@just-run/native-process/binding";
+
+// 原生绑定可能来自另一个制品。只认它的显式标记，不用类名、消息或 exitCode 推断来源。
+const nativeExit = Symbol.for("just-run.native-exit");
 
 // 通用 CLI 会把抛出的异常转为退出码 1。先在 Just Run 边界保留原生诊断。
 export function failed(error: unknown): Terminal {
   const message = "Just Run 失败：" + (error instanceof Error ? error.message : "未知错误");
-  const exitCode = error instanceof NativeExit ? error.exitCode : 1;
-  const detail = error instanceof NativeExit && error.output !== undefined ? JSON.stringify(error.output) : message;
-  return { stdout: "", stderr: detail + "\n", exitCode };
+  if (error instanceof Error && nativeExit in error && error[nativeExit] === true && record(error)) {
+    const { exitCode, output } = error;
+    if (typeof exitCode === "number" && Number.isInteger(exitCode) && exitCode > 0 && exitCode <= 255) {
+      const detail = output === undefined ? message : JSON.stringify(output);
+      return { stdout: "", stderr: detail + "\n", exitCode };
+    }
+  }
+  return { stdout: "", stderr: message + "\n", exitCode: 1 };
 }
 
 export function terminal<T extends object>(work: (input: T) => Promise<Terminal>) {

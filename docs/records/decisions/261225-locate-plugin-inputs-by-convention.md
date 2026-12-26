@@ -2,7 +2,7 @@
 title: 由组合方按约定从 jr.yaml 选取插件输入
 id: 261225-locate-plugin-inputs-by-convention
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-25T16:27:47Z
 purpose: 让作者集中声明多个插件的输入，其他调用方也能直接提供相同数据
 background: 清单里的字段位置会影响展开和发现，多个插件共用文件时需要区分位置约定与业务语义

@@ -2,7 +2,7 @@
 title: 把 JR 自己的 YAML 作为其他项目的范本
 id: 261217-treat-jr-yaml-as-a-project-example
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-17T12:40:11Z
 purpose: 让初次接入的作者能从 JR 的实际用法中选出适合自己项目的写法
 background: 作者常会直接复制 JR 的清单和请求，把自举细节或历史写法误当成通用要求

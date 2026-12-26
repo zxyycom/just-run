@@ -2,7 +2,7 @@
 title: 在同一插件项目维护 JR 与 Node 入口
 id: 261225-colocate-jr-and-node-entries
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-25T09:29:38Z
 purpose: 让调用方按需选用动作或模块，让作者只维护一份实现和项目版本
 background: JR 已支持插件包，但部分官方能力的包清单和实现分属两处，跨项目导入还依赖仓库布局

@@ -25,8 +25,8 @@ import { findDependencySource } from "@just-run/sources/resolve";
 import { listEntries } from "@just-run/declarations/discovery";
 import { selectAction } from "@just-run/declarations/resolution";
 import { resourceFragment } from "@just-run/dsl";
-import { commandTarget } from "@just-run/cli/mounts";
-import { isInlineCommand } from "@just-run/cli/syntax";
+import { commandReference, commandTarget } from "@just-run/cli/mounts";
+import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
 import { commandOrigin } from "@just-run/cli/tree";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
@@ -45,24 +45,35 @@ async function tar(cwd: string, args: string[]) {
   }
 }
 
-// 只回填发现层已确认的本地调用目标。帮助、示例和选项即使写着同一路径也保持原义。
-function rewriteCommands(value: Json, paths: Map<string, string>, site: "cli" | "commands" | "command" = "cli"): Json {
-  if (typeof value === "string") return paths.get(normalize(value)) ?? value;
-  if (Array.isArray(value)) return value.map(part => rewriteCommands(part, paths, site));
-  if (object(value)) {
-    const inline = value.commands === undefined && value.call === undefined;
-    for (const [key, child] of Object.entries(value)) {
-      // 只有独立根命令可声明脚本。显式 commands 或 call 旁的普通数据不是内联子命令。
-      if (site === "cli" && !/\s/.test(key.trim()) && object(child) && typeof child.module === "string") {
-        child.module = paths.get(normalize(child.module)) ?? child.module;
-      } else if (site !== "command") {
-        value[key] = rewriteCommands(child, paths, key === "$merge" ? site : "command");
-      } else if (key === "commands" || key === "call" || inline && isInlineCommand(key)) {
-        value[key] = rewriteCommands(child, paths, key === "commands" ? "commands" : "command");
-      }
+// 只回填发现层已确认的本地目标。整组挂载 lib.ts#cli 和调用 ./lib.ts#cli 不能按路径合并。
+function rewriteCommands(cli: Json, paths: Map<string, string>) {
+  const module = (path: string) => paths.get(normalize(path)) ?? path;
+  const call = (target: string) => target.startsWith("$") ? target : module(target);
+  function command(value: Json): Json {
+    if (typeof value === "string") return commandReference(value) ? value : call(value);
+    if (!object(value)) return value;
+    if (typeof value.call === "string") value.call = call(value.call);
+    if (value.commands !== undefined) table(value.commands);
+    else if (value.call === undefined) for (const key of Object.keys(value)) {
+      if (isInlineCommand(key)) value[key] = command(value[key]);
+    }
+    return value;
+  }
+  function table(value: Json, root = false) {
+    if (!object(value)) return;
+    if (Array.isArray(value.$merge)) return value.$merge.forEach(part => table(part, root));
+    for (const key of Object.keys(value)) {
+      const child = value[key];
+      const path = root ? commandPath(key, key) : undefined;
+      // 单词根签名带参数时，字符串是默认 call，不是挂载；不带参数时才允许脚本。
+      if (path?.words.length === 1 && path.syntax && typeof child === "string") {
+        value[key] = call(child);
+      } else if (path?.words.length === 1 && !path.syntax && object(child) && typeof child.module === "string") {
+        child.module = module(child.module);
+      } else value[key] = command(child);
     }
   }
-  return value;
+  table(cli, true);
 }
 
 export type PackOptions = {
@@ -443,10 +454,11 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   const seen = new Set<string>();
   const commandChecks = new Map<string, (target: string, mounted: boolean) => Promise<string>>();
   function entryNames(kind: "cli" | "actions", value: unknown) {
-    if (!isStringArray(value) || new Set(value).size !== value.length) {
-      throw new Error("entries." + kind + "：需要不重复的入口名数组");
+    if (isStringArray(value)) {
+      const names = new Set(value);
+      if (names.size === value.length) return names;
     }
-    return new Set(value);
+    throw new Error("entries." + kind + "：需要不重复的入口名数组");
   }
   async function prepare(file: string) {
     if (seen.has(file)) return;

@@ -1,34 +1,39 @@
 # 维护使用说明
 
-先选一个真实任务：读者拿到了哪些文件，要完成什么操作，怎样确认结果？写作和审查用 [AI-Ready Docs](../../.agents/skills/ai-ready-docs/SKILL.md)，准备交付时再[核对安装结果](#核对安装结果)。
+先选一个真实任务：读者拿到了哪些文件，要完成什么操作，怎样确认结果？用 [AI-Ready Docs](../../.agents/skills/ai-ready-docs/SKILL.md) 审阅正文，再从读者拿到的入口[核对安装结果](#核对安装结果)。
 
 ## 选择正文位置
 
 [谁定义行为，谁维护正文](../records/decisions/261226-document-behavior-with-its-owner.md)。判断归属时看谁决定使用方可以依赖的结果。
 
-- **单独使用插件**：从插件 README 选入口、准备依赖、试用并核对结果。能独立查阅的专题放进该插件的 `docs/`，可运行材料放进 `examples/`。例如 [Settings](../../plugins/settings/README.md) 用动作取值，[取值规则](../../plugins/settings/docs/requests.md)仍由 Settings 维护。
+- **插件定义的用法**：插件 README 帮读者选入口、准备依赖、试用并核对结果。可独立查阅的专题放进该插件的 `docs/`。例如 [Settings](../../plugins/settings/README.md) 用动作取值，[取值规则](../../plugins/settings/docs/requests.md)仍由 Settings 维护。
 - **使用 JR 组合能力**：在 `docs/composition/` 说明 JR 如何连接多项能力、约定输入位置和选择执行方式。例如[清单字段](../composition/manifest.md)说明各段交给谁，[一次调用](../composition/invocation.md)串起从选择命令到取得结果的过程。参数细节链接到相应插件。
 - **维护 JR**：设计依据和实际装配见[架构](../architecture/dependencies.md)，实现与验证分别遵守[编码规范](coding-style.md)和[测试策略](../testing/strategy.md)。问题、证据和长期理由按[项目知识维护](../records/README.md)记录。
 
 从 [AGENTS](../../AGENTS.md) 进入[文档导航](../document-navigation.md)，按任务找到领域，再进入子领域或具体操作。插件 README 可以直接承接一个领域。新增专题时补最近一级的链接，只有读者的上层选择变化时才调整上层导航。
 
-职责变化时，先问“现在从零写这篇，谁会维护它，读者从哪里进来？”再对相关页面重新分组。只有同一入口下确实要再选任务时才设子目录。例如服务使用方要提交、查回执，管理员要调队列、做恢复，分别从[服务入口](../../plugins/service/README.md)进入。
+## 区分正文和资源
 
-同一行为在一处写全。从仓库入口和插件入口各走一次，确认读者能找到所需步骤。安装目录按[资料选择与映射](#准备随版资料)验收。
+判断标准是**读者缺了这段还能否正确操作**，而不是文件格式或行数。
+
+| 用途 | 维护位置 | 读者应能判断什么 |
+| --- | --- | --- |
+| 选择入口、执行任务、查契约 | 负责该行为的正文 | 适用条件、必要步骤、权限、失败后如何处理、怎样确认成功 |
+| 复制后运行 | 插件自己的 `examples/`，跨插件演练用仓库 `examples/` | 需要复制哪些文件、在哪个目录运行、输入和预期结果是什么 |
+| 套用模板或复核证据 | 引用它的领域下的 `_resources/`，多组材料再按主题分目录 | 资源服务于哪一步、哪些值要替换，或数据在什么条件下取得 |
+
+把最小示例和会改变选择的反例留在正文。在使用处链接完整资源，写明何时打开。独立的操作指南即使包含大量代码，也按正文维护。
+例如[核对服务回执](../../plugins/service/docs/requests/batches.md#根据回执继续)必须能判断下一步是否可以重新提交；搭建演练环境的完整文件只在试跑时需要。
 
 ## 审阅长度与阅读路径
 
-运行 `bun run docs` 查看全仓概况。[审阅脚本](../../scripts/docs.ts)只给提示。先看是否缺少入口，再看已有页面能否从入口到达：
+运行 `bun run docs` 查看全仓概况。[仓库脚本](../../scripts/docs.ts)给出结构提示，断链和锚点由 [`bun run gate`](../testing/strategy.md#选择检查) 检查。
 
-- **插件阅读入口**：按 `plugins/` 下的 `jr.yaml` 或 `package.json` 找能力包，包括嵌套包。示例、基准和测试目录不单列。
-  两份清单并存时，只按 [Declarations 的阅读入口](../../plugins/declarations/README.md#阅读入口)统计一次；纯 Node 包使用包根 `README.md`。
-- **缺失与无法确认**：缺失时检查同目录的 `README.md` 是否存在且可读；无法确认时核对制品的文档映射。没有任何 Markdown 的插件也会列出。源码有入口，不代表制品已包含它。
-- **页面可达性**：[仓库请求](../../requests/docs.yaml)将可用入口与仓库和 Skill 入口一起交给[文档审阅插件](../../plugins/extensions/document-review/README.md)。用 `bun run docs --project plugins/schema` 单独检查一个包，只沿正文相对链接查找包内页面。
+1. **看入口**。仓库按 `plugins/` 下的清单发现插件，包括嵌套包。两份清单并存时按 [Declarations](../../plugins/declarations/README.md#阅读入口)统计一次；纯 Node 包从包根 README 开始。缺失时检查文件，无法确认时核对制品的文档映射。
+2. **走路径**。从[文档导航](../document-navigation.md)按任务走一遍。再用 `bun run docs --project plugins/service` 这样的命令，检查单独拿到插件时还能否到达包内专题。
+3. **看篇幅**。按现行说明、项目记录和配套资源分别看长页。`_resources/` 中的清单模板不产生阅读入口，其中的 Markdown 仍要从正文可达。篇幅异常时先检查是否重复、是否混入其他任务。
 
-要逐页检查篇幅，可运行 `bun run docs README.md plugins/README.md`：
-
-- 整页字符、行数和相邻标题间的行数包括示例。不同任务挤在一起时，按用途拆页并把入链指向新位置；需要连着运行的步骤尽量留在一起。
-- 正文行和段落按可见字符估算。保留链接文字和行内代码，略过链接地址、页首元数据、标题、表格和围栏代码。软换行仍算同一段。优先删重复说明，再把不同条件或操作分开。
+用 `bun run docs README.md plugins/README.md` 定位具体段落。[审阅结果的计算方式](../../plugins/extensions/document-review/README.md#读取结果)由插件说明。
 
 ## 准备随版资料
 

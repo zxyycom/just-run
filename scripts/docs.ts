@@ -5,7 +5,7 @@ import { object, type Context, type Json } from "@just-run/contracts";
 import type { ReviewResult } from "../plugins/extensions/document-review/review.ts";
 import type { Documentation } from "@just-run/declarations/documentation";
 
-// build 可以是源码项目名；入口发现和页面检查都只排除生成物、外部依赖和本地状态。
+// build 可以是源码项目名。入口和页面都跳过生成物、外部依赖和本地状态。
 const projectTrees = "{examples,plugins,skills}";
 const excluded = "!**/{.git,.local,node_modules,dist,target,vendor}/**";
 const markdown = "*.{[mM][dD],[mM][aA][rR][kK][dD][oO][wW][nN]}";
@@ -46,7 +46,8 @@ function readingSources(root: string, selected?: string) {
   const paths = collectProjectFiles({
     projectRoot: root,
     selection: {
-      patterns: ["jr.yaml", projectTrees + "/**/jr.yaml", "plugins/**/package.json", excluded],
+      // 配套材料里可以有供复制的清单，阅读入口仍由引用它的正文提供。
+      patterns: ["jr.yaml", projectTrees + "/**/jr.yaml", "plugins/**/package.json", "!**/_resources/**", excluded],
       useDefaultExcludes: false,
     },
   });
@@ -137,8 +138,12 @@ export async function run(input: Json, ctx: Context) {
   if (!selectedProject) log(`插件阅读入口：共 ${plugins} 个，缺失 ${missing.length} 个，无法确认 ${unknown.length} 个。`);
   for (const path of missing) log("项目未提供可读文档入口：" + path);
   for (const path of unknown) log("无法确认项目文档入口：" + path);
-  reportLength("现行说明", reviewed.filter(page => !page.file.startsWith("docs/records/")), log);
-  reportLength("项目记录", reviewed.filter(page => page.file.startsWith("docs/records/")), log);
+  // 资源和正文共用阅读路径，篇幅分开看，避免样本或模板淹没操作说明。
+  const sections = Map.groupBy(reviewed, page => {
+    if (page.directory.split("/").includes("_resources")) return "配套资源";
+    return page.file.startsWith("docs/records/") ? "项目记录" : "现行说明";
+  });
+  for (const [name, group] of sections) reportLength(name, group, log);
   if (!selectedProject) {
     const groups = Map.groupBy(reviewed, page => page.directory);
     log("目录直属文档数（前 8）：");

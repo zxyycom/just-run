@@ -87,18 +87,23 @@ test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 N
   await put("plugins/dual/jr.yaml", { resources: ["start.md"], documentation: { status: "mapped", entry: "start.md" } });
   await put("plugins/dual/start.md", "# 起步");
   await put("plugins/lib/README.md", "[专题](topic.md)");
-  const topic = await put("plugins/lib/topic.md", "专题");
-  await put("plugins/lib/lost.md", "孤页");
+  const topic = await put("plugins/lib/topic.md", "[从样本复核](_resources/sample.md)");
+  await put("plugins/lib/_resources/sample.md", "复核样本");
+  // 供复制的清单不应让同目录的 README 自动成为入口。
+  await put("plugins/lib/_resources/jr.yaml", {});
+  await put("plugins/lib/_resources/README.md", "未引用的配套材料");
   const all = await docs();
   assert.match(all, /插件阅读入口：共 4 个，缺失 1 个，无法确认 1 个。/);
   assert.deepEqual(issues(all), [missing, unknown].sort());
-  assert.match(all, /本次范围 4 页/);
+  assert.match(all, /本次范围 5 页/);
   const single = await docs("--project", file("plugins/lib"));
   assert.deepEqual(issues(single), []);
-  assert.match(single, /本次范围 3 页/);
+  assert.match(single, /本次范围 4 页/);
+  assert.match(single, /现行说明（2 页）/);
   for (const report of [all, single]) {
+    assert.match(report, /配套资源（2 页）/);
     assert.match(report, /未发现 1 页/);
-    assert.match(report, /^\s*plugins\/lib\/lost\.md$/m);
+    assert.match(report, /^\s*plugins\/lib\/_resources\/README\.md$/m);
   }
   const detail = await docs(topic);
   assert.match(detail, /plugins\/lib\/topic\.md\s+全页/);

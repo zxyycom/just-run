@@ -64,6 +64,7 @@ for (const dir of manifests) {
   const links = {
     ...(object(manifest.devDependencies) ? manifest.devDependencies : {}),
     ...(object(manifest.dependencies) ? manifest.dependencies : {}),
+    ...(object(manifest.optionalDependencies) ? manifest.optionalDependencies : {}),
   };
   for (const [id, ref] of Object.entries(links)) {
     if (typeof ref !== "string") continue;

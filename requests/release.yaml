@@ -7,14 +7,16 @@ run:
     bundle: {$builder.build: {}}
     checksums: {$builder.checksums: {}}
     verify: {$builder.checksums: {}}
-    sameVersion: [plugins/settings/package.json]
+    sameVersion: [plugins/settings/package.json, plugins/settings-requests/package.json]
     dependencies:
       "@just-run/settings":
         - plugins/extensions/audio-kit/package.json
         - plugins/extensions/image-kit/package.json
-        - plugins/extensions/magpie/package.json
-        - plugins/extensions/object-store/package.json
         - plugins/extensions/pick-board/package.json
         - plugins/extensions/plot-kit/package.json
         - plugins/extensions/system-one/package.json
         - plugins/extensions/video-kit/package.json
+      "@just-run/settings-requests":
+        - plugins/extensions/magpie/package.json
+        - plugins/extensions/object-store/package.json
+        - plugins/extensions/system-one/package.json

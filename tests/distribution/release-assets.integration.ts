@@ -96,10 +96,12 @@ assert.equal(await fileSha256(singleEntry), artifacts[cli].sha256, "独立入口
 // 两种安装必须交付同一批受管文件。另查必备资源，防止两者同步漏交。
 for (const path of ["README.md", "install.mjs", "packages/settings/index.mjs", "plugins/settings/index.mjs",
   "packages/runtime/README.md", "packages/runtime/examples/count.mjs", "packages/runtime/examples/count.ts",
-  "plugins/events/actions.mjs", "plugins/time/index.mjs", "plugins/tool-actions.mjs"]) {
+  "plugins/events/actions.mjs", "plugins/time/time.mjs", "plugins/tool-actions.mjs"]) {
   assert(Object.hasOwn(artifacts, path), "发行源缺少 " + path);
 }
-assert.partialDeepStrictEqual(await readDocument(join(release, "packages/settings/package.json")), { name: "@just-run/settings", version });
+for (const name of ["settings", "settings-requests"]) {
+  assert.partialDeepStrictEqual(await readDocument(join(release, "packages", name, "package.json")), { name: "@just-run/" + name, version });
+}
 const service = "plugins/just-run/service";
 for (const [path, name] of [["plugins/events", "jr-events"], ["plugins/time", "jr-time"], ["plugins/build", "jr-builder"],
   ["plugins/just-run/project", "jr-package"], [service, "jr-service"]]) {

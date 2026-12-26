@@ -13,8 +13,6 @@ export async function settingsPackage(version: string, name: "settings" | "setti
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-settings-package-"));
   const out = join(stage.path, "package");
   const options = await libraryOptions(join(root, "plugins", name));
-  // 随版安装只为使用者直接选定的包提供来源。动态入口自带同版设置实现。
-  if (name === "settings-requests") options.packages["@just-run/settings"] = "inline";
   await buildLibrary({ ...options, out, version });
   const files: Record<string, { content: string }> = {};
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

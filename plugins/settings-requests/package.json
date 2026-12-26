@@ -13,7 +13,7 @@
     "@just-run/declarations": "link:../declarations",
     "@just-run/execution": "link:../execution",
     "@just-run/local": "link:../local",
-    "@just-run/settings": "0.3.0",
+    "@just-run/settings": "link:../settings",
     "ajv": "8.20.0",
     "yaml": "2.8.2"
   }

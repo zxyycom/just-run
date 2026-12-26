@@ -8,18 +8,7 @@
 | 怎样调用依赖的原命令？ | `global-jr exec --in . --from book -- notes count "Quick start"` |
 | 清单展开后写了什么？ | `global-jr inspect --in .` 看声明，含私有绑定和作者命令 |
 
-## 迁移旧脚本
-
-新版不保留旧命令别名。以下示例省略共同前缀 `global-jr`，用 `--in` 选目录、`--from` 选直接依赖。
-
-| 旧写法 | 新写法 |
-| --- | --- |
-| `project list --project .`、`project info book --project .` | `deps --in .`、`deps book --in .` |
-| `plugin list --project .`、`plugin info count --alias book --project .` | `show --in .`、`show count --from book --in .` |
-| `project run --project . book notes count Hello` | `exec --in . --from book -- notes count Hello` |
-| `project inspect ./jr.yaml` | `inspect ./jr.yaml` |
-
-请求里的字段见[随版管理动作](../installation/start.md#读取声明)。Node 宿主从 [`@just-run/runtime/actions`](../../plugins/runtime/README.md) 导入 `openActions`，用 `openActions({ in: "." })` 代替按目录打开的 `openProject`。短命令链接需要重建时，见[管理独立命令](../installation/commands.md#管理独立命令)。
+[试一次命令和动作](#试一次命令和动作) · [选择查询范围](#选择查询范围) · [读取查询结果](#读取查询结果) · [迁移旧脚本](#迁移旧脚本)
 
 ## 试一次命令和动作
 
@@ -46,7 +35,15 @@ jr peek count "Quick start"
 
 第一条只列出命令 `peek`。第二条返回 `alias: book`、`name: notebook` 和实际目录 `directory`，`entries` 中有原命令 `notes` 和动作 `count`。
 
-第三条的 `declaration` 指向 `notebook` 的 `notes`。最后一条输出 `11`。
+第三条查的是 `app` 公开的 `peek count`。对照三处来源：
+
+| 结果字段 | 本例的值 | 说明 |
+| --- | --- | --- |
+| `provider` | `app` | 以 `peek` 公开命令的项目，未声明 `name` 时取目录名 |
+| `declaration.provider` | `notebook` | 原命令 `notes` 的声明方；`declaration.alias` 是 `book`，`declaration.path` 是 `["count"]` |
+| `binding.provider` | `notebook` | 实际绑定的 `count` 动作来自这里；换成另一依赖的动作时可与声明方不同 |
+
+最后一条运行挂载后的命令，输出 `11`。
 
 ### 查找并调用原动作
 
@@ -147,17 +144,20 @@ global-jr show notes --path "title format"
 
 查本地服务声明用 [`global-jr inspect <提供方清单>`](../projects/manifest.md#声明服务入口)；通过使用方别名接入时查[接入预览](../service/attachments.md#选择实现与换版)，实际启用情况查 [`global-jr service manage inspect`](../hosting/management.md#管理服务)。
 
-查已接入的项目时，`alias` 对应使用方清单里的别名，`directory` 指向[本机资料](../installation/start.md#查阅本机文档)所在的实际目录。路径引用的 `source` 是清单路径；JR 发行依赖显示源名或清单地址；包依赖显示 `pnpm:包名`，另有实际的 `packageVersion`，不一定等于 JR 清单的 `version`。
+查已接入的依赖时，`alias` 对应使用方清单里的别名，详情的 `directory` 指向[本机资料](../installation/start.md#查阅本机文档)所在的实际目录。按 `source` 区分来源：
 
-`show <名称>` 找不到入口时报错，只匹配一项时返回对象；命令和动作同名或多个项目命中时返回数组。用 `--kind cli` 或 `--kind action` 消除同名歧义；`--path` 隐含 `cli`。字段按声明提供：
+- 源码按清单路径定位，JR 发行依赖显示源名或清单地址。
+- 包依赖显示 `pnpm:包名`，另有实际的 `packageVersion`，不一定等于 JR 清单的 `version`。
+
+`show <名称>` 找不到入口时报错，匹配一项时返回对象，多项时返回数组。`--kind cli` 或 `--kind action` 限定种类，`--path` 隐含 `cli`。跨项目同名时还要核对 `provider`。字段按声明提供：
 
 | 要看什么 | 读取什么 |
 | --- | --- |
-| 实际名称与来源 | `name` 是查询范围内的入口名。`provider` 是当前公开入口的提供方；`declaration.provider` 是原声明方，另有版本、声明名和规范路径；命令挂载还会标明别名、原路径 |
+| 实际名称与来源 | `name` 是查询范围内的入口名。`provider` 是公开入口的提供方，`declaration` 给出原声明方、版本和声明名。结构化命令的规范路径和挂载别名见[查询示例](#试一次命令和动作) |
 | 结构化命令 | `invocation` 给出当前入口的调用方式；`path`、`aliases` 和 `commands` 列出路径、别名和直接子命令。参数看 `mode`、`syntax`、`positional`、`options`、`exclusive`；文件和管道的用法看 `help` 与 `examples` |
 | 动作 | `schema`、`resultSchema`、`callbacks`、`slots`、`opaque`、`readOnly`、`uses`。没有声明的约束不猜测。按[笔记示例](../projects/create.md#从查询结果替换回调)替换一步 |
 | 试用输入 | `help` 与该节点的 [`examples`](../projects/create.md#查公开入口) |
-| 调用目标 | `binding.provider` 是实际绑定的提供方，`binding.kind` 标明模块、请求或命名动作，只公开可对外引用的动作名。`location.environment` 是绑定清单路径或构建时已固定的 `embedded` |
+| 结构化命令的调用目标 | 有调用目标的节点可查 `binding.kind`（模块、请求或动作）、`binding.provider` 和 `binding.version`。`binding.action` 只给出可公开引用的动作名。`location.environment` 是绑定清单路径或构建时已固定的 `embedded` |
 | 实际制品 | `location.entry`、`provider` 和 `version` 确认 JR 选中的入口，PATH 中同名工具的优先级由终端决定。共享制品返回 `location.invokedAs` 时，直接用 Node 启动前将 `JR_INVOKED_AS` 设为该值 |
 | 随包资源 | 把 `resources` 的相对路径接到 `resourceRoot` 下再传给命令。生成式资源的完整清单以[打包或构建结果](../distribution/resources.md#核对公开资源)为准 |
 
@@ -167,6 +167,22 @@ global-jr show notes --path "title format"
 
 ## 在请求中查询指定项目描述
 
-已有目标清单的绝对路径时，绑定 [Declarations](../../plugins/declarations/README.md)，用 `describe` 查项目、`entry` 查某个入口、`documentation` 批量定位说明。只有依赖别名时，绑定[随版管理动作](../installation/start.md#在请求中组合管理动作)，调用 `deps` 并传 `{in: ., alias: book}`。它先选定实际来源和版本，再返回描述。
+- **已有清单绝对路径**：绑定 [Declarations](../../plugins/declarations/README.md)，用 `describe` 查项目、`entry` 查公开入口。批量定位说明用 `documentation`，传 `files` 数组，按输入顺序读取每项的 `status` 和可用时的 `entry`。
+- **只有依赖别名**：绑定[随版管理动作](../installation/start.md#读取声明)，调用 `deps` 并传 `{in: ., alias: book}`。它先选定实际来源和版本，再返回描述。
 
-`documentation.status` 为 `available` 时，打开 `documentation.entry`。独立命令只认制品内记录的入口映射。远程摘要没有本机阅读入口，状态为 `unknown`。
+项目详情的 `documentation.status` 为 `available` 时，打开 `documentation.entry`。独立命令只认制品内记录的入口映射。查发行源时没有本机阅读入口，状态为 `unknown`。
+
+## 迁移旧脚本
+
+旧命令没有别名。下表省略共同前缀 `global-jr`，用 `--in` 选目录、`--from` 选直接依赖。
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `project list --project .`、`project info book --project .` | `deps --in .`、`deps book --in .` |
+| `plugin list --project .`、`plugin info count --alias book --project .` | `show --in .`、`show count --from book --in .` |
+| `project run --project . book notes count Hello` | `exec --in . --from book -- notes count Hello` |
+| `project inspect ./jr.yaml` | `inspect ./jr.yaml` |
+
+- 读取入口来源时，把原来的 `project` 改为同层的 `provider`，分别核对[公开入口、声明和绑定](#读取查询结果)。请求参数见[随版管理动作](../installation/start.md#读取声明)。
+- Node 宿主从 [`@just-run/runtime/actions`](../../plugins/runtime/README.md#按声明调用动作) 导入 `openActions`，用 `openActions({ in: "." })` 代替按目录打开的 `openProject`。
+- 旧短命令仍使用旧参数时，按[重建旧链接](../installation/commands.md#重建旧链接)处理。

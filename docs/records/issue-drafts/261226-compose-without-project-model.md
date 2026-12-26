@@ -32,7 +32,8 @@ JR 默认组合可以从同一份清单取值。这不要求函数认识清单�
 
 后续核对发现，取消统一模型后，发行名、构建目录和授权目标仍叫 `project`。名称相同容易让调用方以为可以互传。
 Change `name-jr-inputs-by-purpose` [按使用处区分这些值](../decisions/261226-name-inputs-by-role.md)。旧单的身份和授权范围不因拼写变化而改变。
-而 [Settings 的例子](261225-settings-requests.md)说明了一种相反的误解：入口各自独立，不意味着每种组合都要另发一个包。
+
+[Settings 的例子](261225-settings-requests.md)说明，入口独立可以通过同一个包的不同导出实现。
 
 ### 先让两个调用方不依赖彼此
 
@@ -63,6 +64,3 @@ Change `name-jr-inputs-by-purpose` [按使用处区分这些值](../decisions/26
 - 把源与版本选择留给安装和发行。保留[同一发行单元同版、使用方分别锁定](../decisions/261216-version-command-and-action-exports-together.md)，不要把发行身份变成普通函数的必填参数。
 - 用同一工具验证源码和插件包都能改名挂载，独立命令移走源码仍可运行。JR 用同样的公开能力完成两轮自举。验证时物理移开旧 Project 包，不接受透传旧加载器的替代接口。
 - 用隔离副本验证：切换版本后，新单使用新实现，[旧单保持原绑定](../decisions/261216-freeze-hosted-bindings-per-submission.md)。缺原件时拒绝替件，补回后按原号续查，不重复外发。
-
-首个实施结果应当是前两个调用方分别可用并可重新组合。之后用三层依赖、按源安装和托管恢复检查它能否取代旧实现。
-若换一个调用方仍须新增通用模型字段，或隔离时仍需旧 Project 包，就不能据此迁移默认 JR。

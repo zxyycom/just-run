@@ -14,11 +14,11 @@
 
 | 已知信息 | 命令 |
 | --- | --- |
-| 源名和项目名 | `global-jr install stamp --source local` |
+| 源名和发行名 | `global-jr install stamp --source local` |
 | 已声明的发行依赖别名和候选版本 | `global-jr install marker@2.0.0 --in .` |
 | 发行清单文件 | `global-jr install ./feed/jr.yaml --in .` |
 
-这些命令会准备指定的 JR 发行版和运行依赖，返回 `name`、`version` 和本机清单路径 `manifests`，保留使用方声明、锁和命令链接。安装发行清单不执行目标项目的安装脚本。
+预取会准备指定的 JR 发行版和运行依赖，保留使用方声明、锁和命令链接。用返回的 `name`、`version` 核对版本，从 `manifests` 数组取本机清单路径。安装发行清单不执行目标项目的安装脚本。
 
 **先核对目标**：[包别名](dependencies.md#恢复已有依赖)可能切换实际版本；[作者目录](#从作者目录安装)会触发构建和发布。
 
@@ -26,7 +26,8 @@
 
 用 `global-jr deps --source local` 查看[发行源](#默认目录与自定义源)的列表，`global-jr deps stamp --source local` 查看 `stamp` 的声明。无需先预取，缺件时 `use` 会下载。
 
-首次 `global-jr use stamp` 按源顺序查找，优先复用该源已下载的匹配版本；若选中 `1.2.0`，默认写入 `^1.2.0`。`global-jr use stamp@1.2.0 --source local` 则指定来源并固定精确版本。
+- `global-jr use stamp`：首次按源顺序查找，优先复用该源已下载的匹配版本。若选中 `1.2.0`，默认写入 `^1.2.0`。
+- `global-jr use stamp@1.2.0 --source local`：指定来源并固定精确版本。
 
 ## 指定发行清单
 
@@ -39,16 +40,22 @@
 
 ## 在本地项目中按名称声明依赖
 
+在使用方的 `jr.yaml` 中，用 `release` 指定发行名，用 `plugins` 下的键给它取本地别名：
+
 ```yaml
 plugins:
   marker: {release: stamp, version: ^1.2.0, source: local}
 ```
 
-`release` 是发行名，`marker` 是本地别名。旧声明的 `project: stamp` 仍可读，安装不会为改名而重写清单。手工迁移时只替换键名，不要同时保留两个键；原锁可以继续使用。
+在使用方目录运行 `global-jr install --in .`，再用 `global-jr deps marker --in .` 核对 `alias: marker`、`name: stamp` 和实际版本。
 
-开发用途可写成 `marker: {release: stamp, version: ^1.2.0, source: local, dev: true}`；它仍按相同规则安装、写锁、更新和恢复，只在默认交付时排除。
+若 `stamp` 公开了 `mark` 动作，使用方就能写 `run: {$marker.mark: hello}`。其他写法：
 
-在使用方目录运行 `global-jr install --in .`。若 `stamp` 公开了 `mark` 动作，就能在请求中写 `run: {$marker.mark: hello}`。依赖同名且按默认源顺序查找时，可以用 `stamp: ^1.2.0`。详见[发布两个版本](../../examples/project-versions.md)。
+- 别名与发行名相同、按默认源顺序查找时，可简写为 `stamp: ^1.2.0`。
+- 只在开发时使用，可在 `release` 同级加 [`dev: true`](../projects/manifest.md#运行依赖与作者命令)，默认交付时排除该绑定。
+- 旧声明的 `project` 仍可读。安装不会为改名而重写清单；只把键名换成 `release` 时可沿用原锁，两个键不能并写。
+
+`release` 用于本地使用方。[发布 JR 发行版](../distribution/build.md#构建与发布)时，交付给下游的发行依赖须用清单地址。完整示例见[发布两个版本](../../examples/project-versions.md)。
 
 ## 安装与选版
 

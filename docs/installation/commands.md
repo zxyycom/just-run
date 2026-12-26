@@ -37,19 +37,28 @@ global-jr setup
 1. 全局接入后按命令名运行 `global-jr link notes`。返回的 `file` 是 `JR_HOME/bin` 中的启动文件。运行 `global-jr unlink notes` 只撤销该链接，项目仍可通过 `global-jr notes` 调用。
 2. 若命令目录还不在 PATH，按[路径配置](#选择路径配置)预览、应用。打开新终端，用 `notes --help` 验证。
 
-源码或 pnpm 包的链接依赖 JR 启动入口，请保留入口及其依赖。通过随版动作创建链接时，入口来自动作提供方的安装版。
-
-若升级后 `global-jr notes` 仍能用，直接运行 `notes` 却提示不认识旧命令，先确认命中的文件是 `JR_HOME/bin` 下的旧受管链接。用 `global-jr unlink notes` 撤销，成功后再用 `global-jr link notes` 重建。若文件不受 JR 管理或撤销失败，停下核对来源，不要覆盖。
-
-在自己的 Node 宿主中直接使用安装模块时，用 `manageDependencies("link", { target: "notes" }, { launcherEntry })` 指定 JR 启动文件的绝对路径。
+源码或 pnpm 包的链接依赖 JR 启动入口，请保留入口及其依赖。直接指向发行制品的链接使用制品自身的入口。
 
 工具与全局管理命令重名时，可直接用 [`global-jr exec --from <别名> -- <命令名>`](start.md#调用全局工具)，无需创建链接。
 
 全局定向接入或更新会保留无关链接。命令由另一项目接手时，JR 撤销原链接；为新命令运行 `link`。
 
-如果全局清单自定义了命令环境，源码或 pnpm 包的链接无法保证走到 JR 默认分派，`link` 会拒绝创建；请继续用该环境公开的命令。直接指向发行制品的链接不受此限制。
+如果全局清单自定义了命令环境，`link` 会拒绝为源码或 pnpm 包创建链接；请使用该环境公开的命令。直接指向发行制品的链接不受此限制。
 
-在请求中用[随版管理动作](../../plugins/README.md#组合随版工具动作)操作时，给 `link` 或 `unlink` 传 `{target: notes}`。链接动作只接受全局公开命令名，返回 `file`、`names` 和 `inPath` 等字段；失败抛异常。
+### 从请求或 Node 宿主管理链接
+
+- **随版管理动作**：给 [`link` 或 `unlink`](../../plugins/README.md#组合随版工具动作) 传 `{target: notes}`。只接受全局公开命令名，返回 `file`、`names` 和 `inPath` 等字段；失败抛异常。需要 JR 启动入口时，用动作提供方的安装版。
+- **直接调用源码**：从 `@just-run/install` 导入 `manageDependencies`，把 `launcherEntry` 设为 JR 启动文件的绝对路径：
+
+  ```js
+  await manageDependencies("link", { target: "notes" }, { launcherEntry });
+  ```
+
+### 重建旧链接
+
+升级后若 `global-jr notes` 仍能用，直接运行 `notes` 却提示不认识旧命令，先确认命中的是 `JR_HOME/bin` 下的旧受管链接。
+
+用 `global-jr unlink notes` 撤销，成功后再用 `global-jr link notes` 重建。若文件不受 JR 管理或撤销失败，停下核对来源，不要覆盖。
 
 ## 选择路径配置
 

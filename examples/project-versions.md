@@ -4,7 +4,9 @@
 
 ## 引用本地源码
 
-准备 [`jr` 和 `global-jr`](../docs/installation/start.md#运行-jr) 以及 PowerShell 7.4+，构建时还需要 Bun。以下命令在同一会话中运行；若没有命令链接，先用源码或 `just-run.min.mjs` 定义[临时会话函数](../docs/installation/start.md#临时使用两个命令)。`JR_HOME` 指向临时目录，关闭会话恢复原环境，示例文件保留。
+准备 PowerShell 7.4+、[JR](../docs/installation/start.md#运行-jr) 和 Bun。在新会话里用源码或 `just-run.min.mjs` 定义[临时会话函数](../docs/installation/start.md#临时使用两个命令)。下面用 `'--'` 把分隔符原样传给 `exec`。
+
+所有步骤在同一会话中运行，`JR_HOME` 指向临时目录。关闭会话恢复原环境，示例文件保留。
 
 ```powershell
 $lab = [IO.Directory]::CreateTempSubdirectory('jr-').FullName
@@ -47,11 +49,13 @@ console.log(JSON.stringify(mark(process.argv[2])));
 Set-Location "$lab/app"
 global-jr preview request.yaml
 global-jr run request.yaml
-global-jr exec --in . --from marker -- stamp hello
+global-jr exec --in . --from marker '--' stamp hello
 global-jr show mark --from marker --in .
 ```
 
-预览显示 `marker.mark` 和 `hello`。动作的 `result` 与命令打印的内容都是 `{"v":1,"value":"hello"}`。`marker` 是使用方起的别名，`mark` 和 `stamp` 是提供方公开的动作和脚本。使用方不需要导出它们。
+预览显示 `marker.mark` 和 `hello`。动作的 `result` 与命令打印的内容都是 `{"v":1,"value":"hello"}`。
+
+最后一条查询返回 `alias: marker`、`provider: stamp` 和 `declaration.name: mark`。使用方按自己的别名调用提供方的公开入口，无需向下游转导。
 
 ## 发布并安装第一版
 
@@ -69,7 +73,9 @@ global-jr use stamp
 global-jr stamp hello
 ```
 
-`install stamp` 只下载；`use stamp` 复用已下载的制品，在全局清单中写入 `^1.0.0`，锁定 `1.0.0`。两次调用都输出 `{"v":1,"value":"hello"}`。将 `app/jr.yaml` 改成按名称引用发行版，保留原请求：
+`install stamp` [预取发行版](../docs/installation/releases.md#预取发行版)，从 `manifests` 可查到本机清单。`use stamp` 复用制品，在全局清单中写入 `^1.0.0`，锁定 `1.0.0`。两次调用都输出 `{"v":1,"value":"hello"}`。
+
+将 `app/jr.yaml` 改成按发行名 `stamp` 引用，保留本地别名 `marker` 和原请求。这里省略 `version`，允许后面跨主版本更新项目锁：
 
 ```yaml
 plugins:
@@ -80,7 +86,7 @@ plugins:
 Set-Location "$lab/app"
 global-jr install --in .
 global-jr show mark --from marker --in .
-global-jr exec --in . --from marker -- stamp hello
+global-jr exec --in . --from marker '--' stamp hello
 global-jr run request.yaml
 ```
 
@@ -92,12 +98,12 @@ global-jr run request.yaml
 
 ```powershell
 Set-Location "$lab/author"
-global-jr build
-global-jr publish dist $feed
+global-jr build dist-v2
+global-jr publish dist-v2 $feed
 Set-Location "$lab/app"
 global-jr update stamp --latest
 global-jr stamp hello
-global-jr exec --in . --from marker -- stamp hello
+global-jr exec --in . --from marker '--' stamp hello
 global-jr run request.yaml
 ```
 
@@ -109,20 +115,20 @@ global-jr run request.yaml
 
 ```powershell
 global-jr show mark --from marker --in . --version 2.0.0
-global-jr exec --in . --version 2.0.0 --from marker -- stamp hello
+global-jr exec --in . --version 2.0.0 --from marker '--' stamp hello
 global-jr preview --version marker@2.0.0 request.yaml
 global-jr run --version marker@2.0.0 request.yaml
 ```
 
-前两条已用 `--from marker` 或位置参数 `marker` 选好直接依赖，所以在 `--in .` 下只给精确版本。查询返回 `version: 2.0.0`，脚本输出 `{"v":2,"value":"hello"}`。
+前两条用 `--in .` 和 `--from marker` 选好使用方和直接依赖，所以 `--version` 只填精确版本。查询返回 `version: 2.0.0`，脚本输出 `{"v":2,"value":"hello"}`。
 
 预览和运行请求时，用 `marker@2.0.0` 指明切换哪个依赖。运行结果中的 `v` 为 `2`。只有使用方自己公开了命令，才用 [`jr --version marker@2.0.0 <本项目命令>`](../docs/installation/releases.md#临时试用)。这里的 `stamp` 是作者项目的脚本。
 
-临时选版不传给子项目，也不改锁。去掉 `--version`，确认命令和请求仍返回第一版。项目的 `marker` 没有限定版本范围，按以下步骤持久切换：
+临时选版不传给子项目，也不改锁。去掉 `--version`，确认命令和请求仍返回第一版。按以下步骤持久切换：
 
 ```powershell
 global-jr update marker --in .
-global-jr exec --in . --from marker -- stamp hello
+global-jr exec --in . --from marker '--' stamp hello
 global-jr run request.yaml
 ```
 

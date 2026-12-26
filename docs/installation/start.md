@@ -133,13 +133,13 @@ global-jr deps --in .
 只查已运行的实例用 `global-jr service manage --instance studio inspect --connect-only`，将 `studio` 换成实际配置名，按结果选择换版方式：
 
 - **`plugins` 配置绑定**：通过 `init.plugins` 或 `catalog` 指定的动作，由管理员用 [`register` 切换新提交的绑定](../hosting/management.md#切换新提交的绑定)。
-- **`attachments` 动态接入**：沿用原项目、依赖别名和接入名，[重新预览并核准修订](../service/attachments.md#选择实现与换版)，再用 `attach` 启用。仅显式授权 `dev: true` 的源码实现可自动重载；依赖、资源范围、清单或规则变化需重新授权。
+- **`attachments` 动态接入**：沿用原清单、依赖别名和接入名，[重新预览并核准修订](../service/attachments.md#选择实现与换版)，再用 `attach` 启用。已授权 `dev: true` 的源码重载范围见[接入说明](../service/attachments.md#预览并启用)。
 
 切换后再查实际绑定和修订。在途任务和已登记待办沿用原绑定，保留[恢复所需的旧版文件](../hosting/recovery.md#保存和恢复)。
 
 ## 在请求中组合管理动作
 
-将[随版管理动作](../../plugins/README.md#组合随版工具动作)绑定为 `manage`。以下示例的 `.` 指运行请求时的工作目录，不是请求文件的目录。动作直接返回业务值，`global-jr run` 把它放在回执的 `result` 中。参数不合法或操作失败时抛错。
+将[随版管理动作](../../plugins/README.md#组合随版工具动作)绑定为 `manage`。以下示例的 `.` 指运行请求时的工作目录。动作直接返回业务值，`global-jr run` 把它放在对应项的 `result` 中。参数不合法或操作失败时抛错。
 
 ### 指定写入目标
 
@@ -150,6 +150,7 @@ global-jr deps --in .
 | 动作 | 本地输入示例 | 效果 |
 | --- | --- | --- |
 | `$manage.install` | `{in: ., frozenLockfile: true}` | 按已有锁恢复；`frozenLockfile` 只用于不带 `target` 的恢复 |
+| `$manage.install` | `{in: ., target: stamp, source: local}` | [预取发行版](releases.md#预取发行版)，返回 `name`、`version`、`manifests`。包别名和作者目录的效果不同 |
 | `$manage.add` | `{in: ., target: ../notebook}` | 接入受信目录或包 |
 | `$manage.use` | `{in: ., target: stamp, source: local}` | 启用发行依赖并写锁 |
 | `$manage.update` | `{in: ., target: stamp}` | 按约束更新；`latest: true` 允许越界，省略 `target` 更新全部 |
@@ -157,10 +158,9 @@ global-jr deps --in .
 
 返回字段按操作提供，并非每次都有全部字段：
 
-- `file`、`lock` 是使用方清单和 JR 锁路径。`manifests`（原 `projects`）是本次准备的发行版清单路径数组，纯源码操作可为 `[]`。
+- `file`、`lock` 是使用方清单和 JR 锁路径。`manifests` 是本次准备的发行版清单路径数组，纯源码操作可为 `[]`。
 - `tools` 中每项给出 `alias`、`source`、`version`、`commands`、`actions`。接入源码后从这里取别名。普通 Node 库没有 JR 入口，只看 `packages`。
 - `releases` 报告 JR 发行依赖的 `alias` 和 `source`，`packages` 按包名 `name` 报告。版本看 `previousVersion` 和 `version`，新增可无前者，移除可无后者。
-- 用 `$manage.install` 传 `{in: ., target: stamp, source: local}` [预取发行版](releases.md#预取发行版)时，返回 `name`、`version`、`manifests`，不建立绑定。按包别名安装和从作者目录构建另有副作用。
 
 [短命令和 PATH](commands.md#管理独立命令)另用 `link`、`unlink`、`setup` 管理，不接受 `in`。
 

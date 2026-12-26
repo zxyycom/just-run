@@ -8,7 +8,7 @@
 
 核对适配边界：
 
-- 带 `limits` 的配置用 [`loadConfig`](../../plugins/project/config.ts)，带 `schedule` 的请求用 [`expandRequest`](../../plugins/dsl/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。
+- 带 `limits` 的配置用 [`loadConfig`](../../plugins/local/modules.ts)，带 `schedule` 的请求用 [`expandRequest`](../../plugins/dsl/request.ts)。仅取部分信息的 `loadRegistry` 和 `expand` 分别只返回绑定和任务，遇到上述字段会拒绝。
 - [JR 调度适配](../../plugins/execution/scheduling/scheduler.ts)新建和恢复都用 [`host` 模式](../../vendor/scheduler-core/docs/resources/state.md#初次超限模式)，由 JR 负责初次超限。
 - 对照 [`Dispatch` 和 `Lease`](../../plugins/contracts/model.ts) 检查动作看到的结果，不把内核票据当成业务回执。
 
@@ -30,7 +30,7 @@
 
 | 专项 | 命令与观察点 |
 | --- | --- |
-| 项目入口与本地准入 | [`node tests/service/entrypoints.integration.ts`](../../tests/service/entrypoints.integration.ts) 对照直绑命令、YAML、`run` 和 `openProject` 的选源与超限。无项目场景需要在 JR 项目之外创建临时目录；嵌套取消见[进程内测试](../../tests/service/entrypoints.test.ts) |
+| 项目入口与本地准入 | [`node tests/service/entrypoints.integration.ts`](../../tests/service/entrypoints.integration.ts) 对照直绑命令、YAML、`run` 和 `openActions` 的选源与超限。无项目场景需要在 JR 项目之外创建临时目录；嵌套取消见[进程内测试](../../tests/service/entrypoints.test.ts) |
 | 实例选取和断线续查 | [`node tests/service/entrypoints-service.integration.ts`](../../tests/service/entrypoints-service.integration.ts) 查默认与具名实例、拒绝和断线续查 |
 | 租约与托管任务共池 | [`node tests/scheduling/external-lease.integration.ts`](../../tests/scheduling/external-lease.integration.ts) 查两个外部进程与托管任务争用同一池、撤销、降额与重启归还 |
 

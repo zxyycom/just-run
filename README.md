@@ -2,7 +2,7 @@
 
 **让拆解和复用成为最顺手的做法。**
 
-Just Run（JR）让你把函数或程序中的一步公开为**动作**。例如，笔记工具把统计标题长度的函数公开为 `count`。
+普通函数可以直接由 Node 调用。要从终端使用它，接入 CLI；要让 Just Run（JR）在请求里调用它，在 `jr.yaml` 中把它声明为**动作**。例如，笔记工具把统计标题长度的函数公开为 `count`。
 
 在终端执行 `jr notes count "Quick start"` 会得到 `11`。编辑器也能直接调用 `count`，用返回的数字判断标题是否超长。
 
@@ -20,7 +20,7 @@ Just Run（JR）让你把函数或程序中的一步公开为**动作**。例如
 node ./just-run.install.mjs --dir ./tools/jr
 cd tools/jr
 node ./just-run.min.mjs check
-node ./just-run.min.mjs run --project ./examples/command-tree ./examples/command-tree/count.yaml
+node ./just-run.min.mjs run --in ./examples/command-tree ./examples/command-tree/count.yaml
 ```
 
 `check` 返回 `ok: true` 和本版 README 的路径。最后一条命令运行随附的[笔记请求](examples/command-tree/count.yaml)，返回 `[{"id":"default","result":11}]`。这些命令只用 Node，不需要联网或修改 PATH。
@@ -44,7 +44,7 @@ jr notes title format "Quick start" --upper
 留在笔记目录。`jr` 找到最近的项目后，只查这个项目的命令。这里有 `notes`，没有 `run`。用 **`global-jr run`** 选择全局的 `run` 命令，请求中的动作仍默认从当前项目查找。
 
 ```sh
-global-jr plugin info count --kind action --project .
+global-jr show count --kind action --in .
 global-jr preview count.yaml
 global-jr run count.yaml
 ```
@@ -60,14 +60,15 @@ plugins:
   book: ../command-tree/jr.yaml
 ```
 
-`book` 是编辑器给笔记项目起的别名。进入 `editor/`，按别名查动作、运行笔记命令：
+`book` 是编辑器给笔记工具起的别名。进入 `editor/`，先查直接依赖，再按别名查动作、运行原命令：
 
 ```sh
-global-jr plugin info count --alias book --project .
-global-jr project run --project . book notes count "  Notes  "
+global-jr deps --in .
+global-jr show count --from book --kind action --in .
+global-jr exec --in . --from book -- notes count "  Notes  "
 ```
 
-查询返回动作名 `book.count`，命令输出 `5`。要直接使用动作，把下面一行保存为 `editor/` 下的 `length.yaml`：
+`deps` 列出 `alias: book` 和 `name: notebook`。`show` 返回动作名 `book.count`，`exec` 输出 `5`。要直接使用动作，把下面一行保存为 `editor/` 下的 `length.yaml`：
 
 ```yaml
 run: {$book.count: {text: "  Notes  "}}
@@ -75,7 +76,7 @@ run: {$book.count: {text: "  Notes  "}}
 
 `global-jr run length.yaml` 返回 `[{"id":"default","result":5}]`。**只在编辑器里用，到这里就够了。**
 
-因为没写 `exports`，用 `global-jr plugin list --project .` 查编辑器的公开入口，结果仍是 `[]`。
+在 `editor/` 执行 `global-jr inspect` 能看到 `plugins.book`。但 `global-jr show --in .` 返回 `[]`：编辑器使用了笔记工具，还没有向外公开入口。
 
 要让其他项目也能通过编辑器使用笔记命令，在 `editor/jr.yaml` 末尾另加：
 
@@ -91,10 +92,10 @@ exports:
 
 ## 使用已有工具
 
-- **找工具**：从[插件目录](plugins/README.md)按用途查找。用 `jr --help` 查看当前环境的命令，用 `global-jr plugin list` 查看全局环境已有的工具。
+- **找工具**：从[插件目录](plugins/README.md)按用途查找。用 `jr --help` 看当前命令，`global-jr deps` 查全局依赖，`global-jr show` 查全局[公开入口](docs/plugins/query.md)。
 - **全局使用**：`global-jr add ../tool` 添加受信的本地工具。用 `global-jr <命令名>` 调用。与管理命令重名时，[按依赖别名调用](docs/installation/start.md#调用全局工具)。
-- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --project .`，再[按别名调用](docs/installation/dependencies.md#直接使用源码和包)。其他来源见[安装与更新](docs/installation/start.md#安装项目)。
-- **设置默认值**：按[插件设置](plugins/settings/README.md)查可填字段、生成模板和核对取值来源。
+- **仅当前项目使用**：在使用方根目录执行 `global-jr add ../tool --in .`，再[按别名调用](docs/installation/dependencies.md#直接使用源码和包)。其他来源见[安装与更新](docs/installation/start.md#安装项目)。
+- **设置默认值**：在使用方根目录用 `global-jr settings list --in .` 查设置标识，再按[插件设置](plugins/settings/README.md)查可填字段、生成模板和核对取值来源。
 - **交给助手**：运行 `global-jr skill`，取得与本版匹配的 [Just Run Skill](skills/just-run/SKILL.md)。
 
 ## 接入自己的项目
@@ -107,7 +108,7 @@ exports:
 
 ## 在程序中使用
 
-- **调用本地动作**：[Node 运行库](plugins/runtime/README.md)可以直接绑定函数，也可以[打开已有项目](plugins/runtime/README.md#打开项目)。本地执行无需全局 JR。
+- **调用本地动作**：[Node 运行库](plugins/runtime/README.md)可以直接绑定函数，也可以[按声明调用动作](plugins/runtime/README.md#按声明调用动作)。本地执行无需全局 JR。
 - **连接已有服务**：按应用语言选择 [Node](plugins/runtime/README.md#连接服务) 或 [Python 和 Rust 客户端](docs/service/clients.md)。
 
 ## 在后台运行

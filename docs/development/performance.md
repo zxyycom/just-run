@@ -27,7 +27,7 @@
 
 - **启动**：在三个独立临时目录中各启动一次源码入口，核对 `global-jr check` 成功。
   [开发探针](../../plugins/extensions/development-probes/README.md)计入回调、工作区准备、进程启动和清理。
-- **运行库入口**：`runtimeBench.entrypoints` 对照有无共享额度的 `openProject` 调用。第一组包括打开项目及首调，第二组只计后续 100 次。
+- **运行库入口**：`runtimeBench.entrypoints` 对照有无共享额度的 `openActions` 调用。第一组包括打开动作清单及首调，第二组只计后续 100 次。
   - 读 `environments`、`declarations`、`reads`、`schedulers` 和 `connections`，分别定位环境创建、清单展开、文档读取、调度器创建和连接。
   - 调用次数只说明工作量，行为另用[定向加载](../testing/runtime.md#项目与常驻应用)核对。
 - **包外对照**：[`node tests/service/embed-runtime.integration.ts --cost`](../../tests/service/embed-runtime.integration.ts) 在[包外消费](../testing/runtime.md#打包和消费-node-库)基础上测导入、准备、首调和重复调用。需 pnpm 11.9.0 和 Bun。

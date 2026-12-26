@@ -11,10 +11,10 @@
 
 解释器依次取 `AUDIO_KIT_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他平台为 `python3`）。设置文件只读全局层和用户层。
 
-当前项目已接入插件时，可在项目根写用户设置。将路径换成解释器绝对路径；全局接入时去掉 `--project .`，跨插件共用时把 `@just-run/audio-kit` 换成 `--shared`。
+当前项目已接入插件时，可在项目根写用户设置。将路径换成解释器绝对路径；全局接入时去掉 `--in .`，跨插件共用时把 `@just-run/audio-kit` 换成 `--shared`。
 
 ```sh
-global-jr settings set @just-run/audio-kit python "/opt/python/bin/python3" --scope user --project .
+global-jr settings set @just-run/audio-kit python "/opt/python/bin/python3" --scope user --in .
 ```
 
 ## 命令
@@ -163,7 +163,7 @@ run:
 在 JR 仓库的插件源码目录用 `node --test tests/audio.test.mjs` 验证。交付时准备 Bun，选择新的输出路径：
 
 - **给其他项目组合**：另备 pnpm 11.9.0 和 tar。执行 `global-jr pack ../audio-kit.tgz`，将包放在使用方项目旁。
-  使用方在项目根运行 `global-jr add ../audio-kit.tgz --project .`。
+  使用方在项目根运行 `global-jr add ../audio-kit.tgz --in .`。
 - **直接用 Node 运行**：执行 `global-jr build ../audio-mini`，用上面的 `measure.yaml` 试跑：
 
   ```sh

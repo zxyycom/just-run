@@ -1,8 +1,8 @@
-# 浏览插件与项目
+# 按用途查找工具
 
 已经接入工具？用 `jr --help` 看当前命令，或[选择查询范围](../docs/plugins/query.md)查公开入口。只有构建出的独立命令树 `.mjs` 时，直接[查询交付的命令和来源](../docs/plugins/query.md#查询交付的命令和来源)。
 
-要给项目添加功能，先看是否需要引入依赖：
+一个函数可以直接导入、接到命令或声明为动作。按实际用法准备依赖：
 
 - **直接用**：[内置能力](#内置能力)中的清单语法和管理命令无需另装插件。
 - **在请求里调用**：完整发行版带有[工具和客户端动作](#组合随版工具动作)，先在使用方的 `plugins` 中绑定。
@@ -10,15 +10,16 @@
 
 ## 内置能力
 
-- **声明多级命令**：在 `exports.cli` 写[签名和选项](cli/README.md)，无需引入 `cli` 项目。
+- **声明多级命令**：在 `exports.cli` 写[签名和选项](cli/README.md)，可直接调用函数。
 - **复用命令和动作**：文档内用 [`$/defs/…`](../docs/projects/manifest.md#复用声明)。跨项目可[按别名运行命令](../docs/projects/commands.md#调用直接依赖的命令)或调用 `$别名.动作名`。要向下游提供命令，再用 [`别名#cli/命令` 挂载命令树](../docs/projects/commands.md#组合已有命令)。
 - **在组合请求里读输入**：用局部动作 [`$input`](../docs/plugins/binding.md#项目入口) 读取命令参数或调用者传入的值。
-- **读取 YAML 或 JSON**：按[文件格式](../docs/execution/requests.md#文件格式)解析文本。清单和请求中的[引用与合并](../docs/execution/requests.md#引用与合并)由 DSL 插件展开。
+- **读取 YAML 或 JSON**：按[文件格式](../docs/execution/requests.md#文件格式)解析文本。清单和请求中的[引用与合并](../docs/execution/requests.md#引用与合并)由 DSL 展开。
 - **根据 TypeScript 声明生成帮助和校验规则**：构建时读取动作的 [`declaration`](../docs/plugins/contracts.md#从声明生成帮助和校验规则)。
 
 ### 默认全局命令
 
-- **管理插件设置**：在项目根目录用 [`global-jr settings list --project .`](settings/README.md#找到插件和可填字段) 查可配置的插件，再[填写配置](settings/README.md#从模板开始)或为多个插件[共用一个值](settings/README.md#共用一个值)。
+- **查找和调用**：[查直接依赖和公开入口](#选择查询范围) · [按别名执行](../docs/projects/commands.md#调用直接依赖的命令)。
+- **管理插件设置**：在项目根目录用 [`global-jr settings list --in .`](settings/README.md#找到插件和可填字段) 查可配置的插件，再[填写配置](settings/README.md#从模板开始)或为多个插件[共用一个值](settings/README.md#共用一个值)。
 - **构建与发布**：[生成制品或发行清单](../docs/distribution/build.md)。
 - **接入工具**：[接入项目](../docs/installation/start.md#安装项目) · [部署短命令](../docs/installation/commands.md#管理独立命令)。
 - **在终端托管一批请求**：`global-jr batch` [提交和查询](../docs/hosting/batches.md#根据回执继续)，`global-jr service` [管理服务](../docs/hosting/management.md#管理服务)。
@@ -28,7 +29,7 @@
 
 运行 `global-jr check`，用返回的 `readme` 所在目录替换下方的 `/安装根`。只有单文件、缺少 `readme` 时，先取得同版[完整发行版](../docs/installation/start.md#运行-jr)。
 
-在工具项目的 `jr.yaml` 中按需加入以下绑定。已有 `plugins` 时把别名写在该映射下：
+以下是**完整安装目录**内的路径。在工具项目的 `jr.yaml` 中按需加入以下绑定。已有 `plugins` 时把别名写在该映射下：
 
 ```yaml
 plugins:
@@ -36,9 +37,11 @@ plugins:
   manage: /安装根/plugins/just-run/project/jr.yaml
 ```
 
-在工具项目根目录按别名[核对来源](../docs/plugins/query.md#读取查询结果)。例如，绑定了 `builder` 时，用 `global-jr project info builder --project .` 查 `directory` 和 `entries`。
+在工具项目根目录按别名[核对来源](../docs/plugins/query.md#读取查询结果)。例如，绑定了 `builder` 时，用 `global-jr deps builder --in .` 查 `directory` 和 `entries`。
 
-用 `global-jr plugin info build --alias builder --kind action --project .` 查构建动作的契约。确认所需动作后，在请求中[生成制品](../docs/distribution/build.md#在请求中选择构建目标)或[接入并查询依赖](../docs/installation/start.md#在请求中组合管理动作)。
+用 `global-jr show build --from builder --kind action --in .` 查构建动作的契约。确认所需动作后，在请求中[生成制品](../docs/distribution/build.md#在请求中选择构建目标)或[接入并查询依赖](../docs/installation/start.md#在请求中组合管理动作)。
+
+`manage` 提供 `deps`、`show` 和 `inspect` 等动作。写入依赖时必须显式指定 `in` 或 `global: true`。运行依赖的命令请用 `global-jr exec`。源码中的调用方式见[管理入口](manager/README.md)。
 
 其他随版项目也按上面的路径写法绑定。以下路径相对于安装根：
 
@@ -53,7 +56,7 @@ plugins:
 
 源码中的 `extensions/` 只用于整理扩展项目，不是交付开关；各项目的交付方式仍按其说明选择。
 
-以下项目单独交付。已接入时，在项目根目录用 `global-jr project info <别名> --project .` 查 `directory`，从[本机目录](../docs/installation/start.md#查阅本机文档)打开随包资料。全局接入时省略 `--project .`。
+以下项目单独交付。已接入时，在项目根目录用 `global-jr deps <别名> --in .` 查 `directory`，从[本机目录](../docs/installation/start.md#查阅本机文档)打开随包资料。全局接入时省略 `--in .`。
 
 还没接入时，按手册准备环境并[接入项目](../docs/installation/start.md#安装项目)，再查实际挂载名和依赖别名。安装版中的源码手册链接需要联网。
 
@@ -80,10 +83,10 @@ plugins:
 
 ## 选择查询范围
 
-在项目根目录运行 `global-jr plugin list --project .` 查本项目的公开入口，`global-jr project list --project .` 查直接依赖。省略 `--project .` 则查全局环境。查其他版本时，[指定项目、发行源或已下载版本](../docs/plugins/query.md#选择查询范围)。
+在项目根目录运行 `global-jr show --in .` 查本项目的公开入口，`global-jr deps --in .` 查直接依赖。省略 `--in .` 则查全局环境。查其他版本时，[指定项目、发行源或已下载版本](../docs/plugins/query.md#选择查询范围)。
 
-命令可能已改名。查原名时用[依赖别名](../docs/plugins/query.md#区分提供方和使用方)；只有独立命令树时用 [`plugin info --artifact`](../docs/plugins/query.md#查询交付的命令和来源)。
+命令可能已改名。查原名时用 [`show --from <别名>`](../docs/plugins/query.md#区分提供方和使用方)；只有独立命令树时用 [`show <原名> --artifact <文件>`](../docs/plugins/query.md#查询交付的命令和来源)。
 
 ## 读取查询结果
 
-`plugin list` 给入口摘要，`plugin info` 给匹配项详情；字段见[读取查询结果](../docs/plugins/query.md#读取查询结果)。
+`deps <别名>` 的 `directory` 指向实际目录，`entries` 列出提供方的原入口。`show <名称>` 给匹配项详情；同名时用 `--kind cli` 或 `--kind action` 区分。字段见[读取查询结果](../docs/plugins/query.md#读取查询结果)。

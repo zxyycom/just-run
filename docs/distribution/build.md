@@ -12,7 +12,7 @@
 
 在作者目录[恢复依赖](../installation/dependencies.md#恢复已有依赖)。构建和[准备资源](resources.md)可能执行作者代码，只处理受信项目。选择入口时先核对 `jr.yaml` 顶层的 `commands`：
 
-- 终端的 `pack`、`build`、`publish` 优先执行当前项目的同名[作者请求](../plugins/binding.md#项目入口)；`bundle --project <目录>` 查指定项目的 `commands.bundle`。声明了作者请求时，由该请求决定输出位置和格式。
+- 终端的 `pack`、`build`、`publish` 优先执行当前项目的同名[作者请求](../plugins/binding.md#项目入口)；`bundle --in <目录>` 查指定项目的 `commands.bundle`。声明了作者请求时，由该请求决定输出位置和格式。
 - 使用默认实现时，按本页示例运行终端命令；要在请求中直接生成制品并取得路径，用下文的[构建动作](#在请求中选择构建目标)。
 
 ## 分发命令树
@@ -50,15 +50,15 @@ node dist/notes.mjs count "Quick start"
 
 3. 核对返回的 `name`、`version`、`manifest`。交付整个发行目录，保留相对布局和依赖地址。默认发布只写本地发行目录，不上传制品，也不切换使用方的锁。让使用方[按清单启用](../installation/releases.md#指定发行清单)，或按[目录源或 HTTPS 索引](../installation/releases.md#默认目录与自定义源)组织发行版，供按名称安装。
 
-例如，把新的笔记项目副本和空目录 `app/` 并排放置，在 `app/jr.yaml` 写入 `plugins: {}`。以下命令都在笔记项目副本中执行，用 `--project ../app` 指定验收用的使用方：
+例如，把新的笔记项目副本和空目录 `app/` 并排放置，在 `app/jr.yaml` 写入 `plugins: {}`。以下命令都在笔记项目副本中执行，用 `--in ../app` 指定验收用的使用方：
 
 ```sh
 global-jr build dist
 global-jr publish dist feed
-global-jr use ./feed/jr.yaml --project ../app
-global-jr project info notebook --project ../app
-global-jr plugin info notes --alias notebook --project ../app --path "title format"
-global-jr project run --project ../app notebook notes title format "Quick start" --upper
+global-jr use ./feed/jr.yaml --in ../app
+global-jr deps notebook --in ../app
+global-jr show notes --from notebook --in ../app --path "title format"
+global-jr exec --in ../app --from notebook -- notes title format "Quick start" --upper
 ```
 
 核对使用方选中 `notebook@1.0.0`，能读到 `format` 的 `upper` 选项，命令输出 `QUICK START`。这里按依赖别名调用制品，`app` 本身没有导出命令。

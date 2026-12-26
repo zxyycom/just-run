@@ -145,7 +145,7 @@ run:
 ## 打包与验收
 
 1. 在受信的作者目录[恢复依赖](../installation/dependencies.md#恢复已有依赖)，再执行 `global-jr pack ../tool.tgz`。省略输出路径时写入 `dist/`，返回的 `file` 是压缩包路径。已有同名包时另选新路径。
-2. 把包放在使用方目录旁，在使用方执行 `global-jr add ../tool.tgz --project .`。用 `global-jr project list --project .` 查看[依赖别名](../projects/create.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
+2. 把包放在使用方目录旁，在使用方执行 `global-jr add ../tool.tgz --in .`。用 `global-jr deps --in .` 查看[依赖别名](../projects/create.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
 3. 在没有作者目录的环境复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../../examples/plugin-package.md#从源码联调到插件包)。
 
 要区分原包导出名和挂载后的命令名，用[依赖别名和命令路径](../plugins/query.md#区分提供方和使用方)分别查询。

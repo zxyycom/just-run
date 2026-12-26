@@ -4,7 +4,7 @@
 
 ## 用清单声明命令行
 
-在 `jr.yaml` 的 `exports.cli` 下写命令签名和调用目标，`jr` 就能解析参数、生成帮助并调用函数。这是内置能力，无需引入 `cli` 项目。
+在 `jr.yaml` 的 `exports.cli` 下写命令签名和调用目标，`jr` 就能解析参数、生成帮助并调用函数。签名可以直接调用模块函数。只有需要动作契约时才把命令接到动作。
 
 示例假定已能运行 `jr` 和 `global-jr`。要单独构建 `cli.command` 动作，准备好 Bun，在插件源码目录执行 `global-jr build`。
 `dist/` 包含 `command.mjs`、本页、[输入说明](inputs.md)和笔记项目。
@@ -66,21 +66,21 @@ jr notes title format "Quick start" --upper
 | 当前节点 | 示例写法 |
 | --- | --- |
 | [按签名解析](#签名与选项) | 按最终字段名和类型写对象。`--out-dir` 对应 `outDir`；有 `field` 时用指定的名字 |
-| [转交原始参数](inputs.md#转交原始参数) | `argv: true` 时对象只写 `args` 字符串数组，如 `examples: [{args: [project, inspect]}]` |
+| [转交原始参数](inputs.md#转交原始参数) | `argv: true` 时对象只写 `args` 字符串数组，如 `examples: [{args: [inspect]}]` |
 | 只有子命令的分组 | 用文本指向一次具体调用，例如在 `notes` 下写 `examples: ['{cli} count hello']` |
 
 ### 从公开声明读取示例
 
-在笔记目录里，用 `plugin info` 直接读取示例，无需解析帮助文本：
+在笔记目录里，用 `show` 直接读取示例，无需解析帮助文本：
 
 ```sh
-global-jr plugin info notes --project . --path "title format"
-global-jr plugin info notes --project . --path count
+global-jr show notes --in . --path "title format"
+global-jr show notes --in . --path count
 ```
 
 第一条的 `examples` 含上面的对象，第二条有两项，与 `jr notes count --help` 一致。`--path` 只填根命令之后的词，多级路径用引号包成一个参数。
 
-`plugin list` 列摘要，`plugin info` 读公开声明；帮助则展示当前命令的用法。
+`global-jr show --in .` 列出公开入口的摘要。加上名称可读该入口的声明；帮助则展示当前命令的用法。
 
 在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。`--help=cli` 只转换对象示例，对象里的占位符保留原文。
 
@@ -99,11 +99,12 @@ global-jr plugin info notes --project . --path count
 `alias` 和 `aliases` 只用于子命令。依赖别名在使用方的 `plugins` 声明。例如把笔记项目绑定为 `book`，在使用方根目录运行：
 
 ```sh
-global-jr project run --project . book notes count --help=cli
-global-jr project run --project . book notes count "  Notes  "
+global-jr exec --in . --from book -- notes count --help=cli
+global-jr exec --in . --from book -- notes count "  Notes  "
 ```
 
-帮助中的示例沿用这条调用路径，第二条输出 `5`。要让使用方也提供整棵树，才在 `exports.cli` 下写 `length: book#cli/notes`；挂载后的帮助写 `jr length count --help=cli`。
+`--from book` 选择直接依赖，`--` 后的 `notes` 是它公开的根命令。帮助中的示例沿用这条调用路径，第二条输出 `5`。
+要让使用方也提供整棵树，才在 `exports.cli` 下写 `length: book#cli/notes`；挂载后的帮助写 `jr length count --help=cli`。
 
 下面是另一种写法：把笔记清单的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
 
@@ -153,7 +154,7 @@ exclusive: [quiet, verbose]
 - `options` 中的选项无需再写入签名。两处同名时，签名控制必填与否和帮助标签，`options` 给出类型等细节。有默认值时可由默认值满足必填要求。
 - 位置名和选项名默认把 `-` 后的小写字母转为大写；`field` 可为选项指定其他字段名。最终字段不能重复。
 - 分组选项向下传递；子级改变同名选项的类型或目标字段时，选项须放在子命令之后。
-- `null` 移除继承的选项。例如 `project inspect` 用 `source: null` 移除 `--source`。默认签名的选项不传给兄弟命令。
+- `null` 移除继承的选项。例如 `settings list` 用 `profile: null` 移除 `settings` 的 `--profile`。默认签名的选项不传给兄弟命令。
 - 每个选项只能传一次；`exclusive` 列出互斥的选项名，只计算显式传入的选项。子级的有效选项须包含互斥组中的所有名称。
 
 例如 `catalog` 声明 `source: string`，子命令为 `info <name>`。以下写法都传入 `{source: "local", name: "x"}`；分组互斥规则合并检查前后的选项：

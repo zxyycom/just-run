@@ -47,18 +47,18 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 ### 单独消费源码入口
 
 先看插件的 `package.json`。本地 `link:` 只连接目录，不会为目标目录安装依赖。复制同版源码时保留相对布局，移除旧链接，在每个有锁的包里按锁恢复。
-例如[独立笔记命令](../../plugins/cli/examples/command-tree/standalone.md)只需五个源码包，既不需要仓库根依赖，也不需要调度内核。
+例如[独立笔记命令](../../plugins/cli/examples/command-tree/standalone.md)只需 CLI 源码包，既不需要仓库根依赖，也不需要调度内核。
 
 `peerDependenciesMeta` 的 `optional` 表示这个包的部分入口可以不用该依赖。使用需要它的入口时，必须让**导入方**能解析提供方：
 
 | 选用的入口 | 何时还要准备什么 |
 | --- | --- |
-| DSL 的 `/document`、`/tasks` 与 `/request` | 文本和单个 run 的结构检查不用内核；完整请求调度策略需要 Execution 和内核 |
-| CLI 的 `/tree`、`/target` 与 `/terminal` | 直接回调不需要执行器；执行动作需要 Execution，识别原生退出状态需要 Native Process |
-| Project 的 `/discovery` 与 `/load` | 发现不需要执行环境；加载项目执行时补齐执行链，按绑定准备原生进程或 Runtime |
+| DSL 的 `/document`、`/tasks` 与 `/request` | 文本和单个 run 的结构检查不用执行器；完整请求用 Execution 的策略校验，普通执行不需要内核 |
+| CLI 的 `/tree`、`/target` 与 `/terminal` | 直接回调只需要 CLI；执行动作需要 Execution，调用原生程序时需要 Native Process |
+| [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | 查询只用动作声明、DSL 和契约。执行本地模块再加 Execution；跨清单选源用 Declarations，加载原生进程或远端服务另按绑定准备 |
 | Declarations 的设置和类型生成入口 | 分别需要 Settings 和 TypeScript；查普通动作不需要这两项 |
-| Settings 的普通取值与[请求取值](../../plugins/settings/requests.md) | 两者都用 Project 校验包名；预检不执行动作，按需执行设置请求才需要执行器和项目加载器 |
-| Service 客户端与 Inputs | 直接发送只检查请求外层。准备本地附件还会展开槽位，有 `schedule` 时须先加载调度策略，校验通过后才能上传 |
+| Settings 的普通取值与[请求取值](../../plugins/settings/requests.md) | 基础包可直接合并和校验设置；需要调用动作取值时由 `@just-run/settings-requests` 选择执行环境 |
+| Service 客户端与 Inputs | 直接连接已有服务用 [Runtime 的 /remote](../../plugins/runtime/README.md#连接服务)。准备本地附件还会展开槽位，有 `schedule` 时须先加载调度策略，校验通过后才能上传 |
 | Events 的服务动作 | 向服务上报、订阅需要 Service 客户端，本地索引不需要它 |
 
 在 JR 源码检出中用 `bun run setup:dev` 恢复上述开发链接。只在各包运行 `pnpm install --prod` 会省略用于提供这些 peer 的开发依赖，不能据此启动完整 JR。
@@ -125,14 +125,14 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)在普通项目中试用。声明命令可参考[笔记项目](../../examples/command-tree/jr.yaml)；要转交原始参数，再参考根入口的[参数转发](../../plugins/cli/inputs.md#转交原始参数)。
 
-以本地执行为例，在仓库根用 `bun run just-run run --help` 看参数，用 `bun run just-run project inspect plugins/local/jr.yaml` 查[展开的声明](../projects/create.md#读取展开后的清单)。
+以本地执行为例，在仓库根用 `bun run just-run run --help` 看参数，用 `bun run just-run inspect plugins/local/jr.yaml` 查[展开的声明](../projects/create.md#读取展开后的清单)。
 
 ### 按职责定位实现
 
-审阅一项能力时，从它自己的清单开始，按[报告字段](../../plugins/extensions/project-review/README.md#读报告)区分依赖发生的阶段。
+审阅一项能力时，先确定调用方使用的[入口](composition.md)，有清单时再看所选声明，按[报告字段](../../plugins/extensions/project-review/README.md#读报告)区分依赖发生的阶段。
 目录外引用是线索，独立交付仍须在隔离目录中复跑。
 
-- [动作契约](../../plugins/contracts/package.json)定义数据、绑定、命令签名和校验。[DSL](../../plugins/dsl/package.json) 的 `@just-run/dsl/document` 读普通数据，不依赖执行层。`@just-run/dsl/request` 还要校验调度约束，需提供执行层。
+- [动作契约](../../plugins/contracts/package.json)定义数据、绑定和校验；[命令签名](../../plugins/cli/syntax.ts)归 CLI。[DSL](../../plugins/dsl/package.json) 的 `@just-run/dsl/document` 读普通数据，不依赖执行层。`@just-run/dsl/request` 还要校验调度约束，需提供执行层。
 - [本地执行](../../plugins/local/jr.yaml)、[托管服务](../../plugins/service/jr.yaml)和 [Runtime](../../plugins/runtime/README.md)共用[执行层](../../plugins/execution/index.ts)。
   [调度适配](../../plugins/execution/scheduling/scheduler.ts)调用独立内核。
 - [源码启动器](../../plugins/launcher/source.ts)从宿主清单读取[启动参数](../distribution/standalone.md#运行时与启动参数)，与独立制品共用 [Launcher](../../plugins/launcher/package.json) 公开的 `start` 函数。
@@ -143,11 +143,11 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
   CLI 处理[终端结果](../../plugins/cli/terminal.ts)，输入插件负责[读取请求](../../plugins/inputs/invocation.ts)。
 - [扩展插件](../../plugins/README.md)的源码集中在 `plugins/extensions/`。项目声明决定交付范围，[资源映射](../../scripts/resources.ts)决定安装路径。
 - [Declarations](../../plugins/declarations/README.md) 描述项目、公开入口和清单引用。
-  只查入口用 [`@just-run/project/discovery`](../../plugins/project/discovery.ts)，不依赖执行层，也不导入目标业务模块。
-  [`@just-run/project/load`](../../plugins/project/loader.ts) 负责准备调用，需提供执行能力。
-  两条路径都按声明[定位依赖](../../plugins/project/source.ts)，读取[发行契约](../../plugins/project/release.ts)和[本地锁与缓存](../../plugins/project/cache.ts)。
+  查动作从 [Actions](../../plugins/actions/README.md) 开始。需要同时列出命令和动作时用 [`@just-run/declarations/discovery`](../../plugins/declarations/discovery.ts)，不依赖执行层，也不导入目标业务模块。
+  [`@just-run/local/requests`](../../plugins/local/requests.ts) 负责准备调用，需提供执行能力。
+  两条路径都按声明[定位依赖](../../plugins/sources/source.ts)，读取[发行契约](../../plugins/sources/release.ts)和[本地锁与缓存](../../plugins/sources/cache.ts)。
   [管理命令](../../plugins/manager/settings.yaml)从项目发现设置，[Settings](../../plugins/settings/README.md)负责取值。
-- [构建项目](../../plugins/build/jr.yaml)处理作者命令和交付选择。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
+- [构建](../../plugins/build/jr.yaml)处理独立入口和制包。[制品命令](../../plugins/distribution/jr.yaml)再组合[离线交付](../../plugins/delivery/bundle.ts)。普通项目可直接[分发命令树](../distribution/build.md#分发命令树)；自定义构建请求和 [`resources.call`](../distribution/resources.md) 会运行作者代码。
 
 同仓源码包用 `package.json` 的 `exports` 指定可导入的入口。例如[服务](../../plugins/service/package.json)用 `link:` 声明对[路径检查](../../plugins/paths/package.json)的依赖，从 `@just-run/paths` 导入。
 这类链接用于本仓开发。独立交付时，按[插件包规则](../distribution/package.md)核对消费方实际能加载的文件和依赖。

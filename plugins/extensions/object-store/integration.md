@@ -65,13 +65,13 @@ exports:
 在使用方目录运行：
 
 ```sh
-global-jr add ../object-store.tgz --project .
-global-jr project info store --project .
+global-jr add ../object-store.tgz --in .
+global-jr deps store --in .
 jr storage --help
-global-jr plugin info prepare --alias store --kind action --project .
+global-jr show prepare --from store --kind action --in .
 ```
 
-核对 `project info` 的 `source` 为 `pnpm:@just-run/object-store`。保留压缩包供按锁恢复。
+核对 `deps` 的 `source` 为 `pnpm:@just-run/object-store`。保留压缩包供按锁恢复。
 
 将 `OBJECT_STORE_ROOT` 设为返回的 `directory`，运行 `jr storage check --env "<directory>/files.yaml"`，对照[离线检查结果](README.md#启用与离线试用)。
 
@@ -107,7 +107,7 @@ run:
 
 ## 从源码打包
 
-另备 Bun，在仓库的插件源码目录运行 `global-jr install --project . --frozen-lockfile`，再用 `global-jr pack ../object-store.tgz` 生成新包。
+另备 Bun，在仓库的插件源码目录运行 `global-jr install --in . --frozen-lockfile`，再用 `global-jr pack ../object-store.tgz` 生成新包。
 
 仅联调源码时可把 `store` 的值换成插件清单的相对路径；`example.txt`、`access.mjs` 和 `defaults.mjs` 只在构建或打包时生成。
 

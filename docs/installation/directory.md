@@ -77,14 +77,14 @@ site: [port, data]
 `state` 是数据目录下的 JSON 文件名。需要额度时可加 `init: {limits: {cpu: 2}}`。只有 `site` 列出的字段可以在现场修改；不填时都不可调。服务身份与接入授权由现场管理。
 
 ```sh
-global-jr bundle ./app.install.mjs --jr ./dist --project ./my-project --config service.yaml
+global-jr bundle ./app.install.mjs --jr ./dist --in ./my-project --config service.yaml
 ```
 
-`--config` 相对项目根；没有服务时省略，安装后用 `node ./app/start.mjs jr <命令>` 调用随包 JR，项目参数用 `--project .`。只打包 JR 时省略 `--project` 和 `--config`。
+`--in` 选择要打包的应用目录，`--config` 相对该目录。没有服务时省略 `--config`。只打包 JR 时两项都省略。安装后用 `node ./app/start.mjs jr <命令>` 调用随包 JR，例如 `node ./app/start.mjs jr show --in .`。
 
 ### 准备生产依赖
 
-使用 pnpm 11.9.0。打包按消费项目自己的 `pnpm-lock.yaml`、pnpm 本地存储和锁定的本地包离线恢复生产依赖。本地插件包放在项目根内，例如执行 `global-jr add ./tool.tgz --project .`，保留原包、锁和[随版包来源](dependencies.md#pnpm-与工作区)。
+使用 pnpm 11.9.0。打包按消费项目自己的 `pnpm-lock.yaml`、pnpm 本地存储和锁定的本地包离线恢复生产依赖。本地插件包放在项目根内，例如执行 `global-jr add ./tool.tgz --in .`，保留原包、锁和[随版包来源](dependencies.md#pnpm-与工作区)。
 
 不用某项可选功能时，在**消费项目根目录**的 `pnpm-workspace.yaml` 按精确包名点名省略依赖：
 

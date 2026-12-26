@@ -18,7 +18,7 @@
 
 从包根导入 `createResources`，将**同一个返回对象**传给 `createLifecycle(bindings, { resources })` 和 `createRuntime({ plugins, resources })`。两个同名池不会共同限流。
 
-`openProject` 使用项目自己的额度，服务使用服务端额度。没有资源需求时仍可直接用函数或生命周期，不需要启动服务。
+`openActions` 使用项目自己的额度，服务使用服务端额度。没有资源需求时仍可直接用函数或生命周期，不需要启动服务。
 
 在 [lifecycle.mjs](examples/lifecycle.mjs) 中，`const resources = createResources({ memory: 3 })` 供缓存和计数共用。用 `resources.usage().memory` 查实际占用：
 

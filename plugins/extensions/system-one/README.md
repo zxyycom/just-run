@@ -101,7 +101,7 @@ system-one check-media request.yaml
 
 ```powershell
 global-jr add ./magpie.tgz
-global-jr project info magpie
+global-jr deps magpie
 ```
 
 确认全局项目绑定了 `magpie`，返回的 `entries` 中有它公开的动作 `native` 和 `refresh`。全局项目无需再导出这两个动作。
@@ -160,11 +160,11 @@ refresh: update
 
 ## 在 JR 项目中复用
 
-准备 pnpm 11.9.0 和 tar，在有 `jr.yaml` 和 `package.json` 的消费项目根目录运行 `global-jr add ./system-one.tgz --project .`。
+准备 pnpm 11.9.0 和 tar，在有 `jr.yaml` 和 `package.json` 的消费项目根目录运行 `global-jr add ./system-one.tgz --in .`。
 
 自行绑定发送动作，无需配置单次命令的 `via` 或 `refresh`。不用 SQLite 时，可在 `pnpm-workspace.yaml` 的 `ignoredOptionalDependencies` 中列入 `@just-run/metrics`。以 `system-one` 为依赖别名：
 
-- 在本项目运行命令用 `global-jr project run --project . system-one system-one models`。要给下游提供这棵命令树，再用 `system-one#cli/system-one` 挂载。
+- 在本项目运行命令用 `global-jr exec --in . --from system-one -- system-one models`。要给下游提供这棵命令树，再用 `system-one#cli/system-one` 挂载。
 - `$system-one.match` 接收与 `match` 相同的数据，不接收 `via`。
 - `$system-one.check` 和 `$system-one.check-media` 可省略 `via`，结果不含 `via`。传入的 `via` 和 `onAttempt` 只校验绑定，不调用。
 - `$system-one` 执行[请求](resources/schemas/request.schema.json)时必须指定 `via`。生成的 JR 示例需将 `$send` 替换为项目绑定的发送动作。
@@ -201,6 +201,6 @@ refresh: update
 例如，在已接入 System One 的项目根设置素材目录，再核对来源：
 
 ```powershell
-global-jr settings set system-one mediaRoot /absolute/media --scope user --project .
-global-jr settings explain system-one --project .
+global-jr settings set system-one mediaRoot /absolute/media --scope user --in .
+global-jr settings explain system-one --in .
 ```

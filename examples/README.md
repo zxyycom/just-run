@@ -13,9 +13,9 @@
 复制 `examples/command-tree/`，从工作目录运行：
 
 ```sh
-global-jr project inspect examples/command-tree/jr.yaml
+global-jr inspect examples/command-tree/jr.yaml
 cd examples/command-tree
-global-jr project inspect
+global-jr inspect
 jr notes title --help
 ```
 
@@ -58,7 +58,7 @@ run: {$book.transform: {text: "  西游记  ", via: {$bookTitle: {}}}}
 ```sh
 global-jr preview title.yaml
 global-jr run title.yaml
-global-jr project run --project . book notes count "  Notes  "
+global-jr exec --in . --from book -- notes count "  Notes  "
 ```
 
 预览里外层动作是 `book.transform`，`input.via` 指向本项目的 `$bookTitle`。运行得到 `《西游记》`，书名号内没有多余空格。笔记命令输出 `5`，无需先导出。
@@ -75,15 +75,15 @@ plugins:
 进入 `catalog/`，分别查书目工具自己的入口和编辑器提供的入口，再调用新动作：
 
 ```sh
-global-jr plugin list --project .
-global-jr project info editor --project .
-global-jr plugin info bookTitle --alias editor --project .
+global-jr show --in .
+global-jr deps editor --in .
+global-jr show bookTitle --from editor --in .
 global-jr run editor.bookTitle 红楼梦
 ```
 
 书目工具的公开列表是 `[]`。编辑器的 `entries` 只有动作 `bookTitle`，按别名查到 `editor.bookTitle`，运行得到 `《红楼梦》`。
 
-此时执行 `global-jr project run --project . editor length count "  Notes  "` 应报找不到公开命令。
+此时执行 `global-jr exec --in . --from editor -- length count "  Notes  "` 应报找不到公开命令。
 
 ### 再给书目工具提供命令
 
@@ -97,16 +97,16 @@ global-jr run editor.bookTitle 红楼梦
 留在 `catalog/`，按编辑器的挂载名查子命令、读帮助并运行：
 
 ```sh
-global-jr plugin info length --alias editor --project . --path count
-global-jr project run --project . editor length count --help=cli
-global-jr project run --project . editor length count "  Notes  "
+global-jr show length --from editor --in . --path count
+global-jr exec --in . --from editor -- length count --help=cli
+global-jr exec --in . --from editor -- length count "  Notes  "
 ```
 
 编辑器新增一棵命令树 `length`。命令内部的 `$count` 仍在笔记项目解析，结果是 `5`。书目工具没有转导它，自己的公开列表仍是 `[]`。
 
 挂载前后，`book` 都是[编辑器的私有绑定](../docs/projects/create.md#路径与可见性)，书目工具不能直接使用：
 
-- 查询 `global-jr plugin info book.count --alias editor --project .` 或调用 `$editor.book.count` 都应失败。
+- 查询 `global-jr show book.count --from editor --in .` 或调用 `$editor.book.count` 都应失败。
 - 运行命令时也不能把 `length` 换成 `book.notes`。
 
 ## 批量统计标题
@@ -187,11 +187,11 @@ global-jr run --config examples/managed.yaml examples/batch.yaml
 在第二个终端运行以下命令。预览只核对本地的 `svc.request` 和输入。若提交中断，先到 `reader/` 执行 `global-jr run query.yaml` 查原号，不要换号重提。
 
 ```sh
-global-jr plugin info request --alias svc --project .
+global-jr show request --from svc --in .
 global-jr preview request.yaml
 global-jr run request.yaml
 cd reader
-global-jr plugin info query --alias svc --project .
+global-jr show query --from svc --in .
 global-jr run query.yaml
 cd ..
 ```

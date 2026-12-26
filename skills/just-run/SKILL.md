@@ -3,21 +3,21 @@ name: just-run
 description: 用 Just Run（jr）查找和调用命令或动作，预览和组合 YAML 请求，编写、复用与交付插件。也用于在程序中调用 JR、选择本地或托管执行、按原号查单、管理服务与订阅事件。
 ---
 
-# 用 JR 调用和编写插件
+# 用 JR 查找、调用和组合命令与动作
 
-JR 用 `jr.yaml` 把函数、程序或请求公开为工具。**命令**面向终端，**动作**接收一个 JSON 值并返回一个结果。同一个函数可以两用。先查已有入口，只为缺的步骤写代码。
+普通函数可以直接使用。要把函数、程序或请求公开给其他调用方，用 `jr.yaml` 声明需要的入口。**命令**面向终端，**动作**接收一个 JSON 值并返回一个结果。同一个函数可以两用。先查已有入口，只为缺的步骤写代码。
 
-- 要完成一次操作，先[查入口](#选对项目和入口)，按命令帮助调用，或[预览动作输入](#调用已有动作)。
-- 没有项目或只有单文件，可在空目录[做一个能试跑的小工具](#写一个临时插件)，再[批量调用](#复用输入和批量调用)、[组合动作](#把动作组合起来)或[跨项目复用](#跨项目复用)。
+- 要完成一次操作，先[查入口](#选对目录和入口)，按命令帮助调用，或[预览动作输入](#调用已有动作)。
+- 没有项目或只有单文件，可在空目录[做一个能试跑的小工具](#给函数加入口)，再[批量调用](#复用输入和批量调用)、[组合动作](#把动作组合起来)或[跨项目复用](#跨项目复用)。
 - 要交付或嵌入应用，见[交付选择](#缺少依赖或需要交付时)和[程序接口](#从程序调用)。
 - 需要托管时先[选执行方式](#选择执行和返回方式)。已有提交号或提交中断，先[查原单](#按原号查结果)，不要另投。
 
-## 选对项目和入口
+## 选对目录和入口
 
 先确认目录和清单可信。用 `global-jr check` 核对 `ok: true` 和入口路径 `entry`。下文用发行版默认命令，定制过全局环境时先查 `global-jr --help`。
 
 - `jr` 从工作目录向上找最近的 `jr.yaml`。项目有 `defaultCli` 时直接写子命令，否则先写导出的命令名。找不到项目才用全局环境，项目缺命令不回退。
-- `global-jr` 选全局命令。**操作目标取决于命令**：`preview` 和 `run` 默认用最近项目的动作；管理依赖时省略 `--project .` 会改全局环境。
+- `global-jr` 选全局命令。**操作目标取决于命令**：`preview` 和 `run` 默认用最近项目的动作；管理依赖时省略 `--in .` 会改全局环境。
 
 `global-jr skill` 输出本版原文。若 `check` 返回 `readme`，下文随版路径从该文件所在目录查。临时命令的完整设置见 `docs/installation/start.md`。
 
@@ -36,41 +36,42 @@ PowerShell 在临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
 
 先设 `$env:JR_INVOKED_AS = 'global-jr'`，试 `node $jrEntry check`。每次切换入口，把变量改为对应的 `'jr'` 或 `'global-jr'`。
 
-单文件可以[从零试跑](#写一个临时插件)。其他命令逐级加 `--help`；示例目录、客户端和部署规范需取同版完整发行版。
+单文件可以[从零试跑](#给函数加入口)。其他命令逐级加 `--help`；示例目录、客户端和部署规范需取同版完整发行版。
 
 ### 查动作和命令来源
 
-在项目根用 `global-jr project inspect ./jr.yaml` 读展开的清单。
+在使用方根目录操作。在子目录中把 `--in .` 的 `.` 换成使用方根路径，指定目录不会向上查找。
 
-- `global-jr plugin list --project .` 只列本项目公开的动作和命令。
-- `global-jr project list --project .` 查直接依赖的别名。即使公开列表为空，也能使用依赖。
+- `global-jr deps --in .` 查直接依赖的别名和版本；`global-jr deps book --in .` 核对 `source`、`directory` 和 `entries`。
+- `global-jr show --in .` 只列本层公开的入口。即使返回 `[]`，仍可用 `global-jr show --from book --in .` 查直接依赖的原入口。
+- `global-jr inspect [文件]` 看展开后的完整清单，含私有绑定。省略文件时从工作目录向上找最近的 `jr.yaml`；也可改用 `inspect --in .`。
 
-子目录中把 `.` 换成项目根。`plugin` 和 `project` 的 `list`、`info` 省略 `--project .` 查全局。
+`global-jr deps`、`global-jr show` 和 `global-jr exec` 省略 `--in` 时选择全局环境。查询命令 `deps`、`show` 可用 `--source` 改查发行源，HTTPS 源会联网，先核对授权。
 
-全局管理命令优先。工具与管理命令重名时，先用 `global-jr project list` 核对别名，再用 `global-jr project run <依赖别名> <命令名> [参数...]`。
+全局管理命令优先。工具与管理命令重名时，先用 `global-jr deps` 核对别名，再用 `global-jr exec --from <依赖别名> -- <命令名> [参数...]`。
 
 以下名称用实际查询结果替换。查询不加载业务模块；示例不代表执行授权。同名时用 `--kind action` 或 `--kind cli` 区分。
 
 | 查什么 | 命令 | 核对什么 |
 | --- | --- | --- |
-| 动作 | `global-jr plugin info count --kind action --project .` | `schema`、`resultSchema`、`examples`、`slots`、`callbacks`、`readOnly` |
-| 子命令 | `global-jr plugin info notes --path "title format" --project .` | 子路径不含根名；查 `location.entry` 和 `invocation` |
-| 直接依赖的动作 | `global-jr plugin info count --alias book --project .` | 请求写 `$book.count`，嵌套调用同一依赖也加前缀 |
-| 直接依赖的命令 | `global-jr plugin info notes --alias book --project . --path count` | 返回 `directory` 时，`invocation` 是提供方目录里的用法 |
-| 独立命令树 | `global-jr plugin info notes --artifact ./out/notes.mjs --path "title format"` | 用原名查，按 `resourceRoot` 找资源。Node 启动共享制品时按 `location.invokedAs` 设 `JR_INVOKED_AS` |
+| 动作 | `global-jr show count --kind action --in .` | `schema`、`resultSchema`、`examples`、`slots`、`callbacks`、`readOnly` |
+| 子命令 | `global-jr show notes --path "title format" --in .` | 子路径不含根名；查 `location.entry` 和 `invocation` |
+| 直接依赖的动作 | `global-jr show count --from book --kind action --in .` | 请求写 `$book.count`，嵌套调用同一依赖也加前缀 |
+| 直接依赖的命令 | `global-jr show notes --from book --in . --path count` | 返回 `directory` 时，`invocation` 是提供方目录里的用法 |
+| 独立命令树 | `global-jr show notes --artifact ./out/notes.mjs --path "title format"` | 用原名查，按 `resourceRoot` 找资源。Node 启动共享制品时按 `location.invokedAs` 设 `JR_INVOKED_AS` |
 
 确认可信后，给结构化命令加 `--help` 看参数。有示例时，用 `--help=cli` 看可复制的命令。脚本自行处理帮助参数。查询范围和字段见随版 `docs/plugins/query.md`。
 
-只在本项目用笔记工具时，运行 `global-jr project run --project . book notes count "  Notes  "`。
-把 `--project` 放在别名前，命令名后原样转交参数。指定目标失败时先核对项目和别名，不改用同名全局工具。
+只在本项目用笔记工具时，运行 `global-jr exec --in . --from book -- notes count "  Notes  "`。
+`--from` 必填，取直接依赖别名。`--` 后写公开的根命令名；后续参数原样转交。指定目标失败时核对目录和别名，不改用同名全局工具。
 
-缺工具时查随版 `plugins/README.md`。用 `global-jr settings list --project .` 查设置标识，按 `plugins/settings/README.md` 核对来源和作用域。
+缺工具时查随版 `plugins/README.md`。用 `global-jr settings list --in .` 查设置标识，按 `plugins/settings/README.md` 核对来源和作用域。
 
 凭据只走获准的设置或环境变量，不写入示例、清单或日志。
 
 ## 调用已有动作
 
-下面以去空白的 `trim` 和计数的 `count` 为例。没有这两个动作时，先[创建示例项目](#写一个临时插件)。
+下面以去空白的 `trim` 和计数的 `count` 为例。没有这两个动作时，先[创建示例项目](#给函数加入口)。
 
 **预览也加载模块**，只用受信项目和配置。预览核对 `action`、`input` 和 `sources`，检查 `deployment`、写入和外发范围。获准后保持目录、选项和输入不变，把 `preview` 换成 `run`。
 
@@ -78,15 +79,15 @@ PowerShell 在临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path
 - **JSON 值**：将 `run: {$count: {text: "Just Run"}}` 存为 `count.yaml`，执行 `global-jr preview count.yaml`。
   确认后用 `global-jr run count.yaml`，按返回的 `id` 取 `result`。
 
-**请求文件不决定动作来源**。在 A 中运行 `global-jr run ../B/count.yaml` 用 A 的动作；要用 B 的动作，写 `global-jr run --project ../B ../B/count.yaml`。
+**请求文件不决定动作来源**。在 A 中运行 `global-jr run ../B/count.yaml` 用 A 的动作；要用 B 的动作，写 `global-jr run --in ../B ../B/count.yaml`。
 
 请求路径相对工作目录，模块路径相对声明文件。选项放在文件名或动作名前。
 
-- `--project 目录` 只查该目录的 `jr.yaml`，`--global` 查 `JR_HOME/jr.yaml`，`--config local.yaml` 直接绑定模块。三者最多选一项。
+- `--in 目录` 只查该目录的 `jr.yaml`，`--global` 查 `JR_HOME/jr.yaml`，`--config local.yaml` 直接绑定模块。三者最多选一项。
 - 请求和本项目公开的命令用 `--version 别名@精确版本` 临时切换同源已下载的发行依赖。选版不改锁，也不传给子项目。直接配置不用项目部署、`--version` 或 `--submit`。
-- `plugin info --alias` 和 `project run` 已点名直接依赖，临时选版用 `--project . --version 2.0.0`，不加别名前缀。`project run` 的选项都放在别名前。
+- `show --from` 和 `exec` 已点名直接依赖，临时选版用 `--in . --version 2.0.0`，不加别名前缀。`exec` 的选项都放在根命令名前。
 
-## 写一个临时插件
+## 给函数加入口
 
 从零试跑时，在获准的工作区新建并进入空目录 `tools/`，将下面两个文件放进去。除非另有说明，后续命令都在这个目录执行。
 
@@ -108,8 +109,8 @@ exports:
     size <text> [--clean]: $count
 ```
 
-1. `global-jr plugin list --project .` 应列出动作 `trim`、`count` 和命令 `size`。
-2. `global-jr plugin info size --project .` 的 `binding.action` 应为 `count`。
+1. `global-jr show --in .` 应列出动作 `trim`、`count` 和命令 `size`。
+2. `global-jr show size --in .` 的 `binding.action` 应为 `count`。
 3. `jr size --help` 显示必填文本和开关。`jr size " JR " --clean` 把 `{text: " JR ", clean: true}` 交给 `count`，直接输出 `2`。
 4. 按[动作调用](#调用已有动作)保存并试跑 `count.yaml`，应得到 `[{"id":"default","result":8}]`。字符串调用 `trim` 的首项 `result` 应为 `"JR"`。
 
@@ -201,7 +202,7 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
         /via: {schema: {type: string}, resultSchema: {type: string}}
 ```
 
-1. 用 `global-jr plugin info route --kind action --project .` 核对 `callbacks`。
+1. 用 `global-jr show route --kind action --in .` 核对 `callbacks`。
 2. 将 `run: {$route: {text: " JR ", via: {$a: {}}}}` 存为 `route.yaml`。
 3. `global-jr preview route.yaml` 检查目标和空对象占位。`global-jr run route.yaml` 应得到 `"a:JR"`。只把 `$a` 换成 `$b` 再试，应得到 `"b:JR"`。
 
@@ -211,14 +212,14 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 完成[嵌套调用](#把动作组合起来)后，在 `tools/` 旁新建 `app/`，在 `app/jr.yaml` 写 `plugins: {tools: ../tools/jr.yaml}`。进入 `app/`：
 
-1. `global-jr project info tools --project .` 查来源，`global-jr plugin info count --alias tools --project .` 查提供方的动作。
-2. `global-jr project run --project . tools size " JR " --clean` 得到 `2`。
+1. `global-jr deps tools --in .` 查来源，`global-jr show count --from tools --kind action --in .` 查提供方的动作。
+2. `global-jr exec --in . --from tools -- size " JR " --clean` 得到 `2`。
 3. 把 `run: {$tools.count: {text: {$tools.trim: " JR "}}}` 存为 `check.yaml`，预览并运行，也应得 `2`。
-4. `global-jr plugin list --project .` 返回 `[]`。省略 `exports` 和写 `exports: {}` 一样，绑定只给本项目用。
+4. `global-jr show --in .` 返回 `[]`。省略 `exports` 和写 `exports: {}` 一样，绑定只给本项目用。
 
 **要给下游提供命令时**，在 `app/jr.yaml` 末尾加一行 `exports: {cli: {length: tools#cli/size}}`。再查列表应只有 `length`，`jr length " JR " --clean` 仍得 `2`。
 
-下游若写 `plugins: {app: ../app/jr.yaml}`，在下游根目录执行 `global-jr project run --project . app length " JR " --clean`，结果也是 `2`。
+下游若写 `plugins: {app: ../app/jr.yaml}`，在下游根目录执行 `global-jr exec --in . --from app -- length " JR " --clean`，结果也是 `2`。
 不能通过 `app` 调用 `$app.tools.count`。
 
 提供方指定 `defaultAction: count` 时可用 `$tools` 调用。清单和命令树见随版 `docs/projects/create.md`、`plugins/cli/README.md`。
@@ -231,10 +232,15 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 先核对来源、联网、写入和执行授权。在使用方根目录执行：
 
-- 恢复现有声明用 `global-jr install --project .`。**`global-jr install .` 会构建并在本机发布当前作者项目**。
-- 接入本地工具用 `global-jr add ../tools --project .`，再用 `global-jr project list --project .` 核对别名。路径写明 `./` 或 `../`，裸名可能访问包源。
+- 恢复现有声明用 `global-jr install --in .`。**`global-jr install .` 会构建并在本机发布当前作者项目**。
+- 接入本地工具用 `global-jr add ../tools --in .`，再用 `global-jr deps --in .` 核对别名。路径写明 `./` 或 `../`，裸名可能访问包源。
+- JR 发行依赖用 `global-jr use stamp --source local --in .` 启用。更新或移除前用 `global-jr deps stamp --in .` 核对别名、来源和版本。`update` 省略目标会更新全部依赖。
 
-锁校验、工具依赖及发行源接入见随版 `docs/installation/dependencies.md` 和 `docs/installation/start.md`。
+在请求中组合随版管理动作时，`install`、`add`、`use`、`update`、`remove` 必须传 `in`（使用方目录）或 `global: true`，二选一。全局写入需单独授权。
+
+从 `add` 的 `tools` 或 `use` 的 `releases` 取实际别名，用 `deps` 的 `alias` 查依赖，用 `show` 的 `from` 和 `name` 查原入口。
+
+绑定和完整示例见随版 `docs/installation/start.md`，恢复和包依赖见 `docs/installation/dependencies.md`。
 
 ### 从作者项目交付
 
@@ -246,7 +252,7 @@ export const route = ({text, via}, ctx) => ctx.call(via, trim(text));
 
 ## 从程序调用
 
-Node.js 24.18+ ESM 项目可另装配套 `@just-run/runtime`。受信清单用 `@just-run/runtime/project` 的 `openProject("./jr.yaml")`；用后关闭实例。
+Node.js 24.18+ ESM 项目可另装配套 `@just-run/runtime`。受信清单用 `@just-run/runtime/actions` 的 `openActions("./jr.yaml")`；用后关闭实例。
 
 应用内调用和实例管理见完整发行版 `packages/runtime/README.md`、`packages/runtime/lifecycle.md`。
 

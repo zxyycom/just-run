@@ -8,7 +8,7 @@
 
 命令树和固定组合内嵌的动作可用 `slots`、`callbacks` 和 `uses`。本地准入沿用项目额度，内层调用继承外层约束。
 
-选中的动作带 `hosted: true` 或命中 `deployment` 时，构建会指出绑定位置；用 [`openProject()`](../../plugins/runtime/README.md) 按部署调用。含 `declaration` 或 `native` 的动作使用[项目内的动态组合](../plugins/binding.md#项目入口)。
+选中的动作带 `hosted: true` 或命中 `deployment` 时，构建会指出绑定位置；用 [`openActions()`](../../plugins/runtime/README.md) 按部署调用。含 `declaration` 或 `native` 的动作使用[项目内的动态组合](../plugins/binding.md#项目入口)。
 
 固定组合用 `{$input: {}}` 取得[调用方传入的值](../plugins/binding.md#项目入口)。需要读取文件或管道时，用[本地命令函数](../../plugins/cli/inputs.md#用文件或标准输入调用动作)处理输入。
 

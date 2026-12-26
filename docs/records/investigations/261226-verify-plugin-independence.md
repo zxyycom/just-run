@@ -16,7 +16,7 @@
 ## 哪些入口需要进一步核对
 
 **JR 清单**：57 份清单声明 124 个动作、36 个命令。
-用 `readProjectDefinition` 计顶层键，按 [Project](../../../plugins/project/discovery.ts) 的 `listProject` 分种类列举并点查，160 次都返回对应入口。
+用 `readProjectDefinition` 计顶层键，按 Project（当时的 `plugins/project/discovery.ts`）的 `listProject` 分种类列举并点查，160 次都返回对应入口。
 根项目的作者命令从 10 个减到 8 个，终端的 `build` 和 `publish` 仍由构建插件提供。
 
 另跑 [capabilities](../../testing/projects.md#核对公开声明和示例)，点名 Magpie、Mihomo、System One，共核对 55 个项目、156 个入口的示例形状。

@@ -4,19 +4,21 @@
 
 ## 调用直接依赖的命令
 
-在[使用方项目](create.md#本地项目)根目录执行。先用 `global-jr project list --project .` 查依赖别名，再按别名查它的公开命令：
+在[使用方](create.md#本地项目)根目录执行。先用 `global-jr deps --in .` 核对别名 `book`，再查它的公开命令并运行：
 
 ```sh
-global-jr project info book --project .
-global-jr project run --project . book notes count --help=cli
-global-jr project run --project . book notes count "  Notes  "
+global-jr show --in . --from book --kind cli
+global-jr exec --in . --from book -- notes count --help=cli
+global-jr exec --in . --from book -- notes count "  Notes  "
 ```
 
-把 `--project <使用方目录>` 放在别名前。即使提供方指定了 `defaultCli`，也要在别名后写公开的根命令名。后续参数原样转交，包含 `--help`；工作目录不变，保留目标命令的输出和退出码。上例输出 `5`。
+`--in` 选择使用方目录，`--from` 必填，只接受该使用方的直接依赖别名。`--` 后先写提供方公开的根命令名 `notes`，即使它是 `defaultCli` 也不能省略。
 
-省略 `--project` 时，`global-jr project run` 选择[全局环境](../installation/start.md#调用全局工具)。指定的项目、别名或命令找不到时直接报错，不改查同名全局工具。
+`exec` 的选项放在根命令名前。分隔符 `--` 可省略；命令名后的 `--help`、`--in`、后续的 `--` 和空字符串等参数原样交给目标命令。工作目录不变，保留输出和退出码。上例最后一条输出 `5`。
 
-要[试用另一版发行依赖](../installation/releases.md#临时试用)，在别名前加 `--project . --version 2.0.0`，版本不带别名前缀。
+省略 `--in` 时，`global-jr exec` 选择[全局环境](../installation/start.md#调用全局工具)。指定的项目、别名或命令找不到时直接报错，不改查同名全局工具。
+
+要[试用另一版发行依赖](../installation/releases.md#临时试用)，在 `--from` 前加 `--in . --version 2.0.0`，版本不带别名前缀。
 
 ## 已有命令
 

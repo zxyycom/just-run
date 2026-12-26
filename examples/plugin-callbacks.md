@@ -84,7 +84,7 @@ exports:
 
 2. 在 `consumer/jr.yaml` 的 `plugins` 下把整个 `generate` 条目换成 `media: ../author/feed/jr.yaml`，保留 `store` 和 `archive`。在 `request.yaml` 和 `archive.yaml` 中把 `$generate` 改成 `$media.generate`。
 
-3. 在 `consumer/` 执行 `global-jr install --project .`，用 `global-jr plugin info generate --alias media --project .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
+3. 在 `consumer/` 执行 `global-jr install --in .`，用 `global-jr show generate --from media --in .` 核对 `/upload` 的参数、返回类型和注释。重新运行两份请求，`result` 应分别与安装前一致。
 
 再用请求副本试一次数字 `image`。这次生成的输入 Schema 已要求 `image` 为字符串，**预览就会失败**，无需执行回调。见[从声明生成帮助和校验规则](../docs/plugins/contracts.md#从声明生成帮助和校验规则)。
 
@@ -159,7 +159,7 @@ run: {$generate: {image: frame, upload: {$storage.upload: {}}}}
 以下命令都在 `consumer/` 运行。每一步都跑这三条命令，比较提供方的 `entries`、上传地址和分片结果：
 
 ```sh
-global-jr project info storage --project .
+global-jr deps storage --in .
 global-jr run parts.yaml
 global-jr run storage.split frame
 ```

@@ -19,36 +19,36 @@ global-jr run count.yaml
 
 | 选项 | 动作来源 |
 | --- | --- |
-| `--project <目录>` | 指定目录的 `jr.yaml`，不向上查找 |
+| `--in <目录>` | 指定目录的 `jr.yaml`，不向上查找 |
 | `--global` | `JR_HOME/jr.yaml` |
 | [`--config <文件>`](../projects/create.md#直接绑定模块) | 受信配置直接绑定的模块，不使用项目部署、`--version` 或 `--submit` |
 
 回到含 `examples/` 的工作目录，显式选定项目：
 
 ```sh
-global-jr run --project examples/command-tree examples/command-tree/count.yaml
+global-jr run --in examples/command-tree examples/command-tree/count.yaml
 ```
 
-结果仍为 `11`。`--project` 不改变请求文件的位置：如果只写 `count.yaml`，JR 会在工作目录而非笔记目录找文件。清单里的 `./text.mjs#count` 则[相对清单](../projects/create.md#路径与可见性)定位。
+结果仍为 `11`。`--in` 不改变请求文件的位置：如果只写 `count.yaml`，JR 会在工作目录而非笔记目录找文件。清单里的 `./text.mjs#count` 则[相对清单](../projects/create.md#路径与可见性)定位。
 
 临时切换已安装的发行依赖，在请求文件前加 `--version 别名@精确版本`。
 
-查询也要选对范围。在笔记目录里，`global-jr plugin list` 默认查全局，`global-jr plugin list --project .` 才查笔记项目。见[选择查询范围](../plugins/query.md#选择查询范围)。
+查询也要选对范围。在笔记目录里，`global-jr show` 默认查全局，`global-jr show --in .` 才查笔记项目。见[选择查询范围](../plugins/query.md#选择查询范围)。
 
 ### 从别名找到实现
 
 在[跨项目示例](../../examples/plugin-package.md#从源码联调到插件包)中，使用方把 `lib` 的命令树挂成 `review check`。执行 `jr review check echo hi` 时，树中的 `$echo` 仍在提供方查找；使用方直接写请求时用 `$lib.echo`。该示例中的 `$lib` 是默认动作 `$lib.route` 的简写，不会启动 CLI 或解析终端输出。
 
-在使用方目录运行 `global-jr project info lib --project .` 核对实际来源。路径引用跟随作者清单；`package` 绑定读取已安装的直接依赖；JR 发行依赖按使用方的 `jr.lock` 选版。查询和运行不代为安装，缺件时先[按来源恢复](../installation/start.md#安装项目)。
+在使用方目录运行 `global-jr deps lib --in .` 核对实际来源。路径引用跟随作者清单；`package` 绑定读取已安装的直接依赖；JR 发行依赖按使用方的 `jr.lock` 选版。查询和运行不代为安装，缺件时先[按来源恢复](../installation/start.md#安装项目)。
 
 ### 什么时候会读取其他项目
 
-点名的结构化命令、它的帮助和 `plugin info` 从同一份声明定位。比如 `jr notes count --help` 读取 `notes` 的命令树，不导入计数函数；执行时才加载该函数。其他根命令若能按名称排除，就不必读取它们挂载的项目。[直接启动的脚本](../projects/commands.md#已有命令)自行处理帮助参数。
+点名的结构化命令、它的帮助和 `show` 从同一份声明定位。比如 `jr notes count --help` 读取 `notes` 的命令树，不导入计数函数；执行时才加载该函数。其他根命令若能按名称排除，就不必读取它们挂载的项目。[直接启动的脚本](../projects/commands.md#已有命令)自行处理帮助参数。
 
 命令树要核对整棵树的别名、参数和帮助。整组引入命令时，还要核对所有可能提供同名命令的来源。
 
-- 只查计数动作：`global-jr plugin info count --kind action --project .`。
-- 列出全部公开入口：`global-jr plugin list --project .`。即使单个入口可用，完整枚举仍可能报告缺件、循环或名称冲突。
+- 只查计数动作：`global-jr show count --kind action --in .`。
+- 列出全部公开入口：`global-jr show --in .`。即使单个入口可用，完整枚举仍可能报告缺件、循环或名称冲突。
 
 ## 从请求得到结果
 
@@ -62,7 +62,7 @@ global-jr run --project examples/command-tree examples/command-tree/count.yaml
 ## 选择运行方式
 
 - **在终端取结果**：直绑动作的命令、YAML 组合和 `global-jr run` 默认[在本地调度](requests.md#调度)。命令沿用原输出格式，`run` 返回逐项结果。也可以[将原命令绑定到实例](#将原命令绑定到实例)。
-- **在 Node 应用里连续调用**：用 [`createRuntime` 装配函数或 `openProject` 打开清单](../../plugins/runtime/README.md)。`await jr.call(name, input)` 直接取业务值，结束后 `await jr.close()`。
+- **在 Node 应用里连续调用**：用 [`createRuntime` 装配函数或 `openActions` 打开清单](../../plugins/runtime/README.md)。`await jr.call(name, input)` 直接取业务值，结束后 `await jr.close()`。
 - **交给服务，稍后查结果**：终端用 [`global-jr batch submit`](../hosting/batches.md#本机示例) 取回执，`batch wait` 等待原提交。项目用 [`request` 动作](../hosting/batch-actions.md)，需要等结果时传 `wait: true`。程序可用 [JS/TS](../plugins/runtime.md#在创建环境时选执行方) 或 [Python/Rust](../service/clients.md) 客户端的 `call` 等待业务值。
 
 例如在[排序示例](../../examples/README.md#两个项目共用一次提交)的提交目录 `examples/service/` 运行 `global-jr run request.yaml`，本地执行 `$svc.request`，服务执行内层的 `$choose`。本地预览能检查外层输入，服务是否开放了 `choose` 需另查。
@@ -73,7 +73,7 @@ global-jr run --project examples/command-tree examples/command-tree/count.yaml
 
 ### 将原命令绑定到实例
 
-本地执行时，直接调用 `$动作` 的命令、YAML 组合、`run` 和 `openProject` 都用当前环境的 `limits` 检查动作的 `uses`。例如 `limits: {cpu: 1}` 可容纳 1 份，申请 2 份的新任务在执行前失败。嵌套调用沿用父调用的额度归属、取消信号和只读约束。
+本地执行时，直接调用 `$动作` 的命令、YAML 组合、`run` 和 `openActions` 都用当前环境的 `limits` 检查动作的 `uses`。例如 `limits: {cpu: 1}` 可容纳 1 份，申请 2 份的新任务在执行前失败。嵌套调用沿用父调用的额度归属、取消信号和只读约束。
 
 要让两个项目沿用 `jr sample echo hi`，同时共享一个服务的额度，先在[受信实例](../service/instances.md)上[开放动作](../hosting/management.md#激活项目动作) `sharedCopy`，确认它接收 `{text: hi}`。
 
@@ -106,10 +106,10 @@ global-jr batch status --instance default order-1
 
 `--id` 须配合 `--submit`。后者只接受一个已绑定动作的 `run`（可用字符串简写），不接受 `variants`、`tasks` 或 `schedule`。跨进程只传 JSON 值，不能转交本地槽位调用或回调。组合中的托管调用各自提交；要保留调用关系就整体部署组合，要统一调度和回执用 [`batch submit`](../hosting/batches.md#本机示例)。
 
-独立程序中已编译的固定组合不重读项目部署。独立应用要按清单选择执行方，用 [`openProject`](../../plugins/runtime/README.md#选择执行环境)。
+独立程序中已编译的固定组合不重读项目部署。独立应用要按清单选择执行方，用 [`openActions`](../../plugins/runtime/README.md#选择执行环境)。
 
 ### 重复调用会复用什么
 
-`openProject` 打开根清单，第一次调用某个动作时才沿别名查找实现。同一环境内，并发首调共用一次加载；后续调用复用绑定和已编译的契约。输入、槽位、回调实参和权限仍逐次检查。没有共享键时，连续两次 `jr.call("count", { text: "hello" })` 会执行两次函数。
+`openActions` 打开根清单，第一次调用某个动作时才沿别名查找实现。同一环境内，并发首调共用一次加载；后续调用复用绑定和已编译的契约。输入、槽位、回调实参和权限仍逐次检查。没有共享键时，连续两次 `jr.call("count", { text: "hello" })` 会执行两次函数。
 
 入口模块首次加载失败，修复后可以在同一环境重试。改清单、换项目或换锁后重新打开环境。关闭环境不会清空 Node 的模块缓存；同一路径替换已成功导入的代码时，使用新进程。托管环境按来源选择[重新接入项目](../service/attachments.md#选择实现与换版)或[切换配置中的绑定](../hosting/management.md#切换新提交的绑定)，旧提交按原绑定恢复。

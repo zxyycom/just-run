@@ -44,12 +44,12 @@ Push-Location examples/command-tree
 try {
   node $entry notes count "Quick start"
   $env:JR_INVOKED_AS = 'global-jr'
-  node $entry plugin list
-  node $entry plugin list --project .
+  node $entry show
+  node $entry show --in .
 } finally { Pop-Location }
 ```
 
-默认入口输出 `11`。切到全局入口后，空环境返回 `[]`；加 `--project .` 应列出笔记项目的命令 `notes` 和动作 `count`。
+默认入口输出 `11`。切到全局入口后，空环境返回 `[]`；加 `--in .` 应列出笔记项目的命令 `notes` 和动作 `count`。
 
 回到仓库根，保持全局入口，发布到新的本地目录并启用。创建链接后清除入口变量，让链接各自选择启动参数：
 
@@ -64,7 +64,7 @@ Get-Command jr, global-jr | Select-Object Name, Source
 Push-Location examples/command-tree
 try {
   jr notes count "Quick start"
-  global-jr plugin list --project .
+  global-jr show --in .
 } finally { Pop-Location }
 ```
 

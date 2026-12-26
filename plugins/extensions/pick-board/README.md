@@ -6,7 +6,7 @@
 
 ## 先试文字评选
 
-需要 Node.js 24.18+、Just Run 和插件依赖。使用源码时，先恢复仓库根依赖，再在本插件目录执行 `global-jr install --project . --frozen-lockfile`（需 pnpm 11.9.0）。
+需要 Node.js 24.18+、Just Run 和插件依赖。使用源码时，先恢复仓库根依赖，再在本插件目录执行 `global-jr install --in . --frozen-lockfile`（需 pnpm 11.9.0）。
 
 下例的 `jr pick` 用于插件目录或已挂载 `pick#cli/pick` 的项目。使用独立命令时，改用 `node <制品目录>/pick.mjs`，保留整个制品目录。
 
@@ -108,7 +108,7 @@ $ref | ConvertTo-Json | jr pick open -
 
 ## 解释器设置
 
-用 `global-jr settings set @just-run/pick-board python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/pick-board` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+用 `global-jr settings set @just-run/pick-board python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/pick-board` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--in .`。
 
 解释器依次取 `PICK_BOARD_PYTHON`、插件专属设置、共用设置、平台默认（Windows 为 `python`，其他系统为 `python3`）。设置文件只读全局层和用户层。
 

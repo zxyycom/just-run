@@ -2,11 +2,11 @@
 
 本页管理工具的发行依赖。要安装 JR 本身，先看[运行 JR](start.md#运行-jr)。要接入 Node 包，用 [`add` 和 pnpm](dependencies.md#直接使用源码和包)。
 
-- 项目已声明发行依赖：用 [`install --project .`](dependencies.md#恢复已有依赖)恢复声明的版本。
+- 项目已声明发行依赖：用 [`install --in .`](dependencies.md#恢复已有依赖)恢复声明的版本。
 - 要新增依赖：用 `use` [按名称选源](#按名称安装)或[直接指定发行清单](#指定发行清单)，无需先预取。
 - 先备齐文件、暂不改项目：用[带发行目标的 `install`](#预取发行版)。已有锁时可[临时试用](#临时试用)另一版。
 
-下文 `global-jr` 默认管理全局环境，带 `--project .` 时管理当前目录的[使用方项目](start.md#安装项目)。
+下文 `global-jr` 默认管理全局环境，带 `--in .` 时管理当前目录的[使用方项目](start.md#安装项目)。
 
 ## 预取发行版
 
@@ -15,8 +15,8 @@
 | 已知信息 | 命令 |
 | --- | --- |
 | 源名和项目名 | `global-jr install stamp --source local` |
-| 已声明的发行依赖别名和候选版本 | `global-jr install marker@2.0.0 --project .` |
-| 发行清单文件 | `global-jr install ./feed/jr.yaml --project .` |
+| 已声明的发行依赖别名和候选版本 | `global-jr install marker@2.0.0 --in .` |
+| 发行清单文件 | `global-jr install ./feed/jr.yaml --in .` |
 
 这些命令会准备指定的 JR 发行版和运行依赖，返回 `name`、`version` 和本机清单路径 `projects`，保留使用方声明、锁和命令链接。安装发行清单不执行目标项目的安装脚本。
 
@@ -24,7 +24,7 @@
 
 ## 按名称安装
 
-用 `global-jr project list --source local` 查看[项目源](#默认目录与自定义源)。无需先预取，缺件时 `use` 会下载。
+用 `global-jr deps --source local` 查看[发行源](#默认目录与自定义源)的列表，`global-jr deps stamp --source local` 查看 `stamp` 的声明。无需先预取，缺件时 `use` 会下载。
 
 首次 `global-jr use stamp` 按源顺序查找，优先复用该源已下载的匹配版本；若选中 `1.2.0`，默认写入 `^1.2.0`。`global-jr use stamp@1.2.0 --source local` 则指定来源并固定精确版本。
 
@@ -32,10 +32,10 @@
 
 假设工作目录下有 `feed/` 和 `app/`，前者是[发布得到的完整发行源](../distribution/build.md#构建与发布)，后者的 `jr.yaml` 只写 `plugins: {}`。选一种方式启用：
 
-- **用命令**：在工作目录运行 `global-jr use ./feed/jr.yaml --project ./app`。清单参数相对工作目录，JR 按发行项目名建立绑定。省略 `--project ./app` 会启用到全局环境。
-- **自己指定别名**：将 `app/jr.yaml` 改成 `plugins: {marker: ../feed/jr.yaml}`。这里的路径相对使用方清单。在 `app/` 运行 `global-jr install --project .`。
+- **用命令**：在工作目录运行 `global-jr use ./feed/jr.yaml --in ./app`。清单参数相对工作目录，JR 按发行项目名建立绑定。省略 `--in ./app` 会启用到全局环境。
+- **自己指定别名**：将 `app/jr.yaml` 改成 `plugins: {marker: ../feed/jr.yaml}`。这里的路径相对使用方清单。在 `app/` 运行 `global-jr install --in .`。
 
-在 `app/` 运行 `global-jr project list --project .` 核对别名和版本。请保留原发行源供恢复和更新。若指向的是[本地源码清单](dependencies.md#直接使用源码和包)，则直接引用原目录。
+在 `app/` 运行 `global-jr deps --in .` 核对别名和版本。请保留原发行源供恢复和更新。若指向的是[本地源码清单](dependencies.md#直接使用源码和包)，则直接引用原目录。
 
 ## 在本地项目中按名称声明依赖
 
@@ -46,15 +46,15 @@ plugins:
 
 开发用途可写成 `marker: {project: stamp, version: ^1.2.0, source: local, dev: true}`；它仍按相同规则安装、写锁、更新和恢复，只在默认交付时排除。
 
-在使用方目录运行 `global-jr install --project .`。若 `stamp` 公开了 `mark` 动作，就能在请求中写 `run: {$marker.mark: hello}`。依赖同名且按默认源顺序查找时，可以用 `stamp: ^1.2.0`。详见[发布两个版本](../../examples/project-versions.md)。
+在使用方目录运行 `global-jr install --in .`。若 `stamp` 公开了 `mark` 动作，就能在请求中写 `run: {$marker.mark: hello}`。依赖同名且按默认源顺序查找时，可以用 `stamp: ^1.2.0`。详见[发布两个版本](../../examples/project-versions.md)。
 
 ## 安装与选版
 
-命令和动作共用项目版本。全局和本地项目分别锁定，更新一方不会改写另一方的锁。
+同一份发行清单中的命令和动作共用版本。全局环境和各使用方分别锁定，更新一方不会改写另一方的锁。
 
 | 范围 | 锁文件 | 更新一个项目 |
 | --- | --- | --- |
-| 当前项目 | 使用方 `jr.yaml` 同级的 `jr.lock` | `global-jr update marker --project .` |
+| 当前项目 | 使用方 `jr.yaml` 同级的 `jr.lock` | `global-jr update marker --in .` |
 | 全局环境 | `JR_HOME/jr.lock` | `global-jr update stamp` |
 
 `jr.yaml` 声明允许的版本范围，`jr.lock` 固定实际版本。按名称声明时，`^1.2.0` 允许同一主版本内从 `1.2.0` 起的更新，`~1.2.0` 限定在 `1.2.x`，`1.2.0` 只接受该版。省略范围时可跨主版本。
@@ -63,36 +63,36 @@ plugins:
 
 对已锁定的 JR 发行依赖，`--version` 从同一来源选取已下载的精确版本。它只影响本次查询或调用，不改声明和锁，也不传给子项目；子项目仍按自己的锁选版。
 
-- **已点名直接依赖**：`plugin info --alias` 和 `project run` 临时选版时必须指定 `--project`，版本只写 `--version 2.0.0`。`project run` 的选项写在别名前；命令名后的参数交给目标命令。
-- **从本项目选入口或运行请求**：`plugin list`、不带 `--alias` 的 `plugin info`、`preview` 和 `run` 用 `--version marker@2.0.0`。只有一个项目依赖时可省略别名和 `@`。选版不会把依赖加入本项目的公开列表。
+- **已点名直接依赖**：`show --from` 和 `exec` 临时选版时必须指定 `--in`，版本只写 `--version 2.0.0`。`exec` 的选项写在分隔符 `--` 前，根命令名后的参数原样转交。
+- **从本项目选入口或运行请求**：不带 `--from` 的 `show`、`preview` 和 `run` 用 `--version marker@2.0.0`。只有一个项目依赖时可省略别名和 `@`。选版不会把依赖加入本项目的公开列表。
 
 在[两个版本示例](../../examples/project-versions.md#试用并切换项目版本)的 `app/` 中，先预取第二版，再对照默认结果：
 
 ```sh
-global-jr install marker@2.0.0 --project .
-global-jr plugin info mark --alias marker --project . --version 2.0.0
-global-jr project run --project . --version 2.0.0 marker stamp hello
+global-jr install marker@2.0.0 --in .
+global-jr show mark --from marker --kind action --in . --version 2.0.0
+global-jr exec --in . --version 2.0.0 --from marker -- stamp hello
 global-jr run --version marker@2.0.0 request.yaml
-global-jr project run --project . marker stamp hello
+global-jr exec --in . --from marker -- stamp hello
 global-jr run request.yaml
 ```
 
 查询显示 `2.0.0`，带 `--version` 的命令和请求都返回第二版，最后两条仍按原锁执行。
 
-若使用方自己在 `exports.cli` 声明了调用 `$marker.mark` 的命令，也可用 `jr --version marker@2.0.0 <本项目命令> [参数...]`。上例的 `app` 没有公开命令，直接用 `project run` 调提供方的脚本。
+若使用方自己在 `exports.cli` 声明了调用 `$marker.mark` 的命令，也可用 `jr --version marker@2.0.0 <本项目命令> [参数...]`。上例的 `app` 没有公开命令，直接用 `exec` 调提供方的脚本。
 
 ### 持久切换
 
-- 按名称声明的依赖：`global-jr use marker --project .` 优先保留匹配的锁；`global-jr use marker@2.0.0 --project .` 切换并固定精确版本。
-- `global-jr update marker --project .` 更新指定依赖。路径依赖重读原清单；按名称声明的依赖从锁定源选取约束内的最高版本。
+- 按名称声明的依赖：`global-jr use marker --in .` 优先保留匹配的锁；`global-jr use marker@2.0.0 --in .` 切换并固定精确版本。
+- `global-jr update marker --in .` 更新指定依赖。路径依赖重读原清单；按名称声明的依赖从锁定源选取约束内的最高版本。
 
 `update` 省略别名会更新全部依赖，含 pnpm 包。要允许越过约束，加 `--latest`；越界时 JR 将精确版本改为新版，将范围改为以新版起算的 `^` 范围。
 
-用 `global-jr project info marker --project .` 核对来源与版本。更新失败时应保留原锁，按[失败处理](dependencies.md#移除依赖与处理失败)复查。托管服务按原接入方式[另行切换绑定](start.md#托管动作换版)。
+用 `global-jr deps marker --in .` 核对来源与版本。更新失败时应保留原锁，按[失败处理](dependencies.md#移除依赖与处理失败)复查。托管服务按原接入方式[另行切换绑定](start.md#托管动作换版)。
 
 **更换发行源**：先看使用方的 `jr.yaml`。
 
-- 按名称声明且未写 `source` 时，即使已有锁，也可用 `global-jr use marker@2.0.0 --source local --project .` 改选并写入来源。把 `use` 换成 `install` 只会预取。
+- 按名称声明且未写 `source` 时，即使已有锁，也可用 `global-jr use marker@2.0.0 --source local --in .` 改选并写入来源。把 `use` 换成 `install` 只会预取。
 - 已声明 `source` 时，`--source` 不能与它冲突。要把同名绑定换成另一份发行清单，先核对新来源，确认可[移除旧绑定](dependencies.md#移除依赖与处理失败)后，再[启用新清单](#指定发行清单)。
 
 全局移除也会撤销该依赖的受管链接。若更换的是 JR 本身，先[准备会话函数](start.md#临时使用两个命令)，用它移除旧绑定、启用新版，再按需[重新创建链接](commands.md#管理独立命令)。
@@ -101,7 +101,7 @@ global-jr run request.yaml
 
 锁记录来源、精确版本、平台、导出、依赖和制品摘要。首次选版优先当前平台（如 `win32-x64`），其次是发行方提供的 `default`。目录源记录源名和源内相对路径。
 
-换机时用匹配目标平台的锁，配置同名源，备齐锁定制品后，在使用方执行 [`global-jr install --project . --frozen-lockfile`](dependencies.md#恢复已有依赖)。
+换机时用匹配目标平台的锁，配置同名源，备齐锁定制品后，在使用方执行 [`global-jr install --in . --frozen-lockfile`](dependencies.md#恢复已有依赖)。
 使用 `versions` 索引时，制品和子依赖的相对地址以各自的版本清单为准。缺件时核对锁定源中的对应路径，JR 不会改查后备源。
 
 父项目升级时，JR 仍按原锁核对来自同一位置、版本和平台的子项目。改绑别名、改变依赖层级或清空本机缓存都不能用来替换同版内容。要交付新内容，请给子项目升版。
@@ -110,7 +110,7 @@ global-jr run request.yaml
 
 `JR_HOME/artifacts/sha256/<摘要>` 按内容保存制品。安装时先核对 SHA-256；已有匹配的内容时，其他项目或版本可直接复用，不必重新下载。`JR_HOME/cache/` 中各版本保留自己的清单、相对路径和依赖关系，用只读硬链接共享文件。内容相同不会合并版本锁，也不会改变选版。
 
-请勿直接修改共享文件。遇到缺失或摘要不符，确认锁定来源可用后，在使用方重新执行 `global-jr install --project .`，或用 `global-jr install` 恢复全局依赖。安装会校验可复用的文件，必要时从来源重新取件；摘要仍不符时停止。
+请勿直接修改共享文件。遇到缺失或摘要不符，确认锁定来源可用后，在使用方重新执行 `global-jr install --in .`，或用 `global-jr install` 恢复全局依赖。安装会校验可复用的文件，必要时从来源重新取件；摘要仍不符时停止。
 
 ## 默认目录与自定义源
 
@@ -144,7 +144,7 @@ plugins:
 | 构建并在本机发布 | `global-jr install .` 用 Bun 构建，保存到 `JR_HOME/authors/` 并准备缓存，保留使用方声明和锁 |
 | 发布并全局启用 | `global-jr use .` 在上述操作后启用 |
 | 联调时跟随源码 | [`global-jr add .`](dependencies.md#直接使用源码和包) |
-| 恢复当前项目依赖 | `global-jr install --project .` |
+| 恢复当前项目依赖 | `global-jr install --in .` |
 
 前两种使用内置构建和发布插件，遵循 [`buildRuntime.<命令>.file`](../distribution/standalone.md#输出文件与入口选择)，会运行[资源准备动作](../distribution/resources.md#随项目交付资源)。例如从 JR 源码目录安装会得到共享的 `just-run.min.mjs` 和本版资料。
 

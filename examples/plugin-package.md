@@ -84,7 +84,7 @@ run: {$lib: {text: " hello ", via: {$a: {}}}}
 在 `app/` 执行：
 
 ```sh
-global-jr project info lib --project .
+global-jr deps lib --in .
 jr review check echo --help=cli
 jr review check echo " hello "
 jr review check guide
@@ -102,7 +102,7 @@ global-jr run send.yaml
 准备 [pnpm 11.9.0、Bun 和 tar](../docs/distribution/package.md#交付可组合的插件包)。下面保留 `lib`，所以挂载和请求都不用改。
 
 1. 在 `stamp/` 运行 `global-jr pack ../stamp.tgz`。
-2. 给 `app/` 增加 `package.json`（内容为 `{"private":true}`），把 `app/jr.yaml` 中的 `lib` 一行换成 `lib: {package: stamp}`。在 `app/` 执行 `global-jr add ../stamp.tgz --project .`。
+2. 给 `app/` 增加 `package.json`（内容为 `{"private":true}`），把 `app/jr.yaml` 中的 `lib` 一行换成 `lib: {package: stamp}`。在 `app/` 执行 `global-jr add ../stamp.tgz --in .`。
 3. 将作者目录 `stamp/` 临时改名。回到 `app/`，重跑[上面的命令](#核对来源和结果)。这次 `directory` 指向已安装的包，`source` 为 `pnpm:stamp`，`packageVersion` 为 `1.0.0`。
 4. 核对帮助和命令路径不变，`guide` 仍读到 `v2`，请求仍返回 `b:HELLO`。
 

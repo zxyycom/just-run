@@ -5,8 +5,8 @@
 需要 Node.js 24.18+；实际查询和转发还需要运行中的本机 Magpie。按手里的制品选择入口：
 
 - **独立命令**：在制品根目录用 `node jr-magpie.mjs` 代替下文的 `jr-magpie`，保留同级的 `magpie/` 说明和契约。
-- **插件包**：准备 pnpm 11.9.0 和 tar，在消费项目中运行 `global-jr add ./magpie.tgz --project .`，以实际包路径为准。
-  绑定为 `magpie` 时，用 `global-jr project run --project . magpie jr-magpie` 代替下文的 `jr-magpie`。要向下游提供命令树，再挂载 `magpie#cli/jr-magpie`。
+- **插件包**：准备 pnpm 11.9.0 和 tar，在消费项目中运行 `global-jr add ./magpie.tgz --in .`，以实际包路径为准。
+  绑定为 `magpie` 时，用 `global-jr exec --in . --from magpie -- jr-magpie` 代替下文的 `jr-magpie`。要向下游提供命令树，再挂载 `magpie#cli/jr-magpie`。
 - **作者目录**：在 JR 仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin extensions/magpie`。进入 `plugins/extensions/magpie`，用 `jr` 代替 `jr-magpie`。
 
 在作者目录用 Bun、pnpm 11.9.0 和 tar 运行 `global-jr pack ../magpie.tgz` 制包，或用 `global-jr build` 生成独立命令。
@@ -72,7 +72,7 @@ export function send(request, signal) {
 
 JR 动作和 Node 入口使用同一份 Settings 声明。两个路径从受信进程环境变量、用户层、全局层依次取值，须为本机绝对路径。
 
-全局接入插件后，用 `global-jr settings init magpie --scope user` 创建设置模板，再用 `global-jr settings explain magpie` 核对有效值及来源；只在项目内接入时，两条命令都加 `--project .`。
+全局接入插件后，用 `global-jr settings init magpie --scope user` 创建设置模板，再用 `global-jr settings explain magpie` 核对有效值及来源；只在项目内接入时，两条命令都加 `--in .`。
 
 - `gateway` / `JR_MAGPIE_GATEWAY`：默认读取 `~/.config/magpie/gateway.json` 中的端口和实例标识。连接地址固定为 `127.0.0.1`。
 - `cacheDir` / `JR_MAGPIE_CACHE_DIR`：默认使用 `~/.cache/jr-magpie`。指定当前用户目录下的私有子目录；隔离测试可用系统临时目录下的专属子目录。`magpie.json` 含路由标识，仅供本机使用。

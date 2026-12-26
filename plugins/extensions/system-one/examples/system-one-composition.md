@@ -25,7 +25,7 @@ ignoredOptionalDependencies:
   - "@just-run/metrics"
 ```
 
-执行 `global-jr add ./system-one.tgz --project .`，JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
+执行 `global-jr add ./system-one.tgz --in .`，JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
 
 将下面的请求保存为 `check.yaml`，运行 `global-jr run check.yaml`。结果应有 `mode: check`，不含 `via`：
 
@@ -60,7 +60,7 @@ export default function observe({ via, outcome }) {
 
 ## 预览 Magpie 批次
 
-[模型对比](compare-models.yaml)、[文本批次](text-batch.yaml)和[媒体批次](media.yaml)使用 `$magpie.native`。在消费项目中直接接入 Magpie（例如 `global-jr add ./magpie.tgz --project .`）。
+[模型对比](compare-models.yaml)、[文本批次](text-batch.yaml)和[媒体批次](media.yaml)使用 `$magpie.native`。在消费项目中直接接入 Magpie（例如 `global-jr add ./magpie.tgz --in .`）。
 
 确认项目的 `plugins` 使用 `system-one` 和 `magpie` 两个别名，包绑定分别为 `{package: "@just-run/system-one"}` 和 `{package: "@just-run/magpie"}`。
 
@@ -69,8 +69,8 @@ export default function observe({ via, outcome }) {
 使用包安装的默认别名时，从消费项目根目录运行：
 
 ```powershell
-$so = (global-jr project info system-one --project . | ConvertFrom-Json).directory
-global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
+$so = (global-jr deps system-one --in . | ConvertFrom-Json).directory
+global-jr preview --in . (Join-Path $so examples/compare-models.yaml)
 ```
 
 预览会展示两组含材料的输入。此步只需能加载项目和动作声明，无需启动 Magpie。
@@ -97,7 +97,7 @@ global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
 jr review judge models
 global-jr run delivery '包裹已送达。'
 global-jr run ../offline/request.yaml
-global-jr preview --project . ../compare-models.yaml
+global-jr preview --in . ../compare-models.yaml
 ```
 
 [签收题](review/delivery.yaml)从 `$input` 取原文，返回 `mode: check`。第三条运行合成通道；最后一条只预览[两个模型的任务](compare-models.yaml)，改用 `run` 会发送材料，可能计费。

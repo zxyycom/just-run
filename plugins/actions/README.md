@@ -1,7 +1,7 @@
 # 从 Node 查询和调用本地动作
 
 已有 `jr.yaml` 时，用 `@just-run/actions/read` 查公开动作。要按契约执行受信的本地 JS/TS 模块，再用 `@just-run/actions`。
-两种用法都不需要 CLI、Project、Runtime 或调度内核。
+两种用法都不需要 CLI、Runtime 或调度内核。枚举名称不会展开每个动作的值；`findAction` 选中动作后才展开该项并检查契约。
 
 ## 在仓库外准备源码包
 

@@ -16,13 +16,13 @@
 
 用 `global-jr settings set @just-run/image-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/image-kit` 换成 `--shared` 可与其他媒体插件共用。
 
-只在当前项目接入时，给设置命令加 `--project .`。
+只在当前项目接入时，给设置命令加 `--in .`。
 
 解释器依次取 `IMAGE_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
 
 用 `global-jr settings set @just-run/image-kit quality 90 --scope user` 修改拼版默认质量。先用内置默认，再依次应用设置、预设、请求的 `output.quality`；输出硬上限仍只收紧。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --in . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。直接调用动作读取 YAML 文件需要 PyYAML。
 
 ## 第一次拼版
 
@@ -139,7 +139,7 @@ points: [[842, 490]]
 
 ## JR 组合、分发与验证
 
-在消费项目的 `jr.yaml` 以 `image` 为别名引用本插件清单。用 `global-jr project run --project . image image --help` 查看命令；要向下游提供命令树，再挂载 `image#cli/image`。
+在消费项目的 `jr.yaml` 以 `image` 为别名引用本插件清单。用 `global-jr exec --in . --from image -- image --help` 查看命令；要向下游提供命令树，再挂载 `image#cli/image`。
 
 以下是 **JR 请求**，需另绑定有 `frames` 动作的 `video` 项目。
 

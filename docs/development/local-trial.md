@@ -34,10 +34,10 @@ $entry = (Resolve-Path ./dist/just-run.min.mjs).Path
 ```powershell
 $env:JR_INVOKED_AS = 'global-jr'
 node $entry check
-node $entry run --project ./examples/command-tree ./examples/command-tree/count.yaml
+node $entry run --in ./examples/command-tree ./examples/command-tree/count.yaml
 ```
 
-确认 `check` 返回 `ok: true` 且 `entry` 等于 `$entry`。[请求](../../examples/command-tree/count.yaml)应返回 `[{"id":"default","result":11}]`。`--project` 指定动作来源，请求文件路径相对当前工作目录。
+确认 `check` 返回 `ok: true` 且 `entry` 等于 `$entry`。[请求](../../examples/command-tree/count.yaml)应返回 `[{"id":"default","result":11}]`。`--in` 指定动作来源，请求文件路径相对当前工作目录。
 
 同一制品也能从项目内调用。下面应输出 `11`：
 

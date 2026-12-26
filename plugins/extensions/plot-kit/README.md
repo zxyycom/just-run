@@ -14,11 +14,11 @@
 
 准备 Just Run、Python 3.12 和[绘图依赖](requirements.txt)。Windows 默认调用 `python`，其他系统调用 `python3`。
 
-用 `global-jr settings set @just-run/plot-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/plot-kit` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--project .`。
+用 `global-jr settings set @just-run/plot-kit python <解释器绝对路径> --scope user` 单独指定解释器。将 `@just-run/plot-kit` 换成 `--shared` 可与其他媒体插件共用。只在当前项目接入时，给设置命令加 `--in .`。
 
 解释器依次取 `PLOT_KIT_PYTHON`、插件专属设置、共用设置、平台默认。设置文件只读全局层和用户层。
 
-从源码运行、构建或打包前，在本插件目录执行 `global-jr install --project . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。
+从源码运行、构建或打包前，在本插件目录执行 `global-jr install --in . --frozen-lockfile` 安装插件依赖（需 pnpm 11.9.0）。独立命令已内嵌 Node 依赖。
 
 将以下内容保存为 `chart.yaml`，在插件目录运行 `jr plot render chart.yaml`。命令读取一份不超过 1 MiB 的 UTF-8 YAML/JSON 对象，直接传 `data` 或 `panels`。
 

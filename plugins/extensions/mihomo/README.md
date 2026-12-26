@@ -15,7 +15,7 @@ plugins:
   monitor: {package: '@just-run/mihomo'}
 ```
 
-在项目目录运行 `global-jr add ../mihomo.tgz --project .`，用 `global-jr plugin info mihomoSummary --kind action --alias monitor --project .` 核对绑定。保存请求为 `summary.yaml`：
+在项目目录运行 `global-jr add ../mihomo.tgz --in .`，用 `global-jr show mihomoSummary --kind action --from monitor --in .` 核对绑定。保存请求为 `summary.yaml`：
 
 ```yaml
 run: {$monitor.mihomoSummary: {}}

@@ -16,7 +16,7 @@
 
 定制分派时，`runCommand(name, spec, args, invoke)` 通过 `invoke(target, input, cli)` 交付[调用上下文](../../plugins/cli/inputs.md#读取调用上下文)。
 
-本地函数和命名动作由 `runAction(action, input, registry, limits, cli)` 执行，固定组合由 `runFixed` 执行。
+模块目标由命令直接调用所选函数。命名动作由 `runAction(action, input, registry, limits, cli)` 执行，固定组合由 `runFixed` 执行。
 
 ### 输出文件与入口选择
 
@@ -53,7 +53,7 @@ defs:
 
 两者还从 `./package.json#/engines/node` 取 `options.node`，供 [`check`](../installation/start.md#检查运行环境) 核对宿主版本。环境选择和版本检查是 JR 自己的启动策略，其他项目按自己的 `start` 约定传参。
 
-在 JR 源码根运行 `global-jr project inspect ./jr.yaml`，对照展开后的 `buildRuntime` 核对两组参数。
+在 JR 源码根运行 `global-jr inspect ./jr.yaml`，对照展开后的 `buildRuntime` 核对两组参数。
 
 [默认构建](build.md#构建与发布)和[从作者目录安装](../installation/releases.md#从作者目录安装)都会把这两个入口打包为一个文件。用独立的 JR 构建其他项目仍需 Bun 和目标项目的源码依赖。
 

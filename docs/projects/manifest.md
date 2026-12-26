@@ -2,7 +2,7 @@
 
 按用途查 [`jr.yaml`](create.md#项目清单) 的字段。例如，`exports.actions` 公开动作，`exports.cli` 提供命令树或脚本。两者可以单独使用。
 
-字段路径从顶层开始。先看[路径与可见性](create.md#路径与可见性)，再用 [`project inspect`](create.md#读取展开后的清单) 核对展开结果。
+字段路径从顶层开始。先看[路径与可见性](create.md#路径与可见性)，再用 [`inspect`](create.md#读取展开后的清单) 核对展开结果。
 `inspect` 也会显示自定义数据。要确认哪些命令和动作已公开，请[查公开入口](create.md#查公开入口)。
 
 ## 公开入口与依赖
@@ -23,7 +23,7 @@
 
 ### 运行依赖与作者命令
 
-`plugins` 用别名绑定动作声明或依赖项目。后者可填[相邻清单](create.md#本地项目)、[直接包依赖](create.md#包依赖与默认动作)或[发行项目名](../installation/releases.md#在本地项目中按名称声明依赖)。请求中用 `$别名.动作名`；[运行依赖命令](commands.md#调用直接依赖的命令)时别名和命令名分开写。
+`plugins` 可以绑定私有动作，也可以给直接依赖取别名。直接依赖可填[相邻清单](create.md#本地项目)、[直接包依赖](create.md#包依赖与默认动作)或[发行项目名](../installation/releases.md#在本地项目中按名称声明依赖)。用 `global-jr deps --in .` 核对依赖别名。请求中写 `$别名.动作名`；[运行原命令](commands.md#调用直接依赖的命令)用 `global-jr exec --in . --from <别名> -- <命令名>`。
 
 **区分两种命令**：`exports.cli` 面向使用方。顶层 `commands` 把作者命令名映射到[请求文件](../plugins/binding.md#项目入口)。作者命令和普通请求共用 `plugins`，交付时移除作者命令。
 
@@ -70,7 +70,7 @@ JR 在声明方的 `node_modules` 中查找包；pnpm 虚拟仓中也可用同�
 
 顶层 `defaultService: watch` 在接入时省略 `entry` 才生效，不改变 `defaultCli` 或 `defaultAction`。
 
-在提供方根目录用 [`global-jr project inspect`](create.md#读取展开后的清单) 核对 `exports.actions` 和 `exports.triggers`。规则只能使用入口选中的动作，嵌套动作和回调也要列入 `actions`。
+在提供方根目录用 [`global-jr inspect`](create.md#读取展开后的清单) 核对 `exports.actions` 和 `exports.triggers`。规则只能使用入口选中的动作，嵌套动作和回调也要列入 `actions`。
 
 部署方在目标实例[预览并确认接入](../service/attachments.md#接入监测项目试跑余额提醒)，再用 [`global-jr service manage inspect`](../hosting/management.md#管理服务) 查实际启用的动作和规则。
 
@@ -108,7 +108,7 @@ JR 在声明方的 `node_modules` 中查找包；pnpm 虚拟仓中也可用同�
 
 ## 复用声明
 
-清单不会自动继承包元数据。把数据引用写成整个字段值，用 `global-jr project inspect` 核对展开结果。说明文字里的路径不插值。
+清单不会自动继承包元数据。把数据引用写成整个字段值，用 `global-jr inspect` 核对展开结果。说明文字里的路径不插值。
 
 | 写在清单里的值 | 由谁解释 |
 | --- | --- |

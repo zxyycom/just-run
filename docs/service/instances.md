@@ -8,7 +8,7 @@
 
 以下用同一用户、同一个受保护的 `JR_HOME`，创建独立的 `default` 实例。先确认这个名字未被占用，选择空闲回环端口。已有 `default` 时按[选择与启停](#选择与启停)另建实例，后续命令都指定新名称。
 
-**1. 核对启动来源**。用 `global-jr project info just-run` 查全局依赖（改过别名时用实际别名）。启动具名实例需要在该 `JR_HOME` [启用 JR 发行版](../installation/commands.md#构建并安装-jr)，且只有这一份 `just-run` 导出 `global-jr`。仅有 PATH 链接、项目副本或下载缓存都不够。
+**1. 核对启动来源**。用 `global-jr deps just-run` 查全局依赖（改过别名时用实际别名）。启动具名实例需要在该 `JR_HOME` [启用 JR 发行版](../installation/commands.md#构建并安装-jr)，且只有这一份 `just-run` 导出 `global-jr`。仅有 PATH 链接、项目副本或下载缓存都不够。
 
 启动器按 `JR_HOME/jr.yaml` 和 `jr.lock` 选定制品并校验摘要。缺件、来源冲突或运行时不兼容时，按报错中的路径核对安装。启动不会借用项目副本、自动下载或改锁。
 

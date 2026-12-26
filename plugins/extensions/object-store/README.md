@@ -47,7 +47,7 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 - **JR 源码**：准备 JR 和 Bun，在已恢复依赖的仓库根目录用 `global-jr use ./plugins/extensions/object-store` 构建并全局启用。
 - **独立构建目录**：保留目录布局，直接用 `node ./object.mjs` 代替 `global-jr object`。
 
-全局接入后用 `global-jr object --help` 核对入口，用 `global-jr project info object-store` 查 `directory`。
+全局接入后用 `global-jr object --help` 核对入口，用 `global-jr deps object-store` 查 `directory`。
 
 进入该目录，将 `OBJECT_STORE_ROOT` 设为当前目录的绝对路径，运行 `global-jr object check --env files.yaml`。
 
@@ -78,7 +78,7 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 ## 选择存储配置
 
-不带 `--env` 的 CLI 和[默认 Node 入口](integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。先用挂载名初始化用户层，再在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--project .`；改挂后用新名字代替 `object`。
+不带 `--env` 的 CLI 和[默认 Node 入口](integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。先用挂载名初始化用户层，再在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--in .`；改挂后用新名字代替 `object`。
 
 ```sh
 global-jr settings init object --scope user

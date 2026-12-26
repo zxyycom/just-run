@@ -1,6 +1,6 @@
 # 在 Node 应用中调用 JR
 
-`@just-run/runtime` 让 Node 应用直接调用动作，拿到返回值。动作可以是[应用自己的函数](#调用本地函数)、[项目清单中的动作](#打开项目)或[服务开放的动作](#连接服务)。本地调用无需全局 JR。
+`@just-run/runtime` 让 Node 应用直接调用动作，拿到返回值。动作可以是[应用自己的函数](#调用本地函数)、[清单中的动作](#按声明调用动作)或[服务开放的动作](#连接服务)。本地调用无需全局 JR。
 
 ## 调用本地函数
 
@@ -24,9 +24,9 @@ try {
 }
 ```
 
-根入口等同于 `@just-run/runtime/runtime`。需要校验输入和结果时，按 [count.ts](examples/count.ts) 换成带 `default`、`schema` 和 `resultSchema` 的动作对象。
+只调用本地函数时，可把导入路径换成 `@just-run/runtime/local`。这个入口只接受 `createRuntime({ plugins })`，支持输入和结果校验、回调与取消，不包含调度器、触发规则或服务。按 [count.ts](examples/count.ts) 把函数换成带 `default`、`schema` 和 `resultSchema` 的动作对象即可启用校验。
 
-用 `uses` 声明占用时，给 `createRuntime` 传本环境的 `limits` 或[共用的 `resources`](lifecycle.md#同时限制实例和动作)，二选一。
+根入口等同于 `@just-run/runtime/runtime`，还提供资源调度和[本地事件与计时](#本地事件和计时)。用 `uses` 声明占用时，从根入口导入 `createRuntime`，传本环境的 `limits` 或[共用的 `resources`](lifecycle.md#同时限制实例和动作)，二选一。
 
 ### 试跑随包示例
 
@@ -43,9 +43,9 @@ try {
 
 三个环境都接受 `await jr.call(name, input, { signal })`，第三个参数可省略。动作名不带 `$`，输入和结果都是 JSON 值。业务函数可接收包根导出的 `Runtime` 类型。
 
-已有函数用 [`createRuntime`](#调用本地函数)。若要改用项目或服务，保留上面 `count.mjs` 的 `try … finally`，只替换前两行。两种环境的 `count` 都要能接收字符串。
+已有函数用 [`createRuntime`](#调用本地函数)。若要改用清单中的动作或连接服务，保留上面 `count.mjs` 的 `try … finally`，只替换前两行。两种环境的 `count` 都要能接收字符串。
 
-### 打开项目
+### 按声明调用动作
 
 在 `count.mjs` 同级放两个文件：
 
@@ -55,27 +55,27 @@ try {
 将 `count.mjs` 的前两行改成：
 
 ```js
-import { openProject } from "@just-run/runtime/project";
-const jr = await openProject("./jr.yaml");
+import { openActions } from "@just-run/runtime/actions";
+const jr = await openActions("./jr.yaml");
 ```
 
 再次运行 `node count.mjs`，仍输出 `5`。换用已有项目时，先确认来源可信、恢复依赖并核对动作声明。例如 JR 笔记项目的 `count` 接收 `{text: "hello"}`，要相应修改 `jr.call` 的第二个参数。
 
-`openProject` 沿用项目依赖和锁，按需加载动作和槽位。要指定依赖版本，传第二个参数 `{ version: "lib@1.0.0" }`（`lib` 是依赖别名）。
+`openActions` 沿用项目依赖和锁，按需加载动作和槽位。要指定依赖版本，传第二个参数 `{ version: "lib@1.0.0" }`（`lib` 是依赖别名）。
 
 切版时新建环境并试调所需动作，再关闭旧环境。已装配的函数和已加载的绑定不会随源文件热更；Node 按模块 URL 缓存代码，换实现用新路径或新进程。
 
 **从项目外调用**：沿用上面的字符串计数示例。把 `jr.yaml` 和 `text.mjs` 复制到应用根目录下的 `tools/`，将 `count.mjs` 中打开清单的一行换成：
 
 ```js
-const jr = await openProject({ project: "./tools" }); // 等同于 openProject("./tools/jr.yaml")
+const jr = await openActions({ in: "./tools" }); // 等同于 openActions("./tools/jr.yaml")
 ```
 
 在应用根目录运行 `node count.mjs`，结果仍为 `5`。相对路径以进程工作目录为准。
 
-字符串指定清单文件；`{ project: dir }` 选该目录的 `jr.yaml`，`{ global: true }` 选 `JR_HOME/jr.yaml`，分别对应 `run --project` 和 `run --global`。缺少项目、动作或锁定制品时直接报错。
+字符串指定清单文件；`{ in: dir }` 选该目录的 `jr.yaml`，`{ global: true }` 选 `JR_HOME/jr.yaml`，分别对应 `run --in` 和 `run --global`。缺少清单、动作或锁定制品时直接报错。
 
-### 由项目指定服务
+### 在清单中指定服务
 
 本地动作使用项目的 `limits`。先核对实例授权和动作契约，再在清单增加顶层 `deployment: {count: {action: sharedCount}}`。
 
@@ -88,7 +88,7 @@ const jr = await openProject({ project: "./tools" }); // 等同于 openProject("
 1. 保存实际实例名和唯一提交号 `id`。
 2. 用 `await jr.call("count", "hello", { id })` 等业务值，或用 `await jr.submit("count", "hello", { id })` 取回执，二选一。
 
-同一项目环境按实例复用连接。中断后按下例用原实例名新建服务客户端，用该客户端的 `await jr.query(id)` [查原单](#中断与关闭)。`openProject` 返回的对象没有 `query` 方法。
+同一次 `openActions` 按实例复用连接。中断后按下例用原实例名新建服务客户端，用该客户端的 `await jr.query(id)` [查原单](#中断与关闭)。`openActions` 返回的对象没有 `query` 方法。
 
 ### 连接服务
 
@@ -97,7 +97,13 @@ const jr = await openProject({ project: "./tools" }); // 等同于 openProject("
 ```js
 import { connectService } from "@just-run/runtime/service";
 const jr = await connectService({ instance: "default" });
-// 或 const jr = await connectService({ connect: "127.0.0.1:7310", tokenEnv: "JR_USER" });
+```
+
+只按地址连接已有服务时，可直接用 `/remote`。它不接受实例名，也不需要实例启动模块、服务端或调度内核：
+
+```js
+import { connectService } from "@just-run/runtime/remote";
+const jr = await connectService({ connect: "127.0.0.1:7310", tokenEnv: "JR_USER" });
 ```
 
 `instance: "default"` 指向本机 `JR_HOME/instances/default/service.yaml`，需要本机管理密钥。显式地址只选受信目标；非回环地址须用 HTTPS，所有 HTTPS 连接都要用 `tokenEnv` 指定令牌变量名。服务方法按值提交，不授权读取本地文件。
@@ -164,7 +170,7 @@ console.log(sum({ left: 2, right: 3 })); // 5
 
 ## 本地事件和计时
 
-只在进程内响应变化时，无需打开项目或连接服务。保存为 `events.mjs`，执行 `node events.mjs`；下例只输出一次 `19`：
+只在进程内响应变化时，无需读取清单或连接服务。保存为 `events.mjs`，执行 `node events.mjs`；下例只输出一次 `19`：
 
 ```js
 import { createEvents } from "@just-run/runtime";

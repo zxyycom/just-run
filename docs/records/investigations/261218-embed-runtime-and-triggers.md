@@ -29,7 +29,7 @@ relations: []
 
 - 复跑 [组合](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/composition.ts)、[跨批调度](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/scheduled.ts)和[原生命令](https://github.com/zxyycom/just-run/blob/74795eed2e592465601eca93d7bc77d0749c362f/workflows/native.ts)工作流。原生命令使用 decision-records 0.2.8，核对直接调用与 JR 调用的 JSON、诊断和退出码。三项均通过。
 - 在同一进程中用 [请求展开](../../../plugins/dsl/request.ts)、[运行时](../../../plugins/execution/runtime.ts)和[调度适配](../../../plugins/execution/scheduling/scheduler.ts)做下述对照。直接操作 [State](../../../vendor/scheduler-core/docs/resources/state.md) 复核每次提交的增量和结算后的占用。
-- 同日补验：在临时使用方项目中给服务命令换名，比较[本地加载](../../../plugins/project/loader.ts)与[宿主注册](../../../plugins/service/state/catalog.ts)对同一组动作来源的处理。包依赖使用临时构造的直接依赖目录，未访问包源。
+- 同日补验：在临时使用方项目中给服务命令换名，比较本地加载（当时的 `plugins/project/loader.ts`）与[宿主注册](../../../plugins/service/state/catalog.ts)对同一组动作来源的处理。包依赖使用临时构造的直接依赖目录，未访问包源。
 
 ## 调查结果与边界
 

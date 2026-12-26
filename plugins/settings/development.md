@@ -60,7 +60,7 @@ export default function image() { return "ok"; }
 
 ### 确认设置可以被发现
 
-在 `image-demo/` 运行 `global-jr settings list --project .`，应看到 `names` 含 `image`、`id` 为 `@demo/image`、版本为 `1.0.0`。
+在 `image-demo/` 运行 `global-jr settings list --in .`，应看到 `names` 含 `image`、`id` 为 `@demo/image`、版本为 `1.0.0`。
 此时 `jr image` 仍只返回 `ok`：发现声明不会自动把值传给命令。
 
 管理设置可直接[试一次目录覆盖](README.md#先试一次目录覆盖)。要让命令使用设置，继续[从 Node 调用](#从-node-调用)。
@@ -93,9 +93,9 @@ exports:
 在新目录运行：
 
 ```sh
-global-jr settings list --project .
-global-jr settings get picture --project .
-global-jr settings explain picture --project .
+global-jr settings list --in .
+global-jr settings get picture --in .
+global-jr settings explain picture --in .
 ```
 
 挂载名换成了 `picture`，标识和版本不变。若前面在用户层设了 90，这里仍是 90、来源 `user`，因为新工作目录没有目录覆盖。
@@ -104,9 +104,16 @@ global-jr settings explain picture --project .
 
 ## 从 Node 调用
 
-直接调用时，`createSettings` 接收含 `id` 的声明对象，无需加载 `jr.yaml`。下面沿用[示例项目](#声明插件设置)的 `options.json`。
+直接调用时，`createSettings` 接收含 `id` 的声明对象，无需加载 `jr.yaml`。按入口需要选择：
 
-完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。将其中的 `plugins/settings/index.mjs` 复制到 `image-demo/`，保留文件名即可。
+| 需要的结果 | Node 包 | 完整发行版中的包目录 |
+| --- | --- | --- |
+| 读写、检查、合并设置，或用[提供方](providers.md)取值 | `@just-run/settings` | `packages/settings/` |
+| 还要[运行设置请求](requests.md)或[调用全局动作](providers.md#绑定稍后调用的动作) | `@just-run/settings-requests` | `packages/settings-requests/` |
+
+两种入口使用同一套字段、来源和授权规则。基础包不加载命令或执行器。以下示例沿用[示例项目](#声明插件设置)的 `options.json`。
+
+完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。基础入口另有独立文件，试用时将 `plugins/settings/index.mjs` 复制到 `image-demo/` 即可。动态入口请[按包安装](#改用-node-包交付)。
 
 将以下代码存为 `read.mjs`：
 
@@ -119,7 +126,7 @@ const { values, sources } = await settings.resolve();
 console.log(values.quality, sources.quality);
 ```
 
-在 `image-demo/` 运行 `node read.mjs`，用同目录的 `global-jr settings explain @demo/image --project .` 对照值和来源。
+在 `image-demo/` 运行 `node read.mjs`，用同目录的 `global-jr settings explain @demo/image --in .` 对照值和来源。
 
 嵌套对象的子字段来源用 JSON Pointer 表示，如 `sources["/output/width"]`。
 
@@ -142,12 +149,9 @@ export default async function image() {
 
 ### 改用 Node 包交付
 
-将导入名从 `"./index.mjs"` 改为 `"@just-run/settings"`，按用途选择来源：
-
-- **按锁恢复或交付应用**：在具名项目的 `package.json` 中将 `dependencies` 下的 `@just-run/settings` 设为随版 `packages/settings/package.json` 的精确版本。
-- **仅在本机试用**：把路径换成完整发行版中的实际目录，运行 `pnpm add file:/path/to/jr/packages/settings`，让 pnpm 同时安装运行依赖。这个来源依赖本机 JR 目录，不能用于离线应用打包。
-
-按锁交付时，首次运行 `global-jr install --project .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
+1. 在项目的 `package.json` 中填写 `name`，将所选包写进 `dependencies`。使用上表对应包目录的 `package.json` 标明的精确版本。
+2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../docs/installation/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
+3. 将导入名从 `"./index.mjs"` 改为所选包名。动态包已内含同版本的设置实现，无需另装基础包；两种包都需要安装运行依赖，不能只复制包目录里的 `index.mjs`。
 
 分发插件也用精确版本，通过完整 JR [接入本地插件包](../../docs/installation/dependencies.md#直接使用源码和包)时由安装命令准备来源。
 
@@ -164,7 +168,9 @@ export default async function image() {
 显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。
 字段须允许 `explicit` 来源。上例的 `python` 只允许全局层、用户层和环境变量，显式传入会报错。
 
-需要[运行 JR 计算默认值](requests.md)时用异步入口；`resolveSync` 在遇到待取请求时会报错。
+有待取请求时，`inspect()` 列出来源，`resolveSync()` 报错。要[运行 JR 计算默认值](requests.md)，从 `@just-run/settings-requests` 导入 `createSettings` 再调用 `resolve()`。
+
+基础包未接入执行端时，`resolve()` 遇到待取请求也会报错，不会改用低层值。若所选字段无需请求（例如已被显式参数覆盖），两种入口都能直接返回结果。
 
 要让设置选择稍后调用的动作，见[绑定回调](providers.md#绑定稍后调用的动作)。
 

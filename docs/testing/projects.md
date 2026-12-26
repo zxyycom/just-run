@@ -8,8 +8,9 @@
 
 | 要查什么 | 常规测试 |
 | --- | --- |
-| 找到了哪个项目或动作？ | [最近清单、作用域和冲突](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [项目与插件查询](../../tests/installation/discovery.test.ts) |
+| 找到了哪个依赖或入口？ | [最近清单、作用域和冲突](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [依赖与公开入口查询](../../tests/installation/discovery.test.ts) |
 | 只在本项目使用依赖时如何点名？ | [本地与全局、临时选版、帮助和参数转交](../../tests/projects/dependency-command.test.ts) · [书目工具的三层对照](../../examples/README.md#书目工具直接调用) |
+| 只选一种调用方式要装什么？ | [独立命令和同一函数的两种校验](../../tests/projects/independent-command.test.ts) · [只查动作和按需执行](../../tests/projects/actions-independent.test.ts) · [只按地址连接](../../tests/service/remote-client.test.ts) |
 | 查声明要加载什么？ | [不加载执行层和业务模块、坏命令签名不阻断无关查询](../../tests/projects/declarations-boundary.test.ts) |
 | 回调依赖未安装时还能用哪些入口？ | [声明方选源、改挂、预览和实际取用](../../tests/projects/optional-package.test.ts) |
 | 命令收到哪些参数？ | [声明诊断、帮助、分派与转发](../../tests/projects/command-tree.test.ts) |

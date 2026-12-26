@@ -59,4 +59,4 @@
 
    若请求可能跨越停发和恢复，插件须区分外发轮次。旧轮次回包只用于结算原单，不再调用 `observe`。
 
-在 `createRuntime` 或 `openProject` 返回的本地环境中，用 `jr.faults.inspect()` 查看故障，核实后用 `await jr.faults.restore(name)` 解除停发。托管服务由[管理员恢复](../hosting/recovery.md#管理员恢复)。
+在 `createRuntime` 或 `openActions` 返回的本地环境中，用 `jr.faults.inspect()` 查看故障，核实后用 `await jr.faults.restore(name)` 解除停发。托管服务由[管理员恢复](../hosting/recovery.md#管理员恢复)。

@@ -9,7 +9,7 @@
 | 已有的实现 | 如何创建环境 |
 | --- | --- |
 | 应用内的函数 | `createRuntime` [装配函数](#纯代码装配与释放) |
-| 受信项目 | `openProject` 按[项目清单](../projects/create.md)加载动作和依赖 |
+| 受信项目 | `openActions` 按[项目清单](../projects/create.md)加载动作和依赖 |
 | [已授权实例](../service/instances.md#选择与启停) | `connectService` 调用服务开放的动作 |
 
 见[导入与连接示例](../../plugins/runtime/README.md#选择执行环境)。业务函数只需接收 `jr`（包根的 `Runtime` 类型），用 `await jr.call(name, input, { signal })` 取 JSON 业务值。动作名不带 `$`。

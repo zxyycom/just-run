@@ -27,4 +27,4 @@ run:
 
 1. 在插件源码目录执行 `global-jr build`（需要 Bun），再执行 `global-jr publish`。
 2. 交付整个 `feed/` 目录。使用方把 `sdk` 指向收到的 `feed/jr.yaml`。
-3. 在使用方目录执行 `global-jr install --project .`，再运行上面的定位请求。
+3. 在使用方目录执行 `global-jr install --in .`，再运行上面的定位请求。

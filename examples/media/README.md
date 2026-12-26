@@ -2,7 +2,7 @@
 
 从下表复制所需的请求到独立工作目录。文件里的 `run` 或 `tasks` 由 `global-jr run` 执行；单个插件命令只读业务参数。
 
-例如两份同名的 `again.yaml`，本页的[组合请求](again.yaml)会同时拼版。若复制的是 [Pick 业务请求](../../plugins/extensions/pick-board/examples/again.yaml)，在绑定了 `pick` 的使用方根目录用 `global-jr project run --project . pick pick create again.yaml`。
+例如两份同名的 `again.yaml`，本页的[组合请求](again.yaml)会同时拼版。若复制的是 [Pick 业务请求](../../plugins/extensions/pick-board/examples/again.yaml)，在绑定了 `pick` 的使用方根目录用 `global-jr exec --in . --from pick -- pick create again.yaml`。
 
 | 要交付什么 | 请求与所需别名 | 准备输入 → 核对结果 |
 | --- | --- | --- |

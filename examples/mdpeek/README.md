@@ -16,8 +16,8 @@
 
 | 已有制品 | 接入步骤 |
 | --- | --- |
-| 目录发行物 | 将包含发行清单 `jr.yaml` 的目录复制到 `JR_HOME/sources/local/mdpeek`，保留示例的 `docs` 绑定，运行 `global-jr install --project .`。 |
-| 插件包 | 副本中准备 `package.json`（如 `{"name":"reader","private":true}`），将 `plugins.docs` 改为 `{package: mdpeek}`。用 pnpm 11.9.0 和 tar 运行 `global-jr add "<插件包路径.tgz>" --project .`。 |
+| 目录发行物 | 将包含发行清单 `jr.yaml` 的目录复制到 `JR_HOME/sources/local/mdpeek`，保留示例的 `docs` 绑定，运行 `global-jr install --in .`。 |
+| 插件包 | 副本中准备 `package.json`（如 `{"name":"reader","private":true}`），将 `plugins.docs` 改为 `{package: mdpeek}`。用 pnpm 11.9.0 和 tar 运行 `global-jr add "<插件包路径.tgz>" --in .`。 |
 
 在同一目录运行 `global-jr run sample.yaml`。示例的 `file: a.md` 从使用方项目读取。
 

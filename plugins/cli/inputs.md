@@ -46,6 +46,8 @@ echo '{"profile":"inside"}' | jr inspect - --profile work
 
 命令树直接执行本地 JS/TS 函数或本地 `$动作` 时，从第二个参数 `ctx` 的 `cli` 属性取调用环境。第一个参数和 `ctx.input` 只含业务输入。
 
+直接指定模块时，函数收到 `{ action, input, cli, signal }`。它不会执行同模块的动作钩子；需要动作契约或 `ctx.call` 时，请声明动作并以 `$动作` 为目标。
+
 | 字段 | 用途 |
 | --- | --- |
 | `cwd` | 调用时的绝对工作目录。用户从项目的子目录运行时，仍指该子目录 |
@@ -54,7 +56,7 @@ echo '{"profile":"inside"}' | jr inspect - --profile work
 | `command` | 本次匹配的命令路径，保留所用入口和别名，如 `jr inspect` |
 | `stdin()` | 调用时打开标准输入，返回可异步迭代的字节或文本流。一次命令只能领取一次 |
 
-从父目录运行 `global-jr project run --project app book where` 时，`cli.projectDir` 指向 `app`，`cli.cwd` 仍指父目录。
+从父目录运行 `global-jr exec --in app --from book -- where` 时，`cli.projectDir` 指向 `app`，`cli.cwd` 仍指父目录。
 源码命令和用当前 JR 构建的独立结构化命令都遵守这一约定。传入的 `projectDir` 不改变管理命令的默认查询环境。
 
 需要在普通请求、组合或远端复用动作时，把读取工作放在本地命令入口，再把数据交给动作。这些调用中的 `ctx.cli` 为 `undefined`。

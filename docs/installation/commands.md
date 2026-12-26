@@ -4,7 +4,7 @@
 
 ## 构建并安装 jr
 
-首次启用按下面三步操作。已有全局绑定时，先用 `global-jr project list` 核对别名和版本。
+首次启用按下面三步操作。已有全局绑定时，先用 `global-jr deps` 核对别名和版本。
 
 若旧版 `link jr` 一次创建了两个链接，按[成对链接升级](#从旧版成对链接升级)操作。其他发行绑定见[持久切换](releases.md#持久切换)。
 
@@ -14,7 +14,7 @@
 
 ```sh
 global-jr use ./feed/jr.yaml
-global-jr project info just-run
+global-jr deps just-run
 ```
 
 确认版本符合预期并列出 `jr`、`global-jr` 两个入口后，为需要的命令分别创建链接，再预览 PATH 设置：
@@ -27,7 +27,8 @@ global-jr setup
 
 最后一条 `setup` 仅预览。要持久修改 PATH，先[核对配置](#选择路径配置)，再执行 `global-jr setup --apply`。
 
-打开**没有会话函数的新终端**，保持相同的 `JR_HOME`。只验证已链接的命令：在项目外运行 `jr check`，或在任意目录运行 `global-jr check`。`entry` 应指向 `project info` 返回目录内的入口。
+打开**没有会话函数的新终端**，保持相同的 `JR_HOME`。只验证已链接的命令：在项目外运行 `jr check`，或在任意目录运行 `global-jr check`。
+`entry` 应指向 `global-jr deps just-run` 返回的 `directory` 内的入口。
 
 ## 管理独立命令
 
@@ -38,7 +39,11 @@ global-jr setup
 
 源码或 pnpm 包的链接依赖 JR 启动入口，请保留入口及其依赖。通过随版动作创建链接时，入口来自动作提供方的安装版。
 
+若升级后 `global-jr notes` 仍能用，直接运行 `notes` 却提示不认识旧命令，先确认命中的文件是 `JR_HOME/bin` 下的旧受管链接。用 `global-jr unlink notes` 撤销，成功后再用 `global-jr link notes` 重建。若文件不受 JR 管理或撤销失败，停下核对来源，不要覆盖。
+
 在自己的 Node 宿主中直接使用安装模块时，用 `manageProject("link", { target: "notes" }, { launcherEntry })` 指定 JR 启动文件的绝对路径。
+
+工具与全局管理命令重名时，可直接用 [`global-jr exec --from <别名> -- <命令名>`](start.md#调用全局工具)，无需创建链接。
 
 全局定向接入或更新会保留无关链接。命令由另一项目接手时，JR 撤销原链接；为新命令运行 `link`。
 
@@ -77,6 +82,6 @@ global-jr setup
    - 按名称绑定且原约束不含目标版：确认可以固定版本后，运行 `node ./just-run.min.mjs use just-run@0.3.0`（以 0.3.0 为例）。
    - 原发行源按现有声明会选中目标版：运行 `node ./just-run.min.mjs update just-run`。
    - 需要换源：先核对新清单路径，再依次执行 `node ./just-run.min.mjs remove just-run` 和 `node ./just-run.min.mjs use ./feed/jr.yaml`。
-3. 用 `node ./just-run.min.mjs project info just-run` 核对版本和两个入口。换源后用新别名。
+3. 用 `node ./just-run.min.mjs deps just-run` 核对版本和两个入口。换源后用新别名。
 4. 按需执行 `node ./just-run.min.mjs link jr` 和 `node ./just-run.min.mjs link global-jr`。
 5. 关闭临时会话，在新终端用已链接的命令运行 `check` 核对入口路径。只有 `jr` 时在项目外检查。以后 `unlink` 只撤销指定链接。

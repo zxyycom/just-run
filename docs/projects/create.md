@@ -1,4 +1,4 @@
-# 用 jr.yaml 声明项目
+# 用 jr.yaml 公开命令和动作
 
 先[准备两个命令](../installation/start.md#运行-jr)。下面把一个函数公开成动作，再给它配一条终端命令。已有项目时，可直接[查公开入口](#查公开入口)，或[从另一个项目调用](#本地项目)。
 
@@ -40,17 +40,18 @@ jr notes count "  Notes  "
 
 预览首项的 `input.text` 仍是 `"  Notes  "`。运行请求得到 `[{"id":"default","result":5}]`，命令直接打印 `5`。两次都由函数去掉空白。要限制输入或结果类型，给函数加上[动作声明](../plugins/binding.md#模块与声明)。
 
-只需写动作时可以省去 `cli`。已有脚本想保留自己的参数时，见[配置项目命令](commands.md)。其他字段按用途查[清单字段](manifest.md)。
+只需动作时可以省去 `cli`。只需命令时可以把 `call` 改成 `./text.mjs#count`，直接调用函数，省去 `actions`。已有脚本想保留自己的参数时，见[配置项目命令](commands.md)。其他字段按用途查[清单字段](manifest.md)。
 
 ### 路径与可见性
 
-`jr` 默认从工作目录向上找最近的 `jr.yaml`。模块、请求、Schema 和本地依赖的相对路径以声明它们的文件为准。命令行给出的请求文件名相对工作目录，指定 [`--project`](../execution/overview.md#从目录找到入口) 只改变动作来源。清单使用 [YAML 文件格式](../execution/requests.md#文件格式)。
+`jr` 默认从工作目录向上找最近的 `jr.yaml`。模块、请求、Schema 和本地依赖的相对路径以声明它们的文件为准。命令行给出的请求文件名相对工作目录，`preview` 和 `run` 指定 [`--in`](../execution/overview.md#从目录找到入口) 只改变动作来源。
+清单使用 [YAML 文件格式](../execution/requests.md#文件格式)。
 
 在 `plugins` 下，`.yaml` 或 `.yml` 路径指向依赖项目的清单；在 `exports.cli` 或 `exports.actions` 下，它指向要执行的组合请求。
 
 `plugins` 给本项目绑定模块或直接依赖。`exports` 决定其他项目能通过本项目用什么。**省略 `exports` 与写 `exports: {}` 相同**：本项目能[按别名查询和调用依赖](#本地项目)，但不转导它的命令或动作。
 
-`global-jr plugin list --project .` 只列出本项目在 `exports.cli` 和 `exports.actions` 中公开的入口。默认命令和默认动作也只能选本层公开的入口。
+`global-jr show --in .` 只列出本项目在 `exports.cli` 和 `exports.actions` 中公开的入口。默认命令和默认动作也只能选本层公开的入口。
 
 每一层都要自己选择公开范围。[挂载命令树](commands.md#组合已有命令)不会一并公开它使用的动作。
 
@@ -63,25 +64,28 @@ jr notes count "  Notes  "
 接下来改用[完整的笔记项目](../../examples/command-tree/jr.yaml)，它比上面的最小项目多了 `defs`、输入示例和回调。按[示例说明](../../examples/README.md)复制整个 `examples/command-tree/`，在含 `examples/` 的工作目录运行：
 
 ```sh
-global-jr project inspect examples/command-tree/jr.yaml
+global-jr inspect examples/command-tree/jr.yaml
 ```
 
-`inspect` 只读清单和引用的数据文件，不导入业务模块。标准输出是展开后的 JSON，顶层没有 `defs`。`exports.cli.notes.commands.title` 包含整组命令，`exports.actions.count.module` 仍是 `./text.mjs#count`，相对清单所在目录解析。
+`inspect` 只读清单和引用的数据文件，不导入业务模块。标准输出是展开后的 JSON，顶层没有 `defs`。`inspect` 也会检查未用定义的展开错误。
 
-省略文件名时，JR 从工作目录向上找最近的 `jr.yaml`。也可以改用 `global-jr project inspect --project examples/command-tree`，只查指定目录下的 `jr.yaml`。路径相对工作目录；文件名与 `--project` 二选一。
+在本例中，`exports.cli.notes.commands.title` 包含整组命令，`exports.actions.count.module` 仍是 `./text.mjs#count`，相对清单所在目录解析。
+
+省略文件名时，JR 从工作目录向上找最近的 `jr.yaml`。也可以改用 `global-jr inspect --in examples/command-tree`，只查指定目录下的 `jr.yaml`。
+路径相对工作目录；文件名与 `--in` 二选一。
 
 ## 查公开入口
 
-进入[完整笔记项目](../../examples/command-tree/jr.yaml)的副本 `examples/command-tree/`。先用 `plugin list` 找名称，再按[种类、依赖别名或命令路径](../plugins/query.md#读取查询结果)查详情。查询只读声明，不执行示例。
+进入[完整笔记项目](../../examples/command-tree/jr.yaml)的副本 `examples/command-tree/`。先用 `show` 找名称，再按[种类、依赖别名或命令路径](../plugins/query.md#读取查询结果)查详情。查询只读声明，不执行示例。
 
 ```sh
-global-jr plugin list --project .
-global-jr plugin info count --project . --kind action
-global-jr plugin info notes --project . --path count
+global-jr show --in .
+global-jr show count --in . --kind action
+global-jr show notes --in . --path count
 jr notes count --help=cli
 ```
 
-两条 `plugin info` 的 `examples[0]` 都是 `{"text":"Quick start"}`，`--help=cli` 将它显示为 `jr notes count "Quick start"`。运行这条命令得到 `11`。
+两次点名查询的 `examples[0]` 都是 `{"text":"Quick start"}`，`--help=cli` 将它显示为 `jr notes count "Quick start"`。运行这条命令得到 `11`。
 
 查询动作时，`examples` 的每一项都是一次输入；查询命令时，按[节点的参数规则](../../plugins/cli/README.md#给命令写帮助和示例)解读。作者可让命令和动作[共用示例](manifest.md#复用声明)；数组输入、脚本参数和旧版 `example` 的读法见[编写入口示例](manifest.md#编写入口示例)。
 
@@ -90,9 +94,9 @@ jr notes count --help=cli
 留在 `examples/command-tree/`。从上一步的列表中选 `transform`，查看它允许替换哪一步，再检查候选动作：
 
 ```sh
-global-jr plugin info transform --kind action --project .
-global-jr plugin info upper --kind action --project .
-global-jr plugin info bracket --kind action --project .
+global-jr show transform --kind action --in .
+global-jr show upper --kind action --in .
+global-jr show bracket --kind action --in .
 ```
 
 `callbacks["/via"]` 要求回调接收字符串并返回字符串。`upper` 和 `bracket` 的 `schema`、`resultSchema` 都符合要求。把 `transform` 的 `examples[0]` 放在 `$transform` 下，另存为 `title.yaml`：
@@ -120,13 +124,13 @@ plugins:
 进入 `examples/app/`，对照本项目的公开列表和直接依赖的入口：
 
 ```sh
-global-jr plugin list --project .
-global-jr plugin info count --alias book --project .
-global-jr project run --project . book notes count --help=cli
-global-jr project run --project . book notes count "  Notes  "
+global-jr show --in .
+global-jr show count --from book --kind action --in .
+global-jr exec --in . --from book -- notes count --help=cli
+global-jr exec --in . --from book -- notes count "  Notes  "
 ```
 
-列表是 `[]`，点名查询却能找到 `name: book.count`。帮助给出从 `app/` 调用的命令行，最后一条输出 `5`。这里的 `book` 和 `notes` 是两个参数，分别选直接依赖和它公开的根命令，不会生成 `jr book.notes`。
+列表是 `[]`，点名查询却能找到 `name: book.count`。帮助给出从 `app/` 调用的命令行，最后一条输出 `5`。`--from book` 选直接依赖，`--` 后的 `notes` 是它公开的根命令，不会生成 `jr book.notes`。
 
 将下面的请求保存为 `app/` 下的 `count.yaml`，执行 `global-jr run count.yaml`，应得到 `[{"id":"default","result":5}]`：
 
@@ -136,7 +140,7 @@ run: {$book.count: {text: "  Notes  "}}
 
 提供方指定了 `defaultAction: count`，把 `$book.count` 换成 `$book` 结果不变。其他项目只绑定 `app` 时，不能沿这条绑定访问 `book`。要向它们提供命令，再[选择公开的范围和名称](commands.md#组合已有命令)。
 
-**复用带回调的示例**。在 `app/` 执行 `global-jr plugin info transform --alias book --kind action --project .`。
+**复用带回调的示例**。在 `app/` 执行 `global-jr show transform --from book --kind action --in .`。
 
 返回的动作名是 `book.transform`，但 `examples` 仍用提供方的写法。要选笔记项目的 `bracket`，把外层动作和回调都加上 `book.` 前缀。
 
@@ -163,7 +167,7 @@ JR 读取包根的 `jr.yaml`，不经 Node 的 `main` 或 `exports`。例如提�
 
 只想临时试模块时，给本地 `preview` 或 `run` 传 `--config`，用指定配置替代项目查找。本地配置只含非空的 `plugins` 模块映射和可选的 `limits`。
 
-此时不能同时用 `--project`、`--global`、`--version` 或 `--submit`。`batch submit --config` 指定的是[服务配置](../hosting/batches.md#准备与连接)。
+此时不能同时用 `--in`、`--global`、`--version` 或 `--submit`。`batch submit --config` 指定的是[服务配置](../hosting/batches.md#准备与连接)。
 
 回到含 `examples/` 的[工作目录](../../examples/README.md)，按原布局准备 [`examples/local.yaml`](../../examples/local.yaml) 和 `examples/plugins/`，确认模块受信后试跑：
 

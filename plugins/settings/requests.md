@@ -2,13 +2,13 @@
 
 值已确定时直接[填写普通设置](README.md#从模板开始)。
 
-要让策略动作按需生成字段，在全局层或用户层放置一份请求，由插件用 [Node 异步入口](development.md#从-node-调用)读取。结果在该文件层参与合并，可能覆盖声明的默认值，也可能被更高层的值替换。
+要让策略动作按需生成字段，在全局层或用户层放置一份请求，由插件从 [`@just-run/settings-requests`](development.md#从-node-调用) 导入 `createSettings`。结果在该文件层参与合并，可能覆盖声明的默认值，也可能被更高层的值替换。
 
 **只使用受信的设置目录和全局项目**：`resolve()` 可能执行本机代码。请求直接使用全局项目的动作，不经过[提供方授权表](providers.md)。管理命令只做[预检](README.md#结果不完整时)，不能验证动作是否能运行。
 
 ## 让图片插件按需读取策略
 
-将完整发行版的 `plugins/settings/index.mjs` 复制到临时工作目录。另建一个空目录作为脚本的 `home`，下面的清单、动作和请求路径都相对于这个隔离用户目录，按需创建父目录。
+在已[安装 `@just-run/settings-requests`](development.md#改用-node-包交付) 的临时项目中运行脚本。另建一个空目录作为脚本的 `home`，下面的清单、动作和请求路径都相对于这个隔离用户目录，按需创建父目录。
 
 脚本显式选择 `<home>/jr/` 为全局项目，不修改当前用户的全局清单。
 
@@ -39,11 +39,11 @@ run:
 
 ### 核对显式参数和按需执行
 
-将下列脚本保存为 `read.mjs`，与 `index.mjs` 放在一起，将路径参数换为实际路径（不含尖括号），再运行 `node read.mjs "<隔离用户目录的绝对路径>"`：
+在临时项目根目录将下列脚本保存为 `read.mjs`，将路径参数换为实际路径（不含尖括号），再运行 `node read.mjs "<隔离用户目录的绝对路径>"`：
 
 ```js
 import { join } from "node:path";
-import { createSettings } from "./index.mjs";
+import { createSettings } from "@just-run/settings-requests";
 
 const home = process.argv[2];
 if (!home) throw Error("请传入隔离用户目录");

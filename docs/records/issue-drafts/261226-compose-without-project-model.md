@@ -28,7 +28,7 @@ JR 默认组合可以从同一份清单取值。这不要求函数认识清单�
 ## 结论与去向
 
 已采用[按使用入口组合](../decisions/261226-compose-capabilities-without-a-project-model.md)，以[目标依赖图](../../development/composition.md)约束实现。
-由 Change `compose-jr-by-use` 承接。旧实现用于对照业务结果，不作为新实现的底座。下列接口拼写是提议，不是当前用法。
+由 Change `compose-jr-by-use` 承接。旧实现用于对照业务结果，不作为新实现的底座。下文保留当时的验收场景，命令拼写已跟随实现更新。
 
 ### 先让两个调用方不依赖彼此
 
@@ -41,13 +41,13 @@ JR 默认组合可以从同一份清单取值。这不要求函数认识清单�
 
 ### 把用户操作和内部调用一起迁走
 
-在[笔记工具示例](../../plugins/query.md#试一次命令和动作)中，编辑器私用 `book`，只公开改名后的 `peek`。拟议命令按用户的问题划分：
+在[笔记工具示例](../../plugins/query.md#试一次命令和动作)中，编辑器私用 `book`，只公开改名后的 `peek`。命令按用户的问题划分：
 
-| 想知道什么 | 拟议示例 | 必须区分的结果 |
+| 想知道什么 | 命令示例 | 必须区分的结果 |
 | --- | --- | --- |
 | 我接入了什么？ | `global-jr deps --in .` | 直接依赖 `book` 的版本与来源 |
 | 别人可以用什么？ | `global-jr show --in .` | 只有本层公开的 `peek`，不泄露私有绑定 |
-| 依赖的计数动作怎么用？ | `global-jr show --in . --from book action count` | 原动作的契约与示例，无需转导 |
+| 依赖的计数动作怎么用？ | `global-jr show --in . --from book count --kind action` | 原动作的契约与示例，无需转导 |
 | 怎样调用原命令？ | `global-jr exec --in . --from book -- notes count Hello` | 参数原样转交，得 `5`；命令内部仍按声明处绑定 |
 
 同样处理清单查看、管理动作、嵌入 API、随版说明与脚本。迁移依据是使用任务，不是把 `project` 一律替换为 `plugin`。

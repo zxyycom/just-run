@@ -1,6 +1,6 @@
 # 用哪些能力组合 JR？
 
-这是[已采用的目标](../records/decisions/261226-compose-capabilities-without-a-project-model.md)，不是当前源码导入统计。箭头从使用方指向直接使用的能力。
+这是[组合入口的设计约束](../records/decisions/261226-compose-capabilities-without-a-project-model.md)。箭头从使用方指向直接使用的能力。
 表中每行等同于一组出边。没有列出的依赖默认不引入。节点可以是函数或子入口，不要求各自建包。
 
 ## 一次调用选择什么
@@ -39,6 +39,27 @@ flowchart LR
 | 安装与更新 | 来源解析、版本选择、依赖锁、包管理 |
 | 独立入口构建、制包 | 各自使用依赖分析、编译、资源处理；制包另用包管理 |
 | 离线交付、发行 | 离线交付使用依赖分析、资源、锁；发行使用版本选择和资源 |
+
+## 从使用方式找到实现
+
+| 需要的结果 | 从哪里开始 | 怎样确认没有多带能力 |
+| --- | --- | --- |
+| 在 Node 中调用笔记函数 | 直接导入 [text.mjs](../../examples/command-tree/text.mjs) | 不读清单，不经过 JR |
+| 给函数加命令 | [CLI 命令树](../../plugins/cli/examples/command-tree/standalone.md)；清单也可直接指定模块 | [直接调用](../../tests/projects/module-command.test.ts)不运行同模块的动作钩子，改用 `$count` 才检查动作契约 |
+| 读、调本地动作 | [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | [逐项补齐依赖](../../tests/projects/actions-independent.test.ts)，只读时连业务模块也可移走 |
+| 跨清单查找与调用 | [选源](../../plugins/sources/source.ts)、[按名读取](../../plugins/declarations/manifest.ts)、[组合请求](../../plugins/local/requests.ts) | [点查](../../tests/projects/dependency-command.test.ts)不展开兄弟入口；完整查看、构建和授权仍核对各自所需的全部声明 |
+| 查询依赖、入口和说明 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [只查](../../tests/installation/manager-independent.test.ts)时移开安装器与执行器；[定位文档](../../tests/execution/document.test.ts)时移开校验器 |
+| 给应用选执行环境 | [Runtime](../../plugins/runtime/README.md) 的 `/local`、`/actions`、`/remote` 与 `/service` | [本地函数](../../tests/execution/independent-runtime.test.ts)不装内核；[按地址调用](../../tests/service/remote-client.test.ts)不启动实例 |
+| 读取设置 | [静态读写](../../plugins/settings/README.md)与[执行取值请求](../../plugins/settings/requests.md) | [只合并配置](../../tests/projects/settings-boundary.test.ts)不用加载动作 |
+| 交付 | [制品目标选择](../../plugins/distribution/artifact.ts) | [独立构建](../../tests/distribution/independent-build.test.ts)不需要离线交付或服务端 |
+
+这些对照针对**选中的入口**。完整源码包可以包含其他入口的可选依赖，随版制品也可以内联多项能力。构建、类型检查和运行时的前提要分别核对。
+
+### 哪些选择会增加依赖
+
+- [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。选择两个包的 `/triggers` 时，还要调度内核的触发规则。比如首轮时刻 10、间隔 10，实际在 39 唤醒，只交付 30，下一轮仍是 40。只把「当前时间加间隔」用于这个场景会误排到 49。
+- 远程客户端使用回执契约和请求槽位来区分普通数据与本地输入。指定实例名才需要本机选择与启动；命令上传附件时还要准备输入。托管冻结必须连同[延迟读取的资源](../../tests/hosting/host-bindings.test.ts)一起保存，只复制动作模块会让原单无法恢复。
+- 读锁不需要动作校验器。安装入口要在缓存锁落盘前校验外置契约，因此由[安装方](../../plugins/install/install.ts)提供校验步骤。构建制品时也不能只复制必装依赖，须按选用的入口[恢复本地可选链接](../../tests/distribution/root-manifest.integration.ts)。
 
 ## 由外层做选择
 

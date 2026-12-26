@@ -98,7 +98,10 @@
       "261226-document-behavior-with-its-owner": "sha256:101ff2bac648dfd92e2681e3983d741d3860ff383e3fd83e86f367935ee6dc7f",
       "261226-expose-only-declared-entries": "sha256:4e86ad0630a9a3c000169cc4dc60fe1a63551aa8c7e752bfa9e9f464c0d456fc",
       "261226-name-inputs-by-role": "sha256:d34d89b2314415257aab102f122c701ce25ecc057c3978625b4718d083793264",
+      "261226-preserve-manifest-fields-by-default": "sha256:eeaa61ca59b93d9d92243eb3433090297baa9ad10258573d374847c85045f179",
       "261226-resolve-settings-actions-at-default-entry": "sha256:62e78b08d6f571cbf51303bd066fd93d54fa36e5fb5e58a626cfbcfe8562bb7b",
+      "261226-search-declarations-without-schemas": "sha256:78f7f2562d5a0b900c6057f1dcbcdae400c3f39a966dc0eb271149349f81d98f",
+      "261226-search-effective-capabilities": "sha256:86d9db77e473d25b99e4b9020034ae201751f7ca674f5c889e382c0b11fb7377",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1706,6 +1709,23 @@
       ],
       "relations": []
     },
+    "261226-preserve-manifest-fields-by-default": {
+      "name": "preserve-manifest-fields-by-default",
+      "sourcePath": "261226-preserve-manifest-fields-by-default.md",
+      "title": "交付清单默认保留字段，只按明确规则删除或映射",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-26T16:34:45Z",
+      "purpose": "插件新增声明时，无需先让构建、发行和安装工具逐个认识新字段",
+      "background": "按已知字段重建清单会丢掉插件扩展数据，即使制包时保留，读取发行清单或锁时也可能丢失",
+      "decision": "交付链路默认保留清单字段及其值，只按目标和字段位置显式删除或映射，数据含义由消费插件解释",
+      "tags": [
+        "plugins",
+        "project-delivery",
+        "project-manifest"
+      ],
+      "relations": []
+    },
     "261226-resolve-settings-actions-at-default-entry": {
       "name": "resolve-settings-actions-at-default-entry",
       "sourcePath": "261226-resolve-settings-actions-at-default-entry.md",
@@ -1727,6 +1747,46 @@
           "summary": "保留全局绑定和文件请求，补充受信字段内联取值"
         }
       ]
+    },
+    "261226-search-declarations-without-schemas": {
+      "name": "search-declarations-without-schemas",
+      "sourcePath": "261226-search-declarations-without-schemas.md",
+      "title": "按合并后的能力声明搜索，不读取候选动作的 Schema",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-26T17:16:54Z",
+      "purpose": "让调用方用已有条件找工具，搜索不依赖动作契约文件是否可用",
+      "background": "用 Schema 否决声明需要先读取和解释契约，且会混淆特定用途的声明与动作实际输入",
+      "decision": "搜索是普通动作，只按配置合并后的能力声明匹配，不读取候选动作 Schema，调用时再校验输入",
+      "tags": [
+        "actions",
+        "discovery",
+        "plugins"
+      ],
+      "relations": [
+        {
+          "type": "修订",
+          "target": "261226-search-effective-capabilities",
+          "summary": "取消匹配时的契约冲突例外，使用普通配置合并"
+        }
+      ]
+    },
+    "261226-search-effective-capabilities": {
+      "name": "search-effective-capabilities",
+      "sourcePath": "archive/261226-search-effective-capabilities.md",
+      "title": "用普通动作按生效声明搜索能力",
+      "status": "archived",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-26T16:02:27Z",
+      "purpose": "人和程序能在请求尚不完整时按已知需求筛选工具",
+      "background": "同一动作的不同用途可以有不同限制，复杂 Schema 未必能静态证明这些限制",
+      "decision": "搜索动作按使用方补正后的能力声明匹配；只有明确冲突的 Schema 约束才能否定声明",
+      "tags": [
+        "actions",
+        "discovery",
+        "plugins"
+      ],
+      "relations": []
     },
     "261226-verify-independence-per-entry": {
       "name": "verify-independence-per-entry",

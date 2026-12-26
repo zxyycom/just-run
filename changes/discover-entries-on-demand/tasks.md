@@ -1,0 +1,19 @@
+# Tasks
+
+先分开选源与制品检查，再验证三种列表和详情。
+
+## Readiness
+
+- [x] 0.1 已记录[列表、点查、挂载、别名与选版的输出和读取基线](../../docs/records/investigations/261226-manifest-field-loss.md#列表何时读取动作契约)，核对[完整条目的调用方](design.md#resulting-impacts)。
+
+## Implementation
+
+- [ ] 1.1 在 Sources 分离只读选源和完整制品检查。在 Declarations 提取入口定位，保留作用域、来源、版本与冲突。
+- [ ] 1.2 用按需字段选择接入 Manager 的动作和混合列表，核对命令列表、全局环境及直接依赖。
+- [ ] 1.3 更新查询与声明说明，明确列表、详情和完整检查分别报告哪些错误，复核[依赖图](../../docs/architecture/dependencies.md)和相关决策。
+
+## Verification
+
+- [ ] 2.1 对照基线逐项比较摘要。在源码和已安装依赖上记录同步、异步读文件及内联属性访问。缺失或无效的契约不阻断列表，点查对应动作仍报错。
+- [ ] 2.2 验证同名冲突、错误挂载、锁与缓存不一致、选版失败和私有绑定。复跑[独立管理入口](../../tests/installation/manager-independent.test.ts)，确认不加载业务模块。
+- [ ] 2.3 运行 `bun run gate --scope projects --scope installation --scope distribution`，补验制品损坏时安装和实际调用仍拒绝。

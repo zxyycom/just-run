@@ -4,14 +4,20 @@ import { loadModule } from "@just-run/local/modules";
 import { moduleParts } from "@just-run/contracts";
 import { hostedFiles } from "./files.ts";
 import type { ProjectRef } from "@just-run/sources/references";
-import type { ActionSource } from "@just-run/declarations/manifest";
-import { compose, type Binding, type Quotas } from "@just-run/contracts";
+import { readActions, type ActionSource } from "@just-run/declarations/manifest";
+import { compose, type Binding, type Json, type Quotas } from "@just-run/contracts";
 import { runComposition } from "@just-run/local/requests";
 import { selectAction } from "@just-run/declarations/resolution";
 import { rejectRelations, compileResourceDemand } from "@just-run/execution/policy";
 import { type expandRequest, prepareRequest } from "@just-run/dsl/request";
 
 type Selected = Awaited<ReturnType<typeof selectAction>>;
+
+// 托管要冻结模块读取的资源；根动作和组合里的跨清单动作都需要这份声明。
+export function readHostedActions(file: string, raw?: Json) {
+  return readActions(file, raw, ["resources"]);
+}
+
 // 首次激活和归档恢复共用同一份已解析的调用树。保留组合的展开结果、槽位及实例名，
 // 恢复时无需重新解析使用方的项目锁、作者清单或外置 Schema。
 export type ActionPlan = { settings: Selected["settings"] } & (
@@ -42,7 +48,7 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
   const { owner: consumer, alias, action, source, provider, packageVersion } = target;
   const files = hostedFiles(stage);
   const declarations: unknown[] = [];
-  const root = await selectAction(provider, action, { consumer });
+  const root = await selectAction(provider, action, { consumer, read: readHostedActions });
   if (packageVersion && root.owner === provider && provider.doc.version === undefined && root.settings.version === "local") {
     root.settings.version = packageVersion;
   }
@@ -76,7 +82,7 @@ export async function prepareProject(stage: string, target: ProjectTarget, limit
     rejectRelations(expanded.schedule, file + " 组合内部");
     while (expanded.pending) {
       for (const key of expanded.pending) {
-        const target = await selectAction(owner, key);
+        const target = await selectAction(owner, key, { read: readHostedActions });
         children.push([key, await prepare(target, [...parents, file])]);
         slots.set(key, target.settings);
       }

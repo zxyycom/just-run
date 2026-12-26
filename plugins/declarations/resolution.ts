@@ -180,10 +180,11 @@ export async function findAction(project: Opened, name: string, publicOnly = fal
 }
 
 export async function selectAction(
-  owner: ActionSource, target: string, { consumer, version }: { consumer?: string; version?: string } = {},
+  owner: ActionSource, target: string,
+  { consumer, version, read = readActions }: { consumer?: string; version?: string; read?: Reader<ActionSource> } = {},
 ) {
   const parents = consumer ? [await realpath(consumer)] : [];
-  const project = await openScope(owner, parents, {}, { read: readActions, dependencies: new Map() }, version);
+  const project = await openScope(owner, parents, {}, { read, dependencies: new Map() }, version);
   const selected = await findAction(project, target, !!consumer);
   if (!selected) throw new Error(owner.file + "：未找到" + (consumer ? "公开" : "") + "动作 " + target);
   if ("unavailable" in selected) throw selected.error;

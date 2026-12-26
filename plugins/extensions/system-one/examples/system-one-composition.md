@@ -83,9 +83,13 @@ global-jr preview --project . (Join-Path $so examples/compare-models.yaml)
 
 ## 从源码打包和试跑完整示例
 
-插件作者另需 Bun。本节在 JR 源码仓中操作。review 示例直接绑定 Magpie；下列步骤只查询目录、检查、执行合成通道和预览，不需要启动 Magpie。
+本节在受信的 JR 源码仓中操作，另需 Bun。review 示例直接绑定 Magpie，但下面的步骤无需启动它。安装 System One 插件包不需要仓库开发工具或 Magpie。
 
-1. 从 JR 仓库根目录运行 `bun run setup:dev`，再运行 `bun run setup:plugin extensions/system-one`，准备锁定的依赖和本地开发制品。
+1. 在仓库根目录运行 `bun run setup:dev` 恢复开发工具，再运行 `bun run setup:plugin extensions/system-one`。
+
+   第二条命令用根项目的构建工具和 tar 将 Magpie 插件包解到 `plugins/extensions/magpie/.local/system-one`，再按锁安装 System One 工作区依赖。
+   重跑只替换带开发标记且内容未改的目录。若提示有未受管内容或遗留备份，先核对并移走相应目录。
+
 2. 在 `plugins/extensions/system-one` 用 `global-jr pack ../system-one.tgz` 交付插件包，或用 `global-jr build` 生成独立命令。
 3. 从源码的 `plugins/extensions/system-one/examples/review` 复跑。沿用隔离设置，设 `SYSTEM_ONE_METRICS_DISABLED=1`，以免合成执行写统计。这里直接引用 System One 清单，另行绑定 Magpie 和模拟通道：
 

@@ -95,7 +95,7 @@ test("同版双别名只覆盖一个上限；补充保留上游变化，直接�
   await assert.rejects(search({ ...selected, capabilities: { actions: { draw: { large: false } } } }), /actions\/draw\/large/);
 });
 
-test("搜索不取内联契约，也不打开仅供契约使用的文件；实际请求仍按上限 4 拒绝 6", async t => {
+test("搜索和旧候选点查不取契约；当前详情读取契约，实际请求仍按上限 4 拒绝 6", async t => {
   const { file, put } = await projectWorkspace(t);
   const input = { type: "object", properties: { images: { type: "integer", maximum: 4 } } };
   const contract = await put("studio/input.json", input);
@@ -122,6 +122,10 @@ test("搜索不取内联契约，也不打开仅供契约使用的文件；实�
     assert.deepEqual(result.map(item => item.name), ["draw", "missing", "invalid"]);
     const reads = () => [...sync.mock.calls, ...asyncRead.mock.calls].map(call => call.arguments[0]);
     assert(reads().includes(studio));
+    for (const { show: point } of result) {
+      const expected = { ...point.expected, version: "old" };
+      await assert.rejects(show({ ...point, expected }), /old.*(local|brush-v3).*重新搜索/);
+    }
     assert(!reads().includes(contract) && !reads().includes(invalid));
     assert.partialDeepStrictEqual(await show(result[0].show), { schema: input });
     assert(reads().includes(contract));
@@ -175,12 +179,16 @@ test("本层和直接别名分别点查，拒绝清单、提供方、项目版�
   assert(!("alias" in own));
   assert.partialDeepStrictEqual(await show(own.show), { name: "draw" });
   assert.equal(dependency.alias, "service");
-  await put("tool/jr.yaml", { ...studio, version: "2.0.0" });
+  const next = { $merge: [draw, { version: "brush-v4", schema: "./v4.yaml#/input" }] };
+  const changed = { ...studio, exports: { actions: { draw: next } } };
+  await put("tool/jr.yaml", { ...changed, version: "2.0.0" });
   await assert.rejects(show(dependency.show), /1\.0\.0.*2\.0\.0/);
   await put("tool/jr.yaml", { ...studio, name: "other" });
   await assert.rejects(show(dependency.show), /studio@1\.0\.0.*other@1\.0\.0/);
-  await put("tool/jr.yaml", { ...studio, exports: { actions: { draw: { ...draw, version: "brush-v4" } } } });
-  await assert.rejects(show(dependency.show), /brush-v3.*brush-v4/);
+  await put("tool/jr.yaml", changed);
+  await assert.rejects(show(dependency.show), /brush-v3.*brush-v4.*重新搜索/);
+  const [current] = await search({ in: file("app"), from: "service" });
+  await assert.rejects(show(current.show), /v4\.yaml/);
   const copy = await put("copy/jr.yaml", studio);
   await put("app/jr.yaml", { ...app, version: "2.0.0", plugins: { service: copy } });
   await assert.rejects(show(dependency.show), /tool.*copy.*重新搜索/);

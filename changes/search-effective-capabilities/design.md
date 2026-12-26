@@ -34,6 +34,7 @@ global-jr search --in . --match '{"images":12,"resolution":"4k"}'
 
 - `in`、省略环境和动作参数 `global: true` 沿用 [Manager 选环境规则](../../plugins/manager/docs/query.md#选择查询范围)。默认查本层与直接依赖各自的公开入口。
 - `from` 限定一个直接别名。临时选版要求 `in`、`from` 和精确 `version`。
+- 一次查询枚举多个别名时复用这次读取的使用方锁。下一次查询重新选源；共享锁的读取，不共享各别名的生效配置和匹配结果。
 - `kind` 选 `action` 或 `cli`。`text` 按公开名或说明的子串筛选。缺席的可选包沿用列表跳过、点名报错的规则；选源或声明读取失败直接报告。
 - 按环境、直接别名、所选项目与版本、入口种类和公开名区分候选。只沿公开挂载解析声明，私有依赖和未交付入口不会因附有数据而出现。
 
@@ -82,6 +83,7 @@ run:
 接入前需要 `discover-entries-on-demand` 的轻量入口定位。匹配、字段含义和用法由 Manager 维护，构建与发现只提供数据。
 
 将 `search` 加入[随版动作选择](../../scripts/tool-actions.ts)，用 `preserve-bundled-plugin-fields` 与 `preserve-release-manifest-fields` 的交付路径验收。
+候选的项目或动作版本一旦变化，先报告身份变化再让调用方重新选取，不打开新版契约。按清单路径定位发行版资料沿用发现层的文档核对。
 
 ## Risks / Trade-offs
 

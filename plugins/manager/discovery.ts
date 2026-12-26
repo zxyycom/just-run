@@ -15,8 +15,8 @@ import {
   entryReader, hasOwnCommands, readActions, readCommands, readGlobal, readOverview,
   type ActionSource, type CommandSource,
 } from "@just-run/declarations/manifest";
-import { isStringArray, text } from "@just-run/contracts";
-import { expandFields } from "@just-run/dsl";
+import { isStringArray, object, text, type Json } from "@just-run/contracts";
+import { entryFields, expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { findDependencySource, selectDependency, verifyDependencyEntry, type ResolvedDependency } from "@just-run/sources/resolve";
 import { entrySummaries, listEntries, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
@@ -85,6 +85,12 @@ function checkProject(expected: NonNullable<Query["expected"]>, selected?: Comma
   const current = selected ? selected.name + "@" + selected.version + " (" + selected.file + ")" : "清单缺失";
   throw new Error("项目或版本已变化：搜索时为 " + expected.provider + "@" + expected.projectVersion
     + " (" + expected.file + ")，当前为 " + current + "，请重新搜索");
+}
+
+function checkVersion(name: string, expected: string, current: string) {
+  if (current !== expected) {
+    throw new Error(name + "：入口版本已变化，搜索时为 " + expected + "，当前为 " + current + "，请重新搜索");
+  }
 }
 
 function sourceIdentity(file: string, { name, version }: Record<string, unknown>) {
@@ -240,6 +246,25 @@ export async function queryEntries(query: Query, file?: string) {
     if (!await regularFile(target)) throw new Error(artifact + "：找不到制品");
     return artifactDetails(target, name, path ?? []);
   }
+  const readDetail = async (manifest: string, raw?: Json) => {
+    const read = entryReader(kindFilter, name, "browse");
+    if (!expected || !name) return read(manifest, raw);
+    const doc = raw ?? await readDocument(manifest);
+    const selected = await read(manifest, doc);
+    checkProject(expected, selected);
+    // 直接取完整动作会展开契约片段。先从同一份原文只取目标的版本，再校验制品、读取契约。
+    if (kindFilter === "action") {
+      const { exports } = entryFields(doc, manifest, [], ["actions"], { actions: ["version"] });
+      if (object(exports) && object(exports.actions) && Object.hasOwn(exports.actions, name)) {
+        const action = exports.actions[name];
+        const current = object(action) && action.version !== undefined
+          ? text(action.version, manifest + " exports.actions." + name + ".version") : selected.version;
+        checkVersion(name, expected.version, current);
+      }
+    }
+    return selected;
+  };
+
   let definition: ActionSource | CommandSource | undefined;
   let inConsumerDirectory = file !== undefined;
   if (alias !== undefined) {
@@ -249,8 +274,7 @@ export async function queryEntries(query: Query, file?: string) {
     if (!owner || !Object.hasOwn(owner.refs, alias)) throw new Error("--from 找不到项目依赖：" + alias);
     const selected = await selectDependency(owner.file, alias, owner.refs[alias], version, "browse");
     if (name === undefined) return (await entrySummaries(selected.file, selected.doc, kindFilter)).entries;
-    definition = await entryReader(kindFilter, name, "browse")(selected.file, selected.doc);
-    if (expected) checkProject(expected, definition);
+    definition = await readDetail(selected.file, selected.doc);
     if (kindFilter !== "cli") await verifyDependencyEntry(selected, "action", name);
     if (kindFilter !== "action") await verifyDependencyEntry(selected, "cli", name);
     // 只有默认全局环境按原名分派工具。其他环境按提供方目录展示，不推断使用方的挂载名。
@@ -258,9 +282,8 @@ export async function queryEntries(query: Query, file?: string) {
   } else if (file && name === undefined) {
     return (await entrySummaries(file, undefined, kindFilter, version)).entries;
   } else if (expected) {
-    const read = entryReader(kindFilter, name, "browse");
-    definition = file ? await read(file) : await readGlobal<CommandSource | ActionSource>(read);
-    checkProject(expected, definition);
+    definition = file ? await readDetail(file) : await readGlobal(readDetail);
+    if (!definition) checkProject(expected);
   }
   const { entries, defaultCli } = source
     ? { entries: (await sourceReleases(source)).flatMap(publishedEntries), defaultCli: undefined }
@@ -268,9 +291,7 @@ export async function queryEntries(query: Query, file?: string) {
   if (name === undefined) return entries.filter(item => !kindFilter || item.kind === kindFilter).map(summary);
   const root = entry ?? (inConsumerDirectory ? localLauncher() : launcher());
   const matches = await Promise.all(entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(async item => {
-    if (expected && item.version !== expected.version) {
-      throw new Error(name + "：入口版本已变化，搜索时为 " + expected.version + "，当前为 " + item.version + "，请重新搜索");
-    }
+    if (expected) checkVersion(name, expected.version, item.version);
     if (!alias || !definition) return details(item, { root, defaultCli, version, path }, file);
     if (item.kind === "cli" && inConsumerDirectory) {
       return { alias, directory: dirname(definition.file), ...await details(item, { root, path, defaultCli }) };

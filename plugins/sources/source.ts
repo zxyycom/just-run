@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { absent } from "@just-run/paths";
-import { contractFiles, document, exactVersion, manifestLocation, type Pin } from "./release.ts";
+import { contractFiles, document, exactVersion, manifestLocation, type Pin, type Pins } from "./release.ts";
 import { address } from "@just-run/paths/location";
 import { isPackageRef, type ReleaseRef, type DependencyRef } from "./references.ts";
 import { expandFields } from "@just-run/dsl";
@@ -17,6 +17,23 @@ export async function findDependencySource(
   consumerManifest: string, alias: string, ref: DependencyRef, version?: string, mode?: "browse",
 ): Promise<ResolvedDependency | undefined> {
   const pins = await readLock(join(dirname(consumerManifest), "jr.lock"), mode);
+  return resolveDependency(consumerManifest, pins, alias, ref, version, mode);
+}
+
+// 一轮浏览只读一次使用方的锁，仍按声明顺序逐个核对来源和缓存。
+export async function* browseDependencies(consumerManifest: string, refs: Record<string, DependencyRef>) {
+  const aliases = Object.keys(refs);
+  if (!aliases.length) return;
+  const pins = await readLock(join(dirname(consumerManifest), "jr.lock"), "browse");
+  for (const alias of aliases) {
+    const source = await resolveDependency(consumerManifest, pins, alias, refs[alias], undefined, "browse");
+    if (source) yield { alias, source };
+  }
+}
+
+async function resolveDependency(
+  consumerManifest: string, pins: Pins, alias: string, ref: DependencyRef, version?: string, mode?: "browse",
+): Promise<ResolvedDependency | undefined> {
   const pin = Object.hasOwn(pins, alias) ? pins[alias] : undefined;
   if (isPackageRef(ref)) {
     if (pin) throw new Error(alias + "：package 与 jr.lock 的发行来源冲突，请先移除旧绑定或更换别名");

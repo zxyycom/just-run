@@ -4,7 +4,7 @@ import { entrySummaries } from "@just-run/declarations/discovery";
 import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { readDependencies } from "@just-run/sources/dependencies";
-import { findDependencySource, selectDependency } from "@just-run/sources/resolve";
+import { browseDependencies, selectDependency, type ResolvedDependency } from "@just-run/sources/resolve";
 import { capabilityMatcher, mergeCapabilities } from "./matching.ts";
 
 type Query = {
@@ -34,7 +34,8 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
   const direct = query.capabilities === undefined ? undefined : { value: query.capabilities, path: "/capabilities" };
   const local = direct ?? capabilities(owner);
 
-  async function collect(source: Source, alias?: string) {
+  async function collect(source: Source | ResolvedDependency, alias?: string) {
+    if (source.doc === undefined) source = { file: source.file, doc: await readDocument(source.file) };
     const { file, projectVersion, entries } = await entrySummaries(source.file, source.doc, kind);
     const layers = alias && !direct ? [capabilities(source), field(field(local, "from"), alias)] : [local];
     const results = [];
@@ -60,13 +61,10 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
     return results;
   }
 
-  const results = from ? [] : await collect(owner);
-  for (const alias of from ? [from] : Object.keys(refs)) {
-    const source = from ? await selectDependency(owner.file, alias, refs[alias], version, "browse")
-      : await findDependencySource(owner.file, alias, refs[alias], undefined, "browse");
-    if (!source) continue;
-    const doc = source.doc ?? await readDocument(source.file);
-    for (const row of await collect({ file: source.file, doc }, alias)) results.push(row);
+  if (from) return collect(await selectDependency(owner.file, from, refs[from], version, "browse"), from);
+  const results = await collect(owner);
+  for await (const { alias, source } of browseDependencies(owner.file, refs)) {
+    for (const row of await collect(source, alias)) results.push(row);
   }
   return results;
 }

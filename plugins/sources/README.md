@@ -36,7 +36,19 @@ JS
 
 ## 只浏览入口或查一个详情
 
-两个选源函数的第五个参数传 `"browse"` 时，仍按相同规则选版。核对缓存身份和内容时会序列化整份锁和安装清单，包括其中的内联数据；不会解析动作契约或打开模块、外置契约等制品文件。
+浏览一个别名时，给 `selectDependency` 或 `findDependencySource` 的第五个参数传 `"browse"`。要列出全部直接依赖，沿用上例的 `file` 和 `refs`：
+
+```js
+import { browseDependencies } from "@just-run/sources/resolve";
+
+for await (const { alias, source } of browseDependencies(file, refs)) {
+  console.log(alias, source.file);
+}
+```
+
+每次枚举按声明顺序选源，跳过缺席的可选包，使用方的锁最多读一次。再次枚举会看到新的锁定版本。
+
+浏览仍按原规则选版。核对缓存身份时会序列化整份锁和安装清单，包括其中的内联数据；不会解析动作契约或打开模块、外置契约等制品文件。
 
 列出[公开入口](../declarations/README.md)用返回的 `file` 和 `doc`。点查时，在读取详情前用提供方的原名核对目标文件：
 

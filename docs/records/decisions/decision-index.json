@@ -100,7 +100,7 @@
       "261226-name-inputs-by-role": "sha256:d34d89b2314415257aab102f122c701ce25ecc057c3978625b4718d083793264",
       "261226-preserve-manifest-fields-by-default": "sha256:4f05bb30895f6b9261ed1a4fe03191ef95a54c6afefa44e43916846428d0ff71",
       "261226-resolve-settings-actions-at-default-entry": "sha256:62e78b08d6f571cbf51303bd066fd93d54fa36e5fb5e58a626cfbcfe8562bb7b",
-      "261226-search-declarations-without-schemas": "sha256:b89e304600ca8d37bd61424193f964830ec07d9147e4e27058131886698e2df3",
+      "261226-search-declarations-without-schemas": "sha256:302b83ebf46f962350d7087d67a8d5e01c4153c31b6ce9f1b0f684da05cd7583",
       "261226-search-effective-capabilities": "sha256:86d9db77e473d25b99e4b9020034ae201751f7ca674f5c889e382c0b11fb7377",
       "261226-separate-entry-browsing-from-artifact-checks": "sha256:191430ac5ec1fde69ab59777f09172b97076fc57146f1b2ccbe022e1f911ce13",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
@@ -1754,7 +1754,7 @@
       "sourcePath": "261226-search-declarations-without-schemas.md",
       "title": "按合并后的能力声明搜索，不读取候选动作的 Schema",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-26T17:16:54Z",
       "purpose": "让调用方用已有条件找工具，搜索不依赖动作契约文件是否可用",
       "background": "用 Schema 否决声明需要先读取和解释契约，且会混淆特定用途的声明与动作实际输入",

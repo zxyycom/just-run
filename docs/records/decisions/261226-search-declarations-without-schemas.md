@@ -2,7 +2,7 @@
 title: 按合并后的能力声明搜索，不读取候选动作的 Schema
 id: 261226-search-declarations-without-schemas
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-26T17:16:54Z
 purpose: 让调用方用已有条件找工具，搜索不依赖动作契约文件是否可用
 background: 用 Schema 否决声明需要先读取和解释契约，且会混淆特定用途的声明与动作实际输入

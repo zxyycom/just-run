@@ -95,6 +95,7 @@
       "261225-scope-dev-plugins-to-delivery": "sha256:0db92ab354f643382d11a6cf3cb144f0a905b847d3206878c78e4c999238548b",
       "261225-select-settings-by-demand": "sha256:c2e558162da432ddac91cb48710a70202b7ac4937228349a59677c6499c02b65",
       "261226-compose-capabilities-without-a-project-model": "sha256:898263179a3562659aad1936e4fd143b292ad2fc1885d3b0b61e3d6d689c427e",
+      "261226-document-behavior-with-its-owner": "sha256:0ec50f694e8225310018f02114a7667dc6fea24d86dcfb1b6d98bb49c1aecd5e",
       "261226-expose-only-declared-entries": "sha256:4e86ad0630a9a3c000169cc4dc60fe1a63551aa8c7e752bfa9e9f464c0d456fc",
       "261226-name-inputs-by-role": "sha256:d34d89b2314415257aab102f122c701ce25ecc057c3978625b4718d083793264",
       "261226-resolve-settings-actions-at-default-entry": "sha256:62e78b08d6f571cbf51303bd066fd93d54fa36e5fb5e58a626cfbcfe8562bb7b",
@@ -1653,6 +1654,22 @@
       "tags": [
         "architecture",
         "plugins"
+      ],
+      "relations": []
+    },
+    "261226-document-behavior-with-its-owner": {
+      "name": "document-behavior-with-its-owner",
+      "sourcePath": "261226-document-behavior-with-its-owner.md",
+      "title": "由定义行为的一方维护正文，按任务导航和交付",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-26T13:43:26Z",
+      "purpose": "让同一契约在一个地方维护，读者从仓库或独立插件出发都能找到对应版本的说明",
+      "background": "插件可以独立提供组合行为，按技术分层在仓库另写一套手册会分散维护责任",
+      "decision": "按行为定义方放置正文，按任务逐级导航，按消费场景选择随版资料",
+      "tags": [
+        "composition",
+        "documentation"
       ],
       "relations": []
     },

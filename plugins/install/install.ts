@@ -6,7 +6,6 @@ import { ArtifactChecks, materializeArtifact } from "@just-run/sources/artifact-
 import { digest } from "@just-run/contracts/json";
 import { checkSchemas } from "@just-run/schema";
 import { bindingOptions } from "@just-run/actions/read";
-import { moduleParts } from "@just-run/contracts";
 import {
   checkRuntime, commandName, document, exactVersion, locked, manifestLocation, release, type Pin,
   type Pins,
@@ -18,7 +17,7 @@ import { hasOwnCommands, readAll, type FullManifest } from "@just-run/declaratio
 import { manifestState, saveState } from "./state.ts";
 import { readText } from "@just-run/paths/text";
 import { planPackage } from "./package.ts";
-import { checkName, object } from "@just-run/contracts";
+import { checkName, moduleParts, object, plainObject, text } from "@just-run/contracts";
 import { withPnpm } from "@just-run/pnpm";
 import { candidateCommands, listEntries } from "@just-run/declarations/discovery";
 import { findDependencySource, selectDependency } from "@just-run/sources/resolve";
@@ -520,11 +519,30 @@ function managementInput(command: Operation, args: Partial<Record<keyof Input, u
   return { target, source, latest, frozenLockfile };
 }
 
+type ManagementLocation = {
+  consumerManifest?: string;
+  resources?: string;
+  launcherEntry?: string;
+  buildAuthor?: AuthorBuild;
+};
+
+// 省略消费清单意味着写入全局环境。先拒绝错误的选项，避免把目标拼错当作省略。
+function managementLocation(location: string | ManagementLocation): ManagementLocation {
+  if (typeof location === "string") return { consumerManifest: text(location, "consumerManifest") };
+  if (!plainObject(location)) throw new Error("安装位置需要清单路径或选项对象");
+  for (const key of Object.keys(location)) {
+    if (!["consumerManifest", "resources", "launcherEntry", "buildAuthor"].includes(key)) {
+      throw new Error("安装位置不支持字段 " + key + "，指定使用方清单请用 consumerManifest");
+    }
+  }
+  if (location.consumerManifest !== undefined) text(location.consumerManifest, "consumerManifest");
+  return location;
+}
+
 export async function manageDependencies(
-  command: Operation, args: Partial<Record<keyof Input, unknown>>,
-  location: string | { consumerManifest?: string; resources?: string; launcherEntry?: string; buildAuthor?: AuthorBuild } = {},
+  command: Operation, args: Partial<Record<keyof Input, unknown>>, location: string | ManagementLocation = {},
 ) {
-  const { consumerManifest, resources, launcherEntry, buildAuthor } = typeof location === "string" ? { consumerManifest: location } : location;
+  const { consumerManifest, resources, launcherEntry, buildAuthor } = managementLocation(location);
   const input = managementInput(command, args);
   const { target, source, latest, frozenLockfile } = input;
   if ((command === "link" || command === "unlink") && consumerManifest !== undefined) {

@@ -26,23 +26,26 @@ test("管理动作选择明确目标、返回可查询数据并保留全局隔�
   const manifest = await put("a/jr.yaml", { plugins: {} });
   await put("tool/jr.yaml", { name: "sample", exports: { cli: { hello: "./hello.mjs" } } });
   await put("tool/hello.mjs", 'console.log("hello");');
-  const target = file("tool"), project = file("a");
+  const target = file("tool"), directory = file("a");
   const before = await readFile(manifest);
+  // JS 宿主只改了函数名、仍传旧目标选项时，不能把本地操作解释成全局写入。
+  const legacy = { projectFile: manifest, launcherEntry: cli };
+  await assert.rejects(manageDependencies("add", { target }, legacy), /projectFile.*consumerManifest/);
   await assert.rejects(add({ target }), /指定 in/);
-  await assert.rejects(add({ target, in: project, global: true }), /互斥/);
+  await assert.rejects(add({ target, in: directory, global: true }), /互斥/);
   await assert.rejects(add({ target, global: false }), /global.*true/);
-  await assert.rejects(update({ in: project, targt: "sample" }), /targt/);
-  await assert.rejects(install({ in: project, frozenLockfile: true, target: "sample" }), /frozen-lockfile/);
+  await assert.rejects(update({ in: directory, targt: "sample" }), /targt/);
+  await assert.rejects(install({ in: directory, frozenLockfile: true, target: "sample" }), /frozen-lockfile/);
   assert.deepEqual(await readFile(manifest), before);
   await assert.rejects(stat(home), { code: "ENOENT" });
-  const result = await add({ target: "file:" + target, in: project });
+  const result = await add({ target: "file:" + target, in: directory });
   assert.partialDeepStrictEqual(result, { file: manifest, tools: [{ alias: "sample" }] });
   assert.deepEqual(await deps({ global: true }), []);
   await add({ target, global: true });
   await symlink(home, file("home-alias"), windows ? "junction" : "dir");
   await assert.rejects(remove({ target: "sample", in: file("home-alias") }), /全局环境/);
-  await remove({ target: "sample", in: project });
-  assert.deepEqual(await deps({ in: project }), []);
+  await remove({ target: "sample", in: directory });
+  assert.deepEqual(await deps({ in: directory }), []);
   assert.partialDeepStrictEqual(await deps({ global: true }), [{ alias: "sample" }]);
 });
 

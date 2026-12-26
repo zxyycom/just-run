@@ -1,7 +1,8 @@
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { object, type Json } from "@just-run/contracts";
-import { expandRequest, maxDocumentBytes, parseRequest } from "@just-run/dsl/request";
+import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
+import { checkSingleRun } from "@just-run/dsl/tasks";
 import type { Values } from "./contract.ts";
 import { read, yamlFiles } from "./files.ts";
 
@@ -52,10 +53,7 @@ export function readRequests(file: string): SettingRequest[] {
         if (prior) throw Error("provides 字段 " + name + " 与 " + prior + " 重复");
         owners.set(name, path);
       }
-      for (const key of Object.keys(request)) {
-        if (key !== "run" && key !== "defs") throw Error("顶层字段 " + key + " 不允许；只接受单个 run 和可选 defs");
-      }
-      expandRequest(request, new Map(), { deferUnknown: true });
+      checkSingleRun(request);
       return { file: path, provides, load, request };
     } catch (error) {
       throw Error(path + "：" + (error instanceof Error ? error.message : "请求无效"));

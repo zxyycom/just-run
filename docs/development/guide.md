@@ -44,6 +44,26 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 
 `gate --plugin` 和 `check --plugin` 缺少必需依赖（含必需的 peer 依赖）时会失败，不会隐式安装。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)补验交付边界。
 
+### 单独消费源码入口
+
+先看插件的 `package.json`。本地 `link:` 只连接目录，不会为目标目录安装依赖。复制同版源码时保留相对布局，移除旧链接，在每个有锁的包里按锁恢复。
+例如[独立笔记命令](../../plugins/cli/examples/command-tree/standalone.md)只需五个源码包，既不需要仓库根依赖，也不需要调度内核。
+
+`peerDependenciesMeta` 的 `optional` 表示这个包的部分入口可以不用该依赖。使用需要它的入口时，必须让**导入方**能解析提供方：
+
+| 选用的入口 | 何时还要准备什么 |
+| --- | --- |
+| DSL 的 `/document`、`/tasks` 与 `/request` | 文本和单个 run 的结构检查不用内核；完整请求调度策略需要 Execution 和内核 |
+| CLI 的 `/tree`、`/target` 与 `/terminal` | 直接回调不需要执行器；执行动作需要 Execution，识别原生退出状态需要 Native Process |
+| Project 的 `/discovery` 与 `/load` | 发现不需要执行环境；加载项目执行时补齐执行链，按绑定准备原生进程或 Runtime |
+| Declarations 的设置和类型生成入口 | 分别需要 Settings 和 TypeScript；查普通动作不需要这两项 |
+| Settings 的普通取值与[请求取值](../../plugins/settings/requests.md) | 两者都用 Project 校验包名；预检不执行动作，按需执行设置请求才需要执行器和项目加载器 |
+| Service 客户端与 Inputs | 直接发送只检查请求外层。准备本地附件还会展开槽位，有 `schedule` 时须先加载调度策略，校验通过后才能上传 |
+| Events 的服务动作 | 向服务上报、订阅需要 Service 客户端，本地索引不需要它 |
+
+在 JR 源码检出中用 `bun run setup:dev` 恢复上述开发链接。只在各包运行 `pnpm install --prod` 会省略用于提供这些 peer 的开发依赖，不能据此启动完整 JR。
+消费[交付库和插件包](../distribution/package.md)时以交付清单为准，不要把源码目录的链接带到目标机。
+
 ## 跨仓协作
 
 提交场景或已有改动、回复使用方和判断能否关闭 Issue 或 PR，见[跨仓贡献指南](contributing.md)。业务项目日常使用稳定版；联调时用独立入口和 `JR_HOME` [试用开发制品](local-trial.md)，保留全局安装和项目锁定的版本。

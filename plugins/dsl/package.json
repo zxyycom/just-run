@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./tasks": "./tasks.ts",
     "./request": "./request.ts",
     "./yaml": "./yaml.ts",
     "./data": "./data.ts",

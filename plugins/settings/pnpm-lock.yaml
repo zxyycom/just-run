@@ -14,9 +14,6 @@ importers:
       '@just-run/dsl':
         specifier: link:../dsl
         version: link:../dsl
-      '@just-run/execution':
-        specifier: link:../execution
-        version: link:../execution
       '@just-run/paths':
         specifier: link:../paths
         version: link:../paths
@@ -29,6 +26,10 @@ importers:
       yaml:
         specifier: 2.8.2
         version: 2.8.2
+    devDependencies:
+      '@just-run/execution':
+        specifier: link:../execution
+        version: link:../execution
 
 packages:
 

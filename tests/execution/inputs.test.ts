@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
+import { expandUnscheduled } from "../../plugins/dsl/tasks.ts";
 import { createBlobs } from "../../plugins/service/state/blobs.ts";
 import { prepareInputs } from "../../plugins/inputs/inputs.ts";
 
@@ -79,9 +80,16 @@ test("整批预检通过才解析已授权槽位；异名同内容在同一批�
     eagle: (id: string) => { lookups.push(id); return "a"; },
     library: async (id: string) => { lookups.push(id); return "b"; },
   };
+  assert.throws(() => expandUnscheduled(request, new Map()), /\/schedule/, "纯展开不能丢弃合法的调度要求");
   await assert.rejects(prepareInputs({ ...request, schedule: { priority: 0 } }, slots, supply, base, sources),
     /\/schedule\/priority/);
-  assert.equal(lookups.length, 0, "旧调度字段必须在读取内容前拒绝");
+  await assert.rejects(prepareInputs({ ...request, schedule: null }, slots, supply, base, sources),
+    /\/schedule.*对象/);
+  const relations = { first: { observes: ["second"] }, second: { dependsOn: ["first"] } };
+  await assert.rejects(prepareInputs({ ...request, schedule: { relations } }, slots, supply, base, sources),
+    /\/schedule\/relations.*循环/);
+  assert.equal(lookups.length, 0, "调度字段和前置关系必须在读取内容前核对");
+  assert.deepEqual(sent, []);
   await assert.rejects(prepareInputs(request, slots, supply, base, { eagle: sources.eagle }), /library.*未授权/);
   assert.equal(lookups.length, 0, "后项缺授权时前项也不能读");
   const result = await prepareInputs(request, slots, supply, base, sources);

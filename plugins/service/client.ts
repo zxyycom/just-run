@@ -13,12 +13,12 @@ import { isDeepStrictEqual } from "node:util";
 import receiptSchema from "./receipt.schema.json" with { type: "json" };
 import { validator } from "@just-run/contracts/schema";
 import { fingerprint } from "@just-run/paths/fingerprint";
-import { readDocument } from "@just-run/project/config";
+import { parseJson, parseRequest, readDocument } from "@just-run/dsl/document";
+import { requestRoot } from "@just-run/dsl/tasks";
 import { executionControl, isExecutionOp, readControl, readSelection, validId, type ExecutionControl } from "./host/control.ts";
 import { queueVersion, readHold } from "./host/queue.ts";
 import type { Resolvers } from "@just-run/inputs";
 import { object, type CallStatus, type Json } from "@just-run/contracts";
-import { parseJson, parseRequest, requestRoot } from "@just-run/dsl/request";
 
 export function endpoint(address: string, listen = false): URL {
   const invalid = () => new Error("请指定回环地址和端口，远程连接必须使用 HTTPS");

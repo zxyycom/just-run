@@ -5,7 +5,8 @@ import { inputPaths, nested } from "@just-run/contracts/bindings";
 import { fingerprint } from "@just-run/paths/fingerprint";
 import { claimStdin, withStdinFile, type Stdin } from "./source.ts";
 import { child, object, type Json } from "@just-run/contracts";
-import { expandRequest, maxDocumentBytes } from "@just-run/dsl/request";
+import { maxDocumentBytes } from "@just-run/dsl/document";
+import { expandUnscheduled } from "@just-run/dsl/tasks";
 
 type Resolver = (id: string) => string | Promise<string>;
 export type Resolvers = { eagle?: Resolver; library?: Resolver; stdin?: Stdin; signal?: AbortSignal };
@@ -63,7 +64,10 @@ export async function prepareInputs(
   signal?.throwIfAborted();
   // 展开与本地调用使用同一套槽位和合并规则；客户端不加载或执行服务插件。
   const registry = readSlots(slots);
-  const { tasks, schedule, kind } = expandRequest(request, registry);
+  const { tasks, schedule, kind } = object(request) && Object.hasOwn(request, "schedule")
+    ? (await import("@just-run/dsl/request")).expandRequest(request, registry)
+    : expandUnscheduled(request, registry);
+  signal?.throwIfAborted();
   const root = typeof base === "string" && base.trim() && !base.includes("\0") ? resolve(base) : undefined;
   type Source = { target: Record<string, Json>; key: string; location: string; base: string };
   const inputs: (Source & { value: string; lookup?: Resolver })[] = [];

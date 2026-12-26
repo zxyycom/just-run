@@ -8,7 +8,7 @@ import { exactVersion } from "@just-run/project/release";
 import type { ProjectDefinition } from "@just-run/project";
 import { isStringArray, plainObject } from "@just-run/contracts";
 import { packageName } from "@just-run/project/package-name";
-import { maxDocumentBytes, parseRequest } from "@just-run/dsl/request";
+import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
 
 export function withVersion(definition: ProjectDefinition, version: string): ProjectDefinition {
   exact(version, "version");

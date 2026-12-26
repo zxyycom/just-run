@@ -12,7 +12,10 @@ export const settingsEntry = posix.join("plugins/settings", manifest.exports["."
 export async function settingsPackage(version: string) {
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-settings-package-"));
   const out = join(stage.path, "package");
-  await buildLibrary({ ...await libraryOptions(join(root, "plugins/settings")), out, version });
+  const options = await libraryOptions(join(root, "plugins/settings"));
+  // 源码普通取值不需要执行器，随版库须自带动态请求和动作回调所需的实现。
+  options.packages["@just-run/execution"] = "inline";
+  await buildLibrary({ ...options, out, version });
   const files: Record<string, { content: string }> = {};
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   for (const file of await readdir(out, { recursive: true, withFileTypes: true })) {

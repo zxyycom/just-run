@@ -251,8 +251,9 @@ test("快照只替代同名插件声明；移走对象形式插件的原发行�
       name: "dictionary", version: "1.0.0", exports: { actions: { lookup: "./lookup.mjs" } },
       artifacts: { default: { "lookup.mjs": { url: "lookup.mjs", sha256: hash("sha256", provider) } } },
     }));
+    const options = { module: "literal", locales: ["en", "zh"] };
     await writeFile(file, JSON.stringify({
-      name: "sample", version: "1.2.3", plugins: { dictionary: { module: "./feed/jr.yaml" } },
+      name: "sample", version: "1.2.3", plugins: { dictionary: { module: "./feed/jr.yaml", options } },
       exports: { actions: { dictionary: "./hello.mjs" } },
     }));
     await manageDependencies("install", {}, file);
@@ -262,8 +263,10 @@ test("快照只替代同名插件声明；移走对象形式插件的原发行�
     await collectBundle(f.stage, f);
     const target = join(f.stage, "project");
     const bundled = parse(await readFile(join(target, "jr.yaml"), "utf8"));
-    assert.match(bundled.plugins.dictionary, /^\.\/\.jr-releases\//);
-    assert.equal(await readFile(join(target, dirname(bundled.plugins.dictionary), "lookup.mjs"), "utf8"), provider);
+    const binding = bundled.plugins.dictionary;
+    assert.deepEqual(binding.options, options);
+    assert.match(binding.module, /^\.\/\.jr-releases\//);
+    assert.equal(await readFile(join(target, dirname(binding.module), "lookup.mjs"), "utf8"), provider);
     assert.equal(await readFile(join(target, "hello.mjs"), "utf8"), await readFile(join(f.directory, "hello.mjs"), "utf8"));
     await assert.rejects(readFile(join(target, "feed", "jr.yaml")), { code: "ENOENT" });
   } finally { await rm(f.root, { recursive: true, force: true }); }

@@ -1,4 +1,5 @@
 import { unlink } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { readText, replace } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
@@ -10,6 +11,14 @@ function sameReference(a?: DependencyRef, b?: DependencyRef) {
   if (!a || !b || typeof a === "string" || typeof b === "string") return a === b;
   if (isPackageRef(a) || isPackageRef(b)) return isPackageRef(a) && isPackageRef(b) && a.package === b.package;
   return a.release === b.release && a.source === b.source && a.version === b.version;
+}
+
+// 只对选源字段求差，沿用旧声明的 project 键。原节点的其他字段不参与替换。
+function referenceFields(ref: DependencyRef, legacy: boolean): Record<string, unknown> {
+  if (typeof ref === "string") return { module: ref };
+  if (!legacy || isPackageRef(ref)) return ref;
+  const { release: project, ...fields } = ref;
+  return { project, ...fields };
 }
 
 export async function manifestState(file: string, original?: string) {
@@ -24,54 +33,80 @@ export async function manifestState(file: string, original?: string) {
     if (Object.hasOwn(plugins, alias) && !Object.hasOwn(refs, alias)) {
       throw new Error(file + " plugins." + alias + "：已有同名模块");
     }
-    if (!sameReference(refs[alias], spec)) changes.set(alias, spec);
+    if (sameReference(refs[alias], spec)) changes.delete(alias);
+    else changes.set(alias, spec);
   }
 
   async function render() {
     if (!changes.size) return { next: original, definition: current };
     const yaml = parseDocument(raw);
-    if (!yaml.has("plugins")) yaml.set("plugins", yaml.createNode({}));
+    if (!yaml.has("plugins") && !yaml.has("$ref") && !yaml.has("$merge")) yaml.set("plugins", yaml.createNode({}));
     const table = yaml.get("plugins");
-    if (!isMap(table)) throw new Error(file + "：请直接编辑 plugins 的引用来源");
+    const target = file + " plugins" + (changes.size === 1 ? "." + changes.keys().next().value : "");
+    if (!isMap(table) || table.has("$ref") || table.has("$merge")) {
+      throw new Error(target + "：请直接编辑 plugins 的引用或合并来源");
+    }
     for (const [alias, spec] of changes) {
+      if (spec === undefined) {
+        table.delete(alias);
+        continue;
+      }
       const previous = table.get(alias, true);
       const binding = plugins[alias];
-      if (previous === undefined && Object.hasOwn(refs, alias)) {
-        throw new Error(file + " plugins." + alias + "：请直接编辑合并来源");
+      const ref = refs[alias];
+      const direct = isMap(previous) && !previous.has("$ref") && !previous.has("$merge");
+      if (typeof ref === "string" && object(binding) && (!direct || typeof spec !== "string")
+        && Object.keys(binding).some(key => key !== "module" && key !== "dev")) {
+        throw new Error(file + " plugins." + alias + "：无法保留绑定配置，请直接编辑声明来源");
       }
-      if (!spec) table.delete(alias);
-      else if (isMap(previous) && typeof spec !== "string" && !isPackageRef(spec) && (previous.has("release") || previous.has("project"))) {
-        const ref = refs[alias];
-        if (typeof ref === "string" || isPackageRef(ref)) throw new Error(file + " plugins." + alias + "：请直接编辑声明来源");
-        if (spec.source !== ref.source && spec.source) previous.set("source", spec.source);
-        if (spec.version !== ref.version && spec.version) previous.set("version", spec.version);
-      } else if (isScalar(previous) && typeof binding === "string" && typeof spec !== "string" && !isPackageRef(spec)
-        && spec.release === alias && !spec.source && spec.version) {
-        // 保留范围简写的引号和行内注释。
-        previous.value = spec.version;
-      } else {
-        // 标记可能由引用或合并提供；替换来源时从展开后的绑定保留交付选择。
-        const dev = object(binding) ? binding.dev : undefined;
-        const value = dev === undefined ? spec : typeof spec === "string" ? { module: spec, dev } : { ...spec, dev };
-        const node = yaml.createNode(value);
-        if (isScalar(previous)) {
-          node.commentBefore = previous.commentBefore;
-          node.comment = previous.comment;
-          if (isMap(node)) node.flow = true;
+      if (direct) {
+        const legacy = previous.has("project");
+        const before = referenceFields(ref, legacy);
+        const after = referenceFields(spec, legacy);
+        for (const key of Object.keys(before)) if (after[key] === undefined) previous.delete(key);
+        for (const [key, value] of Object.entries(after)) {
+          if (value !== undefined && value !== before[key]) previous.set(key, value);
         }
-        table.set(alias, node);
+        continue;
       }
+      if (isScalar(previous) && typeof binding === "string") {
+        const value = typeof spec === "string" ? spec
+          : !isPackageRef(spec) && spec.release === alias && !spec.source ? spec.version : undefined;
+        if (value !== undefined) {
+          previous.value = value;
+          continue;
+        }
+      }
+      // 标记可能由引用或合并提供；替换来源时从展开后的绑定保留交付选择。
+      const dev = object(binding) ? binding.dev : undefined;
+      const value = dev === undefined ? spec : typeof spec === "string" ? { module: spec, dev } : { ...spec, dev };
+      const node = yaml.createNode(value);
+      if (isScalar(previous) || isMap(previous)) {
+        node.commentBefore = previous.commentBefore;
+        node.comment = previous.comment;
+        if (isMap(node)) node.flow = true;
+      }
+      table.set(alias, node);
     }
     const next = yaml.toString({ lineWidth: 0 }).replaceAll("\n", raw.includes("\r\n") ? "\r\n" : "\n");
-    const updated = await definition(next);
+    let updated;
+    try {
+      updated = await definition(next);
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : "改写后清单无效";
+      throw new Error(target + "：请直接编辑声明来源；" + reason, { cause });
+    }
     for (const [alias, spec] of changes) {
-      if (spec ? !sameReference(spec, updated.refs[alias]) : Object.hasOwn(updated.plugins, alias)) {
+      const binding = plugins[alias];
+      const lostConfig = typeof spec === "string" && typeof refs[alias] === "string" && object(binding)
+        && !isDeepStrictEqual({ ...binding, module: spec }, updated.plugins[alias]);
+      if (lostConfig || !sameReference(spec, updated.refs[alias]) || spec === undefined && Object.hasOwn(updated.plugins, alias)) {
         throw new Error(file + " plugins." + alias + "：请直接编辑声明来源");
       }
     }
-    // 清单引用可能让一次更改波及其他别名，不能留下与它们的锁不一致的声明。
-    for (const alias of new Set([...Object.keys(refs), ...Object.keys(updated.refs)])) {
-      if (!changes.has(alias) && !sameReference(refs[alias], updated.refs[alias])) {
+    // 引用也可能只改变另一绑定的配置，单看选源结果无法发现。
+    for (const alias of new Set([...Object.keys(plugins), ...Object.keys(updated.plugins)])) {
+      if (!changes.has(alias) && !isDeepStrictEqual(plugins[alias], updated.plugins[alias])) {
         throw new Error(file + " plugins." + alias + "：改动影响其他依赖，请直接编辑声明来源");
       }
     }

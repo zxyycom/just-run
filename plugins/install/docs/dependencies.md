@@ -87,6 +87,22 @@ global-jr exec --in . --from notebook -- notes count "Quick start"
 接入 JR 工具后，用 `global-jr deps --in .` 查实际绑定。若别名为 `stamp`，用 `global-jr deps stamp --in .` 核对[目录和入口](../../manager/docs/query.md#读取查询结果)。包的实际版本看 `packageVersion`。
 全局接入时两次查询都去掉 `--in .`。
 
+### 清单里的哪些内容会改？
+
+依赖引用没变时，JR 不重写 `jr.yaml`。例如，使用方已声明 `studio` 的本地发行清单：
+
+```yaml
+plugins:
+  studio: {module: ./studio/jr.yaml, dev: true, extra: {images: 6}}
+```
+
+在使用方目录首次运行 `global-jr use ./studio/jr.yaml --in .` 时，`module` 可能改写为 `studio/jr.yaml`。
+`dev`、`extra` 和无关注释会保留。
+
+`extra` 是路径绑定上的使用方数据，不能照搬到[具名发行绑定](releases.md#在本地项目中按名称声明依赖)或 `package` 绑定。具名选版只调整需要变化的 `source`、`version`；包版本仍由 pnpm 管理。
+
+若改动会影响其他别名或无法保留配置，按报错中的 `plugins.<别名>` 检查引用和合并来源。要单独修改一个绑定，先把它直接写在 `plugins` 下，并解除其他声明对待改字段的引用，再重试。
+
 ## pnpm 与工作区
 
 在 PATH 中提供 **pnpm 11.9.0**。JR 不自动安装或切换管理器。
@@ -106,7 +122,9 @@ Windows 下直接找 `pnpm.exe` 或 PATH 目录里的 `node_modules/pnpm/bin/pnp
 
 先核对仍使用该别名的命令、请求和服务，再按使用方别名执行 `global-jr remove stamp --in .`。不同来源占用同一别名时，先查原绑定，再给新依赖换别名。
 
-移除目录引用不会删除作者源码。移除 `package` 绑定会交给 pnpm 移除直接依赖，多个别名共用一个包时须先处理这些引用。全局移除还会撤销该工具的受管链接；只撤销链接用 [`unlink`](commands.md#管理独立命令)。
+`remove` 删除目标别名的整条绑定，包括其附加配置。移除目录引用不会删除作者源码。
+移除 `package` 绑定会交给 pnpm 移除直接依赖，多个别名共用一个包时须先处理这些引用。
+全局移除还会撤销该工具的受管链接；只撤销链接用 [`unlink`](commands.md#管理独立命令)。
 
 **操作失败时**，JR 尝试撤回本次声明、锁和受管链接的改动；涉及 pnpm 时还会尝试从备份恢复目标和共享的模块。已下载的制品和包存储可能保留。
 

@@ -2,7 +2,7 @@
   "name": "@just-run/system-monitor",
   "version": "0.1.0",
   "type": "module",
-  "exports": { "./collect": "./collect.ts", "./actions": "./actions.ts" },
+  "exports": { "./collect": "./collect.ts", "./actions": "./actions.ts", "./live": "./live.ts" },
   "files": ["jr.yaml", "results.yaml", "snapshot.yaml", "series.yaml", "watch.yaml", "record.yaml", "*.ts", "README.md", "integration.md"],
   "scripts": { "test": "node --test tests/*.test.mjs" }
 }

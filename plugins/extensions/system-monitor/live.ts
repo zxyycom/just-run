@@ -55,11 +55,9 @@ export function monitorBinding({ gpu = true, gpuIntervalMs = 1000 }: Options = {
   if (!Number.isInteger(gpuIntervalMs) || gpuIntervalMs < 1000 || gpuIntervalMs > 60000) {
     throw new RangeError("gpuIntervalMs 需要 1000 至 60000 的整数");
   }
-  return {
-    create() {
-      const probes = openProbes({ gpu, gpuIntervalMs });
-      return { action: probes.snapshot, close: probes.close };
-    },
-    stop: (value: { close(): Promise<void> }) => value.close(),
-  };
+  function create() {
+    const probes = openProbes({ gpu, gpuIntervalMs });
+    return { action: probes.snapshot, close: probes.close };
+  }
+  return { create, stop: (instance: ReturnType<typeof create>) => instance.close() };
 }

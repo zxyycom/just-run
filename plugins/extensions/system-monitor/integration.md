@@ -30,7 +30,16 @@ run:
 
 ## 在同一 Node 环境共享探针
 
-嵌入 Node 应用需使用插件包或源码中的 `live.ts`。将它导出的 `monitorBinding()` 交给 JR 的 `createLifecycle`。各使用方分别取得同一绑定，把 `lease.value.action` 绑定为只读动作。
+源码链接和插件包使用同一导入路径。只需共享探针时，在 `target: pack` 的构建请求中指定 `entries: {modules: ["./live"]}`，包根不含 `jr.yaml`。
+
+将 `monitorBinding()` 交给 `createLifecycle`，各使用方分别取得同一绑定，把 `lease.value.action` 绑定为只读动作：
+
+```ts
+import { createLifecycle } from "@just-run/runtime/lifecycle";
+import { monitorBinding } from "@just-run/system-monitor/live";
+
+const app = createLifecycle({ machine: monitorBinding() });
+```
 
 读取时复用 GPU 进程；CPU 首次读取建立基线，间隔达到 200 ms 后按需更新。各使用方独立释放租约。
 

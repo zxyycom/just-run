@@ -109,7 +109,10 @@ run:
 
 另备 Bun，在仓库的插件源码目录运行 `global-jr install --in . --frozen-lockfile`，再用 `global-jr pack ../object-store.tgz` 生成新包。
 
-仅联调源码时可把 `store` 的值换成插件清单的相对路径；`example.txt`、`access.mjs` 和 `defaults.mjs` 只在构建或打包时生成。
+完整插件包同时提供 JR 命令、动作和两个 Node 入口。单选包不含根 `jr.yaml`，仍会生成两个客户端文件。
+只公开全参数客户端时，在 `target: pack` 的构建请求中指定 `entries: {modules: ["./access.mjs"]}`；只公开默认客户端则改选 `./defaults.mjs`。
+
+联调源码时可把 `store` 的值换成插件清单的相对路径；`example.txt`、`access.mjs` 和 `defaults.mjs` 只在构建或打包时生成。
 
 ## 默认 Node 入口
 

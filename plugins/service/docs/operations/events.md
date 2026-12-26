@@ -73,7 +73,7 @@ global-jr service manage inspect
 
 部署方在清单中定义规则，在服务配置中授权，无需动态接入。升级已有授权见[迁移服务清单路径](recovery.md#迁移服务清单路径)。
 
-在独立工作目录准备[本机计数示例](../requests/batches.md#本机示例)的计数模块和配置。另建 `monitor/jr.yaml`，保留随版和已接入的监测项目原件。以下规则 `low` 监测 `account`，触发时调用 `$count`：
+在独立工作目录准备[本机计数示例](../../examples/count.md)的计数模块和配置。另建 `monitor/jr.yaml`，保留随版和已接入的监测项目原件。以下规则 `low` 监测 `account`，触发时调用 `$count`：
 
 ```yaml
 exports:

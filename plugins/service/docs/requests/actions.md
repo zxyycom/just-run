@@ -4,7 +4,7 @@
 
 ## 试跑计数请求
 
-按[本机示例](batches.md#本机示例)启动计数服务，核对进程身份后保持终端一运行。以下在终端二操作，起点是含 `.local/service.yaml` 的工作目录。
+按[本机示例](../../examples/count.md)启动计数服务，核对进程身份后保持终端一运行。以下在终端二操作，起点是含 `.local/service.yaml` 的工作目录。
 
 从完整发行版复制 `plugins/just-run/service/` 到工作目录，保留原布局，目录内应有 `jr.yaml` 和 `actions.mjs`。新建 `app/jr.yaml`：
 
@@ -31,7 +31,7 @@ run:
 
 留在 `app/`，将下表“查询原单”一行的完整请求保存为 `query.yaml`，执行 `global-jr run query.yaml`。核对提交号和结果与上次一致。
 
-本地预览只检查外层调用。要改试[有前置关系的批次](batches.md#一次提交有前置关系的任务)，把 `request` 换成 `relations.yaml` 的完整内容并使用新号。改用 `batch submit` 时只交内层请求文件。
+本地预览只检查外层调用。要改试[有前置关系的批次](../../examples/count.md#一次提交有前置关系的任务)，把 `request` 换成 `relations.yaml` 的完整内容并使用新号。改用 `batch submit` 时只交内层请求文件。
 
 ## 客户端动作的输入和回执
 
@@ -49,4 +49,4 @@ run:
 
 连接、授权或协议错误会使动作失败；查到失败项仍是一次成功查询。提交中断时用 `query` [查原号并逐项处理](batches.md#根据回执继续)。
 
-试完从 `app/` 返回工作目录，按[本机示例](batches.md#本机示例)核对身份并关停自己的计数服务。跨项目续查和切换回调见[离线排序示例](../../../../examples/README.md#两个项目共用一次提交)。
+试完从 `app/` 返回工作目录，按[本机示例](../../examples/count.md)核对身份并关停自己的计数服务。跨项目续查和切换回调见[离线排序示例](../../../../examples/service/README.md)。

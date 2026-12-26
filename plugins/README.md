@@ -1,21 +1,20 @@
 # 按用途查找工具
 
-[编写命令和请求](#编写命令和请求) · [在本地执行](#在本地执行) · [连接和管理服务](#连接和管理服务) · [接入和配置工具](#接入和配置工具) · [构建和交付](#构建和交付) · [组合随版工具动作](#组合随版工具动作)
+已有工具时，用 [`jr --help` 看当前命令](launcher/README.md#确认用的是哪一份-jr)。想知道项目接入了什么、向外公开了什么，用 [`deps` 查依赖、`show` 查入口](manager/docs/query.md)。
 
-[可选项目](#可选项目)：[审阅和测量](#审阅和测量) · [连接外部工具](#连接外部工具) · [媒体工具](#媒体工具)
+- **使用已有工具**：[接入和配置工具](#接入和配置工具) · [组合随版工具动作](#组合随版工具动作) · [可选项目](#可选项目)
+- **编写、运行和分发**：[编写命令和请求](#编写命令和请求) · [在本地执行](#在本地执行) · [连接和管理服务](#连接和管理服务) · [构建和交付](#构建和交付)
 
-已接入工具？用 `jr --help` 看当前命令。在项目根目录用 `global-jr deps --in .` 查直接依赖，`global-jr show --in .` 查本项目的公开入口。省略 `--in .` 则[查全局环境](manager/docs/query.md#选择查询范围)。
-
-清单语法和默认全局命令无需另装插件。在程序里单独复用某一步时，从相应插件的 README 选入口、准备依赖。安装版中标有“联网”的链接指向同版源码，离线使用时可直接看表中的“用 JR”一栏。
+清单语法和默认全局命令无需另装插件。在程序里单独复用某一步，按对应插件的 README 准备依赖。安装版中标有“联网”的链接指向同版源码，离线使用看“用 JR”一栏。
 
 ## 编写命令和请求
 
 | 想做什么 | 用 JR | 单独复用 |
 | --- | --- | --- |
-| 给函数加命令 | 在 `exports.cli` [写签名和选项](cli/README.md#签名与选项) | [CLI](cli/README.md) 按命令树解析参数，直接调用函数 |
+| 给函数加命令 | [写签名和选项](cli/README.md#签名与选项) · [生成帮助和示例](cli/README.md#给命令写帮助和示例) | [CLI](cli/README.md) 按命令树解析参数，直接调用函数 |
 | 让请求能调用函数 | [绑定动作](actions/docs/binding.md#模块与声明)，在组合中用 [`$input`](actions/docs/binding.md#项目入口) 取调用方输入 | [Actions](actions/README.md) 读取本地动作声明或调用 JS/TS 模块 |
 | 复用外部程序的 JSON 输出 | 用 [`native` 绑定本地程序](actions/docs/binding.md#原生命令) | [Native Process](native-process/README.md) 把程序绑定为动作 |
-| 组合多次调用 | 写 [YAML 或 JSON 请求](dsl/docs/requests.md)，用 [`$/defs/…`](../docs/composition/manifest.md#复用声明) 复用声明，按需[引用与合并](dsl/docs/requests.md#引用与合并) | [DSL](dsl/README.md) 解析文本，展开清单和请求 |
+| 组合多次调用 | 写 [YAML 或 JSON 请求](dsl/docs/requests.md)，按需[复用清单声明](../docs/composition/manifest.md#复用声明)或[合并请求片段](dsl/docs/requests.md#引用与合并) | [DSL](dsl/README.md) 解析文本，展开清单和请求 |
 | 区分业务数据和嵌套调用 | 声明[调用槽位](actions/docs/binding.md#嵌套调用与复用)或[回调](actions/docs/binding.md#回调参数) | [Contracts](contracts/README.md) 按槽位找出嵌套调用 |
 | 校验输入和结果 | [声明动作契约](actions/docs/contracts.md)，也可从 [TypeScript 声明生成](actions/docs/contracts.md#从声明生成帮助和校验规则) | [Schema](schema/README.md) 校验值或预检含槽位的任务 |
 
@@ -31,23 +30,23 @@
 
 ## 连接和管理服务
 
-- **提交后凭回执继续**：用 [Service](service/README.md) 的 `global-jr batch` [提交和查询](service/docs/requests/batches.md)，跨批次用 `global-jr execution` [按执行号控制](service/docs/requests/executions.md)。
-- **从 Node 连接**：要按地址提交、读整批回执，用[独立地址客户端](service/remote/README.md)。要按实例名连接或用 `call` 等待业务结果，见 [Runtime 连接服务](runtime/README.md#连接服务)。
-- **从其他语言连接本机服务**：用 [Python 包](client-python/README.md) 或 [Rust 包](client-rust/README.md)，按[客户端指南](service/docs/clients/python-rust.md)准备连接、跨进程查结果。
-- **按事件或时间触发**：用 [Events](events/README.md) 投递事件，用 [Time](time/README.md) 计算下次巡检时刻。何时提交请求由[服务端规则](service/docs/operations/events.md)决定。仅在进程内使用时见[本地事件和计时](runtime/README.md#本地事件和计时)。
-- **托管动作和规则**：[配置实例](service/docs/operations/instances.md)后，用 `global-jr service manage preview-attach` [预览接入](service/docs/operations/attachments.md#接入监测项目试跑余额提醒)，由管理员确认修订。运维见[管理服务](service/docs/operations/management.md)。
+- **从终端提交**：用 [`global-jr batch` 提交和查询批次](service/docs/requests/batches.md)，用 [`global-jr execution` 按执行号控制](service/docs/requests/executions.md)。
+- **从 Node 连接**：按实例名连接或等待业务结果用 [Runtime](runtime/README.md#连接服务)。从源码按地址提交并读取整批回执用[独立地址客户端](service/remote/README.md)。
+- **跨进程查结果**：用 [Python 包](client-python/README.md) 或 [Rust 包](client-rust/README.md)，按[客户端指南](service/docs/clients/python-rust.md)连接本机服务。
+- **按事件或时间触发**：用 [Events](events/README.md) 投递事件，用 [Time](time/README.md) 计算时刻。按使用场景选[服务端规则](service/docs/operations/events.md)或[进程内事件和计时](runtime/README.md#本地事件和计时)。
+- **托管动作和规则**：从 [Service](service/README.md) 进入[实例配置](service/docs/operations/instances.md)和[接入预览](service/docs/operations/attachments.md)，由管理员确认修订并[管理服务](service/docs/operations/management.md)。
 
 ## 接入和配置工具
 
 | 想做什么 | 用 JR | 单独复用 |
 | --- | --- | --- |
 | 选择项目或全局命令 | [准备两个命令](../docs/composition/tools.md#运行-jr)，[选择操作范围](../docs/composition/tools.md#选择操作范围) | [Launcher](launcher/README.md) 选择命令环境 |
-| 已知依赖别名，想用原命令或动作 | 用 [`show --from` 查原名](manager/docs/query.md#区分提供方和使用方)，[按别名执行](manager/docs/query.md#调用直接依赖的命令)或调用 `$别名.动作名` | [Manager](manager/README.md) 查询和分派命令；只需定位依赖清单用 [Sources](sources/README.md) |
-| 已知清单路径，想查公开内容 | [查公开入口](../docs/composition/exports.md#查公开入口)，或用 [`inspect` 看展开后的清单](manager/docs/query.md#读取展开后的清单) | [Declarations](declarations/README.md) 查入口、文档和引用 |
+| 已知依赖别名 | 用 [`show --from` 查原名](manager/docs/query.md#区分提供方和使用方)，再[运行命令](manager/docs/query.md#调用直接依赖的命令)或[调用动作](manager/docs/query.md#查找并调用原动作) | [Manager](manager/README.md) 查询和分派命令；只定位依赖清单用 [Sources](sources/README.md) |
+| 已知清单路径 | [查公开入口](../docs/composition/exports.md#查公开入口) · [用 `inspect` 看展开后的清单](manager/docs/query.md#读取展开后的清单) | [Declarations](declarations/README.md) 查入口、文档和引用 |
 | 恢复依赖或新增工具 | [按锁恢复](install/docs/dependencies.md#恢复已有依赖) · [接入工具](../docs/composition/tools.md#接入工具) · [部署短命令](install/docs/commands.md#管理独立命令) | [Install](install/README.md) 管理项目依赖与命令链接；只管理 Node 包用 [pnpm](pnpm/README.md) |
 | 给插件设默认值 | 用 [`global-jr settings list --in .`](settings/README.md#找到插件和可填字段) 找插件，再[生成模板](settings/README.md#从模板开始)或[共用一个值](settings/README.md#共用一个值) | [Settings](settings/README.md) 按声明[读取分层设置](settings/docs/development.md#从-node-调用) |
 
-只有独立命令树 `.mjs` 时，[按原导出名查询制品](manager/docs/query.md#查询交付的命令和来源)。要让下游项目也能使用依赖的命令时，再用 [`别名#cli/命令` 挂载命令树](../docs/composition/commands.md#组合已有命令)。
+只有独立命令树 `.mjs` 时，[按原导出名查询制品](manager/docs/query.md#查询交付的命令和来源)。要向下游提供依赖的命令树，用源码或插件包[挂载命令](../docs/composition/commands.md#组合已有命令)。
 
 ## 构建和交付
 
@@ -59,52 +58,43 @@
 
 ## 组合随版工具动作
 
-要在请求里取得工具的返回值，先绑定**完整安装目录**里的动作清单。用 [`global-jr check`](launcher/README.md#检查运行环境) 核对 `entry`，用安装版 `readme` 所在目录替换 `/安装根`。只有单文件时，先取得[完整发行版](../README.md#第一次运行)。
+在请求里取得工具的返回值，先绑定**完整安装目录**里的动作清单。只有单文件时，先取得[完整发行版](../README.md#第一次运行)。用 [`global-jr check`](launcher/README.md#检查运行环境) 核对 `entry`，用安装版 `readme` 所在目录替换 `/安装根`。
 
-在使用方的 `jr.yaml` 中按需加入以下绑定。已有 `plugins` 时把别名写在该映射下：
+例如，给管理动作取别名 `manage`。在使用方的 `jr.yaml` 中加入以下绑定；已有 `plugins` 时只加别名这一行：
 
 ```yaml
 plugins:
-  builder: /安装根/plugins/build/jr.yaml
   manage: /安装根/plugins/just-run/project/jr.yaml
 ```
 
-在使用方根目录按别名[核对来源](manager/docs/query.md#读取查询结果)。例如，绑定了 `builder` 时：
+在使用方根目录运行 `global-jr deps manage --in .`，核对 `directory` 指向安装根下的 `plugins/just-run/project`。
+接着可[查询依赖](manager/README.md#在请求中查询依赖)。获准写入时，先[指定目标](manager/README.md#指定写入目标)，再[组合接入和查询](../docs/composition/tools.md#在请求中组合管理动作)。
 
-```sh
-global-jr deps builder --in .
-global-jr show build --from builder --kind action --in .
-```
+绑定其他随版动作时，把下表路径接到安装根下。`plugins/build/jr.yaml` 在安装版提供 `jr-builder`，在源码中则是 [`jr-build`](distribution/README.md#仅限源码开发)。
 
-第一条的 `directory` 应指向安装根下的 `plugins/build`，`entries` 列出动作。第二条应显示 `name: builder.build`、`provider: jr-builder`。
-源码中的 `plugins/build` 提供的是 [`jr-build`](distribution/README.md#仅限源码开发)，不能照搬安装路径。
-
-- 用 `builder` [生成制品](build/docs/artifacts.md#在请求中选择构建目标)或对受信源码[查询模块导入](build/docs/imports.md)。
-- 用 `manage` [接入并查询依赖](../docs/composition/tools.md#在请求中组合管理动作)。[写入依赖](manager/README.md#指定写入目标)必须指定 `in` 或 `global: true`。运行依赖的命令用 `global-jr exec`，随版清单没有 `exec` 动作。
-
-其他随版动作也按上例绑定，把下表的路径接到安装根下：
-
-| 要在请求中做什么 | 相对安装根的清单路径 | 公开动作 |
+| 要在请求中做什么 | 相对安装根的清单路径 | 调用示例与约束 |
 | --- | --- | --- |
+| 构建和交付工具 | `plugins/build/jr.yaml` | [绑定为 `builder` 并核对版本](distribution/README.md#核对动作来源和项目版本) · [生成制品](build/docs/artifacts.md#在请求中选择构建目标) · [查受信源码的模块导入](build/docs/imports.md) |
 | 查项目、入口、说明和声明引用 | `plugins/declarations/jr.yaml` | [`describe`、`entry`、`documentation`、`references`](declarations/README.md) |
 | 将原始参数解析成对象 | `plugins/cli/jr.yaml` | 绑定为 `cli` 后用 [`$cli.command`](cli/docs/inputs.md#在组合请求中解析参数) |
-| 提交和查询托管请求 | `plugins/just-run/service/jr.yaml` | [`request`、`query`](service/docs/requests/actions.md) · [跨项目续查示例](../examples/README.md#两个项目共用一次提交) |
+| 提交、查询或控制托管工作 | `plugins/just-run/service/jr.yaml` | [`request`、`query`](service/docs/requests/actions.md) · [按执行号控制](service/docs/requests/executions.md#程序入口) · [跨项目续查](../examples/service/README.md) |
 | 定位本机语言包 | `clients/python/jr.yaml` 或 `clients/rust/jr.yaml` | 以 `{}` 调用 [`locate`](service/docs/clients/python-rust.md) |
 | 上报观测值或事件 | `plugins/events/jr.yaml` | [`observe`、`emit`](events/README.md#向已有服务上报) |
 | 计算下次巡检时刻 | `plugins/time/jr.yaml` | [`after`](time/README.md#在请求中试算) |
 
 ## 可选项目
 
-以下项目单独交付。按各自说明准备环境；有 JR 入口时可[接入项目](../docs/composition/tools.md#接入工具)。已接入时，在项目根目录运行 `global-jr deps <别名> --in .`，全局接入则去掉 `--in .`。
-若 `documentation.status` 为 `available`，打开 [`documentation.entry`](manager/docs/query.md#读取查询结果) 指向的本版说明。
+以下项目单独交付，按各自说明准备环境。有 JR 入口时可[接入项目](../docs/composition/tools.md#接入工具)。已接入时，用 [`deps` 定位本机说明](manager/docs/query.md#读取查询结果)。
+
+[审阅和测量](#审阅和测量) · [连接外部工具](#连接外部工具) · [媒体工具](#媒体工具)
 
 ### 审阅和测量
 
 - **查文档是否可达**：[文档审阅](extensions/document-review/README.md)的 `review` 从指定入口检查页面、长行和长段落。
 - **排查交付依赖**：[项目审阅](extensions/project-review/README.md)的 `review` 提示目录外依赖、未声明的包和待核实项。
 - **在临时工作区测回调耗时**：[开发探针](extensions/development-probes/README.md)提供 `workspace` 和 `measure`。
-- **记录本机统计**：[Metrics](extensions/metrics/README.md) 为 Node 提供 SQLite 短连接，作为库导入，不是 JR 动作。
-- **监测 CPU、内存和 GPU**：[System Monitor](extensions/system-monitor/README.md) 提供 `systemSnapshot`、`systemSeries`、`systemWatch` 和 `systemRecord`。
+- **记录本机统计**：在 Node 应用中导入 [Metrics](extensions/metrics/README.md)，用 SQLite 短连接读写统计。
+- **监测 CPU、内存和 NVIDIA GPU**：用 [System Monitor](extensions/system-monitor/README.md) 查快照、取样或持续记录。
 
 ### 连接外部工具
 

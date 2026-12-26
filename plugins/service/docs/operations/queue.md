@@ -95,7 +95,7 @@
 ## 试跑改序和等待
 
 本例把 B 移到 A 前面，但只让 A 的 `second` 等 B 结算。为了在计数结束前看到队列，示例会临时暂停整个 CPU 池。
-只在自己启动的空白[本机计数服务](../requests/batches.md#本机示例)上试跑，准备好 `examples/batch.yaml`，确认 A、B 未用过并[核对管理能力](management.md#检查目标服务)。将 `{"name":"cpu"}` 保存为 `cpu.json`。
+只在自己启动的空白[本机计数服务](../../examples/count.md)上试跑，准备好 `examples/batch.yaml`，确认 A、B 未用过并[核对管理能力](management.md#检查目标服务)。将 `{"name":"cpu"}` 保存为 `cpu.json`。
 
 ```powershell
 global-jr service manage --config .local/service.yaml pause-limit --file cpu.json
@@ -137,4 +137,4 @@ global-jr batch wait --config .local/service.yaml A
 
 两批都应完成。若 `wait` 先返回了暂停，稍后按原号再查。确认 B 的 `activation.pause.status` 为 `released`，A 的 `second` 不再带 B，结果为 6。
 
-若要继续试其他操作，保持服务运行。全部试完后按[本机示例](../requests/batches.md#本机示例)核对进程身份并关停自己的服务。
+若要继续试其他操作，保持服务运行。全部试完后按[本机示例](../../examples/count.md)核对进程身份并关停自己的服务。

@@ -88,7 +88,7 @@ exports:
 
 现在可以在 `editor/` 运行 `jr length count "  Notes  "`，仍输出 `5`。编辑器把[整棵命令树](docs/composition/commands.md#组合已有命令)公开为 `length`，没有公开计数动作。
 
-接下来试试[从书目工具调用编辑器](examples/README.md#把新写的一步留给别人)或[批量统计标题](examples/README.md#批量统计标题)。
+接下来试试[从书目工具调用编辑器](examples/command-tree/README.md#把新写的一步留给别人)或[批量统计标题](examples/command-tree/README.md#批量统计标题)。
 
 ## 使用已有工具
 
@@ -115,7 +115,7 @@ exports:
 
 ## 在后台运行
 
-已有服务时，先[核对连接](plugins/service/docs/requests/batches.md#准备与连接)，再[提交任务并按回执查结果](plugins/service/docs/requests/batches.md#提交新批次)。想在本机试跑，按[计数示例](plugins/service/docs/requests/batches.md#本机示例)启动临时服务。跨批次暂停、停止或重跑，见[按执行查询和控制](plugins/service/docs/requests/executions.md)。
+已有服务时，先[核对连接](plugins/service/docs/requests/batches.md#准备与连接)，再[提交任务并按回执查结果](plugins/service/docs/requests/batches.md#提交新批次)。想在本机试跑，按[计数示例](plugins/service/examples/count.md)启动临时服务。跨批次暂停、停止或重跑，见[按执行查询和控制](plugins/service/docs/requests/executions.md)。
 
 自己部署时，先[启动实例](plugins/service/docs/operations/instances.md#第一次启动)，再[接入项目](plugins/service/docs/operations/attachments.md)。按需设置[事件触发](plugins/service/docs/operations/events.md)、[共享额度](plugins/service/docs/operations/limits.md)和[队列顺序](plugins/service/docs/operations/queue.md)。运维见[检查服务](plugins/service/docs/operations/management.md)和[备份与恢复](plugins/service/docs/operations/recovery.md)。
 

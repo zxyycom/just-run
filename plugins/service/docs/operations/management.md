@@ -4,7 +4,7 @@
 
 ## 检查目标服务
 
-先核对[目标和凭据](../requests/batches.md#准备与连接)。例如，检查[本机计数服务](../requests/batches.md#本机示例)时，先确认 `instance` 符合预期且 `admin: true`，再查状态。`--connect-only` 只连接已启动的服务。
+先核对[目标和凭据](../requests/batches.md#准备与连接)。例如，检查[本机计数服务](../../examples/count.md)时，先确认 `instance` 符合预期且 `admin: true`，再查状态。`--connect-only` 只连接已启动的服务。
 
 ```powershell
 global-jr service health --config .local/service.yaml --connect-only
@@ -41,7 +41,7 @@ global-jr service manage --config .local/service.yaml inspect --connect-only
 
 ### 在服务配置中选动作
 
-**项目声明依赖，服务选择开放哪些动作**。例如[排序示例](../../../../examples/README.md#两个项目共用一次提交)的[使用方](../../../../examples/service/jr.yaml)给排序项目取名 `rank`。[服务配置](../../../../examples/service/service.yaml)把它的公开动作绑定为 `$choose`：
+**项目声明依赖，服务选择开放哪些动作**。例如[排序示例](../../../../examples/service/README.md)的[使用方](../../../../examples/service/jr.yaml)给排序项目取名 `rank`。[服务配置](../../../../examples/service/service.yaml)把它的公开动作绑定为 `$choose`：
 
 ```yaml
 init:
@@ -58,7 +58,7 @@ init:
 | [源码目录](../../../../docs/composition/exports.md#从另一份清单调用动作) | 使用方引用提供方清单。联调可以同版重载，无需发布 |
 | [已安装的直接包](../../../../docs/composition/exports.md#包依赖与默认动作) | 使用方声明 `{package: 包名}`，按 pnpm 实际安装结果加载。服务绑定不填 `version` |
 | [JR 发行项目](../../../install/docs/releases.md#安装与选版) | 首次初始化默认按使用方 `jr.lock` 选版。运行中用 `catalog` 注册时写明已安装的精确 `version` |
-| [直接模块](../requests/batches.md#本机示例) | 不经过项目别名。用 `catalog` 注册时须给模块指定 `version`，修改入口或绑定描述要换版本 |
+| [直接模块](../../examples/count.md) | 不经过项目别名。用 `catalog` 注册时须给模块指定 `version`，修改入口或绑定描述要换版本 |
 
 托管源码或直接包时，使用项目内的 JS/TS 模块或 YAML 组合。导入路径用字面量，运行时读取的交付文件列入 [`resources` 路径数组](../../../build/docs/resources.md#随项目交付资源)，例如[采集程序](../../../../examples/service/rank/jr.yaml)。映射或生成的资源先在作者端打包。
 
@@ -88,7 +88,7 @@ global-jr service manage --config service.yaml inspect
 
 ### 试跑同版重载
 
-按[排序示例](../../../../examples/README.md#两个项目共用一次提交)从完整发行版复制两个目录到受信的单用户环境。进入新副本的 `examples/service/`，选空闲回环端口。启动前保留 `service.yaml` 的全部 `init.plugins`，另加顶层候选：
+按[排序示例](../../../../examples/service/README.md)从完整发行版复制两个目录到受信的单用户环境。进入新副本的 `examples/service/`，选空闲回环端口。启动前保留 `service.yaml` 的全部 `init.plugins`，另加顶层候选：
 
 ```yaml
 catalog:

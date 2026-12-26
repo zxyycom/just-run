@@ -4,7 +4,7 @@
 
 ## 限制本批用量
 
-1. 执行环境定义共享池。本地在 `jr.yaml` 或[本地配置](../../local/README.md#直接绑定模块)中写 `limits`，托管时由服务[首次启动](../../service/docs/requests/batches.md#本机示例)的 `init.limits` 建立。
+1. 执行环境定义共享池。本地在 `jr.yaml` 或[本地配置](../../local/README.md#直接绑定模块)中写 `limits`，托管时由服务[首次启动](../../service/examples/count.md)的 `init.limits` 建立。
 2. 动作用 [`uses`](../../actions/docs/contracts.md#动作字段) 按池名声明初始用量，份额为正安全整数。
 3. 要给一批任务另设上限，在请求的 `schedule.limits` 中按共享池名填写非负安全整数。请求不能增加共享容量。
 
@@ -69,7 +69,7 @@ global-jr preview --config examples/managed.yaml relations.yaml
 - `cleanup` 要求 `prepare` 成功，并等 `first` 和 `second` 都结束。
 - `next` 要求两项工作和清理都成功。若只写 `dependsOn: [cleanup]`，即使某项工作失败，清理成功后也能继续。
 
-预览使用本地动作声明。执行这份计划时要[整批提交给服务](../../service/docs/requests/batches.md#一次提交有前置关系的任务)，本地 `run` 不执行带 `relations` 的请求。
+预览使用本地动作声明。执行这份计划时要[整批提交给服务](../../service/examples/count.md#一次提交有前置关系的任务)，本地 `run` 不执行带 `relations` 的请求。
 
 ## 组合资源
 

@@ -7,8 +7,10 @@
 jr-client = { path = "../client-rust" }
 ```
 
-用 `use jr_client::Client;` 连接已运行的本机 JR 服务。完整 JR 在 `clients/rust/` 提供这个包，按实际位置调整 `path`。
-准备服务地址、实例身份和令牌时，参见 JR 源码的 `plugins/service/docs/clients/python-rust.md` 或完整发行版的 `plugins/just-run/service/docs/clients/python-rust.md`。
+按实际位置调整 `path`，用 `use jr_client::Client;` 导入客户端。连接已运行的本机 JR 服务前，准备服务地址、实例身份和令牌：
+
+- 完整 JR：包在 `clients/rust/`，说明在 `plugins/just-run/service/docs/clients/python-rust.md`。
+- JR 源码：见 `plugins/service/docs/clients/python-rust.md`。
 
 ## 在 JR 项目中定位
 

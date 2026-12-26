@@ -3,7 +3,10 @@
 在 Python 3.11+ 的虚拟环境中，从本目录执行 `python -m pip install .`，再用 `from jr_client import Client` 导入。
 构建依赖见 [pyproject.toml](pyproject.toml)。调用时只需 Python 标准库和已运行的本机 JR 服务。
 
-完整 JR 在 `clients/python/` 提供这个包。准备服务地址、实例身份和令牌时，参见 JR 源码的 `plugins/service/docs/clients/python-rust.md` 或完整发行版的 `plugins/just-run/service/docs/clients/python-rust.md`。
+连接前准备服务地址、实例身份和令牌。按手头的版本查阅服务说明：
+
+- 完整 JR：包在 `clients/python/`，说明在 `plugins/just-run/service/docs/clients/python-rust.md`。
+- JR 源码：见 `plugins/service/docs/clients/python-rust.md`。
 
 ## 在 JR 项目中定位
 

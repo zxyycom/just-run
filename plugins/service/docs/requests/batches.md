@@ -1,8 +1,10 @@
 # 托管一批请求
 
-用 `global-jr batch` 提交和查询。服务保存整批请求后返回回执，客户端退出不取消工作。**提交中断先连回原服务[查原号](#根据回执继续)**。
+用 `global-jr batch` 把整批请求交给服务。服务保存后返回回执，客户端退出不取消工作。**提交中断先连回原服务[查原号](#根据回执继续)，勿换号重投。**
 
-没有服务时先试[本机计数示例](#本机示例)。从项目提交可[调用客户端动作](actions.md)或[将原命令绑定到实例](../../../../docs/composition/invocation.md#将原命令绑定到实例)。
+- **已有服务**：[确认连接](#准备与连接)，选择[普通提交](#提交新批次)或[等管理员放行](#待激活)。
+- **想在本机试跑**：在受信单用户环境[启动计数服务、提交两项并核对结果](../../examples/count.md)。
+- **从项目调用**：用[客户端动作](actions.md)取得回执，或[将原命令绑定到实例](../../../../docs/composition/invocation.md#将原命令绑定到实例)。
 
 ## 准备与连接
 
@@ -22,42 +24,47 @@ global-jr service health --connect 127.0.0.1:7310 --token-env JR_USER
 
 核对 `instance` 是部署方确认的进程身份，重启后重新核对。`admin: false` 不区分普通用户和受限上报方。
 
-后续命令都带上相同的目标和凭据选项。[客户端动作](actions.md#客户端动作的输入和回执)另有默认地址。
+后续命令沿用同一目标和凭据。以下示例用 `--config .local/service.yaml`，请替换成已核对的连接选项。[客户端动作](actions.md#客户端动作的输入和回执)另有默认地址。
 
 ## 提交新批次
 
+普通提交可立即派发。需要核准后才执行时用[待激活提交](#待激活)。若需核对接管身份 `submissionId`，上传附件或提交前请管理员[确认服务能力](../operations/management.md#检查目标服务)。
+
 提交前选定并保存唯一的 `id`，省略 `--id` 时由命令生成。用 1 至 128 位英文字母、数字、`-`、`_` 或非首位的点。`trigger-` 加 64 位小写十六进制数留给自动触发。
 
-普通提交可立即派发。需要核准后才执行时用[待激活提交](#待激活)。若需核对接管身份 `submissionId`，上传附件或提交前请管理员[确认服务能力](../operations/management.md#检查目标服务)。
+假设已核对的服务开放了接收字符串的计数动作 `count`，提交号 `hello-1` 未用过：
+
+```powershell
+global-jr batch submit --config .local/service.yaml --id hello-1 count hello
+global-jr batch wait --config .local/service.yaml hello-1
+```
+
+保存 `submit` 返回的回执，核对 `id` 为 `hello-1`。`wait` 等待原单；本例完成后 `items[0].status` 为 `done`、`items[0].result` 为数字 `5`。
+
+中断时用 `global-jr batch status --config .local/service.yaml hello-1` [查原号](#根据回执继续)。
 
 记录保留期间，按原号、原内容和原方式重放，返回当前回执。**已激活的批次仍按待激活方式重放**，不会重新挂起。换内容或换方式报 409。内容按服务实际收到的请求判断，忽略对象键顺序，保留数组顺序。
 
-假设本机 `default` 已开放计数动作 `count`，提交号 `hello-1` 未用过。换服务时替换每行的 `--instance default`，按实际开放的动作调整输入。
+### 指定输入和连接
 
-```powershell
-global-jr batch submit --instance default --id hello-1 count hello
-global-jr batch status --instance default hello-1
-global-jr batch wait --instance default hello-1
-```
+`batch submit` 接受[请求文件、标准输入或动作名加字符串](../../../inputs/docs/request-files.md#路径与标准输入)。用 `--inputs` 补传本机文件前须[核准读取范围](files.md#授权本机附件)。
 
-保存 `submit` 返回的 `id: "hello-1"` 和回执。`status` 查一次，`wait` 等原单。核对 `items[0].status` 为 `done`、`items[0].result` 为数字 `5`；否则[按回执处理](#根据回执继续)。
-
-`batch submit` 接受[请求文件、标准输入或动作名加字符串](../../../inputs/docs/request-files.md#路径与标准输入)。补传本机文件前须[核准读取范围](files.md#授权本机附件)。与 `global-jr run` 不同，它在动作名后仍解析选项。要给[本机示例](#本机示例)的 `count` 传字面量 `--help`：
+与 `global-jr run` 不同，`batch submit` 在动作名后仍解析选项。传字面量 `--help` 时用 `--` 分隔。以下用新提交号 `trial-help`，完成后查到的计数应为 `6`：
 
 ```powershell
 global-jr batch submit --config .local/service.yaml --id trial-help count '--' --help
 ```
 
-请求顶层的 `scheduler` 只供 `batch submit` 选连接，不是[调度条件 `schedule`](../../../dsl/docs/requests.md#调度)。以下写法二选一：
+请求顶层的 `scheduler` 只供 `batch submit` 选连接，调度条件另写在 [`schedule`](../../../dsl/docs/requests.md#调度)。指定 `scheduler` 时二选一：
 
 - `scheduler.config` 相对请求文件解析，须显式传入指向同一文件的 `--config`。
-- `scheduler.connect` 指定地址，与 `--config`、`--instance` 互斥。显式 `--connect` 须与它同源；携带 `--inputs` 或 `--token-env` 时必须显式指定。
+- `scheduler.connect` 指定地址，与 `--config`、`--instance` 互斥。显式 `--connect` 须与它同源；携带 `--inputs` 或 `--token-env` 时必须显式指定 `--connect`。
 
 ### 待激活
 
 上传附件或提交前，请管理员[确认目标服务支持待激活](../operations/management.md#检查目标服务)。无法确认时停止。**普通提交后再暂停可能已经太迟**。
 
-`--held` 是提交选项，请求正文和[附件授权](files.md#授权本机附件)与普通提交相同。沿用[本机计数服务](#本机示例)，选未用过的提交号 `B`：
+`--held` 是提交选项，请求正文和[附件授权](files.md#授权本机附件)与普通提交相同。沿用上面的计数动作，选未用过的提交号 `B`：
 
 ```powershell
 global-jr batch submit --config .local/service.yaml --held --id B count hello
@@ -75,11 +82,17 @@ global-jr batch status --config .local/service.yaml B
 | --- | --- | --- |
 | HTTP | `PUT /jobs/{id}/held` | `GET /jobs/{id}` |
 | [源码客户端](../../client.ts) | `client.submitHeld(id, request, inputBase?, resolvers?, signal?)` | `client.query(id)` |
-| 进程内 | `host.submitHeld(id, request)` | `host.query(id)` |
+| [进程内宿主](../../host/host.ts) | `host.submitHeld(id, request)` | `host.query(id)` |
 
 ## 根据回执继续
 
-续查时对照原回执核对身份：
+沿用原连接，在 `global-jr batch` 后选择：
+
+- `status <提交号>` 立即查回执。提交中断或回执与原提交方式不符时，先查原号。
+- `wait <提交号>` 等到批次状态不再是 `queued` 或 `running`。
+- `list [offset] [limit]` 默认从第 0 项起列出最多 50 批，`limit` 为 1 至 100。
+
+对照原回执核对身份。只有待激活方式提交的批次有 `activation`。
 
 | 回执字段 | 用途 |
 | --- | --- |
@@ -87,25 +100,23 @@ global-jr batch status --config .local/service.yaml B
 | `items[].id` | 在本单内按项名找结果 |
 | `items[].taskId`、`items[].executionId` | 用任务号归并重跑结果，用执行号[查询或控制具体执行](executions.md) |
 
-只有待激活方式提交的批次有 `activation`。提交中断或回执与提交方式不符时，先查原号。身份不符时停止；404 表示该服务当前没有记录，连接或授权失败表示查询未成功。都不能证明上游未受理，勿换号重投。
-
-沿用原连接，在 `global-jr batch` 后选择：
-
-- `status <提交号>` 立即查回执。
-- `wait <提交号>` 等到批次状态不再是 `queued` 或 `running`。
-- `list [offset] [limit]` 默认从第 0 项起列出最多 50 批，`limit` 为 1 至 100。
+身份不符时停止。404 表示该服务当前没有记录，连接或授权失败表示查询未成功。以上情况都不能证明上游未受理，勿换号重投。
 
 用[源码客户端](../../client.ts)接续时，已有回执就传 `client.wait(receipt)`，从第一次查询起核对已知的接管、任务和执行身份。只传 `client.wait(id)` 时，从查询结果取得核对依据。
+
+### 逐项判断结果
 
 **结束等待不等于全部结算**。逐项检查 `items`：只有 `done`、`failed`、`cancelled` 是终态。`error` 是定位用的摘要。
 
 | 项的 `status` | 怎样处理 |
 | --- | --- |
-| `queued`、`running` | 看插件报告的 `progress` 和服务列出的额度原因 `reasons`。`scope` 区分共享池 `shared` 和批内池 `batch`；`paused: true` 时请管理员[查暂停的池](../operations/limits.md#查额度和等待)。原因为空时另查[前置项](#前置项尚未结束或已失败)和[依赖停发](../operations/recovery.md#管理员恢复) |
-| `paused` | 先查 `activation.status` 是否[待激活](#待激活)、该项的 `pausedBy` 是否有[插队批次](#插队后核对回接)。`resume` 只解除[对应的手动暂停](#暂停停止和重跑) |
-| `unconfirmed` | 保留原提交号，核对绑定和[接续依据](../operations/recovery.md#中断后核对)。拒绝 `rerun` 和整批清理 |
 | `done` | 读取 `result`，需要文件时[按摘要取件](files.md#按摘要取件) |
-| `failed`、`cancelled` | 已失败或已取消。重跑前先确认允许再次外发 |
+| `failed`、`cancelled` | 检查失败或取消原因，重跑前先确认允许再次外发 |
+| `queued`、`running` | 看插件报告的 `progress` 和服务列出的额度原因 `reasons`。原因为空时另查[前置项](#前置项尚未结束或已失败)和[依赖停发](../operations/recovery.md#管理员恢复) |
+| `paused` | 查 `activation.status` 是否[待激活](#待激活)、`pausedBy` 是否有[插队批次](#插队后核对回接)。`resume` 只解除[对应的手动暂停](#暂停停止和重跑) |
+| `unconfirmed` | 保留原提交号，核对绑定和[接续依据](../operations/recovery.md#中断后核对)。此时服务拒绝 `rerun` 和整批清理 |
+
+有额度等待原因时，按 `scope` 区分共享池 `shared` 和批内池 `batch`；`paused: true` 时请管理员[查暂停的池](../operations/limits.md#查额度和等待)。
 
 ### 插队后核对回接
 
@@ -129,69 +140,10 @@ global-jr batch status --config .local/service.yaml B
 
 ### 暂停、停止和重跑
 
-以下命令接在 `global-jr batch` 后，沿用原连接和权限。省略项名时作用于整批。要一起暂停几项、之后分别恢复，用[多选控制](executions.md#一次选择多项执行)。
-示例借用[本机计数批次](#本机示例)的项名，试暂停或停止时换成自己尚未结算的项。
+先查原回执，核对目标和权限。以下命令接在 `global-jr batch` 后，带上原连接选项。把 `trial` 和 `second` 换成实际的提交号和项名；省略项名时作用于整批。要一起暂停几项、之后分别恢复，用[多选控制](executions.md#一次选择多项执行)。
 
-- `pause trial second` 阻止该项新派发和新增占用，在途动作可继续，共享调用也可为其他未暂停的等待者运行。`resume trial second` 解除该项的手动暂停，`resume trial` 只解除整批暂停。
+- `pause trial second` 阻止该项新派发和新增占用。在途动作可继续，共享调用也可为其他未暂停的等待者运行。`resume trial second` 解除该项的手动暂停，`resume trial` 只解除整批暂停。
 - `stop trial second` 请求停止一项。确认取消后，观察该项结束的任务仍可继续。整批 `stop` 会阻止所有尚未启动的项，包括清理项。[停止后中断](../operations/recovery.md#保存停止意向后中断)时，按原回执确认是否已经取消。
 - `rerun trial second` 为已结算的工作创建新批次和根调用，子调用仍可按键复用。须确认允许再次外发，且原绑定可用、授权有效。[未激活的计划](#待激活)不能重跑。
 
-单独重跑一项时，该项须没有前置项。也可[选中部分任务及其前置一起重跑](executions.md#一次选择多项执行)。以[计数计划](#一次提交有前置关系的任务)为例，重跑后按新号查结果，原回执不变。
-
-| 重跑范围 | 命令（接在 `global-jr batch` 后） | 结果 |
-| --- | --- | --- |
-| 整批 | `rerun --config .local/service.yaml plan-1` | 新批次保留原关系 |
-| 有前置的单项 | `rerun --config .local/service.yaml plan-1 cleanup` | 拒绝并列出前置项，即使它们都已成功 |
-| 无前置的单项 | `rerun --config .local/service.yaml plan-1 prepare` | 新批次只含 `prepare`，不带原关系 |
-
-## 本机示例
-
-本例用配置直接绑定计数动作，适合受信的单用户环境。要试项目接入，请[另建有本机认证的实例](../operations/instances.md#第一次启动)。未设 `auth` 时，所有能直连端口的进程都能管理批次和关停服务；[项目接入和动态订阅默认禁用](../operations/instances.md#区分访问身份)。
-
-在两个终端准备[全局入口](../../../../docs/composition/tools.md#运行-jr)，进入同一空工作目录。用 `serve` 和 `--config`，无需创建具名实例。
-
-1. 运行 `global-jr check`，从 `readme` 所在目录取文件。缺少该字段时改用同版完整资料。
-2. 复制 [`examples/batch.yaml`](../../../../examples/batch.yaml) 和 [`examples/plugins/count.mjs`](../../../../examples/plugins/count.mjs)，保留相对路径。只试[同批前置](#一次提交有前置关系的任务)时可沿用[离线预览](../../../execution/docs/scheduling.md#离线预览计数示例)的目录和计数模块。
-3. 选空闲回环端口，新建 `.local/service.yaml`。`state`、`log` 和 `module` 相对配置文件解析。
-
-```yaml
-listen: '127.0.0.1:7310'
-state: jobs.json
-log: access.log
-init:
-  limits: {cpu: 2}
-  plugins:
-    count: {module: ../examples/plugins/count.mjs, version: '1', uses: {cpu: 1}}
-```
-
-**终端一**：前台运行 `global-jr serve .local/service.yaml`。只有看到 `started: true` 才继续，记下 `instance` 并保持运行。
-若返回 `started: false` 或报端口占用，换空闲端口重试，不要向原端口提交或发送关停命令。
-
-**终端二**：先运行 `global-jr service health --config .local/service.yaml --connect-only`，核对 `instance` 与终端一相同。
-
-确认后再提交。请求文件相对当前工作目录读取。重复练习前把各行的 `trial` 一起换成新号。
-
-```powershell
-global-jr batch submit --config .local/service.yaml --id trial examples/batch.yaml
-global-jr batch wait --config .local/service.yaml trial
-global-jr batch status --config .local/service.yaml trial
-```
-
-`submit` 返回 `id: "trial"` 表示已接管。核对 `wait` 的 `items`：`first` 和 `second` 都应为 `done`，`result` 分别是 5 和 6。退出或中断后用 `status` [查原号](#根据回执继续)。
-
-可以继续试[同批前置](#一次提交有前置关系的任务)、[用动作提交](actions.md)或[改序与插队](../operations/queue.md#试跑改序和等待)。试完再核对一次进程身份，用 `global-jr service shutdown --config .local/service.yaml` 关闭自己的实例，确认返回 `closed: true`。
-
-### 一次提交有前置关系的任务
-
-先[保存并预览 `relations.yaml`](../../../execution/docs/scheduling.md#离线预览计数示例)，再[核对计数服务](#本机示例)。若已用过 `plan-1`，先记录新号并替换两条命令中的提交号。
-
-```powershell
-global-jr batch submit --config .local/service.yaml --id plan-1 relations.yaml
-global-jr batch wait --config .local/service.yaml plan-1
-```
-
-收到 `id: "plan-1"` 后即可退出，服务自行派发后续项。稍后可在原目录单独执行第二条命令。
-
-按 `items[].id` 查结果：正常完成时五项均为 `done`，`prepare`、`first`、`second`、`cleanup`、`next` 的 `result` 依次为 2、5、6、3、4。
-
-**按同一计划判断失败的影响**：若 `prepare` 成功而 `first` 失败，`next` 会立即[被阻断](#前置项尚未结束或已失败)。`second` 仍可继续；等两项工作都结束，`cleanup` 仍可执行。若失败的是 `prepare`，`cleanup` 也会被阻断。
+整批重跑保留前置关系。单项重跑只接受没有前置项的任务；有前置项时，即使它们都已成功，也须[选齐前置一起重跑](executions.md#一次选择多项执行)或重跑整批。可用[本机计数计划](../../examples/count.md#核对重跑范围)对照重跑范围。重跑后按新号查询，原回执不变。

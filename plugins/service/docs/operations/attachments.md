@@ -8,7 +8,7 @@
 
 在自己的[独立空实例](instances.md#第一次启动)上用 PowerShell 7.4+ 操作。要继续试[从请求上报](events.md#从请求上报)，启动前先[配置受限身份](instances.md#为监测项目授权上报)。
 
-[前台计数服务](../requests/batches.md#本机示例)的示例配置未开启接入权限，即使探活显示 `admin: true` 也不能接入。
+[前台计数服务](../../examples/count.md)的示例配置未开启接入权限，即使探活显示 `admin: true` 也不能接入。
 
 下例用 `default`。使用其他具名实例时，每条服务和批次命令都加同一个 `--instance 名称`，包括最后的关停命令。
 

@@ -1,6 +1,6 @@
 # 本机共享实例
 
-多个项目要共用一个服务和额度池时，用[全局入口](../../../../docs/composition/tools.md#运行-jr)创建具名实例。只想试跑一批，可直接用[前台计数服务](../requests/batches.md#本机示例)。
+多个项目要共用一个服务和额度池时，用[全局入口](../../../../docs/composition/tools.md#运行-jr)创建具名实例。只想试跑一批，可直接用[前台计数服务](../../examples/count.md)。
 
 - **已有服务**：先[核对目标和身份](../requests/batches.md#准备与连接)。仅负责上报时用[受限身份](#为监测项目授权上报)。
 - **升级全局 JR 前**：具名实例下次启动会使用该 `JR_HOME` 启用的版本。先[核对状态兼容性](recovery.md#升级和回退)，不兼容时须在原版排空并备份。
@@ -51,13 +51,19 @@ global-jr service health --instance lab --connect-only
 
 ### 保护配置和状态
 
-环境目录默认为 `~/.jr`。设置 `JR_HOME` 时用本机绝对路径，确保只有当前用户可写，Windows 请核对目录 ACL。具名实例只从 `JR_HOME/instances/<名称>/service.yaml` 读取。名称用小写字母开头，可带数字、短横线、下划线，最多 64 位，避开设备名。
+每个实例独占一个目录，放在版本控制外。环境目录默认为 `~/.jr`。设置 `JR_HOME` 时用本机绝对路径，确保只有当前用户可写，Windows 请核对目录 ACL。
 
-配置含 `listen`、相对状态路径 `state`、`autoStart` 和 `auth.local: true`。同目录的 `admin.key` 是本机密钥，不要展示、提交或复制给上报方。整个目录放在版本控制外，每个实例独占一个目录。发现或校验失败时核对目录权限、配置、端口占用和原服务，不要删除状态重新提交。
+- **名称**：小写字母开头，可带数字、短横线、下划线，最多 64 位，避开设备名。
+- **配置**：具名实例只读 `JR_HOME/instances/<名称>/service.yaml`。其中包含 `listen`、相对状态路径 `state`、`autoStart` 和 `auth.local: true`。
+- **密钥**：同目录的 `admin.key` 仅供本机使用，不要展示、提交或复制给上报方。
+
+发现或校验失败时保留状态，核对目录权限、配置、端口占用和原服务，避免删档重投。
 
 ### 检查和关停
 
-JR 本地执行和帮助无需服务。按需启动仅限已授权的本机目标且连接被拒。认证失败、超时、身份不符或权限不足时停止，不另起服务。排查现状时给 `health`、`manage inspect` 等加 `--connect-only`。`preview-attach`、管理输入中的 `dryRun: true` 和 `shutdown` 只连接。
+排查现状时给 `health`、`manage inspect` 等加 `--connect-only`。`preview-attach`、管理输入中的 `dryRun: true` 和 `shutdown` 只连接已有服务。
+
+按需启动仅限已授权的本机目标且连接被拒。认证失败、超时、身份不符或权限不足时停止，不另起服务。JR 本地执行和帮助无需服务。
 
 本机认证核对监听端对地址、状态路径和本次进程身份的证明。显式地址不使用本机密钥，先确认目标可信。[客户端动作](../requests/actions.md)只连已有服务，受保护的服务须为它们配置相应令牌。
 

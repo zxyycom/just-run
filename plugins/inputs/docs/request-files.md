@@ -25,7 +25,9 @@
 'run: {$sum: {a: 7, b: 2}}' | global-jr run -
 ```
 
-标准输入请求须为非空 UTF-8 文档，和[请求文件](../../dsl/docs/requests.md#文件格式)一样最多 1 MiB。要读当前目录中名为 `-` 的文件，写 `./-`。要传字面量 `--help`，本地可[直接传字符串](../../dsl/docs/requests.md#直接传字符串)，托管时用[分隔符](../../service/docs/requests/batches.md#根据回执继续)。
+标准输入请求须为非空 UTF-8 文档，和[请求文件](../../dsl/docs/requests.md#文件格式)一样最多 1 MiB。要读当前目录中名为 `-` 的文件，写 `./-`。
+
+要传字面量 `--help`，本地可[直接传字符串](../../dsl/docs/requests.md#直接传字符串)，`batch submit` 用[分隔符](../../service/docs/requests/batches.md#指定输入和连接)。
 
 ## 相对路径
 

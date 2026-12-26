@@ -46,10 +46,11 @@
 | Node Runtime | [包清单](../../plugins/runtime/package.json)的 `files` 选择文档，独立包与 JR 共用 | 从独立包的包根或完整 JR 的 `packages/runtime/` 读同一份资料 |
 | Python 与 Rust 客户端 | [Python](../../plugins/client-python/jr.yaml) 和 [Rust](../../plugins/client-rust/jr.yaml) 分别声明原生包和定位动作 | 按[客户端说明](../../plugins/service/docs/clients/python-rust.md)核对 `clients/python/` 和 `clients/rust/`；定位结果应指向交付目录 |
 
-[资源脚本](../../scripts/resources.ts)按用法选页，专题相对所属入口交付。例如服务操作说明随服务动作进入 `plugins/just-run/service/docs/`，Node 运行库的专题随包进入 `packages/runtime/docs/`。调整专题时核对本版命令帮助、Skill 和发行说明里的路径。
-完整 JR 把指向开发环境、测试、性能测量和决策的链接转到同一提交；缺 Git 修订号时标出源码路径。
+核对命令帮助、Skill 和发行说明里的**安装版路径**。例如服务操作说明随服务动作进入 `plugins/just-run/service/docs/`。
 
-改[服务动作](../../plugins/build/docs/standalone.md#随命令交付子进程入口)、[events](../../plugins/events/jr.yaml) 或 [time](../../plugins/time/jr.yaml) 的示例时，只复制交付目录里的项目和示例。按[跨项目续查](../../examples/README.md#两个项目共用一次提交)、[执行号查询](../testing/service.md#用制品复跑)和[监测示例](../../plugins/service/docs/operations/attachments.md#接入监测项目试跑余额提醒)核对。
+完整 JR 将未随版交付的相对链接指向同一提交的源码；缺 Git 修订号时标出源码路径。离线操作必需的正文和资源应随版交付。
+
+改[服务动作](../../plugins/build/docs/standalone.md#随命令交付子进程入口)、[events](../../plugins/events/jr.yaml) 或 [time](../../plugins/time/jr.yaml) 的示例时，只复制交付目录里的项目和示例。按[跨项目续查](../../examples/service/README.md)、[执行号查询](../testing/service.md#用制品复跑)和[监测示例](../../plugins/service/docs/operations/attachments.md#接入监测项目试跑余额提醒)核对。
 
 ## 维护随版 Skill
 

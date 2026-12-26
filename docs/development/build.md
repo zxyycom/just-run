@@ -72,6 +72,8 @@ try {
 
 默认入口输出 `11`。切到全局入口后，空环境返回 `[]`；加 `--in .` 应列出笔记项目的命令 `notes` 和动作 `count`。
 
+### 在临时会话中启用和撤销链接
+
 回到仓库根，保持全局入口，发布到新的本地目录并启用。创建链接后清除入口变量，让链接各自选择启动参数：
 
 ```powershell
@@ -93,8 +95,12 @@ try {
 
 创建链接时还没修改会话 PATH，`inPath: false` 并不表示创建失败。这只验证当前会话，不能证明[持久 PATH 与新终端继承](../../plugins/install/docs/commands.md#选择路径配置)。
 
-只需一个命令时，只创建并验证对应链接。运行 `global-jr unlink jr` 后，`global-jr --help` 仍可用。
-要撤销剩下的链接，设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。关闭会话恢复原环境，临时目录仍保留。
+只需一个命令时，只创建并验证对应链接。两个链接都建好后，可以分别撤销：
+
+1. 运行 `global-jr unlink jr`，确认 `global-jr --help` 仍可用。
+2. 设 `$env:JR_INVOKED_AS = 'global-jr'` 后运行 `node $entry unlink global-jr`。
+
+关闭会话恢复原环境，临时目录仍保留。
 
 ## 保留第二轮制品
 

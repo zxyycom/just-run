@@ -79,7 +79,9 @@ global-jr object fetch --profile work receipt.json ./copy.pdf
 
 ## 选择存储配置
 
-不带 `--env` 的 CLI 和[默认 Node 入口](docs/integration.md#默认-node-入口)都从 JR Settings 选择存储目标与策略。
+CLI 和[默认 Node 入口](docs/integration.md#默认-node-入口)都从 JR Settings 读取存储目标与策略。CLI 加 `--env` 时改用[执行环境](#显式使用执行环境)。
+
+### 填写存储目标
 
 已接入 JR 时，用挂载名初始化用户层，在返回的 `file` 里填写目标。只在当前项目中挂载时，给设置命令加 `--in .`；改挂后用新名字代替 `object`。
 
@@ -92,9 +94,8 @@ global-jr settings init object --scope user
 
 使用命名配置时，初始化、检查和调用命令都加 `--profile work`。命名配置不继承未命名配置。省略时使用未命名配置，`default` 是其保留授权名。
 
-**对象存储要求来源一致**：把所有显式字段（含路径、限额、时长和凭据引用）直接填在同一份全局或用户配置里。目录层不参与。
-
-只用受信的配置。内联动作或 `settings.jr/` 请求可能在来源检查前执行本地代码，但其结果不能与静态凭据引用拼成一个存储目标。
+**对象存储要求来源一致**。把所有显式字段（含路径、限额、时长和凭据引用）直接填在同一份受信的全局或用户配置里。目录层不参与。
+内联动作或 `settings.jr/` 请求可能在来源检查前执行本地代码，其结果不能与静态凭据引用拼成一个存储目标。
 
 例如在受信用户层填写（账户、路径均为示例）：
 
@@ -108,7 +109,9 @@ root: /srv/reports/out
 credentials: {from: work-r2}
 ```
 
-受信执行端还须在用户目录 `~/.config/jr/settings/.providers.yaml` 授权取钥。以下绑定供未命名配置使用，`with` 填环境变量名，不填密钥：
+### 授权读取凭据
+
+在受信执行端的 `~/.config/jr/settings/.providers.yaml` 中授权读取 `credentials` 引用的 `work-r2`。以下绑定供未命名配置使用，`with` 填环境变量名，不填密钥：
 
 ```yaml
 providers:
@@ -119,7 +122,9 @@ providers:
       - {plugin: '@just-run/object-store', profile: default, field: credentials}
 ```
 
-使用 `--profile work` 时，授权条目的 `profile` 也要对应 `work`。`use: env` 仅指定凭据从绑定列出的环境变量取值，目标和策略仍来自 Settings。受信 Node 调用方还可以[注册自定义取值函数](docs/integration.md#自定义凭据来源)。
+使用 `--profile work` 时，授权条目的 `profile` 也要对应 `work`。
+
+`use: env` 只从环境变量读取凭据，目标和策略仍来自 Settings。受信 Node 调用方也可[注册自定义取值函数](docs/integration.md#自定义凭据来源)。
 
 ### 核对配置
 

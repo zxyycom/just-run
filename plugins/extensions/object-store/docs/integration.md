@@ -118,7 +118,10 @@ run:
 
 ## 默认 Node 入口
 
-受信 Node 进程从插件包的 `@just-run/object-store/defaults.mjs` 导入 `openObjectStore`。下例直接使用构建目录，保留同级的 `index/` 及 SQL 文件。运行时无需 JR 或 Bun，与 CLI 使用同一份 Settings 和提供方授权。运行前先确认允许上传原件：
+在受信 Node 进程中，`openObjectStore` 与 CLI 共用 [Settings 配置](../README.md#选择存储配置)和[凭据授权](../README.md#授权读取凭据)。运行时无需启动 JR 或 Bun。
+
+- **安装插件包后**：从 `@just-run/object-store/defaults.mjs` 导入。
+- **直接使用构建目录**：保留同级的 `index/` 及 SQL 文件。下例会上传原件，执行前先确认授权。
 
 ```js
 import { openObjectStore } from "./defaults.mjs";
@@ -128,7 +131,7 @@ const receipt = await store.prepare("report.pdf");
 const url = await store.url(receipt);
 ```
 
-设置路径和凭据引用见[选择存储配置](../README.md#选择存储配置)。`openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`。
+`openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`。
 
 已有客户端保持打开时选择的目标和策略；更改目标或策略后重新打开。每次调用是一个批次，凭据在首次联网或签名时按授权取用，不跨批缓存。
 

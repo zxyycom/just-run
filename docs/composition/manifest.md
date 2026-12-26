@@ -1,161 +1,139 @@
 # 按消费方查 jr.yaml 字段
 
-JR 从 `jr.yaml` 的约定位置选取输入，接收输入的插件解释和校验内容。例如，把命令树放在 `exports.cli`，JR 才会按根命令名发现它。放在自定义字段里，[展开清单](../../plugins/manager/docs/query.md#读取展开后的清单)能看到数据，[查公开入口](exports.md#查公开入口)却找不到这条命令。
+JR 按约定的位置选取输入，插件解释和校验各自的内容。例如，根命令放在 `exports.cli` 才能被发现；挪到自定义字段后，[展开清单](../../plugins/manager/docs/query.md#读取展开后的清单)仍能看到数据，[查公开入口](exports.md#查公开入口)却找不到命令。
 
-字段路径从顶层开始。只想[给函数加入口](exports.md#给计数函数声明入口)时，不必填完整张表。直接调用插件时，按该入口的参数约定传值，不必先写一份清单。
+按 [YAML 文件格式](../../plugins/dsl/docs/requests.md#文件格式)编写清单，下文路径从顶层算起。只需公开函数时，从[计数示例](exports.md#给计数函数声明入口)开始。直接调用插件时，按它的入口契约传值。
 
-- [命令、动作与依赖](#公开入口与依赖) · [作者命令与开发绑定](#运行依赖与作者命令) · [可选包](#可选包依赖)
+- [公开入口与依赖](#公开入口与依赖) · [作者命令和开发绑定](#运行依赖与作者命令) · [可选包](#可选包依赖)
 - [服务与部署](#服务与部署) · [构建与交付](#构建与交付)
 - [编写入口示例](#编写入口示例) · [复用声明](#复用声明)
 
 ## 公开入口与依赖
 
-| 谁要用 | 读取的字段 | 写什么 |
-| --- | --- | --- |
-| 当前项目的命令和请求 | `plugins` | 名字 → 内部动作或[直接依赖](#运行依赖与作者命令)。供本层使用，不自动公开 |
-| 动作调用方 | `exports.actions` | 动作名 → [模块、具名函数](../../plugins/actions/docs/binding.md#模块与声明)、[组合请求](../../plugins/actions/docs/binding.md#项目入口)或本地[原生命令](../../plugins/actions/docs/binding.md#原生命令)。例如 `sum: ./math.mjs#add` 供 `$sum` 调用 |
-| 依赖此清单的请求或命令树 | `defaultAction` | 公开动作名。指定后可[按依赖别名调用](exports.md#包依赖与默认动作)，省略时须写动作名 |
-| JR 命令分派 | `exports.cli` | 根命令名 → [命令树](../../plugins/cli/README.md)、[挂载引用](commands.md#组合已有命令)、[脚本](commands.md#已有命令)或 [YAML 请求](commands.md#yaml-命令的终端输出)。也可写[签名 → 调用目标](../../plugins/cli/README.md#路径与别名) |
-| `jr` 启动器 | `defaultCli` | 本层公开的[默认命令树名称](commands.md#指定默认命令树)。省略时按根命令名分派 |
-| 本地执行环境 | `limits` | 额度名 → 共享上限。动作用 `uses` 声明初始占用，请求可再限制[本批额度](../../plugins/execution/docs/scheduling.md#限制本批用量) |
-| 设置管理命令 | `settings` | 用 [`fields` 或 `schema` 声明字段](../../plugins/settings/docs/development.md#选择字段声明)。使用设置的入口负责[读取生效值](../../plugins/settings/docs/development.md#从-node-调用) |
-| 入口查询与帮助 | `examples` | [调用样本数组](#编写入口示例)。清单顶层、命令节点和动作可以各写一份 |
-| 清单展开 | `defs` | 具名的[可复用片段](#复用声明)。不会单独公开为命令或动作 |
+命令和动作可分别公开；省略 `exports` 与写 `exports: {}` 一样，[本层没有公开入口](exports.md#路径与可见性)。默认入口只能从本层对应的公开声明中选。
 
-命令和动作可以单独公开。省略 `exports` 与写 `exports: {}` 的[可见范围](exports.md#路径与可见性)相同。默认入口只从对应的公开声明中选，不会替你导出一个私有绑定。
+| 字段 | 谁使用 | 填写约定 |
+| --- | --- | --- |
+| `plugins` | 本层命令和请求 | 名字 → 内部动作或[直接依赖](#运行依赖与作者命令) |
+| `exports.actions` | 动作调用方 | 动作名 → [模块函数](../../plugins/actions/docs/binding.md#模块与声明)、[组合请求](../../plugins/actions/docs/binding.md#项目入口)或本地[原生程序](../../plugins/actions/docs/binding.md#原生命令) |
+| `defaultAction` | 直接依赖此清单的调用方 | 公开动作名。指定后可用[依赖别名](exports.md#包依赖与默认动作)代替 `别名.动作名` |
+| `exports.cli` | 命令分派 | [签名和目标](../../plugins/cli/README.md#路径与别名)、[挂载的命令树](commands.md#组合已有命令)或[直接启动的脚本和请求](commands.md#已有命令) |
+| `defaultCli` | `jr` 启动器 | [默认命令树](commands.md#指定默认命令树)的根名。省略时按命令名分派 |
+| `limits` | 本地执行环境 | 共享额度名 → 上限。动作占用和请求上限见[限制本批用量](../../plugins/execution/docs/scheduling.md#限制本批用量) |
+| `settings` | 设置管理命令 | 插件的[设置声明](../../plugins/settings/docs/development.md#选择字段声明)。由使用设置的入口[读取生效值](../../plugins/settings/docs/development.md#从-node-调用) |
+| `examples` | 入口查询与帮助 | [调用样本数组](#编写入口示例)，可在项目、动作或命令节点声明 |
+| `defs` | 清单展开 | 具名的[复用片段](#复用声明)，按引用位置解释 |
+
+动作名、根命令名和绑定别名不得为空、带首尾空白、以 `$` 开头或使用保留名 `ref`、`merge`。
+
+命令和动作可以同名；同一作用域内同类入口的最终名称不能冲突。依赖指定默认动作后，别名本身也占用一个动作名。
+
+只有根命令名、没有参数签名时，`module` 和 `native` 会被当作入口字段。要用它们做子命令名，显式写在 [`commands`](../../plugins/cli/README.md#路径与别名) 下。
 
 ### 运行依赖与作者命令
 
-`plugins` 下的键是当前项目选用的名字。以下写法各自独立：
+`plugins` 下的键由使用方命名。以下写法各自独立：
 
-| 绑定示例 | 在哪里找实现 |
+| 绑定示例 | 怎样选实现 |
 | --- | --- |
-| `sum: ./math.mjs#add` | 私有动作，直接用 `$sum` 调用 |
-| `book: ../command-tree/jr.yaml` | [相邻项目的清单](exports.md#从另一份清单调用动作)，跟随源码变化 |
+| `sum: ./math.mjs#add` | 内部动作，直接用 `$sum` 调用 |
+| `book: ../command-tree/jr.yaml` | [相邻项目清单](exports.md#从另一份清单调用动作)，跟随源码变化 |
 | `book: {package: "@team/notebook"}` | [已安装的直接包依赖](exports.md#包依赖与默认动作)，由包管理器选版 |
-| `book: {release: notebook, version: ^1.0.0}` | [JR 发行依赖](../../plugins/install/docs/releases.md#在本地项目中按名称声明依赖)，按使用方的 `jr.lock` 选版 |
+| `book: {release: notebook, version: ^1.0.0}` | 本地项目[按发行名声明](../../plugins/install/docs/releases.md#在本地项目中按名称声明依赖)，也可用[发行清单地址](../../plugins/install/docs/releases.md#指定发行清单)，按使用方的 `jr.lock` 选版 |
 
-后三种都可按别名[查实际来源](../../plugins/manager/docs/query.md#选择查询范围)、调用 `$book.动作名` 或[运行提供方的命令](../../plugins/manager/docs/query.md#调用直接依赖的命令)。查询和运行不代替[安装依赖](../../plugins/install/docs/dependencies.md#恢复已有依赖)。
+后三种都可按别名[查来源和入口](../../plugins/manager/docs/query.md#选择查询范围)，再调用已公开的 `$book.动作名` 或[运行原命令](../../plugins/manager/docs/query.md#调用直接依赖的命令)。缺依赖时先[按来源恢复](../../plugins/install/docs/dependencies.md#恢复已有依赖)。
 
-**顶层 `commands`** 把作者命令名映射到[请求文件](../../plugins/actions/docs/binding.md#项目入口)，与普通请求共用 `plugins`，交付时移除。命令树里的 `commands` 声明子命令，面向使用方。
+直接写 YAML 路径时，`plugins` 把它当作依赖清单，`exports.actions` 和 `exports.cli` 把它当作组合请求。不同入口传给请求的值见 [`$input` 对照](../../plugins/actions/docs/binding.md#项目入口)。
 
-**`plugins.<名字>.dev`** 由构建和打包入口读取。例如，下面的绑定只在开发时需要：
+顶层 `commands` 把作者命令名映射到请求文件，与普通请求共用 `plugins`，交付时移除。命令树内的 `commands` 则声明子命令。构建命令如何选用同名请求，见[作者请求与内置实现](../../plugins/build/docs/artifacts.md#作者请求与内置实现)。
 
-```yaml
-plugins:
-  review: {module: ./review/jr.yaml, dev: true}
-```
+`plugins.<名字>.dev` 只影响交付。例如 `review: {module: ./review/jr.yaml, dev: true}` 默认排除该绑定。要随制品交付，在[构建或打包请求](../../plugins/build/docs/artifacts.md#从源码构建或制包)中显式选入。
 
-`dev: true` 默认排除该绑定，要随制品提供它，在[构建或打包请求](../../plugins/build/docs/artifacts.md#从源码构建或制包)中传 `bindings: {review: include}`。标记不改变安装、锁定、调用或公开范围，也不允许缺包。
+`dev: true` 不改变安装、锁定、调用或可见范围。允许缺包需另行声明。
 
 ### 可选包依赖
 
-提供方可以把已在自身 `package.json` 声明的直接包依赖标为可选：
+仅 `package` 绑定可写 `optional: true`，例如 `extra: {package: "@example/extra", optional: true}`。它允许确实未安装的包按[可选回调](../../plugins/actions/docs/binding.md#可选回调缺包时)处理。
 
-```yaml
-plugins:
-  extra: {package: "@example/extra", optional: true}
-```
+是否允许跳过安装由 `package.json` 的 `optionalDependencies` 另行声明，见[插件包的交付条件](../../plugins/build/docs/package.md#让消费方选择是否安装回调插件)。
 
-JR 在声明方的 `node_modules` 中查找包；pnpm 虚拟仓中也可用同一依赖单元为该项目准备的同级链接。消费方目录中的同名包不能替代该直接依赖。
-
-`optional: true` 只让确实未安装的包获得[回调缺席语义](../../plugins/actions/docs/binding.md#可选回调缺包时)；包管理器的 `optionalDependencies` 控制安装，两者各自声明。未声明依赖、断链、包身份不符或安装损坏仍报错。
-
-缺席绑定保留其名称，点名时不会转向同名本地动作；挂载命令仍须找到实现。托管接入必须能固定绑定身份，不能用缺席回调替代。
+- 绑定方须在自己的 `package.json` 声明直接依赖。JR 查它的 `node_modules`，也认 pnpm 虚拟仓同一依赖单元为它准备的同级链接。下游的同名包不能替代。
+- 未声明依赖、断链、包身份不符或安装损坏仍报错。缺席绑定保留名称，不转向同名本地动作。
+- 直接调用和挂载命令仍须找到实现；托管接入须能固定绑定身份。独立命令另按[构建时的回调选择](../../plugins/build/docs/composition.md#选择可选回调的交付方式)交付。
 
 ## 服务与部署
 
-| 谁要用 | 读取的字段 | 写什么 |
+| 字段 | 谁使用 | 填写约定 |
 | --- | --- | --- |
-| 服务的[自动触发规则](../../plugins/service/docs/operations/events.md#自动触发) | `exports.triggers` | 规则名 → `{objects, when, request}`。由服务入口或服务配置选用，声明本身不启动任务 |
-| 接入项目的服务实例 | `exports.services`、`defaultService` | 服务入口名 → `{actions: [动作名], triggers: [规则名]}`，默认入口另按名称指定。见[声明服务入口](#声明服务入口) |
-| 选择执行方的本地调用 | `deployment` | 当前动作名 → `{action, instance?, version?}`。`action` 是服务端动作名，省略 `instance` 时用 `default`。见[绑定与授权](invocation.md#将原命令绑定到实例) |
+| `exports.triggers` | 服务的自动触发机制 | 规则名 → [触发条件和请求](../../plugins/service/docs/operations/events.md#选择触发条件)。声明本身不启动任务 |
+| `exports.services` | 接入项目的服务实例 | 入口名 → [选用的动作和规则](#声明服务入口) |
+| `defaultService` | 接入时省略 `entry` 的部署方 | 公开服务入口名。未设默认值时须选入口，与默认命令和动作无关 |
+| `deployment` | 发起调用的本地环境 | 当前动作名 → `{action, instance?, version?}`。省略绑定时按动作声明本地执行或拒绝调用，见[绑定与授权](invocation.md#将原命令绑定到实例) |
 
 ### 声明服务入口
 
-服务入口的 `actions` 至少列一个本项目公开动作，`triggers` 可省略。两份名单各自不重复。
+每个服务入口用 `actions` 列出至少一个本项目公开动作，可用 `triggers` 选择本项目公开规则。两份名单各自不重复。规则请求用到的动作，包括嵌套动作和回调，都要列入该入口的 `actions`。
 
-[监测项目](../../examples/monitor/jr.yaml)在 `exports.services` 中提供两个入口：
+在[监测项目](../../examples/monitor/jr.yaml)根目录用 [`global-jr inspect --in .`](../../plugins/manager/docs/query.md#读取展开后的清单) 核对服务入口：`manual` 只选 `check`，默认的 `watch` 还选了 `notify` 和规则 `low`。
 
-- `manual: {actions: [check]}` 只开放检查。
-- `watch: {actions: [check, notify], triggers: [low]}` 还启用提醒。
-
-顶层 `defaultService: watch` 在接入时省略 `entry` 才生效，不改变 `defaultCli` 或 `defaultAction`。
-
-在提供方根目录用 [`global-jr inspect`](../../plugins/manager/docs/query.md#读取展开后的清单) 核对 `exports.actions` 和 `exports.triggers`。规则只能使用入口选中的动作，嵌套动作和回调也要列入 `actions`。
-
-部署方在目标实例[预览并确认接入](../../plugins/service/docs/operations/attachments.md#接入监测项目试跑余额提醒)，再用 [`global-jr service manage inspect`](../../plugins/service/docs/operations/management.md#管理服务) 查实际启用的动作和规则。
+实际开放范围由管理员在受信实例上[预览并核准接入](../../plugins/service/docs/operations/attachments.md#接入监测项目试跑余额提醒)，再从[服务状态](../../plugins/service/docs/operations/management.md#检查目标服务)核对。
 
 ## 构建与交付
 
-| 谁要用 | 读取的字段 | 写什么 |
+| 字段 | 谁使用 | 填写约定 |
 | --- | --- | --- |
-| 入口查询与 [JR 发行](../../plugins/build/docs/artifacts.md#构建与发布) | `name`、`version`、`description` | 项目名、精确版本字符串和用途。源码运行可省略，名称默认取目录名，版本默认 `local`。[插件包](../../plugins/build/docs/package.md#交付可组合的插件包)的包名和版本由 `package.json` 提供 |
-| 加载声明的 JR | `runtime` | 可选，要求与运行中的 Just Run 版本精确匹配，不是工具自身的 `version` |
-| 构建独立命令 | `buildRuntime` | 已导出的命令树名称 → 本地运行时路径或 `{module, start?, options?, file?}`，见[运行时与启动参数](../../plugins/build/docs/standalone.md#运行时与启动参数) |
-| 构建命令要启动的子进程 | `buildWorkers` | [内部入口名 → 本地 JS/TS 模块](../../plugins/build/docs/standalone.md#随命令交付子进程入口) |
-| 构建与打包 | `resources` | [列出文件、读取路径映射或在构建时生成资源](../../plugins/build/docs/resources.md#随项目交付资源) |
-| 目录交付 | `deliveryPortable` | 确认跨平台可用后再声明 `true`，还要核对随包的 JR 和依赖，见[可移植条件](../../plugins/delivery/docs/directory.md#作者如何声明可移植性) |
-
-以 Just Run 自身为例：`exports.cli.jr` 和 `exports.cli.global-jr` 公开同一棵命令树，`defaultCli: jr` 选默认入口。两份 `buildRuntime` 声明复用 `defs.runtime.file`，[共用一个输出文件](../../plugins/build/docs/standalone.md#示例jr-如何共用一个文件)。
-
-在 Just Run 源码根目录执行 `global-jr build` 使用内置构建。目标项目若声明了顶层 `commands.build`，则优先执行该[作者请求](../../plugins/build/docs/artifacts.md#作者请求与内置实现)。
+| `name`、`version`、`description` | 入口查询与 [JR 发行](../../plugins/build/docs/artifacts.md#构建与发布) | 项目名、版本字符串和用途。源码运行可省略，名称默认取目录名，版本默认 `local`。发行用精确版本；[插件包](../../plugins/build/docs/package.md)另由 `package.json` 指定包名和版本 |
+| `runtime` | JR 解析依赖和加载动作 | 可选，要求运行中的 Just Run 版本精确匹配，与工具自身的 `version` 分开 |
+| `buildRuntime` | 构建独立命令 | 公开命令树名 → [运行时与启动参数](../../plugins/build/docs/standalone.md#运行时与启动参数)。一般命令树可用默认运行时 |
+| `buildWorkers` | 构建子进程入口 | 内部入口名 → [本地 JS/TS 模块](../../plugins/build/docs/standalone.md#随命令交付子进程入口) |
+| `resources` | 构建与打包 | [列出文件、映射路径或生成资源](../../plugins/build/docs/resources.md) |
+| `deliveryPortable` | 目录交付 | 只有确认满足[可移植条件](../../plugins/delivery/docs/directory.md#作者如何声明可移植性)后才声明 `true`，同时核对随包的 JR 和依赖 |
 
 ## 编写入口示例
 
-在入口声明里写 `description`、`help` 和 `examples`。示例只声明调用数据；示例用到的请求、配置和模块要另随 [`resources`](../../plugins/build/docs/resources.md#随项目交付资源) 交付。
-脚本和动作的路径简写可换成带 `module` 的对象。
-根入口省略 `description` 时沿用项目说明。调用样本由作者提供，用[入口查询](exports.md#查公开入口)检查实际展示。
+入口用 `description` 写摘要、`help` 写用法、`examples` 给出调用样本。动作和脚本的路径简写可改成带 `module` 的对象。根入口省略 `description` 时沿用项目说明。
 
-- **动作**：数组里的每一项直接作为动作输入。要传一次数组，写 `examples: [[1, 2]]`。即使输入含 `input`、`expected`，它们仍是业务字段。验收条件和预期另存，不包装或改写样本。
-- **命令树**：按[当前节点的参数规则](../../plugins/cli/README.md#给命令写帮助和示例)写对象，纯分组可写指路文本。子命令单独查询，不把父级示例当成子命令的输入。
-- **脚本**：可约定 `examples: [{args: [profiles]}]` 表示传给脚本的参数数组。脚本自行解析，JR 只展示。
+| 入口 | 一份样本表示什么 |
+| --- | --- |
+| 动作 | 一次输入。要传一个数组，写 `examples: [[1, 2]]`。`input`、`expected` 仍是业务字段，验收条件另存 |
+| 命令树 | [当前节点的参数对象或指路文本](../../plugins/cli/README.md#给命令写帮助和示例)，子命令单独声明 |
+| 脚本 | 作者约定的用法，如 `examples: [{args: [profiles]}]`。脚本自行解析，JR 只展示 |
+
+[查公开入口](exports.md#查公开入口)核对样本。示例中提到的请求、配置和模块要另随 [`resources`](../../plugins/build/docs/resources.md) 交付。
 
 ### 示例的展示顺序
 
-详情优先列 `examples`，`examples: []` 明确没有样本。动作只写 `example` 时，整个值算一项，数组也不拆开。
-根入口两个字段都省略时才沿用项目样本；项目也没写则省略。
+查询根入口时，只有 `examples` 和兼容字段 `example` 都省略才沿用项目样本。项目也没写则省略。子命令不继承父级示例。
 
-详情中的单数 `example` 优先取显式单数，否则取复数首项。动作文本的 `{name}` 只在单数中替换。命令的文本和参数对象见[命令示例](../../plugins/cli/README.md#给命令写帮助和示例)。
+- 详情优先列 `examples`，`[]` 表示明确没有样本。动作只写 `example` 时，整个值算一项，数组也不拆开。
+- 详情中的 `example` 优先取显式单数，否则取复数首项。动作文本中的 `{name}` 只在单数中替换。命令示例的兼容写法和帮助模板见 [CLI](../../plugins/cli/README.md#给命令写帮助和示例)。
 
 ## 复用声明
 
-清单不会自动继承包元数据。把数据引用写成整个字段值，用 [`global-jr inspect`](../../plugins/manager/docs/query.md#读取展开后的清单) 核对展开结果。说明文字里的路径不插值。
+对照[笔记清单](../../examples/command-tree/jr.yaml)，在清单目录运行 [`global-jr inspect --in .`](../../plugins/manager/docs/query.md#读取展开后的清单)：
 
-| 写在清单里的值 | 由谁解释 |
-| --- | --- |
-| `version: ./package.json#/version` | 清单读取器取出同目录包清单的版本字段 |
-| `schema: ./contracts.yaml#/request` 或 `schema: $/defs/request` | 清单读取器取出整个契约；契约内的 `$ref` 交给 [JSON Schema](../../plugins/actions/docs/contracts.md#复用-schema) |
-| `schema: ./request.yaml` | `inspect` 保留文件路径，绑定动作时才读入整份 Schema |
-| `module: ./text.mjs#count` | 模块加载器选择具名函数；`#count` 不是数据指针 |
+- `title: $/defs/titles` 等价于 `title: {$ref: '#/defs/titles'}`。展开后 `title` 是整组子命令。
+- `count <text>` 和动作 `count` 都用 `$merge` 引入 `$/defs/countSamples`，共用两份输入样本。`call: $count` 仍选择动作。
 
-数据引用相对声明文件定位，只读项目内的 JSON 或 YAML，安装包以包根为界。越界、经过符号链接、缺少字段或循环都会报错。引用[相邻项目](exports.md#从另一份清单调用动作)时直接指定清单路径。
+展开声明时，`$ref` 和 `$merge` 都须独占对象。`$merge` 接收非空数组，按顺序合并声明对象，后项可改写前项的字段。涉及[整组命令挂载](commands.md#选择挂载范围)时，还要检查最终命令名冲突。
 
-例如 `./parts/action.yaml#/send` 中的 `./send.mjs` 指向 `parts/send.mjs`，`$/defs/text` 取同一份 `action.yaml` 的定义。
-
-外置命令片段中的模块相对片段文件定位，[挂载引用](commands.md#选择挂载范围)如 `book#cli/view.ts` 则按别名和命令名查找。
-
-嵌套分组省略 `commands` 时，模块仍相对片段定位。单个无参数根命令下，`module` 和 `native` 会被当作入口字段；用它们做子命令名时，显式写在 `commands` 下。
-
-在清单的声明位置可以写 `$/` 开头的文档内路径。例如：
+在声明位置，`$/` 开头的文档内路径可作为整个字段值，不在说明文字和示例数据中插值。常用位置有：
 
 - 绑定和导出：`plugins`、`exports.actions`、`exports.cli` 的表项。
-- 命令树：`commands`、`options` 的表项和 `call` 的值。
+- 命令：`commands`、`options` 的表项和 `call` 的值。
 - 构建：`buildRuntime`、`buildWorkers` 的表项。
 
-对照[笔记清单](../../examples/command-tree/jr.yaml)区分引用和调用：
+[请求里的引用与合并](../../plugins/dsl/docs/requests.md#引用与合并)只取当前请求的数据，不支持清单的 `$/` 简写。
 
-- `title: $/defs/titles` 等价于 `title: {$ref: '#/defs/titles'}`，展开后得到一组子命令。
-- `count <text>` 和动作 `count` 都用 `$merge` 引入 `$/defs/countSamples`，共用两份输入样本。
-- `call: $count` 选择动作 `count`。若在 `defs` 里新增同名片段，`$/defs/count` 引用该片段，`$count` 仍指向动作。
+| 字段值 | 何时解释 |
+| --- | --- |
+| `version: ./package.json#/version` | 展开时取同目录包清单的版本。清单不会自动继承包元数据 |
+| `schema: ./contracts.yaml#/request` 或 `schema: $/defs/request` | 展开时取整个契约；内部的 `$ref` 由 [JSON Schema](../../plugins/actions/docs/contracts.md#复用-schema) 解释 |
+| `schema: ./request.yaml` | 展开时保留路径，绑定动作时才读整份契约 |
+| `module: ./text.mjs#count` | 加载模块时选择具名函数，`#count` 不是数据指针 |
 
-要复用分组并改写摘要，把 `title: $/defs/titles` 换成下面的表项。合并后保留 `titles.commands`：
+数据引用只读项目内的 JSON 或 YAML，以清单目录为界，安装包以包根为界。越界、经过根内符号链接、缺少字段或循环都报错。要用[相邻项目](exports.md#从另一份清单调用动作)，直接绑定它的清单。
 
-```yaml
-title:
-  $merge:
-    - $/defs/titles
-    - {description: 处理笔记标题}
-```
+相对路径跟随声明文件。例如 `./parts/action.yaml#/send` 中的 `./send.mjs` 指向 `parts/send.mjs`，`$/defs/text` 取同一份 `action.yaml` 的定义。
 
-[请求](../../plugins/dsl/docs/requests.md#引用与合并)也能用 `$ref` 和 `$merge`，但不支持清单的 `$/` 简写和跨文件取值。命令帮助里的 `{cli}` 和 `{name}` 由 [CLI 展示时替换](../../plugins/cli/README.md#给命令写帮助和示例)。
+外置命令片段里的模块也相对片段定位；[挂载引用](commands.md#选择挂载范围)如 `book#cli/view.ts` 则按依赖别名和命令名解析。

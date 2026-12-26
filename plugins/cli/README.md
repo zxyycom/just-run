@@ -28,8 +28,9 @@ exports:
 用 `jr title --help` 查看用法。
 
 - **组织命令**：[路径与别名](#路径与别名) · [签名与选项](#签名与选项)
-- **对接函数**：[文件与标准输入](docs/inputs.md#用文件或标准输入调用动作) · [调用上下文](docs/inputs.md#读取调用上下文) · [调用目标与输出](#调用目标与输出)
-- **已有参数处理逻辑**：函数可[接收原始参数](docs/inputs.md#转交原始参数)。已有 YAML 请求需要把参数数组转成对象时，用 [`cli.command` 动作](docs/inputs.md#在组合请求中解析参数)。
+- **对接函数**：选择[调用目标与输出](#调用目标与输出)。命令函数可用 [`ctx.cli`](docs/inputs.md#读取调用上下文) 取得调用目录和标准输入，自行决定[文件格式和路径基准](docs/inputs.md#用文件或标准输入调用动作)。
+- **转交参数**：仍按签名绑定、但保留首个位置参数后的原文，用 [`stopAtPositional: true`](docs/inputs.md#从首个位置参数起保留原文)。交给函数自行解析，用 [`argv: true`](docs/inputs.md#转交原始参数)。
+- **在 YAML 请求中解析参数数组**：用 [`cli.command` 动作](docs/inputs.md#在组合请求中解析参数)。
 
 ## 逐级查看帮助
 
@@ -103,17 +104,9 @@ global-jr show notes --in . --path count
 即可用 `jr length "Quick start"` 得到 `11`。
 查询和挂载时用根命令名 `length`。
 
-`alias` 和 `aliases` 只用于子命令。依赖别名在使用方的 `plugins` 声明。例如把笔记项目绑定为 `book`，在使用方根目录运行：
+`alias` 和 `aliases` 只用于子命令。要为整棵树取新名字，在使用方的 `plugins` 中绑定笔记项目为 `book`，再在 `exports.cli` 下写 `length: book#cli/notes`。用 `jr length count --help=cli` 核对挂载后的示例。
 
-```sh
-global-jr exec --in . --from book -- notes count --help=cli
-global-jr exec --in . --from book -- notes count "  Notes  "
-```
-
-`--from book` 选择直接依赖，`--` 后的 `notes` 是它公开的根命令。帮助中的示例沿用这条调用路径，第二条输出 `5`。
-要让使用方也提供整棵树，才在 `exports.cli` 下写 `length: book#cli/notes`；挂载后的帮助写 `jr length count --help=cli`。
-
-下面是另一种写法：把笔记清单的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
+要为 `format` 添加子命令别名，把笔记清单的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
 
 ```yaml
 commands:
@@ -170,19 +163,6 @@ exclusive: [quiet, verbose]
 catalog --source local info x
 catalog info x --source=local
 ```
-
-## 用文件或标准输入调用动作
-
-命令函数决定文件格式、路径基准和 `-` 的含义，见[读取文件与管道](docs/inputs.md#用文件或标准输入调用动作)。
-
-## 读取调用上下文
-
-本地命令可通过 `ctx.cli` 读取工作目录和标准输入，见[调用上下文](docs/inputs.md#读取调用上下文)。
-
-## 转交原始参数
-
-- 只保留首个位置参数后的输入：用 [`stopAtPositional: true`](docs/inputs.md#从首个位置参数起保留原文)。
-- 由函数自行解析：用 [`argv: true`](docs/inputs.md#转交原始参数) 接收尚未消费的参数。
 
 ## 调用目标与输出
 

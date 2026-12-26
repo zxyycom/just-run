@@ -22,7 +22,7 @@ global-jr service fetch --config .local/service.yaml $digest ./copy.png
 
 终端使用的 Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
 
-准备[托管附件](../../../inputs/docs/request-files.md#托管附件)中的 `jobs/request.yaml` 和有权上传的 `jobs/media/a.png`。按[本机示例](batches.md#本机示例)为全新测试实例准备文件，先不启动。
+准备[托管附件](../../../inputs/docs/request-files.md#托管附件)中的 `jobs/request.yaml` 和有权上传的 `jobs/media/a.png`。按[本机示例](../../examples/count.md)为全新测试实例准备文件，先不启动。
 
 在 `.local/show.mjs` 写 `export default ({src}) => src;`，在 `.local/service.yaml` 的 `init.plugins` 下增加 `show: {module: ./show.mjs, slots: [/src]}`。再按本机示例启动服务并核对进程身份。
 

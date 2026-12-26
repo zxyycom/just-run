@@ -22,7 +22,9 @@ global-jr execution control --config .local/service.yaml resume-1 resume $a
 global-jr execution status --config .local/service.yaml pause-1
 ```
 
-`query` 返回 `{items}`，`control` 和 `status` 返回 `{id, op, items}`，顶层 `id` 是操作号。`items` 按选择顺序列出[当前状态](batches.md#根据回执继续)和所属的 `batchId`、`submissionId`。若额度仍不足且无其他暂停，上例最后查 `pause-1` 应看到 A 为 `queued`、B 为 `paused`。
+`query` 返回 `{items}`，`control` 和 `status` 返回 `{id, op, items}`，顶层 `id` 是操作号。`items` 按选择顺序列出[当前状态](batches.md#逐项判断结果)和所属的 `batchId`、`submissionId`。
+
+例如，上面恢复了 A，再查 `pause-1` 看到的是此时的状态。若额度仍不足且无其他暂停，A 应为 `queued`、B 为 `paused`。
 
 服务先校验整个选择，一项不符合条件就拒绝整次操作。受理后逐项核对结果：
 

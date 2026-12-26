@@ -26,7 +26,7 @@
 
 两个示例都需要接收字符串、返回长度的 `count`。固定提交号只用于新测试服务；实际调用前[另选并保存提交号](#跨进程继续)。
 
-1. 按[本机示例](../requests/batches.md#本机示例)准备文件，先不启动。在 `.local/service.yaml` 顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`。
+1. 按[本机示例](../../examples/count.md)准备文件，先不启动。在 `.local/service.yaml` 顶层增加 `auth: {tokenEnv: JR_USER, adminTokenEnv: JR_ADMIN}`。
 2. 给服务进程注入两个不同的一次性值，再运行 `global-jr serve .local/service.yaml`。仅在 `started: true` 时继续。
 3. 在同一目录的另一终端注入相同的 `JR_USER`，执行 `global-jr service health --config .local/service.yaml --token-env JR_USER`。
    核对 `instance` 与启动回执一致、`admin: false`，再配置调用进程的三个环境变量。

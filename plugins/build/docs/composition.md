@@ -64,3 +64,20 @@ export const count = text => text.length;
 
 - `include` 要求所选入口实际引用并编入该绑定；只安装该依赖不够。`dev: true` 的绑定默认不交付，必需路径引用它时，构建指出别名并提示用 `include` 选入。`dev` 不改变运行时可选性。
 - `omit` 用于[声明为可选的包绑定](../../../docs/composition/manifest.md#可选包依赖)。即使构建机已装好该包，也省去其回调实现；使用该回调时报告缺包。若其他必需路径仍引用同一来源（例如通过另一个别名调用或静态导入模块），构建会指出冲突。
+
+## 核对 JR 随版动作
+
+在完整 JR 安装根目录运行以下命令。列表和详情里的 `after` 都应显示 Time 的项目说明，详情还列出动作的输入示例：
+
+```sh
+global-jr show --in plugins/time --kind action
+global-jr show after --in plugins/time --kind action
+```
+
+[随版动作清单](../../README.md#组合随版工具动作)保留提供方和所选动作的说明、示例与扩展字段。
+说明和[示例](../../../docs/composition/manifest.md#示例的展示顺序)各自优先用动作声明；扩展数据不增加公开入口。
+版本取本次 JR 构建版本，不带作者命令、构建配置、源码绑定或本机部署。只保留仍在交付范围内的默认动作。
+
+- Python 和 Rust 客户端、Events、Time 和服务客户端动作使用各自目录中的模块和随包资源。服务清单只交付请求、查询和执行控制动作。
+- 声明查询、构建与管理动作共用 `plugins/tool-actions.mjs`。JR 统一准备资料，不运行这些工具的资源生成器。
+  请[直接绑定安装目录中的清单](../../distribution/README.md#核对动作来源和项目版本)，不要只复制清单。

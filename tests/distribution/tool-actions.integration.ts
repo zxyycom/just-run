@@ -59,6 +59,8 @@ assert.equal(builderManifest.version, installedManifest.version);
 assert.equal(managerManifest.version, installedManifest.version);
 const sharedFile = join(installRoot, "plugins/tool-actions.mjs");
 console.log("随版共享动作模块字节数：", (await readFile(sharedFile)).length, "；JR 入口字节数：", (await readFile(cli)).length);
+const time = await readDocument(resolve(import.meta.dirname, "../../plugins/time/jr.yaml"));
+assert(object(time) && typeof time.description === "string" && time.description.trim());
 await rename(feed, join(base, "offline-feed"));
 // 此后命令和动作均来自安装目录。
 const declarations = join(installRoot, "plugins/declarations/jr.yaml");
@@ -66,6 +68,7 @@ await writeFile(join(tool, "jr.yaml"), JSON.stringify({ plugins: {
   make: builderFile,
   manage: managerFile,
   query: declarations,
+  clock: join(installRoot, "plugins/time/jr.yaml"),
   python: join(installRoot, "clients/python/jr.yaml"),
   rust: join(installRoot, "clients/rust/jr.yaml"),
 }, exports: { actions: { pipeline: { module: "./pipeline.mjs", callbacks: { "/build": {}, "/add": {}, "/list": {} } } } } }));
@@ -106,6 +109,13 @@ async function action(name: string, input: unknown, entry = cli) {
   assert(Array.isArray(rows) && rows.length === 1 && object(rows[0]));
   return rows[0].result;
 }
+const clock = { in: tool, from: "clock", kind: "action" };
+assert.partialDeepStrictEqual(await action("manage.show", clock), [{ name: "after", description: time.description }]);
+const sample = { at: 1000, delay: 5000 };
+assert.partialDeepStrictEqual(await action("manage.show", { ...clock, name: "after" }), {
+  name: "clock.after", description: time.description, examples: [sample],
+});
+assert.deepEqual(await action("clock.after", sample), { nextAt: 6000 });
 for (const { language, manifest: name, files } of clientPackages) {
   const directory = join(installRoot, "clients", language);
   const manifest = join(directory, name);

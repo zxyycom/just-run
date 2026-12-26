@@ -6,12 +6,13 @@ import { stringify } from "yaml";
 import delivery from "../plugins/delivery/package.json" with { type: "json" };
 import runtime from "../plugins/runtime/package.json" with { type: "json" };
 import { compile } from "@just-run/build/compile";
+import { withVersion } from "@just-run/build/version";
 import { build, type ResourceMap } from "@just-run/build";
 import { readDocument } from "@just-run/dsl/document";
 import { readAll } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts";
 import { settingsEntry, settingsPackage } from "./pack-settings.ts";
-import { actionModule, toolActions } from "./tool-actions.ts";
+import { actionManifest, actionModule, toolActions } from "./tool-actions.ts";
 
 // 按使用场景选择离线资料。插件专题与自己的入口一起交付，Runtime 同时用于独立 Node 包。
 const guides = new Set([
@@ -111,16 +112,15 @@ const serviceExample = [
 async function bundledActions(dir: string, version: string, names?: string[]) {
   const destination = installed(dir);
   const project = await readAll(join(repository, dir, "jr.yaml"));
-  const actions = names ? Object.fromEntries(names.map(key => [key, project.actions[key]])) : project.actions;
-  const definition = { ...project, cli: {}, actions };
+  const entries = { actions: names ?? Object.keys(project.actions) };
   await using out = await mkdtempDisposable(join(tmpdir(), "jr-client-"));
-  const { files, resources: assets } = await build({ definition, args: [out.path] });
+  const { files, resources: assets } = await build({ definition: withVersion(project, version), args: [out.path] }, { entries });
   const report = await readDocument(join(out.path, "build.json"));
-  if (!object(report) || !object(report.exports)) throw new Error(project.file + "：客户端构建记录缺少 exports");
+  if (!object(report) || !object(report.exports) || !object(report.exports.actions)) {
+    throw new Error(project.file + "：随版构建记录缺少 exports.actions");
+  }
   const resources: ResourceMap = {
-    [destination + "/jr.yaml"]: { content: stringify({
-      name: project.name, version, exports: report.exports, resources: assets.length ? assets : undefined,
-    }) },
+    [destination + "/jr.yaml"]: actionManifest(project, version, report.exports.actions, assets),
   };
   // 随版动作和客户端源码都是文本；遇到二进制资源时不能按 UTF-8 有损转换。
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

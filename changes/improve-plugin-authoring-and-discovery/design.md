@@ -1,47 +1,68 @@
 # Design
 
-以一个消费项目发现动作、检查请求、切换版本的过程验证方案。下面的接口名和优先级都是建议，尚未定版。
+从消费项目查动作、换通道和核对版本的过程出发，区分已有能力与仍需验证的改进建议。
 
 ## Context
 
-观察版本：JR 0.2.0（`0aa38df`）。以下是外部消费项目的使用反馈，复现时可以换成仓库内的示例动作。
+### 历史反馈：JR 0.2.0（`0aa38df`）
 
-- [插件查询](../../plugins/README.md)已能用 `global-jr plugin info check --alias system-one --kind action` 查到契约。在同一全局环境直接查 `system-one.check` 没有命中。新版构建的独立制品已能用 `--path` 查子命令和资源，见[分发说明](../../docs/distribution/build.md)。
-- [回调契约](../../docs/plugins/binding.md)区分预览时的空占位和调用时的实际参数。System One 的单次命令固定走 Magpie，已直接复用其账户 Schema；可替换的 JR 通道没有通用的离线检查入口。
-- 旧开发版从作者目录升级时，曾需先移除绑定、再启用并链接。0.2.0 只验证过隔离环境全新安装，尚未证明跨版本升级仍有同一问题。
+- 外部使用方用当时的 `global-jr plugin info check --alias system-one --kind action` 查到了契约，在同一全局环境直接查 `system-one.check` 没有命中。
+- 当时接入的 System One 单次命令固定走 Magpie，复用其账户 Schema。JR 请求能替换通道，但预览检查的是空占位，不是发送实参。
+- 旧开发版从作者目录升级时曾需先移除绑定、再启用并链接。0.2.0 当时只验证了隔离环境全新安装，不能据此判断跨版本升级。
+
+### 现行用法（`1282222`）
+
+在[离线示例](../../plugins/extensions/system-one/examples/offline/jr.yaml)目录，使用方没有转导入口，`global-jr show --in .` 返回 `[]`。按[直接依赖](../../docs/plugins/query.md#查找并调用原动作)仍能查到 `$system-one.check`：
+
+```sh
+global-jr deps system-one --in .
+global-jr show --from system-one --kind action --in .
+global-jr show check --from system-one --kind action --in .
+```
+
+用 `deps` 核对来源和版本。动作列表里是原名 `check`，详情返回 `name: system-one.check`、`declaration.name: check` 和契约。不带 `--from` 只查本层公开名，不自动拆分带点的名字。
+
+**回调校验**：[预览](../../docs/execution/overview.md#从请求得到结果)检查绑定和空占位。单独预览目标可检查已知输入，但不检查原调用方的回调约定。直到 [`ctx.call`](../../docs/plugins/binding.md#回调参数) 才先按回调、再按目标检查实参。
+
+**换通道**：System One 的 [Node 入口](../../plugins/extensions/system-one/README.md#在-node-中离线检查)可直接检查数据。[JR 请求](../../plugins/extensions/system-one/README.md#在-jr-项目中复用)用 `$system-one.check` 检查数据时，对传入的回调只查绑定。
+真正发送时给 `$system-one` 指定 `via`。[单次命令](../../plugins/extensions/system-one/settings.md#选择默认通道)从 Settings 取得[已授权的绑定](../../plugins/settings/providers.md#绑定稍后调用的动作)。通道可换，账户别名能否使用由通道判断。
+
+**命令与动作**：构建时可[从类型生成动作契约](../../docs/plugins/contracts.md#从声明生成帮助和校验规则)，[CLI 签名和选项](../../plugins/cli/README.md#签名与选项)仍需单独声明。例如 [System One 的 `models`](../../plugins/extensions/system-one/jr.yaml) 命令有动作不接收的 `--refresh`。交付后可用 [`show --artifact`](../../docs/plugins/query.md#查询交付的命令和来源) 核对带结构化描述的命令、子命令和资源。
 
 ## Goals / Non-Goals
 
-优先复用 JR 的绑定解析、输入校验、帮助和选版机制。用第二个消费项目验证可替换性，避免把具体供应商、账户格式或计费规则写进 JR。调度器重构、部署常驻实例和业务适配留在本次范围外。
+用第二个消费项目验证契约能否复用、通道能否替换。按[使用入口组合能力](../../docs/development/composition.md)：普通函数可直接用，命令只在需要动作契约时接到动作。供应商、账户格式和计费规则留给业务方。不涉及调度器重构或实例部署。
 
 ## Decisions
 
 ### Intended Change
 
-1. **P1 · 回调实参离线校验。** 候选 `ctx.validateCall(expression, input)`。用调用方回调契约和目标动作的输入契约校验已生成的参数，区分失败位置与运行时待定项。检查不执行目标、求键或读取动态槽位，不申请执行额度，也不消耗回调调用位置。
-2. **P1 · 从 Schema 生成 CLI 选项。** 在[命令声明](../../plugins/cli/README.md)中允许显式选择从动作 Schema 推导简单字段、枚举、说明和默认值展示，例如 `optionsFrom: schema`。沿用现有声明生成流程，允许单独指定位置参数、别名和展示方式。
-3. **P1 · 按动作引用发现依赖。** 允许沿用请求名查询，如 `global-jr plugin info system-one.check`；用 `plugin list --alias system-one` 逐层列出该依赖的公开入口。这里选择的是依赖范围；已有的 `filter-plugin-list` 草案负责在选定范围内筛选结果。
-4. **P2 · 作者目录升级与回退。** 先根据[安装说明](../../docs/installation/start.md)复测现有命令。若有缺口，考虑在构建和验证通过后一起切换声明、锁和受管链接，保留上一版可恢复绑定。候选入口为 `upgrade` 和 `rollback`。
-5. **P2 · 解释预览。** 候选 `preview --explain`，按任务展示选中的项目、版本、动作、[本地或托管绑定](../../docs/execution/overview.md)、已声明的资源约束和运行时待定项。文件访问、联网和费用提示标注声明来源；缺少声明时显示未知。
-6. **P3 · 查询 JR 自身版本。** 单独运行 `jr --version` 或 `global-jr --version` 时显示当前入口的版本及可核实的构建来源，带选版参数时继续按原语义执行。
+以下优先级和验收场景均为建议，尚未决定是否新增接口。
+
+1. **P1 · 离线核对回调实参。** 评估能否在实参已生成但不发起调用时，按原绑定检查双方输入契约，区分哪一方拒绝、哪些值仍待求取。
+2. **P1 · 复用 CLI 字段。** 评估由作者选择从动作 Schema 复用简单字段、枚举、说明和默认值展示。位置参数、别名和命令专属选项仍由命令声明决定。
+3. **P1 · 按请求引用找动作。** 只评估能否免去手工拆分别名和原名。`show --from` 已能列出直接依赖的入口；[列表筛选](../filter-plugin-list/proposal.md)另议。
+4. **P2 · 作者目录升级与回退。** 先核对[作者目录构建与启用](../../docs/installation/releases.md#从作者目录安装)和[发行依赖切换](../../docs/installation/releases.md#持久切换)，区别于[受管安装目录升级](../../docs/installation/directory.md#在原位置升级)。若仍有缺口，再考虑验证新版后一起切换声明、锁和受管链接，保留可恢复的旧绑定。
+5. **P2 · 解释预览。** 评估能否按任务说明提供方、版本、动作、[本地或托管绑定](../../docs/execution/overview.md#将原命令绑定到实例)、资源约束与待定项。文件访问、联网和费用提示须有声明来源，否则标为未知。
+6. **P3 · 核对 JR 自身版本。** [`global-jr check`](../../docs/installation/start.md#检查运行环境) 能定位入口，`deps` 查的是依赖版本。默认入口的 `--version` 用于选版。待评估如何单独确认当前入口的 JR 版本和构建来源。
 
 ### Resulting Impacts
 
 | 验收场景 | 可观察结果 |
 | --- | --- |
-| 替换回调 | 同一个别名值在严格通道被拒、在宽松通道通过。校验期间模拟发送次数为零；随后显式调用只发送一次。 |
+| 替换回调 | 同一账户别名在严格通道被拒、宽松通道通过。检查不执行目标、不求键、不取动态槽位、不申请执行额度、不占用调用位置。模拟发送次数为零；随后显式调用只发送一次。 |
 | 修改一个枚举 | 源码命令、独立制品帮助、结构化查询和参数校验一致。仅展示 Schema 默认值时，省略字段仍保持省略。 |
-| 从请求定位动作 | 简写与显式别名查询命中相同版本和契约。重名时有消歧提示，未导出的动作保持不可见。 |
+| 从请求定位动作 | 与显式 `--from` 查询命中相同提供方、版本和契约。重名时有消歧提示，未导出的动作不因简写变得可见。 |
 | 隔离升级 | 在临时 `JR_HOME` 演练 A → B → A；模拟构建失败和链接冲突后旧命令仍可用，来源变化须明确确认。 |
-| 对比两种预览 | 普通预览的 JSON 保持稳定；解释模式能区分声明与实际可用性，不连接实例，不新增材料、账户或凭据回显。 |
-| 版本与选版 | 核对全局和项目内入口；保留 `--version 别名@版本 <命令>` 的选版行为和项目命令参数转发。 |
+| 解释预览 | 保持普通预览的 JSON 稳定。区分声明与实际可用性，不连接实例，不新增材料、账户或凭据回显。 |
+| 版本与选版 | 核对全局和项目内入口；保留 [`--version 别名@版本 <命令>`](../../docs/installation/releases.md#临时试用) 的选版行为和项目命令参数转发。 |
 
 ## Risks / Trade-offs
 
-静态通过只说明已知约束匹配，运行时仍要检查权限、动态值和返回结果。复杂 Schema 无法无损映射为命令行选项时，应明确提示手写声明。查询依赖要沿用原项目可见性，不能因简写转向另一个环境。
+静态通过只说明已知约束匹配，不能替代实际调用时的授权和双方校验。复杂 Schema 无法无损映射为命令行选项时，应保留手写声明。按引用查询不能跨环境重试，也不能沿未转导的依赖继续查找。
 
 ## Open Questions
 
 - 校验遇到动态槽位时，是按字段返回待定原因，还是只返回本次可检查的范围？
 - 同名入口、含点名称及嵌套别名如何消歧？先用两个不同消费项目核对现有解析规则。
-- 作者目录的新版本能否用现有命令保留链接和锁？先记录隔离复测结果，再决定是否需要独立的升级变更。
+- 从作者目录换版时，现有命令能否让受管链接跟随新版，失败时保留原锁和旧入口？先记录隔离复测结果，再决定是否需要独立的升级变更。

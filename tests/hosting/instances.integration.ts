@@ -10,8 +10,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { connect, openClient } from "../../plugins/service/client.ts";
-import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/sources/source.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { selectDependency } from "../../plugins/sources/source.ts";
 import { configureInstance, connectInstance } from "../../plugins/service/instances.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { serve } from "../../plugins/service/server.ts";
@@ -196,8 +196,8 @@ try {
       name: "just-run", version, exports: { cli: { "global-jr": "cli.mjs" } },
       artifacts: { default: { "cli.mjs": { url: "./cli.mjs", sha256: hash("sha256", code) } } },
     }));
-    await manageProject("install", {}, project);
-    const { pin } = await selectProject(project, "local", "./release.yaml");
+    await manageDependencies("install", {}, project);
+    const { pin } = await selectDependency(project, "local", "./release.yaml");
     assert.equal(pin?.version, version, "项目锁必须选中指定的调用方版本");
     return async () => {
       const args = [entry, "exec", "--in", ".", "--from", "local", "--", "global-jr", "service", "health"];

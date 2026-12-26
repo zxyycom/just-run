@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { preview, run } from "../../plugins/local/index.ts";
 import { validator } from "../../plugins/schema/schema.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
-import { invokeProject } from "../../plugins/manager/dispatch.ts";
+import { invokeCommand } from "../../plugins/manager/dispatch.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { listEntries } from "../../plugins/declarations/discovery.ts";
@@ -35,7 +35,7 @@ test("帮助、详情与执行只走选中的命令；完整枚举仍检查缺�
     writeFileSync(new URL("loaded", import.meta.url), "");
     export default ({id}) => "lib:" + id;`);
   async function invoke(...args: string[]) {
-    const result = await invokeProject(args, root);
+    const result = await invokeCommand(args, root);
     assert.equal(result.exitCode, 0, result.stderr);
     assert.equal(result.stderr, "");
     return result.stdout;
@@ -52,7 +52,7 @@ test("帮助、详情与执行只走选中的命令；完整枚举仍检查缺�
   assert(existsSync(path("lib/loaded")), "实际执行应命中同一份导入探针");
   assert.equal(await invoke("part", "get", "B"), "lib:B");
   assert.equal(await invoke("tools", "inspect", "module", "C"), "lib:C");
-  await assert.rejects(invokeProject(["unknown"], root), /找不到公开命令.*unknown/);
+  await assert.rejects(invokeCommand(["unknown"], root), /找不到公开命令.*unknown/);
   await assert.rejects(listEntries(root), /missing\.yaml/);
 });
 
@@ -64,7 +64,7 @@ test("最终名称判重包含本地私有动作和带前缀的依赖命令", as
   });
   await put("commands.yaml", { exports: { cli: { read: { call: "./read.mjs" } } } });
   await assert.rejects(queryEntries({ name: "count", kind: "action" }, file), /名称冲突.*count/);
-  await assert.rejects(invokeProject(["kit.read", "--help"], file), /名称冲突.*kit\.read/);
+  await assert.rejects(invokeCommand(["kit.read", "--help"], file), /名称冲突.*kit\.read/);
 });
 
 test("重叠别名分别匹配剩余名称与默认动作，两个命中仍冲突", async t => {
@@ -216,7 +216,7 @@ test("直接依赖的公开命令和默认动作不能充当使用方未公开�
     const file = await put("reader.yaml", { plugins, exports, defaultAction: "kit" });
     await assert.rejects(listEntries(file), /defaultAction.*kit.*公开动作/);
     await put("reader.yaml", { plugins, exports, defaultCli: "kit.notes" });
-    await assert.rejects(invokeProject(["--help"], file), /defaultCli.*命令树/);
+    await assert.rejects(invokeCommand(["--help"], file), /defaultCli.*命令树/);
   }
 });
 
@@ -238,9 +238,9 @@ test("整组转导与显式同名、挂载环路不能被定向查找掩盖", as
     plugins: { kit: "./kit.yaml" }, exports: { cli: { $merge: ["kit#cli", { show: { call: "./show.mjs" } }] } },
   });
   await put("kit.yaml", { exports: { cli: { show: { call: "./show.mjs" } } } });
-  await assert.rejects(invokeProject(["show", "--help"], root), /冲突.*show/);
+  await assert.rejects(invokeCommand(["show", "--help"], root), /冲突.*show/);
   await put("kit.yaml", { plugins: { back: "./conflict.yaml" }, exports: { cli: { show: "back#cli/show" } } });
-  await assert.rejects(invokeProject(["show", "--help"], root), /项目循环依赖/);
+  await assert.rejects(invokeCommand(["show", "--help"], root), /项目循环依赖/);
 });
 
 test("合并首次加载，不缓存无键结果；稳定调用保留契约而不重读清单", async t => {

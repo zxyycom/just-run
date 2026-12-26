@@ -19,20 +19,20 @@ async function readable(file: string) {
   }
 }
 
-export async function sourceDocumentation(project: { file: string; doc: { documentation?: unknown; resources?: unknown } }): Promise<Documentation> {
-  const root = dirname(project.file);
-  if (project.doc.documentation !== undefined) {
-    if (isStringArray(project.doc.resources)) {
-      return artifactDocumentation(root, project.doc.documentation, project.doc.resources);
+export async function sourceDocumentation(manifest: { file: string; doc: { documentation?: unknown; resources?: unknown } }): Promise<Documentation> {
+  const root = dirname(manifest.file);
+  if (manifest.doc.documentation !== undefined) {
+    if (isStringArray(manifest.doc.resources)) {
+      return artifactDocumentation(root, manifest.doc.documentation, manifest.doc.resources);
     }
     // 发行安装目录的清单不带 resources；同目录锁保留已校验的制品清单。
     const lockFile = join(root, "jr.lock");
     const pin = locked(await readFile(lockFile, "utf8"), lockFile);
-    if (!("artifacts" in pin)) throw new Error(project.file + "：文档描述与发行锁不一致");
+    if (!("artifacts" in pin)) throw new Error(manifest.file + "：文档描述与发行锁不一致");
     const resources = Object.keys(pin.artifacts);
-    const declared = readDeliveryDocumentation(project.doc.documentation, resources, project.file + " documentation");
+    const declared = readDeliveryDocumentation(manifest.doc.documentation, resources, manifest.file + " documentation");
     if (JSON.stringify(pin.documentation) !== JSON.stringify(declared)) {
-      throw new Error(project.file + "：文档描述与发行锁不一致");
+      throw new Error(manifest.file + "：文档描述与发行锁不一致");
     }
     return artifactDocumentation(root, declared, resources);
   }

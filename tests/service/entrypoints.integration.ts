@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { openActions } from "../../plugins/runtime/actions.ts";
-import { manageProject } from "../../plugins/install/install.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-entry-"));
 const home = process.env.JR_HOME = join(lab.path, "home");
@@ -87,8 +87,8 @@ for (const version of ["1.0.0", "2.0.0"]) {
 }
 await writeFile(join(feed, "jr.yaml"), JSON.stringify({ name: "stamp", versions }));
 await writeFile(file, "plugins: {stamp: '1.0.0'}");
-await manageProject("install", {}, file);
-await manageProject("use", { target: "stamp@2.0.0" });
+await manageDependencies("install", {}, file);
+await manageDependencies("use", { target: "stamp@2.0.0" });
 await writeFile(join(lab.path, "check.yaml"), "run: {$stamp.mark: null}");
 const local = await openActions({ in: app });
 const global = await openActions({ global: true }).catch(async (error: unknown) => {

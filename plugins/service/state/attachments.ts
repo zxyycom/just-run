@@ -9,9 +9,9 @@ import { moduleParts } from "@just-run/contracts";
 import { archiveId, isDigest, publishFile, restoreArchive, saveArchive } from "./archive.ts";
 import { frozenSource, prepareHostedAction } from "./hosted-action.ts";
 import { manifestInput } from "../manifest-input.ts";
-import { selectProject } from "@just-run/sources/resolve";
+import { selectDependency } from "@just-run/sources/resolve";
 import { checkRuntime } from "@just-run/sources/release";
-import { type ProjectRef } from "@just-run/sources/references";
+import { type DependencyRef } from "@just-run/sources/references";
 import { readDependencies } from "@just-run/sources/dependencies";
 import { readAll } from "@just-run/declarations/manifest";
 import { checkName, text, isStringArray, object, type Binding, type Quotas } from "@just-run/contracts";
@@ -49,9 +49,9 @@ async function providerOf(manifest: string, alias?: string) {
   // 开发授权摘要覆盖提供方整份清单。使用方只提供别名与锁，不参与该摘要。
   if (!alias) return { provider: await readAll(manifest), source: manifest, kind: "source" };
   const owner = await readDependencies(manifest);
-  const ref: ProjectRef | undefined = Object.hasOwn(owner.refs, alias) ? owner.refs[alias] : undefined;
+  const ref: DependencyRef | undefined = Object.hasOwn(owner.refs, alias) ? owner.refs[alias] : undefined;
   if (!ref) throw new Error("未声明项目依赖 " + alias);
-  const { file, pin, doc, packageVersion } = await selectProject(manifest, alias, ref);
+  const { file, pin, doc, packageVersion } = await selectDependency(manifest, alias, ref);
   const provider = await readAll(file, doc);
   if (pin) {
     // 发行清单把入口和资源都列为制品。按声明排除入口，随包的脚本也可以是运行时资源。

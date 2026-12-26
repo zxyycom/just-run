@@ -9,8 +9,8 @@ import { build, publish } from "../../plugins/build/index.ts";
 import { invocation } from "../../plugins/cli/invocation.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { findSettings, listSettings } from "../../plugins/manager/settings-discovery.ts";
-import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/sources/source.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { selectDependency } from "../../plugins/sources/source.ts";
 import type { Json } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -94,15 +94,15 @@ test("真实构建与发行锁保留仅动作、脚本、自有命令及改挂�
 
   const plugins = { lib: "../release/jr.yaml", action: "../action-release/jr.yaml" };
   const app = await put("app/jr.yaml", { plugins });
-  await manageProject("install", {}, app);
+  await manageDependencies("install", {}, app);
   const home = await put("home/jr.yaml", { plugins });
-  await manageProject("install", {}, home);
+  await manageDependencies("install", {}, home);
   await put("through/jr.yaml", { plugins: { bridge: "../app/jr.yaml" } });
   for (const name of ["image", "author", "action", "release", "action-release"]) {
     await rename(file(name), file(name + "-offline"));
   }
-  const toolFile = (await selectProject(app, "lib", plugins.lib)).file;
-  const actionFile = (await selectProject(app, "action", plugins.action)).file;
+  const toolFile = (await selectDependency(app, "lib", plugins.lib)).file;
+  const actionFile = (await selectDependency(app, "action", plugins.action)).file;
   const rows = await listSettings(file("app"));
   assert.deepEqual(new Set(rows.map(({ id, version, names }) => ({ id, version, names: new Set(names) }))), new Set([
     { id: "tool", version: "3.0.0", names: new Set(["lib"]) },
@@ -161,9 +161,9 @@ test("两个内容相同但来源不同的内联声明保留冲突，发行后�
   await build({ file: project, args: [file("out")] });
   await publish({ file: project, args: [file("out"), file("release")] });
   const app = await put("app/jr.yaml", { plugins: { lib: "../release/jr.yaml" } });
-  await manageProject("install", {}, app);
+  await manageDependencies("install", {}, app);
   for (const dir of ["left", "right", "author", "release"]) await rename(file(dir), file(dir + "-offline"));
-  const directory = dirname((await selectProject(app, "lib", "../release/jr.yaml")).file);
+  const directory = dirname((await selectDependency(app, "lib", "../release/jr.yaml")).file);
   const rows = await listSettings(directory);
   assert.deepEqual(rows.map(({ id, names }) => [id, names]), [["same", ["first"]], ["same", ["second"]]]);
   assert.notEqual(rows[0].source, rows[1].source);

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { verifyActionExample } from "../../plugins/local/examples.ts";
-import { checkProjectExamples } from "../../plugins/declarations/examples.ts";
+import { checkManifestExamples } from "../../plugins/declarations/examples.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { developmentPlugins } from "../../scripts/dev-plugins.ts";
@@ -40,7 +40,7 @@ if (!selected.size) {
       ...excluded.map(name => `plugins/${name}/**`)],
   })) {
     const project = await readAll(join(root, file));
-    entries += await checkProjectExamples(project, supplied.get(file));
+    entries += await checkManifestExamples(project, supplied.get(file));
     pending.delete(file);
     projects++;
   }
@@ -83,21 +83,21 @@ if (!selected.size) {
       export default data => { appendFileSync(new URL("calls", import.meta.url), "C"); return data; };`);
     await writeFile(at("calls"), "");
     const probe = await readAll(at("probe.yaml"));
-    await checkProjectExamples(probe);
+    await checkManifestExamples(probe);
     assert.equal(await readFile(at("calls"), "utf8"), "", "只读检查不能导入或执行示例模块");
     await verifyActionExample(probe, { action: "count", index: 1, expected: sample });
     assert.equal(await readFile(at("calls"), "utf8"), "IC");
     const broken = await readAll(notebook.file);
     broken.actions.count = { module: "./text.mjs#count", examples: [{ text: 1 }],
       schema: { type: "object", properties: { text: { type: "string" } } } };
-    await assert.rejects(checkProjectExamples(broken), /count.examples\[0\].*text.*schema/);
+    await assert.rejects(checkManifestExamples(broken), /count.examples\[0\].*text.*schema/);
     broken.cli.notes = { call: "$absent" };
     broken.actions.count = notebook.actions.count;
-    await assert.rejects(checkProjectExamples(broken), /cli.notes.call.*absent/);
+    await assert.rejects(checkManifestExamples(broken), /cli.notes.call.*absent/);
     broken.cli.notes = { commands: { "show <text>": { call: "$count", examples: [{ text: "" }] } } };
-    await assert.rejects(checkProjectExamples(broken), /cli.notes.show.examples\[0\].*text.*schema/);
+    await assert.rejects(checkManifestExamples(broken), /cli.notes.show.examples\[0\].*text.*schema/);
     broken.cli.notes = { call: "./missing.mjs" };
-    await assert.rejects(checkProjectExamples(broken), /cli.notes.*missing.mjs/);
+    await assert.rejects(checkManifestExamples(broken), /cli.notes.*missing.mjs/);
     console.log("count：请求预览、两例长度及入口、序号、输入和预期诊断通过");
   }
   if (selected.has("transform")) {

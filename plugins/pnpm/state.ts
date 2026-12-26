@@ -77,7 +77,7 @@ function checkSettings(file: string, config: unknown) {
   if (conflict) throw new Error(file + "：无法保证 pnpm 写入范围，请检查 " + conflict);
 }
 
-export async function pnpmProject(path: string) {
+export async function packageLocation(path: string) {
   const directory = await realpath(path);
   const settings: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
@@ -134,9 +134,9 @@ async function copyWindowsLink(source: string, destination: string) {
 }
 
 export async function withPnpmState<T>(
-  project: Awaited<ReturnType<typeof pnpmProject>>, frozen: boolean, run: () => Promise<string>, apply: () => Promise<T>,
+  location: Awaited<ReturnType<typeof packageLocation>>, frozen: boolean, run: () => Promise<string>, apply: () => Promise<T>,
 ): Promise<T> {
-  const lock = join(project.root, "pnpm-lock.yaml");
+  const lock = join(location.root, "pnpm-lock.yaml");
   const previous = await readText(lock);
   if (previous === undefined) {
     if (frozen) throw new Error(lock + "：冻结安装前需要已有锁文件");
@@ -149,11 +149,11 @@ export async function withPnpmState<T>(
   const files = new Map<string, string | undefined>([[lock, previous]]);
 
   // 回滚不能假定旧压缩包仍在或能联网重装。只备份目标和共享模块，不跟随源码链接。
-  const backup = await mkdtemp(join(project.root, ".jr-pnpm-"));
+  const backup = await mkdtemp(join(location.root, ".jr-pnpm-"));
   const modules = new Map<string, string>();
   let keep = false;
   try {
-    for (const dir of project.dirs) {
+    for (const dir of location.dirs) {
       const path = join(dir, "node_modules");
       const saved = join(backup, String(modules.size), "node_modules");
       const stat = await lstat(path).catch(absent);
@@ -172,10 +172,10 @@ export async function withPnpmState<T>(
       modules.set(path, saved);
     }
     // 只在持锁期间取快照。预检或复制期间有改动时，直接退出，不进入回滚。
-    for (const [file, checked] of project.checked) {
+    for (const [file, checked] of location.checked) {
       const text = await readText(file);
       if (text !== checked) throw new Error(file + "：准备期间已被修改，请重试");
-      if (file !== join(project.root, "package.json") || project.directory === project.root) files.set(file, text);
+      if (file !== join(location.root, "package.json") || location.directory === location.root) files.set(file, text);
     }
     if (await readText(lock) !== previous) throw new Error(lock + "：准备期间已被修改，请重试");
     const installed = new Map<string, string | undefined>();

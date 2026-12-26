@@ -1,26 +1,26 @@
 import { unlink } from "node:fs/promises";
 import { readText, replace } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
-import { isPackageRef, type ProjectRef } from "@just-run/sources/references";
+import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
 import { readAll } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/document";
 
-function sameReference(a?: ProjectRef, b?: ProjectRef) {
+function sameReference(a?: DependencyRef, b?: DependencyRef) {
   if (!a || !b || typeof a === "string" || typeof b === "string") return a === b;
   if (isPackageRef(a) || isPackageRef(b)) return isPackageRef(a) && isPackageRef(b) && a.package === b.package;
   return a.release === b.release && a.source === b.source && a.version === b.version;
 }
 
-export async function projectState(file: string, original?: string) {
+export async function manifestState(file: string, original?: string) {
   // 读取仍经项目统一校验；只在需要改变声明时编辑未展开的 YAML 节点。
   const raw = original ?? "plugins: {}\n";
   const definition = (text: string) => readAll(file, parseRequest(text, "yaml"));
   const current = await definition(raw);
   const { doc, refs, plugins } = current;
-  const changes = new Map<string, ProjectRef | undefined>();
+  const changes = new Map<string, DependencyRef | undefined>();
 
-  function change(alias: string, spec?: ProjectRef) {
+  function change(alias: string, spec?: DependencyRef) {
     if (Object.hasOwn(plugins, alias) && !Object.hasOwn(refs, alias)) {
       throw new Error(file + " plugins." + alias + "：已有同名模块");
     }

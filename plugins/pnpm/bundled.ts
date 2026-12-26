@@ -11,10 +11,10 @@ import { intersects, satisfies, valid, validRange } from "semver";
 import { readText, replace } from "@just-run/paths/text";
 import { object } from "@just-run/contracts";
 import { packageName } from "@just-run/sources/package-name";
-import type { pnpmProject } from "./state.ts";
+import type { packageLocation } from "./state.ts";
 
 type Bundle = { name: string; version: string; directory: string };
-type Project = Awaited<ReturnType<typeof pnpmProject>>;
+type PackageLocation = Awaited<ReturnType<typeof packageLocation>>;
 type Importer = { name: string; version?: string };
 type PnpmSources = {
   pack(directory: string, output: string): Promise<void>;
@@ -133,22 +133,22 @@ function hasImporterResolution(importer: unknown, bundle: Bundle) {
 
 // 仅为本次安装涉及的精确版本增加来源。锁定制品和适用的用户覆盖优先。
 export async function prepareBundled(
-  project: Project, operation: "install" | "add" | "update" | "remove", target: string | undefined,
+  location: PackageLocation, operation: "install" | "add" | "update" | "remove", target: string | undefined,
   frozen: boolean, root: string | undefined, pnpm: PnpmSources,
 ) {
   if (!root || frozen || operation !== "install" && operation !== "add") return;
-  const source = target && localSource(target, project.directory);
+  const source = target && localSource(target, location.directory);
   const targetVersion = target?.indexOf("@", 1) ?? -1;
   const bundles = await catalog(root);
   if (!bundles.length) return;
-  const workspaceFile = join(project.root, "pnpm-workspace.yaml");
+  const workspaceFile = join(location.root, "pnpm-workspace.yaml");
   const raw = await readText(workspaceFile);
   const config: unknown = raw === undefined ? {} : parse(raw, { merge: true });
   const overrides = object(config) && object(config.overrides) ? Object.keys(config.overrides) : [];
-  const lockText = await readText(join(project.root, "pnpm-lock.yaml"));
+  const lockText = await readText(join(location.root, "pnpm-lock.yaml"));
   const lock: unknown = lockText === undefined ? {} : parse(lockText);
   const locked = object(lock) && object(lock.packages) ? Object.keys(lock.packages) : [];
-  const member = relative(project.root, project.directory).split(sep).join("/") || ".";
+  const member = relative(location.root, location.directory).split(sep).join("/") || ".";
   const importerLock = object(lock) && object(lock.importers) ? lock.importers[member] : undefined;
   const candidates = bundles.filter(bundle => !locked.some(key => key === bundle.name + "@" + bundle.version
     || key.startsWith(bundle.name + "@" + bundle.version + "(")));
@@ -157,7 +157,7 @@ export async function prepareBundled(
   const workspaceSources = new Map<Bundle, boolean>();
   let workspaceLinking: string | undefined;
   async function hasWorkspaceSource(bundle: Bundle, direct: boolean) {
-    if (!project.workspace) return false;
+    if (!location.workspace) return false;
     workspaceLinking ??= await pnpm.workspaceLinking();
     if (workspaceLinking !== "deep" && (!direct || workspaceLinking !== "true")) return false;
     const previous = workspaceSources.get(bundle);
@@ -169,7 +169,7 @@ export async function prepareBundled(
     }
     if (!Array.isArray(members)) throw new Error(workspaceFile + "：pnpm list 未返回工作区成员数组");
     const present = members.some(item => object(item) && item.name === bundle.name && item.version === bundle.version
-      && typeof item.path === "string" && isAbsolute(item.path) && !!relative(project.directory, item.path));
+      && typeof item.path === "string" && isAbsolute(item.path) && !!relative(location.directory, item.path));
     workspaceSources.set(bundle, present);
     return present;
   }
@@ -193,8 +193,8 @@ export async function prepareBundled(
     }
     return deps;
   }
-  async function inspectProject(selection: { only?: string; except?: string }): Promise<Record<string, unknown>> {
-    const manifest = await readText(join(project.directory, "package.json"));
+  async function inspectPackage(selection: { only?: string; except?: string }): Promise<Record<string, unknown>> {
+    const manifest = await readText(join(location.directory, "package.json"));
     return manifest === undefined ? {} : inspect(JSON.parse(manifest), true, selection);
   }
   if (operation === "add") {
@@ -203,7 +203,7 @@ export async function prepareBundled(
     const pkg = incoming?.manifest;
     const replacing = source ? (object(pkg) && typeof pkg.name === "string" ? pkg.name : undefined)
       : target?.slice(0, targetVersion < 0 ? undefined : targetVersion);
-    await inspectProject({ except: replacing });
+    await inspectPackage({ except: replacing });
     // 普通目录参数建立链接；其依赖由原目录负责。
     if (source && incoming && (!incoming.directory || source.installDirectory)) await inspect(pkg, false);
   } else if (source) {
@@ -212,10 +212,10 @@ export async function prepareBundled(
   } else {
     // 指定版本的定向 install 不会按旧的 file: 声明安装。
     if (targetVersion >= 0) return;
-    const deps = await inspectProject({ only: target });
+    const deps = await inspectPackage({ only: target });
     const paths = new Map<string, boolean>();
     for (const spec of target ? [deps[target]] : Object.values(deps)) {
-      const local = typeof spec === "string" ? localSource(spec, project.directory) : undefined;
+      const local = typeof spec === "string" ? localSource(spec, location.directory) : undefined;
       if (local) paths.set(local.path, local.installDirectory || paths.get(local.path) === true);
     }
     for (const [path, installDirectory] of paths) {
@@ -229,7 +229,7 @@ export async function prepareBundled(
   if (!doc.has("overrides")) doc.set("overrides", doc.createNode({}));
   if (!isMap(doc.get("overrides", true))) throw new Error(workspaceFile + "：需要可编辑的 overrides 映射");
   const created: string[] = [];
-  const dest = join(project.root, bundleDirectory);
+  const dest = join(location.root, bundleDirectory);
   let createdDirectory = false;
   async function rollback() {
     // 若外层没有恢复配置，保留仍可能被它引用的制品。
@@ -237,7 +237,7 @@ export async function prepareBundled(
     for (const digest of created) {
       const path = bundledPath(digest);
       if (current?.includes(digest + ".tgz")) continue;
-      const file = join(project.root, path);
+      const file = join(location.root, path);
       if ((await lstat(file).catch(absent))?.isFile() && hash("sha256", await readFile(file)) === digest) await unlink(file);
     }
     if (createdDirectory) await rmdir(dest).catch(error => {
@@ -246,14 +246,14 @@ export async function prepareBundled(
   }
   try {
     await using stage = await mkdtempDisposable(join(tmpdir(), "jr-bundled-"));
-    await checkDirectory(dest, project.root);
+    await checkDirectory(dest, location.root);
     if (!await lstat(dest).catch(absent)) { await mkdir(dest); createdDirectory = true; }
     for (const [bundle, selectors] of selected) {
       const temporary = join(stage.path, bundle.name.replace("/", "+") + ".tgz");
       await pnpm.pack(bundle.directory, temporary);
       const digest = hash("sha256", await readFile(temporary));
       const path = bundledPath(digest);
-      const file = join(project.root, path);
+      const file = join(location.root, path);
       try {
         await copyFile(temporary, file, constants.COPYFILE_EXCL);
         created.push(digest);

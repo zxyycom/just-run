@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { checkProjectExamples } from "../../plugins/declarations/examples.ts";
+import { checkManifestExamples } from "../../plugins/declarations/examples.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { readDocument } from "../../plugins/dsl/document.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
@@ -121,7 +121,7 @@ const right = { title: "关联页", query: { file: "b.md", depth: 0 }, limit: 2 
 const a = { title: "入口", result: { query, links: 1, reached: true }, limit: 0, fits: false };
 const b = { title: "关联页", result: { query: right.query, links: 0, reached: true }, limit: 2, fits: true };
 for (const cwd of [reader, app]) {
-  const checked = await checkProjectExamples(await readAll(join(cwd, "jr.yaml")));
+  const checked = await checkManifestExamples(await readAll(join(cwd, "jr.yaml")));
   assert(checked > 0, cwd + "：使用项目缺少公开入口");
   assert.deepEqual(jr(cwd, "run", "sample.yaml"), [
     { id: "direct", result: reading }, { id: "upstream", result: reading }, { id: "probe", result: layers },

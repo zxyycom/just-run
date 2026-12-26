@@ -13,7 +13,7 @@ import { bindingOptions } from "@just-run/actions/read";
 import { moduleParts } from "@just-run/contracts";
 import { readDocument } from "@just-run/dsl/document";
 import { checkRuntime, exactVersion } from "@just-run/sources/release";
-import { isPackageRef, type ProjectRef } from "@just-run/sources/references";
+import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
 import { isDevBinding, readDeliveryDefinition, readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { serviceEntries } from "@just-run/declarations/services";
 import { text, isStringArray, object, plainObject, type Binding, type Json } from "@just-run/contracts";
@@ -21,7 +21,7 @@ import { packageName } from "@just-run/sources/package-name";
 import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
 import { runPnpm } from "@just-run/pnpm";
 import { selectCommands } from "@just-run/declarations/commands";
-import { findProjectSource } from "@just-run/sources/resolve";
+import { findDependencySource } from "@just-run/sources/resolve";
 import { listEntries } from "@just-run/declarations/discovery";
 import { selectAction } from "@just-run/declarations/resolution";
 import { rejectRelations } from "@just-run/execution/policy";
@@ -69,7 +69,7 @@ export type PackOptions = {
   bindings?: BindingChoices;
 };
 
-async function selectedProject(source: FullManifest | string, options: PackOptions) {
+async function selectAuthorManifest(source: FullManifest | string, options: PackOptions) {
   const { entries, version } = options;
   if (entries && !entries.cli?.length && !entries.actions?.length) {
     if (!entries.modules?.length) throw new Error("entries：请至少选择一个公开入口");
@@ -101,20 +101,20 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
   const trial = options.version;
   const base = typeof source === "string" ? resolve(source) : dirname(source.file);
-  const project = await selectedProject(source, options);
+  const authorManifest = await selectAuthorManifest(source, options);
   const manifest = join(base, "package.json");
   for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
-    if (!project) throw new Error("bindings：需要选择 JR 入口");
-    const at = project.file + " plugins." + alias;
-    if (!Object.hasOwn(project.plugins, alias)) throw new Error(at + "：未知绑定");
-    if (!isDevBinding(project.plugins[alias])) throw new Error(at + "：pack 只能选择开发绑定");
+    if (!authorManifest) throw new Error("bindings：需要选择 JR 入口");
+    const at = authorManifest.file + " plugins." + alias;
+    if (!Object.hasOwn(authorManifest.plugins, alias)) throw new Error(at + "：未知绑定");
+    if (!isDevBinding(authorManifest.plugins[alias])) throw new Error(at + "：pack 只能选择开发绑定");
     if (choice !== "include" && choice !== "omit") throw new Error(at + "：需要 include 或 omit");
-    const ref = project.refs[alias];
-    if (choice === "include" && ref && !await findProjectSource(project.file, alias, ref)) {
-      throw new Error(project.file + " plugins." + alias + "：选入的依赖未安装");
+    const ref = authorManifest.refs[alias];
+    if (choice === "include" && ref && !await findDependencySource(authorManifest.file, alias, ref)) {
+      throw new Error(authorManifest.file + " plugins." + alias + "：选入的依赖未安装");
     }
   }
-  if (project) checkRuntime(project.doc.runtime, project.file);
+  if (authorManifest) checkRuntime(authorManifest.doc.runtime, authorManifest.file);
   const pkg = await readDocument(manifest);
   if (!object(pkg) || !exactVersion(pkg.version)) throw new Error(manifest + "：需要包名和精确版本");
   const name = packageName(pkg.name, manifest + " name");
@@ -153,7 +153,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   if (!object(packed) || packed.name !== name || packed.version !== pkg.version) throw new Error(manifest + "：打包后名称或版本不一致");
   const selected = selectModules(packed, options.entries ? options.entries.modules ?? [] : undefined);
   const moduleNames = Object.keys(selected);
-  if (!project && !moduleNames.length) throw new Error(base + "：没有可交付的公开入口");
+  if (!authorManifest && !moduleNames.length) throw new Error(base + "：没有可交付的公开入口");
   const dependencies = [packed.dependencies, packed.optionalDependencies]
     .filter((group): group is Record<string, Json> => object(group));
   function dependency(spec: string) {
@@ -203,12 +203,12 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   }
 
   const authorFile = (file: string) => relativeWithin(root, file) === undefined ? file : join(base, relative(root, file));
-  const packageSources = new Map<string, ReturnType<typeof findProjectSource>>();
-  function packageSource(owner: FullManifest, alias: string, ref: ProjectRef) {
+  const packageSources = new Map<string, ReturnType<typeof findDependencySource>>();
+  function packageSource(owner: FullManifest, alias: string, ref: DependencyRef) {
     const file = authorFile(owner.file);
     const key = JSON.stringify([file, alias]);
     let found = packageSources.get(key);
-    if (!found) packageSources.set(key, found = findProjectSource(file, alias, ref));
+    if (!found) packageSources.set(key, found = findDependencySource(file, alias, ref));
     return found;
   }
 
@@ -278,7 +278,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
 
   // 点名发现命令，并按请求展开器实际识别的动作、槽位和回调闭包保留声明。
   // JS 在运行时构造的动作名不在静态请求中，不能据此推测其他声明会被调用。
-  async function selectedBindings(project: FullManifest, cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
+  async function selectedBindings(authorManifest: FullManifest, cliNames: Set<string>, actionNames: Set<string>, imports: Iterable<string>) {
     const keep = new Set(imports);
     const visited = new Set<string>();
     const requests = new Set<string>();
@@ -286,11 +286,11 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       const file = await included(root, path);
       if (requests.has(file)) return;
       requests.add(file);
-      await inspectRequest(file, project, retain);
+      await inspectRequest(file, authorManifest, retain);
     }
     async function retain({ aliases, selected }: Awaited<ReturnType<typeof requestBinding>>) {
       for (const alias of aliases) keep.add(alias);
-      if (!selected || selected.owner.file !== project.file) return;
+      if (!selected || selected.owner.file !== authorManifest.file) return;
       keep.add(selected.name);
       if (visited.has(selected.name)) return;
       visited.add(selected.name);
@@ -300,13 +300,13 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       }
     }
     async function action(name: string) {
-      const binding = await requestBinding(project, name, project.file);
-      requireAvailable(binding.settings, name, project.file);
+      const binding = await requestBinding(authorManifest, name, authorManifest.file);
+      requireAvailable(binding.settings, name, authorManifest.file);
       await retain(binding);
     }
     for (const name of actionNames) await action(name);
     for (const name of cliNames) {
-      const entries = await listEntries(project, undefined, name, "cli");
+      const entries = await listEntries(authorManifest, undefined, name, "cli");
       if (!entries.length) throw new Error("entries.cli：未知入口 " + name);
       for (const entry of entries) {
         if (entry.kind !== "cli") continue;
@@ -316,8 +316,8 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
           continue;
         }
         for (const target of entry.targets.values()) {
-          if (target.manifest !== project.file) continue;
-          const ref = commandTarget(target.target, project.file);
+          if (target.manifest !== authorManifest.file) continue;
+          const ref = commandTarget(target.target, authorManifest.file);
           if (ref.kind === "action") await action(ref.action);
           else if (ref.kind === "request") await request(ref.path);
         }
@@ -330,7 +330,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   const modules = new Map<string, { path: string; exports: string[] }>();
   const inputs = new Map<string, boolean>();
   const packages = new Set<string>();
-  const projectPackages = new Set<string>();
+  const boundPackages = new Set<string>();
   const inlined = new Set<string>();
   const deliveredEntries: { cli: string[]; actions: string[]; modules?: string[] } = { cli: [], actions: [] };
   if (moduleNames.length) deliveredEntries.modules = moduleNames;
@@ -436,7 +436,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     seen.add(file);
     const primary = file === join(root, "jr.yaml");
     const author = authorFile(file);
-    const original = primary && project ? project : await readAll(author);
+    const original = primary && authorManifest ? authorManifest : await readAll(author);
     const choices = primary ? options.bindings : undefined;
     const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file, choices);
     const skipped = Object.keys(original.plugins).filter(alias => isDevBinding(original.plugins[alias]) && choices?.[alias] !== "include");
@@ -492,7 +492,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     for (const [alias, ref] of Object.entries(refs)) {
       if (isPackageRef(ref)) {
         if (inlineRoots.has(ref.package)) throw new Error(author + " plugins." + alias + "：JR 项目引用不能内联 " + ref.package);
-        projectPackages.add(ref.package);
+        boundPackages.add(ref.package);
         dependency(ref.package);
         const found = await packageSource(definition, alias, ref);
         if (found) refs[alias] = found.file;
@@ -594,7 +594,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       changed = true;
     }
   }
-  if (project) await prepare(await included(root, "jr.yaml"));
+  if (authorManifest) await prepare(await included(root, "jr.yaml"));
   else {
     if (options.entries?.modules?.length) {
       const owner = await moduleResources(source, trial);
@@ -630,5 +630,5 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   await mkdir(dir, { recursive: true });
   await copyFile(archive, file, constants.COPYFILE_EXCL);
   return { name, version, file, entries: deliveredEntries,
-    dependencies: Object.fromEntries([...new Set([...packages, ...projectPackages, ...inlined])].map(id => [id, inlined.has(id) ? "inline" as const : "external" as const])) };
+    dependencies: Object.fromEntries([...new Set([...packages, ...boundPackages, ...inlined])].map(id => [id, inlined.has(id) ? "inline" as const : "external" as const])) };
 }

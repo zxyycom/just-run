@@ -42,7 +42,7 @@ export type { ResourceMap } from "./resources.ts";
 type Invocation = ({ file: string } | { definition: FullManifest }) & { args: string[] };
 type Entry = CompositionEntry & { members: string[] };
 
-function projectDefinition(invocation: Invocation) {
+function readDefinition(invocation: Invocation) {
   return "definition" in invocation ? invocation.definition : readAll(invocation.file);
 }
 
@@ -142,7 +142,7 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
 } = {}) {
   const { args } = invocation;
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：build [输出目录]");
-  const definition = await projectDefinition(invocation);
+  const definition = await readDefinition(invocation);
   const { file, doc, limits, defaultCli } = definition;
   const deliveryPortable = readDeliveryPortable(doc.deliveryPortable, file);
   checkRuntime(doc.runtime, file);
@@ -352,8 +352,8 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
   const created = await mkdir(dir, { recursive: true });
   try {
     const outputRoot = await realpath(dir);
-    const projectRoot = await realpath(base);
-    protect(projectRoot, outputRoot);
+    const sourceRoot = await realpath(base);
+    protect(sourceRoot, outputRoot);
     await using temporary = await mkdtempDisposable(join(outputRoot, ".build-"));
     const stage = temporary.path;
     const records = new Map<string, Awaited<ReturnType<typeof bundle>>["record"]>();
@@ -374,7 +374,7 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
         const module = entry.tree?.runtime?.module ?? (runtime ??= await runtimeModule(stage));
         main = target + ".js";
         const result = await writeComposition({ entry, main, runtimeModule: module, embedded,
-          project: definition, published, selection, providers });
+          definition, published, selection, providers });
         requests = result.requests;
         for (const alias of result.omitted) omittedBindings.add(alias);
         if (entry.tree) descriptions.set(name, result.bindings);
@@ -437,7 +437,7 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
     // 源码检查通过后才运行资源准备动作，每个实际提供方只准备一次。
     let resources: Record<string, { sha256: string }> | undefined;
     let documentation: DeliveryDocumentation = { status: "unavailable" };
-    const rootManifest = join(projectRoot, basename(file));
+    const rootManifest = join(sourceRoot, basename(file));
     for (const owner of owners.values()) {
       if (owner.doc.resources === undefined) continue;
       const extra = await stageResources(owner, outputRoot, stage, [...topLevel, ...Object.keys(resources ?? {})]);
@@ -491,7 +491,7 @@ export async function publish(invocation: Invocation) {
   if (args.length > 2 || args.some(arg => !arg || arg.startsWith("-"))) {
     throw new Error("用法：publish [制品目录] [发行目录]");
   }
-  return publishArtifacts(await projectDefinition(invocation), { dir: args[0], feed: args[1] });
+  return publishArtifacts(await readDefinition(invocation), { dir: args[0], feed: args[1] });
 }
 
 // 命令和动作只解析各自的输入；输出位置和发行规则由制品发布方统一决定。

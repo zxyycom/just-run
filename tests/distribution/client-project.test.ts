@@ -4,8 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { openActions } from "../../plugins/runtime/actions.ts";
 import { build, publish } from "../../plugins/build/index.ts";
-import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/sources/source.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { selectDependency } from "../../plugins/sources/source.ts";
 import { clientPackages } from "../support/client-packages.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -25,9 +25,9 @@ for (const { language, manifest, files } of clientPackages) {
     await publish({ file: project, args: [file("out"), file("feed")] });
     const source = "../feed/jr.yaml";
     const app = await put("app/jr.yaml", { plugins: { sdk: source } });
-    await manageProject("install", {}, app);
+    await manageDependencies("install", {}, app);
     await rename(file("feed"), file("offline"));
-    const installed = dirname((await selectProject(app, "sdk", source)).file);
+    const installed = dirname((await selectDependency(app, "sdk", source)).file);
     const consumer = await openActions(app);
     cleanup.defer(() => consumer.close());
     assert.deepEqual(await consumer.call("sdk.locate", {}), { directory: installed, manifest: join(installed, manifest) });

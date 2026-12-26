@@ -2,7 +2,7 @@ import { invocation as active, launcher, quoteArg, type LauncherInfo } from "@ju
 import { hasOwnCommands, readCommands, readGlobal } from "@just-run/declarations/manifest";
 import { commandTree } from "@just-run/declarations/discovery";
 import { runStructuredCommand } from "@just-run/local/command";
-import { projectFile } from "@just-run/manager/target";
+import { consumerManifest } from "@just-run/manager/target";
 import { writeTerminal } from "@just-run/cli/output";
 import type { Terminal } from "@just-run/cli";
 import { failed } from "@just-run/cli/terminal";
@@ -28,17 +28,17 @@ export async function start(defaultCommand: DefaultCommand, options: Record<stri
 export async function runEnvironment(
   args: string[], environment: "nearest" | "global", defaultCommand: DefaultCommand, host?: LauncherInfo,
 ): Promise<Terminal> {
-  const file = environment === "global" ? undefined : await projectFile();
+  const file = environment === "global" ? undefined : await consumerManifest();
   const { defaultCli } = defaultCommand;
-  const projectLauncher = environment === "global" && defaultCli ? quoteArg(defaultCli) : undefined;
-  return active.run({ ...host, file, projectLauncher }, async () => {
-    const project = file ? await readCommands(file) : await readGlobal(readCommands);
-    if (!project || (!file && !hasOwnCommands(project))) return defaultCommand(args);
-    if (project.defaultCli) {
-      const root = await commandTree(project, project.defaultCli);
+  const localLauncher = environment === "global" && defaultCli ? quoteArg(defaultCli) : undefined;
+  return active.run({ ...host, file, localLauncher }, async () => {
+    const definition = file ? await readCommands(file) : await readGlobal(readCommands);
+    if (!definition || (!file && !hasOwnCommands(definition))) return defaultCommand(args);
+    if (definition.defaultCli) {
+      const root = await commandTree(definition, definition.defaultCli);
       return runStructuredCommand(root, args, { invocation: launcher() });
     }
-    const { invokeProject } = await import("@just-run/manager/dispatch");
-    return invokeProject(args, project);
+    const { invokeCommand } = await import("@just-run/manager/dispatch");
+    return invokeCommand(args, definition);
   });
 }

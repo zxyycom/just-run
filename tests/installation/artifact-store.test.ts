@@ -6,8 +6,8 @@ import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { ArtifactChecks, materializeArtifact } from "../../plugins/sources/artifact-store.ts";
 import { discover } from "../../plugins/manager/discovery.ts";
-import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/sources/source.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { selectDependency } from "../../plugins/sources/source.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const code = 'import { readFileSync } from "node:fs";\n' +
@@ -24,17 +24,17 @@ async function versions(t: TestContext) {
   const app = await put("jr.yaml", "defs: {release: ./first.yaml}\nplugins: {old: $/defs/release}");
   await put("first.yaml", release("1.0.0", "./original.mjs"));
   const source = await put("original.mjs", code);
-  await manageProject("install", {}, app);
-  const { file: pinned } = await selectProject(app, "old", "./first.yaml");
+  await manageDependencies("install", {}, app);
+  const { file: pinned } = await selectDependency(app, "old", "./first.yaml");
   await unlink(source);
 
   // 换来源、版本、制品地址；两边都已无原件，只能复用第一版的内容。
   const second = await put("second.yaml", release("2.0.0", "./unavailable.mjs"));
-  const install = () => manageProject("install", { target: second });
+  const install = () => manageDependencies("install", { target: second });
   await install();
   assert.deepEqual(await discover(), []);
-  await manageProject("use", { target: second });
-  await manageProject("link", { target: "stamp" });
+  await manageDependencies("use", { target: second });
+  await manageDependencies("link", { target: "stamp" });
   const [active] = await discover();
   assert(active.kind === "cli");
   const original = join(dirname(pinned), entry);
@@ -71,15 +71,15 @@ test("同轮核验能识别等长坏件；另一项目仍可按原锁运行，�
   await writeFile(target, "x".repeat(code.length), { flag: "wx", mode: 0o400 });
   await assert.rejects(verify(), /摘要不符/);
   await assert.rejects(discover(), /摘要不符/);
-  assert.equal((await selectProject(app, "old", "./first.yaml")).file, pinned);
+  assert.equal((await selectDependency(app, "old", "./first.yaml")).file, pinned);
   assert.equal(await readFile(original, "utf8"), code);
   assert.partialDeepStrictEqual(JSON.parse(await readFile(pinned, "utf8")), { version: "1.0.0" });
   await install();
   assert.equal(linkedVersion(), "2.0.0");
   await checkShared(original, target);
   await unlink(original);
-  await manageProject("install", {}, app);
-  assert.equal((await selectProject(app, "old", "./first.yaml")).file, pinned);
+  await manageDependencies("install", {}, app);
+  assert.equal((await selectDependency(app, "old", "./first.yaml")).file, pinned);
   await checkShared(original, target);
 });
 
@@ -89,7 +89,7 @@ test("内容仓同名坏件不能被信任，仍有正确副本时可离线修�
   await writeFile(blob, "damaged", { flag: "wx", mode: 0o400 });
   await unlink(target);
   await assert.rejects(install(), /unavailable\.mjs/);
-  await manageProject("install", {}, app);
+  await manageDependencies("install", {}, app);
   await install();
   await checkShared(original, target);
   assert.equal(await readFile(target, "utf8"), code);
@@ -99,7 +99,7 @@ test("内容仓同名坏件不能被信任，仍有正确副本时可离线修�
 test("内容仓已有相同摘要也不能更换同版制品来源", async t => {
   const { second } = await versions(t);
   await writeFile(second, JSON.stringify(release("2.0.0", "./changed.mjs")));
-  await assert.rejects(manageProject("update", { target: "stamp" }), /同版.*摘要/);
+  await assert.rejects(manageDependencies("update", { target: "stamp" }), /同版.*摘要/);
 });
 
 test("只核验摘要时也拒绝 JR_HOME 同名前缀的相邻目录", async t => {
@@ -117,6 +117,6 @@ test("拒绝经目录链接写入内容仓，目标目录保持为空", async t 
   await symlink(outside, file("home/artifacts"), windows ? "junction" : "dir");
   await put("original.mjs", code);
   const target = await put("first.yaml", release("1.0.0", "./original.mjs"));
-  await assert.rejects(manageProject("install", { target }), /普通目录/);
+  await assert.rejects(manageDependencies("install", { target }), /普通目录/);
   assert.deepEqual(await readdir(outside), []);
 });

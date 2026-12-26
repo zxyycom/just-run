@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, realpath, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
-import { projectRef } from "../../plugins/sources/references.ts";
-import { resolvePackage, resolvePackageProject } from "../../plugins/sources/packages.ts";
+import { dependencyRef } from "../../plugins/sources/references.ts";
+import { resolvePackage, resolvePackageManifest } from "../../plugins/sources/packages.ts";
 import { listEntries } from "../../plugins/declarations/discovery.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { runStructuredCommand } from "../../plugins/local/command.ts";
@@ -37,9 +37,9 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
   const { put, suite, provider, install } = await packages(t);
   await put("node_modules/@lab/stamp/package.json", { name });
   await put("node_modules/@lab/stamp/jr.yaml", "plugins: {}");
-  await assert.rejects(resolvePackageProject(suite, name), /未安装/);
+  await assert.rejects(resolvePackageManifest(suite, name), /未安装/);
   await install();
-  assert.equal((await resolvePackageProject(suite, name)).file, await realpath(provider));
+  assert.equal((await resolvePackageManifest(suite, name)).file, await realpath(provider));
   await put("suite/package.json", { dependencies: { other: "1" } });
   await assert.rejects(queryEntries({ from: "lib", name: "route" }, suite), /package\.json.*直接依赖.*@lab\/stamp/);
   await put("suite/package.json", { peerDependencies: { [name]: "1" } });
@@ -48,9 +48,9 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
 
 test("包绑定拒绝路径、无效包名和 JR 选版，也不能写入发行依赖", () => {
   for (const spec of [{ package: "../stamp" }, { package: "@lab/.." }, { package: name, version: "1" }]) {
-    assert.throws(() => projectRef(spec, "plugins.lib", true), /plugins\.lib.*package/);
+    assert.throws(() => dependencyRef(spec, "plugins.lib", true), /plugins\.lib.*package/);
   }
-  assert.throws(() => projectRef({ package: name }, "plugins.lib", false), /发行依赖/);
+  assert.throws(() => dependencyRef({ package: name }, "plugins.lib", false), /发行依赖/);
 });
 
 test("源码与包挂载都能按别名选择默认和具名动作，不加载缺失的无关模块", async t => {
@@ -89,7 +89,7 @@ test("虚拟仓内按提供方查包，验证包名；普通 Node 包不能冒�
   await assert.rejects(resolvePackage(provider, "counter"), /包名.*counter/);
   await put(counter + "/package.json", { name: "counter" });
   assert.equal((await resolvePackage(provider, "counter")).root, await realpath(file(counter)));
-  await assert.rejects(resolvePackageProject(provider, "counter"), /jr\.yaml/);
+  await assert.rejects(resolvePackageManifest(provider, "counter"), /jr\.yaml/);
 });
 
 test("嵌套默认组合使用私有运行表，同一挂载下别名共享，不同挂载独立计数", async t => {

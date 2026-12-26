@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { authorCommand, buildAuthor } from "../../plugins/build/author.ts";
 import { readDocument } from "../../plugins/dsl/document.ts";
-import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/sources/source.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { selectDependency } from "../../plugins/sources/source.ts";
 import { release } from "../../plugins/sources/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
 
@@ -43,7 +43,7 @@ await write("resources.yaml", mapping);
 
 // 列表里的 YAML 原样交付。目录安装走内置构建，仍应保留相对路径。
 await declare(["./README.md", "./docs/", "./resources.yaml"]);
-const installed = await manageProject("install", { target: root }, { buildAuthor });
+const installed = await manageDependencies("install", { target: root }, { buildAuthor });
 assert("manifests" in installed);
 const folder = dirname(installed.manifests[0]);
 assert.equal(await read(folder, "README.md"), guide);
@@ -131,7 +131,7 @@ assert.deepEqual(await documentation(), { status: "unknown" });
 // 受信作者目录的内置构建也执行一次。用独立缓存，避免干扰后面的发行版损坏检查。
 await unlink(join(root, "prepared"));
 process.env.JR_HOME = at("author-home");
-const author = await manageProject("install", { target: root }, { buildAuthor });
+const author = await manageDependencies("install", { target: root }, { buildAuthor });
 assert("manifests" in author);
 assert.equal(await read(dirname(author.manifests[0]), "README.md"), project.version);
 process.env.JR_HOME = at("offline-home");
@@ -160,24 +160,24 @@ assert(object(raw) && !("resources" in raw) && object(raw.artifacts) && object(r
 const artifacts = raw.artifacts.default;
 assert(object(artifacts[icon]));
 await writeFile(snapshot, JSON.stringify({ ...raw, artifacts: { default: { ...artifacts, "../escape": artifacts[icon] } } }));
-await assert.rejects(manageProject("install", {}, app), /制品路径/);
+await assert.rejects(manageDependencies("install", {}, app), /制品路径/);
 assert(!existsSync(lock));
 // 即使外来清单里混入构建声明，安装也只读 artifacts，不能尝试加载缺失的模块。
 await writeFile(snapshot, JSON.stringify({ ...raw, resources }));
 const binary = at("offline", project.version, icon);
 await writeFile(binary, "损坏");
-await assert.rejects(manageProject("install", {}, app), /icon\.bin.*摘要/);
+await assert.rejects(manageDependencies("install", {}, app), /icon\.bin.*摘要/);
 assert(!existsSync(lock));
 await writeFile(binary, bytes);
-await manageProject("install", {}, app);
+await manageDependencies("install", {}, app);
 const pinned = await readFile(lock, "utf8");
 await rename(at("offline"), at("unavailable"));
-const selected = () => selectProject(app, "stamp", source);
+const selected = () => selectDependency(app, "stamp", source);
 const dir = dirname((await selected()).file);
 assert.equal(await read(dir, "README.md"), project.version);
 await unlink(join(dir, icon));
 await assert.rejects(selected(), /icon\.bin.*缺失/);
-await manageProject("install", { frozenLockfile: true }, app);
+await manageDependencies("install", { frozenLockfile: true }, app);
 assert.equal(await readFile(lock, "utf8"), pinned);
 assert.equal(dirname((await selected()).file), dir);
 assert.deepEqual(await readFile(join(dir, icon)), bytes);

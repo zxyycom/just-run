@@ -23,7 +23,7 @@ export function commandReference(value: unknown) {
 }
 
 // 只有命令表和子命令值解释挂载；call、选项、帮助与普通数据不参与查找。
-export function projectCommands(
+export function mountCommands(
   { file: manifest, name: provider, version, cli, doc, settings: localSettings }: {
     file: string; name: string; version: string; cli: Spec; doc: Spec; settings?: SettingsSource;
   },

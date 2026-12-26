@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { directory, globalPins } from "../../plugins/sources/cache.ts";
-import { manageProject } from "../../plugins/install/install.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
 
 // 通过实际安装入口在调用方创建的临时 JR_HOME 启用一份离线发行清单。
 export async function installHost(root: string, artifact?: string) {
@@ -22,6 +22,6 @@ export async function installHost(root: string, artifact?: string) {
     name: "just-run", version: "1.2.3", exports: { cli: { "global-jr": file } },
     artifacts: { default: { [file]: { url: "./" + file, sha256: hash("sha256", data) } } },
   }));
-  await manageProject("use", { target });
+  await manageDependencies("use", { target });
   return join(directory((await globalPins())["just-run"]), file);
 }

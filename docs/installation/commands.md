@@ -41,7 +41,7 @@ global-jr setup
 
 若升级后 `global-jr notes` 仍能用，直接运行 `notes` 却提示不认识旧命令，先确认命中的文件是 `JR_HOME/bin` 下的旧受管链接。用 `global-jr unlink notes` 撤销，成功后再用 `global-jr link notes` 重建。若文件不受 JR 管理或撤销失败，停下核对来源，不要覆盖。
 
-在自己的 Node 宿主中直接使用安装模块时，用 `manageProject("link", { target: "notes" }, { launcherEntry })` 指定 JR 启动文件的绝对路径。
+在自己的 Node 宿主中直接使用安装模块时，用 `manageDependencies("link", { target: "notes" }, { launcherEntry })` 指定 JR 启动文件的绝对路径。
 
 工具与全局管理命令重名时，可直接用 [`global-jr exec --from <别名> -- <命令名>`](start.md#调用全局工具)，无需创建链接。
 

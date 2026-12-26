@@ -44,18 +44,18 @@ export function excludedBinding(at: string, alias: string) {
 }
 
 // 挂载发现会先按锁选源。先检查所选命令是否还需要已排除的绑定，避免把默认排除误报为缺包。
-export function checkDevMounts(project: FullManifest, choices?: BindingChoices, names?: Set<string>) {
-  if (!Object.keys(project.cli).length || !Object.keys(project.refs).some(alias =>
-    isDevBinding(project.plugins[alias]) && choices?.[alias] !== "include")) return;
-  for (const alias of selectCommands(project, names).imports.keys()) {
-    if (isDevBinding(project.plugins[alias]) && choices?.[alias] !== "include") {
-      throw excludedBinding(project.file + " exports.cli", alias);
+export function checkDevMounts(definition: FullManifest, choices?: BindingChoices, names?: Set<string>) {
+  if (!Object.keys(definition.cli).length || !Object.keys(definition.refs).some(alias =>
+    isDevBinding(definition.plugins[alias]) && choices?.[alias] !== "include")) return;
+  for (const alias of selectCommands(definition, names).imports.keys()) {
+    if (isDevBinding(definition.plugins[alias]) && choices?.[alias] !== "include") {
+      throw excludedBinding(definition.file + " exports.cli", alias);
     }
   }
 }
 
 // 独立构建只沿当前入口的目标查找声明。按声明者和别名保留选源，不共享同名包的选版。
-export async function buildBindings(project: FullManifest, choices: BindingChoices) {
+export async function buildBindings(definition: FullManifest, choices: BindingChoices) {
   const selected = new Map<FullManifest, Map<string, Promise<FullManifest | undefined>>>();
   const identities = new Map<string, Promise<string>>();
   function identity(file: string) {
@@ -71,8 +71,8 @@ export async function buildBindings(project: FullManifest, choices: BindingChoic
     const known = refs.get(alias);
     if (known) return known;
     const pending = (async () => {
-      const { findProjectSource } = await import("@just-run/sources/resolve");
-      const source = await findProjectSource(owner.file, alias, owner.refs[alias]);
+      const { findDependencySource } = await import("@just-run/sources/resolve");
+      const source = await findDependencySource(owner.file, alias, owner.refs[alias]);
       return source && readAll(source.file, source.doc);
     })();
     refs.set(alias, pending);
@@ -81,23 +81,23 @@ export async function buildBindings(project: FullManifest, choices: BindingChoic
   const omittedSources = new Map<string, string | undefined>();
   const requiredSources = new Map<string, string>();
   for (const [alias, choice] of Object.entries(choices)) {
-    const ref = project.refs[alias];
-    const spec = project.plugins[alias];
-    const at = project.file + " plugins." + alias;
-    if (!Object.hasOwn(project.plugins, alias)) throw new Error(at + "：未知绑定 " + alias);
+    const ref = definition.refs[alias];
+    const spec = definition.plugins[alias];
+    const at = definition.file + " plugins." + alias;
+    if (!Object.hasOwn(definition.plugins, alias)) throw new Error(at + "：未知绑定 " + alias);
     if (choice !== "include" && choice !== "omit") throw new Error(at + "：需要 include 或 omit");
     if (isDevBinding(spec)) {
-      if (choice === "include" && ref && !await dependency(project, alias)) throw new Error(at + "：选入的依赖未安装");
+      if (choice === "include" && ref && !await dependency(definition, alias)) throw new Error(at + "：选入的依赖未安装");
       continue;
     }
     if (!ref) throw new Error(at + "：只能选择开发绑定或可选包绑定");
     if (choice === "omit") {
       if (!isPackageRef(ref) || !ref.optional) throw new Error(at + "：只能省略声明为 optional 的包绑定 " + alias);
       // 省略只需要实体位置来查共享来源，不展开未选择的项目声明。
-      const { findProjectSource } = await import("@just-run/sources/resolve");
-      const source = await findProjectSource(project.file, alias, ref);
+      const { findDependencySource } = await import("@just-run/sources/resolve");
+      const source = await findDependencySource(definition.file, alias, ref);
       omittedSources.set(alias, source && await identity(source.file));
-    } else if (!await dependency(project, alias)) {
+    } else if (!await dependency(definition, alias)) {
       throw new Error(at + "：要求携带的可选依赖 " + (isPackageRef(ref) ? ref.package : alias) + " 未安装");
     }
   }
@@ -113,7 +113,7 @@ export async function buildBindings(project: FullManifest, choices: BindingChoic
     if (Object.hasOwn(owner.actions, name)) add(localBinding(owner, name, "exports.actions"));
     if (Object.hasOwn(owner.plugins, name) && !Object.hasOwn(owner.refs, name)) {
       const dev = isDevBinding(owner.plugins[name]);
-      if (dev && (owner !== project || choices[name] !== "include")) excluded = name;
+      if (dev && (owner !== definition || choices[name] !== "include")) excluded = name;
       else add(localBinding(owner, name, "plugins", owner, dev ? name : undefined));
     }
     // 别名和公开动作名都可含点。逐一核对直接依赖，但不沿它的私有绑定继续查找。
@@ -123,15 +123,15 @@ export async function buildBindings(project: FullManifest, choices: BindingChoic
       const ref = owner.refs[alias];
       if (!ref) continue;
       const at = owner.file + " plugins." + alias;
-      if (isDevBinding(owner.plugins[alias]) && (owner !== project || choices[alias] !== "include")) {
-        if (isPackageRef(ref) && ref.optional && owner === project) {
+      if (isDevBinding(owner.plugins[alias]) && (owner !== definition || choices[alias] !== "include")) {
+        if (isPackageRef(ref) && ref.optional && owner === definition) {
           unavailable.push({ at, alias, package: ref.package, omitted: true });
           continue;
         }
         excluded ??= alias;
         continue;
       }
-      const omitted = owner === project && omittedSources.has(alias);
+      const omitted = owner === definition && omittedSources.has(alias);
       const child = omitted ? undefined : await dependency(owner, alias);
       if (!child) {
         if (isPackageRef(ref)) unavailable.push({ at, alias, package: ref.package, omitted });
@@ -155,7 +155,7 @@ export async function buildBindings(project: FullManifest, choices: BindingChoic
     omittedSources, requiredSources,
     // 单独交付动作也要判重，契约由写入制品的 actionMetadata 读取。
     async checkExport(name: string) {
-      await locate(project, name, project.file);
+      await locate(definition, name, definition.file);
     },
     async resolve(owner: FullManifest, name: string, source: string): Promise<Local | undefined> {
       checkRuntime(owner.doc.runtime, owner.file);
@@ -169,11 +169,11 @@ export async function buildBindings(project: FullManifest, choices: BindingChoic
       return { ...found, options };
     },
     async mount(alias: string, manifest: string, at: string) {
-      if (isDevBinding(project.plugins[alias]) && choices[alias] !== "include") throw excludedBinding(at, alias);
+      if (isDevBinding(definition.plugins[alias]) && choices[alias] !== "include") throw excludedBinding(at, alias);
       if (omittedSources.has(alias)) throw new Error(at + "：命令目标与省略的可选绑定 " + alias + " 冲突");
       if (omittedSources.size) {
         requiredSources.set(await identity(manifest), at);
-        const owner = await dependency(project, alias);
+        const owner = await dependency(definition, alias);
         if (owner) requiredSources.set(await identity(owner.file), at);
       }
     },
@@ -184,10 +184,10 @@ type BuildBindings = Awaited<ReturnType<typeof buildBindings>>;
 
 // 只检查实际内联的动作。依赖可在调用环境按别名部署，也可能在声明处已要求托管。
 function requireLocal({ spec, at, environment, owner, name }: Candidate, target: string) {
-  function check(project: FullManifest, action: string) {
-    const table = project.doc.deployment;
+  function check(definition: FullManifest, action: string) {
+    const table = definition.doc.deployment;
     if (table === undefined) return;
-    const location = project.file + " deployment";
+    const location = definition.file + " deployment";
     if (!object(table)) throw new Error(location + "：需要按动作名绑定的对象，请改用 openActions()");
     if (Object.hasOwn(table, action)) {
       throw new Error(location + "." + action + "：固定组合不能内联托管动作，请改用 openActions()");
@@ -253,9 +253,9 @@ async function writeBranch(file: string, code: string) {
 }
 
 // 固定请求只在构建时展开并裁剪绑定，预检、槽位、实参和结果交给原运行时。
-export async function writeComposition({ entry, main, runtimeModule, embedded, project, published = project, selection, providers }: {
+export async function writeComposition({ entry, main, runtimeModule, embedded, definition, published = definition, selection, providers }: {
   entry: CompositionEntry; main: string; runtimeModule: string; embedded: Set<string>;
-  project: FullManifest; selection: BuildBindings; providers: Map<string, FullManifest>;
+  definition: FullManifest; selection: BuildBindings; providers: Map<string, FullManifest>;
   published?: Parameters<typeof publicAction>[0];
 }) {
   const imports: string[] = [];
@@ -285,7 +285,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
     requireLocal(local, name);
     providers.set(owner.file, owner);
     const base = dirname(owner.file);
-    if (alias && local.environment === project) embedded.add(alias);
+    if (alias && local.environment === definition) embedded.add(alias);
     const unsupported = ["declaration", "native"].find(k => k in spec);
     if (unsupported) throw new Error(at + "：固定组合不支持 " + unsupported);
     checkSchemas(options, at);
@@ -375,7 +375,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
       const ref = commandTarget(target, manifest + " exports.cli." + name);
       let provider = environments.get(manifest);
       if (!provider) {
-        provider = manifest === project.file ? project : await readAll(manifest);
+        provider = manifest === definition.file ? definition : await readAll(manifest);
         providers.set(manifest, provider);
         collectWorkers(provider, workers);
         environments.set(manifest, provider);
@@ -403,7 +403,7 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, p
         if (!local) throw new Error(manifest + "：命令需要本地绑定 " + target);
         if (local.missing?.dev) throw excludedBinding(manifest + " " + target, local.missing.alias);
         if (local.missing) throw new Error(manifest + "：必需路径 " + target + " 与省略的可选绑定 " + local.missing.alias + " 冲突");
-        bindings.set(key, publicAction(local.owner === project ? published : local.owner, local.name));
+        bindings.set(key, publicAction(local.owner === definition ? published : local.owner, local.name));
         const binding = await plugin(local, ref.action, []);
         run = `(input, cli) => runAction(${quote(ref.action)}, input, new Map([${binding}]), limits, cli)`;
         args = "input, cli";
@@ -464,14 +464,14 @@ ${dispatch}`);
   } else {
     // 直接导出的 YAML 动作没有经过 plugin()，同一文件还可能对应多个导出名。
     if (entry.composition === "actions") for (const name of entry.actionNames ?? []) {
-      requireLocal(localBinding(project, name, "exports.actions"), name);
+      requireLocal(localBinding(definition, name, "exports.actions"), name);
     }
-    const run = await fixed(project, entry.source, entry.readOnly);
+    const run = await fixed(definition, entry.source, entry.readOnly);
     const output = entry.terminal ? "terminal" : "json";
     const end = entry.composition === "cli"
       ? `writeTerminal(await execute("${output}", () => run(process.argv.slice(2))));`
       : "export default run;";
-    await writeFile(main, [use, capacity(project), ...imports, "const run = " + run + ";", end].join("\n"));
+    await writeFile(main, [use, capacity(definition), ...imports, "const run = " + run + ";", end].join("\n"));
   }
 
   return { requests, bindings, omitted };

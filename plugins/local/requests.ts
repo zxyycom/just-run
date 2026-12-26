@@ -111,8 +111,8 @@ function actionLoader(
     return once(bindings, name, async () => {
       const services = scope.services;
       const target = services?.owner === definition ? services.route(name) : undefined;
-      const project = await openScope(definition, trail?.parents ?? [], walk, scope, version);
-      const selected = await findAction(project, name);
+      const opened = await openScope(definition, trail?.parents ?? [], walk, scope, version);
+      const selected = await findAction(opened, name);
       if (target && services) {
         if (!selected) throw new Error(definition.file + " deployment." + name + "：找不到项目动作");
         if ("unavailable" in selected) throw selected.error;
@@ -268,19 +268,19 @@ export async function runRequest(file: string, manifest: string, input: Json, ve
 export async function loadActions(source: ActionInput, options: Options = {}): Promise<{
   registry: Map<string, Binding>; limits?: Quotas;
 }> {
-  const project = await openScope(source, [], {}, { read: readActions, dependencies: new Map() }, options.version);
+  const opened = await openScope(source, [], {}, { read: readActions, dependencies: new Map() }, options.version);
   const { target } = options;
-  const limits = project.definition.limits;
-  if (target === undefined) return { registry: await loadAll(project), limits };
+  const limits = opened.definition.limits;
+  if (target === undefined) return { registry: await loadAll(opened), limits };
   const registry = new Map<string, LoadedBinding>();
-  const selected = await findAction(project, target);
+  const selected = await findAction(opened, target);
   if (selected) registry.set(target, await bindSelected(selected));
   return { registry, limits };
 }
 
 // 完整运行表保留每层私有绑定供组合使用。跨层只拷贝直接提供方声明的公开动作。
-async function loadAll(project: Opened) {
-  const { definition: owner, chain, walk, scope } = project;
+async function loadAll(opened: Opened) {
+  const { definition: owner, chain, walk, scope } = opened;
   const registry = new Map<string, LoadedBinding>();
   const missing = new Set<string>();
   const conflict = (name: string) => new Error(owner.file + "：最终名称冲突 " + name);
@@ -290,10 +290,10 @@ async function loadAll(project: Opened) {
   }
   for (const alias of Object.keys(owner.plugins)) {
     if (!owner.refs[alias]) {
-      register(alias, await bindAction(await actionDeclaration(project, alias, "plugins"), { registry }));
+      register(alias, await bindAction(await actionDeclaration(opened, alias, "plugins"), { registry }));
       continue;
     }
-    const found = await project.dependency(alias);
+    const found = await opened.dependency(alias);
     if (!found) {
       missing.add(alias);
       continue;
@@ -307,7 +307,7 @@ async function loadAll(project: Opened) {
     }
   }
   for (const name of Object.keys(owner.actions)) {
-    register(name, await bindAction(await actionDeclaration(project, name, "exports.actions"), { registry }));
+    register(name, await bindAction(await actionDeclaration(opened, name, "exports.actions"), { registry }));
   }
   // 缺席的包不产生条目，但其别名仍占位，不能因声明顺序不同让同名动作接管。
   if (missing.size) for (const name of registry.keys()) {
@@ -326,11 +326,11 @@ async function bindSelected(selected: Match, scope?: Scope, requests?: string[])
 }
 
 async function bindAction(
-  { project, name, at, module, settings, spec, group }: Action,
+  { opened, name, at, module, settings, spec, group }: Action,
   options: { registry: Map<string, LoadedBinding> } | { scope?: Scope; requests?: string[] },
 ): Promise<LoadedBinding> {
   if (spec.hosted) throw new Error(at + "：动作要求托管，缺少 deployment 绑定");
-  const { identity, parents, definition: owner, version, walk } = project;
+  const { identity, parents, definition: owner, version, walk } = opened;
   const environment = "scope" in options ? options.scope : undefined;
   const { file } = owner;
   const base = dirname(file);

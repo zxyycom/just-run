@@ -202,15 +202,15 @@ export async function review(input: { invocation?: unknown; project?: unknown; r
     // 未解析到文件不等于 npm 包。别名、URL 和其他协议没有可靠的包名。
     const name = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*(?=\/|$)/.exec(spec)?.[0];
     if (!name) return unverifiedImport(from, "无法从导入说明符确定包名");
-    const project = manifest ? await scopeAt(root) : await importScope(from);
-    if (!project) return unverifiedImport(from, "项目缺少 package.json，无法核对：" + name);
-    if (!project.declares(name, phase)) {
+    const packageScope = manifest ? await scopeAt(root) : await importScope(from);
+    if (!packageScope) return unverifiedImport(from, "项目缺少 package.json，无法核对：" + name);
+    if (!packageScope.declares(name, phase)) {
       undeclared.push({ from, package: name, phase });
       return;
     }
     if (manifest) return;
     const key = "." + spec.slice(name.length);
-    const paths = key === "." || exactPath(key) ? await project.exportsFor(name) : undefined;
+    const paths = key === "." || exactPath(key) ? await packageScope.exportsFor(name) : undefined;
     // 普通包的根入口也可以由 main 或默认文件提供。只有明确的导出表才限制它。
     if (key === "." && !paths) return;
     if (!paths) unverifiedImport(from, "无法核对包导出：" + spec);

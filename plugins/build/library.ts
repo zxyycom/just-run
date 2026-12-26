@@ -24,16 +24,16 @@ export interface LibraryOptions {
 
 type LibraryInput = LibraryOptions | (Omit<LibraryOptions, "directory"> & { project: string });
 
-async function projectFile(project: string, path: string, at: string) {
-  const file = resolve(project, path);
-  const local = relativeWithin(project, file);
+async function libraryFile(sourceDir: string, path: string, at: string) {
+  const file = resolve(sourceDir, path);
+  const local = relativeWithin(sourceDir, file);
   if (isAbsolute(path) || !local || local.split(sep).includes("node_modules")) throw new Error(at + "：需要项目内相对路径");
-  await checkDirectory(dirname(file), project);
+  await checkDirectory(dirname(file), sourceDir);
   if (!await regularFile(file)) throw new Error(at + "：缺少文件 " + path);
   return file;
 }
 
-async function librarySources(project: string, manifest: Record<string, Json>, entries?: string[]) {
+async function librarySources(sourceDir: string, manifest: Record<string, Json>, entries?: string[]) {
   const selected = selectModules(manifest, entries);
   const sources = new Map<string, string>();
   for (const [key, target] of Object.entries(selected)) {
@@ -41,7 +41,7 @@ async function librarySources(project: string, manifest: Record<string, Json>, e
       || /(?:^|[/\\])(?:\.\.?|node_modules)(?:[/\\]|$)/i.test(target.slice(2))) {
       throw new Error("exports." + key + "：需要指向项目内 .ts 或 .mts 的简单入口");
     }
-    sources.set(key, await projectFile(project, target, "exports." + key));
+    sources.set(key, await libraryFile(sourceDir, target, "exports." + key));
   }
   if (!sources.size || entries && entries.length !== sources.size) throw new Error("entries：需要非空且不重复的源码入口");
   return sources;
@@ -87,13 +87,13 @@ async function inlineTypes(compiler: string, config: string, outputs: Map<string
   }
 }
 
-async function declarations(project: string, stage: string, sources: string[], { tsconfig, packages = {} }: Pick<LibraryOptions, "tsconfig" | "packages">) {
-  const base = tsconfig === undefined ? undefined : await projectFile(project, tsconfig, "tsconfig");
-  const dir = base ? dirname(base) : project;
+async function declarations(sourceDir: string, stage: string, sources: string[], { tsconfig, packages = {} }: Pick<LibraryOptions, "tsconfig" | "packages">) {
+  const base = tsconfig === undefined ? undefined : await libraryFile(sourceDir, tsconfig, "tsconfig");
+  const dir = base ? dirname(base) : sourceDir;
   // 源码使用构建插件的工具；单文件制品可使用作者项目安装的 TypeScript。
   let tsc: string;
   try {
-    const path = createRequire(import.meta.url).resolve("typescript/package.json", { paths: [import.meta.dirname, project] });
+    const path = createRequire(import.meta.url).resolve("typescript/package.json", { paths: [import.meta.dirname, sourceDir] });
     tsc = join(dirname(path), "bin", "tsc");
   } catch (cause) {
     throw new Error("library：请在作者项目安装 TypeScript 7 及对应平台的原生编译器", { cause });
@@ -101,7 +101,7 @@ async function declarations(project: string, stage: string, sources: string[], {
   async function run(config: string, ...args: string[]) {
     try {
       const { stdout } = await promisify(execFile)(process.execPath, [tsc, "-p", config, ...args], {
-        cwd: project, windowsHide: true, maxBuffer: 8 * 1024 * 1024,
+        cwd: sourceDir, windowsHide: true, maxBuffer: 8 * 1024 * 1024,
       });
       return stdout;
     } catch (cause) {
@@ -112,7 +112,7 @@ async function declarations(project: string, stage: string, sources: string[], {
 
   const shown: unknown = base ? JSON.parse(await run(base, "--showConfig")) : {};
   const options = object(shown) && object(shown.compilerOptions) ? shown.compilerOptions : {};
-  const rootDir = typeof options.rootDir === "string" ? resolve(dir, options.rootDir) : project;
+  const rootDir = typeof options.rootDir === "string" ? resolve(dir, options.rootDir) : sourceDir;
   const inline = Object.values(packages).includes("inline");
   const configured = object(shown) && isStringArray(shown.files) ? shown.files.map(file => resolve(dir, file)) : [];
   // noResolve 项目自行列出声明依赖，其他项目只从所选入口展开。
@@ -141,11 +141,11 @@ async function declarations(project: string, stage: string, sources: string[], {
   const originals = new Map<string, string>();
   for (const path of (await run(config, "--listFilesOnly")).split(/\r?\n/)) {
     if (!path) continue;
-    const source = resolve(project, path);
+    const source = resolve(sourceDir, path);
     const local = relativeWithin(rootDir, source);
     // tsc 会引用而不重发已有声明。按源码相对位置补齐本项目的输入，不复制编译器或依赖的声明。
     if (/\.d\.[cm]?ts$/i.test(path)) {
-      const file = relativeWithin(project, source);
+      const file = relativeWithin(sourceDir, source);
       if (local && file && !file.split(sep).includes("node_modules")) originals.set(file, join(types, local));
       continue;
     }
@@ -160,7 +160,7 @@ async function declarations(project: string, stage: string, sources: string[], {
   }
   await run(config);
   for (const [file, target] of originals) {
-    const source = await projectFile(project, file, "library 声明");
+    const source = await libraryFile(sourceDir, file, "library 声明");
     await cp(source, target, { force: false, errorOnExist: true });
     outputs.set(source, target);
   }
@@ -188,14 +188,14 @@ function bundlePolicy(manifest: Record<string, Json>, packages: LibraryOptions["
   return { dependencies, external, packages, usedExternal: new Set<string>() };
 }
 
-async function bundle(project: string, source: string, target: string,
+async function bundle(sourceDir: string, source: string, target: string,
   { rootDir, tsconfig }: Awaited<ReturnType<typeof declarations>>, policy: ReturnType<typeof bundlePolicy>) {
   const { dependencies, external, packages } = policy;
   await mkdir(dirname(target), { recursive: true });
-  const info = await compile(project, source, target, source, "library", external, tsconfig);
+  const info = await compile(sourceDir, source, target, source, "library", external, tsconfig);
   await unlink(target + ".json");
   function local(file: string) {
-    const path = relativeWithin(project, resolve(project, file));
+    const path = relativeWithin(sourceDir, resolve(sourceDir, file));
     return path !== undefined && !path.split(sep).includes("node_modules");
   }
   for (const { from, spec, to } of info.bundledImports) {
@@ -214,7 +214,7 @@ async function bundle(project: string, source: string, target: string,
     if (from.split(/[/\\]/).includes("node_modules")) throw new Error(from + "：内联依赖不能改变外部依赖的解析位置 " + id);
     policy.usedExternal.add(id);
   }
-  const files = info.inputs.map(file => resolve(project, file));
+  const files = info.inputs.map(file => resolve(sourceDir, file));
   for (const file of files) {
     const actual = await realpath(file);
     if (relativeWithin(rootDir, actual) === undefined && !actual.split(sep).includes("node_modules")) {
@@ -229,21 +229,21 @@ async function bundle(project: string, source: string, target: string,
 export async function buildLibrary(options: LibraryInput) {
   const directory = requireDirectory(options);
   if (!isAbsolute(directory) || !isAbsolute(options.out)) throw new Error("library：directory 和 out 必须是绝对路径");
-  const project = await realpath(directory), out = resolve(options.out);
-  const manifest = await readDocument(join(project, "package.json"));
+  const sourceDir = await realpath(directory), out = resolve(options.out);
+  const manifest = await readDocument(join(sourceDir, "package.json"));
   if (!object(manifest)) throw new Error("package.json：需要包清单对象");
   const name = packageName(manifest.name, "package.json name");
   const version = options.version ?? manifest.version;
   if (!exactVersion(version)) throw new Error("library：需要精确版本");
-  const sources = await librarySources(project, manifest, options.entries);
+  const sources = await librarySources(sourceDir, manifest, options.entries);
   const policy = bundlePolicy(manifest, options.packages);
-  await checkDirectory(out, relativeWithin(project, out) === undefined ? out : project);
+  await checkDirectory(out, relativeWithin(sourceDir, out) === undefined ? out : sourceDir);
   await mkdir(out, { recursive: true });
   if ((await readdir(out)).length) throw new Error("library：输出目录必须为空 " + out);
 
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-library-"));
   const root = join(stage.path, "package");
-  const types = await declarations(project, stage.path, [...new Set(sources.values())], options);
+  const types = await declarations(sourceDir, stage.path, [...new Set(sources.values())], options);
   const exports: Record<string, { types: string; import: string }> = {};
   const inputs: Record<string, string[]> = {};
   const built = new Map<string, { js: string; inputs: string[] }>();
@@ -251,7 +251,7 @@ export async function buildLibrary(options: LibraryInput) {
     let result = built.get(source);
     if (!result) {
       const js = source === sources.get(".") ? "./index.mjs" : "./js/entry-" + built.size + ".mjs";
-      result = { js, inputs: await bundle(project, source, join(root, js), types, policy) };
+      result = { js, inputs: await bundle(sourceDir, source, join(root, js), types, policy) };
       built.set(source, result);
     }
     exports[key] = { types: types.paths.get(source)!, import: result.js };

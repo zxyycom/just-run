@@ -6,15 +6,15 @@ import { absent, regularFile } from "@just-run/paths";
 import { parseRequest, readDocument } from "@just-run/dsl/document";
 import type { Pins } from "@just-run/sources/release";
 import { address, sameLocation } from "@just-run/paths/location";
-import { isPackageRef, projectName } from "@just-run/sources/references";
-import type { projectState } from "./state.ts";
+import { isPackageRef, registryName } from "@just-run/sources/references";
+import type { manifestState } from "./state.ts";
 import { readAll } from "@just-run/declarations/manifest";
 import { checkName, object } from "@just-run/contracts";
 import { packageName } from "@just-run/sources/package-name";
 import { packageDependencies } from "@just-run/sources/packages";
 import type { withPnpm } from "@just-run/pnpm";
 
-type State = Awaited<ReturnType<typeof projectState>>;
+type State = Awaited<ReturnType<typeof manifestState>>;
 type Pnpm = Parameters<typeof withPnpm>[0];
 type Change = { name: string; previousVersion?: string; version?: string; alias?: string };
 type Plan = { input: Pnpm; apply(): Promise<Change[]> };
@@ -92,7 +92,7 @@ async function addition(file: string, target: string, state: State, old: Pins) {
   if ("artifacts" in author.doc || "versions" in author.doc) throw new Error(manifest + "：发行描述请用 install 或 use");
   const existing = Object.values(state.refs).some(ref => typeof ref === "string" && sameLocation(address(file, ref), manifest));
   if (!existing) {
-    const alias = available(state, old, projectName(author.name, manifest + " name"));
+    const alias = available(state, old, registryName(author.name, manifest + " name"));
     state.change(alias, relative(dirname(file), manifest).split(sep).join("/"));
   }
 }

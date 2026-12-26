@@ -6,10 +6,10 @@ import { listSettings, findSettings } from "../../plugins/manager/settings-disco
 import { executeBatch } from "../../plugins/execution/index.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { prepareHostedAction } from "../../plugins/service/state/hosted-action.ts";
-import { projectRef } from "../../plugins/sources/references.ts";
+import { dependencyRef } from "../../plugins/sources/references.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import type { Binding } from "../../plugins/contracts/model.ts";
-import { findPackageProject, resolvePackageProject } from "../../plugins/sources/packages.ts";
+import { findPackageManifest, resolvePackageManifest } from "../../plugins/sources/packages.ts";
 import { listEntries } from "../../plugins/declarations/discovery.ts";
 import { loadActions, openActions, runAuthorRequest } from "../../plugins/local/requests.ts";
 import { runStructuredCommand } from "../../plugins/local/command.ts";
@@ -23,18 +23,18 @@ test("可选包查询只把已声明但未安装的直接依赖视为缺席", as
   const { file, put } = await projectWorkspace(t);
   const project = await put("provider/jr.yaml", "name: provider\n");
   await put("provider/package.json", { name: "provider", optionalDependencies: { "@fixture/extra": "*" } });
-  assert.equal(await findPackageProject(project, "@fixture/extra"), undefined);
-  await assert.rejects(resolvePackageProject(project, "@fixture/extra"), /未安装/);
-  await assert.rejects(findPackageProject(project, "@fixture/other"), /未声明直接依赖/);
+  assert.equal(await findPackageManifest(project, "@fixture/extra"), undefined);
+  await assert.rejects(resolvePackageManifest(project, "@fixture/extra"), /未安装/);
+  await assert.rejects(findPackageManifest(project, "@fixture/other"), /未声明直接依赖/);
   const link = file("provider/node_modules/@fixture/extra");
   await mkdir(join(file("provider/node_modules"), "@fixture"), { recursive: true });
   await symlink(file("missing"), link, "junction");
-  await assert.rejects(findPackageProject(project, "@fixture/extra"), /链接已失效/);
+  await assert.rejects(findPackageManifest(project, "@fixture/extra"), /链接已失效/);
   const other = await put("other/jr.yaml", "name: other\n");
   await put("other/package.json", { dependencies: { "@fixture/extra": "*" } });
   await mkdir(file("other/node_modules"));
   await symlink(file("missing-scope"), file("other/node_modules/@fixture"), "junction");
-  await assert.rejects(findPackageProject(other, "@fixture/extra"), /链接已失效/);
+  await assert.rejects(findPackageManifest(other, "@fixture/extra"), /链接已失效/);
 });
 
 test("已安装的可选包仍要匹配包名并提供项目清单", async t => {
@@ -43,11 +43,11 @@ test("已安装的可选包仍要匹配包名并提供项目清单", async t => 
   await put("provider/package.json", { dependencies: { "@fixture/extra": "*" } });
   const root = "provider/node_modules/@fixture/extra";
   await put(root + "/package.json", { name: "wrong", version: "1.0.0" });
-  await assert.rejects(findPackageProject(project, "@fixture/extra"), /包名.*不符/);
+  await assert.rejects(findPackageManifest(project, "@fixture/extra"), /包名.*不符/);
   await put(root + "/package.json", { name: "@fixture/extra", version: "1.0.0" });
-  await assert.rejects(findPackageProject(project, "@fixture/extra"), /没有 JR 项目清单/);
+  await assert.rejects(findPackageManifest(project, "@fixture/extra"), /没有 JR 项目清单/);
   const file = await put(root + "/jr.yaml", "name: extra\n");
-  assert.deepEqual(await findPackageProject(project, "@fixture/extra"), { file, packageVersion: "1.0.0" });
+  assert.deepEqual(await findPackageManifest(project, "@fixture/extra"), { file, packageVersion: "1.0.0" });
 });
 
 test("只在提供方的 pnpm 虚拟仓单元内接受同级依赖，不借消费方平铺的同名包", async t => {
@@ -61,24 +61,24 @@ test("只在提供方的 pnpm 虚拟仓单元内接受同级依赖，不借消�
     await put(modules + "/" + name + "/package.json", { name });
     const extra = await put(modules + "/" + name + "/jr.yaml", "name: extra");
     if (modules === flat) {
-      assert.equal(await findPackageProject(provider, name), undefined);
+      assert.equal(await findPackageManifest(provider, name), undefined);
       const nested = modules + "/@fixture/provider/node_modules/" + name;
       await put(nested + "/package.json", { name });
       const own = await put(nested + "/jr.yaml", "name: own-extra");
-      assert.equal((await resolvePackageProject(provider, name)).file, own);
+      assert.equal((await resolvePackageManifest(provider, name)).file, own);
     } else {
-      assert.equal((await findPackageProject(provider, name))?.file, extra);
+      assert.equal((await findPackageManifest(provider, name))?.file, extra);
     }
   }
 });
 
 test("仅 package 本地引用接受 optional: true", () => {
-  assert.deepEqual(projectRef({ package: "@fixture/extra", optional: true }, "plugins.extra", true),
+  assert.deepEqual(dependencyRef({ package: "@fixture/extra", optional: true }, "plugins.extra", true),
     { package: "@fixture/extra", optional: true });
-  assert.throws(() => projectRef({ package: "@fixture/extra", optional: false }, "plugins.extra", true), /optional/);
-  assert.throws(() => projectRef({ package: "@fixture/extra", optional: true }, "plugins.extra", false), /本地/);
-  assert.throws(() => projectRef({ package: "@fixture/extra", optional: true, version: "*" }, "plugins.extra", true), /只允许/);
-  assert.throws(() => projectRef({ module: "./extra.mjs", optional: true }, "plugins.extra", true), /optional.*package/);
+  assert.throws(() => dependencyRef({ package: "@fixture/extra", optional: false }, "plugins.extra", true), /optional/);
+  assert.throws(() => dependencyRef({ package: "@fixture/extra", optional: true }, "plugins.extra", false), /本地/);
+  assert.throws(() => dependencyRef({ package: "@fixture/extra", optional: true, version: "*" }, "plugins.extra", true), /只允许/);
+  assert.throws(() => dependencyRef({ module: "./extra.mjs", optional: true }, "plugins.extra", true), /optional.*package/);
 });
 
 test("缺席的可选包不阻断已公开的默认动作，不能把私有依赖或拼错的名字设为默认动作", async t => {

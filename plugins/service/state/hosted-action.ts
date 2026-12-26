@@ -5,7 +5,7 @@ import { preflight } from "@just-run/schema/preflight";
 import { loadModule } from "@just-run/local/modules";
 import { moduleParts } from "@just-run/contracts";
 import { hostedFiles } from "./files.ts";
-import type { ProjectRef } from "@just-run/sources/references";
+import type { DependencyRef } from "@just-run/sources/references";
 import { readActions, type ActionSource } from "@just-run/declarations/manifest";
 import { compose, type Binding, type Json, type Quotas } from "@just-run/contracts";
 import { runComposition } from "@just-run/local/requests";
@@ -41,14 +41,14 @@ export async function activateHostedAction(stage: string, plan: ActionPlan, revi
 }
 
 // 具名发行来源在原单、动作归档和接入授权的摘要中一直用 project 表示发行名。
-export function frozenSource(source: ProjectRef) {
+export function frozenSource(source: DependencyRef) {
   if (typeof source === "string" || !("release" in source)) return source;
   const { release, ...rest } = source;
   return { project: release, ...rest };
 }
 
 type HostedActionTarget = {
-  owner: string; alias: string; action: string; source: ProjectRef;
+  owner: string; alias: string; action: string; source: DependencyRef;
   provider: ActionSource; packageVersion?: string; attachment?: string;
 };
 

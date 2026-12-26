@@ -5,13 +5,13 @@ import { checkName, object, text } from "@just-run/contracts";
 
 export type ReleaseRef = { release: string; source?: string; version?: string };
 type PackageRef = { package: string; optional?: true };
-export type ProjectRef = string | ReleaseRef | PackageRef;
+export type DependencyRef = string | ReleaseRef | PackageRef;
 
-export function isPackageRef(ref: ProjectRef): ref is PackageRef {
+export function isPackageRef(ref: DependencyRef): ref is PackageRef {
   return typeof ref !== "string" && "package" in ref;
 }
 
-export function isProjectSource(source: string) {
+export function isManifestAddress(source: string) {
   return /^https?:/i.test(source) || /\.ya?ml$/i.test(source);
 }
 
@@ -20,7 +20,7 @@ function fields<T>(value: T, field: string) {
   return value;
 }
 
-export function projectName(value: unknown, at: string) {
+export function registryName(value: unknown, at: string) {
   const name = text(value, at);
   if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.+-]*$/u.test(name) || name.endsWith(".") || isDeviceName(name)) {
     throw new Error(at + "：名称无效，不能是路径或设备名");
@@ -34,10 +34,10 @@ function constraint(value: unknown, at: string) {
   return range;
 }
 
-export function projectRef(spec: unknown, at: string, local: boolean, alias?: string): ProjectRef | undefined {
-  if (typeof spec === "string" && !isProjectSource(spec) && semver.validRange(spec)) {
+export function dependencyRef(spec: unknown, at: string, local: boolean, alias?: string): DependencyRef | undefined {
+  if (typeof spec === "string" && !isManifestAddress(spec) && semver.validRange(spec)) {
     if (!local) throw new Error(at + "：发行依赖需要清单地址");
-    return { release: projectName(alias, at), version: constraint(spec, at) };
+    return { release: registryName(alias, at), version: constraint(spec, at) };
   }
   if (object(spec)) {
     if ("dev" in spec && typeof spec.dev !== "boolean") throw new Error(at + ".dev：需要布尔值");
@@ -61,8 +61,8 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
       if (Object.keys(spec).some(name => ![key, "source", "version", "dev"].includes(name))) {
         throw new Error(at + "：按名称引用只允许 release 和可选的 version、source、dev");
       }
-      const ref: ReleaseRef = { release: projectName(spec[key], at + "." + key) };
-      if ("source" in spec) ref.source = projectName(spec.source, at + ".source");
+      const ref: ReleaseRef = { release: registryName(spec[key], at + "." + key) };
+      if ("source" in spec) ref.source = registryName(spec.source, at + ".source");
       if ("version" in spec) ref.version = constraint(spec.version, at + ".version");
       return ref;
     }
@@ -75,22 +75,22 @@ export function projectRef(spec: unknown, at: string, local: boolean, alias?: st
     at += ".module";
   }
   const source = text(spec, at);
-  if (isProjectSource(source)) return source;
+  if (isManifestAddress(source)) return source;
 }
 
 // 发布和发行清单只接受地址；本地消费者才可以查本机的具名源。
 export function dependencies(doc: Record<string, unknown>, file: string): Record<string, string>;
-export function dependencies(doc: Record<string, unknown>, file: string, local: true): Record<string, ProjectRef>;
+export function dependencies(doc: Record<string, unknown>, file: string, local: true): Record<string, DependencyRef>;
 export function dependencies(doc: Record<string, unknown>, file: string, local = false) {
   if (Object.hasOwn(doc, "devPlugins")) {
     throw new Error(file + "：不支持 devPlugins，请把绑定移到 plugins 并设置 dev: true；检查 exports 的公开范围");
   }
-  const sources: Record<string, ProjectRef> = Object.create(null);
+  const sources: Record<string, DependencyRef> = Object.create(null);
   if (doc.plugins !== undefined) {
     for (const [alias, spec] of Object.entries(fields(doc.plugins, file + " plugins"))) {
       const at = file + " plugins." + alias;
       checkName(alias, at);
-      const source = projectRef(spec, at, local, alias);
+      const source = dependencyRef(spec, at, local, alias);
       if (source) sources[alias] = source;
     }
   }

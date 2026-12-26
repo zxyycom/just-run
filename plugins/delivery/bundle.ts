@@ -16,11 +16,11 @@ import { exactVersion, readDeliveryPortable } from "@just-run/sources/release";
 import { isPackageRef } from "@just-run/sources/references";
 import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { object, type Binding } from "@just-run/contracts";
-import { findPackageProject, resolvePackage, resolvePackageProject } from "@just-run/sources/packages";
+import { findPackageManifest, resolvePackage, resolvePackageManifest } from "@just-run/sources/packages";
 import { checkLoads, compile } from "@just-run/build/compile";
 import { deliveryPath } from "./archive.ts";
 import { installNode, prepareNode } from "./pnpm.ts";
-import { projectReleases } from "./releases.ts";
+import { stageReleases } from "./releases.ts";
 
 export type BundleOptions = { jr: string; directory?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
 type BundleInput = BundleOptions & { project?: string };
@@ -81,15 +81,15 @@ async function collectJR(source: string, target: string, includeBuildRecord = tr
   return portable === true;
 }
 
-type ProjectPackage = { alias: string; name: string; optional: boolean };
+type PackageBinding = { alias: string; name: string; optional: boolean };
 type DeliveredPackages = Record<string,
   | { package: string; disposition: "include"; source: string }
   | { package: string; disposition: "omit" }
 >;
 
 // 核对暂存区中的实际包和引用。递归验证各提供方自己的声明，只对根项目别名应用调用方选择。
-async function checkProjectPackages({ stage, refs, installed, choices }: {
-  stage: string; refs: Map<string, ProjectPackage[]>;
+async function checkPackageBindings({ stage, refs, installed, choices }: {
+  stage: string; refs: Map<string, PackageBinding[]>;
   installed: Awaited<ReturnType<typeof installNode>>; choices: BundleOptions["bindings"];
 }) {
   const { tables, omitted } = installed;
@@ -112,9 +112,9 @@ async function checkProjectPackages({ stage, refs, installed, choices }: {
       }
     }
   }
-  async function checkRef(file: string, { alias, name, optional }: ProjectPackage, root = false) {
+  async function checkRef(file: string, { alias, name, optional }: PackageBinding, root = false) {
     const choice = root && choices && Object.hasOwn(choices, alias) ? choices[alias] : undefined;
-    const found = optional ? await findPackageProject(file, name, tables) : await resolvePackageProject(file, name, tables);
+    const found = optional ? await findPackageManifest(file, name, tables) : await resolvePackageManifest(file, name, tables);
     const at = file + " plugins." + alias;
     if (!found) {
       if (!omitted.get(await realpath(dirname(file)))?.has(name)) {
@@ -137,30 +137,30 @@ async function checkProjectPackages({ stage, refs, installed, choices }: {
 
 // 只检查声明式运行入口，不执行作者模块。按交付副本解析命令和组合的槽位，
 // 避免缺席的作者依赖参与选源，也不把普通输入里的 $ 键当成调用。
-async function checkDevEntries(root: string, project: FullManifest, omitted: string[]) {
+async function checkDevEntries(root: string, definition: FullManifest, omitted: string[]) {
   function required(name: string, at: string) {
-    if (Object.hasOwn(project.actions, name) || Object.hasOwn(project.plugins, name)) return;
+    if (Object.hasOwn(definition.actions, name) || Object.hasOwn(definition.plugins, name)) return;
     const alias = omitted.find(key => name === key || name.startsWith(key + "."));
     if (alias) throw excludedBinding(at + " $" + name, alias);
   }
-  if (project.defaultAction) required(project.defaultAction, project.file + " defaultAction");
+  if (definition.defaultAction) required(definition.defaultAction, definition.file + " defaultAction");
   const requests = new Set<string>();
-  const commands = Object.keys(project.cli).length ? await listEntries(project, undefined, undefined, "cli") : [];
+  const commands = Object.keys(definition.cli).length ? await listEntries(definition, undefined, undefined, "cli") : [];
   for (const entry of commands) {
-    if (entry.kind !== "cli" || entry.manifest !== project.file) continue;
+    if (entry.kind !== "cli" || entry.manifest !== definition.file) continue;
     if (!entry.targets && /\.ya?ml$/i.test(entry.entry)) requests.add(entry.entry);
     for (const binding of entry.targets?.values() ?? []) {
-      if (binding.manifest !== project.file) continue;
-      const at = project.file + " exports.cli." + entry.name;
+      if (binding.manifest !== definition.file) continue;
+      const at = definition.file + " exports.cli." + entry.name;
       const target = commandTarget(binding.target, at);
       if (target.kind === "action") required(target.action, at);
-      if (target.kind === "request") requests.add(resolve(dirname(project.file), target.path));
+      if (target.kind === "request") requests.add(resolve(dirname(definition.file), target.path));
     }
   }
-  for (const [name, value] of [...Object.entries(project.actions), ...Object.entries(project.plugins)]) {
-    if (Object.hasOwn(project.refs, name)) continue;
+  for (const [name, value] of [...Object.entries(definition.actions), ...Object.entries(definition.plugins)]) {
+    if (Object.hasOwn(definition.refs, name)) continue;
     const module = object(value) ? value.module : value;
-    if (typeof module === "string" && /\.ya?ml$/i.test(module)) requests.add(resolve(dirname(project.file), module));
+    if (typeof module === "string" && /\.ya?ml$/i.test(module)) requests.add(resolve(dirname(definition.file), module));
   }
   for (const file of requests) {
     if (!relativeWithin(root, file)) throw new Error(file + "：组合请求需要项目内文件");
@@ -172,7 +172,7 @@ async function checkDevEntries(root: string, project: FullManifest, omitted: str
       if (!pending) break;
       for (const name of pending) {
         required(name, file);
-        settings.set(name, (await selectAction(project, name)).settings);
+        settings.set(name, (await selectAction(definition, name)).settings);
       }
     }
   }
@@ -192,14 +192,14 @@ async function prepareBundle(stage: string, options: BundleInput) {
     }
     return { portable, kind: "jr" as const, name: "just-run", version: description.version, dependencies };
   }
-  const project = await realpath(directory);
+  const sourceDir = await realpath(directory);
   const target = join(stage, "project");
   const jr = join(stage, "jr");
   await mkdir(target, { recursive: true });
   await mkdir(jr, { recursive: true });
   const jrPortable = await collectJR(options.jr, jr);
-  const rootFile = join(project, "jr.yaml");
-  await plainFile(project, rootFile);
+  const rootFile = join(sourceDir, "jr.yaml");
+  await plainFile(sourceDir, rootFile);
   const rootDef = await readAll(rootFile);
   for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
     if (choice !== "include" && choice !== "omit") throw new Error("bindings." + alias + "：需要 include 或 omit");
@@ -222,24 +222,24 @@ async function prepareBundle(stage: string, options: BundleInput) {
   const declaredFiles = new Set<string>();
   const modules = new Set<string>();
   const external = new Set<string>();
-  const packageRefs = new Map<string, ProjectPackage[]>();
+  const packageRefs = new Map<string, PackageBinding[]>();
   const work = await mkdtemp(join(tmpdir(), "jr-bundle-analysis-"));
   const packageDirs = new Set<string>();
   const omittedDevPackages = new Set<string>();
   const includedDevPackages = new Set<string>();
-  function projectPath(file: string, path: string) {
+  function sourcePath(file: string, path: string) {
     if (isAbsolute(path) || /[\\:]/.test(path)) throw new Error(path + "：需要项目内相对路径");
-    return local(project, portable(relative(project, resolve(dirname(file), path))));
+    return local(sourceDir, portable(relative(sourceDir, resolve(dirname(file), path))));
   }
   async function add(path: string) {
     if (files.has(path) || resourceDirs.has(path)) return;
-    const rel = portable(relative(project, path));
+    const rel = portable(relative(sourceDir, path));
     // 现场文件和隐藏配置不能被资源目录意外包含；锁由各自的收集入口处理。
     if (rel.split("/").some(p => p.startsWith(".") || /^(?:node_modules|jr\.lock|pnpm-workspace\.yaml)$/i.test(p))
       || /^(?:data|settings|cache|dist)(?:\/|$)/i.test(rel) || /(?:^|[._/-])(?:secret|credential|token)(?:[._/-]|$)/i.test(rel)) {
       throw new Error(rel + "：资源包含现场配置、凭据、缓存或保留路径");
     }
-    await checkDirectory(dirname(path), project);
+    await checkDirectory(dirname(path), sourceDir);
     const st = await lstat(path);
     if (st.isDirectory()) {
       resourceDirs.add(path);
@@ -256,7 +256,7 @@ async function prepareBundle(stage: string, options: BundleInput) {
     const omitted = Object.keys(source.plugins).filter(alias => !Object.hasOwn(def.plugins, alias));
     if (omitted.length) {
       checkDevMounts(source, file === rootDef.file ? options.bindings : undefined);
-      exclusions.set(join(target, relative(project, file)), omitted);
+      exclusions.set(join(target, relative(sourceDir, file)), omitted);
     }
     for (const [alias, ref] of Object.entries(source.refs)) {
       if (isPackageRef(ref) && isDevBinding(source.plugins[alias])) {
@@ -272,29 +272,29 @@ async function prepareBundle(stage: string, options: BundleInput) {
     if (def.settings) {
       const { value } = def.settings;
       if (object(value) && typeof value.schema === "string") {
-        const schema = projectPath(file, value.schema);
-        await plainFile(project, schema);
+        const schema = sourcePath(file, value.schema);
+        await plainFile(sourceDir, schema);
         await add(schema);
       }
       const { readSettingsDeclaration } = await import("@just-run/declarations/settings");
       readSettingsDeclaration(def.settings);
       if (object(value) && value.id === undefined) await add(join(dirname(file), "package.json"));
     }
-    const refs: ProjectPackage[] = [];
+    const refs: PackageBinding[] = [];
     for (const [alias, ref] of Object.entries(def.refs)) {
       if (releases?.has(alias)) continue;
       if (isPackageRef(ref)) refs.push({ alias, name: ref.package, optional: ref.optional === true });
       else {
         if (typeof ref !== "string" || isAbsolute(ref) || /^[a-z][\w+.-]*:/i.test(ref)) throw new Error(file + "：" + alias + " 需要根项目的 JR 发行锁或项目内源码");
-        await manifest(projectPath(file, ref));
+        await manifest(sourcePath(file, ref));
       }
     }
-    if (refs.length) packageRefs.set(join(target, relative(project, file)), refs);
+    if (refs.length) packageRefs.set(join(target, relative(sourceDir, file)), refs);
     if (def.doc.resources !== undefined) {
       if (!Array.isArray(def.doc.resources)) throw new Error(file + "：部署只支持显式 resources 路径数组");
       for (const p of def.doc.resources) {
         if (typeof p !== "string" || isAbsolute(p) || p.includes("\\") || p.split("/").includes("..")) throw new Error(file + "：资源需要项目内相对路径");
-        await add(projectPath(file, p));
+        await add(sourcePath(file, p));
       }
     }
     function scan(value: unknown, key = "") {
@@ -308,9 +308,9 @@ async function prepareBundle(stage: string, options: BundleInput) {
       if (typeof value !== "string") return;
       const p = value.split("#")[0];
       if (key === "module" || (/^(?:\.\.?\/|\/|[a-z]:)/i.test(p) && /\.[cm]?[jt]s$/i.test(p))) {
-        modules.add(projectPath(file, p));
+        modules.add(sourcePath(file, p));
       } else if (p && (/^\.\.?\//.test(p) || isAbsolute(p)) && (["schema", "resultSchema"].includes(key) || value.includes("#/"))) {
-        declaredFiles.add(projectPath(file, p));
+        declaredFiles.add(sourcePath(file, p));
       }
     }
     for (const table of [def.actions, def.cli]) {
@@ -321,7 +321,7 @@ async function prepareBundle(stage: string, options: BundleInput) {
     }
   }
   try {
-    const releases = await projectReleases(project, target, rootDelivery);
+    const releases = await stageReleases(sourceDir, target, rootDelivery);
     await manifest(rootDef.file, releases?.aliases);
     if (releases) {
       files.delete(rootDef.file);
@@ -329,23 +329,23 @@ async function prepareBundle(stage: string, options: BundleInput) {
     }
     for (const path of declaredFiles) await add(path);
     for (const module of modules) {
-      await plainFile(project, module);
-      const info = await compile(project, module, join(work, modules.size + "-" + hash("sha256", module) + ".mjs"), module, "package");
+      await plainFile(sourceDir, module);
+      const info = await compile(sourceDir, module, join(work, modules.size + "-" + hash("sha256", module) + ".mjs"), module, "package");
       for (const spec of info.external) external.add(spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/"));
       if (info.convert) throw new Error(module + "：部署源码必须使用 Node 可直接加载的 JS 模块和完整扩展名");
       for (const input of info.inputs) {
-        const path = resolve(project, input);
+        const path = resolve(sourceDir, input);
         await add(path);
         await checkLoads(path, false);
         // Node 用最近的 package.json 解释 .js 和 imports；不能丢掉嵌套包边界。
-        for (let dir = dirname(path); dir !== project; dir = dirname(dir)) {
-          if (relativeWithin(project, dir) === undefined) throw new Error(path + "：模块越出项目");
+        for (let dir = dirname(path); dir !== sourceDir; dir = dirname(dir)) {
+          if (relativeWithin(sourceDir, dir) === undefined) throw new Error(path + "：模块越出项目");
           if (packageDirs.has(dir)) continue;
           packageDirs.add(dir);
           const manifest = join(dir, "package.json");
           const info = await lstat(manifest).catch(absent);
           if (!info) continue;
-          await plainFile(project, manifest);
+          await plainFile(sourceDir, manifest);
           const pkg = await readDocument(manifest);
           if (!object(pkg)) throw new Error(manifest + "：需要包清单对象");
           for (const key of ["dependencies", "optionalDependencies", "peerDependencies"]) {
@@ -358,8 +358,8 @@ async function prepareBundle(stage: string, options: BundleInput) {
       }
     }
     const config = options.config;
-    if (config !== undefined) await add(local(project, config));
-    const pkg = join(project, "package.json");
+    if (config !== undefined) await add(local(sourceDir, config));
+    const pkg = join(sourceDir, "package.json");
     // 共享的直接包或源码导入仍由运行路径需要，不能按一个被排除的别名删掉。
     for (const refs of packageRefs.values()) for (const ref of refs) {
       if (omittedDevPackages.has(ref.name)) includedDevPackages.add(ref.name);
@@ -367,18 +367,18 @@ async function prepareBundle(stage: string, options: BundleInput) {
     for (const name of external) if (omittedDevPackages.has(name)) includedDevPackages.add(name);
     for (const name of includedDevPackages) omittedDevPackages.delete(name);
     const node = await lstat(pkg).catch(absent)
-      ? await prepareNode(project, target, { omit: omittedDevPackages, include: includedDevPackages, work }) : undefined;
+      ? await prepareNode(sourceDir, target, { omit: omittedDevPackages, include: includedDevPackages, work }) : undefined;
     if (node) {
       files.delete(pkg);
-      files.delete(join(project, "pnpm-lock.yaml"));
-      for (const path of node.tarballs) files.delete(join(project, path));
+      files.delete(join(sourceDir, "pnpm-lock.yaml"));
+      for (const path of node.tarballs) files.delete(join(sourceDir, path));
     } else if (external.size || packageRefs.size) {
       throw new Error("项目缺少 package.json 和 pnpm-lock.yaml");
     }
-    for (const path of files) await copy(project, path, join(target, relative(project, path)));
+    for (const path of files) await copy(sourceDir, path, join(target, relative(sourceDir, path)));
     // 从交付目录重新解析数据指针，只有作者明确声明的资源才能用于展开。
     for (const file of manifests) {
-      const name = relative(project, file);
+      const name = relative(sourceDir, file);
       const delivered = join(target, name);
       let manifest;
       try {
@@ -391,7 +391,7 @@ async function prepareBundle(stage: string, options: BundleInput) {
     if (node) {
       const installed = await installNode(target, work, node);
       for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, installed.tables);
-      dependencies = await checkProjectPackages({ stage, refs: packageRefs, installed, choices: options.bindings });
+      dependencies = await checkPackageBindings({ stage, refs: packageRefs, installed, choices: options.bindings });
     }
     for (const [file, aliases] of exclusions) await checkDevEntries(target, await readAll(file), aliases);
     await copy(jr, join(jr, "app-start.mjs"), join(stage, "start.mjs"));

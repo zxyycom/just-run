@@ -6,7 +6,7 @@ import { asJson } from "@just-run/contracts/json";
 import { entryInfo, exampleFields } from "./metadata.ts";
 import { expandManifest } from "@just-run/dsl";
 import { moduleParts, checkName, text, object, readQuotas, type Json, type Quotas } from "@just-run/contracts";
-import { defaultActionName, dependencies, projectName } from "./references.ts";
+import { defaultActionName, dependencies, registryName } from "./references.ts";
 import { parseRequest } from "@just-run/dsl/document";
 
 type ModuleEntry = string | { module: string; [key: string]: unknown };
@@ -231,8 +231,8 @@ function readPin(raw: unknown): Pin {
   const pin = pinData(data, source, readPins(data.plugins), data.platform, data.artifacts);
   if ("manifest" in data) pin.manifest = versionPath(data.manifest, source);
   if ("sourceName" in data) {
-    pin.sourceName = projectName(data.sourceName, "sourceName");
-    projectName(pin.name, "name");
+    pin.sourceName = registryName(data.sourceName, "sourceName");
+    registryName(pin.name, "name");
   }
   return pin;
 }

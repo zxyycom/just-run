@@ -25,16 +25,16 @@ function checkInput(action: string, input: Json, at: string, registry: Map<strin
 }
 
 // 随版项目单独检查，普通作者的简写和旧清单仍可查询和运行。
-export async function checkProjectExamples(project: FullManifest, supplied: string[] = []) {
-  const { file, doc } = project;
+export async function checkManifestExamples(manifest: FullManifest, supplied: string[] = []) {
+  const { file, doc } = manifest;
   if ("example" in doc) throw new Error(file + ".example：随版声明请改用 examples 数组");
-  const entries = await listEntries(project);
+  const entries = await listEntries(manifest);
   const registry = new Map<string, Omit<Binding, "plugin">>();
   for (const name of supplied) registry.set(name, { version: "fixture" });
   for (const item of entries) if (item.kind === "action") registry.set(item.name, item);
   for (const item of entries) {
     const at = file + " " + item.kind + "." + item.name;
-    const spec = (item.kind === "action" ? project.actions : project.cli)[item.name];
+    const spec = (item.kind === "action" ? manifest.actions : manifest.cli)[item.name];
     if (object(spec) && "example" in spec) throw new Error(at + ".example：随版声明请改用 examples 数组");
     if (item.kind === "cli") {
       if (!item.tree) {
@@ -47,7 +47,7 @@ export async function checkProjectExamples(project: FullManifest, supplied: stri
         const ref = commandTarget(binding.target, at);
         if (ref.kind === "action") {
           try {
-            const target = await selectAction(project, ref.action);
+            const target = await selectAction(manifest, ref.action);
             registry.set(ref.action, target.settings);
             if (target.module) await checkFile(resolve(dirname(target.owner.file), moduleParts(target.module, at).path), at);
           } catch (cause) {

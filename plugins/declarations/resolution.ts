@@ -5,9 +5,9 @@ import { OptionalPackageMissing } from "@just-run/contracts/bindings";
 import { parseAction } from "@just-run/actions/read";
 import { entryInfo } from "@just-run/sources/metadata";
 import { readActions, type ActionSource, type CommandSource } from "./manifest.ts";
-import { isPackageRef, type ProjectRef } from "@just-run/sources/references";
+import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
 import { checkRuntime } from "@just-run/sources/release";
-import { findProjectSource } from "@just-run/sources/resolve";
+import { findDependencySource } from "@just-run/sources/resolve";
 
 export type Options = { version?: string; target?: string };
 export type ActionInput = string | ActionSource;
@@ -50,9 +50,9 @@ export function once<T>(cache: Map<string, Promise<T>>, name: string, load: () =
 type Source = ActionSource | CommandSource;
 type Reader<T extends Source> = (file: string, raw?: Json) => Promise<T>;
 
-type Selections = Map<string, ReturnType<typeof findProjectSource>>;
+type Selections = Map<string, ReturnType<typeof findDependencySource>>;
 
-async function readDependency<T extends Source>(read: Reader<T>, selected: ReturnType<typeof findProjectSource>) {
+async function readDependency<T extends Source>(read: Reader<T>, selected: ReturnType<typeof findDependencySource>) {
   const source = await selected;
   if (source) return { source, definition: await read(source.file, source.doc) };
 }
@@ -62,19 +62,19 @@ export type Scope<T extends Source = ActionSource> = {
   read: Reader<T>; selections?: Selections; dependencies: Map<string, ReturnType<typeof readDependency<T>>>;
 };
 
-export function scopedDependency<T extends Source>(scope: Scope<T>, file: string, alias: string, ref: ProjectRef, version?: string) {
+export function scopedDependency<T extends Source>(scope: Scope<T>, file: string, alias: string, ref: DependencyRef, version?: string) {
   const key = JSON.stringify([file, alias, version]);
   return once(scope.dependencies, key, () => {
-    const select = () => findProjectSource(file, alias, ref, version);
+    const select = () => findDependencySource(file, alias, ref, version);
     return readDependency(scope.read, scope.selections ? once(scope.selections, key, select) : select());
   });
 }
 
-function selectVersion(projects: string[], file: string, selection: string) {
+function selectVersion(aliases: string[], file: string, selection: string) {
   const split = selection.lastIndexOf("@");
-  const alias = split < 0 ? (projects.length === 1 ? projects[0] : undefined) : selection.slice(0, split);
+  const alias = split < 0 ? (aliases.length === 1 ? aliases[0] : undefined) : selection.slice(0, split);
   const version = selection.slice(split + 1);
-  if (!alias || !projects.includes(alias) || !version) {
+  if (!alias || !aliases.includes(alias) || !version) {
     throw new Error(file + "：请用 --version 别名@版本 指定一个项目依赖");
   }
   return { alias, version };
@@ -121,11 +121,11 @@ export function* candidates(table: object, name: string) {
   if (Object.hasOwn(table, name)) yield name;
 }
 
-export async function actionDeclaration(project: Opened, name: string, group: "plugins" | "exports.actions") {
-  const { definition: owner } = project;
+export async function actionDeclaration(opened: Opened, name: string, group: "plugins" | "exports.actions") {
+  const { definition: owner } = opened;
   const { spec, module, options: settings, at } = parseAction(owner, name, group);
   const info = entryInfo(spec, owner.doc, at);
-  return { project, name, at, group, spec, module, settings, info };
+  return { opened, name, at, group, spec, module, settings, info };
 }
 
 // 按直接依赖别名可以用提供方的默认动作或公开动作。余下的名字是完整导出名，
@@ -135,8 +135,8 @@ type Candidate =
   | { provider: ActionSource; name: string; asDefault: boolean }
   | { unavailable: MissingOptionalPackage; error: OptionalPackageMissing };
 
-async function privateAction(project: Opened, target: string) {
-  const { definition: owner } = project;
+async function privateAction(opened: Opened, target: string) {
+  const { definition: owner } = opened;
   let match: Candidate | undefined;
   for (const alias of candidates(owner.plugins, target)) {
     let item: Candidate;
@@ -144,9 +144,9 @@ async function privateAction(project: Opened, target: string) {
       if (alias !== target) continue;
       item = { local: true };
     } else {
-      const found = await project.dependency(alias);
+      const found = await opened.dependency(alias);
       if (!found) {
-        item = project.missing(alias);
+        item = opened.missing(alias);
       } else {
         const provider = found.definition;
         const asDefault = alias === target;
@@ -161,21 +161,21 @@ async function privateAction(project: Opened, target: string) {
   return match;
 }
 
-export async function publicAction(project: Opened, name: string) {
-  if (await privateAction(project, name)) throw new Error(project.definition.file + "：最终名称冲突 " + name);
-  return actionDeclaration(project, name, "exports.actions");
+export async function publicAction(opened: Opened, name: string) {
+  if (await privateAction(opened, name)) throw new Error(opened.definition.file + "：最终名称冲突 " + name);
+  return actionDeclaration(opened, name, "exports.actions");
 }
 
 export type Action = Awaited<ReturnType<typeof actionDeclaration>>;
 export type Match = (Action & { asDefault?: boolean }) | ReturnType<Opened["missing"]>;
 
-export async function findAction(project: Opened, name: string, publicOnly = false): Promise<Match | undefined> {
-  if (Object.hasOwn(project.definition.actions, name)) return publicAction(project, name);
+export async function findAction(opened: Opened, name: string, publicOnly = false): Promise<Match | undefined> {
+  if (Object.hasOwn(opened.definition.actions, name)) return publicAction(opened, name);
   if (publicOnly) return;
-  const match = await privateAction(project, name);
+  const match = await privateAction(opened, name);
   if (!match || "unavailable" in match) return match;
-  if ("local" in match) return actionDeclaration(project, name, "plugins");
-  const child = await openScope(match.provider, project.chain, project.walk, project.scope);
+  if ("local" in match) return actionDeclaration(opened, name, "plugins");
+  const child = await openScope(match.provider, opened.chain, opened.walk, opened.scope);
   return { ...await publicAction(child, match.name), asDefault: match.asDefault };
 }
 
@@ -184,12 +184,12 @@ export async function selectAction(
   { consumer, version, read = readActions }: { consumer?: string; version?: string; read?: Reader<ActionSource> } = {},
 ) {
   const parents = consumer ? [await realpath(consumer)] : [];
-  const project = await openScope(owner, parents, {}, { read, dependencies: new Map() }, version);
-  const selected = await findAction(project, target, !!consumer);
+  const opened = await openScope(owner, parents, {}, { read, dependencies: new Map() }, version);
+  const selected = await findAction(opened, target, !!consumer);
   if (!selected) throw new Error(owner.file + "：未找到" + (consumer ? "公开" : "") + "动作 " + target);
   if ("unavailable" in selected) throw selected.error;
   const { name, at, module, settings } = selected;
-  return { owner: selected.project.definition, name, at, module, settings };
+  return { owner: selected.opened.definition, name, at, module, settings };
 }
 
 // 公开动作保留作用域和冲突检查；不读取命令树或导入实现。

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve, win32 } from "node:path";
 import { document, release as readRelease, releaseMetadata, selectedManifest, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
-import { projectName, type ReleaseRef } from "./references.ts";
+import { registryName, type ReleaseRef } from "./references.ts";
 import { object, text } from "@just-run/contracts";
 
 export function home() {
@@ -26,7 +26,7 @@ async function sources(only?: string): Promise<Source[]> {
     if (!object(entry) || Object.keys(entry).length !== 2 || ("path" in entry) === ("url" in entry)) {
       throw new Error(at + "：需要 name 和 path 或 url");
     }
-    const name = projectName(entry.name, at + ".name");
+    const name = registryName(entry.name, at + ".name");
     if (result.has(name)) throw new Error(at + "：重复的源名 " + name);
     if ("path" in entry) {
       const path = text(entry.path, at + ".path");
@@ -46,14 +46,14 @@ async function sources(only?: string): Promise<Source[]> {
 
 // 安装和查询共用索引解析。指定项目时只解析该项，不访问旁支清单。
 async function manifests(source: Source, only?: string) {
-  if (only !== undefined) projectName(only, source.name + " 项目名");
+  if (only !== undefined) registryName(only, source.name + " 项目名");
   const files: { release: string; file: string }[] = [];
   if ("path" in source) {
     const names = only !== undefined ? [only] : (await readdir(source.path, { withFileTypes: true }).catch(absent) ?? [])
       .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
     for (const release of names) {
       const file = join(source.path, release, "jr.yaml");
-      if (await lstat(file).catch(absent)) files.push({ release: projectName(release, file), file });
+      if (await lstat(file).catch(absent)) files.push({ release: registryName(release, file), file });
     }
     return files;
   }
@@ -65,7 +65,7 @@ async function manifests(source: Source, only?: string) {
     if (ref.trim() !== ref || /^[/?#]|^[a-z][\w+.-]*:|[\\\x00-\x1f]/i.test(ref)) {
       throw new Error(source.name + "：索引需要相对发行清单路径");
     }
-    files.push({ release: projectName(release, source.name + " plugins"), file: address(source.url, ref) });
+    files.push({ release: registryName(release, source.name + " plugins"), file: address(source.url, ref) });
   }
   return files;
 }
@@ -92,7 +92,7 @@ function fromSource(entry: Source, release: string, file: string, pin: Pin) {
   return pin;
 }
 
-export async function sourceProjects(name: string, only?: string) {
+export async function sourceReleases(name: string, only?: string) {
   const [entry] = await sources(name);
   const pins: Pin[] = [];
   for (const { release, file } of await manifests(entry, only)) {

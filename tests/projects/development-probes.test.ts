@@ -8,7 +8,7 @@ import { createRuntime } from "../../plugins/execution/runtime.ts";
 import { measureRuns, withWorkspace } from "../../plugins/extensions/development-probes/index.ts";
 import { runScenario } from "../../plugins/extensions/development-probes/process.ts";
 import { expand } from "../../plugins/dsl/request.ts";
-import { manageProject } from "../../plugins/install/install.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
 import { buildAuthor } from "../../plugins/build/author.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { listen } from "../support/loopback.ts";
@@ -67,13 +67,13 @@ test("独立构建的 probes 交给另一个 JR 项目调用", async t => {
   const { file, put } = await projectWorkspace(t);
   const source = file("source");
   await cp(resolve(import.meta.dirname, "../../plugins/extensions/development-probes"), source, { recursive: true });
-  await assert.rejects(manageProject("install", { target: source }), /需要带构建运行时/);
+  await assert.rejects(manageDependencies("install", { target: source }), /需要带构建运行时/);
   const failure = new Error("author build failed");
-  await assert.rejects(manageProject("use", { target: source }, { async buildAuthor() { throw failure; } }),
+  await assert.rejects(manageDependencies("use", { target: source }, { async buildAuthor() { throw failure; } }),
     { cause: failure, message: /内置构建或发布失败.*author build failed/ });
   await assert.rejects(stat(file("home/jr.yaml")), { code: "ENOENT" });
   await assert.rejects(stat(file("home/jr.lock")), { code: "ENOENT" });
-  const installed = await manageProject("install", { target: source }, { buildAuthor });
+  const installed = await manageDependencies("install", { target: source }, { buildAuthor });
   assert("manifests" in installed);
   await rename(source, file("offline"));
   const app = await put("app/jr.yaml", { plugins: { probes: installed.manifests[0] } });

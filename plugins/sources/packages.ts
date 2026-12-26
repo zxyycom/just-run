@@ -30,14 +30,14 @@ function brokenLink(path: string) {
   return new Error(path + "：依赖链接已失效，请检查源码目录并运行 global-jr install --in .");
 }
 
-function packageNotInstalled(projectFile: string, name: string) {
-  return new Error(dirname(resolve(projectFile)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --in .");
+function packageNotInstalled(consumerManifest: string, name: string) {
+  return new Error(dirname(resolve(consumerManifest)) + "：直接依赖 " + name + " 未安装，请在此目录运行 global-jr install --in .");
 }
 
 // 不走包的 main 或 exports：纯清单包可以没有 JS 入口，也不必导出 package.json。
-async function findPackage(projectFile: string, name: string, usage: "node" | "binding", tables?: PackageTables) {
-  packageName(name, projectFile + " package");
-  const base = await realpath(dirname(resolve(projectFile)));
+async function findPackage(consumerManifest: string, name: string, usage: "node" | "binding", tables?: PackageTables) {
+  packageName(name, consumerManifest + " package");
+  const base = await realpath(dirname(resolve(consumerManifest)));
   let dependencies = tables?.get(base);
   if (!dependencies) {
     dependencies = await packageDependencies(base);
@@ -76,14 +76,14 @@ async function findPackage(projectFile: string, name: string, usage: "node" | "b
   return undefined;
 }
 
-export async function resolvePackage(projectFile: string, name: string, tables?: PackageTables) {
-  const found = await findPackage(projectFile, name, "node", tables);
-  if (!found) throw packageNotInstalled(projectFile, name);
+export async function resolvePackage(consumerManifest: string, name: string, tables?: PackageTables) {
+  const found = await findPackage(consumerManifest, name, "node", tables);
+  if (!found) throw packageNotInstalled(consumerManifest, name);
   return found;
 }
 
-export async function findPackageProject(projectFile: string, name: string, tables?: PackageTables) {
-  const found = await findPackage(projectFile, name, "binding", tables);
+export async function findPackageManifest(consumerManifest: string, name: string, tables?: PackageTables) {
+  const found = await findPackage(consumerManifest, name, "binding", tables);
   if (!found) return undefined;
   const { root, packageVersion } = found;
   const file = join(root, "jr.yaml");
@@ -91,8 +91,8 @@ export async function findPackageProject(projectFile: string, name: string, tabl
   return { file, packageVersion };
 }
 
-export async function resolvePackageProject(projectFile: string, name: string, tables?: PackageTables) {
-  const found = await findPackageProject(projectFile, name, tables);
-  if (!found) throw packageNotInstalled(projectFile, name);
+export async function resolvePackageManifest(consumerManifest: string, name: string, tables?: PackageTables) {
+  const found = await findPackageManifest(consumerManifest, name, tables);
+  if (!found) throw packageNotInstalled(consumerManifest, name);
   return found;
 }

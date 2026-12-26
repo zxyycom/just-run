@@ -7,7 +7,7 @@ import { loadBinding } from "@just-run/local/modules";
 import { isDigest } from "./archive.ts";
 import { frozenSource, prepareHostedAction, readHostedActions } from "./hosted-action.ts";
 import { hasManifest, manifestInput } from "../manifest-input.ts";
-import { selectProject } from "@just-run/sources/resolve";
+import { selectDependency } from "@just-run/sources/resolve";
 import { readDependencies } from "@just-run/sources/dependencies";
 import { checkName, object, type Binding, type Quotas, type Registry, readQuotas } from "@just-run/contracts";
 
@@ -71,7 +71,7 @@ async function manifestAction(host: string, spec: Record<string, unknown>, froze
   const { refs } = await readDependencies(owner);
   const source = Object.hasOwn(refs, alias) ? refs[alias] : undefined;
   if (!source) throw new Error(owner + "：未声明项目依赖 " + alias);
-  const { file, pin, origin, doc, packageVersion } = await selectProject(owner, alias, source, version);
+  const { file, pin, origin, doc, packageVersion } = await selectDependency(owner, alias, source, version);
   if (!pin) return { owner, alias, action, source, provider: await readHostedActions(file, doc), packageVersion };
   const actions = pin.exports.actions;
   if (!actions || !Object.hasOwn(actions, action)) throw new Error(alias + "." + action + "：公开动作不匹配");

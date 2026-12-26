@@ -5,7 +5,7 @@ import type { Pin } from "@just-run/sources/release";
 import type { FullManifest } from "./manifest.ts";
 import { describeAction, identity, samples, summary } from "./details.ts";
 export { samples, summary };
-import type { Entry as ProjectEntry } from "./discovery.ts";
+import type { Entry as DiscoveredEntry } from "./discovery.ts";
 
 // 源中只有发行清单；不读取制品，不把外置 Schema 当成本地路径。
 export function publishedEntries(pin: Pin) {
@@ -23,9 +23,9 @@ export function publishedEntries(pin: Pin) {
   return entries;
 }
 
-type Entry = ProjectEntry | ReturnType<typeof publishedEntries>[number];
+type Entry = DiscoveredEntry | ReturnType<typeof publishedEntries>[number];
 
-export function projectDetails(item: FullManifest | Pin) {
+export function manifestDetails(item: FullManifest | Pin) {
   const { defaultAction } = item;
   const local = "doc" in item;
   const { example, examples, runtime, defaultService } = local ? item.doc : item;

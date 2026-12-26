@@ -6,13 +6,13 @@ import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
 import { digest } from "@just-run/contracts/json";
 import { exactVersion, locked, manifestLocation, matchingVersions, satisfies, type Pin, type Pins } from "./release.ts";
 import { address, sameLocation } from "@just-run/paths/location";
-import { isPackageRef, type ProjectRef } from "./references.ts";
+import { isPackageRef, type DependencyRef } from "./references.ts";
 import { home, lockedLocation } from "./sources.ts";
 import { readDependencies } from "./dependencies.ts";
 import { readText, replace } from "@just-run/paths/text";
 
 export { home, materializeArtifact };
-export { sourceProjects } from "./sources.ts";
+export { sourceReleases } from "./sources.ts";
 
 export async function readLock(file: string): Promise<Pins> {
   const data = await readText(file);
@@ -158,7 +158,7 @@ export async function globalPins(): Promise<Pins> {
   return file ? declaredPins(await readDependencies(file)) : Object.create(null);
 }
 
-export async function declaredPins({ file, refs }: { file: string; refs: Record<string, ProjectRef> }) {
+export async function declaredPins({ file, refs }: { file: string; refs: Record<string, DependencyRef> }) {
   const pins = await readLock(join(dirname(file), "jr.lock"));
   const declared: Pins = Object.create(null);
   for (const [name, ref] of Object.entries(refs)) {
@@ -168,7 +168,7 @@ export async function declaredPins({ file, refs }: { file: string; refs: Record<
   return declared;
 }
 
-export function matches(pin: Pin, ref: ProjectRef, file: string) {
+export function matches(pin: Pin, ref: DependencyRef, file: string) {
   if (isPackageRef(ref)) return false;
   if (typeof ref !== "string") {
     return !!pin.sourceName && pin.name === ref.release && (!ref.source || ref.source === pin.sourceName);
@@ -177,7 +177,7 @@ export function matches(pin: Pin, ref: ProjectRef, file: string) {
   return pin.source === ref || sameLocation(address(file, pin.source), address(file, ref));
 }
 
-export function compatible(pin: Pin, ref: ProjectRef) {
+export function compatible(pin: Pin, ref: DependencyRef) {
   return typeof ref === "string" || !isPackageRef(ref) && (!ref.version || satisfies(pin.version, ref.version));
 }
 

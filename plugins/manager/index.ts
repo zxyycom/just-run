@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
 import { globalManifest } from "@just-run/sources/cache";
 import { queryDependencies, queryEntries } from "./discovery.ts";
-import { checkAliasVersion, projectFile } from "./target.ts";
+import { checkAliasVersion, consumerManifest } from "./target.ts";
 import { invocation } from "@just-run/cli/invocation";
 import { readDescription } from "@just-run/declarations/artifact";
 import { inspectManifest } from "@just-run/declarations/manifest";
@@ -20,7 +20,7 @@ function fields(input: unknown, operation: string, allowed: readonly string[]) {
 function targetFile(directory: unknown, global: unknown, allowNode = false) {
   if (directory !== undefined && global !== undefined) throw new Error("in 和 global 互斥");
   if (global !== undefined && global !== true) throw new Error("global 必须为 true");
-  return global === true ? undefined : projectFile(directory, allowNode);
+  return global === true ? undefined : consumerManifest(directory, allowNode);
 }
 
 // 固定制品不携带作者构建器；随版动作使用同版启动器与资源。
@@ -57,16 +57,16 @@ function management(operation: ManagementOperation, defaultTarget: "explicit" | 
   const allowed = [...(linkOnly ? ["global"] : ["in", "global"]), ...managementFields[operation]];
   return async (input: unknown) => {
     const { in: directory, global, target, source, latest, frozenLockfile } = fields(input, operation, allowed);
-    const { manageProject } = await import("@just-run/install");
+    const { manageDependencies } = await import("@just-run/install");
     if (linkOnly) {
       if (global !== undefined && global !== true) throw new Error(operation + " 只作用于全局环境");
-      return manageProject(operation, { target }, await managementHost(operation));
+      return manageDependencies(operation, { target }, await managementHost(operation));
     }
     if (defaultTarget === "explicit" && directory === undefined && global === undefined) {
       throw new Error("写入需要指定 in 或 global: true");
     }
     const file = await targetFile(directory, global, operation !== "use");
-    return manageProject(operation, { target, source, latest, frozenLockfile }, { ...await managementHost(operation), projectFile: file });
+    return manageDependencies(operation, { target, source, latest, frozenLockfile }, { ...await managementHost(operation), consumerManifest: file });
   };
 }
 
@@ -158,6 +158,6 @@ export const cliInspect = command(inspect);
 
 export const invoke = terminal<{ args: string[] }>(async ({ args }) => {
   if (!isStringArray(args)) throw new Error("命令需要字符串参数数组 args");
-  const { invokeProject } = await import("./dispatch.ts");
-  return invokeProject(args, await projectFile());
+  const { invokeCommand } = await import("./dispatch.ts");
+  return invokeCommand(args, await consumerManifest());
 });

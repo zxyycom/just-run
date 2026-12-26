@@ -4,7 +4,7 @@ import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { object } from "@just-run/contracts";
 import { prepareBundled } from "./bundled.ts";
-import { pnpmProject, pnpmVersion, withPnpmState } from "./state.ts";
+import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
 import { lockStore } from "@just-run/paths/lock";
 
 export { pnpmVersion };
@@ -78,8 +78,8 @@ export async function runPnpm(directory: string, args: string[]): Promise<void> 
   if (args.length !== 3 || args[0] !== "pack" || args[1] !== "--out" || !isAbsolute(args[2])) {
     throw new Error(directory + "：需要 pnpm pack --out 绝对路径");
   }
-  const project = await pnpmProject(directory);
-  const run = await pnpm(project.directory);
+  const location = await packageLocation(directory);
+  const run = await pnpm(location.directory);
   await run(args);
 }
 
@@ -91,38 +91,38 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>, res
   if (frozenLockfile && (operation !== "install" || target)) {
     throw new Error(input.directory + "：--frozen-lockfile 仅用于无目标的 install");
   }
-  const project = await pnpmProject(input.directory);
+  const location = await packageLocation(input.directory);
   // 只借用根清单的进程互斥端点，不经 store 写入。根清单尚不存在时也使用同一把锁。
-  const guard = await lockStore(join(project.root, "package.json")).catch(cause => {
-    throw new Error(project.root + "：无法独占 pnpm 工作区，请检查并行操作后重试", { cause });
+  const guard = await lockStore(join(location.root, "package.json")).catch(cause => {
+    throw new Error(location.root + "：无法独占 pnpm 工作区，请检查并行操作后重试", { cause });
   });
   try {
-    const run = await pnpm(project.directory);
+    const run = await pnpm(location.directory);
     // 以成员为 cwd，让 pnpm 自己匹配工作区；不把目录名插入 glob 表达式。
-    const filter = project.workspace ? ["--filter", ".", "--fail-if-no-match"] : [];
-    if (project.workspace) {
+    const filter = location.workspace ? ["--filter", ".", "--fail-if-no-match"] : [];
+    if (location.workspace) {
       const output = await run(["list", "--depth=-1", "--json", ...filter]);
       let selected: unknown;
       try {
         selected = JSON.parse(output);
       } catch {
-        throw new Error(project.directory + "：pnpm list 未返回有效 JSON，无法确认工作区成员");
+        throw new Error(location.directory + "：pnpm list 未返回有效 JSON，无法确认工作区成员");
       }
       if (!Array.isArray(selected) || selected.length !== 1 || !object(selected[0])
-        || typeof selected[0].path !== "string" || !isAbsolute(selected[0].path) || relative(project.directory, selected[0].path)) {
-        throw new Error(project.directory + "：请确认 pnpm 工作区只选中目标成员");
+        || typeof selected[0].path !== "string" || !isAbsolute(selected[0].path) || relative(location.directory, selected[0].path)) {
+        throw new Error(location.directory + "：请确认 pnpm 工作区只选中目标成员");
       }
     }
     // 用户级 config.yaml 也能改写虚拟仓位置。强制使用本次备份覆盖的目录。
     const args = [operation, ...filter, "--config.enable-global-virtual-store=false",
-      "--config.virtual-store-dir=" + join(project.root, "node_modules", ".pnpm")];
+      "--config.virtual-store-dir=" + join(location.root, "node_modules", ".pnpm")];
     if (frozenLockfile) args.push("--frozen-lockfile");
     if (operation === "update" && latest) args.push("--latest");
     if (target) args.push("--", target);
     let rollback: (() => Promise<void>) | undefined;
     try {
-      return await withPnpmState(project, !!frozenLockfile, async () => {
-        rollback = await prepareBundled(project, operation, target, !!frozenLockfile, resources, {
+      return await withPnpmState(location, !!frozenLockfile, async () => {
+        rollback = await prepareBundled(location, operation, target, !!frozenLockfile, resources, {
           async pack(directory, output) {
             const pack = await pnpm(directory);
             await pack(["pack", "--out", output]);
@@ -134,7 +134,7 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>, res
       }, apply);
     } catch (error) {
       try { await rollback?.(); } catch (cause) {
-        throw new AggregateError([error, cause], project.root + "：随版包回滚失败，请核对 .jr-bundled", { cause: error });
+        throw new AggregateError([error, cause], location.root + "：随版包回滚失败，请核对 .jr-bundled", { cause: error });
       }
       throw error;
     }

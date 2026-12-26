@@ -104,11 +104,11 @@ export function isDevBinding(spec: unknown) {
 }
 
 // 选择只作用于本项目的直接别名。保留源码绑定，消费方得到普通依赖。
-export function deliveryDefinition(project: FullManifest, choices: DeliveryChoices = {}) {
-  const { commands, ...doc } = project.doc;
+export function deliveryDefinition(manifest: FullManifest, choices: DeliveryChoices = {}) {
+  const { commands, ...doc } = manifest.doc;
   if (doc.plugins !== undefined) {
     const plugins: Record<string, Json> = Object.create(null);
-    for (const [alias, spec] of Object.entries(project.plugins)) {
+    for (const [alias, spec] of Object.entries(manifest.plugins)) {
       if (isDevBinding(spec) && choices[alias] !== "include") continue;
       if (object(spec) && "dev" in spec) {
         const { dev, ...binding } = spec;
@@ -119,7 +119,7 @@ export function deliveryDefinition(project: FullManifest, choices: DeliveryChoic
     }
     doc.plugins = plugins;
   }
-  return allFields(project.file, doc);
+  return allFields(manifest.file, doc);
 }
 
 export async function readDeliveryDefinition(path: string, choices?: DeliveryChoices) {
@@ -145,6 +145,6 @@ export async function inspectManifest(file?: string) {
 }
 
 // 只有依赖的全局清单沿用发行版管理器；自定义清单的执行和查询都由其公开声明决定。
-export function hasOwnCommands(project: CommandSource) {
-  return project.defaultCli !== undefined || Object.keys(project.cli).length > 0 || Object.keys(project.commands).length > 0;
+export function hasOwnCommands(manifest: CommandSource) {
+  return manifest.defaultCli !== undefined || Object.keys(manifest.cli).length > 0 || Object.keys(manifest.commands).length > 0;
 }

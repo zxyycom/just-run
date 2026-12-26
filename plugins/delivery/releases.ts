@@ -3,10 +3,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { directory } from "@just-run/sources/cache";
-import { selectProject } from "@just-run/sources/resolve";
+import { selectDependency } from "@just-run/sources/resolve";
 import { checkArtifactPaths, locked, type Pin } from "@just-run/sources/release";
 import { isPackageRef } from "@just-run/sources/references";
-import { projectState } from "@just-run/install/state";
+import { manifestState } from "@just-run/install/state";
 import { readText } from "@just-run/paths/text";
 import type { Json } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/document";
@@ -56,18 +56,18 @@ function retainsSource(value: Json, sources: ReadonlySet<string>): boolean {
   return value !== null && typeof value === "object" && Object.values(value).some(v => retainsSource(v, sources));
 }
 
-export async function projectReleases(project: string, target: string, delivery?: FullManifest) {
-  const lock = join(project, "jr.lock");
+export async function stageReleases(sourceDir: string, target: string, delivery?: FullManifest) {
+  const lock = join(sourceDir, "jr.lock");
   const originalLock = await readText(lock);
   if (originalLock === undefined) return;
   const saved = locked(originalLock, lock);
   if ("source" in saved) throw new Error(lock + "：请选择使用方项目而非发行制品目录");
   const aliases = Object.keys(saved.plugins);
   if (!aliases.length) return;
-  const file = join(project, "jr.yaml");
+  const file = join(sourceDir, "jr.yaml");
   const original = await readText(file);
   if (original === undefined) throw new Error(file + "：缺少根项目清单");
-  const state = await projectState(file, original);
+  const state = await manifestState(file, original);
   const selected: { pin: Pin; path: string }[] = [];
   const sources = new Set<string>();
   for (const alias of aliases) {
@@ -77,7 +77,7 @@ export async function projectReleases(project: string, target: string, delivery?
       state.change(alias);
       continue;
     }
-    const { pin } = await selectProject(file, alias, ref);
+    const { pin } = await selectDependency(file, alias, ref);
     if (!pin) throw new Error(lock + "：缺少 " + alias + " 的锁定版本");
     const path = ".jr-releases/" + hash("sha256", alias);
     selected.push({ pin, path });

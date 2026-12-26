@@ -3,7 +3,7 @@ import { child, object, plainObject, pointerParts } from "@just-run/contracts";
 import { manifestReferences } from "@just-run/dsl";
 import { moduleParts } from "@just-run/contracts";
 import { readDocument } from "@just-run/dsl/document";
-import { isPackageRef, projectRef } from "@just-run/sources/references";
+import { isPackageRef, dependencyRef } from "@just-run/sources/references";
 import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
 import { commandReference, commandTarget } from "@just-run/cli/mounts";
 
@@ -62,7 +62,7 @@ export async function references(input: unknown): Promise<Reference[]> {
   }
   if (object(value.plugins)) for (const [name, spec] of Object.entries(value.plugins)) {
     const at = child("/plugins", name);
-    const ref = projectRef(spec, at, true, name);
+    const ref = dependencyRef(spec, at, true, name);
     if (!ref) action(spec, at);
     else if (typeof ref === "string") {
       if (!/^https?:/i.test(ref)) add(object(spec) ? child(at, "module") : at, ref, "manifest");

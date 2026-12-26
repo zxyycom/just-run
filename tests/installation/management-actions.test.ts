@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { mkdir, readFile, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { manageProject } from "../../plugins/install/install.ts";
-import { findProjectSource } from "../../plugins/sources/source.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { findDependencySource } from "../../plugins/sources/source.ts";
 import { add, deps, inspect, install, link, remove, setup, show, unlink, update } from "../../plugins/manager/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -56,9 +56,9 @@ test("全局接入、创建链接与撤销分别生效", async t => {
   await assert.rejects(link({ target: "hello", global: false }), /全局环境/);
   await assert.rejects(stat(path), { code: "ENOENT" });
   await assert.rejects(link({ target: "hello" }), /JR 启动入口/);
-  await assert.rejects(manageProject("link", { target: "hello" }), /JR 启动入口/);
+  await assert.rejects(manageDependencies("link", { target: "hello" }), /JR 启动入口/);
   await assert.rejects(stat(path), { code: "ENOENT" });
-  const linked = await manageProject("link", { target: "hello" }, { launcherEntry: cli });
+  const linked = await manageDependencies("link", { target: "hello" }, { launcherEntry: cli });
   assert.partialDeepStrictEqual(linked, { file: path });
   const invoked = spawnSync(windows ? process.env.ComSpec! : path,
     windows ? ["/d", "/c", path] : [], { encoding: "utf8", timeout: 45_000, env: { ...process.env, JR_HOME: home } });
@@ -190,7 +190,7 @@ test("缺席可选包从列表跳过，按别名查询仍失败；损坏链接�
   assert.deepEqual(await deps({ in: project }), []);
   await assert.rejects(deps({ in: project, alias: "maybe" }), /未安装/);
   await assert.rejects(show({ in: project, from: "maybe", name: "x" }), /未安装/);
-  await assert.rejects(findProjectSource(file("app/jr.yaml"), "maybe", { package: "absent", optional: true }, "1.0.0"), /--version/);
+  await assert.rejects(findDependencySource(file("app/jr.yaml"), "maybe", { package: "absent", optional: true }, "1.0.0"), /--version/);
   await put("home/package.json", { optionalDependencies: { absent: "1.0.0" } });
   await put("home/jr.yaml", { plugins: { maybe: { package: "absent", optional: true } } });
   await put("tool/jr.yaml", { name: "sample", exports: { cli: { hello: "./hello.mjs" } } });

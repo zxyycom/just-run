@@ -2,7 +2,7 @@ import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { regularFile } from "@just-run/paths";
 import { commandDescription } from "./discovery.ts";
-import { projectFile } from "./target.ts";
+import { consumerManifest } from "./target.ts";
 import { hasOwnCommands, readSettingsCommands, readGlobal } from "@just-run/declarations/manifest";
 import type { Json } from "@just-run/contracts";
 import { listDeclaredSettings, type Entry } from "@just-run/declarations/discovery";
@@ -13,8 +13,8 @@ type Cli = Extract<Entry, { kind: "cli" }>;
 type Provider = { id: string; source: SettingsSource; location: string; names: Set<string> };
 
 // 以选中的提供方位置和版本区分声明；同一来源的多个公开入口只登记一次。
-async function providers(project?: string) {
-  const file = await projectFile(project).catch(() => {
+async function providers(directory?: string) {
+  const file = await consumerManifest(directory).catch(() => {
     throw new Error("无法定位命令环境，请检查 --in 目录及 jr.yaml");
   });
   const found = new Map<string, Provider>();
@@ -88,14 +88,14 @@ async function providers(project?: string) {
   return [...found.values()];
 }
 
-export async function listSettings(project?: string): Promise<{ id: string; version: string; source: string; names: string[] }[]> {
-  return (await providers(project)).map(({ id, source, location, names }) => ({
+export async function listSettings(directory?: string): Promise<{ id: string; version: string; source: string; names: string[] }[]> {
+  return (await providers(directory)).map(({ id, source, location, names }) => ({
     id, version: source.version, source: location, names: [...names],
   }));
 }
 
-export async function findSettings(name: string, project?: string): Promise<Record<string, Json>> {
-  const all = await providers(project);
+export async function findSettings(name: string, directory?: string): Promise<Record<string, Json>> {
+  const all = await providers(directory);
   const matches = all.filter(({ id, names }) => names.has(name) || id === name);
   if (!matches.length) throw new Error("当前环境未发现该设置，请用 settings list 核对标识或挂载名");
   if (matches.length !== 1) throw new Error("设置目标不唯一，请检查 settings list 中的来源及挂载名");
@@ -106,6 +106,6 @@ export async function findSettings(name: string, project?: string): Promise<Reco
   return inlineSettingsDeclaration(match.source);
 }
 
-export async function sharedSettingsDeclarations(project?: string): Promise<Record<string, Json>[]> {
-  return (await providers(project)).map(({ source }) => inlineSettingsDeclaration(source));
+export async function sharedSettingsDeclarations(directory?: string): Promise<Record<string, Json>[]> {
+  return (await providers(directory)).map(({ source }) => inlineSettingsDeclaration(source));
 }

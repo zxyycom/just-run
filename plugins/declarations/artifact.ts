@@ -23,7 +23,7 @@ export function publicAction(owner: Pick<FullManifest, "name" | "version"> & { a
   };
 }
 
-// 输入已经由 projectCommands 展开、校验。这里只按字面词分层，不解释参数、模板或调用目标。
+// 输入已经由 mountCommands 展开、校验。这里只按字面词分层，不解释参数、模板或调用目标。
 // 同一路径可能同时有分组和默认签名；保留两者，避免默认调用的选项传给子命令。
 type Layer = {
   group?: Declaration;

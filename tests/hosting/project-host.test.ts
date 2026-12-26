@@ -6,8 +6,8 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { digest } from "../../plugins/contracts/json.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { manageProject } from "../../plugins/install/install.ts";
-import { selectProject } from "../../plugins/sources/source.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
+import { selectDependency } from "../../plugins/sources/source.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
 import { hostFixture, waitForReceipt, type Host } from "../support/host.ts";
@@ -45,14 +45,14 @@ async function installed(t: TestContext) {
 
   async function install(data: unknown, command: "install" | "update" = "update") {
     await put(source, data);
-    await manageProject(command, {}, consumer);
+    await manageDependencies(command, {}, consumer);
   }
 
   // 第一版保存原单后等待关停；第二版直接返回输入长度。两版各自在安装目录记录调用。
   const v1 = await release("1.0.0", "host-job.mjs");
   const v2 = await release("2.0.0", "service.mjs");
   await install(v1, "install");
-  const { file: original, pin: originalPin } = await selectProject(consumer, "worker", source);
+  const { file: original, pin: originalPin } = await selectDependency(consumer, "worker", source);
   assert.equal(originalPin?.version, "1.0.0");
   return { file, put, open, close, consumer, original, v1, v2, install };
 }
@@ -86,8 +86,8 @@ test("具名发行换写 release 和 manifest 后保留旧来源、接入动作�
   const original = { project: "worker", source: "team", version: "^1.0.0" };
   const ref = { release: "worker", source: "team", version: "^1.0.0" };
   const consumer = await realpath(await put("jr.yaml", { plugins: { agent: original } }));
-  await manageProject("install", {}, consumer);
-  const { file: provider } = await selectProject(consumer, "agent", ref);
+  await manageDependencies("install", {}, consumer);
+  const { file: provider } = await selectDependency(consumer, "agent", ref);
   const config = { state: "state.json", log: "events.log" };
   const old = { project: "./jr.yaml", alias: "agent" };
   await put("host.json", { ...config, init: { plugins: { job: { ...old, action: "run" } } } });
@@ -139,7 +139,7 @@ test("更新项目锁不替换托管绑定；首次激活先校验新安装件�
   const host = await open();
   await install(v2);
   // 首次激活还没有宿主摘要，必须先核实安装件。按锁补齐后再试。
-  const { file: current, pin: currentPin } = await selectProject(consumer, "worker", source);
+  const { file: current, pin: currentPin } = await selectDependency(consumer, "worker", source);
   assert.equal(currentPin?.version, "2.0.0");
   // 只替换当前版本的目录项，不能写入与内容仓共享的只读硬链。
   const module = join(dirname(current), artifact);
@@ -152,7 +152,7 @@ test("更新项目锁不替换托管绑定；首次激活先校验新安装件�
   assert.deepEqual(await plugins(host), [
     { name: "job", version: "1.0.0", active: true, available: true },
   ]);
-  await manageProject("install", {}, consumer);
+  await manageDependencies("install", {}, consumer);
   const { registry } = await loadActions(consumer);
   assert.equal(await runAction("worker.run", "local", registry), 5);
   assert.equal(await calls(current), "local;");
@@ -186,7 +186,7 @@ for (const damage of ["缺件", "同版换件"]) {
       await put("changed.mjs", replacement);
       const changed = { url: "changed.mjs", sha256: hash("sha256", replacement) };
       process.env.JR_HOME = file("replacement-home");
-      await manageProject("install", {}, consumer);
+      await manageDependencies("install", {}, consumer);
       await install({ ...v1, artifacts: { default: { [artifact]: changed } } });
     }
 
@@ -203,12 +203,12 @@ for (const damage of ["缺件", "同版换件"]) {
     await done(serviceHost, "new", "2.0.0", 3);
     await close();
     assert.equal(await calls(original), "start;");
-    const current = await selectProject(consumer, "worker", source, "2.0.0");
+    const current = await selectDependency(consumer, "worker", source, "2.0.0");
     assert.equal(await calls(current.file), "new;");
     if (damage === "缺件") {
       await rename(file("held"), oldModule);
     } else {
-      const other = await selectProject(consumer, "worker", source);
+      const other = await selectDependency(consumer, "worker", source);
       assert.equal(other.pin?.version, "1.0.0");
       await notLoaded(other.file);
       process.env.JR_HOME = file("home");

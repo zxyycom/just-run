@@ -44,7 +44,7 @@ function omitsOptional(pkg: Record<string, unknown>, group: string, name: string
 }
 
 // tgz 必须来自明确登记的源。写入的是核对过摘要的同一份字节，而不是再复制一次源路径。
-async function copyLockedTarballs(project: string, target: string, entries: Map<string, Tarball>,
+async function copyLockedTarballs(sourceDir: string, target: string, entries: Map<string, Tarball>,
   packages: Record<string, unknown>, missingAllowed: ReadonlySet<string> = new Set()) {
   const copied = new Map<string, { integrity: string; name: unknown; version: unknown }>();
   for (const [id, pin] of Object.entries(packages)) {
@@ -67,9 +67,9 @@ async function copyLockedTarballs(project: string, target: string, entries: Map<
     }
     let data = copied.get(path);
     if (!data) {
-      const source = join(project, path);
+      const source = join(sourceDir, path);
       if (missingAllowed.has(id) && !await lstat(source).catch(absent)) continue;
-      await sourceFile(project, source);
+      await sourceFile(sourceDir, source);
       const bytes = await readFile(source);
       const integrity = "sha512-" + hash("sha512", bytes, "base64");
       const bundled = bundledDigest(path);
@@ -118,10 +118,10 @@ function checkLockReferences(lock: Record<string, unknown>, importer: Record<str
   }
 }
 
-function tarballPath(project: string, spec: string, at: string) {
+function tarballPath(sourceDir: string, spec: string, at: string) {
   const raw = spec.slice("file:".length);
   const native = process.platform === "win32" ? raw.replaceAll("\\", "/") : raw;
-  const relativePath = relativeWithin(project, resolve(project, native));
+  const relativePath = relativeWithin(sourceDir, resolve(sourceDir, native));
   const path = relativePath && relativePath.split(sep).join("/");
   if (!/\.tgz$/i.test(native) || native.split("/").includes("..") || !path
     || !deliveryPath("project/" + path) || /[#%]/.test(path)
@@ -134,12 +134,12 @@ function tarballPath(project: string, spec: string, at: string) {
 
 type DevSelection = { omit: ReadonlySet<string>; include: ReadonlySet<string>; work: string };
 
-export async function prepareNode(project: string, target: string, selection?: DevSelection) {
-  if (!selection || !selection.omit.size && !selection.include.size) return prepareNodeFiles(project, target);
+export async function prepareNode(sourceDir: string, target: string, selection?: DevSelection) {
+  if (!selection || !selection.omit.size && !selection.include.size) return prepareNodeFiles(sourceDir, target);
   const scratch = join(selection.work, "node-delivery");
   await mkdir(scratch);
   // 先用既有规则校验源锁、来源和本地包；只对独占副本调用 pnpm。
-  const prepared = await prepareNodeFiles(project, scratch, selection.omit);
+  const prepared = await prepareNodeFiles(sourceDir, scratch, selection.omit);
   const pkg = prepared.pkg;
   const before: unknown = parse(await readFile(join(scratch, "pnpm-lock.yaml"), "utf8"));
   const dev = pkg.devDependencies;
@@ -199,10 +199,10 @@ export async function prepareNode(project: string, target: string, selection?: D
   return prepareNodeFiles(scratch, target);
 }
 
-async function prepareNodeFiles(project: string, target: string, omittedDev: ReadonlySet<string> = new Set()) {
-  const file = join(project, "package.json"), lockFile = join(project, "pnpm-lock.yaml");
-  await sourceFile(project, file);
-  await sourceFile(project, lockFile);
+async function prepareNodeFiles(sourceDir: string, target: string, omittedDev: ReadonlySet<string> = new Set()) {
+  const file = join(sourceDir, "package.json"), lockFile = join(sourceDir, "pnpm-lock.yaml");
+  await sourceFile(sourceDir, file);
+  await sourceFile(sourceDir, lockFile);
   const rawPackage = await readFile(file, "utf8"), rawLock = await readFile(lockFile, "utf8");
   const pkg: unknown = JSON.parse(rawPackage), lock: unknown = parse(rawLock);
   if (!object(pkg)) throw new Error("package.json：需要对象");
@@ -219,10 +219,10 @@ async function prepareNodeFiles(project: string, target: string, omittedDev: Rea
   const missingAllowed = new Set<string>();
 
   // 只允许随版覆盖和按精确包名省略可选依赖。
-  const workspaceFile = join(project, "pnpm-workspace.yaml");
+  const workspaceFile = join(sourceDir, "pnpm-workspace.yaml");
   let workspaceConfig: Record<string, unknown> | undefined;
   if (await lstat(workspaceFile).catch(absent)) {
-    await sourceFile(project, workspaceFile);
+    await sourceFile(sourceDir, workspaceFile);
     const value: unknown = parse(await readFile(workspaceFile, "utf8"));
     if (!object(value) || Object.keys(value).length === 0
       || Object.keys(value).some(k => k !== "overrides" && k !== ignoredOptionalKey)) {
@@ -287,7 +287,7 @@ async function prepareNodeFiles(project: string, target: string, omittedDev: Rea
         }
         continue;
       }
-      const path = tarballPath(project, value, at);
+      const path = tarballPath(sourceDir, value, at);
       const relativeSpec = isAbsolute(value.slice("file:".length)) ? "file:./" + path : undefined;
       if (relativeSpec) {
         deps[name] = relativeSpec;
@@ -313,7 +313,7 @@ async function prepareNodeFiles(project: string, target: string, omittedDev: Rea
     }
   }
   checkLockReferences(lock, importer, packages, entries, ignored);
-  const tarballs = await copyLockedTarballs(project, target, entries, packages, missingAllowed);
+  const tarballs = await copyLockedTarballs(sourceDir, target, entries, packages, missingAllowed);
   await writeFile(join(target, "package.json"), packageRewritten ? JSON.stringify(pkg, null, 2) + "\n" : rawPackage, { flag: "wx" });
   await writeFile(join(target, "pnpm-lock.yaml"), lockRewritten ? stringify(lock) : rawLock, { flag: "wx" });
   return { pkg, workspace: workspaceConfig !== undefined, tarballs, ignored };

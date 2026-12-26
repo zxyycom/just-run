@@ -8,10 +8,10 @@ import { readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function prepareRequest(manifest: string, file: (name: string) => string) {
-  const project = await readAll(manifest);
+  const definition = await readAll(manifest);
   return writeComposition({
     entry: { source: file("go.yaml"), composition: "cli", readOnly: false },
-    project, selection: await buildBindings(project, {}), embedded: new Set(), providers: new Map(),
+    definition, selection: await buildBindings(definition, {}), embedded: new Set(), providers: new Map(),
     main: file("go.js"), runtimeModule: join(import.meta.dirname, "../../plugins/build/standalone.ts"),
   });
 }

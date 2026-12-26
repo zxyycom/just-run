@@ -12,36 +12,36 @@ import { runStructuredCommand } from "@just-run/local/command";
 import { type Entry } from "@just-run/declarations/discovery";
 import { checkRuntime } from "@just-run/sources/release";
 import { dependencies } from "@just-run/sources/references";
-import { checkAliasVersion, projectFile } from "./target.ts";
+import { checkAliasVersion, consumerManifest } from "./target.ts";
 
 // 发行版根树的 argv 动作也走这里，不再进入根树本身。
-export async function invokeProject(argv: string[], source?: CommandSource | string): Promise<Terminal> {
+export async function invokeCommand(argv: string[], source?: CommandSource | string): Promise<Terminal> {
   let [command, ...args] = argv;
   let selection: string | undefined;
   if (command === "--version") {
     [selection, command, ...args] = args;
     if (!selection || !command) throw new Error("--version 需要版本和项目命令");
   }
-  const project = typeof source === "string" ? await readCommands(source) : source;
-  const listing = project && !selection && (!command || isHelp(command));
-  const entries = await discover(project, selection, listing ? undefined : command);
+  const owner = typeof source === "string" ? await readCommands(source) : source;
+  const listing = owner && !selection && (!command || isHelp(command));
+  const entries = await discover(owner, selection, listing ? undefined : command);
   const commands = entries.filter(entry => entry.kind === "cli");
   if (listing) {
-    const names = [...commands.map(entry => entry.name), ...Object.keys(project.commands)];
-    return success(project.name + "：" + (names.join("、") || "未声明命令") + "\n");
+    const names = [...commands.map(entry => entry.name), ...Object.keys(owner.commands)];
+    return success(owner.name + "：" + (names.join("、") || "未声明命令") + "\n");
   }
   const cli = commands.find(entry => entry.name === command);
   if (cli) {
     const invocation = commandInvocation(active.getStore()?.command ?? launcher(), command, selection);
-    const version = project && sameLocation(cli.manifest, project.file) ? selection : undefined;
+    const version = owner && sameLocation(cli.manifest, owner.file) ? selection : undefined;
     return executeEntry(cli, args, invocation, { version });
   }
 
-  if (project && !selection && Object.hasOwn(project.commands, command)) {
+  if (owner && !selection && Object.hasOwn(owner.commands, command)) {
     const { authorCommand } = await import("@just-run/build/author");
-    return json(await authorCommand(project.file, command, args));
+    return json(await authorCommand(owner.file, command, args));
   }
-  throw new Error((project ? project.file + "：" : "") + "找不到公开命令：" + command);
+  throw new Error((owner ? owner.file + "：" : "") + "找不到公开命令：" + command);
 }
 
 async function commandOwner(file: string) {
@@ -55,10 +55,10 @@ export async function invokeDependency(
   alias: string, command: string, args: string[], { in: directory, version }: { in?: string; version?: string } = {},
 ): Promise<Terminal> {
   checkAliasVersion(directory, version);
-  const file = await projectFile(directory);
-  const project = file ? await commandOwner(file) : await readGlobal(commandOwner);
-  if (!project) throw new Error("找不到项目依赖：" + alias);
-  const commands = await dependencyCommands(project, alias, command, version);
+  const file = await consumerManifest(directory);
+  const owner = file ? await commandOwner(file) : await readGlobal(commandOwner);
+  if (!owner) throw new Error("找不到项目依赖：" + alias);
+  const commands = await dependencyCommands(owner, alias, command, version);
   const cli = commands.find(entry => entry.name === command);
   if (!cli) throw new Error(alias + "：找不到公开命令：" + command);
   let root = active.getStore()?.command ?? launcher();

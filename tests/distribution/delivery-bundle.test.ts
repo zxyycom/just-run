@@ -12,7 +12,7 @@ import { installTree } from "../../plugins/delivery/managed.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { prepareNode } from "../../plugins/delivery/pnpm.ts";
 import { marker } from "../../plugins/declarations/artifact.ts";
-import { manageProject } from "../../plugins/install/install.ts";
+import { manageDependencies } from "../../plugins/install/install.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -214,7 +214,7 @@ test("快照只替代同名插件声明；移走对象形式插件的原发行�
       name: "sample", version: "1.2.3", plugins: { dictionary: { module: "./feed/jr.yaml" } },
       exports: { actions: { dictionary: "./hello.mjs" } },
     }));
-    await manageProject("install", {}, file);
+    await manageDependencies("install", {}, file);
     assert.equal(parse(await readFile(file, "utf8")).plugins.dictionary.module, "./feed/jr.yaml");
     await rename(feed, join(f.root, "old-feed"));
 

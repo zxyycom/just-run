@@ -20,7 +20,7 @@ function fields(spec?: Declaration) {
 
 // 按子在前、父在后写独立注释行。UTF-8 字节定位，不让用户文本中的 JS 换行符结束注释。
 export function descriptionBlock(
-  project: Pick<FullManifest, "name" | "version" | "doc" | "defaultCli" | "defaultAction">,
+  definition: Pick<FullManifest, "name" | "version" | "doc" | "defaultCli" | "defaultAction">,
   entry: TreeEntry, commands: Map<string, TreeEntry>, resources: string[],
   bindings: Map<string, BindingSource>, documentation?: DeliveryDocumentation,
 ) {
@@ -32,10 +32,10 @@ export function descriptionBlock(
     return [key, { ...command?.tree[commandOrigin], settings: command?.settings?.declaration,
       settingsProvider: command?.settings?.provider }];
   }));
-  const { example, examples } = project.doc;
+  const { example, examples } = definition.doc;
   const fallback = entry.tree.example === undefined && entry.tree.examples === undefined ? { example, examples } : {};
-  const header = { entries, provider: project.name, version: project.version, resources, documentation, ...fallback,
-    defaultCli: project.defaultCli, defaultAction: project.defaultAction };
+  const header = { entries, provider: definition.name, version: definition.version, resources, documentation, ...fallback,
+    defaultCli: definition.defaultCli, defaultAction: definition.defaultAction };
   function write(node: ReturnType<typeof layers>, root = false): { offset: number; size: number } {
     const { group, action, syntax } = node;
     const children = Array.from(node.children, ([name, child]) => ({

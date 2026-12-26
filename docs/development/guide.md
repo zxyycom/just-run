@@ -57,7 +57,7 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 | CLI 的 `/tree`、`/target` 与 `/terminal` | 命令树直接调用函数和处理终端结果只需要 CLI；用 `/target` 执行动作需 Execution，选原生进程绑定时再准备 Native Process |
 | Contracts 和 [Schema](../../plugins/schema/package.json) | JSON、槽位、普通声明展开和锁解析无需 Ajv。校验契约用 `@just-run/schema`，预检请求用它的 `/preflight` |
 | [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | 查动作需 DSL、Contracts 和 Schema。执行本地模块再加 Execution；跨清单选源用 Declarations，加载原生进程或远端服务另按绑定准备 |
-| [Manager](../../plugins/manager/README.md#选择入口) | 查依赖和公开入口用生产依赖；分派、安装、作者命令和设置管理所需的 peer 由默认 Launcher 提供 |
+| [Manager](../../plugins/manager/README.md#选择入口) | 查询和分派独立脚本用生产依赖；结构化命令、请求、安装、作者命令和设置管理所需的 peer 由默认 Launcher 提供 |
 | Declarations | `/discovery` 需 CLI，校验设置声明需 Settings，生成类型相关契约需 TypeScript。只读动作可用 [`/manifest` 的 `readActions`](../../plugins/declarations/manifest.ts)，省去这三项 |
 | [Settings 源码包](../../plugins/settings/package.json) | `/schema` 校验声明，`/layers` 合并配置。主入口实际执行[取值请求](../../plugins/settings/requests.md)或授权回调时，还需 `@just-run/local` 和 `@just-run/execution` |
 | 按地址连接 | 只需传输和回执时用 [Remote](../../plugins/service/remote/package.json) 的 `openRemote`；需要应用调用接口用 [Runtime 的 /remote](../../plugins/runtime/README.md#连接服务)。按实例名连接用 `/service` |

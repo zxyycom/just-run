@@ -8,7 +8,6 @@ import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { sameLocation } from "@just-run/paths/location";
 import { readCommands, readGlobal, type CommandSource } from "@just-run/declarations/manifest";
-import { runStructuredCommand } from "@just-run/local/command";
 import { type Entry } from "@just-run/declarations/discovery";
 import { checkRuntime } from "@just-run/sources/release";
 import { dependencies } from "@just-run/sources/references";
@@ -79,6 +78,7 @@ async function executeEntry(
   { version, consumerDir }: { version?: string; consumerDir?: string },
 ): Promise<Terminal> {
   if (cli.tree) {
+    const { runStructuredCommand } = await import("@just-run/local/command");
     const run = () => runStructuredCommand(cli, args, { invocation, version });
     return consumerDir ? active.run({ ...active.getStore(), consumerDir }, run) : run();
   }

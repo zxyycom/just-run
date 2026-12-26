@@ -55,18 +55,19 @@ async function consumer(t: TestContext, entry: "manager" | "launcher") {
     env: { HOME: file("user"), USERPROFILE: file("user"), JR_HOME: home, TMPDIR: path, SystemRoot: process.env.SystemRoot },
   });
   await put("app/book.yaml", { name: "notes", exports: {
-    cli: { "count <word>": { call: "./count.mjs" } }, actions: { size: "./count.mjs" },
+    cli: { "count <word>": { call: "./count.mjs" }, repeat: "./repeat.mjs" }, actions: { size: "./count.mjs" },
   } });
   return { copies, put, run };
 }
 
-test("manager 生产闭包可查依赖、入口和清单；分派和写入才要求对应的 peer", async t => {
+test("manager 生产闭包可查询和分派独立脚本；结构化命令和写入才要求对应的 peer", async t => {
   const { copies, put, run } = await consumer(t, "manager");
   for (const name of ["build", "install", "local", "settings", "execution", "pnpm", "launcher"]) {
     assert(!copies.has("@just-run/" + name), "查询不应安装 " + name);
   }
   assert(!copies.has("typescript"));
   await put("app/jr.yaml", { plugins: { book: "./book.yaml" } });
+  await put("app/repeat.mjs", "process.exitCode = process.argv[2] === 'two words' ? 23 : 1;");
   run(`
     import { deps, exec, inspect, remove, show } from "@just-run/manager";
     assert.equal((await deps({ in: ".", alias: "book" })).name, "notes");
@@ -75,6 +76,8 @@ test("manager 生产闭包可查依赖、入口和清单；分派和写入才要
     assert.equal(info.kind, "cli");
     assert.equal(info.name, "count");
     assert.equal((await show({ in: ".", from: "book", name: "size" })).name, "book.size");
+    const script = await exec({ in: ".", from: "book", command: "repeat", args: ["two words"] });
+    assert.deepEqual(script, { stdout: "", stderr: "", exitCode: 23 });
     const missing = await exec({ in: ".", from: "book", command: "count", args: ["notes"] });
     assert.equal(missing.exitCode, 1);
     assert.match(missing.stderr, /@just-run\\/local/);

@@ -17,6 +17,12 @@
 
 验证[可选包交付](../installation/directory.md#准备生产依赖)时，准备 pnpm 11.9.0 和 tar，再运行 [`node tests/distribution/ignored-optional-delivery.integration.ts`](../../tests/distribution/ignored-optional-delivery.integration.ts)。此脚本使用本地合成包对照必需和可选依赖，无需完整 JR 构建。
 
+### 单独交付 Node 入口
+
+准备 Magpie、[完整 JR 构建](../development/guide.md#独立构建-just-run)和下节的离线缓存。运行 [`node tests/integrations/extension-modules.integration.ts <JR 构建目录>`](../../tests/integrations/extension-modules.integration.ts)。
+
+Magpie 原生请求、System Monitor 探针绑定和 Object Store 的两个客户端各自打成一个包。确认每个包只公开所选模块、能在 Node 中导入，且包根没有 `jr.yaml`。测试不调用外部服务。
+
 ### 离线安装 System One 消费项目
 
 先按[开发指南](../development/guide.md#维护独立插件)准备 System One 和[完整 JR 构建](../development/guide.md#独立构建-just-run)。确保 PATH 中有 Bun、pnpm 11.9.0 和 tar，分别用 `pnpm_config_store_dir`、`pnpm_config_cache_dir` 指向预热的存储和元数据缓存副本。

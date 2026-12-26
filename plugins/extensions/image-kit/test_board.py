@@ -45,6 +45,21 @@ class BoardTest(unittest.TestCase):
         receipt = json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
         self.assertEqual(receipt["effective"]["output"]["quality"], 65)
 
+    def test_supplement_uses_the_already_loaded_request(self):
+        Image.new("RGB", (8, 8)).save(self.root / "source.png")
+        source = self.root / "job.json"
+        source.write_text('{"images":["source.png"], "output":{"format":"png"}}', encoding="utf-8")
+
+        def supplement():
+            # 只有展开请求后才可补值，补值后不可重读；重复补值也会失败。
+            source.unlink()
+            return {}
+
+        result = execute({"op": "board", "input": {"request": str(source)}}, supplement)
+        self.assertFalse(source.exists())
+        receipt = json.loads(Path(result["receiptFile"]).read_text(encoding="utf-8"))
+        self.assertEqual(receipt["effective"]["output"]["quality"], 80)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

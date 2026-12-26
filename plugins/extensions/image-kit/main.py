@@ -136,7 +136,10 @@ def execute(packet, supplement=None):
 
 def read_fields():
     print("?", end="", flush=True)
-    return json.loads(sys.stdin.readline())
+    fields = json.loads(sys.stdin.readline())
+    if not isinstance(fields, dict):
+        raise ValueError("补充设置应为对象")
+    return fields
 
 
 if __name__ == "__main__":

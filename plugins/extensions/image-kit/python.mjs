@@ -7,6 +7,7 @@ import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const maxRequestBytes = 1024 * 1024;
+const fieldsPrompt = "?".charCodeAt(0);
 
 async function requestText(stream, signal) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -79,11 +80,19 @@ function once({ args, maxBuffer, failure }, python, packet, signal, supplement) 
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const argv = supplement ? [...args, "--deferred"] : args;
-    const child = execFile(python, argv, { windowsHide: true, signal, maxBuffer }, (err, stdout, stderr) => {
+    const options = { windowsHide: true, signal, maxBuffer, encoding: "buffer" };
+    let phase = supplement ? "prompt" : "result";
+    let inputFailure;
+    const child = execFile(python, argv, options, (err, stdout, diagnostics) => {
+      const supplied = phase === "supplied";
+      phase = "closed";
       if (signal?.aborted) return reject(signal.reason);
+      if (inputFailure) return reject(inputFailure.error);
+      const stderr = diagnostics.toString();
       if (err) return reject(failure(err.code, stderr, err));
       try {
-        resolve(JSON.parse(supplement && stdout.startsWith("?") ? stdout.slice(1) : stdout));
+        const json = new TextDecoder("utf-8", { fatal: true }).decode(supplied ? stdout.subarray(1) : stdout);
+        resolve(JSON.parse(json));
       } catch {
         reject(failure(0, stderr));
       }
@@ -93,13 +102,26 @@ function once({ args, maxBuffer, failure }, python, packet, signal, supplement) 
     });
     if (!supplement) return child.stdin.end(body);
     // 只有声明延迟字段的调用允许进程在返回 JSON 前用一个 ? 请求补充。
-    child.stdout.once("data", async chunk => {
-      if (!chunk.toString().startsWith("?")) return;
+    child.stdout.on("data", async chunk => {
+      if (phase === "closed" || phase === "result" || phase === "supplied" || inputFailure) return;
+      if (phase === "prompt" && chunk[0] !== fieldsPrompt) {
+        phase = "result";
+        return;
+      }
       try {
-        child.stdin.end(JSON.stringify(await supplement()) + "\n");
+        if (phase !== "prompt" || chunk.length !== 1) throw failure(0, "");
+        phase = "loading";
+        const fields = await supplement();
+        if (phase === "closed" || inputFailure) return;
+        signal?.throwIfAborted();
+        const line = JSON.stringify(fields) + "\n";
+        phase = "supplied";
+        child.stdin.end(line);
       } catch (error) {
+        if (phase === "closed" || inputFailure) return;
+        // 保留取值错误，先用 EOF 解除 Python 的等待，再由进程回调结算。
+        inputFailure = { error };
         child.stdin.end();
-        reject(error);
       }
     });
     child.stdin.write(body + "\n");
@@ -129,9 +151,10 @@ export function pythonAction({
     const run = async (input, ctx, deferredFields) => {
       const signal = ctx?.signal;
       signal?.throwIfAborted();
-      const readSettings = openSettings ? openSettings() : settings;
+      let readSettings = settings;
       async function resolveSettings(fields) {
         signal?.throwIfAborted();
+        readSettings ??= openSettings();
         const pending = readSettings(fields);
         if (!signal) return pending;
         // 取值动作可能仍在执行；取消本次交付不必等它结束。
@@ -142,7 +165,7 @@ export function pythonAction({
       // 队首可在读取业务字段时一并选择解释器。候补项接手时只补读 python。
       let snapshot;
       const selectPython = async () => {
-        const python = readSettings ? (snapshot ?? await resolveSettings(["python"])).python : process.env[pythonEnv];
+        const python = settings || openSettings ? (snapshot ?? await resolveSettings(["python"])).python : process.env[pythonEnv];
         return python || (process.platform === "win32" ? "python" : "python3");
       };
       const packet = { op, input };

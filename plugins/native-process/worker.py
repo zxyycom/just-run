@@ -10,13 +10,22 @@ import sys
 import warnings
 
 
+def request_frame(line, *, allow_deferred=False):
+    frame = json.loads(line)
+    if (not isinstance(frame, list) or len(frame) not in (2, 3)
+            or type(frame[0]) is not int or frame[0] <= 0 or not isinstance(frame[1], dict)
+            or len(frame) == 3 and (not allow_deferred or frame[2] != "deferred")):
+        raise ValueError("需要 [正整数请求号, 对象]，仅首帧可追加 deferred")
+    return frame
+
+
 def reply(line):
-    number, packet, *mode = json.loads(line)
+    number, packet, *mode = request_frame(line, allow_deferred=True)
     protocol = sys.stdout
 
     def supplement():
         print(json.dumps([number, "fields"]), file=protocol, flush=True)
-        key, values = json.loads(sys.stdin.readline())
+        key, values = request_frame(sys.stdin.readline())
         if number != key:
             raise ValueError("补充字段请求号不匹配")
         return values
@@ -24,7 +33,7 @@ def reply(line):
     diagnostics = io.StringIO(newline=os.linesep)
     with redirect_stdout(diagnostics), redirect_stderr(diagnostics), warnings.catch_warnings():
         try:
-            value = execute(packet, supplement) if mode == ["deferred"] else execute(packet)
+            value = execute(packet, supplement) if mode else execute(packet)
             return json.dumps([number, 0, diagnostics.getvalue(), value], ensure_ascii=False, allow_nan=False)
         except SystemExit as exc:
             code = exc.code if isinstance(exc.code, int) else 1

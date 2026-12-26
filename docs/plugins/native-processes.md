@@ -81,14 +81,14 @@ await stopped; // 由装配方等待整个环境收尾，不在每次借用里�
 [复用入口](../../plugins/native-process/index.ts)使用 [worker.py](../../plugins/native-process/worker.py) 加载 `execute(packet)`，只用于受信的串行工具。UTF-8 每行一帧：
 
 - 就绪：`["ready", PID]`
-- 请求：`[id, packet]`
+- 请求：`[id, packet]`，`id` 是正整数，`packet` 是对象
 - 最终回应：`[id, exitCode, stderr, result]`
 
 ### 按需补充字段
 
 [Image Kit](../../plugins/extensions/image-kit/README.md#第一次拼版) 的 `board` 动作传入 `request` 路径时，由 Python 解析文件并合并预设。只有质量仍缺省时，才向本次调用补取一次设置。不重读文件，也不重放动作。
 
-- 单次入口增加 `--deferred`，按行写入 JSON。进程需要补充时先输出 `?`，宿主写入一行设置对象。最终结果仍是一份 JSON。
+- 单次入口增加 `--deferred`，按行写入 JSON。进程需要补充时先单独输出一个 `?` 字节，等宿主写入一行设置对象，再返回一份 JSON。
 - 复用入口发送 `[id, packet, "deferred"]`。进程可在最终响应前发出 `[id, "fields"]`，宿主只向原请求回复 `[id, 设置对象]`。取值失败时关闭等待补充的进程，不把下一项当成补充数据。
 
 ### 复用会话的错误与容量
@@ -104,7 +104,7 @@ Python 级诊断按调用捕获。成功只返回原业务值，业务错误保�
 
 通过 Runtime 调用时，沿错误的 `cause` 链查找上述插件错误。收到匹配的最终回复才发送下一项。
 
-每个实例最多接收 64 项（包括取数、排队和执行）。待发与在途请求的总编码字节数、单个响应帧各限 4 MiB，Image Kit 各限 16 MiB，均含协议开销。大数据优先传文件引用。
+每个实例最多接收 64 项（包括取数、排队和执行）。待发与在途请求的总编码字节数、单个响应帧各限 4 MiB，Image Kit 各限 16 MiB，均含协议开销。首帧和补充帧合计到该请求结束。大数据优先传文件引用。
 
 ### 维护单次入口
 

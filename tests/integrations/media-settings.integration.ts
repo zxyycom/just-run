@@ -1,6 +1,6 @@
 // node --test tests/integrations/media-settings.integration.ts；需要 Image Kit 的 Python、Pillow、PyYAML。
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -17,17 +17,27 @@ test("动作文件由 Python 展开一次，缺省时补取质量，first 限于
   const jrHome = join(root, "jr"), home = join(root, "home"), jobs = join(root, "bound/jobs");
   const settings = join(jrHome, "settings/@just-run/image-kit/settings.jr");
   for (const dir of [home, jobs, settings]) mkdirSync(dir, { recursive: true });
-  Object.assign(process.env, { HOME: home, USERPROFILE: home, JR_HOME: jrHome });
-  delete process.env.IMAGE_KIT_PYTHON;
+  // 设置会同时查 cwd、os.homedir() 和 JR_HOME；只替换 process.env 对象不会改变 homedir()。
+  using restore = new DisposableStack();
+  const cwd = process.cwd();
+  restore.defer(() => process.chdir(cwd));
+  process.chdir(root);
+  for (const [key, value] of Object.entries({ HOME: home, USERPROFILE: home, JR_HOME: jrHome, IMAGE_KIT_PYTHON: undefined })) {
+    const prior = process.env[key];
+    restore.defer(() => {
+      if (prior === undefined) delete process.env[key];
+      else process.env[key] = prior;
+    });
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   const file = join(jobs, "board.yaml");
   const config = join(settings, "defaults.yaml");
   const doc = "images: [sample.ppm]\noutput: {format: png}\n";
   writeFileSync(join(jobs, "sample.ppm"), Buffer.concat([Buffer.from("P6\n8 8\n255\n"), Buffer.alloc(192)]));
   writeFileSync(join(root, "jr.yaml"), JSON.stringify({ plugins: { image: join(kit, "jr.yaml") } }));
   writeFileSync(join(jrHome, "jr.yaml"), "exports: {actions: {both: ./policy.mjs#both}}\n");
-  writeFileSync(join(jrHome, "policy.mjs"), `let n = 60;
-export const both = () => ({ python: process.platform === "win32" ? "python" : "python3", quality: ++n });
-`);
+  copyFileSync(new URL("./media-settings-policy.mjs", import.meta.url), join(jrHome, "policy.mjs"));
   writeFileSync(config, "provides: [quality]\nrun: {$unused: {}}\n");
   const { board } = await import(pathToFileURL(join(kit, "actions.mjs")).href);
   const session = pythonBinding(board, { version: "test", cwd: join(root, "bound") }).create();
@@ -37,7 +47,9 @@ export const both = () => ({ python: process.platform === "win32" ? "python" : "
   async function quality(result: Promise<unknown>) {
     const value = await result;
     assert(object(value) && typeof value.receiptFile === "string");
-    const receipt = JSON.parse(readFileSync(value.receiptFile, "utf8"));
+    const receipt: unknown = JSON.parse(readFileSync(value.receiptFile, "utf8"));
+    assert(object(receipt) && Array.isArray(receipt.images) && object(receipt.images[0]));
+    assert(object(receipt.effective) && object(receipt.effective.output));
     assert.equal(receipt.images[0].file, join(jobs, "sample.ppm"));
     return receipt.effective.output.quality;
   }
@@ -49,13 +61,17 @@ export const both = () => ({ python: process.platform === "win32" ? "python" : "
     assert.equal(await quality(session.action(input)), 77);
     writeFileSync(file, doc + "preset: print\npresets: {print: {gap: 1}}\n");
     // 文件内同名预设整体替换外层；补取失败后不能把后项当作补充数据。
-    await assert.rejects(session.action(input), /\$unused/);
+    writeFileSync(join(jobs, "next.yaml"), doc + "preset: print\n");
+    await assert.rejects(call(), /\$unused/);
+    await Promise.all([
+      assert.rejects(session.action(input), /\$unused/),
+      quality(session.action({ ...input, request: "next.yaml" })).then(value => assert.equal(value, 77)),
+    ]);
     writeFileSync(config, "provides: [python, quality]\nload: first\nrun: {$both: {}}\n");
     assert.equal(await quality(call()), 61);
     assert.equal(await quality(call()), 62);
     assert.equal(await quality(session.action(input)), 63);
   } finally {
-    await session.close();
-    await jr.close();
+    await Promise.all([session.close(), jr.close()]);
   }
 });

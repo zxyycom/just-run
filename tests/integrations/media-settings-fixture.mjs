@@ -30,10 +30,15 @@ function put(relative, contents) {
   return file;
 }
 
+function policy(actions) {
+  fs.copyFileSync(new URL("./media-settings-policy.mjs", import.meta.url), join(lab, "jr/policy.mjs"));
+  put("jr/jr.yaml", JSON.stringify({ exports: { actions } }));
+}
+
 function inspectPythonLaunch() {
   child.execFile = (python, _args, _options, reply) => ({ stdin: new Writable({
     write(data, _, done) {
-      reply(null, JSON.stringify({ python, packet: JSON.parse(data) }), "");
+      reply(null, Buffer.from(JSON.stringify({ python, packet: JSON.parse(data) })), "");
       done();
     },
   }) });
@@ -66,12 +71,8 @@ async function sharedPython() {
 async function requestedSettings() {
   inspectPythonLaunch();
   put("work/jr.yaml", "exports: {actions: {findPython: ./missing.mjs}}\n");
-  put("jr/jr.yaml", "exports: {actions: {findPython: ./policy.mjs#python, quality: ./policy.mjs#quality}}\n");
-  put("jr/policy.mjs", `let n = 60;
-export const python = async () => "/global/python";
-export const quality = () => ({ quality: ++n });
-`);
-  put("home/.config/jr/settings/.shared.yaml", "python: {$findPython: {}}\n");
+  policy({ findPython: "./policy.mjs#constant", quality: "./policy.mjs#quality" });
+  put("home/.config/jr/settings/.shared.yaml", "python: {$findPython: /global/python}\n");
   put("jr/settings/@just-run/image-kit/settings.jr/quality.yaml", "provides: [quality]\nload: each\nrun: {$quality: {}}\n");
   for (const action of [tracks, frames, plot, measure, locate, revisit]) {
     assert.equal((await action({})).python, "/global/python");
@@ -80,7 +81,7 @@ export const quality = () => ({ quality: ++n });
   const explicit = { ...input, output: { quality: 90 } };
   assert.deepEqual((await board(explicit)).packet, { op: "board", input: explicit });
   const presets = { print: { output: { quality: 77 } } };
-  for (const preset of ["codex", "print", ["print", "review"]]) {
+  for (const preset of ["codex", "print", ["print", "review"], ["review", "print"]]) {
     assert.equal((await board({ ...input, presets, preset })).packet.quality, undefined);
   }
   put("work/jobs/board.yaml", "images: {$unused: {}}\npreset: codex\n");
@@ -88,7 +89,7 @@ export const quality = () => ({ quality: ++n });
     cli: { cwd: work }, call: () => assert.fail("请求文件不能触发槽位"),
   });
   assert.equal(packet.quality, undefined);
-  assert.equal(packet.input.preset, "codex");
+  assert.deepEqual(packet.input, { images: { $unused: {} }, preset: "codex", baseDir: join(work, "jobs") });
   // 若非拼版动作或显式质量触发了请求，首个默认值就不再是 61。
   assert.deepEqual(await board(input), { python: "/global/python", packet: { op: "board", input, quality: 61 } });
   assert.equal((await board({ ...input, preset: "review", presets })).packet.quality, 62);
@@ -96,21 +97,13 @@ export const quality = () => ({ quality: ++n });
 
 async function boardSnapshot() {
   inspectPythonLaunch();
-  const file = put("home/.config/jr/settings/@just-run/image-kit/settings.yaml", "python: /first/python\nquality: 67\n");
-  const originalRead = fs.readFileSync;
-  let changed = false;
-  fs.readFileSync = (path, ...args) => {
-    const data = originalRead(path, ...args);
-    if (path === file && !changed) {
-      changed = true;
-      fs.writeFileSync(file, "python: /next/python\nquality: 81\n");
-    }
-    return data;
-  };
-  syncBuiltinESMExports();
+  policy({ both: "./policy.mjs#both" });
+  put("jr/settings/@just-run/image-kit/settings.jr/both.yaml",
+    "provides: [python, quality]\nload: each\nrun: {$both: {identify: true}}\n");
   const input = { images: ["synthetic.png"] };
-  assert.deepEqual(await board(input), { python: "/first/python", packet: { op: "board", input, quality: 67 } });
-  assert.deepEqual(await board(input), { python: "/next/python", packet: { op: "board", input, quality: 81 } });
+  for (const quality of [61, 62]) {
+    assert.deepEqual(await board(input), { python: "/python/" + quality, packet: { op: "board", input, quality } });
+  }
 }
 
 async function reusedPython() {
@@ -183,16 +176,54 @@ async function cancelledSelection() {
   }
 }
 
-async function queuedSettings() {
-  // 只替换进程，逐帧回显启动路径和本次质量。
+async function standaloneFields() {
+  const gate = Promise.withResolvers();
+  const writes = [];
+  let reads = 0;
+  child.execFile = (_, args, options, reply) => {
+    const stdout = new PassThrough();
+    const stdin = new Writable({
+      write(data, _, done) { writes.push(JSON.parse(data)); done(); },
+    });
+    queueMicrotask(() => {
+      const deferred = args.includes("--deferred");
+      const output = deferred ? Buffer.from("?{}") : Buffer.from([34, 255, 34]);
+      if (deferred) {
+        stdout.write(output.subarray(0, 1));
+        stdout.write(output.subarray(1));
+      }
+      reply(null, options.encoding === "buffer" ? output : output.toString(), "");
+    });
+    return { stdin, stdout };
+  };
+  syncBuiltinESMExports();
+  const tool = pythonAction({
+    kit: "test", entry: new URL("./unused.py", import.meta.url),
+    wrap: run => (input, ctx) => run(input, ctx, input.defer ? ["quality"] : undefined),
+    settings: fields => {
+      if (fields.includes("python")) return { python: "fixed" };
+      reads++;
+      return gate.promise;
+    },
+  });
+  await assert.rejects(tool({ defer: true }), /JSON/);
+  assert.equal(reads, 1);
+  gate.resolve({ quality: 75 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(writes.length, 1, "进程结束后不能再写迟到的补值");
+  await assert.rejects(tool({}), /JSON/);
+}
+
+// 只替换进程，每次 write 交付一帧，响应仍经 stdout 进入真实队列。
+function simulateWorker(onFrame) {
   child.spawn = python => {
     const worker = new EventEmitter();
     worker.stdout = new PassThrough();
     worker.stderr = new PassThrough();
     worker.stdin = new Writable({
       write(data, _, done) {
-        const [id, packet] = JSON.parse(data);
-        queueMicrotask(() => worker.stdout.write(JSON.stringify([id, 0, "", [python, packet.quality]]) + "\n"));
+        const send = reply => queueMicrotask(() => worker.stdout.write(JSON.stringify(reply) + "\n"));
+        onFrame(JSON.parse(data), send, python);
         done();
       },
       final(done) { queueMicrotask(() => worker.emit("close", 0)); done(); },
@@ -201,6 +232,10 @@ async function queuedSettings() {
     return worker;
   };
   syncBuiltinESMExports();
+}
+
+async function queuedSettings() {
+  simulateWorker(([id, packet], send, python) => send([id, 0, "", [python, packet.quality]]));
   for (const mode of ["explicit", "default", "retry"]) {
     const first = Promise.withResolvers();
     const reads = [];
@@ -240,6 +275,63 @@ async function queuedSettings() {
   }
 }
 
+async function deferredQueue() {
+  const gate = Promise.withResolvers();
+  const loading = Promise.withResolvers();
+  const frames = [];
+  let opens = 0;
+  simulateWorker(([id, packet, mode], send) => {
+    frames.push(mode ?? packet.input?.key ?? packet.quality);
+    if (!mode) return send([id, 0, "", packet.quality ?? packet.input.key]);
+    send([id, "fields"]);
+    if (packet.input.early) send([id, 0, "", "premature"]);
+  });
+  const tool = pythonAction({
+    kit: "test", entry: new URL("./unused.py", import.meta.url),
+    wrap: run => (input, ctx) => run(input, ctx, input.key ? undefined : ["quality"]),
+    openSettings() {
+      opens++;
+      return fields => {
+        assert.deepEqual(fields, ["quality"]);
+        if (opens === 2) loading.resolve();
+        return gate.promise;
+      };
+    },
+  });
+  const input = { name: "测试拼版图" };
+  const request = JSON.stringify([1, { input }, "deferred"]) + "\n";
+  const supplement = JSON.stringify([1, { quality: 75 }]) + "\n";
+  const limit = Buffer.byteLength(request + supplement);
+  const command = tool.command;
+  tool.command = worker => ({ ...command(worker), maxBuffer: limit });
+  const session = pythonBinding(tool, { version: "test", python: "fixed" }).create();
+  try {
+    // 请求补值后未等待答复就发来的最终帧不能让下一项提前交付。
+    await Promise.all([
+      assert.rejects(session.action({ early: true }), { delivery: "unknown" }),
+      assert.rejects(session.action({ key: "B" }), { delivery: "not-sent" }),
+    ]);
+    assert.equal(opens, 1);
+    const stop = new AbortController();
+    const cancelled = assert.rejects(session.action({}, { signal: stop.signal }), { name: "AbortError" });
+    const next = session.action({ key: "C" });
+    await loading.promise;
+    stop.abort();
+    await cancelled;
+    assert.equal(await next, "C");
+    assert.equal(opens, 2);
+    gate.resolve({ quality: 75 });
+    // 一个请求的首帧和补值帧共同计入在途字节，包含 UTF-8 和两个换行。
+    assert.equal(await session.action(input), 75);
+    await assert.rejects(session.action({ name: input.name + "!" }), { delivery: "unknown" });
+    assert.equal(await session.action(input), 75);
+    assert.deepEqual(frames, ["deferred", "deferred", "C", "deferred", 75, "deferred", "deferred", 75]);
+  } finally {
+    gate.resolve({});
+    await session.close();
+  }
+}
+
 async function pickBoard() {
   const config = put("home/.config/jr/settings/@just-run/pick-board/settings.yaml", "port: 42812\n");
   put("work/.jr-settings/@just-run/pick-board/settings.yaml", "port: 42813\n");
@@ -268,6 +360,11 @@ async function pickBoard() {
     return Response.json({ id, pid: 42 });
   };
   const user = "http://127.0.0.1:42812";
+  const stop = new AbortController();
+  const cancelled = create({ items: ["合成"], outDir: "cancelled" }, { signal: stop.signal });
+  stop.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal(fs.existsSync(join(work, "cancelled")), false);
   const created = await create({ items: ["合成"], outDir: "batch" });
   assert.equal(created.url, user + "/b/" + id + "/");
   assert.deepEqual(starts, ["42812"]);
@@ -286,21 +383,48 @@ async function pickBoard() {
   assert.deepEqual(calls, [env + "/health", env + "/register"]);
 
   delete process.env.PICK_BOARD_PORT;
-  put("jr/jr.yaml", "exports: {actions: {pickPort: ./policy.mjs#port, findPython: ./policy.mjs#python}}\n");
-  put("jr/policy.mjs", "export const port = () => 42815; export const python = () => '/pick/python';\n");
-  fs.writeFileSync(config, "port: {$pickPort: {}}\npython: {$unused: {}}\n");
+  policy({ pickPort: "./policy.mjs#constant", findPython: "./policy.mjs#constant" });
+  fs.writeFileSync(config, "port: {$pickPort: 42815}\npython: {$unused: {}}\n");
   const file = put("work/example.png", "fixture");
   const batch = await create({ items: [{ file }] });
   assert.equal(batch.url, "http://127.0.0.1:42815/b/" + id + "/");
   const point = { id: "p", type: "point", image: 0, x: 0, y: 0, note: "点注" };
   await update(batch.mapFile, batch, "user", (state, version) =>
     feedback(state, version, [{ group: "G01", item: "M01", annotations: [point] }]));
-  fs.writeFileSync(config, "port: {$unused: {}}\npython: {$findPython: {}}\n");
-  child.execFileSync = python => JSON.stringify([{ python }]);
+  const register = new AbortController();
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async (url, request) => {
+    const response = await fetch(url, request);
+    if (request.method === "POST") register.abort();
+    return response;
+  };
+  await assert.rejects(open({ mapFile: batch.mapFile }, { signal: register.signal }), { name: "AbortError" });
+  fs.writeFileSync(config, "port: {$unused: {}}\npython: {$findPython: /pick/python}\n");
+  const image = { id: "M01-A1", file, point: [0, 0] };
+  let output = [image];
+  child.execFile = (python, args, options, reply) => {
+    assert.equal(python, "/pick/python");
+    assert.match(args.at(-1), /regions\.py$/);
+    return { stdin: new Writable({
+      write(data, _, done) {
+        assert.deepEqual(JSON.parse(data).regions, [
+          { id: image.id, file, annotation: { type: "point", x: 0, y: 0 } },
+        ]);
+        reply(null, JSON.stringify(output), "");
+        done();
+      },
+    }) };
+  };
   syncBuiltinESMExports();
-  assert.deepEqual((await read({ mapFile: batch.mapFile, view: "regions" })).images, [{ python: "/pick/python" }]);
+  const regions = () => read({ mapFile: batch.mapFile, view: "regions" });
+  assert.deepEqual((await regions()).images, [image]);
+  output = [{ ...image, file: "wrong.png" }];
+  await assert.rejects(regions(), /原图不符/);
 }
 
-const scenarios = { sharedPython, requestedSettings, boardSnapshot, reusedPython, cancelledSelection, queuedSettings, pickBoard };
+const scenarios = {
+  sharedPython, requestedSettings, boardSnapshot, reusedPython, cancelledSelection, standaloneFields,
+  queuedSettings, deferredQueue, pickBoard,
+};
 assert.ok(Object.hasOwn(scenarios, scenario), "未知媒体设置测试场景");
 await scenarios[scenario]();

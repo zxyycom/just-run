@@ -22,8 +22,8 @@ type Session = {
   action: Run; close(): Promise<void>;
 };
 type Pending = {
-  id: number; frame?: Buffer; resolve(value: unknown): void; reject(reason: unknown): void;
-  cancel?: Disposable; selectPython?: SelectPython; supplement?: Supplement;
+  id: number; frame?: Buffer; bytes: number; resolve(value: unknown): void; reject(reason: unknown): void;
+  cancel?: Disposable; selectPython?: SelectPython; supplement?: Supplement | "loading";
 };
 type Worker = {
   child: ChildProcessWithoutNullStreams; pid?: number; retiring: boolean; fault?: string;
@@ -62,9 +62,19 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
     });
   }
 
+  function encode(item: Pending, value: unknown) {
+    const message = [item.id, value];
+    if (typeof item.supplement === "function") message.push("deferred");
+    const frame = Buffer.from(JSON.stringify(message) + "\n");
+    if (bytes + frame.length > maxBuffer) throw lost(item === current, "Python 请求缓冲已满");
+    item.bytes += frame.length;
+    bytes += frame.length;
+    return frame;
+  }
+
   function finish(item: Pending) {
     item.cancel?.[Symbol.dispose]();
-    bytes -= item.frame?.length ?? 0;
+    bytes -= item.bytes;
     if (selecting === item) selecting = undefined;
     if (item === current) current = undefined;
     else waiting.delete(item);
@@ -87,15 +97,12 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
   }
 
   async function supply(w: Worker, item: Pending, read: Supplement) {
-    item.supplement = undefined;
+    item.supplement = "loading";
     try {
       const values = await read();
       if (current !== item || w.retiring) return;
-      const frame = Buffer.from(JSON.stringify([item.id, values]) + "\n");
-      bytes -= item.frame!.length;
-      item.frame = frame;
-      bytes += frame.length;
-      if (bytes > maxBuffer) throw lost(true, "Python 请求缓冲已满");
+      const frame = encode(item, values);
+      item.supplement = undefined;
       w.child.stdin.write(frame);
     } catch (error) {
       if (current !== item || w.retiring) return;
@@ -114,12 +121,12 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
       w.pid = result[1];
     } else {
       const item = current;
-      if (item?.supplement && Array.isArray(result) && result.length === 2
+      if (typeof item?.supplement === "function" && Array.isArray(result) && result.length === 2
         && result[0] === item.id && result[1] === "fields") {
         void supply(w, item, item.supplement);
         return;
       }
-      if (!item || !Array.isArray(result) || result.length !== 4 || result[0] !== item.id
+      if (!item || item.supplement === "loading" || !Array.isArray(result) || result.length !== 4 || result[0] !== item.id
         || !Number.isInteger(result[1]) || typeof result[2] !== "string") {
         throw new Error("响应与请求不匹配");
       }
@@ -167,7 +174,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
         finish(item);
         item.reject(lost(true, reason, code, stderr));
       }
-      // 仅主动撤销时，尚未发出的其他请求可以交给新进程。
+      // 主动撤销或本项补值失败时，尚未发出的其他请求可以交给新进程。
       if (!w.retiring || w.fault) failQueue(reason, code, w.pid ? "" : stderr);
       pump();
     });
@@ -211,7 +218,10 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
     if (!worker.pid) return;
     waiting.delete(next);
     current = next;
+    next.selectPython = undefined;
     worker.child.stdin.write(next.frame);
+    // 写入后不必保留 Buffer，但首帧和补值帧都要计到本项结束。
+    next.frame = undefined;
   }
 
   // 先占队位再异步取业务字段，不能让准备得快的后项抢走解释器选择权。
@@ -221,10 +231,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
         await prepare(python === undefined && waiting.size === 1);
         if (!waiting.has(item)) return;
       }
-      const frame = Buffer.from(JSON.stringify(item.supplement ? [item.id, packet, "deferred"] : [item.id, packet]) + "\n");
-      if (bytes + frame.length > maxBuffer) throw lost(false, "Python 请求缓冲已满");
-      item.frame = frame;
-      bytes += frame.length;
+      item.frame = encode(item, packet);
     } catch (error) {
       if (!waiting.has(item)) return;
       finish(item);
@@ -237,7 +244,7 @@ function serial(tool: PythonAction, command: ReturnType<PythonAction["command"]>
     signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
       const item: Pending = {
-        id: ++sequence, resolve, reject, selectPython: python === undefined ? selectPython : undefined,
+        id: ++sequence, bytes: 0, resolve, reject, selectPython: python === undefined ? selectPython : undefined,
         supplement: extra?.supplement,
       };
       waiting.add(item);

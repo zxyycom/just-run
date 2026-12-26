@@ -47,11 +47,46 @@ test("只收声明的项目文件和校验过的 JR，保留版本及无服务�
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
+test("应用身份不能借用源码目录名", async () => {
+  const f = await fixture();
+  try {
+    await writeFile(join(f.directory, "jr.yaml"), "version: 1.0.0\n");
+    await assert.rejects(collectBundle(f.stage, f), /jr\.yaml.*name/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("按声明收集子清单、请求和外置契约，不把命令名和 Schema 数据当作模块", async () => {
+  const f = await fixture();
+  try {
+    const request = "run: {$input: {}}\n";
+    const schema = JSON.stringify({ type: "object" });
+    await writeFile(join(f.directory, "jr.yaml"), stringify({
+      name: "sample", version: "1.2.3", plugins: { book: { module: "./book.yaml" } },
+      exports: { cli: { read: { commands: { module: "$book.read" } } } },
+    }));
+    await writeFile(join(f.directory, "book.yaml"), stringify({
+      exports: { actions: { read: {
+        module: "read.yaml", schema: "input.json", resultSchema: { properties: { module: { const: "./data.mjs" } } },
+      } } },
+    }));
+    await writeFile(join(f.directory, "read.yaml"), request);
+    await writeFile(join(f.directory, "input.json"), schema);
+    await collectBundle(f.stage, f);
+    const delivered = join(f.stage, "project");
+    const { refs } = await readAll(join(delivered, "jr.yaml"));
+    assert.equal(refs.book, "./book.yaml");
+    const book = await readAll(join(delivered, refs.book));
+    assert.partialDeepStrictEqual(book.actions.read, { module: "read.yaml", schema: "input.json" });
+    assert.equal(await readFile(join(delivered, "read.yaml"), "utf8"), request);
+    assert.equal(await readFile(join(delivered, "input.json"), "utf8"), schema);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
 test("应用与子项目去掉作者字段，保留合并得到的运行命令树", async () => {
   const f = await fixture();
   try {
     const authorOnly = { commands: { build: "./build.yaml" }, plugins: { compile: { module: "./tools.mjs", dev: true } } };
-    const cli = { greet: { commands: { hello: "./hello.mjs" } } };
+    const cli = { greet: { commands: { hello: "hello.mjs" } } };
     await mkdir(join(f.directory, "child"));
     await writeFile(join(f.directory, "child/jr.yaml"), JSON.stringify({ $merge: [authorOnly, { exports: { cli } }] }));
     await writeFile(join(f.directory, "child/hello.mjs"), "export default () => 42;");
@@ -166,8 +201,8 @@ test("清单投影不能借用作者目录：缺少数据文件时停止，列�
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
-test("拒绝损坏的 JR、资源目录中的现场数据和越界链接", async () => {
-  for (const mode of ["digest", "data", "link"] as const) {
+test("拒绝损坏的 JR、资源目录中的现场数据、越界链接和命令目标", async () => {
+  for (const mode of ["digest", "data", "link", "command"] as const) {
     const f = await fixture();
     try {
       if (mode === "digest") await writeFile(join(f.jr, "just-run.min.mjs"), "changed");
@@ -180,7 +215,13 @@ test("拒绝损坏的 JR、资源目录中的现场数据和越界链接", async
         await rm(join(f.directory, "words.json"));
         await symlink(join(f.jr, "install.mjs"), join(f.directory, "words.json"));
       }
-      await assert.rejects(collectBundle(f.stage, f), mode === "digest" ? /摘要不符/ : mode === "data" ? /现场配置/ : /符号链接/);
+      if (mode === "command") {
+        await writeFile(join(f.directory, "jr.yaml"), stringify({
+          name: "sample", version: "1.2.3", exports: { cli: { read: { call: "../outside.yaml" } } },
+        }));
+      }
+      const errors = { digest: /摘要不符/, data: /现场配置/, link: /符号链接/, command: /outside\.yaml.*项目内相对路径/ };
+      await assert.rejects(collectBundle(f.stage, f), errors[mode]);
     } finally { await rm(f.root, { recursive: true, force: true }); }
   }
 });
@@ -408,9 +449,10 @@ test("旧目录输入与旧入口描述仍能交付；应用的受管组件保�
   const entry = jrEntry({ project: "just-run", version: "0.2.0" });
   const f = await fixture(entry);
   try {
-    const legacy = { project: f.directory, jr: f.jr };
-    await assert.rejects(collectBundle(f.stage, { ...legacy, directory: f.directory }), /directory.*project/);
-    const app = await collectBundle(f.stage, legacy);
+    // @ts-expect-error 新代码只接受 directory；来自 JS 的双键输入也必须拒绝。
+    await assert.rejects(collectBundle(f.stage, { jr: f.jr, project: f.directory, directory: f.directory }), /directory.*project/);
+    // @ts-expect-error 旧项目配置只在读取边界兼容。
+    const app = await collectBundle(f.stage, { project: f.directory, jr: f.jr });
     const installed = join(f.root, "installed");
     await installTree(f.stage, installed, app, false);
     const { files } = JSON.parse(await readFile(join(installed, "manifest.json"), "utf8"));

@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
 import { readDocument } from "@just-run/dsl/document";
 import { listEntries } from "@just-run/declarations/discovery";
+import { entryFiles } from "@just-run/declarations/references";
 import { selectAction } from "@just-run/declarations/resolution";
 import { commandTarget } from "@just-run/cli/mounts";
 import { prepareRequest } from "@just-run/dsl/request";
@@ -15,7 +16,7 @@ import { readDescription } from "@just-run/declarations/artifact";
 import { exactVersion, readDeliveryPortable } from "@just-run/sources/release";
 import { isPackageRef } from "@just-run/sources/references";
 import { deliveryDefinition, isDevBinding, readDeliveryDefinition, readAll, type FullManifest } from "@just-run/declarations/manifest";
-import { object, type Binding } from "@just-run/contracts";
+import { child, object, type Binding } from "@just-run/contracts";
 import { findPackageManifest, resolvePackage, resolvePackageManifest } from "@just-run/sources/packages";
 import { checkLoads, compile } from "@just-run/build/compile";
 import { deliveryPath } from "./archive.ts";
@@ -23,7 +24,6 @@ import { installNode, prepareNode } from "./pnpm.ts";
 import { stageReleases } from "./releases.ts";
 
 export type BundleOptions = { jr: string; directory?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
-type BundleInput = BundleOptions & { project?: string };
 
 const portable = (path: string) => path.split(sep).join("/");
 
@@ -179,7 +179,7 @@ async function checkDevEntries(root: string, definition: FullManifest, omitted: 
 }
 
 /** 收集到调用方持有的空 stage；失败时调用方负责移除 stage。 */
-async function prepareBundle(stage: string, options: BundleInput) {
+async function prepareBundle(stage: string, options: BundleOptions) {
   let dependencies: DeliveredPackages = {};
   const directory = optionalDirectory(options);
   if (directory === undefined) {
@@ -201,6 +201,8 @@ async function prepareBundle(stage: string, options: BundleInput) {
   const rootFile = join(sourceDir, "jr.yaml");
   await plainFile(sourceDir, rootFile);
   const rootDef = await readAll(rootFile);
+  if (rootDef.doc.name === undefined) throw new Error(rootFile + "：应用需要声明 name，不能用目录名代替");
+  if (!exactVersion(rootDef.version)) throw new Error(rootFile + "：应用需要精确版本");
   for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
     if (choice !== "include" && choice !== "omit") throw new Error("bindings." + alias + "：需要 include 或 omit");
     if (!Object.hasOwn(rootDef.plugins, alias)) throw new Error("bindings." + alias + "：不是根项目的绑定");
@@ -214,7 +216,6 @@ async function prepareBundle(stage: string, options: BundleInput) {
   }
   const rootDelivery = deliveryDefinition(rootDef, options.bindings);
   let appPortable = readDeliveryPortable(rootDef.doc.deliveryPortable, rootFile) === true;
-  if (!exactVersion(rootDef.version)) throw new Error(rootDef.file + "：应用需要精确版本");
   const manifests = new Set<string>();
   const exclusions = new Map<string, string[]>();
   const resourceDirs = new Set<string>();
@@ -297,27 +298,16 @@ async function prepareBundle(stage: string, options: BundleInput) {
         await add(sourcePath(file, p));
       }
     }
-    function scan(value: unknown, key = "") {
-      if (Array.isArray(value)) { value.forEach(v => scan(v, key)); return; }
-      if (object(value)) {
-        for (const [k, v] of Object.entries(value)) {
-          if (!["description", "help", "example", "examples", "default"].includes(k)) scan(v, k);
-        }
-        return;
-      }
-      if (typeof value !== "string") return;
-      const p = value.split("#")[0];
-      if (key === "module" || (/^(?:\.\.?\/|\/|[a-z]:)/i.test(p) && /\.[cm]?[jt]s$/i.test(p))) {
-        modules.add(sourcePath(file, p));
-      } else if (p && (/^\.\.?\//.test(p) || isAbsolute(p)) && (["schema", "resultSchema"].includes(key) || value.includes("#/"))) {
-        declaredFiles.add(sourcePath(file, p));
-      }
-    }
-    for (const table of [def.actions, def.cli]) {
-      for (const entry of Object.values(table)) scan(entry);
-    }
+    // 只收运行入口和直接引用的请求、契约。清单依赖已按别名处理，不能按 module 拼写再编译一次。
+    const { action, commands } = entryFiles((_, path, kind, phase) => {
+      if (phase === "build") return;
+      if (kind === "module") modules.add(sourcePath(file, path));
+      if (kind === "data") declaredFiles.add(sourcePath(file, path));
+    });
+    commands(def.cli);
+    for (const [name, entry] of Object.entries(def.actions)) action(entry, child("/exports/actions", name));
     for (const [alias, entry] of Object.entries(def.plugins)) {
-      if (!releases?.has(alias)) scan(entry);
+      if (!Object.hasOwn(def.refs, alias)) action(entry, child("/plugins", alias));
     }
   }
   try {
@@ -327,7 +317,10 @@ async function prepareBundle(stage: string, options: BundleInput) {
       files.delete(rootDef.file);
       await writeFile(join(target, "jr.yaml"), releases.manifest, { flag: "wx" });
     }
-    for (const path of declaredFiles) await add(path);
+    for (const path of declaredFiles) {
+      await plainFile(sourceDir, path);
+      await add(path);
+    }
     for (const module of modules) {
       await plainFile(sourceDir, module);
       const info = await compile(sourceDir, module, join(work, modules.size + "-" + hash("sha256", module) + ".mjs"), module, "package");
@@ -403,12 +396,12 @@ async function prepareBundle(stage: string, options: BundleInput) {
   } finally { await rm(work, { recursive: true, force: true }); }
 }
 
-export async function collectBundle(stage: string, options: BundleInput) {
+export async function collectBundle(stage: string, options: BundleOptions) {
   const { portable, ...result } = await prepareBundle(stage, options);
   return result;
 }
 
-export async function bundle(output: string, options: BundleInput) {
+export async function bundle(output: string, options: BundleOptions) {
   const out = resolve(output);
   const temp = await mkdtemp(join(tmpdir(), "jr-bundle-"));
   try {

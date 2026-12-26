@@ -28,10 +28,12 @@ exports:
     action: ./fragment.yaml#/action
     direct: {module: ./action.ts#run, schema: ./schema.json, example: ./not-a-file.ts}
   cli:
+    report: ./report.yaml
+    print: {module: ./print.yaml, output: terminal}
     main:
       call: $local.invoke
       commands:
-        nested: {call: ./nested.ts#run}
+        nested: ./nested.ts#cli
         request: {call: ./request.yaml}
         alias: local#cli
         grouped:
@@ -59,7 +61,9 @@ settings:
     ["/exports/actions/action/module", join(dir, "sub/action.ts"), "module", "runtime"],
     ["/exports/actions/direct/module", join(dir, "action.ts"), "module", "runtime"],
     ["/exports/actions/direct/schema", join(dir, "schema.json"), "data", "runtime"],
-    ["/exports/cli/main/commands/nested/call", join(dir, "nested.ts"), "module", "runtime"],
+    ["/exports/cli/report", join(dir, "report.yaml"), "data", "runtime"],
+    ["/exports/cli/print/module", join(dir, "print.yaml"), "data", "runtime"],
+    ["/exports/cli/main/commands/nested", join(dir, "nested.ts"), "module", "runtime"],
     ["/exports/cli/main/commands/grouped/commands/$merge/1/added/call", join(dir, "merged.ts"), "module", "runtime"],
     ["/exports/cli/main/commands/request/call", join(dir, "request.yaml"), "data", "runtime"],
     ["/commands/check", join(dir, "check.yaml"), "data", "dev"],
@@ -159,20 +163,22 @@ buildRuntime: {main: ../runtime.ts}
   ].sort());
 });
 
-test("公开 references 只读且校验输入与返回值，无需加载目标项目", async () => {
-  const file = join(process.cwd(), "plugins/declarations/jr.yaml");
-  const { registry } = await loadActions(file);
+test("公开 references 只读且校验输入与返回值，无需加载目标项目", async t => {
+  const { dir, file } = await fixture(t);
+  await writeFile(file, "plugins: {tool: ./absent.yaml}");
+  const { registry } = await loadActions(join(process.cwd(), "plugins/declarations/jr.yaml"));
   const action = registry.get("references");
   assert.equal(action?.readOnly, true);
-  const result = await runAction("references", { file }, registry);
+  const ref = { field: "/plugins/tool", path: join(dir, "absent.yaml"), kind: "manifest", phase: "runtime" };
+  assert.deepEqual(await runAction("references", { file }, registry), [ref]);
   const input = validator(action.schema, "references.schema");
   const output = validator(action.resultSchema, "references.resultSchema");
   assert.ok(input && output);
   assert.ok(input({ file }));
   assert.equal(input({ file, extra: true }), false);
   assert.equal(input({}), false);
-  assert.ok(output(result));
-  const ref = { field: "/plugins/tool", path: file, kind: "resource", phase: "runtime" };
+  assert.ok(output([ref]));
+  assert.equal(output([{ ...ref, kind: "project" }]), false);
   assert.equal(output([{ ...ref, kind: "native" }]), false);
   assert.equal(output([{ ...ref, phase: "test" }]), false);
 });

@@ -1,7 +1,6 @@
 import { dirname, isAbsolute, resolve } from "node:path";
-import { child, object, plainObject, pointerParts } from "@just-run/contracts";
+import { child, moduleParts, object, plainObject, pointerParts } from "@just-run/contracts";
 import { manifestReferences } from "@just-run/dsl";
-import { moduleParts } from "@just-run/contracts";
 import { readDocument } from "@just-run/dsl/document";
 import { isPackageRef, dependencyRef } from "@just-run/sources/references";
 import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
@@ -34,32 +33,10 @@ export async function references(input: unknown): Promise<Reference[]> {
     if (!path) return;
     result.push({ field, path: kind === "package" ? path : resolve(base, path), kind, phase });
   }
-  function addModule(field: string, spec: string) {
-    if (/\.ya?ml$/i.test(spec)) add(field, spec, "data");
-    else add(field, moduleParts(spec, field).path, "module");
-  }
   for (const [field, names] of files) {
     for (const name of names) add(field, name, "data");
   }
-  function schemas(spec: Record<string, unknown>, at: string) {
-    for (const key of ["schema", "resultSchema"]) {
-      if (typeof spec[key] === "string") add(child(at, key), spec[key], "data");
-    }
-  }
-  function action(spec: unknown, at: string) {
-    if (typeof spec === "string") return addModule(at, spec);
-    if (!object(spec)) return;
-    if (typeof spec.module === "string") addModule(child(at, "module"), spec.module);
-    // 与 nativePlugin 一致：无目录分隔符的程序由 PATH 查找，参数不按清单目录解析。
-    if (typeof spec.native === "string" && /[/\\]/.test(spec.native)) add(child(at, "native"), spec.native, "resource");
-    schemas(spec, at);
-    if (object(spec.callbacks)) for (const [key, item] of Object.entries(spec.callbacks)) {
-      if (object(item)) schemas(item, child(child(at, "callbacks"), key));
-    }
-    if (object(spec.declaration) && typeof spec.declaration.file === "string") {
-      add(child(child(at, "declaration"), "file"), spec.declaration.file, "module", "build");
-    }
-  }
+  const { action, commands } = entryFiles(add);
   if (object(value.plugins)) for (const [name, spec] of Object.entries(value.plugins)) {
     const at = child("/plugins", name);
     const ref = dependencyRef(spec, at, true, name);
@@ -68,49 +45,11 @@ export async function references(input: unknown): Promise<Reference[]> {
       if (!/^https?:/i.test(ref)) add(object(spec) ? child(at, "module") : at, ref, "manifest");
     } else if (isPackageRef(ref)) add(child(at, "package"), ref.package, "package");
   }
-  function commandCall(target: string, at: string) {
-    try {
-      const entry = commandTarget(target, at);
-      if (entry.kind === "module") add(at, entry.path, "module");
-      if (entry.kind === "request") add(at, entry.path, "data");
-    } catch {
-      // 无效目标由命令加载器诊断。
-    }
-  }
-  function command(spec: unknown, at: string, root: boolean) {
-    if (typeof spec === "string") {
-      if (commandReference(spec) || spec.endsWith("#cli")) return;
-      if (root && !spec.startsWith("$")) add(at, spec, "module");
-      else commandCall(spec, at);
-      return;
-    }
-    if (!object(spec)) return;
-    if (root && ("module" in spec || "native" in spec)) {
-      if (typeof spec.module === "string") add(child(at, "module"), spec.module, "module");
-      return;
-    }
-    if (typeof spec.call === "string") commandCall(spec.call, child(at, "call"));
-    if (spec.commands !== undefined) commandTable(spec.commands, child(at, "commands"));
-    else if (spec.call === undefined) for (const [key, item] of Object.entries(spec)) {
-      if (isInlineCommand(key)) command(item, child(at, key), false);
-    }
-  }
-  function commandTable(table: unknown, at: string, top = false) {
-    if (!object(table)) return;
-    if (Array.isArray(table.$merge)) {
-      table.$merge.forEach((part, i) => commandTable(part, child(child(at, "$merge"), i), top));
-      return;
-    }
-    for (const [key, item] of Object.entries(table)) {
-      const signature = top ? commandPath(key, at) : undefined;
-      command(item, child(at, key), signature?.words.length === 1 && !signature.syntax);
-    }
-  }
   if (object(value.exports)) {
     if (object(value.exports.actions)) for (const [key, item] of Object.entries(value.exports.actions)) {
       action(item, child("/exports/actions", key));
     }
-    commandTable(value.exports.cli, "/exports/cli", true);
+    commands(value.exports.cli);
   }
   if (object(value.commands)) for (const [key, item] of Object.entries(value.commands)) {
     if (typeof item === "string") add(child("/commands", key), item, "data");
@@ -139,4 +78,72 @@ export async function references(input: unknown): Promise<Reference[]> {
   }
   if (object(settings) && typeof settings.schema === "string") add("/settings/schema", settings.schema, "data");
   return result;
+}
+
+// 引用审阅和离线交付共用入口语法。依赖选源和文件定位各由调用方处理。
+export function entryFiles(add: (field: string, path: string, kind: "module" | "data" | "resource", phase?: "build") => void) {
+  function addModule(field: string, spec: string, script = false) {
+    if (/\.ya?ml$/i.test(spec)) add(field, spec, "data");
+    else add(field, script ? spec : moduleParts(spec, field).path, "module");
+  }
+  function schemas(spec: Record<string, unknown>, at: string) {
+    for (const key of ["schema", "resultSchema"]) {
+      if (typeof spec[key] === "string") add(child(at, key), spec[key], "data");
+    }
+  }
+  function action(spec: unknown, at: string) {
+    if (typeof spec === "string") return addModule(at, spec);
+    if (!object(spec)) return;
+    if (typeof spec.module === "string") addModule(child(at, "module"), spec.module);
+    // 与 nativePlugin 一致：无目录分隔符的程序由 PATH 查找，参数不按清单目录解析。
+    if (typeof spec.native === "string" && /[/\\]/.test(spec.native)) add(child(at, "native"), spec.native, "resource");
+    schemas(spec, at);
+    if (object(spec.callbacks)) for (const [key, item] of Object.entries(spec.callbacks)) {
+      if (object(item)) schemas(item, child(child(at, "callbacks"), key));
+    }
+    if (object(spec.declaration) && typeof spec.declaration.file === "string") {
+      add(child(child(at, "declaration"), "file"), spec.declaration.file, "module", "build");
+    }
+  }
+  function commandCall(target: string, at: string) {
+    let entry;
+    try {
+      entry = commandTarget(target, at);
+    } catch {
+      // 无效目标由命令加载器诊断。
+      return;
+    }
+    if (entry.kind === "module") add(at, entry.path, "module");
+    if (entry.kind === "request") add(at, entry.path, "data");
+  }
+  function command(spec: unknown, at: string, root: boolean) {
+    if (typeof spec === "string") {
+      if (commandReference(spec)) return;
+      if (root && !spec.startsWith("$")) addModule(at, spec, true);
+      else commandCall(spec, at);
+      return;
+    }
+    if (!object(spec)) return;
+    if (root && ("module" in spec || "native" in spec)) {
+      if (typeof spec.module === "string") addModule(child(at, "module"), spec.module, true);
+      return;
+    }
+    if (typeof spec.call === "string") commandCall(spec.call, child(at, "call"));
+    if (spec.commands !== undefined) commandTable(spec.commands, child(at, "commands"));
+    else if (spec.call === undefined) for (const [key, item] of Object.entries(spec)) {
+      if (isInlineCommand(key)) command(item, child(at, key), false);
+    }
+  }
+  function commandTable(table: unknown, at: string, top = false) {
+    if (!object(table)) return;
+    if (Array.isArray(table.$merge)) {
+      table.$merge.forEach((part, i) => commandTable(part, child(child(at, "$merge"), i), top));
+      return;
+    }
+    for (const [key, item] of Object.entries(table)) {
+      const signature = top ? commandPath(key, at) : undefined;
+      command(item, child(at, key), signature?.words.length === 1 && !signature.syntax);
+    }
+  }
+  return { action, commands: (table: unknown) => commandTable(table, "/exports/cli", true) };
 }

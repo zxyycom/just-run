@@ -10,7 +10,7 @@ import { stageReleases } from "../../plugins/delivery/releases.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
-import { object } from "../../plugins/contracts/model.ts";
+import { isStringArray, object } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const query = 'import {readFileSync} from "node:fs"; export const lookup = () => readFileSync(new URL("word", import.meta.url), "utf8");';
@@ -77,8 +77,9 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
   assert(object(provider.doc.exports));
   assert.deepEqual(provider.doc.exports.services, { reading: service });
   assert.deepEqual(provider.doc.settings, settings);
-  assert.deepEqual(new Set(provider.doc.resources as string[]), new Set(["word", "query.json"]));
-  const metadata = JSON.parse(await readFile(join(dirname(provider.file), "release.json"), "utf8"));
+  assert(isStringArray(provider.doc.resources));
+  assert.deepEqual(provider.doc.resources.toSorted(), ["query.json", "word"]);
+  const metadata: unknown = JSON.parse(await readFile(join(dirname(provider.file), "release.json"), "utf8"));
   assert.deepEqual(metadata, {
     name: "dictionary", version: "1.2.3", platform: "default",
     files: { "lookup.mjs": hash("sha256", query), "query.json": hash("sha256", JSON.stringify(schema)), word: hash("sha256", "苹果") },

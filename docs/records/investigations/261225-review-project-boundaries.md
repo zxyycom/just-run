@@ -4,6 +4,7 @@
 
 **57 份清单共发现 19 条目录外引用、13 条待核实记录。** 没有能确认的漏声明、未导出路径或内部文件引用。
 这些结果覆盖清单和可追踪的模块导入，不能证明每个源码目录都可以单独复制构建。
+后续的[入口独立性复验](261226-verify-plugin-independence.md)分别检查源码调用、包外消费和重组自举。
 
 ## 跨插件入口与开发场景
 
@@ -40,7 +41,7 @@ bun run boundaries plugins/build/jr.yaml --imports
 
 - **源码依赖**：[CLI](../../../plugins/cli/README.md) 的 `command` 动作可从单独的源码副本构建。
   构建插件自身使用同仓链接；要在仓库外构建其他项目，用[独立制品](../../distribution/standalone.md)。
-- **开发脚本**：[System One 准备脚本](../../../plugins/extensions/system-one/setup.ts)使用根脚本和其他插件实现，清单没有引用这条路径。
+- **开发脚本**：调查时，[System One 准备脚本](../../../plugins/extensions/system-one/setup.ts)直接引用根脚本和其他插件实现，清单没有引用这条路径。
   [启动测量](../../../plugins/launcher/benchmarks/cli-startup.ts)通过子进程参数指定相邻源码，按[源码测量](../../development/performance.md)复跑。
 - **交付结果**：分别验证[安装版工具](../../../tests/distribution/tool-actions.integration.ts)、[独立 CLI](../../../tests/distribution/cli-plugin.integration.ts)
   和[包外类型消费](../../../tests/distribution/node-library.integration.ts)。

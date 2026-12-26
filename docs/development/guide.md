@@ -62,7 +62,7 @@ System One 的[准备脚本](../../plugins/extensions/system-one/setup.ts)需要
 | Events 的服务动作 | 向服务上报、订阅需要 Service 客户端，本地索引不需要它 |
 
 在 JR 源码检出中用 `bun run setup:dev` 恢复上述开发链接。只在各包运行 `pnpm install --prod` 会省略用于提供这些 peer 的开发依赖，不能据此启动完整 JR。
-消费[交付库和插件包](../distribution/package.md)时以交付清单为准，不要把源码目录的链接带到目标机。
+消费[交付库和插件包](../distribution/package.md)时以交付清单为准，不要把源码目录的链接带到目标机。隔离复验的目录布局、输入和结果见[入口独立性调查](../records/investigations/261226-verify-plugin-independence.md)。
 
 ## 跨仓协作
 

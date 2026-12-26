@@ -95,7 +95,7 @@
       "261225-scope-dev-plugins-to-delivery": "sha256:0db92ab354f643382d11a6cf3cb144f0a905b847d3206878c78e4c999238548b",
       "261225-select-settings-by-demand": "sha256:340e22b1dbeed17dbf7f3fba911ac27321e1651f8bd84a23cb0d2170a92fd789",
       "261226-expose-only-declared-entries": "sha256:4e86ad0630a9a3c000169cc4dc60fe1a63551aa8c7e752bfa9e9f464c0d456fc",
-      "261226-verify-independence-per-entry": "sha256:d30547bcb42fbb0a7a23b3fcadce072da3be99e0cc27baaebc8b2935b38a9396"
+      "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1659,7 +1659,7 @@
       "sourcePath": "261226-verify-independence-per-entry.md",
       "title": "按入口分别验证调用、交付和维护所需的依赖",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-26T02:11:16Z",
       "purpose": "让另一位作者只选所需能力，也能组合出默认的 JR",
       "background": "同仓链接、合并打包和延迟加载会掩盖不同阶段的隐式前提",

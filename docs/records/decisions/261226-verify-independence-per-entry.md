@@ -2,7 +2,7 @@
 title: 按入口分别验证调用、交付和维护所需的依赖
 id: 261226-verify-independence-per-entry
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-26T02:11:16Z
 purpose: 让另一位作者只选所需能力，也能组合出默认的 JR
 background: 同仓链接、合并打包和延迟加载会掩盖不同阶段的隐式前提

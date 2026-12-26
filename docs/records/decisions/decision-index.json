@@ -96,7 +96,7 @@
       "261225-select-settings-by-demand": "sha256:c2e558162da432ddac91cb48710a70202b7ac4937228349a59677c6499c02b65",
       "261226-compose-capabilities-without-a-project-model": "sha256:898263179a3562659aad1936e4fd143b292ad2fc1885d3b0b61e3d6d689c427e",
       "261226-expose-only-declared-entries": "sha256:4e86ad0630a9a3c000169cc4dc60fe1a63551aa8c7e752bfa9e9f464c0d456fc",
-      "261226-name-inputs-by-role": "sha256:255ebeffef99ecee3ead03ea970721c249a64a637edf66950df24b0c09fd6233",
+      "261226-name-inputs-by-role": "sha256:d34d89b2314415257aab102f122c701ce25ecc057c3978625b4718d083793264",
       "261226-resolve-settings-actions-at-default-entry": "sha256:62e78b08d6f571cbf51303bd066fd93d54fa36e5fb5e58a626cfbcfe8562bb7b",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
     },

@@ -7,10 +7,11 @@
 
 ## 两个不同的阻碍
 
-1. 在原仓用 Node 的 `registerHooks` 拒绝解析 `@just-run/cli` 及其子路径。
-   把只包含 `exports.actions.count` 的对象交给 `readProjectDefinition` 可以读出动作。
-   但入口查询（当时的 `plugins/project/discovery.ts`）导入 `cli/mounts`，动作加载（当时的 `plugins/project/loader.ts`）导入 `cli/tree`，还没选择动作就失败。
-2. 绕过这两处，直接用[执行器](../../../plugins/execution/index.ts)的 `executeAction`。没有内核时，导入失败指向 `scheduler-core/src/model.ts`。
+1. **CLI**。用 Node 的 `registerHooks` 拒绝解析 `@just-run/cli` 及其子路径。
+   只声明 `exports.actions.count` 时，`readProjectDefinition` 仍能读出动作，但两个入口在选择动作前就失败：
+   - 入口查询：当时的 `plugins/project/discovery.ts` 导入 `cli/mounts`。
+   - 动作加载：当时的 `plugins/project/loader.ts` 导入 `cli/tree`。
+2. **调度内核**。绕过上述入口，直接用[执行器](../../../plugins/execution/index.ts)的 `executeAction`。缺少内核时，导入失败指向 `scheduler-core/src/model.ts`。
    [执行逻辑](../../../plugins/execution/runtime.ts)只从[关系校验](../../../plugins/execution/scheduling/relations.ts)取 `rejectRelations`，同文件的查环逻辑才需要内核。
 
 ## 复核临时组合

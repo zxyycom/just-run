@@ -1,0 +1,43 @@
+name: example-catalog
+plugins:
+  library: ../jr.yaml
+exports:
+  cli:
+    cap: library#cli/cap
+  actions:
+    draw:
+      module: ./offline.mjs
+      schema:
+        type: object
+        additionalProperties: false
+        required: [prompt]
+        properties:
+          prompt: {type: string, minLength: 1, maxLength: 2000}
+          resolution: {enum: [1k, 2k, 4k]}
+          images: {type: array, maxItems: 14, items: {type: string}}
+          offset: {type: integer, minimum: -3, maximum: 3}
+          weight: {type: number, minimum: -1, maximum: 1}
+      examples: [{prompt: 小船靠岸, resolution: 2k}]
+    edit: ./offline.mjs
+
+capabilities:
+  - name: 画室 A
+    action: $draw
+    tags: [生图, 多图]
+    match:
+      - resolution: [1k, 2k]
+        images: {max: 14}
+      - resolution: 4k
+        images: {max: 6}
+  - name: 画室 B
+    action: $draw
+    tags: [生图, 多图]
+    match:
+      resolution: [2k, 4k]
+      images: {max: 14}
+      prompt: {type: string, min: 1, max: 800}
+      offset: {type: integer, min: -2, max: 2}
+      weight: {type: number, min: -0.5, max: 1}
+  - name: 修图
+    action: $edit
+    tags: [生图]

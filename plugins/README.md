@@ -42,6 +42,7 @@ plugins:
 | 需求 | 项目与入口 | 使用说明 |
 | --- | --- | --- |
 | 在 YAML 组合请求中解析命令行参数 | [CLI](cli/jr.yaml) 的 `command` 动作 | [传入原始参数数组](cli/README.md#在组合请求中解析参数) |
+| 按名称、标签和需求查找动作，核对匹配声明 | [Capabilities](capabilities/jr.yaml) 的 `cap` 命令 | [声明和查询动作目录](capabilities/README.md) |
 | 查看 CPU、内存和 GPU，连续记录性能 | [System Monitor](system-monitor/jr.yaml) 的 `systemSnapshot`、`systemSeries`、`systemWatch`、`systemRecord` | [快照、短时取数、原单刷新与分块记录](system-monitor/README.md) |
 | 读取 Windows Verge 服务模式的连接摘要 | [Mihomo](mihomo/jr.yaml) 的 `mihomoSummary` | [只读摘要与 Node 观测](mihomo/README.md) |
 | 查询本机网关账户、转发已编码请求 | [Magpie](magpie/jr.yaml) · `jr-magpie`、`native` | [账户选择与显式发送](magpie/README.md) |

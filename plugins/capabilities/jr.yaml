@@ -1,0 +1,25 @@
+name: capabilities
+version: ./package.json#/version
+description: 按名称、标签和需求查找 JR 动作，核对匹配声明
+defaultCli: cap
+exports:
+  cli:
+    cap:
+      description: 按名称、标签和需求查找 JR 动作
+      help: |
+        用 list 看名称、标签和条件。match 读取一份 YAML 需求，例如 match: {images: 12}。
+        check 核对目录声明与动作契约；实际请求由 JR 动作校验。
+      commands:
+        list [name]:
+          call: ./src/discover.ts#list
+          description: 按名称片段和标签查找，列出匹配条件
+          options:
+            tag: {type: string, description: 精确匹配标签}
+        match <file>:
+          call: ./src/discover.ts#match
+          description: 按 YAML 需求筛选，- 读标准输入
+          options:
+            details: {type: boolean, description: 显示被排除的条目和各组冲突字段}
+        check [name]:
+          call: ./src/audit.ts#check
+          description: 对照动作的输入契约，检查全部或指定名称的匹配声明

@@ -105,8 +105,12 @@
       "261226-separate-entry-browsing-from-artifact-checks": "sha256:191430ac5ec1fde69ab59777f09172b97076fc57146f1b2ccbe022e1f911ce13",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc",
       "261227-describe-every-core-plugin": "sha256:cee7b70a72b2a59b6d8fabf605963a573270a2558c441ce7600ed26b242bb112",
+      "261227-generate-help-from-description": "sha256:041f92c9a0847fbd07cffaf3687d6f483fd9fd022219b0d356765c3cb1a2dd9b",
+      "261227-group-alternative-capabilities": "sha256:d067e80de648cf9db88054f8fce8c284bcb3aede2b3b3c7fd7a2dc5de1eb7d11",
       "261227-keep-media-adapters-local": "sha256:2fc8aa86046141f6d42a485d3436bc6c631e327ebcec5125d367fcf61551c0c1",
-      "261227-match-capabilities-apart-from-discovery": "sha256:aa1644d960eeeac3e918e036992b3b16b1d8b475e300bc728f7a700bc92b794e"
+      "261227-match-capabilities-apart-from-discovery": "sha256:aa1644d960eeeac3e918e036992b3b16b1d8b475e300bc728f7a700bc92b794e",
+      "261227-search-local-plugins-and-entries": "sha256:0611065db14d6452e0764a08e645fb534be3f3c640732ace008b56d11ec5c7c1",
+      "261227-separate-plugin-and-entry-descriptions": "sha256:2c2adbd7afb07820959b0bdfb95dff44573e71039d8390c669404cb3adddb366"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1842,6 +1846,40 @@
       ],
       "relations": []
     },
+    "261227-generate-help-from-description": {
+      "name": "generate-help-from-description",
+      "sourcePath": "261227-generate-help-from-description.md",
+      "title": "用同一份描述介绍入口并生成帮助",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-27T11:09:48Z",
+      "purpose": "让插件作者只维护一处用途说明，使用者从搜索转到帮助时能认出同一个入口",
+      "background": "描述和帮助分别手写会重复或分歧，命令用法、参数与示例已经有各自的声明",
+      "decision": "JR 自有插件、动作和命令统一用 description 写用途，帮助由展示方结合签名、选项和示例生成",
+      "tags": [
+        "cli",
+        "documentation",
+        "plugins"
+      ],
+      "relations": []
+    },
+    "261227-group-alternative-capabilities": {
+      "name": "group-alternative-capabilities",
+      "sourcePath": "261227-group-alternative-capabilities.md",
+      "title": "单一用法直接写能力条件，只有多种组合才分组",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-27T11:23:10Z",
+      "purpose": "让作者就地说明一种用法的限制，也能准确表达多种条件组合",
+      "background": "强制为唯一用法取组名增加维护负担，合并不同用法的条件又会误报命中",
+      "decision": "单组直写，多组用 capabilities.groups 命名；Manager 按别名合并具名组，Capabilities 在同组内匹配",
+      "tags": [
+        "capabilities",
+        "discovery",
+        "plugins"
+      ],
+      "relations": []
+    },
     "261227-keep-media-adapters-local": {
       "name": "keep-media-adapters-local",
       "sourcePath": "261227-keep-media-adapters-local.md",
@@ -1871,6 +1909,40 @@
       "tags": [
         "actions",
         "discovery",
+        "plugins"
+      ],
+      "relations": []
+    },
+    "261227-search-local-plugins-and-entries": {
+      "name": "search-local-plugins-and-entries",
+      "sourcePath": "261227-search-local-plugins-and-entries.md",
+      "title": "统一插件识别来源，按需列依赖、查入口和搜索",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-27T11:23:10Z",
+      "purpose": "让使用者从依赖、搜索结果和入口详情追溯到同一个插件及版本",
+      "background": "从公开入口反推插件会漏掉模块库，各自选择环境又可能把同一别名指向不同版本",
+      "decision": "从选定环境的清单和绑定识别插件，各入口按需读取，搜索默认同查插件、公开动作和根命令",
+      "tags": [
+        "discovery",
+        "environments",
+        "plugins"
+      ],
+      "relations": []
+    },
+    "261227-separate-plugin-and-entry-descriptions": {
+      "name": "separate-plugin-and-entry-descriptions",
+      "sourcePath": "261227-separate-plugin-and-entry-descriptions.md",
+      "title": "插件与入口各自说明用途、示例和能力",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-27T11:23:10Z",
+      "purpose": "让调用方分清插件整体提供什么和某个入口实际承诺什么",
+      "background": "同一插件的动作需要不同输入，把整个插件的描述和样本补给每个动作会误导搜索和调用",
+      "decision": "按候选自身声明搜索和展示，各自用可选的 docs 指向同版用法，通过所属关系查插件资料",
+      "tags": [
+        "discovery",
+        "documentation",
         "plugins"
       ],
       "relations": []

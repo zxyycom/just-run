@@ -128,12 +128,20 @@ test("两端遇到重叠槽只认子声明；坏槽表和缺绑定仅前者带 H
   const { openClient } = await import("../../plugins/service/client.ts");
   const { openRemote } = await import("../../plugins/service/remote.ts");
   const request = { run: { $count: { via: { $inner: { src: { $file: "a" } } } } } };
+  const mixed = { run: { $count: { via: { $inner: { src: { $file: "sample", label: 3 } } } } } };
   const count = ["/via/$inner/src", "/via"];
   for (const client of [await openRemote({ connect }), await openClient({ connect })]) {
+    for (const paths of [count, count.toReversed()]) {
+      reply.slots = { count: paths, inner: [] };
+      await client.submit("mixed", structuredClone(mixed));
+      expectRequests(slots, ["PUT", "/jobs/mixed", mixed]);
+    }
     reply.slots = { count, inner: [] };
     await client.submit("data", structuredClone(request));
     expectRequests(slots, ["PUT", "/jobs/data", request]);
     reply.slots = { count, inner: ["/src"] };
+    await assert.rejects(client.submit("malformed", mixed), { submission: "rejected", message: /src.*单键/ });
+    expectRequests(slots);
     await assert.rejects(client.submit("local", request),
       { submission: "rejected", message: /default.*via.*inner.*src.*授权/ });
     expectRequests(slots);

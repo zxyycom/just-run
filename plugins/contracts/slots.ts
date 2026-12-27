@@ -19,25 +19,39 @@ export function inputPaths(value: unknown, at: string) {
 export type Expression = { path: string; action: string; input: Json; callback?: Contract };
 
 // 仅在声明的槽内识别调用。把表达式对象留给插件，真正访问时再由宿主求值。
-export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Json): Map<Json, Expression> {
+export function nested(
+  binding: Pick<Binding, "slots" | "callbacks">, input: Json, scope: "all" | "nearest" = "all",
+): Map<Json, Expression> {
   const calls = new Map<Json, Expression>();
+  type Match = { value: Json; path: string; op?: string; callback?: Contract };
+  const pending: { matches: Match[]; paths: Set<string> } | undefined =
+    scope === "nearest" ? { matches: [], paths: new Set() } : undefined;
+
+  function record(value: Json, path: string, op?: string, callback?: Contract) {
+    if (!object(value) || !op || op === "$" || op === "$ref" || op === "$merge") {
+      throw new Error(path + "：调用必须是单键 $实例名 对象");
+    }
+    const input = value[op];
+    if (callback && (!object(input) || Object.keys(input).length)) {
+      throw new Error(path + "：回调必须使用空对象 {} 占位");
+    }
+    if (calls.get(value)?.callback) {
+      if (callback) throw new Error(path + "：匹配了多个回调声明");
+      return;
+    }
+    calls.set(value, { path, action: op.slice(1), input, callback });
+  }
+
   function visit(value: Json, path: string, parts: string[], offset: number, callback?: Contract): void {
     if (offset === parts.length) {
       const keys = object(value) ? Object.keys(value) : [];
-      const op = keys.find(name => name.startsWith("$"));
-      if (!op && !callback) return;
-      if (!object(value) || !op || keys.length !== 1 || op === "$" || op === "$ref" || op === "$merge") {
-        throw new Error(path + "：调用必须是单键 $实例名 对象");
-      }
-      const input = value[op];
-      if (callback && (!object(input) || Object.keys(input).length)) {
-        throw new Error(path + "：回调必须使用空对象 {} 占位");
-      }
-      if (calls.get(value)?.callback) {
-        if (callback) throw new Error(path + "：匹配了多个回调声明");
-        return;
-      }
-      calls.set(value, { path, action: op.slice(1), input, callback });
+      const key = keys.find(name => name.startsWith("$"));
+      if (!key && !callback) return;
+      const op = keys.length === 1 ? key : undefined;
+      if (!pending) return record(value, path, op, callback);
+      if (!callback && pending.paths.has(path)) return;
+      pending.paths.add(path);
+      pending.matches.push({ value, path, op, callback });
       return;
     }
     const part = parts[offset];
@@ -53,6 +67,14 @@ export function nested(binding: Pick<Binding, "slots" | "callbacks">, input: Jso
   for (const slot of slotsOf(binding)) {
     checkSlot(slot, "slots");
     visit(input, "", pointerParts(slot), 0, binding.callbacks?.[slot]);
+  }
+  if (pending) {
+    // 通配槽和精确槽可能以任意顺序命中。先按实际路径排除子调用内的位置，再校验表达式。
+    for (const { value, path, op, callback } of pending.matches) {
+      let parent = path.lastIndexOf("/");
+      while (parent > 0 && !pending.paths.has(path.slice(0, parent))) parent = path.lastIndexOf("/", parent - 1);
+      if (parent <= 0) record(value, path, op, callback);
+    }
   }
   return calls;
 }

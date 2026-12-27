@@ -16,6 +16,11 @@ export function requestRoot(request: unknown) {
   return root;
 }
 
+// 只检查任务，调用方仍转发 requestRoot 确认的完整请求。引用可以取 schedule 中的值。
+export function inspectTasks(root: ReturnType<typeof requestRoot>, registry: Slots) {
+  return expandTasks(root, registry, false).tasks;
+}
+
 // 只展开不带调度要求的请求，不能默默丢掉未经校验的策略。
 export function expandUnscheduled(request: unknown, registry: Slots) {
   const root = requestRoot(request);

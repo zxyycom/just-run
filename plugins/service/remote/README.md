@@ -41,7 +41,7 @@ export async function follow(connect, id, tokenEnv, signal) {
 
 用 `client.submit(id, request)` 传请求对象。普通值和已有的 `{ sha256, size }` 引用可直接提交。请求中出现 `$file`、`$eagle` 或 `$library` 键时，Remote 会先查一次目标槽位：
 
-- 展开后落在可达调用槽内的本地输入会被拒绝，不读文件，也不提交。
+- Remote 按[完整请求展开任务](../../dsl/README.md#保留调度要求)，包括指向 `schedule` 中某个值的引用。展开后落在可达调用槽内的本地输入会被拒绝，不读文件，也不提交。
 - 只在槽外出现的同名字段仍是数据。Remote 原样提交请求，保留引用和 `schedule`，由服务校验调度。
 
 提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../docs/requests/batches.md#根据回执继续)。

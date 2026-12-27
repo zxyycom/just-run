@@ -33,6 +33,9 @@ JS
 
 ## 保留调度要求
 
+只检查任务时，从 `/tasks` 导入两个函数：先调用 `requestRoot(doc)` 检查外层，再把返回的 `root` 传给 `inspectTasks(root, registry)` 取得任务数组。
+引用可指向 `#/schedule/limits/cpu`。此入口不校验调度，转发时用完整的 `root`。
+
 出现 `schedule` 时，`expandUnscheduled` 会拒绝请求。改用 `/request` 的 `expandRequest`，同时取得任务和[调度要求](docs/requests.md#调度)。
 
 虽然 `@just-run/execution` 标为可选 peer，但导入 `/request` 时 DSL 包就要能解析 `@just-run/execution/policy`，即使请求没有 `schedule`。

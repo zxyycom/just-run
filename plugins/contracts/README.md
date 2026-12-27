@@ -27,8 +27,12 @@ JS
 
 ## 找到请求中的本地附件
 
-客户端从 `@just-run/contracts/local-inputs` 导入 `readSlots` 和 `visitLocalInputs`。用 `readSlots({ show: ["/src"] })` 解码槽表，展开请求后调用
-`visitLocalInputs(tasks, registry, visit)`。同一个 `{ $file: "a" }` 放在 `show` 的 `src` 中会通知 `visit`，放在 `label` 中仍是普通数据。
+用 `@just-run/contracts/local-inputs` 解码槽表：`const registry = readSlots({ show: ["/src"] })`。
+展开请求后，调用同一入口的 `visitLocalInputs(tasks, registry, visit)`：
+
+- `{ $file: "a" }` 放在 `show` 的 `src` 中会通知 `visit`，放在 `label` 中仍是普通数据。
+- 交接时用 `nested(binding, input, "nearest")` 只检查最近一层调用，省略第三个参数仍检查全部声明。
+  例如父动作声明 `/via` 和 `/via/$inner/src`，若 `via` 调用 `inner`，就只按 `inner` 的声明解释 `src`，与父槽位的声明顺序无关。
 
 定位附件不读取文件。[Remote](../service/remote/README.md) 据此拒绝需要本地读取的请求；要传送附件，用 [Inputs](../inputs/README.md#只交接声明过的附件) 指定读取基准。
 

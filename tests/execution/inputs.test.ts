@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
+import { nested } from "@just-run/contracts/slots";
 import { expandUnscheduled } from "../../plugins/dsl/tasks.ts";
 import { createBlobs } from "../../plugins/service/state/blobs.ts";
 import { prepareInputs } from "../../plugins/inputs/inputs.ts";
@@ -123,6 +124,19 @@ test("内容引用无需传输；重开后复用有效文件，父槽位不越�
   assert.deepEqual(await prepareInputs({ tasks: [structuredClone(plain), { id: "ok", ...file("a") }] }, slots, supply, base),
     { tasks: [plain, { id: "ok", ...resolved }] });
   assert.deepEqual(transfers, []);
+});
+
+test("交接只在实际调用处停下；普通槽位检查仍按全部声明校验", async t => {
+  const { base } = await files(t);
+  const render = ["/rows/0/via/$inner/src", "/rows/*/via", "/rows/*/via/src"];
+  const child = { via: { $inner: { src: { $file: "sample", label: 3 } } } };
+  const input = { rows: [child, { via: { src: { $file: "a" } } }] };
+  assert.throws(() => nested({ slots: render }, input), /src.*单键/);
+  const sent: string[] = [];
+  const ready = await prepareInputs({ run: { $render: input } }, { render, inner: [] },
+    async digest => { sent.push(digest); }, base);
+  assert.deepEqual(sent, [sha256]);
+  assert.deepEqual(ready, { run: { $render: { rows: [child, { via: { src: ref } }] } } });
 });
 
 test("缺件和等长损坏都先拒绝读取，再按原摘要补件", async (t) => {

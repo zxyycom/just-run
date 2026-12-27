@@ -47,13 +47,7 @@ export function visitLocalInputs(
   function walk(action: string, input: Json, at: string) {
     const binding = registry.get(action);
     if (!binding) throw new Error(at + "：服务未绑定该实例，无法确认输入槽位");
-    const calls = nested(binding, input);
-    const paths = new Set(Array.from(calls.values(), call => call.path));
-    for (const [target, call] of calls) {
-      // 同时命中短槽和深槽时，调用边界内只按子动作的声明解释，与声明顺序无关。
-      let parent = call.path.lastIndexOf("/");
-      while (parent > 0 && !paths.has(call.path.slice(0, parent))) parent = call.path.lastIndexOf("/", parent - 1);
-      if (parent > 0) continue;
+    for (const [target, call] of nested(binding, input, "nearest")) {
       const location = child(at + call.path, "$" + call.action);
       const kind = sources.find(name => name === call.action);
       if (kind) visit({ kind, value: call.input, target, location });

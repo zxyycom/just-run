@@ -88,7 +88,7 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
     }
     if (req.url === "/slots") {
       requests.push([req.method, req.url, req.headers["x-just-run-slots"]]);
-      return res.end(JSON.stringify({ count: ["/from"] }));
+      return res.end(JSON.stringify({ count: ["/from"], show: ["/src"] }));
     }
     if (req.url?.startsWith("/blobs/")) {
       requests.push([req.method, req.url]);
@@ -121,6 +121,11 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
     assert.equal(queued.status, "queued");
     assert.equal((await raw.wait(queued)).items[0].result, 5);
     await assert.rejects(raw.query("missing"), /回执不完整/);
+    // 调度字段也是文档内引用的目标。只检查展开后的任务，不解释调度策略。
+    const run = { $show: { label: { $file: "data" }, src: { $ref: "#/schedule/limits/cpu" } } };
+    await raw.submit("ref", { run, schedule: { limits: { cpu: 1 } } });
+    await assert.rejects(raw.submit("local", { run, schedule: { limits: { cpu: { $file: "sample" } } } }),
+      { submission: "rejected", message: /src.*授权/ });
     for (const id of ["eagle", "library"]) {
       const request = { run: { $count: { from: { ["$" + id]: "one" } } } };
       await assert.rejects(raw.submit(id, request), { id, submission: "rejected", message: /from.*授权/ });
@@ -132,6 +137,11 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
       defs: { label: { $file: "data" } },
       run: { $count: { literal: { $ref: "#/defs/label" } } }, schedule: { limits: { cpu: 1 } },
     }],
+    slots, ["ref", {
+      run: { $show: { label: { $file: "data" }, src: { $ref: "#/schedule/limits/cpu" } } },
+      schedule: { limits: { cpu: 1 } },
+    }],
+    slots, // 引用把本地输入带入槽内，不得发单。
     slots, slots, // eagle、library 分别查槽，不能补件或发单。
   ]);
 

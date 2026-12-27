@@ -41,23 +41,24 @@ async function catalog(root: string): Promise<Bundle[]> {
   try { entries = JSON.parse(contents); } catch { throw new Error(file + "：需要包目录数组"); }
   if (!Array.isArray(entries) || entries.some(entry => typeof entry !== "string" || !/^[\w.-]+$/.test(entry)
     || entry === "." || entry === "..")) throw new Error(file + "：需要不含路径的包目录数组");
-  const result: Bundle[] = [];
+  const byName = new Map<string, Bundle>();
   for (const entry of entries) {
     const directory = join(base, entry);
     await checkDirectory(directory, base);
     const manifest = join(directory, "package.json");
     let data: unknown;
     try { data = JSON.parse(await readFile(manifest, "utf8")); } catch { throw new Error(manifest + "：需要有效的包清单"); }
+    const pkg = object(data) ? data : undefined;
     const field = manifest + " name";
-    const name = text(object(data) ? data.name : undefined, field);
+    const name = text(pkg?.name, field);
     checkPackageName(name, field);
-    const version = object(data) && typeof data.version === "string" ? valid(data.version) : null;
-    if (!object(data) || !version || version !== data.version || result.some(item => item.name === name)) {
+    const version = pkg?.version;
+    if (typeof version !== "string" || valid(version) !== version || byName.has(name)) {
       throw new Error(manifest + "：需要唯一包名和精确版本");
     }
-    result.push({ name, version, directory });
+    byName.set(name, { name, version, directory });
   }
-  return result;
+  return [...byName.values()];
 }
 
 function dependencies(manifest: Record<string, unknown>, direct: boolean) {

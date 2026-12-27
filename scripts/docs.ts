@@ -168,10 +168,12 @@ export async function run(input: Json, ctx: Context) {
     if (issues.length) gaps.push(`  ${display(dirname(source))}：${issues.join("；")}`);
   }
   for (const [index, doc] of docs.entries()) await record(manifests[index], doc);
-  const available = new Set(pages);
-  for (const pkg of packages) {
-    const entry = join(dirname(pkg), "README.md");
-    await record(pkg, available.has(entry) ? { status: "available", entry } : { status: "unavailable" });
+  if (packages.length) {
+    const available = new Set(pages);
+    for (const pkg of packages) {
+      const entry = join(dirname(pkg), "README.md");
+      await record(pkg, available.has(entry) ? { status: "available", entry } : { status: "unavailable" });
+    }
   }
   const result = await ctx.call(input.review, { files: pages, entries: roots, limits: reviewAt }) as ReviewResult;
   const reviewed = result.pages.map(page => ({ ...page, file: display(page.file), directory: display(page.directory) || "." }));

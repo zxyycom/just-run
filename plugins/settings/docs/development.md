@@ -66,7 +66,8 @@ export default function image() { return "ok"; }
 
 ### 选择字段声明
 
-- `id` 使用稳定的[包名或 `@作用域/包名`](../../paths/README.md#检查包名)。清单省略时，从提供方项目的 `package.json` 取 `name`；直接调用 Node 时传入含 `id` 的声明。
+- `id` 使用稳定的包名或 `@作用域/包名`，如 `@demo/image`。按 [JR 包名规则](../../paths/README.md#检查包名)，不能填路径 `../image` 或带版本的 `image@1`。
+  清单省略时，从提供方项目的 `package.json` 取 `name`；直接调用 Node 时传入含 `id` 的声明。
 - [打包](../../build/docs/package.md)时带上清单和引用文件，版本可写 `version: ./package.json#/version`。
 - `fields` 和 `schema` 二选一。`fields` 中的字符串、数字、布尔值同时表示类型和默认值；数字按 `number` 处理。要限定整数或描述数组、对象，用字段 Schema。
 - 字段默认自用。按上例在顶层字段标 `shared: true`，或在完整 `schema` 旁声明 `"shared": ["python"]`。各插件保留自己的默认值。共用与环境变量映射彼此独立，均受 `sources` 限制。凭据字段只能自用。
@@ -184,5 +185,4 @@ console.log((await settings.resolve("quality")).values.quality); // 85，来源�
 
 ## 升级已有调用方
 
-- 原来导入 `@just-run/settings-requests` 的代码改从 `@just-run/settings` 导入，更新依赖和锁。既有 `.jr/` 请求和授权表无需改写。
-- 原来用主入口只合并普通值的代码改用 `@just-run/settings/layers`。需要动作时用主入口并等待 `resolve()`。
+按[源码迁移说明](../../../docs/releases/upgrade.md#更新源码导入和参数)更新导入、依赖和锁。既有 `.jr/` 请求和授权表无需改写。

@@ -1,13 +1,13 @@
 # 按用途查找工具
 
-用 [`jr --help` 看当前命令](launcher/README.md#确认用的是哪一份-jr)，用 [`deps` 查依赖、`show` 查公开命令和动作](manager/docs/query.md)。
+[`jr --help` 看命令](launcher/README.md#确认用的是哪一份-jr)，[`deps` 查依赖、`show` 查公开入口](manager/docs/query.md)。
 
-在核心插件源码目录用 `global-jr inspect --in .` 看用途。Node 入口查 `package.json` 的 `exports`。
+在核心插件目录用 `global-jr inspect --in .` 看用途。只有 Node 模块时，`global-jr show --in .` 返回 `[]`，按 README 和 `package.json` 的 `exports` 导入。
 
 - **使用已有工具**：[接入和配置工具](#接入和配置工具) · [组合随版工具动作](#组合随版工具动作) · [可选项目](#可选项目)
 - **编写、运行和分发**：[编写命令和请求](#编写命令和请求) · [在本地执行](#在本地执行) · [连接和管理服务](#连接和管理服务) · [构建和交付](#构建和交付)
 
-清单语法和默认全局命令无需另装插件。在程序里单独复用某一步，按对应插件的 README 准备依赖。安装版中标有“联网”的链接指向同版源码，离线使用看“用 JR”一栏。
+清单语法和默认全局命令无需另装插件。安装版标有“联网”的链接指向同版源码，离线使用看“用 JR”一栏。
 
 ## 编写命令和请求
 
@@ -33,7 +33,7 @@
 ## 连接和管理服务
 
 - **从终端提交**：用 [`global-jr batch` 提交和查询批次](service/docs/requests/batches.md)，用 [`global-jr execution` 按执行号控制](service/docs/requests/executions.md)。
-- **从 Node 连接**：按实例名连接或等待业务结果用 [Runtime](runtime/README.md#连接服务)。从源码按地址提交并读取整批回执用[独立地址客户端](service/remote/README.md)。
+- **从 Node 连接**：按实例名连接或取业务结果用 [Runtime](runtime/README.md#连接服务)。从源码按地址提交并读整批回执用 [Remote](service/remote/README.md)。
 - **跨进程查结果**：用 [Python 包](client-python/README.md) 或 [Rust 包](client-rust/README.md)，按[客户端指南](service/docs/clients/python-rust.md)连接本机服务。
 - **按事件或时间触发**：用 [Events](events/README.md) 投递事件，用 [Time](time/README.md) 计算时刻。按使用场景选[服务端规则](service/docs/operations/events.md)或[进程内事件和计时](runtime/README.md#本地事件和计时)。
 - **托管动作和规则**：从 [Service](service/README.md) 进入[实例配置](service/docs/operations/instances.md)和[接入预览](service/docs/operations/attachments.md)，由管理员确认修订并[管理服务](service/docs/operations/management.md)。

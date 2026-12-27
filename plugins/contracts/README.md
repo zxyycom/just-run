@@ -27,17 +27,26 @@ JS
 
 ## 找到请求中的本地附件
 
-从 `@just-run/contracts/local-inputs` 导入 `readSlots` 和 `visitLocalInputs`。用目标服务的槽位表[展开任务](../dsl/README.md#保留调度要求)，再定位本地输入：
+拿到目标服务的槽位表后，用 `readSlots` 转成按动作名索引的 `Map`。用同一张表[展开任务](../dsl/README.md#保留调度要求)并定位附件。下面直接给出展开后的任务，无需连接服务：
 
-1. `const registry = readSlots({ show: ["/src"] })` 将槽位表转为按动作名索引的 `Map`。没有槽位的动作用 `[]`，缺少绑定时无法确认输入。
-2. `visitLocalInputs(tasks, registry, ({ kind, value }) => console.log(kind, value))` 遍历展开后的任务。
-   对 `show` 的输入 `{ src: { $file: "a" }, label: { $file: "b" } }`，只输出 `file a`。
+```sh
+node --input-type=module <<'JS'
+import { readSlots, visitLocalInputs } from "@just-run/contracts/local-inputs";
 
-定位时用 `nested(binding, input, "nearest")` 逐层检查。父动作声明 `/via` 和 `/via/$inner/src` 时，若 `via` 调用 `inner`，就只按 `inner` 的声明解释 `src`，与父槽位顺序无关。
+const input = { via: { $inner: { src: { $file: "a" } } }, label: { $file: "b" } };
+const tasks = [{ id: "one", action: "show", input, sources: {} }];
+const registry = readSlots({ show: ["/via/$inner/src", "/via"], inner: ["/src"] });
+visitLocalInputs(tasks, registry, ({ kind, value }) => console.log(kind, value));
+JS
+```
 
-直接调用 `nested(binding, input)` 则检查传入的全部槽位。
+只输出 `file a`。`label` 在槽外。`via` 调用 `inner` 后，`src` 只看 `inner` 的声明。把 `inner` 改成 `[]` 就没有输出，交换父槽位的顺序也一样。删掉 `inner` 表项则因无法确认绑定而报错。
 
-定位不读取文件。[Remote](../service/remote/README.md#按值提交新请求) 据此拒绝本地输入；授权传送附件用 [Inputs](../inputs/README.md#只交接声明过的附件)。
+- **槽位表**：每项是路径数组，或同时给出两组路径，如 `{ slots: ["/src"], opaque: ["/raw"] }`。表的格式无效时，`readSlots` 抛出 `InvalidSlots`。
+- **识别范围**：`visitLocalInputs` 用 `nested(binding, input, "nearest")` 逐层查找 `$file`、`$eagle` 和 `$library`，不读文件。
+  任务根的 `$file` 仍是动作名。直接调用 `nested(binding, input)` 会检查传入的全部槽位。
+
+[Remote](../service/remote/README.md#按值提交新请求) 据此拒绝本地输入；获准交接时用 [Inputs](../inputs/README.md#只交接声明过的附件)。
 
 ## 只处理值或检查模块
 

@@ -14,14 +14,15 @@
 
 ### 核对核心插件说明
 
-[每个核心插件](../records/decisions/261227-describe-every-core-plugin.md)都要在 `jr.yaml` 写明名称和用途，在同目录的 `README.md` 给出使用前提、实际入口和能核对结果的最小示例。
-只有一个函数也一样。只提供 Node 模块时，按 `package.json` 的导出写用法，JR 的动作和命令列表可以为空。
+JR 主线维护的[每个核心插件](../records/decisions/261227-describe-every-core-plugin.md)都要在源码根的 `jr.yaml` 写明名称和用途，在同目录的 `README.md` 给出使用前提、实际入口和能核对结果的最小示例。
+例如 [Schema](../../plugins/schema/README.md) 只提供 Node 模块，按 `package.json` 的导出写用法即可。是否公开 JR 命令或动作取决于调用需求。
 
-1. **查缺项**。在仓库根运行 `bun run docs`，核对“核心插件说明”待补为零：`name` 和 `description` 都是非空字符串，[阅读入口](../../plugins/declarations/README.md#阅读入口)指向本目录的 README。
-2. **试用**。看名称和简述能否区分用途。只按 README 准备依赖，调用示例中的模块、动作或命令，核对结果。
+1. **查缺项**。在仓库根运行 `bun run docs`，查看“核心插件说明”的待补项。清单展开后的 `name` 和 `description` 都须是非空字符串，[阅读入口](../../plugins/declarations/README.md#阅读入口)须指向同目录的 README。
+2. **从另一个项目试用**。只看名称和简述能否选对插件？只按 README 准备依赖，调用给出的模块、动作或命令，对照预期结果。待补为零不代表示例已跑通。
 
-检查按 `plugins/` 下的 `jr.yaml` 或 `package.json` 所在目录去重，包括嵌套的 [Remote](../../plugins/service/remote/README.md)。排除扩展、示例、测试、夹具、测量和配套资源目录。
-仅在 `plugins/client-*/` 根目录还识别 `pyproject.toml` 和 `Cargo.toml`。
+全仓检查按 `plugins/` 下的 `jr.yaml` 或 `package.json` 所在目录去重，包括嵌套的 [Remote](../../plugins/service/remote/README.md)。排除扩展、示例、测试、夹具、测量和配套资源目录。
+
+仅在 `plugins/client-*/` 根目录还识别 `pyproject.toml` 和 `Cargo.toml`，以便发现原生客户端缺少的 `jr.yaml`。内部辅助函数随所属插件说明。
 
 ## 区分正文和资源
 
@@ -41,7 +42,8 @@
 运行 `bun run docs` 查看全仓概况。[仓库脚本](../../scripts/docs.ts)给出结构提示，断链和锚点由 [`bun run gate`](../testing/strategy.md#选择检查) 检查。
 
 1. **看入口**。与[核心插件说明](#核对核心插件说明)不同，阅读入口也统计扩展。有 `jr.yaml` 时按 [Declarations](../../plugins/declarations/README.md#阅读入口) 定位，只有包清单时从包根 README 开始。缺失时检查文件，无法确认时核对制品的文档映射。
-2. **走路径**。从[文档导航](../document-navigation.md)按任务走一遍。再用 `bun run docs --project plugins/service` 这样的命令，检查单独拿到插件时还能否到达包内专题。
+2. **走路径**。从[文档导航](../document-navigation.md)按任务走一遍。用 `bun run docs --project plugins/service` 检查 Service 包内专题是否可达。
+   从嵌套包自己的入口检查，另跑 `bun run docs --project plugins/service/remote`。
 3. **看篇幅**。按现行说明、项目记录和配套资源分别看长页。`_resources/` 中的清单模板不产生阅读入口，其中的 Markdown 仍要从正文可达。篇幅异常时先检查是否重复、是否混入其他任务。
 
 用 `bun run docs README.md plugins/README.md` 定位具体段落。[审阅结果的计算方式](../../plugins/extensions/document-review/README.md#读取结果)由插件说明。
@@ -69,7 +71,8 @@
 
 1. **试用**：只用本版 `global-jr skill` 的输出和可用命令，先查找并复用已有动作，再在空目录按示例补缺。核对命令、单次与批量请求、嵌套调用和回调替换的实际结果。
 2. **跨项目复用**：在 [`app/`](../../skills/just-run/SKILL.md#跨项目复用) 按别名查动作、运行命令。对比挂载前后的公开列表、下游调用和帮助中的命令路径。
-3. **核对版本**：[源码命令](../../skills/just-run/index.mjs)读取插件内的原文；[独立文件](../composition/tools.md#获取随版-skill)读取构建时内嵌的副本。用 [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts)（需 Bun）核对两轮构建后的输出与原文逐字一致，并检查 Skill 中引用的随版文档是否实际交付。
+3. **核对版本**：[源码命令](../../skills/just-run/index.mjs)读取插件内的原文；[独立文件](../composition/tools.md#获取随版-skill)读取构建时内嵌的副本。
+   用 [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts)（需 Bun）核对两轮构建后的输出与原文逐字一致，并检查 Skill 中引用的随版文档是否实际交付。
 
 ## 核对安装结果
 

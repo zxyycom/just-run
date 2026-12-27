@@ -1,2 +1,2 @@
 name: jr-remote
-description: 按地址连接已有服务，提交请求、查询和等待批次回执
+description: 从 Node 按地址连接已有服务，按值提交请求、查询和等待批次回执

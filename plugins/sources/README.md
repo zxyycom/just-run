@@ -34,7 +34,10 @@ JS
 
 可选包缺席时，`selectDependency` 报错；允许缺席时用相同参数调用 `/resolve` 的 `findDependencySource`，得到 `undefined`。断链时两者都报错。
 
-从 `@just-run/sources/package-name` 导入 `packageName`，只检查非空文本和[包名规则](../paths/README.md#检查包名)。
+### 检查包绑定中的名称
+
+只检查清单中 `package` 字段的值时，从 `@just-run/sources/package-name` 导入 `packageName`。它检查非空字符串和 [JR 包名规则](../paths/README.md#检查包名)，不查包是否已安装。
+
 `packageName("@lab/stamp", "plugins.lib.package")` 返回原名，换成 `"stamp@1"` 会报错并指出该字段。
 
 ## 只浏览入口或查一个详情

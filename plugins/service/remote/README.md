@@ -1,6 +1,7 @@
 # 按地址连接已有服务
 
-从 Node 源码按地址提交普通请求、读取整批回执，用 `@just-run/remote`。它不读取实例配置，也不启动服务。要在应用中用 `call` 取业务值或按实例名连接，用 [Runtime](../../runtime/README.md#连接服务)。
+从 Node 源码按地址提交普通请求、读取整批回执，用 `@just-run/remote`。它不读取实例配置，也不启动服务。
+要在应用中用 `call` 取业务值或按实例名连接，用 [Runtime](../../runtime/README.md#连接服务)。从 JR 请求中提交或查询，用 [Service 客户端动作](../docs/requests/actions.md)。
 
 ## 离线核对提交号和等待条件
 
@@ -39,12 +40,15 @@ export async function follow(connect, id, tokenEnv, signal) {
 
 ## 按值提交新请求
 
-用 `const receipt = await client.submit(id, request)` 取得批次回执。普通值和已有的 `{ sha256, size }` 引用可直接提交。
-请求中出现 `$file`、`$eagle` 或 `$library` 键时，Remote 先查服务的[槽位表](../../contracts/README.md#找到请求中的本地附件)，再按[完整请求展开任务](../../dsl/README.md#保留调度要求)：
+保存唯一提交号 `id`，用 `const receipt = await client.submit(id, request)` 取得批次回执。普通值和已有的 `{ sha256, size }` 引用可直接提交。
 
-- 确认没有可达的本地输入时，原样提交请求，保留引用和 `schedule`，由服务校验调度。槽外的同名字段仍是数据。
-- 找到本地输入或无法确认槽位时，停止提交，不读本地文件。
+只有请求中出现 `$file`、`$eagle` 或 `$library` 键时，Remote 才查服务的[槽位表](../../contracts/README.md#找到请求中的本地附件)，按[完整请求展开任务](../../dsl/README.md#转发前只检查任务)：
 
-提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../docs/requests/batches.md#根据回执继续)。
+- 确认没有可达的本地输入时，原样提交请求，保留引用和 `schedule`，由服务校验调度。槽外的同名字段仍是数据，也会随请求发出。
+- 找到本地输入或无法确认槽位时，停止提交，不读本地文件。槽位表格式错误会带上查询的 HTTP 状态码；缺少动作绑定则指出调用位置。
 
-要授权读取本地文件，用[批次命令](../docs/requests/files.md#授权本机附件)。要从 JR 请求中提交或控制执行，用 [Service 客户端动作](../README.md#先预览一次查询)。
+### 判断是否已经提交
+
+- 已有回执时，用 `await client.wait(receipt)` 续查并[核对接管和执行身份](../docs/requests/batches.md#根据回执继续)。
+- 错误的 `submission` 为 `"rejected"` 时，本次未发单或已被明确拒绝。需要交接本地文件时，改用[支持授权补传的批次命令](../docs/requests/files.md#授权本机附件)。
+- `submission` 为 `"unknown"` 或提交中途取消时，重新连接原实例，用 `client.query(id)` 查原号，不换号重投。

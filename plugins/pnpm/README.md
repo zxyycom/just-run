@@ -27,8 +27,9 @@ JS
 - `input` 用 `directory` 选使用方目录，`operation` 选 `install`、`add`、`update` 或 `remove`。添加和移除要给 `target`。
   只有无目标的 `install` 可设 `frozenLockfile: true`，仍可能写入模块。
 - pnpm 成功后才调用异步函数 `apply()`，其返回值就是调用结果。若检查失败，在回调中抛错，`withPnpm` 会[尝试恢复声明、锁和模块](../install/docs/dependencies.md#移除依赖与处理失败)。回调自行写出的其他文件由调用方负责。
-- 非冻结的 `install` 和 `add` 可用 `resources` 指向含 `packages/bundled.json` 的完整 JR 资源目录。随版包只匹配精确版本，优先保留已锁定的包和用户指定的来源。
+- 非冻结的 `install` 和 `add` 可用 `resources` 指向完整 JR 资源目录。`packages/bundled.json` 列的是包目录名；各目录的 `package.json` 须提供符合 [JR 规则](../paths/README.md#检查包名)的唯一包名和精确版本。
+  随版包只匹配精确版本，优先保留已锁定的包和用户指定的来源。
 
-`withPnpm` 按工作区根的 `package.json` [路径加锁](../paths/README.md#按路径加锁)，直到 `apply` 或失败回滚结束。不同成员共用这把锁。遇到“无法独占 pnpm 工作区”时，等并行操作结束后重试。
+`withPnpm` 按工作区根的 `package.json` [路径加锁](../paths/README.md#按路径加锁)，直到 `apply` 或失败回滚结束。不同成员共用这把锁。遇到“无法独占 pnpm 工作区”时，先检查同一工作区的并行操作，等它结束后重试。
 
 只需制包时用 `runPnpm(directory, args)`。`args` 数组必须依次为 `pack`、`--out` 和获准写入的输出文件绝对路径。

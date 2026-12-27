@@ -12,7 +12,7 @@ defs:
 exports:
   actions:
     subscribe:
-      description: 注册持久订阅，按名称去重，需管理权限
+      description: 注册持久订阅，需管理权限；同名同规则沿用原订阅，同名不同规则报错
       module: ./actions.ts#subscribe
       opaque: [/request]
       schema:
@@ -52,7 +52,7 @@ exports:
       resultSchema: $/defs/registration
       examples: [{name: low}]
     observe:
-      description: 上报数值，value 接受只读采样动作
+      description: 上报数值，value 可由调用方先执行只读动作采样
       module: ./actions.ts#observe
       slots: [/value]
       schema:

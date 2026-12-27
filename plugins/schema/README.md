@@ -1,4 +1,4 @@
-# 校验动作输入、结果和请求
+# 校验动作输入和结果，预检展开后的任务
 
 已有 JSON 值时，按[动作契约](../actions/docs/contracts.md#动作字段)校验输入或结果。输入里还有待取值的嵌套调用时，改用[任务预检](#预检带槽位的任务)。
 
@@ -29,7 +29,7 @@ JS
 
 ## 预检带槽位的任务
 
-将[展开后的任务](../dsl/README.md)和按动作名索引的绑定声明交给 `@just-run/schema/preflight`。已有这两项时，预检无需 DSL、执行器或动作实现。
+将[展开后的任务](../dsl/README.md#核对变体覆盖了哪个值)和按动作名索引的绑定声明交给 `@just-run/schema/preflight`。已有这两项时，预检无需 DSL、执行器或动作实现。
 
 ```sh
 node --input-type=module <<'JS'

@@ -64,18 +64,19 @@ jr --help
 
 ## 在 Node 中选择启动方式
 
-只查入口或分派独立脚本，可直接用 [Manager](../manager/README.md#准备源码依赖)。要按环境选择命令，将 `@just-run/launcher` 和它的依赖按[同版源码布局](../../docs/development/setup.md#单独消费源码入口)放置，分别按锁恢复。
+要按工作目录或全局环境选择命令，将 `@just-run/launcher` 和它的依赖按[同版源码布局](../../docs/development/setup.md#单独消费源码入口)放置，分别按锁恢复。只查入口或分派独立脚本，可直接用 [Manager](../manager/README.md#准备源码依赖)。
 
-Launcher 将 Manager 的四个可选 peer（Local、Build、Install 和 Settings）列为生产依赖。按 Manager 的说明核对链接。
-启动器也用 `@just-run/local/command`，因此 Local 必须能解析 `@just-run/cli`。
+Launcher 用 `@just-run/local/command` 运行命令树，Local 须能解析 `@just-run/cli`。Launcher 也把 [Manager 的四个可选 peer](../manager/README.md#哪些操作还要补依赖)列为生产依赖。分包安装时，从实际导入方核对链接。
 
-例如，在 Manager 源码目录核对作者命令的链接，输出应指向同版 Build 的 `author.ts`：
+例如，要分派作者命令，在 **Manager** 源码目录运行下行，输出应指向同版 Build 的 `author.ts`。只在 Launcher 目录解析成功还不够。
 
 ```sh
 node --input-type=module -e 'console.log(import.meta.resolve("@just-run/build/author"))'
 ```
 
-在启动器源码包根用它的 [`jr.yaml`](jr.yaml) 试分派，无需全局安装：
+### 试一次环境选择
+
+切到 Launcher 源码包根，用它的 [`jr.yaml`](jr.yaml) 试分派，无需全局安装：
 
 ```sh
 node --input-type=module <<'JS'
@@ -83,11 +84,13 @@ import { runEnvironment } from "@just-run/launcher";
 
 const fallback = async () => ({ stdout: "", stderr: "没有全局命令\n", exitCode: 1 });
 const result = await runEnvironment(["--help"], "nearest", fallback);
-console.log(result.exitCode, result.stdout.trim());
+console.log(result.exitCode, (result.stdout || result.stderr).trim());
 JS
 ```
 
-应输出 `0 launcher：check`。`runEnvironment(args, environment, fallback)` 返回终端结果。分派失败可能抛错，取得结果后仍要检查 `exitCode`。
+应输出 `0 launcher：check`。把 `"nearest"` 改为 `"global"`，若 `JR_HOME` 指向空目录，就会调用示例的 `fallback`，输出 `1 没有全局命令`。
+
+`runEnvironment(args, environment, fallback)` 返回终端结果。分派失败可能抛错，取得结果后仍要检查 `exitCode`。
 
 结构化命令的输出在 `stdout` 和 `stderr` 中。独立脚本直接继承标准流，输出不再收集进返回值。
 

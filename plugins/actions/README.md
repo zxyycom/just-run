@@ -2,7 +2,7 @@
 
 要让别人用请求调用你的函数，先在 `jr.yaml` 中[绑定动作并试跑](docs/binding.md#模块与声明)。
 
-已有清单时，用 `@just-run/actions/read` 查声明，再用 `@just-run/actions` 调用受信的本地 JS/TS 模块。两步都不需要 CLI、Runtime 或调度内核。
+已有清单时，用 `@just-run/actions/read` 查声明，用 `@just-run/actions` 调用受信的本地 JS/TS 模块。已有模块和绑定选项时，可[直接绑定](#直接绑定已导入的模块)。这些入口都不需要 CLI、Runtime 或调度内核。
 
 ## 在仓库外准备源码包
 
@@ -93,7 +93,9 @@ console.log(await callAction(file, "transform", { text: "JR", via: { $bracket: {
   返回 `{name, at, module, spec, options}`。
 - 只需绑定选项时用 `bindingOptions(spec, base, at, limits?, fallback?)`，`base` 为清单所在目录。它和 `parseAction` 都不编译 Schema。
 
-已导入受信模块并核实绑定选项时，用 `@just-run/actions/bind`。这个入口运行时只加载 Contracts 的值和模块检查函数。在放有 [text.mjs](../../examples/command-tree/text.mjs) 的 `app/` 中试：
+## 直接绑定已导入的模块
+
+已核实绑定选项时，直接用 `@just-run/actions/bind`，运行时只加载 Contracts 的值和模块检查函数。将 [text.mjs](../../examples/command-tree/text.mjs) 放到 `app/` 中即可试用，无需清单：
 
 ```js
 import { bindModule } from "@just-run/actions/bind";
@@ -104,4 +106,5 @@ const binding = bindModule(notes, entry, "count", { version: "local" });
 console.log(binding.plugin.default === notes.count); // true
 ```
 
-`bindModule` 检查导出，沿用传入的选项，不解析槽位也不执行动作。省略 `member` 使用默认导出及模块钩子；具名函数不继承其他导出的钩子。
+`bindModule(namespace, entry, at, options)` [检查导出](../contracts/README.md#只处理值或检查模块)，沿用传入的选项，不解析槽位也不执行动作。`at` 和 `entry.path` 用于定位错误。
+省略 `member` 使用默认导出及模块钩子；具名函数不继承其他导出的钩子。

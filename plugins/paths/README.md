@@ -29,7 +29,7 @@ JS
 
 ## 检查包名
 
-包名和设置标识会用作路径。从包根导入 `checkPackageName`，传入字符串和出错时要显示的字段名：
+JR 把包名和设置标识用作路径。已有字符串时，用 `checkPackageName` 检查名称，第二个参数指定出错时显示的字段名：
 
 ```js
 import { checkPackageName } from "@just-run/paths";
@@ -37,8 +37,9 @@ import { checkPackageName } from "@just-run/paths";
 checkPackageName("@lab/stamp", "settings.id");
 ```
 
-接受单名或 `@作用域/包名`，总长不超过 214 个字符。作用域和包名可用英文字母、数字、`_`、`~`、`-` 和 `.`，点只能出现在中间。
-用作路径的各段还要避开设备名。上例通过，换成 `@lab/CON.txt` 会抛错并指出 `settings.id`。
+接受单名或 `@作用域/包名`，总长不超过 214 个字符。作用域和包名可用英文字母、数字、`_`、`~`、`-` 和 `.`，点只能出现在中间。各平台都排除设备名，包括带扩展名的写法。
+
+上例通过。换成 `@lab/stamp@1` 或 `@lab/CON.txt` 会抛错并指出 `settings.id`。从清单读取未知类型的包名时，用 [Sources 的 `packageName`](../sources/README.md#检查包绑定中的名称) 先检查非空字符串。
 
 ## 选用其他文件操作
 
@@ -51,6 +52,6 @@ checkPackageName("@lab/stamp", "settings.id");
 从 `@just-run/paths/lock` 导入 `lockStore` 和 `isLockConflict`。用 `const lock = await lockStore(file)` 申请锁，缺失的父目录会自动创建。
 取得锁后，在 `finally` 里 `await lock.unlock()`。
 
-`lock.path` 由父目录的真实路径和文件名组成。本机调用方对同一路径互斥，不锁整个目录，也不阻止绕过锁的读写。
+`lock.path` 由父目录的真实路径和文件名组成。锁只协调在本机使用同一路径申请锁的调用方，不阻止直接读写文件。
 
-申请失败时，把捕获的错误传给 `isLockConflict(error)`。返回 `true` 表示锁端点已被占用，由调用方决定是否等待；其他错误按原原因处理。
+再次申请同一路径会失败，`isLockConflict(error)` 返回 `true` 表示锁端点已被占用。释放后可重新申请。由调用方决定是否等待，其他错误按原原因处理。

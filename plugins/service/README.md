@@ -5,7 +5,7 @@
 - **在终端提交**：用 `global-jr batch` [连接服务、提交和查询批次](docs/requests/batches.md)。还没有服务时，可先试[本机计数示例](examples/count.md)。
 - **在 JR 请求里取得回执对象**：用随版客户端动作，先[离线预览](#先预览一次查询)，再[提交计数请求](docs/requests/actions.md#试跑计数请求)。
 - **向已有服务上报观测值或事件**：用 [Events 动作](../events/README.md#向已有服务上报)。由管理员[授权上报](docs/operations/instances.md#为监测项目授权上报)并[核对触发批次](docs/operations/events.md#控制规则和批次)。
-- **从应用调用**：Node 用 [Runtime](../runtime/README.md#连接服务)；Python 和 Rust 可在[本机提交单个动作并互查结果](docs/clients/python-rust.md)。
+- **从应用调用**：Node 用 [Runtime](../runtime/README.md#连接服务) 取业务结果；从源码按地址提交并读取整批回执用 [Remote](remote/README.md)。Python 和 Rust 可在[本机提交单个动作并互查结果](docs/clients/python-rust.md)。
 - **让多个项目共用服务**：由管理员[配置实例、开放动作和检查运行状态](#部署和维护服务)。
 
 ## 先预览一次查询
@@ -33,4 +33,4 @@ run:
 
 已有服务先[检查管理视图](docs/operations/management.md#检查目标服务)，再按等待原因[调整队列](docs/operations/queue.md)、[管理共享额度](docs/operations/limits.md)或[处理停发](docs/operations/recovery.md)。重启或升级前先[核对状态和备份](docs/operations/recovery.md#保存和恢复)。
 
-从源码组合时，只按地址提交和查询可用[独立客户端](remote/README.md)；服务端、实例管理和命令入口见[源码包的导出](package.json)。
+从源码组合服务端、实例管理和命令时，见[源码包的导出](package.json)。

@@ -8,9 +8,10 @@
 
 准备 Node.js 24.18+ 和 Bun。按[同版源码布局](../../docs/development/setup.md#单独消费源码入口)链接 `@just-run/build`，各包按锁恢复依赖。普通构建无需 Distribution 或 Delivery。构建可能执行资源准备代码，只处理受信项目。
 
-各包分别用 `--prod` 安装后，补齐可选链接：让 Declarations 能解析 `@just-run/cli`，[CLI](../cli/README.md#在-node-中选源码入口) 能解析 `@just-run/contracts`。
+各包分别用 `--prod` 安装后，按构建内容补齐可选链接：
 
-下例从源码编译命令树的[默认运行时](standalone.ts)，还须让 CLI 能解析 `@just-run/execution`，并按[仓库布局](../../docs/development/setup.md#从本仓运行)保留同版调度内核源码 `vendor/scheduler-core/`。只构建普通脚本时无需内核。
+- **普通脚本**：让 Declarations 能解析 `@just-run/cli`，[CLI](../cli/README.md#在-node-中选源码入口) 能解析 `@just-run/contracts`。无需调度内核。
+- **下例的命令树**：还要从源码编译[默认运行时](standalone.ts)。让 CLI 能解析 `@just-run/execution`，并按[仓库布局](../../docs/development/setup.md#从本仓运行)保留同版 `vendor/scheduler-core/`。接收方运行编好的命令只需 Node。
 
 在能解析 `@just-run/build` 的工作目录中，将[笔记示例](../../examples/command-tree/jr.yaml)所在目录复制为 `notebook/`。把下面的代码保存为 `make.mjs`，选用新的输出目录 `bin/`：
 
@@ -48,6 +49,6 @@ console.log(result.target, result.path, result.files);
 ## 在 JR 中使用
 
 本目录的清单公开 `build`、`pack`、`publish` 三个命令，支持[作者请求](docs/artifacts.md#作者请求与内置实现)。
-执行作者请求或[资源生成动作](docs/resources.md)会加载 Build 声明的 Local 和 Execution，单独构建普通脚本、复制静态资源时不加载。执行请求还要让 DSL 能解析 `@just-run/execution/policy`。
+执行作者请求或[资源生成动作](docs/resources.md)会加载 Build 声明的 Local 和 Execution，单独构建普通脚本、复制静态资源时不加载。执行作者请求或构建[组合请求](docs/composition.md)时，还要让 DSL 能解析 `@just-run/execution/policy`。
 
-清单只公开一个动作 `build`。绑定为 `builder` 后，给 `$builder.build` 传与 `artifact` 相同的[构建参数](docs/artifacts.md#从源码构建或制包)，直接执行内置目标 `build`（默认）或 `pack`。
+清单只公开一个动作 `build`。绑定为 `builder` 后，给 `$builder.build` 传与 `artifact` 相同的[构建参数](docs/artifacts.md#从源码构建或制包)，直接执行内置目标 `build`（默认）或 `pack`。需要 `bundle` 时用 [Distribution](../distribution/README.md#仅限源码开发)。

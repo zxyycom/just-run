@@ -33,7 +33,7 @@
 
 1. 分别运行 `node node_modules/typescript/bin/tsc --showConfig -p <配置文件>`。
    确认两份配置的 `files` 都包含 `../contracts/model.ts` 和它引用的 `../contracts/values.ts`。
-2. 用上述两项测试在仓库外检查制品调用方（`--strict --noEmit --module NodeNext`）。无需另装 `@just-run/contracts` 或跳过声明检查。
+2. 分别运行上面的 Runtime 和 Settings 测试，在仓库外检查制品调用方（`--strict --noEmit --module NodeNext`）。无需另装 `@just-run/contracts` 或跳过声明检查。
 
 要把 Runtime 交给 JS/TS 应用，运行 `bun run pack:runtime <新输出目录>`。
 生成的 `just-run-runtime-<版本>.tgz` 含类型、示例和[调用说明](../../plugins/runtime/README.md)。

@@ -33,13 +33,29 @@ JS
 
 ## 保留调度要求
 
-请求含 `schedule` 时，`expandUnscheduled` 会拒绝请求。按用途选择：
+请求含 `schedule` 时，`expandUnscheduled` 会拒绝请求。按谁负责校验调度来选入口。
 
-- **只检查任务**：用 `/tasks` 的 `const root = requestRoot(doc)` 检查外层，再用 `inspectTasks(root, registry)` 取得任务数组。
-  可引用 `#/schedule/limits/cpu`，调度由接收方校验。转发时传完整的 `root`。
-- **同时校验调度**：用 `/request` 的 `expandRequest` 取得任务和[调度要求](docs/requests.md#调度)。
+### 转发前只检查任务
 
-导入 `/request` 时，DSL 就要能解析可选 peer 的 `@just-run/execution/policy`，即使请求没有 `schedule`。
+用 `/tasks` 的 `requestRoot` 检查请求外层，再把完整请求交给 `inspectTasks`。任务可以引用调度字段：
+
+```js
+import { requestRoot, inspectTasks } from "@just-run/dsl/tasks";
+
+const root = requestRoot({
+  run: { $sum: { a: 7, b: { $ref: "#/schedule/limits/cpu" } } },
+  schedule: { limits: { cpu: 1 } },
+});
+const [task] = inspectTasks(root, new Map());
+console.log(task.input.b); // 1
+```
+
+若先删掉 `schedule`，引用就找不到目标。转发时仍用 `root`，由接收方校验[调度要求](docs/requests.md#调度)。这条路径无需 Execution。
+
+### 展开任务并校验调度
+
+用 `/request` 的 `expandRequest` 取得任务和调度要求。导入这个入口时，DSL 就要能解析 `@just-run/execution/policy`，即使请求没有 `schedule`。
+
 准备同版 `execution` 及其依赖，在 `dsl` 按锁恢复时包含开发依赖，以建立指向 `execution` 的本地链接，再运行：
 
 ```sh

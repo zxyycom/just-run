@@ -1,6 +1,6 @@
 # 媒体插件的 Python 进程寿命
 
-媒体插件的 CLI 和清单动作默认每次启动独立的 Python 进程。零散调用、并行处理或需要隔离第三方库状态时，保留默认方式。已有程序只需按字符串参数调用，见[原生命令](../../actions/docs/binding.md#原生命令)。
+Audio、Image、Plot 和 Video Kit 的 CLI 和清单动作默认每次启动独立的 Python 进程。零散调用、并行处理或需要隔离第三方库状态时，保留默认方式。已有程序只需按字符串参数调用，见[原生命令](../../actions/docs/binding.md#原生命令)。
 
 在同一 Node 应用中连续调用同一个媒体动作时，可用 `pythonBinding` 复用串行进程。例如，批量取色时让 `image.measure` 只加载一次图像库。单个使用方可以[自行创建和关闭会话](../README.md#复用-python-进程)，多个使用方可按下例共享。
 
@@ -117,14 +117,15 @@ Python 级诊断按调用捕获。成功只返回原业务值，业务错误保�
 
 ## 维护单次入口
 
-Audio、Image、Plot 和 Video Kit 各自携带 `python.mjs`。使用方按各工具的说明准备依赖即可，无需同步。
+四个工具的源码各自携带 `python.mjs`。使用方按[所选工具](../../README.md#媒体工具)准备依赖即可。维护者只在 Native Process 的 [python.mjs](../python.mjs) 修改共用实现；脚本选择和业务参数由各工具维护。
 
-修改[单次入口源文件](../python.mjs)后，先确认四个工具目录中的同名副本没有要保留的改动，再从[已准备的仓库根目录](../../../docs/development/setup.md#从本仓运行)执行：
+在[已准备的仓库根目录](../../../docs/development/setup.md#从本仓运行)先核对四个工具目录中同名副本的差异。确认可以覆盖后执行：
 
 ```sh
 bun run sync:media-python
 node --test tests/integrations/media-settings.test.ts
 ```
 
-同步命令先检查全部路径，再更新并列出内容不同的副本。再次执行应不列出路径。源和副本须是普通文件，不能经过符号链接或有其他硬链接。
-一致性检查和[复用成本测量](../../../docs/testing/native-process-cost.md)发现差异时报错，不回写副本。
+同步命令先检查全部路径，再更新并列出内容不同的副本。源和副本须是普通文件，不能经过符号链接或有其他硬链接。写入中途失败时，先核对报错文件和已更新的副本，再重试。同步成功后再次执行应不列出路径。
+
+[一致性检查](../../../tests/integrations/media-settings.test.ts)和[复用成本测量](../../../docs/testing/native-process-cost.md)发现差异时报错，不回写副本。改动调用协议时，另按[媒体输入与进程寿命](../../../docs/testing/integrations.md#媒体输入与进程寿命)核对实际调用。

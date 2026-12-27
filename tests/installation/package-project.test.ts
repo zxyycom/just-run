@@ -46,10 +46,13 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
   await assert.rejects(loadActions(suite, { target: "lib.route", version: "lib@1.0.0" }), /pnpm.*--version/);
 });
 
-test("包绑定拒绝路径、无效包名和 JR 选版，也不能写入发行依赖", () => {
-  for (const spec of [{ package: "../stamp" }, { package: "@lab/.." }, { package: name, version: "1" }]) {
-    assert.throws(() => dependencyRef(spec, "plugins.lib", true), /plugins\.lib.*package/);
+test("包绑定在 package 字段校验包名，不接受 JR 选版或写入发行依赖", () => {
+  const longest = { package: "a".repeat(214) };
+  assert.deepEqual(dependencyRef(longest, "plugins.lib", true), longest);
+  for (const value of ["../stamp", "@lab/..", "stamp@1", "trailing.", "@lab/CON.txt", "a".repeat(215)]) {
+    assert.throws(() => dependencyRef({ package: value }, "plugins.lib", true), /plugins\.lib\.package/, value);
   }
+  assert.throws(() => dependencyRef({ package: name, version: "1" }, "plugins.lib", true), /plugins\.lib.*package/);
   assert.throws(() => dependencyRef({ package: name }, "plugins.lib", false), /发行依赖/);
 });
 

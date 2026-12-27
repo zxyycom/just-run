@@ -59,9 +59,11 @@ test("按包名独立校验声明、读取分层和自定义默认值；主入�
       return next(url, context);
     } });
     const { validateSettingsDeclaration } = await import("@just-run/settings/schema");
-    validateSettingsDeclaration(declaration);
-    for (const id of ["../escape", "@demo/CON.txt", "trailing.", "a".repeat(215)]) {
-      assert.throws(() => validateSettingsDeclaration({ ...declaration, id }), /settings.id/);
+    for (const id of ["@lab/stamp", "a".repeat(214)]) {
+      validateSettingsDeclaration({ ...declaration, id });
+    }
+    for (const id of ["../stamp", "stamp@1", "trailing.", "@lab/CON.txt", "a".repeat(215)]) {
+      assert.throws(() => validateSettingsDeclaration({ ...declaration, id }), /settings\\.id/, id);
     }
   `);
 

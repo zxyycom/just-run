@@ -27,10 +27,27 @@ JS
 
 检查只反映当时的状态。调用方仍须决定允许访问的范围；若其他进程能在检查后替换路径，这些检查不能保证后续读写仍在根内。
 
+## 检查包名
+
+包名和设置标识会用作路径。从包根导入 `checkPackageName`，传入字符串和出错时要显示的字段名：
+
+```js
+import { checkPackageName } from "@just-run/paths";
+
+checkPackageName("@lab/stamp", "settings.id");
+```
+
+上例通过。换成 `@lab/CON.txt` 会抛错，指出 `settings.id`。
+只接受单名或 `@作用域/包名`，总长不超过 214 个字符。各段不能以点结尾或使用设备名。这里不查依赖声明、安装位置或版本。
+
 ## 选用其他文件操作
 
 `@just-run/paths/location` 的 `address(parent, ref)` 按父文件或 HTTPS 地址解析引用，不限制在原目录内。
 
 读写文本用 `/text`，计算文件内容摘要用 `/fingerprint` 的 `fileSha256`。
 
-本机进程互斥访问状态文件可用 `/lock`。调用 `const lock = await lockStore(file)` 会创建缺失的父目录。取得锁后，在 `finally` 里 `await lock.unlock()`。
+从 `@just-run/paths/lock` 导入 `lockStore`。调用 `const lock = await lockStore(file)` 会创建缺失的父目录。取得锁后，在 `finally` 里 `await lock.unlock()`。
+
+`lock.path` 由父目录的真实路径和文件名组成。本机调用方对同一路径互斥，不锁整个目录，也不阻止绕过锁的读写。
+
+申请失败时，同一入口的 `isLockConflict(error)` 只识别锁端点已被占用的情况（`error.cause.code === "EADDRINUSE"`）。是否等待由调用方决定；其他错误不要当作争锁。

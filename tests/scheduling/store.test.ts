@@ -19,7 +19,7 @@ function v1(data: object) {
 }
 
 // 只接受打开阶段拒绝；不能把意外打开后关闭失败当成拒绝恢复。
-async function rejectOpen(path: string, reason: RegExp) {
+async function rejectOpen(path: string, reason: RegExp | ((error: unknown) => boolean)) {
   let opened: Awaited<ReturnType<typeof openStore>> | undefined;
   try {
     await assert.rejects(async () => { opened = await openStore(path); }, reason);
@@ -77,13 +77,13 @@ test("只复用宿主标记的定案回执；换位及同形可变项仍与完�
   assert.deepEqual(JSON.parse(complete(next)), v1({ batches: [{ items: [mutable, { outcome: done }] }] }));
 });
 
-test("旧 JSON、排队前冻结、单写者和借锁者自己更新文件", async () => {
+test("旧 JSON、排队前冻结和单写者", async () => {
   await using dir = await temporary();
   const path = join(dir.path, "package.json");
   const content = '{ "name": "pkg", "jrJournal": "metadata" }\n';
   const store = await openStore(path);
   try {
-    await rejectOpen(path, /独占/);
+    await rejectOpen(path, /独占状态文件/);
     const value = { v: 0 };
     const written = store.save(value);
     value.v++;
@@ -101,14 +101,37 @@ test("旧 JSON、排队前冻结、单写者和借锁者自己更新文件", asy
   } finally {
     await plain.close();
   }
+});
+
+test("借用路径锁只报告目标和监听原因，状态文件占用由存储解释", async () => {
+  await using dir = await temporary();
+  const path = join(dir.path, "package.json");
   const guard = await lockStore(path);
   try {
-    await rejectOpen(path, /独占/);
+    await assert.rejects(lockStore(path).then(lock => lock.unlock()), error => {
+      assert(error instanceof Error && error.message.includes(guard.path));
+      assert.doesNotMatch(error.message, /调度器|状态文件|pnpm/);
+      assert(error.cause instanceof Error && "code" in error.cause);
+      assert.equal(error.cause.code, "EADDRINUSE");
+      return true;
+    });
+    await rejectOpen(path, /独占状态文件/);
     await writeFile(path, "{}");
   } finally {
     await guard.unlock();
   }
-  assert.deepEqual(await json(path), {});
+  const reopened = await openStore(path);
+  try {
+    assert.deepEqual(reopened.saved, {});
+  } finally {
+    await reopened.close();
+  }
+  await rejectOpen(join(path, "state"), error => {
+    assert(error instanceof Error && error.message.includes("package.json"));
+    assert("code" in error && error.code !== "EADDRINUSE");
+    assert.doesNotMatch(error.message, /独占|占用|调度器/);
+    return true;
+  });
 });
 
 test("空路径打开后才出现的文件不得被首次检查点覆盖", async () => {

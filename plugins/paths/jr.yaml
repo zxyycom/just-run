@@ -1,2 +1,2 @@
 name: jr-paths
-description: 检查路径和文件边界，提供文件指纹与目录锁
+description: 检查路径、包名和文件边界，计算文件指纹，按路径提供本机互斥锁

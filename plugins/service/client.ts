@@ -139,13 +139,13 @@ export async function openClient(
       ? token === tokenFrom(auth?.adminTokenEnv) || (!local && token === tokenFrom(auth?.tokenEnv))
       : !auth || local !== undefined;
     if (!authorized) throw new Error("启动授权不匹配，请核对本机实例凭据或管理员 --token-env");
-    const { lockStore } = await import("@just-run/paths/lock");
+    const { isLockConflict, lockStore } = await import("@just-run/paths/lock");
     const until = performance.now() + 30_000;
     const lock = resolve(config) + ".start";
     for (;;) {
       options.signal?.throwIfAborted();
       const guard = await lockStore(lock).catch((error: unknown) => {
-        if (!object(error) || !object(error.cause) || error.cause.code !== "EADDRINUSE") throw error;
+        if (!isLockConflict(error)) throw error;
       });
       try {
         // 锁内重查，也允许其他首调者直接复用已经就绪的进程。

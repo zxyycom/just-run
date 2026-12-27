@@ -3,18 +3,40 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 import { object } from "../../plugins/contracts/model.ts";
-import { runPnpm, withPnpm } from "../../plugins/pnpm/pnpm.ts";
+
+// 从首次导入一直观察到真正校验随版清单，避免只检查静态依赖。
+const unrelated = ["sources", "dsl"].map(name => new URL("../../plugins/" + name + "/", import.meta.url).href);
+const loaded: string[] = [];
+const hooks = registerHooks({ load(url, context, next) {
+  if (unrelated.some(prefix => url.startsWith(prefix))) loaded.push(url);
+  return next(url, context);
+} });
+const { runPnpm, withPnpm } = await import("../../plugins/pnpm/pnpm.ts");
 
 // 复用父进程的离线环境，真正从另一个进程写同一份共享锁。
 if (process.argv[2] === "--add-member") {
   const root = process.env.TMPDIR;
   assert(root && process.env.JR_HOME === join(root, "home") && process.env.PNPM_CONFIG_OFFLINE === "true");
-  await withPnpm({ directory: join(root, "ws/apps/b"), operation: "add", target: join(root, "2.tgz") }, async () => {});
+  const workspace = await realpath(join(root, "ws"));
+  const input = { directory: join(workspace, "apps/b"), operation: "add", target: join(root, "2.tgz") } as const;
+  await assert.rejects(withPnpm(input, async () => {}), error => {
+    assert(error instanceof Error && error.message.includes(workspace));
+    assert.match(error.message, /无法独占 pnpm 工作区/);
+    let cause = error;
+    while (cause.cause instanceof Error) {
+      assert.doesNotMatch(cause.message, /调度器|状态文件/);
+      cause = cause.cause;
+    }
+    assert("code" in cause);
+    assert.equal(cause.code, "EADDRINUSE");
+    return true;
+  });
   process.exit(0);
 }
 
@@ -55,6 +77,31 @@ for (const n of [1, 2]) {
   await runPnpm(at(String(n)), ["pack", "--out", at(n + ".tgz")]);
 }
 assert(!existsSync(at("home.ran")), "pack 执行了脚本或钩子");
+
+await test("随版清单验名不加载 Sources 或 DSL，全部通过且安装成功才接入", async t => {
+  t.after(() => hooks.deregister());
+  await put("catalog/package.json", { dependencies: { stamp: "file:../1.tgz" } });
+  await put("resources/packages/bundled.json", ["first", "last"]);
+  await put("resources/packages/first/package.json", { name: "@lab/stamp", version: "1.0.0" });
+  const last = "resources/packages/last/package.json";
+  let applied = 0;
+  const install = () => withPnpm({ directory: at("catalog"), operation: "install" }, async () => {
+    applied++;
+    return version("catalog");
+  }, at("resources"));
+  for (const name of ["a".repeat(215), "../stamp", "stamp@1", "trailing.", "@lab/CON.txt", 42]) {
+    await put(last, { name, version: "1.0.0" });
+    await assert.rejects(install(), error => {
+      assert(error instanceof Error && error.message.includes(at(last) + " name"));
+      return true;
+    }, String(name));
+    assert.equal(applied, 0);
+  }
+  await put(last, { name: "a".repeat(214), version: "1.0.0" });
+  assert.equal(await install(), "1.0.0");
+  assert.equal(applied, 1);
+  assert.deepEqual(loaded, []);
+});
 
 await test("管理器、锁或工作区写入范围冲突时不改项目", async () => {
   for (const [name, file, data, error] of [
@@ -113,7 +160,8 @@ await test("全局 virtualStoreDir 不能让失败的安装在项目外留下模
 
 await test("无锁时普通 install 初装；冻结拒绝缺锁或声明变化，显式 update 才换包", async () => {
   const directory = at("fresh");
-  const frozen = () => withPnpm({ directory, operation: "install", frozenLockfile: true }, done);
+  let applied = 0;
+  const frozen = () => withPnpm({ directory, operation: "install", frozenLockfile: true }, async () => ++applied);
   await put("fresh/package.json", { dependencies: { stamp: "file:../1.tgz" } });
   await assert.rejects(frozen(), /pnpm-lock\.yaml/);
   assert(!existsSync(at("fresh/pnpm-lock.yaml")));
@@ -123,6 +171,7 @@ await test("无锁时普通 install 初装；冻结拒绝缺锁或声明变化�
   const lock = await read("fresh/pnpm-lock.yaml");
   await put("fresh/package.json", { dependencies: { stamp: "file:../2.tgz" } });
   await assert.rejects(frozen(), /OUTDATED_LOCKFILE/);
+  assert.equal(applied, 0);
   assert.equal(await read("fresh/pnpm-lock.yaml"), lock);
   assert.equal(await version("fresh"), "1.0.0");
   await withPnpm({ directory, operation: "update", target: "stamp" }, done);
@@ -217,8 +266,7 @@ await test("工作区只写目标成员：共享锁回滚，冻结不补装兄�
       encoding: "utf8", timeout: 15_000, windowsHide: true,
     });
     if (child.error) throw child.error;
-    assert.equal(child.status, 1, child.stderr);
-    assert.match(child.stderr, /无法独占 pnpm/);
+    assert.equal(child.status, 0, child.stderr);
     assert.equal(await read(sibling + "/package.json"), other);
     throw new Error("撤销失败");
   }), /撤销失败/);

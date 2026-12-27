@@ -33,7 +33,7 @@ flowchart LR
 | [Schema](../../plugins/schema/README.md) 校验和任务预检 | 包根用 Ajv 校验已有值；`/preflight` 另用 Contracts 的 `/slots` 识别嵌套调用、`/plugin` 报告缺包 |
 | DSL 展开清单 | 文档读写 |
 | DSL 解析请求 | 读文本的 `/document` 不加载 Contracts；展开无调度任务的 `/tasks` 使用槽位。完整请求入口 `/request` 还使用 Execution 的策略校验 |
-| Settings 的 `/schema` | 用 Schema 和路径规则校验声明 |
+| Settings 的 `/schema` | 用 Schema 校验声明，按 [Paths 的包名规则](../../plugins/paths/README.md#检查包名)检查 `settings.id` |
 | Settings 的 `/layers` | 声明校验、文档读写和路径解析；可用调用方传入的函数取默认值 |
 | Settings 默认入口 | 分层解析、取值请求和回调授权；实际取值或调用已授权回调时按需执行全局清单中的本地动作 |
 | 动作声明读取 | 文档读写、DSL、Schema；与 Runtime 代码装配共用 Contracts 的 `/bindings` 读取选项、检查槽位 |
@@ -44,7 +44,9 @@ flowchart LR
 | 调度器、受调度的执行 | 调度器使用调度内核；调度执行组合调度器与执行 |
 | 触发规则、托管执行 | 规则使用事件与时间；托管使用调度执行、规则、状态存储与恢复 |
 | 服务端、客户端 | 各自使用通信契约，服务端另用托管执行 |
+| [Sources](../../plugins/sources/README.md) 的 `/package-name` | 非空文本和 Paths 的包名规则，不加载 DSL、选源或缓存 |
 | 来源解析、依赖锁 | 来源解析使用文档读写和路径；依赖锁使用文档读写 |
+| [pnpm 包管理](../../plugins/pnpm/README.md) | 用 Paths 检查随版包名、读写文件和取得工作区锁，另用 semver 和 yaml，不依赖 Sources |
 | Manager 按需求搜索 | 来源解析、清单展开、公开入口查询和 [Capabilities 能力匹配](../../plugins/capabilities/README.md) |
 | 安装与更新 | 来源解析、版本选择、依赖锁、包管理 |
 | 独立入口构建、制包 | 各自使用依赖分析、编译、资源处理；制包另用包管理 |

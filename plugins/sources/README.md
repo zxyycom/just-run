@@ -34,6 +34,9 @@ JS
 
 可选包缺席时，`selectDependency` 报错；允许缺席时用相同参数调用 `/resolve` 的 `findDependencySource`，得到 `undefined`。断链时两者都报错。
 
+从 `@just-run/sources/package-name` 导入 `packageName`，只检查非空文本和[包名规则](../paths/README.md#检查包名)。
+`packageName("@lab/stamp", "plugins.lib.package")` 返回原名，换成 `"stamp@1"` 会报错并指出该字段。
+
 ## 只浏览入口或查一个详情
 
 仍在 `plugins/sources/` 运行。先用 `browseSource(file)` 按别名列出直接依赖，再单独为 `video` 的 `check` 动作核对文件：

@@ -2,7 +2,7 @@ import { hash, randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { link, lstat, mkdir, open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { lockStore } from "@just-run/paths/lock";
+import { isLockConflict, lockStore } from "@just-run/paths/lock";
 import { object } from "@just-run/contracts/values";
 import { admissionVersion, changes, complete, prepareSnapshot, replay, type Snapshot } from "./snapshot.ts";
 
@@ -183,7 +183,10 @@ async function append(head: Journal, next: Snapshot) {
 
 export async function openStore(file: string, { checkpointEvery = 128 } = {}) {
   if (!Number.isSafeInteger(checkpointEvery) || checkpointEvery < 1) throw new Error("checkpointEvery 需要正整数");
-  const { path, unlock } = await lockStore(file);
+  const { path, unlock } = await lockStore(file).catch((cause: unknown) => {
+    if (!isLockConflict(cause)) throw cause;
+    throw new Error(file + "：无法独占状态文件，请检查是否已有调度器", { cause });
+  });
   const directory = path + ".journal";
   let saved: unknown;
   let stamp: BigIntStats | undefined;

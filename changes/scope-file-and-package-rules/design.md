@@ -44,3 +44,14 @@
 ## Open Questions
 
 第 2 项落地后，哪个现有入口能同时满足名称语义和独立恢复？若候选会扩大 Paths 依赖或让 Settings 反向加载选源，在实施前用对照结果修订落点，不先定新包。
+
+## 验收记录
+
+Linux x86_64、Node 24.18.0 / 26.8.2、Bun 1.4.4、pnpm 11.9.0。按[入口依赖图](../../docs/architecture/dependencies.md)核对源码和生产依赖。
+
+- 在仓库外使用独立存储和本机缓存的回环元数据，按锁离线恢复四组依赖，无断链。Paths 仍只依赖 Node；pnpm 不装 Sources。
+  单独验名只加载三个轻量模块。Sources 原导出和字段位置保留；README 入口与文件、路径边界、HTTPS、指纹及分块复制对照通过。
+- `node --test` 覆盖包绑定、来源、可选项、Settings 和存储等，含输入、普通构建及 Settings 制品的 46 项复验通过。214 与 215 字符、设备名、尾点、越界名称及换源符合预期。
+- `node tests/installation/pnpm.integration.ts` 8 项通过，跨成员争锁保留 EADDRINUSE，原因链没有调度建议；失败不接入，回滚还原锁与模块，兄弟项目未改动。
+  `node --test tests/installation/bundled-packages.integration.ts` 通过。注入 EACCES 不误报竞争。
+- `node tests/service/service.integration.ts` 临时服务并发首启取得相同实例，服务端仍能识别状态占用；`bun run gate` 12 项全过。未验证 Windows 或现场部署。

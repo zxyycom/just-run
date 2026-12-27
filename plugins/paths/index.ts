@@ -11,6 +11,13 @@ export function isDeviceName(name: string) {
   return /^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³]) *(?:\.|$)/i.test(name);
 }
 
+export function checkPackageName(name: string, at: string) {
+  if (name.length > 214 || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(name)
+    || name.split("/").some(part => part.endsWith(".") || isDeviceName(part))) {
+    throw new Error(at + "：需要包名或 @作用域/包名，不能包含路径或版本");
+  }
+}
+
 // 根目录本身返回空串；跨盘或越界返回 undefined。
 export function relativeWithin(root: string, file: string) {
   const path = relative(root, file);

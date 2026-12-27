@@ -5,12 +5,11 @@ import { copyFile, lstat, mkdir, mkdtempDisposable, readFile, rmdir, stat, unlin
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { absent, checkDirectory, regularFile } from "@just-run/paths";
+import { absent, checkDirectory, checkPackageName, regularFile } from "@just-run/paths";
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
 import { readText, replace } from "@just-run/paths/text";
-import { object } from "@just-run/contracts/values";
-import { packageName } from "@just-run/sources/package-name";
+import { object, text } from "@just-run/contracts/values";
 import type { packageLocation } from "./state.ts";
 
 type Bundle = { name: string; version: string; directory: string };
@@ -36,10 +35,10 @@ export function bundledDigest(path: string) {
 async function catalog(root: string): Promise<Bundle[]> {
   const file = join(root, catalogPath);
   const base = dirname(file);
-  const text = await readText(file);
-  if (text === undefined) return [];
+  const contents = await readText(file);
+  if (contents === undefined) return [];
   let entries: unknown;
-  try { entries = JSON.parse(text); } catch { throw new Error(file + "：需要包目录数组"); }
+  try { entries = JSON.parse(contents); } catch { throw new Error(file + "：需要包目录数组"); }
   if (!Array.isArray(entries) || entries.some(entry => typeof entry !== "string" || !/^[\w.-]+$/.test(entry)
     || entry === "." || entry === "..")) throw new Error(file + "：需要不含路径的包目录数组");
   const result: Bundle[] = [];
@@ -49,7 +48,9 @@ async function catalog(root: string): Promise<Bundle[]> {
     const manifest = join(directory, "package.json");
     let data: unknown;
     try { data = JSON.parse(await readFile(manifest, "utf8")); } catch { throw new Error(manifest + "：需要有效的包清单"); }
-    const name = packageName(object(data) ? data.name : undefined, manifest + " name");
+    const field = manifest + " name";
+    const name = text(object(data) ? data.name : undefined, field);
+    checkPackageName(name, field);
     const version = object(data) && typeof data.version === "string" ? valid(data.version) : null;
     if (!object(data) || !version || version !== data.version || result.some(item => item.name === name)) {
       throw new Error(manifest + "：需要唯一包名和精确版本");

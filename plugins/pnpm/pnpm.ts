@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { object } from "@just-run/contracts/values";
 import { prepareBundled } from "./bundled.ts";
 import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
-import { lockStore } from "@just-run/paths/lock";
+import { isLockConflict, lockStore } from "@just-run/paths/lock";
 
 export { pnpmVersion };
 export { bundledDigest, readPackedManifest } from "./bundled.ts";
@@ -93,7 +93,8 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>, res
   }
   const location = await packageLocation(input.directory);
   // 只借用根清单的进程互斥端点，不经 store 写入。根清单尚不存在时也使用同一把锁。
-  const guard = await lockStore(join(location.root, "package.json")).catch(cause => {
+  const guard = await lockStore(join(location.root, "package.json")).catch((cause: unknown) => {
+    if (!isLockConflict(cause)) throw cause;
     throw new Error(location.root + "：无法独占 pnpm 工作区，请检查并行操作后重试", { cause });
   });
   try {

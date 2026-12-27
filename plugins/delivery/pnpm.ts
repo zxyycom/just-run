@@ -7,7 +7,7 @@ import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
 import { parse, stringify } from "yaml";
 import { readDocument } from "@just-run/dsl/document";
 import { exactVersion } from "@just-run/sources/release";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
 import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "@just-run/pnpm";

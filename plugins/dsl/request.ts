@@ -1,4 +1,5 @@
-import { object, type Schedule, type Task } from "@just-run/contracts";
+import type { Schedule, Task } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { readRelations, validateRelations, readSchedule } from "@just-run/execution/policy";
 import { expandTasks, type Slots } from "./task-expansion.ts";
 import { requestRoot } from "./tasks.ts";

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { text } from "@just-run/contracts";
+import { text } from "@just-run/contracts/values";
 import { globalManifest } from "@just-run/sources/cache";
 import { readGlobal } from "@just-run/declarations/manifest";
 import { requireManifest } from "@just-run/sources/dependencies";

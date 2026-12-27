@@ -2,7 +2,7 @@ import {
   bindingChoices, executeArtifact, parseArtifact as parseBuild, type ArtifactRequest as BuildRequest,
 } from "@just-run/build/artifact";
 import { optionalDirectory } from "@just-run/build/inputs";
-import { plainObject, text } from "@just-run/contracts";
+import { plainObject, text } from "@just-run/contracts/values";
 import type { BundleOptions } from "@just-run/delivery";
 
 type BundleRequest = BundleOptions & { target: "bundle"; out: string };

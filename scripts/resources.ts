@@ -10,7 +10,7 @@ import { withVersion } from "@just-run/build/version";
 import { build, type ResourceMap } from "@just-run/build";
 import { readDocument } from "@just-run/dsl/document";
 import { readAll } from "@just-run/declarations/manifest";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { settingsEntry, settingsPackage } from "./pack-settings.ts";
 import { actionManifest, actionModule, toolActions } from "./tool-actions.ts";
 

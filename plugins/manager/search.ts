@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import { capabilityMatcher } from "@just-run/capabilities";
-import { child, plainObject, type Json } from "@just-run/contracts";
+import { child, plainObject, type Json } from "@just-run/contracts/values";
 import { entrySummaries } from "@just-run/declarations/discovery";
 import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";

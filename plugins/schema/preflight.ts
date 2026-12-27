@@ -1,5 +1,6 @@
-import { child, pointerParts, type Binding, type Contract, type Json, type Task, type UnverifiedCallback } from "@just-run/contracts";
-import { OptionalPackageMissing } from "@just-run/contracts/bindings";
+import type { Binding, Contract, Task, UnverifiedCallback } from "@just-run/contracts";
+import { child, pointerParts, type Json } from "@just-run/contracts/values";
+import { OptionalPackageMissing } from "@just-run/contracts/plugin";
 import { nested, type Expression } from "@just-run/contracts/slots";
 import { checksExpression, validate, validator } from "./schema.ts";
 

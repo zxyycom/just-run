@@ -1,4 +1,4 @@
-import { object, type Json } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 
 // 库目录和 pnpm 归档都可能同时声明同名的运行依赖和 peer。只替换交付副本的表。
 export function removeInlinedDependencies(pkg: Record<string, unknown>, isInline: (id: string) => boolean) {

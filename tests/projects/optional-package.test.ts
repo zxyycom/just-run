@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { OptionalPackageMissing } from "@just-run/contracts/bindings";
+import { preflight, preflightWithWarnings } from "../../plugins/schema/preflight.ts";
 import { listSettings, findSettings } from "../../plugins/manager/settings-discovery.ts";
 import { executeBatch } from "../../plugins/execution/index.ts";
 import { queryEntries } from "../../plugins/manager/discovery.ts";
@@ -338,6 +340,12 @@ test("缺席回调仍核对已知输入，检查回调权限也报告缺包", as
   ]);
   const input = { callback: { "$extra.refresh": {} }, known: "ok" };
   const request = expandRequest({ run: { "$core": input } }, registry);
+  const [task] = request.tasks;
+  assert.deepEqual(preflightWithWarnings([task, { ...task, id: "again" }], registry), [
+    { action: "extra.refresh", alias: "extra", package: "@fixture/extra" },
+  ]);
+  assert.throws(() => preflight([{ id: "direct", action: "extra.refresh", input: {}, sources: {} }], registry),
+    OptionalPackageMissing);
   await assert.rejects(executeBatch({ registry, request }), missingRefresh);
   const bad = expandRequest({ run: { "$core": { ...input, known: 1 } } }, registry);
   await assert.rejects(executeBatch({ registry, request: bad }, true), /known.*schema|schema.*known/);

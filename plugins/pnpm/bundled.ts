@@ -9,7 +9,7 @@ import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
 import { readText, replace } from "@just-run/paths/text";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import type { packageLocation } from "./state.ts";
 

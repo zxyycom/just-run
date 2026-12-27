@@ -5,7 +5,7 @@ import { absent } from "@just-run/paths";
 import { satisfies } from "semver";
 import { parse, parseAllDocuments } from "yaml";
 import { readText, replace } from "@just-run/paths/text";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 
 export const pnpmVersion = "11.9.0";
 

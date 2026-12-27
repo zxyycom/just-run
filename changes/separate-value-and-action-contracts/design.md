@@ -54,3 +54,18 @@ Actions 仍声明 DSL、Schema，执行另需可选 peer。Capabilities 源码�
 ## Open Questions
 
 无。
+
+## 验收记录
+
+Linux x64、Node 24.18.0 / 26.8.2、Bun 1.4.4、pnpm 11.9.0、TypeScript 7.0.2。按[入口独立性](../../docs/records/decisions/261226-verify-independence-per-entry.md)分别验证：
+
+- **源码**：安装前引导与错误清单夹具通过。仓库外按生产依赖核实 39 条 JR 链接。另在独占目录按锁执行
+  `pnpm install --offline --frozen-lockfile --prod --ignore-workspace --ignore-scripts`，从本地缓存副本和回环元数据恢复，再链接到独立项目。
+  仅指定 offline 仍会查询供应链元数据；未把外部注册表可用性作为通过条件。
+- **加载与调用**：新进程阻断 model 时值、JSON、槽位、匹配、展开、设置声明、绑定及基础校验成功，导入模型失败。阻断槽位不妨碍已有选项的绑定，预检命中拦截。
+  四项检查在改前副本均能暴露问题。相关 12 个文件 `node --test` 68 项全过，包含指针与摘要、分组匹配、延迟编译、缺包诊断、回调及托管接续。
+- **类型与用法**：`tsc --strict --noEmit --module NodeNext --skipLibCheck false` 与 Node 复验 31 个用法和反例。新旧导出、组合符号和异常构造器身份一致。
+  Runtime 与 Settings 共 28 份声明、110 处引用均能包内解析，移走 values 声明后两者均报 TS2307。
+- **交付**：`node tests/service/embed-runtime.integration.ts`、`node --test tests/integrations/settings-package.test.ts` 通过。
+  `bun run build` 到新目录后执行 `node tests/distribution/tool-actions.integration.ts`，只携 CLI 和 Capabilities 也能调用只读 match。
+- **门禁**：`bun run gate` 12 项全过。在临时 Git 项目仅改 Schema 时 9 个领域都被选中。未发布或覆盖安装，未验证其他平台。

@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { executeArtifact, parseArtifact } from "./artifact.ts";
 import { build, publish } from "./index.ts";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { readActions, readAll } from "@just-run/declarations/manifest";
 import { readDocument } from "@just-run/dsl/document";
 

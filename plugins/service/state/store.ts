@@ -3,7 +3,7 @@ import type { BigIntStats } from "node:fs";
 import { link, lstat, mkdir, open, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { lockStore } from "@just-run/paths/lock";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { admissionVersion, changes, complete, prepareSnapshot, replay, type Snapshot } from "./snapshot.ts";
 
 export { prepareSnapshot };

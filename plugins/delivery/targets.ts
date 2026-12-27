@@ -1,6 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { satisfies } from "semver";
-import { isStringArray, object } from "@just-run/contracts";
+import { isStringArray, object } from "@just-run/contracts/values";
 import { parseRequest } from "@just-run/dsl/document";
 
 const platform = process.platform + "-" + process.arch;

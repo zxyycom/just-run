@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import { TriggerDriver, Triggers, type TriggerClock, type TriggerKey, type TriggerObservation,
   type TriggerRecord, type TriggerSnapshot } from "@just-run/execution/triggers";
 import type { Versions } from "../state/catalog.ts";
-import { isStringArray, object, type Json, type Quotas } from "@just-run/contracts";
+import type { Quotas } from "@just-run/contracts";
+import { isStringArray, object, type Json } from "@just-run/contracts/values";
 import { conditions, isStoredRule, type Rule } from "./trigger-rules.ts";
 import { eventIndex } from "@just-run/events";
 import { nextTime } from "@just-run/time";

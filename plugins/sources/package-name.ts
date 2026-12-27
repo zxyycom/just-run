@@ -1,5 +1,5 @@
 import { isDeviceName } from "@just-run/paths";
-import { text } from "@just-run/contracts";
+import { text } from "@just-run/contracts/values";
 
 export function packageName(raw: unknown, at: string): string {
   const value = text(raw, at);

@@ -1,5 +1,5 @@
 import { createHash, hash, type Hash } from "node:crypto";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 
 type Prefix = { plans: readonly unknown[]; end: number; digest: Hash };
 export type Snapshot = {

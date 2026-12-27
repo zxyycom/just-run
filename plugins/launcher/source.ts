@@ -5,7 +5,7 @@ import { launcher } from "@just-run/cli/invocation";
 import { failed } from "@just-run/cli/terminal";
 import { findManifest } from "@just-run/sources/dependencies";
 import { readCommands } from "@just-run/declarations/manifest";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { commandTree } from "@just-run/declarations/discovery";
 import { runStructuredCommand } from "@just-run/local/command";
 import { writeTerminal } from "@just-run/cli/output";

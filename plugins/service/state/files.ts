@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { readDocument } from "@just-run/dsl/document";
 import type { ActionSource } from "@just-run/declarations/manifest";
-import { isStringArray, object } from "@just-run/contracts";
+import { isStringArray, object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import { resolvePackage } from "@just-run/sources/packages";
 

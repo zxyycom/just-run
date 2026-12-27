@@ -1,4 +1,4 @@
-import { object, type Json } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 import type { Selection } from "./expansion.ts";
 import { manifestExpansion } from "./manifest.ts";
 

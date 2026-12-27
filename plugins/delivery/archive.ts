@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, readFile, readdir, readlink, realpath, symlink, wr
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { isDeviceName } from "@just-run/paths";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { deliveryTarget, portableFile, readTarget, type Target } from "./targets.ts";
 
 export type Identity = { kind: "jr" | "app"; name: string; version: string };

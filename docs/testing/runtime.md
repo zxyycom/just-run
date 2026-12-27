@@ -29,6 +29,12 @@
   核对类型、三种环境、合成应用、取消、关闭和丢回执后续查。比较首调与重复调用见[性能读数](../development/performance.md#入口与重复调用)。
 - **Settings**：[`node --test tests/integrations/settings-package.test.ts`](../../tests/integrations/settings-package.test.ts) 核对随版包的取值、类型与独立命令构建。
 
+改动 Contracts 的类型或转导时，核对 [Runtime](../../plugins/runtime/tsconfig.build.json) 和 [Settings](../../plugins/settings/tsconfig.build.json) 的 `noResolve` 构建输入：
+
+1. 分别运行 `node node_modules/typescript/bin/tsc --showConfig -p <配置文件>`。
+   确认 `files` 包含 `contracts/model.ts` 和它引用的 `contracts/values.ts`。
+2. 在仓库外用 `--strict --noEmit --module NodeNext` 检查两份库的调用方，不跳过声明检查。内联引用应在包内解析，无需另装 `@just-run/contracts`。
+
 要把 Runtime 交给 JS/TS 应用，运行 `bun run pack:runtime <新输出目录>`。
 生成的 `just-run-runtime-<版本>.tgz` 含类型、示例和[调用说明](../../plugins/runtime/README.md)。
 

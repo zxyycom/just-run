@@ -15,7 +15,7 @@ import {
   entryReader, hasOwnCommands, readActions, readCommands, readGlobal, readOverview,
   type ActionSource, type CommandSource,
 } from "@just-run/declarations/manifest";
-import { isStringArray, object, text, type Json } from "@just-run/contracts";
+import { isStringArray, object, text, type Json } from "@just-run/contracts/values";
 import { entryFields, expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { browseSource, findDependencySource, selectDependency, verifyDependencyEntry, type ResolvedDependency } from "@just-run/sources/resolve";

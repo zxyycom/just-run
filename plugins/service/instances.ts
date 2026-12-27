@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { isDeepStrictEqual } from "node:util";
 import { endpoint, launchService, openClient } from "./client.ts";
 import { readDocument } from "@just-run/dsl/document";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 
 // 显式 --config 指向同一共享实例时也不能让调用方替换部署程序。
 export async function instanceName(config: string) {

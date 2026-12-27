@@ -3,7 +3,7 @@ import { addAbortListener } from "node:events";
 import dataEvents from "./data-events.cts";
 import { schema, validate, validator } from "@just-run/schema";
 import { asJson } from "@just-run/contracts/json";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import type { Action, Context, Json } from "./local.ts";
 
 export type DataOperation = "describe" | "read" | "create" | "write" | "update" | "acquire" | "release" | "dispose";

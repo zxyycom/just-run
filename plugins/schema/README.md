@@ -6,6 +6,8 @@
 
 ## 校验已有的值
 
+从包根导入校验函数，TypeScript 也可从这里导入 `Contract` 类型。`validate` 直接检查传入的值，不把 `$read` 等字段解释为调用。
+
 ```sh
 node --input-type=module <<'JS'
 import { checkSchemas, validate } from "@just-run/schema";

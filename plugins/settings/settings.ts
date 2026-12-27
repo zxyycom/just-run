@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, parse, relative, resolve as absolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isMap, isNode, isScalar, parseDocument } from "yaml";
-import { object, type Json } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 import { isDeviceName } from "@just-run/paths";
 import parseYaml from "@just-run/dsl/yaml";
 import { compileSettings, layerSource, sharedDeclaration, scopes, type Layer, type Scope, type Values } from "./contract.ts";

@@ -1,5 +1,5 @@
 import { asJson } from "@just-run/contracts/json";
-import { text } from "@just-run/contracts";
+import { text } from "@just-run/contracts/values";
 
 // 保留原字段供发行清单和锁使用；旧单数即使本身是数组，也只是一个输入。
 export function exampleFields(spec: { example?: unknown; examples?: unknown }, at: string) {

@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
-import { isStringArray, object, text, type Context, type Json } from "@just-run/contracts";
+import type { Context } from "@just-run/contracts";
+import { isStringArray, object, text, type Json } from "@just-run/contracts/values";
 
 type DirectoryInput = { directory?: unknown; project?: unknown };
 

@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import { bindingOptions } from "@just-run/actions/read";
 import { checkSchemas } from "@just-run/schema";
-import { object, type Quotas } from "@just-run/contracts";
+import type { Quotas } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import declarations from "@just-run/declarations/generate";
 
 export function declarationOptions(base: string, spec: Record<string, unknown>, at: string) {

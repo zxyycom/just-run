@@ -11,7 +11,7 @@ import { queueVersion } from "./host/queue.ts";
 import { idleGuard, openHost, readHostConfig } from "./host/host.ts";
 import { idleTimeout } from "./instances.ts";
 import type { TriggerClock } from "@just-run/execution/triggers";
-import { object, type Json } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
 
 function fail(statusCode: number, message: string): never {

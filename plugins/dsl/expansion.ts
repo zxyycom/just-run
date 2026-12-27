@@ -1,4 +1,4 @@
-import { child, object, jsonPointer, type Json } from "@just-run/contracts";
+import { child, object, jsonPointer, type Json } from "@just-run/contracts/values";
 
 export type Fields = { has(key: string): boolean };
 type Read = (fields: Fields) => Part;

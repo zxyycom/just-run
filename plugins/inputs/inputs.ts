@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { inputPaths, nested } from "@just-run/contracts/slots";
 import { fingerprint } from "@just-run/paths/fingerprint";
 import { claimStdin, withStdinFile, type Stdin } from "./source.ts";
-import { child, object, type Json } from "@just-run/contracts";
+import { child, object, type Json } from "@just-run/contracts/values";
 import { maxDocumentBytes } from "@just-run/dsl/document";
 import { expandUnscheduled } from "@just-run/dsl/tasks";
 

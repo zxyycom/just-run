@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve, win32 } from "node:path";
 import { document, release as readRelease, releaseMetadata, selectedManifest, type Pin } from "./release.ts";
 import { address } from "@just-run/paths/location";
 import { registryName, type ReleaseRef } from "./references.ts";
-import { object, text } from "@just-run/contracts";
+import { object, text } from "@just-run/contracts/values";
 
 export function home() {
   return resolve(process.env.JR_HOME || join(homedir(), ".jr"));

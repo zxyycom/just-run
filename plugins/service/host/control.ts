@@ -1,4 +1,4 @@
-import { plainObject } from "@just-run/contracts";
+import { plainObject } from "@just-run/contracts/values";
 import { validId } from "@just-run/remote/protocol";
 
 export { executionControl, validId } from "@just-run/remote/protocol";

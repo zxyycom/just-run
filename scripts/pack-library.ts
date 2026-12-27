@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { readDocument } from "@just-run/dsl/document";
 import { artifact } from "@just-run/build/artifact";
 

@@ -52,7 +52,13 @@ test("按包名独立校验声明、读取分层和自定义默认值；主入�
     if (name !== "yaml" && name !== "@just-run/dsl") await install(name);
   }
   await consume(`
-    import { validateSettingsDeclaration } from "@just-run/settings/schema";
+    import { registerHooks } from "node:module";
+    const blocked = [import.meta.resolve("@just-run/contracts"), import.meta.resolve("@just-run/contracts/slots")];
+    registerHooks({ load(url, context, next) {
+      assert(!blocked.includes(url), "校验声明不应加载 " + url);
+      return next(url, context);
+    } });
+    const { validateSettingsDeclaration } = await import("@just-run/settings/schema");
     validateSettingsDeclaration(declaration);
     for (const id of ["../escape", "@demo/CON.txt", "trailing.", "a".repeat(215)]) {
       assert.throws(() => validateSettingsDeclaration({ ...declaration, id }), /settings.id/);

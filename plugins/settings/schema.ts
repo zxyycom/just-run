@@ -1,4 +1,4 @@
-import { child, jsonPointer, isStringArray, object, pointerParts, type Json } from "@just-run/contracts";
+import { child, jsonPointer, isStringArray, object, pointerParts, type Json } from "@just-run/contracts/values";
 import { validator } from "@just-run/schema";
 
 type Fields = Record<string, Json>;

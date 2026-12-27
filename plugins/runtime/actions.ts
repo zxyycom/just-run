@@ -1,5 +1,5 @@
 import { openExecution } from "@just-run/local/open";
-import { plainObject } from "@just-run/contracts";
+import { plainObject } from "@just-run/contracts/values";
 import { localRuntime } from "@just-run/execution/local";
 import type { LocalRuntime } from "./runtime.ts";
 import type { Service } from "./service.ts";

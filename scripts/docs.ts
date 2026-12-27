@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
-import { object, type Context, type Json } from "@just-run/contracts";
+import type { Context } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 import type { ReviewResult } from "../plugins/extensions/document-review/review.ts";
 import type { Documentation } from "@just-run/declarations/documentation";
 

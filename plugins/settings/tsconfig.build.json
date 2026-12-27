@@ -4,7 +4,7 @@
   "files": [
     "index.ts", "layers.ts", "declaration.ts", "settings.ts", "contract.ts", "schema.ts",
     "providers.ts", "callbacks.ts", "requests.ts",
-    "../contracts/model.ts"
+    "../contracts/model.ts", "../contracts/values.ts"
   ],
   "include": []
 }

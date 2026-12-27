@@ -7,7 +7,7 @@ import { checkAliasVersion, consumerManifest } from "./target.ts";
 import { invocation } from "@just-run/cli/invocation";
 import { readDescription } from "@just-run/declarations/artifact";
 import { inspectManifest } from "@just-run/declarations/manifest";
-import { text, isStringArray, plainObject } from "@just-run/contracts";
+import { text, isStringArray, plainObject } from "@just-run/contracts/values";
 import { command, terminal } from "@just-run/cli/terminal";
 import { parseRequest, readDocument } from "@just-run/dsl/document";
 

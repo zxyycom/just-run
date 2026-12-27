@@ -9,7 +9,7 @@ import { developmentPlugins, root as projectRoot } from "./dev-plugins.ts";
 
 // 按测试实际覆盖的行为选领域，单纯经由同一入口导入不表示要跑所有领域。
 const runtimeInputs = [
-  "plugins/{contracts,execution}/**", "plugins/{actions,local}/**",
+  "plugins/{contracts,execution,schema}/**", "plugins/{actions,local}/**",
   "plugins/{dsl,paths}/**",
 ];
 const projectInputs = [

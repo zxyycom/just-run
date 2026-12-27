@@ -9,7 +9,8 @@ import { validator } from "@just-run/schema";
 import { parseJson, parseRequest } from "@just-run/dsl/document";
 import { requestRoot } from "@just-run/dsl/tasks";
 import { executionControl, queueVersion, validId } from "./protocol.ts";
-import { object, type CallStatus, type Json } from "@just-run/contracts";
+import type { CallStatus } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 
 export function endpoint(address: string, listen = false): URL {
   const invalid = () => new Error("请指定回环地址和端口，远程连接必须使用 HTTPS");

@@ -1,7 +1,7 @@
 import { addAbortListener } from "node:events";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import parseYaml from "@just-run/dsl/yaml";
 import { read } from "./files.ts";
 

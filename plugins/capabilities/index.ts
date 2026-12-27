@@ -1,4 +1,4 @@
-import { child, plainObject } from "@just-run/contracts";
+import { child, plainObject } from "@just-run/contracts/values";
 
 type Scalar = string | number | boolean | null;
 type Rule = Scalar | { max: number };

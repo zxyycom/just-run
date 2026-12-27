@@ -63,9 +63,10 @@ test("仓库外按包查笔记动作；补上执行器和原函数即可调用�
     assert.equal(count.schema.properties.text.minLength, 1);
     assert.deepEqual(count.spec.examples[1], { text: "  Notes  " });
     assert.equal(findAction(declarations, "missing"), undefined);
-    const api = { default() {}, count() {}, key() {} };
+    const api = { default() {}, count() {}, key() {}, resume() {}, cancel() {} };
     const bind = member => bindModule(api, { path: "./example.mjs", member }, "test", { version: "local" });
-    assert.equal(bind().plugin.key, api.key);
+    const { plugin } = bind();
+    for (const name of ["default", "key", "resume", "cancel"]) assert.equal(plugin[name], api[name]);
     assert.deepEqual(bind("count").plugin, { default: api.count });
     await assert.rejects(async () => (await import("@just-run/actions")).callAction(file, "count", { text: "ok" }),
       /@just-run\\/execution/);

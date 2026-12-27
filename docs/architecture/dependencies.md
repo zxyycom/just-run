@@ -23,18 +23,21 @@ flowchart LR
 
 ## 直接依赖基线
 
-每个入口默认只引入表内列出的能力。通用值和槽位契约不逐行列出，源码包的[依赖和链接](../development/setup.md#单独消费源码入口)另查。提出新依赖时，先用移除前后的对照说明哪个入口的什么结果会改变。
+每个入口默认只引入表内列出的能力。这里看运行时加载，源码包的[依赖和链接](../development/setup.md#单独消费源码入口)另查。提出新依赖时，先用移除前后的对照说明哪个入口的什么结果会改变。
+
+[Contracts](../../plugins/contracts/README.md) 的 `/values` 处理值和指针，表中不逐项列出。`/json`（复制与摘要）、`/slots`（识别嵌套调用）和 `/plugin`（检查模块导出）都复用它，不加载定义 `compose` 的动作模型。
 
 | 使用入口 | 使用哪些能力 |
 | --- | --- |
-| 基础 CLI、Schema、文档读写、路径、原生进程、事件、时间、统计、能力匹配 | 各自独立，不预设相互依赖 |
+| 基础 CLI、文档读写、路径、原生进程、事件、时间、统计、能力匹配 | 各自独立，不预设相互依赖 |
+| [Schema](../../plugins/schema/README.md) 校验和任务预检 | 包根用 Ajv 校验已有值；`/preflight` 另用 Contracts 的 `/slots` 识别嵌套调用、`/plugin` 报告缺包 |
 | DSL 展开清单 | 文档读写 |
-| DSL 解析请求 | 文本用 `/document`，展开无调度的任务用 `/tasks`。完整请求入口 `/request` 还使用 Execution 的策略校验 |
+| DSL 解析请求 | 读文本的 `/document` 不加载 Contracts；展开无调度任务的 `/tasks` 使用槽位。完整请求入口 `/request` 还使用 Execution 的策略校验 |
 | Settings 的 `/schema` | 用 Schema 和路径规则校验声明 |
 | Settings 的 `/layers` | 声明校验、文档读写和路径解析；可用调用方传入的函数取默认值 |
 | Settings 默认入口 | 分层解析、取值请求和回调授权；实际取值或调用已授权回调时按需执行全局清单中的本地动作 |
-| 动作声明读取 | 文档读写、DSL、Schema |
-| 绑定已导入的模块 | [`bindModule`](../../plugins/actions/bind.ts) 用 Contracts 核对模块导出，绑定选项由调用方提供 |
+| 动作声明读取 | 文档读写、DSL、Schema；与 Runtime 代码装配共用 Contracts 的 `/bindings` 读取选项、检查槽位 |
+| 绑定已导入的模块 | [Actions 的 `/bind`](../../plugins/actions/README.md#接到其他组合入口) 用 Contracts 的 `/plugin` 核对导出，沿用调用方提供的选项 |
 | 执行动作、批次 | 执行动作用 Schema 校验输入和结果；批次使用请求预检和动作执行 |
 | 由声明运行本地请求 | 动作声明读取、绑定、请求解析、策略校验、请求预检和批次执行 |
 | 本地 Runtime | 执行、批次执行 |
@@ -53,7 +56,7 @@ flowchart LR
 | --- | --- | --- |
 | 在 Node 中调用笔记函数 | 直接导入 [text.mjs](../../examples/command-tree/text.mjs) | 不读清单，不经过 JR |
 | 给函数加命令 | [CLI 命令树](../../plugins/cli/examples/command-tree/standalone.md)；清单也可直接指定模块 | [直接调用](../../tests/projects/module-command.test.ts)不运行同模块的动作钩子，改用 `$count` 才检查动作契约 |
-| 运行已知的本地模块 | [解析命令目标](../../plugins/cli/target.ts)、[绑定模块](../../plugins/local/modules.ts) | [分步验证](../../tests/projects/independent-command.test.ts)：解析和绑定不加载执行器或 DSL；用 `--config` 运行不加载清单和选源 |
+| 运行已知的本地模块 | [解析命令目标](../../plugins/cli/target.ts)、[绑定模块](../../plugins/local/modules.ts) | [分步验证](../../tests/projects/independent-command.test.ts)：用已有选项调用 `loadModule` 不加载槽位解析、执行器或 DSL；用 `--config` 运行不加载清单和选源 |
 | 读、调本地动作 | [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | [逐项补齐依赖](../../tests/projects/actions-independent.test.ts)，只读时连业务模块也可移走 |
 | 跨清单查找与调用 | [选源](../../plugins/sources/source.ts)、[按用途读取](../../plugins/declarations/manifest.ts)、[组合请求](../../plugins/local/requests.ts) | [只查动作](../../tests/projects/dependency-command.test.ts)不展开无关的命令引用；完整查看、构建和授权仍核对各自所需的全部声明 |
 | 查询和分派命令 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [移开安装器和本地执行端](../../tests/installation/manager-independent.test.ts)后仍可查询、运行独立脚本；[定位文档](../../tests/execution/document.test.ts)时可移开校验器 |

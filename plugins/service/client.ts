@@ -16,7 +16,7 @@ import { readHold } from "./host/queue.ts";
 import { queueVersion } from "@just-run/remote/protocol";
 import { acceptanceError, checkId, createChannel, endpoint, jobRequests, jsonInit, tokenFrom } from "@just-run/remote/channel";
 import type { Resolvers } from "@just-run/inputs";
-import { object, type Json } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 
 export { validId } from "@just-run/remote/protocol";
 export { checkId, endpoint, jobError, jobPending, tokenFrom } from "@just-run/remote/channel";

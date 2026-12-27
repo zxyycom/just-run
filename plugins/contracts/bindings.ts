@@ -1,18 +1,8 @@
 import { checkSlot, inputPaths } from "./slots.ts";
-import { object, plainObject, readQuotas, text,
-  type Binding, type Contract, type MissingOptionalPackage, type Plugin, type Quotas,
-} from "./model.ts";
+import { readQuotas, type Binding, type Contract, type Quotas } from "./model.ts";
+import { plainObject, text } from "./values.ts";
 
-export function checkPlugin(value: unknown, location: string): asserts value is Plugin {
-  if (!object(value) || typeof value.default !== "function") {
-    throw new Error(location + "：插件必须默认导出函数");
-  }
-  for (const name of ["key", "resume", "cancel"]) {
-    if (value[name] !== undefined && typeof value[name] !== "function") {
-      throw new Error(location + "：插件的 " + name + " 必须是函数");
-    }
-  }
-}
+export { checkPlugin, OptionalPackageMissing } from "./plugin.ts";
 
 // 清单可解析外置 Schema，代码装配只能接收内联值。其余绑定规则及回调契约相同。
 export function readBindingOptions(spec: Record<string, unknown>, {
@@ -50,10 +40,4 @@ export function readBindingOptions(spec: Record<string, unknown>, {
     callbacks[pointer] = contract(value, location);
   }
   return { ...options, callbacks };
-}
-
-export class OptionalPackageMissing extends Error {
-  constructor(location: string, { alias, package: name }: MissingOptionalPackage) {
-    super(location + "：可选依赖 " + alias + "（" + name + "）未安装");
-  }
 }

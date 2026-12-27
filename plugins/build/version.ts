@@ -6,7 +6,7 @@ import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/p
 import { isMap, isScalar, parseDocument, type YAMLMap } from "yaml";
 import { exactVersion } from "@just-run/sources/release";
 import type { FullManifest } from "@just-run/declarations/manifest";
-import { isStringArray, plainObject } from "@just-run/contracts";
+import { isStringArray, plainObject } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
 import { requireDirectory } from "./inputs.ts";

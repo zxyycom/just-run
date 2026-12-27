@@ -31,6 +31,7 @@ test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑�
   const { readDocument } = await import("@just-run/dsl/document");
   const raw = await readDocument(file);
   reading = false;
+  excluded.push(import.meta.resolve("@just-run/contracts"));
   const { expandFields, expandManifest } = await import("@just-run/dsl");
   assert.deepEqual(expandFields(raw, file, [], ["actions"]), {
     exports: { actions: { count: { module: "./parts/text.mjs#count", schema } } },
@@ -48,6 +49,7 @@ test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑�
   assert.throws(() => expandUnscheduled({ run: { $render: { done: { $save: {}, extra: 1 } } } }, slots), /done.*单键/);
   assert.throws(() => expandUnscheduled({ run: { $render: { n: NaN } } }, slots), /\/n.*JSON/);
 
+  excluded.pop(); // 这里只约束 DSL 展开不需要动作模型。
   const { documentation } = await import("@just-run/declarations/documentation");
   const entry = await dir.put("README.md", "# Example");
   assert.deepEqual(await documentation({ files: [file] }), [{ status: "available", entry }]);
@@ -59,6 +61,25 @@ test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑�
   await dir.put("jr.lock", { plugins: [] });
   await assert.rejects(readLock(lock), /jr\.lock.*plugins.*需要对象/);
   assert.deepEqual(blocked, []);
+});
+
+test("JSON 复制按转义指针定位，摘要只忽略对象键序", async () => {
+  const { child, isStringArray } = await import("@just-run/contracts/values");
+  const { jsonPointer } = await import("@just-run/contracts");
+  const { asJson, digest } = await import("@just-run/contracts/json");
+  const key = "a/b~c";
+  const items = [1, 2];
+  const copy = asJson({ [key]: items, flag: true }, "input");
+  assert.equal(child("#", key), "#/a~1b~0c");
+  const { value } = jsonPointer(copy, "#/a~1b~0c", "ref");
+  assert.deepEqual(value, items);
+  assert.notEqual(value, items);
+  assert.throws(() => jsonPointer(copy, "#/bad~2", "origin"), /origin.*转义/);
+  assert.throws(() => jsonPointer(copy, "#/%GG", "origin"), /origin.*编码/);
+  assert(!isStringArray(Array(1)));
+  for (const bad of [Array(1), [Infinity]]) assert.throws(() => asJson({ [key]: bad }, "input"), /input\/a~1b~0c\/0/);
+  assert.equal(digest(copy), digest({ flag: true, [key]: items }));
+  assert.notEqual(digest(copy), digest({ [key]: [2, 1], flag: true }));
 });
 
 test("JSON 和 YAML 不接受非有限数，解析时限制节点和深度", async () => {

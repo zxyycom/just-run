@@ -6,6 +6,8 @@
     ".": "./model.ts",
     "./bindings": "./bindings.ts",
     "./json": "./json.ts",
-    "./slots": "./slots.ts"
+    "./plugin": "./plugin.ts",
+    "./slots": "./slots.ts",
+    "./values": "./values.ts"
   }
 }

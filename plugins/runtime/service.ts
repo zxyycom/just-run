@@ -1,4 +1,4 @@
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { connectService as connectRemote, type Service } from "./remote.ts";
 import { serviceClient } from "./service-client.ts";
 

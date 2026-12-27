@@ -1,4 +1,5 @@
-import { isStringArray, type SettingsSource } from "@just-run/contracts";
+import type { SettingsSource } from "@just-run/contracts";
+import { isStringArray } from "@just-run/contracts/values";
 import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";
 import { commandPath, isInlineCommand } from "./syntax.ts";

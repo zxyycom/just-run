@@ -43,16 +43,19 @@ test("只带 CLI 就能接普通函数；同一个命令改接动作后才需要
   assert.match(run(2, "count"), /text/);
 });
 
-test("解析目标和绑定模块不加载执行器或 DSL；用 --config 执行不加载清单和选源", async t => {
+test("用已有选项绑定不加载槽位、执行器或 DSL；用 --config 执行不加载清单和选源", async t => {
   const { path, put } = await projectWorkspace(t);
   const entry = "./text.mjs#count";
-  await put("text.mjs", "export const count = s => s.trim().length;");
+  // 默认导出的钩子无效，不影响同一模块中的具名函数。
+  await put("text.mjs", "export const count = s => s.trim().length; export default count; export const resume = 1;");
   const config = await put("config.yaml", { plugins: { count: entry } });
   await put("jr.yaml", { exports: { actions: { count: entry } } });
   const plugins = new URL("../../plugins/", import.meta.url).href;
+  const slots = import.meta.resolve("@just-run/contracts/slots");
   const loaded = new Set<string>();
   const hooks = registerHooks({ load(url, context, next) {
     if (url.startsWith(plugins)) loaded.add(url.slice(plugins.length).split("/")[0]);
+    if (url === slots) loaded.add("contracts/slots");
     return next(url, context);
   } });
   t.after(() => hooks.deregister());
@@ -61,7 +64,13 @@ test("解析目标和绑定模块不加载执行器或 DSL；用 --config 执行
   const target = commandTarget(entry, "count");
   assert.equal(target.kind, "module");
   const { loadModule } = await import("../../plugins/local/modules.ts");
-  const binding = await loadModule(target, path, "count", { version: "1" });
+  const options = { version: "1", slots: ["/value"] };
+  const binding = await loadModule(target, path, "count", options);
+  assert.deepEqual(binding.slots, ["/value"]);
+  assert.equal(binding.plugin.resume, undefined);
+  await assert.rejects(loadModule("./text.mjs", path, "step", options), /step.*text\.mjs.*resume/);
+  await assert.rejects(loadModule("./text.mjs#absent", path, "step", options), /step.*text\.mjs.*absent/);
+  assert(!loaded.has("contracts/slots"));
   assert(!loaded.has("execution"));
   assert(!loaded.has("dsl"));
 

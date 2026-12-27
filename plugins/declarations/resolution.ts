@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { checkName, object, text, type MissingOptionalPackage, type Json } from "@just-run/contracts";
-import { OptionalPackageMissing } from "@just-run/contracts/bindings";
+import { OptionalPackageMissing } from "@just-run/contracts/plugin";
 import { parseAction } from "@just-run/actions/read";
 import { entryInfo } from "@just-run/sources/metadata";
 import type { Entry } from "./discovery.ts";

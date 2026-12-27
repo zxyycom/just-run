@@ -1,5 +1,6 @@
-import { object, type Binding } from "@just-run/contracts";
-import { checkPlugin } from "@just-run/contracts/bindings";
+import type { Binding } from "@just-run/contracts";
+import { checkPlugin } from "@just-run/contracts/plugin";
+import { object } from "@just-run/contracts/values";
 
 // 默认导出沿用模块的 key、resume、cancel；具名函数不继承其他导出的钩子。
 export function bindModule(

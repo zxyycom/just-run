@@ -4,7 +4,7 @@ import { readText, replace } from "@just-run/paths/text";
 import { isMap, isScalar, parseDocument } from "yaml";
 import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
 import { readAll } from "@just-run/declarations/manifest";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { parseRequest } from "@just-run/dsl/document";
 
 function sameReference(a?: DependencyRef, b?: DependencyRef) {

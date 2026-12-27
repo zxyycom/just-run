@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
-import { object, type Json } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { moduleTable } from "./module-entries.ts";
 import { buildLibrary } from "./library.ts";

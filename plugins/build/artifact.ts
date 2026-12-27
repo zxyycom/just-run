@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { exactVersion } from "@just-run/sources/release";
 import { packageName } from "@just-run/sources/package-name";
-import { text, isStringArray, plainObject } from "@just-run/contracts";
+import { text, isStringArray, plainObject } from "@just-run/contracts/values";
 import { build } from "./index.ts";
 import { requireDirectory } from "./inputs.ts";
 import type { PackOptions } from "./package.ts";

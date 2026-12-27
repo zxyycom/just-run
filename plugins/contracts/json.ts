@@ -1,5 +1,5 @@
 import { hash } from "node:crypto";
-import { child, object, plainObject, type Json } from "./model.ts";
+import { child, object, plainObject, type Json } from "./values.ts";
 
 // 拷贝请求、插件结果与快照，拒绝 JSON 序列化会悄悄丢失的值。
 export function asJson(value: unknown, location: string): Json {

@@ -4,7 +4,7 @@ import { createRequire, isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { isStringArray, object, type Json } from "@just-run/contracts";
+import { isStringArray, object, type Json } from "@just-run/contracts/values";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { readDocument } from "@just-run/dsl/document";
 import { packageName } from "@just-run/sources/package-name";

@@ -1,2 +1,2 @@
 name: jr-contracts
-description: 描述动作契约、绑定选项、请求槽位和 JSON 数据
+description: 定义动作契约，处理 JSON 指针与调用槽位，检查模块导出和绑定选项

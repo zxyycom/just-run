@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isStringArray, object } from "../plugins/contracts/model.ts";
+import { isStringArray, object } from "../plugins/contracts/values.ts";
 
 export const root = resolve(import.meta.dirname, "..");
 

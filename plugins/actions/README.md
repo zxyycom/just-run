@@ -10,7 +10,7 @@
 
 | 需要什么 | 目录与命令 |
 | --- | --- |
-| 只查声明 | 复制 `contracts`（无依赖）；在 `schema`、`dsl`、`actions` 各运行 `pnpm install --prod --frozen-lockfile --ignore-workspace --ignore-scripts` |
+| 查声明或绑定已导入的模块 | 复制 `contracts`（无依赖）；在 `schema`、`dsl`、`actions` 各运行 `pnpm install --prod --frozen-lockfile --ignore-workspace --ignore-scripts` |
 | 还要执行 | 另在 `execution` 运行同一生产安装命令；在 `actions` 运行上述命令时去掉 `--prod`，让它能解析可选的 `@just-run/execution` |
 
 在相邻的 `app/` 中新建 `package.json`：
@@ -91,5 +91,16 @@ console.log(await callAction(file, "transform", { text: "JR", via: { $bracket: {
 - 由调用方选好来源、确认可见性并判重后，`parseAction(declarations, name, group)` 解析 `"plugins"` 或 `"exports.actions"` 中的一项，
   返回 `{name, at, module, spec, options}`。
 - 只需绑定选项时用 `bindingOptions(spec, base, at, limits?, fallback?)`，`base` 为清单所在目录。它和 `parseAction` 都不编译 Schema。
-- 已自行核实并导入模块时，用 `@just-run/actions/bind` 的 `bindModule(namespace, {path, member}, at, options)` 取得绑定。
-  省略 `member` 使用默认导出及模块钩子；具名函数不继承其他导出的钩子。
+
+已自行核实模块和绑定选项时，用 `@just-run/actions/bind`。在放有 [text.mjs](../../examples/command-tree/text.mjs) 的 `app/` 中试：
+
+```js
+import { bindModule } from "@just-run/actions/bind";
+import * as notes from "./text.mjs";
+
+const entry = { path: "./text.mjs", member: "count" };
+const binding = bindModule(notes, entry, "count", { version: "local" });
+console.log(binding.plugin.default === notes.count); // true
+```
+
+`bindModule` 检查导出，沿用传入的选项，不解析槽位也不执行动作。省略 `member` 使用默认导出及模块钩子；具名函数不继承其他导出的钩子。

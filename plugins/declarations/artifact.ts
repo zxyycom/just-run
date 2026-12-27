@@ -6,7 +6,7 @@ import { asJson } from "@just-run/contracts/json";
 import { exampleFields } from "@just-run/sources/metadata";
 import { checkArtifactPaths } from "@just-run/sources/release";
 import type { FullManifest } from "./manifest.ts";
-import { text, isStringArray, object } from "@just-run/contracts";
+import { text, isStringArray, object } from "@just-run/contracts/values";
 import { maxDocumentBytes } from "@just-run/dsl/document";
 
 export type BindingSource = {

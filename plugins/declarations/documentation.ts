@@ -6,7 +6,7 @@ import { cachedManifestPin } from "@just-run/sources/cache";
 import { readDeliveryDocumentation, type Pin } from "@just-run/sources/release";
 import { readDocument } from "@just-run/dsl/document";
 import { expandFields } from "@just-run/dsl";
-import { isStringArray, object } from "@just-run/contracts";
+import { isStringArray, object } from "@just-run/contracts/values";
 
 export type Documentation = { status: "available"; entry: string } | { status: "unavailable" | "unknown" };
 

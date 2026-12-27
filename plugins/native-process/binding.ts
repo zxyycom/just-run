@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { isStringArray, type Plugin } from "@just-run/contracts";
+import type { Plugin } from "@just-run/contracts";
+import { isStringArray } from "@just-run/contracts/values";
 
 const nativeExit = Symbol.for("just-run.native-exit");
 

@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import { isStringArray, plainObject, type Json } from "@just-run/contracts";
+import { isStringArray, plainObject, type Json } from "@just-run/contracts/values";
 import { readAll, readCommands, readEntries, type FullManifest } from "./manifest.ts";
 import { actionEntries } from "./resolution.ts";
 import { describeAction } from "./details.ts";

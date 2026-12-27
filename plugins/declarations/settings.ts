@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { digest } from "@just-run/contracts/json";
-import { object, type Json, type SettingsSource } from "@just-run/contracts";
+import type { SettingsSource } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import { readData } from "@just-run/dsl/data";
 import { validateSettingsDeclaration } from "@just-run/settings/schema";

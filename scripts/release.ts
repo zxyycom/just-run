@@ -7,7 +7,8 @@ import { absent, checkDirectory } from "@just-run/paths";
 import { authorCommand } from "@just-run/build/author";
 import { readInvocation } from "@just-run/build/inputs";
 import { exactVersion } from "@just-run/sources/release";
-import { object, type Context, type Json } from "@just-run/contracts";
+import type { Context } from "@just-run/contracts";
+import { object, type Json } from "@just-run/contracts/values";
 
 const usage = "用法：bun run release <新输出目录> [vX.Y.Z] | --check-version | --set-version <X.Y.Z>";
 

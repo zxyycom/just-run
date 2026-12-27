@@ -4,7 +4,7 @@ import { checkDirectory, regularFile } from "@just-run/paths";
 import { fileSha256 } from "@just-run/paths/fingerprint";
 import { checkArtifactPaths, exactVersion } from "@just-run/sources/release";
 import { readAll } from "@just-run/declarations/manifest";
-import { text, isStringArray, plainObject } from "@just-run/contracts";
+import { text, isStringArray, plainObject } from "@just-run/contracts/values";
 import { publishArtifacts } from "./index.ts";
 import { requireDirectory } from "./inputs.ts";
 import { withVersion } from "./version.ts";

@@ -1,4 +1,5 @@
-import { child, isStringArray, object, pointerParts, type Binding, type Contract, type Json } from "./model.ts";
+import type { Binding, Contract } from "./model.ts";
+import { child, isStringArray, object, pointerParts, type Json } from "./values.ts";
 
 export function slotsOf(binding: Pick<Binding, "slots" | "callbacks"> | undefined): readonly string[] {
   const slots = binding?.slots ?? [];

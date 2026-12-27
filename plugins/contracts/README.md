@@ -25,4 +25,12 @@ JS
 
 [回调](../actions/docs/binding.md#回调参数)由 `callbacks` 声明，用 `{ $read: {} }` 占位，调用时才传实参。
 
-从包根可导入 `Json`、`Task` 等 TypeScript 类型。检查模块的默认导出和钩子用 `@just-run/contracts/bindings` 的 `checkPlugin`；校验输入或结果用 [Schema](../schema/README.md)。
+## 只处理值或检查模块
+
+- 从 `@just-run/contracts/values` 导入 `child`、`jsonPointer` 和类型 `Json`。
+  `child("", "a/b~c")` 得到槽位路径 `/a~1b~0c`，`jsonPointer({ "a/b~c": 3 }, "#/a~1b~0c", "ref").value` 得到 `3`。
+- 检查模块的默认导出和钩子时，从 `@just-run/contracts/plugin` 导入 `checkPlugin`。
+  `checkPlugin({ default: () => 3 }, "count")` 通过；加上 `key: 1` 会指出 `count` 的 `key` 必须是函数。校验输入或结果用 [Schema](../schema/README.md)。
+
+包根仍导出值工具和 `Json`、`Task`、`Binding` 等类型。
+`@just-run/contracts/bindings` 提供 `readBindingOptions`，也转导 `/plugin` 的 `checkPlugin` 和 `OptionalPackageMissing`。

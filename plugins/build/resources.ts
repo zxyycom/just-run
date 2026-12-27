@@ -5,7 +5,7 @@ import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/p
 import { readDocument } from "@just-run/dsl/document";
 import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "@just-run/sources/release";
 import type { FullManifest } from "@just-run/declarations/manifest";
-import { text, object } from "@just-run/contracts";
+import { text, object } from "@just-run/contracts/values";
 
 export type ResourceMap = Record<string, string | { content: string }>;
 

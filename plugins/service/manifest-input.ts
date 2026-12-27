@@ -1,4 +1,4 @@
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 
 // 仅服务的动作绑定、接入目标和规则授权把旧 project 解释为清单路径。
 // 候选索引只判别种类，选用时才校验，避免坏候选阻断其他原单的恢复。

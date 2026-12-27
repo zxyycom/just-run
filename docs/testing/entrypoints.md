@@ -9,6 +9,7 @@
 | 找到了哪个依赖或入口？ | [最近清单、作用域和冲突](../../tests/projects/project.test.ts) · [跨项目挂载](../../tests/projects/mounts.test.ts) · [依赖与公开入口查询](../../tests/installation/discovery.test.ts) |
 | 只在本项目使用依赖时如何点名？ | [本地与全局、临时选版、帮助和参数转交](../../tests/projects/dependency-command.test.ts) · [书目工具的三层对照](../../examples/command-tree/README.md#书目工具直接调用) |
 | 只选一种调用方式要装什么？ | [独立命令和同一函数的两种校验](../../tests/projects/independent-command.test.ts) · [只查动作和按需执行](../../tests/projects/actions-independent.test.ts) · [只按地址连接](../../tests/service/remote-client.test.ts) |
+| 哪些入口不应加载动作模型？ | [能力匹配](../../tests/installation/manager-independent.test.ts) · [清单与无调度任务展开](../../tests/execution/document.test.ts) · [设置声明校验](../../tests/projects/settings-boundary.test.ts) |
 | 查声明要加载什么？ | [声明查询与执行隔离](../../tests/projects/declarations-boundary.test.ts) · [本地清单引用和业务数据的区别](../../tests/projects/declaration-references.test.ts) · [旧制品分别恢复公开入口、原声明和绑定来源](../../tests/projects/descriptions.test.ts) |
 | 分派作者请求时检查哪些声明？ | [按名分派](../../tests/distribution/author.test.ts)只展开选中的作者命令，内置构建和发布仍检查完整清单；目录与调用槽位分别检查旧键冲突 |
 | 回调依赖未安装时还能用哪些入口？ | [声明方选源、改挂、预览和实际取用](../../tests/projects/optional-package.test.ts) |

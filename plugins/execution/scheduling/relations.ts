@@ -1,6 +1,7 @@
 import type { Definition } from "../../../vendor/scheduler-core/src/model.ts";
 import models from "./models.cts";
-import { child, isStringArray, plainObject, type Schedule, type TaskRelations } from "@just-run/contracts";
+import type { Schedule, TaskRelations } from "@just-run/contracts";
+import { child, isStringArray, plainObject } from "@just-run/contracts/values";
 
 export type Relations = NonNullable<Schedule["relations"]>;
 const path = "/schedule/relations";

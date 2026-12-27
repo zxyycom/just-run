@@ -61,13 +61,21 @@ async function consumer(t: TestContext, entry: "capabilities" | "manager" | "lau
   return { copies, put, run };
 }
 
-test("只装 capabilities 生产依赖即可按包名匹配，无需 Manager、项目发现或 Schema", async t => {
+test("只装 capabilities 生产依赖即可按包名匹配，无需动作模型、Manager、项目发现或 Schema", async t => {
   const { copies, run } = await consumer(t, "capabilities");
   for (const name of ["manager", "declarations", "sources", "schema", "execution"]) {
     assert(!copies.has("@just-run/" + name), "匹配不应安装 " + name);
   }
   run(`
-    import { match, capabilityMatcher } from "@just-run/capabilities";
+    import { createRequire, registerHooks } from "node:module";
+    import { pathToFileURL } from "node:url";
+    const fromMatcher = createRequire(import.meta.resolve("@just-run/capabilities"));
+    const model = pathToFileURL(fromMatcher.resolve("@just-run/contracts")).href;
+    registerHooks({ load(url, context, next) {
+      assert.notEqual(url, model, "匹配不应加载动作模型");
+      return next(url, context);
+    } });
+    const { match, capabilityMatcher } = await import("@just-run/capabilities");
     const groups = { large: { images: { max: 6 } } };
     assert.equal(match({ groups, match: { images: 6 } }).status, "match");
     const check = capabilityMatcher({ images: 7 });

@@ -1,7 +1,7 @@
 import type { DeliveryDocumentation } from "@just-run/sources/release";
 import type { FullManifest } from "@just-run/declarations/manifest";
 import { aliases, checkLayerSize, digits, layers, marker, type BindingSource } from "@just-run/declarations/artifact";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { commandOrigin, type Declaration } from "@just-run/cli/tree";
 import type { TreeEntry } from "./composition.ts";
 

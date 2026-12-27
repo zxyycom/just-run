@@ -3,7 +3,7 @@ import { link, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promi
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { activateHostedAction, type ActionPlan, type prepareHostedAction } from "./hosted-action.ts";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 
 type Archive = Awaited<ReturnType<typeof prepareHostedAction>>["archive"];

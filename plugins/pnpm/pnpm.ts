@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { prepareBundled } from "./bundled.ts";
 import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
 import { lockStore } from "@just-run/paths/lock";

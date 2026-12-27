@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { localRuntime } from "@just-run/execution/local";
 import { nested } from "@just-run/contracts/slots";
 import { executeBatch, InvalidActionResult } from "@just-run/execution";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { openLocalActions } from "@just-run/local/requests";
 import { validator } from "@just-run/schema";
 import type { CallSettingsAction } from "./callbacks.ts";

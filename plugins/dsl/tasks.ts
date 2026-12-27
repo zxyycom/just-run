@@ -1,4 +1,4 @@
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 import { asJson } from "@just-run/contracts/json";
 import { expandTasks, fields, type Slots } from "./task-expansion.ts";
 

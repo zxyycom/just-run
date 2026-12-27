@@ -27,10 +27,11 @@ function field({ value, path }: Layer, name: string): Layer {
 function mergeCapabilities(provider: unknown, override: unknown): unknown {
   if (override === undefined) return provider;
   if (!plainObject(provider) || !plainObject(override)) return override;
-  const changes = Object.entries(override).map(([key, value]) => [
-    key, Object.hasOwn(provider, key) ? mergeCapabilities(provider[key], value) : value,
-  ]);
-  return { ...provider, ...Object.fromEntries(changes) };
+  const merged = { ...provider, ...override };
+  for (const key of Object.keys(override)) {
+    if (Object.hasOwn(provider, key)) merged[key] = mergeCapabilities(provider[key], merged[key]);
+  }
+  return merged;
 }
 
 // 每个别名独立选择提供方和生效表，配置不能把私有或未交付的名字变成入口。

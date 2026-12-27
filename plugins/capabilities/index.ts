@@ -59,7 +59,7 @@ function compare(requested: Scalar, declared: Rule | undefined): Status {
 export function capabilityMatcher(match: unknown) {
   const required = conditions(match);
   return (declaration: unknown, path = "/groups") => {
-    const named = entries(declaration === undefined ? {} : declaration, path);
+    const named = declaration === undefined ? [] : entries(declaration, path);
     const groups = named.sort(([a], [b]) => order(a, b)).map(([name, group]) => {
       const at = child(path, name);
       const rules = new Map<string, Rule>();

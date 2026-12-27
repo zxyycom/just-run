@@ -49,7 +49,8 @@ bun run just-run inspect plugins/local/jr.yaml
 
 - **查询**：`package#cli` 的 `deps`、`show` 和 `search` 由 Manager [选择目标项目](../../plugins/manager/target.ts)。
   跨清单查询和调用都由 Sources [定位依赖](../../plugins/sources/source.ts)，涉及发行版本时核对[发行契约](../../plugins/sources/release.ts)和[本地锁与缓存](../../plugins/sources/cache.ts)。
-- **搜索**：Manager [列出入口](../../plugins/declarations/discovery.ts)后，按别名合并声明，交给 [Capabilities](../../plugins/capabilities/README.md) 逐项匹配，再[按状态筛选](../../plugins/manager/docs/search.md#读懂匹配结果)。点查动作才由 Actions [读取契约](../../plugins/actions/read.ts)。
+- **搜索**：[Manager](../../plugins/manager/search.ts) 用 Declarations [列出入口](../../plugins/declarations/discovery.ts)，按别名合并声明。
+  一次搜索复用 [Capabilities 的 `capabilityMatcher`](../../plugins/capabilities/README.md#在-node-中匹配) 逐项匹配，由 Manager [按状态筛选](../../plugins/manager/docs/search.md#读懂匹配结果)。点查动作才由 Actions [读取契约](../../plugins/actions/read.ts)。
 - **安装**：Manager 把依赖变更和命令部署交给 [Install](../../plugins/install/install.ts)，包操作再交给 [pnpm](../../plugins/pnpm/pnpm.ts)。从受信作者目录安装时，Manager 还提供[内置构建与本地发行](../../plugins/build/author.ts)，不分派作者的同名请求。
 - **设置**：根清单另挂 [`settings#cli`](../../plugins/manager/settings.yaml)。Manager [发现设置声明](../../plugins/manager/settings-discovery.ts)，`--in` 选项目，`--scope` 选写入层。管理命令不执行取值请求，使用设置的入口调用 [Settings 取值](../../plugins/settings/docs/requests.md)。
 

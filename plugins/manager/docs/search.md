@@ -63,7 +63,7 @@ CLI 的 `--match` 用 JSON，动作和 Node 函数直接接收对象或对象数
 
 ### 读懂匹配结果
 
-Manager 将每个入口合并后的具名组（上例中 `draw` 下的内容）和条件交给 [Capabilities 匹配](../../capabilities/README.md#匹配规则)，再按 `status` 筛选。省略 `match` 时不限制能力。
+Manager 按别名合并声明，将每个入口的具名组和条件交给 [Capabilities 匹配](../../capabilities/README.md#匹配规则)，再按 `status` 筛选。搜索时省略 `match` 表示没有条件。
 
 | `status` 参数 | 在已选范围和关键词内返回什么 |
 | --- | --- |
@@ -72,6 +72,8 @@ Manager 将每个入口合并后的具名组（上例中 `draw` 下的内容）�
 | `all` | 返回全部候选。要看 `miss` 用这项，不能传 `--status miss` |
 
 每项的 `status` 和 `groups` 给出判断及依据。`sources` 按合并顺序列出对应的清单路径和字段指针；直接传表时只列输入指针。
+
+要单独复核上例的 `draw`，可[直接调用 `match`](../../capabilities/README.md#在请求中匹配)。`groups` 传 `draw` 下的生效声明，不传整张 `capabilities` 表或搜索结果的 `groups` 数组。
 
 ## 只改一个别名
 

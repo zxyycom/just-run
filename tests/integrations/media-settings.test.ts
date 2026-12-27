@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempDisposableSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempDisposableSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { syncMediaPython } from "../../scripts/sync-media-python.ts";
 
 const root = join(import.meta.dirname, "../..");
 const fixture = join(import.meta.dirname, "media-settings-fixture.mjs");
@@ -28,11 +29,37 @@ test("复用补值拒绝过早的最终帧，按整个在途请求计量并释�
 test("单次入口拒绝补值完成前的结果和非法 UTF-8，不回写迟到的补值", () => run("standaloneFields"));
 test("复用会话撤销选解释器的队首后继续交付，迟到结果不能覆盖已选路径", () => run("cancelledSelection"));
 
-test("四个随包 Python 适配器与源一致", () => {
-  const canonical = readFileSync(join(root, "plugins/native-process/python.mjs"));
-  for (const kit of ["image-kit", "video-kit", "audio-kit", "plot-kit"]) {
-    assert(readFileSync(join(root, "plugins", "extensions", kit, "python.mjs")).equals(canonical), kit);
+const source = "plugins/native-process/python.mjs";
+const copies = ["audio-kit", "image-kit", "plot-kit", "video-kit"].map(kit => `plugins/extensions/${kit}/python.mjs`);
+
+function checkAdapters(directory: string) {
+  const canonical = readFileSync(join(directory, source));
+  for (const path of copies) {
+    assert(readFileSync(join(directory, path)).equals(canonical), path + " 与源不一致，请在仓库根运行 bun run sync:media-python");
   }
+}
+
+test("四个随包 Python 适配器与源一致", () => checkAdapters(root));
+
+test("适配器同步先核对全部目标，只更新有差异的副本", async () => {
+  using lab = mkdtempDisposableSync(join(tmpdir(), "jr-media-sync-"));
+  const at = (path: string) => join(lab.path, path);
+  for (const path of [source, ...copies]) mkdirSync(dirname(at(path)), { recursive: true });
+  writeFileSync(at(source), "// new\r\n");
+  const existing = copies.slice(0, -1);
+  for (const path of existing) writeFileSync(at(path), "// old");
+  await assert.rejects(syncMediaPython(lab.path), /video-kit/);
+  for (const path of existing) assert.equal(readFileSync(at(path), "utf8"), "// old");
+
+  writeFileSync(at(copies[copies.length - 1]), "// old");
+  await syncMediaPython(lab.path);
+  assert.equal(readFileSync(at(source), "utf8"), "// new\r\n");
+  checkAdapters(lab.path);
+  for (const path of copies) utimesSync(at(path), 1, 1);
+  const modified = () => copies.map(path => statSync(at(path)).mtimeMs);
+  const before = modified();
+  assert.deepEqual(await syncMediaPython(lab.path), []);
+  assert.deepEqual(modified(), before);
 });
 
 test("Pick Board 启动和批注转换分别取端口和解释器，普通读回不读设置", () => run("pickBoard"));

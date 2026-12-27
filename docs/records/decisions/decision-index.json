@@ -105,6 +105,7 @@
       "261226-separate-entry-browsing-from-artifact-checks": "sha256:191430ac5ec1fde69ab59777f09172b97076fc57146f1b2ccbe022e1f911ce13",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc",
       "261227-describe-every-core-plugin": "sha256:cee7b70a72b2a59b6d8fabf605963a573270a2558c441ce7600ed26b242bb112",
+      "261227-keep-media-adapters-local": "sha256:2fc8aa86046141f6d42a485d3436bc6c631e327ebcec5125d367fcf61551c0c1",
       "261227-match-capabilities-apart-from-discovery": "sha256:aa1644d960eeeac3e918e036992b3b16b1d8b475e300bc728f7a700bc92b794e"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1838,6 +1839,22 @@
       "tags": [
         "documentation",
         "plugins"
+      ],
+      "relations": []
+    },
+    "261227-keep-media-adapters-local": {
+      "name": "keep-media-adapters-local",
+      "sourcePath": "261227-keep-media-adapters-local.md",
+      "title": "媒体工具共用一份实现，各自携带单次调用入口",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-27T09:11:54Z",
+      "purpose": "每个媒体工具在源码、插件包和独立命令中都能单独调用 Python",
+      "background": "逐份修改易遗漏，只在打包时复制却会让直接运行源码的用户缺少入口",
+      "decision": "由 Native Process 维护单次调用实现，作者显式同步到四个工具，检查只报告差异",
+      "tags": [
+        "plugins",
+        "project-delivery"
       ],
       "relations": []
     },

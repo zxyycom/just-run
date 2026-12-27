@@ -18,7 +18,7 @@ await using tmp = await mkdtempDisposable(join(tmpdir(), "jr native-"));
 const at = (name: string) => join(tmp.path, name);
 process.env.MPLCONFIGDIR = at("mpl");
 const plugins = resolve(import.meta.dirname, "../..");
-const adapter = await readFile(join(plugins, "native-process/python.mjs"), "utf8");
+const adapter = await readFile(join(plugins, "native-process/python.mjs"));
 const file = at("声画.mkv");
 execFileSync("ffmpeg", [
   "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=10:d=0.3",
@@ -83,7 +83,8 @@ function pythonAction(value: unknown): asserts value is ReturnType<PythonAction[
 
 for (const { kit, name, input, bad, reason, check } of samples) {
   const dir = join(plugins, "extensions", kit + "-kit");
-  assert.equal(await readFile(join(dir, "python.mjs"), "utf8"), adapter, kit + "：请同步 python.mjs");
+  const copy = join(dir, "python.mjs");
+  assert((await readFile(copy)).equals(adapter), copy + " 与源不一致，请在仓库根运行 bun run sync:media-python");
   const mod = await import(pathToFileURL(join(dir, kit === "plot" ? "plot.mjs" : "actions.mjs")).href);
   const tool: unknown = mod[name];
   pythonAction(tool);

@@ -41,3 +41,16 @@
 ## Open Questions
 
 无。
+
+## 验收记录
+
+Linux x64，Node 26.8.2、24.18.0，Bun 1.4.4，pnpm 11.9.0，Python 3.12.14 与同版 Settings 0.3.0。只使用临时项目和本地制品。
+
+- 五份文件字节相同。临时修改源文件后 `bun run sync:media-python` 更新四个目标，重跑零写入。缺失、软链接、硬链接和非普通文件均在写前拒绝。
+  Plot 单独漂移时检查和测量点名且不回写，修复后 `node --test tests/integrations/media-settings.test.ts` 11 项通过。
+- 改前和改后，按声明准备的独立源码、`global-jr pack` 后离线安装的插件包、`global-jr build` 后移位的独立命令均通过。核对实际依赖与本地适配器，交付后移开作者目录。
+  `audio tracks` 读到 8000 Hz，`image measure` 在原点读到红色，`video frames` 第 0 帧为 0 秒，`plot render` 输出有效 PNG。
+  12 组重复键均在启动解释器前拒绝，合法输入搭配不存在的解释器才报解释器错误。
+- `bun run just-run measure-native-process` 每个 Kit 三次调用分别启动 3 次和 1 次。临时 Git 项目只改同步脚本即选中 integrations。
+  `bun run gate --scope integrations` 12 项通过。未改四个 Kit 副本、资源映射或构建流程。未验证 Windows。
+- 维护方式见 Native Process 的[说明](../../plugins/native-process/docs/python.md#维护单次入口)，取舍见[本地副本决策](../../docs/records/decisions/261227-keep-media-adapters-local.md)。

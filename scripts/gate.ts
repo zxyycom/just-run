@@ -53,6 +53,7 @@ const domains = {
     ...projectInputs, ...installInputs, "plugins/inputs/**",
     "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
     "plugins/build/{compile,composition,library,module-entries}.ts", "scripts/pack-{library,settings}.ts", "plugins/extensions/metrics/**",
+    "scripts/sync-media-python.ts",
   ],
 };
 

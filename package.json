@@ -12,6 +12,7 @@
     "pack:metrics": "node scripts/pack-library.ts plugins/extensions/metrics",
     "setup:dev": "node scripts/setup-development.ts default",
     "setup:plugin": "node scripts/setup-development.ts plugin",
+    "sync:media-python": "node scripts/sync-media-python.ts",
     "check": "node scripts/check.ts",
     "gate": "node scripts/gate.ts",
     "docs": "node scripts/docs.ts",

@@ -69,7 +69,7 @@
       "261223-select-gate-tests-by-domain": "sha256:5b98c79c6fd458a6324ff052719ff232713cf1e1a114db9aa7c638549f4f0cd3",
       "261224-defer-absent-optional-callbacks": "sha256:5bd23aced278324da4cdc464024eca7fcbbcfe4cd975b41127d2706e13b63443",
       "261224-deliver-settings-as-node-package": "sha256:9135b1ad0d7eacb9335565821e18d7b4d972d037e66fd5956907fbf1ca021fa5",
-      "261224-derive-settings-files-from-one-schema": "sha256:2d282177cd033474e557c18633b94dd1d6632183aa88c89fb433dfb9eee0c446",
+      "261224-derive-settings-files-from-one-schema": "sha256:85cf9eaac75898e14281effe09797afd388d61fe96ed3d9a151e98f7c34c35d6",
       "261224-discover-settings-by-plugin": "sha256:8fe9594a26b68bd038f309710808a1d2b5be1a312ba452cbdba04eeb67773f8f",
       "261224-install-from-sources-or-one-archive": "sha256:8653f840b08c19745b50c0f71879b8d0574fb148bd366378c7e17ee6a451d8a0",
       "261224-keep-real-tools-as-optional-plugins": "sha256:11e4725dea41cdc58ac185c5273536d1622bafea85dd2b78dfae2de3b088d9bd",

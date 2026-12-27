@@ -12,6 +12,8 @@
 
 从 [AGENTS](../../AGENTS.md) 进入[文档导航](../document-navigation.md)，按任务找到领域，再进入子领域或具体操作。插件 README 可以直接承接一个领域。新增专题时补最近一级的链接，只有读者的上层选择变化时才调整上层导航。
 
+职责转移时，按当前行为重新判断剩余正文的归属，不以旧目录或安装路径为准。更新链接后，从仓库和插件入口复查阅读路径，再清理不再承担说明或导航的旧页和空目录。
+
 ### 核对核心插件说明
 
 JR 主线维护的[每个核心插件](../records/decisions/261227-describe-every-core-plugin.md)都要在源码根的 `jr.yaml` 写明名称和用途，在同目录的 `README.md` 给出使用前提、实际入口和能核对结果的最小示例。
@@ -63,7 +65,11 @@ JR 主线维护的[每个核心插件](../records/decisions/261227-describe-ever
 
 完整 JR 将未随版交付的相对链接指向同一提交的源码；缺 Git 修订号时标出源码路径。离线操作必需的正文和资源应随版交付。
 
-改[服务动作](../../plugins/build/docs/standalone.md#随命令交付子进程入口)、[events](../../plugins/events/jr.yaml) 或 [time](../../plugins/time/jr.yaml) 的示例时，只复制交付目录里的项目和示例。按[跨项目续查](../../examples/service/README.md)、[执行号查询](../testing/service.md#用制品复跑)和[监测示例](../../plugins/service/docs/operations/attachments.md#接入监测项目试跑余额提醒)核对。
+核对[随版工具动作](../../plugins/README.md#组合随版工具动作)时，只从同版交付目录复制所需的项目和示例。按改动选择核对路径，例如：
+
+- [Service 提交和查询](../../plugins/service/docs/requests/actions.md)：[跨项目续查](../../examples/service/README.md)时比对 `submissionId`，用[安装版服务动作测试](../testing/service.md#用制品复跑)按执行号核对原任务和结果。
+- [Events 采样上报](../../plugins/events/README.md#用只读动作采样上报)：先[接入监测项目](../../plugins/service/docs/operations/attachments.md#接入监测项目试跑余额提醒)，再由管理员[核对复位后的下一次提醒](../../plugins/service/docs/operations/events.md#从请求上报)。
+- [Time 计算下次巡检时刻](../../plugins/time/README.md#在请求中试算)：本地核对 `nextAt`，无需连接服务。
 
 ## 维护随版 Skill
 

@@ -40,11 +40,12 @@ flowchart LR
 | Settings 默认入口 | 分层解析、取值请求和回调授权；实际取值或调用已授权回调时按需执行全局清单中的本地动作 |
 | 动作声明读取 | 文档读写、DSL、Schema；与 Runtime 代码装配共用 Contracts 的 `/bindings` 读取选项、检查槽位 |
 | 绑定已导入的模块 | [Actions 的 `/bind`](../../plugins/actions/README.md#直接绑定已导入的模块) 用 Contracts 的 `/plugin` 核对导出，沿用调用方提供的选项 |
-| 执行动作、批次 | 执行动作用 Schema 校验输入和结果；批次使用请求预检和动作执行 |
-| 由声明运行本地请求 | 动作声明读取、绑定、请求解析、策略校验、请求预检和批次执行 |
-| 本地 Runtime | 执行、批次执行 |
+| [Execution 执行单个动作或批次](../../plugins/execution/index.ts) | 用 Contracts 的 `/slots` 识别嵌套调用，用 Schema 预检输入、校验执行结果。有[资源或调度要求](../../plugins/execution/README.md#给批次加约束)时才加载调度器 |
+| [Local 的 `preview` 和 `run`](../../plugins/local/index.ts)（不含 [`run --submit`](../../plugins/local/README.md#提交单个托管动作)） | 用 Inputs 读取输入，按清单或 `--config` 绑定动作。用 DSL 的 `/request` 展开请求，交给 Execution 的 [`executeBatch`](../../plugins/execution/README.md#预检和执行一批任务) 预览或执行，结果由 CLI 封装 |
+| [Runtime 的 `/local`](../../plugins/runtime/local.ts) | [绑定应用函数](../../plugins/runtime/bindings.ts)后，直接用 Execution 的 [`/session`](../../plugins/execution/session.ts) 打开会话，不接入调度 |
+| [Runtime 根入口](../../plugins/runtime/runtime.ts)和 [`/actions`](../../plugins/runtime/actions.ts) 的本地调用 | 根入口绑定应用函数，`/actions` 通过 Local 的 [`/open`](../../plugins/local/open.ts) 读取清单、按需绑定动作。两者都用 Execution 的 [`/local`](../../plugins/execution/local.ts) 打开会话，按需接入调度 |
 | 调度器、受调度的执行 | 调度器使用调度内核；调度执行组合调度器与执行 |
-| 触发规则、托管执行 | 规则使用事件与时间；托管使用调度执行、规则、状态存储与恢复 |
+| [Service 的触发规则](../../plugins/service/host/triggers.ts)、托管执行 | 用 Events 建立事件索引，用 Time 检查下次巡检时刻，通过 Execution 的 [`/triggers`](../../plugins/execution/triggers.ts) 加载内核触发器。托管执行还需调度、状态存储与恢复 |
 | 服务端、客户端 | 各自使用通信契约，服务端另用托管执行。Remote 和 Service 的 Node 客户端按需查询槽位，用 Contracts 的 `/local-inputs` 识别本地输入 |
 | [Events 的服务动作](../../plugins/events/README.md#向已有服务上报) | `observe` 在调用方取值；四个动作都由 Service 客户端发送管理请求 |
 | [Sources 的 `/package-name`](../../plugins/sources/README.md#检查包绑定中的名称) | 非空文本和 Paths 的包名规则，不加载 DSL、选源或缓存 |
@@ -65,7 +66,7 @@ flowchart LR
 | 读、调本地动作 | [Actions](../../plugins/actions/README.md) 的 `/read` 与主入口 | [逐项补齐依赖](../../tests/projects/actions-independent.test.ts)，只读时连业务模块也可移走 |
 | 跨清单查找与调用 | [选源](../../plugins/sources/source.ts)、[按用途读取](../../plugins/declarations/manifest.ts)、[组合请求](../../plugins/local/requests.ts) | [只查动作](../../tests/projects/dependency-command.test.ts)不展开无关的命令引用；完整查看、构建和授权仍核对各自所需的全部声明 |
 | 查询和分派命令 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [移开安装器和本地执行端](../../tests/installation/manager-independent.test.ts)后仍可查询、运行独立脚本；[定位文档](../../tests/execution/document.test.ts)时可移开校验器 |
-| 给应用选执行环境 | [Runtime](../../plugins/runtime/README.md) 的 `/local`、`/actions`、`/remote` 与 `/service` | [本地函数](../../tests/execution/independent-runtime.test.ts)不装内核；[按地址调用](../../tests/service/remote-client.test.ts)不启动实例 |
+| 给应用选执行环境 | [Runtime](../../plugins/runtime/README.md) 根入口与 `/local`、`/actions`、`/remote`、`/service` | [只调用普通本地函数](../../tests/execution/independent-runtime.test.ts)无需调度内核；[按地址调用](../../tests/service/remote-client.test.ts)不启动实例 |
 | 读取设置 | [选择入口](../../plugins/settings/docs/development.md#从-node-调用)与[执行取值请求](../../plugins/settings/docs/requests.md) | [只合并配置](../../tests/projects/settings-boundary.test.ts)不用加载动作；[随版包](../../tests/integrations/settings-package.test.ts)可直接执行取值请求 |
 | 交付 | [制品目标选择](../../plugins/distribution/artifact.ts) | [构建普通脚本和静态资源](../../tests/distribution/independent-build.test.ts)不加载动作执行器、离线交付或服务端 |
 
@@ -73,7 +74,7 @@ flowchart LR
 
 ### 哪些选择会增加依赖
 
-- [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。选择两个包的 `/triggers` 时，还要调度内核的触发规则，处理[错过多轮的巡检](../../plugins/service/docs/operations/events.md#选择触发条件)等情形。
+- [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。[Events 的 `/triggers`](../../plugins/events/index.ts) 和 [Time 的 `/triggers`](../../plugins/time/index.ts) 各自直接加载内核触发器，供 Runtime 实现[本地事件和计时](../../plugins/runtime/README.md#本地事件和计时)。
 - Runtime 的[内存数据交接](../../plugins/runtime/docs/data.md#选择交接方式)可以直接传值或借用。订阅变化或增量交接时，内存提供方才需要事件流。
 - [Remote](../../plugins/service/remote/README.md#按值提交新请求) 按地址提交，遇到本地来源键才展开任务检查槽位，调度交给服务校验。按实例名连接还需本机实例管理。
   用 [Inputs 检查或交接附件](../../plugins/inputs/README.md#决定是否允许读取)时，请求含 `schedule` 就需要 Execution。

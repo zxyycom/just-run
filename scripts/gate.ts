@@ -14,43 +14,42 @@ const runtimeInputs = [
 ];
 const projectInputs = [
   ...runtimeInputs, "plugins/{declarations,sources}/**", "plugins/manager/**",
-  "plugins/runtime/**", "plugins/cli/**", "plugins/inputs/{invocation,stream}.ts",
+  "plugins/runtime/**", "plugins/cli/**", "plugins/inputs/{invocation.ts,stream.ts,package.json}",
 ];
-const installInputs = [
-  "plugins/{install,pnpm,declarations}/**", "plugins/{local,manager}/**", "jr.yaml",
-];
-const hostInputs = [
-  ...runtimeInputs, "plugins/service/**", "plugins/{events,time}/**",
-];
+const installInputs = [...projectInputs, "plugins/{install,pnpm}/**", "jr.yaml"];
+const hostInputs = ["plugins/service/**", "plugins/{events,time}/**"];
 const domains = {
   execution: [
-    ...projectInputs, "plugins/{inputs,events,time}/**", "plugins/local/**", "plugins/service/state/blobs.ts",
+    ...projectInputs, "plugins/{inputs,events,time}/**", "plugins/service/state/blobs.ts",
     "examples/{local,shots}.yaml", "examples/plugins/**",
   ],
   projects: [
-    ...projectInputs, ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
-    "plugins/settings/**", "plugins/extensions/{document-review,project-review,development-probes}/**", "plugins/build/{imports,load-evidence}.ts",
+    ...installInputs, "plugins/inputs/**", "examples/command-tree/**",
+    "plugins/settings/**", "plugins/extensions/{document-review,project-review,development-probes}/**",
+    "plugins/build/{artifact,author,descriptions,imports,inputs,load-evidence,release}.ts",
+    "plugins/service/state/{files,hosted-action}.ts",
     "requests/{docs,boundaries,measure-*}.yaml", "plugins/*/benchmarks/**",
     "scripts/setup-development.ts", "scripts/docs.ts", "tests/support/{help,workspace}.ts",
   ],
   hosting: [
-    ...hostInputs, ...installInputs, ...projectInputs,
+    ...hostInputs, ...installInputs,
     "tests/support/{host,trace,workspace}.ts", "tests/support/{host-job,service}.mjs",
   ],
-  relations: [...hostInputs, "tests/support/{trace,workspace}.ts"],
-  scheduling: [...hostInputs, "plugins/{declarations,sources}/**", "tests/support/{host,workspace}.ts"],
-  service: [...projectInputs, "plugins/service/**", "plugins/{events,inputs,time}/**"],
+  relations: [...runtimeInputs, ...hostInputs, "tests/support/{trace,workspace}.ts"],
+  scheduling: [...runtimeInputs, ...hostInputs, "plugins/{declarations,sources}/**", "tests/support/{host,workspace}.ts"],
+  service: [...projectInputs, ...hostInputs, "plugins/inputs/**"],
   installation: [
-    ...projectInputs, ...installInputs, "plugins/capabilities/**", "plugins/{build,distribution}/jr.yaml",
+    ...installInputs, "plugins/{capabilities,settings}/**", "plugins/{build,distribution}/jr.yaml",
+    "plugins/build/{author,inputs}.ts",
     "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/workspace.ts",
   ],
   distribution: [
-    ...projectInputs, ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
+    ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
     "plugins/{settings,delivery,distribution}/**", "scripts/{resources,tool-actions,pack-library,pack-settings}.ts",
     "plugins/client-{python,rust}/**", "tests/support/{client-packages,workspace}.ts",
   ],
   integrations: [
-    ...projectInputs, ...installInputs, "plugins/inputs/**",
+    ...installInputs, "plugins/inputs/**",
     "plugins/extensions/{image-kit,video-kit,audio-kit,plot-kit,pick-board,object-store}/**", "plugins/{native-process,settings}/**",
     "plugins/build/{compile,composition,library,module-entries}.ts", "scripts/pack-{library,settings}.ts", "plugins/extensions/metrics/**",
     "scripts/sync-media-python.ts",

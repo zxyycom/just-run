@@ -1,26 +1,20 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, realpath, symlink } from "node:fs/promises";
+import { mkdir, realpath, symlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { test, type TestContext } from "node:test";
-import { projectWorkspace } from "../support/workspace.ts";
+import { developmentWorkspace } from "./fixtures/development.ts";
 
 async function fixture(t: TestContext) {
-  const { path: cwd, file, put } = await projectWorkspace(t);
-  await put("package.json", { type: "module" });
+  const { root: cwd, file, put } = await developmentWorkspace(t, ["default"], ["check", "gate", "docs"]);
   await put("tsconfig.json", {
     compilerOptions: { noEmit: true, skipLibCheck: true, types: ["node"] },
     include: ["plugins/**/*.ts"],
   });
-  await put("scripts/dev-plugins.json", ["default"]);
-  await mkdir(file("plugins/contracts"), { recursive: true });
-  await copyFile(new URL("../../plugins/contracts/values.ts", import.meta.url), file("plugins/contracts/values.ts"));
-  for (const script of ["check", "gate", "docs", "dev-plugins"]) {
-    const path = "scripts/" + script + ".ts";
-    await copyFile(new URL("../../" + path, import.meta.url), file(path));
-  }
-  for (const name of ["typescript", "@types/node", "@zxyycom/vibe-check", "@just-run/contracts"]) {
+  await mkdir(file("node_modules/@just-run"), { recursive: true });
+  await symlink(file("plugins/contracts"), file("node_modules/@just-run/contracts"), "junction");
+  for (const name of ["typescript", "@types/node", "@zxyycom/vibe-check"]) {
     const path = "node_modules/" + name;
     await mkdir(dirname(file(path)), { recursive: true });
     await symlink(await realpath(new URL("../../" + path, import.meta.url)), file(path), "junction");
@@ -34,7 +28,7 @@ async function fixture(t: TestContext) {
     const result = spawnSync(process.execPath, ["scripts/" + script + ".ts", ...args],
       { cwd, env, encoding: "utf8", timeout: 30_000 });
     if (result.error) throw result.error;
-    return { status: result.status, output: result.stdout + result.stderr };
+    return result;
   }
   return { cwd, file, put, run };
 }
@@ -50,20 +44,23 @@ test("无 Git 基准时运行主线；点名后插件的类型错误和失败测
   await put("plugins/extensions/extra/package.json", {});
   await put("plugins/extensions/extra/index.ts", 'const count: number = "wrong";');
   await put("plugins/extensions/extra/web/check.test.mjs", 'throw new Error("选中才报错");');
-  const git = spawnSync("git", ["init", "--quiet", "--template="], { cwd, encoding: "utf8" });
-  assert.equal(git.status, 0, git.stderr || git.error?.message);
+  const git = spawnSync("git", ["init", "--quiet", "--template="], { cwd, encoding: "utf8", timeout: 10_000 });
+  if (git.error) throw git.error;
+  assert.equal(git.status, 0, git.stderr);
 
   const main = run("gate");
-  assert.equal(main.status, 0, main.output);
-  assert.ok(existsSync(file("integrations-ran")), main.output);
-  assert.match(main.output, /无法比较 Git 变更.*清单外插件：/);
-  assert.match(main.output, /extensions\/extra/);
-  assert.match(main.output, /(?:：|、)extra(?:、|。)/);
+  assert.equal(main.status, 0, main.stderr || main.stdout);
+  assert.ok(existsSync(file("integrations-ran")), main.stdout);
+  const notice = main.stdout + "\n" + main.stderr;
+  assert.match(notice, /无法比较 Git 变更.*清单外插件：/);
+  assert.match(notice, /extensions\/extra/);
+  assert.match(notice, /(?:：|、)extra(?:、|。)/);
 
   const selected = run("gate", "--plugin", "extensions/extra");
-  assert.equal(selected.status, 1, selected.output);
-  assert.match(selected.output, /typecheck .*failed/);
-  assert.match(selected.output, /plugin:extensions\/extra .*failed/);
+  assert.equal(selected.status, 1, selected.stderr || selected.stdout);
+  const report = selected.stdout + "\n" + selected.stderr;
+  assert.match(report, /typecheck .*failed/);
+  assert.match(report, /plugin:extensions\/extra .*failed/);
 });
 
 test("点名检查直接依赖和必需 peer，允许缺少可选包", async t => {
@@ -77,11 +74,11 @@ test("点名检查直接依赖和必需 peer，允许缺少可选包", async t =
   });
   const required = ["local", "builder", "host"];
   const missing = run("check", "--plugin", "extra");
-  assert.equal(missing.status, 1, missing.output);
+  assert.equal(missing.status, 1, missing.stderr);
   for (const name of required) {
-    assert.match(missing.output, new RegExp("缺少依赖 " + name));
+    assert.match(missing.stderr, new RegExp("缺少依赖 " + name));
     await put(`plugins/extra/node_modules/${name}/package.json`, { name, version: "1.0.0" });
   }
   const ready = run("check", "--plugin", "extra");
-  assert.equal(ready.status, 0, ready.output);
+  assert.equal(ready.status, 0, ready.stderr || ready.stdout);
 });

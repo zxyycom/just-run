@@ -40,7 +40,7 @@ test("标题和表格保留导航，元数据和示例中的伪链接不参与�
 });
 
 test("合成文件区分项目入口和全仓入口，不把互链孤页当入口", async t => {
-  const { put, file } = await projectWorkspace(t);
+  const { put } = await projectWorkspace(t);
   const root = await put("README.md", "[专题](plugin/topic.md)");
   const entry = await put("plugin/README.md", "[仓库](../README.md)");
   const topic = await put("plugin/topic.md", "四个字符");
@@ -82,22 +82,34 @@ test("核心插件按目录核对清单、摘要和 README，不要求公开动�
   await put("plugins/extensions/lib/package.json", info);
   await put("plugins/extensions/lib/README.md", "# 库");
   await put("plugins/service/fixtures/package.json", {});
+  await put("plugins/service/tests/jr.yaml", {});
   await put("plugins/service/benchmarks/jr.yaml", {});
 
   const report = await docs();
   assert.match(report, /核心插件说明：共 3 个，待补 3 个。/);
   assert.match(report, /plugins\/service：.*name/);
+  assert.doesNotMatch(report, /plugins\/service：.*(?:description|README\.md)/);
   assert.match(report, /plugins\/service\/remote：.*jr\.yaml/);
   assert.match(report, /plugins\/client：.*name/);
   assert.match(report, /plugins\/client：.*description/);
   assert.match(report, /plugins\/client：.*README\.md/);
 
-  await put("plugins/service/jr.yaml", { name: "service", description: "接收请求" });
+  // 占位符本身是非空字符串。应审阅展开值，不因没用到的动作引用而失败。
+  const service = (description: unknown) => put("plugins/service/jr.yaml", {
+    name: "service", description: "$/defs/usage", defs: { usage: description },
+    exports: { actions: "$/defs/unused" },
+  });
+  await service(42);
   await put("plugins/service/remote/jr.yaml", { ...info, exports: {} });
   await put("plugins/client/jr.yaml", { name: "client", description: "发出请求" });
   await put("plugins/client/README.md", "# 客户端");
-  assert.match(await docs(), /核心插件说明：共 3 个，待补 0 个。/);
+  const partial = await docs();
+  assert.match(partial, /核心插件说明：共 3 个，待补 1 个。/);
+  assert.match(partial, /plugins\/service：.*description/);
+  assert.doesNotMatch(partial, /plugins\/service：.*name/);
   assert.match(await docs("--project", file("plugins/service/remote")), /核心插件说明：共 1 个，待补 0 个。/);
+  await service("接收请求");
+  assert.match(await docs(), /核心插件说明：共 3 个，待补 0 个。/);
 });
 
 test("原生客户端缺 jr.yaml 时仍按包根检查，不把其他 TOML 文件当作核心插件", async t => {
@@ -116,7 +128,10 @@ test("原生客户端缺 jr.yaml 时仍按包根检查，不把其他 TOML 文�
   assert.match(missing, /核心插件说明：共 2 个，待补 2 个。/);
   assert.match(missing, /plugins\/client-python：缺 jr\.yaml/);
   assert.match(missing, /plugins\/client-rust：缺 jr\.yaml/);
-  assert.match(await docs("--project", file("plugins/client-rust")), /核心插件说明：共 1 个，待补 1 个。/);
+  const single = await docs("--project", file("plugins/client-rust"));
+  assert.match(single, /核心插件说明：共 1 个，待补 1 个。/);
+  assert.match(single, /plugins\/client-rust：缺 jr\.yaml/);
+  assert.doesNotMatch(single, /client-python/);
 
   await put("plugins/client-python/package.json", { name: "python" });
   await put("plugins/client-rust/jr.yaml", { name: "rust", description: "定位 Rust 包" });
@@ -145,7 +160,9 @@ test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 N
   await put("plugins/dual/jr.yaml", {
     name: "dual", description: "演示文档映射", resources: ["start.md"], documentation: { status: "mapped", entry: "start.md" },
   });
-  await put("plugins/dual/start.md", "# 起步");
+  // README 存在，但指定的阅读入口不是它；不能只检查文件存在。
+  await put("plugins/dual/start.md", "[说明](README.md)");
+  await put("plugins/dual/README.md", "# 使用说明");
   await put("plugins/lib/README.md", "[专题](topic.md)");
   const topic = await put("plugins/lib/topic.md", "[从样本复核](_resources/sample.md)");
   await put("plugins/lib/_resources/sample.md", "复核样本");
@@ -156,7 +173,7 @@ test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 N
   assert.match(all, /插件阅读入口：共 4 个，缺失 1 个，无法确认 1 个。/);
   assert.deepEqual(issues(all), [missing, unknown].sort());
   assert.match(all, /plugins\/dual：.*README\.md/);
-  assert.match(all, /本次范围 5 页/);
+  assert.match(all, /本次范围 6 页/);
   const single = await docs("--project", file("plugins/lib"));
   assert.deepEqual(issues(single), []);
   assert.match(single, /本次范围 4 页/);
@@ -168,7 +185,7 @@ test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 N
   }
   const detail = await docs(topic);
   assert.match(detail, /plugins\/lib\/topic\.md\s+全页/);
-  assert.doesNotMatch(detail, /插件阅读入口|文档入口：/);
+  assert.doesNotMatch(detail, /插件阅读入口|文档入口：|核心插件说明/);
 });
 
 test("文档审阅插件可从隔离发行源安装并由另一个项目调用", { timeout: 120_000 }, async t => {

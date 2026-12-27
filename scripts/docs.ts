@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
 import type { Context } from "@just-run/contracts";
@@ -31,65 +31,80 @@ const reviewAt = { characters: 8000, lines: 200, section: 40, line: 120, paragra
 const managed = /^(changes|docs\/records\/decisions|examples\/decision\/sample decisions)\//;
 const clientRoot = "plugins/client-*";
 const clientPackages = ["pyproject.toml", "Cargo.toml"];
-const pluginFiles = new Set(["jr.yaml", "package.json", ...clientPackages]);
+const markers = ["jr.yaml", "package.json", ...clientPackages];
+const sourcePatterns = ["jr.yaml", projectTrees + "/**/jr.yaml", "plugins/**/package.json",
+  ...clientPackages.map(name => clientRoot + "/" + name)];
 
 // 示例和测量清单仍可提供阅读入口，但不单独要求插件说明。
 function pluginSource(file: string) {
-  return file.startsWith("plugins/") && pluginFiles.has(basename(file))
+  return file.startsWith("plugins/") && markers.includes(basename(file))
     && !/\/(examples|benchmarks|tests?|fixtures|_resources)\//.test(file);
 }
 
-function readingSources(root: string, selected?: string) {
-  if (selected) {
-    if (selected.endsWith(".yaml")) return { manifests: [selected], packages: [] };
-    const manifest = join(selected, "jr.yaml");
-    if (!existsSync(manifest)) {
-      const names = matchesGlob(relative(root, selected), clientRoot) ? ["package.json", ...clientPackages] : ["package.json"];
-      const pkg = names.map(name => join(selected, name)).find(existsSync);
-      if (pkg) return { manifests: [], packages: [pkg] };
-    }
-    return { manifests: [manifest], packages: [] };
+// 点查和全仓按相同优先级选一个入口，不依赖文件名字典序。
+function selectedSource(directory: string, prefix: string) {
+  for (const name of markers) {
+    if (clientPackages.includes(name) && !matchesGlob(prefix, clientRoot)) continue;
+    const file = join(directory, name);
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info) continue;
+    if (!info.isFile()) throw new Error(file + "：需要普通文件");
+    return file;
   }
-
-  const paths = collectProjectFiles({
-    projectRoot: root,
-    selection: {
-      // 配套材料里可以有供复制的清单，阅读入口仍由引用它的正文提供。
-      patterns: ["jr.yaml", projectTrees + "/**/jr.yaml", "plugins/**/package.json",
-        ...clientPackages.map(name => clientRoot + "/" + name), "!**/_resources/**", excluded],
-      useDefaultExcludes: false,
-    },
-  });
-  const manifests = paths.filter(path => path.endsWith(".yaml")).map(path => join(root, path));
-  const seen = new Set(manifests.map(dirname));
-  const packages = [];
-  for (const path of paths) {
-    if (path.endsWith(".yaml") || !pluginSource(path)) continue;
-    const file = join(root, path);
-    const dir = dirname(file);
-    if (seen.has(dir)) continue;
-    seen.add(dir);
-    packages.push(file);
-  }
-  return { manifests, packages };
+  return join(directory, "jr.yaml"); // 由清单读取器报告缺失。
 }
 
-async function guideIssues(source: string, doc: Documentation) {
-  const issues: string[] = [];
-  if (basename(source) !== "jr.yaml") issues.push("缺 jr.yaml");
-  else {
-    // 只展开明示的摘要，不用目录名补 name，也不依赖命令树或动作导出。
-    const { readDocument } = await import("@just-run/dsl/document");
-    const { expandFields } = await import("@just-run/dsl");
-    const fields = ["name", "description"];
-    const summary = expandFields(await readDocument(source), source, fields);
-    for (const field of fields) {
-      const value = summary[field];
-      if (typeof value !== "string" || !value.trim()) issues.push(`jr.yaml 的 ${field} 需要非空字符串`);
+function inventory(projectRoot: string, all: boolean) {
+  const markdownFiles = documentationLinks.options.files;
+  const patterns = all ? [...sourcePatterns, ...markdownFiles.patterns] : markdownFiles.patterns;
+  const paths = collectProjectFiles({ projectRoot, selection: { ...markdownFiles, patterns } });
+  const files: string[] = [];
+  const projects = new Map<string, string>();
+  for (const path of paths) {
+    const name = basename(path);
+    if (!markers.includes(name)) {
+      files.push(path);
+      continue;
     }
+    // 配套材料里的清单不产生入口，Markdown 仍须从正文可达。
+    if (path.includes("/_resources/") || name !== "jr.yaml" && !pluginSource(path)) continue;
+    const dir = dirname(path);
+    const prior = projects.get(dir);
+    if (!prior || markers.indexOf(name) < markers.indexOf(prior)) projects.set(dir, name);
   }
-  if (doc.status !== "available" || doc.entry !== join(dirname(source), "README.md")) issues.push("未定位到同目录 README.md");
-  return issues;
+  const sources = Array.from(projects, ([dir, name]) => join(projectRoot, dir, name));
+  return { files, sources };
+}
+
+// describe 回调只返回阅读入口。仓库单独检查核心清单的明示摘要，不展开命令和动作。
+async function guideIssues(guides: { source: string; doc: Documentation }[], display: (file: string) => string) {
+  const gaps: string[] = [];
+  if (!guides.length) return gaps;
+  const { readDocument } = await import("@just-run/dsl/document");
+  const { expandFields } = await import("@just-run/dsl");
+  const fields = ["name", "description"];
+  for (const { source, doc } of guides) {
+    const issues: string[] = [];
+    if (basename(source) !== "jr.yaml") issues.push("缺 jr.yaml");
+    else {
+      const raw = await readDocument(source);
+      let summary;
+      try {
+        summary = expandFields(raw, source, fields);
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : "清单格式错误";
+        throw new Error(source + "：无法展开插件摘要，" + reason, { cause });
+      }
+      for (const field of fields) {
+        const value = summary[field];
+        if (typeof value !== "string" || !value.trim()) issues.push(`jr.yaml 的 ${field} 需要非空字符串`);
+      }
+    }
+    const dir = dirname(source);
+    if (doc.status !== "available" || doc.entry !== join(dir, "README.md")) issues.push("未定位到同目录 README.md");
+    if (issues.length) gaps.push(`  ${display(dir)}：${issues.join("；")}`);
+  }
+  return gaps;
 }
 
 function reportLength(group: string, pages: ReviewResult["pages"], log: (line: string) => void) {
@@ -122,7 +137,10 @@ export async function run(input: Json, ctx: Context) {
   if (projectIndex >= 0 && (args.length !== 2 || projectIndex !== 0)) throw new Error("用法：docs [文件...] 或 docs --project <项目目录或 jr.yaml>");
   const selectedProject = projectIndex >= 0 ? resolve(args[1]) : undefined;
   const display = (file: string) => relative(projectRoot, file).replaceAll(sep, "/");
-  const files = collectProjectFiles({ projectRoot, selection: documentationLinks.options.files });
+  const directory = selectedProject?.endsWith(".yaml") ? dirname(selectedProject) : selectedProject;
+  const prefix = directory ? display(directory) : "";
+  if (prefix === ".." || prefix.startsWith("../") || isAbsolute(prefix)) throw new Error("项目不在仓库审阅范围：" + selectedProject);
+  const { files, sources } = inventory(projectRoot, !args.length);
   const logLines: string[] = [];
   const log = (line: string) => logLines.push(line);
   if (args.length && !selectedProject) {
@@ -141,19 +159,17 @@ export async function run(input: Json, ctx: Context) {
     }
     return logLines.join("\n") + "\n";
   }
-  const directory = selectedProject?.endsWith(".yaml") ? dirname(selectedProject) : selectedProject;
-  const prefix = directory ? display(directory) : "";
-  if (prefix === ".." || prefix.startsWith("../") || isAbsolute(prefix)) throw new Error("项目不在仓库审阅范围：" + selectedProject);
   const pages = files.filter(file => !managed.test(file) && (!prefix || file.startsWith(prefix + "/")))
     .map(file => join(projectRoot, file));
-  const { manifests, packages } = readingSources(projectRoot, selectedProject);
-  const docs = manifests.length ? await ctx.call(input.describe, { files: manifests }) as Documentation[] : [];
+  if (selectedProject) sources.push(selectedProject.endsWith(".yaml") ? selectedProject : selectedSource(selectedProject, prefix));
+  const { manifests = [], packages = [] } = Object.groupBy(sources, file => file.endsWith(".yaml") ? "manifests" : "packages");
+  const docs = manifests.length ? await ctx.call(input.describe, { files: manifests }) : [];
   if (!Array.isArray(docs) || docs.length !== manifests.length) throw new Error("项目清单与阅读入口数量不一致");
   const roots = selectedProject ? [] : entries.map(file => join(projectRoot, file));
   const missing: string[] = [], unknown: string[] = [];
-  const gaps: string[] = [];
-  let plugins = 0, core = 0;
-  async function record(source: string, doc: Documentation) {
+  const guides: { source: string; doc: Documentation }[] = [];
+  let plugins = 0;
+  function record(source: string, doc: Documentation) {
     if (doc.status === "available") roots.push(doc.entry);
     const file = display(source);
     const plugin = pluginSource(file);
@@ -162,26 +178,30 @@ export async function run(input: Json, ctx: Context) {
     const path = selectedProject ? source : file;
     if (doc.status === "unavailable") missing.push(path);
     if (doc.status === "unknown") unknown.push(path);
-    if (!plugin || file.startsWith("plugins/extensions/")) return;
-    core++;
-    const issues = await guideIssues(source, doc);
-    if (issues.length) gaps.push(`  ${display(dirname(source))}：${issues.join("；")}`);
+    if (plugin && !file.startsWith("plugins/extensions/")) guides.push({ source, doc });
   }
-  for (const [index, doc] of docs.entries()) await record(manifests[index], doc);
+  for (const [index, doc] of docs.entries()) {
+    const source = manifests[index];
+    if (object(doc) && (doc.status === "unknown" || doc.status === "unavailable")) record(source, { status: doc.status });
+    else if (object(doc) && doc.status === "available" && typeof doc.entry === "string" && isAbsolute(doc.entry)) {
+      record(source, { status: doc.status, entry: doc.entry });
+    } else throw new Error(source + "：describe 回调未返回有效的阅读入口状态或绝对路径");
+  }
   if (packages.length) {
     const available = new Set(pages);
     for (const pkg of packages) {
       const entry = join(dirname(pkg), "README.md");
-      await record(pkg, available.has(entry) ? { status: "available", entry } : { status: "unavailable" });
+      record(pkg, available.has(entry) ? { status: "available", entry } : { status: "unavailable" });
     }
   }
+  const gaps = await guideIssues(guides, display);
   const result = await ctx.call(input.review, { files: pages, entries: roots, limits: reviewAt }) as ReviewResult;
   const reviewed = result.pages.map(page => ({ ...page, file: display(page.file), directory: display(page.directory) || "." }));
   log(`结构审阅（仅提示）：工作树 ${files.length} 页，本次范围 ${reviewed.length} 页。`);
   if (!selectedProject) log(`插件阅读入口：共 ${plugins} 个，缺失 ${missing.length} 个，无法确认 ${unknown.length} 个。`);
   for (const path of missing) log("项目未提供可读文档入口：" + path);
   for (const path of unknown) log("无法确认项目文档入口：" + path);
-  if (!selectedProject || core) log(`核心插件说明：共 ${core} 个，待补 ${gaps.length} 个。`);
+  if (!selectedProject || guides.length) log(`核心插件说明：共 ${guides.length} 个，待补 ${gaps.length} 个。`);
   for (const gap of gaps) log(gap);
   // 资源和正文共用阅读路径，篇幅分开看，避免样本或模板淹没操作说明。
   const sections = Map.groupBy(reviewed, page => {

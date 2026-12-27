@@ -1,40 +1,22 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
+import { isStringArray, object } from "@just-run/contracts/values";
+import { developmentWorkspace } from "./fixtures/development.ts";
 
-function fixture(t: TestContext) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "jr-setup-test-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const dir of ["scripts", "plugins", "bin", "plugins/contracts"]) mkdirSync(join(root, dir), { recursive: true });
-  copyFileSync(new URL("../../plugins/contracts/values.ts", import.meta.url), join(root, "plugins/contracts/values.ts"));
-  writeFileSync(join(root, "package.json"), '{"type":"module"}');
-  writeFileSync(join(root, "pnpm-lock.yaml"), "root lock\n");
-  for (const script of ["setup-development.ts", "dev-plugins.ts"]) {
-    copyFileSync(new URL("../../scripts/" + script, import.meta.url), join(root, "scripts", script));
-  }
-  writeFileSync(join(root, "scripts/dev-plugins.json"), JSON.stringify(["alpha", "empty"]));
-  const log = join(root, "calls.jsonl");
-  writeFileSync(log, "");
-  const mock = join(root, "bin/mock-pnpm.cjs");
-  writeFileSync(mock, `
-    const assert = require("node:assert/strict");
-    const fs = require("node:fs");
-    fs.appendFileSync(process.env.CALL_LOG, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }) + "\\n");
-    assert.ok(!Object.keys(process.env).some(name => name.toLowerCase() === "npm_config_workspace_dir"));
-    assert.equal(process.env.pnpm_config_verify_deps_before_run, "false");
-    if (process.env.FAIL_AT && process.cwd().endsWith(process.env.FAIL_AT)) process.exit(9);
-  `);
-  if (process.platform === "win32") {
-    writeFileSync(join(root, "bin/pnpm.cmd"), `@echo off\r\n"${process.execPath}" "${mock}" %*\r\n`);
-  } else {
-    const executable = join(root, "bin/pnpm");
-    writeFileSync(executable, `#!/usr/bin/env node\nimport ${JSON.stringify(pathToFileURL(mock).href)};\n`);
-    chmodSync(executable, 0o755);
-  }
+async function fixture(t: TestContext) {
+  const { root, put } = await developmentWorkspace(t, ["alpha", "empty"], ["setup-development"]);
+  await put("pnpm-lock.yaml", "root lock\n");
+  const log = await put("calls.jsonl", "");
+  mkdirSync(join(root, "bin"));
+  const windows = process.platform === "win32";
+  const mock = join(root, "bin", windows ? "mock-pnpm.mjs" : "pnpm");
+  copyFileSync(new URL("./fixtures/mock-pnpm.mjs", import.meta.url), mock);
+  if (windows) await put("bin/pnpm.cmd", '@echo off\r\nnode "%~dp0mock-pnpm.mjs" %*\r\n');
+  else chmodSync(mock, 0o755);
   function plugin(name: string, manifest: object, lock = true) {
     const dir = join(root, "plugins", name);
     mkdirSync(dir, { recursive: true });
@@ -47,10 +29,10 @@ function fixture(t: TestContext) {
   plugin("empty", {}, false);
   plugin("bad", { dependencies: { b: "1" }, scripts: { "setup:dev": "prepare" } }, false);
   function execute(file: string, args: string[], extra: NodeJS.ProcessEnv = {}) {
-    const result = spawnSync(process.execPath, [join(root, file), ...args], {
+    const result = spawnSync(process.execPath, ["--no-global-search-paths", join(root, file), ...args], {
       cwd: root, encoding: "utf8", timeout: 30_000, env: {
-        ...process.env, ...extra,
-        PATH: [join(root, "bin"), dirname(process.execPath), process.env.PATH].join(delimiter),
+        SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, ...extra,
+        PATH: [join(root, "bin"), dirname(process.execPath)].join(delimiter),
         CALL_LOG: log,
         NPM_CONFIG_WORKSPACE_DIR: join(root, "external-workspace"),
         PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "install",
@@ -59,8 +41,12 @@ function fixture(t: TestContext) {
     if (result.error) throw result.error;
     return result;
   }
-  function calls(): { cwd: string; args: string[] }[] {
-    return readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
+  function calls() {
+    return readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => {
+      const call: unknown = JSON.parse(line);
+      assert(object(call) && typeof call.cwd === "string" && isStringArray(call.args));
+      return { cwd: call.cwd, args: call.args };
+    });
   }
   return {
     root, execute, calls,
@@ -69,8 +55,8 @@ function fixture(t: TestContext) {
 }
 
 const install = ["install", "--frozen-lockfile", "--ignore-scripts", "--ignore-workspace"];
-test("default 按根、清单顺序准备，安装前运行插件准备且跳过无锁纯 Node 插件", (t) => {
-  const lab = fixture(t);
+test("default 按根、清单顺序准备，安装前运行插件准备且跳过无锁纯 Node 插件", async t => {
+  const lab = await fixture(t);
   const result = lab.run(["default"]);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(lab.calls(), [
@@ -82,8 +68,8 @@ test("default 按根、清单顺序准备，安装前运行插件准备且跳过
   assert.equal(readFileSync(join(lab.root, "plugins/alpha/pnpm-lock.yaml"), "utf8"), "alpha lock\n");
 });
 
-test("plugin 只准备点名对象、去重，并在任何操作前验证全部名称", (t) => {
-  const lab = fixture(t);
+test("plugin 只准备点名对象、去重，并在任何操作前验证全部名称", async t => {
+  const lab = await fixture(t);
   const invalid = lab.run(["plugin", "beta", "../alpha"]);
   assert.equal(invalid.status, 1, invalid.stderr);
   assert.match(invalid.stderr, /找不到独立插件 \.\.\/alpha/);
@@ -93,23 +79,23 @@ test("plugin 只准备点名对象、去重，并在任何操作前验证全部�
   assert.deepEqual(lab.calls(), [{ cwd: join(lab.root, "plugins/beta"), args: install }]);
 });
 
-test("缺锁、准备失败或命令不合法时停止并返回非零", (t) => {
-  const lab = fixture(t);
+test("缺锁、准备失败或命令不合法时停止并返回非零", async t => {
+  const lab = await fixture(t);
   const missing = lab.run(["plugin", "bad", "beta"]);
   assert.equal(missing.status, 1, missing.stderr);
   assert.match(missing.stderr, /bad.*pnpm-lock\.yaml/);
   assert.deepEqual(lab.calls(), []);
-  const failed = lab.run(["default"], { FAIL_AT: "alpha" });
+  const failed = lab.run(["default"], { FAIL_AT: join(lab.root, "plugins/alpha") });
   assert.equal(failed.status, 1, failed.stderr);
   assert.match(failed.stderr, /alpha.*失败/);
-  assert.equal(lab.calls().length, 2);
+  assert.deepEqual(lab.calls().map(call => call.args), [install, ["run", "setup:dev"]]);
   const usage = lab.run(["plugin"]);
   assert.equal(usage.status, 1, usage.stderr);
   assert.match(usage.stderr, /用法/);
 });
 
-test("导入无副作用，受信调用方可单独准备插件", (t) => {
-  const lab = fixture(t);
+test("导入无副作用，受信调用方可单独准备插件", async t => {
+  const lab = await fixture(t);
   writeFileSync(join(lab.root, "caller.ts"), `import { preparePlugin } from './scripts/setup-development.ts';\nif (process.argv[2]) await preparePlugin('beta');\n`);
   const imported = lab.execute("caller.ts", []);
   assert.equal(imported.status, 0, imported.stderr);
@@ -119,8 +105,8 @@ test("导入无副作用，受信调用方可单独准备插件", (t) => {
   assert.deepEqual(lab.calls(), [{ cwd: join(lab.root, "plugins/beta"), args: install }]);
 });
 
-test("分组插件使用完整名称，项目内、依赖目录和链接不参与发现", (t) => {
-  const lab = fixture(t);
+test("分组插件使用完整名称，项目内、依赖目录和链接不参与发现", async t => {
+  const lab = await fixture(t);
   for (const path of ["build", "group/first", "group/build", "group/build/hidden", "group/node_modules/hidden", "alpha/example"]) {
     const dir = join(lab.root, "plugins", path);
     mkdirSync(dir, { recursive: true });
@@ -139,9 +125,8 @@ test("分组插件使用完整名称，项目内、依赖目录和链接不参�
   const selected = lab.run(["plugin", "group/build"]);
   assert.equal(selected.status, 0, selected.stderr);
   assert.deepEqual(lab.calls().slice(2), [{ cwd: join(lab.root, "plugins/group/build"), args: install }]);
+  const { developmentPlugins } = await import(pathToFileURL(join(lab.root, "scripts/dev-plugins.ts")).href);
   for (const name of ["first", "group/./build", "group/../alpha", "group/link", "group/build/hidden", "group/node_modules/hidden", "alpha/example", "yaml/example"]) {
-    const result = lab.run(["plugin", name]);
-    assert.equal(result.status, 1, name);
-    assert.match(result.stderr, /找不到独立插件/);
+    assert.throws(() => developmentPlugins([name]), /找不到独立插件/, name);
   }
 });

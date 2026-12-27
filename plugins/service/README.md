@@ -4,6 +4,7 @@
 
 - **在终端提交**：用 `global-jr batch` [连接服务、提交和查询批次](docs/requests/batches.md)。还没有服务时，可先试[本机计数示例](examples/count.md)。
 - **在 JR 请求里取得回执对象**：用随版客户端动作，先[离线预览](#先预览一次查询)，再[提交计数请求](docs/requests/actions.md#试跑计数请求)。
+- **向已有服务上报观测值或事件**：用 [Events 动作](../events/README.md#向已有服务上报)。由管理员[授权上报](docs/operations/instances.md#为监测项目授权上报)并[核对触发批次](docs/operations/events.md#控制规则和批次)。
 - **从应用调用**：Node 用 [Runtime](../runtime/README.md#连接服务)；Python 和 Rust 可在[本机提交单个动作并互查结果](docs/clients/python-rust.md)。
 - **让多个项目共用服务**：由管理员[配置实例、开放动作和检查运行状态](#部署和维护服务)。
 

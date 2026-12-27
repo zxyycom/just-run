@@ -1,19 +1,14 @@
-import { checkId, jobError, jobPending, openClient, type Connection, type ExecutionControl } from "./client.ts";
-import type { Context, Json } from "@just-run/contracts";
+import { checkId, jobError, jobPending, openActionClient, type ActionTarget, type ExecutionControl } from "./client.ts";
+import type { Context } from "@just-run/contracts";
+import type { Json } from "@just-run/contracts/values";
 
-type Target = Omit<Connection, "start">;
-type Job = Target & { id: string; wait?: boolean };
-
-// 只传连接字段，不从业务请求选择入口、启动服务或授权本地文件。
-function service({ config, connect, tokenEnv }: Target, ctx?: Context) {
-  return openClient({ config, connect, tokenEnv, signal: ctx?.signal });
-}
+type Job = ActionTarget & { id: string; wait?: boolean };
 
 async function invoke(input: Job, ctx?: Context, body?: Json) {
   const { id, wait } = input;
   checkId(id);
   try {
-    const client = await service(input, ctx);
+    const client = await openActionClient(input, ctx?.signal);
     if (body === undefined) return await (wait ? client.wait(id) : client.query(id));
     const receipt = await client.submit(id, body);
     return wait && jobPending(receipt.status) ? await client.wait(receipt) : receipt;
@@ -30,15 +25,15 @@ export function query(input: Job, ctx?: Context) {
   return invoke(input, ctx);
 }
 
-export async function controlExecutions(input: Target & ExecutionControl, ctx?: Context) {
+export async function controlExecutions(input: ActionTarget & ExecutionControl, ctx?: Context) {
   const { id, op, executionIds } = input;
-  return (await service(input, ctx)).controlExecutions({ id, op, executionIds });
+  return (await openActionClient(input, ctx?.signal)).controlExecutions({ id, op, executionIds });
 }
 
-export async function queryControl(input: Target & { id: string }, ctx?: Context) {
-  return (await service(input, ctx)).queryControl(input.id);
+export async function queryControl(input: ActionTarget & { id: string }, ctx?: Context) {
+  return (await openActionClient(input, ctx?.signal)).queryControl(input.id);
 }
 
-export async function queryExecutions(input: Target & { executionIds: string[] }, ctx?: Context) {
-  return (await service(input, ctx)).queryExecutions(input.executionIds);
+export async function queryExecutions(input: ActionTarget & { executionIds: string[] }, ctx?: Context) {
+  return (await openActionClient(input, ctx?.signal)).queryExecutions(input.executionIds);
 }

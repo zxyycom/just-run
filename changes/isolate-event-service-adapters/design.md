@@ -38,3 +38,14 @@ Events 解释 JR 输入，Service 客户端组装管理请求，宿主决定何�
 ## Open Questions
 
 无。
+
+## 验收记录
+
+Linux x64、Node 24.18.0 / 26.8.2、pnpm 11.9.0、Bun 1.4.4。沿用[触发职责](../../docs/records/decisions/261218-separate-subscriptions-from-admission.md)，未增依赖或改锁。
+
+- **源码**：在库外按锁离线恢复并核实 12 条客户端链接；事件流和时间计算无需 Service 或内核。复跑 README。
+  独立 Runtime、事件、回环、Remote 和宿主触发测试 30 项全过。四动作只传所需字段；订阅请求不提前执行，采样失败和连接冲突不发请求，等待取消不重发。
+- **临时服务**：`node tests/service/events.integration.ts` 覆盖重启后只触发 19、17，越权 403，退订后 404。同序号事件和观测各命中一次，重复上报后仍是 6 个批次。
+- **随版客户端**：`bun run build` 后对完整构建、仅复制 CLI 与 Events 和 Time 的独立目录各复跑事件专项。两次都通过，宿主为源码服务。
+  独立 CLI 的 `show` 确认 after 只读，`run` 对 at=11、delay=5 返回 nextAt=16。
+- **库与门禁**：`node tests/service/embed-runtime.integration.ts` 类型、事件、计时和续查通过。`bun run gate` 8 项通过，4 项未选；完整组合再跑全域。未操作实际服务。

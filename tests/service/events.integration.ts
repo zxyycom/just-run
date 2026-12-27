@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { scheduleTime } from "../../plugins/time/index.ts";
 import { connect } from "../../plugins/service/client.ts";
-import { object, type Json } from "../../plugins/contracts/model.ts";
+import { object, type Json } from "@just-run/contracts/values";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { expand } from "../../plugins/dsl/request.ts";
 import { createRuntime } from "../../plugins/execution/runtime.ts";
@@ -113,8 +113,17 @@ try {
     { id: "emit", result: { accepted: true } }, { id: "observe", result: { accepted: true } },
   ]);
   assert.deepEqual(Object.fromEntries(await notifications(4)), { changed: "account", low: 13 });
+
+  // 先复位，再用同一观测序号报低值，避免阈值尚未复位掩盖重复上报。
+  const next = { ...report, sequence: report.sequence + 1 };
+  await invoke("events.observe", { ...next, value: 30 });
+  assert.deepEqual(await invoke("events.observe", { ...next, value: 12 }), { accepted: true });
+  assert.deepEqual(await invoke("events.emit", report), { accepted: true });
+  const page = await client.list(0, 1);
+  assert(object(page) && page.total === 6);
+
   await invoke("events.unsubscribe", { ...admin, name: "low" });
-  await assert.rejects(invoke("events.observe", { ...report, sequence: report.sequence + 1, value: 19 }), { statusCode: 404 });
+  await assert.rejects(invoke("events.observe", { ...next, sequence: next.sequence + 1, value: 19 }), { statusCode: 404 });
 } finally {
   await server.close();
   await server.closed;

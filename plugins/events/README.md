@@ -6,10 +6,10 @@
 
 按[随版路径](../README.md#组合随版工具动作)将 `plugins/events/jr.yaml` 绑定为 `events`。运行 `global-jr show observe --from events --kind action --in .` 核对上报字段，查询本身不会上报。
 
-动作只连接已有服务，沿用 [Service 的连接和令牌参数](../service/docs/requests/actions.md#客户端动作的输入和回执)。从源码调用这些动作时，Events 还需能导入 `@just-run/service/client`。
+四个动作只连接已有服务，沿用 [Service 的连接和令牌参数](../service/docs/requests/actions.md#客户端动作的输入和回执)。随版动作已包含客户端；从源码调用时，Events 需能导入 `@just-run/service/client`。
 
 - **上报方**：用 `observe` 发送数值，无数值时用 `emit`（对应终端的 `event`）。只上报获准的 `source` 和 `object`，按类型、来源和对象递增 `sequence`。
-- **管理员**：用 `subscribe` 注册[持久订阅](../service/docs/operations/events.md#订阅和上报)，用 `unsubscribe` 按名称取消。两者返回的 `id` 是订阅名，不是批次提交号。
+- **管理员**：用 `subscribe` 注册[持久订阅](../service/docs/operations/events.md#订阅和上报)，用 `unsubscribe` 按名称取消。注册时原样提交 `request`，由服务在规则触发后执行。两者返回的 `id` 是订阅名，不是批次提交号。
 
 ### 用只读动作采样上报
 
@@ -21,7 +21,9 @@ plugins:
   sample: {module: ./monitor/account.mjs#check, readOnly: true}
 ```
 
-`value` 可直接传数值，也可像下例一样在调用方取值。上报方在调用进程中注入 `JR_REPORT`，按实际地址准备 `report.yaml`。示例接在 `monitor/observe.yaml` 的序号 1 之后；若已报过序号 2，改用更大序号。
+`value` 可直接传数值，也可像下例一样在调用方取值。采样失败时不发送观测。
+
+上报方在调用进程中注入 `JR_REPORT`，按实际地址准备 `report.yaml`。示例接在 `monitor/observe.yaml` 的序号 1 之后；若已报过序号 2，改用更大序号。
 
 ```yaml
 run:
@@ -36,11 +38,11 @@ run:
 
 在工作目录用 `global-jr preview report.yaml` 核对输入，确认后执行 `global-jr run report.yaml`。
 
-`accepted: true` 只表示服务处理了上报。由管理员[核对阈值复位和下一次提醒](../service/docs/operations/events.md#从请求上报)。
+`observe` 和 `emit` 返回 `{accepted: true}` 只表示服务处理了上报，重复序号不会产生新批次。等待回执时取消，动作不会自动重发，服务仍可能已收到上报。由管理员[核对阈值复位和下一次提醒](../service/docs/operations/events.md#从请求上报)。
 
 ## 在进程内监听
 
-用 Node.js 24.18+ 在源码目录 `plugins/events/` 运行：
+只用 `@just-run/events` 投递时，无需 Service 或调度内核。用 Node.js 24.18+ 在源码目录 `plugins/events/` 运行：
 
 ```sh
 node --input-type=module <<'JS'

@@ -1,5 +1,5 @@
 name: jr-events
-description: 在指定服务上管理订阅、上报观测和发布事件
+description: 在进程内投递事件，或连接已有服务管理订阅、上报观测值和事件
 defs:
   accepted:
     type: object

@@ -46,12 +46,48 @@ export function checkAction(action: string) {
   if (typeof action !== "string" || !/^[a-z][a-z0-9-]*$/.test(action)) throw new Error("无效的管理动作名");
 }
 
-export type Connection = {
+export type ActionTarget = {
   connect?: string;
   config?: string;
   tokenEnv?: string;
-  start?: boolean;
 };
+export type Connection = ActionTarget & { start?: boolean };
+
+// 动作只连接已有服务。不把业务输入当成启动选项，也不授予本机管理权限。
+export function openActionClient({ config, connect, tokenEnv }: ActionTarget, signal?: AbortSignal) {
+  return openClient({ config, connect, tokenEnv, signal });
+}
+
+export type Subscription = ActionTarget & { name: string; actions: string[]; objects: string[]; when: Json; request: Json };
+export type EventReport = ActionTarget & { source: string; object: string; sequence: number };
+
+export async function subscribe(input: Subscription, signal: AbortSignal) {
+  const { name, actions, objects, when, request } = input;
+  const client = await openActionClient(input, signal);
+  await client.manage("subscribe", { name, actions, objects, when, request });
+  return { id: name };
+}
+
+export async function unsubscribe(input: ActionTarget & { name: string }, signal: AbortSignal) {
+  const { name } = input;
+  const client = await openActionClient(input, signal);
+  await client.manage("unsubscribe", { name });
+  return { id: name };
+}
+
+export async function observe(input: EventReport, value: Json, signal: AbortSignal) {
+  const { source, object, sequence } = input;
+  const client = await openActionClient(input, signal);
+  await client.manage("observe", { source, object, sequence, value });
+  return { accepted: true };
+}
+
+export async function emit(input: EventReport, signal: AbortSignal) {
+  const { source, object, sequence } = input;
+  const client = await openActionClient(input, signal);
+  await client.manage("event", { source, object, sequence });
+  return { accepted: true };
+}
 
 // 不看子进程的控制台输出。只在它完成初始化或报告端口竞争后重新验证服务。
 export async function launchService(config: string, host?: { entry: string; version: string; name: string; idle: boolean }) {
@@ -103,7 +139,7 @@ type ExecutionRequest = ExecutionControl
   | { executionIds: string[]; id?: never; op?: never };
 
 export async function openClient(
-  options: Omit<Connection, "start"> & { signal?: AbortSignal },
+  options: ActionTarget & { signal?: AbortSignal },
   operator?: { settings?: Json; launch?: (config: string) => Promise<void> },
 ) {
   if (options.config !== undefined && options.connect !== undefined) throw new Error("config 与 connect 只能指定一个");

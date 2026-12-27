@@ -1,2 +1,2 @@
 name: jr-inputs
-description: 读取标准输入、准备动作输入与所需文件
+description: 从文件、标准输入或字符串构造请求，按目标槽位准备本地附件

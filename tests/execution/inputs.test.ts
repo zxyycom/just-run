@@ -92,6 +92,7 @@ test("整批预检通过才解析已授权槽位；异名同内容在同一批�
   assert.deepEqual(sent, []);
   await assert.rejects(prepareInputs(request, slots, supply, base, { eagle: sources.eagle }), /library.*未授权/);
   assert.equal(lookups.length, 0, "后项缺授权时前项也不能读");
+  assert.deepEqual(sent, [], "后项缺授权时不能先补件");
   const result = await prepareInputs(request, slots, supply, base, sources);
   assert.deepEqual(lookups.sort(), ["E1", "L1"]);
   assert.deepEqual(sent, [sha256]);

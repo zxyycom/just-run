@@ -10,6 +10,7 @@ import { parseJson, parseRequest } from "@just-run/dsl/document";
 import { requestRoot } from "@just-run/dsl/tasks";
 import { executionControl, queueVersion, validId } from "./protocol.ts";
 import type { CallStatus } from "@just-run/contracts";
+import { InvalidSlots, mayUseLocalInputs } from "@just-run/contracts/local-inputs";
 import { object, type Json } from "@just-run/contracts/values";
 
 export function endpoint(address: string, listen = false): URL {
@@ -64,14 +65,6 @@ export function jsonInit(method: string, value?: Json): Request {
 
 export function jobPending(status: Json) {
   return status === "queued" || status === "running";
-}
-
-// 这里只判断是否需要查询槽位。字段出现在普通数据或被变体覆盖时，不代表可以读取文件。
-function mayUseLocalInputs(value: Json): boolean {
-  if (Array.isArray(value)) return value.some(mayUseLocalInputs);
-  if (!object(value)) return false;
-  return Object.keys(value).some(key =>
-    key === "$file" || key === "$library" || key === "$eagle" || mayUseLocalInputs(value[key]));
 }
 
 export function jobError(id: string, cause: unknown, kind: IdentifierKind = "提交号") {
@@ -303,7 +296,11 @@ export function jobRequests(channel: Channel, health: Awaited<ReturnType<Channel
       if (inputs || mayUseLocalInputs(root)) {
         const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" }, signal });
         const slots = await json(response);
-        body = await prepare(root, slots, response);
+        try {
+          body = await prepare(root, slots, response);
+        } catch (error) {
+          throw error instanceof InvalidSlots ? protocolError(response, error.message) : error;
+        }
       }
       const reply = await send(path, {
         ...jsonInit("PUT", body), signal, onDispatch() { dispatched = true; },

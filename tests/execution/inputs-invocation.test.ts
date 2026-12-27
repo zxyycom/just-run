@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { access, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -27,6 +28,36 @@ function stream(...chunks: (string | Buffer)[]) {
   };
 }
 
+test("读请求不加载附件摘要或暂存实现，二进制 stdin 才需要它们", () => {
+  // 本文件已导入 prepareInputs，须在新进程里从包导出观察第一次加载。
+  execFileSync(process.execPath, ["--no-global-search-paths", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { registerHooks } from "node:module";
+    import { Readable } from "node:stream";
+    const fingerprint = import.meta.resolve("@just-run/paths/fingerprint");
+    const staging = import.meta.resolve("@just-run/inputs/stdin");
+    const loaded = new Set();
+    registerHooks({ load(url, context, next) {
+      if (url === fingerprint || url === staging) loaded.add(url);
+      return next(url, context);
+    } });
+    const { readInvocation } = await import("@just-run/inputs/invocation");
+    const { request } = await readInvocation("-", undefined, process.cwd(), {
+      open: () => Readable.from(["run: {$count: hello}"]),
+    });
+    assert.deepEqual(request, { run: { $count: "hello" } });
+    assert.deepEqual([...loaded], []);
+
+    const { prepareInputs } = await import("@just-run/inputs");
+    const binary = { run: { $show: { src: { $file: "-" } } } };
+    const ready = await prepareInputs(binary, { show: ["/src"] }, async () => {}, process.cwd(), {
+      stdin: { open: () => Readable.from([Buffer.from([255])]) },
+    });
+    assert.equal(ready.run.$show.src.size, 1);
+    assert.deepEqual(loaded, new Set([fingerprint, staging]));
+  `], { cwd: join(import.meta.dirname, "../../plugins/inputs"), stdio: "pipe", timeout: 15_000, windowsHide: true });
+});
+
 test("命令解析、帮助不读 stdin，只有动作主动取用才能消费一次", async () => {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
   const cwd = lab.path;
@@ -49,7 +80,6 @@ test("命令解析、帮助不读 stdin，只有动作主动取用才能消费�
   assert.equal(consumed.exitCode, 0, consumed.stderr);
   assert.deepEqual(JSON.parse(consumed.stdout), { input: { manifest: "-" }, text: "profile: inside" });
   assert.equal(stdin.opens, 1);
-  assert.deepEqual((await readInvocation("echo", "-", cwd)).request, { run: { $echo: "-" } });
 });
 
 test("只有直接执行取得命令上下文，求键和只读子调用不能借用 stdin", async () => {
@@ -125,7 +155,11 @@ test("整批授权和读者冲突在消费 stdin 前拒绝；先读文档后不�
   assert.deepEqual(await prepareInputs(structuredClone(opaque), slots, upload, jobs, { stdin: blocked }), opaque);
   assert.equal(blocked.opens, 0);
   const document = stream(JSON.stringify(attachment));
+  assert.deepEqual((await readInvocation("count", "-", cwd, document)).request, { run: { $count: "-" } });
+  assert.equal(document.opens, 0);
   const outer = await readInvocation("-", undefined, cwd, document);
+  assert.equal(outer.stdin, document);
+  assert.equal(document.opens, 1);
   await assert.rejects(prepareInputs(outer.request, slots, upload, outer.base, { stdin: outer.stdin }), /src.*请求文档/);
   assert.equal(document.opens, 1);
   await assert.rejects(prepareInputs(job("missing"), slots, upload, jobs), error =>

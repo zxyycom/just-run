@@ -4,21 +4,22 @@ import { cp, mkdir, readFile, realpath, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, dirname, join, resolve } from "node:path";
 import { json } from "node:stream/consumers";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { listen } from "../support/loopback.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不需要 Service", async t => {
+const plugins = join(import.meta.dirname, "../../plugins");
+
+async function consumer(t: TestContext, allowed: string[]) {
   const { path, home, file, put } = await projectWorkspace(t);
   await put("app/package.json", { private: true, type: "module" });
-  const plugins = join(import.meta.dirname, "../../plugins");
   async function link(dir: string, id: string, source: string) {
     const dest = join(dir, "node_modules", id);
     await mkdir(dirname(dest), { recursive: true });
     await symlink(source, dest, "junction");
   }
-  // 从 Remote 出发遍历生产清单，不复制父包。每个 JR 包只解析自己声明的依赖。
+  // 从选定入口遍历生产清单，不复制父包。每个 JR 包只解析自己声明的依赖。
   const copies = new Map<string, string>();
   async function restore(source: string, name: string): Promise<string> {
     const pkg = JSON.parse(await readFile(join(source, "package.json"), "utf8"));
@@ -32,7 +33,7 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
       assert.equal(pkg.peerDependenciesMeta?.[id]?.optional, true, name + " 要求安装 " + id);
     }
     for (const [id, ref] of Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
-      assert(["@just-run/contracts", "@just-run/schema", "@just-run/dsl", "ajv", "yaml"].includes(id), name + " 多出生产依赖 " + id);
+      assert(allowed.includes(id), name + " 多出生产依赖 " + id);
       assert(typeof ref === "string");
       if (id.startsWith("@just-run/")) assert(ref.startsWith("link:"));
       const dependency = ref.startsWith("link:") ? await restore(resolve(source, ref.slice(5)), id)
@@ -41,21 +42,62 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
     }
     return target;
   }
+  async function run(name: string, code: string, ...args: string[]) {
+    const source = await put("app/" + name + ".mjs", 'import assert from "node:assert/strict";\n' + code);
+    await promisify(execFile)(process.execPath, ["--no-global-search-paths", source, ...args], {
+      cwd: path, env: { HOME: home, USERPROFILE: home, JR_HOME: file("jr"), SystemRoot: process.env.SystemRoot },
+      windowsHide: true, timeout: 15_000,
+    });
+  }
+  return { file, put, link, restore, run };
+}
+
+test("只按 Inputs 生产依赖读请求和交接附件，不需要网络客户端或执行器", async t => {
+  const { file, put, link, restore, run } = await consumer(t,
+    ["@just-run/contracts", "@just-run/dsl", "@just-run/paths", "yaml"]);
+  await link(file("app"), "@just-run/inputs", await restore(join(plugins, "inputs"), "@just-run/inputs"));
+  await put("jobs/request.json", { run: { $show: { src: { $file: "a" } } } });
+  await put("jobs/a", "abc");
+  await run("inputs", `
+    import { readInvocation } from "@just-run/inputs/invocation";
+    import { prepareInputs, InvalidSlots } from "@just-run/inputs";
+    import { hash } from "node:crypto";
+    const { request, base } = await readInvocation("jobs/request.json");
+    const sent = [];
+    const upload = async digest => { sent.push(digest); };
+    await assert.rejects(prepareInputs(request, { show: 1 }, upload, base), InvalidSlots);
+    const ready = await prepareInputs(request, { show: ["/src"] }, upload, base);
+    const sha256 = hash("sha256", "abc");
+    assert.deepEqual(sent, [sha256]);
+    assert.deepEqual(ready, { run: { $show: { src: { sha256, size: 3 } } } });
+  `);
+});
+
+test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不需要 Service", async t => {
+  const { file, link, restore, run } = await consumer(t,
+    ["@just-run/contracts", "@just-run/schema", "@just-run/dsl", "ajv", "yaml"]);
   const remote = await restore(join(plugins, "service/remote"), "@just-run/remote");
   await link(file("app"), "@just-run/remote", remote);
 
-  const submitted: unknown[] = [];
+  const requests: unknown[] = [];
   await using server = createServer(async (req, res) => {
     res.setHeader("X-Just-Run", "1");
     res.setHeader("X-Just-Run-Instance", "desk");
     if (req.url === "/health") {
       return res.end(JSON.stringify({ service: "just-run", version: 1, instance: "desk", admin: false, executionControl: 1 }));
     }
-    if (req.url === "/slots") return res.end(JSON.stringify({ count: ["/from"] }));
+    if (req.url === "/slots") {
+      requests.push([req.method, req.url, req.headers["x-just-run-slots"]]);
+      return res.end(JSON.stringify({ count: ["/from"] }));
+    }
+    if (req.url?.startsWith("/blobs/")) {
+      requests.push([req.method, req.url]);
+      return res.writeHead(404).end();
+    }
     const id = req.url?.slice("/jobs/".length);
     const put = req.method === "PUT";
     if (put) {
-      submitted.push([id, await json(req)]);
+      requests.push([id, await json(req)]);
       if (id === "lost") return res.destroy();
     }
     const executionId = id === "changed" && !put ? "other" : "original";
@@ -67,25 +109,31 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
     }));
   });
   const address = await listen(server);
-  async function run(name: string, code: string) {
-    const source = await put("app/" + name + ".mjs",
-      'import assert from "node:assert/strict";\nconst connect = process.argv[2];\n' + code);
-    await promisify(execFile)(process.execPath, ["--no-global-search-paths", source, address], {
-      cwd: path, env: { HOME: home, USERPROFILE: home, JR_HOME: file("jr"), SystemRoot: process.env.SystemRoot },
-      windowsHide: true, timeout: 15_000,
-    });
-  }
   await run("direct", `
     import { openRemote } from "@just-run/remote";
+    const connect = process.argv[2];
     await assert.rejects(openRemote({ connect, start: true }), /connect/);
     const raw = await openRemote({ connect });
     const queued = await raw.submit("data", {
-      run: { $count: { literal: { $file: "data" } } }, schedule: { limits: { cpu: 1 } },
+      defs: { label: { $file: "data" } },
+      run: { $count: { literal: { $ref: "#/defs/label" } } }, schedule: { limits: { cpu: 1 } },
     });
     assert.equal(queued.status, "queued");
     assert.equal((await raw.wait(queued)).items[0].result, 5);
     await assert.rejects(raw.query("missing"), /回执不完整/);
-  `);
+    for (const id of ["eagle", "library"]) {
+      const request = { run: { $count: { from: { ["$" + id]: "one" } } } };
+      await assert.rejects(raw.submit(id, request), { id, submission: "rejected", message: /from.*授权/ });
+    }
+  `, address);
+  const slots = ["GET", "/slots", "opaque"];
+  assert.deepEqual(requests.splice(0), [
+    slots, ["data", {
+      defs: { label: { $file: "data" } },
+      run: { $count: { literal: { $ref: "#/defs/label" } } }, schedule: { limits: { cpu: 1 } },
+    }],
+    slots, slots, // eagle、library 分别查槽，不能补件或发单。
+  ]);
 
   // 第二个调用方只装配 Runtime 的地址入口；不提供 Service 或本地执行实现。
   const runtime = file("packages/runtime");
@@ -102,6 +150,7 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
   await run("runtime", `
     import { connectService, ServiceError } from "@just-run/runtime/remote";
     import { connectService as combined } from "@just-run/runtime/service";
+    const connect = process.argv[2];
     await assert.rejects(connectService({ instance: "desk" }), /connect/);
     const client = await connectService({ connect });
     const other = await combined(connect);
@@ -120,10 +169,7 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
     } finally {
       await Promise.all([client.close(), other.close()]);
     }
-  `);
+  `, address);
   const job = { run: { $count: "hello" } };
-  assert.deepEqual(submitted, [
-    ["data", { run: { $count: { literal: { $file: "data" } } }, schedule: { limits: { cpu: 1 } } }],
-    ["ok", job], ["changed", job], ["lost", job],
-  ]);
+  assert.deepEqual(requests, [["ok", job], ["changed", job], ["lost", job], slots]);
 });

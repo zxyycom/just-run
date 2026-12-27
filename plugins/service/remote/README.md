@@ -4,7 +4,7 @@
 
 ## 离线核对提交号和等待条件
 
-在[准备好的源码环境](../../../docs/development/setup.md#从本仓运行)进入 `plugins/service/remote/`。如果只需要地址客户端，也可以单独准备同版源码：
+用 Node.js 24.18+，在[准备好的源码环境](../../../docs/development/setup.md#从本仓运行)进入 `plugins/service/remote/`。如果只需要地址客户端，也可以单独准备同版源码：
 
 1. 保留 `plugins/{contracts,dsl,schema}` 和 `plugins/service/remote` 的相对布局。
 2. 在 `dsl`、`schema`、`remote` 各自运行 `pnpm install --ignore-workspace --prod --frozen-lockfile --ignore-scripts`。`contracts` 无需安装依赖。
@@ -37,6 +37,13 @@ export async function follow(connect, id, tokenEnv, signal) {
 }
 ```
 
-新请求用 `client.submit(id, request)`，传普通请求对象。提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../docs/requests/batches.md#根据回执继续)。
+## 按值提交新请求
+
+用 `client.submit(id, request)` 传请求对象。普通值和已有的 `{ sha256, size }` 引用可直接提交。请求中出现 `$file`、`$eagle` 或 `$library` 键时，Remote 会先查一次目标槽位：
+
+- 展开后落在可达调用槽内的本地输入会被拒绝，不读文件，也不提交。
+- 只在槽外出现的同名字段仍是数据。Remote 原样提交请求，保留引用和 `schedule`，由服务校验调度。
+
+提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../docs/requests/batches.md#根据回执继续)。
 
 要授权读取本地文件，用[批次命令](../docs/requests/files.md#授权本机附件)。要从 JR 请求中提交或控制执行，用 [Service 客户端动作](../README.md#先预览一次查询)。

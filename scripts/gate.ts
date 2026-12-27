@@ -14,7 +14,7 @@ const runtimeInputs = [
 ];
 const projectInputs = [
   ...runtimeInputs, "plugins/{declarations,sources}/**", "plugins/manager/**",
-  "plugins/runtime/**", "plugins/cli/**", "plugins/inputs/invocation.ts",
+  "plugins/runtime/**", "plugins/cli/**", "plugins/inputs/{invocation,stream}.ts",
 ];
 const installInputs = [
   "plugins/{install,pnpm,declarations}/**", "plugins/{local,manager}/**", "jr.yaml",
@@ -39,7 +39,7 @@ const domains = {
   ],
   relations: [...hostInputs, "tests/support/{trace,workspace}.ts"],
   scheduling: [...hostInputs, "plugins/{declarations,sources}/**", "tests/support/{host,workspace}.ts"],
-  service: [...projectInputs, "plugins/service/**", "plugins/{events,time}/**"],
+  service: [...projectInputs, "plugins/service/**", "plugins/{events,inputs,time}/**"],
   installation: [
     ...projectInputs, ...installInputs, "plugins/capabilities/**", "plugins/{build,distribution}/jr.yaml",
     "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/workspace.ts",

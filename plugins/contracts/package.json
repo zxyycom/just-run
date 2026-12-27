@@ -6,6 +6,7 @@
     ".": "./model.ts",
     "./bindings": "./bindings.ts",
     "./json": "./json.ts",
+    "./local-inputs": "./local-inputs.ts",
     "./plugin": "./plugin.ts",
     "./slots": "./slots.ts",
     "./values": "./values.ts"

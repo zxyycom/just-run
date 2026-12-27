@@ -1,12 +1,13 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { inputPaths, nested } from "@just-run/contracts/slots";
-import { fingerprint } from "@just-run/paths/fingerprint";
-import { claimStdin, withStdinFile, type Stdin } from "./source.ts";
-import { child, object, type Json } from "@just-run/contracts/values";
+import { readSlots, visitLocalInputs } from "@just-run/contracts/local-inputs";
+import { object, type Json } from "@just-run/contracts/values";
 import { maxDocumentBytes } from "@just-run/dsl/document";
 import { expandUnscheduled } from "@just-run/dsl/tasks";
+import { claimStdin, type Stdin } from "./stream.ts";
+
+export { InvalidSlots } from "@just-run/contracts/local-inputs";
 
 type Resolver = (id: string) => string | Promise<string>;
 export type Resolvers = { eagle?: Resolver; library?: Resolver; stdin?: Stdin; signal?: AbortSignal };
@@ -27,29 +28,6 @@ async function supply(upload: Upload, digest: string, path: string) {
   } finally {
     active.delete(digest);
   }
-}
-
-// 只把服务声明的损坏作为协议错误，不能把本地请求或文件授权失败归到 /slots。
-export class InvalidSlots extends Error {}
-
-function readSlots(value: unknown) {
-  const registry = new Map<string, { slots: string[]; opaque?: string[] }>();
-  if (!object(value)) throw new InvalidSlots("调度器未提供调用槽");
-  for (const [name, entry] of Object.entries(value)) {
-    const at = "调用槽 " + name;
-    try {
-      if (Array.isArray(entry)) registry.set(name, { slots: inputPaths(entry, at) });
-      else {
-        if (!object(entry) || Object.keys(entry).some(key => key !== "slots" && key !== "opaque")) {
-          throw new Error(at + "：需要槽位数组或 slots、opaque 声明");
-        }
-        registry.set(name, { slots: inputPaths(entry.slots, at), opaque: inputPaths(entry.opaque, at + ".opaque") });
-      }
-    } catch (cause) {
-      throw new InvalidSlots(cause instanceof Error ? cause.message : at + " 无效", { cause });
-    }
-  }
-  return registry;
 }
 
 // 省略基准目录时只检查声明，不允许读本地文件。普通数据中的同名字段不触发读取。
@@ -73,59 +51,41 @@ export async function prepareInputs(
   const inputs: (Source & { value: string; lookup?: Resolver })[] = [];
   let stream: (Source & { stdin: Stdin }) | undefined;
 
-  function collect(action: string, input: Json, at: string) {
-    const binding = registry.get(action);
-    if (!binding) throw new Error(at + "：服务未绑定该实例，无法确认输入槽位");
-    const calls = nested(binding, input);
-    const paths = new Set(Array.from(calls.values(), call => call.path));
-    for (const [target, call] of calls) {
-      // 父实例同时声明短槽和深槽时，遇到调用边界就只认子实例自己的槽。
-      let parent = call.path.lastIndexOf("/");
-      while (parent > 0 && !paths.has(call.path.slice(0, parent))) {
-        parent = call.path.lastIndexOf("/", parent - 1);
-      }
-      if (parent > 0) continue;
-      const location = child(at + call.path, "$" + call.action);
-      const kind = call.action;
-      if (kind !== "file" && kind !== "eagle" && kind !== "library") {
-        collect(kind, call.input, location);
-        continue;
-      }
-      if (!root) throw new Error(location + "：本地输入需要 --inputs 授权和基准目录");
-      let value = call.input;
-      let directory = root;
-      // 基准只在显式的文件表达式里生效，不拿业务对象中的同名字段改变授权目标。
-      if (kind === "file" && object(value)) {
-        const { path, baseDir } = value;
-        if (Object.keys(value).some(key => key !== "path" && key !== "baseDir") ||
-            typeof baseDir !== "string" || !baseDir.trim() || baseDir.includes("\0")) {
-          throw new Error(location + "：文件对象需要 path 和非空 baseDir");
-        }
-        directory = resolve(root, baseDir);
-        value = path;
-      }
-      if (!object(target) || typeof value !== "string" || !value.trim() || value.includes("\0")) {
-        throw new Error(location + "：本地输入需要非空路径或 ID");
-      }
-      const source = { target, key: "$" + kind, location, base: directory };
-      if (kind === "file" && value === "-") {
-        stream = { ...source, stdin: claimStdin(stdin, location) };
-        continue;
-      }
-      const lookup = kind === "file" ? undefined : resolvers[kind];
-      if (kind !== "file" && typeof lookup !== "function") {
-        throw new Error(location + "：未授权本地解析或缺少解析器");
-      }
-      inputs.push({ ...source, value, lookup });
-    }
-  }
-
   // 整批先查声明和授权，再读本地文件，全部可读后才允许向服务传入。
-  for (const task of tasks) collect(task.action, task.input, task.id + " $" + task.action);
+  visitLocalInputs(tasks, registry, ({ kind, value, target, location }) => {
+    if (!root) throw new Error(location + "：本地输入需要 --inputs 授权和基准目录");
+    let directory = root;
+    // 基准只在显式的文件表达式里生效，不拿业务对象中的同名字段改变授权目标。
+    if (kind === "file" && object(value)) {
+      const { path, baseDir } = value;
+      if (Object.keys(value).some(key => key !== "path" && key !== "baseDir") ||
+          typeof baseDir !== "string" || !baseDir.trim() || baseDir.includes("\0")) {
+        throw new Error(location + "：文件对象需要 path 和非空 baseDir");
+      }
+      directory = resolve(root, baseDir);
+      value = path;
+    }
+    if (!object(target) || typeof value !== "string" || !value.trim() || value.includes("\0")) {
+      throw new Error(location + "：本地输入需要非空路径或 ID");
+    }
+    const source = { target, key: "$" + kind, location, base: directory };
+    if (kind === "file" && value === "-") {
+      stream = { ...source, stdin: claimStdin(stdin, location) };
+      return;
+    }
+    const lookup = kind === "file" ? undefined : resolvers[kind];
+    if (kind !== "file" && typeof lookup !== "function") {
+      throw new Error(location + "：未授权本地解析或缺少解析器");
+    }
+    inputs.push({ ...source, value, lookup });
+  });
   if (base === undefined) return request;
-  if ((inputs.length || stream) && typeof upload !== "function") throw new Error("本地输入需要获准的传入方法");
-  type Ref = Awaited<ReturnType<typeof fingerprint>>;
   const files = new Map<string, { path: string; at: string }>();
+  if (!inputs.length && !stream) return transfer();
+  if (typeof upload !== "function") throw new Error("本地输入需要获准的传入方法");
+
+  const { fingerprint } = await import("@just-run/paths/fingerprint");
+  type Ref = Awaited<ReturnType<typeof fingerprint>>;
   function attach(source: Source, path: string, ref: Ref) {
     const { target, location, base } = source;
     files.set(ref.sha256, { path, at: location + "（基准 " + base + "）" });
@@ -185,6 +145,7 @@ export async function prepareInputs(
 
   const pendingStdin = stream;
   if (!pendingStdin) return transfer();
+  const { withStdinFile } = await import("./source.ts");
   return withStdinFile(pendingStdin.stdin, (path, ref) => {
     attach(pendingStdin, path, ref);
     return transfer();

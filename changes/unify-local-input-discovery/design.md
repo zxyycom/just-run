@@ -47,3 +47,16 @@
 ## Open Questions
 
 无。若共享需穿透私有文件、破坏旧导出或放宽独立依赖限制，先报告无法满足的调用场景。
+
+## 验收记录
+
+Linux x86_64、Node 24.18.0 / 26.8.2、Bun 1.4.4。按[提交与交接分工](../../docs/records/decisions/261218-separate-submission-from-input-transfer.md)核对改前、改后行为。
+
+- 源码从 Contracts 的独立子路径共用槽表和位置判定，未加依赖。Inputs 独立使用不带网络客户端，Remote 按值提交不带 Service 或内核。
+  隔离复跑三个插件的 README 示例，只有 show 的 src 被识别，label 保留为数据。
+- `node --test` 复跑请求读取、附件、本地执行、地址和 Service 客户端 25 项全过，连同文档与 Manager 独立测试共 33 项。
+  改前读取文本会命中附件加载拦截，改后只有二进制路径命中。标准输入只读一次；授权或调度失败时不解析、不补件。
+- 回环比较 58 次提交，另 6 次边界观察与原行为一致。普通输入无基准不查槽，有基准查一次。父子槽、opaque 和变体控制可达性；
+  表损坏保留 HTTP 状态，未绑定不附该状态。Remote 将调度留给服务，Inputs 进入准备流程后检查调度。
+- `node tests/service/service-client.integration.ts` 与 `node tests/service/service.integration.ts` 在临时服务通过，覆盖旧声明、槽内授权、取回字节、断流清理、受理不明按原号续查。
+  `bun run gate --scope execution --scope service` 12 项全过。未改部署，完整制品另由组合验收覆盖。

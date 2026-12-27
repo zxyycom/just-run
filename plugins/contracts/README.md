@@ -25,6 +25,13 @@ JS
 
 [回调](../actions/docs/binding.md#回调参数)由 `callbacks` 声明，用 `{ $read: {} }` 占位，调用时才传实参。
 
+## 找到请求中的本地附件
+
+客户端从 `@just-run/contracts/local-inputs` 导入 `readSlots` 和 `visitLocalInputs`。用 `readSlots({ show: ["/src"] })` 解码槽表，展开请求后调用
+`visitLocalInputs(tasks, registry, visit)`。同一个 `{ $file: "a" }` 放在 `show` 的 `src` 中会通知 `visit`，放在 `label` 中仍是普通数据。
+
+定位附件不读取文件。[Remote](../service/remote/README.md) 据此拒绝需要本地读取的请求；要传送附件，用 [Inputs](../inputs/README.md#只交接声明过的附件) 指定读取基准。
+
 ## 只处理值或检查模块
 
 - 从 `@just-run/contracts/values` 导入 `child`、`jsonPointer` 和类型 `Json`。

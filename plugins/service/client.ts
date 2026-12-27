@@ -9,7 +9,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import receiptSchema from "@just-run/remote/receipt.schema.json" with { type: "json" };
 import { validator } from "@just-run/schema";
-import { fingerprint } from "@just-run/paths/fingerprint";
 import { readDocument } from "@just-run/dsl/document";
 import { isExecutionOp, readControl, readSelection, type ExecutionControl } from "./host/control.ts";
 import { readHold } from "./host/queue.ts";
@@ -184,6 +183,7 @@ export async function openClient(
 
   async function download(digest: string, path: string) {
     checkDigest(digest);
+    const { fingerprint } = await import("@just-run/paths/fingerprint");
     const res = await send("/blobs/" + digest);
     if (res.statusCode !== 200) await json(res);
     // 在同一目录校验后再发布；link 的目标若已存在会失败，不会覆盖已有文件。
@@ -220,15 +220,13 @@ export async function openClient(
   async function submit(
     mode: "regular" | "held", id: string, value: Json, inputBase?: string, resolvers?: Resolvers, signal?: AbortSignal,
   ) {
-    return post(mode, id, value, signal, async (request, slots, response) => {
-      const { prepareInputs, InvalidSlots } = await import("@just-run/inputs");
+    return post(mode, id, value, signal, async (request, slots) => {
+      const { prepareInputs } = await import("@just-run/inputs");
       const signals = [options.signal, signal, resolvers?.signal].filter((s): s is AbortSignal => s !== undefined);
       const stop = signals.length ? AbortSignal.any(signals) : undefined;
       // send 已监听连接级取消。只在本次调用有独立取消范围时隔离上传，否则保留并发去重。
       const put = signal || resolvers?.signal ? (digest: string, file: string) => upload(digest, file, stop) : upload;
-      return prepareInputs(request, slots, put, inputBase, { ...resolvers, signal: stop }).catch(error => {
-        throw error instanceof InvalidSlots ? protocolError(response, error.message) : error;
-      });
+      return prepareInputs(request, slots, put, inputBase, { ...resolvers, signal: stop });
     }, inputBase !== undefined);
   }
 

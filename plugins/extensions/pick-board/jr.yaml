@@ -1,60 +1,51 @@
 name: pick-board
 version: ./package.json#/version
 settings: ./options.json#/settings
-description: 本机明选与盲选；按保存版本续评并读取反馈
+description: 在本机对文字和图片明选或盲选，保存反馈，按版本续评或按原号拼版
 resources: [server.mjs, store.mjs, sources.mjs, model.mjs, regions.py, web/index.html, web/board.css, web/board.js, web/viewer.js, web/annotations.js, README.md, docs/boards.md, docs/web-api.md, examples]
 
 exports:
   cli:
     pick:
-      help: |
-        传 YAML/JSON 请求文件，路径相对该文件；- 从标准输入读取，路径相对当前目录。
-        create 写新目录，返回私有 mapFile 和本机链接，命令随即退出；open 仅重开。
-        read 取差异或合并结果，append 追加，complete 按已保存版本完成。
-        独立运行无需图像工具；board 准备拼板参数。接入 Image Kit 的方式见 docs/boards.md。
+      description: 用 YAML/JSON 文件或标准输入（-）管理本机评选；链接持有人可揭晓来源和改评
+      docs: ./README.md#先试文字评选
       examples: ['{cli} create examples/text.yaml', '{cli} read -']
       commands:
         create <request>:
           call: $create
-          description: 新建单题或多题，取得本机链接和映射路径
-          help: |
-            items 给目录或候选列表；多题用 groups。mode 选 open 或 blind。outDir 必须是新目录。
-            from 给旧 mapFile、group 和筛选条件，默认取 shortlist；与 items 一起重新洗牌盲选。
-            from.keepNotes 为 true 时私存旧评语。拼板回调用 options.preset，如 [review, codex]。
+          description: 在新目录写入私有映射，返回 mapFile 和可揭晓来源、改评的本机链接
+          docs: ./README.md#创建请求
           examples: [{request: examples/text.yaml}, {request: examples/again.yaml}, {request: '-'}]
         open <request>:
           call: $open
-          description: 用 mapFile 取新链接，不重排、不重绘
+          description: 用 mapFile 重开可揭晓来源和改评的本机链接，不重排、不重绘
+          docs: ./README.md#本机服务与恢复
           examples: [{request: reopen.yaml}]
         append <request>:
           call: $append
-          description: 给 mapFile 追加 groups、指定 group 的 items，或用 updates 更新说明和初评
+          description: 向 mapFile 追加题目或候选，也可更新说明和初评，保留用户改稿
+          docs: ./README.md#追加与完成
           examples: [{request: append.yaml}]
         read <request>:
           call: $read
-          description: 用 mapFile 读取完整差异、合并态或筛选原件
-          help: |
-            view 选 diff、merged、images 或 regions；可用 mark、tag、ids、group 筛选非 diff 视图。
-            images 和 regions 返回 {images, warnings}。regions 可用正整数 pointSize 指定点注裁区边长（像素）；
-            需 Python 和 Pillow，保留原图 point。按候选号用 merged 私查批注正文和标签。
+          description: 从 mapFile 读取反馈、筛选原件或取批注裁框；转换图片批注需 Python 和 Pillow
+          docs: ./README.md#续评和读回
           examples: [{request: read.yaml}, {request: '-'}]
         complete <request>:
           call: $complete
-          description: 用户确认后，以 mapFile 和 read 返回的 version 完成评选
+          description: 用户明确选好后，用 mapFile 和读到的 version 写入完成确认
+          docs: ./README.md#追加与完成
           examples: [{request: complete.yaml}]
         board <request>:
           call: $board
-          description: 按原盲号从 mapFile 准备 Image Kit 输入；JR 可传 board 回调另存拼板
-          help: options.preset 给预设名或列表，如 [review, codex]；可传 min_image_edge、min_scale，固定显示编号。
+          description: 按 mapFile 原号准备 Image Kit 输入，含原件路径，不直接出图
+          docs: ./docs/boards.md#只准备输入
           examples: [{request: board.yaml}]
   actions:
     create:
       module: ./actions.mjs#create
-      description: 新建批次并返回链接；可传 board 回调同时拼版
-      help: |
-        单题 items 给图片目录或候选列表，多题给 groups。题内 select 可选 one、multiple、mark、rank。
-        from 用 mapFile、group、mark、ids、tag 筛旧项，与 items 混排重编号；keepNotes 仅私存旧候选评语。
-        board 回调放在 request 外层。options 可写在文件或调用处，preset 给名称或列表，由 Image Kit 解析。
+      description: 在新目录写入私有映射，返回可揭晓来源和改评的本机链接；board 回调拼版失败仍保留映射
+      docs: ./README.md#创建请求
       examples:
         - {items: [方案一, 方案二], select: multiple}
         - {request: blind.yaml}
@@ -94,14 +85,15 @@ exports:
       resultSchema: $/defs/link
     open:
       module: ./actions.mjs#open
-      description: 重开本机链接，沿用现有映射、顺序与反馈
+      description: 按原顺序与反馈重开本机评选链接，持有者可揭晓来源和改评
+      docs: ./README.md#本机服务与恢复
       examples: [{mapFile: round/pick-board.json}]
       schema: $/defs/batch
       resultSchema: $/defs/link
     append:
       module: ./actions.mjs#append
-      description: 以 agent 身份追加候选、题目或更新说明
-      help: 可带 version 和 batchId 防止误写。updates 按 group、item 指定要更新的模型字段，不覆盖用户改稿。
+      description: 以助手身份追加题目、候选或更新说明和初评，保留用户改稿；可用 batchId 和 version 防止误写
+      docs: ./README.md#追加与完成
       examples:
         - {mapFile: round/pick-board.json, group: G01, items: [新方向]}
         - {mapFile: round/pick-board.json, updates: [{group: G01, item: M01, ai: 建议优先比较轮廓}]}
@@ -110,6 +102,7 @@ exports:
     complete:
       module: ./actions.mjs#complete
       description: 用户明确选好后，记录指定批次已保存版本的完成确认
+      docs: ./README.md#追加与完成
       examples: [{mapFile: round/pick-board.json, version: 3}]
       schema:
         type: object
@@ -123,10 +116,8 @@ exports:
     read:
       module: ./actions.mjs#read
       readOnly: true
-      description: 读取完整差异或合并态，按状态和标签取得原件、批注裁框
-      help: |
-        不启动服务。images 和 regions 返回 {images, warnings}，可整份传入 image 的 images 槽位。
-        regions 需 Python 和 Pillow；pointSize 按像素裁点注，保留 point。用 merged 回查批注和旧评语。
+      description: 不启动服务，读取评选差异、合并稿或筛选原件；取图片批注裁框需 Python 和 Pillow
+      docs: ./README.md#续评和读回
       examples:
         - {mapFile: round/pick-board.json}
         - {mapFile: round/pick-board.json, view: images, mark: primary}
@@ -141,8 +132,8 @@ exports:
           warnings: {type: array, items: {type: object, required: [id, image, status]}}
     board:
       module: ./actions.mjs#board
-      description: 从当前可用原件按原号另存拼板，或仅返回准备好的输入
-      help: options.preset 默认 review，也可传预设列表。可设 min_image_edge、min_scale，编号固定。
+      description: 按原号准备含原件路径的拼版输入；传 board 回调才另存拼板，回执须保密
+      docs: ./docs/boards.md
       examples:
         - {mapFile: round/pick-board.json, ids: [M01, M03], options: {preset: [review, codex]}}
       slots: [/request]

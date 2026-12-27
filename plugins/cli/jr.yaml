@@ -6,11 +6,12 @@ exports:
   actions:
     command:
       module: ./command.ts
+      description: 按签名解析参数数组，把具名参数对象交给 action 回调；查看帮助时不调用回调
+      docs: ./docs/inputs.md#把解析结果交给回调
       slots: [/args]
       callbacks:
         /action:
           schema: {type: object}
-      help: '用 $input 接收命令行参数，用 action: {$greet: {}} 指定回调。命令把解析后的具名对象传给 greet。'
       examples:
         - name: greet
           args: {$input: {}}

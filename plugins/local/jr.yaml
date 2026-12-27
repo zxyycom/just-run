@@ -3,20 +3,28 @@ description: 预览和执行本地请求
 
 exports:
   actions:
-    preview: ./index.ts#preview
-    run: ./index.ts#run
+    preview:
+      module: ./index.ts#preview
+      description: 加载受信模块并预检请求，不调用动作函数或 key；返回终端结果，成功时 stdout 含任务数组
+    run:
+      module: ./index.ts#run
+      description: 按受信配置执行请求，已部署的动作交给服务；返回含 stdout、stderr 和 exitCode 的终端结果
   cli:
     preview <target> [input]:
       $merge:
         - $/defs/local
         - call: $preview
-          description: 预检并输出任务数组，不调用插件的 key 或默认函数。用 - 从标准输入读请求
+          description: >-
+            预检并输出任务数组。会加载模块，只用受信配置；不调用动作函数或 key。
+            传请求文件（- 读标准输入），或传动作名和原样字符串。选项放在 target 前。
           examples: [{config: local.yaml, target: request.json}]
     run <target> [input]:
       $merge:
         - $/defs/local
         - call: $run
-          description: 按项目绑定执行请求并输出结果数组。用 - 从标准输入读请求
+          description: >-
+            执行请求并输出结果数组。只加载受信模块，已部署的动作交给服务。
+            传请求文件（- 读标准输入），或传动作名和原样字符串。选项放在 target 前。
           options:
             submit: {type: boolean, description: 只提交一个已绑定的托管动作并返回服务回执}
             id: {type: string, description: 与 --submit 一起指定原单核对用的唯一提交号}
@@ -28,13 +36,8 @@ defs:
     output: terminal
     stopAtPositional: true
     options:
-      config: {type: string, description: 指定受信配置，省略时使用最近的 jr.yaml}
+      config: {type: string, description: 从受信配置加载全部模块，不能同时选版。默认查最近的 jr.yaml，动作缺失不回退到全局}
       version: $/defs/version
-      in: {type: string, description: 仅从指定目录的 jr.yaml 解析动作}
+      in: {type: string, description: 仅从指定目录的 jr.yaml 解析动作，请求文件仍相对工作目录}
       global: {type: boolean, description: 明确选择 JR_HOME/jr.yaml 中的动作}
     exclusive: [config, in, global]
-    help: |
-      target 是请求文件；提供 input 时，target 是本地动作名，input 按字面字符串传入。
-      选项放在 target 前。预检也会加载模块，请仅使用受信配置。
-      在 JR 仓库根运行 global-jr run --in examples/command-tree examples/command-tree/count.yaml
-      请求文件相对工作目录。默认只找最近项目，不因动作缺失改用全局。

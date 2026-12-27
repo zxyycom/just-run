@@ -38,3 +38,10 @@
 ## Open Questions
 
 无
+
+## Implementation Observations
+
+- 20 份 YAML 的 86 处手写 `help` 已迁移，旧输入与类型生成信息仍可读。按 [AI-Ready Docs](../../.agents/skills/ai-ready-docs/SKILL.md)、[Test Design](../../.agents/skills/test-design/SKILL.md) 和[编码规范](../../docs/development/coding-style.md)审阅。用法与决策已交接，讨论稿保留三项 Change 名称。
+- Linux x86_64，Node 24.18.0、Bun 1.4.4、pnpm 11.9.0。`bun run gate --all --plugin extensions/magpie --plugin extensions/system-one` 14 项通过。28 个核心插件按名称、描述核对 56 次；`node tests/projects/capabilities.integration.ts` 加两项扩展检查 60 个项目、161 个入口，另跑 `count transform package` 通过。
+- `node tests/distribution/build.integration.ts`、`bun run build` 和安装版 `tool-actions.integration.ts` 通过。隔离制品核对双入口、随版 Skill、Local 提示和模块库发现。实际打包 System Monitor 和 Pick Board 后核对示例、章节、60/61 秒边界；服务端清单分页 100/101 边界成立，随版客户端仍只交付所选动作。
+- 未使用真实服务、真实账户或采样发送，未验证其他平台。

@@ -49,11 +49,16 @@ jr notes title format "Quick start" --upper
 
 ## 给命令写帮助和示例
 
-`description` 写摘要，`help` 写详细说明。为可调用的节点写 `examples` 时，每个对象表示一次调用的输入。例如笔记项目的 `format <text> [--upper]`：
+每个节点用 `description` 写用途和影响选择的限制，例如是否写入文件。CLI 按当前调用路径、签名、选项、描述和示例生成帮助。完整步骤写在同版文档，用 `docs` 指向对应章节。
+
+可调用节点的 `examples` 中，每个对象表示一次调用的输入。例如在笔记清单的 `exports.cli.notes.commands.title.commands` 下给 `format` 补上用途：
 
 ```yaml
-examples:
-  - {text: "Quick start", upper: true}
+format <text> [--upper]:
+  description: 去掉标题两端的空白
+  call: ./text.mjs#format
+  examples:
+    - {text: "Quick start", upper: true}
 ```
 
 运行 `jr notes title format --help`，示例区直接显示输入：
@@ -88,15 +93,15 @@ global-jr show notes --in . --path count
 
 第一条的 `examples` 含上面的对象，第二条有两项，与 `jr notes count --help` 一致。`--path` 只填根命令之后的词，多级路径用引号包成一个参数。
 
-`global-jr show --in .` 列出公开入口的摘要。加上名称可读该入口的声明；帮助则展示当前命令的用法。
+### 文本示例与旧命令树
 
-在 `help` 和文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。`--help=cli` 只转换对象示例，对象里的占位符保留原文。
+在文本示例中，`{cli}` 表示本次调用的完整路径，`{name}` 表示树根名或挂载点。`description` 和对象示例中的占位符保留原文。
 
 要让根分组示例随挂载改名，优先写 `'{cli} count hello'`。省略占位符时，普通文本示例按相对树根的参数处理；已写明入口的 `jr notes count hello` 按原文展示，不随挂载改名。
 
-新清单用 `examples` 数组。
-兼容旧命令树时，帮助优先列 `examples`，省略时显示 `example`；两处的参数对象都要通过签名校验。
-旧命令节点的 `example` 若是字符串数组，按多条文本展示；动作的数组输入则是一份业务值。
+旧命令树的 `help` 作为补充说明展示，也会展开 `{cli}` 和 `{name}`。同一段用途只写在 `description` 中。
+
+帮助优先列 `examples`，省略时显示旧字段 `example`；两处的参数对象都要通过签名校验。命令的 `example` 若是字符串数组，按多条文本展示；动作的数组输入则是一份业务值。
 
 ## 路径与别名
 
@@ -104,7 +109,8 @@ global-jr show notes --in . --path count
 即可用 `jr length "Quick start"` 得到 `11`。
 查询和挂载时用根命令名 `length`。
 
-`alias` 和 `aliases` 只用于子命令。要为整棵树取新名字，在使用方的 `plugins` 中绑定笔记项目为 `book`，再在 `exports.cli` 下写 `length: book#cli/notes`。用 `jr length count --help=cli` 核对挂载后的示例。
+`alias` 和 `aliases` 只用于子命令。要为整棵树取新名字，在使用方的 `plugins` 中绑定笔记项目为 `book`，再在 `exports.cli` 下写 `length: book#cli/notes`。
+用 `jr length count --help=cli` 核对挂载后的示例。
 
 要为 `format` 添加子命令别名，把笔记清单的 `exports.cli.notes` 整个值换成以下内容，保留 `exports.actions.count` 和 `text.mjs`：
 

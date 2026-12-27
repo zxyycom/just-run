@@ -1,5 +1,19 @@
 # 用 Image Kit 拼版
 
+## 只准备输入
+
+只准备输入无需安装 Image Kit。把下例保存为 `board.yaml`，换成[已有批次](../README.md#先试文字评选)的 `mapFile` 和候选号。相对路径从该文件所在目录算起。
+
+```yaml
+mapFile: round/pick-board.json
+ids: [M03, M07]
+options: {preset: [review, codex]}
+```
+
+在插件目录或已挂载 `pick` 的项目中运行 `jr pick board board.yaml`。有可用图片时返回 `board.status: ready`。`board.input` 含原件路径，仅交给受信的拼版工具。
+
+## 用回调出图
+
 在工作目录的 `jr.yaml` 中把 Pick Board 和 Image Kit 分别绑定为 `pick` 和 `image`，为 Image Kit 准备 Python 3.12 和 Pillow。
 
 将下面任一份 JR 请求另存为 `render.yaml`，在工作目录执行 `global-jr run render.yaml`，读首项 `result`。JR 请求中的路径相对工作目录，业务文件中的路径相对该文件所在目录。

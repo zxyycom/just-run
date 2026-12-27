@@ -42,14 +42,11 @@ exports:
     execution:
       $merge:
         - $/defs/connection
-        - description: 按执行引用查询或跨提交控制任务
-          help: |
-            从 batch status 的 items 取 executionId，不用 taskId 或项名。原服务的 health 需有 executionControl: 1。
-            控制前保存唯一操作号 id。回执不明时先用 status 查原操作号，同号原内容重放不重复执行。
+        - description: 按批次回执中的 executionId 查询或跨提交控制任务，要求原服务的 executionControl 为 1
           commands:
             control <id> <op> <executionIds...>:
               call: ./index.ts#executionControl
-              description: 一次 pause、resume、stop 或 rerun 所选执行；重跑保留任务身份并返回新执行
+              description: 对所选执行做 pause、resume、stop 或 rerun。先保存唯一操作号 id，回执不明时用 status 查原号；重跑可能再次外发
             query <executionIds...>:
               call: ./index.ts#executions
               description: 按输入顺序查询一项或多项具体执行
@@ -71,24 +68,18 @@ exports:
               examples:
                 - {config: service.yaml, target: request.yaml}
                 - {instance: default, target: count, input: hello}
-            list [offset] [limit]: {call: $list, description: 分页列出提交}
+            list [offset] [limit]: {call: $list, description: 分页列出提交，默认每页 50 批，最多 100 批}
             status <id>: {call: $status, description: 查询提交状态}
             wait <id>: {call: $wait, description: 查询至结束、暂停或受理不明}
             pause <id> [item]: {call: $pause, description: 暂停提交或指定项}
             resume <id> [item]: {call: $resume, description: 恢复提交或指定项}
             stop <id> [item]: {call: $stop, description: 停止提交或指定项}
-            rerun <id> [item]: {call: $rerun, description: 重新执行提交或指定项}
+            rerun <id> [item]: {call: $rerun, description: 重新执行提交或指定项，可能再次外发}
             cleanup <id>: {call: $cleanup, description: 管理员清理整批已结算记录}
     service:
       $merge:
         - $/defs/connection
-        - description: 配置、启停和管理常驻实例
-          help: |
-            先选空闲回环端口。configure 只在当前用户的 JR_HOME 保存本机认证和空实例配置。
-            有 --auto-start 时首次 health 可拉起全局安装的宿主，否则先用 start。默认常驻。
-            另加 --idle-timeout-ms 才允许按需启动的宿主安全闲退。health 不续期。
-            用 manage preview-attach 预览，确认后再 attach。步骤见随版 plugins/just-run/service/docs/operations/attachments.md。
-            实例配置见 plugins/just-run/service/docs/operations/instances.md，批次提交和查询见 plugins/just-run/service/docs/requests/batches.md。
+        - description: 配置、启停和管理常驻实例。具名实例使用全局安装的宿主；只查现状时加 --connect-only
           examples:
             - '{cli} configure --listen 127.0.0.1:7310 --auto-start'
             - '{cli} health'
@@ -97,7 +88,7 @@ exports:
           commands:
             configure [name] --listen <地址>:
               call: ./index.ts#configure
-              description: 新建本机空实例配置，不覆盖，不启动
+              description: 在仅当前用户可写的绝对路径 JR_HOME 下新建空实例配置和管理密钥。默认名 default，不覆盖，不启动
               options:
                 start: null
                 connect-only: null
@@ -105,9 +96,6 @@ exports:
                 listen: {type: string, description: 回环地址和空闲端口}
                 auto-start: {type: boolean, description: 授权在连接被拒时按此配置启动}
                 idle-timeout-ms: {type: string, description: 配合 --auto-start 设置连续安全空闲毫秒数（1–2147483647），省略常驻}
-              help: |
-                默认名 default。返回 config 路径；指定其他名称后，用 --instance 名称选择。
-                请使用仅当前用户可写的绝对 JR_HOME，保护实例目录内的 admin.key。
               examples:
                 - {listen: '127.0.0.1:7310', autoStart: true}
                 - {listen: '127.0.0.1:7312', autoStart: true, idleTimeoutMs: '60000'}
@@ -121,28 +109,16 @@ exports:
                 - {config: service.yaml}
             health:
               call: $health
-              description: 查询进程身份和权限；本机管理员可核对 host 的实例名、制品路径、版本与 idle 阻塞原因
+              description: 查询进程身份和权限。已授权按需启动时可能拉起宿主，不延长空闲期限；管理员可核对 host 和 idle
               examples:
                 - {instance: lab, connectOnly: true}
             manage <action> [input]:
               call: $manage
-              description: 管理队列、额度、项目和规则，或上报观测值与事件
+              description: 管理队列、额度、项目和规则，或上报观测值与事件。接入受信项目先用 preview-attach，核准 revision 后再 attach
               options:
                 file: {type: string, description: 用 YAML 或 JSON 文件代替内联 JSON 对象，- 读标准输入}
-              help: |
-                inspect 查现状。preview-attach 只连已启动实例。传 manifest（绝对或相对服务配置的 jr.yaml 路径），
-                可加 alias、name、entry、dev。核对 preview 后给原输入加 revision（取 preview.revision）发给 attach。
-                换版重复预览和确认。subscribe 传 name、objects、when、actions、request。detach、unsubscribe 传 name。
-                pause-trigger、resume-trigger、disable-trigger、enable-trigger 控制规则。
-                inspect 返回 queueVersion 为 2 时，reorder 用 move 调整尝试次序，目标和锚点取条目的 ref。
-                将 queueVersion: 2 与 move 一起传，按仍在队的申请调整；省略版本仍要求来源执行有效。
-                activate 用 batchId、submissionId 放行待激活批次，可加 move 改序或 hold 指定等待。
-                hold.executionIds 列旧执行，hold.until 列本次激活中须等到结算的执行。旧 pause 仍等整批。
-                传 move、hold 或 pause 时，revision 取同次 inspect 的 queue.revision。见 plugins/just-run/service/docs/operations/queue.md。
-                manage lease 仅协调外部额度，见 plugins/just-run/service/docs/operations/limits.md。
-                observe 上报 source、object、sequence、value，event 不带 value。受限凭据只可上报指定来源与对象。
-                用 --file 传文件或标准输入。预览和确认步骤见随版 plugins/just-run/service/docs/operations/attachments.md。
               examples:
+                - {action: inspect, connectOnly: true}
                 - {action: preview-attach, file: preview.yaml}
                 - {action: attach, file: approved.json}
                 - {action: detach, file: detach.yaml}
@@ -154,10 +130,7 @@ exports:
               description: 只连接并关闭运行中的实例，不撤销下次按需启动授权
               options: {start: null}
     serve:
-      description: 用受信配置前台启动常驻调度器
-      help: |
-        最小受信配置为 listen 和 state 两行，例如 listen: '127.0.0.1:7310' 以及 state: jobs.json。
-        未设 auth 时本机直连进程可管理批次，默认不允许接入项目。推荐使用 service configure 返回的配置。
+      description: 用受信配置在前台启动调度器。未设 auth 时本机直连进程可管理批次，默认禁止接入项目
       examples:
         - {config: service.yaml}
       output: terminal
@@ -252,17 +225,20 @@ exports:
           tokenEnv: {type: string, pattern: '^[A-Za-z_]\w*$'}
           wait: {type: boolean}
       resultSchema: ./remote/receipt.schema.json#
-    serve: ./index.ts#serve
-    submit: ./index.ts#submit
-    status: ./index.ts#status
-    wait: ./index.ts#wait
-    list: ./index.ts#list
-    health: ./index.ts#health
-    pause: ./index.ts#pause
-    resume: ./index.ts#resume
-    stop: ./index.ts#stop
-    rerun: ./index.ts#rerun
-    cleanup: ./index.ts#cleanup
-    fetch: ./index.ts#fetch
-    manage: ./index.ts#manage
-    shutdown: ./index.ts#shutdown
+    serve: {module: ./index.ts#serve, description: 从受信配置启动前台调度器；未设 auth 时本机直连进程可管理批次}
+    submit: {module: ./index.ts#submit, description: 提交请求文件或服务端动作与字符串，返回终端结果；启用 inputs 会读取并上传本机附件}
+    status: {module: ./index.ts#status, description: 按提交号查询批次状态，返回终端结果}
+    wait: {module: ./index.ts#wait, description: 等待批次结束、暂停或受理不明，返回终端结果}
+    list:
+      module: ./index.ts#list
+      description: 按 offset 和 limit 分页列出提交，返回终端结果。每页默认 50 批，limit 为 1 至 100
+      capabilities: {limit: {max: 100}}
+    health: {module: ./index.ts#health, description: 查询进程身份和权限，已授权按需启动时可能拉起服务}
+    pause: {module: ./index.ts#pause, description: 暂停整批或指定项，返回终端结果}
+    resume: {module: ./index.ts#resume, description: 恢复整批或指定项，返回终端结果}
+    stop: {module: ./index.ts#stop, description: 停止整批或指定项，整批停止会阻止未启动的清理项}
+    rerun: {module: ./index.ts#rerun, description: 重跑整批或指定项，可能再次外发}
+    cleanup: {module: ./index.ts#cleanup, description: 以管理员身份清理整批已结算记录}
+    fetch: {module: ./index.ts#fetch, description: 按 SHA-256 摘要下载结果到本机新文件}
+    manage: {module: ./index.ts#manage, description: 管理服务或上报观测值与事件；接入项目须核准来源和修订}
+    shutdown: {module: ./index.ts#shutdown, description: 关闭运行中的实例，不撤销按需启动授权}

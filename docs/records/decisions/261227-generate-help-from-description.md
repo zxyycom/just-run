@@ -2,7 +2,7 @@
 title: 用同一份描述介绍入口并生成帮助
 id: 261227-generate-help-from-description
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-27T11:09:48Z
 purpose: 让插件作者只维护一处用途说明，使用者从搜索转到帮助时能认出同一个入口
 background: 描述和帮助分别手写会重复或分歧，命令用法、参数与示例已经有各自的声明

@@ -7,37 +7,32 @@ resources: [audio.py, README.md]
 exports:
   cli:
     audio:
-      help: |
-        找轨用 tracks。查断声、峰值、声道不平衡用 measure；要波形加 waveform，要频带或声谱加 bands 或 spectrum。
-        查响度、真峰值和削波信号加 loudness。单点给 contactTime，读 sync.deltaMs；多点给 contactTimes，读 syncs 或 syncsFile。
-        传 YAML/JSON 文件（路径相对其目录）或 -（相对当前目录）。track、channel 从 0 开始，时间为原片秒。
+      description: 用 YAML/JSON 文件或标准输入（-）查音轨、测量声音或截取回听片段，写文件只用新目录
+      docs: ./README.md#命令
       examples: ['{cli} tracks -', '{cli} measure measure.yaml']
       commands:
         tracks <request>:
           call: $tracks
-          description: 传 file 查音轨编号、起点、采样率及声道
+          description: 只读音轨编号、起点、采样率和声道信息
+          docs: ./README.md#选择计量与回听
           examples: [{request: media.yaml}, {request: '-'}]
         measure <request>:
           call: $measure
-          description: 取电平、静音、起音、波形和频谱数据
-          help: |
-            file 必填。start/end 切窗；选 track、channel。调 windowMs、hopMs、thresholdDb 和 silenceMs。
-            waveform 或 spectrum 为 true 时另存样点表或频谱矩阵。contactTime 是画面触点，正差表示声晚。
-            loudness 为 true 时加测响度、真峰值与近满刻度样点。contactTimes 按 toleranceMs 逐项列候选，含两端。
-            读 syncs 或 syncsFile；只有唯一且未与其他触点共用的起音才给出时差。
+          description: 分声道测量静音、峰值和起音，可对齐画面触点，另存明细及可选波形和频谱
+          docs: ./README.md#jr-请求与对点
           examples: [{request: measure.yaml}, {request: '-'}]
         clip <request>:
           call: $clip
-          description: 用指定音轨、声道和时窗另存回听 WAV
-          help: file 必填。默认第 0 轨全部声道；用 channel 单取一个声道，start/end 选原片时间窗。
+          description: 按原片时间窗另存回听 WAV，默认取第 0 轨全部声道
+          docs: ./README.md#选择计量与回听
           examples: [{request: clip.json}]
 
   actions:
     tracks:
       module: ./actions.mjs#tracks
       readOnly: true
-      description: 枚举音轨及轨道起点
-      help: 用 track 选音轨；streamIndex 是容器全局流号。无音轨时 tracks 为空数组。
+      description: 列出音轨编号、起点、采样率和声道，无音轨时返回空列表
+      docs: ./README.md#选择计量与回听
       examples: [{file: shot.mp4}]
       schema:
         type: object
@@ -51,14 +46,8 @@ exports:
     measure:
       module: ./actions.mjs#measure
       slots: [/contact]
-      description: 分声道测量并对点，长序列返回文件引用
-      help: |
-        断声看 silences，爆音看 peakDbFS，两声间隔看 onsets。波形用 waveform，时频矩阵用 spectrum，频带功率用 bands。
-        每声道 spectrumFile 单文件含 x、y、values、xUnit、yUnit、unit，按频率行、时间列复用。
-        contactTime 给原片触点秒数，或 contact 嵌套同一源片的单帧动作。sync 取近邻起音，deltaMs 为正表示声晚。
-        多点改用 contactTimes；toleranceMs 默认 100，含两端，0 只查同时起音。
-        syncs 按请求顺序列 candidate、ambiguous 或 missing；触点或候选对超过 32 时读 syncsFile。
-        loudness 打开每声道的 integratedLufs、truePeakDbTP 和 clipping。顶层对点对应首个声道；精确对点请指定 channel。
+      description: 分声道测量电平、静音和起音，可测响度或对齐画面触点；明细、波形和频谱按文件交付
+      docs: ./README.md#jr-请求与对点
       examples:
         - {file: shot.mp4, track: 0, channel: 0, start: 1.5, end: 2.5, contactTime: 2}
         - {file: sound.wav, end: 1, waveform: true, spectrum: true, bands: [[100, 500]]}
@@ -126,8 +115,8 @@ exports:
           syncsFile: {type: string, minLength: 1}
     clip:
       module: ./actions.mjs#clip
-      description: 另存原采样率 WAV
-      help: 选 track 和 [start,end) 回听原轨；用 channel 单独导出一个声道。
+      description: 按原片时间窗另存原采样率 WAV，可单独导出一个声道
+      docs: ./README.md#选择计量与回听
       examples: [{file: shot.mp4, track: 0, channel: 1, start: 1.5, end: 2.5}]
       schema:
         type: object

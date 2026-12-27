@@ -14,9 +14,15 @@ global-jr inspect examples/command-tree/jr.yaml
 cd examples/command-tree
 global-jr inspect
 jr notes title --help
+jr notes title format --help=cli
 ```
 
 两次 [`inspect`](../../plugins/manager/docs/query.md#读取展开后的清单) 读到同一份清单。对照 `exports.cli.notes.commands`：`title` 已从 `$/defs/titles` 展开成子树，帮助中可见 `format`；`count <text>` 的目标仍是 `$count`。
+
+最后一条帮助给出 `jr notes title format "Quick start" --upper`。保留引号，让带空格的标题作为一个参数传入；执行后输出 `QUICK START`。
+
+用 `global-jr show transform --kind action --in .` 对照 `examples` 中的两份输入。`via` 只换了回调名，保留空对象占位。
+执行 `transform` 时，选 `$upper` 得到 `QUICK START`，选 `$bracket` 得到 `(Quick start)`。
 
 这里没有 `defaultCli`，所以命令行中要写 `notes`。要让 `jr` 直接接受子命令，见[指定默认命令树](../../docs/composition/commands.md#指定默认命令树)。
 

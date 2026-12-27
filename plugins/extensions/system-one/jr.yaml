@@ -1,6 +1,6 @@
 name: system-one
 version: ./package.json#/version
-description: 按指定协议和发送通道对文本、图片、音视频和 PDF 做判断、分类、评分、定位、提取、估计和预测
+description: 离线检查多模态请求，或发送文字、图片、音视频和 PDF 做判断、分类、评分、定位、提取、估计和预测，可能计费
 defaultAction: system-one
 resources: ./resources.yaml
 settings: ./settings.json#
@@ -23,41 +23,27 @@ defs:
         input: 包裹已送达。
         questions:
           arrived: {boolean: 已送达吗？}
-    help: |
-      format 选择协议，provider 指定供应商（默认与协议同名）。检查可省略 via，执行必须用 via 指定已绑定的发送动作。
-      onAttempt 可指定接收脱敏统计的动作，替代本机写库。检查只预检所给回调，不调用。统计失败不重发。
-      input 接受文字，或按顺序混排文字和附件。只读动作可提供一段文字。
-      strict: true 要求型号已登记。details: true 在检查时展开逐题计划，执行时统计分段耗时和 JSON 字节数。
-      附件使用相对 mediaRoot 设置或 SYSTEM_ONE_MEDIA_ROOT 的文件名，可用 sha256 固定原件版本。global-jr preview 显示输入和任务，不执行动作。
 exports:
   cli:
     system-one:
-      description: 查询决策模型与题型，检查或执行单次多模态请求
-      help: |
-        {cli} <file> 离线检查题目和材料声明。check-media 还会读取附件。run 发送单次文件，可能计费。
-        单次 run 使用受信设置中的 via；account 由选定通道解释。
-        models --refresh 调用受信设置中的 refresh，并把动作结果置于 refresh 字段。
-        在请求内用 strict: true 限制已登记型号，details: true 查看逐题计划或执行统计。
-        match <file> 按整份请求比较路线和题目转换。benchmarks 查自备的 AA 快照。metrics 显示本机统计库路径与表名。
-        单次输入最多 1 MiB，必填 format、model、input、questions。用 {cli} schema 查看契约。
-        附件相对 mediaRoot 设置或 SYSTEM_ONE_MEDIA_ROOT。用 global-jr preview <批次文件> 在已绑定相应动作的项目中展开任务。
-        题型：boolean、choice、score、locate、extract、estimate、forecast。
-        离线示例：{cli} models --input image --question locate
-        生成并检查：{cli} examples locate | {cli} -
-        详见 README.md。
+      description: 查询决策模型与题型；直接传文件或标准输入（-）离线检查，不读附件、不发送；run 发送材料，可能计费
+      docs: ./README.md#检查单次输入
       commands:
         benchmarks [benchmark] [model]:
           call: $benchmarks
           description: 列出评测、查看汇总或按型号查看分项和计分口径
+          docs: ./README.md#用本机快照补充窗口价格和评测
           examples:
             - {}
         metrics:
           call: $metrics
           description: 显示本机统计库路径和 System One 表名，不创建或读取数据库
+          docs: ./README.md#可选统计
+          examples: [{}]
         match <file>:
           call: ./file-command.ts#matchFile
-          description: 离线筛选能处理整份请求的路线，列出需转换的题目和上游题数
-          help: 只需 input 和 questions。已有单次文件也可用，原路线仅作标记。用 schema match 查看 filter 约束。
+          description: 按整份请求离线比较路线、题目转换和上游题数，不读附件、不发送
+          docs: ./README.md#按整份请求匹配
           examples: [{file: examples/match.yaml}]
         models [model]:
           call: ./commands.ts#listModels
@@ -68,7 +54,8 @@ exports:
             context: {type: integer, description: 按 SYSTEM_ONE_MODELS_SNAPSHOT 筛选窗口下限（token），未知窗口不匹配}
             native: {type: boolean, description: 只看原生实现；定位目标用 --input 指定}
             refresh: {type: boolean, description: 调用独立的 refresh 绑定并附上动作结果}
-          description: 查询本地适配能力；实际权限由供应商决定
+          description: 查询本地适配能力，不验证账户权限；--refresh 另调用受信设置中的刷新动作
+          docs: ./README.md#选模型和协议
           examples:
             - {}
             - {model: google/gemini-decision-2}
@@ -76,33 +63,37 @@ exports:
         result [kind]:
           call: $result
           description: 查看整份结果或单题答案的 JSON Schema（含拒答）
+          docs: ./README.md#发送与读取答案
           examples: [{kind: locate}]
         schema [kind]:
           call: ./file-command.ts#singleSchema
           description: 查看单次输入、match 或指定题型的 JSON Schema
+          docs: ./README.md#检查单次输入
           examples: [{kind: choice}]
         examples <kind>:
           call: ./src/discovery.ts#singleExample
           description: 输出可直接检查的单次请求
+          docs: ./README.md#检查单次输入
           examples: [{kind: locate}]
         <file>:
           call: ./file-command.ts#checkFile
-          examples: [{file: examples/single.yaml}]
+          examples: [{file: examples/single.yaml}, {file: '-'}]
         check-media <file>:
           call: ./file-command.ts#checkMediaFile
           description: 读取并校验附件，统计附件和编码后正文大小，不发送
+          docs: ./README.md#检查附件与固定版本
+          examples: [{file: '-'}]
         run <file>:
           call: ./file-command.ts#runFile
-          description: 读取附件，经受信设置的默认通道发送，启用统计时记录本机用量，可能计费
-          help: |
-            请先离线检查单次文件，确认材料和费用。发送后报错不代表未计费，重试前请核对通道记录。
-            要指定 via 或引用其他动作，请使用 JR 请求。
+          description: 读取附件，经受信设置的默认通道发送，启用统计时记录本机用量；报错也可能计费，重试前先核对通道记录
+          docs: ./README.md#发送与读取答案
           examples: [{file: examples/single.yaml}]
   actions:
     benchmarks:
       module: ./src/benchmarks.ts#benchmarks
       readOnly: true
       description: 查询本地评测快照，指定 benchmark 和 model 查看分项
+      docs: ./README.md#用本机快照补充窗口价格和评测
       schema:
         type: object
         additionalProperties: false
@@ -114,15 +105,14 @@ exports:
       module: ./metrics.ts#location
       readOnly: true
       description: 获取统计库位置和当前工具表名
+      docs: ./README.md#可选统计
       schema: {type: object, additionalProperties: false}
       examples: [{}]
     match:
       module: ./src/match.ts#match
       readOnly: true
-      description: 按材料声明和全部题目筛选本地路线，列出需转换的题目和上游题数
-      help: |
-        只需 input 和 questions，接受单次文件，不接受 via。预览检查外层字段和 filter；用 schema match 查完整输入。
-        filter 可限定 format、context 和整份请求的 native。context 只匹配 SYSTEM_ONE_MODELS_SNAPSHOT 中已知的窗口。details 返回逐题计划和排除原因。
+      description: 按材料声明和全部题目筛选本地路线，列出题目转换和上游题数，不读附件、不发送
+      docs: ./README.md#按整份请求匹配
       schema: ./resources/schemas/match-preview.schema.json
       examples:
         - input: 包裹已送达。
@@ -131,6 +121,7 @@ exports:
       module: ./src/models.ts#models
       readOnly: true
       description: 查询本地模型目录或指定型号的适配能力
+      docs: ./README.md#选模型和协议
       schema: ./resources/schemas/models.schema.json
       examples: [{model: google/gemini-decision-2}]
     result:
@@ -145,6 +136,7 @@ exports:
       module: ./src/discovery.ts#example
       readOnly: true
       description: 生成指定题型的 JR 动作输入示例；via 中的 $send 替换为项目已绑定的发送动作
+      docs: ./README.md#在-jr-项目中复用
       schema: {type: object, properties: {kind: {type: string}}, required: [kind], additionalProperties: false}
       resultSchema: ./resources/schemas/request.schema.json
       examples: [{kind: locate}]
@@ -153,12 +145,14 @@ exports:
         - $/defs/request
         - module: ./commands.ts#check
           readOnly: true
-          description: 取上游文字，检查模型、材料和题目展开，不读附件或调用发送动作
+          description: 可取上游文字，离线检查模型、材料声明和题目展开，不读附件、不发送
+          docs: ./README.md#在-jr-项目中复用
     check-media:
       $merge:
         - $/defs/request
         - module: ./commands.ts#checkMedia
-          description: 在检查题目的基础上读取并校验附件，返回附件和正文大小，不调用发送动作
+          description: 检查题目，读取并校验附件，返回附件和正文大小，不发送
+          docs: ./README.md#检查附件与固定版本
     system-one:
       $merge:
         - $/defs/request
@@ -173,4 +167,5 @@ exports:
               questions:
                 arrived: {boolean: 已送达吗？}
           resultSchema: ./resources/schemas/result.schema.json
-          description: 取上游文字，读取显式附件，经 via 发送，可能计费；可用 onAttempt 指定统计动作
+          description: 经 via 指定的动作发送材料和附件，报错也可能计费，重试前先核对通道记录；可用 onAttempt 替代本机统计
+          docs: ./README.md#在-jr-项目中复用

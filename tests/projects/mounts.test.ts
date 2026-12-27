@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { join } from "node:path";
-import { commandTargets } from "../../plugins/cli/tree.ts";
+import { commandTargets, describeCommand } from "../../plugins/cli/tree.ts";
 import { inspectManifest } from "../../plugins/declarations/manifest.ts";
 import { listEntries } from "../../plugins/declarations/discovery.ts";
 import { runStructuredCommand } from "../../plugins/local/command.ts";
@@ -208,10 +208,17 @@ exports:
     const invocation = "jr " + name;
     for (const path of paths) {
       const invoke = (...args: string[]): Promise<string> => output(cli, [...path, ...args], invocation);
+      const { description } = describeCommand(cli.tree, name, invocation, path);
+      assert.match(description, /空白/);
       const help = await invoke("--help");
+      const cliHelp = await invoke("--help=cli");
+      for (const text of [help, cliHelp]) {
+        assert.equal(text.split(description).length - 1, 1, "帮助应只显示一次该节点的用途");
+        assert.doesNotMatch(text, /\{(?:cli|name)\}/);
+      }
       assert.deepEqual(helpExamples(help), [{ text: "Quick start", upper: true }]);
       assert.match(help, /--help=cli/);
-      assert.deepEqual(helpExamples(await invoke("--help=cli")), [[invocation, ...path, '"Quick start" --upper'].join(" ")]);
+      assert.deepEqual(helpExamples(cliHelp), [[invocation, ...path, '"Quick start" --upper'].join(" ")]);
       assert.equal(await invoke("Quick start", "--upper"), "QUICK START\n");
     }
   }

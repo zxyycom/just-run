@@ -71,18 +71,12 @@ defs:
     module: ./plugins/build/package.json#/exports/.~1standalone
     start: ./plugins/launcher/package.json#/exports/.
   cli:
-    description: Just Run · 管理依赖、运行请求和连接调度器
+    description: >-
+      Just Run · 管理依赖、运行请求和连接调度器。jr 选最近的项目，找不到才用全局；global-jr 直接选全局。
+      下列子命令优先，同名工具用 exec --from <别名> -- <命令>。临时选版时在项目命令前加 --version <别名@版本>。
     output: terminal
     call: $package.invoke
     argv: true
-    help: |
-      {cli} [--version <别名@版本>] <命令> [参数...]
-      jr 使用最近的 jr.yaml，找不到项目时使用全局环境。
-      在项目中调用全局工具用 global-jr。用 {cli} <命令> --help 查看参数。
-      用 add 接入源码目录或插件包，pack 交付可组合的包，build 生成独立入口。
-      JR 发行源用 use 启用。需要直接输入工具名时，再用 global-jr link 部署短命令。
-      常驻实例从 {cli} service --help 开始。用 {cli} check 定位随版说明、skill 查看入门示例。
-      下列子命令优先。要运行同名工具，用 {cli} exec --from <依赖别名> -- <命令> [参数...]。
     examples:
       - {args: [inspect]}
       - {args: [show]}

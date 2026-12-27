@@ -4,7 +4,14 @@
 
 ## 用只读短序列绘图
 
-在 JR 源码根下新建一个使用方目录，准备 Plot Kit 的 Python 依赖，在该目录的 `jr.yaml` 中绑定两个项目：
+`systemSeries` 只读采样，`durationSeconds` 取 1 至 60 的整数。绘图前先看 [`health.quality`](../README.md#判断采集健康)。
+`gpu` 表所有设备合计最多返回 256 行，超出的行计入 `dropped`。不要把缺失的读数当作零。
+
+在使用方的 `jr.yaml` 中绑定 `machine` 和 `chart`。绘图还需准备 Plot Kit 的 Python 依赖。
+
+已安装插件包时，分别绑定为 `{package: "@just-run/system-monitor"}` 和 `{package: "@just-run/plot-kit"}`。
+
+使用源码时，在 JR 源码根下新建使用方目录，在该目录的 `jr.yaml` 中写入：
 
 ```yaml
 plugins:
@@ -29,8 +36,6 @@ run:
 ```
 
 复盘时把 `source` 换成 `data`，填入已保存的 `result.data` 即可重绘。自己的统计动作也可声明 `slots: [/source]`，用 `await ctx.get(input.source)` 读取这份值或只读采样动作。
-
-若已在消费项目安装两个插件包，将 `machine` 和 `chart` 分别绑定为 `{package: "@just-run/system-monitor"}` 和 `{package: "@just-run/plot-kit"}`，沿用同一份请求。
 
 ## 在同一 Node 环境共享探针
 

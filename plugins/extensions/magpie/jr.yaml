@@ -1,6 +1,6 @@
 name: magpie
 version: ./package.json#/version
-description: 发现本机 Magpie，查询路由与模型，按账户转发原生 JSON 请求
+description: 查询本机 Magpie 路由与模型，或按账户转发可能计费的原生 JSON 请求
 defaultCli: jr-magpie
 resources: ./resources.yaml
 settings: ./options.json#/settings
@@ -11,53 +11,56 @@ defs:
 exports:
   cli:
     jr-magpie:
-      description: 查看本机 Magpie 实例、供应商、账户别名和模型
-      help: |
-        切换账户或变更启用状态后先执行 {cli} refresh。
-        转发使用 JR 动作（例如 $magpie.native），可能计费。
-        详见源码 README.md 或制品 magpie/README.md。
+      description: 查询本机 Magpie 网关、供应商、账户和模型，账户变更后用 refresh 更新路由
+      docs: ./README.md#查询路由和选择账户
+      examples: ['{cli} status', '{cli} accounts example']
       commands:
         status: {call: $status, description: 实时核对服务名称和端口}
-        providers: {call: $providers, description: 列出供应商 ID 和启用账户数}
-        accounts [provider]: {call: $accounts, description: 查看账户别名，可按供应商 ID 筛选}
+        providers: {call: $providers, description: 列出供应商 ID 和启用账户数，必要时写入路由缓存}
+        accounts [provider]: {call: $accounts, description: 按供应商查看账户状态和别名，必要时写入路由缓存}
         models: {call: $models, description: 实时查询模型 ID}
         refresh: {call: $refresh, description: 刷新路由缓存并列出供应商}
   actions:
     status:
       module: ./src/gateway.ts#status
       description: 识别本机服务并返回监听端口
+      examples: [{}]
       readOnly: true
       schema: $/defs/noArgs
       resultSchema: ./resources/status.schema.json
     providers:
       module: ./src/accounts.ts#providers
-      description: 按供应商汇总启用账户数
+      description: 按供应商汇总启用账户数，必要时写入本机路由缓存
+      examples: [{}]
       readOnly: true
       schema: $/defs/noArgs
       resultSchema: $/defs/summary
     accounts:
       module: ./src/accounts.ts#accounts
-      description: 按供应商查询账户启用状态和可选别名
+      description: 按供应商查询账户启用状态和可选别名，必要时写入本机路由缓存
+      docs: ./README.md#查询路由和选择账户
+      examples: [{}, {provider: example}]
       readOnly: true
       schema: {type: object, properties: {provider: {type: string, minLength: 1}}, additionalProperties: false}
       resultSchema: ./resources/accounts.schema.json
     models:
       module: ./src/gateway.ts#models
       description: 查询本机网关当前提供的模型 ID
+      examples: [{}]
       readOnly: true
       schema: $/defs/noArgs
       resultSchema: ./resources/models.schema.json
     refresh:
       module: ./src/accounts.ts#refresh
       description: 重新识别服务并刷新账户路由缓存
+      docs: ./README.md#查询路由和选择账户
+      examples: [{}]
       schema: $/defs/noArgs
       resultSchema: $/defs/summary
     native:
       module: ./src/native.ts
-      description: 向指定供应商转发原生 JSON 并返回原始响应，可能计费
-      help: |
-        provider 填供应商 ID，有多个启用账户时用 account 指定账户别名。
-        path 为相对路径，body 中的 $ref 和 $merge 原样转发。预览会展示输入，请使用示例数据。
+      description: 向指定供应商转发原生 JSON 并返回原始响应，可能计费，失败不自动补发；预览会显示正文
+      docs: ./README.md#在-jr-项目中转发
       opaque: [/body]
       schema: ./resources/native.schema.json
       examples:

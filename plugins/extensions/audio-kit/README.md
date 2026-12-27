@@ -51,8 +51,8 @@ bands: [[100, 500], [500, 2000]]
 
 ## 选择、计量与回听
 
-- `tracks` 只需 `file`，列出编码、声道数、布局、采样率和 `trackStart`（相对原片零点的秒数，流未声明时为 `null`）。
-  用 `track` 选一条音轨（从 0 起，默认 0），区别于全局 `streamIndex`。
+- `tracks` 只需 `file`，列出编码、声道数、布局、采样率和 `trackStart`（相对原片零点的秒数，流未声明时为 `null`）。无音轨时返回空的 `tracks` 数组。
+- `measure` 和 `clip` 用 `track` 选一条音轨（从 0 起，默认 0），区别于全局 `streamIndex`。
   `channel` 也从 0 起；不传则分别测量全部声道，或保留全声道回听。
 - `start` 默认 0，`end` 默认到音轨结束，按原片秒数截取 `[start,end)`。原片零点见 `origin`（容器起点，能匹配时用流起始 PTS 补足精度）。
 - 回执的 `requested` 是请求窗，`start/end` 是实际样点范围。保留音轨偏移，不补造静音。

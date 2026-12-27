@@ -2,7 +2,7 @@ name: object-store
 version: ./package.json#/version
 resources: {call: ./build.ts#resources}
 settings: ./options.json#/settings
-description: 校验本机文件，按内容复用私有 R2 对象并交付可复查的有序引用
+description: 核对本机文件，按需上传到私有 R2，按内容复用对象并凭回执分享或取回
 defs:
   originals:
     type: object
@@ -56,62 +56,59 @@ defs:
 exports:
   cli:
     object:
-      description: 按内容复用私有 R2 对象，支持混合文件清单
+      description: 核对原件、上传到私有 R2 或凭回执取回；临时读链接只交给受信管道
+      docs: ./README.md#选择命令
       options:
         profile: {type: string, description: JR Settings 中的命名配置，省略时使用未命名配置}
-        env: {type: boolean, description: 只用执行端 OBJECT_STORE_ 环境变量}
+        env: {type: boolean, description: 只用执行端环境变量，读取原件须显式配置 OBJECT_STORE_ROOT 或 OBJECT_STORE_BLOBS，与 --profile 互斥}
       exclusive: [profile, env]
-      help: |
-        share 直接出链，put 返回回执。check、prepare 接受文件清单；resolve、url 复用回执，fetch 取回单件。
-        清单传 UTF-8 JSON/YAML 文件名，或用 - 读取标准输入，最多 512 KiB。
-        默认使用 JR Settings；--env 独立读取执行环境，与 --profile 互斥。
-        原件路径相对于 root，省略时用调用目录；JR 内容引用需授权 blobs 目录。
-        --env 模式下读取路径或内容引用须显式指定 OBJECT_STORE_ROOT 或 OBJECT_STORE_BLOBS。
       examples: ['{cli} check files.yaml --env', '{cli} share --manifest files.yaml --profile work']
       commands:
         share <paths...>:
           call: ./actions.ts#links
-          description: 按需上传，整批确认后每个位置输出一行临时读链接，限受信管道
+          description: 按需上传原件，整批确认后按顺序每行输出一个临时读链接，限受信管道
+          docs: ./README.md#选择命令
           options:
-            manifest: {type: boolean, description: 只传一份原件清单，或用 - 读标准输入}
+            manifest: {type: boolean, description: 改读一份原件清单或 -（标准输入）；默认所有路径都指向原件，包括 JSON 和 YAML}
             ttl: {type: string, description: 分享时长，正整数加 s、m、h 或 d，如 2h}
-          help: 默认将所有路径视为原件，包括 JSON 和 YAML 文件。
           examples: [{paths: [example.txt]}, {paths: ['-'], manifest: true}]
         put <paths...>:
           call: ./actions.ts#put
-          description: 按路径准备当前文件，去重后按需上传，返回有序引用
+          description: 读取当前文件，去重后按需上传并返回有序回执；重试会重读原件
+          docs: ./README.md#指定原件版本
           examples: [{paths: [example.txt]}]
         check <file>:
           call: ./actions.ts#checkFiles
-          description: 离线核对清单中的路径或 JR 内容引用
-          help: 每项填写 path（可附 sha256），或填写 sha256 和 size。用 - 读标准输入。
+          description: 离线核对清单中的路径或 JR 内容引用，用 - 读标准输入
+          docs: ./README.md#指定原件版本
           examples: [{file: files.yaml}, {file: '-', env: true}]
         prepare <file>:
           call: ./actions.ts#prepareFiles
-          description: 核对原件并按需上传，返回有序引用
-          help: 每项填写 path（可附 sha256），或填写 sha256 和 size。用 - 读标准输入。
+          description: 按清单核对原件并按需上传，返回有序回执；重试时用 sha256 固定原件版本
+          docs: ./README.md#指定原件版本
           examples: [{file: files.yaml, profile: work}]
         resolve <file>:
           call: ./actions.ts#resolveFiles
-          description: 复查对象并更新本地确认，缺失时不补传
-          help: 用 put 或 prepare 的回执，- 表示标准输入。
+          description: 按同一存储配置的回执复查对象并更新本地确认，缺失时不补传
+          docs: ./README.md#使用回执
           examples: [{file: '-'}]
         url <file>:
           call: ./actions.ts#links
-          description: 仅按对象引用签发临时读链接，限受信管道
+          description: 按回执签发临时读链接，缺失时不补传；链接持有者即可读取，限受信管道
+          docs: ./README.md#使用回执
           options:
             ttl: {type: string, description: 分享时长，正整数加 s、m、h 或 d，如 5m}
-          help: 用 put 或 prepare 的回执，- 表示标准输入。缺失时不补传。
           examples: [{file: '-', profile: work}]
         fetch <file> <output>:
           call: ./actions.ts#fetchFile
-          description: 根据单件回执下载，核对长度与 SHA-256 后保存为新文件
-          help: 回执传文件名或 -。输出路径相对于调用目录，父目录须存在且支持硬链接。
+          description: 按单件回执下载，核对长度与 SHA-256 后保存为新文件；父目录须存在且支持硬链接
+          docs: ./README.md#取回单件
           examples: [{file: receipt.json, output: copy.bin, profile: work}]
   actions:
     check:
       module: ./actions.ts#check
-      description: 按顺序核对路径或 JR 内容引用，返回去重统计
+      description: 离线核对本机路径或 JR 内容引用，返回去重统计
+      docs: ./docs/integration.md#传递原件和引用
       readOnly: true
       schema: $/defs/originals
       slots: [/files, /files/*]
@@ -120,7 +117,8 @@ exports:
         - files: [{path: example.txt, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}]
     prepare:
       module: ./actions.ts#prepare
-      description: 按路径清单或 JR 内容引用准备私有 R2 对象，可能上传；返回统计和有序对象引用
+      description: 按清单或 JR 内容引用核对原件，可能上传到私有 R2，返回统计和有序对象引用
+      docs: ./docs/integration.md#传递原件和引用
       schema: $/defs/originals
       slots: [/files, /files/*]
       resultSchema: $/defs/prepared
@@ -128,8 +126,8 @@ exports:
         - files: [{size: 5, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}]
     resolve:
       module: ./actions.ts#resolve
-      description: 复查同域引用并更新本地确认，必要时仅查询远端，返回引用和统计
+      description: 按同一存储配置的回执复查对象，必要时查询远端并更新本地确认，不补传
+      docs: ./docs/integration.md#传递原件和引用
       slots: [/objects]
       schema: $/defs/prepared/$defs/receipt
       resultSchema: $/defs/prepared
-      help: 传入同一存储配置下 put 或 prepare 的完整回执，或仅传回执中的 objects 数组作为 objects 字段。

@@ -6,27 +6,20 @@ resources: [plot.py, requirements.txt, README.md]
 exports:
   cli:
     plot:
-      help: |
-        趋势或分组用 line/bar/scatter，事件和波形用 waveform。
-        时频矩阵用 spectrogram，区域强弱用 heatmap；
-        带方向的位移用 vector，按时序的坐标点用 trajectory。
-        多份数据用 panels 共用横轴，热图共用色标。render 接受 YAML/JSON 请求、回执路径或 -（标准输入）。
+      description: 从表格、向量或矩阵绘图，支持多图共轴比较和凭回执重绘
+      docs: ./README.md#从实验表开始
+      examples: ['{cli} render chart.yaml', '{cli} render -']
       commands:
         render <request>:
           call: $plot
-          description: 从数据绘图，或把上次的 receiptFile 作为请求重绘
+          description: 读 YAML/JSON 文件、标准输入（-）或绘图回执，在新目录保存 PNG 和回执
+          docs: ./README.md#从实验表开始
           examples: [{request: plot.yaml}, {request: '-'}]
   actions:
     plot:
       module: ./plot.mjs
-      description: 按轴、单位与色标绘图，可接上游动作，失败时保留已取得的数据
-      help: |
-        request、data、panels、source 四选一。data 可传表、矩阵或 CSV/JSON 路径；source 只接 JR 动作。
-        select 按点分隔字段和数组下标，沿途遇到文件继续读取。用 receiptFile 重绘，无需再次调用 source。
-        panels 每项给 data，可各写 kind、title 和 select。共用 x、y 轴和热图色标；
-        不同纵轴用 shareY: false。顶层 events 按原始时间标在各图。
-        compact 压缩刻度并隐藏图例；comparison 固定百分制纵轴与图例。后一个预设和显式参数优先。
-        saved 返回 image 和 receiptFile；source 取数后绘图失败返回 partial、data 和 error。
+      description: 用已有数据或上游动作结果绘图，另存 PNG 和回执；取数后绘图失败可用返回的数据重绘
+      docs: ./README.md#从计算结果绘图
       slots: [/source]
       schema:
         type: object

@@ -50,9 +50,11 @@ run:
 | 全局 | 已全局启用 `magpie` | `global-jr preview --global request.yaml` |
 | 消费项目 | 在项目的 `jr.yaml` 声明依赖。安装插件包后可写 `plugins: {magpie: {package: "@just-run/magpie"}}` | 在项目目录运行 `global-jr preview request.yaml` |
 
-按[原生请求契约](resources/native.schema.json)填写实际供应商、相对路径和允许的协议头。`body` 是已编码的 JSON 对象，其中的 `$ref` 和 `$merge` 按数据原样传递。插件负责写入账户选择头和内容类型。
+按[原生请求契约](resources/native.schema.json)填写供应商 ID、相对路径和允许的协议头。有多个启用账户时，用 `account` 指定[账户别名](#查询路由和选择账户)。
+`body` 是已编码的 JSON 对象，其中的 `$ref` 和 `$merge` 按数据原样传递。插件负责写入账户选择头和内容类型。
 
 **将对应命令中的 `preview` 换成 `run` 会转发材料，可能计费。** 插件向本机 `/v1/magpie/native/{provider}/{path}` 发送 POST，拒绝重定向，成功时返回原始 JSON。
+失败时[不自动补发](#本机设置发现与发送)。若无法确认是否已送达，手动重试前先核对通道记录。
 
 ## 从 Node 调用
 

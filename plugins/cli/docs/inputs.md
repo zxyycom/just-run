@@ -16,7 +16,7 @@ exports:
   cli:
     "inspect <manifest> [--profile <name>]":
       call: ./inspect.mjs
-      help: 传 JSON 文件路径，或用 - 从标准输入读取
+      description: 读取 JSON 文件并返回内容和指定的配置名，传 - 则从标准输入读取
       examples: [{manifest: files.json, profile: work}]
 ```
 

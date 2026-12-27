@@ -7,73 +7,62 @@ resources: [main.py, board.py, layout.py, presets.json, measurements.py, README.
 exports:
   cli:
     image:
-      help: |
-        传 YAML/JSON 请求路径（图片路径相对请求文件），或用 - 读取标准输入（相对当前目录）。
-        overview 看构图；review 均衡比较；detail 看原件局部；contact-sheet 按号查图；lossless 用 PNG。
-        控制长边和单页字节用 codex；按张计费、优先少出页用 antigravity。
-        从板找原图用 locate，另存原像素用 revisit。取色或查画质用 measure；
-        画标记和叠图用 annotate；同尺寸改动用 compare；整组查近重复用 duplicates；有序帧位移用 flow。
-        写文件只用新目录。详见 README.md 和 docs/measurements.md。
+      description: 用 YAML/JSON 文件或标准输入（-）拼版、复看、测量和标注图片，写文件只用新目录
+      docs: ./README.md#第一次拼版
       examples: ['{cli} board board.yaml', '{cli} locate -']
       commands:
         board <request>:
           call: $board
-          description: 图片列表或目录拼版，写图及完整几何回执
-          help: |
-            images 给目录或有序列表。preset 可叠加：overview 省页，review 等格均分，
-            detail 保局部，contact-sheet 查编号，lossless 用 PNG。cost 为 pages 时同页数保细节，
-            tiles 可略缩省图块。label.content 可指定 id 或 time；context 可选 none/shared/each。
-            横竖图混排可选 layout: justified，不传 columns。codex 提供长边和单页字节建议。
-            output.max_bytes 是硬上限，超限只在组间拆页；output.soft_bytes 只作建议。
-            antigravity 适合单张成本接近的通道，在长边和像素上限内尽量少出页。
-          examples: [{request: board.yaml}, {request: '-'}]
+          description: 按图片列表或目录拼版，在新目录写图和含原件路径的私有回执
+          docs: ./README.md#输出预算和复现
+          examples: [{request: board.yaml}, {request: '-'}, {request: examples/detail.yaml}]
         overview <images> [--out-dir <dir>]:
           call: $board
-          description: 直接给图片目录，按文件名自然排序生成总览
+          description: 按目录内文件名自然排序，在新目录生成总览图和私有回执
+          docs: ./README.md#第一次拼版
           examples: [{images: media/}]
         locate <request>:
           call: $locate
-          description: 用 receiptFile 和 ids 或 page 加 point/box 回查原件
+          description: 只读拼版回执，按图号、成品点位或框选区域回查原件
+          docs: ./README.md#按回执回到原件
           examples: [{request: locate.yaml}]
         revisit <request>:
           call: $revisit
           description: 按定位请求从转正原件另存原像素 PNG
+          docs: ./README.md#按回执回到原件
           examples: [{request: revisit.yaml}]
         measure <request>:
           call: $measure
-          description: 取色、亮度和透明度，可选画质指标
-          help: metrics 可选 sharpness、exposure、color、alphaBounds。
+          description: 取色、测亮度和透明度，可选画质指标和另存视图
+          docs: ./docs/measurements.md#measure点与区域
           examples: [{request: measure.yaml}]
         annotate <request>:
           call: $annotate
-          description: 按像素坐标画标记或合成图层
+          description: 按原件像素坐标画标记或合成图层，另存 PNG
+          docs: ./docs/measurements.md#annotate原图坐标与透明图层
           examples: [{request: annotate.yaml}]
         compare <request>:
           call: $compare
-          description: 比较两图或相邻帧，可传保护蒙版
-          help: perceptual 为 true 时附加整幅裁区的视觉近似分数 similarity。
+          description: 逐对比较同尺寸图片或相邻帧，可传保护蒙版、计算视觉近似分数或另存差分图
+          docs: ./docs/measurements.md#compare逐对差分
           examples: [{request: compare.yaml}]
         duplicates <request>:
           call: $duplicates
-          description: 整组两两筛选近重复候选，可跨尺寸
-          help: minSimilarity 为 0–1 的近似分数下限，默认 0.95。只列候选，需复看原件。
+          description: 跨尺寸两两筛选近重复候选，需复看原件；大表另存为文件
+          docs: ./docs/measurements.md#duplicates全组近重复候选
           examples: [{request: duplicates.yaml}]
         flow <request>:
           call: $flow
-          description: 取有序帧光流、分区统计和向量
-          help: globalMotion 选 estimate 估计整体平移，选 compensate 查看扣除平移后的局部运动。
+          description: 计算有序帧光流，可估计或扣除整体平移；大表另存为文件
+          docs: ./docs/measurements.md#flow逐对位移与轨迹
           examples: [{request: flow.yaml}]
 
   actions:
     board:
       module: ./actions.mjs#board
       slots: [/images]
-      description: 按生效参数拼版，返回逐页路径和私有回执位置
-      help: |
-        overview 看构图，review 比候选，detail 看细节，contact-sheet 定位，lossless 无损编码。
-        images 给目录或有序列表；同组连续且不拆页。输出只用新目录。
-        横竖图混排可选 layout: justified。codex 控制建议长边和字节；antigravity 适合按张计费，优先少出页。
-        pages 优先少出页，tiles 可略缩省图块。硬上限在 output 内取交集。
+      description: 将目录或有序图片拼版，同组不拆页；在新目录写图和含原件路径的私有回执
+      docs: ./README.md#排列图片与局部对照
       examples:
         - {images: media/}
         - images: [{file: before.png, id: M03}, {file: after.png, id: M07}]
@@ -133,7 +122,7 @@ exports:
       module: ./actions.mjs#locate
       readOnly: true
       description: 从私有回执按原号或成品坐标还原原件与裁框
-      help: 页码从 1 开始。空白点不命中，跨图框逐项返回。框右、下界不含。
+      docs: ./README.md#按回执回到原件
       examples: [{receiptFile: board/receipt.json, page: 1, point: [25, 60]}]
       schema: $/defs/find
       resultSchema:
@@ -143,47 +132,47 @@ exports:
     revisit:
       module: ./actions.mjs#revisit
       description: 回到转正原件，按请求顺序另存 PNG 与来源记录
-      help: ids 按原号取裁区；full 为 true 时取完整原图。也可指定成品 page 和 box。
+      docs: ./README.md#按回执回到原件
       examples: [{receiptFile: board/receipt.json, ids: ['03', '07'], full: true}]
       schema: $/defs/find
       resultSchema: $/defs/saved
     measure:
       module: ./actions.mjs#measure
       slots: [/images]
-      description: 取原件像素、区域亮度及透明度
-      help: images 或 selection 指定原件，points 指定取样点，crop 指定区域。metrics 可选 sharpness、exposure、color、alphaBounds。
+      description: 在原件上取色、测区域亮度和透明度，可加画质指标或另存视图；大表写入文件
+      docs: ./docs/measurements.md#measure点与区域
       examples: [{images: [a.png], points: [[15, 25]], crop: [10, 20, 60, 80]}]
       schema: $/defs/sources
       resultSchema: $/defs/items
     annotate:
       module: ./actions.mjs#annotate
       slots: [/images]
-      description: 标注或合成已有图层
-      help: 按原件像素给 marks，另存成品；图层和其他标注见 docs/measurements.md。
+      description: 按原件像素坐标标注或叠加已有图层，另存 PNG
+      docs: ./docs/measurements.md#annotate原图坐标与透明图层
       examples: [{images: [a.png], marks: [{type: arrow, from: [10, 20], to: [30, 40]}]}]
       schema: $/defs/sources
       resultSchema: $/defs/items
     compare:
       module: ./actions.mjs#compare
       slots: [/images]
-      description: 比较改动范围和保护区
-      help: 按顺序传同尺寸图片。mask 指定保护蒙版。perceptual 为 true 时另给 similarity。
+      description: 比较同尺寸图片的改动和保护区，可另存差分图；大表写入文件
+      docs: ./docs/measurements.md#compare逐对差分
       examples: [{images: [a.png, b.png], mask: protect.png}]
       schema: $/defs/sources
       resultSchema: $/defs/pairs
     duplicates:
       module: ./actions.mjs#duplicates
       slots: [/images]
-      description: 整组筛选视觉近似的图片对，允许尺寸不同
-      help: 对所有图两两比较，返回 similarity 不低于 minSimilarity（默认 0.95）的 pairs。请复看原件。
+      description: 对整组图片两两筛选近重复候选，允许尺寸不同，需复看原件；大表写入文件
+      docs: ./docs/measurements.md#duplicates全组近重复候选
       examples: [{images: media/, minSimilarity: 0.97}]
       schema: $/defs/sources
       resultSchema: $/defs/pairs
     flow:
       module: ./actions.mjs#flow
       slots: [/images]
-      description: 从前帧到后帧计算位移、幅值与分区统计
-      help: 有序 images 可带实际秒数 time；只有正时间差才换算速度。globalMotion 选 estimate 估计平移，compensate 扣除平移。
+      description: 逐对计算有序帧的光流、分区位移和轨迹，仅正时间差可换算速度；大表写入文件
+      docs: ./docs/measurements.md#flow逐对位移与轨迹
       examples: [{images: [{file: a.png, time: 1}, {file: b.png, time: 1.04}], grid: [2, 1], step: 16}]
       schema: $/defs/sources
       resultSchema: $/defs/pairs

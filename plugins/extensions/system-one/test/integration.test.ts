@@ -244,6 +244,26 @@ test("JR 执行预检要求显式绑定 via，可选 onAttempt；两个回调都
   assert.throws(() => check({ via: { ...via, $other: {} } }), /via/);
 });
 
+test("挂载后的帮助区分离线检查、读取附件和可能计费的发送", async t => {
+  await offline(t);
+  const { invoke } = await commands(join(root, "examples/review/jr.yaml"), "review", "judge");
+  async function help(...args: string[]) {
+    const result = await invoke(...args);
+    assert.equal(result.exitCode, 0, result.stderr);
+    return result.stdout;
+  }
+
+  const check = await help("--help");
+  // 默认签名的提示不能靠 match 或 check-media 的子命令摘要补齐。
+  assert.match(check.split("子命令：")[0], /离线检查.*不读附件.*不发送/);
+  assert.match(await help("check-media", "--help"), /读取.*附件.*不发送/);
+  const run = await help("run", "--help=cli");
+  assert.doesNotMatch(run, /不发送/);
+  assert.match(run, /发送.*可能计费/);
+  assert.match(run, /重试前.*核对.*记录/);
+  assert.match(run, /jr review judge run examples\/single\.yaml/);
+});
+
 test("消费项目挂载命令树，查询与动作一致，组合经 $input 读取签收原文", async t => {
   await offline(t);
   const review = join(root, "examples/review/jr.yaml");

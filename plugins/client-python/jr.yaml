@@ -10,7 +10,9 @@ exports:
   actions:
     locate:
       module: ./index.mjs#locate
-      description: 返回原生包目录和清单绝对路径
+      description: 返回 Python 客户端包目录和 pyproject.toml 的绝对路径
+      docs: ./README.md#在-jr-项目中定位
+      examples: [{}]
       readOnly: true
       schema: {type: object, additionalProperties: false}
       resultSchema:

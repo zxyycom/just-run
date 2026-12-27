@@ -31,16 +31,21 @@ PowerShell 临时会话设 `$jrEntry = (Resolve-Path ./just-run.min.mjs).Path`�
 
 | 要确认什么 | 命令 | 观察结果 |
 | --- | --- | --- |
-| 不知道入口名 | `global-jr search count --in .` | 按公开名或说明找本层和直接依赖的候选。结果有 `alias` 时，给下方的 `show` 加 `--from <别名>` |
+| 不知道入口名 | `global-jr search count --in .` | 按名称或描述查本层和直接依赖的插件、公开动作和根命令 |
+| 只找插件 | `global-jr search --kind plugin --in .` | 仅有模块的插件也能找到。用 `global-jr show <插件名> --kind plugin --in .` 查概况和阅读入口 |
 | 本层公开了什么 | `global-jr show --in .` | 按 `kind`、`name` 和 `provider` 选入口 |
 | 动作怎样调用 | `global-jr show count --kind action --in .` | 按实际声明看 `schema`、`examples`、`slots`、`callbacks` 和 `resultSchema` |
-| 直接依赖提供什么 | `global-jr deps --in .` | 用 `global-jr deps <别名> --in .` 查入口；`documentation.status` 为 `available` 时打开 `documentation.entry` |
+| 直接依赖提供什么 | `global-jr deps --in .` | 用 `global-jr deps <别名> --in .` 查入口和插件首页 |
 | 私有绑定与部署 | `global-jr inspect --in .` | 看展开后的 `plugins` 和 `deployment` |
 
 `--in .` 选当前目录的清单。用 `global-jr` 时，`deps`、`search`、`show`、`exec` 默认查全局；`inspect`（未给文件）、`preview` 和 `run` 默认找最近的项目。
 
-若 `images` 表示图片数，`global-jr search --in . --match '{"images":6}'` 查声明支持 6 张图的入口。加 `--status unknown` 单查信息不足、尚不能排除的入口。
-搜索不校验动作实参。按 `name` 和 `kind` 用 `show` 逐项核对契约和示例。
+若 `images` 表示图片数，`global-jr search --in . --kind action --match '{"images":6}'` 查声明支持 6 张图的动作。
+加 `--status unknown` 单查信息不足的动作。搜索不校验实参，动作也不继承插件的能力或样本。
+
+1. 按命中的 `name` 和 `kind` 用 `show` 核对契约和示例。有 `alias` 时加 `--from <别名>`，保留搜索时的目录和临时版本。
+2. 入口用法看 `docs`。若省略，保留选源参数，用 `global-jr show <provider> --kind plugin` 查插件的 `documentation`。
+   两者的 `status` 为 `available` 时读 `entry` 指向的文件，有章节时用 `link` 跳转。
 
 结构化命令用 `--help` 查参数，`--help=cli` 看命令行示例。脚本自行处理帮助参数，先确认来源和执行授权。
 全局管理命令优先，重名时用 `global-jr exec --from <别名> -- <根命令名> [参数...]`。
@@ -54,21 +59,30 @@ export const trim = text => text.trim();
 export const count = ({ text, clean = false }) => (clean ? trim(text) : text).length;
 ```
 
-新建 `jr.yaml`。模块路径相对声明文件，`#` 选择具名导出，默认导出只写路径。确认无副作用才标 `readOnly: true`，供嵌套取值。
+新建 `jr.yaml`。插件和入口各用 `description` 写用途和限制。CLI 按实际路径、签名、选项、描述和 `examples` 生成命令树帮助。
+模块路径相对声明文件，`#` 选择具名导出，默认导出只写路径。确认无副作用才标 `readOnly: true`，供嵌套取值。
 
 ```yaml
+name: text-tools
+description: 清理文本空白并统计长度
 exports:
   actions:
-    trim: {module: ./text.mjs#trim, readOnly: true}
-    count: ./text.mjs#count
+    trim: {module: ./text.mjs#trim, description: 去掉字符串首尾空白, readOnly: true}
+    count:
+      module: ./text.mjs#count
+      description: 返回 text 的长度，clean 为 true 时先去掉首尾空白
+      examples: [{text: "Just Run"}]
   cli:
     size <text> [--clean]:
+      description: 统计文本长度，默认保留首尾空白
+      options:
+        clean: {type: boolean, description: 计数前去掉首尾空白}
       call: $count
       examples: [{text: " JR ", clean: true}]
 ```
 
 1. `global-jr show --in .` 列出动作 `trim`、`count` 和命令 `size`。`global-jr show size --in .` 的 `binding.action` 是 `count`。
-2. `jr size --help` 显示参数对象示例。`jr size --help=cli` 给出 `jr size " JR " --clean`，执行后直接输出 `2`。
+2. `jr size --help` 显示用途、选项和参数对象示例。`jr size --help=cli` 给出 `jr size " JR " --clean`，执行后直接输出 `2`。
 
 ## 调用已有动作
 
@@ -149,7 +163,7 @@ export async function title({ text, via }, ctx) {
 
 只需[最初的两个文件](#给函数加入口)。在 `tools/` 旁新建 `app/`，在 `app/jr.yaml` 写 `plugins: {tools: ../tools/jr.yaml}`。进入 `app/`：
 
-1. `global-jr search count --in .` 找到 `alias: tools` 的动作。`global-jr show --in .` 返回 `[]`：本项目可以用，尚未向下游公开。
+1. `global-jr search count --kind action --in .` 找到 `alias: tools` 的动作。`global-jr show --in .` 返回 `[]`：本项目可以用，尚未向下游公开。
 2. `global-jr show count --from tools --kind action --in .` 返回 `name: tools.count`。
 3. 将 `run: {$tools.count: {text: " JR ", clean: true}}` 存为 `check.yaml`，预览、运行得 `2`。同一依赖的嵌套动作和回调也加 `tools.` 前缀。
 4. `global-jr exec --in . --from tools -- size " JR " --clean` 输出 `2`。`--from` 填直接依赖别名，`--` 后写提供方的根命令名和参数。
@@ -193,7 +207,8 @@ export async function title({ text, via }, ctx) {
 | 查设置 | `plugins/settings/README.md` |
 | 选输入来源、写请求、查同批前置关系 | `plugins/local/README.md`、`plugins/dsl/docs/requests.md`、`plugins/execution/docs/scheduling.md` |
 | 绑定动作、校验输入输出 | `plugins/actions/docs/binding.md`、`plugins/actions/docs/contracts.md` |
-| 公开入口、挂载命令 | `docs/composition/exports.md`、`docs/composition/commands.md` |
+| 声明插件、公开入口、挂载命令 | `docs/composition/manifest.md`、`docs/composition/exports.md`、`docs/composition/commands.md` |
+| 写命令帮助和示例 | `plugins/cli/README.md` |
 | 从 Node 或 Python、Rust 调用 | `packages/runtime/README.md`、`plugins/just-run/service/docs/clients/python-rust.md` |
 | 选择执行方、查回执 | `docs/composition/invocation.md`、`plugins/just-run/service/docs/requests/batches.md` |
 

@@ -7,38 +7,31 @@ resources: [video.py, README.md]
 exports:
   cli:
     video:
-      help: |
-        scan 初筛切镜、闪帧和静止候选；frames 取连续 PNG，传 receiptFile 复用已有时间轴与帧。
-        查触点：times 指定原片秒数，neighbors 补两侧邻帧。查音画同步：clip 原速回看。
-        传 YAML/JSON 文件（路径相对其目录）或 -（相对当前目录），outDir 必须是新目录。
+      description: 用 YAML/JSON 文件或标准输入（-）初筛画面变化、按原片时点取帧或切片，写文件只用新目录
+      docs: ./README.md#命令
       examples: ['{cli} frames frames.yaml', '{cli} clip -']
       commands:
         scan <request>:
           call: $scan
-          description: 按实际时点找切镜、单帧突变和静止区间候选
-          help: file 必填；按原片秒选 [start,end) 窗内相邻帧。读 candidates 或 candidatesFile，按原片 index 补取邻帧。
+          description: 初筛切镜、单帧突变和静止区间，超过 32 条候选时写入文件
+          docs: ./README.md#初筛切镜异常帧和静止区间
           examples: [{request: scan.yaml}, {request: '-'}]
         frames <request>:
           call: $frames
-          description: 取第一视频轨的 PNG 和原片时点
-          help: |
-            file 必填。start/end 逐帧，可加 step 定时取样；或 times 给时点、indices 给从 0 开始的显示序号。
-            neighbors 指定前后各补几帧。images 按显示顺序去重，mappings 逐次保留命中。
-            可加 receiptFile 指向上次取帧回执，只提取缺口。源片已变请去掉 receiptFile。
+          description: 按显示时点或序号取第一条非封面视频流的 PNG，凭同源回执只补缺帧
+          docs: ./README.md#帧与时间轴
           examples: [{request: frames.yaml}, {request: '-'}]
         clip <request>:
           call: $clip
-          description: 将时间窗内的视频与可选音轨另存为原速 MKV
-          help: file、end 必填。start 默认 0；audioTrack 从 0 开始，null 只留画面。
+          description: 按原片时间窗另存原速 MKV，须指定 end，默认保留首条音轨（如有）
+          docs: ./README.md#原速回看
           examples: [{request: clip.json}]
 
   actions:
     scan:
       module: ./actions.mjs#scan
-      description: 从缩小帧初筛切镜、单帧突变和静止区间
-      help: |
-        按原片秒选 [start,end)。sceneThreshold 筛切镜和孤立的两次大帧差；stillThreshold、stillSeconds 筛静止区间。
-        candidates 给出 kind、index、time，超过 32 条时读 candidatesFile；按原片 index 用 frames 补邻帧核对。
+      description: 从缩略帧初筛切镜、单帧突变和静止区间，超过 32 条候选时返回明细文件路径
+      docs: ./README.md#初筛切镜异常帧和静止区间
       examples: [{file: shot.mp4, start: 1, end: 5, stillSeconds: 0.4}]
       schema:
         type: object
@@ -74,11 +67,8 @@ exports:
           candidatesFile: {type: string, minLength: 1}
     frames:
       module: ./actions.mjs#frames
-      description: 取有序原帧和实际呈现时点
-      help: |
-        查变化用 [start,end) 逐帧；定时抽查加 step；查某时刻正显示的画面用 times。
-        直接选帧用 indices；neighbors 补前后邻帧。images 给图像计算，mappings 查重复命中，intervals 为相邻间隔秒数。
-        传同源 receiptFile 复用时间轴和 PNG，reusedCount、extractedCount 分别记录复用和新取张数。
+      description: 按时窗、时点或序号提取 PNG 和实际呈现时点，可凭同源回执补帧，含邻帧最多 256 张
+      docs: ./README.md#帧与时间轴
       examples:
         - {file: shot.mp4, start: 1, end: 1.16}
         - {file: shot.mp4, times: [2.01], neighbors: 1}
@@ -114,10 +104,8 @@ exports:
               properties: {file: {type: string}, id: {type: string}, time: {type: number}}
     clip:
       module: ./actions.mjs#clip
-      description: 原速合封视频切片
-      help: |
-        用 [start,end) 回看同步；默认保留首条音轨（如有），指定 audioTrack 选轨，null 静音。
-        sourceAtZero 是短片容器零点对应的源片秒数。
+      description: 将指定时间窗另存为原速 MKV，可选音轨或只留画面
+      docs: ./README.md#原速回看
       examples: [{file: shot.mp4, start: 1.5, end: 2.5, audioTrack: 0}]
       schema:
         type: object

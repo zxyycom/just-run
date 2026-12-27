@@ -9,16 +9,15 @@ plugins:
 exports:
   cli:
     pack [out]:
-      description: 用 pnpm 打包 Node 库或可组合的 JR 项目，默认输出到 dist/
-      help: 指定输出目录或新的 .tgz 文件。需要 pnpm 和 tar；编译模块需要 Bun，生成类型需要 TypeScript。
+      description: 用 pnpm 和 tar 将受信项目打包到目录（默认 dist/）或新 .tgz 文件；编译需 Bun，生成类型需 TypeScript
       output: terminal
       call: $packCommand
     build [out]:
-      description: 构建独立入口与随附资源，默认输出到 dist/
+      description: 用 Bun 构建独立入口与随附资源，默认输出到 dist/；只构建受信项目
       output: terminal
       call: $buildCommand
     publish [dir] [feed]:
-      description: 从制品目录发布到发行目录，默认从 dist/ 到 feed/
+      description: 将受信项目的制品写入本地发行目录，默认从 dist/ 到 feed/
       output: terminal
       call: $publishCommand
   actions:

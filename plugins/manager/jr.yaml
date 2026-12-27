@@ -20,43 +20,30 @@ exports:
     install [target]:
       call: $cliInstall
       output: terminal
-      description: 恢复依赖、按包别名安装或下载 JR 发行制品
+      description: 恢复依赖。指定包别名可能切换版本，指定发行名只下载不启用，指定受信作者目录会构建并在本机发布
       options:
         in: $/defs/consumer
         source: $/defs/source
         frozen-lockfile: {type: boolean, description: 只按已有锁恢复，不改锁}
-      help: |
-        不带目标时分别恢复 pnpm 和 JR 发行依赖。指定 package 别名时由 pnpm 安装，可能切换版本。
-        其余名称、别名@精确版本、发行清单地址只下载 JR 制品。受信作者目录仍用 Bun 构建并在本机发布。
-        JR 制品用 use 启用；要初次添加包或跟随源码变更，请用 add。
-        首次恢复或缺少依赖时，在项目根运行 global-jr install --in .，无需先解析项目命令树。
       examples:
         - {in: .}
         - {target: notes, source: local}
     add <target>:
       call: $cliAdd
       output: terminal
-      description: 添加 pnpm 包或引用受信源码目录，立即接入公开入口
+      description: 用 pnpm 添加包、压缩包或 Node 目录；纯 JR 源码目录直接引用受信清单。路径相对调用目录
       options:
         in: $/defs/consumer
-      help: |
-        本地路径相对调用目录，可用 file: 明确指定。pnpm 管理包名、压缩包和 Node 目录；纯 JR 目录直接引用 jr.yaml。
-        JR 包沿用已声明的 package 别名，否则用包名末段。普通 Node 库只写包依赖。
-        源码依赖应在作者目录恢复。全局接入后，用 global-jr link <命令名> 创建独立命令。
       examples:
         - {target: .}
         - {target: "file:../tool.tgz", in: .}
     use <target>:
       call: $cliUse
       output: terminal
-      description: 启用 JR 发行依赖，缺少时自动下载，写入项目声明和锁
+      description: 启用 JR 发行依赖，按需下载并写入声明和锁。别名@精确版本可固定版本，受信作者目录会先构建并在本机发布
       options:
         in: $/defs/directory
         source: $/defs/source
-      help: |
-        按名称或依赖别名启用，优先保留匹配的锁。用 别名@精确版本 切换并固定版本。
-        --source 只用于按名称选源。也可以直接指定发行清单地址；指定受信作者目录时先用 Bun 构建并在本机发布。
-        全局启用后，用 global-jr link <命令名> 创建独立命令。
       examples:
         - {target: notes@2.0.0, source: local}
         - {target: marker@2.0.0, in: .}
@@ -78,16 +65,12 @@ exports:
     setup:
       call: $cliSetup
       output: terminal
-      description: 预览或调整用户 PATH 中的 JR_HOME/bin
+      description: 默认只预览 JR_HOME/bin 的 PATH 设置。临时 JR_HOME 不会隔离用户 PATH 或启动文件
       options:
-        apply: {type: boolean, description: 添加命令目录}
-        remove: {type: boolean, description: 撤销 jr 添加的目录}
-        profile: {type: string, description: 指定 POSIX shell 配置文件}
+        apply: {type: boolean, description: 持久修改当前用户的 PATH，加入命令目录}
+        remove: {type: boolean, description: 只撤销匹配的受管设置}
+        profile: {type: string, description: 指定已有目录下的 shell 配置文件。默认在 Windows 操作用户 PATH，其他平台写 ~/.profile}
       exclusive: [apply, remove]
-      help: |
-        默认只预览。--apply 持久修改当前用户的 PATH；--remove 只撤销匹配的受管设置。
-        Windows 默认操作用户 PATH，其他平台默认写 ~/.profile。--profile 选择已有目录下的 shell 配置文件。
-        临时 JR_HOME 不会隔离用户 PATH 和默认启动文件。
 
     deps [alias]:
       call: $cliDeps
@@ -97,16 +80,13 @@ exports:
         in: $/defs/directory
         source: $/defs/source
       exclusive: [in, source]
-      help: |
-        省略 --in 时沿用当前命令环境。名称匹配多个依赖时，改用实际绑定的别名。
-        --source 改查发行源，位置参数填发行名称。查公开入口用 show。
       examples:
         - {in: .}
         - {in: ., alias: book}
     search [text]:
       call: $cliSearch
       output: terminal
-      description: 按名称、说明和能力声明查找本地插件、公开动作与根命令
+      description: 按名称、说明和能力声明查找本地插件、公开动作与根命令。默认查本层和直接依赖，不执行候选或校验实参
       options:
         in: $/defs/directory
         from: $/defs/from
@@ -115,34 +95,24 @@ exports:
         status: {type: string, description: 默认 match，只看未知用 unknown，查看全部判断用 all}
         version: {type: string, description: 与 --in 和 --from 并用，只填直接依赖的精确版本}
         capabilities: {type: string, description: 用 JSON 对象替代 --from 指定别名的完整生效能力表}
-      help: |
-        默认查本层和直接依赖，指定 --from 只查该别名。text 按公开名或说明的子串筛选。
-        搜索不读取动作契约、不运行候选。用 show 查详情，按实际输入另行校验。
       examples:
         - {in: ., kind: plugin, text: jr-paths}
         - {in: ., text: count}
         - {in: ., match: '{"images":12,"resolution":"4k"}'}
     show:
       output: terminal
-      description: 列出公开入口，按名称查插件概况或入口的契约、来源和示例
+      description: 列出公开入口，按名称查插件概况或入口的契约、来源和示例。不加载业务模块或执行示例
       options:
         in: $/defs/directory
         from: $/defs/from
         kind: {type: string, description: cli 或 action 限定入口；plugin 按名称点查本地插件，省略时只查入口}
         path: {type: string, description: 根命令下的子命令路径，多级用空格分隔}
-        version: {type: string, description: 按别名@版本临时选版，指定 --from 时只填精确版本}
+        version: {type: string, description: 按别名@版本临时选版；指定 --from 时须加 --in 且只填精确版本}
         source: $/defs/source
-        artifact: {type: string, description: 直接读取独立命令树 .mjs，不执行制品；名称填原导出名}
+        artifact: {type: string, description: 按原导出名读取独立命令树 .mjs，不执行制品；不能与 --in、--from、--version、--source 并用}
       exclusive: [in, source]
       commands:
         "[name]": {call: $cliShow, exclusive: [source, version]}
-      help: |
-        默认只列当前环境公开的入口。用 deps 查直接依赖别名，再用 --from 按提供方的公开名查询，无需重新导出。
-        查询子命令时，--path 只填根命令之后的词。详情返回 directory 时，调用示例适用于该提供方目录。
-        --from 与 --version 并用时必须指定 --in。临时选版不改锁；--source 不能与 --from、--version 并用。
-        examples 每项是一次输入；动作的 callbacks 按 JSON Pointer 标出可换步骤及输入、返回约束。
-        查独立制品用 --artifact <文件>，不与 --in、--from、--version、--source 并用。
-        location.entry 指出实际入口，resourceRoot 是随包资源根。查询不加载业务模块，不执行示例。
       examples:
         - {in: .}
         - {name: notebook, from: book, kind: plugin, in: .}
@@ -157,12 +127,7 @@ exports:
         version: {type: string, description: 与 --in 并用，只填直接依赖的精确版本}
         from: $/defs/from
       stopAtPositional: true
-      description: 按直接依赖别名运行提供方的公开命令，无需重新导出
-      help: |
-        {cli} --in . --from book -- notes count "  Notes  "
-        用 deps 查直接依赖别名，用 show --from <别名> 查公开命令名。省略 --in 时沿用当前命令环境。
-        将本层选项放在命令名前。可用 -- 分隔；命令名之后的参数原样转交，包括 --help 和后续的 --。
-        临时选用同源已下载版本时用 --version，不加别名前缀，不改锁。
+      description: 按直接依赖别名运行提供方的公开命令，无需重新导出。本层选项放在命令名前，之后的参数原样转交，包括 --help
       examples:
         - {in: ., from: book, command: notes, args: [count, "  Notes  "]}
         - {in: ., version: 2.0.0, from: marker, command: stamp, args: [hello]}
@@ -170,8 +135,7 @@ exports:
       call: $cliInspect
       output: terminal
       options: {in: $/defs/directory}
-      description: 输出本地清单展开后的 JSON
-      help: 指定文件或用 --in 选择目录。都省略时从工作目录向上找最近的 jr.yaml。不加载业务模块或查询发行源。
+      description: 输出本地清单展开后的 JSON。未指定文件或目录时向上找最近的 jr.yaml，不加载业务模块或查询发行源
 
   actions:
     invoke: ./index.ts#invoke
@@ -195,7 +159,7 @@ exports:
     inspect: {module: ./index.ts#inspect, readOnly: true}
 
 defs:
-  source: {type: string, description: 指定发行源}
+  source: {type: string, description: 按发行名称指定来源，HTTPS 源可能联网}
   directory: {type: string, description: 指定包含 jr.yaml 的目录}
-  consumer: {type: string, description: 指定含 jr.yaml 或 package.json 的使用方目录}
+  consumer: {type: string, description: 指定含 jr.yaml 或 package.json 的使用方目录，global-jr 省略时管理全局依赖}
   from: {type: string, description: 指定使用方声明的直接依赖别名}

@@ -6,8 +6,7 @@ defaultAction: count
 exports:
   cli:
     notes:
-      help: |
-        在本地整理标题。先试 {cli} title --help 查看子命令。
+      description: 在本地统计笔记标题长度或调整标题格式
       examples: ['{cli} count "Quick start"']
       commands:
         title: $/defs/titles
@@ -18,7 +17,6 @@ exports:
       $merge:
         - $/defs/countSamples
         - module: ./text.mjs#count
-          description: 返回去除首尾空白后的字符数
           schema:
             type: object
             required: [text]
@@ -27,8 +25,7 @@ exports:
           resultSchema: {type: integer, minimum: 0}
     transform:
       module: ./text.mjs#transform
-      description: 去掉首尾空白后，把标题交给指定的文本动作
-      help: via 选择接收字符串并返回字符串的回调。保留空对象占位，把 $upper 换成 $bracket 即可加括号。
+      description: 去掉标题首尾空白后交给 via 指定的回调，回调接收字符串并返回字符串
       examples:
         - {text: " Quick start ", via: {$upper: {}}}
         - {text: " Quick start ", via: {$bracket: {}}}
@@ -47,6 +44,7 @@ exports:
 
 defs:
   countSamples:
+    description: 返回去除首尾空白后的字符数
     examples:
       - {text: "Quick start"}
       - {text: "  Notes  "}
@@ -56,8 +54,8 @@ defs:
     commands:
       format <text> [--upper]:
         description: 去掉标题两端的空白
-        help: |
-          标题中有空格时，请用引号包起来。
+        options:
+          upper: {type: boolean, description: 将标题转为大写}
         call: ./text.mjs#format
         examples:
           - {text: "Quick start", upper: true}

@@ -94,7 +94,7 @@ run:
 
 1. `$store.check` 离线核对同一原件的两个位置，预期首项 `result` 为 `{files: 2, distinct: 1, bytes: 5}`。
 2. 获准外传并配置存储后，换成 `$store.prepare` 按需上传。保存首项 `result` 中的回执：`objects` 保留两个位置，只确认一个对象。
-3. 复查时将回执的 `objects` 作为 `$store.resolve` 的 `objects` 输入，无需原件，缺件时按[重试规则](../README.md#复用与失败重试)处理。
+3. 用同一存储配置调用 `$store.resolve`，传 `put` 或 `prepare` 的完整回执或仅传 `{objects: [...]}`。复查无需原件，缺件时按[重试规则](../README.md#复用与失败重试)处理。
 4. 要交付整批，从标准输入把回执（首项的 `result`，不是整份 JR 输出）交给同一存储目标下的 `jr storage url --env -`，用[受信管道](../README.md#选择命令)接收链接。
 
 **替换原件**：`check` 和 `prepare` 都须获准读取原件。`defs.source` 可换为[指定版本](../README.md#指定原件版本)的路径或 JR 附件的 `{sha256, size}`。

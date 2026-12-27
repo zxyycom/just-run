@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
 import { access, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -27,36 +26,6 @@ function stream(...chunks: (string | Buffer)[]) {
     },
   };
 }
-
-test("读请求不加载附件摘要或暂存实现，二进制 stdin 才需要它们", () => {
-  // 本文件已导入 prepareInputs，须在新进程里从包导出观察第一次加载。
-  execFileSync(process.execPath, ["--no-global-search-paths", "--input-type=module", "-e", `
-    import assert from "node:assert/strict";
-    import { registerHooks } from "node:module";
-    import { Readable } from "node:stream";
-    const fingerprint = import.meta.resolve("@just-run/paths/fingerprint");
-    const staging = import.meta.resolve("@just-run/inputs/stdin");
-    const loaded = new Set();
-    registerHooks({ load(url, context, next) {
-      if (url === fingerprint || url === staging) loaded.add(url);
-      return next(url, context);
-    } });
-    const { readInvocation } = await import("@just-run/inputs/invocation");
-    const { request } = await readInvocation("-", undefined, process.cwd(), {
-      open: () => Readable.from(["run: {$count: hello}"]),
-    });
-    assert.deepEqual(request, { run: { $count: "hello" } });
-    assert.deepEqual([...loaded], []);
-
-    const { prepareInputs } = await import("@just-run/inputs");
-    const binary = { run: { $show: { src: { $file: "-" } } } };
-    const ready = await prepareInputs(binary, { show: ["/src"] }, async () => {}, process.cwd(), {
-      stdin: { open: () => Readable.from([Buffer.from([255])]) },
-    });
-    assert.equal(ready.run.$show.src.size, 1);
-    assert.deepEqual(loaded, new Set([fingerprint, staging]));
-  `], { cwd: join(import.meta.dirname, "../../plugins/inputs"), stdio: "pipe", timeout: 15_000, windowsHide: true });
-});
 
 test("命令解析、帮助不读 stdin，只有动作主动取用才能消费一次", async () => {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));

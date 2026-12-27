@@ -38,7 +38,8 @@ function context(signal: AbortSignal, get: Context["get"]) {
 test("事件动作只发指定字段，订阅保留请求，观测先采样；等待回执时取消不重发", async t => {
   let cancel: AbortController | undefined;
   const { calls, admin, reporter } = await receiver(t, res => {
-    cancel?.abort();
+    // 不发回执，避免只等成功返回后再检查 signal 的实现也能通过。
+    if (cancel) return cancel.abort();
     res.end('{"triggers":[]}');
   });
   const registration = {

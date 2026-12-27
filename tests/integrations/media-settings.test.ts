@@ -55,11 +55,17 @@ test("适配器同步先核对全部目标，只更新有差异的副本", async
   await syncMediaPython(lab.path);
   assert.equal(readFileSync(at(source), "utf8"), "// new\r\n");
   checkAdapters(lab.path);
+
   for (const path of copies) utimesSync(at(path), 1, 1);
   const modified = () => copies.map(path => statSync(at(path)).mtimeMs);
   const before = modified();
   assert.deepEqual(await syncMediaPython(lab.path), []);
   assert.deepEqual(modified(), before);
+
+  writeFileSync(at(copies[0]), "// old");
+  assert.deepEqual(await syncMediaPython(lab.path), [copies[0]]);
+  assert.deepEqual(modified().slice(1), before.slice(1));
+  checkAdapters(lab.path);
 });
 
 test("Pick Board 启动和批注转换分别取端口和解释器，普通读回不读设置", () => run("pickBoard"));

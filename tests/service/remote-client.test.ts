@@ -45,31 +45,52 @@ async function consumer(t: TestContext, allowed: string[]) {
   async function run(name: string, code: string, ...args: string[]) {
     const source = await put("app/" + name + ".mjs", 'import assert from "node:assert/strict";\n' + code);
     await promisify(execFile)(process.execPath, ["--no-global-search-paths", source, ...args], {
-      cwd: path, env: { HOME: home, USERPROFILE: home, JR_HOME: file("jr"), SystemRoot: process.env.SystemRoot },
+      cwd: path, env: { HOME: home, USERPROFILE: home, JR_HOME: file("jr"), SystemRoot: process.env.SystemRoot,
+        TMPDIR: path, TMP: path, TEMP: path },
       windowsHide: true, timeout: 15_000,
     });
   }
   return { file, put, link, restore, run };
 }
 
-test("只按 Inputs 生产依赖读请求和交接附件，不需要网络客户端或执行器", async t => {
+test("独立 Inputs 读请求不加载摘要和暂存，交接文件和 stdin 不需要网络客户端或执行器", async t => {
   const { file, put, link, restore, run } = await consumer(t,
     ["@just-run/contracts", "@just-run/dsl", "@just-run/paths", "yaml"]);
   await link(file("app"), "@just-run/inputs", await restore(join(plugins, "inputs"), "@just-run/inputs"));
-  await put("jobs/request.json", { run: { $show: { src: { $file: "a" } } } });
+  await put("jobs/request.json", { run: { $show: { src: { $file: "a" }, stream: { $file: "-" } } } });
   await put("jobs/a", "abc");
   await run("inputs", `
-    import { readInvocation } from "@just-run/inputs/invocation";
-    import { prepareInputs, InvalidSlots } from "@just-run/inputs";
     import { hash } from "node:crypto";
-    const { request, base } = await readInvocation("jobs/request.json");
+    import { createRequire, registerHooks } from "node:module";
+    import { Readable } from "node:stream";
+    import { pathToFileURL } from "node:url";
+    const fromInputs = createRequire(import.meta.resolve("@just-run/inputs"));
+    const fingerprint = pathToFileURL(fromInputs.resolve("@just-run/paths/fingerprint")).href;
+    const staging = import.meta.resolve("@just-run/inputs/stdin");
+    const loaded = new Set();
+    registerHooks({ load(url, context, next) {
+      if (url === fingerprint || url === staging) loaded.add(url);
+      return next(url, context);
+    } });
+    const { readInvocation } = await import("@just-run/inputs/invocation");
+    const inline = await readInvocation("-", undefined, process.cwd(), { open: () => Readable.from(["run: {$count: hello}"]) });
+    assert.deepEqual(inline.request, { run: { $count: "hello" } });
+    const bytes = Buffer.from([255]);
+    const { request, base, stdin } = await readInvocation("jobs/request.json", undefined, process.cwd(), {
+      open: () => Readable.from([bytes]),
+    });
+    assert.deepEqual([...loaded], []);
+
+    const { prepareInputs, InvalidSlots } = await import("@just-run/inputs");
     const sent = [];
     const upload = async digest => { sent.push(digest); };
-    await assert.rejects(prepareInputs(request, { show: 1 }, upload, base), InvalidSlots);
-    const ready = await prepareInputs(request, { show: ["/src"] }, upload, base);
-    const sha256 = hash("sha256", "abc");
-    assert.deepEqual(sent, [sha256]);
-    assert.deepEqual(ready, { run: { $show: { src: { sha256, size: 3 } } } });
+    await assert.rejects(prepareInputs(request, { show: 1 }, upload, base, { stdin }), InvalidSlots);
+    const ready = await prepareInputs(request, { show: ["/src", "/stream"] }, upload, base, { stdin });
+    const src = { sha256: hash("sha256", "abc"), size: 3 };
+    const stream = { sha256: hash("sha256", bytes), size: 1 };
+    assert.deepEqual(sent.sort(), [src.sha256, stream.sha256].sort());
+    assert.deepEqual(ready, { run: { $show: { src, stream } } });
+    assert.deepEqual(loaded, new Set([fingerprint, staging]));
   `);
 });
 
@@ -122,9 +143,10 @@ test("只按 Remote 生产依赖提交和查单；Runtime 按地址调用也不�
     assert.equal((await raw.wait(queued)).items[0].result, 5);
     await assert.rejects(raw.query("missing"), /回执不完整/);
     // 调度字段也是文档内引用的目标。只检查展开后的任务，不解释调度策略。
-    const run = { $show: { label: { $file: "data" }, src: { $ref: "#/schedule/limits/cpu" } } };
-    await raw.submit("ref", { run, schedule: { limits: { cpu: 1 } } });
-    await assert.rejects(raw.submit("local", { run, schedule: { limits: { cpu: { $file: "sample" } } } }),
+    const src = { $ref: "#/schedule/limits/cpu" };
+    await raw.submit("ref", { run: { $show: { label: { $file: "data" }, src } }, schedule: { limits: { cpu: 1 } } });
+    // 唯一的来源键放在调度字段里，漏查该分支也会导致误发。
+    await assert.rejects(raw.submit("local", { run: { $show: { src } }, schedule: { limits: { cpu: { $file: "sample" } } } }),
       { submission: "rejected", message: /src.*授权/ });
     for (const id of ["eagle", "library"]) {
       const request = { run: { $count: { from: { ["$" + id]: "one" } } } };

@@ -105,12 +105,13 @@ test("旧 JSON、排队前冻结和单写者", async () => {
 
 test("借用路径锁只报告目标和监听原因，状态文件占用由存储解释", async () => {
   await using dir = await temporary();
-  const path = join(dir.path, "package.json");
+  const path = join(await realpath(dir.path), "package.json");
   const guard = await lockStore(path);
   try {
+    assert.equal(guard.path, path);
     await assert.rejects(lockStore(path).then(lock => lock.unlock()), error => {
-      assert(error instanceof Error && error.message.includes(guard.path));
-      assert.doesNotMatch(error.message, /调度器|状态文件|pnpm/);
+      assert(error instanceof Error && error.message.includes(path));
+      assert.doesNotMatch(error.message.replaceAll(path, ""), /调度器|状态文件|pnpm/);
       assert(error.cause instanceof Error && "code" in error.cause);
       assert.equal(error.cause.code, "EADDRINUSE");
       return true;
@@ -127,9 +128,9 @@ test("借用路径锁只报告目标和监听原因，状态文件占用由存�
     await reopened.close();
   }
   await rejectOpen(join(path, "state"), error => {
-    assert(error instanceof Error && error.message.includes("package.json"));
+    assert(error instanceof Error && error.message.includes(path));
     assert("code" in error && error.code !== "EADDRINUSE");
-    assert.doesNotMatch(error.message, /独占|占用|调度器/);
+    assert.doesNotMatch(error.message.replaceAll(path, ""), /独占|占用|调度器/);
     return true;
   });
 });

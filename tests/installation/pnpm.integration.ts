@@ -27,10 +27,11 @@ if (process.argv[2] === "--add-member") {
   const input = { directory: join(workspace, "apps/b"), operation: "add", target: join(root, "2.tgz") } as const;
   await assert.rejects(withPnpm(input, async () => {}), error => {
     assert(error instanceof Error && error.message.includes(workspace));
-    assert.match(error.message, /无法独占 pnpm 工作区/);
+    assert.match(error.message.replaceAll(workspace, ""), /无法独占 pnpm 工作区/);
     let cause = error;
-    while (cause.cause instanceof Error) {
-      assert.doesNotMatch(cause.message, /调度器|状态文件/);
+    for (;;) {
+      assert.doesNotMatch(cause.message.replaceAll(workspace, ""), /调度器|状态文件/);
+      if (!(cause.cause instanceof Error)) break;
       cause = cause.cause;
     }
     assert("code" in cause);
@@ -89,7 +90,8 @@ await test("随版清单验名不加载 Sources 或 DSL，全部通过且安装�
     applied++;
     return version("catalog");
   }, at("resources"));
-  for (const name of ["a".repeat(215), "../stamp", "stamp@1", "trailing.", "@lab/CON.txt", 42]) {
+  // 包名边界由 package-project 覆盖。这里分别验证路径段和字段类型错误能阻止接入。
+  for (const name of ["@lab/CON.txt", 42]) {
     await put(last, { name, version: "1.0.0" });
     await assert.rejects(install(), error => {
       assert(error instanceof Error && error.message.includes(at(last) + " name"));

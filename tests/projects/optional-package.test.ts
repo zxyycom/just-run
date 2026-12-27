@@ -326,7 +326,11 @@ test("作者命令和公开组合共用开发绑定，按需解析可选回调",
   } finally { await env.close(); }
 });
 
-test("缺席回调仍核对已知输入，检查回调权限也报告缺包", async () => {
+test("缺席回调仍核对已知输入，按动作去重警告，检查回调权限也报告缺包", async () => {
+  const missing = {
+    version: "unavailable", unavailable: { alias: "extra", package: "@fixture/extra" },
+    plugin: { default() { throw new Error("不应执行"); } },
+  };
   const registry = new Map<string, Binding>([
     ["core", { version: "1", callbacks: { "/callback": {} }, schema: {
       type: "object", required: ["known"], properties: { known: { type: "string" } },
@@ -335,14 +339,17 @@ test("缺席回调仍核对已知输入，检查回调权限也报告缺包", as
       ctx.checkPermission(input.callback);
       return "wrong";
     } } }],
-    ["extra.refresh", { version: "unavailable", unavailable: { alias: "extra", package: "@fixture/extra" },
-      plugin: { default() { throw new Error("不应执行"); } } }],
+    ["extra.refresh", missing],
+    ["extra.save", missing],
   ]);
   const input = { callback: { "$extra.refresh": {} }, known: "ok" };
   const request = expandRequest({ run: { "$core": input } }, registry);
   const [task] = request.tasks;
-  assert.deepEqual(preflightWithWarnings([task, { ...task, id: "again" }], registry), [
+  const other = { ...task, id: "save", input: { ...input, callback: { "$extra.save": {} } } };
+  const warnings = preflightWithWarnings([task, other, { ...task, id: "again" }], registry);
+  assert.deepEqual(warnings?.toSorted((a, b) => a.action.localeCompare(b.action)), [
     { action: "extra.refresh", alias: "extra", package: "@fixture/extra" },
+    { action: "extra.save", alias: "extra", package: "@fixture/extra" },
   ]);
   assert.throws(() => preflight([{ id: "direct", action: "extra.refresh", input: {}, sources: {} }], registry),
     OptionalPackageMissing);

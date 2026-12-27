@@ -102,7 +102,7 @@ test("按地址提交也由调用方授权；槽外、opaque 和变体覆盖的�
   const src = { $file: "-" };
   const literal = { run: { $count: { label: src } } };
   const local = { run: { $count: { src } } };
-  await client.submit("literal", structuredClone(literal));
+  await client.submit("literal", structuredClone(literal), undefined, { stdin });
   expectRequests(slots, ["PUT", "/jobs/literal", literal]);
   // 命中候选就进入准备流程，即使未授权、最终也没有附件，仍须校验调度。
   await assert.rejects(client.submit("policy", { ...literal, schedule: { priority: 0 } }),

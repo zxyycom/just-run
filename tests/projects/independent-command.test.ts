@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, readFile, symlink } from "node:fs/promises";
+import { copyFile, cp, mkdir, symlink } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { basename, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -14,15 +14,16 @@ test("只带 CLI 就能接普通函数；同一个命令改接动作后才需要
   await mkdir(file("app/node_modules/@just-run"), { recursive: true });
   await symlink(file("cli"), file("app/node_modules/@just-run/cli"), "junction");
   const example = file("cli/examples/command-tree");
-  const notes = await readFile(join(example, "notes.mjs"), "utf8");
-  await cp(join(example, "text.mjs"), file("app/text.mjs"));
-  await put("app/notes.mjs", notes);
+  await copyFile(join(example, "text.mjs"), file("app/text.mjs"));
+  await copyFile(join(example, "notes.mjs"), file("app/notes.mjs"));
   function run(code: number, ...args: string[]) {
     const result = spawnSync(process.execPath, ["--no-global-search-paths", "notes.mjs", ...args], {
       cwd: file("app"), env: { HOME: file("user"), USERPROFILE: file("user"), JR_HOME: home, SystemRoot: process.env.SystemRoot },
       encoding: "utf8", timeout: 15_000, windowsHide: true,
     });
+    if (result.error) throw result.error;
     assert.equal(result.status, code, result.stderr);
+    if (code) assert.equal(result.stdout, "");
     return code ? result.stderr : result.stdout.trim();
   }
   assert.equal(run(0, "count", "  Notes  "), "5");
@@ -35,9 +36,7 @@ test("只带 CLI 就能接普通函数；同一个命令改接动作后才需要
   await put("app/jr.yaml", { exports: { actions: { count: {
     module: "./text.mjs#count", schema: { type: "object", properties: { text: { type: "string", minLength: 1 } } },
   } } } });
-  await put("app/notes.mjs", notes
-    .replace('import { count } from "./text.mjs"', 'import { callAction } from "@just-run/actions"')
-    .replace("count(input)", 'callAction("jr.yaml", _target, input)'));
+  await copyFile(new URL("./fixtures/notes-action.mjs", import.meta.url), file("app/notes.mjs"));
   assert.equal(run(0, "count", "  Notes  "), "5");
   assert.match(run(1, "count", ""), /schema/);
   assert.match(run(2, "count"), /text/);

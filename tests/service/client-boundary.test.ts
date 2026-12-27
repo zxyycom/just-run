@@ -1,24 +1,24 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { createServer } from "node:http";
+import { writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { Readable } from "node:stream";
-import { json, text } from "node:stream/consumers";
+import { buffer, json } from "node:stream/consumers";
 import { test, type TestContext } from "node:test";
-import { listen } from "../support/loopback.ts";
+import type { Json } from "@just-run/contracts/values";
 import { projectWorkspace } from "../support/workspace.ts";
+import { clientEndpoint } from "./fixtures/client-endpoint.ts";
 
 const slots = ["GET", "/slots", "opaque"];
-const content = "Notes";
-const ref = { sha256: hash("sha256", content), size: Buffer.byteLength(content) };
+const content = Buffer.from([0, 255, 1]);
+const ref = { sha256: hash("sha256", content), size: content.length };
 const blob = "/blobs/" + ref.sha256;
 
 async function receiver(t: TestContext) {
-  const { put, path, cleanup } = await projectWorkspace(t);
+  const { file, put, path, cleanup } = await projectWorkspace(t);
   const reply: { slots: unknown } = { slots: { count: ["/src"] } };
   const requests: unknown[] = [];
-  const server = cleanup.use(createServer(async (req, res) => {
-    res.setHeader("X-Just-Run", "1");
+  const connect = await clientEndpoint(cleanup, async (req, res) => {
     const { method, url = "" } = req;
     if (url === "/health") {
       return res.end(JSON.stringify({ service: "just-run", version: 1, instance: "test", admin: false }));
@@ -32,7 +32,7 @@ async function receiver(t: TestContext) {
         requests.push([method, url]);
         return res.writeHead(404).end();
       }
-      requests.push([method, url, await text(req)]);
+      requests.push([method, url, await buffer(req)]);
       return res.end(JSON.stringify(ref));
     }
     const [, , id, mode] = url.split("/");
@@ -43,9 +43,9 @@ async function receiver(t: TestContext) {
     }
     requests.push([method, url]);
     res.end(JSON.stringify({ id, status: "done", items: [{ id: "default", status: "done", result: 5 }] }));
-  }));
+  });
   return {
-    connect: await listen(server), reply, put, path,
+    connect, reply, file, put, path,
     expectRequests(...expected: unknown[]) { assert.deepEqual(requests.splice(0), expected); },
   };
 }
@@ -53,16 +53,19 @@ async function receiver(t: TestContext) {
 test("普通提交、续查和无调度附件不加载执行层或内核；普通请求的引用和调度交给服务", async t => {
   const excluded = ["../../plugins/execution/", "../../vendor/scheduler-core/"]
     .map(path => new URL(path, import.meta.url).href);
+  const inputs = new URL("../../plugins/inputs/", import.meta.url).href;
+  let preparing = false;
+  const loaded: string[] = [];
   const hooks = registerHooks({
     load(url, context, next) {
-      if (excluded.some(prefix => url.startsWith(prefix))) throw new Error("服务客户端加载了 " + url);
+      if (excluded.some(prefix => url.startsWith(prefix)) || (!preparing && url.startsWith(inputs))) loaded.push(url);
       return next(url, context);
     },
   });
   t.after(() => hooks.deregister());
   const { openClient } = await import("../../plugins/service/client.ts");
 
-  const { put, path, connect, expectRequests } = await receiver(t);
+  const { file, put, path, connect, expectRequests } = await receiver(t);
   const queued = { id: "notes", status: "queued", items: [{ id: "default", status: "queued" }] };
   const done = { id: "notes", status: "done", items: [{ id: "default", status: "done", result: 5 }] };
   const config = await put("service.json", { listen: connect });
@@ -83,14 +86,22 @@ test("普通提交、续查和无调度附件不加载执行层或内核；普�
   const known = { defs: { note: ref }, run: { $count: { src: { $ref: "#/defs/note" } } } };
   await client.submit("known", structuredClone(known));
   expectRequests(["PUT", "/jobs/known", known]);
+  const label = { $file: "note.bin" };
+  const attachment = { run: { $count: { src: label, label } } };
+  await assert.rejects(client.submit("local", structuredClone(attachment)),
+    { id: "local", submission: "rejected", message: /src.*授权/ });
+  expectRequests(slots);
+  assert.deepEqual(loaded, [], "按值查槽不应加载附件交接实现");
+
+  preparing = true;
   await client.submit("ready", known, path);
   expectRequests(slots, ["PUT", "/jobs/ready", { run: { $count: { src: ref } } }]);
 
-  await put("note.txt", content);
-  const label = { $file: "note.txt" };
-  await client.submit("file", { run: { $count: { src: { ...label }, label: { ...label } } } }, path);
+  await writeFile(file("note.bin"), content);
+  await client.submit("file", structuredClone(attachment), path);
   expectRequests(slots, ["HEAD", blob], ["PUT", blob, content],
     ["PUT", "/jobs/file", { run: { $count: { src: ref, label } } }]);
+  assert.deepEqual(loaded, [], "普通客户端不应加载执行层或内核");
 });
 
 test("按地址提交也由调用方授权；槽外、opaque 和变体覆盖的输入不占用 stdin", async t => {
@@ -114,8 +125,9 @@ test("按地址提交也由调用方授权；槽外、opaque 和变体覆盖的�
 
   const raw = { src, ref: { $ref: "#/missing" } };
   reply.slots = { count: { slots: ["/src"], opaque: ["/raw"] } };
-  await client.submit("variant", { run: { $count: { raw, src } }, variants: { one: { src: 1 } } }, path, { stdin });
-  expectRequests(slots, ["PUT", "/jobs/variant", { tasks: [{ id: "one", run: { $count: { raw, src: 1 } } }] }]);
+  const variant = { run: { $count: { raw, src } }, variants: { one: { src: { id: 1 } } } };
+  await client.submit("variant", structuredClone(variant), path, { stdin });
+  expectRequests(slots, ["PUT", "/jobs/variant", { tasks: [{ id: "one", run: { $count: { raw, src: { id: 1 } } } }] }]);
   assert.equal(opens, 0);
   await client.submitHeld("later", local, path, { stdin });
   assert.equal(opens, 1);
@@ -130,29 +142,35 @@ test("两端遇到重叠槽只认子声明；坏槽表和缺绑定仅前者带 H
   const request = { run: { $count: { via: { $inner: { src: { $file: "a" } } } } } };
   const mixed = { run: { $count: { via: { $inner: { src: { $file: "sample", label: 3 } } } } } };
   const count = ["/via/$inner/src", "/via"];
-  for (const client of [await openRemote({ connect }), await openClient({ connect })]) {
+  const remote = await openRemote({ connect });
+  const service = await openClient({ connect });
+  // 分别走按值查槽与带解析选项的附件预检，不能让两个入口都只测到默认路径。
+  for (const submit of [
+    (id: string, value: Json) => remote.submit(id, value),
+    (id: string, value: Json) => service.submit(id, value, undefined, { signal: t.signal }),
+  ]) {
     for (const paths of [count, count.toReversed()]) {
       reply.slots = { count: paths, inner: [] };
-      await client.submit("mixed", structuredClone(mixed));
+      await submit("mixed", structuredClone(mixed));
       expectRequests(slots, ["PUT", "/jobs/mixed", mixed]);
     }
     reply.slots = { count, inner: [] };
-    await client.submit("data", structuredClone(request));
+    await submit("data", structuredClone(request));
     expectRequests(slots, ["PUT", "/jobs/data", request]);
     reply.slots = { count, inner: ["/src"] };
-    await assert.rejects(client.submit("malformed", mixed), { submission: "rejected", message: /src.*单键/ });
+    await assert.rejects(submit("malformed", mixed), { submission: "rejected", message: /src.*单键/ });
     expectRequests(slots);
-    await assert.rejects(client.submit("local", request),
+    await assert.rejects(submit("local", request),
       { submission: "rejected", message: /default.*via.*inner.*src.*授权/ });
     expectRequests(slots);
     reply.slots = { count, inner: { slots: [], opaque: ["/bad~2"] } };
-    await assert.rejects(client.submit("bad", request),
+    await assert.rejects(submit("bad", request),
       { id: "bad", submission: "rejected", statusCode: 200, message: /inner.*opaque/ });
     expectRequests(slots);
     reply.slots = { count };
-    await assert.rejects(client.submit("missing", request), error =>
-      error instanceof Error && !("statusCode" in error) && "submission" in error &&
-      error.submission === "rejected" && /inner.*未绑定/.test(error.message));
+    await assert.rejects(submit("missing", request), error =>
+      error instanceof Error && !("statusCode" in error) && "id" in error && error.id === "missing" &&
+      "submission" in error && error.submission === "rejected" && /inner.*未绑定/.test(error.message));
     expectRequests(slots);
   }
 });

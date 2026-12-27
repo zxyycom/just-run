@@ -78,8 +78,8 @@ test("整批预检通过才解析已授权槽位；异名同内容在同一批�
   };
   const lookups: string[] = [];
   const sources = {
-    eagle: (id: string) => { lookups.push(id); return "a"; },
-    library: async (id: string) => { lookups.push(id); return "b"; },
+    eagle: (id: string) => { lookups.push("eagle:" + id); return "a"; },
+    library: async (id: string) => { lookups.push("library:" + id); return "b"; },
   };
   assert.throws(() => expandUnscheduled(request, new Map()), /\/schedule/, "纯展开不能丢弃合法的调度要求");
   await assert.rejects(prepareInputs({ ...request, schedule: { priority: 0 } }, slots, supply, base, sources),
@@ -95,7 +95,7 @@ test("整批预检通过才解析已授权槽位；异名同内容在同一批�
   assert.equal(lookups.length, 0, "后项缺授权时前项也不能读");
   assert.deepEqual(sent, [], "后项缺授权时不能先补件");
   const result = await prepareInputs(request, slots, supply, base, sources);
-  assert.deepEqual(lookups.sort(), ["E1", "L1"]);
+  assert.deepEqual(lookups.sort(), ["eagle:E1", "library:L1"]);
   assert.deepEqual(sent, [sha256]);
   assert.deepEqual(result, {
     schedule: { limits: { cpu: 3 } },
@@ -117,26 +117,28 @@ test("内容引用无需传输；重开后复用有效文件，父槽位不越�
   assert.deepEqual(reused, { tasks: ["preview", "full"].map(id => ({ id, ...resolved })) });
   const missing = { $file: "never-read" };
   const plain = { id: "raw", run: { $plain: { priority: 0, media: [{ from: missing }] } } };
-  const nestedPlain = { run: { $render: { media: [{ from: { $plain: { from: missing } } }] } } };
-  assert.deepEqual(await prepareInputs(structuredClone(nestedPlain), {
+  const child = { from: { $plain: { from: missing } } };
+  const mixed = { run: { $render: { media: [structuredClone(child), { from: { $file: "a" } }] } } };
+  assert.deepEqual(await prepareInputs(mixed, {
     render: ["/media/*/from/$plain/from", "/media/*/from"], plain: [],
-  }, supply, base), nestedPlain, "父实例不能跨过子实例的槽位白名单");
+  }, supply, base), { run: { $render: { media: [child, { from: ref }] } } }, "父实例只能替换子调用外的附件");
   assert.deepEqual(await prepareInputs({ tasks: [structuredClone(plain), { id: "ok", ...file("a") }] }, slots, supply, base),
     { tasks: [plain, { id: "ok", ...resolved }] });
   assert.deepEqual(transfers, []);
 });
 
-test("交接只在实际调用处停下；普通槽位检查仍按全部声明校验", async t => {
-  const { base } = await files(t);
+test("交接只在实际调用处停下；普通槽位检查仍按全部声明校验", () => {
   const render = ["/rows/0/via/$inner/src", "/rows/*/via", "/rows/*/via/src"];
-  const child = { via: { $inner: { src: { $file: "sample", label: 3 } } } };
-  const input = { rows: [child, { via: { src: { $file: "a" } } }] };
-  assert.throws(() => nested({ slots: render }, input), /src.*单键/);
-  const sent: string[] = [];
-  const ready = await prepareInputs({ run: { $render: input } }, { render, inner: [] },
-    async digest => { sent.push(digest); }, base);
-  assert.deepEqual(sent, [sha256]);
-  assert.deepEqual(ready, { run: { $render: { rows: [child, { via: { src: ref } }] } } });
+  const child = { $inner: { src: { $file: "sample", label: 3 } } };
+  const source = { $file: "a" };
+  const input = { rows: [{ via: child }, { via: { src: source } }] };
+  assert.throws(() => nested({ slots: render }, input), /rows\/0\/via\/\$inner\/src.*单键/);
+  for (const slots of [render, render.toReversed()]) {
+    const calls = nested({ slots }, input, "nearest");
+    assert.equal(calls.size, 2);
+    assert.equal(calls.get(child)?.action, "inner");
+    assert.equal(calls.get(source)?.path, "/rows/1/via/src");
+  }
 });
 
 test("缺件和等长损坏都先拒绝读取，再按原摘要补件", async (t) => {

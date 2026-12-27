@@ -14,7 +14,9 @@ export function object(value: unknown): value is Record<string, unknown> {
 }
 
 export function plainObject(value: unknown): value is Record<string, unknown> {
-  return object(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  if (!object(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 export function isStringArray(value: unknown): value is string[] {

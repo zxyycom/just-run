@@ -79,14 +79,15 @@ export function expandTasks(root: Record<string, Json>, registry: Slots, deferUn
     if (ids.has(id)) throw new Error(location + "：任务 id 重复：" + id);
     ids.add(id);
 
-    if (!object(run) || Object.keys(run).length !== 1) throw new Error(path + "/run：需要单键 $实例名 对象");
-    const [op] = Object.keys(run);
+    const entries = object(run) ? Object.entries(run) : [];
+    if (entries.length !== 1) throw new Error(path + "/run：需要单键 $实例名 对象");
+    const [[op, value]] = entries;
     const action = op.slice(1);
     if (!op.startsWith("$") || !action || action !== action.trim() || op === "$ref" || op === "$merge") {
       throw new Error(path + "/run：必须指定 $实例名，不能使用保留名 $ref 或 $merge");
     }
     const inputSite = site(action);
-    let input = read(run[op], child(path + "/run", op), inputSite);
+    let input = read(value, child(path + "/run", op), inputSite);
     if (diff !== undefined) {
       const patch = read(diff, location, inputSite);
       if (!(input.value instanceof Map)) throw new Error(input.source + "：使用 variants 时模板输入必须是对象");

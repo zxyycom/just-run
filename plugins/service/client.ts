@@ -144,6 +144,7 @@ export async function openClient(
 ) {
   if (options.config !== undefined && options.connect !== undefined) throw new Error("config 与 connect 只能指定一个");
   if (operator?.launch && !options.config) throw new Error("启动需要受信 --config 或 --instance，不能用 --connect");
+  options.signal?.throwIfAborted();
   const config = operator?.settings ?? (options.config !== undefined ? await readDocument(options.config) : undefined);
   if (config !== undefined && (!object(config) || typeof config.listen !== "string")) {
     throw new Error("调度器配置缺少 listen");
@@ -256,10 +257,14 @@ export async function openClient(
   async function submit(
     mode: "regular" | "held", id: string, value: Json, inputBase?: string, resolvers?: Resolvers, signal?: AbortSignal,
   ) {
+    // 无交接、无调度时与地址客户端共用只检查路径。带调度的候选请求仍由 Inputs 校验策略。
+    if (inputBase === undefined && resolvers === undefined && !(object(value) && Object.hasOwn(value, "schedule"))) {
+      return post(mode, id, value, signal);
+    }
     return post(mode, id, value, signal, async (request, slots) => {
       const { prepareInputs } = await import("@just-run/inputs");
       const signals = [options.signal, signal, resolvers?.signal].filter((s): s is AbortSignal => s !== undefined);
-      const stop = signals.length ? AbortSignal.any(signals) : undefined;
+      const stop = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
       // send 已监听连接级取消。只在本次调用有独立取消范围时隔离上传，否则保留并发去重。
       const put = signal || resolvers?.signal ? (digest: string, file: string) => upload(digest, file, stop) : upload;
       return prepareInputs(request, slots, put, inputBase, { ...resolvers, signal: stop });

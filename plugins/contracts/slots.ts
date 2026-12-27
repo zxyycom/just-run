@@ -24,13 +24,13 @@ export function nested(
 ): Map<Json, Expression> {
   const calls = new Map<Json, Expression>();
   const slots = slotsOf(binding);
-  type Match = { value: Json; path: string; op?: string; callback?: Contract };
+  type Match = { value: Record<string, Json> | undefined; path: string; op?: string; callback?: Contract };
   // 同一条槽位声明即使含通配符，命中位置也都在同一深度，不会互为父子。
-  const pending: { matches: Match[]; paths: Set<string> } | undefined =
-    scope === "nearest" && slots.length > 1 ? { matches: [], paths: new Set() } : undefined;
+  const mayOverlap = scope === "nearest" && slots.length > 1;
+  let pending: { matches: Match[]; paths: Set<string> } | undefined;
 
-  function record(value: Json, path: string, op?: string, callback?: Contract) {
-    if (!object(value) || !op || op === "$" || op === "$ref" || op === "$merge") {
+  function record(value: Match["value"], path: string, op?: string, callback?: Contract) {
+    if (!value || !op || op === "$" || op === "$ref" || op === "$merge") {
       throw new Error(path + "：调用必须是单键 $实例名 对象");
     }
     const input = value[op];
@@ -46,14 +46,16 @@ export function nested(
 
   function visit(value: Json, path: string, parts: string[], offset: number, callback?: Contract): void {
     if (offset === parts.length) {
-      const keys = object(value) ? Object.keys(value) : [];
-      const key = keys.find(name => name.startsWith("$"));
+      if (!callback && pending?.paths.has(path)) return;
+      const target = object(value) ? value : undefined;
+      const keys = target && Object.keys(target);
+      const key = keys?.find(name => name.startsWith("$"));
       if (!key && !callback) return;
-      const op = keys.length === 1 ? key : undefined;
-      if (!pending) return record(value, path, op, callback);
-      if (!callback && pending.paths.has(path)) return;
+      const op = keys?.length === 1 ? key : undefined;
+      if (!mayOverlap) return record(target, path, op, callback);
+      pending ??= { matches: [], paths: new Set() };
       pending.paths.add(path);
-      pending.matches.push({ value, path, op, callback });
+      pending.matches.push({ value: target, path, op, callback });
       return;
     }
     const part = parts[offset];

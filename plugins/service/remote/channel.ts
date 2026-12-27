@@ -7,10 +7,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import receiptSchema from "./receipt.schema.json" with { type: "json" };
 import { validator } from "@just-run/schema";
 import { parseJson, parseRequest } from "@just-run/dsl/document";
-import { requestRoot } from "@just-run/dsl/tasks";
+import { inspectTasks, requestRoot } from "@just-run/dsl/tasks";
 import { executionControl, queueVersion, validId } from "./protocol.ts";
 import type { CallStatus } from "@just-run/contracts";
-import { InvalidSlots, mayUseLocalInputs } from "@just-run/contracts/local-inputs";
+import { InvalidSlots, mayUseLocalInputs, readSlots, visitLocalInputs } from "@just-run/contracts/local-inputs";
 import { object, type Json } from "@just-run/contracts/values";
 
 export function endpoint(address: string, listen = false): URL {
@@ -238,6 +238,15 @@ export function createChannel(url: URL, options: {
 
 type Channel = ReturnType<typeof createChannel>;
 
+// 按值提交只检查槽位。保留查槽前固定的完整请求和引用根，不解释调度或读取附件。
+function checkInputs(request: ReturnType<typeof requestRoot>, slots: Json) {
+  const registry = readSlots(slots);
+  visitLocalInputs(inspectTasks(request, registry), registry, ({ location }) => {
+    throw new Error(location + "：本地输入需要 --inputs 授权和基准目录");
+  });
+  return request;
+}
+
 export function jobRequests(channel: Channel, health: Awaited<ReturnType<Channel["health"]>>) {
   const { send, json, protocolError, diagnostic } = channel;
   const supportsExecutions = health.executionControl === executionControl;
@@ -284,8 +293,8 @@ export function jobRequests(channel: Channel, health: Awaited<ReturnType<Channel
 
   async function submit(
     mode: "regular" | "held", id: string, value: Json, signal: AbortSignal | undefined,
-    prepare: (request: Record<string, Json>, slots: Json, response: http.IncomingMessage) => Promise<Json> | Json,
-    inputs = false,
+    prepare: (request: ReturnType<typeof requestRoot>, slots: Json, response: http.IncomingMessage) => Promise<Json> | Json = checkInputs,
+    requireSlots = false,
   ) {
     const held = mode === "held";
     const path = job(id) + (held ? "/held" : "");
@@ -293,7 +302,7 @@ export function jobRequests(channel: Channel, health: Awaited<ReturnType<Channel
     try {
       const root = requestRoot(value);
       let body: Json = root;
-      if (inputs || mayUseLocalInputs(root)) {
+      if (requireSlots || mayUseLocalInputs(root)) {
         const response = await send("/slots", { headers: { "X-Just-Run-Slots": "opaque" }, signal });
         const slots = await json(response);
         try {

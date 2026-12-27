@@ -13,14 +13,13 @@ test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑�
   const plugins = ["cli/", "actions/", "execution/", "contracts/bindings.ts", "schema/"];
   const excluded = plugins.map(path => new URL("../../plugins/" + path, import.meta.url).href);
   excluded.push(new URL("../../vendor/scheduler-core/", import.meta.url).href);
-  const policy = ["contracts/", "dsl/index.ts", "dsl/manifest.ts", "dsl/expansion.ts"]
+  let phaseExclusions = ["contracts/", "dsl/index.ts", "dsl/manifest.ts", "dsl/expansion.ts"]
     .map(path => new URL("../../plugins/" + path, import.meta.url).href);
   const blocked: string[] = [];
-  let reading = true;
   const hooks = registerHooks({
     load(url, context, next) {
       if (url.includes("/node_modules/ajv/") || excluded.some(prefix => url.startsWith(prefix))
-        || (reading && policy.some(prefix => url.startsWith(prefix)))) {
+        || phaseExclusions.some(prefix => url.startsWith(prefix))) {
         blocked.push(url);
         throw new Error("不应加载 " + url);
       }
@@ -30,8 +29,7 @@ test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑�
   t.after(() => hooks.deregister());
   const { readDocument } = await import("@just-run/dsl/document");
   const raw = await readDocument(file);
-  reading = false;
-  excluded.push(import.meta.resolve("@just-run/contracts"));
+  phaseExclusions = [import.meta.resolve("@just-run/contracts")];
   const { expandFields, expandManifest } = await import("@just-run/dsl");
   assert.deepEqual(expandFields(raw, file, [], ["actions"]), {
     exports: { actions: { count: { module: "./parts/text.mjs#count", schema } } },
@@ -49,7 +47,7 @@ test("展开声明和无调度请求、定位文档、读锁都无需 CLI、绑�
   assert.throws(() => expandUnscheduled({ run: { $render: { done: { $save: {}, extra: 1 } } } }, slots), /done.*单键/);
   assert.throws(() => expandUnscheduled({ run: { $render: { n: NaN } } }, slots), /\/n.*JSON/);
 
-  excluded.pop(); // 这里只约束 DSL 展开不需要动作模型。
+  phaseExclusions = []; // 这里只约束 DSL 展开不需要动作模型。
   const { documentation } = await import("@just-run/declarations/documentation");
   const entry = await dir.put("README.md", "# Example");
   assert.deepEqual(await documentation({ files: [file] }), [{ status: "available", entry }]);
@@ -67,19 +65,19 @@ test("JSON 复制按转义指针定位，摘要只忽略对象键序", async () 
   const { child, isStringArray } = await import("@just-run/contracts/values");
   const { jsonPointer } = await import("@just-run/contracts");
   const { asJson, digest } = await import("@just-run/contracts/json");
-  const key = "a/b~c";
+  const key = "a/b~1";
   const items = [1, 2];
   const copy = asJson({ [key]: items, flag: true }, "input");
-  assert.equal(child("#", key), "#/a~1b~0c");
-  const { value } = jsonPointer(copy, "#/a~1b~0c", "ref");
-  assert.deepEqual(value, items);
-  assert.notEqual(value, items);
+  items.reverse();
+  assert.equal(child("#", key), "#/a~1b~01");
+  assert.deepEqual(jsonPointer(copy, "#/a~1b~01", "ref").value, [1, 2]);
   assert.throws(() => jsonPointer(copy, "#/bad~2", "origin"), /origin.*转义/);
   assert.throws(() => jsonPointer(copy, "#/%GG", "origin"), /origin.*编码/);
+  assert(isStringArray([key]));
   assert(!isStringArray(Array(1)));
-  for (const bad of [Array(1), [Infinity]]) assert.throws(() => asJson({ [key]: bad }, "input"), /input\/a~1b~0c\/0/);
-  assert.equal(digest(copy), digest({ flag: true, [key]: items }));
-  assert.notEqual(digest(copy), digest({ [key]: [2, 1], flag: true }));
+  for (const bad of [Array(1), [Infinity]]) assert.throws(() => asJson({ [key]: bad }, "input"), /input\/a~1b~01\/0/);
+  assert.equal(digest({ copy }), digest({ copy: { flag: true, [key]: [1, 2] } }));
+  assert.notEqual(digest(copy), digest({ [key]: items, flag: true }));
 });
 
 test("JSON 和 YAML 不接受非有限数，解析时限制节点和深度", async () => {

@@ -22,7 +22,7 @@ function stream(...chunks: (string | Buffer)[]) {
     opens: 0,
     open() {
       this.opens++;
-      return Readable.from(chunks.map(chunk => Buffer.from(chunk)));
+      return Readable.from(chunks);
     },
   };
 }
@@ -81,6 +81,7 @@ test("UTF-8 文档按字节累计，允许跨块字符和恰好 1 MiB，拒绝�
   await assert.rejects(readCommandInput("-", stream(doc, padding, " ")), /1 MiB/);
   await assert.rejects(readCommandInput("-", stream("")), /为空/);
   await assert.rejects(readCommandInput("-", stream(Buffer.from([255]))), /UTF-8/);
+  await assert.rejects(readCommandInput("-", stream(doc.subarray(0, 2))), /UTF-8/);
 });
 
 test("同名附件分别相对请求文件、调用目录或显式 baseDir 读取", async () => {
@@ -114,16 +115,18 @@ test("整批授权和读者冲突在消费 stdin 前拒绝；先读文档后不�
   await mkdir(jobs);
   let uploads = 0;
   const upload = async () => { uploads++; };
-  const blocked = stream("a");
-  await assert.rejects(prepareInputs(attachment, slots, upload, undefined, { stdin: blocked }), /--inputs/);
+  const denied = stream("a");
+  await assert.rejects(prepareInputs(attachment, slots, upload, undefined, { stdin: denied }), /src.*--inputs/);
+  assert.equal(denied.opens, 0);
   await assert.rejects(prepareInputs(attachment, slots, upload, jobs), /未提供|没有提供/);
+  const conflict = stream("a");
   await assert.rejects(prepareInputs({ ...attachment, variants: { one: {}, two: {} } }, slots, upload, jobs,
-    { stdin: blocked }), error => error instanceof Error &&
+    { stdin: conflict }), error => error instanceof Error &&
       ["one", "two", "标准输入"].every(field => error.message.includes(field)));
+  assert.equal(conflict.opens, 0);
   const opaque = { run: { $show: { label: { $file: "-" } } } };
-  assert.deepEqual(await prepareInputs(structuredClone(opaque), slots, upload, jobs, { stdin: blocked }), opaque);
-  assert.equal(blocked.opens, 0);
   const document = stream(JSON.stringify(attachment));
+  assert.deepEqual(await prepareInputs(structuredClone(opaque), slots, upload, jobs, { stdin: document }), opaque);
   assert.deepEqual((await readInvocation("count", "-", cwd, document)).request, { run: { $count: "-" } });
   assert.equal(document.opens, 0);
   const outer = await readInvocation("-", undefined, cwd, document);
@@ -140,6 +143,25 @@ test("整批授权和读者冲突在消费 stdin 前拒绝；先读文档后不�
   assert.equal(untouched.opens, 0);
   assert.equal(uploads, 0, "拒绝或未命中槽位时不能传输");
   assert.equal(await readCommandInput("-", untouched), "next");
+});
+
+test("并发准备带调度的附件时，每批使用调用时的 stdin", async () => {
+  await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
+  const request = { ...attachment, schedule: { limits: { cpu: 1 } } };
+  const resolvers = { stdin: stream("A") };
+  async function prepare() {
+    const sent: string[] = [];
+    await prepareInputs(request, slots, async (_, file) => {
+      sent.push(await readFile(file, "utf8"));
+    }, lab.path, resolvers);
+    return sent;
+  }
+  const first = prepare();
+  resolvers.stdin = stream("B");
+  assert.deepEqual(await Promise.allSettled([first, prepare()]), [
+    { status: "fulfilled", value: ["A"] },
+    { status: "fulfilled", value: ["B"] },
+  ]);
 });
 
 test("补件后的 JSON 按 UTF-8 字节限长，超限不能先上传", async () => {
@@ -165,15 +187,15 @@ test("空附件和超过 1 MiB 的二进制附件都按原字节补传，成功�
   binary[0] = 0;
   for (const bytes of [Buffer.alloc(0), binary]) {
     const sha256 = hash("sha256", bytes);
-    let staged = "";
+    const sent: { id: string; file: string; bytes: Buffer }[] = [];
     const result = await prepareInputs(attachment, slots, async (id, file) => {
-      assert.equal(id, sha256);
-      assert.deepEqual(await readFile(file), bytes);
-      staged = file;
+      sent.push({ id, file, bytes: await readFile(file) });
     }, jobs, { stdin: stream(bytes) });
     assert.deepEqual(result, { run: { $show: { src: { sha256, size: bytes.length } } } });
-    assert(staged, "必须实际补件，才能核对暂存文件已释放");
-    await assert.rejects(access(staged), { code: "ENOENT" });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].id, sha256);
+    assert.deepEqual(sent[0].bytes, bytes);
+    await assert.rejects(access(sent[0].file), { code: "ENOENT" });
   }
 });
 
@@ -187,10 +209,10 @@ test("附件传输失败或中途撤销都清理本次暂存", async () => {
       await access(file);
       staged = file;
       if (cancel) controller.abort();
-      else throw new Error("transport");
+      else throw Object.assign(new Error("transport"), { statusCode: 503 });
     }, cwd, { stdin: stream("x"), signal: controller.signal });
     await assert.rejects(work, cancel ? { name: "AbortError" } : error => error instanceof Error &&
-      ["src", cwd, "传输失败"].every(part => error.message.includes(part)));
+      "statusCode" in error && error.statusCode === 503 && ["src", cwd, "传输失败"].every(part => error.message.includes(part)));
     assert(staged);
     await assert.rejects(access(staged), { code: "ENOENT" });
   }

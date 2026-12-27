@@ -47,12 +47,16 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
 });
 
 test("包绑定在 package 字段校验包名，不接受 JR 选版或写入发行依赖", () => {
-  const longest = { package: "a".repeat(214) };
-  assert.deepEqual(dependencyRef(longest, "plugins.lib", true), longest);
+  // 作用域也计入 214 字符；段内的点和设备名前缀本身合法。
+  const longest = "@lab/".padEnd(214, "a");
+  const bind = (value: unknown) => dependencyRef({ package: value }, "plugins.lib", true);
+  for (const value of ["stamp", "@lab.dev/console.txt", longest]) {
+    assert.deepEqual(bind(value), { package: value });
+  }
   for (const value of [
-    "../stamp", "lab/stamp", "@lab/..", "stamp@1", "trailing.", "@lab./stamp", "@lab/CON.txt", "a".repeat(215),
+    42, "../stamp", "lab/stamp", "@lab/..", "stamp@1", ".hidden", "trailing.", "@lab./stamp", "@lab/CON.txt", longest + "a",
   ]) {
-    assert.throws(() => dependencyRef({ package: value }, "plugins.lib", true), /plugins\.lib\.package/, value);
+    assert.throws(() => bind(value), /plugins\.lib\.package/, String(value));
   }
   assert.throws(() => dependencyRef({ package: name, version: "1" }, "plugins.lib", true), /plugins\.lib.*package/);
   assert.throws(() => dependencyRef({ package: name }, "plugins.lib", false), /发行依赖/);

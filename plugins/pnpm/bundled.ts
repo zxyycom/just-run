@@ -32,7 +32,7 @@ export function bundledDigest(path: string) {
   return path.startsWith(bundleDirectory + "/") ? /^([a-f0-9]{64})\.tgz$/.exec(path.slice(bundleDirectory.length + 1))?.[1] : undefined;
 }
 
-async function catalog(root: string): Promise<Bundle[]> {
+export async function bundledCatalog(root: string): Promise<Bundle[]> {
   const file = join(root, catalogPath);
   const base = dirname(file);
   const contents = await readText(file);
@@ -46,16 +46,18 @@ async function catalog(root: string): Promise<Bundle[]> {
     const directory = join(base, entry);
     await checkDirectory(directory, base);
     const manifest = join(directory, "package.json");
+    const raw = await readText(manifest);
+    if (raw === undefined) throw new Error(manifest + "：缺少随版包清单");
     let data: unknown;
-    try { data = JSON.parse(await readFile(manifest, "utf8")); } catch { throw new Error(manifest + "：需要有效的包清单"); }
-    const pkg = object(data) ? data : undefined;
+    try { data = JSON.parse(raw); } catch { throw new Error(manifest + "：需要有效的包清单 JSON"); }
+    if (!object(data)) throw new Error(manifest + "：需要有效的包清单对象");
     const field = manifest + " name";
-    const name = text(pkg?.name, field);
+    const name = text(data.name, field);
     checkPackageName(name, field);
-    const version = pkg?.version;
-    if (typeof version !== "string" || valid(version) !== version || byName.has(name)) {
-      throw new Error(manifest + "：需要唯一包名和精确版本");
-    }
+    const prior = byName.get(name);
+    if (prior) throw new Error(field + "：需要唯一包名，与 " + join(prior.directory, "package.json") + " 重复");
+    const version = data.version;
+    if (typeof version !== "string" || valid(version) !== version) throw new Error(manifest + " version：需要精确版本");
     byName.set(name, { name, version, directory });
   }
   return [...byName.values()];
@@ -135,14 +137,12 @@ function hasImporterResolution(importer: unknown, bundle: Bundle) {
 
 // 仅为本次安装涉及的精确版本增加来源。锁定制品和适用的用户覆盖优先。
 export async function prepareBundled(
-  location: PackageLocation, operation: "install" | "add" | "update" | "remove", target: string | undefined,
-  frozen: boolean, root: string | undefined, pnpm: PnpmSources,
+  location: PackageLocation,
+  { operation, target, bundles }: { operation: "install" | "add"; target?: string; bundles: Bundle[] },
+  pnpm: PnpmSources,
 ) {
-  if (!root || frozen || operation !== "install" && operation !== "add") return;
   const source = target && localSource(target, location.directory);
   const targetVersion = target?.indexOf("@", 1) ?? -1;
-  const bundles = await catalog(root);
-  if (!bundles.length) return;
   const workspaceFile = join(location.root, "pnpm-workspace.yaml");
   const raw = await readText(workspaceFile);
   const config: unknown = raw === undefined ? {} : parse(raw, { merge: true });

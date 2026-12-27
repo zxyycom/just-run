@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import fs, { appendFile, cp, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, writeFile } from "node:fs/promises";
+import fs, { appendFile, cp, mkdir, mkdtempDisposable, readFile, readdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { mock, test } from "node:test";
-import { object } from "../../plugins/contracts/model.ts";
+import { object } from "@just-run/contracts/values";
+import { isLockConflict, lockStore } from "@just-run/paths/lock";
 import { complete } from "../../plugins/service/state/snapshot.ts";
-import { lockStore } from "../../plugins/paths/file-lock.ts";
 import { openStore, prepareSnapshot } from "../../plugins/service/state/store.ts";
 
 const temporary = () => mkdtempDisposable(join(tmpdir(), "jr-store-"));
@@ -105,21 +105,36 @@ test("旧 JSON、排队前冻结和单写者", async () => {
 
 test("借用路径锁只报告目标和监听原因，状态文件占用由存储解释", async () => {
   await using dir = await temporary();
-  const path = join(await realpath(dir.path), "package.json");
-  const guard = await lockStore(path);
-  try {
-    assert.equal(guard.path, path);
-    await assert.rejects(lockStore(path).then(lock => lock.unlock()), error => {
+  const target = join(dir.path, "project");
+  const alias = join(dir.path, "alias");
+  await mkdir(target);
+  await symlink(target, alias, "junction");
+  const path = join(await realpath(target), "package.json");
+  {
+    await using locks = new AsyncDisposableStack();
+    async function hold(file: string) {
+      const lock = await lockStore(file);
+      locks.defer(lock.unlock);
+      return lock.path;
+    }
+    assert.equal(await hold(join(alias, "package.json")), path);
+    await hold(join(target, "other.json"));
+    await assert.rejects(hold(path), error => {
       assert(error instanceof Error && error.message.includes(path));
       assert.doesNotMatch(error.message.replaceAll(path, ""), /调度器|状态文件|pnpm/);
       assert(error.cause instanceof Error && "code" in error.cause);
       assert.equal(error.cause.code, "EADDRINUSE");
+      assert(isLockConflict(error));
+      assert(!isLockConflict(new Error("另一项监听失败", { cause: error.cause })));
       return true;
     });
-    await rejectOpen(path, /独占状态文件/);
+    await rejectOpen(path, error => {
+      assert(error instanceof Error && error.message.includes(path));
+      assert.match(error.message.replaceAll(path, ""), /独占状态文件/);
+      assert(isLockConflict(error.cause));
+      return true;
+    });
     await writeFile(path, "{}");
-  } finally {
-    await guard.unlock();
   }
   const reopened = await openStore(path);
   try {
@@ -129,6 +144,7 @@ test("借用路径锁只报告目标和监听原因，状态文件占用由存�
   }
   await rejectOpen(join(path, "state"), error => {
     assert(error instanceof Error && error.message.includes(path));
+    assert(!isLockConflict(error));
     assert("code" in error && error.code !== "EADDRINUSE");
     assert.doesNotMatch(error.message.replaceAll(path, ""), /独占|占用|调度器/);
     return true;

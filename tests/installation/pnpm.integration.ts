@@ -1,6 +1,6 @@
 // node tests/installation/pnpm.integration.ts：真实 pnpm 11.9.0，只用本地目录、压缩包与独立缓存。
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
@@ -8,38 +8,17 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { object } from "../../plugins/contracts/model.ts";
+import { object } from "@just-run/contracts/values";
 
 // 从首次导入一直观察到真正校验随版清单，避免只检查静态依赖。
 const unrelated = ["sources", "dsl"].map(name => new URL("../../plugins/" + name + "/", import.meta.url).href);
+const model = import.meta.resolve("@just-run/contracts");
 const loaded: string[] = [];
 const hooks = registerHooks({ load(url, context, next) {
-  if (unrelated.some(prefix => url.startsWith(prefix))) loaded.push(url);
+  if (url === model || unrelated.some(prefix => url.startsWith(prefix))) loaded.push(url);
   return next(url, context);
 } });
 const { runPnpm, withPnpm } = await import("../../plugins/pnpm/pnpm.ts");
-
-// 复用父进程的离线环境，真正从另一个进程写同一份共享锁。
-if (process.argv[2] === "--add-member") {
-  const root = process.env.TMPDIR;
-  assert(root && process.env.JR_HOME === join(root, "home") && process.env.PNPM_CONFIG_OFFLINE === "true");
-  const workspace = await realpath(join(root, "ws"));
-  const input = { directory: join(workspace, "apps/b"), operation: "add", target: join(root, "2.tgz") } as const;
-  await assert.rejects(withPnpm(input, async () => {}), error => {
-    assert(error instanceof Error && error.message.includes(workspace));
-    assert.match(error.message.replaceAll(workspace, ""), /无法独占 pnpm 工作区/);
-    let cause = error;
-    for (;;) {
-      assert.doesNotMatch(cause.message.replaceAll(workspace, ""), /调度器|状态文件/);
-      if (!(cause.cause instanceof Error)) break;
-      cause = cause.cause;
-    }
-    assert("code" in cause);
-    assert.equal(cause.code, "EADDRINUSE");
-    return true;
-  });
-  process.exit(0);
-}
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr pnpm-"));
 const at = (name: string) => join(lab.path, name);
@@ -58,7 +37,7 @@ process.env = {
 
 const done = async () => {};
 const hook = "require('fs').writeFileSync(process.env.JR_HOME + '.ran', 'ran')";
-const script = 'node -e "' + hook + '"';
+const script = "node .pnpmfile.cjs";
 async function version(project: string) {
   const pkg: unknown = JSON.parse(await read(project + "/node_modules/stamp/package.json"));
   assert(object(pkg) && typeof pkg.version === "string");
@@ -79,7 +58,7 @@ for (const n of [1, 2]) {
 }
 assert(!existsSync(at("home.ran")), "pack 执行了脚本或钩子");
 
-await test("随版清单验名不加载 Sources 或 DSL，全部通过且安装成功才接入", async t => {
+await test("随版清单验名、查重不加载 Sources、DSL 或动作模型，安装成功才接入", async t => {
   t.after(() => hooks.deregister());
   await put("catalog/package.json", { dependencies: { stamp: "file:../1.tgz" } });
   await put("resources/packages/bundled.json", ["first", "last"]);
@@ -90,16 +69,21 @@ await test("随版清单验名不加载 Sources 或 DSL，全部通过且安装�
     applied++;
     return version("catalog");
   }, at("resources"));
-  // 包名边界由 package-project 覆盖。这里分别验证路径段和字段类型错误能阻止接入。
-  for (const name of ["@lab/CON.txt", 42]) {
-    await put(last, { name, version: "1.0.0" });
+  // 同名不同版仍冲突；同一短名在另一个作用域则合法。
+  for (const [name, reason] of [
+    ["@lab/CON.txt", /name/], [42, /name/], ["@lab/stamp", /唯一包名|重[复名]/],
+  ] as const) {
+    await put(last, { name, version: "2.0.0" });
     await assert.rejects(install(), error => {
-      assert(error instanceof Error && error.message.includes(at(last) + " name"));
+      assert(error instanceof Error && error.message.includes(at(last)));
+      assert.match(error.message.replaceAll(at(last), ""), reason);
       return true;
     }, String(name));
     assert.equal(applied, 0);
+    assert(!existsSync(at("catalog/pnpm-lock.yaml")));
+    assert(!existsSync(at("catalog/node_modules")));
   }
-  await put(last, { name: "a".repeat(214), version: "1.0.0" });
+  await put(last, { name: "@other/stamp", version: "2.0.0" });
   assert.equal(await install(), "1.0.0");
   assert.equal(applied, 1);
   assert.deepEqual(loaded, []);
@@ -260,18 +244,20 @@ await test("工作区只写目标成员：共享锁回滚，冻结不补装兄�
     process.env.PNPM_CONFIG_STORE_DIR = at("store");
   }
   assert.equal(await version(sibling), "1.0.0");
+  const rollback = new Error("撤销接入");
   await assert.rejects(withPnpm({ directory, operation: "remove", target: "stamp" }, async () => {
     // 先确认移除已生效，不能把未执行的操作误判为回滚成功。
     await checkRemoved("ws/apps/a");
-    assert.notEqual(await read("ws/pnpm-lock.yaml"), lock);
-    const child = spawnSync(process.execPath, [import.meta.filename, "--add-member"], {
-      encoding: "utf8", timeout: 15_000, windowsHide: true,
+    const removed = await read("ws/pnpm-lock.yaml");
+    assert.notEqual(removed, lock);
+    execFileSync(process.execPath, [join(import.meta.dirname, "fixtures/pnpm-contender.ts")], {
+      cwd: lab.path, stdio: ["ignore", "pipe", "pipe"], timeout: 15_000, windowsHide: true,
     });
-    if (child.error) throw child.error;
-    assert.equal(child.status, 0, child.stderr);
+    assert.equal(await read("ws/pnpm-lock.yaml"), removed);
     assert.equal(await read(sibling + "/package.json"), other);
-    throw new Error("撤销失败");
-  }), /撤销失败/);
+    assert.equal(await version(sibling), "1.0.0");
+    throw rollback;
+  }), error => error === rollback);
   assert.equal(await read("ws/apps/a/package.json"), member);
   assert.equal(await read("ws/pnpm-lock.yaml"), lock);
   assert.equal(await version("ws/apps/a"), "2.0.0");

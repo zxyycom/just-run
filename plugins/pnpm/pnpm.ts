@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { object } from "@just-run/contracts/values";
-import { prepareBundled } from "./bundled.ts";
+import { bundledCatalog, prepareBundled } from "./bundled.ts";
 import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
 import { isLockConflict, lockStore } from "@just-run/paths/lock";
 
@@ -120,10 +120,13 @@ export async function withPnpm<T>(input: Operation, apply: () => Promise<T>, res
     if (frozenLockfile) args.push("--frozen-lockfile");
     if (operation === "update" && latest) args.push("--latest");
     if (target) args.push("--", target);
+    // 随版包本身不合格时还没动工作区，不应备份再替换用户的 node_modules。
+    const bundled = resources && !frozenLockfile && (operation === "install" || operation === "add")
+      ? { operation, target, bundles: await bundledCatalog(resources) } : undefined;
     let rollback: (() => Promise<void>) | undefined;
     try {
       return await withPnpmState(location, !!frozenLockfile, async () => {
-        rollback = await prepareBundled(location, operation, target, !!frozenLockfile, resources, {
+        if (bundled?.bundles.length) rollback = await prepareBundled(location, bundled, {
           async pack(directory, output) {
             const pack = await pnpm(directory);
             await pack(["pack", "--out", output]);

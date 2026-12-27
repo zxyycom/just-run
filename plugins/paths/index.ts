@@ -12,7 +12,7 @@ export function isDeviceName(name: string) {
 }
 
 export function checkPackageName(name: string, at: string) {
-  if (name.length > 214 || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(name)
+  if (typeof name !== "string" || name.length > 214 || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(name)
     || name.split("/").some(part => part.endsWith(".") || isDeviceName(part))) {
     throw new Error(at + "：需要包名或 @作用域/包名，不能包含路径或版本");
   }

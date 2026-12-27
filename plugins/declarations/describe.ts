@@ -1,9 +1,10 @@
 import { commandInvocation } from "@just-run/cli/invocation";
-import { commandText, describeCommand, type Declaration } from "@just-run/cli/tree";
+import { commandManifest, commandText, describeCommand, type Declaration } from "@just-run/cli/tree";
 import { entryInfo } from "@just-run/sources/metadata";
 import type { Pin } from "@just-run/sources/release";
+import { entryDocumentation, type ManifestInput } from "./documentation.ts";
 import type { FullManifest } from "./manifest.ts";
-import { describeAction, identity, samples, summary } from "./details.ts";
+import { describeAction, identity, reading, samples, summary } from "./details.ts";
 export { samples, summary };
 import type { Entry as DiscoveredEntry } from "./discovery.ts";
 
@@ -36,26 +37,31 @@ export function manifestDetails(item: FullManifest | Pin) {
 }
 
 // 只投影公开字段。模块、绑定、调用短键和源码路径不属于公共描述。
-export function describe(item: Entry, context: {
-  root: string; defaultCli?: string; version?: string; path?: string[]; descriptionTree?: Declaration;
+export async function describe(item: Entry, context: {
+  root: string; defaultCli?: string; version?: string; path?: string[]; manifest?: ManifestInput;
+  artifact?: { root: string; tree: Declaration; resources: string[]; pin?: Pin };
 }) {
-  if (item.kind === "action") return describeAction(item);
+  if (item.kind === "action") return describeAction(item, context.manifest);
   const { name, provider, version, help } = item;
   const { example, examples } = samples(item);
   const base = identity(item);
   const invocation = name === context.defaultCli ? context.root : commandInvocation(context.root, name, context.version);
   const expand = (value: unknown) => typeof value === "string" ? commandText(value, name, invocation) : value;
   const path = context.path ?? [];
-  const tree = context.descriptionTree ?? ("tree" in item ? item.tree : undefined);
+  const tree = context.artifact?.tree ?? ("tree" in item ? item.tree : undefined);
   if (tree) {
-    const node = describeCommand(tree, name, invocation, path);
+    const { docs, ...node } = describeCommand(tree, name, invocation, path);
+    const file = docs?.[commandManifest];
+    const location = context.artifact ?? (file ? { file, kind: "cli" as const, name, version, manifest: context.manifest } : undefined);
     return {
       ...base, ...node, declaration: node.declaration ?? base.declaration,
+      ...(docs && await entryDocumentation(docs, location)),
       description: node.description || (path.length ? "" : item.description),
       ...(!path.length && !node.examples ? { example: expand(example), examples: examples?.map(expand) } : {}),
     };
   }
   if (path.length) throw new Error(provider + "@" + version + " " + name + "：未提供结构化命令树，不能查询 "
     + path.join(" ") + "；请用 " + invocation + " --help，或安装带公开描述的版本");
-  return { ...base, invocation, help: expand(help), example: expand(example), examples: examples?.map(expand) };
+  return { ...base, ...await reading(item, context.manifest), invocation, help: expand(help),
+    example: expand(example), examples: examples?.map(expand) };
 }

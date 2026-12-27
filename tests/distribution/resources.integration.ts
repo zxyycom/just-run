@@ -116,18 +116,29 @@ await writeFile(module, [
   'import { join } from "node:path";',
   'export async function prepare({ root, version }: { root: string; version: string }) {',
   '  await writeFile(join(root, "prepared"), version, { flag: "wx" });',
-  '  return { "README.md": { content: version }, "docs/icon.bin": join(root, "icon.bin") };',
+  '  return { "README.md": { content: version }, "docs/icon.bin": join(root, "icon.bin"),',
+  '    "guide.md": "./docs/sample files/usage.md", "copy.md": "./docs/sample files/usage.md" };',
   '}',
 ].join("\n"));
 await write("build.yaml", "run: {$pack: {invocation: {$input: {}}}}");
 const resources = { call: "../../prepare.mts#prepare" };
+const custom = { docs: { data: "../ignore" }, documentation: ["private-field", false] };
+const docs = "./" + usage + "#本版用法";
+const mapped = { docs, documentation: { status: "mapped", entry: "guide.md" } };
+const missing = { docs: "./README.md", documentation: { status: "unavailable" } };
 await write("jr.yaml", JSON.stringify({
   ...project, resources, commands: { build: "./build.yaml" },
+  exports: { custom, actions: {
+    stamp: { module: "./stamp.mjs", docs, custom },
+    another: { module: "./stamp.mjs", docs: missing.docs },
+  } },
   plugins: { pack: { module: join(import.meta.dirname, "../../plugins/build/index.ts") + "#pack", slots: ["/invocation"], dev: true } },
 }));
 await build();
 assert.equal(await read(root, "prepared"), project.version);
 assert.deepEqual(await documentation(), { status: "unknown" });
+const entries = { exports: { custom, actions: { stamp: { ...mapped, custom }, another: missing } } };
+assert.partialDeepStrictEqual(await readDocument(join(out, "build.json")), entries);
 // 受信作者目录的内置构建也执行一次。用独立缓存，避免干扰后面的发行版损坏检查。
 await unlink(join(root, "prepared"));
 process.env.JR_HOME = at("author-home");
@@ -152,10 +163,12 @@ const lock = at("jr.lock");
 await writeFile(app, JSON.stringify({ plugins: { stamp: source } }));
 const pin = await release(app, source);
 assert(pin);
-assert.deepEqual(Object.keys(pin.artifacts).sort(), ["README.md", icon, "stamp.mjs"]);
+assert.deepEqual(Object.keys(pin.artifacts).sort(), ["README.md", "copy.md", icon, "guide.md", "stamp.mjs"]);
+assert.partialDeepStrictEqual(await readDocument(at("offline", "jr.yaml")), entries);
 assert.equal(pin.artifacts[icon].sha256, hash("sha256", bytes));
 const snapshot = at("offline", project.version, "jr.yaml");
 const raw = await readDocument(snapshot);
+assert.partialDeepStrictEqual(raw, entries);
 assert(object(raw) && !("resources" in raw) && object(raw.artifacts) && object(raw.artifacts.default));
 const artifacts = raw.artifacts.default;
 assert(object(artifacts[icon]));
@@ -174,11 +187,15 @@ const pinned = await readFile(lock, "utf8");
 await rename(at("offline"), at("unavailable"));
 const selected = () => selectDependency(app, "stamp", source);
 const dir = dirname((await selected()).file);
+assert.partialDeepStrictEqual(await readDocument(join(dir, "jr.yaml")), entries);
 assert.equal(await read(dir, "README.md"), project.version);
 await unlink(join(dir, icon));
 await assert.rejects(selected(), /icon\.bin.*缺失/);
+await unlink(join(dir, "guide.md"));
 await manageDependencies("install", { frozenLockfile: true }, app);
 assert.equal(await readFile(lock, "utf8"), pinned);
 assert.equal(dirname((await selected()).file), dir);
 assert.deepEqual(await readFile(join(dir, icon)), bytes);
+assert.equal(await read(dir, "guide.md"), "本版用法");
+assert.partialDeepStrictEqual(await readDocument(join(dir, "jr.yaml")), entries);
 console.log("资源路径与映射、共享构建动作、离线安装、制品校验、路径保护和按锁修复通过。");

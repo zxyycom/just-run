@@ -31,7 +31,7 @@ import { commandOrigin } from "@just-run/cli/tree";
 import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
 import { checkDevMounts, excludedBinding, localCommands, type BindingChoices } from "./composition.ts";
-import { stageResources } from "./resources.ts";
+import { documentMapper, stageResources } from "./resources.ts";
 import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
 import { stageModules } from "./package-modules.ts";
 import { withVersion } from "./version.ts";
@@ -46,22 +46,23 @@ async function tar(cwd: string, args: string[]) {
 }
 
 // 只回填发现层已确认的本地目标。整组挂载 lib.ts#cli 和调用 ./lib.ts#cli 不能按路径合并。
-function rewriteCommands(cli: Json, paths: Map<string, string>) {
+function rewriteCommands(cli: Json, paths: Map<string, string>, docs?: ReturnType<typeof documentMapper>) {
   const module = (path: string) => paths.get(normalize(path)) ?? path;
   const call = (target: string) => target.startsWith("$") ? target : module(target);
-  function command(value: Json): Json {
+  function command(value: Json, at: string): Json {
     if (typeof value === "string") return commandReference(value) ? value : call(value);
     if (!object(value)) return value;
     if (typeof value.call === "string") value.call = call(value.call);
-    if (value.commands !== undefined) table(value.commands);
+    if (value.commands !== undefined || value.call !== undefined) docs?.entry(value, at);
+    if (value.commands !== undefined) table(value.commands, at + ".commands");
     else if (value.call === undefined) for (const key of Object.keys(value)) {
-      if (isInlineCommand(key)) value[key] = command(value[key]);
+      if (isInlineCommand(key)) value[key] = command(value[key], at + "." + key);
     }
     return value;
   }
-  function table(value: Json, root = false) {
+  function table(value: Json, at: string, root = false) {
     if (!object(value)) return;
-    if (Array.isArray(value.$merge)) return value.$merge.forEach(part => table(part, root));
+    if (Array.isArray(value.$merge)) return value.$merge.forEach(part => table(part, at, root));
     for (const key of Object.keys(value)) {
       const child = value[key];
       const path = root ? commandPath(key, key) : undefined;
@@ -70,10 +71,11 @@ function rewriteCommands(cli: Json, paths: Map<string, string>) {
         value[key] = call(child);
       } else if (path?.words.length === 1 && !path.syntax && object(child) && typeof child.module === "string") {
         child.module = module(child.module);
-      } else value[key] = command(child);
+        docs?.entry(child, at + "." + key);
+      } else value[key] = command(child, at + "." + key);
     }
   }
-  table(cli, true);
+  table(cli, "exports.cli", true);
 }
 
 export type PackOptions = {
@@ -448,7 +450,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
         changed = true;
       }
     }
-    return { paths, documentation: resources.documentation };
+    return { paths, sources: resources.sources };
   }
 
   const seen = new Set<string>();
@@ -468,6 +470,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     const original = primary && authorManifest ? authorManifest : await readAll(author);
     const choices = primary ? options.bindings : undefined;
     const { raw, definition: delivered, stripped } = await readDeliveryDefinition(file, choices);
+    const keepDefs = !primary && Object.hasOwn(raw, "defs");
     const skipped = Object.keys(original.plugins).filter(alias => isDevBinding(original.plugins[alias]) && choices?.[alias] !== "include");
     if (skipped.length) excluded.set(author, skipped);
     // 作者侧资源和交付副本共用试版号；子项目仍按自己的清单定版。
@@ -528,11 +531,17 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       else if (typeof ref === "string") await prepare(await included(folder, ref));
       else throw new Error(author + " plugins." + alias + "：插件包需要包内清单或 package 依赖");
     }
+    let docs: ReturnType<typeof documentMapper> | undefined;
     if (doc.resources !== undefined) {
       // 交付副本只列实际文件。即使 pnpm 自动收录 README，也不能把它误认为声明的映射。
-      const resources = await prepareResources({ ...definition, file: author }, folder);
+      const owner = { ...definition, file: author };
+      const resources = await prepareResources(owner, folder);
+      docs = documentMapper(owner, resources.sources);
+      doc.documentation = docs.plugin(keepDefs);
       doc.resources = resources.paths;
-      doc.documentation = resources.documentation;
+      for (const [name, spec] of Object.entries(actions)) {
+        if (object(spec)) docs.entry(spec, "exports.actions." + name);
+      }
       rewrite = true;
     }
     // 必须从 pnpm 选出的副本读取，避免只在作者目录中存在的 Schema 随包丢失。
@@ -615,10 +624,10 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
         if (next !== target) paths.set(normalize(target), next);
       }
     }
-    if (paths.size) rewriteCommands(definition.cli, paths);
+    if (paths.size || docs) rewriteCommands(definition.cli, paths, docs);
     if (rewrite) {
       // 内部片段挂载仍从原提供方按指针读取。只展开运行清单，不丢掉这些源码片段。
-      await writeFile(file, stringify(!primary && object(raw) && Object.hasOwn(raw, "defs") ? { ...doc, defs: raw.defs } : doc));
+      await writeFile(file, stringify(keepDefs ? { ...doc, defs: raw.defs } : doc));
       changed = true;
     }
   }

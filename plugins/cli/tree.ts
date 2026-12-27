@@ -19,7 +19,7 @@ function isStringArray(value: unknown): value is string[] {
   return true;
 }
 
-// 来源只在发现时使用，不向独立命令的 JSON 声明写入项目元数据。
+// 挂载保留原清单供点查和构建定位，符号键不进入独立命令的 JSON 声明。
 export const commandOrigin = Symbol("commandOrigin");
 export const commandManifest = Symbol("commandManifest");
 type Origin = { provider: string; name: string; version: string; alias?: string };
@@ -35,6 +35,7 @@ type Node = {
   example?: Example;
   hasExamples?: boolean;
   origin?: Origin;
+  docs?: Declaration;
   aliases: string[];
   children: Map<string, Node>;
   groupOptions: Map<string, Option>;
@@ -269,6 +270,8 @@ function tree(spec: unknown, at = "cli", official = false) {
     for (const info of new Set([group, action?.spec])) {
       if (!info) continue;
       node.origin ??= info[commandOrigin];
+      // 简写组里的 docs 是子命令。与描述一样，同层先看显式组，再看默认签名。
+      if ((info.commands !== undefined || info.call !== undefined) && info.docs !== undefined) node.docs ??= info;
       const { description = "" } = info;
       if (typeof description !== "string") throw new Error(at + "：description 需要文本");
       if (!node.description) node.description = description;
@@ -362,12 +365,13 @@ export function describeCommand(spec: Declaration, name: string, root: string, p
     }
   }
   const invocation = [root, ...path.map(quoteArg)].join(" ");
-  const { action, aliases, description, scope } = node;
+  const { action, aliases, description, scope, docs } = node;
   const render = (example: Example) => displayExample(example, name, root, invocation, false);
   const examples = node.hasExamples ? node.examples.map(render) : undefined;
   const commands = Array.from(new Set(node.children.values()), ({ word: name, aliases, description }) => ({ name, aliases, description }));
   return {
     invocation, path, aliases, description, commands,
+    docs: docs && { docs: docs.docs, documentation: docs.documentation, [commandManifest]: docs[commandManifest] },
     declaration: origin && { ...origin, path: declaredPath },
     help: node.help.length ? commandText(node.help.join("\n"), name, invocation) : undefined,
     examples, example: node.example === undefined ? examples?.[0] : render(node.example),

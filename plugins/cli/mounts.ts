@@ -80,7 +80,7 @@ export function mountCommands(
     function visit(raw: unknown, path: string, pointer?: string, mount?: Mount): Spec {
       const item = typeof raw === "string" ? { call: raw } : raw;
       if (!record(item)) throw new Error(at + "." + name + path + "：需要命令或调用目标");
-      const result = { ...item };
+      const result: Spec = { [commandManifest]: manifest, ...item };
       if (typeof item.call === "string" && item.call.trim()) {
         const ref = !mount && commandReference(raw);
         if (ref) {
@@ -143,7 +143,6 @@ export function mountCommands(
     const templates = Array.isArray(examples) ? examples.map(template) : undefined;
     const spec: Spec = {
       ...tree,
-      [commandManifest]: tree[commandManifest] ?? manifest,
       examples: templates ?? tree.examples,
       help: isStringArray(tree.help) ? tree.help.join("\n") : tree.help,
       example: template(tree.example),

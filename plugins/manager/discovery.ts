@@ -4,10 +4,10 @@ import { regularFile } from "@just-run/paths";
 import { launcher, quoteArg } from "@just-run/cli/invocation";
 import { describe, manifestDetails, publishedEntries, summary } from "@just-run/declarations/describe";
 import { artifactDocumentation, describeManifest } from "@just-run/declarations";
-import { installedDocumentation } from "@just-run/declarations/documentation";
+import { installedDocumentation, verifyCachedCommand } from "@just-run/declarations/documentation";
 import { readDependencies } from "@just-run/sources/dependencies";
-import { globalFile, sourceReleases } from "@just-run/sources/cache";
-import { publicAction, readDescription, selectedTarget } from "@just-run/declarations/artifact";
+import { cachedManifestPin, globalFile, sourceReleases } from "@just-run/sources/cache";
+import { publicAction, readDescription as commandDescription, selectedTarget } from "@just-run/declarations/artifact";
 import type { Pin } from "@just-run/sources/release";
 import { sameLocation } from "@just-run/paths/location";
 import { isPackageRef, registryName } from "@just-run/sources/references";
@@ -156,33 +156,27 @@ async function sourceDetails(item: Cli, context: Context, file?: string) {
   const key = item.tree && selectedTarget(item.tree, context.path ?? []);
   const target = key === undefined ? undefined : item.targets?.get(key);
   const environment = target?.manifest ?? item.manifest;
+  const raw = context.manifest?.file === environment ? context.manifest.raw : undefined;
   const ref = target && commandTarget(target.target, environment);
   const location = (resources: unknown) => ({
     location: { entry: item.entry, environment, format: "declaration" },
     resourceRoot: dirname(environment), resources: isStringArray(resources) ? resources : undefined,
   });
   if (ref?.kind === "action") {
-    const owner = await readActions(environment, undefined, ["resources"], []);
+    const owner = await readActions(environment, raw, ["resources"], []);
     const version = file && sameLocation(environment, file) ? context.version : undefined;
     const selected = await locateAction(owner, ref.action, version);
     return { ...location(owner.doc.resources), binding: publicAction(selected.owner, selected.name) };
   }
-  const metadata = expandFields(await readDocument(environment), environment, ["name", "version", "resources"]);
+  const metadata = expandFields(raw ?? await readDocument(environment), environment, ["name", "version", "resources"]);
   if (!ref) return location(metadata.resources);
   const { name, version } = sourceIdentity(environment, metadata);
   return { ...location(metadata.resources), binding: { kind: ref.kind, provider: name, version } };
 }
 
-export async function commandDescription(file: string, name: string, path: string[], item?: Cli) {
-  const data = await readDescription(file, name, path);
-  if (item && data && (item.provider !== data.provider || item.version !== data.version)) {
-    throw new Error(file + "：制品 " + data.provider + "@" + data.version + " 与所选 "
-      + item.provider + "@" + item.version + " 不一致，请重新安装");
-  }
-  return data;
-}
+export { commandDescription };
 
-async function artifactDetails(file: string, name: string, path: string[], selected?: { item: Cli; context: Context }) {
+async function artifactDetails(file: string, name: string, path: string[], selected?: { item: Cli; context: Context; pin?: Pin }) {
   const data = await commandDescription(file, name, path, selected?.item);
   if (!data) {
     if (selected) return;
@@ -193,19 +187,24 @@ async function artifactDetails(file: string, name: string, path: string[], selec
     name, provider, version, kind: "cli", entry: file, manifest: file, description: "", defaultAction, defaultCli, example, examples,
   };
   const context = selected?.context ?? { root: "node " + quoteArg(file), defaultCli: name, path };
-  const detail = describe(item, { ...context, descriptionTree: tree });
-  return { ...detail, defaultCli, binding, resources, documentation: await artifactDocumentation(dirname(file), documentation, resources), resourceRoot: dirname(file),
+  const pin = selected?.pin;
+  const detail = await describe(item, { ...context, artifact: { root: dirname(file), tree, resources, pin } });
+  return { ...detail, defaultCli, binding, resources, resourceRoot: dirname(file),
+    documentation: await artifactDocumentation(dirname(file), documentation, resources, pin),
     location: { entry: file, environment: "embedded", format: "artifact", invokedAs: data.invokedAs } };
 }
 
 async function details(item: Parameters<typeof describe>[0], context: Context, file?: string) {
   if (item.kind !== "cli" || !("entry" in item)) return describe(item, context);
-  if (item.tree) return { ...describe(item, context), ...await sourceDetails(item, context, file) };
-  if (/\.mjs$/i.test(item.entry) && await regularFile(item.entry)) {
-    const result = await artifactDetails(item.entry, item.exportName ?? item.name, context.path ?? [], { item, context });
-    if (result) return result;
+  if (item.tree) return { ...await describe(item, context), ...await sourceDetails(item, context, file) };
+  if (/\.mjs$/i.test(item.entry)) {
+    const pin = file ? await verifyCachedCommand(item) : await cachedManifestPin(item.manifest);
+    if (pin || await regularFile(item.entry)) {
+      const result = await artifactDetails(item.entry, item.exportName ?? item.name, context.path ?? [], { item, context, pin });
+      if (result) return result;
+    }
   }
-  return { ...describe(item, context), location: { entry: item.entry, format: "unstructured" } };
+  return { ...await describe(item, context), location: { entry: item.entry, format: "unstructured" } };
 }
 
 export async function queryDependencies({ alias, source }: { alias?: string; source?: string }, file?: string) {
@@ -279,45 +278,47 @@ export async function queryEntries(query: Query, file?: string) {
     if (!await regularFile(target)) throw new Error(artifact + "：找不到制品");
     return artifactDetails(target, name, path ?? []);
   }
-  const readDetail = async (manifest: string, raw?: Json) => {
+  const readDetail = async (file: string, raw?: Json) => {
     const read = entryReader(kindFilter, name, "browse");
-    if (!expected || !name) return read(manifest, raw);
-    const doc = raw ?? await readDocument(manifest);
-    const selected = await read(manifest, doc);
+    const doc = raw ?? await readDocument(file);
+    const selected = await read(file, doc);
+    const detail = { definition: selected, manifest: { file: selected.file, raw: doc } };
+    if (!expected || !name) return detail;
     checkProject(expected, selected);
     // 直接取完整动作会展开契约片段。先从同一份原文只取目标的版本，再校验制品、读取契约。
     if (kindFilter === "action") {
-      const { exports } = entryFields(doc, manifest, [], ["actions"], { actions: ["version"] });
+      const { exports } = entryFields(doc, file, [], ["actions"], { actions: ["version"] });
       if (object(exports) && object(exports.actions) && Object.hasOwn(exports.actions, name)) {
         const action = exports.actions[name];
         const current = object(action) && action.version !== undefined
-          ? text(action.version, manifest + " exports.actions." + name + ".version") : selected.version;
+          ? text(action.version, file + " exports.actions." + name + ".version") : selected.version;
         checkVersion(name, expected.version, current);
       }
     }
-    return selected;
+    return detail;
   };
 
-  let definition: ActionSource | CommandSource | undefined;
+  let detail: Awaited<ReturnType<typeof readDetail>> | undefined;
   let inConsumerDirectory = file !== undefined;
   if (alias !== undefined) {
     if (source) throw new Error("--from 不能和 --source 并用");
     const { owner, selected } = await selectedAlias(file, alias, version);
     if (name === undefined) return (await entrySummaries(selected.file, selected.doc, kindFilter)).entries;
-    definition = await readDetail(selected.file, selected.doc);
+    detail = await readDetail(selected.file, selected.doc);
     if (kindFilter !== "cli") await verifyDependencyEntry(selected, "action", name);
     if (kindFilter !== "action") await verifyDependencyEntry(selected, "cli", name);
     // 只有默认全局环境按原名分派工具。其他环境按提供方目录展示，不推断使用方的挂载名。
     if (kindFilter !== "action") inConsumerDirectory ||= hasOwnCommands(await readCommands(owner.file));
   } else if (file && name === undefined) {
     return (await entrySummaries(file, undefined, kindFilter, version)).entries;
-  } else if (expected) {
-    definition = file ? await readDetail(file) : await readGlobal(readDetail);
-    if (!definition) checkProject(expected);
+  } else if (expected || file) {
+    detail = file ? await readDetail(file) : await readGlobal(readDetail);
+    if (!detail && expected) checkProject(expected);
   }
+  const { definition, manifest } = detail ?? {};
   const { entries, defaultCli } = source
     ? { entries: (await sourceReleases(source)).flatMap(publishedEntries), defaultCli: undefined }
-    : await discoverEntries(definition ?? file, definition ? undefined : version, name, kindFilter, "browse");
+    : await discoverEntries(definition ?? file, alias !== undefined ? undefined : version, name, kindFilter, "browse");
   if (name === undefined) return entries.filter(item => !kindFilter || item.kind === kindFilter).map(summary);
   const root = entry ?? (inConsumerDirectory ? localLauncher() : launcher());
   const matches = await Promise.all(entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(async item => {
@@ -330,12 +331,12 @@ export async function queryEntries(query: Query, file?: string) {
         throw new Error(name + "：命令声明已变化，搜索时为 " + prior.provider + "@" + prior.version + "/" + prior.name + "，请重新搜索");
       }
     }
-    if (!alias || !definition) return details(item, { root, defaultCli, version, path }, file);
+    if (!alias || !definition) return details(item, { root, defaultCli, version, path, manifest }, file);
     if (item.kind === "cli" && inConsumerDirectory) {
-      return { alias, directory: dirname(definition.file), ...await details(item, { root, path, defaultCli }) };
+      return { alias, directory: dirname(definition.file), ...await details(item, { root, path, defaultCli, manifest }) };
     }
     const qualified = item.kind === "cli" ? item : { ...item, name: alias + "." + name };
-    return { alias, ...await details(qualified, { root, path }) };
+    return { alias, ...await details(qualified, { root, path, manifest }) };
   }));
   if (!matches.length && kindFilter === "action" && !source) {
     throw new Error("当前环境未安装或未公开动作：" + name + "；请检查 --in 或用 --from 指定提供方");

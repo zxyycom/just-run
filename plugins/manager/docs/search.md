@@ -147,9 +147,9 @@ CLI 用 `--capabilities` 传对应的 JSON 对象。请求可用[引用与合并
 ## 逐项查契约、示例和同版说明
 
 1. 用搜索结果中的 `name` 和 `kind` 运行 `global-jr show <name> --kind <kind>`。沿用搜索的环境和临时版本，有 `alias` 时加 `--from <alias>`。
-2. 从[详情](query.md#读取查询结果)读入口自己的契约和示例。要看插件首页，改用 `show <provider> --kind plugin`，保留其余选项，读 `documentation`。
+2. 从[详情](query.md#读取查询结果)读入口自己的契约、示例和 `docs`。要看插件首页，改用 `show <provider> --kind plugin`，保留其余选项，读 `documentation`。
 
-例如在[搜索示例](#试一次搜索)目录查 `manage.show` 时，若需插件说明，运行 `global-jr show jr-package --kind plugin --from manage --in .`，可读到 Manager 的 README。
+例如在[搜索示例](#试一次搜索)目录查 `manage.show` 时，动作没有自己的链接。运行 `global-jr show jr-package --kind plugin --from manage --in .`，可读到 Manager 的 README。
 
 在[已准备依赖](../README.md#准备源码依赖)的 Manager 源码目录，用 Node 逐项查动作示例，再批量定位插件首页：
 

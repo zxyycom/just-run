@@ -1,11 +1,13 @@
 import { hash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { readDocument } from "@just-run/dsl/document";
-import { checkArtifactPaths, readDeliveryDocumentation, type DeliveryDocumentation } from "@just-run/sources/release";
+import {
+  checkArtifactPaths, readDeliveryDocumentation, readPackageDocumentation, splitDocs, type DeliveryDocumentation,
+} from "@just-run/sources/release";
 import type { FullManifest } from "@just-run/declarations/manifest";
-import { text, object } from "@just-run/contracts/values";
+import { isStringArray, text, object } from "@just-run/contracts/values";
 
 export type ResourceMap = Record<string, string | { content: string }>;
 
@@ -77,16 +79,52 @@ async function collect({ file, doc, version }: FullManifest, dir: string, archiv
   return resources;
 }
 
+export function documentMapper({ file, doc }: FullManifest, sources?: Map<string, string>) {
+  // 挂载已制包的命令再构建时，包中可能只有改名后的页面。旧包缺证据时不借同名文件。
+  const previous = doc.documentation;
+  const packed = previous !== undefined && isStringArray(doc.resources) ? new Set(doc.resources) : undefined;
+  function map(spec: Record<string, unknown>, at: string, plugin: boolean): DeliveryDocumentation {
+    const { path, fragment } = spec.docs === undefined ? { path: "README.md" } : splitDocs(spec.docs, at + ".docs");
+    let source = path;
+    if (packed) {
+      const prior = plugin || spec.documentation === undefined
+        ? readPackageDocumentation(previous, packed, file + " documentation", plugin ? undefined : path)
+        : readDeliveryDocumentation(spec.documentation, packed, at + ".documentation", "entry");
+      if (prior.status !== "mapped") return prior;
+      if (prior.fragment !== undefined && prior.fragment !== fragment) throw new Error(at + "：文档章节与 docs 不符");
+      source = prior.entry;
+    }
+    const entry = sources?.get(source);
+    if (!entry) return { status: spec.docs === undefined && object(doc.resources) ? "unknown" : "unavailable" };
+    // 入口的章节保留在原 docs 中，插件首页还要供锁和尾标单独定位。
+    return plugin && fragment !== undefined ? { status: "mapped", entry, fragment } : { status: "mapped", entry };
+  }
+  return {
+    plugin(keepSources = false) {
+      const mapping = map(doc, file, true);
+      if (!keepSources) return mapping;
+      // 再次制包时资源已按目标路径平铺，不能据此反推最初的来源。
+      if (packed) return object(previous) && object(previous.sources) ? { ...mapping, sources: previous.sources } : mapping;
+      return { ...mapping, sources: Object.fromEntries(sources ?? []) };
+    },
+    entry(spec: Record<string, unknown>, at: string) {
+      if (spec.docs !== undefined) spec.documentation = map(spec, file + " " + at, false);
+    },
+  };
+}
+
 // 暂存区和 Bun 的中间文件分开，构建记录只保留可交付的路径与摘要。
 export async function stageResources(definition: FullManifest, dir: string, stage: string, reserved: string[], archiveDir?: string) {
   const resources = await collect(definition, dir, archiveDir);
   checkArtifactPaths([...reserved, ...resources.map(([name]) => name)]);
   const report: Record<string, { sha256: string }> = Object.create(null);
-  // 入口身份跟随这批文件的真实来源；生成内容即使叫 README.md 也不是映射证据。
-  const readme = join(dirname(definition.file), "README.md");
-  let documentation: DeliveryDocumentation = object(definition.doc.resources) ? { status: "unknown" } : { status: "unavailable" };
+  // 每个提供方只索引实际读取的源文件。生成的同名内容不能证明文件身份。
+  const sources = new Map<string, string>();
   for (const [name, value] of resources) {
-    if (value === readme && documentation.status !== "mapped") documentation = { status: "mapped", entry: name };
+    if (typeof value === "string") {
+      const path = relative(dirname(definition.file), value).split(sep).join("/");
+      if (!sources.has(path)) sources.set(path, name);
+    }
     const output = join(dir, name);
     await checkDirectory(dirname(output), dir);
     await regularFile(output);
@@ -96,5 +134,5 @@ export async function stageResources(definition: FullManifest, dir: string, stag
     await writeFile(target, data, { flag: "wx" });
     report[name] = { sha256: hash("sha256", data) };
   }
-  return { report, documentation: readDeliveryDocumentation(documentation, Object.keys(report), definition.file) };
+  return { report, sources };
 }

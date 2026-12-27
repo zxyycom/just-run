@@ -1,9 +1,11 @@
-import { isAbsolute } from "node:path";
-import { isStringArray, plainObject, type Json } from "@just-run/contracts/values";
-import { readAll, readCommands, readEntries, type FullManifest } from "./manifest.ts";
+import { lstat } from "node:fs/promises";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { isStringArray, object, plainObject, type Json } from "@just-run/contracts/values";
+import { readDocument } from "@just-run/dsl/document";
+import { readActions, readAll, readCommands, readEntries, type FullManifest } from "./manifest.ts";
 import { actionEntries } from "./resolution.ts";
 import { describeAction } from "./details.ts";
-import { sourceDocumentation } from "./documentation.ts";
+import { sourceDocumentation, verifyCachedCommand } from "./documentation.ts";
 export { documentation, artifactDocumentation, sourceDocumentation } from "./documentation.ts";
 
 export async function describeManifest(manifest: FullManifest) {
@@ -33,19 +35,37 @@ export async function entry(input: unknown): Promise<Json> {
     || Object.keys(input).some(key => !["file", "name", "kind", "path"].includes(key))) {
     throw new Error("entry 需要 file（清单绝对路径）、name 和可选 kind、path");
   }
-  const { file, name, path } = input;
+  const { name, path } = input;
+  if (input.kind === "action" && path !== undefined) throw new Error("path 只适用于命令");
+  const file = resolve(input.file);
+  const raw = await readDocument(file);
   if (input.kind === "action") {
-    if (path !== undefined) throw new Error("path 只适用于命令");
-    const [action] = await actionEntries(file, undefined, name, undefined, "browse");
+    const [action] = await actionEntries(await readActions(file, raw), undefined, name, undefined, "browse");
     if (!action) throw new Error(name + "：找不到公开入口");
-    return JSON.parse(JSON.stringify(describeAction(action)));
+    return JSON.parse(JSON.stringify(await describeAction(action, { file, raw })));
   }
   const kind = path === undefined ? input.kind : "cli";
-  const manifest = await (kind === "cli" ? readCommands(file) : readEntries(file));
+  const manifest = await (kind === "cli" ? readCommands(file, raw) : readEntries(file, raw));
   const { listEntries } = await import("./discovery.ts");
   const { describe: describeEntry } = await import("./describe.ts");
   const matches = await listEntries(manifest, undefined, name, kind, "browse");
   if (!matches.length) throw new Error(name + "：找不到公开入口");
-  const result = matches.map(item => describeEntry(item, { root: "jr", defaultCli: manifest.defaultCli, path }));
+  const context = { root: "jr", defaultCli: manifest.defaultCli, path, manifest: { file, raw } };
+  const result = await Promise.all(matches.map(async item => {
+    if (item.kind !== "cli" || item.tree || !/\.mjs$/i.test(item.entry)) return describeEntry(item, context);
+    const pin = await verifyCachedCommand(item);
+    // 离线副本没有缓存锁，命令树仍在脚本尾标里。普通脚本缺失时仍可查询清单声明。
+    if (!pin) {
+      const info = await lstat(item.entry).catch(error => {
+        if (!object(error) || error.code !== "ENOENT") throw error;
+      });
+      if (!info) return describeEntry(item, context);
+      if (!info.isFile()) throw new Error(item.entry + "：需要普通制品文件");
+    }
+    const { readDescription } = await import("./artifact.ts");
+    const data = await readDescription(item.entry, name, path ?? [], item);
+    const artifact = data && { root: dirname(item.entry), tree: data.tree, resources: data.resources, pin };
+    return describeEntry(item, { ...context, artifact });
+  }));
   return JSON.parse(JSON.stringify(result.length === 1 ? result[0] : result));
 }

@@ -30,11 +30,13 @@ export type Entry = {
   defaultAction?: string;
   defaultCli?: string;
   help?: string;
+  docs?: unknown;
+  documentation?: unknown;
 } & (
   | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean; settings?: SettingsSource;
       capabilities?: { value: unknown; path: string } }
     & (CommandTree | { tree?: never; targets?: never })
-  | { kind: "action"; entry?: never; manifest?: never; settings?: SettingsSource } & Omit<Binding, "plugin">
+  | { kind: "action"; entry?: never; manifest?: string; settings?: SettingsSource } & Omit<Binding, "plugin">
 );
 
 type Command = Extract<Entry, { kind: "cli" }>;
@@ -164,7 +166,8 @@ async function declarations(opened: Commands, { names, fragments }: Query, walk:
       if ("native" in spec) throw new Error(at + "：需要命令入口，不能指定 native");
       const module = text(spec.module, at + ".module");
       const terminal = terminalMode(spec.output, module, at);
-      entries.push({ ...info, exportName: name, entry: resolve(dirname(file), module), terminal: terminal || undefined });
+      entries.push({ ...info, docs: spec.docs, documentation: spec.documentation,
+        exportName: name, entry: resolve(dirname(file), module), terminal: terminal || undefined });
     }
   }
   // 只有完整命令表能判定默认名是否存在。点名和片段挂载都可能裁掉有效的默认入口。

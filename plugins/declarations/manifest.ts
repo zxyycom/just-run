@@ -133,7 +133,7 @@ export function entryReader(kind?: "action" | "cli", target?: string, mode?: "br
 }
 
 export async function readOverview(file: string, raw?: Json) {
-  const source = await readEntries(file, raw, summaryFields, [...examples, "defaultService", "documentation", "resources"]);
+  const source = await readEntries(file, raw, summaryFields, [...examples, "defaultService", "docs", "documentation", "resources"]);
   exampleFields(source.doc, source.file);
   return source;
 }

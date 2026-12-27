@@ -33,8 +33,8 @@ import {
   type BindingChoices, type CompositionEntry, type EntryKind, type TreeEntry,
 } from "./composition.ts";
 import { actionMetadata } from "./declaration.ts";
-import { descriptionBlock } from "./descriptions.ts";
-import { stageResources } from "./resources.ts";
+import { descriptionBlock, documentedEntries } from "./descriptions.ts";
+import { documentMapper, stageResources } from "./resources.ts";
 import { readInvocation } from "./inputs.ts";
 
 export { actionMetadata };
@@ -431,13 +431,18 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
     }
     // 用相同的真实路径核对输入和输出，避免目录别名绕过源码及资源保护。
     const roots = new Set<string>();
-    const owners = new Map<string, FullManifest>();
+    // 纯分组可能只挂载其他项目的命令，没有自己的调用绑定。
+    const docs = documentedEntries(file, exported, commands);
+    for (const manifest of docs.keys()) if (!providers.has(manifest)) providers.set(manifest, await readAll(manifest));
+    const owners = new Map<string, { definition: FullManifest; aliases: string[] }>();
     for (const provider of providers.values()) {
       const root = await realpath(dirname(provider.file));
       protect(root, outputRoot);
       roots.add(root);
       const file = join(root, basename(provider.file));
-      owners.set(file, { ...provider, file });
+      const owner = owners.get(file);
+      if (owner) owner.aliases.push(provider.file);
+      else owners.set(file, { definition: { ...provider, file }, aliases: [provider.file] });
     }
     for (const source of sources) {
       protect(source, dir);
@@ -458,12 +463,15 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
     // 源码检查通过后才运行资源准备动作，每个实际提供方只准备一次。
     let resources: Record<string, { sha256: string }> | undefined;
     let documentation: DeliveryDocumentation = { status: "unavailable" };
-    const rootManifest = join(sourceRoot, basename(file));
-    for (const owner of owners.values()) {
-      if (owner.doc.resources === undefined) continue;
-      const extra = await stageResources(owner, outputRoot, stage, [...topLevel, ...Object.keys(resources ?? {})]);
-      resources = { ...resources, ...extra.report };
-      if (owner.file === rootManifest) documentation = extra.documentation;
+    for (const { definition: owner, aliases } of owners.values()) {
+      const extra = owner.doc.resources === undefined ? undefined
+        : await stageResources(owner, outputRoot, stage, [...topLevel, ...Object.keys(resources ?? {})]);
+      if (extra) resources = { ...resources, ...extra.report };
+      const mapper = documentMapper(owner, extra?.sources);
+      for (const manifest of aliases) {
+        if (manifest === file) documentation = mapper.plugin();
+        for (const { spec, at } of docs.get(manifest) ?? []) mapper.entry(spec, at);
+      }
     }
     // 资源准备完成后写入随包路径，再对最终字节做一次摘要；发布和安装沿用同一份校验。
     const files: Record<string, unknown> = Object.create(null);
@@ -480,7 +488,7 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
     const bindingResults = Object.fromEntries([...Array.from(embedded, alias => [alias, "include"]),
       ...Array.from(omittedBindings, alias => [alias, "omit"])]);
     const packageResults = Object.fromEntries(Array.from(inlinePackages, name => [name, "inline"]));
-    const report = { manifest: digest(doc), settings, documentation, exports: { ...groups, ...exported }, files, resources, embedded: [...embedded],
+    const report = { manifest: digest(doc), settings, docs: doc.docs, documentation, exports: { ...groups, ...exported }, files, resources, embedded: [...embedded],
       deliveryPortable,
       ...(omittedBindings.size ? { omittedBindings: [...omittedBindings] } : {}),
       ...(unusedOptionalBindings.length ? { unusedOptionalBindings } : {}),

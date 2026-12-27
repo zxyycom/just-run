@@ -2,7 +2,7 @@
 title: 插件与入口各自说明用途、示例和能力
 id: 261227-separate-plugin-and-entry-descriptions
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-27T11:23:10Z
 purpose: 让调用方分清插件整体提供什么和某个入口实际承诺什么
 background: 同一插件的动作需要不同输入，把整个插件的描述和样本补给每个动作会误导搜索和调用

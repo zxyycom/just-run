@@ -243,8 +243,10 @@ export async function actionEntries(source: ActionInput, version?: string, targe
   const entries: Extract<Entry, { kind: "action" }>[] = [];
   const names = target === undefined ? Object.keys(actions) : Object.hasOwn(actions, target) ? [target] : [];
   for (const name of names) {
-    const { info, settings } = listing ? await actionSummary(opened, name) : await publicAction(opened, name);
-    entries.push({ name, declaredName: name, provider, defaultAction, ...info, ...settings, kind: "action" });
+    const entry = listing ? await actionSummary(opened, name) : await publicAction(opened, name);
+    const reading = "spec" in entry && object(entry.spec)
+      ? { manifest: opened.definition.file, docs: entry.spec.docs, documentation: entry.spec.documentation } : undefined;
+    entries.push({ name, declaredName: name, provider, defaultAction, ...entry.info, ...entry.settings, ...reading, kind: "action" });
   }
   return entries;
 }

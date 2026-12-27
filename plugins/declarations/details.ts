@@ -1,3 +1,4 @@
+import { entryDocumentation, type ManifestInput } from "./documentation.ts";
 import type { Json } from "@just-run/contracts";
 import type { Entry as LocalEntry } from "./discovery.ts";
 import type { publishedEntries } from "./describe.ts";
@@ -25,13 +26,22 @@ export function identity(item: Entry) {
   };
 }
 
-export function describeAction(item: Extract<LocalEntry, { kind: "action" }> | ReturnType<typeof publishedEntries>[number]) {
+export function reading(item: Entry, manifest?: ManifestInput) {
+  if ("spec" in item) return entryDocumentation(item.spec);
+  return entryDocumentation(item, item.manifest ? {
+    file: item.manifest, kind: item.kind, name: item.declaredName ?? item.name, version: item.version, manifest,
+  } : undefined);
+}
+
+export async function describeAction(
+  item: Extract<LocalEntry, { kind: "action" }> | ReturnType<typeof publishedEntries>[number], manifest?: ManifestInput,
+) {
   const { name, help } = item;
   const { example, examples } = samples(item);
   const contract = "spec" in item ? item.spec : item;
   const { schema, resultSchema, callbacks, slots, opaque, readOnly, uses } = contract;
   return {
     ...identity(item), help, examples, example: typeof example === "string" ? example.replaceAll("{name}", () => name) : example,
-    schema, resultSchema, callbacks, slots, opaque, readOnly, uses,
+    schema, resultSchema, callbacks, slots, opaque, readOnly, uses, ...await reading(item, manifest),
   };
 }

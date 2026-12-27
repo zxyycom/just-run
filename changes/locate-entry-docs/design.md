@@ -32,3 +32,9 @@
 ## Open Questions
 
 无
+
+## Implementation Observations
+
+- Linux x86_64，Node 24.18.0、Bun 1.4.4、pnpm 11.9.0。暂存快照 `bun run check` 和 `node --test` 描述、构建、选源、搜索及挂载等 83 项通过，含旧锁身份、错版及错章拒绝、同名子命令和离线副本。
+- `node tests/distribution/resources.integration.ts` 和 `node tests/distribution/descriptions.integration.ts` 通过。移走源码，包内显式入口及挂载片段都指向改名后的章节；独立制品可移动，按锁恢复后核对正文与摘要。生成的同名文件未冒充源页。
+- `bun run docs --project` 核对 Declarations、Manager、System Monitor 和 Pick Board 的阅读路径，结合清单、资源交付与点查用法对齐决策。验证只用临时目录和本地发行源，未改真实安装或验证其他平台。

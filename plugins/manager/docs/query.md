@@ -96,7 +96,7 @@ global-jr exec --in . --from book -- notes count "  Notes  "
 [临时选版](../../install/docs/releases.md#临时试用)只适用于已锁定的 JR 发行依赖，候选须同源且已下载。本次选择不改锁，不传给子项目，也不改变入口的公开范围。
 
 - `show --from` 和 `exec` 临时选版时，必须显式传 `--in`，版本只写精确值，如 `--in . --version 2.0.0`。放在 `exec` 的根命令名前。
-- 查公开入口时 `show` 不带 `--from`：写 `--version 别名@精确版本`，只有一个直接依赖时可省略 `别名@`。查插件临时版本须同时指定 `--in` 和 `--from`。
+- 不带 `--from` 时，只有查公开入口的 `show` 可临时选版。写 `--version 别名@精确版本`，只有一个直接依赖时可省略 `别名@`。
 
 ### 为什么能列出入口，却查不到详情？
 
@@ -139,7 +139,7 @@ global-jr show notes --artifact "./moved tool/renamed.mjs" --path "title format"
 
 结果的 `path` 应为 `["title","format"]`。只知道根命令时，先省略 `--path`，再按 `commands` 中的名称或别名逐层查。
 
-`--artifact` 可加 `--kind cli`，不能与 `--in`、`--from`、`--version`、`--source` 或 `--kind action` 并用。
+`--artifact` 只查命令，可加 `--kind cli`，不能与 `--in`、`--from`、`--version` 或 `--source` 并用。
 
 - **入口**：用 `provider`、`version` 和 `location.entry` 核对 JR 选中的制品。直接输入同名短命令时，另查[终端实际命中的文件](../../install/docs/commands.md#选择路径配置)。
 - **共享文件**：返回 `location.invokedAs` 时，直接用 Node 启动要为本次调用设置 `JR_INVOKED_AS`，取该字段的值。
@@ -154,9 +154,11 @@ global-jr show notes --artifact "./moved tool/renamed.mjs" --path "title format"
 - `source` 为源码清单路径、发行源名或清单地址。包依赖显示 `pnpm:包名`，实际包版本看 `packageVersion`，可与 JR 清单的 `version` 不同。
 - `entries` 列命令和动作。笔记工具返回 `defaultAction: count`，所以请求中 `$book` 等同于 `$book.count`。
 - `defaultCli` 和 `defaultService` 分别表示默认命令树和服务入口。要确认服务实际启用了什么，查[目标实例的绑定](../../service/docs/operations/management.md#检查目标服务)。
-- 用 `deps <别名>` 查[本版说明](../../declarations/README.md#阅读入口)。`documentation.status` 为 `available` 时打开 `documentation.entry`。列表不读资料，查发行源时状态为 `unknown`。
+- 用 `deps <别名>` 查插件首页。列表不读资料，查发行源时状态为 `unknown`。
 
-**插件**：`show <插件名> --kind plugin` 返回所选清单的 `file`、目录、名称、版本、说明、自己的示例（若有）、`documentation` 和公开入口 `entries`。只有模块的插件仍可查，`entries` 为空。
+**插件**：`show <插件名> --kind plugin` 返回清单路径 `file`、目录、名称、版本、说明、插件自己的示例（若有）和公开入口 `entries`。只有模块的插件也能查到，`entries` 为空。
+
+插件概况、依赖详情和独立命令制品的详情都用 `documentation` 标明[本版首页](../../declarations/README.md#阅读入口)。`status` 为 `available` 时打开 `entry` 指向的文件，有章节时可用 `link` 跳转。
 
 **入口**：普通 `show` 返回[入口摘要](../../declarations/README.md#选择源码入口)数组，含 `kind`、`name`、`provider`、`version`、`description`。查发行源时另有 `source`，版本取发行项目的版本。
 
@@ -165,8 +167,10 @@ global-jr show notes --artifact "./moved tool/renamed.mjs" --path "title format"
 | 想确认什么 | 详情中按声明读取 |
 | --- | --- |
 | 谁提供了入口 | `name` 和 `provider` 是当前公开名和提供方；`declaration` 记录[原声明名、提供方和版本](#区分提供方和使用方) |
+| 从哪一页读起 | `docs.status` 为 `available` 时用 `docs.link` 或 `docs.entry`。没有 `docs` 时，可从[搜索结果查所属插件](search.md#逐项查契约示例和同版说明)，独立命令制品则看 `documentation` |
 | 命令怎样调用 | `invocation` 给出调用方式。结构化命令的路径和下级看 `path`、`aliases`、`commands`，参数看 `mode`、`syntax`、`positional`、`options`、`exclusive` |
 | 命令调用谁 | 有调用目标时，`binding` 给出 `kind`（模块、请求或动作）、`provider` 和 `version`；`binding.action` 只给公开动作名。`location.environment` 是绑定清单路径或 `embedded` |
 | 动作有什么约束 | 看[动作契约](../../actions/docs/contracts.md#动作字段)中的 `schema`、`resultSchema`、`callbacks`、`slots`、`opaque`、`readOnly`、`uses`。未声明的约束保持未知 |
-| 怎样试用 | 看该节点的 [`examples`](../../../docs/composition/manifest.md#编写入口示例)，没有时不借用插件示例。动作示例保留提供方的名字，跨清单调用时要[给回调加别名](../../../docs/composition/exports.md#从另一份清单调用动作) |
+| 哪里有补充说明 | `help` 可来自[类型生成的参数说明](../../actions/docs/contracts.md#从声明生成帮助和校验规则)或旧声明。命令树的用法看 [`--help`](../../cli/README.md#给命令写帮助和示例) |
+| 怎样试用 | 看该节点的 [`examples`](../../../docs/composition/manifest.md#编写入口示例)。动作示例保留提供方的名字，跨清单调用时要[给回调加别名](../../../docs/composition/exports.md#从另一份清单调用动作) |
 | 实际文件在哪里 | 按[交付的命令和来源](#查询交付的命令和来源)核对 `location.entry`、`resourceRoot` 和 `resources` |

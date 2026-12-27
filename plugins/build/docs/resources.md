@@ -1,6 +1,6 @@
 # 随项目交付资源
 
-在 `jr.yaml` 顶层用 `resources` 声明运行和阅读所需的文件。要让用户从[安装目录](../../../docs/composition/tools.md#查阅本机文档)离线阅读，把 `README.md` 放在项目根目录，按相对路径带上文档、示例清单、请求和模块。
+在 `jr.yaml` 顶层用 `resources` 声明运行和阅读所需的文件。要让用户从[安装目录](../../../docs/composition/tools.md#查阅本机文档)离线阅读，带上[阅读入口](#让入口跟随交付路径)和正文引用的文档、示例清单、请求与模块。
 
 - [插件包 `pack`](package.md) 在作者端处理映射和生成动作，将资源补入压缩包。与 pnpm 已收录文件同路径时，内容必须一致。纯 Node 库用清单准备资源时，[显式选择模块入口](package.md#给同一实现增加-jr-动作)。
 - [独立构建 `build`](artifacts.md#构建与发布) 将项目和实际用到的提供方资源写入输出目录，`build.json` 的 `resources` 记录路径和 SHA-256。`publish` 保留目录结构和摘要。
@@ -40,6 +40,31 @@ export function prepare({ version }: { version: string }) {
 - 源文件和目录须在项目内，路径不用 `..`，不经符号链接。将 `build` 输出放在独立目录，避开源码和资源。用 `pack` 时把最终压缩包放在递归收集的资源目录之外。
 - 包内路径用正斜杠分隔。避免大小写冲突、文件与目录同名，以及占用入口文件、`build.json` 或包根的 `jr.yaml`、`jr.lock`。
 
+## 让入口跟随交付路径
+
+[`docs`](../../../docs/composition/manifest.md#指向完整用法) 指定阅读入口，`resources` 指定随版文件。例如，插件首页和动作说明分别指向两个章节：
+
+```yaml
+docs: ./README.md#入门
+resources: ./resources.yaml
+exports:
+  actions:
+    count: {module: ./count.mjs, docs: ./docs/usage.md#统计字数}
+```
+
+在 `resources.yaml` 中保留首页路径，将动作说明改名为 `guide.md`：
+
+```yaml
+README.md: ./README.md
+guide.md: ./docs/usage.md
+```
+
+从交付版本[点查动作](../../manager/docs/query.md#读取查询结果)，`docs.link` 应指向交付目录的 `guide.md#统计字数`。改名后还要核对正文中的相对链接。
+
+映射按声明方的源文件确定。一个源文件交付多次时取首个目标。用准备动作交付链接指向的文件时，返回源路径；生成的同名文本不能证明来源。
+
+若已声明 `resources`，但漏掉了 `docs` 指定的源文件，即使 pnpm 收录了同名文件，[阅读状态](../../declarations/README.md#阅读入口)也是 `unavailable`。
+
 ## 模块与资源定位
 
 `pack` 和默认 mini 构建需要能静态确定随包交付的模块。优先写静态 `import`；`import()` 和 `require()` 用字面量路径。
@@ -58,5 +83,5 @@ export function prepare({ version }: { version: string }) {
 
 帮助、选项默认值和示例都对外公开，只写可公开的内容。核对打包或构建结果中的实际清单，再按[查询结果](../../manager/docs/query.md#读取查询结果)中的 `resourceRoot` 和 `resources` 从交付目录读文件。
 
-- **文档**：要能查到[阅读入口](../../declarations/README.md#阅读入口)，把项目根的 `README.md` 本身列为资源来源。上面两例改用其他来源或生成同名内容，不能据此认定它是原入口。
+- **文档**：移开作者目录后核对目标文件、章节和本版内容。未声明 `resources` 的普通源码包按包内实际文件定位。
 - **独立命令**：把所需资源与 `.mjs` 按原布局复制到空目录，断网用 Node 试跑。缺少依赖时先修复构建，不要求用户安装作者环境。

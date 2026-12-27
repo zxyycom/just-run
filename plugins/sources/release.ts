@@ -12,7 +12,7 @@ import { parseRequest } from "@just-run/dsl/document";
 type ModuleEntry = string | { module: string; [key: string]: unknown };
 type Artifact = { url: string; sha256: string };
 export type Pins = Record<string, Pin>;
-export type DeliveryDocumentation = { status: "mapped"; entry: string } | { status: "unavailable" | "unknown" };
+export type DeliveryDocumentation = { status: "mapped"; entry: string; fragment?: string } | { status: "unavailable" | "unknown" };
 
 export interface Pin {
   source: string;
@@ -115,8 +115,28 @@ export function checkArtifactPaths(paths: string[], scope: "release" | "attachme
   }
 }
 
+function docsFragment(value: unknown, at: string) {
+  const fragment = text(value, at);
+  if (/[\x00-\x1f\x7f]/.test(fragment)) throw new Error(at + "：文档章节无效");
+  return fragment;
+}
+
+// 文件名是清单目录内的相对路径，不按 URL 解码；章节只用于构造阅读链接。
+export function splitDocs(value: unknown, at: string): { path: string; fragment?: string } {
+  const link = text(value, at);
+  const hash = link.indexOf("#");
+  const path = (hash < 0 ? link : link.slice(0, hash)).replace(/^\.\//, "");
+  if (/[\\:?"<>*|\x00-\x1f\x7f]|%2e|%2f|%5c/i.test(path)
+    || path.split("/").some(part => !part || part.trim() !== part || part.endsWith(".") || isDeviceName(part))) {
+    throw new Error(at + "：文档需要项目内相对文件路径");
+  }
+  return hash < 0 ? { path } : { path, fragment: docsFragment(link.slice(hash + 1), at) };
+}
+
 // 元数据只指向发行清单明确列出的制品；旧锁省略时不合成字段。
-export function readDeliveryDocumentation(value: unknown, artifacts: string[], at: string): DeliveryDocumentation {
+export function readDeliveryDocumentation(
+  value: unknown, artifacts: string[] | ReadonlySet<string>, at: string, scope: "plugin" | "entry" = "plugin",
+): DeliveryDocumentation {
   if (!object(value) || (value.status !== "mapped" && value.status !== "unavailable" && value.status !== "unknown")) {
     throw new Error(at + "：文档描述状态无效");
   }
@@ -124,12 +144,31 @@ export function readDeliveryDocumentation(value: unknown, artifacts: string[], a
     if (Object.keys(value).some(key => key !== "status")) throw new Error(at + "：文档描述字段无效");
     return { status: value.status };
   }
-  if (typeof value.entry !== "string" || Object.keys(value).some(key => key !== "status" && key !== "entry")) {
+  if (typeof value.entry !== "string" || Object.keys(value).some(key => key !== "status" && key !== "entry" && key !== "fragment")) {
     throw new Error(at + "：文档入口无效");
   }
   checkArtifactPaths([value.entry]);
-  if (!artifacts.includes(value.entry)) throw new Error(at + "：文档入口不在资源清单中：" + value.entry);
-  return { status: "mapped", entry: value.entry };
+  if (!(Array.isArray(artifacts) ? artifacts.includes(value.entry) : artifacts.has(value.entry))) {
+    throw new Error(at + "：文档入口不在资源清单中：" + value.entry);
+  }
+  const result: DeliveryDocumentation = { status: "mapped", entry: value.entry };
+  if (value.fragment !== undefined) {
+    if (scope === "entry") throw new Error(at + "：入口章节请写在 docs 中");
+    result.fragment = docsFragment(value.fragment, at);
+  }
+  return result;
+}
+
+// 插件包的 defs 保留原文。只在片段被挂载为命令时，才按它声明的源文件查询交付证据。
+export function readPackageDocumentation(
+  value: unknown, resources: string[] | ReadonlySet<string>, at: string, sourcePath?: string,
+): DeliveryDocumentation {
+  const { sources, ...plugin } = fields(value, at);
+  if (sourcePath === undefined) return readDeliveryDocumentation(plugin, resources, at);
+  if (sources === undefined) return { status: "unknown" };
+  const paths = fields(sources, at + ".sources");
+  if (!Object.hasOwn(paths, sourcePath)) return { status: "unavailable" };
+  return readDeliveryDocumentation({ status: "mapped", entry: paths[sourcePath] }, resources, at + ".sources." + sourcePath);
 }
 
 // 发行时核对所有契约引用；浏览时只在点查动作后核对这一项。
@@ -158,16 +197,19 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
   if (!exactVersion(version)) throw new Error("需要精确版本：" + version);
   const artifacts: Record<string, Artifact> = Object.create(null);
   const entries = fields(files, "artifacts." + chosen);
-  if (!Object.keys(entries).length) throw new Error("artifacts." + chosen + " 缺少制品");
-  checkArtifactPaths(Object.keys(entries));
-  for (const [path, spec] of Object.entries(entries)) {
-    const entry = fields(spec, path);
+  const paths = Object.keys(entries);
+  if (!paths.length) throw new Error("artifacts." + chosen + " 缺少制品");
+  checkArtifactPaths(paths);
+  for (const path of paths) {
+    const entry = fields(entries[path], path);
     const url = text(entry.url, path + ".url");
     const sha256 = text(entry.sha256, path + ".sha256").toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error(path + " SHA-256 摘要无效");
     artifacts[path] = { url, sha256 };
   }
   const exported = fields(doc.exports, "exports");
+  const resources = new Set(paths);
+  const mappings: { value: unknown; at: string }[] = [];
   function checkEntry(key: string, spec: unknown, kind: "actions" | "cli"): asserts spec is ModuleEntry {
     const at = "exports." + kind + "." + key;
     checkName(key, at);
@@ -179,12 +221,17 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     // 浏览动作只核对入口路径，保留锁内原值用于核对缓存身份，不展开或复制契约。
     if (mode !== "browse" || kind === "cli") entryInfo(spec, at);
     text(spec.module, at + ".module");
+    if (spec.docs !== undefined) {
+      splitDocs(spec.docs, at + ".docs");
+      if (spec.documentation !== undefined) mappings.push({ value: spec.documentation, at: at + ".documentation" });
+    }
   }
   const cli: Record<string, ModuleEntry> = Object.create(null);
   for (const [key, spec] of Object.entries(fields(exported.cli ?? {}, "exports.cli"))) {
     checkEntry(key, spec, "cli");
     const path = (typeof spec === "string" ? spec : spec.module).replace(/^\.\//, "");
     if (!path.endsWith(".mjs") || !Object.hasOwn(artifacts, path)) throw new Error("命令制品缺失：" + path);
+    resources.delete(path);
     cli[commandName(key)] = typeof spec === "string" ? path : { ...spec, module: path };
   }
   const actions: Record<string, ModuleEntry> = Object.create(null);
@@ -193,10 +240,13 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     const ref = typeof spec === "string" ? spec : spec.module;
     const { path } = moduleParts(ref.replace(/^\.\//, ""), "exports.actions." + key);
     if (!path.endsWith(".mjs") || !Object.hasOwn(artifacts, path)) throw new Error("动作制品无效：" + ref);
+    resources.delete(path);
     actions[key] = spec;
     if (mode !== "browse") contractFiles(key, spec, artifacts);
   }
   const exports: Pin["exports"] = { actions, cli };
+  // 发行清单把资源和入口合在 artifacts 内；声明的模块不能冒充阅读资源。
+  for (const { value, at } of mappings) readDeliveryDocumentation(value, resources, at, "entry");
   for (const kind of ["services", "triggers"] as const) {
     if (exported[kind] === undefined) continue;
     const at = "exports." + kind;
@@ -219,7 +269,7 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     defaultAction, exports, platform: chosen, artifacts, plugins,
   };
   if (doc.documentation !== undefined) {
-    pin.documentation = readDeliveryDocumentation(doc.documentation, Object.keys(artifacts), source + " documentation");
+    pin.documentation = readDeliveryDocumentation(doc.documentation, resources, source + " documentation");
   }
   if (doc.settings !== undefined) {
     const settings = asJson(doc.settings, "settings");
@@ -247,6 +297,13 @@ function keepManifestFields(pin: Pin, doc: Record<string, Json>, refs?: Record<s
     }
   }
   const { exports, plugins, ...extra } = doc;
+  if (extra.docs !== undefined) {
+    const { fragment } = splitDocs(extra.docs, pin.source + " docs");
+    // 旧锁保留了作者 docs，但只映射 README 文件。不能补写章节，否则会改变缓存身份。
+    if (pin.documentation?.status === "mapped" && pin.documentation.fragment !== undefined && fragment !== pin.documentation.fragment) {
+      throw new Error(pin.source + "：文档章节与 docs 不符");
+    }
+  }
   mapped(extra, "manifestFields", [
     "name", "version", "runtime", "limits", "description", "example", "examples", "defaultAction", "defaultService",
     "settings", "documentation", "artifacts", "versions", "resources", "commands", "buildRuntime", "buildWorkers",

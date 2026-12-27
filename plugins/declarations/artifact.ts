@@ -4,7 +4,7 @@ import { commandOrigin, type Declaration } from "@just-run/cli/tree";
 import type { SettingsSource } from "./settings.ts";
 import { asJson } from "@just-run/contracts/json";
 import { exampleFields } from "@just-run/sources/metadata";
-import { checkArtifactPaths } from "@just-run/sources/release";
+import { checkArtifactPaths, splitDocs } from "@just-run/sources/release";
 import type { FullManifest } from "./manifest.ts";
 import { text, isStringArray, object } from "@just-run/contracts/values";
 import { maxDocumentBytes } from "@just-run/dsl/document";
@@ -110,7 +110,9 @@ function bindingSource(value: unknown, at: string): BindingSource | undefined {
 }
 
 // 定长尾标定位根记录。子记录偏移相对描述区起点；不 import 制品，不信任旁边的旧 build.json。
-export async function readDescription(file: string, name: string, path: string[]) {
+export async function readDescription(
+  file: string, name: string, path: string[], selected?: { provider: string; version: string },
+) {
   await using handle = await open(file, "r");
   const stat = await handle.stat();
   if (!stat.isFile()) throw new Error(file + "：需要普通制品文件");
@@ -162,6 +164,12 @@ export async function readDescription(file: string, name: string, path: string[]
   const { entries, resources } = root;
   if (!object(entries) || !isStringArray(resources)) throw new Error(invalid);
   checkArtifactPaths(resources);
+  if (root.docs !== undefined) {
+    const { fragment } = splitDocs(root.docs, file + " docs");
+    if (object(root.documentation) && root.documentation.fragment !== undefined && root.documentation.fragment !== fragment) {
+      throw new Error(file + "：制品文档章节与 docs 不符");
+    }
+  }
   if (!Object.hasOwn(entries, name)) throw new Error(file + "：找不到启动入口 " + name + "，可选：" + Object.keys(entries).join("、"));
   const entry = entries[name];
   const declaration = origin(entry, invalid);
@@ -175,6 +183,10 @@ export async function readDescription(file: string, name: string, path: string[]
   }
   const provider = providerName(root, invalid);
   const version = text(root.version, invalid);
+  if (selected && (selected.provider !== provider || selected.version !== version)) {
+    throw new Error(file + "：制品 " + provider + "@" + version + " 与所选 "
+      + selected.provider + "@" + selected.version + " 不一致，请重新安装");
+  }
   let binding: BindingSource | undefined;
 
   // 只恢复所选路径，兄弟节点只含摘要。真实参数合并、别名、示例及展示仍交给 describeCommand。

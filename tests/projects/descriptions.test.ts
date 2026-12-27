@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
+import { symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { artifactDocumentation, describe } from "../../plugins/declarations/inspect.ts";
-import { queryDependencies } from "../../plugins/manager/discovery.ts";
+import { object } from "../../plugins/contracts/values.ts";
+import { artifactDocumentation, describe, documentation, entry } from "../../plugins/declarations/inspect.ts";
+import { references } from "../../plugins/declarations/references.ts";
+import { queryDependencies, queryEntries } from "../../plugins/manager/discovery.ts";
+import { search } from "../../plugins/manager/index.ts";
 import { locked, releaseMetadata } from "../../plugins/sources/release.ts";
 import { directory } from "../../plugins/sources/cache.ts";
 import { listEntries } from "../../plugins/declarations/discovery.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
+import { runStructuredCommand } from "../../plugins/local/command.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 import { commandOrigin } from "../../plugins/cli/tree.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
@@ -31,6 +36,15 @@ test("旧制品独立恢复转导方、声明方和动作提供方，混合身�
   assert.partialDeepStrictEqual(origin, { provider: "book", version: "2.0.0", name: "read" });
   assert.deepEqual(data.binding, { kind: "action", action: "read", provider: "text", version: "3.0.0" });
   assert(!Object.hasOwn(data, "project") && origin && !Object.hasOwn(origin, "project"));
+  const page = await put("guide.md", "old plugin");
+  const header = { ...legacy, resources: ["guide.md"], documentation: { status: "mapped", entry: "guide.md" },
+    syntax: "", action: { call: "_" } };
+  const artifact = await fixture("old.mjs", header);
+  const old = await queryEntries({ artifact, name: "peek" });
+  assert.partialDeepStrictEqual(old, { documentation: { status: "available", entry: page } });
+  assert(object(old) && !("docs" in old));
+  await fixture("old.mjs", { ...header, action: { call: "_", docs: "./guide.md#旧版" } });
+  assert.partialDeepStrictEqual(await queryEntries({ artifact, name: "peek" }), { docs: { status: "unknown" } });
   for (const mixed of [
     { ...legacy, provider: "editor" },
     { ...legacy, entries: { peek: { ...legacy.entries.peek, provider: "book" } } },
@@ -69,6 +83,92 @@ test("声明动作与不同挂载的管理查询共享选中项目描述，不�
   ]);
   const detail = await runAction("entry", { file: target, name: "read", kind: "action" }, registry);
   assert.partialDeepStrictEqual(detail, { name: "read", provider: "library", readOnly: true });
+  assert(object(detail) && !("docs" in detail));
+});
+
+test("点查按声明清单定位插件、动作、脚本和挂载节点，不沿调用目标或父组找文档", async t => {
+  const { put } = await projectWorkspace(t);
+  const page = await put("book/start.md", "book");
+  const guide = await put("book/docs/guide.md", "guide");
+  await put("docs/guide.md", "consumer");
+  await put("book/run.mjs", 'throw new Error("业务模块被加载");');
+  await put("book/generate.mjs", 'throw new Error("执行了生成器");');
+  const file = await put("book/jr.yaml", {
+    name: "book", docs: "./start.md#入门", resources: { call: "./generate.mjs" },
+    exports: {
+      actions: { read: { module: "./run.mjs", docs: "./docs/guide.md#动作#参数" } },
+      cli: {
+        script: { module: "./run.mjs", docs: "./docs/guide.md" },
+        group: { docs: "./docs/guide.md#分组", commands: {
+          "open <file>": { call: "$read", alias: "o", docs: "./docs/guide.md#打开" },
+          other: "$read", lost: { call: "$read", docs: "missing.md" },
+        } },
+      },
+    },
+  });
+  const consumer = await put("jr.yaml", { plugins: { lib: "./book/jr.yaml" },
+    exports: { cli: { app: { commands: { nested: "lib#cli/group" } } } } });
+  const home = { status: "available", entry: page, link: page + "#入门" };
+  assert.deepEqual(await documentation({ files: [file] }), [home]);
+  assert.partialDeepStrictEqual(await queryDependencies({ alias: "lib" }, consumer), { documentation: home });
+  assert.partialDeepStrictEqual(await queryEntries({ name: "book", from: "lib", kind: "plugin" }, consumer), { documentation: home });
+  const docs = (section: string) => ({ status: "available", entry: guide, link: guide + "#" + section });
+  const action = { name: "read", kind: "action" };
+  assert.partialDeepStrictEqual(await entry({ file, ...action }), { docs: docs("动作#参数") });
+  assert.partialDeepStrictEqual(await queryEntries({ ...action, from: "lib" }, consumer), { docs: docs("动作#参数") });
+  const script = await entry({ file, name: "script" });
+  assert(object(script));
+  assert.deepEqual(script.docs, { status: "available", entry: guide });
+  const show = (path: string) => queryEntries({ name: "app", path }, consumer);
+  assert.partialDeepStrictEqual(await show("nested"), { docs: docs("分组") });
+  assert.partialDeepStrictEqual(await show("nested o"), { docs: docs("打开") });
+  assert.partialDeepStrictEqual(await entry({ file: consumer, name: "app", path: ["nested", "o"] }), { docs: docs("打开") });
+  const other = await show("nested other");
+  assert(object(other) && !("docs" in other));
+  assert.partialDeepStrictEqual(await show("nested lost"), { docs: { status: "unavailable" } });
+});
+
+test("简写组与显式组都能分派 docs 子命令，只有显式组的 docs 是阅读入口", async t => {
+  const { put } = await projectWorkspace(t);
+  const guide = await put("guide.md", "guide");
+  const run = await put("run.mjs", 'export const inline = () => "inline", explicit = () => "explicit";');
+  const file = await put("jr.yaml", { exports: { cli: {
+    inline: { docs: "./run.mjs#inline" }, explicit: { docs: "./guide.md", commands: { docs: "./run.mjs#explicit" } },
+  } } });
+  assert.deepEqual(new Set((await references({ file })).map(({ field, path, kind }) => [field, path, kind])), new Set([
+    ["/exports/cli/inline/docs", run, "module"], ["/exports/cli/explicit/commands/docs", run, "module"],
+  ]));
+  const commands = await listEntries(file);
+  assert.deepEqual(commands.map(command => command.name).sort(), ["explicit", "inline"]);
+  for (const command of commands) {
+    assert(command.kind === "cli" && command.tree);
+    const result = await runStructuredCommand(command, ["docs"], {});
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(result.stdout, command.name);
+  }
+  const inline = await queryEntries({ name: "inline" }, file);
+  assert(object(inline) && !("docs" in inline));
+  assert.partialDeepStrictEqual(await queryEntries({ name: "explicit" }, file), { docs: { status: "available", entry: guide } });
+});
+
+test("仅点查才定位文档，非法相对路径、符号链接逃逸和伪造的包映射报错", async t => {
+  const { put, file } = await projectWorkspace(t);
+  for (const docs of [null, "../page.md"]) {
+    const target = await put("lib/jr.yaml", { docs });
+    await assert.rejects(documentation({ files: [target] }), /docs/);
+  }
+  await put("outside/page.md", "outside");
+  await symlink(file("outside"), file("lib/escape"), "junction");
+  const target = await put("lib/jr.yaml", { resources: ["page.md"], exports: {
+    actions: { bad: { module: "./run.mjs", docs: "./escape/page.md" } },
+    cli: { invalid: { call: "./run.mjs", docs: "./page.md", documentation: { status: "mapped", entry: "other.md" } } },
+  } });
+  const list = await queryEntries({}, target);
+  assert(Array.isArray(list) && list.length === 2);
+  const candidates = await search({ in: file("lib") });
+  assert.deepEqual(candidates.map(row => row.name).sort(), ["bad", "invalid", "lib"]);
+  await assert.rejects(entry({ file: target, name: "bad", kind: "action" }), /文档链接超出目录/);
+  await assert.rejects(queryEntries({ name: "invalid", kind: "cli" }, target), /不在资源清单/);
 });
 
 test("制品按资源清单定位入口，区分未知、缺件和无效映射", async t => {

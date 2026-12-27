@@ -77,6 +77,10 @@ global-jr exec --in ../app --from notebook -- notes title format "Quick start" -
 
 两份发行清单都移除顶层 `commands`、`buildRuntime`、`buildWorkers`、`deployment` 和 `defaultCli`。命令树和启动选项已编入独立模块。需要重新挂载树时，改用[插件包](package.md)。
 
+[阅读入口](resources.md#让入口跟随交付路径)保留原 `docs`。映射成功时，同层 `documentation.entry` 记录交付文件的相对路径。插件首页的章节另存为 `documentation.fragment`，动作和命令的章节取自各自的 `docs`。
+
+[点查独立命令](../../manager/docs/query.md#查询交付的命令和来源)时，从内嵌描述读取插件首页与各层命令的映射，无需 `build.json`。
+
 `plugins` 只保留仍需安装的发行依赖。已内联的绑定、开发绑定和未交付的本地可选包绑定不再列出。只选部分入口时，即使入口没用到某个未内联的必选项目依赖，也要为它提供发行清单。
 
 相对地址按各自清单所在目录换算。对象绑定去掉 `dev`，更新 `module`，其余数据保留。

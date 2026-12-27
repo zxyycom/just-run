@@ -110,7 +110,7 @@
       "261227-keep-media-adapters-local": "sha256:2fc8aa86046141f6d42a485d3436bc6c631e327ebcec5125d367fcf61551c0c1",
       "261227-match-capabilities-apart-from-discovery": "sha256:aa1644d960eeeac3e918e036992b3b16b1d8b475e300bc728f7a700bc92b794e",
       "261227-search-local-plugins-and-entries": "sha256:ae73bc7b4f2310b72450570db3c01e11dea60addcb7d0b92e3ee163189c7e923",
-      "261227-separate-plugin-and-entry-descriptions": "sha256:2c2adbd7afb07820959b0bdfb95dff44573e71039d8390c669404cb3adddb366"
+      "261227-separate-plugin-and-entry-descriptions": "sha256:96345aed7ec16c28a61e633c77c5bd34c31a7d216a199418b8dbf785b894bfd5"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1935,7 +1935,7 @@
       "sourcePath": "261227-separate-plugin-and-entry-descriptions.md",
       "title": "插件与入口各自说明用途、示例和能力",
       "status": "active",
-      "alignment": "unaligned",
+      "alignment": "aligned",
       "createdAt": "2026-12-27T11:23:10Z",
       "purpose": "让调用方分清插件整体提供什么和某个入口实际承诺什么",
       "background": "同一插件的动作需要不同输入，把整个插件的描述和样本补给每个动作会误导搜索和调用",

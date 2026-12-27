@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { copyFile, cp, mkdir, readFile, symlink } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "node:path";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { callAction } from "../../plugins/actions/index.ts";
 import { actionFields, findAction, parseAction, readActions } from "../../plugins/actions/read.ts";
+import { sourceConsumer } from "./fixtures/source-consumer.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -15,77 +14,19 @@ const observedModule = [
   'export default () => 1;',
 ].join("\n");
 
-async function link(directory: string, name: string, target: string) {
-  const path = join(directory, "node_modules", name);
-  await mkdir(dirname(path), { recursive: true });
-  await symlink(target, path, "junction");
-}
-
-// 不带开发树里的 node_modules。JR 源码只按声明连接副本，ajv、yaml 及其生产依赖从本机复制。
-async function copyPackage(source: string, destination: string) {
-  await cp(source, destination, { recursive: true, filter: path => basename(path) !== "node_modules" });
-  const file = join(source, "package.json");
-  const { dependencies } = JSON.parse(await readFile(file, "utf8"));
-  for (const [name, spec] of Object.entries(dependencies ?? {})) {
-    if (name.startsWith("@just-run/")) {
-      assert.ok(["@just-run/contracts", "@just-run/dsl", "@just-run/schema"].includes(name), "非必要运行依赖：" + name);
-      assert.equal(spec, "link:../" + basename(name));
-      await link(destination, name, resolve(destination, "..", basename(name)));
-    } else {
-      const dependency = createRequire(file).resolve(name + "/package.json");
-      await copyPackage(dirname(dependency), join(destination, "node_modules", name));
-    }
-  }
-}
-
 test("仓库外按包查笔记动作；补上执行器和原函数即可调用，不需要 CLI、Project、Runtime 或内核", async t => {
-  const { file, put, home } = await projectWorkspace(t);
-  const add = (name: string) => copyPackage(join(root, "plugins", name), file(name));
+  const { file, add, expose, run } = await sourceConsumer(t);
   for (const name of ["contracts", "schema", "dsl", "actions"]) await add(name);
-  await put("reader/package.json", { private: true, type: "module" });
-  await link(file("reader"), "@just-run/actions", file("actions"));
+  await expose("actions");
   const notebook = join(root, "examples/command-tree");
   await mkdir(file("notes"));
   await copyFile(join(notebook, "jr.yaml"), file("notes/jr.yaml"));
-  const run = (script: string) => execFileSync(process.execPath, ["--no-global-search-paths", "--input-type=module", "-e",
-    'import assert from "node:assert/strict"; const file = "../notes/jr.yaml";\n' + script], {
-    cwd: file("reader"), env: { HOME: file("user"), USERPROFILE: file("user"), JR_HOME: home, SystemRoot: process.env.SystemRoot },
-    timeout: 15_000, windowsHide: true, stdio: "pipe",
-  });
-  run(`
-    import { readActions, findAction } from "@just-run/actions/read";
-    import { bindModule } from "@just-run/actions/bind";
-    const declarations = await readActions(file);
-    assert.deepEqual(Object.keys(declarations.actions).sort(), ["bracket", "count", "transform", "upper"]);
-    const count = findAction(declarations, "count");
-    assert.equal(count.module, "./text.mjs#count");
-    assert.equal(count.version, "1.0.0");
-    assert.equal(count.schema.properties.text.minLength, 1);
-    assert.deepEqual(count.spec.examples[1], { text: "  Notes  " });
-    assert.equal(findAction(declarations, "missing"), undefined);
-    const api = { default() {}, count() {}, key() {}, resume() {}, cancel() {} };
-    const bind = member => bindModule(api, { path: "./example.mjs", member }, "test", { version: "local" });
-    const { plugin } = bind();
-    for (const name of ["default", "key", "resume", "cancel"]) assert.equal(plugin[name], api[name]);
-    assert.deepEqual(bind("count").plugin, { default: api.count });
-    await assert.rejects(async () => (await import("@just-run/actions")).callAction(file, "count", { text: "ok" }),
-      /@just-run\\/execution/);
-  `);
+  await run("actions-read.mjs");
+
   await add("execution");
-  await link(file("actions"), "@just-run/execution", file("execution"));
+  await expose("execution", "actions");
   await copyFile(join(notebook, "text.mjs"), file("notes/text.mjs"));
-  run(`
-    import { callAction } from "@just-run/actions";
-    const text = "  Notes  ";
-    assert.equal(await callAction(file, "count", { text }), 5);
-    assert.equal((await import("../notes/text.mjs")).count({ text: "" }), 0);
-    await assert.rejects(callAction(file, "count", { text: "" }), /#\\/text.*schema/);
-    const transform = via => callAction(file, "transform", { text, via });
-    assert.equal(await transform({ $upper: {} }), "NOTES");
-    assert.equal(await transform({ $bracket: {} }), "(Notes)");
-    await assert.rejects(transform({ $upper: "no" }), /via.*空对象/);
-    await assert.rejects(transform({ $missing: {} }), /missing.*未绑定/);
-  `);
+  await run("actions-run.mjs");
 });
 
 test("动作只展开自己的字段；按名读外置契约，按声明片段定位模块", async t => {

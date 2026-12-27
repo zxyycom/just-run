@@ -327,6 +327,7 @@ test("作者命令和公开组合共用开发绑定，按需解析可选回调",
 });
 
 test("缺席回调仍核对已知输入，按动作去重警告，检查回调权限也报告缺包", async () => {
+  let checked = false;
   const missing = {
     version: "unavailable", unavailable: { alias: "extra", package: "@fixture/extra" },
     plugin: { default() { throw new Error("不应执行"); } },
@@ -336,6 +337,7 @@ test("缺席回调仍核对已知输入，按动作去重警告，检查回调�
       type: "object", required: ["known"], properties: { known: { type: "string" } },
     }, plugin: { default(input, ctx) {
       if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("输入错误");
+      checked = true;
       ctx.checkPermission(input.callback);
       return "wrong";
     } } }],
@@ -344,9 +346,12 @@ test("缺席回调仍核对已知输入，按动作去重警告，检查回调�
   ]);
   const input = { callback: { "$extra.refresh": {} }, known: "ok" };
   const request = expandRequest({ run: { "$core": input } }, registry);
-  const [task] = request.tasks;
-  const other = { ...task, id: "save", input: { ...input, callback: { "$extra.save": {} } } };
-  const warnings = preflightWithWarnings([task, other, { ...task, id: "again" }], registry);
+  const { tasks } = expandRequest({ tasks: [
+    { id: "first", run: { $core: input } },
+    { id: "save", run: { $core: { callback: { "$extra.save": {} }, known: "ok" } } },
+    { id: "again", run: { $core: input } },
+  ] }, registry);
+  const warnings = preflightWithWarnings(tasks, registry);
   assert.deepEqual(warnings?.toSorted((a, b) => a.action.localeCompare(b.action)), [
     { action: "extra.refresh", alias: "extra", package: "@fixture/extra" },
     { action: "extra.save", alias: "extra", package: "@fixture/extra" },
@@ -354,6 +359,7 @@ test("缺席回调仍核对已知输入，按动作去重警告，检查回调�
   assert.throws(() => preflight([{ id: "direct", action: "extra.refresh", input: {}, sources: {} }], registry),
     OptionalPackageMissing);
   await assert.rejects(executeBatch({ registry, request }), missingRefresh);
+  assert(checked, "不能把执行前的缺包错误当作回调权限检查失败");
   const bad = expandRequest({ run: { "$core": { ...input, known: 1 } } }, registry);
   await assert.rejects(executeBatch({ registry, request: bad }, true), /known.*schema|schema.*known/);
 });

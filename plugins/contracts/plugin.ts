@@ -6,7 +6,8 @@ export function checkPlugin(value: unknown, location: string): asserts value is 
     throw new Error(location + "：插件必须默认导出函数");
   }
   for (const name of ["key", "resume", "cancel"]) {
-    if (value[name] !== undefined && typeof value[name] !== "function") {
+    const hook = value[name];
+    if (hook !== undefined && typeof hook !== "function") {
       throw new Error(location + "：插件的 " + name + " 必须是函数");
     }
   }

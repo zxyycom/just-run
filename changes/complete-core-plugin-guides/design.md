@@ -34,3 +34,15 @@
 ## Open Questions
 
 无。
+
+## 验收记录
+
+Linux x86_64，Node 24.18.0、26.8.2，Bun 1.4.4。核对主线源码和本地临时构建，未安装到实际环境。
+
+- `bun run docs` 发现 28 个核心项目，缺项为零。两种清单并存的有 26 个。用 `describe`、`global-jr inspect --in .` 和 `show --in .` 逐项核对，
+  15 个无 JR 入口；54 个动作、27 个命令、128 个 Node 导出映射与原版一致。全仓 `node tests/projects/capabilities.integration.ts` 通过，56 个项目、141 个公开入口。
+- `node --test tests/projects/documentation.test.ts` 6 项通过。临时项目覆盖缺清单、无名称、空描述、缺 README 和合法空导出；扩展不受此规则约束。
+- Schema 和 Remote 源码目录的 `jr` 分别从根和 Service 切到本项目，全局自检不变。Node 示例能拒绝错误类型和非法提交号，随版 Time 的首个时刻为 6000，停检返回 null。
+  `bun run pack:runtime` 改前改后解包内容一致。两库仍无精确版本，直接制包均被拒绝。未实际安装本地别名。
+- `bun run gate --scope projects` 8 项通过，4 项未选。细化审阅提示后复跑文档测试、`bun run docs` 和 `bun run check` 通过。
+  `261227-describe-every-core-plugin` 已对齐，`bun run decision check` 通过。

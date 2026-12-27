@@ -1,6 +1,6 @@
 import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { inspectPage, review } from "../../plugins/extensions/document-review/review.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -57,7 +57,7 @@ test("合成文件区分项目入口和全仓入口，不把互链孤页当入�
   assert.deepEqual(review({ files: [...files, next], entries: [entry], limits }).unreachable, [a, b]);
 });
 
-test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 Node 从 README 起读", async t => {
+async function documentationWorkspace(t: TestContext) {
   const { join } = await import("node:path");
   const { runRequest } = await import("../../plugins/local/requests.ts");
   const { file, put } = await projectWorkspace(t);
@@ -68,7 +68,38 @@ test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 N
     assert(typeof report === "string");
     return report;
   }
+  return { file, put, docs };
+}
 
+test("核心插件按目录核对清单、摘要和 README，不要求公开动作或命令", async t => {
+  const { file, put, docs } = await documentationWorkspace(t);
+  const info = { name: "channel", description: "传递消息" };
+  await put("plugins/service/jr.yaml", { description: "接收请求" });
+  await put("plugins/service/README.md", "# 服务");
+  await put("plugins/service/remote/package.json", info);
+  await put("plugins/service/remote/README.md", "# 通道");
+  await put("plugins/client/jr.yaml", { name: "", description: "  " });
+  await put("plugins/extensions/lib/package.json", info);
+  await put("plugins/extensions/lib/README.md", "# 库");
+  await put("plugins/service/fixtures/package.json", {});
+  await put("plugins/service/benchmarks/jr.yaml", {});
+
+  const report = await docs();
+  assert.match(report, /核心插件说明：共 3 个，待补 3 个。/);
+  assert.match(report, /plugins\/service：.*name/);
+  assert.match(report, /plugins\/service\/remote：.*jr\.yaml/);
+  assert.match(report, /plugins\/client：.*name.*description.*README\.md/);
+
+  await put("plugins/service/jr.yaml", { name: "service", description: "接收请求" });
+  await put("plugins/service/remote/jr.yaml", { ...info, exports: {} });
+  await put("plugins/client/jr.yaml", { name: "client", description: "发出请求" });
+  await put("plugins/client/README.md", "# 客户端");
+  assert.match(await docs(), /核心插件说明：共 3 个，待补 0 个。/);
+  assert.match(await docs("--project", file("plugins/service/remote")), /核心插件说明：共 1 个，待补 0 个。/);
+});
+
+test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 Node 从 README 起读", async t => {
+  const { file, put, docs } = await documentationWorkspace(t);
   await put("plugins/extensions/bare/jr.yaml", {});
   await put("plugins/lib/package.json", { name: "lib" });
   await put("plugins/legacy/jr.yaml", { resources: [], documentation: { status: "unknown" } });
@@ -84,7 +115,9 @@ test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 N
   assert.deepEqual(issues(empty), [missing, unknown, "项目未提供可读文档入口：plugins/lib/package.json"].sort());
 
   await put("plugins/dual/package.json", { name: "dual" });
-  await put("plugins/dual/jr.yaml", { resources: ["start.md"], documentation: { status: "mapped", entry: "start.md" } });
+  await put("plugins/dual/jr.yaml", {
+    name: "dual", description: "演示文档映射", resources: ["start.md"], documentation: { status: "mapped", entry: "start.md" },
+  });
   await put("plugins/dual/start.md", "# 起步");
   await put("plugins/lib/README.md", "[专题](topic.md)");
   const topic = await put("plugins/lib/topic.md", "[从样本复核](_resources/sample.md)");
@@ -95,6 +128,7 @@ test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 N
   const all = await docs();
   assert.match(all, /插件阅读入口：共 4 个，缺失 1 个，无法确认 1 个。/);
   assert.deepEqual(issues(all), [missing, unknown].sort());
+  assert.match(all, /plugins\/dual：.*README\.md/);
   assert.match(all, /本次范围 5 页/);
   const single = await docs("--project", file("plugins/lib"));
   assert.deepEqual(issues(single), []);

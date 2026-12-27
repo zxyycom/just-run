@@ -31,7 +31,8 @@ const managed = /^(changes|docs\/records\/decisions|examples\/decision\/sample d
 
 // 示例和测量清单仍可提供阅读入口，但不单独要求插件说明。
 function pluginSource(file: string) {
-  return file.startsWith("plugins/") && !/\/(examples|benchmarks|tests?|fixtures)\//.test(file);
+  return file.startsWith("plugins/") && (file.endsWith("/jr.yaml") || file.endsWith("/package.json"))
+    && !/\/(examples|benchmarks|tests?|fixtures|_resources)\//.test(file);
 }
 
 function readingSources(root: string, selected?: string) {
@@ -56,6 +57,24 @@ function readingSources(root: string, selected?: string) {
   const packages = paths.filter(path => path.endsWith("/package.json") && pluginSource(path))
     .map(path => join(root, path)).filter(file => !declared.has(dirname(file)));
   return { manifests, packages };
+}
+
+async function guideIssues(source: string, doc: Documentation) {
+  const issues: string[] = [];
+  if (source.endsWith("package.json")) issues.push("缺 jr.yaml");
+  else {
+    // 只展开明示的摘要，不用目录名补 name，也不依赖命令树或动作导出。
+    const { readDocument } = await import("@just-run/dsl/document");
+    const { expandFields } = await import("@just-run/dsl");
+    const fields = ["name", "description"];
+    const summary = expandFields(await readDocument(source), source, fields);
+    for (const field of fields) {
+      const value = summary[field];
+      if (typeof value !== "string" || !value.trim()) issues.push(`jr.yaml 的 ${field} 需要非空字符串`);
+    }
+  }
+  if (doc.status !== "available" || doc.entry !== join(dirname(source), "README.md")) issues.push("未定位到同目录 README.md");
+  return issues;
 }
 
 function reportLength(group: string, pages: ReviewResult["pages"], log: (line: string) => void) {
@@ -117,20 +136,27 @@ export async function run(input: Json, ctx: Context) {
   if (!Array.isArray(docs) || docs.length !== manifests.length) throw new Error("项目清单与阅读入口数量不一致");
   const roots = selectedProject ? [] : entries.map(file => join(projectRoot, file));
   const missing: string[] = [], unknown: string[] = [];
-  let plugins = 0;
-  function record(source: string, doc: Documentation) {
+  const gaps: string[] = [];
+  let plugins = 0, core = 0;
+  async function record(source: string, doc: Documentation) {
     if (doc.status === "available") roots.push(doc.entry);
-    const path = selectedProject ? source : display(source);
-    if (!selectedProject && !pluginSource(path)) return;
+    const file = display(source);
+    const plugin = pluginSource(file);
+    if (!selectedProject && !plugin) return;
     plugins++;
+    const path = selectedProject ? source : file;
     if (doc.status === "unavailable") missing.push(path);
     if (doc.status === "unknown") unknown.push(path);
+    if (!plugin || file.startsWith("plugins/extensions/")) return;
+    core++;
+    const issues = await guideIssues(source, doc);
+    if (issues.length) gaps.push(`  ${display(dirname(source))}：${issues.join("；")}`);
   }
-  for (const [index, doc] of docs.entries()) record(manifests[index], doc);
+  for (const [index, doc] of docs.entries()) await record(manifests[index], doc);
   const available = new Set(pages);
   for (const pkg of packages) {
     const entry = join(dirname(pkg), "README.md");
-    record(pkg, available.has(entry) ? { status: "available", entry } : { status: "unavailable" });
+    await record(pkg, available.has(entry) ? { status: "available", entry } : { status: "unavailable" });
   }
   const result = await ctx.call(input.review, { files: pages, entries: roots, limits: reviewAt }) as ReviewResult;
   const reviewed = result.pages.map(page => ({ ...page, file: display(page.file), directory: display(page.directory) || "." }));
@@ -138,6 +164,8 @@ export async function run(input: Json, ctx: Context) {
   if (!selectedProject) log(`插件阅读入口：共 ${plugins} 个，缺失 ${missing.length} 个，无法确认 ${unknown.length} 个。`);
   for (const path of missing) log("项目未提供可读文档入口：" + path);
   for (const path of unknown) log("无法确认项目文档入口：" + path);
+  if (!selectedProject || core) log(`核心插件说明：共 ${core} 个，待补 ${gaps.length} 个。`);
+  for (const gap of gaps) log(gap);
   // 资源和正文共用阅读路径，篇幅分开看，避免样本或模板淹没操作说明。
   const sections = Map.groupBy(reviewed, page => {
     if (page.directory.split("/").includes("_resources")) return "配套资源";

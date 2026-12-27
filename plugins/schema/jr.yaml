@@ -1,0 +1,2 @@
+name: jr-schema
+description: 按动作契约校验输入和结果，预检含嵌套调用的任务

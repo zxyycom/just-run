@@ -2,7 +2,7 @@
 title: 每个核心插件都用清单和说明交代用途
 id: 261227-describe-every-core-plugin
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-27T08:36:24Z
 purpose: 让使用方不看源码也能判断一个核心插件提供什么、从哪里使用
 background: 按命令或实现规模决定是否写说明，会漏掉只提供一个普通函数的核心插件

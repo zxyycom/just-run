@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempDisposableSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  linkSync, mkdirSync, mkdtempDisposableSync, readFileSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { syncMediaPython } from "../../scripts/sync-media-python.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -41,31 +43,57 @@ function checkAdapters(directory: string) {
 
 test("四个随包 Python 适配器与源一致", () => checkAdapters(root));
 
-test("适配器同步先核对全部目标，只更新有差异的副本", async () => {
-  using lab = mkdtempDisposableSync(join(tmpdir(), "jr-media-sync-"));
+function adapters(t: TestContext) {
+  const lab = mkdtempDisposableSync(join(tmpdir(), "jr-media-sync-"));
+  t.after(() => lab.remove());
   const at = (path: string) => join(lab.path, path);
   for (const path of [source, ...copies]) mkdirSync(dirname(at(path)), { recursive: true });
   writeFileSync(at(source), "// new\r\n");
-  const existing = copies.slice(0, -1);
-  for (const path of existing) writeFileSync(at(path), "// old");
-  await assert.rejects(syncMediaPython(lab.path), /video-kit/);
-  for (const path of existing) assert.equal(readFileSync(at(path), "utf8"), "// old");
+  for (const copy of copies) writeFileSync(at(copy), "// old with a longer tail");
+  return { at, root: lab.path, sync: () => syncMediaPython(lab.path) };
+}
 
-  writeFileSync(at(copies[copies.length - 1]), "// old");
-  await syncMediaPython(lab.path);
+test("适配器同步先核对全部目标，拒绝缺件、硬链接和重定向目录，不覆盖其他文件", async t => {
+  const { at, sync } = adapters(t);
+  const last = at(copies.at(-1)!);
+  const unchanged = () => {
+    for (const path of copies.slice(0, -1)) assert.equal(readFileSync(at(path), "utf8"), "// old with a longer tail");
+  };
+  renameSync(last, at("removed.mjs"));
+  await assert.rejects(sync(), /video-kit/);
+  unchanged();
+  const other = at("other.mjs");
+  writeFileSync(other, "// unrelated");
+  linkSync(other, last);
+  await assert.rejects(sync(), /video-kit.*硬链接/);
+  assert.equal(readFileSync(other, "utf8"), "// unrelated");
+  unchanged();
+  renameSync(last, at("saved.mjs"));
+  const redirected = at("elsewhere");
+  renameSync(dirname(last), redirected);
+  writeFileSync(join(redirected, "python.mjs"), "// local");
+  symlinkSync(redirected, dirname(last), "junction");
+  await assert.rejects(sync(), /video-kit.*目录/);
+  assert.equal(readFileSync(join(redirected, "python.mjs"), "utf8"), "// local");
+  unchanged();
+});
+
+test("适配器同步按字节替换并列出差异副本，不重写相同文件", async t => {
+  const { at, root, sync } = adapters(t);
+  assert.deepEqual((await sync()).toSorted(), copies.toSorted());
   assert.equal(readFileSync(at(source), "utf8"), "// new\r\n");
-  checkAdapters(lab.path);
+  checkAdapters(root);
 
   for (const path of copies) utimesSync(at(path), 1, 1);
   const modified = () => copies.map(path => statSync(at(path)).mtimeMs);
   const before = modified();
-  assert.deepEqual(await syncMediaPython(lab.path), []);
+  assert.deepEqual(await sync(), []);
   assert.deepEqual(modified(), before);
 
   writeFileSync(at(copies[0]), "// old");
-  assert.deepEqual(await syncMediaPython(lab.path), [copies[0]]);
+  assert.deepEqual(await sync(), [copies[0]]);
   assert.deepEqual(modified().slice(1), before.slice(1));
-  checkAdapters(lab.path);
+  checkAdapters(root);
 });
 
 test("Pick Board 启动和批注转换分别取端口和解释器，普通读回不读设置", () => run("pickBoard"));

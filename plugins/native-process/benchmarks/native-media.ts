@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { createLifecycle } from "@just-run/runtime/lifecycle";
 import { createRuntime, type Json } from "@just-run/runtime/runtime";
 import { pythonBinding, type PythonAction } from "../index.ts";
-import { object } from "@just-run/contracts";
+import { object } from "@just-run/contracts/values";
 
 const n = Number(process.argv[2] ?? 3);
 assert(process.argv.length <= 3 && Number.isSafeInteger(n) && n >= 2, "用法：node plugins/native-process/benchmarks/native-media.ts [次数]，次数为不小于 2 的整数");
@@ -18,14 +18,8 @@ await using tmp = await mkdtempDisposable(join(tmpdir(), "jr native-"));
 const at = (name: string) => join(tmp.path, name);
 process.env.MPLCONFIGDIR = at("mpl");
 const plugins = resolve(import.meta.dirname, "../..");
-const adapter = await readFile(join(plugins, "native-process/python.mjs"));
 const file = at("声画.mkv");
-execFileSync("ffmpeg", [
-  "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=10:d=0.3",
-  "-f", "lavfi", "-i", "sine=r=8000:d=0.3", "-c:v", "ffv1", "-c:a", "pcm_s16le", file,
-], { windowsHide: true, timeout: 30_000 });
 const pixel = at("原像素.ppm");
-await writeFile(pixel, "P3\n2 1\n255\n255 0 0 0 0 255\n");
 
 // 只观察本次测量在计时窗口内创建的直系子进程，不把 ffprobe 等后代算作 Python。
 const launches = channel("child_process");
@@ -81,10 +75,20 @@ function pythonAction(value: unknown): asserts value is ReturnType<PythonAction[
     "bindPython" in value && typeof value.bindPython === "function", "媒体动作需要 command 和 bindPython");
 }
 
+// 先核对全部副本，避免较晚的差异让前面的测量看似有效。
+const adapter = await readFile(join(plugins, "native-process/python.mjs"));
+for (const { kit } of samples) {
+  const copy = join(plugins, "extensions", kit + "-kit", "python.mjs");
+  assert((await readFile(copy)).equals(adapter), copy + " 与源不一致，请在仓库根运行 bun run sync:media-python");
+}
+execFileSync("ffmpeg", [
+  "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=10:d=0.3",
+  "-f", "lavfi", "-i", "sine=r=8000:d=0.3", "-c:v", "ffv1", "-c:a", "pcm_s16le", file,
+], { windowsHide: true, timeout: 30_000 });
+await writeFile(pixel, "P3\n2 1\n255\n255 0 0 0 0 255\n");
+
 for (const { kit, name, input, bad, reason, check } of samples) {
   const dir = join(plugins, "extensions", kit + "-kit");
-  const copy = join(dir, "python.mjs");
-  assert((await readFile(copy)).equals(adapter), copy + " 与源不一致，请在仓库根运行 bun run sync:media-python");
   const mod = await import(pathToFileURL(join(dir, kit === "plot" ? "plot.mjs" : "actions.mjs")).href);
   const tool: unknown = mod[name];
   pythonAction(tool);

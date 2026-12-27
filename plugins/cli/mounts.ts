@@ -1,14 +1,15 @@
 import type { SettingsSource } from "@just-run/contracts";
-import { isStringArray } from "@just-run/contracts/values";
+import { child, isStringArray } from "@just-run/contracts/values";
 import { record } from "./command.ts";
 import { quoteArg } from "./invocation.ts";
 import { commandPath, isInlineCommand } from "./syntax.ts";
-import { commandOrigin, commandTargets, exampleTemplate, type Declaration as Spec } from "./tree.ts";
+import { commandManifest, commandOrigin, commandDescription, exampleTemplate, type Declaration as Spec } from "./tree.ts";
 export { commandTarget } from "./command-target.ts";
 
 export type CommandBinding = { manifest: string; version: string; target: string; alias?: string };
 export type CommandTree = { tree: Spec; targets: Map<string, CommandBinding> };
-type Dependency = { name: string; settings?: SettingsSource } & (CommandTree | { tree?: never; targets?: never });
+type Capabilities = { value: unknown; path: string };
+type Dependency = { name: string; settings?: SettingsSource; capabilities?: Capabilities } & (CommandTree | { tree?: never; targets?: never });
 export type CommandImports = Map<string, { error: unknown } | {
   entries: Dependency[];
   internal(pointer: string): Dependency;
@@ -25,8 +26,8 @@ export function commandReference(value: unknown) {
 
 // 只有命令表和子命令值解释挂载；call、选项、帮助与普通数据不参与查找。
 export function mountCommands(
-  { file: manifest, name: provider, version, cli, doc, settings: localSettings }: {
-    file: string; name: string; version: string; cli: Spec; doc: Spec; settings?: SettingsSource;
+  { file: manifest, name: provider, version, cli, settings: localSettings, sourcePath }: {
+    file: string; name: string; version: string; cli: Spec; settings?: SettingsSource; sourcePath?: (pointer: string) => string;
   },
   imports: CommandImports,
 ) {
@@ -53,23 +54,30 @@ export function mountCommands(
     return entries;
   }
 
-  function* entries(value: unknown): Generator<[string, unknown]> {
+  function* entries(value: unknown, pointer?: string): Generator<[string, unknown, string?]> {
     if (typeof value === "string" && value.endsWith("#cli")) {
       for (const item of commands(value.slice(0, -4)).entries) yield [item.name, value + "/" + item.name];
     } else if (record(value) && Array.isArray(value.$merge)) {
-      for (const part of value.$merge) yield* entries(part);
+      for (const [i, part] of value.$merge.entries()) yield* entries(part, pointer && pointer + "/$merge/" + i);
     } else if (record(value)) {
-      yield* Object.entries(value);
+      for (const [key, item] of Object.entries(value)) yield [key, item, pointer && child(pointer, key)];
     } else {
       throw new Error(at + "：需要命令表或 别名#cli");
     }
   }
 
-  function expand(name: string, value: unknown) {
+  function capability(spec: Spec, pointer?: string) {
+    if (sourcePath && pointer && spec.capabilities !== undefined) {
+      return { value: spec.capabilities, path: sourcePath(pointer + "/capabilities") };
+    }
+  }
+
+  function expand(name: string, value: unknown, pointer?: string) {
     const targets = new Map<string, CommandBinding>();
     let settings = localSettings;
+    let capabilities: Capabilities | undefined;
     type Mount = { alias: string; command: CommandTree & { name: string }; prefix: string };
-    function visit(raw: unknown, path: string, mount?: Mount): Spec {
+    function visit(raw: unknown, path: string, pointer?: string, mount?: Mount): Spec {
       const item = typeof raw === "string" ? { call: raw } : raw;
       if (!record(item)) throw new Error(at + "." + name + path + "：需要命令或调用目标");
       const result = { ...item };
@@ -84,7 +92,8 @@ export function mountCommands(
           if (!command.tree) throw new Error(at + "." + name + path + "：" + raw + " 不是结构化命令树");
           // 只有导出项自身是挂载引用时才沿用原提供方的设置；嵌入子命令不改变根的归属。
           if (raw === value) settings = command.settings;
-          const subtree = visit(command.tree, path, { alias, command, prefix: path });
+          if (!path) capabilities ??= command.capabilities;
+          const subtree = visit(command.tree, path, undefined, { alias, command, prefix: path });
           const origin = command.tree[commandOrigin];
           if (origin) subtree[commandOrigin] = { ...origin, alias };
           return subtree;
@@ -108,44 +117,48 @@ export function mountCommands(
           if (value !== undefined) result[field] = Array.isArray(value) ? value.map(rebase) : rebase(value);
         }
       }
+      // 只有根及其默认签名没有字面路径。组声明优先；简写组里的 capabilities 是命令名。
+      if (item.commands !== undefined || item.call !== undefined) capabilities ??= capability(item, pointer);
       if (item.commands === undefined && item.call !== undefined) return result;
       const children = new Map<string, Spec>();
       const table = item.commands === undefined
         ? Object.fromEntries(Object.entries(item).filter(([key]) => isInlineCommand(key))) : item.commands;
-      for (const [signature, child] of entries(table)) {
+      const tablePath = item.commands === undefined ? pointer : pointer && pointer + "/commands";
+      for (const [signature, child, site] of entries(table, tablePath)) {
         if (children.has(signature)) throw new Error(at + "." + name + path + "：命令名称冲突 " + signature);
         const { words } = commandPath(signature, at);
         const subpath = words.length ? path + " " + words.map(quoteArg).join(" ") : path;
-        children.set(signature, visit(child, subpath, mount));
+        children.set(signature, visit(child, subpath, subpath ? undefined : site, mount));
         if (item.commands === undefined) delete result[signature];
       }
       result.commands = Object.fromEntries(children);
       return result;
     }
-    const tree = visit(value, "");
+    const tree = visit(value, "", pointer);
     // 发现阶段定位到原清单和导出名，不等到执行时才发现签名或示例有误。
-    commandTargets(tree, at + "." + name);
+    const description = commandDescription(tree, at + "." + name);
     // 只归一化文本模板；兼容的单条示例由查询边界选取，不反写进命令树。
     const template = (value: unknown) => typeof value === "string" ? exampleTemplate(value, name) : value;
     const examples = typeof tree.examples === "string" ? [tree.examples] : tree.examples;
     const templates = Array.isArray(examples) ? examples.map(template) : undefined;
     const spec: Spec = {
       ...tree,
+      [commandManifest]: tree[commandManifest] ?? manifest,
       examples: templates ?? tree.examples,
-      description: tree.description ?? doc.description,
       help: isStringArray(tree.help) ? tree.help.join("\n") : tree.help,
       example: template(tree.example),
     };
     // 同一棵树可以多个名字共用一个文件，来源不参与制品内容比较。
     Object.defineProperty(spec, commandOrigin, { value: tree[commandOrigin] ?? { provider, name, version }, enumerable: false });
-    return { name, spec, targets, settings };
+    return { name, spec, targets, settings, description, capabilities };
   }
 
   function* declarations(): Generator<{
     name: string; spec: Spec; targets?: CommandTree["targets"]; settings?: SettingsSource;
+    description?: string; capabilities?: Capabilities;
   }> {
     // 顶层按命令词发现。将参数留给当前层默认调用，改名或整组嵌入时无需重建签名。
-    for (const [signature, value] of entries(cli)) {
+    for (const [signature, value, pointer] of entries(cli, sourcePath && "/exports/cli")) {
       const { words, syntax } = commandPath(signature, at);
       const [name, ...tail] = words;
       if (!name) throw new Error(at + "：缺少导出命令名 " + signature);
@@ -156,13 +169,13 @@ export function mountCommands(
         const item = typeof value === "string" ? { call: value } : value;
         if (!record(item) || !item.call || "commands" in item) throw new Error(at + "." + signature + "：带参数的签名需要 call");
         const { call, argv, stopAtPositional, ...group } = item;
-        yield expand(name, { ...group, commands: { [syntax]: { call, argv, stopAtPositional } } });
+        yield expand(name, { ...group, commands: { [syntax]: { call, argv, stopAtPositional } } }, pointer);
       } else if (typeof value === "string" && !value.startsWith("$") && !/#(?:cli|\/defs)\//.test(value)) {
         yield { name, spec: { module: value }, settings: localSettings };
       } else if (record(value) && ("module" in value || "native" in value)) {
-        yield { name, spec: value, settings: localSettings };
+        yield { name, spec: value, settings: localSettings, capabilities: capability(value, pointer) };
       } else {
-        yield expand(name, value);
+        yield expand(name, value, pointer);
       }
     }
   }

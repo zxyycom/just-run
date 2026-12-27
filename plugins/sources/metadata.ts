@@ -9,12 +9,10 @@ export function exampleFields(spec: { example?: unknown; examples?: unknown }, a
   return { example, examples: spec.examples.map((value, i) => asJson(value, at + ".examples[" + i + "]")) };
 }
 
-export function entryInfo(spec: Record<string, unknown>, manifest: Record<string, unknown>, at: string) {
-  const description = spec.description ?? manifest.description;
-  const fields = spec.example === undefined && spec.examples === undefined ? manifest : spec;
+export function entryInfo(spec: Record<string, unknown>, at: string) {
   return {
-    description: description === undefined ? "" : text(description, at + ".description"),
-    ...exampleFields(fields, at),
+    description: spec.description === undefined ? "" : text(spec.description, at + ".description"),
+    ...exampleFields(spec, at),
     help: spec.help === undefined || spec.help === "" ? undefined : text(spec.help, at + ".help"),
   };
 }

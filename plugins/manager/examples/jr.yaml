@@ -1,7 +1,11 @@
+name: search-demo
+description: 比较本层和直接依赖的查询结果
+
 plugins:
   manage: ../jr.yaml
 
 capabilities:
+  demo: true
   from:
     manage:
       actions:

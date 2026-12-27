@@ -19,7 +19,7 @@ import {
 } from "@just-run/sources/release";
 import { address } from "@just-run/paths/location";
 import { dependencies, isPackageRef } from "@just-run/sources/references";
-import type { BindingSource } from "@just-run/declarations/artifact";
+import { layers, type BindingSource } from "@just-run/declarations/artifact";
 import { isDevBinding, readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { serviceEntries } from "@just-run/declarations/services";
 import { checkName, isStringArray, object, type Context, type Json } from "@just-run/contracts";
@@ -300,7 +300,14 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
         add(output, file, "cli", undefined, tree);
         // 命令树和解析选项已编入模块，保留根入口的其余声明。
         const { commands, call, options, exclusive, output: mode, argv, stopAtPositional, ...info } = tree.tree;
-        items[key] = { ...info, ...entryInfo(tree.tree, doc, at), module: output };
+        // 只补交付摘要，不把默认签名的说明再写回帮助树。
+        if (commands && call === undefined && (info.description === undefined || info.capabilities === undefined)) {
+          const { action } = layers(tree.tree);
+          if (info.description === undefined && action?.description) info.description = action.description;
+          if (info.capabilities === undefined && action?.capabilities !== undefined) info.capabilities = action.capabilities;
+        }
+        entryInfo(info, at);
+        items[key] = { ...info, module: output };
         continue;
       }
       const value = available[key];
@@ -308,7 +315,7 @@ export async function build(invocation: Invocation, { cli = {}, entries: selecte
       if (typeof spec !== "string" || !spec) throw new Error(at + "：需要模块路径");
       if (kind === "actions" && object(value)) {
         if ("native" in value) throw new Error(at + "：发行入口不能指定 native");
-        entryInfo(value, doc, at);
+        entryInfo(value, at);
       }
       const { path, member } = moduleParts(spec, at);
       if (kind === "cli" && member) throw new Error(at + "：无效的模块导出");

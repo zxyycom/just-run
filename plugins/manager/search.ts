@@ -1,18 +1,25 @@
 import { dirname } from "node:path";
 import { capabilityMatcher } from "@just-run/capabilities";
 import { child, plainObject, type Json } from "@just-run/contracts/values";
-import { entrySummaries } from "@just-run/declarations/discovery";
+import { searchSummaries } from "@just-run/declarations/discovery";
+import { pluginSummary } from "@just-run/declarations/manifest";
 import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { readDependencies } from "@just-run/sources/dependencies";
 import { browseSource, selectDependency, type ResolvedDependency } from "@just-run/sources/resolve";
 
+type Kind = "plugin" | "action" | "cli";
 type Query = {
-  from?: string; version?: string; kind?: "action" | "cli"; text?: string;
+  from?: string; version?: string; kind?: Kind; text?: string;
   match?: unknown; status?: unknown; capabilities?: unknown;
 };
 type Source = { file: string; doc: Json };
 type Layer = { value: unknown; path: string };
+type Candidate = {
+  kind: Kind; name: string; provider: string; version: string; description: string;
+  capabilities?: Layer;
+  declaration?: { file: string; name: string; provider: string; version: string };
+};
 
 function capabilities({ file, doc }: Source): Layer {
   return { value: expandFields(doc, file, ["capabilities"]).capabilities, path: file + "#/capabilities" };
@@ -21,6 +28,29 @@ function capabilities({ file, doc }: Source): Layer {
 function field({ value, path }: Layer, name: string): Layer {
   if (value !== undefined && !plainObject(value)) throw new Error(path + "：需要对象");
   return { value: value && Object.hasOwn(value, name) ? value[name] : undefined, path: child(path, name) };
+}
+
+// 使用方和旧入口表都按组名组织；只有提供方就地写的条件需要补 default。
+function configured(table: Layer, { kind, name }: Candidate) {
+  return kind === "plugin" ? field(table, "plugin") : field(field(table, kind === "action" ? "actions" : "cli"), name);
+}
+
+function declared(table: Layer, entry: Candidate): Layer {
+  if (entry.kind !== "plugin" && !entry.capabilities) return configured(table, entry);
+  const { path, value } = entry.capabilities ?? table;
+  if (value === undefined) return { path, value };
+  if (!plainObject(value)) throw new Error(path + "：需要对象");
+  let conditions = value;
+  if (entry.kind === "plugin") {
+    const { actions, cli, from, ...own } = value;
+    if (!Object.keys(own).length) return { path, value: undefined };
+    conditions = own;
+  }
+  if (Object.hasOwn(conditions, "groups")) {
+    if (Object.keys(conditions).length !== 1) throw new Error(path + "：groups 不能与直写条件并列");
+    return { path: path + "/groups", value: conditions.groups };
+  }
+  return { path, value: Object.keys(conditions).length ? { default: conditions } : {} };
 }
 
 // 同一提供方可能绑定到多个别名，只复制发生合并的对象，不改写任一层。
@@ -49,28 +79,33 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
   const local = direct ?? capabilities(owner);
 
   async function collect(source: Source | ResolvedDependency, alias?: string, find?: ReturnType<typeof browseSource>) {
-    if (source.doc === undefined) source = { file: source.file, doc: await readDocument(source.file) };
-    const { file, projectVersion, entries } = await entrySummaries(source.file, source.doc, kind, undefined, find);
-    const layers = alias && !direct ? [capabilities(source), field(field(local, "from"), alias)] : [local];
+    const { file, doc = await readDocument(file) } = source;
+    const { name, version: projectVersion, description, entries } = kind === "plugin"
+      ? { ...pluginSummary(file, doc), entries: [] } : await searchSummaries(file, doc, kind, find);
+    const candidates: Candidate[] = entries;
+    if (!kind || kind === "plugin") {
+      candidates.unshift({ kind: "plugin", name, provider: name, version: projectVersion, description });
+    }
+    const table = alias && !direct ? capabilities({ file, doc }) : local;
+    const override = alias && !direct ? field(field(local, "from"), alias) : undefined;
     const results = [];
-    for (const entry of entries) {
-      const { kind, name, provider, description } = entry;
+    for (const entry of candidates) {
+      const { kind, name, provider, description, version: candidateVersion } = entry;
       if (text && !name.includes(text) && !description.includes(text)) continue;
-      const sources: string[] = [];
-      let groups: unknown;
-      for (const layer of layers) {
-        const { value, path } = field(field(layer, kind === "action" ? "actions" : "cli"), name);
-        if (value === undefined) continue;
-        sources.push(path);
-        groups = mergeCapabilities(groups, value);
-      }
+      const base = direct ? configured(direct, entry) : declared(table, entry);
+      const extra = override && configured(override, entry);
+      const sources = base.value === undefined ? [] : [base.path];
+      if (extra?.value !== undefined) sources.push(extra.path);
+      const groups = mergeCapabilities(base.value, extra?.value);
       const match = evaluate(groups, sources.join(" + "));
       if (status !== "all" && status !== match.status) continue;
       const show = {
         ...environment, ...(alias && { from: alias }), ...(version && { version }), kind, name,
-        expected: { file, provider, projectVersion, version: entry.version },
+        expected: { file, provider, projectVersion, version: candidateVersion,
+          ...(entry.declaration && { declaration: entry.declaration }) },
       };
-      results.push({ ...entry, ...(alias && { alias }), file, projectVersion, ...match, sources, show });
+      results.push({ kind, name, provider, version: candidateVersion, description,
+        ...(alias && { alias }), file, projectVersion, ...match, sources, show });
     }
     return results;
   }

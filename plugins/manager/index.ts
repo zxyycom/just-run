@@ -120,12 +120,14 @@ export async function search(input: unknown) {
   const { kind, match, status, capabilities } = query;
   const from = optionalText(query.from, "from");
   const version = optionalText(query.version, "version");
-  if (kind !== undefined && kind !== "action" && kind !== "cli") throw new Error("--kind 需要 cli 或 action");
+  if (kind !== undefined && kind !== "plugin" && kind !== "action" && kind !== "cli") {
+    throw new Error("--kind 需要 plugin、cli 或 action");
+  }
   if (version !== undefined && !from) throw new Error("search 临时选版需要 --in 和 --from");
   checkAliasVersion(query.in, version);
   if (capabilities !== undefined) {
     if (!from) throw new Error("直接传 capabilities 需要指定 from");
-    fields(capabilities, "capabilities", ["actions", "cli"]);
+    fields(capabilities, "capabilities", ["plugin", "actions", "cli"]);
   }
   const local = await targetFile(query.in, query.global);
   const file = local ?? await globalFile();
@@ -136,10 +138,16 @@ export async function search(input: unknown) {
 
 function expectedEntry(value: unknown) {
   if (value === undefined) return;
-  const expected = fields(value, "show.expected", ["file", "provider", "projectVersion", "version"]);
+  const expected = fields(value, "show.expected", ["file", "provider", "projectVersion", "version", "declaration"]);
+  const declaration = expected.declaration === undefined ? undefined
+    : fields(expected.declaration, "show.expected.declaration", ["file", "provider", "name", "version"]);
   return {
     file: text(expected.file, "expected.file"), provider: text(expected.provider, "expected.provider"),
     projectVersion: text(expected.projectVersion, "expected.projectVersion"), version: text(expected.version, "expected.version"),
+    declaration: declaration && {
+      file: text(declaration.file, "expected.declaration.file"), provider: text(declaration.provider, "expected.declaration.provider"),
+      name: text(declaration.name, "expected.declaration.name"), version: text(declaration.version, "expected.declaration.version"),
+    },
   };
 }
 

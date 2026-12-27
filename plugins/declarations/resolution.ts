@@ -129,7 +129,7 @@ export function* candidates(table: object, name: string) {
 export async function actionDeclaration(opened: Opened, name: string, group: "plugins" | "exports.actions") {
   const { definition: owner } = opened;
   const { spec, module, options: settings, at } = parseAction(owner, name, group);
-  const info = entryInfo(spec, owner.doc, at);
+  const info = entryInfo(spec, at);
   return { opened, name, at, group, spec, module, settings, info };
 }
 
@@ -220,14 +220,14 @@ export async function selectAction(owner: ActionSource, target: string, options:
 
 async function actionSummary(opened: Opened, name: string) {
   await publicLocation(opened, name);
-  const { file, actions, version, doc } = opened.definition;
+  const { file, actions, version } = opened.definition;
   const at = file + " exports.actions." + name;
   checkName(name, at);
   const value = actions[name];
   const spec = typeof value === "string" ? {} : value;
   if (!object(spec)) throw new Error(at + "：需要模块或入口声明");
   return {
-    info: entryInfo(spec, doc, at),
+    info: entryInfo(spec, at),
     settings: { version: spec.version === undefined ? version : text(spec.version, at + ".version") },
   };
 }

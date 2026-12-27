@@ -60,7 +60,9 @@ assert.equal(managerManifest.version, installedManifest.version);
 const sharedFile = join(installRoot, "plugins/tool-actions.mjs");
 console.log("随版共享动作模块字节数：", (await readFile(sharedFile)).length, "；JR 入口字节数：", (await readFile(cli)).length);
 const time = await readDocument(resolve(import.meta.dirname, "../../plugins/time/jr.yaml"));
-assert(object(time) && typeof time.description === "string" && time.description.trim());
+assert(object(time) && object(time.exports) && object(time.exports.actions) && object(time.exports.actions.after));
+const { description } = time.exports.actions.after;
+assert(typeof description === "string" && description.trim());
 await rename(feed, join(base, "offline-feed"));
 // 此后命令和动作均来自安装目录。
 const declarations = join(installRoot, "plugins/declarations/jr.yaml");
@@ -110,10 +112,10 @@ async function action(name: string, input: unknown, entry = cli) {
   return rows[0].result;
 }
 const clock = { in: tool, from: "clock", kind: "action" };
-assert.partialDeepStrictEqual(await action("manage.show", clock), [{ name: "after", description: time.description }]);
+assert.partialDeepStrictEqual(await action("manage.show", clock), [{ name: "after", description }]);
 const sample = { at: 1000, delay: 5000 };
 assert.partialDeepStrictEqual(await action("manage.show", { ...clock, name: "after" }), {
-  name: "clock.after", description: time.description, examples: [sample],
+  name: "clock.after", description, examples: [sample],
 });
 assert.deepEqual(await action("clock.after", sample), { nextAt: 6000 });
 for (const { language, manifest: name, files } of clientPackages) {

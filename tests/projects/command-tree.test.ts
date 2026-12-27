@@ -262,7 +262,7 @@ test("拒绝已移除的输入声明，但 input 和 inputFields 仍可用作命
     assert.throws(() => commandTargets({ "read <path>": declaration }), error);
     // 顶层签名会拆成分组和默认调用，不能在拆分时丢掉非法字段。
     const project = mountCommands({
-      file: "jr.yaml", name: "demo", version: "1", doc: {}, cli: { "read <path>": declaration },
+      file: "jr.yaml", name: "demo", version: "1", cli: { "read <path>": declaration },
     }, new Map());
     assert.throws(() => project.declarations().next(), error);
   }

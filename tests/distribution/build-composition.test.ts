@@ -8,6 +8,7 @@ import { object } from "../../plugins/contracts/model.ts";
 import { publicAction } from "../../plugins/declarations/artifact.ts";
 import { commandTree } from "../../plugins/declarations/discovery.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function prepareRequest(manifest: string, file: (name: string) => string) {
@@ -45,6 +46,26 @@ test("新尾标分别写入转导方、命令声明方和动作提供方，不�
   assert(!Object.hasOwn(header, "project"));
   assert.deepEqual(header.entries.peek, { provider: "book", version: "2.0.0", alias: "lib", name: "read" });
   assert.deepEqual(header.binding, { kind: "action", provider: "text", version: "3.0.0", action: "count" });
+});
+
+test("交付根命令逐项取组和默认签名的声明，不补入子命令或插件说明", async t => {
+  const { put } = await projectWorkspace(t);
+  const paint = { call: "./paint.mjs", description: "默认画笔", capabilities: { color: true } };
+  const commands = { save: { ...paint, description: "保存", capabilities: { color: false } }, "[file]": paint };
+  const file = await put("jr.yaml", {
+    description: "画室", exports: { cli: {
+      brush: { commands }, fixed: { commands, capabilities: {} }, menu: { save: paint },
+    } },
+  });
+  await put("paint.mjs", "export default () => 1;");
+  const { directory } = await build({ file, args: [] });
+  const report = await readDocument(join(directory, "build.json"));
+  assert(object(report) && object(report.exports));
+  assert.deepEqual(report.exports.cli, {
+    brush: { module: "brush.mjs", description: paint.description, capabilities: paint.capabilities },
+    fixed: { module: "fixed.mjs", description: paint.description, capabilities: {} },
+    menu: { module: "menu.mjs" },
+  });
 });
 
 test("私有动作和同名兄弟绑定都不能补齐依赖未导出的默认动作", async t => {

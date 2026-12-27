@@ -4,6 +4,7 @@ exports:
   actions:
     after:
       module: ./time.ts#after
+      description: 从本轮时刻 at 加上毫秒间隔 delay 得到 nextAt；delay 为 null 时停检
       readOnly: true
       schema:
         type: object

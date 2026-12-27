@@ -21,8 +21,9 @@ function isStringArray(value: unknown): value is string[] {
 
 // 来源只在发现时使用，不向独立命令的 JSON 声明写入项目元数据。
 export const commandOrigin = Symbol("commandOrigin");
+export const commandManifest = Symbol("commandManifest");
 type Origin = { provider: string; name: string; version: string; alias?: string };
-export type Declaration = Record<string, unknown> & { [commandOrigin]?: Origin };
+export type Declaration = Record<string, unknown> & { [commandOrigin]?: Origin; [commandManifest]?: string };
 type Scope = Parameters & { output: Output; optionFields?: ReadonlySet<string> };
 type Example = string | { input: Declaration; args: string[] };
 type Action = { target: string; syntax: string; mode: "parameters" | "argv" };
@@ -288,6 +289,11 @@ function tree(spec: unknown, at = "cli", official = false) {
   }
   const scope = { options: new Map<string, Option>(), positional: [], exclusive: [], output: undefined };
   return { root: compile(root, scope, at), targets: [...targets] };
+}
+
+// 挂载校验与展示复用同一棵树对分组和默认签名的选择。
+export function commandDescription(spec: Declaration, at: string) {
+  return tree(spec, at).root.description;
 }
 
 export function commandTargets(spec: unknown, at?: string): string[] {

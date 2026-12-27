@@ -6,20 +6,20 @@ import { describe, manifestDetails, publishedEntries, summary } from "@just-run/
 import { artifactDocumentation, describeManifest } from "@just-run/declarations";
 import { installedDocumentation } from "@just-run/declarations/documentation";
 import { readDependencies } from "@just-run/sources/dependencies";
-import { sourceReleases } from "@just-run/sources/cache";
+import { globalFile, sourceReleases } from "@just-run/sources/cache";
 import { publicAction, readDescription, selectedTarget } from "@just-run/declarations/artifact";
 import type { Pin } from "@just-run/sources/release";
 import { sameLocation } from "@just-run/paths/location";
 import { isPackageRef, registryName } from "@just-run/sources/references";
 import {
-  entryReader, hasOwnCommands, readActions, readCommands, readGlobal, readOverview,
+  entryReader, hasOwnCommands, pluginSummary, readActions, readCommands, readGlobal, readOverview,
   type ActionSource, type CommandSource,
 } from "@just-run/declarations/manifest";
 import { isStringArray, object, text, type Json } from "@just-run/contracts/values";
 import { entryFields, expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { browseSource, findDependencySource, selectDependency, verifyDependencyEntry, type ResolvedDependency } from "@just-run/sources/resolve";
-import { entrySummaries, listEntries, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
+import { commandDeclaration, entrySummaries, listEntries, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
 import { locateAction } from "@just-run/declarations/resolution";
 import { commandTarget } from "@just-run/cli/mounts";
 import { checkAliasVersion, localLauncher } from "./target.ts";
@@ -76,11 +76,11 @@ function releaseSummary({ name, version, description, source, sourceName }: Pin)
 type Query = {
   name?: string; source?: string; version?: string; launcher?: string;
   from?: string; kind?: string; path?: string; artifact?: string;
-  expected?: { file: string; provider: string; projectVersion: string; version: string };
+  expected?: { file: string; provider: string; projectVersion: string; version: string; declaration?: ReturnType<typeof commandDeclaration> };
 };
 
 // 入口可以另有版本。先核对本次选中的项目，再在取得目标入口时核对它自己的版本。
-function checkProject(expected: NonNullable<Query["expected"]>, selected?: CommandSource | ActionSource) {
+function checkProject(expected: NonNullable<Query["expected"]>, selected?: Pick<CommandSource, "file" | "name" | "version">) {
   if (selected && sameLocation(expected.file, selected.file)
     && expected.provider === selected.name && expected.projectVersion === selected.version) return;
   const current = selected ? selected.name + "@" + selected.version + " (" + selected.file + ")" : "清单缺失";
@@ -128,13 +128,11 @@ async function installedDependencies(file?: string, name?: string) {
         continue;
       }
       // 列表与按名匹配只读身份信息。选中详情时才需要提供方的全部公开入口。
-      const metadata = expandFields(selected.doc, selected.file, ["name", "version", "description"]);
-      const identity = sourceIdentity(selected.file, metadata);
+      const identity = pluginSummary(selected.file, selected.doc);
       const pkg = isPackageRef(ref) ? ref.package : undefined;
       if (name !== undefined && name !== alias && name !== identity.name && name !== pkg) continue;
       const row = {
         alias, ...identity,
-        description: metadata.description === undefined ? "" : text(metadata.description, selected.file + " description"),
         source: pkg ? "pnpm:" + pkg : selected.file,
         packageVersion: selected.packageVersion,
       };
@@ -224,6 +222,38 @@ export async function queryDependencies({ alias, source }: { alias?: string; sou
   };
 }
 
+async function selectedAlias(file: string | undefined, alias: string, version?: string) {
+  checkAliasVersion(file, version);
+  const owner = file ? await readDependencies(file) : await readGlobal(readDependencies);
+  if (!owner || !Object.hasOwn(owner.refs, alias)) throw new Error("--from 找不到项目依赖：" + alias);
+  const selected = await selectDependency(owner.file, alias, owner.refs[alias], version, "browse");
+  return { owner, selected };
+}
+
+async function pluginDetails(query: Query, file?: string) {
+  const { name, from: alias, version, expected } = query;
+  if (!name) throw new Error("--kind plugin 需要指定插件名");
+  if (query.source !== undefined || query.artifact !== undefined) throw new Error("--kind plugin 只适用于本地清单");
+  if (version && !alias) throw new Error("插件临时选版需要 --in 和 --from");
+  const selected = alias ? (await selectedAlias(file, alias, version)).selected : undefined;
+  const manifest = selected?.file ?? file ?? await globalFile();
+  if (!manifest) {
+    if (expected) checkProject(expected);
+    throw new Error("找不到插件：" + name);
+  }
+  const raw = selected?.doc ?? await readDocument(manifest);
+  const identity = pluginSummary(manifest, raw);
+  if (expected) {
+    checkProject(expected, { file: manifest, ...identity });
+    checkVersion(name, expected.version, identity.version);
+  }
+  if (identity.name !== name) throw new Error(manifest + "：插件名为 " + identity.name + "，不是 " + name);
+  return {
+    kind: "plugin", alias, provider: name, file: manifest, directory: dirname(manifest),
+    ...await describeManifest(await readOverview(manifest, raw)),
+  };
+}
+
 export async function queryEntries(query: Query, file?: string) {
   const { name, source, version, launcher: entry, from: alias, expected } = query;
   if (source !== undefined) registryName(source, "--source");
@@ -231,9 +261,10 @@ export async function queryEntries(query: Query, file?: string) {
   if (source !== undefined && version !== undefined) throw new Error("--source 和 --version 互斥");
   const path = query.path?.trim().split(/\s+/);
   const kindFilter = query.kind ?? (path ? "cli" : undefined);
-  if (kindFilter !== undefined && kindFilter !== "cli" && kindFilter !== "action") throw new Error("--kind 需要 cli 或 action");
   if (path && kindFilter !== "cli") throw new Error("--path 只适用于 cli 命令");
   if (path && !name) throw new Error("--path 需要指定命令名");
+  if (kindFilter === "plugin") return pluginDetails(query, file);
+  if (kindFilter !== undefined && kindFilter !== "cli" && kindFilter !== "action") throw new Error("--kind 需要 plugin、cli 或 action");
   if (expected && (!name || !kindFilter || source !== undefined || query.artifact !== undefined || version && !alias)) {
     throw new Error("show.expected 只用于按名称和种类点查搜索结果");
   }
@@ -271,10 +302,7 @@ export async function queryEntries(query: Query, file?: string) {
   let inConsumerDirectory = file !== undefined;
   if (alias !== undefined) {
     if (source) throw new Error("--from 不能和 --source 并用");
-    checkAliasVersion(file, version);
-    const owner = file ? await readDependencies(file) : await readGlobal(readDependencies);
-    if (!owner || !Object.hasOwn(owner.refs, alias)) throw new Error("--from 找不到项目依赖：" + alias);
-    const selected = await selectDependency(owner.file, alias, owner.refs[alias], version, "browse");
+    const { owner, selected } = await selectedAlias(file, alias, version);
     if (name === undefined) return (await entrySummaries(selected.file, selected.doc, kindFilter)).entries;
     definition = await readDetail(selected.file, selected.doc);
     if (kindFilter !== "cli") await verifyDependencyEntry(selected, "action", name);
@@ -294,6 +322,14 @@ export async function queryEntries(query: Query, file?: string) {
   const root = entry ?? (inConsumerDirectory ? localLauncher() : launcher());
   const matches = await Promise.all(entries.filter(item => item.name === name && (!kindFilter || item.kind === kindFilter)).map(async item => {
     if (expected) checkVersion(name, expected.version, item.version);
+    const prior = expected?.declaration;
+    if (prior) {
+      const current = item.kind === "cli" && "tree" in item && item.tree && commandDeclaration(item.tree);
+      if (!current || !sameLocation(prior.file, current.file) || prior.provider !== current.provider
+        || prior.name !== current.name || prior.version !== current.version) {
+        throw new Error(name + "：命令声明已变化，搜索时为 " + prior.provider + "@" + prior.version + "/" + prior.name + "，请重新搜索");
+      }
+    }
     if (!alias || !definition) return details(item, { root, defaultCli, version, path }, file);
     if (item.kind === "cli" && inConsumerDirectory) {
       return { alias, directory: dirname(definition.file), ...await details(item, { root, path, defaultCli }) };

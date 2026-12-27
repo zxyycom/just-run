@@ -30,9 +30,12 @@ test("随版清单只替换交付位置，保留嵌套数据和仍可用的默�
     exports: { actions, custom: { actions: extra } },
   });
   await put("dist/jr.yaml", content);
-  assert.partialDeepStrictEqual(await show({ in: file("dist"), kind: "action", name: "read" }), {
+  assert.partialDeepStrictEqual(await show({ in: file("dist"), kind: "plugin", name: "sample" }), {
     description: "提供方说明", examples,
   });
+  const detail = await show({ in: file("dist"), kind: "action", name: "read" });
+  assert.partialDeepStrictEqual(detail, { description: "" });
+  assert(detail && typeof detail === "object" && !("example" in detail || "examples" in detail));
   const selected = actionManifest(source, "2.0.0", { write: "write.mjs" }, { resources: ["guide.md"] });
   assert.partialDeepStrictEqual(parseRequest(selected.content, "yaml"), { defaultAction: "write", resources: ["guide.md"] });
 });

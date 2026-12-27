@@ -9,14 +9,14 @@ import type { Entry as DiscoveredEntry } from "./discovery.ts";
 
 // 源中只有发行清单；不读取制品，不把外置 Schema 当成本地路径。
 export function publishedEntries(pin: Pin) {
-  const { name: provider, version, defaultAction, description, example, examples } = pin;
+  const { name: provider, version, defaultAction } = pin;
   const source = pin.sourceName ?? pin.source;
   const entries = [];
   for (const group of ["actions", "cli"] as const) {
     const kind = group === "actions" ? "action" : "cli";
     for (const [name, value] of Object.entries(pin.exports[group] ?? {})) {
       const spec: Record<string, unknown> = typeof value === "string" ? {} : value;
-      const info = entryInfo(spec, { description, example, examples }, "exports." + group + "." + name);
+      const info = entryInfo(spec, "exports." + group + "." + name);
       entries.push({ name, kind, provider, version, defaultAction, source, ...info, spec } as const);
     }
   }

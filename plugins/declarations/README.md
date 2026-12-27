@@ -13,7 +13,7 @@
 | 取得完整入口，包括动作契约 | `/discovery` | `listEntries(file)` |
 
 `entrySummaries` 返回清单路径 `file`、项目版本 `projectVersion` 和摘要数组 `entries`。每项含 `kind`、`name`、`provider`、`version` 和 `description`。
-动作的版本和说明各自优先取动作声明，省略时沿用项目值。列摘要不解析动作契约。
+动作省略版本时沿用项目版本。描述和样本由动作自己声明。列摘要不解析动作契约。
 
 - 已有解析后、未展开的清单对象时传 `raw`。要限制入口种类，传 `kind` 为 `action` 或 `cli`。
 - `version` 用于给本层的直接依赖[临时选版](../manager/docs/query.md#选择查询范围)。已选好提供方时，传它的清单路径和原文即可，不把选版传给下一层。

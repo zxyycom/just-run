@@ -1,5 +1,5 @@
 name: jr-package
-description: 管理依赖、查询公开入口、按别名运行命令和查看清单
+description: 管理依赖、查找插件与公开入口、按别名运行命令和查看清单
 
 plugins:
   cliInstall: ./index.ts#cliInstall
@@ -106,11 +106,11 @@ exports:
     search [text]:
       call: $cliSearch
       output: terminal
-      description: 按公开名、说明和能力声明查找动作与根命令
+      description: 按名称、说明和能力声明查找本地插件、公开动作与根命令
       options:
         in: $/defs/directory
         from: $/defs/from
-        kind: {type: string, description: action 或 cli，省略时查询两种入口}
+        kind: {type: string, description: plugin、action 或 cli，省略时同查三种候选}
         match: {type: string, description: JSON 条件对象或对象数组，全部条件须在同一组满足}
         status: {type: string, description: 默认 match，只看未知用 unknown，查看全部判断用 all}
         version: {type: string, description: 与 --in 和 --from 并用，只填直接依赖的精确版本}
@@ -119,15 +119,16 @@ exports:
         默认查本层和直接依赖，指定 --from 只查该别名。text 按公开名或说明的子串筛选。
         搜索不读取动作契约、不运行候选。用 show 查详情，按实际输入另行校验。
       examples:
+        - {in: ., kind: plugin, text: jr-paths}
         - {in: ., text: count}
         - {in: ., match: '{"images":12,"resolution":"4k"}'}
     show:
       output: terminal
-      description: 列出公开入口，指定名称查看命令或动作的契约、来源和示例
+      description: 列出公开入口，按名称查插件概况或入口的契约、来源和示例
       options:
         in: $/defs/directory
         from: $/defs/from
-        kind: {type: string, description: cli 或 action，省略时查询两种入口}
+        kind: {type: string, description: cli 或 action 限定入口；plugin 按名称点查本地插件，省略时只查入口}
         path: {type: string, description: 根命令下的子命令路径，多级用空格分隔}
         version: {type: string, description: 按别名@版本临时选版，指定 --from 时只填精确版本}
         source: $/defs/source
@@ -144,6 +145,7 @@ exports:
         location.entry 指出实际入口，resourceRoot 是随包资源根。查询不加载业务模块，不执行示例。
       examples:
         - {in: .}
+        - {name: notebook, from: book, kind: plugin, in: .}
         - {name: notes, from: book, kind: cli, path: title format, in: .}
         - {name: transform, from: book, kind: action, in: .}
         - {name: mark, from: marker, in: ., version: 2.0.0}
@@ -185,10 +187,10 @@ exports:
     search:
       module: ./index.ts#search
       readOnly: true
-      description: 按公开名、说明和能力声明查找动作与根命令
+      description: 按名称、说明和能力声明查找本地插件、公开动作与根命令
       examples:
         - {in: ., kind: action, text: show}
-    show: {module: ./index.ts#show, readOnly: true}
+    show: {module: ./index.ts#show, readOnly: true, description: 列出公开入口，按名称查插件概况或入口详情}
     exec: ./index.ts#exec
     inspect: {module: ./index.ts#inspect, readOnly: true}
 

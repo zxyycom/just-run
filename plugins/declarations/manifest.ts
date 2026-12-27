@@ -1,7 +1,7 @@
 import { basename, dirname, resolve } from "node:path";
 import { actionFields as selectActionFields } from "@just-run/actions/read";
 import { readDocument } from "@just-run/dsl/document";
-import { entryFields, expandManifest } from "@just-run/dsl";
+import { entryFields, expandFields, expandManifest } from "@just-run/dsl";
 import { defaultActionName, dependencies } from "@just-run/sources/references";
 import { globalFile } from "@just-run/sources/cache";
 import { requireManifest } from "@just-run/sources/dependencies";
@@ -26,11 +26,20 @@ function table(value: Json | undefined, at: string): Record<string, Json> {
   return value;
 }
 
-function origin(file: string, doc: Record<string, Json>) {
+function identity(file: string, doc: Record<string, Json>) {
   const name = doc.name === undefined ? basename(dirname(file)) : text(doc.name, file + " name");
   const version = doc.version === undefined ? "local" : text(doc.version, file + " version");
   const description = doc.description === undefined ? "" : text(doc.description, file + " description");
-  return { file, doc, name, version, description, refs: dependencies(doc, file, true) };
+  return { name, version, description };
+}
+
+// 只有模块的插件也有独立身份；不为识别插件展开入口或依赖。
+export function pluginSummary(file: string, raw: Json) {
+  return identity(file, expandFields(raw, file, ["name", "version", "description"]));
+}
+
+function origin(file: string, doc: Record<string, Json>) {
+  return { file, doc, ...identity(file, doc), refs: dependencies(doc, file, true) };
 }
 
 function actionFields(file: string, doc: Record<string, Json>) {
@@ -50,6 +59,7 @@ function commandFields(file: string, doc: Record<string, Json>, version: string)
 const shared = ["name", "version", "description", "runtime", "plugins", "devPlugins"];
 const examples = ["example", "examples"];
 const summaryFields = ["description", "version"];
+const searchFields = [...summaryFields, "capabilities"];
 
 export async function readActions(path: string, raw?: Json, extra: readonly string[] = [], keys?: readonly string[]) {
   const fields = ["runtime", "devPlugins", "defaultAction", ...extra];
@@ -94,6 +104,25 @@ export async function readEntries(path: string, raw?: Json, actions?: readonly s
   return allFields(file, doc);
 }
 
+// 搜索按种类选表。延迟字段取值时由同一次 DSL 展开补齐原始指针，包括引用和合并。
+export async function readSearchEntries(path: string, raw?: Json, kind?: "action" | "cli") {
+  const file = resolve(path);
+  const sources: Record<string, string> = {};
+  const fields = [...shared];
+  const groups = [];
+  if (kind !== "cli") {
+    fields.push("defaultAction");
+    groups.push("actions");
+  }
+  if (kind !== "action") {
+    fields.push("defaultCli", "commands");
+    groups.push("cli");
+  }
+  const doc = entryFields(raw === undefined ? await readDocument(file) : raw, file, fields, groups,
+    { actions: searchFields, plugins: "byName", sources });
+  return { ...allFields(file, doc), sources };
+}
+
 // 先选读取范围再展开：浏览列表只取摘要，点名保留所选项的完整声明。
 export function entryReader(kind?: "action" | "cli", target?: string, mode?: "browse") {
   if (kind === "cli") return readCommands;
@@ -110,7 +139,7 @@ export async function readOverview(file: string, raw?: Json) {
 }
 
 export type ActionSource = Awaited<ReturnType<typeof readActions>>;
-export type CommandSource = Awaited<ReturnType<typeof readCommands>>;
+export type CommandSource = Awaited<ReturnType<typeof readCommands>> & { sources?: Record<string, string> };
 
 export async function readGlobal<T>(read: (file: string) => Promise<T>) {
   const file = await globalFile();

@@ -1,6 +1,6 @@
 # 复用依赖管理和命令分派
 
-Manager 按命令环境或直接依赖别名查找入口、分派命令。已经选定命令树，只需解析参数、生成帮助和调用函数时，用 [CLI](../cli/README.md)。
+Manager 在选定环境中查找插件、公开动作和根命令，也能按直接依赖别名分派命令。已经选定命令树，只需解析参数、生成帮助和调用函数时，用 [CLI](../cli/README.md)。
 
 ## 选择入口
 
@@ -27,7 +27,8 @@ run: {$manage.deps: {in: ., alias: manage}}
 | 动作 | 输入示例 | 返回值 |
 | --- | --- | --- |
 | `$manage.deps` | `{in: ., alias: book}` | 直接依赖的来源、版本、目录和入口；省略 `alias` 返回列表 |
-| `$manage.search` | `{in: ., text: count}` | [按名称、说明或能力声明查找](docs/search.md)，默认查本层和直接依赖；每项的 `show` 可直接用于点查 |
+| `$manage.search` | `{in: ., text: count}` | [按名称、说明和能力声明查找](docs/search.md)，默认同查插件、公开动作和根命令；每项的 `show` 可直接用于点查 |
+| `$manage.show` | `{in: ., from: book, name: notebook, kind: plugin}` | `book` 绑定的 `notebook` 插件概况、入口列表和本版说明 |
 | `$manage.show` | `{in: ., from: book, name: count, kind: action}` | `book.count` 的契约；省略 `name` 返回列表，省略 `from` 查本层 |
 | `$manage.show` | `{in: ., from: book, name: notes, path: "title format"}` | 子命令的参数、示例和来源；`path` 是一个字符串 |
 | `$manage.inspect` | `{in: .}` 或 `{file: ../command-tree/jr.yaml}` | [展开后的清单](docs/query.md#读取展开后的清单)，含私有绑定和作者命令 |

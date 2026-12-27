@@ -65,7 +65,13 @@ test("临时浏览只选同源已下载版，不继承给调用，也不在同�
   const selected = await browse(version);
   assert.equal(selected.file, installed.file);
   assert.equal(selected.pin?.version, version);
-  const [row] = await search({ in: dirname(app), from: "book", version });
+  const rows = await search({ in: dirname(app), from: "book", version });
+  const plugin = rows.find(item => item.kind === "plugin");
+  const row = rows.find(item => item.kind === "action");
+  assert(plugin && row);
+  assert.partialDeepStrictEqual(await show(plugin.show), {
+    name: "reader", version, alias: "book", file: installed.file, entries: [{ kind: "action", name: "read" }],
+  });
   assert.equal(row.file, installed.file);
   assert.equal(row.projectVersion, version);
   assert.partialDeepStrictEqual(await show(row.show), { name: "book.read", version });

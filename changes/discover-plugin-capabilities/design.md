@@ -32,3 +32,9 @@ Manager 从选中的清单识别插件，从公开声明识别入口；按候选
 ## Open Questions
 
 无
+
+## Implementation Observations
+
+- Linux x86_64，Node 24.18.0、Bun 1.4.4。用独立 `JR_HOME` 和暂存快照验证。挂载改绑、根默认签名、合并与引用的原始位置均有回归；点查核对挂载方及实际声明方。CLI、动作与 Node 的插件识别、同组覆盖和无契约搜索结果一致。
+- `bun run gate --all` 主线 12 项通过。随后补齐构建时默认签名摘要，最终快照 `bun run check` 和 `node --test` 覆盖搜索、选源、挂载、声明、DSL 与构建等 93 项，全部通过；`bun run build` 配合 `node tests/distribution/tool-actions.integration.ts` 在临时安装目录通过。
+- 搜索与分组决策已对齐；同版文档及自有帮助由后续两项验收。未改真实安装、未测其他平台。

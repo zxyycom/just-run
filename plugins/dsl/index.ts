@@ -10,7 +10,7 @@ function manifestBody(doc: Record<string, Json>) {
   return Object.defineProperties({}, body);
 }
 
-type EntrySelection = { actions?: readonly string[]; plugins?: readonly string[] | "byName" };
+type EntrySelection = { actions?: readonly string[]; plugins?: readonly string[] | "byName"; sources?: Record<string, string> };
 
 function pick(keys: readonly string[]) {
   const selection = new Map<string, Selection | undefined>();
@@ -37,7 +37,7 @@ function selectManifest(doc: Json, file: string, entries?: EntrySelection) {
       selection.set("exports", groups);
     }
     if (!selection.size) return {};
-    const result = collect(read(manifest, "", "root", selection));
+    const result = collect(read(manifest, "", "root", selection), entries?.sources);
     if (!object(result)) throw new Error("项目清单顶层必须是对象");
     return result;
   };
@@ -72,11 +72,11 @@ export function resourceFragment(doc: Json, file: string, version?: string) {
   return fragment;
 }
 
-export function commandFragment(doc: Json, pointer: string, file?: string) {
+export function commandFragment(doc: Json, pointer: string, file?: string, sources?: Record<string, string>) {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   if (!pointer.startsWith("#/defs/")) throw new Error("内部命令需要 #/defs/ 指针");
   const { read, collect } = manifestExpansion(doc, file);
-  return collect(read({ $ref: pointer }, pointer, "command"));
+  return collect(read({ $ref: pointer }, pointer, "command"), sources, pointer.slice(1));
 }
 
 function expand(doc: Json, file?: string, files?: Map<string, Set<string>>): Json {

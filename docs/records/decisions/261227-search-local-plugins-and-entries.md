@@ -2,7 +2,7 @@
 title: 统一插件识别来源，按需列依赖、查入口和搜索
 id: 261227-search-local-plugins-and-entries
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-27T11:23:10Z
 purpose: 让使用者从依赖、搜索结果和入口详情追溯到同一个插件及版本
 background: 从公开入口反推插件会漏掉模块库，各自选择环境又可能把同一别名指向不同版本

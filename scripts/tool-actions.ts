@@ -56,7 +56,7 @@ export async function toolActions(version: string, installed: (dir: string) => s
       const alias = "action" + exports.length;
       const module = sharedModule + "#" + alias;
       if (object(source)) {
-        entryInfo(source, project.doc, at);
+        entryInfo(source, at);
         const { fields } = await actionMetadata(base, source, at, project.limits);
         actions[name] = { ...fields, module };
       } else actions[name] = module;

@@ -2,7 +2,7 @@
 title: 单一用法直接写能力条件，只有多种组合才分组
 id: 261227-group-alternative-capabilities
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-27T11:23:10Z
 purpose: 让作者就地说明一种用法的限制，也能准确表达多种条件组合
 background: 强制为唯一用法取组名增加维护负担，合并不同用法的条件又会误报命中

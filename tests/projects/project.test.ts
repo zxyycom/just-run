@@ -82,7 +82,7 @@ exports:
 
   const mark = await cli("global-jr", cwd, "show", "--in", "..", "--from", "marker", "mark");
   assert.partialDeepStrictEqual(mark, {
-    name: "marker.mark", provider: "stamp", version: "1.0.0", description: "标记输入", example: "run: {$mark: hello}",
+    name: "marker.mark", provider: "stamp", version: "1.0.0", description: "", example: "run: {$mark: hello}",
   });
   const loaded = file("author/loaded");
   assert(!existsSync(loaded), "发现不应加载模块");

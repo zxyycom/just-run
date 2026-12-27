@@ -18,6 +18,7 @@ test("公开摘要按原声明定位，只取动作的说明和版本，保留�
   const reads: string[] = [];
   const contract = {
     module: "./draw.mjs",
+    get capabilities() { reads.push("capabilities"); return {}; },
     get schema() { reads.push("schema"); return true; },
     get callbacks() { reads.push("callbacks"); return {}; },
   };
@@ -29,7 +30,7 @@ test("公开摘要按原声明定位，只取动作的说明和版本，保留�
       cli: { draw: { call: "$draw" } },
     },
   };
-  const base = { provider: "studio", version: "1.2.3", description: "画室" };
+  const base = { provider: "studio", version: "1.2.3", description: "" };
   const actions = [
     { ...base, kind: "action", name: "draw", version: "3.0.0", description: "画图" },
     { ...base, kind: "action", name: "other" },
@@ -133,7 +134,10 @@ test("搜索两个发行别名共读一次使用方锁，点查才核对映射�
   });
   const count = (path: string) => reads.mock.calls.filter(call => call.arguments[0] === path).length;
   const query = { in: dirname(app) };
-  const rows = await search(query);
+  const candidates = await search(query);
+  assert.deepEqual(new Set(candidates.filter(row => row.kind === "plugin").map(row => row.alias)),
+    new Set([undefined, "book", "old"]));
+  const rows = candidates.filter(row => row.kind === "action");
   assert.deepEqual(rows.map(row => [row.alias, row.name]), [[undefined, "book.local"], ["book", "read"], ["old", "read"]]);
   assert.equal(count(file("jr.lock")), 1);
   const [own, book, old] = rows;

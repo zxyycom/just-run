@@ -1,11 +1,13 @@
 import { dirname, resolve } from "node:path";
 import { mountCommands, type CommandImports, type CommandTree } from "@just-run/cli/mounts";
+import { commandManifest, commandOrigin } from "@just-run/cli/tree";
 import { terminalMode } from "@just-run/cli/output";
 import { checkName, text, type Binding, type Json, type SettingsSource } from "@just-run/contracts";
+import { child, object } from "@just-run/contracts/values";
 import { commandFragment } from "@just-run/dsl";
 import { selectCommands } from "./command-selection.ts";
 import { entryInfo } from "@just-run/sources/metadata";
-import { entryReader, readCommands, readSettingsCommands, type ActionSource, type CommandSource, type FullManifest } from "./manifest.ts";
+import { entryReader, readCommands, readSearchEntries, readSettingsCommands, type ActionSource, type CommandSource, type FullManifest } from "./manifest.ts";
 import { summary } from "./details.ts";
 import type { Pins } from "@just-run/sources/release";
 import { browseSource } from "@just-run/sources/resolve";
@@ -29,12 +31,23 @@ export type Entry = {
   defaultCli?: string;
   help?: string;
 } & (
-  | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean; settings?: SettingsSource }
+  | { kind: "cli"; entry: string; manifest: string; exportName?: string; terminal?: boolean; settings?: SettingsSource;
+      capabilities?: { value: unknown; path: string } }
     & (CommandTree | { tree?: never; targets?: never })
   | { kind: "action"; entry?: never; manifest?: never; settings?: SettingsSource } & Omit<Binding, "plugin">
 );
 
 type Command = Extract<Entry, { kind: "cli" }>;
+
+// 挂载名属于本层，原声明身份随命令树传递，不从调用目标推断。
+export function commandDeclaration(tree: CommandTree["tree"]) {
+  const origin = tree[commandOrigin];
+  const file = tree[commandManifest];
+  if (!origin || !file) return;
+  const { provider, version, name } = origin;
+  return { file, provider, version, name };
+}
+
 type Listing = { entries: Command[]; expand: ReturnType<typeof mountCommands>["expand"] };
 type Walk = Traversal & { listings: Map<string, Completed<Listing>> };
 type Query = { names?: Set<string>; fragments?: Map<string, Json> };
@@ -52,10 +65,33 @@ export async function entrySummaries(
   return { file: source.file, projectVersion: source.version, entries: entries.map(summary) };
 }
 
+function sourcePath(file: string, sources: Record<string, string>, path: string) {
+  const pointer = sources[path] ?? path;
+  return pointer.startsWith("/") ? file + "#" + pointer : resolve(dirname(file), pointer);
+}
+
+// 能力数据只随搜索返回；普通摘要、详情和运行时绑定都不增加字段。
+export async function searchSummaries(file: string, raw: Json, kind?: Entry["kind"], find = browseSource(file)) {
+  const source = await readSearchEntries(file, raw, kind);
+  const entries = await listEntries(source, undefined, undefined, kind, { file, find });
+  const summaries = entries.map(entry => {
+    if (entry.kind === "cli") return {
+      ...summary(entry), capabilities: entry.capabilities, declaration: entry.tree && commandDeclaration(entry.tree),
+    };
+    const spec = source.actions[entry.name];
+    const capabilities = object(spec) && spec.capabilities !== undefined
+      ? { value: spec.capabilities, path: sourcePath(file, source.sources, child("/exports/actions", entry.name) + "/capabilities") } : undefined;
+    return { ...summary(entry), capabilities };
+  });
+  const { name, version, description } = source;
+  return { name, version, description, entries: summaries };
+}
+
 export async function listEntries(
   file: string | ActionSource | CommandSource, version?: string, target?: string, kind?: Entry["kind"], mode?: Scope["mode"],
 ): Promise<Entry[]> {
-  const source = typeof file === "string" ? await entryReader(kind, target, mode && "browse")(file) : file;
+  const source: ActionSource | CommandSource = typeof file === "string"
+    ? await entryReader(kind, target, mode && "browse")(file) : file;
   if (mode === "browse") mode = { file: source.file, find: browseSource(source.file) };
   if (kind === "action") {
     if (!("actions" in source)) throw new Error(source.file + "：未读取动作");
@@ -65,7 +101,8 @@ export async function listEntries(
   const walk: Walk = { listings: new Map() };
   // 完整查询的动作和命令共用一次来源选择，但各自只解释需要的声明。
   const scope: Scope = {
-    read: !mode && complete(source) && (kind === "cli" || target === undefined) ? readSettingsCommands : readCommands,
+    read: source.sources ? (file, raw) => readSearchEntries(file, raw, "cli")
+      : !mode && complete(source) && (kind === "cli" || target === undefined) ? readSettingsCommands : readCommands,
     mode,
     dependencies: new Map(), selections: kind ? undefined : new Map(),
   };
@@ -93,14 +130,17 @@ function listing(source: CommandSource, parents: string[], query: Query, scope: 
 
 async function declarations(opened: Commands, { names, fragments }: Query, walk: Walk): Promise<Listing> {
   const { definition, chain, scope } = opened;
-  const { file, doc, name: provider, version, defaultCli } = definition;
+  const { file, name: provider, version, defaultCli } = definition;
   const origin = { provider, version, defaultCli, defaultAction: "defaultAction" in definition && typeof definition.defaultAction === "string" ? definition.defaultAction : undefined };
   const entries: Command[] = [];
   const selected = selectCommands(definition, names, fragments);
   const imports = await commandImports(opened, selected.imports, walk);
-  const commands = mountCommands({ ...definition, cli: selected.cli }, imports);
+  const { sources } = definition;
+  const commands = mountCommands({
+    ...definition, cli: selected.cli, sourcePath: sources && (path => sourcePath(file, sources, path)),
+  }, imports);
   const seen = new Set<string>();
-  for (const { name, spec, targets, settings } of commands.declarations()) {
+  for (const { name, spec, targets, settings, description, capabilities } of commands.declarations()) {
     if (names && !names.has(name)) continue;
     const at = file + " exports.cli." + name;
     checkName(name, at);
@@ -115,7 +155,9 @@ async function declarations(opened: Commands, { names, fragments }: Query, walk:
       const child = await listing(found.definition, chain, { names: new Set([member]) }, scope, walk);
       if (child.entries.length) throw conflict();
     }
-    const info = { name, declaredName: name, ...origin, kind: "cli" as const, manifest: file, settings, ...entryInfo(spec, doc, at) };
+    const info = { name, declaredName: name, ...origin, kind: "cli" as const, manifest: file, settings,
+      ...entryInfo(spec, at), ...(capabilities && { capabilities }) };
+    if (description) info.description = description;
     if (targets) {
       entries.push({ ...info, entry: file, tree: spec, targets });
     } else {
@@ -151,14 +193,14 @@ async function commandImports(
     const fragments = new Map<string, Json>();
     for (const pointer of mount.pointers) {
       if (!source.doc) throw new Error(at + "：没有可供引用的源码声明 " + pointer);
-      fragments.set(pointer, commandFragment(source.doc, pointer, source.file));
+      fragments.set(pointer, commandFragment(source.doc, pointer, source.file, definition.sources));
     }
     const child = await listing(definition, opened.chain, { names: mount.names, fragments }, opened.scope, walk);
     imports.set(alias, {
       entries: child.entries,
       internal(pointer) {
-        const { spec, targets, settings } = child.expand(pointer, fragments.get(pointer));
-        return { name: pointer, tree: spec, targets, settings };
+        const { spec, targets, settings, capabilities } = child.expand(pointer, fragments.get(pointer), pointer.slice(1));
+        return { name: pointer, tree: spec, targets, settings, capabilities };
       },
     });
   }

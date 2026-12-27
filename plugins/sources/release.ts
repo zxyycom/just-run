@@ -177,7 +177,7 @@ function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, ch
     }
     if ("native" in spec) throw new Error(at + "：发行入口需要模块，不能指定 native");
     // 浏览动作只核对入口路径，保留锁内原值用于核对缓存身份，不展开或复制契约。
-    if (mode !== "browse" || kind === "cli") entryInfo(spec, doc, at);
+    if (mode !== "browse" || kind === "cli") entryInfo(spec, at);
     text(spec.module, at + ".module");
   }
   const cli: Record<string, ModuleEntry> = Object.create(null);

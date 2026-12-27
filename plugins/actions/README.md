@@ -6,7 +6,8 @@
 
 ## 在仓库外准备源码包
 
-用 Node.js 24.18+。从同版源码的 `plugins/` 复制以下目录，保留并排布局、包清单和锁文件，不复制 `node_modules`。在各目录内分别运行命令；`link:` 只建链接，不替相邻包恢复依赖。
+用 Node.js 24.18+ 和 pnpm 11.9.0。从同版源码的 `plugins/` 复制以下目录，保留并排布局、包清单和锁文件，不复制 `node_modules`。
+在各目录内分别运行命令；`link:` 只建链接，不替相邻包恢复依赖。
 
 | 需要什么 | 目录与命令 |
 | --- | --- |
@@ -92,7 +93,7 @@ console.log(await callAction(file, "transform", { text: "JR", via: { $bracket: {
   返回 `{name, at, module, spec, options}`。
 - 只需绑定选项时用 `bindingOptions(spec, base, at, limits?, fallback?)`，`base` 为清单所在目录。它和 `parseAction` 都不编译 Schema。
 
-已自行核实模块和绑定选项时，用 `@just-run/actions/bind`。在放有 [text.mjs](../../examples/command-tree/text.mjs) 的 `app/` 中试：
+已导入受信模块并核实绑定选项时，用 `@just-run/actions/bind`。这个入口运行时只加载 Contracts 的值和模块检查函数。在放有 [text.mjs](../../examples/command-tree/text.mjs) 的 `app/` 中试：
 
 ```js
 import { bindModule } from "@just-run/actions/bind";

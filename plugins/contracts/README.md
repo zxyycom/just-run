@@ -27,14 +27,17 @@ JS
 
 ## 找到请求中的本地附件
 
-用 `@just-run/contracts/local-inputs` 解码槽表：`const registry = readSlots({ show: ["/src"] })`。
-展开请求后，调用同一入口的 `visitLocalInputs(tasks, registry, visit)`：
+从 `@just-run/contracts/local-inputs` 导入 `readSlots` 和 `visitLocalInputs`。用目标服务的槽位表[展开任务](../dsl/README.md#保留调度要求)，再定位本地输入：
 
-- `{ $file: "a" }` 放在 `show` 的 `src` 中会通知 `visit`，放在 `label` 中仍是普通数据。
-- 交接时用 `nested(binding, input, "nearest")` 只检查最近一层调用，省略第三个参数仍检查全部声明。
-  例如父动作声明 `/via` 和 `/via/$inner/src`，若 `via` 调用 `inner`，就只按 `inner` 的声明解释 `src`，与父槽位的声明顺序无关。
+1. `const registry = readSlots({ show: ["/src"] })` 将槽位表转为按动作名索引的 `Map`。没有槽位的动作用 `[]`，缺少绑定时无法确认输入。
+2. `visitLocalInputs(tasks, registry, ({ kind, value }) => console.log(kind, value))` 遍历展开后的任务。
+   对 `show` 的输入 `{ src: { $file: "a" }, label: { $file: "b" } }`，只输出 `file a`。
 
-定位附件不读取文件。[Remote](../service/remote/README.md) 据此拒绝需要本地读取的请求；要传送附件，用 [Inputs](../inputs/README.md#只交接声明过的附件) 指定读取基准。
+定位时用 `nested(binding, input, "nearest")` 逐层检查。父动作声明 `/via` 和 `/via/$inner/src` 时，若 `via` 调用 `inner`，就只按 `inner` 的声明解释 `src`，与父槽位顺序无关。
+
+直接调用 `nested(binding, input)` 则检查传入的全部槽位。
+
+定位不读取文件。[Remote](../service/remote/README.md#按值提交新请求) 据此拒绝本地输入；授权传送附件用 [Inputs](../inputs/README.md#只交接声明过的附件)。
 
 ## 只处理值或检查模块
 
@@ -43,5 +46,5 @@ JS
 - 检查模块的默认导出和钩子时，从 `@just-run/contracts/plugin` 导入 `checkPlugin`。
   `checkPlugin({ default: () => 3 }, "count")` 通过；加上 `key: 1` 会指出 `count` 的 `key` 必须是函数。校验输入或结果用 [Schema](../schema/README.md)。
 
-包根仍导出值工具和 `Json`、`Task`、`Binding` 等类型。
+包根导出值工具和 `Json`、`Task`、`Binding` 等类型。
 `@just-run/contracts/bindings` 提供 `readBindingOptions`，也转导 `/plugin` 的 `checkPlugin` 和 `OptionalPackageMissing`。

@@ -10,7 +10,7 @@
 
 传两个字符串则按动作名和原文处理。例如 `await readInvocation("count", "-")` 得到的请求是 `{ run: { $count: "-" } }`，不会读流。
 
-只要文档值时，同一入口的 `await readCommandInput(file, stdin)` 读取请求文件，`file` 为 `"-"` 时读取标准输入。单独导入 `/invocation` 不加载附件摘要或暂存实现。
+只要文档值时，用同一入口的 `await readCommandInput(file)`。传 `"-"` 读取标准输入，也可用第二个参数 `{ open: () => readable }` 提供自己的流。
 
 ## 只交接声明过的附件
 
@@ -36,11 +36,11 @@ JS
 
 回调只收到一个文件。`src` 变为 `{ sha256, size }`，`label` 仍为 `{ $file: "-" }`。如果把 `src` 也改成 `{ $file: "-" }`，会因请求已占用标准输入而失败。
 
-实际交接时，用目标服务的槽位声明。表项可以是上例的路径数组，也可以是 `{ slots: ["/src"], opaque: ["/raw"] }`。
-表项损坏时，`prepareInputs` 抛出 `@just-run/inputs` 导出的 `InvalidSlots`；缺少目标绑定或本地未授权不属于此类。
+实际交接时，按目标服务的[槽位表逐层定位附件](../contracts/README.md#找到请求中的本地附件)。表项可以是上例的路径数组，也可以是 `{ slots: ["/src"], opaque: ["/raw"] }`。
+槽位表格式错误时，`prepareInputs` 抛出 `@just-run/inputs` 导出的 `InvalidSlots`。缺少目标绑定也会失败，但不属于此类。
 
 - 省略 `base` 只做检查：遇到可达的本地输入就报错，否则返回原请求。
 - 核准[读取路径和接收方](../service/docs/requests/files.md#授权本机附件)后才传入 `base`。它只用于定位，不限制文件访问范围。
   `$eagle` 和 `$library` 还需[同名解析器](../service/docs/requests/files.md#从源码客户端补传)。整批通过检查后才读原件，按摘要补件，返回展开后的实际任务和调度，供调用方提交。
 
-请求含 `schedule` 时，`prepareInputs` 会先检查调度要求。此时 DSL 须能解析 `@just-run/execution/policy`。检查[同批前置关系](../execution/docs/scheduling.md#同批前置关系)还需调度内核。
+即使省略 `base`，请求含 `schedule` 时 `prepareInputs` 也会[检查调度要求](../dsl/README.md#保留调度要求)。此时 DSL 须能解析 `@just-run/execution/policy`。检查[同批前置关系](../execution/docs/scheduling.md#同批前置关系)还需调度内核。

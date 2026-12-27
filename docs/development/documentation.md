@@ -14,14 +14,14 @@
 
 ### 核对核心插件说明
 
-[每个核心插件](../records/decisions/261227-describe-every-core-plugin.md)都要说明用途，即使只提供一个函数。只提供 Node 模块时，按 `package.json` 的导出写用法，JR 的动作和命令列表可以为空。
+[每个核心插件](../records/decisions/261227-describe-every-core-plugin.md)都要在 `jr.yaml` 写明名称和用途，在同目录的 `README.md` 给出使用前提、实际入口和能核对结果的最小示例。
+只有一个函数也一样。只提供 Node 模块时，按 `package.json` 的导出写用法，JR 的动作和命令列表可以为空。
 
-按 `plugins/` 下的 `jr.yaml` 或 `package.json` 所在目录去重，包括嵌套的 [Remote](../../plugins/service/remote/README.md)。排除 `plugins/extensions/`、示例、测试、夹具、测量和配套资源目录。
+1. **查缺项**。在仓库根运行 `bun run docs`，核对“核心插件说明”待补为零：`name` 和 `description` 都是非空字符串，[阅读入口](../../plugins/declarations/README.md#阅读入口)指向本目录的 README。
+2. **试用**。看名称和简述能否区分用途。只按 README 准备依赖，调用示例中的模块、动作或命令，核对结果。
 
-没有 Node 包的客户端也要检查。仅在 `plugins/client-*/` 根目录额外识别 `pyproject.toml` 和 `Cargo.toml`，这样即使漏了 `jr.yaml`，项目也会列入待补项。
-
-1. **查缺项**。在仓库根运行 `bun run docs`，确认“核心插件说明”待补为零。每个项目的 `jr.yaml` 须提供非空的 `name` 和 `description`，[阅读入口](../../plugins/declarations/README.md#阅读入口)须指向同目录的 `README.md`。
-2. **试用**。人工判断名称和简述能否区分用途。按 README 备好最小依赖，调用实际导出的模块、动作或命令，核对示例结果。
+检查按 `plugins/` 下的 `jr.yaml` 或 `package.json` 所在目录去重，包括嵌套的 [Remote](../../plugins/service/remote/README.md)。排除扩展、示例、测试、夹具、测量和配套资源目录。
+仅在 `plugins/client-*/` 根目录还识别 `pyproject.toml` 和 `Cargo.toml`。
 
 ## 区分正文和资源
 

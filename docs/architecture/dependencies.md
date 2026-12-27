@@ -25,14 +25,16 @@ flowchart LR
 
 每个入口默认只引入表内列出的能力。这里看运行时加载，源码包的[依赖和链接](../development/setup.md#单独消费源码入口)另查。提出新依赖时，先用移除前后的对照说明哪个入口的什么结果会改变。
 
-[Contracts](../../plugins/contracts/README.md) 的 `/values` 处理值和指针，表中不逐项列出。`/json`（复制与摘要）、`/slots`（识别嵌套调用）和 `/plugin`（检查模块导出）都复用它，不加载定义 `compose` 的动作模型。
+[Contracts](../../plugins/contracts/README.md) 的 `/values` 处理值和指针，`/json` 复制值和计算摘要。表中省略这两项基础操作。
+它们与 `/slots`（识别嵌套调用）、`/plugin`（检查模块导出）都可独立于包根的动作模型使用。
 
 | 使用入口 | 使用哪些能力 |
 | --- | --- |
-| 基础 CLI、文档读写、路径、原生进程、事件、时间、统计、能力匹配 | 各自独立，不预设相互依赖 |
+| 基础 CLI、文档读写、路径、原生进程、进程内事件投递、时间计算、统计、能力匹配 | 各自独立，不预设相互依赖 |
 | [Schema](../../plugins/schema/README.md) 校验和任务预检 | 包根用 Ajv 校验已有值；`/preflight` 另用 Contracts 的 `/slots` 识别嵌套调用、`/plugin` 报告缺包 |
 | DSL 展开清单 | 文档读写 |
-| DSL 解析请求 | 读文本的 `/document` 不加载 Contracts；展开无调度任务的 `/tasks` 使用槽位。完整请求入口 `/request` 还使用 Execution 的策略校验 |
+| DSL 解析请求 | `/document` 读文本，不加载 Contracts；`/tasks` 按槽位展开任务；`/request` 另用 Execution 校验调度策略 |
+| [Inputs](../../plugins/inputs/README.md) 读取请求、准备附件 | `/invocation` 用 DSL 读文档、用 Contracts 检查动作名。准备附件用 DSL 展开任务和 Contracts 的 `/local-inputs` 定位附件，读原件时才用 Paths 计算摘要 |
 | Settings 的 `/schema` | 用 Schema 校验声明，按 [Paths 的包名规则](../../plugins/paths/README.md#检查包名)检查 `settings.id` |
 | Settings 的 `/layers` | 声明校验、文档读写和路径解析；可用调用方传入的函数取默认值 |
 | Settings 默认入口 | 分层解析、取值请求和回调授权；实际取值或调用已授权回调时按需执行全局清单中的本地动作 |
@@ -43,7 +45,8 @@ flowchart LR
 | 本地 Runtime | 执行、批次执行 |
 | 调度器、受调度的执行 | 调度器使用调度内核；调度执行组合调度器与执行 |
 | 触发规则、托管执行 | 规则使用事件与时间；托管使用调度执行、规则、状态存储与恢复 |
-| 服务端、客户端 | 各自使用通信契约，服务端另用托管执行 |
+| 服务端、客户端 | 各自使用通信契约，服务端另用托管执行。Remote 和 Service 的 Node 客户端按需查询槽位，用 Contracts 的 `/local-inputs` 识别本地输入 |
+| [Events 的服务动作](../../plugins/events/README.md#向已有服务上报) | `observe` 在调用方取值；四个动作都由 Service 客户端发送管理请求 |
 | [Sources](../../plugins/sources/README.md) 的 `/package-name` | 非空文本和 Paths 的包名规则，不加载 DSL、选源或缓存 |
 | 来源解析、依赖锁 | 来源解析使用文档读写和路径；依赖锁使用文档读写 |
 | [pnpm 包管理](../../plugins/pnpm/README.md) | 用 Paths 检查随版包名、读写文件和取得工作区锁，另用 semver 和 yaml，不依赖 Sources |
@@ -72,8 +75,10 @@ flowchart LR
 
 - [事件投递](../../plugins/events/events.ts)和[时间计算](../../plugins/time/time.ts)独立可用。选择两个包的 `/triggers` 时，还要调度内核的触发规则，处理[错过多轮的巡检](../../plugins/service/docs/operations/events.md#选择触发条件)等情形。
 - Runtime 的[内存数据交接](../../plugins/runtime/docs/data.md#选择交接方式)可以直接传值或借用。订阅变化或增量交接时，内存提供方才需要事件流。
-- 按地址连接的客户端使用回执契约和请求槽位区分普通数据与本地输入。按实例名连接还需本机实例管理，命令上传附件还需准备输入。托管端冻结动作时，要一并保存[延迟读取的资源](../../tests/hosting/host-bindings.test.ts)供原单恢复。
+- [Remote](../../plugins/service/remote/README.md#按值提交新请求) 按地址提交，只检查任务中的本地输入，调度交给服务校验。按实例名连接还需本机实例管理；[授权补传](../../plugins/service/docs/requests/files.md#授权本机附件)用 Inputs 准备附件。
+- 托管端冻结动作时，要一并保存[延迟读取的资源](../../tests/hosting/host-bindings.test.ts)供原单恢复。
 - 读锁不需要动作校验器。安装入口要在缓存锁落盘前校验外置契约，因此由[安装方](../../plugins/install/install.ts)提供校验步骤。构建制品时也不能只复制必装依赖，须按选用的入口[恢复本地可选链接](../../tests/distribution/root-manifest.integration.ts)。
 - 构建时，检查组合请求需要展开槽位并校验调度策略。执行[作者请求](../../plugins/build/docs/artifacts.md)或[资源生成动作](../../plugins/build/docs/resources.md)才需要本地动作执行器。
+  从源码编译[命令树默认运行时](../../plugins/build/README.md#在-node-中只构建一条命令)要有调度内核源码，单独构建普通脚本则不需要。
 
 默认 JR 如何选用这些入口，见[根清单和实现分工](assembly.md#维护根清单)。业务项目也可自行组合，例如[判题工具](../../plugins/extensions/system-one/examples/system-one-composition.md)用回调选择发送和统计实现。

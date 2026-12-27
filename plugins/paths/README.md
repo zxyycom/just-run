@@ -1,4 +1,4 @@
-# 判断路径是否在指定目录内
+# 检查路径和包名，按路径加锁
 
 要记录输出目录下的文件名，用 `relativeWithin(root, file)` 取相对路径。它能区分 `out` 的子路径和名字同样以 `out` 开头的相邻目录。
 
@@ -37,8 +37,8 @@ import { checkPackageName } from "@just-run/paths";
 checkPackageName("@lab/stamp", "settings.id");
 ```
 
-上例通过。换成 `@lab/CON.txt` 会抛错，指出 `settings.id`。
-只接受单名或 `@作用域/包名`，总长不超过 214 个字符。各段不能以点结尾或使用设备名。这里不查依赖声明、安装位置或版本。
+接受单名或 `@作用域/包名`，总长不超过 214 个字符。作用域和包名可用英文字母、数字、`_`、`~`、`-` 和 `.`，点只能出现在中间。
+用作路径的各段还要避开设备名。上例通过，换成 `@lab/CON.txt` 会抛错并指出 `settings.id`。
 
 ## 选用其他文件操作
 
@@ -46,8 +46,11 @@ checkPackageName("@lab/stamp", "settings.id");
 
 读写文本用 `/text`，计算文件内容摘要用 `/fingerprint` 的 `fileSha256`。
 
-从 `@just-run/paths/lock` 导入 `lockStore`。调用 `const lock = await lockStore(file)` 会创建缺失的父目录。取得锁后，在 `finally` 里 `await lock.unlock()`。
+## 按路径加锁
+
+从 `@just-run/paths/lock` 导入 `lockStore` 和 `isLockConflict`。用 `const lock = await lockStore(file)` 申请锁，缺失的父目录会自动创建。
+取得锁后，在 `finally` 里 `await lock.unlock()`。
 
 `lock.path` 由父目录的真实路径和文件名组成。本机调用方对同一路径互斥，不锁整个目录，也不阻止绕过锁的读写。
 
-申请失败时，同一入口的 `isLockConflict(error)` 只识别锁端点已被占用的情况（`error.cause.code === "EADDRINUSE"`）。是否等待由调用方决定；其他错误不要当作争锁。
+申请失败时，把捕获的错误传给 `isLockConflict(error)`。返回 `true` 表示锁端点已被占用，由调用方决定是否等待；其他错误按原原因处理。

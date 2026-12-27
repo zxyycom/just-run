@@ -4,7 +4,7 @@
 
 ## 安装前核对本地包
 
-将 `@just-run/pnpm` 链接到[同版源码](../../docs/development/setup.md#单独消费源码入口)。保留相邻的 `contracts` 和 `paths`，按本包的锁恢复 `semver` 和 `yaml`，无需 Sources。
+保留相邻的 `contracts` 和 `paths`，按本包的锁恢复链接、`semver` 和 `yaml`。其他项目将 `@just-run/pnpm` 链接到这个[同版源码目录](../../docs/development/setup.md#单独消费源码入口)。
 准备好系统 tar，在 `plugins/pnpm/` 用 Node.js 24.18+ 运行，把路径换成已有的受信 `.tgz`：
 
 ```sh
@@ -29,6 +29,6 @@ JS
 - pnpm 成功后才调用异步函数 `apply()`，其返回值就是调用结果。若检查失败，在回调中抛错，`withPnpm` 会[尝试恢复声明、锁和模块](../install/docs/dependencies.md#移除依赖与处理失败)。回调自行写出的其他文件由调用方负责。
 - 非冻结的 `install` 和 `add` 可用 `resources` 指向含 `packages/bundled.json` 的完整 JR 资源目录。随版包只匹配精确版本，优先保留已锁定的包和用户指定的来源。
 
-`withPnpm` 以工作区根的 `package.json` 路径互斥，直到 `apply` 或失败回滚结束。不同成员也共用这把锁。遇到“无法独占 pnpm 工作区”时，等同一工作区的并行操作结束后重试。
+`withPnpm` 按工作区根的 `package.json` [路径加锁](../paths/README.md#按路径加锁)，直到 `apply` 或失败回滚结束。不同成员共用这把锁。遇到“无法独占 pnpm 工作区”时，等并行操作结束后重试。
 
 只需制包时用 `runPnpm(directory, args)`。`args` 数组必须依次为 `pack`、`--out` 和获准写入的输出文件绝对路径。

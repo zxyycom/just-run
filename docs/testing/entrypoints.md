@@ -14,7 +14,7 @@
 | 分派作者请求时检查哪些声明？ | [按名分派](../../tests/distribution/author.test.ts)只展开选中的作者命令，内置构建和发布仍检查完整清单；目录与调用槽位分别检查旧键冲突 |
 | 回调依赖未安装时还能用哪些入口？ | [声明方选源、改挂、预览和实际取用](../../tests/projects/optional-package.test.ts) |
 | 命令收到哪些参数？ | [声明诊断、帮助、分派与转发](../../tests/projects/command-tree.test.ts) |
-| 文件和附件来自哪里？ | [同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理](../../tests/execution/inputs-invocation.test.ts) · [摘要去重、损坏补件与中断清理](../../tests/execution/inputs.test.ts) |
+| 文件和附件来自哪里？ | [同名文件、`baseDir`、stdin 冲突、1 MiB 边界与取消清理](../../tests/execution/inputs-invocation.test.ts) · [客户端对照：父子槽位、拒绝与交接](../../tests/service/client-boundary.test.ts) · [摘要去重、损坏补件与中断清理](../../tests/execution/inputs.test.ts) |
 | 声明和回调在哪一步校验？ | [跨文件声明](../../tests/projects/manifest-dsl.test.ts) · [原生 `$ref`、槽位与回调](../../tests/execution/schema-inputs.test.ts) · [声明生成和双方校验](../../tests/distribution/declarations.test.ts) |
 | 请求怎样展开和执行？ | [不加载执行层读取文档](../../tests/execution/document.test.ts) · [合并规则和输入来源](../../tests/execution/requests.test.ts) · [预览、只读限制和恢复后的实际调用](../../tests/execution/local.test.ts) · [组合运行](../../tests/projects/composition.test.ts) |
 

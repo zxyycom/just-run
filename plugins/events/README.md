@@ -13,7 +13,8 @@
 
 ### 用只读动作采样上报
 
-沿用[监测项目](../service/docs/operations/attachments.md#接入监测项目试跑余额提醒)的工作目录。确认管理员已启用 `watch` 并[授权上报 `balance/demo`](../service/docs/operations/instances.md#为监测项目授权上报)。从完整发行版复制整个 [`plugins/events/`](jr.yaml)，保留相对路径。在 `monitor/` 旁的 `jr.yaml` 中配置：
+沿用[监测项目](../service/docs/operations/attachments.md#接入监测项目试跑余额提醒)的工作目录。确认管理员已启用 `watch` 并[授权上报 `balance/demo`](../service/docs/operations/instances.md#为监测项目授权上报)。
+在 `monitor/` 旁的 `jr.yaml` 中绑定两个动作来源。下例将完整发行版的 `plugins/events/` 整目录复制到工作目录的同名路径；已有 `events` 绑定时只加 `sample`：
 
 ```yaml
 plugins:
@@ -21,7 +22,7 @@ plugins:
   sample: {module: ./monitor/account.mjs#check, readOnly: true}
 ```
 
-`value` 可直接传数值，也可像下例一样在调用方取值。采样失败时不发送观测。
+`value` 可直接传数值，也可像下例一样在调用方用 `sample` 取得 `30`。采样失败时不发送观测。
 
 上报方在调用进程中注入 `JR_REPORT`，按实际地址准备 `report.yaml`。示例接在 `monitor/observe.yaml` 的序号 1 之后；若已报过序号 2，改用更大序号。
 
@@ -36,7 +37,8 @@ run:
     value: {$sample: 30}
 ```
 
-在工作目录用 `global-jr preview report.yaml` 核对输入，确认后执行 `global-jr run report.yaml`。
+用 `global-jr preview report.yaml` 核对 `action` 为 `events.observe`、`input.value` 为 `{$sample: 30}`。
+确认后执行 `global-jr run report.yaml`。
 
 `observe` 和 `emit` 返回 `{accepted: true}` 只表示服务处理了上报，重复序号不会产生新批次。等待回执时取消，动作不会自动重发，服务仍可能已收到上报。由管理员[核对阈值复位和下一次提醒](../service/docs/operations/events.md#从请求上报)。
 

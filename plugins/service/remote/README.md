@@ -4,13 +4,12 @@
 
 ## 离线核对提交号和等待条件
 
-用 Node.js 24.18+，在[准备好的源码环境](../../../docs/development/setup.md#从本仓运行)进入 `plugins/service/remote/`。如果只需要地址客户端，也可以单独准备同版源码：
+用 Node.js 24.18+，可直接在[准备好的源码环境](../../../docs/development/setup.md#从本仓运行)试跑，也可单独准备同版源码：
 
 1. 保留 `plugins/{contracts,dsl,schema}` 和 `plugins/service/remote` 的相对布局。
 2. 在 `dsl`、`schema`、`remote` 各自运行 `pnpm install --ignore-workspace --prod --frozen-lockfile --ignore-scripts`。`contracts` 无需安装依赖。
-3. 在应用中将 `@just-run/remote` 链到 `remote`。
 
-在 `remote` 目录运行：
+在 `plugins/service/remote/` 运行：
 
 ```sh
 node --input-type=module <<'JS'
@@ -25,7 +24,8 @@ JS
 
 ## 查询已有批次
 
-在应用中[链接同版源码包和依赖](../../../docs/development/setup.md#单独消费源码入口)。`openRemote` 调用时就会探活，先确认地址可信。跨机须用 HTTPS，连接 HTTPS 必须用 `tokenEnv` 指定令牌环境变量名。`signal` 可中断客户端等待，不会取消服务上的工作。
+在应用中把 `@just-run/remote` [链接到准备好的源码包](../../../docs/development/setup.md#单独消费源码入口)。`openRemote` 调用时就会探活，先确认地址可信。
+跨机须用 HTTPS，连接 HTTPS 必须用 `tokenEnv` 指定令牌环境变量名。`signal` 可中断客户端等待，不会取消服务上的工作。
 
 ```js
 import { openRemote } from "@just-run/remote";
@@ -39,10 +39,11 @@ export async function follow(connect, id, tokenEnv, signal) {
 
 ## 按值提交新请求
 
-用 `client.submit(id, request)` 传请求对象。普通值和已有的 `{ sha256, size }` 引用可直接提交。请求中出现 `$file`、`$eagle` 或 `$library` 键时，Remote 会先查一次目标槽位：
+用 `const receipt = await client.submit(id, request)` 取得批次回执。普通值和已有的 `{ sha256, size }` 引用可直接提交。
+请求中出现 `$file`、`$eagle` 或 `$library` 键时，Remote 先查服务的[槽位表](../../contracts/README.md#找到请求中的本地附件)，再按[完整请求展开任务](../../dsl/README.md#保留调度要求)：
 
-- Remote 按[完整请求展开任务](../../dsl/README.md#保留调度要求)，包括指向 `schedule` 中某个值的引用。展开后落在可达调用槽内的本地输入会被拒绝，不读文件，也不提交。
-- 只在槽外出现的同名字段仍是数据。Remote 原样提交请求，保留引用和 `schedule`，由服务校验调度。
+- 确认没有可达的本地输入时，原样提交请求，保留引用和 `schedule`，由服务校验调度。槽外的同名字段仍是数据。
+- 找到本地输入或无法确认槽位时，停止提交，不读本地文件。
 
 提交中断时按原号查询；已有回执时，传给 `client.wait` 以便[核对接管和执行身份](../docs/requests/batches.md#根据回执继续)。
 

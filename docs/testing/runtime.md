@@ -13,7 +13,7 @@
 | 嵌套深度 | [独立保护器、求键、回调与外部取消](../../tests/execution/depth.test.ts) · [跨 Settings 包副本计层](entrypoints.md#核对插件设置) |
 | 定向查找与复用 | [重名、循环、并发首调和契约复用](../../tests/projects/targeted-loading.test.ts) · [跨项目转导与不同入口失败后的初始化次数](../../tests/projects/runtime-boundary.test.ts) |
 | 实例与数据 | [共享、依赖回滚与关闭](../../tests/hosting/lifecycle.test.ts) · [不同提供方、修订冲突和借用](../../tests/execution/data-access.test.ts) · [传值、增量与漏报恢复](../../tests/execution/handoff.test.ts) |
-| 服务调用方 | [同键读取](../../tests/service/consumer.test.ts) · [嵌套调用与取消](../../tests/service/entrypoints.test.ts) · [事件订阅与计时](../../tests/service/events.test.ts) |
+| 服务调用方 | [同键读取](../../tests/service/consumer.test.ts) · [嵌套调用与取消](../../tests/service/entrypoints.test.ts) · [事件订阅与计时](../../tests/service/events.test.ts) · [事件动作的采样、发送与取消](../../tests/service/event-actions.test.ts) |
 
 要跨进程观察时，再选择：
 
@@ -32,8 +32,8 @@
 改动 Contracts 的类型或转导时，核对 [Runtime](../../plugins/runtime/tsconfig.build.json) 和 [Settings](../../plugins/settings/tsconfig.build.json) 的 `noResolve` 构建输入：
 
 1. 分别运行 `node node_modules/typescript/bin/tsc --showConfig -p <配置文件>`。
-   确认 `files` 包含 `contracts/model.ts` 和它引用的 `contracts/values.ts`。
-2. 在仓库外用 `--strict --noEmit --module NodeNext` 检查两份库的调用方，不跳过声明检查。内联引用应在包内解析，无需另装 `@just-run/contracts`。
+   确认两份配置的 `files` 都包含 `../contracts/model.ts` 和它引用的 `../contracts/values.ts`。
+2. 用上述两项测试在仓库外检查制品调用方（`--strict --noEmit --module NodeNext`）。无需另装 `@just-run/contracts` 或跳过声明检查。
 
 要把 Runtime 交给 JS/TS 应用，运行 `bun run pack:runtime <新输出目录>`。
 生成的 `just-run-runtime-<版本>.tgz` 含类型、示例和[调用说明](../../plugins/runtime/README.md)。

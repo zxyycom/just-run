@@ -115,16 +115,16 @@ Python 级诊断按调用捕获。成功只返回原业务值，业务错误保�
 
 每个实例最多接收 64 项（包括取数、排队和执行）。待发与在途请求的总编码字节数、单个响应帧各限 4 MiB，Image Kit 各限 16 MiB，均含协议开销。首帧和补充帧合计到该请求结束。大数据优先传文件引用。
 
-### 维护单次入口
+## 维护单次入口
 
-Audio、Image、Plot 和 Video Kit 各自携带 `python.mjs`，按各 Kit 的说明准备依赖后即可运行源码、制包或构建独立命令。使用方无需同步。
+Audio、Image、Plot 和 Video Kit 各自携带 `python.mjs`。使用方按各工具的说明准备依赖即可，无需同步。
 
-维护者只改[单次入口源文件](../python.mjs)。先核对四份副本没有要保留的独立改动，再从[已准备的仓库根目录](../../../docs/development/setup.md#从本仓运行)执行：
+修改[单次入口源文件](../python.mjs)后，先确认四个工具目录中的同名副本没有要保留的改动，再从[已准备的仓库根目录](../../../docs/development/setup.md#从本仓运行)执行：
 
 ```sh
 bun run sync:media-python
 node --test tests/integrations/media-settings.test.ts
 ```
 
-同步命令只更新并列出内容不同的副本，再次执行应不列出路径。源或副本缺失、经过链接或不是普通文件时，先恢复报错路径再重试。
-一致性检查和[复用成本测量](../../../docs/testing/native-process-cost.md)只报告差异，不回写。
+同步命令先检查全部路径，再更新并列出内容不同的副本。再次执行应不列出路径。源和副本须是普通文件，不能经过符号链接或有其他硬链接。
+一致性检查和[复用成本测量](../../../docs/testing/native-process-cost.md)发现差异时报错，不回写副本。

@@ -2,7 +2,7 @@
 
 用 [`jr --help` 看当前命令](launcher/README.md#确认用的是哪一份-jr)，用 [`deps` 查依赖、`show` 查公开命令和动作](manager/docs/query.md)。
 
-在核心插件源码目录用 `global-jr inspect --in .` 看用途。`show` 不列 `package.json` 导出的 Node 模块。
+在核心插件源码目录用 `global-jr inspect --in .` 看用途。Node 入口查 `package.json` 的 `exports`。
 
 - **使用已有工具**：[接入和配置工具](#接入和配置工具) · [组合随版工具动作](#组合随版工具动作) · [可选项目](#可选项目)
 - **编写、运行和分发**：[编写命令和请求](#编写命令和请求) · [在本地执行](#在本地执行) · [连接和管理服务](#连接和管理服务) · [构建和交付](#构建和交付)

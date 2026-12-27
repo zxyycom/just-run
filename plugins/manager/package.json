@@ -10,6 +10,7 @@
     "./setup": "./setup.ts"
   },
   "dependencies": {
+    "@just-run/capabilities": "link:../capabilities",
     "@just-run/cli": "link:../cli",
     "@just-run/contracts": "link:../contracts",
     "@just-run/declarations": "link:../declarations",

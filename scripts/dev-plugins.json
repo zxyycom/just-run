@@ -1,6 +1,7 @@
 [
   "actions",
   "build",
+  "capabilities",
   "cli",
   "contracts",
   "declarations",

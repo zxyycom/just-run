@@ -41,7 +41,8 @@
 | 想做什么 | 用 JR | 单独复用 |
 | --- | --- | --- |
 | 选择项目或全局命令 | [准备两个命令](../docs/composition/tools.md#运行-jr)，[选择操作范围](../docs/composition/tools.md#选择操作范围) | [Launcher](launcher/README.md) 选择命令环境 |
-| 只有关键词或部分需求 | 用 [`search` 筛选本层和直接依赖](manager/docs/search.md)，再逐个查阅用法 | [Manager](manager/README.md) 按生效声明匹配 |
+| 只有关键词或部分需求 | 用 [`search` 筛选本层和直接依赖](manager/docs/search.md)，再逐个查阅用法 | [Manager](manager/README.md) 查找入口、合并声明并筛选候选 |
+| 已有一个候选的声明和条件 | 用 [`match` 查看逐组依据](capabilities/README.md#在请求中匹配) | [Capabilities](capabilities/README.md#在-node-中匹配) 直接比较传入的值 |
 | 已知依赖别名 | 用 [`show --from` 查原名](manager/docs/query.md#区分提供方和使用方)，再[运行命令](manager/docs/query.md#调用直接依赖的命令)或[调用动作](manager/docs/query.md#查找并调用原动作) | [Manager](manager/README.md) 查询和分派命令；只定位依赖清单用 [Sources](sources/README.md) |
 | 已知清单路径 | [查公开入口](../docs/composition/exports.md#查公开入口) · [用 `inspect` 看展开后的清单](manager/docs/query.md#读取展开后的清单) | [Declarations](declarations/README.md) 查入口、文档和引用 |
 | 恢复依赖或新增工具 | [按锁恢复](install/docs/dependencies.md#恢复已有依赖) · [接入工具](../docs/composition/tools.md#接入工具) · [部署短命令](install/docs/commands.md#管理独立命令) | [Install](install/README.md) 管理项目依赖与命令链接；只管理 Node 包用 [pnpm](pnpm/README.md) |
@@ -77,6 +78,7 @@ plugins:
 | --- | --- | --- |
 | 构建和交付工具 | `plugins/build/jr.yaml` | [绑定为 `builder` 并核对版本](distribution/README.md#核对动作来源和项目版本) · [生成制品](build/docs/artifacts.md#在请求中选择构建目标) · [查受信源码的模块导入](build/docs/imports.md) |
 | 查项目、入口、说明和声明引用 | `plugins/declarations/jr.yaml` | [`describe`、`entry`、`documentation`、`references`](declarations/README.md) |
+| 判断一份声明是否满足需求 | `plugins/capabilities/jr.yaml` | [只读动作 `match`](capabilities/README.md#在请求中匹配)，可单独复制整个目录 |
 | 将原始参数解析成对象 | `plugins/cli/jr.yaml` | 绑定为 `cli` 后用 [`$cli.command`](cli/docs/inputs.md#在组合请求中解析参数) |
 | 提交、查询或控制托管工作 | `plugins/just-run/service/jr.yaml` | [`request`、`query`](service/docs/requests/actions.md) · [按执行号控制](service/docs/requests/executions.md#程序入口) · [跨项目续查](../examples/service/README.md) |
 | 定位本机语言包 | `clients/python/jr.yaml` 或 `clients/rust/jr.yaml` | 以 `{}` 调用 [`locate`](service/docs/clients/python-rust.md) |

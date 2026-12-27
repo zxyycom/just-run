@@ -1,0 +1,26 @@
+name: jr-capabilities
+description: 按一个候选的能力声明判断能否满足需求
+exports:
+  actions:
+    match:
+      module: ./index.ts#match
+      readOnly: true
+      description: 判断是否有一组声明满足全部条件，返回三态结果和逐组依据
+      schema:
+        type: object
+        required: [groups, match]
+        additionalProperties: false
+        properties:
+          groups: {type: object}
+          match: {anyOf: [{type: array, items: {type: object}}, {type: object}]}
+      resultSchema:
+        type: object
+        required: [status, groups]
+        properties:
+          status: {enum: [match, miss, unknown]}
+          groups: {type: array}
+      examples:
+        - groups:
+            large: {resolution: 4k, images: {max: 6}}
+            small: {resolution: 2k, images: {max: 14}}
+          match: [{images: 12}, {resolution: 4k}]

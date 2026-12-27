@@ -48,8 +48,8 @@ bun run just-run inspect plugins/local/jr.yaml
 默认根树先匹配挂载的子命令。命令名未匹配时，`argv: true` 将[剩余参数](../../plugins/cli/docs/inputs.md#转交原始参数)交给 `$package.invoke`。[管理插件](../../plugins/manager/jr.yaml)按当前命令环境[分派](../../plugins/manager/dispatch.ts)。要绕开同名子命令，用 `exec --from` [点名直接依赖](../../plugins/manager/docs/query.md#调用直接依赖的命令)。
 
 - **查询**：`package#cli` 的 `deps`、`show` 和 `search` 由 Manager [选择目标项目](../../plugins/manager/target.ts)。
-  [列出入口](../../plugins/declarations/discovery.ts)和[按需求搜索](../../plugins/manager/docs/search.md)只读声明；点查动作再由 Actions [读取契约](../../plugins/actions/read.ts)。
   跨清单查询和调用都由 Sources [定位依赖](../../plugins/sources/source.ts)，涉及发行版本时核对[发行契约](../../plugins/sources/release.ts)和[本地锁与缓存](../../plugins/sources/cache.ts)。
+- **搜索**：Manager [列出入口](../../plugins/declarations/discovery.ts)后，按别名合并声明，交给 [Capabilities](../../plugins/capabilities/README.md) 逐项匹配，再[按状态筛选](../../plugins/manager/docs/search.md#读懂匹配结果)。点查动作才由 Actions [读取契约](../../plugins/actions/read.ts)。
 - **安装**：Manager 把依赖变更和命令部署交给 [Install](../../plugins/install/install.ts)，包操作再交给 [pnpm](../../plugins/pnpm/pnpm.ts)。从受信作者目录安装时，Manager 还提供[内置构建与本地发行](../../plugins/build/author.ts)，不分派作者的同名请求。
 - **设置**：根清单另挂 [`settings#cli`](../../plugins/manager/settings.yaml)。Manager [发现设置声明](../../plugins/manager/settings-discovery.ts)，`--in` 选项目，`--scope` 选写入层。管理命令不执行取值请求，使用设置的入口调用 [Settings 取值](../../plugins/settings/docs/requests.md)。
 
@@ -69,7 +69,7 @@ bun run just-run inspect plugins/local/jr.yaml
 
 - **共享模块**：[工具动作脚本](../../scripts/tool-actions.ts)把声明查询、构建与管理动作编入 `plugins/tool-actions.mjs`。安装版 `plugins/build/jr.yaml` 来自源码 `plugins/distribution`。
   JR 统一准备这些工具的资料，不运行它们的资源生成器。
-- **独立目录**：Python 和 Rust 客户端、Events、Time 和服务客户端各自交付模块和资源。服务清单只选请求、查询和执行控制动作。
+- **独立目录**：Python 和 Rust 客户端、Capabilities、Events、Time 和服务客户端各自交付模块和资源。服务清单只选请求、查询和执行控制动作。
 - **安装和启动脚本**：从 [Delivery 的公开导出](../../plugins/delivery/package.json)取 `./install` 和 `./start` 的路径，分别编译为 `install.mjs` 和 `app-start.mjs`，不在构建进程中导入执行。
 - **说明和示例**：按[随版资料映射](../development/documentation.md#准备随版资料)核对本地链接及示例依赖。
 

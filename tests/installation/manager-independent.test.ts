@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { projectWorkspace } from "../support/workspace.ts";
 
-async function consumer(t: TestContext, entry: "manager" | "launcher") {
+async function consumer(t: TestContext, entry: "capabilities" | "manager" | "launcher") {
   const { path, file, home, put } = await projectWorkspace(t);
   const app = file("app");
   await put("app/package.json", { private: true, type: "module" });
@@ -45,8 +45,8 @@ async function consumer(t: TestContext, entry: "manager" | "launcher") {
   for (const { target, id, optional } of peers) {
     if (!optional || copies.has(id)) await link(target, id);
   }
-  await link(app, "@just-run/manager");
-  if (entry === "launcher") await link(app, "@just-run/launcher");
+  await link(app, "@just-run/" + entry);
+  if (entry === "launcher") await link(app, "@just-run/manager");
   assert(!copies.has("@just-run/native-process"));
   const run = (script: string) => execFileSync(process.execPath, [
     "--no-global-search-paths", "--input-type=module", "-e", 'import assert from "node:assert/strict";\n' + script,
@@ -54,12 +54,27 @@ async function consumer(t: TestContext, entry: "manager" | "launcher") {
     cwd: app, timeout: 15_000, stdio: "pipe", windowsHide: true,
     env: { HOME: file("user"), USERPROFILE: file("user"), JR_HOME: home, TMPDIR: path, SystemRoot: process.env.SystemRoot },
   });
-  await put("app/book.yaml", { name: "notes", exports: {
+  if (entry !== "capabilities") await put("app/book.yaml", { name: "notes", exports: {
     cli: { "count <word>": { call: "./count.mjs" }, repeat: "./repeat.mjs" },
     actions: { size: "./count.mjs", broken: { module: "./count.mjs", schema: "./missing.json" } },
   } });
   return { copies, put, run };
 }
+
+test("只装 capabilities 生产依赖即可按包名匹配，无需 Manager、项目发现或 Schema", async t => {
+  const { copies, run } = await consumer(t, "capabilities");
+  for (const name of ["manager", "declarations", "sources", "schema", "execution"]) {
+    assert(!copies.has("@just-run/" + name), "匹配不应安装 " + name);
+  }
+  run(`
+    import { match, capabilityMatcher } from "@just-run/capabilities";
+    const groups = { large: { images: { max: 6 } } };
+    assert.equal(match({ groups, match: { images: 6 } }).status, "match");
+    const check = capabilityMatcher({ images: 7 });
+    assert.equal(check(groups).status, "miss");
+    assert.equal(check({}).status, "unknown");
+  `);
+});
 
 test("manager 生产闭包可查询和分派独立脚本；结构化命令和写入才要求对应的 peer", async t => {
   const { copies, put, run } = await consumer(t, "manager");

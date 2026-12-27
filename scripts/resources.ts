@@ -23,6 +23,7 @@ const guides = new Set([
   "examples/plugin-callbacks.md", "examples/project-versions.md", "examples/plugin-package.md",
   "plugins/README.md", "plugins/launcher/README.md", "plugins/declarations/README.md",
   "plugins/manager/README.md", "plugins/manager/docs/query.md", "plugins/manager/docs/search.md",
+  "plugins/capabilities/README.md",
   "plugins/install/README.md", "plugins/install/docs/commands.md", "plugins/install/docs/dependencies.md",
   "plugins/install/docs/releases.md",
   "plugins/settings/README.md", "plugins/settings/docs/development.md",
@@ -186,6 +187,7 @@ export async function prepare({ version }: { version: string }) {
     ...await bundledActions("plugins/service", version,
       ["request", "query", "controlExecutions", "queryControl", "queryExecutions"]),
     ...await toolActions(version, installed),
+    ...await bundledActions("plugins/capabilities", version),
     ...await bundledActions("plugins/events", version),
     ...await bundledActions("plugins/time", version),
   });

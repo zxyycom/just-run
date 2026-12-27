@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { access, copyFile, mkdir, mkdtempDisposable, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, mkdtempDisposable, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { object } from "../../plugins/contracts/model.ts";
@@ -163,6 +163,22 @@ assert.partialDeepStrictEqual(found[0], { alias: "manage", name: "show", status:
 assert.deepEqual(JSON.parse(invoke(cli, examples, "run", "search.yaml")), [{ id: "default", result: found }]);
 assert.partialDeepStrictEqual(await action("manage.show", found[0].show), { name: "manage.show", readOnly: true });
 await access(join(dirname(managerFile), "docs/search.md"));
+// 只带走单文件和匹配插件，按随版示例调用，不复制 Manager 的共享动作模块。
+const caller = join(base, "caller.mjs");
+await copyFile(cli, caller);
+const capabilities = join(base, "capabilities");
+await cp(join(installRoot, "plugins/capabilities"), capabilities, { recursive: true });
+assert((await readFile(join(capabilities, "README.md"), "utf8")).trim());
+const match: unknown = JSON.parse(invoke(caller, base, "show", "match", "--in", capabilities, "--kind", "action"));
+assert.partialDeepStrictEqual(match, { provider: "jr-capabilities", version: installedManifest.version, readOnly: true });
+assert(object(match) && Array.isArray(match.examples) && match.examples.length);
+await writeFile(join(base, "match.json"), JSON.stringify({ run: { $match: match.examples[0] } }));
+assert.partialDeepStrictEqual(JSON.parse(invoke(caller, base, "run", "--in", capabilities, "match.json")), [{
+  result: { status: "miss", groups: [
+    { name: "large", conditions: [{ field: "images", requested: 12, status: "miss" }] },
+    { name: "small", conditions: [{ field: "resolution", requested: "4k", status: "miss" }] },
+  ] },
+}]);
 const archive = join(base, "sample.tgz");
 const log = join(base, "calls");
 const callbacks = { build: { "$make.build": {} }, add: { "$manage.add": {} }, list: { "$manage.show": {} } };
@@ -235,8 +251,6 @@ const linked = join(bin, windows ? "sample-command.cmd" : "sample-command");
 await action("manage.add", { global: true, target: archive });
 await assertNoLinks();
 // 链接必须使用提供方的安装入口，不能依赖发起请求的单文件或项目。
-const caller = join(base, "caller.mjs");
-await copyFile(cli, caller);
 const link = await action("manage.link", { target: "sample-command" }, caller);
 assert.partialDeepStrictEqual(link, { file: linked, names: ["sample-command"] });
 await rename(caller, join(base, "offline-caller.mjs"));

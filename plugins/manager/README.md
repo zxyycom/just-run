@@ -10,7 +10,7 @@ Manager 按命令环境或直接依赖别名查找入口、分派命令。已经
 | JR 请求 | 绑定完整安装目录的管理清单，[查询依赖](#在请求中查询依赖)、[写入依赖或管理链接](#指定写入目标)。这份清单只交付管理动作，不含命令树、`exec` 或 `invoke` |
 | 同版源码 | [准备源码依赖](#准备源码依赖)后，从 Node 导入 `@just-run/manager`，或绑定源码包的 `jr.yaml` 复用命令树和[分派动作](#从源码调用依赖命令) |
 
-已知清单绝对路径，只想查入口、说明或引用时，可直接用 [Declarations](../declarations/README.md)。
+已知清单绝对路径，只想查入口、说明或引用时，可直接用 [Declarations](../declarations/README.md)。已有一个候选的生效声明，只需判断是否符合条件时，用 [Capabilities](../capabilities/README.md)。
 
 ## 在请求中查询依赖
 

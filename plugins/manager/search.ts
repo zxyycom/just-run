@@ -1,11 +1,11 @@
 import { dirname } from "node:path";
+import { capabilityMatcher } from "@just-run/capabilities";
 import { child, plainObject, type Json } from "@just-run/contracts";
 import { entrySummaries } from "@just-run/declarations/discovery";
 import { expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { readDependencies } from "@just-run/sources/dependencies";
 import { browseSource, selectDependency, type ResolvedDependency } from "@just-run/sources/resolve";
-import { capabilityMatcher, mergeCapabilities } from "./matching.ts";
 
 type Query = {
   from?: string; version?: string; kind?: "action" | "cli"; text?: string;
@@ -23,10 +23,23 @@ function field({ value, path }: Layer, name: string): Layer {
   return { value: value && Object.hasOwn(value, name) ? value[name] : undefined, path: child(path, name) };
 }
 
+// 同一提供方可能绑定到多个别名，只复制发生合并的对象，不改写任一层。
+function mergeCapabilities(provider: unknown, override: unknown): unknown {
+  if (override === undefined) return provider;
+  if (!plainObject(provider) || !plainObject(override)) return override;
+  const changes = Object.entries(override).map(([key, value]) => [
+    key, Object.hasOwn(provider, key) ? mergeCapabilities(provider[key], value) : value,
+  ]);
+  return { ...provider, ...Object.fromEntries(changes) };
+}
+
 // 每个别名独立选择提供方和生效表，配置不能把私有或未交付的名字变成入口。
 export async function searchEntries(query: Query, owner?: Source & { global: boolean }) {
-  const select = capabilityMatcher(query.match, query.status);
-  const { from, version, kind, text } = query;
+  const { from, version, kind, text, match: conditions = {}, status = "match" } = query;
+  if (status !== "match" && status !== "unknown" && status !== "all") {
+    throw new Error("/status：需要 match、unknown 或 all");
+  }
+  const evaluate = capabilityMatcher(conditions);
   const refs = owner && (await readDependencies(owner.file, owner.doc)).refs;
   if (from && (!refs || !Object.hasOwn(refs, from))) throw new Error("--from 找不到项目依赖：" + from);
   if (!owner || !refs) return [];
@@ -50,8 +63,8 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
         sources.push(path);
         groups = mergeCapabilities(groups, value);
       }
-      const match = select(groups, sources.join(" + "));
-      if (!match) continue;
+      const match = evaluate(groups, sources.join(" + "));
+      if (status !== "all" && status !== match.status) continue;
       const show = {
         ...environment, ...(alias && { from: alias }), ...(version && { version }), kind, name,
         expected: { file, provider, projectVersion, version: entry.version },

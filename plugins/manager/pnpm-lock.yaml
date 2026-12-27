@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@just-run/capabilities':
+        specifier: link:../capabilities
+        version: link:../capabilities
       '@just-run/cli':
         specifier: link:../cli
         version: link:../cli

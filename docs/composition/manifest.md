@@ -19,7 +19,7 @@ JR 按约定的位置选取输入，插件解释和校验各自的内容。例�
 | `defaultAction` | 直接依赖此清单的调用方 | 公开动作名。指定后可用[依赖别名](exports.md#包依赖与默认动作)代替 `别名.动作名` |
 | `exports.cli` | 命令分派 | [签名和目标](../../plugins/cli/README.md#路径与别名)、[挂载的命令树](commands.md#组合已有命令)或[直接启动的脚本和请求](commands.md#已有命令) |
 | `defaultCli` | `jr` 启动器 | [默认命令树](commands.md#指定默认命令树)的根名。省略时按命令名分派 |
-| `capabilities` | Manager 的 `search` | 按公开名[声明支持的用法](../../plugins/manager/docs/search.md)，使用方可按直接依赖别名调整 |
+| `capabilities` | Manager 的 `search` | 按公开名[声明支持的用法](../../plugins/manager/docs/search.md#声明和查询同一组条件)，使用方可按直接依赖别名调整。每个入口的具名组遵循 [Capabilities 匹配规则](../../plugins/capabilities/README.md#匹配规则) |
 | `limits` | 本地执行环境 | 共享额度名 → 上限。动作占用和请求上限见[限制本批用量](../../plugins/execution/docs/scheduling.md#限制本批用量) |
 | `settings` | 设置管理命令 | 插件的[设置声明](../../plugins/settings/docs/development.md#选择字段声明)。由使用设置的入口[读取生效值](../../plugins/settings/docs/development.md#从-node-调用) |
 | `examples` | 入口查询与帮助 | [调用样本数组](#编写入口示例)，可在项目、动作或命令节点声明 |

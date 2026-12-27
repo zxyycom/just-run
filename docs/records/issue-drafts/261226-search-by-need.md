@@ -1,6 +1,6 @@
 # 不知道入口名时，怎样按需求找到工具？
 
-状态：已收束 · 2026-12-26
+状态：已收束 · 2026-12-27
 
 ## 有哪些摘要答不了的问题？
 
@@ -29,6 +29,9 @@ JR 主线用普通 [`run` 动作](../../../plugins/dsl/docs/requests.md#单次�
 搜索[按合并后的声明匹配](../decisions/261226-search-declarations-without-schemas.md)。同版工具绑定两次，只把第一个别名的上限从 6 改为 4，查 5 张应只命中第二个。
 搜索不读取候选动作的 Schema；查实际输入、示例与本版文档时，再按候选身份逐项查询。
 
+已有声明的调用方还需要单独判断候选。[能力匹配与项目搜索分开](../decisions/261227-match-capabilities-apart-from-discovery.md)后，
+可以直接把两家画室的声明分别交给 Capabilities，得到与搜索相同的逐组判断。
+
 从[搜索示例](../../../plugins/manager/docs/search.md#试一次搜索)开始使用。下表保留实施时的 Change 名称，便于从 Git 历史追溯各项验收记录。
 
 | 要解决的问题 | Change |
@@ -40,3 +43,4 @@ JR 主线用普通 [`run` 动作](../../../plugins/dsl/docs/requests.md#单次�
 | 哪个插件有权拒绝输入？ | `validate-consumed-plugin-inputs` |
 | 怎样在读取详情前列出可见入口？ | `discover-entries-on-demand` |
 | 怎样叠加条件、区分未知并继续查阅多个候选？ | `search-effective-capabilities` |
+| 已有声明时，怎样跳过项目发现直接判断候选？ | `extract-capability-matching` |

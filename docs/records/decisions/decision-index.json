@@ -103,7 +103,8 @@
       "261226-search-declarations-without-schemas": "sha256:302b83ebf46f962350d7087d67a8d5e01c4153c31b6ce9f1b0f684da05cd7583",
       "261226-search-effective-capabilities": "sha256:86d9db77e473d25b99e4b9020034ae201751f7ca674f5c889e382c0b11fb7377",
       "261226-separate-entry-browsing-from-artifact-checks": "sha256:191430ac5ec1fde69ab59777f09172b97076fc57146f1b2ccbe022e1f911ce13",
-      "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc"
+      "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc",
+      "261227-match-capabilities-apart-from-discovery": "sha256:aa1644d960eeeac3e918e036992b3b16b1d8b475e300bc728f7a700bc92b794e"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1820,6 +1821,23 @@
         "architecture",
         "plugins",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261227-match-capabilities-apart-from-discovery": {
+      "name": "match-capabilities-apart-from-discovery",
+      "sourcePath": "261227-match-capabilities-apart-from-discovery.md",
+      "title": "把能力匹配与项目搜索分开",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-27T07:47:27Z",
+      "purpose": "让已有声明的调用方可以直接判断候选，日常搜索仍一次返回符合要求的入口",
+      "background": "只在 Manager 内匹配，已经选好候选的项目也要构造环境和别名才能复用规则",
+      "decision": "Capabilities 只判断给定声明与条件，Manager 选择环境、合并配置、筛选并返回可点查的候选",
+      "tags": [
+        "actions",
+        "discovery",
+        "plugins"
       ],
       "relations": []
     }

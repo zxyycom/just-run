@@ -4,16 +4,6 @@ type Scalar = string | number | boolean | null;
 type Rule = Scalar | { max: number };
 type Status = "match" | "miss" | "unknown";
 
-// 同一提供方可能绑定到多个别名，只复制发生合并的对象，不改写任一层。
-export function mergeCapabilities(provider: unknown, override: unknown): unknown {
-  if (override === undefined) return provider;
-  if (!plainObject(provider) || !plainObject(override)) return override;
-  const changes = Object.entries(override).map(([key, value]) => [
-    key, Object.hasOwn(provider, key) ? mergeCapabilities(provider[key], value) : value,
-  ]);
-  return { ...provider, ...Object.fromEntries(changes) };
-}
-
 function entries(value: unknown, path: string) {
   if (!plainObject(value)) throw new Error(path + "：需要对象");
   const fields = Object.entries(value);
@@ -65,13 +55,10 @@ function compare(requested: Scalar, declared: Rule | undefined): Status {
   return requested === declared ? "match" : "miss";
 }
 
-// 每次查询只整理一次条件，再对范围内的各个公开入口分别判断。
-export function capabilityMatcher(match: unknown = {}, status: unknown = "match") {
-  if (status !== "match" && status !== "unknown" && status !== "all") {
-    throw new Error("/status：需要 match、unknown 或 all");
-  }
+// 同一批条件只整理一次，逐个候选返回全部判断依据。
+export function capabilityMatcher(match: unknown) {
   const required = conditions(match);
-  return (declaration: unknown, path: string) => {
+  return (declaration: unknown, path = "/groups") => {
     const named = entries(declaration === undefined ? {} : declaration, path);
     const groups = named.sort(([a], [b]) => order(a, b)).map(([name, group]) => {
       const at = child(path, name);
@@ -88,6 +75,16 @@ export function capabilityMatcher(match: unknown = {}, status: unknown = "match"
     });
     const result: Status = !required.length || groups.some(group => group.status === "match") ? "match"
       : !groups.length || groups.some(group => group.status === "unknown") ? "unknown" : "miss";
-    if (status === "all" || status === result) return { status: result, groups };
+    return { status: result, groups };
   };
+}
+
+export function match(input: unknown) {
+  if (!plainObject(input)) throw new Error("match：需要参数对象");
+  for (const key of Object.keys(input)) {
+    if (key !== "groups" && key !== "match") throw new Error(child("", key) + "：不支持的字段");
+  }
+  const { groups } = input;
+  if (groups === undefined) throw new Error("/groups：需要具名组对象");
+  return capabilityMatcher(input.match)(groups);
 }

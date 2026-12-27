@@ -16,11 +16,12 @@ const large = { resolution: "4k", images: { max: 6 } };
 const small = { resolution: "2k", images: { max: 14 } };
 const draw = { module: "./absent.mjs", version: "brush-v3", description: "绘制插画" };
 
-test("无本层导出时，Node、请求、CLI 按相同条件搜索直接依赖，分别点查示例和说明", async t => {
+test("Node、请求、CLI 搜索直接依赖，三态和依据与只读匹配动作一致，仍可分别点查", async t => {
   const { file, put } = await projectWorkspace(t);
   const app = file("app");
   const manage = resolve(import.meta.dirname, "../../plugins/manager/jr.yaml");
-  await put("app/jr.yaml", { plugins: { manage, A: "../A/jr.yaml", B: "../B/jr.yaml", C: "../C/jr.yaml" } });
+  const capabilities = resolve(import.meta.dirname, "../../plugins/capabilities/jr.yaml");
+  await put("app/jr.yaml", { plugins: { manage, capabilities, A: "../A/jr.yaml", B: "../B/jr.yaml", C: "../C/jr.yaml" } });
   await put("private/jr.yaml", { exports: { actions: { draw } } });
   const studios = { A: { large, small }, B: { large: { ...large, images: { max: 14 } } }, C: undefined };
   for (const [name, groups] of Object.entries(studios)) {
@@ -38,15 +39,33 @@ test("无本层导出时，Node、请求、CLI 按相同条件搜索直接依赖
   const query = { in: app, kind: "action", text: "绘", match: { images: 12, resolution: "4k" } };
   assert.deepEqual((await search(query)).map(row => row.alias), ["B"]);
   assert.deepEqual((await search({ ...query, status: "unknown" })).map(row => row.alias), ["C"]);
-  const all = await search({ ...query, status: "all" });
+  let reads = 0;
+  const all = await search({ ...query, status: "all", match: {
+    ...query.match, get images() { reads++; return query.match.images; },
+  } });
+  assert.equal(reads, 1, "多个候选共用一次条件准备");
   assert.deepEqual(all.map(row => [row.alias, row.status]), [["A", "miss"], ["B", "match"], ["C", "unknown"]]);
-  const target = await put("request.json", { run: { "$manage.search": { ...query, status: "all" } } });
+  const conditions = [{ resolution: "4k" }, { images: 12 }];
+  const target = await put("request.json", { tasks: [
+    { id: "search", run: { "$manage.search": { ...query, status: "all" } } },
+    ...Object.entries(studios).map(([id, groups]) => ({
+      id, run: { "$capabilities.match": { groups: groups ?? {}, match: conditions } },
+    })),
+  ] });
   const response = await run({ in: app, target });
   assert.equal(response.exitCode, 0, response.stderr);
-  assert.deepEqual(JSON.parse(response.stdout), [{ id: "default", result: all }]);
+  assert.deepEqual(JSON.parse(response.stdout), [
+    { id: "search", result: all },
+    ...all.map(({ alias, status, groups }) => ({ id: alias, result: { status, groups } })),
+  ]);
   assert.partialDeepStrictEqual(await show({ in: app, from: "manage", name: "search", kind: "action" }), { readOnly: true });
+  assert.partialDeepStrictEqual(await show({ in: app, from: "capabilities", name: "match", kind: "action" }), { readOnly: true });
+  const invalid = await put("invalid.json", { run: { "$capabilities.match": { groups: { large: null }, match: {} } } });
+  const failed = await run({ in: app, target: invalid });
+  assert.notEqual(failed.exitCode, 0);
+  assert.match(failed.stderr, /\/groups\/large/);
   const cli = execFileSync(process.execPath, [sourceLauncher, "search", "绘", "--in", ".", "--kind", "action",
-    "--match", '[{"resolution":"4k"},{"images":12}]', "--status", "all"], {
+    "--match", JSON.stringify(conditions), "--status", "all"], {
     cwd: app, env: { ...process.env, JR_INVOKED_AS: "global-jr" }, encoding: "utf8",
   });
   assert.deepEqual(JSON.parse(cli), all);
@@ -69,7 +88,7 @@ test("无本层导出时，Node、请求、CLI 按相同条件搜索直接依赖
 test("同版双别名只覆盖一个上限；补充保留上游变化，直接给表可以移除整组", async t => {
   const { file, put } = await projectWorkspace(t);
   const provider = (resolution: string) => put("studio/jr.yaml", {
-    exports: { actions: { draw } }, capabilities: { actions: { draw: { large: { ...large, resolution } } } },
+    exports: { actions: { draw } }, capabilities: { actions: { draw: { large: { ...large, resolution }, small } } },
   });
   const studio = await provider("4k");
   const extra = { preview: { resolution: "1k", images: { max: 2 } } };
@@ -78,12 +97,12 @@ test("同版双别名只覆盖一个上限；补充保留上游变化，直接�
     plugins: { limited: studio, normal: studio },
     capabilities: { from: { limited: { actions: { draw: { large: changed, ...extra } } } } },
   });
-  const query = { in: file("app"), match: { images: 5 } };
+  const query = { in: file("app"), match: { images: 5, resolution: "4k" } };
   assert.deepEqual((await search(query)).map(item => item.alias), ["normal"]);
   const selected = { ...query, from: "limited", status: "all" };
   const [limited] = await search(selected);
   assert.deepEqual(limited.sources, [studio + "#/capabilities/actions/draw", app + "#/capabilities/from/limited/actions/draw"]);
-  const effective = { actions: { draw: { large: { ...large, ...changed }, ...extra } } };
+  const effective = { actions: { draw: { large: { ...large, ...changed }, small, ...extra } } };
   const [direct] = await search({ ...selected, capabilities: effective });
   assert.deepEqual(direct.groups, limited.groups);
   assert.deepEqual(direct.sources, ["/capabilities/actions/draw"]);
@@ -98,7 +117,8 @@ test("同版双别名只覆盖一个上限；补充保留上游变化，直接�
   const [empty] = await search({ ...updated, capabilities: {} });
   assert.deepEqual([empty.name, empty.status, empty.groups, empty.sources], ["draw", "unknown", [], []]);
   await assert.rejects(search({ ...query, capabilities: effective }), /capabilities.*from/);
-  await assert.rejects(search({ ...selected, capabilities: { actions: { draw: { large: false } } } }), /actions\/draw\/large/);
+  const invalid = { actions: { draw: { large: false } } };
+  await assert.rejects(search({ ...selected, capabilities: invalid }), /\/capabilities\/actions\/draw\/large/);
 });
 
 test("搜索和旧候选点查不取契约；当前详情读取契约，实际请求仍按上限 4 拒绝 6", async t => {
@@ -169,6 +189,8 @@ test("全局不重复列出工具；缺席可选包列表跳过、点名报错�
   assert.partialDeepStrictEqual(await show(mounted[0].show), { name: "sketch", declaration: { name: "paint" } });
   await put("app/jr.yaml", { plugins: { studio: "./missing.yaml" }, exports: { actions: { local: draw } } });
   const query = { in: file("app") };
+  await assert.rejects(search({ ...query, status: "miss" }), /\/status/);
+  await assert.rejects(search({ ...query, match: [null] }), /\/match\/0/);
   await assert.rejects(search(query), /studio.*missing.yaml/);
   await assert.rejects(search({ ...query, from: "missing" }), /找不到项目依赖.*missing/);
   await assert.rejects(search({ ...query, version: "1.0.0" }), /--from/);

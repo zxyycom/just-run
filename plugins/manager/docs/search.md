@@ -59,19 +59,19 @@ global-jr search --in . --from studio --match '{"images":12,"resolution":"4k"}' 
 
 `draw` 的 `status` 为 `miss`。查看 `groups[].conditions`：`large` 超出张数上限，`small` 分辨率不符。**所有条件必须在同一组满足**。
 
-CLI 的 `--match` 用 JSON，动作和 Node 函数直接接收对象或对象数组。上例也可写成 `match: [{images: 12}, {resolution: 4k}]`。数组累加条件，重复的字段也逐项判断，顺序不影响结果。
+CLI 的 `--match` 用 JSON，动作和 Node 函数直接接收对象或对象数组。上例也可写成 `match: [{images: 12}, {resolution: 4k}]`。
 
 ### 读懂匹配结果
 
-条件值可以是字符串、有限数字、布尔值或 `null`。声明用同类型、同值的标量，或用 `{max: 6}` 表示不大于 6 的数字。字符串 `"6"` 不满足这个上限。缺字段与声明 `null` 不同。
+Manager 将每个入口合并后的具名组（上例中 `draw` 下的内容）和条件交给 [Capabilities 匹配](../../capabilities/README.md#匹配规则)，再按 `status` 筛选。省略 `match` 时不限制能力。
 
 | `status` 参数 | 在已选范围和关键词内返回什么 |
 | --- | --- |
-| `match`（默认） | 至少一组满足全部条件。没有条件时，无能力声明也命中 |
-| `unknown` | 没有命中组，但至少一组缺信息且无冲突；有条件而无声明也属未知 |
-| `all` | 以上两类和 `miss`（每一组都有明确冲突） |
+| `match`（默认） | 只返回命中项。没有条件时也返回未声明能力的入口 |
+| `unknown` | 只返回信息不足的入口，包括有条件但没有声明的入口 |
+| `all` | 返回全部候选。要看 `miss` 用这项，不能传 `--status miss` |
 
-每组的 `conditions` 列出字段、请求值、已声明的值和判断。`sources` 按合并顺序列出对应的清单路径和字段指针；直接传表时只列输入指针。
+每项的 `status` 和 `groups` 给出判断及依据。`sources` 按合并顺序列出对应的清单路径和字段指针；直接传表时只列输入指针。
 
 ## 只改一个别名
 

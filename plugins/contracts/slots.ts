@@ -23,9 +23,11 @@ export function nested(
   binding: Pick<Binding, "slots" | "callbacks">, input: Json, scope: "all" | "nearest" = "all",
 ): Map<Json, Expression> {
   const calls = new Map<Json, Expression>();
+  const slots = slotsOf(binding);
   type Match = { value: Json; path: string; op?: string; callback?: Contract };
+  // 同一条槽位声明即使含通配符，命中位置也都在同一深度，不会互为父子。
   const pending: { matches: Match[]; paths: Set<string> } | undefined =
-    scope === "nearest" ? { matches: [], paths: new Set() } : undefined;
+    scope === "nearest" && slots.length > 1 ? { matches: [], paths: new Set() } : undefined;
 
   function record(value: Json, path: string, op?: string, callback?: Contract) {
     if (!object(value) || !op || op === "$" || op === "$ref" || op === "$merge") {
@@ -64,7 +66,7 @@ export function nested(
       visit(value[part], child(path, part), parts, offset + 1, callback);
     }
   }
-  for (const slot of slotsOf(binding)) {
+  for (const slot of slots) {
     checkSlot(slot, "slots");
     visit(input, "", pointerParts(slot), 0, binding.callbacks?.[slot]);
   }

@@ -98,6 +98,31 @@ test("核心插件按目录核对清单、摘要和 README，不要求公开动�
   assert.match(await docs("--project", file("plugins/service/remote")), /核心插件说明：共 1 个，待补 0 个。/);
 });
 
+test("原生客户端缺 jr.yaml 时仍按包根检查，不把其他 TOML 文件当作核心插件", async t => {
+  const { file, put, docs } = await documentationWorkspace(t);
+  await put("plugins/client-python/pyproject.toml", "[project]");
+  await put("plugins/client-rust/Cargo.toml", "[package]");
+  await put("plugins/client-python/README.md", "# Python");
+  await put("plugins/client-rust/README.md", "# Rust");
+  await put("plugins/client-python/examples/demo/pyproject.toml", "[project]");
+  await put("plugins/client-rust/_resources/Cargo.toml", "[package]");
+  await put("plugins/extensions/client-extra/Cargo.toml", "[package]");
+  await put("plugins/third-party/pyproject.toml", "[project]");
+
+  const missing = await docs();
+  assert.match(missing, /插件阅读入口：共 2 个，缺失 0 个/);
+  assert.match(missing, /核心插件说明：共 2 个，待补 2 个。/);
+  assert.match(missing, /plugins\/client-python：缺 jr\.yaml/);
+  assert.match(missing, /plugins\/client-rust：缺 jr\.yaml/);
+  assert.match(await docs("--project", file("plugins/client-rust")), /核心插件说明：共 1 个，待补 1 个。/);
+
+  await put("plugins/client-python/package.json", { name: "python" });
+  assert.match(await docs(), /核心插件说明：共 2 个，待补 2 个。/);
+  await put("plugins/client-python/jr.yaml", { name: "python", description: "定位 Python 包" });
+  await put("plugins/client-rust/jr.yaml", { name: "rust", description: "定位 Rust 包" });
+  assert.match(await docs(), /核心插件说明：共 2 个，待补 0 个。/);
+});
+
 test("仓库文档审阅能发现无页面的插件，双清单优先 JR，纯 Node 从 README 起读", async t => {
   const { file, put, docs } = await documentationWorkspace(t);
   await put("plugins/extensions/bare/jr.yaml", {});

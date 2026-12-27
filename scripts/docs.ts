@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { collectProjectFiles, markdownLinkValidation } from "@zxyycom/vibe-check";
 import type { Context } from "@just-run/contracts";
 import { object, type Json } from "@just-run/contracts/values";
@@ -29,10 +29,13 @@ export const documentationLinks = markdownLinkValidation({
 const entries = ["README.md", "AGENTS.md", "skills/just-run/SKILL.md"];
 const reviewAt = { characters: 8000, lines: 200, section: 40, line: 120, paragraph: 160 };
 const managed = /^(changes|docs\/records\/decisions|examples\/decision\/sample decisions)\//;
+const clientRoot = "plugins/client-*";
+const clientPackages = ["pyproject.toml", "Cargo.toml"];
+const pluginFiles = new Set(["jr.yaml", "package.json", ...clientPackages]);
 
 // 示例和测量清单仍可提供阅读入口，但不单独要求插件说明。
 function pluginSource(file: string) {
-  return file.startsWith("plugins/") && (file.endsWith("/jr.yaml") || file.endsWith("/package.json"))
+  return file.startsWith("plugins/") && pluginFiles.has(basename(file))
     && !/\/(examples|benchmarks|tests?|fixtures|_resources)\//.test(file);
 }
 
@@ -40,8 +43,11 @@ function readingSources(root: string, selected?: string) {
   if (selected) {
     if (selected.endsWith(".yaml")) return { manifests: [selected], packages: [] };
     const manifest = join(selected, "jr.yaml");
-    const pkg = join(selected, "package.json");
-    if (!existsSync(manifest) && existsSync(pkg)) return { manifests: [], packages: [pkg] };
+    if (!existsSync(manifest)) {
+      const names = matchesGlob(relative(root, selected), clientRoot) ? ["package.json", ...clientPackages] : ["package.json"];
+      const pkg = names.map(name => join(selected, name)).find(existsSync);
+      if (pkg) return { manifests: [], packages: [pkg] };
+    }
     return { manifests: [manifest], packages: [] };
   }
 
@@ -49,20 +55,28 @@ function readingSources(root: string, selected?: string) {
     projectRoot: root,
     selection: {
       // 配套材料里可以有供复制的清单，阅读入口仍由引用它的正文提供。
-      patterns: ["jr.yaml", projectTrees + "/**/jr.yaml", "plugins/**/package.json", "!**/_resources/**", excluded],
+      patterns: ["jr.yaml", projectTrees + "/**/jr.yaml", "plugins/**/package.json",
+        ...clientPackages.map(name => clientRoot + "/" + name), "!**/_resources/**", excluded],
       useDefaultExcludes: false,
     },
   });
   const manifests = paths.filter(path => path.endsWith(".yaml")).map(path => join(root, path));
-  const declared = new Set(manifests.map(dirname));
-  const packages = paths.filter(path => path.endsWith("/package.json") && pluginSource(path))
-    .map(path => join(root, path)).filter(file => !declared.has(dirname(file)));
+  const seen = new Set(manifests.map(dirname));
+  const packages = [];
+  for (const path of paths) {
+    if (path.endsWith(".yaml") || !pluginSource(path)) continue;
+    const file = join(root, path);
+    const dir = dirname(file);
+    if (seen.has(dir)) continue;
+    seen.add(dir);
+    packages.push(file);
+  }
   return { manifests, packages };
 }
 
 async function guideIssues(source: string, doc: Documentation) {
   const issues: string[] = [];
-  if (source.endsWith("package.json")) issues.push("缺 jr.yaml");
+  if (basename(source) !== "jr.yaml") issues.push("缺 jr.yaml");
   else {
     // 只展开明示的摘要，不用目录名补 name，也不依赖命令树或动作导出。
     const { readDocument } = await import("@just-run/dsl/document");

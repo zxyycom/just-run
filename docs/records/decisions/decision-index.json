@@ -104,6 +104,7 @@
       "261226-search-effective-capabilities": "sha256:86d9db77e473d25b99e4b9020034ae201751f7ca674f5c889e382c0b11fb7377",
       "261226-separate-entry-browsing-from-artifact-checks": "sha256:191430ac5ec1fde69ab59777f09172b97076fc57146f1b2ccbe022e1f911ce13",
       "261226-verify-independence-per-entry": "sha256:f7e3d52b6a6a3a83ba073c0a4e40bbedcd368306504c8dd6e9a4d048cdc17adc",
+      "261227-describe-every-core-plugin": "sha256:f0893cae503471ee806f5d610987d9b8dfd3e5420faeb40b677d180849573bba",
       "261227-match-capabilities-apart-from-discovery": "sha256:aa1644d960eeeac3e918e036992b3b16b1d8b475e300bc728f7a700bc92b794e"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
@@ -1821,6 +1822,22 @@
         "architecture",
         "plugins",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261227-describe-every-core-plugin": {
+      "name": "describe-every-core-plugin",
+      "sourcePath": "261227-describe-every-core-plugin.md",
+      "title": "每个核心插件都用清单和说明交代用途",
+      "status": "active",
+      "alignment": "unaligned",
+      "createdAt": "2026-12-27T08:36:24Z",
+      "purpose": "让使用方不看源码也能判断一个核心插件提供什么、从哪里使用",
+      "background": "按命令或实现规模决定是否写说明，会漏掉只提供一个普通函数的核心插件",
+      "decision": "核心插件在 jr.yaml 标明名称和用途，由自身 README 说明真实入口与最小用法，按需公开动作和命令",
+      "tags": [
+        "documentation",
+        "plugins"
       ],
       "relations": []
     },

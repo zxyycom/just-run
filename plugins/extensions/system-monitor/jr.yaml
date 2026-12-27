@@ -1,7 +1,7 @@
 name: system-monitor
 version: ./package.json#/version
 description: 读取 JR 所在机器的 CPU、内存和 NVIDIA GPU，按会话记录性能
-resources: [./README.md, ./docs/integration.md, ./results.yaml, ./snapshot.yaml, ./series.yaml, ./watch.yaml, ./record.yaml]
+resources: [./README.md, ./docs/integration.md, ./results.yaml, ./examples]
 defaultAction: systemSnapshot
 defaultService: inspect
 exports:

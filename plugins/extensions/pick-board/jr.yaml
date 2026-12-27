@@ -2,7 +2,7 @@ name: pick-board
 version: ./package.json#/version
 settings: ./options.json#/settings
 description: 本机明选与盲选；按保存版本续评并读取反馈
-resources: [server.mjs, store.mjs, sources.mjs, model.mjs, regions.py, web/index.html, web/board.css, web/board.js, web/viewer.js, web/annotations.js, README.md, docs/web-api.md, examples]
+resources: [server.mjs, store.mjs, sources.mjs, model.mjs, regions.py, web/index.html, web/board.css, web/board.js, web/viewer.js, web/annotations.js, README.md, docs/boards.md, docs/web-api.md, examples]
 
 exports:
   cli:
@@ -11,7 +11,7 @@ exports:
         传 YAML/JSON 请求文件，路径相对该文件；- 从标准输入读取，路径相对当前目录。
         create 写新目录，返回私有 mapFile 和本机链接，命令随即退出；open 仅重开。
         read 取差异或合并结果，append 追加，complete 按已保存版本完成。
-        独立运行无需图像工具；board 准备拼板参数。接入 Image Kit 的方式见 README。
+        独立运行无需图像工具；board 准备拼板参数。接入 Image Kit 的方式见 docs/boards.md。
       examples: ['{cli} create examples/text.yaml', '{cli} read -']
       commands:
         create <request>:

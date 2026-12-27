@@ -4,23 +4,34 @@
 
 | 用途 | 动作 | 数据交付 |
 | --- | --- | --- |
-| 查看当前状态 | [systemSnapshot](snapshot.yaml)（默认） | 只读，返回 `host` 与 `gpu`。CPU 约取 200 ms 差值，GPU 最多等 4 秒。 |
-| 统计或绘图 | [systemSeries](series.yaml) | 只读，取 1–60 秒，直接返回 `host`、`gpu`、`state` 三张表及计数。GPU 最多返回 256 行。 |
-| 持续查看 | [systemWatch](watch.yaml) | 观察 1–86400 秒，从同一个托管原单读最近值，结束返回计数。 |
-| 长时留证 | [systemRecord](record.yaml) | 记录 1–86400 秒，宿主写压缩块，JR 返回会话号、计数和字节数。 |
+| 查看当前状态 | [systemSnapshot](examples/snapshot.yaml)（默认） | 只读，返回 `host` 与 `gpu`。CPU 约取 200 ms 差值，GPU 最多等 4 秒。 |
+| 统计或绘图 | [systemSeries](examples/series.yaml) | 只读，取 1–60 秒，直接返回 `host`、`gpu`、`state` 三张表及计数。GPU 最多返回 256 行。 |
+| 持续查看 | [systemWatch](examples/watch.yaml) | 观察 1–86400 秒，从同一个托管原单读最近值，结束返回计数。 |
+| 长时留证 | [systemRecord](examples/record.yaml) | 记录 1–86400 秒，宿主写压缩块，JR 返回会话号、计数和字节数。 |
 
 四个动作都可用 `gpu: false` 关闭 GPU。连续采样指定 `durationSeconds`，主机 `hostIntervalMs` 默认 5000，GPU `gpuIntervalMs` 默认 1000，间隔均取 1000–60000。字段见[结果契约](results.yaml)。
 
-## 从 JR 源码根试跑
+## 试跑请求
+
+已安装 JR 时，在含本插件 `jr.yaml` 的目录执行 `global-jr run examples/snapshot.yaml`。
+
+要改参数，可单独复制表中的请求。例如在 `series.yaml` 副本所在目录执行 `global-jr run --in <插件根目录> series.yaml`。`--in` 只选择动作来源，请求路径仍相对工作目录。
+
+也可以从已恢复依赖的 JR 源码根直接运行：
 
 ```powershell
-bun run just-run run --in plugins/extensions/system-monitor plugins/extensions/system-monitor/snapshot.yaml
-bun run just-run run --in plugins/extensions/system-monitor plugins/extensions/system-monitor/series.yaml
-$env:JR_SYSTEM_MONITOR_ROOT = [IO.Directory]::CreateTempSubdirectory('jr-monitor-').FullName
-bun run just-run run --in plugins/extensions/system-monitor plugins/extensions/system-monitor/record.yaml
+bun run just-run run --in plugins/extensions/system-monitor plugins/extensions/system-monitor/examples/snapshot.yaml
+bun run just-run run --in plugins/extensions/system-monitor plugins/extensions/system-monitor/examples/series.yaml
 ```
 
-前两条无需配置目录。最后一条记录 30 秒。只有 `systemRecord` 要求在**执行动作的进程**中设置 `JR_SYSTEM_MONITOR_ROOT`，指向不经链接的私有绝对目录。每个目录同时只允许一份记录。
+读返回数组首项的 `result`。快照里看 `host` 和 `gpu.status`；短序列示例只采主机，`hostSamples` 应与 `host` 行数一致，`gpuStatus` 应为 `disabled`。
+
+只有 `systemRecord` 要求在**执行动作的进程**中设置 `JR_SYSTEM_MONITOR_ROOT`，指向不经链接的私有绝对目录。每个目录同时只允许一份记录。下例从 JR 源码根运行，记录 30 秒：
+
+```powershell
+$env:JR_SYSTEM_MONITOR_ROOT = [IO.Directory]::CreateTempSubdirectory('jr-monitor-').FullName
+bun run just-run run --in plugins/extensions/system-monitor plugins/extensions/system-monitor/examples/record.yaml
+```
 
 正常结束和取消时会封存尾块并释放占用。长时运行前先[选择满额行为](#选择满额行为)。
 

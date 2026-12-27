@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "type": "module",
   "exports": { "./collect": "./collect.ts", "./actions": "./actions.ts", "./live": "./live.ts" },
-  "files": ["jr.yaml", "results.yaml", "snapshot.yaml", "series.yaml", "watch.yaml", "record.yaml", "*.ts", "README.md", "docs/integration.md"],
+  "files": ["jr.yaml", "results.yaml", "examples", "*.ts", "README.md", "docs/integration.md"],
   "scripts": { "test": "node --test tests/*.test.mjs" }
 }

@@ -2,7 +2,7 @@
 
 先看候选再揭晓来源用盲选；把说明和多张配图作为一个方案比较用明选。一份链接可混排多题。评选记录偏好，正式定版由用户决定。
 
-同轮保留编号用[追加](#追加与完成)，旧备选与新方案重新洗牌用[另开一轮盲选](#另开一轮盲选)。按号出图或复看批注，见[配合 Image Kit](examples/boards.md)。
+同轮保留编号用[追加](#追加与完成)，旧备选与新方案重新洗牌用[另开一轮盲选](#另开一轮盲选)。按号出图或复看批注，见[配合 Image Kit](docs/boards.md)。
 
 ## 先试文字评选
 
@@ -87,7 +87,7 @@ $ref | ConvertTo-Json | jr pick open -
 1. **选旧项**：用 `read` 核对旧题，把 `mapFile` 填入 `from`；可加 `batchId`、`version` 锁定版本。旧批次有多题时必填 `from.group`。`ids`、`mark`、`tag` 取交集，全部省略时选 `shortlist`（备选）；无命中时报错。
 2. **核对公开内容**：旧项以最新展示稿作新正文，保留原图引用、文件检查基准和对照组。核对题名、说明、正文、标签和图片是否适合公开；仅有隐藏标题的旧项须先补正文或图片。`items` 只写新增项，可省略。
 3. **确认权限**：新题继承旧题的标题、说明、布局、选择方式、预设标签和自填、改稿开关，可逐项覆盖。省略题级 `editable` 时旧项保留各自权限；显式布尔值统一覆盖继承项，新增项仍可单独设置。YAML 的 `editable:` 留空是空值，继承时省略整行。
-4. **创建并核对**：运行 `jr pick create again.yaml` 取得网页链接；同时拼版见[配合 Image Kit](examples/boards.md)。`from` 要求 `blind` 和 `shuffle`，省略时自动采用。新批次从版本 0 开始，全部待评。旧批次不变，新编号可能恰好与旧号相同。
+4. **创建并核对**：运行 `jr pick create again.yaml` 取得网页链接；同时拼版见[配合 Image Kit](docs/boards.md)。`from` 要求 `blind` 和 `shuffle`，省略时自动采用。新批次从版本 0 开始，全部待评。旧批次不变，新编号可能恰好与旧号相同。
 
 私有 `merged` 的 `previous` 指向直接来源的 `batchId`、`version`、`group` 和 `id`。示例的 `from.keepNotes: true` 还会私存旧短评、初评、标签和批注；省略则只存来源。网页揭晓后也不下发这些旧意见。
 
@@ -104,7 +104,7 @@ $ref | ConvertTo-Json | jr pick open -
 
 ## 配合 Image Kit
 
-创建评选时可[同时拼版或按原号另出](examples/boards.md)，也能[只拼批注局部](examples/boards.md#拼批注局部)。拼版失败时先[查回执再重试](examples/boards.md#拼版结果与重试)，无需重新建批。
+创建评选时可[同时拼版或按原号另出](docs/boards.md)，也能[只拼批注局部](docs/boards.md#拼批注局部)。拼版失败时先[查回执再重试](docs/boards.md#拼版结果与重试)，无需重新建批。
 
 ## 解释器设置
 

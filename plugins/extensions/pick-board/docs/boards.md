@@ -1,10 +1,12 @@
 # 用 Image Kit 拼版
 
-先按[评选说明](../README.md#创建请求)准备业务文件。在使用方清单中绑定 `pick` 和 `image`，把 `board` 回调写在 JR 请求中。
+在工作目录的 `jr.yaml` 中把 Pick Board 和 Image Kit 分别绑定为 `pick` 和 `image`，为 Image Kit 准备 Python 3.12 和 Pillow。
 
-在工作目录中另存下列 JR 请求，执行 `global-jr run <请求文件>`，读首项 `result`。JR 请求中的相对路径从工作目录解析，业务文件中的路径从该文件所在目录解析。
+将下面任一份 JR 请求另存为 `render.yaml`，在工作目录执行 `global-jr run render.yaml`，读首项 `result`。JR 请求中的路径相对工作目录，业务文件中的路径相对该文件所在目录。
 
-**创建并拼全批**：引用已填好的[业务请求](again.yaml)，沿用文件中的 `options`。首次建批可把 `request` 换成 [blind.yaml](blind.yaml) 的副本。拼版包含所有题的可用图片，包括明选题。
+**创建并拼全批**：把 [again.yaml](../examples/again.yaml) 复制到工作目录，按[另开一轮盲选](../README.md#另开一轮盲选)填写旧映射、题号和新图。下例沿用业务文件中的 `options`，把 `board` 回调写在 JR 请求里。
+
+首次建批可改为复制 [blind.yaml](../examples/blind.yaml)，按[创建请求](../README.md#创建请求)填写图片目录，把下例改为 `request: blind.yaml`。拼版包含所有题的可用图片，包括明选题。
 
 ```yaml
 run:

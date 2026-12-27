@@ -12,7 +12,11 @@ plugins:
   chart: ../plugins/extensions/plot-kit/jr.yaml
 ```
 
-将下例保存为 `graph.yaml`，在使用方目录执行 `global-jr preview graph.yaml` 和 `global-jr run graph.yaml`。检查 `result.status` 为 `saved`，从 `result.image` 看空闲内存变化。
+要先核对采样，把 [series.yaml](../examples/series.yaml) 复制到使用方目录，将 `$systemSeries` 改成 `$machine.systemSeries`。
+在该目录执行 `global-jr run series.yaml`，检查首项的 `result.host` 是否有 `freeBytes` 读数。
+
+要直接绘图，将下例保存为 `graph.yaml`，在使用方目录执行 `global-jr preview graph.yaml` 和 `global-jr run graph.yaml`。
+检查首项的 `result.status` 为 `saved`，从 `result.image` 看空闲内存变化。
 
 ```yaml
 run:

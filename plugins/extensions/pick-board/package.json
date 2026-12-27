@@ -12,6 +12,7 @@
     "regions.py",
     "examples",
     "README.md",
+    "docs/boards.md",
     "docs/web-api.md"
   ],
   "dependencies": {

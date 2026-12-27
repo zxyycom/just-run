@@ -1,14 +1,19 @@
 # Design
 
-由语言插件按需提供脚本绑定，使用方仍能核对来源与权限。
+拟由语言插件为短脚本预注册常用库和项目动作，让审核者仍能核对调用目标和参数。
 
 ## Context
 
-JR 已有[插件动作和回调](../../plugins/actions/docs/binding.md)。下例展示目标体验，假定 Python 环境已经注册 `Path`，动作返回路径列表。
+下例是期望的 Python 函数体，不是现有客户端的写法。假设环境已注册 `Path`，项目的[直接依赖](../../docs/composition/exports.md#从另一份清单调用动作) `git` 公开了接收 `{}`、返回路径列表的 `changed` 动作。
 
 ```python
 return [Path(p).name for p in jr.git.changed() if p.endswith(".md")]
 ```
+
+现有调用方式取决于执行环境：
+
+- 在 Node 中用 [Runtime 的 `openActions`](../../plugins/runtime/README.md#按声明调用动作) 打开项目后，按项目中的动作名调用。上例对应 `await jr.call("git.changed", {})`。
+- [Python 和 Rust 客户端](../../plugins/service/docs/clients/python-rust.md#选择方法与处理错误)向已运行的受信本机服务提交单个动作。`call(id, action, value)` 用服务端开放的动作名，不能假定它与项目中的 `git.changed` 相同。
 
 ## Goals / Non-Goals
 
@@ -18,11 +23,12 @@ return [Path(p).name for p in jr.git.changed() if p.endswith(".md")]
 
 ### Intended Change
 
-将 `jr.<项目别名>.<动作名>` 作为脚本便利写法，如 `jr.git.changed()`；语言库沿用 `Path` 等原生名称。由可选语言插件按需提供绑定。动作名称和类型提示来自公开描述；同进程 JS/TS 优先复用 `embed-jr-runtime` 的调用约定，跨进程复用 `call-jr-from-other-languages` 的服务契约。脚本预注册不另建选版、执行或授权机制。
+拟由可选语言插件按需提供绑定。语言库沿用 `Path` 等原生名称，依赖的动作写作 `jr.<项目别名>.<动作名>`。
+从[动作详情](../../plugins/manager/docs/query.md#读取查询结果)核对名称，按已声明的输入和结果契约提供类型提示。跨进程调用沿用服务的[提交和回执约定](../../plugins/service/docs/clients/protocol.md#提交与查询)。
 
 ### Resulting Impacts
 
-用同一项任务对照普通脚本与预注册环境，核对输出、调用文本长度和审核者可见的动作来源、参数及临时代码。预注册沿用当前项目的选版和调用权限。
+预注册不另建选版、执行或授权机制。用同一项任务对照普通脚本与预注册环境，核对输出、调用文本长度和审核者可见的动作来源、参数及临时代码。
 
 ## Risks / Trade-offs
 

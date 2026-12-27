@@ -1,6 +1,6 @@
 # 哪些小插件需要调整职责？
 
-状态：已拆分为七项 Change · 2026-12-27
+状态：已收束 · 2026-12-27
 
 ## 起因
 
@@ -13,23 +13,18 @@
 - [按入口核对依赖](../decisions/261226-verify-independence-per-entry.md)。用第二个项目检查一次调用加载什么、按声明恢复需要什么、交付物能否脱离源码使用。三者分别给证据。
 - 先看同一判断是否由多处维护，或一个使用方是否被迫引入另一个使用方的实现。保留 Time、Metrics、审阅工具和开发探针的独立用途，按实际问题调整内部模块或包关系。
 
-## 推进顺序
+## 结论与去向
 
-先做 1、2，再按 3、4、5 的顺序整合，最后用 6 验收主线组合。7 是独立的媒体交付工作，可在 1 后并行。
-用 `bun run change show changes/<名称>` 查看对应计划，实施进度以各自任务为准。
+保留按入口独立使用的插件。先补齐核心插件的说明，再分离值工具，接着核对输入、路径与事件，最后验收默认组合。媒体工具的单次入口单独验证。
 
-| 顺序 | Change 名称 | 交给下一步的结果 |
+| 顺序 | Change 名称 | 可复核的结果 |
 | --- | --- | --- |
-| 1 | `complete-core-plugin-guides` | 补齐核心插件的说明，以真实公开入口作为后续对照 |
-| 2 | `separate-value-and-action-contracts` | 分清基础值操作、绑定与预检，让下游能选对复用入口 |
-| 3 | `unify-local-input-discovery` | 两类客户端一致识别本地输入，按各自权限决定拒绝或交接 |
-| 4 | `scope-file-and-package-rules` | 共享文件操作与包名规则，诊断和来源选择由各自调用方负责 |
-| 5 | `isolate-event-service-adapters` | 事件和计时可单用，服务适配仍能按原动作交付 |
-| 6 | `verify-assembly-entry-dependencies` | 核对 Launcher 和 Distribution 组合代价，复验独立消费及完整 JR |
-| 7 | `maintain-one-media-python-adapter` | 四个媒体工具共用一处维护的适配实现，各自可独立交付 |
+| 1 | `complete-core-plugin-guides` | [说明检查](../../development/documentation.md#核对核心插件说明)覆盖嵌套库和原生客户端。Schema 与 Remote 清单只描述项目。 |
+| 2 | `separate-value-and-action-contracts` | Capabilities 复用 [Contracts 值工具](../../../plugins/contracts/README.md#只处理值或检查模块)，匹配不加载动作模型。 |
+| 3 | `unify-local-input-discovery` | [按目标槽位识别附件](../decisions/261218-separate-submission-from-input-transfer.md)，子调用只认自己的槽位。[Remote](../../../plugins/service/remote/README.md#按值提交新请求) 保留原请求中的调度引用，[Inputs](../../../plugins/inputs/README.md#只交接声明过的附件) 获准交接时返回展开后的请求。 |
+| 4 | `scope-file-and-package-rules` | [Paths](../../../plugins/paths/README.md) 提供路径锁和包名判定。pnpm 验名无需 Sources，工作区和服务分别解释锁冲突。 |
+| 5 | `isolate-event-service-adapters` | [Events](../../../plugins/events/README.md) 在本地取值，Service 客户端发送管理请求。时间计算与事件投递仍可单用。 |
+| 6 | `verify-assembly-entry-dependencies` | [默认组合](../../architecture/assembly.md)保留完整分派与随版工具，单独查询和普通构建各自只需对应实现。 |
+| 7 | `maintain-one-media-python-adapter` | 四个工具[共用一份实现](../decisions/261227-keep-media-adapters-local.md)，源码、插件包和独立命令各自带齐单次入口。 |
 
-### 如何衔接
-
-- 第 2 项先稳定下游要用的值判断和槽位接口。第 3 至 5 项可分别调查，修改 Service、共享依赖及锁时按顺序合入，复跑上一项受影响的用例。
-- 第 6 项以合并后的主线为准。若第 7 项改到主线构建或资源准备，也要在该变更上复验相应交付路径。
-- 各项独立验收。每次调整都要让[插件说明](../../development/documentation.md)与实现同步，用[编码规范](../../development/coding-style.md)复核是否引入多余抽象，按[测试策略](../../testing/strategy.md)保留能区分正误的用例。
+例如，移去动作模型仍能用 Capabilities 匹配，但直接消费它的源码仍要准备 Contracts。判断是否值得继续拆包，要看新的使用方能否少准备依赖，不能只看函数数目。

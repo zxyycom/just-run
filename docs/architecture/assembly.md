@@ -17,12 +17,13 @@
 
 `jr` 和 `global-jr` 导出同一棵命令树，构建为同一个 `just-run.min.mjs`。`defs.runtime` 从[构建包](../../plugins/build/package.json)取 `./standalone` 作为运行时，从[启动包](../../plugins/launcher/package.json)取根入口作为启动模块。
 
-[源码入口](../../plugins/launcher/source.ts)从宿主清单读 `buildRuntime`，与[共用文件的制品](../../plugins/build/docs/standalone.md#输出文件与入口选择)都按 `JR_INVOKED_AS` 选导出名，未指定时用 `defaultCli: jr`。两者调用同一个 [`start`](../../plugins/launcher/start.ts)：
+[源码入口](../../plugins/launcher/source.ts)用 Sources 定位宿主清单，用 Contracts 判断 `buildRuntime` 是否为对象。Declarations 读取命令并[校验选中的启动参数](../../plugins/declarations/command-runtime.ts)。
+源码和[共用文件的制品](../../plugins/build/docs/standalone.md#输出文件与入口选择)都按 `JR_INVOKED_AS` 选导出名，未指定时用 `defaultCli: jr`。两者调用同一个 [`start`](../../plugins/launcher/start.ts)：
 
 - `jr` 传 `options.environment: nearest`，从工作目录向上找最近的项目。没有项目才选全局，项目缺某条命令不会回退。
 - `global-jr` 传 `global`，跳过本地项目。选到全局环境后，若全局清单不存在或未自定义命令，使用 JR 的默认命令树。
 
-两个入口的 `options.node` 都取自[根包](../../package.json)的 `engines.node`，供 `launcher#cli` 的 [`check`](../../plugins/launcher/check.ts) 校验。`guide#cli` 挂载的 [`skill`](../../skills/just-run/jr.yaml) 则输出随版使用说明。
+两个入口的 `options.node` 都取自[根包](../../package.json)的 `engines.node`，供 `launcher#cli` 的 [`check`](../../plugins/launcher/check.ts) 用 semver 校验。`guide#cli` 挂载的 [`skill`](../../skills/just-run/jr.yaml) 则输出随版使用说明。
 
 ## 追踪一条公开命令
 
@@ -47,6 +48,10 @@ bun run just-run inspect plugins/local/jr.yaml
 
 默认根树先匹配挂载的子命令。命令名未匹配时，`argv: true` 将[剩余参数](../../plugins/cli/docs/inputs.md#转交原始参数)交给 `$package.invoke`。[管理插件](../../plugins/manager/jr.yaml)按当前命令环境[分派](../../plugins/manager/dispatch.ts)。要绕开同名子命令，用 `exec --from` [点名直接依赖](../../plugins/manager/docs/query.md#调用直接依赖的命令)。
 
+[单用 Manager](../../plugins/manager/README.md#准备源码依赖) 可以查入口和运行独立脚本。为支持下列操作，[Launcher](../../plugins/launcher/package.json) 把 Manager 的四个可选 peer（Local、Build、Install 和 Settings）列为生产依赖。
+维护源码时，从[实际导入方核对链接](../../plugins/launcher/README.md#在-node-中选择启动方式)。
+
+- **分派**：Launcher 用 Local 运行默认命令树。Manager 也用 Local 运行结构化命令和 YAML 请求；命中顶层 `commands` 时，由 [Build](../../plugins/build/author.ts) 选出请求，再交给 Local 执行。
 - **查询**：`package#cli` 的 `deps`、`show` 和 `search` 由 Manager [选择目标项目](../../plugins/manager/target.ts)。
   跨清单查询和调用都由 Sources [定位依赖](../../plugins/sources/source.ts)，涉及发行版本时核对[发行契约](../../plugins/sources/release.ts)和[本地锁与缓存](../../plugins/sources/cache.ts)。
 - **搜索**：[Manager](../../plugins/manager/search.ts) 用 Declarations [列出入口](../../plugins/declarations/discovery.ts)，按别名合并声明。
@@ -56,21 +61,27 @@ bun run just-run inspect plugins/local/jr.yaml
 
 ## 维护作者请求
 
-`builder#cli` 通过[制品命令](../../plugins/distribution/jr.yaml)挂载[构建插件](../../plugins/build/jr.yaml)的 `build`、`pack` 和 `publish`，另接离线打包命令 `bundle`。JR 根清单没有用同名作者请求接管它们。普通项目如何接管见[作者请求与内置实现](../../plugins/build/docs/artifacts.md#作者请求与内置实现)。
+`builder#cli` 通过 [Distribution](../../plugins/distribution/jr.yaml) 挂载 [Build](../../plugins/build/jr.yaml) 的 `build`、`pack` 和 `publish`。Build 优先选择[同名作者请求](../../plugins/build/docs/artifacts.md#作者请求与内置实现)，在 JR 根目录使用内置实现。
+
+Distribution 另接 [`bundle`](../../plugins/distribution/commands.ts)。只有指定 `--in` 时才用 Declarations 查该目录的 `commands.bundle`，有请求就由 Local 执行。
+内置离线打包交给 [Delivery](../../plugins/delivery/bundle.ts)，[普通构建](../../plugins/build/README.md#在-node-中只构建一条命令)可以单用 Build。
 
 顶层 `commands` 选择[文档审阅](../../requests/docs.yaml)、[启动测量](../../requests/measure-startup.yaml)和[正式发行](../../requests/release.yaml)等请求。作者请求与普通请求共用 `plugins`。仅供开发的绑定用 [`dev: true`](../composition/manifest.md#运行依赖与作者命令) 默认排除在交付之外。
 
 例如 `commands.release` 选中的请求用 `$input` 把清单路径和参数交给 [`prepareRelease`](../../scripts/release.ts)。它通过 `builder` 的动作回调核对联动版本、构建、本地发行、离线打包并生成和复核摘要。
 
-构建与离线打包都调用 [`$builder.build`](../../plugins/distribution/artifact.ts)，后者传 `target: bundle`。验收见[本机复验候选](../development/releasing.md#本机复验候选)。
+[`$builder.build`](../../plugins/distribution/artifact.ts) 用 Contracts 检查输入，直接执行内置目标，不查同名作者请求。`build` 和 `pack` 交给 Build，只有 `target: bundle` 才加载 Delivery。验收见[本机复验候选](../development/releasing.md#本机复验候选)。
 
 ## 核对随版内容
 
 根清单用 [`resources.call`](../../plugins/build/docs/resources.md) 调用[资源准备脚本](../../scripts/resources.ts)。这一步会执行作者代码。随版内容由构建选择，不按 `plugins/extensions/` 目录或开发依赖清单推断。
 
-- **共享模块**：[工具动作脚本](../../scripts/tool-actions.ts)把声明查询、构建与管理动作编入 `plugins/tool-actions.mjs`。安装版 `plugins/build/jr.yaml` 来自源码 `plugins/distribution`。
+- **共享模块**：[工具动作脚本](../../scripts/tool-actions.ts)把声明查询、构建与管理动作编入 `plugins/tool-actions.mjs`。
   JR 统一准备这些工具的资料，不运行它们的资源生成器。
+- **构建动作**：安装版 `plugins/build/jr.yaml` 来自 [Distribution](../../plugins/distribution/jr.yaml)。脚本按清单目录定位模块，因此用本地 [`actions.ts`](../../plugins/distribution/actions.ts) 从 Build 公开入口转导
+  `imports`、`version`、`publishFeed`（动作 `publish`）和 `checksums`。
 - **独立目录**：Python 和 Rust 客户端、Capabilities、Events、Time 和服务客户端各自交付模块和资源。服务清单只选请求、查询和执行控制动作。
+  [事件动作](../../plugins/events/actions.ts)随 Events 交付，复用 [Service 客户端](../../plugins/service/client.ts) 的通信实现。
 - **安装和启动脚本**：从 [Delivery 的公开导出](../../plugins/delivery/package.json)取 `./install` 和 `./start` 的路径，分别编译为 `install.mjs` 和 `app-start.mjs`，不在构建进程中导入执行。
 - **说明和示例**：按[随版资料映射](../development/documentation.md#准备随版资料)核对本地链接及示例依赖。
 

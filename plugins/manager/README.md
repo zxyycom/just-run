@@ -57,8 +57,8 @@ run: {$manage.deps: {in: ., alias: manage}}
 
 ## 准备源码依赖
 
-用 Node.js 24.18+ [单独消费源码](../../docs/development/setup.md#单独消费源码入口)时，按各包的锁恢复同版依赖。查询函数只需 Manager 的生产依赖。
-手动链接时，确保 `@just-run/declarations` 能解析 `@just-run/cli`，后者能解析 `@just-run/contracts`。
+用 Node.js 24.18+ [单独消费源码](../../docs/development/setup.md#单独消费源码入口)时，查入口和分派独立脚本只需 Manager 的生产依赖。
+各包按锁恢复后，核对包间链接：Declarations 要能解析 `@just-run/cli`，CLI 要能解析 `@just-run/contracts`。
 
 在 Manager 源码目录运行以下 ES 模块，无需安装全局 JR：
 
@@ -73,10 +73,11 @@ console.log(action.name, action.readOnly);
 
 依次得到 `[]`、`./index.ts#cliShow` 和 `show true`。源码清单的 `plugins` 绑定内部函数，所以直接依赖列表为空。`kind` 区分同名命令和只读动作。
 
-独立脚本由 Node 启动，脚本自己准备依赖。其他入口按需补包：
+独立脚本由 Node 启动，脚本自己准备依赖。其他入口按需给 Manager 补齐可选 peer：
 
-- 分派结构化命令或 YAML 请求用 `@just-run/local`。
-- 管理依赖用 `@just-run/install`，运行作者命令用 `@just-run/build`。
+- 分派命令树或 YAML 请求用 `@just-run/local`。运行命令树时 Local 要能解析 `@just-run/cli`；调用动作或执行请求时 DSL 要能解析 `@just-run/execution/policy`。
+- 运行顶层 `commands` 中的作者命令用 `@just-run/build`，由 [Build](../build/README.md#在-jr-中使用) 调用 `@just-run/local/requests` 执行请求。
+- 管理依赖用 `@just-run/install`。从受信作者目录安装还需要 Build，直接构建并在本机发布，不执行同名作者请求。
 - [管理设置](../settings/README.md)另选源码 [settings.yaml](settings.yaml) 的 `settings` 命令树。提供 `@just-run/settings`，并让 Declarations 能解析 `@just-run/settings/schema`。
   `--in` 选声明，写入层由 `--scope` 指定。
 

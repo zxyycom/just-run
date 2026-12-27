@@ -64,7 +64,16 @@ jr --help
 
 ## 在 Node 中选择启动方式
 
-将 `@just-run/launcher` 和它的 `link:` 依赖按[同版源码布局](../../docs/development/setup.md#单独消费源码入口)放置，分别按锁恢复。手动链接时，确认实际导入可选依赖的包能解析它们，尤其是 [Manager](../manager/README.md#准备源码依赖) 和 [Local](../local/README.md#在请求或-node-中复用)。
+只查入口或分派独立脚本，可直接用 [Manager](../manager/README.md#准备源码依赖)。要按环境选择命令，将 `@just-run/launcher` 和它的依赖按[同版源码布局](../../docs/development/setup.md#单独消费源码入口)放置，分别按锁恢复。
+
+Launcher 将 Manager 的四个可选 peer（Local、Build、Install 和 Settings）列为生产依赖。按 Manager 的说明核对链接。
+启动器也用 `@just-run/local/command`，因此 Local 必须能解析 `@just-run/cli`。
+
+例如，在 Manager 源码目录核对作者命令的链接，输出应指向同版 Build 的 `author.ts`：
+
+```sh
+node --input-type=module -e 'console.log(import.meta.resolve("@just-run/build/author"))'
+```
 
 在启动器源码包根用它的 [`jr.yaml`](jr.yaml) 试分派，无需全局安装：
 

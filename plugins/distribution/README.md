@@ -53,9 +53,13 @@ global-jr run version.yaml
 
 ## 仅限源码开发
 
-源码 `plugins/distribution/jr.yaml` 组合上述命令和动作。源码 `plugins/build/jr.yaml`（`jr-build`）的唯一动作 `build` 只支持 `build` 和 `pack`。
+普通构建和制包用 [Build](../build/README.md#在-node-中只构建一条命令)。它的源码清单 `jr-build` 只公开一个动作 `build`，支持 `build` 和 `pack` 两个目标。
+要增加离线打包，用本目录的 [`jr-builder`](jr.yaml)。保留相邻的 `build/` 目录，清单从 `../build/jr.yaml` 挂载 `build`、`pack` 和 `publish`。
 
-Node 调用方链接同版源码包 `@just-run/distribution` 并恢复各包依赖。从包根导入 `artifact` 或 `parseArtifact`：
+Node 调用方链接[同版源码包](../../docs/development/setup.md#单独消费源码入口) `@just-run/distribution`，按各包的锁恢复依赖，补齐 Build 所需的链接。从包根导入：
 
-- `await artifact(input)` 执行与 `$builder.build` 相同的目标，包括 `bundle`。
+- `await artifact(input)` 执行与 `$builder.build` 相同的内置目标。只有 `target: bundle` 才加载 `@just-run/delivery`。
 - `parseArtifact(input)` 只检查和整理参数，不读取或生成制品。
+
+分派命令树时，Local 要能解析 `@just-run/cli`。
+执行 `commands.bundle` 时，由 Distribution 调用 `@just-run/local/requests`，DSL 须能解析 `@just-run/execution/policy`。

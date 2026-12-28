@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { stringify } from "yaml";
 import { withVersion } from "@just-run/build/version";
 import { child, isStringArray, object, pointerParts, text } from "@just-run/contracts";
@@ -8,11 +8,11 @@ import { commandRuntime, localModule } from "@just-run/declarations/command-runt
 import { listEntries } from "@just-run/declarations/discovery";
 import { readCommands, readDeliveryDefinition, type FullManifest } from "@just-run/declarations/manifest";
 import { entryFiles } from "@just-run/declarations/references";
-import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
+import { checkDirectory, regularFile } from "@just-run/paths";
 import pkg from "../package.json" with { type: "json" };
 import launcherPackage from "../plugins/launcher/package.json" with { type: "json" };
 import { guideFiles, guides } from "./guides.ts";
-import { emitted, emitModules } from "./node-modules.ts";
+import { emitted, emitModules, repositoryPath } from "./node-modules.ts";
 import { toolManifests } from "./tool-actions.ts";
 
 const root = resolve(import.meta.dirname, "..");
@@ -20,11 +20,10 @@ const launcher = local(join(root, "plugins/launcher/package.json"), launcherPack
 const bin = { jr: "bin/jr.js", "global-jr": "bin/global-jr.js" };
 
 function local(file: string, path: string) {
-  const name = relativeWithin(root, resolve(dirname(file), path));
-  if (!name || isAbsolute(path) || /[:\\\0]/.test(path) || name.toLowerCase().split(sep).includes("node_modules")) {
+  if (isAbsolute(path) || /[:\\\0]/.test(path)) {
     throw new Error(file + "：需要仓库内相对路径 " + path);
   }
-  return name.split(sep).join("/");
+  return repositoryPath(root, resolve(dirname(file), path));
 }
 
 async function sourceFile(path: string) {

@@ -6,12 +6,13 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { object } from "../../plugins/contracts/values.ts";
 
 const [, , project, version, ...rest] = process.argv;
 assert(project && !rest.length, "请指定一份已准备的 JR 项目目录，可选传入期望版本");
 const pkg: unknown = JSON.parse(await readFile(resolve(project, "package.json"), "utf8"));
-assert(pkg && typeof pkg === "object" && "name" in pkg && pkg.name === "just-run"
-  && "version" in pkg && typeof pkg.version === "string" && pkg.version, "需要带版本的 just-run 项目");
+assert(object(pkg) && pkg.name === "just-run" && typeof pkg.version === "string" && pkg.version,
+  "需要带版本的 just-run 项目");
 if (version !== undefined) assert.equal(pkg.version, version, "准备目录中的 JR 版本不符");
 assert(!existsSync(resolve(project, "node_modules")), "请提供未安装依赖的构建输出，不能复制作者依赖");
 
@@ -104,25 +105,34 @@ function invoke(bin: "jr" | "global-jr", args: string[], code = 0) {
     : execute(app, env, join(app, "node_modules/.bin", bin), args, code);
 }
 const cli = (bin: "jr" | "global-jr", ...args: string[]) => invoke(bin, args);
+
+// pnpm 的链接可指向虚拟存储，但不能借用消费项目外的作者副本。
+async function inside(directory: string, path: string) {
+  const file = await realpath(resolve(directory, path));
+  assert(file.startsWith(directory + sep), "安装内容指向目录外：" + file);
+  return file;
+}
 const host = join("node_modules", pkg.name);
-const installed = await realpath(join(app, host));
-assert(installed.startsWith(app + sep), "JR 必须来自本次消费项目：" + installed);
+const installed = await inside(app, host);
 const identity = { name: pkg.name, version: pkg.version };
-assert.partialDeepStrictEqual(JSON.parse(await readFile(join(installed, "package.json"), "utf8")), identity);
-assert.partialDeepStrictEqual(JSON.parse(cli("global-jr", "inspect", "--in", host)), identity);
+const installedPackage: unknown = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
+assert.partialDeepStrictEqual(installedPackage, identity);
+assert(object(installedPackage) && object(installedPackage.bin) && typeof installedPackage.bin["global-jr"] === "string");
+const manifest: unknown = JSON.parse(cli("global-jr", "inspect", "--in", host));
+assert.partialDeepStrictEqual(manifest, identity);
+assert(object(manifest) && object(manifest.plugins));
+assert(!("commands" in manifest) && !("declarations" in manifest.plugins), "宿主不能恢复作者命令或开发绑定");
 const check: unknown = JSON.parse(cli("global-jr", "check"));
-assert.partialDeepStrictEqual(check, { jr: pkg.version, node: process.versions.node });
-assert(check && typeof check === "object" && "ok" in check && check.ok === true
-  && "entry" in check && typeof check.entry === "string" && "readme" in check && typeof check.readme === "string");
-assert((await realpath(check.entry)).startsWith(installed + sep), check.entry);
+assert.partialDeepStrictEqual(check, { ok: true, jr: pkg.version, node: process.versions.node });
+assert(object(check) && typeof check.entry === "string" && isAbsolute(check.entry) && typeof check.readme === "string");
+assert.equal(await realpath(check.entry), await inside(installed, installedPackage.bin["global-jr"]));
 assert.equal(await realpath(check.readme), join(installed, "README.md"));
 const skill = cli("global-jr", "skill");
 assert.equal(skill, await readFile(resolve(import.meta.dirname, "../../skills/just-run/SKILL.md"), "utf8"));
 const manuals = new Set(Array.from(skill.matchAll(/`((?:docs|packages|plugins)\/[^\s`]+\.md)`/g), match => match[1]));
 assert(manuals.size, "Skill 缺少随版文档入口");
-for (const manual of manuals) {
-  const file = await realpath(join(installed, manual));
-  assert(file.startsWith(installed + sep), "随版说明指向安装包外：" + manual);
+for (const manual of ["README.md", ...manuals]) {
+  const file = await inside(installed, manual);
   assert((await readFile(file, "utf8")).trim(), "随版说明为空：" + manual);
 }
 
@@ -130,7 +140,7 @@ const hits: unknown = JSON.parse(cli("global-jr", "search", "label", "--in", "."
 assert(Array.isArray(hits) && hits.length === 1);
 const [hit] = hits;
 assert.partialDeepStrictEqual(hit, {
-  alias: "book", name: "label", kind: "action", file: await realpath(at("app/node_modules/reports/jr.yaml")),
+  alias: "book", name: "label", kind: "action", file: await inside(app, "node_modules/reports/jr.yaml"),
 });
 const detail: unknown = JSON.parse(cli("global-jr", "show", hit.name, "--from", hit.alias, "--kind", hit.kind, "--in", "."));
 assert.partialDeepStrictEqual(detail, { name: "book.label", provider: "reports", version: "1.0.0" });
@@ -139,23 +149,24 @@ await writeFile(at("app/request.yaml"), "run: {$book.label: {text: daily}}\n");
 assert.deepEqual(JSON.parse(cli("global-jr", "run", "request.yaml")), [{ id: "default", result: "report:daily" }]);
 assert(existsSync(at("app/label-loaded")));
 
-// 独立工具项目只绑定安装包内的清单；交付 Declarations 不应恢复宿主的开发绑定。
+// 从消费方按普通包的公开路径绑定工具，不依赖 pnpm 虚拟存储的布局。
 const provider = (name: string) => join(installed, "plugins", name, "jr.yaml");
+const binding = (name: string) => "../node_modules/just-run/plugins/" + name + "/jr.yaml";
 await mkdir(at("app/tools"));
 await writeFile(at("app/tools/jr.yaml"), JSON.stringify({
   version: "1.2.3",
-  plugins: { make: provider("distribution"), manage: provider("manager"), query: provider("declarations") },
+  plugins: { make: binding("distribution"), manage: binding("manager"), query: binding("declarations") },
 }));
 await writeFile(at("app/tools.json"), JSON.stringify({ tasks: [
   { id: "version", run: { "$make.version": { directory: "tools" } } },
-  { id: "show", run: { "$manage.show": { in: "tools", from: "make", name: "version", kind: "action" } } },
+  { id: "show", run: { "$manage.show": { in: "tools", from: "make", name: "build", kind: "action" } } },
   { id: "refs", run: { "$query.references": { file: join(installed, "jr.yaml") } } },
 ] }));
 const tools: unknown = JSON.parse(cli("global-jr", "run", "--in", "tools", "tools.json"));
 assert(Array.isArray(tools) && tools.length === 3);
 assert.partialDeepStrictEqual(tools, [
   { id: "version", result: { version: "1.2.3" } },
-  { id: "show", result: { name: "make.version", provider: "jr-builder", kind: "action", version: pkg.version } },
+  { id: "show", result: { name: "make.build", provider: "jr-builder", kind: "action", version: pkg.version } },
   { id: "refs", result: [{ field: "/plugins/builder", phase: "runtime", path: provider("distribution") }] },
 ]);
 const refs: unknown = tools[2].result;

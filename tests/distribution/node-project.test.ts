@@ -43,7 +43,7 @@ test("移走源码后按需加载同名入口，私有子路径和 CommonJS 依�
   assert.equal(await app.upload(), "uploaded");
 });
 
-test("两个入口的同名外置依赖只在版本一致时合并", async t => {
+test("各包须自行声明运行依赖，同名外置依赖只在版本一致时合并", async t => {
   const { file, put } = await projectWorkspace(t);
   const entries = ["one/index.ts", "two/index.ts"];
   for (const dir of ["one", "two"]) {
@@ -53,4 +53,7 @@ test("两个入口的同名外置依赖只在版本一致时合并", async t => 
   assert.deepEqual(await emitModules(file("src"), file("same"), entries), { shared: "1.0.0" });
   await put("src/two/package.json", { dependencies: { shared: "2.0.0" } });
   await assert.rejects(emitModules(file("src"), file("conflict"), entries), /shared.*版本冲突/);
+  // 已从 one 收集同版依赖，也不能让 two 只声明开发依赖。
+  await put("src/two/package.json", { devDependencies: { shared: "1.0.0" } });
+  await assert.rejects(emitModules(file("src"), file("dev-only"), entries), /two[/\\]package\.json.*未声明运行依赖 shared/);
 });

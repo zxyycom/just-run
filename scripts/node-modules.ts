@@ -90,6 +90,15 @@ function* specifiers(file: string, code: string) {
 
 export const emitted = (path: string) => path.replace(/(\.[cm]?)ts$/, "$1js");
 
+// 清单和静态导入采用同一仓库边界，资源集合内统一使用 / 分隔的相对路径。
+export function repositoryPath(root: string, file: string) {
+  const parts = relativeWithin(root, file)?.split(sep);
+  if (!parts?.[0] || parts.some(part => /[:\0]/.test(part) || part.toLowerCase() === "node_modules")) {
+    throw new Error(file + "：需要仓库内且不在 node_modules 中的文件");
+  }
+  return parts.join("/");
+}
+
 // 源码安装会合并开发依赖，交付只采用运行声明。本仓用 dev 链接给可选 peer 提供实现。
 function runtimeDependency(pkg: Record<string, unknown>, manifest: string, name: string) {
   function declared(group: string) {
@@ -112,12 +121,8 @@ export async function emitModules(root: string, out: string, entries: Iterable<s
   const dependencies = new Map<string, string>();
 
   function sourcePath(file: string) {
-    const path = relativeWithin(root, file);
-    if (!path || /[:\0]/.test(path) || path.toLowerCase().split(sep).includes("node_modules")
-      || relativeWithin(out, file) !== undefined) {
-      throw new Error(file + "：需要仓库内且不在输出目录或 node_modules 中的导入目标");
-    }
-    return path;
+    if (relativeWithin(out, file) !== undefined) throw new Error(file + "：不能从输出目录导入模块");
+    return repositoryPath(root, file);
   }
 
   async function readPackage(manifest: string) {
@@ -203,7 +208,7 @@ export async function emitModules(root: string, out: string, entries: Iterable<s
     await checkDirectory(dirname(target), out);
     if (!/\.[cm]?[jt]s$/.test(path)) {
       // 只能复用宿主明确交付的资源。其余 JSON 和脚本一样独占写入。
-      if (assets?.has(path.split(sep).join("/")) && await regularFile(target)) continue;
+      if (assets?.has(path) && await regularFile(target)) continue;
       if (!path.endsWith(".json")) throw new Error(file + "：导入的资源尚未准备，请检查交付清单");
     }
     await checkDirectory(dirname(file), root);

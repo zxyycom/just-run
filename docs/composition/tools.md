@@ -36,7 +36,7 @@ global-jr show --in plugins/time --kind action
 global-jr show after --in plugins/time --kind action
 ```
 
-两次都应看到 `after` 沿用 Time 的项目说明“计算下一次巡检的绝对毫秒时刻”。详情还给出 `{at: 1000, delay: 5000}`，可[在请求中试算](../../plugins/time/README.md#在请求中试算)。
+两次都应看到 `after` 的说明：`at` 加上毫秒间隔 `delay` 得到 `nextAt`，`delay` 为 `null` 时停检。详情还给出 `{at: 1000, delay: 5000}`，可[在请求中试算](../../plugins/time/README.md#在请求中试算)。
 
 随版动作可能共用模块。请直接绑定安装目录中的清单，保留相对布局。提供方声明了设置时，在使用方目录用 [`global-jr settings get <依赖别名> --in .`](../../plugins/settings/README.md#修改与查询) 核对生效值。
 

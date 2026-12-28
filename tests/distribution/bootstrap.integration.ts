@@ -81,11 +81,12 @@ await writeFile(join(app, "jr.yaml"), [
 await writeFile(join(app, "trap.yaml"), "run: {$marker.mark: trap}");
 await global("install", "--in", ".");
 const lock: unknown = JSON.parse(await readFile(join(app, "jr.lock"), "utf8"));
-assert.partialDeepStrictEqual(lock, { plugins: { marker: { version: "1.0.0" } } });
+// 插件描述随锁保留，路径简写的动作没有自己的描述，不能继承插件用途。
+assert.partialDeepStrictEqual(lock, { plugins: { marker: { version: "1.0.0", description: "标记输入" } } });
 await rename(join(test.path, "stamp.yaml"), join(test.path, "offline.yaml"));
 const items: unknown = JSON.parse(await global("show", "--in", "."));
 const info: unknown = JSON.parse(await global("show", "--in", ".", "mark", "--from", "marker"));
-const summary = { kind: "action", name: "marker.mark", provider: "stamp", version: "1.0.0", description: "标记输入" };
+const summary = { kind: "action", name: "marker.mark", provider: "stamp", version: "1.0.0", description: "" };
 assert.deepEqual(items, []);
 assert.partialDeepStrictEqual(info, summary);
 assert(object(info) && !("example" in info), "不能为未提供示例的动作猜测输入");

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse, stringify } from "yaml";
 import { bundle, collectBundle } from "../../plugins/delivery/bundle.ts";
-import { extractArchive, extractDelivery, installerMarker } from "../../plugins/delivery/archive.ts";
+import { extractArchive, extractDelivery } from "../../plugins/delivery/archive.ts";
 import { main } from "../../plugins/delivery/install.ts";
 import { installTree, verifyInstallation } from "../../plugins/delivery/managed.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
@@ -14,23 +14,15 @@ import { prepareNode } from "../../plugins/delivery/pnpm.ts";
 import { marker } from "../../plugins/declarations/artifact.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
+import { writeJRBuild } from "../support/delivery.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const source = "export default () => 'ok';\n";
-const digest = (data: string) => ({ sha256: hash("sha256", data) });
 
-async function fixture({ entry = source, installer = source + installerMarker, portable = false } = {}) {
+async function fixture(options?: Parameters<typeof writeJRBuild>[1]) {
   const root = await mkdtemp(join(tmpdir(), "jr-bundle-test-"));
   const jr = join(root, "jr"), project = join(root, "project"), stage = join(root, "stage");
-  await Promise.all([jr, project, stage].map(p => mkdir(p)));
-  await writeFile(join(jr, "just-run.min.mjs"), entry);
-  await writeFile(join(jr, "build.json"), JSON.stringify({
-    ...(portable ? { deliveryPortable: true } : {}),
-    files: { "just-run.min.mjs": digest(entry) },
-    resources: { "install.mjs": digest(installer), "app-start.mjs": digest(source) },
-  }));
-  await writeFile(join(jr, "install.mjs"), installer);
-  await writeFile(join(jr, "app-start.mjs"), source);
+  await Promise.all([writeJRBuild(jr, options), mkdir(project), mkdir(stage)]);
   await writeFile(join(project, "jr.yaml"), 'name: sample\nversion: 1.2.3\nresources: [./words.json]\nexports:\n  actions:\n    hello: ./hello.mjs\n');
   await writeFile(join(project, "hello.mjs"), source);
   await writeFile(join(project, "words.json"), '{"apple":"苹果"}');
@@ -502,7 +494,7 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
     const report = JSON.parse(await readFile(reportFile, "utf8"));
     const sql = "SELECT 1;";
     await writeFile(join(f.jr, "schema.sql"), sql);
-    report.resources["schema.sql"] = digest(sql);
+    report.resources["schema.sql"] = { sha256: hash("sha256", sql) };
     await writeFile(reportFile, JSON.stringify({ ...report, deliveryPortable: true }));
     const portable = join(f.root, "portable-jr.mjs"), offline = join(f.root, "offline"), online = join(f.root, "online");
     await bundle(portable, { jr: f.jr });

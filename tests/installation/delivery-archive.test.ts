@@ -11,7 +11,12 @@ import { verifyInstallation } from "../../plugins/delivery/managed.ts";
 
 const marker = "\n/* JR-DELIVERY-ARCHIVE-1\n";
 
-// 独立生成载荷，不能让写端自动降为格式 1 掩盖读端漏检。
+// 绕过写端的自动降级，让读端直接面对声明为通用的受限内容。
+async function writePayload(file: string, payload: object) {
+  const bytes = gzipSync(JSON.stringify(payload));
+  await writeFile(file, marker + hash("sha256", bytes) + "\n" + bytes.toString("base64") + "\n*/\n");
+}
+
 test("通用归档可读旧载荷，新增引用只能指向项目内的清单，不能消除运行限制", async () => {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
   const file = join(lab.path, "app.mjs");
@@ -30,16 +35,17 @@ test("通用归档可读旧载荷，新增引用只能指向项目内的清单�
       })),
     ];
     const payload = { format: 2, platform: "any", node: "24.18.0", identity, entries, inputs };
-    const bytes = gzipSync(JSON.stringify(payload));
-    await writeFile(file, marker + hash("sha256", bytes) + "\n" + bytes.toString("base64") + "\n*/\n");
+    await writePayload(file, payload);
     return extractArchive(file, await mkdtemp(join(lab.path, "stage-")));
   }
   assert.deepEqual(await extract("project/data.txt", "legacy"), identity);
   const inputs = { manifests, packages: [] };
+  assert.deepEqual(await extract("project/data.sql", "SELECT 1;", inputs), identity);
   await assert.rejects(extract("project/tool.yaml", "deliveryPortable: false", inputs), /受限文件.*tool\.yaml/);
   await assert.rejects(extract("project/package.json", '{"cpu":["x64"]}', inputs), /受限文件.*package\.json/);
   await assert.rejects(extract("project/addon.node", "native", inputs), /受限文件.*addon\.node/);
   await assert.rejects(extract("project/data.sql", "SELECT 1;", { manifests, packages: ["project/missing/package.json"] }), /清单文件无效.*missing/);
+  await assert.rejects(extract("jr/package.json", "{}", { manifests, packages: ["jr/package.json"] }), /清单文件无效.*jr\/package/);
 });
 
 test("单文件保留内容和相对链接，拒绝损坏、错平台与无效条目", async () => {
@@ -70,8 +76,7 @@ test("单文件保留内容和相对链接，拒绝损坏、错平台与无效�
     const pos = original.indexOf(marker), [, base64] = original.slice(pos + marker.length).split("\n");
     const payload = JSON.parse(gunzipSync(Buffer.from(base64, "base64")).toString());
     const rejectPayload = async (name: string, expected: RegExp) => {
-      const compressed = gzipSync(Buffer.from(JSON.stringify(payload)));
-      await writeFile(join(root, name), original.slice(0, pos) + marker + hash("sha256", compressed) + "\n" + compressed.toString("base64") + "\n*/\n");
+      await writePayload(join(root, name), payload);
       await rejectArchive(name, expected);
     };
     payload.platform = "not-a-platform";

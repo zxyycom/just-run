@@ -7,8 +7,9 @@ import { lstat, mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile 
 import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse, parseDocument, stringify } from "yaml";
-import { extractArchive, installerMarker } from "../../plugins/delivery/archive.ts";
+import { extractArchive } from "../../plugins/delivery/archive.ts";
 import { bundle } from "../../plugins/delivery/bundle.ts";
+import { writeJRBuild } from "../support/delivery.ts";
 import { pnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-delivery-optional-"));
@@ -16,7 +17,7 @@ const root = await realpath(temp.path);
 const at = (...parts: string[]) => join(root, ...parts);
 const app = at("app"), jr = at("jr"), archive = at("app.install.mjs"), receiver = at("receiver");
 const payload = at("payload", "package");
-await Promise.all([app, jr, receiver, payload, at("home"), at("temp")].map(dir => mkdir(dir, { recursive: true })));
+await Promise.all([app, receiver, payload, at("home"), at("temp")].map(dir => mkdir(dir, { recursive: true })));
 const env: NodeJS.ProcessEnv = {
   PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
   HOME: at("home"), USERPROFILE: at("home"), JR_HOME: at("jr-home"), PNPM_HOME: at("pnpm"),
@@ -73,12 +74,7 @@ await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile"]);
 const lockFile = join(app, "pnpm-lock.yaml");
 const lock = await readFile(lockFile, "utf8");
 
-const files = Object.fromEntries(await Promise.all(["just-run.min.mjs", "install.mjs", "app-start.mjs"].map(async name => {
-  const entry = "export {};\n" + (name === "install.mjs" ? installerMarker : "");
-  await writeFile(join(jr, name), entry);
-  return [name, { sha256: hash("sha256", entry) }];
-})));
-await writeFile(join(jr, "build.json"), JSON.stringify({ files, resources: {} }));
+await writeJRBuild(jr);
 
 const invalid = at("invalid.install.mjs");
 // 冻结安装采用锁定的传递边；即使 pnpm 成功，JR 也必须拒绝缺少必需包的结果。

@@ -1,16 +1,16 @@
 // node --test tests/installation/bundled-packages.integration.ts：真实 pnpm，独立离线项目及缓存。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { hash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { extractArchive, installerMarker } from "../../plugins/delivery/archive.ts";
+import { extractArchive } from "../../plugins/delivery/archive.ts";
 import { bundle as packBundle } from "../../plugins/delivery/bundle.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
+import { writeJRBuild } from "../support/delivery.ts";
 import { runPnpm, withPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr bundled-"));
@@ -95,17 +95,8 @@ await test("归档内的直接 tgz、随版覆盖及命令链接可搬移", { sk
   assert.equal(parse(originalLock).importers["."].dependencies[plugin].version, "file:tool.tgz");
   await rename(at(dir + "/node_modules"), at("author-modules"));
 
-  const source = "export default 1;\n";
-  const installer = source + installerMarker;
-  const entry = { sha256: hash("sha256", source) };
-  await put("delivery-jr/just-run.min.mjs", source);
-  await put("delivery-jr/install.mjs", installer);
-  await put("delivery-jr/app-start.mjs", source);
-  await put("delivery-jr/build.json", {
-    files: { "just-run.min.mjs": entry },
-    resources: { "install.mjs": { sha256: hash("sha256", installer) }, "app-start.mjs": entry },
-  });
   const options = { directory: at(dir), jr: at("delivery-jr") };
+  await writeJRBuild(options.jr);
   const archive = at("app.install.mjs");
   await packBundle(archive, options);
   assert.equal(await read(dir + "/package.json"), originalPackage);

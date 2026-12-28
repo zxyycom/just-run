@@ -5,13 +5,14 @@ import { hash } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { installerMarker } from "../../plugins/delivery/archive.ts";
-import { collectBundle } from "../../plugins/delivery/bundle.ts";
+import { main } from "../../plugins/delivery/install.ts";
+import { bundle, collectBundle } from "../../plugins/delivery/bundle.ts";
 import { stageReleases } from "../../plugins/delivery/releases.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
+import { writeJRBuild } from "../support/delivery.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const sql = "SELECT 1;";
@@ -41,7 +42,7 @@ async function fixture(t: TestContext, extra: Record<string, string> = {}) {
     exports: { actions: { query: { module: "./lookup.mjs#lookup", schema: "./query.json" } }, services: { reading: service } },
   }, { "lookup.mjs": query, "schema.sql": sql, "query.json": JSON.stringify(schema), ...extra });
   const app = await put("app/jr.yaml", {
-    name: "reader", version: "1.0.0", description: "读者", plugins: { dict: origin, local: "./local/jr.yaml" },
+    name: "reader", version: "1.0.0", description: "读者", deliveryPortable: true, plugins: { dict: origin, local: "./local/jr.yaml" },
   });
   await put("app/local/jr.yaml", { name: "local", exports: { actions: { noop: "./noop.mjs" } } });
   await put("app/local/noop.mjs", "export default () => 0;\n");
@@ -51,31 +52,24 @@ async function fixture(t: TestContext, extra: Record<string, string> = {}) {
 
 async function bundleFixture(t: TestContext) {
   const project = await fixture(t);
-  const source = "export default () => 'ok';\n";
-  const installer = source + installerMarker;
-  const entry = { sha256: hash("sha256", source) };
-  await project.put("jr/just-run.min.mjs", source);
-  await project.put("jr/install.mjs", installer);
-  await project.put("jr/app-start.mjs", source);
-  await project.put("jr/build.json", {
-    files: { "just-run.min.mjs": entry },
-    resources: { "install.mjs": { sha256: hash("sha256", installer) }, "app-start.mjs": entry },
-  });
+  await writeJRBuild(project.file("jr"), { portable: true });
   return project;
 }
 
-test("移动发行依赖快照后仍用原锁定的动作读取 SQL，不需要发行源或作者缓存", async t => {
+test("通用应用包安装后从发行快照读取 SQL，无需源项目、发行源或作者缓存", async t => {
   const { app, file, put, home } = await bundleFixture(t);
   const lock = await readFile(file("app/jr.lock"));
   const author = await readFile(app);
   await rename(file("feed"), file("hidden"));
-  await mkdir(file("stage"));
-  await collectBundle(file("stage"), { directory: file("app"), jr: file("jr") });
+  const archive = file("app.install.mjs");
+  await bundle(archive, { directory: file("app"), jr: file("jr") });
   assert.deepEqual(await readFile(file("app/jr.lock")), lock);
   assert.deepEqual(await readFile(app), author);
   await rename(file("app"), file("old-author"));
   await rename(home, file("old-cache"));
-  await rename(file("stage"), file("installed"));
+  await main(["--from", archive, "--dir", file("installed")]);
+  const installed = JSON.parse(await readFile(file("installed/manifest.json"), "utf8"));
+  assert.partialDeepStrictEqual(installed, { format: 2, platform: "any" });
 
   const project = await readAll(file("installed/project/jr.yaml"));
   assert.equal(project.description, "读者");

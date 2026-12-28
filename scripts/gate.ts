@@ -41,13 +41,13 @@ const domains = {
   installation: [
     ...installInputs, "plugins/{capabilities,settings}/**", "plugins/{build,distribution}/jr.yaml",
     "plugins/build/{author,inputs}.ts",
-    "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/workspace.ts",
+    "plugins/delivery/{archive,install,managed,site,targets}.ts", "tests/support/{delivery,workspace}.ts",
   ],
   distribution: [
     ...installInputs, "plugins/build/**", "requests/release.yaml", "scripts/release.ts",
     "plugins/{settings,delivery,distribution}/**", "scripts/{resources,tool-actions,pack-library,pack-settings}.ts",
     "scripts/{prepare-node-project,node-modules,guides}.ts",
-    "plugins/client-{python,rust}/**", "tests/support/{client-packages,workspace}.ts",
+    "plugins/client-{python,rust}/**", "tests/support/{client-packages,delivery,workspace}.ts",
   ],
   integrations: [
     ...installInputs, "plugins/inputs/**",

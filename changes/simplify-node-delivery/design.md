@@ -1,59 +1,76 @@
 # Design
 
-优先复用 Bun 和现有交付清单，让安装器核对交付结果，不再根据每个文件的后缀推测用途。本草案尚未选定新协议。
+本草案讨论离线单包如何按文件的实际用途判定安装条件，不预设新增协议或要求应用合并为一个 JS 文件。
 
 ## Context
 
-[Build](../../plugins/build/compile.ts) 已用 `bun build --target=node --format=esm` 生成模块及依赖报告。
-[完整 JR](../../scripts/resources.ts) 分开构建安装器、应用启动器和随版入口。对应用源码，[Delivery](../../plugins/delivery/bundle.ts) 用 Bun 分析导入，但按原布局复制模块；已发行插件则[按锁复制快照](../../plugins/delivery/releases.ts)。
+[常规 Node 交付](../../docs/records/decisions/261228-prepare-publishable-node-projects.md)允许使用方用 pnpm 恢复依赖。本案针对目标机不能恢复依赖、需随包带齐运行文件的场景，修复平台误判无需先改变常规制包。
 
-因此“在构建机上合并 JS”和“让目标机只用 Node 装好一个完整应用”不是同一项工作。[可组合插件与独立命令](../../docs/records/decisions/261218-preserve-composition-in-plugin-packages.md)也不是同一种产物。
+[Delivery](../../plugins/delivery/bundle.ts)已区分本地模块、资源和[按锁交付的发行快照](../../plugins/delivery/releases.ts)。[归档器](../../plugins/delivery/archive.ts)却会按文件名限制可移植性，[受管目录检查](../../plugins/delivery/managed.ts)也可能把同名样本当成清单。现行规则见[目标平台与可移植性](../../plugins/delivery/docs/directory.md#目标平台与可移植性)。
 
 ## Goals / Non-Goals
 
-优先减少重复打包、重复解析和按文件名猜用途。保留独立入口、可供组合的清单、离线资源和[项目自己的依赖](../../docs/records/decisions/261224-separate-jr-and-project-dependencies.md)。
-不把 Bun 变成目标机前提，不要求所有应用打成一个 JS，不把 SQL 方言校验交给 JR。
+让打包、安装和升级对同一份内容采用一致的目标要求。保留独立入口、可组合清单、外置资源和[项目自己的依赖](../../docs/records/decisions/261224-separate-jr-and-project-dependencies.md)。不要求目标机安装 Bun，不由 JR 校验 SQL 方言。
 
 ## Decisions
 
 ### Intended Change
 
-先比较两种做法，不预设需要新的资源类型、扫描器或清单格式：
+按[交付目标决策](../../docs/records/decisions/261225-derive-installation-targets-from-artifacts.md)，已知冲突优先于可移植声明；证据不足时保留目标限制。优先验证以下改法：
 
-1. 插件按入口用 Bun 生成 Node 模块。仅实现内部使用的固定数据可在这一层内联。应用消费已构建入口；需要单文件的入口才尝试再合并。
-2. 需要按路径读取或独立分发的资源保持外置，沿用[资源清单](../../plugins/build/docs/resources.md)和相对布局。离线包可包含许多文件，无需把它们都编译成 JS。
-
-用两条路径共同检验更小的改法：复用 `deliveryPortable` 和实际交付的模块、依赖、快照与布局约束；删除普通文本的后缀准入表。真正的清单按消费关系检查，同名样本不应被强制解析。
-
-以不改插件写法的外置资源作为基线。若只删掉重复的文件名判断就能满足全部反例，优先选它，不增加二次构建环节。仅给 object-store 内联 SQL 不能解决普通项目的外置资源问题。
+1. 收集时复用已锁发行模块。对本地 JS 仍用 Bun 分析导入，按原布局交付。需要按路径读取的文件沿用[资源清单](../../plugins/build/docs/resources.md)，不靠内联特定插件的 SQL 解决一般问题。
+2. 在已有收集和读取步骤中，结合 `deliveryPortable`、实际依赖、快照和布局判定目标。取消普通文本的后缀准入表，只按消费关系识别真正的清单，不增加一轮磁盘遍历。
+3. 归档保留路径、权限、摘要和载荷；安装端复核内容和目标环境。先验证读端，再放宽写端。不新增公开中间制品或目录安装命令。
 
 ### Resulting Impacts
 
-- 先在不添加字段的条件下，比较“最小应用 + 静态导入”“原路径读取资源”“按锁交付插件”。移走源码和构建缓存，检查组合、启动、资源内容、构建次数和重复字节。
-- 用改名的真实子清单与同名坏样本做反向对照；同一路径既是资源又是运行入口时仍检查运行约束。保留原生模块、平台快照、生产锁限制和链接布局反例。不能因声明可移植就忽略已知冲突。
-- 同时检查[归档](../../plugins/delivery/archive.ts)、[安装](../../plugins/delivery/install.ts)和[受管目录](../../plugins/delivery/managed.ts)。先验证读取端，再让写端输出新判定。混用新打包器与旧 `--jr` 时不得生成连自己都无法展开的包。
-- 旧格式 1 不追溯放宽，既有格式 2 仍可读。比较自解、独立 `--from`、纯 JR 的 `--source` 和原地升级；失败保旧。最终用同一份制品在 Windows、Linux 试装并运行，不能用改写平台字段代替。
+- 用本地静态导入、原路径读取资源和按锁交付插件做对照。移走源码与构建缓存后，核对组合、启动、资源内容、构建次数和重复字节。
+- 比较改名的真实子清单与同名坏样本。同一文件兼作资源和入口时仍检查运行约束。保留原生模块、平台快照、生产锁限制和链接布局反例。
+- 核对[安装入口](../../plugins/delivery/install.ts)自解、独立 `--from`、纯 JR 的 `--source` 及原地升级。混用新打包器与旧 `--jr` 不得产生随包安装器读不了的包。旧格式 1 不追溯放宽，既有格式 2 仍可读，升级失败保留旧版。
+- 用同一份制品在 Windows、Linux 试装并运行，不用改写平台字段代替。
 
 ## Risks / Trade-offs
 
-二次合并可能改变 `import.meta.url` 的基准，或把同一依赖打进多个入口。构建成功并不证明运行期文件齐全。
-若剩余不确定性确实限制平台，打包结果应区分缺少声明、已知限制和证据不足，指出来源。遵守[交付目标决策](../../docs/records/decisions/261225-derive-installation-targets-from-artifacts.md)。
+二次合并可能改变 `import.meta.url` 的基准，或重复打入同一依赖。限制安装平台时要区分缺少声明、已知冲突和证据不足，指出来源。
 
 ## Open Questions
 
-- 仅凭既有清单和布局，安装器能否区分必须解析的清单与普通样本？先用对照证明缺了哪项事实，再讨论新增元数据。
-- 哪些产物可以直接复用，哪些必须保留原文件？在独立 Node 库、源码调用和托管组合中验证，不能只测最终 CLI。
-- 如何让打包端知道随包安装器支持哪种判据？仅放宽文本判定不预设升格式；若旧入口不能读，需先确定兼容提示或保守输出策略。
+- 只用现有清单和布局能否复原文件用途？先用上述反例证明缺哪项事实，再讨论新增元数据。
+- 打包端怎样确认随包安装器支持新判据？仅放宽文本判定不预设升格式；旧入口不能读时需确定兼容提示或保守输出策略。
 
 ## Implementation Observations
 
-Linux x86_64，Bun 1.4.4，Node 26.8.2。复制 [真实 schema.sql](../../plugins/extensions/object-store/index/schema.sql) 到独立测试目录，模拟一个插件导出读取函数。
+JR `ebf5d07`，Linux x86_64，Node 26.8.2，Bun 1.4.4。以下为隔离实验，不是新的公开用法。
 
-先将插件入口构建成 `lib.mjs`，再由引用该库的应用构建 `main.mjs`。两次均用 `bun build --target=node --format=esm` 并读取 metafile。
+### 同一组合能否跳过编译和归档
+
+用 `bun run build <新目录>` 构建 JR，按[发行依赖夹具](../../tests/distribution/delivery-releases.test.ts)准备 TXT、SQL 两组本地发行件。
+插件只编译一次，YAML 动作调用它按相对路径读取 `SELECT 1;`，不执行 SQL。安装依赖后移走发行源，清空 PATH，用绝对路径运行 Node。
+
+| 对照 | 结果 |
+| --- | --- |
+| 原项目执行 `global-jr run --in <项目> <请求>` | 两组成功；换空 `JR_HOME` 后都提示缺件。锁不含代码 |
+| 用 `bundle` 制作应用包 | 两组安装后的插件与原件字节一致。改用导入相邻模块的本地 JS 入口，缺 Bun 时打包失败，恢复 Bun 后两模块仍原样交付 |
+| 移走作者项目和缓存，只复制收集所得 `project/`，另备同版 `just-run.min.mjs` | 在新目录、空 `JR_HOME` 下均可调用。SQL 组未压缩的 `project/` 为 6 个文件、833 字节，`jr/` 为 162 个文件、7,165,257 字节 |
+| 直接运行暂存目录的 `start.mjs jr run` | 缺安装清单，被拒绝 |
+
+另将 `collectBundle` 的结果直接交给 `installTree`，与正常自解安装对照。每组两份安装的 245 个受管条目相同，`start.mjs jr run` 均返回 `SELECT 1;`，**目标要求却可能不同**：
+
+| 资源 | 直接安装，未传目标 | 自解安装 |
+| --- | --- | --- |
+| TXT | `1/linux-x64` | `2/any` |
+| SQL | `1/linux-x64` | `1/linux-x64` |
+
+`collectBundle` 不返回合并后的可移植声明，`installTree` 默认本机；归档路径由 `writeArchive` 继续判定。
+把归档目标传给直接安装后，两边安装清单完全一致，不能据此说两条路径已能独立得到相同要求。未覆盖第三方 Node 包、跨版本 JR、真实服务、升级或跨系统运行。
+
+### 强制合并两次时的资源定位
+
+复制 [schema.sql](../../plugins/extensions/object-store/index/schema.sql) 到独立目录。用 `bun build --target=node --format=esm` 先构建插件 `lib.mjs`，再构建引用它的应用 `main.mjs`，对照 metafile 和最终 Node 输出：
 
 | 插件怎样取 SQL | 第一次构建的输入 | 仅用 Node 运行最终入口 |
 | --- | --- | --- |
 | `readFileSync(new URL("./schema.sql", import.meta.url))` | 仅插件源码 | 缺文件报 ENOENT，把 SQL 放到最终入口旁后字节一致 |
 | `import data from "./schema.sql" with {type:"text"}` | 插件源码及 SQL | 不带外置 SQL 也能输出相同内容 |
 
-只证明上述两种最小样例的差别。没有改动真实插件，也没证明源码可以直接交给 Node 解释构建专用导入语法。
+只验证了这两个最小样本，未改动真实插件，也不能由此推断 Node 可直接运行构建专用导入语法。

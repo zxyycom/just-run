@@ -1,40 +1,30 @@
 # 谁能回答这次实际运行的是哪一版 JR？
 
-状态：讨论中 · 更新：2026-12-27
+状态：#20 的校验规则已确定，#21、#22 仍在讨论 · 更新：2026-12-28
 
 ## 起因
 
-[#20](https://github.com/zxyycom/just-run/issues/20) 要求 0.3.0 的项目被同版 JR 拒绝。
-[#21](https://github.com/zxyycom/just-run/issues/21) 要按项目选择 JR，
-[#22](https://github.com/zxyycom/just-run/issues/22) 要在切换全局默认版之前判断影响。
-三者都要能区分项目要求、候选制品和实际运行的宿主。能列出依赖不证明该宿主能执行它们。
+[#20](https://github.com/zxyycom/just-run/issues/20) 中，JR 0.3.0 查询要求 `runtime: 0.3.0` 的项目，连 `show` 都报“当前 0.1.0”。
+另两项诉求是按项目选版和安全切换全局默认版。三者都要分清**项目要求哪一版、准备使用哪一版、实际运行哪一版**。
 
 ## 思路怎么变了
 
-[两份单文件制品和未选依赖的对照](../investigations/261227-trace-runtime-and-attachment-failures.md#谁提供运行中的-jr-版本)排除了两种小修：
-把常量改为当前值不能覆盖临时定版；只修正版本来源仍会让没选中的另一份依赖阻塞调用。
-反过来，移除所有比较又会允许[不兼容的使用方加载命令](../../../tests/projects/dependency-command.test.ts)。
+[两版单文件与未选依赖对照](../investigations/261227-trace-runtime-and-attachment-failures.md#谁提供运行中的-jr-版本)排除了两种小修：更新常量不能覆盖临时定版；只修正版本来源，仍会让未选依赖阻断调用。
+直接删除比较又会让[不兼容的使用方加载命令](../../../tests/projects/dependency-command.test.ts)。
 
-## 当前判断与下一步
+## #20 的结论与去向
 
-以下是评审建议，尚未采用。先处理 #20，不以多版本安装为前提。
+已采用[按实际宿主检查选中路径](../decisions/261228-check-runtime-against-active-host.md)，适用于单版和多版环境。
 
-1. **宿主给出实际版本**。源码从宿主项目取值，构建时把[本次有效版本](../../../plugins/build/version.ts)带入独立入口。
-   让自检和兼容判断共用这个值。不能查当前目录的项目版本、全局默认版或独立库的包版本来猜。
-   试构建会覆盖已读取的项目版本，不能假定先前展开的启动参数也随之更新。
-2. **读取要求与判断兼容分开**。读清单和锁仍检查结构、来源和身份。需要执行时，对使用方及[实际选中的依赖](../decisions/261218-resolve-only-required-bindings.md)在加载前核对要求。
-   只读诊断应能展示冲突；报告全项目兼容性才检查所有相关项。不得把诊断成功当成能执行。
-3. **保留旧声明的原意**。[现行契约](../../composition/manifest.md)是精确要求。不能从 `0.1.0` 判断作者是确实依赖旧版，还是为了绕开旧错误。
-   不自动改锁或默认放行。提示要求、实际版本和来源，由作者在目标版本验证后调整声明；已发布依赖按新版本更新。
+[双制品回归](../../../tests/distribution/runtime-version.integration.ts)用一份锁同时保留要求 0.3.0 和 0.9.7 的两个发行依赖。两版 JR 都能查到两项要求；使用方未另设要求时，各自能调用匹配项，选中另一项则在模块初始化前失败。把未选项改成版本范围，读锁仍应失败。
 
-优先用相同源码生成两个不同版本的单文件 JR，移出构建目录后交叉验证：各自应接受匹配版本和省略要求的项目，执行冲突项目时不加载模块。
-再用同一个含冲突项的锁验证，点名无关动作能执行，全量诊断仍能指出冲突。
+- [自检的 `jr`](../../../plugins/launcher/README.md#检查运行环境)是命令宿主版本，[查询的 `runtime`](../../../plugins/manager/docs/query.md#读取查询结果)是声明方的精确要求。托管执行看服务宿主，不看来访客户端。
+- 缺少根描述的单文件和[直接使用 Node 库](../../../plugins/runtime/README.md#按声明调用动作)都不能从项目或库版本猜宿主。身份未知时仍可查询；选中路径有要求则拒绝执行。
+- 无法从 `runtime: 0.1.0` 判断作者是否只为绕过旧错误。按[旧声明迁移](../../releases/upgrade.md#复核宿主版本要求)在目标版复验后显式调整，不自动改锁。
 
-仍需明确：直接使用 Node 库的调用方没有 JR 启动器时，如何显式提供宿主身份？建议无要求时不增加前提，有要求但身份未知时允许诊断、停止执行。
-项目选版和全局回退另案讨论，不让项目选择改变[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)。
+## 选版和切换还要回答什么？
 
-## Change 分工
+[两个项目分别安装 JR 的对照](../investigations/261228-switch-jr-environments.md#对照三换成两个安装版宿主)验证了显式指定本地入口的用法。换 `JR_HOME` 不会给同一入口换版，切换项目也不应改变[共享服务的宿主](../decisions/261219-anchor-shared-host-at-global-installation.md)。
 
-实际宿主校验由 `check-running-jr-version` 承接，不依赖自动选版。
-项目启动前选择宿主和全局切换恢复分别在 `select-project-jr`、`switch-global-jr-safely` 中讨论。
-三者沿用[显式区分项目与全局环境](../decisions/261217-select-command-environments-explicitly.md)的边界。
+- [#21](https://github.com/zxyycom/just-run/issues/21) · `select-project-jr`：哪些场景仍需在子目录直接输入 `jr` 自动选版？怎样核对受信安装而不重复锁定 pnpm 已选的宿主？
+- [#22](https://github.com/zxyycom/just-run/issues/22) · `switch-global-jr-safely`：永久更换默认版前，如何预览影响、区分 pnpm 与 JR 管理的文件，并在换绑或创建命令链接失败时恢复？

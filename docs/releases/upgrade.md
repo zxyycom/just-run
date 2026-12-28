@@ -9,15 +9,15 @@
 
 ## 复核宿主版本要求
 
-旧版曾用固定值 `0.1.0` 比较 [`runtime`](../composition/manifest.md#核对-jr-宿主版本)。升级后，`runtime: 0.1.0` 只接受实际版本为 `0.1.0` 的 JR。
+旧版曾用固定值 `0.1.0` 比较 [`runtime`](../composition/manifest.md#核对-jr-宿主版本)。升级后，`runtime: 0.1.0` 只接受实际版本为 `0.1.0` 的 JR。先确认作者为何指定这一版，再决定是否修改。
 
-1. 用目标版的 [`global-jr check`](../../plugins/launcher/README.md#检查运行环境) 核对 `jr`，再[按项目查要求](../../plugins/manager/docs/query.md#按项目核对宿主要求)，定位声明它的清单。
+1. 用目标版的 [`global-jr check`](../../plugins/launcher/README.md#检查运行环境) 核对 `jr`，再[按项目查要求](../../plugins/manager/docs/query.md#按项目核对宿主要求)，找到声明 `runtime` 的清单。
 2. 确实依赖旧版时，保留声明并使用匹配的 JR。若只是为绕过旧版误判，在源码副本中改为目标版本或移除不必要的要求，用目标版复跑受影响的入口。
 3. 要更改已发行插件的要求，由作者发布新版本，使用方再[更新对应依赖](../../plugins/install/docs/releases.md#持久切换)，不要手改 `jr.lock`。
 
 ## 沿用旧版发行锁
 
-满足[宿主版本要求](#复核宿主版本要求)时，旧 `jr.lock` 可以直接[按锁恢复](../../plugins/install/docs/releases.md#按锁恢复)，仍能命中原缓存，无须重建。锁里没有的字段不会从发行源自动补入。
+旧 `jr.lock` 可以直接[按锁恢复](../../plugins/install/docs/releases.md#按锁恢复)，复用已有缓存。恢复全部发行依赖前，核对整棵依赖树的[宿主版本要求](#复核宿主版本要求)；一个入口能运行，只能说明它选中的路径兼容。锁里没有的字段不会从发行源自动补入。
 
 要保留[发行清单的附加数据](../../plugins/build/docs/artifacts.md#哪些清单数据会交付)，先备份完整锁，升级构建、发布、安装和离线打包所用的 JR。
 

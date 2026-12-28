@@ -14,13 +14,9 @@
 
 ## #20 的结论与去向
 
-已采用[按实际宿主检查选中路径](../decisions/261228-check-runtime-against-active-host.md)，适用于单版和多版环境。
+采用[按实际宿主检查选中路径](../decisions/261228-check-runtime-against-active-host.md)。[双制品回归](../../../tests/distribution/runtime-version.integration.ts)让两版 JR 共用一份混合版本锁：两版都能查询，分别执行匹配项，冲突项在模块初始化前失败。要求格式有误仍会阻止读锁。
 
-[双制品回归](../../../tests/distribution/runtime-version.integration.ts)用一份锁同时保留要求 0.3.0 和 0.9.7 的两个发行依赖。两版 JR 都能查到两项要求；使用方未另设要求时，各自能调用匹配项，选中另一项则在模块初始化前失败。把未选项改成版本范围，读锁仍应失败。
-
-- [自检的 `jr`](../../../plugins/launcher/README.md#检查运行环境)是命令宿主版本，[查询的 `runtime`](../../../plugins/manager/docs/query.md#读取查询结果)是声明方的精确要求。托管执行看服务宿主，不看来访客户端。
-- 缺少根描述的单文件和[直接使用 Node 库](../../../plugins/runtime/README.md#按声明调用动作)都不能从项目或库版本猜宿主。身份未知时仍可查询；选中路径有要求则拒绝执行。
-- 无法从 `runtime: 0.1.0` 判断作者是否只为绕过旧错误。按[旧声明迁移](../../releases/upgrade.md#复核宿主版本要求)在目标版复验后显式调整，不自动改锁。
+仅凭 `runtime: 0.1.0` 无法判断作者是否为绕过旧错误而填写。按[旧声明迁移](../../releases/upgrade.md#复核宿主版本要求)在目标版复验后显式调整。
 
 ## 选版和切换还要回答什么？
 

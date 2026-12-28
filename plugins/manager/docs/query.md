@@ -17,7 +17,7 @@
 
 ## 试一次命令和动作
 
-从同版源码或完整安装目录复制整个 [`examples/command-tree/`](../../../examples/command-tree/jr.yaml) 到空工作目录。在副本旁新建 `app/`，把下列内容保存为 `app/jr.yaml`：
+从本版 [README](../../../README.md) 所在目录复制整个 [`examples/command-tree/`](../../../examples/command-tree/jr.yaml) 到空工作目录。在副本旁新建 `app/`，把下列内容保存为 `app/jr.yaml`：
 
 ```yaml
 plugins:
@@ -100,14 +100,18 @@ global-jr exec --in . --from book -- notes count "  Notes  "
 
 ### 按项目核对宿主要求
 
-`deps`、`show` 和 [`search`](search.md#限定范围) 按项目返回 [`runtime`](../../../docs/composition/manifest.md#核对-jr-宿主版本)。用同一套入口运行 [`global-jr check`](../../launcher/README.md#检查运行环境)，将 `jr` 与各层的 `runtime` 比较。
+`deps`、`show` 和 [`search`](search.md#限定范围) 中的 [`runtime`](../../../docs/composition/manifest.md#核对-jr-宿主版本) 只代表本层要求。沿调用路径逐层与 [`global-jr check` 的 `jr`](../../launcher/README.md#检查运行环境) 比较。
+没有公开入口时，用 [`global-jr inspect --in .`](#读取展开后的清单) 查本层清单。
 
-例如，若只在[挂载示例](#试一次命令和动作)的 `command-tree/jr.yaml` 顶层加上 `runtime: 0.3.0`，在 `app/` 查询：
+在[挂载示例](#试一次命令和动作)中，只给 `command-tree/jr.yaml` 顶层加 `runtime: 0.3.0`。在 `app/` 核对 `jr peek count "Quick start"` 的要求：
 
-- `global-jr show peek --path count --in .` 查公开 `peek` 的 `app`。即使 `declaration.provider` 为 `notebook`，顶层也没有 `runtime`。
-- `global-jr deps book --in .` 和 `global-jr show notes --from book --in .` 查直接依赖 `notebook`，都能看到 `runtime: 0.3.0`。
+| 查询 | 看哪里 |
+| --- | --- |
+| `global-jr show peek --path count --in .` | `provider: app`，顶层没有 `runtime`；按 `declaration.alias: book` 继续查 |
+| `global-jr deps book --in .` | `notebook` 要求 `runtime: 0.3.0` |
+| `global-jr show notes --from book --in .` | 原命令也显示这项要求 |
 
-查本地 JR 发行依赖时，`deps` 显示锁定版。核对临时选中的版本时，用 [`show --from` 指定同一版](#选择查询范围)。
+对 JR 发行依赖，`deps` 显示锁定版。临时选版用 [`show --from` 指定同一版](#选择查询范围)。
 
 ### 为什么能列出入口，却查不到详情？
 

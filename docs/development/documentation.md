@@ -54,16 +54,17 @@ JR 主线维护的[每个核心插件](../records/decisions/261227-describe-ever
 
 先看读者拿到哪些文件。清单的 `examples` 只声明样例，引用的文件要另随 [`resources`](../../plugins/build/docs/resources.md) 交付。按[制品查询结果](../../plugins/manager/docs/query.md#查询交付的命令和来源)的 `resourceRoot` 找实际文件。
 
+两种 JR 制品用[随版资料清单](../../scripts/guides.ts)选择正文、Skill 和共用示例，并按交付目录改写正文链接。缺少目标文件时，链接指向同一提交的源码；缺 Git 修订号时标出源码路径。离线操作必需的正文和资源应随版交付。
+
 | 交付物 | 改哪里 | 从交付目录核对什么 |
 | --- | --- | --- |
-| 完整 JR | 在[资源准备动作](../../scripts/resources.ts)中选根 README、使用页和示例依赖 | [从安装目录](#核对安装结果)沿本地链接试跑。确认示例依赖齐全 |
+| 普通 JR 包 | [项目准备脚本](../../scripts/prepare-node-project.ts)写入资料，保留工具清单的源码路径 | [离线复验](build.md#离线复验普通包)，从项目安装的入口查说明、绑定工具 |
+| 完整 JR | [资源准备动作](../../scripts/resources.ts)另选客户端、服务和其他示例依赖 | [从安装目录](#核对安装结果)沿本地链接试跑。确认示例依赖齐全 |
 | 可选插件 | 各自声明随包文件和资源 | 离开 JR 仓库，只用交付内容和明示的环境按说明试跑 |
 | Node Runtime | [包清单](../../plugins/runtime/package.json)的 `files` 选择文档，独立包与 JR 共用 | 从独立包的包根或完整 JR 的 `packages/runtime/` 读同一份资料 |
 | Python 与 Rust 客户端 | [Python](../../plugins/client-python/jr.yaml) 和 [Rust](../../plugins/client-rust/jr.yaml) 分别声明原生包和定位动作 | 按[客户端说明](../../plugins/service/docs/clients/python-rust.md)核对 `clients/python/` 和 `clients/rust/`；定位结果应指向交付目录 |
 
-核对命令帮助、Skill 和发行说明里的**安装版路径**。例如服务操作说明随服务动作进入 `plugins/just-run/service/docs/`。
-
-完整 JR 将未随版交付的相对链接指向同一提交的源码；缺 Git 修订号时标出源码路径。离线操作必需的正文和资源应随版交付。
+核对命令帮助、Skill 和发行说明里的**安装版路径**。例如两种 JR 的服务说明都放在 `plugins/just-run/service/docs/`，工具入口则按[各自的布局](../../plugins/README.md#组合随版工具动作)查找。
 
 核对[随版工具动作](../../plugins/README.md#组合随版工具动作)时，只从同版交付目录复制所需的项目和示例。按改动选择核对路径，例如：
 

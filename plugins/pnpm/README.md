@@ -1,6 +1,6 @@
 # 为 Node 项目准备包依赖
 
-要在程序里让 pnpm 先准备依赖，再检查实际安装结果，用 `withPnpm`。想把工具接入 `jr.yaml`，则用[管理命令或动作](../install/README.md)，由安装方协调包依赖和 JR 别名。
+要在程序里让 pnpm 先准备依赖，再检查实际安装结果，用 [`withPnpm`](#什么时候会写入)。要交付自己的包，见[制包与核对文件](#制包与核对文件)。想把工具接入 `jr.yaml`，用[管理命令或动作](../install/README.md)协调包依赖和 JR 别名。
 
 ## 安装前核对本地包
 
@@ -34,12 +34,15 @@ JS
 
 ## 制包与核对文件
 
-在 PATH 中提供 pnpm 11.9.0。以下异步函数从 `@just-run/pnpm` 导入，`output` 和 `metadataArchive` 都用获准写入的新文件绝对路径。
+在 PATH 中提供 pnpm 11.9.0。以下异步函数从 `@just-run/pnpm` 导入。`directory` 指向包根，`output` 和 `metadataArchive` 都用获准写入的新文件绝对路径。
 
 - **只生成压缩包**：`runPnpm(directory, ["pack", "--out", output])`。
-- **还要核对文件**：`packFiles(directory, output)` 生成压缩包并返回包名 `name`、版本 `version` 和包内路径集合 `files`。由调用方与[预期交付内容](../build/docs/package.md#检查包内文件与依赖)对照。
+- **还要核对文件**：`packFiles(directory, output)` 生成压缩包，返回 pnpm 报告的包名 `name`、版本 `version` 和包内相对路径集合 `files`（`Set<string>`）。由调用方与[预期交付内容](../build/docs/package.md#检查包内文件与依赖)对照。
 
-要按 pnpm 选取的文件自行准备交付目录，调用 `planPack({ directory, manifest, metadataArchive })`。
-传入作者目录及其 `package.json` 对象，取得发布清单副本 `packed` 和包内路径到源文件的映射 `sources`。
+需要在制包前调整交付内容时，先调用 `planPack({ directory, manifest, metadataArchive })`。
+若作者设置了 `publishConfig.directory`，以它指定的目录为包根。`manifest` 传该目录的 `package.json` 对象。按返回值准备新目录：
+
+- `sources` 是包内相对路径到源文件绝对路径的 `Map`，按它复制除包根 `package.json` 外的文件。
+- `package.json` 用发布清单副本 `packed` 写入，保留 pnpm 解析的工作区依赖和发布配置。
 
 在 pnpm 工作区内或声明了 `publishConfig` 时，`planPack` 会写临时包 `metadataArchive` 并用系统 tar 读取发布清单。调用方负责在成功或失败后清理临时包。

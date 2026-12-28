@@ -1,6 +1,6 @@
 # 构建、制包与离线交付
 
-在终端用 `global-jr`，要把制品路径交给下一步则在请求里调用动作。完整安装目录的 `plugins/build/jr.yaml` 只提供动作，命令由 JR 主入口提供。
+在终端用 `global-jr` 构建。要把制品路径交给下一步，在请求里调用 [`jr-builder` 的动作](#核对动作来源和项目版本)。
 
 ## 选择交付方式
 
@@ -24,10 +24,10 @@
 
 ## 核对动作来源和项目版本
 
-准备 Node.js 24.18+，在安装目录外新建工具项目。按手里的 JR 选择 `builder` 的来源：
+准备 Node.js 24.18+，新建空目录作为工具项目。按手里的 JR 选择 `builder` 的来源：
 
-- **完整安装**：在安装根[定义会话命令](../launcher/README.md#临时使用两个命令)，用 `global-jr check` 返回的 `readme` 所在目录替换下方的 `/安装根`。保留清单与 `plugins/tool-actions.mjs` 的相对位置。
-- **普通 Node 包**：在工具项目中[安装并使用本地入口](../../docs/composition/tools.md#使用项目安装的-jr)，把下例的整个 `builder` 路径换成[普通包中的构建清单](../../docs/composition/tools.md#绑定普通-node-包中的工具动作)。
+- **完整安装**：工具项目放在安装目录外。在安装根[定义会话命令](../launcher/README.md#临时使用两个命令)，用 `global-jr check` 返回的 `readme` 所在目录替换下例的 `/安装根`。这份清单只提供动作，须保留与 `plugins/tool-actions.mjs` 的相对位置。
+- **普通 Node 包**：在工具项目中准备 `package.json`，[安装并使用本地入口](../../docs/composition/tools.md#使用项目安装的-jr)。将下例的整行 `builder` 换成[普通包中的构建绑定](../../docs/composition/tools.md#绑定普通-node-包中的工具动作)。
 
 进入工具项目，写入 `jr.yaml`：
 

@@ -6,10 +6,11 @@
 
 ## 准备制包环境
 
-准备 [pnpm 11.9.0](../../install/docs/dependencies.md#pnpm-与工作区)，在实际交付的项目目录打包。若设置了 `publishConfig.directory`，先切换到它指定的目录。
+在实际交付的项目目录打包。若设置了 `publishConfig.directory`，先切换到它指定的目录。在 PATH 中提供 [pnpm 11.9.0](../../install/docs/dependencies.md#pnpm-与工作区)，再按项目补齐工具：
 
-- 项目在 pnpm 工作区内或声明了 `publishConfig` 时，还需系统 tar。pnpm 在原项目中解析依赖和发布配置，JR 用 tar 读取临时包中的 `package.json`。
-- 编译模块另需 Bun。要[生成 TypeScript 模块声明](#生成-typescript-模块声明)，在作者项目准备 TypeScript 7。
+- **系统 tar**：项目在 pnpm 工作区内或声明了 `publishConfig` 时，JR 从 pnpm 在原项目生成的临时包中读取发布清单。
+- **Bun**：检查 JR 绑定的 JS/TS 模块、编译 TypeScript 库或内联依赖时需要。只交付 Node 可直接加载的 JS 库且依赖外置时，pnpm 可直接选取原文件。
+- **TypeScript 7**：[生成模块声明](#生成-typescript-模块声明)时，在作者项目准备编译器及对应平台的原生包。
 
 在项目根的 `package.json` 声明包名和精确版本，用 `exports` 公开 Node 模块。
 提供 JR 动作或命令时，再用 [`jr.yaml`](../../../docs/composition/exports.md) 声明入口。要让 JR 报告相同版本，写 `version: ./package.json#/version`。
@@ -28,12 +29,13 @@
 ```
 
 在 `count.ts` 写 `export const count = ({text}: {text: string}) => [...text].length;`。
-按[制包环境](#准备制包环境)准备编译和声明生成工具，在 `text-count/` 运行 `global-jr pack ../count.tgz`。
+准备好 Bun 和 TypeScript 7 后，在 `text-count/` 运行 `global-jr pack ../count.tgz`。
 
 - 直接指向 `.ts` 或 `.mts` 的模块入口生成 ESM 和类型声明。
 - 已能在 Node 加载的 JS 入口及配套文件由 pnpm 选入包中。
 
-在另一个空目录写入 `package.json`（如 `{"name":"consumer","private":true}`）。执行 `pnpm add ../count.tgz`，再运行：
+在 `text-count/` 旁新建 `consumer/`，写入 `consumer/package.json`（如 `{"name":"consumer","private":true}`）。
+进入 `consumer/`，执行 `pnpm add ../count.tgz`，再运行：
 
 ```sh
 node --input-type=module -e "import {count} from 'text-count'; console.log(count({text:'abc'}))"
@@ -94,11 +96,9 @@ run:
 
 ## 检查包内文件与依赖
 
-1. JR 用 `pnpm pack --dry-run` 按作者的 `files` 和忽略规则选文件。交付 JR 入口时，确保选中 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。
-2. JR 在临时目录准备交付清单、模块和 [`resources`](resources.md#随项目交付资源)。若声明了 `files` 数组，JR 在副本中补入新生成的模块、类型声明和资源路径。
-3. pnpm 从临时目录生成最终包。JR 核对包名、版本和文件列表，不一致时制包失败。缺文件时先核对报错路径和文件选取规则。
+JR 用 `pnpm pack --dry-run` 按 `files` 和忽略规则选文件。交付 JR 入口时，确保包含 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。
 
-准备项目时还要核对：
+JR 按预演结果准备临时交付目录。若声明了 `files` 数组，JR 在副本中补入新生成的模块、类型声明和 [`resources`](resources.md#随项目交付资源) 路径。pnpm 从该目录生成最终包。包名、版本或文件列表与交付目录不符时，制包失败。
 
 - **依赖**：JR 项目引用用包内相对清单路径或 `{package: 包名}`。
   将所选入口和子项目用到的运行库与插件包列入 `dependencies` 或 `optionalDependencies`，打包前安装。外置包由消费方安装。
@@ -164,7 +164,7 @@ run:
 ## 打包与验收
 
 1. 在受信的作者目录[恢复依赖](../../install/docs/dependencies.md#恢复已有依赖)，再执行 `global-jr pack ../tool.tgz`。省略输出路径时写入 `dist/`，返回的 `file` 是压缩包路径。已有同名包时另选新路径。
-2. 把包放在使用方目录旁，在使用方执行 `global-jr add ../tool.tgz --in .`。用 `global-jr deps --in .` 查看[依赖别名](../../../docs/composition/exports.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
+2. 把包放在使用方目录旁，按[本地压缩包接入要求](../../install/docs/dependencies.md#直接使用源码和包)准备系统 tar。在使用方执行 `global-jr add ../tool.tgz --in .`，用 `global-jr deps --in .` 查看[依赖别名](../../../docs/composition/exports.md#包依赖与默认动作)。保留本地压缩包，供日后按锁恢复。
 3. 在没有作者目录的环境复跑挂载后的帮助、命令、请求和资源读取。见[同一项目从源码切换到包](../../../examples/plugin-package.md#从源码联调到插件包)。
 
 要区分原包导出名和挂载后的命令名，用[依赖别名和命令路径](../../manager/docs/query.md#区分提供方和使用方)分别查询。

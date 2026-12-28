@@ -62,19 +62,21 @@
 
 ## 组合随版工具动作
 
-在请求里取得工具的返回值，先绑定**完整安装目录**里的动作清单。只有单文件时，先取得[完整发行版](../README.md#第一次运行)。用 [`global-jr check`](launcher/README.md#检查运行环境) 核对 `entry`，用安装版 `readme` 所在目录替换 `/安装根`。
+**项目安装的 JR**：按[普通 Node 包的清单路径](../docs/composition/tools.md#绑定普通-node-包中的工具动作)绑定构建、管理和声明查询动作。
 
-例如，给管理动作取别名 `manage`。在使用方的 `jr.yaml` 中加入以下绑定；已有 `plugins` 时只加别名这一行：
+**完整安装**：用 [`global-jr check`](launcher/README.md#检查运行环境) 核对 `entry`，用 `readme` 所在目录替换下例的 `/安装根`。只有单文件时先取得[完整发行版](../README.md#第一次运行)。
+
+在使用方的 `jr.yaml` 中绑定管理动作：
 
 ```yaml
 plugins:
   manage: /安装根/plugins/just-run/project/jr.yaml
 ```
 
-在使用方根目录运行 `global-jr deps manage --in .`，核对 `directory` 指向安装根下的 `plugins/just-run/project`。
+在使用方根目录运行 `global-jr deps manage --in .`，核对 `directory` 指向上述清单所在目录。
 接着可[查询依赖](manager/README.md#在请求中查询依赖)。获准写入时，先[指定目标](manager/README.md#指定写入目标)，再[组合接入和查询](../docs/composition/tools.md#在请求中组合管理动作)。
 
-绑定其他随版动作时，把下表路径接到安装根下，先[核对本版动作和示例](../docs/composition/tools.md#核对-jr-随版动作)。`plugins/build/jr.yaml` 在安装版提供 `jr-builder`，在源码中则是 [`jr-build`](distribution/README.md#仅限源码开发)。
+其他动作按下表选择清单，再[核对本版动作和示例](../docs/composition/tools.md#核对-jr-随版动作)。
 
 | 要在请求中做什么 | 相对安装根的清单路径 | 调用示例与约束 |
 | --- | --- | --- |

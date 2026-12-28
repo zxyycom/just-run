@@ -8,14 +8,15 @@
 | 用户能调用的子命令 | `exports.cli` → `$/defs/cli` → `commands.$merge`，按 `plugins` 中的别名[追到声明方](#追踪一条公开命令) |
 | 同名工具如何调用、管理命令操作谁 | 从根树的 `call: $package.invoke` 和 `package#cli` 区分[分派和操作目标](#核对命令分派和操作目标) |
 | 仓库自己的工作流 | 顶层 `commands` 指向[作者请求](#维护作者请求)，与命令树内的 `commands` 不同 |
-| 交给安装者的文件 | 从 `resources.call` 追到[资源准备脚本](#核对随版内容) |
+| 交给安装者的文件 | 按[普通 Node 包和完整构建](#核对随版内容)分别追踪运行入口和资料 |
 
 新增[清单字段](../composition/manifest.md)时，按[输入位置约定](../records/decisions/261225-locate-plugin-inputs-by-convention.md)说明路径、用途、读取方和省略时的行为，核对重名与复用。JR 选择交给插件的数据，格式和校验由插件定义。
 按[范本选择原则](../records/decisions/261217-treat-jr-yaml-as-a-project-example.md)先在[普通项目](../../examples/command-tree/jr.yaml)试用，避免让项目依赖 JR 自己的启动和发行配置。
 
 ## 区分两个启动入口
 
-`jr` 和 `global-jr` 导出同一棵命令树，构建为同一个 `just-run.min.mjs`。`defs.runtime` 从[构建包](../../plugins/build/package.json)取 `./standalone` 作为运行时，从[启动包](../../plugins/launcher/package.json)取根入口作为启动模块。
+`jr` 和 `global-jr` 导出同一棵命令树。普通 Node 包为两个命令分别生成 `bin` 入口，各自设置 `JR_INVOKED_AS` 并调用[源码启动逻辑](../../plugins/launcher/source.ts)。
+完整构建则共用 `just-run.min.mjs`。`defs.runtime` 从[构建包](../../plugins/build/package.json)取 `./standalone` 作为运行时，从[启动包](../../plugins/launcher/package.json)取根入口作为启动模块。
 
 [源码入口](../../plugins/launcher/source.ts)从宿主清单的 `buildRuntime` 取启动参数，由 Declarations [校验选中的配置](../../plugins/declarations/command-runtime.ts)。
 源码和[共用文件的制品](../../plugins/build/docs/standalone.md#输出文件与入口选择)都按 `JR_INVOKED_AS` 选导出名，未指定时用 `defaultCli: jr`。两者调用 Launcher 的 [`start`](../../plugins/launcher/README.md#让源码和制品共用启动策略)：
@@ -70,6 +71,14 @@ bun run just-run inspect plugins/local/jr.yaml
 发行请求的 `build` 和 `bundle` 回调都绑定 [`$builder.build`](../../plugins/distribution/artifact.ts)，直接执行内置目标。前者调用 [Build](../../plugins/build/README.md#在-jr-中使用)，后者传 `target: bundle` 才加载 [Delivery](../../plugins/delivery/bundle.ts)。验收见[本机复验候选](../development/releasing.md#本机复验候选)。
 
 ## 核对随版内容
+
+### 普通 Node 包
+
+[`build:node`](../development/build.md#将-jr-作为普通-node-项目制包) 从根清单和[工具清单](../../scripts/tool-actions.ts)收集运行入口，保留相对布局。
+[模块转换](../../scripts/node-modules.ts)逐文件生成 JS，改写仓库内引用，把外部运行依赖写入包清单。pnpm 负责制包和安装。
+核对[工具绑定](../composition/tools.md#绑定普通-node-包中的工具动作)时，区分模块路径与[共用的资料路径](../development/documentation.md#准备随版资料)。
+
+### 完整构建
 
 根清单用 [`resources.call`](../../plugins/build/docs/resources.md) 调用[资源准备脚本](../../scripts/resources.ts)。这一步会执行作者代码。随版内容由构建选择，不按 `plugins/extensions/` 目录或开发依赖清单推断。
 

@@ -11,8 +11,6 @@
 
 例如在[笔记项目](../../examples/command-tree/jr.yaml)目录，`jr notes count "Quick start"` 输出 `11`，`jr check` 则找不到命令。用 `global-jr check` 检查 JR 本身。
 
-要换 JR 版本，运行目标版本的入口。切换 `JR_HOME` 改变全局环境，[`--version`](../install/docs/releases.md#临时试用) 临时选择发行依赖，两者都不会替换正在运行的 JR。
-
 启动器不替命令选[操作对象](../../docs/composition/tools.md#选择操作范围)。仍在笔记目录运行 `global-jr run count.yaml`，全局提供 `run`，笔记项目提供动作，首项回执的 `result` 为 `11`。
 
 ## 临时使用两个命令
@@ -50,7 +48,7 @@ PowerShell 函数可转发[管道中的文本输入](../cli/docs/inputs.md#用�
 
 ## 检查运行环境
 
-在同一会话中执行：
+在同一会话中执行。下例使用默认全局命令；若 `JR_HOME/jr.yaml` 自己定义了命令，可在临时会话中将 `JR_HOME` 指向独立的空目录再试。
 
 ```sh
 global-jr check
@@ -58,7 +56,9 @@ global-jr --help
 jr --help
 ```
 
-默认的 `check` 返回 JSON。先看 `entry`（实际启动文件的绝对路径）和 `jr`（本次 JR 宿主版本）。只有 `jr` 命令时，在项目外运行 `jr check`。
+`check` 返回 JSON。先看 `entry`（实际启动文件的绝对路径）和 `jr`（本次 JR 宿主版本）。只有 `jr` 命令时，在项目外运行 `jr check`。
+
+**要换宿主版本，运行目标版本的入口。** 同一入口下，切换 `JR_HOME` 改变全局环境，[`--version`](../install/docs/releases.md#临时试用) 临时选择发行依赖，两者都不替换命令宿主。
 
 | 启动方式 | `jr` 的来源 | 查找随版资料的位置 |
 | --- | --- | --- |

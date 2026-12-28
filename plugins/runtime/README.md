@@ -4,7 +4,7 @@
 
 ## 调用本地函数
 
-准备 Node.js 24.18+ 和 ESM 项目（`package.json` 含 `"type": "module"`）。命令包 `just-run` 和库 `@just-run/runtime` 分别安装。
+准备 Node.js 24.18+ 和 ESM 项目（`package.json` 含 `"type": "module"`）。本例只需库 `@just-run/runtime`，无需命令包 `just-run`。
 
 将提供方交付的独立包放到项目根目录，按实际文件名安装，例如 `pnpm add ./just-run-runtime-0.1.0.tgz`。
 
@@ -26,8 +26,7 @@ try {
 
 ### 试跑随包示例
 
-从 `node_modules/@just-run/runtime/examples/` 复制文件到项目根目录再运行。完整 JR 安装的 `packages/runtime/examples/` 也有示例。
-在项目根目录运行 TS 示例，类型检查用 NodeNext。
+从 `node_modules/@just-run/runtime/examples/` 或完整 JR 安装的 `packages/runtime/examples/` 复制文件到项目根目录再运行。TS 示例用 NodeNext 做类型检查。
 
 | 要验证什么 | 独立示例 | 预期输出 |
 | --- | --- | --- |
@@ -68,8 +67,10 @@ const jr = await openActions("./jr.yaml");
 
 缺少清单、动作或锁定制品时直接报错，不改查其他环境。要临时改用同一来源已下载的发行版，传第二个参数 `{ version: "lib@1.0.0" }`。`lib` 是直接依赖的别名，选版不修改项目的 `jr.lock`。
 
-直接运行 `node count.mjs` 时，`@just-run/runtime` 的库版本不算 JR 宿主版本。若根清单声明了 `runtime`，`openActions` 会失败；若只有依赖声明，选中该依赖的动作时才会在加载模块前失败。
-有这项要求的动作须由版本匹配的 JR 执行。
+清单的 `runtime` 要求精确匹配 JR 宿主版本。直接用 Node 启动应用时，`@just-run/runtime` 的库版本不能充当宿主版本：
+
+- 根清单声明了 `runtime`，`openActions` 就会失败。
+- 只有依赖声明时，仍能打开项目。选中该依赖的动作才会在加载模块前失败，须改用版本匹配的 JR 执行。
 
 ### 重复调用会复用什么
 

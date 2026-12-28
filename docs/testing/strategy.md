@@ -18,6 +18,7 @@
 | 目标 | 命令 |
 | --- | --- |
 | 在自动选择之外追加一个或多个领域 | `bun run gate --scope hosting --scope relations` |
+| 内存紧张时串行运行所选检查 | [`bun run gate --low-memory`](#低内存模式)（可与选测参数同用） |
 | 运行主线全部常规测试与静态检查 | `bun run gate --all`（与 `--scope` 二选一） |
 | 追加[独立插件](../development/setup.md#维护独立插件)的类型和目录内测试 | `bun run gate --plugin extensions/mihomo`（可重复指定插件，先准备依赖） |
 | 查看可选领域和参数 | `bun run gate --help` |
@@ -26,6 +27,14 @@
 | 查阅读入口、不可达页面和篇幅 | `bun run docs`，按[结构提示](../development/documentation.md#审阅长度与阅读路径)人工复核 |
 
 `--all` 只扩展主线常规测试范围。清单外插件需点名，专项脚本和性能测量单独运行。
+
+### 低内存模式
+
+默认门禁可以并行运行检查。显式加 `--low-memory` 时，`bun run gate` 逐项执行检查，每次只运行一个测试文件。选测规则不变；该选项不设置进程内存上限。
+
+门禁的低内存模式和单独运行 `bun run check --low-memory` 都让 TypeScript 单线程检查源码。仍检查源码对声明的使用，但跳过声明文件内部的一致性检查。
+
+交接时注明使用了低内存模式。需要验证声明本身时，保留原来的插件选择，不加 `--low-memory` 复跑类型检查。
 
 ## 维护与复跑
 

@@ -93,6 +93,7 @@ function parseOptions() {
       scope: { type: "string", multiple: true },
       plugin: { type: "string", multiple: true },
       all: { type: "boolean" },
+      "low-memory": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   }).values;
@@ -108,13 +109,14 @@ async function main() {
     console.error("用 bun run gate --help 查看参数和可选领域。");
     return 2;
   }
-  const { scope = [], all: runAll, help } = options;
+  const { scope = [], all: runAll, "low-memory": lowMemory, help } = options;
   const names = Object.keys(domains);
   if (help) {
     console.log("bun run gate：检查类型、文档链接和锚点，按最近一次提交和工作区变化选择领域测试。");
     console.log("  --scope <领域>  追加指定领域，可重复。可用领域：" + names.join("、"));
     console.log("  --all           运行主线全部常规测试，与 --scope 二选一。专项验收和性能测量另跑。");
     console.log("  --plugin <名称>  追加验证独立插件，可重复；不安装依赖。");
+    console.log("  --low-memory    串行执行检查和测试文件，单线程检查源码，不检查声明文件内部。");
     console.log("bun run docs [文件…]：审阅全仓结构和篇幅，或定位指定文件的长行与长段落，仅作提示。");
     return 0;
   }
@@ -148,8 +150,10 @@ async function main() {
       return 1;
     }
   }
+  if (lowMemory) console.log("低内存模式：串行执行，类型检查跳过声明文件内部。");
   const checks = [
-    command("typecheck", ["scripts/check.ts", ...pluginSet.requested.flatMap(name => ["--plugin", name])]),
+    command("typecheck", ["scripts/check.ts", ...(lowMemory ? ["--low-memory"] : []),
+      ...pluginSet.requested.flatMap(name => ["--plugin", name])]),
     documentationLinks,
   ];
   const shared = [
@@ -158,6 +162,7 @@ async function main() {
     "plugins/launcher/**", "skills/just-run/**", "tests/support/launcher.ts",
   ];
   const regions: Record<string, ProjectChangeFlagRegion> = {};
+  const testArgs = ["--test", "--test-concurrency=" + (lowMemory ? 1 : 2)];
   for (const [name, inputs] of Object.entries(domains)) {
     const paths = suites.get(name);
     if (!paths?.length) {
@@ -166,8 +171,7 @@ async function main() {
     }
     regions[name] = { patterns: [...shared, ...inputs, `tests/${name}/**`, "!tests/**/*.integration.ts"] };
     const when = any("all", "scope:" + name, all("fast", changeFlag(name)));
-    // vibe-check 同时调度多个领域，限制每个 Node 运行器再派生的进程数。
-    checks.push(command(name, ["--test", "--test-concurrency=2", ...paths], when));
+    checks.push(command(name, [...testArgs, ...paths], when));
   }
   for (const name of pluginSet.requested) {
     const paths = collectProjectFiles({
@@ -179,12 +183,13 @@ async function main() {
     });
     console.log(`插件 ${name}：找到 ${paths.length} 个 Node 测试文件。`);
     if (paths.length) checks.push(command(`plugin:${name}`, [
-      "--test", "--test-concurrency=2", ...paths.map(path => `plugins/${name}/${path}`),
+      ...testArgs, ...paths.map(path => `plugins/${name}/${path}`),
     ]));
   }
   regions[pluginNotice] = { patterns: ["plugins/**"] };
   const flags = runAll ? ["all"] : ["fast", ...scope.map(name => "scope:" + name)];
   const result = await run(defineConfig({
+    ...(lowMemory && { scheduler: { maxParallel: 1 } }),
     changes: { source: { compareWith: "HEAD~1" }, flags: regions },
     checks: pluginSet.excluded.length ? [...checks, skippedPluginNotice(pluginSet.excluded)] : checks,
     outputs: { machinePublication: { enabled: false } },

@@ -8,10 +8,12 @@ import { developmentPlugins, readPluginPreparation, root } from "./dev-plugins.t
 function main(): number {
   const { values } = parseArgs({ options: {
     plugin: { type: "string", multiple: true },
+    "low-memory": { type: "boolean" },
     help: { type: "boolean", short: "h" },
   } });
   if (values.help) {
-    console.log("bun run check [--plugin <名称> ...]：检查主线及指定插件的类型和指定插件依赖。");
+    console.log("bun run check [--plugin <名称> ...] [--low-memory]：检查主线及指定插件的类型和指定插件依赖。");
+    console.log("  --low-memory  单线程检查源码，不检查声明文件内部。");
     return 0;
   }
   const { requested, excluded } = developmentPlugins(values.plugin);
@@ -39,7 +41,8 @@ function main(): number {
     ],
   }));
   const tsc = join(root, "node_modules/typescript/bin/tsc");
-  const result = spawnSync(process.execPath, [tsc, "-p", path], { cwd: root, stdio: "inherit" });
+  const flags = values["low-memory"] ? ["--singleThreaded", "--skipLibCheck"] : [];
+  const result = spawnSync(process.execPath, [tsc, "-p", path, ...flags], { cwd: root, stdio: "inherit" });
   if (result.error) throw result.error;
   if (result.signal) throw new Error("类型检查被信号中止：" + result.signal);
   return result.status === 0 ? 0 : 1;

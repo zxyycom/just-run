@@ -22,24 +22,21 @@ test("并发调用跨过异步边界仍按各自的 JR 版本校验，构建标�
   assert.equal(withRuntime(right, () => withRuntime(undefined, () => currentRuntime(left))), undefined);
 });
 
-test("无 JR 宿主时可点查精确要求，不能用项目自身的版本放行动作", async t => {
-  const { put, file } = await projectWorkspace(t);
+test("无 JR 宿主时仍能查询，根清单要求在打开时拒绝，依赖要求在选中时拒绝", async t => {
+  const { put, file, cleanup } = await projectWorkspace(t);
   const app = await put("app.yaml", {
     version: "0.1.0", runtime: "0.1.0", exports: { actions: { read: "./read.mjs" } },
   });
   await put("read.mjs", `import { writeFileSync } from "node:fs";
     writeFileSync(new URL("loaded", import.meta.url), "");
     export default () => 42;`);
-  async function call() {
-    const project = await openActions(app);
-    try {
-      return await project.call("read", null);
-    } finally {
-      await project.close();
-    }
-  }
   assert.partialDeepStrictEqual(await queryEntries({ kind: "action", name: "read" }, app), { name: "read", runtime: "0.1.0" });
-  await assert.rejects(call(), /app\.yaml runtime.*0\.1\.0.*未知/);
+  await assert.rejects(openActions(app), /app\.yaml runtime.*0\.1\.0.*未知/);
+  const consumer = await put("consumer.yaml", { plugins: { app: "./app.yaml" } });
+  const project = await openActions(consumer);
+  cleanup.defer(() => project.close());
+  const call = () => project.call("app.read", null);
+  await assert.rejects(call(), { stage: "load", message: /app\.yaml runtime.*0\.1\.0.*未知/ });
   assert(!existsSync(file("loaded")));
   assert.equal(await withRuntime("0.1.0", call), 42);
   assert(existsSync(file("loaded")));

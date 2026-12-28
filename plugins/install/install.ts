@@ -199,6 +199,8 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
     checkRevision(saved, next);
     return saved;
   }
+  // 作者目录安装会在常规 prepare 之前写入内容仓并固定本机发行版。
+  checkReleaseRuntime(next);
   // 只合并本次内置发布的暂存制品，不把作者源码或外部发行源链接到内容仓。
   const location = manifestLocation(staged);
   const checks = new ArtifactChecks();

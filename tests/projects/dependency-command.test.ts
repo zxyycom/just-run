@@ -149,7 +149,7 @@ test("同一命令树只检查选中的挂载路径，不能跳过转导项目�
   const { path, file, put } = await projectWorkspace(t);
   await put("jr.yaml", { plugins: { tools: "./tools.yaml" } });
   await put("tools.yaml", {
-    plugins: { via: "./via.yaml", book: "./book.yaml" },
+    name: "tools", plugins: { via: "./via.yaml", book: "./book.yaml" },
     exports: { cli: { notes: { commands: {
       direct: "book#cli/read", indirect: "via#cli/forward", fragment: "via#/defs/part",
     } } } },
@@ -158,8 +158,11 @@ test("同一命令树只检查选中的挂载路径，不能跳过转导项目�
     runtime: "0.1.0", plugins: { book: "./book.yaml" },
     defs: { part: "book#cli/read" }, exports: { cli: { forward: "book#cli/read" } },
   });
-  await put("book.yaml", { runtime: "0.9.7", exports: { cli: { read: { call: "./read.mjs" } } } });
+  await put("book.yaml", { name: "book", runtime: "0.9.7", exports: { cli: { read: { call: "./read.mjs" } } } });
   await put("read.mjs", observedCommand);
+  const detail = await show({ in: path, from: "tools", name: "notes", path: "indirect" });
+  assert.partialDeepStrictEqual(detail, { provider: "tools", declaration: { provider: "book" } });
+  assert(detail && typeof detail === "object" && !("runtime" in detail), "挂载路径的要求不能变成本层的要求");
   const run = (host: string, route: string) => withRuntime(host, () =>
     exec({ in: path, from: "tools", command: "notes", args: [route] }));
   const viaConflict = /via\.yaml runtime.*0\.1\.0.*0\.9\.7/;

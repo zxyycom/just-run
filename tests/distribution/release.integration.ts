@@ -3,7 +3,7 @@ import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
+import { glob, mkdir, mkdtempDisposable, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parse } from "yaml";
@@ -38,7 +38,9 @@ const inner = {
 };
 await put("reg/inner/jr.yaml", inner);
 
-await put("app/jr.yaml", { version: "1.7.0", plugins: { tools: source } });
+// 同时声明源码依赖。恢复发行件时要识别引用的精确版本，但不要求源码也能在此宿主上运行。
+await put("app/local.yaml", { defs: { required: incompatible }, runtime: "$/defs/required" });
+await put("app/jr.yaml", { version: "1.7.0", plugins: { tools: source, local: "./local.yaml" } });
 assert.partialDeepStrictEqual(jr("app", "check"), { ok: true, node: process.versions.node, jr: runtime });
 const input = { type: "string", minLength: 2 };
 const extra = { commands: [null, "abc", false, 0], raw: { $ref: "#/defs/not-jr" }, file: "./absent.yaml#/data" };
@@ -129,9 +131,13 @@ for (const [change, reason] of [
 await put("reg/inner/jr.yaml", { ...inner, version: "2.0.0", runtime: incompatible });
 await writeFile(file, JSON.stringify({ ...snapshot, version: "3.0.0" }));
 await put(manifest, { ...valid, versions: { "3.0.0": path } });
-assert.throws(() => jr("app", "update", "--in", "."), {
-  status: 1, stdout: "", stderr: /inner[/\\]jr\.yaml runtime.*要求.*当前/,
-});
+const incompatibleChild = { status: 1, stdout: "", stderr: /inner[/\\]jr\.yaml runtime.*要求.*当前/ };
+assert.throws(() => jr("app", "update", "--in", "."), incompatibleChild);
 assert.equal(await lock(), saved);
 assert.deepEqual(jr("app", "run", "tools.echo", "hello"), [{ id: "default", result: "hello" }]);
+// 从作者目录安装也要在固定本机发行版前拒绝同一个下游冲突。
+assert.throws(() => jr("retired", "install", "."), incompatibleChild);
+for await (const saved of glob("authors/**/jr.yaml", { cwd: env.JR_HOME })) {
+  assert.fail("不兼容的安装不应留下本机发行清单：" + saved);
+}
 console.log("两轮发布与项目安装：历史清单、相对传递依赖、外置 Schema、运行版本、同版换件与失败保留旧锁通过");

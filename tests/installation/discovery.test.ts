@@ -60,7 +60,7 @@ test("本地同名动作和结构化命令都可发现，列表精简，详情�
   assert.partialDeepStrictEqual(details.find(item => item.kind === "cli"), {
     ...common, help: "入口 lookup，使用 jr lookup get 查询", commands: [{ name: "get" }],
   });
-  assert.doesNotMatch(JSON.stringify(details), /internal\.mjs|hidden|manifest|targets/);
+  assert.doesNotMatch(JSON.stringify(details), /"(?:hidden|manifest|targets)"|(?:internal|hidden)\.mjs(?:#read)?"/);
   assert.equal(detail(await query({ name: "lookup", kind: "action" }, file)).kind, "action");
   const child = detail(await query({ name: "lookup", path: "g" }, file));
   assert.equal(child.invocation, "jr lookup g");

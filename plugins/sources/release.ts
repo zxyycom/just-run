@@ -5,7 +5,7 @@ import { isDeviceName } from "@just-run/paths";
 import semver from "semver";
 import { asJson } from "@just-run/contracts/json";
 import { entryInfo, exampleFields } from "./metadata.ts";
-import { expandManifest } from "@just-run/dsl";
+import { expandFields, expandManifest } from "@just-run/dsl";
 import { moduleParts, checkName, text, object, readQuotas, type Json, type Quotas } from "@just-run/contracts";
 import { defaultActionName, dependencies, registryName } from "./references.ts";
 import { parseRequest } from "@just-run/dsl/document";
@@ -468,7 +468,8 @@ async function releaseManifest(file: string, range?: string) {
   const selected = await selectedManifest(file, range);
   const { doc, manifest } = selected;
   if (!manifest && !("artifacts" in doc) && !file.startsWith("https:")) {
-    readRuntime(doc.runtime, file);
+    // 源码依赖的要求也可以来自清单引用；只展开这个字段，不读取无关入口。
+    readRuntime(expandFields(doc, file, ["runtime"]).runtime, file);
     return undefined;
   }
   return selected;

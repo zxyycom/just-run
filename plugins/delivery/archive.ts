@@ -7,6 +7,8 @@ import { isStringArray, object } from "@just-run/contracts/values";
 import { deliveryTarget, portableFile, readTarget, type ProjectInputs, type Target } from "./targets.ts";
 
 export type Identity = { kind: "jr" | "app"; name: string; version: string };
+export type Delivery = { identity: Identity; target: Target; inputs?: ProjectInputs };
+type ArchiveOptions = { portable?: boolean; inputs?: ProjectInputs };
 type Entry = { path: string; mode: number } & (
   { type: "dir" } | { type: "file"; data: string; sha256: string } | { type: "link"; data: string }
 );
@@ -75,7 +77,8 @@ function readInputs(value: unknown, identity: Identity, entries: Map<string, Ent
   return inputs;
 }
 
-export async function writeArchive(installer: string, tree: string, output: string, identity: Identity, portable = false, inputs?: ProjectInputs): Promise<void> {
+export async function writeArchive(installer: string, tree: string, output: string, identity: Identity,
+  { portable = false, inputs }: ArchiveOptions = {}): Promise<void> {
   if (!validIdentity(identity)) throw new Error("归档身份无效");
   const root = await realpath(tree);
   const entryFile = resolve(installer);
@@ -133,7 +136,7 @@ function readEntry(value: unknown, stage: string): Entry {
 }
 
 /** 将制品展开到调用方独占的空 stage。失败时调用方丢弃 stage。 */
-export async function extractDelivery(file: string, stage: string) {
+export async function extractDelivery(file: string, stage: string): Promise<Delivery> {
   const bytes = await readFile(file, "utf8");
   const pos = bytes.lastIndexOf(marker);
   if (pos < 0) throw new Error("不是 JR 交付包");

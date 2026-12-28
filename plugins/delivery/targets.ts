@@ -62,10 +62,19 @@ export function runtimePackage(path: string, inputs?: ProjectInputs): boolean {
     || /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/@.][^/]*\/package\.json$/.test(path);
 }
 
-const snapshot = /^project\/\.jr-releases\/[^/]+\/(?:\.dependencies\/[^/]+\/)*([^/]+)$/;
+const snapshot = /^project\/\.jr-releases\/[^/]+\/(?:\.dependencies\/[^/]+\/)*[^/]+$/;
 
 export function projectManifest(path: string, inputs?: ProjectInputs): boolean {
-  return path === "project/jr.yaml" || inputs?.manifests.has(path) === true || snapshot.exec(path)?.[1] === "jr.yaml";
+  return path === "project/jr.yaml" || inputs?.manifests.has(path) === true
+    || path.endsWith("/jr.yaml") && snapshot.test(path);
+}
+
+export function parseDeliveryDocument(path: string, bytes: Buffer) {
+  let doc;
+  try { doc = parseRequest(bytes.toString("utf8"), /\.json$/i.test(path) ? "json" : "yaml"); }
+  catch (cause) { throw new Error(path + "：无法解析清单", { cause }); }
+  if (!object(doc)) throw new Error(path + "：需要清单对象");
+  return doc;
 }
 
 // 归档和发行源共用已读字节。Node 将 .node 作为原生模块加载；普通文本的扩展名不表明平台。
@@ -75,12 +84,11 @@ export function portableFile(path: string, bytes: Buffer, inputs?: ProjectInputs
   if (magic.startsWith("4d5a") || magic === "7f454c46" || bytes.includes(0) || !isUtf8(bytes)) return false;
   const pkg = runtimePackage(path, inputs);
   const manifest = projectManifest(path, inputs);
-  const release = snapshot.exec(path)?.[1] === "release.json";
+  const release = path.endsWith("/release.json") && snapshot.test(path);
   const lock = /^(?:(?:jr|project)\/)?pnpm-lock\.yaml$/.test(path);
   if (!pkg && !release && !manifest && !lock) return true;
   try {
-    const doc = parseRequest(bytes.toString("utf8"), /\.json$/i.test(path) ? "json" : "yaml");
-    if (!object(doc)) return false;
+    const doc = parseDeliveryDocument(path, bytes);
     if (pkg && !unrestricted(doc)) return false;
     if (manifest && doc.deliveryPortable !== undefined && doc.deliveryPortable !== true) return false;
     if (release && doc.platform !== "default") return false;

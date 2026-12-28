@@ -4,8 +4,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { download, releaseMetadata, selectedManifest } from "@just-run/sources/release";
 import { address } from "@just-run/paths/location";
-import { deliveryPath, extractDelivery, type Identity } from "./archive.ts";
-import { checkDeliveryNode, deliveryTarget, portableFile, type ProjectInputs, type Target } from "./targets.ts";
+import { deliveryPath, extractDelivery, type Delivery } from "./archive.ts";
+import { checkDeliveryNode, deliveryTarget, portableFile } from "./targets.ts";
 import { discardDeliveryDirectory, installTree } from "./managed.ts";
 
 const help = `用法：node install.mjs --source <JR发行清单> --dir <目录> [--upgrade]
@@ -42,7 +42,7 @@ function parse(args: string[]): Options | undefined {
   return { directory: resolve(values["--dir"]), source, from: values["--from"], upgrade, port, data };
 }
 
-async function online(source: string, stage: string) {
+async function online(source: string, stage: string): Promise<Delivery> {
   const location = address(join(process.cwd(), "_"), source);
   const selected = await selectedManifest(location);
   const { pin, refs, deliveryPortable } = releaseMetadata(selected.doc, selected.file);
@@ -61,8 +61,7 @@ async function online(source: string, stage: string) {
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, data, { flag: "wx", mode: 0o644 });
   }
-  const identity: Identity = { kind: "jr", name: pin.name, version: pin.version };
-  return { identity, target: deliveryTarget(portable) };
+  return { identity: { kind: "jr", name: pin.name, version: pin.version }, target: deliveryTarget(portable) };
 }
 
 export async function main(args: string[], self = fileURLToPath(import.meta.url)): Promise<void> {
@@ -79,7 +78,7 @@ export async function main(args: string[], self = fileURLToPath(import.meta.url)
   try {
     const stage = join(temporary, "stage");
     await mkdir(stage);
-    let result: { identity: Identity; target: Target; inputs?: ProjectInputs };
+    let result: Delivery;
     if (options.source) {
       result = await online(options.source, stage);
     } else {
@@ -94,8 +93,8 @@ export async function main(args: string[], self = fileURLToPath(import.meta.url)
     }
     const { identity, target, inputs } = result;
     if (identity.kind === "jr" && (options.port !== undefined || options.data !== undefined)) throw new Error("--port 和 --data 仅适用于应用包");
-    await installTree(stage, options.directory, identity, options.upgrade,
-      { port: options.port, data: options.data }, target, inputs);
+    const site = { port: options.port, data: options.data };
+    await installTree(stage, options.directory, identity, options.upgrade, site, { ...target, inputs });
     switched = true;
   } catch (error) {
     failure = error;

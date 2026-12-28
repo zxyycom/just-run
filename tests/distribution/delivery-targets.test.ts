@@ -50,7 +50,7 @@ test("链接布局使已声明的 JR 归档保留制作机限制", async () => {
     const entry = join(tree, "just-run.min.mjs");
     await writeFile(entry, "export {}\n");
     await symlink("just-run.min.mjs", join(tree, "alias.mjs"));
-    await writeArchive(entry, tree, archive, jr, true);
+    await writeArchive(entry, tree, archive, jr, { portable: true });
     assert.equal((await extractDelivery(archive, stage)).target.platform, platform);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -62,7 +62,7 @@ test("通用包安装及升级保留要求，旧清单仍严格校验平台", as
     await mkdir(tree);
     await writeFile(join(tree, "just-run.min.mjs"), "// entry\n");
     await writeFile(installer, "// installer\n");
-    await writeArchive(installer, tree, archive, jr, true);
+    await writeArchive(installer, tree, archive, jr, { portable: true });
     await main(["--from", archive, "--dir", dest]);
     const path = join(dest, "manifest.json");
     const manifest = JSON.parse(await readFile(path, "utf8"));
@@ -113,7 +113,7 @@ test("目标机只接受符合实际运行包要求的候选，启动也要核�
   async function archive(name: string, overrides: object) {
     await writeFile(join(tree, pkg), JSON.stringify({ ...valid, ...overrides }));
     const file = join(lab.path, name + ".mjs");
-    await writeArchive(entry, tree, file, jr, true);
+    await writeArchive(entry, tree, file, jr, { portable: true });
     return ["--from", file, "--dir", dest];
   }
   const original = await archive("original", {});

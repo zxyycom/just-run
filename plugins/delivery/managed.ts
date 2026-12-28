@@ -5,11 +5,14 @@ import path from "node:path";
 import { fileSha256 } from "@just-run/paths/fingerprint";
 import { readDescription } from "@just-run/declarations/artifact";
 import { object } from "@just-run/contracts/values";
-import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
+import { maxDocumentBytes } from "@just-run/dsl/document";
 import {
   deliveryLink, deliveryPath, deliveryPathKey, inside, resolveDeliveryLink, type Identity,
 } from "./archive.ts";
-import { checkPackageTarget, deliveryTarget, projectManifest, readTarget, runtimePackage, type ProjectInputs, type Target } from "./targets.ts";
+import {
+  checkPackageTarget, deliveryTarget, parseDeliveryDocument, projectManifest, readTarget, runtimePackage,
+  type ProjectInputs, type Target,
+} from "./targets.ts";
 import { prepareSite, type SiteOptions } from "./site.ts";
 
 export type InstallationIdentity = Identity;
@@ -25,11 +28,8 @@ async function inspectManifest(file: string, rel: string, size: number, kind: "p
   const bytes = await readFile(file);
   const digest = hash("sha256", bytes);
   if (expected !== undefined && digest !== expected) throw new Error(`受管文件已改变: ${rel}`);
-  let doc;
-  try { doc = parseRequest(bytes.toString("utf8"), /\.json$/i.test(rel) ? "json" : "yaml"); }
-  catch (cause) { throw new Error(rel + "：无法解析清单", { cause }); }
+  const doc = parseDeliveryDocument(rel, bytes);
   if (kind === "package") checkPackageTarget(doc, rel);
-  if (!object(doc)) throw new Error(rel + "：需要清单对象");
   const component = typeof doc.name === "string" && typeof doc.version === "string"
     ? { name: doc.name, version: doc.version } : undefined;
   return { hash: digest, component };
@@ -226,7 +226,7 @@ async function copySiteFiles(directory: string, next: string, files: Manifest["f
 
 /** 调用方停用安装目录、暂停其他写入并保持 stage 稳定；提供 site 时可在私有 stage 写入首次安装设置。 */
 export async function installTree(stage: string, directory: string, identity: InstallationIdentity, upgrade: boolean,
-  site?: SiteOptions, requirements = deliveryTarget(), inputs?: ProjectInputs): Promise<void> {
+  site?: SiteOptions, requirements: Target & { inputs?: ProjectInputs } = deliveryTarget()): Promise<void> {
   const target = readTarget(requirements, "安装");
   checkIdentity(identity);
   stage = path.resolve(stage);
@@ -259,7 +259,7 @@ export async function installTree(stage: string, directory: string, identity: In
       } else if ((await readdir(directory)).length !== 0) throw new Error("首装目标目录必须为空");
     } else if (upgrade) throw new Error("升级目标不存在");
     if (site && identity.kind === "app") await prepareSite(stage, directory, upgrade, site);
-    const files = await inspect(stage, !upgrade && identity.kind === "app", inputs);
+    const files = await inspect(stage, !upgrade && identity.kind === "app", requirements.inputs);
     if (old) {
       await copySiteFiles(directory, next, old.files);
       // inspect 的顺序保证先检查父目录，不能通过现场链接探查子路径。

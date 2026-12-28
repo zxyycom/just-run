@@ -3,16 +3,43 @@ import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { object, type Json } from "@just-run/contracts/values";
 import { checkDirectory, regularFile } from "@just-run/paths";
-import { moduleTable } from "./module-entries.ts";
+import { moduleTable, selectModules } from "./module-entries.ts";
 import { buildLibrary } from "./library.ts";
 import type { PackOptions } from "./package.ts";
 
-type Staging = {
+function checkPath(target: string) {
+  if (!target.startsWith("./") || target.includes("\\")
+    || /(?:^|\/)(?:\.\.?|node_modules)(?:\/|$)/i.test(target.slice(2))) {
+    throw new Error("package.json exports：需要以 ./ 开头的包内路径 " + target);
+  }
+}
+
+// buildLibrary 按作者清单的导出名找源码。复制素材和执行资源动作前先确认选中的发布入口。
+export function selectPackageModules({ author, packed, options }: {
+  author: Record<string, Json>; packed: Record<string, Json>; options: PackOptions;
+}) {
+  const selected = selectModules(packed, options.entries ? options.entries.modules ?? [] : undefined);
+  const sources = new Set<string>();
+  for (const [key, value] of Object.entries(selected)) {
+    if (typeof value !== "string" || !/\.m?ts$/.test(value)) continue;
+    checkPath(value);
+    sources.add(key);
+  }
+  if (sources.size) {
+    const declared = moduleTable(author);
+    for (const key of sources) if (declared[key] !== selected[key]) {
+      throw new Error("package.json publishConfig：请让 TypeScript 发布入口与作者入口指向同一源码 " + key);
+    }
+  } else if (options.tsconfig !== undefined) {
+    throw new Error("tsconfig：请先选择 TypeScript 模块入口");
+  }
+  return { selected, sources };
+}
+
+type Staging = ReturnType<typeof selectPackageModules> & {
   directory: string;
   root: string;
   stage: string;
-  author: Record<string, Json>;
-  selected: Record<string, Json>;
   packed: Record<string, Json>;
   inline?: (source: string) => Promise<string>;
   options: PackOptions;
@@ -20,13 +47,7 @@ type Staging = {
 };
 
 // 在交付目录内追加从源码入口生成的模块与类型，保留 pnpm 改写的依赖和试版号。
-export async function stageModules({ directory, root, stage, author, selected, packed, options, included, inline }: Staging) {
-  function checkPath(target: string) {
-    if (!target.startsWith("./") || target.includes("\\")
-      || /(?:^|\/)(?:\.\.?|node_modules)(?:\/|$)/i.test(target.slice(2))) {
-      throw new Error("package.json exports：需要以 ./ 开头的包内路径 " + target);
-    }
-  }
+export async function stageModules({ directory, root, stage, sources, selected, packed, options, included, inline }: Staging) {
   async function original(target: Json): Promise<Json> {
     if (target === null) return null;
     if (Array.isArray(target)) {
@@ -49,29 +70,20 @@ export async function stageModules({ directory, root, stage, author, selected, p
     return "./" + relative(root, path).split(sep).join("/");
   }
 
-  const sources: string[] = [];
   for (const [key, value] of Object.entries(selected)) {
-    if (typeof value === "string" && /\.m?ts$/.test(value)) {
-      checkPath(value);
-      sources.push(key);
-    } else selected[key] = await original(value);
+    if (!sources.has(key)) selected[key] = await original(value);
   }
-  if (Object.hasOwn(selected, ".") && !sources.includes(".")) {
+  if (Object.hasOwn(selected, ".") && !sources.has(".")) {
     for (const field of [packed.types, packed.typings]) if (typeof field === "string") await included(root, field);
   }
   let built;
-  if (sources.length) {
-    // buildLibrary 按作者清单的导出名找源码，不能把同名但不同的实现当成发布入口。
-    const declared = moduleTable(author);
-    for (const key of sources) if (declared[key] !== selected[key]) {
-      throw new Error("package.json publishConfig：请让 TypeScript 发布入口与作者入口指向同一源码 " + key);
-    }
+  if (sources.size) {
     const out = join(stage, "library");
-    built = await buildLibrary({ directory, out, entries: sources, packages: options.packages, tsconfig: options.tsconfig });
+    built = await buildLibrary({ directory, out, entries: [...sources], packages: options.packages, tsconfig: options.tsconfig });
     // 只合入生成的入口和文件，不用库清单覆盖交付清单。
     delete packed.devDependencies;
     for (const key of sources) selected[key] = built.exports[key];
-    if (sources.includes(".")) {
+    if (sources.has(".")) {
       packed.main = built.exports["."].import;
       packed.types = built.exports["."].types;
       delete packed.typings;
@@ -91,8 +103,6 @@ export async function stageModules({ directory, root, stage, author, selected, p
       await mkdir(dirname(target), { recursive: true });
       await copyFile(source, target, constants.COPYFILE_EXCL);
     }
-  } else if (options.tsconfig !== undefined) {
-    throw new Error("tsconfig：请先选择 TypeScript 模块入口");
   }
 
   if (built || options.entries || inline) {
@@ -107,7 +117,7 @@ export async function stageModules({ directory, root, stage, author, selected, p
       delete packed.types;
       delete packed.typings;
     }
-    if (inline && !sources.includes(".")) delete packed.main;
+    if (inline && !sources.has(".")) delete packed.main;
     delete packed.module;
     delete packed.typesVersions;
   }

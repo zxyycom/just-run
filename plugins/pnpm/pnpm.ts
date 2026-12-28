@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { asJson } from "@just-run/contracts/json";
-import { object } from "@just-run/contracts/values";
+import { object, text } from "@just-run/contracts/values";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { bundledCatalog, prepareBundled, readPackedManifest } from "./bundled.ts";
 import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
@@ -77,26 +77,36 @@ export async function pnpm(directory: string, environment = process.env, version
 }
 
 async function packContext(directory: string, output: string) {
-  if (!isAbsolute(output)) throw new Error(directory + "：需要 pnpm pack --out 绝对路径");
+  if (typeof output !== "string" || !isAbsolute(output)) throw new Error(directory + "：需要 pnpm pack --out 绝对路径");
   const location = await packageLocation(directory);
-  return { location, run: await pnpm(location.directory) };
+  const run = await pnpm(location.directory);
+  async function write(...options: [] | ["--json"]) {
+    // 预演和素材检查完成后再确认写入目标；进程成功也要有对应的普通文件。
+    if (await regularFile(output)) throw new Error(output + "：压缩包已存在，请更换输出位置");
+    const result = await run(["pack", ...options, "--out", output]);
+    if (!await regularFile(output)) throw new Error(output + "：pnpm pack 未生成指定的压缩包");
+    return result;
+  }
+  return { location, preview: () => run(["pack", "--dry-run", "--json"]), write };
 }
 
 export async function runPnpm(directory: string, args: string[]): Promise<void> {
   if (args.length !== 3 || args[0] !== "pack" || args[1] !== "--out") {
     throw new Error(directory + "：需要 pnpm pack --out 绝对路径");
   }
-  const { run } = await packContext(directory, args[2]);
-  await run(args);
+  const { write } = await packContext(directory, args[2]);
+  await write();
 }
 
 function packReport(directory: string, result: string, output?: string) {
   const invalid = new Error(directory + "：pnpm pack 未返回有效的包信息和文件列表");
   let report: unknown;
   try { report = JSON.parse(result); } catch { throw invalid; }
-  if (!object(report) || typeof report.name !== "string" || typeof report.version !== "string"
-    || typeof report.filename !== "string" || !Array.isArray(report.files)) throw invalid;
-  if (output && (!isAbsolute(report.filename) || relative(output, report.filename))) {
+  if (!object(report) || !Array.isArray(report.files)) throw invalid;
+  const name = text(report.name, directory + " pnpm pack name");
+  const version = text(report.version, directory + " pnpm pack version");
+  const filename = text(report.filename, directory + " pnpm pack filename");
+  if (output && (!isAbsolute(filename) || relative(output, filename))) {
     throw new Error(directory + "：pnpm pack 输出路径与指定位置不一致");
   }
   const files = new Set<string>();
@@ -108,22 +118,34 @@ function packReport(directory: string, result: string, output?: string) {
     files.add(path);
   }
   if (!files.has("package.json")) throw invalid;
-  return { name: report.name, version: report.version, files };
+  return { name, version, files };
 }
 
 export async function planPack({ directory, manifest, metadataArchive }: {
-  directory: string; manifest: Record<string, unknown>; metadataArchive: string;
+  directory: string; manifest: unknown; metadataArchive: string;
 }) {
-  const { location, run } = await packContext(directory, metadataArchive);
-  const plan = packReport(directory, await run(["pack", "--dry-run", "--json"]));
   const file = join(directory, "package.json");
-  if (plan.name !== manifest.name || plan.version !== manifest.version) {
+  // 在第一次等待前固定本次输入；下游改写入口和依赖时也不能改动作者对象。
+  let packed = asJson(manifest, file);
+  if (!object(packed)) throw new Error(file + "：需要 Node 包清单对象");
+  // 文件表中的相对路径必须以传入的作者目录为根。
+  if (object(packed.publishConfig) && packed.publishConfig.directory !== undefined) {
+    throw new Error(file + "：请在 publishConfig.directory 指定的交付项目内打包");
+  }
+  const { location, preview, write } = await packContext(directory, metadataArchive);
+  const plan = packReport(directory, await preview());
+  if (plan.name !== packed.name || plan.version !== packed.version) {
     throw new Error(file + "：pnpm 预演的名称或版本与作者清单不一致");
   }
   const sources = new Map<string, string>();
+  const directories = new Set<string>();
   for (const path of plan.files) {
     const local = join(location.directory, path);
-    await checkDirectory(dirname(local), location.directory);
+    const parent = dirname(local);
+    if (!directories.has(parent)) {
+      await checkDirectory(parent, location.directory);
+      directories.add(parent);
+    }
     if (await regularFile(local)) {
       sources.set(path, local);
       continue;
@@ -140,22 +162,19 @@ export async function planPack({ directory, manifest, metadataArchive }: {
     throw new Error(directory + "：缺少 pnpm 选中的文件 " + path);
   }
   // 预演不返回发布清单。仅在需要工作区解析或发布覆盖时让 pnpm 在原上下文生成它。
-  let published: unknown = manifest;
-  if (location.workspace || manifest.publishConfig !== undefined) {
-    await run(["pack", "--out", metadataArchive]);
-    published = await readPackedManifest(metadataArchive);
-  }
-  // 下游会改写入口和依赖，交付清单不能与作者清单共享对象。
-  const packed = asJson(published, file);
-  if (!object(packed) || packed.name !== plan.name || packed.version !== plan.version) {
-    throw new Error(file + "：pnpm 发布清单的名称或版本与预演不一致");
+  if (location.workspace || packed.publishConfig !== undefined) {
+    await write();
+    packed = asJson(await readPackedManifest(metadataArchive), file);
+    if (!object(packed) || packed.name !== plan.name || packed.version !== plan.version) {
+      throw new Error(file + "：pnpm 发布清单的名称或版本与预演不一致");
+    }
   }
   return { sources, packed };
 }
 
 export async function packFiles(directory: string, output: string) {
-  const { run } = await packContext(directory, output);
-  return packReport(directory, await run(["pack", "--json", "--out", output]), output);
+  const { write } = await packContext(directory, output);
+  return packReport(directory, await write("--json"), output);
 }
 
 export async function withPnpm<T>(input: Operation, apply: () => Promise<T>, resources?: string): Promise<T> {

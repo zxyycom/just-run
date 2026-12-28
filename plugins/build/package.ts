@@ -30,25 +30,31 @@ import { checkBundledResolve, checkLoads, compile } from "./compile.ts";
 import { declarationOptions } from "./declaration.ts";
 import { checkDevMounts, excludedBinding, localCommands, type BindingChoices } from "./composition.ts";
 import { documentMapper, stageResources } from "./resources.ts";
-import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
-import { stageModules } from "./package-modules.ts";
+import { removeInlinedDependencies } from "./module-entries.ts";
+import { selectPackageModules, stageModules } from "./package-modules.ts";
 import { withVersion } from "./version.ts";
 
-async function stagePackage(directory: string, stage: string, manifest: Record<string, Json>) {
-  const { sources, packed } = await planPack({ directory, manifest, metadataArchive: join(stage, "author.tgz") });
+type PackPlan = Awaited<ReturnType<typeof planPack>>;
+
+async function stagePackage(stage: string, sources: PackPlan["sources"]) {
   // 只复制 pnpm 选中的素材，不递归复制作者目录，也不从归档中取文件。
   const root = join(stage, "package");
   await mkdir(root);
+  const directories = new Set([root]);
   for (const [path, source] of sources) {
     if (path === "package.json") continue;
     const target = join(root, path);
-    await mkdir(dirname(target), { recursive: true });
+    const parent = dirname(target);
+    if (!directories.has(parent)) {
+      await mkdir(parent, { recursive: true });
+      directories.add(parent);
+    }
     await copyFile(source, target, constants.COPYFILE_EXCL);
   }
-  return { root, packed, sources };
+  return root;
 }
 
-async function packDirectory({ root, packed, sources }: Awaited<ReturnType<typeof stagePackage>>, archive: string) {
+async function packDirectory(root: string, { packed, sources }: PackPlan, archive: string) {
   const expected = new Set<string>();
   for (const item of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
@@ -146,6 +152,7 @@ async function moduleResources(source: FullManifest | string, version?: string) 
 export async function packPlugin(source: FullManifest | string, args: string[], options: PackOptions = {}) {
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
   const trial = options.version;
+  if (trial !== undefined && !exactVersion(trial)) throw new Error("version：需要精确版本");
   const base = typeof source === "string" ? resolve(source) : dirname(source.file);
   await checkDirectory(base, base);
   const manifest = join(base, "package.json");
@@ -167,9 +174,6 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   if (!object(pkg) || !exactVersion(pkg.version)) throw new Error(manifest + "：需要包名和精确版本");
   const name = packageName(pkg.name, manifest + " name");
   const version = trial ?? pkg.version;
-  if (object(pkg.publishConfig) && pkg.publishConfig.directory !== undefined) {
-    throw new Error(manifest + "：请在 publishConfig.directory 指定的交付项目内打包");
-  }
   const out = args[0] ? resolve(args[0]) : join(base, "dist");
   const file = out.endsWith(".tgz") ? out : join(out, name.replace(/^@/, "").replace("/", "-") + "-" + version + ".tgz");
   const dir = dirname(file);
@@ -194,10 +198,10 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   await using temp = await mkdtempDisposable(join(tmpdir(), "jr-pack-"));
   const stage = temp.path;
   const archive = join(stage, "plugin.tgz");
-  const project = await stagePackage(base, stage, pkg);
-  const { root, packed } = project;
-  const selected = selectModules(packed, options.entries ? options.entries.modules ?? [] : undefined);
-  const moduleNames = Object.keys(selected);
+  const plan = await planPack({ directory: base, manifest: pkg, metadataArchive: join(stage, "author.tgz") });
+  const { packed } = plan;
+  const moduleSelection = selectPackageModules({ author: pkg, packed, options });
+  const moduleNames = Object.keys(moduleSelection.selected);
   if (!authorManifest && !moduleNames.length) throw new Error(base + "：没有可交付的公开入口");
   const dependencies = [packed.dependencies, packed.optionalDependencies]
     .filter((group): group is Record<string, Json> => object(group));
@@ -215,9 +219,6 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     dependency(id);
     for (const group of dependencies) if (Object.hasOwn(group, id)) group[id] = expected;
   }
-  // JR 清单可能从包清单读取版本。先写本次有效版本，再解析交付副本。
-  await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n", { flag: "wx" });
-
   const inlineRoots = new Map<string, string>();
   for (const [id, choice] of Object.entries(options.packages ?? {})) {
     packageName(id, "packages");
@@ -227,6 +228,9 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   }
   const externals = inlineRoots.size ? [...new Set([...dependencies, packed.peerDependencies, packed.devDependencies]
     .flatMap(group => object(group) ? Object.keys(group) : []).filter(id => !inlineRoots.has(id)))] : undefined;
+  const root = await stagePackage(stage, plan.sources);
+  // JR 清单可能从包清单读取版本。先写本次有效版本，再解析交付副本。
+  await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n", { flag: "wx" });
   const installed = join(base, "node_modules");
   const stagedModules = join(root, "node_modules");
   let installedRoot: string | undefined;
@@ -660,7 +664,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     if (await regularFile(join(root, "jr.yaml"))) await unlink(join(root, "jr.yaml"));
   }
   const library = await stageModules({
-    directory: base, root, stage, selected, options, included, packed, author: pkg,
+    directory: base, root, stage, ...moduleSelection, options, included, packed,
     inline: externals && (async source => (await prepareModule(source)).path),
   });
   for (const id of library?.external ?? []) packages.add(id);
@@ -674,7 +678,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   for (const id of packages) await resolvePackage(manifest, id, tables);
   if (externals !== undefined) await unlink(stagedModules);
   if (inlined.size) removeInlinedDependencies(packed, id => inlined.has(id));
-  await packDirectory(project, archive);
+  await packDirectory(root, plan, archive);
   await mkdir(dir, { recursive: true });
   await copyFile(archive, file, constants.COPYFILE_EXCL);
   return { name, version, file, entries: deliveredEntries,

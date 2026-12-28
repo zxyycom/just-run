@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { artifact as buildArtifact } from "@just-run/build/artifact";
 import { parse } from "yaml";
-import type { PackOptions } from "../../plugins/build/package.ts";
-import { readAll } from "../../plugins/declarations/manifest.ts";
+import { packPlugin, type PackOptions } from "@just-run/build/package";
+import { readAll } from "@just-run/declarations/manifest";
 import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-pack-policy-"));
@@ -31,7 +31,7 @@ function invokeAs(entry: "jr" | "global-jr", cwd: string, ...args: string[]) {
   return run;
 }
 const invoke = (cwd: string, ...args: string[]) => invokeAs("jr", cwd, ...args);
-async function runFirst(cwd: string, expected: string) {
+async function runFirst(cwd: string, expected: string | number) {
   await writeFile(join(cwd, "verify.yaml"), "run: {$first: {}}");
   const run = invokeAs("global-jr", cwd, "run", "verify.yaml");
   assert.equal(run.status, 0, run.stderr);
@@ -72,7 +72,8 @@ const policy = { name: "fixture-policy", exports: {
   actions: { first: "./act.js#first", second: "./act.js#second" },
 } };
 await writeJson(join(author, "resources.json"), { "assets/guide.txt": { content: "guide" } });
-await writeJson(join(author, "jr.yaml"), { ...policy, resources: "./resources.json" });
+const withResources = { ...policy, resources: "./resources.json" };
+await writeJson(join(author, "jr.yaml"), withResources);
 const code = 'import a from "inline-lib"; import b from "external-lib"; export const first = () => a + ":" + b; export const second = () => "second";';
 await writeFile(join(author, "act.js"), code);
 const artifact = at("plugin.tgz");
@@ -83,6 +84,7 @@ assert.equal(result.file, artifact);
 assert.deepEqual(result.entries, { cli: [], actions: ["first"] });
 assert.deepEqual(result.dependencies, { "external-lib": "external", "inline-lib": "inline" });
 assert.deepEqual(JSON.parse(await readFile(join(author, "package.json"), "utf8")), authorPackage);
+assert.deepEqual(JSON.parse(await readFile(join(author, "jr.yaml"), "utf8")), withResources);
 await assert.rejects(lstat(join(author, "fixture-policy-1.0.0.tgz")), { code: "ENOENT" });
 const root = await unpackPlugin(artifact, at("unpack"));
 const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -93,9 +95,14 @@ assert.deepEqual(Object.keys(definition.actions), ["first"]);
 assert.deepEqual(Object.keys(definition.cli), []);
 assert.deepEqual(definition.doc.resources, ["assets/guide.txt"]);
 assert.equal(await readFile(join(root, "assets/guide.txt"), "utf8"), "guide");
+assert.equal(await readFile(join(root, "act.js"), "utf8"), code);
 await assert.rejects(lstat(join(root, "resources.json")), { code: "ENOENT" });
 // 在写入消费方依赖和请求前原样复包。只比交付文件，不要求 tar 元数据或压缩方式相同。
 const repacked = at("repacked.tgz");
+const occupied = at("occupied.tgz");
+await writeFile(occupied, "existing");
+await assert.rejects(runPnpm(root, ["pack", "--out", occupied]), /已存在/);
+assert.equal(await readFile(occupied, "utf8"), "existing");
 await runPnpm(root, ["pack", "--out", repacked]);
 const second = await unpackPlugin(repacked, at("repacked"));
 async function members(dir: string) {
@@ -173,24 +180,28 @@ await writeJson(join(member, "package.json"), { name: "fixture-member", version:
 await writeJson(join(member, "jr.yaml"), { exports: { actions: { first: "./first.ts" } } });
 await writeFile(join(member, "first.ts"), "export default (): number => 42;");
 await pack(member, at("jr-member.tgz"));
+await rename(workspace, at("retired-workspace"));
 const delivered = await unpackPlugin(at("jr-member.tgz"), at("jr-member"));
 assert.partialDeepStrictEqual(JSON.parse(await readFile(join(delivered, "package.json"), "utf8")), {
+  name: "fixture-member", version: "1.0.0",
   dependencies: { "fixture-lib": "^2.3.4" },
 });
 assert.equal(await readFile(join(delivered, "LICENSE"), "utf8"), "workspace license");
 const first = (await readAll(join(delivered, "jr.yaml"))).actions.first;
 assert(typeof first === "string" && /\.[cm]?js$/.test(first));
-assert((await lstat(join(delivered, first))).isFile());
+await runFirst(delivered, 42);
 
-// pnpm 改写的是同一导出名。不能按作者的 "." 编译 a.ts，再当成 b.ts 发布。
 const override = at("override");
 await mkdir(override);
-await writeJson(join(override, "package.json"), {
-  name: "fixture-override", version: "1.0.0", type: "module",
-  exports: { ".": "./a.ts" }, publishConfig: { exports: { ".": "./b.ts" } },
-});
+const library = { name: "fixture-override", version: "1.0.0", type: "module", exports: { ".": "./a.ts" } };
+await writeJson(join(override, "package.json"), library);
 await writeFile(join(override, "a.ts"), 'export const source = "author";');
+// 直接制包纯模块时没有 JR 清单参与版本校验，仍须在确定输出路径前拒绝版本范围。
+await assert.rejects(packPlugin(override, [], { version: "^1.0.0" }), /version.*精确版本/);
+await assert.rejects(lstat(join(override, "dist")), { code: "ENOENT" });
+// pnpm 改写的是同一导出名。不能按作者的 "." 编译 a.ts，再当成 b.ts 发布。
 await writeFile(join(override, "b.ts"), 'export const source = "published";');
+await writeJson(join(override, "package.json"), { ...library, publishConfig: { exports: { ".": "./b.ts" } } });
 await rejectsWithoutPackage(override, at("override.tgz"), /publishConfig.*TypeScript.*入口.*\./);
 
 // 可选引用未安装时仍保留原声明；非可选引用继续严格失败。

@@ -2,17 +2,28 @@
 import { sourceLauncher as cli } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstat, mkdir, mkdtempDisposable, readFile, realpath, rename, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtempDisposable, readdir, readFile, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { artifact as buildArtifact } from "@just-run/build/artifact";
 import { parse } from "yaml";
-import { packPlugin, type PackOptions } from "../../plugins/build/package.ts";
+import type { PackOptions } from "../../plugins/build/package.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
+import { runPnpm } from "../../plugins/pnpm/pnpm.ts";
 
 await using lab = await mkdtempDisposable(join(tmpdir(), "jr-pack-policy-"));
 const at = (...parts: string[]) => join(lab.path, ...parts);
+// 制包在当前进程调用，消费在子进程调用。两边都不读用户的 pnpm 配置和 JR 绑定。
+const previous = process.env;
+using cleanup = new DisposableStack();
+cleanup.defer(() => { process.env = previous; });
+process.env = {
+  PATH: previous.PATH, SystemRoot: previous.SystemRoot, HOME: lab.path, USERPROFILE: lab.path, JR_HOME: at("home"),
+  TEMP: lab.path, TMP: lab.path, TMPDIR: lab.path, APPDATA: at("roaming"), LOCALAPPDATA: at("local"),
+  pnpm_config_offline: "true", pnpm_config_store_dir: at("store"), pnpm_config_cache_dir: at("cache"),
+};
 function invokeAs(entry: "jr" | "global-jr", cwd: string, ...args: string[]) {
-  const run = spawnSync(process.execPath, [cli, ...args], {
+  const run = spawnSync(process.execPath, ["--no-global-search-paths", cli, ...args], {
     cwd, encoding: "utf8", timeout: 30_000, env: { ...process.env, JR_INVOKED_AS: entry },
   });
   assert.ifError(run.error);
@@ -28,11 +39,13 @@ async function runFirst(cwd: string, expected: string) {
 }
 const writeJson = (file: string, value: unknown) => writeFile(file, JSON.stringify(value));
 async function pack(project: string, file: string, options?: PackOptions) {
-  return packPlugin(await readAll(join(project, "jr.yaml")), [file], options);
+  const result = await buildArtifact({ target: "pack", directory: project, out: file, ...options });
+  assert.equal(result.target, "pack");
+  return result;
 }
 async function unpackPlugin(file: string, dest: string) {
   await mkdir(dest, { recursive: true });
-  execFileSync("tar", ["-xzf", file, "-C", dest]);
+  execFileSync("tar", ["-xzf", file, "-C", dest], { timeout: 15_000, windowsHide: true });
   return join(dest, "package");
 }
 async function rejectsWithoutPackage(project: string, file: string, error: RegExp, options?: PackOptions) {
@@ -54,7 +67,12 @@ await symlink(inlineSource, join(installed, "inline-lib"), linkType);
 const authorPackage = { name: "fixture-policy", version: "1.0.0", type: "module",
   files: ["jr.yaml", "act.js"], dependencies: { "inline-lib": "1.0.0", "external-lib": "1.0.0" } };
 await writeJson(join(author, "package.json"), authorPackage);
-await writeFile(join(author, "jr.yaml"), `name: fixture-policy\nexports:\n  cli:\n    tool:\n      commands:\n        run: $first\n  actions:\n    first: ./act.js#first\n    second: ./act.js#second\n`);
+const policy = { name: "fixture-policy", exports: {
+  cli: { tool: { commands: { run: "$first" } } },
+  actions: { first: "./act.js#first", second: "./act.js#second" },
+} };
+await writeJson(join(author, "resources.json"), { "assets/guide.txt": { content: "guide" } });
+await writeJson(join(author, "jr.yaml"), { ...policy, resources: "./resources.json" });
 const code = 'import a from "inline-lib"; import b from "external-lib"; export const first = () => a + ":" + b; export const second = () => "second";';
 await writeFile(join(author, "act.js"), code);
 const artifact = at("plugin.tgz");
@@ -64,6 +82,8 @@ const result = await pack(author, artifact, {
 assert.equal(result.file, artifact);
 assert.deepEqual(result.entries, { cli: [], actions: ["first"] });
 assert.deepEqual(result.dependencies, { "external-lib": "external", "inline-lib": "inline" });
+assert.deepEqual(JSON.parse(await readFile(join(author, "package.json"), "utf8")), authorPackage);
+await assert.rejects(lstat(join(author, "fixture-policy-1.0.0.tgz")), { code: "ENOENT" });
 const root = await unpackPlugin(artifact, at("unpack"));
 const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 assert.equal(pkg.dependencies["inline-lib"], undefined);
@@ -71,6 +91,25 @@ assert.equal(pkg.dependencies["external-lib"], "1.0.0");
 const definition = await readAll(join(root, "jr.yaml"));
 assert.deepEqual(Object.keys(definition.actions), ["first"]);
 assert.deepEqual(Object.keys(definition.cli), []);
+assert.deepEqual(definition.doc.resources, ["assets/guide.txt"]);
+assert.equal(await readFile(join(root, "assets/guide.txt"), "utf8"), "guide");
+await assert.rejects(lstat(join(root, "resources.json")), { code: "ENOENT" });
+// 在写入消费方依赖和请求前原样复包。只比交付文件，不要求 tar 元数据或压缩方式相同。
+const repacked = at("repacked.tgz");
+await runPnpm(root, ["pack", "--out", repacked]);
+const second = await unpackPlugin(repacked, at("repacked"));
+async function members(dir: string) {
+  const items = await readdir(dir, { recursive: true, withFileTypes: true });
+  return items.filter(item => item.isFile()).map(item => relative(dir, join(item.parentPath, item.name))).sort();
+}
+const files = await members(root);
+assert.deepEqual(await members(second), files, "pnpm 再制包不能漏掉生成的模块或资源");
+for (const path of files) {
+  const actual = await readFile(join(second, path));
+  if (path === "package.json") assert.deepEqual(JSON.parse(actual.toString()), pkg);
+  else assert(actual.equals(await readFile(join(root, path))), "再制包内容变化：" + path);
+}
+await writeJson(join(author, "jr.yaml"), policy);
 const cliArchive = at("cli.tgz");
 const onlyCli = await pack(author, cliArchive, { entries: { cli: ["tool"] } });
 assert.deepEqual(onlyCli.entries, { cli: ["tool"], actions: [] });
@@ -122,6 +161,38 @@ const command = invoke(cliRoot, "tool", "run");
 assert.equal(command.status, 0, command.stderr);
 assert.equal(command.stdout.trim(), "external:consumer");
 await runFirst(resolveRoot, await realpath(join(resolveRoot, "node_modules", "external-lib", "index.js")));
+
+// 成员移出工作区再制包时，仍须保留 pnpm 在原工作区解析的依赖和根许可证。
+const workspace = at("workspace"), member = join(workspace, "plugin");
+await mkdir(member, { recursive: true });
+await writeJson(join(workspace, "package.json"), { private: true });
+await writeFile(join(workspace, "pnpm-workspace.yaml"), "packages: [plugin]\noffline: true\ncatalog: {fixture-lib: ^2.3.4}\n");
+await writeFile(join(workspace, "LICENSE"), "workspace license");
+await writeJson(join(member, "package.json"), { name: "fixture-member", version: "1.0.0",
+  files: ["jr.yaml", "first.ts"], dependencies: { "fixture-lib": "catalog:" } });
+await writeJson(join(member, "jr.yaml"), { exports: { actions: { first: "./first.ts" } } });
+await writeFile(join(member, "first.ts"), "export default (): number => 42;");
+await pack(member, at("jr-member.tgz"));
+const delivered = await unpackPlugin(at("jr-member.tgz"), at("jr-member"));
+assert.partialDeepStrictEqual(JSON.parse(await readFile(join(delivered, "package.json"), "utf8")), {
+  dependencies: { "fixture-lib": "^2.3.4" },
+});
+assert.equal(await readFile(join(delivered, "LICENSE"), "utf8"), "workspace license");
+const first = (await readAll(join(delivered, "jr.yaml"))).actions.first;
+assert(typeof first === "string" && /\.[cm]?js$/.test(first));
+assert((await lstat(join(delivered, first))).isFile());
+
+// pnpm 改写的是同一导出名。不能按作者的 "." 编译 a.ts，再当成 b.ts 发布。
+const override = at("override");
+await mkdir(override);
+await writeJson(join(override, "package.json"), {
+  name: "fixture-override", version: "1.0.0", type: "module",
+  exports: { ".": "./a.ts" }, publishConfig: { exports: { ".": "./b.ts" } },
+});
+await writeFile(join(override, "a.ts"), 'export const source = "author";');
+await writeFile(join(override, "b.ts"), 'export const source = "published";');
+await rejectsWithoutPackage(override, at("override.tgz"), /publishConfig.*TypeScript.*入口.*\./);
+
 // 可选引用未安装时仍保留原声明；非可选引用继续严格失败。
 const optional = at("optional");
 await mkdir(optional);
@@ -273,6 +344,8 @@ const childDoc = parse(await readFile(join(mounted, "lib", "jr.yaml"), "utf8"));
 assert.equal(childDoc.commands, undefined);
 assert.equal(childDoc.plugins?.dev, undefined);
 assert.ok(childDoc.exports.actions.bad);
+// 在普通临时目录执行成功还可能是 Node 直接加载了 TS。
+assert.match(childDoc.exports.cli.public.call, /\.[cm]?js$/);
 for (const [command, expected] of [["action", "ok"], ["snippet", "snippet"], ["converted", "converted"], ["internal", "other"]]) {
   const result = invoke(mounted, "tool", command);
   assert.equal(result.status, 0, result.stderr);

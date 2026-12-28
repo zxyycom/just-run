@@ -2,7 +2,14 @@
 
 `global-jr pack` 将 Node 模块、JR 动作或命令树交付为 `.tgz`。其他项目可[安装后重新挂载命令和调用动作](#打包与验收)。只想给用户一条直接运行的命令，改用[独立构建](artifacts.md#分发命令树)。
 
-准备 [pnpm 11.9.0](../../install/docs/dependencies.md#pnpm-与工作区) 和 tar，编译模块时另需 Bun。以下介绍内置制包行为；有 `commands.pack` 时，命令优先执行[作者请求](artifacts.md#作者请求与内置实现)。
+以下介绍内置制包行为；有 `commands.pack` 时，命令优先执行[作者请求](artifacts.md#作者请求与内置实现)。只处理受信项目。
+
+## 准备制包环境
+
+准备 [pnpm 11.9.0](../../install/docs/dependencies.md#pnpm-与工作区)，在实际交付的项目目录打包。若设置了 `publishConfig.directory`，先切换到它指定的目录。
+
+- 项目在 pnpm 工作区内或声明了 `publishConfig` 时，还需系统 tar。pnpm 在原项目中解析依赖和发布配置，JR 用 tar 读取临时包中的 `package.json`。
+- 编译模块另需 Bun。要[生成 TypeScript 模块声明](#生成-typescript-模块声明)，在作者项目准备 TypeScript 7。
 
 在项目根的 `package.json` 声明包名和精确版本，用 `exports` 公开 Node 模块。
 提供 JR 动作或命令时，再用 [`jr.yaml`](../../../docs/composition/exports.md) 声明入口。要让 JR 报告相同版本，写 `version: ./package.json#/version`。
@@ -21,7 +28,7 @@
 ```
 
 在 `count.ts` 写 `export const count = ({text}: {text: string}) => [...text].length;`。
-在作者项目准备 TypeScript 7，运行 `global-jr pack ../count.tgz`。
+按[制包环境](#准备制包环境)准备编译和声明生成工具，在 `text-count/` 运行 `global-jr pack ../count.tgz`。
 
 - 直接指向 `.ts` 或 `.mts` 的模块入口生成 ESM 和类型声明。
 - 已能在 Node 加载的 JS 入口及配套文件由 pnpm 选入包中。
@@ -67,6 +74,8 @@ run:
 选中直接指向 `.ts` 或 `.mts` 的 Node 模块入口时，构建器生成声明，并从交付清单移除 `devDependencies`。
 只有这时才可在 `entries` 旁指定 `tsconfig`，仅选择 TypeScript 实现的 JR 动作不适用。
 
+若用 `publishConfig` 覆盖导出，发布清单中选中的 TypeScript 源码路径须与作者清单的同名入口一致。
+
 默认外置所有依赖。未传 `tsconfig` 时，按 `node_modules` 中的链接路径解析类型；[内联任一依赖](#选择入口和内联库)时改用真实路径。
 传入项目内的相对路径（如 `tsconfig: ./tsconfig.build.json`）时，由该配置决定是否保留链接路径（`preserveSymlinks`）。
 
@@ -85,10 +94,12 @@ run:
 
 ## 检查包内文件与依赖
 
-在实际交付的项目目录打包。如果设置了 `publishConfig.directory`，先切换到该目录。
+1. JR 用 `pnpm pack --dry-run` 按作者的 `files` 和忽略规则选文件。交付 JR 入口时，确保选中 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。
+2. JR 在临时目录准备交付清单、模块和 [`resources`](resources.md#随项目交付资源)。若声明了 `files` 数组，JR 在副本中补入新生成的模块、类型声明和资源路径。
+3. pnpm 从临时目录生成最终包。JR 核对包名、版本和文件列表，不一致时制包失败。缺文件时先核对报错路径和文件选取规则。
 
-- **文件**：pnpm 按 `files` 和忽略规则选文件。交付 JR 入口时，包含 `jr.yaml`、实现及其相对导入、组合请求、外置 Schema 和引用的数据。
-  生成或重排资料用 [`resources`](resources.md#随项目交付资源)。
+准备项目时还要核对：
+
 - **依赖**：JR 项目引用用包内相对清单路径或 `{package: 包名}`。
   将所选入口和子项目用到的运行库与插件包列入 `dependencies` 或 `optionalDependencies`，打包前安装。外置包由消费方安装。
 - **入口**：`pack` 在临时副本中检查[模块与资源定位](resources.md#模块与资源定位)和导出。转换 JR 绑定时，在入口同目录生成 `.mjs` 并更新绑定，保留可挂载的命令树。TypeScript 库的模块输出位置可能改变。

@@ -9,7 +9,7 @@
 | 接收方要做什么 | 作者在终端执行 | 请求中的动作 |
 | --- | --- | --- |
 | 用 Node 直接运行[独立命令](../build/docs/artifacts.md#分发命令树)，无需安装 JR | `global-jr build [out]`，需 Bun | `$builder.build`，默认目标为 `build` |
-| 通过[插件包](../build/docs/package.md)重新挂载命令树、组合动作，或在 Node 中[导入库](../build/docs/package.md#交付-node-库) | `global-jr pack [out]`，需 pnpm、tar，编译时需 Bun | `$builder.build`，设 `target: pack` |
+| 通过[插件包](../build/docs/package.md)重新挂载命令树、组合动作，或在 Node 中[导入库](../build/docs/package.md#交付-node-库) | `global-jr pack [out]`，先[准备 pnpm 和所需工具](../build/docs/package.md#准备制包环境) | `$builder.build`，设 `target: pack` |
 | 从 [JR 发行源](../build/docs/artifacts.md#构建与发布)选版，使用公开动作、独立命令或服务入口 | `build` 后执行 `global-jr publish [dir] [feed]` | [`$builder.publish`](../build/docs/artifacts.md#写入本地发行源)，用 `dir` 指定制品目录 |
 | 在兼容的目标机[离线安装 JR 或已锁定的应用](../delivery/docs/directory.md#制作应用包) | `global-jr bundle <out> --jr <jr> [--in <目录>] [--config <config>]` | `$builder.build`，设 `target: bundle`，传入 `out` 和 `jr` |
 

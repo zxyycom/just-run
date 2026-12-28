@@ -11,6 +11,7 @@ type Staging = {
   directory: string;
   root: string;
   stage: string;
+  author: Record<string, Json>;
   selected: Record<string, Json>;
   packed: Record<string, Json>;
   inline?: (source: string) => Promise<string>;
@@ -18,8 +19,8 @@ type Staging = {
   included: (root: string, path: string) => Promise<string>;
 };
 
-// pnpm 选择原始文件。只追加从源码入口生成的模块与类型，保留 pnpm 改写的依赖和试版号。
-export async function stageModules({ directory, root, stage, selected, packed, options, included, inline }: Staging) {
+// 在交付目录内追加从源码入口生成的模块与类型，保留 pnpm 改写的依赖和试版号。
+export async function stageModules({ directory, root, stage, author, selected, packed, options, included, inline }: Staging) {
   function checkPath(target: string) {
     if (!target.startsWith("./") || target.includes("\\")
       || /(?:^|\/)(?:\.\.?|node_modules)(?:\/|$)/i.test(target.slice(2))) {
@@ -60,9 +61,14 @@ export async function stageModules({ directory, root, stage, selected, packed, o
   }
   let built;
   if (sources.length) {
+    // buildLibrary 按作者清单的导出名找源码，不能把同名但不同的实现当成发布入口。
+    const declared = moduleTable(author);
+    for (const key of sources) if (declared[key] !== selected[key]) {
+      throw new Error("package.json publishConfig：请让 TypeScript 发布入口与作者入口指向同一源码 " + key);
+    }
     const out = join(stage, "library");
     built = await buildLibrary({ directory, out, entries: sources, packages: options.packages, tsconfig: options.tsconfig });
-    // 归档沿用 pnpm 清单，不会复制 buildLibrary 输出的清单。
+    // 只合入生成的入口和文件，不用库清单覆盖交付清单。
     delete packed.devDependencies;
     for (const key of sources) selected[key] = built.exports[key];
     if (sources.includes(".")) {

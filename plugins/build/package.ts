@@ -1,9 +1,7 @@
-import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtempDisposable, readFile, realpath, symlink, unlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, realpath, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
 import { asJson } from "@just-run/contracts/json";
@@ -19,7 +17,7 @@ import { serviceEntries } from "@just-run/declarations/services";
 import { text, isStringArray, object, plainObject, type Binding, type Json } from "@just-run/contracts";
 import { packageName } from "@just-run/sources/package-name";
 import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
-import { runPnpm } from "@just-run/pnpm";
+import { packFiles, planPack } from "@just-run/pnpm";
 import { selectCommands } from "@just-run/declarations/commands";
 import { findDependencySource } from "@just-run/sources/resolve";
 import { listEntries } from "@just-run/declarations/discovery";
@@ -36,12 +34,42 @@ import { removeInlinedDependencies, selectModules } from "./module-entries.ts";
 import { stageModules } from "./package-modules.ts";
 import { withVersion } from "./version.ts";
 
-// 只解开刚由 pnpm 选出的文件。校验、转换和生成都在临时副本中完成。
-async function tar(cwd: string, args: string[]) {
-  try {
-    await promisify(execFile)("tar", args, { cwd, windowsHide: true });
-  } catch (cause) {
-    throw new Error("插件包处理失败，请检查 tar 和 pnpm 生成的压缩包", { cause });
+async function stagePackage(directory: string, stage: string, manifest: Record<string, Json>) {
+  const { sources, packed } = await planPack({ directory, manifest, metadataArchive: join(stage, "author.tgz") });
+  // 只复制 pnpm 选中的素材，不递归复制作者目录，也不从归档中取文件。
+  const root = join(stage, "package");
+  await mkdir(root);
+  for (const [path, source] of sources) {
+    if (path === "package.json") continue;
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(source, target, constants.COPYFILE_EXCL);
+  }
+  return { root, packed, sources };
+}
+
+async function packDirectory({ root, packed, sources }: Awaited<ReturnType<typeof stagePackage>>, archive: string) {
+  const expected = new Set<string>();
+  for (const item of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (item.isDirectory()) continue;
+    const path = relative(root, join(item.parentPath, item.name)).split(sep).join("/");
+    if (!item.isFile()) throw new Error(path + "：插件包需要普通文件");
+    expected.add(path);
+  }
+  // 仅为本次生成的模块、声明和显式资源追加准确路径，不放宽作者目录的选取范围。
+  if (Array.isArray(packed.files)) {
+    const declared = new Set(packed.files);
+    const added = [...expected].filter(path => !sources.has(path) && !declared.has(path));
+    packed.files = packed.files.concat(added.sort());
+  }
+  await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
+  const result = await packFiles(root, archive);
+  if (result.name !== packed.name || result.version !== packed.version) throw new Error(root + "：打包后名称或版本不一致");
+  for (const path of expected) {
+    if (!result.files.has(path)) throw new Error(result.name + "：插件包缺少 " + path + "，请检查 package.json 的 files 和忽略规则");
+  }
+  for (const path of result.files) {
+    if (!expected.has(path)) throw new Error(result.name + "：pnpm 收录了交付目录外的文件 " + path);
   }
 }
 
@@ -119,8 +147,10 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   if (args.length > 1 || args[0] === "" || args[0]?.startsWith("-")) throw new Error("用法：pack [输出目录或 .tgz 文件]");
   const trial = options.version;
   const base = typeof source === "string" ? resolve(source) : dirname(source.file);
-  const authorManifest = await selectAuthorManifest(source, options);
+  await checkDirectory(base, base);
   const manifest = join(base, "package.json");
+  if (!await regularFile(manifest)) throw new Error(manifest + "：缺少包清单");
+  const authorManifest = await selectAuthorManifest(source, options);
   for (const [alias, choice] of Object.entries(options.bindings ?? {})) {
     if (!authorManifest) throw new Error("bindings：需要选择 JR 入口");
     const at = authorManifest.file + " plugins." + alias;
@@ -163,12 +193,9 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
 
   await using temp = await mkdtempDisposable(join(tmpdir(), "jr-pack-"));
   const stage = temp.path;
-  const root = join(stage, "package");
   const archive = join(stage, "plugin.tgz");
-  await runPnpm(base, ["pack", "--out", archive]);
-  await tar(stage, ["-xzf", "plugin.tgz"]);
-  const packed = await readDocument(join(root, "package.json"));
-  if (!object(packed) || packed.name !== name || packed.version !== pkg.version) throw new Error(manifest + "：打包后名称或版本不一致");
+  const project = await stagePackage(base, stage, pkg);
+  const { root, packed } = project;
   const selected = selectModules(packed, options.entries ? options.entries.modules ?? [] : undefined);
   const moduleNames = Object.keys(selected);
   if (!authorManifest && !moduleNames.length) throw new Error(base + "：没有可交付的公开入口");
@@ -183,17 +210,13 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     return id;
   }
 
-  let packageChanged = packed.version !== version;
-  if (packageChanged) packed.version = version;
+  packed.version = version;
   for (const [id, expected] of pins) {
     dependency(id);
-    for (const group of dependencies) {
-      if (!Object.hasOwn(group, id) || group[id] === expected) continue;
-      group[id] = expected;
-      packageChanged = true;
-    }
+    for (const group of dependencies) if (Object.hasOwn(group, id)) group[id] = expected;
   }
-  if (packageChanged) await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
+  // JR 清单可能从包清单读取版本。先写本次有效版本，再解析交付副本。
+  await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n", { flag: "wx" });
 
   const inlineRoots = new Map<string, string>();
   for (const [id, choice] of Object.entries(options.packages ?? {})) {
@@ -356,7 +379,6 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     return { cli, keep };
   }
 
-  let changed = packageChanged;
   const modules = new Map<string, { path: string; exports: string[] }>();
   const inputs = new Map<string, boolean>();
   const packages = new Set<string>();
@@ -447,7 +469,6 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       } else {
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, data, { flag: "wx" });
-        changed = true;
       }
     }
     return { paths, sources: resources.sources };
@@ -628,7 +649,6 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     if (rewrite) {
       // 内部片段挂载仍从原提供方按指针读取。只展开运行清单，不丢掉这些源码片段。
       await writeFile(file, stringify(keepDefs ? { ...doc, defs: raw.defs } : doc));
-      changed = true;
     }
   }
   if (authorManifest) await prepare(await included(root, "jr.yaml"));
@@ -637,16 +657,12 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
       const owner = await moduleResources(source, trial);
       if (owner?.doc.resources !== undefined) await prepareResources(owner, root);
     }
-    if (await regularFile(join(root, "jr.yaml"))) {
-      await unlink(join(root, "jr.yaml"));
-      changed = true;
-    }
+    if (await regularFile(join(root, "jr.yaml"))) await unlink(join(root, "jr.yaml"));
   }
   const library = await stageModules({
-    directory: base, root, stage, selected, options, included, packed,
+    directory: base, root, stage, selected, options, included, packed, author: pkg,
     inline: externals && (async source => (await prepareModule(source)).path),
   });
-  if (library || options.entries) packageChanged = true;
   for (const id of library?.external ?? []) packages.add(id);
   if (library && inlineRoots.size) {
     for (const file of new Set(Object.values(library.inputs).flat())) recordInline(await realpath(file));
@@ -657,13 +673,8 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   for (const [file, moved] of inputs) await checkLoads(file, moved);
   for (const id of packages) await resolvePackage(manifest, id, tables);
   if (externals !== undefined) await unlink(stagedModules);
-  if (inlined.size || packageChanged) {
-    if (inlined.size) removeInlinedDependencies(packed, id => inlined.has(id));
-    await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
-    changed = true;
-  }
-  // 无需变换时直接交付 pnpm 原件；否则只重新封装已经核过的文件集合。
-  if (changed) await tar(stage, ["-czf", "plugin.tgz", "package"]);
+  if (inlined.size) removeInlinedDependencies(packed, id => inlined.has(id));
+  await packDirectory(project, archive);
   await mkdir(dir, { recursive: true });
   await copyFile(archive, file, constants.COPYFILE_EXCL);
   return { name, version, file, entries: deliveredEntries,

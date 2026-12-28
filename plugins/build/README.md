@@ -34,7 +34,7 @@ console.log(result.target, result.path, result.files);
 
 ## 交付 Node 库
 
-按[库示例](docs/package.md#交付-node-库)声明 `package.json` 的导出。准备 pnpm 和 tar，编译时另需 Bun。
+按[库示例](docs/package.md#交付-node-库)声明 `package.json` 的导出。制包使用 pnpm，按[制包环境](docs/package.md#准备制包环境)核对工作区、`publishConfig` 和编译所需的工具。
 
 用 `await artifact({ target: "pack", directory: "./lib" })` 生成压缩包，结果的 `path` 指向 `.tgz`。只要模块目录和类型声明时，用 [`buildLibrary`](docs/package.md#在-node-中调用构建插件)。
 

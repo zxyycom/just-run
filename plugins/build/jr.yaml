@@ -9,7 +9,7 @@ plugins:
 exports:
   cli:
     pack [out]:
-      description: 用 pnpm 和 tar 将受信项目打包到目录（默认 dist/）或新 .tgz 文件；编译需 Bun，生成类型需 TypeScript
+      description: 用 pnpm 将受信项目打包到目录（默认 dist/）或新 .tgz 文件；工作区或发布覆盖需 tar，编译需 Bun，生成类型需 TypeScript
       output: terminal
       call: $packCommand
     build [out]:

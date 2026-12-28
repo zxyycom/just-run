@@ -1,14 +1,16 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
+import { asJson } from "@just-run/contracts/json";
 import { object } from "@just-run/contracts/values";
-import { bundledCatalog, prepareBundled } from "./bundled.ts";
+import { checkDirectory, regularFile } from "@just-run/paths";
+import { bundledCatalog, prepareBundled, readPackedManifest } from "./bundled.ts";
 import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
 import { isLockConflict, lockStore } from "@just-run/paths/lock";
 
-export { pnpmVersion };
-export { bundledDigest, readPackedManifest } from "./bundled.ts";
+export { pnpmVersion, readPackedManifest };
+export { bundledDigest } from "./bundled.ts";
 
 type Operation = {
   directory: string;
@@ -74,13 +76,86 @@ export async function pnpm(directory: string, environment = process.env, version
   ], args[0]);
 }
 
+async function packContext(directory: string, output: string) {
+  if (!isAbsolute(output)) throw new Error(directory + "：需要 pnpm pack --out 绝对路径");
+  const location = await packageLocation(directory);
+  return { location, run: await pnpm(location.directory) };
+}
+
 export async function runPnpm(directory: string, args: string[]): Promise<void> {
-  if (args.length !== 3 || args[0] !== "pack" || args[1] !== "--out" || !isAbsolute(args[2])) {
+  if (args.length !== 3 || args[0] !== "pack" || args[1] !== "--out") {
     throw new Error(directory + "：需要 pnpm pack --out 绝对路径");
   }
-  const location = await packageLocation(directory);
-  const run = await pnpm(location.directory);
+  const { run } = await packContext(directory, args[2]);
   await run(args);
+}
+
+function packReport(directory: string, result: string, output?: string) {
+  const invalid = new Error(directory + "：pnpm pack 未返回有效的包信息和文件列表");
+  let report: unknown;
+  try { report = JSON.parse(result); } catch { throw invalid; }
+  if (!object(report) || typeof report.name !== "string" || typeof report.version !== "string"
+    || typeof report.filename !== "string" || !Array.isArray(report.files)) throw invalid;
+  if (output && (!isAbsolute(report.filename) || relative(output, report.filename))) {
+    throw new Error(directory + "：pnpm pack 输出路径与指定位置不一致");
+  }
+  const files = new Set<string>();
+  for (const item of report.files) {
+    if (!object(item) || typeof item.path !== "string") throw invalid;
+    const path = item.path.split(sep).join("/");
+    if (/[\\:\0]/.test(path) || path.split("/").some(part => !part || part === "." || part === "..")
+      || files.has(path)) throw invalid;
+    files.add(path);
+  }
+  if (!files.has("package.json")) throw invalid;
+  return { name: report.name, version: report.version, files };
+}
+
+export async function planPack({ directory, manifest, metadataArchive }: {
+  directory: string; manifest: Record<string, unknown>; metadataArchive: string;
+}) {
+  const { location, run } = await packContext(directory, metadataArchive);
+  const plan = packReport(directory, await run(["pack", "--dry-run", "--json"]));
+  const file = join(directory, "package.json");
+  if (plan.name !== manifest.name || plan.version !== manifest.version) {
+    throw new Error(file + "：pnpm 预演的名称或版本与作者清单不一致");
+  }
+  const sources = new Map<string, string>();
+  for (const path of plan.files) {
+    const local = join(location.directory, path);
+    await checkDirectory(dirname(local), location.directory);
+    if (await regularFile(local)) {
+      sources.set(path, local);
+      continue;
+    }
+    // pnpm 会为缺少许可证的成员选入工作区根的许可证。只认预演点名的顶层普通文件，
+    // 不沿父目录搜索，也不让后续的真实 pack 跟随许可证链接。
+    if (location.workspace && location.root !== location.directory && /^LICEN[CS]E(?:\.[^/]+)?$/i.test(path)) {
+      const license = join(location.root, path);
+      if (await regularFile(license)) {
+        sources.set(path, license);
+        continue;
+      }
+    }
+    throw new Error(directory + "：缺少 pnpm 选中的文件 " + path);
+  }
+  // 预演不返回发布清单。仅在需要工作区解析或发布覆盖时让 pnpm 在原上下文生成它。
+  let published: unknown = manifest;
+  if (location.workspace || manifest.publishConfig !== undefined) {
+    await run(["pack", "--out", metadataArchive]);
+    published = await readPackedManifest(metadataArchive);
+  }
+  // 下游会改写入口和依赖，交付清单不能与作者清单共享对象。
+  const packed = asJson(published, file);
+  if (!object(packed) || packed.name !== plan.name || packed.version !== plan.version) {
+    throw new Error(file + "：pnpm 发布清单的名称或版本与预演不一致");
+  }
+  return { sources, packed };
+}
+
+export async function packFiles(directory: string, output: string) {
+  const { run } = await packContext(directory, output);
+  return packReport(directory, await run(["pack", "--json", "--out", output]), output);
 }
 
 export async function withPnpm<T>(input: Operation, apply: () => Promise<T>, resources?: string): Promise<T> {

@@ -32,4 +32,14 @@ JS
 
 `withPnpm` 按工作区根的 `package.json` [路径加锁](../paths/README.md#按路径加锁)，直到 `apply` 或失败回滚结束。不同成员共用这把锁。遇到“无法独占 pnpm 工作区”时，先检查同一工作区的并行操作，等它结束后重试。
 
-只需制包时用 `runPnpm(directory, args)`。`args` 数组必须依次为 `pack`、`--out` 和获准写入的输出文件绝对路径。
+## 制包与核对文件
+
+在 PATH 中提供 pnpm 11.9.0。以下异步函数从 `@just-run/pnpm` 导入，`output` 和 `metadataArchive` 都用获准写入的新文件绝对路径。
+
+- **只生成压缩包**：`runPnpm(directory, ["pack", "--out", output])`。
+- **还要核对文件**：`packFiles(directory, output)` 生成压缩包并返回包名 `name`、版本 `version` 和包内路径集合 `files`。由调用方与[预期交付内容](../build/docs/package.md#检查包内文件与依赖)对照。
+
+要按 pnpm 选取的文件自行准备交付目录，调用 `planPack({ directory, manifest, metadataArchive })`。
+传入作者目录及其 `package.json` 对象，取得发布清单副本 `packed` 和包内路径到源文件的映射 `sources`。
+
+在 pnpm 工作区内或声明了 `publishConfig` 时，`planPack` 会写临时包 `metadataArchive` 并用系统 tar 读取发布清单。调用方负责在成功或失败后清理临时包。

@@ -19,9 +19,10 @@ import type { Binding } from "@just-run/contracts";
 import { child, object } from "@just-run/contracts/values";
 import { findPackageManifest, resolvePackage, resolvePackageManifest } from "@just-run/sources/packages";
 import { checkLoads, compile } from "@just-run/build/compile";
-import { deliveryPath } from "./archive.ts";
+import { deliveryPath, installerMarker } from "./archive.ts";
 import { installNode, prepareNode } from "./pnpm.ts";
 import { stageReleases } from "./releases.ts";
+import type { ProjectInputs } from "./targets.ts";
 
 export type BundleOptions = { jr: string; directory?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
 
@@ -72,6 +73,9 @@ async function collectJR(source: string, target: string, includeBuildRecord = tr
     const info = await plainFile(root, path);
     const bytes = await readFile(path);
     if (hash("sha256", bytes) !== record.sha256) throw new Error(name + "：JR 构建摘要不符");
+    if (name === "install.mjs" && !bytes.toString("utf8").endsWith(installerMarker)) {
+      throw new Error(path + "：--jr 安装器不兼容，请重新构建 JR");
+    }
     const dest = join(target, name);
     await mkdir(dirname(dest), { recursive: true });
     // 纯 JR 与从发行源安装使用同一权限约定。
@@ -88,19 +92,22 @@ type DeliveredPackages = Record<string,
 >;
 
 // 核对暂存区中的实际包和引用。递归验证各提供方自己的声明，只对根项目别名应用调用方选择。
-async function checkPackageBindings({ stage, refs, installed, choices }: {
-  stage: string; refs: Map<string, PackageBinding[]>;
+async function checkPackageBindings({ stage, refs, installed, choices, manifests }: {
+  stage: string; refs: Map<string, PackageBinding[]>; manifests: Set<string>;
   installed: Awaited<ReturnType<typeof installNode>>; choices: BundleOptions["bindings"];
 }) {
   const { tables, omitted } = installed;
   const dependencies: DeliveredPackages = Object.create(null);
-  const checked = new Set<string>();
+  const stageRoot = await realpath(stage);
+  let packagesPortable = true;
   async function checkManifest(file: string, packageRoot: string) {
     const actual = await realpath(file);
     if (relativeWithin(packageRoot, actual) === undefined) throw new Error(file + "：包内项目引用越界");
-    if (checked.has(actual)) return;
-    checked.add(actual);
+    const path = portable(relative(stageRoot, actual));
+    if (manifests.has(path)) return;
+    manifests.add(path);
     const child = await readAll(actual);
+    if (readDeliveryPortable(child.doc.deliveryPortable, actual) === false) packagesPortable = false;
     for (const [alias, ref] of Object.entries(child.refs)) {
       if (isPackageRef(ref)) {
         await checkRef(actual, { alias, name: ref.package, optional: ref.optional === true });
@@ -126,13 +133,13 @@ async function checkPackageBindings({ stage, refs, installed, choices }: {
       await checkManifest(found.file, dirname(found.file));
     }
     if (root) dependencies[alias] = found
-      ? { package: name, disposition: "include", source: portable(relative(stage, found.file)) }
+      ? { package: name, disposition: "include", source: portable(relative(stageRoot, found.file)) }
       : { package: name, disposition: "omit" };
   }
   for (const [file, entries] of refs) {
     for (const entry of entries) await checkRef(file, entry, file === join(stage, "project", "jr.yaml"));
   }
-  return dependencies;
+  return { dependencies, portable: packagesPortable };
 }
 
 // 只检查声明式运行入口，不执行作者模块。按交付副本解析命令和组合的槽位，
@@ -192,7 +199,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     if (!description || description.provider !== "just-run" || !exactVersion(description.version)) {
       throw new Error("JR 主入口缺少 just-run 精确版本描述，请使用完整构建");
     }
-    return { portable, kind: "jr" as const, name: "just-run", version: description.version, dependencies };
+    return { portable, inputs: undefined, kind: "jr" as const, name: "just-run", version: description.version, dependencies };
   }
   const sourceDir = await realpath(directory);
   const target = join(stage, "project");
@@ -218,7 +225,8 @@ async function prepareBundle(stage: string, options: BundleOptions) {
   }
   const rootDelivery = deliveryDefinition(rootDef, options.bindings);
   let appPortable = readDeliveryPortable(rootDef.doc.deliveryPortable, rootFile) === true;
-  const manifests = new Set<string>();
+  const inputs: ProjectInputs = { manifests: new Set(), packages: new Set() };
+  const projectPath = (file: string) => "project/" + portable(relative(sourceDir, file));
   const exclusions = new Map<string, string[]>();
   const resourceDirs = new Set<string>();
   const files = new Set<string>();
@@ -251,15 +259,16 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     else throw new Error(rel + "：需要普通文件或目录，不能使用符号链接");
   }
   async function manifest(file: string, releases?: Set<string>) {
-    if (manifests.has(file)) return;
-    manifests.add(file);
+    const path = projectPath(file);
+    if (inputs.manifests.has(path)) return;
+    inputs.manifests.add(path);
     await add(file);
     const source = file === rootDef.file ? rootDef : await readAll(file);
     const def = file === rootDef.file ? rootDelivery : deliveryDefinition(source);
     const omitted = Object.keys(source.plugins).filter(alias => !Object.hasOwn(def.plugins, alias));
     if (omitted.length) {
       checkDevMounts(source, file === rootDef.file ? options.bindings : undefined);
-      exclusions.set(join(target, relative(sourceDir, file)), omitted);
+      exclusions.set(join(stage, path), omitted);
     }
     for (const [alias, ref] of Object.entries(source.refs)) {
       if (isPackageRef(ref) && isDevBinding(source.plugins[alias])) {
@@ -292,7 +301,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
         await manifest(sourcePath(file, ref));
       }
     }
-    if (refs.length) packageRefs.set(join(target, relative(sourceDir, file)), refs);
+    if (refs.length) packageRefs.set(join(stage, path), refs);
     if (def.doc.resources !== undefined) {
       if (!Array.isArray(def.doc.resources)) throw new Error(file + "：部署只支持显式 resources 路径数组");
       for (const p of def.doc.resources) {
@@ -349,6 +358,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
             }
           }
           await add(manifest);
+          inputs.packages.add(projectPath(manifest));
         }
       }
     }
@@ -372,12 +382,11 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     }
     for (const path of files) await copy(sourceDir, path, join(target, relative(sourceDir, path)));
     // 从交付目录重新解析数据指针，只有作者明确声明的资源才能用于展开。
-    for (const file of manifests) {
-      const name = relative(sourceDir, file);
-      const delivered = join(target, name);
+    for (const name of inputs.manifests) {
+      const delivered = join(stage, name);
       let manifest;
       try {
-        manifest = await readDeliveryDefinition(delivered, file === rootDef.file ? options.bindings : undefined);
+        manifest = await readDeliveryDefinition(delivered, name === "project/jr.yaml" ? options.bindings : undefined);
       } catch (cause) {
         throw new Error(name + "：无法展开交付清单，请核对引用的数据文件并将需要分发的文件列入 resources", { cause });
       }
@@ -386,7 +395,9 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     if (node) {
       const installed = await installNode(target, work, node);
       for (const name of external) await resolvePackage(join(target, "jr.yaml"), name, installed.tables);
-      dependencies = await checkPackageBindings({ stage, refs: packageRefs, installed, choices: options.bindings });
+      const checked = await checkPackageBindings({ stage, refs: packageRefs, installed, choices: options.bindings, manifests: inputs.manifests });
+      dependencies = checked.dependencies;
+      appPortable &&= checked.portable;
     }
     for (const [file, aliases] of exclusions) await checkDevEntries(target, await readAll(file), aliases);
     await copy(jr, join(jr, "app-start.mjs"), join(stage, "start.mjs"));
@@ -394,12 +405,12 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     await writeFile(join(stage, "defaults", "deployment.json"), JSON.stringify(config === undefined ? {} : { config }) + "\n", { flag: "wx" });
     const { validateSite } = await import("./site.ts");
     await validateSite(stage);
-    return { portable: jrPortable && appPortable, kind: "app" as const, name: rootDef.name, version: rootDef.version, dependencies };
+    return { portable: jrPortable && appPortable, inputs, kind: "app" as const, name: rootDef.name, version: rootDef.version, dependencies };
   } finally { await rm(work, { recursive: true, force: true }); }
 }
 
 export async function collectBundle(stage: string, options: BundleOptions) {
-  const { portable, ...result } = await prepareBundle(stage, options);
+  const { portable, inputs, ...result } = await prepareBundle(stage, options);
   return result;
 }
 
@@ -409,13 +420,13 @@ export async function bundle(output: string, options: BundleOptions) {
   try {
     const stage = join(temp, "stage");
     await mkdir(stage);
-    const { dependencies, portable, ...identity } = await prepareBundle(stage, options);
+    const { dependencies, portable, inputs, ...identity } = await prepareBundle(stage, options);
     const { writeArchive } = await import("./archive.ts");
     // 归档写到输出目录内的独占临时目录，成功后才以不覆盖的硬链接发布。
     const publish = await mkdtemp(join(dirname(out), ".jr-bundle-"));
     try {
       const candidate = join(publish, "archive.mjs");
-      await writeArchive(join(stage, identity.kind === "jr" ? "install.mjs" : "jr/install.mjs"), stage, candidate, identity, portable);
+      await writeArchive(join(stage, identity.kind === "jr" ? "install.mjs" : "jr/install.mjs"), stage, candidate, identity, portable, inputs);
       await link(candidate, out);
     } finally { await rm(publish, { recursive: true, force: true }); }
     return { file: out, ...identity, dependencies };

@@ -3,14 +3,16 @@ import { chmod, lstat, mkdir, readFile, readdir, readlink, realpath, symlink, wr
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { isDeviceName } from "@just-run/paths";
-import { object } from "@just-run/contracts/values";
-import { deliveryTarget, portableFile, readTarget, type Target } from "./targets.ts";
+import { isStringArray, object } from "@just-run/contracts/values";
+import { deliveryTarget, portableFile, readTarget, type ProjectInputs, type Target } from "./targets.ts";
 
 export type Identity = { kind: "jr" | "app"; name: string; version: string };
 type Entry = { path: string; mode: number } & (
   { type: "dir" } | { type: "file"; data: string; sha256: string } | { type: "link"; data: string }
 );
-type Payload = Target & { identity: Identity; entries: Entry[] };
+type Payload = Target & { identity: Identity; entries: Entry[]; inputs?: { manifests: string[]; packages: string[] } };
+// 编译后附在独立安装入口末尾，不根据主命令的版本猜测随包读端能力。
+export const installerMarker = "\n// JR-DELIVERY-PROJECT-INPUTS-1\n";
 const marker = Buffer.from("Ci8qIEpSLURFTElWRVJZLUFSQ0hJVkUtMQo=", "base64").toString("utf8");
 const digest = (bytes: Buffer) => hash("sha256", bytes);
 export function deliveryPathKey(path: string): string {
@@ -53,7 +55,27 @@ function checkRequired(identity: Identity, entries: Map<string, Entry>) {
   }
 }
 
-export async function writeArchive(installer: string, tree: string, output: string, identity: Identity, portable = false): Promise<void> {
+function checkInputs(inputs: ProjectInputs, identity: Identity, entries: Map<string, Entry>) {
+  if (identity.kind !== "app" || !inputs.manifests.has("project/jr.yaml")) throw new Error("归档项目清单缺少应用根");
+  function check(path: string, pattern: RegExp) {
+    const entry = entries.get(deliveryPathKey(path));
+    if (!path.startsWith("project/") || !pattern.test(path) || entry?.type !== "file" || entry.path !== path) {
+      throw new Error("归档引用的清单文件无效：" + path);
+    }
+  }
+  for (const path of inputs.manifests) check(path, /\.(?:json|ya?ml)$/i);
+  for (const path of inputs.packages) check(path, /\/package\.json$/);
+}
+
+function readInputs(value: unknown, identity: Identity, entries: Map<string, Entry>): ProjectInputs | undefined {
+  if (value === undefined) return;
+  if (!object(value) || !isStringArray(value.manifests) || !isStringArray(value.packages)) throw new Error("归档项目清单路径无效");
+  const inputs = { manifests: new Set(value.manifests), packages: new Set(value.packages) };
+  checkInputs(inputs, identity, entries);
+  return inputs;
+}
+
+export async function writeArchive(installer: string, tree: string, output: string, identity: Identity, portable = false, inputs?: ProjectInputs): Promise<void> {
   if (!validIdentity(identity)) throw new Error("归档身份无效");
   const root = await realpath(tree);
   const entryFile = resolve(installer);
@@ -70,7 +92,7 @@ export async function writeArchive(installer: string, tree: string, output: stri
       else if (info.isFile()) {
         const bytes = await readFile(file);
         if (file === entryFile) installerText = bytes.toString("utf8");
-        portable &&= portableFile(path, bytes);
+        portable &&= portableFile(path, bytes, inputs);
         entries.set(key, { path, type: "file", mode, data: bytes.toString("base64"), sha256: digest(bytes) });
       } else if (info.isSymbolicLink()) {
         portable = false;
@@ -84,6 +106,10 @@ export async function writeArchive(installer: string, tree: string, output: stri
   await visit(root, "");
   checkRequired(identity, entries);
   const payload: Payload = { ...deliveryTarget(portable), identity, entries: [...entries.values()] };
+  if (inputs) {
+    checkInputs(inputs, identity, entries);
+    payload.inputs = { manifests: [...inputs.manifests], packages: [...inputs.packages] };
+  }
   const compressed = gzipSync(Buffer.from(JSON.stringify(payload)));
   const prefix = installerText ?? await readFile(installer, "utf8");
   if (prefix.includes(marker)) throw new Error("安装入口已包含归档");
@@ -130,6 +156,7 @@ export async function extractDelivery(file: string, stage: string) {
     entries.set(key, entry);
   }
   checkRequired(payload.identity, entries);
+  const inputs = readInputs(payload.inputs, payload.identity, entries);
   for (const entry of entries.values()) {
     const name = posix.dirname(entry.path);
     if (name === ".") continue;
@@ -149,7 +176,7 @@ export async function extractDelivery(file: string, stage: string) {
     const path = join(root, entry.path);
     const data = Buffer.from(entry.data, "base64");
     if (data.toString("base64") !== entry.data || digest(data) !== entry.sha256) throw new Error("归档文件摘要不符：" + entry.path);
-    if (target.format === 2 && !portableFile(entry.path, data)) throw new Error("通用归档包含受限文件：" + entry.path);
+    if (target.format === 2 && !portableFile(entry.path, data, inputs)) throw new Error("通用归档包含受限文件：" + entry.path);
     await writeFile(path, data, { mode: 0o600, flag: "wx" });
     await chmod(path, entry.mode);
   }
@@ -157,7 +184,7 @@ export async function extractDelivery(file: string, stage: string) {
   for (const entry of links) await symlink(entry.data, join(root, entry.path));
   for (const entry of links) await resolveDeliveryLink(root, entry.path);
   for (const entry of directories.reverse()) await chmod(join(root, entry.path), entry.mode);
-  return { identity: payload.identity, target };
+  return { identity: payload.identity, target, inputs };
 }
 
 // 仅展开制品的调用方仍取得原来的身份对象。

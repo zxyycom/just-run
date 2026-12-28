@@ -20,14 +20,16 @@ test("运行依赖的限制优先于作者声明，普通脚本和随版资料�
   for (const [path, data] of [
     ["jr/packages/native.node", "native"],
     ["project/tool.mjs", "\x00\x01"],
+    ["package.json", '{"cpu":["arm64"]}'],
+    ["jr/pnpm-lock.yaml", "packages: {tool: {os: [linux]}}"],
     ["project/node_modules/tool/package.json", JSON.stringify({ os: [process.platform] })],
     ["project/package.json", '{"os":["other"],"os":[]}'],
-    ["project/metadata/package.json", "not a manifest"],
     ["project/docs/helper.cjs", "MZ"],
     ["project/node_modules/tool/package.json", '{"libc":["musl"]}'],
     ["project/pnpm-lock.yaml", "packages:\n  example@1.0.0:\n    cpu: [x64]\n"],
+    ["project/pnpm-lock.yaml", "packages: {}\nsnapshots:\n  example@1.0.0:\n    requiresBuild: true\n"],
     ["project/.jr-releases/a/.dependencies/b/release.json", '{"platform":"linux-x64"}'],
-    ["project/sub/jr.yaml", "deliveryPortable: false"],
+    ["project/.jr-releases/a/jr.yaml", "deliveryPortable: false"],
   ]) assert.equal(portableFile(path, Buffer.from(data)), false, path);
 });
 
@@ -145,20 +147,28 @@ test("在线发行声明与平台选版同时决定安装要求", async () => {
   try {
     const entry = "// JR\n", feed = join(root, "jr.yaml");
     await writeFile(join(root, "just-run.min.mjs"), entry);
-    const artifact = { "just-run.min.mjs": { url: "./just-run.min.mjs", sha256: hash("sha256", entry) } };
+    const sample = "deliveryPortable: false\n";
+    await writeFile(join(root, "example.yaml"), sample);
+    const artifact = {
+      "just-run.min.mjs": { url: "./just-run.min.mjs", sha256: hash("sha256", entry) },
+      "examples/jr.yaml": { url: "./example.yaml", sha256: hash("sha256", sample) },
+    };
     const doc = { name: "just-run", version: "1.0.0", deliveryPortable: true, exports: { cli: { jr: "./just-run.min.mjs" } }, artifacts: { default: artifact } };
     await writeFile(feed, JSON.stringify({ ...doc, deliveryPortable: "true" }));
     await assert.rejects(main(["--source", feed, "--dir", join(root, "invalid")]), /deliveryPortable/);
     await writeFile(feed, JSON.stringify({ $merge: [doc] }));
     const portable = join(root, "portable");
     await main(["--source", feed, "--dir", portable]);
-    assert.equal(JSON.parse(await readFile(join(portable, "manifest.json"), "utf8")).platform, "any");
+    const before = await readFile(join(portable, "manifest.json"), "utf8");
+    assert.partialDeepStrictEqual(JSON.parse(before), { format: 2, platform: "any" });
+    assert.equal(await readFile(join(portable, "examples/jr.yaml"), "utf8"), sample);
     const pkg = "node_modules/@example/lib/package.json";
     const bytes = JSON.stringify({ engines: { node: "<22" } });
     await writeFile(join(root, "lib.json"), bytes);
     const lib = { url: "./lib.json", sha256: hash("sha256", bytes) };
     await writeFile(feed, JSON.stringify({ ...doc, artifacts: { default: { ...artifact, [pkg]: lib } } }));
     await assert.rejects(main(["--source", feed, "--dir", portable, "--upgrade"]), /engines\.node/);
+    assert.equal(await readFile(join(portable, "manifest.json"), "utf8"), before);
     await verifyInstallation(portable);
     await writeFile(join(root, "helper.node"), "native");
     const native = { url: "./helper.node", sha256: hash("sha256", "native") };

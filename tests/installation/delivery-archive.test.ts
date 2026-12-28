@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { chmod, mkdtemp, mkdir, readFile, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdtempDisposable, mkdir, readFile, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
@@ -10,6 +10,38 @@ import { main } from "../../plugins/delivery/install.ts";
 import { verifyInstallation } from "../../plugins/delivery/managed.ts";
 
 const marker = "\n/* JR-DELIVERY-ARCHIVE-1\n";
+
+// 独立生成载荷，不能让写端自动降为格式 1 掩盖读端漏检。
+test("通用归档可读旧载荷，新增引用只能指向项目内的清单，不能消除运行限制", async () => {
+  await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
+  const file = join(lab.path, "app.mjs");
+  const identity = { kind: "app", name: "demo", version: "1.0.0" };
+  const manifests = ["project/jr.yaml", "project/tool.yaml"];
+  async function extract(path: string, text: string, inputs?: object) {
+    const files = {
+      "start.mjs": "", "jr/just-run.min.mjs": "", "defaults/deployment.json": "{}",
+      "project/jr.yaml": "deliveryPortable: true\nplugins: {tool: ./tool.yaml}", "project/tool.yaml": "name: tool",
+      [path]: text,
+    };
+    const entries = [
+      ...["defaults", "jr", "project"].map(path => ({ type: "dir", path, mode: 0o755 })),
+      ...Object.entries(files).map(([path, body]) => ({
+        type: "file", path, mode: 0o644, data: Buffer.from(body).toString("base64"), sha256: hash("sha256", body),
+      })),
+    ];
+    const payload = { format: 2, platform: "any", node: "24.18.0", identity, entries, inputs };
+    const bytes = gzipSync(JSON.stringify(payload));
+    await writeFile(file, marker + hash("sha256", bytes) + "\n" + bytes.toString("base64") + "\n*/\n");
+    return extractArchive(file, await mkdtemp(join(lab.path, "stage-")));
+  }
+  assert.deepEqual(await extract("project/data.txt", "legacy"), identity);
+  const inputs = { manifests, packages: [] };
+  await assert.rejects(extract("project/tool.yaml", "deliveryPortable: false", inputs), /受限文件.*tool\.yaml/);
+  await assert.rejects(extract("project/package.json", '{"cpu":["x64"]}', inputs), /受限文件.*package\.json/);
+  await assert.rejects(extract("project/addon.node", "native", inputs), /受限文件.*addon\.node/);
+  await assert.rejects(extract("project/data.sql", "SELECT 1;", { manifests, packages: ["project/missing/package.json"] }), /清单文件无效.*missing/);
+});
+
 test("单文件保留内容和相对链接，拒绝损坏、错平台与无效条目", async () => {
   const root = await mkdtemp(join(tmpdir(), "jr-archive-test-"));
   try {

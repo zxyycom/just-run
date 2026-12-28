@@ -24,11 +24,14 @@ node ./just-run.min.mjs check
 node ./app.install.mjs --dir ./app
 ```
 
-若另有独立安装器 `./install.mjs`，也可用 `node ./install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。使用本地交付包无需联网、pnpm、源项目或全局 JR。
+若另有同版或兼容的独立安装器，也可用 `node ./install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。
+使用本地交付包无需联网、pnpm、源项目或全局 JR。
 
 应用的 JR 位于 `jr/`，业务清单、资源和 Node 依赖位于 `project/`。`defaults/` 是随包默认值，`settings/` 和数据目录归现场管理。从任意工作目录都可以按路径调用应用根的 [`start.mjs`](#启动接入和调整)。
 
-安装根的 `manifest.json` 记录产品身份、平台要求、最低 Node 版本和受管文件。核对 `files` 下的相对路径与 `hash`；可识别的组件另列 `component.name` 和 `component.version`。应用启动前会复查文件。归档保留包内权限，发行清单安装按目标机的文件创建权限写入。
+安装根的 `manifest.json` 记录产品身份、平台要求、最低 Node 版本和受管文件。
+核对 `files` 下的相对路径与 `hash`；可识别的组件另列 `component.name` 和 `component.version`。
+应用启动前会复查文件。归档保留包内权限，发行清单安装按目标机的文件创建权限写入。
 
 ## 目标平台与可移植性
 
@@ -39,14 +42,20 @@ node ./app.install.mjs --dir ./app
 | `1` | 具体组合，如 `linux-x64` | 仅记录的系统和架构 |
 | `2` | `any` | 系统和架构不限，仍须满足运行依赖要求 |
 
-首次安装、升级验收新版和启动应用时，JR 核对项目、随版库和实际安装的 Node 包在 `package.json` 中声明的 `engines.node`、`os` 和 `cpu`。要求不符会阻止操作。升级时按旧清单核对原目录的平台和文件完整性，按新版依赖判断能否切换；旧包不再兼容当前 Node.js 时仍可换成兼容版。
+首次安装、升级验收新版和启动应用时，JR 核对项目、随版库和实际安装的 Node 包在 `package.json` 中声明的 `engines.node`、`os` 和 `cpu`。这也包括本地模块导入链用到的嵌套包。要求不符会阻止操作。
+
+升级时按旧清单核对原目录的平台和文件完整性，按新版依赖判断能否切换。旧包不再兼容当前 Node.js 时仍可换成兼容版。
 
 ### 作者如何声明可移植性
 
 - **纯 JR**：打包时从完整构建的 `build.json` 读取 `deliveryPortable: true`；从发行清单安装时，所选版本须声明该字段为 `true` 且选中 `default` 制品。
-- **应用**：确认入口、生产依赖和文件布局均可移植后，在项目根 `jr.yaml` 声明 `deliveryPortable: true`。随包 JR 的完整构建也须声明可移植。项目内的插件可省略该字段；若插件清单展开后明确声明 `false`，整个应用仍限定平台。
+- **应用**：确认入口、生产依赖和文件布局均可移植后，在项目根 `jr.yaml` 声明 `deliveryPortable: true`。随包 JR 的完整构建也须声明可移植。
+  项目内的插件可省略该字段；若插件清单展开后明确声明 `false`，整个应用仍限定平台。
 
-声明齐全且交付内容通过检查才生成格式 2。原生模块、符号链接、按平台选版的发行快照、无法识别的文件或随包锁中的平台限制都会保留平台约束。即使受限的可选包并未安装，锁也会影响可移植性；运行时只核对实际交付的包。
+声明齐全且交付内容通过检查才生成格式 2。普通 UTF-8 文本按内容检查，`schema.sql`、`schema.txt` 和无后缀文本适用相同条件。
+仅供复制的 `fixtures/jr.yaml` 按资源验摘要；如果插件引用它，还须通过清单检查。改名或同时列入 `resources` 不改变这一要求。
+
+原生模块、符号链接、按平台选版的发行快照、无法确认的二进制内容或随包生产锁中的平台限制都会保留平台约束。即使受限的可选包并未安装，锁也会影响可移植性；运行时只核对实际交付的包。
 
 用同一份制品在每个目标环境试装并运行，实测动态加载、系统库和外部命令等运行条件。按功能另备的工具只影响相应功能。
 
@@ -56,6 +65,8 @@ node ./app.install.mjs --dir ./app
 
 只交付 JR 时，运行 `global-jr bundle ./just-run.install.mjs --jr ./dist`。输出须为新文件，`--jr` 指向含 `build.json`、主入口和全部资源的[完整构建目录](../../../docs/development/build.md#独立构建-just-run)。
 安装目录和解压后的发行源均不含该构建记录。
+
+若提示 `install.mjs` 不兼容，请重新完整构建 `--jr` 目录。新打包器要求随包安装器能识别实际参与运行的清单；新安装器仍能读取既有格式 1、2 的交付包。
 
 打包应用时，项目根的 `jr.yaml` 须有名称和精确版本。用 `resources` 路径数组列出随项目交付的资源，逐项检查，勿将凭据、现场配置、缓存或任务状态列入资源。分析 JS 模块需要 Bun。
 
@@ -93,11 +104,13 @@ site: [port, data]
 global-jr bundle ./app.install.mjs --jr ./dist --in ./my-project --config service.yaml
 ```
 
-`--in` 选择要打包的应用目录，`--config` 相对该目录。没有服务时省略 `--config`。[安装应用](#选择安装来源)后用 `node ./app/start.mjs jr <命令>` 调用随包 JR，例如 `node ./app/start.mjs jr show --in .`。
+`--in` 选择要打包的应用目录，`--config` 相对该目录。没有服务时省略 `--config`。
+[安装应用](#选择安装来源)后用 `node ./app/start.mjs jr <命令>` 调用随包 JR，例如 `node ./app/start.mjs jr show --in .`。
 
 ### 准备生产依赖
 
-使用 pnpm 11.9.0。打包按消费项目自己的 `pnpm-lock.yaml`、pnpm 本地存储和锁定的本地包离线恢复生产依赖。本地插件包放在项目根内，例如执行 `global-jr add ./tool.tgz --in .`，保留原包、锁和[随版包来源](../../install/docs/dependencies.md#pnpm-与工作区)。
+使用 pnpm 11.9.0。打包按消费项目自己的 `pnpm-lock.yaml`、pnpm 本地存储和锁定的本地包离线恢复生产依赖。
+本地插件包放在项目根内，例如执行 `global-jr add ./tool.tgz --in .`，保留原包、锁和[随版包来源](../../install/docs/dependencies.md#pnpm-与工作区)。
 
 不用某项可选功能时，在**消费项目根目录**的 `pnpm-workspace.yaml` 按精确包名点名省略依赖：
 
@@ -106,7 +119,8 @@ ignoredOptionalDependencies:
   - "@example/optional-feature"
 ```
 
-修改名单后，在消费项目执行 `pnpm install --no-frozen-lockfile`，更新锁并准备其余依赖。打包核对配置与锁中的名单一致。要省去 JR 包引用的实现，声明该引用的项目须同时[标记可选绑定](../../../docs/composition/manifest.md#公开入口与依赖)，并在 `optionalDependencies` 中列出该包；最终由消费项目的锁决定是否省略。
+修改名单后，在消费项目执行 `pnpm install --no-frozen-lockfile`，更新锁并准备其余依赖。打包核对配置与锁中的名单一致。
+要省去 JR 包引用的实现，声明该引用的项目须同时[标记可选绑定](../../../docs/composition/manifest.md#公开入口与依赖)，并在 `optionalDependencies` 中列出该包；最终由消费项目的锁决定是否省略。
 
 在[离线打包动作](../../distribution/README.md#用已有制品制作离线包)中，用 `bindings` 按根项目的直接别名选入开发绑定（`include`）；普通包引用用 `include` 或 `omit` 核对交付结果。
 
@@ -128,7 +142,8 @@ node ./app/start.mjs settings
 node ./app/start.mjs
 ```
 
-`values` 列出有效值，`sources` 中的 `default` 来自随包默认，`site` 来自现场覆盖。端口为 1–65535，数据目录是安装根下独立的目录名，默认 `data`。服务进程的 `JR_APP_DATA` 指向该目录。首次启动创建本机管理身份，请限制安装目录权限。
+`values` 列出有效值，`sources` 中的 `default` 来自随包默认，`site` 来自现场覆盖。端口为 1–65535，数据目录是安装根下独立的目录名，默认 `data`。
+服务进程的 `JR_APP_DATA` 指向该目录。首次启动创建本机管理身份，请限制安装目录权限。
 
 在另一终端按[预览与接入](../../service/docs/operations/attachments.md#选择实现与换版)核对动作、版本及修订，确认后再授权。将其中的 `global-jr` 换成 `node ./app/start.mjs jr`，并为服务和批次命令指定本机配置的绝对路径。以默认数据目录为例：
 
@@ -153,4 +168,5 @@ node ./next.install.mjs --dir ./app --upgrade
 - 已存状态时保持 `state` 文件名不变。数据迁移按[恢复约定](../../service/docs/operations/recovery.md#升级和回退)另行处理，重启和接入换版由管理员确认。
 - 身份不符、文件冲突、校验失败或新版不接受旧覆盖时，保留清单，按诊断处理。
 
-若切换期间意外中断，保留相邻的 `<安装根>.jr-upgrade/`。确认进程均已停止并备份现状后，核对原路径及其中的 `previous/`；仅在原路径缺失且已确认旧版完整时将 `previous/` 恢复到原路径。不要用残留的暂存目录覆盖现有安装。
+若切换期间意外中断，保留相邻的 `<安装根>.jr-upgrade/`。确认进程均已停止并备份现状后，核对原路径及其中的 `previous/`；
+仅在原路径缺失且已确认旧版完整时将 `previous/` 恢复到原路径。不要用残留的暂存目录覆盖现有安装。

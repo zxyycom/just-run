@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { extractArchive } from "../../plugins/delivery/archive.ts";
+import { extractArchive, installerMarker } from "../../plugins/delivery/archive.ts";
 import { bundle as packBundle } from "../../plugins/delivery/bundle.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { runPnpm, withPnpm } from "../../plugins/pnpm/pnpm.ts";
@@ -95,11 +95,16 @@ await test("归档内的直接 tgz、随版覆盖及命令链接可搬移", { sk
   assert.equal(parse(originalLock).importers["."].dependencies[plugin].version, "file:tool.tgz");
   await rename(at(dir + "/node_modules"), at("author-modules"));
 
-  const names = ["just-run.min.mjs", "install.mjs", "app-start.mjs"];
   const source = "export default 1;\n";
+  const installer = source + installerMarker;
   const entry = { sha256: hash("sha256", source) };
-  for (const name of names) await put("delivery-jr/" + name, source);
-  await put("delivery-jr/build.json", { files: { [names[0]]: entry }, resources: { [names[1]]: entry, [names[2]]: entry } });
+  await put("delivery-jr/just-run.min.mjs", source);
+  await put("delivery-jr/install.mjs", installer);
+  await put("delivery-jr/app-start.mjs", source);
+  await put("delivery-jr/build.json", {
+    files: { "just-run.min.mjs": entry },
+    resources: { "install.mjs": { sha256: hash("sha256", installer) }, "app-start.mjs": entry },
+  });
   const options = { directory: at(dir), jr: at("delivery-jr") };
   const archive = at("app.install.mjs");
   await packBundle(archive, options);

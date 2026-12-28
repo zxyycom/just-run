@@ -2,6 +2,7 @@ import { mkdtempDisposable, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { stringify } from "yaml";
+import { installerMarker } from "../plugins/delivery/archive.ts";
 import delivery from "../plugins/delivery/package.json" with { type: "json" };
 import { compile } from "@just-run/build/compile";
 import { withVersion } from "@just-run/build/version";
@@ -103,5 +104,6 @@ export async function prepare({ version }: { version: string }) {
     ...await bundledActions("plugins/events", version),
     ...await bundledActions("plugins/time", version),
   };
+  resources["install.mjs"].content += installerMarker;
   return { ...resources, ...await guides(Object.keys(resources)) };
 }

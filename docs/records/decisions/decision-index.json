@@ -84,7 +84,7 @@
       "261225-bound-action-nesting": "sha256:67683a8780d86820d483c44a15d8c67eb3cf316c48187ddf8e46789c7e33dd3a",
       "261225-build-ordinary-node-libraries": "sha256:76f8f1ad21ef6a1e364c4d7b28dc6c6c2162cefd8348a7544d336f9bf14cb533",
       "261225-colocate-jr-and-node-entries": "sha256:2699a1f27356c65ef120b2173b92cc2c08e68b017b24473c3a464a982087d7ba",
-      "261225-derive-installation-targets-from-artifacts": "sha256:c5e54803ad995db507e3afaf65bb19515a9d66b76c79009e5dd3da6de81b4b4b",
+      "261225-derive-installation-targets-from-artifacts": "sha256:e7a30ea0458bb8ff9c0bd0a0415cedf06f936130a4f13ff4563bb6db00b6b0b1",
       "261225-locate-plugin-inputs-by-convention": "sha256:e7801e1036f8f9ac6f363e66c14b4d88289784452e57f7e0cb559df4201e3369",
       "261225-own-jr-implementation-by-capability": "sha256:7aed33bd95c68e99cdf90e8e627f146c89b77ebc55d451c6f218de3f947f5295",
       "261225-produce-settings-with-global-jr-requests": "sha256:3ba18ac5c0d0413d7bab388a2eace55b9e3dc47d765c61a5883f499e3f3ea3cb",

@@ -6,6 +6,8 @@ import { parseRequest } from "@just-run/dsl/document";
 const platform = process.platform + "-" + process.arch;
 const node = "24.18.0";
 export type Target = { format: 1 | 2; platform: string; node: string };
+// 收集器已展开的项目清单、已分析的本地模块所依赖的包边界。均相对安装根。
+export type ProjectInputs = { manifests: Set<string>; packages: Set<string> };
 
 export function deliveryTarget(portable = false): Target {
   return { format: portable ? 2 : 1, platform: portable ? "any" : platform, node };
@@ -53,25 +55,36 @@ export function checkPackageTarget(pkg: unknown, path: string) {
   }
 }
 
-// 归档和在线安装直接检查已读取的交付内容。声明只能补充动态行为，不能覆盖已知限制。
-export function portableFile(path: string, bytes: Buffer): boolean {
-  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
-  if (!/\.(?:[cm]?[jt]s|json|ya?ml|md|txt|toml|py|rs|lock|typed)$/.test(name)) return false;
+// 固定运行布局不依赖打包方传来的路径集，额外的包边界只能增加检查。
+export function runtimePackage(path: string, inputs?: ProjectInputs): boolean {
+  if (inputs?.packages.has(path)) return true;
+  return /^(?:(?:jr|project)\/)?package\.json$/.test(path) || /^(?:jr\/)?packages\/[^/]+\/package\.json$/.test(path)
+    || /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/@.][^/]*\/package\.json$/.test(path);
+}
+
+const snapshot = /^project\/\.jr-releases\/[^/]+\/(?:\.dependencies\/[^/]+\/)*([^/]+)$/;
+
+export function projectManifest(path: string, inputs?: ProjectInputs): boolean {
+  return path === "project/jr.yaml" || inputs?.manifests.has(path) === true || snapshot.exec(path)?.[1] === "jr.yaml";
+}
+
+// 归档和发行源共用已读字节。Node 将 .node 作为原生模块加载；普通文本的扩展名不表明平台。
+export function portableFile(path: string, bytes: Buffer, inputs?: ProjectInputs): boolean {
+  if (/\.node$/i.test(path)) return false;
   const magic = bytes.subarray(0, 4).toString("hex");
   if (magic.startsWith("4d5a") || magic === "7f454c46" || bytes.includes(0) || !isUtf8(bytes)) return false;
-  const release = name === "release.json" && ("/" + path).includes("/.jr-releases/");
-  if (!release && !["package.json", "pnpm-lock.yaml", "jr.yaml"].includes(name)) return true;
+  const pkg = runtimePackage(path, inputs);
+  const manifest = projectManifest(path, inputs);
+  const release = snapshot.exec(path)?.[1] === "release.json";
+  const lock = /^(?:(?:jr|project)\/)?pnpm-lock\.yaml$/.test(path);
+  if (!pkg && !release && !manifest && !lock) return true;
   try {
-    const text = bytes.toString("utf8");
-    if (name === "package.json") return unrestricted(parseRequest(text, "json"));
-    if (release) {
-      const record = parseRequest(text, "json");
-      return object(record) && record.platform === "default";
-    }
-    const doc = parseRequest(text, "yaml");
+    const doc = parseRequest(bytes.toString("utf8"), /\.json$/i.test(path) ? "json" : "yaml");
     if (!object(doc)) return false;
-    if (name === "jr.yaml") return doc.deliveryPortable === undefined || doc.deliveryPortable === true;
-    return object(doc.packages) && Object.values(doc.packages).every(unrestricted)
+    if (pkg && !unrestricted(doc)) return false;
+    if (manifest && doc.deliveryPortable !== undefined && doc.deliveryPortable !== true) return false;
+    if (release && doc.platform !== "default") return false;
+    return !lock || object(doc.packages) && Object.values(doc.packages).every(unrestricted)
       && (doc.snapshots === undefined || object(doc.snapshots) && Object.values(doc.snapshots).every(unrestricted));
   } catch { return false; }
 }

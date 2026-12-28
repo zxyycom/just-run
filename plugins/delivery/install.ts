@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { download, releaseMetadata, selectedManifest } from "@just-run/sources/release";
 import { address } from "@just-run/paths/location";
 import { deliveryPath, extractDelivery, type Identity } from "./archive.ts";
-import { checkDeliveryNode, deliveryTarget, portableFile } from "./targets.ts";
+import { checkDeliveryNode, deliveryTarget, portableFile, type ProjectInputs, type Target } from "./targets.ts";
 import { discardDeliveryDirectory, installTree } from "./managed.ts";
 
 const help = `用法：node install.mjs --source <JR发行清单> --dir <目录> [--upgrade]
@@ -79,7 +79,7 @@ export async function main(args: string[], self = fileURLToPath(import.meta.url)
   try {
     const stage = join(temporary, "stage");
     await mkdir(stage);
-    let result;
+    let result: { identity: Identity; target: Target; inputs?: ProjectInputs };
     if (options.source) {
       result = await online(options.source, stage);
     } else {
@@ -92,9 +92,10 @@ export async function main(args: string[], self = fileURLToPath(import.meta.url)
       }
       result = await extractDelivery(source, stage);
     }
-    const { identity, target } = result;
+    const { identity, target, inputs } = result;
     if (identity.kind === "jr" && (options.port !== undefined || options.data !== undefined)) throw new Error("--port 和 --data 仅适用于应用包");
-    await installTree(stage, options.directory, identity, options.upgrade, { port: options.port, data: options.data }, target);
+    await installTree(stage, options.directory, identity, options.upgrade,
+      { port: options.port, data: options.data }, target, inputs);
     switched = true;
   } catch (error) {
     failure = error;

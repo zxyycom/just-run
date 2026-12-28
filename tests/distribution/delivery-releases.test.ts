@@ -5,6 +5,7 @@ import { hash } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { installerMarker } from "../../plugins/delivery/archive.ts";
 import { collectBundle } from "../../plugins/delivery/bundle.ts";
 import { stageReleases } from "../../plugins/delivery/releases.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
@@ -13,7 +14,8 @@ import { readAll } from "../../plugins/declarations/manifest.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-const query = 'import {readFileSync} from "node:fs"; export const lookup = () => readFileSync(new URL("word", import.meta.url), "utf8");';
+const sql = "SELECT 1;";
+const query = 'import {readFileSync} from "node:fs"; export const lookup = () => readFileSync(new URL("schema.sql", import.meta.url), "utf8");';
 const settings = { id: "dictionary", fields: { language: { schema: { type: "string" }, default: "zh" } } };
 const service = { actions: ["query"] };
 const schema = { type: "string" };
@@ -37,7 +39,7 @@ async function fixture(t: TestContext, extra: Record<string, string> = {}) {
     name: "dictionary", version: "1.2.3", description: "查词", defaultAction: "query", defaultService: "reading",
     settings, plugins: { engine: { module: "../child/jr.yaml", config: extension } },
     exports: { actions: { query: { module: "./lookup.mjs#lookup", schema: "./query.json" } }, services: { reading: service } },
-  }, { "lookup.mjs": query, word: "苹果", "query.json": JSON.stringify(schema), ...extra });
+  }, { "lookup.mjs": query, "schema.sql": sql, "query.json": JSON.stringify(schema), ...extra });
   const app = await put("app/jr.yaml", {
     name: "reader", version: "1.0.0", description: "读者", plugins: { dict: origin, local: "./local/jr.yaml" },
   });
@@ -47,14 +49,23 @@ async function fixture(t: TestContext, extra: Record<string, string> = {}) {
   return { app, origin, file, put, home };
 }
 
-test("移动发行依赖快照后仍用原锁定的动作和资源，不需要发行源或作者缓存", async t => {
-  const { app, file, put, home } = await fixture(t);
+async function bundleFixture(t: TestContext) {
+  const project = await fixture(t);
   const source = "export default () => 'ok';\n";
+  const installer = source + installerMarker;
   const entry = { sha256: hash("sha256", source) };
-  await put("jr/build.json", {
-    files: { "just-run.min.mjs": entry }, resources: { "install.mjs": entry, "app-start.mjs": entry },
+  await project.put("jr/just-run.min.mjs", source);
+  await project.put("jr/install.mjs", installer);
+  await project.put("jr/app-start.mjs", source);
+  await project.put("jr/build.json", {
+    files: { "just-run.min.mjs": entry },
+    resources: { "install.mjs": { sha256: hash("sha256", installer) }, "app-start.mjs": entry },
   });
-  for (const name of ["just-run.min.mjs", "install.mjs", "app-start.mjs"]) await put("jr/" + name, source);
+  return project;
+}
+
+test("移动发行依赖快照后仍用原锁定的动作读取 SQL，不需要发行源或作者缓存", async t => {
+  const { app, file, put, home } = await bundleFixture(t);
   const lock = await readFile(file("app/jr.lock"));
   const author = await readFile(app);
   await rename(file("feed"), file("hidden"));
@@ -80,11 +91,13 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
   assert.deepEqual(provider.doc.exports.services, { reading: service });
   assert.deepEqual(provider.doc.settings, settings);
   assert(isStringArray(provider.doc.resources));
-  assert.deepEqual(provider.doc.resources.toSorted(), ["query.json", "word"]);
+  assert.deepEqual(provider.doc.resources.toSorted(), ["query.json", "schema.sql"]);
+  assert.deepEqual(await readFile(join(dirname(provider.file), "lookup.mjs")), Buffer.from(query));
+  assert.deepEqual(await readFile(join(dirname(provider.file), "schema.sql")), Buffer.from(sql));
   const metadata: unknown = JSON.parse(await readFile(join(dirname(provider.file), "release.json"), "utf8"));
   assert.deepEqual(metadata, {
     name: "dictionary", version: "1.2.3", platform: "default",
-    files: { "lookup.mjs": hash("sha256", query), "query.json": hash("sha256", JSON.stringify(schema)), word: hash("sha256", "苹果") },
+    files: { "lookup.mjs": hash("sha256", query), "query.json": hash("sha256", JSON.stringify(schema)), "schema.sql": hash("sha256", sql) },
   });
   assert.match(String(provider.refs.engine), /^\.\/\.dependencies\/.+\/jr\.yaml$/);
   assert.deepEqual(provider.plugins.engine, { module: provider.refs.engine, config: extension });
@@ -109,19 +122,15 @@ test("移动发行依赖快照后仍用原锁定的动作和资源，不需要�
   ], {
     cwd: file("outside"), env: { ...process.env, JR_INVOKED_AS: "global-jr", PATH: "" }, encoding: "utf8", stdio: "pipe",
   });
-  assert.deepEqual(JSON.parse(result), [{ id: "default", result: "苹果" }]);
+  assert.deepEqual(JSON.parse(result), [{ id: "default", result: sql }]);
 });
 
 test("开发发行绑定按选择快照，不改写源锁", async t => {
-  const { app, file, put } = await fixture(t);
+  const { app, file } = await bundleFixture(t);
   const root = JSON.parse(await readFile(app, "utf8"));
   root.plugins.dict = { module: root.plugins.dict, dev: true };
   await writeFile(app, JSON.stringify(root));
   const lock = await readFile(file("app/jr.lock"), "utf8");
-  const source = "export default () => 0;\n";
-  const entry = { sha256: hash("sha256", source) };
-  await put("jr/build.json", { files: { "just-run.min.mjs": entry }, resources: { "install.mjs": entry, "app-start.mjs": entry } });
-  for (const name of ["just-run.min.mjs", "install.mjs", "app-start.mjs"]) await put("jr/" + name, source);
   await mkdir(file("excluded"));
   await collectBundle(file("excluded"), { directory: file("app"), jr: file("jr") });
   assert.equal((await readAll(file("excluded/project/jr.yaml"))).plugins.dict, undefined);

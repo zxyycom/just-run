@@ -6,9 +6,9 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { parse, stringify } from "yaml";
 import { bundle, collectBundle } from "../../plugins/delivery/bundle.ts";
-import { extractArchive, extractDelivery } from "../../plugins/delivery/archive.ts";
+import { extractArchive, extractDelivery, installerMarker } from "../../plugins/delivery/archive.ts";
 import { main } from "../../plugins/delivery/install.ts";
-import { installTree } from "../../plugins/delivery/managed.ts";
+import { installTree, verifyInstallation } from "../../plugins/delivery/managed.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
 import { prepareNode } from "../../plugins/delivery/pnpm.ts";
 import { marker } from "../../plugins/declarations/artifact.ts";
@@ -17,18 +17,19 @@ import { readAll } from "../../plugins/declarations/manifest.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 const source = "export default () => 'ok';\n";
+const digest = (data: string) => ({ sha256: hash("sha256", data) });
 
-async function fixture(entry = source) {
+async function fixture({ entry = source, installer = source + installerMarker, portable = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "jr-bundle-test-"));
   const jr = join(root, "jr"), project = join(root, "project"), stage = join(root, "stage");
   await Promise.all([jr, project, stage].map(p => mkdir(p)));
-  const resource = { sha256: hash("sha256", source) };
   await writeFile(join(jr, "just-run.min.mjs"), entry);
   await writeFile(join(jr, "build.json"), JSON.stringify({
-    files: { "just-run.min.mjs": { sha256: hash("sha256", entry) } },
-    resources: { "install.mjs": resource, "app-start.mjs": resource },
+    ...(portable ? { deliveryPortable: true } : {}),
+    files: { "just-run.min.mjs": digest(entry) },
+    resources: { "install.mjs": digest(installer), "app-start.mjs": digest(source) },
   }));
-  await writeFile(join(jr, "install.mjs"), source);
+  await writeFile(join(jr, "install.mjs"), installer);
   await writeFile(join(jr, "app-start.mjs"), source);
   await writeFile(join(project, "jr.yaml"), 'name: sample\nversion: 1.2.3\nresources: [./words.json]\nexports:\n  actions:\n    hello: ./hello.mjs\n');
   await writeFile(join(project, "hello.mjs"), source);
@@ -52,6 +53,16 @@ test("应用身份不能借用源码目录名", async () => {
   try {
     await writeFile(join(f.directory, "jr.yaml"), "version: 1.0.0\n");
     await assert.rejects(collectBundle(f.stage, f), /jr\.yaml.*name/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("随包安装器摘要正确但缺少能力标记时，拒绝打包且不留输出", async () => {
+  const f = await fixture({ installer: source });
+  try {
+    const out = join(f.root, "app.install.mjs");
+    await writeFile(join(f.directory, "jr.yaml"), "name: sample\nversion: 1.2.3\n");
+    await assert.rejects(bundle(out, f), /install\.mjs.*重新构建/);
+    await assert.rejects(stat(out), { code: "ENOENT" });
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
@@ -450,7 +461,7 @@ function jrEntry(identity: object) {
 
 test("旧目录输入与旧入口描述仍能交付；应用的受管组件保留 JR 名称和版本", async () => {
   const entry = jrEntry({ project: "just-run", version: "0.2.0" });
-  const f = await fixture(entry);
+  const f = await fixture({ entry });
   try {
     // @ts-expect-error 新代码只接受 directory；来自 JS 的双键输入也必须拒绝。
     await assert.rejects(collectBundle(f.stage, { jr: f.jr, project: f.directory, directory: f.directory }), /directory.*project/);
@@ -470,7 +481,7 @@ test("旧目录输入与旧入口描述仍能交付；应用的受管组件保�
 test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描述", async () => {
   const identity = { provider: "just-run", version: "0.2.0" };
   const entry = jrEntry(identity);
-  const f = await fixture(entry);
+  const f = await fixture({ entry });
   try {
     if (process.platform !== "win32") await chmod(join(f.jr, "just-run.min.mjs"), 0o664);
     const out = join(f.root, "jr.install.mjs");
@@ -489,6 +500,9 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
     await assert.rejects(readFile(join(restored, "build.json")), { code: "ENOENT" });
     const reportFile = join(f.jr, "build.json");
     const report = JSON.parse(await readFile(reportFile, "utf8"));
+    const sql = "SELECT 1;";
+    await writeFile(join(f.jr, "schema.sql"), sql);
+    report.resources["schema.sql"] = digest(sql);
     await writeFile(reportFile, JSON.stringify({ ...report, deliveryPortable: true }));
     const portable = join(f.root, "portable-jr.mjs"), offline = join(f.root, "offline"), online = join(f.root, "online");
     await bundle(portable, { jr: f.jr });
@@ -502,47 +516,121 @@ test("未指定项目时生成纯 JR 单包，身份取自校验后的入口描�
     }));
     await main(["--source", feed, "--dir", online]);
     const installed = JSON.parse(await readFile(join(offline, "manifest.json"), "utf8"));
-    assert.equal(installed.platform, "any");
+    assert.partialDeepStrictEqual(installed, { format: 2, platform: "any" });
     assert.deepEqual(JSON.parse(await readFile(join(online, "manifest.json"), "utf8")), installed);
+    assert.equal(await readFile(join(online, "schema.sql"), "utf8"), sql);
     await assert.rejects(bundle(join(f.root, "invalid.mjs"), { jr: f.jr, config: "service.yaml" }), /--config 需要 --in/);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
-test("应用可移植声明贯穿打包，但原生制品优先", async () => {
+async function packApp(f: Awaited<ReturnType<typeof fixture>>, label: string, project: object) {
+  const out = join(f.root, label + ".mjs");
+  await writeFile(join(f.directory, "jr.yaml"), stringify(project));
+  await bundle(out, f);
+  return out;
+}
+
+test("应用可移植声明贯穿打包，普通文本不受文件名限制，但原生制品优先", async () => {
   const f = await fixture();
   try {
-    const manifest = join(f.directory, "jr.yaml");
-    const project = await readFile(manifest, "utf8");
-    const declared = project + "deliveryPortable: true\n";
-    await writeFile(manifest, declared);
-    async function platform(label: string) {
-      const out = join(f.root, label + ".mjs"), stage = join(f.root, label);
-      await bundle(out, f);
+    const resources = ["schema.sql", "schema.txt", "schema", "schema.jr-future"];
+    const sql = Buffer.from("SELECT 1;");
+    for (const name of resources) await writeFile(join(f.directory, name), sql);
+    const project = { name: "sample", version: "1.2.3", resources };
+    const declared = { ...project, deliveryPortable: true };
+    async function platform(label: string, doc: object) {
+      const out = await packApp(f, label, doc), stage = join(f.root, label);
       await mkdir(stage);
       return (await extractDelivery(out, stage)).target.platform;
     }
     const local = process.platform + "-" + process.arch;
     const report = join(f.jr, "build.json");
     const build = JSON.parse(await readFile(report, "utf8"));
-    assert.equal(await platform("undeclared-jr"), local);
+    assert.equal(await platform("undeclared-jr", declared), local);
     await writeFile(report, JSON.stringify({ ...build, deliveryPortable: true }));
-    await writeFile(manifest, project);
-    assert.equal(await platform("undeclared-app"), local);
-    await writeFile(manifest, declared);
-    assert.equal(await platform("portable"), "any");
-    await writeFile(manifest, declared + "plugins: {tool: ./tool.yaml}\n");
+    assert.equal(await platform("undeclared-app", project), local);
+    const archive = await packApp(f, "portable", declared);
+    await main(["--from", archive, "--dir", f.stage]);
+    const installed = JSON.parse(await readFile(join(f.stage, "manifest.json"), "utf8"));
+    assert.partialDeepStrictEqual(installed, { format: 2, platform: "any" });
+    for (const name of resources) assert.deepEqual(await readFile(join(f.stage, "project", name)), sql, name);
+
     await writeFile(join(f.directory, "tool.yaml"), "$merge: [{deliveryPortable: false}]\n");
-    assert.equal(await platform("restricted-plugin"), local);
+    assert.equal(await platform("restricted-plugin", { ...declared, plugins: { tool: "./tool.yaml" } }), local);
     await writeFile(join(f.directory, "native.node"), "native");
-    await writeFile(manifest, declared.replace("./words.json", "./words.json, ./native.node"));
-    assert.equal(await platform("restricted"), local);
-    await writeFile(manifest, declared);
+    assert.equal(await platform("restricted", { ...declared, resources: [...resources, "native.node"] }), local);
     const native = "clients/worker.mjs";
     await mkdir(join(f.jr, "clients"));
     const bytes = Buffer.from("\x7fELF");
     await writeFile(join(f.jr, native), bytes);
     build.resources[native] = { sha256: hash("sha256", bytes) };
     await writeFile(report, JSON.stringify({ ...build, deliveryPortable: true }));
-    assert.equal(await platform("restricted-jr"), local);
+    assert.equal(await platform("restricted-jr", declared), local);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("同名坏样本只验摘要；改名子清单兼作资源时仍记录组件并限制平台", async () => {
+  const f = await fixture({ portable: true });
+  try {
+    const project = { name: "sample", version: "1.2.3", deliveryPortable: true, resources: ["fixtures"] };
+    const dir = join(f.directory, "fixtures"), component = { name: "dictionary", version: "2.0.0" };
+    await mkdir(dir);
+    await writeFile(join(dir, "jr.yaml"), "error: [");
+    await writeFile(join(dir, "package.json"), "not a manifest");
+    await writeFile(join(dir, "tool.yaml"), stringify({ ...component, deliveryPortable: false }));
+    const samples = await packApp(f, "samples", project);
+    await main(["--from", samples, "--dir", f.stage]);
+    const manifest = join(f.stage, "manifest.json");
+    const first = JSON.parse(await readFile(manifest, "utf8"));
+    assert.partialDeepStrictEqual(first, { format: 2, platform: "any" });
+    assert.equal(first.files["project/fixtures/jr.yaml"].hash, hash("sha256", "error: ["));
+    assert.equal(first.files["project/fixtures/package.json"].hash, hash("sha256", "not a manifest"));
+    assert.equal(first.files["project/fixtures/tool.yaml"].component, undefined);
+
+    const active = await packApp(f, "active", { ...project, plugins: { tool: "./fixtures/tool.yaml" } });
+    await main(["--from", active, "--dir", f.stage, "--upgrade"]);
+    const next = JSON.parse(await readFile(manifest, "utf8"));
+    assert.partialDeepStrictEqual(next, { format: 1, platform: process.platform + "-" + process.arch });
+    assert.deepEqual(next.files["project/fixtures/tool.yaml"].component, component);
+    await assert.rejects(packApp(f, "invalid", { ...project, plugins: { tool: "./fixtures/jr.yaml" } }), /解析.*fixtures[/\\]jr\.yaml/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("资源兼作运行入口时检查静态导入的包边界，冲突升级不改变旧版", async () => {
+  const f = await fixture({ portable: true });
+  try {
+    const project = { name: "sample", version: "1.2.3", deliveryPortable: true, resources: ["tools"] };
+    const dir = join(f.directory, "tools"), pkg = "project/tools/lib/package.json";
+    const component = { name: "helper", version: "1.0.0" };
+    await mkdir(join(dir, "lib"), { recursive: true });
+    await writeFile(join(dir, "entry.mjs"), 'export { default } from "./lib/action.mjs";\n');
+    await writeFile(join(dir, "lib/action.mjs"), source);
+    await writeFile(join(dir, "lib/package.json"), JSON.stringify({ ...component, os: [process.platform] }));
+    const samples = await packApp(f, "samples", project);
+    await main(["--from", samples, "--dir", f.stage]);
+    const file = join(f.stage, "manifest.json");
+    const first = JSON.parse(await readFile(file, "utf8"));
+    assert.partialDeepStrictEqual(first, { format: 2, platform: "any" });
+    assert.equal(first.files[pkg].component, undefined);
+
+    const active = { ...project, exports: { actions: { run: "./tools/entry.mjs" } } };
+    const archive = await packApp(f, "active", active);
+    await main(["--from", archive, "--dir", f.stage, "--upgrade"]);
+    const before = await readFile(file, "utf8"), installed = JSON.parse(before);
+    assert.partialDeepStrictEqual(installed, { format: 1, platform: process.platform + "-" + process.arch });
+    assert.deepEqual(installed.files[pkg].component, component);
+    const conflict = JSON.stringify({ ...component, os: ["!" + process.platform] });
+    await writeFile(join(dir, "lib/package.json"), conflict);
+    const next = await packApp(f, "next", { ...active, version: "1.2.4" });
+    const error = /tools\/lib\/package\.json.*os 与当前平台/;
+    await assert.rejects(main(["--from", next, "--dir", f.stage, "--upgrade"]), error);
+    assert.equal(await readFile(file, "utf8"), before);
+    assert.deepEqual(await verifyInstallation(f.stage), installed.identity);
+
+    // 文件和摘要一致时，启动仍须复核嵌套运行包的要求。
+    await writeFile(join(f.stage, pkg), conflict);
+    installed.files[pkg].hash = hash("sha256", conflict);
+    await writeFile(file, JSON.stringify(installed));
+    await assert.rejects(verifyInstallation(f.stage), error);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });

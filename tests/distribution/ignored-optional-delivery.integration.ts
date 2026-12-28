@@ -7,7 +7,7 @@ import { lstat, mkdir, mkdtempDisposable, readFile, realpath, rename, writeFile 
 import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse, parseDocument, stringify } from "yaml";
-import { extractArchive } from "../../plugins/delivery/archive.ts";
+import { extractArchive, installerMarker } from "../../plugins/delivery/archive.ts";
 import { bundle } from "../../plugins/delivery/bundle.ts";
 import { pnpm } from "../../plugins/pnpm/pnpm.ts";
 
@@ -73,8 +73,8 @@ await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile"]);
 const lockFile = join(app, "pnpm-lock.yaml");
 const lock = await readFile(lockFile, "utf8");
 
-const entry = "export {};\n";
 const files = Object.fromEntries(await Promise.all(["just-run.min.mjs", "install.mjs", "app-start.mjs"].map(async name => {
+  const entry = "export {};\n" + (name === "install.mjs" ? installerMarker : "");
   await writeFile(join(jr, name), entry);
   return [name, { sha256: hash("sha256", entry) }];
 })));

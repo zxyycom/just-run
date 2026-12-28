@@ -9,38 +9,35 @@ import { maxDocumentBytes, parseRequest } from "@just-run/dsl/document";
 import {
   deliveryLink, deliveryPath, deliveryPathKey, inside, resolveDeliveryLink, type Identity,
 } from "./archive.ts";
-import { checkPackageTarget, deliveryTarget, readTarget, type Target } from "./targets.ts";
+import { checkPackageTarget, deliveryTarget, projectManifest, readTarget, runtimePackage, type ProjectInputs, type Target } from "./targets.ts";
 import { prepareSite, type SiteOptions } from "./site.ts";
 
 export type InstallationIdentity = Identity;
 type Component = { name: string; version: string };
 // retained 的目录提供受管文件的路径，但目录本身原属用户，不随制品退役。
-type Entry = { type: "file"; hash: string; mode: number; component?: Component }
+type Entry = { type: "file"; hash: string; mode: number; component?: Component; package?: true }
   | { type: "link"; target: string } | { type: "directory"; retained?: true };
 type Manifest = Target & { identity: InstallationIdentity; files: Record<string, Entry> };
 
-function runtimePackage(rel: string) {
-  return rel === "project/package.json" || /^(?:jr\/)?packages\/[^/]+\/package\.json$/.test(rel)
-    || /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/@.][^/]*\/package\.json$/.test(rel);
+// 解析的必须是计算摘要的同一份内容。版本供管理员核对，不参与升级身份判断。
+async function inspectManifest(file: string, rel: string, size: number, kind: "package" | "project", expected?: string) {
+  if (size > maxDocumentBytes) throw new Error(rel + "：清单超过 1 MiB");
+  const bytes = await readFile(file);
+  const digest = hash("sha256", bytes);
+  if (expected !== undefined && digest !== expected) throw new Error(`受管文件已改变: ${rel}`);
+  let doc;
+  try { doc = parseRequest(bytes.toString("utf8"), /\.json$/i.test(rel) ? "json" : "yaml"); }
+  catch (cause) { throw new Error(rel + "：无法解析清单", { cause }); }
+  if (kind === "package") checkPackageTarget(doc, rel);
+  if (!object(doc)) throw new Error(rel + "：需要清单对象");
+  const component = typeof doc.name === "string" && typeof doc.version === "string"
+    ? { name: doc.name, version: doc.version } : undefined;
+  return { hash: digest, component };
 }
 
-// 解析的必须是计算摘要的同一份内容。版本供管理员核对，不参与升级身份判断。
-async function inspectFile(file: string, rel: string, size: number, expected?: string) {
-  const pkg = runtimePackage(rel);
-  const plugin = rel.startsWith("project/") && !rel.includes("/node_modules/") && rel.endsWith("/jr.yaml");
-  if (pkg || plugin) {
-    if (size > maxDocumentBytes) throw new Error(rel + "：清单超过 1 MiB");
-    const bytes = await readFile(file);
-    const digest = hash("sha256", bytes);
-    if (expected !== undefined && digest !== expected) throw new Error(`受管文件已改变: ${rel}`);
-    let doc;
-    try { doc = parseRequest(bytes.toString("utf8"), pkg ? "json" : "yaml"); }
-    catch (cause) { throw new Error(rel + "：无法解析清单", { cause }); }
-    if (pkg) checkPackageTarget(doc, rel);
-    const component = object(doc) && typeof doc.name === "string" && typeof doc.version === "string"
-      ? { name: doc.name, version: doc.version } : undefined;
-    return { hash: digest, component };
-  }
+async function inspectFile(file: string, rel: string, size: number, inputs?: ProjectInputs) {
+  if (runtimePackage(rel, inputs)) return inspectManifest(file, rel, size, "package");
+  if (projectManifest(rel, inputs)) return inspectManifest(file, rel, size, "project");
   const digest = await fileSha256(file);
   if (rel === "jr/just-run.min.mjs") {
     const entry = await readDescription(file, "global-jr", []);
@@ -56,7 +53,7 @@ function checkIdentity(value: unknown): asserts value is InstallationIdentity {
   }
 }
 
-async function inspect(root: string, allowSite: boolean): Promise<Record<string, Entry>> {
+async function inspect(root: string, allowSite: boolean, inputs?: ProjectInputs): Promise<Record<string, Entry>> {
   const entries: Record<string, Entry> = Object.create(null);
   const names = new Set<string>();
   async function walk(dir: string, prefix: string): Promise<void> {
@@ -81,7 +78,8 @@ async function inspect(root: string, allowSite: boolean): Promise<Record<string,
         await walk(absolute, rel);
       } else if (info.isFile()) {
         entries[rel] = {
-          type: "file", mode: info.mode & 0o777, ...await inspectFile(absolute, rel, info.size),
+          type: "file", mode: info.mode & 0o777, package: inputs?.packages.has(rel) ? true : undefined,
+          ...await inspectFile(absolute, rel, info.size, inputs),
         };
       } else if (info.isSymbolicLink()) {
         const target = await readlink(absolute);
@@ -116,6 +114,10 @@ async function readManifest(directory: string): Promise<Manifest> {
         throw new Error(`安装清单文件无效: ${name}`);
       }
       files[name] = { type: "file", hash, mode };
+      if (entry.package !== undefined) {
+        if (entry.package !== true || !name.startsWith("project/") || !name.endsWith("/package.json")) throw new Error("安装清单包路径无效：" + name);
+        files[name].package = true;
+      }
     } else if (entry.type === "link") {
       if (!deliveryLink(directory, path.join(directory, name), entry.target)) throw new Error(`安装清单链接无效: ${name}`);
       files[name] = { type: "link", target: entry.target };
@@ -146,9 +148,9 @@ async function checkManaged(directory: string, files: Record<string, Entry>, pur
       if (!Object.hasOwn(files, target)) throw new Error(`受管链接指向非受管路径: ${name}`);
     } else if (!info.isFile() || (info.mode & 0o777) !== expected.mode) {
       throw new Error(`受管文件已改变: ${name}`);
-    } else if (purpose === "run" && runtimePackage(name)) {
+    } else if (purpose === "run" && (expected.package || runtimePackage(name))) {
       // 启动时复核当前 Node；替换旧版和复核已检查过的候选副本只核对完整性。
-      await inspectFile(file, name, info.size, expected.hash);
+      await inspectManifest(file, name, info.size, "package", expected.hash);
     } else if (await fileSha256(file) !== expected.hash) {
       throw new Error(`受管文件已改变: ${name}`);
     }
@@ -223,7 +225,8 @@ async function copySiteFiles(directory: string, next: string, files: Manifest["f
 }
 
 /** 调用方停用安装目录、暂停其他写入并保持 stage 稳定；提供 site 时可在私有 stage 写入首次安装设置。 */
-export async function installTree(stage: string, directory: string, identity: InstallationIdentity, upgrade: boolean, site?: SiteOptions, requirements = deliveryTarget()): Promise<void> {
+export async function installTree(stage: string, directory: string, identity: InstallationIdentity, upgrade: boolean,
+  site?: SiteOptions, requirements = deliveryTarget(), inputs?: ProjectInputs): Promise<void> {
   const target = readTarget(requirements, "安装");
   checkIdentity(identity);
   stage = path.resolve(stage);
@@ -256,7 +259,7 @@ export async function installTree(stage: string, directory: string, identity: In
       } else if ((await readdir(directory)).length !== 0) throw new Error("首装目标目录必须为空");
     } else if (upgrade) throw new Error("升级目标不存在");
     if (site && identity.kind === "app") await prepareSite(stage, directory, upgrade, site);
-    const files = await inspect(stage, !upgrade && identity.kind === "app");
+    const files = await inspect(stage, !upgrade && identity.kind === "app", inputs);
     if (old) {
       await copySiteFiles(directory, next, old.files);
       // inspect 的顺序保证先检查父目录，不能通过现场链接探查子路径。

@@ -4,19 +4,22 @@ import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { compile } from "@just-run/build/compile";
-import { actionMetadata, builderRuntime, type ResourceMap } from "@just-run/build";
+import type { ResourceMap } from "@just-run/build";
 import { entryInfo } from "@just-run/sources/metadata";
 import { moduleParts, object, type Json } from "@just-run/contracts";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { readSettingsDeclaration } from "@just-run/declarations/settings";
+import { installed } from "./guides.ts";
 
 const repository = resolve(import.meta.dirname, "..");
+// 普通 Node 宿主保留提供方清单；只有独立发行目录需要挑选动作、合并实现。
 const providers = {
-  "plugins/declarations": ["describe", "entry", "documentation", "references"],
-  "plugins/distribution": ["build", "version", "publish", "checksums", "imports"],
-  "plugins/manager": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
+  "plugins/declarations/jr.yaml": ["describe", "entry", "documentation", "references"],
+  "plugins/distribution/jr.yaml": ["build", "version", "publish", "checksums", "imports"],
+  "plugins/manager/jr.yaml": ["install", "add", "use", "update", "remove", "link", "unlink", "setup",
     "deps", "search", "show", "inspect"],
 };
+export const toolManifests = new Set(Object.keys(providers));
 const shared = "plugins/tool-actions.mjs";
 
 export function actionModule(project: FullManifest, name: string) {
@@ -41,15 +44,16 @@ export function actionManifest(project: FullManifest, version: string, actions: 
 
 // 按普通动作构建的规则展开契约，再把各提供方的函数编入同一模块。它们共享体积较大的
 // TypeScript 扫描器和构建实现；只输出动作，不把命令树和作者资源一起交付。
-export async function toolActions(version: string, installed: (dir: string) => string): Promise<ResourceMap> {
+export async function toolActions(version: string): Promise<ResourceMap> {
+  const { actionMetadata, builderRuntime } = await import("@just-run/build");
   await using stage = await mkdtempDisposable(join(tmpdir(), "jr-tool-actions-"));
   const resources: ResourceMap = {};
   const exports: string[] = [];
-  for (const [dir, names] of Object.entries(providers)) {
-    const destination = installed(dir);
-    const project = await readAll(join(repository, dir, "jr.yaml"));
+  for (const [file, names] of Object.entries(providers)) {
+    const destination = installed(file);
+    const project = await readAll(join(repository, file));
     const base = dirname(project.file);
-    const sharedModule = posix.relative(destination, shared);
+    const sharedModule = posix.relative(posix.dirname(destination), shared);
     const actions: Record<string, unknown> = {};
     for (const name of names) {
       const { source, at, path, member } = actionModule(project, name);
@@ -60,9 +64,9 @@ export async function toolActions(version: string, installed: (dir: string) => s
         const { fields } = await actionMetadata(base, source, at, project.limits);
         actions[name] = { ...fields, module };
       } else actions[name] = module;
-      exports.push(`export { ${member ?? "default"} as ${alias} } from ${JSON.stringify(resolve(base, path))};`);
+      exports.push(`export { ${JSON.stringify(member ?? "default")} as ${alias} } from ${JSON.stringify(resolve(base, path))};`);
     }
-    resources[destination + "/jr.yaml"] = actionManifest(project, version, actions);
+    resources[destination] = actionManifest(project, version, actions);
   }
   const entry = join(stage.path, "actions.ts");
   const output = join(stage.path, "actions.mjs");

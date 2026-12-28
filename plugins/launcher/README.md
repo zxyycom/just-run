@@ -17,7 +17,9 @@
 
 ## 临时使用两个命令
 
-准备 Node.js 24.18+。在含已核验的 `just-run.min.mjs` 的目录，按终端选一段。用[源码入口](../../docs/development/setup.md#从本仓运行)时，在仓库根把第一行的文件名换成 `plugins/launcher/main.ts`。
+准备 Node.js 24.18+。若项目已安装[普通 Node 包](../../docs/composition/tools.md#使用项目安装的-jr)，直接用项目内的两个命令，跳到[检查运行环境](#检查运行环境)。
+
+在含已核验的 `just-run.min.mjs` 的目录，按终端选一段。用[源码入口](../../docs/development/setup.md#从本仓运行)时，在仓库根把第一行的文件名换成 `plugins/launcher/main.ts`。
 
 直接用 Node 运行该文件时，未设置 `JR_INVOKED_AS` 默认选 `jr`。以下函数记录入口的绝对路径，逐次指定调用名。切换目录后仍用同一文件，工作目录随终端变化。若有同名函数或别名，另开干净会话；关闭会话即撤销。
 

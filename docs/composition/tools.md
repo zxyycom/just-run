@@ -6,20 +6,37 @@
 
 准备 Node.js 24.18+。按手里的文件选择入口，不必先改 PATH：
 
-- **安装包**：按 [README 首装步骤](../../README.md#第一次运行)核验、安装并试跑。已有安装目录要升级时，先看[目录安装与升级](../../plugins/delivery/docs/directory.md)。
+- **完整安装**：按 [README 首装步骤](../../README.md#第一次运行)核验、安装并试跑。已有安装目录要升级时，先看[目录安装与升级](../../plugins/delivery/docs/directory.md)。
+- **普通 Node 包**：由 pnpm 安装和锁定 `just-run`，用[项目内的两个命令](#使用项目安装的-jr)。
 - **只有 `just-run.min.mjs`**：用受信来源的同版 `SHA256SUMS.txt` 核对 SHA-256。把文件放在项目外的新目录。
 - **源码仓库**：先[准备源码环境](../development/setup.md#从本仓运行)，用 `plugins/launcher/main.ts` 作入口。
 - **已有命令**：用 `global-jr check` 核对入口。只有 `jr` 时，在项目外用 `jr check`。
 
-在入口目录按[启动器说明](../../plugins/launcher/README.md#临时使用两个命令)补齐本次会话的 `jr` 和 `global-jr`。确认 `global-jr check` 返回 `ok: true` 且 `entry` 指向预期文件。
+用单文件或源码时，在入口目录按[启动器说明](../../plugins/launcher/README.md#临时使用两个命令)补齐本次会话的 `jr` 和 `global-jr`。确认 `global-jr check` 返回 `ok: true` 且 `entry` 指向预期文件。
 
-要在新终端直接使用两个命令，另按[全局启用 JR](../../plugins/install/docs/commands.md#全局启用-jr)分别创建链接。全局写入和修改 PATH 分别授权。
+要在新终端全局使用两个命令，另按[全局启用 JR](../../plugins/install/docs/commands.md#全局启用-jr)准备发行源并创建链接。全局写入和修改 PATH 分别授权。
+
+### 使用项目安装的 JR
+
+在含 `package.json` 的消费项目根目录用 `pnpm add <压缩包路径>` 安装受信的 `just-run` 包。保留压缩包供按锁恢复。
+
+下例直接使用本项目的入口，Windows 用同目录的 `.cmd` 文件。试用时可将 `JR_HOME` 指向独立的空目录，使用默认全局命令。
+
+```sh
+./node_modules/.bin/global-jr check
+./node_modules/.bin/global-jr inspect --in node_modules/just-run
+./node_modules/.bin/jr --help
+```
+
+第一条的 `entry` 应在本次安装的 `just-run` 包内，`jr` 应与第二条清单的 `version` 相同。第三条按[最近项目](../../plugins/launcher/README.md#确认用的是哪一份-jr)选命令。
+
+使用普通包时，下文的 `jr` 和 `global-jr` 均指这对本地入口。调用构建或管理动作时，按[普通包的清单路径](#绑定普通-node-包中的工具动作)绑定。
 
 ## 查阅本机文档
 
 从 `global-jr check` 返回的 `readme` 打开本版 [README](../../README.md)，离线查[清单字段](manifest.md)、[请求语法](../../plugins/dsl/docs/requests.md)和[示例](../../examples/README.md)。标有“联网”的链接指向源码仓库。
 
-没有 `readme` 时，先用下面的 Skill。要取随版示例和管理动作，使用[完整安装](../../README.md#第一次运行)。查已接入工具的说明，在使用方根目录用 `global-jr deps <别名> --in .` 找[阅读入口](../../plugins/manager/docs/query.md#读取查询结果)。
+只有单文件时，先用下面的 Skill。要取得完整的随版示例，使用[完整安装](../../README.md#第一次运行)。查已接入工具的说明，在使用方根目录用 `global-jr deps <别名> --in .` 找[阅读入口](../../plugins/manager/docs/query.md#读取查询结果)。
 
 ### 获取随版 Skill
 
@@ -29,7 +46,7 @@
 
 ### 核对 JR 随版动作
 
-从[随版工具动作](../../plugins/README.md#组合随版工具动作)找到清单路径。在完整安装根目录先看列表，再查动作的契约和[示例](manifest.md#示例的展示顺序)：
+**完整安装**：从[随版工具动作](../../plugins/README.md#组合随版工具动作)找到清单路径。在安装根目录先看列表，再查动作的契约和[示例](manifest.md#示例的展示顺序)：
 
 ```sh
 global-jr show --in plugins/time --kind action
@@ -39,6 +56,20 @@ global-jr show after --in plugins/time --kind action
 两次都应看到 `after` 的说明：`at` 加上毫秒间隔 `delay` 得到 `nextAt`，`delay` 为 `null` 时停检。详情还给出 `{at: 1000, delay: 5000}`，可[在请求中试算](../../plugins/time/README.md#在请求中试算)。
 
 随版动作可能共用模块。请直接绑定安装目录中的清单，保留相对布局。提供方声明了设置时，在使用方目录用 [`global-jr settings get <依赖别名> --in .`](../../plugins/settings/README.md#修改与查询) 核对生效值。
+
+### 绑定普通 Node 包中的工具动作
+
+[项目安装的 JR](#使用项目安装的-jr) 沿用源码中的清单路径，说明页则与完整安装共用布局。在消费项目根目录的 `jr.yaml` 中按需添加绑定。已有 `plugins` 时，只追加所需的别名：
+
+```yaml
+plugins:
+  builder: ./node_modules/just-run/plugins/distribution/jr.yaml
+  manage: ./node_modules/just-run/plugins/manager/jr.yaml
+  query: ./node_modules/just-run/plugins/declarations/jr.yaml
+```
+
+绑定 `builder` 后，用本地 `global-jr show version --from builder --kind action --in .` 核对 `provider: jr-builder`。
+`plugins/build/jr.yaml` 在普通包中是 `jr-build`，在完整安装中才是 `jr-builder`。
 
 ## 选择操作范围
 
@@ -104,11 +135,11 @@ global-jr exec --from notebook -- notes count "Quick start"
 
 ## 在请求中组合管理动作
 
-要把一次接入得到的别名传给下一步查询，用**完整安装**提供的 `add` 和 `deps` 动作。另开空工作目录，并排准备：
+要把一次接入得到的别名传给下一步查询，用管理插件的 `add` 和 `deps` 动作。另开空工作目录，并排准备：
 
 - `command-tree/`：复制完整的受信[笔记项目](../../examples/command-tree/jr.yaml)。
 - `app/`：要写入的使用方，新建 `app/jr.yaml`，填入 `plugins: {}`。
-- `tools/`：运行请求的项目。在 `tools/jr.yaml` 中[绑定随版管理动作为 `manage`](../../plugins/README.md#组合随版工具动作)。
+- `tools/`：运行请求的项目。在 `tools/jr.yaml` 中将[完整安装](../../plugins/README.md#组合随版工具动作)或 [`tools/` 内安装的普通 Node 包](#绑定普通-node-包中的工具动作)的管理动作绑定为 `manage`。
 
 在 `tools/` 运行 `global-jr deps manage --in .`，确认 `directory` 指向本版管理动作目录，`entries` 包含 `add` 和 `deps`。
 

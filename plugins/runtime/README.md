@@ -4,7 +4,8 @@
 
 ## 调用本地函数
 
-准备 Node.js 24.18+ 和 ESM 项目（`package.json` 含 `"type": "module"`）。完整 JR 安装目录带示例，库仍需另装。
+准备 Node.js 24.18+ 和 ESM 项目（`package.json` 含 `"type": "module"`）。命令包 `just-run` 和库 `@just-run/runtime` 分别安装。
+
 将提供方交付的独立包放到项目根目录，按实际文件名安装，例如 `pnpm add ./just-run-runtime-0.1.0.tgz`。
 
 将下例保存为项目根目录的 `count.mjs`，运行 `node count.mjs`，应输出 `5`。
@@ -25,7 +26,8 @@ try {
 
 ### 试跑随包示例
 
-从本页同级的 `examples/` 或 `node_modules/@just-run/runtime/examples/` 复制文件到项目根目录再运行。TS 示例不要直接在 `node_modules` 中运行；类型检查用 NodeNext。
+从 `node_modules/@just-run/runtime/examples/` 复制文件到项目根目录再运行。完整 JR 安装的 `packages/runtime/examples/` 也有示例。
+在项目根目录运行 TS 示例，类型检查用 NodeNext。
 
 | 要验证什么 | 独立示例 | 预期输出 |
 | --- | --- | --- |

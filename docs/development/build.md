@@ -6,6 +6,7 @@
 
 | 验收目标 | 命令与观察点 |
 | --- | --- |
+| JR 作为项目依赖 | [准备普通 Node 项目并离线复验](#将-jr-作为普通-node-项目制包)，核对 pnpm 安装后的两个命令、`JR_HOME` 切换和业务插件 |
 | 两版 JR 共用一份项目锁 | [`node tests/distribution/runtime-version.integration.ts <A.mjs> <B.mjs>`](../../tests/distribution/runtime-version.integration.ts) 传入两个单文件的绝对路径，末尾可追加两版的预期版本。版本须不同且均非 `0.1.0`。核对查询和加载范围 |
 | 两轮自构建 | [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts) 用首轮 CLI 再构建一次，核对两轮入口、资源、内嵌 Skill 和普通项目构建。退出时清理临时产物 |
 | 资源准备 | [`node tests/distribution/resources.integration.ts`](../../tests/distribution/resources.integration.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
@@ -18,6 +19,31 @@
 | 本地发行 | [`node tests/distribution/artifact-build.integration.ts`](../../tests/distribution/artifact-build.integration.ts) 核对试版发行源、作者请求分派与失败边界，需 pnpm 11.9.0 和 tar |
 | JR 发行候选 | 按[本机复验候选](releasing.md#本机复验候选)生成并[验收附件](../../tests/distribution/release-assets.integration.ts)，核对从 ZIP 和离线包安装、模拟受管升级和失败后保留旧版 |
 | 离线交付应用 | 按[目录安装专项](../testing/entrypoints.md#从安装到查询)准备 pnpm 缓存，用同一份完整构建验证两处安装、现场覆盖和升级 |
+
+## 将 JR 作为普通 Node 项目制包
+
+要让消费项目用自己的 pnpm 锁选择 JR，按下列步骤准备 `just-run` 命令包。要交付单文件或带安装器的完整目录，选[独立构建](#独立构建-just-run)。
+
+[准备源码依赖](setup.md#从本仓运行)后，在仓库根运行，指定一个**尚不存在**的输出目录。版本默认取自 [jr.yaml](../../jr.yaml)。试版时在第一条命令的目录后加精确版本，如 `0.4.0-local.1`，不改源码。
+
+```sh
+bun run build:node ../jr-node
+pnpm --dir ../jr-node pack
+```
+
+1. [`build:node`](../../scripts/prepare-node-project.ts) 为本仓默认命令组合生成 JS、交付清单和随版资料。运行依赖写入 `package.json`，由消费方安装。核对输出的 `directory`、`version` 和 `bin`。
+2. `pnpm pack` 从该目录选文件生成 `.tgz`。两步都不发布。
+
+用原包在仓库外的独立项目中[安装并核对入口](../composition/tools.md#使用项目安装的-jr)，再按[普通包的清单路径](../composition/tools.md#绑定普通-node-包中的工具动作)试用随版动作。
+
+### 离线复验普通包
+
+用 `build:node` 的输出目录复验，无需预先制包。在 PATH 中提供 pnpm 11.9.0（Windows 用 `pnpm.exe`）。
+将 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir` 分别指向预热的存储和元数据缓存副本，备齐生产依赖和当前平台依赖。
+
+从仓库根运行 [`node tests/distribution/node-project.integration.ts ../jr-node`](../../tests/distribution/node-project.integration.ts)。试版可在目录后加预期版本。
+
+脚本从目录副本制包，移开作者目录，在临时项目中离线生成锁并按冻结锁安装。核对宿主版本、随版资料、同名命令分派、工具动作绑定和插件的 SQL 资源读取。
 
 ## 独立构建 Just Run
 

@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build": "node scripts/build.ts",
+    "build:node": "node scripts/prepare-node-project.ts",
     "release": "node scripts/release.ts",
     "pack:runtime": "node scripts/pack-library.ts plugins/runtime",
     "pack:metrics": "node scripts/pack-library.ts plugins/extensions/metrics",

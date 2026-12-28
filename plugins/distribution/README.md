@@ -24,9 +24,12 @@
 
 ## 核对动作来源和项目版本
 
-准备 Node.js 24.18+，在完整安装根[定义会话命令](../launcher/README.md#临时使用两个命令)。运行 `global-jr check`，用返回的 `readme` 所在目录替换下方的 `/安装根`。
+准备 Node.js 24.18+，在安装目录外新建工具项目。按手里的 JR 选择 `builder` 的来源：
 
-在安装目录外新建一个空目录，进入该目录，写入 `jr.yaml`。直接引用安装版清单，让它能找到同版的 `plugins/tool-actions.mjs`：
+- **完整安装**：在安装根[定义会话命令](../launcher/README.md#临时使用两个命令)，用 `global-jr check` 返回的 `readme` 所在目录替换下方的 `/安装根`。保留清单与 `plugins/tool-actions.mjs` 的相对位置。
+- **普通 Node 包**：在工具项目中[安装并使用本地入口](../../docs/composition/tools.md#使用项目安装的-jr)，把下例的整个 `builder` 路径换成[普通包中的构建清单](../../docs/composition/tools.md#绑定普通-node-包中的工具动作)。
+
+进入工具项目，写入 `jr.yaml`：
 
 ```yaml
 version: 1.2.3

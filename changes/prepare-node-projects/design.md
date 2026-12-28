@@ -46,7 +46,7 @@ JR 和插件都先准备可交给 pnpm 的目录。仓库脚本保留宿主目�
 ## Implementation Observations
 
 2026-12-28，基于 `ebf5d07` 的工作区，Linux x86_64，Node 26.8.2、Bun 1.4.4、pnpm 11.9.0。
-以下为隔离用户目录、`JR_HOME` 和离线存储下的既有验证。**Windows 待验**，接续见[任务 2.3](tasks.md#verification)。
+本次按 Linux 实测验收，使用隔离用户目录、`JR_HOME` 和离线存储。Windows 未实跑；该平台的命令入口须在 Windows 上[单独复验](../../docs/development/build.md#离线复验普通包)。
 
 ### 默认宿主的 pnpm 原包
 
@@ -69,6 +69,7 @@ JR 和插件都先准备可交给 pnpm 的目录。仓库脚本保留宿主目�
 
 - `node --test --test-concurrency=1 tests/distribution/*.test.ts` 通过 106 项；`build`、`resources`、`release` 集成通过。
 - 完整发行版另验[首装](../../tests/distribution/bootstrap.integration.ts)、[工具动作](../../tests/distribution/tool-actions.integration.ts)、[离线双目录安装](../../tests/distribution/project-delivery.integration.ts)和[服务重启恢复](../../tests/distribution/delivery.integration.ts)，均通过。
+- 在 `0967f3d` 复跑 `build:node` 和试版普通包安装，以及 `build` 和完整发行版首装，均通过。
 - 宿主准备不调用 tsc。早期跨包 `tsc --preserveSymlinks` 实验触及环境 6 GiB 上限，未取得有效结果，不重跑。
   另查根配置的 459 个源码入口时，跟踪停在 `immutable@5.1.9` 声明，单查该声明也触及 375 MiB 实验限额，不能据此推断两次原因相同。
 - 后续按进程组限额、超时停止、串行验证。7 个改动入口的单线程类型检查不代表全仓门禁。[低内存门禁](../../docs/testing/strategy.md#选择检查)串行运行所选检查与测试文件，类型检查跳过声明文件内部；不能替代默认门禁，也不限制单个进程的内存。

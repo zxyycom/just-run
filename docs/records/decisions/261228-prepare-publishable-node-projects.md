@@ -2,7 +2,7 @@
 title: 常规构建准备可发布的 Node 项目，制包和安装交给 pnpm
 id: 261228-prepare-publishable-node-projects
 status: active
-alignment: unaligned
+alignment: aligned
 createdAt: 2026-12-28T11:22:29Z
 purpose: 让 JR 和插件像普通 Node 项目一样交付，安装后仍能按原清单组合
 background: 先制包再解开改写，使交付内容在 pnpm 选完文件后才定稿；强制合并模块还可能改变加载行为

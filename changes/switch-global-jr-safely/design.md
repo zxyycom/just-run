@@ -17,7 +17,7 @@
 
 ### Intended Change
 
-暂缓实施永久切换。待[普通宿主包](../../docs/development/build.md#将-jr-作为普通-node-项目制包)完成跨平台验收，再按[依赖管理分工](../../docs/records/decisions/261218-delegate-node-dependencies-to-pnpm.md)核对 pnpm 的声明、锁和安装结果，以及 JR 的发行绑定、`jr.lock` 和受管链接。一次 pnpm 更新不能代替整组回退。
+永久切换前，按[依赖管理分工](../../docs/records/decisions/261218-delegate-node-dependencies-to-pnpm.md)分别核对[普通宿主包](../../docs/development/build.md#将-jr-作为普通-node-项目制包)的 pnpm 声明、锁和安装结果，以及 JR 的发行绑定、`jr.lock` 和受管链接。一次 pnpm 更新不能代替整组回退。
 
 候选流程：
 

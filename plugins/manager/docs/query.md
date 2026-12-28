@@ -98,6 +98,17 @@ global-jr exec --in . --from book -- notes count "  Notes  "
 - `show --from` 和 `exec` 临时选版时，必须显式传 `--in`，版本只写精确值，如 `--in . --version 2.0.0`。放在 `exec` 的根命令名前。
 - 不带 `--from` 时，只有查公开入口的 `show` 可临时选版。写 `--version 别名@精确版本`，只有一个直接依赖时可省略 `别名@`。
 
+### 按项目核对宿主要求
+
+`deps`、`show` 和 [`search`](search.md#限定范围) 按项目返回 [`runtime`](../../../docs/composition/manifest.md#核对-jr-宿主版本)。用同一套入口运行 [`global-jr check`](../../launcher/README.md#检查运行环境)，将 `jr` 与各层的 `runtime` 比较。
+
+例如，若只在[挂载示例](#试一次命令和动作)的 `command-tree/jr.yaml` 顶层加上 `runtime: 0.3.0`，在 `app/` 查询：
+
+- `global-jr show peek --path count --in .` 查公开 `peek` 的 `app`。即使 `declaration.provider` 为 `notebook`，顶层也没有 `runtime`。
+- `global-jr deps book --in .` 和 `global-jr show notes --from book --in .` 查直接依赖 `notebook`，都能看到 `runtime: 0.3.0`。
+
+查本地 JR 发行依赖时，`deps` 显示锁定版。核对临时选中的版本时，用 [`show --from` 指定同一版](#选择查询范围)。
+
 ### 为什么能列出入口，却查不到详情？
 
 `show` 列出本层、全局环境或直接依赖的可见入口时，要确定来源、版本和挂载名并检查重名。按锁查询还会核对缓存锁和安装清单。
@@ -160,7 +171,8 @@ global-jr show notes --artifact "./moved tool/renamed.mjs" --path "title format"
 
 插件概况、依赖详情和独立命令制品的详情都用 `documentation` 标明[本版首页](../../declarations/README.md#阅读入口)。`status` 为 `available` 时打开 `entry` 指向的文件，有章节时可用 `link` 跳转。
 
-**入口**：普通 `show` 返回[入口摘要](../../declarations/README.md#选择源码入口)数组，含 `kind`、`name`、`provider`、`version`、`description`。查发行源时另有 `source`，版本取发行项目的版本。
+**入口**：普通 `show` 返回[入口摘要](../../declarations/README.md#选择源码入口)数组，含 `kind`、`name`、`provider`、`version`、`description`。
+有 `runtime` 时[按项目核对宿主要求](#按项目核对宿主要求)。查发行源时另有 `source`，版本取发行项目的版本。
 
 `show <名称>` 匹配一项返回对象，多项返回数组，找不到时报错。同名命令和动作用 `--kind` 区分，跨项目同名再核对 `provider`。
 

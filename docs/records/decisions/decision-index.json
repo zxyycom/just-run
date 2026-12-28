@@ -110,7 +110,8 @@
       "261227-keep-media-adapters-local": "sha256:2fc8aa86046141f6d42a485d3436bc6c631e327ebcec5125d367fcf61551c0c1",
       "261227-match-capabilities-apart-from-discovery": "sha256:aa1644d960eeeac3e918e036992b3b16b1d8b475e300bc728f7a700bc92b794e",
       "261227-search-local-plugins-and-entries": "sha256:ae73bc7b4f2310b72450570db3c01e11dea60addcb7d0b92e3ee163189c7e923",
-      "261227-separate-plugin-and-entry-descriptions": "sha256:96345aed7ec16c28a61e633c77c5bd34c31a7d216a199418b8dbf785b894bfd5"
+      "261227-separate-plugin-and-entry-descriptions": "sha256:96345aed7ec16c28a61e633c77c5bd34c31a7d216a199418b8dbf785b894bfd5",
+      "261228-check-runtime-against-active-host": "sha256:f95e794c72d16eda40a68378518fe5b0808cf44615c75abc4190776c2defe7da"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1944,6 +1945,23 @@
         "discovery",
         "documentation",
         "plugins"
+      ],
+      "relations": []
+    },
+    "261228-check-runtime-against-active-host": {
+      "name": "check-runtime-against-active-host",
+      "sourcePath": "261228-check-runtime-against-active-host.md",
+      "title": "用实际宿主版本核对选中路径的 JR 要求",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-28T12:48:18Z",
+      "purpose": "让同一份项目锁在不同版本宿主上能诊断、能执行兼容入口，并在加载冲突入口前停止",
+      "background": "固定常量和目录版本不能代表本次宿主；读取整份锁时比较版本会让未选中的依赖阻塞调用",
+      "decision": "由宿主提供本次有效版本，自检和执行共用；读取时校验要求格式，选定路径后再精确比较，不猜测未知身份",
+      "tags": [
+        "compatibility",
+        "launcher",
+        "runtime"
       ],
       "relations": []
     }

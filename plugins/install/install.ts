@@ -28,6 +28,12 @@ import { cachedRevisions, checkRevision, compatible, declaredPins, directory, do
 type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string | undefined };
 type Commands = Map<string, Target>;
 
+// 安装会交付选中发行版的整棵依赖树。先检查它，再改缓存；读旧锁不检查其他别名。
+function checkReleaseRuntime(pin: Pin) {
+  checkRuntime(pin.runtime, manifestLocation(pin));
+  for (const child of Object.values(pin.plugins)) checkReleaseRuntime(child);
+}
+
 async function validateRelease(pin: Pin, dir: string) {
   for (const [name, spec] of Object.entries(pin.exports.actions ?? {})) {
     if (typeof spec === "string") continue;
@@ -334,7 +340,10 @@ async function manageLink(command: "link" | "unlink", target?: string, launcherE
     await changeLinks(new Map([[target, linked]]), new Map(), []);
   } else {
     for (const pin of Object.values(pins)) {
-      if (Object.hasOwn(pin.exports.cli ?? {}, target)) await materialize(pin, { repair: "global-jr install" });
+      if (Object.hasOwn(pin.exports.cli ?? {}, target)) {
+        checkRuntime(pin.runtime, manifestLocation(pin));
+        await materialize(pin, { repair: "global-jr install" });
+      }
     }
     await changeLinks(before, before, [target]);
   }
@@ -574,6 +583,7 @@ export async function manageDependencies(
   async function prepare(alias: string, pin: Pin) {
     const current = Object.hasOwn(old, alias) ? old[alias] : undefined;
     let resolved = await localized(file, pin);
+    checkReleaseRuntime(resolved);
     if (current && current !== pin && current.version === pin.version && identity(current) === identity(pin)) {
       // 预取缓存还原的相对依赖可能少了 ./。同一目录源按实际清单位置比较，未换版就沿用原锁。
       if (isAbsolute(resolved.source) && current.source === pin.source) {

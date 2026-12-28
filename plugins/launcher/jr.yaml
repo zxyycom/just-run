@@ -6,4 +6,4 @@ exports:
     check:
       call: ./check.ts#check
       output: terminal
-      description: 检查 JR 所需的 Node.js 版本，显示当前入口文件路径；有随版资料时也给出 README 路径
+      description: 显示当前 JR 版本和入口文件路径，检查 Node.js 版本是否满足要求；有随版资料时也给出 README 路径

@@ -10,7 +10,7 @@ import type { Entry as DiscoveredEntry } from "./discovery.ts";
 
 // 源中只有发行清单；不读取制品，不把外置 Schema 当成本地路径。
 export function publishedEntries(pin: Pin) {
-  const { name: provider, version, defaultAction } = pin;
+  const { name: provider, version, defaultAction, runtime } = pin;
   const source = pin.sourceName ?? pin.source;
   const entries = [];
   for (const group of ["actions", "cli"] as const) {
@@ -18,7 +18,7 @@ export function publishedEntries(pin: Pin) {
     for (const [name, value] of Object.entries(pin.exports[group] ?? {})) {
       const spec: Record<string, unknown> = typeof value === "string" ? {} : value;
       const info = entryInfo(spec, "exports." + group + "." + name);
-      entries.push({ name, kind, provider, version, defaultAction, source, ...info, spec } as const);
+      entries.push({ name, kind, provider, version, defaultAction, source, ...(runtime && { requiredRuntime: runtime }), ...info, spec } as const);
     }
   }
   return entries;
@@ -27,9 +27,9 @@ export function publishedEntries(pin: Pin) {
 type Entry = DiscoveredEntry | ReturnType<typeof publishedEntries>[number];
 
 export function manifestDetails(item: FullManifest | Pin) {
-  const { defaultAction } = item;
+  const { defaultAction, runtime } = item;
   const local = "doc" in item;
-  const { example, examples, runtime, defaultService } = local ? item.doc : item;
+  const { example, examples, defaultService } = local ? item.doc : item;
   return {
     runtime, defaultAction, defaultCli: local ? item.defaultCli : undefined, defaultService,
     ...samples({ example, examples: Array.isArray(examples) ? examples : undefined }),

@@ -2,8 +2,8 @@ name: jr-service
 description: 启动调度服务、提交和管理任务
 
 buildWorkers:
-  service: ./child.ts
-  service-idle: ./child.ts
+  service: ./artifact-worker.ts
+  service-idle: ./artifact-worker.ts
 
 defs:
   executionReceipt:

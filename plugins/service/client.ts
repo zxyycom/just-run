@@ -95,6 +95,11 @@ export async function launchService(config: string, host?: { entry: string; vers
   // 使用不同的 worker 名，旧版不能悄悄忽略闲退而变成常驻。
   const args = [entry, "--jr-worker", host?.idle ? "service-idle" : "service", resolve(config)];
   if (host) args.push(host.name, host.version);
+  else {
+    // 源码及 Node 安装包的独立 worker 没有启动清单，只继承本次显式配置的宿主。
+    const version = (await import("@just-run/sources/release")).currentRuntime();
+    if (version) args.push("--jr-runtime", version);
+  }
   const child = spawn(process.execPath, args, {
     cwd: dirname(resolve(config)),
     ...(host && { env: { ...process.env, JR_INVOKED_AS: "global-jr", NODE_OPTIONS: undefined, NODE_PATH: undefined } }),

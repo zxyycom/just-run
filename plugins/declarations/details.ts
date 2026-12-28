@@ -6,8 +6,8 @@ import type { publishedEntries } from "./describe.ts";
 type Entry = LocalEntry | ReturnType<typeof publishedEntries>[number];
 
 export function summary(item: Entry) {
-  const { kind, name, provider, version, description } = item;
-  return { kind, name, provider, version, description, ...("source" in item ? { source: item.source } : {}) };
+  const { kind, name, provider, version, description, requiredRuntime: runtime } = item;
+  return { kind, name, provider, version, description, ...(runtime && { runtime }), ...("source" in item ? { source: item.source } : {}) };
 }
 
 // 兼容字段只用于查询，不能把合成的首项反写到新清单。

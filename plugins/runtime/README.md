@@ -66,6 +66,9 @@ const jr = await openActions("./jr.yaml");
 
 缺少清单、动作或锁定制品时直接报错，不改查其他环境。要临时改用同一来源已下载的发行版，传第二个参数 `{ version: "lib@1.0.0" }`。`lib` 是直接依赖的别名，选版不修改项目的 `jr.lock`。
 
+直接运行 `node count.mjs` 时，`@just-run/runtime` 的库版本不算 JR 宿主版本。若根清单声明了 `runtime`，`openActions` 会失败；若只有依赖声明，选中该依赖的动作时才会在加载模块前失败。
+有这项要求的动作须由版本匹配的 JR 执行。
+
 ### 重复调用会复用什么
 
 连续调用同一项目时，只用 `openActions` 打开一次环境，最后再 `await jr.close()`。打开时读取根清单，首次用到动作时才沿依赖别名查找并绑定。

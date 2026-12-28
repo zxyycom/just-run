@@ -19,21 +19,26 @@ import { isStringArray, object, text, type Json } from "@just-run/contracts/valu
 import { entryFields, expandFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import { browseSource, findDependencySource, selectDependency, verifyDependencyEntry, type ResolvedDependency } from "@just-run/sources/resolve";
-import { commandDeclaration, entrySummaries, listEntries, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
+import { commandDeclaration, entrySummaries, listEntries, recordCommandRuntime, type Entry as DiscoveredEntry } from "@just-run/declarations/discovery";
 import { locateAction } from "@just-run/declarations/resolution";
 import { commandTarget } from "@just-run/cli/mounts";
 import { checkAliasVersion, localLauncher } from "./target.ts";
 
 export async function dependencyCommands(
-  definition: Pick<CommandSource, "file" | "refs">, alias: string, target?: string, version?: string,
+  definition: Pick<CommandSource, "file" | "refs" | "runtime">, alias: string, target?: string, version?: string,
 ) {
   if (!Object.hasOwn(definition.refs, alias)) throw new Error(definition.file + "：找不到项目依赖：" + alias);
-  return sourceCommands(await selectDependency(definition.file, alias, definition.refs[alias], version), target);
+  return sourceCommands(definition, await selectDependency(definition.file, alias, definition.refs[alias], version), target);
 }
 
-async function sourceCommands(source: ResolvedDependency, target?: string, mode?: "browse") {
+// 按别名和全局原名分派都没有显式挂载节点，仍需让返回的命令保留使用方要求。
+async function sourceCommands(
+  owner: Pick<CommandSource, "file" | "runtime">, source: ResolvedDependency, target?: string, mode?: "browse",
+) {
   const dependency = await readCommands(source.file, source.doc);
-  return (await listEntries(dependency, undefined, target, "cli", mode)).filter(entry => entry.kind === "cli");
+  const entries = (await listEntries(dependency, undefined, target, "cli", mode)).filter(entry => entry.kind === "cli");
+  if (owner.runtime) for (const entry of entries) recordCommandRuntime(owner, entry);
+  return entries;
 }
 
 // 同一次发现同时决定可见入口和默认命令，避免详情与实际分派使用不同的根。
@@ -55,7 +60,7 @@ export async function discoverEntries(
   for (const [alias, ref] of Object.entries(definition.refs)) {
     const selected = await find(alias, ref);
     if (!selected) continue;
-    for (const entry of await sourceCommands(selected, target, mode)) {
+    for (const entry of await sourceCommands(definition, selected, target, mode)) {
       if (commands.has(entry.name)) throw new Error(definition.file + "：全局命令重名 " + entry.name);
       commands.set(entry.name, entry);
       if (target !== undefined) provider = selected;
@@ -69,8 +74,8 @@ export async function discover(file?: CommandSource | string, version?: string, 
   return (await discoverEntries(file, version, command, command === undefined ? undefined : "cli")).entries;
 }
 
-function releaseSummary({ name, version, description, source, sourceName }: Pin) {
-  return { name, version, description: description ?? "", source: sourceName ?? source };
+function releaseSummary({ name, version, runtime, description, source, sourceName }: Pin) {
+  return { name, version, ...(runtime && { runtime }), description: description ?? "", source: sourceName ?? source };
 }
 
 type Query = {

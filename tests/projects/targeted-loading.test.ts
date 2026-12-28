@@ -13,6 +13,8 @@ import { listEntries } from "../../plugins/declarations/discovery.ts";
 import { loadActions, prepareLocalRequest, createLoader } from "../../plugins/local/requests.ts";
 import { selectAction } from "../../plugins/declarations/resolution.ts";
 import { runAction } from "../../plugins/cli/target.ts";
+import { openActions } from "../../plugins/runtime/actions.ts";
+import { withRuntime } from "../../plugins/sources/release.ts";
 import { helpExamples } from "../support/help.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -54,6 +56,52 @@ test("帮助、详情与执行只走选中的命令；完整枚举仍检查缺�
   assert.equal(await invoke("tools", "inspect", "module", "C"), "lib:C");
   await assert.rejects(invokeCommand(["unknown"], root), /找不到公开命令.*unknown/);
   await assert.rejects(listEntries(root), /missing\.yaml/);
+});
+
+test("点名动作不受未选发行项的 JR 要求影响，仍拒绝损坏的锁", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const app = await put("jr.yaml", { plugins: { good: "./good.yaml", other: "./other.yaml" } });
+  await put("good.yaml", { runtime: "0.9.7", exports: { actions: { echo: "./echo.mjs" } } });
+  await put("echo.mjs", `import { writeFileSync } from "node:fs";
+    writeFileSync(new URL("loaded", import.meta.url), "");
+    export default value => value;`);
+  const other = {
+    source: "./other.yaml", name: "other", version: "1.0.0", runtime: "0.1.0", platform: "default", plugins: {},
+    exports: { actions: { read: "read.mjs" } }, artifacts: { "read.mjs": { url: "./read.mjs", sha256: "a".repeat(64) } },
+  };
+  await put("jr.lock", { plugins: { other } });
+  const target = "good.echo";
+  const show = () => queryEntries({ from: "good", kind: "action", name: "echo" }, app);
+  assert.partialDeepStrictEqual(await withRuntime("0.1.0", show), { name: target, runtime: "0.9.7" });
+  await assert.rejects(withRuntime("0.1.0", () => loadActions(app, { target })), /good\.yaml runtime.*0\.9\.7.*0\.1\.0/);
+  assert(!existsSync(file("loaded")));
+  await withRuntime("0.9.7", async () => {
+    assert.equal(await runAction(target, "ok", (await loadActions(app, { target })).registry), "ok");
+    assert(existsSync(file("loaded")));
+    await put("jr.lock", { plugins: { other: { ...other, runtime: "^0.1.0" } } });
+    await assert.rejects(loadActions(app, { target }), /jr\.lock.*other\.yaml runtime/);
+    await put("jr.lock", { plugins: { other: { ...other, platform: "invalid" } } });
+    await assert.rejects(show(), /jr\.lock.*other\.yaml.*平台/);
+  });
+});
+
+test("换宿主后同一动作环境不能沿用已通过的使用方或提供方检查", async t => {
+  const { put, cleanup } = await projectWorkspace(t);
+  const runtime = "0.9.7";
+  await put("echo.mjs", "export default value => value;");
+  const exports = { actions: { echo: "./echo.mjs" } };
+  await put("provider.yaml", { runtime, exports });
+  for (const [file, target, definition, reason] of [
+    ["app.yaml", "echo", { runtime, exports }, /app\.yaml runtime/],
+    ["consumer.yaml", "lib.echo", { plugins: { lib: "./provider.yaml" } }, /provider\.yaml runtime/],
+  ] as const) {
+    const manifest = await put(file, definition);
+    const actions = await withRuntime(runtime, () => openActions(manifest));
+    cleanup.defer(() => actions.close());
+    const call = () => actions.call(target, "ok");
+    assert.equal(await withRuntime(runtime, call), "ok");
+    await assert.rejects(withRuntime("0.1.0", call), { stage: "load", message: reason });
+  }
 });
 
 test("最终名称判重包含本地私有动作和带前缀的依赖命令", async t => {

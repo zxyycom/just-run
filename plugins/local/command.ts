@@ -4,7 +4,7 @@ import { callCommand } from "@just-run/cli/context";
 import { commandTarget } from "@just-run/cli/mounts";
 import { runCommand } from "@just-run/cli/tree";
 import { sameLocation } from "@just-run/paths/location";
-import type { Entry } from "@just-run/declarations/discovery";
+import { checkCommandRuntime, type Entry } from "@just-run/declarations/discovery";
 
 // 分派完成前不加载业务模块。依赖转导只改命令名，目标仍相对声明它的清单解析。
 export async function runStructuredCommand(
@@ -15,6 +15,7 @@ export async function runStructuredCommand(
   return runCommand(cli.name, cli.tree, args, async (key, input, context) => {
     const binding = cli.targets?.get(key);
     if (!binding) throw new Error(cli.manifest + "：缺少命令绑定 " + cli.name);
+    checkCommandRuntime(binding);
     const { manifest, target } = binding;
     const base = dirname(manifest);
     const command = { ...context, commandDir: base };

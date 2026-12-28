@@ -23,6 +23,8 @@ JS
 
 `readDependencies` 返回使用方清单的绝对路径 `file` 和按别名索引的依赖 `refs`。换成自己的别名时，先确认它在 `refs` 中；直接绑定的 JS 函数不需要选源。
 
+返回的 `runtime` 是使用方的[宿主版本要求](../../docs/composition/manifest.md#核对-jr-宿主版本)，未声明时为 `undefined`。读取时只校验格式。要查上例中提供方的要求，用 `await readDependencies(video.file, video.doc)`。
+
 ## 已有锁或包时
 
 **JR 发行依赖**按使用方的 `jr.lock` 核对来源、版本和本机缓存，缺件需另行[恢复依赖](../install/docs/dependencies.md#恢复已有依赖)。`selectDependency` 的第四个参数可[临时指定同源已下载的精确版本](../install/docs/releases.md#临时试用)，不改锁。结果中的 `pin.version` 是选中的版本。

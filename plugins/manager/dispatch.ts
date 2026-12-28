@@ -4,13 +4,11 @@ import { execute, isHelp, success, type Terminal } from "@just-run/cli";
 import { commandInvocation, invocation as active, launcher, quoteArg } from "@just-run/cli/invocation";
 import { json } from "@just-run/cli/terminal";
 import { dependencyCommands, discover } from "./discovery.ts";
-import { entryFields } from "@just-run/dsl";
-import { readDocument } from "@just-run/dsl/document";
 import { sameLocation } from "@just-run/paths/location";
 import { readCommands, readGlobal, type CommandSource } from "@just-run/declarations/manifest";
-import { type Entry } from "@just-run/declarations/discovery";
+import { checkCommandRuntime, type Entry } from "@just-run/declarations/discovery";
 import { checkRuntime } from "@just-run/sources/release";
-import { dependencies } from "@just-run/sources/references";
+import { readDependencies } from "@just-run/sources/dependencies";
 import { checkAliasVersion, consumerManifest } from "./target.ts";
 
 // 发行版根树的 argv 动作也走这里，不再进入根树本身。
@@ -37,16 +35,11 @@ export async function invokeCommand(argv: string[], source?: CommandSource | str
   }
 
   if (owner && !selection && Object.hasOwn(owner.commands, command)) {
+    checkRuntime(owner.runtime, owner.file);
     const { authorCommand } = await import("@just-run/build/author");
     return json(await authorCommand(owner.file, command, args));
   }
   throw new Error((owner ? owner.file + "：" : "") + "找不到公开命令：" + command);
-}
-
-async function commandOwner(file: string) {
-  const doc = entryFields(await readDocument(file), file, ["runtime", "plugins", "devPlugins"], [], { plugins: "byName" });
-  checkRuntime(doc.runtime, file);
-  return { file, refs: dependencies(doc, file, true) };
 }
 
 // 指定依赖时只查提供方的公开命令，不要求使用方挂载它或拥有有效命令树。
@@ -55,7 +48,7 @@ export async function invokeDependency(
 ): Promise<Terminal> {
   checkAliasVersion(directory, version);
   const file = await consumerManifest(directory);
-  const owner = file ? await commandOwner(file) : await readGlobal(commandOwner);
+  const owner = file ? await readDependencies(file) : await readGlobal(readDependencies);
   if (!owner) throw new Error("找不到项目依赖：" + alias);
   const commands = await dependencyCommands(owner, alias, command, version);
   const cli = commands.find(entry => entry.name === command);
@@ -82,6 +75,7 @@ async function executeEntry(
     const run = () => runStructuredCommand(cli, args, { invocation, version });
     return consumerDir ? active.run({ ...active.getStore(), consumerDir }, run) : run();
   }
+  checkCommandRuntime(cli);
   if (/\.ya?ml$/i.test(cli.entry)) {
     const { runRequest } = await import("@just-run/local/requests");
     const result = await runRequest(cli.entry, cli.manifest, args, version);

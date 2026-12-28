@@ -7,6 +7,7 @@ import { localModule, type CommandRuntime } from "@just-run/declarations/command
 import { moduleParts } from "@just-run/contracts";
 import { readDocument } from "@just-run/dsl/document";
 import { selectCommands } from "@just-run/declarations/commands";
+import { checkCommandRuntime } from "@just-run/declarations/discovery";
 import { selectAction } from "@just-run/declarations/resolution";
 import { publicAction, type BindingSource } from "@just-run/declarations/artifact";
 import { checkRuntime } from "@just-run/sources/release";
@@ -383,7 +384,9 @@ export async function writeComposition({ entry, main, runtimeModule, embedded, d
     let hasModule = false;
     const workers = new Map<string, string>();
     const environments = new Map<string, FullManifest>();
-    for (const [key, { target, manifest, version, alias }] of targets) {
+    for (const [key, command] of targets) {
+      checkCommandRuntime(command);
+      const { target, manifest, version, alias } = command;
       if (alias) {
         await selection.mount(alias, manifest, manifest + " exports.cli." + name + " " + target);
         embedded.add(alias);

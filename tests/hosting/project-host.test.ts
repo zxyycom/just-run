@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { digest } from "../../plugins/contracts/json.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
+import { withRuntime } from "../../plugins/sources/release.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { runAction } from "../../plugins/cli/target.ts";
@@ -67,6 +68,29 @@ async function done(host: Host, id: string, version: string, result: unknown) {
   const view = await waitForReceipt(host, id);
   assert.partialDeepStrictEqual(view, { status: "done", items: [{ version, result }] });
 }
+
+test("托管发行动作按服务宿主核对使用方和锁中要求，拒绝时不加载模块", async t => {
+  const { put, open } = await hostFixture(t);
+  const runtime = "0.4.0-rc.1";
+  const code = markLoaded + "export default value => value;";
+  const sha256 = hash("sha256", code);
+  const plugins = { worker: source };
+  const consumer = await put("jr.yaml", { plugins });
+  await put("host.json", { init: { plugins: { job: target } }, state: "state.json", log: "events.log" });
+  await put(artifact, code);
+  await put(source, {
+    ...manifest, runtime, version: "1.0.0", artifacts: { default: { [artifact]: { url: "./" + artifact, sha256 } } },
+  });
+  await withRuntime(runtime, () => manageDependencies("install", {}, consumer));
+  const { file } = await selectDependency(consumer, "worker", source);
+  await assert.rejects(withRuntime("0.3.0", open), /runtime.*0\.4\.0-rc\.1.*当前 0\.3\.0/);
+  await put("jr.yaml", { plugins, runtime: "0.3.0" });
+  await assert.rejects(withRuntime(runtime, open), /jr\.yaml runtime.*0\.3\.0.*当前 0\.4\.0-rc\.1/);
+  await notLoaded(file);
+  await put("jr.yaml", { plugins, runtime });
+  await withRuntime(runtime, open);
+  await stat(join(dirname(file), "loaded"));
+});
 
 test("具名发行换写 release 和 manifest 后保留旧来源、接入动作和授权范围的摘要", async t => {
   const { file, put, open, close } = await hostFixture(t);

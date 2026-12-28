@@ -1,9 +1,49 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { openActions } from "../../plugins/runtime/actions.ts";
+import { queryEntries } from "../../plugins/manager/discovery.ts";
 import { invokeCommand } from "../../plugins/manager/dispatch.ts";
+import { checkRuntime, currentRuntime, withRuntime } from "../../plugins/sources/release.ts";
 import { projectWorkspace } from "../support/workspace.ts";
+
+test("并发调用跨过异步边界仍按各自的 JR 版本校验，构建标识也须匹配", async () => {
+  const left = "1.2.3-rc.1+left", right = "1.2.3-rc.1+right";
+  await Promise.all([[left, right], [right, left]].map(([version, other]) => withRuntime(version, async () => {
+    await Promise.resolve();
+    assert.equal(currentRuntime(other), version);
+    checkRuntime(version, "app.yaml");
+    assert.throws(() => checkRuntime(other, "app.yaml"), /app\.yaml runtime/);
+  })));
+  assert.equal(currentRuntime(), undefined);
+  // 没有启动器才能继承；已进入但身份未知的宿主不能借用父进程版本。
+  assert.equal(currentRuntime(left), left);
+  assert.equal(withRuntime(right, () => withRuntime(undefined, () => currentRuntime(left))), undefined);
+});
+
+test("无 JR 宿主时可点查精确要求，不能用项目自身的版本放行动作", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const app = await put("app.yaml", {
+    version: "0.1.0", runtime: "0.1.0", exports: { actions: { read: "./read.mjs" } },
+  });
+  await put("read.mjs", `import { writeFileSync } from "node:fs";
+    writeFileSync(new URL("loaded", import.meta.url), "");
+    export default () => 42;`);
+  async function call() {
+    const project = await openActions(app);
+    try {
+      return await project.call("read", null);
+    } finally {
+      await project.close();
+    }
+  }
+  assert.partialDeepStrictEqual(await queryEntries({ kind: "action", name: "read" }, app), { name: "read", runtime: "0.1.0" });
+  await assert.rejects(call(), /app\.yaml runtime.*0\.1\.0.*未知/);
+  assert(!existsSync(file("loaded")));
+  assert.equal(await withRuntime("0.1.0", call), 42);
+  assert(existsSync(file("loaded")));
+});
 
 test("中间项目的源码片段可单独挂载，也能与同一依赖的显式转导并用", async t => {
   const { file, put } = await projectWorkspace(t);

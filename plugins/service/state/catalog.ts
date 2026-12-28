@@ -6,6 +6,7 @@ import { digest } from "@just-run/contracts/json";
 import { loadBinding } from "@just-run/local/modules";
 import { isDigest } from "./archive.ts";
 import { frozenSource, prepareHostedAction, readHostedActions, selectHostedDependency } from "./hosted-action.ts";
+import { checkRuntime } from "@just-run/sources/release";
 import { hasManifest, manifestInput } from "../manifest-input.ts";
 import { checkName, object, text, type Binding, type Quotas, type Registry, readQuotas } from "@just-run/contracts";
 
@@ -74,6 +75,8 @@ async function manifestAction(host: string, name: string, input: unknown, frozen
     kind: "hosted" as const, consumer, alias, action, source,
     provider: await readHostedActions(file, doc), packageVersion,
   };
+  // 发行制品直接按锁取模块，不经过源码动作的作用域检查。
+  checkRuntime(pin.runtime, file);
   const actions = pin.exports.actions;
   if (!actions || !Object.hasOwn(actions, action)) throw new Error(alias + "." + action + "：公开动作不匹配");
   const entry = actions[action];

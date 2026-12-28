@@ -95,7 +95,6 @@ export async function openScope<T extends Source>(
   const chain = [...parents, identity];
   if (parents.includes(identity)) throw new Error("项目循环依赖：" + chain.join(" -> "));
   const definition = typeof source === "string" ? await scope.read(file) : source;
-  checkRuntime(definition.doc.runtime, file);
   const { refs } = definition;
   const selection = version === undefined ? undefined : selectVersion(Object.keys(refs), file, version);
 
@@ -189,10 +188,17 @@ async function locate(opened: Opened, name: string, publicOnly: boolean) {
   return { ...await publicLocation(child, match.name), asDefault: match.asDefault };
 }
 
+// 调用方打开执行环境时已核对使用方。判重或查询只定位声明，绑定时才核对命中的提供方。
+function selectedDeclaration(owner: ActionSource, { opened, name, group }: Pick<Action, "opened" | "name" | "group">) {
+  const provider = opened.definition;
+  if (provider !== owner) checkRuntime(provider.runtime, provider.file);
+  return actionDeclaration(opened, name, group);
+}
+
 export async function findAction(opened: Opened, name: string, publicOnly = false): Promise<Match | undefined> {
   const match = await locate(opened, name, publicOnly);
   if (!match || "unavailable" in match) return match;
-  const action = await actionDeclaration(match.opened, match.name, match.group);
+  const action = await selectedDeclaration(opened.definition, match);
   return "asDefault" in match ? { ...action, asDefault: match.asDefault } : action;
 }
 
@@ -213,8 +219,9 @@ export async function locateAction(owner: ActionSource, target: string, version?
 }
 
 export async function selectAction(owner: ActionSource, target: string, options: Selection = {}) {
-  const { opened, name, group } = await selectedLocation(owner, target, options);
-  const { at, module, settings } = await actionDeclaration(opened, name, group);
+  checkRuntime(owner.runtime, owner.file);
+  const selected = await selectedLocation(owner, target, options);
+  const { opened, name, at, module, settings } = await selectedDeclaration(owner, selected);
   return { owner: opened.definition, name, at, module, settings };
 }
 
@@ -239,14 +246,15 @@ export async function actionEntries(source: ActionInput, version?: string, targe
   if (mode && typeof source === "string") source = await (listing ? readActionSummaries : readActions)(source);
   const opened = await openScope(source, [], {}, scope, version);
   if (target === undefined && opened.versionAlias) await opened.dependency(opened.versionAlias);
-  const { actions, name: provider, defaultAction } = opened.definition;
+  const { actions, name: provider, defaultAction, runtime } = opened.definition;
   const entries: Extract<Entry, { kind: "action" }>[] = [];
   const names = target === undefined ? Object.keys(actions) : Object.hasOwn(actions, target) ? [target] : [];
   for (const name of names) {
     const entry = listing ? await actionSummary(opened, name) : await publicAction(opened, name);
     const reading = "spec" in entry && object(entry.spec)
       ? { manifest: opened.definition.file, docs: entry.spec.docs, documentation: entry.spec.documentation } : undefined;
-    entries.push({ name, declaredName: name, provider, defaultAction, ...entry.info, ...entry.settings, ...reading, kind: "action" });
+    entries.push({ name, declaredName: name, provider, defaultAction, ...(runtime && { requiredRuntime: runtime }),
+      ...entry.info, ...entry.settings, ...reading, kind: "action" });
   }
   return entries;
 }

@@ -10,7 +10,7 @@ import { loadModule } from "./modules.ts";
 import { readDocument } from "@just-run/dsl/document";
 import { deployment } from "./deployment.ts";
 import { readActions, type ActionSource } from "@just-run/declarations/manifest";
-import { checkRuntime } from "@just-run/sources/release";
+import { checkRuntime, currentRuntime } from "@just-run/sources/release";
 import {
   actionDeclaration, candidates, findAction, once, openScope, reuse,
   type Action, type Completed, type Match, type Options, type Opened, type ActionInput,
@@ -121,12 +121,17 @@ function actionLoader(
   definition: ActionSource, version?: string,
   scope = newScope(), { trail, prepared }: { trail?: Trail; prepared?: Map<string, LoadedBinding> } = {},
 ) {
-  checkRuntime(definition.doc.runtime, definition.file);
+  const initialHost = currentRuntime();
+  checkRuntime(definition.runtime, definition.file);
   const bindings = new Map<string, Promise<LoadedBinding | undefined>>();
   function resolve(name: string, walk: Traversal) {
-    const ready = prepared?.get(name);
+    // 清单选源可复用，组合预绑定和正在加载的绑定都只对各自的宿主版本有效。
+    const host = currentRuntime();
+    const ready = host === initialHost ? prepared?.get(name) : undefined;
     if (ready) return ready;
-    return once(bindings, name, async () => {
+    const key = (host ?? "") + "\0" + name;
+    return once(bindings, key, async () => {
+      if (host !== initialHost) checkRuntime(definition.runtime, definition.file);
       if (scope.localOnly) requireLocal(definition, name);
       const services = scope.services;
       const target = services?.owner === definition ? services.route(name) : undefined;
@@ -293,7 +298,8 @@ export async function loadActions(source: ActionInput, options: Options = {}): P
 }> {
   const opened = await openScope(source, [], {}, { read: readActions, dependencies: new Map() }, options.version);
   const { target } = options;
-  const limits = opened.definition.limits;
+  const { limits, runtime, file } = opened.definition;
+  checkRuntime(runtime, file);
   if (target === undefined) return { registry: await loadAll(opened), limits };
   const registry = new Map<string, LoadedBinding>();
   const selected = await findAction(opened, target);
@@ -322,6 +328,7 @@ async function loadAll(opened: Opened) {
       continue;
     }
     const provider = found.definition;
+    checkRuntime(provider.runtime, provider.file);
     const child = await loadAll(await openScope(provider, chain, walk, scope));
     for (const name of Object.keys(provider.actions)) {
       const binding = child.get(name)!;

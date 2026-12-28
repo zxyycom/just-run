@@ -8,6 +8,7 @@ import { exec, show } from "../../plugins/manager/index.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
 import { commandTree } from "../../plugins/declarations/discovery.ts";
 import { runStructuredCommand } from "../../plugins/local/command.ts";
+import { withRuntime } from "../../plugins/sources/release.ts";
 import { helpExamples } from "../support/help.ts";
 import { sourceLauncher } from "../support/launcher.ts";
 import { projectWorkspace } from "../support/workspace.ts";
@@ -116,20 +117,65 @@ test("deps 和 show 按用途读取声明，只有选中坏分支或完整检查
   assert.match(await cli(1, ...show, "action"), /missingActions/);
 });
 
-test("显式使用方的 runtime 不兼容时，不能加载或执行依赖命令", async t => {
+const observedCommand = `import { writeFileSync } from "node:fs";
+  writeFileSync(new URL("loaded", import.meta.url), "");
+  export default () => "ok";`;
+
+test("exec 的显式使用方或提供方 runtime 不兼容时，不能加载或执行依赖命令", async t => {
   const { cli, put, file } = await manager(t);
   const plugins = { book: "../tool/jr.yaml" };
   await put("app/jr.yaml", { runtime: "9.9.9", plugins });
-  await put("tool/jr.yaml", { exports: { cli: { show: { call: "./show.mjs" } } } });
-  await put("tool/show.mjs", `import { writeFileSync } from "node:fs";
-    writeFileSync(new URL("loaded", import.meta.url), "");
-    export default () => "ok";`);
-  const args = ["exec", "--in", "app", "--from", "book", "--", "show"];
-  assert.match(await cli(1, ...args), /app[/\\]jr\.yaml runtime.*9\.9\.9/);
+  await put("tool/jr.yaml", { runtime: "0.9.7", exports: { cli: {
+    show: { call: "./show.mjs", description: "展示书目" }, script: "./show.mjs",
+  } } });
+  await put("tool/show.mjs", observedCommand);
+  const run = (host: string, status: number, ...args: string[]) =>
+    withRuntime(host, () => cli(status, "exec", "--in", "app", "--from", "book", "--", ...args));
+  assert.match(await run("0.9.7", 0, "show", "--help"), /展示书目/);
+  assert.match(await run("0.9.7", 1, "show"), /app[/\\]jr\.yaml runtime.*9\.9\.9.*0\.9\.7/);
   assert(!existsSync(file("tool/loaded")));
-  await put("app/jr.yaml", { plugins });
-  assert.equal(await cli(0, ...args), "ok");
+  const detail = await cli(0, "show", "show", "--kind", "cli", "--in", "app", "--from", "book");
+  assert.partialDeepStrictEqual(JSON.parse(detail), { name: "show", runtime: "0.9.7" });
+  for (const command of ["show", "script"]) {
+    assert.match(await run("9.9.9", 1, command), /tool[/\\]jr\.yaml runtime.*0\.9\.7.*9\.9\.9/);
+    assert(!existsSync(file("tool/loaded")));
+  }
+  await put("app/jr.yaml", { plugins, runtime: "0.9.7" });
+  assert.equal(await run("0.9.7", 0, "show"), "ok");
   assert(existsSync(file("tool/loaded")));
+});
+
+test("同一命令树只检查选中的挂载路径，不能跳过转导项目的 runtime", async t => {
+  const { path, file, put } = await projectWorkspace(t);
+  await put("jr.yaml", { plugins: { tools: "./tools.yaml" } });
+  await put("tools.yaml", {
+    plugins: { via: "./via.yaml", book: "./book.yaml" },
+    exports: { cli: { notes: { commands: {
+      direct: "book#cli/read", indirect: "via#cli/forward", fragment: "via#/defs/part",
+    } } } },
+  });
+  await put("via.yaml", {
+    runtime: "0.1.0", plugins: { book: "./book.yaml" },
+    defs: { part: "book#cli/read" }, exports: { cli: { forward: "book#cli/read" } },
+  });
+  await put("book.yaml", { runtime: "0.9.7", exports: { cli: { read: { call: "./read.mjs" } } } });
+  await put("read.mjs", observedCommand);
+  const run = (host: string, route: string) => withRuntime(host, () =>
+    exec({ in: path, from: "tools", command: "notes", args: [route] }));
+  const viaConflict = /via\.yaml runtime.*0\.1\.0.*0\.9\.7/;
+  for (const [host, route, reason] of [
+    ["0.9.7", "indirect", viaConflict],
+    ["0.9.7", "fragment", viaConflict],
+    ["0.1.0", "indirect", /book\.yaml runtime.*0\.9\.7.*0\.1\.0/],
+  ] as const) {
+    const result = await run(host, route);
+    assert.equal(result.exitCode, 1, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, reason);
+    assert(!existsSync(file("loaded")));
+  }
+  assert.deepEqual(await run("0.9.7", "direct"), { exitCode: 0, stdout: "ok", stderr: "" });
+  assert(existsSync(file("loaded")));
 });
 
 test("传给命令的使用方目录不切换管理命令的默认查询环境", async t => {

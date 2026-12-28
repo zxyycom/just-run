@@ -4,6 +4,7 @@ import { commandRuntime } from "@just-run/declarations/command-runtime";
 import { launcher } from "@just-run/cli/invocation";
 import { failed } from "@just-run/cli/terminal";
 import { findManifest } from "@just-run/sources/dependencies";
+import { checkRuntime, hostVersion, withRuntime } from "@just-run/sources/release";
 import { readCommands } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts/values";
 import { commandTree } from "@just-run/declarations/discovery";
@@ -24,15 +25,19 @@ export async function startSource(manifest?: string) {
     }
     const runtime = commandRuntime(definition.file, name, runtimes[name]);
     const run = async (args: string[]) => runStructuredCommand(await commandTree(definition, name), args, { invocation: launcher() });
-    if (runtime.start) {
-      const { start } = await import(pathToFileURL(runtime.start).href);
-      if (typeof start !== "function") throw new Error(runtime.start + "：缺少 start 函数");
-      const command = Object.assign(run, { defaultCli: definition.defaultCli, sourceManifest: definition.file });
-      if (runtime.options) await start(command, runtime.options);
-      else await start(command);
-    } else {
-      writeTerminal(await run(process.argv.slice(2)));
-    }
+    const { doc } = definition;
+    await withRuntime(hostVersion(doc.name, doc.version), async () => {
+      checkRuntime(definition.runtime, definition.file);
+      if (runtime.start) {
+        const { start } = await import(pathToFileURL(runtime.start).href);
+        if (typeof start !== "function") throw new Error(runtime.start + "：缺少 start 函数");
+        const command = Object.assign(run, { defaultCli: definition.defaultCli, sourceManifest: definition.file });
+        if (runtime.options) await start(command, runtime.options);
+        else await start(command);
+      } else {
+        writeTerminal(await run(process.argv.slice(2)));
+      }
+    });
   } catch (error) {
     writeTerminal(failed(error));
   }

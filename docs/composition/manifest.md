@@ -99,11 +99,19 @@ JR 按约定的位置选取输入，插件解释和校验各自的内容。例�
 | 字段 | 谁使用 | 填写约定 |
 | --- | --- | --- |
 | `name`、`version`、`description` | 入口查询与 [JR 发行](../../plugins/build/docs/artifacts.md#构建与发布) | 项目名、版本字符串和用途。源码运行可省略，名称默认取目录名，版本默认 `local`。发行用精确版本；[插件包](../../plugins/build/docs/package.md)另由 `package.json` 指定包名和版本 |
-| `runtime` | JR 解析依赖和加载动作 | 可选，要求运行中的 Just Run 版本精确匹配，与工具自身的 `version` 分开 |
+| `runtime` | 安装发行依赖、构建和执行入口 | 可选，填写[所需 JR 宿主的精确版本](#核对-jr-宿主版本)，如 `runtime: 0.3.0` |
 | `buildRuntime` | 构建独立命令 | 公开命令树名 → [运行时与启动参数](../../plugins/build/docs/standalone.md#运行时与启动参数)。一般命令树可用默认运行时 |
 | `buildWorkers` | 构建子进程入口 | 内部入口名 → [本地 JS/TS 模块](../../plugins/build/docs/standalone.md#随命令交付子进程入口) |
 | `resources` | 构建与打包 | [列出文件、映射路径或生成资源](../../plugins/build/docs/resources.md) |
 | `deliveryPortable` | 目录交付 | 只有确认满足[可移植条件](../../plugins/delivery/docs/directory.md#作者如何声明可移植性)后才声明 `true`，同时核对随包的 JR 和依赖 |
+
+### 核对 JR 宿主版本
+
+`runtime` 校验已经启动的 JR，省略时本层不限制宿主版本。命令宿主看 [`global-jr check` 的 `jr`](../../plugins/launcher/README.md#检查运行环境)，服务端加载动作时以服务进程的 JR 为准。
+
+- **查询**：宿主版本未知或不匹配时，仍可用 [`deps`、`show` 或 `search` 分项目查要求](../../plugins/manager/docs/query.md#按项目核对宿主要求)。读取清单或锁时会校验格式，`runtime` 写成 `^0.3.0` 等范围会报错。
+- **执行**：只核对使用方、选中路径上的挂载或转导项目及最终提供方。每项要求都须与宿主版本完全相同，包括预发行和构建标识。无法确认或不匹配时，在加载对应模块前停止。
+- **安装 JR 发行依赖**：检查使用方和本次要安装的整棵发行依赖树。[按锁恢复](../../plugins/install/docs/releases.md#按锁恢复)所有依赖时，检查范围可能比运行一个入口更广。
 
 ## 编写入口示例
 

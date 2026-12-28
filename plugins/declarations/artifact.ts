@@ -1,10 +1,10 @@
-import { open } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { commandPath } from "@just-run/cli/syntax";
 import { commandOrigin, type Declaration } from "@just-run/cli/tree";
 import type { SettingsSource } from "./settings.ts";
 import { asJson } from "@just-run/contracts/json";
 import { exampleFields } from "@just-run/sources/metadata";
-import { checkArtifactPaths, splitDocs } from "@just-run/sources/release";
+import { checkArtifactPaths, hostVersion, splitDocs } from "@just-run/sources/release";
 import type { FullManifest } from "./manifest.ts";
 import { text, isStringArray, object } from "@just-run/contracts/values";
 import { maxDocumentBytes } from "@just-run/dsl/document";
@@ -110,10 +110,7 @@ function bindingSource(value: unknown, at: string): BindingSource | undefined {
 }
 
 // 定长尾标定位根记录。子记录偏移相对描述区起点；不 import 制品，不信任旁边的旧 build.json。
-export async function readDescription(
-  file: string, name: string, path: string[], selected?: { provider: string; version: string },
-) {
-  await using handle = await open(file, "r");
+async function readRoot(file: string, handle: FileHandle) {
   const stat = await handle.stat();
   if (!stat.isFile()) throw new Error(file + "：需要普通制品文件");
   const end = stat.size - marker.length - digits * 2 - 1;
@@ -161,6 +158,24 @@ export async function readDescription(
   }
 
   const root = await record(end - start - length, length);
+  const publisher = { provider: providerName(root, invalid), version: text(root.version, invalid) };
+  return { root, publisher, invalid, record, usage: () => ({ bytes, records, total: stat.size - start }) };
+}
+
+// 启动只认制品的发布方，不选择挂载入口、展开命令或遍历资源。
+export async function readArtifactRuntime(file: string) {
+  await using handle = await open(file, "r");
+  const root = await readRoot(file, handle);
+  if (root) return hostVersion(root.publisher.provider, root.publisher.version);
+}
+
+export async function readDescription(
+  file: string, name: string, path: string[], selected?: { provider: string; version: string },
+) {
+  await using handle = await open(file, "r");
+  const description = await readRoot(file, handle);
+  if (!description) return;
+  const { root, publisher: { provider, version }, invalid, record, usage } = description;
   const { entries, resources } = root;
   if (!object(entries) || !isStringArray(resources)) throw new Error(invalid);
   checkArtifactPaths(resources);
@@ -181,8 +196,6 @@ export async function readDescription(
     }
     settings = { version: declaration.version, value: asJson(entry.settings, invalid), provider };
   }
-  const provider = providerName(root, invalid);
-  const version = text(root.version, invalid);
   if (selected && (selected.provider !== provider || selected.version !== version)) {
     throw new Error(file + "：制品 " + provider + "@" + version + " 与所选 "
       + selected.provider + "@" + selected.version + " 不一致，请重新安装");
@@ -219,7 +232,7 @@ export async function readDescription(
   }
   const tree = await expand(root, 0);
   const invokedAs = Object.keys(entries).length > 1 && root.defaultCli !== name ? name : undefined;
-  return { tree, provider, version, resources, documentation: root.documentation, binding, invokedAs, settings, ...exampleFields(root, invalid), bytes, records, total: stat.size - start,
+  return { tree, provider, version, resources, documentation: root.documentation, binding, invokedAs, settings, ...exampleFields(root, invalid), ...usage(),
     defaultCli: root.defaultCli === undefined ? undefined : text(root.defaultCli, invalid),
     defaultAction: root.defaultAction === undefined ? undefined : text(root.defaultAction, invalid) };
 }

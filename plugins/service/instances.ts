@@ -77,6 +77,7 @@ export async function configureInstance(name: string, listen: string, autoStart:
 // 只在锁内确认拒连后解析已启用的发行锁。只读校验这一个制品，不安装、不查 PATH。
 async function globalHost(config: string) {
   const { directory, globalPins, materializeArtifact } = await import("@just-run/sources/cache");
+  const { checkRuntime } = await import("@just-run/sources/release");
   try {
     const candidates = Object.values(await globalPins()).filter(pin => pin.exports.cli?.["global-jr"]);
     const [pin] = candidates;
@@ -86,7 +87,8 @@ async function globalHost(config: string) {
     }
     const path = typeof spec === "string" ? spec : spec.module;
     const entry = join(directory(pin), path);
-    // globalPins 解析发行锁时已经核对平台和 runtime。
+    // 具名服务将由锁中的 JR 启动，不能拿来访项目的 JR 版本作比较。
+    checkRuntime(pin.runtime, pin.source, pin.version);
     await materializeArtifact(entry, pin.artifacts[path], pin.source, false);
     return { entry, version: pin.version };
   } catch (cause) {

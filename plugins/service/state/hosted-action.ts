@@ -6,6 +6,7 @@ import { loadModule } from "@just-run/local/modules";
 import { hostedFiles } from "./files.ts";
 import type { DependencyRef } from "@just-run/sources/references";
 import { readDependencies } from "@just-run/sources/dependencies";
+import { checkRuntime } from "@just-run/sources/release";
 import { selectDependency } from "@just-run/sources/resolve";
 import { readActions, type ActionSource } from "@just-run/declarations/manifest";
 import { compose, moduleParts, type Binding, type Json, type Quotas } from "@just-run/contracts";
@@ -18,7 +19,8 @@ type Selected = Awaited<ReturnType<typeof selectAction>>;
 
 // 静态绑定和动态接入都只按使用方声明选源。授权看声明，发行绑定还要核对实际选中的源。
 export async function selectHostedDependency(consumerManifest: string, alias: string, version?: string) {
-  const { refs } = await readDependencies(consumerManifest);
+  const { refs, runtime } = await readDependencies(consumerManifest);
+  checkRuntime(runtime, consumerManifest);
   if (!Object.hasOwn(refs, alias)) throw new Error(consumerManifest + "：未声明依赖 " + alias);
   const source = refs[alias];
   return { source, selected: await selectDependency(consumerManifest, alias, source, version) };

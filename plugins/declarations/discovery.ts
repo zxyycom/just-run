@@ -9,7 +9,7 @@ import { selectCommands } from "./command-selection.ts";
 import { entryInfo } from "@just-run/sources/metadata";
 import { entryReader, readCommands, readSearchEntries, readSettingsCommands, type ActionSource, type CommandSource, type FullManifest } from "./manifest.ts";
 import { summary } from "./details.ts";
-import type { Pins } from "@just-run/sources/release";
+import { checkRuntime, type Pins } from "@just-run/sources/release";
 import { browseSource } from "@just-run/sources/resolve";
 import {
   actionEntries, candidates, openScope, reuse, scopedDependency,
@@ -22,6 +22,7 @@ type Commands = Opened<CommandSource>;
 export type Entry = {
   name: string;
   version: string;
+  requiredRuntime?: string;
   provider: string;
   description: string;
   example?: Json;
@@ -40,6 +41,30 @@ export type Entry = {
 );
 
 type Command = Extract<Entry, { kind: "cli" }>;
+
+// CLI 按挂载路径浅拷贝绑定。符号键随副本传递，不进入 JSON；发现和执行可来自不同的包副本。
+const runtimePath = Symbol.for("just-run.command-runtime");
+type Requirement = { readonly file: string; readonly runtime: string };
+type Target = { manifest: string; [runtimePath]?: readonly Requirement[] };
+
+export function recordCommandRuntime(
+  { file, runtime }: Pick<CommandSource, "file" | "runtime">,
+  command: Pick<CommandTree, "targets"> | { manifest: string; targets?: never },
+) {
+  if (runtime === undefined) return;
+  const owner = { file, runtime };
+  const local = [owner];
+  const targets: Iterable<Target> = command.targets ? command.targets.values() : [command];
+  for (const target of targets) {
+    // 要求都是精确版本。宿主若满足最外层，至多检查到内层第一个不同版本即可定位冲突。
+    const conflict = target[runtimePath]?.find(item => item.runtime !== runtime);
+    target[runtimePath] = conflict ? [owner, conflict] : local;
+  }
+}
+
+export function checkCommandRuntime(target: Target) {
+  for (const { file, runtime } of target[runtimePath] ?? []) checkRuntime(runtime, file);
+}
 
 // 挂载名属于本层，原声明身份随命令树传递，不从调用目标推断。
 export function commandDeclaration(tree: CommandTree["tree"]) {
@@ -85,8 +110,8 @@ export async function searchSummaries(file: string, raw: Json, kind?: Entry["kin
       ? { value: spec.capabilities, path: sourcePath(file, source.sources, child("/exports/actions", entry.name) + "/capabilities") } : undefined;
     return { ...summary(entry), capabilities };
   });
-  const { name, version, description } = source;
-  return { name, version, description, entries: summaries };
+  const { name, version, description, runtime } = source;
+  return { name, version, description, runtime, entries: summaries };
 }
 
 export async function listEntries(
@@ -132,8 +157,9 @@ function listing(source: CommandSource, parents: string[], query: Query, scope: 
 
 async function declarations(opened: Commands, { names, fragments }: Query, walk: Walk): Promise<Listing> {
   const { definition, chain, scope } = opened;
-  const { file, name: provider, version, defaultCli } = definition;
-  const origin = { provider, version, defaultCli, defaultAction: "defaultAction" in definition && typeof definition.defaultAction === "string" ? definition.defaultAction : undefined };
+  const { file, name: provider, version, defaultCli, runtime } = definition;
+  const origin = { provider, version, defaultCli, ...(runtime && { requiredRuntime: runtime }),
+    defaultAction: "defaultAction" in definition && typeof definition.defaultAction === "string" ? definition.defaultAction : undefined };
   const entries: Command[] = [];
   const selected = selectCommands(definition, names, fragments);
   const imports = await commandImports(opened, selected.imports, walk);
@@ -172,6 +198,7 @@ async function declarations(opened: Commands, { names, fragments }: Query, walk:
   }
   // 只有完整命令表能判定默认名是否存在。点名和片段挂载都可能裁掉有效的默认入口。
   if (defaultCli && !names && !fragments?.size) requireTree(definition, entries, defaultCli);
+  if (definition.runtime) for (const entry of entries) recordCommandRuntime(definition, entry);
   return { entries, expand: commands.expand };
 }
 
@@ -203,6 +230,7 @@ async function commandImports(
       entries: child.entries,
       internal(pointer) {
         const { spec, targets, settings, capabilities } = child.expand(pointer, fragments.get(pointer), pointer.slice(1));
+        recordCommandRuntime(definition, { targets });
         return { name: pointer, tree: spec, targets, settings, capabilities };
       },
     });

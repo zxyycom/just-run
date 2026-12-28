@@ -80,7 +80,7 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
 
   async function collect(source: Source | ResolvedDependency, alias?: string, find?: ReturnType<typeof browseSource>) {
     const { file, doc = await readDocument(file) } = source;
-    const { name, version: projectVersion, description, entries } = kind === "plugin"
+    const { name, version: projectVersion, description, runtime, entries } = kind === "plugin"
       ? { ...pluginSummary(file, doc), entries: [] } : await searchSummaries(file, doc, kind, find);
     const candidates: Candidate[] = entries;
     if (!kind || kind === "plugin") {
@@ -104,7 +104,7 @@ export async function searchEntries(query: Query, owner?: Source & { global: boo
         expected: { file, provider, projectVersion, version: candidateVersion,
           ...(entry.declaration && { declaration: entry.declaration }) },
       };
-      results.push({ kind, name, provider, version: candidateVersion, description,
+      results.push({ kind, name, provider, version: candidateVersion, description, ...(runtime && { runtime }),
         ...(alias && { alias }), file, projectVersion, ...match, sources, show });
     }
     return results;

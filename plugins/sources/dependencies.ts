@@ -5,6 +5,7 @@ import { entryFields } from "@just-run/dsl";
 import { readDocument } from "@just-run/dsl/document";
 import type { Json } from "@just-run/contracts";
 import { dependencies } from "./references.ts";
+import { readRuntime } from "./release.ts";
 
 export async function findManifest(start = process.cwd()): Promise<string | undefined> {
   for (let dir = resolve(start); ; dir = dirname(dir)) {
@@ -24,6 +25,6 @@ export async function requireManifest() {
 export async function readDependencies(path: string, raw?: Json) {
   const file = resolve(path);
   const doc = entryFields(raw === undefined ? await readDocument(file) : raw, file,
-    ["plugins", "devPlugins"], [], { plugins: "byName" });
-  return { file, refs: dependencies(doc, file, true) };
+    ["plugins", "devPlugins", "runtime"], [], { plugins: "byName" });
+  return { file, refs: dependencies(doc, file, true), runtime: readRuntime(doc.runtime, file) };
 }

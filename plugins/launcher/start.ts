@@ -3,6 +3,7 @@ import { hasOwnCommands, readCommands, readGlobal } from "@just-run/declarations
 import { commandTree } from "@just-run/declarations/discovery";
 import { runStructuredCommand } from "@just-run/local/command";
 import { consumerManifest } from "@just-run/manager/target";
+import { withRuntime } from "@just-run/sources/release";
 import { writeTerminal } from "@just-run/cli/output";
 import type { Terminal } from "@just-run/cli";
 import { failed } from "@just-run/cli/terminal";
@@ -16,9 +17,13 @@ export async function start(defaultCommand: DefaultCommand, options: Record<stri
     if (environment !== "nearest" && environment !== "global") {
       throw new Error("启动参数 environment 需要 nearest 或 global");
     }
-    writeTerminal(await runEnvironment(process.argv.slice(2), environment, defaultCommand, {
+    const run = () => runEnvironment(process.argv.slice(2), environment, defaultCommand, {
       launcherEntry: process.argv[1], sourceManifest: defaultCommand.sourceManifest, launcherOptions: options,
-    }));
+    });
+    // 源码和普通 Node 包已由 startSource 建立上下文。单文件只认自身的根描述。
+    if (defaultCommand.sourceManifest) return writeTerminal(await run());
+    const { readArtifactRuntime } = await import("@just-run/declarations/artifact");
+    writeTerminal(await withRuntime(await readArtifactRuntime(import.meta.filename), run));
   } catch (error) {
     writeTerminal(failed(error));
   }

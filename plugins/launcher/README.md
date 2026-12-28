@@ -11,6 +11,8 @@
 
 例如在[笔记项目](../../examples/command-tree/jr.yaml)目录，`jr notes count "Quick start"` 输出 `11`，`jr check` 则找不到命令。用 `global-jr check` 检查 JR 本身。
 
+要换 JR 版本，运行目标版本的入口。切换 `JR_HOME` 改变全局环境，[`--version`](../install/docs/releases.md#临时试用) 临时选择发行依赖，两者都不会替换正在运行的 JR。
+
 启动器不替命令选[操作对象](../../docs/composition/tools.md#选择操作范围)。仍在笔记目录运行 `global-jr run count.yaml`，全局提供 `run`，笔记项目提供动作，首项回执的 `result` 为 `11`。
 
 ## 临时使用两个命令
@@ -54,11 +56,17 @@ global-jr --help
 jr --help
 ```
 
-检查默认的 `check` 返回的 JSON：
+默认的 `check` 返回 JSON。先看 `entry`（实际启动文件的绝对路径）和 `jr`（本次 JR 宿主版本）。只有 `jr` 命令时，在项目外运行 `jr check`。
 
-- `ok: true` 表示当前 `node` 版本满足启动参数 `required`。版本不符时命令以非零状态退出，对照 `node -v` 和报错中的要求。自检不验证业务插件。
-- `entry` 是实际启动文件的绝对路径。只有 `jr` 时，在项目外用 `jr check` 找到它。需要另一入口时，按[会话函数](#临时使用两个命令)指定这个文件。
-- `readme` 仅在入口目录（源码模式为宿主清单目录）同时有 `README.md` 和 `skills/just-run/SKILL.md` 两个文件时返回。它指向本版 README，不能据此断定全部示例齐备。
+| 启动方式 | `jr` 的来源 | 查找随版资料的位置 |
+| --- | --- | --- |
+| 源码或普通 Node 包 | `just-run` 宿主根清单 `jr.yaml` 中的 `version` | 宿主清单所在目录 |
+| 单文件（含完整安装中的入口） | 单文件根描述中发布方 `just-run` 的版本 | 单文件所在目录 |
+
+`ok: true` 表示已确认 JR 版本，且当前 `node` 版本满足 `required`。业务插件的[宿主要求](../../docs/composition/manifest.md#核对-jr-宿主版本)另行核对。
+自检失败时命令非零退出。宿主版本未知时按上表核对来源；Node.js 版本不符时对照 `node -v` 和报错中的要求。
+
+只有同时找到 `README.md` 和 `skills/just-run/SKILL.md` 时才返回 `readme`。它指向本版 README，不能据此断定全部示例齐备。
 
 后两条帮助用于对照[命令环境](#确认用的是哪一份-jr)，在项目外可能相同。要在新终端也直接输入命令名，另行[启用并创建链接](../install/docs/commands.md#全局启用-jr)。
 
@@ -105,5 +113,7 @@ JS
 按 [JR 的示例](../build/docs/standalone.md#示例jr-如何共用一个文件)将 `start` 指向 `@just-run/launcher` 的根入口。
 `start(defaultCommand, options)` 读取进程参数，按 `options.environment`（`nearest` 或 `global`）分派并写出终端结果。
 
-挂载 [`check`](jr.yaml) 时还须在 `options.node` 提供有效的 Node.js 版本范围。
-直接调用 `runEnvironment` 时，第四个参数可传 `{ launcherEntry, sourceManifest, launcherOptions }`，供自检定位宿主并读取 `launcherOptions.node`。
+挂载 [`check`](jr.yaml) 时，须由能[确认版本](#检查运行环境)的 JR 入口启动，并在 `options.node` 提供有效的 Node.js 版本范围。
+
+直接调用 `runEnvironment` 时，第四个参数可传 `{ launcherEntry, sourceManifest, launcherOptions }`。
+自检据此定位入口和资料，并读取 `launcherOptions.node`。这些参数不设置 JR 宿主版本。

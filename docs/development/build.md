@@ -6,6 +6,7 @@
 
 | 验收目标 | 命令与观察点 |
 | --- | --- |
+| 两版 JR 共用一份项目锁 | [`node tests/distribution/runtime-version.integration.ts <A.mjs> <B.mjs>`](../../tests/distribution/runtime-version.integration.ts) 传入两个单文件的绝对路径，末尾可追加两版的预期版本。版本须不同且均非 `0.1.0`。核对查询和加载范围 |
 | 两轮自构建 | [`node tests/distribution/build.integration.ts`](../../tests/distribution/build.integration.ts) 用首轮 CLI 再构建一次，核对两轮入口、资源、内嵌 Skill 和普通项目构建。退出时清理临时产物 |
 | 资源准备 | [`node tests/distribution/resources.integration.ts`](../../tests/distribution/resources.integration.ts) 核对资源更新、路径冲突和失败后保留原输出。Windows 临时目录须能创建目录联接 |
 | 发行与更新 | [`node tests/distribution/release.integration.ts`](../../tests/distribution/release.integration.ts) 查两轮本地发布、历史清单、相对依赖、外置 Schema、同版换件与失败保留旧锁 |

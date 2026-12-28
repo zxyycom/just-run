@@ -6,6 +6,7 @@ import { defaultActionName, dependencies } from "@just-run/sources/references";
 import { globalFile } from "@just-run/sources/cache";
 import { requireManifest } from "@just-run/sources/dependencies";
 import { exampleFields } from "@just-run/sources/metadata";
+import { readRuntime } from "@just-run/sources/release";
 import { object, readQuotas, text, type Json } from "@just-run/contracts";
 
 export async function readManifest(file: string, raw?: Json): Promise<Json> {
@@ -30,12 +31,13 @@ function identity(file: string, doc: Record<string, Json>) {
   const name = doc.name === undefined ? basename(dirname(file)) : text(doc.name, file + " name");
   const version = doc.version === undefined ? "local" : text(doc.version, file + " version");
   const description = doc.description === undefined ? "" : text(doc.description, file + " description");
-  return { name, version, description };
+  const runtime = readRuntime(doc.runtime, file);
+  return { name, version, description, ...(runtime && { runtime }) };
 }
 
 // 只有模块的插件也有独立身份；不为识别插件展开入口或依赖。
 export function pluginSummary(file: string, raw: Json) {
-  return identity(file, expandFields(raw, file, ["name", "version", "description"]));
+  return identity(file, expandFields(raw, file, ["name", "version", "description", "runtime"]));
 }
 
 function origin(file: string, doc: Record<string, Json>) {
@@ -67,9 +69,10 @@ export async function readActions(path: string, raw?: Json, extra: readonly stri
   if (!keys) fields.push(...examples);
   const { declarations, fields: doc } = await selectActionFields(path, raw, fields, keys);
   const { file, actions } = declarations;
+  const runtime = readRuntime(doc.runtime, file);
   const refs = dependencies(doc, file, true);
   const defaultAction = defaultActionName(doc.defaultAction, file + " defaultAction", actions);
-  return { ...declarations, doc, refs, defaultAction };
+  return { ...declarations, doc, refs, defaultAction, ...(runtime && { runtime }) };
 }
 
 // 判重和定位命令的动作绑定只需要表中的名字和默认名。

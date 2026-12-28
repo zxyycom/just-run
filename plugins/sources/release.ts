@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile } from "node:fs/promises";
 import { address } from "@just-run/paths/location";
 import { isDeviceName } from "@just-run/paths";
@@ -41,7 +42,28 @@ export interface Pin {
 }
 
 const platform = process.platform + "-" + process.arch;
-export const runtimeVersion = "0.1.0";
+
+// 制品和它调用的源码可能各自携带 Sources。共享上下文入口，不在进程上保存“当前版本”。
+const hostKey = Symbol.for("just-run.runtime-version");
+type Host = { version: string | undefined };
+const shared: typeof globalThis & { [hostKey]?: AsyncLocalStorage<Host> } = globalThis;
+const host = shared[hostKey] ??= new AsyncLocalStorage<Host>();
+
+// 只接受宿主自己声明的身份，不用目录名或挂载项目补全。
+export function hostVersion(name: unknown, version: unknown) {
+  return name === "just-run" && exactVersion(version) ? version : undefined;
+}
+
+export function withRuntime<T>(version: string | undefined, run: () => T): T {
+  if (version !== undefined && !exactVersion(version)) throw new Error("JR 宿主需要精确的发行版本");
+  return host.run({ version }, run);
+}
+
+export function currentRuntime(inherited?: string) {
+  // 仅无启动器的独立子进程可继承。单文件已进入宿主上下文，缺少根描述也不能借用父进程版本。
+  const active = host.getStore();
+  return active ? active.version : inherited;
+}
 
 // 构建记录保留未声明和显式 false 的区别；只有 true 能让交付方考虑跨平台安装。
 export function readDeliveryPortable(value: unknown, file?: string) {
@@ -49,12 +71,19 @@ export function readDeliveryPortable(value: unknown, file?: string) {
   throw new Error((file ? file + "：" : "") + "deliveryPortable 需要布尔值");
 }
 
-export function checkRuntime(value: unknown, file: string) {
-  if (value !== undefined && value !== runtimeVersion) {
-    const required = typeof value === "string" ? "，要求 " + value : "";
-    throw new Error(file + " runtime：需要精确的 Just Run 版本" + required + "，当前 " + runtimeVersion);
-  }
+// 读取整份锁时仍要拒绝坏声明，但不能在这里替所有潜在调用判断兼容性。
+export function readRuntime(value: unknown, file: string) {
+  if (value !== undefined && !exactVersion(value)) throw new Error(file + " runtime：需要精确的 Just Run 版本");
   return value;
+}
+
+export function checkRuntime(value: unknown, file: string, actual = currentRuntime()) {
+  const required = readRuntime(value, file);
+  if (required === undefined) return;
+  if (actual !== required) {
+    throw new Error(file + " runtime：要求 Just Run " + required + "，当前 " + (actual ?? "JR 宿主版本未知"));
+  }
+  return required;
 }
 
 export function exactVersion(version: unknown): version is string {
@@ -192,7 +221,7 @@ export function contractFiles(key: string, spec: ModuleEntry, artifacts: Pin["ar
 function pinData(doc: Record<string, unknown>, source: string, plugins: Pins, chosen: string, files: unknown, mode?: "browse"): Pin {
   const name = text(doc.name, "name");
   const version = text(doc.version, "version");
-  const runtime = checkRuntime(doc.runtime, source);
+  const runtime = readRuntime(doc.runtime, source);
   const limits = "limits" in doc ? readQuotas(doc.limits, source + " limits", "limits") : undefined;
   if (!exactVersion(version)) throw new Error("需要精确版本：" + version);
   const artifacts: Record<string, Artifact> = Object.create(null);
@@ -439,7 +468,7 @@ async function releaseManifest(file: string, range?: string) {
   const selected = await selectedManifest(file, range);
   const { doc, manifest } = selected;
   if (!manifest && !("artifacts" in doc) && !file.startsWith("https:")) {
-    checkRuntime(doc.runtime, file);
+    readRuntime(doc.runtime, file);
     return undefined;
   }
   return selected;

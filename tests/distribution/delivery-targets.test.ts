@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { extractDelivery, writeArchive } from "../../plugins/delivery/archive.ts";
 import { main } from "../../plugins/delivery/install.ts";
-import { verifyInstallation } from "../../plugins/delivery/managed.ts";
-import { checkPackageTarget, portableFile } from "../../plugins/delivery/targets.ts";
+import { installTree, verifyInstallation } from "../../plugins/delivery/managed.ts";
+import { prepareNode } from "../../plugins/delivery/pnpm.ts";
+import { checkPackageTarget, deliveryTarget, portableFile } from "../../plugins/delivery/targets.ts";
+import { projectWorkspace } from "../support/workspace.ts";
 
 const platform = process.platform + "-" + process.arch;
 const jr = { kind: "jr" as const, name: "just-run", version: "1.0.0" };
@@ -21,16 +23,98 @@ test("运行依赖的限制优先于作者声明，普通脚本和随版资料�
     ["jr/packages/native.node", "native"],
     ["project/tool.mjs", "\x00\x01"],
     ["package.json", '{"cpu":["arm64"]}'],
-    ["jr/pnpm-lock.yaml", "packages: {tool: {os: [linux]}}"],
     ["project/node_modules/tool/package.json", JSON.stringify({ os: [process.platform] })],
-    ["project/package.json", '{"os":["other"],"os":[]}'],
+    ["project/package.json", '{"requiresBuild":true,"\\u0072equiresBuild":false}'],
     ["project/docs/helper.cjs", "MZ"],
     ["project/node_modules/tool/package.json", '{"libc":["musl"]}'],
-    ["project/pnpm-lock.yaml", "packages:\n  example@1.0.0:\n    cpu: [x64]\n"],
-    ["project/pnpm-lock.yaml", "packages: {}\nsnapshots:\n  example@1.0.0:\n    requiresBuild: true\n"],
-    ["project/.jr-releases/a/.dependencies/b/release.json", '{"platform":"linux-x64"}'],
     ["project/.jr-releases/a/jr.yaml", "deliveryPortable: false"],
   ]) assert.equal(portableFile(path, Buffer.from(data)), false, path);
+});
+
+const lockHeader = "lockfileVersion: '9.0'\nimporters:\n  .:\n    optionalDependencies:\n      tool: {specifier: 1.0.0, version: 1.0.0}\n";
+const packages = "packages:\n  tool@1.0.0:\n    resolution: {integrity: sha512-" + hash("sha512", "tool", "base64") + "}\n";
+const snapshots = "snapshots:\n  tool@1.0.0: {}\n";
+const lock = lockHeader + packages + snapshots;
+const overLimit = 1024 * 1024 + 1;
+
+test("生产锁按 9.0 的包和快照判平台，大锁不能掩盖限制，坏锁不能声明通用", () => {
+  const padding = "#".padEnd(overLimit - lock.length - 1, "x") + "\n";
+  const path = "project/pnpm-lock.yaml";
+  assert.equal(portableFile(path, Buffer.from(padding + lock)), true);
+  for (const text of [
+    lockHeader + packages + "    os: [linux]\n" + snapshots,
+    lockHeader + packages + "    cpu: [x64]\n" + snapshots,
+    lock.replace("1.0.0: {}", "1.0.0: {requiresBuild: true}"),
+  ]) assert.equal(portableFile(path, Buffer.from(padding + text)), false, text);
+  for (const text of [
+    lock.replace("9.0", "8.0"), packages + snapshots,
+    lockHeader + "packages: []", lockHeader + "packages: {}\nsnapshots: {tool: null}",
+    lockHeader + "packages: {tool: {os: [linux]}}\n" + packages + snapshots,
+    lockHeader + "packages: &pins {}\nsnapshots: *pins", lock + "---\n{}",
+  ]) assert.equal(portableFile("jr/pnpm-lock.yaml", Buffer.from(text)), false, text);
+});
+
+test("交付准备原样保留包与锁的字节，拒绝重复键、别名和多文档", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const pkg = '{"optionalDependencies":{"tool":"1.0.0"}}';
+  const largeLock = (lock + "#").padEnd(overLimit, "x");
+  await put("src/package.json", pkg.padEnd(overLimit));
+  await put("src/pnpm-lock.yaml", largeLock);
+  await mkdir(file("target"));
+  await prepareNode(file("src"), file("target"));
+  assert.equal(await readFile(file("target/package.json"), "utf8"), pkg.padEnd(overLimit));
+  assert.equal(await readFile(file("target/pnpm-lock.yaml"), "utf8"), largeLock);
+  await mkdir(file("invalid"));
+  for (const [json, yaml, error] of [
+    [pkg, lock + "packages: {}\n", /重复键/],
+    [pkg, lockHeader + "packages: &pins {}\nsnapshots: *pins", /别名/],
+    [pkg, lock + "---\n{}", /单个文档/],
+    ['{"os":["other"],"\\u006fs":[]}', lock, /重复键/],
+  ] as const) {
+    await put("src/package.json", json);
+    await put("src/pnpm-lock.yaml", yaml);
+    await assert.rejects(prepareNode(file("src"), file("invalid")), error);
+  }
+});
+
+test("同一份 JSON 作运行包可安装和启动，显式作为 JR 清单时仍限字节和节点", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const path = "project/lib/package.json";
+  const inputs = { packages: new Set([path]), manifests: new Set<string>() };
+  const identity = { kind: "app" as const, name: "app", version: "1.0.0" };
+  const install = (name: string) => installTree(file("stage"), file(name), identity, false, undefined, { ...deliveryTarget(), inputs });
+  const component = { name: "lib", version: "2.0.0" };
+  const large = JSON.stringify({ ...component, description: "x".repeat(overLimit) });
+  const many = JSON.stringify({ ...component, data: Array(100_000).fill(0) });
+  for (const [name, text, error] of [["bytes", large, /1 MiB/], ["nodes", many, /过大/]] as const) {
+    await put("stage/" + path, text);
+    inputs.manifests.clear();
+    assert.equal(portableFile(path, Buffer.from(text), inputs), true);
+    await install(name);
+    assert.deepEqual(await verifyInstallation(file(name)), identity);
+    const manifest = JSON.parse(await readFile(file(name + "/manifest.json"), "utf8"));
+    assert.partialDeepStrictEqual(manifest.files[path], { component, hash: hash("sha256", text) });
+    inputs.manifests.add(path);
+    assert.equal(portableFile(path, Buffer.from(text), inputs), false);
+    await assert.rejects(install("invalid"), error);
+  }
+  await put("stage/" + path, { engines: { node: "<22" } });
+  await assert.rejects(install("invalid"), /engines\.node/);
+  inputs.manifests.clear();
+  await put("stage/" + path, { description: "x".repeat(overLimit), os: ["!" + process.platform] });
+  await assert.rejects(install("invalid"), /os 与当前平台/);
+  await writeFile(file("stage/" + path), Buffer.from('{"name":"\xff"}', "latin1"));
+  await assert.rejects(install("invalid"), /UTF-8/);
+});
+
+test("发行快照按锁定平台而非报告大小判断，不接受损坏或歧义记录", () => {
+  const path = "project/.jr-releases/a/.dependencies/b/release.json";
+  const report = { name: "tool", version: "1.0.0", platform: "default", files: { "index.mjs": hash("sha256", "") } };
+  assert.equal(portableFile(path, Buffer.from(JSON.stringify(report).padEnd(overLimit))), true);
+  for (const text of [
+    JSON.stringify({ ...report, platform }), JSON.stringify({ ...report, files: { "index.mjs": "bad" } }),
+    '{"platform":"linux-x64",' + JSON.stringify(report).slice(1),
+  ]) assert.equal(portableFile(path, Buffer.from(text)), false, text);
 });
 
 test("包要求接受当前机和纯排除名单，显式排除和无效声明不能被忽略", () => {

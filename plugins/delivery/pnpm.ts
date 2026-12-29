@@ -5,13 +5,13 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
 import { parse, stringify } from "yaml";
-import { readDocument } from "@just-run/dsl/document";
 import { exactVersion } from "@just-run/sources/release";
 import { object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
 import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "@just-run/pnpm";
 import { deliveryPath } from "./archive.ts";
+import { isProjectLock, parseDeliveryDocument } from "./targets.ts";
 
 const productionGroups = ["dependencies", "optionalDependencies"] as const;
 const dependencyGroups = [...productionGroups, "devDependencies"] as const;
@@ -90,10 +90,16 @@ async function copyLockedTarballs(sourceDir: string, target: string, entries: Ma
   return copied.keys();
 }
 
+function lockTable(lock: Record<string, unknown>, section: string): Record<string, unknown> {
+  const table = lock[section];
+  if (table === undefined) return {};
+  if (!object(table)) throw new Error("pnpm-lock.yaml " + section + "：需要对象");
+  return table;
+}
+
 function checkLockReferences(lock: Record<string, unknown>, importer: Record<string, unknown>, packages: Record<string, unknown>,
   tarballs: Map<string, Tarball>, ignored: ReadonlySet<string>) {
-  const snapshots = lock.snapshots ?? {};
-  if (!object(snapshots)) throw new Error("pnpm-lock.yaml snapshots：需要对象");
+  const snapshots = lockTable(lock, "snapshots");
   for (const [table, imported] of [[importer, true], ...Object.values(snapshots).map(snapshot => [snapshot, false] as const)] as const) {
     if (!object(table)) throw new Error("pnpm-lock.yaml：依赖表无效");
     for (const group of dependencyGroups) {
@@ -135,15 +141,15 @@ function tarballPath(sourceDir: string, spec: string, at: string) {
 type DevSelection = { omit: ReadonlySet<string>; include: ReadonlySet<string>; work: string };
 
 export async function prepareNode(sourceDir: string, target: string, selection?: DevSelection) {
-  if (!selection || !selection.omit.size && !selection.include.size) return prepareNodeFiles(sourceDir, target);
+  const source = await readNodeFiles(sourceDir);
+  if (!selection || !selection.omit.size && !selection.include.size) return prepareNodeFiles(source, target);
   const scratch = join(selection.work, "node-delivery");
   await mkdir(scratch);
   // 先用既有规则校验源锁、来源和本地包；只对独占副本调用 pnpm。
-  const prepared = await prepareNodeFiles(sourceDir, scratch, selection.omit);
-  const pkg = prepared.pkg;
-  const before: unknown = parse(await readFile(join(scratch, "pnpm-lock.yaml"), "utf8"));
+  const prepared = await prepareNodeFiles(source, scratch, selection.omit);
+  const pkg = prepared.pkg, before = source.lock;
   const dev = pkg.devDependencies;
-  if (!object(dev)) return prepareNodeFiles(scratch, target);
+  if (!object(dev)) return prepareNodeFiles(await readNodeFiles(scratch), target);
   let changed = false;
   for (const name of selection.omit) {
     if (Object.hasOwn(dev, name)) { delete dev[name]; changed = true; }
@@ -171,9 +177,11 @@ export async function prepareNode(sourceDir: string, target: string, selection?:
     });
     const run = await pnpm(scratch, env, selection.work);
     await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile", ...(prepared.workspace ? [] : ["--ignore-workspace"])]);
-    const after: unknown = parse(await readFile(join(scratch, "pnpm-lock.yaml"), "utf8"));
-    if (!object(before) || !object(after) || !object(before.importers) || !object(after.importers)
-      || !object(before.importers["."]) || !object(after.importers["."])) throw new Error("pnpm-lock.yaml：交付锁无效");
+  }
+  // 用同一份锁做前后比较和交付准备，不按路径再读一次。
+  const staged = await readNodeFiles(scratch);
+  if (changed) {
+    const after = staged.lock;
     const oldImporter = before.importers["."], newImporter = after.importers["."];
     for (const group of dependencyGroups) {
       const oldGroup = object(oldImporter[group]) ? oldImporter[group] : {};
@@ -189,31 +197,34 @@ export async function prepareNode(sourceDir: string, target: string, selection?:
       }
     }
     for (const section of ["packages", "snapshots"]) {
-      const oldTable = before[section] ?? {}, newTable = after[section] ?? {};
-      if (!object(oldTable) || !object(newTable)) throw new Error("pnpm-lock.yaml " + section + "：需要对象");
+      const oldTable = lockTable(before, section), newTable = lockTable(after, section);
       for (const [id, pin] of Object.entries(newTable)) {
         if (!isDeepStrictEqual(pin, oldTable[id])) throw new Error("pnpm-lock.yaml " + id + "：离线交付不能改变锁定依赖");
       }
     }
   }
-  return prepareNodeFiles(scratch, target);
+  return prepareNodeFiles(staged, target);
 }
 
-async function prepareNodeFiles(sourceDir: string, target: string, omittedDev: ReadonlySet<string> = new Set()) {
+async function readNodeFiles(sourceDir: string) {
   const file = join(sourceDir, "package.json"), lockFile = join(sourceDir, "pnpm-lock.yaml");
   await sourceFile(sourceDir, file);
   await sourceFile(sourceDir, lockFile);
-  const rawPackage = await readFile(file, "utf8"), rawLock = await readFile(lockFile, "utf8");
-  const pkg: unknown = JSON.parse(rawPackage), lock: unknown = parse(rawLock);
-  if (!object(pkg)) throw new Error("package.json：需要对象");
+  const rawPackage = await readFile(file), rawLock = await readFile(lockFile);
+  const pkg = parseDeliveryDocument(file, rawPackage, "json");
+  const lock = parseDeliveryDocument(lockFile, rawLock, "lock");
   if (installScripts(pkg)) throw new Error("package.json：部署不执行安装脚本，请先移除安装期依赖");
-  if (pkg.workspaces !== undefined || !object(lock) || lock.lockfileVersion !== "9.0"
-    || !object(lock.importers) || !object(lock.importers["."]) || Object.keys(lock.importers).length !== 1) {
+  if (pkg.workspaces !== undefined || !isProjectLock(lock)) {
     throw new Error("pnpm-lock.yaml：只支持独立项目的 9.0 锁，不支持工作区");
   }
   if (lock.patchedDependencies !== undefined) throw new Error("pnpm-lock.yaml：离线部署暂不支持补丁");
-  const packages = lock.packages ?? {};
-  if (!object(packages)) throw new Error("pnpm-lock.yaml packages：需要对象");
+  return { sourceDir, rawPackage, rawLock, pkg, lock };
+}
+
+async function prepareNodeFiles(source: Awaited<ReturnType<typeof readNodeFiles>>, target: string,
+  omittedDev: ReadonlySet<string> = new Set()) {
+  const { sourceDir, rawPackage, rawLock, pkg, lock } = source;
+  const packages = lockTable(lock, "packages");
   const importer = lock.importers["."];
   const entries = new Map<string, Tarball>();
   const missingAllowed = new Set<string>();
@@ -400,8 +411,7 @@ export async function installNode(root: string, config: string, { pkg, workspace
         const dir = child ? join(scope, child) : scope;
         if (!(await lstat(dir)).isDirectory()) continue;
         const file = join(dir, "package.json");
-        const data = await readDocument(file);
-        if (!object(data)) throw new Error(file + "：无效的包清单");
+        const data = parseDeliveryDocument(file, await readFile(file), "json");
         if (installScripts(data)) {
           throw new Error(file + "：依赖需要安装脚本，离线部署不支持");
         }

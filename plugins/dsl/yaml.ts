@@ -4,6 +4,11 @@ import { documentValue } from "./document-value.ts";
 
 export default function parseYaml(text: Json): Json {
   if (typeof text !== "string") throw new Error("YAML 需要文本输入");
+  return documentValue(parseYamlDocument(text));
+}
+
+// 请求和工具锁共享 YAML 语法及键约束，结构和规模由消费方检查。
+export function parseYamlDocument(text: string): unknown {
   const doc = parseDocument(text, {
     prettyErrors: false, schema: "core", resolveKnownTags: false, uniqueKeys: false,
   });
@@ -25,5 +30,5 @@ export default function parseYaml(text: Json): Json {
       }
     },
   });
-  return documentValue(doc.toJS({ maxAliasCount: 0 }));
+  return doc.toJS({ maxAliasCount: 0 });
 }

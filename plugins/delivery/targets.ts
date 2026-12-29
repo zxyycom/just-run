@@ -1,7 +1,9 @@
 import { isUtf8 } from "node:buffer";
 import { satisfies } from "semver";
 import { isStringArray, object } from "@just-run/contracts/values";
-import { parseRequest } from "@just-run/dsl/document";
+import { parseJson, parseRequest } from "@just-run/dsl/document";
+import { parseYamlDocument } from "@just-run/dsl/yaml";
+import { exactVersion } from "@just-run/sources/release";
 
 const platform = process.platform + "-" + process.arch;
 const node = "24.18.0";
@@ -32,7 +34,8 @@ export function readTarget(value: Record<string, unknown>, source: string): Targ
 
 function unrestricted(pkg: unknown): boolean {
   return object(pkg) && !["os", "cpu", "libc"].some(key => Object.hasOwn(pkg, key))
-    && !pkg.gypfile && !pkg.requiresBuild;
+    && (pkg.gypfile === undefined || pkg.gypfile === false)
+    && (pkg.requiresBuild === undefined || pkg.requiresBuild === false);
 }
 
 // 锁可能包含没有安装的可选实现。只用实际交付的运行包判断当前机器能否运行。
@@ -69,30 +72,53 @@ export function projectManifest(path: string, inputs?: ProjectInputs): boolean {
     || path.endsWith("/jr.yaml") && snapshot.test(path);
 }
 
-export function parseDeliveryDocument(path: string, bytes: Buffer) {
-  let doc;
-  try { doc = parseRequest(bytes.toString("utf8"), /\.json$/i.test(path) ? "json" : "yaml"); }
-  catch (cause) { throw new Error(path + "：无法解析清单", { cause }); }
+// 扩展名只决定 JR 清单的编码格式。包、快照和生产锁不使用请求文档的预算。
+export function parseDeliveryDocument(path: string, bytes: Buffer, kind: "project" | "json" | "lock") {
+  if (!isUtf8(bytes)) throw new Error(path + "：需要 UTF-8 文本");
+  const text = bytes.toString("utf8");
+  let doc: unknown;
+  try {
+    if (kind === "project") doc = parseRequest(text, /\.json$/i.test(path) ? "json" : "yaml");
+    else doc = kind === "lock" ? parseYamlDocument(text) : parseJson(text);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message.split("\n")[0] : "格式错误";
+    throw new Error(path + "：无法解析清单：" + reason, { cause });
+  }
   if (!object(doc)) throw new Error(path + "：需要清单对象");
   return doc;
+}
+
+type ProjectLock = Record<string, unknown> & { importers: { ".": Record<string, unknown> } };
+
+export function isProjectLock(lock: Record<string, unknown>): lock is ProjectLock {
+  return lock.lockfileVersion === "9.0" && object(lock.importers)
+    && object(lock.importers["."]) && Object.keys(lock.importers).length === 1;
+}
+
+function portableRelease(doc: Record<string, unknown>) {
+  if (doc.platform !== "default" || typeof doc.name !== "string" || !doc.name.trim()
+    || !exactVersion(doc.version) || !object(doc.files)) return false;
+  const digests = Object.values(doc.files);
+  return digests.length > 0 && digests.every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value));
 }
 
 // 归档和发行源共用已读字节。Node 将 .node 作为原生模块加载；普通文本的扩展名不表明平台。
 export function portableFile(path: string, bytes: Buffer, inputs?: ProjectInputs): boolean {
   if (/\.node$/i.test(path)) return false;
   const magic = bytes.subarray(0, 4).toString("hex");
-  if (magic.startsWith("4d5a") || magic === "7f454c46" || bytes.includes(0) || !isUtf8(bytes)) return false;
+  if (magic.startsWith("4d5a") || magic === "7f454c46" || bytes.includes(0)) return false;
   const pkg = runtimePackage(path, inputs);
   const manifest = projectManifest(path, inputs);
   const release = path.endsWith("/release.json") && snapshot.test(path);
   const lock = /^(?:(?:jr|project)\/)?pnpm-lock\.yaml$/.test(path);
-  if (!pkg && !release && !manifest && !lock) return true;
+  if (!pkg && !release && !manifest && !lock) return isUtf8(bytes);
   try {
-    const doc = parseDeliveryDocument(path, bytes);
+    const doc = parseDeliveryDocument(path, bytes, manifest ? "project" : lock ? "lock" : "json");
     if (pkg && !unrestricted(doc)) return false;
     if (manifest && doc.deliveryPortable !== undefined && doc.deliveryPortable !== true) return false;
-    if (release && doc.platform !== "default") return false;
-    return !lock || object(doc.packages) && Object.values(doc.packages).every(unrestricted)
+    if (release && !portableRelease(doc)) return false;
+    return !lock || isProjectLock(doc) && doc.patchedDependencies === undefined
+      && object(doc.packages) && Object.values(doc.packages).every(unrestricted)
       && (doc.snapshots === undefined || object(doc.snapshots) && Object.values(doc.snapshots).every(unrestricted));
   } catch { return false; }
 }

@@ -14,7 +14,7 @@ type Entry = { path: string; mode: number } & (
 );
 type Payload = Target & { identity: Identity; entries: Entry[]; inputs?: { manifests: string[]; packages: string[] } };
 // 编译后附在独立安装入口末尾，不根据主命令的版本猜测随包读端能力。
-export const installerMarker = "\n// JR-DELIVERY-PROJECT-INPUTS-1\n";
+export const installerMarker = "\n// JR-DELIVERY-PROJECT-INPUTS-2\n";
 const marker = Buffer.from("Ci8qIEpSLURFTElWRVJZLUFSQ0hJVkUtMQo=", "base64").toString("utf8");
 const digest = (bytes: Buffer) => hash("sha256", bytes);
 export function deliveryPathKey(path: string): string {

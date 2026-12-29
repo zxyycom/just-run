@@ -23,21 +23,21 @@ type Entry = { type: "file"; hash: string; mode: number; component?: Component; 
 type Manifest = Target & { identity: InstallationIdentity; files: Record<string, Entry> };
 
 // 解析的必须是计算摘要的同一份内容。版本供管理员核对，不参与升级身份判断。
-async function inspectManifest(file: string, rel: string, size: number, kind: "package" | "project", expected?: string) {
-  if (size > maxDocumentBytes) throw new Error(rel + "：清单超过 1 MiB");
+async function inspectManifest(file: string, rel: string, roles: { project: boolean; pkg: boolean }, expected?: string) {
   const bytes = await readFile(file);
   const digest = hash("sha256", bytes);
   if (expected !== undefined && digest !== expected) throw new Error(`受管文件已改变: ${rel}`);
-  const doc = parseDeliveryDocument(rel, bytes);
-  if (kind === "package") checkPackageTarget(doc, rel);
+  const doc = parseDeliveryDocument(rel, bytes, roles.project ? "project" : "json");
+  if (roles.pkg) checkPackageTarget(doc, rel);
   const component = typeof doc.name === "string" && typeof doc.version === "string"
     ? { name: doc.name, version: doc.version } : undefined;
   return { hash: digest, component };
 }
 
 async function inspectFile(file: string, rel: string, size: number, inputs?: ProjectInputs) {
-  if (runtimePackage(rel, inputs)) return inspectManifest(file, rel, size, "package");
-  if (projectManifest(rel, inputs)) return inspectManifest(file, rel, size, "project");
+  const project = projectManifest(rel, inputs), pkg = runtimePackage(rel, inputs);
+  if (project && size > maxDocumentBytes) throw new Error(rel + "：清单超过 1 MiB");
+  if (project || pkg) return inspectManifest(file, rel, { project, pkg });
   const digest = await fileSha256(file);
   if (rel === "jr/just-run.min.mjs") {
     const entry = await readDescription(file, "global-jr", []);
@@ -150,7 +150,7 @@ async function checkManaged(directory: string, files: Record<string, Entry>, pur
       throw new Error(`受管文件已改变: ${name}`);
     } else if (purpose === "run" && (expected.package || runtimePackage(name))) {
       // 启动时复核当前 Node；替换旧版和复核已检查过的候选副本只核对完整性。
-      await inspectManifest(file, name, info.size, "package", expected.hash);
+      await inspectManifest(file, name, { project: false, pkg: true }, expected.hash);
     } else if (await fileSha256(file) !== expected.hash) {
       throw new Error(`受管文件已改变: ${name}`);
     }

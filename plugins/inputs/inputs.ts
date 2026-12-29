@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Task } from "@just-run/contracts";
 import { readSlots, visitLocalInputs } from "@just-run/contracts/local-inputs";
 import { object, type Json } from "@just-run/contracts/values";
-import { maxDocumentBytes } from "@just-run/dsl/document";
+import { documentValue, maxDocumentBytes } from "@just-run/dsl/document";
 import { expandUnscheduled } from "@just-run/dsl/tasks";
 import { claimStdin, type Stdin } from "./stream.ts";
 
@@ -140,6 +140,8 @@ export async function prepareInputs(
       : { tasks: tasks.map(task => ({ id: task.id, run: invocation(task) })) };
     if (schedule) result.schedule = { ...schedule };
     if (Buffer.byteLength(JSON.stringify(result)) > maxDocumentBytes) throw new Error("交接后的请求超过 1 MiB");
+    // 变体改写为 tasks 会增加深度，附件换成引用也会增加节点。仅在要补传时复核整份请求。
+    if (files.size) documentValue(result);
     for (const [digest, { path, at }] of files) {
       signal?.throwIfAborted();
       try {

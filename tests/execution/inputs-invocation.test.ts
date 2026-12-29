@@ -180,6 +180,36 @@ test("补件后的 JSON 按 UTF-8 字节限长，超限不能先上传", async (
   assert.equal(attempts, 1, "超限不得先补件");
 });
 
+test("变体交接为 tasks 后按整份请求检查深度，超限不能先上传", async () => {
+  await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
+  let attempts = 0;
+  const prepare = (data: Json) => prepareInputs({
+    run: { $show: { src: { $file: "-" }, data } }, variants: { one: {} },
+  }, slots, async () => { attempts++; }, lab.path, { stdin: stream("x") });
+
+  // data 从 /run/$show/data 移到 /tasks/0/run/$show/data，深度从 3 变为 5。
+  let value: Json = 0;
+  for (let i = 0; i < 95; i++) value = [value];
+  await assert.rejects(prepare([value]), /请求\/tasks\/0\/run\/\$show\/data.*过深/);
+  assert.equal(attempts, 0);
+  const src = { sha256: hash("sha256", "x"), size: 1 };
+  assert.deepEqual(await prepare(value), { tasks: [{ id: "one", run: { $show: { src, data: value } } }] });
+  assert.equal(attempts, 1);
+});
+
+test("同一附件替换出的每个引用都计入整批节点预算，超限不能先上传", async () => {
+  await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
+  await writeFile(join(lab.path, "a"), "x");
+  // 100 项变体展开后有 99,902 个值；每处 $file 换成 sha256 和 size 后合计 100,002 个。
+  const request = {
+    run: { $show: { src: { $file: "a" }, values: Array(992).fill(0) } },
+    variants: Object.fromEntries(Array.from({ length: 100 }, (_, i) => ["v" + i, {}])),
+  };
+  let attempts = 0;
+  await assert.rejects(prepareInputs(request, slots, async () => { attempts++; }, lab.path), /请求\/tasks\/.*过大/);
+  assert.equal(attempts, 0);
+});
+
 test("空附件和超过 1 MiB 的二进制附件都按原字节补传，成功后清理暂存", async () => {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
   const jobs = lab.path;

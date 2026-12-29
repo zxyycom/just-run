@@ -22,13 +22,16 @@ export function parseJson(text: string): Json {
     else if (text[i] === "}") stack.pop();
     else if (text[i] === '"') {
       const start = i;
-      while (text[++i] !== '"') if (text[i] === "\\") i++;
-      const end = i + 1;
+      let escaped = false;
+      while (text[++i] !== '"') {
+        if (text[i] === "\\") { escaped = true; i++; }
+      }
+      const end = i;
       while (text.charCodeAt(i + 1) <= 32) i++;
       if (text[i + 1] !== ":") continue;
-      // 按解码后的名字判重，例如 id 与 \u0069d。
+      // 只解码带转义的键。普通键的原文已是判重用的名字，例如 id 与 \u0069d。
       const keys = stack[stack.length - 1];
-      const key: string = JSON.parse(text.slice(start, end));
+      const key: string = escaped ? JSON.parse(text.slice(start, end + 1)) : text.slice(start + 1, end);
       if (keys.has(key)) throw new Error("JSON 位置 " + start + "：重复键");
       keys.add(key);
     }

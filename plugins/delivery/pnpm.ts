@@ -100,7 +100,7 @@ function lockTable(lock: Record<string, unknown>, section: string): Record<strin
 function checkLockReferences(lock: Record<string, unknown>, importer: Record<string, unknown>, packages: Record<string, unknown>,
   tarballs: Map<string, Tarball>, ignored: ReadonlySet<string>) {
   const snapshots = lockTable(lock, "snapshots");
-  for (const [table, imported] of [[importer, true], ...Object.values(snapshots).map(snapshot => [snapshot, false] as const)] as const) {
+  function check(table: unknown, imported: boolean) {
     if (!object(table)) throw new Error("pnpm-lock.yaml：依赖表无效");
     for (const group of dependencyGroups) {
       if (table[group] === undefined) continue;
@@ -122,6 +122,8 @@ function checkLockReferences(lock: Record<string, unknown>, importer: Record<str
       }
     }
   }
+  check(importer, true);
+  for (const snapshot of Object.values(snapshots)) check(snapshot, false);
 }
 
 function tarballPath(sourceDir: string, spec: string, at: string) {
@@ -142,18 +144,17 @@ type DevSelection = { omit: ReadonlySet<string>; include: ReadonlySet<string>; w
 
 export async function prepareNode(sourceDir: string, target: string, selection?: DevSelection) {
   const source = await readNodeFiles(sourceDir);
-  if (!selection || !selection.omit.size && !selection.include.size) return prepareNodeFiles(source, target);
+  const { pkg, lock: before } = source;
+  const dev = pkg.devDependencies;
+  // JR 的开发绑定也可能来自生产依赖。没有要改写的开发依赖时，不中转包、锁和本地归档。
+  if (!selection || !object(dev) || ![...selection.omit, ...selection.include].some(name => Object.hasOwn(dev, name))) {
+    return prepareNodeFiles(source, target);
+  }
   const scratch = join(selection.work, "node-delivery");
   await mkdir(scratch);
   // 先用既有规则校验源锁、来源和本地包；只对独占副本调用 pnpm。
   const prepared = await prepareNodeFiles(source, scratch, selection.omit);
-  const pkg = prepared.pkg, before = source.lock;
-  const dev = pkg.devDependencies;
-  if (!object(dev)) return prepareNodeFiles(await readNodeFiles(scratch), target);
-  let changed = false;
-  for (const name of selection.omit) {
-    if (Object.hasOwn(dev, name)) { delete dev[name]; changed = true; }
-  }
+  for (const name of selection.omit) delete dev[name];
   for (const name of selection.include) {
     if (!Object.hasOwn(dev, name)) continue;
     if (!productionGroups.some(group => object(pkg[group]) && Object.hasOwn(pkg[group], name))) {
@@ -162,45 +163,40 @@ export async function prepareNode(sourceDir: string, target: string, selection?:
       pkg.dependencies[name] = dev[name];
     }
     delete dev[name];
-    changed = true;
   }
-  if (changed) {
-    await writeFile(join(scratch, "package.json"), packageManifestText(pkg, sourceDir));
-    const env: NodeJS.ProcessEnv = { ...process.env };
-    for (const key of Object.keys(env)) if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
-    delete env.NODE_PATH;
-    delete env.NODE_OPTIONS;
-    Object.assign(env, {
-      NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, XDG_CONFIG_HOME: selection.work,
-      pnpm_config_store_dir: process.env.pnpm_config_store_dir ?? process.env.PNPM_CONFIG_STORE_DIR,
-      pnpm_config_offline: "true",
-    });
-    const run = await pnpm(scratch, env, selection.work);
-    await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile", ...(prepared.workspace ? [] : ["--ignore-workspace"])]);
-  }
+  await writeFile(join(scratch, "package.json"), packageManifestText(pkg, sourceDir));
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of Object.keys(env)) if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
+  delete env.NODE_PATH;
+  delete env.NODE_OPTIONS;
+  Object.assign(env, {
+    NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, XDG_CONFIG_HOME: selection.work,
+    pnpm_config_store_dir: process.env.pnpm_config_store_dir ?? process.env.PNPM_CONFIG_STORE_DIR,
+    pnpm_config_offline: "true",
+  });
+  const run = await pnpm(scratch, env, selection.work);
+  await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile", ...(prepared.workspace ? [] : ["--ignore-workspace"])]);
   // 用同一份锁做前后比较和交付准备，不按路径再读一次。
   const staged = await readNodeFiles(scratch);
-  if (changed) {
-    const after = staged.lock;
-    const oldImporter = before.importers["."], newImporter = after.importers["."];
-    for (const group of dependencyGroups) {
-      const oldGroup = object(oldImporter[group]) ? oldImporter[group] : {};
-      const newGroup = object(newImporter[group]) ? newImporter[group] : {};
-      for (const [name, pin] of Object.entries(oldGroup)) {
-        if (group === "devDependencies" && (selection.omit.has(name) || selection.include.has(name))) continue;
-        if (!isDeepStrictEqual(pin, newGroup[name])) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
-      }
-      for (const [name, pin] of Object.entries(newGroup)) {
-        const previous = group === "dependencies" && selection.include.has(name) && !Object.hasOwn(oldGroup, name)
-          && object(oldImporter.devDependencies) ? oldImporter.devDependencies[name] : oldGroup[name];
-        if (!isDeepStrictEqual(pin, previous)) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
-      }
+  const after = staged.lock;
+  const oldImporter = before.importers["."], newImporter = after.importers["."];
+  for (const group of dependencyGroups) {
+    const oldGroup = object(oldImporter[group]) ? oldImporter[group] : {};
+    const newGroup = object(newImporter[group]) ? newImporter[group] : {};
+    for (const [name, pin] of Object.entries(oldGroup)) {
+      if (group === "devDependencies" && (selection.omit.has(name) || selection.include.has(name))) continue;
+      if (!isDeepStrictEqual(pin, newGroup[name])) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
     }
-    for (const section of ["packages", "snapshots"]) {
-      const oldTable = lockTable(before, section), newTable = lockTable(after, section);
-      for (const [id, pin] of Object.entries(newTable)) {
-        if (!isDeepStrictEqual(pin, oldTable[id])) throw new Error("pnpm-lock.yaml " + id + "：离线交付不能改变锁定依赖");
-      }
+    for (const [name, pin] of Object.entries(newGroup)) {
+      const previous = group === "dependencies" && selection.include.has(name) && !Object.hasOwn(oldGroup, name)
+        && object(oldImporter.devDependencies) ? oldImporter.devDependencies[name] : oldGroup[name];
+      if (!isDeepStrictEqual(pin, previous)) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
+    }
+  }
+  for (const section of ["packages", "snapshots"]) {
+    const oldTable = lockTable(before, section), newTable = lockTable(after, section);
+    for (const [id, pin] of Object.entries(newTable)) {
+      if (!isDeepStrictEqual(pin, oldTable[id])) throw new Error("pnpm-lock.yaml " + id + "：离线交付不能改变锁定依赖");
     }
   }
   return prepareNodeFiles(staged, target);

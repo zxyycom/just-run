@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, mkdtempDisposable, readFile, rm, symlink, writeFile } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { readAll } from "../../plugins/declarations/manifest.ts";
 import { extractDelivery, writeArchive } from "../../plugins/delivery/archive.ts";
 import { main } from "../../plugins/delivery/install.ts";
 import { installTree, verifyInstallation } from "../../plugins/delivery/managed.ts";
@@ -33,19 +34,21 @@ test("运行依赖的限制优先于作者声明，普通脚本和随版资料�
 
 const lockHeader = "lockfileVersion: '9.0'\nimporters:\n  .:\n    optionalDependencies:\n      tool: {specifier: 1.0.0, version: 1.0.0}\n";
 const packages = "packages:\n  tool@1.0.0:\n    resolution: {integrity: sha512-" + hash("sha512", "tool", "base64") + "}\n";
-const snapshots = "snapshots:\n  tool@1.0.0: {}\n";
+const snapshots = "snapshots:\n  tool@1.0.0: {requiresBuild: false}\n";
 const lock = lockHeader + packages + snapshots;
 const overLimit = 1024 * 1024 + 1;
 
 test("生产锁按 9.0 的包和快照判平台，大锁不能掩盖限制，坏锁不能声明通用", () => {
-  const padding = "#".padEnd(overLimit - lock.length - 1, "x") + "\n";
+  const padding = "#".padEnd(overLimit, "x") + "\n";
   const path = "project/pnpm-lock.yaml";
   assert.equal(portableFile(path, Buffer.from(padding + lock)), true);
+  assert.equal(portableFile(path, Buffer.from(padding + lockHeader + packages + "    os: [linux]\n" + snapshots)), false);
+  assert.equal(portableFile(path, Buffer.from(padding + lock.replace("requiresBuild: false", "requiresBuild: true"))), false);
   for (const text of [
-    lockHeader + packages + "    os: [linux]\n" + snapshots,
     lockHeader + packages + "    cpu: [x64]\n" + snapshots,
-    lock.replace("1.0.0: {}", "1.0.0: {requiresBuild: true}"),
-  ]) assert.equal(portableFile(path, Buffer.from(padding + text)), false, text);
+    lock.replace("requiresBuild: false", "requiresBuild: 0"),
+  ]) assert.equal(portableFile(path, Buffer.from(text)), false, text);
+  assert.equal(portableFile("jr/pnpm-lock.yaml", Buffer.from(lock)), true);
   for (const text of [
     lock.replace("9.0", "8.0"), packages + snapshots,
     lockHeader + "packages: []", lockHeader + "packages: {}\nsnapshots: {tool: null}",
@@ -77,9 +80,11 @@ test("归档按项目包布局区分锁样本和生产锁，同名 JR 清单仍�
   assert.equal(await format("workspace-sample", workspace), 2);
   assert.equal(await format("os-sample", restricted), 2);
   assert.equal(await format("text", "example: ["), 2);
+  const veto = "deliveryPortable: false\n";
+  assert.equal(await format("veto-sample", veto), 2);
   inputs.manifests.add(path);
   assert.equal(await format("manifest", "deliveryPortable: true\n"), 2);
-  assert.equal(await format("veto", "deliveryPortable: false\n"), 1);
+  assert.equal(await format("veto", veto), 1);
   inputs.manifests.delete(path);
 
   await put("tree/project/package.json", { name: "demo", optionalDependencies: { tool: "1.0.0" } });
@@ -121,16 +126,20 @@ test("改写本地包路径时保留深层元数据，不因缩进放大清单�
   await put("src/pnpm-workspace.yaml", ignored);
   await put("src/pnpm-lock.yaml", "lockfileVersion: '9.0'\nimporters:\n  .: {}\n" + ignored);
   const spec = JSON.stringify("file:" + file("src/tool.tgz"));
-  const manifest = (value: string) => '{"optionalDependencies":{"tool":' + spec + '},"extra":' + value + '}';
-  const deep = "[".repeat(900) + "1" + "]".repeat(900);
-  await put("src/package.json", manifest(deep));
-  await mkdir(file("target"));
-  await prepareNode(file("src"), file("target"));
-  const text = await readFile(file("target/package.json"), "utf8");
-  const pkg = JSON.parse(text);
-  assert.equal(pkg.optionalDependencies.tool, "file:./tool.tgz");
-  assert.equal(JSON.stringify(pkg.extra), deep);
-  assert.ok(text.length < 2 * manifest(deep).length);
+  const manifest = (value: string) => '{"version":"1.0.0","optionalDependencies":{"tool":' + spec + '},"extra":' + value + '}';
+  async function rewrite(target: string, extra: string) {
+    await put("src/package.json", manifest(extra));
+    await mkdir(file(target));
+    await prepareNode(file("src"), file(target));
+    const pkg = JSON.parse(await readFile(file(target + "/package.json"), "utf8"));
+    assert.equal(pkg.optionalDependencies.tool, "file:./tool.tgz");
+    assert.deepEqual(pkg.extra, JSON.parse(extra));
+  }
+  await rewrite("deep", "[".repeat(101) + "1" + "]".repeat(101));
+  // 另一份包清单还用作 JR 数据。64 层、8192 项，逐层缩进两个空格就会多出 1 MiB。
+  await rewrite("referenced", "[".repeat(64) + Array(8192).fill(0).join(",") + "]".repeat(64));
+  const project = await put("referenced/jr.yaml", { version: "./package.json#/version" });
+  assert.equal((await readAll(project)).version, "1.0.0");
 
   await put("src/package.json", manifest('{"n":1e999}'));
   await mkdir(file("invalid"));
@@ -138,14 +147,15 @@ test("改写本地包路径时保留深层元数据，不因缩进放大清单�
   await assert.rejects(readFile(file("invalid/package.json")), { code: "ENOENT" });
 });
 
-test("同一份 JSON 作运行包可安装和启动，显式作为 JR 清单时仍限字节和节点", async t => {
+test("同一份 JSON 作运行包可通过安装和启动前复核，显式作为 JR 清单时仍限字节和节点", async t => {
   const { file, put } = await projectWorkspace(t);
   const path = "project/lib/package.json";
   const inputs = { packages: new Set([path]), manifests: new Set<string>() };
   const identity = { kind: "app" as const, name: "app", version: "1.0.0" };
   const install = (name: string) => installTree(file("stage"), file(name), identity, false, undefined, { ...deliveryTarget(), inputs });
   const component = { name: "lib", version: "2.0.0" };
-  const large = JSON.stringify({ ...component, description: "x".repeat(overLimit) });
+  const pkg = { ...component, description: "x".repeat(overLimit) };
+  const large = JSON.stringify(pkg);
   const many = JSON.stringify({ ...component, data: Array(100_000).fill(0) });
   for (const [name, text, error] of [["bytes", large, /1 MiB/], ["nodes", many, /过大/]] as const) {
     await put("stage/" + path, text);
@@ -162,7 +172,9 @@ test("同一份 JSON 作运行包可安装和启动，显式作为 JR 清单时�
   await put("stage/" + path, { engines: { node: "<22" } });
   await assert.rejects(install("invalid"), /engines\.node/);
   inputs.manifests.clear();
-  await put("stage/" + path, { description: "x".repeat(overLimit), os: ["!" + process.platform] });
+  const restricted = JSON.stringify({ ...pkg, os: ["!" + process.platform] });
+  await put("stage/" + path, restricted);
+  assert.equal(portableFile(path, Buffer.from(restricted), inputs), false);
   await assert.rejects(install("invalid"), /os 与当前平台/);
   await writeFile(file("stage/" + path), Buffer.from('{"name":"\xff"}', "latin1"));
   await assert.rejects(install("invalid"), /UTF-8/);
@@ -171,9 +183,12 @@ test("同一份 JSON 作运行包可安装和启动，显式作为 JR 清单时�
 test("发行快照按锁定平台而非报告大小判断，不接受损坏或歧义记录", () => {
   const path = "project/.jr-releases/a/.dependencies/b/release.json";
   const report = { name: "tool", version: "1.0.0", platform: "default", files: { "index.mjs": hash("sha256", "") } };
-  assert.equal(portableFile(path, Buffer.from(JSON.stringify(report).padEnd(overLimit))), true);
+  for (const [target, expected] of [["default", true], [platform, false]] as const) {
+    const text = JSON.stringify({ ...report, platform: target }).padStart(overLimit);
+    assert.equal(portableFile(path, Buffer.from(text)), expected, target);
+  }
   for (const text of [
-    JSON.stringify({ ...report, platform }), JSON.stringify({ ...report, files: { "index.mjs": "bad" } }),
+    JSON.stringify({ ...report, files: { "index.mjs": "bad" } }),
     '{"platform":"linux-x64",' + JSON.stringify(report).slice(1),
   ]) assert.equal(portableFile(path, Buffer.from(text)), false, text);
 });

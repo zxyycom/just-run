@@ -52,7 +52,9 @@ test("冻结目录 main 和传递依赖时，包的无关元数据不受请求�
   await put("node_modules/mid/index.js", 'module.exports = require("addon");');
   await put("node_modules/addon/package.json", { name: "addon" });
   await put("node_modules/addon/index.js", 'module.exports = "frozen";');
-  assert.equal(await (await stage()).run(), "frozen");
+  const frozen = await stage();
+  await put("node_modules/addon/index.js", 'module.exports = "changed";');
+  assert.equal(await frozen.run(), "frozen");
 });
 
 const mid = { name: "mid", peerDependencies: { addon: "*" } };

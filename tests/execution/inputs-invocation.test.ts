@@ -210,22 +210,26 @@ test("同一附件替换出的每个引用都计入整批节点预算，超限�
   assert.equal(attempts, 0);
 });
 
-test("附件替换后仍须满足请求展开预算，超限不能先上传", async () => {
+test("附件替换后按整批核对展开预算，超限不能先上传第一个文件", async () => {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
   await writeFile(join(lab.path, "a"), "x");
-  // 展开时每个数组项都计入来源和结果路径。9,415 项时，换成摘要和大小才会超限。
-  const request = (length: number, src: Json = { $file: "a" }) => ({
-    run: { $show: { src, ["x".repeat(880)]: Array(length).fill(0) } },
-  });
-  let attempts = 0;
-  const upload = async () => { attempts++; };
-  const large = request(9415);
-  await assert.rejects(prepareInputs(large, slots, upload), /--inputs/, "原请求能展开到授权检查");
-  await assert.rejects(prepareInputs(large, slots, upload, lab.path), /请求展开超限/);
-  assert.equal(attempts, 0);
-  const accepted = await prepareInputs(request(9414), slots, upload, lab.path);
-  assert.deepEqual(accepted, request(9414, { sha256: hash("sha256", "x"), size: 1 }));
-  assert.equal(attempts, 1);
+  await writeFile(join(lab.path, "b"), "y");
+  // 每个槽从对象和 $file 两个值变成对象、sha256 和 size 三个值。
+  // 256 个槽的来源和结果路径各含 12 Ki 字符的键，合计由约 12 Mi 增至 18 Mi，跨过 16 Mi 预算。
+  const key = "x".repeat(12 * 1024);
+  const batchSlots = { show: ["/" + key + "/*"] };
+  const request = (items: Json[]) => ({ run: { $show: { [key]: items } } });
+  const copies = (length: number) => ["a", "b"].flatMap(file => Array.from({ length }, () => ({ $file: file })));
+  const uploads: string[] = [];
+  const upload = async (digest: string) => { uploads.push(digest); };
+  const large = request(copies(128));
+  await assert.rejects(prepareInputs(large, batchSlots, upload), /--inputs/, "原请求能展开到授权检查");
+  await assert.rejects(prepareInputs(large, batchSlots, upload, lab.path), /请求展开超限/);
+  assert.deepEqual(uploads, []);
+  const accepted = await prepareInputs(request(copies(64)), batchSlots, upload, lab.path);
+  const a = { sha256: hash("sha256", "x"), size: 1 }, b = { sha256: hash("sha256", "y"), size: 1 };
+  assert.deepEqual(accepted, request([...Array(64).fill(a), ...Array(64).fill(b)]));
+  assert.deepEqual(uploads.sort(), [a.sha256, b.sha256].sort());
 });
 
 test("空附件和超过 1 MiB 的二进制附件都按原字节补传，成功后清理暂存", async () => {

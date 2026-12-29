@@ -2,7 +2,7 @@ import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { main } from "../../plugins/delivery/install.ts";
@@ -167,15 +167,17 @@ async function checkSnapshotLimit(t: TestContext, manifestFields: object, error:
   await assert.rejects(readFile(out), { code: "ENOENT" });
   assert.equal(await readFile(lock, "utf8"), saved);
   assert.equal((await selectDependency(app, "dict", source)).file, cached.file);
+  return cached.file;
 }
 
 test("大锁能恢复恰好 1 MiB 的缓存清单，补入资源后超限的发行快照不能打包", async t => {
   const note = "x".repeat(1024 * 1024 - Buffer.byteLength(JSON.stringify({ ...dictionary, note: "" })));
-  await checkSnapshotLimit(t, { note }, /\.jr-releases[/\\].*jr\.yaml.*1 MiB/);
+  const cached = await checkSnapshotLimit(t, { note }, /\.jr-releases[/\\].*jr\.yaml.*1 MiB/);
+  assert.equal((await stat(cached)).size, 1024 * 1024);
 });
 
 test("缓存清单可展开，发行快照补入资源后展开超限则不发布", async t => {
-  // 长键计入每个元素的来源和结果路径。缓存清单约 10 KiB，剩余展开预算不足以容纳 resources。
+  // 长键计入每个元素的来源和结果路径。这份清单还剩 42 个字符，补入 resources: ["schema.sql"] 需 54 个。
   const catalog = { ["x".repeat(8195)]: Array(1021).fill(0) };
   await checkSnapshotLimit(t, { catalog }, /\.jr-releases[/\\].*jr\.yaml.*展开超限/);
 });

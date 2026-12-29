@@ -67,19 +67,20 @@ test("构建记录和嵌套包可超过 1 MiB，原样交付且仍检查重复�
   await put("jr/build.json", report);
   await put("app/jr.yaml", { name: "sample", version: "1.2.3", exports: { actions: { run: "./lib/run.mjs" } } });
   await put("app/lib/run.mjs", source);
-  const pkg = JSON.stringify({ type: "module", note: "x".repeat(1024 * 1024) });
-  await put("app/lib/package.json", pkg);
+  const pkg = { type: "module", note: "x".repeat(1024 * 1024) };
+  const original = JSON.stringify(pkg, null, 2);
+  await put("app/lib/package.json", original);
   await mkdir(file("stage"));
   await collectBundle(file("stage"), options);
   assert.equal(await readFile(file("stage/jr/build.json"), "utf8"), report);
-  assert.equal(await readFile(file("stage/project/lib/package.json"), "utf8"), pkg);
+  assert.equal(await readFile(file("stage/project/lib/package.json"), "utf8"), original);
 
   const out = file("invalid.mjs");
-  await put("app/lib/package.json", { dependencies: { other: "1.0.0" } });
+  await put("app/lib/package.json", JSON.stringify({ ...pkg, dependencies: { other: "1.0.0" } }, null, 2));
   await assert.rejects(bundle(out, options), /lib[/\\]package\.json.*独立依赖/);
-  await put("app/lib/package.json", pkg);
+  await put("app/lib/package.json", original);
   for (const [text, reason] of [
-    ['{"\\u0066iles":"private-value",' + build.slice(1), /build\.json.*重复键/],
+    ['{"\\u0066iles":"private-value",' + report.slice(1), /build\.json.*重复键/],
     ["private-value", /build\.json.*JSON/],
   ] as const) {
     await put("jr/build.json", text);

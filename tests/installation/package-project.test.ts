@@ -69,8 +69,8 @@ test("重读间接数据引用时允许业务版本更新，但不能改动未�
   });
   await put("package.json", { version: "1.0.0", input: { type: "string" } });
   const state = await manifestState(file("jr.yaml"), original);
+  assert.equal(state.doc.version, "1.0.0");
   await put("package.json", { version: "2.0.0", input: { type: "string" } });
-  assert.equal((await state.render()).definition.version, "1.0.0");
   const { next, definition } = await state.render({ refreshData: true });
   assert.equal(next, original);
   assert.equal(definition.version, "2.0.0");

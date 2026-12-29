@@ -9,9 +9,9 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { callAction } from "@just-run/actions";
 import { createBlobs } from "../../plugins/service/state/blobs.ts";
-import { object } from "../../plugins/contracts/model.ts";
-import { prepare } from "../../plugins/extensions/object-store/actions.ts";
-import { check } from "../../plugins/extensions/object-store/check.ts";
+import { object, type Json } from "../../plugins/contracts/model.ts";
+import { executeAction } from "../../plugins/execution/index.ts";
+import { loadActions } from "../../plugins/local/requests.ts";
 import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";
 import pkg from "../../plugins/extensions/object-store/package.json" with { type: "json" };
 import { destination } from "../../plugins/extensions/object-store/settings.ts";
@@ -35,16 +35,21 @@ test("只复制包清单列出的文件，不安装 CLI 或上传依赖也能从
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-test("已知批次超限时不取槽，整批由槽提供时只取一次再检查件数", async t => {
-  t.mock.property(process, "env", { ...binding, OBJECT_STORE_MAX_FILES: "1" });
-  const pair = [{ path: "first" }, { path: "second" }];
-  for (const action of [check, prepare]) {
-    const get = t.mock.fn(async () => pair);
-    const ctx = { signal: t.signal, get };
-    await assert.rejects(action({ files: pair }, ctx), /maxFiles=1/);
-    assert.equal(get.mock.callCount(), 0);
-    await assert.rejects(action({ files: { $source: {} } }, ctx), /maxFiles=1/);
-    assert.equal(get.mock.callCount(), 1);
+test("check 和 prepare 按清单取整批或单项槽，已知件数超限时不启动取值动作", async t => {
+  t.mock.property(process, "env", { ...binding, OBJECT_STORE_MAX_FILES: "1", OBJECT_STORE_MAX_BYTES: "1" });
+  const item = { sha256: hash("sha256", "a"), size: 1 };
+  const oversized = { sha256: hash("sha256", "ab"), size: 2 };
+  for (const action of ["check", "prepare"]) {
+    const { registry } = await loadActions(join(plugin, "jr.yaml"), { target: action });
+    const source = t.mock.fn((value: Json) => value);
+    registry.set("source", { version: "local", readOnly: true, plugin: { default: source } });
+    const run = (files: Json) => executeAction({ registry }, action, { files });
+    await assert.rejects(run([{ $source: item }, { $source: item }]), /maxFiles=1/);
+    assert.equal(source.mock.callCount(), 0);
+    await assert.rejects(run({ $source: [item, item] }), /maxFiles=1/);
+    assert.equal(source.mock.callCount(), 1);
+    await assert.rejects(run([{ $source: oversized }]), /maxBytes=1/);
+    assert.equal(source.mock.callCount(), 2);
   }
 });
 

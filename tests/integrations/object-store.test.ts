@@ -224,21 +224,31 @@ test("逐项核对原件版本，拒绝同名等长替换，上传使用核对�
   assert.ok(confirmed.some(data => data.equals(first)) && confirmed.some(data => data.equals(second)));
 });
 
-test("离线检查核对跨块的文件尾部；开始后取消仍保留取消原因", async () => {
+test("离线检查大小件交错时核对跨块尾部、按内容去重；取消仍保留原因", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "objects-check-"));
   const bytes = Buffer.alloc(1024 * 1024 + 1);
   bytes[bytes.length - 1] = 1;
+  await writeFile(join(dir.path, "first"), jpeg);
   await writeFile(join(dir.path, "data"), bytes);
-  const input = { files: [{ path: "data", sha256: digest("sha256", bytes) }] };
+  await writeFile(join(dir.path, "last"), jpeg);
+  // 前两件已占满总量，最后一件路径不同，仍须核对内容后去重。
+  const files = [
+    { path: "first", sha256: jpegInfo.sha256 },
+    { path: "data", sha256: digest("sha256", bytes) },
+    { path: "last" },
+  ];
   const env = { OBJECT_STORE_ROOT: dir.path };
-  assert.deepEqual(await checkBatch(input, env), { files: 1, distinct: 1, bytes: bytes.length });
+  const total = bytes.length + jpeg.length;
+  const limits = { maxFiles: 3, maxBytes: bytes.length, maxBatchBytes: total };
+  const check = (signal?: AbortSignal) => checkBatch({ files }, env, signal, limits);
+  assert.deepEqual(await check(), { files: 3, distinct: 2, bytes: total });
   const stop = new AbortController();
-  const pending = checkBatch(input, env, stop.signal);
+  const pending = check(stop.signal);
   stop.abort(Error("cancelled"));
   await assert.rejects(pending, error => error === stop.signal.reason);
   bytes[bytes.length - 1] = 2;
   await writeFile(join(dir.path, "data"), bytes);
-  await assert.rejects(checkBatch(input, env), /第 1 .*SHA-256/);
+  await assert.rejects(check(), /第 2 .*SHA-256/);
 });
 
 async function seed(target: typeof config, item: ObjectRef, until = expires()) {

@@ -145,5 +145,10 @@ export function entryFiles(add: (field: string, path: string, kind: "module" | "
       command(item, child(at, key), signature?.words.length === 1 && !signature.syntax);
     }
   }
-  return { action, commands: (table: unknown) => commandTable(table, "/exports/cli", true) };
+  return {
+    action,
+    commands: (table: unknown) => commandTable(table, "/exports/cli", true),
+    // 挂载片段是命令子树，不按顶层脚本解释字符串或 module。
+    fragment: (spec: unknown, pointer: string) => command(spec, pointer.slice(1), false),
+  };
 }

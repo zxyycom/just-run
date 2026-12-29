@@ -2,16 +2,17 @@ import { sourceLauncher } from "../support/launcher.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hash } from "node:crypto";
-import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { expandManifest } from "@just-run/dsl";
 import { main } from "../../plugins/delivery/install.ts";
 import { bundle, collectBundle } from "../../plugins/delivery/bundle.ts";
 import { stageReleases } from "../../plugins/delivery/releases.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
-import { isStringArray, object } from "../../plugins/contracts/model.ts";
+import { isStringArray, object, type Json } from "../../plugins/contracts/model.ts";
 import { writeJRBuild } from "../support/delivery.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -144,7 +145,7 @@ const dictionary = {
   name: "dictionary", version: "1.0.0", plugins: {}, exports: { actions: { query: "./lookup.mjs#lookup" }, cli: {} },
 };
 
-async function checkSnapshotLimit(t: TestContext, manifestFields: object, error: RegExp) {
+async function snapshotFixture(t: TestContext, manifestFields: Record<string, Json>) {
   const { put, file } = await projectWorkspace(t);
   const source = "../feed/jr.yaml";
   const app = await put("app/jr.yaml", { name: "reader", version: "1.0.0", plugins: { dict: source } });
@@ -159,27 +160,34 @@ async function checkSnapshotLimit(t: TestContext, manifestFields: object, error:
   const lock = await put("app/jr.lock", saved);
   await manageDependencies("install", { frozenLockfile: true }, app);
   const cached = await selectDependency(app, "dict", source);
-  assert.partialDeepStrictEqual((await readAll(cached.file)).doc, manifestFields);
+  const { doc } = await readAll(cached.file);
+  assert.partialDeepStrictEqual(doc, manifestFields);
 
   await writeJRBuild(file("jr"));
-  const out = file("app.install.mjs");
-  await assert.rejects(bundle(out, { directory: file("app"), jr: file("jr") }), error);
-  await assert.rejects(readFile(out), { code: "ENOENT" });
-  assert.equal(await readFile(lock, "utf8"), saved);
-  assert.equal((await selectDependency(app, "dict", source)).file, cached.file);
-  return cached.file;
+  async function rejectBundle(reason: RegExp) {
+    const out = file("app.install.mjs");
+    await assert.rejects(bundle(out, { directory: file("app"), jr: file("jr") }), reason);
+    await assert.rejects(lstat(out), { code: "ENOENT" });
+    assert.equal(await readFile(lock, "utf8"), saved);
+    const selected = await selectDependency(app, "dict", source);
+    assert.equal(await readFile(join(dirname(selected.file), "schema.sql"), "utf8"), sql);
+  }
+  return { cached: cached.file, doc, rejectBundle };
 }
 
 test("大锁能恢复恰好 1 MiB 的缓存清单，补入资源后超限的发行快照不能打包", async t => {
   const note = "x".repeat(1024 * 1024 - Buffer.byteLength(JSON.stringify({ ...dictionary, note: "" })));
-  const cached = await checkSnapshotLimit(t, { note }, /\.jr-releases[/\\].*jr\.yaml.*1 MiB/);
+  const { cached, rejectBundle } = await snapshotFixture(t, { note });
   assert.equal((await stat(cached)).size, 1024 * 1024);
+  await rejectBundle(/发行快照清单.*jr\.yaml.*1 MiB/);
 });
 
 test("缓存清单可展开，发行快照补入资源后展开超限则不发布", async t => {
-  // 长键计入每个元素的来源和结果路径。这份清单还剩 42 个字符，补入 resources: ["schema.sql"] 需 54 个。
+  // 长键随每个数组元素重复计费。用接收方核对临界样本，不依赖快照目录名或剩余预算的精确值。
   const catalog = { ["x".repeat(8195)]: Array(1021).fill(0) };
-  await checkSnapshotLimit(t, { catalog }, /\.jr-releases[/\\].*jr\.yaml.*展开超限/);
+  const { doc, rejectBundle } = await snapshotFixture(t, { catalog });
+  assert.throws(() => expandManifest({ ...doc, resources: ["schema.sql"] }), /清单展开超限/);
+  await rejectBundle(/发行快照清单.*jr\.yaml.*清单展开超限/);
 });
 
 test("根锁条目与 package 或其他发行来源冲突时拒绝交付", async t => {

@@ -48,14 +48,49 @@ test("应用身份不能借用源码目录名", async () => {
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
-test("随包安装器摘要正确但缺少能力标记时，拒绝打包且不留输出", async () => {
-  const f = await fixture({ installer: source });
+test("随包安装器摘要正确但只有上一代清单读取能力时，拒绝打包且不留输出", async () => {
+  const f = await fixture({ installer: source + "\n// JR-DELIVERY-PROJECT-INPUTS-1\n" });
   try {
     const out = join(f.root, "app.install.mjs");
     await writeFile(join(f.directory, "jr.yaml"), "name: sample\nversion: 1.2.3\n");
     await assert.rejects(bundle(out, f), /install\.mjs.*重新构建/);
     await assert.rejects(stat(out), { code: "ENOENT" });
   } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("构建记录和嵌套包可超过 1 MiB，原样交付且仍检查重复键和独立依赖", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const options = { jr: file("jr"), directory: file("app") };
+  await writeJRBuild(options.jr);
+  const build = await readFile(file("jr/build.json"), "utf8");
+  const report = build.padEnd(1024 * 1024 + 1);
+  await put("jr/build.json", report);
+  await put("app/jr.yaml", { name: "sample", version: "1.2.3", exports: { actions: { run: "./lib/run.mjs" } } });
+  await put("app/lib/run.mjs", source);
+  const pkg = JSON.stringify({ type: "module", note: "x".repeat(1024 * 1024) });
+  await put("app/lib/package.json", pkg);
+  await mkdir(file("stage"));
+  await collectBundle(file("stage"), options);
+  assert.equal(await readFile(file("stage/jr/build.json"), "utf8"), report);
+  assert.equal(await readFile(file("stage/project/lib/package.json"), "utf8"), pkg);
+
+  const out = file("invalid.mjs");
+  await put("app/lib/package.json", { dependencies: { other: "1.0.0" } });
+  await assert.rejects(bundle(out, options), /lib[/\\]package\.json.*独立依赖/);
+  await put("app/lib/package.json", pkg);
+  for (const [text, reason] of [
+    ['{"\\u0066iles":"private-value",' + build.slice(1), /build\.json.*重复键/],
+    ["private-value", /build\.json.*JSON/],
+  ] as const) {
+    await put("jr/build.json", text);
+    await assert.rejects(bundle(out, options), error => {
+      assert(error instanceof Error);
+      assert.match(error.message, reason);
+      assert.doesNotMatch(error.message, /private-value/);
+      return true;
+    });
+  }
+  await assert.rejects(stat(out), { code: "ENOENT" });
 });
 
 test("按声明收集子清单、请求和外置契约，不把命令名和 Schema 数据当作模块", async () => {
@@ -104,6 +139,29 @@ test("应用与子项目去掉作者字段，保留合并得到的运行命令�
     assert.deepEqual(delivered.doc, { plugins: {}, exports: { cli } });
     assert.equal(await readFile(join(f.stage, "project/child/hello.mjs"), "utf8"), "export default () => 42;");
   } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("移除作者命令不因缩进撑大清单，子清单转义后仍超限则保留已有归档", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const options = { jr: file("jr"), directory: file("app") };
+  await writeJRBuild(options.jr);
+  const app = { name: "sample", version: "1.2.3", commands: {}, extra: { commands: [1, 2], note: "" } };
+  app.extra.note = "x".repeat(1024 * 1024 - Buffer.byteLength(JSON.stringify(app)));
+  await put("app/jr.yaml", app);
+  const out = file("app.install.mjs");
+  await bundle(out, options);
+  await main(["--from", out, "--dir", file("installed")]);
+  const { doc } = await readAll(file("installed/project/jr.yaml"));
+  assert.equal(doc.commands, undefined);
+  assert.deepEqual(doc.extra, app.extra);
+
+  const original = await readFile(out);
+  await put("app/jr.yaml", { name: app.name, version: app.version, plugins: { tool: "./tool.yml" } });
+  const child = "commands: {}\nextra: '" + "\\".repeat(530_000) + "'\n";
+  await put("app/tool.yml", child);
+  await assert.rejects(bundle(out, options), /project[/\\]tool\.yml.*1 MiB/);
+  assert.equal(await readFile(file("app/tool.yml"), "utf8"), child);
+  assert.deepEqual(await readFile(out), original);
 });
 
 test("按根别名选入开发绑定，子项目独立默认排除且不复制未使用实现", async () => {

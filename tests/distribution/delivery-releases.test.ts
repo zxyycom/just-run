@@ -140,6 +140,35 @@ test("开发发行绑定按选择快照，不改写源锁", async t => {
   assert.equal(await readFile(file("app/jr.lock"), "utf8"), lock);
 });
 
+test("大锁能恢复恰好 1 MiB 的缓存清单，补入资源后超限的发行快照不能打包", async t => {
+  const { put, file } = await projectWorkspace(t);
+  const source = "../feed/jr.yaml";
+  const app = await put("app/jr.yaml", { name: "reader", version: "1.0.0", plugins: { dict: source } });
+  await put("feed/lookup.mjs", query);
+  await put("feed/schema.sql", sql);
+  const definition = {
+    name: "dictionary", version: "1.0.0", plugins: {}, exports: { actions: { query: "./lookup.mjs#lookup" }, cli: {} },
+  };
+  const note = "x".repeat(1024 * 1024 - Buffer.byteLength(JSON.stringify({ ...definition, note: "" })));
+  const artifacts = {
+    "lookup.mjs": { url: "lookup.mjs", sha256: hash("sha256", query) },
+    "schema.sql": { url: "schema.sql", sha256: hash("sha256", sql) },
+  };
+  const dict = { ...definition, source, platform: "default", artifacts, manifestFields: { note } };
+  const saved = JSON.stringify({ plugins: { dict } });
+  const lock = await put("app/jr.lock", saved);
+  await manageDependencies("install", { frozenLockfile: true }, app);
+  const cached = await selectDependency(app, "dict", source);
+  assert.equal((await readAll(cached.file)).doc.note, note);
+
+  await writeJRBuild(file("jr"));
+  const out = file("app.install.mjs");
+  await assert.rejects(bundle(out, { directory: file("app"), jr: file("jr") }), /\.jr-releases[/\\].*jr\.yaml.*1 MiB/);
+  await assert.rejects(readFile(out), { code: "ENOENT" });
+  assert.equal(await readFile(lock, "utf8"), saved);
+  assert.equal((await selectDependency(app, "dict", source)).file, cached.file);
+});
+
 test("根锁条目与 package 或其他发行来源冲突时拒绝交付", async t => {
   const { app, file } = await fixture(t);
   for (const [dict, reason] of [

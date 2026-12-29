@@ -4,7 +4,7 @@ import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm,
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { absent, checkDirectory, relativeWithin } from "@just-run/paths";
-import { readDocument } from "@just-run/dsl/document";
+import { parseJson, readDocument, readJson } from "@just-run/dsl/document";
 import { listEntries } from "@just-run/declarations/discovery";
 import { entryFiles } from "@just-run/declarations/references";
 import { selectAction } from "@just-run/declarations/resolution";
@@ -21,7 +21,7 @@ import { findPackageManifest, resolvePackage, resolvePackageManifest } from "@ju
 import { checkLoads, compile } from "@just-run/build/compile";
 import { deliveryPath, installerMarker, writeArchive } from "./archive.ts";
 import { installNode, prepareNode } from "./pnpm.ts";
-import { stageReleases } from "./releases.ts";
+import { deliveryManifestBytes, stageReleases } from "./releases.ts";
 import type { ProjectInputs } from "./targets.ts";
 
 export type BundleOptions = { jr: string; directory?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
@@ -57,8 +57,13 @@ async function collectJR(source: string, target: string, includeBuildRecord = tr
   const root = await realpath(source);
   const file = join(root, "build.json");
   await plainFile(root, file);
-  const raw = await readFile(file, "utf8");
-  const report: unknown = JSON.parse(raw);
+  const raw = await readFile(file);
+  let report: unknown;
+  try { report = parseJson(raw.toString("utf8")); }
+  catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "JSON 格式错误";
+    throw new Error(file + "：" + reason, { cause });
+  }
   if (!object(report) || !object(report.files) || !object(report.resources)) throw new Error(root + "：需要完整的 build.json 文件和资源清单");
   const portable = readDeliveryPortable(report.deliveryPortable, file);
   const { files, resources } = report;
@@ -352,7 +357,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
           const info = await lstat(manifest).catch(absent);
           if (!info) continue;
           await plainFile(sourceDir, manifest);
-          const pkg = await readDocument(manifest);
+          const pkg = await readJson(manifest);
           if (!object(pkg)) throw new Error(manifest + "：需要包清单对象");
           for (const key of ["dependencies", "optionalDependencies", "peerDependencies"]) {
             if (pkg[key] !== undefined && (!object(pkg[key]) || Object.keys(pkg[key]).length)) {
@@ -392,7 +397,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
       } catch (cause) {
         throw new Error(name + "：无法展开交付清单，请核对引用的数据文件并将需要分发的文件列入 resources", { cause });
       }
-      if (manifest.stripped) await writeFile(delivered, JSON.stringify(manifest.raw, null, 2) + "\n");
+      if (manifest.stripped) await writeFile(delivered, deliveryManifestBytes(name, manifest.raw));
     }
     if (node) {
       const installed = await installNode(target, work, node);

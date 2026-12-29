@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { parseRequest } from "@just-run/dsl/document";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
 import { digest } from "@just-run/contracts/json";
@@ -144,6 +145,15 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
     sources[alias] = child.source;
   }
   try {
+    const manifest = JSON.stringify(installedManifest(pin, sources));
+    // 发行声明展开、地址本地化和转义都可能撑大清单。安装时按读者校验，查询仍只比对原文。
+    if (install) {
+      try { parseRequest(manifest, "yaml"); }
+      catch (cause) {
+        const reason = cause instanceof Error ? cause.message : "格式错误";
+        throw new Error("无法生成安装清单 " + file + "：" + reason, { cause });
+      }
+    }
     await checkDirectory(dir, home());
     if (!browse) {
       for (const [path, spec] of Object.entries(artifacts)) {
@@ -152,8 +162,7 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
     }
     if (install) await mode.validate(pin, dir);
     // 入口只含公开声明，内部依赖继续用所属项目的锁。最后写锁，供显式选版定位。
-    for (const [path, value] of [[file, installedManifest(pin, sources)], [join(dir, "jr.lock"), pin]] as const) {
-      const expected = JSON.stringify(value);
+    for (const [path, expected] of [[file, manifest], [join(dir, "jr.lock"), JSON.stringify(pin)]]) {
       if (await regularFile(path) && await readFile(path, "utf8") === expected) continue;
       if (!install) throw new Error(path + " 缺失或内容不符");
       await replace(path, expected);

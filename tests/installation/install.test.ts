@@ -8,6 +8,7 @@ import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { discover, queryDependencies } from "../../plugins/manager/discovery.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
+import { release } from "../../plugins/sources/release.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { expand } from "../../plugins/dsl/request.ts";
@@ -74,6 +75,37 @@ test("安装明确拒绝旧 devPlugins，不写入锁", async t => {
   const file = await put("old/jr.yaml", { plugins: {}, devPlugins: { tool: "./tool.yaml" } });
   await assert.rejects(manageDependencies("install", {}, file), /devPlugins/);
   assert(!existsSync(join(dirname(file), "jr.lock")));
+});
+
+test("发行声明展开后超过 1 MiB，初装、更新和旧锁恢复都不能交付不可读的缓存", async t => {
+  const { consumer, publish, put, manifest } = await releaseFeed(t);
+  const app = await consumer("app", source);
+  await publish(1);
+  await manageDependencies("install", {}, app);
+  const lock = join(dirname(app), "jr.lock");
+  const previous = await readFile(lock, "utf8");
+
+  await publish(2);
+  const { doc } = edition(2);
+  await put("feed/jr.yaml", {
+    ...doc, defs: { entry: { module: "mark.mjs", extra: "字".repeat(180_000) } },
+    exports: { actions: { first: "$/defs/entry", second: "$/defs/entry" } },
+  });
+  const fresh = await consumer("fresh", source);
+  const freshLock = join(dirname(fresh), "jr.lock");
+  const error = /cache[/\\].*jr\.yaml.*1 MiB/;
+  await assert.rejects(manageDependencies("install", {}, fresh), error);
+  assert(!existsSync(freshLock));
+  await assert.rejects(manageDependencies("update", {}, app), error);
+  assert.equal(await readFile(lock, "utf8"), previous);
+  await check(app, 1);
+
+  const saved = JSON.stringify({ plugins: { marker: await release(fresh, source) } });
+  await writeFile(freshLock, saved);
+  await unlink(manifest);
+  await assert.rejects(manageDependencies("install", { frozenLockfile: true }, fresh), error);
+  assert.equal(await readFile(freshLock, "utf8"), saved);
+  await assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
 });
 
 test("开发发行绑定与普通绑定同样安装、调用并在空缓存按锁恢复", async t => {

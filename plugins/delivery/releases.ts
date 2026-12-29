@@ -11,6 +11,14 @@ import { readText } from "@just-run/paths/text";
 import type { Json } from "@just-run/contracts";
 import { parseRequest } from "@just-run/dsl/document";
 import type { FullManifest } from "@just-run/declarations/manifest";
+import { parseDeliveryDocument } from "./targets.ts";
+
+// 即使写入紧凑 JSON，安装器也按目标文件的扩展名选择解析器。
+export function deliveryManifestBytes(path: string, doc: object) {
+  const bytes = Buffer.from(JSON.stringify(doc));
+  parseDeliveryDocument(path, bytes, "project");
+  return bytes;
+}
 
 // 沿用 JR 选版和只读制品校验。交付的是已锁定的实现，不携带发行源地址或整份作者缓存。
 async function snapshot(pin: Pin, dest: string) {
@@ -47,7 +55,8 @@ async function snapshot(pin: Pin, dest: string) {
     }
   }
   const doc = { ...installedManifest(pin, sources), resources: [...resources] };
-  await writeFile(join(dest, "jr.yaml"), JSON.stringify(doc) + "\n", { flag: "wx" });
+  const file = join(dest, "jr.yaml");
+  await writeFile(file, deliveryManifestBytes(file, doc), { flag: "wx" });
   await writeFile(join(dest, "release.json"), JSON.stringify({ name: pin.name, version: pin.version, platform, files }) + "\n", { flag: "wx" });
 }
 

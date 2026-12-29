@@ -63,5 +63,6 @@
 - **构建和管理**：[哪些转换会丢清单字段](investigations/261226-manifest-field-loss.md) · [版本与发行](issue-drafts/261225-prepare-project-releases.md) · [管理动作与失败传播](issue-drafts/261224-compose-management-actions.md)。
 - **宿主与环境**：[实际 JR 版本与选版、切换的区别](issue-drafts/261227-identify-jr-host.md) · [切换宿主和 JR_HOME 时，搜索与调用选中哪个插件](investigations/261228-switch-jr-environments.md)。
 - **运行与交付排障**：[文件用途、安装条件与执行边界评审](investigations/261227-review-delivery-and-execution-boundaries.md) · [版本误判、附件失败与托管接入的对照](investigations/261227-trace-runtime-and-attachment-failures.md)。
+- **托管与设置**：[发行件和 pnpm 包的接入差异](investigations/261228-compare-hosted-plugin-artifacts.md) · [取值动作何时选定实现，额度和取消由谁管理](investigations/261229-trace-settings-execution.md)。
 - **调度与托管**：[任务控制](issue-drafts/261223-hosted-task-control.md) · [调度变更的影响](issue-drafts/261223-scheduling-impacts.md) · [调度中心选型](investigations/261213-simplify-generate-service.md) · [常驻应用与触发实验](investigations/261218-embed-runtime-and-triggers.md)。
 - **工程方法**：[开发反馈与回归保护](issue-drafts/261223-development-feedback.md) · [Cordis 选型与 DSH 定制](investigations/261223-trace-cordis-and-dsh-lifecycles.md) · [两版核心对照](investigations/261223-evaluate-cordis-for-jr.md)。

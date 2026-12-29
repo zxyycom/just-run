@@ -5,7 +5,7 @@ status: active
 alignment: aligned
 createdAt: 2026-12-29T06:50:40Z
 purpose: 在独立 Node 应用和已有宿主中沿用同一套按需设置与授权规则
-background: 即使传入取值函数，默认入口的全局加载器也会随制品进入托管依赖；改用普通分层又会改变配置语义
+background: 给默认入口传入取值函数能改变运行时行为，却不能保证构建时排除全局加载器；改用普通分层又会改变配置语义
 decision: 在同一包中提供显式装配入口，保留请求与回调规则，由调用方提供执行能力；独立使用时保留全局默认装配
 tags:
   - composition
@@ -20,7 +20,8 @@ relations: []
 ## 背景
 
 [默认入口](261226-resolve-settings-actions-at-default-entry.md)让独立脚本能直接计算设置。
-宿主已经选好动作时，即使传入取值函数，[完整发行件](../investigations/261228-compare-hosted-plugin-artifacts.md)仍可能带入不会使用的全局加载器。
+在[静态值对照](../investigations/261228-compare-hosted-plugin-artifacts.md)中，只用默认入口读取数字的完整发行件也带入了全局加载器，托管预览因此失败。
+宿主可以传入自己的取值函数来替换运行时调用，但只要插件仍依赖默认入口，构建时就不保证能排除默认加载器。
 只用普通分层会把动作当成数据；改用裸包能改变接入结果，却不能让[另建的本地调用](../investigations/261229-trace-settings-execution.md)沿用宿主的绑定和额度。
 
 ## 决策

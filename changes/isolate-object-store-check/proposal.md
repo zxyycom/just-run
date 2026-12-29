@@ -4,7 +4,7 @@
 
 ## Why
 
-只选 check 仍会交付同一个 actions.mjs。它包含 CLI 默认设置间接引入的变量导入，导致托管在预览阶段就拒绝，使用方被迫自行重建。
+在 `5faa2ea` 的[制品对照](../../docs/records/investigations/261228-compare-hosted-plugin-artifacts.md)中，只选 `check` 仍会交付同一个 `actions.mjs`。它包含 CLI 默认设置间接引入的变量导入，导致托管在预览阶段就拒绝，使用方被迫自行重建。
 
 ## Outcome
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { compile } from "@just-run/build/compile";
@@ -15,5 +16,7 @@ test("超过 1 MiB 的 Bun 报告可核对输入和导出，按请求读入同�
   const report = await compile(path, entry, target, entry, "builder");
   assert(report.exports.includes(alias));
   assert.deepEqual(new Set(report.inputs.map(input => resolve(path, input))), new Set([entry, child]));
-  await assert.rejects(readDocument(target + ".json"), /1 MiB/);
+  const metafile = target + ".json";
+  assert((await stat(metafile)).size > 1024 * 1024);
+  await assert.rejects(readDocument(metafile), /out\.mjs\.json.*1 MiB/);
 });

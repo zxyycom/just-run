@@ -1,8 +1,7 @@
 import type { Json } from "@just-run/contracts";
 
-// 只检查解析器刚生成的树，不像接收调用方对象那样再复制一份。JSON 指数和
-// YAML 的 .inf、.nan 都可能解析成无法保存的数值。
-export function documentValue(value: unknown): Json {
+// 就地检查刚解析或生成的文档结构。接收外部对象且需要独立副本时用 asJson。
+export function documentValue(value: unknown, at = "请求"): Json {
   let remaining = 100_000;
   function check(item: unknown, path: string, depth: number): asserts item is Json {
     if (--remaining < 0 || depth > 100) throw new Error(path + "：结构过大或过深");
@@ -19,6 +18,6 @@ export function documentValue(value: unknown): Json {
       check(child, path + "/" + key.replaceAll("~", "~0").replaceAll("/", "~1"), depth + 1);
     }
   }
-  check(value, "请求", 0);
+  check(value, at, 0);
   return value;
 }

@@ -168,7 +168,9 @@ export async function compile(base: string, main: string, target: string, source
     const reason = cause instanceof Error ? cause.message : "无法读取或解析";
     throw new Error(source + " 的 Bun 报告：" + reason, { cause });
   });
-  if (!object(report) || !object(report.outputs) || !object(report.inputs)) throw new Error(source + "：无效的 Bun 报告");
+  if (!object(report) || !object(report.outputs) || !object(report.inputs)) {
+    throw new Error(source + "：Bun 报告的 inputs 和 outputs 必须是对象");
+  }
   const outputs = Object.values(report.outputs);
   const out = outputs[0];
   if (outputs.length !== 1 || !object(out) || !object(out.inputs) || !isStringArray(out.exports)
@@ -180,8 +182,13 @@ export async function compile(base: string, main: string, target: string, source
   const omitted: string[] = [];
   let convert = false;
   let bundledResolve: string | undefined;
+  let inputNumber = 0;
   for (const [file, input] of Object.entries(report.inputs)) {
-    if (!object(input) || !Array.isArray(input.imports)) throw new Error(source + "：无效的 Bun 输入，imports 必须是数组");
+    // 报告中的键可能很长，按输入顺序定位格式错误。
+    inputNumber++;
+    if (!object(input) || !Array.isArray(input.imports)) {
+      throw new Error(source + "：Bun 报告 inputs 第 " + inputNumber + " 项的 imports 必须是数组");
+    }
     const emitted = out.inputs[file];
     // 独立包不执行被完全裁掉的模块。包内的 JS 原件则仍由 Node 沿导入图加载。
     const dropped = mode === "mini" && file !== out.entryPoint
@@ -190,8 +197,11 @@ export async function compile(base: string, main: string, target: string, source
     else inputs.push(file);
     // Node 在 node_modules 中不擦除类型，ESM 也不会像 Bun 一样自动补全相对导入的扩展名。
     if (/\.[cm]?ts$/i.test(file)) convert = true;
-    for (const item of input.imports) {
-      if (!object(item) || typeof item.path !== "string") throw new Error(source + "：无效的 Bun 导入，path 必须是字符串");
+    for (let i = 0; i < input.imports.length; i++) {
+      const item: unknown = input.imports[i];
+      if (!object(item) || typeof item.path !== "string") {
+        throw new Error(source + "：Bun 报告 inputs 第 " + inputNumber + " 项的 imports[" + i + "].path 必须是字符串");
+      }
       // 被裁掉的具名导入可能只留下已解析的导入边，没有独立的 inputs 条目。
       if (mode === "mini" && !item.external && typeof item.original === "string" && !Object.hasOwn(report.inputs, item.path)) {
         omitted.push(item.path);

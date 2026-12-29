@@ -13,7 +13,7 @@ export function parseYamlDocument(text: string): unknown {
     prettyErrors: false, schema: "core", resolveKnownTags: false, uniqueKeys: false,
   });
   const problem = doc.errors[0] ?? doc.warnings[0];
-  if (problem?.code === "MULTIPLE_DOCS") throw new Error("YAML 请求只允许单个文档");
+  if (problem?.code === "MULTIPLE_DOCS") throw new Error("YAML 只允许单个文档");
   if (problem) throw new Error("YAML 位置 " + problem.pos[0] + "：语法或标签无效");
   if (!doc.contents || doc.directives.yaml.version !== "1.2") throw new Error("需要一份 YAML 1.2 文档");
 

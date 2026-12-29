@@ -11,7 +11,9 @@ export function parseJson(text: string): Json {
   let value: Json;
   try {
     value = JSON.parse(text);
-  } catch {
+  } catch (cause) {
+    if (!(cause instanceof SyntaxError)) throw cause;
+    // 原生诊断可能包含原文。错误只带格式，不把输入带进日志。
     throw new SyntaxError("文本不是有效的 JSON");
   }
 
@@ -46,8 +48,8 @@ export function parseRequest(text: string, format: "yaml" | "json"): Json {
   try {
     return format === "json" ? documentValue(parseJson(text)) : parseYaml(text);
   } catch (error) {
-    if (format === "json" && error instanceof SyntaxError) throw new Error("请求不是有效的 JSON");
-    if (error instanceof RangeError) throw new Error("请求结构过深或过大");
+    if (format === "json" && error instanceof SyntaxError) throw new Error("请求不是有效的 JSON", { cause: error });
+    if (error instanceof RangeError) throw new Error("请求结构过深或过大", { cause: error });
     throw error;
   }
 }

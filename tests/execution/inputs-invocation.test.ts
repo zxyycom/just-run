@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { hash } from "node:crypto";
-import { access, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -180,8 +180,17 @@ test("补件后的 JSON 按 UTF-8 字节限长，超限不能先上传", async (
   assert.equal(attempts, 1, "超限不得先补件");
 });
 
-test("变体交接为 tasks 后按整份请求检查深度，超限不能先上传", async () => {
+test("变体交接为 tasks 后按整份请求检查深度，超限不上传也不留 stdin 暂存", async t => {
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
+  // tmpdir() 可能直接读进程的环境变量，而非替换后的 process.env 对象。
+  const temp = process.platform === "win32" ? "TEMP" : "TMPDIR";
+  const previous = process.env[temp];
+  t.after(() => {
+    if (previous === undefined) delete process.env[temp];
+    else process.env[temp] = previous;
+  });
+  process.env[temp] = lab.path;
+  assert.equal(tmpdir(), lab.path);
   let attempts = 0;
   const prepare = (data: Json) => prepareInputs({
     run: { $show: { src: { $file: "-" }, data } }, variants: { one: {} },
@@ -190,8 +199,9 @@ test("变体交接为 tasks 后按整份请求检查深度，超限不能先上�
   // data 从 /run/$show/data 移到 /tasks/0/run/$show/data，深度从 3 变为 5。
   let value: Json = 0;
   for (let i = 0; i < 95; i++) value = [value];
-  await assert.rejects(prepare([value]), /请求\/tasks\/0\/run\/\$show\/data.*过深/);
+  await assert.rejects(prepare([value]), /\/tasks\/0\/run\/\$show\/data.*过深/);
   assert.equal(attempts, 0);
+  assert.deepEqual(await readdir(lab.path), []);
   const src = { sha256: hash("sha256", "x"), size: 1 };
   assert.deepEqual(await prepare(value), { tasks: [{ id: "one", run: { $show: { src, data: value } } }] });
   assert.equal(attempts, 1);
@@ -206,7 +216,7 @@ test("同一附件替换出的每个引用都计入整批节点预算，超限�
     variants: Object.fromEntries(Array.from({ length: 100 }, (_, i) => ["v" + i, {}])),
   };
   let attempts = 0;
-  await assert.rejects(prepareInputs(request, slots, async () => { attempts++; }, lab.path), /请求\/tasks\/.*过大/);
+  await assert.rejects(prepareInputs(request, slots, async () => { attempts++; }, lab.path), /\/tasks\/.*过大/);
   assert.equal(attempts, 0);
 });
 
@@ -214,21 +224,21 @@ test("附件替换后按整批核对展开预算，超限不能先上传第一�
   await using lab = await mkdtempDisposable(join(tmpdir(), "jr-inputs-"));
   await writeFile(join(lab.path, "a"), "x");
   await writeFile(join(lab.path, "b"), "y");
-  // 每个槽从对象和 $file 两个值变成对象、sha256 和 size 三个值。
-  // 256 个槽的来源和结果路径各含 12 Ki 字符的键，合计由约 12 Mi 增至 18 Mi，跨过 16 Mi 预算。
+  // 每个槽由两个值变成三个，长键同时计入来源和结果路径。
+  // 128 个槽每项约从 6 Mi 增至 9 Mi 字符：单项能交接，两项合计才超过当前展开预算。
   const key = "x".repeat(12 * 1024);
   const batchSlots = { show: ["/" + key + "/*"] };
-  const request = (items: Json[]) => ({ run: { $show: { [key]: items } } });
-  const copies = (length: number) => ["a", "b"].flatMap(file => Array.from({ length }, () => ({ $file: file })));
+  const show = (items: Json[]) => ({ $show: { [key]: items } });
+  const run = show(["a", "b"].flatMap(file => Array.from({ length: 64 }, () => ({ $file: file }))));
+  const batch = { run, variants: { one: {}, two: {} } };
   const uploads: string[] = [];
   const upload = async (digest: string) => { uploads.push(digest); };
-  const large = request(copies(128));
-  await assert.rejects(prepareInputs(large, batchSlots, upload), /--inputs/, "原请求能展开到授权检查");
-  await assert.rejects(prepareInputs(large, batchSlots, upload, lab.path), /请求展开超限/);
+  await assert.rejects(prepareInputs(batch, batchSlots, upload), /--inputs/, "原请求能展开到授权检查");
+  await assert.rejects(prepareInputs(batch, batchSlots, upload, lab.path), /请求展开超限/);
   assert.deepEqual(uploads, []);
-  const accepted = await prepareInputs(request(copies(64)), batchSlots, upload, lab.path);
+  const accepted = await prepareInputs({ run }, batchSlots, upload, lab.path);
   const a = { sha256: hash("sha256", "x"), size: 1 }, b = { sha256: hash("sha256", "y"), size: 1 };
-  assert.deepEqual(accepted, request([...Array(64).fill(a), ...Array(64).fill(b)]));
+  assert.deepEqual(accepted, { run: show([...Array(64).fill(a), ...Array(64).fill(b)]) });
   assert.deepEqual(uploads.sort(), [a.sha256, b.sha256].sort());
 });
 

@@ -142,7 +142,7 @@ export async function prepareInputs(
     if (Buffer.byteLength(JSON.stringify(result)) > maxDocumentBytes) throw new Error("交接后的请求超过 1 MiB");
     if (files.size) {
       // 变体和附件改写会增加深度或节点，接收方展开时还要计入路径和字符串。调度已校验。
-      documentValue(result);
+      documentValue(result, "交接后的请求");
       inspectTasks(result, registry);
     }
     for (const [digest, { path, at }] of files) {

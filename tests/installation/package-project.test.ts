@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, realpath, symlink } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { planPackage } from "../../plugins/install/package.ts";
 import { manifestState } from "../../plugins/install/state.ts";
@@ -50,14 +50,22 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
 
 test("本地包的无关元数据不影响 add 识别已有绑定和安装前后的版本", async t => {
   const { file, put, suite, install } = await packages(t);
-  await install();
-  const state = await manifestState(suite, await readFile(suite, "utf8"));
+  const original = await readFile(suite, "utf8");
+  const state = await manifestState(suite, original);
+  // 新来源和已安装的包不是同一目录，不能用 add 目标的版本冒充旧版本。
+  const current = "suite/node_modules/" + name;
   const metadata = "x".repeat(1024 * 1024);
-  await put(pkg + "/package.json", { name, version: "1.0.0", metadata });
+  await put(current + "/package.json", { name, version: "1.0.0", metadata });
+  await put(current + "/jr.yaml", {});
+  await put(pkg + "/package.json", { name, version: "2.0.0", metadata });
   const plan = await planPackage(suite, state, {}, "add", { target: file(pkg) });
   assert(plan);
-  await put(pkg + "/package.json", { name, version: "2.0.0", metadata });
+
+  await rename(file(current), file("old"));
+  await install();
+  await put("suite/package.json", { dependencies: { [name]: "link:../" + pkg } });
   assert.deepEqual(await plan.apply(), [{ name, alias: "lib", previousVersion: "1.0.0", version: "2.0.0" }]);
+  assert.equal((await state.render()).next, original);
 });
 
 test("重读间接数据引用时允许业务版本更新，但不能改动未选绑定的配置", async t => {
@@ -74,6 +82,8 @@ test("重读间接数据引用时允许业务版本更新，但不能改动未�
   const { next, definition } = await state.render({ refreshData: true });
   assert.equal(next, original);
   assert.equal(definition.version, "2.0.0");
+  await put("package.json", { version: "2.0.0", input: { type: "string" }, metadata: "x".repeat(1024 * 1024) });
+  await assert.rejects(state.render({ refreshData: true }), /package\.json.*超限/);
   await put("package.json", { version: "2.0.0", input: { type: "number" } });
   await assert.rejects(state.render({ refreshData: true }), /plugins\.local.*影响其他依赖/);
 });

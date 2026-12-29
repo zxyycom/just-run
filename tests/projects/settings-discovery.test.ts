@@ -124,11 +124,11 @@ test("全局入口不猜本地同名命令；项目点查不打开无关 Schema�
   });
 });
 
-test("省略 id 只从提供方正式 package.json 推导，并在声明中内联", async t => {
+test("省略 id 从提供方的 package.json 推导，显式引用同一包名才受清单读取限额约束", async t => {
   const { put, file } = await projectWorkspace(t);
   await put("provider/package.json", { name: "@fixture/original", version: "1.0.0", metadata: "x".repeat(1024 * 1024) });
   await put("provider/parts/settings.json", { settings: { fields: image.fields } });
-  await put("provider/jr.yaml", {
+  const provider = await put("provider/jr.yaml", {
     name: "misleading", settings: "./parts/settings.json#/settings", exports: { cli },
   });
   await put("app/jr.yaml", {
@@ -136,8 +136,7 @@ test("省略 id 只从提供方正式 package.json 推导，并在声明中内�
   });
   assert.deepEqual(await listSettings(file("app")), [{ names: ["alias", "renamed"], id: "@fixture/original", version: "local", source: file("provider/jr.yaml") }]);
   assert.deepEqual(await findSettings("renamed", file("app")), { id: "@fixture/original", fields: image.fields });
-  // 同一份文件显式用作清单数据时仍受读取预算约束。
-  await assert.rejects(readAll(file("provider/jr.yaml"), { version: "./package.json#/version" }), /package\.json.*超限/);
+  await assert.rejects(readAll(provider, { name: "./package.json#/name" }), /\/name.*package\.json.*超限/);
   await put("provider/package.json", { name: "bad/path" });
   await assert.rejects(findSettings("renamed", file("app")), /settings.id/);
   await put("provider/package.json", '{"name":"first","name":"second"}');

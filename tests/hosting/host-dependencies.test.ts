@@ -41,12 +41,13 @@ test("同一模块的动态 import 不沿用 require 的扩展名补全", async 
   await assert.rejects(stage(), /[\\/]label.*普通文件/);
 });
 
-test("冻结目录 main 和传递依赖时，包的无关元数据不受请求大小和节点数限制", async t => {
+test("冻结直接依赖、目录 main 和传递依赖时，包元数据不受请求字节、深度和节点数限制", async t => {
   const { put, stage } = await provider(t);
-  const metadata = "x".repeat(1024 * 1024);
-  await put("package.json", { dependencies: { mid: "*" }, metadata });
+  let deep: unknown = 0;
+  for (let i = 0; i < 100; i++) deep = [deep];
+  await put("package.json", { dependencies: { mid: "*" }, metadata: "x".repeat(1024 * 1024) });
   await put("sample.cjs", 'module.exports = () => require("./label");');
-  await put("label/package.json", { main: "value.cjs", metadata });
+  await put("label/package.json", { main: "value.cjs", metadata: deep });
   await put("label/value.cjs", 'module.exports = require("mid");');
   await put("node_modules/mid/package.json", { name: "mid", dependencies: { addon: "*" }, metadata: Array(100_000).fill(0) });
   await put("node_modules/mid/index.js", 'module.exports = require("addon");');

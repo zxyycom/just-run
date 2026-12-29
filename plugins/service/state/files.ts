@@ -8,7 +8,7 @@ import { readDocument, readJson } from "@just-run/dsl/document";
 import type { ActionSource } from "@just-run/declarations/manifest";
 import { isStringArray, object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
-import { resolvePackage } from "@just-run/sources/packages";
+import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
 
 // 入口不能靠 URL 查询参数隔离：子模块仍复用原路径，延迟读取的文件也会跟着变化。
 // 只复制当前动作的导入及声明资源，不能把同目录的宿主状态、其他动作或开发文件算进来。
@@ -120,7 +120,7 @@ export function hostedFiles(stage: string) {
   }
 
   // 真实包根各自只保留一份，按 pnpm 的直接边在副本间连接，绝不链接回安装目录。
-  async function dependency(root: string, name: string, optional = false) {
+  async function dependency(root: string, name: string, tables: PackageTables, optional = false) {
     const key = join(root, "node_modules", name);
     if (links.has(key)) return;
     // 只跳过两个直接安装位置都空缺的可选边。残链、错包和缺少下级依赖仍交给正常校验。
@@ -131,7 +131,7 @@ export function hostedFiles(stage: string) {
       if (!await lstat(key).catch(absent)
         && (basename(modules) !== "node_modules" || !await lstat(join(modules, name)).catch(absent))) return;
     }
-    const { root: actual } = await resolvePackage(join(root, "package.json"), name);
+    const { root: actual } = await resolvePackage(join(root, "package.json"), name, tables);
     links.set(key, actual);
     if (!packages.has(actual)) {
       packages.add(actual);
@@ -146,7 +146,7 @@ export function hostedFiles(stage: string) {
           const optional = group === peerDependencies
             ? object(meta) && meta.optional === true
             : object(optionalDependencies) && Object.hasOwn(optionalDependencies, child);
-          await dependency(actual, child, optional);
+          await dependency(actual, child, tables, optional);
         }
       }
     }
@@ -197,7 +197,7 @@ export function hostedFiles(stage: string) {
     return match;
   }
 
-  async function module(root: string, file: string) {
+  async function module(root: string, file: string, tables: PackageTables) {
     const target = await copy(root, file);
     if (modules.has(file) || /\.(json|node)$/.test(file)) return target;
     modules.add(file);
@@ -209,10 +209,10 @@ export function hostedFiles(stage: string) {
       if (isBuiltin(path)) continue;
       if (commonJS ? /^\.{1,2}(?:[\\/]|$)/.test(path) : /^\.{1,2}\//.test(path)) {
         const child = commonJS ? await requirePath(root, file, path) : fileURLToPath(new URL(path, pathToFileURL(file)));
-        await module(root, child);
+        await module(root, child, tables);
       } else {
         const id = path.split("/").slice(0, path.startsWith("@") ? 2 : 1).join("/");
-        await dependency(root, id);
+        await dependency(root, id, tables);
       }
     }
     return target;
@@ -228,7 +228,8 @@ export function hostedFiles(stage: string) {
         if (!isStringArray(resources)) throw new Error(owner.file + "：托管需要已交付的资源路径数组，请先打包生成资源");
         for (const item of resources) await copy(root, resolve(root, item), true);
       }
-      return module(root, resolve(root, path));
+      // 只在这次导入图遍历中复用直接依赖表，不让暂存结果长期持有包声明。
+      return module(root, resolve(root, path), new Map());
     },
     async request(owner: ActionSource, path: string) {
       if (isAbsolute(path)) throw new Error(owner.file + "：组合需要项目内相对路径");

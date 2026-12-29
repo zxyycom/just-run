@@ -41,27 +41,32 @@ async function archivePackage(path: string) {
   if (!isAbsolute(tar)) throw new Error(path + "：无法定位系统 tar");
   async function read(member?: string) {
     const args = member ? ["-xOzf", path, "package/" + member] : ["-tzf", path];
-    const { stdout } = await promisify(execFile)(tar, args, {
-      windowsHide: true, timeout: 15_000, maxBuffer: 4 * 1024 * 1024,
-      env: windows ? { SystemRoot: process.env.SystemRoot } : { PATH: "/usr/bin:/bin" },
-    });
-    return stdout;
+    try {
+      const { stdout } = await promisify(execFile)(tar, args, {
+        windowsHide: true, timeout: 15_000, maxBuffer: 4 * 1024 * 1024,
+        env: windows ? { SystemRoot: process.env.SystemRoot } : { PATH: "/usr/bin:/bin" },
+      });
+      return stdout;
+    } catch {
+      // execFile 的异常可能包含整个清单或 tar 的原始输出。
+      throw new Error("系统 tar 无法读取" + (member ? " package/" + member : "文件列表"));
+    }
   }
   try {
     const files = (await read()).split(/\r?\n/).filter(Boolean);
     const manifests = files.filter(file => /^package\/(?:package\.json|jr\.yaml)$/i.test(file));
+    const jr = manifests.includes("package/jr.yaml");
     if (files.some(file => !file.startsWith("package/") || /\\|\/\/|\/\.\.?(\/|$)/.test(file))
-      || !manifests.includes("package/package.json") || manifests.length !== (manifests.includes("package/jr.yaml") ? 2 : 1)) {
+      || !manifests.includes("package/package.json") || manifests.length !== (jr ? 2 : 1)) {
       throw new Error("压缩包清单路径不唯一或不规范");
     }
     const pkg = parseJson(await read("package.json"));
     const name = packageName(object(pkg) && pkg.name, "package.json name");
-    const jr = manifests.includes("package/jr.yaml");
     if (jr && !object(parseRequest(await read("jr.yaml"), "yaml"))) throw new Error("jr.yaml 需要对象");
     return { name, jr };
-  } catch {
-    // execFile 的异常可能包含整个清单或 tar 的原始输出。
-    throw new Error(path + "：无法确认压缩包归属，请检查系统 tar、package/package.json 和 package/jr.yaml");
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "请检查系统 tar";
+    throw new Error(path + "：无法确认压缩包归属，请检查 package/package.json 和 package/jr.yaml：" + reason, { cause });
   }
 }
 
@@ -161,19 +166,22 @@ export async function planPackage(
     if (matches.length > 1) throw new Error(name + "：多个别名共用该包，请先核对 " + matches.join("、"));
     if (matches.length) state.change(matches[0]);
   }
-  const versions = new Map<string, string | undefined>();
-  for (const key of before.keys()) {
-    if (!name || key === name) versions.set(key, await installedVersion(directory, key));
+  const previousVersions = new Map<string, string | undefined>();
+  for (const key of name ? [name] : before.keys()) {
+    previousVersions.set(key, before.has(key) ? await installedVersion(directory, key) : undefined);
   }
   return {
     input: { directory, operation: command, target, latest, frozenLockfile },
     async apply() {
       const after = await packageDependencies(directory);
+      if (name && after.has(name) !== (command !== "remove")) throw new Error("pnpm 未按预期更改直接依赖 " + name);
+      // 全量操作按原顺序比较，再追加新依赖；定向操作只核对目标包。
+      if (!name) for (const key of after.keys()) {
+        if (!before.has(key)) previousVersions.set(key, undefined);
+      }
       const changes: Change[] = [];
-      for (const key of name ? [name] : new Set([...before.keys(), ...after.keys()])) {
-        const previousVersion = versions.get(key);
+      for (const [key, previousVersion] of previousVersions) {
         const version = after.has(key) ? await installedVersion(directory, key) : undefined;
-        if (name && after.has(key) !== (command !== "remove")) throw new Error("pnpm 未按预期更改直接依赖 " + key);
         if (!name && version === previousVersion && before.get(key) === after.get(key)) continue;
         let alias = selectedAlias ?? aliases.get(key)?.[0];
         if (command === "add") {

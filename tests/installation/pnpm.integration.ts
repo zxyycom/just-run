@@ -7,7 +7,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { parse } from "yaml";
+import { parse, parseDocument } from "yaml";
 import { object } from "@just-run/contracts/values";
 
 // 从首次导入一直观察到真正校验随版清单，避免只检查静态依赖。
@@ -44,10 +44,12 @@ async function version(project: string) {
   return pkg.version;
 }
 async function checkRemoved(project: string) {
-  const pkg: unknown = JSON.parse(await read(project + "/package.json"));
+  const text = await read(project + "/package.json");
+  const pkg: unknown = JSON.parse(text);
   assert(object(pkg));
   assert(pkg.dependencies === undefined || (object(pkg.dependencies) && !("stamp" in pkg.dependencies)));
   assert(!existsSync(at(project + "/node_modules/stamp")));
+  return { pkg, text };
 }
 for (const n of [1, 2]) {
   await put(n + "/package.json", {
@@ -224,9 +226,11 @@ await test("移除普通包后，使用方引用的 package.json 超限时恢复
   const { readAll } = await import("../../plugins/declarations/manifest.ts");
   const file = at("referenced/jr.yaml");
   const remove = () => manageDependencies("remove", { target: "stamp" }, file);
-  // 两空格缩进让 pnpm 写回时展开原来紧凑的数组，指针所取的版本本身不变。
+  // 64 层数组的紧凑原文只需约 16 KiB。按两空格缩进写回时，8192 项仅缩进就超过 1 MiB。
+  let metadata: unknown = Array<number>(8192).fill(0);
+  for (let depth = 1; depth < 64; depth++) metadata = [metadata];
   const pkg = JSON.stringify({
-    name: "app", version: "1.0.0", dependencies: { stamp: "link:../1" }, metadata: Array(70_000).fill("abcdefgh"),
+    name: "app", version: "1.0.0", dependencies: { stamp: "link:../1" }, metadata,
   }).replace("{", "{\n  ");
   const manifest = "version: ./package.json#/version\n";
   const lock = `lockfileVersion: '9.0'
@@ -239,18 +243,24 @@ importers:
   await put("referenced/jr.yaml", manifest);
   await put("referenced/pnpm-lock.yaml", lock);
   assert.equal((await readAll(file)).version, "1.0.0");
-  await assert.rejects(remove(), /package\.json.*超限/);
+  await assert.rejects(remove(), /\/version.*package\.json.*超限/);
   assert.equal(await read("referenced/package.json"), pkg);
   assert.equal(await read("referenced/jr.yaml"), manifest);
   assert.equal(await read("referenced/pnpm-lock.yaml"), lock);
+  assert(!existsSync(at("referenced/node_modules")));
+  assert(!existsSync(at("referenced/jr.lock")));
 
   // 同样的文本放在附加数据中不是引用，普通包元数据可以超过 JR 文档限额。
   await put("referenced/jr.yaml", "extra: ./package.json#/version\n");
   await remove();
-  const written = await read("referenced/package.json");
-  assert(Buffer.byteLength(written) > 1024 * 1024);
-  assert.equal(JSON.parse(written).dependencies?.stamp, undefined);
-  assert.notEqual(await read("referenced/pnpm-lock.yaml"), lock);
+  const written = await checkRemoved("referenced");
+  assert(Buffer.byteLength(written.text) > 1024 * 1024);
+  assert.equal(written.pkg.version, "1.0.0");
+  assert.deepEqual(written.pkg.metadata, metadata);
+  const updated = parseDocument(await read("referenced/pnpm-lock.yaml"));
+  assert.deepEqual(updated.errors, []);
+  assert.equal(updated.get("lockfileVersion"), "9.0");
+  assert(!updated.hasIn(["importers", ".", "dependencies", "stamp"]));
   assert.equal((await readAll(file)).doc.extra, "./package.json#/version");
 });
 

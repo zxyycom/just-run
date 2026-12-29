@@ -1,6 +1,10 @@
-# 在 Node 或 JR 中接入私有 R2
+# 在 Node 或 JR 中核验文件、接入私有 R2
 
-在受信 Node 进程中，用[全参数客户端](#在受信-node-进程内出链)或[默认客户端](#默认-node-入口)准备、分享或[取回单件](../README.md#取回单件)。[JR 项目](#接入插件包)用动作处理一批原件，向受信客户端交接统计或[对象回执](../README.md#使用回执)。两种方式均需 Node.js 24.18+。
+使用 Node.js 24.18+。按需要交付的结果选入口：
+
+- **单件或临时链接**：在受信 Node 进程中用[全参数客户端](#在受信-node-进程内出链)或[默认客户端](#默认-node-入口)。
+- **整批统计或对象回执**：在 JR 项目[接入插件包](#接入插件包)，[用动作处理原件](#传递原件和引用)。
+- **只核对 JR 服务保存的内容**：[只托管附件核验](#只托管附件核验)，无需配置 R2。
 
 ## 在受信 Node 进程内出链
 
@@ -22,11 +26,11 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 }
 ```
 
-`createObjectStore` 从参数取得目标和路径，不加载 Settings。省略 `root` 时用创建客户端时的工作目录，读取附件须另传 `blobs` 绝对目录。
+- **目标和路径**：`createObjectStore` 只看参数，不加载 Settings。`root` 默认创建客户端时的工作目录，读取附件须另传 `blobs` 绝对目录。
+- **凭据**：`accessKeyId` 与 `secretAccessKey` 成对传入；都省略时才从[执行环境](../README.md#显式使用执行环境)取钥。
+- **策略**：按[限额和链接时长](../README.md#配置限额和链接时长)表传同名字段，如 `maxBytes: 134217728`，省略时用内置默认值。
 
-凭据 `accessKeyId` 和 `secretAccessKey` 成对传入；两项都省略时才从[执行环境](../README.md#显式使用执行环境)取钥，目标和策略仍用参数。
-
-`createObjectStore` 可直接传入[限额和链接时长](../README.md#配置限额和链接时长)表中的同名字段，例如 `maxBytes: 134217728, maxBatchBytes: 201326592`。省略时使用内置默认值。两个 Node 入口都返回以下单件客户端：
+两个 Node 入口都返回以下单件客户端：
 
 | 调用 | 结果 |
 | --- | --- |
@@ -44,7 +48,8 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 以下函数也从 `access.mjs` 导入，须传 `AbortSignal`。它们只查本机索引，默认从执行环境取签名凭据。
 
 - `await readLinks(receipt, signal)` 从环境读取存储配置，按回执顺序返回链接数组。缺少确认时，先用 `resolve` 复查。
-- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。对每份原件调用 `identify(buffer)` 组成 `items`；用 `destination(process.env)` 取得执行环境的 `binding`。
+- `await confirmedLinks(items, binding, signal, "hits")` 只返回命中项，结果为以摘要为键的 Map。
+  对每份原件调用 `identify(buffer)` 组成 `items`；用 `destination(process.env)` 取得执行环境的 `binding`。
 
 `readLinks` 从执行环境读取限额和默认时长；`confirmedLinks` 使用传入绑定中的策略，绑定未提供策略时用内置默认值。导出的 `maxBytes` 也只表示内置默认值。
 
@@ -52,15 +57,14 @@ export async function sendReport({ accessKeyId, secretAccessKey }, send, signal)
 
 ## 接入插件包
 
-准备含根 `jr.yaml` 的完整插件包、JR、pnpm 11.9.0 和 tar。
-将 `object-store.tgz` 放在使用方项目的上一级目录，在使用方的 `jr.yaml` 中把依赖命名为 `store`，把命令挂载为 `storage`：
+准备含根 `jr.yaml` 的完整插件包、JR、pnpm 11.9.0 和 tar。将 `object-store.tgz` 放在使用方项目的上一级目录。
+在使用方的 `jr.yaml` 中把依赖命名为 `store`，把命令挂载为 `storage`：
 
 ```yaml
 plugins:
   store: {package: '@just-run/object-store'}
 exports:
-  cli:
-    storage: store#cli/object
+  cli: {storage: 'store#cli/object'}
 ```
 
 在使用方目录运行：
@@ -73,7 +77,6 @@ global-jr show prepare --from store --kind action --in .
 ```
 
 核对 `deps` 的 `source` 为 `pnpm:@just-run/object-store`。保留压缩包供按锁恢复。
-
 将 `OBJECT_STORE_ROOT` 设为返回的 `directory`，运行 `jr storage check --env "<directory>/files.yaml"`，对照[离线检查结果](../README.md#启用与离线试用)。
 
 ## 传递原件和引用
@@ -87,9 +90,7 @@ defs:
   source: {path: example.txt}
 run:
   $store.check:
-    files:
-      - {$ref: '#/defs/source'}
-      - {$ref: '#/defs/source'}
+    files: [{$ref: '#/defs/source'}, {$ref: '#/defs/source'}]
 ```
 
 1. `$store.check` 离线核对同一原件的两个位置，预期首项 `result` 为 `{files: 2, distinct: 1, bytes: 5}`。
@@ -97,22 +98,17 @@ run:
 3. 用同一存储配置调用 `$store.resolve`，传 `put` 或 `prepare` 的完整回执或仅传 `{objects: [...]}`。复查无需原件，缺件时按[重试规则](../README.md#复用与失败重试)处理。
 4. 要交付整批，从标准输入把回执（首项的 `result`，不是整份 JR 输出）交给同一存储目标下的 `jr storage url --env -`，用[受信管道](../README.md#选择命令)接收链接。
 
-**替换原件**：`check` 和 `prepare` 都须获准读取原件。`defs.source` 可换为[指定版本](../README.md#指定原件版本)的路径或 JR 附件的 `{sha256, size}`。
-
-用附件时，显式设 `OBJECT_STORE_BLOBS` 为已授权的本机内容目录绝对路径（JR 服务状态文件同级的 `blobs/`）。`batch submit --inputs` 只授权向所选 JR 服务补件，上传到 R2 须另行授权。
-
-**从其他动作取值**：
+**替换原件**：`check` 和 `prepare` 都须获准读取原件。`defs.source` 可换为[指定版本](../README.md#指定原件版本)的路径或[附件引用](#只托管附件核验)。从其他动作取值时：
 
 - 只读动作可提供整个 `files` 数组、单项或复查用的 `objects` 数组。
-- 产出时才能确定清单的动作可声明 `callbacks: {/save: {}}`，由使用方绑定 `save: {$store.prepare: {}}`，再调用 `await ctx.call(input.save, { files })` 传入整批原件。
+- 产出时才能确定清单的动作可声明 `callbacks: {/save: {}}`，由使用方绑定 `save: {$store.prepare: {}}`。
+  动作用 `await ctx.call(input.save, { files })` 传入整批原件。
 
-### 只托管附件核验
+## 只托管附件核验
 
-将完整发行件作为 `store` 依赖按锁安装后，可直接组合只读动作 `$store.check`。
-它只用执行端的原件或附件目录和[文件限额](../README.md#配置限额和链接时长)，不需要 R2 账户、凭据或确认索引。
-与默认读取 JR Settings 的 CLI 命令 `object check` 不同，动作不读 Settings，也不校验链接时长。
+只读动作 `$store.check` 使用执行端的原件或附件目录和[文件限额](../README.md#配置限额和链接时长)，不取 R2 凭据、不查确认索引，也不校验链接时长。CLI 的 `object check` 默认读 JR Settings，动作不读。
 
-在使用方 `jr.yaml` 的 `exports` 下加入动作和服务入口，保留原有依赖：
+按锁安装名为 `store` 的依赖，可用完整发行件或[完整插件包](#接入插件包)。在使用方 `jr.yaml` 的现有 `exports` 中合并以下动作和服务入口：
 
 ```yaml
 exports:
@@ -122,13 +118,27 @@ exports:
     verify: {actions: [verifyFiles]}
 ```
 
-同目录的 `verify.yaml` 写 `run: {$store.check: {files: {$input: {}}}}`。
-传给 `$verifyFiles` 的是引用数组，不再套一层 `files`。
+同目录的 `verify.yaml` 写 `run: {$store.check: {files: {$input: {}}}}`。传给 `$verifyFiles` 的是**引用数组**，不再套一层 `files`。
 
-1. 只核对附件时，为服务进程绑定 `OBJECT_STORE_BLOBS`，不设 `OBJECT_STORE_ROOT`。
-2. 管理员用 `{manifest: /srv/app/jr.yaml, entry: verify}` 执行 `preview-attach`。换成使用方清单的实际路径，不填 `alias`。
-   确认只开放 `verifyFiles` 后，在原输入中加上 `revision: <preview.revision>`，再执行 `attach`。
-3. 提交同一份 5 字节内容的两个 `{sha256, size}` 引用，预期 `{files: 2, distinct: 1, bytes: 5}`。缺件时核验失败，补齐后用新提交号再试。
+1. 为服务进程设置 `OBJECT_STORE_BLOBS`，指向获准读取的本机内容目录绝对路径（服务状态文件同级的 `blobs/`）。只允许附件时不设 `OBJECT_STORE_ROOT`。
+2. 管理员在已核对的测试实例上用 `{manifest: /srv/app/jr.yaml, entry: verify}` 执行 `preview-attach`。换成使用方清单的实际路径，不填 `alias`。
+3. 确认只开放 `verifyFiles` 后，在原输入中加 `revision: <preview.revision>`，执行 `attach`。
+
+### 核对重复引用
+
+假设服务已保存 `hello`（5 字节，无换行），将以下请求存为 `refs.yaml`：
+
+```yaml
+defs:
+  source: {sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824, size: 5}
+run:
+  $verifyFiles: [{$ref: '#/defs/source'}, {$ref: '#/defs/source'}]
+```
+
+1. 默认实例上选新号：`global-jr batch submit --id verify-1 refs.yaml`。
+2. 用 `global-jr batch wait verify-1` 查原单。`items[0].status` 应为 `done`，`items[0].result` 为 `{files: 2, distinct: 1, bytes: 5}`。
+
+传引用不会补件。提交中断先查原号；确认因缺件失败，向该实例补齐内容后再用新号。`batch submit --inputs` 只授权向指定 JR 服务补件，上传到 R2 须另行授权。
 
 ## 从源码打包
 
@@ -142,10 +152,8 @@ exports:
 
 ## 默认 Node 入口
 
-在受信 Node 进程中，`openObjectStore` 与 CLI 共用 [Settings 配置](../README.md#选择存储配置)和[凭据授权](../README.md#授权读取凭据)。运行时无需启动 JR 或 Bun。
-
-- **安装插件包后**：从 `@just-run/object-store/defaults.mjs` 导入。
-- **直接使用构建目录**：保留同级的 `index/` 及 SQL 文件。下例会上传原件，执行前先确认授权。
+`openObjectStore` 与 CLI 共用 [Settings 配置](../README.md#选择存储配置)和[凭据授权](../README.md#授权读取凭据)。从 `@just-run/object-store/defaults.mjs` 导入，运行时无需 JR 或 Bun。
+也可像下例直接使用构建目录，保留同级的 `index/` 及 SQL 文件。下例会上传原件，执行前先确认授权。
 
 ```js
 import { openObjectStore } from "./defaults.mjs";
@@ -156,12 +164,12 @@ const url = await store.url(receipt);
 ```
 
 `openObjectStore(profile?, context?)` 可用 `context` 指定 `cwd`、`home`、`jrHome`、`env` 和受信注册的 `providers`。
-
-已有客户端保持打开时选择的目标和策略；更改目标或策略后重新打开。每次调用是一个批次，凭据在首次联网或签名时按授权取用，不跨批缓存。
+更改目标或策略后须重新打开。每次调用是一个批次，凭据在首次联网或签名时按授权取用，不跨批缓存。
 
 ### 自定义凭据来源
 
-已有自己的取钥程序时，由受信 Node 应用显式注册函数，设置只选择注册名。以下例子沿用[存储配置](../README.md#选择存储配置)中的未命名配置和 `credentials: {from: work-r2}`。在用户的 `~/.config/jr/settings/.providers.yaml` 中给该绑定选择 `local`：
+由受信 Node 应用注册取钥函数，设置只选择注册名。沿用[存储配置](../README.md#选择存储配置)中的未命名配置和 `credentials: {from: work-r2}`。
+在 `~/.config/jr/settings/.providers.yaml` 给该绑定选择 `local`：
 
 ```yaml
 providers:
@@ -172,23 +180,19 @@ providers:
       - {plugin: '@just-run/object-store', profile: default, field: credentials}
 ```
 
-在与构建产物同目录的应用代码中导入 `defaults.mjs`。把应用已有的 `readPair(entry, signal)` 传给 `openReports`，它应返回含 `accessKeyId` 和 `secretAccessKey` 的对象或对应的 Promise。
+`await openReports(readPair)` 只打开配置，首次联网或签名时才取钥。
+传入的 `readPair(entry, signal)` 应返回含 `accessKeyId` 和 `secretAccessKey` 的对象或对应的 Promise。
 
 ```js
 import { openObjectStore } from "./defaults.mjs";
 
 export function openReports(readPair) {
-  return openObjectStore(undefined, {
-    providers: {
-      local({ entry }, signal) {
-        if (entry !== "reports") throw Error("未授权的凭据项");
-        return readPair(entry, signal);
-      },
-    },
-  });
+  function local({ entry }, signal) {
+    if (entry !== "reports") throw Error("未授权的凭据项");
+    return readPair(entry, signal);
+  }
+  return openObjectStore(undefined, { providers: { local } });
 }
 ```
-
-`await openReports(readPair)` 只打开配置，首次联网或签名时才调用函数。
 
 注册仅对这个客户端生效；内置 CLI 不会加载应用代码。若 CLI 也需要同一来源，可由受信启动程序为子进程提供环境变量，绑定仍用 `env`。未注册的实现会报错，不会换用其他凭据。

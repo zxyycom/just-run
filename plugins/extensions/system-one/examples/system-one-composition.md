@@ -1,12 +1,12 @@
 # 在 JR 项目中组合 System One
 
-在消费项目里挂载 `jr review judge models`，用本机固定回答验证发送和统计回调。查询、检查和模拟发送都无需 Magpie 或 Metrics。
+在消费项目里[挂载命令并检查题目](#挂载命令并检查题目)，再用固定回答[验证发送和统计回调](#换用自己的发送和统计动作)。这两步无需 Magpie 或 Metrics。需要预览真实通道的批次时，再[接入 Magpie](#预览-magpie-批次)。
 
 ## 挂载命令并检查题目
 
 准备 Node.js 24.18+、JR、pnpm 11.9.0 和 tar。将 `JR_HOME`、`HOME`（Windows 用 `USERPROFILE`）指向独立的绝对路径。
 
-在新的消费项目根目录放入 `system-one.tgz` 和 `package.json`（如 `{"name":"consume","private":true}`）。先写 `jr.yaml`：
+在新的消费项目根目录放入完整插件包 `system-one.tgz` 和 `package.json`（如 `{"name":"consume","private":true}`）。先写 `jr.yaml`：
 
 ```yaml
 name: consume
@@ -27,7 +27,9 @@ ignoredOptionalDependencies:
 
 执行 `global-jr add ./system-one.tgz --in .`，JR 会添加 `plugins.system-one` 绑定。运行 `jr review judge models` 查本地模型。
 
-将下面的请求保存为 `check.yaml`，运行 `global-jr run check.yaml`。结果应有 `mode: check`，不含 `via`：
+### 用动作或命令检查同一题目
+
+将下面的 JR 请求保存为 `check.yaml`，运行 `global-jr run check.yaml`。首项 `result` 应有 `mode: check`、`questions: [arrived]`，不含 `via`：
 
 ```yaml
 run:
@@ -39,15 +41,22 @@ run:
       arrived: {boolean: 包裹已送达吗？}
 ```
 
-想在选定模型前[匹配路线](../README.md#按整份请求匹配)时，可改用 `$system-one.match` 并传入[材料、题目和筛选条件](match.yaml)。预览检查[顶层字段与筛选条件](../resources/schemas/match-preview.schema.json)，执行该只读动作才检查全部题目与材料声明。
+`$system-one.check` 可从只读动作取得文字。它检查型号、题目和材料声明，不读附件、不发送。
+用挂载命令 `jr review judge <file>` 检查时，只把 `$system-one.check` 下的[单次数据](../README.md#检查单次输入)保存为文件，不带 `run` 或动作表达式。
+
+要先[匹配路线](../README.md#按整份请求匹配)，给 `$system-one.match` 传[材料、题目和筛选条件](match.yaml)。预览只查[外层字段与筛选条件](../resources/schemas/match-preview.schema.json)。
+执行时才检查全部题目和材料声明，还可能为[读取快照设置](../docs/settings.md#受信本机设置)执行取值动作。
 
 ## 换用自己的发送和统计动作
 
-把 [transport.mjs](offline/transport.mjs) 和 [request.yaml](offline/request.yaml) 复制到消费项目根目录。在 `jr.yaml` 的 `plugins` 中加入 `offline: ./transport.mjs`，保留已有的 `system-one` 绑定。
+把 [transport.mjs](offline/transport.mjs) 和 [request.yaml](offline/request.yaml) 复制到消费项目根目录。
+在 `jr.yaml` 的 `plugins` 中加入 `offline: ./transport.mjs`，保留已有的 `system-one` 绑定。
 
-先设 `SYSTEM_ONE_METRICS_DISABLED=1`，再运行 `global-jr run request.yaml`。`via: {$offline: {}}` 使用固定回答，预期为 `answers.arrived: {type: boolean, probability: 1}`。
+先设 `SYSTEM_ONE_METRICS_DISABLED=1`，再运行 `global-jr run request.yaml`。
+`via: {$offline: {}}` 使用固定回答，预期首项 `result` 中的 `answers.arrived` 为 `{type: boolean, probability: 1}`。
 
-要观察这次尝试，在 `plugins` 中绑定 `observe: ./observe.mjs`，并在 `request.yaml` 的 `via` 旁加 `onAttempt: {$observe: {}}`。例如让 `observe.mjs` 只在诊断流输出通道和状态：
+要观察这次尝试，在 `plugins` 中加入 `observe: ./observe.mjs`，在 `request.yaml` 的 `via` 旁加 `onAttempt: {$observe: {}}`。
+将以下内容保存为 `observe.mjs`，只在诊断流输出通道和状态：
 
 ```js
 export default function observe({ via, outcome }) {
@@ -56,11 +65,13 @@ export default function observe({ via, outcome }) {
 }
 ```
 
-清除 `SYSTEM_ONE_METRICS_DISABLED`，确认隔离环境没有其他停记设置，再运行同一请求。诊断流应输出 `$offline ok`，结果中的答案不变。执行时校验[统计字段](../resources/schemas/attempt.schema.json)，回调完成后才返回；[停记开关](../README.md#可选统计)优先于回调。
+[停记开关](../README.md#可选统计)优先于回调。先保持停记重跑，应看不到 `$offline ok`。清除 `SYSTEM_ONE_METRICS_DISABLED`，确认隔离环境没有其他停记设置，再运行同一请求。
+这次诊断流应输出 `$offline ok`，答案不变。执行时校验[统计字段](../resources/schemas/attempt.schema.json)，回调完成后才返回。
 
 ## 预览 Magpie 批次
 
-[模型对比](compare-models.yaml)、[文本批次](text-batch.yaml)和[媒体批次](media.yaml)使用 `$magpie.native`。在消费项目中直接接入 Magpie（例如 `global-jr add ./magpie.tgz --in .`）。
+[模型对比](compare-models.yaml)、[文本批次](text-batch.yaml)和[媒体批次](media.yaml)使用 `$magpie.native`。准备公开 JR 动作 `native` 的插件包，单选 Node 模块 `./native` 的包不能提供这个动作。
+在消费项目中运行 `global-jr add ./magpie.tgz --in .`。
 
 确认项目的 `plugins` 使用 `system-one` 和 `magpie` 两个别名，包绑定分别为 `{package: "@just-run/system-one"}` 和 `{package: "@just-run/magpie"}`。
 
@@ -85,17 +96,12 @@ global-jr preview --in . (Join-Path $so examples/compare-models.yaml)
 
 ## 从源码打包和试跑完整示例
 
-在受信的 JR 源码仓中操作，另需 Bun。制包时用 TypeScript 7 为 `/inspect` 生成类型声明。review 示例绑定了 Magpie，但无需启动它。安装插件包不需要仓库开发工具或 Magpie。
+仅在受信的 JR 源码仓中操作，另需 Bun。制包时用 TypeScript 7 为 `/inspect` 生成类型声明。只安装插件包时无需仓库开发工具。
 
-1. 在仓库根目录运行 `bun run setup:dev` 恢复开发工具，再运行 `bun run setup:plugin extensions/system-one`。
-
-   `setup:plugin` 为 review 示例准备 Magpie 开发包。该包只公开 JR 动作 `native`，不提供 Node 子路径。
-   脚本用 tar 将开发包解到 `plugins/extensions/magpie/.local/system-one`，再按锁安装 System One 工作区依赖。
-
-   重跑只替换带开发标记且内容未改的目录。若提示有未受管内容或遗留备份，先核对并移走相应目录。
-
+1. 在仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin extensions/system-one`。
+   后者为 review 准备只公开 JR 动作 `native` 的 Magpie 包，再按锁恢复依赖。目录冲突见源码仓 `docs/development/setup.md`。
 2. 在 `plugins/extensions/system-one` 用 `global-jr pack ../system-one.tgz` 交付插件包，或用 `global-jr build` 生成独立命令。
-3. 从源码的 `plugins/extensions/system-one/examples/review` 复跑。沿用隔离设置，设 `SYSTEM_ONE_METRICS_DISABLED=1`，以免合成执行写统计。这里直接引用 System One 清单，另行绑定 Magpie 和模拟通道：
+3. 进入源码的 `plugins/extensions/system-one/examples/review`。沿用隔离设置，设 `SYSTEM_ONE_METRICS_DISABLED=1`，避免写统计。以下命令无需启动 Magpie：
 
 ```powershell
 jr review judge models

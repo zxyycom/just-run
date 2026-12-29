@@ -1,23 +1,21 @@
 # 受信设置提供方
 
-从插件接入时先[读取设置](development.md#从-node-调用)，得到凭据引用（如 `{from: work-r2}`）或回调绑定名。
+受信调用方先[读取设置](development.md#从-node-调用)，再按绑定名 `from` 选择用途：
 
-受信调用方用插件的 `settings.id`、配置名 `profile` 和字段名 `field` 匹配 `allow` 中的同一条记录。用插件标识而非命令挂载名；身份不能由业务请求自报。
+- 取凭据或普通值：用 `@just-run/settings`、`/explicit` 或 `/layers` 的 `createProviderReader` 调用内置或已注册的提供方。
+- 稍后把业务数据交给动作：用主入口或 `/explicit` 的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
 
-- 需要凭据或普通值时，用 `@just-run/settings`、`/explicit` 或 `/layers` 的 `createProviderReader` 调用内置或已注册的提供方。
-- 要把业务数据交给选定的全局动作时，用主入口的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。要自行提供动作调用函数，可用 [`/explicit`](development.md#显式提供执行端)。
+两者都从 `<home>/.config/jr/settings/.providers.yaml` 读授权表。`home` 须为本机绝对路径。只接入可信实现，授权表不会隔离其代码。
 
-只想用全局动作[计算普通默认值](requests.md)时，直接在受信设置里写请求。授权表管的是哪个消费方能取用哪个绑定。
+调用方提供 `{plugin, profile, field, from}`。插件的 `settings.id`、配置名（默认 `default`）和字段名须匹配该绑定 `allow` 中的同一条记录。用插件标识而非命令挂载名，身份不能由业务请求自报。
 
-从用户主目录的 `.config/jr/settings/.providers.yaml` 读取授权表。`home` 须为本机绝对路径；只注册可信实现，授权表不会隔离其代码。
+只想用动作[计算普通默认值](requests.md)时，直接在受信设置里写请求。授权表只管绑定的使用。
 
 ## 用隔离目录试跑
 
-示例只用本地演示数据。把完整发行版的 `plugins/settings/index.mjs` 复制到临时工作目录，在那里运行脚本。
-
-另建空目录作为 `home`，用其绝对路径替换命令中的尖括号及其内容。配置路径均相对这个隔离目录，按需创建父目录。
-
-将下面的授权表保存到 `.config/jr/settings/.providers.yaml`。该文件须为普通 UTF-8 文件，路径只能经过普通目录。
+1. 把完整 JR 的 `plugins/settings/index.mjs` 复制到临时工作目录，在那里运行脚本。示例只用本地演示数据。
+2. 另建空目录作为 `home`，用其绝对路径替换命令中的尖括号及其内容。以下配置相对于该目录，按需创建父目录。
+3. 将授权表保存到 `.config/jr/settings/.providers.yaml`。该文件须为普通 UTF-8 文件，路径只能经过普通目录。
 
 ```yaml
 providers:
@@ -67,14 +65,11 @@ console.log('授权读取成功');
 // 只把 credentials 交给受信消费者，不打印或保存。
 ```
 
-预期只输出 `授权读取成功`。
-
-验证拒绝分支时，只在 `await read(...)` 的参数对象中将 `plugin, profile, field:` 改为 `plugin, profile: 'default', field:`。
+预期只输出 `授权读取成功`。再只改 `await read(...)` 的参数，把 `profile` 换成 `profile: 'default'`。
 保留 `work` 配置和原授权表，重跑应因授权不匹配失败。
 
-**实际接入时**：`home` 默认当前用户主目录，`env` 默认进程环境；调用 `read` 时省略 `profile` 等同 `default`。
-
-`env` 也支持 `with: {name: DEMO_VARIABLE}`，返回该环境变量的字符串；双变量写法返回 `{accessKeyId, secretAccessKey}`，变量缺失则失败；是否允许空值由消费方校验。
+`home` 默认用户主目录，`env` 默认进程环境。变量缺失则失败，空值由消费方校验。
+双变量写法返回 `{accessKeyId, secretAccessKey}`；`with: {name: DEMO_VARIABLE}` 返回单个字符串。
 
 ## 为普通值接入提供方
 
@@ -106,21 +101,16 @@ console.log(retries);
 
 ## 绑定稍后调用的动作
 
-从 [`@just-run/settings`](development.md#从-node-调用) 导入 `bindSettingsCallback`。它同步读取 `.providers.yaml`，核对授权，返回动作名 `name` 和异步 `call(input, signal)`。
-以下使用主入口的默认执行端。
+`bindSettingsCallback(selection, context, call?)` 同步读取授权表、核对消费方，返回动作名 `name` 和异步方法 `call(input, signal?)`。修改绑定或授权后须重新装配。
 
-- **绑定**：`use: action` 只用于回调，不能提供普通值或凭据。`with` 只填 `action`，值为全局项目可调用的本地动作名，不加调用前缀 `$`。
-  例如 `messenger.send` 选直接依赖 `messenger` 公开的 `send`，无需全局项目再次导出。
-- **加载**：调用时才从全局项目选择动作。全局根须为本机绝对路径，依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`。修改绑定或授权后须重新装配。
-- **本地限制**：目标或其组合内的动作命中声明处的 `deployment` 时，`call` 以 `configuration` 失败，不改用同名本地模块。无关动作的部署不影响调用。
-- **传参**：只传 JSON 数据。目标槽位中出现动作表达式或回调占位时拒绝调用，避免借此装配其他全局动作。槽位之外的同名键仍是普通数据。
+两种执行端共用以下条件：
 
-### 在本地试跑回调
+- **绑定**：`use: action` 只用于回调。`with` 只填 `action`，值为动作名，不加调用前缀 `$`。
+- **全局根**：依次取 `jrHome`、`env.JR_HOME`、`<home>/.jr`，须为本机绝对路径。
+- **契约**：Settings 复制 JSON 实参和结果，按调用方提供的 `schema` 和 `resultSchema` 校验。即使省略这两项，执行端仍须检查目标的输入和返回契约。
+- **槽位**：执行端拒绝实参在目标槽位中指定其他动作或回调占位。槽位以外的同名键仍是普通数据。
 
-本例用独立的本地动作。若隔离目录中已有其他示例的 `jr/jr.yaml`，请另用空目录，避免覆盖已有项目。
-
-在已[安装 `@just-run/settings`](development.md#改用-node-包交付) 的临时项目中运行脚本。
-在隔离用户目录的 `.config/jr/settings/.providers.yaml` 中写入（若已跑过前例，合并到同一个 `providers` 映射）：
+以下两例都在已[安装 `@just-run/settings`](development.md#改用-node-包交付) 的临时项目中运行。另建空的隔离用户目录，写入 `.config/jr/settings/.providers.yaml`：
 
 ```yaml
 providers:
@@ -131,7 +121,12 @@ providers:
       - {plugin: '@demo/worker', profile: default, field: via}
 ```
 
-在同一隔离用户目录建立 `jr/jr.yaml` 和同级的 `accept.mjs`：
+### 调用全局项目的本地动作
+
+主入口的默认执行端在调用时从全局项目加载动作。也可选择直接依赖公开的动作，如 `messenger.send`，无需再次导出。
+目标或其组合内的动作命中声明处的 `deployment` 时，以 `configuration` 失败；无关动作的部署不影响调用。
+
+在隔离用户目录建立 `jr/jr.yaml` 和同级的 `accept.mjs`：
 
 ```yaml
 exports:
@@ -142,8 +137,6 @@ exports:
 ```js
 export default message => message === "hello";
 ```
-
-### 核对回调结果
 
 将以下脚本保存为临时项目根目录下的 `demo-callback.mjs`。运行 `node demo-callback.mjs "<隔离用户目录的绝对路径>"`，预期输出 `accept true`：
 
@@ -159,26 +152,33 @@ const callback = bindSettingsCallback(
 console.log(callback.name, await callback.call('hello'));
 ```
 
-调用前分别检查调用方和目标的输入契约，返回前分别检查目标和调用方的返回契约。调用方可省略 `schema` 或 `resultSchema`，但实参和结果仍须是 JSON，且仍受目标契约约束。
-
-只授权可信动作：动作自己的实现和声明的组合不受绑定授权表沙箱限制。
-
 ### 自行调用回调目标
 
-把上例的导入改为 [`@just-run/settings/explicit`](development.md#显式提供执行端)，给 `bindSettingsCallback` 传入第三个参数 `call`，类型为 `CallSettingsAction`。
-例如，在脚本中加入以下函数，重跑应输出 `accept false`，不再加载全局动作：
+沿用 [`message-route` 授权表](#绑定稍后调用的动作)，无需 `jr.yaml`。把以下脚本保存为 `demo-explicit.mjs`。
+运行 `node demo-explicit.mjs "<隔离用户目录的绝对路径>"`。只有 `ready` 会被接受，应输出 `accept false`：
 
 ```js
+import { bindSettingsCallback } from "@just-run/settings/explicit";
+const home = process.argv[2];
+if (!home) throw Error("请传入隔离用户目录");
 async function call(action, input, jrHome, signal) {
   signal?.throwIfAborted();
   if (action !== "accept") return { ok: false, code: "configuration" };
   if (typeof input !== "string") return { ok: false, code: "target-input" };
   return { ok: true, value: input === "ready" };
 }
+const callback = bindSettingsCallback(
+  { plugin: "@demo/worker", field: "via", from: "message-route" },
+  { home, env: {}, schema: { type: "string" }, resultSchema: { type: "boolean" } },
+  call,
+);
+console.log(callback.name, await callback.call("hello"));
 ```
 
-Settings 仍核对消费方授权、隔离 JSON 并校验调用方的输入和返回。执行端按获准的动作名绑定目标，拒绝实参在目标槽位指定其他动作，检查目标输入和结果契约，并响应可选的取消信号。
-失败时用 `{ ok: false, code }` 报告目标侧错误。未取消时，执行端抛出异常按 `target-failed` 处理。
+第三个参数 [`CallSettingsAction`](development.md#显式提供执行端) 接收获准的动作名、实参、全局根和可选的取消信号。由它绑定目标，异步返回 `{ok: true, value}` 或 `{ok: false, code}`。
+
+可报告 `configuration`、`nested-input`、`target-input`、`target-result`、`target-failed` 或 `unconfirmed`。
+未取消时，抛错按 `target-failed` 处理；`ok` 非布尔值或失败码越界等协议错误按 `target-result` 处理。
 
 ### 处理回调错误
 
@@ -195,4 +195,4 @@ Settings 仍核对消费方授权、隔离 JSON 并校验调用方的输入和�
 | `unconfirmed` | 核对目标侧是否已执行，不要直接重试。 |
 | `aborted` | 停止等待；取消若发生在动作开始后，不表示副作用已撤销。 |
 
-`call(input, signal)` 将取消传给运行时。已取消的调用不会启动动作，运行中取消会使调用以 `AbortError` 拒绝，丢弃晚到的结果。动作需自行响应取消；运行时继续收尾，不会强制终止忽略信号的实现。
+`call(input, signal)` 已取消时不会启动动作。运行中取消会通知执行端，调用以 `AbortError` 拒绝并丢弃晚到的结果。执行端和动作须自行响应信号并收尾。

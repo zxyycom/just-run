@@ -1,14 +1,13 @@
 # 用 JR 请求生成默认值
 
-值已确定时直接[填写普通设置](../README.md#从模板开始)。
-
-要按需计算默认值，插件从 [`@just-run/settings`](development.md#从-node-调用) 导入 `createSettings`，用 `await settings.resolve(字段名)` 取值。用户在全局层或用户层选择一种写法：
+值已确定时直接[填写普通设置](../README.md#从模板开始)。需要按需计算时，在受信的全局层或用户层选择写法：
 
 - 计算单个字段，在[字段内填写动作](#为单个字段填写动作)，动作直接返回该字段的值。
 - 一次生成多个字段、返回对象字段或每次都要重新取值，用[单独的请求文件](#放置和执行规则)，动作返回一份设置对象。
 
-**只使用受信的设置目录和全局项目**：`resolve()` 可能执行本机代码。主入口默认从 `<JR_HOME>/jr.yaml` 选择本地动作，不经过[提供方授权表](providers.md)。管理命令只做[预检](../README.md#结果不完整时)。
-需要[自行执行取值请求](#自行执行取值请求)时，两种请求的写法、按需取值和结果校验相同。
+插件从[主入口或 `/explicit`](development.md#从-node-调用) 导入 `createSettings`，用 `await settings.resolve(字段名)` 取值。主入口默认从受信的 `<JR_HOME>/jr.yaml` 选择本地动作；宿主也可[自行执行取值请求](#自行执行取值请求)。
+
+**取值可能执行本机代码**。管理命令只做[预检](../README.md#结果不完整时)。[提供方授权表](providers.md)控制绑定的使用，不负责批准取值请求。
 
 ## 为单个字段填写动作
 
@@ -104,16 +103,16 @@ console.log(JSON.stringify(await settings.resolve("quality"))); // 85，sources.
 
 ## 放置和执行规则
 
-默认执行端只允许本地单次调用。入口动作和组合内部动作都按各自声明处的清单检查；命中该层的 `deployment` 就拒绝调用，不回退到同名本地模块。
-
 读取全局层请求时全局根须为绝对路径，读取用户层请求时用户主目录须为绝对路径。即使请求放在用户层，执行时也需要绝对路径的全局项目根。
+
+默认执行端只允许本地单次调用。入口动作和组合内部动作都按各自声明处的清单检查；命中该层的 `deployment` 就拒绝调用，不回退到同名本地模块。
 
 内联动作直接写进[设置文件](../README.md#选择设置层和命名配置)。单独写请求时，把设置路径末尾的 `.yaml` 换成 `.jr/`：默认配置用 `settings.jr/`，命名配置用 `profiles/work.jr/`，共用字段用 `.shared.jr/`。
 
 每份请求保存为该目录下的普通 UTF-8 `.yaml` 文件，最大 1 MiB：
 
 - **声明输出**：`provides` 必填，列出可能返回的顶层字段。同目录内每个字段只能由一份请求声明。字段类型和来源限制沿用插件声明。**不能生成凭据字段**，即使只想返回 `from` 引用也应[填写静态引用](../README.md#找到插件和可填字段)。
-- **执行请求**：写一个 [`run`](../../dsl/docs/requests.md#单次调用)，可附 `defs`。
+- **执行请求**：写一个 [`run`](../../dsl/docs/requests.md#单次调用)，可附 `defs`。可用 [`load`](#何时重新取值) 选 `first` 或 `each`。
 - **检查结果**：根动作返回对象，可省略字段，不能返回未声明的字段。结果可以包含回调绑定名；[凭据与回调](providers.md)由受信端另行取用。
 - **合并结果**：同层普通文件优先于请求，缺省字段由低优先级来源补齐。高层已经替换整个值时跳过低层计算，对象仍要合并子字段。跨字段约束可能需要额外读取关联字段。
 
@@ -130,17 +129,20 @@ console.log(JSON.stringify(await settings.resolve("quality"))); // 85，sources.
 | `first`（默认） | 同一 Settings 实例复用该版本最先成功的结果。尚无结果时，并发读取各自计算、各自返回。失败后可重试。 |
 | `each` | 重新执行。 |
 
-请求内容改变后，旧计算仍返回给原调用方，但不会填入新版本的缓存。动作可以再次读取同一来源，需有终止条件。只有实际运行的动作才接着当前[动作调用链](../../actions/docs/binding.md#动作嵌套深度)计层。
+`first` 复用的是值，不是动作实现。请求内容改变后，旧计算仍返回给原调用方，但不会填入新版本的缓存。动作可以再次读取同一来源，需有终止条件。实际运行的 JR 动作接着当前[动作调用链](../../actions/docs/binding.md#动作嵌套深度)计层。
 
 ## 自行执行取值请求
 
-给 [`/explicit`](development.md#显式提供执行端) 的 `createSettings` 或 `createSharedSettings` 传入第三个参数，类型为 `RunSettingsRequest`。
-`run(request, jrHome)` 收到未展开的 `{ run, defs? }` 副本和全局根，不含 `provides` 或 `load`。
+给 [`createSettings` 或 `createSharedSettings`](development.md#显式提供执行端) 传入第三个参数 `run`，类型为 `RunSettingsRequest`。Settings 决定是否需要取值，并在收到结果后复制 JSON、按声明校验和合并。
 
-由执行端按受信绑定解释请求，异步返回单字段值或文件请求声明的对象。Settings 复制并检查 JSON，按声明校验字段、来源和取值结果。
+- **输入**：`run(request, jrHome)` 收到未展开的 `{run, defs?}` 副本和全局根绝对路径。副本不含 `provides`、`load`，也不携带宿主的调用权限或取消信号。
+- **执行**：受信执行端核准请求并绑定目标，按目标契约调用。在 JR 动作中要沿用宿主的子调用，核对完整请求后把[原槽位交给 `ctx.get` 或 `ctx.call`](../../execution/docs/context.md#调用其他动作)，不能传入副本。
+- **返回**：异步返回内联字段的值，或文件请求声明范围内的对象。执行失败应抛错；不符合 JSON 或字段契约的结果也会使取值失败。
 
-例如，在新的隔离用户目录创建 `.config/jr/settings/@demo/image/settings.yaml`，只写 `quality: {$double: 42}`。
-在已[按包安装](development.md#改用-node-包交付)的临时项目中保存 `explicit.mjs`，运行 `node explicit.mjs "<隔离用户目录的绝对路径>"`：
+以下本地函数只接受 `$double` 和数字参数，不需要 `jr.yaml`。
+
+1. 在新的隔离用户目录创建 `.config/jr/settings/@demo/image/settings.yaml`，只写 `quality: {$double: 42}`。
+2. 在已[按包安装](development.md#改用-node-包交付)的临时项目中保存 `explicit.mjs`，运行 `node explicit.mjs "<隔离用户目录的绝对路径>"`：
 
 ```js
 import { createSettings } from "@just-run/settings/explicit";
@@ -151,11 +153,11 @@ const context = { home, cwd: home, env: {} };
 const image = { id: "@demo/image", fields: { quality: 80, format: "png" } };
 async function run(request) {
   const n = request.run.$double;
-  if (typeof n !== "number") throw Error("示例只支持 $double 和数字参数");
+  if (request.defs !== undefined || typeof n !== "number") throw Error("未核准的请求");
   return n * 2;
 }
 console.log((await createSettings(image, context).resolve("format")).values.format); // png
 console.log((await createSettings(image, context, run).resolve("quality")).values.quality); // 84
 ```
 
-此例不需要 `jr.yaml`。省略第二次创建时的 `run` 再读质量，会报缺少 `RunSettingsRequest`，不返回默认值 80。
+先输出 `png`，再输出 `84`。省略第二次创建时的 `run` 再读质量，会报缺少 `RunSettingsRequest`，不返回默认值 80。

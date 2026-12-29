@@ -104,18 +104,18 @@ global-jr settings explain picture --in .
 
 ## 从 Node 调用
 
-按调用方需要选择入口。主入口和 `/explicit` 都能识别[取值请求](requests.md)，只使用受信的设置目录。区别在于谁提供执行端。
+需要[取值请求](requests.md)或[授权回调](providers.md#绑定稍后调用的动作)时，用主入口或 `/explicit`。两者都能读写、预检设置，区别在于谁负责执行动作。只使用受信的设置目录和执行端。
 
 | 需要的结果 | 从同一个 Node 包导入 |
 | --- | --- |
-| 读写和预检设置、执行取值请求或[绑定回调](providers.md#绑定稍后调用的动作)，默认用受信全局项目的本地动作 | `@just-run/settings` |
-| 保留设置请求和回调授权，由调用方[显式提供执行端](#显式提供执行端) | `@just-run/settings/explicit` |
-| 只合并普通值，可[传入取值函数](#不用-jr-动作取值) | `@just-run/settings/layers` |
+| 默认用受信全局项目的本地动作，也可替换执行函数 | `@just-run/settings` |
+| 只用调用方[显式提供的执行端](#显式提供执行端)，不引入默认动作加载器 | `@just-run/settings/explicit` |
+| 合并普通值，可[按字段提供默认值函数](#不用-jr-动作取值)，不解释 JR 请求 | `@just-run/settings/layers` |
 | 只用 `validateSettingsDeclaration` 校验声明，不读取用户配置 | `@just-run/settings/schema` |
 
 ### 用独立文件读取设置
 
-完整发行版根目录是 `global-jr check` 返回的 `readme` 所在目录。试用主入口可把独立文件 `plugins/settings/index.mjs` 复制到 `image-demo/`。使用子入口请[按包安装](#改用-node-包交付)。
+使用完整 JR 发行版时，在 `global-jr check` 返回的 `readme` 所在目录找到 `plugins/settings/index.mjs`，复制到 `image-demo/`。这个独立文件提供主入口，子入口请[按包安装](#改用-node-包交付)。
 
 沿用[示例项目](#声明插件设置)的 `options.json`，用以下内容替换 `image.mjs`：
 
@@ -137,12 +137,13 @@ export default async function image() {
 ### 改用 Node 包交付
 
 1. 在项目的 `package.json` 中填写 `name`，将 `@just-run/settings` 写进 `dependencies`。使用完整发行版中 `packages/settings/package.json` 标明的精确版本。
-2. 在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../install/docs/dependencies.md#pnpm-与工作区)。已有锁时按锁恢复。
+2. 准备 pnpm 11.9.0 和 tar，在项目根目录运行 `global-jr install --in .`，保留[锁和随版包来源](../../install/docs/dependencies.md#复用随版包)。已有锁时按锁恢复。
 3. 将导入名从 `"./index.mjs"` 改为 `"@just-run/settings"`。
 
 随版包还依赖 `ajv` 和 `yaml`，请按包安装。分发插件也用精确版本，由完整 JR 在[接入本地插件包](../../install/docs/dependencies.md#直接使用源码和包)时准备来源。
 
-若直接[消费源码](../../../docs/development/setup.md#单独消费源码入口)，执行全局动作需要 Settings 的可选依赖 `@just-run/local` 和 `@just-run/execution`。还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
+若直接[消费源码](../../../docs/development/setup.md#单独消费源码入口)，默认执行端需要 Settings 的可选依赖 `@just-run/local` 和 `@just-run/execution`。还要让 `@just-run/dsl/request` 能解析 `@just-run/execution`。
+升级旧项目时按[源码迁移说明](../../../docs/releases/upgrade.md#更新源码导入和参数)更新导入、依赖和锁。
 
 ### 按字段读取与覆盖
 
@@ -165,19 +166,20 @@ export default async function image() {
 
 ### 显式提供执行端
 
-`@just-run/settings/explicit` 不导入 Local 或 Execution。函数和类型与主入口相同，由受信调用方传入第三个参数：
+`@just-run/settings/explicit` 与主入口导出相同的函数和类型。两者都接受第三个参数，按用途分别传入：
 
 - `createSettings(declaration, context, run)` 和 `createSharedSettings(declarations, context, run)` 接受 [`RunSettingsRequest`](requests.md#自行执行取值请求)。
 - `bindSettingsCallback(selection, context, call)` 接受 [`CallSettingsAction`](providers.md#自行调用回调目标)。
 
-**省略第三个参数不会回退到全局动作**。仍可读普通值、预检请求、绑定已授权回调。只有 `resolve()` 需要计算或 `call()` 要执行时才报缺项。
-仅传入 `jrHome` 不会自动接入宿主的绑定、额度或取消。
+**省略执行函数时**，主入口按需调用全局动作。`/explicit` 仍可读普通值、预检请求、绑定已授权回调；直到 `resolve()` 需要执行请求或 `call()` 要调用目标时，才报缺少相应的执行端。
+
+宿主已有绑定时，用 `/explicit` 可避免导入 Local 和 Execution。只传 `jrHome` 是选目录；要沿用宿主的绑定、额度和取消，执行函数须接到宿主已核准的调用上。
 
 ### 不用 JR 动作取值
 
 `/layers` 不读取 `.jr/`，也不识别内联动作。文件中的对象只按普通字段校验，例如字符串字段里的 `{$findPython: {}}` 会报类型错误。
 
-可把普通函数按字段名作为第三个参数传入。函数不接收其他字段，返回该字段的值或 Promise。例如在隔离的空设置目录中运行：
+`/layers` 的 `createSettings` 第三个参数是字段名到函数的映射。函数不接收其他字段，返回该字段的值或 Promise。例如在隔离的空设置目录中运行：
 
 ```js
 import { createSettings } from "@just-run/settings/layers";
@@ -193,7 +195,3 @@ console.log((await settings.resolve("quality")).values.quality); // 85，来源�
 
 只有所需字段完全缺值时才调用，包括声明中也没有 `default`。每次需要时重新调用，结果仍须通过声明校验。不能为凭据字段注册函数。
 `inspect()` 和不指定层的 `check()` 在 `defaults` 中列出待取字段名，不调用函数。此时 `check()` 返回 `ok: false`，`resolveSync()` 报错。
-
-## 升级已有调用方
-
-按[源码迁移说明](../../../docs/releases/upgrade.md#更新源码导入和参数)更新导入、依赖和锁。既有 `.jr/` 请求和授权表无需改写。

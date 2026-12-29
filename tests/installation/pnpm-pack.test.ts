@@ -16,12 +16,13 @@ async function packWorkspace(t: TestContext) {
   const cli = await put(windows ? "bin/node_modules/pnpm/bin/pnpm.mjs" : "bin/pnpm",
     `#!/usr/bin/env node
 process.getBuiltinModule("fs").writeFileSync(process.argv[1] + ".called", "");
-console.log(process.argv.includes("--version") ? "${pnpmVersion}" : JSON.stringify(${JSON.stringify(report)}));
+console.log(process.argv.includes("--version") ? process.env.TEST_VERSION : process.env.TEST_REPORT);
 `);
   if (!windows) await chmod(cli, 0o755);
   const env = t.mock.property(process, "env", {
     PATH: [file("bin"), dirname(process.execPath)].join(delimiter), SystemRoot: process.env.SystemRoot,
     HOME: file("user"), JR_HOME: home, pnpm_config_offline: "true",
+    TEST_VERSION: pnpmVersion, TEST_REPORT: JSON.stringify(report),
   });
   cleanup.defer(() => env.mock.restore());
   return { pkg, invoked: cli + ".called", options: { directory: file("author"), metadataArchive: file("meta.tgz") } };
@@ -34,12 +35,14 @@ test("planPack 在预演前固定大包元数据，副本改写不影响作者",
   for (let i = 0; i < 120; i++) deep = { nested: deep };
   const shared = { tags: ["original"] };
   const manifest = { ...pkg, values, deep, shared, ["__proto__"]: shared };
+  const expected = structuredClone(manifest);
   const plan = planPack({ ...options, manifest });
   shared.tags[0] = "author";
   const { packed } = await plan;
   assert(existsSync(invoked));
-  const original = { tags: ["original"] };
-  assert.deepEqual(packed, { ...pkg, values, deep, shared: original, ["__proto__"]: original });
+  // 调用方写入的是 JSON，副本不必沿用原型或共享同一个对象。
+  const written: unknown = JSON.parse(JSON.stringify(packed));
+  assert.deepEqual(written, expected);
   assert(Array.isArray(packed.values));
   packed.values[0] = -1;
   assert.equal(values[0], 0);
@@ -47,11 +50,15 @@ test("planPack 在预演前固定大包元数据，副本改写不影响作者",
 
 test("planPack 在调用 pnpm 前拒绝会丢值的元数据和循环引用", async t => {
   const { pkg, invoked, options } = await packWorkspace(t);
+  const pack = (bad: unknown) => planPack({ ...options, manifest: { ...pkg, bad } });
+  for (const [label, bad] of Object.entries({
+    infinite: Infinity, nan: NaN, missing: undefined, sparse: Array(1),
+    extra: Object.assign([0], { extra: 1 }), date: new Date(0),
+  })) {
+    await assert.rejects(pack(bad), /package\.json\/bad.*JSON/, label);
+  }
   const cycle: unknown[] = [];
   cycle.push(cycle);
-  for (const bad of [Infinity, NaN, undefined, Array(1), Object.assign([0], { extra: 1 }), new Date(0), cycle]) {
-    await assert.rejects(planPack({ ...options, manifest: { ...pkg, bad } }),
-      /package\.json\/bad.*(?:JSON|循环)/);
-    assert(!existsSync(invoked));
-  }
+  await assert.rejects(pack(cycle), /package\.json\/bad.*循环/);
+  assert(!existsSync(invoked));
 });

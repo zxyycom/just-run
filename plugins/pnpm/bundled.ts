@@ -9,7 +9,7 @@ import { absent, checkDirectory, checkPackageName, regularFile } from "@just-run
 import { isMap, parse, parseDocument } from "yaml";
 import { intersects, satisfies, valid, validRange } from "semver";
 import { readText, replace } from "@just-run/paths/text";
-import { object, text } from "@just-run/contracts/values";
+import { object, text, type Json } from "@just-run/contracts/values";
 import type { packageLocation } from "./state.ts";
 
 type Bundle = { name: string; version: string; directory: string };
@@ -91,7 +91,7 @@ export async function readPackedManifestBytes(path: string) {
   }
 }
 
-export async function readPackedManifest(path: string): Promise<unknown> {
+export async function readPackedManifest(path: string): Promise<Json> {
   const data = await readPackedManifestBytes(path);
   try { return JSON.parse(data.toString("utf8")); } catch { throw packedManifestError(path); }
 }

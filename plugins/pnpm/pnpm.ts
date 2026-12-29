@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
-import { child, object, plainObject, text, type Json } from "@just-run/contracts/values";
+import { checkJsonNumbers, child, object, plainObject, text, type Json } from "@just-run/contracts/values";
 import { checkDirectory, regularFile } from "@just-run/paths";
 import { bundledCatalog, prepareBundled, readPackedManifest } from "./bundled.ts";
 import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
@@ -120,12 +120,12 @@ function packReport(directory: string, result: string, output?: string) {
   return { name, version, files };
 }
 
-// 包元数据不受 JR 请求的深度和节点数限制。只复制调用方对象，归档已由 JSON.parse 生成独占树。
-function packageJson(value: unknown, file: string, origin: "caller" | "archive"): Json {
+// 调用方可以传入任意 JS 对象。逐层复制，不用 JR 请求预算或 JS 调用栈限制包元数据。
+function copyManifest(value: unknown, file: string): Json {
   type Container = Json[] | Record<string, Json>;
-  type Frame = { source: object; target?: Container; keys: (string | symbol)[]; index: number };
+  type Frame = { source: object; target: Container; keys: (string | symbol)[]; index: number };
   const stack: Frame[] = [];
-  const copies = origin === "caller" ? new Map<object, Container | null>() : undefined;
+  const copies = new Map<object, Container | null>();
   function invalid(reason = "需要可保存的 JSON 值"): never {
     const path = stack.reduce((path, { keys, index }) => child(path, String(keys[index - 1])), file);
     throw new Error(path + "：" + reason);
@@ -135,11 +135,6 @@ function packageJson(value: unknown, file: string, origin: "caller" | "archive")
     if (typeof item === "number" && Number.isFinite(item)) return item;
     const array = Array.isArray(item);
     if (!array && !plainObject(item)) invalid();
-    if (!copies) {
-      // JSON 数字仍可能溢出。沿用同一遍历检查并定位，省去副本和判环表。
-      stack.push({ source: item, keys: Object.keys(item), index: 0 });
-      return item as Json;
-    }
     // 只有回到当前祖先才是循环，已完成的副本可被多个位置共享。
     const known = copies.get(item);
     if (known === null) invalid("包清单不能包含循环引用");
@@ -157,14 +152,13 @@ function packageJson(value: unknown, file: string, origin: "caller" | "archive")
     const frame = stack[stack.length - 1];
     const { source, target, keys } = frame;
     if (frame.index === keys.length) {
-      if (target) copies?.set(source, target);
+      copies.set(source, target);
       stack.pop();
       continue;
     }
     const key = keys[frame.index++];
-    if (typeof key !== "string" || target && !Object.prototype.propertyIsEnumerable.call(source, key)) invalid();
+    if (typeof key !== "string" || !Object.prototype.propertyIsEnumerable.call(source, key)) invalid();
     const entry = visit(Reflect.get(source, key));
-    if (!target) continue;
     // __proto__ 也是普通 JSON 字段，不能通过赋值改写原型。
     if (Array.isArray(target)) target.push(entry);
     else Object.defineProperty(target, key, { value: entry, writable: true, enumerable: true, configurable: true });
@@ -177,7 +171,7 @@ export async function planPack({ directory, manifest, metadataArchive }: {
 }) {
   const file = join(directory, "package.json");
   // 在第一次等待前固定本次输入；下游改写入口和依赖时也不能改动作者对象。
-  let packed = packageJson(manifest, file, "caller");
+  let packed = copyManifest(manifest, file);
   if (!object(packed)) throw new Error(file + "：需要 Node 包清单对象");
   // 文件表中的相对路径必须以传入的作者目录为根。
   if (object(packed.publishConfig) && packed.publishConfig.directory !== undefined) {
@@ -215,10 +209,12 @@ export async function planPack({ directory, manifest, metadataArchive }: {
   // 预演不返回发布清单。仅在需要工作区解析或发布覆盖时让 pnpm 在原上下文生成它。
   if (location.workspace || packed.publishConfig !== undefined) {
     await write();
-    packed = packageJson(await readPackedManifest(metadataArchive), file, "archive");
+    packed = await readPackedManifest(metadataArchive);
     if (!object(packed) || packed.name !== plan.name || packed.version !== plan.version) {
       throw new Error(file + "：pnpm 发布清单的名称或版本与预演不一致");
     }
+    // 归档解析后已经是独占树，不再复制或判环。
+    checkJsonNumbers(packed, file);
   }
   return { sources, packed };
 }

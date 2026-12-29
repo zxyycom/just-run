@@ -257,18 +257,23 @@ export async function buildLibrary(options: LibraryOptions) {
     exports[key] = { types: types.paths.get(source)!, import: result.js };
     inputs[key] = result.inputs;
   }
-  const delivered: Record<string, unknown> = { ...manifest, type: "module", version, exports };
-  if (Array.isArray(manifest.files)) delivered.files = [...manifest.files, "index.mjs", "js", "types"];
+  // readJson 返回本次构建独占的树，不必再复制整份清单和 files 数组。
+  manifest.type = "module";
+  manifest.version = version;
+  manifest.exports = exports;
+  if (Array.isArray(manifest.files)) manifest.files.push("index.mjs", "js", "types");
   if (exports["."]) {
-    delivered.main = exports["."].import;
-    delivered.types = exports["."].types;
-  } else { delete delivered.main; delete delivered.types; }
-  delete delivered.devDependencies;
-  delete delivered.module;
-  delete delivered.typings;
-  delete delivered.typesVersions;
-  removeInlinedDependencies(delivered, id => policy.packages[id] === "inline");
-  await writeFile(join(root, "package.json"), packageManifestText(delivered, sourceDir), { flag: "wx" });
+    manifest.main = exports["."].import;
+    manifest.types = exports["."].types;
+  } else { delete manifest.main; delete manifest.types; }
+  delete manifest.devDependencies;
+  delete manifest.module;
+  delete manifest.typings;
+  delete manifest.typesVersions;
+  if (policy.external.length < policy.dependencies.size) {
+    removeInlinedDependencies(manifest, id => policy.packages[id] === "inline");
+  }
+  await writeFile(join(root, "package.json"), packageManifestText(manifest, sourceDir), { flag: "wx" });
   for (const file of await readdir(root)) {
     await cp(join(root, file), join(out, file), { recursive: true, force: false, errorOnExist: true });
   }

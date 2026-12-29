@@ -19,6 +19,31 @@ export function plainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
+// 只用于已解析的 JSON 树。指数可能溢出，写回时 JSON.stringify 会把非有限数改成 null。
+// 按下标遍历数组，只有失败时才拼出路径；不用递归或 stringify 的 replacer 限制深度。
+export function checkJsonNumbers(value: unknown, at: string) {
+  type Frame = { array: unknown[]; index: number }
+    | { record: Record<string, unknown>; keys: string[]; index: number };
+  const stack: Frame[] = [];
+  function visit(item: unknown) {
+    if (typeof item === "number") {
+      if (Number.isFinite(item)) return;
+      const path = stack.reduce((path, frame) =>
+        child(path, "array" in frame ? frame.index - 1 : frame.keys[frame.index - 1]), at);
+      throw new Error(path + "：需要可保存的 JSON 值，不能写入非有限数");
+    }
+    if (Array.isArray(item)) stack.push({ array: item, index: 0 });
+    else if (object(item)) stack.push({ record: item, keys: Object.keys(item), index: 0 });
+  }
+  visit(value);
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    const index = frame.index++;
+    if (index === ("array" in frame ? frame.array.length : frame.keys.length)) stack.pop();
+    else visit("array" in frame ? frame.array[index] : frame.record[frame.keys[index]]);
+  }
+}
+
 export function isStringArray(value: unknown): value is string[] {
   if (!Array.isArray(value)) return false;
   // every 会跳过稀疏数组中的空位。

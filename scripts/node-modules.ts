@@ -133,8 +133,11 @@ export async function emitModules(root: string, out: string, entries: Iterable<s
     if (!await regularFile(manifest)) throw new Error("缺少包清单：" + manifest);
     const pkg = await readJson(manifest);
     if (!object(pkg)) throw new Error(manifest + "：需要包清单对象");
-    packages.set(manifest, pkg);
-    return pkg;
+    // 解析导入只需包身份、导出和依赖表，不把各包的附加元数据保留到整个项目转译结束。
+    const { name, exports, dependencies, optionalDependencies, peerDependencies, devDependencies } = pkg;
+    const fields = { name, exports, dependencies, optionalDependencies, peerDependencies, devDependencies };
+    packages.set(manifest, fields);
+    return fields;
   }
 
   // 只解析本仓的 link: 和简单自引用。不从上层安装猜依赖，也不替 pnpm 选择外部包。

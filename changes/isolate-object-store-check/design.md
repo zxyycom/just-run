@@ -4,7 +4,7 @@
 
 ## Context
 
-[制品对照](../../docs/records/investigations/261227-trace-runtime-and-attachment-failures.md#为什么只选-check-仍然无法托管)中，完整构建和只选 check 的 actions.mjs 逐字节相同。临时具名转导能通过，尚未证明完整按锁路径。
+[制品对照](../../docs/records/investigations/261228-compare-hosted-plugin-artifacts.md)中，完整构建和只选 check 的 actions.mjs 逐字节相同。临时具名转导能走通按锁离线接入，结果依赖构建器恰好裁掉其他导出。
 托管必须在执行前[冻结原绑定](../../docs/records/decisions/261216-freeze-hosted-bindings-per-submission.md)。
 
 ## Goals / Non-Goals

@@ -43,14 +43,18 @@ bun run gate --plugin extensions/system-one
 准备时先显式运行插件的 `setup:dev`（如有），有锁再执行 `pnpm install --frozen-lockfile --ignore-scripts`。
 没有 `pnpm-workspace.yaml` 的目录使用 `--ignore-workspace`。
 
-System One 的[准备脚本](../../scripts/setup-system-one.ts)另需 tar。它先恢复 Magpie 的依赖，只打包 [review 示例](../../plugins/extensions/system-one/examples/system-one-composition.md#从源码打包和试跑完整示例)用到的 JR 动作 `native`，不构建 Magpie 的 Node 模块。
-脚本核对包名和动作后，将开发包解到 Magpie 的 `.local/system-one/`。
-
-[源码工作区](../../plugins/extensions/system-one/pnpm-workspace.yaml)将 review 的 `@just-run/magpie` 链到这个目录，将可选的 Settings 和 Metrics 链到本仓源码。消费项目按发布包声明的版本解析依赖。
-
 `gate --plugin` 在主线检查之外追加该插件的类型检查和目录内的 `*.test.ts`、`*.test.mjs`，可重复传入。清单外插件有改动但未点名时，门禁只提示补验。
 
 `gate --plugin` 和 `check --plugin` 缺少必需依赖（含必需的 peer 依赖）时会失败，不会隐式安装。合入前按[专项验证](../testing/integrations.md#独立插件与统计库)补验交付边界。
+
+### 准备 System One 的 review 示例
+
+System One 另需 tar。[准备脚本](../../scripts/setup-system-one.ts)先恢复 Magpie 依赖，只打包 [review 示例](../../plugins/extensions/system-one/examples/system-one-composition.md#从源码打包和试跑完整示例)要用的 JR 动作 `native`。
+核对包名和动作后，将开发包解到 `plugins/extensions/magpie/.local/system-one/`。
+
+重跑只替换带开发标记且内容未改的目录。遇到未受管内容或遗留的 `system-one.previous` 备份，先核对并移到安全位置。
+
+[源码工作区](../../plugins/extensions/system-one/pnpm-workspace.yaml)将 review 的 `@just-run/magpie` 链到该目录，将可选的 Settings 和 Metrics 链到本仓源码。消费项目按发布包声明的版本解析依赖，无需这些链接。
 
 ## 单独消费源码入口
 

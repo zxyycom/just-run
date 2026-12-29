@@ -4,13 +4,13 @@
 
 ## 独立插件与统计库
 
-常规检查前先[点名准备独立插件](../development/setup.md#维护独立插件)。以下测试用合成数据，结果只覆盖所测接口。
+清单外的插件先[点名准备](../development/setup.md#维护独立插件)。以下常规检查使用合成数据：
 
 | 对象 | 常规检查 | 观察点 |
 | --- | --- | --- |
 | [Mihomo](../../plugins/extensions/mihomo/README.md) | `bun run gate --plugin extensions/mihomo` | 只读摘要、观测与测量边界 |
-| [Magpie](../../plugins/extensions/magpie/README.md) | `bun run gate --plugin extensions/magpie` | 发现、账户选择、缓存命中后目标变动和不重放 |
-| [System One](../../plugins/extensions/system-one/README.md) | `bun run gate --plugin extensions/system-one` | 预检、替换通道与统计故障。手动接入见[离线组合示例](../../plugins/extensions/system-one/examples/system-one-composition.md) |
+| [Magpie](../../plugins/extensions/magpie/README.md) | `bun run gate --plugin extensions/magpie` | [状态查询](../../plugins/extensions/magpie/test/status.test.ts)对照静态路径、缺少执行端和按需调用；另查发现、选账户、缓存命中后目标变动和不重放 |
+| [System One](../../plugins/extensions/system-one/README.md) | `bun run gate --plugin extensions/system-one` | 离线检查、替换通道与统计故障。手动接入见[离线组合示例](../../plugins/extensions/system-one/examples/system-one-composition.md) |
 | [Metrics](../../plugins/extensions/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` | 缺库、锁冲突和事务清理 |
 
 验证 Mihomo 的同包交付，另需 Bun、pnpm 11.9.0 和 tar。
@@ -18,26 +18,39 @@
 
 ### 离线制品联验
 
-以下两项可分别运行，均不调用外部服务。准备同版的[完整 JR 构建](../development/build.md#独立构建-just-run)，在 `PATH` 中提供 Bun、pnpm 11.9.0 和 tar。
-用 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir` 分别指向预热的存储和元数据缓存副本。
+以下两项可分别运行。打包机需同版的[完整 JR 构建](../development/build.md#独立构建-just-run)，`PATH` 中需有 Bun、pnpm 11.9.0 和 tar。
+将 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir` 分别指向独占的预热包存储和元数据缓存副本。
+
+**包已缓存不等于没有网络请求**。对尚未核验发布时间的锁，pnpm 11.9.0 即使使用 `--offline` 也可能查询元数据。
+保留默认校验，隔离外部源。需要时可用回环地址只读提供预热的原始元数据，核对实际请求去向。安装包移到新目录后能否只用 Node 安装，另行判断。
 
 #### 单独交付 Node 入口
 
 运行 [`node tests/integrations/extension-modules.integration.ts "<JR 构建目录>"`](../../tests/integrations/extension-modules.integration.ts)。
-脚本在独立的临时作者项目中为 Magpie 安装随版 Settings 套件，无需先准备仓内的 Magpie。
+脚本在临时作者项目中为 Magpie 安装随版 Settings，再打包并移开作者目录。无需先准备仓内的 Magpie。
 
-- **完整包**：核对 Magpie 清单保留了 `jr-magpie` 命令和 `native`、`status` 动作，并从包中导入 `/native` 和 `/status`。
-- **单选包**：分别打包 Magpie 的上述两个模块、System Monitor 探针绑定和 Object Store 的两个客户端。每个包只公开所选模块，Node 能导入，包根没有 `jr.yaml`。
+- **完整包**：核对 Magpie 清单保留 `jr-magpie` 命令和 `native`、`status` 动作，从包中导入 `./native` 和 `./status`。
+- **单选包**：Magpie 的两个模块、System Monitor 探针绑定和 Object Store 的两个客户端分别打包。每个包只公开所选模块，Node 能导入，包根没有 `jr.yaml`。
 
 #### 离线安装 System One 消费项目
 
 在源码副本[准备 System One](../development/setup.md#维护独立插件)，再运行 [`node plugins/extensions/system-one/test/consumer.integration.ts "<JR 构建目录>"`](../../plugins/extensions/system-one/test/consumer.integration.ts)：
 
-- **安装结果**：消费项目省略可选的 Metrics，生成安装包后移开原项目再离线安装。安装结果中既没有 Metrics，也没有 Magpie。挂载的 `models` 返回本地型号详情，`schema` 包含 `account`。
-- **离线检查**：阻止导入其他 `@just-run/*` 入口后，仍能从 `@just-run/system-one/inspect` 检查请求，结果与挂载的 `jr review judge <file>` 一致。
-- **通道选择**：比较显式 `via` 与设置请求选出的合成通道，核对各自的动作名和答案。
+- **安装结果**：消费项目省略可选的 Metrics。生成安装包后移开原项目，用 Node 在新目录安装。检查安装后的项目依赖中既没有 Metrics，也没有 Magpie。
+- **查询和检查**：挂载的 `models` 返回本地型号详情，`schema` 包含 `account`。
+  阻止导入其他 `@just-run/*` 入口后，`@just-run/system-one/inspect` 仍能检查请求，结果与 `jr review judge <file>` 一致。
+- **通道选择**：显式 `via` 命中 `$offline`，设置请求选出的授权回调命中 `$send`。两者的 `answers.arrived.probability` 都应为 `1`。
 
 只验可选依赖的保留、省略和锁冲突时，选[安装和交付专项](entrypoints.md#安装和交付专项)中的 `ignored-optional-delivery.integration.ts`，无需完整构建。
+
+### 验证托管时的绑定
+
+模块能导入、命令能运行，都不能代替服务端接入。需要托管时，用[隔离实例](strategy.md#隔离与证据)从安装目录按[预览和核准步骤](../../plugins/service/docs/operations/attachments.md#预览并启用)另验：
+
+- **离线检查**：保持[核验组合](../../plugins/extensions/object-store/docs/integration.md#只托管附件核验)不变，对照按锁恢复的完整发行件和插件包。核对开放范围、缺件失败、补件后新单成功及重复引用的统计。
+- **按需取值**：用[状态查询组合](../../plugins/extensions/magpie/docs/status.md)和两个模拟网关，分别改变设置值和取值实现。按实际命中的端口区分是否取了新值、是否换了绑定。
+
+两项的条件与观察示例见[独立制品复验](../records/investigations/261229-verify-hosted-settings.md)。
 
 ## 原生命令对照
 

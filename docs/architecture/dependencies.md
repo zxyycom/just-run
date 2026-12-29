@@ -37,7 +37,7 @@ flowchart LR
 | [Inputs](../../plugins/inputs/README.md) 读取请求、准备附件 | `/invocation` 用 DSL 读文档、用 Contracts 检查动作名。准备附件用 DSL 展开任务和 Contracts 的 [`/local-inputs`](../../plugins/contracts/README.md#找到请求中的本地附件) 定位附件，读原件时才用 Paths 计算摘要 |
 | Settings 的 `/schema` | 用 Schema 校验声明，按 [Paths 的包名规则](../../plugins/paths/README.md#检查包名)检查 `settings.id` |
 | Settings 的 `/layers` | 声明校验、文档读写和路径解析；可用调用方传入的函数取默认值 |
-| Settings 的 [`/explicit`](../../plugins/settings/docs/development.md#显式提供执行端) | 分层解析、取值请求和回调授权；由调用方提供执行函数 |
+| Settings 的 [`/explicit`](../../plugins/settings/docs/development.md#显式提供执行端) | 在分层解析上用 DSL 的 `/document` 读取请求，用 Contracts 校验回调动作名；Settings 核对授权，调用方提供执行函数 |
 | Settings 默认入口 | 同样的取值与回调规则；默认按需用 Local 和 Execution 执行受信全局项目中的本地动作 |
 | 动作声明读取 | 文档读写、DSL、Schema；与 Runtime 代码装配共用 Contracts 的 `/bindings` 读取选项、检查槽位 |
 | 绑定已导入的模块 | [Actions 的 `/bind`](../../plugins/actions/README.md#直接绑定已导入的模块) 用 Contracts 的 `/plugin` 核对导出，沿用调用方提供的选项 |
@@ -68,7 +68,7 @@ flowchart LR
 | 跨清单查找与调用 | [选源](../../plugins/sources/source.ts)、[按用途读取](../../plugins/declarations/manifest.ts)、[组合请求](../../plugins/local/requests.ts) | [只查动作](../../tests/projects/dependency-command.test.ts)不展开无关的命令引用；完整查看、构建和授权仍核对各自所需的全部声明 |
 | 查询和分派命令 | [管理入口](../../plugins/manager/README.md)、[文档定位](../../plugins/declarations/documentation.ts) | [移开安装器和本地执行端](../../tests/installation/manager-independent.test.ts)后仍可查询、运行独立脚本；[定位文档](../../tests/execution/document.test.ts)时可移开校验器 |
 | 给应用选执行环境 | [Runtime](../../plugins/runtime/README.md) 根入口与 `/local`、`/actions`、`/remote`、`/service` | [只调用普通本地函数](../../tests/execution/independent-runtime.test.ts)无需调度内核；[按地址调用](../../tests/service/remote-client.test.ts)不启动实例 |
-| 读取设置 | [选择入口](../../plugins/settings/docs/development.md#从-node-调用)与[执行取值请求](../../plugins/settings/docs/requests.md) | [只合并配置](../../tests/projects/settings-boundary.test.ts)不用加载动作；[随版包](../../tests/integrations/settings-package.test.ts)可直接执行取值请求 |
+| 读取设置 | [选择入口](../../plugins/settings/docs/development.md#从-node-调用)与[执行取值请求](../../plugins/settings/docs/requests.md) | [移开 Local 和 Execution](../../tests/projects/settings-boundary.test.ts)，`/layers` 仍可合并普通值，`/explicit` 仍可用传入的函数执行请求；[随版包](../../tests/integrations/settings-package.test.ts)另验默认执行端 |
 | 交付 | [制品目标选择](../../plugins/distribution/artifact.ts) | [构建普通脚本和静态资源](../../tests/distribution/independent-build.test.ts)不加载动作执行器、离线交付或服务端 |
 
 按[入口分别验证调用、交付和维护](../records/decisions/261226-verify-independence-per-entry.md)。一个包可以同时提供[默认组合和单项能力](../records/decisions/261226-resolve-settings-actions-at-default-entry.md)。源码运行、构建和类型检查要分别核对依赖；消费制品时还要看实际内联和随包交付的内容。

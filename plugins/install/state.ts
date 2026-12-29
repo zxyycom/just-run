@@ -24,8 +24,8 @@ function referenceFields(ref: DependencyRef, legacy: boolean): Record<string, un
 export async function manifestState(file: string, original?: string) {
   // 读取仍经项目统一校验；只在需要改变声明时编辑未展开的 YAML 节点。
   const raw = original ?? "plugins: {}\n";
-  const definition = (text: string) => readAll(file, parseRequest(text, "yaml"));
-  const current = await definition(raw);
+  const parsed = parseRequest(raw, "yaml");
+  const current = await readAll(file, parsed);
   const { doc, refs, plugins } = current;
   const changes = new Map<string, DependencyRef | undefined>();
 
@@ -37,8 +37,7 @@ export async function manifestState(file: string, original?: string) {
     else changes.set(alias, spec);
   }
 
-  async function render() {
-    if (!changes.size) return { next: original, definition: current };
+  async function edit() {
     const yaml = parseDocument(raw);
     if (!yaml.has("plugins") && !yaml.has("$ref") && !yaml.has("$merge")) yaml.set("plugins", yaml.createNode({}));
     const table = yaml.get("plugins");
@@ -92,7 +91,7 @@ export async function manifestState(file: string, original?: string) {
     const next = raw.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text;
     let updated;
     try {
-      updated = await definition(next);
+      updated = await readAll(file, parseRequest(next, "yaml"));
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : "改写后清单无效";
       throw new Error(target + "：请直接编辑声明来源；" + reason, { cause });
@@ -105,14 +104,23 @@ export async function manifestState(file: string, original?: string) {
         throw new Error(file + " plugins." + alias + "：请直接编辑声明来源");
       }
     }
+    return { next, definition: updated };
+  }
+
+  async function render({ refreshData = false } = {}) {
+    if (!changes.size && (!refreshData || original === undefined)) return { next: original, definition: current };
+    // 外部文件可能已改写。复用清单原文的解析结果，让 DSL 按实际引用重新读取数据。
+    const result = changes.size
+      ? await edit() : { next: original, definition: await readAll(file, parsed) };
     // 引用也可能只改变另一绑定的配置，单看选源结果无法发现。
+    const updated = result.definition.plugins;
     const affected = Object.keys(plugins).find(alias =>
-      !changes.has(alias) && !isDeepStrictEqual(plugins[alias], updated.plugins[alias]))
-      ?? Object.keys(updated.plugins).find(alias => !Object.hasOwn(plugins, alias) && !changes.has(alias));
+      !changes.has(alias) && !isDeepStrictEqual(plugins[alias], updated[alias]))
+      ?? Object.keys(updated).find(alias => !Object.hasOwn(plugins, alias) && !changes.has(alias));
     if (affected !== undefined) {
       throw new Error(file + " plugins." + affected + "：改动影响其他依赖，请直接编辑声明来源");
     }
-    return { next, definition: updated };
+    return result;
   }
   return { doc, refs, plugins, change, render };
 }

@@ -219,6 +219,41 @@ await test("接入、冻结、定向更新和移除不执行钩子，失败时�
   assert(!existsSync(at("home.ran")));
 });
 
+await test("移除普通包后，使用方引用的 package.json 超限时恢复声明和锁", async () => {
+  const { manageDependencies } = await import("../../plugins/install/install.ts");
+  const { readAll } = await import("../../plugins/declarations/manifest.ts");
+  const file = at("referenced/jr.yaml");
+  const remove = () => manageDependencies("remove", { target: "stamp" }, file);
+  // 两空格缩进让 pnpm 写回时展开原来紧凑的数组，指针所取的版本本身不变。
+  const pkg = JSON.stringify({
+    name: "app", version: "1.0.0", dependencies: { stamp: "link:../1" }, metadata: Array(70_000).fill("abcdefgh"),
+  }).replace("{", "{\n  ");
+  const manifest = "version: ./package.json#/version\n";
+  const lock = `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      stamp: {specifier: 'link:../1', version: 'link:../1'}
+`;
+  await put("referenced/package.json", pkg);
+  await put("referenced/jr.yaml", manifest);
+  await put("referenced/pnpm-lock.yaml", lock);
+  assert.equal((await readAll(file)).version, "1.0.0");
+  await assert.rejects(remove(), /package\.json.*超限/);
+  assert.equal(await read("referenced/package.json"), pkg);
+  assert.equal(await read("referenced/jr.yaml"), manifest);
+  assert.equal(await read("referenced/pnpm-lock.yaml"), lock);
+
+  // 同样的文本放在附加数据中不是引用，普通包元数据可以超过 JR 文档限额。
+  await put("referenced/jr.yaml", "extra: ./package.json#/version\n");
+  await remove();
+  const written = await read("referenced/package.json");
+  assert(Buffer.byteLength(written) > 1024 * 1024);
+  assert.equal(JSON.parse(written).dependencies?.stamp, undefined);
+  assert.notEqual(await read("referenced/pnpm-lock.yaml"), lock);
+  assert.equal((await readAll(file)).doc.extra, "./package.json#/version");
+});
+
 await test("工作区只写目标成员：共享锁回滚，冻结不补装兄弟项目", async () => {
   await put("ws/pnpm-workspace.yaml", "packages: ['apps/*']\nignorePnpmfile: false\nignoreScripts: false\n");
   await put("ws/.pnpmfile.cjs", hook);

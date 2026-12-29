@@ -645,7 +645,9 @@ export async function manageDependencies(
   // JR 的声明、锁和链接最后一起提交；失败先撤销 JR 写入，再由 withPnpm 恢复模块和包管理器文件。
   async function apply() {
     const packages = await pnpm?.apply();
-    const { next, definition } = await state.render();
+    // pnpm 可能只改写了清单引用的数据文件，不能用别名或版本变化判断是否需要重读。
+    const { next, definition } = await state.render({ refreshData: !!pnpm });
+    if (pnpm && definition.runtime !== state.doc.runtime) checkRuntime(definition.runtime, file);
     const result = frozenLockfile || digest(old) === digest(plugins) ? previous : JSON.stringify({ plugins }, null, 2);
     const save = () => saveState(file, original, next, lock, previous, result);
     const removed = Object.keys(state.refs).filter(alias => !Object.hasOwn(definition.refs, alias));

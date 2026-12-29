@@ -60,6 +60,24 @@ test("本地包的无关元数据不影响 add 识别已有绑定和安装前后
   assert.deepEqual(await plan.apply(), [{ name, alias: "lib", previousVersion: "1.0.0", version: "2.0.0" }]);
 });
 
+test("重读间接数据引用时允许业务版本更新，但不能改动未选绑定的配置", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const original = "$ref: ./fields.yaml\n";
+  await put("fields.yaml", {
+    version: "./package.json#/version",
+    plugins: { local: { module: "./local.mjs", schema: "./package.json#/input" } },
+  });
+  await put("package.json", { version: "1.0.0", input: { type: "string" } });
+  const state = await manifestState(file("jr.yaml"), original);
+  await put("package.json", { version: "2.0.0", input: { type: "string" } });
+  assert.equal((await state.render()).definition.version, "1.0.0");
+  const { next, definition } = await state.render({ refreshData: true });
+  assert.equal(next, original);
+  assert.equal(definition.version, "2.0.0");
+  await put("package.json", { version: "2.0.0", input: { type: "number" } });
+  await assert.rejects(state.render({ refreshData: true }), /plugins\.local.*影响其他依赖/);
+});
+
 test("包绑定在 package 字段校验包名，不接受 JR 选版或写入发行依赖", () => {
   // 作用域也计入 214 字符；段内的点和设备名前缀本身合法。
   const longest = "@lab/".padEnd(214, "a");

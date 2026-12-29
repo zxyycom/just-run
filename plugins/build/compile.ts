@@ -4,7 +4,7 @@ import { isBuiltin } from "node:module";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { SyntaxKind } from "typescript/unstable/ast";
-import { readDocument } from "@just-run/dsl/document";
+import { readJson } from "@just-run/dsl/document";
 import { isStringArray, object } from "@just-run/contracts/values";
 
 // Bun 的依赖表不包含变量 import/require。只检查源文件中的加载表达式，不执行作者代码。
@@ -164,7 +164,10 @@ export async function compile(base: string, main: string, target: string, source
       : object(error) && error.code === "ENOENT" ? "找不到 Bun" : "请检查入口、语法与依赖";
     throw new Error(source + "：Bun 构建失败，" + reason, { cause: error });
   }
-  const report = await readDocument(target + ".json");
+  const report = await readJson(target + ".json").catch((cause: unknown) => {
+    const reason = cause instanceof Error ? cause.message : "无法读取或解析";
+    throw new Error(source + " 的 Bun 报告：" + reason, { cause });
+  });
   if (!object(report) || !object(report.outputs) || !object(report.inputs)) throw new Error(source + "：无效的 Bun 报告");
   const outputs = Object.values(report.outputs);
   const out = outputs[0];
@@ -178,7 +181,7 @@ export async function compile(base: string, main: string, target: string, source
   let convert = false;
   let bundledResolve: string | undefined;
   for (const [file, input] of Object.entries(report.inputs)) {
-    if (!object(input) || !Array.isArray(input.imports)) throw new Error(source + "：无效的 Bun 输入 " + file);
+    if (!object(input) || !Array.isArray(input.imports)) throw new Error(source + "：无效的 Bun 输入，imports 必须是数组");
     const emitted = out.inputs[file];
     // 独立包不执行被完全裁掉的模块。包内的 JS 原件则仍由 Node 沿导入图加载。
     const dropped = mode === "mini" && file !== out.entryPoint
@@ -188,7 +191,7 @@ export async function compile(base: string, main: string, target: string, source
     // Node 在 node_modules 中不擦除类型，ESM 也不会像 Bun 一样自动补全相对导入的扩展名。
     if (/\.[cm]?ts$/i.test(file)) convert = true;
     for (const item of input.imports) {
-      if (!object(item) || typeof item.path !== "string") throw new Error(source + "：无效的 Bun 导入 " + file);
+      if (!object(item) || typeof item.path !== "string") throw new Error(source + "：无效的 Bun 导入，path 必须是字符串");
       // 被裁掉的具名导入可能只留下已解析的导入边，没有独立的 inputs 条目。
       if (mode === "mini" && !item.external && typeof item.original === "string" && !Object.hasOwn(report.inputs, item.path)) {
         omitted.push(item.path);

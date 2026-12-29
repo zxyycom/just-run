@@ -15,7 +15,7 @@
 
 ### Intended Change
 
-区分构建记录、Node 包与 pnpm 锁、JR 项目清单和请求。沿用各自的格式、判重和字段校验。
+区分构建记录、Node 包与 pnpm 锁、JR 项目清单和请求。复核从解析、复制、改写到展开的整条路径，沿用各自的格式、判重和字段校验。
 
 ### Resulting Impacts
 
@@ -25,8 +25,9 @@
 
 - 原失败布局能完成根清单构建；大报告能发布出可用的小清单。
 - 仅增加无关元数据不会改变包身份或平台判定。真实约束、损坏和重复键仍被识别。
-- 无法读回的 JR 清单和无法接收的附件请求在交付或传输前失败。
+- 改写清单、数据引用来源或附件请求后无法解析或展开时，在发布、提交依赖变更、交付归档或首次上传前失败。
+- 旧安装器不再用于制作新包；新安装器能读取已有的正常格式 1、2 归档。
 
 ## Affected Owners
 
-[文档解析](../../plugins/dsl/README.md)、[附件交接](../../plugins/inputs/README.md)、[构建](../../plugins/build/README.md)与随版脚本、[声明](../../plugins/declarations/README.md)、[来源](../../plugins/sources/README.md)、[安装](../../plugins/install/README.md)、[托管](../../plugins/service/README.md)、[离线交付](../../plugins/delivery/README.md)。
+[文档解析](../../plugins/dsl/README.md)、[附件交接](../../plugins/inputs/README.md)、[构建](../../plugins/build/README.md)与随版脚本、[声明](../../plugins/declarations/README.md)、[来源](../../plugins/sources/README.md)、[安装](../../plugins/install/README.md)、[pnpm](../../plugins/pnpm/README.md)、[托管](../../plugins/service/README.md)、[离线交付](../../plugins/delivery/README.md)。

@@ -14,15 +14,17 @@
 
 ### Intended Change
 
-工具报告和 Node 包读取严格 JSON。pnpm 锁使用能识别重复键的 YAML 解析。各消费方继续核对自己使用的字段、摘要和平台要求。
+按[数据用途](../../docs/records/decisions/261229-apply-document-limits-by-purpose.md)选择约束。工具报告和 Node 包读取严格 JSON。pnpm 制包按包清单复制元数据，保留调用前后的副本隔离和丢值检查。生产锁使用能识别重复键的 YAML 解析。各消费方继续核对自己使用的字段、摘要和平台要求。
 
 ### Resulting Impacts
 
-生成方按实际目标检查 JR 文档，包括临时版本清单、随版与包内清单、缓存、离线快照及替换本地附件后的请求。按[交付字段约定](../../docs/records/decisions/261226-preserve-manifest-fields-by-default.md)保留扩展数据。
+生成方按实际目标检查 JR 文档，包括临时版本清单、随版与包内清单、缓存、离线快照及替换本地附件后的请求。解析检查文本字节和结构，展开另计引用、来源路径和生成结果。按[交付字段约定](../../docs/records/decisions/261226-preserve-manifest-fields-by-default.md)保留扩展数据。
+
+pnpm 可能重排 `package.json`。制包时仅对实际读取它的 JR 清单按归档原文再展开。变更依赖时，在原有回滚事务内复核写回结果，即使 `jr.yaml` 未改也要读取最新的引用数据。
 
 ## Risks / Trade-offs
 
-大报告仍按文件大小占用内存，避免额外复制和按查询重复解析。新制品的安装验证以配套安装器为准，核对旧安装器对边界输入的行为。
+大报告仍按文件大小占用内存，避免按查询重复解析。首次上传前仅复核实际补传的整批任务。旧安装器拒绝含大型包清单或生产锁的通用归档，因此打包时检查随包安装器的读取能力，沿用归档格式 1、2。
 
 ## Open Questions
 

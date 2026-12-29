@@ -164,19 +164,36 @@ assert.throws(() => global("probe", "pack", "lib/out/fixture.tgz"), { status: 1,
 assert(!existsSync(at("probe/lib/out")));
 
 // 子项目移除作者命令时会展开声明，同时还要为片段挂载保留 defs。
-await put("probe/lib/pass.yaml", "run: {$input: {}}");
-await put("probe/jr.yaml", { plugins: { child: "./lib/jr.yaml" }, exports: { actions: { pass: "./lib/pass.yaml" } } });
-const commands = { check: "./pass.yaml" };
-for (const [child, stderr] of [
-  [{ commands, defs: { label: "文".repeat(180_000) }, description: "$/defs/label" }, /lib[\\/]jr\.yaml.*包内清单生成失败.*1 MiB/],
-  // 文本仅约 29 KB。每个数组元素的路径都含长键，改写后还要检查不再被引用的 defs.data。
-  [{
-    defs: { data: { ["x".repeat(6_400)]: Array(1_000).fill(0) } },
-    $merge: [{ $ref: "#/defs/data" }, { commands }],
-  }, /lib[\\/]jr\.yaml.*包内清单生成失败.*清单展开超限/],
-] as const) {
-  await put("probe/lib/jr.yaml", child);
+function rejectPack(stderr: RegExp) {
   assert.throws(() => global("probe", "pack", "../unreadable.tgz"), { status: 1, stderr });
   assert(!existsSync(at("unreadable.tgz")));
 }
+await put("probe/lib/pass.yaml", "run: {$input: {}}");
+const actions = { pass: "./lib/pass.yaml" };
+const plugins = { child: "./lib/jr.yaml" };
+const commands = { check: "./pass.yaml" };
+await put("probe/jr.yaml", { plugins, exports: { actions } });
+await put("probe/lib/jr.yaml", { commands, defs: { label: "文".repeat(180_000) }, description: "$/defs/label" });
+rejectPack(/lib[\\/]jr\.yaml.*包内清单生成失败.*1 MiB/);
+// 文本仅约 29 KB。每个数组元素的路径都含长键，改写后还要检查不再被引用的 defs.data。
+await put("probe/lib/jr.yaml", {
+  defs: { data: { ["x".repeat(6_400)]: Array(1_000).fill(0) } },
+  $merge: [{ $ref: "#/defs/data" }, { commands }],
+});
+rejectPack(/lib[\\/]jr\.yaml.*包内清单生成失败.*清单展开超限/);
+
+// 根清单没有改写，但子清单已经移除了根动作引用的字段。
+await put("probe/lib/jr.yaml", { commands });
+await put("probe/jr.yaml", { plugins, exports: { actions: { pass: "./lib/jr.yaml#/commands/check" } } });
+rejectPack(/jr\.yaml.*包内清单生成失败.*lib[\\/]jr\.yaml.*引用不存在.*#\/commands\/check/);
+
+// 只有 pnpm 归档后的 package.json 超过 1 MiB。改写后仅未用的 defs.v 仍间接读取它。
+await put("probe/package.json", {
+  name: "probe", version: "1.0.0", files: ["jr.yaml", "sub.yaml", "lib/pass.yaml", "lib/meta.json"],
+  metadata: Array(70_000).fill("abcdefgh"),
+});
+await put("probe/jr.yaml", { plugins: { child: "./sub.yaml" }, exports: { actions } });
+await put("probe/lib/meta.json", { v: "../package.json#/version" });
+await put("probe/sub.yaml", { commands: { check: "./lib/pass.yaml" }, defs: { v: "./lib/meta.json#/v" }, version: "$/defs/v" });
+rejectPack(/sub\.yaml.*包内清单生成失败.*meta\.json#\/v.*package\.json.*数据文件读取超限/);
 console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、命令读取管道与缺件诊断通过。");

@@ -1,6 +1,6 @@
 import { object, type Json } from "@just-run/contracts/values";
 import type { Selection } from "./expansion.ts";
-import { manifestExpansion } from "./manifest.ts";
+import { manifestExpansion, type ManifestTrace } from "./manifest.ts";
 
 // defs 属于引用原文，不是根 $ref 或 $merge 的同级声明。
 function manifestBody(doc: Record<string, Json>) {
@@ -79,21 +79,23 @@ export function commandFragment(doc: Json, pointer: string, file?: string, sourc
   return collect(read({ $ref: pointer }, pointer, "command"), sources, pointer.slice(1));
 }
 
-function expand(doc: Json, file?: string, files?: Map<string, Set<string>>): Json {
+function expand(doc: Json, file?: string, trace?: ManifestTrace): Json {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
-  const { read, collect, checkDefinitions } = manifestExpansion(doc, file, files);
+  const { read, collect, checkDefinitions } = manifestExpansion(doc, file, trace);
   const result = collect(read(manifestBody(doc), "", "root"));
   checkDefinitions("declaration");
   return result;
 }
 
-export function expandManifest(doc: Json, file?: string): Json {
-  return expand(doc, file);
+// onRead 接收实际读取的数据文件绝对路径，包括未用定义和被合并覆盖的分支。
+// manifestReferences 只追踪保留在展开结果中的引用，不能代替读取记录。
+export function expandManifest(doc: Json, file?: string, onRead?: (path: string) => void): Json {
+  return expand(doc, file, { onRead });
 }
 
 export function manifestReferences(doc: Json, file: string) {
   const files = new Map<string, Set<string>>();
-  const value = expand(doc, file, files);
+  const value = expand(doc, file, { references: files });
   if (!object(value)) throw new Error("项目清单顶层必须是对象");
   return { value, files };
 }

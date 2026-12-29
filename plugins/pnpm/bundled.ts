@@ -72,19 +72,28 @@ function dependencies(manifest: Record<string, unknown>, direct: boolean) {
   };
 }
 
-export async function readPackedManifest(path: string): Promise<unknown> {
+function packedManifestError(path: string) {
+  return new Error(path + "：无法读取 package/package.json，请检查压缩包与系统 tar");
+}
+
+export async function readPackedManifestBytes(path: string) {
   const windows = process.platform === "win32";
   const tar = windows ? join(process.env.SystemRoot ?? "", "System32", "tar.exe") : "/usr/bin/tar";
   if (!isAbsolute(tar)) throw new Error("无法定位系统 tar");
   try {
     const { stdout } = await promisify(execFile)(tar, ["-xOzf", path, "package/package.json"], {
-      timeout: 15_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+      encoding: "buffer", timeout: 15_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
       env: windows ? { SystemRoot: process.env.SystemRoot } : { PATH: "/usr/bin:/bin" },
     });
-    return JSON.parse(stdout);
+    return stdout;
   } catch {
-    throw new Error(path + "：无法读取 package/package.json，请检查压缩包与系统 tar");
+    throw packedManifestError(path);
   }
+}
+
+export async function readPackedManifest(path: string): Promise<unknown> {
+  const data = await readPackedManifestBytes(path);
+  try { return JSON.parse(data.toString("utf8")); } catch { throw packedManifestError(path); }
 }
 
 async function localPackage(path: string): Promise<{ manifest: unknown; directory: boolean } | undefined> {

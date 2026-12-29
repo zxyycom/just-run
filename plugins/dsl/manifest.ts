@@ -116,15 +116,20 @@ function manifestString(value: string, site: ManifestSite, from: string) {
   return value;
 }
 
-export function manifestExpansion(doc: Record<string, Json>, file?: string, references?: Map<string, Set<string>>) {
+export type ManifestTrace = {
+  references?: Map<string, Set<string>>;
+  onRead?: (path: string) => void;
+};
+
+export function manifestExpansion(doc: Record<string, Json>, file?: string, trace?: ManifestTrace) {
   return createExpansion<ManifestSite>(doc, {
     label: "清单",
     descend: manifestChild,
     needsSiblings: site => site === "cliEntry" || site === "command",
     deferMerge: isCommandTable,
     string: manifestString,
-    references,
-    load: file ? dataFiles(file, doc) : undefined,
+    references: trace?.references,
+    load: file ? dataFiles(file, doc, trace?.onRead) : undefined,
     // Schema 只解析整值字符串；对象本身即使只有一个 $ref 也归 JSON Schema。
     opaque: site => site === "schema",
   });

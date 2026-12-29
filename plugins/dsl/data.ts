@@ -41,7 +41,7 @@ export function readData(root: string, path: string) {
 }
 
 // 缓存仅限一次展开。回指清单时使用调用方选定的原文，不从磁盘另读一版。
-export function dataFiles(file: string, doc: Json) {
+export function dataFiles(file: string, doc: Json, onRead?: (path: string) => void) {
   const root = dirname(resolve(file));
   const key = (name: string) => process.platform === "win32" ? name.toLowerCase() : name;
   const files = new Map([[key(basename(file)), { file: "", root: doc }]]);
@@ -52,6 +52,7 @@ export function dataFiles(file: string, doc: Json) {
     const prior = files.get(key(name));
     if (prior) return prior;
     const { value, bytes } = read(root, name, Math.min(maxDocumentBytes, remaining));
+    onRead?.(join(root, name));
     remaining -= bytes;
     const next = { file: name, root: value };
     files.set(key(name), next);

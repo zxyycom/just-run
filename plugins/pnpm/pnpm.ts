@@ -9,7 +9,7 @@ import { packageLocation, pnpmVersion, withPnpmState } from "./state.ts";
 import { isLockConflict, lockStore } from "@just-run/paths/lock";
 
 export { pnpmVersion, readPackedManifest };
-export { bundledDigest } from "./bundled.ts";
+export { bundledDigest, readPackedManifestBytes } from "./bundled.ts";
 
 type Operation = {
   directory: string;

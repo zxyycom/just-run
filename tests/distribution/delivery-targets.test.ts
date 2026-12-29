@@ -54,6 +54,43 @@ test("生产锁按 9.0 的包和快照判平台，大锁不能掩盖限制，坏
   ]) assert.equal(portableFile("jr/pnpm-lock.yaml", Buffer.from(text)), false, text);
 });
 
+test("归档按项目包布局区分锁样本和生产锁，同名 JR 清单仍可否决通用", async t => {
+  const { file, put } = await projectWorkspace(t);
+  const workspace = lock.replace("  .:\n", "  .: {}\n  packages/demo:\n");
+  const restricted = lock.replace("    resolution:", "    os: [linux]\n    resolution:");
+  const path = "project/pnpm-lock.yaml";
+  const identity = { kind: "app" as const, name: "demo", version: "1.0.0" };
+  const inputs = { manifests: new Set(["project/jr.yaml"]), packages: new Set<string>() };
+  const entry = await put("tree/start.mjs", "// start");
+  await put("tree/jr/just-run.min.mjs", "// jr");
+  await put("tree/defaults/deployment.json", {});
+  await put("tree/project/jr.yaml", { name: "demo", version: "1.0.0", deliveryPortable: true, resources: ["pnpm-lock.yaml"] });
+  async function format(name: string, text: string) {
+    const archive = file(name + ".mjs"), stage = file(name);
+    await put("tree/" + path, text);
+    await writeArchive(entry, file("tree"), archive, identity, { portable: true, inputs });
+    await mkdir(stage);
+    const { target } = await extractDelivery(archive, stage);
+    assert.equal(await readFile(join(stage, path), "utf8"), text);
+    return target.format;
+  }
+  assert.equal(await format("workspace-sample", workspace), 2);
+  assert.equal(await format("os-sample", restricted), 2);
+  assert.equal(await format("text", "example: ["), 2);
+  inputs.manifests.add(path);
+  assert.equal(await format("manifest", "deliveryPortable: true\n"), 2);
+  assert.equal(await format("veto", "deliveryPortable: false\n"), 1);
+  inputs.manifests.delete(path);
+
+  await put("tree/project/package.json", { name: "demo", optionalDependencies: { tool: "1.0.0" } });
+  assert.equal(await format("portable", lock), 2);
+  assert.equal(await format("os", restricted), 1);
+  assert.equal(await format("workspace", workspace), 1);
+  assert.equal(portableFile(path, Buffer.from(workspace), inputs), false);
+  await mkdir(file("production"));
+  await assert.rejects(prepareNode(file("tree/project"), file("production")), /不支持工作区/);
+});
+
 test("交付准备原样保留包与锁的字节，拒绝重复键、别名和多文档", async t => {
   const { file, put } = await projectWorkspace(t);
   const pkg = '{"optionalDependencies":{"tool":"1.0.0"}}';
@@ -75,6 +112,30 @@ test("交付准备原样保留包与锁的字节，拒绝重复键、别名和�
     await put("src/pnpm-lock.yaml", yaml);
     await assert.rejects(prepareNode(file("src"), file("invalid")), error);
   }
+});
+
+test("改写本地包路径时保留深层元数据，不因缩进放大清单或把非有限数改为 null", async t => {
+  const { file, put } = await projectWorkspace(t);
+  // 被点名省略的可选包仍需改写绝对路径，无需准备真实 tgz 或运行 pnpm。
+  const ignored = "ignoredOptionalDependencies: [tool]\n";
+  await put("src/pnpm-workspace.yaml", ignored);
+  await put("src/pnpm-lock.yaml", "lockfileVersion: '9.0'\nimporters:\n  .: {}\n" + ignored);
+  const spec = JSON.stringify("file:" + file("src/tool.tgz"));
+  const manifest = (value: string) => '{"optionalDependencies":{"tool":' + spec + '},"extra":' + value + '}';
+  const deep = "[".repeat(900) + "1" + "]".repeat(900);
+  await put("src/package.json", manifest(deep));
+  await mkdir(file("target"));
+  await prepareNode(file("src"), file("target"));
+  const text = await readFile(file("target/package.json"), "utf8");
+  const pkg = JSON.parse(text);
+  assert.equal(pkg.optionalDependencies.tool, "file:./tool.tgz");
+  assert.equal(JSON.stringify(pkg.extra), deep);
+  assert.ok(text.length < 2 * manifest(deep).length);
+
+  await put("src/package.json", manifest('{"n":1e999}'));
+  await mkdir(file("invalid"));
+  await assert.rejects(prepareNode(file("src"), file("invalid")), /package\.json.*非有限数/);
+  await assert.rejects(readFile(file("invalid/package.json")), { code: "ENOENT" });
 });
 
 test("同一份 JSON 作运行包可安装和启动，显式作为 JR 清单时仍限字节和节点", async t => {

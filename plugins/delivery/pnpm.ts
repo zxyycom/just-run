@@ -8,7 +8,7 @@ import { parse, stringify } from "yaml";
 import { exactVersion } from "@just-run/sources/release";
 import { object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
-import { resolvePackage, type PackageTables } from "@just-run/sources/packages";
+import { packageManifestText, resolvePackage, type PackageTables } from "@just-run/sources/packages";
 import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "@just-run/pnpm";
 import { deliveryPath } from "./archive.ts";
 import { isProjectLock, parseDeliveryDocument } from "./targets.ts";
@@ -165,7 +165,7 @@ export async function prepareNode(sourceDir: string, target: string, selection?:
     changed = true;
   }
   if (changed) {
-    await writeFile(join(scratch, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+    await writeFile(join(scratch, "package.json"), packageManifestText(pkg, sourceDir));
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of Object.keys(env)) if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
     delete env.NODE_PATH;
@@ -325,7 +325,7 @@ async function prepareNodeFiles(source: Awaited<ReturnType<typeof readNodeFiles>
   }
   checkLockReferences(lock, importer, packages, entries, ignored);
   const tarballs = await copyLockedTarballs(sourceDir, target, entries, packages, missingAllowed);
-  await writeFile(join(target, "package.json"), packageRewritten ? JSON.stringify(pkg, null, 2) + "\n" : rawPackage, { flag: "wx" });
+  await writeFile(join(target, "package.json"), packageRewritten ? packageManifestText(pkg, sourceDir) : rawPackage, { flag: "wx" });
   await writeFile(join(target, "pnpm-lock.yaml"), lockRewritten ? stringify(lock) : rawLock, { flag: "wx" });
   return { pkg, workspace: workspaceConfig !== undefined, tarballs, ignored };
 }

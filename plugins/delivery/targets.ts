@@ -103,14 +103,16 @@ function portableRelease(doc: Record<string, unknown>) {
 }
 
 // 归档和发行源共用已读字节。Node 将 .node 作为原生模块加载；普通文本的扩展名不表明平台。
-export function portableFile(path: string, bytes: Buffer, inputs?: ProjectInputs): boolean {
+export function portableFile(path: string, bytes: Buffer, inputs?: ProjectInputs, hasProjectPackage?: boolean): boolean {
   if (/\.node$/i.test(path)) return false;
   const magic = bytes.subarray(0, 4).toString("hex");
   if (magic.startsWith("4d5a") || magic === "7f454c46" || bytes.includes(0)) return false;
   const pkg = runtimePackage(path, inputs);
   const manifest = projectManifest(path, inputs);
   const release = path.endsWith("/release.json") && snapshot.test(path);
-  const lock = /^(?:(?:jr|project)\/)?pnpm-lock\.yaml$/.test(path);
+  // 只有应用布局明确缺少根 package.json 时，收集器才不会用这份锁恢复依赖。
+  const lock = path === "pnpm-lock.yaml" || path === "jr/pnpm-lock.yaml"
+    || path === "project/pnpm-lock.yaml" && hasProjectPackage !== false;
   if (!pkg && !release && !manifest && !lock) return isUtf8(bytes);
   try {
     const doc = parseDeliveryDocument(path, bytes, manifest ? "project" : lock ? "lock" : "json");

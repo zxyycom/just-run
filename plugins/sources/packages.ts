@@ -5,12 +5,38 @@ import { readJson } from "@just-run/dsl/document";
 import { text, object } from "@just-run/contracts/values";
 import { packageName } from "./package-name.ts";
 
+// JSON 指数可能溢出。在 JR 或 pnpm 改写清单前拒绝，避免无关字段被写成 null。
+function checkPackageNumbers(manifest: Record<string, unknown>, file: string) {
+  const pending: (Record<string, unknown> | unknown[])[] = [manifest];
+  while (pending.length) {
+    const group = pending.pop()!;
+    for (const value of Array.isArray(group) ? group : Object.values(group)) {
+      if (Array.isArray(value) || object(value)) pending.push(value);
+      else if (typeof value === "number" && !Number.isFinite(value)) {
+        throw new Error(file + "：不能写入非有限数");
+      }
+    }
+  }
+}
+
+export function packageManifestText(manifest: Record<string, unknown>, directory: string) {
+  const file = join(directory, "package.json");
+  checkPackageNumbers(manifest, file);
+  // 只写改过的 JSON 树，不让逐层缩进放大深层元数据。
+  try { return JSON.stringify(manifest) + "\n"; }
+  catch (cause) {
+    if (!(cause instanceof Error)) throw cause;
+    throw new Error(file + "：无法序列化包清单：" + cause.message, { cause });
+  }
+}
+
 export async function packageDependencies(directory: string): Promise<Map<string, string>> {
   const file = join(directory, "package.json");
   const result = new Map<string, string>();
   if (!await regularFile(file)) return result;
   const doc = await readJson(file);
   if (!object(doc)) throw new Error(file + "：需要包清单对象");
+  checkPackageNumbers(doc, file);
   for (const key of ["peerDependencies", "devDependencies", "dependencies", "optionalDependencies"]) {
     const group = doc[key];
     if (group === undefined) continue;

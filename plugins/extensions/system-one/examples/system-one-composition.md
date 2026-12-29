@@ -89,7 +89,9 @@ global-jr preview --in . (Join-Path $so examples/compare-models.yaml)
 
 1. 在仓库根目录运行 `bun run setup:dev` 恢复开发工具，再运行 `bun run setup:plugin extensions/system-one`。
 
-   第二条命令用根项目的构建工具和 tar 将 Magpie 插件包解到 `plugins/extensions/magpie/.local/system-one`，再按锁安装 System One 工作区依赖。
+   `setup:plugin` 为 review 示例准备 Magpie 开发包。该包只公开 JR 动作 `native`，不提供 Node 子路径。
+   脚本用 tar 将开发包解到 `plugins/extensions/magpie/.local/system-one`，再按锁安装 System One 工作区依赖。
+
    重跑只替换带开发标记且内容未改的目录。若提示有未受管内容或遗留备份，先核对并移走相应目录。
 
 2. 在 `plugins/extensions/system-one` 用 `global-jr pack ../system-one.tgz` 交付插件包，或用 `global-jr build` 生成独立命令。

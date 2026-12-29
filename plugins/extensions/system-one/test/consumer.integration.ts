@@ -16,7 +16,6 @@ assert(build && !rest.length && store && cache,
 const jr = await realpath(resolve(build));
 const cli = join(jr, "just-run.min.mjs");
 assert((await lstat(cli)).isFile(), "JR 构建目录缺少 just-run.min.mjs");
-const plugins = resolve(import.meta.dirname, "../..");
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr-system-one-consumer-"));
 const root = await realpath(temp.path);
 const home = join(root, "home"), scratch = join(root, "tmp");
@@ -45,30 +44,14 @@ function node(cwd: string, ...args: string[]) {
   return stdout;
 }
 
-async function consumer(name: string, ignoredOptionalDependencies: string[] = []) {
-  const app = join(root, name);
-  const archive = name + ".tgz";
-  await mkdir(app);
-  await writeFile(join(app, "package.json"), JSON.stringify({ name: name + "-consumer", version: "1.0.0", private: true }));
-  await writeFile(join(app, "jr.yaml"), `name: ${name}-consumer\nversion: 1.0.0\n`);
-  if (ignoredOptionalDependencies.length) {
-    await writeFile(join(app, "pnpm-workspace.yaml"), JSON.stringify({ ignoredOptionalDependencies }));
-  }
-  node(join(plugins, name), cli, "pack", join(app, archive));
-  node(app, cli, "add", "./" + archive, "--in", ".");
-  return app;
-}
+const app = join(root, "system-one");
+await mkdir(app);
+await writeFile(join(app, "package.json"), JSON.stringify({ name: "system-one-consumer", version: "1.0.0", private: true }));
+await writeFile(join(app, "jr.yaml"), "name: system-one-consumer\nversion: 1.0.0\n");
+await writeFile(join(app, "pnpm-workspace.yaml"), JSON.stringify({ ignoredOptionalDependencies: ["@just-run/metrics"] }));
+node(dirname(import.meta.dirname), cli, "pack", join(app, "system-one.tgz"));
+node(app, cli, "add", "./system-one.tgz", "--in", ".");
 
-const magpie = await consumer("magpie");
-node(magpie, "--input-type=module", "--eval", `
-  import assert from "node:assert/strict";
-  import native from "@just-run/magpie/native";
-  assert.equal(typeof native, "function");
-`);
-console.log("Magpie：可从已安装的插件包导入 /native，未执行发送或查询。");
-
-const omitted = ["@just-run/metrics"];
-const app = await consumer("system-one", omitted);
 const fixtures = join(app, "node_modules/@just-run/system-one/examples/offline");
 for (const name of ["transport.mjs", "request.yaml"]) {
   await copyFile(join(fixtures, name), join(app, name));
@@ -106,7 +89,7 @@ assert(declared && typeof declared === "object");
 assert(Object.hasOwn(declared, "@just-run/metrics"));
 assert(Object.hasOwn(declared, "@just-run/settings"));
 assert(!Object.hasOwn(declared, "@just-run/magpie"));
-for (const name of [...omitted, "@just-run/magpie"]) {
+for (const name of ["@just-run/metrics", "@just-run/magpie"]) {
   // 同时检查项目顶层和 pnpm 实际包旁的传递依赖，不能只检查直接依赖。
   await assert.rejects(lstat(join(modules, name)), { code: "ENOENT" });
   await assert.rejects(lstat(join(dirname(dirname(systemOne)), name)), { code: "ENOENT" });

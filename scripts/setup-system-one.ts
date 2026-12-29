@@ -31,8 +31,10 @@ export async function prepareSystemOneReview() {
   await mkdir(local, { recursive: true });
   await using stage = await mkdtempDisposable(join(local, "pack-"));
   const archive = "magpie.tgz";
-  const packed = await artifact({ target: "pack", directory: magpie, out: join(stage.path, archive) });
-  // 仅有 Node 导出的包也能打包成功，但 review 示例需要 JR 动作。
+  // review 通过 JR 绑定发送动作，不需要构建 Magpie 的 Node 模块和类型声明。
+  const packed = await artifact({
+    target: "pack", directory: magpie, out: join(stage.path, archive), entries: { actions: ["native"] },
+  });
   if (packed.target !== "pack" || packed.name !== "@just-run/magpie" || !packed.entries.actions.includes("native")) {
     throw new Error(magpie + "：review 示例需要 @just-run/magpie 包公开 native 动作");
   }

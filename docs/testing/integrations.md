@@ -4,7 +4,7 @@
 
 ## 独立插件与统计库
 
-先[点名准备独立插件](../development/setup.md#维护独立插件)。以下测试用合成数据，结果只覆盖所测接口。
+常规检查前先[点名准备独立插件](../development/setup.md#维护独立插件)。以下测试用合成数据，结果只覆盖所测接口。
 
 | 对象 | 常规检查 | 观察点 |
 | --- | --- | --- |
@@ -13,23 +13,28 @@
 | [System One](../../plugins/extensions/system-one/README.md) | `bun run gate --plugin extensions/system-one` | 预检、替换通道与统计故障。手动接入见[离线组合示例](../../plugins/extensions/system-one/examples/system-one-composition.md) |
 | [Metrics](../../plugins/extensions/metrics/README.md) | `node --test tests/integrations/metrics.test.ts` | 缺库、锁冲突和事务清理 |
 
-### 单独交付 Node 入口
+验证 Mihomo 的同包交付，另需 Bun、pnpm 11.9.0 和 tar。
+准备好插件后，运行 [`node plugins/extensions/mihomo/test/mihomo.integration.ts`](../../plugins/extensions/mihomo/test/mihomo.integration.ts)，核对 JR 入口、Node 导入和类型。
 
-- **同包交付**：准备 Bun、pnpm 11.9.0 和 tar，运行 [`node plugins/extensions/mihomo/test/mihomo.integration.ts`](../../plugins/extensions/mihomo/test/mihomo.integration.ts)，核对 JR 入口、Node 导入和类型。
-- **只交付所选模块**：准备 Magpie 和[下节的构建与离线缓存](#离线安装-system-one-消费项目)，运行 [`node tests/integrations/extension-modules.integration.ts "<JR 构建目录>"`](../../tests/integrations/extension-modules.integration.ts)。
+### 离线制品联验
 
-  Magpie 原生请求、System Monitor 探针绑定和 Object Store 的两个客户端分别打包。每个包只公开所选模块，Node 能导入，包根没有 `jr.yaml`。测试不调用外部服务。
-
-### 离线安装 System One 消费项目
-
-在源码副本准备 System One 和[完整 JR 构建](../development/build.md#独立构建-just-run)，在 `PATH` 中提供 Bun、pnpm 11.9.0 和 tar。
-
+以下两项可分别运行，均不调用外部服务。准备同版的[完整 JR 构建](../development/build.md#独立构建-just-run)，在 `PATH` 中提供 Bun、pnpm 11.9.0 和 tar。
 用 `pnpm_config_store_dir` 和 `pnpm_config_cache_dir` 分别指向预热的存储和元数据缓存副本。
 
-运行 [`node plugins/extensions/system-one/test/consumer.integration.ts "<JR 构建目录>"`](../../plugins/extensions/system-one/test/consumer.integration.ts)，分开核对：
+#### 单独交付 Node 入口
 
-- **独立包**：在单独的消费项目中从 Magpie 包导入 `/native`。
-- **安装结果**：打包时省略可选的 Metrics，移开作者目录后离线安装。System One 项目中既没有 Metrics，也没有 Magpie。挂载的 `models` 返回本地型号详情，`schema` 包含 `account`。
+运行 [`node tests/integrations/extension-modules.integration.ts "<JR 构建目录>"`](../../tests/integrations/extension-modules.integration.ts)。
+脚本在独立的临时作者项目中为 Magpie 安装随版 Settings 套件，无需先准备仓内的 Magpie。
+
+- **完整包**：核对 Magpie 清单保留了 `jr-magpie` 命令和 `native`、`status` 动作，并从包中导入 `/native` 和 `/status`。
+- **单选包**：分别打包 Magpie 的上述两个模块、System Monitor 探针绑定和 Object Store 的两个客户端。每个包只公开所选模块，Node 能导入，包根没有 `jr.yaml`。
+
+#### 离线安装 System One 消费项目
+
+在源码副本[准备 System One](../development/setup.md#维护独立插件)，再运行 [`node plugins/extensions/system-one/test/consumer.integration.ts "<JR 构建目录>"`](../../plugins/extensions/system-one/test/consumer.integration.ts)：
+
+- **安装结果**：消费项目省略可选的 Metrics，生成安装包后移开原项目再离线安装。安装结果中既没有 Metrics，也没有 Magpie。挂载的 `models` 返回本地型号详情，`schema` 包含 `account`。
+- **离线检查**：阻止导入其他 `@just-run/*` 入口后，仍能从 `@just-run/system-one/inspect` 检查请求，结果与挂载的 `jr review judge <file>` 一致。
 - **通道选择**：比较显式 `via` 与设置请求选出的合成通道，核对各自的动作名和答案。
 
 只验可选依赖的保留、省略和锁冲突时，选[安装和交付专项](entrypoints.md#安装和交付专项)中的 `ignored-optional-delivery.integration.ts`，无需完整构建。

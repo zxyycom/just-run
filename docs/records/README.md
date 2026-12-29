@@ -60,7 +60,7 @@
 - **插件组合**：[怎样按需求找到工具](issue-drafts/261226-search-by-need.md) · [从插件和动作找到能力、示例和文档](issue-drafts/261227-describe-plugins-and-entries.md) · [谁给函数加上命令或动作](issue-drafts/261226-compose-without-project-model.md)。
 - **插件职责**：[哪些小插件需要调整职责](issue-drafts/261227-review-plugin-responsibilities.md) · [目录外依赖与仓库目录职责](investigations/261225-review-project-boundaries.md)。
 - **设置与插件**：[共享设置和对象存储](issue-drafts/261224-plugin-settings.md) · [默认值与回调](issue-drafts/261225-settings-requests.md) · [可选插件](issue-drafts/261224-optional-plugin-bindings.md)。
-- **构建和管理**：[哪些转换会丢清单字段](investigations/261226-manifest-field-loss.md) · [版本与发行](issue-drafts/261225-prepare-project-releases.md) · [管理动作与失败传播](issue-drafts/261224-compose-management-actions.md)。
+- **构建和管理**：[哪些转换会丢清单字段](investigations/261226-manifest-field-loss.md) · [根清单专项中 Bun 报告为何触发请求限额](investigations/261229-trace-bun-metafile-limit.md) · [版本与发行](issue-drafts/261225-prepare-project-releases.md) · [管理动作与失败传播](issue-drafts/261224-compose-management-actions.md)。
 - **宿主与环境**：[实际 JR 版本与选版、切换的区别](issue-drafts/261227-identify-jr-host.md) · [切换宿主和 JR_HOME 时，搜索与调用选中哪个插件](investigations/261228-switch-jr-environments.md)。
 - **运行与交付排障**：[文件用途、安装条件与执行边界评审](investigations/261227-review-delivery-and-execution-boundaries.md) · [版本误判、附件失败与托管接入的对照](investigations/261227-trace-runtime-and-attachment-failures.md)。
 - **托管与设置**：`5faa2ea` 的[两种制品接入对照](investigations/261228-compare-hosted-plugin-artifacts.md)和[默认取值的绑定、额度与取消](investigations/261229-trace-settings-execution.md) · [离线检查、显式取值与受信组合换版复验](investigations/261229-verify-hosted-settings.md)。

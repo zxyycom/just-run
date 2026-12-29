@@ -8,7 +8,7 @@ import { object } from "../../plugins/contracts/model.ts";
 import { publicAction } from "../../plugins/declarations/artifact.ts";
 import { commandTree } from "../../plugins/declarations/discovery.ts";
 import { readAll } from "../../plugins/declarations/manifest.ts";
-import { readDocument } from "../../plugins/dsl/document.ts";
+import { readJson } from "../../plugins/dsl/document.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
 async function prepareRequest(manifest: string, file: (name: string) => string) {
@@ -59,7 +59,7 @@ test("交付根命令逐项取组和默认签名的声明，不补入子命令�
   });
   await put("paint.mjs", "export default () => 1;");
   const { directory } = await build({ file, args: [] });
-  const report = await readDocument(join(directory, "build.json"));
+  const report = await readJson(join(directory, "build.json"));
   assert(object(report) && object(report.exports));
   assert.deepEqual(report.exports.cli, {
     brush: { module: "brush.mjs", description: paint.description, capabilities: paint.capabilities },

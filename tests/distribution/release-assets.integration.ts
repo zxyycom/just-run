@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { deliveryPath } from "../../plugins/delivery/archive.ts";
 import { verifyInstallation } from "../../plugins/delivery/managed.ts";
 import { fileSha256 } from "../../plugins/paths/fingerprint.ts";
-import { readDocument } from "../../plugins/dsl/document.ts";
+import { readDocument, readJson } from "../../plugins/dsl/document.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
 import { exactVersion, releaseMetadata } from "../../plugins/sources/release.ts";
 import { object } from "../../plugins/contracts/model.ts";
@@ -99,8 +99,8 @@ for (const path of ["README.md", "install.mjs", "packages/settings/index.mjs", "
   "plugins/events/actions.mjs", "plugins/time/time.mjs", "plugins/tool-actions.mjs"]) {
   assert(Object.hasOwn(artifacts, path), "发行源缺少 " + path);
 }
-assert.deepEqual(await readDocument(join(release, "packages/bundled.json")), ["settings"]);
-assert.partialDeepStrictEqual(await readDocument(join(release, "packages/settings/package.json")), {
+assert.deepEqual(await readJson(join(release, "packages/bundled.json")), ["settings"]);
+assert.partialDeepStrictEqual(await readJson(join(release, "packages/settings/package.json")), {
   name: "@just-run/settings", version,
 });
 const service = "plugins/just-run/service";
@@ -117,7 +117,7 @@ for (const path of ["examples/service/jr.yaml", "examples/service/reader/jr.yaml
 }
 
 async function checkInstallation(dir: string) {
-  const manifest = await readDocument(join(dir, "manifest.json"));
+  const manifest = await readJson(join(dir, "manifest.json"));
   assert(object(manifest) && object(manifest.identity) && object(manifest.files), dir + " 安装清单格式不符");
   const { identity, files: managed } = manifest;
   assert.deepEqual(identity, { kind: "jr", name: "just-run", version }, dir + " 安装身份不符");

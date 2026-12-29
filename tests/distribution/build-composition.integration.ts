@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { connect } from "../../plugins/service/client.ts";
-import { readDocument } from "../../plugins/dsl/document.ts";
+import { readJson } from "../../plugins/dsl/document.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { listen } from "../support/loopback.ts";
 
@@ -110,7 +110,7 @@ exports:
   invoke(project.path, "global-jr", cli, "build");
   const dist = join(project.path, "dist");
   assert.deepEqual(JSON.parse(run(dist, "go.mjs")), expected);
-  const report = await readDocument(join(dist, "build.json"));
+  const report = await readJson(join(dist, "build.json"));
   assert(object(report) && object(report.files));
   for (const [name, dir] of [["sum", command], ["total", action]]) {
     const file = name + ".mjs";
@@ -193,7 +193,7 @@ exports:
   invoke(project.path, "global-jr", cli, "build");
   invoke(project.path, "global-jr", cli, "publish");
   await copyFile(join(project.path, "feed/1.0.0/tool.mjs"), tool);
-  const report = await readDocument(join(project.path, "dist/build.json"));
+  const report = await readJson(join(project.path, "dist/build.json"));
   assert(object(report) && object(report.files) && object(report.files["tool.mjs"]));
   const { inputs } = report.files["tool.mjs"];
   assert(Array.isArray(inputs) && Array.isArray(report.embedded));

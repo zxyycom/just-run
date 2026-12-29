@@ -6,7 +6,7 @@ import { copyFile, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readDocument } from "../../plugins/dsl/document.ts";
+import { readJson } from "../../plugins/dsl/document.ts";
 import { release } from "../../plugins/sources/release.ts";
 import { isStringArray, object } from "../../plugins/contracts/model.ts";
 
@@ -34,7 +34,7 @@ const globalJr = invokedAs("global-jr");
   await mkdir(alone);
   async function verifyBuild(out: string) {
     const file = "just-run.min.mjs";
-    const report = await readDocument(join(out, "build.json"));
+    const report = await readJson(join(out, "build.json"));
     assert(object(report) && object(report.files) && object(report.files[file]) && object(report.resources));
     assert.deepEqual(Object.keys(report.files), [file]);
     // 根目录可以增加安装资源；额外生成的独立入口或未登记的脚本会使自举交付不完整。
@@ -233,7 +233,7 @@ export default async ({ options }, ctx) => {
   ].join("\n"));
   globalJr(author, cli, "build");
   const dist = join(author, "dist");
-  const report = await readDocument(join(dist, "build.json"));
+  const report = await readJson(join(dist, "build.json"));
   assert(object(report) && object(report.files) && object(report.files["sum.mjs"]));
   const inputs = report.files["sum.mjs"].inputs;
   assert(Array.isArray(inputs));

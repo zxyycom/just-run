@@ -9,7 +9,7 @@ import { authorCommand } from "../../plugins/build/author.ts";
 import { publish } from "../../plugins/build/index.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
 import { readDescription } from "../../plugins/declarations/artifact.ts";
-import { readDocument } from "../../plugins/dsl/document.ts";
+import { readDocument, readJson } from "../../plugins/dsl/document.ts";
 import { object } from "../../plugins/contracts/model.ts";
 import { loadActions, runComposition } from "../../plugins/local/requests.ts";
 import { listEntries } from "../../plugins/declarations/discovery.ts";
@@ -328,7 +328,7 @@ exports:
 await writeFile(join(trees, "say.mjs"), 'export default () => "selected";\n');
 const treeOut = join(tmp.path, "tree-out");
 await artifact({ directory: trees, out: treeOut, entries: { cli: ["b"] } });
-const treeReport = await readDocument(join(treeOut, "build.json"));
+const treeReport = await readJson(join(treeOut, "build.json"));
 assert(object(treeReport) && object(treeReport.exports) && object(treeReport.exports.cli));
 assert.partialDeepStrictEqual(treeReport.exports.cli.b, { module: "b.mjs", extra: { commands: ["data"] } });
 assert(object(treeReport.exports.cli.b) && !Object.hasOwn(treeReport.exports.cli.b, "commands"));
@@ -392,7 +392,7 @@ await writeFile(join(packProject, "jr.yaml"), JSON.stringify({
   exports: { cli: { $merge: ["lib#cli", { run: { module: "./run.ts", ...script } }] } },
 }));
 const merged = await artifact({ directory: packProject, out: join(tmp.path, "merged"), entries: { cli: ["run", "pick"] } });
-const mergedReport = await readDocument(join(merged.path, "build.json"));
+const mergedReport = await readJson(join(merged.path, "build.json"));
 assert(object(mergedReport) && object(mergedReport.exports) && object(mergedReport.exports.cli));
 assert.deepEqual(mergedReport.exports.cli.run, { module: "run.mjs", ...script });
 const picked = await artifact({ directory: packProject, target: "pack", out: join(tmp.path, "picked.tgz"), entries: { cli: ["pick"] } });

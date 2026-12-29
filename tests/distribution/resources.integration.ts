@@ -6,7 +6,7 @@ import { mkdir, mkdtempDisposable, readFile, rename, symlink, unlink, writeFile 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { authorCommand, buildAuthor } from "../../plugins/build/author.ts";
-import { readDocument } from "../../plugins/dsl/document.ts";
+import { readDocument, readJson } from "../../plugins/dsl/document.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import { release } from "../../plugins/sources/release.ts";
@@ -26,7 +26,7 @@ const declare = (resources: unknown) => write("jr.yaml", JSON.stringify({ ...pro
 const build = () => authorCommand(file, "build", [out]);
 const publish = () => authorCommand(file, "publish", [out, feed]);
 async function documentation() {
-  const record = await readDocument(join(out, "build.json"));
+  const record = await readJson(join(out, "build.json"));
   assert(object(record));
   return record.documentation;
 }
@@ -105,7 +105,7 @@ assert.equal(await read(blocked, "README.md"), "旧版说明");
 await write("locate.mjs", 'export default () => ({"guide/start.md": "./README.md"});');
 await declare({ call: "./locate.mjs" });
 await authorCommand(file, "build", [at("located")]);
-assert.partialDeepStrictEqual(await readDocument(at("located", "build.json")), {
+assert.partialDeepStrictEqual(await readJson(at("located", "build.json")), {
   documentation: { status: "mapped", entry: "guide/start.md" },
 });
 
@@ -138,7 +138,7 @@ await build();
 assert.equal(await read(root, "prepared"), project.version);
 assert.deepEqual(await documentation(), { status: "unknown" });
 const entries = { exports: { custom, actions: { stamp: { ...mapped, custom }, another: missing } } };
-assert.partialDeepStrictEqual(await readDocument(join(out, "build.json")), entries);
+assert.partialDeepStrictEqual(await readJson(join(out, "build.json")), entries);
 // 受信作者目录的内置构建也执行一次。用独立缓存，避免干扰后面的发行版损坏检查。
 await unlink(join(root, "prepared"));
 process.env.JR_HOME = at("author-home");

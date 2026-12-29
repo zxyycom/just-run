@@ -18,11 +18,12 @@ JS
 
 例如 `stamp 1.2.0 11.9.0`。前两项可与预期包名和版本对照。末项是 JR 要求的 pnpm 版本。
 
-`readPackedManifest` 解析包内的 `package/package.json`，返回 JSON 值。
-要核对原文，用同一模块的 `await readPackedManifestBytes(path)` 取得原始字节（`Buffer`）。
+两个只读入口都从 `@just-run/pnpm` 导入，按要核对的内容选择：
 
-两者都用系统 tar 读取这一项，不调用 pnpm，也不解包到磁盘。4 MiB 是 tar 子进程的输出缓冲上限，与 `.tgz` 总大小无关。
-直接读取目录中的 `package.json` 不经过这一步。
+- **字段值**：`await readPackedManifest(path)` 用 `JSON.parse` 解析包内的 `package/package.json`，由调用方核对返回值的字段。
+- **归档原文**：`const bytes = await readPackedManifestBytes(path)` 取得解压后的 `Buffer`。用 `bytes.length` 核对实际字节数，重新序列化 JSON 可能改变排版。
+
+两者都用系统 tar 读到内存，无需运行 pnpm。tar 的输出缓冲上限为 4 MiB，限制的是读出的清单，不是 `.tgz` 总大小。
 
 ## 什么时候会写入
 
@@ -43,12 +44,16 @@ JS
 在 PATH 中提供 pnpm 11.9.0。以下异步函数从 `@just-run/pnpm` 导入。`directory` 指向包根，`output` 和 `metadataArchive` 都用获准写入的新文件绝对路径。
 
 - **只生成压缩包**：`runPnpm(directory, ["pack", "--out", output])`。
-- **还要核对文件**：`packFiles(directory, output)` 生成压缩包，返回 pnpm 报告的包名 `name`、版本 `version` 和包内相对路径集合 `files`（`Set<string>`）。由调用方与[预期交付内容](../build/docs/package.md#检查包内文件与依赖)对照。
+- **还要核对文件**：`packFiles(directory, output)` 生成压缩包，返回 pnpm 报告的包名 `name`、版本 `version` 和包内相对路径集合 `files`（`Set<string>`）。
+  由调用方与[预期交付内容](../build/docs/package.md#检查包内文件与依赖)对照。要核对最终包的清单内容，再[读取归档](#安装前核对本地包)。
 
-需要在制包前调整交付内容时，先调用 `planPack({ directory, manifest, metadataArchive })`。
-若作者设置了 `publishConfig.directory`，以它指定的目录为包根。`manifest` 传该目录的 `package.json` 对象。按返回值准备新目录：
+制包前要调整交付内容，先调用 `planPack({ directory, manifest, metadataArchive })`。
+若作者设置了 `publishConfig.directory`，以它指定的目录为包根。
+
+`manifest` 传包根的 `package.json` 对象。`planPack` 在预演前复制它，遇到非有限数、稀疏数组或循环引用会报错。按返回值准备新目录：
 
 - `sources` 是包内相对路径到源文件绝对路径的 `Map`，按它复制除包根 `package.json` 外的文件。
-- `package.json` 用发布清单副本 `packed` 写入，保留 pnpm 解析的工作区依赖和发布配置。
+- `packed` 用来写入 `package.json`。调整这个副本不会改动传入的对象。
 
-只有在 pnpm 工作区内或声明了 `publishConfig` 时，`planPack` 才会写临时包 `metadataArchive` 并[用系统 tar 读取发布清单](#安装前核对本地包)。调用方负责在成功或失败后清理临时包。
+项目在 pnpm 工作区内或声明了 `publishConfig` 时，`planPack` 另写临时包 `metadataArchive`，用系统 tar 读取 pnpm 生成的发布清单作为 `packed`。
+调用方负责在成功或失败后清理临时包。其余项目的 `packed` 直接取传入清单的副本。

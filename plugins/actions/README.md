@@ -92,6 +92,8 @@ console.log(await callAction(file, "transform", { text: "JR", via: { $bracket: {
 - 由调用方选好来源、确认可见性并判重后，`parseAction(declarations, name, group)` 解析 `"plugins"` 或 `"exports.actions"` 中的一项，
   返回 `{name, at, module, spec, options}`。
 - 只需绑定选项时用 `bindingOptions(spec, base, at, limits?, fallback?)`，`base` 为清单所在目录。它和 `parseAction` 都不编译 Schema。
+- 发布或安装时，先核对动作名、模块路径和制品摘要，再用 `checkReleaseActions(release, directory)` 检查该版所有公开动作的声明和契约。
+  检查时从制品目录 `directory` 读取外置 Schema，不加载动作模块。
 
 ## 直接绑定已导入的模块
 

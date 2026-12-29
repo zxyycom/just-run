@@ -123,7 +123,9 @@ global-jr run request.yaml
 2. 备齐锁定制品。使用 `versions` 索引时，制品和子依赖的相对地址以各自的版本清单为准。缺件先检查锁定源中的对应路径，JR 不会改查后备源。
 3. 在使用方执行 [`global-jr install --in . --frozen-lockfile`](dependencies.md#恢复已有依赖)。核对 `global-jr deps --in .` 中的实际版本和来源。
 
-首装和按锁恢复都会逐层还原[作者随版交付的数据](../../build/docs/artifacts.md#哪些清单数据会交付)。要核对顶层字段、自定义导出组或入口和绑定的附加数据，打开[安装结果](dependencies.md#核对安装结果)中 `manifests` 指向的 `jr.yaml`，不要只看入口摘要。
+首装和按锁恢复都会逐层还原[作者随版交付的数据](../../build/docs/artifacts.md#哪些清单数据会交付)。JR 在写入该版缓存清单前检查[公开动作声明和契约](../../actions/docs/contracts.md#动作字段)。检查失败时，使用方保留原锁。
+
+要核对顶层字段、自定义导出组或入口和绑定的附加数据，打开[安装结果](dependencies.md#核对安装结果)中 `manifests` 指向的 `jr.yaml`，不要只看入口摘要。
 使用方自己的[绑定配置](dependencies.md#清单里的哪些内容会改)留在使用方清单。
 
 父项目升级时，JR 仍按原锁核对来自同一位置、版本和平台的子项目。改绑别名、改变依赖层级或清空本机缓存都不能替换同版内容。即使只改附加数据也要给对应项目升版。已有旧锁见[兼容说明](../../../docs/releases/upgrade.md#沿用旧版发行锁)。
@@ -178,6 +180,8 @@ plugins:
 
 前两种使用内置构建和发布插件，遵循 [`buildRuntime.<命令>.file`](../../build/docs/standalone.md#输出文件与入口选择)，会运行[资源准备动作](../../build/docs/resources.md#随项目交付资源)。例如从 JR 源码目录安装会得到共享的 `just-run.min.mjs` 和本版资料。
 
-`use .` 启用的是本机发布的版本，不跟随源码修改。制品内容变化时先提高版本号，再从同一作者目录重新 `use .`，用 `global-jr deps <别名>` 核对。恢复已锁定的版本不必重新构建作者目录。
+固定本机新版本前，JR 检查为项目和各层依赖生成的缓存清单能否解析和展开。若此时因超限报“无法生成安装清单”，精简待发布的声明后可用同一版本号重试。
+
+已固定的发行内容不能同版替换。`use .` 不跟随源码修改。要更新，先升版，再从同一作者目录执行 `use .`，用 `global-jr deps <别名>` 核对。按锁恢复无需重新构建。
 
 这两种方式跳过自定义 `commands.build` 和 `commands.publish`。需要它们时先[自行构建与发布](../../build/docs/artifacts.md#构建与发布)，再[启用发行清单](#指定发行清单)。

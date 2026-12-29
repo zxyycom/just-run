@@ -8,13 +8,17 @@
 
 ## 选择文档读取方式
 
-对于 JR 请求、本地配置和项目清单，用 `@just-run/dsl/document` 的 `readDocument(path)` 读文件，或用 `parseRequest(text, format)` 解析文本。
-两者都检查[文件格式和规模](docs/requests.md#文件格式)。检查任务结构或展开清单引用是下一步。
+从 `@just-run/dsl/document` 按用途选入口：
 
-以下入口检查格式和重复键，不套用 JR 请求的规模限制。由调用方核对工具数据中所需的字段：
+| 读取什么 | 读文件 | 解析文本 |
+| --- | --- | --- |
+| JR 请求、本地配置、项目清单 | `await readDocument(path)` | `parseRequest(text, "yaml")` 或 `parseRequest(text, "json")` |
+| JSON 工具数据，如构建报告或 Node 包元数据 | `await readJson(path)` | `parseJson(text)` |
 
-- **Bun 报告、Node 包清单**：用 `@just-run/dsl/document` 的 `readJson(path)` 或 `parseJson(text)`。构建器另行核对报告中的输入和导出。
-- **pnpm 生产锁**：用 `@just-run/dsl/yaml` 的 `parseYamlDocument(text)`。交付工具另行核对锁版本和依赖。
+读 pnpm 生产锁等 YAML 工具数据，用 `@just-run/dsl/yaml` 的具名导出 `parseYamlDocument(text)`，返回值为 `unknown`。
+这些入口都检查语法和重复键。JR 文档另查[文本大小和值结构](docs/requests.md#文件格式)，工具数据的字段和规模由调用方校验。
+
+例如，查包名时可用 `readJson` 读 `package.json`。清单用 `version: ./package.json#/version` 取值时，交给[清单展开](#读取清单里的声明)按 JR 数据文件读取。
 
 ## 核对变体覆盖了哪个值
 
@@ -84,18 +88,22 @@ JS
 
 ## 读取清单里的声明
 
-用 `@just-run/dsl/document` 的 `readDocument(file)` 取得 `jr.yaml` 的原值 `doc`。需要展开引用时，从 `@just-run/dsl` 按读取范围选函数：
+读本地清单，先用 [`readDocument`](#选择文档读取方式) 取得原值 `doc`。从 `@just-run/dsl` 按读取范围选函数，传入清单路径 `file` 定位相对引用：
 
 | 需要什么 | 调用示例 |
 | --- | --- |
 | 先列名字，再按名取入口 | `entryFields(doc, file, [], ["actions"])` |
 | 项目名和所有公开动作 | `expandFields(doc, file, ["name"], ["actions"])` |
-| 展开整份清单，检查未使用的定义 | `expandManifest(doc, file)` |
-| 展开时记录实际读取的数据文件 | `expandManifest(doc, file, onRead)` |
+| 展开整份清单并检查未用定义 | `expandManifest(doc, file)`，可传第三个参数 `onRead` |
 | 展开结果 `value` 和其中保留的文件引用 `files` | `manifestReferences(doc, file)` |
 
-本次展开首次读到某个数据文件时，可选回调 `onRead(path)` 会收到它的绝对路径。`files` 则按结果中的 JSON Pointer 汇集文件相对路径。
-清单只有 `defs: {v: ./package.json#/version}` 时，定义虽未使用，`onRead` 仍会收到路径，`files` 为空。
+只校验内联 YAML 文本能否独立解析和展开，用 `checkInlineManifest(content, at)`。它不补读本地文件，`at` 只用于报错。
+
+`onRead(path)` 在本次展开首次读到各数据文件时收到绝对路径。`files` 则按结果中的 JSON Pointer 汇集相对路径。
+假设同目录的 `package.json` 有 `version` 字段：
+
+- 清单只写 `defs: {v: ./package.json#/version}` 时，`onRead` 会收到路径，`files` 为空。
+- 再写 `version: $/defs/v`，`files.get("/version")` 就包含 `package.json`。
 
 例如，只查[笔记动作](../../examples/command-tree/jr.yaml)的说明和版本，不读动作契约。给 `entryFields` 传第五个参数，限定每个入口要取的字段：
 

@@ -64,7 +64,10 @@ global-jr exec --in . --from notebook -- notes count "Quick start"
 | `add` 的目标 | 在使用方接入什么 |
 | --- | --- |
 | 只有 `jr.yaml`、没有 `package.json` 的源码目录 | 直接[引用本地清单](../../../docs/composition/exports.md#从另一份清单调用动作)。已有相同路径的绑定时沿用，否则按项目名建立别名。保留原目录，修改实现后重新调用 |
-| 有 `package.json` 的目录、包名或本地 `.tgz`、`.tar.gz` | 由 pnpm 添加包依赖。例如 `global-jr add ./tool.tgz --in .` 或 `global-jr add stamp@1.2.0 --in .`。压缩包还需系统 tar |
+| 有 `package.json` 的目录、包名或本地 `.tgz`、`.tar.gz` | 由 pnpm 添加包依赖。例如 `global-jr add ./tool.tgz --in .` 或 `global-jr add stamp@1.2.0 --in .` |
+
+添加本地压缩包前，JR 用系统 tar 分别读取文件列表、包根的 `package.json` 和可选的 `jr.yaml`。每次读取的输出缓冲上限为 4 MiB，按解压后的输出计。
+`jr.yaml` 还须满足 [JR 文档限制](../../dsl/docs/requests.md#文件格式)。
 
 安装后的包根有 `jr.yaml` 时，`add` 在使用方建立 [`package` 绑定](../../../docs/composition/exports.md#包依赖与默认动作)，沿用已声明的别名，否则取包名末段（如 `@team/stamp` 取 `stamp`）。没有 JR 清单的普通库只添加为 Node 依赖。试装见[源码与包对照](../../../examples/plugin-package.md#从源码联调到插件包)。
 
@@ -99,6 +102,8 @@ plugins:
 尚未写锁时，在使用方目录运行 `global-jr use ./studio/jr.yaml --in .`，`module` 会改写为 `studio/jr.yaml`。核对 `dev`、`extra` 和无关注释仍在。再次启用同一清单，沿用原声明和锁。
 
 `extra` 是路径绑定上的使用方数据。[具名发行绑定](releases.md#在本地项目中按名称声明依赖)和 `package` 绑定只接受各自约定的字段。具名选版只调整需要变化的 `source`、`version`；包版本由 pnpm 管理。
+
+若使用方的 [`runtime`](../../../docs/composition/manifest.md#核对-jr-宿主版本) 引用 JR 发行绑定的 `version`，即使只更新该绑定，JR 也会在写回前复查宿主要求。与当前 JR 不符时，保留原 `jr.yaml` 和 `jr.lock`。
 
 若改动会影响其他别名或无法保留配置，按报错中的 `plugins.<别名>` 检查引用和合并来源。要单独修改一个绑定，先把它直接写在 `plugins` 下，并解除其他声明对待改字段的引用，再重试。
 

@@ -30,10 +30,10 @@ node ./just-run.min.mjs check
 node ./app.install.mjs --dir ./app
 ```
 
-另有兼容的独立安装器时，也可用 `node ./install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。
+另有独立安装器时，可用 `node ./install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。
+此时由独立的 `install.mjs` 解包。本版安装器支持[格式 1 和 2](#目标平台与可移植性)。
 
-用 `--from` 时，由独立安装器读取交付包。较早的安装器可能把通用包中的大型 `package.json` 或 `pnpm-lock.yaml` 误判为受限文件。
-这类包优先用随包入口安装。当前安装器仍支持既有的[格式 1 和 2](#目标平台与可移植性)。
+若旧的独立安装器报“通用归档包含受限文件”，且指向大型 `package.json` 或 `pnpm-lock.yaml`，改用受信包自带的入口安装。仍报错时，按文件检查[平台限制](#作者如何声明可移植性)。
 
 应用的 JR 位于 `jr/`，业务清单、资源和 Node 依赖位于 `project/`。`defaults/` 是随包默认值，`settings/` 和数据目录归现场管理。从任意工作目录都可以按路径调用应用根的 [`start.mjs`](#启动接入和调整)。
 
@@ -110,18 +110,25 @@ global-jr bundle ./app.install.mjs --jr ./dist --in ./my-project
 global-jr bundle ./just-run.install.mjs --jr ./dist
 ```
 
-打包时，JR 检查 `--jr` 目录中 `install.mjs` 的清单读取能力。即使产品版本号相同，提示“安装器不兼容”时也要用与打包命令配套的源码重新构建完整 JR。
+打包时，JR 核对 `--jr` 目录中 `install.mjs` 的兼容标记。若报“安装器不兼容”，即使产品版本号相同，也要用与打包命令配套的源码重新构建完整 JR。
 
 ### 收集项目内容
 
 用 `resources` 路径数组列出随包资源。清单用 `settings: ./options.json#/settings` 这类引用时，在同一清单中声明 `resources: [options.json]`。
-交付的是整份文件，逐项排除凭据、现场配置、缓存和任务状态。打包时会在副本中重新展开清单，缺少引用文件会停止。
+交付的是整份文件，逐项排除凭据、现场配置、缓存和任务状态。
+
+打包时按交付副本检查[清单解析和展开](../../dsl/docs/requests.md#文件格式)。缺少引用文件、改写后引用失效或超限时，打包停止。即使引用仍能展开，动作也须指向已核对的模块。
+`defs` 中未挂载的片段仍须能展开并读到引用的数据文件，但不必仅为这些片段提供调用目标。
 
 - **本地项目**：应用和本地插件的清单副本保留运行入口及公开命令树，移除顶层作者字段 `commands`。默认排除 `dev: true` 的绑定，显式选入时移除 `dev` 标记。
+  根动作从子清单取值时，若移除 `commands` 并内联后相对路径指向别处，改在根动作中写明路径，如 `module: ./parts/echo.yaml`。
+- **命令片段**：用 [`别名#/defs/...`](../../../docs/composition/commands.md#选择挂载范围) 挂载时，JR 沿保留的本地项目绑定逐层按命令语法展开片段。交付前后的调用声明须一致。
+  JR 按提供方清单的位置收集片段直接调用的模块和 YAML 请求。若内联后路径指向别处，在提供方的片段中用 `call` 写明相对路径。
 - **JR 发行依赖**：先在项目中[按锁恢复](../../install/docs/releases.md#按锁恢复)。打包按根项目 `jr.lock` 核对已安装制品，只在副本中把依赖改为指向 `.jr-releases/` 下的快照。
 - **Node 依赖**：按[准备生产依赖](#准备生产依赖)备齐独立锁、本地包和离线存储。Python、FFmpeg 等外部工具由接收方按功能另备。
 
-核对发行快照时，看每层 `release.json` 中的发行名、版本、平台和摘要。`jr.yaml` 保留发行声明和绑定的附加数据，子依赖指向本地副本；其中的 `source` 和 `platform` 是作者声明，不代表锁定来源和平台。
+核对发行快照时，看每层 `release.json` 中的发行名、版本、平台和摘要。快照的 `jr.yaml` 补入资源列表、将子依赖指向本地副本后，须能独立解析和展开。
+它保留发行声明和绑定的附加数据，其中的 `source` 和 `platform` 是作者声明，不代表锁定来源和平台。
 
 ### 作者如何声明可移植性
 
@@ -133,6 +140,9 @@ global-jr bundle ./just-run.install.mjs --jr ./dist
 清单按用途识别：仅供复制的 `fixtures/jr.yaml` 按资源验摘要；插件引用的清单即使改名或同时列入 `resources`，也须通过清单检查。
 
 原生模块、符号链接、按平台选版的发行快照、无法确认的二进制内容或随包生产锁中的平台限制都会保留平台约束。即使受限的可选包并未安装，锁也会影响可移植性；运行时只核对实际交付的包。
+
+Node 包清单 `package.json` 或生产锁 `pnpm-lock.yaml` 超过 1 MiB 本身不限制平台。若 JR 清单还从中取值，整份被引用文件也须满足 [JR 数据文件的限制](../../dsl/docs/requests.md#文件格式)。
+应用根没有 `package.json` 时，仅作样本随包复制的 `pnpm-lock.yaml` 按普通资源检查。
 
 用同一份制品在每个目标环境试装并运行，实测动态加载、系统库和外部命令等运行条件。
 
@@ -154,8 +164,11 @@ global-jr bundle ./app.install.mjs --jr ./dist --in ./my-project --config servic
 
 ### 准备生产依赖
 
-使用 pnpm 11.9.0。打包按消费项目自己的 `pnpm-lock.yaml`、pnpm 本地存储和锁定的本地包离线恢复生产依赖。
+应用根目录有 `package.json` 时，准备 pnpm 11.9.0 和该项目独立的 `pnpm-lock.yaml`（`lockfileVersion: '9.0'`，`importers` 只有 `.`）。
+打包从 pnpm 本地存储和锁定的本地包离线恢复生产依赖。
+
 本地插件包放在项目根内，例如执行 `global-jr add ./tool.tgz --in .`，保留原包、锁和[随版包来源](../../install/docs/dependencies.md#pnpm-与工作区)。
+打包机核对锁定的本地或随版 `.tgz` 时需要系统 tar。每个包的 `package/package.json` 解压后限 4 MiB。
 
 不用某项可选功能时，在**消费项目根目录**的 `pnpm-workspace.yaml` 按精确包名点名省略依赖：
 

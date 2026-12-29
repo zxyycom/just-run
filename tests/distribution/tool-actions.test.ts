@@ -57,3 +57,11 @@ test("随版设置固定包名和外置 Schema，已有构建记录时不重读�
     assert.deepEqual(await findSettings(id, file(dir)), { id, schema });
   }
 });
+
+test("两个单独可读的契约内联后超过 1 MiB，不交付无法读取的随版清单", async t => {
+  const { put } = await projectWorkspace(t);
+  const source = await readAll(await put("src/jr.yaml", { name: "sample" }));
+  const description = "甲".repeat(175_000);
+  const action = () => ({ module: "read.mjs", schema: { type: "string", description } });
+  assert.throws(() => actionManifest(source, "1.0.0", { read: action(), copy: action() }), /src[/\\]jr\.yaml.*1 MiB/);
+});

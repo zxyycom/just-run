@@ -11,7 +11,7 @@ import { fileSha256 } from "@just-run/paths/fingerprint";
 import { commandRuntime } from "@just-run/declarations/command-runtime";
 import { entryInfo } from "@just-run/sources/metadata";
 import { moduleParts } from "@just-run/contracts";
-import { readDocument } from "@just-run/dsl/document";
+import { documentValue, readJson } from "@just-run/dsl/document";
 import { readManifest } from "@just-run/declarations/manifest";
 import {
   checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
@@ -532,13 +532,19 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
   await checkOutputDirectory(base, dir);
   const record = join(dir, "build.json");
   if (!await regularFile(record)) throw new Error(record + "：缺少构建记录，请重新构建");
-  const report = await readDocument(record);
+  const report = await readJson(record);
   if (!object(report) || report.manifest !== digest(doc) || !object(report.exports)
     || report.deliveryPortable !== doc.deliveryPortable
     || (doc.settings === undefined) !== (report.settings === undefined)
     || !object(report.files) || !Object.keys(report.files).length
     || ((doc.resources !== undefined || report.resources !== undefined) && !object(report.resources))) {
     throw new Error(dir + "：构建记录不匹配，请重新构建");
+  }
+  // 只有要写入清单的声明需要在处理前排除非有限数和过深结构，制品溯源图不计入清单。
+  try {
+    documentValue({ exports: report.exports, settings: report.settings ?? null });
+  } catch (cause) {
+    throw new Error(record + "：" + (cause instanceof Error ? cause.message : "交付声明无效"), { cause });
   }
   const modules = Object.entries(report.files);
   for (const [key] of modules) filename(key);
@@ -634,9 +640,12 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
     const { commands, buildRuntime, buildWorkers, deployment, defaultCli, resources, versions: index, ...declaration } = doc;
     const release = { ...declaration, defaultAction: publishedDefaultAction, defaultService: publishedDefaultService,
       settings, documentation, exports: report.exports };
-    await writeFile(join(next, "jr.yaml"), stringify({
+    const versionManifest = join(next, "jr.yaml");
+    await writeFile(versionManifest, stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },
     }));
+    // 相对路径长度可能不同。两份清单都要可读，依赖只从索引解析一次。
+    await document(versionManifest);
     versions[version] = "./" + version + "/jr.yaml";
     const pending = join(stage, "jr.yaml");
     await writeFile(pending, stringify({

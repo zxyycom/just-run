@@ -9,6 +9,7 @@ import { entryInfo } from "@just-run/sources/metadata";
 import { moduleParts, object, type Json } from "@just-run/contracts";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { readSettingsDeclaration } from "@just-run/declarations/settings";
+import { parseRequest } from "@just-run/dsl/document";
 import { installed } from "./guides.ts";
 
 const repository = resolve(import.meta.dirname, "..");
@@ -37,9 +38,16 @@ export function actionManifest(project: FullManifest, version: string, actions: 
   const { cli, services, triggers, ...groups } = object(exports) ? exports : {};
   if (project.defaultAction && !Object.hasOwn(actions, project.defaultAction)) delete doc.defaultAction;
   if (project.settings) doc.settings = settings ?? readSettingsDeclaration(project.settings);
-  return { content: stringify({
-    ...doc, name: project.name, version, exports: { ...groups, actions }, resources: resources?.length ? resources : undefined,
-  }) };
+  try {
+    const content = stringify({
+      ...doc, name: project.name, version, exports: { ...groups, actions }, resources: resources?.length ? resources : undefined,
+    });
+    parseRequest(content, "yaml");
+    return { content };
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "清单无效";
+    throw new Error(project.file + "：随版动作清单生成失败，" + reason, { cause });
+  }
 }
 
 // 按普通动作构建的规则展开契约，再把各提供方的函数编入同一模块。它们共享体积较大的

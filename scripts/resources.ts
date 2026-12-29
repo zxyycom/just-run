@@ -7,7 +7,7 @@ import delivery from "../plugins/delivery/package.json" with { type: "json" };
 import { compile } from "@just-run/build/compile";
 import { withVersion } from "@just-run/build/version";
 import { build, type ResourceMap } from "@just-run/build";
-import { readDocument } from "@just-run/dsl/document";
+import { readDocument, readJson } from "@just-run/dsl/document";
 import { readAll } from "@just-run/declarations/manifest";
 import { object } from "@just-run/contracts/values";
 import { guideFiles, guides, installed } from "./guides.ts";
@@ -28,7 +28,7 @@ async function bundledActions(dir: string, version: string, names?: string[]) {
   const entries = { actions: names ?? Object.keys(project.actions) };
   await using out = await mkdtempDisposable(join(tmpdir(), "jr-client-"));
   const { files, resources: assets } = await build({ definition: withVersion(project, version), args: [out.path] }, { entries });
-  const report = await readDocument(join(out.path, "build.json"));
+  const report = await readJson(join(out.path, "build.json"));
   if (!object(report) || !object(report.exports) || !object(report.exports.actions)) {
     throw new Error(project.file + "：随版构建记录缺少 exports.actions");
   }

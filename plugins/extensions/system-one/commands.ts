@@ -1,6 +1,6 @@
 import { Ajv } from "ajv";
 import { bindSettingsCallback } from "@just-run/settings";
-import { readInput, single, type Command, type FileInput } from "./file-command.ts";
+import { readDocument, readSingleInput, type CommandContext, type FileInput } from "./file-command.ts";
 import { systemOneSettings, type SystemOneSettings } from "./settings.ts";
 import declaration from "./settings.json" with { type: "json" };
 import { observer } from "./metrics.ts";
@@ -38,7 +38,8 @@ const validateQuery = ajv.compile<Catalog>({
   properties: { ...modelQuery.properties, refresh: { type: "boolean" } },
 });
 
-export async function listModels(args: unknown, { signal }: Pick<Command, "signal">) {
+export async function listModels(args: unknown, { signal }: Pick<CommandContext, "signal">) {
+  signal.throwIfAborted();
   if (!validateQuery(args)) {
     const issue = validateQuery.errors?.[0];
     if (issue?.keyword === "enum") {
@@ -49,21 +50,22 @@ export async function listModels(args: unknown, { signal }: Pick<Command, "signa
   const { refresh, ...query } = args;
   const settings = systemOneSettings();
   const catalog = await queryModels(query, settings);
+  signal.throwIfAborted();
   if (!refresh) return catalog;
   const callback = await defaultCallback(settings, "refresh", signal);
   return { ...catalog, refresh: await callback.call({}, signal) };
 }
 
-export async function matchFile(input: FileInput, ctx: Command) {
-  return match(await readInput(input, ctx));
+export async function matchFile(input: FileInput, ctx: CommandContext) {
+  return match(await readDocument(input, ctx));
 }
 
-export async function checkMediaFile(input: FileInput, ctx: Command) {
-  return inspectMedia(await single(input, ctx), ctx.signal);
+export async function checkMediaFile(input: FileInput, ctx: CommandContext) {
+  return inspectMedia(await readSingleInput(input, ctx), ctx.signal);
 }
 
-export async function runFile(input: FileInput, ctx: Command) {
-  const request = await single(input, ctx);
+export async function runFile(input: FileInput, ctx: CommandContext) {
+  const request = await readSingleInput(input, ctx);
   const settings = systemOneSettings();
   return decide(request, {
     async resolveChannel() {

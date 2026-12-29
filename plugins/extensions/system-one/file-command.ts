@@ -6,7 +6,7 @@ import { questionSchema } from "./src/discovery.ts";
 import { checkSchema } from "./src/request.ts";
 
 export type FileInput = { file: string };
-export type Command = {
+export type CommandContext = {
   cli: { cwd: string; stdin(): AsyncIterable<Uint8Array | string> };
   signal: AbortSignal;
 };
@@ -24,7 +24,7 @@ export function singleSchema(input: { kind?: string }) {
 }
 
 // 单次文档是数据。命令行决定是否发送，文件和管道都不能注入 JR 动作。
-export async function readInput({ file }: FileInput, { cli, signal }: Command): Promise<unknown> {
+export async function readDocument({ file }: FileInput, { cli, signal }: CommandContext): Promise<unknown> {
   signal.throwIfAborted();
   const chunks: Buffer[] = [];
   let size = 0;
@@ -32,16 +32,16 @@ export async function readInput({ file }: FileInput, { cli, signal }: Command): 
     const source = file === "-" ? cli.stdin() : createReadStream(resolve(cli.cwd, file), { signal });
     for await (const chunk of source) {
       signal.throwIfAborted();
-      const bytes = Buffer.from(chunk);
-      size += bytes.length;
+      size += Buffer.byteLength(chunk);
       if (size > 1024 * 1024) throw new Error();
-      chunks.push(bytes);
+      chunks.push(Buffer.from(chunk));
     }
   } catch {
     signal.throwIfAborted();
     throw new Error("System One：无法读取输入，请检查文件或标准输入，最多 1 MiB");
   }
 
+  signal.throwIfAborted();
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
     const doc = parseDocument(text, { prettyErrors: false, resolveKnownTags: false, uniqueKeys: false });
@@ -63,8 +63,8 @@ export async function readInput({ file }: FileInput, { cli, signal }: Command): 
   }
 }
 
-export async function single(input: FileInput, ctx: Command) {
-  const data = await readInput(input, ctx);
+export async function readSingleInput(input: FileInput, ctx: CommandContext) {
+  const data = await readDocument(input, ctx);
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("System One：需要单次输入对象");
   if ("run" in data || "tasks" in data || "variants" in data) {
     throw new Error("这是 Just Run 请求，请在项目目录用 global-jr preview 或 global-jr run");
@@ -75,6 +75,6 @@ export async function single(input: FileInput, ctx: Command) {
   return data;
 }
 
-export async function checkFile(input: FileInput, ctx: Command) {
-  return inspect(await single(input, ctx));
+export async function checkFile(input: FileInput, ctx: CommandContext) {
+  return inspect(await readSingleInput(input, ctx));
 }

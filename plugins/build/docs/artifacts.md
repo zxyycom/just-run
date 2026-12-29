@@ -41,10 +41,14 @@ node dist/notes.mjs count "Quick start"
 1. `global-jr build [输出目录]` 默认写入 `dist/`。用独立目录，避免覆盖同名输出。核对入口文件和 `build.json` 中的导出、文件摘要、资源和已嵌入的依赖。
 
    默认构建会检查公开动作的输入、结果和回调 Schema，把引用的 JSON 或 YAML 契约写入交付声明。
+   `build.json` 可以超过 1 MiB。用于追踪各入口模块依赖的 `inputs` 列表只留在构建记录中。
 
 2. `global-jr publish [制品目录] [发行目录]` 默认从 `dist/` 发布到本地 `feed/`。发布会校验清单、构建记录和制品摘要。已有版本保留，版本号不可复用。
 
-   按默认路径发布时，JR 先把清单与制品写入 `feed/<版本>/`，再更新 `feed/jr.yaml` 的公开入口、制品地址、SHA-256 和 `versions` 索引。
+   版本清单 `feed/<版本>/jr.yaml` 和发行索引 `feed/jr.yaml` 都须能[解析和展开](../../dsl/docs/requests.md#文件格式)。
+   超限时，按报错的文件核对重复内联的契约和相对地址。例如，版本目录中的依赖地址可能比索引里多一级 `../`。
+
+   两份清单都通过检查后，JR 才把清单和制品放入 `feed/<版本>/`，再更新索引中的公开入口、制品地址、SHA-256 和 `versions`。
 
 3. 核对返回的 `name`、`version`、`manifest`。交付整个发行目录，保留相对布局和依赖地址。默认发布只写本地发行目录，不上传制品，也不切换使用方的锁。让使用方[按清单启用](../../install/docs/releases.md#指定发行清单)，或按[目录源或 HTTPS 索引](../../install/docs/releases.md#默认目录与自定义源)组织发行版，供按名称安装。
 

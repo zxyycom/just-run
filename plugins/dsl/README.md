@@ -6,9 +6,19 @@
 
 在 `dsl` 按锁恢复生产依赖（`yaml` 和指向相邻 `contracts` 的链接），就能解析文本、展开无调度任务或[读取清单](#读取清单里的声明)。
 
+## 选择文档读取方式
+
+对于 JR 请求、本地配置和项目清单，用 `@just-run/dsl/document` 的 `readDocument(path)` 读文件，或用 `parseRequest(text, format)` 解析文本。
+两者都检查[文件格式和规模](docs/requests.md#文件格式)。检查任务结构或展开清单引用是下一步。
+
+以下入口检查格式和重复键，不套用 JR 请求的规模限制。由调用方核对工具数据中所需的字段：
+
+- **Bun 报告、Node 包清单**：用 `@just-run/dsl/document` 的 `readJson(path)` 或 `parseJson(text)`。构建器另行核对报告中的输入和导出。
+- **pnpm 生产锁**：用 `@just-run/dsl/yaml` 的 `parseYamlDocument(text)`。交付工具另行核对锁版本和依赖。
+
 ## 核对变体覆盖了哪个值
 
-`/document` 的 `parseRequest` 按[文件格式](docs/requests.md#文件格式)把 YAML 或 JSON 文本转成值，尚未检查任务结构。把值交给 `/tasks` 的 `expandUnscheduled` 展开无调度请求。这两个入口都不需要 Execution。
+把 `parseRequest` 解析的值交给 `/tasks` 的 `expandUnscheduled`，检查任务结构并展开无调度请求。这两个入口都不需要 Execution。
 
 ```sh
 node --input-type=module <<'JS'
@@ -80,8 +90,12 @@ JS
 | --- | --- |
 | 先列名字，再按名取入口 | `entryFields(doc, file, [], ["actions"])` |
 | 项目名和所有公开动作 | `expandFields(doc, file, ["name"], ["actions"])` |
-| 整份清单，包括检查未使用的定义 | `expandManifest(doc, file)` |
-| 展开结果 `value` 和引用文件 `files`（按展开后的 JSON Pointer 分组） | `manifestReferences(doc, file)` |
+| 展开整份清单，检查未使用的定义 | `expandManifest(doc, file)` |
+| 展开时记录实际读取的数据文件 | `expandManifest(doc, file, onRead)` |
+| 展开结果 `value` 和其中保留的文件引用 `files` | `manifestReferences(doc, file)` |
+
+本次展开首次读到某个数据文件时，可选回调 `onRead(path)` 会收到它的绝对路径。`files` 则按结果中的 JSON Pointer 汇集文件相对路径。
+清单只有 `defs: {v: ./package.json#/version}` 时，定义虽未使用，`onRead` 仍会收到路径，`files` 为空。
 
 例如，只查[笔记动作](../../examples/command-tree/jr.yaml)的说明和版本，不读动作契约。给 `entryFields` 传第五个参数，限定每个入口要取的字段：
 

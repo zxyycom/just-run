@@ -8,12 +8,18 @@
 
 在实际交付的项目目录打包。若设置了 `publishConfig.directory`，先切换到它指定的目录。在 PATH 中提供 [pnpm 11.9.0](../../install/docs/dependencies.md#pnpm-与工作区)，再按项目补齐工具：
 
-- **系统 tar**：项目在 pnpm 工作区内或声明了 `publishConfig` 时，JR 从 pnpm 在原项目生成的临时包中读取发布清单。
+- **系统 tar**：[读取归档清单](../../pnpm/README.md#安装前核对本地包)时需要，输出缓冲上限为 4 MiB。
+  项目在 pnpm 工作区内或声明了 `publishConfig` 时，JR 从临时包读取发布清单。
+  即使是普通项目，若交付的 JR 清单展开时直接或间接读取包根的 `package.json`，JR 也要从最终包读取原文复核。
 - **Bun**：检查 JR 绑定的 JS/TS 模块、编译 TypeScript 库或内联依赖时需要。只交付 Node 可直接加载的 JS 库且依赖外置时，pnpm 可直接选取原文件。
 - **TypeScript 7**：[生成模块声明](#生成-typescript-模块声明)时，在作者项目准备编译器及对应平台的原生包。
 
-在项目根的 `package.json` 声明包名和精确版本，用 `exports` 公开 Node 模块。
-提供 JR 动作或命令时，再用 [`jr.yaml`](../../../docs/composition/exports.md) 声明入口。要让 JR 报告相同版本，写 `version: ./package.json#/version`。
+在项目根的 `package.json` 声明包名和精确版本，用 `exports` 公开 Node 模块。提供 JR 动作或命令时，再用 [`jr.yaml`](../../../docs/composition/exports.md) 声明入口。
+
+`pack` 按 Node 包元数据读取 `package.json`。若 `jr.yaml` 用 `version: ./package.json#/version` 取值，整份文件还须满足 [JR 数据文件的限制](../../dsl/docs/requests.md#文件格式)。
+pnpm 归档时可能改变文件大小。即使交付清单中只有[未使用的定义](../../dsl/README.md#读取清单里的声明)读到这份文件，JR 也会复核归档原文。
+
+引用超限时，可直接写相同的精确版本，并核对其他字段对该文件的引用。[写回源码版本](versions.md#选择文件和字段)另有大小限制。
 
 ## 交付 Node 库
 
@@ -103,6 +109,8 @@ JR 按预演结果准备临时交付目录。若声明了 `files` 数组，JR �
 - **依赖**：JR 项目引用用包内相对清单路径或 `{package: 包名}`。
   将所选入口和子项目用到的运行库与插件包列入 `dependencies` 或 `optionalDependencies`，打包前安装。外置包由消费方安装。
 - **入口**：`pack` 在临时副本中检查[模块与资源定位](resources.md#模块与资源定位)和导出。转换 JR 绑定时，在入口同目录生成 `.mjs` 并更新绑定，保留可挂载的命令树。TypeScript 库的模块输出位置可能改变。
+- **包内清单**：所选项目的 JR 清单都须能在交付位置解析和展开。即使根清单未改写，若它仍引用子项目中已移除的 `commands`，制包也会失败。
+  若报超限，检查保留的 `defs` 和展开后的声明是否重复存放大段数据。
 - **附加数据**：交付的 `jr.yaml` 保留顶层和所选入口的附加数据，包括与模块路径同值的普通字符串。自定义导出组完整保留，打包前移出凭据。
 - **开发内容**：根和子项目的交付清单移除顶层 `commands` 和未选入的 `dev: true` 绑定。作者请求及资料是否随包由 pnpm 文件规则和资源声明决定。
 

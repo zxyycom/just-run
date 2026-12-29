@@ -16,7 +16,13 @@ console.log(pkg.name, pkg.version, pnpmVersion);
 JS
 ```
 
-例如 `stamp 1.2.0 11.9.0`。前两项读自包内的 `package/package.json`，可与预期包名和版本对照。末项是 JR 要求的 pnpm 版本。这里不调用 pnpm，也不解包到磁盘。
+例如 `stamp 1.2.0 11.9.0`。前两项可与预期包名和版本对照。末项是 JR 要求的 pnpm 版本。
+
+`readPackedManifest` 解析包内的 `package/package.json`，返回 JSON 值。
+要核对原文，用同一模块的 `await readPackedManifestBytes(path)` 取得原始字节（`Buffer`）。
+
+两者都用系统 tar 读取这一项，不调用 pnpm，也不解包到磁盘。4 MiB 是 tar 子进程的输出缓冲上限，与 `.tgz` 总大小无关。
+直接读取目录中的 `package.json` 不经过这一步。
 
 ## 什么时候会写入
 
@@ -45,4 +51,4 @@ JS
 - `sources` 是包内相对路径到源文件绝对路径的 `Map`，按它复制除包根 `package.json` 外的文件。
 - `package.json` 用发布清单副本 `packed` 写入，保留 pnpm 解析的工作区依赖和发布配置。
 
-在 pnpm 工作区内或声明了 `publishConfig` 时，`planPack` 会写临时包 `metadataArchive` 并用系统 tar 读取发布清单。调用方负责在成功或失败后清理临时包。
+只有在 pnpm 工作区内或声明了 `publishConfig` 时，`planPack` 才会写临时包 `metadataArchive` 并[用系统 tar 读取发布清单](#安装前核对本地包)。调用方负责在成功或失败后清理临时包。

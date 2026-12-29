@@ -4,7 +4,9 @@
 
 ## 按摘要取件
 
-先在原服务上[查回执](batches.md#根据回执继续)，选中 `status: done` 的目标项，确认结果指向服务保存的文件。下载命令为 `global-jr service fetch --config .local/service.yaml <SHA-256> <新文件路径>`。摘要是 64 位小写十六进制串，不能填批次号、上游单号或文件名。
+先在原服务上[查回执](batches.md#根据回执继续)，选中 `status: done` 的目标项，确认结果指向服务保存的文件。
+用 `global-jr service fetch --config .local/service.yaml <SHA-256> <新文件路径>` 下载。
+摘要是 64 位小写十六进制串，不能填批次号、上游单号或文件名。
 
 例如，[下方附件示例](#授权本机附件)中的 `show` 直接返回 `src`，所以摘要在 `result.sha256`。沿用提交时的服务和提交号 `upload-1`，执行：
 
@@ -16,19 +18,28 @@ if ($digest -cnotmatch '^[a-f0-9]{64}$') { throw '缺少有效的文件摘要' }
 global-jr service fetch --config .local/service.yaml $digest ./copy.png
 ```
 
-客户端在目标目录校验内容的 SHA-256，再用硬链接发布文件；目录须存在且支持硬链接，已存在的目标不会被覆盖。核对返回的 `sha256`、`size` 和 `path`；本例的 `copy.png` 应与上传的 `a.png` 内容一致。取件失败先核对原服务、摘要与保存路径，不要重投批次。
+客户端在目标目录校验内容的 SHA-256，再用硬链接发布文件。目录须存在且支持硬链接，已存在的目标不会被覆盖。
+核对返回的 `sha256`、`size` 和 `path`；本例的 `copy.png` 应与上传的 `a.png` 内容一致。
+取件失败先核对原服务、摘要与保存路径，不要重投批次。
 
 ## 授权本机附件
 
-终端使用的 Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
+终端使用的 Node 客户端对普通请求只检查外层，直接提交给服务按实际绑定展开和预检。
+指定 `--inputs` 或请求中出现 `$file`、`$library`、`$eagle` 键时，客户端先查询服务槽位。
+查询不授予读取权限：只有展开后落在调用槽内的本地输入才需要授权，普通数据里的同名字段仍是数据。
 
 准备[托管附件](../../../inputs/docs/request-files.md#托管附件)中的 `jobs/request.yaml` 和有权上传的 `jobs/media/a.png`。按[本机示例](../../examples/count.md)为全新测试实例准备文件，先不启动。
 
-在 `.local/show.mjs` 写 `export default ({src}) => src;`，在 `.local/service.yaml` 的 `init.plugins` 下增加 `show: {module: ./show.mjs, slots: [/src]}`。再按本机示例启动服务并核对进程身份。
+在 `.local/show.mjs` 写 `export default ({src}) => src;`。
+在 `.local/service.yaml` 的 `init.plugins` 下增加 `show: {module: ./show.mjs, slots: [/src]}`。再按本机示例启动服务并核对进程身份。
 
-1. 核对服务、用途和整批展开后每个 `$file` 的来源。本例读取 `jobs/media/a.png`。基准目录不限制访问，尤其要核对绝对路径、`..` 和标准输入的实际内容。同一次提交中只有一处可读标准输入：请求用 `-` 时不能再从 stdin 读附件；用 `{$file: '-'}` 读附件时请求须来自文件。
+1. 核对服务、用途和整批展开后每个 `$file` 的来源。本例读取 `jobs/media/a.png`。基准目录不限制访问，尤其要核对绝对路径、`..` 和标准输入的实际内容。
+   同一次提交中只有一处可读标准输入：请求用 `-` 时不能再从 stdin 读附件；用 `{$file: '-'}` 读附件时请求须来自文件。
 
-2. 保存唯一提交号，确认授权后执行下方命令。客户端先核对整批授权和输入，计算摘要，把附件替换为 `{sha256, size}`。请求文档和替换后的 JSON 各限 1 MiB，单独传输的附件可以更大。
+2. 保存唯一提交号，确认授权后执行下方命令。客户端先核对整批授权和输入，计算摘要，把附件替换为 `{sha256, size}`。
+
+   原请求和替换后的 JSON 各限 1 MiB，单独传输的附件可以更大。
+   有附件要补传时，客户端还会检查改写后整批请求的[结构和展开预算](../../../dsl/docs/requests.md#文件格式)。例如，`variants` 改写成 `tasks` 后可能嵌套过深。超限时客户端在首次上传前报错。
 
    ```powershell
    global-jr batch submit --config .local/service.yaml --id upload-1 --inputs jobs/request.yaml
@@ -46,8 +57,11 @@ global-jr service fetch --config .local/service.yaml $digest ./copy.png
 
 ## 从源码客户端补传
 
-用 `client.submit(id, request, inputBase, { stdin })` 传入调用方的 `stdin` 对象（如 `{ open: () => process.stdin }`）。读请求与补件须共用同一个对象。省略时不会自行读取宿主的标准输入。
+用 `client.submit(id, request, inputBase, { stdin })` 传入调用方的 `stdin` 对象（如 `{ open: () => process.stdin }`）。
+读请求与补件须共用同一个对象。省略时不会自行读取宿主的标准输入。
 
-`$library`、`$eagle` 另需[源码客户端](../../client.ts)的解析器。受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。
+`$library`、`$eagle` 另需[源码客户端](../../client.ts)的解析器。
+受信程序用 `client.submit(id, request, inputBase, { library, eagle })` 提供所需回调。
+回调接收 ID，核准后返回文件路径或其 Promise。省略 `inputBase` 时不读本地输入。
 
 此签名只适用于源码客户端；随版 `request` 动作和 [Node 包的 `submit`](../../../runtime/README.md#中断与关闭) 都不提供本地补传。

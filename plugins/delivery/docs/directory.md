@@ -32,6 +32,9 @@ node ./app.install.mjs --dir ./app
 
 另有兼容的独立安装器时，也可用 `node ./install.mjs --from ./app.install.mjs --dir ./app`，或将 `--from` 的值换成受信包的 HTTPS 地址。
 
+用 `--from` 时，由独立安装器读取交付包。较早的安装器可能把通用包中的大型 `package.json` 或 `pnpm-lock.yaml` 误判为受限文件。
+这类包优先用随包入口安装。当前安装器仍支持既有的[格式 1 和 2](#目标平台与可移植性)。
+
 应用的 JR 位于 `jr/`，业务清单、资源和 Node 依赖位于 `project/`。`defaults/` 是随包默认值，`settings/` 和数据目录归现场管理。从任意工作目录都可以按路径调用应用根的 [`start.mjs`](#启动接入和调整)。
 
 ## 目标平台与可移植性
@@ -107,7 +110,7 @@ global-jr bundle ./app.install.mjs --jr ./dist --in ./my-project
 global-jr bundle ./just-run.install.mjs --jr ./dist
 ```
 
-若提示 `install.mjs` 不兼容，重新构建 `--jr` 目录，使随包安装器能识别实际参与运行的清单。当前安装器也能读取既有格式 1、2 的交付包。
+打包时，JR 检查 `--jr` 目录中 `install.mjs` 的清单读取能力。即使产品版本号相同，提示“安装器不兼容”时也要用与打包命令配套的源码重新构建完整 JR。
 
 ### 收集项目内容
 

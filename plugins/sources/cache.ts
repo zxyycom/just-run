@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { expandManifest } from "@just-run/dsl";
 import { parseRequest } from "@just-run/dsl/document";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
@@ -146,9 +147,9 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
   }
   try {
     const manifest = JSON.stringify(installedManifest(pin, sources));
-    // 发行声明展开、地址本地化和转义都可能撑大清单。安装时按读者校验，查询仍只比对原文。
+    // 内联后文本和展开路径都可能变长。发行声明不再读取作者文件，查询仍只比对原文。
     if (install) {
-      try { parseRequest(manifest, "yaml"); }
+      try { expandManifest(parseRequest(manifest, "yaml")); }
       catch (cause) {
         const reason = cause instanceof Error ? cause.message : "格式错误";
         throw new Error("无法生成安装清单 " + file + "：" + reason, { cause });

@@ -140,33 +140,44 @@ test("开发发行绑定按选择快照，不改写源锁", async t => {
   assert.equal(await readFile(file("app/jr.lock"), "utf8"), lock);
 });
 
-test("大锁能恢复恰好 1 MiB 的缓存清单，补入资源后超限的发行快照不能打包", async t => {
+const dictionary = {
+  name: "dictionary", version: "1.0.0", plugins: {}, exports: { actions: { query: "./lookup.mjs#lookup" }, cli: {} },
+};
+
+async function checkSnapshotLimit(t: TestContext, manifestFields: object, error: RegExp) {
   const { put, file } = await projectWorkspace(t);
   const source = "../feed/jr.yaml";
   const app = await put("app/jr.yaml", { name: "reader", version: "1.0.0", plugins: { dict: source } });
   await put("feed/lookup.mjs", query);
   await put("feed/schema.sql", sql);
-  const definition = {
-    name: "dictionary", version: "1.0.0", plugins: {}, exports: { actions: { query: "./lookup.mjs#lookup" }, cli: {} },
-  };
-  const note = "x".repeat(1024 * 1024 - Buffer.byteLength(JSON.stringify({ ...definition, note: "" })));
   const artifacts = {
     "lookup.mjs": { url: "lookup.mjs", sha256: hash("sha256", query) },
     "schema.sql": { url: "schema.sql", sha256: hash("sha256", sql) },
   };
-  const dict = { ...definition, source, platform: "default", artifacts, manifestFields: { note } };
+  const dict = { ...dictionary, source, platform: "default", artifacts, manifestFields };
   const saved = JSON.stringify({ plugins: { dict } });
   const lock = await put("app/jr.lock", saved);
   await manageDependencies("install", { frozenLockfile: true }, app);
   const cached = await selectDependency(app, "dict", source);
-  assert.equal((await readAll(cached.file)).doc.note, note);
+  assert.partialDeepStrictEqual((await readAll(cached.file)).doc, manifestFields);
 
   await writeJRBuild(file("jr"));
   const out = file("app.install.mjs");
-  await assert.rejects(bundle(out, { directory: file("app"), jr: file("jr") }), /\.jr-releases[/\\].*jr\.yaml.*1 MiB/);
+  await assert.rejects(bundle(out, { directory: file("app"), jr: file("jr") }), error);
   await assert.rejects(readFile(out), { code: "ENOENT" });
   assert.equal(await readFile(lock, "utf8"), saved);
   assert.equal((await selectDependency(app, "dict", source)).file, cached.file);
+}
+
+test("大锁能恢复恰好 1 MiB 的缓存清单，补入资源后超限的发行快照不能打包", async t => {
+  const note = "x".repeat(1024 * 1024 - Buffer.byteLength(JSON.stringify({ ...dictionary, note: "" })));
+  await checkSnapshotLimit(t, { note }, /\.jr-releases[/\\].*jr\.yaml.*1 MiB/);
+});
+
+test("缓存清单可展开，发行快照补入资源后展开超限则不发布", async t => {
+  // 长键计入每个元素的来源和结果路径。缓存清单约 10 KiB，剩余展开预算不足以容纳 resources。
+  const catalog = { ["x".repeat(8195)]: Array(1021).fill(0) };
+  await checkSnapshotLimit(t, { catalog }, /\.jr-releases[/\\].*jr\.yaml.*展开超限/);
 });
 
 test("根锁条目与 package 或其他发行来源冲突时拒绝交付", async t => {

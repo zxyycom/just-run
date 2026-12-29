@@ -9,16 +9,9 @@ import { isPackageRef } from "@just-run/sources/references";
 import { manifestState } from "@just-run/install/state";
 import { readText } from "@just-run/paths/text";
 import type { Json } from "@just-run/contracts";
+import { expandManifest } from "@just-run/dsl";
 import { parseRequest } from "@just-run/dsl/document";
 import type { FullManifest } from "@just-run/declarations/manifest";
-import { parseDeliveryDocument } from "./targets.ts";
-
-// 即使写入紧凑 JSON，安装器也按目标文件的扩展名选择解析器。
-export function deliveryManifestBytes(path: string, doc: object) {
-  const bytes = Buffer.from(JSON.stringify(doc));
-  parseDeliveryDocument(path, bytes, "project");
-  return bytes;
-}
 
 // 沿用 JR 选版和只读制品校验。交付的是已锁定的实现，不携带发行源地址或整份作者缓存。
 async function snapshot(pin: Pin, dest: string) {
@@ -54,9 +47,15 @@ async function snapshot(pin: Pin, dest: string) {
       resources.delete(ref.split("#")[0].replace(/^\.\//, ""));
     }
   }
-  const doc = { ...installedManifest(pin, sources), resources: [...resources] };
+  const manifest = JSON.stringify({ ...installedManifest(pin, sources), resources: [...resources] });
   const file = join(dest, "jr.yaml");
-  await writeFile(file, deliveryManifestBytes(file, doc), { flag: "wx" });
+  // 快照的依赖地址和资源表不同于缓存，按内联发行声明检查最终文本。
+  try { expandManifest(parseRequest(manifest, "yaml")); }
+  catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "格式错误";
+    throw new Error("无法生成发行快照清单 " + file + "：" + reason, { cause });
+  }
+  await writeFile(file, manifest, { flag: "wx" });
   await writeFile(join(dest, "release.json"), JSON.stringify({ name: pin.name, version: pin.version, platform, files }) + "\n", { flag: "wx" });
 }
 

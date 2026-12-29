@@ -108,6 +108,26 @@ test("发行声明展开后超过 1 MiB，初装、更新和旧锁恢复都不�
   await assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
 });
 
+test("内联到长动作名后缓存清单展开超限，更新不切锁也不发布该版", async t => {
+  const { consumer, publish, put } = await releaseFeed(t);
+  const app = await consumer("app", source);
+  await publish(1);
+  await manageDependencies("install", {}, app);
+  const lock = join(dirname(app), "jr.lock");
+  const previous = await readFile(lock);
+
+  await publish(2);
+  // 源清单用短路径 /defs/a，内联后数组的每一项都要按长动作名计算来源路径。
+  await put("feed/jr.yaml", {
+    ...edition(2).doc, defs: { a: { module: "mark.mjs", catalog: Array(1200).fill(0) } },
+    exports: { actions: { ["x".repeat(8192)]: "$/defs/a" } },
+  });
+  await assert.rejects(manageDependencies("update", {}, app), /cache[/\\].*jr\.yaml.*展开超限/);
+  assert.deepEqual(await readFile(lock), previous);
+  await assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
+  await check(app, 1);
+});
+
 test("开发发行绑定与普通绑定同样安装、调用并在空缓存按锁恢复", async t => {
   const { home, put, path, publish } = await releaseFeed(t);
   const ordinary = await put("ordinary/jr.yaml", { plugins: { marker: { module: source, dev: false } } });

@@ -164,6 +164,21 @@ test("移除作者命令不因缩进撑大清单，子清单转义后仍超限�
   assert.deepEqual(await readFile(out), original);
 });
 
+test("选入开发绑定后内联导出并保留 defs，交付清单展开超限则不发布", async t => {
+  const { file, put } = await projectWorkspace(t);
+  await writeJRBuild(file("jr"));
+  await put("app/tool.yaml", { name: "tool" });
+  const root = await put("app/jr.yaml", {
+    name: "sample", version: "1.2.3", plugins: { tool: { module: "./tool.yaml", dev: true } },
+    defs: { e: { catalog: { ["x".repeat(8192)]: Array(900).fill(0) } } }, exports: "$/defs/e",
+  });
+  assert.equal((await readAll(root)).version, "1.2.3");
+  const out = file("app.install.mjs");
+  await assert.rejects(bundle(out, { jr: file("jr"), directory: file("app"), bindings: { tool: "include" } }),
+    /project[/\\]jr\.yaml.*展开超限/);
+  await assert.rejects(stat(out), { code: "ENOENT" });
+});
+
 test("按根别名选入开发绑定，子项目独立默认排除且不复制未使用实现", async () => {
   const f = await fixture();
   try {
@@ -243,7 +258,7 @@ test("清单投影不能借用作者目录：缺少数据文件时停止，列�
   try {
     const tool = join(f.directory, "tool");
     const file = join(tool, "jr.yaml");
-    const manifest = "settings: ./options.json#/settings\n";
+    const manifest = "commands: {}\nsettings: ./options.json#/settings\n";
     const settings = { id: "tool", fields: { quality: 81 } };
     await mkdir(tool);
     await writeFile(join(f.directory, "jr.yaml"), "name: sample\nversion: 1.2.3\nplugins: {tool: ./tool/jr.yaml}\n");
@@ -260,6 +275,21 @@ test("清单投影不能借用作者目录：缺少数据文件时停止，列�
     const installed = await readAll(join(f.stage, "project/tool/jr.yaml"));
     assert.deepEqual(installed.settings?.value, settings);
   } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("根清单未改写，公开动作引用子清单中被移除的作者命令时仍拒绝打包", async t => {
+  const { file, put } = await projectWorkspace(t);
+  await writeJRBuild(file("jr"));
+  await put("app/sub.yaml", { commands: { check: "./check.mjs" } });
+  await put("app/check.mjs", source);
+  const root = await put("app/jr.yaml", {
+    name: "sample", version: "1.2.3", plugins: { tool: "./sub.yaml" }, resources: ["sub.yaml"],
+    exports: { actions: { check: "./sub.yaml#/commands/check" } },
+  });
+  assert.equal((await readAll(root)).actions.check, "./check.mjs");
+  const out = file("app.install.mjs");
+  await assert.rejects(bundle(out, { jr: file("jr"), directory: file("app") }), /project[/\\]jr\.yaml.*sub\.yaml.*引用不存在/);
+  await assert.rejects(stat(out), { code: "ENOENT" });
 });
 
 test("拒绝损坏的 JR、资源目录中的现场数据、越界链接和命令目标", async () => {

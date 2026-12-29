@@ -21,7 +21,7 @@ import { findPackageManifest, resolvePackage, resolvePackageManifest } from "@ju
 import { checkLoads, compile } from "@just-run/build/compile";
 import { deliveryPath, installerMarker, writeArchive } from "./archive.ts";
 import { installNode, prepareNode } from "./pnpm.ts";
-import { deliveryManifestBytes, stageReleases } from "./releases.ts";
+import { stageReleases } from "./releases.ts";
 import type { ProjectInputs } from "./targets.ts";
 
 export type BundleOptions = { jr: string; directory?: string; config?: string; bindings?: Record<string, "include" | "omit"> };
@@ -275,7 +275,7 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     const omitted = Object.keys(source.plugins).filter(alias => !Object.hasOwn(def.plugins, alias));
     if (omitted.length) {
       checkDevMounts(source, file === rootDef.file ? options.bindings : undefined);
-      exclusions.set(join(stage, path), omitted);
+      exclusions.set(path, omitted);
     }
     for (const [alias, ref] of Object.entries(source.refs)) {
       if (isPackageRef(ref) && isDevBinding(source.plugins[alias])) {
@@ -389,15 +389,21 @@ async function prepareBundle(stage: string, options: BundleOptions) {
     }
     for (const path of files) await copy(sourceDir, path, join(target, relative(sourceDir, path)));
     // 从交付目录重新解析数据指针，只有作者明确声明的资源才能用于展开。
-    for (const name of inputs.manifests) {
+    const localManifests = [...inputs.manifests];
+    let lastRewrite = -1;
+    for (const [index, name] of localManifests.entries()) {
       const delivered = join(stage, name);
       let manifest;
       try {
         manifest = await readDeliveryDefinition(delivered, name === "project/jr.yaml" ? options.bindings : undefined);
       } catch (cause) {
-        throw new Error(name + "：无法展开交付清单，请核对引用的数据文件并将需要分发的文件列入 resources", { cause });
+        const reason = cause instanceof Error ? cause.message : "清单无效";
+        throw new Error(name + "：无法展开交付清单，请核对引用的数据文件并将需要分发的文件列入 resources；" + reason, { cause });
       }
-      if (manifest.stripped) await writeFile(delivered, deliveryManifestBytes(name, manifest.raw));
+      if (manifest.stripped) {
+        await writeFile(delivered, JSON.stringify(manifest.raw));
+        lastRewrite = index;
+      }
     }
     if (node) {
       const installed = await installNode(target, work, node);
@@ -406,7 +412,14 @@ async function prepareBundle(stage: string, options: BundleOptions) {
       dependencies = checked.dependencies;
       appPortable &&= checked.portable;
     }
-    for (const [file, aliases] of exclusions) await checkDevEntries(target, await readAll(file), aliases);
+    // 内联后保留的 defs 要重新计入预算，先读的清单也可能引用后来改写的文件。
+    // 最后一次改写之后读到的已是定稿，除开发绑定检查外无需再读。
+    for (const [index, name] of localManifests.entries()) {
+      const aliases = exclusions.get(name);
+      if (index > lastRewrite && !aliases) continue;
+      const definition = await readAll(join(stage, name));
+      if (aliases) await checkDevEntries(target, definition, aliases);
+    }
     await copy(jr, join(jr, "app-start.mjs"), join(stage, "start.mjs"));
     await mkdir(join(stage, "defaults"), { recursive: true });
     await writeFile(join(stage, "defaults", "deployment.json"), JSON.stringify(config === undefined ? {} : { config }) + "\n", { flag: "wx" });

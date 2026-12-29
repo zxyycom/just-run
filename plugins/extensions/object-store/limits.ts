@@ -14,9 +14,12 @@ export function checkCount(count: number, { maxFiles }: Limits) {
   if (count > maxFiles) throw new FileInputError(`本批有 ${count} 个位置（含重复项），超过 maxFiles=${maxFiles}，请分批`);
 }
 
-export function checkSize(size: number, { maxBytes }: Limits) {
-  if (!Number.isSafeInteger(size) || size < 1) throw new FileInputError("单件 size 须为正安全整数字节数");
-  if (size > maxBytes) throw new FileInputError(`单件 ${size} 字节，超过 maxBytes=${maxBytes}`);
+export function checkSize(size: unknown, { maxBytes }: Limits, index?: number): asserts size is number {
+  const item = index === undefined ? "单件" : `第 ${index + 1} 项`;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) {
+    throw new FileInputError(item + " size 须为正安全整数字节数");
+  }
+  if (size > maxBytes) throw new FileInputError(`${item} ${size} 字节，超过 maxBytes=${maxBytes}`);
 }
 
 export function checkTotal(bytes: number, { maxBatchBytes }: Limits) {

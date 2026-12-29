@@ -3,7 +3,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { checkCount, checkSize, checkTotal, defaultLimits, FileInputError, type Limits } from "./limits.ts";
-import { localAbsolute } from "./paths.ts";
+import { localAbsolute, type Files } from "./paths.ts";
 export { FileInputError } from "./limits.ts";
 
 export const maxBatchBytes = defaultLimits.maxBatchBytes;
@@ -15,13 +15,21 @@ export type FileSource = { path: string; sha256?: string } | { sha256: string; s
 export type Original = ObjectInfo & ({ bytes: Buffer<ArrayBuffer> } | { file: string });
 
 // 只有准备方提供快照。读取时直接填入内存，或逐块写出；核对版本和总量后才保留。
-type Snapshot = { keep(sha256: string): void } & ({ bytes: Buffer<ArrayBuffer> } | {
+export type Snapshot = { keep(sha256: string): void } & ({ kind: "memory"; bytes: Buffer<ArrayBuffer> } | {
+  kind: "disk";
   output: AsyncDisposable;
   write(chunk: Buffer, offset: number): Promise<void>;
   discard(): Promise<void>;
 });
 type Capture = (index: number, size: number) => Promise<Snapshot>;
 type Checked = Pick<ObjectInfo, "sha256" | "size"> & { snapshot?: Snapshot };
+type ReadOptions = {
+  limits: Limits;
+  remainingBytes: number;
+  scratch(size: number): Buffer<ArrayBuffer>;
+  signal?: AbortSignal;
+  capture?: Capture;
+};
 
 function unchanged(before: BigIntStats, after: BigIntStats) {
   return after.isFile() && before.ino === after.ino && before.dev === after.dev && before.size === after.size
@@ -41,8 +49,8 @@ export async function openFile(path: string, flags: number | string, diagnostic:
   return { handle, [Symbol.asyncDispose]: () => fileOperation(() => handle.close(), diagnostic + "（关闭句柄）") };
 }
 
-async function readFile(path: string, i: number, scratch: () => Buffer<ArrayBuffer>, limits: Limits,
-  remaining: number, signal?: AbortSignal, capture?: Capture): Promise<Checked> {
+async function readFile(path: string, i: number, options: ReadOptions): Promise<Checked> {
+  const { limits, remainingBytes, scratch, signal, capture } = options;
   signal?.throwIfAborted();
   const sourceError = `第 ${i + 1} 项原件不可读，请核对本机文件和权限`;
   const changed = `第 ${i + 1} 项原件在核验期间发生变化，请重试`;
@@ -50,7 +58,7 @@ async function readFile(path: string, i: number, scratch: () => Buffer<ArrayBuff
   const stat = await fileOperation(() => lstat(path, { bigint: true }), sourceError);
   if (!stat.isFile()) throw new FileInputError(`第 ${i + 1} 项须为本机普通文件`);
   const size = Number(stat.size);
-  checkSize(size, limits);
+  checkSize(size, limits, i);
   signal?.throwIfAborted();
   await using source = await openFile(path, readFlags, sourceError);
   const file = source.handle;
@@ -59,12 +67,12 @@ async function readFile(path: string, i: number, scratch: () => Buffer<ArrayBuff
       || await fileOperation(() => realpath(path), sourceError) !== path) throw new FileInputError(changed);
   signal?.throwIfAborted();
   // 超出剩余总量的候选仍可能是重复内容，只计算摘要，不占快照空间。
-  const snapshot = capture && size <= remaining ? await capture(i, size) : undefined;
-  const bytes = snapshot && "bytes" in snapshot ? snapshot.bytes : undefined;
-  const disk = snapshot && "output" in snapshot ? snapshot : undefined;
+  const snapshot = capture && size <= remainingBytes ? await capture(i, size) : undefined;
+  const bytes = snapshot?.kind === "memory" ? snapshot.bytes : undefined;
+  const disk = snapshot?.kind === "disk" ? snapshot : undefined;
   await using output = disk?.output;
   const hash = createHash("sha256");
-  const buffer = bytes ?? scratch();
+  const buffer = bytes ?? scratch(size);
   let offset = 0;
   while (offset < size) {
     signal?.throwIfAborted();
@@ -90,7 +98,7 @@ function realPath(path: string, i: number) {
 }
 
 // 路径受 ROOT 约束；托管内容只能从执行端另外授权的 BLOBS 读取。
-function pathReader({ OBJECT_STORE_ROOT: root, OBJECT_STORE_BLOBS: blobs }: NodeJS.ProcessEnv) {
+function pathReader({ OBJECT_STORE_ROOT: root, OBJECT_STORE_BLOBS: blobs }: Files) {
   let base: string | undefined;
   let blobBase: string | undefined;
   return async (source: FileSource, i: number) => {
@@ -110,11 +118,18 @@ function pathReader({ OBJECT_STORE_ROOT: root, OBJECT_STORE_BLOBS: blobs }: Node
   };
 }
 
-export async function readOriginals(files: FileSource[], env: NodeJS.ProcessEnv, limits: Limits,
+export async function readOriginals(files: FileSource[], env: Files, limits: Limits,
   signal?: AbortSignal, capture?: Capture) {
   const path = pathReader(env);
   let buffer: Buffer<ArrayBuffer> | undefined;
-  const scratch = () => buffer ??= Buffer.alloc(chunkSize);
+  // 小件按需分配；连续变大的原件按倍数扩容，整批复用至多一块读缓冲。
+  function scratch(size: number) {
+    const needed = Math.min(size, chunkSize);
+    if (!buffer || buffer.length < needed) {
+      buffer = Buffer.alloc(Math.min(chunkSize, Math.max(needed, (buffer?.length ?? 0) * 2)));
+    }
+    return buffer;
+  }
   const byPath = new Map<string, Checked>();
   const seen = new Set<string>();
   const order: string[] = [];
@@ -122,9 +137,11 @@ export async function readOriginals(files: FileSource[], env: NodeJS.ProcessEnv,
   for (const [i, source] of files.entries()) {
     signal?.throwIfAborted();
     const file = await path(source, i);
-    const item = byPath.get(file) ?? await readFile(file, i, scratch, limits, limits.maxBatchBytes - total, signal, capture);
+    const cached = byPath.get(file);
+    const { sha256, size, snapshot } = cached ?? await readFile(file, i, {
+      limits, remainingBytes: limits.maxBatchBytes - total, scratch, signal, capture,
+    });
     signal?.throwIfAborted();
-    const { sha256, size, snapshot } = item;
     if (source.sha256 !== undefined && source.sha256 !== sha256) {
       throw new FileInputError(`第 ${i + 1} 项的 SHA-256 不符，请核对原件版本和顺序`);
     }
@@ -134,10 +151,10 @@ export async function readOriginals(files: FileSource[], env: NodeJS.ProcessEnv,
       total += size;
       seen.add(sha256);
       snapshot?.keep(sha256);
-    } else if (snapshot && "discard" in snapshot) {
+    } else if (snapshot?.kind === "disk") {
       await snapshot.discard();
     }
-    byPath.set(file, { sha256, size });
+    if (!cached) byPath.set(file, { sha256, size });
     if (capture) order.push(sha256);
   }
   signal?.throwIfAborted();
@@ -170,10 +187,7 @@ function source(value: unknown, i: number, limits: Limits): FileSource {
   const sha256 = ref.sha256.toLowerCase();
   if ("path" in ref) return { path: relativePath(ref.path, i), sha256 };
   if (!("size" in ref)) throw new FileInputError(invalid);
-  if (typeof ref.size !== "number" || !Number.isSafeInteger(ref.size) || ref.size < 1) {
-    throw new FileInputError(`第 ${i + 1} 项的 size 应为正整数字节数`);
-  }
-  checkSize(ref.size, limits);
+  checkSize(ref.size, limits, i);
   return { sha256, size: ref.size };
 }
 
@@ -188,7 +202,7 @@ export function pathList(paths: unknown, limits: Limits) {
   return Array.from(batch(paths, limits), (value, i) => ({ path: relativePath(value, i) }));
 }
 
-export async function checkBatch(input: unknown, env: NodeJS.ProcessEnv, signal?: AbortSignal, limits: Limits = defaultLimits) {
+export async function checkBatch(input: unknown, env: Files, signal?: AbortSignal, limits: Limits = defaultLimits) {
   signal?.throwIfAborted();
   try {
     return (await readOriginals(manifest(input, limits), env, limits, signal)).summary;

@@ -7,14 +7,14 @@ import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import { commands } from "./cli.ts";
-import { runFile } from "../commands.ts";
+import { listModels, runFile } from "../commands.ts";
 import { callbackWorkspace, offline, provider, recorded } from "./offline.ts";
 
 const manifest = join(import.meta.dirname, "../jr.yaml");
 const answers = { arrived: { type: "boolean", probability: 1 } };
 const refreshResult = { routes: [{ id: "fixture", ready: 2 }] };
 
-test("型号查询与刷新分步取值：first 只在本次命令复用，each 重新选绑定", async t => {
+test("型号查询预取消不取值；查询与刷新分步时 first 只在本次命令复用，each 重新选绑定", async t => {
   const { root, systemOne, writeProviders, writeActions } = await callbackWorkspace(t);
   delete process.env.SYSTEM_ONE_MODELS_SNAPSHOT;
   const requests = join(systemOne, "settings.jr");
@@ -40,6 +40,10 @@ test("型号查询与刷新分步取值：first 只在本次命令复用，each 
   const { query } = await commands(manifest, "system-one");
   const detail = () => query("models", "baseten/bison-1", "--refresh");
   await configure("first");
+  // 只在刷新前才检查取消也会报 AbortError，但已经执行了快照取值动作。
+  const cancelled = listModels({ model: "baseten/bison-1", refresh: true }, { signal: AbortSignal.abort() });
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal(backend.calls, 0);
   assert.partialDeepStrictEqual(await detail(), { gateways: { vercel: { contextTokens: 37 } }, refresh: "first" });
   assert.equal(backend.calls, 1);
   const list = await query("models", "--context", "38", "--refresh");

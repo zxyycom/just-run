@@ -164,20 +164,34 @@ test("多段定位将 none 的排除条件传给每个候选，展开计划与�
 
 test("按调用目录读文件；标准输入按字节限长，拒绝重复键、非法 UTF-8 和多文档", async t => {
   const { dir } = await offline(t);
-  const first = Buffer.from(JSON.stringify(singleExample({ kind: "boolean" })));
-  function command(...chunks: Uint8Array[]) {
+  const first = JSON.stringify({ ...singleExample({ kind: "boolean" }), input: "包裹已送达。" });
+  function command(...chunks: (Uint8Array | string)[]) {
     const cli = { cwd: dir, async *stdin() { yield* chunks; } };
     return { cli, signal: new AbortController().signal };
   }
   await writeFile(join(dir, "request.json"), first);
   const expected = await checkFile({ file: "request.json" }, command());
-  const padding = Buffer.alloc(1024 * 1024 - first.length, " ");
+  const padding = Buffer.alloc(1024 * 1024 - Buffer.byteLength(first), " ");
   assert.deepEqual(await checkFile({ file: "-" }, command(first, padding)), expected);
-  await assert.rejects(runFile({ file: "-" }, command(first, padding, Buffer.from(" "))), /1 MiB/);
+  // 含中文的字符串按 UTF-8 计量；按字符数计量会漏掉这一个越界字节。
+  await assert.rejects(runFile({ file: "-" }, command(first, padding, " ")), /1 MiB/);
   const invalid = ["a: 1\na: 2", "a: 1\n---\nb: 2", "a: &label 1\nb: *label", "a: !!int 1", "1: value"];
   for (const bad of [...invalid.map(text => Buffer.from(text)), Buffer.of(255)]) {
     await assert.rejects(runFile({ file: "-" }, command(bad)), /UTF-8/);
   }
+});
+
+test("读完标准输入的最后一块后取消，不能把有效文档当作检查成功", async t => {
+  const { dir } = await offline(t);
+  const controller = new AbortController();
+  const cli = {
+    cwd: dir,
+    async *stdin() {
+      yield JSON.stringify(singleExample({ kind: "boolean" }));
+      controller.abort();
+    },
+  };
+  await assert.rejects(checkFile({ file: "-" }, { cli, signal: controller.signal }), { name: "AbortError" });
 });
 
 test("单次文件不能注入动作、通道、执行开关或 JR 批次", async t => {
@@ -314,7 +328,8 @@ test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，�
   const { dir } = await offline(t);
   await writeFile(join(dir, "local.png"), "\x89PNG\r\n\x1a\n", "latin1");
   const { registry } = await loadActions(consumer);
-  registry.set("read", { version: "local", readOnly: true, plugin: { default: value => value } });
+  const read = (id: Json) => id === 1 ? "订单" : id === 2 ? "  签收。\n" : null;
+  registry.set("read", { version: "local", readOnly: true, plugin: { default: read } });
   function channel(name: string) {
     const calls: Json[] = [];
     const send = (wire: Json) => {
@@ -326,19 +341,22 @@ test("换 JR 发送动作不改编码；保留槽位、原文与附件顺序，�
   }
   const first = channel("a");
   const second = channel("b");
-  const source = { $read: "  签收。\n" };
-  const data = { ...singleExample({ kind: "boolean" }), input: ["原文", { file: "local.png" }, source] };
+  const input = [{ $read: 1 }, "原文", { file: "local.png" }, { $read: 2 }];
+  const data = { ...singleExample({ kind: "boolean" }), input };
   const variants = { left: { via: { $a: {} } }, right: { via: { $b: {} } } };
   const tasks = expand({ run: { "$system-one": data }, variants }, registry);
   const rows = await createRuntime(registry).run(tasks, "dual");
   assert.equal(first.length, 1);
   assert.deepEqual(first, second);
   assert.doesNotMatch(JSON.stringify(first[0]), /account|authorization|local\.png/i);
+  assert.ok(object(first[0]) && object(first[0].body));
+  const parts = first[0].body.stateParts;
+  assert.ok(Array.isArray(parts) && parts.length === input.length);
   assert.partialDeepStrictEqual(first[0], {
     provider: "vercel", path: "v4/ai/decision-model", headers: { "ai-model-id": model },
     body: {
       questions: { arrived: { type: "boolean" } },
-      stateParts: [{ text: "原文" }, { mediaType: "image/png" }, { text: source.$read }],
+      stateParts: [{ text: "订单" }, { text: "原文" }, { mediaType: "image/png" }, { text: "  签收。\n" }],
     },
   });
   assert.partialDeepStrictEqual(rows[0].result, { via: "$a", answers });

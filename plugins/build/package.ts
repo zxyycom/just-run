@@ -22,7 +22,7 @@ import { selectCommands } from "@just-run/declarations/commands";
 import { findDependencySource } from "@just-run/sources/resolve";
 import { listEntries } from "@just-run/declarations/discovery";
 import { selectAction } from "@just-run/declarations/resolution";
-import { resourceFragment } from "@just-run/dsl";
+import { expandManifest, resourceFragment } from "@just-run/dsl";
 import { commandReference, commandTarget } from "@just-run/cli/mounts";
 import { commandPath, isInlineCommand } from "@just-run/cli/syntax";
 import { commandOrigin } from "@just-run/cli/tree";
@@ -36,16 +36,9 @@ import { withVersion } from "./version.ts";
 
 type PackPlan = Awaited<ReturnType<typeof planPack>>;
 
-// 展开后的字段和保留的原始片段合在一起可能超限。校验包内 JR 清单的实际文本，不重新取引用。
-function projectManifestText(file: string, doc: Record<string, Json>) {
-  try {
-    const content = stringify(doc);
-    parseRequest(content, "yaml");
-    return content;
-  } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : "清单无效";
-    throw new Error(file + "：包内清单生成失败，" + reason, { cause });
-  }
+function projectManifestError(file: string, cause: unknown) {
+  const reason = cause instanceof Error ? cause.message : "清单无效";
+  return new Error(file + "：包内清单生成失败，" + reason, { cause });
 }
 
 async function stagePackage(stage: string, sources: PackPlan["sources"]) {
@@ -66,7 +59,7 @@ async function stagePackage(stage: string, sources: PackPlan["sources"]) {
   return root;
 }
 
-async function packDirectory(root: string, { packed, sources }: PackPlan, archive: string) {
+async function packDirectory(root: string, { packed, sources }: PackPlan, archive: string, rewritten: ReadonlyMap<string, Json>) {
   const expected = new Set<string>();
   for (const item of await readdir(root, { recursive: true, withFileTypes: true })) {
     if (item.isDirectory()) continue;
@@ -81,6 +74,14 @@ async function packDirectory(root: string, { packed, sources }: PackPlan, archiv
     packed.files = packed.files.concat(added.sort());
   }
   await writeFile(join(root, "package.json"), JSON.stringify(packed) + "\n");
+  // 保留的 defs 可能引用兄弟清单、新资源或最终的 package.json。等交付目录定稿再按包内位置展开。
+  for (const [file, raw] of rewritten) {
+    try {
+      expandManifest(raw, file);
+    } catch (cause) {
+      throw projectManifestError(relative(root, file), cause);
+    }
+  }
   const result = await packFiles(root, archive);
   if (result.name !== packed.name || result.version !== packed.version) throw new Error(root + "：打包后名称或版本不一致");
   for (const path of expected) {
@@ -491,6 +492,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   }
 
   const seen = new Set<string>();
+  const rewritten = new Map<string, Json>();
   const commandChecks = new Map<string, (target: string, mounted: boolean) => Promise<string>>();
   function entryNames(kind: "cli" | "actions", value: unknown) {
     if (isStringArray(value)) {
@@ -663,8 +665,15 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     }
     if (paths.size || docs) rewriteCommands(definition.cli, paths, docs);
     if (rewrite) {
-      // 内部片段挂载仍从原提供方按指针读取。只展开运行清单，不丢掉这些源码片段。
-      await writeFile(file, projectManifestText(author, keepDefs ? { ...doc, defs: raw.defs } : doc));
+      // 片段挂载仍按指针读取原始定义。校验实际写出文本，并复用解析结果。
+      let content: string;
+      try {
+        content = stringify(keepDefs ? { ...doc, defs: raw.defs } : doc);
+        rewritten.set(file, parseRequest(content, "yaml"));
+      } catch (cause) {
+        throw projectManifestError(author, cause);
+      }
+      await writeFile(file, content);
     }
   }
   if (authorManifest) await prepare(await included(root, "jr.yaml"));
@@ -690,7 +699,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   for (const id of packages) await resolvePackage(manifest, id, tables);
   if (externals !== undefined) await unlink(stagedModules);
   if (inlined.size) removeInlinedDependencies(packed, id => inlined.has(id));
-  await packDirectory(root, plan, archive);
+  await packDirectory(root, plan, archive, rewritten);
   await mkdir(dir, { recursive: true });
   await copyFile(archive, file, constants.COPYFILE_EXCL);
   return { name, version, file, entries: deliveredEntries,

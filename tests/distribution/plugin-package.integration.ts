@@ -163,14 +163,20 @@ await put("probe/jr.yaml", "resources: [./lib/]\nexports: {cli: {review: {call: 
 assert.throws(() => global("probe", "pack", "lib/out/fixture.tgz"), { status: 1, stderr: /资源目录包含输出目录/ });
 assert(!existsSync(at("probe/lib/out")));
 
-// 子项目移除作者命令时会展开 description，同时还要为片段挂载保留 defs。
+// 子项目移除作者命令时会展开声明，同时还要为片段挂载保留 defs。
 await put("probe/lib/pass.yaml", "run: {$input: {}}");
-await put("probe/lib/jr.yaml", {
-  commands: { check: "./pass.yaml" }, defs: { label: "文".repeat(180_000) }, description: "$/defs/label",
-});
 await put("probe/jr.yaml", { plugins: { child: "./lib/jr.yaml" }, exports: { actions: { pass: "./lib/pass.yaml" } } });
-assert.throws(() => global("probe", "pack", "../unreadable.tgz"), {
-  status: 1, stderr: /lib[\\/]jr\.yaml.*包内清单生成失败.*1 MiB/,
-});
-assert(!existsSync(at("unreadable.tgz")));
+const commands = { check: "./pass.yaml" };
+for (const [child, stderr] of [
+  [{ commands, defs: { label: "文".repeat(180_000) }, description: "$/defs/label" }, /lib[\\/]jr\.yaml.*包内清单生成失败.*1 MiB/],
+  // 文本仅约 29 KB。每个数组元素的路径都含长键，改写后还要检查不再被引用的 defs.data。
+  [{
+    defs: { data: { ["x".repeat(6_400)]: Array(1_000).fill(0) } },
+    $merge: [{ $ref: "#/defs/data" }, { commands }],
+  }, /lib[\\/]jr\.yaml.*包内清单生成失败.*清单展开超限/],
+] as const) {
+  await put("probe/lib/jr.yaml", child);
+  assert.throws(() => global("probe", "pack", "../unreadable.tgz"), { status: 1, stderr });
+  assert(!existsSync(at("unreadable.tgz")));
+}
 console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、命令读取管道与缺件诊断通过。");

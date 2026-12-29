@@ -5,17 +5,22 @@ import { checkName, type Json } from "@just-run/contracts";
 import { schema, validator } from "@just-run/schema";
 import { localProviderRoot, selectProvider, withProviderCancellation, type ProviderEnv, type ProviderSelection } from "./providers.ts";
 
-const diagnostics = {
-  aborted: "回调调用已取消；动作若已开始，取消不代表副作用已撤销",
+// 执行端只能报告目标侧的失败。取消和调用方契约由 Settings 自己判断。
+const actionDiagnostics = {
   configuration: "无法装配回调目标，请检查全局 JR 项目的公开本地动作、依赖及声明",
   "nested-input": "回调实参不能指定其他动作，请从目标槽位移除调用表达式",
-  "caller-schema": "回调调用方的 Schema 无效，请检查 schema 和 resultSchema 声明",
-  "caller-input": "回调实参不符合调用方输入契约，请检查传入的 JSON 数据",
-  "caller-result": "回调结果不符合调用方返回契约，请核对 resultSchema 与目标的返回值",
   "target-input": "回调实参不符合目标动作的输入契约，请核对目标 schema",
   "target-result": "回调目标未返回符合其契约的 JSON，请检查目标实现与 resultSchema",
   "target-failed": "回调目标执行失败，请检查目标实现及其运行环境",
   unconfirmed: "回调目标的执行结果待核对，不能直接重试",
+} as const;
+
+const diagnostics = {
+  ...actionDiagnostics,
+  aborted: "回调调用已取消；动作若已开始，取消不代表副作用已撤销",
+  "caller-schema": "回调调用方的 Schema 无效，请检查 schema 和 resultSchema 声明",
+  "caller-input": "回调实参不符合调用方输入契约，请检查传入的 JSON 数据",
+  "caller-result": "回调结果不符合调用方返回契约，请核对 resultSchema 与目标的返回值",
 } as const;
 
 class CallbackError extends Error {
@@ -27,8 +32,11 @@ class CallbackError extends Error {
   }
 }
 
-type ActionErrorCode = "configuration" | "nested-input" | "target-input" | "target-result" | "target-failed" | "unconfirmed";
-// 只有受信调用端报告阶段，动作的返回值和异常都不能直接充当错误码。
+type ActionErrorCode = keyof typeof actionDiagnostics;
+export function isActionErrorCode(code: unknown): code is ActionErrorCode {
+  return typeof code === "string" && Object.hasOwn(actionDiagnostics, code);
+}
+
 export type CallSettingsAction = (
   action: string, input: Json, jrHome: string, signal?: AbortSignal,
 ) => Promise<{ ok: true; value: Json } | { ok: false; code: ActionErrorCode }>;

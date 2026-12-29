@@ -1,5 +1,6 @@
 import { asJson } from "@just-run/contracts/json";
-import { bindSettingsCallback as bindCallback, type CallSettingsAction } from "./callbacks.ts";
+import { object } from "@just-run/contracts/values";
+import { bindSettingsCallback as bindCallback, isActionErrorCode, type CallSettingsAction } from "./callbacks.ts";
 import { settingsRequests, type RunSettingsRequest } from "./requests.ts";
 import { settings, sharedSettings, type SettingsContext } from "./settings.ts";
 
@@ -35,13 +36,21 @@ export function bindSettingsCallback(
 ): ReturnType<typeof bindCallback> {
   if (call === undefined) return bindCallback(selection, context);
   if (typeof call !== "function") throw Error("回调需要有效的动作调用函数");
-  return bindCallback(selection, context, async (...args) => {
-    const result = await call(...args);
-    if (!result.ok) return result;
+  return bindCallback(selection, context, async (action, input, jrHome, signal) => {
+    const result: unknown = await call(action, input, jrHome, signal);
+    signal?.throwIfAborted();
     try {
-      return { ok: true, value: asJson(result.value, "回调结果") };
+      if (object(result)) {
+        const { ok } = result;
+        if (ok === true) return { ok, value: asJson(result.value, "回调结果") };
+        if (ok === false) {
+          const { code } = result;
+          if (isActionErrorCode(code)) return { ok, code };
+        }
+      }
     } catch {
-      return { ok: false, code: "target-result" };
+      // 读取结果失败时也不能把底层异常或返回内容交给调用方。
     }
+    return { ok: false, code: "target-result" };
   });
 }

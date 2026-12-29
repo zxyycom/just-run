@@ -22,22 +22,25 @@ type Entry = { type: "file"; hash: string; mode: number; component?: Component; 
   | { type: "link"; target: string } | { type: "directory"; retained?: true };
 type Manifest = Target & { identity: InstallationIdentity; files: Record<string, Entry> };
 
-// 解析的必须是计算摘要的同一份内容。版本供管理员核对，不参与升级身份判断。
-async function inspectManifest(file: string, rel: string, roles: { project: boolean; pkg: boolean }, expected?: string) {
+// 解析的必须是计算摘要的同一份内容。启动复查时先报告完整性错误。
+async function readComponentManifest(file: string, rel: string, kind: "project" | "json", expectedHash?: string) {
   const bytes = await readFile(file);
   const digest = hash("sha256", bytes);
-  if (expected !== undefined && digest !== expected) throw new Error(`受管文件已改变: ${rel}`);
-  const doc = parseDeliveryDocument(rel, bytes, roles.project ? "project" : "json");
-  if (roles.pkg) checkPackageTarget(doc, rel);
-  const component = typeof doc.name === "string" && typeof doc.version === "string"
-    ? { name: doc.name, version: doc.version } : undefined;
-  return { hash: digest, component };
+  if (expectedHash !== undefined && digest !== expectedHash) throw new Error(`受管文件已改变: ${rel}`);
+  return { hash: digest, doc: parseDeliveryDocument(rel, bytes, kind) };
 }
 
 async function inspectFile(file: string, rel: string, size: number, inputs?: ProjectInputs) {
   const project = projectManifest(rel, inputs), pkg = runtimePackage(rel, inputs);
   if (project && size > maxDocumentBytes) throw new Error(rel + "：清单超过 1 MiB");
-  if (project || pkg) return inspectManifest(file, rel, { project, pkg });
+  if (project || pkg) {
+    const { hash, doc } = await readComponentManifest(file, rel, project ? "project" : "json");
+    if (pkg) checkPackageTarget(doc, rel);
+    // 版本供管理员核对，不参与升级身份判断。
+    const component = typeof doc.name === "string" && typeof doc.version === "string"
+      ? { name: doc.name, version: doc.version } : undefined;
+    return { hash, component };
+  }
   const digest = await fileSha256(file);
   if (rel === "jr/just-run.min.mjs") {
     const entry = await readDescription(file, "global-jr", []);
@@ -150,7 +153,8 @@ async function checkManaged(directory: string, files: Record<string, Entry>, pur
       throw new Error(`受管文件已改变: ${name}`);
     } else if (purpose === "run" && (expected.package || runtimePackage(name))) {
       // 启动时复核当前 Node；替换旧版和复核已检查过的候选副本只核对完整性。
-      await inspectManifest(file, name, { project: false, pkg: true }, expected.hash);
+      const { doc } = await readComponentManifest(file, name, "json", expected.hash);
+      checkPackageTarget(doc, name);
     } else if (await fileSha256(file) !== expected.hash) {
       throw new Error(`受管文件已改变: ${name}`);
     }

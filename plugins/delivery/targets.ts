@@ -102,25 +102,31 @@ function portableRelease(doc: Record<string, unknown>) {
   return digests.length > 0 && digests.every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value));
 }
 
+function portableLock(doc: Record<string, unknown>) {
+  if (!isProjectLock(doc) || doc.patchedDependencies !== undefined) return false;
+  const { packages, snapshots } = doc;
+  return object(packages) && Object.values(packages).every(unrestricted)
+    && (snapshots === undefined || object(snapshots) && Object.values(snapshots).every(unrestricted));
+}
+
 // 归档和发行源共用已读字节。Node 将 .node 作为原生模块加载；普通文本的扩展名不表明平台。
-export function portableFile(path: string, bytes: Buffer, inputs?: ProjectInputs, hasProjectPackage?: boolean): boolean {
+export function portableFile(path: string, bytes: Buffer, inputs?: ProjectInputs, hasProjectRootPackage?: boolean): boolean {
   if (/\.node$/i.test(path)) return false;
   const magic = bytes.subarray(0, 4).toString("hex");
   if (magic.startsWith("4d5a") || magic === "7f454c46" || bytes.includes(0)) return false;
   const pkg = runtimePackage(path, inputs);
   const manifest = projectManifest(path, inputs);
   const release = path.endsWith("/release.json") && snapshot.test(path);
-  // 只有应用布局明确缺少根 package.json 时，收集器才不会用这份锁恢复依赖。
+  // 只有应用根明确没有 package.json 时才是锁样本；仅有清单路径集不能证明这一点。
   const lock = path === "pnpm-lock.yaml" || path === "jr/pnpm-lock.yaml"
-    || path === "project/pnpm-lock.yaml" && hasProjectPackage !== false;
+    || path === "project/pnpm-lock.yaml" && hasProjectRootPackage !== false;
   if (!pkg && !release && !manifest && !lock) return isUtf8(bytes);
   try {
+    // 同一文件只解析一次。兼作 JR 清单时要受文档限制，其他角色的字段检查仍然有效。
     const doc = parseDeliveryDocument(path, bytes, manifest ? "project" : lock ? "lock" : "json");
     if (pkg && !unrestricted(doc)) return false;
     if (manifest && doc.deliveryPortable !== undefined && doc.deliveryPortable !== true) return false;
     if (release && !portableRelease(doc)) return false;
-    return !lock || isProjectLock(doc) && doc.patchedDependencies === undefined
-      && object(doc.packages) && Object.values(doc.packages).every(unrestricted)
-      && (doc.snapshots === undefined || object(doc.snapshots) && Object.values(doc.snapshots).every(unrestricted));
+    return !lock || portableLock(doc);
   } catch { return false; }
 }

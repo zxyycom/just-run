@@ -9,7 +9,7 @@ import { exactVersion } from "@just-run/sources/release";
 import { object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import { packageManifestText, resolvePackage, type PackageTables } from "@just-run/sources/packages";
-import { pnpm, bundledDigest, readPackedManifest, pnpmVersion } from "@just-run/pnpm";
+import { pnpm, bundledDigest, readPackedManifestBytes, pnpmVersion } from "@just-run/pnpm";
 import { deliveryPath } from "./archive.ts";
 import { isProjectLock, parseDeliveryDocument } from "./targets.ts";
 
@@ -43,11 +43,16 @@ function omitsOptional(pkg: Record<string, unknown>, group: string, name: string
     || group === "dependencies" && object(pkg.optionalDependencies) && Object.hasOwn(pkg.optionalDependencies, name));
 }
 
+function productionDependency(pkg: Record<string, unknown>, name: string) {
+  return productionGroups.some(group => object(pkg[group]) && Object.hasOwn(pkg[group], name));
+}
+
 // tgz 必须来自明确登记的源。写入的是核对过摘要的同一份字节，而不是再复制一次源路径。
 async function copyLockedTarballs(sourceDir: string, target: string, entries: Map<string, Tarball>,
-  packages: Record<string, unknown>, missingAllowed: ReadonlySet<string> = new Set()) {
+  packages: Record<string, unknown>, missingAllowed: ReadonlySet<string>) {
   const copied = new Map<string, { integrity: string; name: unknown; version: unknown }>();
-  for (const [id, pin] of Object.entries(packages)) {
+  for (const id of Object.keys(packages)) {
+    const pin = packages[id];
     if (!object(pin) || !object(pin.resolution) || pin.resolution.type !== undefined || typeof pin.resolution.integrity !== "string") {
       throw new Error("pnpm-lock.yaml：只支持带完整性摘要的压缩包");
     }
@@ -79,8 +84,7 @@ async function copyLockedTarballs(sourceDir: string, target: string, entries: Ma
       await mkdir(dirname(dest), { recursive: true });
       await writeFile(dest, bytes, { flag: "wx" });
       // 包身份来自已校验的原件，不依赖 pnpm 可能截短或哈希的虚拟仓目录名。
-      const pkg = await readPackedManifest(dest);
-      if (!object(pkg)) throw new Error(path + "：package/package.json 需要对象");
+      const pkg = parseDeliveryDocument(path + "：package/package.json", await readPackedManifestBytes(dest), "json");
       data = { integrity, name: pkg.name, version: pkg.version };
       copied.set(path, data);
     }
@@ -142,50 +146,48 @@ function tarballPath(sourceDir: string, spec: string, at: string) {
 
 type DevSelection = { omit: ReadonlySet<string>; include: ReadonlySet<string>; work: string };
 
-export async function prepareNode(sourceDir: string, target: string, selection?: DevSelection) {
-  const source = await readNodeFiles(sourceDir);
-  const { pkg, lock: before } = source;
+function selectsDevDependency(pkg: Record<string, unknown>, { omit, include }: DevSelection) {
   const dev = pkg.devDependencies;
-  // JR 的开发绑定也可能来自生产依赖。没有要改写的开发依赖时，不中转包、锁和本地归档。
-  if (!selection || !object(dev) || ![...selection.omit, ...selection.include].some(name => Object.hasOwn(dev, name))) {
-    return prepareNodeFiles(source, target);
+  if (!object(dev)) return false;
+  for (const group of [omit, include]) {
+    for (const name of group) if (Object.hasOwn(dev, name)) return true;
   }
-  const scratch = join(selection.work, "node-delivery");
-  await mkdir(scratch);
-  // 先用既有规则校验源锁、来源和本地包；只对独占副本调用 pnpm。
-  const prepared = await prepareNodeFiles(source, scratch, selection.omit);
-  for (const name of selection.omit) delete dev[name];
-  for (const name of selection.include) {
-    if (!Object.hasOwn(dev, name)) continue;
-    if (!productionGroups.some(group => object(pkg[group]) && Object.hasOwn(pkg[group], name))) {
-      if (pkg.dependencies === undefined) pkg.dependencies = {};
-      if (!object(pkg.dependencies)) throw new Error("package.json dependencies：需要对象");
-      pkg.dependencies[name] = dev[name];
-    }
-    delete dev[name];
-  }
-  await writeFile(join(scratch, "package.json"), packageManifestText(pkg, sourceDir));
+  return false;
+}
+
+// 重算交付锁和按锁恢复使用相同的隔离配置，只沿用显式指定的离线存储。
+function offlinePnpm(root: string, config: string) {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
   delete env.NODE_PATH;
   delete env.NODE_OPTIONS;
   Object.assign(env, {
-    NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, XDG_CONFIG_HOME: selection.work,
+    NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, XDG_CONFIG_HOME: config,
     pnpm_config_store_dir: process.env.pnpm_config_store_dir ?? process.env.PNPM_CONFIG_STORE_DIR,
     pnpm_config_offline: "true",
   });
-  const run = await pnpm(scratch, env, selection.work);
-  await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile", ...(prepared.workspace ? [] : ["--ignore-workspace"])]);
+  return pnpm(root, env, config);
+}
+
+export async function prepareNode(sourceDir: string, target: string, selection?: DevSelection) {
+  const source = await readNodeFiles(sourceDir);
+  const { pkg, lock: before } = source;
+  // JR 的开发绑定也可能来自生产依赖。没有要改写的开发依赖时，不中转包、锁和本地归档。
+  if (!selection || !selectsDevDependency(pkg, selection)) return prepareNodeFiles(source, target);
+  const scratch = join(selection.work, "node-delivery");
+  await mkdir(scratch);
+  const { workspace } = await prepareNodeFiles(source, scratch, selection);
+  const run = await offlinePnpm(scratch, selection.work);
+  await run(["install", "--offline", "--lockfile-only", "--no-frozen-lockfile", ...(workspace ? [] : ["--ignore-workspace"])]);
   // 用同一份锁做前后比较和交付准备，不按路径再读一次。
   const staged = await readNodeFiles(scratch);
   const after = staged.lock;
   const oldImporter = before.importers["."], newImporter = after.importers["."];
   for (const group of dependencyGroups) {
-    const oldGroup = object(oldImporter[group]) ? oldImporter[group] : {};
-    const newGroup = object(newImporter[group]) ? newImporter[group] : {};
-    for (const [name, pin] of Object.entries(oldGroup)) {
+    const oldGroup = lockTable(oldImporter, group), newGroup = lockTable(newImporter, group);
+    for (const name of Object.keys(oldGroup)) {
       if (group === "devDependencies" && (selection.omit.has(name) || selection.include.has(name))) continue;
-      if (!isDeepStrictEqual(pin, newGroup[name])) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
+      if (!Object.hasOwn(newGroup, name)) throw new Error("pnpm-lock.yaml " + name + "：离线交付不能改变锁定版本");
     }
     for (const [name, pin] of Object.entries(newGroup)) {
       const previous = group === "dependencies" && selection.include.has(name) && !Object.hasOwn(oldGroup, name)
@@ -195,8 +197,8 @@ export async function prepareNode(sourceDir: string, target: string, selection?:
   }
   for (const section of ["packages", "snapshots"]) {
     const oldTable = lockTable(before, section), newTable = lockTable(after, section);
-    for (const [id, pin] of Object.entries(newTable)) {
-      if (!isDeepStrictEqual(pin, oldTable[id])) throw new Error("pnpm-lock.yaml " + id + "：离线交付不能改变锁定依赖");
+    for (const id of Object.keys(newTable)) {
+      if (!isDeepStrictEqual(newTable[id], oldTable[id])) throw new Error("pnpm-lock.yaml " + id + "：离线交付不能改变锁定依赖");
     }
   }
   return prepareNodeFiles(staged, target);
@@ -205,11 +207,12 @@ export async function prepareNode(sourceDir: string, target: string, selection?:
 async function readNodeFiles(sourceDir: string) {
   const file = join(sourceDir, "package.json"), lockFile = join(sourceDir, "pnpm-lock.yaml");
   await sourceFile(sourceDir, file);
-  await sourceFile(sourceDir, lockFile);
-  const rawPackage = await readFile(file), rawLock = await readFile(lockFile);
+  const rawPackage = await readFile(file);
   const pkg = parseDeliveryDocument(file, rawPackage, "json");
-  const lock = parseDeliveryDocument(lockFile, rawLock, "lock");
   if (installScripts(pkg)) throw new Error("package.json：部署不执行安装脚本，请先移除安装期依赖");
+  await sourceFile(sourceDir, lockFile);
+  const rawLock = await readFile(lockFile);
+  const lock = parseDeliveryDocument(lockFile, rawLock, "lock");
   if (pkg.workspaces !== undefined || !isProjectLock(lock)) {
     throw new Error("pnpm-lock.yaml：只支持独立项目的 9.0 锁，不支持工作区");
   }
@@ -218,7 +221,7 @@ async function readNodeFiles(sourceDir: string) {
 }
 
 async function prepareNodeFiles(source: Awaited<ReturnType<typeof readNodeFiles>>, target: string,
-  omittedDev: ReadonlySet<string> = new Set()) {
+  selection?: DevSelection) {
   const { sourceDir, rawPackage, rawLock, pkg, lock } = source;
   const packages = lockTable(lock, "packages");
   const importer = lock.importers["."];
@@ -308,8 +311,7 @@ async function prepareNodeFiles(source: Awaited<ReturnType<typeof readNodeFiles>
         throw new Error(at + "：本地 tarball 声明、位置与锁不符");
       }
       entries.set(name + "@" + spec, { name, spec });
-      if (key === "devDependencies" && omittedDev.has(name)
-        && !productionGroups.some(group => object(pkg[group]) && Object.hasOwn(pkg[group], name))) {
+      if (key === "devDependencies" && selection?.omit.has(name) && !productionDependency(pkg, name)) {
         missingAllowed.add(name + "@" + spec);
       }
       if (relativeSpec) {
@@ -321,6 +323,22 @@ async function prepareNodeFiles(source: Awaited<ReturnType<typeof readNodeFiles>
   }
   checkLockReferences(lock, importer, packages, entries, ignored);
   const tarballs = await copyLockedTarballs(sourceDir, target, entries, packages, missingAllowed);
+  // 先按原声明核对锁和本地包，再合并路径改写和开发绑定选择，只写一次交给 pnpm 的清单。
+  const dev = pkg.devDependencies;
+  if (selection && object(dev)) {
+    for (const name of selection.omit) delete dev[name];
+    for (const name of selection.include) {
+      if (!Object.hasOwn(dev, name)) continue;
+      if (!productionDependency(pkg, name)) {
+        if (pkg.dependencies === undefined) pkg.dependencies = {};
+        if (!object(pkg.dependencies)) throw new Error("package.json dependencies：需要对象");
+        // 包名也可能是 __proto__，须按普通 JSON 字段写入。
+        Object.defineProperty(pkg.dependencies, name, { value: dev[name], enumerable: true, writable: true, configurable: true });
+      }
+      delete dev[name];
+    }
+    packageRewritten = true;
+  }
   await writeFile(join(target, "package.json"), packageRewritten ? packageManifestText(pkg, sourceDir) : rawPackage, { flag: "wx" });
   await writeFile(join(target, "pnpm-lock.yaml"), lockRewritten ? stringify(lock) : rawLock, { flag: "wx" });
   return { pkg, workspace: workspaceConfig !== undefined, tarballs, ignored };
@@ -328,28 +346,16 @@ async function prepareNodeFiles(source: Awaited<ReturnType<typeof readNodeFiles>
 
 // 安装在独占暂存区；不执行安装脚本、项目钩子或包管理器换版。
 export async function installNode(root: string, config: string, { pkg, workspace, ignored }: NodeInstall) {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (/^(?:pnpm|npm)_config_/i.test(key)) delete env[key];
-  }
-  delete env.NODE_PATH;
-  delete env.NODE_OPTIONS;
-  Object.assign(env, {
-    NPM_CONFIG_USERCONFIG: devNull, PNPM_CONFIG_USERCONFIG: devNull, XDG_CONFIG_HOME: config,
-    pnpm_config_store_dir: process.env.pnpm_config_store_dir ?? process.env.PNPM_CONFIG_STORE_DIR,
-    pnpm_config_offline: "true",
-  });
   try {
-    const run = await pnpm(root, env, config);
+    const run = await offlinePnpm(root, config);
     await run(["install", "--offline", "--frozen-lockfile", "--prod",
       ...(workspace ? [] : ["--ignore-workspace"]), "--config.enable-global-virtual-store=false",
       "--config.node-linker=isolated", "--config.package-import-method=copy",
       "--config.prefer-symlinked-executables=true",
     ]);
-  } catch (error) {
-    const code = error instanceof Error ? error.message.match(/\b(?:ERR_PNPM_[A-Z0-9_]+|ENOENT|EACCES|EPERM)\b/)?.[0] : undefined;
-    throw new Error("离线恢复项目 Node 依赖失败" + (code ? " (" + code + ")" : "")
-      + "，请检查 pnpm " + pnpmVersion + "、锁和已有缓存");
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "请检查 pnpm " + pnpmVersion + " 和锁文件";
+    throw new Error("离线恢复项目 Node 依赖失败，请检查已有缓存；" + reason, { cause });
   }
   const modulesRoot = join(root, "node_modules");
   const virtual = join(modulesRoot, ".pnpm");

@@ -86,7 +86,8 @@ export async function writeArchive(installer: string, tree: string, output: stri
   const entries = new Map<string, Entry>();
   async function visit(dir: string, prefix: string) {
     const names = (await readdir(dir)).sort();
-    const hasProjectPackage = identity.kind === "app" && prefix === "project"
+    // 写端的条目表尚不完整，按同级目录清单判断，不能依赖入表顺序。
+    const hasProjectRootPackage = portable && identity.kind === "app" && prefix === "project"
       ? names.some(name => deliveryPathKey(name) === "package.json") : undefined;
     for (const name of names) {
       const path = prefix ? prefix + "/" + name : name;
@@ -98,7 +99,7 @@ export async function writeArchive(installer: string, tree: string, output: stri
       else if (info.isFile()) {
         const bytes = await readFile(file);
         if (file === entryFile) installerText = bytes.toString("utf8");
-        portable &&= portableFile(path, bytes, inputs, hasProjectPackage);
+        portable &&= portableFile(path, bytes, inputs, hasProjectRootPackage);
         entries.set(key, { path, type: "file", mode, data: bytes.toString("base64"), sha256: digest(bytes) });
       } else if (info.isSymbolicLink()) {
         portable = false;
@@ -163,7 +164,7 @@ export async function extractDelivery(file: string, stage: string): Promise<Deli
   }
   checkRequired(payload.identity, entries);
   const inputs = readInputs(payload.inputs, payload.identity, entries);
-  const hasProjectPackage = payload.identity.kind === "app" ? entries.has("project/package.json") : undefined;
+  const hasProjectRootPackage = payload.identity.kind === "app" ? entries.has("project/package.json") : undefined;
   for (const entry of entries.values()) {
     const name = posix.dirname(entry.path);
     if (name === ".") continue;
@@ -183,7 +184,7 @@ export async function extractDelivery(file: string, stage: string): Promise<Deli
     const path = join(root, entry.path);
     const data = Buffer.from(entry.data, "base64");
     if (data.toString("base64") !== entry.data || digest(data) !== entry.sha256) throw new Error("归档文件摘要不符：" + entry.path);
-    if (target.format === 2 && !portableFile(entry.path, data, inputs, hasProjectPackage)) {
+    if (target.format === 2 && !portableFile(entry.path, data, inputs, hasProjectRootPackage)) {
       throw new Error("通用归档包含受限文件：" + entry.path);
     }
     await writeFile(path, data, { mode: 0o600, flag: "wx" });

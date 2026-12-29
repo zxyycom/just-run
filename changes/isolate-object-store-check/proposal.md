@@ -28,4 +28,4 @@
 
 ## Affected Owners
 
-[插件清单](../../plugins/extensions/object-store/jr.yaml)、[实现](../../plugins/extensions/object-store/actions.ts)、[包清单](../../plugins/extensions/object-store/package.json)、[构建](../../plugins/build/index.ts)和[托管依赖](../../plugins/service/state/files.ts)。
+[插件清单](../../plugins/extensions/object-store/jr.yaml)、[实现](../../plugins/extensions/object-store/check.ts)、[包清单](../../plugins/extensions/object-store/package.json)、[构建](../../plugins/build/index.ts)和[托管依赖](../../plugins/service/state/files.ts)。

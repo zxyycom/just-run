@@ -2,9 +2,10 @@ import { homedir } from "node:os";
 import options from "./options.json" with { type: "json" };
 import { createSettings, createProviderReader, type SettingsProviders } from "@just-run/settings";
 import { objectStoreClient } from "./local.ts";
+import { localAbsolute } from "./paths.ts";
 import { storagePolicy } from "./policy.ts";
 import { StorageError, type Credentials } from "./r2.ts";
-import { localAbsolute, storageTarget } from "./settings.ts";
+import { storageTarget } from "./settings.ts";
 
 export type ObjectStoreContext = {
   cwd?: string; home?: string; jrHome?: string; env?: NodeJS.ProcessEnv; providers?: SettingsProviders;

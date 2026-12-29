@@ -1,5 +1,5 @@
 import type { ObjectInfo } from "./originals.ts";
-import { checkCount, checkSize, checkTotal, type Limits } from "./policy.ts";
+import { checkCount, checkSize, checkTotal, type Limits } from "./limits.ts";
 import { objectPath, type Target } from "./r2.ts";
 
 export type ObjectRef = ObjectInfo & { key: string };

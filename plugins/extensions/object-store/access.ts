@@ -1,13 +1,15 @@
+import { checkCount, defaultLimits } from "./limits.ts";
 import { objectStoreClient } from "./local.ts";
 import { signConfirmed } from "./objects.ts";
 import type { ObjectInfo } from "./originals.ts";
-import { checkCount, defaultLimits, defaultTTLSeconds, storagePolicy, type PolicyOptions } from "./policy.ts";
+import { defaultTTLSeconds, storagePolicy, type PolicyOptions } from "./policy.ts";
 import { bindR2, type Credentials, type Store } from "./r2.ts";
 import { checkedMetadata, references } from "./references.ts";
 import { destination, storageTarget } from "./settings.ts";
 
 export { destination };
-export { identify, maxBytes } from "./originals.ts";
+export { maxBytes } from "./originals.ts";
+export { identify } from "./snapshots.ts";
 
 type Binding = ReturnType<typeof destination>;
 type LocalBinding = Omit<Binding, "policy"> & { policy?: Binding["policy"] };

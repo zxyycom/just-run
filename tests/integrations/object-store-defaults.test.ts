@@ -9,7 +9,7 @@ import { fetchFile, links } from "../../plugins/extensions/object-store/actions.
 import { openObjectStore, selectObjectStore } from "../../plugins/extensions/object-store/defaults.ts";
 import { localStore } from "../../plugins/extensions/object-store/local.ts";
 import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";
-import { localPaths } from "../../plugins/extensions/object-store/originals.ts";
+import { localPaths } from "../../plugins/extensions/object-store/snapshots.ts";
 import { binding, expires, jpeg } from "./object-store-fixture.ts";
 
 async function setup(root: string) {

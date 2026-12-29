@@ -106,7 +106,7 @@ exports:
           examples: [{file: receipt.json, output: copy.bin, profile: work}]
   actions:
     check:
-      module: ./actions.ts#check
+      module: ./check.ts#check
       description: 离线核对本机路径或 JR 内容引用，返回去重统计
       docs: ./docs/integration.md#传递原件和引用
       readOnly: true

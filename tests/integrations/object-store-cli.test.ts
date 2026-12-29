@@ -1,19 +1,39 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash } from "node:crypto";
-import { mkdir, mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtempDisposable, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { callAction } from "@just-run/actions";
 import { createBlobs } from "../../plugins/service/state/blobs.ts";
 import { object } from "../../plugins/contracts/model.ts";
-import { check, prepare } from "../../plugins/extensions/object-store/actions.ts";
+import { prepare } from "../../plugins/extensions/object-store/actions.ts";
+import { check } from "../../plugins/extensions/object-store/check.ts";
 import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";
-import { localBatch, localPaths } from "../../plugins/extensions/object-store/originals.ts";
+import pkg from "../../plugins/extensions/object-store/package.json" with { type: "json" };
 import { destination } from "../../plugins/extensions/object-store/settings.ts";
+import { localBatch, localPaths } from "../../plugins/extensions/object-store/snapshots.ts";
 import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
+
+test("只复制包清单列出的文件，不安装 CLI 或上传依赖也能从公开动作核验原件", async t => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-object-check-"));
+  const store = join(dir.path, "store");
+  for (const file of ["package.json", ...pkg.files]) await cp(join(plugin, file), join(store, file));
+  t.mock.property(process, "env", {
+    ...isolated(dir.path), OBJECT_STORE_ROOT: dir.path, OBJECT_STORE_MAX_BATCH_BYTES: "4", OBJECT_STORE_DEFAULT_TTL: "invalid",
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw Error("unexpected network"); });
+  const verify = () => callAction(join(store, "jr.yaml"), "check", { files: [{ path: "sample.txt" }] });
+  const sample = join(dir.path, "sample.txt");
+  await writeFile(sample, "hello");
+  await assert.rejects(verify(), /maxBatchBytes=4/);
+  await writeFile(sample, "four");
+  assert.deepEqual(await verify(), { files: 1, distinct: 1, bytes: 4 });
+  assert.equal(fetch.mock.callCount(), 0);
+});
 
 test("已知批次超限时不取槽，整批由槽提供时只取一次再检查件数", async t => {
   t.mock.property(process, "env", { ...binding, OBJECT_STORE_MAX_FILES: "1" });

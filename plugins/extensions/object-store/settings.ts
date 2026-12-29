@@ -1,12 +1,6 @@
 import { createHash } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { localAbsolute } from "./paths.ts";
 import { environmentPolicy, type storagePolicy } from "./policy.ts";
-
-export function localAbsolute(path: unknown): path is string {
-  if (typeof path !== "string" || !isAbsolute(path) || path.includes("\0") || /^[\\/]{2}/.test(path)) return false;
-  // Windows 的单斜杠路径还依赖进程所在盘符。
-  return process.platform !== "win32" || /^[a-z]:[\\/]/i.test(path);
-}
 
 export function destination(env: NodeJS.ProcessEnv) {
   const {

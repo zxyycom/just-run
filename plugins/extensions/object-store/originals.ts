@@ -1,35 +1,34 @@
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { lstat, mkdtemp, open, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, open, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { localAbsolute } from "./settings.ts";
-import { mediaHeadBytes, mediaTailBytes, mediaType, mediaTypeParts } from "./media.ts";
-import { checkCount, checkSize, checkTotal, defaultLimits, FileInputError, type Limits } from "./policy.ts";
-export { FileInputError } from "./policy.ts";
+import { checkCount, checkSize, checkTotal, defaultLimits, FileInputError, type Limits } from "./limits.ts";
+import { localAbsolute } from "./paths.ts";
+export { FileInputError } from "./limits.ts";
 
 export const maxBatchBytes = defaultLimits.maxBatchBytes;
 export const maxBytes = defaultLimits.maxBytes;
-const memoryBudget = 8 * 1024 * 1024;
 const chunkSize = 1024 * 1024;
 const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 export type ObjectInfo = { sha256: string; size: number; mediaType: string };
 export type FileSource = { path: string; sha256?: string } | { sha256: string; size: number };
 export type Original = ObjectInfo & ({ bytes: Buffer<ArrayBuffer> } | { file: string });
-type FileVersion = Pick<ObjectInfo, "sha256" | "size">;
-type Checked = FileVersion & { checked: true };
-type Content = Original | Checked;
 
-export function identify(bytes: Buffer): ObjectInfo {
-  return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, mediaType: mediaType(bytes) };
-}
+// 只有准备方提供快照。读取时直接填入内存，或逐块写出；核对版本和总量后才保留。
+type Snapshot = { keep(sha256: string): void } & ({ bytes: Buffer<ArrayBuffer> } | {
+  output: AsyncDisposable;
+  write(chunk: Buffer, offset: number): Promise<void>;
+  discard(): Promise<void>;
+});
+type Capture = (index: number, size: number) => Promise<Snapshot>;
+type Checked = Pick<ObjectInfo, "sha256" | "size"> & { snapshot?: Snapshot };
 
 function unchanged(before: BigIntStats, after: BigIntStats) {
   return after.isFile() && before.ino === after.ino && before.dev === after.dev && before.size === after.size
     && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs;
 }
 
-async function fileOperation<T>(operation: () => Promise<T>, diagnostic: string): Promise<T> {
+export async function fileOperation<T>(operation: () => Promise<T>, diagnostic: string): Promise<T> {
   try {
     return await operation();
   } catch (cause) {
@@ -37,17 +36,15 @@ async function fileOperation<T>(operation: () => Promise<T>, diagnostic: string)
   }
 }
 
-async function openFile(path: string, flags: number | string, diagnostic: string, mode?: number) {
+export async function openFile(path: string, flags: number | string, diagnostic: string, mode?: number) {
   const handle = await fileOperation(() => open(path, flags, mode), diagnostic);
   return { handle, [Symbol.asyncDispose]: () => fileOperation(() => handle.close(), diagnostic + "（关闭句柄）") };
 }
 
-// 单次读取同时计算摘要、类型和快照；失败时由批次清理整个私有目录。
-async function readFile(path: string, i: number, remaining: { memoryBytes: number; snapshotBytes: number },
-  scratch: () => Buffer<ArrayBuffer>, snapshot: () => Promise<string>, limits: Limits, signal?: AbortSignal): Promise<Content> {
+async function readFile(path: string, i: number, scratch: () => Buffer<ArrayBuffer>, limits: Limits,
+  remaining: number, signal?: AbortSignal, capture?: Capture): Promise<Checked> {
   signal?.throwIfAborted();
   const sourceError = `第 ${i + 1} 项原件不可读，请核对本机文件和权限`;
-  const snapshotError = `第 ${i + 1} 项无法写入临时快照，请核对系统临时目录的权限和可用空间`;
   const changed = `第 ${i + 1} 项原件在核验期间发生变化，请重试`;
   if (!localAbsolute(path)) throw new FileInputError(sourceError);
   const stat = await fileOperation(() => lstat(path, { bigint: true }), sourceError);
@@ -62,15 +59,10 @@ async function readFile(path: string, i: number, remaining: { memoryBytes: numbe
       || await fileOperation(() => realpath(path), sourceError) !== path) throw new FileInputError(changed);
   signal?.throwIfAborted();
   // 超出剩余总量的候选仍可能是重复内容，只计算摘要，不占快照空间。
-  const keep = size <= remaining.snapshotBytes;
-  const bytes = keep && size <= remaining.memoryBytes ? Buffer.alloc(size) : undefined;
-  const disk = keep && !bytes ? {
-    file: await fileOperation(snapshot, snapshotError),
-    head: Buffer.alloc(Math.min(size, mediaHeadBytes)),
-    tail: Buffer.alloc(Math.min(size, mediaTailBytes)),
-  } : undefined;
-  signal?.throwIfAborted();
-  await using output = disk ? await openFile(disk.file, "wx", snapshotError, 0o600) : undefined;
+  const snapshot = capture && size <= remaining ? await capture(i, size) : undefined;
+  const bytes = snapshot && "bytes" in snapshot ? snapshot.bytes : undefined;
+  const disk = snapshot && "output" in snapshot ? snapshot : undefined;
+  await using output = disk?.output;
   const hash = createHash("sha256");
   const buffer = bytes ?? scratch();
   let offset = 0;
@@ -82,19 +74,7 @@ async function readFile(path: string, i: number, remaining: { memoryBytes: numbe
     if (!bytesRead) throw new FileInputError(changed + "（提前读到文件末尾）");
     const chunk = buffer.subarray(start, start + bytesRead);
     hash.update(chunk);
-    if (disk && output) {
-      const { head, tail } = disk;
-      if (offset < head.length) chunk.copy(head, offset);
-      const tailStart = size - tail.length;
-      if (offset + bytesRead > tailStart) chunk.copy(tail, Math.max(offset - tailStart, 0), Math.max(tailStart - offset, 0));
-      let written = 0;
-      while (written < bytesRead) {
-        signal?.throwIfAborted();
-        const { bytesWritten } = await fileOperation(() => output.handle.write(chunk, written, bytesRead - written), snapshotError);
-        if (!bytesWritten) throw new FileInputError(snapshotError + "（写入无进展）");
-        written += bytesWritten;
-      }
-    }
+    if (disk) await disk.write(chunk, offset);
     offset += bytesRead;
   }
   signal?.throwIfAborted();
@@ -102,10 +82,7 @@ async function readFile(path: string, i: number, remaining: { memoryBytes: numbe
       || !unchanged(stat, await fileOperation(() => lstat(path, { bigint: true }), sourceError))
       || await fileOperation(() => realpath(path), sourceError) !== path) throw new FileInputError(changed);
   signal?.throwIfAborted();
-  const info = { sha256: hash.digest("hex"), size };
-  if (bytes) return { ...info, bytes, mediaType: mediaType(bytes) };
-  if (disk) return { ...info, file: disk.file, mediaType: mediaTypeParts(disk.head, disk.tail, size) };
-  return { ...info, checked: true };
+  return { sha256: hash.digest("hex"), size, snapshot };
 }
 
 function realPath(path: string, i: number) {
@@ -133,72 +110,38 @@ function pathReader({ OBJECT_STORE_ROOT: root, OBJECT_STORE_BLOBS: blobs }: Node
   };
 }
 
-function removeSnapshot(path: string, recursive = false) {
-  return fileOperation(() => rm(path, { recursive, force: true }), "无法清理临时快照，请核对系统临时目录的权限");
-}
-
-async function readOriginals(files: FileSource[], env: NodeJS.ProcessEnv, keep: boolean, limits: Limits, signal?: AbortSignal) {
+export async function readOriginals(files: FileSource[], env: NodeJS.ProcessEnv, limits: Limits,
+  signal?: AbortSignal, capture?: Capture) {
   const path = pathReader(env);
   let buffer: Buffer<ArrayBuffer> | undefined;
   const scratch = () => buffer ??= Buffer.alloc(chunkSize);
-  let directory: string | undefined;
-  let serial = 0;
-  const dispose = async () => {
-    if (!directory) return;
-    await removeSnapshot(directory, true);
-    directory = undefined;
-  };
-  const snapshot = async () => {
-    directory ??= await mkdtemp(join(tmpdir(), "jr-object-store-"));
-    return join(directory, String(serial++));
-  };
   const byPath = new Map<string, Checked>();
   const seen = new Set<string>();
-  const unique = new Map<string, Original>();
   const order: string[] = [];
   let total = 0;
-  let memory = 0;
-  try {
-    for (const [i, source] of files.entries()) {
-      signal?.throwIfAborted();
-      const file = await path(source, i);
-      const item = byPath.get(file) ?? await readFile(file, i, {
-        memoryBytes: memoryBudget - memory,
-        snapshotBytes: keep ? limits.maxBatchBytes - total : 0,
-      }, scratch, snapshot, limits, signal);
-      signal?.throwIfAborted();
-      const { sha256, size } = item;
-      if (source.sha256 !== undefined && source.sha256 !== sha256) {
-        throw new FileInputError(`第 ${i + 1} 项的 SHA-256 不符，请核对原件版本和顺序`);
-      }
-      if ("size" in source && source.size !== size) throw new FileInputError(`第 ${i + 1} 项的 size 与内容不符`);
-      if (!seen.has(sha256)) {
-        checkTotal(total + size, limits);
-        total += size;
-        seen.add(sha256);
-        if (!("checked" in item)) {
-          unique.set(sha256, item);
-          if ("bytes" in item) memory += size;
-        }
-      } else if ("file" in item) {
-        await removeSnapshot(item.file);
-      }
-      byPath.set(file, { sha256, size, checked: true });
-      order.push(sha256);
-    }
+  for (const [i, source] of files.entries()) {
     signal?.throwIfAborted();
-    return { summary: { files: order.length, distinct: seen.size, bytes: total }, unique, order, [Symbol.asyncDispose]: dispose };
-  } catch (error) {
-    const failure = signal?.aborted ? signal.reason : error;
-    try {
-      await dispose();
-    } catch (cleanup) {
-      throw new FileInputError("原件核验未完成且无法清理临时快照，请核对系统临时目录",
-        { cause: new AggregateError([failure, cleanup]) });
-    }
+    const file = await path(source, i);
+    const item = byPath.get(file) ?? await readFile(file, i, scratch, limits, limits.maxBatchBytes - total, signal, capture);
     signal?.throwIfAborted();
-    throw failure;
+    const { sha256, size, snapshot } = item;
+    if (source.sha256 !== undefined && source.sha256 !== sha256) {
+      throw new FileInputError(`第 ${i + 1} 项的 SHA-256 不符，请核对原件版本和顺序`);
+    }
+    if ("size" in source && source.size !== size) throw new FileInputError(`第 ${i + 1} 项的 size 与内容不符`);
+    if (!seen.has(sha256)) {
+      checkTotal(total + size, limits);
+      total += size;
+      seen.add(sha256);
+      snapshot?.keep(sha256);
+    } else if (snapshot && "discard" in snapshot) {
+      await snapshot.discard();
+    }
+    byPath.set(file, { sha256, size });
+    if (capture) order.push(sha256);
   }
+  signal?.throwIfAborted();
+  return { summary: { files: files.length, distinct: seen.size, bytes: total }, order };
 }
 
 function batch(value: unknown, limits: Limits): unknown[] {
@@ -234,25 +177,23 @@ function source(value: unknown, i: number, limits: Limits): FileSource {
   return { sha256, size: ref.size };
 }
 
-function manifest(input: unknown, limits: Limits) {
+export function manifest(input: unknown, limits: Limits) {
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 1 || !("files" in input)) {
     throw new FileInputError("原件清单只接受 files 数组");
   }
   return Array.from(batch(input.files, limits), (value, i) => source(value, i, limits));
 }
 
-export async function localPaths(paths: unknown, root: string | undefined, signal?: AbortSignal, limits: Limits = defaultLimits) {
-  signal?.throwIfAborted();
-  const files = Array.from(batch(paths, limits), (value, i) => ({ path: relativePath(value, i) }));
-  return readOriginals(files, { OBJECT_STORE_ROOT: root }, true, limits, signal);
-}
-
-export async function localBatch(input: unknown, env: NodeJS.ProcessEnv, signal?: AbortSignal, limits: Limits = defaultLimits) {
-  signal?.throwIfAborted();
-  return readOriginals(manifest(input, limits), env, true, limits, signal);
+export function pathList(paths: unknown, limits: Limits) {
+  return Array.from(batch(paths, limits), (value, i) => ({ path: relativePath(value, i) }));
 }
 
 export async function checkBatch(input: unknown, env: NodeJS.ProcessEnv, signal?: AbortSignal, limits: Limits = defaultLimits) {
   signal?.throwIfAborted();
-  return (await readOriginals(manifest(input, limits), env, false, limits, signal)).summary;
+  try {
+    return (await readOriginals(manifest(input, limits), env, limits, signal)).summary;
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
+  }
 }

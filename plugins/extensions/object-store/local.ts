@@ -1,20 +1,16 @@
 import { basename, isAbsolute, resolve } from "node:path";
 import { download } from "./download.ts";
 import { prepareObjects, signConfirmed, verifyReferences } from "./objects.ts";
-import { FileInputError, localBatch, localPaths, type FileSource } from "./originals.ts";
+import { FileInputError, type FileSource } from "./originals.ts";
+import { environmentFiles, type Files } from "./paths.ts";
 import { bindR2, StorageError, type Credentials, type Store } from "./r2.ts";
 import { references, uniqueMetadata } from "./references.ts";
 import { destination } from "./settings.ts";
+import { localBatch, localPaths } from "./snapshots.ts";
 
 export type Source = { paths: string[] } | { manifest: unknown } | { receipt: unknown };
 type CredentialSource = Credentials | ((signal: AbortSignal) => Promise<Credentials>);
-type Files = { OBJECT_STORE_ROOT?: string; OBJECT_STORE_BLOBS?: string };
 type Binding = { target: ReturnType<typeof destination>; files: Files; credentials?: CredentialSource };
-
-export function environmentFiles(env: NodeJS.ProcessEnv): Files {
-  const { OBJECT_STORE_ROOT, OBJECT_STORE_BLOBS } = env;
-  return { OBJECT_STORE_ROOT, OBJECT_STORE_BLOBS };
-}
 
 export function environmentStore(env: NodeJS.ProcessEnv): Binding {
   return { target: destination(env), files: environmentFiles(env) };

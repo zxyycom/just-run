@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, lstat, open, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join, parse } from "node:path";
 import type { ObjectInfo } from "./originals.ts";
+import { localAbsolute } from "./paths.ts";
 import { StorageError } from "./r2.ts";
-import { localAbsolute } from "./settings.ts";
 
 class DownloadError extends Error {}
 

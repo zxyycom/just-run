@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { checkBatch } from "../../plugins/extensions/object-store/originals.ts";
-import type { Limits } from "../../plugins/extensions/object-store/policy.ts";
+import type { Limits } from "../../plugins/extensions/object-store/limits.ts";
 import { references } from "../../plugins/extensions/object-store/references.ts";
 import { environmentStore, localStore } from "../../plugins/extensions/object-store/local.ts";
 import { destination } from "../../plugins/extensions/object-store/settings.ts";

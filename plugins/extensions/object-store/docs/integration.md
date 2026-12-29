@@ -106,6 +106,30 @@ run:
 - 只读动作可提供整个 `files` 数组、单项或复查用的 `objects` 数组。
 - 产出时才能确定清单的动作可声明 `callbacks: {/save: {}}`，由使用方绑定 `save: {$store.prepare: {}}`，再调用 `await ctx.call(input.save, { files })` 传入整批原件。
 
+### 只托管附件核验
+
+将完整发行件作为 `store` 依赖按锁安装后，可直接组合只读动作 `$store.check`。
+它只用执行端的原件或附件目录和[文件限额](../README.md#配置限额和链接时长)，不需要 R2 账户、凭据或确认索引。
+与默认读取 JR Settings 的 CLI 命令 `object check` 不同，动作不读 Settings，也不校验链接时长。
+
+在使用方 `jr.yaml` 的 `exports` 下加入动作和服务入口，保留原有依赖：
+
+```yaml
+exports:
+  actions:
+    verifyFiles: {module: ./verify.yaml, readOnly: true}
+  services:
+    verify: {actions: [verifyFiles]}
+```
+
+同目录的 `verify.yaml` 写 `run: {$store.check: {files: {$input: {}}}}`。
+传给 `$verifyFiles` 的是引用数组，不再套一层 `files`。
+
+1. 只核对附件时，为服务进程绑定 `OBJECT_STORE_BLOBS`，不设 `OBJECT_STORE_ROOT`。
+2. 管理员用 `{manifest: /srv/app/jr.yaml, entry: verify}` 执行 `preview-attach`。换成使用方清单的实际路径，不填 `alias`。
+   确认只开放 `verifyFiles` 后，在原输入中加上 `revision: <preview.revision>`，再执行 `attach`。
+3. 提交同一份 5 字节内容的两个 `{sha256, size}` 引用，预期 `{files: 2, distinct: 1, bytes: 5}`。缺件时核验失败，补齐后用新提交号再试。
+
 ## 从源码打包
 
 准备 Bun，在 JR 仓库根运行 `bun run setup:dev`，同时恢复插件和它链接的 Settings 等源码包的依赖。

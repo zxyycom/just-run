@@ -1,25 +1,59 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
-import { mkdir, mkdtempDisposable, readFile, readdir, unlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { object } from "../../plugins/contracts/model.ts";
+import { readDocument } from "../../plugins/dsl/document.ts";
 import { prepareObjects } from "../../plugins/extensions/object-store/objects.ts";
-import { localPaths } from "../../plugins/extensions/object-store/originals.ts";
 import type { Credentials } from "../../plugins/extensions/object-store/r2.ts";
 import { destination } from "../../plugins/extensions/object-store/settings.ts";
+import { localPaths } from "../../plugins/extensions/object-store/snapshots.ts";
+import { attach } from "../hosting/attachment.ts";
+import { hostFixture, waitForReceipt } from "../support/host.ts";
 import { binding, expires, isolated, jpeg, launcher, offline, plugin } from "./object-store-fixture.ts";
 
-test("在同一份 JR 构建产物上核对命令与 Node 交付", async t => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), "jr-bundles-"));
+test("在同一份 JR 构建产物上核对托管动作、命令与 Node 交付", async t => {
+  const dir = await hostFixture(t);
   const dest = join(dir.path, "dist");
   const base = isolated(dir.path);
   await promisify(execFile)(process.execPath, [launcher, "build", dest], {
     cwd: plugin, windowsHide: true, signal: t.signal, timeout: 30_000,
     env: { ...base, JR_INVOKED_AS: "global-jr" },
+  });
+  await t.test("完整构建的 check 可随只读 YAML 组合预览、接入和核验附件", async t => {
+    const report = await readDocument(join(dest, "build.json"));
+    assert(object(report) && object(report.resources));
+    // 用构建记录模拟已交付的清单，不重编所选动作，也不删同包资源。
+    await dir.put("dist/jr.yaml", { exports: report.exports, resources: Object.keys(report.resources) });
+    await dir.put("app/jr.yaml", {
+      name: "demo", plugins: { store: "../dist/jr.yaml" },
+      exports: {
+        actions: { verifyFiles: { module: "./verify.yaml", readOnly: true } },
+        services: { verify: { actions: ["verifyFiles"] } },
+      },
+    });
+    await dir.put("app/verify.yaml", "run: {$store.check: {files: {$input: {}}}}");
+    await dir.put("host.json", { state: "state.json", log: "access.log" });
+    await mkdir(dir.file("blobs"));
+    t.mock.property(process, "env", { ...base, OBJECT_STORE_BLOBS: dir.file("blobs") });
+    const fetch = t.mock.method(globalThis, "fetch", async () => { throw Error("unexpected network"); });
+    const host = await dir.open();
+    t.after(dir.close);
+    await attach(host, { manifest: "./app/jr.yaml", entry: "verify" });
+    const ref = { sha256: hash("sha256", "hello"), size: 5 };
+    const request = { run: { $verifyFiles: [ref, ref] } };
+    await host.submit("missing", request);
+    assert.equal((await waitForReceipt(host, "missing")).status, "failed");
+    await dir.put("blobs/" + ref.sha256, "hello");
+    await host.submit("ready", request);
+    const [ready] = (await waitForReceipt(host, "ready")).items;
+    assert(ready.status === "done" && "result" in ready);
+    assert.deepEqual(ready.result, { files: 2, distinct: 1, bytes: 5 });
+    assert.equal(fetch.mock.callCount(), 0);
   });
   const file = join(dir.path, "shared.sqlite");
   const indexDir = join(dir.path, "index");

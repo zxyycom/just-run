@@ -1,7 +1,8 @@
 import { confirmed, objectKey, openIndex, requireConfirmed } from "./confirm.ts";
-import type { localBatch, ObjectInfo } from "./originals.ts";
+import type { ObjectInfo } from "./originals.ts";
 import { StorageError, type Store, type Target } from "./r2.ts";
 import { reference, type references, type ObjectRef } from "./references.ts";
+import type { localBatch } from "./snapshots.ts";
 
 type IndexConfig = { file: string; scope: string };
 

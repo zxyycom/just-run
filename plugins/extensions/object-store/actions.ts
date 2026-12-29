@@ -1,17 +1,18 @@
 import { createReadStream } from "node:fs";
 import { resolve as resolvePath } from "node:path";
-import type { CliContext, Context, Json } from "../../contracts/model.ts";
+import type { CliContext, Json } from "../../contracts/model.ts";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { environmentFiles, environmentStore, localStore, type Source } from "./local.ts";
+import { originalsInput, type Action } from "./input.ts";
+import { environmentStore, localStore, type Source } from "./local.ts";
 import { checkBatch } from "./originals.ts";
-import { checkCount, environmentPolicy, type Limits } from "./policy.ts";
+import { environmentFiles } from "./paths.ts";
+import { environmentPolicy } from "./policy.ts";
 import { selectObjectStore } from "./defaults.ts";
 
 type Command = { cli: CliContext; signal: AbortSignal };
 type Selection = { profile?: string; env?: boolean };
 type Manifest = Selection & { file: string };
 type Paths = Selection & { paths: string[] };
-type Action = Pick<Context, "signal" | "get">;
 
 async function cliBinding({ profile, env }: Selection, { cli, signal }: Command) {
   signal.throwIfAborted();
@@ -103,27 +104,6 @@ export async function fetchFile(input: Manifest & { output: string }, ctx: Comma
   const binding = await cliBinding(input, ctx);
   const receipt = await manifest(input.file, ctx);
   return localStore(binding, ctx.signal).fetch(receipt, input.output, ctx.cli.cwd);
-}
-
-// 已知位置数时先查限额，避免超限批次仍逐项调用只读动作。
-// 整个数组来自只读动作时，返回值直接作为数据交给清单校验。
-async function originalsInput(files: Json, ctx: Action, limits: Limits) {
-  ctx.signal.throwIfAborted();
-  if (!Array.isArray(files)) return { files: await ctx.get(files) };
-  checkCount(files.length, limits);
-  const entries: Json[] = [];
-  for (const file of files) {
-    ctx.signal.throwIfAborted();
-    entries.push(await ctx.get(file));
-  }
-  return { files: entries };
-}
-
-export async function check(input: { files: Json }, ctx: Action) {
-  ctx.signal.throwIfAborted();
-  const limits = environmentPolicy(process.env);
-  const manifest = await originalsInput(input.files, ctx, limits);
-  return checkBatch(manifest, environmentFiles(process.env), ctx.signal, limits);
 }
 
 export async function prepare(input: { files: Json }, ctx: Action) {

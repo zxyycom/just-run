@@ -4,7 +4,8 @@ import { mkdir, mkdtempDisposable, open, readFile, readdir, symlink, writeFile, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { checkBatch, FileInputError, localPaths } from "../../plugins/extensions/object-store/originals.ts";
+import { checkBatch, FileInputError } from "../../plugins/extensions/object-store/originals.ts";
+import { localPaths } from "../../plugins/extensions/object-store/snapshots.ts";
 
 const mib = 1024 * 1024;
 const digest = (bytes: Buffer) => hash("sha256", bytes);

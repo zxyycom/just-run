@@ -104,11 +104,12 @@ global-jr settings explain picture --in .
 
 ## 从 Node 调用
 
-按调用方需要选择入口。只有主入口会在解析所需字段时执行[取值动作](requests.md)，请只用受信的设置目录和全局项目。
+按调用方需要选择入口。主入口和 `/explicit` 都能识别[取值请求](requests.md)，只使用受信的设置目录。区别在于谁提供执行端。
 
 | 需要的结果 | 从同一个 Node 包导入 |
 | --- | --- |
-| 读写和预检设置，按需执行内联动作和文件请求，或单独[绑定回调](providers.md#绑定稍后调用的动作) | `@just-run/settings` |
+| 读写和预检设置、执行取值请求或[绑定回调](providers.md#绑定稍后调用的动作)，默认用受信全局项目的本地动作 | `@just-run/settings` |
+| 保留设置请求和回调授权，由调用方[显式提供执行端](#显式提供执行端) | `@just-run/settings/explicit` |
 | 只合并普通值，可[传入取值函数](#不用-jr-动作取值) | `@just-run/settings/layers` |
 | 只用 `validateSettingsDeclaration` 校验声明，不读取用户配置 | `@just-run/settings/schema` |
 
@@ -157,10 +158,20 @@ export default async function image() {
 显式参数只覆盖本次调用，如 `resolve({ quality: 95 })` 或 `resolve("quality", { quality: 95 })`。
 字段须允许 `explicit` 来源。上例的 `python` 只允许全局层、用户层和环境变量，显式传入会报错。
 
-有待取请求时，`inspect()` 列出来源，`resolveSync()` 报错。主入口的 `resolve()` 只执行可能影响结果的请求。缺少执行端或取值失败时不会改用低层值。
+有待取请求时，`inspect()` 列出来源，`resolveSync()` 报错。`resolve()` 只执行可能影响结果的请求。缺少执行端或取值失败时不会改用低层值。
 
 管理共用设置时，用同一模块的 `createSharedSettings([options.settings], context)` 创建 `shared`。
 它接收声明数组，`context` 不含 `profile`。管理接口相同，如 `await shared.unset("user", "python")`。
+
+### 显式提供执行端
+
+`@just-run/settings/explicit` 不导入 Local 或 Execution。函数和类型与主入口相同，由受信调用方传入第三个参数：
+
+- `createSettings(declaration, context, run)` 和 `createSharedSettings(declarations, context, run)` 接受 [`RunSettingsRequest`](requests.md#自行执行取值请求)。
+- `bindSettingsCallback(selection, context, call)` 接受 [`CallSettingsAction`](providers.md#自行调用回调目标)。
+
+**省略第三个参数不会回退到全局动作**。仍可读普通值、预检请求、绑定已授权回调。只有 `resolve()` 需要计算或 `call()` 要执行时才报缺项。
+仅传入 `jrHome` 不会自动接入宿主的绑定、额度或取消。
 
 ### 不用 JR 动作取值
 

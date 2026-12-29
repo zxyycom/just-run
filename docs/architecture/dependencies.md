@@ -37,7 +37,8 @@ flowchart LR
 | [Inputs](../../plugins/inputs/README.md) 读取请求、准备附件 | `/invocation` 用 DSL 读文档、用 Contracts 检查动作名。准备附件用 DSL 展开任务和 Contracts 的 [`/local-inputs`](../../plugins/contracts/README.md#找到请求中的本地附件) 定位附件，读原件时才用 Paths 计算摘要 |
 | Settings 的 `/schema` | 用 Schema 校验声明，按 [Paths 的包名规则](../../plugins/paths/README.md#检查包名)检查 `settings.id` |
 | Settings 的 `/layers` | 声明校验、文档读写和路径解析；可用调用方传入的函数取默认值 |
-| Settings 默认入口 | 分层解析、取值请求和回调授权；实际取值或调用已授权回调时按需执行全局清单中的本地动作 |
+| Settings 的 [`/explicit`](../../plugins/settings/docs/development.md#显式提供执行端) | 分层解析、取值请求和回调授权；由调用方提供执行函数 |
+| Settings 默认入口 | 同样的取值与回调规则；默认按需用 Local 和 Execution 执行受信全局项目中的本地动作 |
 | 动作声明读取 | 文档读写、DSL、Schema；与 Runtime 代码装配共用 Contracts 的 `/bindings` 读取选项、检查槽位 |
 | 绑定已导入的模块 | [Actions 的 `/bind`](../../plugins/actions/README.md#直接绑定已导入的模块) 用 Contracts 的 `/plugin` 核对导出，沿用调用方提供的选项 |
 | [Execution 执行单个动作或批次](../../plugins/execution/index.ts) | 用 Contracts 的 `/slots` 识别嵌套调用，用 Schema 预检输入、校验执行结果。有[资源或调度要求](../../plugins/execution/README.md#给批次加约束)时才加载调度器 |

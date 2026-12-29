@@ -5,6 +5,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { compile } from "@just-run/build/compile";
 import { build, publish } from "../../plugins/build/index.ts";
 import { invocation } from "../../plugins/cli/invocation.ts";
 import { readSettingsDeclaration } from "../../plugins/declarations/settings.ts";
@@ -13,6 +15,15 @@ import { manageDependencies } from "../../plugins/install/install.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import type { Json } from "../../plugins/contracts/model.ts";
 import { projectWorkspace } from "../support/workspace.ts";
+
+test("Settings 显式入口打包时连延迟导入也不依赖 Local 或 Execution", async t => {
+  const { file } = await projectWorkspace(t);
+  const entry = fileURLToPath(import.meta.resolve("@just-run/settings/explicit"));
+  // 把两包及子路径标为外置，构建报告也能暴露未执行分支里的依赖。
+  const report = await compile(dirname(entry), entry, file("explicit.mjs"), entry, "library",
+    ["@just-run/local", "@just-run/execution"]);
+  assert.deepEqual([...report.external], []);
+});
 
 test("直接构建和改挂构建都拒绝凭据默认值或示例，不输出制品、不回显原文", async t => {
   const { put, file } = await projectWorkspace(t);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
+import { bindSettingsCallback as bindExplicit, type CallSettingsAction } from "@just-run/settings/explicit";
 import { bindSettingsCallback, createProviderReader, createSettings } from "../../plugins/settings/index.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
@@ -65,6 +66,36 @@ test("调用方 Schema、非 JSON 实参与全局项目配置错误可区分", a
   await assert.rejects(callback.call(1), safe("configuration"));
   const external = bindSettingsCallback(selection, context, async () => ({ ok: true, value: NaN }));
   await assert.rejects(external.call(1), safe("target-result"));
+});
+
+test("显式回调先检查消费方和调用契约，再交出 JSON 副本、目标和取消信号", async t => {
+  const { context } = await fixture(t);
+  const options = { ...context, schema: { type: "object" }, resultSchema: { type: "object" } };
+  assert.throws(() => bindExplicit({ ...selection, field: "other" }, options), safe(/未授权/));
+  const missing = bindExplicit(selection, options);
+  await assert.rejects(missing.call(1), safe("caller-input"));
+  await assert.rejects(missing.call({}), { code: "configuration", message: /CallSettingsAction/ });
+
+  const input = { message: { text: "hello" } };
+  const output = { receipt: { accepted: true } };
+  const signal = new AbortController().signal;
+  const calls: Parameters<CallSettingsAction>[] = [];
+  const callback = bindExplicit(selection, options, async (...args) => {
+    calls.push(args);
+    return { ok: true, value: output };
+  });
+  await assert.rejects(callback.call(input, AbortSignal.abort(marker)), safe("aborted"));
+  assert.equal(calls.length, 0);
+  const result = await callback.call(input, signal);
+  input.message.text = "changed";
+  output.receipt.accepted = false;
+  assert.deepEqual(calls, [["send", { message: { text: "hello" } }, context.jrHome, signal]]);
+  assert.equal(calls[0][3], signal);
+  assert.deepEqual(result, { receipt: { accepted: true } });
+  const rejected = bindExplicit(selection, options, async () => ({ ok: false, code: "target-input" }));
+  await assert.rejects(rejected.call(input), safe("target-input"));
+  const invalid = bindExplicit(selection, options, async () => ({ ok: true, value: 1 }));
+  await assert.rejects(invalid.call(input), safe("caller-result"));
 });
 
 test("环境中的 JR_HOME 为空时回调使用用户目录下的全局项目", async t => {

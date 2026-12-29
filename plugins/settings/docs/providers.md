@@ -4,8 +4,8 @@
 
 受信调用方用插件的 `settings.id`、配置名 `profile` 和字段名 `field` 匹配 `allow` 中的同一条记录。用插件标识而非命令挂载名；身份不能由业务请求自报。
 
-- 需要凭据或普通值时，用 `@just-run/settings` 或 `@just-run/settings/layers` 的 `createProviderReader` 调用内置或已注册的提供方。
-- 要把业务数据交给选定的全局动作时，用主入口的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。
+- 需要凭据或普通值时，用 `@just-run/settings`、`/explicit` 或 `/layers` 的 `createProviderReader` 调用内置或已注册的提供方。
+- 要把业务数据交给选定的全局动作时，用主入口的 [`bindSettingsCallback`](#绑定稍后调用的动作) 取得回调。要自行提供动作调用函数，可用 [`/explicit`](development.md#显式提供执行端)。
 
 只想用全局动作[计算普通默认值](requests.md)时，直接在受信设置里写请求。授权表管的是哪个消费方能取用哪个绑定。
 
@@ -107,6 +107,7 @@ console.log(retries);
 ## 绑定稍后调用的动作
 
 从 [`@just-run/settings`](development.md#从-node-调用) 导入 `bindSettingsCallback`。它同步读取 `.providers.yaml`，核对授权，返回动作名 `name` 和异步 `call(input, signal)`。
+以下使用主入口的默认执行端。
 
 - **绑定**：`use: action` 只用于回调，不能提供普通值或凭据。`with` 只填 `action`，值为全局项目可调用的本地动作名，不加调用前缀 `$`。
   例如 `messenger.send` 选直接依赖 `messenger` 公开的 `send`，无需全局项目再次导出。
@@ -162,13 +163,30 @@ console.log(callback.name, await callback.call('hello'));
 
 只授权可信动作：动作自己的实现和声明的组合不受绑定授权表沙箱限制。
 
+### 自行调用回调目标
+
+把上例的导入改为 [`@just-run/settings/explicit`](development.md#显式提供执行端)，给 `bindSettingsCallback` 传入第三个参数 `call`，类型为 `CallSettingsAction`。
+例如，在脚本中加入以下函数，重跑应输出 `accept false`，不再加载全局动作：
+
+```js
+async function call(action, input, jrHome, signal) {
+  signal?.throwIfAborted();
+  if (action !== "accept") return { ok: false, code: "configuration" };
+  if (typeof input !== "string") return { ok: false, code: "target-input" };
+  return { ok: true, value: input === "ready" };
+}
+```
+
+Settings 仍核对消费方授权、隔离 JSON 并校验调用方的输入和返回。执行端按获准的动作名绑定目标，拒绝实参在目标槽位指定其他动作，检查目标输入和结果契约，并响应可选的取消信号。
+失败时用 `{ ok: false, code }` 报告目标侧错误。未取消时，执行端抛出异常按 `target-failed` 处理。
+
 ### 处理回调错误
 
 绑定缺失、配置损坏或授权不匹配时，装配同步报错。调用失败时，按 `error.code` 区分处理；两者均不回退到其他设置或动作，诊断不包含绑定内容、输入、输出或底层异常。
 
 | 调用错误码 | 应检查或采取的行动 |
 | --- | --- |
-| `configuration` | 检查全局 JR 项目、目标的本地绑定、依赖和声明。 |
+| `configuration` | 默认执行端检查全局 JR 项目、目标的本地绑定、依赖和声明。使用 `/explicit` 时检查是否传入了 `CallSettingsAction` 及其目标配置。 |
 | `nested-input` | 从实参槽位移除调用表达式，改传业务数据。 |
 | `caller-schema` | 修正装配时提供的 `schema` 或 `resultSchema`。 |
 | `caller-input` / `caller-result` | 核对调用方约定的实参或返回值。 |

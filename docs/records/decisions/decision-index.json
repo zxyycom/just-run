@@ -112,7 +112,8 @@
       "261227-search-local-plugins-and-entries": "sha256:ae73bc7b4f2310b72450570db3c01e11dea60addcb7d0b92e3ee163189c7e923",
       "261227-separate-plugin-and-entry-descriptions": "sha256:96345aed7ec16c28a61e633c77c5bd34c31a7d216a199418b8dbf785b894bfd5",
       "261228-check-runtime-against-active-host": "sha256:f95e794c72d16eda40a68378518fe5b0808cf44615c75abc4190776c2defe7da",
-      "261228-prepare-publishable-node-projects": "sha256:0c44edb0d4a2ce2c09e9e985557fd7e4aa2659cd7c513c1d0216d44323e87c66"
+      "261228-prepare-publishable-node-projects": "sha256:0c44edb0d4a2ce2c09e9e985557fd7e4aa2659cd7c513c1d0216d44323e87c66",
+      "261229-compose-settings-with-an-executor": "sha256:8b8ea4e009eee98b23f30691a479fa2d62a845322edd5552715a01f8c89b5a6f"
     },
     "metadata": "sha256:f072a7f67ac9bc191153034906027cabefa5e80bd40e104327b177a6bf9e0d0f"
   },
@@ -1981,6 +1982,22 @@
         "node",
         "pnpm",
         "project-delivery"
+      ],
+      "relations": []
+    },
+    "261229-compose-settings-with-an-executor": {
+      "name": "compose-settings-with-an-executor",
+      "sourcePath": "261229-compose-settings-with-an-executor.md",
+      "title": "让设置的使用方选择动作执行端",
+      "status": "active",
+      "alignment": "aligned",
+      "createdAt": "2026-12-29T06:50:40Z",
+      "purpose": "在独立 Node 应用和已有宿主中沿用同一套按需设置与授权规则",
+      "background": "即使传入取值函数，默认入口的全局加载器也会随制品进入托管依赖；改用普通分层又会改变配置语义",
+      "decision": "在同一包中提供显式装配入口，保留请求与回调规则，由调用方提供执行能力；独立使用时保留全局默认装配",
+      "tags": [
+        "composition",
+        "settings"
       ],
       "relations": []
     }

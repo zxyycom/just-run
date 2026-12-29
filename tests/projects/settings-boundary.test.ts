@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import type { RunSettingsRequest } from "@just-run/settings/explicit";
 import { sourceConsumer } from "./fixtures/source-consumer.ts";
 import { projectWorkspace } from "../support/workspace.ts";
 
-test("按包名独立校验声明、读取分层和自定义默认值；主入口没有执行端时不能退回默认值", async t => {
-  const { put, add, expose, run } = await sourceConsumer(t);
+test("不安装 Local 和 Execution 也能校验声明、读取分层和显式执行请求；主入口不能退回默认值", async t => {
+  const { file, put, add, expose, run } = await sourceConsumer(t);
   for (const name of ["contracts", "schema", "paths"]) await add(name);
   const installLayers = await add("settings", ["yaml", "@just-run/dsl"]);
   await expose("settings");
@@ -14,11 +16,40 @@ test("按包名独立校验声明、读取分层和自定义默认值；主入�
 
   await add("dsl");
   await installLayers();
-  await put("global/settings/@demo/image/settings.jr/policy.yaml", {
-    provides: ["quality"], defs: { input: { n: 84 } }, run: { $defaults: { $ref: "#/defs/input" } },
-  });
+  const policy = { defs: { input: { n: 84 } }, run: { $defaults: { $ref: "#/defs/input" } } };
+  await put("global/settings/@demo/image/settings.jr/policy.yaml", { provides: ["quality"], load: "each", ...policy });
   await run("settings-consumer.mjs", "layers");
   await run("settings-consumer.mjs", "default");
+
+  const entry = await put("app/explicit.mjs", 'export * from "@just-run/settings/explicit";');
+  const explicit: typeof import("@just-run/settings/explicit") = await import(pathToFileURL(entry).href);
+  const context = { home: file("home"), cwd: file("app"), jrHome: file("global"), env: {} };
+  const declaration = { id: "@demo/image", fields: { quality: 80, width: { type: "integer", shared: true }, format: "png" } };
+  const shared = await put("global/settings/.shared.yaml", "width: {$double: 32}");
+  const passive = explicit.createSettings(declaration, context);
+  assert.deepEqual(passive.inspect("width").requests, [{ file: shared, provides: ["width"], load: "first" }]);
+  assert.deepEqual((await passive.resolve(["quality", "format"], { quality: 0 })).values, { quality: 0, format: "png" });
+  await assert.rejects(passive.resolve("quality"), /RunSettingsRequest/);
+  await assert.rejects(passive.resolve("width"), /RunSettingsRequest/);
+
+  let quality = 84;
+  const execute: RunSettingsRequest = async (request, root) => {
+    assert.equal(root, context.jrHome);
+    assert.deepEqual(request, policy);
+    return { quality: quality++ };
+  };
+  const settings = explicit.createSettings(declaration, context, execute);
+  assert.equal((await settings.resolve("quality")).values.quality, 84);
+  assert.equal((await settings.resolve("quality")).values.quality, 85);
+  let widthCalls = 0;
+  const widths = explicit.createSharedSettings([declaration], context, async request => {
+    assert.deepEqual(request, { run: { $double: 32 } });
+    widthCalls++;
+    return 64;
+  });
+  assert.equal((await widths.resolve()).values.width, 64);
+  assert.equal((await widths.resolve()).values.width, 64);
+  assert.equal(widthCalls, 1);
 });
 
 test("全局入口只在实际需要时装配；取值和已授权回调都只认全局本地动作", async t => {

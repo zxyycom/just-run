@@ -20,8 +20,8 @@ const diagnostics = {
 
 class CallbackError extends Error {
   readonly code: keyof typeof diagnostics;
-  constructor(code: keyof typeof diagnostics) {
-    super(diagnostics[code]);
+  constructor(code: keyof typeof diagnostics, message: string = diagnostics[code]) {
+    super(message);
     this.name = code === "aborted" ? "AbortError" : "SettingsCallbackError";
     this.code = code;
   }
@@ -55,7 +55,7 @@ function check(value: Json, validate: ReturnType<typeof validator>, code: "calle
 export function bindSettingsCallback(
   selection: ProviderSelection,
   context: { home?: string; jrHome?: string; env?: ProviderEnv; schema?: unknown; resultSchema?: unknown } = {},
-  callAction: CallSettingsAction,
+  callAction?: CallSettingsAction,
 ): { name: string; call(input: unknown, signal?: AbortSignal): Promise<unknown> } {
   const { home = homedir(), env = process.env } = context;
   const binding = selectProvider(selection, home);
@@ -89,6 +89,7 @@ export function bindSettingsCallback(
         }
         check(value, contract.input, "caller-input");
         if (signal?.aborted) throw cancelled();
+        if (callAction === undefined) throw new CallbackError("configuration", "回调缺少执行端，请传入 CallSettingsAction");
         let result;
         try {
           result = await callAction(action, value, jrHome, signal);

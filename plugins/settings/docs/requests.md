@@ -7,7 +7,8 @@
 - 计算单个字段，在[字段内填写动作](#为单个字段填写动作)，动作直接返回该字段的值。
 - 一次生成多个字段、返回对象字段或每次都要重新取值，用[单独的请求文件](#放置和执行规则)，动作返回一份设置对象。
 
-**只使用受信的设置目录和全局项目**：`resolve()` 可能执行本机代码。两种写法都从 `<JR_HOME>/jr.yaml` 选择本地动作，不经过[提供方授权表](providers.md)。管理命令只做[预检](../README.md#结果不完整时)。
+**只使用受信的设置目录和全局项目**：`resolve()` 可能执行本机代码。主入口默认从 `<JR_HOME>/jr.yaml` 选择本地动作，不经过[提供方授权表](providers.md)。管理命令只做[预检](../README.md#结果不完整时)。
+需要[自行执行取值请求](#自行执行取值请求)时，两种请求的写法、按需取值和结果校验相同。
 
 ## 为单个字段填写动作
 
@@ -103,7 +104,7 @@ console.log(JSON.stringify(await settings.resolve("quality"))); // 85，sources.
 
 ## 放置和执行规则
 
-取值只允许本地单次调用。入口动作和组合内部动作都按各自声明处的清单检查；命中该层的 `deployment` 就拒绝调用，不回退到同名本地模块。
+默认执行端只允许本地单次调用。入口动作和组合内部动作都按各自声明处的清单检查；命中该层的 `deployment` 就拒绝调用，不回退到同名本地模块。
 
 读取全局层请求时全局根须为绝对路径，读取用户层请求时用户主目录须为绝对路径。即使请求放在用户层，执行时也需要绝对路径的全局项目根。
 
@@ -130,3 +131,31 @@ console.log(JSON.stringify(await settings.resolve("quality"))); // 85，sources.
 | `each` | 重新执行。 |
 
 请求内容改变后，旧计算仍返回给原调用方，但不会填入新版本的缓存。动作可以再次读取同一来源，需有终止条件。只有实际运行的动作才接着当前[动作调用链](../../actions/docs/binding.md#动作嵌套深度)计层。
+
+## 自行执行取值请求
+
+给 [`/explicit`](development.md#显式提供执行端) 的 `createSettings` 或 `createSharedSettings` 传入第三个参数，类型为 `RunSettingsRequest`。
+`run(request, jrHome)` 收到未展开的 `{ run, defs? }` 副本和全局根，不含 `provides` 或 `load`。
+
+由执行端按受信绑定解释请求，异步返回单字段值或文件请求声明的对象。Settings 复制并检查 JSON，按声明校验字段、来源和取值结果。
+
+例如，在新的隔离用户目录创建 `.config/jr/settings/@demo/image/settings.yaml`，只写 `quality: {$double: 42}`。
+在已[按包安装](development.md#改用-node-包交付)的临时项目中保存 `explicit.mjs`，运行 `node explicit.mjs "<隔离用户目录的绝对路径>"`：
+
+```js
+import { createSettings } from "@just-run/settings/explicit";
+
+const home = process.argv[2];
+if (!home) throw Error("请传入隔离用户目录");
+const context = { home, cwd: home, env: {} };
+const image = { id: "@demo/image", fields: { quality: 80, format: "png" } };
+async function run(request) {
+  const n = request.run.$double;
+  if (typeof n !== "number") throw Error("示例只支持 $double 和数字参数");
+  return n * 2;
+}
+console.log((await createSettings(image, context).resolve("format")).values.format); // png
+console.log((await createSettings(image, context, run).resolve("quality")).values.quality); // 84
+```
+
+此例不需要 `jr.yaml`。省略第二次创建时的 `run` 再读质量，会报缺少 `RunSettingsRequest`，不返回默认值 80。

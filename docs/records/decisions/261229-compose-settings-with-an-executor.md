@@ -1,0 +1,30 @@
+---
+title: 让设置的使用方选择动作执行端
+id: 261229-compose-settings-with-an-executor
+status: active
+alignment: aligned
+createdAt: 2026-12-29T06:50:40Z
+purpose: 在独立 Node 应用和已有宿主中沿用同一套按需设置与授权规则
+background: 即使传入取值函数，默认入口的全局加载器也会随制品进入托管依赖；改用普通分层又会改变配置语义
+decision: 在同一包中提供显式装配入口，保留请求与回调规则，由调用方提供执行能力；独立使用时保留全局默认装配
+tags:
+  - composition
+  - settings
+relations: []
+---
+
+## 目的
+
+用户在受信设置里写一次 `quality: {$policy: 42}`。使用插件的程序能选择由谁运行 `policy`，不用自己实现字段覆盖、按需取值和结果校验。
+
+## 背景
+
+[默认入口](261226-resolve-settings-actions-at-default-entry.md)让独立脚本能直接计算设置。
+宿主已经选好动作时，即使传入取值函数，[完整发行件](../investigations/261228-compare-hosted-plugin-artifacts.md)仍可能带入不会使用的全局加载器。
+只用普通分层会把动作当成数据；改用裸包能改变接入结果，却不能让[另建的本地调用](../investigations/261229-trace-settings-execution.md)沿用宿主的绑定和额度。
+
+## 决策
+
+- 采用: [Settings](../../../plugins/settings/docs/development.md#从-node-调用) 在同一包内分开提供显式装配和默认装配。显式入口识别完整的取值请求和回调，只使用调用方提供的执行函数。主入口为独立使用者补上受信全局项目的本地执行能力。
+- Settings 决定[何时求值](261225-select-settings-by-demand.md)，负责校验字段、隔离传递的 JSON，并按[消费方授权](261225-authorize-default-callbacks-by-consumer.md)选择回调、核对调用方契约。执行端负责目标的绑定、调用及目标契约。
+- 只有用到需要计算的字段或实际调用回调时才需要执行能力。缺少执行端时明确失败；预检、普通值和已被覆盖的取值请求仍可独立使用。

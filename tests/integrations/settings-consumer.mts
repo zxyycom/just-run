@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SettingsProviders } from "@just-run/settings";
+import type { CallSettingsAction, RunSettingsRequest } from "@just-run/settings/explicit";
 
 // 在首次导入前跟踪包内引用，防止绝对路径回到仍存在的作者目录。
 const roots = ["@just-run/settings", "@just-run/settings-copy"].map(name => {
@@ -30,6 +31,22 @@ registerHooks({
 const { validateSettingsDeclaration } = await import("@just-run/settings/schema");
 const layers = await import("@just-run/settings/layers");
 assert.deepEqual(layers.createSettings({ id: "static", fields: { quality: 75 } }).resolveSync().values, { quality: 75 });
+// 同一包的主入口能执行全局 double，显式入口不能在缺项时借用它。
+const explicit = await import("@just-run/settings/explicit");
+const image = { id: "fixture", fields: { quality: 81, format: "png", width: 0 } };
+const selection = { plugin: "fixture", field: "transform", from: "calculate" };
+await assert.rejects(explicit.createSettings(image).resolve("width"), /RunSettingsRequest/);
+await assert.rejects(explicit.bindSettingsCallback(selection).call(21), { code: "configuration" });
+const run: RunSettingsRequest = async ({ run }, root) => {
+  assert.equal(root, process.env.JR_HOME);
+  assert.deepEqual(run, { $double: 32 });
+  return 96;
+};
+const call: CallSettingsAction = async (name, input) => name === "double" && typeof input === "number"
+  ? { ok: true, value: input * 3 } : { ok: false, code: "target-input" };
+assert.equal((await explicit.createSettings(image, {}, run).resolve("width")).values.width, 96);
+assert.equal(await explicit.bindSettingsCallback(selection, {}, call).call(21), 63);
+
 const { createProviderReader, bindSettingsCallback, createSettings } = await import("@just-run/settings");
 const quality = (value: unknown) => ({ id: "fixture", fields: { quality: { type: "integer", default: value } } });
 validateSettingsDeclaration(quality(80));
@@ -38,7 +55,7 @@ const providers: SettingsProviders = {};
 createProviderReader({ providers });
 const { default: readSettings } = await import("./settings-command.mts");
 assert.deepEqual(await readSettings(), { quality: 67, source: "user", format: "webp", width: 64 });
-const callback = bindSettingsCallback({ plugin: "fixture", field: "transform", from: "calculate" });
+const callback = bindSettingsCallback(selection);
 assert.equal(callback.name, "double");
 assert.equal(await callback.call(21), 42);
 

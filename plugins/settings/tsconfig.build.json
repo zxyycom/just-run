@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": { "rootDir": "../..", "noResolve": true, "typeRoots": ["../../node_modules/@types"] },
   "files": [
-    "index.ts", "layers.ts", "declaration.ts", "settings.ts", "contract.ts", "schema.ts",
+    "index.ts", "explicit.ts", "layers.ts", "declaration.ts", "settings.ts", "contract.ts", "schema.ts",
     "providers.ts", "callbacks.ts", "requests.ts",
     "../contracts/model.ts", "../contracts/values.ts"
   ],

@@ -41,7 +41,7 @@ exports:
           docs: ./README.md#可选统计
           examples: [{}]
         match <file>:
-          call: ./file-command.ts#matchFile
+          call: ./commands.ts#matchFile
           description: 按整份请求离线比较路线、题目转换和上游题数，不读附件、不发送
           docs: ./README.md#按整份请求匹配
           examples: [{file: examples/match.yaml}]
@@ -79,12 +79,12 @@ exports:
           call: ./file-command.ts#checkFile
           examples: [{file: examples/single.yaml}, {file: '-'}]
         check-media <file>:
-          call: ./file-command.ts#checkMediaFile
+          call: ./commands.ts#checkMediaFile
           description: 读取并校验附件，统计附件和编码后正文大小，不发送
           docs: ./README.md#检查附件与固定版本
           examples: [{file: '-'}]
         run <file>:
-          call: ./file-command.ts#runFile
+          call: ./commands.ts#runFile
           description: 读取附件，经受信设置的默认通道发送，启用统计时记录本机用量；报错也可能计费，重试前先核对通道记录
           docs: ./README.md#发送与读取答案
           examples: [{file: examples/single.yaml}]
@@ -143,20 +143,20 @@ exports:
     check:
       $merge:
         - $/defs/request
-        - module: ./commands.ts#check
+        - module: ./check.ts#check
           readOnly: true
           description: 可取上游文字，离线检查模型、材料声明和题目展开，不读附件、不发送
           docs: ./README.md#在-jr-项目中复用
     check-media:
       $merge:
         - $/defs/request
-        - module: ./commands.ts#checkMedia
+        - module: ./media-actions.ts#checkMedia
           description: 检查题目，读取并校验附件，返回附件和正文大小，不发送
           docs: ./README.md#检查附件与固定版本
     system-one:
       $merge:
         - $/defs/request
-        - module: ./commands.ts#run
+        - module: ./media-actions.ts#run
           schema: ./resources/schemas/request.schema.json
           examples:
             - format: vercel

@@ -14,7 +14,8 @@ import { inspect } from "@just-run/system-one/inspect";
 import decide from "../src/action.ts";
 import { examples, singleExample } from "../src/discovery.ts";
 import { commands } from "./cli.ts";
-import { checkFile, runFile } from "../file-command.ts";
+import { runFile } from "../commands.ts";
+import { checkFile } from "../file-command.ts";
 import { defaultChannel, offline } from "./offline.ts";
 
 const root = join(import.meta.dirname, "..");

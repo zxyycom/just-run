@@ -7,7 +7,7 @@ import { loadActions } from "../../../local/requests.ts";
 import { expand } from "../../../dsl/request.ts";
 import { createRuntime } from "../../../execution/runtime.ts";
 import { commands } from "./cli.ts";
-import { runFile } from "../file-command.ts";
+import { runFile } from "../commands.ts";
 import { callbackWorkspace, offline, provider, recorded } from "./offline.ts";
 
 const manifest = join(import.meta.dirname, "../jr.yaml");

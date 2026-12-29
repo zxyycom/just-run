@@ -1,16 +1,12 @@
 import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { defaultCallback, systemOneSettings } from "./settings.ts";
-import { observer } from "./metrics.ts";
-import decide, { inspectMedia } from "./src/action.ts";
 import { inspect } from "./src/inspect.ts";
 import { questionSchema } from "./src/discovery.ts";
-import { match } from "./src/match.ts";
 import { checkSchema } from "./src/request.ts";
 
-type FileInput = { file: string };
-type Command = {
+export type FileInput = { file: string };
+export type Command = {
   cli: { cwd: string; stdin(): AsyncIterable<Uint8Array | string> };
   signal: AbortSignal;
 };
@@ -28,7 +24,7 @@ export function singleSchema(input: { kind?: string }) {
 }
 
 // 单次文档是数据。命令行决定是否发送，文件和管道都不能注入 JR 动作。
-async function readInput({ file }: FileInput, { cli, signal }: Command): Promise<unknown> {
+export async function readInput({ file }: FileInput, { cli, signal }: Command): Promise<unknown> {
   signal.throwIfAborted();
   const chunks: Buffer[] = [];
   let size = 0;
@@ -67,7 +63,7 @@ async function readInput({ file }: FileInput, { cli, signal }: Command): Promise
   }
 }
 
-async function single(input: FileInput, ctx: Command) {
+export async function single(input: FileInput, ctx: Command) {
   const data = await readInput(input, ctx);
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("System One：需要单次输入对象");
   if ("run" in data || "tasks" in data || "variants" in data) {
@@ -79,25 +75,6 @@ async function single(input: FileInput, ctx: Command) {
   return data;
 }
 
-export async function matchFile(input: FileInput, ctx: Command) {
-  return match(await readInput(input, ctx));
-}
-
 export async function checkFile(input: FileInput, ctx: Command) {
   return inspect(await single(input, ctx));
-}
-
-export async function checkMediaFile(input: FileInput, ctx: Command) {
-  return inspectMedia(await single(input, ctx), ctx.signal);
-}
-
-export async function runFile(input: FileInput, ctx: Command) {
-  const request = await single(input, ctx);
-  const settings = systemOneSettings();
-  return decide(request, {
-    async resolveChannel() {
-      const callback = await defaultCallback(settings, "via", ctx.signal);
-      return { via: "$" + callback.name, send: wire => callback.call(wire, ctx.signal) };
-    },
-  }, ctx.signal, observer(settings), settings);
 }

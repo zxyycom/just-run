@@ -63,7 +63,10 @@ test("两个单独可读的契约内联后超过 1 MiB，不交付无法读取�
   const source = await readAll(await put("src/jr.yaml", { name: "sample" }));
   const description = "甲".repeat(175_000);
   const action = () => ({ module: "read.mjs", schema: { type: "string", description } });
-  assert.throws(() => actionManifest(source, "1.0.0", { read: action(), copy: action() }), /src[/\\]jr\.yaml.*1 MiB/);
+  const single = actionManifest(source, "1.0.0", { read: action() });
+  assert.partialDeepStrictEqual(parseRequest(single.content, "yaml"), { exports: { actions: { read: action() } } });
+  assert.throws(() => actionManifest(source, "1.0.0", { read: action(), copy: action() }),
+    /src[/\\]jr\.yaml.*随版动作清单.*1 MiB/);
 });
 
 test("随版清单文本未超限，但内联 Schema 中的长路径超过展开预算", async t => {
@@ -72,5 +75,5 @@ test("随版清单文本未超限，但内联 Schema 中的长路径超过展开
   // 长键只写一次，展开时每个数组成员的路径都包含它。
   const schema = { type: "object", examples: [{ ["x".repeat(9000)]: Array(1000).fill(0) }] };
   const read = { module: "read.mjs", schema };
-  assert.throws(() => actionManifest(source, "1.0.0", { read }), /src[/\\]jr\.yaml.*清单展开超限/);
+  assert.throws(() => actionManifest(source, "1.0.0", { read }), /src[/\\]jr\.yaml.*随版动作清单.*清单展开超限/);
 });

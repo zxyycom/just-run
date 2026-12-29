@@ -1,4 +1,5 @@
 import { object, type Json } from "@just-run/contracts/values";
+import { parseRequest } from "./document.ts";
 import type { Selection } from "./expansion.ts";
 import { manifestExpansion, type ManifestTrace } from "./manifest.ts";
 
@@ -72,10 +73,12 @@ export function resourceFragment(doc: Json, file: string, version?: string) {
   return fragment;
 }
 
-export function commandFragment(doc: Json, pointer: string, file?: string, sources?: Record<string, string>) {
+export function commandFragment(
+  doc: Json, pointer: string, file?: string, sources?: Record<string, string>, onRead?: (path: string) => void,
+) {
   if (!object(doc)) throw new Error("项目清单顶层必须是对象");
   if (!pointer.startsWith("#/defs/")) throw new Error("内部命令需要 #/defs/ 指针");
-  const { read, collect } = manifestExpansion(doc, file);
+  const { read, collect } = manifestExpansion(doc, file, onRead && { onRead });
   return collect(read({ $ref: pointer }, pointer, "command"), sources, pointer.slice(1));
 }
 
@@ -90,7 +93,16 @@ function expand(doc: Json, file?: string, trace?: ManifestTrace): Json {
 // onRead 接收实际读取的数据文件绝对路径，包括未用定义和被合并覆盖的分支。
 // manifestReferences 只追踪保留在展开结果中的引用，不能代替读取记录。
 export function expandManifest(doc: Json, file?: string, onRead?: (path: string) => void): Json {
-  return expand(doc, file, { onRead });
+  return expand(doc, file, onRead && { onRead });
+}
+
+// 内联清单必须仅凭交付文本就能展开。at 只用于报错，不能作为补读数据的基准。
+export function checkInlineManifest(content: string, at: string): void {
+  try {
+    expandManifest(parseRequest(content, "yaml"));
+  } catch (cause) {
+    throw new Error(at + "：" + (cause instanceof Error ? cause.message : "清单无效"), { cause });
+  }
 }
 
 export function manifestReferences(doc: Json, file: string) {

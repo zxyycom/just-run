@@ -1,8 +1,7 @@
 import { hash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { expandManifest } from "@just-run/dsl";
-import { parseRequest } from "@just-run/dsl/document";
+import { checkInlineManifest } from "@just-run/dsl";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "./artifact-store.ts";
 import { digest } from "@just-run/contracts/json";
@@ -47,8 +46,15 @@ function cacheRoot(source: string, root = home()) {
   return join(root, "cache", key);
 }
 
+// 目录名和缓存锁必须来自同一份序列化结果，包含整棵锁定的依赖树。
+function cacheEntry(pin: Pin, root: string) {
+  const lock = JSON.stringify(pin);
+  const dir = join(cacheRoot(identity(pin), root), pin.version, hash("sha256", lock));
+  return { dir, lock };
+}
+
 export function directory(pin: Pin, root = home()) {
-  return join(cacheRoot(identity(pin), root), pin.version, hash("sha256", JSON.stringify(pin)));
+  return cacheEntry(pin, root).dir;
 }
 
 // 候选可能来自另一个 JR_HOME。只在 cache/<来源>/<版本>/<锁摘要> 反查本版锁。
@@ -64,9 +70,9 @@ export async function cachedManifestPin(file: string) {
   const data = await readText(lock);
   if (data === undefined) throw new Error(lock + " 缺失");
   const pin = locked(data, lock, "browse");
-  if (!("source" in pin) || !sameLocation(dir, directory(pin, root)) || JSON.stringify(pin) !== data) {
-    throw new Error(lock + " 内容不符");
-  }
+  if (!("source" in pin)) throw new Error(lock + " 内容不符");
+  const expected = cacheEntry(pin, root);
+  if (!sameLocation(dir, expected.dir) || expected.lock !== data) throw new Error(lock + " 内容不符");
   return pin;
 }
 
@@ -130,31 +136,38 @@ export function managementCommand(file: string, command: string) {
   return "global-jr " + command + target;
 }
 
-type Materialization = { validate(pin: Pin, dir: string): Promise<void> } | { repair: string; mode?: "browse" };
+function manifestText(pin: Pin) {
+  const sources: Record<string, string> = Object.create(null);
+  for (const [alias, child] of Object.entries(pin.plugins)) sources[alias] = child.source;
+  return JSON.stringify(installedManifest(pin, sources));
+}
+
+function checkedManifestText(pin: Pin, at: string) {
+  const manifest = manifestText(pin);
+  checkInlineManifest(manifest, "无法生成安装清单 " + at);
+  return manifest;
+}
+
+// 本机发行版一旦固定就不能同版替换。先按最终定位的整棵依赖树验收，不写缓存或锁。
+export function checkInstallManifests(pin: Pin) {
+  for (const child of Object.values(pin.plugins)) checkInstallManifests(child);
+  checkedManifestText(pin, pin.name + "@" + pin.version + " (" + manifestLocation(pin) + ")");
+}
+
+type Materialization = { validate(pin: Pin, dir: string): void | Promise<void> } | { repair: string; mode?: "browse" };
 
 export async function materialize(pin: Pin, mode: Materialization, checks = new ArtifactChecks()): Promise<string> {
   const install = "validate" in mode;
   const browse = !install && mode.mode === "browse";
   if (install) checkRevision(await cachedVersion(identity(pin), pin.version), pin);
-  const dir = directory(pin);
-  const file = join(dir, "jr.yaml");
   const { source, artifacts, plugins } = pin;
-  const sources: Record<string, string> = Object.create(null);
-  for (const [alias, child] of Object.entries(plugins)) {
-    // 浏览只核对选中项目的锁和清单。走到子项目时再按它的锁选源。
-    if (!browse) await materialize(child, mode, checks);
-    sources[alias] = child.source;
-  }
+  // 浏览只核对选中项目的锁和清单。走到子项目时再按它的锁选源。
+  if (!browse) for (const child of Object.values(plugins)) await materialize(child, mode, checks);
   try {
-    const manifest = JSON.stringify(installedManifest(pin, sources));
-    // 内联后文本和展开路径都可能变长。发行声明不再读取作者文件，查询仍只比对原文。
-    if (install) {
-      try { expandManifest(parseRequest(manifest, "yaml")); }
-      catch (cause) {
-        const reason = cause instanceof Error ? cause.message : "格式错误";
-        throw new Error("无法生成安装清单 " + file + "：" + reason, { cause });
-      }
-    }
+    const { dir, lock } = cacheEntry(pin, home());
+    const file = join(dir, "jr.yaml");
+    // 安装前验收内联后的文本和展开预算；查询仍只比对原文。
+    const manifest = install ? checkedManifestText(pin, file) : manifestText(pin);
     await checkDirectory(dir, home());
     if (!browse) {
       for (const [path, spec] of Object.entries(artifacts)) {
@@ -163,7 +176,7 @@ export async function materialize(pin: Pin, mode: Materialization, checks = new 
     }
     if (install) await mode.validate(pin, dir);
     // 入口只含公开声明，内部依赖继续用所属项目的锁。最后写锁，供显式选版定位。
-    for (const [path, expected] of [[file, manifest], [join(dir, "jr.lock"), JSON.stringify(pin)]]) {
+    for (const [path, expected] of [[file, manifest], [join(dir, "jr.lock"), lock]]) {
       if (await regularFile(path) && await readFile(path, "utf8") === expected) continue;
       if (!install) throw new Error(path + " 缺失或内容不符");
       await replace(path, expected);

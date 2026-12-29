@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtempDisposable, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stringify } from "yaml";
 
 await using temp = await mkdtempDisposable(join(tmpdir(), "jr author-"));
 const home = join(temp.path, "home");
@@ -42,6 +43,10 @@ const original = (await readdir(author)).sort();
 assert.throws(() => jr(temp.path, "install", "stamp"), { status: 1, stderr: /未找到发行清单/ });
 assert.throws(() => jr(author, "install", ".", "--source", "local"), { status: 1, stderr: /--source/ });
 assert.throws(() => jr(author, "install", "./jr.yaml"), { status: 1, stderr: /artifacts/ });
+// 反斜杠在 YAML 普通标量中不用转义，写入缓存 JSON 时才超过 1 MiB。失败不能占用该版。
+await writeFile(manifest, stringify({ ...project, extra: "x" + "\\".repeat(530_000) }));
+assert.throws(() => jr(author, "install", "."), { status: 1, stderr: /安装清单.*jr\.yaml.*1 MiB/ });
+await writeFile(manifest, JSON.stringify(project));
 jr(author, "install", ".");
 assert(!existsSync(join(home, "jr.lock")));
 assert.throws(() => jr(temp.path, "stamp"), { status: 1, stdout: "", stderr: /找不到公开命令.*stamp/ });

@@ -23,7 +23,10 @@ import { candidateCommands, listEntries } from "@just-run/declarations/discovery
 import { findDependencySource, selectDependency } from "@just-run/sources/resolve";
 import { inCurrentPath } from "./command-path.ts";
 import { commandTarget } from "@just-run/cli/mounts";
-import { cachedRevisions, checkRevision, compatible, declaredPins, directory, downloaded, globalManifest, identity, localize, localized, managementCommand, matches, materialize, relativePin } from "@just-run/sources/cache";
+import {
+  cachedRevisions, checkInstallManifests, checkRevision, compatible, declaredPins, directory, downloaded,
+  globalManifest, identity, localize, localized, managementCommand, matches, materialize, relativePin,
+} from "@just-run/sources/cache";
 
 type Target = { alias: string; source: string; module: string } | { alias: string; source?: string; entry: string | undefined };
 type Commands = Map<string, Target>;
@@ -145,10 +148,10 @@ async function changeLinks(
   }
 }
 
-async function directRelease(file: string) {
+async function directRelease(file: string, source = file) {
   const pin = await release(file, file);
   if (!pin) throw new Error(file + "：需要带 artifacts 的发行描述");
-  return localize(file, pin);
+  return localize(source, pin);
 }
 
 export type AuthorBuild = (file: string, dist: string, feed: string) => Promise<{ version: string; manifest: string }>;
@@ -189,8 +192,8 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
   const { version, manifest } = published;
   const dest = join(base, version);
   const source = join(dest, "jr.yaml");
-  const staged = await directRelease(manifest);
-  const next = { ...staged, source };
+  // 从暂存清单读发行描述，按移入后的地址定位各层依赖。
+  const next = await directRelease(manifest, source);
   await checkDirectory(dest, home());
   if (await lstat(dest).catch(absent)) {
     await regularFile(source);
@@ -201,8 +204,9 @@ async function installAuthor(dir: string, consumer: string, state: Awaited<Retur
   }
   // 作者目录安装会在常规 prepare 之前写入内容仓并固定本机发行版。
   checkReleaseRuntime(next);
+  checkInstallManifests(next);
   // 只合并本次内置发布的暂存制品，不把作者源码或外部发行源链接到内容仓。
-  const location = manifestLocation(staged);
+  const location = manifestLocation({ ...next, source: manifest });
   const checks = new ArtifactChecks();
   for (const spec of Object.values(next.artifacts)) {
     const target = address(location, spec.url);

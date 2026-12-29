@@ -19,10 +19,10 @@ relations: []
 
 ## 背景
 
-[默认入口](261226-resolve-settings-actions-at-default-entry.md)让独立脚本能直接计算设置。
-在[静态值对照](../investigations/261228-compare-hosted-plugin-artifacts.md)中，只用默认入口读取数字的完整发行件也带入了全局加载器，托管预览因此失败。
-宿主可以传入自己的取值函数来替换运行时调用，但只要插件仍依赖默认入口，构建时就不保证能排除默认加载器。
-只用普通分层会把动作当成数据；改用裸包能改变接入结果，却不能让[另建的本地调用](../investigations/261229-trace-settings-execution.md)沿用宿主的绑定和额度。
+[默认入口](261226-resolve-settings-actions-at-default-entry.md)让独立脚本能直接计算设置。在[静态值对照](../investigations/261228-compare-hosted-plugin-artifacts.md)中，只读一个数字的完整发行件也带入了全局加载器，托管预览因此失败。
+传入取值函数能替换运行时调用，[不能保证构建时排除默认加载器](../investigations/261229-verify-hosted-settings.md#settings只换导入入口)。
+
+只用普通分层会把动作当成数据。改用裸包能改变接入结果，却不能让[另建的本地调用](../investigations/261229-trace-settings-execution.md)沿用宿主的绑定和额度。
 
 ## 决策
 

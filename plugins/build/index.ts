@@ -6,9 +6,8 @@ import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
-import { parseAction } from "@just-run/actions/read";
+import { checkReleaseActions } from "@just-run/actions/read";
 import { digest } from "@just-run/contracts/json";
-import { checkSchemas } from "@just-run/schema";
 import { fileSha256 } from "@just-run/paths/fingerprint";
 import { commandRuntime } from "@just-run/declarations/command-runtime";
 import { entryInfo } from "@just-run/sources/metadata";
@@ -543,11 +542,7 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
     throw new Error(dir + "：构建记录不匹配，请重新构建");
   }
   // 只有要写入清单的声明需要在处理前排除非有限数和过深结构，制品溯源图不计入清单。
-  try {
-    documentValue({ exports: report.exports, settings: report.settings ?? null });
-  } catch (cause) {
-    throw new Error(record + "：" + (cause instanceof Error ? cause.message : "交付声明无效"), { cause });
-  }
+  documentValue({ exports: report.exports, settings: report.settings ?? null }, record + " 交付声明");
   const modules = Object.entries(report.files);
   for (const [key] of modules) filename(key);
   const files = [...modules, ...Object.entries(report.resources ?? {})];
@@ -648,13 +643,7 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
     }));
     // 相对路径也计入展开预算。按最终位置展开版本清单，依赖树只从索引解析一次。
     const { pin } = releaseMetadata(await document(versionManifest), join(dest, "jr.yaml"));
-    // 这里的动作来自已展开的 JSON，制品映射已经核对。外置契约只读已验摘要的暂存文件。
-    const actions = (pin.exports.actions ?? {}) as Record<string, Json>;
-    const staged = { file: versionManifest, name: pin.name, version: pin.version, limits: pin.limits, actions, plugins: {} };
-    for (const key of Object.keys(actions)) {
-      const { at, options } = parseAction(staged, key, "exports.actions");
-      checkSchemas(options, at);
-    }
+    checkReleaseActions(pin, next);
     versions[version] = "./" + version + "/jr.yaml";
     const pending = join(stage, "jr.yaml");
     await writeFile(pending, stringify({

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { hash } from "node:crypto";
+import { lstat, readFile, readdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { object } from "@just-run/contracts/values";
 import { maxDocumentBytes, readJson } from "@just-run/dsl/document";
-import { selectedManifest } from "@just-run/sources/release";
+import { resolveRelease, selectedManifest } from "@just-run/sources/release";
 import { authorCommand } from "../../plugins/build/author.ts";
 import { readInvocation } from "../../plugins/build/inputs.ts";
 import { publishFeed } from "../../plugins/build/release.ts";
@@ -109,12 +110,13 @@ test("构建记录的输入图超过请求字节和节点上限，仍可发布�
   // 只放大溯源数据，不创建十万个模块，也不改变要发布的声明和制品。
   const report = await readJson(file("dist/build.json"));
   assert(object(report) && object(report.files) && object(report.files["read.mjs"]));
-  report.files["read.mjs"].inputs = Array.from({ length: 100_000 }, (_, i) => "src/" + i + ".ts");
+  report.files["read.mjs"].inputs = Array.from({ length: 100_000 }, (_, i) => i + ".mjs");
   const text = JSON.stringify(report);
   assert(Buffer.byteLength(text) > maxDocumentBytes);
   await put("dist/build.json", text);
   const { manifest } = await publishFeed({ directory: path });
-  const { doc } = await selectedManifest(manifest);
+  const { doc, file: selected } = await selectedManifest(manifest);
+  assert.equal(selected, file("feed/1.0.0/jr.yaml"));
   assert.deepEqual(doc.exports, { actions: { read: "read.mjs" }, catalog: { shelf: 3 } });
 });
 
@@ -131,31 +133,38 @@ test("发布检查实际交付的动作声明和回调契约，不加载实现�
   const actions = report.exports.actions;
   const action = actions.read;
   assert(object(action));
-  async function publish() {
+  async function rejectPublication(reason: RegExp) {
     await put("dist/build.json", report);
-    return publishFeed({ directory: path });
+    await assert.rejects(publishFeed({ directory: path }), reason);
+    await assert.rejects(lstat(file("feed/jr.yaml")), { code: "ENOENT" });
+    await assert.rejects(lstat(file("feed/1.0.0")), { code: "ENOENT" });
   }
   // 这个引用在索引中可展开，选中版本后却没有 versions。
   actions.read = { ...action, version: { $ref: "#/versions/1.0.0" } };
-  await assert.rejects(publish(), /1\.0\.0[/\\]jr\.yaml.*引用不存在.*#\/versions/);
+  await rejectPublication(/1\.0\.0[/\\]jr\.yaml.*引用不存在.*#\/versions\/1\.0\.0/);
   actions.read = { ...action, hosted: "yes" };
-  await assert.rejects(publish(), /exports\.actions\.read\.hosted.*布尔值/);
+  await rejectPublication(/exports\.actions\.read\.hosted.*布尔值/);
   actions.read = { ...action, callbacks: { "/next": { resultSchema: { type: "invalid" } } } };
-  await assert.rejects(publish(), /exports\.actions\.read\.callbacks.*\/next.*resultSchema.*编译失败/);
+  await rejectPublication(/exports\.actions\.read\.callbacks.*\/next.*resultSchema.*编译失败/);
   actions.read = action;
-  assert.equal((await publish()).version, "1.0.0");
+  await put("dist/build.json", report);
+  const { manifest } = await publishFeed({ directory: path });
+  const { doc } = await selectedManifest(manifest, "1.0.0");
+  assert.partialDeepStrictEqual(doc.exports, { actions: { read: { hosted: true } } });
 });
 
 test("发行索引可读但版本清单超限时，保留旧版且不占用新版本", async t => {
   const { path, file, put } = await projectWorkspace(t);
+  const lib = "export default () => 1;";
+  await put("lib.mjs", lib);
   await put("lib.yaml", {
     name: "lib", version: "1.0.0", exports: { actions: { run: "lib.mjs" } },
-    artifacts: { default: { "lib.mjs": { url: "./lib.mjs", sha256: "a".repeat(64) } } },
+    artifacts: { default: { "lib.mjs": { url: "./lib.mjs", sha256: hash("sha256", lib) } } },
   });
   // 每个别名在版本目录都多一级 ../，使版本清单比带两条版本记录的索引更长。
   const plugins = Object.fromEntries(Array.from({ length: 32 }, (_, i) => ["lib" + i, "./lib.yaml"]));
-  await put("read.mjs", "export default x => x;");
   async function publish(version: string, description: string) {
+    await put("read.mjs", "export default () => " + JSON.stringify(version) + ";");
     const source = await put("jr.yaml", {
       name: "book", version, description, plugins, exports: { actions: { read: "./read.mjs" } },
     });
@@ -163,6 +172,7 @@ test("发行索引可读但版本清单超限时，保留旧版且不占用新�
     return publishFeed({ directory: path });
   }
   const { manifest } = await publish("1.0.0", "x");
+  const entries = (await readdir(file("feed"))).sort();
   const index = await readFile(manifest, "utf8");
   const previous = file("feed/1.0.0/jr.yaml");
   const snapshot = await readFile(previous, "utf8");
@@ -171,5 +181,10 @@ test("发行索引可读但版本清单超限时，保留旧版且不占用新�
   await assert.rejects(publish("2.0.0", description), /2\.0\.0[/\\]jr\.yaml.*1 MiB/);
   assert.equal(await readFile(manifest, "utf8"), index);
   assert.equal(await readFile(previous, "utf8"), snapshot);
-  assert.deepEqual((await readdir(file("feed"))).sort(), ["1.0.0", "jr.yaml"]);
+  assert.deepEqual((await readdir(file("feed"))).sort(), entries);
+  const selected = await selectedManifest(manifest, "1.0.0");
+  assert.equal(selected.file, previous);
+  const pin = await resolveRelease(selected.doc, selected.file);
+  const { url, sha256 } = pin.artifacts["read.mjs"];
+  assert.equal(hash("sha256", await readFile(join(dirname(selected.file), url))), sha256);
 });

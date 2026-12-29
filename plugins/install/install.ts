@@ -5,7 +5,7 @@ import { absent, checkDirectory, regularFile } from "@just-run/paths";
 import { ArtifactChecks, materializeArtifact } from "@just-run/sources/artifact-store";
 import { digest } from "@just-run/contracts/json";
 import { checkSchemas } from "@just-run/schema";
-import { bindingOptions } from "@just-run/actions/read";
+import { checkReleaseActions } from "@just-run/actions/read";
 import {
   checkRuntime, commandName, document, exactVersion, locked, manifestLocation, release, type Pin,
   type Pins,
@@ -35,14 +35,6 @@ type Commands = Map<string, Target>;
 function checkReleaseRuntime(pin: Pin) {
   checkRuntime(pin.runtime, manifestLocation(pin));
   for (const child of Object.values(pin.plugins)) checkReleaseRuntime(child);
-}
-
-async function validateRelease(pin: Pin, dir: string) {
-  for (const [name, spec] of Object.entries(pin.exports.actions ?? {})) {
-    if (typeof spec === "string") continue;
-    const at = "exports.actions." + name;
-    checkSchemas(await bindingOptions(spec, dir, at, pin.limits), at);
-  }
 }
 
 function commands(pins: Pins): Commands {
@@ -574,7 +566,7 @@ export async function manageDependencies(
     throw new Error(file + "：找不到项目清单");
   }
   const state = await manifestState(file, original);
-  checkRuntime(state.doc.runtime, file);
+  const runtime = checkRuntime(state.doc.runtime, file);
   const previous = await readText(lock);
   const saved = previous === undefined ? undefined : locked(previous, lock);
   if (saved && "source" in saved) throw new Error(lock + "：不能将发行缓存当作使用方项目管理");
@@ -602,7 +594,7 @@ export async function manageDependencies(
       checkDependencies ??= lockedDependencies(file, old);
       await checkDependencies(resolved);
     }
-    manifests.push(await materialize(resolved, { validate: validateRelease }, checks));
+    manifests.push(await materialize(resolved, { validate: checkReleaseActions }, checks));
     plugins[alias] = pin;
     const previousVersion = current?.version;
     releases.push({
@@ -651,7 +643,8 @@ export async function manageDependencies(
     const packages = await pnpm?.apply();
     // pnpm 可能只改写了清单引用的数据文件，不能用别名或版本变化判断是否需要重读。
     const { next, definition } = await state.render({ refreshData: !!pnpm });
-    if (pnpm && definition.runtime !== state.doc.runtime) checkRuntime(definition.runtime, file);
+    // runtime 也可能引用本次改写的 plugins 字段，不只受 pnpm 写入影响。
+    if (definition.runtime !== runtime) checkRuntime(definition.runtime, file);
     const result = frozenLockfile || digest(old) === digest(plugins) ? previous : JSON.stringify({ plugins }, null, 2);
     const save = () => saveState(file, original, next, lock, previous, result);
     const removed = Object.keys(state.refs).filter(alias => !Object.hasOwn(definition.refs, alias));

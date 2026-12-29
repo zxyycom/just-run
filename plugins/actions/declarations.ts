@@ -1,4 +1,4 @@
-import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { checkName, moduleParts, object, readQuotas, text, type Json, type Quotas } from "@just-run/contracts";
 import { readBindingOptions } from "@just-run/contracts/bindings";
 import { checkSchemas, schema } from "@just-run/schema";
@@ -70,9 +70,18 @@ function checkPrefixes({ file, plugins }: ActionDeclarations, name: string) {
   }
 }
 
+type ActionDefaults = { version: string; limits?: Quotas };
+
+function declaredBinding(spec: Record<string, unknown>, base: string, at: string, { limits, version }: ActionDefaults) {
+  if (spec.hosted !== undefined && typeof spec.hosted !== "boolean") throw new Error(at + ".hosted：需要布尔值");
+  if ("native" in spec && "module" in spec) throw new Error(at + "：native 与 module 不能并用");
+  const module = "native" in spec ? undefined : text(spec.module, at + ".module");
+  return { module, options: bindingOptions(spec, base, at, limits, version) };
+}
+
 // 调用方已经选定来源、分组和名字。只解释这一条声明，契约编译由使用入口决定。
 export function parseAction(source: ActionDeclarations, name: string, group: "plugins" | "exports.actions") {
-  const { file, actions, plugins, limits, version } = source;
+  const { file, actions, plugins } = source;
   const at = file + " " + group + "." + name;
   checkName(name, at);
   const entries = group === "plugins" ? plugins : actions;
@@ -83,11 +92,23 @@ export function parseAction(source: ActionDeclarations, name: string, group: "pl
   if (group === "plugins" && spec.dev !== undefined && typeof spec.dev !== "boolean") {
     throw new Error(at + ".dev：需要布尔值");
   }
-  if (spec.hosted !== undefined && typeof spec.hosted !== "boolean") throw new Error(at + ".hosted：需要布尔值");
-  if ("native" in spec && "module" in spec) throw new Error(at + "：native 与 module 不能并用");
-  const module = "native" in spec ? undefined : text(spec.module, at + ".module");
-  const options = bindingOptions(spec, dirname(file), at, limits, version);
+  const { module, options } = declaredBinding(spec, dirname(file), at, source);
   return { name, at, module, spec, options };
+}
+
+type ReleaseActions = ActionDefaults & {
+  exports: { actions?: Record<string, string | Record<string, unknown>> };
+};
+
+// 发布和安装已核对动作名、模块和制品摘要。只从该版的制品目录读取外置契约。
+export function checkReleaseActions(release: ReleaseActions, directory: string) {
+  const file = join(directory, "jr.yaml");
+  for (const [name, spec] of Object.entries(release.exports.actions ?? {})) {
+    if (typeof spec === "string") continue;
+    const at = file + " exports.actions." + name;
+    const { options } = declaredBinding(spec, directory, at, release);
+    checkSchemas(options, at);
+  }
 }
 
 export function selectAction(source: ActionDeclarations, name: string, publicOnly: boolean) {

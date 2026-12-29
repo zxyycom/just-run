@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { discover, queryDependencies } from "../../plugins/manager/discovery.ts";
 import { manageDependencies } from "../../plugins/install/install.ts";
-import { release } from "../../plugins/sources/release.ts";
+import { withRuntime } from "../../plugins/sources/release.ts";
 import { selectDependency } from "../../plugins/sources/source.ts";
 import { loadActions } from "../../plugins/local/requests.ts";
 import { expand } from "../../plugins/dsl/request.ts";
@@ -32,9 +32,9 @@ function edition(n: number, cli = 'console.log(JSON.stringify([' + n + ', ...pro
   return { files, doc };
 }
 
-async function releaseFeed(t: TestContext) {
+async function releaseFeed(t: TestContext, feed = "feed") {
   const { path, home, put, file } = await projectWorkspace(t);
-  const manifest = file("feed/jr.yaml");
+  const manifest = file(feed + "/jr.yaml");
   const bin = file("home/bin");
   const launcher = (name: string) => join(bin, windows ? name + ".cmd" : name);
   const consumer = (name: string, ref: string) =>
@@ -42,8 +42,9 @@ async function releaseFeed(t: TestContext) {
 
   async function publish(n: number) {
     const { doc, files } = edition(n);
-    for (const [name, code] of Object.entries(files)) await put("feed/" + doc.version + "/" + name, code);
-    await put("feed/jr.yaml", doc);
+    for (const [name, code] of Object.entries(files)) await put(feed + "/" + doc.version + "/" + name, code);
+    await put(feed + "/jr.yaml", doc);
+    return doc;
   }
 
   async function linked(n: number, name: "stamp" | "jr" | "global-jr" = "stamp") {
@@ -77,6 +78,49 @@ test("安装明确拒绝旧 devPlugins，不写入锁", async t => {
   assert(!existsSync(join(dirname(file), "jr.lock")));
 });
 
+test("发行版动作的 hosted 非布尔值时不写入绑定和锁，修正后可安装同一版本", async t => {
+  const { put, publish, manifest } = await releaseFeed(t);
+  const original = "plugins: {}\n";
+  const app = await put("app/jr.yaml", original);
+  const doc = await publish(1);
+  async function use(hosted: string | boolean) {
+    await put("feed/jr.yaml", {
+      ...doc, exports: { ...doc.exports, actions: { ...doc.exports.actions, mark: { ...action, hosted } } },
+    });
+    return manageDependencies("use", { target: manifest }, app);
+  }
+  await assert.rejects(use("true"), /exports\.actions\.mark\.hosted.*需要布尔值/);
+  assert.equal(await readFile(app, "utf8"), original);
+  assert(!existsSync(join(dirname(app), "jr.lock")));
+
+  await use(true);
+  const { pin } = await selectDependency(app, "stamp", source);
+  assert.partialDeepStrictEqual(pin?.exports.actions, { mark: { hosted: true } });
+});
+
+test("update --latest 改写依赖版本后复查使用方 runtime，不兼容时清单和锁不变", t => withRuntime("1.0.0", async () => {
+  const { put, publish } = await releaseFeed(t, "home/sources/local/stamp");
+  const writeApp = (ref: string) => put("app/jr.yaml", {
+    version: "1.0.0", runtime: { $ref: ref },
+    plugins: { marker: { release: "stamp", version: "1.0.0" } },
+  });
+  const app = await writeApp("#/plugins/marker/version");
+  const lock = join(dirname(app), "jr.lock");
+  const snapshot = async () => ({ manifest: await readFile(app, "utf8"), lock: await readFile(lock, "utf8") });
+  await publish(1);
+  await manageDependencies("install", {}, app);
+  const before = await snapshot();
+
+  await publish(2);
+  const update = () => manageDependencies("update", { target: "marker", latest: true }, app);
+  await assert.rejects(update(), /runtime.*2\.0\.0.*当前 1\.0\.0/);
+  assert.deepEqual(await snapshot(), before);
+
+  await writeApp("#/version");
+  await update();
+  assert.partialDeepStrictEqual(await queryDependencies({ alias: "marker" }, app), { version: "2.0.0" });
+}));
+
 test("发行声明展开后超过 1 MiB，初装、更新和旧锁恢复都不能交付不可读的缓存", async t => {
   const { consumer, publish, put, manifest } = await releaseFeed(t);
   const app = await consumer("app", source);
@@ -85,27 +129,37 @@ test("发行声明展开后超过 1 MiB，初装、更新和旧锁恢复都不�
   const lock = join(dirname(app), "jr.lock");
   const previous = await readFile(lock, "utf8");
 
-  await publish(2);
-  const { doc } = edition(2);
+  const doc = await publish(2);
+  // 一份约 540 KB 的 UTF-8 文本，内联两次才超过 1 MiB。
+  const entry = { module: "mark.mjs", extra: "字".repeat(180_000) };
   await put("feed/jr.yaml", {
-    ...doc, defs: { entry: { module: "mark.mjs", extra: "字".repeat(180_000) } },
+    ...doc, defs: { entry },
     exports: { actions: { first: "$/defs/entry", second: "$/defs/entry" } },
   });
   const fresh = await consumer("fresh", source);
   const freshLock = join(dirname(fresh), "jr.lock");
-  const error = /cache[/\\].*jr\.yaml.*1 MiB/;
+  const error = /安装清单.*jr\.yaml.*1 MiB/;
+  // 只有 app 已锁定同源的第一版，能区分第二版没有入库和使用方本身没有选版权限。
+  const notInstalled = () => assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
   await assert.rejects(manageDependencies("install", {}, fresh), error);
   assert(!existsSync(freshLock));
+  await notInstalled();
   await assert.rejects(manageDependencies("update", {}, app), error);
   assert.equal(await readFile(lock, "utf8"), previous);
+  await notInstalled();
   await check(app, 1);
 
-  const saved = JSON.stringify({ plugins: { marker: await release(fresh, source) } });
+  // 模拟旧版本已经写出的锁；不让当前的发行读取逻辑决定旧锁中的内容。
+  const marker = {
+    ...doc, source, platform: "default", artifacts: doc.artifacts.default, plugins: {},
+    exports: { actions: { first: entry, second: entry } },
+  };
+  const saved = JSON.stringify({ plugins: { marker } });
   await writeFile(freshLock, saved);
   await unlink(manifest);
   await assert.rejects(manageDependencies("install", { frozenLockfile: true }, fresh), error);
   assert.equal(await readFile(freshLock, "utf8"), saved);
-  await assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
+  await notInstalled();
 });
 
 test("内联到长动作名后缓存清单展开超限，更新不切锁也不发布该版", async t => {
@@ -116,13 +170,13 @@ test("内联到长动作名后缓存清单展开超限，更新不切锁也不�
   const lock = join(dirname(app), "jr.lock");
   const previous = await readFile(lock);
 
-  await publish(2);
+  const doc = await publish(2);
   // 源清单用短路径 /defs/a，内联后数组的每一项都要按长动作名计算来源路径。
   await put("feed/jr.yaml", {
-    ...edition(2).doc, defs: { a: { module: "mark.mjs", catalog: Array(1200).fill(0) } },
+    ...doc, defs: { a: { module: "mark.mjs", catalog: Array(1200).fill(0) } },
     exports: { actions: { ["x".repeat(8192)]: "$/defs/a" } },
   });
-  await assert.rejects(manageDependencies("update", {}, app), /cache[/\\].*jr\.yaml.*展开超限/);
+  await assert.rejects(manageDependencies("update", {}, app), /安装清单.*jr\.yaml.*展开超限/);
   assert.deepEqual(await readFile(lock), previous);
   await assert.rejects(selectDependency(app, "marker", source, "2.0.0"), /未安装/);
   await check(app, 1);

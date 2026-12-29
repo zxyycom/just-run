@@ -6,6 +6,7 @@
     "node": ">=24.18"
   },
   "exports": {
+    "./status": "./src/status.ts",
     "./native": "./src/native.ts",
     "./resources/native.schema.json": "./resources/native.schema.json"
   },
@@ -17,6 +18,7 @@
   "files": [
     "jr.yaml",
     "src",
+    "docs",
     "resources",
     "README.md",
     "options.json",

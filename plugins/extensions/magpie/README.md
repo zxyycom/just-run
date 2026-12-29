@@ -8,11 +8,19 @@
 | --- | --- | --- |
 | 独立命令 | 在制品根目录运行，保留同级的 `magpie/` 说明和契约 | `node jr-magpie.mjs` |
 | 含 JR 清单的完整插件包 | 准备 pnpm 11.9.0 和 tar，在消费项目中运行 `global-jr add ./magpie.tgz --in .`，以 `magpie` 为别名 | `global-jr exec --in . --from magpie -- jr-magpie`，向下游公开命令树时挂载 `magpie#cli/jr-magpie` |
-| 作者目录 | 在 JR 仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin extensions/magpie` | 进入 `plugins/extensions/magpie`，用 `jr` |
+| 仓内联调 | 在 JR 仓库根运行 `bun run setup:dev` 和 `bun run setup:plugin extensions/magpie` | 进入 `plugins/extensions/magpie`，用 `jr` |
 
-只拿到 `./native` 模块包时，[从 Node 导入](#从-node-调用)，包中没有 JR 命令或动作。独立命令则不提供 Node 包入口。
+只拿到模块包时，[从 Node 导入](#从-node-调用)所选的 `./status` 或 `./native`，包中没有 JR 命令或动作。独立命令则不提供 Node 包入口。
 
-在作者目录用 Bun、pnpm 11.9.0 和 tar 运行 `global-jr build` 生成独立命令。要同时交付 Node 模块和类型，另备 TypeScript 7，运行 `global-jr pack ../magpie.tgz`。
+## 从源码制包
+
+使用仓库外的独立作者目录，准备 Bun、pnpm、tar 和带随版 Settings 的完整 JR。确认随版包提供 `@just-run/settings/explicit`，版本与 Magpie 的依赖声明一致。
+
+1. 将 `package.json` 和其中 `files` 列出的文件及目录复制到空目录，保留相对路径。不要带入仓内联调用的 `pnpm-workspace.yaml`、锁和 `node_modules`，避免生成类型时沿多级源码链接解析依赖。
+2. 在新目录运行 `global-jr install --in .`，核对 Settings 来自随版包，保留新生成的锁和来源映射。
+3. 只交付独立命令用 `global-jr build`。要同时交付 JR 入口、Node 模块和类型，在作者项目准备 TypeScript 7 及对应平台的编译器，运行 `global-jr pack ../magpie.tgz`。
+
+只交付一个模块时，在 `target: pack` 的构建请求中指定 `entries: {modules: ["./status"]}` 或 `entries: {modules: ["./native"]}`。
 
 ## 查询路由和选择账户
 
@@ -58,8 +66,26 @@ run:
 
 ## 从 Node 调用
 
-从 `@just-run/magpie/native` 导入。源码链接指向 `src/native.ts`，插件包提供编译后的模块和类型。
-只交付这个模块时，在 `target: pack` 的构建请求中选 `entries: {modules: ["./native"]}`，无需选择 JR 动作。
+在普通消费项目里用同版完整 JR 运行 `global-jr add ./magpie.tgz --in .`。完整包和[单选包](#从源码制包)都提供所选模块的类型。
+
+### 只读状态
+
+```js
+import { status } from "@just-run/magpie/status";
+
+console.log(await status()); // 例如 { port: 3425, name: "magpie" }
+```
+
+`status({ signal, run } = {})` 只取 `gateway`，读取本机监听信息并通过 `GET /api/hello` 核对服务身份，不读取路由缓存或发送模型请求。
+`signal` 可选。查询沿用 10 秒超时，取消或超时以 `AbortError` 报告；不会强行中断宿主提供的取值函数。
+
+- 普通路径和已被高层值覆盖的请求不需要 `run`。与原 JR 动作不同，`./status` 使用 `@just-run/settings/explicit`，不加载默认的全局动作执行器。
+- 需要计算路径时，由受信宿主提供 `run(request, jrHome)`（`RunSettingsRequest`）。它收到未展开的 `{run, defs?}` 副本和全局项目根，异步返回内联字段的值或文件请求声明的对象。
+- 缺少执行端、执行失败或结果无效时报错，不改用默认执行器。
+
+要在本地或托管动作里沿用 JR 的绑定、额度和取消，见[由受信全局项目装配状态查询](docs/status.md)。
+
+### 原生转发
 
 ```js
 import native from "@just-run/magpie/native";
@@ -85,7 +111,7 @@ global-jr settings init magpie --scope user
 global-jr settings explain magpie
 ```
 
-受信设置可用全局动作按需取值。例如 `cacheDir: {$cachePath: {}}` 要求动作返回绝对路径。已设缓存环境变量或只查 `status`、`models` 时，不调用该动作。
+命令、原 JR 动作和 `./native` 可以用全局动作按需取值。例如 `cacheDir: {$cachePath: {}}` 要求动作返回绝对路径。已设缓存环境变量或只查 `status`、`models` 时，不调用该动作。
 
 一次查询或发送共用一个 Settings 实例。`first` 在本次操作内复用同一请求首次成功的值；下一次操作重新取值。要在操作内每次读取路径时都重算，用 `load: each` 的请求文件。
 

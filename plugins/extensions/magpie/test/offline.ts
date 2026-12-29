@@ -51,7 +51,7 @@ export async function gateway(
     hello?: () => unknown;
   } = {},
 ) {
-  const { dir, listen } = await workspace(t);
+  const { dir, home, listen } = await workspace(t);
   await listen(3425);
   const calls: string[] = [];
   const posts: Post[] = [];
@@ -89,5 +89,5 @@ export async function gateway(
     posts.push({ path, port, account: headers.get("x-magpie-account"), model: headers.get("ai-model-id"), body });
     return respond(request.signal);
   });
-  return { dir, listen, calls, posts };
+  return { dir, home, listen, calls, posts };
 }

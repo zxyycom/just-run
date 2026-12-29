@@ -1,6 +1,7 @@
 import { Ajv } from "ajv";
 import schema from "../resources/native.schema.json" with { type: "json" };
 import { selectAccountPin } from "./accounts.ts";
+import { magpieSettings } from "./defaults.ts";
 import {
   checkActive,
   readGateway,
@@ -58,7 +59,7 @@ export default async function native(input: unknown, context?: ActionContext) {
   const signal = timedSignal(context?.signal, 120_000);
   checkActive(signal, "原生请求");
   const { provider, account, path, headers, body } = prepare(input);
-  const target = await readGateway(signal);
+  const target = await readGateway(signal, magpieSettings());
   const pin = await selectAccountPin(target, { provider, account, signal });
   // 缓存或共享发现之后实例可能已替换；失败时绝不发送或重放。
   await verifyIdentity(target.port, signal);

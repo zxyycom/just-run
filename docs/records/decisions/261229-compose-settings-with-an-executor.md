@@ -28,3 +28,5 @@ relations: []
 - 采用: [Settings](../../../plugins/settings/docs/development.md#从-node-调用) 在同一包内分开提供显式装配和默认装配。显式入口识别完整的取值请求和回调，只使用调用方提供的执行函数。主入口为独立使用者补上受信全局项目的本地执行能力。
 - Settings 决定[何时求值](261225-select-settings-by-demand.md)，负责校验字段、隔离传递的 JSON，并按[消费方授权](261225-authorize-default-callbacks-by-consumer.md)选择回调、核对调用方契约。执行端负责目标的绑定、调用及目标契约。
 - 只有用到需要计算的字段或实际调用回调时才需要执行能力。缺少执行端时明确失败；预检、普通值和已被覆盖的取值请求仍可独立使用。
+- 需要让取值沿用[宿主环境](261218-select-execution-by-environment.md)时，由受信装配方把核准的请求对应到[已绑定的子调用](261216-freeze-hosted-bindings-per-submission.md)。固定的是实现，设置值仍在需要时读取。请求副本说明要做什么，本身不授予调用权限。
+  例如 [Magpie 状态查询](../../../plugins/extensions/magpie/docs/status.md)用私有槽位承接一次只读取值，业务调用者只能请求查询。

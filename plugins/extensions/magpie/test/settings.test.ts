@@ -3,9 +3,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { providers } from "../src/accounts.ts";
-import { models, status } from "../src/gateway.ts";
+import { magpieSettings, models } from "../src/defaults.ts";
 import native from "../src/native.ts";
-import { magpieSettings } from "../src/settings.ts";
+import { commands } from "./cli.ts";
 import { gateway, workspace } from "./offline.ts";
 
 async function magpiePaths() {
@@ -59,27 +59,29 @@ test("环境变量给足路径时跳过全局动作，缺少缓存路径时才�
   assert.deepEqual(await magpiePaths(), { gateway: join(dir, "gateway.json"), cacheDir });
 });
 
-test("查询服务和模型不执行缓存目录的内联动作，读取路由配置时才需要它", async t => {
+test("原 status 命令和模型查询沿用全局取值动作，读取路由时才计算缓存目录", async t => {
   const { dir } = await gateway(t, [], () => { throw Error("不应发送"); });
   const root = join(dir, "jr-home");
   const settings = join(root, "settings/@just-run/magpie");
   await mkdir(settings, { recursive: true });
   const log = join(root, "calls");
   await writeFile(log, "");
-  await writeFile(join(root, "jr.yaml"), "exports: {actions: {cache: ./cache.mjs}}\n");
+  await writeFile(join(root, "jr.yaml"), "exports: {actions: {cache: ./cache.mjs, locate: ./cache.mjs#locate}}\n");
   await writeFile(join(root, "cache.mjs"), `
     import { appendFile } from "node:fs/promises";
+    export const locate = () => ${JSON.stringify(join(dir, "gateway.json"))};
     export default async () => {
       await appendFile(new URL("./calls", import.meta.url), "cache");
       return ${JSON.stringify(dir)};
     };
   `);
-  await writeFile(join(settings, "settings.yaml"), "cacheDir: {$cache: {}}\n");
+  await writeFile(join(settings, "settings.yaml"), "gateway: {$locate: {}}\ncacheDir: {$cache: {}}\n");
   delete process.env.JR_MAGPIE_CACHE_DIR;
   process.env.JR_MAGPIE_GATEWAY = join(dir, "missing.json");
   await assert.rejects(providers(), /gateway\.json/);
-  process.env.JR_MAGPIE_GATEWAY = join(dir, "gateway.json");
-  assert.equal((await status()).name, "magpie");
+  delete process.env.JR_MAGPIE_GATEWAY;
+  const { query } = await commands(join(import.meta.dirname, "../jr.yaml"), "jr-magpie");
+  assert.deepEqual(await query("status"), { port: 3425, name: "magpie" });
   assert.equal((await models()).models[0].id, "sample/model");
   assert.equal(await readFile(log, "utf8"), "");
   assert.deepEqual((await providers()).providers, []);

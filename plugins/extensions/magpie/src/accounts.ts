@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as v from "valibot";
+import { magpieSettings } from "./defaults.ts";
 import {
   accountFields,
   readCache,
@@ -152,7 +153,7 @@ export async function selectAccountPin(target: Gateway, selection: Selection) {
 
 async function summary(refresh: boolean, context?: ActionContext) {
   const signal = timedSignal(context?.signal);
-  const target = await readGateway(signal);
+  const target = await readGateway(signal, magpieSettings());
   const data = await routes(target, refresh, signal);
   const counts = new Map<string, number>();
   for (const { provider, on } of data) {
@@ -179,7 +180,7 @@ export async function accounts(input: unknown = {}, context?: ActionContext) {
   }
   const { provider } = filter.output;
   const signal = timedSignal(context?.signal);
-  const target = await readGateway(signal);
+  const target = await readGateway(signal, magpieSettings());
   const data = await routes(target, false, signal);
   const accounts = data
     .filter(row => provider === undefined || row.provider === provider)

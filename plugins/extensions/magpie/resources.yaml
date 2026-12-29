@@ -1,2 +1,3 @@
 magpie/README.md: ./README.md
+magpie/docs: ./docs
 magpie/resources: ./resources

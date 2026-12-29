@@ -22,7 +22,7 @@ exports:
         refresh: {call: $refresh, description: 刷新路由缓存并列出供应商}
   actions:
     status:
-      module: ./src/gateway.ts#status
+      module: ./src/defaults.ts#status
       description: 识别本机服务并返回监听端口
       examples: [{}]
       readOnly: true
@@ -44,7 +44,7 @@ exports:
       schema: {type: object, properties: {provider: {type: string, minLength: 1}}, additionalProperties: false}
       resultSchema: ./resources/accounts.schema.json
     models:
-      module: ./src/gateway.ts#models
+      module: ./src/defaults.ts#models
       description: 查询本机网关当前提供的模型 ID
       examples: [{}]
       readOnly: true

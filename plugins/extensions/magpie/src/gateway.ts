@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { magpieSettings } from "./settings.ts";
 import * as v from "valibot";
+import type { magpiePaths } from "./settings.ts";
 
 const listener = v.object({
   addr: v.string(),
@@ -12,9 +12,7 @@ const listener = v.object({
   ]),
 });
 const identity = v.object({ name: v.literal("magpie") });
-const catalog = v.object({
-  data: v.array(v.object({ id: v.pipe(v.string(), v.nonEmpty()) })),
-});
+type Paths = ReturnType<typeof magpiePaths>;
 
 export const refreshHint = "请检查本机 Magpie 后执行 jr-magpie refresh";
 export type Gateway = Awaited<ReturnType<typeof readGateway>>;
@@ -32,9 +30,15 @@ export function checkActive(signal: AbortSignal, stage: string) {
   }
 }
 
-export async function readGateway(signal: AbortSignal, settings = magpieSettings()) {
+export async function readGateway(signal: AbortSignal, settings: Paths) {
   checkActive(signal, "读取实例");
-  const file = await settings.gateway();
+  let file;
+  try {
+    file = await settings.gateway();
+  } catch (error) {
+    checkActive(signal, "读取实例");
+    throw error;
+  }
   checkActive(signal, "读取实例");
   let raw: unknown;
   try {
@@ -133,20 +137,8 @@ export async function verifyIdentity(port: number, signal: AbortSignal) {
   }
 }
 
-export async function status(_input?: unknown, context?: ActionContext) {
-  const signal = timedSignal(context?.signal);
-  const { port } = await readGateway(signal);
+export async function queryStatus(signal: AbortSignal, settings: Paths) {
+  const { port } = await readGateway(signal, settings);
   await verifyIdentity(port, signal);
-  return { port, name: "magpie" };
-}
-
-export async function models(_input?: unknown, context?: ActionContext) {
-  const signal = timedSignal(context?.signal);
-  const { port } = await readGateway(signal);
-  await verifyIdentity(port, signal);
-  const result = v.safeParse(catalog, await requestLocal(port, "/v1/models", signal));
-  if (!result.success) {
-    throw new Error("Magpie：模型目录响应格式错误");
-  }
-  return { port, models: result.output.data };
+  return { port, name: "magpie" as const };
 }

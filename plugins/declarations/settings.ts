@@ -1,9 +1,11 @@
-import { dirname } from "node:path";
+import { lstatSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { digest } from "@just-run/contracts/json";
 import type { SettingsSource } from "@just-run/contracts";
 import { object, type Json } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
 import { readData } from "@just-run/dsl/data";
+import { parseJson } from "@just-run/dsl/document";
 import { validateSettingsDeclaration } from "@just-run/settings/schema";
 
 export type { SettingsSource };
@@ -17,11 +19,15 @@ export function identifySettings(source: SettingsSource) {
   if (!object(value)) throw new Error("settings：需要声明对象");
   let id: unknown = value.id;
   if (id === undefined && file) {
+    // 包根可以是安装链接，但同目录的包清单本身必须是普通文件。
+    const path = join(dirname(file), "package.json");
     try {
-      const pkg = readData(dirname(file), "package.json");
-      if (object(pkg)) id = pkg.name;
+      if (lstatSync(path).isFile()) {
+        const pkg = parseJson(readFileSync(path, "utf8"));
+        if (object(pkg)) id = pkg.name;
+      }
     } catch {
-      // 缺失或无效的 package.json 不能提供可靠身份。
+      throw new Error("settings.id：无法从提供方的 package.json 读取包名");
     }
   }
   return { ...source, value: { ...value, id: packageName(id, "settings.id") } };

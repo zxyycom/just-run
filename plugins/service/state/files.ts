@@ -4,7 +4,7 @@ import { isBuiltin, stripTypeScriptTypes } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { absent, checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
-import { readDocument } from "@just-run/dsl/document";
+import { readDocument, readJson } from "@just-run/dsl/document";
 import type { ActionSource } from "@just-run/declarations/manifest";
 import { isStringArray, object } from "@just-run/contracts/values";
 import { packageName } from "@just-run/sources/package-name";
@@ -136,7 +136,7 @@ export function hostedFiles(stage: string) {
     if (!packages.has(actual)) {
       packages.add(actual);
       await copyDirectory(actual, actual);
-      const pkg = await readDocument(join(directory(actual), "package.json"));
+      const pkg = await readJson(join(directory(actual), "package.json"));
       if (!object(pkg)) throw new Error(name + "：需要包清单");
       const { dependencies, peerDependencies, peerDependenciesMeta, optionalDependencies } = pkg;
       for (const group of [dependencies, peerDependencies, optionalDependencies]) {
@@ -184,7 +184,7 @@ export function hostedFiles(stage: string) {
     }
     const manifest = await packageFile(root, base);
     if (manifest) {
-      const pkg = await readDocument(manifest);
+      const pkg = await readJson(manifest);
       if (object(pkg) && typeof pkg.main === "string" && pkg.main) {
         if (isAbsolute(pkg.main)) throw new Error(manifest + "：main 需要项目内相对路径");
         const main = resolve(base, pkg.main);

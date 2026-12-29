@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createScanner, SyntaxKind as K } from "typescript/unstable/ast";
 import { object, text } from "@just-run/contracts/values";
-import { readDocument } from "@just-run/dsl/document";
+import { readJson } from "@just-run/dsl/document";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { packageName } from "@just-run/sources/package-name";
 import { exactVersion } from "@just-run/sources/release";
@@ -131,7 +131,7 @@ export async function emitModules(root: string, out: string, entries: Iterable<s
     sourcePath(manifest);
     await checkDirectory(dirname(manifest), root);
     if (!await regularFile(manifest)) throw new Error("缺少包清单：" + manifest);
-    const pkg = await readDocument(manifest);
+    const pkg = await readJson(manifest);
     if (!object(pkg)) throw new Error(manifest + "：需要包清单对象");
     packages.set(manifest, pkg);
     return pkg;

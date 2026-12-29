@@ -41,6 +41,20 @@ test("同一模块的动态 import 不沿用 require 的扩展名补全", async 
   await assert.rejects(stage(), /[\\/]label.*普通文件/);
 });
 
+test("冻结目录 main 和传递依赖时，包的无关元数据不受请求大小和节点数限制", async t => {
+  const { put, stage } = await provider(t);
+  const metadata = "x".repeat(1024 * 1024);
+  await put("package.json", { dependencies: { mid: "*" }, metadata });
+  await put("sample.cjs", 'module.exports = () => require("./label");');
+  await put("label/package.json", { main: "value.cjs", metadata });
+  await put("label/value.cjs", 'module.exports = require("mid");');
+  await put("node_modules/mid/package.json", { name: "mid", dependencies: { addon: "*" }, metadata: Array(100_000).fill(0) });
+  await put("node_modules/mid/index.js", 'module.exports = require("addon");');
+  await put("node_modules/addon/package.json", { name: "addon" });
+  await put("node_modules/addon/index.js", 'module.exports = "frozen";');
+  assert.equal(await (await stage()).run(), "frozen");
+});
+
 const mid = { name: "mid", peerDependencies: { addon: "*" } };
 const optional = { ...mid, peerDependenciesMeta: { addon: { optional: true } } };
 

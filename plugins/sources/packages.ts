@@ -1,7 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { absent, regularFile } from "@just-run/paths";
-import { readDocument } from "@just-run/dsl/document";
+import { readJson } from "@just-run/dsl/document";
 import { text, object } from "@just-run/contracts/values";
 import { packageName } from "./package-name.ts";
 
@@ -9,7 +9,7 @@ export async function packageDependencies(directory: string): Promise<Map<string
   const file = join(directory, "package.json");
   const result = new Map<string, string>();
   if (!await regularFile(file)) return result;
-  const doc = await readDocument(file);
+  const doc = await readJson(file);
   if (!object(doc)) throw new Error(file + "：需要包清单对象");
   for (const key of ["peerDependencies", "devDependencies", "dependencies", "optionalDependencies"]) {
     const group = doc[key];
@@ -69,7 +69,7 @@ async function findPackage(consumerManifest: string, name: string, usage: "node"
     if (!root) throw brokenLink(path);
     const file = join(root, "package.json");
     if (!await regularFile(file)) throw new Error(file + "：直接依赖 " + name + " 缺少包清单");
-    const pkg = await readDocument(file);
+    const pkg = await readJson(file);
     if (!object(pkg) || pkg.name !== name) throw new Error(file + "：包名与直接依赖 " + name + " 不符");
     return { root, packageVersion: typeof pkg.version === "string" ? pkg.version : undefined };
   }

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdir, realpath, symlink } from "node:fs/promises";
+import { mkdir, readFile, realpath, symlink } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
+import { planPackage } from "../../plugins/install/package.ts";
+import { manifestState } from "../../plugins/install/state.ts";
 import { dependencyRef } from "../../plugins/sources/references.ts";
 import { resolvePackage, resolvePackageManifest } from "../../plugins/sources/packages.ts";
 import { listEntries } from "../../plugins/declarations/discovery.ts";
@@ -44,6 +46,18 @@ test("作用域包只接受使用方直接声明且实际安装的依赖，不�
   await assert.rejects(queryEntries({ from: "lib", name: "route" }, suite), /package\.json.*直接依赖.*@lab\/stamp/);
   await put("suite/package.json", { peerDependencies: { [name]: "1" } });
   await assert.rejects(loadActions(suite, { target: "lib.route", version: "lib@1.0.0" }), /pnpm.*--version/);
+});
+
+test("本地包的无关元数据不影响 add 识别已有绑定和安装前后的版本", async t => {
+  const { file, put, suite, install } = await packages(t);
+  await install();
+  const state = await manifestState(suite, await readFile(suite, "utf8"));
+  const metadata = "x".repeat(1024 * 1024);
+  await put(pkg + "/package.json", { name, version: "1.0.0", metadata });
+  const plan = await planPackage(suite, state, {}, "add", { target: file(pkg) });
+  assert(plan);
+  await put(pkg + "/package.json", { name, version: "2.0.0", metadata });
+  assert.deepEqual(await plan.apply(), [{ name, alias: "lib", previousVersion: "1.0.0", version: "2.0.0" }]);
 });
 
 test("包绑定在 package 字段校验包名，不接受 JR 选版或写入发行依赖", () => {

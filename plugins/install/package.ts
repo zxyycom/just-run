@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { absent, regularFile } from "@just-run/paths";
-import { parseRequest, readDocument } from "@just-run/dsl/document";
+import { parseJson, parseRequest, readJson } from "@just-run/dsl/document";
 import type { Pins } from "@just-run/sources/release";
 import { address, sameLocation } from "@just-run/paths/location";
 import { isPackageRef, registryName } from "@just-run/sources/references";
@@ -22,7 +22,7 @@ type Plan = { input: Pnpm; apply(): Promise<Change[]> };
 async function installedVersion(directory: string, name: string) {
   const file = join(directory, "node_modules", name, "package.json");
   if (!await regularFile(file)) return;
-  const doc = await readDocument(file);
+  const doc = await readJson(file);
   if (object(doc) && typeof doc.version === "string") return doc.version;
 }
 
@@ -54,7 +54,7 @@ async function archivePackage(path: string) {
       || !manifests.includes("package/package.json") || manifests.length !== (manifests.includes("package/jr.yaml") ? 2 : 1)) {
       throw new Error("压缩包清单路径不唯一或不规范");
     }
-    const pkg = parseRequest(await read("package.json"), "json");
+    const pkg = parseJson(await read("package.json"));
     const name = packageName(object(pkg) && pkg.name, "package.json name");
     const jr = manifests.includes("package/jr.yaml");
     if (jr && !object(parseRequest(await read("jr.yaml"), "yaml"))) throw new Error("jr.yaml 需要对象");
@@ -83,7 +83,7 @@ async function addition(file: string, target: string, state: State, old: Pins) {
   const pkg = join(path, "package.json");
   const manifest = join(path, "jr.yaml");
   if (await regularFile(pkg)) {
-    const doc = await readDocument(pkg);
+    const doc = await readJson(pkg);
     const name = packageName(object(doc) && doc.name, pkg + " name");
     return { name, target: path, jr: !!await regularFile(manifest) };
   }

@@ -162,4 +162,15 @@ assert.equal(await readFile(at("probe/lib/review.mjs"), "utf8"), original);
 await put("probe/jr.yaml", "resources: [./lib/]\nexports: {cli: {review: {call: ./act.ts}}}");
 assert.throws(() => global("probe", "pack", "lib/out/fixture.tgz"), { status: 1, stderr: /资源目录包含输出目录/ });
 assert(!existsSync(at("probe/lib/out")));
+
+// 子项目移除作者命令时会展开 description，同时还要为片段挂载保留 defs。
+await put("probe/lib/pass.yaml", "run: {$input: {}}");
+await put("probe/lib/jr.yaml", {
+  commands: { check: "./pass.yaml" }, defs: { label: "文".repeat(180_000) }, description: "$/defs/label",
+});
+await put("probe/jr.yaml", { plugins: { child: "./lib/jr.yaml" }, exports: { actions: { pass: "./lib/pass.yaml" } } });
+assert.throws(() => global("probe", "pack", "../unreadable.tgz"), {
+  status: 1, stderr: /lib[\\/]jr\.yaml.*包内清单生成失败.*1 MiB/,
+});
+assert(!existsSync(at("unreadable.tgz")));
 console.log("源码与包的挂载、帮助、动作、回调和校验一致；脱离作者目录的资源、固定组合、命令读取管道与缺件诊断通过。");

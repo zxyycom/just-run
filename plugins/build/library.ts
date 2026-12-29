@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { isStringArray, object, type Json } from "@just-run/contracts/values";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
-import { readDocument } from "@just-run/dsl/document";
+import { readJson } from "@just-run/dsl/document";
 import { packageName } from "@just-run/sources/package-name";
 import { exactVersion } from "@just-run/sources/release";
 import { checkLoads, compile } from "./compile.ts";
@@ -224,12 +224,28 @@ async function bundle(sourceDir: string, source: string, target: string,
   return files;
 }
 
+// 目录交付不经过 planPack。只检查实际写出的数据，避免 JSON.stringify 把非有限数改成 null。
+// 不用递归、replacer 或逐层缩进，以免深层元数据耗尽调用栈或成倍放大输出。
+function libraryManifestText(manifest: Record<string, unknown>, directory: string) {
+  const pending: (Record<string, unknown> | unknown[])[] = [manifest];
+  while (pending.length) {
+    const group = pending.pop()!;
+    for (const value of Array.isArray(group) ? group : Object.values(group)) {
+      if (Array.isArray(value) || object(value)) pending.push(value);
+      else if (typeof value === "number" && !Number.isFinite(value)) {
+        throw new Error(join(directory, "package.json") + "：不能写入非有限数");
+      }
+    }
+  }
+  return JSON.stringify(manifest) + "\n";
+}
+
 // 编译源码入口；pnpm 的选文件、静态文件和最终归档由调用方负责。
 export async function buildLibrary(options: LibraryOptions) {
   const directory = requireDirectory(options);
   if (!isAbsolute(directory) || !isAbsolute(options.out)) throw new Error("library：directory 和 out 必须是绝对路径");
   const sourceDir = await realpath(directory), out = resolve(options.out);
-  const manifest = await readDocument(join(sourceDir, "package.json"));
+  const manifest = await readJson(join(sourceDir, "package.json"));
   if (!object(manifest)) throw new Error("package.json：需要包清单对象");
   const name = packageName(manifest.name, "package.json name");
   const version = options.version ?? manifest.version;
@@ -267,7 +283,7 @@ export async function buildLibrary(options: LibraryOptions) {
   delete delivered.typings;
   delete delivered.typesVersions;
   removeInlinedDependencies(delivered, id => policy.packages[id] === "inline");
-  await writeFile(join(root, "package.json"), JSON.stringify(delivered, null, 2) + "\n", { flag: "wx" });
+  await writeFile(join(root, "package.json"), libraryManifestText(delivered, sourceDir), { flag: "wx" });
   for (const file of await readdir(root)) {
     await cp(join(root, file), join(out, file), { recursive: true, force: false, errorOnExist: true });
   }

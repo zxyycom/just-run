@@ -9,7 +9,7 @@ import { nested } from "@just-run/contracts/slots";
 import { checkSchemas } from "@just-run/schema";
 import { bindingOptions } from "@just-run/actions/read";
 import { moduleParts } from "@just-run/contracts";
-import { readDocument } from "@just-run/dsl/document";
+import { parseRequest, readDocument, readJson } from "@just-run/dsl/document";
 import { checkRuntime, exactVersion } from "@just-run/sources/release";
 import { isPackageRef, type DependencyRef } from "@just-run/sources/references";
 import { isDevBinding, readDeliveryDefinition, readAll, type FullManifest } from "@just-run/declarations/manifest";
@@ -35,6 +35,18 @@ import { selectPackageModules, stageModules } from "./package-modules.ts";
 import { withVersion } from "./version.ts";
 
 type PackPlan = Awaited<ReturnType<typeof planPack>>;
+
+// 展开后的字段和保留的原始片段合在一起可能超限。校验包内 JR 清单的实际文本，不重新取引用。
+function projectManifestText(file: string, doc: Record<string, Json>) {
+  try {
+    const content = stringify(doc);
+    parseRequest(content, "yaml");
+    return content;
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "清单无效";
+    throw new Error(file + "：包内清单生成失败，" + reason, { cause });
+  }
+}
 
 async function stagePackage(stage: string, sources: PackPlan["sources"]) {
   // 只复制 pnpm 选中的素材，不递归复制作者目录，也不从归档中取文件。
@@ -68,7 +80,7 @@ async function packDirectory(root: string, { packed, sources }: PackPlan, archiv
     const added = [...expected].filter(path => !sources.has(path) && !declared.has(path));
     packed.files = packed.files.concat(added.sort());
   }
-  await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n");
+  await writeFile(join(root, "package.json"), JSON.stringify(packed) + "\n");
   const result = await packFiles(root, archive);
   if (result.name !== packed.name || result.version !== packed.version) throw new Error(root + "：打包后名称或版本不一致");
   for (const path of expected) {
@@ -170,7 +182,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     }
   }
   if (authorManifest) checkRuntime(authorManifest.doc.runtime, authorManifest.file);
-  const pkg = await readDocument(manifest);
+  const pkg = await readJson(manifest);
   if (!object(pkg) || !exactVersion(pkg.version)) throw new Error(manifest + "：需要包名和精确版本");
   const name = packageName(pkg.name, manifest + " name");
   const version = trial ?? pkg.version;
@@ -229,8 +241,8 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
   const externals = inlineRoots.size ? [...new Set([...dependencies, packed.peerDependencies, packed.devDependencies]
     .flatMap(group => object(group) ? Object.keys(group) : []).filter(id => !inlineRoots.has(id)))] : undefined;
   const root = await stagePackage(stage, plan.sources);
-  // JR 清单可能从包清单读取版本。先写本次有效版本，再解析交付副本。
-  await writeFile(join(root, "package.json"), JSON.stringify(packed, null, 2) + "\n", { flag: "wx" });
+  // JR 清单可能从包清单读取版本。先写本次有效版本，和最终包一样不按元数据深度展开缩进。
+  await writeFile(join(root, "package.json"), JSON.stringify(packed) + "\n", { flag: "wx" });
   const installed = join(base, "node_modules");
   const stagedModules = join(root, "node_modules");
   let installedRoot: string | undefined;
@@ -652,7 +664,7 @@ export async function packPlugin(source: FullManifest | string, args: string[], 
     if (paths.size || docs) rewriteCommands(definition.cli, paths, docs);
     if (rewrite) {
       // 内部片段挂载仍从原提供方按指针读取。只展开运行清单，不丢掉这些源码片段。
-      await writeFile(file, stringify(keepDefs ? { ...doc, defs: raw.defs } : doc));
+      await writeFile(file, projectManifestText(author, keepDefs ? { ...doc, defs: raw.defs } : doc));
     }
   }
   if (authorManifest) await prepare(await included(root, "jr.yaml"));

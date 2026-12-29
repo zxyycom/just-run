@@ -98,6 +98,38 @@ test("显式回调先检查消费方和调用契约，再交出 JSON 副本、�
   await assert.rejects(invalid.call(input), safe("caller-result"));
 });
 
+test("显式执行端的无效回执不能冒充成功或取消，抛错与回执无效可区分", async t => {
+  const { context } = await fixture(t);
+  // 普通 JS 执行端不受 CallSettingsAction 的返回类型约束。
+  const invalid: unknown[] = [
+    { ok: "false", value: marker },
+    { ok: 0, code: "target-input" },
+    { ok: false, code: "aborted" },
+    { ok: false, code: marker },
+  ];
+  for (const reply of invalid) {
+    const callback = bindExplicit(selection, context, (async () => reply) as CallSettingsAction);
+    await assert.rejects(callback.call(null), safe("target-result"));
+  }
+  const failed = bindExplicit(selection, context, async () => { throw Error(marker); });
+  await assert.rejects(failed.call(null), safe("target-failed"));
+});
+
+test("显式回调已取消时不再读取迟到回执的内容", async t => {
+  const { context } = await fixture(t);
+  const controller = new AbortController();
+  let reads = 0;
+  const callback = bindExplicit(selection, context, async () => {
+    controller.abort(marker);
+    return {
+      get ok(): true { reads++; return true; },
+      get value() { reads++; return marker; },
+    };
+  });
+  await assert.rejects(callback.call(null, controller.signal), safe("aborted"));
+  assert.equal(reads, 0);
+});
+
 test("环境中的 JR_HOME 为空时回调使用用户目录下的全局项目", async t => {
   const lab = await fixture(t);
   await lab.put("home/.jr/jr.yaml", "exports: {actions: {send: ./send.mjs}}");

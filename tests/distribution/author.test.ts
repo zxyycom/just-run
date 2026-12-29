@@ -118,6 +118,34 @@ test("构建记录的输入图超过请求字节和节点上限，仍可发布�
   assert.deepEqual(doc.exports, { actions: { read: "read.mjs" }, catalog: { shelf: 3 } });
 });
 
+test("发布检查实际交付的动作声明和回调契约，不加载实现，失败后可重试同一版本", async t => {
+  const { path, file, put } = await projectWorkspace(t);
+  const source = await put("jr.yaml", {
+    name: "book", version: "1.0.0", description: "读书",
+    exports: { actions: { read: { module: "./read.mjs", hosted: true } } },
+  });
+  await put("read.mjs", 'throw new Error("不能加载作者模块"); export default x => x;');
+  await authorCommand(source, "build", []);
+  const report = await readJson(file("dist/build.json"));
+  assert(object(report) && object(report.exports) && object(report.exports.actions));
+  const actions = report.exports.actions;
+  const action = actions.read;
+  assert(object(action));
+  async function publish() {
+    await put("dist/build.json", report);
+    return publishFeed({ directory: path });
+  }
+  // 这个引用在索引中可展开，选中版本后却没有 versions。
+  actions.read = { ...action, version: { $ref: "#/versions/1.0.0" } };
+  await assert.rejects(publish(), /1\.0\.0[/\\]jr\.yaml.*引用不存在.*#\/versions/);
+  actions.read = { ...action, hosted: "yes" };
+  await assert.rejects(publish(), /exports\.actions\.read\.hosted.*布尔值/);
+  actions.read = { ...action, callbacks: { "/next": { resultSchema: { type: "invalid" } } } };
+  await assert.rejects(publish(), /exports\.actions\.read\.callbacks.*\/next.*resultSchema.*编译失败/);
+  actions.read = action;
+  assert.equal((await publish()).version, "1.0.0");
+});
+
 test("发行索引可读但版本清单超限时，保留旧版且不占用新版本", async t => {
   const { path, file, put } = await projectWorkspace(t);
   await put("lib.yaml", {

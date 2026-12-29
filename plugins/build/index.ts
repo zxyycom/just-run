@@ -6,7 +6,9 @@ import { isDeepStrictEqual } from "node:util";
 import { deflateSync, inflateSync } from "node:zlib";
 import { checkDirectory, regularFile, relativeWithin } from "@just-run/paths";
 import { stringify } from "yaml";
+import { parseAction } from "@just-run/actions/read";
 import { digest } from "@just-run/contracts/json";
+import { checkSchemas } from "@just-run/schema";
 import { fileSha256 } from "@just-run/paths/fingerprint";
 import { commandRuntime } from "@just-run/declarations/command-runtime";
 import { entryInfo } from "@just-run/sources/metadata";
@@ -15,7 +17,7 @@ import { documentValue, readJson } from "@just-run/dsl/document";
 import { readManifest } from "@just-run/declarations/manifest";
 import {
   checkArtifactPaths, checkRuntime, commandName, document, exactVersion, readDeliveryDocumentation,
-  readDeliveryPortable, resolveRelease, type DeliveryDocumentation,
+  readDeliveryPortable, releaseMetadata, resolveRelease, type DeliveryDocumentation,
 } from "@just-run/sources/release";
 import { address } from "@just-run/paths/location";
 import { dependencies, isPackageRef } from "@just-run/sources/references";
@@ -644,8 +646,15 @@ export async function publishArtifacts(definition: FullManifest, paths: { dir?: 
     await writeFile(versionManifest, stringify({
       ...release, plugins: relativePlugins(dest), artifacts: { default: local },
     }));
-    // 相对路径长度可能不同。两份清单都要可读，依赖只从索引解析一次。
-    await document(versionManifest);
+    // 相对路径也计入展开预算。按最终位置展开版本清单，依赖树只从索引解析一次。
+    const { pin } = releaseMetadata(await document(versionManifest), join(dest, "jr.yaml"));
+    // 这里的动作来自已展开的 JSON，制品映射已经核对。外置契约只读已验摘要的暂存文件。
+    const actions = (pin.exports.actions ?? {}) as Record<string, Json>;
+    const staged = { file: versionManifest, name: pin.name, version: pin.version, limits: pin.limits, actions, plugins: {} };
+    for (const key of Object.keys(actions)) {
+      const { at, options } = parseAction(staged, key, "exports.actions");
+      checkSchemas(options, at);
+    }
     versions[version] = "./" + version + "/jr.yaml";
     const pending = join(stage, "jr.yaml");
     await writeFile(pending, stringify({

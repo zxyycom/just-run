@@ -9,6 +9,7 @@ import { entryInfo } from "@just-run/sources/metadata";
 import { moduleParts, object, type Json } from "@just-run/contracts";
 import { readAll, type FullManifest } from "@just-run/declarations/manifest";
 import { readSettingsDeclaration } from "@just-run/declarations/settings";
+import { expandManifest } from "@just-run/dsl";
 import { parseRequest } from "@just-run/dsl/document";
 import { installed } from "./guides.ts";
 
@@ -42,7 +43,8 @@ export function actionManifest(project: FullManifest, version: string, actions: 
     const content = stringify({
       ...doc, name: project.name, version, exports: { ...groups, actions }, resources: resources?.length ? resources : undefined,
     });
-    parseRequest(content, "yaml");
+    // 契约已内联，按交付文本展开，不再从作者目录补读数据。
+    expandManifest(parseRequest(content, "yaml"));
     return { content };
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : "清单无效";
